@@ -5,6 +5,8 @@
  * provide correctly attributed/mapped memory, and keep it until completion.
  */
 #include "nv-linux.h"
+#include "nv-proto.h"
+#include "ctrl/ctrl0000/ctrl0000gpu.h"
 #include "nvos.h"
 #include "class/cl0000.h"
 #include "class/cl0080.h"
@@ -32,6 +34,8 @@ extern NV_STATUS modelos_rm_map_dma(nvidia_stack_t *,NVOS46_PARAMETERS *);
 
 struct modelos_nv {
     nvidia_stack_t *stack;
+    NvU32 gpu_id;
+    NvBool adapter_held;
     NvHandle client,device,subdevice,vaspace,virtual_memory,group,ctxshare,channel,compute;
     NvU32 token,compute_class;
     NvHandle usermode;
@@ -42,19 +46,25 @@ static NV_STATUS alloc(struct modelos_nv *c,NvHandle parent,NvHandle *out,
                        NvU32 cls,void *p,NvU32 n)
 { return modelos_rm_alloc(c->stack,c->client,parent,out,cls,p,n); }
 
-static void modelos_nv_close(struct modelos_nv *c)
+static NV_STATUS modelos_nv_close(struct modelos_nv *c)
 {
     /* RM recursively destroys child objects, GPU mappings and allocations.
      * Caller MUST stop/drain the channel before invoking this on real hardware.
      */
-    if (c->client) modelos_rm_free(c->stack,c->client,c->client);
+    if (c->client) {
+        NV_STATUS st=modelos_rm_free(c->stack,c->client,c->client);
+        if (st!=NV_OK) return st; /* Retain ownership for caller recovery. */
+    }
+    if (c->adapter_held) nvidia_dev_put(c->gpu_id,c->stack,NV_FALSE);
     if (c->stack) nv_kmem_cache_free_stack(c->stack);
     memset(c,0,sizeof(*c));
+    return NV_OK;
 }
 
-static NV_STATUS modelos_nv_open(struct modelos_nv *c,NvU32 gpu_instance)
+static NV_STATUS modelos_nv_open(struct modelos_nv *c,NvU32 gpu_id)
 {
     NV_STATUS st;
+    NV0000_CTRL_GPU_GET_ID_INFO_V2_PARAMS info = {0};
     NV0080_ALLOC_PARAMETERS dev = {0};
     NV2080_ALLOC_PARAMETERS sub = {0};
     NV_VASPACE_ALLOCATION_PARAMETERS va = {0};
@@ -64,8 +74,18 @@ static NV_STATUS modelos_nv_open(struct modelos_nv *c,NvU32 gpu_instance)
     memset(c,0,sizeof(*c));
     if (nv_kmem_cache_alloc_stack(&c->stack)) return NV_ERR_NO_MEMORY;
 #define TRY(expr) do { st=(expr); if (st!=NV_OK) goto fail; } while (0)
+    /* Kernel analogue of device open: initialize adapter/GSP/IRQs and hold
+     * the reset-counted device reference before creating RM resources. */
+    if (nvidia_dev_get(gpu_id,c->stack,NV_FALSE)) {
+        st=NV_ERR_INVALID_DEVICE; goto fail;
+    }
+    c->gpu_id=gpu_id; c->adapter_held=NV_TRUE;
     TRY(alloc(c,0,&c->client,NV01_ROOT,&c->client,sizeof(c->client)));
-    dev.deviceId=gpu_instance; dev.hClientShare=c->client;
+    info.gpuId=gpu_id;
+    TRY(modelos_rm_control(c->stack,c->client,c->client,
+        NV0000_CTRL_CMD_GPU_GET_ID_INFO_V2,&info,sizeof(info)));
+    dev.deviceId=info.deviceInstance; dev.hClientShare=c->client;
+    sub.subDeviceId=info.subDeviceInstance;
     dev.vaMode=NV_DEVICE_ALLOCATION_VAMODE_OPTIONAL_MULTIPLE_VASPACES;
     TRY(alloc(c,c->client,&c->device,NV01_DEVICE_0,&dev,sizeof(dev)));
     TRY(alloc(c,c->device,&c->subdevice,NV20_SUBDEVICE_0,&sub,sizeof(sub)));
@@ -243,6 +263,7 @@ static int modelos_nv_launch(struct modelos_nv *c,NvU32 *push,NvU64 push_va,
  * the whole sketch in the link, so unresolved RM calls cannot be hidden by GC.
  * No function is executed and no GPU is accessed by this initcall. */
 static const struct {
+    typeof(nvidia_get_gpuid_list) *enumerate;
     typeof(modelos_nv_open) *open;
     typeof(modelos_nv_classes) *classes;
     typeof(modelos_nv_doorbell) *doorbell;
@@ -252,7 +273,7 @@ static const struct {
     typeof(modelos_nv_qmd5) *qmd5;
     typeof(modelos_nv_launch) *launch;
     typeof(modelos_nv_close) *close;
-} modelos_nv_submission = {modelos_nv_open,modelos_nv_classes,modelos_nv_doorbell,modelos_nv_memory,modelos_nv_channel,
+} modelos_nv_submission = {nvidia_get_gpuid_list,modelos_nv_open,modelos_nv_classes,modelos_nv_doorbell,modelos_nv_memory,modelos_nv_channel,
     modelos_nv_cubin_text,modelos_nv_qmd5,modelos_nv_launch,modelos_nv_close};
 static int __init modelos_nv_submission_init(void)
 {

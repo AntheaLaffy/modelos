@@ -56,7 +56,7 @@ current_task	1
 dev_driver_string	1
 dev_printk_emit	1
 disable_irq_nosync	0
-dma_alloc_attrs	1
+dma_alloc_attrs	0
 dma_free_attrs	1
 dma_map_page_attrs	1
 dma_map_resource	0

@@ -110,3 +110,23 @@ lookup and an ENOENT miss. Usermode-helper objects and shutdown helper commands
 are omitted; kernel power/restart APIs call their kernel implementation.
 Fixed root identity/namespace structures remain where generic kernel API/data
 layouts refer to them; no dynamic identity or user namespace service remains.
+
+## Final bus and hardware boundary
+
+CPU C/Rust profiles disable PCI and Virtio because no device consumes them;
+ACPI/APIC still discovers and brings up all four CPUs. The NVIDIA profile
+keeps PCI/MSI/DMA and removes Virtio. The literal selected-source call list
+contains 275 noncomment call sites (some sites are conditional), and the final interface/core import list
+contains 209 input undefined targets, 170 of which survive in the final ELF.
+Input references alone are not proof that every call remains live after GC.
+
+The kernel consumer now explicitly calls `nvidia_dev_get -> nv_open_device ->
+rm_init_adapter` before creating RM objects and balances it with
+nvidia_dev_put. GPU IDs are mapped to device/subdevice instances using the
+typed root control. This supplies the initialization/reference side effect
+formerly provided by a file open, without restoring the file interface.
+
+The still-linked RM object/class/HAL dispatch machinery may initialize other
+RM classes dynamically on real hardware. No no-GPU VM trace can establish a
+safe per-GPU class/HAL whitelist. Specialize that set after the dedicated
+initialization/submission test; do not treat compile/link as that evidence.

@@ -12,7 +12,7 @@ The driver base is NVIDIA 615.78.08, commit
 [`0001-kernel-owner-no-user-interfaces.patch`](../../../kernel/patches/nvidia/0001-kernel-owner-no-user-interfaces.patch).
 Linux patch 0005 links its `nvidia.o` as `obj-y`, with `CONFIG_MODULES=n`.
 The ordinary upstream module recipe remains historical evidence, not the
-current driver integration recipe. Use `kernel/build.sh modelos-trim-gpu`.
+current driver integration recipe. Use `kernel/build.sh modelos-trim-nvidia-gpu`.
 
 The compiled-in submission component is
 [`modelos-submit.c`](../../../kernel/nvidia/modelos-submit.c). Its operation
@@ -37,8 +37,14 @@ tinygrad's entire backend.
 
 ## Compiled sequence
 
-1. Allocate a root kernel RM client, device and subdevice. Query supported
-   classes instead of assuming one channel class works on every GPU.
+1. Enumerate GPU IDs with `nvidia_get_gpuid_list`, then hold the kernel
+   adapter reference with `nvidia_dev_get(gpu_id, stack, NV_FALSE)`. This calls
+   `nv_open_device` and performs adapter/GSP/IRQ/worker initialization that a
+   traditional `/dev/nvidia0` open would otherwise trigger. No character
+   device or file is used. Allocate the root kernel RM client and query
+   `NV0000_CTRL_CMD_GPU_GET_ID_INFO_V2` to translate the GPU ID into actual
+   device/subdevice instances before allocating them. Query supported classes
+   instead of assuming one channel class works on every GPU.
 2. Allocate an RM-owned GPU VA space, virtual allocation, channel group and
    async context share. Do not use ATS, an external UVM VA space or CPU user
    page faulting.
@@ -60,8 +66,10 @@ tinygrad's entire backend.
    publish a GPFIFO entry with a write barrier, advance USERD GPPut and ring
    the hardware doorbell. Poll a GPU-written release semaphore with a DMA
    read barrier and an explicit timeout. No CPU fake completion is used.
-8. Drain work and release the kernel RM client recursively. Error recovery,
-   reset, hot-unplug and lifetime races need hardware qualification.
+8. Drain work and release the kernel RM client recursively, then balance
+   `nvidia_dev_get` with `nvidia_dev_put` before freeing the stack. If RM free
+   fails, retain ownership and return that failure for caller recovery.
+   Reset, hot-unplug and lifetime races need hardware qualification.
 
 The initial QMD implementation is Blackwell v5-specific. An exported operation
 table and successful final link prove type/symbol compatibility only. They
@@ -112,6 +120,9 @@ No user process or initramfs is needed after the kernel switch.
    kernel-client creation; log every RM status and chosen GPU class.
 2. Allocate owned host/VRAM buffers, map them into the RM VA space and kernel,
    check alignment/address attributes, and synchronize DMA appropriately.
+   Begin with coherent host command/completion buffers. Distinguish ordinary
+   RAM mappings from VRAM/BAR I/O mappings and use the appropriate CPU copy
+   and MMIO accessors; a successful RM map alone does not establish coherency.
 3. Create USERD/GPFIFO/doorbell/context-share/compute objects and validate
    empty-queue GET/PUT state and work token before launch.
 4. Compile at load time a minimal vector-add/store kernel (compiler integration

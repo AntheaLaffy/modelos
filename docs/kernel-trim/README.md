@@ -6,6 +6,78 @@ are kept separate: prior work motivates the method; only VM logs establish a
 working configuration. Linux and driver sources live outside this repository.
 
 
+## Current result: source deletion and direct RM (quote 26)
+
+The current C and Rust images boot in KVM with **no user init, initramfs,
+CPU syscall ABI, exec/binfmt, user MM/VMA/fault/COW/rmap/swap, VFS, module
+loader, queued POSIX signal delivery or usermode helpers**. Four bound busy
+workers report CPL 0, `mm=none`; a real kthread stop/return test returns 37.
+The final ELF has zero default user GDT descriptors and zero
+SYSCALL/SYSENTER/SYSRET/SYSEXIT instructions. Kernel IRET remains for IRQ/NMI
+return. No tripwire, transition counter or replacement user-entry panic stub
+is included. This evidence concerns guest execution after kernel entry.
+
+| Current profile | bzImage bytes | Complete vmlinux bytes | Sized symbols | Wall to ready, one KVM run |
+| --- | ---: | ---: | ---: | ---: |
+| modelos-trim-cpu | 644,096 | 11,002,304 | 9,178 | 0.402461 s |
+| modelos-trim-cpu-rust | 644,096 | 11,013,600 | 9,358 | 0.455626 s |
+| modelos-trim-nvidia-gpu | 7,414,784 | 24,945,384 | 33,179 | 0.728569 s |
+
+Both CPU bzImages are **629 KiB**, 95.52% smaller than the recorded
+14,369,792-byte defconfig image. This includes configuration, compiler and
+compression effects; it is not a causal Rust/C performance comparison.
+Complete ELF bytes include symbols/alignment and are not resident RAM.
+All final boots use 1 GiB RAM/four vCPUs, run for 30 seconds (all workers reach
+20-second busy reports), then quit through QMP. KVM timings on the shared
+host vary; the historical baseline/tiny table records three-run medians.
+
+The NVIDIA profile includes modified **615.78.08 RM built into vmlinux**,
+without `/dev/nvidia*`, file operations, ioctl/mmap, procfs caps, UVM, libcuda
+or CUDA user space. Typed direct RM operations and a cubin/QMD/GPFIFO
+submission component compile and link. It enumerates GPU IDs, holds the
+kernel adapter reference (`nvidia_dev_get`), maps device/subdevice instances,
+then creates RM-owned resources; close balances that reference. Its initcall
+prints that hardware validation is pending and executes no GPU operation.
+**GPU initialization, DMA and launch remain unverified.** A load-time compiler,
+resource-manifest extraction and architecture-validated QMD template are
+integration work; this is not a GPU inference service.
+
+[Current classification and call chains](trim/classification.md),
+[direct RM sequence and dedicated bare-metal acceptance](trim/direct-rm.md),
+[CPU metrics](trim/current-cpu-measure.json),
+[Rust metrics](trim/current-rust-measure.json),
+[NVIDIA metrics](trim/current-nvidia-measure.json),
+[per-directory input sizes and core source inventory](trim/current-nvidia-groups.json),
+[CPU boot](trim/current-cpu-boot.log), [Rust boot](trim/current-rust-boot.log),
+[NVIDIA build](trim/current-nvidia-build.log) and [boot](trim/current-nvidia-boot.log).
+The separate serving lane owns model-serving acceptance; this report covers
+kernel trimming and the compile-checked GPU transport.
+
+Reproduce the **current** images with GCC/Clang/Rust prerequisites listed
+below (Clang/LLVM 19, system Rust 1.85.1 and bindgen 0.71.1 in these runs):
+
+```sh
+JOBS=4 kernel/build.sh modelos-trim-cpu
+BOOT_TIMEOUT=30 kernel/boot.sh modelos-trim-cpu
+JOBS=4 kernel/build.sh modelos-trim-cpu-rust
+BOOT_TIMEOUT=30 kernel/boot.sh modelos-trim-cpu-rust
+JOBS=4 kernel/build.sh modelos-trim-nvidia-gpu
+BOOT_TIMEOUT=30 kernel/boot.sh modelos-trim-nvidia-gpu
+python3 kernel/audit-entry.py /workspaces/build/modelos-trim-cpu/vmlinux
+python3 kernel/measure.py modelos-trim-cpu --preprocess
+python3 kernel/inventory-groups.py modelos-trim-nvidia-gpu
+```
+
+Linux and NVIDIA trees stay outside the repository. Linux root patches are
+ordered 0001–0007; the driver patch is under `kernel/patches/nvidia/`.
+Historical profile measurements belong to their source checkpoints: source
+entry deletion `7bc9d72`, user MM/VFS deletion `f9b27d5`, built-in RM `86e2a32`,
+residual user copies/frames `2eefd82`, identity/queue/group deletion `a0f2399`.
+Use the matching checkpoint to reproduce an old image; the current build
+script applies the full ordered patch stack. No GPU, passthrough, host/node,
+cluster or other Workspace changes were used. The serve lane's paths/tree
+were preserved. The sections below retain the measured progression.
+
 ## Historical K2–K4 checkpoint (before source elimination)
 
 The C and Rust kernel-only images boot under KVM without user space, init or
@@ -470,13 +542,13 @@ architecture-specific QMD construction are still integration work.
 - Keep driver compile/link, no-GPU boot, hardware probe/GSP startup, DMA,
   command execution and model serving as separate acceptance results.
 
-## Reproduction and artifact boundaries
+## Historical reproduction and artifact boundaries
 
 Configs and ordered Linux patches are committed under `kernel/`; the build
 script checks the pinned base and patch contents using a temporary index,
 preserving the source checkout's real index. Linux, NVIDIA sources, outputs
 and full transient build logs stay outside the repository. `JOBS=2` was used
-for sustained builds on lab, and guests were serialized at 1 GiB/four vCPUs.
+for the initial builds on lab; later builds used `JOBS=4`, and guests were serialized at 1 GiB/four vCPUs.
 No other Pod, host or cluster configuration was modified.
 
 ```sh
@@ -726,3 +798,62 @@ through 20 seconds, CPL 0/mm=none, and clean QMP quit in a 30-second KVM run.
 [Rust audit](trim/core-rust-entry.json), raw logs/metrics and
 [bloat delta](trim/final-to-core-bloat.txt) accompany the configs.
 All expanded user-identity/queue/helper symbol families are empty.
+
+## Final configuration reduction and adapter ownership
+
+The CPU-only image has no PCI or Virtio devices to consume those buses.
+Turning PCI off and removing Virtio therefore reduces its bzImage from
+738,304 to 644,096 bytes, while all four CPUs still boot through ACPI/APIC.
+The NVIDIA profile retains PCI/MSI for its real driver consumer and removes
+Virtio. ACPI remains for CPU/table discovery in this boot configuration;
+replacing it with a platform-specific topology parser is a separate hardware
+port, not a reason to keep user execution support.
+
+The submission component now uses `nvidia_get_gpuid_list` and
+`nvidia_dev_get` before its RM calls. This is the existing kernel analogue of
+device open, including `nv_open_device -> rm_init_adapter`, GSP, IRQ and
+worker setup plus reset-aware reference accounting. GPU ID is translated with
+GET_ID_INFO_V2 instead of being confused with deviceInstance. Recursive RM
+free is checked, and only success releases the adapter and stack. No initcall
+invokes those operations in this no-GPU VM.
+
+Current symbol families are all empty, including user identity/queue/helpers,
+user copies, frames/groups, syscall/exec/MM, signal/ptrace/return, VFS,
+module loading and NVIDIA character frontends. A family audit is explicitly
+bounded by its patterns; the entry source deletion and descriptor/opcode
+audit provide the structural execution argument. The compiler-selected main
+source counts are:
+
+| Profile | Selected input files | Full main-source lines | Active main-source positions |
+| --- | ---: | ---: | ---: |
+| modelos-trim-cpu | 595 | 426579 | 181323 |
+| modelos-trim-cpu-rust | 605 | 429485 | 184142 |
+| modelos-trim-nvidia-gpu | 687 | 500992 | 218015 |
+
+The native NVIDIA core additionally compiles 1,101 selected/generated source
+files with 854,671 full input lines and 29,957,704 bytes of native input
+objects before partial/final GC. These are input accounting figures, not live
+code size. Linux ThinLTO object sizes and per-directory full input counts are
+in the group inventories. Active counts exclude headers and C-included C
+files, include later-discarded functions, and count Rust as full source.
+[Final bus-reduction bloat delta](trim/core-to-current-bloat.txt) compares two
+Clang C images. All JSON measurements retain ELF/config hashes.
+
+What remains has a kernel/hardware caller: kernel tasks/IDs and stack/context
+switching for workers/driver queues; RCU/locks/timers/IRQs; physical pages/slab
+and kernel page tables; kernel vmap/ioremap for RM buffers and BARs; PCI/DMA/MSI
+in the GPU profile; built-in firmware lookup for GSP; and serial printk.
+`poking_init` retains its separate kernel text-patching page-table root.
+Fixed task/credential/namespace structure fields are compatibility data, not
+user-process, identity-allocation or VMA services. See the classification and
+literal driver call sites for each retained inventory group.
+
+The next acceptance boundary is dedicated hardware: matching built-in GSP,
+adapter initialization, one real GPU-written output and completion, ring wrap,
+DMA visibility and checked drain/free/error recovery. The detailed procedure
+is in direct-rm.md. Only then connect the serving workload and specialize the
+RM class/HAL set from an observed hardware initialization/submission trace.
+Kernel scheduler/vmap services can later be replaced by ModelOS executors and
+arenas at their documented driver call sites; the current build still has
+those actual consumers. No hardware-execution or model-serving result is
+inferred from this compile/link experiment.
