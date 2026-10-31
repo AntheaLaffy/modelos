@@ -245,3 +245,9 @@ persistent megakernel serves requests) and the role of the recorded state (an
 OS object that can be kept across kexec, claim C2). Checkpoint/restore
 (`cuda-checkpoint`) and VFIO device-state migration need the vendor driver at
 restore time and are comparison points, not the mechanism.
+
+A third path is tried as well (quote 35):
+
+| Path | How | Open question |
+| --- | --- | --- |
+| K, Linux boot then kexec | A guest boots stock Linux with the full NVIDIA stack, prepares weights and cubins (and optionally the GPU context) in memory preserved with KHO, then kexecs into the ModelOS kernel-only image. K1: normal kexec with device shutdown; ModelOS's built-in RM re-initializes the GPU. K2: kexec without tearing the GPU down; ModelOS tries to adopt the running GSP and context. | Whether GSP can be re-booted without a bus reset (K1) and whether RM can attach to a running GSP at all (K2); no prior source shows NVIDIA state surviving kexec |
