@@ -10,6 +10,7 @@ not change [the design draft](../design.md).
 
 | Document | Purpose |
 | --- | --- |
+| [Seed taxonomy](related-work.md) | Original related-work categories and verification labels; the detailed audit below supplies later qualifications. |
 | [Competitors](competitors.md) | Every seed work: mechanism, hardware, actual author baselines, scoped numbers, code, target-GPU qualification; additional close precedents. |
 | [Motivation numbers](motivation-numbers.md) | Decode/launch costs, CPU interference, memory paths, startup boundaries, KV incidents and advisories. |
 | [Feasibility](feasibility.md) | Backend maturity, NVIDIA/Linux dependencies, submission without libcuda, Rust, KHO/LUO, reset and passthrough status. |

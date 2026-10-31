@@ -1,22 +1,24 @@
-# Related work (seed list, 2026-10-31)
+# Related work
 
-`V` = checked against the primary source (abstract or paper) on 2026-10-31;
-`U` = unverified (from memory or a secondary source). The research lane
-replaces `U` with sources and adds baselines, headline numbers and their
-conditions, code availability and sm_120/sm_121 support.
+The detailed literature audit lives together under [research/](research/README.md).
+Start with its evidence convention and scoped findings; a literature result
+does not establish ModelOS performance or target-hardware acceptance.
 
-| Class | Work | What it does | Threat to ModelOS | Status |
-| --- | --- | --- | --- | --- |
-| OS construction | Exokernel (SOSP '95), EbbRT (OSDI '16), Unikraft (EuroSys '21) | applications define or compose their own OS | "workload-specific OS" is old | V: primary papers; [matrix](research/competitors.md); historical artifact identity partly missing |
-| Linux-derived unikernels | UKL (EuroSys '23), Lupine (EuroSys '20) | app linked into Linux, ring 0; Linux configured down | direct OS-architecture competitor; UKL base model gives only +1.6% Redis, +26% needs a TCP shortcut in the app; full patch 1,250 LOC (base ~550) | V: UKL/Lupine papers and source; [matrix](research/competitors.md); base/shortcut and KML boot variants separated |
-| Single address space / language safety | Theseus (OSDI '20), RedLeaf (OSDI '20), Singularity | one privilege level, isolation by language | removing the user/kernel split is not new | V: papers; [matrix](research/competitors.md); CUDA isolation/handoff unqualified |
-| Request-centric dataplane OS | IX, Arrakis (OSDI '14), ZygOS (SOSP '17), Shinjuku, Shenango (NSDI '19), Caladan (OSDI '20), Demikernel (SOSP '21), Junction (NSDI '24) | per-request scheduling, kernel bypass, µs core reallocation | "request instead of process" is established for RPCs | V: all named papers; [matrix](research/competitors.md); no direct target-LLM OS attribution |
-| OS-like LLM serving | vLLM, SGLang, Pie (SOSP '25), Symphony (HotOS '25), Llumnix (OSDI '24), vAttention (ASPLOS '25), Aegaeon (SOSP '25) | OS abstractions inside the serving runtime on Linux | "model execution as OS" argument | V: papers; [matrix](research/competitors.md); some maxima missing; Aegaeon artifact index S-only, primary inaccessible |
-| Megakernel / GPU-resident execution | Mirage MPK (OSDI '26), Hazy megakernels, GPUOS (arXiv 2604.17861, own group), Blink (arXiv 2604.07609) | persistent GPU execution; Blink removes the host CPU from the steady state (SmartNIC + persistent GPU scheduler; up to 8.47× lower P99 TTFT, 2.1× decode throughput vs TRT-LLM/vLLM/SGLang; existing systems degrade up to two orders of magnitude under CPU interference) | execution-engine and CPU-free claims | V: MPK/Hazy/GPUOS/Blink primary sources; [matrix](research/competitors.md); exact Blink baseline scoped; MPK/Hazy target ports unqualified |
-| GPU OS layers under/beside Linux | PTask (SOSP '11), LithOS (SOSP '25), AgileOS (arXiv 2606.06697), Paella (SOSP '23), GPUfs/GPUnet | GPU resource management, protected CUDA services, software-defined GPU scheduling | scheduling and isolation claims | V: named papers/artifacts; [matrix](research/competitors.md); AgileOS evaluation and some current artifacts missing |
-| ML-specialized OS / bare metal | MaLV-OS (arXiv 2508.03676), AEG (arXiv 2604.09565), IREE bare-metal | ML OS vision; bare-metal accelerator runtime (AEG: 9.2× per-tile efficiency but raw latency 1.18× of the Linux baseline with fewer tiles) | "ML OS" and "bare-metal ML" are taken | V: primary papers/IREE guide; [matrix](research/competitors.md); AEG raw latency and per-tile metric separated |
-| Single-controller ML runtimes | Pathways (MLSys '22); Groq/Tenstorrent/Cerebras static scheduling | whole-program compiled execution | "compile at load, no runtime scheduler" | V: paper/vendor architecture guides; [matrix](research/competitors.md); not evidence of universally scheduler-free execution |
-| Cold start / handoff | ServerlessLLM (OSDI '24), BlitzScale (OSDI '25), Linux KHO/LUO, cuda-checkpoint | fast model loading; kernel handoff | C2 | V: papers/Linux source/NVIDIA tool; [timing boundaries](research/motivation-numbers.md); GPU-context-preserving kexec missing |
-| Unified memory characterization | arXiv 2610.20354 (GB200 with GH200 and GB10) | managed memory states take different hardware paths; one UM bandwidth number misleads | supports the unified-memory motivation | V: paper/platform docs; [numbers](research/motivation-numbers.md); GB10 validation is not a calibrated GB200 bandwidth substitute |
-| Own prior work | bpf-gpu-server (ex-BPFusion), GPUOS, gpu_ext | eBPF ingress → resident GPU executor; closed 2026-10-17 as an OSS prototype with a negative result | lessons and overlap must be stated | V: original findings/GPUOS/gpu_ext; [negative result](research/prior-work-bpf-gpu-server.md); bounded search closed, not blanket project abandonment |
-| GPU record/replay and state transfer | GPUReplay (ASPLOS '22), NVIDIA `cuda-checkpoint`, VFIO device-state migration, Linux LUO/KHO | GPUReplay records a full GPU stack's execution and replays it with a ~50 KB replayer (integrated mobile GPUs, fixed graphs); cuda-checkpoint and VFIO migration restore state through the vendor driver | closest precedent for replaying GPU bring-up without the driver stack | GPUReplay V (abstract), others U |
+- [Research summary](research/README.md) — primary-source findings, proposed
+  design refinements and explicitly missing evidence.
+- [Competitor and precedent matrix](research/competitors.md) — mechanisms,
+  evaluated hardware, actual baselines, scoped numbers and artifact status.
+- [Motivation numbers](research/motivation-numbers.md) — launch/decode,
+  interference, memory, startup and isolation evidence with timing boundaries.
+- [Implementation feasibility](research/feasibility.md) — backend portability,
+  NVIDIA interfaces, Rust, handoff and platform dependencies.
+- [Own prior work](research/prior-work-bpf-gpu-server.md) — bounded results and
+  lessons from bpf-gpu-server.
+- [Seed taxonomy](research/related-work.md) — the original 2026-10-31 category
+  table, retained with its verification labels; consult the detailed audit
+  for later qualifications.
+
+The [design](design.md) derives from the governing
+[operator instructions](user-instruction.md). Original conversation material
+stays under [references/](references/chatgpt-2026-10-30-unified-memory-inference.md),
+separate from the research lane's source-checked analysis.
