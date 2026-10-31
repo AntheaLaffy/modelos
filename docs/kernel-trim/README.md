@@ -683,3 +683,54 @@ working GPU initialization or execution. The submission sketch requires an
 architecture-validated QMD and load-time code/resource manifest. An actual
 load-time compiler and model GPU serving remain future work. No GPU, device
 passthrough or host changes were used.
+
+## Removal 4: remove residual user-copy/frame/group paths
+
+Patch 0006 removes `start_thread`, `user_mode_thread`, user-memory copy/get/put
+objects and string/FIFO/bitmap helpers, siginfo/syslog/time-value copying and
+nanosleep restart/copyout. It removes user TID writes from both cloning and
+`schedule_tail`, plus process-group signal and parent-notification helpers.
+Kernel nofault probing remains through inline exception-table accesses;
+`copy_from_kernel_nofault` is not a user address-space operation.
+
+IBT was disabled in these profiles: its KEEP'd sealing metadata rooted unused
+functions. Other x86 metadata (alternatives, exception tables and SMP lock
+sites) also constrains ordinary section GC, so explicit source exclusions were
+still necessary. This is an experimental size profile with changed mitigation
+settings, not a claim of equivalent hardening to defconfig.
+
+The added kernel-thread lifecycle check found a real regression in removal 2:
+`mm_release` had also completed the wait used by `kthread_stop`. The failed
+[log](trim/lifecycle-before-fix.log) stops at that wait. The corrected path
+extracts completion under task_lock without user MM, futex or TID writes.
+C, Rust and built-in NVIDIA boots now return 37 from a real stopped kernel
+thread, then run four busy workers. The no-reclaim allocator preserves the
+`__GFP_NOFAIL` wait/retry contract; ordinary exhausted allocations fail. With
+no reclaim/OOM policy, no-fail callers can wait indefinitely under pressure;
+these bounded boots are not a memory-pressure qualification.
+
+Static final-ELF audits find default user GDT entries 4/5/6 zero, no selected
+user-entry/frame/exec/MM symbols, and no SYSCALL/SYSENTER/SYSRET/SYSEXIT
+instructions. Kernel IRET remains for IRQ/NMI return. This is source/ELF
+structural evidence, not a transition counter. No tripwire or panic stub was
+added. The kernel-only entry paths removed are listed in the classification.
+
+| Profile | bzImage bytes | vmlinux bytes | Sized symbols | Active main-source lines |
+| --- | ---: | ---: | ---: | ---: |
+| modelos-trim-final | 742400 | 11108088 | 11152 | 208605 |
+| modelos-trim-final-gpu | 7431168 | 24957800 | 33445 | 225699 |
+| modelos-trim-final-rust | 746496 | 11119376 | 11332 | 211424 |
+
+[Per-directory input accounting](trim/final-gpu-groups.json) separates Linux
+ThinLTO input object bytes from native NVIDIA core inputs. These are pre-link
+file sizes, not resident code sizes. The core's full selected/generated source
+lines are counted separately; Linux active-line counts exclude headers and
+included C files. [bloat-o-meter](trim/mm-to-final-bloat.txt) compares the prior
+Clang C image to this C image. All raw metrics contain image/config hashes and
+state the counting method. The explicit symbol families, including newly added
+user-copy and frame/group checks, are empty in all three images.
+
+The [driver import list](trim/driver-linux-imports.tsv) records undefined
+references from NVIDIA core/interface inputs and whether each target survives
+in the final ELF. Not every pre-link reference remains after GC. Literal
+source call sites accompany it; neither is treated as proof of GPU operation.

@@ -70,3 +70,20 @@ are GPU resources owned by the kernel. Those NVIDIA class names do not imply
 a CPU ring-3 program, a Linux process mm or a /dev interface. The Linux UVM
 module and its CPU-user page-fault/migration API are separate and have no
 consumer in the direct-RM path.
+
+## Residual-source audit after removal 4
+
+Patch 0006 deletes user-copy objects and string/FIFO/bitmap wrappers, user
+thread/register-frame builders, user TID writes, siginfo/syslog/time copying,
+nanosleep restart and process-group signal helpers. Final C/Rust/NVIDIA ELF
+family checks include these paths and are empty. Static entry audits find
+zero user default GDT descriptors and zero SYSCALL/SYSENTER/SYSRET/SYSEXIT
+instructions. Kernel IRET remains a hardware IRQ/NMI mechanism. IA32, x32,
+FRED, Xen, LDT and vsyscall emulation are disabled in the tested profiles.
+
+An actual mixed lifetime dependency was `kthread_stop -> kthread.exited`,
+with `task.vfork_done` storing that completion. Upstream completed it inside
+`mm_release`. The kernel-only exit path now completes it under task_lock
+without any user MM, TID, futex or vfork program. A returning/stopped kernel
+thread produced result 37 in all three corrected VM runs. The field's legacy
+name does not make this consumer a user-process operation.

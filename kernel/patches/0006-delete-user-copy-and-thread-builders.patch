@@ -1,0 +1,796 @@
+diff --git a/kernel/fork.c b/kernel/fork.c
+--- a/kernel/fork.c
++++ b/kernel/fork.c
+@@ -2081,6 +2081,7 @@
+ 	p->flags &= ~PF_KTHREAD;
+ 	if (args->kthread)
+ 		p->flags |= PF_KTHREAD;
++#ifndef CONFIG_MODELOS_KERNEL_ONLY
+ 	if (args->user_worker) {
+ 		/*
+ 		 * Mark us a user worker, and block any signal that isn't
+@@ -2092,14 +2093,22 @@
+ 	if (args->io_thread)
+ 		p->flags |= PF_IO_WORKER;
+ 
++#endif
++
+ 	if (args->name)
+ 		strscpy_pad(p->comm, args->name, sizeof(p->comm));
+ 
++#ifdef CONFIG_MODELOS_KERNEL_ONLY
++	p->set_child_tid = NULL;
++	p->clear_child_tid = NULL;
++#else
+ 	p->set_child_tid = (clone_flags & CLONE_CHILD_SETTID) ? args->child_tid : NULL;
+ 	/*
+ 	 * Clear TID on mm_release()?
+ 	 */
+ 	p->clear_child_tid = (clone_flags & CLONE_CHILD_CLEARTID) ? args->child_tid : NULL;
++
++#endif
+ 
+ 	ftrace_graph_init_task(p);
+ 
+@@ -2707,6 +2716,7 @@
+ 	pid = get_task_pid(p, PIDTYPE_PID);
+ 	nr = pid_vnr(pid);
+ 
++#ifndef CONFIG_MODELOS_KERNEL_ONLY
+ 	if (clone_flags & CLONE_PARENT_SETTID)
+ 		put_user(nr, args->parent_tid);
+ 
+@@ -2715,6 +2725,8 @@
+ 		init_completion(&vfork);
+ 		get_task_struct(p);
+ 	}
++
++#endif
+ 
+ 	if (IS_ENABLED(CONFIG_LRU_GEN_WALKS_MMU) && !(clone_flags & CLONE_VM)) {
+ 		/* lock the task to synchronize with memcg migration */
+@@ -2762,6 +2774,7 @@
+ /*
+  * Create a user mode thread.
+  */
++#ifndef CONFIG_MODELOS_KERNEL_ONLY
+ pid_t user_mode_thread(int (*fn)(void *), void *arg, unsigned long flags)
+ {
+ 	struct kernel_clone_args args = {
+@@ -2773,6 +2786,7 @@
+ 
+ 	return kernel_clone(&args);
+ }
++#endif
+ 
+ #ifdef __ARCH_WANT_SYS_FORK
+ #ifndef CONFIG_MODELOS_KERNEL_ONLY
+diff --git a/arch/x86/kernel/process_64.c b/arch/x86/kernel/process_64.c
+--- a/arch/x86/kernel/process_64.c
++++ b/arch/x86/kernel/process_64.c
+@@ -527,6 +527,7 @@
+ 	task->thread.gsbase = gsbase;
+ }
+ 
++#ifndef CONFIG_MODELOS_KERNEL_ONLY
+ static void
+ start_thread_common(struct pt_regs *regs, unsigned long new_ip,
+ 		    unsigned long new_sp,
+@@ -596,6 +597,8 @@
+ }
+ #endif
+ 
++#endif
++
+ /*
+  *	switch_to(x,y) should switch tasks from x to y.
+  *
+diff --git a/mm/maccess.c b/mm/maccess.c
+--- a/mm/maccess.c
++++ b/mm/maccess.c
+@@ -117,6 +117,7 @@
+  * Safely read from user address @src to the buffer at @dst. If a kernel fault
+  * happens, handle that and return -EFAULT.
+  */
++#ifndef CONFIG_MODELOS_KERNEL_ONLY
+ long copy_from_user_nofault(void *dst, const void __user *src, size_t size)
+ {
+ 	long ret = -EFAULT;
+@@ -135,6 +136,7 @@
+ 		return -EFAULT;
+ 	return 0;
+ }
++#endif
+ EXPORT_SYMBOL_GPL(copy_from_user_nofault);
+ 
+ /**
+@@ -146,6 +148,7 @@
+  * Safely write to address @dst from the buffer at @src.  If a kernel fault
+  * happens, handle that and return -EFAULT.
+  */
++#ifndef CONFIG_MODELOS_KERNEL_ONLY
+ long copy_to_user_nofault(void __user *dst, const void *src, size_t size)
+ {
+ 	long ret = -EFAULT;
+@@ -160,6 +163,7 @@
+ 		return -EFAULT;
+ 	return 0;
+ }
++#endif
+ EXPORT_SYMBOL_GPL(copy_to_user_nofault);
+ 
+ /**
+@@ -180,6 +184,7 @@
+  * If @count is smaller than the length of the string, copies @count-1 bytes,
+  * sets the last byte of @dst buffer to NUL and returns @count.
+  */
++#ifndef CONFIG_MODELOS_KERNEL_ONLY
+ long strncpy_from_user_nofault(char *dst, const void __user *unsafe_addr,
+ 			      long count)
+ {
+@@ -201,6 +206,7 @@
+ 
+ 	return ret;
+ }
++#endif
+ 
+ /**
+  * strnlen_user_nofault: - Get the size of a user string INCLUDING final NUL.
+@@ -218,6 +224,7 @@
+  * Unlike strnlen_user, this can be used from IRQ handler etc. because
+  * it disables pagefaults.
+  */
++#ifndef CONFIG_MODELOS_KERNEL_ONLY
+ long strnlen_user_nofault(const void __user *unsafe_addr, long count)
+ {
+ 	int ret;
+@@ -228,6 +235,7 @@
+ 
+ 	return ret;
+ }
++#endif
+ 
+ void __copy_overflow(int size, unsigned long count)
+ {
+diff --git a/arch/x86/mm/fault.c b/arch/x86/mm/fault.c
+--- a/arch/x86/mm/fault.c
++++ b/arch/x86/mm/fault.c
+@@ -1204,6 +1204,7 @@
+  * The one exception is AC flag handling, which is, per the x86
+  * architecture, special for WRUSS.
+  */
++#ifndef CONFIG_MODELOS_KERNEL_ONLY
+ static inline
+ void do_user_addr_fault(struct pt_regs *regs,
+ 			unsigned long error_code,
+@@ -1447,6 +1448,7 @@
+ 			BUG();
+ 	}
+ }
++#endif
+ NOKPROBE_SYMBOL(do_user_addr_fault);
+ 
+ static __always_inline void
+diff --git a/arch/x86/kernel/stacktrace.c b/arch/x86/kernel/stacktrace.c
+--- a/arch/x86/kernel/stacktrace.c
++++ b/arch/x86/kernel/stacktrace.c
+@@ -103,6 +103,7 @@
+ 	return ret;
+ }
+ 
++#ifndef CONFIG_MODELOS_KERNEL_ONLY
+ void arch_stack_walk_user(stack_trace_consume_fn consume_entry, void *cookie,
+ 			  const struct pt_regs *regs)
+ {
+@@ -127,4 +128,5 @@
+ 		fp = frame.next_fp;
+ 	}
+ }
++#endif
+ 
+diff --git a/arch/x86/lib/insn-eval.c b/arch/x86/lib/insn-eval.c
+--- a/arch/x86/lib/insn-eval.c
++++ b/arch/x86/lib/insn-eval.c
+@@ -1505,6 +1505,7 @@
+  * - 0 if nothing was copied.
+  * - -EINVAL if the linear address of the instruction could not be calculated
+  */
++#ifndef CONFIG_MODELOS_KERNEL_ONLY
+ int insn_fetch_from_user(struct pt_regs *regs, unsigned char buf[MAX_INSN_SIZE])
+ {
+ 	unsigned long ip;
+@@ -1517,6 +1518,7 @@
+ 
+ 	return MAX_INSN_SIZE - not_copied;
+ }
++#endif
+ 
+ /**
+  * insn_fetch_from_user_inatomic() - Copy instruction bytes from user-space memory
+@@ -1533,6 +1535,7 @@
+  *  - 0 if nothing was copied.
+  *  - -EINVAL if the linear address of the instruction could not be calculated.
+  */
++#ifndef CONFIG_MODELOS_KERNEL_ONLY
+ int insn_fetch_from_user_inatomic(struct pt_regs *regs, unsigned char buf[MAX_INSN_SIZE])
+ {
+ 	unsigned long ip;
+@@ -1545,6 +1548,7 @@
+ 
+ 	return MAX_INSN_SIZE - not_copied;
+ }
++#endif
+ 
+ /**
+  * insn_decode_from_regs() - Decode an instruction
+diff --git a/arch/x86/lib/copy_mc.c b/arch/x86/lib/copy_mc.c
+--- a/arch/x86/lib/copy_mc.c
++++ b/arch/x86/lib/copy_mc.c
+@@ -81,6 +81,7 @@
+ }
+ EXPORT_SYMBOL_GPL(copy_mc_to_kernel);
+ 
++#ifndef CONFIG_MODELOS_KERNEL_ONLY
+ unsigned long __must_check copy_mc_to_user(void __user *dst, const void *src, unsigned len)
+ {
+ 	unsigned long ret;
+@@ -103,3 +104,4 @@
+ 
+ 	return copy_user_generic((__force void *)dst, src, len);
+ }
++#endif
+diff --git a/arch/x86/lib/Makefile b/arch/x86/lib/Makefile
+--- a/arch/x86/lib/Makefile
++++ b/arch/x86/lib/Makefile
+@@ -62,3 +62,7 @@
+         lib-y += cmpxchg16b_emu.o
+         lib-y += bhi.o
+ endif
++
++ifdef CONFIG_MODELOS_KERNEL_ONLY
++lib-y := $(filter-out usercopy_$(BITS).o usercopy.o getuser.o putuser.o copy_user_64.o copy_user_uncached_64.o csum-copy_64.o csum-wrappers_64.o,$(lib-y))
++endif
+diff --git a/lib/Makefile b/lib/Makefile
+--- a/lib/Makefile
++++ b/lib/Makefile
+@@ -343,3 +343,8 @@
+ ifdef CONFIG_MODELOS_KERNEL_ONLY
+ obj-y += modelos-ucs2.o
+ endif
++
++ifdef CONFIG_MODELOS_KERNEL_ONLY
++obj-y := $(filter-out usercopy.o strncpy_from_user.o strnlen_user.o,$(obj-y))
++lib-y := $(filter-out usercopy.o strncpy_from_user.o strnlen_user.o,$(lib-y))
++endif
+diff --git a/lib/kstrtox.c b/lib/kstrtox.c
+--- a/lib/kstrtox.c
++++ b/lib/kstrtox.c
+@@ -396,6 +396,7 @@
+  * Since "base" would be a nonsense argument, this open-codes the
+  * _from_user helper instead of using the helper macro below.
+  */
++#ifndef CONFIG_MODELOS_KERNEL_ONLY
+ int kstrtobool_from_user(const char __user *s, size_t count, bool *res)
+ {
+ 	/* Longest string needed to differentiate, newline, terminator */
+@@ -433,3 +434,5 @@
+ kstrto_from_user(kstrtos16_from_user,	kstrtos16,	s16);
+ kstrto_from_user(kstrtou8_from_user,	kstrtou8,	u8);
+ kstrto_from_user(kstrtos8_from_user,	kstrtos8,	s8);
++
++#endif
+diff --git a/arch/x86/kernel/cpu/common.c b/arch/x86/kernel/cpu/common.c
+--- a/arch/x86/kernel/cpu/common.c
++++ b/arch/x86/kernel/cpu/common.c
+@@ -2291,7 +2291,7 @@
+ 	wrmsrl(MSR_LSTAR, 0);
+ 	wrmsrl(MSR_CSTAR, 0);
+ 	wrmsrl(MSR_STAR, 0);
+-	wrmsrl(MSR_IA32_SYSENTER_CS, 0);
++	wrmsr_safe(MSR_IA32_SYSENTER_CS, 0, 0);
+ #endif
+ }
+ #endif /* CONFIG_X86_64 */
+diff --git a/kernel/signal.c b/kernel/signal.c
+--- a/kernel/signal.c
++++ b/kernel/signal.c
+@@ -1489,6 +1489,7 @@
+  * control characters do (^C, ^Z etc)
+  * - the caller must hold at least a readlock on tasklist_lock
+  */
++#ifndef CONFIG_MODELOS_KERNEL_ONLY
+ int __kill_pgrp_info(int sig, struct kernel_siginfo *info, struct pid *pgrp)
+ {
+ 	struct task_struct *p = NULL;
+@@ -1508,6 +1509,7 @@
+ 
+ 	return ret;
+ }
++#endif
+ 
+ static int kill_pid_info_type(int sig, struct kernel_siginfo *info,
+ 				struct pid *pid, enum pid_type type)
+@@ -1945,10 +1947,12 @@
+ 	return ret;
+ }
+ 
++#ifndef CONFIG_MODELOS_KERNEL_ONLY
+ int kill_pgrp(struct pid *pid, int sig, int priv)
+ {
+ 	return kill_pgrp_info(sig, __si_special(priv), pid);
+ }
++#endif
+ EXPORT_SYMBOL(kill_pgrp);
+ 
+ int kill_pid(struct pid *pid, int sig, int priv)
+@@ -3616,6 +3620,7 @@
+ 	return ((char __user *)info) + sizeof(struct kernel_siginfo);
+ }
+ 
++#ifndef CONFIG_MODELOS_KERNEL_ONLY
+ int copy_siginfo_to_user(siginfo_t __user *to, const kernel_siginfo_t *from)
+ {
+ 	char __user *expansion = si_expansion(to);
+@@ -3625,7 +3630,9 @@
+ 		return -EFAULT;
+ 	return 0;
+ }
+-
++#endif
++
++#ifndef CONFIG_MODELOS_KERNEL_ONLY
+ static int post_copy_siginfo_from_user(kernel_siginfo_t *info,
+ 				       const siginfo_t __user *from)
+ {
+@@ -3648,7 +3655,9 @@
+ 	}
+ 	return 0;
+ }
+-
++#endif
++
++#ifndef CONFIG_MODELOS_KERNEL_ONLY
+ static int __copy_siginfo_from_user(int signo, kernel_siginfo_t *to,
+ 				    const siginfo_t __user *from)
+ {
+@@ -3657,13 +3666,16 @@
+ 	to->si_signo = signo;
+ 	return post_copy_siginfo_from_user(to, from);
+ }
+-
++#endif
++
++#ifndef CONFIG_MODELOS_KERNEL_ONLY
+ int copy_siginfo_from_user(kernel_siginfo_t *to, const siginfo_t __user *from)
+ {
+ 	if (copy_from_user(to, from, sizeof(struct kernel_siginfo)))
+ 		return -EFAULT;
+ 	return post_copy_siginfo_from_user(to, from);
+ }
++#endif
+ 
+ #ifdef CONFIG_COMPAT
+ /**
+diff --git a/kernel/printk/printk.c b/kernel/printk/printk.c
+--- a/kernel/printk/printk.c
++++ b/kernel/printk/printk.c
+@@ -1575,6 +1575,7 @@
+ }
+ 
+ /* The caller is responsible for making sure @size is greater than 0. */
++#ifndef CONFIG_MODELOS_KERNEL_ONLY
+ static int syslog_print(char __user *buf, int size)
+ {
+ 	struct printk_info info;
+@@ -1678,7 +1679,9 @@
+ 	kfree(text);
+ 	return len;
+ }
+-
++#endif
++
++#ifndef CONFIG_MODELOS_KERNEL_ONLY
+ static int syslog_print_all(char __user *buf, int size, bool clear)
+ {
+ 	struct printk_info info;
+@@ -1730,6 +1733,7 @@
+ 	kfree(text);
+ 	return len;
+ }
++#endif
+ 
+ static void syslog_clear(void)
+ {
+@@ -1738,6 +1742,7 @@
+ 	mutex_unlock(&syslog_lock);
+ }
+ 
++#ifndef CONFIG_MODELOS_KERNEL_ONLY
+ int do_syslog(int type, char __user *buf, int len, int source)
+ {
+ 	struct printk_info info;
+@@ -1850,6 +1855,7 @@
+ 
+ 	return error;
+ }
++#endif
+ 
+ #ifndef CONFIG_MODELOS_KERNEL_ONLY
+ SYSCALL_DEFINE3(syslog, int, type, char __user *, buf, int, len)
+diff --git a/lib/bitmap-str.c b/lib/bitmap-str.c
+--- a/lib/bitmap-str.c
++++ b/lib/bitmap-str.c
+@@ -21,6 +21,7 @@
+  * @maskp: pointer to bitmap array that will contain result.
+  * @nmaskbits: size of bitmap, in bits.
+  */
++#ifndef CONFIG_MODELOS_KERNEL_ONLY
+ int bitmap_parse_user(const char __user *ubuf,
+ 			unsigned int ulen, unsigned long *maskp,
+ 			int nmaskbits)
+@@ -37,6 +38,7 @@
+ 	kfree(buf);
+ 	return ret;
+ }
++#endif
+ EXPORT_SYMBOL(bitmap_parse_user);
+ 
+ /**
+@@ -418,6 +420,7 @@
+  *
+  * Wrapper for bitmap_parselist(), providing it with user buffer.
+  */
++#ifndef CONFIG_MODELOS_KERNEL_ONLY
+ int bitmap_parselist_user(const char __user *ubuf,
+ 			unsigned int ulen, unsigned long *maskp,
+ 			int nmaskbits)
+@@ -434,6 +437,7 @@
+ 	kfree(buf);
+ 	return ret;
+ }
++#endif
+ EXPORT_SYMBOL(bitmap_parselist_user);
+ 
+ static const char *bitmap_get_x32_reverse(const char *start,
+diff --git a/lib/kfifo.c b/lib/kfifo.c
+--- a/lib/kfifo.c
++++ b/lib/kfifo.c
+@@ -186,6 +186,7 @@
+ }
+ EXPORT_SYMBOL(__kfifo_out);
+ 
++#ifndef CONFIG_MODELOS_KERNEL_ONLY
+ static unsigned long kfifo_copy_from_user(struct __kfifo *fifo,
+ 	const void __user *from, unsigned int len, unsigned int off,
+ 	unsigned int *copied)
+@@ -220,7 +221,9 @@
+ 	/* return the number of elements which are not copied */
+ 	return ret;
+ }
+-
++#endif
++
++#ifndef CONFIG_MODELOS_KERNEL_ONLY
+ int __kfifo_from_user(struct __kfifo *fifo, const void __user *from,
+ 		unsigned long len, unsigned int *copied)
+ {
+@@ -245,8 +248,10 @@
+ 	fifo->in += len;
+ 	return err;
+ }
++#endif
+ EXPORT_SYMBOL(__kfifo_from_user);
+ 
++#ifndef CONFIG_MODELOS_KERNEL_ONLY
+ static unsigned long kfifo_copy_to_user(struct __kfifo *fifo, void __user *to,
+ 		unsigned int len, unsigned int off, unsigned int *copied)
+ {
+@@ -280,7 +285,9 @@
+ 	/* return the number of elements which are not copied */
+ 	return ret;
+ }
+-
++#endif
++
++#ifndef CONFIG_MODELOS_KERNEL_ONLY
+ int __kfifo_to_user(struct __kfifo *fifo, void __user *to,
+ 		unsigned long len, unsigned int *copied)
+ {
+@@ -304,6 +311,7 @@
+ 	fifo->out += len;
+ 	return err;
+ }
++#endif
+ EXPORT_SYMBOL(__kfifo_to_user);
+ 
+ static unsigned int setup_sgl_buf(struct __kfifo *fifo, struct scatterlist *sgl,
+@@ -505,6 +513,7 @@
+ }
+ EXPORT_SYMBOL(__kfifo_skip_r);
+ 
++#ifndef CONFIG_MODELOS_KERNEL_ONLY
+ int __kfifo_from_user_r(struct __kfifo *fifo, const void __user *from,
+ 	unsigned long len, unsigned int *copied, size_t recsize)
+ {
+@@ -527,8 +536,10 @@
+ 	fifo->in += len + recsize;
+ 	return 0;
+ }
++#endif
+ EXPORT_SYMBOL(__kfifo_from_user_r);
+ 
++#ifndef CONFIG_MODELOS_KERNEL_ONLY
+ int __kfifo_to_user_r(struct __kfifo *fifo, void __user *to,
+ 	unsigned long len, unsigned int *copied, size_t recsize)
+ {
+@@ -552,6 +563,7 @@
+ 	fifo->out += n + recsize;
+ 	return 0;
+ }
++#endif
+ EXPORT_SYMBOL(__kfifo_to_user_r);
+ 
+ unsigned int __kfifo_dma_in_prepare_r(struct __kfifo *fifo,
+diff --git a/kernel/sched/core.c b/kernel/sched/core.c
+--- a/kernel/sched/core.c
++++ b/kernel/sched/core.c
+@@ -5284,8 +5284,10 @@
+ 	trace_sched_exit_tp(true);
+ 	preempt_enable();
+ 
++#ifndef CONFIG_MODELOS_KERNEL_ONLY
+ 	if (current->set_child_tid)
+ 		put_user(task_pid_vnr(current), current->set_child_tid);
++#endif
+ 
+ 	calculate_sigpending();
+ }
+diff --git a/kernel/time/time.c b/kernel/time/time.c
+--- a/kernel/time/time.c
++++ b/kernel/time/time.c
+@@ -891,6 +891,7 @@
+  *
+  * Return: 0 on success or negative errno on error
+  */
++#ifndef CONFIG_MODELOS_KERNEL_ONLY
+ int get_timespec64(struct timespec64 *ts,
+ 		   const struct __kernel_timespec __user *uts)
+ {
+@@ -1077,3 +1078,5 @@
+ 	return 0;
+ }
+ EXPORT_SYMBOL_GPL(put_old_itimerspec32);
++
++#endif
+diff --git a/mm/page_alloc.c b/mm/page_alloc.c
+--- a/mm/page_alloc.c
++++ b/mm/page_alloc.c
+@@ -4736,6 +4736,16 @@
+ 						struct alloc_context *ac)
+ {
+ #ifdef CONFIG_MODELOS_KERNEL_ONLY
++	/* No user/file reclaim. Preserve the no-fail contract for kernel users. */
++	if (gfp_mask & __GFP_NOFAIL) {
++		struct page *page;
++		do {
++			page = get_page_from_freelist(gfp_mask, order, ALLOC_WMARK_MIN, ac);
++			if (page)
++				return page;
++			schedule_timeout_uninterruptible(1);
++		} while (1);
++	}
+ 	warn_alloc(gfp_mask, NULL, "ModelOS kernel allocation failed, order:%u", order);
+ 	return NULL;
+ #else
+diff --git a/init/modelos.c b/init/modelos.c
+--- a/init/modelos.c
++++ b/init/modelos.c
+@@ -38,6 +38,16 @@
+ 	return 0;
+ }
+ 
++/* Exercise real kthread return/stop after deleting user exit paths. */
++static int modelos_lifecycle_probe(void *unused)
++{
++
++	complete(unused);
++	while (!kthread_should_stop())
++		schedule_timeout_interruptible(1);
++	return 37;
++}
++
+ void __noreturn modelos_enter(void)
+ {
+ 	unsigned int cpu, workers = 0;
+@@ -46,6 +56,24 @@
+ 	asm volatile("mov %%cs,%0" : "=r" (cs));
+ 	pr_info("MODELOS_PRIVILEGE cpl=%u cs=0x%x active_mm_init=%u\n",
+ 		cs & 3, cs, current->active_mm == &init_mm);
++
++	{
++		DECLARE_COMPLETION_ONSTACK(started);
++		struct task_struct *probe;
++
++		probe = kthread_run(modelos_lifecycle_probe, &started,
++						      "modelos-exit-check");
++		int result;
++
++		if (IS_ERR(probe)) {
++			result = PTR_ERR(probe);
++		} else {
++			wait_for_completion(&started);
++
++			result = kthread_stop(probe);
++		}
++		pr_info("MODELOS_KTHREAD_EXIT result=%d expected=37\n", result);
++	}
+ 
+ 	for_each_online_cpu(cpu) {
+ 		struct task_struct *task;
+diff --git a/kernel/time/hrtimer.c b/kernel/time/hrtimer.c
+--- a/kernel/time/hrtimer.c
++++ b/kernel/time/hrtimer.c
+@@ -2090,6 +2090,7 @@
+ }
+ EXPORT_SYMBOL_GPL(hrtimer_setup_sleeper_on_stack);
+ 
++#ifndef CONFIG_MODELOS_KERNEL_ONLY
+ int nanosleep_copyout(struct restart_block *restart, struct timespec64 *ts)
+ {
+ 	switch(restart->nanosleep.type) {
+@@ -2183,6 +2184,8 @@
+ 	destroy_hrtimer_on_stack(&t.timer);
+ 	return ret;
+ }
++
++#endif /* !CONFIG_MODELOS_KERNEL_ONLY */
+ 
+ #ifdef CONFIG_64BIT
+ 
+diff --git a/kernel/exit.c b/kernel/exit.c
+--- a/kernel/exit.c
++++ b/kernel/exit.c
+@@ -249,10 +249,12 @@
+ void release_task(struct task_struct *p)
+ {
+ 	struct release_task_post post;
++	struct pid *thread_pid;
++#ifndef CONFIG_MODELOS_KERNEL_ONLY
+ 	struct task_struct *leader;
+-	struct pid *thread_pid;
+ 	int zap_leader;
+ repeat:
++#endif
+ 	memset(&post, 0, sizeof(post));
+ 
+ 	/* don't need to get the RCU readlock here - the process is dead and
+@@ -283,8 +285,8 @@
+ 	 * group, and the leader is zombie, then notify the
+ 	 * group leader's parent process. (if it wants notification.)
+ 	 */
++#ifndef CONFIG_MODELOS_KERNEL_ONLY
+ 	zap_leader = 0;
+-#ifndef CONFIG_MODELOS_KERNEL_ONLY
+ 	leader = p->group_leader;
+ 	if (leader != p && thread_group_empty(leader)
+ 			&& leader->exit_state == EXIT_ZOMBIE) {
+@@ -322,9 +324,11 @@
+ 
+ 	put_task_struct_rcu_user(p);
+ 
++#ifndef CONFIG_MODELOS_KERNEL_ONLY
+ 	p = leader;
+ 	if (unlikely(zap_leader))
+ 		goto repeat;
++#endif
+ }
+ 
+ int rcuwait_wake_up(struct rcuwait *w)
+@@ -364,6 +368,7 @@
+  *
+  * "I ask you, have you ever known what it is to be an orphan?"
+  */
++#ifndef CONFIG_MODELOS_KERNEL_ONLY
+ static int will_become_orphaned_pgrp(struct pid *pgrp,
+ 					struct task_struct *ignored_task)
+ {
+@@ -382,7 +387,9 @@
+ 
+ 	return 1;
+ }
+-
++#endif
++
++#ifndef CONFIG_MODELOS_KERNEL_ONLY
+ int is_current_pgrp_orphaned(void)
+ {
+ 	int retval;
+@@ -393,7 +400,9 @@
+ 
+ 	return retval;
+ }
+-
++#endif
++
++#ifndef CONFIG_MODELOS_KERNEL_ONLY
+ static bool has_stopped_jobs(struct pid *pgrp)
+ {
+ 	struct task_struct *p;
+@@ -405,12 +414,14 @@
+ 
+ 	return false;
+ }
++#endif
+ 
+ /*
+  * Check to see if any process groups have become orphaned as
+  * a result of our exiting, and if they have any stopped jobs,
+  * send them a SIGHUP and then a SIGCONT. (POSIX 3.2.2.2)
+  */
++#ifndef CONFIG_MODELOS_KERNEL_ONLY
+ static void
+ kill_orphaned_pgrp(struct task_struct *tsk, struct task_struct *parent)
+ {
+@@ -436,6 +447,7 @@
+ 		__kill_pgrp_info(SIGCONT, SEND_SIG_PRIV, pgrp);
+ 	}
+ }
++#endif
+ 
+ static void coredump_task_exit(struct task_struct *tsk,
+ 			       struct core_state *core_state)
+@@ -563,11 +575,9 @@
+  * Turn us into a lazy TLB process if we
+  * aren't already..
+  */
++#ifndef CONFIG_MODELOS_KERNEL_ONLY
+ static void exit_mm(void)
+ {
+-#ifdef CONFIG_MODELOS_KERNEL_ONLY
+-	/* Kernel workers never own a user mm. */
+-#else
+ 	struct mm_struct *mm = current->mm;
+ 
+ 	exit_mm_release(current, mm);
+@@ -601,9 +611,10 @@
+ 	mmput(mm);
+ 	if (test_thread_flag(TIF_MEMDIE))
+ 		exit_oom_victim();
+-#endif
+-}
+-
++}
++#endif
++
++#ifndef CONFIG_MODELOS_KERNEL_ONLY
+ static struct task_struct *find_alive_thread(struct task_struct *p)
+ {
+ 	struct task_struct *t;
+@@ -750,6 +761,8 @@
+ 	list_splice_tail_init(&father->children, &reaper->children);
+ }
+ 
++#endif
++
+ /*
+  * Send signals to all our closest relatives so that they know
+  * to properly mourn us..
+@@ -990,7 +1003,18 @@
+ 	 */
+ 	perf_event_exit_task(tsk);
+ 
++#ifdef CONFIG_MODELOS_KERNEL_ONLY
++	/* Extracted from mm_release: kernel thread lifetime, no mm or user TID. */
++	task_lock(tsk);
++	if (tsk->vfork_done) {
++		struct completion *exited = tsk->vfork_done;
++		tsk->vfork_done = NULL;
++		complete(exited);
++	}
++	task_unlock(tsk);
++#else
+ 	exit_mm();
++#endif
+ 
+ 	if (group_dead)
+ 		acct_process();
