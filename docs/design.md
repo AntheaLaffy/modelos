@@ -209,3 +209,39 @@ See [related-work.md](related-work.md).
   VM shutdown until host reboot), so GPU-in-VM iteration on a shared host is
   risky; GPU bring-up is planned on a dedicated bare-metal host instead.
 - Engineering scope; venue timing (OSDI '27 is likely too early).
+
+## 8. GPU bring-up by record and replay (quotes 32-34)
+
+ModelOS needs four things from the GPU stack: (1) GSP boot and GPU
+initialization, done by RM, which is already built into the kernel; (2) a
+context: a sequence of RM alloc/control calls (client, device, address space,
+channel, GPFIFO, compute object); (3) cubin loading; (4) launches (QMD,
+pushbuffer methods, doorbell). libcuda only does (2)-(4).
+
+With a persistent megakernel, (2)-(4) happen once: after the single launch the
+runtime only writes request descriptors to a GPU-visible queue. That one-time
+bring-up is recorded on the full stack and replayed by ModelOS, extending
+load-time specialization from the model to the driver: the Model Image holds
+compiled cubins, the recorded and symbolized bring-up, and the weight layout.
+
+Two recording levels are tried in parallel:
+
+| Level | Recorded | ModelOS keeps | Expected trade-off |
+| --- | --- | --- | --- |
+| L1, RM API | libcuda's ioctls on `/dev/nvidia*` (alloc/control/map) plus the pushbuffer, GPFIFO and QMD bytes it writes through its mappings | RM inside the kernel; no libcuda | Fastest to work; tied to driver 615.78.08 and this GPU/VBIOS |
+| L2, GSP RPC + MMIO | RM-to-GSP RPC messages, register accesses and the memory RM sets up during bring-up | a replayer plus the GSP firmware; most of RM removed | Smallest stack and strongest claim; GSP replies carry dynamic data, so the replay is the most fragile |
+
+Replay is symbolic, not a byte-for-byte tape: handles, GPU virtual addresses,
+channel IDs and values returned by RM or GSP become symbols that later calls
+reference. Recording happens in a stock Linux guest on g485 (driver 615.78.08
+built from source); every ModelOS run is a fresh guest boot, so the GPU starts
+from reset and no live context has to cross kexec.
+
+Closest prior work: GPUReplay (ASPLOS '22) records GPU executions on a full
+stack and replays them with a ~50 KB replayer on integrated mobile GPUs and
+fixed inference graphs. ModelOS differs in the device (discrete NVIDIA GPU with
+GSP firmware), the workload (dynamic serving; only bring-up is replayed and a
+persistent megakernel serves requests) and the role of the recorded state (an
+OS object that can be kept across kexec, claim C2). Checkpoint/restore
+(`cuda-checkpoint`) and VFIO device-state migration need the vendor driver at
+restore time and are comparison points, not the mechanism.
