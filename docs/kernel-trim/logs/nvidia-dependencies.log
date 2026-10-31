@@ -1,0 +1,26 @@
+make: Entering directory '/workspaces/src/linux'
+make[1]: Entering directory '/workspaces/src/open-gpu-kernel-modules/kernel-open'
+***
+*** The present kernel disabled CONFIG_MODULES.
+*** You cannot build or install external modules.
+***
+make[2]: *** [/workspaces/src/linux/Makefile:1945: __external_modules_error] Error 1
+make[1]: *** [/workspaces/src/linux/Makefile:248: __sub-make] Error 2
+make[1]: Leaving directory '/workspaces/src/open-gpu-kernel-modules/kernel-open'
+make: *** [Makefile:248: __sub-make] Error 2
+make: Leaving directory '/workspaces/src/linux'
+nvidia/nv-caps.c:257:1: error: type defaults to 'int' in declaration of 'NV_DEFINE_SINGLE_PROCFS_FILE_READ_ONLY' [-Wimplicit-int]
+nvidia/nv-caps.c:257:1: error: parameter names (without types) in function declaration [-Wdeclaration-missing-parameter-type]
+nvidia/nv-caps.c:259:1: error: type defaults to 'int' in declaration of 'NV_DEFINE_SINGLE_PROCFS_FILE_READ_ONLY' [-Wimplicit-int]
+nvidia/nv-caps.c:259:1: error: parameter names (without types) in function declaration [-Wdeclaration-missing-parameter-type]
+nvidia/nv-caps.c:261:1: error: type defaults to 'int' in declaration of 'NV_DEFINE_SINGLE_PROCFS_FILE_READ_ONLY' [-Wimplicit-int]
+nvidia/nv-caps.c:261:1: error: parameter names (without types) in function declaration [-Wdeclaration-missing-parameter-type]
+ERROR: modpost: "dma_buf_move_notify" [nvidia-uvm.ko] undefined!
+ERROR: modpost: "dma_buf_dynamic_attach" [nvidia-uvm.ko] undefined!
+ERROR: modpost: "dma_buf_export" [nvidia-uvm.ko] undefined!
+ERROR: modpost: "dma_buf_map_attachment" [nvidia-uvm.ko] undefined!
+ERROR: modpost: "dma_buf_unmap_attachment" [nvidia-uvm.ko] undefined!
+ERROR: modpost: "dma_buf_get" [nvidia-uvm.ko] undefined!
+ERROR: modpost: "dma_buf_put" [nvidia-uvm.ko] undefined!
+ERROR: modpost: "dma_buf_fd" [nvidia-uvm.ko] undefined!
+ERROR: modpost: "dma_buf_detach" [nvidia-uvm.ko] undefined!

@@ -1,0 +1,24 @@
+nvidia.o: warning: objtool: .eh_frame+0xfc: data relocation to !ENDBR: __x86_indirect_thunk_r12+0x0
+nvidia.o: warning: objtool: .eh_frame+0x110: data relocation to !ENDBR: __x86_indirect_thunk_r13+0x0
+nvidia.o: warning: objtool: .eh_frame+0x124: data relocation to !ENDBR: __x86_indirect_thunk_r14+0x0
+nvidia.o: warning: objtool: .eh_frame+0x138: data relocation to !ENDBR: __x86_indirect_thunk_r15+0x0
+  MODPOST Module.symvers
+  CC [M]  nvidia.mod.o
+  CC [M]  .module-common.o
+  CC [M]  nvidia-uvm.mod.o
+  LD [M]  nvidia.ko
+  LD [M]  nvidia-uvm.ko
+make[2]: Leaving directory '/workspaces/src/open-gpu-kernel-modules/kernel-open'
+make[1]: Leaving directory '/workspaces/src/linux'
+make: Leaving directory '/workspaces/src/open-gpu-kernel-modules/kernel-open'
+/workspaces/src/open-gpu-kernel-modules/kernel-open/nvidia.ko 21144000 bytes
+/workspaces/src/open-gpu-kernel-modules/kernel-open/nvidia-uvm.ko 1540584 bytes
+   text	   data	    bss	    dec	    hex	filename
+14906020	 211502	  61424	15178946	 e79cc2	/workspaces/src/open-gpu-kernel-modules/kernel-open/nvidia.ko
+ 794379	  14520	 247464	1056363	 101e6b	/workspaces/src/open-gpu-kernel-modules/kernel-open/nvidia-uvm.ko
+FIRMWARE_IMPORTS
+                 U release_firmware
+                 U request_firmware
+MODULE_SHA256
+f0e85bbcbb2363e2e3754ee2c82b2cd6a6d228d309739252b5c5cc688ab35247  /workspaces/src/open-gpu-kernel-modules/kernel-open/nvidia.ko
+beef0c76461c3f00af36d18ffca3e34d478af0aa6eacf2d26df2e9ee6f2ff109  /workspaces/src/open-gpu-kernel-modules/kernel-open/nvidia-uvm.ko

@@ -343,3 +343,79 @@ The experiment therefore proves kernel-only execution and substantial
 specialization, not deletion of every implementation related to processes,
 VMAs or POSIX. Further pruning should follow the chosen GPU API rather than
 discarding interfaces the driver immediately needs back.
+
+### NVIDIA compute-module build, without hardware
+
+NVIDIA open modules are pinned to tag `615.78.08`, commit
+`1a82fbfda8f321b056eb3568850f9316c5e465c5`, outside this repository at
+`/workspaces/src/open-gpu-kernel-modules`. The driver source is unmodified.
+Only the compute-relevant `nvidia` and `nvidia-uvm` modules are built;
+modeset, DRM, peermem and vGPU/VFIO are not part of this test.
+
+```sh
+kernel/build.sh modelos-gpu
+JOBS=2 kernel/nvidia-build.sh modelos-gpu
+```
+
+The wrapper builds kernel module exports, uses NVIDIA's source build for its
+OS-agnostic RM object, and builds `kernel-open/` against the exact source and
+output directories. It cleans the configuration-specific interface objects
+and conftests before rebuilding. This matters: incremental reuse from the
+earlier no-firmware configuration left `nv_get_firmware()` as a return-NULL
+stub even after enabling the loader. The clean final build instead imports
+**`request_firmware` and `release_firmware`**, verified with `nm -u`.
+
+No module was installed or loaded, no firmware was loaded, and no GPU was
+opened, passed through or probed. Both modules passed compilation and final
+modpost/link; their vermagic matches the patched kernel release
+`6.18.57-dirty SMP`. The GPU configuration itself also boots the same C entry
+with four workers, CPL 0, no initramfs and no user-space init. Its one control
+boot reached ready in 1.268350 s wall time and exited by QMP; that single run
+is not a performance comparison. See [GPU-profile boot](logs/modelos-gpu-kvm.log)
+and [clean module-build result](logs/nvidia-build.log).
+
+| Artifact | File bytes | text | data | bss |
+| --- | ---: | ---: | ---: | ---: |
+| GPU-profile bzImage | 1,217,536 | - | - | - |
+| GPU-profile vmlinux | 11,192,472 | 4,444,546 | 1,574,148 | 864,256 |
+| nvidia.ko | 21,144,000 | 14,906,020 | 211,502 | 61,424 |
+| nvidia-uvm.ko | 1,540,584 | 794,379 | 14,520 | 247,464 |
+| Linux-facing nv-interface.o | - | 372,533 | 143,200 | 28,304 |
+
+The modules are separate ELF artifacts, not included in the bzImage. These
+sizes exclude GSP firmware, CUDA user libraries, runtime allocations and GPU
+memory, and are not measurements of loaded driver RAM.
+
+#### Additional configuration and retained dependencies
+
+The exact resolved delta is [gpu-config-diff.txt](inventory/gpu-config-diff.txt).
+Four requested switches and one selected framework establish this build:
+
+| Option / subsystem | Evidence and role |
+| --- | --- |
+| `MODULES=y` | the minimal profile fails immediately: external modules cannot be built when MODULES is off; ELF module loading is separate from the disabled user executable loader |
+| `PROC_FS=y` | unmodified `nv-caps.c` fails to compile without its proc capability-directory helpers, even though other NVIDIA proc code is guarded |
+| `SYNC_FILE=y` -> `DMA_SHARED_BUFFER=y` | provides the hidden DMA-BUF framework without enabling DRM; UVM modpost otherwise reports missing `dma_buf_export`, `dma_buf_dynamic_attach`, `dma_buf_get`, etc. |
+| `FW_LOADER=y` | supplies the real firmware request/release mechanism; build-only success with a stub would not support GSP startup |
+| scheduler/kthreads/workqueues/RCU | already retained; actual imports include `kthread_create_on_node`, `kthread_stop`, `queue_work_on`, `schedule` and synchronization helpers |
+| core mm and mapping APIs | already retained; vmalloc/vmap, page allocation/pinning and mapping interfaces are used by the modules |
+| PCI and DMA | already retained; imports include PCI registration/configuration/BAR helpers and `dma_map_page_attrs`, `dma_map_sg_attrs`, `dma_alloc_attrs` |
+| IOMMU, MMU notifiers/HMM, sysfs and MSI | not enabled in this compile profile; this result does not qualify those hardware/memory-management paths or prove full CUDA/UVM functionality without them |
+
+Procfs also brings its normal sysctl/page-monitor defaults, and module support
+selects executable-memory machinery. These are listed in the complete delta;
+the GPU profile is a measured compatibility configuration, not a claim of the
+smallest possible GPU runtime. BINFMT_ELF, MULTIUSER, networking and block
+storage remain disabled. Failure excerpts are in
+[nvidia-dependencies.log](logs/nvidia-dependencies.log); final imports are in
+[nvidia-imports.txt](inventory/nvidia-imports.txt).
+
+The [NVIDIA release README](https://github.com/NVIDIA/open-gpu-kernel-modules/blob/615.78.08/README.md)
+requires matching GSP firmware and user driver components. The module metadata
+lists versioned firmware names including `nvidia/615.78.08/gsp_tu10x.bin` and
+`gsp_ga10x.bin`. No firmware assets were included: `EXTRA_FIRMWARE` is empty,
+and the user-helper fallback remains off. A real no-rootfs GPU image must
+provide its target's matching firmware through built-in firmware or another
+explicit in-kernel storage path. Module loading, PCI/device initialization,
+interrupts, DMA coherence, IOMMU/SVA and actual command execution remain
+unverified because this lane deliberately has no GPU.
