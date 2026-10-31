@@ -176,3 +176,88 @@ single-CPU trial for comparison with the baseline. See the final
 [tiny-kvm.log](logs/tiny-kvm.log). Boot attempts also now wait for the VM lock,
 so concurrent build completions queue their boots instead of creating competing
 guests or failing at a busy lock.
+
+## K4: kernel-only C entry
+
+```sh
+kernel/build.sh modelos
+kernel/boot.sh modelos
+```
+
+The guarded patch completes initcalls, async init and init-memory release,
+marks the system running, and enters `modelos_enter()` instead of executing
+init. It bypasses root preparation and initial console file descriptors.
+There is **no user-space init, executable, root disk or initramfs**. PID 1
+remains an internal kernel task and sleeps; exiting it would hit Linux's init
+task invariant. One bound kthread per online CPU acknowledges startup and
+then sleeps. This is a boot/runtime skeleton, not inference or a Request/Job
+scheduler.
+
+The final configuration disables `MULTIUSER`, `BINFMT_ELF`, `BINFMT_SCRIPT`,
+`BLK_DEV_INITRD`, `PROC_FS`, `SYSFS`, `SHMEM`, `TMPFS`, `BLOCK`, `NET`,
+`MODULES`, `POSIX_TIMERS`, `ADVISE_SYSCALLS`, `MEMBARRIER`, `FUTEX`, `EPOLL`,
+`EVENTFD`, `SIGNALFD`, `TIMERFD`, `AIO`, `IO_URING`, `COREDUMP`,
+`FILE_LOCKING`, `INOTIFY_USER` and `DNOTIFY`. Many were already off in the
+tiny reference. The resolved config, rather than the requested list, is the
+record of what was actually removed.
+
+Further reduction disables `SCHED_MC_PRIO`, `CPU_FREQ`, `CPU_IDLE`, ACPI
+processor policy and `PERF_EVENTS`. Disabling perf required source changes:
+x86 otherwise selects it unconditionally. Hardware-breakpoint capability
+and objects are gated together, ptrace debug-register operations become
+unsupported without that capability, instruction decoding remains enabled
+for exception/text-patching paths, and zero debug-register bookkeeping stays
+for low-level context/exception handling. Direct includes and the LBR stub
+type fix dependencies previously hidden by perf headers. The perf-only Intel
+debug-store mapping is omitted. Normal non-ModelOS x86 configurations retain
+their original perf selection.
+
+The attempts established concrete dependencies: removing only the perf select
+failed on hardware-breakpoint fields; removing that facility exposed ptrace
+and header dependencies; linking then required the instruction decoder,
+`cpu_dr7` and its restore plumbing. The final build has no unmet Kconfig
+dependencies and boots with perf and CPU frequency/idle policies genuinely off.
+`checkpatch.pl --no-signoff --no-tree` reports zero errors and one generic
+MAINTAINERS warning for the new internal payload file.
+
+| C kernel-only, 4 CPUs | bzImage | vmlinux file | text | data | bss |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| bytes | 1,115,136 | 10,548,600 | 4,193,976 | 1,521,628 | 868,352 |
+
+KVM wall times: **0.699060, 0.587396, 0.576968 s**; median **0.587396 s**.
+All three passed the four-worker and CPL checks and ended with QMP quit.
+See [modelos-kvm.log](logs/modelos-kvm.log). The kernel-only boot command
+contains no `-initrd` and the payload does not execute an init program.
+
+```text
+modelos: MODELOS_PRIVILEGE cpl=0 cs=0x10 active_mm_init=1
+modelos: worker cpu=0 actual_cpu=0 pid=38 mm=none online
+modelos: worker cpu=1 actual_cpu=1 pid=39 mm=none online
+modelos: worker cpu=2 actual_cpu=2 pid=40 mm=none online
+modelos: worker cpu=3 actual_cpu=3 pid=41 mm=none online
+modelos: MODELOS_READY workers=4 pid=1 pid1_mm=none
+VM_QMP_QUIT
+```
+
+### What this removes, and what remains
+
+The payload runs in ring 0 with `current->mm == NULL` and the kernel's
+`init_mm` active. No service process or per-process user address space is
+created. Following operator quote 24, this is an architectural property;
+zero Linux instructions on a serving core is not an acceptance requirement.
+
+Linux's internal task structures, kernel clone, scheduler, kthreads,
+workqueues, RCU, timers, IRQ/APIC, allocators and x86 page tables remain.
+The workers themselves use those facilities, as do retained drivers. x86-64
+requires paging; no user-space address space does not imply no MMU.
+
+Optional syscall facilities are off, but **core syscall implementations and
+VFS/process-MM code have not been deleted**. `nm` still finds `do_mmap`,
+`kernel_clone`, `__x64_sys_read`, `vfs_read`, `schedule` and `vmalloc`.
+The core objects and x86 syscall dispatch reference them, and boot/task/driver
+initialization uses common fs/mm structures. There is no single Kconfig switch
+to remove them. This lane does not claim that VMAs, rmap, page-cache code or
+all POSIX implementations vanished from the linked binary. Eliminating these
+requires a further source-level reachability and driver-interface redesign.
+The current service-facing skeleton exposes none of those user abstractions;
+model arenas, Request/Job ownership and GPU submission are still future work.

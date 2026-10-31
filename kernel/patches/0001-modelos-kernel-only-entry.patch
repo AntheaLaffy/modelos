@@ -1,0 +1,319 @@
+diff --git a/arch/x86/Kconfig b/arch/x86/Kconfig
+index 8623c4a5c..3dcb1b0b7 100644
+--- a/arch/x86/Kconfig
++++ b/arch/x86/Kconfig
+@@ -244,7 +244,7 @@ config X86
+ 	select HAVE_FUNCTION_GRAPH_TRACER	if X86_32 || (X86_64 && DYNAMIC_FTRACE)
+ 	select HAVE_FUNCTION_TRACER
+ 	select HAVE_GCC_PLUGINS
+-	select HAVE_HW_BREAKPOINT
++	select HAVE_HW_BREAKPOINT if PERF_EVENTS
+ 	select HAVE_IOREMAP_PROT
+ 	select HAVE_IRQ_EXIT_ON_IRQ_STACK	if X86_64
+ 	select HAVE_IRQ_TIME_ACCOUNTING
+@@ -262,7 +262,7 @@ config X86
+ 	select HAVE_KRETPROBES
+ 	select HAVE_RETHOOK
+ 	select HAVE_LIVEPATCH			if X86_64
+-	select HAVE_MIXED_BREAKPOINTS_REGS
++	select HAVE_MIXED_BREAKPOINTS_REGS if HAVE_HW_BREAKPOINT
+ 	select HAVE_MOD_ARCH_SPECIFIC
+ 	select HAVE_MOVE_PMD
+ 	select HAVE_MOVE_PUD
+@@ -313,7 +313,7 @@ config X86
+ 	select NUMA_MEMBLKS			if NUMA
+ 	select PCI_DOMAINS			if PCI
+ 	select PCI_LOCKLESS_CONFIG		if PCI
+-	select PERF_EVENTS
++	select PERF_EVENTS if !MODELOS
+ 	select RTC_LIB
+ 	select RTC_MC146818_LIB
+ 	select SPARSE_IRQ
+@@ -337,7 +337,7 @@ config X86
+ 
+ config INSTRUCTION_DECODER
+ 	def_bool y
+-	depends on KPROBES || PERF_EVENTS || UPROBES
++	depends on KPROBES || PERF_EVENTS || UPROBES || MODELOS
+ 
+ config OUTPUT_FORMAT
+ 	string
+diff --git a/arch/x86/include/asm/perf_event.h b/arch/x86/include/asm/perf_event.h
+index 49a4d442f..daedad3c8 100644
+--- a/arch/x86/include/asm/perf_event.h
++++ b/arch/x86/include/asm/perf_event.h
+@@ -578,6 +578,14 @@ static inline u32 get_ibs_caps(void) { return 0; }
+ static inline int forward_event_to_ibs(struct perf_event *event) { return -ENOENT; }
+ #endif
+ 
++struct x86_pmu_lbr {
++	unsigned int	nr;
++	unsigned int	from;
++	unsigned int	to;
++	unsigned int	info;
++	bool		has_callstack;
++};
++
+ #ifdef CONFIG_PERF_EVENTS
+ extern void perf_events_lapic_init(void);
+ 
+@@ -623,13 +631,7 @@ struct perf_guest_switch_msr {
+ 	u64 host, guest;
+ };
+ 
+-struct x86_pmu_lbr {
+-	unsigned int	nr;
+-	unsigned int	from;
+-	unsigned int	to;
+-	unsigned int	info;
+-	bool		has_callstack;
+-};
++
+ 
+ extern void perf_get_x86_pmu_capability(struct x86_pmu_capability *cap);
+ extern u64 perf_get_hw_event_config(int hw_event);
+diff --git a/arch/x86/include/asm/traps.h b/arch/x86/include/asm/traps.h
+index 869b88061..55d21f8e0 100644
+--- a/arch/x86/include/asm/traps.h
++++ b/arch/x86/include/asm/traps.h
+@@ -39,6 +39,8 @@ void math_emulate(struct math_emu_info *);
+ 
+ bool fault_in_kernel_space(unsigned long address);
+ 
++struct stack_info;
++
+ #ifdef CONFIG_VMAP_STACK
+ void __noreturn handle_stack_overflow(struct pt_regs *regs,
+ 				      unsigned long fault_address,
+diff --git a/arch/x86/kernel/Makefile b/arch/x86/kernel/Makefile
+index 558b96d53..afa43d4fb 100644
+--- a/arch/x86/kernel/Makefile
++++ b/arch/x86/kernel/Makefile
+@@ -83,7 +83,8 @@ obj-$(CONFIG_X86_ESPFIX64)	+= espfix_64.o
+ obj-$(CONFIG_SYSFS)	+= ksysfs.o
+ obj-y			+= bootflag.o e820.o
+ obj-y			+= pci-dma.o quirks.o kdebugfs.o
+-obj-y			+= alternative.o i8253.o hw_breakpoint.o
++obj-y			+= alternative.o i8253.o
++obj-$(CONFIG_HAVE_HW_BREAKPOINT) += hw_breakpoint.o
+ obj-y			+= tsc.o tsc_msr.o io_delay.o rtc.o
+ obj-y			+= resource.o
+ obj-y			+= irqflags.o
+diff --git a/arch/x86/kernel/alternative.c b/arch/x86/kernel/alternative.c
+index 9c980b4f1..061ffa3f9 100644
+--- a/arch/x86/kernel/alternative.c
++++ b/arch/x86/kernel/alternative.c
+@@ -8,6 +8,7 @@
+ #include <linux/execmem.h>
+ #include <linux/cleanup.h>
+ #include <linux/kgdb.h>
++#include <linux/kdebug.h>
+ #include <linux/mmap_lock.h>
+ 
+ #include <asm/text-patching.h>
+diff --git a/arch/x86/kernel/process.c b/arch/x86/kernel/process.c
+index 4c718f8ad..9fd4af8e1 100644
+--- a/arch/x86/kernel/process.c
++++ b/arch/x86/kernel/process.c
+@@ -57,6 +57,16 @@
+ 
+ #include "process.h"
+ 
++#ifndef CONFIG_HAVE_HW_BREAKPOINT
++DEFINE_PER_CPU(unsigned long, cpu_dr7);
++EXPORT_PER_CPU_SYMBOL(cpu_dr7);
++
++void hw_breakpoint_restore(void)
++{
++	hw_breakpoint_disable();
++}
++#endif
++
+ /*
+  * per-CPU TSS segments. Threads are completely 'soft' on Linux,
+  * no more per-task TSS's. The TSS size is kept cacheline-aligned
+diff --git a/arch/x86/kernel/ptrace.c b/arch/x86/kernel/ptrace.c
+index 3dcadc13f..88d74ede5 100644
+--- a/arch/x86/kernel/ptrace.c
++++ b/arch/x86/kernel/ptrace.c
+@@ -468,6 +468,7 @@ static int genregs_set(struct task_struct *target,
+ 	return ret;
+ }
+ 
++#ifdef CONFIG_HAVE_HW_BREAKPOINT
+ static void ptrace_triggered(struct perf_event *bp,
+ 			     struct perf_sample_data *data,
+ 			     struct pt_regs *regs)
+@@ -686,6 +687,19 @@ static int ptrace_set_debugreg(struct task_struct *tsk, int n,
+ 	return rc;
+ }
+ 
++#else
++static unsigned long ptrace_get_debugreg(struct task_struct *tsk, int n)
++{
++	return 0;
++}
++
++static int ptrace_set_debugreg(struct task_struct *tsk, int n,
++			      unsigned long val)
++{
++	return -EIO;
++}
++#endif
++
+ /*
+  * These access the current or another (stopped) task's io permission
+  * bitmap for debugging or core dump.
+diff --git a/arch/x86/mm/cpu_entry_area.c b/arch/x86/mm/cpu_entry_area.c
+index 575f863f3..bbe53abd3 100644
+--- a/arch/x86/mm/cpu_entry_area.c
++++ b/arch/x86/mm/cpu_entry_area.c
+@@ -104,7 +104,7 @@ cea_map_percpu_pages(void *cea_vaddr, void *ptr, int pages, pgprot_t prot)
+ 
+ static void __init percpu_setup_debug_store(unsigned int cpu)
+ {
+-#ifdef CONFIG_CPU_SUP_INTEL
++#if defined(CONFIG_CPU_SUP_INTEL) && defined(CONFIG_PERF_EVENTS)
+ 	unsigned int npages;
+ 	void *cea;
+ 
+diff --git a/arch/x86/mm/fault.c b/arch/x86/mm/fault.c
+index b33a52a3c..23d8e5792 100644
+--- a/arch/x86/mm/fault.c
++++ b/arch/x86/mm/fault.c
+@@ -21,6 +21,7 @@
+ #include <linux/vmalloc.h>
+ 
+ #include <asm/cpufeature.h>		/* boot_cpu_has, ...		*/
++#include <asm/stacktrace.h>
+ #include <asm/traps.h>			/* dotraplinkage, ...		*/
+ #include <asm/fixmap.h>			/* VSYSCALL_ADDR		*/
+ #include <asm/vsyscall.h>		/* emulate_vsyscall		*/
+diff --git a/init/Kconfig b/init/Kconfig
+index 1858e55bf..88cc3aede 100644
+--- a/init/Kconfig
++++ b/init/Kconfig
+@@ -2207,3 +2207,12 @@ config ARCH_HAS_SYNC_CORE_BEFORE_USERMODE
+ # <asm/syscall_wrapper.h>.
+ config ARCH_HAS_SYSCALL_WRAPPER
+ 	def_bool n
++
++config MODELOS
++	bool "Built-in ModelOS kernel-only entry"
++	depends on SMP && X86_64
++	help
++	  Finish normal kernel initialization, then run a bound worker on each
++	  online CPU and sleep PID 1 instead of mounting a root or executing init.
++	  PID 1 keeps no user address space. Worker startup is checked before
++	  the entry reports readiness; Linux driver and scheduler plumbing stay.
+diff --git a/init/Makefile b/init/Makefile
+index d6f75d890..1f1bca4b5 100644
+--- a/init/Makefile
++++ b/init/Makefile
+@@ -60,3 +60,5 @@ include/generated/utsversion.h: FORCE
+ 
+ $(obj)/version-timestamp.o: include/generated/utsversion.h
+ CFLAGS_version-timestamp.o := -include include/generated/utsversion.h
++
++obj-$(CONFIG_MODELOS) += modelos.o
+diff --git a/init/main.c b/init/main.c
+index 269b30038..5a2364b69 100644
+--- a/init/main.c
++++ b/init/main.c
+@@ -118,6 +118,9 @@
+ #include <kunit/test.h>
+ 
+ static int kernel_init(void *);
++#ifdef CONFIG_MODELOS
++void __noreturn modelos_enter(void);
++#endif
+ 
+ /*
+  * Debug helper: via this flag we know that we are in 'early bootup code'
+@@ -1463,6 +1466,10 @@ static int __ref kernel_init(void *unused)
+ 
+ 	rcu_end_inkernel_boot();
+ 
++#ifdef CONFIG_MODELOS
++	modelos_enter();
++#endif
++
+ 	do_sysctl_args();
+ 
+ 	if (ramdisk_execute_command) {
+@@ -1554,6 +1561,11 @@ static noinline void __init kernel_init_freeable(void)
+ 
+ 	kunit_run_all_tests();
+ 
++#ifdef CONFIG_MODELOS
++	/* No rootfs, console file descriptors or executable init are needed. */
++	return;
++#endif
++
+ 	wait_for_initramfs();
+ 	console_on_rootfs();
+ 
+diff --git a/init/modelos.c b/init/modelos.c
+new file mode 100644
+index 000000000..edc98db53
+--- /dev/null
++++ b/init/modelos.c
+@@ -0,0 +1,58 @@
++// SPDX-License-Identifier: GPL-2.0-only
++#define pr_fmt(fmt) "modelos: " fmt
++#include <linux/completion.h>
++#include <linux/cpu.h>
++#include <linux/delay.h>
++#include <linux/err.h>
++#include <linux/kthread.h>
++#include <linux/ktime.h>
++#include <linux/mm_types.h>
++#include <linux/percpu.h>
++#include <linux/printk.h>
++#include <linux/sched.h>
++
++static DEFINE_PER_CPU(struct completion, modelos_started);
++
++static int modelos_worker(void *data)
++{
++	unsigned int cpu = (unsigned long)data;
++
++	pr_info("worker cpu=%u actual_cpu=%u pid=%d mm=%s online\n",
++		cpu, raw_smp_processor_id(), current->pid,
++		current->mm ? "present" : "none");
++	complete(per_cpu_ptr(&modelos_started, cpu));
++	while (!kthread_should_stop())
++		schedule_timeout_interruptible(HZ);
++	return 0;
++}
++
++void __noreturn modelos_enter(void)
++{
++	unsigned int cpu, workers = 0;
++	unsigned short cs;
++
++	asm volatile("mov %%cs,%0" : "=r" (cs));
++	pr_info("MODELOS_PRIVILEGE cpl=%u cs=0x%x active_mm_init=%u\n",
++		cs & 3, cs, current->active_mm == &init_mm);
++
++	for_each_online_cpu(cpu) {
++		struct task_struct *task;
++
++		init_completion(per_cpu_ptr(&modelos_started, cpu));
++		task = kthread_create(modelos_worker, (void *)(unsigned long)cpu,
++				      "modelos/%u", cpu);
++		if (IS_ERR(task))
++			panic("modelos: worker creation failed: %ld", PTR_ERR(task));
++		kthread_bind(task, cpu);
++		wake_up_process(task);
++		if (!wait_for_completion_timeout(per_cpu_ptr(&modelos_started, cpu),
++					  5 * HZ))
++			panic("modelos: worker cpu=%u failed to start", cpu);
++		workers++;
++	}
++	pr_info("MODELOS_READY workers=%u pid=%d pid1_mm=%s uptime_ns=%llu\n",
++		workers, current->pid, current->mm ? "present" : "none",
++		ktime_get_boottime_ns());
++	for (;;)
++		schedule_timeout_uninterruptible(MAX_SCHEDULE_TIMEOUT);
++}
