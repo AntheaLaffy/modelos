@@ -87,3 +87,26 @@ with `task.vfork_done` storing that completion. Upstream completed it inside
 without any user MM, TID, futex or vfork program. A returning/stopped kernel
 thread produced result 37 in all three corrected VM runs. The field's legacy
 name does not make this consumer a user-process operation.
+
+## Identity and queue removal (patch 0007)
+
+`copy_process -> copy_creds -> prepare_creds` formerly allocated credentials
+and per-user quotas for each kernel thread. It now shares only init_cred;
+exit drops those references without a dynamic-credential destructor.
+`uid_cache_init`, `user_namespace_sysctl_init`, user signal queues/quotas and
+`init_user_buckets` are absent. PGID/SID links are not initialized, attached or
+detached. Internal PID/TGID identifiers still name kernel tasks for scheduler,
+thread lifetime and driver diagnostics; no process-group/session API remains.
+
+`start_kernel -> signals_init` and generic POSIX signal delivery are removed.
+Kernel pending-state cleanup has no queue allocator, and TIF_NOTIFY_SIGNAL /
+ordinary wakeups remain for kernel task_work and kthread_stop. CPU exceptions
+retain fixup/die and lose their user signal tail. The user opt-in L1D/Spectre
+mm-return callbacks have no caller; kernel hardware/TLB mechanisms remain.
+
+`_request_firmware -> prepare_kernel_cred` was a filesystem fallback consumer,
+not a GPU hardware requirement. It is removed, leaving built-in firmware
+lookup and an ENOENT miss. Usermode-helper objects and shutdown helper commands
+are omitted; kernel power/restart APIs call their kernel implementation.
+Fixed root identity/namespace structures remain where generic kernel API/data
+layouts refer to them; no dynamic identity or user namespace service remains.

@@ -1,46 +1,276 @@
-source	line	family	call-site
-nv.c	416	kernel-memory	/* kvzalloc() rejects sizes > INT_MAX; use vmalloc() for oversized tables. */
-nv.c	1236	dma-pci-irq	rc = request_threaded_irq(nv->interrupt_line, nvidia_isr,
-nv.c	1258	dma-pci-irq	NV_DEV_PRINTF(NV_DBG_ERRORS, nv, "request_irq() failed (%d)\n", rc);
-nv.c	1326	dma-pci-irq	free_irq(nv->interrupt_line, (void *) nvl);
-nv.c	1550	dma-pci-irq	free_irq(nv->interrupt_line, (void *)nvl);
-nv.c	2056	kernel-memory	"NVRM: failed to allocate vmap() page descriptor table!\n");
-nv.c	2386	dma-pci-irq	* It is possible for dma_map_sg() to merge scatterlist entries, so
-nv.c	2602	kernel-memory	"NVRM: failed to allocate vmap() page descriptor table!\n");
-nv.c	2911	builtin-firmware	if (request_firmware(&fw,
-nv.c	2926	builtin-firmware	release_firmware(fw_handle);
-nv-vm.c	366	dma-pci-irq	virt_addr = (unsigned long)dma_alloc_coherent(dev,
-nv-vm.c	408	dma-pci-irq	dma_free_coherent(dev, at->num_pages * PAGE_SIZE,
-nv-vm.c	982	workqueues	INIT_WORK(&mm_work->task, nv_account_mm_free_work);
-nv-vm.c	1006	workqueues	schedule_work(&mm_work->task);
-nv-vm.c	1232	kernel-memory	ptr = vmap(pages, page_count, VM_MAP, prot);
-nv-vm.c	1269	kernel-memory	vunmap((void *)vaddr);
-nv-pci.c	199	kernel-memory	comp_base = ioremap(pci_resource_start(pdev, bar) + offset, pci_resource_len(pdev, bar) - offset);
-nv-pci.c	273	kernel-memory	iounmap(comp_base);
-nv-pci.c	277	kernel-memory	iounmap(comp_base);
-nv-pci.c	2232	dma-pci-irq	if (pci_enable_device(pci_dev) != 0)
-nv-pci.c	2235	dma-pci-irq	"NVRM: pci_enable_device failed, aborting\n");
-nv-pci.c	2258	dma-pci-irq	* When the nvidia driver registers (pci_register_driver), the kernel
-nv-pci.c	2721	kernel-workers	thread = kthread_run(nv_pci_probe_deferred_worker,
-nv-pci.c	2732	kernel-workers	wait_for_completion(&probe_ctx->done);
-nv-pci.c	3518	dma-pci-irq	* With PROBE_PREFER_ASYNCHRONOUS, pci_register_driver() may return
-nv-pci.c	3550	dma-pci-irq	rc = pci_register_driver(&nv_pci_driver);
-nv-dma.c	260	dma-pci-irq	dma_map_sg(dma_map->dev,
-nv-dma.c	298	dma-pci-irq	dma_unmap_sg(dma_map->dev, submap->sgt.sgl,
-nv-kthread-q.c	101	kernel-workers	while (!kthread_should_stop())
-nv-kthread-q.c	128	kernel-workers	kthread_stop(q->q_kthread);
-nv-kthread-q.c	135	kernel-memory	// vmalloc invocations. The cache is NUMA-unaware, so when there is a hit, the
-nv-kthread-q.c	148	kernel-memory	//    cached stack, and so falls back to vmalloc, which takes the NUMA hint into
-nv-kthread-q.c	180	kernel-memory	// vmalloc is not used to allocate the stack, so simply return the
-nv-kthread-q.c	198	kernel-workers	kthread_stop(thread[j - 1]);
-nv-kthread-q.c	212	kernel-workers	q->q_kthread = kthread_create(_main_loop, q, q_name);
-nv-kthread-q.c	228	kernel-workers	wake_up_process(q->q_kthread);
-nv-kthread-q.c	301	kernel-workers	wait_for_completion(&completion);
-os-interface.c	54	kernel-memory	#include <linux/vmalloc.h>
-os-interface.c	595	kernel-memory	* The first requires that we call vmalloc, the second kmalloc. We decide
-os-interface.c	597	kernel-memory	* context. Allocations larger than 128KB require vmalloc, in the context
-os-interface.c	604	kernel-memory	* of which high-order kmalloc allocations fail. We try to avoid it by
-os-interface.c	1249	kernel-workers	schedule_timeout(1);
-os-interface.c	1907	kernel-memory	__free_pages(alloc_addr, order);
-os-interface.c	1962	kernel-memory	__free_pages(NV_GET_PAGE_STRUCT(address), get_order(size));
-os-interface.c	2291	kernel-workers	wait_for_completion(&wq->q);
+source	line	family	symbol	call-site
+nvidia/libspdm_aead.c	48	kernel-memory	kmalloc	ctx = kmalloc(sizeof(*ctx), GFP_KERNEL);
+nvidia/libspdm_aead.c	58	kernel-memory	kfree	kfree(ctx);
+nvidia/libspdm_aead.c	66	kernel-memory	kfree	kfree(ctx);
+nvidia/libspdm_aead.c	70	kernel-memory	kmalloc	ctx->a_data_buffer = kmalloc(BUFFER_SIZE, GFP_KERNEL);
+nvidia/libspdm_aead.c	74	kernel-memory	kfree	kfree(ctx);
+nvidia/libspdm_aead.c	78	kernel-memory	kmalloc	ctx->in_buffer = kmalloc(BUFFER_SIZE, GFP_KERNEL);
+nvidia/libspdm_aead.c	80	kernel-memory	kfree	kfree(ctx->a_data_buffer);
+nvidia/libspdm_aead.c	83	kernel-memory	kfree	kfree(ctx);
+nvidia/libspdm_aead.c	87	kernel-memory	kmalloc	ctx->out_buffer = kmalloc(BUFFER_SIZE, GFP_KERNEL);
+nvidia/libspdm_aead.c	89	kernel-memory	kfree	kfree(ctx->a_data_buffer);
+nvidia/libspdm_aead.c	90	kernel-memory	kfree	kfree(ctx->in_buffer);
+nvidia/libspdm_aead.c	93	kernel-memory	kfree	kfree(ctx);
+nvidia/libspdm_aead.c	108	kernel-memory	kfree	kfree(ctx->a_data_buffer);
+nvidia/libspdm_aead.c	109	kernel-memory	kfree	kfree(ctx->in_buffer);
+nvidia/libspdm_aead.c	110	kernel-memory	kfree	kfree(ctx->out_buffer);
+nvidia/libspdm_aead.c	111	kernel-memory	kfree	kfree(ctx);
+nvidia/libspdm_aead.c	295	kernel-memory	kmalloc	a_data_shadow = kmalloc(a_data_size, GFP_KERNEL);
+nvidia/libspdm_aead.c	311	kernel-memory	kmalloc	data_in_shadow = kmalloc(data_in_size, GFP_KERNEL);
+nvidia/libspdm_aead.c	325	kernel-memory	kmalloc	data_out_shadow = kmalloc(data_in_size, GFP_KERNEL);
+nvidia/libspdm_aead.c	337	kernel-memory	kmalloc	tag_shadow = kmalloc(tag_size, GFP_KERNEL);
+nvidia/libspdm_aead.c	365	kernel-memory	kfree	kfree(a_data_shadow);
+nvidia/libspdm_aead.c	367	kernel-memory	kfree	kfree(data_in_shadow);
+nvidia/libspdm_aead.c	369	kernel-memory	kfree	kfree(data_out_shadow);
+nvidia/libspdm_aead.c	371	kernel-memory	kfree	kfree(tag_shadow);
+nvidia/libspdm_ecc.c	74	kernel-memory	kmalloc	ctx = kmalloc(sizeof(*ctx), GFP_KERNEL);
+nvidia/libspdm_ecc.c	98	kernel-memory	kfree	kfree(ec_context);
+nvidia/libspdm_ecc.c	345	kernel-memory	kmalloc	ber = kmalloc(ber_max_len + hash_size, GFP_KERNEL);
+nvidia/libspdm_ecc.c	390	kernel-memory	kfree	kfree(ber);
+nvidia/libspdm_rsa.c	73	kernel-memory	kmalloc	ctx = kmalloc(sizeof(*ctx), GFP_KERNEL);
+nvidia/libspdm_rsa.c	105	kernel-memory	kfree	if (ctx->key.n) kfree(ctx->key.n);
+nvidia/libspdm_rsa.c	106	kernel-memory	kfree	if (ctx->key.e) kfree(ctx->key.e);
+nvidia/libspdm_rsa.c	107	kernel-memory	kfree	if (ctx->key.d) kfree(ctx->key.d);
+nvidia/libspdm_rsa.c	108	kernel-memory	kfree	if (ctx->key.q) kfree(ctx->key.q);
+nvidia/libspdm_rsa.c	109	kernel-memory	kfree	if (ctx->key.p) kfree(ctx->key.p);
+nvidia/libspdm_rsa.c	110	kernel-memory	kfree	if (ctx->key.dq) kfree(ctx->key.dq);
+nvidia/libspdm_rsa.c	111	kernel-memory	kfree	if (ctx->key.dp) kfree(ctx->key.dp);
+nvidia/libspdm_rsa.c	112	kernel-memory	kfree	if (ctx->key.qinv) kfree(ctx->key.qinv);
+nvidia/libspdm_rsa.c	113	kernel-memory	kfree	kfree(ctx);
+nvidia/libspdm_rsa.c	122	kernel-memory	kfree	kfree(ctx->key.a); \
+nvidia/libspdm_rsa.c	176	kernel-memory	kmalloc	shadow_num = kmalloc(bn_size, GFP_KERNEL);
+nvidia/libspdm_shash.c	47	kernel-memory	kmalloc	desc = kmalloc(sizeof(*desc) + crypto_shash_descsize(alg), GFP_KERNEL);
+nvidia/libspdm_shash.c	65	kernel-memory	kfree	kfree(ctx);
+nvidia/linux_nvswitch.c	334	kernel-memory	kmalloc	ptr = kmalloc(size, NV_GFP_ATOMIC);
+nvidia/linux_nvswitch.c	341	kernel-memory	kmalloc	ptr = kmalloc(size, NV_GFP_NO_OOM);
+nvidia/linux_nvswitch.c	346	kernel-memory	vmalloc	ptr = vmalloc(size);
+nvidia/linux_nvswitch.c	385	kernel-memory	vfree	vfree(ptr);
+nvidia/linux_nvswitch.c	389	kernel-memory	kfree	kfree(ptr);
+nvidia/linux_nvswitch.c	226	dma	dma_map_single	*dma_handle = (NvU64)dma_map_single(&pdev->dev, cpu_addr, size, dma_dir);
+nvidia/linux_nvswitch.c	228	dma	dma_mapping_error	if (dma_mapping_error(&pdev->dev, *dma_handle))
+nvidia/linux_nvswitch.c	255	dma	dma_unmap_single	dma_unmap_single(&pdev->dev, dma_handle, size, dma_dir);
+nvidia/linux_nvswitch.c	272	dma	dma_set_mask	if (dma_set_mask(&pdev->dev, DMA_BIT_MASK(dma_addr_width)))
+nvidia/linux_nvswitch.c	295	dma	dma_sync_single_for_cpu	dma_sync_single_for_cpu(&pdev->dev, dma_handle, size, dma_dir);
+nvidia/linux_nvswitch.c	317	dma	dma_sync_single_for_device	dma_sync_single_for_device(&pdev->dev, dma_handle, size, dma_dir);
+nvidia/modelos-submit.c	239	dma	dma_rmb	dma_rmb(); return 0;
+nvidia/nv-acpi.c	636	kernel-memory	kfree	kfree(output.pointer);
+nvidia/nv-acpi.c	646	kernel-memory	kfree	kfree(output.pointer);
+nvidia/nv-acpi.c	650	kernel-memory	kfree	kfree(output.pointer);
+nvidia/nv-acpi.c	743	kernel-memory	kfree	kfree(output.pointer);
+nvidia/nv-acpi.c	910	kernel-memory	kfree	kfree(ddc);
+nvidia/nv-acpi.c	916	kernel-memory	kfree	kfree(ddc);
+nvidia/nv-acpi.c	978	kernel-memory	kfree	kfree(output.pointer);
+nvidia/nv-acpi.c	983	kernel-memory	kfree	kfree(output.pointer);
+nvidia/nv-acpi.c	1037	kernel-memory	kfree	kfree(output.pointer);
+nvidia/nv-acpi.c	1049	kernel-memory	kfree	kfree(output.pointer);
+nvidia/nv-acpi.c	1054	kernel-memory	kfree	kfree(output.pointer);
+nvidia/nv-acpi.c	1123	kernel-memory	kfree	kfree(output.pointer);
+nvidia/nv-acpi.c	1132	kernel-memory	kfree	kfree(output.pointer);
+nvidia/nv-acpi.c	1136	kernel-memory	kfree	kfree(output.pointer);
+nvidia/nv-acpi.c	1176	kernel-memory	kfree	kfree(buf.pointer);
+nvidia/nv-acpi.c	1188	kernel-memory	kfree	kfree(buf.pointer);
+nvidia/nv-acpi.c	1191	kernel-memory	kfree	kfree(buf.pointer);
+nvidia/nv-acpi.c	1283	kernel-memory	kfree	kfree(output.pointer);
+nvidia/nv-acpi.c	1288	kernel-memory	kfree	kfree(output.pointer);
+nvidia/nv-acpi.c	1321	kernel-memory	kfree	kfree(buf.pointer);
+nvidia/nv-acpi.c	1347	kernel-memory	kfree	kfree(buf.pointer);
+nvidia/nv-acpi.c	1353	kernel-memory	kfree	kfree(buf.pointer);
+nvidia/nv-dma.c	86	dma	dma_map_page_attrs	*va = dma_map_page_attrs(dma_map->dev, dma_map->pages[0], 0,
+nvidia/nv-dma.c	91	dma	dma_mapping_error	if (dma_mapping_error(dma_map->dev, *va))
+nvidia/nv-dma.c	117	dma	dma_unmap_page_attrs	dma_unmap_page_attrs(dma_map->dev, dma_map->mapping.contig.dma_addr,
+nvidia/nv-dma.c	260	dma	dma_map_sg	dma_map_sg(dma_map->dev,
+nvidia/nv-dma.c	298	dma	dma_unmap_sg	dma_unmap_sg(dma_map->dev, submap->sgt.sgl,
+nvidia/nv-dma.c	853	dma	dma_map_resource	*va = dma_map_resource(dma_dev->dev, mmio_addr, page_count * PAGE_SIZE,
+nvidia/nv-dma.c	855	dma	dma_mapping_error	if (dma_mapping_error(dma_dev->dev, *va))
+nvidia/nv-dma.c	885	dma	dma_unmap_resource	dma_unmap_resource(dma_dev->dev, va, page_count * PAGE_SIZE,
+nvidia/nv-dma.c	909	dma	dma_sync_single_for_device	dma_sync_single_for_device(dma_dev->dev,
+nvidia/nv-dma.c	921	dma	dma_sync_sg_for_device	dma_sync_sg_for_device(dma_dev->dev,
+nvidia/nv-dma.c	1136	dma	dma_iova_try_alloc	if (!dma_iova_try_alloc(nvl->dev, &state, 0, phys_size))
+nvidia/nv-dma.c	1146	dma	dma_iova_size	*dma_size     = (NvU64)dma_iova_size(&state);
+nvidia/nv-dma.c	1170	dma	dma_map_single	addr = dma_map_single(nvl->dev, phys_to_virt(phys_base),
+nvidia/nv-dma.c	1172	dma	dma_mapping_error	if (dma_mapping_error(nvl->dev, addr))
+nvidia/nv-dma.c	1257	dma	dma_unmap_single	dma_unmap_single(dev, (dma_addr_t)dma_addr,
+nvidia/nv-dma.c	1272	dma	dma_iova_free	dma_iova_free(dev, &state);
+nvidia/nv-dma.c	820	pci	pci_bus_address	*va = pci_bus_address(peer_pci_dev, bar_index) + offset;
+nvidia/nv-dmabuf.c	708	dma	dma_unmap_sg_attrs	dma_unmap_sg_attrs(dev, sgt->sgl, sgt->nents,
+nvidia/nv-dmabuf.c	749	dma	dma_get_max_seg_size	dma_max_seg_size = NV_ALIGN_DOWN(dma_get_max_seg_size(dev), PAGE_SIZE);
+nvidia/nv-dmabuf.c	868	dma	dma_map_sg_attrs	rc = dma_map_sg_attrs(dev, sgt->sgl, sgt->orig_nents, DMA_BIDIRECTIONAL, DMA_ATTR_SKIP_CPU_SYNC);
+nvidia/nv-dmabuf.c	1680	dma	dma_buf_export	buf = dma_buf_export(&exp_info);
+nvidia/nv-dmabuf.c	1694	dma	dma_buf_fd	rc = dma_buf_fd(buf, O_RDWR | O_CLOEXEC);
+nvidia/nv-dmabuf.c	1703	dma	dma_buf_put	dma_buf_put(buf);
+nvidia/nv-dmabuf.c	1749	dma	dma_buf_get	buf = dma_buf_get(params->fd);
+nvidia/nv-dmabuf.c	1815	dma	dma_buf_put	dma_buf_put(buf);
+nvidia/nv-dmabuf.c	1829	dma	dma_buf_put	dma_buf_put(buf);
+nvidia/nv-dmabuf.c	1919	dma	dma_buf_attach	dma_attach = dma_buf_attach(dma_buf, dma_dev->dev);
+nvidia/nv-dmabuf.c	1940	dma	dma_buf_map_attachment	map_sgt = dma_buf_map_attachment(dma_attach, nv_dma_buf->direction);
+nvidia/nv-dmabuf.c	1960	dma	dma_buf_detach	dma_buf_detach(dma_buf, dma_attach);
+nvidia/nv-dmabuf.c	1963	dma	dma_buf_put	dma_buf_put(dma_buf);
+nvidia/nv-dmabuf.c	1982	dma	dma_buf_get	struct dma_buf *dma_buf = dma_buf_get(fd);
+nvidia/nv-dmabuf.c	1994	dma	dma_buf_put	dma_buf_put(dma_buf);
+nvidia/nv-dmabuf.c	2016	dma	dma_buf_unmap_attachment	dma_buf_unmap_attachment(nv_dma_buf->dma_attach, nv_dma_buf->sgt,
+nvidia/nv-dmabuf.c	2018	dma	dma_buf_detach	dma_buf_detach(nv_dma_buf->dma_buf, nv_dma_buf->dma_attach);
+nvidia/nv-dmabuf.c	2019	dma	dma_buf_put	dma_buf_put(nv_dma_buf->dma_buf);
+nvidia/nv-i2c.c	421	kernel-memory	kzalloc	msgs = kzalloc((num_msgs * sizeof(*msgs)), GFP_KERNEL);
+nvidia/nv-i2c.c	443	kernel-memory	kfree	kfree(msgs);
+nvidia/nv-kthread-q.c	101	kthreads	kthread_should_stop	while (!kthread_should_stop())
+nvidia/nv-kthread-q.c	128	kthreads	kthread_stop	kthread_stop(q->q_kthread);
+nvidia/nv-kthread-q.c	168	kthreads	kthread_create_on_node	thread[i] = kthread_create_on_node(threadfn, q, preferred_node, q_name);
+nvidia/nv-kthread-q.c	198	kthreads	kthread_stop	kthread_stop(thread[j - 1]);
+nvidia/nv-kthread-q.c	212	kthreads	kthread_create	q->q_kthread = kthread_create(_main_loop, q, q_name);
+nvidia/nv-memdbg.c	125	kernel-memory	kmalloc	node = kmalloc(sizeof(*node),
+nvidia/nv-memdbg.c	201	kernel-memory	kfree	kfree(node);
+nvidia/nv-memdbg.c	241	kernel-memory	kfree	kfree(node);
+nvidia/nv-msi.c	33	pci	pci_enable_msi	rc = pci_enable_msi(nvl->pci_dev);
+nvidia/nv-msi.c	152	irq	request_threaded_irq	rc = request_threaded_irq(msix_entries->vector, nvidia_isr_msix,
+nvidia/nv-msi.c	159	irq	free_irq	free_irq(nvl->msix_entries[j].vector, (void *)nvl);
+nvidia/nv-pci.c	2721	kthreads	kthread_run	thread = kthread_run(nv_pci_probe_deferred_worker,
+nvidia/nv-pci.c	199	kernel-memory	ioremap	comp_base = ioremap(pci_resource_start(pdev, bar) + offset, pci_resource_len(pdev, bar) - offset);
+nvidia/nv-pci.c	273	kernel-memory	iounmap	iounmap(comp_base);
+nvidia/nv-pci.c	277	kernel-memory	iounmap	iounmap(comp_base);
+nvidia/nv-pci.c	2315	dma	dma_set_max_seg_size	dma_set_max_seg_size(&pci_dev->dev, U32_MAX);
+nvidia/nv-pci.c	138	pci	pci_find_dvsec_capability	dvsec = pci_find_dvsec_capability(pdev, PCI_VENDOR_ID_CXL, PCI_DVSEC_CXL_FLEXBUS_PORT);
+nvidia/nv-pci.c	141	pci	pci_read_config_word	pci_read_config_word(pdev, dvsec + PCI_DVSEC_CXL_FLEXBUS_PORT_STATUS, &cap);
+nvidia/nv-pci.c	166	pci	pci_find_dvsec_capability	dvsec_pos = pci_find_dvsec_capability(pdev, PCI_VENDOR_ID_CXL,
+nvidia/nv-pci.c	172	pci	pci_read_config_dword	pci_read_config_dword(pdev, dvsec_pos + PCI_DVSEC_HEADER1, &dvsec_hdr);
+nvidia/nv-pci.c	184	pci	pci_read_config_dword	pci_read_config_dword(pdev, regloc, &reg_lo);
+nvidia/nv-pci.c	185	pci	pci_read_config_dword	pci_read_config_dword(pdev, regloc + 4, &reg_hi);
+nvidia/nv-pci.c	199	pci	pci_resource_start	comp_base = ioremap(pci_resource_start(pdev, bar) + offset, pci_resource_len(pdev, bar) - offset);
+nvidia/nv-pci.c	199	pci	pci_resource_len	comp_base = ioremap(pci_resource_start(pdev, bar) + offset, pci_resource_len(pdev, bar) - offset);
+nvidia/nv-pci.c	300	pci	pci_find_dvsec_capability	dvsec = pci_find_dvsec_capability(pci_dev, PCI_VENDOR_ID_CXL,
+nvidia/nv-pci.c	332	pci	pci_read_config_dword	if (pci_read_config_dword(pci_dev,
+nvidia/nv-pci.c	335	pci	pci_read_config_dword	pci_read_config_dword(pci_dev,
+nvidia/nv-pci.c	504	pci	pci_rebar_get_possible_sizes	sizes = pci_rebar_get_possible_sizes(pci_dev, NV_GPU_BAR1);
+nvidia/nv-pci.c	514	pci	pci_rebar_bytes_to_size	old_size = pci_rebar_bytes_to_size(pci_resource_len(pci_dev, NV_GPU_BAR1));
+nvidia/nv-pci.c	514	pci	pci_resource_len	old_size = pci_rebar_bytes_to_size(pci_resource_len(pci_dev, NV_GPU_BAR1));
+nvidia/nv-pci.c	525	pci	pci_find_host_bridge	host = pci_find_host_bridge(pci_dev->bus);
+nvidia/nv-pci.c	536	pci	pci_read_config_word	pci_read_config_word(pci_dev, PCI_COMMAND, &cmd);
+nvidia/nv-pci.c	537	pci	pci_write_config_word	pci_write_config_word(pci_dev, PCI_COMMAND, cmd & ~PCI_COMMAND_MEMORY);
+nvidia/nv-pci.c	540	pci	pci_release_resource	pci_release_resource(pci_dev, NV_GPU_BAR1);
+nvidia/nv-pci.c	543	pci	pci_release_resource	pci_release_resource(pci_dev, NV_GPU_BAR3);
+nvidia/nv-pci.c	548	pci	pci_resize_resource	r = pci_resize_resource(pci_dev, NV_GPU_BAR1, requested_size, 0);
+nvidia/nv-pci.c	550	pci	pci_resize_resource	r = pci_resize_resource(pci_dev, NV_GPU_BAR1, requested_size);
+nvidia/nv-pci.c	579	pci	pci_assign_unassigned_bus_resources	pci_assign_unassigned_bus_resources(pci_dev->bus);
+nvidia/nv-pci.c	581	pci	pci_resource_flags	if ((pci_resource_flags(pci_dev, NV_GPU_BAR1) & IORESOURCE_UNSET) ||
+nvidia/nv-pci.c	582	pci	pci_resource_flags	(pci_resource_flags(pci_dev, NV_GPU_BAR3) & IORESOURCE_UNSET)) {
+nvidia/nv-pci.c	595	pci	pci_write_config_word	pci_write_config_word(pci_dev, PCI_COMMAND, cmd);
+nvidia/nv-pci.c	808	pci	pci_devid_is_self_hosted_hopper	if ((pci_devid_is_self_hosted_hopper(nv->pci_info.device_id)) &&
+nvidia/nv-pci.c	837	pci	pci_devid_is_self_hosted_hopper	if (pci_devid_is_self_hosted_hopper(nv->pci_info.device_id))
+nvidia/nv-pci.c	1121	pci	pci_get_drvdata	nv_linux_state_t *nvl = pci_get_drvdata(pdev);
+nvidia/nv-pci.c	1433	pci	pci_get_drvdata	nv_linux_state_t *nvl = pci_get_drvdata(pdev);
+nvidia/nv-pci.c	1638	pci	pci_get_drvdata	nv_linux_state_t *nvl = pci_get_drvdata(pci_dev);
+nvidia/nv-pci.c	1690	pci	pci_get_drvdata	nv_linux_state_t *nvl = pci_get_drvdata(pci_dev);
+nvidia/nv-pci.c	1748	pci	pci_get_drvdata	nv_linux_state_t *nvl = pci_get_drvdata(pci_dev);
+nvidia/nv-pci.c	1790	pci	pci_get_drvdata	nv_linux_state_t *nvl = pci_get_drvdata(pci_dev);
+nvidia/nv-pci.c	1924	pci	pci_get_drvdata	nv_linux_state_t *nvl = pci_get_drvdata(pdev);
+nvidia/nv-pci.c	1962	pci	pci_get_drvdata	nv_linux_state_t *nvl = pci_get_drvdata(to_pci_dev(dev));
+nvidia/nv-pci.c	1995	pci	pci_get_drvdata	nv_linux_state_t *nvl = pci_get_drvdata(pdev);
+nvidia/nv-pci.c	2030	pci	pci_get_drvdata	nv_linux_state_t *nvl = pci_get_drvdata(pci_dev);
+nvidia/nv-pci.c	2052	pci	pci_get_drvdata	nv_linux_state_t *nvl = pci_get_drvdata(pci_dev);
+nvidia/nv-pci.c	2232	pci	pci_enable_device	if (pci_enable_device(pci_dev) != 0)
+nvidia/nv-pci.c	2239	pci	pci_find_capability	if ((pci_dev->irq == 0 && !pci_find_capability(pci_dev, PCI_CAP_ID_MSIX))
+nvidia/nv-pci.c	2310	pci	pci_set_drvdata	pci_set_drvdata(pci_dev, (void *)nvl);
+nvidia/nv-pci.c	2350	pci	pci_devid_is_self_hosted	!pci_devid_is_self_hosted(pci_dev->device) &&
+nvidia/nv-pci.c	2394	pci	pci_ats_supported	nv->ats_support = pci_ats_supported(nvl->pci_dev);
+nvidia/nv-pci.c	2431	pci	pci_devid_is_self_hosted	if (pci_devid_is_self_hosted(pci_dev->device))
+nvidia/nv-pci.c	2438	pci	pci_set_master	pci_set_master(pci_dev);
+nvidia/nv-pci.c	2657	pci	pci_set_drvdata	pci_set_drvdata(pci_dev, NULL);
+nvidia/nv-pci.c	2759	pci	pci_get_drvdata	nvl = pci_get_drvdata(pci_dev);
+nvidia/nv-pci.c	2846	pci	pci_get_drvdata	nvl = pci_get_drvdata(pci_dev);
+nvidia/nv-pci.c	2912	pci	pci_set_drvdata	pci_set_drvdata(pci_dev, NULL);
+nvidia/nv-pci.c	2962	pci	pci_get_drvdata	nv_linux_state_t *nvl = pci_get_drvdata(pci_dev);
+nvidia/nv-pci.c	2981	pci	pci_get_drvdata	if (pci_get_drvdata(pci_dev) != NULL)
+nvidia/nv-pci.c	2988	pci	pci_clear_master	pci_clear_master(pci_dev);
+nvidia/nv-pci.c	3023	pci	pci_read_config_word	pci_read_config_word(pci_dev, PCI_STATUS, &status);
+nvidia/nv-pci.c	3031	pci	pci_read_config_byte	pci_read_config_byte(pci_dev, PCI_CAPABILITY_LIST, &cap_ptr);
+nvidia/nv-pci.c	3039	pci	pci_read_config_byte	pci_read_config_byte(pci_dev, cap_ptr + PCI_CAP_LIST_ID, &cap_id);
+nvidia/nv-pci.c	3042	pci	pci_read_config_byte	pci_read_config_byte(pci_dev, cap_ptr + PCI_CAP_LIST_NEXT, &cap_ptr);
+nvidia/nv-pci.c	3100	pci	pci_read_config_dword	rc = pci_read_config_dword(dev, cap_offset, &hdr0);
+nvidia/nv-pci.c	3111	pci	pci_read_config_dword	rc = pci_read_config_dword(dev,
+nvidia/nv-pci.c	3122	pci	pci_read_config_dword	rc = pci_read_config_dword(dev,
+nvidia/nv-pci.c	3215	pci	pci_read_config_dword	rc = pci_read_config_dword(pdev,
+nvidia/nv-pci.c	3226	pci	pci_read_config_dword	rc = pci_read_config_dword(pdev,
+nvidia/nv-pci.c	3282	pci	pci_find_dvsec_capability	dvsec = pci_find_dvsec_capability(pci_dev, PCI_VENDOR_ID_CXL,
+nvidia/nv-pci.c	3292	pci	pci_read_config_word	rc = pci_read_config_word(pci_dev, dvsec + PCI_DVSEC_CXL_DEVCAP, &cap);
+nvidia/nv-pci.c	3306	pci	pci_read_config_word	rc = pci_read_config_word(pci_dev, dvsec + PCI_DVSEC_CXL_DEVCTL2, &reg);
+nvidia/nv-pci.c	3320	pci	pci_write_config_word	pci_write_config_word(pci_dev, dvsec + PCI_DVSEC_CXL_DEVCTL2, reg);
+nvidia/nv-pci.c	3325	pci	pci_write_config_word	pci_write_config_word(pci_dev, dvsec + PCI_DVSEC_CXL_DEVCTL2, reg);
+nvidia/nv-pci.c	3334	pci	pci_write_config_word	pci_write_config_word(pci_dev, dvsec + PCI_DVSEC_CXL_DEVCTL2, reg);
+nvidia/nv-pci.c	3356	pci	pci_get_class	pci_dev = pci_get_class(PCI_CLASS_DISPLAY_VGA << 8, NULL);
+nvidia/nv-pci.c	3371	pci	pci_get_class	pci_dev = pci_get_class(PCI_CLASS_DISPLAY_VGA << 8, pci_dev);
+nvidia/nv-pci.c	3374	pci	pci_get_class	pci_dev = pci_get_class(PCI_CLASS_DISPLAY_3D << 8, NULL);
+nvidia/nv-pci.c	3389	pci	pci_get_class	pci_dev = pci_get_class(PCI_CLASS_DISPLAY_3D << 8, pci_dev);
+nvidia/nv-pci.c	3431	pci	pci_upstream_bridge	pci_dev0 = pci_upstream_bridge(to_pci_dev(nv->dma_dev->dev));
+nvidia/nv-pci.c	3435	pci	pci_upstream_bridge	pci_dev1 = pci_upstream_bridge(peer);
+nvidia/nv-pci.c	3442	pci	pci_upstream_bridge	pci_dev1 = pci_upstream_bridge(pci_dev1);
+nvidia/nv-pci.c	3445	pci	pci_upstream_bridge	pci_dev0 = pci_upstream_bridge(pci_dev0);
+nvidia/nv-pci.c	3530	pci	pci_unregister_driver	return pci_unregister_driver(&nv_pci_driver);
+nvidia/nv-pci.c	3544	pci	pci_register_driver	rc = pci_register_driver(&nv_pci_driver);
+nvidia/nv-platform.c	1184	dma	dma_set_mask	dma_set_mask(nv->dma_dev->dev, DMA_BIT_MASK(39));
+nvidia/nv-platform.c	1187	dma	dma_set_mask_and_coherent	dma_set_mask_and_coherent(nv->niso_dma_dev->dev, DMA_BIT_MASK(39));
+nvidia/nv-platform.c	69	irq	enable_irq	enable_irq(nv->soc_irq_info[irq_count].irq_num);
+nvidia/nv-platform.c	157	irq	request_threaded_irq	ret = request_threaded_irq(irq, nvidia_soc_isr, nvidia_soc_isr_kthread_bh,
+nvidia/nv-platform.c	241	irq	free_irq	free_irq(nv->soc_irq_info[count].irq_num, (void *)nvl);
+nvidia/nv-platform.c	278	irq	free_irq	free_irq(nv->interrupt_line, (void *) nvl);
+nvidia/nv-platform.c	290	irq	free_irq	free_irq(nv->interrupt_line, (void *) nvl);
+nvidia/nv-platform.c	291	irq	free_irq	free_irq(nv->hdacodec_irq, (void *)nvl);
+nvidia/nv-platform.c	306	irq	free_irq	free_irq(nv->interrupt_line, (void *)nvl);
+nvidia/nv-platform.c	307	irq	free_irq	free_irq(nv->hdacodec_irq, (void *)nvl);
+nvidia/nv-platform.c	310	irq	free_irq	free_irq(nv->tcpc2disp_irq, (void *)nvl);
+nvidia/nv-report-err.c	79	kernel-memory	kfree	kfree(buffer);
+nvidia/nv-vm.c	982	workqueues	INIT_WORK	INIT_WORK(&mm_work->task, nv_account_mm_free_work);
+nvidia/nv-vm.c	1006	workqueues	schedule_work	schedule_work(&mm_work->task);
+nvidia/nv-vm.c	1232	kernel-memory	vmap	ptr = vmap(pages, page_count, VM_MAP, prot);
+nvidia/nv-vm.c	1269	kernel-memory	vunmap	vunmap((void *)vaddr);
+nvidia/nv-vm.c	366	dma	dma_alloc_coherent	virt_addr = (unsigned long)dma_alloc_coherent(dev,
+nvidia/nv-vm.c	408	dma	dma_free_coherent	dma_free_coherent(dev, at->num_pages * PAGE_SIZE,
+nvidia/nv.c	420	kernel-memory	kvzalloc	at->page_table = kvzalloc(pt_size, NV_GFP_KERNEL);
+nvidia/nv.c	454	kernel-memory	kvfree	kvfree(at->page_table);
+nvidia/nv.c	2608	kernel-memory	kvfree	kvfree(pages);
+nvidia/nv.c	2028	dma	dma_set_mask	dma_set_mask(&nvl->pci_dev->dev, new_mask);
+nvidia/nv.c	2034	dma	dma_set_coherent_mask	dma_set_coherent_mask(&nvl->pci_dev->dev, new_mask);
+nvidia/nv.c	795	pci	pci_get_class	pci_dev = pci_get_class(class_codes[i], NULL);
+nvidia/nv.c	799	pci	pci_devid_is_self_hosted	(pci_devid_is_self_hosted(pci_dev->device)))
+nvidia/nv.c	801	pci	pci_devid_is_self_hosted_rubin	if (pci_devid_is_self_hosted_rubin(pci_dev->device))
+nvidia/nv.c	803	pci	pci_dev_put	pci_dev_put(pci_dev);
+nvidia/nv.c	809	pci	pci_dev_put	pci_dev_put(pci_dev);
+nvidia/nv.c	814	pci	pci_get_class	pci_dev = pci_get_class(class_codes[i], pci_dev);
+nvidia/nv.c	1349	pci	pci_disable_msix	pci_disable_msix(nvl->pci_dev);
+nvidia/nv.c	1563	pci	pci_disable_msix	pci_disable_msix(nvl->pci_dev);
+nvidia/nv.c	3290	pci	pci_get_drvdata	nvl = pci_get_drvdata(pci_dev);
+nvidia/nv.c	3370	pci	pci_save_state	pci_save_state(pci_dev);
+nvidia/nv.c	3398	pci	pci_get_drvdata	nvl = pci_get_drvdata(pci_dev);
+nvidia/nv.c	3772	pci	pci_get_drvdata	nv_linux_state_t *nvl = pci_get_drvdata(pci_dev);
+nvidia/nv.c	3810	pci	pci_get_drvdata	nv_linux_state_t *nvl = pci_get_drvdata(pci_dev);
+nvidia/nv.c	3859	pci	pci_get_drvdata	nv_linux_state_t *nvl = pci_get_drvdata(pci_dev);
+nvidia/nv.c	4476	pci	pci_get_drvdata	card = pci_get_drvdata(audio_pci_dev);
+nvidia/nv.c	1233	irq	request_threaded_irq	rc = request_threaded_irq(nv->interrupt_line, nvidia_isr,
+nvidia/nv.c	1323	irq	free_irq	free_irq(nv->interrupt_line, (void *) nvl);
+nvidia/nv.c	1547	irq	free_irq	free_irq(nv->interrupt_line, (void *)nvl);
+nvidia/nv.c	4398	irq	enable_irq	enable_irq(nv->soc_irq_info[count].irq_num);
+nvidia/nv.c	2908	builtin-firmware	request_firmware	if (request_firmware(&fw,
+nvidia/nv.c	2923	builtin-firmware	release_firmware	release_firmware(fw_handle);
+nvidia/nvlink_linux.c	98	kernel-memory	kmalloc	return kmalloc(size, GFP_KERNEL);
+nvidia/nvlink_linux.c	103	kernel-memory	kfree	return kfree(ptr);
+nvidia/os-interface.c	1907	kernel-memory	__free_pages	__free_pages(alloc_addr, order);
+nvidia/os-interface.c	1962	kernel-memory	__free_pages	__free_pages(NV_GET_PAGE_STRUCT(address), get_order(size));
+nvidia/os-interface.c	2229	pci	pci_dev_present	return !!pci_dev_present(nvswitch_pci_table);
+nvidia/os-interface.c	2579	pci	pci_get_drvdata	nv_linux_state_t *nvl = pci_get_drvdata(handle);
+nvidia/os-interface.c	2833	pci	pci_get_drvdata	nv_linux_state_t *nvl = pci_get_drvdata(handle);
+nvidia/os-pci.c	49	pci	pci_dev_put	pci_dev_put(dev); /* TODO: Fix me! (hotplug) */
+nvidia/os-pci.c	65	pci	pci_read_config_byte	pci_read_config_byte( (struct pci_dev *) handle, offset, pReturnValue);
+nvidia/os-pci.c	80	pci	pci_read_config_word	pci_read_config_word( (struct pci_dev *) handle, offset, pReturnValue);
+nvidia/os-pci.c	95	pci	pci_read_config_dword	pci_read_config_dword( (struct pci_dev *) handle, offset, pReturnValue);
+nvidia/os-pci.c	108	pci	pci_write_config_byte	pci_write_config_byte( (struct pci_dev *) handle, offset, value);
+nvidia/os-pci.c	121	pci	pci_write_config_word	pci_write_config_word( (struct pci_dev *) handle, offset, value);
+nvidia/os-pci.c	134	pci	pci_write_config_dword	pci_write_config_dword( (struct pci_dev *) handle, offset, value);
+nvidia/os-pci.c	147	pci	pci_stop_and_remove_bus_device	pci_stop_and_remove_bus_device(handle);
+nvidia/os-pci.c	163	pci	pci_enable_atomic_ops_to_root	ret = pci_enable_atomic_ops_to_root(handle,
+nvidia/os-pci.c	167	pci	pci_enable_atomic_ops_to_root	ret = pci_enable_atomic_ops_to_root(handle,
+nvidia/os-pci.c	171	pci	pci_enable_atomic_ops_to_root	ret = pci_enable_atomic_ops_to_root(handle,
+nvidia/os-pci.c	202	pci	pci_save_state	ret = pci_save_state(pdev);
+nvidia/os-pci.c	225	pci	pci_restore_state	pci_restore_state(pdev);
+nvidia/os-registry.c	162	pci	pci_str_to_bdf	static NV_STATUS pci_str_to_bdf(char *pci_dev_str, NvU32 *pci_domain,
+nvidia/os-registry.c	351	pci	pci_str_to_bdf	status = pci_str_to_bdf(value, &domain, &bus, &slot, &func);
+nvidia/os-registry.c	456	pci	pci_str_to_bdf	status = pci_str_to_bdf(value, &domain, &bus, &slot, &func);
+nvidia/os-registry.c	105	builtin-firmware	request_firmware	fw_status = request_firmware(&fw, firmware_path, nvl->dev);
+nvidia/os-registry.c	136	builtin-firmware	release_firmware	release_firmware(fw);

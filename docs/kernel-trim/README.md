@@ -6,7 +6,7 @@ are kept separate: prior work motivates the method; only VM logs establish a
 working configuration. Linux and driver sources live outside this repository.
 
 
-## Verified result (2026-10-31)
+## Historical K2–K4 checkpoint (before source elimination)
 
 The C and Rust kernel-only images boot under KVM without user space, init or
 initramfs. They confirm guest ring 0, the kernel address space and four bound
@@ -442,69 +442,33 @@ explicit in-kernel storage path. Module loading, PCI/device initialization,
 interrupts, DMA coherence, IOMMU/SVA and actual command execution remain
 unverified because this lane deliberately has no GPU.
 
-## K6: GPU integration choices and next steps
+## K6: selected GPU integration and next steps
 
-### A. Host libcuda in ring 0, following UKL
+Operator quote 26 selects a modified built-in driver and direct RM calls.
+There is no libcuda or CUDA user space. The earlier UKL/libcuda proposal is
+superseded. The compile-checked transport, typed allocation/control sequence,
+GPFIFO/USERD/QMD launch sketch, limitations and exact dedicated bare-metal
+acceptance are in [direct-rm.md](trim/direct-rm.md). GPU operation remains
+unverified without hardware; no GPU or passthrough was used in this lane.
 
-This is a compatibility experiment, not a demonstrated link target.
-[NVIDIA documents the Driver API as a dynamic library](https://docs.nvidia.com/cuda/cuda-programming-guide/03-advanced/driver-api.html),
-while [UKL's build](https://github.com/unikernelLinux/ukl) recompiles/partially
-links an application and libc using kernel-compatible flags. Neither source
-establishes that a supplied libcuda binary can run unchanged in this image.
+The next hardware milestone is one GPU-written result and completion, then
+ring wrap, DMA visibility, resource cleanup and bounded failure handling.
+Only after that should the kernel caller be connected to real model serving.
+A load-time GPU compiler, cubin resource-manifest extraction and validated
+architecture-specific QMD construction are still integration work.
 
-The next concrete step is an **offline ABI audit of the exact matching
-libcuda**: ELF dependencies/relocations, TLS, stack/red-zone assumptions,
-thread creation, memory allocation, syscall/driver-file operations and CUDA
-context ownership. Then test a small libc/direct-call compatibility shim in
-the VM without GPU access. If it requires a conventional application `mm`,
-VMA/mmap machinery or user-like process lifetime, that fails the architectural
-goal in quote 24 even if the code executes in ring 0. Record the required
-semantics before choosing this path; static cudart is not a replacement for
-the user CUDA driver.
+### Proposed design clarifications (governing design file unchanged)
 
-### B. Submit through an in-kernel RM/channel shim
-
-Use the pinned driver's existing interfaces rather than assuming nvidia.ko
-offers a general in-kernel CUDA API. Its
-[`nv_uvm_interface.h`](https://github.com/NVIDIA/open-gpu-kernel-modules/blob/615.78.08/kernel-open/common/inc/nv_uvm_interface.h)
-and exports include `nvUvmInterfaceAddressSpaceCreate`,
-`nvUvmInterfaceChannelAllocate` and `nvUvmInterfaceBindChannelResources`.
-They are version-specific internal interfaces, not a stable submission ABI or
-proof that a model kernel can already launch.
-
-Start with one Model-owned memory arena, one device address space/channel,
-fixed buffers, a precompiled trivial cubin and explicit completion/error
-handling. Trace RM/GSP channel setup, memory descriptors, GPU VA mappings,
-GPFIFO entries and doorbells in the pinned source. Wrap the smallest needed
-interfaces for the Rust Core. Do not call user ioctls with kernel pointers:
-their file, credentials and user-copy semantics need an explicit adaptation.
-Avoid making traditional UVM/process-VM semantics the service abstraction;
-whether the full UVM module can be omitted is a question for that spike.
-
-Before a later hardware phase, provide matched GSP firmware without a rootfs,
-choose target-appropriate interrupt, DMA/cache and IOMMU/ATS/SVA settings, and
-adapt driver objects for built-in initialization or an explicit kernel-side
-module-loading path. `/sbin/modprobe` does not exist here. Perform hardware
-qualification only in an operator-provided test environment; this lane did
-not change a host driver or use a GPU.
-
-**Recommendation:** keep the working C/Rust kernel-only profiles as the M0
-baseline. First audit A's ABI requirements; use the result to decide whether
-it preserves the required abstraction. B is the more direct fit for Model-owned
-resources, but needs the concrete channel/memory/submission spike above before
-it can be called feasible. Only then integrate a mature megakernel backend
-and the same Rust model runtime used by the user-space ablation baseline.
-
-### Proposed design clarifications (no governing files edited)
-
-- Mark kernel-only C/Rust four-CPU boot and compute-module compilation as
-  demonstrated M0 results, while keeping GPU execution and inference pending.
-- Distinguish no user service process/address space from removal of all linked
-  task/VFS/VMA implementations. The inventory shows substantial internal Linux
-  plumbing, as permitted by quote 24; a completely static model arena is not
-  implemented by this idle-worker payload.
-- Treat path A and path B as unverified integration alternatives. A successful
-  module link is not driver probe, firmware startup, DMA acceptance or launch.
+- Distinguish the trim lane's C/Rust boot and driver build from the separate
+  serve lane's model-execution results.
+- Record that user syscall/exec/MM/VFS implementations are removed in the
+  current kernel-only build. Kernel workers, physical allocation and explicit
+  kernel/GPU mappings still have actual consumers.
+- Describe one service mapping plus the kernel text-patching page-table root;
+  vmalloc/ioremap can populate kernel mappings. This is not a per-process VMA
+  abstraction or a claim that all memory is one immutable static arena.
+- Keep driver compile/link, no-GPU boot, hardware probe/GSP startup, DMA,
+  command execution and model serving as separate acceptance results.
 
 ## Reproduction and artifact boundaries
 
@@ -540,20 +504,13 @@ unavailable, retaining its exact error; do not compare those times with KVM.
 Record any future config/compiler/firmware changes as new measurements rather
 than reusing the results above.
 
-## Continuation under operator quote 25
+## Source-elimination continuation
 
-The earlier measurements are the baseline, not the end of trimming. The new
-goal is source-level elimination of unused user interfaces and a fail-closed
-proof that no user program runs after kernel entry. The trim lane preserves
-the separate CPU-serving lane's paths and Linux tree.
-
-T1's complete inventory-group classification, mixed-object caveats and actual
-symbol-reference evidence are in [trim/classification.md](trim/classification.md)
-and [trim/before-reference-edges.tsv](trim/before-reference-edges.tsv).
-Scheduler/driver dependencies do not justify retaining unconsumed syscall,
-exec or user-address-space entry points. Each removal must pass a four-worker
-KVM boot and NVIDIA compatibility build; final C and Rust images additionally
-need at least ten minutes of busy-worker execution with the CPL3 tripwire.
+The inventory classification and reference evidence are in
+[trim/classification.md](trim/classification.md) and
+[trim/before-reference-edges.tsv](trim/before-reference-edges.tsv). Quote 26
+supersedes quote 25's tripwire plan and unchanged-driver constraint. The trim
+lane preserves the separate serving lane's paths and Linux tree.
 
 ### Quote 26: deletion replaces the tripwire plan
 
@@ -734,3 +691,38 @@ The [driver import list](trim/driver-linux-imports.tsv) records undefined
 references from NVIDIA core/interface inputs and whether each target survives
 in the final ELF. Not every pre-link reference remains after GC. Literal
 source call sites accompany it; neither is treated as proof of GPU operation.
+
+## Removal 5: user identity allocation, queues, quotas and groups
+
+Patch 0007 removes UID/credential caches and allocation, per-user process and
+signal quotas, dynamic user namespace registration, PGID/SID attachment and
+detachment, user stack unwinding, user vmalloc/memdup APIs and their boot
+caches. It removes queued POSIX signal allocation/delivery as a whole;
+minimal empty pending-state cleanup and kernel task notification flags remain.
+Task locks, signal_struct lifetime counters and kthread_stop completion are
+kernel lifecycle consumers. Fixed root identity/namespace records remain for
+kernel API/layout readers; credentials are shared immutable records with no
+prepare/commit/change-user API or user cache. This does not claim that every
+legacy field has been erased from Linux's task/credential structure layouts.
+
+The usermode-helper object is omitted entirely, including prior error-return
+stubs. Kernel shutdown/reboot calls its kernel implementation directly, with
+no command strings, argv, helper-disable operation or attempted user program.
+Firmware lookup is built-in-only: after built-in lookup misses it returns
+ENOENT, with no filesystem credentials or user/sysfs fallback. Exception
+handling retains kernel fixup/die semantics and deletes its user signal tail;
+there is no replacement user-entry panic path. User-mm speculation/return
+callbacks are omitted; hardware kernel/TLB mechanisms remain.
+
+| Profile | bzImage bytes | vmlinux bytes | Sized symbols | Active main-source lines |
+| --- | ---: | ---: | ---: | ---: |
+| modelos-trim-core | 738304 | 11103656 | 11058 | 205845 |
+| modelos-trim-core-rust | 738304 | 11114888 | 11238 | 208664 |
+| modelos-trim-core-gpu | 7422976 | 24953320 | 33351 | 222919 |
+
+All three images passed the real stop/return test (37), four busy workers
+through 20 seconds, CPL 0/mm=none, and clean QMP quit in a 30-second KVM run.
+[Entry audits](trim/core-entry.json), [driver entry audit](trim/core-gpu-entry.json),
+[Rust audit](trim/core-rust-entry.json), raw logs/metrics and
+[bloat delta](trim/final-to-core-bloat.txt) accompany the configs.
+All expanded user-identity/queue/helper symbol families are empty.

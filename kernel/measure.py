@@ -10,6 +10,8 @@ for line in raw.splitlines():
  f=line.split()
  if len(f)==4:syms.append((f[3],f[2],int(f[1],16)))
 families={
+ 'user_identity_queues_helpers':r'^(?:alloc_uid$|free_uid$|prepare_creds$|prepare_kernel_cred$|commit_creds$|inc_rlimit.*ucounts$|dec_rlimit.*ucounts$|__send_signal|sigqueue_alloc$|__sigqueue_free$|unwind_user|memdup_user|vmemdup_user|strndup_user|vmalloc_user|vmalloc_32_user|call_usermodehelper|__usermodehelper|uid_cache_init$|user_namespace_sysctl_init$|init_user_buckets$|signals_init$)',
+
  'user_copy':r'^(?:__get_user_|__put_user_|_copy_from_user|_copy_to_user|copy_from_user|copy_to_user|strncpy_from_user|strnlen_user|kstrto.*_from_user|bitmap_parse.*_user|__kfifo_(?:from|to)_user)',
  'user_frame_and_groups':r'^(?:start_thread$|user_mode_thread$|kill_pgrp$|__kill_pgrp_info$|kill_orphaned_pgrp$|is_current_pgrp_orphaned$|put_timespec64$|get_timespec64$|nanosleep_copyout$)',
  'syscall_abi':r'^(?:__x64_sys_|__ia32_sys_|__se_sys_|__do_sys_|sys_call_table$|entry_SYSCALL|do_syscall_)',

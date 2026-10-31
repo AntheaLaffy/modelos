@@ -1,0 +1,12 @@
+{
+  "file": "/workspaces/build/modelos-trim-core-gpu/vmlinux",
+  "default_user_gdt": {
+    "4": "0x0",
+    "5": "0x0",
+    "6": "0x0"
+  },
+  "remaining_user_entry_symbols": [],
+  "cpu_syscall_return_instructions": [],
+  "kernel_iret_instructions": 6,
+  "definition": "Static final-ELF check, not a runtime transition counter or hardware proof. Kernel IRET remains for IRQ/NMI return."
+}
