@@ -17,7 +17,7 @@ import time
 profile, out, accel, timeout = sys.argv[1:]
 out = Path(out)
 lock = (out.parent / 'modelos-vm.lock').open('w')
-fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+fcntl.flock(lock, fcntl.LOCK_EX)
 qmp = out / 'qmp.sock'
 qmp.unlink(missing_ok=True)
 cmd = ['qemu-system-x86_64', '-machine', f'pc,accel={accel}', '-m', '1024',

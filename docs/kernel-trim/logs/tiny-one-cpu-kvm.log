@@ -1,0 +1,155 @@
+VM_COMMAND qemu-system-x86_64 -machine pc,accel=kvm -m 1024 -smp 4 -nodefaults -display none -serial stdio -monitor none -no-reboot -qmp unix:/workspaces/build/tiny/qmp.sock,server=on,wait=off -kernel /workspaces/build/tiny/arch/x86/boot/bzImage -cpu host -initrd /workspaces/build/baseline-initramfs.cpio.gz -append console=ttyS0,115200 earlyprintk=serial,ttyS0,115200 printk.time=1 panic=-1 rdinit=/init
+[    0.000000] Linux version 6.18.57 (root@coder-21b4f7a2-4aca-4772-91b6-de8764c961b4-75d64cb68-f29nk) (gcc (Debian 14.2.0-19) 14.2.0, GNU ld (GNU Binutils for Debian) 2.44) #2 SMP Sat Oct 31 05:01:24 UTC 2026
+[    0.000000] Command line: console=ttyS0,115200 earlyprintk=serial,ttyS0,115200 printk.time=1 panic=-1 rdinit=/init
+[    0.000000] BIOS-provided physical RAM map:
+[    0.000000] BIOS-e820: [mem 0x0000000000000000-0x000000000009fbff] usable
+[    0.000000] BIOS-e820: [mem 0x000000000009fc00-0x000000000009ffff] reserved
+[    0.000000] BIOS-e820: [mem 0x00000000000f0000-0x00000000000fffff] reserved
+[    0.000000] BIOS-e820: [mem 0x0000000000100000-0x000000003ffdffff] usable
+[    0.000000] BIOS-e820: [mem 0x000000003ffe0000-0x000000003fffffff] reserved
+[    0.000000] BIOS-e820: [mem 0x00000000feffc000-0x00000000feffffff] reserved
+[    0.000000] BIOS-e820: [mem 0x00000000fffc0000-0x00000000ffffffff] reserved
+[    0.000000] NX (Execute Disable) protection: active
+[    0.000000] APIC: Static calls initialized
+[    0.000000] Hypervisor detected: KVM
+[    0.000000] last_pfn = 0x3ffe0 max_arch_pfn = 0x400000000
+[    0.000000] kvm-clock: Using msrs 4b564d01 and 4b564d00
+[    0.000001] kvm-clock: using sched offset of 148446925 cycles
+[    0.000004] clocksource: kvm-clock: mask: 0xffffffffffffffff max_cycles: 0x1cd42e4dffb, max_idle_ns: 881590591483 ns
+[    0.000007] tsc: Detected 3686.400 MHz processor
+[    0.000340] last_pfn = 0x3ffe0 max_arch_pfn = 0x400000000
+[    0.000341] x86/PAT: PAT support disabled because CONFIG_X86_PAT is disabled in the kernel.
+[    0.000344] x86/PAT: Configuration [0-7]: WB  WT  UC- UC  WB  WT  UC- UC  
+[    0.002304] found SMP MP-table at [mem 0x000f5480-0x000f548f]
+[    0.002313] Using GB pages for direct mapping
+[    0.002402] RAMDISK: [mem 0x3fedc000-0x3ffdffff]
+[    0.002427] Intel MultiProcessor Specification v1.4
+[    0.002430] MPTABLE: OEM ID: BOCHSCPU
+[    0.002431] MPTABLE: Product ID: 0.1         
+[    0.002432] MPTABLE: APIC at: 0xFEE00000
+[    0.002485] Zone ranges:
+[    0.002487]   DMA32    [mem 0x0000000000001000-0x000000003ffdffff]
+[    0.002489]   Normal   empty
+[    0.002490] Movable zone start for each node
+[    0.002491] Early memory node ranges
+[    0.002491]   node   0: [mem 0x0000000000001000-0x000000000009efff]
+[    0.002492]   node   0: [mem 0x0000000000100000-0x000000003ffdffff]
+[    0.002494] Initmem setup node 0 [mem 0x0000000000001000-0x000000003ffdffff]
+[    0.002508] On node 0, zone DMA32: 1 pages in unavailable ranges
+[    0.007473] On node 0, zone DMA32: 97 pages in unavailable ranges
+[    0.007475] On node 0, zone DMA32: 32 pages in unavailable ranges
+[    0.008097] Intel MultiProcessor Specification v1.4
+[    0.008103] MPTABLE: OEM ID: BOCHSCPU
+[    0.008105] MPTABLE: Product ID: 0.1         
+[    0.008106] MPTABLE: APIC at: 0xFEE00000
+[    0.008113] Processor #0 (Bootup-CPU)
+[    0.008218] IOAPIC[0]: apic_id 0, version 17, address 0xfec00000, GSI 0-23
+[    0.008221] Processors: 1
+[    0.008222] TSC deadline timer available
+[    0.008228] CPU topo: Max. logical packages:   1
+[    0.008229] CPU topo: Max. logical dies:       1
+[    0.008229] CPU topo: Max. dies per package:   1
+[    0.008236] CPU topo: Max. threads per core:   1
+[    0.008238] CPU topo: Num. cores per package:     1
+[    0.008238] CPU topo: Num. threads per package:   1
+[    0.008239] CPU topo: Allowing 1 present CPUs plus 0 hotplug CPUs
+[    0.008267] kvm-guest: APIC: eoi() replaced with 0xffffffff8123ade0()
+[    0.008286] [mem 0x40000000-0xfeffbfff] available for PCI devices
+[    0.008287] Booting paravirtualized kernel on KVM
+[    0.008289] clocksource: refined-jiffies: mask: 0xffffffff max_cycles: 0xffffffff, max_idle_ns: 7645519600211568 ns
+[    0.008296] setup_percpu: NR_CPUS:4 nr_cpumask_bits:1 nr_cpu_ids:1 nr_node_ids:1
+[    0.008756] percpu: Embedded 35 pages/cpu s113688 r0 d29672 u2097152
+[    0.008783] Kernel command line: console=ttyS0,115200 earlyprintk=serial,ttyS0,115200 printk.time=1 panic=-1 rdinit=/init
+[    0.008797] Unknown kernel command line parameters "earlyprintk=serial,ttyS0,115200", will be passed to user space.
+[    0.008808] random: crng init done
+[    0.008809] printk: log buffer data + meta data: 131072 + 458752 = 589824 bytes
+[    0.008832] Dentry cache hash table entries: 131072 (order: 8, 1048576 bytes, linear)
+[    0.008983] Inode-cache hash table entries: 65536 (order: 7, 524288 bytes, linear)
+[    0.009030] Built 1 zonelists, mobility grouping on.  Total pages: 262014
+[    0.009034] mem auto-init: stack:all(zero), heap alloc:off, heap free:off
+[    0.012375] SLUB: HWalign=64, Order=0-1, MinObjects=0, CPUs=1, Nodes=1
+[    0.012461] rcu: Hierarchical RCU implementation.
+[    0.012463] rcu: 	RCU restricting CPUs from NR_CPUS=4 to nr_cpu_ids=1.
+[    0.012470] rcu: RCU calculated value of scheduler-enlistment delay is 25 jiffies.
+[    0.012471] rcu: Adjusting geometry for rcu_fanout_leaf=16, nr_cpu_ids=1
+[    0.012507] NR_IRQS: 4352, nr_irqs: 48, preallocated irqs: 16
+[    0.012763] rcu: srcu_init: Setting srcu_struct sizes based on contention.
+[    0.012775] clocksource: jiffies: mask: 0xffffffff max_cycles: 0xffffffff, max_idle_ns: 7645041785100000 ns
+[    0.012927] printk: legacy console [ttyS0] enabled
+[    0.123117] APIC: Switch to symmetric I/O mode setup
+[    0.124506] x2apic enabled
+[    0.125379] APIC: Switched APIC routing to: physical x2apic
+[    0.127404] clocksource: tsc-early: mask: 0xffffffffffffffff max_cycles: 0x6a464ae9873, max_idle_ns: 881590529744 ns
+[    0.129820] Calibrating delay loop (skipped) preset value.. 7372.80 BogoMIPS (lpj=14745600)
+[    0.131873] Last level iTLB entries: 4KB 0, 2MB 0, 4MB 0
+[    0.133058] Last level dTLB entries: 4KB 0, 2MB 0, 4MB 0, 1GB 0
+[    0.133818] mitigations: Enabled attack vectors: SMT mitigations: off
+[    0.133818] Speculative Store Bypass: Vulnerable
+[    0.133818] Spectre V2 : Vulnerable
+[    0.133818] Spectre V1 : Vulnerable: __user pointer sanitization and usercopy barriers only; no swapgs barriers
+[    0.133818] x86/fpu: Supporting XSAVE feature 0x001: 'x87 floating point registers'
+[    0.133818] x86/fpu: Supporting XSAVE feature 0x002: 'SSE registers'
+[    0.133818] x86/fpu: Supporting XSAVE feature 0x004: 'AVX registers'
+[    0.133818] x86/fpu: Supporting XSAVE feature 0x200: 'Protection Keys User registers'
+[    0.133818] x86/fpu: xstate_offset[2]:  576, xstate_sizes[2]:  256
+[    0.133818] x86/fpu: xstate_offset[9]:  832, xstate_sizes[9]:    8
+[    0.133818] x86/fpu: Enabled xstate features 0x207, context size is 840 bytes, using 'compacted' format.
+[    0.133818] Freeing SMP alternatives memory: 8K
+[    0.133818] pid_max: default: 32768 minimum: 301
+[    0.133818] Mount-cache hash table entries: 2048 (order: 2, 16384 bytes, linear)
+[    0.133818] Mountpoint-cache hash table entries: 2048 (order: 2, 16384 bytes, linear)
+[    0.133818] smpboot: CPU0: Intel(R) Core(TM) Ultra 9 285K (family: 0x6, model: 0xc6, stepping: 0x2)
+[    0.133818] Performance Events: unsupported CPU family 6 model 198 no PMU driver, software events only.
+[    0.133910] signal: max sigframe size: 3232
+[    0.134936] rcu: Hierarchical SRCU implementation.
+[    0.136063] rcu: 	Max phase no-delay instances is 1000.
+[    0.137327] smp: Bringing up secondary CPUs ...
+[    0.137828] smp: Brought up 1 node, 1 CPU
+[    0.138732] smpboot: Total of 1 processors activated (7372.80 BogoMIPS)
+[    0.140232] Memory: 1018672K/1048056K available (3888K kernel code, 735K rwdata, 392K rodata, 716K init, 588K bss, 27996K reserved, 0K cma-reserved)
+[    0.142125] PCI: Using configuration type 1 for base access
+[    0.143511] PCI: Probing PCI hardware
+[    0.144423] PCI host bridge to bus 0000:00
+[    0.145395] pci_bus 0000:00: root bus resource [io  0x0000-0xffff]
+[    0.145829] pci_bus 0000:00: root bus resource [mem 0x00000000-0x3fffffffffff]
+[    0.147523] pci_bus 0000:00: No busn resource found for root bus, will use [bus 00-ff]
+[    0.149419] pci 0000:00:00.0: [8086:1237] type 00 class 0x060000 conventional PCI endpoint
+[    0.150679] pci 0000:00:01.0: [8086:7000] type 00 class 0x060100 conventional PCI endpoint
+[    0.153429] pci 0000:00:01.1: [8086:7010] type 00 class 0x010180 conventional PCI endpoint
+[    0.154781] pci 0000:00:01.1: BAR 4 [io  0xc000-0xc00f]
+[    0.156008] pci 0000:00:01.1: BAR 0 [io  0x01f0-0x01f7]: legacy IDE quirk
+[    0.157826] pci 0000:00:01.1: BAR 1 [io  0x03f6]: legacy IDE quirk
+[    0.159219] pci 0000:00:01.1: BAR 2 [io  0x0170-0x0177]: legacy IDE quirk
+[    0.160859] pci 0000:00:01.1: BAR 3 [io  0x0376]: legacy IDE quirk
+[    0.162072] pci 0000:00:01.3: [8086:7113] type 00 class 0x068000 conventional PCI endpoint
+[    0.163948] pci 0000:00:01.3: quirk: [io  0x0600-0x063f] claimed by PIIX4 ACPI
+[    0.165852] pci 0000:00:01.3: quirk: [io  0x0700-0x070f] claimed by PIIX4 SMB
+[    0.168210] pci_bus 0000:00: busn_res: [bus 00-ff] end is updated to 00
+[    0.171036] pci 0000:00:01.0: PIIX/ICH IRQ router [8086:7000]
+[    0.172756] vgaarb: loaded
+[    0.173474] clocksource: Switched to clocksource kvm-clock
+[    0.173474] pci_bus 0000:00: resource 4 [io  0x0000-0xffff]
+[    0.173474] pci_bus 0000:00: resource 5 [mem 0x00000000-0x3fffffffffff]
+[    0.174025] pci 0000:00:01.0: PIIX3: Enabling Passive Release
+[    0.175105] pci 0000:00:00.0: Limiting direct PCI/PCI transfers
+[    0.175105] PCI: CLS 0 bytes, default 64
+[    0.178457] RAPL PMU: API unit is 2^-32 Joules, 0 fixed counters, 10737418240 ms ovfl timer
+[    0.180413] clocksource: tsc: mask: 0xffffffffffffffff max_cycles: 0x6a464ae9873, max_idle_ns: 881590529744 ns
+[    0.182716] platform rtc_cmos: registered platform RTC device (no PNP device found)
+[    0.184551] Unpacking initramfs...
+[    0.194052] workingset: timestamp_bits=62 max_order=18 bucket_order=0
+[    0.198014] Serial: 8250/16550 driver, 4 ports, IRQ sharing disabled
+[    0.199760] serial8250: ttyS0 at I/O 0x3f8 (irq = 4, base_baud = 115200) is a 16550A
+[    0.205099] Freeing initrd memory: 1040K
+[    0.206040] intel_pstate: CPU model not supported
+[    0.207157] IPI shorthand broadcast: enabled
+[    0.210256] sched_clock: Marking stable (93150852, 117045089)->(253756955, -43561014)
+[    0.213316] Freeing unused kernel image (initmem) memory: 716K
+[    0.214271] Write protecting the kernel read-only data: 6144k
+[    0.215347] Freeing unused kernel image (text/rodata gap) memory: 204K
+[    0.216791] Freeing unused kernel image (rodata/data gap) memory: 1656K
+[    0.217866] Run /init as init process
+MODELOS_BASELINE_READY uptime=0.10 0.00
+[    0.221982] reboot: Restarting system
+[    0.222573] reboot: machine restart
+VM_BOOT_WALL_SECONDS=0.479159

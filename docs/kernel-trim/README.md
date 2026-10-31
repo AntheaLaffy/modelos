@@ -140,11 +140,12 @@ necessary to print from a kernel-only payload.
 
 | Profile | bzImage bytes | vmlinux file bytes | text | data | bss |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| tiny reference | 1,131,520 | 10,766,984 | 4,252,004 | 1,621,304 | 700,416 |
+| MPS-only trial (1 CPU online) | 1,131,520 | 10,766,984 | 4,252,004 | 1,621,304 | 700,416 |
 
 KVM wall times: **0.479159, 0.467821, 0.479702 seconds**; median **0.479159 s**.
-Guest ready uptimes: 0.10, 0.09 and 0.10 s. See
-[tiny-kvm.log](logs/tiny-kvm.log). The baseline uses gzip/performance
+Guest ready uptimes: 0.10, 0.09 and 0.10 s. This initial MPS-only trial
+only brought one CPU online, despite four configured vCPUs; see
+[tiny-one-cpu-kvm.log](logs/tiny-one-cpu-kvm.log). The baseline uses gzip/performance
 optimization, while tinyconfig uses XZ/size optimization; size differences
 therefore include compression and compiler policy as well as removed features.
 
@@ -155,3 +156,23 @@ VM_BOOT_WALL_SECONDS=0.479159
 ```
 
 This is still a user-space reference, not the kernel-only payload.
+
+### Four-CPU discovery correction
+
+Checking `smp: Brought up` exposed that the initial MP-table-only kernel brought
+up one CPU. Explicit QEMU socket/core topology and `-machine pc,acpi=off` both
+still exposed only one CPU through that path. Enabling kernel `ACPI` allowed
+MADT discovery and **four CPUs online**. ACPI AC/battery/button/video/fan/dock,
+processor, thermal and sleep features were disabled; the final resolved config
+is committed. `X86_MPPARSE` alone was insufficient in this environment.
+
+| Final tiny reference (4 CPUs) | bzImage | vmlinux file | text | data | bss |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| bytes | 1,360,896 | 13,114,168 | 4,703,121 | 1,801,472 | 622,592 |
+
+Four-CPU KVM wall times: **0.672618, 0.624561, 0.600801 s**; median
+**0.624561 s**. Guest ready uptimes: 0.21, 0.19 and 0.19 s. This supersedes the
+single-CPU trial for comparison with the baseline. See the final
+[tiny-kvm.log](logs/tiny-kvm.log). Boot attempts also now wait for the VM lock,
+so concurrent build completions queue their boots instead of creating competing
+guests or failing at a busy lock.
