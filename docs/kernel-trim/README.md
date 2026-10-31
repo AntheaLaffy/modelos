@@ -539,3 +539,18 @@ Use `ACCEL=tcg kernel/boot.sh <profile>` for functional fallback if KVM is
 unavailable, retaining its exact error; do not compare those times with KVM.
 Record any future config/compiler/firmware changes as new measurements rather
 than reusing the results above.
+
+## Continuation under operator quote 25
+
+The earlier measurements are the baseline, not the end of trimming. The new
+goal is source-level elimination of unused user interfaces and a fail-closed
+proof that no user program runs after kernel entry. The trim lane preserves
+the separate CPU-serving lane's paths and Linux tree.
+
+T1's complete inventory-group classification, mixed-object caveats and actual
+symbol-reference evidence are in [trim/classification.md](trim/classification.md)
+and [trim/before-reference-edges.tsv](trim/before-reference-edges.tsv).
+Scheduler/driver dependencies do not justify retaining unconsumed syscall,
+exec or user-address-space entry points. Each removal must pass a four-worker
+KVM boot and NVIDIA compatibility build; final C and Rust images additionally
+need at least ten minutes of busy-worker execution with the CPL3 tripwire.
