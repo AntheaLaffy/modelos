@@ -113,3 +113,45 @@ there; those times are excluded from KVM comparisons. The operator rebuilt
 the same Workspace as privileged on lab with AppArmor unconfined. All results
 above were remeasured there, with the preserved source and outputs. This lane
 made no host, node, cluster or device policy changes.
+
+## K3: tinyconfig reference with user space
+
+`kernel/configs/tiny.config` is the resolved configuration, built with
+`kernel/build.sh tiny` and booted using the same initramfs and harness as K2.
+The construction starts from `make tinyconfig`, enables the following symbols
+using `scripts/config`, then runs `make olddefconfig`:
+
+| Added option | Purpose |
+| --- | --- |
+| `64BIT` | x86-64 target; tinyconfig initially selected 32-bit |
+| `SMP`, `NR_CPUS=4`, `X86_MPPARSE` | CPU bring-up and legacy MP-table discovery without ACPI |
+| `PRINTK`, `TTY`, `SERIAL_8250`, `SERIAL_8250_CONSOLE` | serial boot evidence |
+| `PCI`, `VIRTIO_MENU`, `VIRTIO_PCI` | retained guest/device path; no virtio device is needed for this diskless boot |
+| `HYPERVISOR_GUEST`, `PARAVIRT`, `KVM_GUEST` | KVM guest integration, rather than the host KVM hypervisor |
+| `BINFMT_ELF`, `BINFMT_SCRIPT` | static BusyBox and the `/init` script; removed in K4 |
+| `BLK_DEV_INITRD`, `RD_GZIP`, `PROC_FS` | gzip initramfs and ready uptime; removed in K4 |
+
+`TTY` initially brought back `VT` by default, which selected input, keyboard
+and mouse support. Resolving again with `VT`, `INPUT`, `SERIO`, `UNIX98_PTYS`,
+`LEGACY_PTYS`, `SERIAL_8250_PCI`, `SERIAL_8250_LPSS`, `SERIAL_8250_MID` and
+`X86_5LEVEL` disabled preserved the serial boot. PCI/virtio are deliberately
+retained for the requested device-oriented profile, not claimed to be
+necessary to print from a kernel-only payload.
+
+| Profile | bzImage bytes | vmlinux file bytes | text | data | bss |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| tiny reference | 1,131,520 | 10,766,984 | 4,252,004 | 1,621,304 | 700,416 |
+
+KVM wall times: **0.479159, 0.467821, 0.479702 seconds**; median **0.479159 s**.
+Guest ready uptimes: 0.10, 0.09 and 0.10 s. See
+[tiny-kvm.log](logs/tiny-kvm.log). The baseline uses gzip/performance
+optimization, while tinyconfig uses XZ/size optimization; size differences
+therefore include compression and compiler policy as well as removed features.
+
+```text
+[    0.000000] Hypervisor detected: KVM
+MODELOS_BASELINE_READY uptime=0.10 0.00
+VM_BOOT_WALL_SECONDS=0.479159
+```
+
+This is still a user-space reference, not the kernel-only payload.
