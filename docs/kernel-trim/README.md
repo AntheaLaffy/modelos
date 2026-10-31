@@ -645,3 +645,41 @@ No tripwire or transition-count result is used.
 Evidence: [boot](trim/mm-boot.log), [ELF/source metrics](trim/mm-measure.json),
 [current classification](trim/classification.md),
 [selected function exclusions](trim/source-exclusions.tsv).
+
+## Quote 26: modified built-in driver, direct RM transport
+
+This section supersedes the earlier unchanged-module and libcuda/UKL GPU
+options. The selected direction has **no libcuda or CUDA user space**; the
+driver may be changed. No tripwire is included. CPU user execution paths are
+removed from the kernel-only build rather than replaced with panic stubs.
+
+After removal 2, the Rust entry also boots without init/initramfs: bzImage
+930,816 bytes, vmlinux 11,725,584 bytes; one wall-to-ready sample 0.580786 s.
+Four workers remain busy through the 20-second messages, all CPL 0/mm=none.
+See [Rust log](trim/mm-rust-boot.log).
+
+Removal 3 builds modified NVIDIA 615.78.08 **into vmlinux**, with MODULES,
+PROC_FS, SYSFS and TTY disabled and the fs archive empty. Its character-device,
+file operation, ioctl, user mmap/pinning and procfs caps implementations are
+removed. NVLink/NVSwitch kernel memory/DMA/time support remains where the
+portable core calls it; their user frontends do not. UVM is omitted because
+this path uses an RM-owned GPU VA space. It does not preserve a working user
+UVM API. The CPU microcode firmware loader is omitted in this profile: it was
+a newly exposed consumer of the removed user iterator code. Guest CPU
+microcode is supplied by the hypervisor; dedicated bare-metal testing must
+provide CPU microcode before entering this kernel if necessary.
+
+The driver and a direct-RM submission component both compile and link:
+bzImage 7,857,152 bytes, vmlinux 27,282,728 bytes, one KVM wall-to-ready sample
+0.762565 s. The log says `MODELOS_NVIDIA: built-in RM, no GPU in this VM` and
+`MODELOS_SUBMISSION_SKETCH ... hardware validation pending`, followed by four
+busy CPL-0/mm-none workers. See [build](trim/builtin-gpu-build.log),
+[boot](trim/builtin-gpu-boot.log) and [direct RM design/acceptance](trim/direct-rm.md).
+The final link retains all five `modelos_rm_*` bridge methods; these are
+actual references to the kernel RM API, not ioctl forwarding.
+
+This is compile/link and no-GPU boot acceptance. It does **not** establish
+working GPU initialization or execution. The submission sketch requires an
+architecture-validated QMD and load-time code/resource manifest. An actual
+load-time compiler and model GPU serving remain future work. No GPU, device
+passthrough or host changes were used.

@@ -1,0 +1,46 @@
+source	line	family	call-site
+nv.c	416	kernel-memory	/* kvzalloc() rejects sizes > INT_MAX; use vmalloc() for oversized tables. */
+nv.c	1236	dma-pci-irq	rc = request_threaded_irq(nv->interrupt_line, nvidia_isr,
+nv.c	1258	dma-pci-irq	NV_DEV_PRINTF(NV_DBG_ERRORS, nv, "request_irq() failed (%d)\n", rc);
+nv.c	1326	dma-pci-irq	free_irq(nv->interrupt_line, (void *) nvl);
+nv.c	1550	dma-pci-irq	free_irq(nv->interrupt_line, (void *)nvl);
+nv.c	2056	kernel-memory	"NVRM: failed to allocate vmap() page descriptor table!\n");
+nv.c	2386	dma-pci-irq	* It is possible for dma_map_sg() to merge scatterlist entries, so
+nv.c	2602	kernel-memory	"NVRM: failed to allocate vmap() page descriptor table!\n");
+nv.c	2911	builtin-firmware	if (request_firmware(&fw,
+nv.c	2926	builtin-firmware	release_firmware(fw_handle);
+nv-vm.c	366	dma-pci-irq	virt_addr = (unsigned long)dma_alloc_coherent(dev,
+nv-vm.c	408	dma-pci-irq	dma_free_coherent(dev, at->num_pages * PAGE_SIZE,
+nv-vm.c	982	workqueues	INIT_WORK(&mm_work->task, nv_account_mm_free_work);
+nv-vm.c	1006	workqueues	schedule_work(&mm_work->task);
+nv-vm.c	1232	kernel-memory	ptr = vmap(pages, page_count, VM_MAP, prot);
+nv-vm.c	1269	kernel-memory	vunmap((void *)vaddr);
+nv-pci.c	199	kernel-memory	comp_base = ioremap(pci_resource_start(pdev, bar) + offset, pci_resource_len(pdev, bar) - offset);
+nv-pci.c	273	kernel-memory	iounmap(comp_base);
+nv-pci.c	277	kernel-memory	iounmap(comp_base);
+nv-pci.c	2232	dma-pci-irq	if (pci_enable_device(pci_dev) != 0)
+nv-pci.c	2235	dma-pci-irq	"NVRM: pci_enable_device failed, aborting\n");
+nv-pci.c	2258	dma-pci-irq	* When the nvidia driver registers (pci_register_driver), the kernel
+nv-pci.c	2721	kernel-workers	thread = kthread_run(nv_pci_probe_deferred_worker,
+nv-pci.c	2732	kernel-workers	wait_for_completion(&probe_ctx->done);
+nv-pci.c	3518	dma-pci-irq	* With PROBE_PREFER_ASYNCHRONOUS, pci_register_driver() may return
+nv-pci.c	3550	dma-pci-irq	rc = pci_register_driver(&nv_pci_driver);
+nv-dma.c	260	dma-pci-irq	dma_map_sg(dma_map->dev,
+nv-dma.c	298	dma-pci-irq	dma_unmap_sg(dma_map->dev, submap->sgt.sgl,
+nv-kthread-q.c	101	kernel-workers	while (!kthread_should_stop())
+nv-kthread-q.c	128	kernel-workers	kthread_stop(q->q_kthread);
+nv-kthread-q.c	135	kernel-memory	// vmalloc invocations. The cache is NUMA-unaware, so when there is a hit, the
+nv-kthread-q.c	148	kernel-memory	//    cached stack, and so falls back to vmalloc, which takes the NUMA hint into
+nv-kthread-q.c	180	kernel-memory	// vmalloc is not used to allocate the stack, so simply return the
+nv-kthread-q.c	198	kernel-workers	kthread_stop(thread[j - 1]);
+nv-kthread-q.c	212	kernel-workers	q->q_kthread = kthread_create(_main_loop, q, q_name);
+nv-kthread-q.c	228	kernel-workers	wake_up_process(q->q_kthread);
+nv-kthread-q.c	301	kernel-workers	wait_for_completion(&completion);
+os-interface.c	54	kernel-memory	#include <linux/vmalloc.h>
+os-interface.c	595	kernel-memory	* The first requires that we call vmalloc, the second kmalloc. We decide
+os-interface.c	597	kernel-memory	* context. Allocations larger than 128KB require vmalloc, in the context
+os-interface.c	604	kernel-memory	* of which high-order kmalloc allocations fail. We try to avoid it by
+os-interface.c	1249	kernel-workers	schedule_timeout(1);
+os-interface.c	1907	kernel-memory	__free_pages(alloc_addr, order);
+os-interface.c	1962	kernel-memory	__free_pages(NV_GET_PAGE_STRUCT(address), get_order(size));
+os-interface.c	2291	kernel-workers	wait_for_completion(&wq->q);

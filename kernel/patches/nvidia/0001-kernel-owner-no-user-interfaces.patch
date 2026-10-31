@@ -1,0 +1,6269 @@
+diff --git a/kernel-open/Kbuild b/kernel-open/Kbuild
+index a912600..d752b84 100644
+--- a/kernel-open/Kbuild
++++ b/kernel-open/Kbuild
+@@ -98,14 +98,28 @@ quiet_cmd_symlink = SYMLINK $@
+  cmd_symlink = ln -sf $(abspath $<) $@
+ 
+ 
++ifeq ($(CONFIG_MODELOS_NVIDIA),y)
++ NV_KERNEL_SOURCES := $(srctree)
++ NV_KERNEL_OUTPUT := $(abspath $(objtree))
++ NV_KERNEL_MODULES := nvidia
++ NV_SPECTRE_V2 := $(if $(CONFIG_MITIGATION_RETPOLINE),1,0)
++endif
++
+ $(foreach _module, $(NV_KERNEL_MODULES), \
+  $(eval include $(src)/$(_module)/$(_module).Kbuild))
+ 
+ 
++ccflags-y += -I$(obj)
+ ccflags-y += -I$(src)/common/inc
+ ccflags-y += -I$(src)
+ ccflags-y += -Wall $(DEFINES) $(INCLUDES) -Wno-cast-qual -Wno-format-extra-args
+-ccflags-y += -D__KERNEL__ -DMODULE -DNVRM
++ccflags-y += -D__KERNEL__ -DNVRM
++ifeq ($(CONFIG_MODELOS_NVIDIA),y)
++ obj-y += $(obj-m)
++ obj-m :=
++else
++ ccflags-y += -DMODULE
++endif
+ ccflags-y += -DNV_VERSION_STRING=\"615.78.08\"
+ 
+ # Include and link Tegra out-of-tree modules.
+@@ -126,7 +140,7 @@ endif
+ # filp_open() and kernel_read(). Disable the NV_FILESYSTEM_ACCESS_AVAILABLE
+ # functionality that uses those functions when building for Android.
+ 
+-PLATFORM_IS_ANDROID ?= 0
++PLATFORM_IS_ANDROID := 1
+ 
+ ifeq ($(PLATFORM_IS_ANDROID),1)
+  ccflags-y += -DNV_FILESYSTEM_ACCESS_AVAILABLE=0
+@@ -161,7 +175,7 @@ ifeq ($(ARCH),x86_64)
+  ccflags-y += -mno-red-zone -mcmodel=kernel
+ endif
+ 
+-ccflags-y += -DNV_UVM_ENABLE
++
+ ccflags-y += $(call cc-option,-Werror=undef,)
+ ccflags-y += -DNV_SPECTRE_V2=$(NV_SPECTRE_V2)
+ ccflags-y += -DNV_KERNEL_INTERFACE_LAYER
+@@ -312,6 +326,10 @@ BUILD_SANITY_CHECKS = \
+  vgpu_kvm_sanity_check \
+  module_symvers_sanity_check
+ 
++ifeq ($(CONFIG_MODELOS_NVIDIA),y)
++ BUILD_SANITY_CHECKS := $(filter-out module_symvers_sanity_check,$(BUILD_SANITY_CHECKS))
++endif
++
+ .PHONY: $(BUILD_SANITY_CHECKS)
+ 
+ $(BUILD_SANITY_CHECKS):
+diff --git a/kernel-open/conftest.sh b/kernel-open/conftest.sh
+index fcb7876..8fcc14c 100755
+--- a/kernel-open/conftest.sh
++++ b/kernel-open/conftest.sh
+@@ -330,6 +330,17 @@ check_symbol_exists() {
+     # Check that the given symbol is available
+ 
+     SYMBOL="$1"
++    # Built-ins bind global definitions, not module exports. This allowlist is
++    # for the pinned v6.18.57 kernel-only ABI; the final vmlinux link verifies
++    # every positive entry. User VMA/shmem/Tegra APIs are deliberately absent.
++    if get_configuration_option CONFIG_MODELOS_NVIDIA >/dev/null 2>&1; then
++        case "$SYMBOL" in
++            pci_find_host_bridge|__platform_driver_register|hrtimer_setup|timer_delete_sync|wait_for_device_probe)
++                return 0 ;;
++            *) return 1 ;;
++        esac
++    fi
++
+     TAB='	'
+ 
+     if [ ${OS_FREEBSD} -ne 1 ] ; then
+diff --git a/kernel-open/nvidia/linux_nvswitch.c b/kernel-open/nvidia/linux_nvswitch.c
+index b8fcf03..cd51e5f 100644
+--- a/kernel-open/nvidia/linux_nvswitch.c
++++ b/kernel-open/nvidia/linux_nvswitch.c
+@@ -22,1886 +22,11 @@
+  */
+ 
+ #include "linux_nvswitch.h"
+-
+-#include <linux/version.h>
+-
+-#include "conftest.h"
+-#include "nvlink_errors.h"
+-#include "nvlink_linux.h"
+-#include "nvCpuUuid.h"
+-#include "nv-time.h"
+-#include "nvlink_caps.h"
+-#include "nvlink_proto.h"
+-
+-#include <linux/module.h>
+-#include <linux/interrupt.h>
+-#include <linux/cdev.h>
+-#include <linux/fs.h>
+-#include <linux/slab.h>
+-#include <linux/uaccess.h>
+-#include <linux/poll.h>
+-#include <linux/sched.h>
+-#include <linux/time.h>
+-#include <linux/string.h>
+-#include <linux/moduleparam.h>
+-#include <linux/ctype.h>
+-#include <linux/wait.h>
+-#include <linux/jiffies.h>
+-
+-#include "ioctl_nvswitch.h"
+-
+-#define CREATE_TRACE_POINTS
+-#include "nvswitch_event.h"
+-
+-static const struct
+-{
+-    NvlStatus status;
+-    int err;
+-} nvswitch_status_map[] = {
+-    { NVL_ERR_GENERIC,                  -EIO        },
+-    { NVL_NO_MEM,                       -ENOMEM     },
+-    { NVL_BAD_ARGS,                     -EINVAL     },
+-    { NVL_ERR_INVALID_STATE,            -EIO        },
+-    { NVL_ERR_NOT_SUPPORTED,            -EOPNOTSUPP },
+-    { NVL_NOT_FOUND,                    -EINVAL     },
+-    { NVL_ERR_STATE_IN_USE,             -EBUSY      },
+-    { NVL_ERR_NOT_IMPLEMENTED,          -ENOSYS     },
+-    { NVL_ERR_INSUFFICIENT_PERMISSIONS, -EPERM      },
+-    { NVL_ERR_OPERATING_SYSTEM,         -EIO        },
+-    { NVL_MORE_PROCESSING_REQUIRED,     -EAGAIN     },
+-    { NVL_SUCCESS,                       0          },
+-};
+-
+-int
+-nvswitch_map_status
+-(
+-    NvlStatus status
+-)
+-{
+-    int err = -EIO;
+-    NvU32 i;
+-    NvU32 limit = sizeof(nvswitch_status_map) / sizeof(nvswitch_status_map[0]);
+-
+-    for (i = 0; i < limit; i++)
+-    {
+-        if (nvswitch_status_map[i].status == status ||
+-            nvswitch_status_map[i].status == -status)
+-        {
+-            err = nvswitch_status_map[i].err;
+-            break;
+-        }
+-    }
+-
+-    return err;
+-}
+-
+-#if !defined(IRQF_SHARED)
+-#define IRQF_SHARED SA_SHIRQ
+-#endif
+-
+-#define NV_FILE_INODE(file) (file)->f_inode
+-
+-static int nvswitch_probe(struct pci_dev *, const struct pci_device_id *);
+-static void nvswitch_remove(struct pci_dev *);
+-
+-static struct pci_device_id nvswitch_pci_table[] =
+-{
+-    {
+-        .vendor      = PCI_VENDOR_ID_NVIDIA,
+-        .device      = PCI_ANY_ID,
+-        .subvendor   = PCI_ANY_ID,
+-        .subdevice   = PCI_ANY_ID,
+-        .class       = (PCI_CLASS_BRIDGE_OTHER << 8),
+-        .class_mask  = ~0
+-    },
+-    {}
+-};
+-
+-static struct pci_driver nvswitch_pci_driver =
+-{
+-    .name              = NVSWITCH_DRIVER_NAME,
+-    .id_table          = nvswitch_pci_table,
+-    .probe             = nvswitch_probe,
+-    .remove            = nvswitch_remove,
+-    .shutdown          = nvswitch_remove,
+-    .driver.probe_type = PROBE_FORCE_SYNCHRONOUS,
+-};
+-
+-//
+-// nvidia_nvswitch_mknod uses minor number 255 to create nvidia-nvswitchctl
+-// node. Hence, if NVSWITCH_CTL_MINOR is changed, then NV_NVSWITCH_CTL_MINOR
+-// should be updated. See nvdia-modprobe-utils.h
+-//
+-#define NVSWITCH_CTL_MINOR 255
+-#define NVSWITCH_MINOR_COUNT (NVSWITCH_CTL_MINOR + 1)
+-
+-// 32 bit hex value - including 0x prefix. (10 chars)
+-#define NVSWITCH_REGKEY_VALUE_LEN 10
+-
+-static char *NvSwitchRegDwords;
+-module_param(NvSwitchRegDwords, charp, 0);
+-MODULE_PARM_DESC(NvSwitchRegDwords, "NvSwitch regkey");
+-
+-static char *NvSwitchBlacklist;
+-module_param(NvSwitchBlacklist, charp, 0);
+-MODULE_PARM_DESC(NvSwitchBlacklist, "NvSwitchBlacklist=uuid[,uuid...]");
+-
+-//
+-// Locking:
+-//   We handle nvswitch driver locking in the OS layer. The nvswitch lib
+-//   layer does not have its own locking. It relies on the OS layer for
+-//   atomicity.
+-//
+-//   All locking is done with sleep locks. We use threaded MSI interrupts to
+-//   facilitate this.
+-//
+-//   When handling a request from a user context we use the interruptible
+-//   version to enable a quick ^C return if there is lock contention.
+-//
+-//   nvswitch.driver_mutex is used to protect driver's global state, "struct
+-//   NVSWITCH". The driver_mutex is taken during .probe, .remove, .open,
+-//   .close, and nvswitch-ctl .ioctl operations.
+-//
+-//   nvswitch_dev.device_mutex is used to protect per-device state, "struct
+-//   NVSWITCH_DEV", once a device is opened. The device_mutex is taken during
+-//   .ioctl, .poll and other background tasks.
+-//
+-//   The kernel guarantees that .close won't happen while .ioctl and .poll
+-//   are going on for the same file. It does not serialize .close against
+-//   operations on other fds for the same device, so .close must take
+-//   nvswitch_dev.device_mutex before touching per-device state that is also
+-//   accessed by those paths.
+-//
+-//   Do not hold nvswitch_dev.device_mutex across operations that stop
+-//   threaded tasks such as interrupt. For example, when threaded interrupts
+-//   are enabled, free_irq() calls kthread_stop() to flush pending interrupt
+-//   tasks. The locking model makes sure that such deadlock cases don't happen.
+-//
+-// Lock ordering:
+-//   nvswitch.driver_mutex
+-//   nvswitch_dev.device_mutex
+-//
+-// Note:
+-//   Due to bug 2856314, nvswitch_dev.device_mutex is taken when calling
+-//   nvswitch_post_init_device() in nvswitch_probe().
+-//
+-
+-// Per-chip driver state is defined in linux_nvswitch.h
+-
+-// Global driver state
+-typedef struct
+-{
+-    NvBool initialized;
+-    struct cdev cdev;
+-    struct cdev cdev_ctl;
+-    dev_t devno;
+-    atomic_t count;
+-    struct mutex driver_mutex;
+-    struct list_head devices;
+-} NVSWITCH;
+-
+-static NVSWITCH nvswitch = {0};
+-
+-// NvSwitch event
+-typedef struct nvswitch_event_t
+-{
+-    wait_queue_head_t wait_q_event;
+-    NvBool            event_pending;
+-} nvswitch_event_t;
+-
+-typedef struct nvswitch_file_private
+-{
+-    NVSWITCH_DEV     *nvswitch_dev;
+-    nvswitch_event_t file_event;
+-    struct
+-    {
+-        /* A duped file descriptor for fabric_mgmt capability */
+-        int fabric_mgmt;
+-    } capability_fds;
+-} nvswitch_file_private_t;
+-
+-#define NVSWITCH_SET_FILE_PRIVATE(filp, data) ((filp)->private_data = (data))
+-#define NVSWITCH_GET_FILE_PRIVATE(filp) ((nvswitch_file_private_t *)(filp)->private_data)
+-
+-static int nvswitch_device_open(struct inode *inode, struct file *file);
+-static int nvswitch_device_release(struct inode *inode, struct file *file);
+-static unsigned int nvswitch_device_poll(struct file *file, poll_table *wait);
+-static int nvswitch_device_ioctl(struct inode *inode,
+-                                 struct file *file,
+-                                 unsigned int cmd,
+-                                 unsigned long arg);
+-static long nvswitch_device_unlocked_ioctl(struct file *file,
+-                                           unsigned int cmd,
+-                                           unsigned long arg);
+-
+-static int nvswitch_ctl_ioctl(struct inode *inode,
+-                              struct file *file,
+-                              unsigned int cmd,
+-                              unsigned long arg);
+-static long nvswitch_ctl_unlocked_ioctl(struct file *file,
+-                                        unsigned int cmd,
+-                                        unsigned long arg);
+-
+-struct file_operations device_fops =
+-{
+-    .owner = THIS_MODULE,
+-    .unlocked_ioctl = nvswitch_device_unlocked_ioctl,
+-    .open    = nvswitch_device_open,
+-    .release = nvswitch_device_release,
+-    .poll    = nvswitch_device_poll
+-};
+-
+-struct file_operations ctl_fops =
+-{
+-    .owner = THIS_MODULE,
+-    .unlocked_ioctl = nvswitch_ctl_unlocked_ioctl,
+-};
+-
+-static int nvswitch_initialize_device_interrupt(NVSWITCH_DEV *nvswitch_dev);
+-static void nvswitch_shutdown_device_interrupt(NVSWITCH_DEV *nvswitch_dev);
+-static void nvswitch_load_bar_info(NVSWITCH_DEV *nvswitch_dev);
+-static void nvswitch_task_dispatch(void *nvswitch_dev);
+-
+-static NvBool
+-nvswitch_is_device_blacklisted
+-(
+-    NVSWITCH_DEV *nvswitch_dev
+-)
+-{
+-    NVSWITCH_DEVICE_FABRIC_STATE device_fabric_state = 0;
+-    NvlStatus status;
+-
+-    status = nvswitch_lib_read_fabric_state(nvswitch_dev->lib_device, 
+-                                            &device_fabric_state, NULL, NULL);
+-
+-    if (status != NVL_SUCCESS)
+-    {
+-        printk(KERN_INFO "%s: Failed to read fabric state, %x\n", nvswitch_dev->name, status);
+-        return NV_FALSE;
+-    }
+-
+-    return device_fabric_state == NVSWITCH_DEVICE_FABRIC_STATE_BLACKLISTED;
+-}
+-
+-static void
+-nvswitch_deinit_background_tasks
+-(
+-    NVSWITCH_DEV *nvswitch_dev
+-)
+-{
+-    NV_ATOMIC_SET(nvswitch_dev->task_q_ready, 0);
+-
+-    wake_up(&nvswitch_dev->wait_q_shutdown);
+-
+-    nv_kthread_q_stop(&nvswitch_dev->task_q);
+-}
+-
+-static int
+-nvswitch_init_background_tasks
+-(
+-    NVSWITCH_DEV *nvswitch_dev
+-)
+-{
+-    int rc;
+-
+-    rc = nv_kthread_q_init(&nvswitch_dev->task_q, nvswitch_dev->sname);
+-    if (rc)
+-    {
+-        printk(KERN_ERR "%s: Failed to create task queue\n", nvswitch_dev->name);
+-        return rc;
+-    }
+-
+-    NV_ATOMIC_SET(nvswitch_dev->task_q_ready, 1);
+-
+-    nv_kthread_q_item_init(&nvswitch_dev->task_item,
+-                           &nvswitch_task_dispatch,
+-                           nvswitch_dev);
+-
+-    if (!nv_kthread_q_schedule_q_item(&nvswitch_dev->task_q,
+-                                      &nvswitch_dev->task_item))
+-    {
+-        printk(KERN_ERR "%s: Failed to schedule an item\n",nvswitch_dev->name);
+-        rc = -ENODEV;
+-        goto init_background_task_failed;
+-    }
+-
+-    return 0;
+-
+-init_background_task_failed:
+-    nvswitch_deinit_background_tasks(nvswitch_dev);
+-
+-    return rc;
+-}
+-
+-static NVSWITCH_DEV*
+-nvswitch_find_device(int minor)
+-{
+-    struct list_head *cur;
+-    NVSWITCH_DEV *nvswitch_dev = NULL;
+-
+-    list_for_each(cur, &nvswitch.devices)
+-    {
+-        nvswitch_dev = list_entry(cur, NVSWITCH_DEV, list_node);
+-        if (nvswitch_dev->minor == minor)
+-        {
+-            return nvswitch_dev;
+-        }
+-    }
+-
+-    return NULL;
+-}
+-
+-static int
+-nvswitch_find_minor(void)
+-{
+-    struct list_head *cur;
+-    NVSWITCH_DEV *nvswitch_dev;
+-    int minor;
+-    int minor_in_use;
+-
+-    for (minor = 0; minor < NVSWITCH_DEVICE_INSTANCE_MAX; minor++)
+-    {
+-        minor_in_use = 0;
+-
+-        list_for_each(cur, &nvswitch.devices)
+-        {
+-            nvswitch_dev = list_entry(cur, NVSWITCH_DEV, list_node);
+-            if (nvswitch_dev->minor == minor)
+-            {
+-                minor_in_use = 1;
+-                break;
+-            }
+-        }
+-
+-        if (!minor_in_use)
+-        {
+-            return minor;
+-        }
+-    }
+-
+-    return NVSWITCH_DEVICE_INSTANCE_MAX;
+-}
+-
+-static int
+-nvswitch_init_i2c_adapters
+-(
+-    NVSWITCH_DEV *nvswitch_dev
+-)
+-{
+-    NvlStatus retval;
+-    NvU32 i, valid_ports_mask;
+-    struct i2c_adapter *adapter;
+-    nvswitch_i2c_adapter_entry *adapter_entry;
+-
+-    if (!nvswitch_lib_is_i2c_supported(nvswitch_dev->lib_device))
+-    {
+-        return 0;
+-    }
+-
+-    retval = nvswitch_lib_get_valid_ports_mask(nvswitch_dev->lib_device,
+-                                               &valid_ports_mask);
+-    if (retval != NVL_SUCCESS)
+-    {
+-        printk(KERN_ERR "Failed to get valid I2C ports mask.\n");
+-        return -ENODEV;
+-    }
+-
+-    FOR_EACH_INDEX_IN_MASK(32, i, valid_ports_mask)
+-    {
+-        adapter = nvswitch_i2c_add_adapter(nvswitch_dev, i);
+-        if (adapter == NULL)
+-        {
+-            continue;
+-        }
+-
+-        adapter_entry = nvswitch_os_malloc(sizeof(*adapter_entry));
+-        if (adapter_entry == NULL)
+-        {
+-            printk(KERN_ERR "Failed to create I2C adapter entry.\n");
+-            nvswitch_i2c_del_adapter(adapter);
+-            continue;
+-        }
+-
+-        adapter_entry->adapter = adapter;
+-
+-        list_add_tail(&adapter_entry->entry, &nvswitch_dev->i2c_adapter_list);
+-    }
+-    FOR_EACH_INDEX_IN_MASK_END;
+-
+-    return 0;
+-}
+-
+-static void
+-nvswitch_deinit_i2c_adapters
+-(
+-    NVSWITCH_DEV *nvswitch_dev
+-)
+-{
+-    nvswitch_i2c_adapter_entry *curr;
+-    nvswitch_i2c_adapter_entry *next;
+-
+-    list_for_each_entry_safe(curr,
+-                             next,
+-                             &nvswitch_dev->i2c_adapter_list,
+-                             entry)
+-    {
+-        nvswitch_i2c_del_adapter(curr->adapter);
+-        list_del(&curr->entry);
+-        nvswitch_os_free(curr);
+-    }
+-}
+-
+-static int
+-nvswitch_init_device
+-(
+-    NVSWITCH_DEV *nvswitch_dev
+-)
+-{
+-    struct pci_dev *pci_dev = nvswitch_dev->pci_dev;
+-    NvlStatus retval;
+-    int rc;
+-
+-    INIT_LIST_HEAD(&nvswitch_dev->i2c_adapter_list);
+-
+-    retval = nvswitch_lib_register_device(NV_PCI_DOMAIN_NUMBER(pci_dev),
+-                                          NV_PCI_BUS_NUMBER(pci_dev),
+-                                          NV_PCI_SLOT_NUMBER(pci_dev),
+-                                          PCI_FUNC(pci_dev->devfn),
+-                                          pci_dev->device,
+-                                          pci_dev,
+-                                          nvswitch_dev->minor,
+-                                          &nvswitch_dev->lib_device);
+-    if (NVL_SUCCESS != retval)
+-    {
+-        printk(KERN_ERR "%s: Failed to register device : %d\n",
+-               nvswitch_dev->name,
+-               retval);
+-        return -ENODEV;
+-    }
+-
+-    nvswitch_load_bar_info(nvswitch_dev);
+-
+-    retval = nvswitch_lib_initialize_device(nvswitch_dev->lib_device);
+-    if (NVL_SUCCESS != retval)
+-    {
+-        printk(KERN_ERR "%s: Failed to initialize device : %d\n",
+-               nvswitch_dev->name,
+-               retval);
+-        rc = -ENODEV;
+-        goto init_device_failed;
+-    }
+-
+-    nvswitch_lib_get_uuid(nvswitch_dev->lib_device, &nvswitch_dev->uuid);
+-
+-    if (nvswitch_lib_get_bios_version(nvswitch_dev->lib_device,
+-                                      &nvswitch_dev->bios_ver) != NVL_SUCCESS)
+-    {
+-        nvswitch_dev->bios_ver = 0;
+-    }
+-
+-    if (nvswitch_lib_get_physid(nvswitch_dev->lib_device,
+-                                &nvswitch_dev->phys_id) != NVL_SUCCESS)
+-    {
+-        nvswitch_dev->phys_id = NVSWITCH_INVALID_PHYS_ID;
+-    }
+-
+-    rc = nvswitch_initialize_device_interrupt(nvswitch_dev);
+-    if (rc)
+-    {
+-        printk(KERN_ERR "%s: Failed to initialize interrupt : %d\n",
+-               nvswitch_dev->name,
+-               rc);
+-        goto init_intr_failed;
+-    }
+-
+-    if (nvswitch_is_device_blacklisted(nvswitch_dev))
+-    {
+-        printk(KERN_ERR "%s: Blacklisted nvswitch device\n", nvswitch_dev->name);
+-        // Keep device registered for HAL access and Fabric State updates
+-        return 0;
+-    }
+-
+-    nvswitch_lib_enable_interrupts(nvswitch_dev->lib_device);
+-
+-    return 0;
+-
+-init_intr_failed:
+-    nvswitch_lib_shutdown_device(nvswitch_dev->lib_device);
+-
+-init_device_failed:
+-    nvswitch_lib_unregister_device(nvswitch_dev->lib_device);
+-    nvswitch_dev->lib_device = NULL;
+-
+-    return rc;
+-}
+-
+-static int
+-nvswitch_post_init_device
+-(
+-    NVSWITCH_DEV *nvswitch_dev
+-)
+-{
+-    int rc;
+-    NvlStatus retval;
+-
+-    rc = nvswitch_init_i2c_adapters(nvswitch_dev);
+-    if (rc < 0)
+-    {
+-       return rc;
+-    }
+-
+-    retval = nvswitch_lib_post_init_device(nvswitch_dev->lib_device);
+-    if (retval != NVL_SUCCESS)
+-    {
+-        return -ENODEV;
+-    }
+-
+-    return 0;
+-}
+-
+-static void
+-nvswitch_post_init_blacklisted
+-(
+-    NVSWITCH_DEV *nvswitch_dev
+-)
+-{
+-    nvswitch_lib_post_init_blacklist_device(nvswitch_dev->lib_device);
+-}
+-
+-static void
+-nvswitch_deinit_device
+-(
+-    NVSWITCH_DEV *nvswitch_dev
+-)
+-{
+-    nvswitch_deinit_i2c_adapters(nvswitch_dev);
+-
+-    nvswitch_lib_disable_interrupts(nvswitch_dev->lib_device);
+-
+-    nvswitch_shutdown_device_interrupt(nvswitch_dev);
+-
+-    nvswitch_lib_shutdown_device(nvswitch_dev->lib_device);
+-
+-    nvswitch_lib_unregister_device(nvswitch_dev->lib_device);
+-    nvswitch_dev->lib_device = NULL;
+-}
+-
+-static void
+-nvswitch_init_file_event
+-(
+-    nvswitch_file_private_t *private
+-)
+-{
+-    init_waitqueue_head(&private->file_event.wait_q_event);
+-    private->file_event.event_pending = NV_FALSE;
+-}
+-
+-//
+-// Basic device open to support IOCTL interface
+-//
+-static int
+-nvswitch_device_open
+-(
+-    struct inode *inode,
+-    struct file *file
+-)
+-{
+-    NVSWITCH_DEV *nvswitch_dev;
+-    int rc = 0;
+-    nvswitch_file_private_t *private = NULL;
+-
+-    //
+-    // Get the major/minor device
+-    // We might want this for routing requests to multiple nvswitches
+-    //
+-    printk(KERN_INFO "nvidia-nvswitch%d: open (major=%d)\n",
+-           MINOR(inode->i_rdev),
+-           MAJOR(inode->i_rdev));
+-
+-    rc = mutex_lock_interruptible(&nvswitch.driver_mutex);
+-    if (rc)
+-    {
+-        return rc;
+-    }
+-
+-    nvswitch_dev = nvswitch_find_device(MINOR(inode->i_rdev));
+-    if (!nvswitch_dev)
+-    {
+-        rc = -ENODEV;
+-        goto done;
+-    }
+-
+-    if (nvswitch_is_device_blacklisted(nvswitch_dev))
+-    {
+-        rc = -ENODEV;
+-        goto done;
+-    }
+-
+-    private = nvswitch_os_malloc(sizeof(*private));
+-    if (private == NULL)
+-    {
+-        rc = -ENOMEM;
+-        goto done;
+-    }
+-
+-    private->nvswitch_dev = nvswitch_dev;
+-
+-    nvswitch_init_file_event(private);
+-
+-    private->capability_fds.fabric_mgmt = -1;
+-    NVSWITCH_SET_FILE_PRIVATE(file, private);
+-
+-    NV_ATOMIC_INC(nvswitch_dev->ref_count);
+-
+-done:
+-    mutex_unlock(&nvswitch.driver_mutex);
+-
+-    return rc;
+-}
+-
+-//
+-// Basic device release to support IOCTL interface
+-//
+-static int
+-nvswitch_device_release
+-(
+-    struct inode *inode,
+-    struct file *file
+-)
+-{
+-    nvswitch_file_private_t *private = NVSWITCH_GET_FILE_PRIVATE(file);
+-    NVSWITCH_DEV *nvswitch_dev = private->nvswitch_dev;
+-
+-    printk(KERN_INFO "nvidia-nvswitch%d: release (major=%d)\n",
+-           MINOR(inode->i_rdev),
+-           MAJOR(inode->i_rdev));
+-
+-    mutex_lock(&nvswitch.driver_mutex);
+-
+-    nvswitch_lib_remove_client_events(nvswitch_dev->lib_device, (void *)private);
+-
+-    //
+-    // If there are no outstanding references and the device is marked
+-    // unusable, free it.
+-    //
+-    if (NV_ATOMIC_DEC_AND_TEST(nvswitch_dev->ref_count) &&
+-        nvswitch_dev->unusable)
+-    {
+-        kfree(nvswitch_dev);
+-    }
+-
+-    if (private->capability_fds.fabric_mgmt > 0)
+-    {
+-        nvlink_cap_release(private->capability_fds.fabric_mgmt);
+-        private->capability_fds.fabric_mgmt = -1;
+-    }
+-
+-    nvswitch_os_free(file->private_data);
+-    NVSWITCH_SET_FILE_PRIVATE(file, NULL);
+-
+-    mutex_unlock(&nvswitch.driver_mutex);
+-
+-    return 0;
+-}
+-
+-static unsigned int
+-nvswitch_device_poll
+-(
+-    struct file *file,
+-    poll_table *wait
+-)
+-{
+-    nvswitch_file_private_t *private = NVSWITCH_GET_FILE_PRIVATE(file);
+-    NVSWITCH_DEV *nvswitch_dev = private->nvswitch_dev;
+-    int rc = 0;
+-    NvlStatus status;
+-    struct NVSWITCH_CLIENT_EVENT *client_event;
+-
+-    rc = mutex_lock_interruptible(&nvswitch_dev->device_mutex);
+-    if (rc)
+-    {
+-        return rc;
+-    }
+-
+-    if (nvswitch_dev->unusable)
+-    {
+-        printk(KERN_INFO "%s: a stale fd detected\n", nvswitch_dev->name);
+-        rc = POLLHUP;
+-        goto done;
+-    }
+-
+-    status = nvswitch_lib_get_client_event(nvswitch_dev->lib_device,
+-                                           (void *) private, &client_event);
+-    if (status != NVL_SUCCESS)
+-    {
+-        printk(KERN_INFO "%s: no events registered for fd\n", nvswitch_dev->name);
+-        rc = POLLERR;
+-        goto done;
+-    }
+-
+-    poll_wait(file, &private->file_event.wait_q_event, wait);
+-
+-    if (private->file_event.event_pending)
+-    {
+-        rc = POLLPRI | POLLIN;
+-        private->file_event.event_pending = NV_FALSE;
+-    }
+-
+-done:
+-    mutex_unlock(&nvswitch_dev->device_mutex);
+-
+-    return rc;
+-}
+-
+-typedef struct {
+-    void *kernel_params;                // Kernel copy of ioctl parameters
+-    unsigned long kernel_params_size;   // Size of ioctl params according to user
+-} IOCTL_STATE;
+-
+-//
+-// Clean up any dynamically allocated memory for ioctl state
+-//
+-static void
+-nvswitch_ioctl_state_cleanup
+-(
+-    IOCTL_STATE *state
+-)
+-{
+-    kfree(state->kernel_params);
+-    state->kernel_params = NULL;
+-}
+-
+-//
+-// Initialize buffer state for ioctl.
+-//
+-// This handles allocating memory and copying user data into kernel space.  The
+-// ioctl params structure only is supported. Nested data pointers are not handled.
+-//
+-// State is maintained in the IOCTL_STATE struct for use by the ioctl, _sync and
+-// _cleanup calls.
+-//
+-static int
+-nvswitch_ioctl_state_start(IOCTL_STATE *state, int cmd, unsigned long user_arg)
+-{
+-    int rc;
+-
+-    state->kernel_params = NULL;
+-    state->kernel_params_size = _IOC_SIZE(cmd);
+-
+-    if (0 == state->kernel_params_size)
+-    {
+-        return 0;
+-    }
+-
+-    state->kernel_params = kzalloc(state->kernel_params_size, GFP_KERNEL);
+-    if (NULL == state->kernel_params)
+-    {
+-        rc = -ENOMEM;
+-        goto nvswitch_ioctl_state_start_fail;
+-    }
+-
+-    // Copy params to kernel buffers.  Simple _IOR() ioctls can skip this step.
+-    if (_IOC_DIR(cmd) & _IOC_WRITE)
+-    {
+-        rc = copy_from_user(state->kernel_params,
+-                            (const void *)user_arg,
+-                            state->kernel_params_size);
+-        if (rc)
+-        {
+-            rc = -EFAULT;
+-            goto nvswitch_ioctl_state_start_fail;
+-        }
+-    }
+-
+-    return 0;
+-
+-nvswitch_ioctl_state_start_fail:
+-    nvswitch_ioctl_state_cleanup(state);
+-    return rc;
+-}
+-
+-//
+-// Synchronize any ioctl output in the kernel buffers to the user mode buffers.
+-//
+-static int
+-nvswitch_ioctl_state_sync
+-(
+-    IOCTL_STATE *state,
+-    int cmd,
+-    unsigned long user_arg
+-)
+-{
+-    int rc;
+-
+-    // Nothing to do if no buffer or write-only ioctl
+-    if ((0 == state->kernel_params_size) || (0 == (_IOC_DIR(cmd) & _IOC_READ)))
+-    {
+-        return 0;
+-    }
+-
+-    // Copy params structure back to user mode
+-    rc = copy_to_user((void *)user_arg,
+-                      state->kernel_params,
+-                      state->kernel_params_size);
+-    if (rc)
+-    {
+-        rc = -EFAULT;
+-    }
+-
+-    return rc;
+-}
+-
+-static int
+-nvswitch_device_ioctl
+-(
+-    struct inode *inode,
+-    struct file *file,
+-    unsigned int cmd,
+-    unsigned long arg
+-)
+-{
+-    nvswitch_file_private_t *private = NVSWITCH_GET_FILE_PRIVATE(file);
+-    NVSWITCH_DEV *nvswitch_dev = private->nvswitch_dev;
+-    IOCTL_STATE state = {0};
+-    NvlStatus retval;
+-    int rc = 0;
+-
+-    if (_IOC_TYPE(cmd) != NVSWITCH_DEV_IO_TYPE)
+-    {
+-        return -EINVAL;
+-    }
+-
+-    rc = mutex_lock_interruptible(&nvswitch_dev->device_mutex);
+-    if (rc)
+-    {
+-        return rc;
+-    }
+-
+-    if (nvswitch_dev->unusable)
+-    {
+-        printk(KERN_INFO "%s: a stale fd detected\n", nvswitch_dev->name);
+-        rc = -ENODEV;
+-        goto nvswitch_device_ioctl_exit;
+-    }
+-
+-    if (nvswitch_is_device_blacklisted(nvswitch_dev))
+-    {
+-        printk(KERN_INFO "%s: ioctl attempted on blacklisted device\n", nvswitch_dev->name);
+-        rc = -ENODEV;
+-        goto nvswitch_device_ioctl_exit;
+-    }
+-
+-    rc = nvswitch_ioctl_state_start(&state, cmd, arg);
+-    if (rc)
+-    {
+-        goto nvswitch_device_ioctl_exit;
+-    }
+-
+-    retval = nvswitch_lib_ctrl(nvswitch_dev->lib_device,
+-                               _IOC_NR(cmd),
+-                               state.kernel_params,
+-                               state.kernel_params_size,
+-                               file->private_data);
+-    rc = nvswitch_map_status(retval);
+-    if (!rc)
+-    {
+-        rc = nvswitch_ioctl_state_sync(&state, cmd, arg);
+-    }
+-
+-    nvswitch_ioctl_state_cleanup(&state);
+-
+-nvswitch_device_ioctl_exit:
+-    mutex_unlock(&nvswitch_dev->device_mutex);
+-
+-    return rc;
+-}
+-
+-static long
+-nvswitch_device_unlocked_ioctl
+-(
+-    struct file *file,
+-    unsigned int cmd,
+-    unsigned long arg
+-)
+-{
+-    return nvswitch_device_ioctl(NV_FILE_INODE(file), file, cmd, arg);
+-}
+-
+-static int
+-nvswitch_ctl_check_version(NVSWITCH_CHECK_VERSION_PARAMS *p)
+-{
+-    NvlStatus retval;
+-
+-    p->is_compatible = 0;
+-    p->user.version[NVSWITCH_VERSION_STRING_LENGTH - 1] = '\0';
+-
+-    retval = nvswitch_lib_check_api_version(p->user.version, p->kernel.version,
+-                                            NVSWITCH_VERSION_STRING_LENGTH);
+-    if (retval == NVL_SUCCESS)
+-    {
+-        p->is_compatible = 1;
+-    }
+-    else if (retval == -NVL_ERR_NOT_SUPPORTED)
+-    {
+-        printk(KERN_ERR "nvidia-nvswitch: Version mismatch, "
+-               "kernel version %s user version %s\n",
+-               p->kernel.version, p->user.version);
+-    }
+-    else
+-    {
+-        // An unexpected failure
+-        return nvswitch_map_status(retval);
+-    }
+-
+-    return 0;
+-}
+-
+-static int
+-nvswitch_ctl_check_version_v2(NVSWITCH_CHECK_VERSION_V2_PARAMS *p)
+-{
+-    NvlStatus retval;
+-    NvU32 i;
+-    NvU32 u_major_len = 0, k_major_len = 0;
+-
+-    p->is_compatible = 0;
+-    p->user.version[NVSWITCH_VERSION_STRING_LENGTH - 1] = '\0';
+-
+-    if (p->cmd != NVSWITCH_CHECK_VERSION_CMD_STRICT &&
+-        p->cmd != NVSWITCH_CHECK_VERSION_CMD_RELAXED &&
+-        p->cmd != NVSWITCH_CHECK_VERSION_CMD_QUERY)
+-    {
+-        return -EINVAL;
+-    }
+-
+-    retval = nvswitch_lib_check_api_version(p->user.version, p->kernel.version,
+-                                            NVSWITCH_VERSION_STRING_LENGTH);
+-
+-    if (p->cmd == NVSWITCH_CHECK_VERSION_CMD_QUERY)
+-    {
+-        return 0;
+-    }
+-
+-    if (retval == NVL_SUCCESS)
+-    {
+-        p->is_compatible = 1;
+-        return 0;
+-    }
+-
+-    if (retval != -NVL_ERR_NOT_SUPPORTED)
+-    {
+-        return nvswitch_map_status(retval);
+-    }
+-
+-    if (p->cmd == NVSWITCH_CHECK_VERSION_CMD_RELAXED)
+-    {
+-        for (i = 0; i < NVSWITCH_VERSION_STRING_LENGTH &&
+-             p->user.version[i] != '\0' && p->user.version[i] != '.'; i++)
+-        {
+-            u_major_len++;
+-        }
+-        for (i = 0; i < NVSWITCH_VERSION_STRING_LENGTH &&
+-             p->kernel.version[i] != '\0' && p->kernel.version[i] != '.'; i++)
+-        {
+-            k_major_len++;
+-        }
+-
+-        if (u_major_len == k_major_len &&
+-            strncmp(p->user.version, p->kernel.version, u_major_len) == 0)
+-        {
+-            p->is_compatible = 1;
+-            printk(KERN_DEBUG "nvidia-nvswitch: Minor version mismatch "
+-                   "tolerated (process: %s, pid: %d), kernel %s user %s\n",
+-                   current->comm, task_pid_nr(current),
+-                   p->kernel.version, p->user.version);
+-            return 0;
+-        }
+-    }
+-
+-    printk(KERN_ERR "nvidia-nvswitch: Version mismatch (process: %s, pid: %d), "
+-           "kernel version %s user version %s\n",
+-           current->comm, task_pid_nr(current),
+-           p->kernel.version, p->user.version);
+-
+-    return 0;
+-}
+-
+-static void
+-nvswitch_ctl_get_devices(NVSWITCH_GET_DEVICES_PARAMS *p)
+-{
+-    int index = 0;
+-    NVSWITCH_DEV *nvswitch_dev;
+-    struct list_head *cur;
+-
+-    BUILD_BUG_ON(NVSWITCH_DEVICE_INSTANCE_MAX != NVSWITCH_MAX_DEVICES);
+-
+-    list_for_each(cur, &nvswitch.devices)
+-    {
+-        nvswitch_dev = list_entry(cur, NVSWITCH_DEV, list_node);
+-        p->info[index].deviceInstance = nvswitch_dev->minor;
+-        p->info[index].pciDomain = NV_PCI_DOMAIN_NUMBER(nvswitch_dev->pci_dev);
+-        p->info[index].pciBus = NV_PCI_BUS_NUMBER(nvswitch_dev->pci_dev);
+-        p->info[index].pciDevice = NV_PCI_SLOT_NUMBER(nvswitch_dev->pci_dev);
+-        p->info[index].pciFunction = PCI_FUNC(nvswitch_dev->pci_dev->devfn);
+-        index++;
+-    }
+-
+-    p->deviceCount = index;
+-}
+-
+-static void
+-nvswitch_ctl_get_devices_v2(NVSWITCH_GET_DEVICES_V2_PARAMS *p)
+-{
+-    int index = 0;
+-    NVSWITCH_DEV *nvswitch_dev;
+-    struct list_head *cur;
+-
+-    BUILD_BUG_ON(NVSWITCH_DEVICE_INSTANCE_MAX != NVSWITCH_MAX_DEVICES);
+-
+-    list_for_each(cur, &nvswitch.devices)
+-    {
+-        nvswitch_dev = list_entry(cur, NVSWITCH_DEV, list_node);
+-        p->info[index].deviceInstance = nvswitch_dev->minor;
+-        memcpy(&p->info[index].uuid, &nvswitch_dev->uuid, sizeof(nvswitch_dev->uuid));
+-        p->info[index].pciDomain = NV_PCI_DOMAIN_NUMBER(nvswitch_dev->pci_dev);
+-        p->info[index].pciBus = NV_PCI_BUS_NUMBER(nvswitch_dev->pci_dev);
+-        p->info[index].pciDevice = NV_PCI_SLOT_NUMBER(nvswitch_dev->pci_dev);
+-        p->info[index].pciFunction = PCI_FUNC(nvswitch_dev->pci_dev->devfn);
+-        p->info[index].physId = nvswitch_dev->phys_id;
+-
+-        if (nvswitch_dev->lib_device != NULL)
+-        {
+-            mutex_lock(&nvswitch_dev->device_mutex);
+-            (void)nvswitch_lib_read_fabric_state(nvswitch_dev->lib_device,
+-                                                 &p->info[index].deviceState,
+-                                                 &p->info[index].deviceReason,
+-                                                 &p->info[index].driverState);
+-
+-            p->info[index].bTnvlEnabled = nvswitch_lib_is_tnvl_enabled(nvswitch_dev->lib_device);
+-            mutex_unlock(&nvswitch_dev->device_mutex);
+-        }
+-        index++;
+-    }
+-
+-    p->deviceCount = index;
+-}
+-
+-#define NVSWITCH_CTL_CHECK_PARAMS(type, size) (sizeof(type) == size ? 0 : -EINVAL)
+-
+-static int
+-nvswitch_ctl_cmd_dispatch
+-(
+-    unsigned int cmd,
+-    void *params,
+-    unsigned int param_size
+-)
+-{
+-    int rc;
+-
+-    switch(cmd)
+-    {
+-        case CTRL_NVSWITCH_CHECK_VERSION:
+-            rc = NVSWITCH_CTL_CHECK_PARAMS(NVSWITCH_CHECK_VERSION_PARAMS,
+-                                           param_size);
+-            if (!rc)
+-            {
+-                rc = nvswitch_ctl_check_version(params);
+-            }
+-            break;
+-        case CTRL_NVSWITCH_GET_DEVICES:
+-            rc = NVSWITCH_CTL_CHECK_PARAMS(NVSWITCH_GET_DEVICES_PARAMS,
+-                                           param_size);
+-            if (!rc)
+-            {
+-                nvswitch_ctl_get_devices(params);
+-            }
+-            break;
+-        case CTRL_NVSWITCH_GET_DEVICES_V2:
+-            rc = NVSWITCH_CTL_CHECK_PARAMS(NVSWITCH_GET_DEVICES_V2_PARAMS,
+-                                           param_size);
+-            if (!rc)
+-            {
+-                nvswitch_ctl_get_devices_v2(params);
+-            }
+-            break;
+-        case CTRL_NVSWITCH_CHECK_VERSION_V2:
+-            rc = NVSWITCH_CTL_CHECK_PARAMS(NVSWITCH_CHECK_VERSION_V2_PARAMS,
+-                                           param_size);
+-            if (!rc)
+-            {
+-                rc = nvswitch_ctl_check_version_v2(params);
+-            }
+-            break;
+-
+-        default:
+-            rc = -EINVAL;
+-            break;
+-    }
+-
+-    return rc;
+-}
+-
+-static int
+-nvswitch_ctl_ioctl
+-(
+-    struct inode *inode,
+-    struct file *file,
+-    unsigned int cmd,
+-    unsigned long arg
+-)
+-{
+-    int rc = 0;
+-    IOCTL_STATE state = {0};
+-
+-    if (_IOC_TYPE(cmd) != NVSWITCH_CTL_IO_TYPE)
+-    {
+-        return -EINVAL;
+-    }
+-
+-    rc = mutex_lock_interruptible(&nvswitch.driver_mutex);
+-    if (rc)
+-    {
+-        return rc;
+-    }
+-
+-    rc = nvswitch_ioctl_state_start(&state, cmd, arg);
+-    if (rc)
+-    {
+-        goto nvswitch_ctl_ioctl_exit;
+-    }
+-
+-    rc = nvswitch_ctl_cmd_dispatch(_IOC_NR(cmd),
+-                                   state.kernel_params,
+-                                   state.kernel_params_size);
+-    if (!rc)
+-    {
+-        rc = nvswitch_ioctl_state_sync(&state, cmd, arg);
+-    }
+-
+-    nvswitch_ioctl_state_cleanup(&state);
+-
+-nvswitch_ctl_ioctl_exit:
+-    mutex_unlock(&nvswitch.driver_mutex);
+-
+-    return rc;
+-}
+-
+-static long
+-nvswitch_ctl_unlocked_ioctl
+-(
+-    struct file *file,
+-    unsigned int cmd,
+-    unsigned long arg
+-)
+-{
+-    return nvswitch_ctl_ioctl(NV_FILE_INODE(file), file, cmd, arg);
+-}
+-
+-static irqreturn_t
+-nvswitch_isr_pending
+-(
+-    int   irq,
+-    void *arg
+-)
+-{
+-
+-    NVSWITCH_DEV *nvswitch_dev = (NVSWITCH_DEV *)arg;
+-    NvlStatus retval;
+-
+-    //
+-    // On silicon MSI must be enabled.  Since interrupts will not be shared
+-    // with MSI, we can simply signal the thread.
+-    //
+-    if (nvswitch_dev->irq_mechanism == NVSWITCH_IRQ_MSI)
+-    {
+-        return IRQ_WAKE_THREAD;
+-    }
+-
+-    if (nvswitch_dev->irq_mechanism == NVSWITCH_IRQ_PIN)
+-    {
+-        //
+-        // We do not take mutex in the interrupt context. The interrupt
+-        // check is safe to driver state.
+-        //
+-        retval = nvswitch_lib_check_interrupts(nvswitch_dev->lib_device);
+-
+-        // Wake interrupt thread if there is an interrupt pending
+-        if (-NVL_MORE_PROCESSING_REQUIRED == retval)
+-        {
+-            nvswitch_lib_disable_interrupts(nvswitch_dev->lib_device);
+-            return IRQ_WAKE_THREAD;
+-        }
+-
+-        // PCI errors are handled else where.
+-        if (-NVL_PCI_ERROR == retval)
+-        {
+-            return IRQ_NONE;
+-        }
+-
+-        if (NVL_SUCCESS != retval)
+-        {
+-            pr_err("nvidia-nvswitch: unrecoverable error in ISR\n");
+-            NVSWITCH_OS_ASSERT(0);
+-        }
+-        return IRQ_NONE;
+-    }
+-
+-    pr_err("nvidia-nvswitch: unsupported IRQ mechanism in ISR\n");
+-    NVSWITCH_OS_ASSERT(0);
+-
+-    return IRQ_NONE;
+-}
+-
+-static irqreturn_t
+-nvswitch_isr_thread
+-(
+-    int   irq,
+-    void *arg
+-)
+-{
+-    NVSWITCH_DEV *nvswitch_dev = (NVSWITCH_DEV *)arg;
+-    NvlStatus retval;
+-
+-    mutex_lock(&nvswitch_dev->device_mutex);
+-
+-    retval = nvswitch_lib_service_interrupts(nvswitch_dev->lib_device);
+-
+-    wake_up(&nvswitch_dev->wait_q_errors);
+-
+-    if (nvswitch_dev->irq_mechanism == NVSWITCH_IRQ_PIN)
+-    {
+-        nvswitch_lib_enable_interrupts(nvswitch_dev->lib_device);
+-    }
+-
+-    mutex_unlock(&nvswitch_dev->device_mutex);
+-
+-    if (WARN_ON(retval != NVL_SUCCESS))
+-    {
+-        printk(KERN_ERR "%s: Interrupts disabled to avoid a storm\n",
+-               nvswitch_dev->name);
+-    }
+-
+-    return IRQ_HANDLED;
+-}
+-
+-static void
+-nvswitch_task_dispatch
+-(
+-    void *_nvswitch_dev
+-)
+-{
+-    NVSWITCH_DEV *nvswitch_dev = _nvswitch_dev;
+-    NvU64 nsec;
+-    NvU64 timeout;
+-    NvS64 rc;
+-
+-    if (NV_ATOMIC_READ(nvswitch_dev->task_q_ready) == 0)
+-    {
+-        return;
+-    }
+-
+-    mutex_lock(&nvswitch_dev->device_mutex);
+-
+-    nsec = nvswitch_lib_deferred_task_dispatcher(nvswitch_dev->lib_device);
+-
+-    mutex_unlock(&nvswitch_dev->device_mutex);
+-
+-    timeout = usecs_to_jiffies(nsec / NSEC_PER_USEC);
+-
+-    rc = wait_event_interruptible_timeout(nvswitch_dev->wait_q_shutdown,
+-                              (NV_ATOMIC_READ(nvswitch_dev->task_q_ready) == 0),
+-                              timeout);
+-
+-    //
+-    // These background tasks should rarely, if ever, get interrupted. We use
+-    // the "interruptible" variant of wait_event in order to avoid contributing
+-    // to the system load average (/proc/loadavg), and to avoid softlockup
+-    // warnings that can occur if a kernel thread lingers too long in an
+-    // uninterruptible state. If this does get interrupted, we'd like to debug
+-    // and find out why, so WARN in that case.
+-    //
+-    WARN_ON(rc < 0);
+-
+-    //
+-    // Schedule a work item only if the above actually timed out or got
+-    // interrupted, without the condition becoming true.
+-    //
+-    if (rc <= 0)
+-    {
+-        if (!nv_kthread_q_schedule_q_item(&nvswitch_dev->task_q,
+-                                          &nvswitch_dev->task_item))
+-        {
+-            printk(KERN_ERR "%s: Failed to re-schedule background task\n",
+-                   nvswitch_dev->name);
+-        }
+-    }
+-}
+-
+-static int
+-nvswitch_probe
+-(
+-    struct pci_dev *pci_dev,
+-    const struct pci_device_id *id_table
+-)
+-{
+-    NVSWITCH_DEV *nvswitch_dev = NULL;
+-    int rc = 0;
+-    int minor;
+-
+-    if (!nvswitch_lib_validate_device_id(pci_dev->device))
+-    {
+-        return -EINVAL;
+-    }
+-
+-    printk(KERN_INFO "nvidia-nvswitch: Probing device %04x:%02x:%02x.%x, "
+-           "Vendor Id = 0x%x, Device Id = 0x%x, Class = 0x%x \n",
+-           NV_PCI_DOMAIN_NUMBER(pci_dev),
+-           NV_PCI_BUS_NUMBER(pci_dev),
+-           NV_PCI_SLOT_NUMBER(pci_dev),
+-           PCI_FUNC(pci_dev->devfn),
+-           pci_dev->vendor,
+-           pci_dev->device,
+-           pci_dev->class);
+-
+-    mutex_lock(&nvswitch.driver_mutex);
+-
+-    minor = nvswitch_find_minor();
+-    if (minor >= NVSWITCH_DEVICE_INSTANCE_MAX)
+-    {
+-        rc = -ERANGE;
+-        goto find_minor_failed;
+-    }
+-
+-    nvswitch_dev = kzalloc(sizeof(*nvswitch_dev), GFP_KERNEL);
+-    if (NULL == nvswitch_dev)
+-    {
+-        rc = -ENOMEM;
+-        goto kzalloc_failed;
+-    }
+-
+-    mutex_init(&nvswitch_dev->device_mutex);
+-    init_waitqueue_head(&nvswitch_dev->wait_q_errors);
+-    init_waitqueue_head(&nvswitch_dev->wait_q_shutdown);
+-
+-    snprintf(nvswitch_dev->name, sizeof(nvswitch_dev->name),
+-        NVSWITCH_DRIVER_NAME "%d", minor);
+-
+-    snprintf(nvswitch_dev->sname, sizeof(nvswitch_dev->sname),
+-        NVSWITCH_SHORT_NAME "%d", minor);
+-
+-    rc = pci_enable_device(pci_dev);
+-    if (rc)
+-    {
+-        printk(KERN_ERR "%s: Failed to enable PCI device : %d\n",
+-               nvswitch_dev->name,
+-               rc);
+-        goto pci_enable_device_failed;
+-    }
+-
+-    pci_set_master(pci_dev);
+-
+-    rc = pci_request_regions(pci_dev, nvswitch_dev->name);
+-    if (rc)
+-    {
+-        printk(KERN_ERR "%s: Failed to request memory regions : %d\n",
+-               nvswitch_dev->name,
+-               rc);
+-        goto pci_request_regions_failed;
+-    }
+-
+-    nvswitch_dev->bar0 = pci_iomap(pci_dev, 0, 0);
+-    if (!nvswitch_dev->bar0)
+-    {
+-        rc = -ENOMEM;
+-        printk(KERN_ERR "%s: Failed to map BAR0 region : %d\n",
+-               nvswitch_dev->name,
+-               rc);
+-        goto pci_iomap_failed;
+-    }
+-
+-    nvswitch_dev->pci_dev = pci_dev;
+-    nvswitch_dev->minor = minor;
+-
+-    rc = nvswitch_init_device(nvswitch_dev);
+-    if (rc)
+-    {
+-        printk(KERN_ERR "%s: Failed to initialize device : %d\n",
+-               nvswitch_dev->name,
+-               rc);
+-        goto init_device_failed;
+-    }
+-
+-    if (nvswitch_is_device_blacklisted(nvswitch_dev))
+-    {
+-        nvswitch_post_init_blacklisted(nvswitch_dev);
+-        goto blacklisted;
+-    }
+-
+-    //
+-    // device_mutex held here because post_init entries may call soeService_HAL()
+-    // with IRQs on. see bug 2856314 for more info
+-    //
+-    mutex_lock(&nvswitch_dev->device_mutex);
+-    rc = nvswitch_post_init_device(nvswitch_dev);
+-    mutex_unlock(&nvswitch_dev->device_mutex);
+-    if (rc)
+-    {
+-        printk(KERN_ERR "%s:Failed during device post init : %d\n",
+-               nvswitch_dev->name, rc);
+-        goto post_init_device_failed;
+-    }
+-
+-blacklisted:
+-    rc = nvswitch_init_background_tasks(nvswitch_dev);
+-    if (rc)
+-    {
+-        printk(KERN_ERR "%s: Failed to initialize background tasks : %d\n",
+-               nvswitch_dev->name,
+-               rc);
+-        goto init_background_task_failed;
+-    }
+-
+-    pci_set_drvdata(pci_dev, nvswitch_dev);
+-
+-    nvswitch_procfs_device_add(nvswitch_dev);
+-
+-    list_add_tail(&nvswitch_dev->list_node, &nvswitch.devices);
+-
+-    NV_ATOMIC_INC(nvswitch.count);
+-
+-    mutex_unlock(&nvswitch.driver_mutex);
+-
+-    return 0;
+-
+-init_background_task_failed:
+-post_init_device_failed:
+-    nvswitch_deinit_device(nvswitch_dev);
+-
+-init_device_failed:
+-    pci_iounmap(pci_dev, nvswitch_dev->bar0);
+-
+-pci_iomap_failed:
+-    pci_release_regions(pci_dev);
+-
+-pci_request_regions_failed:
+-#ifdef CONFIG_PCI
+-    pci_clear_master(pci_dev);
+-#endif
+-    pci_disable_device(pci_dev);
+-
+-pci_enable_device_failed:
+-    kfree(nvswitch_dev);
+-
+-kzalloc_failed:
+-find_minor_failed:
+-    mutex_unlock(&nvswitch.driver_mutex);
+-
+-    return rc;
+-}
+-
+-void
+-nvswitch_remove
+-(
+-    struct pci_dev *pci_dev
+-)
+-{
+-    NVSWITCH_DEV *nvswitch_dev;
+-
+-    mutex_lock(&nvswitch.driver_mutex);
+-
+-    nvswitch_dev = pci_get_drvdata(pci_dev);
+-
+-    if (nvswitch_dev == NULL)
+-    {
+-        goto done;
+-    }
+-
+-    printk(KERN_INFO "%s: removing device %04x:%02x:%02x.%x\n",
+-           nvswitch_dev->name,
+-           NV_PCI_DOMAIN_NUMBER(pci_dev),
+-           NV_PCI_BUS_NUMBER(pci_dev),
+-           NV_PCI_SLOT_NUMBER(pci_dev),
+-           PCI_FUNC(pci_dev->devfn));
+-
+-    //
+-    // Synchronize with device operations such as .ioctls/.poll, and then mark
+-    // the device unusable.
+-    //
+-    mutex_lock(&nvswitch_dev->device_mutex);
+-    nvswitch_dev->unusable = NV_TRUE;
+-    mutex_unlock(&nvswitch_dev->device_mutex);
+-
+-    NV_ATOMIC_DEC(nvswitch.count);
+-
+-    list_del(&nvswitch_dev->list_node);
+-
+-    nvswitch_deinit_background_tasks(nvswitch_dev);
+-
+-    nvswitch_deinit_device(nvswitch_dev);
+-
+-    pci_set_drvdata(pci_dev, NULL);
+-
+-    pci_iounmap(pci_dev, nvswitch_dev->bar0);
+-
+-    pci_release_regions(pci_dev);
+-
+-#ifdef CONFIG_PCI
+-    pci_clear_master(pci_dev);
+-#endif
+-
+-    pci_disable_device(pci_dev);
+-
+-    nvswitch_procfs_device_remove(nvswitch_dev);
+-
+-    // Free nvswitch_dev only if it is not in use.
+-    if (NV_ATOMIC_READ(nvswitch_dev->ref_count) == 0)
+-    {
+-        kfree(nvswitch_dev);
+-    }
+-
+-done:
+-    mutex_unlock(&nvswitch.driver_mutex);
+-
+-    return;
+-}
+-
+-static void
+-nvswitch_load_bar_info
+-(
+-    NVSWITCH_DEV *nvswitch_dev
+-)
+-{
+-    struct pci_dev *pci_dev = nvswitch_dev->pci_dev;
+-    nvlink_pci_info *info;
+-    NvU32 bar = 0;
+-
+-    nvswitch_lib_get_device_info(nvswitch_dev->lib_device, &info);
+-
+-    info->bars[0].offset = NVRM_PCICFG_BAR_OFFSET(0);
+-    pci_read_config_dword(pci_dev, info->bars[0].offset, &bar);
+-
+-    info->bars[0].busAddress = (bar & PCI_BASE_ADDRESS_MEM_MASK);
+-    if (NV_PCI_RESOURCE_FLAGS(pci_dev, 0) & PCI_BASE_ADDRESS_MEM_TYPE_64)
+-    {
+-        pci_read_config_dword(pci_dev, info->bars[0].offset + 4, &bar);
+-        info->bars[0].busAddress |= (((NvU64)bar) << 32);
+-    }
+-
+-    info->bars[0].baseAddr = NV_PCI_RESOURCE_START(pci_dev, 0);
+-
+-    info->bars[0].barSize = NV_PCI_RESOURCE_SIZE(pci_dev, 0);
+-
+-    info->bars[0].pBar = nvswitch_dev->bar0;
+-}
+-
+-static int
+-_nvswitch_initialize_msix_interrupt
+-(
+-    NVSWITCH_DEV *nvswitch_dev
+-)
+-{
+-    // Not supported (bug 3018806)
+-    return -EINVAL;
+-}
+-
+-static int
+-_nvswitch_initialize_msi_interrupt
+-(
+-    NVSWITCH_DEV *nvswitch_dev
+-)
+-{
+-#ifdef CONFIG_PCI_MSI
+-    struct pci_dev *pci_dev = nvswitch_dev->pci_dev;
+-    int rc;
+-
+-    rc = pci_enable_msi(pci_dev);
+-    if (rc)
+-    {
+-        return rc;
+-    }
+-
+-    return 0;
+-#else
+-    return -EINVAL;
+-#endif
+-}
+-
+-static int
+-_nvswitch_get_irq_caps(NVSWITCH_DEV *nvswitch_dev, unsigned long *irq_caps)
+-{
+-    struct pci_dev *pci_dev;
+-
+-    if (!nvswitch_dev || !irq_caps)
+-        return -EINVAL;
+-
+-    pci_dev = nvswitch_dev->pci_dev;
+-
+-    if (pci_find_capability(pci_dev, PCI_CAP_ID_MSIX))
+-        set_bit(NVSWITCH_IRQ_MSIX, irq_caps);
+-
+-    if (pci_find_capability(pci_dev, PCI_CAP_ID_MSI))
+-        set_bit(NVSWITCH_IRQ_MSI, irq_caps);
+-
+-    if (nvswitch_lib_use_pin_irq(nvswitch_dev->lib_device))
+-        set_bit(NVSWITCH_IRQ_PIN, irq_caps);
+-
+-    return 0;
+-}
+-
+-static int
+-nvswitch_initialize_device_interrupt
+-(
+-    NVSWITCH_DEV *nvswitch_dev
+-)
+-{
+-    struct pci_dev *pci_dev = nvswitch_dev->pci_dev;
+-    int flags = 0;
+-    unsigned long irq_caps = 0;
+-    int rc;
+-
+-    if (_nvswitch_get_irq_caps(nvswitch_dev, &irq_caps))
+-    {
+-        pr_err("%s: failed to retrieve device interrupt capabilities\n",
+-               nvswitch_dev->name);
+-        return -EINVAL;
+-    }
+-
+-    nvswitch_dev->irq_mechanism = NVSWITCH_IRQ_NONE;
+-
+-    if (test_bit(NVSWITCH_IRQ_MSIX, &irq_caps))
+-    {
+-        rc = _nvswitch_initialize_msix_interrupt(nvswitch_dev);
+-        if (!rc)
+-        {
+-            nvswitch_dev->irq_mechanism = NVSWITCH_IRQ_MSIX;
+-            pr_info("%s: using MSI-X\n", nvswitch_dev->name);
+-        }
+-    }
+-
+-    if (nvswitch_dev->irq_mechanism == NVSWITCH_IRQ_NONE
+-        && test_bit(NVSWITCH_IRQ_MSI, &irq_caps))
+-    {
+-        rc = _nvswitch_initialize_msi_interrupt(nvswitch_dev);
+-        if (!rc)
+-        {
+-            nvswitch_dev->irq_mechanism = NVSWITCH_IRQ_MSI;
+-            pr_info("%s: using MSI\n", nvswitch_dev->name);
+-        }
+-    }
+-
+-    if (nvswitch_dev->irq_mechanism == NVSWITCH_IRQ_NONE
+-        && test_bit(NVSWITCH_IRQ_PIN, &irq_caps))
+-    {
+-        flags |= IRQF_SHARED;
+-        nvswitch_dev->irq_mechanism = NVSWITCH_IRQ_PIN;
+-        pr_info("%s: using PCI pin\n", nvswitch_dev->name);
+-    }
+-
+-    if (nvswitch_dev->irq_mechanism == NVSWITCH_IRQ_NONE)
+-    {
+-        pr_err("%s: No supported interrupt mechanism was found. This device supports:\n",
+-               nvswitch_dev->name);
+-
+-        if (test_bit(NVSWITCH_IRQ_MSIX, &irq_caps))
+-            pr_err("%s: MSI-X\n", nvswitch_dev->name);
+-        if (test_bit(NVSWITCH_IRQ_MSI, &irq_caps))
+-            pr_err("%s: MSI\n", nvswitch_dev->name);
+-        if (test_bit(NVSWITCH_IRQ_PIN, &irq_caps))
+-             pr_err("%s: PCI Pin\n", nvswitch_dev->name);
+-
+-        return -EINVAL;
+-    }
+-
+-    rc = request_threaded_irq(pci_dev->irq,
+-                              nvswitch_isr_pending,
+-                              nvswitch_isr_thread,
+-                              flags, nvswitch_dev->sname,
+-                              nvswitch_dev);
+-    if (rc)
+-    {
+-#ifdef CONFIG_PCI_MSI
+-        if (nvswitch_dev->irq_mechanism == NVSWITCH_IRQ_MSI)
+-        {
+-            pci_disable_msi(pci_dev);
+-        }
+-#endif
+-        printk(KERN_ERR "%s: failed to get IRQ\n",
+-               nvswitch_dev->name);
+-
+-        return rc;
+-    }
+-
+-    return 0;
+-}
+-
+-void
+-nvswitch_shutdown_device_interrupt
+-(
+-    NVSWITCH_DEV *nvswitch_dev
+-)
+-{
+-    struct pci_dev *pci_dev = nvswitch_dev->pci_dev;
+-
+-    free_irq(pci_dev->irq, nvswitch_dev);
+-#ifdef CONFIG_PCI_MSI
+-    if (nvswitch_dev->irq_mechanism == NVSWITCH_IRQ_MSI)
+-    {
+-        pci_disable_msi(pci_dev);
+-    }
+-#endif
+-}
+-
+-static void
+-nvswitch_ctl_exit
+-(
+-    void
+-)
+-{
+-    cdev_del(&nvswitch.cdev_ctl);
+-}
+-
+-static int
+-nvswitch_ctl_init
+-(
+-    int major
+-)
+-{
+-    int rc = 0;
+-    dev_t nvswitch_ctl = MKDEV(major, NVSWITCH_CTL_MINOR);
+-
+-    cdev_init(&nvswitch.cdev_ctl, &ctl_fops);
+-
+-    nvswitch.cdev_ctl.owner = THIS_MODULE;
+-
+-    rc = cdev_add(&nvswitch.cdev_ctl, nvswitch_ctl, 1);
+-    if (rc < 0)
+-    {
+-        printk(KERN_ERR "nvidia-nvswitch: Unable to create cdev ctl\n");
+-        return rc;
+-    }
+-
+-    return 0;
+-}
+-
+-//
+-// Initialize nvswitch driver SW state.  This is currently called
+-// from the RM as a backdoor interface, and not by the Linux device
+-// manager
+-//
+-int
+-nvswitch_init
+-(
+-    void
+-)
+-{
+-    int rc;
+-
+-    if (nvswitch.initialized)
+-    {
+-        printk(KERN_ERR "nvidia-nvswitch: Interface already initialized\n");
+-        return -EBUSY;
+-    }
+-
+-    BUILD_BUG_ON(NVSWITCH_DEVICE_INSTANCE_MAX >= NVSWITCH_MINOR_COUNT);
+-
+-    mutex_init(&nvswitch.driver_mutex);
+-
+-    INIT_LIST_HEAD(&nvswitch.devices);
+-
+-    rc = alloc_chrdev_region(&nvswitch.devno,
+-                             0,
+-                             NVSWITCH_MINOR_COUNT,
+-                             NVSWITCH_DRIVER_NAME);
+-    if (rc < 0)
+-    {
+-        printk(KERN_ERR "nvidia-nvswitch: Unable to create cdev region\n");
+-        goto alloc_chrdev_region_fail;
+-    }
+-
+-    printk(KERN_ERR, "nvidia-nvswitch: Major: %d Minor: %d\n",
+-           MAJOR(nvswitch.devno),
+-           MINOR(nvswitch.devno));
+-
+-    cdev_init(&nvswitch.cdev, &device_fops);
+-    nvswitch.cdev.owner = THIS_MODULE;
+-    rc = cdev_add(&nvswitch.cdev, nvswitch.devno, NVSWITCH_DEVICE_INSTANCE_MAX);
+-    if (rc < 0)
+-    {
+-        printk(KERN_ERR "nvidia-nvswitch: Unable to create cdev\n");
+-        goto cdev_add_fail;
+-    }
+-
+-    rc = nvswitch_procfs_init();
+-    if (rc < 0)
+-    {
+-        goto nvswitch_procfs_init_fail;
+-    }
+-
+-    rc = pci_register_driver(&nvswitch_pci_driver);
+-    if (rc < 0)
+-    {
+-        printk(KERN_ERR "nvidia-nvswitch: Failed to register driver : %d\n", rc);
+-        goto pci_register_driver_fail;
+-    }
+-
+-    rc = nvswitch_ctl_init(MAJOR(nvswitch.devno));
+-    if (rc < 0)
+-    {
+-        goto nvswitch_ctl_init_fail;
+-    }
+-
+-    nvswitch.initialized = NV_TRUE;
+-
+-    return 0;
+-
+-nvswitch_ctl_init_fail:
+-    pci_unregister_driver(&nvswitch_pci_driver);
+-
+-pci_register_driver_fail:
+-nvswitch_procfs_init_fail:
+-    cdev_del(&nvswitch.cdev);
+-
+-cdev_add_fail:
+-    unregister_chrdev_region(nvswitch.devno, NVSWITCH_MINOR_COUNT);
+-
+-alloc_chrdev_region_fail:
+-
+-    return rc;
+-}
+-
+-//
+-// Clean up driver state on exit.  Currently called from RM backdoor call,
+-// and not by the Linux device manager.
+-//
+-void
+-nvswitch_exit
+-(
+-    void
+-)
+-{
+-    if (NV_FALSE == nvswitch.initialized)
+-    {
+-        return;
+-    }
+-
+-    nvswitch_ctl_exit();
+-
+-    pci_unregister_driver(&nvswitch_pci_driver);
+-
+-    nvswitch_procfs_exit();
+-
+-    cdev_del(&nvswitch.cdev);
+-
+-    unregister_chrdev_region(nvswitch.devno, NVSWITCH_MINOR_COUNT);
+-
+-    WARN_ON(!list_empty(&nvswitch.devices));
+-
+-    nvswitch.initialized = NV_FALSE;
+-}
+-
+-//
+-// Get current time in seconds.nanoseconds
+-// In this implementation, the time is monotonic time
+-//
++#include "nv-time.h"
++#include <linux/slab.h>
++#include <linux/version.h>
++#include <linux/ctype.h>
++#include <linux/dma-mapping.h>
+ NvU64
+ nvswitch_os_get_platform_time
+ (
+@@ -1984,24 +109,10 @@ nvswitch_os_report_error
+     ...
+ )
+ {
+-    va_list arglist;
+-    char *buffer;
+-    gfp_t gfp = NV_MAY_SLEEP() ? NV_GFP_NO_OOM : NV_GFP_ATOMIC;
+-    struct pci_dev *pdev = (struct pci_dev *)os_handle;
+-
+-    if (pdev == NULL)
+-        return;
+-
+-    va_start(arglist, fmt);
+-    buffer = kvasprintf(gfp, fmt, arglist);
+-    va_end(arglist);
+-
+-    if (buffer == NULL)
+-        return;
+-
+-    trace_nvswitch_dev_sxid(pdev, error_code, buffer);
+-
+-    kfree(buffer);
++    va_list args;
++    va_start(args, fmt);
++    vprintk(fmt, args);
++    va_end(args);
+ }
+ 
+ void
+@@ -2033,191 +144,12 @@ nvswitch_os_get_device_count
+     void
+ )
+ {
+-    return NV_ATOMIC_READ(nvswitch.count);
+-}
+-
+-//
+-// A helper to convert a string to an unsigned int.
+-//
+-// The string should be NULL terminated.
+-// Only works with base16 values.
+-//
+-static int
+-nvswitch_os_strtouint
+-(
+-    char *str,
+-    unsigned int *data
+-)
+-{
+-    char *p;
+-    unsigned long long val;
+-
+-    if (!str || !data)
+-    {
+-        return -EINVAL;
+-    }
+-
+-    *data = 0;
+-    val = 0;
+-    p = str;
+-
+-    while (*p != '\0')
+-    {
+-        if ((tolower(*p) == 'x') && (*str == '0') && (p == str + 1))
+-        {
+-            p++;
+-        }
+-        else if (*p >='0' && *p <= '9')
+-        {
+-            val = val * 16 + (*p - '0');
+-            p++;
+-        }
+-        else if (tolower(*p) >= 'a' && tolower(*p) <= 'f')
+-        {
+-            val = val * 16 + (tolower(*p) - 'a' + 10);
+-            p++;
+-        }
+-        else
+-        {
+-            return -EINVAL;
+-        }
+-    }
+-
+-    if (val > 0xFFFFFFFF)
+-    {
+-        return -EINVAL;
+-    }
+-
+-    *data = (unsigned int)val;
+-
+-    return 0;
+-}
+-
+-NvlStatus
+-nvswitch_os_read_registry_dword
+-(
+-    void *os_handle,
+-    const char *name,
+-    NvU32 *data
+-)
+-{
+-    char *regkey, *regkey_val_start, *regkey_val_end;
+-    char regkey_val[NVSWITCH_REGKEY_VALUE_LEN + 1];
+-    NvU32 regkey_val_len = 0;
+-
+-    *data = 0;
+-
+-    if (!NvSwitchRegDwords)
+-    {
+-        return -NVL_ERR_GENERIC;
+-    }
+-
+-    regkey = strstr(NvSwitchRegDwords, name);
+-    if (!regkey)
+-    {
+-        return -NVL_ERR_GENERIC;
+-    }
+-
+-    regkey = strchr(regkey, '=');
+-    if (!regkey)
+-    {
+-        return -NVL_ERR_GENERIC;
+-    }
+-
+-    regkey_val_start = regkey + 1;
+-
+-    regkey_val_end = strchr(regkey, ';');
+-    if (!regkey_val_end)
+-    {
+-        regkey_val_end = strchr(regkey, '\0');
+-    }
+-
+-    regkey_val_len = regkey_val_end - regkey_val_start;
+-    if (regkey_val_len > NVSWITCH_REGKEY_VALUE_LEN || regkey_val_len == 0)
+-    {
+-        return -NVL_ERR_GENERIC;
+-    }
+-
+-    memcpy(regkey_val, regkey_val_start, regkey_val_len);
+-    regkey_val[regkey_val_len] = '\0';
+-
+-    if (nvswitch_os_strtouint(regkey_val, data) != 0)
+-    {
+-        return -NVL_ERR_GENERIC;
+-    }
+-
+-    return NVL_SUCCESS;
+-}
+-
+-static NvBool
+-_nvswitch_is_space(const char ch)
+-{
+-    return ((ch == ' ') || ((ch >= '\t') && (ch <= '\r')));
+-}
+-
+-static char *
+-_nvswitch_remove_spaces(const char *in)
+-{
+-    unsigned int len = nvswitch_os_strlen(in) + 1;
+-    const char *in_ptr;
+-    char *out, *out_ptr;
+-
+-    out = nvswitch_os_malloc(len);
+-    if (out == NULL)
+-        return NULL;
+-
+-    in_ptr = in;
+-    out_ptr = out;
+-
+-    while (*in_ptr != '\0')
+-    {
+-        if (!_nvswitch_is_space(*in_ptr))
+-            *out_ptr++ = *in_ptr;
+-        in_ptr++;
+-    }
+-    *out_ptr = '\0';
+-
+-    return out;
+-}
+-
+-/*
+- * Compare given string UUID with the NvSwitchBlacklist registry parameter string and
+- * return whether the UUID is in the NvSwitch blacklist
+- */
+-NvBool
+-nvswitch_os_is_uuid_in_blacklist
+-(
+-    NvUuid *uuid
+-)
+-{
+-    char *list;
+-    char *ptr;
+-    char *token;
+-    NvU8 uuid_string[NVSWITCH_UUID_STRING_LENGTH];
+-
+-    if (NvSwitchBlacklist == NULL)
+-        return NV_FALSE;
+-
+-    if (nvswitch_uuid_to_string(uuid, uuid_string, NVSWITCH_UUID_STRING_LENGTH) == 0)
+-        return NV_FALSE;
+-
+-    if ((list = _nvswitch_remove_spaces(NvSwitchBlacklist)) == NULL)
+-        return NV_FALSE;
+-
+-    ptr = list;
+-
+-    while ((token = strsep(&ptr, ",")) != NULL)
+-    {
+-        if (strcmp(token, uuid_string) == 0)
+-        {
+-            nvswitch_os_free(list);
+-            return NV_TRUE;
+-        }
+-    }
+-    nvswitch_os_free(list);
+-    return NV_FALSE;
++    return 0; /* NVSwitch PCI frontend is not registered. */
+ }
+ 
++NvlStatus nvswitch_os_read_registry_dword(void *os_handle, const char *name, NvU32 *data)
++{ *data = 0; return -NVL_ERR_NOT_SUPPORTED; }
++NvBool nvswitch_os_is_uuid_in_blacklist(NvUuid *uuid) { return NV_FALSE; }
+ 
+ NvlStatus
+ nvswitch_os_alloc_contig_memory
+@@ -2624,10 +556,10 @@ nvswitch_os_assert_log
+         va_start(arglist, fmt);
+         vsnprintf(fmt_printk, sizeof(fmt_printk), fmt, arglist);
+         va_end(arglist);
+-        nvswitch_os_print(NVSWITCH_DBG_LEVEL_ERROR, fmt_printk);
++        nvswitch_os_print(NVSWITCH_DBG_LEVEL_ERROR, "%s", fmt_printk);
+         WARN_ON(1);
+      }
+-     dbg_breakpoint();
++     os_dbg_breakpoint();
+ }
+ 
+ /*
+@@ -2661,23 +593,7 @@ nvswitch_os_acquire_fabric_mgmt_cap
+     NvU64 capDescriptor
+ )
+ {
+-    int dup_fd = -1;
+-    nvswitch_file_private_t *private_data = (nvswitch_file_private_t *)osPrivate;
+-
+-    if (private_data == NULL)
+-    {
+-        return -NVL_BAD_ARGS;
+-    }
+-
+-    dup_fd = nvlink_cap_acquire((int)capDescriptor,
+-                                NVLINK_CAP_FABRIC_MANAGEMENT);
+-    if (dup_fd < 0)
+-    {
+-        return -NVL_ERR_OPERATING_SYSTEM;
+-    }
+-
+-    private_data->capability_fds.fabric_mgmt = dup_fd;
+-    return NVL_SUCCESS;
++    return -NVL_ERR_NOT_SUPPORTED;
+ }
+ 
+ int
+@@ -2686,15 +602,7 @@ nvswitch_os_is_fabric_manager
+     void *osPrivate
+ )
+ {
+-    nvswitch_file_private_t *private_data = (nvswitch_file_private_t *)osPrivate;
+-
+-    if ((private_data == NULL) ||
+-        (private_data->capability_fds.fabric_mgmt < 0))
+-    {
+-        return 0;
+-    }
+-
+-    return 1;
++    return 0;
+ }
+ 
+ int
+@@ -2703,7 +611,7 @@ nvswitch_os_is_admin
+     void
+ )
+ {
+-    return NV_IS_SUSER();
++    return 1; /* Trusted kernel owner. */
+ }
+ 
+ #define NV_KERNEL_RELEASE    ((LINUX_VERSION_CODE >> 16) & 0x0ff)
+@@ -2739,7 +647,7 @@ nvswitch_os_add_client_event
+     NvU32           eventId
+ )
+ {
+-    return NVL_SUCCESS;
++    return -NVL_ERR_NOT_SUPPORTED;
+ }
+ 
+ /*!
+@@ -2752,7 +660,7 @@ nvswitch_os_remove_client_event
+     void            *osPrivate
+ )
+ {
+-    return NVL_SUCCESS;
++    return -NVL_ERR_NOT_SUPPORTED;
+ }
+ 
+ /*!
+@@ -2766,17 +674,7 @@ nvswitch_os_notify_client_event
+     NvU32 eventId
+ )
+ {
+-    nvswitch_file_private_t *private_data = (nvswitch_file_private_t *)osPrivate;
+-
+-    if (private_data == NULL)
+-    {
+-        return -NVL_BAD_ARGS;
+-    }
+-
+-    private_data->file_event.event_pending = NV_TRUE;
+-    wake_up_interruptible(&private_data->file_event.wait_q_event);
+-
+-    return NVL_SUCCESS;
++    return -NVL_ERR_NOT_SUPPORTED;
+ }
+ 
+ /*!
+@@ -2807,3 +705,6 @@ nvswitch_os_get_pid
+     
+     return NVL_SUCCESS;
+ }
++
++int nvswitch_init(void) { return 0; }
++void nvswitch_exit(void) {}
+diff --git a/kernel-open/nvidia/nv-caps.c b/kernel-open/nvidia/nv-caps.c
+index b6729cb..5a0cef8 100644
+--- a/kernel-open/nvidia/nv-caps.c
++++ b/kernel-open/nvidia/nv-caps.c
+@@ -23,861 +23,16 @@
+ 
+ #include "nv-linux.h"
+ #include "nv-caps.h"
+-#include "nv-procfs.h"
+-#include "nv-hash.h"
+-
+-#include "nvmisc.h"
+-
+-extern int NVreg_ModifyDeviceFiles;
+-
+-/* sys_close() or __close_fd() */
+-#include <linux/syscalls.h>
+-
+-#define NV_CAP_DRV_MINOR_COUNT 8192
+-
+-/* Hash table with 512 buckets */
+-#define NV_CAP_HASH_BITS 9
+-NV_DECLARE_HASHTABLE(g_nv_cap_hash_table, NV_CAP_HASH_BITS);
+-
+-#define NV_CAP_HASH_SIZE NV_HASH_SIZE(g_nv_cap_hash_table)
+-
+-#define nv_cap_hash_key(path) (nv_string_hash(path) % NV_CAP_HASH_SIZE)
+-
+-typedef struct nv_cap_table_entry
+-{
+-    /* name must be the first element */
+-    const char *name;
+-    int minor;
+-    struct hlist_node hlist;
+-} nv_cap_table_entry_t;
+-
+-#define NV_CAP_NUM_ENTRIES(_table) (NV_ARRAY_ELEMENTS(_table))
+-
+-static nv_cap_table_entry_t g_nv_cap_nvlink_table[] =
+-{
+-    {"/driver/nvidia-nvlink/capabilities/fabric-mgmt"}
+-};
+-
+-static nv_cap_table_entry_t g_nv_cap_mig_table[] =
+-{
+-    {"/driver/nvidia/capabilities/mig/config"},
+-    {"/driver/nvidia/capabilities/mig/monitor"}
+-};
+-
+-static nv_cap_table_entry_t g_nv_cap_sys_table[] =
+-{
+-    {"/driver/nvidia/capabilities/fabric-imex-mgmt"},
+-    {"/driver/nvidia/capabilities/profiler-device"},
+-    {"/driver/nvidia/capabilities/profiler-context"},
+-    {"/driver/nvidia/capabilities/trace-device"},
+-    {"/driver/nvidia/capabilities/wpps-access"},
+-};
+-
+-#define NV_CAP_MIG_CI_ENTRIES(_gi)  \
+-    {_gi "/ci0/access"},            \
+-    {_gi "/ci1/access"},            \
+-    {_gi "/ci2/access"},            \
+-    {_gi "/ci3/access"},            \
+-    {_gi "/ci4/access"},            \
+-    {_gi "/ci5/access"},            \
+-    {_gi "/ci6/access"},            \
+-    {_gi "/ci7/access"}
+-
+-#define NV_CAP_MIG_GI_ENTRIES(_gpu)       \
+-    {_gpu "/gi0/access"},                 \
+-    NV_CAP_MIG_CI_ENTRIES(_gpu "/gi0"),   \
+-    {_gpu "/gi1/access"},                 \
+-    NV_CAP_MIG_CI_ENTRIES(_gpu "/gi1"),   \
+-    {_gpu "/gi2/access"},                 \
+-    NV_CAP_MIG_CI_ENTRIES(_gpu "/gi2"),   \
+-    {_gpu "/gi3/access"},                 \
+-    NV_CAP_MIG_CI_ENTRIES(_gpu "/gi3"),   \
+-    {_gpu "/gi4/access"},                 \
+-    NV_CAP_MIG_CI_ENTRIES(_gpu "/gi4"),   \
+-    {_gpu "/gi5/access"},                 \
+-    NV_CAP_MIG_CI_ENTRIES(_gpu "/gi5"),   \
+-    {_gpu "/gi6/access"},                 \
+-    NV_CAP_MIG_CI_ENTRIES(_gpu "/gi6"),   \
+-    {_gpu "/gi7/access"},                 \
+-    NV_CAP_MIG_CI_ENTRIES(_gpu "/gi7"),   \
+-    {_gpu "/gi8/access"},                 \
+-    NV_CAP_MIG_CI_ENTRIES(_gpu "/gi8"),   \
+-    {_gpu "/gi9/access"},                 \
+-    NV_CAP_MIG_CI_ENTRIES(_gpu "/gi9"),   \
+-    {_gpu "/gi10/access"},                \
+-    NV_CAP_MIG_CI_ENTRIES(_gpu "/gi10"),  \
+-    {_gpu "/gi11/access"},                \
+-    NV_CAP_MIG_CI_ENTRIES(_gpu "/gi11"),  \
+-    {_gpu "/gi12/access"},                \
+-    NV_CAP_MIG_CI_ENTRIES(_gpu "/gi12"),  \
+-    {_gpu "/gi13/access"},                \
+-    NV_CAP_MIG_CI_ENTRIES(_gpu "/gi13"),  \
+-    {_gpu "/gi14/access"},                \
+-    NV_CAP_MIG_CI_ENTRIES(_gpu "/gi14")
+-
+-static nv_cap_table_entry_t g_nv_cap_mig_gpu_table[] =
+-{
+-    NV_CAP_MIG_GI_ENTRIES("/driver/nvidia/capabilities/gpu0/mig"),
+-    NV_CAP_MIG_GI_ENTRIES("/driver/nvidia/capabilities/gpu1/mig"),
+-    NV_CAP_MIG_GI_ENTRIES("/driver/nvidia/capabilities/gpu2/mig"),
+-    NV_CAP_MIG_GI_ENTRIES("/driver/nvidia/capabilities/gpu3/mig"),
+-    NV_CAP_MIG_GI_ENTRIES("/driver/nvidia/capabilities/gpu4/mig"),
+-    NV_CAP_MIG_GI_ENTRIES("/driver/nvidia/capabilities/gpu5/mig"),
+-    NV_CAP_MIG_GI_ENTRIES("/driver/nvidia/capabilities/gpu6/mig"),
+-    NV_CAP_MIG_GI_ENTRIES("/driver/nvidia/capabilities/gpu7/mig"),
+-    NV_CAP_MIG_GI_ENTRIES("/driver/nvidia/capabilities/gpu8/mig"),
+-    NV_CAP_MIG_GI_ENTRIES("/driver/nvidia/capabilities/gpu9/mig"),
+-    NV_CAP_MIG_GI_ENTRIES("/driver/nvidia/capabilities/gpu10/mig"),
+-    NV_CAP_MIG_GI_ENTRIES("/driver/nvidia/capabilities/gpu11/mig"),
+-    NV_CAP_MIG_GI_ENTRIES("/driver/nvidia/capabilities/gpu12/mig"),
+-    NV_CAP_MIG_GI_ENTRIES("/driver/nvidia/capabilities/gpu13/mig"),
+-    NV_CAP_MIG_GI_ENTRIES("/driver/nvidia/capabilities/gpu14/mig"),
+-    NV_CAP_MIG_GI_ENTRIES("/driver/nvidia/capabilities/gpu15/mig"),
+-    NV_CAP_MIG_GI_ENTRIES("/driver/nvidia/capabilities/gpu16/mig"),
+-    NV_CAP_MIG_GI_ENTRIES("/driver/nvidia/capabilities/gpu17/mig"),
+-    NV_CAP_MIG_GI_ENTRIES("/driver/nvidia/capabilities/gpu18/mig"),
+-    NV_CAP_MIG_GI_ENTRIES("/driver/nvidia/capabilities/gpu19/mig"),
+-    NV_CAP_MIG_GI_ENTRIES("/driver/nvidia/capabilities/gpu20/mig"),
+-    NV_CAP_MIG_GI_ENTRIES("/driver/nvidia/capabilities/gpu21/mig"),
+-    NV_CAP_MIG_GI_ENTRIES("/driver/nvidia/capabilities/gpu22/mig"),
+-    NV_CAP_MIG_GI_ENTRIES("/driver/nvidia/capabilities/gpu23/mig"),
+-    NV_CAP_MIG_GI_ENTRIES("/driver/nvidia/capabilities/gpu24/mig"),
+-    NV_CAP_MIG_GI_ENTRIES("/driver/nvidia/capabilities/gpu25/mig"),
+-    NV_CAP_MIG_GI_ENTRIES("/driver/nvidia/capabilities/gpu26/mig"),
+-    NV_CAP_MIG_GI_ENTRIES("/driver/nvidia/capabilities/gpu27/mig"),
+-    NV_CAP_MIG_GI_ENTRIES("/driver/nvidia/capabilities/gpu28/mig"),
+-    NV_CAP_MIG_GI_ENTRIES("/driver/nvidia/capabilities/gpu29/mig"),
+-    NV_CAP_MIG_GI_ENTRIES("/driver/nvidia/capabilities/gpu30/mig"),
+-    NV_CAP_MIG_GI_ENTRIES("/driver/nvidia/capabilities/gpu31/mig")
+-};
+-
+-struct nv_cap
+-{
+-    char *path;
+-    char *name;
+-    int minor;
+-    int permissions;
+-    int modify;
+-    struct proc_dir_entry *parent;
+-    struct proc_dir_entry *entry;
+-};
+-
+-#define NV_CAP_PROCFS_WRITE_BUF_SIZE 128
+-
+-typedef struct nv_cap_file_private
+-{
+-    int minor;
+-    int permissions;
+-    int modify;
+-    char buffer[NV_CAP_PROCFS_WRITE_BUF_SIZE];
+-    off_t offset;
+-} nv_cap_file_private_t;
+-
+-struct
+-{
+-    NvBool initialized;
+-    struct cdev cdev;
+-    dev_t devno;
+-} g_nv_cap_drv;
+-
+-#define NV_CAP_PROCFS_DIR "driver/nvidia-caps"
+-#define NV_CAP_NAME_BUF_SIZE 128
+-
+-static struct proc_dir_entry *nv_cap_procfs_dir;
+-
+-static int nv_procfs_read_nvlink_minors(struct seq_file *s, void *v)
+-{
+-    int i, count;
+-    char name[NV_CAP_NAME_BUF_SIZE];
+-
+-    count = NV_CAP_NUM_ENTRIES(g_nv_cap_nvlink_table);
+-    for (i = 0; i < count; i++)
+-    {
+-        if (sscanf(g_nv_cap_nvlink_table[i].name,
+-                   "/driver/nvidia-nvlink/capabilities/%s", name) == 1)
+-        {
+-            name[sizeof(name) - 1] = '\0';
+-            seq_printf(s, "%s %d\n", name, g_nv_cap_nvlink_table[i].minor);
+-        }
+-    }
+-
+-    return 0;
+-}
+-
+-static int nv_procfs_read_sys_minors(struct seq_file *s, void *v)
+-{
+-    int i, count;
+-    char name[NV_CAP_NAME_BUF_SIZE];
+-
+-    count = NV_CAP_NUM_ENTRIES(g_nv_cap_sys_table);
+-    for (i = 0; i < count; i++)
+-    {
+-        if (sscanf(g_nv_cap_sys_table[i].name,
+-                   "/driver/nvidia/capabilities/%s", name) == 1)
+-        {
+-            name[sizeof(name) - 1] = '\0';
+-            seq_printf(s, "%s %d\n", name, g_nv_cap_sys_table[i].minor);
+-        }
+-    }
+-
+-    return 0;
+-}
+-
+-static int nv_procfs_read_mig_minors(struct seq_file *s, void *v)
+-{
+-    int i, count, gpu;
+-    char name[NV_CAP_NAME_BUF_SIZE];
+-
+-    count = NV_CAP_NUM_ENTRIES(g_nv_cap_mig_table);
+-    for (i = 0; i < count; i++)
+-    {
+-        if (sscanf(g_nv_cap_mig_table[i].name,
+-                   "/driver/nvidia/capabilities/mig/%s", name) == 1)
+-        {
+-            name[sizeof(name) - 1] = '\0';
+-            seq_printf(s, "%s %d\n", name, g_nv_cap_mig_table[i].minor);
+-        }
+-    }
+-
+-    count = NV_CAP_NUM_ENTRIES(g_nv_cap_mig_gpu_table);
+-    for (i = 0; i < count; i++)
+-    {
+-        if (sscanf(g_nv_cap_mig_gpu_table[i].name,
+-                   "/driver/nvidia/capabilities/gpu%d/mig/%s", &gpu, name) == 2)
+-        {
+-            name[sizeof(name) - 1] = '\0';
+-            seq_printf(s, "gpu%d/%s %d\n",
+-                       gpu, name, g_nv_cap_mig_gpu_table[i].minor);
+-        }
+-    }
+-
+-    return 0;
+-}
+-
+-NV_DEFINE_SINGLE_PROCFS_FILE_READ_ONLY(nvlink_minors, nv_system_pm_lock);
+-
+-NV_DEFINE_SINGLE_PROCFS_FILE_READ_ONLY(mig_minors, nv_system_pm_lock);
+-
+-NV_DEFINE_SINGLE_PROCFS_FILE_READ_ONLY(sys_minors, nv_system_pm_lock);
+-
+-static void nv_cap_procfs_exit(void)
+-{
+-    if (!nv_cap_procfs_dir)
+-    {
+-        return;
+-    }
+-
+-#if defined(CONFIG_PROC_FS)
+-    proc_remove(nv_cap_procfs_dir);
+-#endif
+-    nv_cap_procfs_dir = NULL;
+-}
+-
+-static int nv_cap_procfs_init(void)
+-{
+-    static struct proc_dir_entry *file_entry;
+-
+-    nv_cap_procfs_dir = NV_CREATE_PROC_DIR(NV_CAP_PROCFS_DIR, NULL);
+-    if (nv_cap_procfs_dir == NULL)
+-    {
+-        return -EACCES;
+-    }
+-
+-    file_entry = NV_CREATE_PROC_FILE("mig-minors", nv_cap_procfs_dir,
+-                                     mig_minors, NULL);
+-    if (file_entry == NULL)
+-    {
+-        goto cleanup;
+-    }
+-
+-    file_entry = NV_CREATE_PROC_FILE("nvlink-minors", nv_cap_procfs_dir,
+-                                     nvlink_minors, NULL);
+-    if (file_entry == NULL)
+-    {
+-        goto cleanup;
+-    }
+-
+-    file_entry = NV_CREATE_PROC_FILE("sys-minors", nv_cap_procfs_dir,
+-                                     sys_minors, NULL);
+-    if (file_entry == NULL)
+-    {
+-        goto cleanup;
+-    }
+-
+-    return 0;
+-
+-cleanup:
+-    nv_cap_procfs_exit();
+-
+-    return -EACCES;
+-}
+-
+-static int nv_cap_find_minor(char *path)
+-{
+-    unsigned int key = nv_cap_hash_key(path);
+-    nv_cap_table_entry_t *entry;
+-
+-    nv_hash_for_each_possible(g_nv_cap_hash_table, entry, hlist, key)
+-    {
+-        if (strcmp(path, entry->name) == 0)
+-        {
+-            return entry->minor;
+-        }
+-    }
+-
+-    return -1;
+-}
+-
+-static void _nv_cap_table_init(nv_cap_table_entry_t *table, int count)
+-{
+-    int i;
+-    unsigned int key;
+-    static int minor = 0;
+-
+-    for (i = 0; i < count; i++)
+-    {
+-        table[i].minor = minor++;
+-        INIT_HLIST_NODE(&table[i].hlist);
+-        key = nv_cap_hash_key(table[i].name);
+-        nv_hash_add(g_nv_cap_hash_table, &table[i].hlist, key);
+-    }
+-
+-    WARN_ON(minor > NV_CAP_DRV_MINOR_COUNT);
+-}
+-
+-#define nv_cap_table_init(table) \
+-    _nv_cap_table_init(table, NV_CAP_NUM_ENTRIES(table))
+-
+-static void nv_cap_tables_init(void)
+-{
+-    BUILD_BUG_ON(offsetof(nv_cap_table_entry_t, name) != 0);
+-
+-    nv_hash_init(g_nv_cap_hash_table);
+-
+-    nv_cap_table_init(g_nv_cap_nvlink_table);
+-    nv_cap_table_init(g_nv_cap_mig_table);
+-    nv_cap_table_init(g_nv_cap_mig_gpu_table);
+-    nv_cap_table_init(g_nv_cap_sys_table);
+-}
+-
+-static ssize_t nv_cap_procfs_write(struct file *file,
+-                                    const char __user *buffer,
+-                                    size_t count, loff_t *pos)
+-{
+-    nv_cap_file_private_t *private = NULL;
+-    unsigned long bytes_left;
+-    char *proc_buffer;
+-    int status;
+-
+-    status = nv_down_read_interruptible(&nv_system_pm_lock);
+-    if (status < 0)
+-    {
+-        nv_printf(NV_DBG_ERRORS, "nv-caps: failed to lock the nv_system_pm_lock!\n");
+-        return status;
+-    }
+-
+-    private = ((struct seq_file *)file->private_data)->private;
+-    bytes_left = (sizeof(private->buffer) - private->offset - 1);
+-
+-    if (count == 0)
+-    {
+-        count = -EINVAL;
+-        goto done;
+-    }
+-
+-    if ((bytes_left == 0) || (count > bytes_left))
+-    {
+-        count = -ENOSPC;
+-        goto done;
+-    }
+-
+-    proc_buffer = &private->buffer[private->offset];
+-
+-    if (copy_from_user(proc_buffer, buffer, count))
+-    {
+-        nv_printf(NV_DBG_ERRORS, "nv-caps: failed to copy in proc data!\n");
+-        count = -EFAULT;
+-        goto done;
+-    }
+-
+-    private->offset += count;
+-    proc_buffer[count] = '\0';
+-
+-    *pos = private->offset;
+-
+-done:
+-    up_read(&nv_system_pm_lock);
+-
+-    return count;
+-}
+-
+-static int nv_cap_procfs_read(struct seq_file *s, void *v)
+-{
+-    int status;
+-    nv_cap_file_private_t *private = s->private;
+-
+-    status = nv_down_read_interruptible(&nv_system_pm_lock);
+-    if (status < 0)
+-    {
+-        return status;
+-    }
+-
+-    seq_printf(s, "%s: %d\n", "DeviceFileMinor", private->minor);
+-    seq_printf(s, "%s: %d\n", "DeviceFileMode", private->permissions);
+-    seq_printf(s, "%s: %d\n", "DeviceFileModify", private->modify);
+-
+-    up_read(&nv_system_pm_lock);
+-    return 0;
+-}
+-
+-static int nv_cap_procfs_open(struct inode *inode, struct file *file)
+-{
+-    nv_cap_file_private_t *private = NULL;
+-    int rc;
+-    nv_cap_t *cap = NV_PDE_DATA(inode);
+-
+-    NV_KMALLOC(private, sizeof(nv_cap_file_private_t));
+-    if (private == NULL)
+-    {
+-        return -ENOMEM;
+-    }
+-
+-    private->minor = cap->minor;
+-    private->permissions = cap->permissions;
+-    private->offset = 0;
+-    private->modify = cap->modify;
+-
+-    rc = single_open(file, nv_cap_procfs_read, private);
+-    if (rc < 0)
+-    {
+-        NV_KFREE(private, sizeof(nv_cap_file_private_t));
+-    }
+-
+-    return rc;
+-}
+-
+-static int nv_cap_procfs_release(struct inode *inode, struct file *file)
+-{
+-    struct seq_file *s = file->private_data;
+-    nv_cap_file_private_t *private = NULL;
+-    char *buffer;
+-    int modify;
+-    nv_cap_t *cap = NV_PDE_DATA(inode);
+-
+-    if (s != NULL)
+-    {
+-        private = s->private;
+-    }
+-
+-    single_release(inode, file);
+-
+-    if (private != NULL)
+-    {
+-        buffer = private->buffer;
+-
+-        if (private->offset != 0)
+-        {
+-            if (sscanf(buffer, "DeviceFileModify: %d", &modify) == 1)
+-            {
+-                cap->modify = modify;
+-            }
+-        }
+-
+-        NV_KFREE(private, sizeof(nv_cap_file_private_t));
+-    }
+-
+-    /*
+-     * All open files using the proc entry will be invalidated
+-     * if the entry is removed.
+-     */
+-    file->private_data = NULL;
+-
+-    return 0;
+-}
+-
+-static nv_proc_ops_t g_nv_cap_procfs_fops = {
+-    NV_PROC_OPS_SET_OWNER()
+-    .NV_PROC_OPS_OPEN    = nv_cap_procfs_open,
+-    .NV_PROC_OPS_RELEASE = nv_cap_procfs_release,
+-    .NV_PROC_OPS_WRITE   = nv_cap_procfs_write,
+-    .NV_PROC_OPS_READ    = seq_read,
+-    .NV_PROC_OPS_LSEEK   = seq_lseek,
+-};
+-
+-/* forward declaration of g_nv_cap_drv_fops */
+-static struct file_operations g_nv_cap_drv_fops;
+-
+-int NV_API_CALL nv_cap_validate_and_dup_fd(const nv_cap_t *cap, int fd)
+-{
+-#if NV_FILESYSTEM_ACCESS_AVAILABLE
+-    struct file *file;
+-    int dup_fd;
+-    struct inode *inode = NULL;
+-    dev_t rdev = 0;
+-
+-    if (cap == NULL)
+-    {
+-        return -1;
+-    }
+-
+-    file = fget(fd);
+-    if (file == NULL)
+-    {
+-        return -1;
+-    }
+-
+-    inode = NV_FILE_INODE(file);
+-    if (inode == NULL)
+-    {
+-        goto err;
+-    }
+-
+-    /* Make sure the fd belongs to the nv-cap-drv */
+-    if (file->f_op != &g_nv_cap_drv_fops)
+-    {
+-        goto err;
+-    }
+-
+-    /* Make sure the fd has the expected capability */
+-    rdev = inode->i_rdev;
+-    if (MINOR(rdev) != cap->minor)
+-    {
+-        goto err;
+-    }
+-
+-    dup_fd = get_unused_fd_flags(O_CLOEXEC);
+-    if (dup_fd < 0)
+-    {
+-        goto err;
+-    }
+-
+-    fd_install(dup_fd, file);
+-    return dup_fd;
+-
+-err:
+-    fput(file);
+-    return -1;
+-#else
+-    return -1;
+-#endif
+-}
+-
+-void NV_API_CALL nv_cap_close_fd(int fd)
+-{
+-#if NV_FILESYSTEM_ACCESS_AVAILABLE
+-    struct file *file;
+-    NvBool is_nv_cap_fd;
+-
+-    if (fd == -1)
+-    {
+-        return;
+-    }
+-
+-    /*
+-     * Acquire task_lock as we access current->files explicitly (__close_fd)
+-     * and implicitly (sys_close), and it will race with the exit path.
+-     */
+-    task_lock(current);
+-
+-    /* Nothing to do, we are in exit path */
+-    if (current->files == NULL)
+-    {
+-        task_unlock(current);
+-        return;
+-    }
+-
+-    file = fget(fd);
+-    if (file == NULL)
+-    {
+-        task_unlock(current);
+-        return;
+-    }
+-
+-    /* Make sure the fd belongs to the nv-cap-drv */
+-    is_nv_cap_fd = (file->f_op == &g_nv_cap_drv_fops);
+-
+-    fput(file);
+-
+-    /*
+-     * In some cases, we may be in shutdown path and execute
+-     * in context of unrelated process. In that case we should
+-     * not access any 'current' state, but instead let kernel
+-     * clean up capability files on its own.
+-     */
+-    if (!is_nv_cap_fd)
+-    {
+-        task_unlock(current);
+-        return;
+-    }
+-
+-/*
+- * From v4.17-rc1 (to v5.10.8) kernels have stopped exporting sys_close(fd)
+- * and started exporting __close_fd, as of this commit:
+- * 2018-04-02 2ca2a09d6215 ("fs: add ksys_close() wrapper; remove in-kernel
+- * calls to sys_close()")
+- * Kernels v5.11-rc1 onwards have stopped exporting __close_fd, and started
+- * exporting close_fd, as of this commit:
+- * 2020-12-20 8760c909f54a ("file: Rename __close_fd to close_fd and remove
+- * the files parameter")
+- */
+-#if NV_IS_EXPORT_SYMBOL_PRESENT_close_fd
+-    close_fd(fd);
+-#elif NV_IS_EXPORT_SYMBOL_PRESENT___close_fd
+-    __close_fd(current->files, fd);
+-#else
+-    sys_close(fd);
+-#endif
+-
+-    task_unlock(current);
+-#endif
+-}
+-
+-static nv_cap_t* nv_cap_alloc(nv_cap_t *parent_cap, const char *name)
+-{
+-    nv_cap_t *cap;
+-    int len;
+-
+-    if (parent_cap == NULL || name == NULL)
+-    {
+-        return NULL;
+-    }
+-
+-    NV_KMALLOC(cap, sizeof(nv_cap_t));
+-    if (cap == NULL)
+-    {
+-        return NULL;
+-    }
+-
+-    len = strlen(name) + strlen(parent_cap->path) + 2;
+-    NV_KMALLOC(cap->path, len);
+-    if (cap->path == NULL)
+-    {
+-        NV_KFREE(cap, sizeof(nv_cap_t));
+-        return NULL;
+-    }
+-
+-    strcpy(cap->path, parent_cap->path);
+-    strcat(cap->path, "/");
+-    strcat(cap->path, name);
+-
+-    len = strlen(name) + 1;
+-    NV_KMALLOC(cap->name, len);
+-    if (cap->name == NULL)
+-    {
+-        NV_KFREE(cap->path, strlen(cap->path) + 1);
+-        NV_KFREE(cap, sizeof(nv_cap_t));
+-        return NULL;
+-    }
+-
+-    strcpy(cap->name, name);
+-
+-    cap->minor = -1;
+-    cap->modify = NVreg_ModifyDeviceFiles;
+-
+-    return cap;
+-}
+-
+-static void nv_cap_free(nv_cap_t *cap)
+-{
+-    if (cap == NULL)
+-    {
+-        return;
+-    }
+-
+-    NV_KFREE(cap->path, strlen(cap->path) + 1);
+-    NV_KFREE(cap->name, strlen(cap->name) + 1);
+-    NV_KFREE(cap, sizeof(nv_cap_t));
+-}
+-
+-nv_cap_t* NV_API_CALL nv_cap_create_file_entry(nv_cap_t *parent_cap,
+-                                               const char *name, int mode)
+-{
+-    nv_cap_t *cap = NULL;
+-    int minor;
+-
+-    cap = nv_cap_alloc(parent_cap, name);
+-    if (cap == NULL)
+-    {
+-        return NULL;
+-    }
+-
+-    cap->parent = parent_cap->entry;
+-    cap->permissions = mode;
+-
+-    mode = (S_IFREG | S_IRUGO);
+-
+-    minor = nv_cap_find_minor(cap->path);
+-    if (minor < 0)
+-    {
+-        nv_cap_free(cap);
+-        return NULL;
+-    }
+-
+-    cap->minor = minor;
+-
+-    cap->entry = proc_create_data(name, mode, parent_cap->entry,
+-                                  &g_nv_cap_procfs_fops, (void*)cap);
+-    if (cap->entry == NULL)
+-    {
+-        nv_cap_free(cap);
+-        return NULL;
+-    }
+-
+-    return cap;
+-}
+-
+-nv_cap_t* NV_API_CALL nv_cap_create_dir_entry(nv_cap_t *parent_cap,
+-                                              const char *name, int mode)
+-{
+-    nv_cap_t *cap = NULL;
+-
+-    cap = nv_cap_alloc(parent_cap, name);
+-    if (cap == NULL)
+-    {
+-        return NULL;
+-    }
+-
+-    cap->parent = parent_cap->entry;
+-    cap->permissions = mode;
+-    cap->minor = -1;
+-
+-    mode = (S_IFDIR | S_IRUGO | S_IXUGO);
+-
+-    cap->entry = NV_PROC_MKDIR_MODE(name, mode, parent_cap->entry);
+-    if (cap->entry == NULL)
+-    {
+-        nv_cap_free(cap);
+-        return NULL;
+-    }
+-
+-    return cap;
+-}
+-
+-nv_cap_t* NV_API_CALL nv_cap_init(const char *path)
+-{
+-    nv_cap_t parent_cap;
+-    nv_cap_t *cap;
+-    int mode;
+-    char *name = NULL;
+-    char dir[] = "/capabilities";
+-
+-    if (path == NULL)
+-    {
+-        return NULL;
+-    }
+-
+-    NV_KMALLOC(name, (strlen(path) + strlen(dir)) + 1);
+-    if (name == NULL)
+-    {
+-        return NULL;
+-    }
+-
+-    strcpy(name, path);
+-    strcat(name, dir);
+-    parent_cap.entry = NULL;
+-    parent_cap.path = "";
+-    parent_cap.name = "";
+-    mode =  S_IRUGO | S_IXUGO;
+-    cap = nv_cap_create_dir_entry(&parent_cap, name, mode);
+-
+-    NV_KFREE(name, strlen(name) + 1);
+-    return cap;
+-}
+-
+-void NV_API_CALL nv_cap_destroy_entry(nv_cap_t *cap)
+-{
+-    if (WARN_ON(cap == NULL))
+-    {
+-        return;
+-    }
+-
+-    remove_proc_entry(cap->name, cap->parent);
+-    nv_cap_free(cap);
+-}
+-
+-static int nv_cap_drv_open(struct inode *inode, struct file *file)
+-{
+-    return 0;
+-}
+-
+-static int nv_cap_drv_release(struct inode *inode, struct file *file)
+-{
+-    return 0;
+-}
+-
+-static struct file_operations g_nv_cap_drv_fops =
+-{
+-    .owner = THIS_MODULE,
+-    .open    = nv_cap_drv_open,
+-    .release = nv_cap_drv_release
+-};
+-
+-int NV_API_CALL nv_cap_drv_init(void)
+-{
+-    int rc;
+-
+-    nv_cap_tables_init();
+-
+-    if (g_nv_cap_drv.initialized)
+-    {
+-        nv_printf(NV_DBG_ERRORS, "nv-caps-drv is already initialized.\n");
+-        return -EBUSY;
+-    }
+-
+-    rc = alloc_chrdev_region(&g_nv_cap_drv.devno,
+-                             0,
+-                             NV_CAP_DRV_MINOR_COUNT,
+-                             "nvidia-caps");
+-    if (rc < 0)
+-    {
+-        nv_printf(NV_DBG_ERRORS, "nv-caps-drv failed to create cdev region.\n");
+-        return rc;
+-    }
+-
+-    cdev_init(&g_nv_cap_drv.cdev, &g_nv_cap_drv_fops);
+-
+-    g_nv_cap_drv.cdev.owner = THIS_MODULE;
+-
+-    rc = cdev_add(&g_nv_cap_drv.cdev, g_nv_cap_drv.devno,
+-                  NV_CAP_DRV_MINOR_COUNT);
+-    if (rc < 0)
+-    {
+-        nv_printf(NV_DBG_ERRORS, "nv-caps-drv failed to create cdev.\n");
+-        goto cdev_add_fail;
+-    }
+-
+-    rc = nv_cap_procfs_init();
+-    if (rc < 0)
+-    {
+-        nv_printf(NV_DBG_ERRORS, "nv-caps-drv: unable to init proc\n");
+-        goto proc_init_fail;
+-    }
+-
+-    g_nv_cap_drv.initialized = NV_TRUE;
+-
+-    return 0;
+-
+-proc_init_fail:
+-    cdev_del(&g_nv_cap_drv.cdev);
+-
+-cdev_add_fail:
+-    unregister_chrdev_region(g_nv_cap_drv.devno, NV_CAP_DRV_MINOR_COUNT);
+-
+-    return rc;
+-}
+-
+-void NV_API_CALL nv_cap_drv_exit(void)
+-{
+-    if (!g_nv_cap_drv.initialized)
+-    {
+-        return;
+-    }
+-
+-    nv_cap_procfs_exit();
+-
+-    cdev_del(&g_nv_cap_drv.cdev);
+-
+-    unregister_chrdev_region(g_nv_cap_drv.devno, NV_CAP_DRV_MINOR_COUNT);
+-
+-    g_nv_cap_drv.initialized = NV_FALSE;
+-}
++#include "nv-caps-imex.h"
++nv_cap_t *nv_cap_init(const char *p) { return NULL; }
++nv_cap_t *nv_cap_create_dir_entry(nv_cap_t *p,const char *n,int m) { return NULL; }
++nv_cap_t *nv_cap_create_file_entry(nv_cap_t *p,const char *n,int m) { return NULL; }
++void nv_cap_destroy_entry(nv_cap_t *p) { }
++int nv_cap_validate_and_dup_fd(const nv_cap_t *p,int fd) { return -1; }
++void nv_cap_close_fd(int fd) { }
++int nv_cap_drv_init(void) { return 0; }
++void nv_cap_drv_exit(void) { }
++int nv_caps_imex_init(void) { return 0; }
++void nv_caps_imex_exit(void) { }
++int nv_caps_imex_channel_get(int fd) { return -1; }
++int nv_caps_imex_channel_count(void) { return 0; }
+diff --git a/kernel-open/nvidia/nv-pci.c b/kernel-open/nvidia/nv-pci.c
+index 48d8b78..44e9537 100644
+--- a/kernel-open/nvidia/nv-pci.c
++++ b/kernel-open/nvidia/nv-pci.c
+@@ -2582,7 +2582,7 @@ nv_pci_probe_body
+      * the nvl object are completed and the device is added to the
+      * nv_linux_devices global list
+      */
+-    nv_procfs_add_gpu(nvl);
++
+ 
+ #if defined(NV_VGPU_KVM_BUILD)
+     /*
+@@ -2626,7 +2626,7 @@ nv_pci_probe_body
+ #if defined(NV_VGPU_KVM_BUILD)
+ err_free_all:
+ #endif
+-    nv_procfs_remove_gpu(nvl);
++
+     LOCK_NV_LINUX_DEVICES();
+     nv_linux_remove_device_locked(nvl);
+     UNLOCK_NV_LINUX_DEVICES();
+@@ -2867,7 +2867,7 @@ static void nv_pci_remove_helper(struct pci_dev *pci_dev, bool block_if_gpu_in_u
+     rm_check_for_gpu_surprise_removal(sp, nv);
+ 
+     /* Remove proc entry for this GPU */
+-    nv_procfs_remove_gpu(nvl);
++
+ 
+ #if defined(CONFIG_PM_DEVFREQ)
+     nv_pci_tegra_unregister_devfreq(pci_dev);
+@@ -2902,12 +2902,6 @@ static void nv_pci_remove_helper(struct pci_dev *pci_dev, bool block_if_gpu_in_u
+         nv_dev_free_stacks(nvl);
+     }
+ 
+-    if (nvl->sysfs_config_file != NULL)
+-    {
+-        filp_close(nvl->sysfs_config_file, NULL);
+-        nvl->sysfs_config_file = NULL;
+-    }
+-
+     if (atomic64_read(&nvl->usage_count) == 0)
+     {
+         nv_lock_destroy_locks(sp, nv);
+diff --git a/kernel-open/nvidia/nv-usermap.c b/kernel-open/nvidia/nv-usermap.c
+index 8245461..f042589 100644
+--- a/kernel-open/nvidia/nv-usermap.c
++++ b/kernel-open/nvidia/nv-usermap.c
+@@ -35,97 +35,7 @@ NV_STATUS NV_API_CALL nv_add_mapping_context_to_file(
+     NvU32       fd
+ )
+ {
+-    NV_STATUS status = NV_OK;
+-    nv_alloc_mapping_context_t *nvamc = NULL;
+-    nv_file_private_t *nvfp = NULL;
+-    nv_linux_file_private_t *nvlfp = NULL;
+-    nv_alloc_mapping_list_node_t **pfile_mapping_list = NULL;
+-    nv_alloc_mapping_list_node_t *pNewNode = NULL;
+-    nv_linux_state_t *nvl = NV_GET_NVL_FROM_NV_STATE(nv);
+-    void *priv = NULL;
+-
+-    nvfp = nv_get_file_private(fd, NV_IS_CTL_DEVICE(nv), &priv);
+-    if (nvfp == NULL)
+-        return NV_ERR_INVALID_ARGUMENT;
+-
+-    nvlfp = nv_get_nvlfp_from_nvfp(nvfp);
+-
+-    status = os_alloc_mem((void**) &pNewNode, sizeof(nv_alloc_mapping_list_node_t));
+-    if (status != NV_OK)
+-    {
+-        goto done;
+-    }
+-
+-    nvamc = &pNewNode->context;
+-    
+-    os_mem_set((void*) pNewNode, 0, sizeof(nv_alloc_mapping_list_node_t));
+-
+-    if (NV_IS_CTL_DEVICE(nv))
+-    {
+-        nvamc->alloc = pAllocPriv;
+-        nvamc->page_index = pageIndex;
+-    }
+-    else
+-    {
+-        if (NV_STATE_PTR(nvlfp->nvptr) != nv)
+-        {
+-            status = NV_ERR_INVALID_ARGUMENT;
+-            goto done;
+-        }
+-
+-        status = os_alloc_mem((void**) &nvamc->memArea.pRanges,
+-            sizeof(MemoryRange) * nvuap->memArea.numRanges);
+-
+-        if (status != NV_OK)
+-        {
+-            os_free_mem(pNewNode);
+-            nvamc->memArea.pRanges = NULL;
+-            goto done;
+-        }
+-        nvamc->memArea.numRanges = nvuap->memArea.numRanges;
+-        os_mem_copy(nvamc->memArea.pRanges, nvuap->memArea.pRanges,
+-            sizeof(MemoryRange) * nvuap->memArea.numRanges);
+-
+-        if (nv_get_numa_status(nvl) == NV_NUMA_STATUS_ONLINE)
+-        {
+-            nvamc->page_array = nvuap->page_array;
+-            nvamc->num_pages = nvuap->num_pages;
+-        }
+-        nvamc->access_start = nvuap->access_start;
+-        nvamc->access_size = nvuap->access_size;
+-    }
+-
+-    nvamc->prot = prot;
+-    nvamc->valid = NV_TRUE;
+-    nvamc->caching = nvuap->caching;
+-
+-    pfile_mapping_list = nv_acquire_file_va(nvfp, NV_TRUE);
+-
+-    if (*pfile_mapping_list == NULL)
+-    {
+-        *pfile_mapping_list = pNewNode;
+-        if (NV_IS_CTL_DEVICE(nv))
+-        {
+-            nv_alloc_t *at = (nv_alloc_t *) nvamc->alloc;
+-            atomic64_inc(&at->usage_count);
+-        }
+-    }
+-    else
+-    {
+-        if (nvamc->memArea.pRanges != NULL)
+-        {
+-            os_free_mem(nvamc->memArea.pRanges);
+-        }
+-        os_free_mem(pNewNode);
+-        status = NV_ERR_STATE_IN_USE;
+-    }
+-
+-    nv_release_file_va(nvfp, NV_TRUE);
+-
+-done:
+-    nv_put_file_private(priv);
+-
+-    return status;
++    return NV_ERR_NOT_SUPPORTED;
+ }
+ 
+ NV_STATUS NV_API_CALL nv_alloc_user_mapping(
+@@ -139,14 +49,7 @@ NV_STATUS NV_API_CALL nv_alloc_user_mapping(
+     void      **ppPrivate
+ )
+ {
+-    nv_alloc_t *at = pAllocPrivate;
+-
+-    if (at->flags.contig)
+-        *pUserAddress = (at->page_table[0].phys_addr + (pageIndex * PAGE_SIZE) + pageOffset);
+-    else
+-        *pUserAddress = (at->page_table[pageIndex].phys_addr + pageOffset);
+-
+-    return NV_OK;
++    return NV_ERR_NOT_SUPPORTED;
+ }
+ 
+ void NV_API_CALL nv_free_user_mapping(
+@@ -156,4 +59,109 @@ void NV_API_CALL nv_free_user_mapping(
+     void       *pPrivate
+ )
+ {
++
++}
++
++/* Kernel page cache attributes, independent of user VMAs. */
++int nv_encode_caching(
++    pgprot_t *prot,
++    NvU32     cache_type,
++    nv_memory_type_t memory_type
++)
++{
++    pgprot_t tmp;
++
++    if (prot == NULL)
++    {
++        tmp = __pgprot(0);
++        prot = &tmp;
++    }
++
++    switch (cache_type)
++    {
++        case NV_MEMORY_UNCACHED_WEAK:
++#if defined(NV_PGPROT_UNCACHED_WEAK)
++            *prot = NV_PGPROT_UNCACHED_WEAK(*prot);
++            break;
++#endif
++        case NV_MEMORY_UNCACHED:
++            *prot = (memory_type == NV_MEMORY_TYPE_SYSTEM) ?
++                    NV_PGPROT_UNCACHED(*prot) :
++                    NV_PGPROT_UNCACHED_DEVICE(*prot);
++            break;
++#if defined(NV_PGPROT_WRITE_COMBINED)
++        case NV_MEMORY_DEFAULT:
++        case NV_MEMORY_WRITECOMBINED:
++            if (NV_ALLOW_WRITE_COMBINING(memory_type))
++            {
++                *prot = NV_PGPROT_WRITE_COMBINED(*prot);
++                break;
++            }
++
++            /*
++             * If WC support is unavailable, we need to return an error
++             * code to the caller, but need not print a warning.
++             *
++             * For frame buffer memory, callers are expected to use the
++             * UC- memory type if we report WC as unsupported, which
++             * translates to the effective memory type WC if a WC MTRR
++             * exists or else UC.
++             */
++            return 1;
++#endif
++        case NV_MEMORY_CACHED:
++            if (!NV_ALLOW_CACHING(memory_type))
++            {
++                nv_printf(NV_DBG_ERRORS,
++                    "NVRM: VM: memory type %d does not allow caching!\n",
++                    memory_type);
++                return 1;
++            }
++            break;
++
++        default:
++            nv_printf(NV_DBG_ERRORS,
++                "NVRM: VM: cache type %d not supported for memory type %d!\n",
++                cache_type, memory_type);
++            return 1;
++    }
++    return 0;
++}
++
++void NV_API_CALL nv_acquire_mmap_lock(
++    nv_state_t *nv
++)
++{
++    nv_linux_state_t *nvl = NV_GET_NVL_FROM_NV_STATE(nv);
++    down(&nvl->mmap_lock);
++}
++
++void NV_API_CALL nv_release_mmap_lock(
++    nv_state_t *nv
++)
++{
++    nv_linux_state_t *nvl = NV_GET_NVL_FROM_NV_STATE(nv);
++    up(&nvl->mmap_lock);
++}
++
++NvBool NV_API_CALL nv_get_all_mappings_revoked_locked(
++    nv_state_t *nv
++)
++{
++    nv_linux_state_t *nvl = NV_GET_NVL_FROM_NV_STATE(nv);
++
++    // Caller must hold nvl->mmap_lock for all decisions based on this
++    return nvl->all_mappings_revoked;
++}
++
++
++/* No file-backed user mappings exist. Kernel mappings are explicitly owned. */
++NV_STATUS NV_API_CALL nv_revoke_gpu_mappings(nv_state_t *nv)
++{
++    nv_acquire_mmap_lock(nv);
++    NV_GET_NVL_FROM_NV_STATE(nv)->all_mappings_revoked = NV_TRUE;
++    nv_release_mmap_lock(nv);
++    return NV_OK;
+ }
++void NV_API_CALL nv_set_safe_to_mmap_locked(nv_state_t *nv, NvBool safe)
++{ NV_GET_NVL_FROM_NV_STATE(nv)->safe_to_mmap = safe; }
+diff --git a/kernel-open/nvidia/nv.c b/kernel-open/nvidia/nv.c
+index df5a5e0..b3518d8 100644
+--- a/kernel-open/nvidia/nv.c
++++ b/kernel-open/nvidia/nv.c
+@@ -170,10 +170,8 @@ static DECLARE_BITMAP(nv_linux_minor_bitmap, NV_MINOR_DEVICE_NUMBER_REGULAR_MAX
+ nv_linux_state_t nv_ctl_device = { { 0 } };
+ 
+ // cdev covering the region of regular (non-control) devices
+-static struct cdev nv_linux_devices_cdev;
+ 
+ // cdev covering the control device
+-static struct cdev nv_linux_control_device_cdev;
+ 
+ extern NvU32 nv_dma_remap_peer_mmio;
+ 
+@@ -242,31 +240,13 @@ static int          nvos_free_alloc(nv_alloc_t *);
+ 
+ static irqreturn_t   nvidia_isr_common_bh   (void *);
+ static void          nvidia_isr_bh_unlocked (void *);
+-static int           nvidia_ctl_open        (struct inode *, struct file *);
+-static int           nvidia_ctl_close       (struct inode *, struct file *);
+ 
+ const char *nv_device_name = MODULE_NAME;
+ static const char *nvidia_stack_cache_name = MODULE_NAME "_stack_cache";
+ static const char *nvidia_p2p_page_cache_name = MODULE_NAME "_p2p_page_cache";
+ 
+-static int           nvidia_open           (struct inode *, struct file *);
+-static int           nvidia_close          (struct inode *, struct file *);
+-static unsigned int  nvidia_poll           (struct file *, poll_table *);
+-static int           nvidia_ioctl          (struct inode *, struct file *, unsigned int, unsigned long);
+-static long          nvidia_unlocked_ioctl (struct file *, unsigned int, unsigned long);
+ 
+ /* character device entry points*/
+-static struct file_operations nvidia_fops = {
+-    .owner     = THIS_MODULE,
+-    .poll      = nvidia_poll,
+-    .unlocked_ioctl = nvidia_unlocked_ioctl,
+-#if NVCPU_IS_X86_64 || NVCPU_IS_AARCH64
+-    .compat_ioctl = nvidia_unlocked_ioctl,
+-#endif
+-    .mmap      = nvidia_mmap,
+-    .open      = nvidia_open,
+-    .release   = nvidia_close,
+-};
+ 
+ #if defined(CONFIG_PM)
+ static int           nv_pmops_suspend          (struct device *dev);
+@@ -531,35 +511,13 @@ exit:
+ static void
+ nvlink_drivers_exit(void)
+ {
+-#if NVCPU_IS_64_BITS
+-    nvswitch_exit();
+-#endif
+-
+     nvlink_core_exit();
+ }
+ 
+ static int __init
+ nvlink_drivers_init(void)
+ {
+-    int rc = 0;
+-
+-    rc = nvlink_core_init();
+-    if (rc < 0)
+-    {
+-        nv_printf(NV_DBG_INFO, "NVRM: NVLink core init failed.\n");
+-        return rc;
+-    }
+-
+-#if NVCPU_IS_64_BITS
+-    rc = nvswitch_init();
+-    if (rc < 0)
+-    {
+-        nv_printf(NV_DBG_INFO, "NVRM: NVSwitch init failed.\n");
+-        nvlink_core_exit();
+-    }
+-#endif
+-
+-    return rc;
++    return nvlink_core_init();
+ }
+ 
+ static void
+@@ -709,7 +667,7 @@ nv_module_exit(nv_stack_t *sp)
+     nv_destroy_rsync_info();
+     nvlink_drivers_exit();
+ 
+-    nv_cap_drv_exit();
++
+ 
+     nv_module_resources_exit(sp);
+ }
+@@ -725,12 +683,6 @@ nv_module_init(nv_stack_t **sp)
+         return rc;
+     }
+ 
+-    rc = nv_cap_drv_init();
+-    if (rc < 0)
+-    {
+-        nv_printf(NV_DBG_ERRORS, "NVRM: nv-cap-drv init failed.\n");
+-        goto cap_drv_exit;
+-    }
+ 
+     rc = nvlink_drivers_init();
+     if (rc < 0)
+@@ -764,7 +716,7 @@ nvlink_exit:
+     nvlink_drivers_exit();
+ 
+ cap_drv_exit:
+-    nv_cap_drv_exit();
++
+     nv_module_resources_exit(*sp);
+ 
+     return rc;
+@@ -807,59 +759,13 @@ nv_assert_not_in_gpu_exclusion_list(
+     return;
+ }
+ 
+-static int __init nv_caps_root_init(void)
+-{
+-    nvidia_caps_root = os_nv_cap_init("driver/" MODULE_NAME);
+ 
+-    return (nvidia_caps_root == NULL) ? -ENOENT : 0;
+-}
+ 
+-static void nv_caps_root_exit(void)
+-{
+-    os_nv_cap_destroy_entry(nvidia_caps_root);
+-    nvidia_caps_root = NULL;
+-}
+ 
+-static int nv_register_chrdev(
+-    unsigned int minor,
+-    unsigned int count,
+-    struct cdev *cdev,
+-    const char *name,
+-    struct file_operations *fops
+-)
+-{
+-    int rc;
+ 
+-    rc = register_chrdev_region(MKDEV(NV_MAJOR_DEVICE_NUMBER, minor),
+-            count, name);
+-    if (rc < 0)
+-    {
+-        nv_printf(NV_DBG_ERRORS,
+-            "NVRM: register_chrdev_region() failed for %s!\n", name);
+-        return rc;
+-    }
+ 
+-    cdev_init(cdev, fops);
+-    rc = cdev_add(cdev, MKDEV(NV_MAJOR_DEVICE_NUMBER, minor), count);
+-    if (rc < 0)
+-    {
+-        nv_printf(NV_DBG_ERRORS, "NVRM: cdev_add() failed for %s!\n", name);
+-        unregister_chrdev_region(MKDEV(NV_MAJOR_DEVICE_NUMBER, minor), count);
+-        return rc;
+-    }
+ 
+-    return rc;
+-}
+ 
+-static void nv_unregister_chrdev(
+-    unsigned int minor,
+-    unsigned int count,
+-    struct cdev *cdev
+-)
+-{
+-    cdev_del(cdev);
+-    unregister_chrdev_region(MKDEV(NV_MAJOR_DEVICE_NUMBER, minor), count);
+-}
+ 
+ /*!
+  * @brief Detect whether CDMM mode should be enabled based on
+@@ -912,287 +818,29 @@ nv_detect_cdmm_mode(nvidia_stack_t *sp)
+ 
+ static int __init nvidia_init_module(void)
+ {
+-    int rc;
+-    NvU32 count;
+-    NvBool warn_unprobed = NV_FALSE;
+-    nvidia_stack_t *sp = NULL;
+-    const NvBool is_nvswitch_present = os_is_nvswitch_present();
+-    int num_pci_devices = 0, num_platform_devices = 0;
+-
++    nv_stack_t *sp = NULL;
++    int rc, pci_count = 0, platform_count = 0;
+     nv_memdbg_init();
+-
+-    rc = nv_procfs_init();
+-    if (rc < 0)
+-    {
+-        nv_printf(NV_DBG_ERRORS, "NVRM: failed to initialize procfs.\n");
+-        return rc;
+-    }
+-
+-#if defined(CONFIG_PM)
+-    if (NVreg_UseKernelSuspendNotifiers)
+-    {
+-        /* Register PM notifier for automatic suspend/resume */
+-        rc = register_pm_notifier(&nv_pm_nb);
+-        if (rc != 0)
+-        {
+-            nv_printf(NV_DBG_ERRORS, "NVRM: Failed to register PM notifier\n");
+-            goto procfs_exit;
+-        }
+-    }
+-#endif
+-
+-    rc = nv_caps_root_init();
+-    if (rc < 0)
+-    {
+-        nv_printf(NV_DBG_ERRORS, "NVRM: failed to initialize capabilities.\n");
+-        goto pm_notifier_exit;
+-    }
+-
+-    rc = nv_caps_imex_init();
+-    if (rc < 0)
+-    {
+-        nv_printf(NV_DBG_ERRORS, "NVRM: failed to initialize IMEX channels.\n");
+-        goto caps_root_exit;
++    if (!nvos_count_devices(&pci_count, &platform_count)) {
++        nv_printf(NV_DBG_ERRORS, "MODELOS_NVIDIA: built-in RM, no GPU in this VM\n");
++        return -ENODEV;
+     }
+-
+     rc = nv_module_init(&sp);
+-    if (rc < 0)
+-    {
+-        nv_printf(NV_DBG_ERRORS, "NVRM: failed to initialize module.\n");
+-        goto caps_imex_exit;
+-    }
+-
+-    count = nvos_count_devices(&num_pci_devices, &num_platform_devices);
+-    if ((count == 0) && (!is_nvswitch_present))
+-    {
+-        nv_printf(NV_DBG_ERRORS, "NVRM: No NVIDIA GPU found.\n");
+-        rc = -ENODEV;
+-        goto module_exit;
+-    }
+-
++    if (rc < 0) return rc;
+     nv_detect_cdmm_mode(sp);
+-
+-#if defined(NV_UVM_ENABLE)
+-    rc = nv_uvm_init();
+-    if (rc != 0)
+-    {
+-        goto module_exit;
+-    }
+-#endif
+-
+     nv_global_registry_keys_init(sp);
+-
+     rc = nv_drivers_init();
+-    if (rc < 0)
+-    {
+-        goto uvm_exit;
+-    }
+-
+-    warn_unprobed = (atomic_read(&num_probed_nv_devices) != count);
+-    WARN_ON(atomic_read(&num_probed_nv_devices) > count);
+-
+-    if (num_platform_devices > 0 &&
+-        !NV_SUPPORTS_PLATFORM_DISPLAY_DEVICE)
+-    {
+-        // RM was configured for tegra display but some conftests failed
+-        nv_printf(NV_DBG_WARNINGS,
+-            "NVRM: Failed to probe Tegra Display platform device.\n");
+-        nv_printf(NV_DBG_WARNINGS,
+-            "NVRM: This kernel is not compatible with Tegra Display.\n");
+-
+-        // Warn if any PCI GPUs weren't probed
+-       if (count > atomic_read(&num_probed_nv_devices))
+-            warn_unprobed = (count - atomic_read(&num_probed_nv_devices) != num_platform_devices);
+-    }
+-
+-    if (warn_unprobed)
+-    {
+-        nv_printf(NV_DBG_ERRORS,
+-            "NVRM: The NVIDIA probe routine was not called for %d device(s).\n",
+-            count - atomic_read(&num_probed_nv_devices));
+-        nv_printf(NV_DBG_ERRORS,
+-            "NVRM: This can occur when another driver was loaded and \n"
+-            "NVRM: obtained ownership of the NVIDIA device(s).\n");
+-        nv_printf(NV_DBG_ERRORS,
+-            "NVRM: Try unloading the conflicting kernel module (and/or\n"
+-            "NVRM: reconfigure your kernel without the conflicting\n"
+-            "NVRM: driver(s)), then try loading the NVIDIA kernel module\n"
+-            "NVRM: again.\n");
+-    }
+-
+-    if ((atomic_read(&num_probed_nv_devices) == 0) && (!is_nvswitch_present))
+-    {
+-        rc = -ENODEV;
+-        nv_printf(NV_DBG_ERRORS, "NVRM: No NVIDIA devices probed.\n");
+-        goto drivers_exit;
+-    }
+-
+-    /*
+-     * No locking needed: all probes have completed by this point
+-     * (synchronous, or async with wait_for_device_probe() barrier above).
+-     */
+-    if (atomic_read(&num_probed_nv_devices) != atomic_read(&num_nv_devices))
+-    {
+-        nv_printf(NV_DBG_ERRORS,
+-            "NVRM: The NVIDIA probe routine failed for %d device(s).\n",
+-            atomic_read(&num_probed_nv_devices) - atomic_read(&num_nv_devices));
+-    }
+-
+-    if ((atomic_read(&num_nv_devices) == 0) && (!is_nvswitch_present))
+-    {
+-        rc = -ENODEV;
+-        nv_printf(NV_DBG_ERRORS,
+-            "NVRM: None of the NVIDIA devices were initialized.\n");
+-        goto drivers_exit;
+-    }
+-
+-    nv_report_applied_patches();
+-
+-    nv_printf(NV_DBG_ERRORS, "NVRM: loading %s\n", pNVRM_ID);
+-
+-    /*
+-     * Register char devices for both the region of regular devices
+-     * as well as the control device.
+-     *
+-     * NOTE: THIS SHOULD BE DONE LAST.
+-     */
+-    rc = nv_register_chrdev(0, NV_MINOR_DEVICE_NUMBER_REGULAR_MAX + 1,
+-            &nv_linux_devices_cdev, "nvidia", &nvidia_fops);
+-    if (rc < 0)
+-    {
+-        goto drivers_exit;
+-    }
+-
+-    rc = nv_register_chrdev(NV_MINOR_DEVICE_NUMBER_CONTROL_DEVICE, 1,
+-            &nv_linux_control_device_cdev, "nvidiactl", &nvidia_fops);
+-    if (rc < 0)
+-    {
+-        goto partial_chrdev_exit;
+-    }
+-
++    if (rc) { nv_module_exit(sp); return rc; }
+     __nv_init_sp = sp;
+-
++    nv_printf(NV_DBG_ERRORS, "MODELOS_NVIDIA: RM/PCI ready, no character devices\n");
+     return 0;
+-
+-partial_chrdev_exit:
+-    nv_unregister_chrdev(0, NV_MINOR_DEVICE_NUMBER_REGULAR_MAX + 1,
+-        &nv_linux_devices_cdev);
+-
+-drivers_exit:
+-    nv_drivers_exit();
+-
+-uvm_exit:
+-#if defined(NV_UVM_ENABLE)
+-    nv_uvm_exit();
+-#endif
+-
+-module_exit:
+-    nv_module_exit(sp);
+-
+-caps_imex_exit:
+-    nv_caps_imex_exit();
+-
+-caps_root_exit:
+-    nv_caps_root_exit();
+-
+-pm_notifier_exit:
+-#if defined(CONFIG_PM)
+-    if (NVreg_UseKernelSuspendNotifiers)
+-    {
+-        unregister_pm_notifier(&nv_pm_nb);
+-    }
+-
+-procfs_exit:
+-#endif
+-    nv_procfs_exit();
+-
+-    return rc;
+-}
+-
+-static void __exit nvidia_exit_module(void)
+-{
+-    nvidia_stack_t *sp = __nv_init_sp;
+-
+-    nv_unregister_chrdev(NV_MINOR_DEVICE_NUMBER_CONTROL_DEVICE, 1,
+-        &nv_linux_control_device_cdev);
+-    nv_unregister_chrdev(0, NV_MINOR_DEVICE_NUMBER_REGULAR_MAX + 1,
+-        &nv_linux_devices_cdev);
+-
+-#if defined(NV_UVM_ENABLE)
+-    nv_uvm_exit();
+-#endif
+-
+-    nv_drivers_exit();
+-
+-    nv_module_exit(sp);
+-
+-    nv_caps_imex_exit();
+-
+-    nv_caps_root_exit();
+-
+-#if defined(CONFIG_PM)
+-    if (NVreg_UseKernelSuspendNotifiers)
+-    {
+-        unregister_pm_notifier(&nv_pm_nb);
+-    }
+-#endif
+-
+-    nv_procfs_exit();
+-
+-    nv_memdbg_exit();
+-}
+-
+-static void *nv_alloc_file_private(void)
+-{
+-    nv_linux_file_private_t *nvlfp;
+-
+-    NV_KZALLOC(nvlfp, sizeof(nv_linux_file_private_t));
+-    if (!nvlfp)
+-        return NULL;
+-
+-    init_waitqueue_head(&nvlfp->waitqueue);
+-    NV_SPIN_LOCK_INIT(&nvlfp->fp_lock);
+-
+-    init_rwsem(&nvlfp->fileVaLock);
+-    nvlfp->file_mapping_list = NULL;
+-
+-    return nvlfp;
+ }
+ 
+-static void nv_free_file_private(nv_linux_file_private_t *nvlfp)
+-{
+-    nvidia_event_t *nvet;
+ 
+-    if (nvlfp == NULL)
+-        return;
+ 
+-    // Event teardown can race in-flight posts that still use nvfp.
+-    while (READ_ONCE(nvlfp->nvfp.event_posting_refcount) != 0)
+-        cond_resched();
+ 
+-    for (nvet = nvlfp->event_data_head; nvet != NULL; nvet = nvlfp->event_data_head)
+-    {
+-        nvlfp->event_data_head = nvlfp->event_data_head->next;
+-        NV_KFREE(nvet, sizeof(nvidia_event_t));
+-    }
+ 
+-    while (nvlfp->file_mapping_list != NULL)
+-    {
+-        nv_alloc_mapping_list_node_t *pNode = nvlfp->file_mapping_list;
+-        nvlfp->file_mapping_list = pNode->pNext;
+-        if (pNode->context.page_array != NULL)
+-        {
+-            os_free_mem(pNode->context.page_array);
+-        }
+-        if (pNode->context.memArea.pRanges != NULL)
+-        {
+-            os_free_mem(pNode->context.memArea.pRanges);
+-        }
+-        os_free_mem(pNode);
+-    }
+ 
+-    NV_KFREE(nvlfp, sizeof(nv_linux_file_private_t));
+-}
+ 
+ /*
+  * Find the nv device with the given minor device number in the nv_linux_devices list.
+@@ -1200,43 +848,13 @@ static void nv_free_file_private(nv_linux_file_private_t *nvlfp)
+  * function does not automatically take nvl->ldata_lock, so the caller must do
+  * that if required.
+  */
+-static nv_linux_state_t *find_minor_locked(NvU32 minor)
+-{
+-    nv_linux_state_t *nvl;
+-
+-    for (nvl = nv_linux_devices; nvl != NULL; nvl = nvl->next)
+-    {
+-        if (nvl->minor_num == minor)
+-        {
+-            return nvl;
+-        }
+-    }
+ 
+-    return NULL;
+-}
+ 
+ /*
+  * Find the nv device with the given minor device number in the nv_linux_devices list.
+  * If found, nvl is returned with nvl->ldata_lock taken.
+  */
+-static nv_linux_state_t *find_minor(NvU32 minor)
+-{
+-    nv_linux_state_t *nvl;
+-
+-    if (minor > NV_MINOR_DEVICE_NUMBER_REGULAR_MAX)
+-        return NULL;
+-
+-    LOCK_NV_LINUX_DEVICES();
+-
+-    nvl = find_minor_locked(minor);
+-    if (nvl != NULL)
+-    {
+-        down(&nvl->ldata_lock);
+-    }
+ 
+-    UNLOCK_NV_LINUX_DEVICES();
+-    return nvl;
+-}
+ 
+ /*
+  * Search the global list of nv devices for the one with the given gpu_id.
+@@ -1868,88 +1486,18 @@ static int nv_open_device(nv_state_t *nv, nvidia_stack_t *sp)
+     return 0;
+ }
+ 
+-static void nv_init_mapping_revocation(nv_linux_state_t *nvl,
+-                                       struct file *file,
+-                                       nv_linux_file_private_t *nvlfp,
+-                                       struct inode *inode)
+-{
+-    /* Set up struct address_space for use with unmap_mapping_range() */
+-    address_space_init_once(&nvlfp->mapping);
+-    nvlfp->mapping.host = inode;
+-    nvlfp->mapping.a_ops = inode->i_mapping->a_ops;
+-    file->f_mapping = &nvlfp->mapping;
+-}
++
+ 
+ /* Adds nvlfp to list of open files for mapping revocation */
+-static void nv_add_open_file(nv_linux_state_t *nvl,
+-                             nv_linux_file_private_t *nvlfp)
+-{
+-    nvlfp->nvptr = nvl;
+ 
+-    /*
+-     * nvl->open_files and other mapping revocation members in nv_linux_state_t
+-     * are protected by nvl->mmap_lock instead of nvl->ldata_lock.
+-     */
+-    down(&nvl->mmap_lock);
+-    list_add(&nvlfp->entry, &nvl->open_files);
+-    up(&nvl->mmap_lock);
+-}
+ 
+ /*
+  * Like nv_open_device but stores rc and adapter status in the given nvlfp.
+  * Assumes nvl->ldata_lock is held.
+  */
+-static int nv_open_device_for_nvlfp(
+-    nv_state_t *nv,
+-    nvidia_stack_t *sp,
+-    nv_linux_file_private_t *nvlfp
+-)
+-{
+-    nvlfp->open_rc = nv_open_device(nv, sp);
+-
+-    if (nvlfp->open_rc == 0)
+-    {
+-        nvlfp->adapter_status = NV_OK;
+-    }
+-    else
+-    {
+-        nvlfp->adapter_status = rm_get_adapter_status_external(sp, nv);
+-    }
+-
+-    return nvlfp->open_rc;
+-}
+-
+-static void nvidia_open_deferred(void *nvlfp_raw)
+-{
+-    nv_linux_file_private_t *nvlfp = (nv_linux_file_private_t *) nvlfp_raw;
+-    nv_linux_state_t *nvl = nvlfp->deferred_open_nvl;
+-    int rc;
+ 
+-    /*
+-     * Deferred opens and device removal are synchronized via
+-     * nvl->is_accepting_opens and nvl->open_q flushes so that nvl is
+-     * guaranteed to outlive any pending open operation.
+-     *
+-     * So, it is safe to take nvl->ldata_lock here without holding
+-     * any refcount or larger lock.
+-     *
+-     * Deferred opens and system suspend are synchronized by an explicit
+-     * nvl->open_q flush before suspending.
+-     *
+-     * So, it is safe to proceed without nv_system_pm_lock here (in fact, it
+-     * must not be taken to ensure nvl->open_q can make forward progress).
+-     */
+-    down(&nvl->ldata_lock);
+-    rc = nv_open_device_for_nvlfp(NV_STATE_PTR(nvl), nvlfp->sp, nvlfp);
+ 
+-    /* Only add open file tracking where nvl->usage_count is incremented */
+-    if (rc == 0)
+-        nv_add_open_file(nvl, nvlfp);
+-
+-    up(&nvl->ldata_lock);
+ 
+-    complete_all(&nvlfp->open_complete);
+-}
+ 
+ /*
+  * Tries to prepare (by taking nvl->ldata_lock) for an open in the foreground
+@@ -1963,181 +1511,14 @@ static void nvidia_open_deferred(void *nvlfp_raw)
+  * Returns 0 with nvl->ldata_lock taken if open can occur in the foreground.
+  * Otherwise, returns non-zero (without nvl->ldata_lock taken).
+  */
+-static int nv_try_lock_foreground_open(
+-    struct file *file,
+-    nv_linux_state_t *nvl
+-)
+-{
+-    nv_state_t *nv = NV_STATE_PTR(nvl);
+ 
+-    if (NVreg_EnableNonblockingOpen && (file->f_flags & O_NONBLOCK))
+-    {
+-        if (down_trylock(&nvl->ldata_lock) == 0)
+-        {
+-            if (nv->flags & NV_FLAG_INITIALIZED)
+-            {
+-                /* device already initialized */
+-                return 0;
+-            }
+-            else
+-            {
+-                /* device not initialized yet */
+-                up(&nvl->ldata_lock);
+-                return -EWOULDBLOCK;
+-            }
+-        }
+-        else
+-        {
+-            /* unable to check nv->flags safely without blocking */
+-            return -EWOULDBLOCK;
+-        }
+-    }
+-
+-    /* O_NONBLOCK not passed or non-blocking opens are disabled */
+-    down(&nvl->ldata_lock);
+-    return 0;
+-}
+ 
+ /*
+ ** nvidia_open
+ **
+ ** nv driver open entry point.  Sessions are created here.
+ */
+-int
+-nvidia_open(
+-    struct inode *inode,
+-    struct file *file
+-)
+-{
+-    nv_state_t *nv = NULL;
+-    nv_linux_state_t *nvl = NULL;
+-    int rc = 0;
+-    nv_linux_file_private_t *nvlfp = NULL;
+-    nvidia_stack_t *sp = NULL;
+-
+-    nv_printf(NV_DBG_INFO, "NVRM: nvidia_open...\n");
+-
+-    nvlfp = nv_alloc_file_private();
+-    if (nvlfp == NULL)
+-    {
+-        nv_printf(NV_DBG_ERRORS, "NVRM: failed to allocate file private!\n");
+-        return -ENOMEM;
+-    }
+-
+-    rc = nv_kmem_cache_alloc_stack(&sp);
+-    if (rc != 0)
+-    {
+-        nv_free_file_private(nvlfp);
+-        return rc;
+-    }
+-
+-    NV_SET_FILE_PRIVATE(file, nvlfp);
+-    nvlfp->sp = sp;
+-
+-    /* for control device, just jump to its open routine */
+-    /* after setting up the private data */
+-    if (nv_is_control_device(inode))
+-    {
+-        rc = nvidia_ctl_open(inode, file);
+-        if (rc != 0)
+-            goto failed;
+-        return rc;
+-    }
+-
+-    rc = nv_down_read_interruptible(&nv_system_pm_lock);
+-    if (rc < 0)
+-        goto failed;
+-
+-    /* nvptr will get set to actual nvl upon successful open */
+-    nvlfp->nvptr = NULL;
+-
+-    init_completion(&nvlfp->open_complete);
+-
+-    LOCK_NV_LINUX_DEVICES();
+-
+-    nvl = find_minor_locked(NV_DEVICE_MINOR_NUMBER(inode));
+-    if (nvl == NULL)
+-    {
+-        rc = -ENODEV;
+-        UNLOCK_NV_LINUX_DEVICES();
+-        up_read(&nv_system_pm_lock);
+-        goto failed;
+-    }
+-
+-    nv = NV_STATE_PTR(nvl);
+-    nv_init_mapping_revocation(nvl, file, nvlfp, inode);
+-
+-    if (nv_try_lock_foreground_open(file, nvl) == 0)
+-    {
+-        /* Proceed in foreground */
+-        /* nvl->ldata_lock is already taken at this point */
+-
+-        UNLOCK_NV_LINUX_DEVICES();
+-
+-        rc = nv_open_device_for_nvlfp(nv, nvlfp->sp, nvlfp);
+-
+-        /* Only add open file tracking where nvl->usage_count is incremented */
+-        if (rc == 0)
+-            nv_add_open_file(nvl, nvlfp);
+-
+-        up(&nvl->ldata_lock);
+-
+-        complete_all(&nvlfp->open_complete);
+-    }
+-    else
+-    {
+-        /* Defer to background kthread */
+-        int item_scheduled = 0;
+-
+-        /*
+-         * Take nvl->open_q_lock in order to check nvl->is_accepting_opens and
+-         * schedule work items on nvl->open_q.
+-         *
+-         * Continue holding nv_linux_devices_lock (LOCK_NV_LINUX_DEVICES)
+-         * until the work item gets onto nvl->open_q in order to ensure the
+-         * lifetime of nvl.
+-         */
+-        down(&nvl->open_q_lock);
+-
+-        if (!nvl->is_accepting_opens)
+-        {
+-            /* Background kthread is not accepting opens, bail! */
+-            rc = -EBUSY;
+-            goto nonblock_end;
+-        }
+-
+-        nvlfp->deferred_open_nvl = nvl;
+-        nv_kthread_q_item_init(&nvlfp->open_q_item,
+-                               nvidia_open_deferred,
+-                               nvlfp);
+ 
+-        item_scheduled = nv_kthread_q_schedule_q_item(
+-                &nvl->open_q, &nvlfp->open_q_item);
+-
+-        if (!item_scheduled)
+-        {
+-            WARN_ON(!item_scheduled);
+-            rc = -EBUSY;
+-        }
+-
+-nonblock_end:
+-        up(&nvl->open_q_lock);
+-        UNLOCK_NV_LINUX_DEVICES();
+-    }
+-
+-    up_read(&nv_system_pm_lock);
+-failed:
+-    if (rc != 0)
+-    {
+-        if (nvlfp != NULL)
+-        {
+-            nv_free_file_private(nvlfp);
+-            NV_SET_FILE_PRIVATE(file, NULL);
+-        }
+-    }
+-
+-    return rc;
+-}
+ 
+ void nv_shutdown_adapter(nvidia_stack_t *sp,
+                          nv_state_t *nv,
+@@ -2239,782 +1620,117 @@ void nv_stop_device(nv_state_t *nv, nvidia_stack_t *sp)
+ 
+     /* Adapter is already shutdown as part of nvidia_pci_remove */
+     if (!nv->removed)
+-    {
+-        if (nv->flags & NV_FLAG_PERSISTENT_SW_STATE)
+-        {
+-            rm_disable_adapter(sp, nv);
+-        }
+-        else
+-        {
+-            nv_acpi_unregister_notifier(nvl);
+-            nv_shutdown_adapter(sp, nv, nvl);
+-        }
+-    }
+-
+-    if (!(nv->flags & NV_FLAG_PERSISTENT_SW_STATE))
+-    {
+-        nv_dev_free_stacks(nvl);
+-    }
+-
+-    if ((nv->flags & NV_FLAG_PERSISTENT_SW_STATE) &&
+-        (!persistence_mode_notice_logged) && (!os_is_vgx_hyper()))
+-    {
+-        nv_printf(NV_DBG_ERRORS, "NVRM: Persistence mode is deprecated and"
+-                  " will be removed in a future release. Please use"
+-                  " nvidia-persistenced instead.\n");
+-        persistence_mode_notice_logged  = 1;
+-    }
+-
+-    /* leave INIT flag alone so we don't reinit every time */
+-    nv->flags &= ~NV_FLAG_INITIALIZED;
+-
+-    if (!(nv->flags & NV_FLAG_PERSISTENT_SW_STATE))
+-    {
+-        rm_unref_dynamic_power(sp, nv, NV_DYNAMIC_PM_COARSE);
+-    }
+-    else
+-    {
+-        /* If in legacy persistence mode, only unref FINE refcount. */
+-        rm_unref_dynamic_power(sp, nv, NV_DYNAMIC_PM_FINE);
+-    }
+-
+-    nv_put_rsync_info();
+-}
+-
+-/*
+- * Decreases nvl->usage_count, stopping the device when it reaches 0. Assumes
+- * nvl->ldata_lock is held.
+- */
+-static void nv_close_device(nv_state_t *nv, nvidia_stack_t *sp)
+-{
+-    nv_linux_state_t *nvl = NV_GET_NVL_FROM_NV_STATE(nv);
+-
+-    if (atomic64_read(&nvl->usage_count) == 0)
+-    {
+-        nv_printf(NV_DBG_ERRORS,
+-                  "NVRM: Attempting to close unopened minor device %u!\n",
+-                  nvl->minor_num);
+-        WARN_ON(1);
+-        return;
+-    }
+-
+-    if (atomic64_dec_and_test(&nvl->usage_count))
+-    {
+-        if (!nvl->init_on_probe)
+-            nv_stop_device(nv, sp);
+-    }
+-}
+-
+-/*
+-** nvidia_close
+-**
+-** Primary driver close entry point.
+-*/
+-
+-static void
+-nvidia_close_callback(
+-   nv_linux_file_private_t *nvlfp
+-)
+-{
+-    nv_linux_state_t *nvl;
+-    nv_state_t *nv;
+-    nvidia_stack_t *sp = nvlfp->sp;
+-    NvBool bRemove = NV_FALSE;
+-
+-    nvl = nvlfp->nvptr;
+-    if (nvl == NULL)
+-    {
+-        /*
+-         * If nvlfp has no associated nvl device (meaning the open operation
+-         * failed), then there is no state outside of nvlfp to cleanup.
+-         */
+-
+-        nv_free_file_private(nvlfp);
+-        nv_kmem_cache_free_stack(sp);
+-        return;
+-    }
+-
+-    nv = NV_STATE_PTR(nvl);
+-
+-    rm_cleanup_file_private(sp, nv, &nvlfp->nvfp);
+-
+-    down(&nvl->mmap_lock);
+-    list_del(&nvlfp->entry);
+-    up(&nvl->mmap_lock);
+-
+-    down(&nvl->ldata_lock);
+-    nv_close_device(nv, sp);
+-
+-    bRemove = (!NV_IS_DEVICE_IN_SURPRISE_REMOVAL(nv)) &&
+-              (atomic64_read(&nvl->usage_count) == 0) &&
+-              rm_get_device_remove_flag(sp, nv->gpu_id);
+-
+-    nv_free_file_private(nvlfp);
+-
+-    /*
+-     * In case of surprise removal of device, we have 2 cases as below:
+-     *
+-     * 1> When nvidia_pci_remove is scheduled prior to nvidia_close.
+-     * nvidia_pci_remove will not destroy linux layer locks & nv linux state
+-     * struct but will set variable nv->removed for nvidia_close.
+-     * Once all the clients are closed, last nvidia_close will clean up linux
+-     * layer locks and nv linux state struct.
+-     *
+-     * 2> When nvidia_close is scheduled prior to nvidia_pci_remove.
+-     * This will be treated as normal working case. nvidia_close will not do
+-     * any cleanup related to linux layer locks and nv linux state struct.
+-     * nvidia_pci_remove when scheduled will do necessary cleanup.
+-     */
+-    if ((atomic64_read(&nvl->usage_count) == 0) && nv->removed)
+-    {
+-        nv_lock_destroy_locks(sp, nv);
+-        NV_KFREE(nvl, sizeof(nv_linux_state_t));
+-    }
+-    else
+-    {
+-        up(&nvl->ldata_lock);
+-
+-        if (bRemove)
+-        {
+-            pci_stop_and_remove_bus_device(nvl->pci_dev);
+-        }
+-    }
+-
+-    nv_kmem_cache_free_stack(sp);
+-}
+-
+-static void nvidia_close_deferred(void *data)
+-{
+-    nv_linux_file_private_t *nvlfp = data;
+-
+-    nv_wait_open_complete(nvlfp);
+-
+-    down_read(&nv_system_pm_lock);
+-
+-    nvidia_close_callback(nvlfp);
+-
+-    up_read(&nv_system_pm_lock);
+-}
+-
+-int
+-nvidia_close(
+-    struct inode *inode,
+-    struct file *file
+-)
+-{
+-    int rc;
+-    nv_linux_file_private_t *nvlfp = NV_GET_LINUX_FILE_PRIVATE(file);
+-
+-    nv_printf(NV_DBG_INFO,
+-              "NVRM: nvidia_close on GPU with minor number %d\n",
+-              NV_DEVICE_MINOR_NUMBER(inode));
+-
+-    if (nv_is_control_device(inode))
+-    {
+-        return nvidia_ctl_close(inode, file);
+-    }
+-
+-    NV_SET_FILE_PRIVATE(file, NULL);
+-
+-    rc = nv_wait_open_complete_interruptible(nvlfp);
+-    if (rc == 0)
+-    {
+-        rc = nv_down_read_interruptible(&nv_system_pm_lock);
+-    }
+-
+-    if (rc == 0)
+-    {
+-        nvidia_close_callback(nvlfp);
+-        up_read(&nv_system_pm_lock);
+-    }
+-    else
+-    {
+-        nv_kthread_q_item_init(&nvlfp->deferred_close_q_item,
+-                               nvidia_close_deferred,
+-                               nvlfp);
+-        rc = nv_kthread_q_schedule_q_item(&nv_deferred_close_kthread_q,
+-                                          &nvlfp->deferred_close_q_item);
+-        WARN_ON(rc == 0);
+-    }
+-
+-    return 0;
+-}
+-
+-unsigned int
+-nvidia_poll(
+-    struct file *file,
+-    poll_table  *wait
+-)
+-{
+-    unsigned int mask = 0;
+-    nv_linux_file_private_t *nvlfp = NV_GET_LINUX_FILE_PRIVATE(file);
+-    unsigned long eflags;
+-    nv_linux_state_t *nvl;
+-    nv_state_t *nv;
+-    NV_STATUS status;
+-
+-    if (!nv_is_control_device(NV_FILE_INODE(file)))
+-    {
+-        if (!nv_is_open_complete(nvlfp))
+-        {
+-            return POLLERR;
+-        }
+-    }
+-
+-    nvl = nvlfp->nvptr;
+-    if (nvl == NULL)
+-    {
+-        return POLLERR;
+-    }
+-
+-    nv = NV_STATE_PTR(nvl);
+-
+-    status = nv_check_gpu_state(nv);
+-    if (status == NV_ERR_GPU_IS_LOST)
+-    {
+-        NV_DEV_PRINTF(NV_DBG_INFO, nv, "GPU is lost, skipping nvidia_poll\n");
+-        return POLLHUP;
+-    }
+-
+-    if ((file->f_flags & O_NONBLOCK) == 0)
+-        poll_wait(file, &nvlfp->waitqueue, wait);
+-
+-    NV_SPIN_LOCK_IRQSAVE(&nvlfp->fp_lock, eflags);
+-
+-    if ((nvlfp->event_data_head != NULL) || nvlfp->dataless_event_pending)
+-    {
+-        mask = (POLLPRI | POLLIN);
+-        nvlfp->dataless_event_pending = NV_FALSE;
+-    }
+-
+-    NV_SPIN_UNLOCK_IRQRESTORE(&nvlfp->fp_lock, eflags);
+-
+-    return mask;
+-}
+-
+-#define NV_CTL_DEVICE_ONLY(nv)                 \
+-{                                              \
+-    if (((nv)->flags & NV_FLAG_CONTROL) == 0)  \
+-    {                                          \
+-        status = -EINVAL;                      \
+-        goto done;                             \
+-    }                                          \
+-}
+-
+-#define NV_ACTUAL_DEVICE_ONLY(nv)              \
+-{                                              \
+-    if (((nv)->flags & NV_FLAG_CONTROL) != 0)  \
+-    {                                          \
+-        status = -EINVAL;                      \
+-        goto done;                             \
+-    }                                          \
+-}
+-
+-/*
+- * Fills the ci array with the state of num_entries devices. Returns -EINVAL if
+- * num_entries isn't big enough to hold all available devices.
+- */
+-static int nvidia_read_card_info(nv_ioctl_card_info_t *ci, size_t num_entries)
+-{
+-    nv_state_t *nv;
+-    nv_linux_state_t *nvl;
+-    size_t i = 0;
+-    int rc = 0;
+-
+-    /* Clear each card's flags field the lazy way */
+-    memset(ci, 0, num_entries * sizeof(ci[0]));
+-
+-    LOCK_NV_LINUX_DEVICES();
+-
+-    if (num_entries < atomic_read(&num_nv_devices))
+-    {
+-        rc = -EINVAL;
+-        goto out;
+-    }
+-
+-    for (nvl = nv_linux_devices; nvl && i < num_entries; nvl = nvl->next)
+-    {
+-        nv = NV_STATE_PTR(nvl);
+-
+-        /* We do not include excluded GPUs in the list... */
+-        if ((nv->flags & NV_FLAG_EXCLUDE) != 0)
+-            continue;
+-
+-        ci[i].valid              = NV_TRUE;
+-        ci[i].pci_info.domain    = nv->pci_info.domain;
+-        ci[i].pci_info.bus       = nv->pci_info.bus;
+-        ci[i].pci_info.slot      = nv->pci_info.slot;
+-        ci[i].pci_info.vendor_id = nv->pci_info.vendor_id;
+-        ci[i].pci_info.device_id = nv->pci_info.device_id;
+-        ci[i].gpu_id             = nv->gpu_id;
+-        ci[i].interrupt_line     = nv->interrupt_line;
+-        ci[i].reg_address        = nv->regs->cpu_address;
+-        ci[i].reg_size           = nv->regs->size;
+-        ci[i].minor_number       = nvl->minor_num;
+-        if (dev_is_pci(nvl->dev))
+-        {
+-            ci[i].fb_address         = nv->fb->cpu_address;
+-            ci[i].fb_size            = nv->fb->size;
+-        }
+-        i++;
+-    }
+-
+-out:
+-    UNLOCK_NV_LINUX_DEVICES();
+-    return rc;
+-}
+-
+-static NV_STATUS nv_validate_ioctl_data(unsigned int arg_cmd, size_t arg_size)
+-{
+-    int i;
+-    NV_STATUS status;
+-    static const struct {
+-        unsigned int cmdKey;
+-        size_t paramSize;
+-        NvBool isArgumentArray;
+-    } nv_ioctls_table[] = {
+-    
+-    #define _NV_IOCTL_ENTRY(_cmd, _type, _isArgumentArray) \
+-        { .cmdKey = (_cmd & 0xFF), .paramSize = sizeof(_type), .isArgumentArray = _isArgumentArray}
+-        /*nvidia ioctls*/
+-        _NV_IOCTL_ENTRY(NV_ESC_CHECK_VERSION_STR, nv_ioctl_rm_api_version_t, NV_FALSE),
+-        _NV_IOCTL_ENTRY(NV_ESC_IOCTL_XFER_CMD, nv_ioctl_xfer_t, NV_FALSE),
+-        _NV_IOCTL_ENTRY(NV_ESC_ATTACH_GPUS_TO_FD, NvU32, NV_TRUE),
+-        _NV_IOCTL_ENTRY(NV_ESC_CARD_INFO, nv_ioctl_card_info_t, NV_TRUE),
+-        _NV_IOCTL_ENTRY(NV_ESC_QUERY_DEVICE_INTR, nv_ioctl_query_device_intr_t, NV_FALSE),
+-        _NV_IOCTL_ENTRY(NV_ESC_SYS_PARAMS, nv_ioctl_sys_params_t, NV_FALSE),
+-        _NV_IOCTL_ENTRY(NV_ESC_EXPORT_TO_DMABUF_FD, nv_ioctl_export_to_dma_buf_fd_t, NV_FALSE),
+-        _NV_IOCTL_ENTRY(NV_ESC_WAIT_OPEN_COMPLETE, nv_ioctl_wait_open_complete_t, NV_FALSE),
+-        _NV_IOCTL_ENTRY(NV_ESC_NUMA_INFO, nv_ioctl_numa_info_t, NV_FALSE),
+-        _NV_IOCTL_ENTRY(NV_ESC_SET_NUMA_STATUS, nv_ioctl_set_numa_status_t, NV_FALSE),
+-    };
+-
+-    status = rm_validate_ioctls(arg_cmd, arg_size);
+-    if (status != NV_ERR_INVALID_COMMAND) 
+-    {
+-        return status;
+-    }
+-    
+-    for (i = 0; i < NV_ARRAY_ELEMENTS(nv_ioctls_table); ++i) {
+-        if (nv_ioctls_table[i].cmdKey == arg_cmd) {
+-            const NvBool is_arg_size_valid = nv_ioctls_table[i].isArgumentArray
+-                ? (arg_size != 0 && (arg_size % nv_ioctls_table[i].paramSize) == 0)
+-                : (arg_size == nv_ioctls_table[i].paramSize);
+-
+-            if (is_arg_size_valid)
+-            {
+-                return NV_OK;
+-            }
+-
+-            nv_printf(NV_DBG_ERRORS, "NVRM: invalid %d structure size, expected %d, got %d!\n",
+-                      nv_ioctls_table[i].cmdKey, nv_ioctls_table[i].paramSize, arg_size);
+-
+-            return NV_ERR_INVALID_ARGUMENT;
+-        }
+-    }
+-    // Unknown IOCTL case. Not found in any nv, rm and RM Tables.
+-    nv_printf(NV_DBG_ERRORS, "NVRM:unknown NVRM ioctl command: 0x%x\n", arg_cmd);
+-
+-    return NV_ERR_INVALID_ARGUMENT;
+-}
+-
+-static NV_STATUS nv_validate_ioctls(unsigned int cmd)
+-{
+-    return nv_validate_ioctl_data(_IOC_NR(cmd), _IOC_SIZE(cmd));
+-}
+-
+-int
+-nvidia_ioctl(
+-    struct inode *inode,
+-    struct file *file,
+-    unsigned int cmd,
+-    unsigned long i_arg)
+-{
+-    NV_STATUS rmStatus;
+-    int status = 0;
+-    nv_linux_file_private_t *nvlfp = NV_GET_LINUX_FILE_PRIVATE(file);
+-    nv_linux_state_t *nvl;
+-    nv_state_t *nv;
+-    nvidia_stack_t *sp = NULL;
+-    nv_ioctl_xfer_t ioc_xfer;
+-    void *arg_ptr = (void *) i_arg;
+-    void *arg_copy = NULL;
+-    size_t arg_size = 0;
+-    int arg_cmd;
+-
+-    if (nv_validate_ioctls(cmd) != NV_OK)
+-    {
+-        return -EINVAL;
+-    }
+-
+-    nv_printf(NV_DBG_INFO, "NVRM: ioctl(0x%x, 0x%x, 0x%x)\n",
+-        _IOC_NR(cmd), (unsigned int) i_arg, _IOC_SIZE(cmd));
+-
+-    if (!nv_is_control_device(inode))
+-    {
+-        status = nv_wait_open_complete_interruptible(nvlfp);
+-        if (status != 0)
+-            goto done_early;
+-    }
+-
+-    arg_size = _IOC_SIZE(cmd);
+-    arg_cmd  = _IOC_NR(cmd);
+-
+-    if (arg_cmd == NV_ESC_IOCTL_XFER_CMD)
+-    {
+-        if (copy_from_user(&ioc_xfer, arg_ptr, sizeof(ioc_xfer)))
+-        {
+-            nv_printf(NV_DBG_ERRORS,
+-                    "NVRM: failed to copy in ioctl XFER data!\n");
+-            status = -EFAULT;
+-            goto done_early;
+-        }
+-
+-        arg_cmd  = ioc_xfer.cmd;
+-        arg_size = ioc_xfer.size;
+-        arg_ptr  = NvP64_VALUE(ioc_xfer.ptr);
+-
+-        if (arg_size > NV_ABSOLUTE_MAX_IOCTL_SIZE)
+-        {
+-            nv_printf(NV_DBG_ERRORS, "NVRM: invalid ioctl XFER size!\n");
+-            status = -EINVAL;
+-            goto done_early;
+-        }
+-
+-        if (nv_validate_ioctl_data(arg_cmd, arg_size) != NV_OK)
+-        {
+-            status = -EINVAL;
+-            goto done_early;
+-        }
+-    }
+-
+-    NV_KMALLOC(arg_copy, arg_size);
+-    if (arg_copy == NULL)
+-    {
+-        nv_printf(NV_DBG_ERRORS, "NVRM: failed to allocate ioctl memory\n");
+-        status = -ENOMEM;
+-        goto done_early;
+-    }
+-
+-    if (copy_from_user(arg_copy, arg_ptr, arg_size))
+-    {
+-        nv_printf(NV_DBG_ERRORS, "NVRM: failed to copy in ioctl data!\n");
+-        status = -EFAULT;
+-        goto done_early;
+-    }
+-
+-    /*
+-     * Handle NV_ESC_WAIT_OPEN_COMPLETE early as it is allowed to work
+-     * with or without nvl.
+-     */
+-    if (arg_cmd == NV_ESC_WAIT_OPEN_COMPLETE)
+-    {
+-        nv_ioctl_wait_open_complete_t *params = arg_copy;
+-
+-        params->rc = nvlfp->open_rc;
+-        params->adapterStatus = nvlfp->adapter_status;
+-        goto done_early;
+-    }
+-
+-    nvl = nvlfp->nvptr;
+-    if (nvl == NULL)
+-    {
+-        status = -EIO;
+-        goto done_early;
+-    }
+-
+-    nv = NV_STATE_PTR(nvl);
+-
+-    status = nv_down_read_interruptible(&nv_system_pm_lock);
+-    if (status < 0)
+-    {
+-        goto done_early;
+-    }
+-
+-    status = nv_kmem_cache_alloc_stack(&sp);
+-    if (status != 0)
+-    {
+-        nv_printf(NV_DBG_ERRORS, "NVRM: Unable to allocate altstack for ioctl\n");
+-        goto done_pm_unlock;
+-    }
+-
+-    rmStatus = nv_check_gpu_state(nv);
+-    if (rmStatus == NV_ERR_GPU_IS_LOST)
+-    {
+-        nv_printf(NV_DBG_INFO, "NVRM: GPU is lost, skipping nvidia_ioctl\n");
+-        status = -EINVAL;
+-        goto done;
+-    }
+-
+-    switch (arg_cmd)
+-    {
+-        case NV_ESC_QUERY_DEVICE_INTR:
+-        {
+-            nv_ioctl_query_device_intr_t *query_intr = arg_copy;
+-
+-            NV_ACTUAL_DEVICE_ONLY(nv);
+-
+-            if (!nv->regs->map)
+-            {
+-                status = -EINVAL;
+-                goto done;
+-            }
+-
+-            query_intr->intrStatus =
+-                *(nv->regs->map + (NV_RM_DEVICE_INTR_ADDRESS >> 2));
+-            query_intr->status = NV_OK;
+-            break;
+-        }
+-
+-        /* pass out info about the card */
+-        case NV_ESC_CARD_INFO:
+-        {
+-            size_t num_arg_devices = arg_size / sizeof(nv_ioctl_card_info_t);
+-
+-            NV_CTL_DEVICE_ONLY(nv);
+-
+-            status = nvidia_read_card_info(arg_copy, num_arg_devices);
+-            break;
+-        }
+-
+-        case NV_ESC_ATTACH_GPUS_TO_FD:
+-        {
+-            size_t num_arg_gpus = arg_size / sizeof(NvU32);
+-            size_t i;
+-
+-            NV_CTL_DEVICE_ONLY(nv);
+-
+-            if (num_arg_gpus == 0)
+-            {
+-                status = -EINVAL;
+-                goto done;
+-            }
+-
+-            /* atomically check and alloc attached_gpus */
+-            down(&nvl->ldata_lock);
+-
+-            if (nvlfp->num_attached_gpus != 0)
+-            {
+-                up(&nvl->ldata_lock);
+-                status = -EINVAL;
+-                goto done;
+-            }
+-
+-            NV_KMALLOC(nvlfp->attached_gpus, arg_size);
+-            if (nvlfp->attached_gpus == NULL)
+-            {
+-                up(&nvl->ldata_lock);
+-                status = -ENOMEM;
+-                goto done;
+-            }
+-            memcpy(nvlfp->attached_gpus, arg_copy, arg_size);
+-            nvlfp->num_attached_gpus = num_arg_gpus;
+-
+-            up(&nvl->ldata_lock);
+-
+-            for (i = 0; i < nvlfp->num_attached_gpus; i++)
+-            {
+-                if (nvlfp->attached_gpus[i] == 0)
+-                {
+-                    continue;
+-                }
+-
+-                if (nvidia_dev_get(nvlfp->attached_gpus[i], sp, NV_FALSE /* reset_aware */))
+-                {
+-                    while (i--)
+-                    {
+-                        if (nvlfp->attached_gpus[i] != 0)
+-                            nvidia_dev_put(nvlfp->attached_gpus[i], sp, NV_FALSE /* reset_aware */);
+-                    }
+-
+-                    /* atomically free attached_gpus */
+-                    down(&nvl->ldata_lock);
+-
+-                    NV_KFREE(nvlfp->attached_gpus, arg_size);
+-                    nvlfp->num_attached_gpus = 0;
+-
+-                    up(&nvl->ldata_lock);
+-
+-                    status = -EINVAL;
+-                    break;
+-                }
+-            }
+-
+-            break;
++    {
++        if (nv->flags & NV_FLAG_PERSISTENT_SW_STATE)
++        {
++            rm_disable_adapter(sp, nv);
+         }
+-
+-        case NV_ESC_CHECK_VERSION_STR:
++        else
+         {
+-            NV_CTL_DEVICE_ONLY(nv);
+-
+-            rmStatus = rm_perform_version_check(sp, arg_copy, arg_size);
+-            status = ((rmStatus == NV_OK) ? 0 : -EINVAL);
+-            break;
++            nv_acpi_unregister_notifier(nvl);
++            nv_shutdown_adapter(sp, nv, nvl);
+         }
++    }
+ 
+-        case NV_ESC_SYS_PARAMS:
+-        {
+-            nv_ioctl_sys_params_t *api = arg_copy;
++    if (!(nv->flags & NV_FLAG_PERSISTENT_SW_STATE))
++    {
++        nv_dev_free_stacks(nvl);
++    }
+ 
+-            NV_CTL_DEVICE_ONLY(nv);
++    if ((nv->flags & NV_FLAG_PERSISTENT_SW_STATE) &&
++        (!persistence_mode_notice_logged) && (!os_is_vgx_hyper()))
++    {
++        nv_printf(NV_DBG_ERRORS, "NVRM: Persistence mode is deprecated and"
++                  " will be removed in a future release. Please use"
++                  " nvidia-persistenced instead.\n");
++        persistence_mode_notice_logged  = 1;
++    }
+ 
+-            /* numa_memblock_size should only be set once */
+-            if (nvl->numa_memblock_size == 0)
+-            {
+-                nvl->numa_memblock_size = api->memblock_size;
+-            }
+-            else
+-            {
+-                status = (nvl->numa_memblock_size == api->memblock_size) ?
+-                    0 : -EBUSY;
+-                goto done;
+-            }
+-            break;
+-        }
++    /* leave INIT flag alone so we don't reinit every time */
++    nv->flags &= ~NV_FLAG_INITIALIZED;
+ 
+-        case NV_ESC_NUMA_INFO:
+-        {
+-            nv_ioctl_numa_info_t *api = arg_copy;
+-            rmStatus = NV_OK;
++    if (!(nv->flags & NV_FLAG_PERSISTENT_SW_STATE))
++    {
++        rm_unref_dynamic_power(sp, nv, NV_DYNAMIC_PM_COARSE);
++    }
++    else
++    {
++        /* If in legacy persistence mode, only unref FINE refcount. */
++        rm_unref_dynamic_power(sp, nv, NV_DYNAMIC_PM_FINE);
++    }
+ 
+-            NV_ACTUAL_DEVICE_ONLY(nv);
++    nv_put_rsync_info();
++}
+ 
+-            rmStatus = rm_get_gpu_numa_info(sp, nv, api);
+-            if (rmStatus != NV_OK)
+-            {
+-                status = -EBUSY;
+-                goto done;
+-            }
++/*
++ * Decreases nvl->usage_count, stopping the device when it reaches 0. Assumes
++ * nvl->ldata_lock is held.
++ */
++static void nv_close_device(nv_state_t *nv, nvidia_stack_t *sp)
++{
++    nv_linux_state_t *nvl = NV_GET_NVL_FROM_NV_STATE(nv);
+ 
+-            api->status = nv_get_numa_status(nvl);
+-            api->use_auto_online = nv_platform_use_auto_online(nvl);
+-            api->memblock_size = nv_ctl_device.numa_memblock_size;
+-            break;
+-        }
++    if (atomic64_read(&nvl->usage_count) == 0)
++    {
++        nv_printf(NV_DBG_ERRORS,
++                  "NVRM: Attempting to close unopened minor device %u!\n",
++                  nvl->minor_num);
++        WARN_ON(1);
++        return;
++    }
+ 
+-        case NV_ESC_SET_NUMA_STATUS:
+-        {
+-            nv_ioctl_set_numa_status_t *api = arg_copy;
+-            rmStatus = NV_OK;
++    if (atomic64_dec_and_test(&nvl->usage_count))
++    {
++        if (!nvl->init_on_probe)
++            nv_stop_device(nv, sp);
++    }
++}
+ 
+-            if (!NV_IS_SUSER())
+-            {
+-                status = -EACCES;
+-                goto done;
+-            }
++/*
++** nvidia_close
++**
++** Primary driver close entry point.
++*/
+ 
+-            NV_ACTUAL_DEVICE_ONLY(nv);
+ 
+-            /*
+-             * The nv_linux_state_t for the device needs to be locked
+-             * in order to prevent additional open()/close() calls from
+-             * manipulating the usage count for the device while we
+-             * determine if NUMA state can be changed.
+-             */
+-            down(&nvl->ldata_lock);
+ 
+-            if (nv_get_numa_status(nvl) != api->status)
+-            {
+-                if (api->status == NV_IOCTL_NUMA_STATUS_OFFLINE_IN_PROGRESS)
+-                {
+-                    /*
+-                     * Only the current client should have an open file
+-                     * descriptor for the device, to allow safe offlining.
+-                     */
+-                    if (atomic64_read(&nvl->usage_count) > 1)
+-                    {
+-                        status = -EBUSY;
+-                        goto unlock;
+-                    }
+-                    else
+-                    {
+-                        /*
+-                         * If this call fails, it indicates that RM
+-                         * is not ready to offline memory, and we should keep
+-                         * the current NUMA status of ONLINE.
+-                         */
+-                        rmStatus = rm_gpu_numa_offline(sp, nv);
+-                        if (rmStatus != NV_OK)
+-                        {
+-                            status = -EBUSY;
+-                            goto unlock;
+-                        }
+-                    }
+-                }
+ 
+-                status = nv_set_numa_status(nvl, api->status);
+-                if (status < 0)
+-                {
+-                    if (api->status == NV_IOCTL_NUMA_STATUS_OFFLINE_IN_PROGRESS)
+-                        (void) rm_gpu_numa_online(sp, nv);
+-                    goto unlock;
+-                }
+ 
+-                if (api->status == NV_IOCTL_NUMA_STATUS_ONLINE)
+-                {
+-                    rmStatus = rm_gpu_numa_online(sp, nv);
+-                    if (rmStatus != NV_OK)
+-                    {
+-                        status = -EBUSY;
+-                        goto unlock;
+-                    }
+-                }
+-            }
+ 
+-unlock:
+-            up(&nvl->ldata_lock);
+ 
+-            break;
+-        }
+ 
+-        case NV_ESC_EXPORT_TO_DMABUF_FD:
+-        {
+-            nv_ioctl_export_to_dma_buf_fd_t *params = arg_copy;
+ 
+-            NV_ACTUAL_DEVICE_ONLY(nv);
++#define NV_CTL_DEVICE_ONLY(nv)                 \
++{                                              \
++    if (((nv)->flags & NV_FLAG_CONTROL) == 0)  \
++    {                                          \
++        status = -EINVAL;                      \
++        goto done;                             \
++    }                                          \
++}
++
++#define NV_ACTUAL_DEVICE_ONLY(nv)              \
++{                                              \
++    if (((nv)->flags & NV_FLAG_CONTROL) != 0)  \
++    {                                          \
++        status = -EINVAL;                      \
++        goto done;                             \
++    }                                          \
++}
++
++/*
++ * Fills the ci array with the state of num_entries devices. Returns -EINVAL if
++ * num_entries isn't big enough to hold all available devices.
++ */
++
+ 
+-            params->status = nv_dma_buf_export(nv, params);
+ 
+-            break;
+-        }
+ 
+-        default:
+-            rmStatus = rm_ioctl(sp, nv, &nvlfp->nvfp, arg_cmd, arg_copy, arg_size);
+-            status = ((rmStatus == NV_OK) ? 0 : -EINVAL);
+-            break;
+-    }
+ 
+-done:
+-    nv_kmem_cache_free_stack(sp);
+ 
+-done_pm_unlock:
+-    up_read(&nv_system_pm_lock);
+ 
+-done_early:
+-    if (arg_copy != NULL)
+-    {
+-        if (status != -EFAULT)
+-        {
+-            if (copy_to_user(arg_ptr, arg_copy, arg_size))
+-            {
+-                nv_printf(NV_DBG_ERRORS, "NVRM: failed to copy out ioctl data\n");
+-                status = -EFAULT;
+-            }
+-        }
+-        NV_KFREE(arg_copy, arg_size);
+-    }
+ 
+-    return status;
+-}
+ 
+-long nvidia_unlocked_ioctl(
+-    struct file *file,
+-    unsigned int cmd,
+-    unsigned long i_arg
+-)
+-{
+-    return nvidia_ioctl(NV_FILE_INODE(file), file, cmd, i_arg);
+-}
+ 
+ irqreturn_t
+ nvidia_isr_msix(
+@@ -3287,112 +2003,13 @@ nvidia_rc_timer_callback(
+ **
+ ** nv control driver open entry point.  Sessions are created here.
+ */
+-static int
+-nvidia_ctl_open(
+-    struct inode *inode,
+-    struct file *file
+-)
+-{
+-    nv_linux_state_t *nvl = &nv_ctl_device;
+-    nv_state_t *nv = NV_STATE_PTR(nvl);
+-    nv_linux_file_private_t *nvlfp = NV_GET_LINUX_FILE_PRIVATE(file);
+-
+-    nv_printf(NV_DBG_INFO, "NVRM: nvidia_ctl_open\n");
+-
+-    down(&nvl->ldata_lock);
+-
+-    /* save the nv away in file->private_data */
+-    nvlfp->nvptr = nvl;
+ 
+-    if (atomic64_read(&nvl->usage_count) == 0)
+-    {
+-        nv->flags |= (NV_FLAG_INITIALIZED | NV_FLAG_CONTROL);
+-    }
+-
+-    atomic64_inc(&nvl->usage_count);
+-    up(&nvl->ldata_lock);
+-
+-    return 0;
+-}
+ 
+ 
+ /*
+ ** nvidia_ctl_close
+ */
+-static int
+-nvidia_ctl_close(
+-    struct inode *inode,
+-    struct file *file
+-)
+-{
+-    nv_alloc_t *at, *next;
+-    nv_linux_state_t *nvl = NV_GET_NVL_FROM_FILEP(file);
+-    nv_state_t *nv = NV_STATE_PTR(nvl);
+-    nv_linux_file_private_t *nvlfp = NV_GET_LINUX_FILE_PRIVATE(file);
+-    nvidia_stack_t *sp = nvlfp->sp;
+-
+-    nv_printf(NV_DBG_INFO, "NVRM: nvidia_ctl_close\n");
+-
+-    down(&nvl->ldata_lock);
+-    if (atomic64_dec_and_test(&nvl->usage_count))
+-    {
+-        nv->flags &= ~NV_FLAG_INITIALIZED;
+-    }
+-    up(&nvl->ldata_lock);
+-
+-    rm_cleanup_file_private(sp, nv, &nvlfp->nvfp);
+-
+-    // Populate free list from file nodes
+-    {
+-        nv_alloc_mapping_list_node_t *pNode = nvlfp->file_mapping_list;
+-        while (pNode != NULL)
+-        {
+-            if (pNode->context.alloc != NULL)
+-            {
+-                nv_alloc_t *at = pNode->context.alloc;
+-                nv_alloc_release(nvlfp, at);
+-            }
+-            pNode = pNode->pNext;
+-        }
+-    }
+-
+-    if (nvlfp->free_list != NULL)
+-    {
+-        at = nvlfp->free_list;
+-        while (at != NULL)
+-        {
+-            next = at->next;
+-            if (at->pid == os_get_current_process())
+-                NV_PRINT_AT(NV_DBG_MEMINFO, at);
+-            nv_free_pages(nv, at->num_pages,
+-                          at->flags.contig,
+-                          at->cache_type,
+-                          (void *)at);
+-            at = next;
+-        }
+-    }
+-
+-    if (nvlfp->num_attached_gpus != 0)
+-    {
+-        size_t i;
+-
+-        for (i = 0; i < nvlfp->num_attached_gpus; i++)
+-        {
+-            if (nvlfp->attached_gpus[i] != 0)
+-                nvidia_dev_put(nvlfp->attached_gpus[i], sp, NV_FALSE /* reset_aware */);
+-        }
+-
+-        NV_KFREE(nvlfp->attached_gpus, sizeof(NvU32) * nvlfp->num_attached_gpus);
+-        nvlfp->num_attached_gpus = 0;
+-    }
+ 
+-    nv_free_file_private(nvlfp);
+-    NV_SET_FILE_PRIVATE(file, NULL);
+-
+-    nv_kmem_cache_free_stack(sp);
+-
+-    return 0;
+-}
+ 
+ 
+ void NV_API_CALL
+@@ -4312,60 +2929,6 @@ nv_file_private_t* NV_API_CALL nv_get_file_private(
+     void **os_private
+ )
+ {
+-    struct file *filp = NULL;
+-    nv_linux_file_private_t *nvlfp = NULL;
+-    dev_t rdev = 0;
+-
+-    filp = fget(fd);
+-
+-    if (filp == NULL || !NV_FILE_INODE(filp))
+-    {
+-        goto fail;
+-    }
+-
+-    rdev = (NV_FILE_INODE(filp))->i_rdev;
+-
+-    if (MAJOR(rdev) != NV_MAJOR_DEVICE_NUMBER)
+-    {
+-        goto fail;
+-    }
+-
+-    if (ctl)
+-    {
+-        if (MINOR(rdev) != NV_MINOR_DEVICE_NUMBER_CONTROL_DEVICE)
+-            goto fail;
+-    }
+-    else
+-    {
+-        NvBool found = NV_FALSE;
+-        int i;
+-
+-        for (i = 0; i <= NV_MINOR_DEVICE_NUMBER_REGULAR_MAX; i++)
+-        {
+-            if (test_bit(i, nv_linux_minor_bitmap) && (MINOR(rdev) == i))
+-            {
+-                found = NV_TRUE;
+-                break;
+-            }
+-        }
+-
+-        if (!found)
+-            goto fail;
+-    }
+-
+-    nvlfp = NV_GET_LINUX_FILE_PRIVATE(filp);
+-
+-    *os_private = filp;
+-
+-    return &nvlfp->nvfp;
+-
+-fail:
+-
+-    if (filp != NULL)
+-    {
+-        fput(filp);
+-    }
+-
+     return NULL;
+ }
+ 
+@@ -4373,8 +2936,7 @@ void NV_API_CALL nv_put_file_private(
+     void *os_private
+ )
+ {
+-    struct file *filp = os_private;
+-    fput(filp);
++
+ }
+ 
+ int NV_API_CALL nv_get_event(
+@@ -4383,42 +2945,7 @@ int NV_API_CALL nv_get_event(
+     NvU32              *pending
+ )
+ {
+-    nv_linux_file_private_t *nvlfp = nv_get_nvlfp_from_nvfp(nvfp);
+-    nvidia_event_t *nvet;
+-    unsigned long eflags;
+-
+-    //
+-    // Note that the head read/write is not atomic when done outside of the
+-    // spinlock, so this might not be a valid pointer at all. But if we read
+-    // NULL here that means that the value indeed was NULL and we can bail
+-    // early since there's no events. Otherwise, we have to do a proper read
+-    // under a spinlock.
+-    //
+-    if (nvlfp->event_data_head == NULL)
+-        return NV_ERR_GENERIC;
+-
+-    NV_SPIN_LOCK_IRQSAVE(&nvlfp->fp_lock, eflags);
+-
+-    nvet = nvlfp->event_data_head;
+-    if (nvet == NULL)
+-    {
+-        NV_SPIN_UNLOCK_IRQRESTORE(&nvlfp->fp_lock, eflags);
+-        return NV_ERR_GENERIC;
+-    }
+-
+-    *event = nvet->event;
+-
+-    if (nvlfp->event_data_tail == nvet)
+-        nvlfp->event_data_tail = NULL;
+-    nvlfp->event_data_head = nvet->next;
+-
+-    *pending = (nvlfp->event_data_head != NULL);
+-
+-    NV_SPIN_UNLOCK_IRQRESTORE(&nvlfp->fp_lock, eflags);
+-
+-    NV_KFREE(nvet, sizeof(nvidia_event_t));
+-
+-    return NV_OK;
++    return NV_ERR_NOT_SUPPORTED;
+ }
+ 
+ int NV_API_CALL nv_start_rc_timer(
+@@ -5895,13 +4422,7 @@ NvU32 NV_API_CALL nv_get_dev_minor(nv_state_t *nv)
+ 
+ NV_STATUS NV_API_CALL nv_acquire_fabric_mgmt_cap(int fd, int *duped_fd)
+ {
+-    *duped_fd = nvlink_cap_acquire(fd, NVLINK_CAP_FABRIC_MANAGEMENT);
+-    if (*duped_fd < 0)
+-    {
+-        return NV_ERR_INSUFFICIENT_PERMISSIONS;
+-    }
+-
+-    return NV_OK;
++    return NV_ERR_NOT_SUPPORTED;
+ }
+ 
+ /*
+@@ -6060,35 +4581,16 @@ void NV_API_CALL nv_audio_dynamic_power(
+ #endif
+ }
+ 
+-static int nv_match_dev_state(const void *data, struct file *filp, unsigned fd)
+-{
+-    nv_linux_state_t *nvl = NULL;
+-
+-    if (filp == NULL ||
+-        filp->f_op != &nvidia_fops ||
+-        filp->private_data == NULL)
+-        return 0;
+-
+-    nvl = NV_GET_NVL_FROM_FILEP(filp);
+-    if (nvl == NULL)
+-        return 0;
+ 
+-    return (data == nvl);
+-}
+ 
+ NvBool NV_API_CALL nv_match_gpu_os_info(nv_state_t *nv, void *os_info)
+ {
+-    nv_linux_state_t *nvl = NV_GET_NVL_FROM_NV_STATE(nv);
+-
+-    return nv_match_dev_state(nvl, os_info, -1);
++    return NV_FALSE;
+ }
+ 
+ NvBool NV_API_CALL nv_is_gpu_accessible(nv_state_t *nv)
+ {
+-    struct files_struct *files = current->files;
+-    nv_linux_state_t *nvl = NV_GET_NVL_FROM_NV_STATE(nv);
+-
+-    return !!iterate_fd(files, 0, nv_match_dev_state, nvl);
++    return NV_TRUE; /* Single trusted kernel owner; no fd identity. */
+ }
+ 
+ NvBool NV_API_CALL nv_platform_supports_s0ix(void)
+@@ -6732,4 +5234,4 @@ void NV_API_CALL nv_trigger_gpu_flr(nv_state_t *nv)
+ }
+ 
+ module_init(nvidia_init_module);
+-module_exit(nvidia_exit_module);
++
+diff --git a/kernel-open/nvidia/nvidia-sources.Kbuild b/kernel-open/nvidia/nvidia-sources.Kbuild
+index 4fcf012..d6af6e9 100644
+--- a/kernel-open/nvidia/nvidia-sources.Kbuild
++++ b/kernel-open/nvidia/nvidia-sources.Kbuild
+@@ -17,9 +17,7 @@ NVIDIA_SOURCES += nvidia/nv-acpi.c
+ NVIDIA_SOURCES += nvidia/nv-cray.c
+ NVIDIA_SOURCES += nvidia/nv-dma.c
+ NVIDIA_SOURCES += nvidia/nv-i2c.c
+-NVIDIA_SOURCES += nvidia/nv-mmap.c
+ NVIDIA_SOURCES += nvidia/nv-p2p.c
+-NVIDIA_SOURCES += nvidia/nv-procfs.c
+ NVIDIA_SOURCES += nvidia/nv-usermap.c
+ NVIDIA_SOURCES += nvidia/nv-vm.c
+ NVIDIA_SOURCES += nvidia/nv-vtophys.c
+@@ -36,10 +34,9 @@ NVIDIA_SOURCES += nvidia/nv-report-err.c
+ NVIDIA_SOURCES += nvidia/nv-rsync.c
+ NVIDIA_SOURCES += nvidia/nv-msi.c
+ NVIDIA_SOURCES += nvidia/nv-caps.c
+-NVIDIA_SOURCES += nvidia/nv-caps-imex.c
+ NVIDIA_SOURCES += nvidia/nv-clk.c
+ NVIDIA_SOURCES += nvidia/nv-host1x.c
+-NVIDIA_SOURCES += nvidia/nv_uvm_interface.c
++
+ NVIDIA_SOURCES += nvidia/libspdm_aead.c
+ NVIDIA_SOURCES += nvidia/libspdm_ecc.c
+ NVIDIA_SOURCES += nvidia/libspdm_hkdf.c
+@@ -55,7 +52,9 @@ NVIDIA_SOURCES += nvidia/libspdm_ec.c
+ NVIDIA_SOURCES += nvidia/libspdm_x509.c
+ NVIDIA_SOURCES += nvidia/libspdm_rsa_ext.c
+ NVIDIA_SOURCES += nvidia/nvlink_linux.c
+-NVIDIA_SOURCES += nvidia/nvlink_caps.c
++
++
++
++
++
+ NVIDIA_SOURCES += nvidia/linux_nvswitch.c
+-NVIDIA_SOURCES += nvidia/procfs_nvswitch.c
+-NVIDIA_SOURCES += nvidia/i2c_nvswitch.c
+diff --git a/kernel-open/nvidia/nvidia.Kbuild b/kernel-open/nvidia/nvidia.Kbuild
+index bfef671..0978c62 100644
+--- a/kernel-open/nvidia/nvidia.Kbuild
++++ b/kernel-open/nvidia/nvidia.Kbuild
+@@ -7,6 +7,10 @@
+ #
+ 
+ include $(src)/nvidia/nvidia-sources.Kbuild
++ifeq ($(CONFIG_MODELOS_NVIDIA),y)
++ NVIDIA_SOURCES += nvidia/modelos-submit.c
++endif
++
+ NVIDIA_OBJECTS = $(patsubst %.c,%.o,$(NVIDIA_SOURCES))
+ 
+ obj-m += nvidia.o
+@@ -53,6 +57,7 @@ nvidia-y += $(NVIDIA_BINARY_OBJECT_O)
+ #
+ 
+ NVIDIA_CFLAGS += -I$(src)/nvidia
++NVIDIA_CFLAGS += -I$(realpath $(src)/../src/common/sdk/nvidia/inc)
+ NVIDIA_CFLAGS += -DNVIDIA_UNDEF_LEGACY_BIT_MACROS
+ NVIDIA_CFLAGS += -DLIBSPDM_CONFIG=\"nvspdm_rmconfig.h\"
+ 
+diff --git a/kernel-open/nvidia/nvlink_linux.c b/kernel-open/nvidia/nvlink_linux.c
+index ade72e4..3b27cc0 100644
+--- a/kernel-open/nvidia/nvlink_linux.c
++++ b/kernel-open/nvidia/nvlink_linux.c
+@@ -29,386 +29,25 @@
+ #include "nvlink_export.h"
+ #include "nvlink_proto.h"
+ #include "nv-linux.h"
+-#include "nv-procfs.h"
++
+ #include "nv-time.h"
+-#include "nvlink_caps.h"
++
+ 
+ #include <linux/module.h>
+-#include <linux/major.h>
+-#include <linux/cdev.h>
++
++
+ #include <linux/device.h>
+ #include <linux/string.h>
+ #include <linux/mutex.h>
+ 
+ #define MAX_ERROR_STRING           512
+ 
+-typedef struct nvlink_file_private
+-{
+-    struct
+-    {
+-        /* A duped file descriptor for fabric_mgmt capability */
+-        int fabric_mgmt;
+-    } capability_fds;
+-} nvlink_file_private_t;
+-
+-#define NVLINK_SET_FILE_PRIVATE(filp, data) ((filp)->private_data = (data))
+-#define NVLINK_GET_FILE_PRIVATE(filp) ((nvlink_file_private_t *)(filp)->private_data)
+-
+-typedef struct
+-{
+-    struct mutex    lock;
+-    NvBool          initialized;
+-    struct cdev     cdev;
+-    dev_t           devno;
+-    int             opened;
+-    int             major_devnum;
+-} _nvlink_drvctx;
+-
+-
+-// nvlink driver local state
+-static _nvlink_drvctx nvlink_drvctx;
+-
+-#if defined(CONFIG_PROC_FS)
+-#define NV_DEFINE_SINGLE_NVLINK_PROCFS_FILE(name) \
+-    NV_DEFINE_SINGLE_PROCFS_FILE_READ_ONLY(name, nv_system_pm_lock)
+-#endif
+-
+-#define NVLINK_PROCFS_DIR "driver/nvidia-nvlink"
+-
+-static struct proc_dir_entry *nvlink_procfs_dir = NULL;
+-
+-#if defined(CONFIG_PROC_FS)
+-    static int nvlink_is_procfs_available = 1;
+-#else
+-    static int nvlink_is_procfs_available = 0;
+-#endif
+-
+-static struct proc_dir_entry *nvlink_permissions = NULL;
+-
+-static int nv_procfs_read_permissions(struct seq_file *s, void *v)
+-{
+-    // Restrict device node permissions - 0666.
+-    seq_printf(s, "%s: %u\n", "DeviceFileMode", 438);
+-
+-    return 0;
+-}
+-
+-NV_DEFINE_SINGLE_NVLINK_PROCFS_FILE(permissions);
+-
+-static void nvlink_permissions_exit(void)
+-{
+-    if (!nvlink_permissions)
+-    {
+-        return;
+-    }
+-
+-    proc_remove(nvlink_permissions);
+-    nvlink_permissions = NULL;
+-}
+-
+-static int nvlink_permissions_init(void)
+-{
+-    if (!nvlink_procfs_dir)
+-    {
+-        return -EACCES;
+-    }
+-
+-    nvlink_permissions = NV_CREATE_PROC_FILE("permissions",
+-                                             nvlink_procfs_dir,
+-                                             permissions,
+-                                             NULL);
+-    if (!nvlink_permissions)
+-    {
+-        return -EACCES;
+-    }
+-
+-    return 0;
+-}
+-
+-static void nvlink_procfs_exit(void)
+-{
+-    nvlink_permissions_exit();
+-
+-    if (!nvlink_procfs_dir)
+-    {
+-        return;
+-    }
+-
+-    proc_remove(nvlink_procfs_dir);
+-    nvlink_procfs_dir = NULL;
+-}
+-
+-static int nvlink_procfs_init(void)
+-{
+-    int rc = 0;
+-
+-    if (!nvlink_is_procfs_available)
+-    {
+-        return -EACCES;
+-    }
+-
+-    nvlink_procfs_dir = NV_CREATE_PROC_DIR(NVLINK_PROCFS_DIR, NULL);
+-    if (!nvlink_procfs_dir)
+-    {
+-        return -EACCES;
+-    }
+-
+-    rc = nvlink_permissions_init();
+-    if (rc < 0)
+-    {
+-        goto cleanup;
+-    }
+-
+-    return 0;
+-
+-cleanup:
+-
+-    nvlink_procfs_exit();
+-
+-    return rc;
+-}
+-
+-static int nvlink_fops_open(struct inode *inode, struct file *filp)
+-{
+-    int rc = 0;
+-    nvlink_file_private_t *private = NULL;
+-
+-    nvlink_print(NVLINK_DBG_INFO, "nvlink driver open\n");
+-
+-    mutex_lock(&nvlink_drvctx.lock);
+-
+-    // nvlink lib driver is currently exclusive open.
+-    if (nvlink_drvctx.opened)
+-    {
+-        rc = -EBUSY;
+-        goto open_error;
+-    }
+-
+-    private = (nvlink_file_private_t *)nvlink_malloc(sizeof(*private));
+-    if (private == NULL)
+-    {
+-        rc = -ENOMEM;
+-        goto open_error;
+-    }
+-
+-    private->capability_fds.fabric_mgmt = -1;
+-    NVLINK_SET_FILE_PRIVATE(filp, private);
+-
+-    // mark our state as opened
+-    nvlink_drvctx.opened = NV_TRUE;
+-
+-open_error:
+-    mutex_unlock(&nvlink_drvctx.lock);
+-    return rc;
+-}
+-
+-static int nvlink_fops_release(struct inode *inode, struct file *filp)
+-{
+-    nvlink_file_private_t *private = NVLINK_GET_FILE_PRIVATE(filp);
+-
+-    nvlink_print(NVLINK_DBG_INFO, "nvlink driver close\n");
+-
+-    if (private == NULL)
+-        return -ENOMEM;
+-
+-    mutex_lock(&nvlink_drvctx.lock);
+-
+-    if (private->capability_fds.fabric_mgmt > 0)
+-    {
+-        nvlink_cap_release(private->capability_fds.fabric_mgmt);
+-        private->capability_fds.fabric_mgmt = -1;
+-    }
+-
+-    nvlink_free(filp->private_data);
+-    NVLINK_SET_FILE_PRIVATE(filp, NULL);
+-
+-    // mark the device as not opened
+-    nvlink_drvctx.opened = NV_FALSE;
+-
+-    mutex_unlock(&nvlink_drvctx.lock);
+-
+-    return 0;
+-}
+-
+-static int nvlink_fops_ioctl(struct inode *inode,
+-                             struct file *filp,
+-                             unsigned int cmd,
+-                             unsigned long arg)
+-{
+-    nvlink_ioctrl_params ctrl_params = {0};
+-    int param_size = _IOC_SIZE(cmd);
+-    void *param_buf = NULL;
+-    NvlStatus ret_val = 0;
+-    int rc = 0;
+-
+-    // no buffer for simple _IO types
+-    if (param_size)
+-    {
+-        // allocate a buffer to hold user input
+-        param_buf = kzalloc(param_size, GFP_KERNEL);
+-        if (NULL == param_buf) 
+-        {
+-            rc = -ENOMEM;
+-            goto nvlink_ioctl_fail;
+-        }
+-
+-        // copy user input to kernel buffers. Simple _IOR() ioctls can skip this step.
+-        if (_IOC_DIR(cmd) & _IOC_WRITE)
+-        {
+-            // copy user input to local buffer
+-            if (copy_from_user(param_buf, (const void *)arg, param_size))
+-            {
+-                rc = -EFAULT;
+-                goto nvlink_ioctl_fail;
+-            }
+-        }
+-    }
+-
+-    ctrl_params.osPrivate = filp->private_data;
+-    ctrl_params.cmd = _IOC_NR(cmd);
+-    ctrl_params.buf = param_buf;
+-    ctrl_params.size = param_size;
+-
+-    ret_val = nvlink_lib_ioctl_ctrl(&ctrl_params);
+-    if (NVL_SUCCESS != ret_val)
+-    {
+-        rc = -EINVAL;
+-        goto nvlink_ioctl_fail;
+-    }
+-
+-    //  no copy for write-only ioctl
+-    if ((param_size) && (_IOC_DIR(cmd) & _IOC_READ))
+-    {
+-        if (copy_to_user((void *)arg, ctrl_params.buf, ctrl_params.size))
+-        {
+-            rc = -EFAULT;
+-            goto nvlink_ioctl_fail;
+-        }
+-    }
+-
+-nvlink_ioctl_fail:
+-    if (param_buf) 
+-    {
+-        kfree(param_buf);
+-    }
+-    return rc;
+-}
+-
+-#define NV_FILE_INODE(file) (file)->f_inode
+-
+-static long nvlink_fops_unlocked_ioctl(struct file *file,
+-                                       unsigned int cmd,
+-                                       unsigned long arg)
+-{
+-    return nvlink_fops_ioctl(NV_FILE_INODE(file), file, cmd, arg);
+-}
+-
+-
+-static const struct file_operations nvlink_fops = {
+-    .owner           = THIS_MODULE,
+-    .open            = nvlink_fops_open,
+-    .release         = nvlink_fops_release,
+-    .unlocked_ioctl  = nvlink_fops_unlocked_ioctl,
+-};
+-
++/* Kernel NVLink library support, without a device, fd or procfs layer. */
+ int __init nvlink_core_init(void)
+ {
+-    NvlStatus ret_val;
+-    int rc;
+-
+-    if (NV_TRUE == nvlink_drvctx.initialized)
+-    {
+-        nvlink_print(NVLINK_DBG_ERRORS, "nvlink core interface already initialized\n");
+-        return -EBUSY;
+-    }
+-
+-    mutex_init(&nvlink_drvctx.lock);
+-
+-    ret_val = nvlink_lib_initialize();
+-    if (NVL_SUCCESS != ret_val)
+-    {
+-        nvlink_print(NVLINK_DBG_ERRORS,  "Failed to initialize driver : %d\n", ret_val);
+-        rc = -ENODEV;
+-        goto nvlink_lib_initialize_fail;
+-    }
+-
+-    rc = alloc_chrdev_region(&nvlink_drvctx.devno, 0, NVLINK_NUM_MINOR_DEVICES,
+-                             NVLINK_DEVICE_NAME);
+-    if (rc < 0)
+-    {
+-        nvlink_print(NVLINK_DBG_ERRORS, "alloc_chrdev_region failed: %d\n", rc);
+-        goto alloc_chrdev_region_fail;
+-    }
+-
+-    nvlink_drvctx.major_devnum = MAJOR(nvlink_drvctx.devno);
+-    nvlink_print(NVLINK_DBG_INFO, "Nvlink Core is being initialized, major device number %d\n",
+-                 nvlink_drvctx.major_devnum);
+-
+-    cdev_init(&nvlink_drvctx.cdev, &nvlink_fops);
+-    nvlink_drvctx.cdev.owner = THIS_MODULE;
+-    rc = cdev_add(&nvlink_drvctx.cdev, nvlink_drvctx.devno, NVLINK_NUM_MINOR_DEVICES);
+-    if (rc < 0)
+-    {
+-        nvlink_print(NVLINK_DBG_ERRORS, " Unable to create cdev\n");
+-        goto cdev_add_fail;
+-    }
+-
+-    rc = nvlink_procfs_init();
+-    if (rc < 0)
+-    {
+-        goto procfs_init_fail;
+-    }
+-
+-    rc = nvlink_cap_init(NVLINK_PROCFS_DIR);
+-    if (rc < 0)
+-    {
+-        nvlink_print(NVLINK_DBG_ERRORS, " Unable to create capability\n");
+-        goto cap_init_fail;
+-    }
+-
+-    nvlink_drvctx.initialized = NV_TRUE;
+-
+-    return 0;
+-
+-cap_init_fail:
+-    nvlink_procfs_exit();
+-
+-procfs_init_fail:
+-    cdev_del(&nvlink_drvctx.cdev);
+-
+-cdev_add_fail:
+-    unregister_chrdev_region(nvlink_drvctx.devno, NVLINK_NUM_MINOR_DEVICES);
+-
+-alloc_chrdev_region_fail:
+-    nvlink_lib_unload();
+-
+-nvlink_lib_initialize_fail:
+-    nv_mutex_destroy(&nvlink_drvctx.lock);
+-    return rc;
+-}
+-
+-void nvlink_core_exit(void)
+-{
+-    if (NV_FALSE == nvlink_drvctx.initialized)
+-    {
+-        return;
+-    }
+-
+-    nvlink_cap_exit();
+-
+-    nvlink_procfs_exit();
+-
+-    cdev_del(&nvlink_drvctx.cdev);
+-
+-    unregister_chrdev_region(nvlink_drvctx.devno, NVLINK_NUM_MINOR_DEVICES);
+-
+-    nvlink_lib_unload();
+-
+-    nv_mutex_destroy(&nvlink_drvctx.lock);
+-
+-    nvlink_print(NVLINK_DBG_INFO, "Unregistered Nvlink Core, major device number %d\n",
+-                 nvlink_drvctx.major_devnum);
++    return nvlink_lib_initialize() == NVL_SUCCESS ? 0 : -ENODEV;
+ }
++void nvlink_core_exit(void) { nvlink_lib_unload(); }
+ 
+ void
+ nvlink_print
+@@ -603,42 +242,17 @@ NvBool nvlink_isLockOwner(void *hLock)
+ 
+ NvlStatus nvlink_acquire_fabric_mgmt_cap(void *osPrivate, NvU64 capDescriptor)
+ {
+-    int dup_fd = -1;
+-    nvlink_file_private_t *private_data = (nvlink_file_private_t *)osPrivate;
+-
+-    if (private_data == NULL)
+-    {
+-        return NVL_BAD_ARGS;
+-    }
+-
+-    dup_fd = nvlink_cap_acquire((int)capDescriptor,
+-                                NVLINK_CAP_FABRIC_MANAGEMENT);
+-    if (dup_fd < 0)
+-    {
+-        return NVL_ERR_OPERATING_SYSTEM;
+-    }
+-
+-    private_data->capability_fds.fabric_mgmt = dup_fd;
+-    return NVL_SUCCESS;
++    return NVL_ERR_NOT_SUPPORTED;
+ }
+ 
+ int nvlink_is_fabric_manager(void *osPrivate)
+ {
+-    nvlink_file_private_t *private_data = (nvlink_file_private_t *)osPrivate;
+-
+-    /* Make sure that fabric mgmt capbaility fd is valid */
+-    if ((private_data == NULL) ||
+-        (private_data->capability_fds.fabric_mgmt < 0))
+-    {
+-        return 0;
+-    }
+-
+-    return 1;
++    return 0;
+ }
+ 
+ int nvlink_is_admin(void)
+ {
+-    return NV_IS_SUSER();
++    return 1;
+ }
+ 
+ NvU64 nvlink_get_platform_time(void)
+diff --git a/kernel-open/nvidia/os-interface.c b/kernel-open/nvidia/os-interface.c
+index 9fa7a1a..bf86dbb 100644
+--- a/kernel-open/nvidia/os-interface.c
++++ b/kernel-open/nvidia/os-interface.c
+@@ -536,7 +536,7 @@ NV_STATUS NV_API_CALL os_memcpy_from_user(
+     NvU32       n
+ )
+ {
+-    return (copy_from_user(to, from, n) ? NV_ERR_INVALID_ADDRESS : NV_OK);
++    return NV_ERR_NOT_SUPPORTED;
+ }
+ 
+ NV_STATUS NV_API_CALL os_memcpy_to_user(
+@@ -545,7 +545,7 @@ NV_STATUS NV_API_CALL os_memcpy_to_user(
+     NvU32       n
+ )
+ {
+-    return (copy_to_user(to, from, n) ? NV_ERR_INVALID_ADDRESS : NV_OK);
++    return NV_ERR_NOT_SUPPORTED;
+ }
+ 
+ void* NV_API_CALL os_mem_set(
+diff --git a/kernel-open/nvidia/os-mlock.c b/kernel-open/nvidia/os-mlock.c
+index e32b9b7..3e47569 100644
+--- a/kernel-open/nvidia/os-mlock.c
++++ b/kernel-open/nvidia/os-mlock.c
+@@ -153,64 +153,7 @@ NV_STATUS NV_API_CALL os_lookup_user_io_memory(
+     NvU64 **pte_array
+ )
+ {
+-    NV_STATUS rmStatus;
+-    struct mm_struct *mm = current->mm;
+-    struct vm_area_struct *vma;
+-    unsigned long pfn;
+-    NvUPtr start = (NvUPtr)address;
+-    void **result_array;
+-
+-    if (!NV_MAY_SLEEP())
+-    {
+-        nv_printf(NV_DBG_ERRORS,
+-            "NVRM: %s(): invalid context!\n", __FUNCTION__);
+-        return NV_ERR_NOT_SUPPORTED;
+-    }
+-
+-    rmStatus = os_alloc_mem((void **)&result_array, (page_count * sizeof(NvP64)));
+-    if (rmStatus != NV_OK)
+-    {
+-        nv_printf(NV_DBG_ERRORS,
+-                "NVRM: failed to allocate page table!\n");
+-        return rmStatus;
+-    }
+-
+-    nv_mmap_read_lock(mm);
+-
+-    // find the first VMA which intersects the interval start_addr..end_addr-1,
+-    vma = find_vma_intersection(mm, start, start+1);
+-
+-    // Verify that the given address range is contained in a single vma
+-    if ((vma == NULL) || ((vma->vm_flags & (VM_IO | VM_PFNMAP)) == 0) ||
+-            !((vma->vm_start <= start) &&
+-              ((vma->vm_end - start) >> PAGE_SHIFT >= page_count)))
+-    {
+-        nv_printf(NV_DBG_ERRORS,
+-                "Cannot map memory with base addr 0x%llx and size of 0x%llx pages\n",
+-                start ,page_count);
+-        rmStatus = NV_ERR_INVALID_ADDRESS;
+-        goto done;
+-    }
+-
+-    if (nv_follow_pfn(vma, start, &pfn) < 0)
+-    {
+-        rmStatus = NV_ERR_INVALID_ADDRESS;
+-        goto done;
+-    }
+-
+-    rmStatus = get_io_ptes(vma, start, page_count, (NvU64 **)result_array);
+-    if (rmStatus == NV_OK)
+-        *pte_array = (NvU64 *)result_array;
+-
+-done:
+-    nv_mmap_read_unlock(mm);
+-
+-    if (rmStatus != NV_OK)
+-    {
+-        os_free_mem(result_array);
+-    }
+-
+-    return rmStatus;
++    return NV_ERR_NOT_SUPPORTED;
+ }
+ 
+ NV_STATUS NV_API_CALL os_lock_user_pages(
+@@ -220,92 +163,7 @@ NV_STATUS NV_API_CALL os_lock_user_pages(
+     NvU32   flags
+ )
+ {
+-    NV_STATUS rmStatus;
+-    struct mm_struct *mm = current->mm;
+-    struct page **user_pages;
+-    NvU64 i;
+-    NvU64 npages = page_count;
+-    NvU64 pinned = 0;
+-    unsigned int gup_flags = DRF_VAL(_LOCK_USER_PAGES, _FLAGS, _WRITE, flags) ? FOLL_WRITE : 0;
+-    long ret;
+-
+-#if defined(NVCPU_FAMILY_X86) && defined(NV_FOLL_LONGTERM_PRESENT)
+-    gup_flags |= FOLL_LONGTERM;
+-#endif
+-
+-    if (!NV_MAY_SLEEP())
+-    {
+-        nv_printf(NV_DBG_ERRORS,
+-            "NVRM: %s(): invalid context!\n", __FUNCTION__);
+-        return NV_ERR_NOT_SUPPORTED;
+-    }
+-
+-    rmStatus = os_alloc_mem((void **)&user_pages,
+-            (page_count * sizeof(*user_pages)));
+-    if (rmStatus != NV_OK)
+-    {
+-        nv_printf(NV_DBG_ERRORS,
+-                "NVRM: failed to allocate page table!\n");
+-        return rmStatus;
+-    }
+-
+-    nv_mmap_read_lock(mm);
+-    ret = NV_PIN_USER_PAGES((unsigned long)address,
+-                            npages, gup_flags, user_pages);
+-    if (ret > 0)
+-    {
+-        pinned = ret;
+-    }
+-#if defined(NVCPU_FAMILY_X86) && defined(NV_FOLL_LONGTERM_PRESENT) && \
+-    (defined(NV_PIN_USER_PAGES_HAS_ARGS_VMAS) ||                      \
+-     defined(NV_GET_USER_PAGES_HAS_VMAS_ARG))
+-    //
+-    // NV_PIN_USER_PAGES() passes in NULL for the vmas parameter (if required)
+-    // in pin_user_pages() (or get_user_pages() if pin_user_pages() does not
+-    // exist). For kernels which do not contain the commit 52650c8b466b
+-    // (mm/gup: remove the vma allocation from gup_longterm_locked()), if
+-    // FOLL_LONGTERM is passed in, this results in the kernel trying to kcalloc
+-    // the vmas array, and since the limit for kcalloc is 4 MB, it results in
+-    // NV_PIN_USER_PAGES() failing with ENOMEM if more than
+-    // NV_NUM_PIN_PAGES_PER_ITERATION pages are requested on 64-bit systems.
+-    //
+-    // As a workaround, if we requested more than
+-    // NV_NUM_PIN_PAGES_PER_ITERATION pages and failed with ENOMEM, try again
+-    // with multiple calls of NV_NUM_PIN_PAGES_PER_ITERATION pages at a time.
+-    //
+-    else if ((ret == -ENOMEM) &&
+-             (page_count > NV_NUM_PIN_PAGES_PER_ITERATION))
+-    {
+-        for (pinned = 0; pinned < page_count; pinned += ret)
+-        {
+-            npages = page_count - pinned;
+-            if (npages > NV_NUM_PIN_PAGES_PER_ITERATION)
+-            {
+-                npages = NV_NUM_PIN_PAGES_PER_ITERATION;
+-            }
+-
+-            ret = NV_PIN_USER_PAGES(((unsigned long) address) + (pinned * PAGE_SIZE),
+-                                    npages, gup_flags, &user_pages[pinned]);
+-            if (ret <= 0)
+-            {
+-                break;
+-            }
+-        }
+-    }
+-#endif
+-    nv_mmap_read_unlock(mm);
+-
+-    if (pinned < page_count)
+-    {
+-        for (i = 0; i < pinned; i++)
+-            NV_UNPIN_USER_PAGE(user_pages[i]);
+-        os_free_mem(user_pages);
+-        return NV_ERR_INVALID_ADDRESS;
+-    }
+-
+-    *page_array = user_pages;
+-
+-    return NV_OK;
++    return NV_ERR_NOT_SUPPORTED;
+ }
+ 
+ NV_STATUS NV_API_CALL os_unlock_user_pages(
+@@ -314,18 +172,5 @@ NV_STATUS NV_API_CALL os_unlock_user_pages(
+     NvU32  flags
+ )
+ {
+-    NvBool write = FLD_TEST_DRF(_LOCK_USER_PAGES, _FLAGS, _WRITE, _YES, flags);
+-    struct page **user_pages = page_array;
+-    NvU32 i;
+-
+-    for (i = 0; i < page_count; i++)
+-    {
+-        if (write)
+-            set_page_dirty_lock(user_pages[i]);
+-        NV_UNPIN_USER_PAGE(user_pages[i]);
+-    }
+-
+-    os_free_mem(user_pages);
+-
+-    return NV_OK;
++    return NV_ERR_NOT_SUPPORTED;
+ }
+diff --git a/kernel-open/nvidia/os-usermap.c b/kernel-open/nvidia/os-usermap.c
+index 244d4b8..c11a858 100644
+--- a/kernel-open/nvidia/os-usermap.c
++++ b/kernel-open/nvidia/os-usermap.c
+@@ -32,28 +32,5 @@ NV_STATUS NV_API_CALL os_match_mmap_offset(
+     NvU64 *pPageIndex
+ )
+ {
+-    nv_alloc_t *at = pAllocPrivate;
+-    NvU64 i;
+-
+-    for (i = 0; i < at->num_pages; i++)
+-    {
+-        if (at->flags.contig)
+-        {
+-            if (offset == (at->page_table[0].phys_addr + (i * PAGE_SIZE)))
+-            {
+-                *pPageIndex = i;
+-                return NV_OK;
+-            }
+-        }
+-        else
+-        {
+-            if (offset == at->page_table[i].phys_addr)
+-            {
+-                *pPageIndex = i;
+-                return NV_OK;
+-            }
+-        }
+-    }
+-
+-    return NV_ERR_OBJECT_NOT_FOUND;
++    return NV_ERR_NOT_SUPPORTED;
+ }
+diff --git a/src/common/sdk/nvidia/inc/nvos.h b/src/common/sdk/nvidia/inc/nvos.h
+index 6688d73..376b73f 100644
+--- a/src/common/sdk/nvidia/inc/nvos.h
++++ b/src/common/sdk/nvidia/inc/nvos.h
+@@ -39,7 +39,11 @@ extern "C" {
+ #include "nvstatus.h"
+ 
+ #include "nvgputypes.h"
++#if defined(NV_KERNEL_INTERFACE_LAYER)
++#include <rs_access.h>
++#else
+ #include "rs_access.h"
++#endif
+ #include "nvcfg_sdk.h"
+ 
+ #if defined(NVRISCV_LIBFSP_BUILD)
+diff --git a/src/nvidia/arch/nvalloc/unix/src/modelos-rm.c b/src/nvidia/arch/nvalloc/unix/src/modelos-rm.c
+new file mode 100644
+index 0000000..869e4d0
+--- /dev/null
++++ b/src/nvidia/arch/nvalloc/unix/src/modelos-rm.c
+@@ -0,0 +1,50 @@
++// SPDX-License-Identifier: MIT
++#include <nv.h>
++#include <os/os.h>
++#include <osapi.h>
++#include <core/thread_state.h>
++#include "rmapi/rmapi.h"
++
++NV_STATUS NV_API_CALL modelos_rm_alloc(nvidia_stack_t *sp, NvHandle client,
++    NvHandle parent, NvHandle *object, NvU32 cls, void *params, NvU32 size)
++{
++    NV_STATUS status; void *fp; RM_API *api;
++    NV_ENTER_RM_RUNTIME(sp,fp);
++    api = rmapiGetInterface(RMAPI_EXTERNAL_KERNEL);
++    status = api->Alloc(api, client, parent, object, cls, params, size);
++    NV_EXIT_RM_RUNTIME(sp,fp); return status;
++}
++NV_STATUS NV_API_CALL modelos_rm_control(nvidia_stack_t *sp, NvHandle client,
++    NvHandle object, NvU32 cmd, void *params, NvU32 size)
++{
++    NV_STATUS status; void *fp; RM_API *api;
++    NV_ENTER_RM_RUNTIME(sp,fp);
++    api = rmapiGetInterface(RMAPI_EXTERNAL_KERNEL);
++    status = api->Control(api, client, object, cmd, params, size);
++    NV_EXIT_RM_RUNTIME(sp,fp); return status;
++}
++NV_STATUS NV_API_CALL modelos_rm_free(nvidia_stack_t *sp, NvHandle client, NvHandle object)
++{
++    NV_STATUS status; void *fp; RM_API *api;
++    NV_ENTER_RM_RUNTIME(sp,fp);
++    api = rmapiGetInterface(RMAPI_EXTERNAL_KERNEL);
++    status = api->Free(api, client, object);
++    NV_EXIT_RM_RUNTIME(sp,fp); return status;
++}
++NV_STATUS NV_API_CALL modelos_rm_map_cpu(nvidia_stack_t *sp, NvHandle client,
++    NvHandle device, NvHandle memory, NvU64 offset, NvU64 length, void **addr, NvU32 flags)
++{
++    NV_STATUS status; void *fp; RM_API *api;
++    NV_ENTER_RM_RUNTIME(sp,fp);
++    api = rmapiGetInterface(RMAPI_EXTERNAL_KERNEL);
++    status = api->MapToCpu(api, client, device, memory, offset, length, addr, flags);
++    NV_EXIT_RM_RUNTIME(sp,fp); return status;
++}
++NV_STATUS NV_API_CALL modelos_rm_map_dma(nvidia_stack_t *sp, NVOS46_PARAMETERS *params)
++{
++    NV_STATUS status; void *fp; RM_API *api;
++    NV_ENTER_RM_RUNTIME(sp,fp);
++    api = rmapiGetInterface(RMAPI_EXTERNAL_KERNEL);
++    status = api->Map(api, params);
++    NV_EXIT_RM_RUNTIME(sp,fp); return status;
++}
+diff --git a/src/nvidia/exports_link_command.txt b/src/nvidia/exports_link_command.txt
+index 1c434b9..c7d886c 100644
+--- a/src/nvidia/exports_link_command.txt
++++ b/src/nvidia/exports_link_command.txt
+@@ -214,3 +214,8 @@
+ --undefined=rm_acpi_nvpcf_notify
+ --undefined=rm_notify_gpu_addition
+ --undefined=rm_notify_gpu_removal
++--undefined=modelos_rm_alloc
++--undefined=modelos_rm_control
++--undefined=modelos_rm_free
++--undefined=modelos_rm_map_cpu
++--undefined=modelos_rm_map_dma
+diff --git a/src/nvidia/nv-kernel.ld b/src/nvidia/nv-kernel.ld
+index 89ce366..1982d54 100644
+--- a/src/nvidia/nv-kernel.ld
++++ b/src/nvidia/nv-kernel.ld
+@@ -22,13 +22,13 @@
+ 
+ SECTIONS {
+ 
+-  .text   : { *(.text) *(.text.*) *(.gnu.linkonce.t.*) }
++  .text   : { *(.text)  }
+ 
+-  .data   : { *(.data) *(.data.*) }
++  .data   : { *(.data) }
+ 
+-  .rodata : { *(.rodata) *(.rodata.*) *(.gnu.linkonce.r.*) }
++  .rodata : { *(.rodata) }
+ 
+-  .bss    : { *(.bss) *(.bss.*) }
++  .bss    : { *(.bss) }
+ 
+   /* The rest of the sections ("orphaned sections") will just be copied from
+      the input to the output */
+diff --git a/src/nvidia/srcs.mk b/src/nvidia/srcs.mk
+index af8dacd..44ba307 100644
+--- a/src/nvidia/srcs.mk
++++ b/src/nvidia/srcs.mk
+@@ -1100,3 +1100,6 @@ SRCS += src/libraries/utils/nvassert.c
+ SRCS += ../common/uproc/os/libos-v3.1.0/lib/libdwarf.c
+ SRCS += ../common/uproc/os/libos-v3.1.0/lib/libelf.c
+ SRCS += ../common/uproc/os/libos-v3.1.0/lib/liblogdecode.c
++
++# ModelOS trusted kernel RM entry, no fd/ioctl transport.
++SRCS += arch/nvalloc/unix/src/modelos-rm.c

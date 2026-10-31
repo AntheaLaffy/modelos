@@ -1,0 +1,36 @@
+diff --git a/init/Kconfig b/init/Kconfig
+--- a/init/Kconfig
++++ b/init/Kconfig
+@@ -2230,3 +2230,12 @@
+  help
+    Source specialization for kernel workers only. No syscall ABI, user
+    segments, exec, or return-to-user path. Not a normal Linux ABI.
++
++config MODELOS_NVIDIA
++ bool "Built-in modified NVIDIA RM and direct submission sketch"
++ depends on MODELOS_KERNEL_ONLY && PCI
++ select FW_LOADER
++ help
++   No character devices, procfs, ioctl, user mmap or dynamic module loader.
++   This compiles the RM core and its kernel-only OS layer. GPU functionality
++   requires matching built-in GSP firmware and a dedicated hardware test.
+diff --git a/drivers/Makefile b/drivers/Makefile
+--- a/drivers/Makefile
++++ b/drivers/Makefile
+@@ -197,3 +197,5 @@
+ 
+ obj-$(CONFIG_DIBS)		+= dibs/
+ obj-$(CONFIG_S390)		+= s390/
++
++obj-$(CONFIG_MODELOS_NVIDIA) += modelos-nvidia/
+diff --git a/arch/x86/Kconfig b/arch/x86/Kconfig
+--- a/arch/x86/Kconfig
++++ b/arch/x86/Kconfig
+@@ -1319,6 +1319,7 @@
+ 	  Say N otherwise.
+ 
+ config MICROCODE
++	depends on !MODELOS_KERNEL_ONLY
+ 	def_bool y
+ 	depends on CPU_SUP_AMD || CPU_SUP_INTEL
+ 	select CRYPTO_LIB_SHA256 if CPU_SUP_AMD

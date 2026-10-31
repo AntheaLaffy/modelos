@@ -1,0 +1,164 @@
+/workspaces/repository/kernel/patches/0003-delete-user-entry.patch:1120: new blank line at EOF.
++
+warning: 1 line adds whitespace errors.
+/workspaces/repository/kernel/patches/0004-remove-exec-and-user-mm-roots.patch:3355: trailing whitespace.
+  
+/workspaces/repository/kernel/patches/0004-remove-exec-and-user-mm-roots.patch:3540: new blank line at EOF.
++
+warning: 2 lines add whitespace errors.
+make: Entering directory '/workspaces/src/linux'
+make[1]: Entering directory '/workspaces/build/modelos-trim-gpu'
+  GEN     Makefile
+#
+# configuration written to .config
+#
+make[1]: Leaving directory '/workspaces/build/modelos-trim-gpu'
+make: Leaving directory '/workspaces/src/linux'
+make: Entering directory '/workspaces/src/open-gpu-kernel-modules'
+make -C src/nvidia
+make[1]: Entering directory '/workspaces/src/open-gpu-kernel-modules/src/nvidia'
+make[1]: Nothing to be done for 'default'.
+make[1]: Leaving directory '/workspaces/src/open-gpu-kernel-modules/src/nvidia'
+cd kernel-open/nvidia/ && ln -sf ../../src/nvidia/_out/Linux_x86_64/nv-kernel.o nv-kernel.o_binary
+make: Leaving directory '/workspaces/src/open-gpu-kernel-modules'
+make: Entering directory '/workspaces/src/linux'
+make[1]: Entering directory '/workspaces/build/modelos-trim-gpu'
+  SYNC    include/config/auto.conf
+  GEN     Makefile
+  GEN     Makefile
+  DESCEND objtool
+  CALL    /workspaces/src/linux/scripts/checksyscalls.sh
+  INSTALL libsubcmd_headers
+  CC      arch/x86/kernel/head64.o
+  AR      lib/crypto/built-in.a
+  AR      lib/built-in.a
+  CC      arch/x86/kernel/nmi.o
+  CC      arch/x86/kernel/smpboot.o
+  CC      arch/x86/kernel/cpu/common.o
+
+Warning: Compiler version check failed:
+
+The major and minor number of the compiler used to
+compile the kernel:
+
+Debian clang version 19.1.7 (3+b1), Debian LLD 19.1.7
+
+does not match the compiler used here:
+
+Debian clang version 19.1.7 (3+b1)
+Target: x86_64-pc-linux-gnu
+Thread model: posix
+InstalledDir: /usr/lib/llvm-19/bin
+
+It is recommended to set the CC environment variable
+to the compiler that was used to compile the kernel.
+
+To skip the test and silence this warning message, set
+the IGNORE_CC_MISMATCH environment variable to "1".
+However, mixing compiler versions between the kernel
+and kernel modules can result in subtle bugs that are
+difficult to diagnose.
+
+*** Failed CC version check. ***
+
+  CC      arch/x86/kernel/cpu/intel.o
+  CC      drivers/modelos-nvidia/nvidia/modelos-submit.o
+/workspaces/src/linux/arch/x86/kernel/cpu/common.c:2223:13: warning: unused function 'wrmsrq_cstar' [-Wunused-function]
+ 2223 | static void wrmsrq_cstar(unsigned long val)
+      |             ^~~~~~~~~~~~
+1 warning generated.
+  AR      arch/x86/kernel/cpu/built-in.a
+  AR      arch/x86/kernel/built-in.a
+  AR      arch/x86/built-in.a
+ld.lld -r -o drivers/modelos-nvidia/nvidia/nv-interface.o drivers/modelos-nvidia/nvidia/nv-platform.o drivers/modelos-nvidia/nvidia/nv-dsi-parse-panel-props.o drivers/modelos-nvidia/nvidia/nv-bpmp.o drivers/modelos-nvidia/nvidia/nv-gpio.o drivers/modelos-nvidia/nvidia/nv-backlight.o drivers/modelos-nvidia/nvidia/nv-imp.o drivers/modelos-nvidia/nvidia/nv-platform-pm.o drivers/modelos-nvidia/nvidia/nv-ipc-soc.o drivers/modelos-nvidia/nvidia/nv.o drivers/modelos-nvidia/nvidia/nv-pci.o drivers/modelos-nvidia/nvidia/nv-dmabuf.o drivers/modelos-nvidia/nvidia/nv-nano-timer.o drivers/modelos-nvidia/nvidia/nv-acpi.o drivers/modelos-nvidia/nvidia/nv-cray.o drivers/modelos-nvidia/nvidia/nv-dma.o drivers/modelos-nvidia/nvidia/nv-i2c.o drivers/modelos-nvidia/nvidia/nv-p2p.o drivers/modelos-nvidia/nvidia/nv-usermap.o drivers/modelos-nvidia/nvidia/nv-vm.o drivers/modelos-nvidia/nvidia/nv-vtophys.o drivers/modelos-nvidia/nvidia/os-interface.o drivers/modelos-nvidia/nvidia/os-mlock.o drivers/modelos-nvidia/nvidia/os-pci.o drivers/modelos-nvidia/nvidia/os-registry.o drivers/modelos-nvidia/nvidia/os-usermap.o drivers/modelos-nvidia/nvidia/nv-modeset-interface.o drivers/modelos-nvidia/nvidia/nv-pci-table.o drivers/modelos-nvidia/nvidia/nv-kthread-q.o drivers/modelos-nvidia/nvidia/nv-memdbg.o drivers/modelos-nvidia/nvidia/nv-report-err.o drivers/modelos-nvidia/nvidia/nv-rsync.o drivers/modelos-nvidia/nvidia/nv-msi.o drivers/modelos-nvidia/nvidia/nv-caps.o drivers/modelos-nvidia/nvidia/nv-clk.o drivers/modelos-nvidia/nvidia/nv-host1x.o drivers/modelos-nvidia/nvidia/libspdm_aead.o drivers/modelos-nvidia/nvidia/libspdm_ecc.o drivers/modelos-nvidia/nvidia/libspdm_hkdf.o drivers/modelos-nvidia/nvidia/libspdm_rand.o drivers/modelos-nvidia/nvidia/libspdm_shash.o drivers/modelos-nvidia/nvidia/libspdm_rsa.o drivers/modelos-nvidia/nvidia/libspdm_aead_aes_gcm.o drivers/modelos-nvidia/nvidia/libspdm_sha.o drivers/modelos-nvidia/nvidia/libspdm_hmac_sha.o drivers/modelos-nvidia/nvidia/libspdm_internal_crypt_lib.o drivers/modelos-nvidia/nvidia/libspdm_hkdf_sha.o drivers/modelos-nvidia/nvidia/libspdm_ec.o drivers/modelos-nvidia/nvidia/libspdm_x509.o drivers/modelos-nvidia/nvidia/libspdm_rsa_ext.o drivers/modelos-nvidia/nvidia/nvlink_linux.o drivers/modelos-nvidia/nvidia/linux_nvswitch.o drivers/modelos-nvidia/nvidia/modelos-submit.o
+  AR      drivers/modelos-nvidia/built-in.a
+  AR      drivers/built-in.a
+  AR      built-in.a
+  AR      vmlinux.a
+  GEN     .tmp_initcalls.lds
+  LD      vmlinux.o
+vmlinux.o: warning: objtool: .eh_frame+0x20: data relocation to !ENDBR: __x86_indirect_thunk_rax+0x0
+vmlinux.o: warning: objtool: .eh_frame+0x34: data relocation to !ENDBR: __x86_indirect_thunk_rbx+0x0
+vmlinux.o: warning: objtool: .eh_frame+0x48: data relocation to !ENDBR: __x86_indirect_thunk_rcx+0x0
+vmlinux.o: warning: objtool: .eh_frame+0x5c: data relocation to !ENDBR: __x86_indirect_thunk_rdx+0x0
+vmlinux.o: warning: objtool: .eh_frame+0x70: data relocation to !ENDBR: __x86_indirect_thunk_rsi+0x0
+vmlinux.o: warning: objtool: .eh_frame+0x84: data relocation to !ENDBR: __x86_indirect_thunk_rdi+0x0
+vmlinux.o: warning: objtool: .eh_frame+0x98: data relocation to !ENDBR: __x86_indirect_thunk_rbp+0x0
+vmlinux.o: warning: objtool: .eh_frame+0xac: data relocation to !ENDBR: __x86_indirect_thunk_r8+0x0
+vmlinux.o: warning: objtool: .eh_frame+0xc0: data relocation to !ENDBR: __x86_indirect_thunk_r9+0x0
+vmlinux.o: warning: objtool: .eh_frame+0xd4: data relocation to !ENDBR: __x86_indirect_thunk_r10+0x0
+vmlinux.o: warning: objtool: .eh_frame+0xe8: data relocation to !ENDBR: __x86_indirect_thunk_r11+0x0
+vmlinux.o: warning: objtool: .eh_frame+0xfc: data relocation to !ENDBR: __x86_indirect_thunk_r12+0x0
+vmlinux.o: warning: objtool: .eh_frame+0x110: data relocation to !ENDBR: __x86_indirect_thunk_r13+0x0
+vmlinux.o: warning: objtool: .eh_frame+0x124: data relocation to !ENDBR: __x86_indirect_thunk_r14+0x0
+vmlinux.o: warning: objtool: .eh_frame+0x138: data relocation to !ENDBR: __x86_indirect_thunk_r15+0x0
+  MODPOST vmlinux.symvers
+  UPD     include/generated/utsversion.h
+  CC      init/version-timestamp.o
+  LD      vmlinux.unstripped
+ld.lld: warning: <internal>:(.eh_frame) is being placed in '.eh_frame'
+  NM      System.map
+  SORTTAB vmlinux.unstripped
+  OBJCOPY vmlinux
+  GEN     modules.builtin.modinfo
+  GEN     modules.builtin
+make[2]: Nothing to be done for 'vmlinux'.
+  CC      arch/x86/boot/a20.o
+  AS      arch/x86/boot/bioscall.o
+  CC      arch/x86/boot/cmdline.o
+  AS      arch/x86/boot/copy.o
+  HOSTCC  arch/x86/boot/mkcpustr
+  CC      arch/x86/boot/cpuflags.o
+  CC      arch/x86/boot/cpucheck.o
+  CC      arch/x86/boot/early_serial_console.o
+  CC      arch/x86/boot/edd.o
+  CC      arch/x86/boot/main.o
+  CC      arch/x86/boot/memory.o
+  CC      arch/x86/boot/pm.o
+  AS      arch/x86/boot/pmjump.o
+  CC      arch/x86/boot/printf.o
+  CC      arch/x86/boot/regs.o
+  CC      arch/x86/boot/string.o
+  LDS     arch/x86/boot/compressed/vmlinux.lds
+  CC      arch/x86/boot/tty.o
+  CC      arch/x86/boot/video.o
+  AS      arch/x86/boot/compressed/kernel_info.o
+  CC      arch/x86/boot/video-mode.o
+  AS      arch/x86/boot/compressed/head_64.o
+  CC      arch/x86/boot/version.o
+  CC      arch/x86/boot/video-vga.o
+  CC      arch/x86/boot/video-vesa.o
+  VOFFSET arch/x86/boot/compressed/../voffset.h
+  CC      arch/x86/boot/video-bios.o
+  CPUSTR  arch/x86/boot/cpustr.h
+  CC      arch/x86/boot/compressed/string.o
+  CC      arch/x86/boot/cpu.o
+  CC      arch/x86/boot/compressed/cmdline.o
+  CC      arch/x86/boot/compressed/error.o
+  OBJCOPY arch/x86/boot/compressed/vmlinux.bin
+  HOSTCC  arch/x86/boot/compressed/mkpiggy
+  CC      arch/x86/boot/compressed/cpuflags.o
+  CC      arch/x86/boot/compressed/early_serial_console.o
+  CC      arch/x86/boot/compressed/ident_map_64.o
+  CC      arch/x86/boot/compressed/idt_64.o
+  AS      arch/x86/boot/compressed/idt_handlers_64.o
+  CC      arch/x86/boot/compressed/pgtable_64.o
+  CC      arch/x86/boot/compressed/acpi.o
+  CC      arch/x86/boot/compressed/misc.o
+  XZKERN  arch/x86/boot/compressed/vmlinux.bin.xz
+  MKPIGGY arch/x86/boot/compressed/piggy.S
+  AS      arch/x86/boot/compressed/piggy.o
+  LD      arch/x86/boot/compressed/vmlinux
+  ZOFFSET arch/x86/boot/zoffset.h
+  OBJCOPY arch/x86/boot/vmlinux.bin
+  AS      arch/x86/boot/header.o
+  LD      arch/x86/boot/setup.elf
+  OBJCOPY arch/x86/boot/setup.bin
+  BUILD   arch/x86/boot/bzImage
+Kernel: arch/x86/boot/bzImage is ready  (#4)
+make[1]: Leaving directory '/workspaces/build/modelos-trim-gpu'
+make: Leaving directory '/workspaces/src/linux'
+/workspaces/build/modelos-trim-gpu/arch/x86/boot/bzImage 7857152 bytes
+/workspaces/build/modelos-trim-gpu/vmlinux 27282728 bytes
+   text	   data	    bss	    dec	    hex	filename
+8087435	11703708	 700416	20491559	138ad27	/workspaces/build/modelos-trim-gpu/vmlinux

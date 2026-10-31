@@ -13,7 +13,7 @@ test "$(git -C "$src" rev-parse HEAD)" = 2ff600d29ee478d0a8d46ef8a58afb5e038fe69
 if [[ "$profile" == *-rust ]] || [[ "$profile" == modelos-trim* ]]; then export LLVM=1; export PATH="/usr/bin:$PATH"; fi
 mkdir -p "$out"
 if [ -f "$repo/kernel/configs/$profile.config" ]; then
-    cp "$repo/kernel/configs/$profile.config" "$out/.config"
+    cmp -s "$repo/kernel/configs/$profile.config" "$out/.config" || cp "$repo/kernel/configs/$profile.config" "$out/.config"
 elif [ "$profile" = baseline ]; then
     make -C "$src" O="$out" x86_64_defconfig
 else
@@ -43,6 +43,9 @@ if grep -qx CONFIG_MODELOS=y "$out/.config"; then
     trap - EXIT
 fi
 make -C "$src" O="$out" olddefconfig
+if grep -qx CONFIG_MODELOS_NVIDIA=y "$out/.config"; then
+    "$repo/kernel/nvidia-prepare.sh"
+fi
 make -C "$src" O="$out" -j"${JOBS:-4}" bzImage vmlinux
 stat -c '%n %s bytes' "$out/arch/x86/boot/bzImage" "$out/vmlinux"
 size "$out/vmlinux"
