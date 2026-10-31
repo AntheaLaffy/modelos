@@ -5,6 +5,28 @@ VM. It does not yet execute a model or exercise a GPU. Sources and measurements
 are kept separate: prior work motivates the method; only VM logs establish a
 working configuration. Linux and driver sources live outside this repository.
 
+
+## Verified result (2026-10-31)
+
+The C and Rust kernel-only images boot under KVM without user space, init or
+initramfs. They confirm guest ring 0, the kernel address space and four bound
+workers. NVIDIA compute modules compile against a separate extended profile;
+GPU hardware operation and model execution are unverified.
+
+| Profile | bzImage bytes | Median wall to ready (3 runs) |
+| --- | ---: | ---: |
+| baseline | 14,369,792 | 1.001292 s |
+| tiny | 1,360,896 | 0.624561 s |
+| modelos | 1,115,136 | 0.587396 s |
+| modelos-rust | 1,254,400 | 0.376736 s |
+
+All four final profiles bring four CPUs online. Raw samples and image hashes
+are in [measurements.tsv](measurements.tsv). These are warm-cache startup
+measurements on a shared host, not evidence of inference acceleration or a
+causal speedup from Rust. The C bzImage is about **1.06 MiB**, **92.24% smaller**
+than this defconfig bzImage; compression and compiler settings also differ.
+The body retains failed/superseded trials so their boundaries remain auditable.
+
 ## K1: approach and primary sources
 
 Start with `make tinyconfig`, add a small explicit fragment, run
@@ -419,3 +441,101 @@ provide its target's matching firmware through built-in firmware or another
 explicit in-kernel storage path. Module loading, PCI/device initialization,
 interrupts, DMA coherence, IOMMU/SVA and actual command execution remain
 unverified because this lane deliberately has no GPU.
+
+## K6: GPU integration choices and next steps
+
+### A. Host libcuda in ring 0, following UKL
+
+This is a compatibility experiment, not a demonstrated link target.
+[NVIDIA documents the Driver API as a dynamic library](https://docs.nvidia.com/cuda/cuda-programming-guide/03-advanced/driver-api.html),
+while [UKL's build](https://github.com/unikernelLinux/ukl) recompiles/partially
+links an application and libc using kernel-compatible flags. Neither source
+establishes that a supplied libcuda binary can run unchanged in this image.
+
+The next concrete step is an **offline ABI audit of the exact matching
+libcuda**: ELF dependencies/relocations, TLS, stack/red-zone assumptions,
+thread creation, memory allocation, syscall/driver-file operations and CUDA
+context ownership. Then test a small libc/direct-call compatibility shim in
+the VM without GPU access. If it requires a conventional application `mm`,
+VMA/mmap machinery or user-like process lifetime, that fails the architectural
+goal in quote 24 even if the code executes in ring 0. Record the required
+semantics before choosing this path; static cudart is not a replacement for
+the user CUDA driver.
+
+### B. Submit through an in-kernel RM/channel shim
+
+Use the pinned driver's existing interfaces rather than assuming nvidia.ko
+offers a general in-kernel CUDA API. Its
+[`nv_uvm_interface.h`](https://github.com/NVIDIA/open-gpu-kernel-modules/blob/615.78.08/kernel-open/common/inc/nv_uvm_interface.h)
+and exports include `nvUvmInterfaceAddressSpaceCreate`,
+`nvUvmInterfaceChannelAllocate` and `nvUvmInterfaceBindChannelResources`.
+They are version-specific internal interfaces, not a stable submission ABI or
+proof that a model kernel can already launch.
+
+Start with one Model-owned memory arena, one device address space/channel,
+fixed buffers, a precompiled trivial cubin and explicit completion/error
+handling. Trace RM/GSP channel setup, memory descriptors, GPU VA mappings,
+GPFIFO entries and doorbells in the pinned source. Wrap the smallest needed
+interfaces for the Rust Core. Do not call user ioctls with kernel pointers:
+their file, credentials and user-copy semantics need an explicit adaptation.
+Avoid making traditional UVM/process-VM semantics the service abstraction;
+whether the full UVM module can be omitted is a question for that spike.
+
+Before a later hardware phase, provide matched GSP firmware without a rootfs,
+choose target-appropriate interrupt, DMA/cache and IOMMU/ATS/SVA settings, and
+adapt driver objects for built-in initialization or an explicit kernel-side
+module-loading path. `/sbin/modprobe` does not exist here. Perform hardware
+qualification only in an operator-provided test environment; this lane did
+not change a host driver or use a GPU.
+
+**Recommendation:** keep the working C/Rust kernel-only profiles as the M0
+baseline. First audit A's ABI requirements; use the result to decide whether
+it preserves the required abstraction. B is the more direct fit for Model-owned
+resources, but needs the concrete channel/memory/submission spike above before
+it can be called feasible. Only then integrate a mature megakernel backend
+and the same Rust model runtime used by the user-space ablation baseline.
+
+### Proposed design clarifications (no governing files edited)
+
+- Mark kernel-only C/Rust four-CPU boot and compute-module compilation as
+  demonstrated M0 results, while keeping GPU execution and inference pending.
+- Distinguish no user service process/address space from removal of all linked
+  task/VFS/VMA implementations. The inventory shows substantial internal Linux
+  plumbing, as permitted by quote 24; a completely static model arena is not
+  implemented by this idle-worker payload.
+- Treat path A and path B as unverified integration alternatives. A successful
+  module link is not driver probe, firmware startup, DMA acceptance or launch.
+
+## Reproduction and artifact boundaries
+
+Configs and ordered Linux patches are committed under `kernel/`; the build
+script checks the pinned base and patch contents using a temporary index,
+preserving the source checkout's real index. Linux, NVIDIA sources, outputs
+and full transient build logs stay outside the repository. `JOBS=2` was used
+for sustained builds on lab, and guests were serialized at 1 GiB/four vCPUs.
+No other Pod, host or cluster configuration was modified.
+
+```sh
+# Debian 13 prerequisites in the development container
+apt-get install make gcc git flex bison bc libelf-dev libssl-dev \
+    clang lld llvm rustc rust-src bindgen python3 qemu-system-x86 \
+    cpio gzip busybox-static
+
+kernel/build.sh baseline
+kernel/make-initramfs.sh
+kernel/boot.sh baseline
+kernel/build.sh tiny
+kernel/boot.sh tiny
+kernel/build.sh modelos
+kernel/boot.sh modelos
+kernel/build.sh modelos-rust
+kernel/boot.sh modelos-rust
+python3 kernel/inventory.py modelos
+kernel/build.sh modelos-gpu
+JOBS=2 kernel/nvidia-build.sh modelos-gpu
+```
+
+Use `ACCEL=tcg kernel/boot.sh <profile>` for functional fallback if KVM is
+unavailable, retaining its exact error; do not compare those times with KVM.
+Record any future config/compiler/firmware changes as new measurements rather
+than reusing the results above.
