@@ -1,0 +1,83 @@
+{
+  "classification": "ordinary Linux reference, not ModelOS",
+  "before": {
+    "0000:02:00.0": {
+      "vendor": "0x10de",
+      "driver": "vfio-pci"
+    },
+    "0000:02:00.1": {
+      "vendor": "0x10de",
+      "driver": "vfio-pci"
+    },
+    "0000:00:0d.0": {
+      "vendor": "0x8086",
+      "driver": "vfio-pci"
+    },
+    "0000:00:0d.2": {
+      "vendor": "0x8086",
+      "driver": "vfio-pci"
+    }
+  },
+  "command": [
+    "qemu-system-x86_64",
+    "-machine",
+    "q35,accel=kvm",
+    "-cpu",
+    "host,host-phys-bits=on",
+    "-global",
+    "q35-pcihost.pci-hole64-size=128G",
+    "-smp",
+    "4",
+    "-m",
+    "8192",
+    "-nographic",
+    "-no-reboot",
+    "-monitor",
+    "none",
+    "-kernel",
+    "/boot/vmlinuz-6.12.113+deb13-amd64",
+    "-initrd",
+    "/workspaces/build/gpu-serve/reference/init.cpio.gz",
+    "-append",
+    "console=ttyS0 panic=-1 loglevel=6",
+    "-device",
+    "vfio-pci,host=0000:02:00.0",
+    "-device",
+    "vfio-pci,host=0000:02:00.1",
+    "-device",
+    "vfio-pci,host=0000:00:0d.0",
+    "-device",
+    "vfio-pci,host=0000:00:0d.2"
+  ],
+  "started_utc": "2026-10-31T23:37:39Z",
+  "qemu_exit": 0,
+  "wall_seconds": 6.431730202999461,
+  "after": {
+    "0000:02:00.0": {
+      "vendor": "0x10de",
+      "driver": "vfio-pci"
+    },
+    "0000:02:00.1": {
+      "vendor": "0x10de",
+      "driver": "vfio-pci"
+    },
+    "0000:00:0d.0": {
+      "vendor": "0x8086",
+      "driver": "vfio-pci"
+    },
+    "0000:00:0d.2": {
+      "vendor": "0x8086",
+      "driver": "vfio-pci"
+    }
+  },
+  "needs_host_reboot": false,
+  "compute_pass": true,
+  "pass": true,
+  "artifacts": [
+    "4336c75fc1a6a58e7bda66cbe9f4042f88064e7abc93faaea9e2aceb19459561  /boot/vmlinuz-6.12.113+deb13-amd64",
+    "0902b025385a05f9351ab1512d7f599f16e806a6350791e9c1fd8d483a37a7bb  /workspaces/src/nvidia-stock/kernel-open/nvidia.ko",
+    "87d6f467068dae7e86c744128a65e2f4156489aa2100c3e228dd9dfd90f20f92  /workspaces/src/nvidia-stock/kernel-open/nvidia-uvm.ko",
+    "a84a928bb078a6a0b20a9b7096129af566c6f74b87500b0e8386fa26efce3e1e  /workspaces/build/gpu-serve/reference/smoke.cubin",
+    "a4bf8c3a0cb21b4080d577672289f3fe917057eab9ddda149157771893550a9e  /workspaces/build/gpu-serve/reference/init.cpio.gz"
+  ]
+}
