@@ -70,7 +70,11 @@ scheduler as policy maker (kthreads stay on housekeeping cores for drivers),
 demand paging/swap/page cache for model state.
 
 Kept: Linux drivers and hardware mechanisms (page tables, IRQ, PCIe, IOMMU,
-DMA, NVMe, NIC, nvidia.ko + GSP firmware).
+DMA, NVMe, NIC, a modified nvidia.ko + GSP firmware).
+
+User-mode support code (syscall entry and table, exec, user address spaces,
+signal delivery to user space) is deleted from the source, not fenced off
+(quote 26).
 
 ### Page tables (quote 21)
 
@@ -99,7 +103,8 @@ Two precise statements keep this defensible:
   (nvidia.ko in particular) still create kthreads and workqueues, so Linux's
   internal `task_struct` and scheduler survive as driver plumbing on
   housekeeping cores. The kernel lane's inventory (K5) states exactly what
-  remains; replacing it is later work, not a precondition.
+  remains. The driver may be modified (quote 26), so these dependencies
+  are removable work, not fixed constraints.
 
 Against UKL this is the dividing line: UKL keeps Linux's process and
 address-space machinery so unmodified applications run in ring 0 (to be
@@ -136,10 +141,10 @@ ModelOS node (Linux source fork, booted directly, no user space)
   Rust ModelOS Core (Rust for Linux): Instance/Request/Job, scheduler,
      KV arena, admission/cancel/accounting, isolation checks
   GPU execution: persistent megakernel + request queue
-     submission path A = libcuda linked into ring 0 (UKL style)
-     submission path B = own GPFIFO submission to nvidia.ko, no libcuda
+     submission: ModelOS submits the load-time-compiled kernels itself
+     through a modified NVIDIA driver (no libcuda, no CUDA user space)
   Kept Linux: mm/page tables, IRQ, PCIe/IOMMU, NVMe, NIC,
-     nvidia.ko + GSP firmware (built in via CONFIG_EXTRA_FIRMWARE)
+     modified nvidia.ko built in + GSP firmware (CONFIG_EXTRA_FIRMWARE)
                   ▲  token protocol (in-kernel TCP; RDMA later)
 External Linux gateway: TLS, auth, tokenization, load balancing, monitoring
 ```
@@ -163,8 +168,8 @@ megakernel compiler. Candidates, to be checked by the research lane:
 | --- | --- | --- |
 | M0 | Literature numbers (research lane) + trimmed kernel booting in a VM (kernel lane) | decide the lead claim and the GPU path |
 | M1 | Rust Core + mature megakernel backend on ordinary Linux user space, no vLLM; serves Qwen3-0.6B/8B with batching, cancel, streaming | real service; this is also the key ablation baseline |
-| M2 | Trimmed Linux, no user space, path A, same Core | net OS-layer effect vs M1 |
-| M3 | Path B + KHO state preservation + C3 checks | C2/C3 data |
+| M2 | Trimmed Linux, no user space, same Core, GPU work submitted by ModelOS through the modified driver | net OS-layer effect vs M1 |
+| M3 | KHO state preservation + C3 checks | C2/C3 data |
 | M4 | Training domain + 4-Spark failover + soak | production capability |
 
 ## 5. Evaluation
@@ -197,7 +202,9 @@ See [related-work.md](related-work.md).
 ## 7. Risks
 
 - After tuning, Linux may already flatten P99, removing C1 (then lead with C2).
-- GPU submission without libcuda on sm_120/sm_121 (path B) may not be feasible.
+- Submitting work through a modified NVIDIA driver on sm_120/sm_121 is
+  unproven: tinygrad shows submission without libcuda is possible, not that
+  the port is small.
 - RTX 5090 VFIO passthrough has a reported FLR reset bug (GPU unresponsive after
   VM shutdown until host reboot), so GPU-in-VM iteration on a shared host is
   risky; GPU bring-up is planned on a dedicated bare-metal host instead.
