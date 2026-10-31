@@ -1,64 +1,72 @@
-# Retained-code classification for the continuation
+# Retained-code classification after operator quote 26
 
-Base: Linux v6.18.57, `2ff600d29ee478d0a8d46ef8a58afb5e038fe692`, with the
-first two ModelOS patches. Evidence comes from the measured K5 C image's
-relocations and the final NVIDIA compute-module imports. This is a consumer
-classification, not permission to delete a whole mixed translation unit.
+Linux base: v6.18.57, `2ff600d29ee478d0a8d46ef8a58afb5e038fe692`.
+NVIDIA base: 615.78.08, `1a82fbfda8f321b056eb3568850f9316c5e465c5`.
+The original K5 relocation inventory is the before state; the numbered Linux
+patches and the NVIDIA patch describe the source exclusions and replacements.
+Category **b is modifiable**, not a constraint to reuse an unchanged driver.
+There is no libcuda path and no tripwire.
 
-- **a**: no model payload/hardware consumer; an accidental Linux boot, syscall
-  or user-return root must be cut, then dead code eliminated.
-- **b**: kernel thread/memory/driver machinery or an actual NVIDIA interface
-  reference. Preserve the API while the GPU path remains undecided. The CPU
-  image may omit an unreferenced implementation; the driver compatibility
-  image must still compile/link the modules.
-- **c**: hardware execution, CPU bring-up and interrupt/timekeeping mechanism.
+- **a — delete:** CPU user execution/ABI, user process memory, user file and
+  driver interfaces, and their otherwise unneeded initialization roots.
+- **b — keep only with a kernel consumer:** worker/driver execution, explicit
+  memory ownership and RM operations. Replace the driver OS boundary where
+  its old consumer was a user program.
+- **c — hardware mechanism:** CPU/IRQ/time/SMP initialization, page tables,
+  cache/TLB maintenance, PCI/DMA and the console transport actually used.
 
-## Every K5 inventory group
+## Every original K5 inventory group
 
-| K5 group | Classes and precise split |
+| Group | Split and current reason |
 | --- | --- |
-| arch/x86 | **a:** syscall/SYSRET paths, user-return work, user page-fault dispatch, ptrace/user-regset and vDSO mapping. **b:** context switch, kernel vmalloc/ioremap/cache/DMA helpers used by drivers. **c:** long-mode/page-table setup, fault entry for kernel addresses, IDT/APIC, timers, SMP trampoline, CPU initialization and alternatives. |
-| drivers | **a:** terminal file/ioctl/session interface and userspace device helpers, absent a service consumer. **b:** driver core, PCI/DMA/virtio and firmware API; firmware filesystem fallback has no consumer once the kernel-only profile is builtin-only. **c:** console transport and hardware discovery used for this VM's CPU/IRQ setup. |
-| fs | **a:** exec/binfmt, mounts/namespaces, pidfds, ordinary file/syscall/path/page-cache interfaces with no remaining caller. **b:** file/proc capability operations actually imported by NVIDIA must be separated from unused POSIX entry points; the small nv-caps proc dependency will be patched out. |
-| init | **a:** user-mode PID 1 creation, user filesystem/console-FD preparation, init execution and usermode-helper enabling. **b/c:** kthread/workqueue/RCU initialization and the ModelOS entry; hardware initcalls remain roots. |
-| kernel | **a:** syscall wrappers, Unix sessions/groups, user signal delivery, ptrace/user-return work, user process exit notifications. **b:** task allocation/IDs, scheduler, kernel clone/exit, kthreads, workqueues, RCU, locks and credentials/parameter helpers actually used by drivers. **c:** IRQ, time and CPU hotplug/bring-up infrastructure. |
-| mm | **a:** syscall-side mmap/brk, user faults, user VMA duplication/COW/rmap and swap-file interfaces without a remaining consumer. **b:** page/slab/per-CPU allocators, vmalloc/vmap, kernel mapping/pinning and required allocator reclaim. Some VMA/GUP APIs remain NVIDIA references; do not equate deleting user syscall wrappers with deleting those driver interfaces. **c:** initial/direct page tables and TLB synchronization. |
-| lib and the two lib.a archives | Class follows actual caller: **a** for dead user/POSIX-only helpers; **b/c** for arithmetic, strings, bitmaps, lists, encoding, instruction decode and synchronization support used by retained code. Library archive membership alone does not prove final-image reachability. |
-| security | **a:** checks reachable only through removed user interfaces. **b:** the small credentials/capability helpers referenced by kernel task/driver code. |
+| arch/x86 | **a removed:** syscall dispatch/table/entry, SYSRET, user IRET trampoline and NMI/IST user-stack branches, vDSO mapping, ptrace/regsets, user faults and mmap policy. **b/c retained:** kernel context switching, FPU context, instruction decode and safe kernel fault fixup, long-mode page tables, GS/per-CPU state, IDT/APIC, SMP trampoline, CPU identification, alternatives, clock sources and TLB invalidation. |
+| init | **a removed:** rootfs/initramfs, console file descriptors, exec and user-mode PID 1. **b/c retained:** kernel bootstrap and initcalls followed by C/Rust ModelOS entry; PID 1 is an internal kernel thread, not a user init program. |
+| kernel | **a removed:** native syscall bodies, process wait/pidfd, user signal delivery and ptrace notifications, user-mm/file/namespace cloning and exit work. **b retained:** kernel task allocation/IDs, kernel-thread lifecycle, scheduler, workqueues, RCU, locks, task stacks, static credential/namespace containers and boot parameters. Kernel diagnostic output uses printk rather than seq_file. **c retained:** IRQs, time and CPU bring-up. Internal task_struct/signal_struct layout is not claimed erased. |
+| mm | **a removed from Kbuild:** mmap/VMA/COW/rmap/GUP, swap, file/page-cache, writeback and reclaim implementation. **b retained:** physical page/slab/per-CPU allocation and kernel vmalloc/vmap/ioremap for driver buffers. The allocator no longer reclaims user/file pages. **c retained:** direct-map/physical-page metadata and kernel page-table population. `mm/modelos.c` extracts these shared mechanisms without user VMA handling. |
+| fs | **a removed:** the entire fs built-in archive is empty in the kernel-only profile, including exec, mounts, file descriptors, char devices, procfs, pidfs and NLS registration. Unicode conversion and a byte-buffer helper used outside VFS are extracted as ordinary kernel utilities. |
+| drivers | **a removed:** TTY/file operations, /dev/mem/misc, unused MEI/VGA user interfaces, filesystem firmware fallback. **b/c retained:** device core, ACPI, PCI, virtio, IRQ/DMA and boot serial transport. The modified NVIDIA layer has no char-device registration, ioctl/open/poll/mmap table or procfs caps implementation; unsupported user-buffer/FD operations return an error without Linux user-memory code. |
+| security | **a removed:** VFS/capability/user policy units. **b retained elsewhere:** trusted kernel task credential references used by Linux task allocation and driver identity/locking. There is no per-user permission boundary in the image. |
+| lib and lib.a | Follow the caller, not the archive name. **a removed:** user iterators, executable build-ID file reading, user mapping/path helpers. **b/c retained:** strings, bitmaps, integer operations, lists, logging, encoding and instruction/probe helpers needed by kernel workers, hardware setup or the driver. |
 
-`mm/swap.c` also implements generic LRU/page-reference machinery, and
-`kernel/fork.c` implements kthread creation. Their filenames do not establish
-that the whole files are user-only. Likewise a kernel `vmap_area` is not a
-user `vm_area_struct`. Retained sub-functions must be justified by references.
+A kernel `vmap_area` is not a user `vm_area_struct`. `memmap`/`vmemmap` describes
+physical struct-page metadata, not a user mmap. These cannot be deleted merely
+by a name match. Conversely, the old `mm_alloc()` had a real hardware caller:
+`arch/x86/mm/init.c:poking_init` allocates the temporary page-table root used by
+kernel text patching. It is replaced with `modelos_kernel_mm_alloc()`, which
+initializes only the kernel page-table context. This root never belongs to a
+task and has no VMA tree, user faults, COW, executable file or rmap. Service
+workers retain `task->mm == NULL` and use `init_mm` as their active mapping.
 
-## Concrete reference evidence
+## Symbol-reference evidence and action
 
-[before-reference-edges.tsv](before-reference-edges.tsv) records 519 selected
-caller-to-symbol relocation edges from the original built objects. Relevant
-chains include:
+[before-reference-edges.tsv](before-reference-edges.tsv) contains 519 selected
+relocation edges from the original K5 image. The resulting cuts are:
 
-| Reference chain | Class / action |
+| Before chain | Source action / retained consumer |
 | --- | --- |
-| entry_SYSCALL_64 -> do_syscall_64 -> x64_sys_call -> __x64_sys_mmap/brk/execve/read/... | **a:** replace the assembly entry with a fail-closed tripwire, omit dispatch and its table, discard unreferenced wrappers. |
-| ret_from_fork -> syscall_exit_to_user_mode; irqentry_exit_to_user_mode -> exit_to_user_mode_prepare -> user-return/signal work | **a:** fail immediately on the attempted user return, preserving the kernel-thread branch. |
-| x86 handle_page_fault -> do_user_addr_fault -> handle_mm_fault | **a** for architectural user faults: reject instead. Kernel-address fault fixup and driver GUP APIs are separate. |
-| start_kernel -> vfs_caches_init_early/vfs_caches_init/proc_root_init/nsfs_init | **a:** these are boot roots for unused user namespace/filesystem services, not evidence that an idle/busy kernel worker needs a rootfs. |
-| kernel_clone/copy_process -> copy_mm/dup_mmap; exit_mm/mmput -> exit_mmap -> VMA/rmap teardown | Mixed: preserve kernel task lifecycle **b**, eliminate the user-mm branch **a** where no driver reference remains. |
-| allocator slow path -> reclaim/shrinkers, and vmalloc -> kernel page-table population | **b/c**, not a user demand-paging interface. |
-| NVIDIA imports kthread_create_on_node/kthread_stop/queue_work_on/schedule | **b:** concrete thread/scheduler consumers. |
-| NVIDIA imports vmalloc/vmap/page-pinning and dma_map_*/PCI helpers | **b:** keep these APIs pending the GPU decision. |
-| nv_get_firmware -> request_firmware/release_firmware | **b** API; filesystem/user-helper fallback is **a** in a builtin-firmware-only image. No matching GPU firmware has yet been supplied or exercised. |
-| nv-caps.c -> proc capability directory/file helpers | **b** only due to the unchanged wrapper; isolate/remove that small proc dependency rather than retain all procfs. |
+| entry_SYSCALL_64 → do_syscall_64 → x64_sys_call → __x64_sys_* | Omit dispatch/table, delete the assembly entry and source-exclude syscall bodies. No replacement syscall stub. EFER.SCE is clear and LSTAR/CSTAR/STAR targets are zero; user GDT descriptors are omitted. |
+| ret_from_fork → syscall_exit_to_user_mode | Kernel-thread function returns to do_exit. Delete the user return and user frame-creation branch. |
+| irqentry_exit_to_user_mode → signal/ptrace/resume work | Source-exclude the whole user enter/exit work; retain kernel IRQ/NMI return through IRET. |
+| handle_page_fault → do_user_addr_fault → handle_mm_fault | No user-fault dispatch; low-address kernel faults follow the normal kernel-fault path. No user MM implementation in the final link. |
+| copy_process → copy_mm/dup_mmap; exit_mm → mmput/exit_mmap | Keep kernel task creation/exit, replace mm/files/fs/namespace cloning with the kernel-only case, remove user teardown and process-parent notification/wait. |
+| start_kernel → vfs_caches_init/proc_root_init/nsfs_init/pidfs_init | Remove those roots and their caches. Omit mount and noinitramfs objects. |
+| poking_init → mm_alloc → user-mm initialization | Replace with a small kernel page-table allocator, preserve get_locked_pte and kernel PTE/PMD/PUD allocation. |
+| page allocation slow path → vmscan/page-cache/OOM | Remove the user/file reclaim policy; physical allocation and explicit freeing remain. Allocation policy changes are described in the main report. |
+| nv_get_firmware → request_firmware | Preserve built-in firmware lookup/API. Delete filesystem/user-helper fallback. Matching GSP blobs are still a hardware-test input. |
+| nv-caps → procfs/cdev; nvidia_fops → ioctl/mmap/open | Delete those implementations; keep only unsupported compatibility callbacks needed by RM's compiled OS-boundary ABI. |
+| NVIDIA nvidia-uvm user VA/fault service | Not built. Direct submission uses a kernel RM client and RM-owned GPU page tables, with no Linux user VMA or page-pinning service. |
+| raw RM bridge → RM_API.Alloc/Control/MapToCpu/Map/Free | New trusted-kernel transport, wrapped in NV_ENTER_RM_RUNTIME/NV_EXIT_RM_RUNTIME. No ioctl or fd. |
 
-The NVIDIA evidence is in [nvidia-imports.txt](../inventory/nvidia-imports.txt)
-and its proc/DMA-BUF failures in [nvidia-dependencies.log](../logs/nvidia-dependencies.log).
-The categories will be refined by actual linker-discard evidence, boot tests
-and module-link results after each successful removal.
+[driver-core-source-calls.tsv](driver-core-source-calls.tsv) gives literal
+source locations for the remaining OS-boundary calls. They include
+`nv-kthread-q.c → kthread_create/kthread_stop`, work submission and wait queues,
+`nv-vm.c/nv.c → page allocation/vmap/kernel mapping`, `nv-dma.c → dma_map_*`,
+`nv-pci.c → PCI/IRQ registration`, and `nv.c → request_firmware`. Some source
+sites are conditional; the final built-in link and symbol inventory, rather
+than this text scan alone, establish the compiled configuration.
 
-## Execution separation
-
-The trim lane owns `/workspaces/src/linux` and only its numbered Linux
-patches. `serve/`, `kernel/patches/serve-*`, `docs/minimal-serve/` and
-`/workspaces/src/linux-serve` belong to the serve lane. Shared Git operations
-wait on index.lock, never remove another writer's lock, and stage only owned
-paths. The trim builder must exclude serve-* patches.
+RM clients, GPU address spaces, channels and USERD/USERMODE hardware objects
+are GPU resources owned by the kernel. Those NVIDIA class names do not imply
+a CPU ring-3 program, a Linux process mm or a /dev interface. The Linux UVM
+module and its CPU-user page-fault/migration API are separate and have no
+consumer in the direct-RM path.

@@ -591,3 +591,57 @@ Evidence: [boot](trim/entry-boot.log), [ELF and source metrics](trim/entry-measu
 `kernel/measure.py --preprocess` counts active main-source line positions, not
 headers or live semantic LOC; full selected input lines and final symbol lists
 are also retained. Discarded functions can still occur in the input count.
+
+### Removal 2: CPU user memory and VFS are absent
+
+`0004-remove-exec-and-user-mm-roots.patch` source-excludes the remaining user
+helpers and removes the complete VFS, user VMA/mmap/brk/COW/rmap/GUP, swap,
+file/page-cache/writeback and user reclaim units from Kbuild. No process
+address space is cloned or destroyed, no filesystem/file table is inherited,
+and no signal is delivered to user space. Internal kernel task allocation,
+IDs, stack switching, driver workqueues and physical allocation remain.
+The modified-driver built-in qualification is recorded in the following work;
+this checkpoint establishes the CPU image and does not claim GPU execution.
+
+Four workers passed a 30-second KVM run (all four reached their 20-second busy
+report), CPL 0, `mm=none`, no initrd, no disk/network export. QMP quit cleanly.
+Boot wall time was 0.585247 s for this run, not a performance guarantee.
+The final ELF audit found zero symbols in all measured syscall/exec/user-mm,
+user-signal/ptrace, user-return, VFS and module-loader families. It is a
+specified-family audit; unused user-copy helpers are investigated separately.
+
+| Measurement | Removal 2 |
+| --- | ---: |
+| bzImage bytes | 873472 |
+| Complete vmlinux ELF bytes | 11236168 |
+| ELF text / data / bss bytes | 3765277 / 1443928 / 798720 |
+| Defined sized symbols / text symbols | 14024 / 10133 |
+| Selected compilation input files / full input lines | 662 / 479247 |
+| Active main-source line positions | 214344 |
+
+The compiler is now Clang 19 ThinLTO with section GC; the earlier C baseline
+used GCC. Byte changes therefore include compiler/linker effects. Complete ELF
+size can grow while bzImage/loadable sections shrink; symbols, relocations and
+alignment are not resident executable work. Input-line counts include inactive
+source text; active counts exclude headers and C files included by other C
+files, and include functions later discarded by the linker. Neither is claimed
+as live semantic LOC. The metric file retains its exact definition and hashes.
+
+A real mixed consumer was `poking_init -> mm_alloc`: x86 text patching needs a
+separate kernel-only page-table root. The patch replaces the general allocator
+with `modelos_kernel_mm_alloc`, initializing only the kernel page-table context.
+It has no user VMA tree, executable file, COW, rmap or per-process owner, and is
+never assigned to task->mm. The obsolete mm_struct user-copy slab is omitted.
+This is a proposed clarification to design.md's 'one static mapping' wording:
+there is one service mapping plus this kernel text-patching root; kernel
+vmap/ioremap can also populate mappings. No design/instruction file was edited.
+
+Two failed attempts were useful checks: overriding `LDFLAGS_vmlinux` for extra
+link diagnostics removed x86's 2 MiB LOAD alignment (fixed by the normal build
+script), and an overbroad pidfd exclusion also removed task allocation (fixed
+by narrowing it to pidfd setup). The final boot log is from the corrected image.
+No tripwire or transition-count result is used.
+
+Evidence: [boot](trim/mm-boot.log), [ELF/source metrics](trim/mm-measure.json),
+[current classification](trim/classification.md),
+[selected function exclusions](trim/source-exclusions.tsv).

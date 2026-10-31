@@ -24,7 +24,7 @@ cmd = ['qemu-system-x86_64', '-machine', f'pc,accel={accel}', '-m', '1024',
        '-smp', '4', '-nodefaults', '-display', 'none', '-serial', 'stdio',
        '-monitor', 'none', '-no-reboot', '-qmp', f'unix:{qmp},server=on,wait=off',
        '-kernel', str(out / 'arch/x86/boot/bzImage')]
-line = 'console=ttyS0,115200 earlyprintk=serial,ttyS0,115200 printk.time=1 panic=-1'
+line = 'console=ttyS0,115200 earlyprintk=serial,ttyS0,115200 printk.time=1 panic=-1 keep_bootcon'
 if accel == 'kvm':
     cmd += ['-cpu', 'host']
 if profile in ('baseline', 'tiny'):
