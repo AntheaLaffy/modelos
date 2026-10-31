@@ -6,6 +6,47 @@ are kept separate: prior work motivates the method; only VM logs establish a
 working configuration. Linux and driver sources live outside this repository.
 
 
+## Public fork publication (quote 30)
+
+The canonical source branches are public and were pushed without force:
+
+| Repository / branch | Published head | Upstream base |
+| --- | --- | --- |
+| [yunwei37/linux — modelos/v6.18.57](https://github.com/yunwei37/linux/tree/modelos/v6.18.57) | `6595a5c0983133005c51a1b16e4805cde5209bab` | `2ff600d29ee478d0a8d46ef8a58afb5e038fe692` (v6.18.57) |
+| [yunwei37/open-gpu-kernel-modules — modelos/615.78.08](https://github.com/yunwei37/open-gpu-kernel-modules/tree/modelos/615.78.08) | `3751c47901dccc668830e38f8970c06788a4e314` | `1a82fbfda8f321b056eb3568850f9316c5e465c5` (615.78.08) |
+
+The Linux publication has seven ordered source-removal commits plus public
+minimal configurations/documentation. The driver commit contains the modified
+kernel OS boundary, RM bridge and the previously compile-checked submission
+component. Linux history was fetched through v6.18, shared with the public
+fork; NVIDIA history reaches shared ancestor
+`61dcc93722ecb418bb5f2e00923f05b4b8051dd1`. No history was rewritten.
+
+`kernel/sources.env` is the build pin. The numbered patch stack and duplicate
+submission C file were removed from this repository; Git history retains the
+historical experiments. `kernel/patches/README.md` points at the forks and
+serve-lane patches remain untouched. The build helpers now check the fork
+pins and never overwrite source with a second patch/copy implementation.
+
+To rebuild from the public forks without applying ModelOS patches:
+
+```sh
+git clone --branch modelos/v6.18.57 https://github.com/yunwei37/linux.git linux
+git -C linux checkout 6595a5c0983133005c51a1b16e4805cde5209bab
+git clone --branch modelos/615.78.08 https://github.com/yunwei37/open-gpu-kernel-modules.git nvidia
+git -C nvidia checkout 3751c47901dccc668830e38f8970c06788a4e314
+make -C nvidia -j4 kernel-open/nvidia/nv-kernel.o_binary
+ln -s "$(realpath nvidia/kernel-open)" linux/drivers/modelos-nvidia
+make -C linux O=/workspaces/build/from-forks LLVM=1 modelos_nvidia_defconfig
+make -C linux O=/workspaces/build/from-forks LLVM=1 -j4 bzImage
+# CPU-only alternatives: modelos_cpu_defconfig / modelos_rust_defconfig.
+```
+
+The ModelOS helpers also rebuild the pinned branches with the existing full
+profile configs. The remaining sections describe the historical patch-based
+measurements; their old patch paths refer to the recorded ModelOS commits,
+not to a second active implementation.
+
 ## Current result: source deletion and direct RM (quote 26)
 
 The current C and Rust images boot in KVM with **no user init, initramfs,
@@ -857,3 +898,11 @@ Kernel scheduler/vmap services can later be replaced by ModelOS executors and
 arenas at their documented driver call sites; the current build still has
 those actual consumers. No hardware-execution or model-serving result is
 inferred from this compile/link experiment.
+
+The published snapshot was rebuilt through the migrated pin-based helpers and
+passed a 30-second, four-vCPU KVM run without GPU/initramfs/user init. All four
+workers reached the 20-second busy report at CPL 0/mm=none; kthread exit
+returned 37. See [publication build](forks/publication-build.log) and
+[publication boot](forks/publication-boot.log). GitHub ref API checks matched
+both branch heads listed above. This establishes publication/rebuild/no-GPU
+boot, not GPU execution.

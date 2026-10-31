@@ -1,0 +1,408 @@
+make: Entering directory '/workspaces/src/linux'
+make[1]: Entering directory '/workspaces/build/modelos-trim-nvidia-gpu'
+  GEN     Makefile
+#
+# No change to .config
+#
+make[1]: Leaving directory '/workspaces/build/modelos-trim-nvidia-gpu'
+make: Leaving directory '/workspaces/src/linux'
+make: Entering directory '/workspaces/src/open-gpu-kernel-modules'
+make -C src/nvidia
+make[1]: Entering directory '/workspaces/src/open-gpu-kernel-modules/src/nvidia'
+make[1]: Nothing to be done for 'default'.
+make[1]: Leaving directory '/workspaces/src/open-gpu-kernel-modules/src/nvidia'
+cd kernel-open/nvidia/ && ln -sf ../../src/nvidia/_out/Linux_x86_64/nv-kernel.o nv-kernel.o_binary
+make: Leaving directory '/workspaces/src/open-gpu-kernel-modules'
+make: Entering directory '/workspaces/src/linux'
+make[1]: Entering directory '/workspaces/build/modelos-trim-nvidia-gpu'
+  GEN     Makefile
+  UPD     include/config/kernel.release
+  UPD     include/generated/utsrelease.h
+  DESCEND objtool
+  CALL    /workspaces/src/linux/scripts/checksyscalls.sh
+  INSTALL libsubcmd_headers
+  CC      init/version.o
+  CC      kernel/sys.o
+  AR      init/built-in.a
+/workspaces/src/linux/kernel/sys.c:235:12: warning: unused function 'set_one_prio' [-Wunused-function]
+  235 | static int set_one_prio(struct task_struct *p, int niceval, int error)
+      |            ^~~~~~~~~~~~
+/workspaces/src/linux/kernel/sys.c:1089:13: warning: unused function 'do_sys_times' [-Wunused-function]
+ 1089 | static void do_sys_times(struct tms *tms)
+      |             ^~~~~~~~~~~~
+/workspaces/src/linux/kernel/sys.c:1231:12: warning: unused function 'do_getpgid' [-Wunused-function]
+ 1231 | static int do_getpgid(pid_t pid)
+      |            ^~~~~~~~~~
+/workspaces/src/linux/kernel/sys.c:1377:12: warning: unused function 'override_release' [-Wunused-function]
+ 1377 | static int override_release(char __user *release, size_t len)
+      |            ^~~~~~~~~~~~~~~~
+/workspaces/src/linux/kernel/sys.c:1564:12: warning: unused function 'do_prlimit' [-Wunused-function]
+ 1564 | static int do_prlimit(struct task_struct *tsk, unsigned int resource,
+      |            ^~~~~~~~~~
+/workspaces/src/linux/kernel/sys.c:1756:13: warning: unused function 'rlim_to_rlim64' [-Wunused-function]
+ 1756 | static void rlim_to_rlim64(const struct rlimit *rlim, struct rlimit64 *rlim64)
+      |             ^~~~~~~~~~~~~~
+/workspaces/src/linux/kernel/sys.c:1768:13: warning: unused function 'rlim64_to_rlim' [-Wunused-function]
+ 1768 | static void rlim64_to_rlim(const struct rlimit64 *rlim64, struct rlimit *rlim)
+      |             ^~~~~~~~~~~~~~
+/workspaces/src/linux/kernel/sys.c:1781:12: warning: unused function 'check_prlimit_permission' [-Wunused-function]
+ 1781 | static int check_prlimit_permission(struct task_struct *task,
+      |            ^~~~~~~~~~~~~~~~~~~~~~~~
+/workspaces/src/linux/kernel/sys.c:1914:13: warning: unused function 'accumulate_thread_rusage' [-Wunused-function]
+ 1914 | static void accumulate_thread_rusage(struct task_struct *t, struct rusage *r)
+      |             ^~~~~~~~~~~~~~~~~~~~~~~~
+/workspaces/src/linux/kernel/sys.c:2284:12: warning: unused function 'prctl_set_mm' [-Wunused-function]
+ 2284 | static int prctl_set_mm(int opt, unsigned long addr,
+      |            ^~~~~~~~~~~~
+/workspaces/src/linux/kernel/sys.c:2427:12: warning: unused function 'prctl_get_tid_address' [-Wunused-function]
+ 2427 | static int prctl_get_tid_address(struct task_struct *me, int __user * __user *tid_addr)
+      |            ^~~~~~~~~~~~~~~~~~~~~
+/workspaces/src/linux/kernel/sys.c:2433:12: warning: unused function 'propagate_has_child_subreaper' [-Wunused-function]
+ 2433 | static int propagate_has_child_subreaper(struct task_struct *p, void *data)
+      |            ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+/workspaces/src/linux/kernel/sys.c:2479:12: warning: unused function 'prctl_set_vma' [-Wunused-function]
+ 2479 | static int prctl_set_vma(unsigned long opt, unsigned long addr,
+      |            ^~~~~~~~~~~~~
+/workspaces/src/linux/kernel/sys.c:2549:12: warning: unused function 'prctl_get_auxv' [-Wunused-function]
+ 2549 | static int prctl_get_auxv(void __user *addr, unsigned long len)
+      |            ^~~~~~~~~~~~~~
+/workspaces/src/linux/kernel/sys.c:2559:12: warning: unused function 'prctl_get_thp_disable' [-Wunused-function]
+ 2559 | static int prctl_get_thp_disable(unsigned long arg2, unsigned long arg3,
+      |            ^~~~~~~~~~~~~~~~~~~~~
+/workspaces/src/linux/kernel/sys.c:2575:12: warning: unused function 'prctl_set_thp_disable' [-Wunused-function]
+ 2575 | static int prctl_set_thp_disable(bool thp_disable, unsigned long flags,
+      |            ^~~~~~~~~~~~~~~~~~~~~
+/workspaces/src/linux/kernel/sys.c:2986:12: warning: unused function 'do_sysinfo' [-Wunused-function]
+ 2986 | static int do_sysinfo(struct sysinfo *info)
+      |            ^~~~~~~~~~
+17 warnings generated.
+  CC      drivers/base/firmware_loader/main.o
+  AR      kernel/built-in.a
+/workspaces/src/linux/drivers/base/firmware_loader/main.c:836:15: warning: unused variable 'kern_cred' [-Wunused-variable]
+  836 |         struct cred *kern_cred = NULL;
+      |                      ^~~~~~~~~
+/workspaces/src/linux/drivers/base/firmware_loader/main.c:837:21: warning: unused variable 'old_cred' [-Wunused-variable]
+  837 |         const struct cred *old_cred;
+      |                            ^~~~~~~~
+/workspaces/src/linux/drivers/base/firmware_loader/main.c:838:7: warning: unused variable 'nondirect' [-Wunused-variable]
+  838 |         bool nondirect = false;
+      |              ^~~~~~~~~
+/workspaces/src/linux/drivers/base/firmware_loader/main.c:489:1: warning: unused function 'fw_get_filesystem_firmware' [-Wunused-function]
+  489 | fw_get_filesystem_firmware(struct device *device, struct fw_priv *fw_priv,
+      | ^~~~~~~~~~~~~~~~~~~~~~~~~~
+4 warnings generated.
+  AR      drivers/base/firmware_loader/built-in.a
+  AR      drivers/base/built-in.a
+
+Warning: Compiler version check failed:
+
+The major and minor number of the compiler used to
+compile the kernel:
+
+Debian clang version 19.1.7 (3+b1), Debian LLD 19.1.7
+
+does not match the compiler used here:
+
+Debian clang version 19.1.7 (3+b1)
+Target: x86_64-pc-linux-gnu
+Thread model: posix
+InstalledDir: /usr/lib/llvm-19/bin
+
+It is recommended to set the CC environment variable
+to the compiler that was used to compile the kernel.
+
+To skip the test and silence this warning message, set
+the IGNORE_CC_MISMATCH environment variable to "1".
+However, mixing compiler versions between the kernel
+and kernel modules can result in subtle bugs that are
+difficult to diagnose.
+
+*** Failed CC version check. ***
+
+ CONFTEST: set_pages_uc
+ CONFTEST: set_memory_uc
+ CONFTEST: set_memory_array_uc
+ CONFTEST: set_pages_array_uc
+ CONFTEST: ioremap_cache
+ CONFTEST: ioremap_wc
+ CONFTEST: pde_data
+ CONFTEST: xen_ioemu_inject_msi
+ CONFTEST: phys_to_dma
+ CONFTEST: pci_rebar_get_possible_sizes
+ CONFTEST: get_backlight_device_by_name
+ CONFTEST: flush_cache_all
+ CONFTEST: vmf_insert_pfn
+ CONFTEST: jiffies_to_timespec
+ CONFTEST: ktime_get_raw_ts64
+ CONFTEST: pci_enable_atomic_ops_to_root
+ CONFTEST: pcie_is_cxl
+ CONFTEST: cxl_init_supported
+ CONFTEST: vga_tryget
+ CONFTEST: cc_platform_has
+ CONFTEST: cc_attr_guest_sev_snp
+ CONFTEST: hv_get_isolation_type
+ CONFTEST: seq_read_iter
+ CONFTEST: follow_pfn
+ CONFTEST: ptep_get
+ CONFTEST: pfn_is_map_memory
+ CONFTEST: drm_gem_object_put_unlocked
+ CONFTEST: add_memory_driver_managed
+ CONFTEST: of_dma_configure
+ CONFTEST: i2c_new_client_device
+ CONFTEST: icc_get
+ CONFTEST: devm_of_icc_get
+ CONFTEST: icc_put
+ CONFTEST: icc_set_bw
+ CONFTEST: dma_map_ops_has_map_phys
+ CONFTEST: dma_buf_ops_has_map
+ CONFTEST: dma_buf_ops_has_map_atomic
+ CONFTEST: dma_buf_attachment_has_peer2peer
+ CONFTEST: devm_clk_bulk_get_all
+ CONFTEST: thermal_zone_for_each_trip
+ CONFTEST: thermal_bind_cdev_to_trip
+ CONFTEST: thermal_unbind_cdev_from_trip
+ CONFTEST: update_devfreq
+ CONFTEST: get_task_ioprio
+ CONFTEST: mdev_set_iommu_device
+ CONFTEST: offline_and_remove_memory
+ CONFTEST: stack_trace
+ CONFTEST: crypto_tfm_ctx_aligned
+ CONFTEST: assign_str
+ CONFTEST: ioasid_get
+ CONFTEST: mm_pasid_drop
+ CONFTEST: iommu_sva_bind_device_has_drvdata_arg
+ CONFTEST: shrinker_alloc
+ CONFTEST: vma_flags_set_word
+ CONFTEST: vm_flags_set
+ CONFTEST: get_dev_pagemap_has_pgmap_arg
+ CONFTEST: iommu_is_dma_domain
+ CONFTEST: use_dma_iommu
+ CONFTEST: sg_alloc_table_from_pages_segment
+ CONFTEST: is_export_symbol_present_vmap_pfn
+ CONFTEST: is_export_symbol_gpl_sme_active
+ CONFTEST: is_export_symbol_present_swiotlb_map_sg_attrs
+ CONFTEST: is_export_symbol_present_swiotlb_dma_ops
+ CONFTEST: is_export_symbol_present___close_fd
+ CONFTEST: is_export_symbol_present_close_fd
+ CONFTEST: is_export_symbol_present_pxm_to_node
+ CONFTEST: is_export_symbol_present_screen_info
+ CONFTEST: is_export_symbol_gpl_screen_info
+ CONFTEST: is_export_symbol_present_sysfb_primary_display
+ CONFTEST: is_export_symbol_gpl_sysfb_primary_display
+ CONFTEST: is_export_symbol_present_i2c_bus_status
+ CONFTEST: is_export_symbol_present_tegra_fuse_control_read
+ CONFTEST: is_export_symbol_present_pci_find_host_bridge
+ CONFTEST: is_export_symbol_present_tsec_comms_send_cmd
+ CONFTEST: is_export_symbol_present_tsec_comms_set_init_cb
+ CONFTEST: is_export_symbol_present_tsec_comms_clear_init_cb
+ CONFTEST: is_export_symbol_present_tsec_comms_alloc_mem_from_gscco
+ CONFTEST: is_export_symbol_present_tsec_comms_free_gscco_mem
+ CONFTEST: is_export_symbol_present_memory_block_size_bytes
+ CONFTEST: crypto
+ CONFTEST: crypto_akcipher_verify
+ CONFTEST: is_export_symbol_present_follow_pte
+ CONFTEST: follow_pte_arg_vma
+ CONFTEST: dma_buf_ops_attach_has_arg_dev
+ CONFTEST: is_export_symbol_present_follow_pfnmap_start
+ CONFTEST: is_export_symbol_gpl_pci_ats_supported
+ CONFTEST: ecc_digits_from_bytes
+ CONFTEST: is_export_symbol_gpl_set_memory_encrypted
+ CONFTEST: is_export_symbol_gpl_set_memory_decrypted
+ CONFTEST: is_export_symbol_gpl___platform_driver_register
+ CONFTEST: is_export_symbol_present___platform_driver_register
+ CONFTEST: is_export_symbol_gpl_mutex_destroy
+ CONFTEST: is_export_symbol_present_hrtimer_setup
+ CONFTEST: is_export_symbol_present_timer_delete_sync
+ CONFTEST: is_export_symbol_gpl_iommu_dev_enable_feature
+ CONFTEST: is_export_symbol_gpl_iommu_dev_disable_feature
+ CONFTEST: is_export_symbol_gpl___vma_start_write
+ CONFTEST: is_export_symbol_present_lockdep_register_key
+ CONFTEST: is_export_symbol_gpl_pci_find_dvsec_capability
+ CONFTEST: is_export_symbol_present_wait_for_device_probe
+ CONFTEST: is_export_symbol_gpl_dma_iova_try_alloc
+ CONFTEST: is_export_symbol_present_shmem_kernel_file_setup
+ CONFTEST: vmf_insert_pfn_prot
+ CONFTEST: sysfs_slab_unlink
+ CONFTEST: proc_ops
+ CONFTEST: vmalloc_has_pgprot_t_arg
+ CONFTEST: mm_has_mmap_lock
+ CONFTEST: pci_channel_state
+ CONFTEST: remove_memory_has_nid_arg
+ CONFTEST: add_memory_driver_managed_has_mhp_flags_arg
+ CONFTEST: num_registered_fb
+ CONFTEST: pci_driver_has_driver_managed_dma
+ CONFTEST: device_has_tdi_enabled
+ CONFTEST: memory_failure_queue_has_trapno_arg
+ CONFTEST: foll_longterm_present
+ CONFTEST: bus_type_has_iommu_ops
+ CONFTEST: of_property_for_each_u32_has_internal_args
+ CONFTEST: platform_driver_struct_remove_returns_void
+ CONFTEST: class_create_has_no_owner_arg
+ CONFTEST: class_devnode_has_const_arg
+ CONFTEST: pm_qos_read_value_supported
+ CONFTEST: devfreq_dev_profile_has_is_cooling_device
+ CONFTEST: devfreq_has_freq_table
+ CONFTEST: devfreq_has_suspend_freq
+ CONFTEST: has_enum_pidtype_tgid
+ CONFTEST: bpmp_mrq_has_strap_set
+ CONFTEST: register_shrinker_has_format_arg
+ CONFTEST: nr_kernel_misc_reclaimable
+ CONFTEST: pci_resize_resource_has_exclude_bars_arg
+ CONFTEST: dmem_cgrp_id
+ CONFTEST: dmem_cgroup_register_region_has_init_arg
+ CONFTEST: misc_cgrp_id
+ CONFTEST: is_vma_write_locked_has_mm_lock_seq_arg
+ CONFTEST: percpu_mm_counter
+ CONFTEST: dom0_kernel_present
+ CONFTEST: nvidia_vgpu_kvm_build
+ CONFTEST: nvidia_grid_build
+ CONFTEST: nvidia_grid_csp_build
+ CONFTEST: get_user_pages
+ CONFTEST: get_user_pages_remote
+ CONFTEST: pin_user_pages
+ CONFTEST: pin_user_pages_remote
+ CONFTEST: pm_runtime_available
+ CONFTEST: pm_domain_available
+ CONFTEST: vm_fault_t
+ CONFTEST: pci_class_multimedia_hd_audio
+ CONFTEST: vfio_pci_core_available
+ CONFTEST: cmd_uphy_display_port_init
+ CONFTEST: cmd_uphy_display_port_off
+ CONFTEST: memory_failure_mf_sw_simulated_defined
+ CONFTEST: device_vm_build
+ CONFTEST: pcie_reset_flr
+ CONFTEST: module_import_ns_takes_constant
+  CC      drivers/modelos-nvidia/nvidia/nv-platform.o
+  CC      drivers/modelos-nvidia/nvidia/nv-dsi-parse-panel-props.o
+  CC      drivers/modelos-nvidia/nvidia/nv-bpmp.o
+  CC      drivers/modelos-nvidia/nvidia/nv-gpio.o
+  CC      drivers/modelos-nvidia/nvidia/nv-backlight.o
+  CC      drivers/modelos-nvidia/nvidia/nv-imp.o
+  CC      drivers/modelos-nvidia/nvidia/nv-platform-pm.o
+  CC      drivers/modelos-nvidia/nvidia/nv-ipc-soc.o
+  CC      drivers/modelos-nvidia/nvidia/nv.o
+  CC      drivers/modelos-nvidia/nvidia/nv-pci.o
+  CC      drivers/modelos-nvidia/nvidia/nv-dmabuf.o
+  CC      drivers/modelos-nvidia/nvidia/nv-nano-timer.o
+  CC      drivers/modelos-nvidia/nvidia/nv-acpi.o
+  CC      drivers/modelos-nvidia/nvidia/nv-cray.o
+  CC      drivers/modelos-nvidia/nvidia/nv-dma.o
+  CC      drivers/modelos-nvidia/nvidia/nv-i2c.o
+  CC      drivers/modelos-nvidia/nvidia/nv-p2p.o
+  CC      drivers/modelos-nvidia/nvidia/nv-usermap.o
+  CC      drivers/modelos-nvidia/nvidia/nv-vm.o
+  CC      drivers/modelos-nvidia/nvidia/nv-vtophys.o
+  CC      drivers/modelos-nvidia/nvidia/os-interface.o
+  CC      drivers/modelos-nvidia/nvidia/os-mlock.o
+  CC      drivers/modelos-nvidia/nvidia/os-pci.o
+  CC      drivers/modelos-nvidia/nvidia/os-registry.o
+  CC      drivers/modelos-nvidia/nvidia/os-usermap.o
+/workspaces/src/linux/drivers/modelos-nvidia/nvidia/os-interface.c:1565:11: warning: format string is not a string literal (potentially insecure) [-Wformat-security]
+ 1565 |     panic(bugCodeStr);
+      |           ^~~~~~~~~~
+/workspaces/src/linux/drivers/modelos-nvidia/nvidia/os-interface.c:1565:11: note: treat the string as an argument to avoid this
+ 1565 |     panic(bugCodeStr);
+      |           ^
+      |           "%s", 
+  CC      drivers/modelos-nvidia/nvidia/nv-modeset-interface.o
+1 warning generated.
+  CC      drivers/modelos-nvidia/nvidia/nv-kthread-q.o
+  CC      drivers/modelos-nvidia/nvidia/nv-memdbg.o
+/workspaces/src/linux/drivers/modelos-nvidia/nvidia/nv-kthread-q.c:168:73: warning: format string is not a string literal (potentially insecure) [-Wformat-security]
+  168 |         thread[i] = kthread_create_on_node(threadfn, q, preferred_node, q_name);
+      |                                                                         ^~~~~~
+/workspaces/src/linux/drivers/modelos-nvidia/nvidia/nv-kthread-q.c:168:73: note: treat the string as an argument to avoid this
+  168 |         thread[i] = kthread_create_on_node(threadfn, q, preferred_node, q_name);
+      |                                                                         ^
+      |                                                                         "%s", 
+/workspaces/src/linux/drivers/modelos-nvidia/nvidia/nv-kthread-q.c:212:54: warning: format string is not a string literal (potentially insecure) [-Wformat-security]
+  212 |         q->q_kthread = kthread_create(_main_loop, q, q_name);
+      |                                                      ^~~~~~
+/workspaces/src/linux/include/linux/kthread.h:46:55: note: expanded from macro 'kthread_create'
+   46 |         kthread_create_on_node(threadfn, data, NUMA_NO_NODE, namefmt, ##arg)
+      |                                                              ^~~~~~~
+/workspaces/src/linux/drivers/modelos-nvidia/nvidia/nv-kthread-q.c:212:54: note: treat the string as an argument to avoid this
+  212 |         q->q_kthread = kthread_create(_main_loop, q, q_name);
+      |                                                      ^
+      |                                                      "%s", 
+/workspaces/src/linux/include/linux/kthread.h:46:55: note: expanded from macro 'kthread_create'
+   46 |         kthread_create_on_node(threadfn, data, NUMA_NO_NODE, namefmt, ##arg)
+      |                                                              ^
+2 warnings generated.
+  CC      drivers/modelos-nvidia/nvidia/nv-report-err.o
+  CC      drivers/modelos-nvidia/nvidia/nv-rsync.o
+  CC      drivers/modelos-nvidia/nvidia/nv-msi.o
+  CC      drivers/modelos-nvidia/nvidia/nv-caps.o
+  CC      drivers/modelos-nvidia/nvidia/nv-clk.o
+  CC      drivers/modelos-nvidia/nvidia/nv-host1x.o
+  CC      drivers/modelos-nvidia/nvidia/libspdm_aead.o
+  CC      drivers/modelos-nvidia/nvidia/libspdm_ecc.o
+  CC      drivers/modelos-nvidia/nvidia/libspdm_hkdf.o
+  CC      drivers/modelos-nvidia/nvidia/libspdm_rand.o
+  CC      drivers/modelos-nvidia/nvidia/libspdm_shash.o
+  CC      drivers/modelos-nvidia/nvidia/libspdm_rsa.o
+  CC      drivers/modelos-nvidia/nvidia/libspdm_aead_aes_gcm.o
+  CC      drivers/modelos-nvidia/nvidia/libspdm_sha.o
+  CC      drivers/modelos-nvidia/nvidia/libspdm_hmac_sha.o
+  CC      drivers/modelos-nvidia/nvidia/libspdm_internal_crypt_lib.o
+  CC      drivers/modelos-nvidia/nvidia/libspdm_hkdf_sha.o
+  CC      drivers/modelos-nvidia/nvidia/libspdm_ec.o
+  CC      drivers/modelos-nvidia/nvidia/libspdm_x509.o
+  CC      drivers/modelos-nvidia/nvidia/libspdm_rsa_ext.o
+  CC      drivers/modelos-nvidia/nvidia/nvlink_linux.o
+  CC      drivers/modelos-nvidia/nvidia/linux_nvswitch.o
+  CC      drivers/modelos-nvidia/nvidia/modelos-submit.o
+/workspaces/src/linux/drivers/modelos-nvidia/nvidia/linux_nvswitch.c:709:5: warning: no previous prototype for function 'nvswitch_init' [-Wmissing-prototypes]
+  709 | int nvswitch_init(void) { return 0; }
+      |     ^
+/workspaces/src/linux/drivers/modelos-nvidia/nvidia/linux_nvswitch.c:709:1: note: declare 'static' if the function is not intended to be used outside of this translation unit
+  709 | int nvswitch_init(void) { return 0; }
+      | ^
+      | static 
+/workspaces/src/linux/drivers/modelos-nvidia/nvidia/linux_nvswitch.c:710:6: warning: no previous prototype for function 'nvswitch_exit' [-Wmissing-prototypes]
+  710 | void nvswitch_exit(void) {}
+      |      ^
+/workspaces/src/linux/drivers/modelos-nvidia/nvidia/linux_nvswitch.c:710:1: note: declare 'static' if the function is not intended to be used outside of this translation unit
+  710 | void nvswitch_exit(void) {}
+      | ^
+      | static 
+2 warnings generated.
+ld.lld -r -o drivers/modelos-nvidia/nvidia/nv-interface.o drivers/modelos-nvidia/nvidia/nv-platform.o drivers/modelos-nvidia/nvidia/nv-dsi-parse-panel-props.o drivers/modelos-nvidia/nvidia/nv-bpmp.o drivers/modelos-nvidia/nvidia/nv-gpio.o drivers/modelos-nvidia/nvidia/nv-backlight.o drivers/modelos-nvidia/nvidia/nv-imp.o drivers/modelos-nvidia/nvidia/nv-platform-pm.o drivers/modelos-nvidia/nvidia/nv-ipc-soc.o drivers/modelos-nvidia/nvidia/nv.o drivers/modelos-nvidia/nvidia/nv-pci.o drivers/modelos-nvidia/nvidia/nv-dmabuf.o drivers/modelos-nvidia/nvidia/nv-nano-timer.o drivers/modelos-nvidia/nvidia/nv-acpi.o drivers/modelos-nvidia/nvidia/nv-cray.o drivers/modelos-nvidia/nvidia/nv-dma.o drivers/modelos-nvidia/nvidia/nv-i2c.o drivers/modelos-nvidia/nvidia/nv-p2p.o drivers/modelos-nvidia/nvidia/nv-usermap.o drivers/modelos-nvidia/nvidia/nv-vm.o drivers/modelos-nvidia/nvidia/nv-vtophys.o drivers/modelos-nvidia/nvidia/os-interface.o drivers/modelos-nvidia/nvidia/os-mlock.o drivers/modelos-nvidia/nvidia/os-pci.o drivers/modelos-nvidia/nvidia/os-registry.o drivers/modelos-nvidia/nvidia/os-usermap.o drivers/modelos-nvidia/nvidia/nv-modeset-interface.o drivers/modelos-nvidia/nvidia/nv-pci-table.o drivers/modelos-nvidia/nvidia/nv-kthread-q.o drivers/modelos-nvidia/nvidia/nv-memdbg.o drivers/modelos-nvidia/nvidia/nv-report-err.o drivers/modelos-nvidia/nvidia/nv-rsync.o drivers/modelos-nvidia/nvidia/nv-msi.o drivers/modelos-nvidia/nvidia/nv-caps.o drivers/modelos-nvidia/nvidia/nv-clk.o drivers/modelos-nvidia/nvidia/nv-host1x.o drivers/modelos-nvidia/nvidia/libspdm_aead.o drivers/modelos-nvidia/nvidia/libspdm_ecc.o drivers/modelos-nvidia/nvidia/libspdm_hkdf.o drivers/modelos-nvidia/nvidia/libspdm_rand.o drivers/modelos-nvidia/nvidia/libspdm_shash.o drivers/modelos-nvidia/nvidia/libspdm_rsa.o drivers/modelos-nvidia/nvidia/libspdm_aead_aes_gcm.o drivers/modelos-nvidia/nvidia/libspdm_sha.o drivers/modelos-nvidia/nvidia/libspdm_hmac_sha.o drivers/modelos-nvidia/nvidia/libspdm_internal_crypt_lib.o drivers/modelos-nvidia/nvidia/libspdm_hkdf_sha.o drivers/modelos-nvidia/nvidia/libspdm_ec.o drivers/modelos-nvidia/nvidia/libspdm_x509.o drivers/modelos-nvidia/nvidia/libspdm_rsa_ext.o drivers/modelos-nvidia/nvidia/nvlink_linux.o drivers/modelos-nvidia/nvidia/linux_nvswitch.o drivers/modelos-nvidia/nvidia/modelos-submit.o
+  AR      drivers/modelos-nvidia/built-in.a
+  AR      drivers/built-in.a
+  AR      built-in.a
+  AR      vmlinux.a
+  GEN     .tmp_initcalls.lds
+  LD      vmlinux.o
+  MODPOST vmlinux.symvers
+  UPD     include/generated/utsversion.h
+  CC      init/version-timestamp.o
+  LD      vmlinux.unstripped
+ld.lld: warning: <internal>:(.eh_frame) is being placed in '.eh_frame'
+  NM      System.map
+  SORTTAB vmlinux.unstripped
+  OBJCOPY vmlinux
+  GEN     modules.builtin.modinfo
+  GEN     modules.builtin
+make[2]: Nothing to be done for 'vmlinux'.
+  CC      arch/x86/boot/version.o
+  VOFFSET arch/x86/boot/compressed/../voffset.h
+  OBJCOPY arch/x86/boot/compressed/vmlinux.bin
+  XZKERN  arch/x86/boot/compressed/vmlinux.bin.xz
+  CC      arch/x86/boot/compressed/misc.o
+  MKPIGGY arch/x86/boot/compressed/piggy.S
+  AS      arch/x86/boot/compressed/piggy.o
+  LD      arch/x86/boot/compressed/vmlinux
+  ZOFFSET arch/x86/boot/zoffset.h
+  OBJCOPY arch/x86/boot/vmlinux.bin
+  AS      arch/x86/boot/header.o
+  LD      arch/x86/boot/setup.elf
+  OBJCOPY arch/x86/boot/setup.bin
+  BUILD   arch/x86/boot/bzImage
+Kernel: arch/x86/boot/bzImage is ready  (#7)
+make[1]: Leaving directory '/workspaces/build/modelos-trim-nvidia-gpu'
+make: Leaving directory '/workspaces/src/linux'
+/workspaces/build/modelos-trim-nvidia-gpu/arch/x86/boot/bzImage 7414784 bytes
+/workspaces/build/modelos-trim-nvidia-gpu/vmlinux 24945384 bytes
+   text	   data	    bss	    dec	    hex	filename
+6913075	11314724	 770048	18997847	121e257	/workspaces/build/modelos-trim-nvidia-gpu/vmlinux
