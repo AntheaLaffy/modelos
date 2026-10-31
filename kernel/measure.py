@@ -1,0 +1,67 @@
+#!/usr/bin/env python3
+"""Final ELF symbols plus selected compilation-unit input (not resident LOC)."""
+import argparse,concurrent.futures,hashlib,json,os,re,shlex,subprocess
+from pathlib import Path
+p=argparse.ArgumentParser();p.add_argument('profile');p.add_argument('--preprocess',action='store_true');a=p.parse_args()
+src=Path(os.environ.get('LINUX_SRC','/workspaces/src/linux')).resolve();out=Path(os.environ.get('BUILD_ROOT','/workspaces/build'))/a.profile
+elf=out/'vmlinux';raw=subprocess.check_output(['nm','-S','--defined-only',str(elf)],text=True)
+syms=[]
+for line in raw.splitlines():
+ f=line.split()
+ if len(f)==4:syms.append((f[3],f[2],int(f[1],16)))
+families={
+ 'syscall_abi':r'^(?:__x64_sys_|__ia32_sys_|__se_sys_|__do_sys_|sys_call_table$|entry_SYSCALL|do_syscall_)',
+ 'exec':r'^(?:kernel_execve|do_execve|bprm_execve|search_binary_handler|load_elf|begin_new_exec)',
+ 'user_mm':r'^(?:do_mmap|vm_mmap|do_brk|handle_mm_fault|do_user_addr_fault|do_anonymous_page|do_wp_page|wp_page_copy|do_swap_page|copy_page_range|exit_mmap|unmap_vmas|dup_mmap|dup_mm|copy_mm|anon_vma_|folio_add_anon_rmap|page_add_anon_rmap)',
+ 'user_signal_ptrace':r'^(?:get_signal$|arch_do_signal|setup_rt_frame|do_signal_stop|ptrace_request|arch_ptrace|ptrace_notify|do_notify_parent|do_group_exit)',
+ 'user_return':r'^(?:swapgs_restore_regs_and_return_to_usermode|irqentry_exit_to_user_mode|exit_to_user_mode|syscall_exit_to_user_mode|exc_debug_user)',
+ 'vfs':r'^(?:vfs_|filemap_|do_filp_open|path_openat|alloc_empty_file|d_alloc|alloc_inode|do_mkdir|do_mount|do_new_mount|shmem_|mnt_|pidfs_)',
+ 'module_loader':r'^(?:load_module|do_init_module|finit_module|layout_and_allocate|init_module_from_file)',
+ 'nvidia_user':r'^(?:nvidia_(?:unlocked_ioctl|ioctl|mmap|open|close|poll|fops)|nv_register_chrdev|nv_caps_|nv_cap_drv_|uvm_fops)',
+}
+result={'profile':a.profile,'bzImage_bytes':(out/'arch/x86/boot/bzImage').stat().st_size,'vmlinux_bytes':elf.stat().st_size,'sha256':hashlib.sha256(elf.read_bytes()).hexdigest(),'config_sha256':hashlib.sha256((out/'.config').read_bytes()).hexdigest(),'defined_sized_symbols':len(syms),'text_symbols':sum(t.lower()=='t' for n,t,z in syms),'families':{k:[n for n,t,z in syms if re.search(v,n)] for k,v in families.items()}}
+sections=subprocess.check_output(['size','-B',str(elf)],text=True).splitlines()[-1].split();result['sections']=dict(zip(['text','data','bss'],map(int,sections[:3])))
+selected={};objects=set()
+archives=list(out.glob('*/built-in.a'))+list(out.glob('arch/*/built-in.a'))+list(out.glob('lib/lib.a'))+list(out.glob('arch/*/lib/lib.a'))
+for ar in archives:
+ for member in subprocess.check_output(['ar','t',str(ar)],text=True).splitlines():
+  obj=Path(member);obj=obj if obj.is_absolute() else ar.parent/obj
+  obj=obj.resolve()
+  if obj in objects:continue
+  objects.add(obj);cmd=obj.with_name('.'+obj.name+'.cmd')
+  if not cmd.exists():continue
+  t=cmd.read_text();m=re.search(r'^source_.*?\s*:=\s*(.+)$',t,re.M)
+  if not m:continue
+  source=Path(m[1]);source=source if source.is_absolute() else src/source
+  if source.exists() and source.suffix in ('.c','.S','.rs'):selected[source.resolve()]=cmd
+result['selected_input_files']=len(selected);result['selected_input_full_lines']=sum(len(f.read_bytes().splitlines()) for f in selected)
+if a.preprocess:
+ def active(item):
+  source,cmd=item
+  if source.suffix=='.rs':return (str(source),len(source.read_bytes().splitlines()),'rust-full')
+  t=cmd.read_text();m=re.search(r'^(?:saved)?cmd_.*?\s*:=\s*(.*)$',t,re.M)
+  if not m:return (str(source),0,'missing-command')
+  args=shlex.split(m[1].split(';',1)[0]);clean=[];skip=False
+  for arg in args:
+   if skip:skip=False;continue
+   if arg=='-o':skip=True;continue
+   if arg.startswith('-Wp,-M') or arg in ('-c','-MMD','-MD'):continue
+   clean.append(arg)
+  clean+=['-E','-o','-']
+  proc=subprocess.run(clean,cwd=out,text=True,capture_output=True)
+  if proc.returncode:return (str(source),0,proc.stderr[-350:])
+  file=None;line=0;used=set()
+  for row in proc.stdout.splitlines():
+   mark=re.match(r'#\s+(\d+)\s+"([^"]+)"',row)
+   if mark:
+    line=int(mark[1]);f=Path(mark[2]);file=f.resolve() if f.is_absolute() else (out/f).resolve();continue
+   if file==source and row.strip():used.add(line)
+   line+=1
+  return (str(source),len(used),'ok')
+ with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:rows=list(pool.map(active,selected.items()))
+ result['active_main_source_lines']=sum(n for f,n,s in rows)
+ result['active_main_source_errors']=[(f,s) for f,n,s in rows if s not in ('ok','rust-full')]
+ result['active_main_source_definition']='Unique nonblank preprocessor line positions in selected main C/asm files; excludes headers. Includes code later discarded at link; Rust counted as full input.'
+ result['active_main_source_files']=rows
+print(json.dumps(result,indent=2))
+

@@ -554,3 +554,40 @@ Scheduler/driver dependencies do not justify retaining unconsumed syscall,
 exec or user-address-space entry points. Each removal must pass a four-worker
 KVM boot and NVIDIA compatibility build; final C and Rust images additionally
 need at least ten minutes of busy-worker execution with the CPL3 tripwire.
+
+### Quote 26: deletion replaces the tripwire plan
+
+The operator superseded T3: no tripwire, no panic fence, no libcuda, and the
+NVIDIA driver may be modified. The uncommitted tripwire patch was reversed
+and removed. No ten-minute transition-count test is claimed. The tests below
+exercise actual kernel workers, while the source/link audit establishes which
+user entry paths are absent. The original K5 compatibility profile above is
+historical evidence, not a requirement to preserve unmodified drivers.
+
+Removal 1 (`modelos-cut-entry`): source-exclude native syscall dispatch/table,
+SYSCALL/SYSRET assembly, the IRET user-return trampoline, user NMI and IST-debug
+stack-switch branches, generic enter/exit-to-user work, and ptrace request
+handlers. Omit user code/data descriptors from the GDT, clear EFER.SCE and
+SYSCALL target MSRs, disable IA32/x32/FRED/Xen and legacy vsyscall. Kernel IRET
+for IRQ/NMI and the GS-load exception fixup remain hardware plumbing. PID 1 is
+created by `kernel_thread`, and a returning worker calls `do_exit`, with no
+exec-to-user escape. `SYSCALL_DEFINE` bodies are source-excluded in the generic
+kernel/mm/fs/ipc and x86 code; this is preprocessing deletion, not replacement
+panic routines. Remaining user-mm/VFS consumers are the next removal.
+
+KVM, 1 GiB, four CPUs, no initrd/disk/network: all four bound workers did busy
+arithmetic for 20 seconds, reporting CPL 0 and `mm=none`; QMP quit cleanly.
+`bzImage` = 1,000,448 bytes, `vmlinux` = 10,411,976 bytes, text/data/bss =
+3,935,281 / 1,484,804 / 851,968 bytes. One residual syscall wrapper
+(`__x64_sys_getrandom`, outside those directories), `kernel_execve`, and user-mm
+helpers remain at this step; this is **not** yet complete user-support removal.
+The separate `modelos-cut-entry-nvidia` ABI profile still enables MODULES and
+PROC_FS to compile the unchanged driver as a diagnostic: nvidia and UVM both
+passed final modpost/link. Its exports intentionally differ from the CPU image.
+The next driver revision removes that compatibility constraint.
+
+Evidence: [boot](trim/entry-boot.log), [ELF and source metrics](trim/entry-measure.json),
+[object inventory](trim/entry-inventory.tsv), [driver build](trim/entry-nvidia-build.log).
+`kernel/measure.py --preprocess` counts active main-source line positions, not
+headers or live semantic LOC; full selected input lines and final symbol lists
+are also retained. Discarded functions can still occur in the input count.

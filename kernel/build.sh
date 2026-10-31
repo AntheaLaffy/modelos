@@ -10,7 +10,7 @@ if [ ! -d "$src/.git" ]; then
     git clone --depth 1 --branch v6.18.57 https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git "$src"
 fi
 test "$(git -C "$src" rev-parse HEAD)" = 2ff600d29ee478d0a8d46ef8a58afb5e038fe692
-if [ "$profile" = modelos-rust ]; then export LLVM=1; export PATH="/usr/bin:$PATH"; fi
+if [[ "$profile" == *-rust ]] || [[ "$profile" == modelos-trim* ]]; then export LLVM=1; export PATH="/usr/bin:$PATH"; fi
 mkdir -p "$out"
 if [ -f "$repo/kernel/configs/$profile.config" ]; then
     cp "$repo/kernel/configs/$profile.config" "$out/.config"
@@ -24,14 +24,14 @@ if grep -qx CONFIG_MODELOS=y "$out/.config"; then
     trap 'rm -f "$patch_index" "$patch_index.lock"' EXIT
     GIT_INDEX_FILE="$patch_index" git -C "$src" read-tree HEAD
     patch_paths=()
-    for patch in "$repo"/kernel/patches/*.patch; do
+    for patch in "$repo"/kernel/patches/[0-9][0-9][0-9][0-9]-*.patch; do
         GIT_INDEX_FILE="$patch_index" git -C "$src" apply --cached "$patch"
         while IFS=$'\t' read -r added deleted path; do
             patch_paths+=("$path")
         done < <(git -C "$src" apply --numstat "$patch")
     done
     if ! GIT_INDEX_FILE="$patch_index" git -C "$src" diff --quiet -- "${patch_paths[@]}"; then
-        for patch in "$repo"/kernel/patches/*.patch; do
+        for patch in "$repo"/kernel/patches/[0-9][0-9][0-9][0-9]-*.patch; do
             if ! git -C "$src" apply --reverse --check "$patch" 2>/dev/null; then
                 git -C "$src" apply --check "$patch"
                 git -C "$src" apply "$patch"
