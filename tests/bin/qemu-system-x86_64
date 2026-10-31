@@ -1,0 +1,15 @@
+#!/usr/bin/env python3
+"""Resource adapter for the existing reference runner's 8-GiB default."""
+import json
+import os
+import sys
+
+args = sys.argv[1:]
+for flag, limit in (('-m', 4096), ('-smp', 4)):
+    assert flag in args, f'explicit {flag} required'
+    index = args.index(flag)+1
+    # Existing lane commands use plain MiB and plain vCPU counts.
+    assert args[index].isdigit(), f'unsupported resource syntax: {args[index]}'
+    args[index] = str(min(int(args[index]), limit))
+print('TEST_QEMU_ACTUAL '+json.dumps(args), flush=True)
+os.execv('/usr/bin/qemu-system-x86_64', ['qemu-system-x86_64', *args])

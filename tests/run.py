@@ -1,0 +1,249 @@
+#!/usr/bin/env python3
+"""Run owner-provided CPU scripts in a disposable, clean /workspaces view."""
+import datetime as dt
+import gzip
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess as sp
+import sys
+import time
+import traceback
+from zoneinfo import ZoneInfo
+
+REPO = Path(__file__).resolve().parents[1]
+EVIDENCE = REPO/'docs/test-results/evidence'
+PYTHON = '/workspaces/venvs/serve/bin/python'
+RESULTS = {}
+
+
+def command(args, log, **kwargs):
+    print('+ ' + ' '.join(map(str, args)), flush=True)
+    with (EVIDENCE/log).open('w') as output:
+        result = sp.run(list(map(str, args)), stdout=output, stderr=sp.STDOUT, **kwargs)
+    if result.returncode:
+        raise RuntimeError(f'{log}: command exited {result.returncode}; see evidence')
+
+
+def sha(path):
+    h = hashlib.sha256()
+    with Path(path).open('rb') as f:
+        for block in iter(lambda: f.read(8*1024*1024), b''):
+            h.update(block)
+    return h.hexdigest()
+
+
+def image_checks(build, limit):
+    config = (build/'.config').read_text()
+    assert 'CONFIG_MODELOS_KERNEL_ONLY=y' in config
+    for option in ('BLK_DEV_INITRD', 'BINFMT_ELF', 'BINFMT_SCRIPT', 'IA32_EMULATION', 'X86_X32_ABI'):
+        assert f'CONFIG_{option}=y' not in config, option
+    symbols = sp.check_output(['nm', str(build/'vmlinux')], text=True)
+    pattern = r'\b(?:entry_SYSCALL\w*|entry_INT80\w*|__x64_sys_\w*|__ia32_sys_\w*|sys_call_table|do_syscall_\w*|kernel_execve|do_execveat_common|bprm_execve|start_thread|user_mode_thread|exit_to_user_mode\w*|swapgs_restore_regs_and_return_to_usermode)\b'
+    forbidden = [line for line in symbols.splitlines() if re.search(pattern, line)]
+    assert not forbidden, forbidden
+    image = build/'arch/x86/boot/bzImage'
+    record = dict(bzImage_bytes=image.stat().st_size, bzImage_limit=limit,
+                  image_sha256=sha(image), config_sha256=sha(build/'.config'),
+                  vmlinux_bytes=(build/'vmlinux').stat().st_size,
+                  vmlinux_sha256=sha(build/'vmlinux'), forbidden_symbols=forbidden)
+    assert image.stat().st_size <= limit, record
+    return record
+
+
+def unit():
+    pinned = json.loads((REPO/'docs/minimal-serve/reference.json').read_text())
+    assert Path('/workspaces/models/qwen3-0.6b/revision.txt').read_text().strip() == pinned['revision']
+    command([PYTHON, 'serve/prepare_model.py'], 'unit-reference.log')
+    fresh = json.loads((REPO/'docs/minimal-serve/reference.json').read_text())
+    for key in ('revision', 'checkpoint_sha256', 'flat_sha256'):
+        assert fresh[key] == pinned[key], key
+    assert [(x['input_ids'], x['output_ids']) for x in fresh['cases']] == [
+        (x['input_ids'], x['output_ids']) for x in pinned['cases']]
+    assert fresh['smoke'] == pinned['smoke']
+    shutil.copy2(REPO/'docs/minimal-serve/reference.json', EVIDENCE/'reference.json')
+    command([PYTHON, 'tests/numerics.py'], 'unit-numerics.log')
+    command([PYTHON, 'serve/check_host.py'], 'unit-host.log')
+    shutil.copy2(REPO/'docs/minimal-serve/host-check.json', EVIDENCE/'host-check.json')
+    return {'fresh_reference_matches_pin': True, 'layer_numerics': 'numerics.json',
+            'host_greedy': 'host-check.json',
+            'domain_lifecycle': 'covered by integration on the real kernel; no standalone host domain unit API'}
+
+
+def kernel():
+    profiles = {}
+    for profile in ('modelos-trim-cpu', 'modelos-trim-cpu-rust'):
+        # Continue to the second independent profile even if the first fails.
+        try:
+            command(['bash', 'kernel/build.sh', profile], profile+'-build.log')
+            build = Path('/workspaces/build')/profile
+            record = image_checks(build, 708608)  # 644096 historical bytes + 10%.
+            command(['python3', 'kernel/audit-entry.py', build/'vmlinux'], profile+'-audit.json')
+            command(['bash', 'kernel/boot.sh', profile], profile+'-boot.log',
+                    env={**os.environ, 'ACCEL': 'kvm', 'BOOT_TIMEOUT': '30'})
+            boot = (EVIDENCE/(profile+'-boot.log')).read_text()
+            for cpu in range(4):
+                assert re.search(rf'MODELOS_BUSY cpu={cpu}\b[^\n]*cpl=0[^\n]*mm=none', boot), cpu
+            assert 'VM_QMP_QUIT' in boot and 'MODELOS_READY workers=4' in boot
+            assert '-initrd' not in boot.splitlines()[0]
+            assert 'Kernel panic' not in boot and not re.search(r'Run /\S+ as init', boot)
+            # The trim lane's real stop/return and 20-second worker checks.
+            assert 'MODELOS_KTHREAD_EXIT result=37 expected=37' in boot, 'stop/return marker'
+            for cpu in range(4):
+                assert re.search(rf'MODELOS_BUSY cpu={cpu}\b[^\n]*elapsed_s=20\b', boot), ('20s worker', cpu)
+            record['status'] = 'pass'
+            profiles[profile] = record
+        except Exception as exc:
+            profiles[profile] = {'status': 'fail', 'error': str(exc), 'traceback': traceback.format_exc()}
+    (EVIDENCE/'kernel-profiles.json').write_text(json.dumps(profiles, indent=2)+'\n')
+    assert all(p['status'] == 'pass' for p in profiles.values()), profiles
+    return profiles
+
+
+def integration():
+    command(['bash', 'serve/build.sh'], 'integration-build.log')
+    record = image_checks(Path('/workspaces/build/serve/kernel'), 1510503)  # historical + 10%
+    controller = None
+    with (EVIDENCE/'integration-controller.log').open('w') as log:
+        try:
+            controller = sp.Popen(['python3', 'serve/boot.py'], stdout=log, stderr=sp.STDOUT)
+            # Wait for this new controller's VM record, never a previous VM.
+            vm = Path('/workspaces/build/serve/vm.json')
+            for _ in range(300):
+                if vm.exists():
+                    break
+                assert controller.poll() is None, 'controller exited before VM record'
+                time.sleep(0.1)
+            assert vm.exists(), 'controller did not create VM record'
+            command([PYTHON, 'serve/client.py', '--test'], 'integration-client.log')
+        finally:
+            if controller is not None and Path('/workspaces/build/serve/qmp.sock').exists():
+                command(['python3', 'serve/client.py', '--stop'], 'integration-stop.log')
+            if controller is not None:
+                assert controller.wait(timeout=30) == 0, 'QEMU/controller exit'
+            for src, dest in [('/workspaces/logs/serve/boot.log', 'integration-boot.log'),
+                              (str(REPO/'docs/minimal-serve/results.json'), 'integration-results.json')]:
+                if Path(src).exists():
+                    shutil.copy2(src, EVIDENCE/dest)
+    result = json.loads((EVIDENCE/'integration-results.json').read_text())
+    assert result['pass']
+    assert result['initial']['admitted'] == result['initial']['released'] == 0
+    assert result['after_100']['admitted'] == result['after_100']['released'] == 110
+    assert 'QEMU_EXIT=0' in (EVIDENCE/'integration-boot.log').read_text()
+    record['acceptance'] = 'integration-results.json'
+    return record
+
+
+def inside(suite):
+    EVIDENCE.mkdir(parents=True, exist_ok=True)
+    os.environ.update(JOBS=os.environ.get('JOBS', '4'), OMP_NUM_THREADS='4',
+                      OPENBLAS_NUM_THREADS='4', MKL_NUM_THREADS='4', HF_HUB_OFFLINE='1')
+    assert os.environ['JOBS'] in tuple(map(str, range(1, 9)))
+    os.chdir(REPO)
+    selected = ['unit', 'kernel', 'integration'] if suite == 'all' else (
+        ['unit', 'integration'] if suite == 'integration' else [suite])
+    for name in selected:
+        started = time.time()
+        print(f'SUITE_START {name}', flush=True)
+        result = dict(suite=name, started_utc=dt.datetime.now(dt.timezone.utc).isoformat())
+        try:
+            result['checks'] = globals()[name]()
+            result['status'] = 'pass'
+        except Exception as exc:
+            result.update(status='fail', error=str(exc), traceback=traceback.format_exc(),
+                          triage='Inspect evidence to distinguish harness, prerequisite and owning-lane product failure.')
+        result['seconds'] = time.time()-started
+        RESULTS[name] = result
+        (EVIDENCE.parent/(name+'.json')).write_text(json.dumps(result, indent=2)+'\n')
+        print(f'SUITE_END {name} {result["status"]} {result["seconds"]:.1f}s', flush=True)
+    return int(any(x['status'] != 'pass' for x in RESULTS.values()))
+
+
+def clone(source, dest, revision):
+    sp.run(['git', 'clone', '--quiet', '--local', '--no-checkout', str(source), str(dest)], check=True)
+    sp.run(['git', '-C', str(dest), 'checkout', '--quiet', '--detach', revision], check=True)
+
+
+def outside(suite):
+    if suite.startswith('gpu-'):
+        return sp.call(['python3', str(REPO/'tests/gpu.py'), suite[4:], *sys.argv[2:]])
+    if suite not in ('all', 'unit', 'kernel', 'integration'):
+        raise SystemExit('Usage: tests/run.sh [all|unit|kernel|integration|gpu-vfio|gpu-reference|gpu-l1|gpu-l2|gpu-k]')
+    assert os.geteuid() == 0, 'Workspace mount namespace requires root (default Workspace user)'
+    date = dt.datetime.now(ZoneInfo('America/Los_Angeles')).strftime('%Y-%m-%d')
+    run = date+'-'+dt.datetime.now(dt.timezone.utc).strftime('%H%M%SZ')+'-'+str(os.getpid())
+    store = REPO/'docs/test-results'
+    dest = store/run
+    dest.mkdir(parents=True)
+    sandbox = Path('/workspaces/build/tests')/run/'workspaces'
+    sandbox.mkdir(parents=True)
+    revision = sp.check_output(['git', '-C', str(REPO), 'rev-parse', 'HEAD'], text=True).strip()
+    metadata = dict(run=run, commit=revision, suite=suite, date_timezone='America/Los_Angeles',
+                    workspace=os.environ.get('CODER_WORKSPACE_NAME', 'unknown'),
+                    hostname=sp.check_output(['hostname'], text=True).strip(),
+                    source_worktree=sp.check_output(['git', '-C', str(REPO), 'status', '--short'], text=True),
+                    jobs=os.environ.get('JOBS', '4'), guest_limits={'MiB': 4096, 'vcpus': 4},
+                    sandbox=str(sandbox), status='running')
+    code = 1
+    try:
+        clone(REPO, sandbox/'repository', revision)
+        assert not sp.check_output(['git', '-C', str(sandbox/'repository'), 'status', '--porcelain'])
+        for name in ('build', 'logs', 'src', 'venvs'):
+            (sandbox/name).mkdir()
+        if suite in ('all', 'kernel', 'integration'):
+            pin = dict(line.strip().split('=', 1) for line in (REPO/'kernel/sources.env').read_text().splitlines()
+                       if line and not line.startswith('#'))
+            clone('/workspaces/src/linux', sandbox/'src/linux', pin['LINUX_COMMIT'])
+            metadata['linux_pin'] = pin
+        if suite != 'kernel':
+            model = sandbox/'models/qwen3-0.6b'
+            model.mkdir(parents=True)
+            # Cached immutable checkpoint is copied; flat weights/reference are regenerated.
+            sp.run(['cp', '-a', '--reflink=auto', '/workspaces/models/qwen3-0.6b/hf', str(model/'hf')], check=True)
+            pinned = json.loads((REPO/'docs/minimal-serve/reference.json').read_text())
+            (model/'revision.txt').write_text(pinned['revision']+'\n')
+        command_log = dest/'runner.log'
+        with command_log.open('w') as log:
+            code = sp.call(['unshare', '--mount', '--propagation', 'private', 'bash',
+                            str(REPO/'tests/sandbox.sh'), str(sandbox), suite], stdout=log, stderr=sp.STDOUT)
+    except Exception as exc:
+        metadata.update(error=str(exc), traceback=traceback.format_exc())
+    finally:
+        generated = sandbox/'repository/docs/test-results'
+        if (generated/'evidence').exists():
+            shutil.copytree(generated/'evidence', dest/'evidence')
+        results = []
+        for name in ('unit', 'kernel', 'integration'):
+            path = generated/(name+'.json')
+            if path.exists():
+                result = json.loads(path.read_text())
+                result.update(commit=revision, run=run, evidence=f'{run}/evidence')
+                results.append(result)
+                (store/f'{date}-{name}.json').write_text(json.dumps(result, indent=2)+'\n')
+                (dest/(name+'.json')).write_text(json.dumps(result, indent=2)+'\n')
+        # Keep full command output, compressed to avoid committing megabytes of build chatter.
+        for path in dest.rglob('*.log'):
+            if path.stat().st_size > 100000:
+                with path.open('rb') as source, gzip.open(str(path)+'.gz', 'wb') as target:
+                    shutil.copyfileobj(source, target)
+                path.unlink()
+        metadata.update(status='pass' if code == 0 else 'fail', exit_code=code, suites=results)
+        (dest/'run.json').write_text(json.dumps(metadata, indent=2)+'\n')
+        (store/f'{date}-{suite}.json').write_text(json.dumps(metadata, indent=2)+'\n') if suite == 'all' or not results else None
+        summary = '\n'.join([f'# CPU test run {run}', '', f'Commit: `{revision}`. Overall: **{metadata["status"]}**.', '',
+            *[f'- {r["suite"]}: **{r["status"]}** ({r["seconds"]:.1f} s)' for r in results], '',
+            'Evidence and commands: this run directory. Sandbox retained outside Git at '+str(sandbox)+'.',
+            'No GPU was used. Functional rates are observations on a shared host, not performance acceptance.', ''])
+        (dest/'summary.md').write_text(summary)
+        (store/f'{date}-{suite}.md').write_text(summary)
+        print(summary)
+    return code
+
+
+if __name__ == '__main__':
+    if len(sys.argv) == 3 and sys.argv[1] == '--inside':
+        raise SystemExit(inside(sys.argv[2]))
+    raise SystemExit(outside(sys.argv[1] if len(sys.argv) >= 2 else 'all'))
