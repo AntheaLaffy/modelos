@@ -104,6 +104,7 @@ def kernel():
 
 
 def integration():
+    assert RESULTS.get('unit', {}).get('status') == 'pass', 'fresh unit/reference prerequisite failed'
     command(['bash', 'serve/build.sh'], 'integration-build.log')
     record = image_checks(Path('/workspaces/build/serve/kernel'), 1510503)  # historical + 10%
     controller = None

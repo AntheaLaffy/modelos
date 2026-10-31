@@ -5,6 +5,6 @@ sandbox=$1
 suite=$2
 mount --bind /workspaces/venvs "$sandbox/venvs"
 mount -o remount,bind,ro "$sandbox/venvs"
-mount --bind "$sandbox" /workspaces
+mount --rbind "$sandbox" /workspaces
 cd /workspaces/repository
 exec python3 tests/run.py --inside "$suite"
