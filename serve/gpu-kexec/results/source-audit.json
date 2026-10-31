@@ -1,0 +1,722 @@
+{
+  "stock": {
+    "commit": "2ff600d29ee478d0a8d46ef8a58afb5e038fe692",
+    "files": {
+      "include/linux/kexec_handover.h": {
+        "sha256": "2c854bea5f5dbeca75f99e44cfe866b6432ae5c67e9d2622b733e6e9a31af0c4",
+        "matches": [
+          {
+            "line": 2,
+            "text": "#ifndef LINUX_KEXEC_HANDOVER_H"
+          },
+          {
+            "line": 3,
+            "text": "#define LINUX_KEXEC_HANDOVER_H"
+          },
+          {
+            "line": 50,
+            "text": "#ifdef CONFIG_KEXEC_HANDOVER"
+          },
+          {
+            "line": 54,
+            "text": "int kho_preserve_folio(struct folio *folio);"
+          },
+          {
+            "line": 55,
+            "text": "int kho_preserve_pages(struct page *page, unsigned int nr_pages);"
+          },
+          {
+            "line": 56,
+            "text": "int kho_preserve_vmalloc(void *ptr, struct kho_vmalloc *preservation);"
+          },
+          {
+            "line": 57,
+            "text": "struct folio *kho_restore_folio(phys_addr_t phys);"
+          },
+          {
+            "line": 58,
+            "text": "struct page *kho_restore_pages(phys_addr_t phys, unsigned int nr_pages);"
+          },
+          {
+            "line": 59,
+            "text": "void *kho_restore_vmalloc(const struct kho_vmalloc *preservation);"
+          },
+          {
+            "line": 60,
+            "text": "int kho_add_subtree(struct kho_serialization *ser, const char *name, void *fdt);"
+          },
+          {
+            "line": 61,
+            "text": "int kho_retrieve_subtree(const char *name, phys_addr_t *phys);"
+          },
+          {
+            "line": 81,
+            "text": "static inline int kho_preserve_folio(struct folio *folio)"
+          },
+          {
+            "line": 86,
+            "text": "static inline int kho_preserve_pages(struct page *page, unsigned int nr_pages)"
+          },
+          {
+            "line": 91,
+            "text": "static inline int kho_preserve_vmalloc(void *ptr,"
+          },
+          {
+            "line": 97,
+            "text": "static inline struct folio *kho_restore_folio(phys_addr_t phys)"
+          },
+          {
+            "line": 102,
+            "text": "static inline struct page *kho_restore_pages(phys_addr_t phys,"
+          },
+          {
+            "line": 108,
+            "text": "static inline void *kho_restore_vmalloc(const struct kho_vmalloc *preservation)"
+          },
+          {
+            "line": 113,
+            "text": "static inline int kho_add_subtree(struct kho_serialization *ser,"
+          },
+          {
+            "line": 119,
+            "text": "static inline int kho_retrieve_subtree(const char *name, phys_addr_t *phys)"
+          },
+          {
+            "line": 142,
+            "text": "#endif /* CONFIG_KEXEC_HANDOVER */"
+          },
+          {
+            "line": 144,
+            "text": "#endif /* LINUX_KEXEC_HANDOVER_H */"
+          }
+        ]
+      },
+      "kernel/Kconfig.kexec": {
+        "sha256": "02e71f2149594d5e96f3e440763b98b78303f5cc0eb322057445aa9afae1c8d8",
+        "matches": [
+          {
+            "line": 97,
+            "text": "config KEXEC_HANDOVER"
+          },
+          {
+            "line": 99,
+            "text": "depends on ARCH_SUPPORTS_KEXEC_HANDOVER && ARCH_SUPPORTS_KEXEC_FILE"
+          },
+          {
+            "line": 111,
+            "text": "config KEXEC_HANDOVER_DEBUG"
+          },
+          {
+            "line": 113,
+            "text": "depends on KEXEC_HANDOVER"
+          },
+          {
+            "line": 120,
+            "text": "config KEXEC_HANDOVER_DEBUGFS"
+          },
+          {
+            "line": 122,
+            "text": "default KEXEC_HANDOVER"
+          },
+          {
+            "line": 123,
+            "text": "depends on KEXEC_HANDOVER"
+          }
+        ]
+      },
+      "kernel/kexec_handover.c": {
+        "sha256": "01c3c708031af1edcfc53e9346bc790b7107ecb69952a3073e28862a5eebe225",
+        "matches": [
+          {
+            "line": 62,
+            "text": "static int __init kho_parse_enable(char *p)"
+          },
+          {
+            "line": 66,
+            "text": "early_param(\"kho\", kho_parse_enable);"
+          },
+          {
+            "line": 181,
+            "text": "static int __kho_preserve_order(struct kho_mem_track *track, unsigned long pfn,"
+          },
+          {
+            "line": 226,
+            "text": "static struct page *kho_restore_page(phys_addr_t phys)"
+          },
+          {
+            "line": 262,
+            "text": "* kho_restore_folio - recreates the folio from the preserved memory."
+          },
+          {
+            "line": 267,
+            "text": "struct folio *kho_restore_folio(phys_addr_t phys)"
+          },
+          {
+            "line": 269,
+            "text": "struct page *page = kho_restore_page(phys);"
+          },
+          {
+            "line": 273,
+            "text": "EXPORT_SYMBOL_GPL(kho_restore_folio);"
+          },
+          {
+            "line": 276,
+            "text": "* kho_restore_pages - restore list of contiguous order 0 pages."
+          },
+          {
+            "line": 281,
+            "text": "* kho_preserve_pages()."
+          },
+          {
+            "line": 285,
+            "text": "struct page *kho_restore_pages(phys_addr_t phys, unsigned int nr_pages)"
+          },
+          {
+            "line": 294,
+            "text": "struct page *page = kho_restore_page(PFN_PHYS(pfn));"
+          },
+          {
+            "line": 304,
+            "text": "EXPORT_SYMBOL_GPL(kho_restore_pages);"
+          },
+          {
+            "line": 686,
+            "text": "* kho_add_subtree - record the physical address of a sub FDT in KHO root tree."
+          },
+          {
+            "line": 697,
+            "text": "* CONFIG_KEXEC_HANDOVER_DEBUGFS"
+          },
+          {
+            "line": 701,
+            "text": "int kho_add_subtree(struct kho_serialization *ser, const char *name, void *fdt)"
+          },
+          {
+            "line": 716,
+            "text": "EXPORT_SYMBOL_GPL(kho_add_subtree);"
+          },
+          {
+            "line": 731,
+            "text": "* kho_preserve_folio - preserve a folio across kexec."
+          },
+          {
+            "line": 739,
+            "text": "int kho_preserve_folio(struct folio *folio)"
+          },
+          {
+            "line": 748,
+            "text": "return __kho_preserve_order(track, pfn, order);"
+          },
+          {
+            "line": 750,
+            "text": "EXPORT_SYMBOL_GPL(kho_preserve_folio);"
+          },
+          {
+            "line": 753,
+            "text": "* kho_preserve_pages - preserve contiguous pages across kexec"
+          },
+          {
+            "line": 758,
+            "text": "* kho_restore_pages() to ensure the pages are restored properly as order 0."
+          },
+          {
+            "line": 762,
+            "text": "int kho_preserve_pages(struct page *page, unsigned int nr_pages)"
+          },
+          {
+            "line": 780,
+            "text": "err = __kho_preserve_order(track, pfn, order);"
+          },
+          {
+            "line": 794,
+            "text": "EXPORT_SYMBOL_GPL(kho_preserve_pages);"
+          },
+          {
+            "line": 851,
+            "text": "err = kho_preserve_pages(virt_to_page(chunk), 1);"
+          },
+          {
+            "line": 892,
+            "text": "* kho_preserve_vmalloc - preserve memory allocated with vmalloc() across kexec"
+          },
+          {
+            "line": 906,
+            "text": "int kho_preserve_vmalloc(void *ptr, struct kho_vmalloc *preservation)"
+          },
+          {
+            "line": 932,
+            "text": "err = kho_preserve_pages(vm->pages[i], nr_contig_pages);"
+          },
+          {
+            "line": 955,
+            "text": "EXPORT_SYMBOL_GPL(kho_preserve_vmalloc);"
+          },
+          {
+            "line": 958,
+            "text": "* kho_restore_vmalloc - recreates and populates an area in vmalloc address"
+          },
+          {
+            "line": 963,
+            "text": "* was preserved using kho_preserve_vmalloc()."
+          },
+          {
+            "line": 967,
+            "text": "void *kho_restore_vmalloc(const struct kho_vmalloc *preservation)"
+          },
+          {
+            "line": 1000,
+            "text": "page = kho_restore_pages(phys, contig_pages);"
+          },
+          {
+            "line": 1010,
+            "text": "page = kho_restore_pages(virt_to_phys(chunk), 1);"
+          },
+          {
+            "line": 1044,
+            "text": "EXPORT_SYMBOL_GPL(kho_restore_vmalloc);"
+          },
+          {
+            "line": 1121,
+            "text": "err = kho_preserve_folio(page_folio(kho_out.ser.fdt));"
+          },
+          {
+            "line": 1211,
+            "text": "* kho_retrieve_subtree - retrieve a preserved sub FDT by its name."
+          },
+          {
+            "line": 1212,
+            "text": "* @name: the name of the sub FDT passed to kho_add_subtree()."
+          },
+          {
+            "line": 1220,
+            "text": "int kho_retrieve_subtree(const char *name, phys_addr_t *phys)"
+          },
+          {
+            "line": 1244,
+            "text": "EXPORT_SYMBOL_GPL(kho_retrieve_subtree);"
+          },
+          {
+            "line": 1333,
+            "text": "folio = kho_restore_folio(kho_in.fdt_phys);"
+          }
+        ]
+      },
+      "kernel/kexec_core.c": {
+        "sha256": "f4e29e33629e2ab9205285058c2f7bfe5adaf454677795bd38ca87e2822e6b3c",
+        "matches": []
+      },
+      "mm/memblock.c": {
+        "sha256": "51001d5f592e9eebfda26f708be000d3cd75171d2eaa2118328a3dca7520456d",
+        "matches": [
+          {
+            "line": 21,
+            "text": "#ifdef CONFIG_KEXEC_HANDOVER"
+          },
+          {
+            "line": 24,
+            "text": "#endif /* CONFIG_KEXEC_HANDOVER */"
+          },
+          {
+            "line": 2444,
+            "text": "#ifdef CONFIG_KEXEC_HANDOVER"
+          },
+          {
+            "line": 2459,
+            "text": "err |= kho_preserve_pages(page, nr_pages);"
+          },
+          {
+            "line": 2462,
+            "text": "err |= kho_preserve_folio(page_folio(kho_fdt));"
+          },
+          {
+            "line": 2463,
+            "text": "err |= kho_add_subtree(ser, MEMBLOCK_KHO_FDT, page_to_virt(kho_fdt));"
+          },
+          {
+            "line": 2553,
+            "text": "err = kho_retrieve_subtree(MEMBLOCK_KHO_FDT, &fdt_phys);"
+          },
+          {
+            "line": 2627,
+            "text": "#endif /* CONFIG_KEXEC_HANDOVER */"
+          }
+        ]
+      }
+    }
+  },
+  "modelos": {
+    "commit": "6595a5c0983133005c51a1b16e4805cde5209bab",
+    "files": {
+      "include/linux/kexec_handover.h": {
+        "sha256": "2c854bea5f5dbeca75f99e44cfe866b6432ae5c67e9d2622b733e6e9a31af0c4",
+        "matches": [
+          {
+            "line": 2,
+            "text": "#ifndef LINUX_KEXEC_HANDOVER_H"
+          },
+          {
+            "line": 3,
+            "text": "#define LINUX_KEXEC_HANDOVER_H"
+          },
+          {
+            "line": 50,
+            "text": "#ifdef CONFIG_KEXEC_HANDOVER"
+          },
+          {
+            "line": 54,
+            "text": "int kho_preserve_folio(struct folio *folio);"
+          },
+          {
+            "line": 55,
+            "text": "int kho_preserve_pages(struct page *page, unsigned int nr_pages);"
+          },
+          {
+            "line": 56,
+            "text": "int kho_preserve_vmalloc(void *ptr, struct kho_vmalloc *preservation);"
+          },
+          {
+            "line": 57,
+            "text": "struct folio *kho_restore_folio(phys_addr_t phys);"
+          },
+          {
+            "line": 58,
+            "text": "struct page *kho_restore_pages(phys_addr_t phys, unsigned int nr_pages);"
+          },
+          {
+            "line": 59,
+            "text": "void *kho_restore_vmalloc(const struct kho_vmalloc *preservation);"
+          },
+          {
+            "line": 60,
+            "text": "int kho_add_subtree(struct kho_serialization *ser, const char *name, void *fdt);"
+          },
+          {
+            "line": 61,
+            "text": "int kho_retrieve_subtree(const char *name, phys_addr_t *phys);"
+          },
+          {
+            "line": 81,
+            "text": "static inline int kho_preserve_folio(struct folio *folio)"
+          },
+          {
+            "line": 86,
+            "text": "static inline int kho_preserve_pages(struct page *page, unsigned int nr_pages)"
+          },
+          {
+            "line": 91,
+            "text": "static inline int kho_preserve_vmalloc(void *ptr,"
+          },
+          {
+            "line": 97,
+            "text": "static inline struct folio *kho_restore_folio(phys_addr_t phys)"
+          },
+          {
+            "line": 102,
+            "text": "static inline struct page *kho_restore_pages(phys_addr_t phys,"
+          },
+          {
+            "line": 108,
+            "text": "static inline void *kho_restore_vmalloc(const struct kho_vmalloc *preservation)"
+          },
+          {
+            "line": 113,
+            "text": "static inline int kho_add_subtree(struct kho_serialization *ser,"
+          },
+          {
+            "line": 119,
+            "text": "static inline int kho_retrieve_subtree(const char *name, phys_addr_t *phys)"
+          },
+          {
+            "line": 142,
+            "text": "#endif /* CONFIG_KEXEC_HANDOVER */"
+          },
+          {
+            "line": 144,
+            "text": "#endif /* LINUX_KEXEC_HANDOVER_H */"
+          }
+        ]
+      },
+      "kernel/Kconfig.kexec": {
+        "sha256": "02e71f2149594d5e96f3e440763b98b78303f5cc0eb322057445aa9afae1c8d8",
+        "matches": [
+          {
+            "line": 97,
+            "text": "config KEXEC_HANDOVER"
+          },
+          {
+            "line": 99,
+            "text": "depends on ARCH_SUPPORTS_KEXEC_HANDOVER && ARCH_SUPPORTS_KEXEC_FILE"
+          },
+          {
+            "line": 111,
+            "text": "config KEXEC_HANDOVER_DEBUG"
+          },
+          {
+            "line": 113,
+            "text": "depends on KEXEC_HANDOVER"
+          },
+          {
+            "line": 120,
+            "text": "config KEXEC_HANDOVER_DEBUGFS"
+          },
+          {
+            "line": 122,
+            "text": "default KEXEC_HANDOVER"
+          },
+          {
+            "line": 123,
+            "text": "depends on KEXEC_HANDOVER"
+          }
+        ]
+      },
+      "kernel/kexec_handover.c": {
+        "sha256": "01c3c708031af1edcfc53e9346bc790b7107ecb69952a3073e28862a5eebe225",
+        "matches": [
+          {
+            "line": 62,
+            "text": "static int __init kho_parse_enable(char *p)"
+          },
+          {
+            "line": 66,
+            "text": "early_param(\"kho\", kho_parse_enable);"
+          },
+          {
+            "line": 181,
+            "text": "static int __kho_preserve_order(struct kho_mem_track *track, unsigned long pfn,"
+          },
+          {
+            "line": 226,
+            "text": "static struct page *kho_restore_page(phys_addr_t phys)"
+          },
+          {
+            "line": 262,
+            "text": "* kho_restore_folio - recreates the folio from the preserved memory."
+          },
+          {
+            "line": 267,
+            "text": "struct folio *kho_restore_folio(phys_addr_t phys)"
+          },
+          {
+            "line": 269,
+            "text": "struct page *page = kho_restore_page(phys);"
+          },
+          {
+            "line": 273,
+            "text": "EXPORT_SYMBOL_GPL(kho_restore_folio);"
+          },
+          {
+            "line": 276,
+            "text": "* kho_restore_pages - restore list of contiguous order 0 pages."
+          },
+          {
+            "line": 281,
+            "text": "* kho_preserve_pages()."
+          },
+          {
+            "line": 285,
+            "text": "struct page *kho_restore_pages(phys_addr_t phys, unsigned int nr_pages)"
+          },
+          {
+            "line": 294,
+            "text": "struct page *page = kho_restore_page(PFN_PHYS(pfn));"
+          },
+          {
+            "line": 304,
+            "text": "EXPORT_SYMBOL_GPL(kho_restore_pages);"
+          },
+          {
+            "line": 686,
+            "text": "* kho_add_subtree - record the physical address of a sub FDT in KHO root tree."
+          },
+          {
+            "line": 697,
+            "text": "* CONFIG_KEXEC_HANDOVER_DEBUGFS"
+          },
+          {
+            "line": 701,
+            "text": "int kho_add_subtree(struct kho_serialization *ser, const char *name, void *fdt)"
+          },
+          {
+            "line": 716,
+            "text": "EXPORT_SYMBOL_GPL(kho_add_subtree);"
+          },
+          {
+            "line": 731,
+            "text": "* kho_preserve_folio - preserve a folio across kexec."
+          },
+          {
+            "line": 739,
+            "text": "int kho_preserve_folio(struct folio *folio)"
+          },
+          {
+            "line": 748,
+            "text": "return __kho_preserve_order(track, pfn, order);"
+          },
+          {
+            "line": 750,
+            "text": "EXPORT_SYMBOL_GPL(kho_preserve_folio);"
+          },
+          {
+            "line": 753,
+            "text": "* kho_preserve_pages - preserve contiguous pages across kexec"
+          },
+          {
+            "line": 758,
+            "text": "* kho_restore_pages() to ensure the pages are restored properly as order 0."
+          },
+          {
+            "line": 762,
+            "text": "int kho_preserve_pages(struct page *page, unsigned int nr_pages)"
+          },
+          {
+            "line": 780,
+            "text": "err = __kho_preserve_order(track, pfn, order);"
+          },
+          {
+            "line": 794,
+            "text": "EXPORT_SYMBOL_GPL(kho_preserve_pages);"
+          },
+          {
+            "line": 851,
+            "text": "err = kho_preserve_pages(virt_to_page(chunk), 1);"
+          },
+          {
+            "line": 892,
+            "text": "* kho_preserve_vmalloc - preserve memory allocated with vmalloc() across kexec"
+          },
+          {
+            "line": 906,
+            "text": "int kho_preserve_vmalloc(void *ptr, struct kho_vmalloc *preservation)"
+          },
+          {
+            "line": 932,
+            "text": "err = kho_preserve_pages(vm->pages[i], nr_contig_pages);"
+          },
+          {
+            "line": 955,
+            "text": "EXPORT_SYMBOL_GPL(kho_preserve_vmalloc);"
+          },
+          {
+            "line": 958,
+            "text": "* kho_restore_vmalloc - recreates and populates an area in vmalloc address"
+          },
+          {
+            "line": 963,
+            "text": "* was preserved using kho_preserve_vmalloc()."
+          },
+          {
+            "line": 967,
+            "text": "void *kho_restore_vmalloc(const struct kho_vmalloc *preservation)"
+          },
+          {
+            "line": 1000,
+            "text": "page = kho_restore_pages(phys, contig_pages);"
+          },
+          {
+            "line": 1010,
+            "text": "page = kho_restore_pages(virt_to_phys(chunk), 1);"
+          },
+          {
+            "line": 1044,
+            "text": "EXPORT_SYMBOL_GPL(kho_restore_vmalloc);"
+          },
+          {
+            "line": 1121,
+            "text": "err = kho_preserve_folio(page_folio(kho_out.ser.fdt));"
+          },
+          {
+            "line": 1211,
+            "text": "* kho_retrieve_subtree - retrieve a preserved sub FDT by its name."
+          },
+          {
+            "line": 1212,
+            "text": "* @name: the name of the sub FDT passed to kho_add_subtree()."
+          },
+          {
+            "line": 1220,
+            "text": "int kho_retrieve_subtree(const char *name, phys_addr_t *phys)"
+          },
+          {
+            "line": 1244,
+            "text": "EXPORT_SYMBOL_GPL(kho_retrieve_subtree);"
+          },
+          {
+            "line": 1333,
+            "text": "folio = kho_restore_folio(kho_in.fdt_phys);"
+          }
+        ]
+      }
+    }
+  },
+  "nvidia": {
+    "commit": "1a82fbfda8f321b056eb3568850f9316c5e465c5",
+    "files": {
+      "kernel-open/nvidia/nv-pci.c": {
+        "sha256": "6a5e39f37d86bd6d09cc5867647ecbc8e240298bc138bf651ad7d9346bc1b1c8",
+        "matches": [
+          {
+            "line": 2966,
+            "text": "nv_pci_shutdown(struct pci_dev *pci_dev)"
+          },
+          {
+            "line": 2992,
+            "text": "/* pci_clear_master is not defined for !CONFIG_PCI */"
+          },
+          {
+            "line": 2994,
+            "text": "pci_clear_master(pci_dev);"
+          },
+          {
+            "line": 3494,
+            "text": ".shutdown  = nv_pci_shutdown,"
+          }
+        ]
+      },
+      "kernel-open/nvidia/nv.c": {
+        "sha256": "ce04946d288cf0251668a2d847acceb2a39af9dac2f13bb005f53759c774dbf7",
+        "matches": [
+          {
+            "line": 1764,
+            "text": "if (nv->flags & NV_FLAG_TRIGGER_FLR)"
+          },
+          {
+            "line": 1769,
+            "text": "os_pci_trigger_flr((void *)nvl->pci_dev);"
+          },
+          {
+            "line": 1771,
+            "text": "nv->flags &= ~NV_FLAG_TRIGGER_FLR;"
+          },
+          {
+            "line": 2195,
+            "text": "rm_shutdown_adapter(sp, nv);"
+          },
+          {
+            "line": 2197,
+            "text": "if (nv->flags & NV_FLAG_TRIGGER_FLR)"
+          },
+          {
+            "line": 2202,
+            "text": "os_pci_trigger_flr((void *)nvl->pci_dev);"
+          },
+          {
+            "line": 2208,
+            "text": "nv->flags &= ~NV_FLAG_TRIGGER_FLR;"
+          },
+          {
+            "line": 5305,
+            "text": "if (nv->flags & NV_FLAG_TRIGGER_FLR)"
+          },
+          {
+            "line": 5309,
+            "text": "os_pci_trigger_flr((void *)nvl->pci_dev);"
+          },
+          {
+            "line": 6731,
+            "text": "os_pci_trigger_flr((void *)nvl->pci_dev);"
+          }
+        ]
+      }
+    }
+  }
+}

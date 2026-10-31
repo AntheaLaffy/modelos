@@ -1,0 +1,5 @@
+[    0.674366] KEXEC_RAM_PASS kho_boot=0 phys=0x000000017ba00000 bytes=0x0000000000200000 fnv32=6f9c9dc5
+KEXEC_EXEC_BEGIN
+[    0.000000] KHO: found kexec handover data. Will skip init for some devices
+[    0.648850] KEXEC_RAM_PASS kho_boot=1 phys=0x000000017ba00000 bytes=0x0000000000200000 fnv32=6f9c9dc5
+KEXEC_WARM_DONE

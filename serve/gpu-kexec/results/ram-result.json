@@ -1,0 +1,10 @@
+{
+  "pass": true,
+  "physical_address": "0x000000017ba00000",
+  "bytes": 2097152,
+  "fnv32": "6f9c9dc5",
+  "cold_kho_boot": 0,
+  "warm_kho_boot": 1,
+  "scope": "stock-to-stock only; no GPU, no model weights",
+  "full_console_sha256": "b724b7230ccc0087de818b7da770c619819afc91eeddaf36c03422a01e4b0d5a"
+}
