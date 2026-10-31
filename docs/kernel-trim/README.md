@@ -63,4 +63,53 @@ vCPUs and 4 GiB RAM; no GPU, device passthrough, host changes or module loading
 on the development machine are involved. Each successful stage records the
 exact source revision, resolved config, boot command, serial log and sizes.
 
-K2--K6 measurements are pending; survey claims above are not boot results.
+
+
+## K2: baseline and measurement protocol
+
+Linux `v6.18.57`, shallow clone commit
+`2ff600d29ee478d0a8d46ef8a58afb5e038fe692`, passed
+`git fsck --connectivity-only`. GCC 14.2.0 builds the C profiles. Sources stay
+at `/workspaces/src/linux`; separate output directories are under
+`/workspaces/build`. Debian 13 build prerequisites are `make gcc flex bison bc
+libelf-dev libssl-dev`; QEMU, Python 3, cpio, gzip and static BusyBox support
+the VM harness. No kernel or module is installed on the development machine.
+
+```sh
+kernel/build.sh baseline
+kernel/make-initramfs.sh
+kernel/boot.sh baseline
+```
+
+The guest is QEMU 10.0.13's `pc` machine, KVM with `-cpu host`, four vCPUs,
+1 GiB RAM, serial output, and no disk/network/GPU. The baseline initramfs
+contains only static BusyBox, an init script and a console device. PID 1
+mounts proc, prints the ready marker and reboots. The boot script serializes
+VM runs using a lock and provides QMP quit for kernel-only guests that idle.
+
+Wall time is Python's monotonic clock from QEMU process creation to receipt of
+the ready line. It includes firmware, decompression and console delivery, but
+excludes compilation, helper transport and shutdown. Guest uptime is a
+different clock. These three consecutive warm-cache functional boots on a
+shared host are not a statistical performance study or model-serving result.
+
+| Profile | bzImage bytes | vmlinux file bytes | text | data | bss |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| x86_64_defconfig | 14,369,792 | 52,577,008 | 30,444,711 | 8,329,982 | 3,206,400 |
+
+KVM wall times: **1.126755, 0.994878, 1.001292 seconds**; median **1.001292 s**.
+Guest ready uptimes: 0.60, 0.57 and 0.62 s. The serial log is
+[baseline-kvm.log](logs/baseline-kvm.log).
+
+```text
+[    0.000000] Hypervisor detected: KVM
+MODELOS_BASELINE_READY uptime=0.60 1.14
+VM_BOOT_WALL_SECONDS=1.126755
+```
+
+The first Workspace container could not run KVM:
+`qemu:cpus_kick_thread: Permission denied`. TCG established functional boots
+there; those times are excluded from KVM comparisons. The operator rebuilt
+the same Workspace as privileged on lab with AppArmor unconfined. All results
+above were remeasured there, with the preserved source and outputs. This lane
+made no host, node, cluster or device policy changes.
