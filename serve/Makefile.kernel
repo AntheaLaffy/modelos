@@ -1,0 +1,3 @@
+obj-y += serve_core.o qwen_fp.o
+CFLAGS_REMOVE_qwen_fp.o += $(CC_FLAGS_NO_FPU)
+CFLAGS_qwen_fp.o += $(CC_FLAGS_FPU) -mavx2 -mfma -O3 -ffp-contract=off -fno-math-errno -fno-strict-aliasing -mpreferred-stack-boundary=5 -mstackrealign
