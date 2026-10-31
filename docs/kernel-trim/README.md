@@ -261,3 +261,33 @@ all POSIX implementations vanished from the linked binary. Eliminating these
 requires a further source-level reachability and driver-interface redesign.
 The current service-facing skeleton exposes none of those user abstractions;
 model arenas, Request/Job ownership and GPU submission are still future work.
+
+### Rust entry and built-in sample
+
+`kernel/build.sh modelos-rust` chooses distro Clang/LLVM 19.1.7 and rustc
+1.85.1, rust-src and bindgen 0.71.1. `make LLVM=1 rustavailable` passed.
+The `/usr/bin` toolchain is selected explicitly because the container also has
+a newer rustup toolchain. Enable `RUST`, `MODELOS_RUST`, `SAMPLES`,
+`SAMPLES_RUST` and built-in `SAMPLE_RUST_MINIMAL` on the C configuration.
+
+The new Rust module registers during initcalls. After initcalls and init-memory
+release, `kernel_init()` calls its exported Rust entry, which prints a marker
+and calls the existing C worker bridge. The standard built-in minimal sample
+also initializes and allocates a small KVec. This proves a Rust-for-Linux
+module and a post-initcall Rust entry work without user space; the worker
+plumbing is still C, not a complete Rust model runtime.
+
+| Rust kernel-only, 4 CPUs | bzImage | vmlinux file | text | data | bss |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| bytes | 1,254,400 | 13,986,232 | 4,576,197 | 1,568,388 | 835,584 |
+
+KVM wall times: **0.376736, 0.310160, 0.528566 s**; median **0.376736 s**. All three reached the Rust marker, ring 0 and four workers, then exited by QMP. See [modelos-rust-kvm.log](logs/modelos-rust-kvm.log). The compiler changes from GCC to Clang, so the size delta does not isolate Rust overhead.
+
+```text
+modelos_rust: ModelOS Rust module registered
+rust_minimal: Rust minimal sample (init)
+rust_minimal: Am I built-in? true
+modelos_rust: MODELOS_RUST_ENTRY after_initcalls=1
+modelos: MODELOS_PRIVILEGE cpl=0 cs=0x10 active_mm_init=1
+modelos: MODELOS_READY workers=4 pid=1 pid1_mm=none
+```
