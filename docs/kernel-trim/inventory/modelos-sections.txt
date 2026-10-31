@@ -1,0 +1,30 @@
+/workspaces/build/modelos/vmlinux  :
+section                           size                   addr
+.text                          3953800   18446744071578845184
+.rodata                         419040   18446744071583039488
+.pci_fixup                       12672   18446744071583458528
+__param                           3560   18446744071583471200
+__ex_table                        4140   18446744071583474768
+.notes                              84   18446744071583478908
+.data                           635840   18446744071585136640
+.init.text                      170283   18446744071585775616
+.altinstr_aux                     5845   18446744071585945899
+.init.data                      364748   18446744071585951744
+.x86_cpu_dev.init                   40   18446744071586316496
+.ibt_endbr_seal                  15972   18446744071586316536
+.altinstructions                 15148   18446744071586332512
+.altinstr_replacement             3692   18446744071586347660
+.apicdrivers                        24   18446744071586351352
+.exit.text                         352   18446744071586351376
+.data..percpu                   101976   18446744071586353152
+runtime_shift_d_hash_shift          20   18446744071586455128
+runtime_ptr_dentry_hashtable        20   18446744071586455152
+runtime_ptr_USER_PTR_MAX           156   18446744071586455176
+.smp_locks                        8192   18446744071586455552
+.data_nosave                         0   18446744071586463744
+.bss                            770048   18446744071586463744
+.brk                             98304   18446744071587233792
+.comment                            31                      0
+Total                          6583987
+
+

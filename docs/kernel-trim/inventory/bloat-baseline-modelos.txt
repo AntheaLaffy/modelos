@@ -1,0 +1,18 @@
+add/remove: 1329/147175 grow/shrink: 580/10999 up/down: 166743/-20021314 (-19854571)
+Function                                     old     new   delta
+serial8250_ports                           25088    3136  -21952
+__flags                                    24048       -  -24048
+secclass_map                               26384       -  -26384
+video_detect_dmi_table                     30960       -  -30960
+ftrace_stacks                              32768       -  -32768
+__brk_early_pgt_alloc                      65536   32768  -32768
+__msg                                      35895       -  -35895
+hid_usage_table                            44816       -  -44816
+i8042_dmi_quirk_table                      55728       -  -55728
+__brk_dmi_alloc                            65536       -  -65536
+__apicid_to_node                           65536       -  -65536
+symbols                                    89216       -  -89216
+_printk_rb_static_descs                   196608   98304  -98304
+__log_buf                                 262144  131072 -131072
+_printk_rb_static_infos                   720896  360448 -360448
+Total: Before=23598525, After=3743954, chg -84.13%

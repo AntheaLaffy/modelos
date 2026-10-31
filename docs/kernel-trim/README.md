@@ -291,3 +291,55 @@ modelos_rust: MODELOS_RUST_ENTRY after_initcalls=1
 modelos: MODELOS_PRIVILEGE cpl=0 cs=0x10 active_mm_init=1
 modelos: MODELOS_READY workers=4 pid=1 pid1_mm=none
 ```
+
+## K5: retained-subsystem inventory
+
+`python3 kernel/inventory.py modelos` reads thin-archive members, deduplicates
+objects, runs GNU `size` on each, and finds the selected translation units from
+their Kbuild `.cmd` files. The figures below are pre-link text/data/bss bytes.
+Full source-file line counts include comments, blank lines and inactive
+preprocessor branches; headers and generated sources are excluded. They are
+an input-size proxy, not a count of live instructions or semantic mechanisms.
+
+| Directory/archive | Objects | text | data | bss | Source files | Source lines |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| arch/x86 | 141 | 349,648 | 489,388 | 92,263 | 137 | 79,578 |
+| arch/x86/lib/lib.a | 26 | 50,721 | 136 | 4 | 26 | 5,659 |
+| drivers | 322 | 940,924 | 56,866 | 9,010 | 322 | 215,398 |
+| fs | 48 | 238,862 | 7,371 | 10,436 | 48 | 56,029 |
+| init | 7 | 11,335 | 11,005 | 73 | 7 | 2,826 |
+| kernel | 105 | 438,355 | 517,813 | 145,806 | 105 | 127,567 |
+| lib | 65 | 107,604 | 11,376 | 24 | 65 | 22,023 |
+| lib/lib.a | 35 | 90,961 | 2,142 | 192 | 35 | 23,954 |
+| mm | 56 | 297,210 | 27,792 | 8,143 | 56 | 103,564 |
+| security | 2 | 3,002 | 16 | 8 | 2 | 1,575 |
+
+The built-in rows select 742 C/assembly source files totaling 608,560 lines in
+the current patched tree. The two `lib.a` rows separately count compiled
+library members; the linker may only take a subset. Object sums and final ELF
+sections differ due to library selection, linker layout and alignment. See
+[raw object inventory](inventory/modelos-objects.tsv) and
+[ELF sections](inventory/modelos-sections.txt). These are not runtime RAM
+measurements; stacks, allocators, firmware and device allocations add memory.
+
+`scripts/bloat-o-meter baseline/vmlinux modelos/vmlinux` reports aggregated
+symbol bytes **23,598,525 -> 3,743,954 (-84.13%)**. This metric excludes some
+symbol classes and alignment and differs from both image file size and ELF
+section totals. A concise excerpt is in
+[bloat-baseline-modelos.txt](inventory/bloat-baseline-modelos.txt).
+
+| Retained subsystem | Reason in this prototype |
+| --- | --- |
+| x86 entry, page tables, exception handling and instruction decoder | long mode, faults and runtime text patching; no user `mm` does not remove these mechanisms |
+| scheduler, task structures and kernel clone | start, bind and sleep workers and driver threads |
+| kthreads, workqueues, RCU, locks, IRQ/APIC and timers | asynchronous kernel/driver execution and synchronization |
+| page/slab/per-CPU/vmalloc allocators and core mm | task stacks, driver allocations and mappings; process-MM implementation still compiled |
+| core VFS, ramfs, inode/dentry and file structures | Linux boot/task/driver plumbing and unconditional fs objects; external rootfs and executable loaders are absent |
+| ACPI, PCI and driver core | four-CPU discovery in this VM and retained device enumeration |
+| 8250 serial and virtio/PCI support | console evidence and the explicitly requested guest/device path |
+| small capability/security and support libraries | credentials and common kernel helpers, even with `MULTIUSER=n` |
+
+The experiment therefore proves kernel-only execution and substantial
+specialization, not deletion of every implementation related to processes,
+VMAs or POSIX. Further pruning should follow the chosen GPU API rather than
+discarding interfaces the driver immediately needs back.
