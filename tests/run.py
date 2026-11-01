@@ -89,8 +89,10 @@ def kernel():
             build = Path('/workspaces/build')/profile
             record = image_checks(build, 708608)  # Historical + 10%, round up to 512 bytes.
             measure = 'current-rust-measure.json' if profile.endswith('-rust') else 'current-cpu-measure.json'
-            historical = json.loads((REPO/'docs/kernel-trim/trim'/measure).read_text())
-            record['trim_record_provenance'] = dict(record=measure, recorded_vmlinux_sha256=historical['sha256'],
+            latest = REPO/'docs/kernel-trim/net'/('final-rust-measure.json' if profile.endswith('-rust') else 'final-cpu-measure.json')
+            measured = latest if latest.exists() else REPO/'docs/kernel-trim/trim'/measure
+            historical = json.loads(measured.read_text())
+            record['trim_record_provenance'] = dict(record=str(measured.relative_to(REPO)), recorded_vmlinux_sha256=historical['sha256'],
                 actual_matches=record['vmlinux_sha256'] == historical['sha256'],
                 acceptance='Informational only: timestamps/compiler/build paths may change the hash')
             command(['bash', 'kernel/boot.sh', profile], profile+'-boot.log',

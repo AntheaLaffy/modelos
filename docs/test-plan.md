@@ -87,8 +87,9 @@ kernel page tables, internal allocators or housekeeping scheduling disappeared.
 The C CPU prototype also does not establish the planned Rust/GPU architecture.
 
 The kernel suite compares each built ELF SHA256 with the trim lane's
-`current-cpu-measure.json` / `current-rust-measure.json`. This is **provenance
-only**: a differing hash is recorded, never a failure by itself. Source path,
+current `net/final-cpu-measure.json` / `net/final-rust-measure.json`, falling
+back to the older `trim/current-*-measure.json` records when absent. This is
+**provenance only**: a differing hash is recorded, never a failure by itself. Source path,
 build timestamp and toolchain can affect it. Source reconstruction, static
 checks, size budget and real boot are the acceptance criteria.
 
@@ -250,7 +251,12 @@ reference outputs and GPU-written completion/trace/reclamation evidence.
 The L1 lane now reports a typed three-kernel-node host-created CUDA Graph
 subset, replayed under ModelOS with 320/320 Qwen tokens. This is functional
 lane evidence, not the 3840-cell timing comparison or a generic Graph ABI.
-Device-side Graph launch, persistent-plus-Graph and the listed optimized
+The L1 lane also times finite, three-node Graph, persistent queue and
+software graph-aware persistent variants in a fixed-position microbenchmark.
+That software graph segment is not true device-side CUDA Graph launch.
+The corrected stock device-graph reference passes; native loading rejects
+unresolved `cudaGraphLaunch` relocations before GPU submission. True native
+device-side Graph, a CUDA-Graph/persistent hybrid and the listed optimized
 features remain unqualified. Required mechanisms/features cannot be silently
 omitted as unsupported. This stub does not implement or execute
 them. Keep useful work, math and resource contracts equal and attribute CPU

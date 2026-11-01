@@ -5,6 +5,22 @@ import json
 from pathlib import Path
 import subprocess as sp
 
+def recorded_tree(paths, patch_hashes):
+    for evidence in paths:
+        if not evidence.exists():
+            continue
+        measured = json.loads(evidence.read_text())
+        rows = measured.get('series', [])
+        if 'core' in measured:
+            core = measured['core']
+            rows = [dict(patches=[{'sha256': value} for _, value in sorted(core['patch_sha256'].items())],
+                         result_tree=core['tree'])]
+        for row in rows:
+            if [p['sha256'] for p in row['patches']] == patch_hashes:
+                return row['result_tree'], str(evidence)
+    return None, None
+
+
 base = '2ff600d29ee478d0a8d46ef8a58afb5e038fe692'  # v6.18.57
 repo = Path('/workspaces/repository')
 source = Path('/workspaces/src/linux-series')
@@ -57,16 +73,14 @@ for index, commit in enumerate(series):
                         patch_sha256=hashlib.sha256(patch).hexdigest()))
     previous = commit
 tree = git('write-tree')
-expected = None
+expected = reference = None
 if canonical:
-    evidence = repo/'docs/kernel-trim/continuation/series-application.json'
-    if evidence.exists():
-        measured = json.loads(evidence.read_text())
-        for row in measured['series']:
-            if [p['sha256'] for p in row['patches']] == [r['patch_sha256'] for r in records]:
-                expected = row['result_tree']
-                assert tree == expected, 'Source-only tree differs from trim application evidence'
-                break
+    expected, reference = recorded_tree(
+        [repo/'docs/kernel-trim/net/final-series-application.json',
+         repo/'docs/kernel-trim/continuation/series-application.json'],
+        [r['patch_sha256'] for r in records])
+    if expected is not None:
+        assert tree == expected, 'Source-only tree differs from trim application evidence'
     # The existing builder accepts tracked source changes at the fork pin.
     # Move only this disposable detached HEAD; preserve the applied index and
     # worktree exactly. The source-only tree deliberately excludes L1 payloads
@@ -82,7 +96,7 @@ out = repo/'docs/test-results/evidence/kernel-series.json'
 out.write_text(json.dumps(dict(base=base, fork=pin['LINUX_URL'], branch=pin['LINUX_BRANCH'],
                               target=target, reconstructed_tree=tree, series=records,
                               mode='canonical source-only export' if canonical else 'historical complete fork series',
-                              expected_tree=expected, builder_reference_head=git('rev-parse', 'HEAD'),
+                              expected_tree=expected, expected_tree_record=reference, builder_reference_head=git('rev-parse', 'HEAD'),
                               source_worktree_differs_from_full_fork=canonical,
                               pass_criterion='Canonical patches apply to pristine base; recorded source tree verified when available; build/static/KVM checks follow',
                               source=str(source), **{'pass': True}), indent=2)+'\n')
