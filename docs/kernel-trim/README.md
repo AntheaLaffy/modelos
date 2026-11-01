@@ -135,6 +135,8 @@ is still separate work. Quotes 32–35's L1/L2 replay and Linux-first/kexec
 experiments remain the serve lane's hardware work: this cold-init test neither
 replays old RM pointers nor establishes preserved-state handoff.
 
+<a id="public-fork-publication"></a>
+
 ## Public fork publication (quote 30)
 
 The canonical source branches are public and were pushed without force:

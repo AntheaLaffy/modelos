@@ -62,6 +62,9 @@ is a directory's entrypoint. Keep established executable paths stable unless
 the owning lane updates all consumers. Name run directories with a UTC
 timestamp and purpose, such as `<YYYYMMDDTHHMMSSZ>-<profile-or-path>`;
 retain original basenames within a run so hashes and audit trails stay clear.
+Preserve existing fragment IDs when renaming linked headings. The fork
+publication entry retains its [legacy anchor](kernel-trim/README.md#public-fork-publication)
+so concurrent lane documents and older bookmarks remain valid.
 
 Evidence directories use `README.md` when they lack an entrypoint and
 `evidence-index.md` beside an existing lane README/report. Inventories list
