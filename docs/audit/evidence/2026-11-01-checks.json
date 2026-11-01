@@ -1,0 +1,292 @@
+{
+  "date": "2026-11-01",
+  "timezone": "America/Los_Angeles",
+  "project_commit": "8f15de15f2d6466264242fb7372368e9fc254cb5",
+  "raw_workspace": "/workspaces/build/audit/20261101-engineering",
+  "scope": "Committed Markdown and HTML links, indexed artifacts, source conformance, clean CPU and offline L1 builds; no GPU execution",
+  "local_links_checked": 668,
+  "local_link_failures": [],
+  "artifact_rows_checked": 147,
+  "artifact_row_failures": [],
+  "external_urls_checked": 229,
+  "external_http_200": 224,
+  "external_inaccessible": [
+    {
+      "url": "https://doi.org/10.1145/3102980.3102992",
+      "references": [
+        [
+          "docs/references/chatgpt-2026-10-30-unified-memory-inference.md",
+          833
+        ]
+      ],
+      "status": "inaccessible",
+      "error": "HTTP Error 403: Forbidden",
+      "seconds": 1.562
+    },
+    {
+      "url": "https://github.com/agent-sight/server-manage/blob/main/docs/configuration-decisions/2026-10-31-vfio-dev-template-g485.md",
+      "references": [
+        [
+          "docs/design.md",
+          450
+        ],
+        [
+          "docs/design.md",
+          697
+        ],
+        [
+          "docs/proposals/design-draft.md",
+          473
+        ],
+        [
+          "docs/proposals/design-draft.md",
+          728
+        ]
+      ],
+      "status": "inaccessible",
+      "error": "HTTP Error 404: Not Found",
+      "seconds": 0.906
+    },
+    {
+      "url": "https://github.com/yunwei37/modelos/commit/2dbef84920d2aad71fc19911a6fc29d07ec5fbd2",
+      "references": [
+        [
+          "docs/proposals/review-notes.md",
+          12
+        ]
+      ],
+      "status": "inaccessible",
+      "error": "HTTP Error 404: Not Found",
+      "seconds": 1.046
+    },
+    {
+      "url": "https://github.com/yunwei37/modelos/tree/6405147e608f18d91e4472bc66abb5d0a8e7ff11",
+      "references": [
+        [
+          "docs/proposals/design-draft.md",
+          16
+        ],
+        [
+          "docs/proposals/review-notes.md",
+          5
+        ]
+      ],
+      "status": "inaccessible",
+      "error": "HTTP Error 404: Not Found",
+      "seconds": 1.047
+    },
+    {
+      "url": "https://pdos.lcs.mit.edu/papers/exo-sosp97/exo-sosp97.html",
+      "references": [
+        [
+          "docs/references/chatgpt-2026-10-30-unified-memory-inference.md",
+          771
+        ]
+      ],
+      "status": "inaccessible",
+      "error": "<urlopen error [SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: Hostname mismatch, certificate is not valid for 'pdos.lcs.mit.edu'. (_ssl.c:1010)>",
+      "seconds": 0.531
+    }
+  ],
+  "json_parse_failures": [],
+  "metrics": {
+    "cpu": {
+      "five_by_64_equal": true,
+      "concurrent_four_equal": true,
+      "final_balanced": true,
+      "functional_rates": [
+        {
+          "streams": 1,
+          "tokens": 64,
+          "seconds": 11.58269643993117,
+          "tokens_per_second": 5.5254836671158,
+          "timing": "end-to-end, includes prefill and TCP, excludes tokenization and boot"
+        },
+        {
+          "streams": 4,
+          "tokens": 256,
+          "seconds": 18.431643133983016,
+          "tokens_per_second": 13.88915779993616,
+          "timing": "end-to-end, includes prefill and TCP, excludes tokenization and boot"
+        }
+      ],
+      "rate_log_agrees": true,
+      "rate_arithmetic_agrees": true,
+      "cancel_reference_prefix": true
+    },
+    "l1": {
+      "tokens": 320,
+      "all_actual_tokens_equal_independent_reference": true,
+      "checked_json_tokens_equal_console": true,
+      "console_sha_match": true,
+      "reference_sha_match": true,
+      "runner_sha_match": true,
+      "step_count_matches_inputs_plus_decode": true,
+      "qemu_exit": 0,
+      "kernel_only_markers": true,
+      "seconds": 491.599743092,
+      "case_rates": [
+        0.855282762590475,
+        0.8652404720268579,
+        0.8577963695988033,
+        0.8532437653105622,
+        0.8536572063607217
+      ]
+    },
+    "kho_stock": {
+      "pass": true,
+      "physical_address": "0x000000017ba00000",
+      "bytes": 2097152,
+      "fnv32": "6f9c9dc5",
+      "cold_kho_boot": 0,
+      "warm_kho_boot": 1,
+      "scope": "stock-to-stock only; no GPU, no model weights",
+      "full_console_sha256": "b724b7230ccc0087de818b7da770c619819afc91eeddaf36c03422a01e4b0d5a"
+    }
+  },
+  "raw_vfio_checks": {
+    "l1": {
+      "bytes": 309142070,
+      "sha256": "0c33fc445e39233d76cc3759c509ecb3acda693985c4394207b4114bbbb65ef4"
+    },
+    "l2": {
+      "run1": {
+        "bytes": 54253388,
+        "sha256": "c69ae14f8fa90183115b7b4908866e737b1258e531a7cb33fa1215f766f48c3a",
+        "pass": true,
+        "compute_pass": true,
+        "qemu_exit": 0,
+        "counters": null
+      },
+      "run2": {
+        "bytes": 54301916,
+        "sha256": "c4e795d32d2e5437aa44dc020cb3355a6a062f887b13ef015d211a627bf3958b",
+        "pass": true,
+        "compute_pass": true,
+        "qemu_exit": 0,
+        "counters": null
+      },
+      "memory1": {
+        "bytes": 159793560,
+        "sha256": "ebbb72d573e81598dbf8101db641a0cf3f915cb944a600d246e86da4397cfbd9",
+        "pass": true,
+        "compute_pass": true,
+        "qemu_exit": 0,
+        "counters": "records=1477769 bytes=159793560 dropped=0 frozen=1\n"
+      },
+      "dma1": {
+        "bytes": 160674264,
+        "sha256": "2d0e2abbfa248adbaee31fc9041bd3e6f680b226cba2f30b9289a0e555929f67",
+        "pass": true,
+        "compute_pass": true,
+        "qemu_exit": 0,
+        "counters": "records=1493402 bytes=160674264 dropped=0 frozen=1\n"
+      },
+      "ordered1": {
+        "bytes": 160124112,
+        "sha256": "6467d23b16812a95e1b5b403e1302106cd7a196c65cefda6919d847311c07fdc",
+        "pass": true,
+        "compute_pass": true,
+        "qemu_exit": 0,
+        "counters": "records=1478120 bytes=160124112 dropped=0 frozen=1\n"
+      },
+      "joint1": {
+        "bytes": 160815322,
+        "sha256": "b74bac0a098eb3053387fe7b78151c3c9205a6e4b176683be6fc4ac04fd8b057",
+        "pass": true,
+        "compute_pass": true,
+        "qemu_exit": 0,
+        "counters": "records=1497320 bytes=160815322 dropped=0 frozen=1\n"
+      },
+      "joint2": {
+        "bytes": 161058538,
+        "sha256": "bd6de848e0f26360ff3633c8b110635f3ca4e3cab4fffb94e78da0e25f54c1c9",
+        "pass": true,
+        "compute_pass": true,
+        "qemu_exit": 0,
+        "counters": "records=1504076 bytes=161058538 dropped=0 frozen=1\n"
+      }
+    },
+    "commits": {
+      "1a82fbfda8f321b056eb3568850f9316c5e465c5": {
+        "repo": "/workspaces/src/nvidia-stock",
+        "commit": "1a82fbfda8f321b056eb3568850f9316c5e465c5"
+      },
+      "1c5f6215eb51af25b9fd6e309d28ab756ffe8137": {
+        "repo": "/workspaces/l2/nvidia",
+        "commit": "1c5f6215eb51af25b9fd6e309d28ab756ffe8137"
+      },
+      "c3bace56b7c33feafc3ab97ade555c662d325475": {
+        "repo": "/workspaces/l2/nvidia",
+        "commit": "c3bace56b7c33feafc3ab97ade555c662d325475"
+      },
+      "145dd6f2ceb5504c9c38c0b8e18383bbb8a435e1": {
+        "repo": "/workspaces/l2/nvidia",
+        "commit": "145dd6f2ceb5504c9c38c0b8e18383bbb8a435e1"
+      }
+    }
+  },
+  "link_scan_sha256": "dd9a237054e7b633346a4e8ab1bdccaa1058b8f9c488f937814343e89c49e23e",
+  "link_checker_sha256": "f819268ae7700f32145d8c38a3548e3a0b84fb25fe34439391e7052f158cf1a0",
+  "metric_checker_sha256": "efbb62d5a5b13cf0c34c1b67774775726a65446db55538aadc51fa2fbae0d612",
+  "note": "Hash and HTTP checks establish artifact consistency/access; they do not establish production, C1, C2 or C3 acceptance.",
+  "current_document_scan": {
+    "project_commit": "9981f57",
+    "local_links_checked": 825,
+    "artifact_rows_checked": 228,
+    "external_urls_checked": 229,
+    "external_http_200": 224,
+    "external_inaccessible": 5,
+    "local_link_failures": [],
+    "artifact_failures": [],
+    "json_errors": []
+  },
+  "current_l1_checks": {
+    "8g4c": {
+      "tokens": 320,
+      "arrays_equal": true,
+      "console_and_runner_hashes_match": true,
+      "qemu_exit": 0,
+      "guest_mib": "8192",
+      "vcpus": "4"
+    },
+    "12g2c": {
+      "tokens": 320,
+      "arrays_equal": true,
+      "console_and_runner_hashes_match": true,
+      "qemu_exit": 0,
+      "guest_mib": "12288",
+      "vcpus": "2"
+    }
+  },
+  "current_l1_elf_audit": {
+    "file": "/workspaces/build/audit/20261101-engineering/l1/build/gpu-serve/modelos-l1-current/vmlinux",
+    "default_user_gdt": {
+      "4": "0x0",
+      "5": "0x0",
+      "6": "0x0"
+    },
+    "remaining_user_entry_symbols": [],
+    "cpu_syscall_return_instructions": [],
+    "kernel_iret_instructions": 6,
+    "definition": "Static final-ELF check, not a runtime transition counter or hardware proof. Kernel IRET remains for IRQ/NMI return."
+  },
+  "finding_state": {
+    "baseline": {
+      "high": 2,
+      "medium": 9,
+      "low": 1
+    },
+    "closed": [
+      "A04"
+    ],
+    "partial": [
+      "A10"
+    ],
+    "open": {
+      "high": 2,
+      "medium": 8,
+      "low": 1
+    }
+  }
+}

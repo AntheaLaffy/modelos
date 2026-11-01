@@ -1,0 +1,8 @@
+component	exit_code	wall_seconds
+kernel	0	92
+serve	128	0
+l1-clean	1	4
+l1-prerequisites	2	50
+l1-provision-build	0	188
+l1-current-bb3	0	100
+tests-all	1	540
