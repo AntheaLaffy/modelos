@@ -62,7 +62,7 @@ if suite == 'performance':
             background_training_tps='LoRA tokens contributing to completed optimizer updates / measurement seconds; report steps/s and correctness',
             training_step_ms='Host-observed time from a defined training step admission through validated optimizer-update completion, including queued device work; same batch/accumulation contract',
             primary_advantage='Serving goodput_ModelOS/best_supported_baseline or training_step_time_best_baseline/ModelOS >=1.3, with P50/P99, uncertainty and timing attribution (design section 0). No measured value is supplied here.',
-            c1_effect='Paired same-Core/backend goodput and background training progress at equal inference work/SLO; report OS-only effect separately from the best-system 1.3x objective; negative/no gain is valid',
+            c1_effect='Paired same-Core/backend goodput and background training progress at equal inference work/SLO; design section 2 proposes >=10% more completed background LoRA tokens/s versus the strongest tuned-Linux same-backend control, with comparable goodput and total costs reported. Report OS-only effect separately from the best-system 1.3x objective; negative/no gain is valid',
             machine_cost='Total host+gateway CPU seconds, peak/live physical bytes (shared GB10 pages counted once), GPU utilization, joules and thermal/power state',
             tokens_per_joule='Completed useful generated/training tokens divided by measured total machine energy over the same window; gateway energy reported separately and consistently',
             uncertainty='All five paired repetitions and paired effect distribution/95% bootstrap CI, seed 0, 10000 resamples; no single-run speedup',

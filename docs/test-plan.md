@@ -146,8 +146,8 @@ not establish C2 object-state survival. `gpu-k` is an alias for `gpu-k1`.
 
 | Claim in governing design | Suite/evidence that would demonstrate it | Current status |
 | --- | --- | --- |
-| C1: request is the machine scheduling/resource unit | `performance`: same Core/backend ModelOS versus strongest tuned Linux, fixed serving SLO/load, background LoRA progress, P99/goodput and total machine costs; also test design section 0's 1.3x best-system goodput/step-time objective against the strongest supported engines | **Not demonstrated.** Protocol only, not run. CPU request scheduling and lane-recorded L1 token equality are prerequisites, not C1 benefit. |
-| C2: model state lifetime independent of runtime/kernel | `gpu-k1` checked resumed token with retained weight/code/prefix/KV integrity manifest, plus cold/reload controls and GB10 physical-memory/KV-capacity accounting. Report K1 reconstruction versus K2 live-context continuity independently. | **Partial lane evidence; full C2 unqualified.** The K lane reports normal-release K1 preserving weights/cubin and checking token 59039 in 30.548 s; test lane did not rerun it. Prefix/KV/request-state continuity is not established. The reported case exceeds the proposed 5-s target; cold/warm images and prior hardware state differ, so no controlled speedup follows. Held-context K1 and K2 fail at GSP/WPR2 initialization. |
+| C1: model-aware ownership improves machine resource use at a fixed serving SLO | `performance`: same Core/backend ModelOS versus strongest tuned Linux, fixed serving SLO/load, background LoRA progress, P99/goodput and total machine costs; also test design section 0's 1.3x best-system goodput/step-time objective against the strongest supported engines | **Not demonstrated.** Protocol only, not run. CPU request scheduling and lane-recorded L1 token equality are prerequisites, not C1 benefit. |
+| C2: model state lifetime independent of runtime/kernel | `gpu-k1` checked resumed token with retained weight/code/prefix/KV integrity manifest, plus cold/reload controls and GB10 physical-memory/KV-capacity accounting. Report K1 reconstruction versus K2 live-context continuity independently; design decision D2 requires K2 or an equivalent mechanism before calling C2 complete. | **Partial lane evidence; full C2 unqualified.** The K lane reports normal-release K1 preserving weights/cubin and checking token 59039 in 30.548 s; test lane did not rerun it. Prefix/KV/request-state continuity is not established. The reported case exceeds the proposed 5-s target; cold/warm images and prior hardware state differ, so no controlled speedup follows. Held-context K1 and K2 fail at GSP/WPR2 initialization. |
 | C3: load-time protection in one privileged address space | Future `isolation` adversarial spatial/temporal ownership suite, then paired checks-on/off overhead; reject cross-request/stale-generation/late-DMA accesses and preserve victim golden outputs | **Deferred, not demonstrated.** Operator quote 41/design section 0 removes isolation from current requirements. The stub launches nothing and is not a CPU/performance acceptance gate. Normal token equality, arena balance and Rust compilation do not establish C3. |
 
 The November 1 lane report records L1 5x64 equality, but this CPU test lane has
@@ -256,7 +256,10 @@ Metric definitions use identical external gateway `monotonic_ns` timestamps:
 - **C1 effect**: background LoRA tokens contributing to completed optimizer
   updates per second, ModelOS/tuned-Linux ratio at equal offered inference
   work, same SLO and comparable goodput. Report steps/s and checked training
-  correctness. No gain or a winning Linux control is a valid negative result.
+  correctness. Design section 2 proposes at least 10% more completed background
+  LoRA tokens/s versus the strongest tuned-Linux same-backend control at equal
+  inference work/SLO and comparable goodput; report uncertainty and total costs.
+  No gain or a winning Linux control is a valid negative result.
 - **Current primary performance goal** (design section 0): at least 1.3x
   SLO-constrained serving goodput versus the strongest supported baseline,
   or baseline/ModelOS training step time at least 1.3x, with timing attribution,

@@ -274,6 +274,7 @@ def outside(suite):
             static = json.loads(static_path.read_text()) if static_path.exists() else {'static_status': 'not_reached'}
             runtime = json.loads(runtime_path.read_text()) if runtime_path.exists() else {'pass': None}
             claims = {name: 'not_demonstrated' for name in ('C1', 'C2', 'C3')}
+            claims['C2'] = 'not_demonstrated_by_cpu_suites'
             claims['C3'] = 'deferred_not_demonstrated'
             acceptance = dict(run=run, commit=revision, overall=metadata['status'], suites=results,
                 integration_static=static, integration_runtime_pass=runtime.get('pass'), claims=claims,
@@ -293,7 +294,7 @@ def outside(suite):
             (dest/'owner-handoff.md').write_text('\n'.join(handoff))
             current = summary + '\nIntegration static: **'+str(static.get('static_status'))+'**; fresh runtime pass: **'+str(runtime.get('pass'))+'**.\n\n'
             current += f'[Owner handoff]({run}/owner-handoff.md), [machine summary]({date}-cpu-summary.json).\n\n'
-            current += 'C1: not demonstrated (performance protocol not run). C2: not demonstrated (GPU K1 plus retained-state correctness required). C3: deferred by quote 41, not demonstrated and not a current acceptance gate. GPU suites are run by their owners.\n'
+            current += 'C1: not demonstrated (performance protocol not run). C2: not demonstrated by this CPU run; separate GPU-lane reports may provide partial retained-state evidence, while full C2 remains unqualified. C3: deferred by quote 41, not demonstrated and not a current acceptance gate. GPU suites are run by their owners.\n'
             (store/f'{date}-summary.md').write_text(current)
         print(summary)
     return code
