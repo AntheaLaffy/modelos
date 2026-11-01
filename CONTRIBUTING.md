@@ -32,8 +32,9 @@ ModelOS runtime acceptance are separate results. Label unknown, pending,
 failed and superseded work explicitly; do not promote a proposal or a green
 build into a working-system claim.
 
-Only the operator's **own words** belong in `docs/user-instruction.md`.
-Append genuinely new operator instructions verbatim, numbered newest last,
-in the commit they trigger; preserve spelling and punctuation. Agent/lane
-briefs, handoffs, summaries and paraphrases are not operator words. Derive
-design documents from that governing record and fix the design on conflict.
+Only Claude edits `docs/user-instruction.md`, `docs/design.md` and
+`docs/design/`. Claude records only the operator's **own words** verbatim,
+numbered newest last, preserving spelling and punctuation. Agent/lane briefs,
+handoffs, summaries and paraphrases are not operator words. Other lanes put
+proposed design changes in their own reports or `docs/proposals/`; the
+coordinator reconciles them with the governing record.

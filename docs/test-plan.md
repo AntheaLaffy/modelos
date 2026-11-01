@@ -32,7 +32,7 @@ huggingface-hub 0.30.2. The checkpoint cache under
 `/workspaces/models/qwen3-0.6b/hf` and the Linux Git object store under
 `/workspaces/src/linux` must exist. To provision an empty Workspace, follow
 the existing [serve reproduction](minimal-serve/README.md#reproduce-and-lifecycle)
-and [fork instructions](kernel-trim/README.md#public-fork-publication) first.
+and [fork instructions](kernel-trim/README.md#public-fork-publication-quote-30) first.
 The runner fails visibly on missing prerequisites; it does not install host
 drivers or invent a replacement model/source version.
 

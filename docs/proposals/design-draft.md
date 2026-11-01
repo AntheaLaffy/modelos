@@ -286,7 +286,7 @@ serving prototype still retains internal VFS/socket/MM infrastructure. They
 must not be presented as one already-integrated image. The GPU profile has
 compiled-in RM with its user frontends removed, but has not demonstrated GPU
 work on that image. These boundaries are recorded in the
-[trim report](../kernel-trim/README.md#current-result-source-deletion-and-direct-rm-quote-26)
+[trim report](../kernel-trim/README.md#trim-checkpoint-before-the-runnable-gpu-test)
 and [CPU service report](../minimal-serve/README.md#kernel-specialization-and-evidence-s5).
 
 The existing implementation has a service mapping plus a separate kernel-only
@@ -667,7 +667,7 @@ specific unmet dependency, not abandonment of the goal.
 | Milestone | Status at snapshot | Evidence and remaining boundary |
 | --- | --- | --- |
 | M0: literature and baseline map | **Done** for the published survey; gaps remain explicit. | [Research index](../research/README.md), [competitors](../research/competitors.md), [numbers](../research/motivation-numbers.md). No target-specific OS residual fabricated. |
-| M0: source-trimmed kernel and Rust entry | **Done** for the tested no-GPU profiles. | [Trim current result](../kernel-trim/README.md#current-result-source-deletion-and-direct-rm-quote-26), [publication boot](../kernel-trim/forks/publication-boot.log). Four CPL-0/mm-none workers and actual source/ELF audits; not GPU operation. |
+| M0: source-trimmed kernel and Rust entry | **Done** for the tested no-GPU profiles. | [Trim current result](../kernel-trim/README.md#trim-checkpoint-before-the-runnable-gpu-test), [publication boot](../kernel-trim/forks/publication-boot.log). Four CPL-0/mm-none workers and actual source/ELF audits; not GPU operation. |
 | M0: public source/build pins | **Done** for published Linux/driver snapshots. | [Publication](../kernel-trim/README.md#public-fork-publication-quote-30), [sources.env](../../kernel/sources.env). Publication and no-GPU rebuild are distinct from hardware execution ([Q30]). |
 | M1: minimal real CPU serving | **Done** for its documented configuration. | [CPU service acceptance](../minimal-serve/README.md#kernel-specialization-and-evidence-s5), [results](../minimal-serve/results.json). Five-by-64 token equality, concurrency/cancel and quiescent arena counters; no GPU or production claim. |
 | GPU development platform | **Done** for deployed template, passthrough enumeration and reference computation. | [Read-only infrastructure record](https://github.com/agent-sight/server-manage/blob/main/docs/configuration-decisions/2026-10-31-vfio-dev-template-g485.md), [reference result](../gpu-serve/reference-result.json). Ordinary Linux, not ModelOS ([Q27]–[Q29]). |
