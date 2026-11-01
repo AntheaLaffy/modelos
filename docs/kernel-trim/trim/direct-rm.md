@@ -1,5 +1,23 @@
 # Built-in NVIDIA RM and direct submission (quote 26)
 
+## Current runnable entry
+
+The former sketch is now the self-contained SM120 test in the public driver
+fork at `194190ef8111df5b95eee594b8750afa2646b03f`. Use
+[the canonical instructions](https://github.com/yunwei37/open-gpu-kernel-modules/blob/194190ef8111df5b95eee594b8750afa2646b03f/kernel-open/nvidia/README.modelos.md)
+and the [serve-lane handoff](../README.md#exactly-what-the-serve-lane-should-run).
+The explicit entry is `modelos.nv_test=1` or `modelos_nv_test_run(index)`;
+it allocates/maps its own resources, derives cubin resources and fills QMD v5.
+Expected hardware success requires 1,025 GPU writes/completions, one ring wrap
+and checked cleanup. Only compilation, fixture parsing and no-GPU SKIP boots
+have run here. GPU execution and kexec/replay are unverified.
+
+## Historical initial sketch (3751c47901dc)
+
+The remaining text describes the initial publication checkpoint, including
+its caller-supplied template limitations. It is retained as history; use the
+current public test above for hardware bring-up.
+
 This is a compile/link experiment without GPU access. No NVIDIA device was
 passed through, opened, initialized or exercised. A successful VM boot proves
 only that the kernel and built-in driver coexist on a machine without a GPU.
@@ -9,13 +27,13 @@ It does not qualify GPU initialization, firmware, DMA, execution or teardown.
 
 The driver base is NVIDIA 615.78.08, commit
 `1a82fbfda8f321b056eb3568850f9316c5e465c5`. The patch is
-[`0001-kernel-owner-no-user-interfaces.patch`](../../../kernel/patches/nvidia/0001-kernel-owner-no-user-interfaces.patch).
+[`0001-kernel-owner-no-user-interfaces.patch`](https://github.com/yunwei37/open-gpu-kernel-modules/compare/1a82fbfda8f321b056eb3568850f9316c5e465c5...3751c47901dccc668830e38f8970c06788a4e314).
 Linux patch 0005 links its `nvidia.o` as `obj-y`, with `CONFIG_MODULES=n`.
 The ordinary upstream module recipe remains historical evidence, not the
 current driver integration recipe. Use `kernel/build.sh modelos-trim-nvidia-gpu`.
 
 The compiled-in submission component is
-[`modelos-submit.c`](../../../kernel/nvidia/modelos-submit.c). Its operation
+[`modelos-submit.c`](https://github.com/yunwei37/open-gpu-kernel-modules/blob/3751c47901dccc668830e38f8970c06788a4e314/kernel-open/nvidia/modelos-submit.c). Its operation
 table is retained and printed by an initcall; the initcall does **not** invoke
 RM or fabricate completion. Five shims inside NVIDIA's core call
 `rmapiGetInterface(RMAPI_EXTERNAL_KERNEL)` and `RM_API.Alloc`, `Control`,

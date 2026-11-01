@@ -22,6 +22,10 @@ if [ -e "$src/drivers/modelos-nvidia" ] || [ -L "$src/drivers/modelos-nvidia" ];
 else
     ln -s "$nv/kernel-open" "$src/drivers/modelos-nvidia"
 fi
+if ! command -v "${PTXAS:-ptxas}" >/dev/null; then
+    echo "SM120 fixture build needs ptxas (tested 12.9.86); export PTXAS=/absolute/path/to/ptxas." >&2
+    exit 1
+fi
 # NVIDIA's core make does not notice CFLAGS changes. Require the new sectioned
 # kernel RM shim as evidence that an old aggregate core object was replaced.
 if [ -f "$nv/kernel-open/nvidia/nv-kernel.o_binary" ] &&

@@ -6,19 +6,135 @@ are kept separate: prior work motivates the method; only VM logs establish a
 working configuration. Linux and driver sources live outside this repository.
 
 
+## Runnable direct RM test and serve-lane handoff
+
+The submission module is now a complete, opt-in built-in SM120 **store test**,
+with device/subdevice, RM-owned VA, TSG/context share, GPFIFO/USERD/error
+notifier, owned code/data memory, real cubin parsing, complete QMD construction,
+MMIO submission, completion/ring-drain checks and checked cleanup. It no longer
+requires a caller-supplied QMD template or resource manifest for this fixture.
+No libcuda, ioctl transport, UVM or CPU user process is used in the target.
+
+Current branch heads are Linux `870b4eab27eb8d726f3816d4bd962e2dab112f42` and NVIDIA `194190ef8111df5b95eee594b8750afa2646b03f`. The GPU
+implementation commit is `9fddf51dab9d654844b493a7d3ce8c8e41136c06`; subsequent
+driver commits change documentation/the host-side runner, not GPU kernel code.
+The final pin-based rebuild produced the **same vmlinux SHA-256** as the tested
+image: `fcd51982074173f3ae9150d771178a12329c28bd4e92c066b9bbbd824ffeb894`. Its bzImage is 7,414,784 bytes and full ELF
+24,945,816 bytes (33,191 sized symbols: +12 symbols/+432 ELF bytes over the
+trim checkpoint below; compressed image size unchanged). The public `modelos_nvidia_defconfig` resolves
+identically to the measured ModelOS GPU profile.
+
+**Hardware acceptance is pending.** What passed here: offline ptxas 12.9.86
+assembly (8 registers, 256 bytes code, parameter base `0x380`, no stack/spill),
+actual kernel cubin parsing plus truncated-input rejection, default-disabled
+and explicitly enabled no-GPU KVM boots, four busy workers and kthread exit.
+The opt-in run reports `fixture PASS` then `SKIP no selected GPU`; this is not
+a GPU PASS. Both 30-second runs quit by QMP, all workers reach 20-second
+CPL-0/mm-none reports, and the ELF user-entry/family audits remain empty.
+
+Evidence: [build](forks/nvtest-build.log), [default boot](forks/nvtest-default-boot.log),
+[opt-in no-GPU boot](forks/nvtest-no-gpu-boot.log),
+[entry audit](forks/nvtest-entry.json), [ELF metrics](forks/nvtest-measure.json),
+and [hardware runner dry-run](forks/nvtest-runner-dry-run.json). The runner was
+not launched with devices: --dry-run performs no device inspection or QEMU.
+Only `modelos-dev` was used; the assigned GPU and `modelos-vfio` Workspace were
+not accessed by this lane.
+
+The authoritative public implementation/instructions are
+[README.modelos.md](https://github.com/yunwei37/open-gpu-kernel-modules/blob/194190ef8111df5b95eee594b8750afa2646b03f/kernel-open/nvidia/README.modelos.md),
+[modelos-submit.c](https://github.com/yunwei37/open-gpu-kernel-modules/blob/194190ef8111df5b95eee594b8750afa2646b03f/kernel-open/nvidia/modelos-submit.c)
+and [the host runner](https://github.com/yunwei37/open-gpu-kernel-modules/blob/194190ef8111df5b95eee594b8750afa2646b03f/kernel-open/nvidia/run-modelos-test.py).
+The component calls RM directly through seven `modelos_rm_*` methods, including
+explicit CPU/GPU unmaps. It waits for PCI probes and balances the adapter
+reference. A failed completion/drain/cleanup quarantines DMA resources and
+blocks reuse until the owning guest/device is reset, rather than freeing
+potentially in-flight memory.
+
+### Exactly what the serve lane should run
+
+Run these steps **only in `yunwei356/modelos-vfio` on g485**, under that lane's
+GPU ownership. This lane has not run them. Set `LINUX` and `NV` to clean,
+serve-owned checkouts of the two public forks, `OUT` to that lane's output
+folder, `FW` to matching 615.78.08 uncompressed firmware, and `PTXAS` to its
+SM120 assembler. Preserve active/dirty checkouts rather than resetting them.
+
+```sh
+git -C "$LINUX" fetch https://github.com/yunwei37/linux.git modelos/v6.18.57
+git -C "$LINUX" checkout 870b4eab27eb8d726f3816d4bd962e2dab112f42
+git -C "$NV" fetch https://github.com/yunwei37/open-gpu-kernel-modules.git modelos/615.78.08
+git -C "$NV" checkout 194190ef8111df5b95eee594b8750afa2646b03f
+export PTXAS
+# The same 615.78.08 package must provide both; no guest filesystem fallback.
+test -f "$FW/nvidia/615.78.08/gsp_ga10x.bin"
+test -f "$FW/nvidia/615.78.08/ucodes_ga10x.bin"
+make -C "$NV" -j4 kernel-open/nvidia/nv-kernel.o_binary
+# Create only if absent; otherwise verify this exact integration target.
+if [ ! -e "$LINUX/drivers/modelos-nvidia" ]; then
+  ln -s "$(realpath "$NV/kernel-open")" "$LINUX/drivers/modelos-nvidia"
+fi
+test "$(readlink -f "$LINUX/drivers/modelos-nvidia")" = "$(realpath "$NV/kernel-open")"
+make -C "$LINUX" O="$OUT" LLVM=1 modelos_nvidia_defconfig
+"$LINUX/scripts/config" --file "$OUT/.config" \
+  --set-str EXTRA_FIRMWARE_DIR "$FW" \
+  --set-str EXTRA_FIRMWARE 'nvidia/615.78.08/gsp_ga10x.bin nvidia/615.78.08/ucodes_ga10x.bin'
+make -C "$LINUX" O="$OUT" LLVM=1 olddefconfig
+make -C "$LINUX" O="$OUT" LLVM=1 PTXAS="$PTXAS" -j4 bzImage
+python3 "$NV/kernel-open/nvidia/run-modelos-test.py" \
+  --kernel "$OUT/arch/x86/boot/bzImage" \
+  --log /workspaces/logs/gpu-serve/modelos-rm-test.log \
+  --lock /workspaces/gpu.lock \
+  --block-marker /workspaces/logs/gpu-serve/GPU_NEEDS_HOST_REBOOT \
+  --device 0000:02:00.0 --device 0000:02:00.1 \
+  --device 0000:00:0d.0 --device 0000:00:0d.2
+```
+
+Those device BDFs and the shared lock/block marker come from the serve lane's
+existing `serve/gpu/run-reference.py` and wrapper, read as source only. The new
+runner keeps KVM/Q35, host physical bits and the 128-GiB PCI aperture, but uses
+**4 GiB/four vCPUs**, no initramfs, disks or network. It refuses busy/blocked
+ownership and devices not already assigned to vfio-pci; it never binds, resets
+or recovers a host device. After its own VM exits it compares device
+identity/driver state and blocks further GPU work if they changed. Preserve
+any existing owner recovery requirement; this is not authority to bypass it.
+
+The boot entry is `modelos.nv_test=1 modelos.nv_gpu=0`. A kernel caller can use
+`modelos_nv_test_run(index)` from `modelos-submit.h`. The runner requires this
+**expected, not yet observed** hardware line, then four busy CPL-0/mm-none
+workers, clean VM exit and unchanged device identity/driver:
+
+```text
+MODELOS_NVTEST PASS launches=1025 wraps=1 output=0x4d4f534b completion=1025 cleanup=ok cpl=0 mm=none
+```
+
+For each launch the CPU resets the output to a nonpassing sentinel, the GPU store kernel
+writes the output, and a QMD release writes a unique completion sequence.
+GPGet must catch GPPut before reuse; 1,025 launches wrap the 1,024-entry ring.
+No CPU path writes a passing output/completion. Any FAIL/TIMEOUT/BAD_OUTPUT/
+QUARANTINED/SKIP, RM/firmware/channel error, or changed device state fails the
+hardware test. Retain full logs, both SHAs, config/image/firmware hashes and
+ptxas/cubin metadata; repeat on a fresh owner-controlled guest/device reset.
+
+This is a bounded SM120 bring-up test, not arbitrary cubin linking or GPU LLM
+serving. Runtime relocations, extra constant banks and nonzero user-declared
+stack/local/shared requirements are rejected. The GPU code is compiled on the
+build machine and loaded by the kernel; a general in-kernel load-time compiler
+is still separate work. Quotes 32–35's L1/L2 replay and Linux-first/kexec
+experiments remain the serve lane's hardware work: this cold-init test neither
+replays old RM pointers nor establishes preserved-state handoff.
+
 ## Public fork publication (quote 30)
 
 The canonical source branches are public and were pushed without force:
 
 | Repository / branch | Published head | Upstream base |
 | --- | --- | --- |
-| [yunwei37/linux — modelos/v6.18.57](https://github.com/yunwei37/linux/tree/modelos/v6.18.57) | `6595a5c0983133005c51a1b16e4805cde5209bab` | `2ff600d29ee478d0a8d46ef8a58afb5e038fe692` (v6.18.57) |
-| [yunwei37/open-gpu-kernel-modules — modelos/615.78.08](https://github.com/yunwei37/open-gpu-kernel-modules/tree/modelos/615.78.08) | `3751c47901dccc668830e38f8970c06788a4e314` | `1a82fbfda8f321b056eb3568850f9316c5e465c5` (615.78.08) |
+| [yunwei37/linux — modelos/v6.18.57](https://github.com/yunwei37/linux/tree/modelos/v6.18.57) | `870b4eab27eb8d726f3816d4bd962e2dab112f42` | `2ff600d29ee478d0a8d46ef8a58afb5e038fe692` (v6.18.57) |
+| [yunwei37/open-gpu-kernel-modules — modelos/615.78.08](https://github.com/yunwei37/open-gpu-kernel-modules/tree/modelos/615.78.08) | `194190ef8111df5b95eee594b8750afa2646b03f` | `1a82fbfda8f321b056eb3568850f9316c5e465c5` (615.78.08) |
 
 The Linux publication has seven ordered source-removal commits plus public
-minimal configurations/documentation. The driver commit contains the modified
-kernel OS boundary, RM bridge and the previously compile-checked submission
-component. Linux history was fetched through v6.18, shared with the public
+minimal configurations/documentation and a test-entry pointer. The driver
+branch contains the modified kernel OS boundary, seven-method RM bridge,
+self-contained SM120 kernel test and bounded VFIO acceptance runner. Linux history was fetched through v6.18, shared with the public
 fork; NVIDIA history reaches shared ancestor
 `61dcc93722ecb418bb5f2e00923f05b4b8051dd1`. No history was rewritten.
 
@@ -32,9 +148,10 @@ To rebuild from the public forks without applying ModelOS patches:
 
 ```sh
 git clone --branch modelos/v6.18.57 https://github.com/yunwei37/linux.git linux
-git -C linux checkout 6595a5c0983133005c51a1b16e4805cde5209bab
+git -C linux checkout 870b4eab27eb8d726f3816d4bd962e2dab112f42
 git clone --branch modelos/615.78.08 https://github.com/yunwei37/open-gpu-kernel-modules.git nvidia
-git -C nvidia checkout 3751c47901dccc668830e38f8970c06788a4e314
+git -C nvidia checkout 194190ef8111df5b95eee594b8750afa2646b03f
+export PTXAS=/absolute/path/to/ptxas  # SM120 support; tested CUDA 12.9.86
 make -C nvidia -j4 kernel-open/nvidia/nv-kernel.o_binary
 ln -s "$(realpath nvidia/kernel-open)" linux/drivers/modelos-nvidia
 make -C linux O=/workspaces/build/from-forks LLVM=1 modelos_nvidia_defconfig
@@ -47,9 +164,9 @@ profile configs. The remaining sections describe the historical patch-based
 measurements; their old patch paths refer to the recorded ModelOS commits,
 not to a second active implementation.
 
-## Current result: source deletion and direct RM (quote 26)
+## Trim checkpoint before the runnable GPU test
 
-The current C and Rust images boot in KVM with **no user init, initramfs,
+At this checkpoint the C and Rust images booted in KVM with **no user init, initramfs,
 CPU syscall ABI, exec/binfmt, user MM/VMA/fault/COW/rmap/swap, VFS, module
 loader, queued POSIX signal delivery or usermode helpers**. Four bound busy
 workers report CPL 0, `mm=none`; a real kthread stop/return test returns 37.
@@ -58,7 +175,7 @@ SYSCALL/SYSENTER/SYSRET/SYSEXIT instructions. Kernel IRET remains for IRQ/NMI
 return. No tripwire, transition counter or replacement user-entry panic stub
 is included. This evidence concerns guest execution after kernel entry.
 
-| Current profile | bzImage bytes | Complete vmlinux bytes | Sized symbols | Wall to ready, one KVM run |
+| Checkpoint profile | bzImage bytes | Complete vmlinux bytes | Sized symbols | Wall to ready, one KVM run |
 | --- | ---: | ---: | ---: | ---: |
 | modelos-trim-cpu | 644,096 | 11,002,304 | 9,178 | 0.402461 s |
 | modelos-trim-cpu-rust | 644,096 | 11,013,600 | 9,358 | 0.455626 s |
@@ -77,8 +194,8 @@ without `/dev/nvidia*`, file operations, ioctl/mmap, procfs caps, UVM, libcuda
 or CUDA user space. Typed direct RM operations and a cubin/QMD/GPFIFO
 submission component compile and link. It enumerates GPU IDs, holds the
 kernel adapter reference (`nvidia_dev_get`), maps device/subdevice instances,
-then creates RM-owned resources; close balances that reference. Its initcall
-prints that hardware validation is pending and executes no GPU operation.
+then creates RM-owned resources; close balances that reference. At this initial checkpoint its initcall
+printed that hardware validation was pending and executed no GPU operation.
 **GPU initialization, DMA and launch remain unverified.** A load-time compiler,
 resource-manifest extraction and architecture-validated QMD template are
 integration work; this is not a GPU inference service.
@@ -94,8 +211,9 @@ integration work; this is not a GPU inference service.
 The separate serving lane owns model-serving acceptance; this report covers
 kernel trimming and the compile-checked GPU transport.
 
-Reproduce the **current** images with GCC/Clang/Rust prerequisites listed
-below (Clang/LLVM 19, system Rust 1.85.1 and bindgen 0.71.1 in these runs):
+The following commands belong to the earlier trim checkpoint `d43a0bc`.
+Current pinned GPU builds also need PTXAS as documented above. Those CPU
+measurements used Clang/LLVM 19, system Rust 1.85.1 and bindgen 0.71.1:
 
 ```sh
 JOBS=4 kernel/build.sh modelos-trim-cpu

@@ -30,6 +30,7 @@ if accel == 'kvm':
 if profile in ('baseline', 'tiny'):
     cmd += ['-initrd', os.environ.get('INITRD', '/workspaces/build/baseline-initramfs.cpio.gz')]
     line += ' rdinit=/init'
+line += ' ' + os.environ.get('KERNEL_CMDLINE_EXTRA', '')
 cmd += ['-append', line]
 print('VM_COMMAND ' + ' '.join(cmd), flush=True)
 started = time.monotonic()
