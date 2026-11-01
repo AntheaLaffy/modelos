@@ -84,8 +84,8 @@
         37652
       ],
       "reason": 0,
-      "seconds": 4.9735088189918315,
-      "first_token_seconds": 1.1853025049931603
+      "seconds": 5.296838098001899,
+      "first_token_seconds": 1.2842179069994017
     },
     {
       "output_ids": [
@@ -155,8 +155,8 @@
         3070
       ],
       "reason": 0,
-      "seconds": 4.914595782000106,
-      "first_token_seconds": 1.0467359600006603
+      "seconds": 5.0073377689986955,
+      "first_token_seconds": 1.0708553589938674
     },
     {
       "output_ids": [
@@ -226,8 +226,8 @@
         2618
       ],
       "reason": 0,
-      "seconds": 4.914311549000558,
-      "first_token_seconds": 1.1399023029953241
+      "seconds": 5.0601088580006035,
+      "first_token_seconds": 1.1507198219915153
     },
     {
       "output_ids": [
@@ -297,8 +297,8 @@
         264
       ],
       "reason": 0,
-      "seconds": 4.917434217000846,
-      "first_token_seconds": 1.1672657370072557
+      "seconds": 5.119260610008496,
+      "first_token_seconds": 1.2160985540103866
     },
     {
       "output_ids": [
@@ -368,8 +368,8 @@
         14074
       ],
       "reason": 0,
-      "seconds": 5.0730375239945715,
-      "first_token_seconds": 1.174094089990831
+      "seconds": 5.165585324008134,
+      "first_token_seconds": 1.2137110400071833
     }
   ],
   "concurrent_and_cancel": [
@@ -441,8 +441,8 @@
         37652
       ],
       "reason": 0,
-      "seconds": 8.136160931011545,
-      "first_token_seconds": 2.386686166006257
+      "seconds": 8.21430929399503,
+      "first_token_seconds": 2.193883689993527
     },
     {
       "output_ids": [
@@ -512,8 +512,8 @@
         3070
       ],
       "reason": 0,
-      "seconds": 7.85568558399973,
-      "first_token_seconds": 1.873791418998735
+      "seconds": 8.107574011999532,
+      "first_token_seconds": 1.9656402410037117
     },
     {
       "output_ids": [
@@ -583,8 +583,8 @@
         2618
       ],
       "reason": 0,
-      "seconds": 8.335642099002143,
-      "first_token_seconds": 2.420042141995509
+      "seconds": 8.212639389006654,
+      "first_token_seconds": 2.0979307770030573
     },
     {
       "output_ids": [
@@ -654,8 +654,8 @@
         264
       ],
       "reason": 0,
-      "seconds": 8.035606099991128,
-      "first_token_seconds": 2.110626951995073
+      "seconds": 8.211370414996054,
+      "first_token_seconds": 2.1648921519954456
     },
     {
       "output_ids": [
@@ -665,8 +665,8 @@
         264
       ],
       "reason": 1,
-      "seconds": 2.4471999689994846,
-      "first_token_seconds": 2.0906987210037187
+      "seconds": 2.553112384994165,
+      "first_token_seconds": 2.1093630050017964
     }
   ],
   "after_concurrent": {
@@ -678,10 +678,10 @@
     "peak_active": 5,
     "userspace_tasks": 0,
     "worker_steps": [
-      363,
-      271,
-      93,
-      95
+      95,
+      273,
+      273,
+      181
     ]
   },
   "after_100": {
@@ -693,10 +693,10 @@
     "peak_active": 5,
     "userspace_tasks": 0,
     "worker_steps": [
-      387,
-      296,
-      118,
-      121
+      120,
+      300,
+      299,
+      203
     ]
   },
   "budget_zero_rejected": true,
@@ -704,15 +704,15 @@
     {
       "streams": 1,
       "tokens": 64,
-      "seconds": 5.101868248995743,
-      "tokens_per_second": 12.544424292532021,
+      "seconds": 5.090456568010268,
+      "tokens_per_second": 12.572546125271431,
       "timing": "end-to-end, includes prefill and TCP, excludes tokenization and boot"
     },
     {
       "streams": 4,
       "tokens": 256,
-      "seconds": 8.13750081899343,
-      "tokens_per_second": 31.459290228577323,
+      "seconds": 8.469202777007013,
+      "tokens_per_second": 30.227166209198916,
       "timing": "end-to-end, includes prefill and TCP, excludes tokenization and boot"
     }
   ],
@@ -725,10 +725,10 @@
     "peak_active": 5,
     "userspace_tasks": 0,
     "worker_steps": [
-      472,
-      385,
-      294,
-      212
+      299,
+      389,
+      399,
+      276
     ]
   },
   "binary_checks": {
@@ -736,7 +736,7 @@
     "config_sha256": "e72e5065406918d3cfd4b759a449b3b6cab63860a3b25428f49e251d921e1fef",
     "bzImage_bytes": 1070080,
     "vmlinux_bytes": 11272952,
-    "image_sha256": "806d9dae410b3ee9356a510bf0bfefb16b206d11576aef274e742733a9b18094"
+    "image_sha256": "052f1c9b86b6960d0083bdd25c9dfd7f6c2723f956b3e15c482f0c80d4669304"
   },
   "ring0_no_userspace": true,
   "pass": true
