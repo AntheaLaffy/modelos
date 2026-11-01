@@ -106,7 +106,11 @@ def reference():
     report['acceptance'] = lane
 
 def l1():
-    env = {**os.environ, 'JOBS': '4', 'L1_QWEN': '1', 'L1_GATE': 'qwen', 'L1_UEFI': '1'}
+    env = {**os.environ, 'JOBS': '4', 'L1_QWEN': '1', 'L1_TCP': '0',
+           'L1_GATE': 'qwen', 'L1_UEFI': '1', 'L1_RUN_TAG': run}
+    result = repo/'docs/gpu-serve'/('l1-qwen-'+run+'-result.json')
+    console = repo/'docs/gpu-serve'/('l1-qwen-'+run+'.log')
+    assert not result.exists() and not console.exists(), 'L1 run artifacts must be fresh'
     env.setdefault('L1_KERNEL_BUILD', '/workspaces/build/gpu-serve/modelos-l1-efi')
     env.setdefault('L1_TIMEOUT', '1800')
     # The GPU owners' existing model uses RAM above 4 GiB. The lab's CPU
@@ -116,13 +120,14 @@ def l1():
     execute(['python3', 'serve/gpu-l1/probe-modelos.py'], 'probe.log', env)
     shutil.copy2(Path(env['L1_KERNEL_BUILD'])/'.config', '/workspaces/logs/gpu-serve/qwen-kernel.config')
     shutil.copy2('/workspaces/build/gpu-serve/qwen/image.json', '/workspaces/logs/gpu-serve/qwen-compiled-image.json')
-    execute(['python3', 'serve/gpu-l1/analyze-qwen.py', '--output', str(folder/'checked.json')], 'analyze.log', env)
+    execute(['python3', 'serve/gpu-l1/analyze-qwen.py', '--result', str(result), '--log', str(console),
+             '--output', str(folder/'checked.json')], 'analyze.log', env)
     checked = json.loads((folder/'checked.json').read_text())
     golden = json.loads((repo/'docs/minimal-serve/reference.json').read_text())
     assert checked['pass'] and len(checked['cases']) == len(golden['cases']) == 5
     for case, ref in zip(checked['cases'], golden['cases']):
         assert len(case['output_ids']) == 64 and case['output_ids'] == ref['output_ids']
-    preserve(repo/'docs/gpu-serve/l1-qwen-result.json'); preserve(repo/'docs/gpu-serve/l1-qwen.log')
+    preserve(result); preserve(console)
     report['acceptance'] = checked
     report['scope'] = 'Sequential persistent decode 5x64 only; GPU concurrency/cancel and C1/C2/C3 are separate'
 

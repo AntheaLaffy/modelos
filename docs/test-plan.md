@@ -128,7 +128,7 @@ tests/run.sh gpu-k1 -- <owner-command>  # optional manifest-producing alternate
 | --- | --- |
 | `gpu-vfio` / GPU infrastructure owners | Build a minimal stock-Linux initramfs from static BusyBox and `tests/gpu-vfio-init.sh`, boot the exact Debian 6.12.113+deb13-amd64 stock kernel under Q35/KVM with the four assigned functions, 4 GiB/four vCPUs. Read PCI vendor/device/class **inside the guest**. Every assigned host identity must appear with the required multiplicity; enumeration completion marker, QEMU exit 0 and unchanged post-exit bindings are required. Host `vfio-pci` binding alone cannot pass. No GPU driver or compute is claimed. |
 | `gpu-reference` / reference lane | Wrap existing `serve/gpu/prepare-reference.sh` and `run-reference.py`, without nesting its shell lock. Require 32 checked sm_120 cubin words `3*i+7`, first 7/last 100, compute_pass, QEMU exit 0 and healthy unchanged assignment. This ordinary guest has user space/libcuda and does not pass ModelOS replay. |
-| `gpu-l1` / L1 lane | Wrap existing `prepare-qwen.sh`, `build-modelos.sh`, `probe-modelos.py` with Qwen gate/UEFI, then `analyze-qwen.py`. Preserve the actual profile/compiler manifest. Require a fresh kernel-only persistent GPU launch, CPL 0/mm=none, checked release/RM free, QMP exit 0, and **all five actual 64-token output arrays equal the CPU reference**. Independently check the five arrays after the lane analyzer. No generic command exit or old checked JSON can substitute. This is sequential L1 decode acceptance, not GPU service concurrency/cancel or C1/C2/C3. |
+| `gpu-l1` / L1 lane | Wrap existing `prepare-qwen.sh`, `build-modelos.sh`, `probe-modelos.py` with Qwen gate/UEFI, then `analyze-qwen.py`. Preserve the actual profile/compiler manifest. Force the Qwen replay build (`L1_TCP=0`) and a unique run tag; pass the matching result/console paths explicitly to the analyzer so an old default alias cannot pass. Require a fresh kernel-only persistent GPU launch, CPL 0/mm=none, checked release/RM free, QMP exit 0, and **all five actual 64-token output arrays equal the CPU reference**. Independently check the five arrays after the lane analyzer. No generic command exit or old checked JSON can substitute. This is sequential L1 decode acceptance, not GPU service concurrency/cancel or C1/C2/C3. |
 | `gpu-l2` / L2 lane | Run the owner's real replay command. Require a fresh guest with no RM, real GPU-written output exactly equal to the nonempty expected array, QEMU exit 0 and hash-bound raw console. Current recording/capture scripts alone are insufficient. First qualify standalone RM-free replay as in [l2.md](gpu-serve/l2.md), then qualify any kernel-only integration separately. |
 | `gpu-k1` / K lane | Wrap the published K lane's `build-gpu.sh`, `build-producer.sh`, `pack-gpu.sh` and `run-gpu.py k1`, plus the common entry audit; an optional owner command may use the manifest contract below. Require actual kexec, no user space after transition, CPL 0/mm=none, and a **checked first generated token** equal to the named CPU reference case. Measure host monotonic time from immediately before initiating kexec to receiving/validating that token; require positive ordered timestamps and QEMU exit 0. A cubin, GPU_READY, RAM KHO or device probe cannot pass. K2 live-context adoption remains separate. |
 
@@ -162,8 +162,9 @@ not establish C2 object-state survival. `gpu-k` is an alias for `gpu-k1`.
 | C2: model state lifetime independent of runtime/kernel | `gpu-k1` checked resumed token with retained weight/code/prefix/KV integrity manifest, plus cold/reload controls and GB10 physical-memory/KV-capacity accounting. Report K1 reconstruction versus K2 live-context continuity independently; design decision D2 requires K2 or an equivalent mechanism before calling C2 complete. | **Partial lane evidence; full C2 unqualified.** The K lane reports normal-release K1 preserving weights/cubin and checking token 59039 in 30.428 s in its published reproducible run; test lane did not rerun it. Prefix/KV/request-state continuity is not established. The reported case exceeds the proposed 5-s target; the latest cold/warm target image is identical, but timing boundaries and prior hardware state differ, so no controlled speedup follows. Held-context K1 and K2 fail at GSP/WPR2 initialization. |
 | C3: load-time protection in one privileged address space | Future `isolation` adversarial spatial/temporal ownership suite, then paired checks-on/off overhead; reject cross-request/stale-generation/late-DMA accesses and preserve victim golden outputs | **Deferred, not demonstrated.** Operator quote 41/design section 0 removes isolation from current requirements. The stub launches nothing and is not a CPU/performance acceptance gate. Normal token equality, arena balance and Rust compilation do not establish C3. |
 
-The November 1 lane report records L1 5x64 equality, but this CPU test lane has
-not rerun a GPU. Its recorded 8-GiB run and raw artifacts remain lane evidence,
+The November 1 lane reports record L1 5x64 equality, four overlapping GPU
+streams and a separate TCP/GPU acceptance with concurrent cancellation and
+115 balanced releases. This CPU test lane has not rerun a GPU. Its recorded 8-GiB run and raw artifacts remain lane evidence,
 not a fresh result of these new wrappers. Latest CPU statuses and any migration
 failure are in the dated summary under `docs/test-results/`; historical
 October 31 static failures remain immutable.
@@ -184,6 +185,14 @@ applied its 9 exported core patches to pristine v6.18.57. Both CPU profiles
 passed build/static/KVM acceptance; the actual compiled tree is
 `c804a0db94feeb4261eccdf07d8fdd079fc6136d`. This pre-release component result
 does not change the canonical project pin and is not serving-rebase acceptance.
+
+The current design status table (M3) calls warm data retention/reconstructed
+execution demonstrated, while D2 still requires preserved request state and
+K2 or an equivalent mechanism before full C2 completion. This plan records
+both boundaries: the named weight/cubin/first-token warm case passes in the
+K lane's evidence; prefix/KV/request-state continuity and live-context adoption
+remain unqualified. The coordinator owns reconciliation of the protected
+design wording; CPU acceptance does not resolve that inconsistency.
 
 ## Milestones and runners
 
@@ -242,6 +251,14 @@ These required mechanisms/features are pending when unimplemented; they cannot
 be silently omitted as unsupported. This stub does not implement or execute
 them. Keep useful work, math and resource contracts equal and attribute CPU
 enqueue, GPU execution and synchronization separately.
+
+The [performance lane report](perf/README.md) now contains ordinary-Linux
+SM120 serving/eager sweeps and profiling. Those fixed-batch measurements do
+not execute this 2240-cell matched same-Core/backend protocol or the separate
+3840-cell ModelOS launch matrix. They are related baseline evidence, not a
+C1 result. The specialized SM120 megakernel's five-stream BF16 correctness
+failure is excluded from eligible wins and belongs to the performance/backend
+owners; the test lane does not rerun or repair it on the CPU lab.
 
 Metric definitions use identical external gateway `monotonic_ns` timestamps:
 
