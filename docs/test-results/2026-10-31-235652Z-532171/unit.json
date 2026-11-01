@@ -1,0 +1,12 @@
+{
+  "suite": "unit",
+  "started_utc": "2026-10-31T23:57:18.926359+00:00",
+  "status": "fail",
+  "error": "[Errno 2] No such file or directory: '/workspaces/venvs/serve/bin/python'",
+  "traceback": "Traceback (most recent call last):\n  File \"/workspaces/repository/tests/run.py\", line 153, in inside\n    result['checks'] = globals()[name]()\n                       ~~~~~~~~~~~~~~~^^\n  File \"/workspaces/repository/tests/run.py\", line 60, in unit\n    command([PYTHON, 'serve/prepare_model.py'], 'unit-reference.log')\n    ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/workspaces/repository/tests/run.py\", line 26, in command\n    result = sp.run(list(map(str, args)), stdout=output, stderr=sp.STDOUT, **kwargs)\n  File \"/usr/lib/python3.13/subprocess.py\", line 554, in run\n    with Popen(*popenargs, **kwargs) as process:\n         ~~~~~^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/lib/python3.13/subprocess.py\", line 1039, in __init__\n    self._execute_child(args, executable, preexec_fn, close_fds,\n    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n                        pass_fds, cwd, env,\n                        ^^^^^^^^^^^^^^^^^^^\n    ...<5 lines>...\n                        gid, gids, uid, umask,\n                        ^^^^^^^^^^^^^^^^^^^^^^\n                        start_new_session, process_group)\n                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/lib/python3.13/subprocess.py\", line 1857, in _execute_child\n    self._posix_spawn(args, executable, env, restore_signals, close_fds,\n    ~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n                      p2cread, p2cwrite,\n                      ^^^^^^^^^^^^^^^^^^\n                      c2pread, c2pwrite,\n                      ^^^^^^^^^^^^^^^^^^\n                      errread, errwrite)\n                      ^^^^^^^^^^^^^^^^^^\n  File \"/usr/lib/python3.13/subprocess.py\", line 1801, in _posix_spawn\n    self.pid = os.posix_spawn(executable, args, env, **kwargs)\n               ~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nFileNotFoundError: [Errno 2] No such file or directory: '/workspaces/venvs/serve/bin/python'\n",
+  "triage": "Inspect evidence to distinguish harness, prerequisite and owning-lane product failure.",
+  "seconds": 0.010122299194335938,
+  "commit": "226a6b323f9735f555d4ead64fbd7bf8de305cc5",
+  "run": "2026-10-31-235652Z-532171",
+  "evidence": "2026-10-31-235652Z-532171/evidence"
+}

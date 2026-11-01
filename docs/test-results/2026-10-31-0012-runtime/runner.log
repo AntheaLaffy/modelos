@@ -1,0 +1,10 @@
+SUITE_START integration_acceptance
++ /workspaces/venvs/serve/bin/python serve/client.py --test
++ python3 serve/client.py --stop
+SUITE_END integration_acceptance fail 129.5s
+# Integration: fail
+
+Static image acceptance: fail. Runtime: pass.
+
+The serve image retains start_thread and user_mode_thread. See integration.json, evidence, and the owning-lane report.
+

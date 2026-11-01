@@ -1,0 +1,14 @@
+SUITE_START unit
++ /workspaces/venvs/serve/bin/python serve/prepare_model.py
+SUITE_END unit fail 0.0s
+SUITE_START kernel
++ bash kernel/build.sh modelos-trim-cpu
++ python3 kernel/audit-entry.py /workspaces/build/modelos-trim-cpu/vmlinux
++ bash kernel/boot.sh modelos-trim-cpu
++ bash kernel/build.sh modelos-trim-cpu-rust
++ python3 kernel/audit-entry.py /workspaces/build/modelos-trim-cpu-rust/vmlinux
++ bash kernel/boot.sh modelos-trim-cpu-rust
+SUITE_END kernel pass 295.8s
+SUITE_START integration
++ bash serve/build.sh
+SUITE_END integration fail 144.5s

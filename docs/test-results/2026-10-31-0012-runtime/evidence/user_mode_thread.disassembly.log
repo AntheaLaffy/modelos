@@ -1,0 +1,34 @@
+
+/workspaces/build/tests/2026-10-31-000518Z-578011/workspaces/build/serve/kernel/vmlinux:     file format elf64-x86-64
+
+
+Disassembly of section .text:
+
+ffffffff81230d00 <user_mode_thread>:
+ffffffff81230d00:	f3 0f 1e fa          	endbr64
+ffffffff81230d04:	48 81 ec 88 00 00 00 	sub    $0x88,%rsp
+ffffffff81230d0b:	49 89 f8             	mov    %rdi,%r8
+ffffffff81230d0e:	31 c0                	xor    %eax,%eax
+ffffffff81230d10:	b9 20 00 00 00       	mov    $0x20,%ecx
+ffffffff81230d15:	48 8d 7c 24 08       	lea    0x8(%rsp),%rdi
+ffffffff81230d1a:	f3 ab                	rep stos %eax,%es:(%rdi)
+ffffffff81230d1c:	48 89 d0             	mov    %rdx,%rax
+ffffffff81230d1f:	48 89 e7             	mov    %rsp,%rdi
+ffffffff81230d22:	81 e2 ff 00 00 00    	and    $0xff,%edx
+ffffffff81230d28:	48 25 00 fe 7f ff    	and    $0xffffffffff7ffe00,%rax
+ffffffff81230d2e:	89 54 24 28          	mov    %edx,0x28(%rsp)
+ffffffff81230d32:	48 0d 00 01 80 00    	or     $0x800100,%rax
+ffffffff81230d38:	4c 89 44 24 60       	mov    %r8,0x60(%rsp)
+ffffffff81230d3d:	48 89 04 24          	mov    %rax,(%rsp)
+ffffffff81230d41:	48 89 74 24 68       	mov    %rsi,0x68(%rsp)
+ffffffff81230d46:	e8 85 fd ff ff       	call   ffffffff81230ad0 <kernel_clone>
+ffffffff81230d4b:	48 81 c4 88 00 00 00 	add    $0x88,%rsp
+ffffffff81230d52:	c3                   	ret
+
+Disassembly of section .init.text:
+
+Disassembly of section .altinstr_aux:
+
+Disassembly of section .altinstr_replacement:
+
+Disassembly of section .exit.text:

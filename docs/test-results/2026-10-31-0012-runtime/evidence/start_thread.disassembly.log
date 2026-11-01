@@ -1,0 +1,45 @@
+
+/workspaces/build/tests/2026-10-31-000518Z-578011/workspaces/build/serve/kernel/vmlinux:     file format elf64-x86-64
+
+
+Disassembly of section .text:
+
+ffffffff8120ece0 <start_thread>:
+ffffffff8120ece0:	f3 0f 1e fa          	endbr64
+ffffffff8120ece4:	41 54                	push   %r12
+ffffffff8120ece6:	49 89 f4             	mov    %rsi,%r12
+ffffffff8120ece9:	55                   	push   %rbp
+ffffffff8120ecea:	48 89 d5             	mov    %rdx,%rbp
+ffffffff8120eced:	53                   	push   %rbx
+ffffffff8120ecee:	48 89 fb             	mov    %rdi,%rbx
+ffffffff8120ecf1:	e9 69 b4 6b 00       	jmp    ffffffff818ca15f <_einittext+0x24>
+ffffffff8120ecf6:	bf 2b 00 00 00       	mov    $0x2b,%edi
+ffffffff8120ecfb:	e8 70 fd ff ff       	call   ffffffff8120ea70 <__loadsegment_fs>
+ffffffff8120ed00:	e8 bb ff ff ff       	call   ffffffff8120ecc0 <native_load_gs_index>
+ffffffff8120ed05:	31 ff                	xor    %edi,%edi
+ffffffff8120ed07:	31 c0                	xor    %eax,%eax
+ffffffff8120ed09:	e8 62 fd ff ff       	call   ffffffff8120ea70 <__loadsegment_fs>
+ffffffff8120ed0e:	89 c2                	mov    %eax,%edx
+ffffffff8120ed10:	8e c2                	mov    %edx,%es
+ffffffff8120ed12:	8e d8                	mov    %eax,%ds
+ffffffff8120ed14:	e8 a7 ff ff ff       	call   ffffffff8120ecc0 <native_load_gs_index>
+ffffffff8120ed19:	4c 89 a3 80 00 00 00 	mov    %r12,0x80(%rbx)
+ffffffff8120ed20:	48 89 ab 98 00 00 00 	mov    %rbp,0x98(%rbx)
+ffffffff8120ed27:	48 c7 83 88 00 00 00 	movq   $0x33,0x88(%rbx)
+ffffffff8120ed2e:	33 00 00 00 
+ffffffff8120ed32:	48 c7 83 a0 00 00 00 	movq   $0x2b,0xa0(%rbx)
+ffffffff8120ed39:	2b 00 00 00 
+ffffffff8120ed3d:	48 c7 83 90 00 00 00 	movq   $0x202,0x90(%rbx)
+ffffffff8120ed44:	02 02 00 00 
+ffffffff8120ed48:	5b                   	pop    %rbx
+ffffffff8120ed49:	5d                   	pop    %rbp
+ffffffff8120ed4a:	41 5c                	pop    %r12
+ffffffff8120ed4c:	c3                   	ret
+
+Disassembly of section .init.text:
+
+Disassembly of section .altinstr_aux:
+
+Disassembly of section .altinstr_replacement:
+
+Disassembly of section .exit.text:

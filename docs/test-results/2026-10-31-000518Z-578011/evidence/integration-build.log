@@ -1,0 +1,2134 @@
+Cloning into '/workspaces/src/linux-serve'...
+warning: refs/tags/v6.18.57 c05de972ca192e22ce318dd70ce8e990b9466f6d is not a commit!
+Note: switching to '2ff600d29ee478d0a8d46ef8a58afb5e038fe692'.
+
+You are in 'detached HEAD' state. You can look around, make experimental
+changes and commit them, and you can discard any commits you make in this
+state without impacting any branches by switching back to a branch.
+
+If you want to create a new branch to retain commits you create, you may
+do so (now or later) by using -c with the switch command. Example:
+
+  git switch -c <new-branch-name>
+
+Or undo this operation with:
+
+  git switch -
+
+Turn off this advice by setting config variable advice.detachedHead to false
+
+Updating files:  20% (19078/91246)Updating files:  21% (19162/91246)Updating files:  22% (20075/91246)Updating files:  23% (20987/91246)Updating files:  24% (21900/91246)Updating files:  25% (22812/91246)Updating files:  26% (23724/91246)Updating files:  27% (24637/91246)Updating files:  28% (25549/91246)Updating files:  29% (26462/91246)Updating files:  30% (27374/91246)Updating files:  31% (28287/91246)Updating files:  32% (29199/91246)Updating files:  33% (30112/91246)Updating files:  34% (31024/91246)Updating files:  35% (31937/91246)Updating files:  36% (32849/91246)Updating files:  37% (33762/91246)Updating files:  37% (34341/91246)Updating files:  38% (34674/91246)Updating files:  39% (35586/91246)Updating files:  40% (36499/91246)Updating files:  40% (36512/91246)Updating files:  41% (37411/91246)Updating files:  42% (38324/91246)Updating files:  43% (39236/91246)Updating files:  44% (40149/91246)Updating files:  45% (41061/91246)Updating files:  46% (41974/91246)Updating files:  47% (42886/91246)Updating files:  47% (43124/91246)Updating files:  48% (43799/91246)Updating files:  49% (44711/91246)Updating files:  50% (45623/91246)Updating files:  51% (46536/91246)Updating files:  52% (47448/91246)Updating files:  53% (48361/91246)Updating files:  54% (49273/91246)Updating files:  55% (50186/91246)Updating files:  56% (51098/91246)Updating files:  57% (52011/91246)Updating files:  57% (52391/91246)Updating files:  58% (52923/91246)Updating files:  59% (53836/91246)Updating files:  60% (54748/91246)Updating files:  61% (55661/91246)Updating files:  62% (56573/91246)Updating files:  63% (57485/91246)Updating files:  64% (58398/91246)Updating files:  65% (59310/91246)Updating files:  66% (60223/91246)Updating files:  67% (61135/91246)Updating files:  67% (62014/91246)Updating files:  68% (62048/91246)Updating files:  69% (62960/91246)Updating files:  70% (63873/91246)Updating files:  71% (64785/91246)Updating files:  72% (65698/91246)Updating files:  73% (66610/91246)Updating files:  74% (67523/91246)Updating files:  75% (68435/91246)Updating files:  76% (69347/91246)Updating files:  77% (70260/91246)Updating files:  78% (71172/91246)Updating files:  79% (72085/91246)Updating files:  80% (72997/91246)Updating files:  81% (73910/91246)Updating files:  82% (74822/91246)Updating files:  82% (74975/91246)Updating files:  83% (75735/91246)Updating files:  84% (76647/91246)Updating files:  85% (77560/91246)Updating files:  86% (78472/91246)Updating files:  87% (79385/91246)Updating files:  88% (80297/91246)Updating files:  89% (81209/91246)Updating files:  90% (82122/91246)Updating files:  91% (83034/91246)Updating files:  92% (83947/91246)Updating files:  93% (84859/91246)Updating files:  94% (85772/91246)Updating files:  95% (86684/91246)Updating files:  95% (87224/91246)Updating files:  96% (87597/91246)Updating files:  97% (88509/91246)Updating files:  98% (89422/91246)Updating files:  99% (90334/91246)Updating files: 100% (91246/91246)Updating files: 100% (91246/91246), done.
+/workspaces/logs/serve/0003-delete-user-entry.patch:1120: new blank line at EOF.
++
+warning: 1 line adds whitespace errors.
+/workspaces/logs/serve/0003-delete-user-entry.patch:1120: new blank line at EOF.
++
+warning: 1 line adds whitespace errors.
+make: Entering directory '/workspaces/src/linux-serve'
+make[1]: Entering directory '/workspaces/build/serve/kernel'
+  GEN     Makefile
+  HOSTCC  scripts/basic/fixdep
+  HOSTCC  scripts/kconfig/conf.o
+  HOSTCC  scripts/kconfig/confdata.o
+  HOSTCC  scripts/kconfig/expr.o
+  LEX     scripts/kconfig/lexer.lex.c
+  YACC    scripts/kconfig/parser.tab.[ch]
+  HOSTCC  scripts/kconfig/lexer.lex.o
+  HOSTCC  scripts/kconfig/menu.o
+  HOSTCC  scripts/kconfig/parser.tab.o
+  HOSTCC  scripts/kconfig/preprocess.o
+  HOSTCC  scripts/kconfig/symbol.o
+  HOSTCC  scripts/kconfig/util.o
+  HOSTLD  scripts/kconfig/conf
+#
+# No change to .config
+#
+make[1]: Leaving directory '/workspaces/build/serve/kernel'
+make: Leaving directory '/workspaces/src/linux-serve'
+make: Entering directory '/workspaces/src/linux-serve'
+make[1]: Entering directory '/workspaces/build/serve/kernel'
+  UPD     arch/x86/include/generated/asm/cpufeaturemasks.h
+  GEN     Makefile
+  SYSHDR  arch/x86/include/generated/uapi/asm/unistd_32.h
+  WRAP    arch/x86/include/generated/uapi/asm/bpf_perf_event.h
+  SYSHDR  arch/x86/include/generated/uapi/asm/unistd_64.h
+  WRAP    arch/x86/include/generated/uapi/asm/errno.h
+  WRAP    arch/x86/include/generated/uapi/asm/fcntl.h
+  WRAP    arch/x86/include/generated/uapi/asm/ioctl.h
+  WRAP    arch/x86/include/generated/uapi/asm/ioctls.h
+  WRAP    arch/x86/include/generated/uapi/asm/ipcbuf.h
+  WRAP    arch/x86/include/generated/uapi/asm/param.h
+  WRAP    arch/x86/include/generated/uapi/asm/poll.h
+  WRAP    arch/x86/include/generated/uapi/asm/resource.h
+  WRAP    arch/x86/include/generated/uapi/asm/socket.h
+  WRAP    arch/x86/include/generated/uapi/asm/sockios.h
+  WRAP    arch/x86/include/generated/uapi/asm/termbits.h
+  SYSHDR  arch/x86/include/generated/uapi/asm/unistd_x32.h
+  WRAP    arch/x86/include/generated/uapi/asm/termios.h
+  WRAP    arch/x86/include/generated/uapi/asm/types.h
+  SYSTBL  arch/x86/include/generated/asm/syscalls_32.h
+  SYSHDR  arch/x86/include/generated/asm/unistd_32_ia32.h
+  SYSHDR  arch/x86/include/generated/asm/unistd_64_x32.h
+  SYSTBL  arch/x86/include/generated/asm/syscalls_64.h
+  UPD     include/generated/uapi/linux/version.h
+  HOSTCC  arch/x86/tools/relocs_32.o
+  UPD     include/generated/compile.h
+  DESCEND objtool
+  WRAP    arch/x86/include/generated/asm/early_ioremap.h
+  WRAP    arch/x86/include/generated/asm/fprobe.h
+  WRAP    arch/x86/include/generated/asm/mcs_spinlock.h
+  WRAP    arch/x86/include/generated/asm/mmzone.h
+  WRAP    arch/x86/include/generated/asm/ring_buffer.h
+  WRAP    arch/x86/include/generated/asm/irq_regs.h
+  WRAP    arch/x86/include/generated/asm/kmap_size.h
+  WRAP    arch/x86/include/generated/asm/local64.h
+  WRAP    arch/x86/include/generated/asm/mmiowb.h
+  WRAP    arch/x86/include/generated/asm/module.lds.h
+  WRAP    arch/x86/include/generated/asm/rwonce.h
+  HOSTCC  scripts/sorttable
+  UPD     include/config/kernel.release
+  HOSTCC  arch/x86/tools/relocs_64.o
+  HOSTCC  arch/x86/tools/relocs_common.o
+  UPD     include/generated/utsrelease.h
+  INSTALL /workspaces/build/serve/kernel/tools/objtool/libsubcmd/include/subcmd/exec-cmd.h
+  INSTALL /workspaces/build/serve/kernel/tools/objtool/libsubcmd/include/subcmd/help.h
+  INSTALL /workspaces/build/serve/kernel/tools/objtool/libsubcmd/include/subcmd/pager.h
+  INSTALL /workspaces/build/serve/kernel/tools/objtool/libsubcmd/include/subcmd/parse-options.h
+  INSTALL /workspaces/build/serve/kernel/tools/objtool/libsubcmd/include/subcmd/run-command.h
+  INSTALL libsubcmd_headers
+  HOSTLD  arch/x86/tools/relocs
+  CC      /workspaces/build/serve/kernel/tools/objtool/libsubcmd/exec-cmd.o
+  CC      /workspaces/build/serve/kernel/tools/objtool/libsubcmd/help.o
+  CC      /workspaces/build/serve/kernel/tools/objtool/libsubcmd/pager.o
+  CC      /workspaces/build/serve/kernel/tools/objtool/libsubcmd/parse-options.o
+  CC      scripts/mod/empty.o
+  HOSTCC  scripts/mod/mk_elfconfig
+  CC      scripts/mod/devicetable-offsets.s
+  CC      /workspaces/build/serve/kernel/tools/objtool/libsubcmd/run-command.o
+  MKELF   scripts/mod/elfconfig.h
+  CC      /workspaces/build/serve/kernel/tools/objtool/libsubcmd/sigchain.o
+  UPD     scripts/mod/devicetable-offsets.h
+  HOSTCC  scripts/mod/modpost.o
+  CC      /workspaces/build/serve/kernel/tools/objtool/libsubcmd/subcmd-config.o
+  HOSTCC  scripts/mod/file2alias.o
+  HOSTCC  scripts/mod/sumversion.o
+  LD      /workspaces/build/serve/kernel/tools/objtool/libsubcmd/libsubcmd-in.o
+  AR      /workspaces/build/serve/kernel/tools/objtool/libsubcmd/libsubcmd.a
+  HOSTCC  scripts/mod/symsearch.o
+  MKDIR   /workspaces/build/serve/kernel/tools/objtool/arch/x86/
+  CC      /workspaces/build/serve/kernel/tools/objtool/arch/x86/special.o
+  MKDIR   /workspaces/build/serve/kernel/tools/objtool/arch/x86/lib/
+  GEN     /workspaces/build/serve/kernel/tools/objtool/arch/x86/lib/inat-tables.c
+  CC      /workspaces/build/serve/kernel/tools/objtool/arch/x86/orc.o
+  CC      /workspaces/build/serve/kernel/tools/objtool/weak.o
+  CC      /workspaces/build/serve/kernel/tools/objtool/check.o
+  CC      /workspaces/build/serve/kernel/tools/objtool/arch/x86/decode.o
+  CC      /workspaces/build/serve/kernel/tools/objtool/special.o
+  HOSTLD  scripts/mod/modpost
+  UPD     include/generated/timeconst.h
+  CC      /workspaces/build/serve/kernel/tools/objtool/builtin-check.o
+  CC      kernel/bounds.s
+  CHKSHA1 /workspaces/src/linux-serve/include/linux/atomic/atomic-arch-fallback.h
+  CHKSHA1 /workspaces/src/linux-serve/include/linux/atomic/atomic-instrumented.h
+  CHKSHA1 /workspaces/src/linux-serve/include/linux/atomic/atomic-long.h
+  UPD     include/generated/bounds.h
+  CC      arch/x86/kernel/asm-offsets.s
+  CC      /workspaces/build/serve/kernel/tools/objtool/elf.o
+  LD      /workspaces/build/serve/kernel/tools/objtool/arch/x86/objtool-in.o
+  CC      /workspaces/build/serve/kernel/tools/objtool/objtool.o
+  CC      /workspaces/build/serve/kernel/tools/objtool/orc_gen.o
+  UPD     include/generated/asm-offsets.h
+  CC      kernel/sched/rq-offsets.s
+  CC      /workspaces/build/serve/kernel/tools/objtool/orc_dump.o
+  CC      /workspaces/build/serve/kernel/tools/objtool/libstring.o
+  CC      /workspaces/build/serve/kernel/tools/objtool/libctype.o
+  CC      /workspaces/build/serve/kernel/tools/objtool/str_error_r.o
+  CC      /workspaces/build/serve/kernel/tools/objtool/librbtree.o
+  UPD     include/generated/rq-offsets.h
+  CALL    /workspaces/src/linux-serve/scripts/checksyscalls.sh
+  LD      /workspaces/build/serve/kernel/tools/objtool/objtool-in.o
+  LINK    /workspaces/build/serve/kernel/tools/objtool/objtool
+  CC      init/main.o
+  AR      usr/built-in.a
+  AS      arch/x86/boot/startup/la57toggle.o
+  AR      certs/built-in.a
+  CC      kernel/fork.o
+  CC      mm/filemap.o
+  CC      arch/x86/boot/startup/gdt_idt.o
+  CC      arch/x86/boot/startup/map_kernel.o
+  AR      arch/x86/boot/startup/lib.a
+  OBJCOPY arch/x86/boot/startup/gdt_idt.pi.o
+  OBJCOPY arch/x86/boot/startup/map_kernel.pi.o
+  AR      arch/x86/boot/startup/built-in.a
+/workspaces/src/linux-serve/kernel/fork.c:2861:13: warning: ‘clone3_args_valid’ defined but not used [-Wunused-function]
+ 2861 | static bool clone3_args_valid(struct kernel_clone_args *kargs)
+      |             ^~~~~~~~~~~~~~~~~
+/workspaces/src/linux-serve/kernel/fork.c:2764:21: warning: ‘copy_clone_args_from_user’ defined but not used [-Wunused-function]
+ 2764 | static noinline int copy_clone_args_from_user(struct kernel_clone_args *kargs,
+      |                     ^~~~~~~~~~~~~~~~~~~~~~~~~
+  AS      arch/x86/entry/entry.o
+  AS      arch/x86/entry/entry_64.o
+  UPD     init/utsversion-tmp.h
+  CC      init/do_mounts.o
+  CC      arch/x86/entry/vdso/vma.o
+  CC      kernel/exec_domain.o
+  CC      arch/x86/entry/vdso/extable.o
+  CC      mm/mempool.o
+  CC      kernel/panic.o
+  CC      init/calibrate.o
+  LDS     arch/x86/entry/vdso/vdso.lds
+  CC      init/init_task.o
+  AS      arch/x86/entry/vdso/vdso-note.o
+  CC      arch/x86/entry/vdso/vclock_gettime.o
+  CC      mm/oom_kill.o
+  CC      kernel/cpu.o
+  CC      arch/x86/entry/vdso/vgetcpu.o
+  CC      init/modelos.o
+  CC      arch/x86/entry/vdso/vgetrandom.o
+/workspaces/src/linux-serve/init/modelos.c:50:17: warning: no previous prototype for ‘modelos_enter’ [-Wmissing-prototypes]
+   50 | void __noreturn modelos_enter(void)
+      |                 ^~~~~~~~~~~~~
+  CC      init/modelos_serve/serve_core.o
+  AS      arch/x86/entry/vdso/vgetrandom-chacha.o
+  HOSTCC  arch/x86/entry/vdso/vdso2c
+  CC      mm/fadvise.o
+  VDSO    arch/x86/entry/vdso/vdso64.so.dbg
+  OBJCOPY arch/x86/entry/vdso/vdso64.so
+  VDSO2C  arch/x86/entry/vdso/vdso-image-64.c
+  CC      arch/x86/entry/vdso/vdso-image-64.o
+  CC      kernel/exit.o
+  AR      arch/x86/entry/vdso/built-in.a
+  AR      arch/x86/entry/vsyscall/built-in.a
+  AR      arch/x86/entry/built-in.a
+  CC      arch/x86/realmode/init.o
+  CC      mm/maccess.o
+  CC      init/modelos_serve/qwen_fp.o
+/workspaces/src/linux-serve/kernel/exit.c:1806:13: warning: ‘kernel_waitid’ defined but not used [-Wunused-function]
+ 1806 | static long kernel_waitid(int which, pid_t upid, struct waitid_info *infop,
+      |             ^~~~~~~~~~~~~
+  AS      arch/x86/realmode/rm/header.o
+  AR      init/modelos_serve/built-in.a
+  CC      init/version.o
+  AS      arch/x86/realmode/rm/trampoline_64.o
+  AS      arch/x86/realmode/rm/stack.o
+  AS      arch/x86/realmode/rm/reboot.o
+  PASYMS  arch/x86/realmode/rm/pasyms.h
+  CC      mm/page-writeback.o
+  LDS     arch/x86/realmode/rm/realmode.lds
+  LD      arch/x86/realmode/rm/realmode.elf
+  RELOCS  arch/x86/realmode/rm/realmode.relocs
+  CC      kernel/softirq.o
+  OBJCOPY arch/x86/realmode/rm/realmode.bin
+  AS      arch/x86/realmode/rmpiggy.o
+  AR      arch/x86/realmode/built-in.a
+  AS      arch/x86/kernel/head_64.o
+  AR      init/built-in.a
+  CC      arch/x86/kernel/head64.o
+  CC      fs/open.o
+  CC      kernel/resource.o
+  CC      arch/x86/kernel/ebda.o
+/workspaces/src/linux-serve/fs/open.c:714:12: warning: ‘do_fchmodat’ defined but not used [-Wunused-function]
+  714 | static int do_fchmodat(int dfd, const char __user *filename, umode_t mode,
+      |            ^~~~~~~~~~~
+/workspaces/src/linux-serve/fs/open.c:487:12: warning: ‘do_faccessat’ defined but not used [-Wunused-function]
+  487 | static int do_faccessat(int dfd, const char __user *filename, int mode, int flags)
+      |            ^~~~~~~~~~~~
+  CC      mm/folio-compat.o
+  CC      fs/read_write.o
+  CC      arch/x86/kernel/platform-quirks.o
+  CC      arch/x86/kernel/process_64.o
+  CC      kernel/sysctl.o
+  CC      mm/readahead.o
+/workspaces/src/linux-serve/fs/read_write.c:1348:16: warning: ‘do_sendfile’ defined but not used [-Wunused-function]
+ 1348 | static ssize_t do_sendfile(int out_fd, int in_fd, loff_t *ppos,
+      |                ^~~~~~~~~~~
+/workspaces/src/linux-serve/fs/read_write.c:1159:16: warning: ‘do_pwritev’ defined but not used [-Wunused-function]
+ 1159 | static ssize_t do_pwritev(unsigned long fd, const struct iovec __user *vec,
+      |                ^~~~~~~~~~
+/workspaces/src/linux-serve/fs/read_write.c:1138:16: warning: ‘do_preadv’ defined but not used [-Wunused-function]
+ 1138 | static ssize_t do_preadv(unsigned long fd, const struct iovec __user *vec,
+      |                ^~~~~~~~~
+/workspaces/src/linux-serve/fs/read_write.c:1109:16: warning: ‘do_writev’ defined but not used [-Wunused-function]
+ 1109 | static ssize_t do_writev(unsigned long fd, const struct iovec __user *vec,
+      |                ^~~~~~~~~
+/workspaces/src/linux-serve/fs/read_write.c:1086:16: warning: ‘do_readv’ defined but not used [-Wunused-function]
+ 1086 | static ssize_t do_readv(unsigned long fd, const struct iovec __user *vec,
+      |                ^~~~~~~~
+/workspaces/src/linux-serve/fs/read_write.c:393:14: warning: ‘ksys_lseek’ defined but not used [-Wunused-function]
+  393 | static off_t ksys_lseek(unsigned int fd, off_t offset, unsigned int whence)
+      |              ^~~~~~~~~~
+  CC      fs/file_table.o
+  CC      kernel/capability.o
+  CC      arch/x86/kernel/signal.o
+  CC      mm/swap.o
+  CC      kernel/ptrace.o
+  CC      fs/super.o
+  CC      arch/x86/kernel/signal_64.o
+  CC      mm/truncate.o
+/workspaces/src/linux-serve/kernel/ptrace.c:1107:1: warning: ‘ptrace_set_syscall_info’ defined but not used [-Wunused-function]
+ 1107 | ptrace_set_syscall_info(struct task_struct *child, unsigned long user_size,
+      | ^~~~~~~~~~~~~~~~~~~~~~~
+/workspaces/src/linux-serve/kernel/ptrace.c:1004:1: warning: ‘ptrace_get_syscall_info’ defined but not used [-Wunused-function]
+ 1004 | ptrace_get_syscall_info(struct task_struct *child, unsigned long user_size,
+      | ^~~~~~~~~~~~~~~~~~~~~~~
+/workspaces/src/linux-serve/kernel/ptrace.c:898:12: warning: ‘ptrace_regset’ defined but not used [-Wunused-function]
+  898 | static int ptrace_regset(struct task_struct *task, int req, unsigned int type,
+      |            ^~~~~~~~~~~~~
+/workspaces/src/linux-serve/kernel/ptrace.c:833:12: warning: ‘ptrace_resume’ defined but not used [-Wunused-function]
+  833 | static int ptrace_resume(struct task_struct *child, long request,
+      |            ^~~~~~~~~~~~~
+/workspaces/src/linux-serve/kernel/ptrace.c:719:12: warning: ‘ptrace_peek_siginfo’ defined but not used [-Wunused-function]
+  719 | static int ptrace_peek_siginfo(struct task_struct *child,
+      |            ^~~~~~~~~~~~~~~~~~~
+/workspaces/src/linux-serve/kernel/ptrace.c:703:12: warning: ‘ptrace_setsiginfo’ defined but not used [-Wunused-function]
+  703 | static int ptrace_setsiginfo(struct task_struct *child, const kernel_siginfo_t *info)
+      |            ^~~~~~~~~~~~~~~~~
+/workspaces/src/linux-serve/kernel/ptrace.c:687:12: warning: ‘ptrace_getsiginfo’ defined but not used [-Wunused-function]
+  687 | static int ptrace_getsiginfo(struct task_struct *child, kernel_siginfo_t *info)
+      |            ^~~~~~~~~~~~~~~~~
+/workspaces/src/linux-serve/kernel/ptrace.c:669:12: warning: ‘ptrace_setoptions’ defined but not used [-Wunused-function]
+  669 | static int ptrace_setoptions(struct task_struct *child, unsigned long data)
+      |            ^~~~~~~~~~~~~~~~~
+/workspaces/src/linux-serve/kernel/ptrace.c:573:12: warning: ‘ptrace_detach’ defined but not used [-Wunused-function]
+  573 | static int ptrace_detach(struct task_struct *child, unsigned int data)
+      |            ^~~~~~~~~~~~~
+/workspaces/src/linux-serve/kernel/ptrace.c:497:12: warning: ‘ptrace_traceme’ defined but not used [-Wunused-function]
+  497 | static int ptrace_traceme(void)
+      |            ^~~~~~~~~~~~~~
+/workspaces/src/linux-serve/kernel/ptrace.c:419:12: warning: ‘ptrace_attach’ defined but not used [-Wunused-function]
+  419 | static int ptrace_attach(struct task_struct *task, long request,
+      |            ^~~~~~~~~~~~~
+/workspaces/src/linux-serve/kernel/ptrace.c:239:12: warning: ‘ptrace_check_attach’ defined but not used [-Wunused-function]
+  239 | static int ptrace_check_attach(struct task_struct *child, bool ignore_state)
+      |            ^~~~~~~~~~~~~~~~~~~
+/workspaces/src/linux-serve/kernel/ptrace.c:203:13: warning: ‘ptrace_unfreeze_traced’ defined but not used [-Wunused-function]
+  203 | static void ptrace_unfreeze_traced(struct task_struct *task)
+      |             ^~~~~~~~~~~~~~~~~~~~~~
+  CC      kernel/user.o
+/workspaces/src/linux-serve/arch/x86/kernel/signal_64.c:50:13: warning: ‘restore_sigcontext’ defined but not used [-Wunused-function]
+   50 | static bool restore_sigcontext(struct pt_regs *regs,
+      |             ^~~~~~~~~~~~~~~~~~
+  CC      arch/x86/kernel/traps.o
+  CC      fs/char_dev.o
+  CC      kernel/signal.o
+  CC      mm/vmscan.o
+  CC      fs/stat.o
+  CC      arch/x86/kernel/idt.o
+/workspaces/src/linux-serve/kernel/signal.c:4971:12: warning: ‘sigsuspend’ defined but not used [-Wunused-function]
+ 4971 | static int sigsuspend(sigset_t *set)
+      |            ^~~~~~~~~~
+/workspaces/src/linux-serve/kernel/signal.c:4343:12: warning: ‘do_rt_tgsigqueueinfo’ defined but not used [-Wunused-function]
+ 4343 | static int do_rt_tgsigqueueinfo(pid_t tgid, pid_t pid, int sig, kernel_siginfo_t *info)
+      |            ^~~~~~~~~~~~~~~~~~~~
+/workspaces/src/linux-serve/kernel/signal.c:4296:12: warning: ‘do_rt_sigqueueinfo’ defined but not used [-Wunused-function]
+ 4296 | static int do_rt_sigqueueinfo(pid_t pid, int sig, kernel_siginfo_t *info)
+      |            ^~~~~~~~~~~~~~~~~~
+/workspaces/src/linux-serve/kernel/signal.c:4248:12: warning: ‘do_tkill’ defined but not used [-Wunused-function]
+ 4248 | static int do_tkill(pid_t tgid, pid_t pid, int sig)
+      |            ^~~~~~~~
+/workspaces/src/linux-serve/kernel/signal.c:4108:12: warning: ‘do_pidfd_send_signal’ defined but not used [-Wunused-function]
+ 4108 | static int do_pidfd_send_signal(struct pid *pid, int sig, enum pid_type type,
+      |            ^~~~~~~~~~~~~~~~~~~~
+/workspaces/src/linux-serve/kernel/signal.c:4093:20: warning: ‘pidfd_to_pid’ defined but not used [-Wunused-function]
+ 4093 | static struct pid *pidfd_to_pid(const struct file *file)
+      |                    ^~~~~~~~~~~~
+/workspaces/src/linux-serve/kernel/signal.c:4061:13: warning: ‘access_pidfd_pidns’ defined but not used [-Wunused-function]
+ 4061 | static bool access_pidfd_pidns(struct pid *pid)
+      |             ^~~~~~~~~~~~~~~~~~
+/workspaces/src/linux-serve/kernel/signal.c:3833:12: warning: ‘do_sigtimedwait’ defined but not used [-Wunused-function]
+ 3833 | static int do_sigtimedwait(const sigset_t *which, kernel_siginfo_t *info,
+      |            ^~~~~~~~~~~~~~~
+/workspaces/src/linux-serve/kernel/signal.c:3621:12: warning: ‘__copy_siginfo_from_user’ defined but not used [-Wunused-function]
+ 3621 | static int __copy_siginfo_from_user(int signo, kernel_siginfo_t *to,
+      |            ^~~~~~~~~~~~~~~~~~~~~~~~
+/workspaces/src/linux-serve/kernel/signal.c:3457:13: warning: ‘do_sigpending’ defined but not used [-Wunused-function]
+ 3457 | static void do_sigpending(sigset_t *set)
+      |             ^~~~~~~~~~~~~
+/workspaces/src/linux-serve/kernel/signal.c:1628:12: warning: ‘kill_something_info’ defined but not used [-Wunused-function]
+ 1628 | static int kill_something_info(int sig, struct kernel_siginfo *info, pid_t pid)
+      |            ^~~~~~~~~~~~~~~~~~~
+/workspaces/src/linux-serve/fs/stat.c:577:12: warning: ‘do_readlinkat’ defined but not used [-Wunused-function]
+  577 | static int do_readlinkat(int dfd, const char __user *pathname,
+      |            ^~~~~~~~~~~~~
+/workspaces/src/linux-serve/fs/stat.c:476:12: warning: ‘cp_new_stat’ defined but not used [-Wunused-function]
+  476 | static int cp_new_stat(struct kstat *stat, struct stat __user *statbuf)
+      |            ^~~~~~~~~~~
+/workspaces/src/linux-serve/fs/stat.c:387:12: warning: ‘cp_old_stat’ defined but not used [-Wunused-function]
+  387 | static int cp_old_stat(struct kstat *stat, struct __old_kernel_stat __user * statbuf)
+      |            ^~~~~~~~~~~
+  CC      arch/x86/kernel/irq.o
+  CC      kernel/sys.o
+  CC      fs/exec.o
+  CC      mm/shrinker.o
+/workspaces/src/linux-serve/kernel/sys.c:2984:12: warning: ‘do_sysinfo’ defined but not used [-Wunused-function]
+ 2984 | static int do_sysinfo(struct sysinfo *info)
+      |            ^~~~~~~~~~
+/workspaces/src/linux-serve/kernel/sys.c:2573:12: warning: ‘prctl_set_thp_disable’ defined but not used [-Wunused-function]
+ 2573 | static int prctl_set_thp_disable(bool thp_disable, unsigned long flags,
+      |            ^~~~~~~~~~~~~~~~~~~~~
+/workspaces/src/linux-serve/kernel/sys.c:2557:12: warning: ‘prctl_get_thp_disable’ defined but not used [-Wunused-function]
+ 2557 | static int prctl_get_thp_disable(unsigned long arg2, unsigned long arg3,
+      |            ^~~~~~~~~~~~~~~~~~~~~
+/workspaces/src/linux-serve/kernel/sys.c:2547:12: warning: ‘prctl_get_auxv’ defined but not used [-Wunused-function]
+ 2547 | static int prctl_get_auxv(void __user *addr, unsigned long len)
+      |            ^~~~~~~~~~~~~~
+/workspaces/src/linux-serve/kernel/sys.c:2477:12: warning: ‘prctl_set_vma’ defined but not used [-Wunused-function]
+ 2477 | static int prctl_set_vma(unsigned long opt, unsigned long addr,
+      |            ^~~~~~~~~~~~~
+/workspaces/src/linux-serve/kernel/sys.c:2431:12: warning: ‘propagate_has_child_subreaper’ defined but not used [-Wunused-function]
+ 2431 | static int propagate_has_child_subreaper(struct task_struct *p, void *data)
+      |            ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+/workspaces/src/linux-serve/kernel/sys.c:2425:12: warning: ‘prctl_get_tid_address’ defined but not used [-Wunused-function]
+ 2425 | static int prctl_get_tid_address(struct task_struct *me, int __user * __user *tid_addr)
+      |            ^~~~~~~~~~~~~~~~~~~~~
+/workspaces/src/linux-serve/kernel/sys.c:2282:12: warning: ‘prctl_set_mm’ defined but not used [-Wunused-function]
+ 2282 | static int prctl_set_mm(int opt, unsigned long addr,
+      |            ^~~~~~~~~~~~
+/workspaces/src/linux-serve/kernel/sys.c:1781:12: warning: ‘check_prlimit_permission’ defined but not used [-Wunused-function]
+ 1781 | static int check_prlimit_permission(struct task_struct *task,
+      |            ^~~~~~~~~~~~~~~~~~~~~~~~
+/workspaces/src/linux-serve/kernel/sys.c:1768:13: warning: ‘rlim64_to_rlim’ defined but not used [-Wunused-function]
+ 1768 | static void rlim64_to_rlim(const struct rlimit64 *rlim64, struct rlimit *rlim)
+      |             ^~~~~~~~~~~~~~
+/workspaces/src/linux-serve/kernel/sys.c:1756:13: warning: ‘rlim_to_rlim64’ defined but not used [-Wunused-function]
+ 1756 | static void rlim_to_rlim64(const struct rlimit *rlim, struct rlimit64 *rlim64)
+      |             ^~~~~~~~~~~~~~
+/workspaces/src/linux-serve/kernel/sys.c:1564:12: warning: ‘do_prlimit’ defined but not used [-Wunused-function]
+ 1564 | static int do_prlimit(struct task_struct *tsk, unsigned int resource,
+      |            ^~~~~~~~~~
+/workspaces/src/linux-serve/kernel/sys.c:1377:12: warning: ‘override_release’ defined but not used [-Wunused-function]
+ 1377 | static int override_release(char __user *release, size_t len)
+      |            ^~~~~~~~~~~~~~~~
+/workspaces/src/linux-serve/kernel/sys.c:1231:12: warning: ‘do_getpgid’ defined but not used [-Wunused-function]
+ 1231 | static int do_getpgid(pid_t pid)
+      |            ^~~~~~~~~~
+/workspaces/src/linux-serve/kernel/sys.c:1089:13: warning: ‘do_sys_times’ defined but not used [-Wunused-function]
+ 1089 | static void do_sys_times(struct tms *tms)
+      |             ^~~~~~~~~~~~
+/workspaces/src/linux-serve/kernel/sys.c:235:12: warning: ‘set_one_prio’ defined but not used [-Wunused-function]
+  235 | static int set_one_prio(struct task_struct *p, int niceval, int error)
+      |            ^~~~~~~~~~~~
+  CC      kernel/workqueue.o
+/workspaces/src/linux-serve/fs/exec.c:1962:12: warning: ‘do_execveat’ defined but not used [-Wunused-function]
+ 1962 | static int do_execveat(int fd, struct filename *filename,
+      |            ^~~~~~~~~~~
+/workspaces/src/linux-serve/fs/exec.c:1953:12: warning: ‘do_execve’ defined but not used [-Wunused-function]
+ 1953 | static int do_execve(struct filename *filename,
+      |            ^~~~~~~~~
+/workspaces/src/linux-serve/fs/exec.c:579:12: warning: ‘copy_strings_kernel’ defined but not used [-Wunused-function]
+  579 | static int copy_strings_kernel(int argc, const char *const *argv,
+      |            ^~~~~~~~~~~~~~~~~~~
+/workspaces/src/linux-serve/fs/exec.c:353:12: warning: ‘count_strings_kernel’ defined but not used [-Wunused-function]
+  353 | static int count_strings_kernel(const char *const *argv)
+      |            ^~~~~~~~~~~~~~~~~~~~
+  CC      arch/x86/kernel/irq_64.o
+  CC      mm/shmem.o
+  CC      fs/pipe.o
+  CC      arch/x86/kernel/dumpstack_64.o
+  CC      mm/util.o
+/workspaces/src/linux-serve/fs/pipe.c:1032:12: warning: ‘do_pipe2’ defined but not used [-Wunused-function]
+ 1032 | static int do_pipe2(int __user *fildes, int flags)
+      |            ^~~~~~~~
+  CC      arch/x86/kernel/time.o
+  CC      fs/namei.o
+  CC      arch/x86/kernel/ioport.o
+  CC      mm/mmzone.o
+  CC      kernel/pid.o
+  CC      arch/x86/kernel/dumpstack.o
+  CC      mm/vmstat.o
+/workspaces/src/linux-serve/fs/namei.c:4379:12: warning: ‘do_mknodat’ defined but not used [-Wunused-function]
+ 4379 | static int do_mknodat(int dfd, struct filename *name, umode_t mode,
+      |            ^~~~~~~~~~
+/workspaces/src/linux-serve/kernel/pid.c:841:12: warning: ‘pidfd_getfd’ defined but not used [-Wunused-function]
+  841 | static int pidfd_getfd(struct pid *pid, int fd)
+      |            ^~~~~~~~~~~
+/workspaces/src/linux-serve/kernel/pid.c:620:12: warning: ‘pidfd_create’ defined but not used [-Wunused-function]
+  620 | static int pidfd_create(struct pid *pid, unsigned int flags)
+      |            ^~~~~~~~~~~~
+  CC      arch/x86/kernel/nmi.o
+  CC      kernel/task_work.o
+  CC      mm/backing-dev.o
+  CC      kernel/extable.o
+  AS      arch/x86/kernel/ibt_selftest.o
+  CC      arch/x86/kernel/setup.o
+  CC      fs/fcntl.o
+  CC      mm/mm_init.o
+/workspaces/src/linux-serve/fs/fcntl.c:562:12: warning: ‘check_fcntl_cmd’ defined but not used [-Wunused-function]
+  562 | static int check_fcntl_cmd(unsigned cmd)
+      |            ^~~~~~~~~~~~~~~
+/workspaces/src/linux-serve/fs/fcntl.c:447:13: warning: ‘do_fcntl’ defined but not used [-Wunused-function]
+  447 | static long do_fcntl(int fd, unsigned int cmd, unsigned long arg,
+      |             ^~~~~~~~
+  CC      fs/ioctl.o
+  CC      kernel/params.o
+  CC      arch/x86/kernel/x86_init.o
+  CC      mm/percpu.o
+/workspaces/src/linux-serve/fs/ioctl.c:492:12: warning: ‘do_vfs_ioctl’ defined but not used [-Wunused-function]
+  492 | static int do_vfs_ioctl(struct file *filp, unsigned int fd,
+      |            ^~~~~~~~~~~~
+  CC      fs/readdir.o
+  CC      kernel/kthread.o
+  CC      arch/x86/kernel/i8259.o
+/workspaces/src/linux-serve/fs/readdir.c:353:13: warning: ‘filldir64’ defined but not used [-Wunused-function]
+  353 | static bool filldir64(struct dir_context *ctx, const char *name, int namlen,
+      |             ^~~~~~~~~
+/workspaces/src/linux-serve/fs/readdir.c:261:13: warning: ‘filldir’ defined but not used [-Wunused-function]
+  261 | static bool filldir(struct dir_context *ctx, const char *name, int namlen,
+      |             ^~~~~~~
+/workspaces/src/linux-serve/fs/readdir.c:181:13: warning: ‘fillonedir’ defined but not used [-Wunused-function]
+  181 | static bool fillonedir(struct dir_context *ctx, const char *name, int namlen,
+      |             ^~~~~~~~~~
+  CC      fs/select.o
+  CC      arch/x86/kernel/irqinit.o
+  CC      kernel/nsproxy.o
+  CC      arch/x86/kernel/irq_work.o
+  CC      mm/slab_common.o
+/workspaces/src/linux-serve/fs/select.c:1049:13: warning: ‘do_restart_poll’ defined but not used [-Wunused-function]
+ 1049 | static long do_restart_poll(struct restart_block *restart_block)
+      |             ^~~~~~~~~~~~~~~
+/workspaces/src/linux-serve/fs/select.c:730:13: warning: ‘do_pselect’ defined but not used [-Wunused-function]
+  730 | static long do_pselect(int n, fd_set __user *inp, fd_set __user *outp,
+      |             ^~~~~~~~~~
+/workspaces/src/linux-serve/fs/select.c:700:12: warning: ‘kern_select’ defined but not used [-Wunused-function]
+  700 | static int kern_select(int n, fd_set __user *inp, fd_set __user *outp,
+      |            ^~~~~~~~~~~
+/workspaces/src/linux-serve/kernel/nsproxy.c:502:13: warning: ‘commit_nsset’ defined but not used [-Wunused-function]
+  502 | static void commit_nsset(struct nsset *nsset)
+      |             ^~~~~~~~~~~~
+/workspaces/src/linux-serve/kernel/nsproxy.c:365:12: warning: ‘validate_nsset’ defined but not used [-Wunused-function]
+  365 | static int validate_nsset(struct nsset *nsset, struct pid *pid)
+      |            ^~~~~~~~~~~~~~
+/workspaces/src/linux-serve/kernel/nsproxy.c:321:12: warning: ‘prepare_nsset’ defined but not used [-Wunused-function]
+  321 | static int prepare_nsset(unsigned flags, struct nsset *nsset)
+      |            ^~~~~~~~~~~~~
+/workspaces/src/linux-serve/kernel/nsproxy.c:266:12: warning: ‘check_setns_flags’ defined but not used [-Wunused-function]
+  266 | static int check_setns_flags(unsigned long flags)
+      |            ^~~~~~~~~~~~~~~~~
+  CC      kernel/nstree.o
+  CC      fs/dcache.o
+  CC      arch/x86/kernel/probe_roms.o
+  CC      kernel/nscommon.o
+  CC      mm/compaction.o
+  CC      arch/x86/kernel/sys_x86_64.o
+  CC      kernel/notifier.o
+  CC      mm/show_mem.o
+  CC      fs/inode.o
+  CC      kernel/ksysfs.o
+  CC      arch/x86/kernel/bootflag.o
+  CC      mm/interval_tree.o
+  CC      kernel/cred.o
+  CC      arch/x86/kernel/e820.o
+  CC      mm/list_lru.o
+  CC      fs/attr.o
+  CC      kernel/reboot.o
+  CC      arch/x86/kernel/pci-dma.o
+  CC      mm/workingset.o
+/workspaces/src/linux-serve/kernel/reboot.c:846:13: warning: ‘poweroff_cmd’ defined but not used [-Wunused-variable]
+  846 | static char poweroff_cmd[POWEROFF_CMD_PATH_LEN] = "/sbin/poweroff";
+      |             ^~~~~~~~~~~~
+  CC      arch/x86/kernel/quirks.o
+  CC      fs/bad_inode.o
+  CC      kernel/async.o
+  CC      mm/debug.o
+  CC      kernel/range.o
+  CC      fs/file.o
+  CC      kernel/smpboot.o
+  CC      arch/x86/kernel/kdebugfs.o
+  CC      mm/gup.o
+  CC      kernel/ucount.o
+  CC      arch/x86/kernel/alternative.o
+/workspaces/src/linux-serve/fs/file.c:1401:12: warning: ‘ksys_dup3’ defined but not used [-Wunused-function]
+ 1401 | static int ksys_dup3(unsigned int oldfd, unsigned int newfd, int flags)
+      |            ^~~~~~~~~
+  CC      kernel/regset.o
+  CC      fs/filesystems.o
+  CC      kernel/ksyms_common.o
+  CC      arch/x86/kernel/i8253.o
+  CC      mm/mmap_lock.o
+  CC      fs/namespace.o
+  CC      arch/x86/kernel/tsc.o
+  CC      kernel/sched/core.o
+  CC      mm/vma_init.o
+/workspaces/src/linux-serve/fs/namespace.c:6030:13: warning: ‘__free_klistmount_free’ defined but not used [-Wunused-function]
+ 6030 | static void __free_klistmount_free(const struct klistmount *kls)
+      |             ^~~~~~~~~~~~~~~~~~~~~~
+/workspaces/src/linux-serve/fs/namespace.c:5967:16: warning: ‘do_listmount’ defined but not used [-Wunused-function]
+ 5967 | static ssize_t do_listmount(struct klistmount *kls, bool reverse)
+      |                ^~~~~~~~~~~~
+/workspaces/src/linux-serve/fs/namespace.c:5844:12: warning: ‘copy_mnt_id_req’ defined but not used [-Wunused-function]
+ 5844 | static int copy_mnt_id_req(const struct mnt_id_req __user *req,
+      |            ^~~~~~~~~~~~~~~
+/workspaces/src/linux-serve/fs/namespace.c:5818:12: warning: ‘prepare_kstatmount’ defined but not used [-Wunused-function]
+ 5818 | static int prepare_kstatmount(struct kstatmount *ks, struct mnt_id_req *kreq,
+      |            ^~~~~~~~~~~~~~~~~~
+/workspaces/src/linux-serve/fs/namespace.c:5698:12: warning: ‘do_statmount’ defined but not used [-Wunused-function]
+ 5698 | static int do_statmount(struct kstatmount *s, u64 mnt_id, u64 mnt_ns_id,
+      |            ^~~~~~~~~~~~
+/workspaces/src/linux-serve/fs/namespace.c:5617:12: warning: ‘copy_statmount_to_user’ defined but not used [-Wunused-function]
+ 5617 | static int copy_statmount_to_user(struct kstatmount *s)
+      |            ^~~~~~~~~~~~~~~~~~~~~~
+/workspaces/src/linux-serve/fs/namespace.c:5079:12: warning: ‘wants_mount_setattr’ defined but not used [-Wunused-function]
+ 5079 | static int wants_mount_setattr(struct mount_attr __user *uattr, size_t usize,
+      |            ^~~~~~~~~~~~~~~~~~~
+/workspaces/src/linux-serve/fs/namespace.c:5068:13: warning: ‘finish_mount_kattr’ defined but not used [-Wunused-function]
+ 5068 | static void finish_mount_kattr(struct mount_kattr *kattr)
+      |             ^~~~~~~~~~~~~~~~~~
+/workspaces/src/linux-serve/fs/namespace.c:4889:12: warning: ‘do_mount_setattr’ defined but not used [-Wunused-function]
+ 4889 | static int do_mount_setattr(const struct path *path, struct mount_kattr *kattr)
+      |            ^~~~~~~~~~~~~~~~
+/workspaces/src/linux-serve/fs/namespace.c:4041:14: warning: ‘copy_mount_string’ defined but not used [-Wunused-function]
+ 4041 | static char *copy_mount_string(const void __user *data)
+      |              ^~~~~~~~~~~~~~~~~
+/workspaces/src/linux-serve/fs/namespace.c:4005:14: warning: ‘copy_mount_options’ defined but not used [-Wunused-function]
+ 4005 | static void *copy_mount_options(const void __user * data)
+      |              ^~~~~~~~~~~~~~~~~~
+/workspaces/src/linux-serve/fs/namespace.c:3132:21: warning: ‘vfs_open_tree’ defined but not used [-Wunused-function]
+ 3132 | static struct file *vfs_open_tree(int dfd, const char __user *filename, unsigned int flags)
+      |                     ^~~~~~~~~~~~~
+/workspaces/src/linux-serve/fs/namespace.c:2081:12: warning: ‘ksys_umount’ defined but not used [-Wunused-function]
+ 2081 | static int ksys_umount(char __user *name, int flags)
+      |            ^~~~~~~~~~~
+  CC      arch/x86/kernel/tsc_msr.o
+  CC      mm/highmem.o
+  CC      arch/x86/kernel/io_delay.o
+  CC      arch/x86/kernel/rtc.o
+  CC      mm/memory.o
+  CC      fs/seq_file.o
+  CC      kernel/sched/fair.o
+  CC      arch/x86/kernel/resource.o
+  AS      arch/x86/kernel/irqflags.o
+  CC      arch/x86/kernel/static_call.o
+  CC      fs/xattr.o
+  CC      arch/x86/kernel/process.o
+/workspaces/src/linux-serve/fs/xattr.c:1089:12: warning: ‘path_removexattrat’ defined but not used [-Wunused-function]
+ 1089 | static int path_removexattrat(int dfd, const char __user *pathname,
+      |            ^~~~~~~~~~~~~~~~~~
+/workspaces/src/linux-serve/fs/xattr.c:985:16: warning: ‘path_listxattrat’ defined but not used [-Wunused-function]
+  985 | static ssize_t path_listxattrat(int dfd, const char __user *pathname,
+      |                ^~~~~~~~~~~~~~~~
+/workspaces/src/linux-serve/fs/xattr.c:836:16: warning: ‘path_getxattrat’ defined but not used [-Wunused-function]
+  836 | static ssize_t path_getxattrat(int dfd, const char __user *pathname,
+      |                ^~~~~~~~~~~~~~~
+/workspaces/src/linux-serve/fs/xattr.c:679:12: warning: ‘path_setxattrat’ defined but not used [-Wunused-function]
+  679 | static int path_setxattrat(int dfd, const char __user *pathname,
+      |            ^~~~~~~~~~~~~~~
+  CC      fs/libfs.o
+/workspaces/src/linux-serve/arch/x86/kernel/process.c:410:12: warning: ‘set_cpuid_mode’ defined but not used [-Wunused-function]
+  410 | static int set_cpuid_mode(unsigned long cpuid_enabled)
+      |            ^~~~~~~~~~~~~~
+/workspaces/src/linux-serve/arch/x86/kernel/process.c:405:12: warning: ‘get_cpuid_mode’ defined but not used [-Wunused-function]
+  405 | static int get_cpuid_mode(void)
+      |            ^~~~~~~~~~~~~~
+  CC      arch/x86/kernel/fpu/init.o
+  CC      arch/x86/kernel/fpu/bugs.o
+  CC      mm/mincore.o
+  CC      arch/x86/kernel/fpu/core.o
+  CC      kernel/sched/build_policy.o
+  CC      fs/fs-writeback.o
+/workspaces/src/linux-serve/mm/mincore.c:233:13: warning: ‘do_mincore’ defined but not used [-Wunused-function]
+  233 | static long do_mincore(unsigned long addr, unsigned long pages, unsigned char *vec)
+      |             ^~~~~~~~~~
+  CC      mm/mlock.o
+  CC      arch/x86/kernel/fpu/regset.o
+In file included from /workspaces/src/linux-serve/kernel/sched/build_policy.c:66:
+/workspaces/src/linux-serve/kernel/sched/syscalls.c:1562:12: warning: ‘sched_rr_get_interval’ defined but not used [-Wunused-function]
+ 1562 | static int sched_rr_get_interval(pid_t pid, struct timespec64 *t)
+      |            ^~~~~~~~~~~~~~~~~~~~~
+/workspaces/src/linux-serve/kernel/sched/syscalls.c:1279:12: warning: ‘get_user_cpu_mask’ defined but not used [-Wunused-function]
+ 1279 | static int get_user_cpu_mask(unsigned long __user *user_mask_ptr, unsigned len,
+      |            ^~~~~~~~~~~~~~~~~
+/workspaces/src/linux-serve/kernel/sched/syscalls.c:944:13: warning: ‘get_params’ defined but not used [-Wunused-function]
+  944 | static void get_params(struct task_struct *p, struct sched_attr *attr)
+      |             ^~~~~~~~~~
+/workspaces/src/linux-serve/kernel/sched/syscalls.c:902:12: warning: ‘sched_copy_attr’ defined but not used [-Wunused-function]
+  902 | static int sched_copy_attr(struct sched_attr __user *uattr, struct sched_attr *attr)
+      |            ^~~~~~~~~~~~~~~
+/workspaces/src/linux-serve/kernel/sched/syscalls.c:883:1: warning: ‘do_sched_setscheduler’ defined but not used [-Wunused-function]
+  883 | do_sched_setscheduler(pid_t pid, int policy, struct sched_param __user *param)
+      | ^~~~~~~~~~~~~~~~~~~~~
+/workspaces/src/linux-serve/mm/mlock.c:712:12: warning: ‘apply_mlockall_flags’ defined but not used [-Wunused-function]
+  712 | static int apply_mlockall_flags(int flags)
+      |            ^~~~~~~~~~~~~~~~~~~~
+/workspaces/src/linux-serve/mm/mlock.c:614:25: warning: ‘do_mlock’ defined but not used [-Wunused-function]
+  614 | static __must_check int do_mlock(unsigned long start, size_t len, vm_flags_t flags)
+      |                         ^~~~~~~~
+  CC      mm/mmap.o
+  CC      arch/x86/kernel/fpu/signal.o
+  CC      fs/pnode.o
+  CC      arch/x86/kernel/fpu/xstate.o
+  CC      fs/splice.o
+  CC      mm/mmu_gather.o
+/workspaces/src/linux-serve/fs/splice.c:1536:16: warning: ‘vmsplice_to_pipe’ defined but not used [-Wunused-function]
+ 1536 | static ssize_t vmsplice_to_pipe(struct file *file, struct iov_iter *iter,
+      |                ^~~~~~~~~~~~~~~~
+/workspaces/src/linux-serve/fs/splice.c:1503:16: warning: ‘vmsplice_to_user’ defined but not used [-Wunused-function]
+ 1503 | static ssize_t vmsplice_to_user(struct file *file, struct iov_iter *iter,
+      |                ^~~~~~~~~~~~~~~~
+/workspaces/src/linux-serve/fs/splice.c:1399:16: warning: ‘__do_splice’ defined but not used [-Wunused-function]
+ 1399 | static ssize_t __do_splice(struct file *in, loff_t __user *off_in,
+      |                ^~~~~~~~~~~
+  CC      kernel/sched/build_utility.o
+  AR      arch/x86/kernel/fpu/built-in.a
+  CC      arch/x86/kernel/ptrace.o
+  CC      mm/mprotect.o
+  CC      fs/sync.o
+/workspaces/src/linux-serve/arch/x86/kernel/ptrace.c:696:12: warning: ‘ptrace_set_debugreg’ defined but not used [-Wunused-function]
+  696 | static int ptrace_set_debugreg(struct task_struct *tsk, int n,
+      |            ^~~~~~~~~~~~~~~~~~~
+/workspaces/src/linux-serve/arch/x86/kernel/ptrace.c:691:22: warning: ‘ptrace_get_debugreg’ defined but not used [-Wunused-function]
+  691 | static unsigned long ptrace_get_debugreg(struct task_struct *tsk, int n)
+      |                      ^~~~~~~~~~~~~~~~~~~
+/workspaces/src/linux-serve/mm/mprotect.c:861:12: warning: ‘do_mprotect_pkey’ defined but not used [-Wunused-function]
+  861 | static int do_mprotect_pkey(unsigned long start, size_t len,
+      |            ^~~~~~~~~~~~~~~~
+  CC      arch/x86/kernel/step.o
+/workspaces/src/linux-serve/fs/sync.c:209:12: warning: ‘do_fsync’ defined but not used [-Wunused-function]
+  209 | static int do_fsync(unsigned int fd, int datasync)
+      |            ^~~~~~~~
+  CC      fs/utimes.o
+  CC      mm/mremap.o
+  CC      arch/x86/kernel/i8237.o
+/workspaces/src/linux-serve/fs/utimes.c:171:13: warning: ‘do_futimesat’ defined but not used [-Wunused-function]
+  171 | static long do_futimesat(int dfd, const char __user *filename,
+      |             ^~~~~~~~~~~~
+  CC      fs/d_path.o
+/workspaces/src/linux-serve/mm/mremap.c:1921:22: warning: ‘do_mremap’ defined but not used [-Wunused-function]
+ 1921 | static unsigned long do_mremap(struct vma_remap_struct *vrm)
+      |                      ^~~~~~~~~
+  CC      arch/x86/kernel/stacktrace.o
+  CC      mm/msync.o
+  AR      kernel/sched/built-in.a
+  CC      kernel/locking/mutex.o
+  CC      arch/x86/kernel/cpu/cacheinfo.o
+/workspaces/src/linux-serve/fs/d_path.c:382:13: warning: ‘get_fs_root_and_pwd_rcu’ defined but not used [-Wunused-function]
+  382 | static void get_fs_root_and_pwd_rcu(struct fs_struct *fs, struct path *root,
+      |             ^~~~~~~~~~~~~~~~~~~~~~~
+  CC      fs/stack.o
+  CC      mm/page_vma_mapped.o
+  CC      fs/fs_struct.o
+  CC      kernel/locking/semaphore.o
+  CC      arch/x86/kernel/cpu/scattered.o
+  CC      mm/pagewalk.o
+  CC      arch/x86/kernel/cpu/topology_common.o
+  CC      fs/statfs.o
+  CC      kernel/locking/rwsem.o
+  CC      arch/x86/kernel/cpu/topology_ext.o
+/workspaces/src/linux-serve/fs/statfs.c:242:12: warning: ‘vfs_ustat’ defined but not used [-Wunused-function]
+  242 | static int vfs_ustat(dev_t dev, struct kstatfs *sbuf)
+      |            ^~~~~~~~~
+/workspaces/src/linux-serve/fs/statfs.c:166:12: warning: ‘do_statfs64’ defined but not used [-Wunused-function]
+  166 | static int do_statfs64(struct kstatfs *st, struct statfs64 __user *p)
+      |            ^~~~~~~~~~~
+/workspaces/src/linux-serve/fs/statfs.c:124:12: warning: ‘do_statfs_native’ defined but not used [-Wunused-function]
+  124 | static int do_statfs_native(struct kstatfs *st, struct statfs __user *p)
+      |            ^~~~~~~~~~~~~~~~
+  CC      mm/pgtable-generic.o
+  CC      fs/fs_pin.o
+  CC      kernel/locking/percpu-rwsem.o
+  CC      arch/x86/kernel/cpu/topology_amd.o
+  CC      fs/nsfs.o
+  CC      kernel/locking/spinlock.o
+  CC      arch/x86/kernel/cpu/common.o
+  CC      mm/rmap.o
+  CC      kernel/locking/osq_lock.o
+  CC      kernel/locking/qspinlock.o
+  CC      fs/fs_types.o
+/workspaces/src/linux-serve/arch/x86/kernel/cpu/common.c:2223:13: warning: ‘wrmsrq_cstar’ defined but not used [-Wunused-function]
+ 2223 | static void wrmsrq_cstar(unsigned long val)
+      |             ^~~~~~~~~~~~
+  CC      kernel/locking/qrwlock.o
+  CC      fs/fs_context.o
+  CC      arch/x86/kernel/cpu/rdrand.o
+  CC      mm/vmalloc.o
+  CC      arch/x86/kernel/cpu/match.o
+  AR      kernel/locking/built-in.a
+  CC      kernel/power/qos.o
+  CC      arch/x86/kernel/cpu/bugs.o
+  CC      fs/fs_parser.o
+  AR      kernel/power/built-in.a
+  CC      kernel/printk/printk.o
+  CC      fs/fsopen.o
+  CC      arch/x86/kernel/cpu/aperfmperf.o
+/workspaces/src/linux-serve/fs/fsopen.c:290:12: warning: ‘vfs_fsconfig_locked’ defined but not used [-Wunused-function]
+  290 | static int vfs_fsconfig_locked(struct fs_context *fc, int cmd,
+      |            ^~~~~~~~~~~~~~~~~~~
+/workspaces/src/linux-serve/fs/fsopen.c:103:12: warning: ‘fscontext_alloc_log’ defined but not used [-Wunused-function]
+  103 | static int fscontext_alloc_log(struct fs_context *fc)
+      |            ^~~~~~~~~~~~~~~~~~~
+/workspaces/src/linux-serve/fs/fsopen.c:92:12: warning: ‘fscontext_create_fd’ defined but not used [-Wunused-function]
+   92 | static int fscontext_create_fd(struct fs_context *fc, unsigned int o_flags)
+      |            ^~~~~~~~~~~~~~~~~~~
+  CC      fs/init.o
+  CC      mm/vma.o
+  CC      arch/x86/kernel/cpu/cpuid-deps.o
+  CC      kernel/printk/printk_safe.o
+  CC      fs/kernel_read_file.o
+  CC      arch/x86/kernel/cpu/cpuid_0x2_table.o
+  CC      kernel/printk/nbcon.o
+  CC      arch/x86/kernel/cpu/umwait.o
+  CC      fs/mnt_idmapping.o
+  MKCAP   arch/x86/kernel/cpu/capflags.c
+  CC      mm/vma_exec.o
+  CC      kernel/printk/printk_ringbuffer.o
+  CC      fs/remap_range.o
+  CC      mm/mseal.o
+  AR      kernel/printk/built-in.a
+  CC      kernel/irq/irqdesc.o
+  CC      fs/pidfs.o
+  CC      kernel/irq/handle.o
+  CC      mm/page_alloc.o
+  CC      kernel/irq/manage.o
+  CC      fs/file_attr.o
+/workspaces/src/linux-serve/fs/file_attr.c:136:12: warning: ‘file_attr_to_fileattr’ defined but not used [-Wunused-function]
+  136 | static int file_attr_to_fileattr(const struct file_attr *fattr,
+      |            ^~~~~~~~~~~~~~~~~~~~~
+/workspaces/src/linux-serve/fs/file_attr.c:97:13: warning: ‘fileattr_to_file_attr’ defined but not used [-Wunused-function]
+   97 | static void fileattr_to_file_attr(const struct file_kattr *fa,
+      |             ^~~~~~~~~~~~~~~~~~~~~
+  AR      fs/notify/dnotify/built-in.a
+  AR      fs/notify/inotify/built-in.a
+  AR      fs/notify/fanotify/built-in.a
+  AR      fs/notify/built-in.a
+  CC      fs/anon_inodes.o
+  CC      kernel/irq/spurious.o
+  AR      fs/iomap/built-in.a
+  AR      fs/quota/built-in.a
+  AR      fs/devpts/built-in.a
+  CC      fs/ramfs/inode.o
+  CC      mm/page_frag_cache.o
+  CC      kernel/irq/resend.o
+  CC      fs/ramfs/file-mmu.o
+  CC      kernel/irq/chip.o
+  CC      mm/init-mm.o
+  AR      fs/ramfs/built-in.a
+  CC      fs/nls/nls_base.o
+  CC      mm/memblock.o
+  CC      kernel/irq/dummychip.o
+  AR      fs/nls/built-in.a
+  AR      fs/unicode/built-in.a
+  AR      fs/hostfs/built-in.a
+  AR      fs/built-in.a
+  CC      kernel/irq/devres.o
+  CC      arch/x86/kernel/cpu/powerflags.o
+  CC      arch/x86/mm/init.o
+  CC      kernel/irq/kexec.o
+  CC      mm/slub.o
+  CC      arch/x86/kernel/cpu/topology.o
+  CC      kernel/irq/autoprobe.o
+  CC      arch/x86/mm/init_64.o
+  CC      kernel/irq/irqdomain.o
+  CC      arch/x86/kernel/cpu/feat_ctl.o
+  CC      arch/x86/kernel/cpu/intel.o
+  CC      arch/x86/kernel/cpu/tsx.o
+  CC      kernel/irq/migration.o
+  CC      arch/x86/mm/fault.o
+  CC      arch/x86/kernel/cpu/amd.o
+  CC      mm/dmapool.o
+  CC      kernel/irq/cpuhotplug.o
+  CC      mm/sparse.o
+  CC      kernel/irq/affinity.o
+  CC      arch/x86/kernel/cpu/hygon.o
+  CC      arch/x86/mm/ioremap.o
+  CC      kernel/irq/matrix.o
+  CC      arch/x86/kernel/cpu/centaur.o
+  CC      mm/sparse-vmemmap.o
+  CC      arch/x86/kernel/cpu/zhaoxin.o
+  CC      arch/x86/mm/extable.o
+  AR      kernel/irq/built-in.a
+  CC      kernel/rcu/update.o
+  CC      arch/x86/kernel/cpu/microcode/core.o
+  CC      mm/early_ioremap.o
+  CC      arch/x86/mm/mmap.o
+  CC      kernel/rcu/sync.o
+  CC      arch/x86/kernel/cpu/microcode/intel.o
+  CC      kernel/rcu/srcutree.o
+  CC      mm/pt_reclaim.o
+  CC      arch/x86/mm/pgtable.o
+  CC      arch/x86/kernel/cpu/microcode/amd.o
+  AR      mm/built-in.a
+  CC      arch/x86/mm/physaddr.o
+  CC      kernel/rcu/tree.o
+  CC      arch/x86/mm/tlb.o
+  CC      kernel/rcu/rcu_segcblist.o
+  AR      arch/x86/kernel/cpu/microcode/built-in.a
+  CC      arch/x86/kernel/cpu/perfctr-watchdog.o
+  CC      arch/x86/kernel/cpu/vmware.o
+  CC      arch/x86/kernel/acpi/boot.o
+  CC      arch/x86/mm/cpu_entry_area.o
+  CC      arch/x86/kernel/cpu/hypervisor.o
+  CC      arch/x86/mm/maccess.o
+  CC      arch/x86/kernel/cpu/mshyperv.o
+  CC      arch/x86/mm/pgprot.o
+  CC      arch/x86/kernel/acpi/madt_wakeup.o
+  AR      kernel/rcu/built-in.a
+  AR      kernel/livepatch/built-in.a
+  CC      kernel/dma/mapping.o
+  CC      arch/x86/mm/pat/set_memory.o
+  CC      arch/x86/kernel/cpu/capflags.o
+  AR      arch/x86/kernel/cpu/built-in.a
+  CC      arch/x86/mm/pat/memtype.o
+  AS      arch/x86/kernel/acpi/madt_playdead.o
+  AR      arch/x86/kernel/acpi/built-in.a
+  CC      arch/x86/kernel/reboot.o
+  CC      kernel/dma/direct.o
+  CC      kernel/dma/swiotlb.o
+  CC      arch/x86/kernel/early-quirks.o
+  CC      kernel/entry/common.o
+  AR      arch/x86/mm/pat/built-in.a
+  CC      arch/x86/mm/pkeys.o
+  CC      arch/x86/kernel/smp.o
+  CC      kernel/dma/remap.o
+  AR      arch/x86/mm/built-in.a
+  AR      arch/x86/crypto/built-in.a
+  AR      kernel/entry/built-in.a
+  AR      ipc/built-in.a
+  CC      security/commoncap.o
+  CC      security/min_addr.o
+  AR      kernel/dma/built-in.a
+  CC      kernel/unwind/user.o
+  CC      arch/x86/kernel/smpboot.o
+  CC      arch/x86/kernel/tsc_sync.o
+  CC      kernel/unwind/deferred.o
+  AR      security/built-in.a
+  AR      crypto/built-in.a
+  CC      lib/argv_split.o
+  AS      arch/x86/lib/bhi.o
+  AS      arch/x86/lib/clear_page_64.o
+  CC      arch/x86/lib/cmdline.o
+  CC      lib/buildid.o
+  AR      kernel/unwind/built-in.a
+  CC      kernel/time/time.o
+  AS      arch/x86/lib/cmpxchg16b_emu.o
+  CC      arch/x86/lib/copy_mc.o
+  CC      arch/x86/kernel/setup_percpu.o
+  AS      arch/x86/lib/copy_mc_64.o
+  AS      arch/x86/lib/copy_page_64.o
+  AS      arch/x86/lib/copy_user_64.o
+  AS      arch/x86/lib/copy_user_uncached_64.o
+  CC      arch/x86/lib/cpu.o
+  CC      lib/cmdline.o
+  CC      kernel/time/timer.o
+  CC      lib/cpumask.o
+  AS      arch/x86/lib/csum-copy_64.o
+  CC      arch/x86/kernel/mpparse.o
+  CC      arch/x86/lib/csum-partial_64.o
+  CC      arch/x86/lib/csum-wrappers_64.o
+  CC      arch/x86/lib/delay.o
+  CC      lib/ctype.o
+  CC      lib/dec_and_lock.o
+  CC      lib/decompress.o
+  CC      kernel/time/hrtimer.o
+  AS      arch/x86/lib/getuser.o
+  GEN     arch/x86/lib/inat-tables.c
+  CC      arch/x86/kernel/apic/apic.o
+  CC      arch/x86/lib/insn-eval.o
+  CC      lib/dump_stack.o
+  CC      lib/earlycpio.o
+  CC      lib/extable.o
+  CC      arch/x86/lib/insn.o
+  CC      kernel/time/sleep_timeout.o
+  AS      arch/x86/lib/memcpy_64.o
+  AS      arch/x86/lib/memmove_64.o
+  CC      lib/flex_proportions.o
+  AS      arch/x86/lib/memset_64.o
+  CC      arch/x86/lib/misc.o
+  CC      arch/x86/lib/pc-conf-reg.o
+  CC      arch/x86/kernel/apic/apic_common.o
+  AS      arch/x86/lib/putuser.o
+  CC      kernel/time/timekeeping.o
+  CC      arch/x86/lib/usercopy.o
+  CC      lib/idr.o
+  CC      arch/x86/kernel/apic/apic_noop.o
+  CC      arch/x86/lib/usercopy_64.o
+  CC      arch/x86/kernel/apic/ipi.o
+  CC      lib/iomem_copy.o
+  CC      lib/irq_regs.o
+  CC      arch/x86/lib/msr-smp.o
+  CC      lib/is_single_threaded.o
+  CC      arch/x86/kernel/apic/vector.o
+  CC      kernel/time/ntp.o
+  CC      arch/x86/lib/cache-smp.o
+  CC      arch/x86/lib/msr.o
+  CC      lib/klist.o
+  CC      lib/kobject.o
+  AS      arch/x86/lib/msr-reg.o
+  CC      arch/x86/lib/msr-reg-export.o
+  CC      kernel/time/clocksource.o
+  AS      arch/x86/lib/hweight.o
+  CC      arch/x86/lib/iomem.o
+  CC      arch/x86/kernel/apic/init.o
+  CC      lib/kobject_uevent.o
+  CC      arch/x86/lib/inat.o
+  AR      arch/x86/lib/built-in.a
+  CC      arch/x86/kernel/apic/hw_nmi.o
+  AR      arch/x86/lib/lib.a
+  CC      lib/logic_pio.o
+  CC      kernel/time/jiffies.o
+  CC      kernel/time/timer_list.o
+  CC      arch/x86/kernel/apic/io_apic.o
+  CC      arch/x86/kernel/apic/x2apic_phys.o
+  CC      lib/maple_tree.o
+  CC      kernel/time/timeconv.o
+  CC      arch/x86/kernel/trace_clock.o
+  CC      lib/memcat_p.o
+  CC      kernel/time/timecounter.o
+  CC      kernel/time/alarmtimer.o
+  AR      arch/x86/kernel/kprobes/built-in.a
+  AR      drivers/cache/built-in.a
+  AR      drivers/irqchip/built-in.a
+  AR      drivers/bus/mhi/built-in.a
+  AR      drivers/bus/built-in.a
+  AR      drivers/pwm/built-in.a
+  AR      drivers/leds/blink/built-in.a
+  AR      drivers/leds/simatic/built-in.a
+  AR      drivers/leds/built-in.a
+  CC      drivers/pci/access.o
+  CC      arch/x86/kernel/apic/x2apic_cluster.o
+  CC      kernel/time/posix-stubs.o
+  CC      arch/x86/kernel/apic/apic_flat_64.o
+  CC      drivers/pci/bus.o
+/workspaces/src/linux-serve/kernel/time/posix-stubs.c:41:12: warning: ‘do_clock_gettime’ defined but not used [-Wunused-function]
+   41 | static int do_clock_gettime(clockid_t which_clock, struct timespec64 *tp)
+      |            ^~~~~~~~~~~~~~~~
+  CC      kernel/time/clockevents.o
+  CC      lib/nmi_backtrace.o
+  CC      arch/x86/kernel/apic/probe_64.o
+  CC      drivers/pci/probe.o
+  CC      kernel/time/tick-common.o
+  AR      arch/x86/kernel/apic/built-in.a
+  CC      arch/x86/kernel/hpet.o
+  CC      lib/objpool.o
+  CC      arch/x86/kernel/amd_nb.o
+  CC      lib/plist.o
+  CC      lib/radix-tree.o
+  CC      kernel/time/tick-broadcast.o
+  CC      kernel/time/vsyscall.o
+  CC      arch/x86/kernel/amd_node.o
+  CC      drivers/pci/host-bridge.o
+  CC      lib/ratelimit.o
+  AR      kernel/time/built-in.a
+  CC      kernel/dma.o
+  CC      lib/rbtree.o
+  CC      arch/x86/kernel/kvm.o
+  CC      kernel/smp.o
+  CC      drivers/pci/remove.o
+  CC      lib/seq_buf.o
+  CC      lib/siphash.o
+  CC      drivers/pci/pci.o
+  CC      kernel/stop_machine.o
+  CC      arch/x86/kernel/kvmclock.o
+  CC      lib/string.o
+  CC      kernel/irq_work.o
+  CC      lib/sys_info.o
+  CC      arch/x86/kernel/paravirt.o
+  CC      kernel/bpf/core.o
+  CC      lib/timerqueue.o
+  CC      lib/vsprintf.o
+  CC      arch/x86/kernel/pvclock.o
+  CC      arch/x86/kernel/unwind_guess.o
+  CC      drivers/pci/pci-driver.o
+  CC      arch/x86/kernel/cet.o
+  AR      kernel/bpf/built-in.a
+  CC      kernel/static_call.o
+  CC      drivers/pci/search.o
+  CC      kernel/static_call_inline.o
+  CC      lib/win_minmax.o
+  CC      arch/x86/kernel/mmconf-fam10h_64.o
+  CC      lib/xarray.o
+  CC      kernel/context_tracking.o
+  CC      drivers/pci/rebar.o
+  CC      arch/x86/kernel/vsmp_64.o
+  CC      kernel/iomem.o
+  CC      lib/lockref.o
+  CC      drivers/pci/rom.o
+  LDS     arch/x86/kernel/vmlinux.lds
+  AR      arch/x86/kernel/built-in.a
+  CC      lib/bcd.o
+  AR      arch/x86/platform/atom/built-in.a
+  AR      arch/x86/platform/ce4100/built-in.a
+  CC      lib/sort.o
+  AR      arch/x86/platform/efi/built-in.a
+  AR      arch/x86/platform/geode/built-in.a
+  AR      arch/x86/platform/iris/built-in.a
+  AR      arch/x86/platform/intel/built-in.a
+  AR      arch/x86/platform/intel-mid/built-in.a
+  AR      arch/x86/platform/intel-quark/built-in.a
+  AR      kernel/built-in.a
+  AR      arch/x86/platform/olpc/built-in.a
+  AR      arch/x86/platform/scx200/built-in.a
+  CC      lib/parser.o
+  AR      arch/x86/platform/ts5500/built-in.a
+  AR      arch/x86/platform/uv/built-in.a
+  AR      arch/x86/platform/built-in.a
+  AR      arch/x86/net/built-in.a
+  CC      drivers/pci/setup-res.o
+  CC      arch/x86/virt/svm/cmdline.o
+  AR      arch/x86/virt/svm/built-in.a
+  CC      drivers/video/screen_info_generic.o
+  AR      arch/x86/virt/vmx/built-in.a
+  AR      arch/x86/virt/built-in.a
+  AR      arch/x86/built-in.a
+  AR      drivers/idle/built-in.a
+  AR      drivers/char/ipmi/built-in.a
+  CC      lib/debug_locks.o
+  CC      drivers/pci/irq.o
+  CC      drivers/video/screen_info_pci.o
+  CC      lib/random32.o
+  AR      sound/built-in.a
+  CC      net/devres.o
+  CC      lib/bust_spinlocks.o
+  CC      drivers/pci/vpd.o
+  AR      drivers/video/backlight/built-in.a
+  AR      drivers/video/fbdev/core/built-in.a
+  AR      drivers/video/fbdev/omap/built-in.a
+  AR      drivers/video/fbdev/omap2/omapfb/dss/built-in.a
+  AR      drivers/video/fbdev/omap2/omapfb/displays/built-in.a
+  AR      drivers/video/fbdev/omap2/omapfb/built-in.a
+  AR      drivers/video/fbdev/omap2/built-in.a
+  AR      drivers/video/fbdev/built-in.a
+  AR      drivers/video/built-in.a
+  CC      drivers/acpi/tables.o
+  CC      lib/kasprintf.o
+  CC      net/socket.o
+  CC      drivers/pci/setup-bus.o
+  CC      lib/bitmap.o
+  CC      drivers/acpi/osi.o
+  CC      drivers/acpi/osl.o
+  CC      lib/scatterlist.o
+  CC      drivers/pci/vc.o
+  CC      net/core/sock.o
+  CC      drivers/acpi/utils.o
+  CC      lib/list_sort.o
+  CC      lib/uuid.o
+  CC      lib/iov_iter.o
+  CC      drivers/pci/mmap.o
+  CC      drivers/acpi/reboot.o
+  CC      drivers/pci/devres.o
+  CC      drivers/acpi/nvs.o
+  CC      drivers/pci/msi/pcidev_msi.o
+  CC      drivers/acpi/wakeup.o
+  CC      lib/clz_ctz.o
+  CC      lib/bsearch.o
+  CC      net/core/request_sock.o
+  CC      drivers/acpi/sleep.o
+  AR      drivers/pci/msi/built-in.a
+  CC      drivers/pci/pcie/aspm.o
+  CC      lib/find_bit.o
+  CC      net/core/skbuff.o
+  CC      lib/llist.o
+  CC      lib/lwq.o
+  CC      drivers/acpi/device_sysfs.o
+  CC      lib/memweight.o
+  CC      lib/kfifo.o
+  AR      drivers/pci/pcie/built-in.a
+  AR      drivers/pci/pwrctrl/built-in.a
+  CC      drivers/pci/pci-acpi.o
+  CC      drivers/acpi/device_pm.o
+  CC      lib/percpu-refcount.o
+  CC      drivers/acpi/bus.o
+  CC      drivers/pci/iomap.o
+  CC      lib/rhashtable.o
+  CC      drivers/pci/quirks.o
+  CC      drivers/acpi/glue.o
+  CC      lib/base64.o
+  CC      lib/once.o
+  CC      drivers/acpi/scan.o
+  CC      net/core/datagram.o
+  CC      lib/refcount.o
+  CC      lib/rcuref.o
+  CC      lib/usercopy.o
+  CC      drivers/pci/pci-label.o
+  CC      lib/errseq.o
+  CC      drivers/acpi/mipi-disco-img.o
+  CC      lib/bucket_locks.o
+  CC      net/core/stream.o
+  CC      drivers/pci/vgaarb.o
+  CC      lib/generic-radix-tree.o
+  CC      drivers/acpi/resource.o
+  CC      lib/bitmap-str.o
+  CC      net/core/scm.o
+  AR      drivers/pci/controller/dwc/built-in.a
+  AR      drivers/pci/controller/mobiveil/built-in.a
+  AR      drivers/pci/controller/plda/built-in.a
+  AR      drivers/pci/controller/built-in.a
+  AR      drivers/pci/switch/built-in.a
+  AR      drivers/pci/built-in.a
+  CC      drivers/acpi/acpi_processor.o
+  CC      drivers/pnp/core.o
+  CC      lib/string_helpers.o
+  CC      drivers/pnp/card.o
+  CC      drivers/acpi/processor_core.o
+  CC      net/core/gen_stats.o
+  CC      lib/hexdump.o
+  CC      drivers/acpi/processor_pdc.o
+  CC      lib/kstrtox.o
+  CC      drivers/pnp/driver.o
+  CC      drivers/acpi/ec.o
+  AR      lib/kunit/built-in.a
+  CC      net/core/gen_estimator.o
+  CC      lib/math/div64.o
+  CC      drivers/pnp/resource.o
+  CC      lib/math/gcd.o
+  CC      lib/math/lcm.o
+  CC      lib/math/int_log.o
+  CC      lib/math/int_pow.o
+  CC      lib/math/int_sqrt.o
+  CC      lib/math/reciprocal_div.o
+  AR      lib/math/tests/built-in.a
+  AR      lib/math/built-in.a
+  HOSTCC  lib/crc/gen_crc32table
+  CC      net/core/net_namespace.o
+  CC      drivers/pnp/manager.o
+  AR      lib/crc/tests/built-in.a
+  GEN     lib/crc/crc32table.h
+  CC      lib/crc/crc32-main.o
+  CC      drivers/acpi/pci_root.o
+  AR      lib/crc/built-in.a
+  CC      lib/crypto/blake2s.o
+  CC      drivers/pnp/support.o
+  CC      drivers/acpi/pci_link.o
+  CC      drivers/pnp/interface.o
+  AS      lib/crypto/x86/blake2s-core.o
+  CC      net/core/secure_seq.o
+  CC      lib/crypto/chacha-block-generic.o
+  CC      lib/crypto/sha256.o
+  CC      drivers/pnp/quirks.o
+  CC      drivers/acpi/pci_irq.o
+  AS      lib/crypto/x86/sha256-ssse3-asm.o
+  AS      lib/crypto/x86/sha256-avx-asm.o
+  AS      lib/crypto/x86/sha256-avx2-asm.o
+  AS      lib/crypto/x86/sha256-ni-asm.o
+  AR      lib/crypto/built-in.a
+  AR      lib/tests/built-in.a
+  CC      net/core/flow_dissector.o
+  CC      lib/vdso/datastore.o
+  CC      drivers/pnp/system.o
+  CC      drivers/acpi/acpi_apd.o
+  AR      lib/vdso/built-in.a
+  CC      lib/iomap.o
+  CC      drivers/pnp/pnpacpi/core.o
+  CC      drivers/acpi/acpi_platform.o
+  CC      drivers/pnp/pnpacpi/rsparser.o
+  CC      lib/iomap_copy.o
+  CC      drivers/acpi/acpi_pnp.o
+  CC      lib/devres.o
+  CC      net/core/dev.o
+  CC      drivers/acpi/power.o
+  CC      lib/bitrev.o
+  AR      drivers/pnp/pnpacpi/built-in.a
+  AR      drivers/pnp/built-in.a
+  CC      net/core/dev_api.o
+  CC      lib/xz/xz_dec_syms.o
+  CC      drivers/acpi/event.o
+  CC      lib/xz/xz_dec_stream.o
+  CC      lib/xz/xz_dec_lzma2.o
+  CC      net/core/dev_addr_lists.o
+  CC      drivers/acpi/evged.o
+  CC      lib/xz/xz_dec_bcj.o
+  CC      drivers/acpi/sysfs.o
+  CC      drivers/acpi/property.o
+  AR      lib/xz/built-in.a
+  CC      lib/percpu_counter.o
+  CC      drivers/acpi/acpi_lpat.o
+  CC      lib/syscall.o
+  CC      net/ethernet/eth.o
+  CC      drivers/acpi/acpi_lpit.o
+  CC      lib/nlattr.o
+  CC      drivers/acpi/acpi_pcc.o
+  CC      drivers/acpi/acpi_mrrm.o
+  AR      net/ethernet/built-in.a
+  AR      net/802/built-in.a
+  CC      net/core/dst.o
+  CC      lib/dim/dim.o
+  CC      drivers/acpi/acpica/dsargs.o
+  CC      lib/dim/net_dim.o
+  CC      net/core/netevent.o
+  CC      drivers/acpi/acpica/dscontrol.o
+  CC      drivers/acpi/acpica/dsdebug.o
+  CC      drivers/acpi/container.o
+  CC      net/core/neighbour.o
+  CC      lib/dim/rdma_dim.o
+  CC      drivers/acpi/acpica/dsfield.o
+  CC      drivers/acpi/acpi_memhotplug.o
+  AR      lib/dim/built-in.a
+  CC      lib/strncpy_from_user.o
+  CC      drivers/acpi/acpica/dsinit.o
+  CC      drivers/acpi/ioapic.o
+  CC      drivers/acpi/acpica/dsmethod.o
+  CC      lib/strnlen_user.o
+  AR      drivers/amba/built-in.a
+  CC      drivers/acpi/acpica/dsmthdat.o
+  AR      drivers/clk/actions/built-in.a
+  AR      drivers/clk/analogbits/built-in.a
+  CC      lib/net_utils.o
+  AR      drivers/clk/bcm/built-in.a
+  AR      drivers/clk/imgtec/built-in.a
+  AR      drivers/clk/imx/built-in.a
+  AR      drivers/clk/ingenic/built-in.a
+  AR      drivers/clk/keystone/built-in.a
+  AR      drivers/clk/mediatek/built-in.a
+  AR      drivers/clk/microchip/built-in.a
+  AR      drivers/clk/mstar/built-in.a
+  AR      drivers/clk/mvebu/built-in.a
+  AR      drivers/clk/ralink/built-in.a
+  AR      drivers/clk/renesas/built-in.a
+  AR      drivers/clk/socfpga/built-in.a
+  AR      drivers/clk/sophgo/built-in.a
+  AR      drivers/clk/spacemit/built-in.a
+  CC      drivers/acpi/acpica/dsobject.o
+  AR      drivers/clk/sprd/built-in.a
+  AR      drivers/clk/starfive/built-in.a
+  AR      drivers/clk/sunxi-ng/built-in.a
+  AR      drivers/clk/ti/built-in.a
+  AR      drivers/clk/versatile/built-in.a
+  AR      drivers/clk/xilinx/built-in.a
+  AR      drivers/clk/built-in.a
+  CC      lib/group_cpus.o
+  CC      drivers/acpi/acpica/dsopcode.o
+  CC      drivers/acpi/spcr.o
+  CC      lib/fw_table.o
+  CC      drivers/acpi/acpica/dspkginit.o
+  CC      net/core/rtnetlink.o
+  CC      drivers/acpi/acpica/dsutils.o
+  CC      net/core/utils.o
+  AR      lib/lib.a
+  AR      lib/built-in.a
+  AR      virt/lib/built-in.a
+  AR      virt/built-in.a
+  CC      arch/x86/pci/i386.o
+  CC      drivers/acpi/acpica/dswexec.o
+  CC      arch/x86/pci/init.o
+  CC      drivers/acpi/acpica/dswload.o
+  CC      arch/x86/pci/mmconfig_64.o
+  CC      drivers/acpi/acpica/dswload2.o
+  CC      drivers/acpi/acpica/dswscope.o
+  CC      arch/x86/pci/direct.o
+  AR      drivers/acpi/pmic/built-in.a
+  CC      net/core/link_watch.o
+  CC      drivers/acpi/acpica/dswstate.o
+  CC      drivers/acpi/acpica/evevent.o
+  CC      arch/x86/pci/mmconfig-shared.o
+  CC      drivers/acpi/acpica/evgpe.o
+  CC      drivers/acpi/acpica/evgpeblk.o
+  CC      net/core/filter.o
+  AR      drivers/soc/apple/built-in.a
+  AR      drivers/soc/aspeed/built-in.a
+  AR      drivers/soc/bcm/built-in.a
+  AR      drivers/soc/fsl/built-in.a
+  CC      drivers/acpi/acpica/evgpeinit.o
+  CC      arch/x86/pci/fixup.o
+  AR      drivers/soc/fujitsu/built-in.a
+  AR      drivers/soc/hisilicon/built-in.a
+  AR      drivers/soc/imx/built-in.a
+  AR      drivers/soc/ixp4xx/built-in.a
+  AR      drivers/soc/loongson/built-in.a
+  AR      drivers/soc/mediatek/built-in.a
+  AR      drivers/soc/microchip/built-in.a
+  AR      drivers/soc/nuvoton/built-in.a
+  AR      drivers/soc/pxa/built-in.a
+  AR      drivers/soc/amlogic/built-in.a
+  AR      drivers/soc/qcom/built-in.a
+  AR      drivers/soc/renesas/built-in.a
+  AR      drivers/soc/rockchip/built-in.a
+  AR      drivers/soc/sophgo/built-in.a
+  AR      drivers/soc/sunxi/built-in.a
+  AR      drivers/soc/ti/built-in.a
+  AR      drivers/soc/versatile/built-in.a
+  AR      drivers/soc/vt8500/built-in.a
+  AR      drivers/soc/xilinx/built-in.a
+  AR      drivers/soc/built-in.a
+  CC      drivers/virtio/virtio.o
+  CC      drivers/acpi/acpica/evgpeutil.o
+  CC      drivers/acpi/acpica/evglock.o
+  CC      arch/x86/pci/acpi.o
+  CC      drivers/virtio/virtio_ring.o
+  CC      drivers/acpi/acpica/evhandler.o
+  CC      arch/x86/pci/legacy.o
+  CC      drivers/acpi/acpica/evmisc.o
+  CC      drivers/acpi/acpica/evregion.o
+  CC      arch/x86/pci/irq.o
+  CC      drivers/virtio/virtio_anchor.o
+  CC      drivers/acpi/acpica/evrgnini.o
+  CC      drivers/acpi/acpica/evsci.o
+  CC      drivers/virtio/virtio_pci_modern_dev.o
+  CC      arch/x86/pci/common.o
+  CC      drivers/acpi/acpica/evxface.o
+  CC      drivers/virtio/virtio_pci_legacy_dev.o
+  CC      drivers/acpi/acpica/evxfevnt.o
+  CC      arch/x86/pci/early.o
+  CC      drivers/acpi/acpica/evxfgpe.o
+  CC      drivers/virtio/virtio_pci_modern.o
+  CC      arch/x86/pci/bus_numa.o
+  CC      drivers/acpi/acpica/evxfregn.o
+  CC      net/core/sock_diag.o
+  CC      arch/x86/pci/amd_bus.o
+  CC      drivers/acpi/acpica/exconcat.o
+  CC      drivers/virtio/virtio_pci_common.o
+  CC      drivers/acpi/acpica/exconfig.o
+  AR      arch/x86/pci/built-in.a
+  CC      drivers/virtio/virtio_pci_legacy.o
+  CC      net/core/dev_ioctl.o
+  CC      drivers/acpi/acpica/exconvrt.o
+  CC      drivers/tty/tty_io.o
+  CC      drivers/acpi/acpica/excreate.o
+  CC      drivers/virtio/virtio_pci_admin_legacy_io.o
+  CC      drivers/acpi/acpica/exdebug.o
+  AR      drivers/virtio/built-in.a
+  CC      drivers/tty/n_tty.o
+  CC      net/core/tso.o
+  CC      drivers/acpi/acpica/exdump.o
+  CC      drivers/acpi/dptf/int340x_thermal.o
+  CC      drivers/acpi/acpica/exfield.o
+  AR      drivers/acpi/dptf/built-in.a
+  CC      drivers/acpi/x86/apple.o
+  CC      drivers/acpi/acpica/exfldio.o
+  CC      net/core/sock_reuseport.o
+  CC      drivers/tty/tty_ioctl.o
+  CC      drivers/acpi/acpica/exmisc.o
+  CC      drivers/acpi/x86/cmos_rtc.o
+  CC      drivers/acpi/acpica/exmutex.o
+  CC      drivers/tty/tty_ldisc.o
+  CC      net/core/fib_notifier.o
+  CC      drivers/acpi/x86/lpss.o
+  CC      drivers/acpi/acpica/exnames.o
+  CC      drivers/tty/tty_buffer.o
+  CC      drivers/acpi/acpica/exoparg1.o
+  CC      drivers/acpi/x86/s2idle.o
+  CC      net/core/xdp.o
+  CC      drivers/acpi/acpica/exoparg2.o
+  CC      drivers/tty/tty_port.o
+  CC      drivers/acpi/x86/utils.o
+  CC      drivers/acpi/acpica/exoparg3.o
+  CC      drivers/acpi/acpica/exoparg6.o
+  CC      drivers/tty/tty_mutex.o
+  CC      drivers/acpi/x86/blacklist.o
+  CC      net/core/flow_offload.o
+  CC      drivers/acpi/acpica/exprep.o
+  CC      drivers/tty/tty_ldsem.o
+  AR      drivers/acpi/x86/built-in.a
+  CC      drivers/char/mem.o
+  CC      drivers/acpi/acpica/exregion.o
+  CC      drivers/tty/tty_baudrate.o
+  CC      drivers/acpi/acpica/exresnte.o
+  CC      net/core/gro.o
+  CC      drivers/char/random.o
+  CC      drivers/acpi/acpica/exresolv.o
+  CC      drivers/tty/tty_jobctrl.o
+  CC      drivers/acpi/acpica/exresop.o
+  CC      drivers/tty/n_null.o
+  CC      drivers/acpi/acpica/exserial.o
+  CC      drivers/char/misc.o
+  CC      net/core/netdev-genl.o
+  AR      drivers/tty/vt/built-in.a
+  CC      drivers/tty/serial/serial_core.o
+  CC      drivers/acpi/acpica/exstore.o
+  AR      drivers/char/agp/built-in.a
+  AR      drivers/char/built-in.a
+  CC      drivers/tty/serial/serial_base_bus.o
+  CC      drivers/acpi/acpica/exstoren.o
+  CC      drivers/acpi/acpica/exstorob.o
+  CC      net/sched/sch_generic.o
+  CC      drivers/acpi/acpica/exsystem.o
+  CC      net/core/netdev-genl-gen.o
+  CC      drivers/acpi/acpica/extrace.o
+  CC      drivers/tty/serial/serial_ctrl.o
+  CC      drivers/acpi/acpica/exutils.o
+  CC      net/core/gso.o
+  CC      drivers/tty/serial/serial_port.o
+  CC      drivers/acpi/acpica/hwacpi.o
+  CC      net/sched/sch_mq.o
+  CC      drivers/tty/serial/earlycon.o
+  CC      drivers/acpi/acpica/hwesleep.o
+  CC      net/core/net-sysfs.o
+  CC      drivers/acpi/acpica/hwgpe.o
+  CC      drivers/tty/serial/8250/8250_core.o
+  CC      drivers/acpi/acpica/hwregs.o
+  CC      net/sched/sch_frag.o
+  CC      net/core/hotdata.o
+  CC      drivers/acpi/acpica/hwsleep.o
+  CC      drivers/tty/serial/8250/8250_platform.o
+  CC      drivers/acpi/acpica/hwvalid.o
+  CC      net/core/netdev_rx_queue.o
+  AR      net/sched/built-in.a
+  CC      drivers/acpi/acpica/hwxface.o
+  CC      net/netlink/af_netlink.o
+  CC      drivers/tty/serial/8250/8250_pnp.o
+  CC      drivers/acpi/acpica/hwxfsleep.o
+  CC      drivers/acpi/acpica/hwpci.o
+  CC      drivers/tty/serial/8250/8250_port.o
+  CC      net/core/netdev_queues.o
+  CC      drivers/acpi/acpica/nsaccess.o
+  CC      net/core/failover.o
+  CC      drivers/acpi/acpica/nsalloc.o
+  CC      net/netlink/genetlink.o
+  CC      drivers/acpi/acpica/nsarguments.o
+  CC      drivers/tty/serial/8250/8250_pcilib.o
+  CC      drivers/acpi/acpica/nsconvert.o
+  AR      net/core/built-in.a
+  AR      net/bpf/built-in.a
+  CC      net/ethtool/ioctl.o
+  CC      drivers/acpi/acpica/nsdump.o
+  CC      drivers/tty/serial/8250/8250_early.o
+  CC      drivers/acpi/acpica/nseval.o
+  CC      drivers/tty/serial/8250/8250_exar.o
+  CC      net/netlink/policy.o
+  CC      drivers/acpi/acpica/nsinit.o
+  CC      drivers/acpi/acpica/nsload.o
+  AR      net/netlink/built-in.a
+  CC      drivers/tty/serial/8250/8250_pericom.o
+  CC      net/ethtool/common.o
+  CC      drivers/acpi/acpica/nsnames.o
+  CC      net/ethtool/netlink.o
+  CC      drivers/acpi/acpica/nsobject.o
+  AR      drivers/tty/serial/8250/built-in.a
+  AR      drivers/tty/serial/built-in.a
+  AR      drivers/tty/ipwireless/built-in.a
+  AR      drivers/tty/built-in.a
+  AR      drivers/iommu/arm/arm-smmu/built-in.a
+  AR      drivers/iommu/arm/arm-smmu-v3/built-in.a
+  AR      drivers/iommu/arm/built-in.a
+  AR      drivers/iommu/iommufd/built-in.a
+  AR      drivers/iommu/built-in.a
+  CC      net/ethtool/bitset.o
+  CC      drivers/acpi/acpica/nsparse.o
+  AR      drivers/gpu/host1x/built-in.a
+  CC      drivers/acpi/acpica/nspredef.o
+  CC      drivers/base/component.o
+  AR      drivers/gpu/drm/tests/built-in.a
+  AR      drivers/gpu/drm/arm/built-in.a
+  AR      drivers/gpu/drm/clients/built-in.a
+  CC      drivers/acpi/acpica/nsprepkg.o
+  AR      drivers/gpu/drm/display/built-in.a
+  AR      drivers/gpu/drm/renesas/rcar-du/built-in.a
+  AR      drivers/gpu/drm/renesas/rz-du/built-in.a
+  AR      drivers/gpu/drm/renesas/built-in.a
+  AR      drivers/gpu/drm/omapdrm/built-in.a
+  AR      drivers/gpu/drm/tilcdc/built-in.a
+  AR      drivers/gpu/drm/imx/built-in.a
+  AR      drivers/gpu/drm/panel/built-in.a
+  AR      drivers/gpu/drm/bridge/analogix/built-in.a
+  AR      drivers/gpu/drm/bridge/cadence/built-in.a
+  AR      drivers/gpu/drm/bridge/imx/built-in.a
+  AR      drivers/gpu/drm/bridge/synopsys/built-in.a
+  AR      drivers/gpu/drm/bridge/built-in.a
+  AR      drivers/gpu/drm/hisilicon/built-in.a
+  CC      net/ethtool/strset.o
+  AR      drivers/gpu/drm/mxsfb/built-in.a
+  AR      drivers/gpu/drm/sysfb/built-in.a
+  AR      drivers/gpu/drm/tiny/built-in.a
+  CC      drivers/acpi/acpica/nsrepair.o
+  AR      drivers/gpu/drm/xlnx/built-in.a
+  AR      drivers/gpu/drm/gud/built-in.a
+  AR      drivers/gpu/drm/sitronix/built-in.a
+  AR      drivers/gpu/drm/solomon/built-in.a
+  AR      drivers/gpu/drm/built-in.a
+  AR      drivers/gpu/vga/built-in.a
+  CC      drivers/base/core.o
+  AR      drivers/gpu/tests/built-in.a
+  AR      drivers/gpu/built-in.a
+  AR      drivers/block/built-in.a
+  CC      drivers/misc/eeprom/eeprom_93cx6.o
+  CC      drivers/acpi/acpica/nsrepair2.o
+  AR      drivers/misc/eeprom/built-in.a
+  AR      drivers/misc/cb710/built-in.a
+  AR      drivers/misc/lis3lv02d/built-in.a
+  CC      drivers/misc/mei/init.o
+  CC      drivers/acpi/acpica/nssearch.o
+  CC      net/ethtool/linkinfo.o
+  CC      drivers/acpi/acpica/nsutils.o
+  CC      drivers/misc/mei/hbm.o
+  CC      drivers/acpi/acpica/nswalk.o
+  CC      net/ethtool/linkmodes.o
+  CC      drivers/base/bus.o
+  CC      drivers/acpi/acpica/nsxfeval.o
+  CC      drivers/misc/mei/interrupt.o
+  CC      drivers/acpi/acpica/nsxfname.o
+  CC      drivers/base/dd.o
+  CC      net/ethtool/rss.o
+  CC      drivers/misc/mei/client.o
+  CC      drivers/acpi/acpica/nsxfobj.o
+  CC      drivers/acpi/acpica/psargs.o
+  CC      drivers/base/syscore.o
+  CC      drivers/acpi/acpica/psloop.o
+  CC      net/ethtool/linkstate.o
+  CC      drivers/misc/mei/main.o
+  CC      drivers/base/driver.o
+  CC      drivers/acpi/acpica/psobject.o
+  CC      drivers/base/class.o
+  CC      drivers/acpi/acpica/psopcode.o
+  CC      net/ethtool/debug.o
+  CC      drivers/misc/mei/dma-ring.o
+  CC      drivers/acpi/acpica/psopinfo.o
+  CC      drivers/base/platform.o
+  CC      drivers/acpi/acpica/psparse.o
+  CC      drivers/misc/mei/bus.o
+  CC      net/ethtool/wol.o
+  CC      drivers/acpi/acpica/psscope.o
+  CC      drivers/base/cpu.o
+  CC      drivers/acpi/acpica/pstree.o
+  CC      drivers/misc/mei/bus-fixup.o
+  CC      drivers/acpi/acpica/psutils.o
+  CC      net/ethtool/features.o
+  CC      drivers/acpi/acpica/pswalk.o
+  CC      drivers/misc/mei/pci-me.o
+  CC      drivers/base/firmware.o
+  CC      drivers/acpi/acpica/psxface.o
+  CC      drivers/base/init.o
+  CC      net/ethtool/privflags.o
+  CC      drivers/acpi/acpica/rsaddr.o
+  CC      drivers/misc/mei/hw-me.o
+  CC      drivers/acpi/acpica/rscalc.o
+  CC      drivers/base/map.o
+  CC      drivers/acpi/acpica/rscreate.o
+  CC      net/ethtool/rings.o
+  CC      drivers/base/devres.o
+  AR      drivers/misc/mei/built-in.a
+  AR      drivers/misc/cardreader/built-in.a
+  AR      drivers/misc/keba/built-in.a
+  AR      drivers/misc/amd-sbi/built-in.a
+  AR      drivers/misc/built-in.a
+  CC      net/ipv4/route.o
+  CC      drivers/acpi/acpica/rsdumpinfo.o
+  CC      drivers/base/attribute_container.o
+  CC      drivers/acpi/acpica/rsinfo.o
+  CC      net/ethtool/channels.o
+  CC      drivers/acpi/acpica/rsio.o
+  CC      drivers/base/transport_class.o
+  CC      drivers/acpi/acpica/rsirq.o
+  CC      drivers/base/topology.o
+  CC      drivers/acpi/acpica/rslist.o
+  CC      net/ethtool/coalesce.o
+  CC      drivers/acpi/acpica/rsmemory.o
+  CC      drivers/base/container.o
+  CC      net/ipv4/inetpeer.o
+  CC      drivers/acpi/acpica/rsmisc.o
+  CC      drivers/base/property.o
+  CC      drivers/acpi/acpica/rsserial.o
+  CC      net/ethtool/pause.o
+  CC      drivers/acpi/acpica/rsutils.o
+  CC      net/ipv4/protocol.o
+  CC      drivers/base/cacheinfo.o
+  CC      drivers/acpi/acpica/rsxface.o
+  CC      drivers/acpi/acpica/tbdata.o
+  CC      net/ipv4/ip_input.o
+  CC      drivers/base/swnode.o
+  CC      net/ethtool/eee.o
+  CC      drivers/acpi/acpica/tbfadt.o
+  CC      drivers/acpi/acpica/tbfind.o
+  CC      drivers/base/faux.o
+  CC      drivers/acpi/acpica/tbinstal.o
+  CC      net/ipv4/ip_fragment.o
+  AR      drivers/base/power/built-in.a
+  CC      drivers/base/firmware_loader/builtin/main.o
+  CC      net/ethtool/tsinfo.o
+  CC      drivers/acpi/acpica/tbprint.o
+  AR      drivers/base/firmware_loader/builtin/built-in.a
+  AR      drivers/base/firmware_loader/built-in.a
+  CC      drivers/base/physical_location.o
+  CC      drivers/acpi/acpica/tbutils.o
+  AR      drivers/base/test/built-in.a
+  AR      drivers/base/built-in.a
+  CC      drivers/acpi/acpica/tbxface.o
+  CC      net/ipv4/ip_forward.o
+  CC      drivers/acpi/acpica/tbxfload.o
+  CC      net/ethtool/cabletest.o
+  CC      drivers/acpi/acpica/tbxfroot.o
+  CC      net/ipv4/ip_options.o
+  CC      drivers/acpi/acpica/utaddress.o
+  CC      net/ipv4/ip_output.o
+  CC      net/ethtool/tunnels.o
+  CC      drivers/acpi/acpica/utalloc.o
+  CC      drivers/acpi/acpica/utascii.o
+  AR      drivers/mfd/built-in.a
+  AR      drivers/nfc/built-in.a
+  AR      drivers/dax/hmem/built-in.a
+  AR      drivers/dax/built-in.a
+  CC      net/ethtool/fec.o
+  CC      net/ethtool/eeprom.o
+  CC      drivers/acpi/acpica/utbuffer.o
+  CC      drivers/acpi/acpica/utcksum.o
+  CC      net/ethtool/stats.o
+  CC      net/ipv4/ip_sockglue.o
+  CC      drivers/acpi/acpica/utcopy.o
+  CC      drivers/acpi/acpica/utexcep.o
+  CC      net/ipv4/inet_hashtables.o
+  CC      drivers/acpi/acpica/utdebug.o
+  CC      net/ethtool/phc_vclocks.o
+  CC      drivers/acpi/acpica/utdecode.o
+  CC      drivers/acpi/acpica/utdelete.o
+  CC      drivers/acpi/acpica/uterror.o
+  CC      net/ethtool/mm.o
+  AR      drivers/cxl/core/built-in.a
+  AR      drivers/cxl/built-in.a
+  CC      drivers/acpi/acpica/uteval.o
+  CC      net/ethtool/module.o
+  CC      net/ipv4/inet_timewait_sock.o
+  CC      drivers/acpi/acpica/utglobal.o
+  CC      drivers/acpi/acpica/uthex.o
+  CC      net/ipv4/inet_connection_sock.o
+  CC      drivers/acpi/acpica/utids.o
+  CC      net/ethtool/cmis_fw_update.o
+  CC      net/ipv6/addrconf_core.o
+  CC      drivers/acpi/acpica/utinit.o
+  CC      drivers/acpi/acpica/utlock.o
+  CC      net/ethtool/cmis_cdb.o
+  CC      drivers/acpi/acpica/utmath.o
+  CC      net/ipv6/exthdrs_core.o
+  CC      net/ipv4/tcp.o
+  CC      drivers/acpi/acpica/utmisc.o
+  CC      drivers/acpi/acpica/utmutex.o
+  CC      net/ethtool/pse-pd.o
+  CC      net/ipv6/ip6_checksum.o
+  CC      drivers/acpi/acpica/utnonansi.o
+  CC      drivers/acpi/acpica/utobject.o
+  CC      net/ethtool/plca.o
+  CC      drivers/acpi/acpica/utosi.o
+  CC      net/ipv6/ip6_icmp.o
+  CC      drivers/acpi/acpica/utownerid.o
+  CC      drivers/acpi/acpica/utpredef.o
+  CC      net/ethtool/phy.o
+  CC      drivers/acpi/acpica/utresdecode.o
+  CC      net/ipv6/output_core.o
+  CC      net/ipv4/tcp_input.o
+  CC      drivers/acpi/acpica/utresrc.o
+  CC      net/ethtool/tsconfig.o
+  CC      drivers/acpi/acpica/utstate.o
+  CC      net/ipv6/protocol.o
+  CC      drivers/acpi/acpica/utstring.o
+  CC      drivers/acpi/acpica/utstrsuppt.o
+  AR      net/ethtool/built-in.a
+  CC      net/ipv6/ip6_offload.o
+  CC      net/ipv4/tcp_output.o
+  CC      drivers/acpi/acpica/utstrtoul64.o
+  CC      drivers/acpi/acpica/utxface.o
+  CC      drivers/acpi/acpica/utxfinit.o
+  CC      net/ipv6/tcpv6_offload.o
+  CC      drivers/acpi/acpica/utxferror.o
+  CC      drivers/acpi/acpica/utxfmutex.o
+  AR      drivers/acpi/acpica/built-in.a
+  AR      net/dsa/built-in.a
+  AR      drivers/acpi/built-in.a
+  CC      net/ipv4/tcp_timer.o
+  AR      drivers/macintosh/built-in.a
+  AR      drivers/scsi/built-in.a
+  AR      drivers/nvme/common/built-in.a
+  CC      net/ipv6/exthdrs_offload.o
+  AR      drivers/nvme/host/built-in.a
+  AR      drivers/nvme/target/built-in.a
+  AR      drivers/nvme/built-in.a
+  CC      drivers/net/loopback.o
+  AR      drivers/firewire/built-in.a
+  AR      drivers/cdrom/built-in.a
+  AR      drivers/auxdisplay/built-in.a
+  AR      drivers/usb/built-in.a
+  CC      drivers/rtc/lib.o
+  AR      net/ipv6/built-in.a
+  CC      net/ipv4/tcp_ipv4.o
+  CC      drivers/rtc/rtc-mc146818-lib.o
+  AR      drivers/net/phy/mediatek/built-in.a
+  AR      drivers/net/phy/qcom/built-in.a
+  AR      drivers/net/phy/built-in.a
+  AR      drivers/net/pse-pd/built-in.a
+  AR      drivers/net/mdio/built-in.a
+  AR      drivers/net/pcs/built-in.a
+  CC      drivers/net/virtio_net.o
+  AR      drivers/net/ethernet/3com/built-in.a
+  AR      drivers/net/ethernet/8390/built-in.a
+  AR      drivers/net/ethernet/adaptec/built-in.a
+  AR      drivers/net/ethernet/agere/built-in.a
+  AR      drivers/net/ethernet/alacritech/built-in.a
+  AR      drivers/net/ethernet/alteon/built-in.a
+  AR      drivers/net/ethernet/amazon/built-in.a
+  AR      drivers/net/ethernet/amd/built-in.a
+  AR      drivers/net/ethernet/aquantia/built-in.a
+  AR      drivers/net/ethernet/arc/built-in.a
+  AR      drivers/net/ethernet/asix/built-in.a
+  AR      drivers/rtc/built-in.a
+  AR      drivers/net/ethernet/atheros/built-in.a
+  AR      drivers/net/ethernet/cadence/built-in.a
+  AR      drivers/i2c/algos/built-in.a
+  AR      drivers/net/ethernet/broadcom/built-in.a
+  AR      drivers/i2c/busses/built-in.a
+  AR      drivers/net/ethernet/brocade/built-in.a
+  AR      drivers/i2c/muxes/built-in.a
+  AR      drivers/i2c/built-in.a
+  AR      drivers/net/ethernet/cavium/common/built-in.a
+  AR      drivers/net/ethernet/chelsio/built-in.a
+  AR      drivers/net/ethernet/cavium/thunder/built-in.a
+  AR      drivers/net/ethernet/cavium/liquidio/built-in.a
+  AR      drivers/net/ethernet/cisco/built-in.a
+  AR      drivers/net/ethernet/cortina/built-in.a
+  AR      drivers/net/ethernet/cavium/octeon/built-in.a
+  AR      drivers/net/ethernet/cavium/built-in.a
+  AR      net/wireless/tests/built-in.a
+  AR      drivers/net/ethernet/dec/built-in.a
+  AR      net/wireless/built-in.a
+  AR      drivers/net/ethernet/dlink/built-in.a
+  AR      drivers/net/wireless/admtek/built-in.a
+  AR      drivers/net/ethernet/emulex/built-in.a
+  AR      drivers/net/wireless/ath/built-in.a
+  AR      drivers/net/ethernet/engleder/built-in.a
+  AR      drivers/net/ethernet/ezchip/built-in.a
+  AR      drivers/net/wireless/atmel/built-in.a
+  AR      drivers/net/wireless/broadcom/built-in.a
+  AR      drivers/net/ethernet/fungible/built-in.a
+  AR      drivers/net/ethernet/google/built-in.a
+  AR      drivers/net/wireless/intel/built-in.a
+  AR      drivers/net/ethernet/hisilicon/built-in.a
+  AR      drivers/net/ethernet/huawei/built-in.a
+  AR      drivers/net/wireless/intersil/built-in.a
+  AR      drivers/net/ethernet/intel/libie/built-in.a
+  AR      drivers/net/wireless/marvell/built-in.a
+  AR      drivers/net/ethernet/intel/built-in.a
+  AR      drivers/net/wireless/mediatek/built-in.a
+  AR      drivers/net/ethernet/i825xx/built-in.a
+  AR      drivers/net/wireless/microchip/built-in.a
+  AR      drivers/net/ethernet/microsoft/built-in.a
+  AR      drivers/net/wireless/purelifi/built-in.a
+  AR      drivers/net/ethernet/litex/built-in.a
+  AR      drivers/net/wireless/quantenna/built-in.a
+  AR      drivers/net/ethernet/marvell/octeon_ep/built-in.a
+  AR      drivers/net/wireless/ralink/built-in.a
+  AR      drivers/net/ethernet/marvell/octeon_ep_vf/built-in.a
+  AR      drivers/net/wireless/realtek/built-in.a
+  AR      drivers/net/wireless/rsi/built-in.a
+  AR      drivers/net/ethernet/marvell/octeontx2/built-in.a
+  AR      drivers/net/ethernet/marvell/prestera/built-in.a
+  AR      drivers/net/wireless/silabs/built-in.a
+  AR      drivers/net/ethernet/marvell/built-in.a
+  AR      drivers/net/wireless/st/built-in.a
+  AR      drivers/net/ethernet/mellanox/built-in.a
+  AR      drivers/net/wireless/ti/built-in.a
+  AR      drivers/net/ethernet/meta/built-in.a
+  AR      drivers/net/wireless/zydas/built-in.a
+  AR      drivers/net/ethernet/micrel/built-in.a
+  AR      drivers/net/wireless/virtual/built-in.a
+  AR      drivers/net/wireless/built-in.a
+  AR      drivers/net/ethernet/microchip/built-in.a
+  CC      drivers/net/net_failover.o
+  AR      drivers/net/ethernet/mscc/built-in.a
+  AR      drivers/net/ethernet/myricom/built-in.a
+  AR      drivers/net/ethernet/natsemi/built-in.a
+  AR      drivers/net/ethernet/neterion/built-in.a
+  AR      drivers/net/ethernet/netronome/built-in.a
+  CC      net/ipv4/tcp_minisocks.o
+  AR      drivers/net/ethernet/ni/built-in.a
+  AR      drivers/net/ethernet/nvidia/built-in.a
+  AR      drivers/net/ethernet/oki-semi/built-in.a
+  AR      drivers/net/ethernet/packetengines/built-in.a
+  AR      drivers/net/ethernet/qlogic/built-in.a
+  AR      drivers/net/ethernet/qualcomm/emac/built-in.a
+  AR      drivers/net/ethernet/qualcomm/built-in.a
+  AR      drivers/net/ethernet/realtek/built-in.a
+  AR      drivers/net/ethernet/renesas/built-in.a
+  AR      drivers/net/ethernet/rdc/built-in.a
+  AR      drivers/net/ethernet/rocker/built-in.a
+  AR      drivers/net/ethernet/samsung/built-in.a
+  AR      drivers/net/ethernet/seeq/built-in.a
+  AR      drivers/net/ethernet/silan/built-in.a
+  AR      drivers/net/ethernet/sis/built-in.a
+  AR      drivers/net/ethernet/sfc/built-in.a
+  AR      drivers/net/ethernet/smsc/built-in.a
+  AR      drivers/net/ethernet/socionext/built-in.a
+  AR      drivers/net/ethernet/stmicro/built-in.a
+  AR      drivers/net/ethernet/sun/built-in.a
+  AR      drivers/net/ethernet/tehuti/built-in.a
+  AR      drivers/net/ethernet/ti/built-in.a
+  AR      drivers/net/ethernet/vertexcom/built-in.a
+  AR      drivers/net/ethernet/via/built-in.a
+  AR      drivers/net/ethernet/wangxun/built-in.a
+  AR      drivers/net/ethernet/wiznet/built-in.a
+  AR      drivers/net/ethernet/xilinx/built-in.a
+  AR      drivers/net/ethernet/synopsys/built-in.a
+  AR      drivers/net/ethernet/pensando/built-in.a
+  AR      drivers/net/ethernet/built-in.a
+  AR      drivers/i3c/built-in.a
+  AR      drivers/media/i2c/built-in.a
+  AR      drivers/media/tuners/built-in.a
+  CC      net/ipv4/tcp_cong.o
+  AR      drivers/media/rc/keymaps/built-in.a
+  AR      drivers/media/rc/built-in.a
+  AR      drivers/media/common/b2c2/built-in.a
+  AR      drivers/media/common/saa7146/built-in.a
+  AR      drivers/media/common/siano/built-in.a
+  AR      drivers/media/common/v4l2-tpg/built-in.a
+  AR      drivers/media/common/videobuf2/built-in.a
+  AR      drivers/media/common/built-in.a
+  AR      drivers/media/platform/allegro-dvt/built-in.a
+  AR      drivers/media/platform/amlogic/c3/isp/built-in.a
+  AR      drivers/media/platform/amlogic/c3/mipi-adapter/built-in.a
+  AR      drivers/media/platform/amlogic/c3/mipi-csi2/built-in.a
+  AR      drivers/media/platform/amlogic/c3/built-in.a
+  AR      drivers/media/platform/amlogic/meson-ge2d/built-in.a
+  AR      drivers/media/platform/amlogic/built-in.a
+  AR      drivers/media/platform/amphion/built-in.a
+  AR      drivers/media/platform/aspeed/built-in.a
+  AR      drivers/media/platform/atmel/built-in.a
+  AR      drivers/media/platform/broadcom/built-in.a
+  AR      drivers/media/platform/cadence/built-in.a
+  AR      drivers/ptp/built-in.a
+  AR      drivers/media/platform/chips-media/coda/built-in.a
+  CC      drivers/power/supply/power_supply_core.o
+  AR      drivers/media/platform/chips-media/wave5/built-in.a
+  AR      drivers/media/platform/chips-media/built-in.a
+  AR      drivers/media/platform/imagination/built-in.a
+  AR      drivers/media/platform/intel/built-in.a
+  AR      drivers/media/platform/marvell/built-in.a
+  AR      drivers/media/platform/mediatek/jpeg/built-in.a
+  AR      drivers/media/platform/mediatek/mdp/built-in.a
+  AR      drivers/media/platform/mediatek/vcodec/common/built-in.a
+  AR      drivers/media/platform/mediatek/vcodec/encoder/built-in.a
+  AR      drivers/media/platform/mediatek/vcodec/decoder/built-in.a
+  AR      drivers/media/platform/mediatek/vcodec/built-in.a
+  AR      drivers/media/platform/mediatek/vpu/built-in.a
+  AR      drivers/media/platform/mediatek/mdp3/built-in.a
+  AR      drivers/media/platform/mediatek/built-in.a
+  AR      drivers/media/platform/microchip/built-in.a
+  AR      drivers/media/platform/nuvoton/built-in.a
+  AR      drivers/media/platform/nvidia/tegra-vde/built-in.a
+  AR      drivers/media/platform/nvidia/built-in.a
+  AR      drivers/media/platform/nxp/dw100/built-in.a
+  AR      drivers/media/platform/nxp/imx-jpeg/built-in.a
+  AR      drivers/media/platform/nxp/imx8-isi/built-in.a
+  AR      drivers/media/platform/nxp/built-in.a
+  AR      drivers/media/platform/qcom/camss/built-in.a
+  AR      drivers/net/built-in.a
+  AR      drivers/media/platform/qcom/iris/built-in.a
+  AR      drivers/media/platform/qcom/venus/built-in.a
+  AR      drivers/media/platform/qcom/built-in.a
+  CC      drivers/thermal/thermal_core.o
+  CC      net/ipv4/tcp_metrics.o
+  AR      drivers/media/platform/raspberrypi/pisp_be/built-in.a
+  AR      drivers/media/platform/raspberrypi/rp1-cfe/built-in.a
+  AR      drivers/power/supply/built-in.a
+  AR      drivers/media/platform/raspberrypi/built-in.a
+  AR      drivers/power/built-in.a
+  AR      drivers/media/platform/renesas/rcar-isp/built-in.a
+  AR      drivers/media/platform/renesas/rcar-vin/built-in.a
+  AR      drivers/media/platform/renesas/rzg2l-cru/built-in.a
+  AR      drivers/mmc/built-in.a
+  AR      drivers/ufs/built-in.a
+  AR      drivers/media/platform/renesas/vsp1/built-in.a
+  AR      drivers/media/platform/renesas/built-in.a
+  AR      drivers/firmware/arm_ffa/built-in.a
+  AR      drivers/media/platform/rockchip/rga/built-in.a
+  AR      drivers/firmware/arm_scmi/built-in.a
+  AR      drivers/media/platform/rockchip/rkisp1/built-in.a
+  AR      drivers/firmware/broadcom/built-in.a
+  AR      drivers/media/platform/rockchip/rkvdec/built-in.a
+  AR      drivers/media/platform/rockchip/built-in.a
+  AR      drivers/firmware/cirrus/test/built-in.a
+  AR      drivers/firmware/cirrus/built-in.a
+  AR      drivers/media/platform/samsung/exynos-gsc/built-in.a
+  AR      drivers/firmware/meson/built-in.a
+  AR      drivers/media/platform/samsung/exynos4-is/built-in.a
+  AR      drivers/firmware/microchip/built-in.a
+  AR      drivers/media/platform/samsung/s3c-camif/built-in.a
+  AR      drivers/firmware/efi/built-in.a
+  AR      drivers/media/platform/samsung/s5p-g2d/built-in.a
+  AR      drivers/firmware/imx/built-in.a
+  AR      drivers/firmware/psci/built-in.a
+  AR      drivers/media/platform/samsung/s5p-jpeg/built-in.a
+  AR      drivers/firmware/qcom/built-in.a
+  AR      drivers/media/platform/samsung/s5p-mfc/built-in.a
+  AR      drivers/media/platform/samsung/built-in.a
+  AR      drivers/firmware/samsung/built-in.a
+  AR      drivers/firmware/smccc/built-in.a
+  AR      drivers/media/platform/st/sti/bdisp/built-in.a
+  AR      drivers/firmware/tegra/built-in.a
+  AR      drivers/media/platform/st/sti/c8sectpfe/built-in.a
+  AR      drivers/media/platform/st/sti/delta/built-in.a
+  AR      drivers/firmware/xilinx/built-in.a
+  AR      drivers/firmware/built-in.a
+  AR      drivers/media/platform/st/sti/hva/built-in.a
+  CC      net/ipv4/tcp_fastopen.o
+  AR      drivers/media/platform/st/stm32/built-in.a
+  AR      drivers/media/platform/st/built-in.a
+  AR      drivers/media/platform/sunxi/sun4i-csi/built-in.a
+  AR      drivers/media/platform/sunxi/sun6i-csi/built-in.a
+  AR      drivers/media/platform/sunxi/sun6i-mipi-csi2/built-in.a
+  AR      drivers/media/platform/sunxi/sun8i-a83t-mipi-csi2/built-in.a
+  AR      drivers/media/platform/sunxi/sun8i-di/built-in.a
+  AR      drivers/media/platform/sunxi/sun8i-rotate/built-in.a
+  AR      drivers/media/platform/sunxi/built-in.a
+  AR      drivers/media/platform/synopsys/hdmirx/built-in.a
+  AR      drivers/media/platform/synopsys/built-in.a
+  AR      drivers/media/platform/ti/am437x/built-in.a
+  AR      drivers/media/platform/ti/cal/built-in.a
+  AR      drivers/media/platform/ti/vpe/built-in.a
+  AR      drivers/media/platform/ti/davinci/built-in.a
+  AR      drivers/media/platform/ti/j721e-csi2rx/built-in.a
+  AR      drivers/media/platform/ti/omap/built-in.a
+  AR      drivers/media/platform/ti/omap3isp/built-in.a
+  AR      drivers/media/platform/ti/built-in.a
+  AR      drivers/media/platform/verisilicon/built-in.a
+  AR      drivers/media/platform/via/built-in.a
+  AR      drivers/media/platform/xilinx/built-in.a
+  AR      drivers/media/platform/built-in.a
+  AR      drivers/media/pci/ttpci/built-in.a
+  AR      drivers/media/pci/b2c2/built-in.a
+  AR      drivers/media/pci/pluto2/built-in.a
+  AR      drivers/media/pci/dm1105/built-in.a
+  AR      drivers/media/pci/pt1/built-in.a
+  AR      drivers/media/pci/pt3/built-in.a
+  AR      drivers/media/pci/mantis/built-in.a
+  AR      drivers/media/pci/ngene/built-in.a
+  AR      drivers/media/pci/ddbridge/built-in.a
+  AR      drivers/media/pci/saa7146/built-in.a
+  AR      drivers/media/pci/smipcie/built-in.a
+  AR      drivers/media/pci/netup_unidvb/built-in.a
+  AR      drivers/media/pci/intel/ipu3/built-in.a
+  AR      drivers/media/pci/intel/ivsc/built-in.a
+  AR      drivers/media/pci/intel/built-in.a
+  AR      drivers/media/pci/built-in.a
+  CC      drivers/thermal/thermal_sysfs.o
+  AR      drivers/media/usb/b2c2/built-in.a
+  AR      drivers/media/usb/dvb-usb/built-in.a
+  AR      drivers/media/usb/dvb-usb-v2/built-in.a
+  AR      drivers/media/usb/s2255/built-in.a
+  AR      drivers/media/usb/siano/built-in.a
+  AR      drivers/media/usb/ttusb-budget/built-in.a
+  AR      drivers/media/usb/ttusb-dec/built-in.a
+  AR      drivers/media/usb/built-in.a
+  AR      drivers/media/mmc/siano/built-in.a
+  AR      drivers/media/mmc/built-in.a
+  AR      drivers/media/firewire/built-in.a
+  AR      drivers/media/spi/built-in.a
+  AR      drivers/media/test-drivers/built-in.a
+  AR      drivers/media/built-in.a
+  CC      drivers/clocksource/acpi_pm.o
+  CC      drivers/clocksource/i8253.o
+  CC      net/ipv4/tcp_rate.o
+  CC      drivers/thermal/thermal_trip.o
+  CC      drivers/thermal/thermal_helpers.o
+  AR      drivers/clocksource/built-in.a
+  AR      drivers/platform/x86/amd/built-in.a
+  AR      drivers/platform/x86/lenovo/built-in.a
+  AR      drivers/platform/x86/intel/built-in.a
+  AR      drivers/platform/x86/tuxedo/nb04/built-in.a
+  AR      drivers/platform/x86/tuxedo/built-in.a
+  AR      drivers/platform/x86/built-in.a
+  AR      drivers/platform/built-in.a
+  CC      net/ipv4/tcp_recovery.o
+  CC      net/ipv4/tcp_ulp.o
+  CC      drivers/thermal/thermal_thresholds.o
+  CC      drivers/thermal/thermal_netlink.o
+  CC      drivers/mailbox/mailbox.o
+  CC      net/ipv4/tcp_offload.o
+  CC      drivers/thermal/gov_step_wise.o
+  CC      drivers/mailbox/pcc.o
+  CC      net/ipv4/tcp_plb.o
+  AR      drivers/thermal/broadcom/built-in.a
+  AR      drivers/thermal/renesas/built-in.a
+  AR      drivers/thermal/samsung/built-in.a
+  CC      drivers/thermal/intel/intel_tcc.o
+  AR      drivers/mailbox/built-in.a
+  CC      drivers/thermal/intel/x86_pkg_temp_thermal.o
+  AR      drivers/thermal/st/built-in.a
+  CC      drivers/thermal/intel/therm_throt.o
+  AR      drivers/hwtracing/intel_th/built-in.a
+  CC      net/ipv4/datagram.o
+  AR      drivers/thermal/qcom/built-in.a
+  CC      net/ipv4/raw.o
+  CC      net/ipv4/udp.o
+  AR      drivers/thermal/intel/built-in.a
+  AR      drivers/thermal/tegra/built-in.a
+  AR      drivers/thermal/mediatek/built-in.a
+  AR      drivers/thermal/built-in.a
+  AR      drivers/android/built-in.a
+  AR      drivers/built-in.a
+  CC      net/ipv4/udplite.o
+  CC      net/ipv4/udp_offload.o
+  CC      net/ipv4/arp.o
+  CC      net/ipv4/icmp.o
+  CC      net/ipv4/devinet.o
+  CC      net/ipv4/af_inet.o
+  CC      net/ipv4/igmp.o
+  CC      net/ipv4/fib_frontend.o
+  CC      net/ipv4/fib_semantics.o
+  CC      net/ipv4/fib_trie.o
+  CC      net/ipv4/fib_notifier.o
+  CC      net/ipv4/inet_fragment.o
+  CC      net/ipv4/ping.o
+  CC      net/ipv4/ip_tunnel_core.o
+  CC      net/ipv4/gre_offload.o
+  CC      net/ipv4/metrics.o
+  CC      net/ipv4/netlink.o
+  CC      net/ipv4/nexthop.o
+  CC      net/ipv4/udp_tunnel_stub.o
+  CC      net/ipv4/ipconfig.o
+  CC      net/ipv4/inet_diag.o
+  CC      net/ipv4/tcp_diag.o
+  CC      net/ipv4/tcp_cubic.o
+  AR      net/ipv4/built-in.a
+  AR      net/built-in.a
+  AR      built-in.a
+  AR      vmlinux.a
+  LD      vmlinux.o
+  MODPOST vmlinux.symvers
+  CC      .vmlinux.export.o
+  UPD     include/generated/utsversion.h
+  CC      init/version-timestamp.o
+  LD      vmlinux.unstripped
+  NM      System.map
+  SORTTAB vmlinux.unstripped
+  OBJCOPY vmlinux
+  GEN     modules.builtin.modinfo
+  GEN     modules.builtin
+make[2]: Nothing to be done for 'vmlinux'.
+  CC      arch/x86/boot/a20.o
+  AS      arch/x86/boot/bioscall.o
+  CC      arch/x86/boot/cmdline.o
+  AS      arch/x86/boot/copy.o
+  HOSTCC  arch/x86/boot/mkcpustr
+  CC      arch/x86/boot/cpuflags.o
+  CC      arch/x86/boot/cpucheck.o
+  CC      arch/x86/boot/early_serial_console.o
+  CC      arch/x86/boot/edd.o
+  CC      arch/x86/boot/main.o
+  CC      arch/x86/boot/memory.o
+  CC      arch/x86/boot/pm.o
+  AS      arch/x86/boot/pmjump.o
+  LDS     arch/x86/boot/compressed/vmlinux.lds
+  CC      arch/x86/boot/printf.o
+  AS      arch/x86/boot/compressed/kernel_info.o
+  AS      arch/x86/boot/compressed/head_64.o
+  CC      arch/x86/boot/regs.o
+  VOFFSET arch/x86/boot/compressed/../voffset.h
+  CC      arch/x86/boot/string.o
+  CC      arch/x86/boot/tty.o
+  CC      arch/x86/boot/compressed/string.o
+  CC      arch/x86/boot/compressed/cmdline.o
+  CC      arch/x86/boot/video.o
+  CC      arch/x86/boot/video-mode.o
+  CC      arch/x86/boot/version.o
+  CC      arch/x86/boot/compressed/error.o
+  CC      arch/x86/boot/video-vga.o
+  CC      arch/x86/boot/video-vesa.o
+  OBJCOPY arch/x86/boot/compressed/vmlinux.bin
+  CC      arch/x86/boot/video-bios.o
+  CPUSTR  arch/x86/boot/cpustr.h
+  HOSTCC  arch/x86/boot/compressed/mkpiggy
+  CC      arch/x86/boot/compressed/cpuflags.o
+  CC      arch/x86/boot/compressed/ident_map_64.o
+  CC      arch/x86/boot/compressed/idt_64.o
+  CC      arch/x86/boot/cpu.o
+  AS      arch/x86/boot/compressed/idt_handlers_64.o
+  CC      arch/x86/boot/compressed/pgtable_64.o
+  CC      arch/x86/boot/compressed/acpi.o
+  CC      arch/x86/boot/compressed/misc.o
+  XZKERN  arch/x86/boot/compressed/vmlinux.bin.xz
+  MKPIGGY arch/x86/boot/compressed/piggy.S
+  AS      arch/x86/boot/compressed/piggy.o
+  LD      arch/x86/boot/compressed/vmlinux
+  ZOFFSET arch/x86/boot/zoffset.h
+  OBJCOPY arch/x86/boot/vmlinux.bin
+  AS      arch/x86/boot/header.o
+  LD      arch/x86/boot/setup.elf
+  OBJCOPY arch/x86/boot/setup.bin
+  BUILD   arch/x86/boot/bzImage
+Kernel: arch/x86/boot/bzImage is ready  (#1)
+make[1]: Leaving directory '/workspaces/build/serve/kernel'
+make: Leaving directory '/workspaces/src/linux-serve'
+/workspaces/build/serve/kernel/arch/x86/boot/bzImage 1373184 bytes
+/workspaces/build/serve/kernel/vmlinux 12769280 bytes

@@ -1,0 +1,8 @@
+SUITE_START unit
++ /workspaces/venvs/serve/bin/python serve/prepare_model.py
++ /workspaces/venvs/serve/bin/python tests/numerics.py
++ /workspaces/venvs/serve/bin/python serve/check_host.py
+SUITE_END unit pass 137.0s
+SUITE_START integration
++ bash serve/build.sh
+SUITE_END integration fail 144.9s

@@ -1,0 +1,31 @@
+{
+  "suite": "kernel",
+  "started_utc": "2026-10-31T23:57:18.946596+00:00",
+  "checks": {
+    "modelos-trim-cpu": {
+      "bzImage_bytes": 644096,
+      "bzImage_limit": 708608,
+      "image_sha256": "37605d1ea02afc0a7d6fc512357da0df7a28facad1f9ae593a55e7a05f23e051",
+      "config_sha256": "d80307ffbc3d8a7986f76124cfeab64e1cd390c866c36f73e3003c2ddb84bc04",
+      "vmlinux_bytes": 11002304,
+      "vmlinux_sha256": "b72d948c4a4b98ce4c07c83920f89882a189f5d8fac7818c87820adaeeab53b3",
+      "forbidden_symbols": [],
+      "status": "pass"
+    },
+    "modelos-trim-cpu-rust": {
+      "bzImage_bytes": 644096,
+      "bzImage_limit": 708608,
+      "image_sha256": "7950a7f690879ae6e064c78d18713d332227745cdd985b325e0a30c91a4e041f",
+      "config_sha256": "943d280a8fee0d23295eadb34bde7db4b3b26bac8c53b54409bab5b1cf5335d2",
+      "vmlinux_bytes": 11013600,
+      "vmlinux_sha256": "3442fa2c3e5d94971c1b41fe55272269bc8aad0fc281dbc2cb5163bf192d8fb9",
+      "forbidden_symbols": [],
+      "status": "pass"
+    }
+  },
+  "status": "pass",
+  "seconds": 295.8115961551666,
+  "commit": "226a6b323f9735f555d4ead64fbd7bf8de305cc5",
+  "run": "2026-10-31-235652Z-532171",
+  "evidence": "2026-10-31-235652Z-532171/evidence"
+}

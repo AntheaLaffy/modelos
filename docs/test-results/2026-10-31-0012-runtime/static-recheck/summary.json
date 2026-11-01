@@ -1,0 +1,18 @@
+{
+  "harness_commit": "2839b1dd742e51649613290c8ebbf3500cdf293f",
+  "profiles": {
+    "cpu": {
+      "status": "pass",
+      "build_origin_run": "2026-10-31-235652Z-532171"
+    },
+    "rust": {
+      "status": "pass",
+      "build_origin_run": "2026-10-31-235652Z-532171"
+    },
+    "serve": {
+      "status": "fail",
+      "build_origin_run": "2026-10-31-000518Z-578011",
+      "error": "{'bzImage_bytes': 1373184, 'bzImage_limit': 1510503, 'image_sha256': '38dfc8b88d041551b792dab376add0672304818f6093d890597405f4a670da53', 'config_sha256': '0b69595dc4a03e672398565f60ec3bd90c348e7af0f960ae9f3dc7c9469e750d', 'vmlinux_bytes': 12769280, 'vmlinux_sha256': '802c0c848d5289d387de02d4f6226f5402198209b6f855ae9c166ad1ab6a9c43', 'entry_audit_pass': False, 'entry_audit': {'file': '/workspaces/build/tests/2026-10-31-000518Z-578011/workspaces/build/serve/kernel/vmlinux', 'default_user_gdt': {'4': '0x0', '5': '0x0', '6': '0x0'}, 'remaining_user_entry_symbols': ['do_mmap', 'handle_mm_fault', 'start_thread', 'user_mode_thread'], 'cpu_syscall_return_instructions': [], 'kernel_iret_instructions': 6, 'definition': 'Static final-ELF check, not a runtime transition counter or hardware proof. Kernel IRET remains for IRQ/NMI return.'}, 'size_pass': True}"
+    }
+  }
+}

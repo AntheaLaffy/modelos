@@ -1,0 +1,17 @@
+{
+  "file": "/workspaces/build/tests/2026-10-31-000518Z-578011/workspaces/build/serve/kernel/vmlinux",
+  "default_user_gdt": {
+    "4": "0x0",
+    "5": "0x0",
+    "6": "0x0"
+  },
+  "remaining_user_entry_symbols": [
+    "do_mmap",
+    "handle_mm_fault",
+    "start_thread",
+    "user_mode_thread"
+  ],
+  "cpu_syscall_return_instructions": [],
+  "kernel_iret_instructions": 6,
+  "definition": "Static final-ELF check, not a runtime transition counter or hardware proof. Kernel IRET remains for IRQ/NMI return."
+}

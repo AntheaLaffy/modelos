@@ -1,0 +1,5 @@
+{
+  "static_status": "fail",
+  "error": "['ffffffff8120ece0 T start_thread', 'ffffffff81230d00 T user_mode_thread']",
+  "traceback": "Traceback (most recent call last):\n  File \"/workspaces/repository/tests/run.py\", line 115, in integration_acceptance\n    record = image_checks(Path('/workspaces/build/serve/kernel'), 1510503)  # historical + 10%\n  File \"/workspaces/repository/tests/run.py\", line 47, in image_checks\n    assert not forbidden, forbidden\n           ^^^^^^^^^^^^^\nAssertionError: ['ffffffff8120ece0 T start_thread', 'ffffffff81230d00 T user_mode_thread']\n"
+}

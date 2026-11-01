@@ -1,0 +1,65 @@
+{
+  "overall": "fail",
+  "date": "2026-10-31",
+  "date_timezone": "America/Los_Angeles",
+  "harness_commit": "2839b1dd742e51649613290c8ebbf3500cdf293f",
+  "suites": {
+    "unit": "pass",
+    "kernel": "pass",
+    "integration": "fail"
+  },
+  "integration_runtime": "pass",
+  "integration_static": "fail",
+  "owning_lane": "serve",
+  "remaining_symbols": [
+    "do_mmap",
+    "handle_mm_fault",
+    "start_thread",
+    "user_mode_thread"
+  ],
+  "product_commit": "70efad4c59cf4e745bd00e9904379b4685d9d20b",
+  "model_revision": "c1899de289a04d12100db370d81485cdf75e47ca",
+  "model_sha256": "15f274d4434191168c6f15fa249181aec8691cec378ae066e9e8843a9b171efb",
+  "after_100": {
+    "active": 0,
+    "live": 0,
+    "arena_bytes": 0,
+    "admitted": 110,
+    "released": 110,
+    "peak_active": 5,
+    "userspace_tasks": 0,
+    "worker_steps": [
+      209,
+      220,
+      177,
+      316
+    ]
+  },
+  "final": {
+    "active": 0,
+    "live": 0,
+    "arena_bytes": 0,
+    "admitted": 115,
+    "released": 115,
+    "peak_active": 5,
+    "userspace_tasks": 0,
+    "worker_steps": [
+      294,
+      309,
+      355,
+      405
+    ]
+  },
+  "initial_harness_failure": {
+    "run": "2026-10-31-235652Z-532171",
+    "cause": "nonrecursive bind hid the venv submount",
+    "resolved": "ee16119"
+  },
+  "gpu": "not run by test lane; GPU owner wrappers provided",
+  "evidence": {
+    "unit": "2026-10-31-000518Z-578011/evidence",
+    "kernel": "2026-10-31-235652Z-532171/evidence",
+    "runtime": "2026-10-31-0012-runtime/evidence",
+    "static": "2026-10-31-0012-runtime/static-recheck"
+  }
+}

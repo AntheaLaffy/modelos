@@ -1,0 +1,51 @@
+{
+  "suite": "integration",
+  "started_utc": "2026-11-01T00:10:42.185883+00:00",
+  "status": "fail",
+  "error": "{'static_status': 'fail', 'error': \"['ffffffff8120ece0 T start_thread', 'ffffffff81230d00 T user_mode_thread']\", 'traceback': 'Traceback (most recent call last):\\n  File \"/workspaces/repository/tests/run.py\", line 115, in integration_acceptance\\n    record = image_checks(Path(\\'/workspaces/build/serve/kernel\\'), 1510503)  # historical + 10%\\n  File \"/workspaces/repository/tests/run.py\", line 47, in image_checks\\n    assert not forbidden, forbidden\\n           ^^^^^^^^^^^^^\\nAssertionError: [\\'ffffffff8120ece0 T start_thread\\', \\'ffffffff81230d00 T user_mode_thread\\']\\n', 'acceptance': 'integration-results.json'}",
+  "traceback": "Traceback (most recent call last):\n  File \"/workspaces/repository/tests/run.py\", line 165, in inside\n    result['checks'] = globals()[name]()\n                       ~~~~~~~~~~~~~~~^^\n  File \"/workspaces/repository/tests/run.py\", line 148, in integration_acceptance\n    assert record['static_status'] == 'pass', record\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nAssertionError: {'static_status': 'fail', 'error': \"['ffffffff8120ece0 T start_thread', 'ffffffff81230d00 T user_mode_thread']\", 'traceback': 'Traceback (most recent call last):\\n  File \"/workspaces/repository/tests/run.py\", line 115, in integration_acceptance\\n    record = image_checks(Path(\\'/workspaces/build/serve/kernel\\'), 1510503)  # historical + 10%\\n  File \"/workspaces/repository/tests/run.py\", line 47, in image_checks\\n    assert not forbidden, forbidden\\n           ^^^^^^^^^^^^^\\nAssertionError: [\\'ffffffff8120ece0 T start_thread\\', \\'ffffffff81230d00 T user_mode_thread\\']\\n', 'acceptance': 'integration-results.json'}\n",
+  "triage": "Inspect evidence to distinguish harness, prerequisite and owning-lane product failure.",
+  "seconds": 129.52254343032837,
+  "run": "2026-10-31-0012-runtime",
+  "product_commit": "70efad4c59cf4e745bd00e9904379b4685d9d20b",
+  "harness_commit": "dbd1a5fc2f1ac4c3b260ce459dfc01036f8f1643",
+  "build_origin_run": "2026-10-31-000518Z-578011",
+  "mode": "Follow-up runtime acceptance of the same clean-built image; only test harness updated",
+  "evidence": "2026-10-31-0012-runtime/evidence",
+  "owning_lane": "serve",
+  "static": {
+    "static_status": "fail",
+    "error": "['ffffffff8120ece0 T start_thread', 'ffffffff81230d00 T user_mode_thread']",
+    "traceback": "Traceback (most recent call last):\n  File \"/workspaces/repository/tests/run.py\", line 115, in integration_acceptance\n    record = image_checks(Path('/workspaces/build/serve/kernel'), 1510503)  # historical + 10%\n  File \"/workspaces/repository/tests/run.py\", line 47, in image_checks\n    assert not forbidden, forbidden\n           ^^^^^^^^^^^^^\nAssertionError: ['ffffffff8120ece0 T start_thread', 'ffffffff81230d00 T user_mode_thread']\n"
+  },
+  "runtime_status": "pass",
+  "runtime_acceptance": "evidence/integration-results.json",
+  "static_current_audit": {
+    "bzImage_bytes": 1373184,
+    "bzImage_limit": 1510503,
+    "image_sha256": "38dfc8b88d041551b792dab376add0672304818f6093d890597405f4a670da53",
+    "config_sha256": "0b69595dc4a03e672398565f60ec3bd90c348e7af0f960ae9f3dc7c9469e750d",
+    "vmlinux_bytes": 12769280,
+    "vmlinux_sha256": "802c0c848d5289d387de02d4f6226f5402198209b6f855ae9c166ad1ab6a9c43",
+    "entry_audit_pass": false,
+    "entry_audit": {
+      "file": "/workspaces/build/tests/2026-10-31-000518Z-578011/workspaces/build/serve/kernel/vmlinux",
+      "default_user_gdt": {
+        "4": "0x0",
+        "5": "0x0",
+        "6": "0x0"
+      },
+      "remaining_user_entry_symbols": [
+        "do_mmap",
+        "handle_mm_fault",
+        "start_thread",
+        "user_mode_thread"
+      ],
+      "cpu_syscall_return_instructions": [],
+      "kernel_iret_instructions": 6,
+      "definition": "Static final-ELF check, not a runtime transition counter or hardware proof. Kernel IRET remains for IRQ/NMI return."
+    },
+    "size_pass": true
+  },
+  "static_current_harness_commit": "2839b1dd742e51649613290c8ebbf3500cdf293f"
+}

@@ -1,0 +1,54 @@
+{
+  "run": "2026-10-31-000518Z-578011",
+  "commit": "70efad4c59cf4e745bd00e9904379b4685d9d20b",
+  "suite": "integration",
+  "date_timezone": "America/Los_Angeles",
+  "workspace": "modelos-dev",
+  "hostname": "coder-21b4f7a2-4aca-4772-91b6-de8764c961b4-d7dcfd76f-5dvm6",
+  "source_worktree": " M kernel/boot.sh\n?? docs/test-results/\n",
+  "jobs": "4",
+  "guest_limits": {
+    "MiB": 4096,
+    "vcpus": 4
+  },
+  "sandbox": "/workspaces/build/tests/2026-10-31-000518Z-578011/workspaces",
+  "status": "fail",
+  "linux_pin": {
+    "LINUX_URL": "https://github.com/yunwei37/linux.git",
+    "LINUX_BRANCH": "modelos/v6.18.57",
+    "LINUX_COMMIT": "6595a5c0983133005c51a1b16e4805cde5209bab",
+    "NVIDIA_URL": "https://github.com/yunwei37/open-gpu-kernel-modules.git",
+    "NVIDIA_BRANCH": "modelos/615.78.08",
+    "NVIDIA_COMMIT": "3751c47901dccc668830e38f8970c06788a4e314"
+  },
+  "exit_code": 1,
+  "suites": [
+    {
+      "suite": "unit",
+      "started_utc": "2026-11-01T00:05:39.992668+00:00",
+      "checks": {
+        "fresh_reference_matches_pin": true,
+        "layer_numerics": "numerics.json",
+        "host_greedy": "host-check.json",
+        "domain_lifecycle": "covered by integration on the real kernel; no standalone host domain unit API"
+      },
+      "status": "pass",
+      "seconds": 136.99617719650269,
+      "commit": "70efad4c59cf4e745bd00e9904379b4685d9d20b",
+      "run": "2026-10-31-000518Z-578011",
+      "evidence": "2026-10-31-000518Z-578011/evidence"
+    },
+    {
+      "suite": "integration",
+      "started_utc": "2026-11-01T00:07:56.988959+00:00",
+      "status": "fail",
+      "error": "['ffffffff8120ece0 T start_thread', 'ffffffff81230d00 T user_mode_thread']",
+      "traceback": "Traceback (most recent call last):\n  File \"/workspaces/repository/tests/run.py\", line 154, in inside\n    result['checks'] = globals()[name]()\n                       ~~~~~~~~~~~~~~~^^\n  File \"/workspaces/repository/tests/run.py\", line 109, in integration\n    record = image_checks(Path('/workspaces/build/serve/kernel'), 1510503)  # historical + 10%\n  File \"/workspaces/repository/tests/run.py\", line 47, in image_checks\n    assert not forbidden, forbidden\n           ^^^^^^^^^^^^^\nAssertionError: ['ffffffff8120ece0 T start_thread', 'ffffffff81230d00 T user_mode_thread']\n",
+      "triage": "Inspect evidence to distinguish harness, prerequisite and owning-lane product failure.",
+      "seconds": 144.9294011592865,
+      "commit": "70efad4c59cf4e745bd00e9904379b4685d9d20b",
+      "run": "2026-10-31-000518Z-578011",
+      "evidence": "2026-10-31-000518Z-578011/evidence"
+    }
+  ]
+}
