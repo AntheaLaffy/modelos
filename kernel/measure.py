@@ -23,6 +23,8 @@ families={
  'user_mm':r'^(?:do_mmap|vm_mmap|do_brk|handle_mm_fault|do_user_addr_fault|do_anonymous_page|do_wp_page|wp_page_copy|do_swap_page|copy_page_range|exit_mmap|unmap_vmas|dup_mmap|dup_mm|copy_mm|anon_vma_|folio_add_anon_rmap|page_add_anon_rmap)',
  'user_signal_ptrace':r'^(?:get_signal$|arch_do_signal|setup_rt_frame|do_signal_stop|ptrace_request|arch_ptrace|ptrace_notify|do_notify_parent|do_group_exit)',
  'user_return':r'^(?:swapgs_restore_regs_and_return_to_usermode|irqentry_exit_to_user_mode|exit_to_user_mode|syscall_exit_to_user_mode|exc_debug_user)',
+ 'user_vma_diagnostics':r'^(?:vmaflag_names|dump_vma)(?:[.]|$)',
+ 'vfs_pointer_formatters':r'^(?:file_dentry_name|dentry_name)(?:[.]|$)',
  'vfs':r'^(?:vfs_|filemap_|do_filp_open|path_openat|alloc_empty_file|d_alloc|alloc_inode|do_mkdir|do_mount|do_new_mount|shmem_|mnt_|pidfs_)',
  'module_loader':r'^(?:load_module|do_init_module|finit_module|layout_and_allocate|init_module_from_file)',
  'nvidia_user':r'^(?:nvidia_(?:unlocked_ioctl|ioctl|mmap|open|close|poll|fops)|nv_register_chrdev|nv_caps_|nv_cap_drv_|uvm_fops)',

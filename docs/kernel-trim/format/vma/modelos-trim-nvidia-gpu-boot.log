@@ -1,0 +1,18 @@
+VM_COMMAND qemu-system-x86_64 -machine pc,accel=kvm -m 1024 -smp 4 -nodefaults -display none -serial stdio -monitor none -no-reboot -qmp unix:/workspaces/build/modelos-trim-nvidia-gpu/qmp.sock,server=on,wait=off -kernel /workspaces/build/modelos-trim-nvidia-gpu/arch/x86/boot/bzImage -cpu host -append console=ttyS0,115200 earlyprintk=serial,ttyS0,115200 printk.time=1 panic=-1 keep_bootcon modelos.nv_test=1 modelos.nv_gpu=0
+Hypervisor detected: KVM
+[    1.131085] MODELOS_NVIDIA: built-in RM, no GPU in this VM
+[    1.133041] MODELOS_NVTEST fixture PASS arch=sm_120 code=256 regs=8 param_base=0x380 constant=904
+[    1.134013] MODELOS_NVTEST SKIP no selected GPU index=0 count=0
+[    1.137934] modelos: MODELOS_PRIVILEGE cpl=0 cs=0x10 active_mm_init=1
+[    1.138957] modelos: MODELOS_KTHREAD_EXIT result=37 expected=37
+[    1.147304] modelos: MODELOS_READY workers=4 pid=1 pid1_mm=none uptime_ns=1142605717
+[   11.139740] modelos: MODELOS_BUSY cpu=0 elapsed_s=10 iterations=8266448896 value=6949791012860985345 cpl=0 mm=none
+[   11.140452] modelos: MODELOS_BUSY cpu=1 elapsed_s=10 iterations=8269660160 value=12175119939613163522 cpl=0 mm=none
+[   11.145024] modelos: MODELOS_BUSY cpu=2 elapsed_s=10 iterations=8267956224 value=10009723295279677443 cpl=0 mm=none
+[   11.145806] modelos: MODELOS_BUSY cpu=3 elapsed_s=10 iterations=8219066368 value=11729389092612800516 cpl=0 mm=none
+[   21.139735] modelos: MODELOS_BUSY cpu=0 elapsed_s=20 iterations=16561012736 value=15525611633248501761 cpl=0 mm=none
+[   21.140508] modelos: MODELOS_BUSY cpu=1 elapsed_s=20 iterations=16559177728 value=2537132282141147138 cpl=0 mm=none
+[   21.145058] modelos: MODELOS_BUSY cpu=2 elapsed_s=20 iterations=16553279488 value=12734694528083099651 cpl=0 mm=none
+[   21.145790] modelos: MODELOS_BUSY cpu=3 elapsed_s=20 iterations=16496263168 value=11446841532665757700 cpl=0 mm=none
+VM_QMP_QUIT
+VM_BOOT_WALL_SECONDS=1.761339

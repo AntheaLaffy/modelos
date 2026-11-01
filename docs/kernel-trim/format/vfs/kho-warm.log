@@ -1,0 +1,16 @@
+MODELOS_KHO_RAM_PASS kho_boot=0 phys=0x000000013ba00000 bytes=0x0000000000200000 fnv32=6f9c9dc5
+MODELOS_KHO_EXEC_BEGIN
+MODELOS_KHO_RAM_PASS kho_boot=1 phys=0x000000013ba00000 bytes=0x0000000000200000 fnv32=6f9c9dc5
+modelos: MODELOS_PRIVILEGE cpl=0 cs=0x10 active_mm_init=1
+modelos: MODELOS_KTHREAD_EXIT result=37 expected=37
+modelos: MODELOS_READY workers=4 pid=1 pid1_mm=none uptime_ns=2300732705
+modelos: MODELOS_BUSY cpu=0 elapsed_s=10 iterations=8383692800 value=15112515252423163905 cpl=0 mm=none
+modelos: MODELOS_BUSY cpu=1 elapsed_s=10 iterations=8322482176 value=14327219146578526210 cpl=0 mm=none
+modelos: MODELOS_BUSY cpu=2 elapsed_s=10 iterations=8315207680 value=7020454681413419011 cpl=0 mm=none
+modelos: MODELOS_BUSY cpu=3 elapsed_s=10 iterations=8342798336 value=17740740796650815492 cpl=0 mm=none
+modelos: MODELOS_BUSY cpu=0 elapsed_s=20 iterations=16786325504 value=10357629815374544897 cpl=0 mm=none
+modelos: MODELOS_BUSY cpu=1 elapsed_s=20 iterations=16723607552 value=15984666371074686978 cpl=0 mm=none
+modelos: MODELOS_BUSY cpu=2 elapsed_s=20 iterations=16711221248 value=12147608595697434627 cpl=0 mm=none
+modelos: MODELOS_BUSY cpu=3 elapsed_s=20 iterations=16735535104 value=1407208342982230020 cpl=0 mm=none
+VM_QMP_QUIT
+{"pass": true, "qemu_exit": 0, "checks": [["0", "0x000000013ba00000", "0x0000000000200000", "6f9c9dc5"], ["1", "0x000000013ba00000", "0x0000000000200000", "6f9c9dc5"]], "busy_cpus": [0, 1, 2, 3]}

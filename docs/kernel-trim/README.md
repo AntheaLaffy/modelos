@@ -7,7 +7,67 @@ are kept separate: prior work motivates the method; only VM logs establish a
 working configuration. Linux and driver sources live outside this repository.
 
 
-## Current checkpoint: TCP integration and unused syscall-unit removal
+## Current checkpoint: residual VFS/VMA formatting source cuts
+
+Linux rebuild pin:
+[`eb321a69567c2e157e9da13af4b0cf80de6221fe`](https://github.com/yunwei37/linux/commit/eb321a69567c2e157e9da13af4b0cf80de6221fe).
+NVIDIA remains the tested `194190ef8111df5b95eee594b8750afa2646b03f` pin;
+parallel GPU branch advances are not silently treated as tested here.
+The deletion manifest now exports **13 core patches / 14 with KHO**, both
+cleanly applied to v6.18.57. [Series application](format/series-application.json).
+The [serving apply/rebase recipe](serving-rebase.md) uses this pin and keeps the
+serving owner's application source untouched.
+
+Two independent source cuts exclude the `%pd`/`%pD` file/dentry formatters
+(`0f92600c8`) and `%pGv` user-VMA flag formatting, its descriptor table and
+`dump_vma` (`05ce6d169`). They were retained by generic printk dispatch, with no
+file/dentry or user-VMA consumer in the kernel-only image. Physical-page/GFP
+flag diagnostics remain in all six images. Ordinary Linux formatting remains
+in the producer; no panic/tripwire or new config flag is added.
+[Consumer and normal-build evidence](formatting.md).
+
+| Profile | bzImage bytes | Full ELF bytes | Sized symbols |
+| --- | ---: | ---: | ---: |
+| CPU C | 623616 | 10987176 | 8849 |
+| CPU Rust | 623616 | 10988416 | 8858 |
+| CPU Qwen TCP service | 988160 | 10314808 | 14978 |
+| Built-in RM, no firmware/GPU | 7398400 | 24931168 | 32873 |
+| CPU KHO receiver | 627712 | 10989392 | 8895 |
+| RM KHO receiver, no firmware/GPU | 7398400 | 24933448 | 32918 |
+
+The C image remains **609 KiB**, CPU service **965 KiB**. Relative to the previous
+checkpoint, C's full ELF decreases **1840 bytes**, sized symbols **8882 -> 8849**,
+and active main-source positions **180189 -> 180124**. Bloat-o-meter reports
+454 bytes of sized-symbol reduction for the VFS cut and another 808 for VMA
+formatting/data. These are different measurements; compressed rounding masks
+the C image reduction. No throughput or latency benefit is claimed.
+[Before/after sizes, sections, hashes and source accounting](format/summary.json).
+
+After **each** cut, C/Rust/RM/CPU-KHO/RM-KHO run four busy workers for at least
+20 guest seconds at CPL 0/mm=none, exercise stop/return 37 and exit via QMP.
+The full service repeats 320/320 tokens, four streams plus cancellation,
+100 additional requests and final 115/115 admission/release with zero live
+arenas. Both warm RAM handovers preserve the exact 2-MiB region/hash and pass.
+[VFS-stage evidence](format/vfs/), [VMA-stage evidence](format/vma/).
+The published pin's C image is rebuilt and booted too. Its size, sections,
+config and symbol counts match; build version/timestamp and ELF hash differ,
+so byte identity is not claimed. [Public-pin check](format/public-cpu.json).
+
+KHO now costs **4096 compressed bytes** for CPU and **0 additional compressed
+bytes** for RM at this snapshot. RM KHO still adds **2280 full-ELF bytes and
+45 sized symbols**; the zero compressed delta is a rounding/compression result,
+not a free implementation or removal of restore work. The earlier +4-KiB RM
+result below remains correct for its older pin. No migration/rmap/LRU/CMA or
+userspace loader was added back.
+
+The dedicated `modelos.nv_test=1` hardware store-test remains a serve-lane
+handoff. Latest checked repository evidence still establishes shared L1/RM
+execution, not its separate 1025-launch PASS. Run the bounded NVIDIA-fork
+runner described below in the GPU owner's Workspace; record the exact pins,
+firmware/image hashes and `MODELOS_NVTEST PASS launches=1025 ... cleanup=ok`
+line. This lane used no GPU and left no owned guest running.
+
+## Previous checkpoint: TCP integration and unused syscall-unit removal
 
 This lane's published Linux rebuild snapshot is
 [`a703ee7e56de6ee260e23066a8987b307987a487`](https://github.com/yunwei37/linux/commit/a703ee7e56de6ee260e23066a8987b307987a487).
@@ -333,7 +393,7 @@ SM120 assembler. Preserve active/dirty checkouts rather than resetting them.
 
 ```sh
 git -C "$LINUX" fetch https://github.com/yunwei37/linux.git modelos/v6.18.57
-git -C "$LINUX" checkout a703ee7e56de6ee260e23066a8987b307987a487
+git -C "$LINUX" checkout eb321a69567c2e157e9da13af4b0cf80de6221fe
 git -C "$NV" fetch https://github.com/yunwei37/open-gpu-kernel-modules.git modelos/615.78.08
 git -C "$NV" checkout 194190ef8111df5b95eee594b8750afa2646b03f
 export PTXAS
@@ -403,10 +463,10 @@ The canonical source branches are public and were pushed without force:
 
 | Repository / branch | Validated rebuild snapshot | Upstream base |
 | --- | --- | --- |
-| [yunwei37/linux — modelos/v6.18.57](https://github.com/yunwei37/linux/tree/modelos/v6.18.57) | `a703ee7e56de6ee260e23066a8987b307987a487` | `2ff600d29ee478d0a8d46ef8a58afb5e038fe692` (v6.18.57) |
+| [yunwei37/linux — modelos/v6.18.57](https://github.com/yunwei37/linux/tree/modelos/v6.18.57) | `eb321a69567c2e157e9da13af4b0cf80de6221fe` | `2ff600d29ee478d0a8d46ef8a58afb5e038fe692` (v6.18.57) |
 | [yunwei37/open-gpu-kernel-modules — modelos/615.78.08](https://github.com/yunwei37/open-gpu-kernel-modules/tree/modelos/615.78.08) | `194190ef8111df5b95eee594b8750afa2646b03f` | `1a82fbfda8f321b056eb3568850f9316c5e465c5` (615.78.08) |
 
-The current Linux manifest has eleven ordered source-specialization commits plus optional KHO, public
+The current Linux manifest has thirteen ordered source-specialization commits plus optional KHO, public
 minimal configurations/documentation and a test-entry pointer. The driver
 branch contains the modified kernel OS boundary, seven-method RM bridge,
 self-contained SM120 kernel test and bounded VFIO acceptance runner. Linux history was fetched through v6.18, shared with the public

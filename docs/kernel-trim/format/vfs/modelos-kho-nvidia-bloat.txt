@@ -1,0 +1,6 @@
+add/remove: 0/2 grow/shrink: 0/1 up/down: 0/-454 (-454)
+Function                                     old     new   delta
+pointer                                      933     879     -54
+file_dentry_name                              96       -     -96
+dentry_name                                  304       -    -304
+Total: Before=15335333, After=15334879, chg -0.00%

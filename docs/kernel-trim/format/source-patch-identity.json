@@ -1,0 +1,14 @@
+[
+  {
+    "measured_local_commit": "9098054716da0e8d5574d9491a1c7948c4442d17",
+    "published_source_commit": "0f92600c8f802ed10daf259566f1f6ac0c274137",
+    "stable_patch_id": "e051f9b8e5744a561fad8018c7f73d83d71a3749",
+    "identical_patch": true
+  },
+  {
+    "measured_local_commit": "e06332f889b54417d42a79a111364930edb1e91d",
+    "published_source_commit": "05ce6d169ec6cbbd124c3795912f008e6cdbe7dd",
+    "stable_patch_id": "145cf5f282f44f6a382522ea0575a68602c0ac9f",
+    "identical_patch": true
+  }
+]

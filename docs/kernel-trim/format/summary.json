@@ -1,0 +1,324 @@
+{
+  "linux_pin": "eb321a69567c2e157e9da13af4b0cf80de6221fe",
+  "nvidia_pin": "194190ef8111df5b95eee594b8750afa2646b03f",
+  "stages": {
+    "vfs": {
+      "modelos-trim-cpu": {
+        "before": {
+          "bzImage_bytes": 623616,
+          "vmlinux_bytes": 10989016,
+          "defined_sized_symbols": 8882,
+          "sections": {
+            "text": 3169424,
+            "data": 1372672,
+            "bss": 888832
+          },
+          "sha256": "fb0945bf1ba7f253be63f4e83101b411b0b6c031c1255fb38912c79a476b9d80"
+        },
+        "after": {
+          "bzImage_bytes": 623616,
+          "vmlinux_bytes": 10988952,
+          "defined_sized_symbols": 8880,
+          "sections": {
+            "text": 3168976,
+            "data": 1372672,
+            "bss": 888832
+          },
+          "sha256": "b1010677e6518e0d75f3b8a9c44d400c3de4acc120ef7a9eda3d681a7d268da2"
+        }
+      },
+      "modelos-trim-cpu-rust": {
+        "before": {
+          "bzImage_bytes": 623616,
+          "vmlinux_bytes": 10990256,
+          "defined_sized_symbols": 8891,
+          "sections": {
+            "text": 3170448,
+            "data": 1373380,
+            "bss": 888832
+          },
+          "sha256": "241889af911ccfeb1c9d2c89d3091375ab8b712d7b5193a44d1bf7b085701c0b"
+        },
+        "after": {
+          "bzImage_bytes": 623616,
+          "vmlinux_bytes": 10990192,
+          "defined_sized_symbols": 8889,
+          "sections": {
+            "text": 3170000,
+            "data": 1373380,
+            "bss": 888832
+          },
+          "sha256": "ce2af9f06133df6fadae2732947669611d9c8cdf04414e47f02f968a7922f59e"
+        }
+      },
+      "modelos-trim-nvidia-gpu": {
+        "before": {
+          "bzImage_bytes": 7398400,
+          "vmlinux_bytes": 24933008,
+          "defined_sized_symbols": 32906,
+          "sections": {
+            "text": 6876752,
+            "data": 11316720,
+            "bss": 774144
+          },
+          "sha256": "f7c0b121e05f9dd37c4e29fc1e1553140b63ee97197f1cd842f97b7ff8a7481f"
+        },
+        "after": {
+          "bzImage_bytes": 7398400,
+          "vmlinux_bytes": 24932944,
+          "defined_sized_symbols": 32904,
+          "sections": {
+            "text": 6876272,
+            "data": 11316720,
+            "bss": 774144
+          },
+          "sha256": "34ee6b4807300d8009d140e7aad1de3c08bb2b6297068b9495cec3100cfc0230"
+        }
+      },
+      "modelos-kho-receiver": {
+        "before": {
+          "bzImage_bytes": 627712,
+          "vmlinux_bytes": 10991240,
+          "defined_sized_symbols": 8928,
+          "sections": {
+            "text": 3177331,
+            "data": 1373656,
+            "bss": 884736
+          },
+          "sha256": "e1d3fd99a714742ae98be3aee3e33f47bd9c79aacf024b2a89d38d983d368841"
+        },
+        "after": {
+          "bzImage_bytes": 627712,
+          "vmlinux_bytes": 10991168,
+          "defined_sized_symbols": 8926,
+          "sections": {
+            "text": 3176883,
+            "data": 1373656,
+            "bss": 884736
+          },
+          "sha256": "c23112710009d1d9bdf45d77a06d1ccb43293fadc5d5922d16005ab08b833556"
+        }
+      },
+      "modelos-kho-nvidia": {
+        "before": {
+          "bzImage_bytes": 7402496,
+          "vmlinux_bytes": 24935288,
+          "defined_sized_symbols": 32951,
+          "sections": {
+            "text": 6884627,
+            "data": 11317704,
+            "bss": 770048
+          },
+          "sha256": "496fc4771ee0598945fcc536717aef68a4766b0ccfd12c8de040b4455e969776"
+        },
+        "after": {
+          "bzImage_bytes": 7402496,
+          "vmlinux_bytes": 24935224,
+          "defined_sized_symbols": 32949,
+          "sections": {
+            "text": 6884147,
+            "data": 11317704,
+            "bss": 770048
+          },
+          "sha256": "3805264a57434a25b346d22e99ee8cc7fe96c161f7036fdef37a8417fe386dea"
+        }
+      },
+      "modelos-serve-rebase-probe": {
+        "before": {
+          "bzImage_bytes": 988160,
+          "vmlinux_bytes": 10314912,
+          "defined_sized_symbols": 14981,
+          "sections": {
+            "text": 3866662,
+            "data": 1456460,
+            "bss": 892928
+          },
+          "sha256": "f2c1f1d170d06ce3ba18cf32ff240689832d4191f9fb80653b62240438d588d8"
+        },
+        "after": {
+          "bzImage_bytes": 988160,
+          "vmlinux_bytes": 10314848,
+          "defined_sized_symbols": 14979,
+          "sections": {
+            "text": 3866262,
+            "data": 1456460,
+            "bss": 892928
+          },
+          "sha256": "0b8e0c09bd320a134cc1a2aea4ead833a469c26ae276b31d64be065bc4bcebf0"
+        }
+      },
+      "serve_pass": true,
+      "warm_pass": true
+    },
+    "vma": {
+      "modelos-trim-cpu": {
+        "before": {
+          "bzImage_bytes": 623616,
+          "vmlinux_bytes": 10988952,
+          "defined_sized_symbols": 8880,
+          "sections": {
+            "text": 3168976,
+            "data": 1372672,
+            "bss": 888832
+          },
+          "sha256": "b1010677e6518e0d75f3b8a9c44d400c3de4acc120ef7a9eda3d681a7d268da2"
+        },
+        "after": {
+          "bzImage_bytes": 623616,
+          "vmlinux_bytes": 10987176,
+          "defined_sized_symbols": 8849,
+          "sections": {
+            "text": 3168944,
+            "data": 1371904,
+            "bss": 888832
+          },
+          "sha256": "31090f8f5244a65a65b2dc0e38d6fd256905c1a168b48d813092df641eda50b3"
+        }
+      },
+      "modelos-trim-cpu-rust": {
+        "before": {
+          "bzImage_bytes": 623616,
+          "vmlinux_bytes": 10990192,
+          "defined_sized_symbols": 8889,
+          "sections": {
+            "text": 3170000,
+            "data": 1373380,
+            "bss": 888832
+          },
+          "sha256": "ce2af9f06133df6fadae2732947669611d9c8cdf04414e47f02f968a7922f59e"
+        },
+        "after": {
+          "bzImage_bytes": 623616,
+          "vmlinux_bytes": 10988416,
+          "defined_sized_symbols": 8858,
+          "sections": {
+            "text": 3169968,
+            "data": 1372612,
+            "bss": 888832
+          },
+          "sha256": "1cba85a82d6ef8a4a679cbdaef5931e8ff362439b95f264abfd381b3d2e77e00"
+        }
+      },
+      "modelos-trim-nvidia-gpu": {
+        "before": {
+          "bzImage_bytes": 7398400,
+          "vmlinux_bytes": 24932944,
+          "defined_sized_symbols": 32904,
+          "sections": {
+            "text": 6876272,
+            "data": 11316720,
+            "bss": 774144
+          },
+          "sha256": "34ee6b4807300d8009d140e7aad1de3c08bb2b6297068b9495cec3100cfc0230"
+        },
+        "after": {
+          "bzImage_bytes": 7398400,
+          "vmlinux_bytes": 24931168,
+          "defined_sized_symbols": 32873,
+          "sections": {
+            "text": 6876272,
+            "data": 11315952,
+            "bss": 774144
+          },
+          "sha256": "095093320ee5d0b34254d335c3e930a98087e0147c41a1c4892424932ce09743"
+        }
+      },
+      "modelos-kho-receiver": {
+        "before": {
+          "bzImage_bytes": 627712,
+          "vmlinux_bytes": 10991168,
+          "defined_sized_symbols": 8926,
+          "sections": {
+            "text": 3176883,
+            "data": 1373656,
+            "bss": 884736
+          },
+          "sha256": "c23112710009d1d9bdf45d77a06d1ccb43293fadc5d5922d16005ab08b833556"
+        },
+        "after": {
+          "bzImage_bytes": 627712,
+          "vmlinux_bytes": 10989392,
+          "defined_sized_symbols": 8895,
+          "sections": {
+            "text": 3176851,
+            "data": 1372952,
+            "bss": 884736
+          },
+          "sha256": "5835b49f69a3b1213c00aa44b9d0bc22c5be0a160fff69f9e1a5123c25b84b30"
+        }
+      },
+      "modelos-kho-nvidia": {
+        "before": {
+          "bzImage_bytes": 7402496,
+          "vmlinux_bytes": 24935224,
+          "defined_sized_symbols": 32949,
+          "sections": {
+            "text": 6884147,
+            "data": 11317704,
+            "bss": 770048
+          },
+          "sha256": "3805264a57434a25b346d22e99ee8cc7fe96c161f7036fdef37a8417fe386dea"
+        },
+        "after": {
+          "bzImage_bytes": 7398400,
+          "vmlinux_bytes": 24933448,
+          "defined_sized_symbols": 32918,
+          "sections": {
+            "text": 6884147,
+            "data": 11316936,
+            "bss": 770048
+          },
+          "sha256": "6f42c465f1ab7842bdfeaebd5c9085076018a20ad21aa1bbe0f248e543b44c54"
+        }
+      },
+      "modelos-serve-rebase-probe": {
+        "before": {
+          "bzImage_bytes": 988160,
+          "vmlinux_bytes": 10314848,
+          "defined_sized_symbols": 14979,
+          "sections": {
+            "text": 3866262,
+            "data": 1456460,
+            "bss": 892928
+          },
+          "sha256": "0b8e0c09bd320a134cc1a2aea4ead833a469c26ae276b31d64be065bc4bcebf0"
+        },
+        "after": {
+          "bzImage_bytes": 988160,
+          "vmlinux_bytes": 10314808,
+          "defined_sized_symbols": 14978,
+          "sections": {
+            "text": 3866246,
+            "data": 1455692,
+            "bss": 892928
+          },
+          "sha256": "11806e07dd037600bf9a09d665066a6ca85f613ce92d9d2e3c6e00aaa548342e"
+        }
+      },
+      "serve_pass": true,
+      "warm_pass": true
+    }
+  },
+  "public_CPU_rebuild": {
+    "pass": true,
+    "ELF_hash_identical": false,
+    "sizes_sections_config_symbols_identical": true,
+    "note": "Build version/timestamp changed (#14 22:31:16 -> #15 22:48:22 UTC); record the independent public-pin hash, not byte identity."
+  },
+  "active_cpu_main_source_lines": {
+    "before": 180189,
+    "after": 180124
+  },
+  "current_kho_cost": {
+    "modelos-trim-cpu": {
+      "bzImage_bytes": 4096,
+      "vmlinux_bytes": 2216,
+      "defined_sized_symbols": 46
+    },
+    "modelos-trim-nvidia-gpu": {
+      "bzImage_bytes": 0,
+      "vmlinux_bytes": 2280,
+      "defined_sized_symbols": 45
+    }
+  }
+}

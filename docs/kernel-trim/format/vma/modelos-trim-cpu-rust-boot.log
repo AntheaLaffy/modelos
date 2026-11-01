@@ -1,0 +1,16 @@
+VM_COMMAND qemu-system-x86_64 -machine pc,accel=kvm -m 1024 -smp 4 -nodefaults -display none -serial stdio -monitor none -no-reboot -qmp unix:/workspaces/build/modelos-trim-cpu-rust/qmp.sock,server=on,wait=off -kernel /workspaces/build/modelos-trim-cpu-rust/arch/x86/boot/bzImage -cpu host -append console=ttyS0,115200 earlyprintk=serial,ttyS0,115200 printk.time=1 panic=-1 keep_bootcon modelos.nv_test=1 modelos.nv_gpu=0
+Hypervisor detected: KVM
+[    0.227965] modelos_rust: MODELOS_RUST_ENTRY after_initcalls=1
+[    0.231006] modelos: MODELOS_PRIVILEGE cpl=0 cs=0x10 active_mm_init=1
+[    0.233980] modelos: MODELOS_KTHREAD_EXIT result=37 expected=37
+[    0.246122] modelos: MODELOS_READY workers=4 pid=1 pid1_mm=none uptime_ns=242027850
+[   10.239211] modelos: MODELOS_BUSY cpu=0 elapsed_s=10 iterations=5915475968 value=2340145060367630337 cpl=0 mm=none
+[   10.241165] modelos: MODELOS_BUSY cpu=1 elapsed_s=10 iterations=5926420480 value=4803045954390982658 cpl=0 mm=none
+[   10.242953] modelos: MODELOS_BUSY cpu=2 elapsed_s=10 iterations=5877596160 value=7014586097219076099 cpl=0 mm=none
+[   10.244816] modelos: MODELOS_BUSY cpu=3 elapsed_s=10 iterations=5902893056 value=2095908892479127556 cpl=0 mm=none
+[   20.239258] modelos: MODELOS_BUSY cpu=0 elapsed_s=20 iterations=13232373760 value=17620429996166873089 cpl=0 mm=none
+[   20.241137] modelos: MODELOS_BUSY cpu=1 elapsed_s=20 iterations=13249347584 value=17865098882419720194 cpl=0 mm=none
+[   20.242929] modelos: MODELOS_BUSY cpu=2 elapsed_s=20 iterations=13203668992 value=3131069853033562115 cpl=0 mm=none
+[   20.244773] modelos: MODELOS_BUSY cpu=3 elapsed_s=20 iterations=13214154752 value=4435853488972365828 cpl=0 mm=none
+VM_QMP_QUIT
+VM_BOOT_WALL_SECONDS=0.526539

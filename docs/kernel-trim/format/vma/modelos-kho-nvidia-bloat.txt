@@ -1,0 +1,6 @@
+add/remove: 0/1 grow/shrink: 0/2 up/down: 0/-808 (-808)
+Function                                     old     new   delta
+flags_string                                 477     456     -21
+.str.llvm                                   5115    4856    -259
+vmaflag_names                                528       -    -528
+Total: Before=15334879, After=15334071, chg -0.01%

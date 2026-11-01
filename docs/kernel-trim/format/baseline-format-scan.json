@@ -1,0 +1,57 @@
+{
+  "modelos-trim-cpu": {
+    "elf_sha256": "fb0945bf1ba7f253be63f4e83101b411b0b6c031c1255fb38912c79a476b9d80",
+    "formatter_symbols": [
+      "ffffffff812ccee0 0000000000000130 t dentry_name",
+      "ffffffff812cd110 0000000000000060 t file_dentry_name"
+    ],
+    "printable_NUL_terminated_rodata_format_matches": [],
+    "bzImage_bytes": 623616
+  },
+  "modelos-trim-cpu-rust": {
+    "elf_sha256": "241889af911ccfeb1c9d2c89d3091375ab8b712d7b5193a44d1bf7b085701c0b",
+    "formatter_symbols": [
+      "ffffffff812cd2d0 0000000000000130 t dentry_name",
+      "ffffffff812cd500 0000000000000060 t file_dentry_name"
+    ],
+    "printable_NUL_terminated_rodata_format_matches": [],
+    "bzImage_bytes": 623616
+  },
+  "modelos-trim-nvidia-gpu": {
+    "elf_sha256": "f7c0b121e05f9dd37c4e29fc1e1553140b63ee97197f1cd842f97b7ff8a7481f",
+    "formatter_symbols": [
+      "ffffffff8164aee0 0000000000000130 t dentry_name",
+      "ffffffff8164b110 0000000000000060 t file_dentry_name"
+    ],
+    "printable_NUL_terminated_rodata_format_matches": [],
+    "bzImage_bytes": 7398400
+  },
+  "modelos-serve-rebase-probe": {
+    "elf_sha256": "f2c1f1d170d06ce3ba18cf32ff240689832d4191f9fb80653b62240438d588d8",
+    "formatter_symbols": [
+      "ffffffff81372070 0000000000000111 t dentry_name",
+      "ffffffff81372190 0000000000000053 t file_dentry_name"
+    ],
+    "printable_NUL_terminated_rodata_format_matches": [],
+    "bzImage_bytes": 988160
+  },
+  "modelos-kho-receiver": {
+    "elf_sha256": "e1d3fd99a714742ae98be3aee3e33f47bd9c79aacf024b2a89d38d983d368841",
+    "formatter_symbols": [
+      "ffffffff812cdd60 0000000000000130 t dentry_name",
+      "ffffffff812cdf90 0000000000000060 t file_dentry_name"
+    ],
+    "printable_NUL_terminated_rodata_format_matches": [],
+    "bzImage_bytes": 627712
+  },
+  "modelos-kho-nvidia": {
+    "elf_sha256": "496fc4771ee0598945fcc536717aef68a4766b0ccfd12c8de040b4455e969776",
+    "formatter_symbols": [
+      "ffffffff8164bd40 0000000000000130 t dentry_name",
+      "ffffffff8164bf70 0000000000000060 t file_dentry_name"
+    ],
+    "printable_NUL_terminated_rodata_format_matches": [],
+    "bzImage_bytes": 7402496
+  },
+  "scope": "Negative format-string scan supports the absent VFS consumer; it is not a proof against dynamically synthesized strings. Source dispatch and ELF direct references establish retention."
+}

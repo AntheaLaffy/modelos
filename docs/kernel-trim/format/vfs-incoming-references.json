@@ -1,0 +1,86 @@
+{
+  "modelos-trim-cpu-before.elf": [
+    {
+      "caller": "pointer",
+      "instruction": "ffffffff812cb6ea:\te8 f1 17 00 00       \tcall   ffffffff812ccee0 <dentry_name>"
+    },
+    {
+      "caller": "pointer",
+      "instruction": "ffffffff812cb7db:\te8 30 19 00 00       \tcall   ffffffff812cd110 <file_dentry_name>"
+    },
+    {
+      "caller": "file_dentry_name",
+      "instruction": "ffffffff812cd16b:\te9 70 fd ff ff       \tjmp    ffffffff812ccee0 <dentry_name>"
+    }
+  ],
+  "modelos-trim-cpu-rust-before.elf": [
+    {
+      "caller": "pointer",
+      "instruction": "ffffffff812cbb01:\te8 ca 17 00 00       \tcall   ffffffff812cd2d0 <dentry_name>"
+    },
+    {
+      "caller": "pointer",
+      "instruction": "ffffffff812cbbfe:\te8 fd 18 00 00       \tcall   ffffffff812cd500 <file_dentry_name>"
+    },
+    {
+      "caller": "file_dentry_name",
+      "instruction": "ffffffff812cd55b:\te9 70 fd ff ff       \tjmp    ffffffff812cd2d0 <dentry_name>"
+    }
+  ],
+  "modelos-kho-receiver-before.elf": [
+    {
+      "caller": "pointer",
+      "instruction": "ffffffff812cc56a:\te8 f1 17 00 00       \tcall   ffffffff812cdd60 <dentry_name>"
+    },
+    {
+      "caller": "pointer",
+      "instruction": "ffffffff812cc65b:\te8 30 19 00 00       \tcall   ffffffff812cdf90 <file_dentry_name>"
+    },
+    {
+      "caller": "file_dentry_name",
+      "instruction": "ffffffff812cdfeb:\te9 70 fd ff ff       \tjmp    ffffffff812cdd60 <dentry_name>"
+    }
+  ],
+  "modelos-serve-rebase-probe-before.elf": [
+    {
+      "caller": "file_dentry_name",
+      "instruction": "ffffffff813721d7:\te8 94 fe ff ff       \tcall   ffffffff81372070 <dentry_name>"
+    },
+    {
+      "caller": "pointer",
+      "instruction": "ffffffff81373743:\te9 28 e9 ff ff       \tjmp    ffffffff81372070 <dentry_name>"
+    },
+    {
+      "caller": "pointer",
+      "instruction": "ffffffff81373761:\te9 2a ea ff ff       \tjmp    ffffffff81372190 <file_dentry_name>"
+    }
+  ],
+  "modelos-kho-nvidia-before.elf": [
+    {
+      "caller": "pointer",
+      "instruction": "ffffffff8164a54a:\te8 f1 17 00 00       \tcall   ffffffff8164bd40 <dentry_name>"
+    },
+    {
+      "caller": "pointer",
+      "instruction": "ffffffff8164a63b:\te8 30 19 00 00       \tcall   ffffffff8164bf70 <file_dentry_name>"
+    },
+    {
+      "caller": "file_dentry_name",
+      "instruction": "ffffffff8164bfcb:\te9 70 fd ff ff       \tjmp    ffffffff8164bd40 <dentry_name>"
+    }
+  ],
+  "modelos-trim-nvidia-gpu-before.elf": [
+    {
+      "caller": "pointer",
+      "instruction": "ffffffff816496ea:\te8 f1 17 00 00       \tcall   ffffffff8164aee0 <dentry_name>"
+    },
+    {
+      "caller": "pointer",
+      "instruction": "ffffffff816497db:\te8 30 19 00 00       \tcall   ffffffff8164b110 <file_dentry_name>"
+    },
+    {
+      "caller": "file_dentry_name",
+      "instruction": "ffffffff8164b16b:\te9 70 fd ff ff       \tjmp    ffffffff8164aee0 <dentry_name>"
+    }
+  ]
+}

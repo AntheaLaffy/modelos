@@ -1,0 +1,80 @@
+{
+  "modelos-trim-cpu": {
+    "source_consumer": "lib/vsprintf.c:flags_string, case v -> names = vmaflag_names",
+    "descriptor_definition": "mm/debug.c:vmaflag_names",
+    "descriptor_address": "0xffffffff81428380",
+    "note": "Resolve sign-extended x86 immediates/displacements inside the 528-byte descriptor range; final executable has no source relocations.",
+    "instruction_references": [
+      {
+        "function": "flags_string",
+        "instruction": "ffffffff812cd106:\t48 c7 c1 80 83 42 81 \tmov    $0xffffffff81428380,%rcx",
+        "resolved_address": "0xffffffff81428380"
+      }
+    ]
+  },
+  "modelos-trim-cpu-rust": {
+    "source_consumer": "lib/vsprintf.c:flags_string, case v -> names = vmaflag_names",
+    "descriptor_definition": "mm/debug.c:vmaflag_names",
+    "descriptor_address": "0xffffffff81428640",
+    "note": "Resolve sign-extended x86 immediates/displacements inside the 528-byte descriptor range; final executable has no source relocations.",
+    "instruction_references": [
+      {
+        "function": "flags_string",
+        "instruction": "ffffffff812cd506:\t48 c7 c1 40 86 42 81 \tmov    $0xffffffff81428640,%rcx",
+        "resolved_address": "0xffffffff81428640"
+      }
+    ]
+  },
+  "modelos-trim-nvidia-gpu": {
+    "source_consumer": "lib/vsprintf.c:flags_string, case v -> names = vmaflag_names",
+    "descriptor_definition": "mm/debug.c:vmaflag_names",
+    "descriptor_address": "0xffffffff8218b880",
+    "note": "Resolve sign-extended x86 immediates/displacements inside the 528-byte descriptor range; final executable has no source relocations.",
+    "instruction_references": [
+      {
+        "function": "flags_string",
+        "instruction": "ffffffff8164b106:\t48 c7 c1 80 b8 18 82 \tmov    $0xffffffff8218b880,%rcx",
+        "resolved_address": "0xffffffff8218b880"
+      }
+    ]
+  },
+  "modelos-serve-rebase-probe": {
+    "source_consumer": "lib/vsprintf.c:flags_string, case v -> names = vmaflag_names",
+    "descriptor_definition": "mm/debug.c:vmaflag_names",
+    "descriptor_address": "0xffffffff8142e220",
+    "note": "Resolve sign-extended x86 immediates/displacements inside the 528-byte descriptor range; final executable has no source relocations.",
+    "instruction_references": [
+      {
+        "function": "flags_string",
+        "instruction": "ffffffff81371e1e:\t48 c7 c1 20 e2 42 81 \tmov    $0xffffffff8142e220,%rcx",
+        "resolved_address": "0xffffffff8142e220"
+      }
+    ]
+  },
+  "modelos-kho-receiver": {
+    "source_consumer": "lib/vsprintf.c:flags_string, case v -> names = vmaflag_names",
+    "descriptor_definition": "mm/debug.c:vmaflag_names",
+    "descriptor_address": "0xffffffff814286c0",
+    "note": "Resolve sign-extended x86 immediates/displacements inside the 528-byte descriptor range; final executable has no source relocations.",
+    "instruction_references": [
+      {
+        "function": "flags_string",
+        "instruction": "ffffffff812cdf86:\t48 c7 c1 c0 86 42 81 \tmov    $0xffffffff814286c0,%rcx",
+        "resolved_address": "0xffffffff814286c0"
+      }
+    ]
+  },
+  "modelos-kho-nvidia": {
+    "source_consumer": "lib/vsprintf.c:flags_string, case v -> names = vmaflag_names",
+    "descriptor_definition": "mm/debug.c:vmaflag_names",
+    "descriptor_address": "0xffffffff8218bc00",
+    "note": "Resolve sign-extended x86 immediates/displacements inside the 528-byte descriptor range; final executable has no source relocations.",
+    "instruction_references": [
+      {
+        "function": "flags_string",
+        "instruction": "ffffffff8164bf66:\t48 c7 c1 00 bc 18 82 \tmov    $0xffffffff8218bc00,%rcx",
+        "resolved_address": "0xffffffff8218bc00"
+      }
+    ]
+  }
+}

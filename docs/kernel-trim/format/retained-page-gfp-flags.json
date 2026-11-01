@@ -1,0 +1,26 @@
+{
+  "modelos-trim-cpu": [
+    "ffffffff81428010 0000000000000270 d gfpflag_names",
+    "ffffffff81427eb0 0000000000000160 d pageflag_names"
+  ],
+  "modelos-trim-cpu-rust": [
+    "ffffffff814282d0 0000000000000270 d gfpflag_names",
+    "ffffffff81428170 0000000000000160 d pageflag_names"
+  ],
+  "modelos-trim-nvidia-gpu": [
+    "ffffffff8218b510 0000000000000270 d gfpflag_names",
+    "ffffffff8218b3b0 0000000000000160 d pageflag_names"
+  ],
+  "modelos-serve-rebase-probe": [
+    "ffffffff8142e160 0000000000000270 D gfpflag_names",
+    "ffffffff8142e3e0 0000000000000160 D pageflag_names"
+  ],
+  "modelos-kho-receiver": [
+    "ffffffff81428390 0000000000000270 d gfpflag_names",
+    "ffffffff81428230 0000000000000160 d pageflag_names"
+  ],
+  "modelos-kho-nvidia": [
+    "ffffffff8218b890 0000000000000270 d gfpflag_names",
+    "ffffffff8218b730 0000000000000160 d pageflag_names"
+  ]
+}

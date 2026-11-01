@@ -1,0 +1,12 @@
+{
+  "measured_commit": "e06332f889b54417d42a79a111364930edb1e91d",
+  "published_runtime_commit": "05ce6d169ec6cbbd124c3795912f008e6cdbe7dd",
+  "intervening_changed_files": [
+    "init/modelos_l1/receiver-request.h",
+    "init/modelos_l1/replay.c",
+    "init/modelos_l1/request.h"
+  ],
+  "filesystem_formatter_commit": "0f92600c8f802ed10daf259566f1f6ac0c274137",
+  "vma_formatter_commit": "05ce6d169ec6cbbd124c3795912f008e6cdbe7dd",
+  "all_profiles_L1_disabled": true
+}
