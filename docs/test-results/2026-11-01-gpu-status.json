@@ -29,12 +29,13 @@
   "lane_reported_evidence_not_test_lane_reruns": {
     "k1_normal_release": {
       "status": "lane_reported_functional_pass",
-      "source": "serve/gpu-kexec/results/named-ram-gpu-20261101/k1-result.json",
+      "source": "serve/gpu-kexec/experiments/pat-transfer/results/runs/20261101T213433Z-fixed-k1/result.json",
       "actual_token": 59039,
-      "first_token_seconds": 30.42822488800448,
+      "first_token_seconds": 30.293061460994068,
       "timing": "host monotonic marker polling, 100ms resolution; cold from QEMU spawn, warm from pre-kexec marker",
-      "scope": "Latest published reproducible normal-release K1: same cold/warm target image, retained weight/cubin integrity and checked token; prior hardware state and timing boundaries still differ, not controlled speedup or prefix/KV continuity",
-      "target_image_sha256": "84866807e33d35111b16d0f51b439551f5638838d508c81645d74740cf191737"
+      "scope": "Corrected MTRR/PAT WC configuration; checked retained weights/cubin and first token. K1 excludes producer preparation, prefill reruns, no KV/request-cursor resume or 5-s target satisfaction; not a C1 win.",
+      "target_image_sha256": "d817f882ecd5fa41270b315c0fc8f497104ae9eccf805e506595137c8920a001",
+      "median_first_token_seconds": 30.49654909700621
     },
     "k1_held_context": {
       "status": "lane_reported_fail",
@@ -50,8 +51,8 @@
     },
     "l2": {
       "status": "RM_free_replay_unqualified",
-      "source": "docs/gpu-serve/l2.md",
-      "scope": "Symbolic direct-GSP compute allocation replay passes with retained RM context preparation; unprepared context fails. Zero bootstrap subsystems/classes/compilation products removed; not RM-free replay."
+      "source": "serve/gpu-l2/results/context-removal.json",
+      "scope": "Passing fecs-context replacement removes the CPU compute object (106->105 instances, 26->25 observed classes) while retaining RM context/mappings/FECS/transport/bootstrap; no static-code reduction and not RM-free replay"
     },
     "receiver_ram_only": {
       "source": "serve/gpu-kexec/results/public-receiver-20261101/result.json",
@@ -90,6 +91,96 @@
       "source": "docs/perf/results/20261101T193737Z-megakernel/correctness.json",
       "stage": "Five specialized SM120 megakernel token streams differ from both FP32 golden and independent HF BF16 streams; excluded from eligible performance wins",
       "executed_by_test_lane": false
+    },
+    "k1_pat_control": {
+      "status": "lane_reported_all_12_samples_pass",
+      "source": "serve/gpu-kexec/experiments/pat-transfer/results/samples.csv",
+      "statistics": {
+        "original_cold": {
+          "n": 3,
+          "host_first_token_median_s": 84.14690661498753,
+          "copy_median_s": 50.56667127,
+          "target_first_token_median_s": 80.839766,
+          "whole_guest_to_first_median_s": 84.14690661498753
+        },
+        "original_k1": {
+          "n": 3,
+          "host_first_token_median_s": 30.556260391007527,
+          "copy_median_s": 0.065016952,
+          "target_first_token_median_s": 29.820309,
+          "whole_guest_to_first_median_s": 39.7882616220013
+        },
+        "fixed_cold": {
+          "n": 3,
+          "host_first_token_median_s": 32.98234913799388,
+          "copy_median_s": 0.06469585600000001,
+          "target_first_token_median_s": 29.654086,
+          "whole_guest_to_first_median_s": 32.98234913799388
+        },
+        "fixed_k1": {
+          "n": 3,
+          "host_first_token_median_s": 30.49654909700621,
+          "copy_median_s": 0.061533914,
+          "target_first_token_median_s": 29.719506,
+          "whole_guest_to_first_median_s": 39.74128908000421
+        }
+      },
+      "cause": "Original cold used UC-minus while warm inherited WC with PAT support disabled; enabling MTRR/PAT gives explicit WC in both controls",
+      "scope": "Control repair, not an OS advantage; cold/K1 timing boundaries differ and full QEMU-start K1 includes preparation",
+      "default_acceptance": "serve/gpu-kexec/experiments/pat-transfer/results/default-acceptance/result.json",
+      "default_acceptance_mode": "cold; separate from the 12 matrix samples"
+    },
+    "k1_preflight_payload_rejection": {
+      "status": "lane_reported_preflight_fail_retained",
+      "owner": "K lane",
+      "source": "serve/gpu-kexec/experiments/pat-transfer/results/preflight/fixed-cold-rejected.json",
+      "stage": "Payload rejected with 0x25 before copying; exact bad bytes not captured. KASLR fixture risk is not a proven cause; all 12 final nokaslr samples pass."
+    },
+    "l1_graph_subset": {
+      "status": "lane_reported_pass",
+      "source": "docs/gpu-serve/l1-launch-graph-checked.json",
+      "reference": "docs/gpu-serve/l1-graph-qwen-reference-result.json",
+      "native": "docs/gpu-serve/l1-graph-qwen-result.json",
+      "tokens": 320,
+      "steps": 441,
+      "scope": "Typed three straight-line kernel nodes recorded via CUDA Driver Graph APIs and replayed by ModelOS; no generic CUDA Graph ABI, device-side graph, persistent+graph timing or optimized-kernel qualification inferred"
+    },
+    "l2_missing_fecs": {
+      "status": "lane_reported_expected_negative_control",
+      "owner": "L2 lane",
+      "source": "serve/gpu-l2/results/context-removal.json",
+      "stage": "Missing FECS bundle yields OBJECT_NOT_FOUND 0x57; restoring it gives checked cubin/root-free pass. Counter reduction in the failed control is not successful removal."
+    },
+    "l1_native_launch_microbenchmark": {
+      "status": "lane_reported_measured_subset",
+      "source": "docs/gpu-serve/l1-launch-mechanisms.json",
+      "scope": "Four native fixed-position Qwen decode controls: finite kernel, three-node graph, persistent queue and software graph-aware persistent. Not end-to-end serving, the full 3840-cell matrix, or a launch-only/OS benefit; register scheduling/body time and clock-rate skew remain material."
+    },
+    "l1_device_graph": {
+      "status": "native_load_rejected_before_submission",
+      "owner": "L1/loader lane",
+      "source": "docs/gpu-serve/l1-device-graph-status.json",
+      "stock_reference": "docs/gpu-serve/l1-device-graph-reference-result.json",
+      "historical_reference_negative": "docs/gpu-serve/l1-device-graph-direct-parent-result.json",
+      "stage": "Unresolved text relocations including undefined cudaGraphLaunch (0x4b); missing device builtin resolver/executable launch-environment ABI. Corrected stock parent-graph reference passes; earlier direct-parent 801 is not hardware incompatibility. No native GPU launch/timing."
+    },
+    "l1_small_optimization_fixtures": {
+      "status": "lane_reported_pass",
+      "source": "docs/gpu-serve/l1-optim-result.json",
+      "reference": "docs/gpu-serve/l1-optim-reference-result.json",
+      "scope": "WMMA 16x16x16, one-query tiled online-softmax attention, paged-KV permutations and two independent asynchronous queues; small functional fixtures, not production FlashAttention/GEMM/model throughput or adversarial isolation"
+    },
+    "l1_optim_initial_chain": {
+      "status": "lane_reported_initial_timeout_retained",
+      "owner": "L1 lane",
+      "source": "docs/gpu-serve/l1.md",
+      "scope": "Initial five-node dependency chain timed out; final qualification uses independent launches with corrected fixture output addresses and ASYNC contexts, not proof the original chain works"
+    },
+    "l1_graph_artifact_availability": {
+      "status": "unknown_exact_old_image_ELF_config_availability",
+      "owner": "L1/serve lane",
+      "source": "docs/audit/2026-11-01-graph-pat.md",
+      "finding": "A17: recorded graph archives contain console/result only; mutable later ELF/config cannot be substituted for old runtime image hashes. Golden outputs and separate fresh static builds remain valid at their own boundaries. Owner must identify retained exact artifacts or freeze a new named acceptance."
     }
   },
   "l1_wrapper_followup": {
@@ -107,5 +198,15 @@
       "Unified-test status still describes historical four-symbol failure after newer complete passing runs"
     ],
     "test_lane_action": "Report exact evidence and scopes; do not edit protected design or infer broader C2 acceptance"
+  },
+  "metric_contract_handoff": {
+    "owner": "performance lane",
+    "source": "docs/audit/2026-11-01-serving-performance.md",
+    "findings": [
+      "A07 actual-send TTFT differs from planned-arrival latency",
+      "A08 goodput denominator includes drain instead of fixed arrival window",
+      "A09 trace selection omits CPU events crossing window start"
+    ],
+    "test_lane_resolution": "Protocol now defines both clocks, half-open N/rate window, event-window token/energy accounting and clipped intersecting intervals; performance owners recalculate measured results, retaining history"
   }
 }

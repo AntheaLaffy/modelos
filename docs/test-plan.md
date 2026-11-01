@@ -170,15 +170,17 @@ not a fresh result of these new wrappers. Latest CPU statuses and any migration
 failure are in the dated summary under `docs/test-results/`; historical
 October 31 static failures remain immutable.
 
-The [November 1 consolidated CPU rerun](test-results/2026-11-01-summary.md),
-`2026-11-01-204646Z-1420134` at project `f7c21d10`, is **PASS**.
-It applies 9 official exported core patches from trim pin `d2d392a2` and
-passes Unit plus both CPU kernel profiles. The fresh serving image uses
-public source `35df7f4a`; its common static audit reports `[]`,
-and 5x64, concurrency/cancel and 100-request reclamation pass. The prior
-four-symbol static failure is retained in the pre-rebase run. This qualifies
-the tested CPU functional checkpoint, not the Rust/mature-GPU runtime or C1/C2/C3.
-No GPU suite or performance experiment was run by the test lane.
+The [November 1 consolidated CPU retry](test-results/2026-11-01-summary.md),
+`2026-11-01-221341Z-1754356` at project `37acf8e6`, is **PASS**.
+It applies 11 official exported core patches from trim pin `a703ee7e`,
+producing tree `40629c9ccec06beba6c92598b4ad7cc8b7ec5d62`. A supplemental format-matching
+check validates the current/legacy trim records without rewriting original run
+bytes. Unit, both CPU kernel profiles and serving source `1b59a988`
+pass; common static audit has no forbidden symbols, and 5x64, concurrency/cancel
+and 100-request reclamation pass. The preceding ENOSPC attempt remains a
+separate infrastructure FAIL. This is CPU functional acceptance, not proof of
+the Rust/mature-GPU architecture or C1/C2/C3. No GPU suite or full matched
+performance experiment was run by the test lane.
 
 The separate [canonical source-only component run](test-results/2026-11-01-192422Z-canonical-kernel/summary.md)
 selected public fork pin `d2d392a2` only inside a disposable test snapshot and
@@ -256,8 +258,11 @@ software graph-aware persistent variants in a fixed-position microbenchmark.
 That software graph segment is not true device-side CUDA Graph launch.
 The corrected stock device-graph reference passes; native loading rejects
 unresolved `cudaGraphLaunch` relocations before GPU submission. True native
-device-side Graph, a CUDA-Graph/persistent hybrid and the listed optimized
-features remain unqualified. Required mechanisms/features cannot be silently
+device-side Graph and a CUDA-Graph/persistent hybrid remain unqualified.
+Later L1 small fixtures pass WMMA BF16 GEMM, one-query tiled online-softmax
+attention, paged-KV permutations and independent ASYNC queues. These qualify
+those functional subsets, not production FlashAttention/GEMM libraries,
+whole-model optimized throughput or the full performance matrix. Required mechanisms/features cannot be silently
 omitted as unsupported. This stub does not implement or execute
 them. Keep useful work, math and resource contracts equal and attribute CPU
 enqueue, GPU execution and synchronization separately.

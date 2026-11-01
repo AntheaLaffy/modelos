@@ -1,0 +1,56 @@
+{
+  "run": "2026-11-01-221341Z-1754356",
+  "commit": "37acf8e680c9780f55db871a390218080fd23920",
+  "kernel_producer_pin": "a703ee7e56de6ee260e23066a8987b307987a487",
+  "actual_kernel_tree": "40629c9ccec06beba6c92598b4ad7cc8b7ec5d62",
+  "kernel_reference_check": {
+    "validation": "owner_series_reference_matching",
+    "run": "2026-11-01-221341Z-1754356",
+    "source_reconstruction_only": true,
+    "hardware_run": false,
+    "helper_sha256": "a8b2ac6ba69e954bc4d3d7116cd4023d884df9936b7f8687086447896bb0c2e3",
+    "patches": 11,
+    "actual_tree": "40629c9ccec06beba6c92598b4ad7cc8b7ec5d62",
+    "expected_tree": "40629c9ccec06beba6c92598b4ad7cc8b7ec5d62",
+    "reference": "docs/kernel-trim/net/final-series-application.json",
+    "old_nine_patch_record_verified": true,
+    "mismatched_hashes_declined": true,
+    "passed": true,
+    "timing": "Supplemental check of the actual source record; original all-run helper predates the new trim evidence format. No original run bytes rewritten."
+  },
+  "serving_pin": "1b59a988b8a226ad01d96a8c72b1991fabefb293",
+  "serving_source_clean": true,
+  "cpu_product_inputs_changed_since_run": [],
+  "cleanup": {
+    "qemu_pid": 1838526,
+    "pid_absent": true,
+    "qmp_socket_absent": true,
+    "console_exit_zero": true,
+    "collection_reserve_removed": true
+  },
+  "harness_followup": "Support for the new trim reference layout and current informational hash records was added after this all invocation; source-record-validation.json tests actual 11-patch, old 9-patch and mismatched-hash inputs. Build/boot/serving commands unchanged.",
+  "latest_trim_hash_provenance": [
+    {
+      "profile": "modelos-trim-cpu",
+      "record": "docs/kernel-trim/net/final-cpu-measure.json",
+      "recorded_vmlinux_sha256": "fb0945bf1ba7f253be63f4e83101b411b0b6c031c1255fb38912c79a476b9d80",
+      "actual_vmlinux_sha256": "2d88ac465e854bca37cb9188b79b206151dcf67f146aaeed6aab7eac3a9b78de",
+      "actual_matches": false,
+      "acceptance": "Informational provenance only; hash mismatch is never a failure",
+      "recorded_bzImage_bytes": 623616,
+      "actual_bzImage_bytes": 644096,
+      "boundary": "Actual run applies the exported source-only core series; producer pin full-fork hash is not an identity gate. Within-budget byte differences are informational; no bit-identical rebuild claimed."
+    },
+    {
+      "profile": "modelos-trim-cpu-rust",
+      "record": "docs/kernel-trim/net/final-rust-measure.json",
+      "recorded_vmlinux_sha256": "241889af911ccfeb1c9d2c89d3091375ab8b712d7b5193a44d1bf7b085701c0b",
+      "actual_vmlinux_sha256": "35635e345178011034b03314b17828c13ec3cb0b2b5c2100ae48b0ce348a1e01",
+      "actual_matches": false,
+      "acceptance": "Informational provenance only; hash mismatch is never a failure",
+      "recorded_bzImage_bytes": 623616,
+      "actual_bzImage_bytes": 644096,
+      "boundary": "Actual run applies the exported source-only core series; producer pin full-fork hash is not an identity gate. Within-budget byte differences are informational; no bit-identical rebuild claimed."
+    }
+  ]
+}

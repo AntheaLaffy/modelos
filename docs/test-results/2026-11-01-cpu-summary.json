@@ -1,12 +1,11 @@
 {
-  "run": "2026-11-01-215247Z-1647057",
-  "commit": "6a3cc448ae413c1ed905b644988e34203c583339",
-  "overall": "fail",
-  "classification": "shared_PVC_ENOSPC_and_harness_collection_failure",
+  "run": "2026-11-01-221341Z-1754356",
+  "commit": "37acf8e680c9780f55db871a390218080fd23920",
+  "overall": "pass",
   "suites": [
     {
       "suite": "unit",
-      "started_utc": "2026-11-01T21:53:09.069136+00:00",
+      "started_utc": "2026-11-01T22:14:05.344467+00:00",
       "checks": {
         "fresh_reference_matches_pin": true,
         "layer_numerics": "numerics.json",
@@ -14,22 +13,22 @@
         "domain_lifecycle": "covered by integration on the real kernel; no standalone host domain unit API"
       },
       "status": "pass",
-      "seconds": 121.07439231872559,
-      "run": "2026-11-01-215247Z-1647057",
-      "commit": "6a3cc448ae413c1ed905b644988e34203c583339",
-      "evidence": "2026-11-01-215247Z-1647057/evidence"
+      "seconds": 118.4264748096466,
+      "commit": "37acf8e680c9780f55db871a390218080fd23920",
+      "run": "2026-11-01-221341Z-1754356",
+      "evidence": "2026-11-01-221341Z-1754356/evidence"
     },
     {
       "suite": "kernel",
-      "started_utc": "2026-11-01T21:55:10.143641+00:00",
+      "started_utc": "2026-11-01T22:16:03.771601+00:00",
       "checks": {
         "modelos-trim-cpu": {
           "bzImage_bytes": 644096,
           "bzImage_limit": 708608,
-          "image_sha256": "a2d4280e433ce57243c1b1282a3cfe620ad388a77a67a40aec1ec21e9e99126a",
+          "image_sha256": "06a297e788695c3687677b823b286ae20ce952790a4575ce32b7058572d3ed3d",
           "config_sha256": "d80307ffbc3d8a7986f76124cfeab64e1cd390c866c36f73e3003c2ddb84bc04",
-          "vmlinux_bytes": 11001864,
-          "vmlinux_sha256": "ebc3cce1c7e47a65bf7299d1c2b57aedd5ebd3561fd984df5f3af0e5cf231898",
+          "vmlinux_bytes": 11001680,
+          "vmlinux_sha256": "2d88ac465e854bca37cb9188b79b206151dcf67f146aaeed6aab7eac3a9b78de",
           "entry_audit_pass": true,
           "entry_audit": {
             "file": "/workspaces/build/modelos-trim-cpu/vmlinux",
@@ -55,10 +54,10 @@
         "modelos-trim-cpu-rust": {
           "bzImage_bytes": 644096,
           "bzImage_limit": 708608,
-          "image_sha256": "4d1d677fa90d66923d8ab023974291026cdab3472fdfdb53428bbd886b67eb86",
+          "image_sha256": "4a39068b2b2d8c5d2a4b8ddbbf585ce6ede41a433f93a38f2d1f48806d4842a3",
           "config_sha256": "943d280a8fee0d23295eadb34bde7db4b3b26bac8c53b54409bab5b1cf5335d2",
-          "vmlinux_bytes": 11013096,
-          "vmlinux_sha256": "bbd27de3a627abbbae918e40b38356de512a9176edba27ed5eddd9a68656ca02",
+          "vmlinux_bytes": 11012848,
+          "vmlinux_sha256": "35635e345178011034b03314b17828c13ec3cb0b2b5c2100ae48b0ce348a1e01",
           "entry_audit_pass": true,
           "entry_audit": {
             "file": "/workspaces/build/modelos-trim-cpu-rust/vmlinux",
@@ -83,28 +82,154 @@
         }
       },
       "status": "pass",
-      "seconds": 292.9153423309326,
-      "run": "2026-11-01-215247Z-1647057",
-      "commit": "6a3cc448ae413c1ed905b644988e34203c583339",
-      "evidence": "2026-11-01-215247Z-1647057/evidence"
+      "seconds": 292.7138957977295,
+      "commit": "37acf8e680c9780f55db871a390218080fd23920",
+      "run": "2026-11-01-221341Z-1754356",
+      "evidence": "2026-11-01-221341Z-1754356/evidence"
     },
     {
       "suite": "integration",
-      "status": "fail",
-      "phase": "build_and_result_collection",
-      "owning_lane": "test/infrastructure",
-      "error": "ENOSPC on the shared PVC before runtime acceptance; empty integration result retained byte-for-byte as integration.json.partial",
-      "runtime": "not_reached",
-      "triage": "Infrastructure/storage failure; no product-regression verdict",
-      "run": "2026-11-01-215247Z-1647057",
-      "commit": "6a3cc448ae413c1ed905b644988e34203c583339"
+      "started_utc": "2026-11-01T22:20:56.485628+00:00",
+      "checks": {
+        "bzImage_bytes": 1061888,
+        "bzImage_limit": 1510503,
+        "image_sha256": "bdf38c84d735e1cfe8eadc73325dc6504392479d6a2e359fffdb6b2e033802ec",
+        "config_sha256": "781794a415fa16f6a3a88512425664aa99aac4ed0ded0fcdcac32511c4176c53",
+        "vmlinux_bytes": 11253736,
+        "vmlinux_sha256": "71d28127a3088ea6d87679bab124a17cb59d82605956c9761009993131099647",
+        "entry_audit_pass": true,
+        "entry_audit": {
+          "file": "/workspaces/build/serve/kernel/vmlinux",
+          "default_user_gdt": {
+            "4": "0x0",
+            "5": "0x0",
+            "6": "0x0"
+          },
+          "remaining_user_entry_symbols": [],
+          "cpu_syscall_return_instructions": [],
+          "kernel_iret_instructions": 6,
+          "definition": "Static final-ELF check, not a runtime transition counter or hardware proof. Kernel IRET remains for IRQ/NMI return."
+        },
+        "size_pass": true,
+        "static_status": "pass",
+        "acceptance": "integration-results.json"
+      },
+      "status": "pass",
+      "seconds": 309.2986192703247,
+      "commit": "37acf8e680c9780f55db871a390218080fd23920",
+      "run": "2026-11-01-221341Z-1754356",
+      "evidence": "2026-11-01-221341Z-1754356/evidence"
     }
   ],
-  "integration_runtime_pass": null,
-  "product_regression": null,
-  "harness_repair": "reserve collection space; preserve malformed receipts as partial bytes and emit structured infrastructure failure",
-  "harness_validation": "2026-11-01-215247Z-1647057/harness-validation.json",
-  "retry": "pending new clean all run",
-  "gpu": "not run by test lane",
-  "performance": "full matched protocol not_run"
+  "integration_static": {
+    "bzImage_bytes": 1061888,
+    "bzImage_limit": 1510503,
+    "image_sha256": "bdf38c84d735e1cfe8eadc73325dc6504392479d6a2e359fffdb6b2e033802ec",
+    "config_sha256": "781794a415fa16f6a3a88512425664aa99aac4ed0ded0fcdcac32511c4176c53",
+    "vmlinux_bytes": 11253736,
+    "vmlinux_sha256": "71d28127a3088ea6d87679bab124a17cb59d82605956c9761009993131099647",
+    "entry_audit_pass": true,
+    "entry_audit": {
+      "file": "/workspaces/build/serve/kernel/vmlinux",
+      "default_user_gdt": {
+        "4": "0x0",
+        "5": "0x0",
+        "6": "0x0"
+      },
+      "remaining_user_entry_symbols": [],
+      "cpu_syscall_return_instructions": [],
+      "kernel_iret_instructions": 6,
+      "definition": "Static final-ELF check, not a runtime transition counter or hardware proof. Kernel IRET remains for IRQ/NMI return."
+    },
+    "size_pass": true,
+    "static_status": "pass"
+  },
+  "integration_runtime_pass": true,
+  "claims": {
+    "C1": "not_demonstrated",
+    "C2": "Warm retained weight/cubin/first-token case demonstrated by K lane; no request-KV/cursor resume, no 5-s recovery, K2 WPR2 negative; protected-design completion wording needs reconciliation",
+    "C3": "deferred_not_demonstrated"
+  },
+  "gpu": "not run by CPU lane",
+  "performance": "Full 2240-cell same-backend protocol and 3840-cell launch matrix not_run; separate Linux, native microbenchmark and corrected K1/PAT controls are owner-reported evidence",
+  "isolation": "not_run",
+  "canonical_kernel": {
+    "producer_pin": "a703ee7e56de6ee260e23066a8987b307987a487",
+    "patches": 11,
+    "source_tree": "40629c9ccec06beba6c92598b4ad7cc8b7ec5d62",
+    "expected_tree": "40629c9ccec06beba6c92598b4ad7cc8b7ec5d62",
+    "reference_check": "2026-11-01-221341Z-1754356/source-record-validation.json",
+    "status": "pass"
+  },
+  "serving_source": {
+    "pin": "1b59a988b8a226ad01d96a8c72b1991fabefb293",
+    "clean": true
+  },
+  "cleanup": {
+    "qemu_pid": 1838526,
+    "pid_absent": true,
+    "qmp_socket_absent": true,
+    "console_exit_zero": true,
+    "collection_reserve_removed": true
+  },
+  "cpu_product_inputs_changed_since_run": [],
+  "harness_followup": "Support for the new trim reference layout and current informational hash records was added after this all invocation; source-record-validation.json tests actual 11-patch, old 9-patch and mismatched-hash inputs. Build/boot/serving commands unchanged.",
+  "latest_trim_hash_provenance": [
+    {
+      "profile": "modelos-trim-cpu",
+      "record": "docs/kernel-trim/net/final-cpu-measure.json",
+      "recorded_vmlinux_sha256": "fb0945bf1ba7f253be63f4e83101b411b0b6c031c1255fb38912c79a476b9d80",
+      "actual_vmlinux_sha256": "2d88ac465e854bca37cb9188b79b206151dcf67f146aaeed6aab7eac3a9b78de",
+      "actual_matches": false,
+      "acceptance": "Informational provenance only; hash mismatch is never a failure",
+      "recorded_bzImage_bytes": 623616,
+      "actual_bzImage_bytes": 644096,
+      "boundary": "Actual run applies the exported source-only core series; producer pin full-fork hash is not an identity gate. Within-budget byte differences are informational; no bit-identical rebuild claimed."
+    },
+    {
+      "profile": "modelos-trim-cpu-rust",
+      "record": "docs/kernel-trim/net/final-rust-measure.json",
+      "recorded_vmlinux_sha256": "241889af911ccfeb1c9d2c89d3091375ab8b712d7b5193a44d1bf7b085701c0b",
+      "actual_vmlinux_sha256": "35635e345178011034b03314b17828c13ec3cb0b2b5c2100ae48b0ce348a1e01",
+      "actual_matches": false,
+      "acceptance": "Informational provenance only; hash mismatch is never a failure",
+      "recorded_bzImage_bytes": 623616,
+      "actual_bzImage_bytes": 644096,
+      "boundary": "Actual run applies the exported source-only core series; producer pin full-fork hash is not an identity gate. Within-budget byte differences are informational; no bit-identical rebuild claimed."
+    }
+  ],
+  "prior_infrastructure_failure": "2026-11-01-215247Z-1647057",
+  "gpu_owner_reports": "2026-11-01-gpu-status.json",
+  "design_status_handoff": {
+    "owner": "Claude/coordinator",
+    "file": "docs/design.md",
+    "source_commit": "f7c21d1",
+    "issues": [
+      "M3 status calls warm retention/reconstructed execution demonstrated, but D2 still requires request state plus K2/equivalent for full C2 completion",
+      "M3 evidence cell still says K1/K2 not run and receiver link failed",
+      "Unified-test status still describes historical four-symbol failure after newer complete passing runs"
+    ],
+    "test_lane_action": "Report exact evidence and scopes; do not edit protected design or infer broader C2 acceptance"
+  },
+  "pending_owner_worktree_at_publication": [
+    " M kernel/measure.py",
+    " M kernel/sources.env"
+  ],
+  "post_run_source_comparison": {
+    "validation": "post_run_CPU_source_selection_comparison",
+    "tested_serving_pin": "1b59a988b8a226ad01d96a8c72b1991fabefb293",
+    "newer_committed_serving_pin": "c165dd7b0dc6529de0aa3b74e52275cd71b3bb76",
+    "public_fork_changed_paths": [
+      "init/modelos_l1/launch.c",
+      "init/modelos_l1/launch.h",
+      "init/modelos_l1/replay.c"
+    ],
+    "disabled_module": "CONFIG_MODELOS_L1",
+    "cpu_configuration_disables_module": true,
+    "project_cpu_input_delta": [
+      "serve/sources.env"
+    ],
+    "passed": true,
+    "scope": "CPU source selection is unchanged; this is not a rebuilt newer-pin image or new GPU acceptance. Original all-run source pin and image hashes remain literal."
+  }
 }

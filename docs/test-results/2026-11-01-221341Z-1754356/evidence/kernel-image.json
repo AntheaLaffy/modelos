@@ -1,0 +1,22 @@
+{
+  "bzImage_bytes": 1061888,
+  "bzImage_limit": 1510503,
+  "image_sha256": "bdf38c84d735e1cfe8eadc73325dc6504392479d6a2e359fffdb6b2e033802ec",
+  "config_sha256": "781794a415fa16f6a3a88512425664aa99aac4ed0ded0fcdcac32511c4176c53",
+  "vmlinux_bytes": 11253736,
+  "vmlinux_sha256": "71d28127a3088ea6d87679bab124a17cb59d82605956c9761009993131099647",
+  "entry_audit_pass": true,
+  "entry_audit": {
+    "file": "/workspaces/build/serve/kernel/vmlinux",
+    "default_user_gdt": {
+      "4": "0x0",
+      "5": "0x0",
+      "6": "0x0"
+    },
+    "remaining_user_entry_symbols": [],
+    "cpu_syscall_return_instructions": [],
+    "kernel_iret_instructions": 6,
+    "definition": "Static final-ELF check, not a runtime transition counter or hardware proof. Kernel IRET remains for IRQ/NMI return."
+  },
+  "size_pass": true
+}

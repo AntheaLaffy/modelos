@@ -1,17 +1,39 @@
 {
-  "run": "2026-11-01-215247Z-1647057",
-  "commit": "6a3cc448ae413c1ed905b644988e34203c583339",
+  "run": "2026-11-01-221341Z-1754356",
+  "commit": "37acf8e680c9780f55db871a390218080fd23920",
   "suite": "all",
-  "status": "fail",
-  "exit_code": 1,
-  "classification": "shared_PVC_ENOSPC_and_harness_collection_failure",
-  "recovered_by_test_lane": true,
-  "recovery_utc": "2026-11-01T22:04:47.922033+00:00",
-  "sandbox": "/workspaces/build/tests/2026-11-01-215247Z-1647057/workspaces",
+  "date_timezone": "America/Los_Angeles",
+  "workspace": "modelos-dev",
+  "hostname": "coder-21b4f7a2-4aca-4772-91b6-de8764c961b4-d7dcfd76f-5dvm6",
+  "source_worktree": " M README.md\n M docs/README.md\n M docs/kernel-trim/evidence-index.md\n M docs/repo-layout.md\n M docs/test-results/2026-11-01-gpu-status.json\n M docs/test-results/2026-11-01-isolation.json\n M docs/test-results/2026-11-01-performance.json\n?? docs/kernel-trim/net/README.md\n?? docs/test-results/2026-11-01-215655Z-isolation/\n?? docs/test-results/2026-11-01-215655Z-performance/\n",
+  "jobs": "4",
+  "guest_limits": {
+    "MiB": 4096,
+    "vcpus": 4
+  },
+  "sandbox": "/workspaces/build/tests/2026-11-01-221341Z-1754356/workspaces",
+  "status": "pass",
+  "linux_pin": {
+    "LINUX_URL": "https://github.com/yunwei37/linux.git",
+    "LINUX_BRANCH": "modelos/v6.18.57",
+    "LINUX_COMMIT": "a703ee7e56de6ee260e23066a8987b307987a487",
+    "NVIDIA_URL": "https://github.com/yunwei37/open-gpu-kernel-modules.git",
+    "NVIDIA_BRANCH": "modelos/615.78.08",
+    "NVIDIA_COMMIT": "194190ef8111df5b95eee594b8750afa2646b03f"
+  },
+  "serving_pin": {
+    "LINUX_URL": "https://github.com/yunwei37/linux.git",
+    "LINUX_BRANCH": "modelos/v6.18.57",
+    "LINUX_COMMIT": "1b59a988b8a226ad01d96a8c72b1991fabefb293",
+    "NVIDIA_URL": "https://github.com/yunwei37/open-gpu-kernel-modules.git",
+    "NVIDIA_BRANCH": "modelos/615.78.08",
+    "NVIDIA_COMMIT": "3751c47901dccc668830e38f8970c06788a4e314"
+  },
+  "exit_code": 0,
   "suites": [
     {
       "suite": "unit",
-      "started_utc": "2026-11-01T21:53:09.069136+00:00",
+      "started_utc": "2026-11-01T22:14:05.344467+00:00",
       "checks": {
         "fresh_reference_matches_pin": true,
         "layer_numerics": "numerics.json",
@@ -19,22 +41,22 @@
         "domain_lifecycle": "covered by integration on the real kernel; no standalone host domain unit API"
       },
       "status": "pass",
-      "seconds": 121.07439231872559,
-      "run": "2026-11-01-215247Z-1647057",
-      "commit": "6a3cc448ae413c1ed905b644988e34203c583339",
-      "evidence": "2026-11-01-215247Z-1647057/evidence"
+      "seconds": 118.4264748096466,
+      "commit": "37acf8e680c9780f55db871a390218080fd23920",
+      "run": "2026-11-01-221341Z-1754356",
+      "evidence": "2026-11-01-221341Z-1754356/evidence"
     },
     {
       "suite": "kernel",
-      "started_utc": "2026-11-01T21:55:10.143641+00:00",
+      "started_utc": "2026-11-01T22:16:03.771601+00:00",
       "checks": {
         "modelos-trim-cpu": {
           "bzImage_bytes": 644096,
           "bzImage_limit": 708608,
-          "image_sha256": "a2d4280e433ce57243c1b1282a3cfe620ad388a77a67a40aec1ec21e9e99126a",
+          "image_sha256": "06a297e788695c3687677b823b286ae20ce952790a4575ce32b7058572d3ed3d",
           "config_sha256": "d80307ffbc3d8a7986f76124cfeab64e1cd390c866c36f73e3003c2ddb84bc04",
-          "vmlinux_bytes": 11001864,
-          "vmlinux_sha256": "ebc3cce1c7e47a65bf7299d1c2b57aedd5ebd3561fd984df5f3af0e5cf231898",
+          "vmlinux_bytes": 11001680,
+          "vmlinux_sha256": "2d88ac465e854bca37cb9188b79b206151dcf67f146aaeed6aab7eac3a9b78de",
           "entry_audit_pass": true,
           "entry_audit": {
             "file": "/workspaces/build/modelos-trim-cpu/vmlinux",
@@ -60,10 +82,10 @@
         "modelos-trim-cpu-rust": {
           "bzImage_bytes": 644096,
           "bzImage_limit": 708608,
-          "image_sha256": "4d1d677fa90d66923d8ab023974291026cdab3472fdfdb53428bbd886b67eb86",
+          "image_sha256": "4a39068b2b2d8c5d2a4b8ddbbf585ce6ede41a433f93a38f2d1f48806d4842a3",
           "config_sha256": "943d280a8fee0d23295eadb34bde7db4b3b26bac8c53b54409bab5b1cf5335d2",
-          "vmlinux_bytes": 11013096,
-          "vmlinux_sha256": "bbd27de3a627abbbae918e40b38356de512a9176edba27ed5eddd9a68656ca02",
+          "vmlinux_bytes": 11012848,
+          "vmlinux_sha256": "35635e345178011034b03314b17828c13ec3cb0b2b5c2100ae48b0ce348a1e01",
           "entry_audit_pass": true,
           "entry_audit": {
             "file": "/workspaces/build/modelos-trim-cpu-rust/vmlinux",
@@ -88,29 +110,43 @@
         }
       },
       "status": "pass",
-      "seconds": 292.9153423309326,
-      "run": "2026-11-01-215247Z-1647057",
-      "commit": "6a3cc448ae413c1ed905b644988e34203c583339",
-      "evidence": "2026-11-01-215247Z-1647057/evidence"
+      "seconds": 292.7138957977295,
+      "commit": "37acf8e680c9780f55db871a390218080fd23920",
+      "run": "2026-11-01-221341Z-1754356",
+      "evidence": "2026-11-01-221341Z-1754356/evidence"
     },
     {
       "suite": "integration",
-      "status": "fail",
-      "phase": "build_and_result_collection",
-      "owning_lane": "test/infrastructure",
-      "error": "ENOSPC on the shared PVC before runtime acceptance; empty integration result retained byte-for-byte as integration.json.partial",
-      "runtime": "not_reached",
-      "triage": "Infrastructure/storage failure; no product-regression verdict",
-      "run": "2026-11-01-215247Z-1647057",
-      "commit": "6a3cc448ae413c1ed905b644988e34203c583339"
+      "started_utc": "2026-11-01T22:20:56.485628+00:00",
+      "checks": {
+        "bzImage_bytes": 1061888,
+        "bzImage_limit": 1510503,
+        "image_sha256": "bdf38c84d735e1cfe8eadc73325dc6504392479d6a2e359fffdb6b2e033802ec",
+        "config_sha256": "781794a415fa16f6a3a88512425664aa99aac4ed0ded0fcdcac32511c4176c53",
+        "vmlinux_bytes": 11253736,
+        "vmlinux_sha256": "71d28127a3088ea6d87679bab124a17cb59d82605956c9761009993131099647",
+        "entry_audit_pass": true,
+        "entry_audit": {
+          "file": "/workspaces/build/serve/kernel/vmlinux",
+          "default_user_gdt": {
+            "4": "0x0",
+            "5": "0x0",
+            "6": "0x0"
+          },
+          "remaining_user_entry_symbols": [],
+          "cpu_syscall_return_instructions": [],
+          "kernel_iret_instructions": 6,
+          "definition": "Static final-ELF check, not a runtime transition counter or hardware proof. Kernel IRET remains for IRQ/NMI return."
+        },
+        "size_pass": true,
+        "static_status": "pass",
+        "acceptance": "integration-results.json"
+      },
+      "status": "pass",
+      "seconds": 309.2986192703247,
+      "commit": "37acf8e680c9780f55db871a390218080fd23920",
+      "run": "2026-11-01-221341Z-1754356",
+      "evidence": "2026-11-01-221341Z-1754356/evidence"
     }
-  ],
-  "source_worktree_at_start": "not recoverable from the aborted outer process; clean committed snapshot revision is retained",
-  "jobs": 4,
-  "guest_limits": {
-    "MiB": 4096,
-    "vcpus": 4
-  },
-  "guest_started": false,
-  "collection_error": "Outer shutil.copytree failed with Errno 28 before writing run.json; inner result writer also failed with Errno 28"
+  ]
 }

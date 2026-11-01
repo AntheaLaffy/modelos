@@ -1,0 +1,15 @@
+{
+  "validation": "owner_series_reference_matching",
+  "run": "2026-11-01-221341Z-1754356",
+  "source_reconstruction_only": true,
+  "hardware_run": false,
+  "helper_sha256": "a8b2ac6ba69e954bc4d3d7116cd4023d884df9936b7f8687086447896bb0c2e3",
+  "patches": 11,
+  "actual_tree": "40629c9ccec06beba6c92598b4ad7cc8b7ec5d62",
+  "expected_tree": "40629c9ccec06beba6c92598b4ad7cc8b7ec5d62",
+  "reference": "docs/kernel-trim/net/final-series-application.json",
+  "old_nine_patch_record_verified": true,
+  "mismatched_hashes_declined": true,
+  "passed": true,
+  "timing": "Supplemental check of the actual source record; original all-run helper predates the new trim evidence format. No original run bytes rewritten."
+}

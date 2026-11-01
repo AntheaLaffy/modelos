@@ -1,0 +1,71 @@
+{
+  "base": "2ff600d29ee478d0a8d46ef8a58afb5e038fe692",
+  "fork": "https://github.com/yunwei37/linux.git",
+  "branch": "modelos/v6.18.57",
+  "target": "a703ee7e56de6ee260e23066a8987b307987a487",
+  "reconstructed_tree": "40629c9ccec06beba6c92598b4ad7cc8b7ec5d62",
+  "series": [
+    {
+      "commit": "f7ffed0bbbae90e435d224fcc5802161daef8ac4",
+      "subject": "kernel: add built-in privileged workers without user init",
+      "patch_sha256": "133598516d50206133182818d0900d65472e652c38e5d9fe4bc3b0225abba3b0"
+    },
+    {
+      "commit": "ae7ee0f9fb6a6d9da8f9982f0384990445d664bb",
+      "subject": "rust: enter ModelOS after initcalls",
+      "patch_sha256": "71bdd9928081c27f8b0f6533166655ef75d552149016b2157443150d16972518"
+    },
+    {
+      "commit": "915f1376af63310db031fd973ee81e56dc368394",
+      "subject": "x86: remove user syscall entry and return paths in kernel-only builds",
+      "patch_sha256": "0f6b999126915aae8c3caa567fcacb3f85ce600ebad8d2735d4a2aea0597f18f"
+    },
+    {
+      "commit": "73ae10c617992734732ab7da20f7688253cbd9cc",
+      "subject": "kernel: remove user address spaces and VFS roots",
+      "patch_sha256": "b310d51d880a74b90d41b38ae634842bac084b919dbc564c1a53b06b0162bd8b"
+    },
+    {
+      "commit": "5ad25cae0e4a81d605a8fad6749e2f2b5eafbd29",
+      "subject": "drivers: integrate built-in NVIDIA RM without filesystem firmware fallback",
+      "patch_sha256": "fc05113946f886745f4f85619d29a1a099cb551b30c55e057a99beef131d8f68"
+    },
+    {
+      "commit": "53f3f30bdd96f69c1f6990f9a1fcb97509d4543a",
+      "subject": "kernel: remove residual user copy and frame construction",
+      "patch_sha256": "4e30b4fb8e97e1a4099bb39f49655b8c28dd959ddc7ae79130bb3e28399c5ecd"
+    },
+    {
+      "commit": "d0a6c9fd58abcc22e5c15f0fe90a46d1d029e772",
+      "subject": "kernel: remove user identity caches, signal queues and process groups",
+      "patch_sha256": "24752ca85f34ab364baf5b81b8dd89133c2ccb0e7dd65e63daae43f3fc384725"
+    },
+    {
+      "commit": "b4a80d1a3e10cd1585888d2317306aca2ed2feba",
+      "subject": "fork: keep the native clone syscall when kernel-only specialization is off",
+      "patch_sha256": "28db187c5508358395d2692b173e4432f9eb6c0f56a9fa58fbee2f188af793d7"
+    },
+    {
+      "commit": "9ecd8efd56dc52aec84140c4af86d92f579d70e7",
+      "subject": "kernel: remove residual user-only FPU, prctl and fork helper bodies",
+      "patch_sha256": "82384cf98df5715ed6bfc1ed6e049c7c5273cd52b15fd70d15749b76d13d4273"
+    },
+    {
+      "commit": "80f07dc9512651d2f90b405e9acf6b19d57c56cf",
+      "subject": "net: specialize sockets and iterators for kernel-only execution",
+      "patch_sha256": "2898af77b27e393efa785eb176fc4219b00ac02d1962399635049adcd48c6912"
+    },
+    {
+      "commit": "096922622e9895141580fde8ab6a8b638d604b69",
+      "subject": "kernel: omit the unused system-call helper compilation unit",
+      "patch_sha256": "1a4be26f31f480c31c4f2475d77e77520bccea73963cee9500cdf0f077021e99"
+    }
+  ],
+  "mode": "canonical source-only export",
+  "expected_tree": null,
+  "builder_reference_head": "a703ee7e56de6ee260e23066a8987b307987a487",
+  "source_worktree_differs_from_full_fork": true,
+  "pass_criterion": "Canonical patches apply to pristine base; recorded source tree verified when available; build/static/KVM checks follow",
+  "source": "/workspaces/src/linux-series",
+  "pass": true
+}

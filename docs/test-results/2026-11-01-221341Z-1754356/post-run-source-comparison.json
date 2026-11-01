@@ -1,0 +1,17 @@
+{
+  "validation": "post_run_CPU_source_selection_comparison",
+  "tested_serving_pin": "1b59a988b8a226ad01d96a8c72b1991fabefb293",
+  "newer_committed_serving_pin": "c165dd7b0dc6529de0aa3b74e52275cd71b3bb76",
+  "public_fork_changed_paths": [
+    "init/modelos_l1/launch.c",
+    "init/modelos_l1/launch.h",
+    "init/modelos_l1/replay.c"
+  ],
+  "disabled_module": "CONFIG_MODELOS_L1",
+  "cpu_configuration_disables_module": true,
+  "project_cpu_input_delta": [
+    "serve/sources.env"
+  ],
+  "passed": true,
+  "scope": "CPU source selection is unchanged; this is not a rebuilt newer-pin image or new GPU acceptance. Original all-run source pin and image hashes remain literal."
+}
