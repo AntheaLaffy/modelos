@@ -29,7 +29,7 @@ args = ['qemu-system-x86_64', '-machine', 'pc,accel=kvm', '-cpu', 'host',
         '-device', f'loader,file={weights},addr=0x40000000,force-raw=on',
         '-netdev', f'user,id=n0,restrict=on,hostfwd=tcp:127.0.0.1:{port}-:7373',
         '-device', 'virtio-net-pci,netdev=n0', '-append',
-        'console=ttyS0,115200 printk.time=1 panic=-1 memmap=1280M$0x40000000 '
+        'console=ttyS0,115200 earlyprintk=serial,ttyS0,115200 keep_bootcon printk.time=1 panic=-1 memmap=1280M$0x40000000 '
         'ip=10.0.2.15::10.0.2.2:255.255.255.0:modelos:eth0:off']
 assert '-initrd' not in args
 with (LOGS/'boot.log').open('w', buffering=1) as log:

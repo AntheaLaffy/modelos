@@ -260,3 +260,13 @@ then whole-model token equality, concurrent cancellation and buffer
 reclamation. A production path still needs bounded queue admission, device
 fault handling, authentication at the external gateway, broader numerical
 coverage, a longer-context layout and a mature GPU megakernel backend.
+
+## Current public kernel source
+
+`serve/build.sh` uses LLVM and the public fork pinned in `serve/sources.env`.
+It no longer applies the historical v6.18.57 application patches. The public
+`init/modelos_serve/` application must match the host reference files in
+`serve/`. The current network profile starts from the trim lane's CPU config
+and enables PCI/MSI, virtio PCI/net, IPv4, static IP configuration and the
+kernel TCP application. It keeps user execution and initramfs disabled.
+`kernel/audit-entry.py` runs on every completed build.

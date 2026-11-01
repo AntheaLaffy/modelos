@@ -185,10 +185,11 @@ def run_tests():
         config=(BUILD/'kernel/.config').read_text()
         for option in ('BLK_DEV_INITRD','BINFMT_ELF','BINFMT_SCRIPT','IA32_EMULATION',
                        'X86_X32_ABI','X86_VSYSCALL_EMULATION'):
-            assert f'# CONFIG_{option} is not set' in config, option
+            # Kconfig omits symbols whose dependencies are false. Missing is n.
+            assert not re.search(rf'^CONFIG_{option}=[ym]$', config, re.M), option
         assert 'CONFIG_MODELOS_KERNEL_ONLY=y' in config
         symbols=subprocess.check_output(['nm',str(BUILD/'kernel/vmlinux')],text=True)
-        forbidden=r'(__x64_sys_|__ia32_sys_|entry_SYSCALL|x64_sys_call|sys_call_table|do_syscall_64|kernel_execve|do_execveat_common|bprm_execve|exit_to_user_mode|swapgs_restore_regs_and_return_to_usermode)'
+        forbidden=r'(__x64_sys_|__ia32_sys_|entry_SYSCALL|x64_sys_call|sys_call_table|do_syscall_64|kernel_execve|do_execveat_common|bprm_execve|exit_to_user_mode|swapgs_restore_regs_and_return_to_usermode|do_mmap|handle_mm_fault|start_thread|user_mode_thread)'
         remaining=[line for line in symbols.splitlines() if re.search(forbidden,line)]
         assert not remaining, remaining
         vm=json.loads((BUILD/'vm.json').read_text())

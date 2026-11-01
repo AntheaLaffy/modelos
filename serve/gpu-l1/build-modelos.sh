@@ -2,12 +2,7 @@
 # Build the recorded L1 workload with public fork sources; no GPU is accessed.
 set -euo pipefail
 repo=$(cd "$(dirname "$0")/../.." && pwd)
-LINUX_URL=https://github.com/yunwei37/linux.git
-LINUX_BRANCH=modelos/v6.18.57
-LINUX_COMMIT=bb3f4e4518b13a26d48cc71a45dc7654da709d94
-NVIDIA_URL=https://github.com/yunwei37/open-gpu-kernel-modules.git
-NVIDIA_BRANCH=modelos/615.78.08
-NVIDIA_COMMIT=3751c47901dccc668830e38f8970c06788a4e314
+source "$repo/serve/sources.env"
 src=/workspaces/src/linux-serve
 nv=/workspaces/src/nvidia-modelos
 out=${L1_KERNEL_BUILD:-/workspaces/build/gpu-serve/modelos-l1-efi}
