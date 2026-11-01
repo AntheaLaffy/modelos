@@ -472,7 +472,7 @@
     }
   },
   "failed_protocol_probe": {
-    "driver_commit": "4aa721a",
+    "driver_commit": "4aa721a5c33f618d8d8bd56ba14a9b2dc67f7ef5",
     "classification": "incorrect vGPU ALLOC_OBJECT function; not evidence that host compute construction is required",
     "gpu_pass": false,
     "cleanup": "L1_RM_FREE status=0x00000000",
@@ -497,5 +497,2097 @@
       }
     },
     "marker": "[    3.472927] NVRM: l2_gsp_compute_alloc: L2_DIRECT_COMPUTE status=0x2a client=0xc1d0000c parent=0xcaf0000c object=0xe2000001"
+  },
+  "cold_nonames": {
+    "driver_commit": "d8dca5d0dd0924b260074885e98d3fc1f242fc4b",
+    "kernel_commit": "6a108415b0178979ecf77b337cbe02581a78d65b",
+    "after": {
+      "0000:02:00.0": {
+        "vendor": "0x10de",
+        "driver": "vfio-pci"
+      },
+      "0000:02:00.1": {
+        "vendor": "0x10de",
+        "driver": "vfio-pci"
+      },
+      "0000:00:0d.0": {
+        "vendor": "0x8086",
+        "driver": "vfio-pci"
+      },
+      "0000:00:0d.2": {
+        "vendor": "0x8086",
+        "driver": "vfio-pci"
+      }
+    },
+    "artifacts": {
+      "vmlinux": {
+        "bytes": 144505520,
+        "sha256": "ca9c73f5c1db7c2204e75cce70762768f4e1e9b1aee56f4766a827ed5f2664b6",
+        "section_bytes": {
+          ".text": 6714848,
+          ".rodata": 127146944,
+          ".data": 748704,
+          ".bss": 2850816
+        }
+      },
+      "bzImage": {
+        "bytes": 95446016,
+        "sha256": "a815d7d45e5693b25cd03f03d4365f8548b6da1f40690c216ebb9ae171fa5f84",
+        "section_bytes": {
+          ".text": 95428608,
+          ".rodata": 0,
+          ".data": 1024,
+          ".bss": 0
+        }
+      },
+      "nvidia-core.o": {
+        "bytes": 24528432,
+        "sha256": "0f35fd9a0851433eb297d28f671ac60f68d840b06b6377b03d71e7ee81c1d0f9",
+        "section_bytes": {
+          ".text": 4090539,
+          ".rodata": 10248665,
+          ".data": 68175,
+          ".bss": 32670
+        }
+      }
+    },
+    "counts": [
+      "L2_NATIVE_COUNTS sends=203 replies=219 reads=1233896 writes=19516 overflow=0",
+      "L2_NATIVE_RPC id=4 sends=3 replies=3",
+      "L2_NATIVE_RPC id=10 sends=21 replies=21",
+      "L2_NATIVE_RPC id=70 sends=1 replies=1",
+      "L2_NATIVE_RPC id=71 sends=1 replies=1",
+      "L2_NATIVE_RPC id=76 sends=112 replies=112",
+      "L2_NATIVE_RPC id=103 sends=64 replies=64",
+      "L2_NATIVE_RPC id=228 sends=1 replies=1",
+      "L2_NATIVE_RPC id=4108 sends=0 replies=2",
+      "L2_NATIVE_RPC id=4124 sends=0 replies=14"
+    ],
+    "register_offsets": 17739,
+    "register_offset_set_sha256": "9f833854a101f6fa0c6cbce051123ca0bdbbce5217e2e1f0239c56b175ef7355",
+    "core_compilation_products": 1101,
+    "rm_calls": [
+      "L1_RM_CALL root status=0x00000000",
+      "L1_RM_CALL gpu-id status=0x00000000",
+      "L1_RM_CALL device status=0x00000000",
+      "L1_RM_CALL subdevice status=0x00000000",
+      "L1_RM_CALL classes status=0x00000000",
+      "L1_REPLAY_CALL vaspace status=0x00000000",
+      "L1_REPLAY_CALL virtual status=0x00000000",
+      "L1_REPLAY_CALL group status=0x00000000",
+      "L1_REPLAY_CALL ctxshare status=0x00000000",
+      "L1_REPLAY_CALL memory-alloc status=0x00000000",
+      "L1_REPLAY_CALL memory-gpu-map status=0x00000000",
+      "L1_REPLAY_CALL memory-cpu-map status=0x00000000",
+      "L1_REPLAY_CALL local status=0x00000000",
+      "L1_REPLAY_CALL memory-alloc status=0x00000000",
+      "L1_REPLAY_CALL memory-gpu-map status=0x00000000",
+      "L1_REPLAY_CALL memory-cpu-map status=0x00000000",
+      "L1_REPLAY_CALL host status=0x00000000",
+      "L1_REPLAY_CALL memory-alloc status=0x00000000",
+      "L1_REPLAY_CALL memory-gpu-map status=0x00000000",
+      "L1_REPLAY_CALL memory-cpu-map status=0x00000000",
+      "L1_REPLAY_CALL error status=0x00000000",
+      "L1_REPLAY_CALL usermode status=0x00000000",
+      "L1_REPLAY_CALL doorbell-map status=0x00000000",
+      "L1_REPLAY_CALL fifo status=0x00000000",
+      "L1_REPLAY_CALL compute status=0x00000000",
+      "L1_REPLAY_CALL schedule status=0x00000000",
+      "L1_REPLAY_CALL work-token status=0x00000000",
+      "L1_RM_CALL replay-resources status=0x00000000"
+    ],
+    "measurement_sha256": "bfb8b4734e0b3819b31ff7c35a6828f3d4a33fdcaa97e4200c940d06ccabf125",
+    "build_inputs": {
+      "kernel": "6a108415b0178979ecf77b337cbe02581a78d65b",
+      "driver": "d8dca5d0dd0924b260074885e98d3fc1f242fc4b",
+      "workload": "5d306454ca2906e3ff6b3b1b084e657180d541ab"
+    },
+    "pass": true
+  },
+  "direct_gsp_unprepared": {
+    "driver_commit": "7cf6fae57a2b158f0095e1be87cb7b505ffbc728",
+    "kernel_commit": "6a108415b0178979ecf77b337cbe02581a78d65b",
+    "after": {
+      "0000:02:00.0": {
+        "vendor": "0x10de",
+        "driver": "vfio-pci"
+      },
+      "0000:02:00.1": {
+        "vendor": "0x10de",
+        "driver": "vfio-pci"
+      },
+      "0000:00:0d.0": {
+        "vendor": "0x8086",
+        "driver": "vfio-pci"
+      },
+      "0000:00:0d.2": {
+        "vendor": "0x8086",
+        "driver": "vfio-pci"
+      }
+    },
+    "artifacts": {
+      "vmlinux": {
+        "bytes": 144505504,
+        "sha256": "7651d3508272025fc5a65bed33b0626fb69a3b3fc1b38771e5faf194edf094cc",
+        "section_bytes": {
+          ".text": 6715424,
+          ".rodata": 127147072,
+          ".data": 748704,
+          ".bss": 2850816
+        }
+      },
+      "bzImage": {
+        "bytes": 95446016,
+        "sha256": "c7eb160af75624a20a2a7c4a61e401cad210c9bc0920f37f0ea56f940838c3e4",
+        "section_bytes": {
+          ".text": 95428608,
+          ".rodata": 0,
+          ".data": 1024,
+          ".bss": 0
+        }
+      },
+      "nvidia-core.o": {
+        "bytes": 24529880,
+        "sha256": "7d72a241d1b312ca87084f2e648fc784be0f54e140a82f5153b95c63db9c99bb",
+        "section_bytes": {
+          ".text": 4091090,
+          ".rodata": 10248834,
+          ".data": 68175,
+          ".bss": 32670
+        }
+      }
+    },
+    "counts": [
+      "L2_NATIVE_COUNTS sends=200 replies=216 reads=1197220 writes=19441 overflow=0",
+      "L2_NATIVE_RPC id=4 sends=3 replies=3",
+      "L2_NATIVE_RPC id=10 sends=20 replies=20",
+      "L2_NATIVE_RPC id=70 sends=1 replies=1",
+      "L2_NATIVE_RPC id=71 sends=1 replies=1",
+      "L2_NATIVE_RPC id=76 sends=110 replies=110",
+      "L2_NATIVE_RPC id=103 sends=64 replies=64",
+      "L2_NATIVE_RPC id=228 sends=1 replies=1",
+      "L2_NATIVE_RPC id=4108 sends=0 replies=2",
+      "L2_NATIVE_RPC id=4124 sends=0 replies=14"
+    ],
+    "register_offsets": 17739,
+    "register_offset_set_sha256": "9f833854a101f6fa0c6cbce051123ca0bdbbce5217e2e1f0239c56b175ef7355",
+    "core_compilation_products": 1101,
+    "rm_calls": [
+      "L1_RM_CALL root status=0x00000000",
+      "L1_RM_CALL gpu-id status=0x00000000",
+      "L1_RM_CALL device status=0x00000000",
+      "L1_RM_CALL subdevice status=0x00000000",
+      "L1_RM_CALL classes status=0x00000000",
+      "L1_REPLAY_CALL vaspace status=0x00000000",
+      "L1_REPLAY_CALL virtual status=0x00000000",
+      "L1_REPLAY_CALL group status=0x00000000",
+      "L1_REPLAY_CALL ctxshare status=0x00000000",
+      "L1_REPLAY_CALL memory-alloc status=0x00000000",
+      "L1_REPLAY_CALL memory-gpu-map status=0x00000000",
+      "L1_REPLAY_CALL memory-cpu-map status=0x00000000",
+      "L1_REPLAY_CALL local status=0x00000000",
+      "L1_REPLAY_CALL memory-alloc status=0x00000000",
+      "L1_REPLAY_CALL memory-gpu-map status=0x00000000",
+      "L1_REPLAY_CALL memory-cpu-map status=0x00000000",
+      "L1_REPLAY_CALL host status=0x00000000",
+      "L1_REPLAY_CALL memory-alloc status=0x00000000",
+      "L1_REPLAY_CALL memory-gpu-map status=0x00000000",
+      "L1_REPLAY_CALL memory-cpu-map status=0x00000000",
+      "L1_REPLAY_CALL error status=0x00000000",
+      "L1_REPLAY_CALL usermode status=0x00000000",
+      "L1_REPLAY_CALL doorbell-map status=0x00000000",
+      "L1_REPLAY_CALL fifo status=0x00000000",
+      "L1_REPLAY_CALL compute status=0x00000040",
+      "L1_RM_CALL replay-resources status=0x00000040"
+    ],
+    "measurement_sha256": "1ec99a36130ee8a557c4d94eee3d53cf6256d4e06d976a26b87b488a38587137",
+    "build_inputs": null,
+    "status": "0x40 NV_ERR_INVALID_STATE; cubin not reached; root free succeeded",
+    "pass": false
+  },
+  "hybrid": {
+    "warmcompute": {
+      "driver_commit": "ccd0ad07687ffd2ead7f7976cf0bd240ad4bd470",
+      "kernel_commit": "6a108415b0178979ecf77b337cbe02581a78d65b",
+      "pass": true,
+      "after": {
+        "0000:02:00.0": {
+          "vendor": "0x10de",
+          "driver": "vfio-pci"
+        },
+        "0000:02:00.1": {
+          "vendor": "0x10de",
+          "driver": "vfio-pci"
+        },
+        "0000:00:0d.0": {
+          "vendor": "0x8086",
+          "driver": "vfio-pci"
+        },
+        "0000:00:0d.2": {
+          "vendor": "0x8086",
+          "driver": "vfio-pci"
+        }
+      },
+      "artifacts": {
+        "vmlinux": {
+          "bytes": 144505504,
+          "sha256": "2193e4dfb4afc35fed19e983aaf86b4c92f0997185e478ad65775a18791bc957",
+          "section_bytes": {
+            ".text": 6715488,
+            ".rodata": 127147072,
+            ".data": 748704,
+            ".bss": 2850816
+          }
+        },
+        "bzImage": {
+          "bytes": 95441920,
+          "sha256": "95225108f4b90dac8f6724edd97d31db4cabe50c6a49feb552dee296d0f153d7",
+          "section_bytes": {
+            ".text": 95424512,
+            ".rodata": 0,
+            ".data": 1024,
+            ".bss": 0
+          }
+        },
+        "nvidia-core.o": {
+          "bytes": 24529960,
+          "sha256": "b77fb577405fd9b8ed2ccc4957fde87303c43bb2bfad0526c4296db4814c617a",
+          "section_bytes": {
+            ".text": 4091146,
+            ".rodata": 10248834,
+            ".data": 68175,
+            ".bss": 32670
+          }
+        }
+      },
+      "counts": [
+        "L2_NATIVE_COUNTS sends=204 replies=220 reads=1241333 writes=19487 overflow=0",
+        "L2_NATIVE_RPC id=4 sends=3 replies=3",
+        "L2_NATIVE_RPC id=10 sends=21 replies=21",
+        "L2_NATIVE_RPC id=70 sends=1 replies=1",
+        "L2_NATIVE_RPC id=71 sends=1 replies=1",
+        "L2_NATIVE_RPC id=76 sends=112 replies=112",
+        "L2_NATIVE_RPC id=103 sends=65 replies=65",
+        "L2_NATIVE_RPC id=228 sends=1 replies=1",
+        "L2_NATIVE_RPC id=4108 sends=0 replies=2",
+        "L2_NATIVE_RPC id=4124 sends=0 replies=14"
+      ],
+      "register_offsets": 17739,
+      "register_offset_set_sha256": "9f833854a101f6fa0c6cbce051123ca0bdbbce5217e2e1f0239c56b175ef7355",
+      "core_compilation_products": 1101,
+      "rm_calls": [
+        "L1_RM_CALL root status=0x00000000",
+        "L1_RM_CALL gpu-id status=0x00000000",
+        "L1_RM_CALL device status=0x00000000",
+        "L1_RM_CALL subdevice status=0x00000000",
+        "L1_RM_CALL classes status=0x00000000",
+        "L1_REPLAY_CALL vaspace status=0x00000000",
+        "L1_REPLAY_CALL virtual status=0x00000000",
+        "L1_REPLAY_CALL group status=0x00000000",
+        "L1_REPLAY_CALL ctxshare status=0x00000000",
+        "L1_REPLAY_CALL memory-alloc status=0x00000000",
+        "L1_REPLAY_CALL memory-gpu-map status=0x00000000",
+        "L1_REPLAY_CALL memory-cpu-map status=0x00000000",
+        "L1_REPLAY_CALL local status=0x00000000",
+        "L1_REPLAY_CALL memory-alloc status=0x00000000",
+        "L1_REPLAY_CALL memory-gpu-map status=0x00000000",
+        "L1_REPLAY_CALL memory-cpu-map status=0x00000000",
+        "L1_REPLAY_CALL host status=0x00000000",
+        "L1_REPLAY_CALL memory-alloc status=0x00000000",
+        "L1_REPLAY_CALL memory-gpu-map status=0x00000000",
+        "L1_REPLAY_CALL memory-cpu-map status=0x00000000",
+        "L1_REPLAY_CALL error status=0x00000000",
+        "L1_REPLAY_CALL usermode status=0x00000000",
+        "L1_REPLAY_CALL doorbell-map status=0x00000000",
+        "L1_REPLAY_CALL fifo status=0x00000000",
+        "L1_REPLAY_CALL compute status=0x00000000",
+        "L1_REPLAY_CALL schedule status=0x00000000",
+        "L1_REPLAY_CALL work-token status=0x00000000",
+        "L1_RM_CALL replay-resources status=0x00000000"
+      ],
+      "measurement_sha256": "0c6ac877ea5f00dc513aa69553e62e15c92a2a8bc5c47a4da77372510db7607d",
+      "build_inputs": null
+    },
+    "splitcompute": {
+      "driver_commit": "7666d1f5e769138c4d5ee4dcbf3192da55c27193",
+      "kernel_commit": "6a108415b0178979ecf77b337cbe02581a78d65b",
+      "pass": true,
+      "after": {
+        "0000:02:00.0": {
+          "vendor": "0x10de",
+          "driver": "vfio-pci"
+        },
+        "0000:02:00.1": {
+          "vendor": "0x10de",
+          "driver": "vfio-pci"
+        },
+        "0000:00:0d.0": {
+          "vendor": "0x8086",
+          "driver": "vfio-pci"
+        },
+        "0000:00:0d.2": {
+          "vendor": "0x8086",
+          "driver": "vfio-pci"
+        }
+      },
+      "artifacts": {
+        "vmlinux": {
+          "bytes": 144505504,
+          "sha256": "02076047b7a6efa7f406edcdf3165b13669b45762647c8aaf820fbd8d3901552",
+          "section_bytes": {
+            ".text": 6715552,
+            ".rodata": 127147136,
+            ".data": 748704,
+            ".bss": 2850816
+          }
+        },
+        "bzImage": {
+          "bytes": 95446016,
+          "sha256": "fc76fd3157278170a65def656ac1853e8ef3b593e86d59e7399ebc3f82a60750",
+          "section_bytes": {
+            ".text": 95428608,
+            ".rodata": 0,
+            ".data": 1024,
+            ".bss": 0
+          }
+        },
+        "nvidia-core.o": {
+          "bytes": 24530224,
+          "sha256": "43436df82fd9bf9eb2188dcebc5d88f093f5512ad5b2fc60cad82d2e45d24be6",
+          "section_bytes": {
+            ".text": 4091236,
+            ".rodata": 10248890,
+            ".data": 68175,
+            ".bss": 32670
+          }
+        }
+      },
+      "counts": [
+        "L2_NATIVE_COUNTS sends=202 replies=218 reads=1244442 writes=19483 overflow=0",
+        "L2_NATIVE_RPC id=4 sends=3 replies=3",
+        "L2_NATIVE_RPC id=10 sends=20 replies=20",
+        "L2_NATIVE_RPC id=70 sends=1 replies=1",
+        "L2_NATIVE_RPC id=71 sends=1 replies=1",
+        "L2_NATIVE_RPC id=76 sends=112 replies=112",
+        "L2_NATIVE_RPC id=103 sends=64 replies=64",
+        "L2_NATIVE_RPC id=228 sends=1 replies=1",
+        "L2_NATIVE_RPC id=4108 sends=0 replies=2",
+        "L2_NATIVE_RPC id=4124 sends=0 replies=14"
+      ],
+      "register_offsets": 17739,
+      "register_offset_set_sha256": "9f833854a101f6fa0c6cbce051123ca0bdbbce5217e2e1f0239c56b175ef7355",
+      "core_compilation_products": 1101,
+      "rm_calls": [
+        "L1_RM_CALL root status=0x00000000",
+        "L1_RM_CALL gpu-id status=0x00000000",
+        "L1_RM_CALL device status=0x00000000",
+        "L1_RM_CALL subdevice status=0x00000000",
+        "L1_RM_CALL classes status=0x00000000",
+        "L1_REPLAY_CALL vaspace status=0x00000000",
+        "L1_REPLAY_CALL virtual status=0x00000000",
+        "L1_REPLAY_CALL group status=0x00000000",
+        "L1_REPLAY_CALL ctxshare status=0x00000000",
+        "L1_REPLAY_CALL memory-alloc status=0x00000000",
+        "L1_REPLAY_CALL memory-gpu-map status=0x00000000",
+        "L1_REPLAY_CALL memory-cpu-map status=0x00000000",
+        "L1_REPLAY_CALL local status=0x00000000",
+        "L1_REPLAY_CALL memory-alloc status=0x00000000",
+        "L1_REPLAY_CALL memory-gpu-map status=0x00000000",
+        "L1_REPLAY_CALL memory-cpu-map status=0x00000000",
+        "L1_REPLAY_CALL host status=0x00000000",
+        "L1_REPLAY_CALL memory-alloc status=0x00000000",
+        "L1_REPLAY_CALL memory-gpu-map status=0x00000000",
+        "L1_REPLAY_CALL memory-cpu-map status=0x00000000",
+        "L1_REPLAY_CALL error status=0x00000000",
+        "L1_REPLAY_CALL usermode status=0x00000000",
+        "L1_REPLAY_CALL doorbell-map status=0x00000000",
+        "L1_REPLAY_CALL fifo status=0x00000000",
+        "L1_REPLAY_CALL compute status=0x00000000",
+        "L1_REPLAY_CALL schedule status=0x00000000",
+        "L1_REPLAY_CALL work-token status=0x00000000",
+        "L1_RM_CALL replay-resources status=0x00000000"
+      ],
+      "measurement_sha256": "bab872a16db637461f22677438e4887671e76e6dbc5e07af90b623d43e450a67",
+      "build_inputs": null
+    },
+    "census-nonames": {
+      "driver_commit": "9162e480bb93d7e969be125e25d4d439114fadbd",
+      "kernel_commit": "6a108415b0178979ecf77b337cbe02581a78d65b",
+      "pass": true,
+      "after": {
+        "0000:02:00.0": {
+          "vendor": "0x10de",
+          "driver": "vfio-pci"
+        },
+        "0000:02:00.1": {
+          "vendor": "0x10de",
+          "driver": "vfio-pci"
+        },
+        "0000:00:0d.0": {
+          "vendor": "0x8086",
+          "driver": "vfio-pci"
+        },
+        "0000:00:0d.2": {
+          "vendor": "0x8086",
+          "driver": "vfio-pci"
+        }
+      },
+      "artifacts": {
+        "vmlinux": {
+          "bytes": 144505544,
+          "sha256": "b5d59cf3e7d872e7d2de1f611c697c55ac1fafceb01fa4b0cf9088574fcd8c56",
+          "section_bytes": {
+            ".text": 6715296,
+            ".rodata": 127147008,
+            ".data": 748704,
+            ".bss": 2850816
+          }
+        },
+        "bzImage": {
+          "bytes": 95446016,
+          "sha256": "63d243617b4222bfc40cc3d1320dac32df039c5ed9c65075dec3dedbba5bf74b",
+          "section_bytes": {
+            ".text": 95428608,
+            ".rodata": 0,
+            ".data": 1024,
+            ".bss": 0
+          }
+        },
+        "nvidia-core.o": {
+          "bytes": 24528472,
+          "sha256": "734430b41f042826cf8d9afac7c2f31ff14b0871f8d3bdf9b4eedbc778015cc9",
+          "section_bytes": {
+            ".text": 4090555,
+            ".rodata": 10248665,
+            ".data": 68175,
+            ".bss": 32670
+          }
+        }
+      },
+      "counts": [
+        "L2_NATIVE_COUNTS sends=203 replies=219 reads=1249752 writes=19476 overflow=0",
+        "L2_NATIVE_RPC id=4 sends=3 replies=3",
+        "L2_NATIVE_RPC id=10 sends=21 replies=21",
+        "L2_NATIVE_RPC id=70 sends=1 replies=1",
+        "L2_NATIVE_RPC id=71 sends=1 replies=1",
+        "L2_NATIVE_RPC id=76 sends=112 replies=112",
+        "L2_NATIVE_RPC id=103 sends=64 replies=64",
+        "L2_NATIVE_RPC id=228 sends=1 replies=1",
+        "L2_NATIVE_RPC id=4108 sends=0 replies=2",
+        "L2_NATIVE_RPC id=4124 sends=0 replies=14",
+        "L2_NATIVE_CLASS id=0x0 cpu_created=13 alloc_rpc=12 gpu_ok=12 gpu_failed=0",
+        "L2_NATIVE_CLASS id=0x80 cpu_created=12 alloc_rpc=12 gpu_ok=12 gpu_failed=0",
+        "L2_NATIVE_CLASS id=0x2080 cpu_created=12 alloc_rpc=12 gpu_ok=12 gpu_failed=0",
+        "L2_NATIVE_CLASS id=0x8f cpu_created=1 alloc_rpc=0 gpu_ok=0 gpu_failed=0",
+        "L2_NATIVE_CLASS id=0x73 cpu_created=2 alloc_rpc=2 gpu_ok=2 gpu_failed=0",
+        "L2_NATIVE_CLASS id=0x503c cpu_created=1 alloc_rpc=0 gpu_ok=0 gpu_failed=0",
+        "L2_NATIVE_CLASS id=0x7e cpu_created=4 alloc_rpc=3 gpu_ok=3 gpu_failed=0",
+        "L2_NATIVE_CLASS id=0x3e cpu_created=11 alloc_rpc=0 gpu_ok=0 gpu_failed=0",
+        "L2_NATIVE_CLASS id=0x90f1 cpu_created=3 alloc_rpc=6 gpu_ok=6 gpu_failed=0",
+        "L2_NATIVE_CLASS id=0x50a0 cpu_created=6 alloc_rpc=0 gpu_ok=0 gpu_failed=0",
+        "L2_NATIVE_CLASS id=0x40 cpu_created=5 alloc_rpc=0 gpu_ok=0 gpu_failed=0",
+        "L2_NATIVE_CLASS id=0x90 cpu_created=5 alloc_rpc=0 gpu_ok=0 gpu_failed=0",
+        "L2_NATIVE_CLASS id=0xa06c cpu_created=5 alloc_rpc=1 gpu_ok=1 gpu_failed=0",
+        "L2_NATIVE_CLASS id=0x9067 cpu_created=9 alloc_rpc=1 gpu_ok=1 gpu_failed=0",
+        "L2_NATIVE_CLASS id=0xca6f cpu_created=3 alloc_rpc=3 gpu_ok=3 gpu_failed=0",
+        "L2_NATIVE_CLASS id=0xcab5 cpu_created=2 alloc_rpc=2 gpu_ok=2 gpu_failed=0",
+        "L2_NATIVE_CLASS id=0xc2 cpu_created=1 alloc_rpc=0 gpu_ok=0 gpu_failed=0",
+        "L2_NATIVE_CLASS id=0xce97 cpu_created=1 alloc_rpc=1 gpu_ok=1 gpu_failed=0",
+        "L2_NATIVE_CLASS id=0x90cd cpu_created=0 alloc_rpc=1 gpu_ok=1 gpu_failed=0",
+        "L2_NATIVE_CLASS id=0x90d0 cpu_created=0 alloc_rpc=1 gpu_ok=1 gpu_failed=0",
+        "L2_NATIVE_CLASS id=0x70 cpu_created=2 alloc_rpc=2 gpu_ok=2 gpu_failed=0",
+        "L2_NATIVE_CLASS id=0x2 cpu_created=2 alloc_rpc=0 gpu_ok=0 gpu_failed=0",
+        "L2_NATIVE_CLASS id=0xc36f cpu_created=1 alloc_rpc=1 gpu_ok=1 gpu_failed=0",
+        "L2_NATIVE_CLASS id=0x902d cpu_created=1 alloc_rpc=1 gpu_ok=1 gpu_failed=0",
+        "L2_NATIVE_CLASS id=0x402c cpu_created=1 alloc_rpc=1 gpu_ok=1 gpu_failed=0",
+        "L2_NATIVE_CLASS id=0xc661 cpu_created=1 alloc_rpc=0 gpu_ok=0 gpu_failed=0",
+        "L2_NATIVE_CLASS id=0xc96f cpu_created=1 alloc_rpc=1 gpu_ok=1 gpu_failed=0",
+        "L2_NATIVE_CLASS id=0xcec0 cpu_created=1 alloc_rpc=1 gpu_ok=1 gpu_failed=0"
+      ],
+      "register_offsets": 17739,
+      "register_offset_set_sha256": "9f833854a101f6fa0c6cbce051123ca0bdbbce5217e2e1f0239c56b175ef7355",
+      "core_compilation_products": 1101,
+      "rm_calls": [
+        "L1_RM_CALL root status=0x00000000",
+        "L1_RM_CALL gpu-id status=0x00000000",
+        "L1_RM_CALL device status=0x00000000",
+        "L1_RM_CALL subdevice status=0x00000000",
+        "L1_RM_CALL classes status=0x00000000",
+        "L1_REPLAY_CALL vaspace status=0x00000000",
+        "L1_REPLAY_CALL virtual status=0x00000000",
+        "L1_REPLAY_CALL group status=0x00000000",
+        "L1_REPLAY_CALL ctxshare status=0x00000000",
+        "L1_REPLAY_CALL memory-alloc status=0x00000000",
+        "L1_REPLAY_CALL memory-gpu-map status=0x00000000",
+        "L1_REPLAY_CALL memory-cpu-map status=0x00000000",
+        "L1_REPLAY_CALL local status=0x00000000",
+        "L1_REPLAY_CALL memory-alloc status=0x00000000",
+        "L1_REPLAY_CALL memory-gpu-map status=0x00000000",
+        "L1_REPLAY_CALL memory-cpu-map status=0x00000000",
+        "L1_REPLAY_CALL host status=0x00000000",
+        "L1_REPLAY_CALL memory-alloc status=0x00000000",
+        "L1_REPLAY_CALL memory-gpu-map status=0x00000000",
+        "L1_REPLAY_CALL memory-cpu-map status=0x00000000",
+        "L1_REPLAY_CALL error status=0x00000000",
+        "L1_REPLAY_CALL usermode status=0x00000000",
+        "L1_REPLAY_CALL doorbell-map status=0x00000000",
+        "L1_REPLAY_CALL fifo status=0x00000000",
+        "L1_REPLAY_CALL compute status=0x00000000",
+        "L1_REPLAY_CALL schedule status=0x00000000",
+        "L1_REPLAY_CALL work-token status=0x00000000",
+        "L1_RM_CALL replay-resources status=0x00000000"
+      ],
+      "measurement_sha256": "7898d5917584b17e5ee40e0f906d0057847a9a3bf63be586320be2706cbd596c",
+      "build_inputs": {
+        "kernel": "6a108415b0178979ecf77b337cbe02581a78d65b",
+        "driver": "uncommitted-census-on-d8dca5d",
+        "workload": "5d306454ca2906e3ff6b3b1b084e657180d541ab",
+        "driver_tree": "298851c27c0ecbd51314199940cd2c4794c175e5"
+      }
+    },
+    "census-split": {
+      "driver_commit": "2b2a687e0bc6500000c0e31f2ebe4535428fd053",
+      "kernel_commit": "6a108415b0178979ecf77b337cbe02581a78d65b",
+      "pass": true,
+      "after": {
+        "0000:02:00.0": {
+          "vendor": "0x10de",
+          "driver": "vfio-pci"
+        },
+        "0000:02:00.1": {
+          "vendor": "0x10de",
+          "driver": "vfio-pci"
+        },
+        "0000:00:0d.0": {
+          "vendor": "0x8086",
+          "driver": "vfio-pci"
+        },
+        "0000:00:0d.2": {
+          "vendor": "0x8086",
+          "driver": "vfio-pci"
+        }
+      },
+      "artifacts": {
+        "vmlinux": {
+          "bytes": 144505528,
+          "sha256": "17b755709a0034e8f99375c6c5e0c308f8b379386a7ca6197f878f8a8e14edb9",
+          "section_bytes": {
+            ".text": 6716000,
+            ".rodata": 127147264,
+            ".data": 748704,
+            ".bss": 2850816
+          }
+        },
+        "bzImage": {
+          "bytes": 95441920,
+          "sha256": "6b85e7a14672b23e86bad20a26fbeb7088515e50619e0649b8d48d181e0a8f78",
+          "section_bytes": {
+            ".text": 95424512,
+            ".rodata": 0,
+            ".data": 1024,
+            ".bss": 0
+          }
+        },
+        "nvidia-core.o": {
+          "bytes": 24530264,
+          "sha256": "43ccaa9557e04ca6765ba3013d5b3dcfe8a03679aabf4a692388cef8585522bc",
+          "section_bytes": {
+            ".text": 4091252,
+            ".rodata": 10248890,
+            ".data": 68175,
+            ".bss": 32670
+          }
+        }
+      },
+      "counts": [
+        "L2_NATIVE_COUNTS sends=202 replies=218 reads=1238232 writes=19523 overflow=0",
+        "L2_NATIVE_RPC id=4 sends=3 replies=3",
+        "L2_NATIVE_RPC id=10 sends=20 replies=20",
+        "L2_NATIVE_RPC id=70 sends=1 replies=1",
+        "L2_NATIVE_RPC id=71 sends=1 replies=1",
+        "L2_NATIVE_RPC id=76 sends=112 replies=112",
+        "L2_NATIVE_RPC id=103 sends=64 replies=64",
+        "L2_NATIVE_RPC id=228 sends=1 replies=1",
+        "L2_NATIVE_RPC id=4108 sends=0 replies=2",
+        "L2_NATIVE_RPC id=4124 sends=0 replies=14",
+        "L2_NATIVE_CLASS id=0x0 cpu_created=13 alloc_rpc=12 gpu_ok=12 gpu_failed=0",
+        "L2_NATIVE_CLASS id=0x80 cpu_created=12 alloc_rpc=12 gpu_ok=12 gpu_failed=0",
+        "L2_NATIVE_CLASS id=0x2080 cpu_created=12 alloc_rpc=12 gpu_ok=12 gpu_failed=0",
+        "L2_NATIVE_CLASS id=0x8f cpu_created=1 alloc_rpc=0 gpu_ok=0 gpu_failed=0",
+        "L2_NATIVE_CLASS id=0x73 cpu_created=2 alloc_rpc=2 gpu_ok=2 gpu_failed=0",
+        "L2_NATIVE_CLASS id=0x503c cpu_created=1 alloc_rpc=0 gpu_ok=0 gpu_failed=0",
+        "L2_NATIVE_CLASS id=0x7e cpu_created=4 alloc_rpc=3 gpu_ok=3 gpu_failed=0",
+        "L2_NATIVE_CLASS id=0x3e cpu_created=11 alloc_rpc=0 gpu_ok=0 gpu_failed=0",
+        "L2_NATIVE_CLASS id=0x90f1 cpu_created=3 alloc_rpc=6 gpu_ok=6 gpu_failed=0",
+        "L2_NATIVE_CLASS id=0x50a0 cpu_created=6 alloc_rpc=0 gpu_ok=0 gpu_failed=0",
+        "L2_NATIVE_CLASS id=0x40 cpu_created=5 alloc_rpc=0 gpu_ok=0 gpu_failed=0",
+        "L2_NATIVE_CLASS id=0x90 cpu_created=5 alloc_rpc=0 gpu_ok=0 gpu_failed=0",
+        "L2_NATIVE_CLASS id=0xa06c cpu_created=5 alloc_rpc=1 gpu_ok=1 gpu_failed=0",
+        "L2_NATIVE_CLASS id=0x9067 cpu_created=9 alloc_rpc=1 gpu_ok=1 gpu_failed=0",
+        "L2_NATIVE_CLASS id=0xca6f cpu_created=3 alloc_rpc=3 gpu_ok=3 gpu_failed=0",
+        "L2_NATIVE_CLASS id=0xcab5 cpu_created=2 alloc_rpc=2 gpu_ok=2 gpu_failed=0",
+        "L2_NATIVE_CLASS id=0xc2 cpu_created=1 alloc_rpc=0 gpu_ok=0 gpu_failed=0",
+        "L2_NATIVE_CLASS id=0xce97 cpu_created=1 alloc_rpc=1 gpu_ok=1 gpu_failed=0",
+        "L2_NATIVE_CLASS id=0x90cd cpu_created=0 alloc_rpc=1 gpu_ok=1 gpu_failed=0",
+        "L2_NATIVE_CLASS id=0x90d0 cpu_created=0 alloc_rpc=1 gpu_ok=1 gpu_failed=0",
+        "L2_NATIVE_CLASS id=0x70 cpu_created=2 alloc_rpc=2 gpu_ok=2 gpu_failed=0",
+        "L2_NATIVE_CLASS id=0x2 cpu_created=2 alloc_rpc=0 gpu_ok=0 gpu_failed=0",
+        "L2_NATIVE_CLASS id=0xc36f cpu_created=1 alloc_rpc=1 gpu_ok=1 gpu_failed=0",
+        "L2_NATIVE_CLASS id=0x902d cpu_created=1 alloc_rpc=1 gpu_ok=1 gpu_failed=0",
+        "L2_NATIVE_CLASS id=0x402c cpu_created=1 alloc_rpc=1 gpu_ok=1 gpu_failed=0",
+        "L2_NATIVE_CLASS id=0xc661 cpu_created=1 alloc_rpc=0 gpu_ok=0 gpu_failed=0",
+        "L2_NATIVE_CLASS id=0xc96f cpu_created=1 alloc_rpc=1 gpu_ok=1 gpu_failed=0",
+        "L2_NATIVE_CLASS id=0xcec0 cpu_created=1 alloc_rpc=1 gpu_ok=1 gpu_failed=0"
+      ],
+      "register_offsets": 17739,
+      "register_offset_set_sha256": "9f833854a101f6fa0c6cbce051123ca0bdbbce5217e2e1f0239c56b175ef7355",
+      "core_compilation_products": 1101,
+      "rm_calls": [
+        "L1_RM_CALL root status=0x00000000",
+        "L1_RM_CALL gpu-id status=0x00000000",
+        "L1_RM_CALL device status=0x00000000",
+        "L1_RM_CALL subdevice status=0x00000000",
+        "L1_RM_CALL classes status=0x00000000",
+        "L1_REPLAY_CALL vaspace status=0x00000000",
+        "L1_REPLAY_CALL virtual status=0x00000000",
+        "L1_REPLAY_CALL group status=0x00000000",
+        "L1_REPLAY_CALL ctxshare status=0x00000000",
+        "L1_REPLAY_CALL memory-alloc status=0x00000000",
+        "L1_REPLAY_CALL memory-gpu-map status=0x00000000",
+        "L1_REPLAY_CALL memory-cpu-map status=0x00000000",
+        "L1_REPLAY_CALL local status=0x00000000",
+        "L1_REPLAY_CALL memory-alloc status=0x00000000",
+        "L1_REPLAY_CALL memory-gpu-map status=0x00000000",
+        "L1_REPLAY_CALL memory-cpu-map status=0x00000000",
+        "L1_REPLAY_CALL host status=0x00000000",
+        "L1_REPLAY_CALL memory-alloc status=0x00000000",
+        "L1_REPLAY_CALL memory-gpu-map status=0x00000000",
+        "L1_REPLAY_CALL memory-cpu-map status=0x00000000",
+        "L1_REPLAY_CALL error status=0x00000000",
+        "L1_REPLAY_CALL usermode status=0x00000000",
+        "L1_REPLAY_CALL doorbell-map status=0x00000000",
+        "L1_REPLAY_CALL fifo status=0x00000000",
+        "L1_REPLAY_CALL compute status=0x00000000",
+        "L1_REPLAY_CALL schedule status=0x00000000",
+        "L1_REPLAY_CALL work-token status=0x00000000",
+        "L1_RM_CALL replay-resources status=0x00000000"
+      ],
+      "measurement_sha256": "7f4223fdd5a753d37c43331c4c0214001a16729fbca41fdded370ef44581df25",
+      "build_inputs": null
+    },
+    "cold-census-split": {
+      "driver_commit": "2b2a687e0bc6500000c0e31f2ebe4535428fd053",
+      "kernel_commit": "6a108415b0178979ecf77b337cbe02581a78d65b",
+      "pass": true,
+      "after": {
+        "0000:02:00.0": {
+          "vendor": "0x10de",
+          "driver": "vfio-pci"
+        },
+        "0000:02:00.1": {
+          "vendor": "0x10de",
+          "driver": "vfio-pci"
+        },
+        "0000:00:0d.0": {
+          "vendor": "0x8086",
+          "driver": "vfio-pci"
+        },
+        "0000:00:0d.2": {
+          "vendor": "0x8086",
+          "driver": "vfio-pci"
+        }
+      },
+      "artifacts": {
+        "vmlinux": {
+          "bytes": 144505616,
+          "sha256": "47da86593eb27cecda03ed4db48b227a29a7677bf481142dde59dc353edbe618",
+          "section_bytes": {
+            ".text": 6716000,
+            ".rodata": 127147264,
+            ".data": 748704,
+            ".bss": 2850816
+          }
+        },
+        "bzImage": {
+          "bytes": 95441920,
+          "sha256": "2a9b4fe0c0c8ae1fd0af60e877d794282cd67351d62c97b6e5129da17b55f89f",
+          "section_bytes": {
+            ".text": 95424512,
+            ".rodata": 0,
+            ".data": 1024,
+            ".bss": 0
+          }
+        },
+        "nvidia-core.o": {
+          "bytes": 24530264,
+          "sha256": "3d158d6299a8fea16f6788a6e32e8eb32a9a7be7df067bc0735cf781c80089f1",
+          "section_bytes": {
+            ".text": 4091252,
+            ".rodata": 10248890,
+            ".data": 68175,
+            ".bss": 32670
+          }
+        }
+      },
+      "counts": [
+        "L2_NATIVE_COUNTS sends=202 replies=218 reads=1237341 writes=19483 overflow=0",
+        "L2_NATIVE_RPC id=4 sends=3 replies=3",
+        "L2_NATIVE_RPC id=10 sends=20 replies=20",
+        "L2_NATIVE_RPC id=70 sends=1 replies=1",
+        "L2_NATIVE_RPC id=71 sends=1 replies=1",
+        "L2_NATIVE_RPC id=76 sends=112 replies=112",
+        "L2_NATIVE_RPC id=103 sends=64 replies=64",
+        "L2_NATIVE_RPC id=228 sends=1 replies=1",
+        "L2_NATIVE_RPC id=4108 sends=0 replies=2",
+        "L2_NATIVE_RPC id=4124 sends=0 replies=14",
+        "L2_NATIVE_CLASS id=0x0 cpu_created=13 alloc_rpc=12 gpu_ok=12 gpu_failed=0",
+        "L2_NATIVE_CLASS id=0x80 cpu_created=12 alloc_rpc=12 gpu_ok=12 gpu_failed=0",
+        "L2_NATIVE_CLASS id=0x2080 cpu_created=12 alloc_rpc=12 gpu_ok=12 gpu_failed=0",
+        "L2_NATIVE_CLASS id=0x8f cpu_created=1 alloc_rpc=0 gpu_ok=0 gpu_failed=0",
+        "L2_NATIVE_CLASS id=0x73 cpu_created=2 alloc_rpc=2 gpu_ok=2 gpu_failed=0",
+        "L2_NATIVE_CLASS id=0x503c cpu_created=1 alloc_rpc=0 gpu_ok=0 gpu_failed=0",
+        "L2_NATIVE_CLASS id=0x7e cpu_created=4 alloc_rpc=3 gpu_ok=3 gpu_failed=0",
+        "L2_NATIVE_CLASS id=0x3e cpu_created=11 alloc_rpc=0 gpu_ok=0 gpu_failed=0",
+        "L2_NATIVE_CLASS id=0x90f1 cpu_created=3 alloc_rpc=6 gpu_ok=6 gpu_failed=0",
+        "L2_NATIVE_CLASS id=0x50a0 cpu_created=6 alloc_rpc=0 gpu_ok=0 gpu_failed=0",
+        "L2_NATIVE_CLASS id=0x40 cpu_created=5 alloc_rpc=0 gpu_ok=0 gpu_failed=0",
+        "L2_NATIVE_CLASS id=0x90 cpu_created=5 alloc_rpc=0 gpu_ok=0 gpu_failed=0",
+        "L2_NATIVE_CLASS id=0xa06c cpu_created=5 alloc_rpc=1 gpu_ok=1 gpu_failed=0",
+        "L2_NATIVE_CLASS id=0x9067 cpu_created=9 alloc_rpc=1 gpu_ok=1 gpu_failed=0",
+        "L2_NATIVE_CLASS id=0xca6f cpu_created=3 alloc_rpc=3 gpu_ok=3 gpu_failed=0",
+        "L2_NATIVE_CLASS id=0xcab5 cpu_created=2 alloc_rpc=2 gpu_ok=2 gpu_failed=0",
+        "L2_NATIVE_CLASS id=0xc2 cpu_created=1 alloc_rpc=0 gpu_ok=0 gpu_failed=0",
+        "L2_NATIVE_CLASS id=0xce97 cpu_created=1 alloc_rpc=1 gpu_ok=1 gpu_failed=0",
+        "L2_NATIVE_CLASS id=0x90cd cpu_created=0 alloc_rpc=1 gpu_ok=1 gpu_failed=0",
+        "L2_NATIVE_CLASS id=0x90d0 cpu_created=0 alloc_rpc=1 gpu_ok=1 gpu_failed=0",
+        "L2_NATIVE_CLASS id=0x70 cpu_created=2 alloc_rpc=2 gpu_ok=2 gpu_failed=0",
+        "L2_NATIVE_CLASS id=0x2 cpu_created=2 alloc_rpc=0 gpu_ok=0 gpu_failed=0",
+        "L2_NATIVE_CLASS id=0xc36f cpu_created=1 alloc_rpc=1 gpu_ok=1 gpu_failed=0",
+        "L2_NATIVE_CLASS id=0x902d cpu_created=1 alloc_rpc=1 gpu_ok=1 gpu_failed=0",
+        "L2_NATIVE_CLASS id=0x402c cpu_created=1 alloc_rpc=1 gpu_ok=1 gpu_failed=0",
+        "L2_NATIVE_CLASS id=0xc661 cpu_created=1 alloc_rpc=0 gpu_ok=0 gpu_failed=0",
+        "L2_NATIVE_CLASS id=0xc96f cpu_created=1 alloc_rpc=1 gpu_ok=1 gpu_failed=0",
+        "L2_NATIVE_CLASS id=0xcec0 cpu_created=1 alloc_rpc=1 gpu_ok=1 gpu_failed=0"
+      ],
+      "register_offsets": 17739,
+      "register_offset_set_sha256": "9f833854a101f6fa0c6cbce051123ca0bdbbce5217e2e1f0239c56b175ef7355",
+      "core_compilation_products": 1101,
+      "rm_calls": [
+        "L1_RM_CALL root status=0x00000000",
+        "L1_RM_CALL gpu-id status=0x00000000",
+        "L1_RM_CALL device status=0x00000000",
+        "L1_RM_CALL subdevice status=0x00000000",
+        "L1_RM_CALL classes status=0x00000000",
+        "L1_REPLAY_CALL vaspace status=0x00000000",
+        "L1_REPLAY_CALL virtual status=0x00000000",
+        "L1_REPLAY_CALL group status=0x00000000",
+        "L1_REPLAY_CALL ctxshare status=0x00000000",
+        "L1_REPLAY_CALL memory-alloc status=0x00000000",
+        "L1_REPLAY_CALL memory-gpu-map status=0x00000000",
+        "L1_REPLAY_CALL memory-cpu-map status=0x00000000",
+        "L1_REPLAY_CALL local status=0x00000000",
+        "L1_REPLAY_CALL memory-alloc status=0x00000000",
+        "L1_REPLAY_CALL memory-gpu-map status=0x00000000",
+        "L1_REPLAY_CALL memory-cpu-map status=0x00000000",
+        "L1_REPLAY_CALL host status=0x00000000",
+        "L1_REPLAY_CALL memory-alloc status=0x00000000",
+        "L1_REPLAY_CALL memory-gpu-map status=0x00000000",
+        "L1_REPLAY_CALL memory-cpu-map status=0x00000000",
+        "L1_REPLAY_CALL error status=0x00000000",
+        "L1_REPLAY_CALL usermode status=0x00000000",
+        "L1_REPLAY_CALL doorbell-map status=0x00000000",
+        "L1_REPLAY_CALL fifo status=0x00000000",
+        "L1_REPLAY_CALL compute status=0x00000000",
+        "L1_REPLAY_CALL schedule status=0x00000000",
+        "L1_REPLAY_CALL work-token status=0x00000000",
+        "L1_RM_CALL replay-resources status=0x00000000"
+      ],
+      "measurement_sha256": "7a6a2930e4f4c9a386c28c340c92a4e3e162a850b72553625d8a80b34fd584e6",
+      "build_inputs": {
+        "kernel": "6a108415b0178979ecf77b337cbe02581a78d65b",
+        "driver": "2b2a687e0bc6500000c0e31f2ebe4535428fd053",
+        "workload": "5d306454ca2906e3ff6b3b1b084e657180d541ab",
+        "config_sha256": "52401559b98a3db75256680d9f3aa08c46f58bed53874711ca1301115c4bc136",
+        "header_sha256": "452d3555b591858767b8dd38da9786f91f7446427003857e2898964fa88e1c8c"
+      }
+    }
+  },
+  "context_templates": {
+    "runs": [
+      {
+        "run": "joint2",
+        "packets": 9,
+        "candidate_static": [
+          {
+            "engine": 1,
+            "entries": [
+              {
+                "buffer_id": 0,
+                "bytes": 3633152,
+                "phys_attr": 4,
+                "initialize": 1,
+                "nonmapped": 1
+              },
+              {
+                "buffer_id": 1,
+                "bytes": 171776,
+                "phys_attr": 4,
+                "initialize": 1,
+                "nonmapped": 1
+              },
+              {
+                "buffer_id": 2,
+                "bytes": 36864,
+                "phys_attr": 4,
+                "initialize": 1,
+                "nonmapped": 1
+              }
+            ]
+          },
+          {
+            "engine": 1,
+            "entries": [
+              {
+                "buffer_id": 5,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 10,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 4,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 11,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 6,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 9,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 2,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 1,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 3,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 0,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              }
+            ]
+          },
+          {
+            "engine": 1,
+            "entries": [
+              {
+                "buffer_id": 5,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 10,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 4,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 11,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 6,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 9,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 2,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 1,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 3,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 0,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              }
+            ]
+          },
+          {
+            "engine": 1,
+            "entries": [
+              {
+                "buffer_id": 5,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 10,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 4,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 11,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 6,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 9,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 2,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 1,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 3,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 0,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              }
+            ]
+          },
+          {
+            "engine": 1,
+            "entries": [
+              {
+                "buffer_id": 5,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 10,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 4,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 11,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 6,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 9,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 2,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 1,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 3,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 0,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              }
+            ]
+          },
+          {
+            "engine": 1,
+            "entries": [
+              {
+                "buffer_id": 5,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 10,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 4,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 11,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 6,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 9,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 2,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 1,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 3,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 0,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              }
+            ]
+          },
+          {
+            "engine": 1,
+            "entries": [
+              {
+                "buffer_id": 5,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 10,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 4,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 11,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 6,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 9,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 2,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 1,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 3,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 0,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              }
+            ]
+          },
+          {
+            "engine": 1,
+            "entries": [
+              {
+                "buffer_id": 5,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 10,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 4,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 11,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 6,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 9,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 2,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 1,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 3,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 0,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              }
+            ]
+          },
+          {
+            "engine": 1,
+            "entries": [
+              {
+                "buffer_id": 5,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 10,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 4,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 11,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 6,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 9,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 2,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 1,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 3,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 0,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              }
+            ]
+          }
+        ],
+        "candidate_static_sha256": "5b25779b331bfde5b8e37bb48cb51759d45948a54bc75c53743f9b5d1a79d434"
+      },
+      {
+        "run": "mapped8",
+        "packets": 9,
+        "candidate_static": [
+          {
+            "engine": 1,
+            "entries": [
+              {
+                "buffer_id": 0,
+                "bytes": 3633152,
+                "phys_attr": 4,
+                "initialize": 1,
+                "nonmapped": 1
+              },
+              {
+                "buffer_id": 1,
+                "bytes": 171776,
+                "phys_attr": 4,
+                "initialize": 1,
+                "nonmapped": 1
+              },
+              {
+                "buffer_id": 2,
+                "bytes": 36864,
+                "phys_attr": 4,
+                "initialize": 1,
+                "nonmapped": 1
+              }
+            ]
+          },
+          {
+            "engine": 1,
+            "entries": [
+              {
+                "buffer_id": 5,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 10,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 4,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 11,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 6,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 9,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 2,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 1,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 3,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 0,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              }
+            ]
+          },
+          {
+            "engine": 1,
+            "entries": [
+              {
+                "buffer_id": 5,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 10,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 4,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 11,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 6,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 9,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 2,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 1,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 3,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 0,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              }
+            ]
+          },
+          {
+            "engine": 1,
+            "entries": [
+              {
+                "buffer_id": 5,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 10,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 4,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 11,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 6,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 9,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 2,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 1,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 3,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 0,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              }
+            ]
+          },
+          {
+            "engine": 1,
+            "entries": [
+              {
+                "buffer_id": 5,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 10,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 4,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 11,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 6,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 9,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 2,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 1,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 3,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 0,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              }
+            ]
+          },
+          {
+            "engine": 1,
+            "entries": [
+              {
+                "buffer_id": 5,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 10,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 4,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 11,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 6,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 9,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 2,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 1,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 3,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 0,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              }
+            ]
+          },
+          {
+            "engine": 1,
+            "entries": [
+              {
+                "buffer_id": 5,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 10,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 4,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 11,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 6,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 9,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 2,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 1,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 3,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 0,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              }
+            ]
+          },
+          {
+            "engine": 1,
+            "entries": [
+              {
+                "buffer_id": 5,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 10,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 4,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 11,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 6,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 9,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 2,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 1,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 3,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 0,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              }
+            ]
+          },
+          {
+            "engine": 1,
+            "entries": [
+              {
+                "buffer_id": 5,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 10,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 4,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 11,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 6,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 9,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 2,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 1,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 3,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              },
+              {
+                "buffer_id": 0,
+                "bytes": 0,
+                "phys_attr": 0,
+                "initialize": 0,
+                "nonmapped": 0
+              }
+            ]
+          }
+        ],
+        "candidate_static_sha256": "5b25779b331bfde5b8e37bb48cb51759d45948a54bc75c53743f9b5d1a79d434"
+      }
+    ],
+    "same_candidate_static": true,
+    "caveat": "First recorded CEC0 client of this fixed reference; equal shapes are candidate constants for this full-stack workload, not a native no-UVM context layout. Addresses and handles remain live symbols.",
+    "full_witness_sha256": "92037755fff8ec95c511ee84f6952e525e2a7c8dbbca1f2f775ba2e1dffe0209"
+  },
+  "register_offsets_file": {
+    "file": "register-offsets.txt",
+    "bytes": 195129,
+    "sha256": "b441f940ad89dd4f9ad3da394de4ea7cfec8855f0c4df8a964f20ffaebc939c4"
   }
 }

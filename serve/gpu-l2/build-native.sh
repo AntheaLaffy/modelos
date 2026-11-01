@@ -5,21 +5,30 @@ repo=$(cd "$(dirname "$0")/../.." && pwd)
 base=${L2_NATIVE_BASE:-/workspaces/l2/reproduce}
 mkdir -p "$base"
 exec 9>"$base/native.lock"; flock 9
+driver_branch=modelos/l2-native-615.78.08
 case ${1:-nonames} in
  native0) pin=7beb63f49b443ef2c0c80af7d7b5c2bc48aa36b5;;
  nohistory) pin=a5a58010798456b7da015a923509c231398bf444;;
  nonames) pin=d8dca5d0dd0924b260074885e98d3fc1f242fc4b;;
- *) echo 'usage: build-native.sh native0|nohistory|nonames' >&2; exit 2;;
+ unprepared) pin=7cf6fae57a2b158f0095e1be87cb7b505ffbc728; driver_branch=modelos/l2-direct-gsp-615.78.08;;
+ warmcompute) pin=ccd0ad07687ffd2ead7f7976cf0bd240ad4bd470; driver_branch=modelos/l2-direct-gsp-615.78.08;;
+ splitcompute) pin=7666d1f5e769138c4d5ee4dcbf3192da55c27193; driver_branch=modelos/l2-direct-gsp-615.78.08;;
+ census-nonames) pin=9162e480bb93d7e969be125e25d4d439114fadbd; driver_branch=modelos/l2-census-615.78.08;;
+ census-split) pin=2b2a687e0bc6500000c0e31f2ebe4535428fd053; driver_branch=modelos/l2-direct-gsp-615.78.08;;
+ *) echo 'usage: build-native.sh native0|nohistory|nonames|unprepared|warmcompute|splitcompute|census-nonames|census-split' >&2; exit 2;;
 esac
 src=$base/linux; nv=$base/nvidia; out=$base/build
 kernel_pin=6a108415b0178979ecf77b337cbe02581a78d65b
 inputs_pin=5d306454ca2906e3ff6b3b1b084e657180d541ab
 if [ ! -d "$src/.git" ]; then git clone --depth 1 --branch modelos/l2-native-v6.18.57 https://github.com/yunwei37/linux.git "$src"; fi
-if [ ! -d "$nv/.git" ]; then git clone --depth 16 --branch modelos/l2-native-615.78.08 https://github.com/yunwei37/open-gpu-kernel-modules.git "$nv"; fi
+if [ ! -d "$nv/.git" ]; then git clone --depth 16 --branch "$driver_branch" https://github.com/yunwei37/open-gpu-kernel-modules.git "$nv"; fi
 # Refuse to overwrite an experiment's tracked changes.
 for tree in "$src" "$nv"; do git -C "$tree" diff --exit-code; git -C "$tree" diff --cached --exit-code; done
+if ! git -C "$src" cat-file -e "$kernel_pin^{commit}" 2>/dev/null; then git -C "$src" fetch --depth 1 origin "$kernel_pin"; fi
 git -C "$src" checkout --detach "$kernel_pin"
+if ! git -C "$nv" cat-file -e "$pin^{commit}" 2>/dev/null; then git -C "$nv" fetch --depth 1 origin "$pin"; fi
 git -C "$nv" checkout --detach "$pin"
+pin=$(git -C "$nv" rev-parse HEAD)
 mkdir -p "$base/inputs" "$out/init/modelos_l1"
 for name in image.py decode.py normalize.py workload-image.json; do
  git -C "$repo" show "$inputs_pin:serve/gpu-l1/$name" > "$base/inputs/$name"

@@ -1,0 +1,7 @@
+add/remove: 1/0 grow/shrink: 3/0 up/down: 718/0 (718)
+Function                                     old     new   delta
+l2_gsp_compute_alloc                           -     487    +487
+modelos_rm_alloc                              92     212    +120
+serverAllocResourceUnderLock                2270    2360     +90
+__FUNCTION__                               68159   68180     +21
+Total: Before=16379309, After=16380027, chg +0.00%
