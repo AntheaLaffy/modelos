@@ -9,9 +9,9 @@ working configuration. Linux and driver sources live outside this repository.
 
 ## Current checkpoint: TCP integration and unused syscall-unit removal
 
-The published Linux branch head is
+This lane's published Linux rebuild snapshot is
 [`a703ee7e56de6ee260e23066a8987b307987a487`](https://github.com/yunwei37/linux/commit/a703ee7e56de6ee260e23066a8987b307987a487).
-NVIDIA remains `194190ef8111df5b95eee594b8750afa2646b03f`.
+The tested NVIDIA rebuild pin is `194190ef8111df5b95eee594b8750afa2646b03f`.
 [Exact rebuild pins](../../kernel/sources.env),
 [current apply/rebase recipe](serving-rebase.md), and
 [method/consumer classification](network.md).
@@ -19,6 +19,13 @@ The independent network source commit is `80f07dc95126`; the unused
 `kernel/sys.o` removal is `096922622e98`. The public manifest exports **11 core
 commits or 12 with KHO**, both cleanly applied to v6.18.57.
 No second implementation patch stack is maintained in ModelOS.
+At the final **2026-11-01 22:04:50 UTC** ref check, concurrent lanes had advanced
+Linux to `1b59a988b8a226ad01d96a8c72b1991fabefb293` (GPU timing) and NVIDIA to
+`84953c21eafc8daa24fa341caa9627a98789aaaf` (opt-in kexec retention/FLR markers).
+Those are observed live heads, not this lane's validated rebuild pins;
+`kernel/sources.env` deliberately keeps the measured snapshots. The later
+hardware/retention changes are not accepted by this CPU trim report.
+[Ref observation](net/publication-refs.json).
 
 The full fork preserves the concurrent CPU/GPU serving port, GPU graph and KHO
 updates. The measured local sys.o checkpoint was `a27db9238`; its unpublished
@@ -394,7 +401,7 @@ replays old RM pointers nor establishes preserved-state handoff.
 
 The canonical source branches are public and were pushed without force:
 
-| Repository / branch | Published head | Upstream base |
+| Repository / branch | Validated rebuild snapshot | Upstream base |
 | --- | --- | --- |
 | [yunwei37/linux — modelos/v6.18.57](https://github.com/yunwei37/linux/tree/modelos/v6.18.57) | `a703ee7e56de6ee260e23066a8987b307987a487` | `2ff600d29ee478d0a8d46ef8a58afb5e038fe692` (v6.18.57) |
 | [yunwei37/open-gpu-kernel-modules — modelos/615.78.08](https://github.com/yunwei37/open-gpu-kernel-modules/tree/modelos/615.78.08) | `194190ef8111df5b95eee594b8750afa2646b03f` | `1a82fbfda8f321b056eb3568850f9316c5e465c5` (615.78.08) |

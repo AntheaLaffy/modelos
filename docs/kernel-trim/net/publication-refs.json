@@ -1,0 +1,10 @@
+{
+  "observed_at_utc": "2026-11-01T22:04:50Z",
+  "linux_observed_head": "1b59a988b8a226ad01d96a8c72b1991fabefb293",
+  "nvidia_observed_head": "84953c21eafc8daa24fa341caa9627a98789aaaf",
+  "linux_validated_pin": "a703ee7e56de6ee260e23066a8987b307987a487",
+  "nvidia_validated_pin": "194190ef8111df5b95eee594b8750afa2646b03f",
+  "later_linux_change": "GPU finite/resident launch timestamp measurements; not measured by trim lane",
+  "later_nvidia_change": "Opt-in guest kexec shutdown retention and FLR markers; not measured by trim lane",
+  "policy": "Preserve concurrent publication; do not silently retarget validated configs or infer nv_test hardware PASS from other GPU workloads."
+}
