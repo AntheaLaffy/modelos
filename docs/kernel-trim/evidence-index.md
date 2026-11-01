@@ -13,6 +13,9 @@ The larger checkpoint directories have independent inventories:
 [fork publication/NV-test](forks/README.md). The rows below cover the aggregate
 measurement table and the smaller source/config inventory directory.
 
+The newer [minimal KHO receiver inventory](kho/README.md) covers the real
+RAM-only warm handover and its separate control/receiver/test artifacts.
+
 | Artifact | Bytes | SHA256 | Content commit | Purpose |
 | --- | ---: | --- | --- | --- |
 | [bloat-baseline-modelos.txt](inventory/bloat-baseline-modelos.txt) | 1,176 | `c95e399495f3a4d98c84d60cf2a8a56e1b5da7fe321ae5b8944ea7a0f49d01b5` | `f6b5ddb` | Full generated symbol-size comparison |

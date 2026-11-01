@@ -20,7 +20,7 @@ docs/test-plan.md            acceptance plan and test entrypoints
 docs/test-results/<run-id>/  test reports and bounded evidence
 docs/kernel-trim/README.md  trim status and reproduction
 docs/kernel-trim/trim/      classification and direct-RM explanation
-docs/kernel-trim/{forks,inventory,logs,trim}/  retained checkpoint evidence
+docs/kernel-trim/{forks,inventory,kho,logs,trim}/  retained checkpoint evidence
 docs/minimal-serve/README.md         CPU serving status and reproduction
 docs/gpu-serve/README.md     GPU reference and lane status
 docs/gpu-serve/{l1,l2,kexec}.md       path-specific reports and adjacent L1 evidence
@@ -30,6 +30,7 @@ docs/references/            original source material, kept distinct from analysi
 kernel/sources.env         tested public-fork revision pins
 kernel/configs/             current and reference profile configs
 kernel/patches/README.md    canonical source and remaining integration-patch guide
+kernel/kho/                 guest-only warm RAM continuity harness
 kernel/                     build, boot, measurement and audit tools
 serve/                      CPU runtime, client and model preparation
 serve/gpu/                  stock Linux GPU reference tools
@@ -41,8 +42,7 @@ tests/                      test-lane runners and checks
 
 `docs/design/` is reserved for Claude and is not currently present; the lane
 draft is retained in `docs/proposals/design-draft.md` as provenance for the
-coordinator-adopted design. `review-notes.md` enters the
-document index when committed. The research taxonomy is already consolidated
+coordinator-adopted design. `review-notes.md` is also committed and indexed as a proposal. The research taxonomy is already consolidated
 under `docs/research/`, with `docs/related-work.md` as its stable entrypoint.
 The original conversation remains at its governing reference path, now
 indexed by [`docs/references/README.md`](references/README.md); moving it would
@@ -90,6 +90,7 @@ evidence remains tracked; adding an ignore pattern would not remove it.
 | L1 generated candidate | `serve/gpu-l1/normalized-candidate.json` is 2,147,282 bytes; deliberately incomplete, not an accepted general replay tape. Keep the accepted bounded workload plan separate. | [GPU evidence and generated-input inventory](gpu-serve/evidence-index.md) |
 | Trim checkpoint output | 55 raw/table artifacts total 2,043,156 bytes; largest is `mm-to-final-bloat.txt`, 574,114 bytes. Full symbol diffs, per-symbol measurements and build logs are owner candidates for external storage plus bounded summaries. | [Trim inventory](kernel-trim/trim/evidence-index.md) |
 | Test build output | Three evidence directories total 550,086 bytes; two committed `integration-build.log` blobs are byte-identical. Keep run provenance while avoiding new duplicate full build logs. | [First run](test-results/2026-10-31-235652Z-532171/evidence/README.md), [reference run](test-results/2026-10-31-000518Z-578011/evidence/README.md), [runtime run](test-results/2026-10-31-0012-runtime/evidence/README.md) |
+| Minimal KHO receiver | Eight committed config/log/JSON records total 87,274 bytes. A receive-only warm RAM handover passes; GPU handoff remains unverified. | [KHO inventory](kernel-trim/kho/README.md) |
 | Reference export | The original conversation is 157,776 bytes of source material, not build output. Preserve its contents and governing link. | [Reference inventory](references/README.md) |
 | Compiler/model/disk/trace outputs | No currently tracked path matches `.gitignore`; no tracked model, VM disk, compiled binary or trace archive was found. `tests/bin/qemu-system-x86_64` is a Python wrapper, not a vendored QEMU binary. | Ignore-rule and tracked-file checks; [GPU inventory](gpu-serve/evidence-index.md) records raw traces outside Git |
 
@@ -113,8 +114,8 @@ to conceal these historical records; this audit reports them explicitly.
 | Serve | `docs/minimal-serve/{boot.log,tests.log,host-check.json,reference.json,results.json,config-diff.txt}` | Move to `docs/minimal-serve/evidence/<recorded-run>/` with an index. Update report links and the report-output paths in `serve/prepare_model.py`, `serve/check_host.py`, `serve/client.py` and any test consumers before changing destinations. |
 | Serve / L1 | `docs/gpu-serve/reference-*`, `l1-*`, and `serve/gpu-l1/normalized-candidate.json` | Group stock-reference, recording, ablation, probe, replay and Qwen evidence into separate indexed runs. Review the 2.15-MB incomplete candidate for externalization while keeping the accepted workload plan reviewable. Update producer paths and links; raw L1 traces stay under `/workspaces/traces/l1/`. |
 | L2 | `serve/gpu-l2/`, `docs/gpu-serve/l2.md`, PVC captures | Keep raw captures under `/workspaces/traces/l2/`; add a bounded machine-readable manifest for the reported joint-run hashes, sizes, source pin and admission gaps if needed for later replay. No raw tapes need copying into Git. |
-| Kexec | `serve/gpu-kexec/results/*` and `docs/gpu-serve/kexec.md` | Move documentation evidence/config snapshots to an indexed `docs/gpu-serve/evidence/<kexec-run>/` when the owner updates generators and links. Keep executable experiments under `serve/gpu-kexec/` and preserve `/workspaces/kexec/` artifacts. The current [results index](../serve/gpu-kexec/results/README.md) covers the existing location. |
-| Design proposal lane / Claude | Retained `docs/proposals/design-draft.md`, forthcoming `review-notes.md`; protected design files | The original draft has been adopted by Claude into the governing design. Proposal authors maintain proposals; only Claude reconciles further changes into `docs/design.md`, `docs/design/` and the operator record. Keep status snapshots explicit and reconcile the later consolidated CPU static failure through that owner. |
+| Kexec | `serve/gpu-kexec/results/*`, `docs/gpu-serve/kexec.md`, and the newer trim receiver | Reconcile the historical full-producer-config link failures with the now-published receive-only RAM success. Integrate the receiver split with matching GPU firmware/L1 payloads and qualify K1/K2 separately. Move documentation evidence only when updating generators and links; preserve `/workspaces/kexec/` artifacts and the [current result index](../serve/gpu-kexec/results/README.md). |
+| Design proposal lane / Claude | Retained `docs/proposals/design-draft.md`, `review-notes.md`; protected design files | The original draft has been adopted by Claude into the governing design. Proposal authors maintain proposals; only Claude reconciles further changes into `docs/design.md`, `docs/design/` and the operator record. Keep status snapshots explicit and reconcile the later consolidated CPU static failure through that owner. |
 | Test | `docs/test-results/*`, especially the three `*/evidence/` build logs | Keep the consolidated CPU summary and literal static FAIL. Group loose dated summaries/JSON with their run or add stable navigation; reduce duplicate full build logs only after updating consumers and preserving hashes. Existing runtime/static evidence must stay distinct. |
 | Repo | Research taxonomy, references and document indexes | Research consolidation is complete; reference contents remain at stable paths with a provenance index. Maintain document/evidence indexes and links as owners land moves; no research/source facts were rewritten by this cleanup. |
 

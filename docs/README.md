@@ -77,6 +77,32 @@ and future moves. Proposed paths are not completed results.
 
 - [L1 generated replay inputs](../serve/gpu-l1/README.md) — Artifact byte sizes, SHA256, content commits and owner-report provenance.
 
+- [Minimal KHO receiver evidence](kernel-trim/kho/README.md) — Trimmed receive-only warm RAM continuity, sizes, hashes and control/test provenance; GPU handoff unverified.
+
+- [Design review notes: evidence, decisions and numerical targets](proposals/review-notes.md) — Evidence review and numerical-target proposals under the performance-first design; only Claude adopts decisions.
+
+- [CPU rerun evidence: 2026-11-01-183106Z-686884](test-results/2026-11-01-183106Z-686884/evidence/README.md) — Evidence sizes, SHA256 and content-commit provenance for the committed rerun.
+
+- [Owning-lane handoff](test-results/2026-11-01-183106Z-686884/owner-handoff.md) — Literal product/harness failures and owner diagnostics.
+
+- [CPU test run 2026-11-01-183106Z-686884](test-results/2026-11-01-183106Z-686884/summary.md) — Recorded test run or protocol; consult its source pin and explicit verdict.
+
+- [isolation: NOT RUN](test-results/2026-11-01-183106Z-isolation/summary.md) — Protocol only; no measured result or claim acceptance.
+
+- [performance: NOT RUN](test-results/2026-11-01-183106Z-performance/summary.md) — Protocol only; no measured result or claim acceptance.
+
+- [isolation: NOT RUN](test-results/2026-11-01-183616Z-isolation/summary.md) — Protocol only; no measured result or claim acceptance.
+
+- [performance: NOT RUN](test-results/2026-11-01-183616Z-performance/summary.md) — Protocol only; no measured result or claim acceptance.
+
+- [isolation: NOT RUN](test-results/2026-11-01-isolation.md) — Protocol only; no measured result or claim acceptance.
+
+- [Owning-lane handoff — 2026-11-01](test-results/2026-11-01-lane-handoff.md) — Literal product/harness failures and owner diagnostics.
+
+- [performance: NOT RUN](test-results/2026-11-01-performance.md) — Protocol only; no measured result or claim acceptance.
+
+- [ModelOS L1 RM resource trace, version 1](../serve/gpu-l1/trace-format.md) — Versioned symbolic RM replay contract, inputs, relocation rules and validation boundaries.
+
 Only Claude edits the governing operator record and design. Documents in
 `docs/proposals/` are proposals; lane reports and manifests establish observed
 results. New evidence indexes describe retained blobs without moving them.

@@ -17,6 +17,11 @@ Read the [design](docs/design.md), the governing
 [operator instructions](docs/user-instruction.md), and the
 [documentation index](docs/README.md).
 
+The current goal is best-in-class performance with a significant advantage
+over existing systems; isolation is deferred under the
+[performance-first design](docs/design.md#0-performance-focus-quote-41-2026-11-01).
+A matched performance advantage has not yet been demonstrated.
+
 ## Current status
 
 This is an early research system, not a production runtime. The following
@@ -27,11 +32,11 @@ records describe completed runs; they do not imply a service is currently up.
 | Kernel trimming | C and Rust kernel-only images boot in KVM without user init or initramfs. Current CPU profiles remove user-entry and process-MM code; internal kernel tasks and hardware mappings remain. | [Report](docs/kernel-trim/README.md), [classification](docs/kernel-trim/trim/classification.md), [CPU boot](docs/kernel-trim/trim/current-cpu-boot.log) |
 | CPU serving | Qwen3-0.6B runs in a four-vCPU, 4-GiB KVM guest. Five prompts match 64 greedy reference tokens each; concurrency, cancellation and arena reclamation are checked. The recorded VM was stopped after acceptance. | [Report and reproduction](docs/minimal-serve/README.md), [results](docs/minimal-serve/results.json), [test log](docs/minimal-serve/tests.log) |
 | GPU reference | An ordinary Linux guest with the full NVIDIA stack passes a checked RTX 5090 cubin computation. This validates the reference environment, not ModelOS GPU inference. | [Report](docs/gpu-serve/README.md), [result](docs/gpu-serve/reference-result.json), [console](docs/gpu-serve/reference-boot.log) |
-| L1 GPU replay | Demonstrated on RTX 5090 in a fresh kernel-only guest: direct RM, persistent GPU Qwen3-0.6B, 320/320 reference tokens across five prompts and clean completion/free. This is a workload-specific plan with sequential requests, not a general CUDA replay engine or a TCP GPU service. | [L1 report](docs/gpu-serve/l1.md#qwen-acceptance-results-pass), [independent token check](docs/gpu-serve/l1-qwen-checked.json) |
+| L1 GPU replay | Demonstrated on RTX 5090 in fresh kernel-only guests: direct RM, persistent GPU Qwen3-0.6B and 320/320 tokens per run. A symbolic resource-table interpreter passes both 8-GiB/4-vCPU and 12-GiB/2-vCPU layouts with the same image/trace. Arbitrary CUDA replay, a TCP GPU service and a performance advantage remain unqualified. | [L1 report](docs/gpu-serve/l1.md#follow-up-1-reusable-resource-replay-and-two-guest-configurations), [matrix manifest](docs/gpu-serve/l1-replay-matrix.json) |
 | L2 GSP/MMIO replay | In progress: instrumented stock-driver captures and checked cubins are recorded, including joint user-mapping observations. RM-free replay and kernel-only integration are not implemented/qualified; measured RM removal is zero. | [L2 report](docs/gpu-serve/l2.md#joint-observations-and-the-replay-admission-blocker) |
-| Kexec/KHO | In progress: stock-to-stock KHO preserves and checks 2 MiB. The ModelOS KHO receiver fails to link; GPU K1/K2 and first-token timing have not run. | [Kexec results](docs/gpu-serve/kexec.md#results), [receiver build result](serve/gpu-kexec/results/modelos-build-result.json) |
-| CPU test acceptance | Unit/numerics, C/Rust boot/static checks and CPU service runtime checks pass. Overall acceptance remains **FAIL**: the separate serving ELF retains `do_mmap`, `handle_mm_fault`, `start_thread` and `user_mode_thread`. | [Test summary](docs/test-results/2026-10-31-summary.md), [static failure handoff](docs/test-results/2026-10-31-serve-static-failure.md) |
-| Research | Primary-source survey is recorded. Backend target portability, OS-only performance gains, GPU-state handoff and production training/isolation are not established. | [Research summary](docs/research/README.md), [related work](docs/related-work.md) |
+| Kexec/KHO | In progress: stock-to-stock and ordinary-Linux-to-trimmed-receiver warm RAM continuity both pass for 2 MiB. The minimal receive-only path resolves the older producer-config link failure. GPU K1/K2, retained model/device state and first-token timing remain unverified. | [Receiver report](docs/kernel-trim/README.md#kho-receiver-integration-2026-11-01), [warm result](docs/kernel-trim/kho/warm-result.json), [GPU follow-up](docs/gpu-serve/kexec.md#results) |
+| CPU test acceptance | Unit/numerics, C/Rust boot/static checks and CPU service runtime checks pass. Overall acceptance remains **FAIL**: the separate serving ELF retains `do_mmap`, `handle_mm_fault`, `start_thread` and `user_mode_thread`. | [Fresh test summary](docs/test-results/2026-11-01-183106Z-686884/summary.md), [static failure handoff](docs/test-results/2026-10-31-serve-static-failure.md) |
+| Research | Primary-source survey is recorded. Backend target qualification, an optimized same-backend OS benefit, GPU-state handoff and production training are not established; isolation is deferred. | [Research summary](docs/research/README.md), [related work](docs/related-work.md) |
 
 The original [design proposal](docs/proposals/design-draft.md) is retained as
 provenance for the coordinator-adopted [design](docs/design.md). Its original
@@ -44,9 +49,9 @@ reports above for current acceptance.
 | --- | --- |
 | Kernel-only C/Rust boot; 644,096-byte CPU bzImages and source/ELF checks | [Kernel acceptance record](docs/test-results/2026-10-31-kernel.json) |
 | CPU Qwen3-0.6B serving, 320 reference tokens, concurrency/cancellation and reclamation | [CPU runtime record](docs/test-results/2026-10-31-0012-runtime/evidence/integration-results.json) |
-| Hardware GPU bring-up replay and persistent Qwen3: 320/320 tokens | [Independent L1 check](docs/gpu-serve/l1-qwen-checked.json) |
+| Hardware GPU bring-up replay and persistent Qwen3: 320/320 tokens in each of two fresh guest layouts | [L1 replay matrix](docs/gpu-serve/l1-replay-matrix.json) |
 | g485 GPU/audio/Thunderbolt passthrough setup exercised by a checked stock guest | [Assignment and reference manifest](docs/gpu-serve/reference-result.json) |
-| CPU functional tests pass; one serving-image static acceptance check fails | [Consolidated test results](docs/test-results/2026-10-31-summary.md) |
+| CPU functional tests pass; one serving-image static acceptance check fails | [Fresh test results](docs/test-results/2026-11-01-183106Z-686884/summary.md) |
 
 ## Repository layout
 
