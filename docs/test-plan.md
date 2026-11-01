@@ -196,6 +196,21 @@ platform/model/backend cells are recorded as unsupported/not_run with evidence,
 never silently dropped. Strong service engines do not substitute for the
 paired same-backend OS control, and eager Python is not a competitive baseline.
 
+Quote 45/design section 0 adds a separate launch-mechanism ablation. For the
+three same-Core/backend systems, compare **persistent kernel**, **host-created
+CUDA Graph replayed through RM**, **device-side graph launch**, and
+**persistent kernel plus graph**. Cross the same four platform/model rows,
+two arrival profiles, two backgrounds, four offered rates and five repetitions:
+4 × 3 × 4 × 2 × 2 × 4 × 5 = **3840 logical launch cells, all not run**.
+Do not add these to the primary matrix as distinct executed runs: a shared
+cell requires identical frozen manifests. Qualify flash-attention-style kernels,
+fused GEMMs, tensor cores, paged KV and multi-stream with real ModelOS execution,
+reference outputs and GPU-written completion/trace/reclamation evidence.
+These required mechanisms/features are pending when unimplemented; they cannot
+be silently omitted as unsupported. This stub does not implement or execute
+them. Keep useful work, math and resource contracts equal and attribute CPU
+enqueue, GPU execution and synchronization separately.
+
 Metric definitions use identical external gateway `monotonic_ns` timestamps:
 
 - **TTFT**: first received token minus tokenized request submission; includes

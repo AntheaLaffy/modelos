@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Emit preregistered, explicitly unrun research protocols. Never benchmark."""
 import datetime as dt
+import hashlib
 import json
 from pathlib import Path
 import subprocess
@@ -12,8 +13,9 @@ assert suite in ('performance', 'isolation')
 root = Path(__file__).resolve().parents[1]
 common = dict(suite=suite, status='not_run', **{'pass': None},
     commit=subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=root, text=True).strip(),
-    reason='Protocol only; qualified same-backend service, controlled hardware and fault-injection hooks are prerequisites',
-    design_source='docs/design.md sections 0, 2 and 12; quote 41 makes performance primary and defers C3. Sampling choices are test-lane proposals.')
+    reason='Protocol only; qualified same-backend service, controlled hardware and frozen workload/tuning manifests are prerequisites',
+    design_sha256=hashlib.sha256((root/'docs/design.md').read_bytes()).hexdigest(),
+    design_source='docs/design.md sections 0, 2 and 12; quotes 41/45 make performance and measured launch mechanisms primary, with C3 deferred. Sampling choices are test-lane proposals.')
 if suite == 'performance':
     common.update(claims=['C1', 'C2 comparison controls', 'C3 overhead control'], matrix=dict(
         platform_model_rows=[['RTX 5090', 'Qwen3-0.6B'], ['RTX 5090', 'Llama-3.2-1B'],
@@ -35,6 +37,18 @@ if suite == 'performance':
             'exact CPU affinity/IRQ/RT priorities/cgroup memory+CPU settings'],
         unresolved='No run until these inputs and a capable same-backend implementation exist. Do not fill with invented hashes.',
         additional_design_references='Record unavailable platform/model/backend cells as unsupported/not_run with evidence; never substitute eager Python or silently drop a stronger supported baseline'),
+        launch_matrix=dict(
+            systems=['Linux same Core/backend', 'tuned Linux same Core/backend', 'ModelOS same Core/backend'],
+            mechanisms=['persistent kernel', 'host-created CUDA Graph replayed through RM',
+                        'device-side graph launch', 'persistent kernel plus graph'],
+            other_axes='Same four platform/model rows, two arrivals, two backgrounds, four loads and five repetitions as the primary matrix',
+            logical_cells=3840,
+            status='not_run',
+            qualification='Each mechanism must execute in ModelOS and pass independent numerical checks before performance sampling; unimplemented is pending, not a silently dropped requirement',
+            required_features=['flash-attention-style kernels', 'fused GEMMs', 'tensor cores', 'paged KV', 'multi-stream'],
+            feature_evidence='For each feature preserve cubin/compiler/source/config hashes, fresh RM replay and GPU-written completion, reference outputs, queue/memory reclamation and trace coverage',
+            comparison='Hold model, math, useful work and resource contract fixed across paired mechanisms; attribute CPU enqueue, GPU execution and synchronization separately',
+            overlap='Separate launch-mechanism experiment; primary-matrix cells may be shared only with identical frozen manifests. Do not sum as unique executed runs'),
         metrics=dict(
             clock='External gateway monotonic_ns; identical gateway/transport in each paired system',
             ttft_ms='(first received token - tokenized request submission)/1e6; includes queue, prefill and transport',
@@ -54,7 +68,7 @@ if suite == 'performance':
             uncertainty='All five paired repetitions and paired effect distribution/95% bootstrap CI, seed 0, 10000 resamples; no single-run speedup',
             timing_boundary='Steady state excludes model load/boot/tokenization; report load, recovery and kexec separately, never mix boundaries'))
 else:
-    common.update(claims=['C3'], priority='deferred by operator quote 41; not a current performance/CPU acceptance gate', cases=[
+    common.update(claims=['C3'], reason='Deferred protocol only; fault-injection hooks are not a current performance prerequisite', priority='deferred by operator quote 41; not a current performance/CPU acceptance gate', cases=[
         'KV offset below/above request arena and malformed extent rejected',
         'request A cannot read or overwrite live request B KV/output',
         'cancel/free/reuse with stale generation/descriptor and delayed completion',
