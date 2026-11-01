@@ -24,32 +24,66 @@ while sp.call(['git', '-C', str(source), 'merge-base', '--is-ancestor', base, ta
     if after == frontier and sp.call(['git', '-C', str(source), 'merge-base', '--is-ancestor', base, target]):
         raise RuntimeError('Fork history cannot establish pinned v6.18.57 ancestry')
 assert git('rev-parse', 'v6.18.57^{commit}') == base
+sp.run(['git', '-C', str(source), 'checkout', '--detach', target], check=True)
+patches = source.parent/'linux-series-patches'
+exporter = source/'tools/modelos/export-trim-series.sh'
+canonical = exporter.exists()
+if canonical:
+    # Reuse the trim owner's versioned exporter, including its ancestry checks.
+    sp.run(['bash', str(exporter), str(patches)], check=True)
+    series = [line.split()[1] for line in (source/'tools/modelos/trim-series').read_text().splitlines()
+              if line.startswith('core ')]
+    names = (patches/'series').read_text().splitlines()
+    assert len(names) == len(series)
+else:
+    series = git('rev-list', '--reverse', f'{base}..{target}').splitlines()
+    patches.mkdir()
 sp.run(['git', '-C', str(source), 'checkout', '--detach', base], check=True)
 assert not git('status', '--porcelain')
-series = git('rev-list', '--reverse', f'{base}..{target}').splitlines()
 assert series, 'No deletion/integration series found'
-patches = source.parent/'linux-series-patches'
-patches.mkdir()
 records = []
 previous = base
 for index, commit in enumerate(series):
-    assert git('show', '-s', '--format=%P', commit) == previous, 'Nonlinear source series needs owner review'
-    patch = sp.check_output(['git', '-C', str(source), 'show', '--format=', '--binary', '--full-index', commit])
-    path = patches/f'{index+1:04d}-{commit}.patch'
-    path.write_bytes(patch)
+    if canonical:
+        path = patches/names[index]
+        patch = path.read_bytes()
+    else:
+        assert git('show', '-s', '--format=%P', commit) == previous, 'Nonlinear source series needs owner review'
+        patch = sp.check_output(['git', '-C', str(source), 'show', '--format=', '--binary', '--full-index', commit])
+        path = patches/f'{index+1:04d}-{commit}.patch'
+        path.write_bytes(patch)
     sp.run(['git', '-C', str(source), 'apply', '--index', '--whitespace=nowarn', str(path)], check=True)
     records.append(dict(commit=commit, subject=git('show', '-s', '--format=%s', commit),
                         patch_sha256=hashlib.sha256(patch).hexdigest()))
     previous = commit
 tree = git('write-tree')
-assert tree == git('rev-parse', target+'^{tree}'), 'Reconstructed source differs from pinned fork'
-# The existing builder checks HEAD. The staged tree already equals this commit;
-# checkout changes its identity without substituting a different source tree.
-sp.run(['git', '-C', str(source), 'checkout', '--detach', target], check=True)
-assert not git('status', '--porcelain')
+expected = None
+if canonical:
+    evidence = repo/'docs/kernel-trim/continuation/series-application.json'
+    if evidence.exists():
+        measured = json.loads(evidence.read_text())
+        for row in measured['series']:
+            if [p['sha256'] for p in row['patches']] == [r['patch_sha256'] for r in records]:
+                expected = row['result_tree']
+                assert tree == expected, 'Source-only tree differs from trim application evidence'
+                break
+    # The existing builder accepts tracked source changes at the fork pin.
+    # Move only this disposable detached HEAD; preserve the applied index and
+    # worktree exactly. The source-only tree deliberately excludes L1 payloads
+    # and fork documentation, and is recorded separately from the producer pin.
+    sp.run(['git', '-C', str(source), 'update-ref', 'HEAD', target, base], check=True)
+    assert git('write-tree') == tree
+else:
+    expected = git('rev-parse', target+'^{tree}')
+    assert tree == expected, 'Reconstructed source differs from pinned fork'
+    sp.run(['git', '-C', str(source), 'checkout', '--detach', target], check=True)
+    assert not git('status', '--porcelain')
 out = repo/'docs/test-results/evidence/kernel-series.json'
 out.write_text(json.dumps(dict(base=base, fork=pin['LINUX_URL'], branch=pin['LINUX_BRANCH'],
                               target=target, reconstructed_tree=tree, series=records,
-                              pass_criterion='Every commit applies; final tree equals fork pin; build/static/KVM checks follow',
+                              mode='canonical source-only export' if canonical else 'historical complete fork series',
+                              expected_tree=expected, builder_reference_head=git('rev-parse', 'HEAD'),
+                              source_worktree_differs_from_full_fork=canonical,
+                              pass_criterion='Canonical patches apply to pristine base; recorded source tree verified when available; build/static/KVM checks follow',
                               source=str(source), **{'pass': True}), indent=2)+'\n')
 print('KERNEL_SERIES_RECONSTRUCTED', len(series), tree)

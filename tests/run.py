@@ -223,7 +223,7 @@ def outside(suite):
         for name in ('build', 'logs', 'src', 'venvs'):
             (sandbox/name).mkdir()
         if suite in ('all', 'kernel', 'integration'):
-            pin = dict(line.strip().split('=', 1) for line in (REPO/'kernel/sources.env').read_text().splitlines()
+            pin = dict(line.strip().split('=', 1) for line in (sandbox/'repository/kernel/sources.env').read_text().splitlines()
                        if line and not line.startswith('#'))
             clone('/workspaces/src/linux', sandbox/'src/linux', pin['LINUX_COMMIT'])
             metadata['linux_pin'] = pin
@@ -232,12 +232,12 @@ def outside(suite):
             model.mkdir(parents=True)
             # Cached immutable checkpoint is copied; flat weights/reference are regenerated.
             sp.run(['cp', '-a', '--reflink=auto', '/workspaces/models/qwen3-0.6b/hf', str(model/'hf')], check=True)
-            pinned = json.loads((REPO/'docs/minimal-serve/reference.json').read_text())
+            pinned = json.loads((sandbox/'repository/docs/minimal-serve/reference.json').read_text())
             (model/'revision.txt').write_text(pinned['revision']+'\n')
         command_log = dest/'runner.log'
         with command_log.open('w') as log:
             code = sp.call(['unshare', '--mount', '--propagation', 'private', 'bash',
-                            str(REPO/'tests/sandbox.sh'), str(sandbox), suite], stdout=log, stderr=sp.STDOUT)
+                            str(sandbox/'repository/tests/sandbox.sh'), str(sandbox), suite], stdout=log, stderr=sp.STDOUT)
     except Exception as exc:
         metadata.update(error=str(exc), traceback=traceback.format_exc())
     finally:

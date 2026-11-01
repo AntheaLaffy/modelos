@@ -47,8 +47,9 @@ snapshot, preserving other lanes' working trees and VMs. The checkpoint
 cache is copied, and the installed Python environment is mounted read-only.
 The original model flat file, compiled kernels and prior inference results
 are not reused. The Linux fork pin comes from `kernel/sources.env`. The
-kernel suite checks out pristine v6.18.57, applies every actual fork commit
-in order, verifies the resulting source tree, then calls the trim builder.
+kernel suite checks out pristine v6.18.57, applies the canonical deletion
+series in order, verifies the resulting source tree, then calls the trim
+builder. Pins predating the canonical exporter use the complete fork series.
 The serve builder's current source recipe is recorded separately; during
 its migration, a run is pinned to the committed recipe, never dirty lane work.
 Source downloads may be cached; compilation and model export/reference
@@ -67,7 +68,7 @@ are evidence/debug artifacts, not additional Coder Workspaces or services.
 | Engine numerics / `unit` | `tests/numerics.py` links `serve/qwen_fp.c` and includes the actual `qwen.h`; HF hooks capture each transformer layer | For the first three prompt positions, compare all 1024 hidden values after all 28 layers, at arena capacities 3, 64 and 256: 252 comparisons. Require finite/allclose outputs with absolute and relative tolerance 0.0005, exact argmax IDs, and maximum-logit absolute error at most 0.005. Record actual errors. This covers nonzero-position RoPE and KV history; it is not exhaustive numerical verification of every input or every logit. |
 | Arena primitive / `unit` | Same actual header/layout and engine calls | Arena bytes equal real scratch size plus `2 * 28 * capacity * 1024 * sizeof(float)`; a 64-byte trailing canary remains intact across all layer calls at each tested capacity. No copied inference or allocator implementation. |
 | Request lifecycle / `integration` | Existing real kernel domain scheduler through `serve/client.py --test` | Admission, READY/BUSY/DONE, cancellation, invalid-budget rejection, descriptor release and arena counters are observed on the real kernel. There is currently no standalone host domain-unit API: these checks are integration coverage, not a claim of isolated lifecycle unit coverage or exhaustive race/fault coverage. |
-| Kernel image / `kernel` | `tests/kernel_series.py` reconstructs the actual deletion/integration series from `yunwei37/linux` `modelos/v6.18.57` on pristine upstream commit `2ff600d29ee478d0a8d46ef8a58afb5e038fe692`; existing `kernel/build.sh`, `kernel/audit-entry.py`, `kernel/boot.sh` | Every commit applies in order and the reconstructed Git tree equals the pin's tree; both C/Rust profiles build and boot without initrd/rootfs/user init. Four workers reach CPL 0/mm=none and 20-second busy reports, stop/return is 37, QMP quits at 30 seconds. Existing ELF/GDT/opcode audit passes. Patch hashes, source/tree pins, compiler/image/config hashes are retained. Shallow history is deepened only in the disposable source clone. |
+| Kernel image / `kernel` | `tests/kernel_series.py` applies the canonical trim exporter series from `yunwei37/linux` `modelos/v6.18.57` to pristine upstream commit `2ff600d29ee478d0a8d46ef8a58afb5e038fe692`, with historical whole-fork fallback for older pins; existing `kernel/build.sh`, `kernel/audit-entry.py`, `kernel/boot.sh` | Every patch applies in order; source-only tree matches matching trim application evidence when available (historical whole-fork mode equals the pin tree). Both C/Rust profiles build and boot without initrd/rootfs/user init. Four workers reach CPL 0/mm=none and 20-second busy reports, stop/return is 37, QMP quits at 30 seconds. Existing ELF/GDT/opcode audit passes. Patch hashes, producer pin and actual compiled tree are retained separately. Shallow history is deepened only in the disposable source clone. |
 | Image regression / `kernel`, `integration` | Measure actual bzImage/ELF and config/image SHA256 | CPU C/Rust bzImage at most 708608 bytes (recorded 644096 + 10%, rounded up to 512 bytes); serve at most 1510503 bytes (recorded 1373184 + 10%, rounded up). Report exact bytes and hashes. A threshold violation fails the suite for owner review; thresholds are size budgets, not proof of semantic minimality or resident-memory use. |
 | Serve correctness / `integration` | Fresh `serve/build.sh`, the same `kernel/audit-entry.py` used for the trim images, `serve/boot.py`, `serve/client.py --test`, QMP stop | Five prompts × 64 greedy tokens exactly equal the newly regenerated FP32 reference. All four worker contexts are CPL 0 / `mm=none`; task scans report zero user address spaces. Serve config disables initramfs and executable formats; the common entry audit requires absent user-entry/exec/user-MM symbols, zero user GDT entries and zero syscall return instructions. A static failure does not skip the independent runtime checks, but still fails integration overall. |
 | Concurrency/cancellation / `integration` | Same existing acceptance client | Four simultaneous 64-token streams match exactly; a fifth cancels after at least four matching prefix tokens and before 64. Peak active domains is at least five. All arenas/descriptors/bytes return to zero and admitted equals released. Cancellation may race with already transmitted tokens. |
@@ -84,6 +85,16 @@ The kernel suite compares each built ELF SHA256 with the trim lane's
 only**: a differing hash is recorded, never a failure by itself. Source path,
 build timestamp and toolchain can affect it. Source reconstruction, static
 checks, size budget and real boot are the acceptance criteria.
+
+When the pin provides `tools/modelos/export-trim-series.sh`, the test invokes
+that canonical helper and applies its core mail patches, excluding unrelated
+L1 application payloads and documentation. Patch hashes and the source-only
+tree are recorded and checked against matching trim application evidence.
+The existing builder requires HEAD at the producer pin but permits tracked
+source changes: the test updates only its disposable detached HEAD reference,
+preserving the applied source/index tree and recording that it differs from
+the full fork tree. This is an intentional source-only build, not a claim of
+a clean checkout of the whole fork. No product build helper is changed.
 
 ## GPU suites: GPU owners only
 
