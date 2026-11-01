@@ -1,0 +1,18 @@
+{
+  "hardware_execution": false,
+  "scope": "New source-record schema parsing only; actual completed run bytes unchanged",
+  "checks": [
+    {
+      "record": "docs/kernel-trim/format/series-application.json",
+      "patches": 13,
+      "matched_tree": "6a5e4ea947a4b5b8c993081c1e9765d0dd9eb4a8",
+      "mismatch_declined": true
+    },
+    {
+      "record": "docs/kernel-trim/net/final-series-application.json",
+      "patches": 11,
+      "matched_tree": "40629c9ccec06beba6c92598b4ad7cc8b7ec5d62",
+      "mismatch_declined": true
+    }
+  ]
+}

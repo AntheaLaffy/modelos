@@ -92,6 +92,10 @@ def kernel():
             latest = REPO/'docs/kernel-trim/net'/('final-rust-measure.json' if profile.endswith('-rust') else 'final-cpu-measure.json')
             measured = latest if latest.exists() else REPO/'docs/kernel-trim/trim'/measure
             historical = json.loads(measured.read_text())
+            formatting = REPO/'docs/kernel-trim/format/vma/measurements.json'
+            if formatting.exists():
+                measured = formatting
+                historical = json.loads(formatting.read_text())[profile]['after']
             record['trim_record_provenance'] = dict(record=str(measured.relative_to(REPO)), recorded_vmlinux_sha256=historical['sha256'],
                 actual_matches=record['vmlinux_sha256'] == historical['sha256'],
                 acceptance='Informational only: timestamps/compiler/build paths may change the hash')

@@ -13,7 +13,7 @@ def recorded_tree(paths, patch_hashes):
         rows = measured.get('series', [])
         if 'core' in measured:
             core = measured['core']
-            rows = [dict(patches=[{'sha256': value} for _, value in sorted(core['patch_sha256'].items())],
+            rows = [dict(patches=[{'sha256': value} for _, value in sorted(core.get('patch_sha256', core.get('patch_hashes', {})).items())],
                          result_tree=core['tree'])]
         for row in rows:
             if [p['sha256'] for p in row['patches']] == patch_hashes:
@@ -76,7 +76,8 @@ tree = git('write-tree')
 expected = reference = None
 if canonical:
     expected, reference = recorded_tree(
-        [repo/'docs/kernel-trim/net/final-series-application.json',
+        [repo/'docs/kernel-trim/format/series-application.json',
+         repo/'docs/kernel-trim/net/final-series-application.json',
          repo/'docs/kernel-trim/continuation/series-application.json'],
         [r['patch_sha256'] for r in records])
     if expected is not None:
