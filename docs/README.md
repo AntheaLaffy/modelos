@@ -351,6 +351,14 @@ and future moves. Proposed paths are not completed results.
 
 - [Current-serving-pin CPU acceptance evidence](test-results/2026-11-01-232433Z-1978569/evidence-index.md) — CPU PASS at serving pin 805e7ba2, with source reconstruction, immutable build/runtime evidence and cleanup.
 
+- [Owning-lane handoff](test-results/2026-11-01-233945Z-2061457/owner-handoff.md) — Complete CPU PASS at project d2951a8, with source reconstruction, immutable evidence and cleanup.
+
+- [CPU test run 2026-11-01-233945Z-2061457](test-results/2026-11-01-233945Z-2061457/summary.md) — Complete CPU PASS at project d2951a8, with source reconstruction, immutable evidence and cleanup.
+
+- [performance: NOT RUN](test-results/2026-11-01-234152Z-performance/summary.md) — Protocol remains NOT RUN; no measured result or claim acceptance.
+
+- [Fresh CPU regression evidence](test-results/2026-11-01-233945Z-2061457/evidence-index.md) — Complete CPU PASS at project d2951a8, with source reconstruction, immutable evidence and cleanup.
+
 Only Claude edits the governing operator record and design. Documents in
 `docs/proposals/` are proposals; lane reports and manifests establish observed
 results. New evidence indexes describe retained blobs without moving them.
