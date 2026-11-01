@@ -87,7 +87,8 @@ kernel page tables, internal allocators or housekeeping scheduling disappeared.
 The C CPU prototype also does not establish the planned Rust/GPU architecture.
 
 The kernel suite compares each built ELF SHA256 with the trim lane's
-current `net/final-cpu-measure.json` / `net/final-rust-measure.json`, falling
+current `format/vma/measurements.json` after-stage entries when present,
+then `net/final-cpu-measure.json` / `net/final-rust-measure.json`, falling
 back to the older `trim/current-*-measure.json` records when absent. This is
 **provenance only**: a differing hash is recorded, never a failure by itself. Source path,
 build timestamp and toolchain can affect it. Source reconstruction, static
@@ -168,8 +169,8 @@ recovery. See [owner records](../serve/gpu-l2/results/context-and-catalog.json).
 
 | Claim in governing design | Suite/evidence that would demonstrate it | Current status |
 | --- | --- | --- |
-| C1: model-aware ownership improves machine resource use at a fixed serving SLO | `performance`: same Core/backend ModelOS versus strongest tuned Linux, fixed serving SLO/load, background LoRA progress, P99/goodput and total machine costs; also test design section 0's 1.3x best-system goodput/step-time objective against the strongest supported engines | **Not demonstrated.** Protocol only, not run. CPU request scheduling and lane-recorded L1 token equality are prerequisites, not C1 benefit. |
-| C2: model state lifetime independent of runtime/kernel | `gpu-k1` checked resumed token with retained weight/code/prefix/KV integrity manifest, plus cold/reload controls and GB10 physical-memory/KV-capacity accounting. Report K1 reconstruction versus K2 live-context continuity independently; design decision D2 requires K2 or an equivalent mechanism before calling C2 complete. | **Partial lane evidence; full C2 unqualified.** The corrected-cache K experiment reports retained weights/cubin and token 59039, with fixed-PAT K1 median 30.497 s (three samples), above the proposed 5-s target. The old large cold/K1 difference was mainly UC-minus versus inherited WC; corrected cold median is 32.982 s and timing boundaries still differ. KV/request cursor is not resumed; prefill reruns. K2 remains the recorded WPR2 failure. No GPU rerun by this lane. |
+| C1: model-aware ownership improves machine resource use at a fixed serving SLO | `performance`: same Core/backend ModelOS versus strongest tuned Linux, fixed serving SLO/load, background LoRA progress, P99/goodput and total machine costs; also test design section 0's 1.3x best-system goodput/step-time objective against the strongest supported engines | **Not demonstrated.** Protocol only, not run, including the added prefill/mixed/offload scenes. CPU request scheduling and lane-recorded L1 token equality are prerequisites, not C1 benefit. |
+| C2: model state lifetime independent of runtime/kernel | `gpu-k1` checked resumed token with retained weight/code/prefix/KV integrity manifest, plus cold/reload controls and GB10 physical-memory/KV-capacity accounting. Report K1 reconstruction versus K2 live-context continuity independently; design decision D2 requires K2 or an equivalent mechanism before calling C2 complete. | **Request-data continuity now lane-demonstrated; full C2 unqualified.** Twelve positive K1 guests retain actual GPU-generated KV/cursor at 8/32 emitted tokens and check 8 resumed tokens each (96 total), with a zeroed new GPU VA. Corrupted state rejects before inference. Restore pause medians are 6.024/6.234 s; every restore misses 5 s and gateway reconnection is unmeasured. Serial prefix replay is not an optimized-Linux recovery baseline. K2 remains the WPR2 negative; multiple requests, Job state and full C2 completion remain unqualified. No GPU rerun by this lane. |
 | C3: load-time protection in one privileged address space | Future `isolation` adversarial spatial/temporal ownership suite, then paired checks-on/off overhead; reject cross-request/stale-generation/late-DMA accesses and preserve victim golden outputs | **Deferred, not demonstrated.** Operator quote 41/design section 0 removes isolation from current requirements. The stub launches nothing and is not a CPU/performance acceptance gate. Normal token equality, arena balance and Rust compilation do not establish C3. |
 
 The November 1 lane reports record L1 5x64 equality, four overlapping GPU
@@ -201,9 +202,12 @@ does not change the canonical project pin and is not serving-rebase acceptance.
 The current design status table (M3) calls warm data retention/reconstructed
 execution demonstrated, while D2 still requires preserved request state and
 K2 or an equivalent mechanism before full C2 completion. This plan records
-both boundaries: the named weight/cubin/first-token warm case passes in the
-K lane's evidence; prefix/KV/request-state continuity and live-context adoption
-remain unqualified. The coordinator owns reconciliation of the protected
+both boundaries: named weight/cubin retention and a single-request real
+KV/cursor restore now pass in the K lane's evidence; multi-request/Job state,
+live-context adoption and the recovery target remain unqualified. The
+[request-state experiment](../serve/gpu-kexec/experiments/request-state/results.md)
+checks the next eight tokens rather than claiming the earlier first-token
+warm test had resumed request state. The coordinator owns reconciliation of the protected
 design wording; CPU acceptance does not resolve that inconsistency.
 
 ## Milestones and runners
@@ -283,6 +287,31 @@ not execute this 2240-cell matched same-Core/backend protocol or the separate
 C1 result. The specialized SM120 megakernel's five-stream BF16 correctness
 failure is excluded from eligible wins and belongs to the performance/backend
 owners; the test lane does not rerun or repair it on the CPU lab.
+
+Quote 46 adds required scenes beyond that earlier decode subset. The
+`required_scene_extension` in the protocol crosses the same seven systems,
+two arrival timing profiles, two backgrounds, four loads and five repetitions
+with three proposed shapes on each original model/platform row: 64 input / 1
+output (prefill-heavy); 16 input / 8 output (small requests, eight paired
+admission slots, open-loop arrivals); and alternating 64/1 with 16/64 (mixed
+prefill/decode). One additional row uses a 70B-class checkpoint that exceeds
+one 32-GiB RTX 5090's usable VRAM, at 64/1, with CPU offload. This is
+(4 × 3 + 1) × 7 × 2 × 2 × 4 × 5 = **7280 additional primary logical cells**;
+using three same-backend systems and four launch mechanisms gives **12480
+extension launch cells**. All are **not_run**. The shapes/admission choice
+are test-lane proposals; model identity, exact shaped input IDs, precision,
+host capacity and supported placement/backend manifests must be frozen before
+execution. Missing inputs remain blocked, not invented measurements. Arrival
+profiles here define timing; the old prompt texts alone do not define exact
+64/16-token inputs. Keep overlapping cells distinct only when manifests differ.
+
+The offload control must tune pinned staging, asynchronous copies, prefetch
+and supported CPU compute, retaining the candidates and selected placement.
+Count physical weights/KV/staging copies and moved bytes. Decompose the whole
+path into arithmetic, copies, launch/submission, scheduling/batching,
+TCP/protocol (with tokenization boundary), and allocation/page faults. Only an
+effect that tuned Linux with the same engine and kernels cannot match is an
+OS benefit; a transplantable kernel/fusion gain is reported separately.
 
 Metric definitions use identical external gateway `monotonic_ns` timestamps:
 

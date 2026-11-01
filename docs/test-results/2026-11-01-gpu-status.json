@@ -208,6 +208,91 @@
       "source": "serve/gpu-l2/results/context-and-catalog.json",
       "variant": "no-boot-3d",
       "stage": "Deleting CE97 registration before replacing its caller fails INVALID_CLASS 0x22; typed golden-object replacement passes separately. Failed counts are not successful pruning."
+    },
+    "k1_request_state": {
+      "status": "lane_reported_request_data_continuity_pass",
+      "owner": "K lane",
+      "source": "serve/gpu-kexec/experiments/request-state/results/samples.csv",
+      "report": "serve/gpu-kexec/experiments/request-state/results.md",
+      "samples": 12,
+      "checked_resumed_tokens": 96,
+      "groups": [
+        {
+          "action": "restore",
+          "emitted_before_handoff": 8,
+          "n": 3,
+          "full_pause_median_s": 6.024360930008697,
+          "min_s": 5.935464162990684,
+          "max_s": 6.13497079598892
+        },
+        {
+          "action": "restore",
+          "emitted_before_handoff": 32,
+          "n": 3,
+          "full_pause_median_s": 6.23388269499992,
+          "min_s": 6.026574679999612,
+          "max_s": 6.245959299005335
+        },
+        {
+          "action": "replay",
+          "emitted_before_handoff": 8,
+          "n": 3,
+          "full_pause_median_s": 39.23326932400232,
+          "min_s": 39.14532925399544,
+          "max_s": 39.393883687007474
+        },
+        {
+          "action": "replay",
+          "emitted_before_handoff": 32,
+          "n": 3,
+          "full_pause_median_s": 65.96941282799526,
+          "min_s": 65.91419186499843,
+          "max_s": 66.17474991999916
+        }
+      ],
+      "read_only_validation": "CSV matched to all 12 per-run JSONs, actual next 8 CPU-reference tokens, host marker pause differences, 8 vs 41/65 GPU steps, new VA, all exits 0; no GPU access",
+      "scope": "Actual GPU-produced FP32 KV/cursor retained through normal context teardown/kexec and restored into zeroed fresh VA. All six restores exceed 5 s; no gateway reconnect, optimized Linux checkpoint baseline, multi-request/Job continuity or K2 adoption."
+    },
+    "k1_request_corruption": {
+      "status": "lane_reported_expected_rejection",
+      "source": "serve/gpu-kexec/experiments/request-state/results/corrupt.json",
+      "raw_pass": false,
+      "request_rejected": true,
+      "scope": "State FNV mismatch rejects before successor persistent inference launch; expected negative remains raw false, not silently promoted to a positive guest"
+    },
+    "l2_all_cpu_graphics_shadows": {
+      "status": "lane_reported_pass_with_RM_retained",
+      "source": "serve/gpu-l2/results/bootstrap-objects.json",
+      "variants": {
+        "combined": {
+          "driver_commit": "30e35bf568d8202dd3b0c0f7b6b87cc1afdf6940",
+          "kernel_commit": "6a108415b0178979ecf77b337cbe02581a78d65b",
+          "cpu_created": 104,
+          "cpu_classes": 24,
+          "gpu_alloc_ok": 64,
+          "gpu_alloc_failed": 0,
+          "core_compilation_products": 1101
+        },
+        "watch-replay": {
+          "driver_commit": "dbcf6092cc2ad8aa099b3419fc57d00b1f1b04c2",
+          "kernel_commit": "f6c0a9435b0f20b953bb181cbccb4845d9a955d1",
+          "cpu_created": 103,
+          "cpu_classes": 23,
+          "gpu_alloc_ok": 64,
+          "gpu_alloc_failed": 0,
+          "core_compilation_products": 1101
+        },
+        "all-contexts": {
+          "driver_commit": "fcf58ff1c5e65ae3f5dfac9e91336535310651e2",
+          "kernel_commit": "f6c0a9435b0f20b953bb181cbccb4845d9a955d1",
+          "cpu_created": 103,
+          "cpu_classes": 23,
+          "gpu_alloc_ok": 64,
+          "gpu_alloc_failed": 0,
+          "core_compilation_products": 1101
+        }
+      },
+      "scope": "Typed replay replaces workload CEC0, golden CE97 and watchdog 902D CPU graphics shadows. Combined all-contexts has 103 CPU instances/23 classes, 64 GSP allocations and 201/217 messages. RM context/mapping/transport/firmware bootstrap remain; full standalone RM-free suite is pending."
     }
   },
   "l1_wrapper_followup": {
@@ -245,5 +330,7 @@
       "Catalog and MMIO section deltas recomputed from owner section records",
       "New typed/golden/watchdog successes remain scoped to retained RM"
     ]
-  }
+  },
+  "source_read_utc": "2026-11-01",
+  "required_performance_scope": "Quote 46 prefill-heavy/small concurrent/mixed/CPU-offload scenes added to not_run protocol; same kernels/engine tuned-Linux control determines OS attribution"
 }
