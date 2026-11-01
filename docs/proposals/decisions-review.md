@@ -225,6 +225,40 @@ not measured results or independent replacements for the binding gate. Recovery
 and source-deletion correctness still need evidence even though they do not
 constitute the headline speedup.
 
+## D5 follow-up: whole-path attribution and offload
+
+At [snapshot bc60a93](https://github.com/yunwei37/modelos/tree/bc60a93622b7d09e68d9bcf5d64d4315418386f7), [Q46]–[Q47] and canonical Section 0 add
+copy, launch, scheduling and TCP costs, kernel-versus-OS attribution,
+prefill-heavy requests and CPU offload. This does not lower the binding target,
+qualify an offload backend or retroactively change earlier microbenchmark scope.
+The [draft contract](design-draft.md#performance-attribution-and-cpu-offload-quotes-4647)
+and [paper extension](paper-outline.md#whole-path-attribution-and-offload-extension)
+make those directions concrete without editing the test lane's plan.
+
+**Support and missing evidence.** Existing decoder profiles and launch fixtures
+motivate separating arithmetic from control costs, but do not measure the
+whole-path or offload comparison. Corrected Kexec `memcpy_toio` observations
+are startup CPU-copy evidence, not steady-state DMA or offloaded request data.
+Concurrent queue and paged-addressing fixtures do not supply a transfer engine,
+live KV migration or a mature offload service. Hardware capacity, placement and
+bottleneck assertions need actual profile-specific accounting.
+
+**Decision proposal for Claude.** Retain the existing decode controls; qualify
+prefill-heavy/short concurrent/mixed requests and a feasible offload profile
+with the same-core Linux control and the strongest supported tuned alternatives.
+Publish a dependency-based account of the whole request and memory ownership;
+avoid summing overlapping CPU/GPU/copy spans. Report a winning portable kernel
+or policy as such. A measured same-kernel/engine comparison that defeats the
+OS hypothesis is a negative result, even if ModelOS remains the fastest tested
+combination. Shape choice and implementation route stay experimental.
+
+**What changes the conclusion.** Correctness-qualified, repeated service
+measurements at fixed quality/work/resource budgets, with explicit SLO, clock/
+transport boundaries, copy bytes and CPU/device costs, can support or refute
+the placement/ownership claim. Feasibility failure or a tuned-Linux tie does
+not justify a weaker baseline or a silently changed primary scene. These are
+proposed experiments and accounting rules, not outcomes or extra numeric SLOs.
+
 ## Launch and recovery evidence admission
 
 This is a targeted update for [Q32]–[Q35], [Q41]–[Q45], read at the
@@ -505,3 +539,5 @@ that have not been run.
 [Q24]: ../user-instruction.md
 [Q25]: ../user-instruction.md
 [Q30]: ../user-instruction.md
+[Q46]: ../user-instruction.md
+[Q47]: ../user-instruction.md

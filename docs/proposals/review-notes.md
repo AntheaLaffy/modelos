@@ -53,6 +53,19 @@ fresh-binding evidence; see its [report and matrix](../gpu-serve/l1.md#follow-up
 **Pending** means no accepted result at this snapshot. A fixture contract,
 functional pass, static audit and production claim are different evidence.
 
+## Current direction follow-up: attribution and CPU offload
+
+The governing record now extends through [Q47], read at
+[`bc60a93`](https://github.com/yunwei37/modelos/tree/bc60a93622b7d09e68d9bcf5d64d4315418386f7). [Q46] adds copies, launch/scheduling, TCP and
+kernel-versus-OS attribution; [Q47] adds CPU-offload scenes. The
+[draft](design-draft.md#performance-attribution-and-cpu-offload-quotes-4647)
+now proposes transfer ownership/completion and feasible memory budgeting;
+the [paper extension](paper-outline.md#whole-path-attribution-and-offload-extension)
+maps prefill-heavy requests, critical-path records and competent Linux offload
+controls to F2/F3/F4/F9. These are planned evidence, not newly accepted results
+or additions to the test lane's published cell counts. Older mechanism evidence
+below retains its original snapshot. No new operator decision is requested.
+
 ## 1. What the new evidence settles
 
 | Area | Current evidence | Consequence for the design |
@@ -298,3 +311,5 @@ additional unmeasured performance or recovery threshold.
 [Q43]: ../user-instruction.md
 [Q44]: ../user-instruction.md
 [Q45]: ../user-instruction.md
+[Q46]: ../user-instruction.md
+[Q47]: ../user-instruction.md

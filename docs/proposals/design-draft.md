@@ -64,6 +64,61 @@ See the [sample-based decision review](decisions-review.md#fixed-position-launch
 The [decision review](decisions-review.md#launch-and-recovery-evidence-admission)
 records the supported operations and the corrected C2 control.
 
+### Performance attribution and CPU offload (quotes 46–47)
+
+The governing record now also contains [Q46]–[Q47]; canonical Section 0 adds
+whole-path attribution, prefill-heavy scenes and CPU offload. This targeted
+addition follows [ModelOS snapshot bc60a93](https://github.com/yunwei37/modelos/tree/bc60a93622b7d09e68d9bcf5d64d4315418386f7); earlier mechanism
+results keep their own evidence snapshots and do not become new measurements.
+The following is a proposed implementation/evaluation contract for Claude,
+not an assertion that these paths already run.
+
+Report arithmetic work, copies/placement, launch/submission, scheduling/batching,
+TCP/protocol/tokenization boundaries, and allocation/fault handling separately
+([Q46]). Identify byte counts and owners alongside intervals. GPU activity,
+CPU work and transfer overlap cannot be added as disjoint latency; reconstruct
+the request's dependency path and use unions within each clock domain. Record
+uncalibrated cross-clock intervals as unknown. Full request latency/goodput
+comes from uninstrumented external measurement, with profiling in separate runs.
+
+Use both the strongest eligible engine and a tuned-Linux control with the same
+core, compiled work, precision/quality, resource envelope and request boundary.
+If replacing kernels on Linux reproduces a gain, report that as a kernel/backend
+gain. Test placement/scheduling policy on both systems where implementable;
+do not label a policy that works equally on tuned Linux an OS-only benefit.
+Keep negative/tied controls and total host/gateway/device costs visible ([Q46]).
+
+Retain decode-heavy controls while adding the operator's **64 input / 1 output**
+example as a proposed prefill-heavy shape, many short concurrent requests and
+mixed prefill/decode. The example is an experiment parameter, not a measured
+result or universal SLO. For short outputs, report request throughput, input
+work and TTFT as well as output-token rate; one output token does not support
+a within-request ITL distribution. Freeze the primary profile/metric and SLO
+before comparison. These additions do not silently enlarge the published
+[test-plan matrix](../test-plan.md#performance-protocol-exact-matrix-not-run).
+
+For CPU offload ([Q47]), a Model Instance owns its host/device weight tiles,
+KV and bounded staging pool. A transfer Task identifies source/destination
+extents, image/request generation, device epoch and completion fence; a CPU
+producer finishing a copy submission is not permission to reuse staging.
+Prefetch creates an in-flight destination, not immediately readable GPU state.
+GPU consumers wait for visibility/completion; cancellation drains or quarantines
+the outstanding users before physical reuse. For mutable KV/training state,
+publish the new authoritative generation only after the dependency completes.
+These are correctness/ownership rules for one trusted tenant, not resumed C3.
+
+Choose an offload profile from measured memory feasibility: pinned model/dtype/
+context/batch, real host and device budgets, resident versus moved weights/KV,
+staging and kernel/firmware reservations. A model-name/parameter-count example
+does not establish fit or a copy bottleneck. Compare competent Linux offload
+(pinned staging, asynchronous transfers/prefetch and CPU compute where useful),
+with equal work, host capacity and quality. Separate cold loading from steady
+serving and transfer-engine traffic from CPU `memcpy`/BAR writes. Shared DRAM
+on GB10 needs its own placement/cache contract; it does not imply zero cost.
+No offload throughput, copy bandwidth, memory-capacity gain or OS advantage is
+accepted yet. The [paper mapping](paper-outline.md#whole-path-attribution-and-offload-extension)
+specifies the decisive records; the binding >=1.3x target remains unchanged.
+
 ## 1. Summary
 
 ModelOS is a model-specialized operating system constructed from Linux source.
@@ -971,3 +1026,5 @@ proposals and externally verified facts are labeled separately above.
 [Q43]: ../user-instruction.md
 [Q44]: ../user-instruction.md
 [Q45]: ../user-instruction.md
+[Q46]: ../user-instruction.md
+[Q47]: ../user-instruction.md

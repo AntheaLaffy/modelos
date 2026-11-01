@@ -47,7 +47,9 @@ cache-state experiment repairs the cold recovery control and rejects the
 earlier startup-advantage interpretation. The
 evaluation compares tuned serving engines, mature GPU backends
 and a Linux control with the same execution core, separating backend gains from
-the OS contribution. It also compares persistent and graph-based execution and
+the OS contribution. The proposed attribution extension includes request-path,
+copy/placement and CPU-offload costs under [Q46]–[Q47]; those scenes remain
+unmeasured. It also compares persistent and graph-based execution and
 measures reconstruction from retained model objects. The performance acceptance
 target is at least **1.3x** over the strongest eligible baseline; that target
 has not been demonstrated.
@@ -146,6 +148,40 @@ second. Normalize the binding metric before headline evaluation. Output tokens,
 request goodput, cancelled prefixes and completed training updates must remain
 separate. Synthetic fixed lengths can aid attribution; variable-length traces
 are required to test scheduling/generalization and avoid a fixed-workload win.
+
+### Whole-path attribution and offload extension
+
+The [new canonical performance account](../design.md#where-a-win-can-come-from-and-what-counts-as-an-os-win-quote-46)
+and [Q46]–[Q47] add the following proposed evaluation extension, read at
+[`bc60a93`](https://github.com/yunwei37/modelos/tree/bc60a93622b7d09e68d9bcf5d64d4315418386f7). The existing perf sweep and test-plan cell counts
+above retain their original definitions. **These are missing evidence rows,
+not executed runs or newly implemented test-lane suites.**
+
+| Scene / question | Required matched controls and records | Claim decision / figure use |
+| --- | --- | --- |
+| Prefill-heavy and request-path cost | Operator example 64 input / 1 output plus declared short/mixed request profiles; fixed tokenizer and protocol boundary, offered arrivals, queue/admission/reject accounting, TTFT, completed requests, input/output tokens and total CPU. Preserve decode-heavy controls. | F2/F3: decide whether gains survive realistic request/transport costs. A single output has no within-request ITL sample; output-token rate alone is an incomplete capacity account. |
+| Which layer changes the critical path? | Per-request dependency events for arithmetic, copies/placement, launch/submission, scheduling, protocol/TCP and allocation/fault work. Record clock identities, transfer bytes/directions, active resource owners, CPU/device unions, overlap and uninstrumented external latency. | F2/F4: show where time changes without double-counting overlapping spans. Do not subtract CPU and GPU clocks without calibration or turn source exclusion into measured overhead removal. |
+| Kernel gain versus OS gain | Strongest qualified service and same-core/kernel Linux/ModelOS; carry the winning kernels to tuned Linux, then compare identical placement/scheduling policy where possible. Keep dtype, quality, capacity and offered work matched. | F4: a kernel swap or portable policy that reproduces the gain on Linux limits the OS-specific claim. Best-system performance and OS attribution are separate results under the unchanged >=1.3x target. |
+| CPU-offload ownership/placement | First qualify model/dtype/context/batch and host/device capacity. Record resident/moved weights and KV, staging/reservations, bytes per request/step and transfer direction, queue depth, completions, CPU work and measured copy/compute overlap. Compare competent pinned/asynchronous/prefetched Linux offload with equal memory and semantics; include CPU execution where useful. | F4/F9: show whether ModelOS changes ownership/placement cost or merely uses a different algorithm/budget. Failed feasibility is recorded; no particular model is presumed to fit or saturate PCIe. |
+
+Freeze the primary scene, quality/SLO and acceptance estimator before outcome
+selection. Do not replace a losing decode result with only a favorable new
+scene; report the qualified envelope and negative controls. New offload-capable
+comparison systems must be admitted by actual support/numerics and tuning,
+not omitted because the current small-model engine sweep lacks that mode.
+
+In the offload timeline, identify source-ready, submission, device-visible,
+consumer execution, last use and reuse. Count physical allocations by owner
+and tier, including host staging, page-cache mappings where present and
+firmware/code/KV reserves. Report loading separately from warm service; CPU
+BAR copy is not a DMA-bandwidth observation, and GB10 shared physical memory
+does not establish a zero-copy speedup. These operator fixtures do not establish a full
+asynchronous copy engine, offloaded model serving or migration of live KV.
+
+This extension makes the first contribution falsifiable where copies, arrivals
+and ownership might matter; it does not promise that they dominate or that an
+OS change wins. The test lane owns executable protocol updates and counts.
+This lane adds only a proposed contract and figure-data requirements.
 
 ### Evaluation questions and decisive records
 
@@ -314,3 +350,5 @@ remain explicit owner work.
 [Q43]: ../user-instruction.md
 [Q44]: ../user-instruction.md
 [Q45]: ../user-instruction.md
+[Q46]: ../user-instruction.md
+[Q47]: ../user-instruction.md
