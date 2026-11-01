@@ -1,0 +1,20 @@
+{
+  "valid_trace": true,
+  "malformed_trace_checks": [
+    {
+      "case": "unknown-symbol",
+      "rejected": true,
+      "reason": "unbound/forward symbol"
+    },
+    {
+      "case": "parameter-overrun",
+      "rejected": true,
+      "reason": "relocation outside buffer"
+    },
+    {
+      "case": "forward-reference",
+      "rejected": true,
+      "reason": "unbound/forward symbol"
+    }
+  ]
+}

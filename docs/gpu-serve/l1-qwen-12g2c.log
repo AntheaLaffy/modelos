@@ -1,0 +1,669 @@
+L1_KERNEL_QEMU ["qemu-system-x86_64", "-machine", "q35,accel=kvm", "-cpu", "host,host-phys-bits=on", "-global", "q35-pcihost.pci-hole64-size=128G", "-smp", "2", "-m", "12288", "-nodefaults", "-display", "none", "-serial", "stdio", "-no-reboot", "-monitor", "none", "-net", "none", "-qmp", "unix:/workspaces/build/gpu-serve/modelos-l1-efi/probe-qmp.sock,server=on,wait=off", "-kernel", "/workspaces/build/gpu-serve/modelos-l1-efi/arch/x86/boot/bzImage", "-append", "console=ttyS0,115200 earlyprintk=serial,ttyS0,115200 printk.time=1 panic=-1 keep_bootcon memmap=1164292K$0x180000000 l1_weights_phys=0x180000000 l1_gpu_bias=0x800000 efi=noruntime", "-device", "loader,file=/workspaces/models/qwen3-0.6b/qwen3-bf16.bin,addr=0x180000000,force-raw=on", "-device", "vfio-pci,host=0000:02:00.0", "-device", "vfio-pci,host=0000:02:00.1", "-device", "vfio-pci,host=0000:00:0d.0", "-device", "vfio-pci,host=0000:00:0d.2", "-drive", "if=pflash,format=raw,unit=0,file=/usr/share/OVMF/OVMF_CODE_4M.fd,readonly=on", "-drive", "if=pflash,format=raw,unit=1,file=/workspaces/build/gpu-serve/modelos-l1-efi/probe-vars.fd"]
+qemu-system-x86_64: vfio: Cannot reset device 0000:00:0d.2, no available reset mechanism.
+qemu-system-x86_64: vfio: Cannot reset device 0000:00:0d.0, no available reset mechanism.
+qemu-system-x86_64: vfio: Cannot reset device 0000:00:0d.2, no available reset mechanism.
+qemu-system-x86_64: vfio: Cannot reset device 0000:00:0d.0, no available reset mechanism.
+qemu-system-x86_64: warning: vfio_container_dma_map(0x5cc102ad6e40, 0x380000000000, 0x800000000, 0x7aaa00000000) = -22 (Invalid argument)
+0000:02:00.0: PCI peer-to-peer transactions on BARs are not supported.
+[2J[01;01H[=3h[2J[01;01H[2J[01;01H[=3h[2J[01;01HLinux version 6.18.57+ (root@coder-43928b23-0a04-46ca-9f22-d6b68e7f8d0b-7d6587654c-jzlb9) (Debian clang version 19.1.7 (3+b1), Debian LLD 19.1.7) #13 SMP Sun Nov  1 18:26:46 UTC 2026
+Command line: console=ttyS0,115200 earlyprintk=serial,ttyS0,115200 printk.time=1 panic=-1 keep_bootcon memmap=1164292K$0x180000000 l1_weights_phys=0x180000000 l1_gpu_bias=0x800000 efi=noruntime
+BIOS-provided physical RAM map:
+BIOS-e820: [mem 0x0000000000000000-0x000000000009ffff] usable
+BIOS-e820: [mem 0x0000000000100000-0x00000000007fffff] usable
+BIOS-e820: [mem 0x0000000000800000-0x0000000000807fff] ACPI NVS
+BIOS-e820: [mem 0x0000000000808000-0x000000000080afff] usable
+BIOS-e820: [mem 0x000000000080b000-0x000000000080bfff] ACPI NVS
+BIOS-e820: [mem 0x000000000080c000-0x0000000000810fff] usable
+BIOS-e820: [mem 0x0000000000811000-0x00000000008fffff] ACPI NVS
+BIOS-e820: [mem 0x0000000000900000-0x000000007ed3efff] usable
+BIOS-e820: [mem 0x000000007ed3f000-0x000000007edfffff] reserved
+BIOS-e820: [mem 0x000000007ee00000-0x000000007f8ecfff] usable
+BIOS-e820: [mem 0x000000007f8ed000-0x000000007fb6cfff] reserved
+BIOS-e820: [mem 0x000000007fb6d000-0x000000007fb7efff] ACPI data
+BIOS-e820: [mem 0x000000007fb7f000-0x000000007fbfefff] ACPI NVS
+BIOS-e820: [mem 0x000000007fbff000-0x000000007feb1fff] usable
+BIOS-e820: [mem 0x000000007feb2000-0x000000007feb5fff] reserved
+BIOS-e820: [mem 0x000000007feb6000-0x000000007feb7fff] ACPI NVS
+BIOS-e820: [mem 0x000000007feb8000-0x000000007feebfff] usable
+BIOS-e820: [mem 0x000000007feec000-0x000000007ff6ffff] reserved
+BIOS-e820: [mem 0x000000007ff70000-0x000000007fffffff] ACPI NVS
+BIOS-e820: [mem 0x00000000e0000000-0x00000000efffffff] reserved
+BIOS-e820: [mem 0x00000000feffc000-0x00000000feffffff] reserved
+BIOS-e820: [mem 0x00000000ffc00000-0x00000000ffffffff] reserved
+BIOS-e820: [mem 0x0000000100000000-0x000000037fffffff] usable
+printk: legacy bootconsole [earlyser0] enabled
+printk: debug: skip boot console de-registration.
+NX (Execute Disable) protection: active
+APIC: Static calls initialized
+user-defined physical RAM map:
+user: [mem 0x0000000000000000-0x000000000009ffff] usable
+user: [mem 0x0000000000100000-0x00000000007fffff] usable
+user: [mem 0x0000000000800000-0x0000000000807fff] ACPI NVS
+user: [mem 0x0000000000808000-0x000000000080afff] usable
+user: [mem 0x000000000080b000-0x000000000080bfff] ACPI NVS
+user: [mem 0x000000000080c000-0x0000000000810fff] usable
+user: [mem 0x0000000000811000-0x00000000008fffff] ACPI NVS
+user: [mem 0x0000000000900000-0x000000007ed3efff] usable
+user: [mem 0x000000007ed3f000-0x000000007edfffff] reserved
+user: [mem 0x000000007ee00000-0x000000007f8ecfff] usable
+user: [mem 0x000000007f8ed000-0x000000007fb6cfff] reserved
+user: [mem 0x000000007fb6d000-0x000000007fb7efff] ACPI data
+user: [mem 0x000000007fb7f000-0x000000007fbfefff] ACPI NVS
+user: [mem 0x000000007fbff000-0x000000007feb1fff] usable
+user: [mem 0x000000007feb2000-0x000000007feb5fff] reserved
+user: [mem 0x000000007feb6000-0x000000007feb7fff] ACPI NVS
+user: [mem 0x000000007feb8000-0x000000007feebfff] usable
+user: [mem 0x000000007feec000-0x000000007ff6ffff] reserved
+user: [mem 0x000000007ff70000-0x000000007fffffff] ACPI NVS
+user: [mem 0x00000000e0000000-0x00000000efffffff] reserved
+user: [mem 0x00000000feffc000-0x00000000feffffff] reserved
+user: [mem 0x00000000ffc00000-0x00000000ffffffff] reserved
+user: [mem 0x0000000100000000-0x000000017fffffff] usable
+user: [mem 0x0000000180000000-0x00000001c7100fff] reserved
+user: [mem 0x00000001c7101000-0x000000037fffffff] usable
+efi: EFI v2.7 by Debian distribution of EDK II
+efi: SMBIOS=0x7f988000 ACPI=0x7fb7e000 ACPI 2.0=0x7fb7e014 MEMATTR=0x7e931018 RNG=0x7fb74018
+random: crng init done
+Hypervisor detected: KVM
+last_pfn = 0x7feec max_arch_pfn = 0x400000000
+kvm-clock: Using msrs 4b564d01 and 4b564d00
+kvm-clock: using sched offset of 850130956 cycles
+clocksource: kvm-clock: mask: 0xffffffffffffffff max_cycles: 0x1cd42e4dffb, max_idle_ns: 881590591483 ns
+tsc: Detected 3686.400 MHz processor
+last_pfn = 0x380000 max_arch_pfn = 0x400000000
+x86/PAT: PAT support disabled because CONFIG_X86_PAT is disabled in the kernel.
+x86/PAT: Configuration [0-7]: WB  WT  UC- UC  WB  WT  UC- UC
+Memory KASLR using RDRAND RDTSC...
+last_pfn = 0x7feec max_arch_pfn = 0x400000000
+Using GB pages for direct mapping
+Secure boot disabled
+ACPI: Early table checksum verification disabled
+ACPI: RSDP 0x000000007FB7E014 000024 (v02 BOCHS )
+ACPI: XSDT 0x000000007FB7D0E8 00004C (v01 BOCHS  BXPC     00000001      01000013)
+ACPI: FACP 0x000000007FB79000 0000F4 (v03 BOCHS  BXPC     00000001 BXPC 00000001)
+ACPI: DSDT 0x000000007FB7A000 00212F (v01 BOCHS  BXPC     00000001 BXPC 00000001)
+ACPI: FACS 0x000000007FBDD000 000040
+ACPI: APIC 0x000000007FB78000 000080 (v03 BOCHS  BXPC     00000001 BXPC 00000001)
+ACPI: HPET 0x000000007FB77000 000038 (v01 BOCHS  BXPC     00000001 BXPC 00000001)
+ACPI: MCFG 0x000000007FB76000 00003C (v01 BOCHS  BXPC     00000001 BXPC 00000001)
+ACPI: WAET 0x000000007FB75000 000028 (v01 BOCHS  BXPC     00000001 BXPC 00000001)
+ACPI: Reserving FACP table memory at [mem 0x7fb79000-0x7fb790f3]
+ACPI: Reserving DSDT table memory at [mem 0x7fb7a000-0x7fb7c12e]
+ACPI: Reserving FACS table memory at [mem 0x7fbdd000-0x7fbdd03f]
+ACPI: Reserving APIC table memory at [mem 0x7fb78000-0x7fb7807f]
+ACPI: Reserving HPET table memory at [mem 0x7fb77000-0x7fb77037]
+ACPI: Reserving MCFG table memory at [mem 0x7fb76000-0x7fb7603b]
+ACPI: Reserving WAET table memory at [mem 0x7fb75000-0x7fb75027]
+Zone ranges:
+  DMA32    [mem 0x0000000000001000-0x00000000ffffffff]
+  Normal   [mem 0x0000000100000000-0x000000037fffffff]
+Movable zone start for each node
+Early memory node ranges
+  node   0: [mem 0x0000000000001000-0x000000000009ffff]
+  node   0: [mem 0x0000000000100000-0x00000000007fffff]
+  node   0: [mem 0x0000000000808000-0x000000000080afff]
+  node   0: [mem 0x000000000080c000-0x0000000000810fff]
+  node   0: [mem 0x0000000000900000-0x000000007ed3efff]
+  node   0: [mem 0x000000007ee00000-0x000000007f8ecfff]
+  node   0: [mem 0x000000007fbff000-0x000000007feb1fff]
+  node   0: [mem 0x000000007feb8000-0x000000007feebfff]
+  node   0: [mem 0x0000000100000000-0x000000017fffffff]
+  node   0: [mem 0x00000001c7101000-0x000000037fffffff]
+Initmem setup node 0 [mem 0x0000000000001000-0x000000037fffffff]
+On node 0, zone DMA32: 1 pages in unavailable ranges
+On node 0, zone DMA32: 96 pages in unavailable ranges
+On node 0, zone DMA32: 8 pages in unavailable ranges
+On node 0, zone DMA32: 1 pages in unavailable ranges
+On node 0, zone DMA32: 239 pages in unavailable ranges
+On node 0, zone DMA32: 193 pages in unavailable ranges
+On node 0, zone DMA32: 786 pages in unavailable ranges
+On node 0, zone DMA32: 6 pages in unavailable ranges
+On node 0, zone Normal: 276 pages in unavailable ranges
+On node 0, zone Normal: 28929 pages in unavailable ranges
+ACPI: PM-Timer IO Port: 0x608
+ACPI: LAPIC_NMI (acpi_id[0xff] dfl dfl lint[0x1])
+IOAPIC[0]: apic_id 0, version 17, address 0xfec00000, GSI 0-23
+ACPI: INT_SRC_OVR (bus 0 bus_irq 0 global_irq 2 dfl dfl)
+ACPI: INT_SRC_OVR (bus 0 bus_irq 5 global_irq 5 high level)
+ACPI: INT_SRC_OVR (bus 0 bus_irq 9 global_irq 9 high level)
+ACPI: INT_SRC_OVR (bus 0 bus_irq 10 global_irq 10 high level)
+ACPI: INT_SRC_OVR (bus 0 bus_irq 11 global_irq 11 high level)
+ACPI: Using ACPI (MADT) for SMP configuration information
+ACPI: HPET id: 0x8086a201 base: 0xfed00000
+TSC deadline timer available
+CPU topo: Max. logical packages:   1
+CPU topo: Max. logical dies:       1
+CPU topo: Max. dies per package:   1
+CPU topo: Max. threads per core:   1
+CPU topo: Num. cores per package:     2
+CPU topo: Num. threads per package:   2
+CPU topo: Allowing 2 present CPUs plus 0 hotplug CPUs
+kvm-guest: APIC: eoi() replaced with 0xffffffffb6b5f510()
+kvm-guest: KVM setup pv remote TLB flush
+kvm-guest: setup PV sched yield
+[mem 0x80000000-0xdfffffff] available for PCI devices
+Booting paravirtualized kernel on KVM
+clocksource: refined-jiffies: mask: 0xffffffff max_cycles: 0xffffffff, max_idle_ns: 7645519600211568 ns
+setup_percpu: NR_CPUS:4 nr_cpumask_bits:2 nr_cpu_ids:2 nr_node_ids:1
+percpu: Embedded 32 pages/cpu s98976 r0 d32096 u1048576
+Kernel command line: console=ttyS0,115200 earlyprintk=serial,ttyS0,115200 printk.time=1 panic=-1 keep_bootcon memmap=1164292K$0x180000000 l1_weights_phys=0x180000000 l1_gpu_bias=0x800000 efi=noruntime
+[    0.044871] printk: log buffer data + meta data: 131072 + 458752 = 589824 bytes
+[    0.045367] software IO TLB: area num 2.
+[    0.055370] Built 1 zonelists, mobility grouping on.  Total pages: 2853049
+[    0.055857] mem auto-init: stack:all(zero), heap alloc:off, heap free:off
+[    0.069197] SLUB: HWalign=64, Order=0-1, MinObjects=0, CPUs=2, Nodes=1
+Poking KASLR using RDRAND RDTSC...
+[    0.069891] rcu: Hierarchical RCU implementation.
+[    0.070210] rcu: 	RCU restricting CPUs from NR_CPUS=4 to nr_cpu_ids=2.
+[    0.070655] rcu: RCU calculated value of scheduler-enlistment delay is 25 jiffies.
+[    0.071171] rcu: Adjusting geometry for rcu_fanout_leaf=16, nr_cpu_ids=2
+[    0.071629] NR_IRQS: 4352, nr_irqs: 440, preallocated irqs: 16
+[    0.072181] rcu: srcu_init: Setting srcu_struct sizes based on contention.
+[    0.072657] clocksource: jiffies: mask: 0xffffffff max_cycles: 0xffffffff, max_idle_ns: 7645041785100000 ns
+[    0.073331] ACPI: Core revision 20250807
+[    0.073689] clocksource: hpet: mask: 0xffffffff max_cycles: 0xffffffff, max_idle_ns: 19112604467 ns
+[    0.074382] APIC: Switch to symmetric I/O mode setup
+[    0.074814] x2apic enabled
+[    0.075122] APIC: Switched APIC routing to: physical x2apic
+[    0.075499] kvm-guest: APIC: send_IPI_mask() replaced with 0xffffffffb6b5f320()
+[    0.075994] kvm-guest: APIC: send_IPI_mask_allbutself() replaced with 0xffffffffb6b5f330()
+[    0.076550] kvm-guest: setup PV IPIs
+[    0.077293] ..TIMER: vector=0x30 apic1=0 pin1=2 apic2=-1 pin2=-1
+[    0.077711] clocksource: tsc-early: mask: 0xffffffffffffffff max_cycles: 0x6a464ae9873, max_idle_ns: 881590529744 ns
+[    0.078458] Calibrating delay loop (skipped) preset value.. 7372.80 BogoMIPS (lpj=14745600)
+[    0.079099] Last level iTLB entries: 4KB 0, 2MB 0, 4MB 0
+[    0.079446] Last level dTLB entries: 4KB 0, 2MB 0, 4MB 0, 1GB 0
+[    0.079839] mitigations: Enabled attack vectors: SMT mitigations: off
+[    0.080261] Speculative Store Bypass: Vulnerable
+[    0.080564] Spectre V2 : Vulnerable
+[    0.080795] Spectre V1 : Vulnerable: __user pointer sanitization and usercopy barriers only; no swapgs barriers
+[    0.081468] x86/fpu: Supporting XSAVE feature 0x001: 'x87 floating point registers'
+[    0.081988] x86/fpu: Supporting XSAVE feature 0x002: 'SSE registers'
+[    0.082459] x86/fpu: Supporting XSAVE feature 0x004: 'AVX registers'
+[    0.082903] x86/fpu: xstate_offset[2]:  576, xstate_sizes[2]:  256
+[    0.083332] x86/fpu: Enabled xstate features 0x7, context size is 832 bytes, using 'compacted' format.
+[    0.084177] Freeing SMP alternatives memory: 8K
+[    0.084512] pid_max: default: 32768 minimum: 301
+[    0.084883] smpboot: CPU0: Intel(R) Core(TM) Ultra 9 285K (family: 0x6, model: 0xc6, stepping: 0x2)
+[    0.085587] rcu: Hierarchical SRCU implementation.
+[    0.085951] rcu: 	Max phase no-delay instances is 1000.
+[    0.086348] smp: Bringing up secondary CPUs ...
+[    0.086457] smpboot: x86: Booting SMP configuration:
+[    0.086457] .... node  #0, CPUs:      #1
+[    0.086457] smp: Brought up 1 node, 2 CPUs
+[    0.086457] smpboot: Total of 2 processors activated (14745.60 BogoMIPS)
+[    0.086457] Memory: 11027892K/11412196K available (6558K kernel code, 634K rwdata, 124280K rodata, 664K init, 736K bss, 382876K reserved, 0K cma-reserved)
+[    0.086533] thermal_sys: Registered thermal governor 'step_wise'
+[    0.086586] PCI: ECAM [mem 0xe0000000-0xefffffff] (base 0xe0000000) for domain 0000 [bus 00-ff]
+[    0.087582] PCI: ECAM [mem 0xe0000000-0xefffffff] reserved as E820 entry
+[    0.088033] PCI: Using configuration type 1 for base access
+[    0.088411] ACPI: Added _OSI(Module Device)
+[    0.088687] ACPI: Added _OSI(Processor Device)
+[    0.088981] ACPI: Added _OSI(Processor Aggregator Device)
+[    0.089768] ACPI: 1 ACPI AML tables successfully acquired and loaded
+[    0.090413] ACPI: Interpreter enabled
+[    0.090413] ACPI: PM: (supports S0 S5)
+[    0.090413] ACPI: Using IOAPIC for interrupt routing
+[    0.090476] PCI: Using host bridge windows from ACPI; if necessary, use "pci=nocrs" and report a bug
+[    0.091846] PCI: Using E820 reservations for host bridge windows
+[    0.092817] ACPI: Enabled 2 GPEs in block 00 to 3F
+[    0.095220] ACPI: PCI Root Bridge [PCI0] (domain 0000 [bus 00-ff])
+[    0.096153] acpi PNP0A08:00: _OSC: OS supports [ExtendedConfig ASPM ClockPM Segments MSI HPX-Type3]
+[    0.097497] acpi PNP0A08:00: PCIe port services disabled; not requesting _OSC control
+[    0.098521] PCI host bridge to bus 0000:00
+[    0.099145] pci_bus 0000:00: root bus resource [io  0x0000-0x0cf7 window]
+[    0.100158] pci_bus 0000:00: root bus resource [io  0x0d00-0xffff window]
+[    0.101180] pci_bus 0000:00: root bus resource [mem 0x000a0000-0x000bffff window]
+[    0.102303] pci_bus 0000:00: root bus resource [mem 0x80000000-0xdfffffff window]
+[    0.102461] pci_bus 0000:00: root bus resource [mem 0xf0000000-0xfebfffff window]
+[    0.103579] pci_bus 0000:00: root bus resource [mem 0x380000000000-0x381fffffffff window]
+[    0.104813] pci_bus 0000:00: root bus resource [bus 00-ff]
+[    0.105700] pci 0000:00:00.0: [8086:29c0] type 00 class 0x060000 conventional PCI endpoint
+[    0.107178] pci 0000:00:01.0: [10de:2b85] type 00 class 0x030000 conventional PCI endpoint
+[    0.115246] pci 0000:00:01.0: BAR 0 [mem 0x80000000-0x83ffffff]
+[    0.115684] pci 0000:00:01.0: BAR 1 [mem 0x380000000000-0x3807ffffffff 64bit pref]
+[    0.116224] pci 0000:00:01.0: BAR 3 [mem 0x380800000000-0x380801ffffff 64bit pref]
+[    0.116761] pci 0000:00:01.0: BAR 5 [io  0x6000-0x607f]
+[    0.117131] pci 0000:00:01.0: ROM [mem 0xfff80000-0xffffffff pref]
+[    0.117603] pci 0000:00:01.0: Enabling HDA controller
+[    0.117983] pci 0000:00:01.0: Video device with shadowed ROM at [mem 0x000c0000-0x000dffff]
+[    0.118824] pci 0000:00:02.0: [10de:22e8] type 00 class 0x040300 PCIe Root Complex Integrated Endpoint
+[    0.120209] pci 0000:00:02.0: BAR 0 [mem 0x84080000-0x84083fff]
+[    0.121172] pci 0000:00:03.0: [8086:7ec0] type 00 class 0x0c0330 conventional PCI endpoint
+[    0.122611] pci 0000:00:03.0: BAR 0 [mem 0x380802040000-0x38080204ffff 64bit]
+[    0.123587] pci 0000:00:04.0: [8086:7ec2] type 00 class 0x0c0340 conventional PCI endpoint
+[    0.124817] pci 0000:00:04.0: BAR 0 [mem 0x380802000000-0x38080203ffff 64bit]
+[    0.125336] pci 0000:00:04.0: BAR 2 [mem 0x380802050000-0x380802050fff 64bit]
+[    0.126041] pci 0000:00:04.0: supports D1 D2
+[    0.126578] pci 0000:00:1f.0: [8086:2918] type 00 class 0x060100 conventional PCI endpoint
+[    0.127407] pci 0000:00:1f.0: quirk: [io  0x0600-0x067f] claimed by ICH6 ACPI/GPIO/TCO
+[    0.128101] pci 0000:00:1f.2: [8086:2922] type 00 class 0x010601 conventional PCI endpoint
+[    0.129181] pci 0000:00:1f.2: BAR 4 [io  0x60c0-0x60df]
+[    0.129558] pci 0000:00:1f.2: BAR 5 [mem 0x84084000-0x84084fff]
+[    0.130181] pci 0000:00:1f.3: [8086:2930] type 00 class 0x0c0500 conventional PCI endpoint
+[    0.130870] pci 0000:00:1f.3: BAR 4 [io  0x6080-0x60bf]
+[    0.132310] ACPI: PCI: Interrupt link LNKA configured for IRQ 10
+[    0.132901] ACPI: PCI: Interrupt link LNKB configured for IRQ 10
+[    0.133358] ACPI: PCI: Interrupt link LNKC configured for IRQ 11
+[    0.133811] ACPI: PCI: Interrupt link LNKD configured for IRQ 11
+[    0.134270] ACPI: PCI: Interrupt link LNKE configured for IRQ 10
+[    0.134883] ACPI: PCI: Interrupt link LNKF configured for IRQ 10
+[    0.135706] ACPI: PCI: Interrupt link LNKG configured for IRQ 11
+[    0.136161] ACPI: PCI: Interrupt link LNKH configured for IRQ 11
+[    0.136730] ACPI: PCI: Interrupt link GSIA configured for IRQ 16
+[    0.137154] ACPI: PCI: Interrupt link GSIB configured for IRQ 17
+[    0.137571] ACPI: PCI: Interrupt link GSIC configured for IRQ 18
+[    0.137995] ACPI: PCI: Interrupt link GSID configured for IRQ 19
+[    0.138422] ACPI: PCI: Interrupt link GSIE configured for IRQ 20
+[    0.138463] ACPI: PCI: Interrupt link GSIF configured for IRQ 21
+[    0.138881] ACPI: PCI: Interrupt link GSIG configured for IRQ 22
+[    0.139304] ACPI: PCI: Interrupt link GSIH configured for IRQ 23
+[    0.140989] PCI: Using ACPI for IRQ routing
+[    0.182245] clocksource: Switched to clocksource kvm-clock
+[    0.182245] ACPI: Failed to create genetlink family for ACPI event
+[    0.182245] pnp: PnP ACPI init
+[    0.182245] system 00:03: [mem 0xe0000000-0xefffffff window] has been reserved
+[    0.182245] pnp: PnP ACPI: found 4 devices
+[    0.183554] clocksource: acpi_pm: mask: 0xffffff max_cycles: 0xffffff, max_idle_ns: 2085701024 ns
+[    0.183554] pci_bus 0000:00: resource 4 [io  0x0000-0x0cf7 window]
+[    0.183554] pci_bus 0000:00: resource 5 [io  0x0d00-0xffff window]
+[    0.186531] pci_bus 0000:00: resource 6 [mem 0x000a0000-0x000bffff window]
+[    0.187013] pci_bus 0000:00: resource 7 [mem 0x80000000-0xdfffffff window]
+[    0.187508] pci_bus 0000:00: resource 8 [mem 0xf0000000-0xfebfffff window]
+[    0.187987] pci_bus 0000:00: resource 9 [mem 0x380000000000-0x381fffffffff window]
+[    0.188571] pci 0000:00:02.0: extending delay after power-on from D3hot to 20 msec
+[    0.189173] PCI: CLS 64 bytes, default 64
+[    0.189456] PCI-DMA: Using software bounce buffering for IO (SWIOTLB)
+[    0.189906] software IO TLB: mapped [mem 0x000000007a909000-0x000000007e909000] (64MB)
+[    0.190472] clocksource: tsc: mask: 0xffffffffffffffff max_cycles: 0x6a464ae9873, max_idle_ns: 881590529744 ns
+[    0.191355] NVRM: _sysCreateOs: RM Access Sys Cap creation failed: 0x56
+[    0.442455] ACPI: \_SB_.GSIF: Enabled at IRQ 21
+[    3.056786] MODELOS_NVIDIA: RM/PCI ready, no character devices
+[    3.057236] L1_RM_CONTEXT cpl=0 mm=none
+[    3.057519] L1_RM_CALL root status=0x00000000
+[    3.057828] L1_RM_CALL gpu-id status=0x00000000
+[    3.058571] L1_RM_CALL device status=0x00000000
+[    3.059112] L1_RM_CALL subdevice status=0x00000000
+[    3.059451] L1_RM_CALL classes status=0x00000000
+[    3.059773] L1_RM_PROBE_PASS gpu=0x00000001 classes=122 no_userspace=1
+[    3.064118] L1_TRACE_OP index=0 resource=va status=0x0 value=0xcaf00002 gpu=0x0 bytes=0
+[    3.064944] L1_TRACE_OP index=1 resource=virt status=0x0 value=0xcaf00003 gpu=0x0 bytes=0
+[    3.070630] L1_TRACE_OP index=2 resource=group status=0x0 value=0xcaf00004 gpu=0x0 bytes=0
+[    3.071533] L1_TRACE_OP index=3 resource=ctx status=0x0 value=0xcaf00007 gpu=0x0 bytes=0
+[    3.072105] L1_REPLAY_CALL memory-alloc status=0x00000000
+[    3.073218] L1_REPLAY_CALL memory-gpu-map status=0x00000000
+[    3.073649] L1_REPLAY_CALL memory-cpu-map status=0x00000000
+[    3.074039] L1_REPLAY_MEMORY class=0x40 bytes=2097152 gpu=0x2800000 cpu=ffffaad602000000
+[    3.439282] L1_TRACE_OP index=4 resource=local status=0x0 value=0xcaf00008 gpu=0x2800000 bytes=2097152
+[    3.440023] L1_REPLAY_CALL memory-alloc status=0x00000000
+[    3.441166] L1_REPLAY_CALL memory-gpu-map status=0x00000000
+[    3.441567] L1_REPLAY_CALL memory-cpu-map status=0x00000000
+[    3.441958] L1_REPLAY_MEMORY class=0x3e bytes=65536 gpu=0x1800000 cpu=ffffaad601e2f000
+[    3.442523] L1_TRACE_OP index=5 resource=host status=0x0 value=0xcaf00009 gpu=0x1800000 bytes=65536
+[    3.443180] L1_REPLAY_CALL memory-alloc status=0x00000000
+[    3.443572] L1_REPLAY_CALL memory-gpu-map status=0x00000000
+[    3.443966] L1_REPLAY_CALL memory-cpu-map status=0x00000000
+[    3.444358] L1_REPLAY_MEMORY class=0x3e bytes=4096 gpu=0x1900000 cpu=ffff945c87b88000
+[    3.444906] L1_TRACE_OP index=6 resource=error status=0x0 value=0xcaf0000a gpu=0x1900000 bytes=4096
+[    3.445552] L1_TRACE_OP index=7 resource=usermode status=0x0 value=0xcaf0000b gpu=0x0 bytes=0
+[    3.446931] L1_TRACE_OP index=8 resource=doorbell status=0x0 value=0x0 gpu=0x0 bytes=0
+[    3.448917] L1_TRACE_OP index=9 resource=channel status=0x0 value=0xcaf0000c gpu=0x0 bytes=0
+[    3.454698] L1_TRACE_OP index=10 resource=compute status=0x0 value=0xcaf0000d gpu=0x0 bytes=0
+[    3.455641] L1_TRACE_OP index=11 resource=group status=0x0 value=0xcaf00004 gpu=0x0 bytes=0
+[    3.456238] L1_TRACE_OP index=12 resource=token status=0x0 value=0x40000002 gpu=0x0 bytes=0
+[    3.456835] L1_REPLAY_CALL memory-alloc status=0x00000000
+[    3.460272] L1_REPLAY_CALL memory-gpu-map status=0x00000000
+[    3.465164] L1_REPLAY_CALL memory-cpu-map status=0x00000000
+[    3.465560] L1_REPLAY_MEMORY class=0x40 bytes=1192239104 gpu=0x10800000 cpu=ffffaad640000000
+[    3.466148] L1_TRACE_OP index=13 resource=weights status=0x0 value=0xcaf0000e gpu=0x10800000 bytes=1192239104
+[    3.466851] L1_REPLAY_CALL memory-alloc status=0x00000000
+[    3.468049] L1_REPLAY_CALL memory-gpu-map status=0x00000000
+[    3.468660] L1_REPLAY_CALL memory-cpu-map status=0x00000000
+[    3.469048] L1_REPLAY_MEMORY class=0x40 bytes=67108864 gpu=0x60800000 cpu=ffffaad624000000
+[    3.469625] L1_TRACE_OP index=14 resource=state status=0x0 value=0xcaf0000f gpu=0x60800000 bytes=67108864
+[    3.470293] L1_TRACE_PASS format=modelos-l1-rm version=1 operations=15 symbols=20 gpu_bias=0x800000 weights_phys=0x180000000
+[    3.471083] L1_REPLAY_CALL resource-trace status=0x00000000
+[    3.471472] L1_REPLAY_RESOURCES_PASS token=0x40000002 no_submission=1
+[   55.188079] L1_QWEN_WEIGHTS_READY bytes=1192235008 GPU=0x10800000
+[   55.192002] L1_QWEN_PERSISTENT_SUBMIT regs=55 smem=1028 code_bytes=76032
+[   81.050486] L1_QWEN_TOKEN case=0 index=0 got=59039 expected=59039
+[   82.094465] L1_QWEN_TOKEN case=0 index=1 got=7586 expected=7586
+[   83.138587] L1_QWEN_TOKEN case=0 index=2 got=979 expected=979
+[   84.186472] L1_QWEN_TOKEN case=0 index=3 got=3015 expected=3015
+[   85.238470] L1_QWEN_TOKEN case=0 index=4 got=37652 expected=37652
+[   86.294491] L1_QWEN_TOKEN case=0 index=5 got=304 expected=304
+[   87.354503] L1_QWEN_TOKEN case=0 index=6 got=279 expected=279
+[   88.422474] L1_QWEN_TOKEN case=0 index=7 got=16566 expected=16566
+[   89.490466] L1_QWEN_TOKEN case=0 index=8 got=9756 expected=9756
+[   90.562471] L1_QWEN_TOKEN case=0 index=9 got=4280 expected=4280
+[   91.638603] L1_QWEN_TOKEN case=0 index=10 got=1119 expected=1119
+[   92.718481] L1_QWEN_TOKEN case=0 index=11 got=14473 expected=14473
+[   93.806470] L1_QWEN_TOKEN case=0 index=12 got=6973 expected=6973
+[   94.894471] L1_QWEN_TOKEN case=0 index=13 got=89492 expected=89492
+[   95.986474] L1_QWEN_TOKEN case=0 index=14 got=13 expected=13
+[   97.082489] L1_QWEN_TOKEN case=0 index=15 got=1096 expected=1096
+[   98.270484] L1_QWEN_TOKEN case=0 index=16 got=1882 expected=1882
+[   99.374472] L1_QWEN_TOKEN case=0 index=17 got=13666 expected=13666
+[  100.482468] L1_QWEN_TOKEN case=0 index=18 got=979 expected=979
+[  101.594495] L1_QWEN_TOKEN case=0 index=19 got=8205 expected=8205
+[  102.710474] L1_QWEN_TOKEN case=0 index=20 got=11 expected=11
+[  103.834523] L1_QWEN_TOKEN case=0 index=21 got=20507 expected=20507
+[  104.962464] L1_QWEN_TOKEN case=0 index=22 got=3720 expected=3720
+[  106.090536] L1_QWEN_TOKEN case=0 index=23 got=37168 expected=37168
+[  107.222574] L1_QWEN_TOKEN case=0 index=24 got=323 expected=323
+[  108.358466] L1_QWEN_TOKEN case=0 index=25 got=1062 expected=1062
+[  109.502577] L1_QWEN_TOKEN case=0 index=26 got=3069 expected=3069
+[  110.650467] L1_QWEN_TOKEN case=0 index=27 got=11 expected=11
+[  111.802475] L1_QWEN_TOKEN case=0 index=28 got=14381 expected=14381
+[  112.958514] L1_QWEN_TOKEN case=0 index=29 got=279 expected=279
+[  114.122599] L1_QWEN_TOKEN case=0 index=30 got=3015 expected=3015
+[  115.290609] L1_QWEN_TOKEN case=0 index=31 got=37652 expected=37652
+[  116.458472] L1_QWEN_TOKEN case=0 index=32 got=311 expected=311
+[  117.630468] L1_QWEN_TOKEN case=0 index=33 got=9756 expected=9756
+[  118.806484] L1_QWEN_TOKEN case=0 index=34 got=1117 expected=1117
+[  119.990550] L1_QWEN_TOKEN case=0 index=35 got=1119 expected=1119
+[  121.182643] L1_QWEN_TOKEN case=0 index=36 got=6973 expected=6973
+[  122.374475] L1_QWEN_TOKEN case=0 index=37 got=89492 expected=89492
+[  123.570485] L1_QWEN_TOKEN case=0 index=38 got=13 expected=13
+[  124.770493] L1_QWEN_TOKEN case=0 index=39 got=576 expected=576
+[  125.978490] L1_QWEN_TOKEN case=0 index=40 got=9756 expected=9756
+[  127.190473] L1_QWEN_TOKEN case=0 index=41 got=41625 expected=41625
+[  128.406497] L1_QWEN_TOKEN case=0 index=42 got=8573 expected=8573
+[  129.630471] L1_QWEN_TOKEN case=0 index=43 got=518 expected=518
+[  130.858472] L1_QWEN_TOKEN case=0 index=44 got=264 expected=264
+[  132.094472] L1_QWEN_TOKEN case=0 index=45 got=9315 expected=9315
+[  133.334469] L1_QWEN_TOKEN case=0 index=46 got=3685 expected=3685
+[  134.582487] L1_QWEN_TOKEN case=0 index=47 got=279 expected=279
+[  135.834471] L1_QWEN_TOKEN case=0 index=48 got=66432 expected=66432
+[  137.090463] L1_QWEN_TOKEN case=0 index=49 got=1459 expected=1459
+[  138.354472] L1_QWEN_TOKEN case=0 index=50 got=11 expected=11
+[  139.622473] L1_QWEN_TOKEN case=0 index=51 got=892 expected=892
+[  140.898471] L1_QWEN_TOKEN case=0 index=52 got=374 expected=374
+[  142.178491] L1_QWEN_TOKEN case=0 index=53 got=279 expected=279
+[  143.466488] L1_QWEN_TOKEN case=0 index=54 got=9315 expected=9315
+[  144.758470] L1_QWEN_TOKEN case=0 index=55 got=518 expected=518
+[  146.054576] L1_QWEN_TOKEN case=0 index=56 got=892 expected=892
+[  147.358469] L1_QWEN_TOKEN case=0 index=57 got=279 expected=279
+[  148.666486] L1_QWEN_TOKEN case=0 index=58 got=3720 expected=3720
+[  149.978479] L1_QWEN_TOKEN case=0 index=59 got=9044 expected=9044
+[  151.294475] L1_QWEN_TOKEN case=0 index=60 got=49485 expected=49485
+[  152.614474] L1_QWEN_TOKEN case=0 index=61 got=448 expected=448
+[  153.942477] L1_QWEN_TOKEN case=0 index=62 got=3015 expected=3015
+[  155.274478] L1_QWEN_TOKEN case=0 index=63 got=37652 expected=37652
+[  155.275552] L1_QWEN_CASE_PASS case=0 tokens=64
+[  177.966467] L1_QWEN_TOKEN case=1 index=0 got=334 expected=334
+[  178.998484] L1_QWEN_TOKEN case=1 index=1 got=40248 expected=40248
+[  180.034467] L1_QWEN_TOKEN case=1 index=2 got=12712 expected=12712
+[  181.074469] L1_QWEN_TOKEN case=1 index=3 got=311 expected=311
+[  182.118463] L1_QWEN_TOKEN case=1 index=4 got=279 expected=279
+[  183.166470] L1_QWEN_TOKEN case=1 index=5 got=34242 expected=34242
+[  184.218468] L1_QWEN_TOKEN case=1 index=6 got=15072 expected=15072
+[  185.274486] L1_QWEN_TOKEN case=1 index=7 got=315 expected=315
+[  186.330477] L1_QWEN_TOKEN case=1 index=8 got=362 expected=362
+[  187.390473] L1_QWEN_TOKEN case=1 index=9 got=301 expected=301
+[  188.454473] L1_QWEN_TOKEN case=1 index=10 got=10782 expected=10782
+[  189.522468] L1_QWEN_TOKEN case=1 index=11 got=25 expected=25
+[  190.910589] L1_QWEN_TOKEN case=1 index=12 got=362 expected=362
+[  191.986615] L1_QWEN_TOKEN case=1 index=13 got=41106 expected=41106
+[  193.066476] L1_QWEN_TOKEN case=1 index=14 got=315 expected=315
+[  194.150471] L1_QWEN_TOKEN case=1 index=15 got=26867 expected=26867
+[  195.238471] L1_QWEN_TOKEN case=1 index=16 got=388 expected=388
+[  196.330468] L1_QWEN_TOKEN case=1 index=17 got=11 expected=11
+[  197.426475] L1_QWEN_TOKEN case=1 index=18 got=52079 expected=52079
+[  198.526472] L1_QWEN_TOKEN case=1 index=19 got=11 expected=11
+[  199.630691] L1_QWEN_TOKEN case=1 index=20 got=323 expected=323
+[  201.026628] L1_QWEN_TOKEN case=1 index=21 got=66772 expected=66772
+[  202.142469] L1_QWEN_TOKEN case=1 index=22 got=18901 expected=18901
+[  203.258465] L1_QWEN_TOKEN case=1 index=23 got=56177 expected=56177
+[  204.378465] L1_QWEN_TOKEN case=1 index=24 got=44364 expected=44364
+[  205.502470] L1_QWEN_TOKEN case=1 index=25 got=14374 expected=14374
+[  206.630469] L1_QWEN_TOKEN case=1 index=26 got=3070 expected=3070
+[  207.762466] L1_QWEN_TOKEN case=1 index=27 got=37155 expected=37155
+[  208.898468] L1_QWEN_TOKEN case=1 index=28 got=25 expected=25
+[  210.042475] L1_QWEN_TOKEN case=1 index=29 got=576 expected=576
+[  211.190473] L1_QWEN_TOKEN case=1 index=30 got=34242 expected=34242
+[  212.342477] L1_QWEN_TOKEN case=1 index=31 got=15072 expected=15072
+[  213.498600] L1_QWEN_TOKEN case=1 index=32 got=315 expected=315
+[  214.658470] L1_QWEN_TOKEN case=1 index=33 got=362 expected=362
+[  215.822470] L1_QWEN_TOKEN case=1 index=34 got=301 expected=301
+[  216.990474] L1_QWEN_TOKEN case=1 index=35 got=10782 expected=10782
+[  218.162477] L1_QWEN_TOKEN case=1 index=36 got=56177 expected=56177
+[  219.338468] L1_QWEN_TOKEN case=1 index=37 got=45 expected=45
+[  220.518470] L1_QWEN_TOKEN case=1 index=38 got=477 expected=477
+[  221.706568] L1_QWEN_TOKEN case=1 index=39 got=832 expected=832
+[  222.898474] L1_QWEN_TOKEN case=1 index=40 got=304 expected=304
+[  224.094469] L1_QWEN_TOKEN case=1 index=41 got=279 expected=279
+[  225.294585] L1_QWEN_TOKEN case=1 index=42 got=4746 expected=4746
+[  226.502492] L1_QWEN_TOKEN case=1 index=43 got=315 expected=315
+[  227.714470] L1_QWEN_TOKEN case=1 index=44 got=279 expected=279
+[  228.934474] L1_QWEN_TOKEN case=1 index=45 got=8600 expected=8600
+[  230.158484] L1_QWEN_TOKEN case=1 index=46 got=7514 expected=7514
+[  231.386595] L1_QWEN_TOKEN case=1 index=47 got=581 expected=581
+[  232.622479] L1_QWEN_TOKEN case=1 index=48 got=9789 expected=9789
+[  233.862473] L1_QWEN_TOKEN case=1 index=49 got=38935 expected=38935
+[  235.110479] L1_QWEN_TOKEN case=1 index=50 got=315 expected=315
+[  236.362473] L1_QWEN_TOKEN case=1 index=51 got=279 expected=279
+[  237.622516] L1_QWEN_TOKEN case=1 index=52 got=3070 expected=3070
+[  238.886693] L1_QWEN_TOKEN case=1 index=53 got=43487 expected=43487
+[  240.154496] L1_QWEN_TOKEN case=1 index=54 got=6072 expected=6072
+[  241.430470] L1_QWEN_TOKEN case=1 index=55 got=3452 expected=3452
+[  242.710509] L1_QWEN_TOKEN case=1 index=56 got=16437 expected=16437
+[  243.998469] L1_QWEN_TOKEN case=1 index=57 got=97219 expected=97219
+[  245.290488] L1_QWEN_TOKEN case=1 index=58 got=279 expected=279
+[  246.586482] L1_QWEN_TOKEN case=1 index=59 got=43582 expected=43582
+[  247.890474] L1_QWEN_TOKEN case=1 index=60 got=16301 expected=16301
+[  249.198486] L1_QWEN_TOKEN case=1 index=61 got=14126 expected=14126
+[  250.510494] L1_QWEN_TOKEN case=1 index=62 got=315 expected=315
+[  251.826489] L1_QWEN_TOKEN case=1 index=63 got=3070 expected=3070
+[  251.827541] L1_QWEN_CASE_PASS case=1 tokens=64
+[  276.590480] L1_QWEN_TOKEN case=2 index=0 got=95456 expected=95456
+[  277.630506] L1_QWEN_TOKEN case=2 index=1 got=0 expected=0
+[  278.674500] L1_QWEN_TOKEN case=2 index=2 got=5692 expected=5692
+[  279.722477] L1_QWEN_TOKEN case=2 index=3 got=525 expected=525
+[  280.774485] L1_QWEN_TOKEN case=2 index=4 got=3070 expected=3070
+[  281.830472] L1_QWEN_TOKEN case=2 index=5 got=93965 expected=93965
+[  282.890466] L1_QWEN_TOKEN case=2 index=6 got=14976 expected=14976
+[  283.954473] L1_QWEN_TOKEN case=2 index=7 got=10414 expected=10414
+[  285.022588] L1_QWEN_TOKEN case=2 index=8 got=334 expected=334
+[  286.230499] L1_QWEN_TOKEN case=2 index=9 got=369 expected=369
+[  287.302487] L1_QWEN_TOKEN case=2 index=10 got=6832 expected=6832
+[  288.378473] L1_QWEN_TOKEN case=2 index=11 got=264 expected=264
+[  289.458484] L1_QWEN_TOKEN case=2 index=12 got=501 expected=501
+[  290.542469] L1_QWEN_TOKEN case=2 index=13 got=4128 expected=4128
+[  291.630479] L1_QWEN_TOKEN case=2 index=14 got=11 expected=11
+[  292.722468] L1_QWEN_TOKEN case=2 index=15 got=3156 expected=3156
+[  293.818499] L1_QWEN_TOKEN case=2 index=16 got=448 expected=448
+[  294.918469] L1_QWEN_TOKEN case=2 index=17 got=9814 expected=9814
+[  296.046475] L1_QWEN_TOKEN case=2 index=18 got=40841 expected=40841
+[  297.154487] L1_QWEN_TOKEN case=2 index=19 got=311 expected=311
+[  298.266470] L1_QWEN_TOKEN case=2 index=20 got=1492 expected=1492
+[  299.382464] L1_QWEN_TOKEN case=2 index=21 got=498 expected=498
+[  300.502474] L1_QWEN_TOKEN case=2 index=22 got=1281 expected=1281
+[  301.630478] L1_QWEN_TOKEN case=2 index=23 got=279 expected=279
+[  302.758484] L1_QWEN_TOKEN case=2 index=24 got=1429 expected=1429
+[  303.890538] L1_QWEN_TOKEN case=2 index=25 got=315 expected=315
+[  305.030470] L1_QWEN_TOKEN case=2 index=26 got=697 expected=697
+[  306.174479] L1_QWEN_TOKEN case=2 index=27 got=6832 expected=6832
+[  307.322489] L1_QWEN_TOKEN case=2 index=28 got=11618 expected=11618
+[  308.474472] L1_QWEN_TOKEN case=2 index=29 got=1447 expected=1447
+[  309.630496] L1_QWEN_TOKEN case=2 index=30 got=16 expected=16
+[  310.794474] L1_QWEN_TOKEN case=2 index=31 got=13 expected=13
+[  311.958463] L1_QWEN_TOKEN case=2 index=32 got=3070 expected=3070
+[  313.126482] L1_QWEN_TOKEN case=2 index=33 got=3479 expected=3479
+[  314.302477] L1_QWEN_TOKEN case=2 index=34 got=448 expected=448
+[  315.482463] L1_QWEN_TOKEN case=2 index=35 got=264 expected=264
+[  316.666462] L1_QWEN_TOKEN case=2 index=36 got=2797 expected=2797
+[  317.854476] L1_QWEN_TOKEN case=2 index=37 got=5795 expected=5795
+[  319.046470] L1_QWEN_TOKEN case=2 index=38 got=334 expected=334
+[  320.242468] L1_QWEN_TOKEN case=2 index=39 got=1365 expected=1365
+[  321.442525] L1_QWEN_TOKEN case=2 index=40 got=2573 expected=2573
+[  322.654504] L1_QWEN_TOKEN case=2 index=41 got=3151 expected=3151
+[  323.870481] L1_QWEN_TOKEN case=2 index=42 got=11 expected=11
+[  325.090490] L1_QWEN_TOKEN case=2 index=43 got=88153 expected=88153
+[  326.314494] L1_QWEN_TOKEN case=2 index=44 got=8845 expected=8845
+[  327.546478] L1_QWEN_TOKEN case=2 index=45 got=311 expected=311
+[  328.782464] L1_QWEN_TOKEN case=2 index=46 got=2506 expected=2506
+[  330.022470] L1_QWEN_TOKEN case=2 index=47 got=24798 expected=24798
+[  331.270469] L1_QWEN_TOKEN case=2 index=48 got=1550 expected=1550
+[  332.522478] L1_QWEN_TOKEN case=2 index=49 got=13 expected=13
+[  333.782490] L1_QWEN_TOKEN case=2 index=50 got=2303 expected=2303
+[  335.046463] L1_QWEN_TOKEN case=2 index=51 got=256 expected=256
+[  336.314467] L1_QWEN_TOKEN case=2 index=52 got=353 expected=353
+[  337.590478] L1_QWEN_TOKEN case=2 index=53 got=13314 expected=13314
+[  338.870469] L1_QWEN_TOKEN case=2 index=54 got=53386 expected=53386
+[  340.158463] L1_QWEN_TOKEN case=2 index=55 got=330 expected=330
+[  341.450495] L1_QWEN_TOKEN case=2 index=56 got=40 expected=40
+[  343.054466] L1_QWEN_TOKEN case=2 index=57 got=1366 expected=1366
+[  344.354486] L1_QWEN_TOKEN case=2 index=58 got=311 expected=311
+[  345.662469] L1_QWEN_TOKEN case=2 index=59 got=3960 expected=3960
+[  346.974479] L1_QWEN_TOKEN case=2 index=60 got=15154 expected=15154
+[  348.290568] L1_QWEN_TOKEN case=2 index=61 got=369 expected=369
+[  349.614477] L1_QWEN_TOKEN case=2 index=62 got=264 expected=264
+[  350.942474] L1_QWEN_TOKEN case=2 index=63 got=2618 expected=2618
+[  350.942968] L1_QWEN_CASE_PASS case=2 tokens=64
+[  376.750464] L1_QWEN_TOKEN case=3 index=0 got=641 expected=641
+[  377.814473] L1_QWEN_TOKEN case=3 index=1 got=279 expected=279
+[  378.862483] L1_QWEN_TOKEN case=3 index=2 got=1042 expected=1042
+[  379.914471] L1_QWEN_TOKEN case=3 index=3 got=220 expected=220
+[  380.970476] L1_QWEN_TOKEN case=3 index=4 got=17 expected=17
+[  382.030467] L1_QWEN_TOKEN case=3 index=5 got=16 expected=16
+[  383.134471] L1_QWEN_TOKEN case=3 index=6 got=19 expected=19
+[  384.202466] L1_QWEN_TOKEN case=3 index=7 got=22 expected=22
+[  385.274464] L1_QWEN_TOKEN case=3 index=8 got=11 expected=11
+[  386.346469] L1_QWEN_TOKEN case=3 index=9 got=21048 expected=21048
+[  387.422471] L1_QWEN_TOKEN case=3 index=10 got=1030 expected=1030
+[  388.502489] L1_QWEN_TOKEN case=3 index=11 got=3635 expected=3635
+[  389.586471] L1_QWEN_TOKEN case=3 index=12 got=264 expected=264
+[  390.674468] L1_QWEN_TOKEN case=3 index=13 got=18719 expected=18719
+[  391.766472] L1_QWEN_TOKEN case=3 index=14 got=315 expected=315
+[  392.862469] L1_QWEN_TOKEN case=3 index=15 got=18770 expected=18770
+[  393.962488] L1_QWEN_TOKEN case=3 index=16 got=323 expected=323
+[  395.066478] L1_QWEN_TOKEN case=3 index=17 got=26403 expected=26403
+[  396.174465] L1_QWEN_TOKEN case=3 index=18 got=13 expected=13
+[  397.286475] L1_QWEN_TOKEN case=3 index=19 got=576 expected=576
+[  398.618471] L1_QWEN_TOKEN case=3 index=20 got=11580 expected=11580
+[  399.738467] L1_QWEN_TOKEN case=3 index=21 got=11 expected=11
+[  400.862469] L1_QWEN_TOKEN case=3 index=22 got=3055 expected=3055
+[  401.990469] L1_QWEN_TOKEN case=3 index=23 got=93988 expected=93988
+[  403.126472] L1_QWEN_TOKEN case=3 index=24 got=323 expected=323
+[  404.266468] L1_QWEN_TOKEN case=3 index=25 got=59437 expected=59437
+[  405.410472] L1_QWEN_TOKEN case=3 index=26 got=4785 expected=4785
+[  406.558470] L1_QWEN_TOKEN case=3 index=27 got=15368 expected=15368
+[  407.710473] L1_QWEN_TOKEN case=3 index=28 got=11 expected=11
+[  408.866475] L1_QWEN_TOKEN case=3 index=29 got=1030 expected=1030
+[  410.026474] L1_QWEN_TOKEN case=3 index=30 got=3635 expected=3635
+[  411.190465] L1_QWEN_TOKEN case=3 index=31 got=264 expected=264
+[  412.358465] L1_QWEN_TOKEN case=3 index=32 got=52314 expected=52314
+[  413.530466] L1_QWEN_TOKEN case=3 index=33 got=28049 expected=28049
+[  414.706549] L1_QWEN_TOKEN case=3 index=34 got=44782 expected=44782
+[  415.890471] L1_QWEN_TOKEN case=3 index=35 got=13 expected=13
+[  417.078469] L1_QWEN_TOKEN case=3 index=36 got=576 expected=576
+[  418.270465] L1_QWEN_TOKEN case=3 index=37 got=3283 expected=3283
+[  419.466468] L1_QWEN_TOKEN case=3 index=38 got=315 expected=315
+[  420.666475] L1_QWEN_TOKEN case=3 index=39 got=4104 expected=4104
+[  421.874470] L1_QWEN_TOKEN case=3 index=40 got=67 expected=67
+[  423.086619] L1_QWEN_TOKEN case=3 index=41 got=269 expected=269
+[  424.306472] L1_QWEN_TOKEN case=3 index=42 got=11 expected=11
+[  425.530473] L1_QWEN_TOKEN case=3 index=43 got=88677 expected=88677
+[  426.762479] L1_QWEN_TOKEN case=3 index=44 got=389 expected=389
+[  427.998470] L1_QWEN_TOKEN case=3 index=45 got=279 expected=279
+[  429.318477] L1_QWEN_TOKEN case=3 index=46 got=6821 expected=6821
+[  430.566467] L1_QWEN_TOKEN case=3 index=47 got=315 expected=315
+[  431.818474] L1_QWEN_TOKEN case=3 index=48 got=279 expected=279
+[  433.078558] L1_QWEN_TOKEN case=3 index=49 got=3731 expected=3731
+[  434.454463] L1_QWEN_TOKEN case=3 index=50 got=9680 expected=9680
+[  435.722596] L1_QWEN_TOKEN case=3 index=51 got=372 expected=372
+[  436.998468] L1_QWEN_TOKEN case=3 index=52 got=11 expected=11
+[  438.278470] L1_QWEN_TOKEN case=3 index=53 got=572 expected=572
+[  440.046479] L1_QWEN_TOKEN case=3 index=54 got=264 expected=264
+[  441.338469] L1_QWEN_TOKEN case=3 index=55 got=44782 expected=44782
+[  442.634475] L1_QWEN_TOKEN case=3 index=56 got=315 expected=315
+[  443.938471] L1_QWEN_TOKEN case=3 index=57 got=3738 expected=3738
+[  445.246479] L1_QWEN_TOKEN case=3 index=58 got=6749 expected=6749
+[  446.558471] L1_QWEN_TOKEN case=3 index=59 got=89489 expected=89489
+[  447.874471] L1_QWEN_TOKEN case=3 index=60 got=13 expected=13
+[  449.194469] L1_QWEN_TOKEN case=3 index=61 got=5692 expected=5692
+[  450.522569] L1_QWEN_TOKEN case=3 index=62 got=11 expected=11
+[  451.854474] L1_QWEN_TOKEN case=3 index=63 got=264 expected=264
+[  451.855383] L1_QWEN_CASE_PASS case=3 tokens=64
+[  477.658474] L1_QWEN_TOKEN case=4 index=0 got=24973 expected=24973
+[  478.702472] L1_QWEN_TOKEN case=4 index=1 got=16002 expected=16002
+[  479.750475] L1_QWEN_TOKEN case=4 index=2 got=374 expected=374
+[  480.802472] L1_QWEN_TOKEN case=4 index=3 got=264 expected=264
+[  481.858467] L1_QWEN_TOKEN case=4 index=4 got=95178 expected=95178
+[  482.914858] L1_QWEN_TOKEN case=4 index=5 got=1882 expected=1882
+[  483.978468] L1_QWEN_TOKEN case=4 index=6 got=429 expected=429
+[  485.046475] L1_QWEN_TOKEN case=4 index=7 got=17601 expected=17601
+[  486.118468] L1_QWEN_TOKEN case=4 index=8 got=3807 expected=3807
+[  487.190474] L1_QWEN_TOKEN case=4 index=9 got=7354 expected=7354
+[  488.266490] L1_QWEN_TOKEN case=4 index=10 got=11 expected=11
+[  489.398482] L1_QWEN_TOKEN case=4 index=11 got=1817 expected=1817
+[  490.482493] L1_QWEN_TOKEN case=4 index=12 got=5619 expected=5619
+[  491.570479] L1_QWEN_TOKEN case=4 index=13 got=264 expected=264
+[  492.662465] L1_QWEN_TOKEN case=4 index=14 got=16587 expected=16587
+[  493.758468] L1_QWEN_TOKEN case=4 index=15 got=3476 expected=3476
+[  494.858470] L1_QWEN_TOKEN case=4 index=16 got=304 expected=304
+[  495.962488] L1_QWEN_TOKEN case=4 index=17 got=279 expected=279
+[  497.070471] L1_QWEN_TOKEN case=4 index=18 got=1590 expected=1590
+[  498.182468] L1_QWEN_TOKEN case=4 index=19 got=1985 expected=1985
+[  499.994475] L1_QWEN_TOKEN case=4 index=20 got=13 expected=13
+[  501.114471] L1_QWEN_TOKEN case=4 index=21 got=5692 expected=5692
+[  502.238468] L1_QWEN_TOKEN case=4 index=22 got=594 expected=594
+[  503.366474] L1_QWEN_TOKEN case=4 index=23 got=264 expected=264
+[  504.502469] L1_QWEN_TOKEN case=4 index=24 got=3019 expected=3019
+[  505.642469] L1_QWEN_TOKEN case=4 index=25 got=14319 expected=14319
+[  506.786470] L1_QWEN_TOKEN case=4 index=26 got=29208 expected=29208
+[  507.934486] L1_QWEN_TOKEN case=4 index=27 got=4008 expected=4008
+[  509.086472] L1_QWEN_TOKEN case=4 index=28 got=315 expected=315
+[  510.446464] L1_QWEN_TOKEN case=4 index=29 got=279 expected=279
+[  511.742475] L1_QWEN_TOKEN case=4 index=30 got=1882 expected=1882
+[  512.906475] L1_QWEN_TOKEN case=4 index=31 got=1447 expected=1447
+[  514.074583] L1_QWEN_TOKEN case=4 index=32 got=44364 expected=44364
+[  515.246469] L1_QWEN_TOKEN case=4 index=33 got=14374 expected=14374
+[  516.422596] L1_QWEN_TOKEN case=4 index=34 got=3070 expected=3070
+[  517.606469] L1_QWEN_TOKEN case=4 index=35 got=16 expected=16
+[  518.794474] L1_QWEN_TOKEN case=4 index=36 got=13 expected=13
+[  519.986599] L1_QWEN_TOKEN case=4 index=37 got=4968 expected=4968
+[  521.182472] L1_QWEN_TOKEN case=4 index=38 got=44152 expected=44152
+[  522.382567] L1_QWEN_TOKEN case=4 index=39 got=279 expected=279
+[  523.594465] L1_QWEN_TOKEN case=4 index=40 got=51175 expected=51175
+[  524.806488] L1_QWEN_TOKEN case=4 index=41 got=1019 expected=1019
+[  526.026543] L1_QWEN_TOKEN case=4 index=42 got=12 expected=12
+[  527.250472] L1_QWEN_TOKEN case=4 index=43 got=3070 expected=3070
+[  528.482559] L1_QWEN_TOKEN case=4 index=44 got=45747 expected=45747
+[  529.718471] L1_QWEN_TOKEN case=4 index=45 got=95518 expected=95518
+[  530.958470] L1_QWEN_TOKEN case=4 index=46 got=1446 expected=1446
+[  532.206590] L1_QWEN_TOKEN case=4 index=47 got=686 expected=686
+[  533.458470] L1_QWEN_TOKEN case=4 index=48 got=1184 expected=1184
+[  534.718471] L1_QWEN_TOKEN case=4 index=49 got=19828 expected=19828
+[  535.982469] L1_QWEN_TOKEN case=4 index=50 got=11 expected=11
+[  537.250471] L1_QWEN_TOKEN case=4 index=51 got=3015 expected=3015
+[  538.526473] L1_QWEN_TOKEN case=4 index=52 got=11 expected=11
+[  539.806472] L1_QWEN_TOKEN case=4 index=53 got=40480 expected=40480
+[  541.094474] L1_QWEN_TOKEN case=4 index=54 got=11 expected=11
+[  542.386578] L1_QWEN_TOKEN case=4 index=55 got=12021 expected=12021
+[  543.758464] L1_QWEN_TOKEN case=4 index=56 got=11 expected=11
+[  545.062472] L1_QWEN_TOKEN case=4 index=57 got=13163 expected=13163
+[  546.370470] L1_QWEN_TOKEN case=4 index=58 got=11 expected=11
+[  547.682471] L1_QWEN_TOKEN case=4 index=59 got=323 expected=323
+[  548.998472] L1_QWEN_TOKEN case=4 index=60 got=45524 expected=45524
+[  550.322471] L1_QWEN_TOKEN case=4 index=61 got=18805 expected=18805
+[  551.650476] L1_QWEN_TOKEN case=4 index=62 got=476 expected=476
+[  552.982552] L1_QWEN_TOKEN case=4 index=63 got=14074 expected=14074
+[  552.983596] L1_QWEN_CASE_PASS case=4 tokens=64
+[  552.986574] L1_QWEN_FINISH status=0x0 release=1 matched=320 steps=441 elapsed_ns=497794572000
+[  552.987976] L1_QWEN_PASS cases=5 tokens=320 cpl=0 mm=none
+[  552.988865] L1_RM_CALL replay-resources status=0x00000000
+[  553.000976] L1_RM_FREE status=0x00000000
+[  553.001654] IPI shorthand broadcast: enabled
+[  553.002358] sched_clock: Marking stable (553000658432, -2198736)->(553005808086, -7348390)
+[  553.004175] MODELOS_SUBMISSION_SKETCH linked ops=ffffffffbe7446a8; hardware validation pending
+[  553.005702] Freeing unused kernel image (initmem) memory: 664K
+[  553.006676] Write protecting the kernel read-only data: 133120k
+[  553.007926] Freeing unused kernel image (text/rodata gap) memory: 1632K
+[  553.009130] Freeing unused kernel image (rodata/data gap) memory: 648K
+[  553.010233] modelos: MODELOS_PRIVILEGE cpl=0 cs=0x10 active_mm_init=1
+[  553.011359] modelos: MODELOS_KTHREAD_EXIT result=37 expected=37
+[  553.012457] modelos: worker cpu=0 actual_cpu=0 pid=45 mm=none online
+[  553.013622] modelos: worker cpu=1 actual_cpu=1 pid=46 mm=none online
+[  553.014766] modelos: MODELOS_READY workers=2 pid=1 pid1_mm=none uptime_ns=553016965253

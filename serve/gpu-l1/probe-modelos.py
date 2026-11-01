@@ -12,6 +12,11 @@ import time
 BUILD=Path(os.environ.get('L1_KERNEL_BUILD','/workspaces/build/gpu-serve/modelos-l1'))
 MEMORY=int(os.environ.get('L1_GUEST_MIB','8192'))
 assert 512<=MEMORY<=32768
+VCPUS=int(os.environ.get('L1_VCPUS','4'));assert 1<=VCPUS<=4
+PHYSICAL=int(os.environ.get('L1_WEIGHTS_PHYS','0x100000000'),0)
+GPU_BIAS=int(os.environ.get('L1_GPU_BIAS','0'),0)
+TAG=os.environ.get('L1_RUN_TAG','')
+assert not TAG or all(c.isalnum() or c in '-_' for c in TAG)
 LOG=Path('/workspaces/logs/gpu-serve')
 REPORT=Path('/workspaces/repository/docs/gpu-serve')
 DEVICES=('0000:02:00.0','0000:02:00.1','0000:00:0d.0','0000:00:0d.2')
@@ -42,15 +47,15 @@ assert not (LOG/'GPU_NEEDS_HOST_REBOOT').exists()
 qmp=BUILD/'probe-qmp.sock';qmp.unlink(missing_ok=True)
 image=BUILD/'arch/x86/boot/bzImage'
 args=['qemu-system-x86_64','-machine','q35,accel=kvm','-cpu','host,host-phys-bits=on',
-      '-global','q35-pcihost.pci-hole64-size=128G','-smp','4','-m',str(MEMORY),
+      '-global','q35-pcihost.pci-hole64-size=128G','-smp',str(VCPUS),'-m',str(MEMORY),
       '-nodefaults','-display','none','-serial','stdio','-no-reboot','-monitor','none','-net','none',
       '-qmp',f'unix:{qmp},server=on,wait=off','-kernel',str(image),
       '-append','console=ttyS0,115200 earlyprintk=serial,ttyS0,115200 printk.time=1 panic=-1 keep_bootcon']
 if os.environ.get('L1_GATE')=='qwen':
     weights=Path('/workspaces/models/qwen3-0.6b/qwen3-bf16.bin')
     assert hashlib.sha256(weights.read_bytes()).hexdigest()=='15f274d4434191168c6f15fa249181aec8691cec378ae066e9e8843a9b171efb'
-    args += ['-device',f'loader,file={weights},addr=0x100000000,force-raw=on']
-    args[args.index('-append')+1]+=' memmap=1164292K$0x100000000'
+    args += ['-device',f'loader,file={weights},addr={PHYSICAL:#x},force-raw=on']
+    args[args.index('-append')+1]+=f' memmap=1164292K${PHYSICAL:#x} l1_weights_phys={PHYSICAL:#x} l1_gpu_bias={GPU_BIAS:#x}'
 for device in DEVICES:args+=['-device',f'vfio-pci,host={device}']
 assert '-initrd' not in args
 mode='uefi' if os.environ.get('L1_UEFI')=='1' else 'bios'
@@ -67,7 +72,7 @@ archive.mkdir(parents=True,exist_ok=False)
 gate=os.environ.get('L1_GATE','probe')
 assert gate in ('probe','resources','replay','qwen')
 record={'classification':'kernel-only GPU/RM initialization prerequisite; no cubin replay',
-        'mode':mode,'archive':str(archive),'before':before,'command':args,'image_sha256':hashlib.sha256(image.read_bytes()).hexdigest()}
+        'mode':mode,'guest_mib':MEMORY,'vcpus':VCPUS,'weights_physical':PHYSICAL,'gpu_bias':GPU_BIAS,'archive':str(archive),'before':before,'command':args,'image_sha256':hashlib.sha256(image.read_bytes()).hexdigest()}
 boot=LOG/'modelos-l1-probe.log'
 started=time.monotonic()
 with boot.open('w',buffering=1) as log:
@@ -99,6 +104,8 @@ record['kernel_ready']='MODELOS_READY' in text
 record['pass']=record[{'probe':'probe_pass','resources':'resources_pass','replay':'replay_pass','qwen':'qwen_pass'}[gate]] and record['kernel_ready'] and record['qemu_exit']==0
 record['classification']={'probe':'kernel-only GPU/RM initialization prerequisite; no cubin replay','resources':'kernel-only direct RM resource mapping/channel validation; no cubin launch','replay':'kernel-only persistent cubin launch and checked request','qwen':'kernel-only persistent Qwen3-0.6B GPU decode versus CPU reference'}[gate]
 base='l1-modelos-probe' if gate=='probe' else 'l1-'+gate
+if TAG:base+='-'+TAG
+record['resource_trace_sha256']=hashlib.sha256((Path('/workspaces/repository/serve/gpu-l1/resource-trace.json')).read_bytes()).hexdigest()
 (REPORT/(base+'-result.json')).write_text(json.dumps(record,indent=2)+'\n')
 (REPORT/(base+'.log')).write_text(text)
 (archive/'boot.log').write_text(text)

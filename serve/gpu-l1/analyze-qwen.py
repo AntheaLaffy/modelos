@@ -43,7 +43,7 @@ def main():
     'gpu_image':json.loads(gpu_image.read_text()) if gpu_image.exists() else None,
     'gpu_steps':int(finish[1]),'inference_seconds_including_prefill':int(finish[2])/1e9,
     'cases':cases,'persistent_launches':1,'release_semaphore':1,'rm_client_free_status':0,
-    'kernel_only':True,'guest_mib':8192,'vcpus':4,'source_note':'Pinned public source commits are documented in l1.md; raw run archive is in the runner manifest.'}
+    'kernel_only':True,'guest_mib':manifest.get('guest_mib',8192),'vcpus':manifest.get('vcpus',4),'source_note':'Pinned public source commits are documented in l1.md; raw run archive is in the runner manifest.'}
  if d['gpu_image']:d['gpu_image'].pop('payloads',None)
  out.write_text(json.dumps(d,indent=2)+'\n');print('L1_QWEN_INDEPENDENT_CHECK_PASS cases=5 tokens=320 steps='+str(d['gpu_steps']))
 if __name__=='__main__':main()

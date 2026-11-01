@@ -1,0 +1,100 @@
+{
+  "classification": "kernel-only persistent Qwen3-0.6B GPU decode versus CPU reference",
+  "mode": "uefi",
+  "guest_mib": 12288,
+  "vcpus": 2,
+  "weights_physical": 6442450944,
+  "gpu_bias": 8388608,
+  "archive": "/workspaces/traces/l1/kernel-uefi-20261101-183641",
+  "before": {
+    "0000:02:00.0": {
+      "vendor": "0x10de",
+      "driver": "vfio-pci"
+    },
+    "0000:02:00.1": {
+      "vendor": "0x10de",
+      "driver": "vfio-pci"
+    },
+    "0000:00:0d.0": {
+      "vendor": "0x8086",
+      "driver": "vfio-pci"
+    },
+    "0000:00:0d.2": {
+      "vendor": "0x8086",
+      "driver": "vfio-pci"
+    }
+  },
+  "command": [
+    "qemu-system-x86_64",
+    "-machine",
+    "q35,accel=kvm",
+    "-cpu",
+    "host,host-phys-bits=on",
+    "-global",
+    "q35-pcihost.pci-hole64-size=128G",
+    "-smp",
+    "2",
+    "-m",
+    "12288",
+    "-nodefaults",
+    "-display",
+    "none",
+    "-serial",
+    "stdio",
+    "-no-reboot",
+    "-monitor",
+    "none",
+    "-net",
+    "none",
+    "-qmp",
+    "unix:/workspaces/build/gpu-serve/modelos-l1-efi/probe-qmp.sock,server=on,wait=off",
+    "-kernel",
+    "/workspaces/build/gpu-serve/modelos-l1-efi/arch/x86/boot/bzImage",
+    "-append",
+    "console=ttyS0,115200 earlyprintk=serial,ttyS0,115200 printk.time=1 panic=-1 keep_bootcon memmap=1164292K$0x180000000 l1_weights_phys=0x180000000 l1_gpu_bias=0x800000 efi=noruntime",
+    "-device",
+    "loader,file=/workspaces/models/qwen3-0.6b/qwen3-bf16.bin,addr=0x180000000,force-raw=on",
+    "-device",
+    "vfio-pci,host=0000:02:00.0",
+    "-device",
+    "vfio-pci,host=0000:02:00.1",
+    "-device",
+    "vfio-pci,host=0000:00:0d.0",
+    "-device",
+    "vfio-pci,host=0000:00:0d.2",
+    "-drive",
+    "if=pflash,format=raw,unit=0,file=/usr/share/OVMF/OVMF_CODE_4M.fd,readonly=on",
+    "-drive",
+    "if=pflash,format=raw,unit=1,file=/workspaces/build/gpu-serve/modelos-l1-efi/probe-vars.fd"
+  ],
+  "image_sha256": "7f2f8c3989a1a97e298ac8390425c5ad05e5bf40f765be1bf196617d5184e8ea",
+  "qemu_exit": 0,
+  "wall_seconds": 557.3156508829998,
+  "after": {
+    "0000:02:00.0": {
+      "vendor": "0x10de",
+      "driver": "vfio-pci"
+    },
+    "0000:02:00.1": {
+      "vendor": "0x10de",
+      "driver": "vfio-pci"
+    },
+    "0000:00:0d.0": {
+      "vendor": "0x8086",
+      "driver": "vfio-pci"
+    },
+    "0000:00:0d.2": {
+      "vendor": "0x8086",
+      "driver": "vfio-pci"
+    }
+  },
+  "needs_host_reboot": false,
+  "probe_pass": true,
+  "qwen_pass": true,
+  "gate": "qwen",
+  "resources_pass": true,
+  "replay_pass": false,
+  "kernel_ready": true,
+  "pass": true,
+  "resource_trace_sha256": "449d6c5f838d42c647f32a56996211840885b1a7ff5b26e8872b8a46136b587c"
+}

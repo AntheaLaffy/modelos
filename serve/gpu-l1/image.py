@@ -28,6 +28,8 @@ def extract(raw,cubin,output):
  group=alloc[a['parent']]
  sysmem=next(a for a in alloc.values() if a['class']==0x3e and len(a['body'])==128 and u32(a['body'],4)==0)
  virtual=next(a for a in alloc.values() if a['class']==0x50a0)
+ doorbell=next(a for a in alloc.values() if a['class']==0xc661 and a['body']==b'\x01\x00')
+ compute=next(v for v in alloc.values() if v['parent']==ch and v['class']==0xcec0)
  q=bytearray(qmds[0]);n=int.from_bytes(q,'little')
  fields=[(1055,1024),(1076,1056),(511,480),(536,512),(1936,1920),(1919,1888),(1887,1856)]
  fields += [(1375+i*64,1344+i*64) for i in range(8)]+[(1394+i*64,1376+i*64) for i in range(8)]
@@ -44,15 +46,25 @@ def extract(raw,cubin,output):
   if name in ('.text.persistent','.nv.constant0.persistent'):selected[name]=(i,sec)
  textidx,text=selected['.text.persistent'];_,const=selected['.nv.constant0.persistent']
  assert not any(s[1] in (4,9) and s[7]==textidx for s in sections),'text has relocations'
- data={'format':1,'raw_sha256':hashlib.sha256(Path(raw).read_bytes()).hexdigest(),
+ control_data={}
+ for seq,c in calls.items():
+  top=c['input'].get(0,b'')
+  if c['cmd']==0x2a and len(top)==32 and u32(top,8) in (0xa06c0101,0xc36f0108):
+   if u32(top,8)==0xa06c0101 and c['input'][3][0]!=1:continue
+   control_data.setdefault(hex(u32(top,8)),{'source_call':seq,'params':c['input'][3].hex()})
+ data={'control_calls':control_data,'format':1,'raw_sha256':hashlib.sha256(Path(raw).read_bytes()).hexdigest(),
        'cubin_sha256':hashlib.sha256(blob).hexdigest(),'classes':{'memory':memory['class'],'system':sysmem['class'],'error':err['class']},
-       'payloads':{'code':blob[text[4]:text[4]+text[5]].hex(),'constant0':blob[const[4]:const[4]+const[5]].hex(),'qmd':q.hex()}}
+       'allocation_calls':{},'resource_classes':{},
+       'payloads':{'doorbell':doorbell['body'].hex(),'code':blob[text[4]:text[4]+text[5]].hex(),'constant0':blob[const[4]:const[4]+const[5]].hex(),'qmd':q.hex()}}
  for name,obj in [('fifo',a),('ctxshare',ctx),('vaspace',va),('local_memory',memory),('system_memory',sysmem),('error_memory',err),('group',group)]:
+  data['allocation_calls'][name]=obj['seq'];data['resource_classes'][name]=obj['class']
   b=bytearray(obj['body'])
   # Only bytes with declared SDK handle/address semantics are cleared.
   ranges={'fifo':[(0,16),(24,112),(140,4)],'ctxshare':[(0,4)],'local_memory':[(0,4),(80,24),(108,4)],'system_memory':[(0,4),(80,24),(108,4)],'error_memory':[(0,4),(80,24),(108,4)],'virtual':[(0,len(b))]}.get(name,[])
   for off,size in ranges:b[off:off+size]=bytes(size)
   data['payloads'][name]=b.hex()
+ for name,obj in [('usermode',doorbell),('compute',compute)]:
+  data['allocation_calls'][name]=obj['seq'];data['resource_classes'][name]=obj['class']
  Path(output).write_text(json.dumps(data,indent=2)+'\n')
  print('L1_IMAGE_EXTRACTED',data['classes'],{k:len(bytes.fromhex(v)) for k,v in data['payloads'].items()})
 

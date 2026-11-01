@@ -4,7 +4,7 @@ set -euo pipefail
 repo=$(cd "$(dirname "$0")/../.." && pwd)
 LINUX_URL=https://github.com/yunwei37/linux.git
 LINUX_BRANCH=modelos/v6.18.57
-LINUX_COMMIT=f929f7155e173f59f50f889d69af499f7f4f8683
+LINUX_COMMIT=bb3f4e4518b13a26d48cc71a45dc7654da709d94
 NVIDIA_URL=https://github.com/yunwei37/open-gpu-kernel-modules.git
 NVIDIA_BRANCH=modelos/615.78.08
 NVIDIA_COMMIT=3751c47901dccc668830e38f8970c06788a4e314
@@ -42,6 +42,7 @@ else
  "$src/scripts/config" --file "$out/.config" --disable MODELOS_L1_QWEN
 fi
 python3 "$repo/serve/gpu-l1/image.py" header "$repo/serve/gpu-l1/workload-image.json" "$out/init/modelos_l1/l1-image.h" "${image_args[@]}"
+python3 "$repo/serve/gpu-l1/trace.py" header "$repo/serve/gpu-l1/resource-trace.json" "$repo/serve/gpu-l1/workload-image.json" "$out/init/modelos_l1/l1-plan.h"
 make -C "$src" O="$out" LLVM=1 olddefconfig
 make -C "$src" O="$out" LLVM=1 -j4 prepare
 # conftest.sh changes directory; probes need absolute generated-header paths.

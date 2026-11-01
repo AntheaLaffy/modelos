@@ -1,0 +1,345 @@
+{
+  "format": "modelos-l1-rm",
+  "version": 1,
+  "driver": "615.78.08",
+  "gpu_class": "SM120",
+  "source_raw_sha256": "0c33fc445e39233d76cc3759c509ecb3acda693985c4394207b4114bbbb65ef4",
+  "external_symbols": [
+    "client",
+    "device",
+    "sub"
+  ],
+  "symbols": [
+    "client",
+    "device",
+    "sub",
+    "gpu_bias",
+    "weights_phys",
+    "model_bytes",
+    "va",
+    "virt",
+    "group",
+    "ctx",
+    "local",
+    "host",
+    "error",
+    "usermode",
+    "doorbell",
+    "channel",
+    "compute",
+    "token",
+    "weights",
+    "state"
+  ],
+  "defaults": {
+    "gpu_bias": 0,
+    "weights_phys": 4294967296,
+    "model_bytes": 1192235008
+  },
+  "templates": {
+    "virtual": "000000000000000000000000000000000000000000000000",
+    "empty": "",
+    "schedule": "010000",
+    "work_token": "00000000",
+    "doorbell": "0100"
+  },
+  "operations": [
+    {
+      "op": "alloc",
+      "out": "va",
+      "parent": {
+        "symbol": "device",
+        "field": "value",
+        "add": 0
+      },
+      "cls": 37105,
+      "template": "vaspace",
+      "patches": [
+        {
+          "offset": 4,
+          "width": 4,
+          "value": 0
+        },
+        {
+          "offset": 8,
+          "width": 8,
+          "value": 140737488351232
+        }
+      ],
+      "source_call": 99
+    },
+    {
+      "op": "alloc",
+      "out": "virt",
+      "parent": {
+        "symbol": "device",
+        "field": "value",
+        "add": 0
+      },
+      "cls": 112,
+      "template": "virtual",
+      "patches": [
+        {
+          "offset": 0,
+          "width": 8,
+          "value": 4096
+        },
+        {
+          "offset": 8,
+          "width": 8,
+          "value": 140737488355327
+        },
+        {
+          "offset": 16,
+          "width": 4,
+          "value": {
+            "symbol": "va",
+            "field": "value",
+            "add": 0
+          }
+        }
+      ],
+      "source_call": null
+    },
+    {
+      "op": "alloc",
+      "out": "group",
+      "parent": {
+        "symbol": "device",
+        "field": "value",
+        "add": 0
+      },
+      "cls": 41068,
+      "template": "group",
+      "patches": [],
+      "source_call": 130
+    },
+    {
+      "op": "alloc",
+      "out": "ctx",
+      "parent": {
+        "symbol": "group",
+        "field": "value",
+        "add": 0
+      },
+      "cls": 36967,
+      "template": "ctxshare",
+      "patches": [
+        {
+          "offset": 0,
+          "width": 4,
+          "value": {
+            "symbol": "va",
+            "field": "value",
+            "add": 0
+          }
+        }
+      ],
+      "source_call": 131
+    },
+    {
+      "op": "memory",
+      "out": "local",
+      "template": "local_memory",
+      "cls": 64,
+      "size": 2097152,
+      "gpu": {
+        "symbol": "gpu_bias",
+        "field": "value",
+        "add": 33554432
+      },
+      "cache": 2,
+      "source_call": 132
+    },
+    {
+      "op": "memory",
+      "out": "host",
+      "template": "system_memory",
+      "cls": 62,
+      "size": 65536,
+      "gpu": {
+        "symbol": "gpu_bias",
+        "field": "value",
+        "add": 16777216
+      },
+      "cache": 0,
+      "source_call": 139
+    },
+    {
+      "op": "memory",
+      "out": "error",
+      "template": "error_memory",
+      "cls": 62,
+      "size": 4096,
+      "gpu": {
+        "symbol": "gpu_bias",
+        "field": "value",
+        "add": 17825792
+      },
+      "cache": 1,
+      "source_call": 145
+    },
+    {
+      "op": "alloc",
+      "out": "usermode",
+      "parent": {
+        "symbol": "sub",
+        "field": "value",
+        "add": 0
+      },
+      "cls": 50785,
+      "template": "doorbell",
+      "patches": [],
+      "source_call": 89
+    },
+    {
+      "op": "map_cpu",
+      "out": "doorbell",
+      "object": {
+        "symbol": "usermode",
+        "field": "value",
+        "add": 0
+      },
+      "size": 65536,
+      "flags": 2
+    },
+    {
+      "op": "alloc",
+      "out": "channel",
+      "parent": {
+        "symbol": "group",
+        "field": "value",
+        "add": 0
+      },
+      "cls": 51567,
+      "template": "fifo",
+      "patches": [
+        {
+          "offset": 0,
+          "width": 4,
+          "value": {
+            "symbol": "error",
+            "field": "value",
+            "add": 0
+          }
+        },
+        {
+          "offset": 4,
+          "width": 4,
+          "value": {
+            "symbol": "local",
+            "field": "value",
+            "add": 0
+          }
+        },
+        {
+          "offset": 8,
+          "width": 8,
+          "value": {
+            "symbol": "local",
+            "field": "gpu",
+            "add": 0
+          }
+        },
+        {
+          "offset": 24,
+          "width": 4,
+          "value": {
+            "symbol": "ctx",
+            "field": "value",
+            "add": 0
+          }
+        },
+        {
+          "offset": 36,
+          "width": 4,
+          "value": {
+            "symbol": "local",
+            "field": "value",
+            "add": 0
+          }
+        },
+        {
+          "offset": 72,
+          "width": 8,
+          "value": 8192
+        }
+      ],
+      "source_call": 149
+    },
+    {
+      "op": "alloc",
+      "out": "compute",
+      "parent": {
+        "symbol": "channel",
+        "field": "value",
+        "add": 0
+      },
+      "cls": 52928,
+      "template": "empty",
+      "patches": [],
+      "source_call": 151
+    },
+    {
+      "op": "control",
+      "out": "group",
+      "object": {
+        "symbol": "group",
+        "field": "value",
+        "add": 0
+      },
+      "command": 2691432705,
+      "template": "schedule",
+      "capture": false
+    },
+    {
+      "op": "control",
+      "out": "token",
+      "object": {
+        "symbol": "channel",
+        "field": "value",
+        "add": 0
+      },
+      "command": 3278831880,
+      "template": "work_token",
+      "capture": true
+    },
+    {
+      "op": "memory",
+      "out": "weights",
+      "template": "local_memory",
+      "cls": 64,
+      "size": 1192239104,
+      "gpu": {
+        "symbol": "gpu_bias",
+        "field": "value",
+        "add": 268435456
+      },
+      "cache": 2,
+      "source_call": 132,
+      "qwen_only": 1
+    },
+    {
+      "op": "memory",
+      "out": "state",
+      "template": "local_memory",
+      "cls": 64,
+      "size": 67108864,
+      "gpu": {
+        "symbol": "gpu_bias",
+        "field": "value",
+        "add": 1610612736
+      },
+      "cache": 2,
+      "source_call": 132,
+      "qwen_only": 1
+    }
+  ],
+  "adaptations": [
+    "Kernel bootstrap supplies a fresh privileged RM client/device/subdevice.",
+    "RM-owned VASpace clears recorded external/UVM flags; class 0x70 is the kernel virtual allocation adapter.",
+    "Memory macro expands RM alloc, fixed GPU map and kernel CPU map, with matching allocation/map coherence.",
+    "Weights/state use the recorded VRAM allocation schema with model-specific sizes.",
+    "Mapped USERMODE is a hardware doorbell, never a Linux user mapping."
+  ]
+}
