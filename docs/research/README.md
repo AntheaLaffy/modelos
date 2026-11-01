@@ -4,12 +4,13 @@ Primary-source audit: **2026-10-31 UTC**. This lane reads literature, official
 documentation, source code and original incident reports. It does not run
 benchmarks, build kernels, operate GPUs, or change hosts. The operator's
 [instructions](../user-instruction.md) govern; the design suggestions below do
-not change [the design draft](../design.md).
+not change [the design](../design.md).
 
 ## Index and evidence convention
 
 | Document | Purpose |
 | --- | --- |
+| [Original references](../references/README.md) | Source exports, sizes, hashes and provenance; separate from audited research findings. |
 | [Seed taxonomy](related-work.md) | Original related-work categories and verification labels; the detailed audit below supplies later qualifications. |
 | [Competitors](competitors.md) | Every seed work: mechanism, hardware, actual author baselines, scoped numbers, code, target-GPU qualification; additional close precedents. |
 | [Motivation numbers](motivation-numbers.md) | Decode/launch costs, CPU interference, memory paths, startup boundaries, KV incidents and advisories. |

@@ -27,8 +27,56 @@ and future moves. Proposed paths are not completed results.
 - [Original conversation](references/chatgpt-2026-10-30-unified-memory-inference.md) — retained source export, separate from audited research conclusions.
 - [Canonical fork guide](../kernel/patches/README.md) — public Linux/NVIDIA source ownership, pins and remaining serve integration patches.
 
-The test lane owns the [test plan](test-plan.md), `tests/` and
-`docs/test-results/`; the plan is pending publication in this snapshot.
-Design details under `docs/design/` and L1/L2/kexec reports under
-`docs/gpu-serve/` enter this index when their owners commit them. Refresh the
-index and inbound links in the same commit as a document addition or move.
+- [GPU evidence inventory](gpu-serve/evidence-index.md) — Artifact byte sizes, SHA256, content commits and owner-report provenance.
+
+- [Kexec/KHO GPU handover experiment](gpu-serve/kexec.md) — Stock KHO RAM continuity PASS, trimmed receiver link FAIL, GPU K1/K2 not run.
+
+- [L1: record and replay the RM API](gpu-serve/l1.md) — Hardware kernel-only RM replay, persistent Qwen3 320/320 tokens and remaining service boundaries.
+
+- [L2: GSP RPC and MMIO recording](gpu-serve/l2.md) — Stock-driver RPC/MMIO captures and joint observations; RM-free replay remains unqualified.
+
+- [Kernel evidence navigation](kernel-trim/evidence-index.md) — Artifact byte sizes, SHA256, content commits and owner-report provenance.
+
+- [Fork publication and NV-test evidence](kernel-trim/forks/README.md) — Artifact byte sizes, SHA256, content commits and owner-report provenance.
+
+- [Historical kernel boot and build logs](kernel-trim/logs/README.md) — Artifact byte sizes, SHA256, content commits and owner-report provenance.
+
+- [Trim checkpoint evidence](kernel-trim/trim/evidence-index.md) — Artifact byte sizes, SHA256, content commits and owner-report provenance.
+
+- [CPU serving evidence](minimal-serve/evidence-index.md) — Artifact byte sizes, SHA256, content commits and owner-report provenance.
+
+- [Proposed complete ModelOS design](proposals/design-draft.md) — Lane design proposal for coordinator reconciliation; status snapshot can precede newer GPU evidence.
+
+- [Original reference material](references/README.md) — Artifact byte sizes, SHA256, content commits and owner-report provenance.
+
+- [ModelOS test plan](test-plan.md) — Clean-snapshot CPU and owner-run GPU suites, commands, prerequisites and exact acceptance.
+
+- [CPU test evidence: 2026-10-31-000518Z-578011](test-results/2026-10-31-000518Z-578011/evidence/README.md) — Artifact byte sizes, SHA256, content commits and owner-report provenance.
+
+- [CPU test run 2026-10-31-000518Z-578011](test-results/2026-10-31-000518Z-578011/summary.md) — Historical test-run report; retain its own source pin and verdict.
+
+- [CPU test evidence: 2026-10-31-0012-runtime](test-results/2026-10-31-0012-runtime/evidence/README.md) — Artifact byte sizes, SHA256, content commits and owner-report provenance.
+
+- [Integration: FAIL](test-results/2026-10-31-0012-runtime/summary.md) — Historical test-run report; retain its own source pin and verdict.
+
+- [CPU test evidence: 2026-10-31-235652Z-532171](test-results/2026-10-31-235652Z-532171/evidence/README.md) — Artifact byte sizes, SHA256, content commits and owner-report provenance.
+
+- [CPU test run 2026-10-31-235652Z-532171](test-results/2026-10-31-235652Z-532171/summary.md) — Historical test-run report; retain its own source pin and verdict.
+
+- [CPU test run 2026-10-31-235652Z-532171](test-results/2026-10-31-all.md) — Historical test-run report; retain its own source pin and verdict.
+
+- [Integration: FAIL](test-results/2026-10-31-integration.md) — Historical test-run report; retain its own source pin and verdict.
+
+- [Serve-lane product failure: retained user-entry/user-MM code](test-results/2026-10-31-serve-static-failure.md) — Four retained serving-image symbols, disassembly and serve-owner handoff.
+
+- [CPU acceptance: 2026-10-31 (America/Los_Angeles)](test-results/2026-10-31-summary.md) — Consolidated CPU functional PASS and overall FAIL from the serving-image static audit.
+
+- [Test results and evidence](test-results/README.md) — Artifact byte sizes, SHA256, content commits and owner-report provenance.
+
+- [Kexec/KHO result inventory](../serve/gpu-kexec/results/README.md) — Artifact byte sizes, SHA256, content commits and owner-report provenance.
+
+- [L1 generated replay inputs](../serve/gpu-l1/README.md) — Artifact byte sizes, SHA256, content commits and owner-report provenance.
+
+Only Claude edits the governing operator record and design. Documents in
+`docs/proposals/` are proposals; lane reports and manifests establish observed
+results. New evidence indexes describe retained blobs without moving them.
