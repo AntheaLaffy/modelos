@@ -5,13 +5,23 @@
     "bd6de848e0f26360ff3633c8b110635f3ca4e3cab4fffb94e78da0e25f54c1c9",
     "6637ce2e8de93c82729a8d0eb9524e3ae2014932c0c9e550f7f605710cd9527f"
   ],
+  "reassembled_continuations": [
+    {
+      "1": 1,
+      "2": 1
+    },
+    {
+      "1": 1,
+      "2": 1
+    }
+  ],
   "control_payload_offset": 32,
   "observations": {
     "requests": {
       "same_command_order": true,
       "records": 211,
-      "compared_bytes": 240693,
-      "equal_bytes": 239197,
+      "compared_bytes": 257205,
+      "equal_bytes": 255709,
       "changed_or_unpaired_bytes": 1496,
       "whole_equal_records": 198,
       "commands": [
@@ -451,9 +461,9 @@
         {
           "cmd": "0x20800a22",
           "records": 1,
-          "left_bytes": 65480,
-          "right_bytes": 65480,
-          "equal_bytes": 65480,
+          "left_bytes": 81992,
+          "right_bytes": 81992,
+          "equal_bytes": 81992,
           "changed_positions": [],
           "length_changes": 0,
           "whole_equal": 1
@@ -2431,8 +2441,8 @@
     "replies": {
       "same_command_order": true,
       "records": 211,
-      "compared_bytes": 240693,
-      "equal_bytes": 239280,
+      "compared_bytes": 257205,
+      "equal_bytes": 255792,
       "changed_or_unpaired_bytes": 1413,
       "whole_equal_records": 200,
       "commands": [
@@ -2787,9 +2797,9 @@
         {
           "cmd": "0x20800a22",
           "records": 1,
-          "left_bytes": 65480,
-          "right_bytes": 65480,
-          "equal_bytes": 65480,
+          "left_bytes": 81992,
+          "right_bytes": 81992,
+          "equal_bytes": 81992,
           "changed_positions": [],
           "length_changes": 0,
           "whole_equal": 1
@@ -4776,12 +4786,16 @@
       "same-byte observations are only candidates, never relocation masks"
     ]
   },
-  "caveat": "Full-stack reference guests. Compares control bytes after the RPC header in exact per-direction opcode order; not semantic equivalence, native coverage, standalone replay or a fraction of RM code replaced.",
+  "caveat": "Full-stack reference guests. Reassembles function71 continuations by direction and consecutive sequence; compares control bytes after the RPC header in exact per-direction opcode order; not semantic equivalence, native coverage, standalone replay or a fraction of RM code replaced.",
   "opcodes": {
     "joint2": {
       "run": "joint2",
-      "source": "full-stack stock-guest tape; not the native RM census",
+      "source": "full-stack stock-guest tape; control continuation records reassembled",
       "source_sha256": "bd6de848e0f26360ff3633c8b110635f3ca4e3cab4fffb94e78da0e25f54c1c9",
+      "reassembled_continuations": {
+        "1": 1,
+        "2": 1
+      },
       "opcodes": 93,
       "sends": 211,
       "replies": 211,
@@ -5901,8 +5915,12 @@
     },
     "mapped8": {
       "run": "mapped8",
-      "source": "full-stack stock-guest tape; not the native RM census",
+      "source": "full-stack stock-guest tape; control continuation records reassembled",
       "source_sha256": "6637ce2e8de93c82729a8d0eb9524e3ae2014932c0c9e550f7f605710cd9527f",
+      "reassembled_continuations": {
+        "1": 1,
+        "2": 1
+      },
       "opcodes": 93,
       "sends": 211,
       "replies": 211,
