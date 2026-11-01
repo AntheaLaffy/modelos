@@ -4,10 +4,12 @@ import hashlib,json,os,re,shutil,socket,subprocess,sys,time
 from pathlib import Path
 base=Path('/workspaces/kexec');mode=sys.argv[1];assert mode in ('cold','k1','k2')
 output=Path(os.environ.get('KEXEC_RUN_DIR',str(base)));output.mkdir(parents=True,exist_ok=True)
+receiver=os.environ.get('KEXEC_RECEIVER','modelos');assert receiver in ('modelos','linux')
 request=os.environ.get('KEXEC_REQUEST','');action='';emitted=0
 if request:
  action,count=request.split(':');emitted=int(count)
  assert mode=='k1' and action in ('restore','replay') and emitted in (8,32)
+assert receiver!='linux' or (request and mode=='k1' and action=='restore')
 corrupt=os.environ.get('KEXEC_CORRUPT_REQUEST','0')=='1'
 assert not corrupt or request
 run=output/(mode+'-'+time.strftime('%Y%m%dT%H%M%SZ',time.gmtime()));run.mkdir()
@@ -54,9 +56,12 @@ else:
  if mode=='k2':append+=' kexec_keep_gpu=1'
  if request:append+=' reserve_mem=64M:2M:modelos-request kexec_request='+request
  if corrupt:append+=' kexec_request_corrupt=1'
+if receiver=='linux':append+=' kexec_target=linux'
+if 'KEXEC_HANDOFF_DISK'in os.environ:
+ cmd+=['-drive',f'if=none,id=handoff,format=raw,file={os.environ["KEXEC_HANDOFF_DISK"]},readonly=on','-device','virtio-blk-pci,drive=handoff']
 cmd+=['-append',append]
 for d in devices:cmd+=['-device','vfio-pci,host='+d]
-r=dict(mode=mode,before=before,command=cmd,image_sha256=hashlib.sha256(kernel.read_bytes()).hexdigest(),markers={},target_image_sha256=hashlib.sha256((target if 'KEXEC_TARGET_IMAGE'in os.environ or mode=='cold' else base/'disk-files/target').read_bytes()).hexdigest())
+r=dict(mode=mode,receiver=receiver,before=before,command=cmd,image_sha256=hashlib.sha256(kernel.read_bytes()).hexdigest(),markers={},target_image_sha256=hashlib.sha256((target if 'KEXEC_TARGET_IMAGE'in os.environ or mode=='cold' else base/'disk-files/target').read_bytes()).hexdigest())
 start=time.monotonic();log=run/'boot.log'
 with log.open('w',buffering=1)as f:
  p=subprocess.Popen(cmd,stdin=subprocess.DEVNULL,stdout=f,stderr=subprocess.STDOUT)
@@ -65,11 +70,11 @@ with log.open('w',buffering=1)as f:
    text=log.read_text(errors='replace');now=time.monotonic()-start
    for marker in ('KEXEC_REQUEST_QUIESCE_BEGIN','KEXEC_REQUEST_CHECKPOINT_READY','KEXEC_REQUEST_PUBLISHED','KEXEC_REQUEST_VALIDATED','KEXEC_REQUEST_PASS','KEXEC_REFERENCE_CONTEXT_HELD','KEXEC_PAYLOAD_READY','KEXEC_EXEC_BEGIN','KEXEC_NVIDIA_SHUTDOWN','KEXEC_PAYLOAD_PASS','MODELOS_NVIDIA: RM/PCI ready','L1_QWEN_WEIGHTS_READY','L1_QWEN_PERSISTENT_SUBMIT','KEXEC_FIRST_TOKEN','MODELOS_READY'):
     if marker in text:r['markers'].setdefault(marker,now)
-   if 'MODELOS_READY' in text or 'Kernel panic' in text or any(x in text for x in ('KEXEC_PRODUCER_COMPUTE_FAIL','KEXEC_PRODUCER_PAYLOAD_FAIL','KEXEC_LOAD_FAIL','KEXEC_OLD_STATE_MISSING')):break
+   if 'MODELOS_READY' in text or 'KEXEC_LINUX_READY'in text or 'Kernel panic' in text or any(x in text for x in ('KEXEC_PRODUCER_COMPUTE_FAIL','KEXEC_PRODUCER_PAYLOAD_FAIL','KEXEC_LOAD_FAIL','KEXEC_OLD_STATE_MISSING')):break
    time.sleep(.1)
   if p.poll()is None:
    capture=None
-   if request and not corrupt:
+   if request and not corrupt and receiver=='modelos':
     saved=Path(os.environ.get('KEXEC_REQUEST_DIR',str(base/'request-state')))/('checkpoint-'+str(emitted)+'.bin')
     region=re.search(r'KEXEC_REQUEST_VALIDATED kho_boot=1 phys=(0x[0-9a-fA-F]+) arena=(\d+)',text)
     if region and not saved.exists():
@@ -89,7 +94,7 @@ text=log.read_text(errors='replace');m=re.search(r'KEXEC_FIRST_TOKEN token=(\d+)
 ref=json.loads(Path('/workspaces/repository/docs/minimal-serve/reference.json').read_text())['cases'][0]['output_ids'][emitted]
 r['reference_token']=ref;r['actual_token']=int(m[1])if m else None
 r['token_pass']=bool(m and int(m[1])==ref and int(m[2])==ref)
-r['payload_pass']='KEXEC_PAYLOAD_PASS' in text
+r['payload_pass']='KEXEC_PAYLOAD_PASS'in text if receiver=='modelos' else 'KEXEC_LINUX_VALIDATED kho_boot=1'in text
 a=re.search(r'KEXEC_ADOPT_CONTROL .*status=0x([0-9a-fA-F]+)',text)
 r['adoption_status']=int(a[1],16) if a else None
 r['adoption_pass']=bool(a and int(a[1],16)==0)
@@ -110,7 +115,8 @@ if request:
  r['request_action']=action;r['request_emitted']=emitted;r['request_observed']=observed
  r['request_pass']=observed==expected and bool(status and status[1]==action and tuple(map(int,status.groups()[1:]))==(emitted,position,8,steps))
  r['request_rejected']=bool(re.search(r'KEXEC_REQUEST_REJECT reason=state-fnv',text))
- r['pass']=r['pass'] and r['request_pass'] and 'KEXEC_REQUEST_PRODUCER_PASS context_released=1'in text and 'release=1 matched=8'in text and 'L1_RM_FREE status=0x00000000'in text
+ released=('release=1 matched=8'in text and 'L1_RM_FREE status=0x00000000'in text)if receiver=='modelos'else 'KEXEC_LINUX_RELEASE status=0 drained=1 context_released=1'in text
+ r['pass']=r['pass'] and r['request_pass'] and 'KEXEC_REQUEST_PRODUCER_PASS context_released=1'in text and released
  if 'KEXEC_FIRST_TOKEN'in r['markers'] and 'KEXEC_REQUEST_QUIESCE_BEGIN'in r['markers']:
   r['request_pause_seconds']=r['markers']['KEXEC_FIRST_TOKEN']-r['markers']['KEXEC_REQUEST_QUIESCE_BEGIN']
 r['timing']='host monotonic marker polling, 100ms resolution; cold from QEMU spawn, warm from pre-kexec marker'
