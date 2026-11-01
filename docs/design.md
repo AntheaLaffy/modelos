@@ -838,3 +838,37 @@ proposals and externally verified facts are labeled separately above.
 [Q35]: user-instruction.md
 [Q36]: user-instruction.md
 [Q37]: user-instruction.md
+## 16. OSDI form and artifact contract (quotes 42-43)
+
+The work is organized as an OSDI paper from now on: one thesis, three
+contributions, each with a falsifiable claim, a mechanism, and an experiment
+whose result is reported even when negative.
+
+**Thesis.** A machine dedicated to models should let model execution own the
+machine: the operating system's objects are model instances, requests and
+training jobs, the service runs in ring 0 with no process or virtual-memory
+abstraction, and the GPU path is brought up by replaying a recorded bring-up
+into a modified driver instead of running libcuda.
+
+**Contributions (to be evidenced):**
+
+1. *The model-native OS boundary*, with a measured performance advantage over
+   tuned Linux and over production serving engines on the same hardware
+   (Section 0; the deciding experiments are the perf lane's baselines and the
+   same-core/same-kernel ablation).
+2. *GPU bring-up by record and replay without libcuda*, demonstrated end to end
+   on an RTX 5090: L1 (RM API) already runs Qwen3-0.6B in a kernel-only guest;
+   L2 (GSP/MMIO) measures how much of RM a replayer can replace; K measures
+   Linux-then-kexec.
+3. *Model state as an OS object* (C2: retained data, reconstructed execution,
+   and separately live device-context adoption) with measured recovery times.
+
+**Artifact.** The release must build and run from the public forks with one
+command set, include the design, the test plan and its results, the performance
+matrix, and the recording/replay tools; a reader should be able to reproduce
+the kernel-only CPU service and the GPU replay acceptance on the documented
+hardware. Ease of use is a deliverable, not an afterthought (quote 42).
+
+**Engineering rule.** Every lane's implementation is audited against this
+design; deviations are fixed or recorded as design changes. The audit lane
+owns that loop (quote 43).
