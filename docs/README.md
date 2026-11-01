@@ -31,7 +31,7 @@ and future moves. Proposed paths are not completed results.
 
 - [Kexec/KHO GPU handover experiment](gpu-serve/kexec.md) — RAM/weight/cubin handoff and K1 checked token PASS; K2 fails at its recorded bootstrap guard.
 
-- [L1: record and replay the RM API](gpu-serve/l1.md) — Kernel-only RM replay, multi-stream GPU TCP/Qwen acceptance and remaining performance/runtime boundaries.
+- [L1: record and replay the RM API](gpu-serve/l1.md) — Kernel-only GPU TCP/Qwen and graph acceptance, four fixed-position launch controls and the native device-graph loader boundary.
 
 - [L2: GSP RPC and MMIO recording](gpu-serve/l2.md) — Capture closure, diagnostic removals and a passing hybrid path; independent RM-free bootstrap remains unqualified.
 
@@ -290,6 +290,16 @@ and future moves. Proposed paths are not completed results.
 - [PAT transfer evidence](../serve/gpu-kexec/experiments/pat-transfer/results/README.md) — Cache-state control experiment plan/results/review; retains failed preflights, all samples and timing limits.
 
 - [Recorded CUDA Graph input inventory](../serve/gpu-l1/launch/README.md) — Immutable bytes, SHA256 and source/content provenance; qualification remains scoped to the owner result.
+
+- [Kernel-only TCP source integration](kernel-trim/network.md) — Actual socket/iterator consumers, removed user frontends, syscall-unit exclusion and bounded CPU validation.
+
+- [Network trimming evidence](kernel-trim/net/README.md) — Immutable sizes, SHA256 and content provenance for TCP, source-equivalence and warm-KHO checkpoints.
+
+- [Recovered CPU infrastructure failure](test-results/2026-11-01-215247Z-1647057/summary.md) — Shared-PVC ENOSPC before integration guest startup; unit/kernel passed, no product-regression verdict.
+
+- [Storage and harness handoff](test-results/2026-11-01-215247Z-1647057/owner-handoff.md) — Test/infrastructure ownership and recovered failure-receipt boundary.
+
+- [Recovered failure evidence](test-results/2026-11-01-215247Z-1647057/evidence-index.md) — Immutable sizes, SHA256 and provenance for partial output and recovered records.
 
 Only Claude edits the governing operator record and design. Documents in
 `docs/proposals/` are proposals; lane reports and manifests establish observed

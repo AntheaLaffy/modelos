@@ -13,8 +13,11 @@ The larger checkpoint directories have independent inventories:
 [fork publication/NV-test](forks/README.md). The rows below cover the aggregate
 measurement table and the smaller source/config inventory directory.
 
-The newer [minimal KHO receiver inventory](kho/README.md) covers the real
-RAM-only warm handover and its separate control/receiver/test artifacts.
+The [minimal KHO receiver inventory](kho/README.md) covers the earlier real
+RAM-only warm handover and its separate control/receiver/test artifacts. The
+[new network checkpoint inventory](net/README.md) covers the later TCP/source
+cuts, six measured profiles and post-removal warm test. Its [owner report](network.md)
+keeps source equivalence and the pending opt-in GPU test explicit.
 
 | Artifact | Bytes | SHA256 | Content commit | Purpose |
 | --- | ---: | --- | --- | --- |
