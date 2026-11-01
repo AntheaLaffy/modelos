@@ -285,7 +285,10 @@ def outside(suite):
                     handoff += [f'## {result["suite"]}: {result.get("owning_lane", "test")}', '',
                                 result.get('error', 'See raw evidence.'), '',
                                 'Evidence: this run\'s evidence directory; retain the literal error and source pin.', '']
-            if not any(r['status'] != 'pass' for r in results):
+            if not results:
+                handoff += ['Setup did not reach the CPU suites; owner: test/prerequisite provider.', '',
+                            metadata.get('error', 'See runner.log for the prerequisite failure.'), '']
+            elif not any(r['status'] != 'pass' for r in results):
                 handoff += ['No CPU suite failure in this run. GPU/research claims remain separately unqualified.', '']
             (dest/'owner-handoff.md').write_text('\n'.join(handoff))
             current = summary + '\nIntegration static: **'+str(static.get('static_status'))+'**; fresh runtime pass: **'+str(runtime.get('pass'))+'**.\n\n'

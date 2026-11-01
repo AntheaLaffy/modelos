@@ -1,0 +1,57 @@
+{
+  "base": "2ff600d29ee478d0a8d46ef8a58afb5e038fe692",
+  "fork": "https://github.com/yunwei37/linux.git",
+  "branch": "modelos/v6.18.57",
+  "target": "870b4eab27eb8d726f3816d4bd962e2dab112f42",
+  "reconstructed_tree": "5cdc372ead3b624d2eded62752a444f4e03a8912",
+  "series": [
+    {
+      "commit": "f7ffed0bbbae90e435d224fcc5802161daef8ac4",
+      "subject": "kernel: add built-in privileged workers without user init",
+      "patch_sha256": "590b3fce7bd304723d0195031eab5a5f66aedfb4b97dc317c59307f7b32c2e09"
+    },
+    {
+      "commit": "ae7ee0f9fb6a6d9da8f9982f0384990445d664bb",
+      "subject": "rust: enter ModelOS after initcalls",
+      "patch_sha256": "e40743287daa6e6ed8291e0cfc5f29f2829a68619b3f13383f20cebed010a58e"
+    },
+    {
+      "commit": "915f1376af63310db031fd973ee81e56dc368394",
+      "subject": "x86: remove user syscall entry and return paths in kernel-only builds",
+      "patch_sha256": "602477d5411f8081da53ad29424b7aef9a197751bb41e31e88bf069417dce10f"
+    },
+    {
+      "commit": "73ae10c617992734732ab7da20f7688253cbd9cc",
+      "subject": "kernel: remove user address spaces and VFS roots",
+      "patch_sha256": "eb0546c0aff9502038a375647b12f3732c864928aaa62c58a850a2135e26addd"
+    },
+    {
+      "commit": "5ad25cae0e4a81d605a8fad6749e2f2b5eafbd29",
+      "subject": "drivers: integrate built-in NVIDIA RM without filesystem firmware fallback",
+      "patch_sha256": "a27f0f5ab1cb0c36cff25fd54afd6dcaede8290dfee46eb68bbb62d472cbcc22"
+    },
+    {
+      "commit": "53f3f30bdd96f69c1f6990f9a1fcb97509d4543a",
+      "subject": "kernel: remove residual user copy and frame construction",
+      "patch_sha256": "0fae7331d275d8afd507750bfb7f12e2d74febac71905ea8bceb2c421f45d09c"
+    },
+    {
+      "commit": "d0a6c9fd58abcc22e5c15f0fe90a46d1d029e772",
+      "subject": "kernel: remove user identity caches, signal queues and process groups",
+      "patch_sha256": "c2a8a2804aa433330b39b0ebf6359cfe4bad10a51a75f1744785df0231873fc3"
+    },
+    {
+      "commit": "6595a5c0983133005c51a1b16e4805cde5209bab",
+      "subject": "docs: add reproducible ModelOS kernel configurations and VM build",
+      "patch_sha256": "7524d8bc0a9479455c06b115178ee87087099cb75b9918fef719e65a9cf1f25f"
+    },
+    {
+      "commit": "870b4eab27eb8d726f3816d4bd962e2dab112f42",
+      "subject": "docs: point ModelOS GPU bring-up to the explicit kernel store test",
+      "patch_sha256": "8adeeae61c01346c6800970f7a24963f5d09076d6a865b3587516d24119180d6"
+    }
+  ],
+  "pass_criterion": "Every commit applies; final tree equals fork pin; build/static/KVM checks follow",
+  "source": "/workspaces/src/linux-series",
+  "pass": true
+}

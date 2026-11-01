@@ -1,0 +1,28 @@
+{
+  "status": "not_run_by_test_lane",
+  "workspace": "GPU owners only: yunwei356/modelos-vfio",
+  "guest_accessed": false,
+  "evidence_of_device_failure": null,
+  "suites": {
+    "gpu-vfio": {
+      "entrypoint": "tests/run.sh gpu-vfio",
+      "criterion": "Fresh guest PCI vendor/device/class multiset equals all assigned host identities; clean exit"
+    },
+    "gpu-reference": {
+      "entrypoint": "tests/run.sh gpu-reference",
+      "criterion": "Fresh stock guest checked 32-word smoke cubin"
+    },
+    "gpu-l1": {
+      "entrypoint": "tests/run.sh gpu-l1",
+      "criterion": "Fresh kernel-only persistent decode, five exact 64-token arrays versus independent CPU reference"
+    },
+    "gpu-l2": {
+      "entrypoint": "tests/run.sh gpu-l2 -- <owner-command>",
+      "dependency": "Actual RM-free replay and checked GPU-written result; recording alone cannot pass"
+    },
+    "gpu-k1": {
+      "entrypoint": "tests/run.sh gpu-k1 -- <owner-command>",
+      "dependency": "Actual kexec, checked first token and host monotonic interval; RAM/cubin alone cannot pass"
+    }
+  }
+}

@@ -1,0 +1,10 @@
+Cloning into '/workspaces/src/linux-series'...
+warning: source repository is shallow, ignoring --local
+warning: --local is ignored
+From https://github.com/yunwei37/linux
+ * branch                  modelos/v6.18.57 -> FETCH_HEAD
+Previous HEAD position was 870b4eab27 docs: point ModelOS GPU bring-up to the explicit kernel store test
+HEAD is now at 2ff600d29e Linux 6.18.57
+Previous HEAD position was 2ff600d29e Linux 6.18.57
+HEAD is now at 870b4eab27 docs: point ModelOS GPU bring-up to the explicit kernel store test
+KERNEL_SERIES_RECONSTRUCTED 9 5cdc372ead3b624d2eded62752a444f4e03a8912

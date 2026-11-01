@@ -1,0 +1,124 @@
+{
+  "run": "2026-11-01-183106Z-686884",
+  "commit": "2ca7d00492f79d9db5f61e4746745e404eb80c55",
+  "suite": "all",
+  "date_timezone": "America/Los_Angeles",
+  "workspace": "modelos-dev",
+  "hostname": "coder-21b4f7a2-4aca-4772-91b6-de8764c961b4-d7dcfd76f-5dvm6",
+  "source_worktree": "",
+  "jobs": "4",
+  "guest_limits": {
+    "MiB": 4096,
+    "vcpus": 4
+  },
+  "sandbox": "/workspaces/build/tests/2026-11-01-183106Z-686884/workspaces",
+  "status": "fail",
+  "linux_pin": {
+    "LINUX_URL": "https://github.com/yunwei37/linux.git",
+    "LINUX_BRANCH": "modelos/v6.18.57",
+    "LINUX_COMMIT": "870b4eab27eb8d726f3816d4bd962e2dab112f42",
+    "NVIDIA_URL": "https://github.com/yunwei37/open-gpu-kernel-modules.git",
+    "NVIDIA_BRANCH": "modelos/615.78.08",
+    "NVIDIA_COMMIT": "194190ef8111df5b95eee594b8750afa2646b03f"
+  },
+  "exit_code": 1,
+  "suites": [
+    {
+      "suite": "unit",
+      "started_utc": "2026-11-01T18:31:23.516069+00:00",
+      "checks": {
+        "fresh_reference_matches_pin": true,
+        "layer_numerics": "numerics.json",
+        "host_greedy": "host-check.json",
+        "domain_lifecycle": "covered by integration on the real kernel; no standalone host domain unit API"
+      },
+      "status": "pass",
+      "seconds": 68.22802734375,
+      "commit": "2ca7d00492f79d9db5f61e4746745e404eb80c55",
+      "run": "2026-11-01-183106Z-686884",
+      "evidence": "2026-11-01-183106Z-686884/evidence"
+    },
+    {
+      "suite": "kernel",
+      "started_utc": "2026-11-01T18:32:31.744178+00:00",
+      "checks": {
+        "modelos-trim-cpu": {
+          "bzImage_bytes": 644096,
+          "bzImage_limit": 708608,
+          "image_sha256": "16833514e86b45d955e2957536eb76cd0dda6bd64f175962546472f8a591a1f8",
+          "config_sha256": "d80307ffbc3d8a7986f76124cfeab64e1cd390c866c36f73e3003c2ddb84bc04",
+          "vmlinux_bytes": 11002280,
+          "vmlinux_sha256": "d8be2c6acfeaab57723f4ba41c11cb48fb2491105cdc2ff0539b46077d63b149",
+          "entry_audit_pass": true,
+          "entry_audit": {
+            "file": "/workspaces/build/modelos-trim-cpu/vmlinux",
+            "default_user_gdt": {
+              "4": "0x0",
+              "5": "0x0",
+              "6": "0x0"
+            },
+            "remaining_user_entry_symbols": [],
+            "cpu_syscall_return_instructions": [],
+            "kernel_iret_instructions": 6,
+            "definition": "Static final-ELF check, not a runtime transition counter or hardware proof. Kernel IRET remains for IRQ/NMI return."
+          },
+          "size_pass": true,
+          "trim_record_provenance": {
+            "record": "current-cpu-measure.json",
+            "recorded_vmlinux_sha256": "7ffc378a9d8bdf5642a68a27f2b948db560ee18115ead049ca25fd696e929b2e",
+            "actual_matches": false,
+            "acceptance": "Informational only: timestamps/compiler/build paths may change the hash"
+          },
+          "status": "pass"
+        },
+        "modelos-trim-cpu-rust": {
+          "bzImage_bytes": 644096,
+          "bzImage_limit": 708608,
+          "image_sha256": "fd89a39a5639564b2bc45ada090c999ad66406d4271c64c4db3d03d00a6d7b52",
+          "config_sha256": "943d280a8fee0d23295eadb34bde7db4b3b26bac8c53b54409bab5b1cf5335d2",
+          "vmlinux_bytes": 11013504,
+          "vmlinux_sha256": "49c4ecef45c6cf63519c4f44045ed7adfeaf788d50f6ea24308ec6afa0a0b60d",
+          "entry_audit_pass": true,
+          "entry_audit": {
+            "file": "/workspaces/build/modelos-trim-cpu-rust/vmlinux",
+            "default_user_gdt": {
+              "4": "0x0",
+              "5": "0x0",
+              "6": "0x0"
+            },
+            "remaining_user_entry_symbols": [],
+            "cpu_syscall_return_instructions": [],
+            "kernel_iret_instructions": 6,
+            "definition": "Static final-ELF check, not a runtime transition counter or hardware proof. Kernel IRET remains for IRQ/NMI return."
+          },
+          "size_pass": true,
+          "trim_record_provenance": {
+            "record": "current-rust-measure.json",
+            "recorded_vmlinux_sha256": "80d8a90a8962480e8be60146f2fa1a8e8f563a768cfe0b5bbbad6dae25f8b3da",
+            "actual_matches": false,
+            "acceptance": "Informational only: timestamps/compiler/build paths may change the hash"
+          },
+          "status": "pass"
+        }
+      },
+      "status": "pass",
+      "seconds": 241.21016120910645,
+      "commit": "2ca7d00492f79d9db5f61e4746745e404eb80c55",
+      "run": "2026-11-01-183106Z-686884",
+      "evidence": "2026-11-01-183106Z-686884/evidence"
+    },
+    {
+      "suite": "integration",
+      "started_utc": "2026-11-01T18:36:32.954449+00:00",
+      "status": "fail",
+      "error": "{'static_status': 'fail', 'error': \"{'bzImage_bytes': 1373184, 'bzImage_limit': 1510503, 'image_sha256': 'd1bcd9c5f150ba30f7462b5c0a0b165dc1a153fa078625c49998b277c95aaf43', 'config_sha256': '0b69595dc4a03e672398565f60ec3bd90c348e7af0f960ae9f3dc7c9469e750d', 'vmlinux_bytes': 12769280, 'vmlinux_sha256': 'b8a3c3de452bd826365412e0f5f39271f4285a77f7288aa89b4be34822903a5e', 'entry_audit_pass': False, 'entry_audit': {'file': '/workspaces/build/serve/kernel/vmlinux', 'default_user_gdt': {'4': '0x0', '5': '0x0', '6': '0x0'}, 'remaining_user_entry_symbols': ['do_mmap', 'handle_mm_fault', 'start_thread', 'user_mode_thread'], 'cpu_syscall_return_instructions': [], 'kernel_iret_instructions': 6, 'definition': 'Static final-ELF check, not a runtime transition counter or hardware proof. Kernel IRET remains for IRQ/NMI return.'}, 'size_pass': True}\", 'traceback': 'Traceback (most recent call last):\\n  File \"/workspaces/repository/tests/run.py\", line 126, in integration_acceptance\\n    record = image_checks(Path(\\'/workspaces/build/serve/kernel\\'), 1510503)  # historical + 10%\\n  File \"/workspaces/repository/tests/run.py\", line 58, in image_checks\\n    assert record[\\'size_pass\\'] and record[\\'entry_audit_pass\\'], record\\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\\nAssertionError: {\\'bzImage_bytes\\': 1373184, \\'bzImage_limit\\': 1510503, \\'image_sha256\\': \\'d1bcd9c5f150ba30f7462b5c0a0b165dc1a153fa078625c49998b277c95aaf43\\', \\'config_sha256\\': \\'0b69595dc4a03e672398565f60ec3bd90c348e7af0f960ae9f3dc7c9469e750d\\', \\'vmlinux_bytes\\': 12769280, \\'vmlinux_sha256\\': \\'b8a3c3de452bd826365412e0f5f39271f4285a77f7288aa89b4be34822903a5e\\', \\'entry_audit_pass\\': False, \\'entry_audit\\': {\\'file\\': \\'/workspaces/build/serve/kernel/vmlinux\\', \\'default_user_gdt\\': {\\'4\\': \\'0x0\\', \\'5\\': \\'0x0\\', \\'6\\': \\'0x0\\'}, \\'remaining_user_entry_symbols\\': [\\'do_mmap\\', \\'handle_mm_fault\\', \\'start_thread\\', \\'user_mode_thread\\'], \\'cpu_syscall_return_instructions\\': [], \\'kernel_iret_instructions\\': 6, \\'definition\\': \\'Static final-ELF check, not a runtime transition counter or hardware proof. Kernel IRET remains for IRQ/NMI return.\\'}, \\'size_pass\\': True}\\n', 'acceptance': 'integration-results.json'}",
+      "traceback": "Traceback (most recent call last):\n  File \"/workspaces/repository/tests/run.py\", line 179, in inside\n    result['checks'] = globals()[name]()\n                       ~~~~~~~~~~~~~~~^^\n  File \"/workspaces/repository/tests/run.py\", line 120, in integration\n    return integration_acceptance()\n  File \"/workspaces/repository/tests/run.py\", line 162, in integration_acceptance\n    assert record['static_status'] == 'pass', record\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nAssertionError: {'static_status': 'fail', 'error': \"{'bzImage_bytes': 1373184, 'bzImage_limit': 1510503, 'image_sha256': 'd1bcd9c5f150ba30f7462b5c0a0b165dc1a153fa078625c49998b277c95aaf43', 'config_sha256': '0b69595dc4a03e672398565f60ec3bd90c348e7af0f960ae9f3dc7c9469e750d', 'vmlinux_bytes': 12769280, 'vmlinux_sha256': 'b8a3c3de452bd826365412e0f5f39271f4285a77f7288aa89b4be34822903a5e', 'entry_audit_pass': False, 'entry_audit': {'file': '/workspaces/build/serve/kernel/vmlinux', 'default_user_gdt': {'4': '0x0', '5': '0x0', '6': '0x0'}, 'remaining_user_entry_symbols': ['do_mmap', 'handle_mm_fault', 'start_thread', 'user_mode_thread'], 'cpu_syscall_return_instructions': [], 'kernel_iret_instructions': 6, 'definition': 'Static final-ELF check, not a runtime transition counter or hardware proof. Kernel IRET remains for IRQ/NMI return.'}, 'size_pass': True}\", 'traceback': 'Traceback (most recent call last):\\n  File \"/workspaces/repository/tests/run.py\", line 126, in integration_acceptance\\n    record = image_checks(Path(\\'/workspaces/build/serve/kernel\\'), 1510503)  # historical + 10%\\n  File \"/workspaces/repository/tests/run.py\", line 58, in image_checks\\n    assert record[\\'size_pass\\'] and record[\\'entry_audit_pass\\'], record\\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\\nAssertionError: {\\'bzImage_bytes\\': 1373184, \\'bzImage_limit\\': 1510503, \\'image_sha256\\': \\'d1bcd9c5f150ba30f7462b5c0a0b165dc1a153fa078625c49998b277c95aaf43\\', \\'config_sha256\\': \\'0b69595dc4a03e672398565f60ec3bd90c348e7af0f960ae9f3dc7c9469e750d\\', \\'vmlinux_bytes\\': 12769280, \\'vmlinux_sha256\\': \\'b8a3c3de452bd826365412e0f5f39271f4285a77f7288aa89b4be34822903a5e\\', \\'entry_audit_pass\\': False, \\'entry_audit\\': {\\'file\\': \\'/workspaces/build/serve/kernel/vmlinux\\', \\'default_user_gdt\\': {\\'4\\': \\'0x0\\', \\'5\\': \\'0x0\\', \\'6\\': \\'0x0\\'}, \\'remaining_user_entry_symbols\\': [\\'do_mmap\\', \\'handle_mm_fault\\', \\'start_thread\\', \\'user_mode_thread\\'], \\'cpu_syscall_return_instructions\\': [], \\'kernel_iret_instructions\\': 6, \\'definition\\': \\'Static final-ELF check, not a runtime transition counter or hardware proof. Kernel IRET remains for IRQ/NMI return.\\'}, \\'size_pass\\': True}\\n', 'acceptance': 'integration-results.json'}\n",
+      "owning_lane": "serve/trim",
+      "triage": "Owner handoff: inspect the raw command and static/runtime evidence; test lane does not change product code.",
+      "seconds": 166.00990080833435,
+      "commit": "2ca7d00492f79d9db5f61e4746745e404eb80c55",
+      "run": "2026-11-01-183106Z-686884",
+      "evidence": "2026-11-01-183106Z-686884/evidence"
+    }
+  ]
+}
