@@ -3,6 +3,9 @@ export PATH=/bin LD_LIBRARY_PATH=/usr/lib
 mount -t proc proc /proc
 mount -t sysfs sysfs /sys
 mount -t devtmpfs devtmpfs /dev
+for arg in $(cat /proc/cmdline); do
+ case "$arg" in l1_omit_control=*) export L1_OMIT_CONTROL=${arg#*=} ;; esac
+done
 echo L1_REFERENCE_BOOT userspace=1 initramfs=1
 insmod /drm.ko
 insmod /nvidia.ko NVreg_DynamicPowerManagement=0x00

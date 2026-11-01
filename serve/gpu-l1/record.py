@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Invoke only through record.sh, which holds the shared GPU flock."""
+import argparse
 import hashlib
 import json
 from pathlib import Path
@@ -12,6 +13,9 @@ REPORT=Path('/workspaces/repository/docs/gpu-serve')
 DEVICES=('0000:02:00.0','0000:02:00.1','0000:00:0d.0','0000:00:0d.2')
 RAW=Path('/workspaces/traces/l1')/time.strftime('%Y%m%d-%H%M%S',time.gmtime())
 RAW.mkdir(parents=True,exist_ok=False)
+parser=argparse.ArgumentParser()
+parser.add_argument('--omit-control',type=lambda x:int(x,0),action='append',default=[])
+options=parser.parse_args()
 
 def devices():
     out={}
@@ -31,10 +35,14 @@ args=['qemu-system-x86_64','-machine','q35,accel=kvm','-cpu','host,host-phys-bit
       '-append','console=ttyS0 panic=-1 loglevel=6',
       '-chardev',f'file,id=l1,path={RAW}/events.bin',
       '-device','virtio-serial-pci','-device','virtserialport,chardev=l1,name=modelos.l1']
-for name in DEVICES:args+=['-device',f'vfio-pci,host={name}']
+for device in DEVICES:args+=['-device',f'vfio-pci,host={device}']
+name='l1-record' if not options.omit_control else 'l1-ablate-'+'-'.join(f'{c:08x}' for c in sorted(options.omit_control))
+if options.omit_control:
+    args[args.index('-append')+1]+=' l1_omit_control='+','.join(hex(c) for c in options.omit_control)
 record={'classification':'temporary full-stack L1 recording reference',
         'before':before,'command':args,'raw_directory':str(RAW),
-        'artifacts':(BUILD/'SHA256SUMS').read_text().splitlines()}
+        'artifacts':(BUILD/'SHA256SUMS').read_text().splitlines(),
+        'omit_controls':[hex(c) for c in options.omit_control]}
 started=time.monotonic()
 with (RAW/'boot.log').open('w',buffering=1) as log:
     log.write('L1_REFERENCE_QEMU '+json.dumps(args)+'\n')
@@ -56,7 +64,7 @@ trace=RAW/'events.bin'
 record['trace_bytes']=trace.stat().st_size
 record['trace_sha256']=hashlib.sha256(trace.read_bytes()).hexdigest()
 (RAW/'result.json').write_text(json.dumps(record,indent=2)+'\n')
-(REPORT/'l1-record-result.json').write_text(json.dumps(record,indent=2)+'\n')
-(REPORT/'l1-record-boot.log').write_text(boot)
+(REPORT/(name+'-result.json')).write_text(json.dumps(record,indent=2)+'\n')
+(REPORT/(name+'-boot.log')).write_text(boot)
 print(json.dumps(record,indent=2),flush=True)
 raise SystemExit(0 if record['reference_pass'] else 1)

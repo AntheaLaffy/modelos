@@ -60,6 +60,12 @@ struct store {
 };
 static struct store stores[8192];
 static unsigned store_count, stores_flushed;
+static unsigned omit_controls[16], omit_count;
+static int omitted(unsigned cmd)
+{
+    for(unsigned i=0;i<omit_count;i++)if(omit_controls[i]==cmd)return 1;
+    return 0;
+}
 static __thread struct store *stepping;
 static uint64_t next_seq(void) { return __atomic_add_fetch(&sequence,1,__ATOMIC_RELAXED); }
 
@@ -162,6 +168,12 @@ __attribute__((constructor)) static void initialize(void)
     real_mmap64 = dlsym(RTLD_NEXT,"mmap64");
     real_munmap = dlsym(RTLD_NEXT,"munmap");
     const char *path = getenv("L1_TRACE_DEVICE");
+    const char *omit = getenv("L1_OMIT_CONTROL");
+    while(omit && *omit && omit_count<16) {
+        char *end;omit_controls[omit_count++]=strtoul(omit,&end,0);
+        if(end==omit || *end!=',')break;
+        omit=end+1;
+    }
     if (path) sink = syscall(SYS_openat,AT_FDCWD,path,O_WRONLY|O_CLOEXEC,0);
     if (sink < 0) fprintf(stderr,"L1_RECORDER_NO_SINK errno=%d\n",errno);
     else event(10,next_seq(),1,0,0,0,0,"modelos-l1-v1",13);
@@ -193,7 +205,15 @@ int ioctl(int fd, unsigned long request, ...)
     nested(11,seq,cmd,payload,payload_size);
     if (!n) event(9,seq,fd,request,0,-1,ENOTSUP,NULL,0);
     pthread_mutex_unlock(&lock);
-    int result = real_ioctl(fd,request,arg), error = errno;
+    int result,error;
+    if(cmd==NV_ESC_RM_CONTROL && payload_size==sizeof(NVOS54_PARAMETERS) &&
+       omitted(((NVOS54_PARAMETERS *)payload)->cmd)) {
+        ((NVOS54_PARAMETERS *)payload)->status=NV_ERR_NOT_SUPPORTED;
+        pthread_mutex_lock(&lock);
+        event(17,seq,((NVOS54_PARAMETERS *)payload)->cmd,0,0,0,0,NULL,0);
+        pthread_mutex_unlock(&lock);
+        result=0;error=0;
+    } else { result=real_ioctl(fd,request,arg);error=errno; }
     pthread_mutex_lock(&lock);
     flush_stores();
     buffer(12,seq,arg,n,0);
