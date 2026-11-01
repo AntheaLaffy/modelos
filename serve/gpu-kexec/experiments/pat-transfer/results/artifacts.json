@@ -1,0 +1,95 @@
+{
+  "linux_base": "1761a80dcc7c9bbe21c6e4cb64bee241fb98ad95",
+  "public_diagnostics": "22ca1337e1cef84d4565df759d407dd4c268cdde",
+  "measured_source_tree": "9e372985ca0cc0d7eb8f66a69aaadfc9f89ec27f",
+  "replay_input_commit": "1f5df47c1b16c89f4f55799efc80861da7d4c821",
+  "nvidia_target": "3751c47901dccc668830e38f8970c06788a4e314",
+  "payload": {
+    "weights_bytes": 1192235008,
+    "cubin_bytes": 94208,
+    "cubin_offset": 1193279488,
+    "weights_fnv": 1329420083,
+    "weights_sha256": "15f274d4434191168c6f15fa249181aec8691cec378ae066e9e8843a9b171efb",
+    "cubin_fnv": 1423876378,
+    "cubin_sha256": "bcab0f48252e3bf3750ce6b078da8cf7c741622f078490265d56d9e772e3fef4"
+  },
+  "compiler": "Debian clang version 19.1.7 (3+b1)",
+  "variants": {
+    "original": {
+      "image": {
+        "path": "/workspaces/kexec/pat-transfer/original/bzImage",
+        "bytes": 95458304,
+        "sha256": "ffad758dc6db8dcb02c53c1bb1fd5692083503a869289ae2e1f5294aa8263961"
+      },
+      "config": {
+        "path": "/workspaces/kexec/pat-transfer/original/config",
+        "bytes": 45447,
+        "sha256": "cfdcc8e542372892027ec93684846dcb5c0f2b12e841e54c61f8dc39398df352"
+      },
+      "vmlinux": {
+        "path": "/workspaces/kexec/pat-transfer/original/vmlinux",
+        "bytes": 142411616,
+        "sha256": "4a0e5ed01f6fdc21d691a7138d3f7a278125f8877698cccfe503c6d21a4368b8"
+      },
+      "text": 6975484,
+      "data": 128409244,
+      "bss": 749568,
+      "payload_disk": {
+        "path": "/workspaces/kexec/pat-transfer/original/payload.ext4",
+        "bytes": 2147483648,
+        "sha256": "3e2c7e25cf74b79f5d81c9f0b7d52e157366e018e4d705056d4bcc39ec17cc50"
+      }
+    },
+    "fixed": {
+      "image": {
+        "path": "/workspaces/kexec/pat-transfer/fixed/bzImage",
+        "bytes": 95470592,
+        "sha256": "d817f882ecd5fa41270b315c0fc8f497104ae9eccf805e506595137c8920a001"
+      },
+      "config": {
+        "path": "/workspaces/kexec/pat-transfer/fixed/config",
+        "bytes": 45517,
+        "sha256": "dc3e09ee8352f5764347e78f51c81efa71ddcf26ff241f2f7553571643e6c395"
+      },
+      "vmlinux": {
+        "path": "/workspaces/kexec/pat-transfer/fixed/vmlinux",
+        "bytes": 142415272,
+        "sha256": "b5009f28352269cfa2bf0808ca2d5f9fdd139b70db41277f99c763ed89f57af7"
+      },
+      "text": 6986588,
+      "data": 128441168,
+      "bss": 716800,
+      "payload_disk": {
+        "path": "/workspaces/kexec/pat-transfer/fixed/payload.ext4",
+        "bytes": 2147483648,
+        "sha256": "fa47b2b55f8e99701e366ca5dc55835e0590d92a1f409465343f2c7a6e2805df"
+      }
+    }
+  },
+  "producer_initramfs": {
+    "path": "/workspaces/kexec/warm-init.cpio.gz",
+    "bytes": 169632029,
+    "sha256": "08c3ee1bc8422ce600b6d10dab847ce9eef4c14a0db9bc31dc8f819a298e1563"
+  },
+  "producer_image": {
+    "path": "/workspaces/kexec/build-stock/arch/x86/boot/bzImage",
+    "bytes": 14423040,
+    "sha256": "913485bd2387b1662122381aa9427e0b9398500f3ff84e7a8fee8ccc8ac94ed2"
+  },
+  "offline_cubin_rebuilt_byte_identical": true,
+  "note": "Both frozen images were built without changing generated headers between variants. Header declaration order was not retained for bit-rebuilding; the public recipe now fixes PYTHONHASHSEED=0 and immutable replay inputs. Image/config/ELF hashes identify the measured builds.",
+  "qemu": "QEMU emulator version 10.0.13 (Debian 1:10.0.13+ds-0+deb13u1)",
+  "cpu_model": "Intel(R) Core(TM) Ultra 9 285K",
+  "guest_vcpus": 4,
+  "guest_memory_mib": 16384,
+  "lock": "/workspaces/gpu.lock",
+  "runtime_notes": "All final producer/receiver command lines use nokaslr. Ordinary K1 context release+shutdown, no FLR-wrapper marker. All twelve guests exit0 with GPU vendor0x10de and vfio-pci bindings; final generated work drains/releases before QMP exit.",
+  "rebuilt_default_acceptance": {
+    "run": "/workspaces/kexec/pat-transfer/default-acceptance/cold-20261101T214511Z",
+    "image_sha256": "bae41038f89ee10ffe336f46abb322f73fcfa9f416c7adcca70aad7553ffe997",
+    "config_sha256": "67d689d3d2075f2d5a66651a01b2a112c89623e4e13b7e85f97d7f0e2c573222",
+    "token": 59039,
+    "pass": true,
+    "included_in_performance_samples": false
+  }
+}

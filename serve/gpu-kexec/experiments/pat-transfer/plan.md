@@ -39,9 +39,9 @@ state control; no external system superiority comparison is claimed.
 
 Correctness is fixed: the existing real Qwen first-token run must return59039
 against committed CPU reference; full KHO/cold payload checks and kernel-only
-CPL0/mm=none remain mandatory. Producer reference must check smoke before K1.
+CPL 0/mm=none remain mandatory. Producer reference must check smoke before K1.
 Each run uses the existing run-gpu.py (420-s lifetime, 100-ms host polling),
-16GiB/4vCPU and flock /workspaces/gpu.lock for the full lifecycle. Release
+16 GiB / 4 vCPU and flock /workspaces/gpu.lock for the full lifecycle. Release
 between runs, inspect vendor, stop all GPU work on0xffff. No host changes.
 Raw outputs: /workspaces/kexec/pat-transfer/. Bounded results and analysis:
 this directory. Commands and build pins are recorded before final analysis.
@@ -67,10 +67,10 @@ of pat_bp_init reads the existing MSR and calls init_cache_modes even when
 CONFIG_X86_PAT=n; this is the specific suspected inheritance mechanism.
 
 Preflight deviation before the final matrix: original cold passed at50.525s
-copy time with destination PAT type7(UC-minus). Fixed cold rejected its
+copy time with destination PAT type 7(UC-minus). Fixed cold rejected its
 payload before copying (status0x25); the exact overwritten bytes were not
-captured. A diagnostic fixed boot validated all bytes and copied in66.185ms
-with PAT type1(WC), establishing executability. Do not count these preflights
+captured. A diagnostic fixed boot validated all bytes and copied in 66.185 ms
+with PAT type 1(WC), establishing executability. Do not count these preflights
 as repetitions. The setup had physical KASLR enabled while a generic QEMU
 loader prefilled a fixed RAM range. The compressed-kernel mem_avoid parser
 handles memmap, not this named reserve_mem allocation; collisions/placement

@@ -1,0 +1,9 @@
+[    4.390421] KEXEC_PAYLOAD_PASS phys=0x0000000400000000 weights=1192235008 cubin=94208 weights_fnv=4f3d5733 cubin_fnv=54dea11a mode=0 old_client=0 kho_boot=0
+[    4.391419] KEXEC_WEIGHT_SOURCE phys=0x0000000400000000 vmalloc_mapping=0 kho_boot=0
+[    4.391937] KEXEC_CACHE_MAPPING name=source pat=0007040600070406 pat_ret=0 pat_enabled=0 mtrr=0000000000000c06 mtrr_ret=0 pte=80000004000001e3 level=3 index=0 type=6 wc_bits=10 cpu=2
+[    4.393072] KEXEC_CACHE_MAPPING name=weights pat=0007040600070406 pat_ret=0 pat_enabled=0 mtrr=0000000000000c06 mtrr_ret=0 pte=80003800004001f3 level=2 index=2 type=7 wc_bits=10 cpu=2
+[   54.919097] KEXEC_WEIGHT_COPY bytes=1192235008 elapsed_ns=50524867641 cpu=2
+[   54.919679] L1_QWEN_WEIGHTS_READY bytes=1192235008 GPU=0x10000000
+[   80.835114] KEXEC_FIRST_TOKEN token=59039 expected=59039 cpl=0 mm=none
+[   80.839217] KEXEC_QWEN_PASS matched=1 cpl=0 mm=none
+[   80.863629] modelos: MODELOS_READY workers=4 pid=1 pid1_mm=none uptime_ns=80865725955

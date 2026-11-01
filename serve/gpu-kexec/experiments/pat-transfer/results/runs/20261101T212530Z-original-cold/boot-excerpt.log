@@ -1,0 +1,12 @@
+qemu-system-x86_64: warning: vfio_container_dma_map(0x57cb94d64890, 0x380000000000, 0x800000000, 0x750d80000000) = -22 (Invalid argument)
+[    4.371219] KEXEC_PAYLOAD_PASS phys=0x0000000400000000 weights=1192235008 cubin=94208 weights_fnv=4f3d5733 cubin_fnv=54dea11a mode=0 old_client=0 kho_boot=0
+[    4.372740] KEXEC_CACHE_MAPPING name=source pat=0007040600070406 pat_ret=0 pat_enabled=0 mtrr=0000000000000c06 mtrr_ret=0 pte=80000004000001e3 level=3 index=0 type=6 wc_bits=10 cpu=2
+[    4.373828] KEXEC_CACHE_MAPPING name=weights pat=0007040600070406 pat_ret=0 pat_enabled=0 mtrr=0000000000000c06 mtrr_ret=0 pte=80003800004001f3 level=2 index=2 type=7 wc_bits=10 cpu=2
+[   54.942710] KEXEC_WEIGHT_COPY bytes=1192235008 elapsed_ns=50567753584 cpu=2
+[   54.943301] L1_QWEN_WEIGHTS_READY bytes=1192235008 GPU=0x10000000
+[   80.839766] KEXEC_FIRST_TOKEN token=59039 expected=59039 cpl=0 mm=none
+[   80.843264] L1_QWEN_FINISH status=0x0 release=1 matched=1 steps=26 elapsed_ns=25896155384
+[   80.843890] KEXEC_QWEN_PASS matched=1 cpl=0 mm=none
+[   80.855664] L1_RM_FREE status=0x00000000
+[   80.860425] modelos: MODELOS_PRIVILEGE cpl=0 cs=0x10 active_mm_init=1
+[   80.863739] modelos: MODELOS_READY workers=4 pid=1 pid1_mm=none uptime_ns=80862105787

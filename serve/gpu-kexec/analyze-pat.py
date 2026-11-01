@@ -22,12 +22,15 @@ for variant in ('original','fixed'):
   assert int(dst['level'])>0 and int(src['level'])>0 and dst['pat_ret']==src['pat_ret']=='0',p
   assert 'cpl=0 mm=none'in target and 'pid1_mm=none'in target,p
   mode=d['mode'];assert 'kho_boot='+('1'if mode=='k1'else '0') in target,p
+  if mode=='k1':
+   assert 'REFERENCE_COMPUTE_PASS words=32'in text and 'cuCtxDestroy_v2(ctx) status=0'in text,p
+   assert 'KEXEC_NVIDIA_SHUTDOWN keep=0'in text and not d['producer_flr_observed'],p
   seconds=int(copy[2])*1e-9
   rows.append(dict(variant=variant,mode=mode,block=p.parent.parent.name,run=str(p.parent),copy_seconds=seconds,gib_per_second=int(copy[1])/2**30/seconds,host_first_token_seconds=d['first_token_seconds'],target_first_token_seconds=float(one(r'\[\s*([\d.]+)\]\s*KEXEC_FIRST_TOKEN')[1]),pat=dst['pat'],pat_enabled=dst['pat_enabled'],dst_index=dst['index'],dst_pat_type=dst['type'],wc_bits=dst['wc_bits'],token=d['actual_token']))
 assert len(rows)==12,len(rows)
 for v in ('original','fixed'):
  for m in ('cold','k1'):assert sum(r['variant']==v and r['mode']==m for r in rows)==3,(v,m)
-writer=csv.DictWriter(sys.stdout,fieldnames=list(rows[0]));writer.writeheader();writer.writerows(rows)
+writer=csv.DictWriter(sys.stdout,fieldnames=list(rows[0]),lineterminator='\n');writer.writeheader();writer.writerows(rows)
 print('\nvariant mode n copy_median_s copy_min_s copy_max_s host_first_token_median_s',file=sys.stderr)
 for v in ('original','fixed'):
  for m in ('cold','k1'):

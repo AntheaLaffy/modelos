@@ -201,7 +201,7 @@ handover route; K2 is a specific, reproducible unsupported-state boundary.
 
 <a id="results"></a>
 
-## Timing and evidence
+## Historical timing before the cache fix
 
 The original [cold run](../../serve/gpu-kexec/results/gpu-k1-20261101/cold-result.json)
 used `memmap=$` and a slightly earlier target binary, so its 82.893 seconds
@@ -240,10 +240,10 @@ kexec timing starts at the producer's immediately pre-`kexec -e` marker and
 excludes Linux boot, model preparation and context setup. Host marker polling
 has 100-ms resolution. Kernel timestamps are relative to each target boot.
 These are single functional observations with different prior GPU/CPU state,
-not a performance claim or cold power-cycle benchmark. The cold path still
-spends about 52 seconds moving weights despite matching named-RAM/direct-map
-sources. Transfer/cache/driver/hardware state has not been isolated; the
-observed delta is not established as kexec overhead alone.
+not a performance claim or cold power-cycle benchmark. That uncorrected cold path spent about 52 seconds moving weights despite
+matching named-RAM/direct-map sources. The cache-state experiment below
+resolves this discrepancy; these historical numbers are not a valid
+performance-advantage comparison.
 
 ## Reproduction
 
@@ -289,38 +289,71 @@ is historical provenance, not an assertion that its old checkout remains the
 current receiver. Only this lane's paths are staged in ModelOS; other lanes'
 work remains untouched.
 
-## Cache-state attribution experiment (in progress)
+## Cache-state attribution and corrected GPU default
 
-The next C2-supporting comparison repairs the startup control before claiming
-an advantage. The old receiver has MTRR/PAT disabled; Linux6.18.57 still reads
-its existing PAT MSR and updates cache encodings in pat_bp_init. Thus a warm
-kernel can inherit WC mappings which an identically configured cold kernel
-lacks. The [experiment plan](../../serve/gpu-kexec/experiments/pat-transfer/plan.md)
-fixes the hypothesis, correctness oracle, four-cell comparison and repetitions.
+The [completed experiment](../../serve/gpu-kexec/experiments/pat-transfer/results.md)
+contains 12 separate guests: original versus MTRR/PAT-enabled receivers,
+each cold and K1, three alternating blocks. Every payload/token check, GPU
+drain and RM free passes. Source RAM is WB in all cases. Actual MSR/PTE
+observations explain the earlier disparity:
 
-The first original cold preflight had destination PAT type7(UC-minus) and
-copied weights in50.525s. A diagnostic fixed cold preflight had type1(WC),
-copied in66.185ms, and produced the correct token. One earlier fixed cold
-rejected its payload before copying (0x25); it is retained as a failed setup,
-not a slow/fast performance sample. Physical KASLR was uncontrolled while
-QEMU prefilled a fixed RAM range. All final targets now use nokaslr; the
-12-guest matrix reruns all four cells and excludes preflight samples.
-It is still running under the shared GPU lock; no median or speedup is claimed.
+| Receiver / entry | Destination mapping | Weight-copy median | Host first-token median |
+| --- | --- | ---: | ---: |
+| Original cold | UC-minus; Linux PAT init disabled | 50.567 s | 84.147 s |
+| Original K1 | Inherited WC; Linux PAT init disabled | 65.017 ms | 30.556 s |
+| MTRR/PAT enabled cold | Explicit WC | 64.696 ms | 32.982 s |
+| MTRR/PAT enabled K1 | Explicit WC | 61.534 ms | 30.497 s |
+
+Linux 6.18.57's pat_bp_init reads the existing PAT MSR and updates cache
+encodings even when CONFIG_X86_PAT=n. The old warm receiver inherited the
+producer's WC-capable table; cold had no WC slot and used UC-minus instead.
+Here pat_enabled is Linux's support flag; hardware still interprets the PTE
+cache bits using its existing PAT MSR.
+The GPU profile now defaults to MTRR=y and X86_PAT=y, with sanitizer disabled.
+This adds 12,288 bytes to these measured bzImages and requires no user-space
+or process-VM support. The public-source default rebuild also passes a separate cold payload/token
+and drain/free acceptance, excluded from the 12 performance samples.
+
+These numbers repair a control; they do not demonstrate an OS advantage.
+Cold and K1 host timing boundaries differ as described above. Their fixed
+**target-boot** first-token medians are 29.654 s and 29.720 s; weights-ready
+to token is 25.705 s on both paths. Including Linux preparation, fixed K1
+QEMU-spawn to token is 39.741 s, versus 32.982 s for fixed cold. This prototype
+reruns prefill and retains no request KV/cursor. A C2 recovery claim therefore
+needs actual request-state resume against this corrected reload control,
+using the same qualified backend. No SLO goodput or tuned-Linux win is shown.
+
+See [every sample and range](../../serve/gpu-kexec/experiments/pat-transfer/results/samples.csv),
+[artifact/source hashes](../../serve/gpu-kexec/experiments/pat-transfer/results/artifacts.json),
+[preflights and deviations](../../serve/gpu-kexec/experiments/pat-transfer/plan.md)
+and [self-review](../../serve/gpu-kexec/experiments/pat-transfer/result-review.md).
+One fixed preflight rejected its payload before copying (0x25); its exact
+bad bytes were not captured. Fixed physical loader input with physical KASLR
+was an uncontrolled fixture risk, not a proven cause of that failure. All
+final producer/receiver command lines use nokaslr; every final payload check
+passes. No failed matrix sample is excluded. No new K2 adoption claim is
+inferred: the earlier WPR2 negative remains tied to its recorded image.
 
 The observation-only public Linux commit is
 [22ca1337e1cef84d4565df759d407dd4c268cdde](https://github.com/yunwei37/linux/commit/22ca1337e1cef84d4565df759d407dd4c268cdde).
-For the measured old workload it is applied to base1761a80d, reproducing source
-tree9e372985ca0cc0d7eb8f66a69aaadfc9f89ec27f exactly. This avoids mixing newer
-L1 concurrency/TCP changes with the frozen cubin. The builder pins replay
-metadata/arithmetic to ModelOS commit1f5df47, checks the source tree, and uses
-only this lane's checkout. The updated public-source recipe compiled successfully.
-A new frame/declaration order is not a claim of bit-identical rebuilding.
+Applied to base 1761a80d, it reproduces measured source tree
+9e372985ca0cc0d7eb8f66a69aaadfc9f89ec27f exactly. Replay/compiler inputs are
+pinned to ModelOS 1f5df47, avoiding newer L1 concurrency/TCP changes. Offline
+recompilation produces the byte-identical cubin. Both source recipes compile;
+no bit-identical kernel rebuild or independent reviewer is claimed.
 
-Claude-only targeted design updates proposed: sections8.2,9.2,13 and D2 still
-contain the superseded receiver-link blocker. Replace those status sentences
-with the committed K1 pass/K2 WPR2 negative; retain the distinction between
-retained data, rebuilt execution and unimplemented context adoption. Any
-startup-performance wording should wait for the matched cache-state matrix.
+```sh
+# After provisioning the producer/artifact prerequisites above:
+bash serve/gpu-kexec/pat-transfer.sh build
+bash serve/gpu-kexec/pat-transfer.sh run
+python3 serve/gpu-kexec/analyze-pat.py /workspaces/kexec/pat-transfer/matrix
+```
+
+Claude-only targeted design updates proposed: sections 8.2, 9.2, 13 and D2
+still contain the superseded receiver-link blocker. Replace those status
+sentences with the committed K1 pass/K2 WPR2 negative; retain the distinction
+between retained data, rebuilt execution and unimplemented context adoption.
+Any startup-performance wording should use the corrected cache-state control.
 
 ## 中文结论
 
@@ -334,3 +367,9 @@ ring 0、mm=none、无 init、无 initramfs。K2 保留 context 并跳过 NVIDIA
 预热 Linux 和准备权重时间；搬运阶段差异仍待归因，不能宣称性能收益。
 真正接管需要 RM/GSP 队列、DMA、GPU VA 和对象生命周期的导入
 协议；目前推荐先采用 K1，不应把数字 handle 的保存当作 context 恢复。
+
+本轮已定位并修复 GPU 配置关闭 MTRR/PAT 引起的冷启动复制瓶颈：12 次正式测试全部
+通过，cold 复制中位数从 50.57 秒降至 64.7 毫秒，首 token 从 84.15 秒降至 32.98 秒；
+修复后的 K1 为 30.50 秒。压缩内核增加 12 KiB，未恢复进程 VM，guest 均退出且 GPU
+vendor 为 0x10de。此前的大幅 kexec 优势主要来自错误缓存配置，不能作为论文性能
+优势。后续应对照正确配置的 cold/Linux 路径，测试保留 KV 与请求游标的真正恢复。

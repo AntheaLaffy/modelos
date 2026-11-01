@@ -1,0 +1,16 @@
+qemu-system-x86_64: warning: vfio_container_dma_map(0x624d3c08f350, 0x380000000000, 0x800000000, 0x781840000000) = -22 (Invalid argument)
+REFERENCE_COMPUTE_PASS words=32 first=7 last=100
+CUDA_CALL cuCtxDestroy_v2(ctx) status=0
+KEXEC_EXEC_BEGIN
+[    6.441824] KEXEC_NVIDIA_SHUTDOWN keep=0
+[    3.918685] KEXEC_PAYLOAD_PASS phys=0x000000041fc00000 weights=1192235008 cubin=94208 weights_fnv=4f3d5733 cubin_fnv=54dea11a mode=1 old_client=c1d0000e kho_boot=1
+[    3.949683] KEXEC_CACHE_MAPPING name=source pat=0407050600070106 pat_ret=0 pat_enabled=1 mtrr=0000000000000c06 mtrr_ret=0 pte=800000041fc001e3 level=2 index=0 type=6 wc_bits=8 cpu=1
+[    3.950965] KEXEC_CACHE_MAPPING name=weights pat=0407050600070106 pat_ret=0 pat_enabled=1 mtrr=0000000000000c06 mtrr_ret=0 pte=80003800004001eb level=2 index=1 type=1 wc_bits=8 cpu=1
+[    4.014596] KEXEC_WEIGHT_COPY bytes=1192235008 elapsed_ns=62544364 cpu=1
+[    4.015056] L1_QWEN_WEIGHTS_READY bytes=1192235008 GPU=0x10000000
+[   29.719506] KEXEC_FIRST_TOKEN token=59039 expected=59039 cpl=0 mm=none
+[   29.722459] L1_QWEN_FINISH status=0x0 release=1 matched=1 steps=26 elapsed_ns=25706979300
+[   29.723813] KEXEC_QWEN_PASS matched=1 cpl=0 mm=none
+[   29.730497] L1_RM_FREE status=0x00000000
+[   29.739462] modelos: MODELOS_PRIVILEGE cpl=0 cs=0x10 active_mm_init=1
+[   29.748026] modelos: MODELOS_READY workers=4 pid=1 pid1_mm=none uptime_ns=29746398522

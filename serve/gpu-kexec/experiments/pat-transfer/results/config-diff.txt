@@ -1,0 +1,4 @@
+ MTRR n -> y
++ARCH_USES_PG_ARCH_2 y
++MTRR_SANITIZER n
++X86_PAT y
