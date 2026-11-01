@@ -1,0 +1,72 @@
+{
+  "pass": true,
+  "golden_tokens": 448,
+  "stock_guest": {
+    "driver": "615.78.08",
+    "ram_mib": 8192,
+    "vcpus": 4,
+    "arithmetic": "same compiler-emitted cooperative Qwen FP32/FMA/reduction/exp implementation as the published ModelOS control",
+    "timing": "CLOCK_MONOTONIC around quiet cuGraphLaunch+cuStreamSynchronize; checkpoints only in first two warm-up/prefill steps, excluded from decode summaries; GPU globaltimer inside body; per-step logs after stop timestamp",
+    "raw": "/workspaces/traces/l1/20261101-235442",
+    "trace_sha256": "95385d1e3bb7026573ba6aabfac07c42830e881af2d2a42b30862a40383275f4"
+  },
+  "stock": {
+    "five_prompt_decode": {
+      "steps": 315,
+      "gpu_ms": 31.369463974603175,
+      "host_cpu_ms": 31.381347666666667,
+      "median_host_submit_us": 9.434,
+      "gpu_total_ms": 9881.381152
+    },
+    "128_decode": {
+      "steps": 127,
+      "gpu_ms": 91.96328818897638,
+      "host_cpu_ms": 91.97535307874017,
+      "median_host_submit_us": 11.899,
+      "gpu_total_ms": 11679.3376
+    },
+    "128_prefill": {
+      "steps": 128,
+      "gpu_ms": 34.666075,
+      "host_cpu_ms": 34.6778334453125,
+      "median_host_submit_us": 9.2995,
+      "gpu_total_ms": 4437.2576
+    }
+  },
+  "previous_modelos": {
+    "request_ms": 16040.122385,
+    "prefill_to_first_output_ms": 4416.61658,
+    "decode_cpu_total_ms": 11623.478528,
+    "decode_gpu_total_ms": 11622.562016,
+    "loop_residual_ms": 0.0272770000010496,
+    "decode_gpu_fraction_of_cpu_wait": 0.9999211499382227,
+    "whole_output_tokens_per_second": 7.979988988095243,
+    "layers": {
+      "1_kernel_work": {
+        "decode_ms_per_step": 91.5162363464567,
+        "includes": "GPU weight/KV loads, arithmetic and in-kernel grid barriers"
+      },
+      "2_copies": {
+        "warm_weights_or_KV_PCIe_copies": 0,
+        "command_and_token_coherent_memory_traffic": "present, not an exact PCIe transaction counter",
+        "cold_model_upload": "excluded from previous warm request; not separately timed by old record"
+      },
+      "3_launch": {
+        "median_cpu_submit_us": 0.176,
+        "decode_cpu_minus_gpu_ms": 0.9165119999997842,
+        "note": "residual is overlapping clock/counter evidence, not an additive OS attribution"
+      },
+      "4_scheduling": {
+        "status": "old image single in-kernel benchmark stream; request-domain scheduling not measured"
+      },
+      "5_request_path": {
+        "status": "old 7.98 figure had no TCP, HTTP or gateway; new host protocol run pending"
+      },
+      "6_allocation_faults": {
+        "status": "GPU state allocated before warm benchmark; CPU sample buffers outside timing; no per-step GPU allocations; old record has no fault-duration counter"
+      }
+    }
+  },
+  "conclusion": "kernel implementation dominates; stock CUDA is equally slow at the same arithmetic. A whole-path host HTTP/SSE measurement is required before comparing with the serving engines.",
+  "log_sha256": "3e9762827f34aa259f3f0a132fa7d35931e97eea9e24eb8e77f4fab6ffe5a299"
+}

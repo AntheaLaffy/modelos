@@ -1,0 +1,11 @@
+{
+  "sources_sha256": {
+    "serve/perf/metrics.py": "40a6ac3c107117388e9f74688d96d3bc7dbe1ffe430b9789722cbcab3a069f6b",
+    "serve/perf/bench.py": "5f7314b34625167625306d361aa40f67e7dc3149f16981e4685a2516621df00f"
+  },
+  "transformations": [
+    "configurable BASE_URL (only destination changes)",
+    "retain parsed token_ids in result for equality checking"
+  ],
+  "contract": "submission-ttft-half-open-arrivals-v2"
+}
