@@ -15,7 +15,15 @@ RAW=Path('/workspaces/traces/l1')/time.strftime('%Y%m%d-%H%M%S',time.gmtime())
 RAW.mkdir(parents=True,exist_ok=False)
 parser=argparse.ArgumentParser()
 parser.add_argument('--omit-control',type=lambda x:int(x,0),action='append',default=[])
+parser.add_argument('--build',type=Path)
+parser.add_argument('--name')
+parser.add_argument('--expect',default='L1_PERSISTENT_PASS requests=1 words=32 first=7 last=100')
+parser.add_argument('--timeout',type=int,default=300)
+parser.add_argument('--workspace-readonly',action='store_true')
+parser.add_argument('--workload',choices=['smoke','qwen'],default='smoke')
 options=parser.parse_args()
+if options.build:BUILD=options.build
+assert not options.name or all(c.isalnum() or c in '-_' for c in options.name)
 
 def devices():
     out={}
@@ -36,7 +44,10 @@ args=['qemu-system-x86_64','-machine','q35,accel=kvm','-cpu','host,host-phys-bit
       '-chardev',f'file,id=l1,path={RAW}/events.bin',
       '-device','virtio-serial-pci','-device','virtserialport,chardev=l1,name=modelos.l1']
 for device in DEVICES:args+=['-device',f'vfio-pci,host={device}']
+if options.workspace_readonly:args+=['-virtfs','local,path=/workspaces,mount_tag=workspace,security_model=none,readonly=on']
 name='l1-record' if not options.omit_control else 'l1-ablate-'+'-'.join(f'{c:08x}' for c in sorted(options.omit_control))
+if options.name:name=options.name
+args[args.index('-append')+1]+=' l1_reference_workload='+options.workload
 if options.omit_control:
     args[args.index('-append')+1]+=' l1_omit_control='+','.join(hex(c) for c in options.omit_control)
 record={'classification':'temporary full-stack L1 recording reference',
@@ -47,7 +58,7 @@ started=time.monotonic()
 with (RAW/'boot.log').open('w',buffering=1) as log:
     log.write('L1_REFERENCE_QEMU '+json.dumps(args)+'\n')
     try:
-        p=subprocess.run(args,stdin=subprocess.DEVNULL,stdout=log,stderr=subprocess.STDOUT,timeout=300)
+        p=subprocess.run(args,stdin=subprocess.DEVNULL,stdout=log,stderr=subprocess.STDOUT,timeout=options.timeout)
         record['qemu_exit']=p.returncode
     except subprocess.TimeoutExpired:
         record['qemu_exit']='timeout; this runner terminated its own QEMU'
@@ -58,7 +69,8 @@ record['needs_host_reboot']=record['after'][DEVICES[0]]['vendor']=='0xffff'
 if record['needs_host_reboot']:
     (LOG/'GPU_NEEDS_HOST_REBOOT').write_text('GPU vendor is 0xffff; stop GPU work.\n')
 boot=(RAW/'boot.log').read_text(errors='replace')
-record['persistent_pass']='L1_PERSISTENT_PASS requests=1 words=32 first=7 last=100' in boot and 'L1_REFERENCE_EXIT=0' in boot
+record['expected_marker']=options.expect
+record['persistent_pass']=options.expect in boot and 'L1_REFERENCE_EXIT=0' in boot
 record['reference_pass']=record['persistent_pass'] and record['qemu_exit']==0
 trace=RAW/'events.bin'
 record['trace_bytes']=trace.stat().st_size

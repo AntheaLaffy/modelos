@@ -39,6 +39,7 @@ struct record {
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static int sink = -1;
 static uint64_t sequence, mapping_id;
+static int delta_snapshots;
 static __thread int inside;
 static __thread volatile sig_atomic_t probing;
 static __thread sigjmp_buf probe;
@@ -47,7 +48,7 @@ static int (*real_ioctl)(int, unsigned long, ...);
 static void *(*real_mmap)(void *, size_t, int, int, int, off_t);
 static void *(*real_mmap64)(void *, size_t, int, int, int, off64_t);
 static int (*real_munmap)(void *, size_t);
-struct mapping { void *p; size_t size; int prot; uint64_t id; };
+struct mapping { void *p; size_t size; int prot; uint64_t id; uint64_t *hashes; };
 static struct mapping maps[512];
 static void fault(int,siginfo_t *,void *);
 static void trap(int,siginfo_t *,void *);
@@ -163,6 +164,7 @@ static void nested(unsigned kind, uint64_t seq, unsigned cmd, void *arg,
 __attribute__((constructor)) static void initialize(void)
 {
     inside = 1;
+    delta_snapshots = getenv("L1_TRACE_DELTA") && !strcmp(getenv("L1_TRACE_DELTA"),"1");
     real_ioctl = dlsym(RTLD_NEXT,"ioctl");
     real_mmap = dlsym(RTLD_NEXT,"mmap");
     real_mmap64 = dlsym(RTLD_NEXT,"mmap64");
@@ -233,7 +235,7 @@ static void mapped(void *p,size_t n,int prot,int flags,int fd,uint64_t off)
     event(5,next_seq(),(uintptr_t)p,n,id,p==MAP_FAILED?-1:0,errno,&detail,sizeof(detail));
     if (p!=MAP_FAILED) {
         unsigned i;
-        for(i=0;i<512;i++) if(!maps[i].p) { maps[i]=(struct mapping){p,n,prot,id}; break; }
+        for(i=0;i<512;i++) if(!maps[i].p) { maps[i]=(struct mapping){.p=p,.size=n,.prot=prot,.id=id}; if(delta_snapshots)maps[i].hashes=calloc((n+4095)/4096,sizeof(uint64_t)); break; }
         if(i==512) event(9,sequence,(uintptr_t)p,n,id,-1,ENOSPC,NULL,0);
         if(prot==PROT_WRITE) {
             install_handlers();
@@ -259,7 +261,7 @@ int munmap(void *p,size_t n)
     if(!inside) {
         inside=1;pthread_mutex_lock(&lock);
         for(unsigned i=0;i<512;i++) if(maps[i].p==p) {
-            event(6,next_seq(),(uintptr_t)p,n,maps[i].id,0,0,NULL,0);maps[i].p=NULL;
+            event(6,next_seq(),(uintptr_t)p,n,maps[i].id,0,0,NULL,0);free(maps[i].hashes);maps[i].hashes=NULL;maps[i].p=NULL;
         }
         pthread_mutex_unlock(&lock);inside=0;
     }
@@ -355,14 +357,21 @@ void l1_checkpoint(const char *label)
         if(!(m->prot&PROT_READ) || m->size>64*1024*1024) {
             event(9,seq,(uintptr_t)m->p,m->size,m->id,-1,E2BIG,NULL,0);continue;
         }
+        unsigned changed=0;
         for(size_t offset=0;offset<m->size;offset+=4096) {
             unsigned n=m->size-offset<4096?m->size-offset:4096;
             unsigned char page[4096];
             int sig=probe_page(page,(char *)m->p+offset,n);
             if(!sig) {
-                event(8,seq,(uintptr_t)m->p+offset,m->id,offset,0,0,page,n);
+                uint64_t hash=1469598103934665603ULL;
+                if(m->hashes)for(unsigned j=0;j<n;j++)hash=(hash^page[j])*1099511628211ULL;
+                if(!m->hashes||m->hashes[offset/4096]!=hash) {
+                    event(8,seq,(uintptr_t)m->p+offset,m->id,offset,0,0,page,n);changed++;
+                    if(m->hashes)m->hashes[offset/4096]=hash;
+                }
             } else { probing=0;event(9,seq,(uintptr_t)m->p+offset,n,m->id,-1,sig,NULL,0); }
         }
+        if(delta_snapshots)event(18,seq,m->id,(m->size+4095)/4096,changed,0,0,NULL,0);
     }
     pthread_mutex_unlock(&lock);inside=0;
 }

@@ -36,6 +36,15 @@ if [ "${L1_TCP:-0}" = 1 ]; then
   --disable PACKET --disable XFRM --disable IP_PNP_DHCP --disable IP_PNP_BOOTP \
   --disable IP_PNP_RARP --disable INTEL_MEI --disable VGA_ARB
 fi
+if [ -n "${L1_LAUNCH:-}" ]; then
+ "$src/scripts/config" --file "$out/.config" --enable MODELOS_L1_LAUNCH
+ case "$L1_LAUNCH" in
+  smoke|1) graph=graph-smoke;L1_QWEN=0 ;;
+  qwen) graph=graph-qwen;L1_QWEN=1 ;;
+  *) echo 'L1_LAUNCH must be smoke or qwen' >&2;exit 2 ;;
+ esac
+ python3 "$repo/serve/gpu-l1/launch/image.py" header "$repo/serve/gpu-l1/launch/$graph.json" "$out/init/modelos_l1/l1-launch.h"
+fi
 image_args=()
 if [ "${L1_QWEN:-0}" = 1 ]; then
  python3 "$repo/serve/gpu-l1/make-qwen.py" --repo "$repo" --ptxas "$PTXAS"

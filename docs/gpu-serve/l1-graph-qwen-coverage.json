@@ -1,0 +1,43 @@
+{
+  "record_counts": {
+    "10": 1,
+    "1": 732,
+    "11": 1174,
+    "12": 1174,
+    "2": 732,
+    "5": 27,
+    "14": 1854,
+    "7": 888,
+    "8": 18067,
+    "18": 22175,
+    "6": 1,
+    "16": 1
+  },
+  "ioctl_calls": 732,
+  "ioctl_return_records": 732,
+  "buffer_capture_gaps": [],
+  "snapshot_bytes": 74002432,
+  "alloc_classes": {
+    "0x41": 2,
+    "0xcb33": 1,
+    "0x80": 1,
+    "0x2080": 1,
+    "0x2081": 1,
+    "0xc661": 2,
+    "0xde": 1,
+    "0x90f1": 2,
+    "0x50a0": 1,
+    "0x40": 20,
+    "0xa06c": 3,
+    "0x9067": 1,
+    "0x3e": 22,
+    "0xc96f": 16,
+    "0xcec0": 8,
+    "0xcab5": 12,
+    "0x79": 7,
+    "0x83de": 1
+  },
+  "raw_directory": "/workspaces/traces/l1/20261101-210655",
+  "issued_launches": 441,
+  "completed_launches": 441
+}

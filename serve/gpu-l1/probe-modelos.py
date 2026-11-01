@@ -55,7 +55,7 @@ args=['qemu-system-x86_64','-machine','q35,accel=kvm','-cpu','host,host-phys-bit
       '-qmp',f'unix:{qmp},server=on,wait=off','-kernel',str(image),
       '-append','console=ttyS0,115200 earlyprintk=serial,ttyS0,115200 printk.time=1 panic=-1 keep_bootcon']
 if not TCP:args+=['-net','none']
-if GATE in ('qwen','tcp'):
+if GATE in ('qwen','tcp','graph-qwen'):
     weights=Path('/workspaces/models/qwen3-0.6b/qwen3-bf16.bin')
     assert hashlib.sha256(weights.read_bytes()).hexdigest()=='15f274d4434191168c6f15fa249181aec8691cec378ae066e9e8843a9b171efb'
     args += ['-device',f'loader,file={weights},addr={PHYSICAL:#x},force-raw=on']
@@ -79,7 +79,7 @@ if mode=='uefi':
 archive=Path('/workspaces/traces/l1')/('kernel-'+mode+'-'+time.strftime('%Y%m%d-%H%M%S',time.gmtime()))
 archive.mkdir(parents=True,exist_ok=False)
 gate=GATE
-assert gate in ('probe','resources','replay','qwen','tcp')
+assert gate in ('probe','resources','replay','qwen','tcp','graph','graph-qwen')
 record={'classification':'kernel-only GPU/RM initialization prerequisite; no cubin replay',
         'mode':mode,'guest_mib':MEMORY,'vcpus':VCPUS,'streams':STREAMS,'weights_physical':PHYSICAL,'gpu_bias':GPU_BIAS,'archive':str(archive),'before':before,'command':args,'image_sha256':hashlib.sha256(image.read_bytes()).hexdigest()}
 boot=LOG/'modelos-l1-probe.log'
@@ -124,13 +124,15 @@ if record['needs_host_reboot']:(LOG/'GPU_NEEDS_HOST_REBOOT').write_text('GPU ven
 text=boot.read_text(errors='replace')
 record['probe_pass']='L1_RM_PROBE_PASS' in text and 'L1_RM_CONTEXT cpl=0 mm=none' in text
 record['qwen_pass']='L1_QWEN_PASS cases=5 tokens=320 cpl=0 mm=none' in text
+record['graph_qwen_pass']='L1_GRAPH_QWEN_PASS cases=5 tokens=320 steps=441 cpl=0 mm=none no_libcuda=1' in text
+record['graph_pass']='L1_GRAPH_PASS launches=3 nodes=3 words=96 cpl=0 mm=none no_libcuda=1' in text
 record['tcp_pass']=TCP and record.get('tcp_client_exit')==0 and record.get('tcp_drain_exit')==0 and 'L1_GPU_TCP_DRAIN release=1 owners=0' in text and 'L1_RM_FREE status=0x00000000 tcp_drain=1' in text
 record['gate']=gate
 record['resources_pass']='L1_REPLAY_RESOURCES_PASS' in text
 record['replay_pass']='L1_REPLAY_PERSISTENT_PASS' in text
 record['kernel_ready']='MODELOS_READY' in text
-record['pass']=record[{'probe':'probe_pass','resources':'resources_pass','replay':'replay_pass','qwen':'qwen_pass','tcp':'tcp_pass'}[gate]] and record['kernel_ready'] and record['qemu_exit']==0
-record['classification']={'probe':'kernel-only GPU/RM initialization prerequisite; no cubin replay','resources':'kernel-only direct RM resource mapping/channel validation; no cubin launch','replay':'kernel-only persistent cubin launch and checked request','qwen':'kernel-only persistent Qwen3-0.6B GPU decode versus CPU reference','tcp':'kernel-only in-guest TCP requests served by replayed persistent Qwen GPU CTAs'}[gate]
+record['pass']=record[{'probe':'probe_pass','resources':'resources_pass','replay':'replay_pass','qwen':'qwen_pass','tcp':'tcp_pass','graph':'graph_pass','graph-qwen':'graph_qwen_pass'}[gate]] and record['kernel_ready'] and record['qemu_exit']==0
+record['classification']={'probe':'kernel-only GPU/RM initialization prerequisite; no cubin replay','resources':'kernel-only direct RM resource mapping/channel validation; no cubin launch','replay':'kernel-only persistent cubin launch and checked request','qwen':'kernel-only persistent Qwen3-0.6B GPU decode versus CPU reference','tcp':'kernel-only in-guest TCP requests served by replayed persistent Qwen GPU CTAs','graph':'recorded CUDA graph nodes replayed by native QMD dependencies','graph-qwen':'recorded three-node Qwen decode graph replayed through native RM bring-up'}[gate]
 base='l1-modelos-probe' if gate=='probe' else 'l1-'+gate
 if TAG:base+='-'+TAG
 record['resource_trace_sha256']=hashlib.sha256((Path('/workspaces/repository/serve/gpu-l1/resource-trace.json')).read_bytes()).hexdigest()

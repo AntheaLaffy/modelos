@@ -1,0 +1,42 @@
+{
+  "stock": {
+    "pass": true,
+    "tokens": 320,
+    "steps": 441,
+    "image_sha256": null,
+    "raw": "/workspaces/traces/l1/20261101-210655"
+  },
+  "modelos": {
+    "pass": true,
+    "tokens": 320,
+    "steps": 441,
+    "image_sha256": "1d55d465e890b890b846e3f612b34d11e4bdd25b4069e137e6870cdd87da1ab8",
+    "raw": "/workspaces/traces/l1/kernel-uefi-20261101-211636"
+  },
+  "normalized_graph": {
+    "source_trace_sha256": "93057251b540c6302e59de0d7a700e1779e3c311aad41eadd6192af7ac684990",
+    "cubin_sha256": "b071a276e42ec1d6461040230ef64da934145a8b6b3d6a5203436d41f42ab8b2",
+    "nodes": 3,
+    "edges": [
+      [
+        0,
+        1
+      ],
+      [
+        1,
+        2
+      ]
+    ],
+    "typed_fields": [
+      "node list/edges",
+      "entry cubins/constant0",
+      "code/constant/queue/release addresses",
+      "QMD dependent pointer/action",
+      "grid/block/register/shared geometry"
+    ],
+    "opaque_fields": [
+      "remaining captured QMD scalar policy bits; pinned to SM120/615.78.08"
+    ]
+  },
+  "pass": true
+}
