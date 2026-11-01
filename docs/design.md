@@ -57,6 +57,15 @@ Two consequences:
   the ablation: same kernels, same engine, Linux vs ModelOS. A win that
   survives only as the kernel (that is, is reproducible inside vLLM by
   swapping the kernel) is reported as a kernel win, not an OS win.
+- Model sizes above the GPU's memory force placement choices: which layers,
+  KV blocks or experts live in host RAM, what is moved and when, and who owns
+  the staging buffers. This is the strongest OS-level scene because the cost
+  is dominated by copies, placement and scheduling rather than by arithmetic:
+  a 70B-class model on one 32 GB GPU, a model that only fits with CPU offload,
+  or a unified-memory machine where the same bytes are addressable but not
+  equally fast. A tuned-Linux baseline must do its best (pinned staging,
+  cudaMemcpyAsync, prefetch, CPU compute for some layers), so the win is the
+  OS's placement and ownership policy, not the presence of a copy.
 - Workloads matter. Decode-heavy small models are the hardest case for OS
   structure because the GPU is busy almost all the time. OS structure should
   pay most where the request path, copies, scheduling and the arrival of work
