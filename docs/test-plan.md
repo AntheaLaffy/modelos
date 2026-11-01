@@ -159,7 +159,7 @@ not establish C2 object-state survival. `gpu-k` is an alias for `gpu-k1`.
 | Claim in governing design | Suite/evidence that would demonstrate it | Current status |
 | --- | --- | --- |
 | C1: model-aware ownership improves machine resource use at a fixed serving SLO | `performance`: same Core/backend ModelOS versus strongest tuned Linux, fixed serving SLO/load, background LoRA progress, P99/goodput and total machine costs; also test design section 0's 1.3x best-system goodput/step-time objective against the strongest supported engines | **Not demonstrated.** Protocol only, not run. CPU request scheduling and lane-recorded L1 token equality are prerequisites, not C1 benefit. |
-| C2: model state lifetime independent of runtime/kernel | `gpu-k1` checked resumed token with retained weight/code/prefix/KV integrity manifest, plus cold/reload controls and GB10 physical-memory/KV-capacity accounting. Report K1 reconstruction versus K2 live-context continuity independently; design decision D2 requires K2 or an equivalent mechanism before calling C2 complete. | **Partial lane evidence; full C2 unqualified.** The K lane reports normal-release K1 preserving weights/cubin and checking token 59039 in 30.428 s in its published reproducible run; test lane did not rerun it. Prefix/KV/request-state continuity is not established. The reported case exceeds the proposed 5-s target; the latest cold/warm target image is identical, but timing boundaries and prior hardware state differ, so no controlled speedup follows. Held-context K1 and K2 fail at GSP/WPR2 initialization. |
+| C2: model state lifetime independent of runtime/kernel | `gpu-k1` checked resumed token with retained weight/code/prefix/KV integrity manifest, plus cold/reload controls and GB10 physical-memory/KV-capacity accounting. Report K1 reconstruction versus K2 live-context continuity independently; design decision D2 requires K2 or an equivalent mechanism before calling C2 complete. | **Partial lane evidence; full C2 unqualified.** The corrected-cache K experiment reports retained weights/cubin and token 59039, with fixed-PAT K1 median 30.497 s (three samples), above the proposed 5-s target. The old large cold/K1 difference was mainly UC-minus versus inherited WC; corrected cold median is 32.982 s and timing boundaries still differ. KV/request cursor is not resumed; prefill reruns. K2 remains the recorded WPR2 failure. No GPU rerun by this lane. |
 | C3: load-time protection in one privileged address space | Future `isolation` adversarial spatial/temporal ownership suite, then paired checks-on/off overhead; reject cross-request/stale-generation/late-DMA accesses and preserve victim golden outputs | **Deferred, not demonstrated.** Operator quote 41/design section 0 removes isolation from current requirements. The stub launches nothing and is not a CPU/performance acceptance gate. Normal token equality, arena balance and Rust compilation do not establish C3. |
 
 The November 1 lane reports record L1 5x64 equality, four overlapping GPU
@@ -247,8 +247,12 @@ Do not add these to the primary matrix as distinct executed runs: a shared
 cell requires identical frozen manifests. Qualify flash-attention-style kernels,
 fused GEMMs, tensor cores, paged KV and multi-stream with real ModelOS execution,
 reference outputs and GPU-written completion/trace/reclamation evidence.
-These required mechanisms/features are pending when unimplemented; they cannot
-be silently omitted as unsupported. This stub does not implement or execute
+The L1 lane now reports a typed three-kernel-node host-created CUDA Graph
+subset, replayed under ModelOS with 320/320 Qwen tokens. This is functional
+lane evidence, not the 3840-cell timing comparison or a generic Graph ABI.
+Device-side Graph launch, persistent-plus-Graph and the listed optimized
+features remain unqualified. Required mechanisms/features cannot be silently
+omitted as unsupported. This stub does not implement or execute
 them. Keep useful work, math and resource contracts equal and attribute CPU
 enqueue, GPU execution and synchronization separately.
 
@@ -263,7 +267,9 @@ owners; the test lane does not rerun or repair it on the CPU lab.
 Metric definitions use identical external gateway `monotonic_ns` timestamps:
 
 - **TTFT**: first received token minus tokenized request submission; includes
-  queueing, prefill and transport, excludes tokenization.
+  service queueing, prefill and transport, excludes tokenization. Submission
+  is the actual send-begin timestamp. Retain planned-arrival-to-first-token
+  latency and dispatch delay (send-begin minus planned arrival) separately.
 - **ITL**: adjacent token receipt gaps, i >= 1; report pooled gaps and the
   distribution of each request's maximum gap separately. **E2E** is final
   requested token minus submission; report DONE latency separately.
@@ -281,9 +287,18 @@ Metric definitions use identical external gateway `monotonic_ns` timestamps:
   Capacity search doubles from 1 request/s until failure, then performs 20
   bisections with 10000 arrivals per point; capacity requires at least 99%
   of offered requests completing within both frozen SLOs.
-- **Goodput**: successful, noncancelled requests meeting both SLOs divided
-  by the measurement arrival-window seconds. Report all-token output/s and
-  completed-request output/s separately, including cancelled prefixes.
+- **Arrival window**: freeze the half-open interval `[a0, a0 + N/rate)`,
+  N = 10000 offered arrivals, so its duration is exactly `N/rate`. Uniform
+  arrivals use `a0 + i/rate`. Scale the BurstGPT relative timestamps to first
+  `a0` and last `a0 + (N-1)/rate`; a zero-span trace is a prerequisite failure.
+  Drain time and generator dispatch delay remain separate observations.
+- **Goodput**: successful, noncancelled requests from those N offered arrivals
+  meeting both SLOs, divided by `N/rate`. Drain the cohort to classify it;
+  do not extend the denominator through drain. Report generator backlog and
+  actual-send coverage; a generator that fails to sustain the requested offered rate cannot establish capacity.
+  Event-window output/s counts only tokens received inside the same interval,
+  with successful-request tokens and cancelled prefixes separate. Cohort/
+  drain-inclusive throughput has its own explicit name and denominator.
 - **C1 effect**: background LoRA tokens contributing to completed optimizer
   updates per second, ModelOS/tuned-Linux ratio at equal offered inference
   work, same SLO and comparable goodput. Report steps/s and checked training
@@ -297,11 +312,16 @@ Metric definitions use identical external gateway `monotonic_ns` timestamps:
   P50/P99, tokens/J and uncertainty. Training step time includes queued work
   through validated optimizer-update completion at the same batch/accumulation
   contract. Report the same-backend OS effect separately from backend gains.
-  Tokens/J uses useful completed tokens divided by measured machine joules in
-  the same window, with gateway energy treated consistently.
+  Tokens/J counts useful tokens received/completed inside the energy window
+  and divides by machine joules in that identical interval, with gateway
+  energy treated consistently. Cohort tokens received after the window need
+  a separate drain-inclusive energy interval; never mix the two boundaries.
 - **Machine cost**: total host plus gateway CPU seconds, physical bytes/KV
   capacity (shared GB10 pages counted once), GPU utilization, joules and
   thermal/power state. Lower application CPU alone is not an OS benefit.
+- **Trace intervals**: for `[a,b)`, include every intersecting CPU/API/GPU
+  event (`start < b` and `end > a`), clip both ends, then compute unions per
+  resource. Selecting events only by their start drops boundary work.
 - **Uncertainty**: all five paired results, paired effect distribution and
   95% bootstrap CI (seed 0, 10000 resamples); no single functional-run speedup.
 - **C2 timing**: K1 uses host time immediately before initiating kexec through
@@ -320,6 +340,12 @@ and token reference must stay intact; every live reference, quarantine and
 arena must be accounted after drain. Preserve injection descriptors/seeds,
 verifier decisions and DMA/completion traces. Ordinary correct generation
 is not this test. No current performance or isolation acceptance is claimed.
+
+The performance audit's A07/A08/A09 handoff preserves these definitions:
+actual-submission TTFT versus scheduled-arrival latency, the explicit half-open
+arrival window versus response drain, and clipped intersecting trace intervals.
+The performance lane owns correction/recalculation of its measured outputs;
+the test lane changes no benchmark implementation or historical result.
 
 ## Result format and failure handling
 

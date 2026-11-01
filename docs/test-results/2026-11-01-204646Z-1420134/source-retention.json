@@ -1,0 +1,10 @@
+{
+  "recorded_utc": "2026-11-01T21:52:47.239549+00:00",
+  "action": "remove_reconstructible_source_checkouts",
+  "paths": [
+    "/workspaces/build/tests/2026-11-01-204646Z-1420134/workspaces/src/linux",
+    "/workspaces/build/tests/2026-11-01-204646Z-1420134/workspaces/src/linux-series",
+    "/workspaces/build/tests/2026-11-01-204646Z-1420134/workspaces/src/linux-serve"
+  ],
+  "reason": "Space for next clean CPU run; all result directories, raw evidence and compiled outputs retained; shared owner trees untouched"
+}

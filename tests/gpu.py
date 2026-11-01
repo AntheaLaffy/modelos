@@ -106,7 +106,7 @@ def reference():
     report['acceptance'] = lane
 
 def l1():
-    env = {**os.environ, 'JOBS': '4', 'L1_QWEN': '1', 'L1_TCP': '0',
+    env = {**os.environ, 'JOBS': '4', 'L1_QWEN': '1', 'L1_TCP': '0', 'L1_LAUNCH': '',
            'L1_GATE': 'qwen', 'L1_UEFI': '1', 'L1_RUN_TAG': run}
     result = repo/'docs/gpu-serve'/('l1-qwen-'+run+'-result.json')
     console = repo/'docs/gpu-serve'/('l1-qwen-'+run+'.log')
