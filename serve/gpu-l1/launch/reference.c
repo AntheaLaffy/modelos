@@ -32,6 +32,7 @@ int main(void) {
  LOAD(cuMemHostAlloc);LOAD(cuMemHostGetDevicePointer_v2);LOAD(cuMemFreeHost);LOAD(cuLaunchKernel);LOAD(cuStreamCreate);LOAD(cuStreamSynchronize);LOAD(cuStreamDestroy_v2);
  LOAD(cuStreamBeginCapture_v2);LOAD(cuStreamEndCapture);LOAD(cuGraphGetNodes);LOAD(cuGraphNodeGetType);LOAD(cuGraphInstantiateWithFlags);LOAD(cuGraphUpload);LOAD(cuGraphLaunch);LOAD(cuGraphExecDestroy);LOAD(cuGraphDestroy);
  LOAD(cuMemAlloc_v2);LOAD(cuMemFree_v2);LOAD(cuMemcpyHtoD_v2);LOAD(cuGraphGetEdges_v2);LOAD(cuGraphKernelNodeGetParams_v2);
+ int device_graph=getenv("L1_REFERENCE_WORKLOAD")&&!strcmp(getenv("L1_REFERENCE_WORKLOAD"),"device");
  int qwen=getenv("L1_REFERENCE_WORKLOAD")&&!strcmp(getenv("L1_REFERENCE_WORKLOAD"),"qwen");
  CUdeviceptr weights=0,state=0,logits=0;
  CUdevice device;CUcontext ctx;CUmodule module;CUfunction kernel[3];CUstream stream;CUgraph graph;CUgraphExec executable;
@@ -63,12 +64,22 @@ int main(void) {
   CUDA_KERNEL_NODE_PARAMS_v2 np={0};CHECK(p_cuGraphKernelNodeGetParams_v2(nodes[i],&np));int function=-1;for(int j=0;j<3;j++)if(np.func==kernel[j])function=j;
   printf("GRAPH_TYPED_NODE index=%zu function=%d grid=%u,%u,%u block=%u,%u,%u shared=%u\n",i,function,np.gridDimX,np.gridDimY,np.gridDimZ,np.blockDimX,np.blockDimY,np.blockDimZ,np.sharedMemBytes);
  }
- point("graph-captured");CHECK(p_cuGraphInstantiateWithFlags(&executable,graph,0));point("graph-instantiated");
+ point("graph-captured");CHECK(p_cuGraphInstantiateWithFlags(&executable,graph,device_graph?CUDA_GRAPH_INSTANTIATE_FLAG_DEVICE_LAUNCH:0));point("graph-instantiated");
  CHECK(p_cuGraphUpload(executable,stream));CHECK(p_cuStreamSynchronize(stream));point("graph-uploaded");
+ CUmodule parent_module=NULL;CUfunction parent=NULL;CUgraph parent_graph=NULL;CUgraphExec parent_exec=NULL;
+ if(device_graph){
+  point("device-parent-before-load");CHECK(p_cuModuleLoad(&parent_module,"/device-graph-linked.cubin"));CHECK(p_cuModuleGetFunction(&parent,parent_module,"device_graph_parent"));point("device-parent-ready");
+  void *parent_args[]={&executable,&gpu};
+  CHECK(p_cuStreamBeginCapture_v2(stream,CU_STREAM_CAPTURE_MODE_THREAD_LOCAL));
+  CHECK(p_cuLaunchKernel(parent,1,1,1,32,1,1,0,stream,parent_args,NULL));
+  CHECK(p_cuStreamEndCapture(stream,&parent_graph));CHECK(p_cuGraphInstantiateWithFlags(&parent_exec,parent_graph,0));CHECK(p_cuGraphUpload(parent_exec,stream));CHECK(p_cuStreamSynchronize(stream));
+  printf("DEVICE_GRAPH_HANDLES child=%p parent=%p\n",(void *)executable,(void *)parent_exec);point("device-launch-environment-ready");
+ }
  if(!qwen)for(unsigned launch=0;launch<3;launch++) {
   volatile uint32_t *q=host;for(unsigned i=0;i<32;i++)q[16+i]=0xdeadbeef;
-  CHECK(p_cuGraphLaunch(executable,stream));char phase[64];snprintf(phase,sizeof(phase),"graph-launch-%u-issued",launch);point(phase);
+  if(device_graph){CHECK(p_cuGraphLaunch(parent_exec,stream));}else CHECK(p_cuGraphLaunch(executable,stream));char phase[64];snprintf(phase,sizeof(phase),"graph-launch-%u-issued",launch);point(phase);
   CHECK(p_cuStreamSynchronize(stream));snprintf(phase,sizeof(phase),"graph-launch-%u-complete",launch);point(phase);
+  if(device_graph&&q[6]!=0){printf("DEVICE_GRAPH_ERROR status=%u\n",q[6]);return 8;}
   for(unsigned i=0;i<32;i++)if(q[16+i]!=6*i+36){printf("GRAPH_BAD launch=%u index=%u got=%u\n",launch,i,q[16+i]);return 5;}
   printf("GRAPH_SMOKE_PASS launch=%u nodes=3 words=32 first=%u last=%u\n",launch,q[16],q[47]);
  }
@@ -78,7 +89,7 @@ int main(void) {
    unsigned result=0;
    for(unsigned position=0;position<l1_cases[c].inputs+l1_cases[c].outputs-1;position++){
     q[2]=position<l1_cases[c].inputs?l1_cases[c].input[position]:result;q[3]=position;q[0]=++serial;
-    CHECK(p_cuGraphLaunch(executable,stream));char phase[64];snprintf(phase,sizeof(phase),"graph-launch-%u-issued",serial);point(phase);
+    if(device_graph){CHECK(p_cuGraphLaunch(parent_exec,stream));}else CHECK(p_cuGraphLaunch(executable,stream));char phase[64];snprintf(phase,sizeof(phase),"graph-launch-%u-issued",serial);point(phase);
     CHECK(p_cuStreamSynchronize(stream));snprintf(phase,sizeof(phase),"graph-launch-%u-complete",serial);point(phase);
     result=q[4];if(position+1>=l1_cases[c].inputs){unsigned index=position+1-l1_cases[c].inputs;
      printf("GRAPH_QWEN_TOKEN case=%u index=%u got=%u expected=%u\n",c,index,result,l1_cases[c].output[index]);if(result!=l1_cases[c].output[index])return 7;matched++;
@@ -88,5 +99,5 @@ int main(void) {
   printf("GRAPH_QWEN_PASS cases=5 tokens=%u steps=%u\n",matched,serial);
  }
  CHECK(p_cuGraphExecDestroy(executable));CHECK(p_cuGraphDestroy(graph));CHECK(p_cuStreamDestroy_v2(stream));
- CHECK(p_cuMemFreeHost(host));CHECK(p_cuCtxDestroy_v2(ctx));point("released");puts("GRAPH_REFERENCE_PASS");return 0;
+ CHECK(p_cuMemFreeHost(host));CHECK(p_cuCtxDestroy_v2(ctx));point("released");if(device_graph)puts("DEVICE_GRAPH_PASS launches=3 status=0 words=96");puts("GRAPH_REFERENCE_PASS");return 0;
 }

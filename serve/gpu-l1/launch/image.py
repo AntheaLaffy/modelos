@@ -69,7 +69,7 @@ def from_manifest(manifest,output):
  nodes=data['nodes'];assert 1<=len(nodes)<=512
  lines=['/* Address-free CUDA graph lowered to typed nodes. */', '#define L1_LAUNCH_IS_QWEN '+str(int('Qwen' in data['kind']))]
  for i,n in enumerate(nodes):
-  assert n['next']==(i+1 if i+1<len(nodes) else -1),'only straight-line dependencies supported'
+  assert n['next']==-1 or i<n['next']<len(nodes),'forward dependencies required'
   assert len(bytes.fromhex(n['qmd_template']))==384
   for field in ('code','constant0'):
    blob=bytes.fromhex(n[field]);assert len(blob)<=(0x100000 if field=='code' else 1024)

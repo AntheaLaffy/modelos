@@ -1,0 +1,96 @@
+{
+  "classification": "temporary full-stack L1 recording reference",
+  "before": {
+    "0000:02:00.0": {
+      "vendor": "0x10de",
+      "driver": "vfio-pci"
+    },
+    "0000:02:00.1": {
+      "vendor": "0x10de",
+      "driver": "vfio-pci"
+    },
+    "0000:00:0d.0": {
+      "vendor": "0x8086",
+      "driver": "vfio-pci"
+    },
+    "0000:00:0d.2": {
+      "vendor": "0x8086",
+      "driver": "vfio-pci"
+    }
+  },
+  "command": [
+    "qemu-system-x86_64",
+    "-machine",
+    "q35,accel=kvm",
+    "-cpu",
+    "host,host-phys-bits=on",
+    "-global",
+    "q35-pcihost.pci-hole64-size=128G",
+    "-smp",
+    "4",
+    "-m",
+    "8192",
+    "-nographic",
+    "-no-reboot",
+    "-monitor",
+    "none",
+    "-net",
+    "none",
+    "-kernel",
+    "/boot/vmlinuz-6.12.113+deb13-amd64",
+    "-initrd",
+    "/workspaces/build/gpu-serve/launch/device-graph/init.cpio.gz",
+    "-append",
+    "console=ttyS0 panic=-1 loglevel=6 l1_reference_workload=device",
+    "-chardev",
+    "file,id=l1,path=/workspaces/traces/l1/20261101-215347/events.bin",
+    "-device",
+    "virtio-serial-pci",
+    "-device",
+    "virtserialport,chardev=l1,name=modelos.l1",
+    "-device",
+    "vfio-pci,host=0000:02:00.0",
+    "-device",
+    "vfio-pci,host=0000:02:00.1",
+    "-device",
+    "vfio-pci,host=0000:00:0d.0",
+    "-device",
+    "vfio-pci,host=0000:00:0d.2",
+    "-virtfs",
+    "local,path=/workspaces,mount_tag=workspace,security_model=none,readonly=on"
+  ],
+  "raw_directory": "/workspaces/traces/l1/20261101-215347",
+  "artifacts": [
+    "796d642be92831d7728def8b3c3baf63336cf37e7103b62113cfac56441a0a4c  /workspaces/build/gpu-serve/launch/launch-reference",
+    "a85de9d523f35c83614c27f19ee5d5e695674c4b772bd2af1a16e1e1d6be6633  /workspaces/build/gpu-serve/launch/device-graph-linked.cubin",
+    "a876ff6de478184f04b7509e724e802fdfaa0392793b2af9174d07ed11a5ed9b  /workspaces/build/gpu-serve/launch/recorder.so",
+    "96890518f35ab87a6de34f30581a98c7a7c8ce383544403439e971b11b1ea73c  /workspaces/build/gpu-serve/launch/device-graph-init.cpio.gz"
+  ],
+  "omit_controls": [],
+  "qemu_exit": 0,
+  "wall_seconds": 8.980484043000615,
+  "after": {
+    "0000:02:00.0": {
+      "vendor": "0x10de",
+      "driver": "vfio-pci"
+    },
+    "0000:02:00.1": {
+      "vendor": "0x10de",
+      "driver": "vfio-pci"
+    },
+    "0000:00:0d.0": {
+      "vendor": "0x8086",
+      "driver": "vfio-pci"
+    },
+    "0000:00:0d.2": {
+      "vendor": "0x8086",
+      "driver": "vfio-pci"
+    }
+  },
+  "needs_host_reboot": false,
+  "expected_marker": "DEVICE_GRAPH_PASS",
+  "persistent_pass": true,
+  "reference_pass": true,
+  "trace_bytes": 62892078,
+  "trace_sha256": "ba68df5017b3a405aeba18b0e2a3a615f1a5fbcdfc92a5bd30f77deb5862158b"
+}

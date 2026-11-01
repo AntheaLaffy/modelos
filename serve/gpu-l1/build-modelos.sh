@@ -41,9 +41,15 @@ if [ -n "${L1_LAUNCH:-}" ]; then
  case "$L1_LAUNCH" in
   smoke|1) graph=graph-smoke;L1_QWEN=0 ;;
   qwen) graph=graph-qwen;L1_QWEN=1 ;;
-  *) echo 'L1_LAUNCH must be smoke or qwen' >&2;exit 2 ;;
+  bench)
+   L1_QWEN=1
+   python3 "$repo/serve/gpu-l1/launch/make-qwen.py" --repo "$repo" --ptxas "$PTXAS"
+   python3 "$repo/serve/gpu-l1/launch/variants.py" "$repo/serve/gpu-l1/launch/graph-qwen.json" /workspaces/build/gpu-serve/launch/launch-qwen.cubin /workspaces/build/gpu-serve/launch/launch-qwen-compiler.json /workspaces/build/gpu-serve/launch/variants.json --smoke "$repo/serve/gpu-l1/launch/graph-smoke.json"
+   graph=/workspaces/build/gpu-serve/launch/variants ;;
+  *) echo 'L1_LAUNCH must be smoke, qwen or bench' >&2;exit 2 ;;
  esac
- python3 "$repo/serve/gpu-l1/launch/image.py" header "$repo/serve/gpu-l1/launch/$graph.json" "$out/init/modelos_l1/l1-launch.h"
+ if [[ "$graph" != /* ]];then graph="$repo/serve/gpu-l1/launch/$graph";fi
+ python3 "$repo/serve/gpu-l1/launch/image.py" header "$graph.json" "$out/init/modelos_l1/l1-launch.h"
 fi
 image_args=()
 if [ "${L1_QWEN:-0}" = 1 ]; then

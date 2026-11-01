@@ -17,6 +17,7 @@
     "weights_phys",
     "model_bytes",
     "state_bytes",
+    "host_bytes",
     "va",
     "virt",
     "group",
@@ -36,7 +37,8 @@
     "gpu_bias": 0,
     "weights_phys": 4294967296,
     "model_bytes": 1192235008,
-    "state_bytes": 67108864
+    "state_bytes": 67108864,
+    "host_bytes": 65536
   },
   "templates": {
     "virtual": "000000000000000000000000000000000000000000000000",
@@ -158,7 +160,11 @@
       "out": "host",
       "template": "system_memory",
       "cls": 62,
-      "size": 65536,
+      "size": {
+        "symbol": "host_bytes",
+        "field": "value",
+        "add": 0
+      },
       "gpu": {
         "symbol": "gpu_bias",
         "field": "value",

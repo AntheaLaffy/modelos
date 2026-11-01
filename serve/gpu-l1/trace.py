@@ -7,7 +7,7 @@ def ref(name,field='value',add=0):return {'symbol':name,'field':field,'add':add}
 def patch(offset,width,value):return {'offset':offset,'width':width,'value':value}
 def make(image,output):
  d=json.loads(Path(image).read_text());origin=d['allocation_calls'];classes=d['resource_classes']
- symbols=['client','device','sub','gpu_bias','weights_phys','model_bytes','state_bytes','va','virt','group','ctx','local','host','error','usermode','doorbell','channel','compute','token','weights','state']
+ symbols=['client','device','sub','gpu_bias','weights_phys','model_bytes','state_bytes','host_bytes','va','virt','group','ctx','local','host','error','usermode','doorbell','channel','compute','token','weights','state']
  ops=[]
  def alloc(name,parent,cls,template,patches=(),source=None):ops.append(dict(op='alloc',out=name,parent=ref(parent),cls=cls,template=template,patches=list(patches),source_call=source))
  alloc('va','device',classes['vaspace'],'vaspace',[patch(4,4,0),patch(8,8,(1<<47)-4096)],origin['vaspace'])
@@ -16,7 +16,7 @@ def make(image,output):
  alloc('ctx','group',classes['ctxshare'],'ctxshare',[patch(0,4,ref('va'))],origin['ctxshare'])
  def memory(name,template,cls,size,gpu,cache,source=None):ops.append(dict(op='memory',out=name,template=template,cls=cls,size=size,gpu=ref('gpu_bias',add=gpu),cache=cache,source_call=source))
  memory('local','local_memory',d['classes']['memory'],0x200000,0x2000000,2,origin['local_memory'])
- memory('host','system_memory',d['classes']['system'],0x10000,0x1000000,0,origin['system_memory'])
+ memory('host','system_memory',d['classes']['system'],ref('host_bytes'),0x1000000,0,origin['system_memory'])
  memory('error','error_memory',d['classes']['error'],0x1000,0x1100000,1,origin['error_memory'])
  alloc('usermode','sub',classes['usermode'],'doorbell',source=origin['usermode'])
  ops.append(dict(op='map_cpu',out='doorbell',object=ref('usermode'),size=0x10000,flags=2))
@@ -30,7 +30,7 @@ def make(image,output):
   if op['out'] in ('weights','state'):op['qwen_only']=1
  plan={'format':'modelos-l1-rm','version':1,'driver':'615.78.08','gpu_class':'SM120','source_raw_sha256':d['raw_sha256'],
        'external_symbols':['client','device','sub'],'symbols':symbols,
-       'defaults':{'gpu_bias':0,'weights_phys':0x100000000,'model_bytes':1192235008,'state_bytes':0x4000000},
+       'defaults':{'gpu_bias':0,'weights_phys':0x100000000,'model_bytes':1192235008,'state_bytes':0x4000000,'host_bytes':0x10000},
        'templates':{'virtual':'00'*24,'empty':'','schedule':d['control_calls']['0xa06c0101']['params'],'work_token':d['control_calls']['0xc36f0108']['params'],'doorbell':d['payloads']['doorbell']},
        'operations':ops,
        'adaptations':['Kernel bootstrap supplies a fresh privileged RM client/device/subdevice.',

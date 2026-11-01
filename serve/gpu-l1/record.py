@@ -20,7 +20,7 @@ parser.add_argument('--name')
 parser.add_argument('--expect',default='L1_PERSISTENT_PASS requests=1 words=32 first=7 last=100')
 parser.add_argument('--timeout',type=int,default=300)
 parser.add_argument('--workspace-readonly',action='store_true')
-parser.add_argument('--workload',choices=['smoke','qwen'],default='smoke')
+parser.add_argument('--workload',choices=['smoke','qwen','device'],default='smoke')
 options=parser.parse_args()
 if options.build:BUILD=options.build
 assert not options.name or all(c.isalnum() or c in '-_' for c in options.name)

@@ -1,0 +1,35 @@
+{
+  "stock_driver_feature": "passed with parent graph launch environment, 3 device child launches/96 checked words",
+  "initial_reference_failure": "cuLaunchKernel of the device-launching parent outside any graph returns CUDA_ERROR_NOT_SUPPORTED (801); not a hardware incompatibility",
+  "modelos_status": "load_rejected",
+  "native_gpu_launch_attempted": false,
+  "native_timing": null,
+  "reason": "unresolved text relocation",
+  "text_relocations": [
+    {
+      "offset": 160,
+      "type": "0x38",
+      "symbol": "device_graph_parent",
+      "undefined": false,
+      "addend": 208
+    },
+    {
+      "offset": 176,
+      "type": "0x39",
+      "symbol": "device_graph_parent",
+      "undefined": false,
+      "addend": 208
+    },
+    {
+      "offset": 192,
+      "type": "0x4b",
+      "symbol": "cudaGraphLaunch",
+      "undefined": true,
+      "addend": 0
+    }
+  ],
+  "missing_contract": "GPU device-builtin resolver for cudaGraphLaunch plus device graph executable/launch-environment ABI upload; no native RM graph API substitutes for this libcuda preparation",
+  "core_strictness": "no manual SASS or PTX patch applied; loader rejects unresolved text relocations",
+  "official_requirement": "Device graphs must be launched from another graph when launched from the device.",
+  "source": "https://docs.nvidia.com/cuda/cuda-programming-guide/04-special-topics/cuda-graphs.html#device-launch"
+}
