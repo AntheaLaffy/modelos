@@ -1,83 +1,83 @@
 # Engineering audit
 
-Audit date: **2026-11-01 (America/Los_Angeles)**. Owner: local Codex audit lane.
-Governing direction: operator quote 43, [design](../design.md) sections 0–16,
-[test plan](../test-plan.md), and [contribution rules](../../CONTRIBUTING.md).
+Updated **2026-11-01 (America/Los_Angeles)** by the local Codex audit lane.
+Governing direction: quote 43, [design](../design.md), [test plan](../test-plan.md)
+and [contribution rules](../../CONTRIBUTING.md).
 
-The independently rebuilt CPU service remains **FAIL**: numerical/runtime checks
-pass, but its ELF retains four forbidden user-entry/user-MM symbols. The clean
-trim CPU image and the offline L1 Qwen image build successfully. No GPU was used
-by this audit. C1/C2 and production GPU serving remain unqualified; C3 is deferred.
+**The public CPU service now passes an independent clean build and complete
+integration check, including the formerly failing ELF audit.** A01/A02 are
+closed by serving project `4000209` / public Linux `ed56973`; A04 was already
+closed by its owner. Current findings: **0 high, 10 medium, 1 low open**.
+L1 and L2 offline builds pass; later four-stream GPU lane evidence was independently checked read-only. No GPU was used by the audit. C1, full C2,
+production GPU serving, native GB10 and quote-45 launch comparisons remain
+unqualified; C3 is deferred.
 
 ## Audits and evidence
 
-- [Design and implementation](2026-11-01-design-conformance.md): source-level
-  conformance matrix, error paths, destination gaps and owner instructions.
-- [Clean build reproduction](2026-11-01-reproducibility.md): exact revisions,
-  clean workspace views, elapsed times, results and prerequisite failures.
-- [Reports, links and repository hygiene](2026-11-01-documentation.md): checked
-  numerics, JSON/log hashes, commit existence, links, status drift and duplicates.
-- [Bounded machine-readable evidence](evidence/2026-11-01-checks.json),
-  [fresh CPU run](evidence/2026-11-01-cpu-run.json),
-  [fresh serving ELF audit](evidence/2026-11-01-serve-entry.json),
-  [fresh runtime result](evidence/2026-11-01-runtime.json), and
-  [build outcomes](evidence/2026-11-01-builds.tsv).
+- **[Current follow-up](2026-11-01-follow-up.md)** — snapshot `41ae219`,
+  independently checked serving migration `4000209`, and report/source review
+  through `97a107e`, plus L1 refresh `3ac20e8`; source conformance, clean reproduction, K1/K2, L2 and handoffs.
+- **[Follow-up evidence](evidence/2026-11-01-follow-up.json)** — source pins,
+  independent run/log hashes, build timings, current/old verdicts, link and
+  inventory failures, raw GPU-lane artifact checks and finding state.
+- [Original design audit](2026-11-01-design-conformance.md),
+  [original reproduction audit](2026-11-01-reproducibility.md), and
+  [original documentation audit](2026-11-01-documentation.md) — historical
+  baseline and its later refresh. Their old CPU FAIL remains true for that run.
+- [Original checks](evidence/2026-11-01-checks.json),
+  [original run](evidence/2026-11-01-cpu-run.json),
+  [original ELF failure](evidence/2026-11-01-serve-entry.json),
+  [original runtime](evidence/2026-11-01-runtime.json),
+  [original build results](evidence/2026-11-01-builds.tsv).
 
-The reproducible baseline is project `8f15de15f2d6466264242fb7372368e9fc254cb5`.
-Later changes through `9981f57` were inspected separately, including `755785f`,
-`6806168`, `7e71dd5` and the quote-45 design update `335169e`. Findings
-against uncommitted perf files explicitly name their SHA256; they are not
-attributed to the committed baseline. Reports retain their snapshot boundaries.
+The new independent integration run is `2026-11-01-200507Z-1230241`: all 320
+reference tokens, concurrent streams, cancel prefix, 115/115 domain balance,
+zero live resources, CPL0/mm-none, clean ELF and QMP exit pass. The full `all`
+run at `41ae219` remains FAIL on the historical serving recipe. No fabricated
+single passing `all` run is inferred by combining snapshots.
 
 ## Current findings
 
-Severity measures impact on the design/artifact contract, not an observed exploit.
-The baseline found **2 high, 9 medium and 1 low** issues. **A04 was closed by
-the owning lane's later source change**; **2 high, 8 medium and 1 low remain
-open**, with A10 partially resolved. Open target milestones are
-listed separately from defects in the existing implementation.
-
-| ID | Severity | Owner and paths | Required result / current state |
+| ID | Severity / state | Owner and paths | Required outcome |
 | --- | --- | --- | --- |
-| A01 | High | serve; `serve/build.sh`, `serve/client.py`, `kernel/patches/serve-*`, `docs/minimal-serve/` | Remove the four retained user-entry/user-MM roots; use the common ELF audit before claiming complete acceptance. Fresh runtime PASS does not close this. |
-| A02 | High | serve; `serve/build.sh:10-13`, CPU reproduction guide | Make the documented clean public-source bootstrap obtain its required upstream revision/tag without an undocumented prepopulated local ref. Clean direct build exits 128. |
-| A03 | Medium | serve/L1; public Linux `init/modelos_l1/replay.c:115-119`, `serve/gpu-l1/image.py` | Validate the complete selected image/layout/platform contract before resource acquisition; current header check covers only magic/byte count. |
-| A04 | Medium, closed | serve/L1; public Linux `init/modelos_l1/replay.c:115-124` at the baseline | Later `bb3f4e4:replay.c:183-196` performs resource allocation before memremap; this specific early-return mapping leak is removed. |
-| A05 | Medium | serve/L1; public Linux `init/modelos_l1/probe.c:61-64` | Retain ownership when recursive RM free fails; do not release adapter/stack as if free succeeded. |
-| A06 | Medium | serve; `serve/serve_core.c:74-87,285-307,416-429` | Bound incomplete-frame/idle connection lifetime so 16 open connections cannot indefinitely consume all control slots. |
-| A07 | Medium | perf; uncommitted `serve/perf/bench.py:97-99,129-135` | Report TTFT from actual submission; retain arrival/dispatch delay as a distinct metric. |
-| A08 | Medium | perf; uncommitted `serve/perf/bench.py:193-198,216-228` | Use the declared offered-arrival window for open-loop goodput; report drain-inclusive throughput separately. |
-| A09 | Medium | perf; uncommitted `serve/perf/trace.py:24-43` | Clip overlapping CPU/CUDA intervals to the declared GPU span and include intervals crossing its start. |
-| A10 | Medium, partial | Claude; `docs/design.md` | Repo/kexec current-status repairs landed in `ee3e2d3`, `6806168`, `9981f57`. Protected design still needs static CPU FAIL, consolidated tests, the passing receiver, resolved D1 and deferred isolation reconciled. |
-| A11 | Medium | repo + Claude; protected design links, proposal links, reference navigation | Resolve/document five inaccessible external links for artifact readers; distinguish private 404, publisher 403 and TLS failure. No nonexistent commit was established. |
-| A12 | Low | serve/L1 + trim + test + repo; generated candidate, dense measurements and duplicate logs | Apply the existing owner migration plan when updating producers; retain provenance. No other lane's artifacts were deleted. |
+| A01 | High, **closed** | serve; `serve/build.sh`, `serve/client.py`, public `init/modelos_serve/` | New public serving source removes the four user-entry/MM roots; independent static and runtime integration pass. |
+| A02 | High, **closed** | serve; `serve/build.sh:11-20`, `serve/sources.env` | Clean provisioning uses the exact public pin without an incidental upstream tag or historical patch extraction; direct build passes. |
+| A03 | Medium | serve/L1; public `ed56973:init/modelos_l1/replay.c:202-207`, image producer | Validate the complete selected image/layout/platform contract before resource admission; the trusted fixture still checks only magic/byte count here. |
+| A04 | Medium, **closed** | serve/L1; public `replay.c` | Resource bindings precede the CPU source mapping; the old allocation-return mapping leak is gone. |
+| A05 | Medium | serve/L1; public `ed56973:init/modelos_l1/probe.c:85-89` | Retain resource/adapter ownership if recursive RM free fails instead of releasing it as if free succeeded. |
+| A06 | Medium | serve; `serve/serve_core.c:74-87,285-307,416-429` | Bound incomplete-frame/idle connection lifetime and release control slots without violating admitted work's drain/accounting. |
+| A07 | Medium | perf WIP; `serve/perf/bench.py:98-136` | Measure submission TTFT from actual submission; retain scheduled-arrival latency/dispatch delay separately. |
+| A08 | Medium | perf WIP; `serve/perf/bench.py:203-208,227-239` | Use the declared offered-arrival window for open-loop SLO goodput; report drain-inclusive throughput separately. |
+| A09 | Medium | perf WIP; `serve/perf/trace.py:24-43` | Include intersecting CPU/API intervals and clip them to the declared measurement span before union accounting. |
+| A10 | Medium, partial | Claude; protected `docs/design.md` | Reconcile current test/KHO/K1 evidence, the resolved D1 clarification and deferred isolation. CPU functional completion now has independent support; preserve old failed snapshots. |
+| A11 | Medium | kexec + repo + Claude; `docs/gpu-serve/kexec.md`, caller links | Restore six legacy Kexec fragment IDs or coordinate all 21 broken callers; separately resolve/document five external access failures. Protected edits stay Claude-only. |
+| A12 | Low | serve/L1 + trim + test + repo; evidence/navigation/legacy patch paths | Maintain indexes and apply owner migration plans; distinguish historical serve patches from the new active public-source builder. Preserve artifact provenance. |
+| A13 | Medium, new | l2; `serve/gpu-l2/results/continuation.json:180,281,382` and capsule production | Distinguish exact `.data` = 649728 from `.data` + `.data..percpu` = 748704; agree on labels with the report. Binary hashes/text/rodata savings already agree. |
+| A14 | Medium, new | test/repo/serve; `docs/test-results/README.md:39-46`, `docs/minimal-serve/evidence-index.md:21` | Refresh nine current alias size/hash rows or point them at the immutable content their digest describes. |
 
-Detailed evidence and one outcome instruction per finding are in the linked audits.
-A03–A06 were source-reviewed failure/validation gaps, not GPU fault experiments.
-The later generalized L1 source and its two historical result sets were also
-checked: both 320-token arrays and console/manifest hashes agree. This closes
-A04 and broadens the resource-replay evidence; it does not establish arbitrary
-CUDA replay, graph/hybrid execution or production serving.
+The first six findings' source/validation context remains in the original
+audit; current source line shifts and all closure evidence are in the follow-up.
+The repeated scan through `97a107e` found 21 missing anchors and nine stale
+digest rows; documentation is **not all green** despite the CPU code closure.
 
-## Destination gaps and owners
+## Destination gaps and verified progress
 
-| Owner | Still required by the design | Present evidence boundary |
-| --- | --- | --- |
-| serve / perf | Rust object core, mature compiled backend, complete Image/Instance/Request/Job/Task lifetimes; same-backend Linux control, real LoRA, and quote-45 graph/persistent/hybrid plus standard GPU techniques | C CPU domains and custom sequential L1 kernel are working partial implementations. No C1 or 1.3x result; graph/hybrid execution is not yet qualified. |
-| l2 | A symbolized RM-free replayer with real GPU-written output, then separately kernel-only integration | Seven checked stock-driver captures; missing launch inputs; RM removal zero. |
-| kexec / trim | Retained model/code/KV/request manifest, reconstructed execution and checked first token; live-context adoption separately | New ModelOS warm RAM continuity closes the old receiver-link prerequisite only. C2 model recovery is not demonstrated. |
-| serve / Claude | Native arm64 GB10 port and a measured shared-physical-memory contract; separate RTX host/VRAM accounting | Current accepted paths are x86/RTX; no GB10 acceptance or deduplicated memory-capacity claim. |
+| Owner | Present boundary / remaining design work |
+| --- | --- |
+| serve / perf | C CPU domains pass; complete Rust Image/Instance/Request/Job/Task semantics, mature optimized backend, real LoRA and same-backend/strong-engine performance qualification remain. Graph/persistent/hybrid and standard GPU features are required but unqualified. |
+| l2 | Named capture omissions are closed; native diagnostic reductions and a split host/GSP compute allocation execute correctly. The CPU context constructor, bootstrap and transport remain. The hybrid is not an RM-free backend or a CUDA Graph result. |
+| kexec / trim | Public K1 retains weights/cubin and checks first token 59039 in 30.428 s; public K2 fails at the live-WPR2 guard before adoption. Request/KV/optimizer continuity, full C2 and the 5-s handoff target remain unmet. |
+| serve / Claude | Native GB10/arm64 implementation and measured unique-physical-page accounting remain unqualified. RTX host/VRAM evidence is not a GB10 memory contract. |
 
 ## Fixes and delivery
 
-This audit adds its index, evidence-backed status, three dated audits and bounded
-evidence. It changes no protected design/operator files or other lane's product
-code. Existing dirty work, guests, source trees and PVCs were preserved. No safe
-unowned broken local link or stray compiled binary was found to delete.
+This lane corrected its own stale CPU/L2/C2 status, added the follow-up and
+bounded verification evidence, and recorded owner fixes without taking credit
+for their implementation. No protected file, another lane's product code,
+active source tree, guest, GPU assignment or PVC was changed.
 
-Owner messages are queued in the existing controller's `logs/` and Workspace
-`/workspaces/logs/` as `audit-handoff-20261101-<owner>.md` for `serve`, `perf`,
-`trim`, `l2`, `kexec`, `repo` and `claude`. The committed index is also the durable
-repository handoff. **Consumption/acknowledgement is unverified**: this session
-has no live thread-message transport. No active lane was interrupted or resumed
-concurrently, and no replacement agent was started.
+Precise messages are queued in the controller's `logs/` and owning Workspace
+`/workspaces/logs/` as `audit-handoff-20261101-<owner>.md`; `serve`, `perf`,
+`trim`, `l2`, `kexec`, `test`, `repo` and `claude` have named instructions and
+paths. File delivery/readback is checked; **agent consumption is unverified**.
+No active lane was interrupted, resumed concurrently or replaced.

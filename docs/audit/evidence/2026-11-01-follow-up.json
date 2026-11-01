@@ -1,0 +1,1192 @@
+{
+  "audit_date": "2026-11-01",
+  "timezone": "America/Los_Angeles",
+  "initial_project_commit": "41ae219bd093a982ff0bacd4314c131a6e828343",
+  "serving_project_commit": "4000209fbbc7f7a1b86f8de4b89d3ab8cd051664",
+  "report_refresh_commit": "97a107e",
+  "raw_root": "/workspaces/build/audit/20261101-follow-up",
+  "limits": {
+    "gpu_used": false,
+    "other_agents_used": false,
+    "build_jobs": 4,
+    "guest_mib": [
+      1024,
+      4096
+    ]
+  },
+  "builds": [
+    {
+      "component": "kernel",
+      "exit_code": 0,
+      "wall_seconds": 81
+    },
+    {
+      "component": "serve",
+      "exit_code": 128,
+      "wall_seconds": 0
+    },
+    {
+      "component": "l1",
+      "exit_code": 0,
+      "wall_seconds": 165
+    },
+    {
+      "component": "serve-current",
+      "exit_code": 0,
+      "wall_seconds": 146
+    },
+    {
+      "component": "tests",
+      "exit_code": 1,
+      "wall_seconds": 591
+    },
+    {
+      "component": "l1-current",
+      "exit_code": 0,
+      "wall_seconds": 116
+    },
+    {
+      "component": "integration-current",
+      "exit_code": 0,
+      "wall_seconds": 326
+    },
+    {
+      "component": "l2-native-nonames",
+      "exit_code": 0,
+      "wall_seconds": 206
+    },
+    {
+      "component": "l1-four-streams",
+      "exit_code": 0,
+      "wall_seconds": 103
+    }
+  ],
+  "cpu": {
+    "baseline": {
+      "run": "2026-11-01-195712Z-1105683",
+      "project_commit": "41ae219bd093a982ff0bacd4314c131a6e828343",
+      "overall": "fail",
+      "suites": [
+        {
+          "suite": "unit",
+          "status": "pass",
+          "seconds": 81.66752982139587
+        },
+        {
+          "suite": "kernel",
+          "status": "pass",
+          "seconds": 249.13387036323547
+        },
+        {
+          "suite": "integration",
+          "status": "fail",
+          "seconds": 244.48653388023376
+        }
+      ],
+      "run_path": "/workspaces/build/audit/20261101-follow-up/test/repository/docs/test-results/2026-11-01-195712Z-1105683",
+      "run_sha256": "7d7a2953a2db8523f89b9ee15abf7974bb652a5facf0d4f303c65cb25d501297",
+      "runtime_sha256": "548a1f7ff28a0554a35388faf1070a305e5d166950286baf69531bfea2db21da",
+      "reference_sha256": "e93a31479f2a938223c9d57b804ad9b9e9e77700b5014ae23cb739d2597b9d2f",
+      "actual_serving_source": "2ff600d29ee478d0a8d46ef8a58afb5e038fe692",
+      "runtime_pass": true,
+      "all_320_tokens_equal": true,
+      "concurrent_four_equal": true,
+      "cancel_exact_prefix": true,
+      "final": {
+        "active": 0,
+        "live": 0,
+        "arena_bytes": 0,
+        "admitted": 115,
+        "released": 115,
+        "peak_active": 5,
+        "userspace_tasks": 0,
+        "worker_steps": [
+          380,
+          210,
+          297,
+          476
+        ]
+      },
+      "static_status": "fail",
+      "entry_audit": {
+        "file": "/workspaces/build/serve/kernel/vmlinux",
+        "default_user_gdt": {
+          "4": "0x0",
+          "5": "0x0",
+          "6": "0x0"
+        },
+        "remaining_user_entry_symbols": [
+          "do_mmap",
+          "handle_mm_fault",
+          "start_thread",
+          "user_mode_thread"
+        ],
+        "cpu_syscall_return_instructions": [],
+        "kernel_iret_instructions": 6,
+        "definition": "Static final-ELF check, not a runtime transition counter or hardware proof. Kernel IRET remains for IRQ/NMI return."
+      },
+      "entry_audit_log_sha256": "90edad0cc6e6c3a9c1821a62d84f4c74feaaebd3708e2e7dae682aa3151e25ed"
+    },
+    "updated": {
+      "run": "2026-11-01-200507Z-1230241",
+      "project_commit": "4000209fbbc7f7a1b86f8de4b89d3ab8cd051664",
+      "overall": "pass",
+      "suites": [
+        {
+          "suite": "unit",
+          "status": "pass",
+          "seconds": 94.65551972389221
+        },
+        {
+          "suite": "integration",
+          "status": "pass",
+          "seconds": 216.61925601959229
+        }
+      ],
+      "run_path": "/workspaces/build/audit/20261101-follow-up/integration/repository/docs/test-results/2026-11-01-200507Z-1230241",
+      "run_sha256": "b3d0f3c5b3be51597f9b144dd44eecf6582b221b58adbbd3289cad418f91607c",
+      "runtime_sha256": "0e54cf2aabd32c5ae725f13022c281982c73313e6e950a6bc089e8ef5febc4b4",
+      "reference_sha256": "fe7e3dcdc8478b613831f22f0f1519bff3362812519b6b5541776333fe59ac90",
+      "actual_serving_source": "ed56973fd7f055a0f448cb04820f7dd013221893",
+      "runtime_pass": true,
+      "all_320_tokens_equal": true,
+      "concurrent_four_equal": true,
+      "cancel_exact_prefix": true,
+      "final": {
+        "active": 0,
+        "live": 0,
+        "arena_bytes": 0,
+        "admitted": 115,
+        "released": 115,
+        "peak_active": 5,
+        "userspace_tasks": 0,
+        "worker_steps": [
+          383,
+          208,
+          386,
+          386
+        ]
+      },
+      "static_status": "pass",
+      "entry_audit": {
+        "file": "/workspaces/build/serve/kernel/vmlinux",
+        "default_user_gdt": {
+          "4": "0x0",
+          "5": "0x0",
+          "6": "0x0"
+        },
+        "remaining_user_entry_symbols": [],
+        "cpu_syscall_return_instructions": [],
+        "kernel_iret_instructions": 6,
+        "definition": "Static final-ELF check, not a runtime transition counter or hardware proof. Kernel IRET remains for IRQ/NMI return."
+      },
+      "bzImage_bytes": 1070080,
+      "image_sha256": "f2a8ccc3f7d7c2d908921c3ebf39e7a1f301374992ea7c9bb4618a3f87cc2d0e",
+      "config_sha256": "08c24ae0d8f7ca681415bc716c13d43c7671626400065e0ff3f64ab0931bb232",
+      "vmlinux_bytes": 11272928,
+      "vmlinux_sha256": "4c329395c6862c00906511315c99bfba59b71d5e051db5d1f99844c25fdcab95"
+    }
+  },
+  "source_pins": {
+    "canonical_linux": "d2d392a2e8caff8ce42baa29c460f75d9aba5ed4",
+    "canonical_source_only_tree": "c804a0db94feeb4261eccdf07d8fdd079fc6136d",
+    "l1_and_k1_driver": "3751c47901dccc668830e38f8970c06788a4e314",
+    "k1_linux": "1761a80dcc7c9bbe21c6e4cb64bee241fb98ad95",
+    "k1_producer_driver_patch": "84953c21eafc8daa24fa341caa9627a98789aaaf",
+    "l2_native_linux": "6a108415b0178979ecf77b337cbe02581a78d65b",
+    "l2_nonames_driver": "d8dca5d0dd0924b260074885e98d3fc1f242fc4b",
+    "latest_four_stream_l1_linux": "0c80538f2869d76cd7ad5cb4fc50cc244fbb962b",
+    "serving_and_first_updated_l1_linux": "ed56973fd7f055a0f448cb04820f7dd013221893"
+  },
+  "source_publication": {
+    "k1_linux_and_producer_patch_exact_public_fetch": "pass",
+    "serving_public_source_exact_pin_builder": "pass"
+  },
+  "documentation_baseline_41ae": {
+    "local_links_checked": 863,
+    "broken_local_links": [
+      {
+        "file": "docs/proposals/design-draft.md",
+        "line": 746,
+        "target": "../gpu-serve/l2.md#remaining-acceptance-and-rm-removal",
+        "status": "missing_anchor"
+      },
+      {
+        "file": "docs/proposals/review-notes.md",
+        "line": 42,
+        "target": "../gpu-serve/l2.md#remaining-acceptance-and-rm-removal",
+        "status": "missing_anchor"
+      }
+    ],
+    "artifact_rows_checked": 228,
+    "stale_rows": [
+      {
+        "file": "docs/test-results/README.md",
+        "line": 39,
+        "target": "2026-11-01-all.json",
+        "size_match": false,
+        "sha256_match": false
+      },
+      {
+        "file": "docs/test-results/README.md",
+        "line": 40,
+        "target": "2026-11-01-cpu-summary.json",
+        "size_match": false,
+        "sha256_match": false
+      },
+      {
+        "file": "docs/test-results/README.md",
+        "line": 41,
+        "target": "2026-11-01-gpu-status.json",
+        "size_match": false,
+        "sha256_match": false
+      },
+      {
+        "file": "docs/test-results/README.md",
+        "line": 42,
+        "target": "2026-11-01-integration.json",
+        "size_match": false,
+        "sha256_match": false
+      },
+      {
+        "file": "docs/test-results/README.md",
+        "line": 43,
+        "target": "2026-11-01-isolation.json",
+        "size_match": false,
+        "sha256_match": false
+      },
+      {
+        "file": "docs/test-results/README.md",
+        "line": 44,
+        "target": "2026-11-01-kernel.json",
+        "size_match": false,
+        "sha256_match": false
+      },
+      {
+        "file": "docs/test-results/README.md",
+        "line": 45,
+        "target": "2026-11-01-performance.json",
+        "size_match": false,
+        "sha256_match": false
+      },
+      {
+        "file": "docs/test-results/README.md",
+        "line": 46,
+        "target": "2026-11-01-unit.json",
+        "size_match": false,
+        "sha256_match": false
+      }
+    ]
+  },
+  "documentation_97a": {
+    "local_links_checked": 948,
+    "broken_local_links": [
+      {
+        "file": "README.md",
+        "line": 40,
+        "target": "docs/gpu-serve/kexec.md#results",
+        "status": "missing_anchor"
+      },
+      {
+        "file": "docs/design.md",
+        "line": 537,
+        "target": "gpu-serve/kexec.md#versions-and-mechanism",
+        "status": "missing_anchor"
+      },
+      {
+        "file": "docs/design.md",
+        "line": 706,
+        "target": "gpu-serve/kexec.md#results",
+        "status": "missing_anchor"
+      },
+      {
+        "file": "docs/design.md",
+        "line": 707,
+        "target": "gpu-serve/kexec.md#required-trim-lane-integration-before-k1k2",
+        "status": "missing_anchor"
+      },
+      {
+        "file": "docs/proposals/decisions-review.md",
+        "line": 72,
+        "target": "../gpu-serve/kexec.md#2026-11-01-receiver-link-and-stock-to-modelos-ram-acceptance",
+        "status": "missing_anchor"
+      },
+      {
+        "file": "docs/proposals/decisions-review.md",
+        "line": 77,
+        "target": "../gpu-serve/kexec.md#2026-11-01-k1-gpu-bring-up-and-checked-first-token",
+        "status": "missing_anchor"
+      },
+      {
+        "file": "docs/proposals/decisions-review.md",
+        "line": 84,
+        "target": "../gpu-serve/kexec.md#2026-11-01-k2-precise-negative-result",
+        "status": "missing_anchor"
+      },
+      {
+        "file": "docs/proposals/design-draft.md",
+        "line": 493,
+        "target": "../gpu-serve/kexec.md#2026-11-01-k1-gpu-bring-up-and-checked-first-token",
+        "status": "missing_anchor"
+      },
+      {
+        "file": "docs/proposals/design-draft.md",
+        "line": 494,
+        "target": "../gpu-serve/kexec.md#2026-11-01-k2-precise-negative-result",
+        "status": "missing_anchor"
+      },
+      {
+        "file": "docs/proposals/design-draft.md",
+        "line": 588,
+        "target": "../gpu-serve/kexec.md#versions-and-mechanism",
+        "status": "missing_anchor"
+      },
+      {
+        "file": "docs/proposals/design-draft.md",
+        "line": 603,
+        "target": "../gpu-serve/kexec.md#2026-11-01-receiver-link-and-stock-to-modelos-ram-acceptance",
+        "status": "missing_anchor"
+      },
+      {
+        "file": "docs/proposals/design-draft.md",
+        "line": 607,
+        "target": "../gpu-serve/kexec.md#2026-11-01-k1-gpu-bring-up-and-checked-first-token",
+        "status": "missing_anchor"
+      },
+      {
+        "file": "docs/proposals/design-draft.md",
+        "line": 610,
+        "target": "../gpu-serve/kexec.md#2026-11-01-k2-precise-negative-result",
+        "status": "missing_anchor"
+      },
+      {
+        "file": "docs/proposals/design-draft.md",
+        "line": 788,
+        "target": "../gpu-serve/kexec.md#2026-11-01-k1-gpu-bring-up-and-checked-first-token",
+        "status": "missing_anchor"
+      },
+      {
+        "file": "docs/proposals/design-draft.md",
+        "line": 788,
+        "target": "../gpu-serve/kexec.md#2026-11-01-k2-precise-negative-result",
+        "status": "missing_anchor"
+      },
+      {
+        "file": "docs/proposals/paper-outline.md",
+        "line": 53,
+        "target": "../gpu-serve/kexec.md#2026-11-01-k1-gpu-bring-up-and-checked-first-token",
+        "status": "missing_anchor"
+      },
+      {
+        "file": "docs/proposals/paper-outline.md",
+        "line": 203,
+        "target": "../gpu-serve/kexec.md#2026-11-01-k1-gpu-bring-up-and-checked-first-token",
+        "status": "missing_anchor"
+      },
+      {
+        "file": "docs/proposals/review-notes.md",
+        "line": 53,
+        "target": "../gpu-serve/kexec.md#2026-11-01-k1-gpu-bring-up-and-checked-first-token",
+        "status": "missing_anchor"
+      },
+      {
+        "file": "docs/proposals/review-notes.md",
+        "line": 53,
+        "target": "../gpu-serve/kexec.md#2026-11-01-k2-precise-negative-result",
+        "status": "missing_anchor"
+      },
+      {
+        "file": "docs/proposals/review-notes.md",
+        "line": 146,
+        "target": "../gpu-serve/kexec.md#2026-11-01-k1-gpu-bring-up-and-checked-first-token",
+        "status": "missing_anchor"
+      },
+      {
+        "file": "docs/proposals/review-notes.md",
+        "line": 161,
+        "target": "../gpu-serve/kexec.md#2026-11-01-receiver-link-and-stock-to-modelos-ram-acceptance",
+        "status": "missing_anchor"
+      }
+    ],
+    "artifact_rows_checked": 228,
+    "stale_rows": [
+      {
+        "file": "docs/minimal-serve/evidence-index.md",
+        "line": 21,
+        "target": "results.json",
+        "size_match": false,
+        "sha256_match": false,
+        "expected_bytes": 12118,
+        "expected_sha256": "fd2da9ad695d072333a581b48f00c41191199cee072fb3d22e989ad1fd0be551",
+        "actual_bytes": 11308,
+        "actual_sha256": "709ae58571ca1c85283d0214a33c0a4a26930d4731b79c5332efcb19f9b7772b"
+      },
+      {
+        "file": "docs/test-results/README.md",
+        "line": 39,
+        "target": "2026-11-01-all.json",
+        "size_match": false,
+        "sha256_match": false,
+        "expected_bytes": 6623,
+        "expected_sha256": "2f817c8861b93793abfcc3dabf36848189832c41d2565af08a3379c05e96fb81",
+        "actual_bytes": 5842,
+        "actual_sha256": "2dcc134c6de4c3c5cd2995fcd67a36ad39b9cc299a82aba3596a682145798364"
+      },
+      {
+        "file": "docs/test-results/README.md",
+        "line": 40,
+        "target": "2026-11-01-cpu-summary.json",
+        "size_match": false,
+        "sha256_match": false,
+        "expected_bytes": 6414,
+        "expected_sha256": "b0a135861b3a8ad9655a562b308c5323dbb79fd8a27dffef312e26c3dc13ed64",
+        "actual_bytes": 6077,
+        "actual_sha256": "3859c1f12f6703fab281f920320f007f221a6a82ef489990d1c5129fd390da6d"
+      },
+      {
+        "file": "docs/test-results/README.md",
+        "line": 41,
+        "target": "2026-11-01-gpu-status.json",
+        "size_match": false,
+        "sha256_match": false,
+        "expected_bytes": 1082,
+        "expected_sha256": "0e9e2407fceeb58e0cf04d17e1a24030e47c2f8af99158864ed8e46a9b2a9310",
+        "actual_bytes": 2494,
+        "actual_sha256": "3fb62fdb0d607b4ee82ddb03b1958aa4fc3da45afc4e62a0b97da86efd6906c3"
+      },
+      {
+        "file": "docs/test-results/README.md",
+        "line": 42,
+        "target": "2026-11-01-integration.json",
+        "size_match": false,
+        "sha256_match": false,
+        "expected_bytes": 1220,
+        "expected_sha256": "0d461badee794c341d4699a5682e90b55cb95a0332e8c34a892d8f5d1be171c8",
+        "actual_bytes": 1222,
+        "actual_sha256": "2cc8ce18d35490eb5fb6c09e4099a8f355016a0b4f7fbdaa30167281752d1408"
+      },
+      {
+        "file": "docs/test-results/README.md",
+        "line": 43,
+        "target": "2026-11-01-isolation.json",
+        "size_match": false,
+        "sha256_match": false,
+        "expected_bytes": 1754,
+        "expected_sha256": "8d7e7fe0da82f8b2557313be3a036c89ad6108b7ad97e570c16045305b72671a",
+        "actual_bytes": 1857,
+        "actual_sha256": "a42b11755f9ecf50a2e1d3a6e1e468ecf197ccdd12f5900b43f97dfddc998918"
+      },
+      {
+        "file": "docs/test-results/README.md",
+        "line": 44,
+        "target": "2026-11-01-kernel.json",
+        "size_match": false,
+        "sha256_match": false,
+        "expected_bytes": 2849,
+        "expected_sha256": "5175d83ffbcbbc8d2b566be45db6a1bd51d9a73262ddd043149a862d6db3ce0b",
+        "actual_bytes": 2851,
+        "actual_sha256": "bde6e6abb5409c8be2b491d4a480ddcdfaef8204f292d435abe9ad6bd86e76c3"
+      },
+      {
+        "file": "docs/test-results/README.md",
+        "line": 45,
+        "target": "2026-11-01-performance.json",
+        "size_match": false,
+        "sha256_match": false,
+        "expected_bytes": 5533,
+        "expected_sha256": "b933639cf67b6b0705a5d96d8e725bf8e59ba134b56e23528208a9186defb4f6",
+        "actual_bytes": 7248,
+        "actual_sha256": "2f15f869fce2988c31cce10f23fa7c552cf5a454b1368d5f3561611da7742b12"
+      },
+      {
+        "file": "docs/test-results/README.md",
+        "line": 46,
+        "target": "2026-11-01-unit.json",
+        "size_match": false,
+        "sha256_match": false,
+        "expected_bytes": 514,
+        "expected_sha256": "0983fd05e15374c390ca2f60efe14736e67d1fb3d7797f9ac432bea1d7cbdccc",
+        "actual_bytes": 516,
+        "actual_sha256": "dc185a4059ea4d62f6c6bfc4a841be6f510b2ead536330856f4830ba04c59027"
+      }
+    ],
+    "external_urls_checked": 233,
+    "http_200": 228,
+    "inaccessible": [
+      {
+        "url": "https://doi.org/10.1145/3102980.3102992",
+        "references": [
+          [
+            "docs/references/chatgpt-2026-10-30-unified-memory-inference.md",
+            833
+          ]
+        ],
+        "status": "inaccessible",
+        "error": "HTTP Error 403: Forbidden",
+        "seconds": 0.84
+      },
+      {
+        "url": "https://github.com/agent-sight/server-manage/blob/main/docs/configuration-decisions/2026-10-31-vfio-dev-template-g485.md",
+        "references": [
+          [
+            "docs/design.md",
+            456
+          ],
+          [
+            "docs/design.md",
+            703
+          ],
+          [
+            "docs/proposals/design-draft.md",
+            506
+          ],
+          [
+            "docs/proposals/design-draft.md",
+            780
+          ]
+        ],
+        "status": "inaccessible",
+        "error": "HTTP Error 404: Not Found",
+        "seconds": 0.308
+      },
+      {
+        "url": "https://github.com/yunwei37/modelos/commit/2dbef84920d2aad71fc19911a6fc29d07ec5fbd2",
+        "references": [
+          [
+            "docs/proposals/review-notes.md",
+            12
+          ]
+        ],
+        "status": "inaccessible",
+        "error": "HTTP Error 404: Not Found",
+        "seconds": 0.246
+      },
+      {
+        "url": "https://github.com/yunwei37/modelos/tree/41ae219bd093a982ff0bacd4314c131a6e828343",
+        "references": [
+          [
+            "docs/proposals/decisions-review.md",
+            5
+          ],
+          [
+            "docs/proposals/design-draft.md",
+            17
+          ],
+          [
+            "docs/proposals/paper-outline.md",
+            7
+          ],
+          [
+            "docs/proposals/review-notes.md",
+            5
+          ]
+        ],
+        "status": "inaccessible",
+        "error": "HTTP Error 404: Not Found",
+        "seconds": 0.262
+      },
+      {
+        "url": "https://pdos.lcs.mit.edu/papers/exo-sosp97/exo-sosp97.html",
+        "references": [
+          [
+            "docs/references/chatgpt-2026-10-30-unified-memory-inference.md",
+            771
+          ]
+        ],
+        "status": "inaccessible",
+        "error": "<urlopen error [SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: Hostname mismatch, certificate is not valid for 'pdos.lcs.mit.edu'. (_ssl.c:1029)>",
+        "seconds": 0.502
+      }
+    ],
+    "json_errors": []
+  },
+  "raw_gpu_lane_readback": {
+    "raw_initial": {
+      "project_commit": "41ae219bd093a982ff0bacd4314c131a6e828343",
+      "l2_files": {
+        "tape.bin": {
+          "bytes": 160762150,
+          "size_match": true,
+          "sha256_match": true
+        },
+        "user.bin": {
+          "bytes": 124233944,
+          "size_match": true,
+          "sha256_match": true
+        },
+        "vfio-dma.log": {
+          "bytes": 6046,
+          "size_match": true,
+          "sha256_match": true
+        },
+        "counters.txt": {
+          "bytes": 51,
+          "size_match": true,
+          "sha256_match": true
+        },
+        "reference-result.json": {
+          "bytes": 2272,
+          "size_match": true,
+          "sha256_match": true
+        }
+      },
+      "l2_native": {
+        "native0": {
+          "artifacts": {
+            "vmlinux": {
+              "size_match": true,
+              "sha256_match": true
+            },
+            "bzImage": {
+              "size_match": true,
+              "sha256_match": true
+            },
+            "nvidia-core.o": {
+              "size_match": true,
+              "sha256_match": true
+            }
+          },
+          "data_bytes": 748704,
+          "actual_sections": {
+            ".text": 6716896,
+            ".rodata": 127156032,
+            ".data": 649728,
+            ".bss": 2850816
+          },
+          "sections_match": false,
+          "count_lines_match": true,
+          "checked_completion_and_free": true
+        },
+        "nohistory": {
+          "artifacts": {
+            "vmlinux": {
+              "size_match": true,
+              "sha256_match": true
+            },
+            "bzImage": {
+              "size_match": true,
+              "sha256_match": true
+            },
+            "nvidia-core.o": {
+              "size_match": true,
+              "sha256_match": true
+            }
+          },
+          "data_bytes": 748704,
+          "actual_sections": {
+            ".text": 6715872,
+            ".rodata": 127155968,
+            ".data": 649728,
+            ".bss": 2850816
+          },
+          "sections_match": false,
+          "count_lines_match": true,
+          "checked_completion_and_free": true
+        },
+        "nonames": {
+          "artifacts": {
+            "vmlinux": {
+              "size_match": true,
+              "sha256_match": true
+            },
+            "bzImage": {
+              "size_match": true,
+              "sha256_match": true
+            },
+            "nvidia-core.o": {
+              "size_match": true,
+              "sha256_match": true
+            }
+          },
+          "data_bytes": 748704,
+          "actual_sections": {
+            ".text": 6714848,
+            ".rodata": 127146944,
+            ".data": 649728,
+            ".bss": 2850816
+          },
+          "sections_match": false,
+          "count_lines_match": true,
+          "checked_completion_and_free": true
+        }
+      },
+      "kexec": {
+        "gpu-k1-20261101/cold-result.json": {
+          "full_log_sha256_match": true,
+          "token_pass": true,
+          "payload_pass": false,
+          "pass": true,
+          "actual_token": 59039,
+          "qemu_exit": 0,
+          "first_token_seconds": 82.89326906800852,
+          "timing_recomputed": 82.89326906800852,
+          "wpr2_guard_seen": false,
+          "context_skip_seen": false,
+          "first_token_lines": [
+            "[   79.593750] KEXEC_FIRST_TOKEN token=59039 expected=59039 cpl=0 mm=none"
+          ]
+        },
+        "gpu-k1-20261101/k1-result.json": {
+          "full_log_sha256_match": true,
+          "token_pass": true,
+          "payload_pass": true,
+          "pass": true,
+          "actual_token": 59039,
+          "qemu_exit": 0,
+          "first_token_seconds": 30.54816910000227,
+          "timing_recomputed": 30.54816910000227,
+          "wpr2_guard_seen": false,
+          "context_skip_seen": false,
+          "first_token_lines": [
+            "[   29.794562] KEXEC_FIRST_TOKEN token=59039 expected=59039 cpl=0 mm=none"
+          ]
+        },
+        "gpu-k1-20261101/k1-held-context-result.json": {
+          "full_log_sha256_match": true,
+          "token_pass": false,
+          "payload_pass": false,
+          "pass": false,
+          "actual_token": null,
+          "qemu_exit": 0,
+          "first_token_seconds": null,
+          "timing_recomputed": null,
+          "wpr2_guard_seen": true,
+          "context_skip_seen": false,
+          "first_token_lines": []
+        },
+        "gpu-k2-20261101/result.json": {
+          "full_log_sha256_match": true,
+          "token_pass": false,
+          "payload_pass": true,
+          "pass": false,
+          "actual_token": null,
+          "qemu_exit": 0,
+          "first_token_seconds": null,
+          "timing_recomputed": null,
+          "wpr2_guard_seen": true,
+          "context_skip_seen": true,
+          "first_token_lines": []
+        }
+      }
+    },
+    "kexec_final": {
+      "cold": {
+        "run": "/workspaces/kexec/cold-20261101T194124Z",
+        "console_sha256": "88ad35115a20b61e3af3ee114341d52617f6e2be87393fc0d8eff613bbe6d4c9",
+        "target_image_sha256": "84866807e33d35111b16d0f51b439551f5638838d508c81645d74740cf191737",
+        "qemu_exit": 0,
+        "pass": true,
+        "checked_token": 59039,
+        "matches_reference": true,
+        "timing_seconds_from_markers": 85.32196083001327,
+        "timing_matches_json": true,
+        "payload_pass": true,
+        "wpr2_guard_seen": false,
+        "shutdown_skip_seen": false,
+        "old_handle_control_reached": false,
+        "kernel_only_token_context": true
+      },
+      "k1": {
+        "run": "/workspaces/kexec/k1-20261101T194844Z",
+        "console_sha256": "caf4ebb71564cd7bf05d49087276955688dd2468a2b57e563a2f2272aa7dea68",
+        "target_image_sha256": "84866807e33d35111b16d0f51b439551f5638838d508c81645d74740cf191737",
+        "qemu_exit": 0,
+        "pass": true,
+        "checked_token": 59039,
+        "matches_reference": true,
+        "timing_seconds_from_markers": 30.42822488800448,
+        "timing_matches_json": true,
+        "payload_pass": true,
+        "wpr2_guard_seen": false,
+        "shutdown_skip_seen": false,
+        "old_handle_control_reached": false,
+        "kernel_only_token_context": true
+      },
+      "k2": {
+        "run": "/workspaces/kexec/k2-20261101T195607Z",
+        "console_sha256": "788afc4bc8a80a85acab97f7f636f75bce82034d9e4e1855c4382c127928912b",
+        "target_image_sha256": "84866807e33d35111b16d0f51b439551f5638838d508c81645d74740cf191737",
+        "qemu_exit": 0,
+        "pass": false,
+        "checked_token": null,
+        "matches_reference": false,
+        "timing_seconds_from_markers": null,
+        "timing_matches_json": true,
+        "payload_pass": true,
+        "wpr2_guard_seen": true,
+        "shutdown_skip_seen": true,
+        "old_handle_control_reached": false,
+        "kernel_only_token_context": false
+      }
+    },
+    "l2_final": {
+      "cold-nonames": {
+        "measurement_sha256_match": true,
+        "artifacts": {
+          "vmlinux": {
+            "size_match": true,
+            "sha256_match": true
+          },
+          "bzImage": {
+            "size_match": true,
+            "sha256_match": true
+          },
+          "nvidia-core.o": {
+            "size_match": true,
+            "sha256_match": true
+          }
+        },
+        "reported_pass": true,
+        "checked_result_seen": true,
+        "free_success_seen": true,
+        "count_lines_match": true,
+        "census_lines": [
+          "L2_NATIVE_COUNTS sends=203 replies=219 reads=1233896 writes=19516 overflow=0"
+        ],
+        "direct_status_lines": []
+      },
+      "warmcompute": {
+        "measurement_sha256_match": true,
+        "artifacts": {
+          "vmlinux": {
+            "size_match": true,
+            "sha256_match": true
+          },
+          "bzImage": {
+            "size_match": true,
+            "sha256_match": true
+          },
+          "nvidia-core.o": {
+            "size_match": true,
+            "sha256_match": true
+          }
+        },
+        "reported_pass": true,
+        "checked_result_seen": true,
+        "free_success_seen": true,
+        "count_lines_match": true,
+        "census_lines": [
+          "L2_NATIVE_COUNTS sends=204 replies=220 reads=1241333 writes=19487 overflow=0"
+        ],
+        "direct_status_lines": [
+          "NVRM: l2_gsp_compute_alloc: L2_DIRECT_COMPUTE status=0x0 client=0xc1d0000c parent=0xcaf0000c object=0xe2000001"
+        ]
+      },
+      "splitcompute": {
+        "measurement_sha256_match": true,
+        "artifacts": {
+          "vmlinux": {
+            "size_match": true,
+            "sha256_match": true
+          },
+          "bzImage": {
+            "size_match": true,
+            "sha256_match": true
+          },
+          "nvidia-core.o": {
+            "size_match": true,
+            "sha256_match": true
+          }
+        },
+        "reported_pass": true,
+        "checked_result_seen": true,
+        "free_success_seen": true,
+        "count_lines_match": true,
+        "census_lines": [
+          "L2_NATIVE_COUNTS sends=202 replies=218 reads=1244442 writes=19483 overflow=0"
+        ],
+        "direct_status_lines": [
+          "NVRM: l2_gsp_compute_alloc: L2_DIRECT_COMPUTE status=0x0 client=0xc1d0000c parent=0xcaf0000c object=0xe2000001"
+        ]
+      },
+      "census-nonames": {
+        "measurement_sha256_match": true,
+        "artifacts": {
+          "vmlinux": {
+            "size_match": true,
+            "sha256_match": true
+          },
+          "bzImage": {
+            "size_match": true,
+            "sha256_match": true
+          },
+          "nvidia-core.o": {
+            "size_match": true,
+            "sha256_match": true
+          }
+        },
+        "reported_pass": true,
+        "checked_result_seen": true,
+        "free_success_seen": true,
+        "count_lines_match": true,
+        "census_lines": [
+          "L2_NATIVE_COUNTS sends=203 replies=219 reads=1249752 writes=19476 overflow=0",
+          "L2_NATIVE_CLASS id=0xcec0 cpu_created=1 alloc_rpc=1 gpu_ok=1 gpu_failed=0"
+        ],
+        "direct_status_lines": []
+      },
+      "census-split": {
+        "measurement_sha256_match": true,
+        "artifacts": {
+          "vmlinux": {
+            "size_match": true,
+            "sha256_match": true
+          },
+          "bzImage": {
+            "size_match": true,
+            "sha256_match": true
+          },
+          "nvidia-core.o": {
+            "size_match": true,
+            "sha256_match": true
+          }
+        },
+        "reported_pass": true,
+        "checked_result_seen": true,
+        "free_success_seen": true,
+        "count_lines_match": true,
+        "census_lines": [
+          "L2_NATIVE_COUNTS sends=202 replies=218 reads=1238232 writes=19523 overflow=0",
+          "L2_NATIVE_CLASS id=0xcec0 cpu_created=1 alloc_rpc=1 gpu_ok=1 gpu_failed=0"
+        ],
+        "direct_status_lines": [
+          "NVRM: l2_gsp_compute_alloc: L2_DIRECT_COMPUTE status=0x0 client=0xc1d0000c parent=0xcaf0000c object=0xe2000001"
+        ]
+      },
+      "cold-census-split": {
+        "measurement_sha256_match": true,
+        "artifacts": {
+          "vmlinux": {
+            "size_match": true,
+            "sha256_match": true
+          },
+          "bzImage": {
+            "size_match": true,
+            "sha256_match": true
+          },
+          "nvidia-core.o": {
+            "size_match": true,
+            "sha256_match": true
+          }
+        },
+        "reported_pass": true,
+        "checked_result_seen": true,
+        "free_success_seen": true,
+        "count_lines_match": true,
+        "census_lines": [
+          "L2_NATIVE_COUNTS sends=202 replies=218 reads=1237341 writes=19483 overflow=0",
+          "L2_NATIVE_CLASS id=0xcec0 cpu_created=1 alloc_rpc=1 gpu_ok=1 gpu_failed=0"
+        ],
+        "direct_status_lines": [
+          "NVRM: l2_gsp_compute_alloc: L2_DIRECT_COMPUTE status=0x0 client=0xc1d0000c parent=0xcaf0000c object=0xe2000001"
+        ]
+      }
+    },
+    "census": {
+      "census-nonames": {
+        "cpu_created": 106,
+        "gpu_ok": 64,
+        "gpu_failed": 0,
+        "classes": 28
+      },
+      "census-split": {
+        "cpu_created": 106,
+        "gpu_ok": 64,
+        "gpu_failed": 0,
+        "classes": 28
+      },
+      "cold-census-split": {
+        "cpu_created": 106,
+        "gpu_ok": 64,
+        "gpu_failed": 0,
+        "classes": 28
+      },
+      "directgsp": {
+        "correct_archive": "/workspaces/traces/l2/native/directgsp",
+        "measurement_sha256_match": true,
+        "artifacts": {
+          "vmlinux": {
+            "bytes_match": true,
+            "sha256_match": true
+          },
+          "bzImage": {
+            "bytes_match": true,
+            "sha256_match": true
+          },
+          "nvidia-core.o": {
+            "bytes_match": true,
+            "sha256_match": true
+          }
+        }
+      }
+    },
+    "direct_gsp": {
+      "matched_archive": "/workspaces/traces/l2/native/directgsp",
+      "measurement_sha256_match": true,
+      "driver_commit": "7cf6fae57a2b158f0095e1be87cb7b505ffbc728",
+      "status": "0x40 NV_ERR_INVALID_STATE; cubin not reached; root free succeeded",
+      "counts": [
+        "L2_NATIVE_COUNTS sends=200 replies=216 reads=1197220 writes=19441 overflow=0",
+        "L2_NATIVE_RPC id=4 sends=3 replies=3",
+        "L2_NATIVE_RPC id=10 sends=20 replies=20",
+        "L2_NATIVE_RPC id=70 sends=1 replies=1",
+        "L2_NATIVE_RPC id=71 sends=1 replies=1",
+        "L2_NATIVE_RPC id=76 sends=110 replies=110",
+        "L2_NATIVE_RPC id=103 sends=64 replies=64",
+        "L2_NATIVE_RPC id=228 sends=1 replies=1",
+        "L2_NATIVE_RPC id=4108 sends=0 replies=2",
+        "L2_NATIVE_RPC id=4124 sends=0 replies=14"
+      ],
+      "matching_counter_lines": true
+    },
+    "four_stream_l1": {
+      "project": "3ac20e8",
+      "linux": "0c80538f2869d76cd7ad5cb4fc50cc244fbb962b",
+      "tokens": 320,
+      "all_arrays_equal_reference": true,
+      "console_and_manifest_hashes_match": true,
+      "qemu_exit": 0,
+      "classification": "read-only verification of owning lane GPU run; audit did not run GPU",
+      "details": {
+        "pass": true,
+        "classification": "functional equivalence, 4 persistent CTA streams; not a performance claim",
+        "config_sha256": "f16e76556a24e594ee274dcc71c5235c43d338dbce84e75b066d5ea7fd8a8a34",
+        "reference_sha256": "5c8d7a5deca23806ac6fd88007797f55a9ee49f7f14752ad2316dae845414c06",
+        "console_sha256": "5d8a7fcfbb7f740489a74b54d88b010b71b677b9e01a6853be7342aa7d5d93a8",
+        "runner_manifest_sha256": "9a6fd43a8f5bfe4fd91421d11a0e35cef45a52d1b26613bb9580662d0d5ed735",
+        "weights_sha256": "15f274d4434191168c6f15fa249181aec8691cec378ae066e9e8843a9b171efb",
+        "gpu_steps": 441,
+        "inference_seconds_including_prefill": 184.411890736,
+        "persistent_launches": 1,
+        "release_semaphore": 1,
+        "rm_client_free_status": 0,
+        "kernel_only": true,
+        "guest_mib": 8192,
+        "vcpus": 4,
+        "source_note": "Pinned public source commits are documented in l1.md; raw run archive is in the runner manifest.",
+        "concurrency": {
+          "streams": 4,
+          "gpu_intervals": [
+            {
+              "slot": 0,
+              "sm": 0,
+              "start": 1793563771784111936,
+              "end": 1793563772852273504
+            },
+            {
+              "slot": 1,
+              "sm": 1,
+              "start": 1793563771784112000,
+              "end": 1793563772852295200
+            },
+            {
+              "slot": 2,
+              "sm": 2,
+              "start": 1793563771784111968,
+              "end": 1793563772852334464
+            },
+            {
+              "slot": 3,
+              "sm": 3,
+              "start": 1793563771784112000,
+              "end": 1793563772852316096
+            }
+          ],
+          "overlap_ns": 1068161504,
+          "distinct_state_arenas": 4,
+          "checked_canary_words_per_request": 32,
+          "request_id_echo": true
+        }
+      },
+      "overlap_independently_recomputed_ns": 1068161504,
+      "cpu_application_and_checked_network_sources_unchanged": true
+    }
+  },
+  "current_l1_entry_audit": {
+    "file": "/workspaces/build/audit/20261101-follow-up/l1/build/gpu-serve/modelos-l1-updated/vmlinux",
+    "default_user_gdt": {
+      "4": "0x0",
+      "5": "0x0",
+      "6": "0x0"
+    },
+    "remaining_user_entry_symbols": [],
+    "cpu_syscall_return_instructions": [],
+    "kernel_iret_instructions": 6,
+    "definition": "Static final-ELF check, not a runtime transition counter or hardware proof. Kernel IRET remains for IRQ/NMI return."
+  },
+  "finding_state": {
+    "closed": [
+      "A01",
+      "A02",
+      "A04"
+    ],
+    "partial": [
+      "A10"
+    ],
+    "open_ids": [
+      "A03",
+      "A05",
+      "A06",
+      "A07",
+      "A08",
+      "A09",
+      "A10",
+      "A11",
+      "A12",
+      "A13",
+      "A14"
+    ],
+    "open_counts": {
+      "high": 0,
+      "medium": 10,
+      "low": 1
+    }
+  },
+  "perf_wip": {
+    "bench.py": "64099cb1182f06147a951ca2b1a9b58089a56428054bdd423947358dc2c2f84c",
+    "trace.py": "20be888c7edcdede2e8f53f70c2e6a1cc09b41fc07bc676bfa4a0c46d3a4b42f",
+    "ttft_boundary": "due used rather than sent",
+    "goodput_denominator": "drain-inclusive elapsed used rather than offered window",
+    "interval_clip": "start-only filter; API intervals not clipped"
+  },
+  "delivery": {
+    "mode": "existing controller and owning Workspace handoff files",
+    "consumed": "unverified"
+  },
+  "notes": [
+    "No GPU acceptance run was executed by this audit.",
+    "Known .data aggregate-label and index/link failures are retained, not asserted green.",
+    "The old all-run FAIL and the updated integration PASS belong to different project snapshots.",
+    "Direct GSP archive was selected by the exact measurement digest; the older directcompute 0x2a attempt is not its evidence."
+  ],
+  "four_stream_l1_entry_audit": {
+    "file": "/workspaces/build/audit/20261101-follow-up/l1/build/gpu-serve/modelos-l1-four-streams/vmlinux",
+    "default_user_gdt": {
+      "4": "0x0",
+      "5": "0x0",
+      "6": "0x0"
+    },
+    "remaining_user_entry_symbols": [],
+    "cpu_syscall_return_instructions": [],
+    "kernel_iret_instructions": 6,
+    "definition": "Static final-ELF check, not a runtime transition counter or hardware proof. Kernel IRET remains for IRQ/NMI return."
+  },
+  "four_stream_compiled_image": {
+    "format": 1,
+    "entry": "qwen_persistent",
+    "sm": 120,
+    "registers": 78,
+    "shared_bytes": 1028,
+    "stack_bytes": 0,
+    "cubin_sha256": "d091b3e02c99d974252a4fdb30de1f0e9e7a4144bfb60140cc7aac882e2f02d8"
+  },
+  "four_stream_compiled_metadata_matches_lane": {
+    "format": true,
+    "entry": true,
+    "sm": true,
+    "registers": true,
+    "shared_bytes": true,
+    "stack_bytes": true,
+    "cubin_sha256": true
+  }
+}
