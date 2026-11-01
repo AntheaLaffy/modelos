@@ -1,0 +1,15 @@
+add/remove: 0/4 grow/shrink: 1/7 up/down: 9/-4083 (-4074)
+Function                                     old     new   delta
+rpcAllocObject_v25_08                        499     508      +9
+_freeGfxpBuffer.cold                          10       -     -10
+rpcAllocObject_v2C_01                        484     469     -15
+rpcAllocObject_v2B_04                        484     469     -15
+rpcAllocObject_v29_06                        484     469     -15
+rpcAllocObject_v27_00                        484     469     -15
+_allocateGfxpBuffer.cold                      20       -     -20
+__FUNCTION__                               63649   63588     -61
+rpcFree_v03_00                              1540    1118    -422
+_rpcAllocObjectPrologue.constprop            890     409    -481
+_freeGfxpBuffer                              936       -    -936
+_allocateGfxpBuffer                         2093       -   -2093
+Total: Before=16095843, After=16091769, chg -0.03%
