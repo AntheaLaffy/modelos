@@ -80,7 +80,7 @@ def kernel():
         try:
             command(['bash', 'kernel/build.sh', profile], profile+'-build.log')
             build = Path('/workspaces/build')/profile
-            record = image_checks(build, 708608)  # 644096 historical bytes + 10%.
+            record = image_checks(build, 708608)  # Historical + 10%, round up to 512 bytes.
             command(['python3', 'kernel/audit-entry.py', build/'vmlinux'], profile+'-audit.json')
             command(['bash', 'kernel/boot.sh', profile], profile+'-boot.log',
                     env={**os.environ, 'ACCEL': 'kvm', 'BOOT_TIMEOUT': '30'})

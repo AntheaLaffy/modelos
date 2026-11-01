@@ -27,6 +27,7 @@ def enumerate_devices():
     result = {}
     for name in devices:
         path = Path('/sys/bus/pci/devices')/name
+        assert (path/'iommu_group').exists(), ('missing IOMMU group', name)
         result[name] = dict(vendor=(path/'vendor').read_text().strip(),
                             device=(path/'device').read_text().strip(),
                             driver=(path/'driver').resolve().name,
@@ -73,7 +74,10 @@ try:
                     report['acceptance'] = lane
                 report['status'], code = 'pass', 0
         report['after'] = enumerate_devices()
-        assert report['after'][devices[0]]['vendor'] != '0xffff', 'STOP: GPU requires operator recovery'
+        if report['after'][devices[0]]['vendor'] == '0xffff':
+            Path('/workspaces/logs/gpu-serve/GPU_NEEDS_HOST_REBOOT').write_text(
+                'GPU vendor is 0xffff after test; stop GPU work and request operator recovery.\n')
+            raise AssertionError('STOP: GPU requires operator recovery')
 except Exception as exc:
     report.update(status='fail', error=str(exc), traceback=traceback.format_exc())
     code = 1
