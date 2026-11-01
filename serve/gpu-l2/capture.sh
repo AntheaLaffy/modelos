@@ -7,6 +7,7 @@ run=${1:-run1}
 [[ "$run" =~ ^[a-zA-Z0-9_-]+$ ]]
 test ! -e /workspaces/traces/l2/"$run"/tape.bin
 mkdir -p /workspaces/traces/l2/"$run" "$root/trace" "$root/l2modules"
+cp /workspaces/l2/reference/reference "$root/reference"
 cp /workspaces/l2/nvidia/kernel-open/nvidia.ko /workspaces/l2/nvidia/kernel-open/nvidia-uvm.ko "$root/"
 list=/workspaces/l2/9p-init
 : > "$list"
@@ -17,12 +18,23 @@ while read -r module; do
 done < <(for m in 9pnet_virtio 9p; do modprobe --show-depends --set-version=6.12.113+deb13-amd64 "$m"; done | awk '$1=="insmod"{print $2}' | awk '!seen[$0]++')
 python3 - "$run" <<'PY'
 from pathlib import Path
-import sys
+import sys,os,subprocess,shutil
 root=Path('/workspaces/l2/reference/root')
 s=Path('/workspaces/l2/reference-init.sh').read_text()
-s=s.replace('echo REFERENCE_BOOT',Path('/workspaces/l2/9p-init').read_text()+'\necho REFERENCE_BOOT')
+
+if os.environ.get('L2_WITH_USER_TRACE')=='1':
+ shutil.copyfile('/workspaces/build/gpu-serve/l1/recorder.so',root/'recorder.so')
+ c=Path('/workspaces/repository/serve/gpu/reference.c').read_text()
+ helper='static void checkpoint(const char *label)\n{\n void (*fn)(const char *)=dlsym(RTLD_DEFAULT,"l1_checkpoint");\n FILE *f=fopen("/proc/l2marker","w");\n if(f){fputs(label,f);fclose(f);}\n if(fn)fn(label);\n}\n'
+ c=c.replace('int main(void)',helper+'int main(void)')
+ c=c.replace(' CHECK(cuLaunchKernel(', ' checkpoint("prelaunch");\n CHECK(cuLaunchKernel(')
+ c=c.replace(' CHECK(cuCtxSynchronize());',' CHECK(cuCtxSynchronize());checkpoint("completed");')
+ src=Path('/workspaces/l2/checkpoint-reference.c');src.write_text(c)
+ subprocess.run(['gcc','-O2','-Wall',str(src),'-ldl','-o',str(root/'reference')],check=True)
+ s=s.replace(' /reference',' : > /trace/user.bin\n L1_TRACE_DEVICE=/trace/user.bin LD_PRELOAD=/recorder.so /reference')
+
+s=s.replace('echo REFERENCE_BOOT',Path('/workspaces/l2/9p-init').read_text()+'\nmount -t 9p -o trans=virtio,version=9p2000.L l2trace /trace\necho REFERENCE_BOOT')
 s=s.replace('echo REFERENCE_FINISHED','''echo 1 > /proc/l2freeze
-mount -t 9p -o trans=virtio,version=9p2000.L l2trace /trace
 cat /proc/l2freeze > /trace/counters.txt
 cat /proc/l2trace > /trace/tape.bin
 echo L2_TRACE_SAVED
