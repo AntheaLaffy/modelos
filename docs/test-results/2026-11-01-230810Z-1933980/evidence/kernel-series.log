@@ -1,0 +1,8 @@
+Cloning into '/workspaces/src/linux-series'...
+warning: source repository is shallow, ignoring --local
+warning: --local is ignored
+HEAD is now at eb321a695 docs: export the VFS and user VMA formatting source cuts
+Exported 13 patches on base 2ff600d29ee478d0a8d46ef8a58afb5e038fe692 to /workspaces/src/linux-series-patches
+Previous HEAD position was eb321a695 docs: export the VFS and user VMA formatting source cuts
+HEAD is now at 2ff600d29 Linux 6.18.57
+KERNEL_SERIES_RECONSTRUCTED 13 6a5e4ea947a4b5b8c993081c1e9765d0dd9eb4a8

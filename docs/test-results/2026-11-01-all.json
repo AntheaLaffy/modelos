@@ -1,22 +1,22 @@
 {
-  "run": "2026-11-01-221341Z-1754356",
-  "commit": "37acf8e680c9780f55db871a390218080fd23920",
+  "run": "2026-11-01-230810Z-1933980",
+  "commit": "5420c348f17b978eea814ce46b55e4b1d8f30f14",
   "suite": "all",
   "date_timezone": "America/Los_Angeles",
   "workspace": "modelos-dev",
   "hostname": "coder-21b4f7a2-4aca-4772-91b6-de8764c961b4-d7dcfd76f-5dvm6",
-  "source_worktree": " M README.md\n M docs/README.md\n M docs/kernel-trim/evidence-index.md\n M docs/repo-layout.md\n M docs/test-results/2026-11-01-gpu-status.json\n M docs/test-results/2026-11-01-isolation.json\n M docs/test-results/2026-11-01-performance.json\n?? docs/kernel-trim/net/README.md\n?? docs/test-results/2026-11-01-215655Z-isolation/\n?? docs/test-results/2026-11-01-215655Z-performance/\n",
+  "source_worktree": " M README.md\n M docs/README.md\n M docs/kernel-trim/README.md\n M docs/repo-layout.md\n M docs/research/README.md\n M docs/test-results/2026-11-01-all.json\n M docs/test-results/2026-11-01-all.md\n M docs/test-results/2026-11-01-cpu-summary.json\n M docs/test-results/2026-11-01-integration.json\n M docs/test-results/2026-11-01-kernel.json\n M docs/test-results/2026-11-01-summary.md\n M docs/test-results/2026-11-01-unit.json\n M serve/gpu-l2/results/README.md\n?? docs/kernel-trim/format/README.md\n?? docs/test-results/2026-11-01-225448Z-1873256/input-retention.json\n?? serve/gpu-kexec/experiments/request-state/results/evidence-index.md\n",
   "jobs": "4",
   "guest_limits": {
     "MiB": 4096,
     "vcpus": 4
   },
-  "sandbox": "/workspaces/build/tests/2026-11-01-221341Z-1754356/workspaces",
+  "sandbox": "/workspaces/build/tests/2026-11-01-230810Z-1933980/workspaces",
   "status": "pass",
   "linux_pin": {
     "LINUX_URL": "https://github.com/yunwei37/linux.git",
     "LINUX_BRANCH": "modelos/v6.18.57",
-    "LINUX_COMMIT": "a703ee7e56de6ee260e23066a8987b307987a487",
+    "LINUX_COMMIT": "eb321a69567c2e157e9da13af4b0cf80de6221fe",
     "NVIDIA_URL": "https://github.com/yunwei37/open-gpu-kernel-modules.git",
     "NVIDIA_BRANCH": "modelos/615.78.08",
     "NVIDIA_COMMIT": "194190ef8111df5b95eee594b8750afa2646b03f"
@@ -24,7 +24,7 @@
   "serving_pin": {
     "LINUX_URL": "https://github.com/yunwei37/linux.git",
     "LINUX_BRANCH": "modelos/v6.18.57",
-    "LINUX_COMMIT": "1b59a988b8a226ad01d96a8c72b1991fabefb293",
+    "LINUX_COMMIT": "c165dd7b0dc6529de0aa3b74e52275cd71b3bb76",
     "NVIDIA_URL": "https://github.com/yunwei37/open-gpu-kernel-modules.git",
     "NVIDIA_BRANCH": "modelos/615.78.08",
     "NVIDIA_COMMIT": "3751c47901dccc668830e38f8970c06788a4e314"
@@ -33,7 +33,7 @@
   "suites": [
     {
       "suite": "unit",
-      "started_utc": "2026-11-01T22:14:05.344467+00:00",
+      "started_utc": "2026-11-01T23:08:32.692078+00:00",
       "checks": {
         "fresh_reference_matches_pin": true,
         "layer_numerics": "numerics.json",
@@ -41,22 +41,22 @@
         "domain_lifecycle": "covered by integration on the real kernel; no standalone host domain unit API"
       },
       "status": "pass",
-      "seconds": 118.4264748096466,
-      "commit": "37acf8e680c9780f55db871a390218080fd23920",
-      "run": "2026-11-01-221341Z-1754356",
-      "evidence": "2026-11-01-221341Z-1754356/evidence"
+      "seconds": 111.52183890342712,
+      "commit": "5420c348f17b978eea814ce46b55e4b1d8f30f14",
+      "run": "2026-11-01-230810Z-1933980",
+      "evidence": "2026-11-01-230810Z-1933980/evidence"
     },
     {
       "suite": "kernel",
-      "started_utc": "2026-11-01T22:16:03.771601+00:00",
+      "started_utc": "2026-11-01T23:10:24.214485+00:00",
       "checks": {
         "modelos-trim-cpu": {
           "bzImage_bytes": 644096,
           "bzImage_limit": 708608,
-          "image_sha256": "06a297e788695c3687677b823b286ae20ce952790a4575ce32b7058572d3ed3d",
+          "image_sha256": "98274d9be95215cb606a2c58aa570669f6e2dc2eaf3af5505442239767366b14",
           "config_sha256": "d80307ffbc3d8a7986f76124cfeab64e1cd390c866c36f73e3003c2ddb84bc04",
-          "vmlinux_bytes": 11001680,
-          "vmlinux_sha256": "2d88ac465e854bca37cb9188b79b206151dcf67f146aaeed6aab7eac3a9b78de",
+          "vmlinux_bytes": 10999928,
+          "vmlinux_sha256": "08ae34a359858742ec0ee08fd10c691baa7e71b33fa1dc2df4356bc5626948f2",
           "entry_audit_pass": true,
           "entry_audit": {
             "file": "/workspaces/build/modelos-trim-cpu/vmlinux",
@@ -72,8 +72,8 @@
           },
           "size_pass": true,
           "trim_record_provenance": {
-            "record": "current-cpu-measure.json",
-            "recorded_vmlinux_sha256": "7ffc378a9d8bdf5642a68a27f2b948db560ee18115ead049ca25fd696e929b2e",
+            "record": "docs/kernel-trim/format/vma/measurements.json",
+            "recorded_vmlinux_sha256": "31090f8f5244a65a65b2dc0e38d6fd256905c1a168b48d813092df641eda50b3",
             "actual_matches": false,
             "acceptance": "Informational only: timestamps/compiler/build paths may change the hash"
           },
@@ -82,10 +82,10 @@
         "modelos-trim-cpu-rust": {
           "bzImage_bytes": 644096,
           "bzImage_limit": 708608,
-          "image_sha256": "4a39068b2b2d8c5d2a4b8ddbbf585ce6ede41a433f93a38f2d1f48806d4842a3",
+          "image_sha256": "9d17d13b106a25951217b7af5fd4b56cc2edd848cacfbf6315f4ac37e591d134",
           "config_sha256": "943d280a8fee0d23295eadb34bde7db4b3b26bac8c53b54409bab5b1cf5335d2",
-          "vmlinux_bytes": 11012848,
-          "vmlinux_sha256": "35635e345178011034b03314b17828c13ec3cb0b2b5c2100ae48b0ce348a1e01",
+          "vmlinux_bytes": 11011088,
+          "vmlinux_sha256": "9064b52fb3b135712e966a2282847f459a320090c088b7d1d455d6c520000ca9",
           "entry_audit_pass": true,
           "entry_audit": {
             "file": "/workspaces/build/modelos-trim-cpu-rust/vmlinux",
@@ -101,8 +101,8 @@
           },
           "size_pass": true,
           "trim_record_provenance": {
-            "record": "current-rust-measure.json",
-            "recorded_vmlinux_sha256": "80d8a90a8962480e8be60146f2fa1a8e8f563a768cfe0b5bbbad6dae25f8b3da",
+            "record": "docs/kernel-trim/format/vma/measurements.json",
+            "recorded_vmlinux_sha256": "1cba85a82d6ef8a4a679cbdaef5931e8ff362439b95f264abfd381b3d2e77e00",
             "actual_matches": false,
             "acceptance": "Informational only: timestamps/compiler/build paths may change the hash"
           },
@@ -110,21 +110,21 @@
         }
       },
       "status": "pass",
-      "seconds": 292.7138957977295,
-      "commit": "37acf8e680c9780f55db871a390218080fd23920",
-      "run": "2026-11-01-221341Z-1754356",
-      "evidence": "2026-11-01-221341Z-1754356/evidence"
+      "seconds": 256.79485273361206,
+      "commit": "5420c348f17b978eea814ce46b55e4b1d8f30f14",
+      "run": "2026-11-01-230810Z-1933980",
+      "evidence": "2026-11-01-230810Z-1933980/evidence"
     },
     {
       "suite": "integration",
-      "started_utc": "2026-11-01T22:20:56.485628+00:00",
+      "started_utc": "2026-11-01T23:14:41.009437+00:00",
       "checks": {
         "bzImage_bytes": 1061888,
         "bzImage_limit": 1510503,
-        "image_sha256": "bdf38c84d735e1cfe8eadc73325dc6504392479d6a2e359fffdb6b2e033802ec",
+        "image_sha256": "0ade6a9f06a6d21a749bb509c8f3dcf9474a207c7ca4a75c42651175ed11504f",
         "config_sha256": "781794a415fa16f6a3a88512425664aa99aac4ed0ded0fcdcac32511c4176c53",
         "vmlinux_bytes": 11253736,
-        "vmlinux_sha256": "71d28127a3088ea6d87679bab124a17cb59d82605956c9761009993131099647",
+        "vmlinux_sha256": "0a1db84563d01743987766efe037376e15981118e60ef2096b65c45d701b2d73",
         "entry_audit_pass": true,
         "entry_audit": {
           "file": "/workspaces/build/serve/kernel/vmlinux",
@@ -143,10 +143,10 @@
         "acceptance": "integration-results.json"
       },
       "status": "pass",
-      "seconds": 309.2986192703247,
-      "commit": "37acf8e680c9780f55db871a390218080fd23920",
-      "run": "2026-11-01-221341Z-1754356",
-      "evidence": "2026-11-01-221341Z-1754356/evidence"
+      "seconds": 289.79091715812683,
+      "commit": "5420c348f17b978eea814ce46b55e4b1d8f30f14",
+      "run": "2026-11-01-230810Z-1933980",
+      "evidence": "2026-11-01-230810Z-1933980/evidence"
     }
   ]
 }

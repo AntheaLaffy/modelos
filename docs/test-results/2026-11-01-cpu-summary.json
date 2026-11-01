@@ -1,11 +1,11 @@
 {
-  "run": "2026-11-01-221341Z-1754356",
-  "commit": "37acf8e680c9780f55db871a390218080fd23920",
+  "run": "2026-11-01-230810Z-1933980",
+  "commit": "5420c348f17b978eea814ce46b55e4b1d8f30f14",
   "overall": "pass",
   "suites": [
     {
       "suite": "unit",
-      "started_utc": "2026-11-01T22:14:05.344467+00:00",
+      "started_utc": "2026-11-01T23:08:32.692078+00:00",
       "checks": {
         "fresh_reference_matches_pin": true,
         "layer_numerics": "numerics.json",
@@ -13,22 +13,22 @@
         "domain_lifecycle": "covered by integration on the real kernel; no standalone host domain unit API"
       },
       "status": "pass",
-      "seconds": 118.4264748096466,
-      "commit": "37acf8e680c9780f55db871a390218080fd23920",
-      "run": "2026-11-01-221341Z-1754356",
-      "evidence": "2026-11-01-221341Z-1754356/evidence"
+      "seconds": 111.52183890342712,
+      "commit": "5420c348f17b978eea814ce46b55e4b1d8f30f14",
+      "run": "2026-11-01-230810Z-1933980",
+      "evidence": "2026-11-01-230810Z-1933980/evidence"
     },
     {
       "suite": "kernel",
-      "started_utc": "2026-11-01T22:16:03.771601+00:00",
+      "started_utc": "2026-11-01T23:10:24.214485+00:00",
       "checks": {
         "modelos-trim-cpu": {
           "bzImage_bytes": 644096,
           "bzImage_limit": 708608,
-          "image_sha256": "06a297e788695c3687677b823b286ae20ce952790a4575ce32b7058572d3ed3d",
+          "image_sha256": "98274d9be95215cb606a2c58aa570669f6e2dc2eaf3af5505442239767366b14",
           "config_sha256": "d80307ffbc3d8a7986f76124cfeab64e1cd390c866c36f73e3003c2ddb84bc04",
-          "vmlinux_bytes": 11001680,
-          "vmlinux_sha256": "2d88ac465e854bca37cb9188b79b206151dcf67f146aaeed6aab7eac3a9b78de",
+          "vmlinux_bytes": 10999928,
+          "vmlinux_sha256": "08ae34a359858742ec0ee08fd10c691baa7e71b33fa1dc2df4356bc5626948f2",
           "entry_audit_pass": true,
           "entry_audit": {
             "file": "/workspaces/build/modelos-trim-cpu/vmlinux",
@@ -44,8 +44,8 @@
           },
           "size_pass": true,
           "trim_record_provenance": {
-            "record": "current-cpu-measure.json",
-            "recorded_vmlinux_sha256": "7ffc378a9d8bdf5642a68a27f2b948db560ee18115ead049ca25fd696e929b2e",
+            "record": "docs/kernel-trim/format/vma/measurements.json",
+            "recorded_vmlinux_sha256": "31090f8f5244a65a65b2dc0e38d6fd256905c1a168b48d813092df641eda50b3",
             "actual_matches": false,
             "acceptance": "Informational only: timestamps/compiler/build paths may change the hash"
           },
@@ -54,10 +54,10 @@
         "modelos-trim-cpu-rust": {
           "bzImage_bytes": 644096,
           "bzImage_limit": 708608,
-          "image_sha256": "4a39068b2b2d8c5d2a4b8ddbbf585ce6ede41a433f93a38f2d1f48806d4842a3",
+          "image_sha256": "9d17d13b106a25951217b7af5fd4b56cc2edd848cacfbf6315f4ac37e591d134",
           "config_sha256": "943d280a8fee0d23295eadb34bde7db4b3b26bac8c53b54409bab5b1cf5335d2",
-          "vmlinux_bytes": 11012848,
-          "vmlinux_sha256": "35635e345178011034b03314b17828c13ec3cb0b2b5c2100ae48b0ce348a1e01",
+          "vmlinux_bytes": 11011088,
+          "vmlinux_sha256": "9064b52fb3b135712e966a2282847f459a320090c088b7d1d455d6c520000ca9",
           "entry_audit_pass": true,
           "entry_audit": {
             "file": "/workspaces/build/modelos-trim-cpu-rust/vmlinux",
@@ -73,8 +73,8 @@
           },
           "size_pass": true,
           "trim_record_provenance": {
-            "record": "current-rust-measure.json",
-            "recorded_vmlinux_sha256": "80d8a90a8962480e8be60146f2fa1a8e8f563a768cfe0b5bbbad6dae25f8b3da",
+            "record": "docs/kernel-trim/format/vma/measurements.json",
+            "recorded_vmlinux_sha256": "1cba85a82d6ef8a4a679cbdaef5931e8ff362439b95f264abfd381b3d2e77e00",
             "actual_matches": false,
             "acceptance": "Informational only: timestamps/compiler/build paths may change the hash"
           },
@@ -82,21 +82,21 @@
         }
       },
       "status": "pass",
-      "seconds": 292.7138957977295,
-      "commit": "37acf8e680c9780f55db871a390218080fd23920",
-      "run": "2026-11-01-221341Z-1754356",
-      "evidence": "2026-11-01-221341Z-1754356/evidence"
+      "seconds": 256.79485273361206,
+      "commit": "5420c348f17b978eea814ce46b55e4b1d8f30f14",
+      "run": "2026-11-01-230810Z-1933980",
+      "evidence": "2026-11-01-230810Z-1933980/evidence"
     },
     {
       "suite": "integration",
-      "started_utc": "2026-11-01T22:20:56.485628+00:00",
+      "started_utc": "2026-11-01T23:14:41.009437+00:00",
       "checks": {
         "bzImage_bytes": 1061888,
         "bzImage_limit": 1510503,
-        "image_sha256": "bdf38c84d735e1cfe8eadc73325dc6504392479d6a2e359fffdb6b2e033802ec",
+        "image_sha256": "0ade6a9f06a6d21a749bb509c8f3dcf9474a207c7ca4a75c42651175ed11504f",
         "config_sha256": "781794a415fa16f6a3a88512425664aa99aac4ed0ded0fcdcac32511c4176c53",
         "vmlinux_bytes": 11253736,
-        "vmlinux_sha256": "71d28127a3088ea6d87679bab124a17cb59d82605956c9761009993131099647",
+        "vmlinux_sha256": "0a1db84563d01743987766efe037376e15981118e60ef2096b65c45d701b2d73",
         "entry_audit_pass": true,
         "entry_audit": {
           "file": "/workspaces/build/serve/kernel/vmlinux",
@@ -115,19 +115,19 @@
         "acceptance": "integration-results.json"
       },
       "status": "pass",
-      "seconds": 309.2986192703247,
-      "commit": "37acf8e680c9780f55db871a390218080fd23920",
-      "run": "2026-11-01-221341Z-1754356",
-      "evidence": "2026-11-01-221341Z-1754356/evidence"
+      "seconds": 289.79091715812683,
+      "commit": "5420c348f17b978eea814ce46b55e4b1d8f30f14",
+      "run": "2026-11-01-230810Z-1933980",
+      "evidence": "2026-11-01-230810Z-1933980/evidence"
     }
   ],
   "integration_static": {
     "bzImage_bytes": 1061888,
     "bzImage_limit": 1510503,
-    "image_sha256": "bdf38c84d735e1cfe8eadc73325dc6504392479d6a2e359fffdb6b2e033802ec",
+    "image_sha256": "0ade6a9f06a6d21a749bb509c8f3dcf9474a207c7ca4a75c42651175ed11504f",
     "config_sha256": "781794a415fa16f6a3a88512425664aa99aac4ed0ded0fcdcac32511c4176c53",
     "vmlinux_bytes": 11253736,
-    "vmlinux_sha256": "71d28127a3088ea6d87679bab124a17cb59d82605956c9761009993131099647",
+    "vmlinux_sha256": "0a1db84563d01743987766efe037376e15981118e60ef2096b65c45d701b2d73",
     "entry_audit_pass": true,
     "entry_audit": {
       "file": "/workspaces/build/serve/kernel/vmlinux",
@@ -147,89 +147,36 @@
   "integration_runtime_pass": true,
   "claims": {
     "C1": "not_demonstrated",
-    "C2": "Warm retained weight/cubin/first-token case demonstrated by K lane; no request-KV/cursor resume, no 5-s recovery, K2 WPR2 negative; protected-design completion wording needs reconciliation",
+    "C2": "Single-request GPU KV/cursor continuity owner-demonstrated; all restore samples miss 5 s, no gateway or optimized Linux control, K2/equivalent remains unqualified",
     "C3": "deferred_not_demonstrated"
   },
   "gpu": "not run by CPU lane",
-  "performance": "Full 2240-cell same-backend protocol and 3840-cell launch matrix not_run; separate Linux, native microbenchmark and corrected K1/PAT controls are owner-reported evidence",
+  "performance": "not_run: earlier 2240/3840 decode cells plus quote-46 7280/12480 additional scene cells; separate owner measurements do not execute this protocol",
   "isolation": "not_run",
   "canonical_kernel": {
-    "producer_pin": "a703ee7e56de6ee260e23066a8987b307987a487",
-    "patches": 11,
-    "source_tree": "40629c9ccec06beba6c92598b4ad7cc8b7ec5d62",
-    "expected_tree": "40629c9ccec06beba6c92598b4ad7cc8b7ec5d62",
-    "reference_check": "2026-11-01-221341Z-1754356/source-record-validation.json",
+    "producer_pin": "eb321a69567c2e157e9da13af4b0cf80de6221fe",
+    "base": "2ff600d29ee478d0a8d46ef8a58afb5e038fe692",
+    "patches": 13,
+    "source_tree": "6a5e4ea947a4b5b8c993081c1e9765d0dd9eb4a8",
+    "expected_tree": "6a5e4ea947a4b5b8c993081c1e9765d0dd9eb4a8",
+    "expected_tree_record": "/workspaces/repository/docs/kernel-trim/format/series-application.json",
     "status": "pass"
   },
   "serving_source": {
-    "pin": "1b59a988b8a226ad01d96a8c72b1991fabefb293",
+    "pin": "c165dd7b0dc6529de0aa3b74e52275cd71b3bb76",
     "clean": true
   },
   "cleanup": {
-    "qemu_pid": 1838526,
+    "qemu_pid": 1977561,
     "pid_absent": true,
     "qmp_socket_absent": true,
     "console_exit_zero": true,
     "collection_reserve_removed": true
   },
   "cpu_product_inputs_changed_since_run": [],
-  "harness_followup": "Support for the new trim reference layout and current informational hash records was added after this all invocation; source-record-validation.json tests actual 11-patch, old 9-patch and mismatched-hash inputs. Build/boot/serving commands unchanged.",
-  "latest_trim_hash_provenance": [
-    {
-      "profile": "modelos-trim-cpu",
-      "record": "docs/kernel-trim/net/final-cpu-measure.json",
-      "recorded_vmlinux_sha256": "fb0945bf1ba7f253be63f4e83101b411b0b6c031c1255fb38912c79a476b9d80",
-      "actual_vmlinux_sha256": "2d88ac465e854bca37cb9188b79b206151dcf67f146aaeed6aab7eac3a9b78de",
-      "actual_matches": false,
-      "acceptance": "Informational provenance only; hash mismatch is never a failure",
-      "recorded_bzImage_bytes": 623616,
-      "actual_bzImage_bytes": 644096,
-      "boundary": "Actual run applies the exported source-only core series; producer pin full-fork hash is not an identity gate. Within-budget byte differences are informational; no bit-identical rebuild claimed."
-    },
-    {
-      "profile": "modelos-trim-cpu-rust",
-      "record": "docs/kernel-trim/net/final-rust-measure.json",
-      "recorded_vmlinux_sha256": "241889af911ccfeb1c9d2c89d3091375ab8b712d7b5193a44d1bf7b085701c0b",
-      "actual_vmlinux_sha256": "35635e345178011034b03314b17828c13ec3cb0b2b5c2100ae48b0ce348a1e01",
-      "actual_matches": false,
-      "acceptance": "Informational provenance only; hash mismatch is never a failure",
-      "recorded_bzImage_bytes": 623616,
-      "actual_bzImage_bytes": 644096,
-      "boundary": "Actual run applies the exported source-only core series; producer pin full-fork hash is not an identity gate. Within-budget byte differences are informational; no bit-identical rebuild claimed."
-    }
-  ],
-  "prior_infrastructure_failure": "2026-11-01-215247Z-1647057",
+  "comparison_commit": "43e3986008f0d13e1806b95e9f42b9da0da5bbf9",
+  "dirty_source_pins": "Only committed pins were used; foreign trim worktree edits were excluded",
+  "hash_acceptance": "ELF hash comparisons are provenance only; source reconstruction, build/static/KVM and image budgets determine acceptance",
   "gpu_owner_reports": "2026-11-01-gpu-status.json",
-  "design_status_handoff": {
-    "owner": "Claude/coordinator",
-    "file": "docs/design.md",
-    "source_commit": "f7c21d1",
-    "issues": [
-      "M3 status calls warm retention/reconstructed execution demonstrated, but D2 still requires request state plus K2/equivalent for full C2 completion",
-      "M3 evidence cell still says K1/K2 not run and receiver link failed",
-      "Unified-test status still describes historical four-symbol failure after newer complete passing runs"
-    ],
-    "test_lane_action": "Report exact evidence and scopes; do not edit protected design or infer broader C2 acceptance"
-  },
-  "pending_owner_worktree_at_publication": [
-    " M kernel/measure.py",
-    " M kernel/sources.env"
-  ],
-  "post_run_source_comparison": {
-    "validation": "post_run_CPU_source_selection_comparison",
-    "tested_serving_pin": "1b59a988b8a226ad01d96a8c72b1991fabefb293",
-    "newer_committed_serving_pin": "c165dd7b0dc6529de0aa3b74e52275cd71b3bb76",
-    "public_fork_changed_paths": [
-      "init/modelos_l1/launch.c",
-      "init/modelos_l1/launch.h",
-      "init/modelos_l1/replay.c"
-    ],
-    "disabled_module": "CONFIG_MODELOS_L1",
-    "cpu_configuration_disables_module": true,
-    "project_cpu_input_delta": [
-      "serve/sources.env"
-    ],
-    "passed": true,
-    "scope": "CPU source selection is unchanged; this is not a rebuilt newer-pin image or new GPU acceptance. Original all-run source pin and image hashes remain literal."
-  }
+  "prior_infrastructure_failure": "2026-11-01-215247Z-1647057"
 }

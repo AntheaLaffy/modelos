@@ -185,16 +185,16 @@ not a fresh result of these new wrappers. Latest CPU statuses and any migration
 failure are in the dated summary under `docs/test-results/`; historical
 October 31 static failures remain immutable.
 
-The [November 1 consolidated CPU retry](test-results/2026-11-01-summary.md),
-`2026-11-01-221341Z-1754356` at project `37acf8e6`, is **PASS**.
-It applies 11 official exported core patches from trim pin `a703ee7e`,
-producing tree `40629c9ccec06beba6c92598b4ad7cc8b7ec5d62`. A supplemental format-matching
-check validates the current/legacy trim records without rewriting original run
-bytes. Unit, both CPU kernel profiles and serving source `1b59a988`
-pass; common static audit has no forbidden symbols, and 5x64, concurrency/cancel
-and 100-request reclamation pass. The preceding ENOSPC attempt remains a
-separate infrastructure FAIL. This is CPU functional acceptance, not proof of
-the Rust/mature-GPU architecture or C1/C2/C3. No GPU suite or full matched
+The [November 1 consolidated CPU rerun](test-results/2026-11-01-summary.md),
+`2026-11-01-230810Z-1933980` at project `5420c348`, is **PASS**.
+It applies 13 official core patches from trim pin `eb321a69` to
+fresh v6.18.57; actual tree `6a5e4ea947a4b5b8c993081c1e9765d0dd9eb4a8` matches the current trim record
+within the run. Unit, both C/Rust build/static/KVM profiles and serving source
+`c165dd7b` pass. The common static audit has no forbidden symbols;
+5x64 equality, concurrency/cancel and 100-request reclamation pass. The prior
+225448Z and 221341Z successes, ENOSPC attempt and earlier static failures remain separate
+immutable records. This is CPU functional acceptance, not proof of the
+Rust/mature-GPU architecture or C1/C2/C3. No GPU suite or full matched
 performance experiment was run by the test lane.
 
 The separate [canonical source-only component run](test-results/2026-11-01-192422Z-canonical-kernel/summary.md)
