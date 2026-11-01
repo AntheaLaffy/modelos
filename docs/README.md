@@ -269,6 +269,28 @@ and future moves. Proposed paths are not completed results.
 
 - [L2 diagnostic and hybrid replay evidence](../serve/gpu-l2/results/README.md) — Immutable artifact bytes, SHA256, content commits and owner-report provenance; preserve the actual verdict.
 
+- [Serving and performance audit — 2026-11-01](audit/2026-11-01-serving-performance.md) — New serving/performance audit, closures and remaining owner findings.
+
+- [Completed CPU rerun: 2026-11-01-204646Z-1420134](test-results/2026-11-01-204646Z-1420134/evidence/README.md) — Immutable bytes, SHA256 and source/content provenance; qualification remains scoped to the owner result.
+
+- [Owning-lane handoff](test-results/2026-11-01-204646Z-1420134/owner-handoff.md) — Published CPU rerun or protocol report; preserve exact source and literal verdict.
+
+- [CPU test run 2026-11-01-204646Z-1420134](test-results/2026-11-01-204646Z-1420134/summary.md) — Published CPU rerun or protocol report; preserve exact source and literal verdict.
+
+- [performance: NOT RUN](test-results/2026-11-01-204932Z-performance/summary.md) — Published CPU rerun or protocol report; preserve exact source and literal verdict.
+
+- [isolation: NOT RUN](test-results/2026-11-01-204933Z-isolation/summary.md) — Published CPU rerun or protocol report; preserve exact source and literal verdict.
+
+- [C2 supporting experiment: remove inherited-cache-state confounding](../serve/gpu-kexec/experiments/pat-transfer/plan.md) — Cache-state control experiment plan/results/review; retains failed preflights, all samples and timing limits.
+
+- [Result review](../serve/gpu-kexec/experiments/pat-transfer/result-review.md) — Cache-state control experiment plan/results/review; retains failed preflights, all samples and timing limits.
+
+- [Cache-state attribution: measured result](../serve/gpu-kexec/experiments/pat-transfer/results.md) — Cache-state control experiment plan/results/review; retains failed preflights, all samples and timing limits.
+
+- [PAT transfer evidence](../serve/gpu-kexec/experiments/pat-transfer/results/README.md) — Cache-state control experiment plan/results/review; retains failed preflights, all samples and timing limits.
+
+- [Recorded CUDA Graph input inventory](../serve/gpu-l1/launch/README.md) — Immutable bytes, SHA256 and source/content provenance; qualification remains scoped to the owner result.
+
 Only Claude edits the governing operator record and design. Documents in
 `docs/proposals/` are proposals; lane reports and manifests establish observed
 results. New evidence indexes describe retained blobs without moving them.

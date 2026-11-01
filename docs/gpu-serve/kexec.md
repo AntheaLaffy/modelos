@@ -201,6 +201,8 @@ handover route; K2 is a specific, reproducible unsupported-state boundary.
 
 <a id="results"></a>
 
+<a id="timing-and-evidence"></a>
+
 ## Historical timing before the cache fix
 
 The original [cold run](../../serve/gpu-kexec/results/gpu-k1-20261101/cold-result.json)
