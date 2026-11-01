@@ -2,7 +2,11 @@
 
 - `docs/user-instruction.md` (the operator's own words) and the design
   documents (`docs/design.md`, `docs/design/`) are edited **only by Claude**,
-  the operator's coordinating assistant. Codex lanes and other agents never
+  the operator's coordinating assistant. Claude edits them by **targeted modification only**: append a
+  quote verbatim, or change the specific sentence a new fact affects, with its
+  evidence and reversal condition. Never rewrite or regenerate either file. (The
+  2026-11-01 adoption of the design draft into `docs/design.md` was a one-time
+  replacement; from now on it is targeted edits.) Codex lanes and other agents never
   edit them: they read them, and put proposed design changes in their own
   reports or in `docs/proposals/`. Operator quote 37: “我的原话和设计文档只允许你来改.”
 - The quotes in `docs/user-instruction.md` govern. Task briefs and messages
