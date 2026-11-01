@@ -1,0 +1,111 @@
+{
+  "run": "/workspaces/kexec/cold-20261101T194124Z",
+  "mode": "cold",
+  "before": {
+    "0000:02:00.0": {
+      "vendor": "0x10de",
+      "driver": "vfio-pci"
+    },
+    "0000:02:00.1": {
+      "vendor": "0x10de",
+      "driver": "vfio-pci"
+    },
+    "0000:00:0d.0": {
+      "vendor": "0x8086",
+      "driver": "vfio-pci"
+    },
+    "0000:00:0d.2": {
+      "vendor": "0x8086",
+      "driver": "vfio-pci"
+    }
+  },
+  "command": [
+    "qemu-system-x86_64",
+    "-machine",
+    "q35,accel=kvm",
+    "-cpu",
+    "host,host-phys-bits=on",
+    "-global",
+    "q35-pcihost.pci-hole64-size=128G",
+    "-m",
+    "16384",
+    "-smp",
+    "4",
+    "-nodefaults",
+    "-display",
+    "none",
+    "-serial",
+    "stdio",
+    "-no-reboot",
+    "-net",
+    "none",
+    "-monitor",
+    "none",
+    "-qmp",
+    "unix:/workspaces/kexec/cold-20261101T194124Z/qmp.sock,server=on,wait=off",
+    "-drive",
+    "if=pflash,format=raw,unit=0,file=/usr/share/OVMF/OVMF_CODE_4M.fd,readonly=on",
+    "-drive",
+    "if=pflash,format=raw,unit=1,file=/workspaces/kexec/cold-20261101T194124Z/vars.fd",
+    "-kernel",
+    "/workspaces/kexec/build-gpu/arch/x86/boot/bzImage",
+    "-device",
+    "loader,file=/workspaces/kexec/disk-files/weights.bin,addr=17179869184,force-raw=on",
+    "-device",
+    "loader,file=/workspaces/kexec/disk-files/qwen.cubin,addr=18373148672,force-raw=on",
+    "-device",
+    "loader,file=/workspaces/kexec/cold-20261101T194124Z/cold-manifest.bin,addr=18522042368,force-raw=on",
+    "-drive",
+    "if=none,id=payload,format=raw,file=/workspaces/kexec/payload.ext4,readonly=on",
+    "-device",
+    "virtio-blk-pci,drive=payload",
+    "-append",
+    "console=ttyS0 earlyprintk=serial,ttyS0,115200 keep_bootcon printk.time=1 kho=on efi=noruntime panic=-1 reserve_mem=1280M:4G:modelos-image",
+    "-device",
+    "vfio-pci,host=0000:02:00.0",
+    "-device",
+    "vfio-pci,host=0000:02:00.1",
+    "-device",
+    "vfio-pci,host=0000:00:0d.0",
+    "-device",
+    "vfio-pci,host=0000:00:0d.2"
+  ],
+  "image_sha256": "84866807e33d35111b16d0f51b439551f5638838d508c81645d74740cf191737",
+  "markers": {
+    "KEXEC_PAYLOAD_PASS": 7.6194870120089035,
+    "KEXEC_FIRST_TOKEN": 85.32196083001327,
+    "MODELOS_READY": 85.42212348700559
+  },
+  "target_image_sha256": "84866807e33d35111b16d0f51b439551f5638838d508c81645d74740cf191737",
+  "qemu_exit": 0,
+  "wall_seconds": 86.08811369400064,
+  "after": {
+    "0000:02:00.0": {
+      "vendor": "0x10de",
+      "driver": "vfio-pci"
+    },
+    "0000:02:00.1": {
+      "vendor": "0x10de",
+      "driver": "vfio-pci"
+    },
+    "0000:00:0d.0": {
+      "vendor": "0x8086",
+      "driver": "vfio-pci"
+    },
+    "0000:00:0d.2": {
+      "vendor": "0x8086",
+      "driver": "vfio-pci"
+    }
+  },
+  "needs_host_reboot": false,
+  "reference_token": 59039,
+  "actual_token": 59039,
+  "token_pass": true,
+  "payload_pass": true,
+  "adoption_status": null,
+  "adoption_pass": false,
+  "producer_flr_observed": false,
+  "pass": true,
+  "first_token_seconds": 85.32196083001327,
+  "timing": "host monotonic marker polling, 100ms resolution; cold from QEMU spawn, warm from pre-kexec marker"
+}

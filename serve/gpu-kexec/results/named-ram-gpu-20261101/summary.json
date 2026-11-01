@@ -1,0 +1,9 @@
+{
+  "cold": "pass: checked token59039",
+  "k1": "pass: normal context release and shutdown; checked token59039",
+  "k2": "precise negative: KHO bytes pass, shutdown skipped, live WPR2 rejected with NV_ERR_INVALID_STATE0x40; old-handle query not reached",
+  "target_image_sha256": "84866807e33d35111b16d0f51b439551f5638838d508c81645d74740cf191737",
+  "all_guests_exited": true,
+  "post_exit_gpu_vendor": "0x10de",
+  "registration_log_warning": "The driver prints RM/PCI ready even after failed PCI probe. Raw rm_ready_seconds is a legacy name for that registration log, not a GPU readiness result. Cubin submission plus the checked result is the K1 execution evidence."
+}

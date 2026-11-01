@@ -1,0 +1,113 @@
+{
+  "linux_commit": "1761a80dcc7c9bbe21c6e4cb64bee241fb98ad95",
+  "receiver_split": "ce804470d1510fce093fb1b49f03b99adaa0f26c",
+  "nvidia_successor_commit": "3751c47901dccc668830e38f8970c06788a4e314",
+  "nvidia_producer_upstream": "1a82fbfda8f321b056eb3568850f9316c5e465c5",
+  "nvidia_producer_test_patch": "84953c21eafc8daa24fa341caa9627a98789aaaf",
+  "payload": {
+    "weights_bytes": 1192235008,
+    "cubin_bytes": 94208,
+    "cubin_offset": 1193279488,
+    "weights_fnv": 1329420083,
+    "weights_sha256": "15f274d4434191168c6f15fa249181aec8691cec378ae066e9e8843a9b171efb",
+    "cubin_fnv": 1423876378,
+    "cubin_sha256": "bcab0f48252e3bf3750ce6b078da8cf7c741622f078490265d56d9e772e3fef4"
+  },
+  "reference": {
+    "path": "docs/minimal-serve/reference.json",
+    "bytes": 10051,
+    "sha256": "5c8d7a5deca23806ac6fd88007797f55a9ee49f7f14752ad2316dae845414c06"
+  },
+  "artifacts": [
+    {
+      "path": "/workspaces/kexec/build-gpu/arch/x86/boot/bzImage",
+      "bytes": 95458304,
+      "sha256": "84866807e33d35111b16d0f51b439551f5638838d508c81645d74740cf191737"
+    },
+    {
+      "path": "/workspaces/kexec/build-gpu/.config",
+      "bytes": 45447,
+      "sha256": "cfdcc8e542372892027ec93684846dcb5c0f2b12e841e54c61f8dc39398df352"
+    },
+    {
+      "path": "/workspaces/kexec/build-stock/arch/x86/boot/bzImage",
+      "bytes": 14423040,
+      "sha256": "913485bd2387b1662122381aa9427e0b9398500f3ff84e7a8fee8ccc8ac94ed2"
+    },
+    {
+      "path": "/workspaces/kexec/build-stock/.config",
+      "bytes": 146992,
+      "sha256": "fb4a06e6c1399f513f966a923a4f5596f8649a96f88002f9dec1aeaa8fa5532c"
+    },
+    {
+      "path": "/workspaces/kexec/warm-init.cpio.gz",
+      "bytes": 169632021,
+      "sha256": "19e2a61c4957290fafa12f3c09f63bf8efdc10ce231a08ad2451996b4f64e0a7"
+    },
+    {
+      "path": "/workspaces/kexec/payload.ext4",
+      "bytes": 2147483648,
+      "sha256": "d75c45a620d95d788a2c6c178e580e473d9726ce44499f4106257cdb6cfff4b9"
+    },
+    {
+      "path": "/workspaces/kexec/nvidia-stock/kernel-open/nvidia.ko",
+      "bytes": 27969392,
+      "sha256": "d9f45d4c463854eed78f1a964a95be17e0b07161ac8aa7c3ba4737ef855fb51e"
+    },
+    {
+      "path": "/workspaces/kexec/nvidia-stock/kernel-open/nvidia-uvm.ko",
+      "bytes": 3627072,
+      "sha256": "f149133d66487eb3f21e52545d4ec7848cf62213750a1b41c629f8ccea88adc6"
+    },
+    {
+      "path": "/workspaces/kexec/payload-module/producer.ko",
+      "bytes": 10480,
+      "sha256": "d3606f8add5106bc9ebd19929def33fd46de01164a605981f7d16033d1fbdd07"
+    },
+    {
+      "path": "/workspaces/kexec/build-gpu/init/modelos_l1/l1-plan.h",
+      "bytes": 6591,
+      "sha256": "f4c418921a48272ef15e1a97ec54c648c3a8b4ceb1f4b7608c512529b7c94ad0"
+    },
+    {
+      "path": "/workspaces/kexec/build-gpu/init/modelos_l1/l1-image.h",
+      "bytes": 405052,
+      "sha256": "c82954b8ea94816e92929eb2af5c3a016a7c1af74c20f0230b4ce9ec974833ff"
+    },
+    {
+      "path": "/workspaces/kexec/build-gpu/init/modelos_l1/l1-golden.h",
+      "bytes": 2788,
+      "sha256": "04d1ec2489eb4f04b9f38dfb1c9864788acd50e10669e7d60fd6527c464838b4"
+    },
+    {
+      "path": "/workspaces/downloads/nvidia-615.78.08/firmware/ucodes_ga10x.bin",
+      "bytes": 58215936,
+      "sha256": "eed53d76248582d71c629e8b6230aee48ce673c91d782301c94e98ac6a6db7aa"
+    },
+    {
+      "path": "/workspaces/downloads/nvidia-615.78.08/firmware/gsp_tu10x.bin",
+      "bytes": 22901632,
+      "sha256": "0c6124c11d59900a05ab5461e5fc7087fc6687a1badead49a7eeca6ed13eeb3b"
+    },
+    {
+      "path": "/workspaces/downloads/nvidia-615.78.08/firmware/gsp_ga10x.bin",
+      "bytes": 27043992,
+      "sha256": "a20100cafd5a85e22b3e13188339730c6ced94bd5f654984dd2ed274ed58d584"
+    },
+    {
+      "path": "/workspaces/downloads/nvidia-615.78.08/firmware/ucodes_tu10x.bin",
+      "bytes": 8837632,
+      "sha256": "6027ab3736f733b5a06e6e61aaae957d1f990426a263849ebcfa8a49eeb4a5d0"
+    },
+    {
+      "path": "/workspaces/kexec/gpu-root/smoke.cubin",
+      "bytes": 5096,
+      "sha256": "a84a928bb078a6a0b20a9b7096129af566c6f74b87500b0e8386fa26efce3e1e"
+    }
+  ],
+  "qemu": "QEMU emulator version 10.0.13 (Debian 1:10.0.13+ds-0+deb13u1)",
+  "guest_memory_mib": 16384,
+  "vcpus": 4,
+  "lock": "/workspaces/gpu.lock",
+  "note": "Same kernel-only target binary for cold, K1 and K2. Kernel source matches published commit; built before documentation-only commit metadata was applied. No bit-reproducible-build claim."
+}

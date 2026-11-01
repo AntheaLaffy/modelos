@@ -1,0 +1,22 @@
+[    3.056758] MODELOS_NVIDIA: RM/PCI ready, no character devices
+[    3.057227] L1_RM_CONTEXT cpl=0 mm=none
+[    3.057514] L1_RM_CALL root status=0x00000000
+[    3.057823] L1_RM_CALL gpu-id status=0x00000000
+[    3.058566] L1_RM_CALL device status=0x00000000
+[    3.059114] L1_RM_CALL subdevice status=0x00000000
+[    3.059467] L1_RM_CALL classes status=0x00000000
+[    3.059790] L1_RM_PROBE_PASS gpu=0x00000002 classes=122 no_userspace=1
+[    3.468859] L1_TRACE_PASS format=modelos-l1-rm version=1 operations=15 symbols=20 gpu_bias=0x0 weights_phys=0x100000000
+[    3.469997] L1_REPLAY_RESOURCES_PASS token=0x40000002 no_submission=1
+[    4.354814] KEXEC_PAYLOAD_PASS phys=0x0000000400000000 weights=1192235008 cubin=94208 weights_fnv=4f3d5733 cubin_fnv=54dea11a mode=0 old_client=0 kho_boot=0
+[    4.355867] KEXEC_WEIGHT_SOURCE phys=0x0000000400000000 vmalloc_mapping=0 kho_boot=0
+[   56.162980] L1_QWEN_WEIGHTS_READY bytes=1192235008 GPU=0x10000000
+[   56.166936] L1_QWEN_PERSISTENT_SUBMIT regs=55 smem=1028 code_bytes=76032
+[   82.026116] L1_QWEN_TOKEN case=0 index=0 got=59039 expected=59039
+[   82.029561] KEXEC_FIRST_TOKEN token=59039 expected=59039 cpl=0 mm=none
+[   82.034220] L1_QWEN_FINISH status=0x0 release=1 matched=1 steps=26 elapsed_ns=25867283780
+[   82.035569] KEXEC_QWEN_PASS matched=1 cpl=0 mm=none
+[   82.036376] L1_RM_CALL replay-resources status=0x00000000
+[   82.048815] L1_RM_FREE status=0x00000000
+[   82.057758] modelos: MODELOS_PRIVILEGE cpl=0 cs=0x10 active_mm_init=1
+[   82.066708] modelos: MODELOS_READY workers=4 pid=1 pid1_mm=none uptime_ns=82068737614

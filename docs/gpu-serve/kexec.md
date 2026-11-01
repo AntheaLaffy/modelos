@@ -1,308 +1,292 @@
-# Kexec/KHO GPU handover experiment
+# Linux to ModelOS through kexec and KHO
 
-Scope: `serve/gpu-kexec/`, this report, and `/workspaces/kexec/` in
-`yunwei356/modelos-vfio`. The L1 and L2 trees and the trim lane's public
-branches are read-only inputs. This brief is not appended to the operator's
-instruction log; only the operator's own quote 35 belongs there.
+KHO RAM handoff and K1 GPU reinitialization work between Linux 6.18.57 and
+kernel-only ModelOS. The successor uses preserved Qwen3-0.6B weights and cubin
+and produces first token **59039**, matching the CPU reference. K2, retaining
+the old CUDA context and skipping NVIDIA shutdown, fails at the fresh RM's
+live-WPR2 guard before old-context adoption. This is a measured negative
+result, not a claim that an adoption implementation is impossible.
 
-## Versions and mechanism
+These are bounded experiments in `yunwei356/modelos-vfio`, not a deployed
+service. Every GPU guest holds `/workspaces/gpu.lock` for its entire lifetime,
+uses 16 GiB and four vCPUs, and releases the lock after exit/vendor inspection.
+No host driver binding, host reset or cluster setting is changed. The four
+passed-through PCI functions remain bound to vfio-pci. Completed runs leave
+the GPU vendor readable as `0x10de`.
 
-The source audit is reproducible with `python3 serve/gpu-kexec/source-audit.py`.
-It records commits, file hashes and line references in
-`/workspaces/kexec/source-audit.json`. The first checkout of the ModelOS fork
-was `6595a5c0983133005c51a1b16e4805cde5209bab`; stock Linux is v6.18.57.
-NVIDIA is 615.78.08, upstream commit
-`1a82fbfda8f321b056eb3568850f9316c5e465c5`.
+## Source and build provenance
 
-The version-specific authority is
-[6.18.57 KHO source](https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/tree/include/linux/kexec_handover.h?h=v6.18.57),
-not the moving latest documentation. This version has
-`kho_add_subtree(struct kho_serialization *, const char *, void *)` and
-`kho_retrieve_subtree(const char *, phys_addr_t *)`; newer documentation
-shows a different API. It requires `kho=on` at boot, in addition to
-`CONFIG_KEXEC_HANDOVER=y` on both kernels.
-
-KHO preserves explicitly registered physical pages/folios/vmalloc backing
-pages and FDT metadata. It does not serialize arbitrary C object graphs,
-repair kernel pointers, preserve CPU virtual addresses, or automatically
-serialize a device driver's state. The FDT ABI is `kho-v1`. Subsystems own
-and validate their own sub-FDT ABI. The receiver recreates memory mappings;
-it does not inherit the old kernel's page tables.
-
-The built-in memblock participant preserves named `reserve_mem=` ranges.
-Both kernels must request the same name, size and alignment. The successor
-looks up `modelos-image` with `reserve_mem_find_by_name()`; revival uses the
-physical range recorded in memblock's KHO subtree. A future model manifest
-can place weight and cubin offsets, lengths and hashes within this range.
-The present RAM test uses a 2-MiB deterministic byte pattern. It is not a
-weight handover or an inference result.
-
-`serve/gpu-kexec/kho.config` enables KHO and disables deferred page init.
-Kconfig additionally selects `KEXEC_FILE`, `LIBFDT`, CMA and memory isolation;
-resolved test configs also enable migration. These dependencies need actual
-compile/link validation against the trimmed MM implementation. Enabling the
-config alone is not acceptance.
-
-## Experiments and acceptance boundaries
-
-1. RAM prerequisite: stock 6.18.57 to stock 6.18.57, same named reserved
-   region and exact byte validation. `ram-test.sh` uses a guest-only GPL
-   module; it does not change either kernel tree. Four vCPUs/4 GiB, no VFIO
-   devices and no GPU lock needed. This isolates KHO failures from GPU state.
-2. K1: full 6.18.57 Linux/NVIDIA to kernel-only ModelOS/NVIDIA, normal
-   shutdown. Require GSP/RM initialization, a checked cubin result and
-   host-observed elapsed time from the pre-kexec marker to that result.
-3. K2: explicitly skip NVIDIA teardown on the producer; hand over a validated
-   manifest of live allocations/queues/RM state, then instrument the new RM's
-   attach attempt. Require an exact error stage/status or a checked result.
-4. Compare cold boot and kexec to first checked generated token only after
-   the GPU token engine exists. A `GPU_READY` log or cubin pass cannot stand
-   in for a first-token measurement.
-
-GPU experiments must use `flock /workspaces/gpu.lock <command>` for their
-entire guest lifecycle, stay at or below 32 GiB, and inspect the host GPU
-vendor after exit. A value of `0xffff` stops further GPU work. This lane
-never changes host bindings, resets a host device or recovers the host.
-
-## K2 source boundary
-
-Stock `kernel_kexec()` calls `kernel_restart_prepare()`, `syscore_shutdown()`
-and `machine_shutdown()`. The NVIDIA PCI shutdown callback
-`nv_pci_shutdown()` calls `nv_pci_remove_helper(pci_dev, false)` and clears
-PCI bus-master enable. Adapter teardown includes `rm_shutdown_adapter()`;
-the adapter path also contains an optional FLR branch. Thus normal kexec
-is not by itself proof of "no bus reset"; the executed branches must be
-instrumented in a hardware run.
-
-No `kho_preserve*`, `kho_retrieve_subtree` or `register_kho_notifier` participant
-exists in the audited stock NVIDIA source. Skipping its shutdown callback
-alone does not keep its host allocations out of the successor allocator,
-reconstruct DMA mappings, reconnect MSI/interrupt handlers or recreate the
-RM object/handle namespace. Passing numeric handles through KHO is not
-sufficient to make them valid in a fresh RM instance. This is a source
-finding, not a measured claim that a particular GSP attach call fails.
-
-Any required producer/receiver changes must be small separate commits in
-the trim-owned public fork branches, with exact hashes recorded here. No
-source changes have yet been proposed as a successful adoption mechanism.
-
-## Results
-
-| Experiment | Observed result |
+| Component | Pin / purpose |
 | --- | --- |
-| Stock 6.18.57 + KHO build | Passed, four build jobs |
-| ModelOS KHO core object | Compiled |
-| Stock-to-stock kexec/KHO RAM continuity | Passed: `kho_boot=0` then `kho_boot=1`; 2,097,152 bytes checked individually |
-| Named region before/after | Physical `0x17ba00000`, FNV32 `6f9c9dc5` in both kernels |
-| ModelOS + KHO + debugfs | Link failed: removed debugfs/VFS interfaces |
-| ModelOS + KHO, debugfs disabled | Link failed: migration/rmap/LRU and other removed interfaces |
-| K1 GPU reinitialization / checked cubin | Not run: target image does not link |
-| K2 running-GSP/context adoption | Not run: same prerequisite; no measured attach error yet |
-| Cold / kexec to first GPU token | Unknown; no GPU token execution qualified in this lane |
+| Both Linux versions | 6.18.57 |
+| Full Linux producer | stable `2ff600d29ee478d0a8d46ef8a58afb5e038fe692` |
+| Receiver-only KHO | Linux fork `ce804470d1510fce093fb1b49f03b99adaa0f26c` |
+| Optional acceptance workload | Linux fork `000452e11`, then `1761a80dcc7c9bbe21c6e4cb64bee241fb98ad95` |
+| Successor direct RM adapter | NVIDIA fork `3751c47901dccc668830e38f8970c06788a4e314` |
+| Full producer NVIDIA/UVM | upstream 615.78.08, `1a82fbfda8f321b056eb3568850f9316c5e465c5` |
+| Producer shutdown instrumentation | NVIDIA fork `84953c21eafc8daa24fa341caa9627a98789aaaf`, applied as a small patch to that full upstream source |
 
-The [RAM result](../../serve/gpu-kexec/results/ram-result.json),
-[console excerpt](../../serve/gpu-kexec/results/ram-excerpt.log),
-[build result](../../serve/gpu-kexec/results/modelos-build-result.json),
-[link errors](../../serve/gpu-kexec/results/modelos-link-errors.log) and
-[source audit](../../serve/gpu-kexec/results/source-audit.json) are committed.
-Full logs, compiled images and module artifacts remain in `/workspaces/kexec/`.
-Resolved configurations are stored beside the results. Neither source tree
-was modified. No GPU guest was started by this lane and no shared GPU lock
-was taken; the RAM-only guest powered off after the warm check.
+Kernel changes are in [yunwei37/linux, modelos/v6.18.57](https://github.com/yunwei37/linux/tree/modelos/v6.18.57).
+Driver changes are in [yunwei37/open-gpu-kernel-modules, modelos/615.78.08](https://github.com/yunwei37/open-gpu-kernel-modules/tree/modelos/615.78.08).
+The two Linux test commits add an opt-in `CONFIG_MODELOS_KEXEC_TEST` workload,
+the payload ABI/validator, first-token boundary and cold/KHO source diagnostic.
+It defaults off; the ordinary L1 five-prompt workload remains selected when
+the test is off. The driver commit adds the producer-only `modelos_keep_gpu`
+parameter, shutdown markers and an FLR-wrapper marker under `CONFIG_KEXEC_CORE`.
+It defaults false. No user-facing driver layer is restored in the successor.
 
-The first RAM attempt did ordinary kexec without finalizing KHO, so both
-boots reported `is_kho_boot()=0`. That run is rejected. The final test writes
-`1` to `/sys/kernel/debug/kho/out/finalize` before `kexec -s -l`; the warm
-probe now requires `is_kho_boot()=1` and refuses to initialize the pattern
-on a warm attempt. This prevents a false pass from rewriting the test data.
+The successor reuses the L1 lane's symbolic resource interpreter and persistent
+Qwen cubin, without modifying L1's paths. Sources/build outputs are private to
+`/workspaces/kexec/`. Full logs and binaries stay there; bounded evidence is
+committed under [`serve/gpu-kexec/results/`](../../serve/gpu-kexec/results/).
+Resolved [producer](../../serve/gpu-kexec/configs/stock-producer.config) and
+[receiver](../../serve/gpu-kexec/configs/gpu-receiver.config) configs are included.
 
-The successful RAM test includes no NVIDIA driver, model weights or cubin.
-It establishes the named-region transport only. Reusing the old physical
-address by coincidence without a KHO boot is not accepted.
+## Receiver link and size
 
-### Reproduction
+The original full KHO selection pulled outgoing `KEXEC_FILE`, CMA/migration,
+debugfs/VFS and removed process-MM roots. Missing symbols included `rmap_walk`,
+`rmap_walk_locked`, `page_vma_mapped_walk`, `__put_anon_vma`,
+`folio_add_anon_rmap_ptes`, `folio_add_file_rmap_ptes`, `lru_add_drain`,
+`folio_unlock`, `_copy_from_user`, `vmlinux_build_id` and `init_vmlinux_build_id`.
+The [historical failed build](../../serve/gpu-kexec/results/modelos-build-result.json)
+retains the complete list. Restoring whole MM files pulled further page-cache
+and VFS dependencies and was abandoned.
 
-Workspace prerequisites: GCC/binutils, make, flex, bison, bc, libssl-dev,
-libelf-dev, kexec-tools, static BusyBox, cpio/gzip, Python, QEMU and KVM.
-Run inside `/workspaces/repository`:
+`CONFIG_KEXEC_HANDOVER_RECEIVER=y` keeps incoming FDT/preserved-page restoration
+and named-region revival, while omitting outgoing serialization/file loading
+and CMA. It links without restoring process VM, reverse mapping or LRU.
+The exact [receiver fragment](../../serve/gpu-kexec/receiver.config) uses:
 
-```sh
-serve/gpu-kexec/build.sh stock
-serve/gpu-kexec/ram-test.sh
-# Compile-only target check; currently expected to fail at final link:
-serve/gpu-kexec/build.sh modelos
-python3 serve/gpu-kexec/source-audit.py
+```text
+KEXEC_HANDOVER=y KEXEC_HANDOVER_RECEIVER=y
+KEXEC=n KEXEC_FILE=n CRASH_DUMP=n CRASH_HOTPLUG=n
+KEXEC_HANDOVER_DEBUG=n KEXEC_HANDOVER_DEBUGFS=n DEBUG_FS=n
+CMA=n MIGRATION=n MEMORY_ISOLATION=n DEFERRED_STRUCT_PAGE_INIT=n
 ```
 
-The RAM test runs a four-vCPU/4-GiB guest with no VFIO devices, powers off
-on completion and bounds its own QEMU lifetime to 180 seconds. It builds
-only a guest test module; nothing is installed into the running host.
-The stock producer debugfs finalization interface is deliberate; the
-kernel-only receiver must not restore VFS just to provide that interface.
+The baseline already has `RELOCATABLE=y` and dead-code elimination. Kconfig
+also selects LIBFDT and memblock's KHO scratch support. The optional acceptance
+workload is separate from the receiver feature.
 
-### Required trim-lane integration before K1/K2
+The same-compiler CPU-profile comparison, repeated on the published source,
+measured bzImage
+721,920 → 726,016 bytes (**+4,096 bytes**), text +3,819 and data +1,084 bytes,
+with unchanged BSS. This includes a small RAM-check initcall and is not the
+cost of the GPU driver/firmware. The [public-source size/config/RAM result](../../serve/gpu-kexec/results/public-receiver-20261101/result.json)
+and [console excerpt](../../serve/gpu-kexec/results/public-receiver-20261101/boot-excerpt.log)
+repeat the [initial result](../../serve/gpu-kexec/results/receiver-20261101/result.json). A public-source reproduction again boots
+stock Linux → ModelOS, reports `kho_boot=1`, checks all 2,097,152 bytes at
+physical `0x17ba00000` (FNV32 `6f9c9dc5`), and reaches CPL 0, PID-1 `mm=none`
+and four workers. An idling kernel-only guest is deliberately stopped by its
+own test harness.
 
-The exact config-enabled receiver cannot currently be linked against the
-trimmed memory subsystem. With debugfs disabled, missing symbols include
-`rmap_walk`, `rmap_walk_locked`, `page_vma_mapped_walk`, `__put_anon_vma`,
-`folio_add_anon_rmap_ptes`, `folio_add_file_rmap_ptes`, `lru_add_drain`,
-`folio_unlock`, `_copy_from_user`, `vmlinux_build_id` and
-`init_vmlinux_build_id`. The complete list is in the build result.
+The option set, size result, public commit IDs and K1/K2 findings were sent
+to the trim Workspace's `/workspaces/logs/kexec-trim-handoff-20261101.md` and
+read back. File delivery is verified; consumption by its running agent is
+unverified because hot message transport is unavailable.
 
-A small receiver-only KHO configuration split is the next integration to
-agree with the trim lane: retain FDT/preserved-page recovery and named-region
-revival, separate outgoing kexec file loading/debugfs and CMA/migration
-producer machinery, and link-check against the trimmed MM. Simply restoring
-anonymous VMAs, reverse mapping and the userspace file-loader interfaces
-would contradict the kernel-only contract. This report is the coordination
-artifact; no changes were pushed into either trim-owned fork branch.
+## What KHO carries in 6.18.57
 
-After that prerequisite, embed matching NVIDIA firmware in the target and
-use the published direct RM adapter. K1 must log the actual shutdown/reset
-branches and require a checked cubin after reinitialization. K2 needs an
-explicit driver-owned serialization/adoption ABI for allocation lifetimes,
-GPU VA, queues, GSP transport, interrupts and DMA/IOMMU state; an old handle
-number alone is not a replayable context. Keep failed attach status and stage
-literal. L1's persistent request queue and GPU decoder are further prerequisites
-for the requested first-token comparison. No GPU timing is inferred here.
+The authority is the [versioned KHO source](https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/tree/include/linux/kexec_handover.h?h=v6.18.57),
+not the moving latest documentation. This version uses
+`kho_add_subtree(struct kho_serialization *, const char *, void *)` and
+`kho_retrieve_subtree(const char *, phys_addr_t *)`. The FDT ABI is `kho-v1`.
+KHO preserves registered physical pages/folios/vmalloc backing pages and
+subsystem metadata. It does not reconstruct arbitrary C graphs, repair old
+kernel pointers or inherit old CPU page tables.
 
-## 中文进展
+Both kernels enable KHO and boot with `kho=on`. The full producer finalizes
+`/sys/kernel/debug/kho/out/finalize` **before** `kexec -s -l`. The first RAM
+attempt omitted finalization and booted with `kho_boot=0`; it is rejected.
+The warm RAM check now fails if it is not an actual KHO boot, preventing a
+false pass from rewriting the expected pattern.
 
-已固定两侧 6.18.57 源码并核对 KHO 的实际 API、保留范围和 NVIDIA shutdown
-路径。KHO 保留的是显式登记的 RAM 与元数据，不自动恢复 RM/GSP 对象。
-stock 6.18.57 → stock 6.18.57 的 KHO 交接已实测通过：warm 侧确认
-`kho_boot=1`，同一物理区的 2 MiB 数据逐字节一致。
-ModelOS 启用 KHO 后最终链接失败；去掉 debugfs 后仍缺少 migration/rmap/LRU
-等已裁除实现。因此 GPU K1、K2 和首 token 计时尚未进行，不能把构建阻塞
-宣称为 GSP 接管失败。报告已给出精确符号清单和 trim lane 所需的接收端依赖
-拆分建议；本 lane 没有修改其他 lane 的文件或两个公开 fork，也没有占用 GPU。
+The memblock participant registers `reserve_mem=1280M:2M:modelos-image`.
+The successor calls `reserve_mem_find_by_name("modelos-image", ...)`; KHO
+revives the name and physical range from memblock's subtree. The measured
+warm physical base is `0x41fc00000`. It contains:
 
-## 2026-11-01: receiver link and stock-to-ModelOS RAM acceptance
+| Item | Layout / check |
+| --- | --- |
+| Flat BF16 Qwen3-0.6B weights | Offset 0, 1,192,235,008 bytes; includes the CPU engine's model header |
+| Offline sm_120 `qwen.cubin` | Offset 1,193,279,488 (2-MiB aligned), 94,208 bytes |
+| `Q3KHO001` manifest | First 64 bytes of the reservation's last 4-KiB page |
+| Weight integrity | SHA256 `15f274d4434191168c6f15fa249181aec8691cec378ae066e9e8843a9b171efb`; FNV32 `4f3d5733` |
+| Cubin integrity | SHA256 `bcab0f48252e3bf3750ce6b078da8cf7c741622f078490265d56d9e772e3fef4`; FNV32 `54dea11a` |
 
-The private tree now links and boots with the trim lane's receiver-only draft,
-`CONFIG_KEXEC_HANDOVER_RECEIVER=y`. This retains original incoming KHO restore
-functions and omits outgoing serialization/file loading/CMA. It does not
-restore process VM, reverse mapping or LRU. An attempted full MM dependency
-closure was abandoned because it pulled unrelated page-cache/VFS roots.
+The little-endian manifest has `magic[8]`, three u64 fields (weight length,
+cubin offset, cubin length), six u32 fields (both FNV checksums, old client,
+device, subdevice, mode), and a diagnostic u64 producer TSC. Modes are 0 cold,
+1 normal shutdown and 2 skipped NVIDIA shutdown. The receiver validates
+lengths and **all payload bytes**, then takes `.text.qwen_persistent`
+(76,032 bytes) from the preserved cubin. Constant/resource metadata, 55-register
+and 1,028-byte shared-memory requirements are compiled in. This is a trusted
+offline image ABI, not a general CUDA ELF linker. A future runtime should use
+a versioned cryptographic image/firmware identity contract.
 
-Actual options: KEXEC_HANDOVER=y, KEXEC_HANDOVER_RECEIVER=y; KEXEC=n,
-KEXEC_FILE=n, CRASH_DUMP=n, CRASH_HOTPLUG=n, KEXEC_HANDOVER_DEBUG=n,
-KEXEC_HANDOVER_DEBUGFS=n, DEBUG_FS=n, CMA=n, MIGRATION=n, MEMORY_ISOLATION=n.
-The baseline already enables RELOCATABLE. The exact resolved delta is retained
-with the [result](../../serve/gpu-kexec/results/receiver-20261101/result.json)
-and [console excerpt](../../serve/gpu-kexec/results/receiver-20261101/boot-excerpt.log).
+## K1: close context, shut down, initialize again
 
-Stock 6.18.57 kexecs into the kernel-only receiver: `kho_boot=1`, physical
-0x17ba00000, 2 MiB checked byte for byte, FNV32 6f9c9dc5; then CPL 0 and
-PID-1 mm=none with four workers. The receiver's early serial console needs
-`earlyprintk=serial,ttyS0,115200 keep_bootcon`; a missing console was not
-accepted as a failed boot. The test's own QEMU was stopped after 20 seconds
-because the kernel-only target intentionally idles. No GPU was attached.
+The full producer loads NVIDIA/UVM built from source and runs `smoke.cubin`;
+all 32 outputs must equal `3*i+7`. It then releases the CUDA context normally,
+copies real weights/cubin from a read-only guest artifact disk into the KHO
+range, finalizes KHO and invokes kexec. NVIDIA's ordinary shutdown callback
+runs with `keep=0`. The successor has a built-in modified driver and firmware,
+no init process, no initramfs, no filesystem, no libcuda and no CPU decoder.
+Its fresh RM boots GSP, builds fresh resources and launches one persistent GPU
+CTA. That launch processes the 26 prompt tokens and produces checked token
+59039 from the CPU reference's first case. The console confirms CPL 0 and
+`mm=none` at the token boundary and kernel-only worker entry.
 
-Size on identical compiler/base configuration: bzImage 721,920 -> 726,016
-bytes (+4,096); ELF text 3,277,592 -> 3,281,411 (+3,819), data 1,370,444 ->
-1,371,528 (+1,084), BSS unchanged. Cost includes a small RAM check initcall.
-These are CPU profile costs, not a GPU driver/image comparison.
+A preliminary [passing K1](../../serve/gpu-kexec/results/gpu-k1-20261101/k1-result.json)
+took 30.548 seconds from `KEXEC_EXEC_BEGIN` to the first token. Its weights-ready
+and token kernel timestamps were 4.005 and 29.795 seconds. The producer's FLR
+wrapper was not called; the scripts request no PCI reset. This establishes
+successful reinitialization without a requested bus reset or an observed
+producer FLR-wrapper call. It is not a hardware trace of every reset signal
+or an assertion about firmware-internal resets.
 
-The exact options and cost were delivered to the trim Workspace at
-`/workspaces/logs/kexec-trim-handoff-20261101.md`; delivery was checked by
-reading the file back. Hot agent-message transport is unavailable, so
-consumption by the running trim session is unverified. Source provenance is
-the trim-owned draft; its complete applied diff remains at
-`/workspaces/kexec/receiver-complete.patch` until canonical fork publication.
-The prior build-failure table above is historical and is superseded for RAM
-receiver linkage. GPU K1/K2 and first-token measurements remain pending.
+An [earlier normal-shutdown attempt with a live context](../../serve/gpu-kexec/results/gpu-k1-20261101/k1-held-context-result.json)
+failed at the same WPR2 guard as K2. Explicit context release before normal
+shutdown is part of the passing K1 recipe.
 
-## 2026-11-01: K1 GPU bring-up and checked first token
+## K2: live GSP and context, precise failure
 
-The [cold result](../../serve/gpu-kexec/results/gpu-k1-20261101/cold-result.json)
-and [normal-shutdown K1 result](../../serve/gpu-kexec/results/gpu-k1-20261101/k1-result.json)
-passed. Both sides use Linux 6.18.57; producer NVIDIA/UVM are compiled from
-615.78.08 source. Guests have 16 GiB and four vCPUs and run under the global
-GPU lock, released between experiments. All host functions remain vfio-pci;
-GPU vendor after each exit is 0x10de. No host reset or binding change occurs.
+The producer retains the checked smoke context. The LD_PRELOAD diagnostic
+records successful root/device allocations and uses a read-only RM class
+query to validate the old namespace: `root=c1d0000e`, `device=5c000002`,
+122 supported classes, status zero. Its shutdown callback prints `keep=1`
+and `KEXEC_NVIDIA_SHUTDOWN_SKIP`, returning before NVIDIA remove/shutdown and
+bus-master clearing. Generic kernel PCI/IRQ/device shutdown is not bypassed.
 
-The producer runs and checks smoke.cubin, releases the CUDA context normally,
-then requests weights/cubin from its read-only artifact disk. A guest module
-copies 1,192,235,008 weight bytes and the 94,208-byte qwen.cubin into the named
-1280-MiB KHO reservation. The manifest contains offsets/lengths, both FNV32
-checksums, producer TSC, mode and diagnostic RM identifiers. The successor
-finds the region by its KHO name, checks all payload bytes and extracts
-`.text.qwen_persistent` from the handed-over ELF cubin. Firmware and resource/
-constant-buffer metadata are built into the kernel. There is no filesystem,
-init, initramfs, libcuda or CPU decoder in the successor. One persistent GPU
-launch processes the first prompt and returns the checked first token.
+The [final K2 result](../../serve/gpu-kexec/results/named-ram-gpu-20261101/k2-result.json)
+and [excerpt](../../serve/gpu-kexec/results/named-ram-gpu-20261101/k2-excerpt.log)
+repeat the [prototype result](../../serve/gpu-kexec/results/gpu-k2-20261101/result.json)
+and show KHO payload validation succeeding in the successor. The failure precedes
+old-context adoption in `_kgspBootGspRm()`, NVIDIA 615.78.08
+`src/nvidia/src/kernel/gpu/gsp/kernel_gsp.c:5438–5450`:
 
-| Functional observation | Cold guest | K1 normal context release + shutdown |
+```text
+kgspIsWpr2Up_HAL() && !PDB_PROP_GPU_PREINITIALIZED_WPR_REGION
+unexpected WPR2 already up, cannot proceed with booting GSP
+return NV_ERR_INVALID_STATE;  // 0x40
+RmInitAdapter failed! (0x62:0x40:2130)
+PCI probe ret=-5
+```
+
+The later printed `0x26` is the probe's initialized `NV_ERR_INVALID_DEVICE`
+fallback after opening the failed device. It is **not** the return of a
+control call with an old handle: that instrumented query is never reached.
+No first-token timing exists for K2. We did not force the preinitialized-WPR
+property or bypass the guard without the state its path requires.
+
+KHO carried the named RAM/FDT range, weights, cubin, manifest, diagnostic RM
+identifiers and TSC. It did **not** carry RM object graphs/locks, GSP RPC queue
+RAM and DMA addresses/head/tail/sequence state, GPU VA/channel/USERD/GPFIFO
+state, IRQ ownership or an NVIDIA resume/import contract. Skipping shutdown
+also does not protect those old driver allocations from the new allocator.
+A real adoption implementation needs a driver-owned ABI for their lifetimes,
+DMA/IOMMU mappings, transport reconnect and firmware identity, then a matching
+RM attach entry. Numeric handles alone do not supply this. K1 is the working
+handover route; K2 is a specific, reproducible unsupported-state boundary.
+
+## Timing and evidence
+
+The original [cold run](../../serve/gpu-kexec/results/gpu-k1-20261101/cold-result.json)
+used `memmap=$` and a slightly earlier target binary, so its 82.893 seconds
+must not be presented as a controlled comparison with the 30.548-second K1.
+A final series uses the **same target image**, same model/cubin, same PCI
+topology and full checksum validation on both paths. Cold uses a named
+`reserve_mem=1280M:4G:modelos-image` range at physical `0x400000000` filled by
+QEMU loader devices, and reports `kho_boot=0`; warm revives named RAM through
+KHO and reports `kho_boot=1`. Neither path uses the old ioremap weight source.
+
+The [final cold result](../../serve/gpu-kexec/results/named-ram-gpu-20261101/cold-result.json),
+[final K1 result](../../serve/gpu-kexec/results/named-ram-gpu-20261101/k1-result.json)
+and [artifact manifest](../../serve/gpu-kexec/results/named-ram-gpu-20261101/artifacts.json)
+use target SHA256 `84866807e33d35111b16d0f51b439551f5638838d508c81645d74740cf191737` on both paths.
+
+| Observation | Direct cold guest | K1 after normal shutdown |
 | --- | ---: | ---: |
-| Checked first token | 59039 | 59039 |
-| Host-observed first-token seconds | 82.893 | 30.548 |
-| Target weights-ready kernel timestamp | 53.699 s | 4.005 s |
-| Target first-token kernel timestamp | 79.594 s | 29.795 s |
+| Correct first token | 59039 | 59039 |
+| Host first-token seconds | 85.322 | 30.428 |
+| Target weights-ready timestamp | 56.163 s | 3.990 s |
+| Target first-token timestamp | 82.030 s | 29.751 s |
 
-Cold timing begins at QEMU spawn; K1 timing begins at the producer's
-`KEXEC_EXEC_BEGIN`, excluding warm-Linux boot/model preparation. Polling
-resolution is 100 ms. These are single functional measurements with different
-prior hardware state, not controlled performance claims. Most of the observed
-delta precedes decoding: weights-ready to token is approximately 25.9 s in
-both. Transfer/cache/clock state has not been isolated. The cold run predates
-an extra early payload-check call in the target, so image hashes differ.
-The [artifact manifest](../../serve/gpu-kexec/results/gpu-k1-20261101/artifact.json)
-keeps this limitation explicit and retains the accepted K1 image on the PVC.
+K1's weights-ready and cubin submission markers are both observed at
+4.720 seconds after the pre-kexec marker; the later checked token establishes
+actual execution. This is the measured time to a submitted runnable cubin,
+not a separately instrumented GSP-only initialization time.
 
-A separate K1 attempt kept the CUDA context open until normal device shutdown.
-That [attempt failed](../../serve/gpu-kexec/results/gpu-k1-20261101/k1-held-context-result.json):
-`_kgspBootGspRm: unexpected WPR2 already up`, RmInitAdapter
-`(0x62:0x40:2130)`, then the direct RM probe status `0x26`. Releasing the
-context before normal shutdown was necessary for the passing K1 recipe.
-The producer's NVIDIA FLR wrapper was instrumented and was not called in the
-passing K1 run; the scripts request no PCI reset. This does not constitute a
-hardware trace of every reset signal or firmware-internal reset.
+The driver's `RM/PCI ready` message is a **registration log**, also printed
+after K2's failed PCI probe. The raw JSON field `rm_ready_seconds` retains
+that legacy name; it must not be interpreted as successful GPU readiness.
+The K1/GPU acceptance uses successful resource setup, submission and the
+checked token instead.
 
-The receiver-only KHO change is now canonical in public Linux commit
-ce804470d1510fce093fb1b49f03b99adaa0f26c. The private GPU measurement hooks
-are being isolated behind a test-only option so the default five-prompt L1
-workload remains unchanged. K2's independent skip-teardown experiment is next.
+Cold timing starts at QEMU spawn and includes firmware/QEMU image loading;
+kexec timing starts at the producer's immediately pre-`kexec -e` marker and
+excludes Linux boot, model preparation and context setup. Host marker polling
+has 100-ms resolution. Kernel timestamps are relative to each target boot.
+These are single functional observations with different prior GPU/CPU state,
+not a performance claim or cold power-cycle benchmark. The cold path still
+spends about 52 seconds moving weights despite matching named-RAM/direct-map
+sources. Transfer/cache/driver/hardware state has not been isolated; the
+observed delta is not established as kexec overhead alone.
 
-## 2026-11-01: K2 precise negative result
+## Reproduction
 
-The [K2 result](../../serve/gpu-kexec/results/gpu-k2-20261101/result.json)
-and [console excerpt](../../serve/gpu-kexec/results/gpu-k2-20261101/boot-excerpt.log)
-show a live old CUDA context and successful producer RM class queries
-(`root=c1d0000e`, `device=5c000002`, 122 supported classes). The producer
-GPU .shutdown callback printed `keep=1` and `KEXEC_NVIDIA_SHUTDOWN_SKIP`.
-Other generic PCI/IRQ/device shutdown is not bypassed. The successor reported
-KHO payload success for all 1,192,235,008 weight bytes and all 94,208 cubin
-bytes, with the same physical reservation and checksums as K1.
+Prerequisites: Linux build toolchains (GCC 14, Clang/LLD 19), make, flex,
+bison, bc, OpenSSL/libelf headers, cpio/gzip, static BusyBox, kexec-tools,
+e2fsprogs, Python, QEMU/KVM/OVMF, the NVIDIA 615.78.08 firmware/full reference
+libraries under `/workspaces/downloads/nvidia-615.78.08`, and the L1 lane's
+offline ptxas plus downloaded Qwen weights. CUDA user libraries are used only
+in the full Linux reference guest. No module or kernel is installed on the
+Workspace's running kernel.
 
-The exact failure is before context adoption: `_kgspBootGspRm()` in NVIDIA
-615.78.08 `src/nvidia/src/kernel/gpu/gsp/kernel_gsp.c:5438-5450` checks
-`kgspIsWpr2Up_HAL()` and the absence of
-`PDB_PROP_GPU_PREINITIALIZED_WPR_REGION`. It prints
-`unexpected WPR2 already up` and returns `NV_ERR_INVALID_STATE` (0x40).
-The console then prints RmInitAdapter `(0x62:0x40:2130)` and PCI probe
-`ret=-5`. The consumer cannot acquire the device: its later printed 0x26
-is the probe's initialized `NV_ERR_INVALID_DEVICE` fallback after the
-open failed, **not** a returned status from an old-handle RM.Control call.
-The old-handle query was instrumented but never reached.
+```sh
+# Dedicated kexec trees: existing checkouts must match the pins; no reset/stash.
+bash serve/gpu-kexec/build.sh stock
+bash serve/gpu-kexec/build.sh modelos
+bash serve/gpu-kexec/ram-test.sh modelos     # CPU only, no GPU lock
+bash serve/gpu-kexec/build-gpu.sh            # offline cubin in /workspaces/kexec
+bash serve/gpu-kexec/build-producer.sh       # full guest driver + producer.ko
+bash serve/gpu-kexec/pack-gpu.sh             # guest initramfs and read-only artifact disk
+flock /workspaces/gpu.lock python3 serve/gpu-kexec/run-gpu.py cold
+flock /workspaces/gpu.lock python3 serve/gpu-kexec/run-gpu.py k1
+flock /workspaces/gpu.lock python3 serve/gpu-kexec/run-gpu.py k2  # expected negative
+```
 
-Therefore this test does not adopt the running GSP or context and has no
-first-token time. It also does not prove that generic adoption is impossible.
-The failure establishes that the fresh RM boot path does not accept this
-live WPR2 state as a valid preinitialized handover. We did not force the
-preinitialized property or bypass the guard without its required state.
+The stock-to-stock RAM prerequisite remains available as `ram-test.sh stock`.
+The kernel-only RAM receiver intentionally idles; the harness bounds its own
+QEMU lifetime and requires warm KHO, RAM-pass and ModelOS-ready markers.
+All three final-series guests exited with QEMU status zero, GPU vendor
+`0x10de`, and unchanged vfio-pci bindings; K2 intentionally has no token.
+The GPU harness bounds a guest at 420 seconds and quits only its own QMP
+socket. It checks the actual token against committed CPU reference data,
+records commands/image hashes/host PCI state, and writes immutable run folders
+plus `*-latest.json` pointers. A negative K2 exits nonzero; its deliverable is
+the observed failure stage, not a false token-pass result. If vendor is
+`0xffff`, `GPU_NEEDS_HOST_REBOOT` stops further GPU tests; no recovery is tried.
 
-What actually crossed KHO: named physical reservation and FDT metadata, flat
-weights, cubin, sizes/offsets/FNV checksums, mode, old RM client/device/
-subdevice identifiers and a diagnostic producer TSC. What did **not** cross:
-serialized RM object graphs/locks, GSP RPC queue allocations and their DMA
-addresses/indices/sequence state, GPU VA mappings/channel/USERD/GPFIFO state,
-IRQ ownership, or a vendor-defined resume/import contract. A valid adoption
-path needs a driver-owned ABI for these states, plus firmware/image identity
-and explicit memory lifetime/DMA protection. Merely keeping old numeric
-handles and skipping shutdown is insufficient in this tested path.
+Raw traces, target/producer binaries and artifact disk are retained in
+`/workspaces/kexec/`. Rebuilt headers can differ in declaration order; shared
+payload bytes and interpreter expressions are checked against the measured
+build. The tested cubin and weights are frozen separately from live L1 output;
+packing verifies their SHA256 hashes. The [earlier source audit](../../serve/gpu-kexec/results/source-audit.json)
+is historical provenance, not an assertion that its old checkout remains the
+current receiver. Only this lane's paths are staged in ModelOS; other lanes'
+work remains untouched.
 
-The guest exited normally through this lane's QMP cleanup; vendor remained
-0x10de and all four functions stayed vfio-pci. No host recovery was attempted.
-K1 is the working route with deliberate context release; K2 is a measured
-negative at the GSP bootstrap guard.
+## 中文结论
+
+KHO 接收端已解除链接阻塞，不必恢复进程虚拟内存、rmap 或 LRU；CPU 配置的
+压缩内核增加 4 KiB。stock Linux → ModelOS 的 2 MiB RAM 交接、真实 Qwen 权重与
+cubin 交接均通过。K1 在先释放 CUDA context、再正常 shutdown 后，ModelOS 能重新
+启动 GSP，直接通过 RM 运行 GPU cubin，首 token 59039 与 CPU 参考一致；目标仍为
+ring 0、mm=none、无 init、无 initramfs。K2 保留 context 并跳过 NVIDIA shutdown 后，
+数据交接成功，但新 RM 在“WPR2 已启动、缺少有效预初始化状态”处返回 0x40，尚未
+执行旧 handle 查询。最终同镜像计时为 cold 85.32 秒、kexec 后 30.43 秒，后者不包含
+预热 Linux 和准备权重时间；搬运阶段差异仍待归因，不能宣称性能收益。
+真正接管需要 RM/GSP 队列、DMA、GPU VA 和对象生命周期的导入
+协议；目前推荐先采用 K1，不应把数字 handle 的保存当作 context 恢复。
