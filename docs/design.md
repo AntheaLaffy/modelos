@@ -1,6 +1,6 @@
 # ModelOS design
 
-_Adopted by Claude on 2026-11-01 from the design lane's draft (`docs/proposals/design-draft.md`, commit `c7d65a9`), with L1 hardware evidence of 2026-11-01 folded in. Only Claude edits this file and `docs/user-instruction.md` (quote 37); the numbered quotes there govern._
+_Adopted by Claude on 2026-11-01 from the design lane's draft; open questions decided in Section 15 (`docs/proposals/design-draft.md`, commit `c7d65a9`), with L1 hardware evidence of 2026-11-01 folded in. Only Claude edits this file and `docs/user-instruction.md` (quote 37); the numbered quotes there govern._
 
 ## 1. Summary
 
@@ -708,19 +708,65 @@ experiment ([Q37]).
 The earlier draft's venue-timing remark is not a technical acceptance criterion.
 No publication deadline is inferred from it; claims are governed by evidence.
 
-## 15. Questions for the operator
+## 15. Decisions taken (2026-11-01)
 
-These identify decisions for Claude to bring to the operator. They do not
-reinterpret the quotations, stop unrelated implementation work, or authorize
-changes to the governing files ([Q37]).
+The operator directed that design questions are Claude's to decide from the
+evidence, record, and act on ([Q40]). Each decision lists the evidence it rests
+on and the condition that would reverse it. Lanes implement these; a lane that
+believes the evidence has changed argues it in its own report.
 
-| Question | Direction and research tension | Position retained until clarified |
-| --- | --- | --- |
-| Does “megakernel at load time” permit separately compiled ancillary prefill, backward or optimizer kernels when a mature backend needs them? | [Q14], [Q21] require the mature megakernel direction. Existing backends do not demonstrate one whole-model kernel covering all target inference and training shapes. | Keep the megakernel objective and no-libcuda ModelOS boundary. Record narrower execution as partial; do not adopt GPUOS or a conventional serving engine as a substitute. |
-| Is reconstructing device execution from retained model bytes sufficient for the first C2 delivery, with live context adoption reported separately? | [Q32]–[Q35] request both recording/replay and Linux-then-kexec investigation. Evidence does not establish NVIDIA context survival. | Investigate L1/L2/K as requested; label K1 data continuity and K2 device continuity separately. Do not declare the full C2 device-state target complete from RAM retention alone. |
-| What execution method should the later GB10 phase use if GPU passthrough remains unsupported? | [Q21], [Q22] discuss Spark; [Q27]–[Q29] explicitly direct g485 KVM/GPU/Thunderbolt testing first. Vendor evidence rejects assuming equivalent Spark passthrough support. | Continue the g485-first path. Keep Spark as a target; its later native/handoff method remains an open platform decision, not a silently cancelled workload. |
-| Does the first production isolation contract cover untrusted tenant data with validated model images, or also hostile custom model/native code? | [Q9] and [Q10] motivate production/request isolation. Research does not justify arbitrary native GPU-code isolation in one privileged address space. | State the proposed validated-image TCB and data-tenant threat model explicitly. Claim no safety for unchecked native extensions; broader support needs additional mechanisms and evidence. |
-| Which numerical SLO/recovery/overhead targets should become release acceptance criteria? | [Q16], [Q19], [Q36] ask for goals and validation but supply no specific SLO values. | Keep Section 2's numbers labeled proposals; preserve all numerical correctness and architectural requirements. Do not report these targets as operator-approved or achieved. |
+**D1. Megakernel scope.** The load-time-compiled execution set may contain
+several kernels (for example separate prefill, decode and, later, backward and
+optimizer kernels); one whole-model kernel is not required. What is required:
+the set is compiled at load time from the mature backend, its memory and launch
+metadata are checked by the node, and no runtime JIT or libcuda exists in
+ModelOS ([Q14], [Q21], [Q26]). *Evidence:* no mature backend found fuses all
+inference and training shapes ([backend audit](research/feasibility.md));
+recording/replay already removes the launch-rate dependence that a single
+mega-kernel was meant to address (L1, `gpu-serve/l1.md`). *Reversal:* a mature
+backend that covers whole-model inference and training with acceptable
+resource pressure.
+
+**D2. C2 first delivery.** The first C2 deliverable is retained **data** plus
+reconstructed execution (K1: weights, cubins, layouts and request state
+preserved; device resources rebuilt). Live **device-context adoption** (K2) is
+a separate claim; C2 is not called complete until K2 or an equivalent
+mechanism is demonstrated. Reported results always name which property they
+show. *Evidence:* KHO RAM handoff passes between two 6.18.57 kernels; no
+source shows NVIDIA GPU state surviving kexec, and the current ModelOS
+receiver does not even link yet (`gpu-serve/kexec.md`). *Reversal:* a working
+K2 with measured resume time.
+
+**D3. GB10 execution.** The Spark/GB10 target runs ModelOS **natively on the
+host** (its own kernel on the machine), not through GPU passthrough, because
+NVIDIA does not support passthrough on DGX Spark. The g485 RTX 5090
+passthrough Workspace remains the development platform; the GB10 port is its
+own milestone with arm64 configs and its own memory contract
+([Q21], [Q27]-[Q29]). *Evidence:* NVIDIA support documentation and
+`research/feasibility.md`; g485 passthrough is demonstrated end to end.
+*Reversal:* an accepted passthrough method on Spark.
+
+**D4. Isolation threat model.** The first production contract covers
+**untrusted tenant data with validated Model Images**: prompts, budgets,
+timing, cancellation and training data are untrusted; the compiler/verifier,
+the Rust core and its checked `unsafe`, the modified driver and firmware are
+trusted. Arbitrary tenant-supplied native GPU code is outside the first
+contract (Section 10.1). *Evidence:* the research finding that Rust alone does
+not contain a GPU kernel's device-memory accesses
+([motivation](research/motivation-numbers.md)) and the failed-prefill and
+cancel/reuse races behind the KV-exposure incident. *Reversal:* load-time
+verification extended to generated native code with its own evidence.
+
+**D5. Acceptance numbers.** The provisional targets in Section 2.1 are adopted
+as the first milestone's acceptance lines (10 % more background training at the
+same tail SLO; resumed token within 1 s after controlled reinitialization and
+5 s after a planned handoff; zero observed cross-tenant disclosure; all
+arenas/references zero at quiescence). The two latency targets (P99 TTFT 1 s,
+P99 ITL 50 ms at a declared load) stay provisional until the first GPU service
+measurement sets them from data. *Evidence:* current CPU functional rates
+(`minimal-serve/results.json`) are not a GPU SLO. *Reversal:* measured
+numbers that make a target trivial or impossible; the change is recorded here
+with the measurement.
 
 ## Direction references
 

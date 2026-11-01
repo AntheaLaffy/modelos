@@ -9,3 +9,6 @@
   from Claude, the supervisor or another lane are not operator words.
 - Work on `main`: `git pull --rebase` before committing, stage only your own
   paths, never force-push or rewrite history.
+- Open design questions are decided by Claude from the recorded evidence
+  and written into the design documents with their reversal condition;
+  lanes do not ask the operator and do not wait for an answer (quote 40).
