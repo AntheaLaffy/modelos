@@ -1,92 +1,186 @@
 #!/usr/bin/env python3
-"""GPU-owner entry points. Never invoked by the CPU all suite."""
+"""GPU-lane suites. CPU all never imports or runs this module."""
+import collections
 import datetime as dt
 import fcntl
+import gzip
+import hashlib
 import json
 import os
 from pathlib import Path
+import shutil
+import stat
 import subprocess as sp
 import sys
 import traceback
 from zoneinfo import ZoneInfo
 
 repo = Path(__file__).resolve().parents[1]
-suite = sys.argv[1]
-assert suite in ('vfio', 'reference', 'l1', 'l2', 'k')
-assert os.environ.get('CODER_WORKSPACE_NAME') == 'modelos-vfio', 'Run only in yunwei356/modelos-vfio'
+suite = {'k': 'k1'}.get(sys.argv[1], sys.argv[1])
+assert suite in ('vfio', 'reference', 'l1', 'l2', 'k1')
+assert os.environ.get('CODER_WORKSPACE_NAME') == 'modelos-vfio', 'GPU owners run only in yunwei356/modelos-vfio'
 date = dt.datetime.now(ZoneInfo('America/Los_Angeles')).strftime('%Y-%m-%d')
-run = date+'-'+dt.datetime.now(dt.timezone.utc).strftime('%H%M%SZ')+'-gpu-'+suite
+run = date+'-'+dt.datetime.now(dt.timezone.utc).strftime('%H%M%SZ')+'-gpu-'+suite+'-'+str(os.getpid())
 folder = repo/'docs/test-results'/run
 folder.mkdir(parents=True)
-report = dict(suite='gpu-'+suite, status='pending',
+report = dict(suite='gpu-'+suite, run=run, status='pending',
               commit=sp.check_output(['git', 'rev-parse', 'HEAD'], cwd=repo, text=True).strip(),
               started_utc=dt.datetime.now(dt.timezone.utc).isoformat())
-code = 2
 devices = ('0000:02:00.0', '0000:02:00.1', '0000:00:0d.0', '0000:00:0d.2')
-def enumerate_devices():
-    result = {}
+marker = Path('/workspaces/logs/gpu-serve/GPU_NEEDS_HOST_REBOOT')
+code = 2
+command = sys.argv[2:]
+if command[:1] == ['--']:
+    command = command[1:]
+
+def sha(path):
+    with Path(path).open('rb') as f:
+        return hashlib.file_digest(f, 'sha256').hexdigest()
+
+def enumerate_host():
+    out = {}
     for name in devices:
-        path = Path('/sys/bus/pci/devices')/name
-        assert (path/'iommu_group').exists(), ('missing IOMMU group', name)
-        result[name] = dict(vendor=(path/'vendor').read_text().strip(),
-                            device=(path/'device').read_text().strip(),
-                            driver=(path/'driver').resolve().name,
-                            iommu_group=(path/'iommu_group').resolve().name)
-    return result
+        p = Path('/sys/bus/pci/devices')/name
+        assert (p/'iommu_group').exists(), ('no IOMMU group', name)
+        out[name] = {key: (p/key).read_text().strip() for key in ('vendor', 'device', 'class')}
+        out[name].update(driver=(p/'driver').resolve().name, iommu_group=(p/'iommu_group').resolve().name)
+    return out
+
+def execute(args, name, env=None):
+    report.setdefault('commands', []).append(args)
+    with (folder/name).open('w') as log:
+        result = sp.run(args, env=env, stdout=log, stderr=sp.STDOUT)
+    assert result.returncode == 0, (name, result.returncode)
+
+def preserve(path):
+    path = Path(path)
+    shutil.copy2(path, folder/path.name)
+
+def vfio_guest():
+    # A stock guest with init proves PCI assignment, not the ModelOS boundary.
+    build = Path('/workspaces/build/tests')/run
+    root = build/'root'
+    for name in ('bin', 'dev', 'proc', 'sys'):
+        (root/name).mkdir(parents=True, exist_ok=True)
+    shutil.copy2('/bin/busybox', root/'bin/busybox')
+    for name in ('sh', 'mount', 'cat', 'poweroff'):
+        (root/'bin'/name).symlink_to('busybox')
+    os.mknod(root/'dev/console', stat.S_IFCHR | 0o600, os.makedev(5, 1))
+    shutil.copy2(repo/'tests/gpu-vfio-init.sh', root/'init')
+    (root/'init').chmod(0o755)
+    entries = b'\0'.join(str(p.relative_to(root)).encode() for p in root.rglob('*'))+b'\0'
+    archive = sp.run(['cpio', '--null', '-o', '-H', 'newc'], cwd=root, input=entries,
+                     stdout=sp.PIPE, stderr=sp.PIPE, check=True).stdout
+    initrd = build/'init.cpio.gz'
+    with gzip.open(initrd, 'wb') as f:
+        f.write(archive)
+    kernel = Path('/boot/vmlinuz-6.12.113+deb13-amd64')
+    args = ['qemu-system-x86_64', '-machine', 'q35,accel=kvm', '-cpu', 'host,host-phys-bits=on',
+            '-global', 'q35-pcihost.pci-hole64-size=128G', '-smp', '4', '-m', '4096',
+            '-nographic', '-no-reboot', '-monitor', 'none', '-net', 'none',
+            '-kernel', str(kernel), '-initrd', str(initrd), '-append', 'console=ttyS0 panic=-1']
+    for device in devices:
+        args += ['-device', 'vfio-pci,host='+device]
+    report['command'] = args
+    report['kernel_sha256'], report['initrd_sha256'] = sha(kernel), sha(initrd)
+    with (folder/'guest-console.log').open('w') as log:
+        result = sp.run(args, stdout=log, stderr=sp.STDOUT, timeout=180)
+    report['qemu_exit'] = result.returncode
+    text = (folder/'guest-console.log').read_text(errors='replace')
+    actual = collections.Counter(tuple(line.split()[1:]) for line in text.splitlines() if line.startswith('TEST_GUEST_PCI '))
+    expected = collections.Counter(tuple(v[k] for k in ('vendor', 'device', 'class')) for v in report['before'].values())
+    assert not (expected-actual), (expected, actual)
+    assert result.returncode == 0 and 'TEST_GUEST_ENUM_DONE' in text and 'Kernel panic' not in text
+    report['guest_devices'] = [list(key)+[count] for key, count in actual.items()]
+    report['scope'] = 'Assigned identities observed inside a fresh stock guest; no GPU initialization/compute claim'
+
+def reference():
+    execute(['bash', 'serve/gpu/prepare-reference.sh'], 'prepare.log')
+    execute(['python3', 'serve/gpu/run-reference.py'], 'command.log')
+    path = repo/'docs/gpu-serve/reference-result.json'
+    lane = json.loads(path.read_text())
+    assert lane['pass'] and lane['compute_pass'] and lane['qemu_exit'] == 0 and not lane['needs_host_reboot']
+    preserve(path); preserve(repo/'docs/gpu-serve/reference-boot.log')
+    report['acceptance'] = lane
+
+def l1():
+    env = {**os.environ, 'JOBS': '4', 'L1_QWEN': '1', 'L1_GATE': 'qwen', 'L1_UEFI': '1'}
+    env.setdefault('L1_KERNEL_BUILD', '/workspaces/build/gpu-serve/modelos-l1-efi')
+    env.setdefault('L1_TIMEOUT', '1800')
+    # The GPU owners' existing model uses RAM above 4 GiB. The lab's CPU
+    # guest bound does not authorize silently relocating their model image.
+    execute(['bash', 'serve/gpu-l1/prepare-qwen.sh'], 'prepare.log', env)
+    execute(['bash', 'serve/gpu-l1/build-modelos.sh'], 'build.log', env)
+    execute(['python3', 'serve/gpu-l1/probe-modelos.py'], 'probe.log', env)
+    shutil.copy2(Path(env['L1_KERNEL_BUILD'])/'.config', '/workspaces/logs/gpu-serve/qwen-kernel.config')
+    shutil.copy2('/workspaces/build/gpu-serve/qwen/image.json', '/workspaces/logs/gpu-serve/qwen-compiled-image.json')
+    execute(['python3', 'serve/gpu-l1/analyze-qwen.py', '--output', str(folder/'checked.json')], 'analyze.log', env)
+    checked = json.loads((folder/'checked.json').read_text())
+    golden = json.loads((repo/'docs/minimal-serve/reference.json').read_text())
+    assert checked['pass'] and len(checked['cases']) == len(golden['cases']) == 5
+    for case, ref in zip(checked['cases'], golden['cases']):
+        assert len(case['output_ids']) == 64 and case['output_ids'] == ref['output_ids']
+    preserve(repo/'docs/gpu-serve/l1-qwen-result.json'); preserve(repo/'docs/gpu-serve/l1-qwen.log')
+    report['acceptance'] = checked
+    report['scope'] = 'Sequential persistent decode 5x64 only; GPU concurrency/cancel and C1/C2/C3 are separate'
+
+def owner_replay():
+    path = folder/'lane-result.json'
+    execute(command, 'command.log', {**os.environ, 'MODELOS_TEST_RESULT': str(path), 'MODELOS_TEST_RUN_ID': run, 'JOBS': '4'})
+    lane = json.loads(path.read_text())
+    assert lane['suite'] == 'gpu-'+suite and lane['run_id'] == run and lane['pass'] is True
+    console = Path(lane['console'])
+    assert console.exists() and sha(console) == lane['console_sha256']
+    preserve(console)
+    assert lane['fresh_guest'] is True and lane['qemu_exit'] == 0
+    if suite == 'l2':
+        assert lane['rm_present'] is False and lane['gpu_written'] is True
+        assert lane['gpu_output'] and lane['gpu_output'] == lane['expected_output']
+        report['scope'] = 'RM-free replay result; recording or full-driver cubin success cannot pass'
+    else:
+        assert lane['kexec_performed'] and lane['kernel_only_after'] and lane['no_userspace_after']
+        assert lane['clock'] == 'host_monotonic_ns'
+        begin, end = lane['host_kexec_begin_ns'], lane['host_first_checked_token_ns']
+        assert isinstance(begin, int) and isinstance(end, int) and 0 < begin < end
+        refs = json.loads((repo/'docs/minimal-serve/reference.json').read_text())['cases']
+        assert 0 <= lane['reference_case'] < len(refs)
+        assert lane['first_token_id'] == refs[lane['reference_case']]['output_ids'][0]
+        text = console.read_text(errors='replace')
+        assert 'KEXEC_EXEC_BEGIN' in text and 'cpl=0' in text and 'mm=none' in text
+        report['kexec_to_first_checked_token_ns'] = end-begin
+        report['c2_state_evidence'] = lane.get('retained_state', 'not demonstrated: first token alone does not prove retained weights/KV/context')
+    report['acceptance'] = lane
+
 try:
     os.chdir(repo)
-    with Path('/workspaces/gpu.lock').open('a') as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
-        assert not Path('/workspaces/logs/gpu-serve/GPU_NEEDS_HOST_REBOOT').exists(), 'GPU stop marker exists'
-        report['before'] = enumerate_devices()
-        assert all(v['driver'] == 'vfio-pci' for v in report['before'].values())
-        assert report['before'][devices[0]]['vendor'] == '0x10de'
-        try:
-            if suite == 'vfio':
-                report.update(status='pass', scope='Host VFIO/IOMMU enumeration only; guest execution is gpu-reference')
-                code = 0
-            else:
-                command = sys.argv[2:]
-                if command[:1] == ['--']:
-                    command = command[1:]
-                if suite == 'reference':
-                    command = ['bash', '-c', 'serve/gpu/prepare-reference.sh && python3 serve/gpu/run-reference.py']
-                if not command:
-                    report['reason'] = 'Lane executable not yet supplied. Pass -- <owning-lane acceptance command>; no result inferred.'
-                else:
-                    acceptance = folder/'lane-result.json'
-                    env = {**os.environ, 'JOBS': '4', 'PATH': str(repo/'tests/bin')+':'+os.environ['PATH'],
-                           'MODELOS_TEST_RESULT': str(acceptance)}
-                    report['command'] = command
-                    with (folder/'command.log').open('w') as log:
-                        exit_code = sp.call(command, env=env, stdout=log, stderr=sp.STDOUT)
-                    report['command_exit'] = exit_code
-                    assert exit_code == 0, 'lane command failed'
-                    if suite == 'reference':
-                        lane = json.loads((repo/'docs/gpu-serve/reference-result.json').read_text())
-                        assert lane['pass'] and lane['compute_pass'] and lane['qemu_exit'] == 0
-                        assert not lane['needs_host_reboot']
-                        report['acceptance'] = lane
-                        report['resource_override'] = 'tests/bin QEMU adapter caps the stock 8-GiB recipe to 4096 MiB / 4 vCPUs; actual argv in command.log'
-                    else:
-                        lane = json.loads(acceptance.read_text())
-                        assert lane['pass'] is True and lane['suite'] == 'gpu-'+suite
-                        assert lane['evidence'], 'lane must link raw fresh-run evidence and its defined acceptance checks'
-                        report['acceptance'] = lane
-                    report['status'], code = 'pass', 0
-        finally:
-            report['after'] = enumerate_devices()
-            if report['after'][devices[0]]['vendor'] == '0xffff':
-                Path('/workspaces/logs/gpu-serve/GPU_NEEDS_HOST_REBOOT').write_text(
-                    'GPU vendor is 0xffff after test; stop GPU work and request operator recovery.\n')
-                raise AssertionError('STOP: GPU requires operator recovery')
+    if suite in ('l2', 'k1') and not command:
+        report['reason'] = 'No complete owner replay/first-token entrypoint supplied; recording and stock RAM handover are insufficient. Use -- <owner-command>.'
+    else:
+        with Path('/workspaces/gpu.lock').open('a') as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            assert not marker.exists(), 'GPU stop marker exists; operator recovery required'
+            report['before'] = enumerate_host()
+            assert all(v['driver'] == 'vfio-pci' for v in report['before'].values())
+            assert report['before'][devices[0]]['vendor'] == '0x10de'
+            try:
+                {'vfio': vfio_guest, 'reference': reference, 'l1': l1,
+                 'l2': owner_replay, 'k1': owner_replay}[suite]()
+                report['status'], code = 'pass', 0
+            finally:
+                report['after'] = enumerate_host()
+                if report['after'][devices[0]]['vendor'] == '0xffff':
+                    marker.parent.mkdir(parents=True, exist_ok=True)
+                    marker.write_text('GPU vendor is 0xffff after test; stop GPU work and request operator recovery.\n')
+                assert report['after'] == report['before'], 'STOP: device identity/driver changed; no further GPU work'
 except Exception as exc:
-    report.update(status='fail', error=str(exc), traceback=traceback.format_exc())
+    report.update(status='fail', error=str(exc), traceback=traceback.format_exc(), owning_lane='gpu-'+suite)
     code = 1
 finally:
     text = json.dumps(report, indent=2)+'\n'
     (folder/'result.json').write_text(text)
     (folder.parent/f'{date}-gpu-{suite}.json').write_text(text)
-    (folder/'summary.md').write_text(f'# GPU {suite}: {report["status"]}\n\nSee result.json and command.log.\n')
+    summary = f'# GPU {suite}: {report["status"]}\n\nSee result.json and command/console logs.\n'
+    (folder/'summary.md').write_text(summary)
+    (folder.parent/f'{date}-gpu-{suite}.md').write_text(summary)
     print(text)
 raise SystemExit(code)

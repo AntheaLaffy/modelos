@@ -32,7 +32,7 @@ huggingface-hub 0.30.2. The checkpoint cache under
 `/workspaces/models/qwen3-0.6b/hf` and the Linux Git object store under
 `/workspaces/src/linux` must exist. To provision an empty Workspace, follow
 the existing [serve reproduction](minimal-serve/README.md#reproduce-and-lifecycle)
-and [fork instructions](kernel-trim/README.md#public-fork-publication-quote-30) first.
+and [fork instructions](kernel-trim/README.md#public-fork-publication) first.
 The runner fails visibly on missing prerequisites; it does not install host
 drivers or invent a replacement model/source version.
 
@@ -44,8 +44,11 @@ to the existing scripts' fixed `/workspaces` paths. Existing `kernel/` and
 snapshot, preserving other lanes' working trees and VMs. The checkpoint
 cache is copied, and the installed Python environment is mounted read-only.
 The original model flat file, compiled kernels and prior inference results
-are not reused. The Linux fork pin comes from `kernel/sources.env`; the serve
-builder reconstructs its separately recorded upstream-plus-patches source.
+are not reused. The Linux fork pin comes from `kernel/sources.env`. The
+kernel suite checks out pristine v6.18.57, applies every actual fork commit
+in order, verifies the resulting source tree, then calls the trim builder.
+The serve builder's current source recipe is recorded separately; during
+its migration, a run is pinned to the committed recipe, never dirty lane work.
 Source downloads may be cached; compilation and model export/reference
 inference are fresh. A successful run stops its serving VM through QMP.
 
@@ -62,7 +65,7 @@ are evidence/debug artifacts, not additional Coder Workspaces or services.
 | Engine numerics / `unit` | `tests/numerics.py` links `serve/qwen_fp.c` and includes the actual `qwen.h`; HF hooks capture each transformer layer | For the first three prompt positions, compare all 1024 hidden values after all 28 layers, at arena capacities 3, 64 and 256: 252 comparisons. Require finite/allclose outputs with absolute and relative tolerance 0.0005, exact argmax IDs, and maximum-logit absolute error at most 0.005. Record actual errors. This covers nonzero-position RoPE and KV history; it is not exhaustive numerical verification of every input or every logit. |
 | Arena primitive / `unit` | Same actual header/layout and engine calls | Arena bytes equal real scratch size plus `2 * 28 * capacity * 1024 * sizeof(float)`; a 64-byte trailing canary remains intact across all layer calls at each tested capacity. No copied inference or allocator implementation. |
 | Request lifecycle / `integration` | Existing real kernel domain scheduler through `serve/client.py --test` | Admission, READY/BUSY/DONE, cancellation, invalid-budget rejection, descriptor release and arena counters are observed on the real kernel. There is currently no standalone host domain-unit API: these checks are integration coverage, not a claim of isolated lifecycle unit coverage or exhaustive race/fault coverage. |
-| Kernel image / `kernel` | Fresh `kernel/build.sh` for `modelos-trim-cpu` and `modelos-trim-cpu-rust`; existing `kernel/audit-entry.py`; `kernel/boot.sh` under KVM | Both images compile from the fork pin, boot without initrd/rootfs/user init, reach four workers at CPL 0 with `mm=none`, pass kthread stop/return 37, remain busy through 20 seconds, and quit via QMP at 30 seconds. Config and ELF checks remove user executable formats and user-entry/exec symbols; the existing audit additionally requires zero user GDT entries and zero syscall/sysenter/sysret/sysexit instructions. |
+| Kernel image / `kernel` | `tests/kernel_series.py` reconstructs the actual deletion/integration series from `yunwei37/linux` `modelos/v6.18.57` on pristine upstream commit `2ff600d29ee478d0a8d46ef8a58afb5e038fe692`; existing `kernel/build.sh`, `kernel/audit-entry.py`, `kernel/boot.sh` | Every commit applies in order and the reconstructed Git tree equals the pin's tree; both C/Rust profiles build and boot without initrd/rootfs/user init. Four workers reach CPL 0/mm=none and 20-second busy reports, stop/return is 37, QMP quits at 30 seconds. Existing ELF/GDT/opcode audit passes. Patch hashes, source/tree pins, compiler/image/config hashes are retained. Shallow history is deepened only in the disposable source clone. |
 | Image regression / `kernel`, `integration` | Measure actual bzImage/ELF and config/image SHA256 | CPU C/Rust bzImage at most 708608 bytes (recorded 644096 + 10%, rounded up to 512 bytes); serve at most 1510503 bytes (recorded 1373184 + 10%, rounded up). Report exact bytes and hashes. A threshold violation fails the suite for owner review; thresholds are size budgets, not proof of semantic minimality or resident-memory use. |
 | Serve correctness / `integration` | Fresh `serve/build.sh`, the same `kernel/audit-entry.py` used for the trim images, `serve/boot.py`, `serve/client.py --test`, QMP stop | Five prompts × 64 greedy tokens exactly equal the newly regenerated FP32 reference. All four worker contexts are CPL 0 / `mm=none`; task scans report zero user address spaces. Serve config disables initramfs and executable formats; the common entry audit requires absent user-entry/exec/user-MM symbols, zero user GDT entries and zero syscall return instructions. A static failure does not skip the independent runtime checks, but still fails integration overall. |
 | Concurrency/cancellation / `integration` | Same existing acceptance client | Four simultaneous 64-token streams match exactly; a fifth cancels after at least four matching prefix tokens and before 64. Peak active domains is at least five. All arenas/descriptors/bytes return to zero and admitted equals released. Cancellation may race with already transmitted tokens. |
@@ -74,48 +77,68 @@ support the no-user-execution claim. They do not prove that Linux task structs,
 kernel page tables, internal allocators or housekeeping scheduling disappeared.
 The C CPU prototype also does not establish the planned Rust/GPU architecture.
 
+The kernel suite compares each built ELF SHA256 with the trim lane's
+`current-cpu-measure.json` / `current-rust-measure.json`. This is **provenance
+only**: a differing hash is recorded, never a failure by itself. Source path,
+build timestamp and toolchain can affect it. Source reconstruction, static
+checks, size budget and real boot are the acceptance criteria.
+
 ## GPU suites: GPU owners only
 
-Run these only in `yunwei356/modelos-vfio`, on g485. The test lane does not
-run them. Every suite holds `/workspaces/gpu.lock` for its device experiment,
-checks the existing stop marker and current VFIO bindings, and records
-before/after vendor/driver/IOMMU enumeration. No suite rebinds, resets, or
-recovers the host. A vendor read of `0xffff` means stop and report for
-operator recovery. Enumeration alone is not GPU compute acceptance.
+These scripts are delivered for `yunwei356/modelos-vfio` on g485. The test
+lane runs no GPU suite in modelos-dev. CPU lab guests remain at most 4 GiB
+and four vCPUs; GPU owners retain their documented reference/L1 memory layout
+(the current L1 model starts at physical 4 GiB and its accepted guest is
+8 GiB). The wrapper does not silently shrink or relocate that image. Builds
+remain at four jobs. Each executing suite holds `/workspaces/gpu.lock` through
+teardown and post-exit checks, checks the existing stop marker and all four
+VFIO/IOMMU identities, and records changes. It never binds/resets/recovers a
+host device. Vendor `0xffff` writes the existing stop marker and stops work.
+Owner commands must finish their own guest and must not nest another GPU lock.
 
 ```sh
 tests/run.sh gpu-vfio
 tests/run.sh gpu-reference
-# When each owner has its acceptance command, execute it through the wrapper:
-tests/run.sh gpu-l1 -- <L1-owner-command>
-tests/run.sh gpu-l2 -- <L2-owner-command>
-tests/run.sh gpu-k -- <K-owner-command>
+tests/run.sh gpu-l1
+tests/run.sh gpu-l2 -- <L2-owner-replay-command>
+tests/run.sh gpu-k1 -- <K1-owner-handover-command>
 ```
 
-`gpu-reference` wraps the existing preparation and Python reference runner.
-The existing shell runner is not nested because it already takes the same
-GPU lock. `tests/bin/qemu-system-x86_64` caps the old recipe's 8-GiB default
-to 4096 MiB and four vCPUs; the actual argument vector is recorded in the
-console log. This 4-GiB rerun is a new acceptance attempt, not a reuse of the
-historical 8-GiB result. Builds remain at four jobs. Other GPU owner commands
-must launch QEMU through PATH so the same adapter enforces the lab limits;
-they must not take a nested GPU lock already held by the wrapper.
-
-| Suite / owner | Acceptance boundary |
+| Suite / owner | Executable and pass criterion |
 | --- | --- |
-| `gpu-vfio` / GPU lanes | All four assigned functions (GPU, audio, two Thunderbolt functions) exist, use vfio-pci and have IOMMU groups; GPU vendor is 0x10de. This checks Workspace-visible host assignment. Guest enumeration/usable GPU is established by the reference suite. |
-| `gpu-reference` / reference/L1 lane | Stock Linux guest initializes source-built 615.78.08 driver, loads precompiled sm_120 smoke cubin, launches 32 threads and checks every `3 * thread_id + 7` output (first 7, last 100); guest exit 0 and healthy post-exit GPU vendor. This explicitly uses guest user space/libcuda and proves only the reference. |
-| `gpu-l1` / L1 lane | Per design §8 and [the L1 report](gpu-serve/l1.md): raw ioctl/mmap/submission-memory recording; symbolic handles/addresses; tested trace reduction; fresh kernel-only replay through built-in RM without ioctl/libcuda; checked cubin output/completion; persistent request queue; Qwen decode token comparison and request buffer/cancel/reclamation checks. Each intermediate stage is separately reported; reference success cannot imply L1 acceptance. |
-| `gpu-l2` / L2 lane | Per [its report](gpu-serve/l2.md): GSP RPC/MMIO and initialization memory captured and symbolized, dynamic responses handled; first require standalone guest replay without nvidia.ko and checked 32-word GPU output/completion, then fresh kernel-only ModelOS integration, persistent workload/token correctness and resource reclamation. Record capture gaps, dropped events, firmware/driver/VBIOS/trace hashes, linked RM removal and literal failures; compiled replay code is not acceptance. |
-| `gpu-k` / K lane | Per design §8 and [its report](gpu-serve/kexec.md): stock Linux prepares the device/model, then actually kexecs into kernel-only ModelOS. Treat stock-to-stock RAM/KHO continuity as a prerequisite only. Report K1 shutdown/reinitialize and K2 live-GSP/context adoption independently, with exact failed stage/status where unsuccessful. Prove CPL 0/no user execution after transition, real post-kexec GPU completion/model correctness, exactly which weights/context/KV bytes survive, and teardown/error behavior. Measure first-token recovery only once GPU decoding works. One successful K variant does not pass the other. |
+| `gpu-vfio` / GPU infrastructure owners | Build a minimal stock-Linux initramfs from static BusyBox and `tests/gpu-vfio-init.sh`, boot the exact Debian 6.12.113+deb13-amd64 stock kernel under Q35/KVM with the four assigned functions, 4 GiB/four vCPUs. Read PCI vendor/device/class **inside the guest**. Every assigned host identity must appear with the required multiplicity; enumeration completion marker, QEMU exit 0 and unchanged post-exit bindings are required. Host `vfio-pci` binding alone cannot pass. No GPU driver or compute is claimed. |
+| `gpu-reference` / reference lane | Wrap existing `serve/gpu/prepare-reference.sh` and `run-reference.py`, without nesting its shell lock. Require 32 checked sm_120 cubin words `3*i+7`, first 7/last 100, compute_pass, QEMU exit 0 and healthy unchanged assignment. This ordinary guest has user space/libcuda and does not pass ModelOS replay. |
+| `gpu-l1` / L1 lane | Wrap existing `prepare-qwen.sh`, `build-modelos.sh`, `probe-modelos.py` with Qwen gate/UEFI, then `analyze-qwen.py`. Preserve the actual profile/compiler manifest. Require a fresh kernel-only persistent GPU launch, CPL 0/mm=none, checked release/RM free, QMP exit 0, and **all five actual 64-token output arrays equal the CPU reference**. Independently check the five arrays after the lane analyzer. No generic command exit or old checked JSON can substitute. This is sequential L1 decode acceptance, not GPU service concurrency/cancel or C1/C2/C3. |
+| `gpu-l2` / L2 lane | Run the owner's real replay command. Require a fresh guest with no RM, real GPU-written output exactly equal to the nonempty expected array, QEMU exit 0 and hash-bound raw console. Current recording/capture scripts alone are insufficient. First qualify standalone RM-free replay as in [l2.md](gpu-serve/l2.md), then qualify any kernel-only integration separately. |
+| `gpu-k1` / K lane | Run the owner's real Linux-to-ModelOS normal-shutdown kexec command. Require actual kexec, no user space after transition, CPL 0/mm=none, and a **checked first generated token** equal to the named CPU reference case. Measure host monotonic time from immediately before initiating kexec to receiving/validating that token; require positive ordered timestamps and QEMU exit 0. A cubin, GPU_READY, RAM KHO or device probe cannot pass. K2 live-context adoption remains separate. |
 
-L1/L2/K have no unified owner executable yet. With no supplied command the
-wrapper records **pending** and exits 2; it does not invent an implementation
-or run the reference instead. An owner command writes its real acceptance
-JSON to `$MODELOS_TEST_RESULT` with `suite`, `pass`, and nonempty `evidence`
-linking the fresh raw logs, checked outputs and the owner-defined substage
-results. Exit 0 alone is insufficient. The wrapper preserves that JSON and
-does not turn incomplete substages into full milestone acceptance.
+For L2/K1, no command means **pending**, exit 2, with no device access. The
+owner writes `$MODELOS_TEST_RESULT` in the new run directory. Common fields:
+`suite` (`gpu-l2` or `gpu-k1`), `run_id` equal to `$MODELOS_TEST_RUN_ID`,
+`pass`, `fresh_guest`, `qemu_exit`, `console` path and `console_sha256`.
+L2 additionally supplies `rm_present=false`, `gpu_written=true`, `gpu_output`
+and `expected_output`. K1 supplies `kexec_performed`, `kernel_only_after`,
+`no_userspace_after`, `clock="host_monotonic_ns"`, `host_kexec_begin_ns`,
+`host_first_checked_token_ns`, `reference_case` (0..4), and `first_token_id`.
+Raw logs and checked arrays are retained, not just owner assertions. A failed
+command or missing evidence is a failure, not acceptance. Optional K1
+`retained_state` must identify weights/code/KV regions, before/after hashes,
+ownership and restored output; without it K1 first-token success still does
+not establish C2 object-state survival. `gpu-k` is an alias for `gpu-k1`.
+
+## Claim-to-suite map and current status
+
+| Claim in governing design | Suite/evidence that would demonstrate it | Current status |
+| --- | --- | --- |
+| C1: request is the machine scheduling/resource unit | `performance`: same Core/backend ModelOS versus strongest tuned Linux, fixed serving SLO/load, background LoRA progress, P99/goodput and total machine costs; implementation ownership must also match the design | **Not demonstrated.** Protocol only, not run. CPU request scheduling and lane-recorded L1 token equality are prerequisites, not C1 benefit. |
+| C2: model state lifetime independent of runtime/kernel | `gpu-k1` checked resumed token with retained weight/code/prefix/KV integrity manifest, plus cold/reload controls and GB10 physical-memory/KV-capacity accounting. Report K1 reconstruction versus K2 live-context continuity independently. | **Not demonstrated.** Stock-to-stock 2-MiB RAM KHO is partial mechanism evidence. K1-to-first-token and retained model-object correctness are not qualified by the test lane. |
+| C3: load-time protection in one privileged address space | `isolation` adversarial spatial/temporal ownership suite, then paired checks-on/off `performance` overhead; reject cross-request/stale-generation/late-DMA accesses and preserve victim golden outputs | **Not demonstrated.** `isolation` is explicitly not run; normal token equality, arena balance, Rust compilation and bounds-only tests do not establish isolation. |
+
+The November 1 lane report records L1 5x64 equality, but this CPU test lane has
+not rerun a GPU. Its recorded 8-GiB run and raw artifacts remain lane evidence,
+not a fresh result of these new wrappers. Latest CPU statuses and any migration
+failure are in the dated summary under `docs/test-results/`; historical
+October 31 static failures remain immutable.
 
 ## Milestones and runners
 
@@ -128,27 +151,82 @@ does not turn incomplete substages into full milestone acceptance.
 | M3: KHO preservation and protection | Byte/object integrity across real kexec, recovery time, adversarial cross-request memory checks and fault injection with checked outcomes | K/runtime owners implement and run; no present CPU success implies C2/C3. |
 | M4: training, failover, soak | Real training-domain workloads, four-Spark failover and prolonged load with bounded admission, cancellation, error recovery and no resource growth | Training/fleet owners run on the declared hardware; pending. |
 
-## Performance protocol (later; no current performance acceptance)
+## Performance protocol: exact matrix, NOT RUN
 
-Functional rates emitted by the existing client include prefill and TCP,
-exclude model loading/boot/tokenization, and come from a shared host. They
-are diagnostic observations only. Do not interpret them as an OS speedup.
+`tests/run.sh performance` writes this protocol as machine-readable JSON and
+returns 2 with `status=not_run`, `pass=null`; it launches no benchmark.
+`tests/run.sh isolation` similarly records the C3 fault/overhead protocol as
+not run. Definitions live in `tests/protocol.py`. The platform/model and
+baseline choices come from design sections 3/5. Sampling and load choices
+below are the test lane's proposed experiment protocol, not a change to the
+governing design or evidence that its targets were achieved.
 
-Before measuring design claims, freeze hardware/firmware, model/tokenizer and
-precision, prompts/arrival trace, context/output distributions, batch/admission
-policy, SLO and failure accounting. Compare tuned Linux (isolcpus, nohz_full,
-SCHED_FIFO/cgroups as appropriate) and **Linux with the same Core and the
-same backend/megakernel** against ModelOS. Keep weights, kernels, math mode,
-request load and usable device memory equal, and report any differences.
-Measure warmup separately, repeat independent runs, randomize comparison
-order, retain raw timestamps and report spread/confidence intervals. Record
-TTFT, inter-token latency, P50/P95/P99, throughput, goodput at the same SLO,
-CPU/device utilization, resident/model/KV memory, admission failures and
-cancellations. Separate loading, steady state, interference, restart and
-kexec recovery; use ablations to isolate the OS contribution from backend
-fusion. Run on declared hardware with interference/power/thermal state
-controlled or recorded. Select repetition counts and SLOs before examining
-outcomes. No threshold or performance result is claimed by this harness.
+| Axis | Exact values |
+| --- | --- |
+| Platform/model rows | RTX 5090 × {Qwen3-0.6B, Llama-3.2-1B, Qwen3-8B}; GB10 × {Qwen3-30B-A3B} |
+| Systems | Linux + same Core/backend; tuned Linux + same Core/backend; ModelOS + same Core/backend |
+| Arrivals | Five fixed prompt texts from the CPU reference, 64 new tokens, evenly spaced; first 10000 arrivals from the pinned BurstGPT test split with relative timing rescaled to offered rate |
+| Background | None; one continuous same-model LoRA job |
+| Offered rates | 25%, 50%, 75%, 90% of tuned-Linux isolated capacity for that platform/model/arrival contract |
+| Replication | Five independent repetitions; RNG seed 0 shuffles system order within each matched block |
+| Window | 1000 warmup arrivals excluded; then 10000 offered arrivals, with draining and all failures/rejections reported |
+
+This is 4 × 3 × 2 × 2 × 4 × 5 = **960 logical cells**, not 960 executed
+experiments. Before admission, freeze exact model/tokenizer/precision/backend/
+cubin/compiler and Core hashes, native context/admission/capacity contract,
+dataset revision/split/file hash, LoRA rank/optimizer/data/seed/token contract,
+and hardware/firmware/power state. Linux tuning records CPU/IRQ affinity,
+`isolcpus`, `nohz_full`, worker `SCHED_FIFO` priority and background cgroups.
+These unresolved manifests and missing qualified same-backend implementations
+are explicit blockers; the stub invents no hashes or measurements. vLLM V1,
+SGLang, TRT-LLM and Linux+MPK are separate service references, never substitutes
+for the paired same-backend OS control.
+
+Metric definitions use identical external gateway `monotonic_ns` timestamps:
+
+- **TTFT**: first received token minus tokenized request submission; includes
+  queueing, prefill and transport, excludes tokenization.
+- **ITL**: adjacent token receipt gaps, i >= 1; report pooled gaps and the
+  distribution of each request's maximum gap separately. **E2E** is final
+  requested token minus submission; report DONE latency separately.
+- **P50/P95/P99**: nearest rank `ceil(p*N)` with N reported. Rejects, failures
+  and cancellations have separate counts and remain in the offered-work
+  accounting; never silently discard them from success denominators.
+- **Frozen SLO**: TTFT and per-request maximum-ITL thresholds are 1.1 times
+  their tuned-Linux isolated calibration P99, fixed before the paired runs.
+  Calibration/profile details must be retained; thresholds are not chosen
+  after seeing ModelOS results. Calibration uses tuned Linux with no
+  background and one request in flight, 1000 warmup then 10000 arrivals.
+  Capacity search doubles from 1 request/s until failure, then performs 20
+  bisections with 10000 arrivals per point; capacity requires at least 99%
+  of offered requests completing within both frozen SLOs.
+- **Goodput**: successful, noncancelled requests meeting both SLOs divided
+  by the measurement arrival-window seconds. Report all-token output/s and
+  completed-request output/s separately, including cancelled prefixes.
+- **C1 effect**: background LoRA tokens contributing to completed optimizer
+  updates per second, ModelOS/tuned-Linux ratio at equal offered inference
+  work, same SLO and comparable goodput. Report steps/s and checked training
+  correctness. No gain or a winning Linux control is a valid negative result.
+- **Machine cost**: total host plus gateway CPU seconds, physical bytes/KV
+  capacity (shared GB10 pages counted once), GPU utilization, joules and
+  thermal/power state. Lower application CPU alone is not an OS benefit.
+- **Uncertainty**: all five paired results, paired effect distribution and
+  95% bootstrap CI (seed 0, 10000 resamples); no single functional-run speedup.
+- **C2 timing**: K1 uses host time immediately before initiating kexec through
+  receipt/validation of the first resumed token. Record image load,
+  quiescence, shutdown, reconstruction and reconnect within that total, and
+  compare identical boundaries against cold/reload controls. Data retention
+  and live GPU-context retention are separately checked.
+- **C3 overhead**: `100 * (1 - goodput_checks_on / goodput_checks_off)` on
+  paired identical trusted workloads, with TTFT/ITL and CPU/memory costs.
+
+`isolation` requires rejected/confined KV under/overflow and cross-request
+access, cancel/free/reuse races with stale generations, delayed completion/
+DMA, epoch changes and failed admission/prefill. Victim byte hashes, canaries
+and token reference must stay intact; every live reference, quarantine and
+arena must be accounted after drain. Preserve injection descriptors/seeds,
+verifier decisions and DMA/completion traces. Ordinary correct generation
+is not this test. No current performance or isolation acceptance is claimed.
 
 ## Result format and failure handling
 
@@ -157,8 +235,10 @@ outcomes. No threshold or performance result is claimed by this harness.
 retains immutable per-run JSON, command/build/client/serial logs, fresh
 reference, numerics, hashes, counters and summary. Large logs use `.log.gz`.
 `run.json` records the exact project/source pins, Workspace identity,
-resource limits and elapsed results; each suite is pass/fail, never inferred
-from old reports. GPU suites additionally support pending (exit 2).
+resource limits and elapsed results; each executed suite is pass/fail, never
+inferred from old reports. GPU suites additionally support pending (exit 2);
+performance/isolation stubs record not_run with pass=null and exit 2. Every
+CPU all run refreshes the dated summary and owner-handoff report automatically.
 
 If compilation or a product assertion fails, preserve the full log and
 literal failure, name the owning lane and leave its code alone. If a wrapper

@@ -79,13 +79,20 @@ def unit():
 
 
 def kernel():
+    command(['python3', 'tests/kernel_series.py'], 'kernel-series.log')
     profiles = {}
     for profile in ('modelos-trim-cpu', 'modelos-trim-cpu-rust'):
         # Continue to the second independent profile even if the first fails.
         try:
-            command(['bash', 'kernel/build.sh', profile], profile+'-build.log')
+            command(['bash', 'kernel/build.sh', profile], profile+'-build.log',
+                    env={**os.environ, 'LINUX_SRC': '/workspaces/src/linux-series'})
             build = Path('/workspaces/build')/profile
             record = image_checks(build, 708608)  # Historical + 10%, round up to 512 bytes.
+            measure = 'current-rust-measure.json' if profile.endswith('-rust') else 'current-cpu-measure.json'
+            historical = json.loads((REPO/'docs/kernel-trim/trim'/measure).read_text())
+            record['trim_record_provenance'] = dict(record=measure, recorded_vmlinux_sha256=historical['sha256'],
+                actual_matches=record['vmlinux_sha256'] == historical['sha256'],
+                acceptance='Informational only: timestamps/compiler/build paths may change the hash')
             command(['bash', 'kernel/boot.sh', profile], profile+'-boot.log',
                     env={**os.environ, 'ACCEL': 'kvm', 'BOOT_TIMEOUT': '30'})
             boot = (EVIDENCE/(profile+'-boot.log')).read_text()
@@ -133,6 +140,9 @@ def integration_acceptance():
                 assert controller.poll() is None, 'controller exited before VM record'
                 time.sleep(0.1)
             assert vm.exists(), 'controller did not create VM record'
+            # The snapshot contains historical lane reports. Never label an old
+            # result as this VM's evidence if readiness fails before client finally.
+            (REPO/'docs/minimal-serve/results.json').unlink(missing_ok=True)
             command([PYTHON, 'serve/client.py', '--test'], 'integration-client.log')
         finally:
             if controller is not None and Path('/workspaces/build/serve/qmp.sock').exists():
@@ -170,7 +180,8 @@ def inside(suite):
             result['status'] = 'pass'
         except Exception as exc:
             result.update(status='fail', error=str(exc), traceback=traceback.format_exc(),
-                          triage='Inspect evidence to distinguish harness, prerequisite and owning-lane product failure.')
+                          owning_lane={'unit': 'serve', 'kernel': 'trim', 'integration': 'serve/trim'}.get(name, 'test'),
+                          triage='Owner handoff: inspect the raw command and static/runtime evidence; test lane does not change product code.')
         result['seconds'] = time.time()-started
         RESULTS[name] = result
         (EVIDENCE.parent/(name+'.json')).write_text(json.dumps(result, indent=2)+'\n')
@@ -184,10 +195,12 @@ def clone(source, dest, revision):
 
 
 def outside(suite):
+    if suite in ('performance', 'isolation'):
+        return sp.call(['python3', str(REPO/'tests/protocol.py'), suite])
     if suite.startswith('gpu-'):
         return sp.call(['python3', str(REPO/'tests/gpu.py'), suite[4:], *sys.argv[2:]])
     if suite not in ('all', 'unit', 'kernel', 'integration'):
-        raise SystemExit('Usage: tests/run.sh [all|unit|kernel|integration|gpu-vfio|gpu-reference|gpu-l1|gpu-l2|gpu-k]')
+        raise SystemExit('Usage: tests/run.sh [all|unit|kernel|integration|gpu-vfio|gpu-reference|gpu-l1|gpu-l2|gpu-k1|performance|isolation]')
     assert os.geteuid() == 0, 'Workspace mount namespace requires root (default Workspace user)'
     date = dt.datetime.now(ZoneInfo('America/Los_Angeles')).strftime('%Y-%m-%d')
     run = date+'-'+dt.datetime.now(dt.timezone.utc).strftime('%H%M%SZ')+'-'+str(os.getpid())
@@ -255,6 +268,29 @@ def outside(suite):
             'No GPU was used. Functional rates are observations on a shared host, not performance acceptance.', ''])
         (dest/'summary.md').write_text(summary)
         (store/f'{date}-{suite}.md').write_text(summary)
+        if suite == 'all':
+            static_path = dest/'evidence/integration-static.json'
+            runtime_path = dest/'evidence/integration-results.json'
+            static = json.loads(static_path.read_text()) if static_path.exists() else {'static_status': 'not_reached'}
+            runtime = json.loads(runtime_path.read_text()) if runtime_path.exists() else {'pass': None}
+            claims = {name: 'not_demonstrated' for name in ('C1', 'C2', 'C3')}
+            acceptance = dict(run=run, commit=revision, overall=metadata['status'], suites=results,
+                integration_static=static, integration_runtime_pass=runtime.get('pass'), claims=claims,
+                gpu='not run by CPU lane', performance='not_run', isolation='not_run')
+            (store/f'{date}-cpu-summary.json').write_text(json.dumps(acceptance, indent=2)+'\n')
+            handoff = ['# Owning-lane handoff', '', f'Run `{run}`, project `{revision}`.', '']
+            for result in results:
+                if result['status'] != 'pass':
+                    handoff += [f'## {result["suite"]}: {result.get("owning_lane", "test")}', '',
+                                result.get('error', 'See raw evidence.'), '',
+                                'Evidence: this run\'s evidence directory; retain the literal error and source pin.', '']
+            if not any(r['status'] != 'pass' for r in results):
+                handoff += ['No CPU suite failure in this run. GPU/research claims remain separately unqualified.', '']
+            (dest/'owner-handoff.md').write_text('\n'.join(handoff))
+            current = summary + '\nIntegration static: **'+str(static.get('static_status'))+'**; fresh runtime pass: **'+str(runtime.get('pass'))+'**.\n\n'
+            current += f'[Owner handoff]({run}/owner-handoff.md), [machine summary]({date}-cpu-summary.json).\n\n'
+            current += 'C1: not demonstrated (performance protocol not run). C2: not demonstrated (GPU K1 plus retained-state correctness required). C3: not demonstrated (adversarial isolation/overhead not run). GPU suites are run by their owners.\n'
+            (store/f'{date}-summary.md').write_text(current)
         print(summary)
     return code
 
