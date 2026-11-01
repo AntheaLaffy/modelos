@@ -31,9 +31,9 @@ and future moves. Proposed paths are not completed results.
 
 - [Kexec/KHO GPU handover experiment](gpu-serve/kexec.md) — K1 weight/cubin plus real GPU KV/cursor continuation, full-pause controls and corruption rejection; K2 live-context adoption remains negative.
 
-- [L1: record and replay the RM API](gpu-serve/l1.md) — Kernel-only GPU TCP/Qwen and graph acceptance, four fixed-position launch controls and the native device-graph loader boundary.
+- [L1: record and replay the RM API](gpu-serve/l1.md) — Kernel-only TCP/Qwen, published fixture chains and 896-token multi-CTA Graph/resident acceptance; measured selection, Linux performance gap and device-graph limits.
 
-- [L2: GSP RPC and MMIO recording](gpu-serve/l2.md) — Capture closure, all three CPU graphics-shadow replacements and quantified catalog/text pruning; RM bootstrap/address/context services remain.
+- [L2: GSP RPC and MMIO recording](gpu-serve/l2.md) — CPU graphics construction/class-linkage removal, quantified named-text pruning and public-pin 6-GiB/2-vCPU replay; RM bootstrap/address/context services remain.
 
 - [Kernel evidence navigation](kernel-trim/evidence-index.md) — Artifact byte sizes, SHA256, content commits and owner-report provenance.
 
@@ -332,6 +332,18 @@ and future moves. Proposed paths are not completed results.
 - [CPU test run 2026-11-01-225448Z-1873256](test-results/2026-11-01-225448Z-1873256/summary.md) — Passing CPU checkpoint at project 87b5012; later source/backend changes need separate acceptance.
 
 - [CPU checkpoint 225448Z evidence](test-results/2026-11-01-225448Z-1873256/evidence-index.md) — Passing CPU checkpoint at project 87b5012; later source/backend changes need separate acceptance.
+
+- [Owning-lane handoff](test-results/2026-11-01-230810Z-1933980/owner-handoff.md) — Latest complete CPU PASS, thirteen-patch source proof and immutable per-run build/runtime evidence.
+
+- [CPU test run 2026-11-01-230810Z-1933980](test-results/2026-11-01-230810Z-1933980/summary.md) — Latest complete CPU PASS, thirteen-patch source proof and immutable per-run build/runtime evidence.
+
+- [performance: NOT RUN](test-results/2026-11-01-230955Z-performance/summary.md) — Recorded protocol remains NOT RUN; no measured acceptance is inferred.
+
+- [Thirteen-patch CPU acceptance evidence](test-results/2026-11-01-230810Z-1933980/evidence-index.md) — Latest complete CPU PASS, thirteen-patch source proof and immutable per-run build/runtime evidence.
+
+- [Ordinary-kernel and CPU/recovery audit](audit/2026-11-01-optim-cpu.md) — Independent CPU/compiler/retained-state checks; A17 exact binary retention and A18 paged-KV oracle remain open.
+
+- [Matched Linux kernel-handoff plan](../serve/gpu-kexec/experiments/linux-handoff/plan.md) — Same-state Linux-to-Linux versus Linux-to-ModelOS pause comparison; baseline tooling/plan is not a measured result.
 
 Only Claude edits the governing operator record and design. Documents in
 `docs/proposals/` are proposals; lane reports and manifests establish observed
