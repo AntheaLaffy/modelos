@@ -263,3 +263,46 @@ The receiver-only KHO change is now canonical in public Linux commit
 ce804470d1510fce093fb1b49f03b99adaa0f26c. The private GPU measurement hooks
 are being isolated behind a test-only option so the default five-prompt L1
 workload remains unchanged. K2's independent skip-teardown experiment is next.
+
+## 2026-11-01: K2 precise negative result
+
+The [K2 result](../../serve/gpu-kexec/results/gpu-k2-20261101/result.json)
+and [console excerpt](../../serve/gpu-kexec/results/gpu-k2-20261101/boot-excerpt.log)
+show a live old CUDA context and successful producer RM class queries
+(`root=c1d0000e`, `device=5c000002`, 122 supported classes). The producer
+GPU .shutdown callback printed `keep=1` and `KEXEC_NVIDIA_SHUTDOWN_SKIP`.
+Other generic PCI/IRQ/device shutdown is not bypassed. The successor reported
+KHO payload success for all 1,192,235,008 weight bytes and all 94,208 cubin
+bytes, with the same physical reservation and checksums as K1.
+
+The exact failure is before context adoption: `_kgspBootGspRm()` in NVIDIA
+615.78.08 `src/nvidia/src/kernel/gpu/gsp/kernel_gsp.c:5438-5450` checks
+`kgspIsWpr2Up_HAL()` and the absence of
+`PDB_PROP_GPU_PREINITIALIZED_WPR_REGION`. It prints
+`unexpected WPR2 already up` and returns `NV_ERR_INVALID_STATE` (0x40).
+The console then prints RmInitAdapter `(0x62:0x40:2130)` and PCI probe
+`ret=-5`. The consumer cannot acquire the device: its later printed 0x26
+is the probe's initialized `NV_ERR_INVALID_DEVICE` fallback after the
+open failed, **not** a returned status from an old-handle RM.Control call.
+The old-handle query was instrumented but never reached.
+
+Therefore this test does not adopt the running GSP or context and has no
+first-token time. It also does not prove that generic adoption is impossible.
+The failure establishes that the fresh RM boot path does not accept this
+live WPR2 state as a valid preinitialized handover. We did not force the
+preinitialized property or bypass the guard without its required state.
+
+What actually crossed KHO: named physical reservation and FDT metadata, flat
+weights, cubin, sizes/offsets/FNV checksums, mode, old RM client/device/
+subdevice identifiers and a diagnostic producer TSC. What did **not** cross:
+serialized RM object graphs/locks, GSP RPC queue allocations and their DMA
+addresses/indices/sequence state, GPU VA mappings/channel/USERD/GPFIFO state,
+IRQ ownership, or a vendor-defined resume/import contract. A valid adoption
+path needs a driver-owned ABI for these states, plus firmware/image identity
+and explicit memory lifetime/DMA protection. Merely keeping old numeric
+handles and skipping shutdown is insufficient in this tested path.
+
+The guest exited normally through this lane's QMP cleanup; vendor remained
+0x10de and all four functions stayed vfio-pci. No host recovery was attempted.
+K1 is the working route with deliberate context release; K2 is a measured
+negative at the GSP bootstrap guard.

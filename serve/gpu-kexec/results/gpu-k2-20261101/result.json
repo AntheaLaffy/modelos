@@ -1,0 +1,110 @@
+{
+  "run": "/workspaces/kexec/k2-20261101T190916Z",
+  "mode": "k2",
+  "before": {
+    "0000:02:00.0": {
+      "vendor": "0x10de",
+      "driver": "vfio-pci"
+    },
+    "0000:02:00.1": {
+      "vendor": "0x10de",
+      "driver": "vfio-pci"
+    },
+    "0000:00:0d.0": {
+      "vendor": "0x8086",
+      "driver": "vfio-pci"
+    },
+    "0000:00:0d.2": {
+      "vendor": "0x8086",
+      "driver": "vfio-pci"
+    }
+  },
+  "command": [
+    "qemu-system-x86_64",
+    "-machine",
+    "q35,accel=kvm",
+    "-cpu",
+    "host,host-phys-bits=on",
+    "-global",
+    "q35-pcihost.pci-hole64-size=128G",
+    "-m",
+    "16384",
+    "-smp",
+    "4",
+    "-nodefaults",
+    "-display",
+    "none",
+    "-serial",
+    "stdio",
+    "-no-reboot",
+    "-net",
+    "none",
+    "-monitor",
+    "none",
+    "-qmp",
+    "unix:/workspaces/kexec/k2-20261101T190916Z/qmp.sock,server=on,wait=off",
+    "-drive",
+    "if=pflash,format=raw,unit=0,file=/usr/share/OVMF/OVMF_CODE_4M.fd,readonly=on",
+    "-drive",
+    "if=pflash,format=raw,unit=1,file=/workspaces/kexec/k2-20261101T190916Z/vars.fd",
+    "-kernel",
+    "/workspaces/kexec/build-stock/arch/x86/boot/bzImage",
+    "-initrd",
+    "/workspaces/kexec/warm-init.cpio.gz",
+    "-drive",
+    "if=none,id=payload,format=raw,file=/workspaces/kexec/payload.ext4,readonly=on",
+    "-device",
+    "virtio-blk-pci,drive=payload",
+    "-append",
+    "console=ttyS0 earlyprintk=serial,ttyS0,115200 keep_bootcon printk.time=1 kho=on efi=noruntime panic=-1 kho_scratch=256M reserve_mem=1280M:2M:modelos-image firmware_class.path=/payload kexec_keep_gpu=1",
+    "-device",
+    "vfio-pci,host=0000:02:00.0",
+    "-device",
+    "vfio-pci,host=0000:02:00.1",
+    "-device",
+    "vfio-pci,host=0000:00:0d.0",
+    "-device",
+    "vfio-pci,host=0000:00:0d.2"
+  ],
+  "image_sha256": "913485bd2387b1662122381aa9427e0b9398500f3ff84e7a8fee8ccc8ac94ed2",
+  "markers": {
+    "KEXEC_REFERENCE_CONTEXT_HELD": 7.820302473002812,
+    "KEXEC_PAYLOAD_READY": 9.826943590000155,
+    "KEXEC_EXEC_BEGIN": 10.027608556993073,
+    "KEXEC_NVIDIA_SHUTDOWN": 10.027608556993073,
+    "KEXEC_PAYLOAD_PASS": 13.440659854997648,
+    "MODELOS_READY": 13.54111051899963
+  },
+  "qemu_exit": 0,
+  "wall_seconds": 14.171431965994998,
+  "after": {
+    "0000:02:00.0": {
+      "vendor": "0x10de",
+      "driver": "vfio-pci"
+    },
+    "0000:02:00.1": {
+      "vendor": "0x10de",
+      "driver": "vfio-pci"
+    },
+    "0000:00:0d.0": {
+      "vendor": "0x8086",
+      "driver": "vfio-pci"
+    },
+    "0000:00:0d.2": {
+      "vendor": "0x8086",
+      "driver": "vfio-pci"
+    }
+  },
+  "needs_host_reboot": false,
+  "reference_token": 59039,
+  "actual_token": null,
+  "token_pass": false,
+  "payload_pass": true,
+  "adoption_status": null,
+  "adoption_pass": false,
+  "producer_flr_observed": false,
+  "pass": false,
+  "timing": "host monotonic marker polling, 100ms resolution; cold from QEMU spawn, warm from pre-kexec marker",
+  "verdict": "precise negative: GSP bootstrap rejected live WPR2 before old-handle Control could execute",
+  "full_log_sha256": "559b8ca857c848905c76531c25d7d4367341d6b9e1a575d594dc698d9f0bbc81"
+}
