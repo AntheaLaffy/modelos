@@ -227,6 +227,10 @@ def outside(suite):
                        if line and not line.startswith('#'))
             clone('/workspaces/src/linux', sandbox/'src/linux', pin['LINUX_COMMIT'])
             metadata['linux_pin'] = pin
+        serving_pin = sandbox/'repository/serve/sources.env'
+        if suite in ('all', 'integration') and serving_pin.exists():
+            metadata['serving_pin'] = dict(line.split('=', 1) for line in serving_pin.read_text().splitlines()
+                                           if line and not line.startswith('#'))
         if suite != 'kernel':
             model = sandbox/'models/qwen3-0.6b'
             model.mkdir(parents=True)
