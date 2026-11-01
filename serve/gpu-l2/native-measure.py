@@ -1,0 +1,27 @@
+"""Archive exact linked artifacts and counters for a tested native variant."""
+import argparse,hashlib,json,re,shutil,subprocess
+from pathlib import Path
+parser=argparse.ArgumentParser();parser.add_argument('variant');parser.add_argument('--expect-failure',action='store_true');a=parser.parse_args()
+assert re.fullmatch('[a-z0-9-]+',a.variant)
+b=Path('/workspaces/l2/native/build');root=Path('/workspaces/traces/l2/native')
+r=json.loads((root/f'l1-replay-{a.variant}-result.json').read_text());assert not r['needs_host_reboot']
+assert (not r['pass']) if a.expect_failure else r['pass']
+log=(root/f'l1-replay-{a.variant}.log').read_text()
+if a.expect_failure:assert 'L2_DIRECT_COMPUTE' in log and ('L1_RM_PROBE_FAIL' in log or 'L1_REPLAY_RETAIN' in log), 'no evidence that the proposed removal was exercised'
+else:assert 'L2_NATIVE_COUNTS' in log and 'L1_RM_FREE status=0x00000000' in log
+out=root/a.variant;out.mkdir(exist_ok=True)
+artifacts={}
+for name,p in [('vmlinux',b/'vmlinux'),('bzImage',b/'arch/x86/boot/bzImage'),('nvidia-core.o',Path('/workspaces/l2/native/nvidia/kernel-open/nvidia/nv-kernel.o_binary'))]:
+ shutil.copyfile(p,out/name)
+ artifacts[name]={'bytes':p.stat().st_size,'sha256':hashlib.sha256(p.read_bytes()).hexdigest(),
+ 'sections':subprocess.check_output(['size','-A',str(p)],text=True)}
+counts=re.search(r'L2_NATIVE_COUNTS sends=(\d+) replies=(\d+) reads=(\d+) writes=(\d+) overflow=(\d+)',log)
+assert a.expect_failure or (counts and counts[5]=='0'), 'native counter overflow: this run cannot qualify the register inventory'
+core=Path('/workspaces/l2/native/nvidia/src/nvidia/_out/Linux_x86_64')
+objects=sorted(str(p.relative_to(core)) for p in core.rglob('*.o') if p.name!='nv-kernel.o')
+shutil.copyfile(root/f'l1-replay-{a.variant}.log',out/'boot.log')
+summary=dict(variant=a.variant,expected_failure=a.expect_failure,artifacts=artifacts,guest=r,core_compilation_objects=objects,
+ counters=[line.split('] ',1)[-1] for line in log.splitlines() if 'L2_NATIVE_' in line],
+ rm_calls=[line.split('] ',1)[-1] for line in log.splitlines() if 'L1_REPLAY_CALL' in line or 'L1_RM_CALL' in line])
+(out/'measurement.json').write_text(json.dumps(summary,indent=2)+'\n')
+print('ARCHIVED',a.variant,[(n,v['bytes']) for n,v in artifacts.items()])
