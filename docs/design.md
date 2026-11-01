@@ -24,6 +24,12 @@ Where the advantage can come from (each is a lane's experiment):
 - **Execution:** load-time specialization, fewer and longer-lived kernels,
   fusing the decode loop and sampling, and removing per-step host entry (L1
   replay + a persistent kernel, already shows 320/320 tokens matching).
+  The launch mechanism itself is an experiment: persistent kernel, CUDA
+  Graph (host-created, then replayed through RM), device-side graph
+  launch, and persistent kernel plus graph *(quote 45)*. Everything else
+  that is standard today must also run: flash-attention-style kernels,
+  fused GEMMs, tensor cores, paged KV, multi-stream — they are cubins and
+  RM calls, so the test is whether the replay covers them.
 - **Scheduling and batching:** batching and token scheduling decided on model
   objects with no second scheduler, dynamic shape handling compiled per shape
   class, per-request KV placement chosen by the OS.
