@@ -1,0 +1,5 @@
+{
+  "static_status": "fail",
+  "error": "Image size/common entry audit failed; see kernel-image.json",
+  "traceback": "Traceback (most recent call last):\n  File \"/workspaces/repository/tests/run.py\", line 127, in integration_acceptance\n    record = image_checks(Path('/workspaces/build/serve/kernel'), 1510503)  # historical + 10%\n  File \"/workspaces/repository/tests/run.py\", line 58, in image_checks\n    assert record['size_pass'] and record['entry_audit_pass'], 'Image size/common entry audit failed; see '+build.name+'-image.json'\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nAssertionError: Image size/common entry audit failed; see kernel-image.json\n"
+}

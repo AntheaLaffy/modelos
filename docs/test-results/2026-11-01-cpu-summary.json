@@ -1,11 +1,11 @@
 {
-  "run": "2026-11-01-184337Z-773664",
-  "commit": "0ecd8171aa06364edfe603e7c16d69b7004cf7c1",
+  "run": "2026-11-01-193449Z-1049989",
+  "commit": "b01ceb5bbe0400873510b6ae4f6665798008d0fe",
   "overall": "fail",
   "suites": [
     {
       "suite": "unit",
-      "started_utc": "2026-11-01T18:43:54.222760+00:00",
+      "started_utc": "2026-11-01T19:35:05.907727+00:00",
       "checks": {
         "fresh_reference_matches_pin": true,
         "layer_numerics": "numerics.json",
@@ -13,22 +13,22 @@
         "domain_lifecycle": "covered by integration on the real kernel; no standalone host domain unit API"
       },
       "status": "pass",
-      "seconds": 70.34603333473206,
-      "commit": "0ecd8171aa06364edfe603e7c16d69b7004cf7c1",
-      "run": "2026-11-01-184337Z-773664",
-      "evidence": "2026-11-01-184337Z-773664/evidence"
+      "seconds": 61.89034128189087,
+      "commit": "b01ceb5bbe0400873510b6ae4f6665798008d0fe",
+      "run": "2026-11-01-193449Z-1049989",
+      "evidence": "2026-11-01-193449Z-1049989/evidence"
     },
     {
       "suite": "kernel",
-      "started_utc": "2026-11-01T18:45:04.568860+00:00",
+      "started_utc": "2026-11-01T19:36:07.798162+00:00",
       "checks": {
         "modelos-trim-cpu": {
           "bzImage_bytes": 644096,
           "bzImage_limit": 708608,
-          "image_sha256": "27507f74efbe60a77c9aa43e9f4c5f0b35dbe415b398819a9deebebac1e57691",
+          "image_sha256": "3c1614b880e5e07913e4aeb321ba8ec308100e8e1019014b8e6768144face2d4",
           "config_sha256": "d80307ffbc3d8a7986f76124cfeab64e1cd390c866c36f73e3003c2ddb84bc04",
-          "vmlinux_bytes": 11002280,
-          "vmlinux_sha256": "5551f390a2f6b83d4d4090df9c079496788f8ad219d64672ae754981d5502c30",
+          "vmlinux_bytes": 11001864,
+          "vmlinux_sha256": "533761dec3e72b1521c715d5962604f5a700725c277516a5cfe380a5790e901a",
           "entry_audit_pass": true,
           "entry_audit": {
             "file": "/workspaces/build/modelos-trim-cpu/vmlinux",
@@ -54,10 +54,10 @@
         "modelos-trim-cpu-rust": {
           "bzImage_bytes": 644096,
           "bzImage_limit": 708608,
-          "image_sha256": "c30b0a46e1f92626a043aee29009b4ad0081e097d8a3fe18d72a0cd17a235c47",
+          "image_sha256": "a8bd4bc7ebbde0305b5dddce710764dbb1546e8b72f8908148ed6855f68d0afe",
           "config_sha256": "943d280a8fee0d23295eadb34bde7db4b3b26bac8c53b54409bab5b1cf5335d2",
-          "vmlinux_bytes": 11013504,
-          "vmlinux_sha256": "5797296e3ae333baee7130154ec270f4691a2877bfeb8083b5e781b396954198",
+          "vmlinux_bytes": 11013096,
+          "vmlinux_sha256": "bdaefc56a60f1dc2f6bd12fbeb7baae539e6e71824ee909de39f0ca035834f79",
           "entry_audit_pass": true,
           "entry_audit": {
             "file": "/workspaces/build/modelos-trim-cpu-rust/vmlinux",
@@ -82,23 +82,23 @@
         }
       },
       "status": "pass",
-      "seconds": 259.83841609954834,
-      "commit": "0ecd8171aa06364edfe603e7c16d69b7004cf7c1",
-      "run": "2026-11-01-184337Z-773664",
-      "evidence": "2026-11-01-184337Z-773664/evidence"
+      "seconds": 201.42989134788513,
+      "commit": "b01ceb5bbe0400873510b6ae4f6665798008d0fe",
+      "run": "2026-11-01-193449Z-1049989",
+      "evidence": "2026-11-01-193449Z-1049989/evidence"
     },
     {
       "suite": "integration",
-      "started_utc": "2026-11-01T18:49:24.408248+00:00",
+      "started_utc": "2026-11-01T19:39:29.228150+00:00",
       "status": "fail",
       "error": "Serving-image static audit failed; see integration-static.json and kernel-image.json",
       "traceback": "Traceback (most recent call last):\n  File \"/workspaces/repository/tests/run.py\", line 179, in inside\n    result['checks'] = globals()[name]()\n                       ~~~~~~~~~~~~~~~^^\n  File \"/workspaces/repository/tests/run.py\", line 120, in integration\n    return integration_acceptance()\n  File \"/workspaces/repository/tests/run.py\", line 162, in integration_acceptance\n    assert record['static_status'] == 'pass', 'Serving-image static audit failed; see integration-static.json and kernel-image.json'\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nAssertionError: Serving-image static audit failed; see integration-static.json and kernel-image.json\n",
       "owning_lane": "serve/trim",
       "triage": "Owner handoff: inspect the raw command and static/runtime evidence; test lane does not change product code.",
-      "seconds": 192.78468537330627,
-      "commit": "0ecd8171aa06364edfe603e7c16d69b7004cf7c1",
-      "run": "2026-11-01-184337Z-773664",
-      "evidence": "2026-11-01-184337Z-773664/evidence"
+      "seconds": 175.17453718185425,
+      "commit": "b01ceb5bbe0400873510b6ae4f6665798008d0fe",
+      "run": "2026-11-01-193449Z-1049989",
+      "evidence": "2026-11-01-193449Z-1049989/evidence"
     }
   ],
   "integration_static": {
@@ -108,14 +108,31 @@
   },
   "integration_runtime_pass": true,
   "claims": {
-    "C1": "not_demonstrated_performance_not_run",
-    "C2": "not_demonstrated_K1_token_and_retained_state_unqualified",
-    "C3": "deferred_by_quote_41_not_demonstrated"
+    "C1": "not_demonstrated",
+    "C2": "not_demonstrated",
+    "C3": "deferred_not_demonstrated"
   },
   "gpu": "not run by CPU lane",
-  "performance": "not_run",
+  "performance": "not_run; 2240 primary cells and separate 3840 launch-ablation cells are protocols, not executed benchmarks",
   "isolation": "not_run",
-  "reviewed_repository_commit": "68061686503c578ebc00b0c7ac4e25d7d40995b0",
+  "reviewed_repository_commit": "b01ceb5bbe0400873510b6ae4f6665798008d0fe",
   "cpu_product_inputs_changed_since_run": [],
-  "handoff_boundary": "Serving rebase/build recipe not yet published in the tested committed CPU inputs; no test of dirty/unfinished migration work"
+  "serving_source": {
+    "upstream_head": "2ff600d29ee478d0a8d46ef8a58afb5e038fe692",
+    "builder_sha256": "748a8903954f768b2b32c4efcb135f0d6da3fb67d7fc80c3374f7a0a5fd39c56",
+    "recipe": "Historical upstream plus recorded trim-prefix and serving patches; serving rebase not yet published"
+  },
+  "canonical_kernel": {
+    "producer_pin": "d2d392a2e8caff8ce42baa29c460f75d9aba5ed4",
+    "patches": 9,
+    "source_tree": "c804a0db94feeb4261eccdf07d8fdd079fc6136d",
+    "expected_tree": "c804a0db94feeb4261eccdf07d8fdd079fc6136d",
+    "status": "pass"
+  },
+  "additional_component": {
+    "run": "2026-11-01-192422Z-canonical-kernel",
+    "status": "pass",
+    "classification": "Earlier explicit public-fork test snapshot; no canonical product pin changed by test lane"
+  },
+  "handoff_boundary": "Serving owner must publish its complete rebased build recipe; no dirty/unfinished migration acceptance claimed"
 }

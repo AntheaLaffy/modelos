@@ -157,12 +157,19 @@ failure are in the dated summary under `docs/test-results/`; historical
 October 31 static failures remain immutable.
 
 The [November 1 consolidated CPU rerun](test-results/2026-11-01-summary.md)
-reconstructed 14 real commits to trim pin `ce804470` and passed Unit and both
+applied 9 official exported core patches from pin `d2d392a2` and passed Unit and both
 CPU kernel profiles. Fresh serving functional tests passed, but the common
 static audit still found `do_mmap`, `handle_mm_fault`, `start_thread` and
 `user_mode_thread`. The tested committed serving recipe remained historical;
 the serve lane's unpublished rebase is a dependency, not an accepted fix.
 No GPU suite or performance experiment was run by the test lane.
+
+The separate [canonical source-only component run](test-results/2026-11-01-192422Z-canonical-kernel/summary.md)
+selected public fork pin `d2d392a2` only inside a disposable test snapshot and
+applied its 9 exported core patches to pristine v6.18.57. Both CPU profiles
+passed build/static/KVM acceptance; the actual compiled tree is
+`c804a0db94feeb4261eccdf07d8fdd079fc6136d`. This pre-release component result
+does not change the canonical project pin and is not serving-rebase acceptance.
 
 ## Milestones and runners
 

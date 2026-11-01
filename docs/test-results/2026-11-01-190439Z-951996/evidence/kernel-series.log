@@ -1,0 +1,8 @@
+Cloning into '/workspaces/src/linux-series'...
+warning: source repository is shallow, ignoring --local
+warning: --local is ignored
+Previous HEAD position was ce804470d kexec: separate kernel-only KHO recovery from outgoing loader and migration
+HEAD is now at 2ff600d29 Linux 6.18.57
+Previous HEAD position was 2ff600d29 Linux 6.18.57
+HEAD is now at ce804470d kexec: separate kernel-only KHO recovery from outgoing loader and migration
+KERNEL_SERIES_RECONSTRUCTED 14 10facc454ff9581d7a3b3ad75ef25bbf2ddd29dd

@@ -2,9 +2,10 @@
   "suite": "isolation",
   "status": "not_run",
   "pass": null,
-  "commit": "0ae230b1dddd672eed495dc19d169d3666296d39",
-  "reason": "Protocol only; qualified same-backend service, controlled hardware and fault-injection hooks are prerequisites",
-  "design_source": "docs/design.md sections 0, 2 and 12; quote 41 makes performance primary and defers C3. Sampling choices are test-lane proposals.",
+  "commit": "fe52c70203bbf023b635173e802b20376cd4ce12",
+  "reason": "Deferred protocol only; fault-injection hooks are not a current performance prerequisite",
+  "design_sha256": "3987a5e4d7f432f5fa0665d7f6b9fd88fc356de487064befa765e2dfa6268ca3",
+  "design_source": "docs/design.md sections 0, 2 and 12; quotes 41/45 make performance and measured launch mechanisms primary, with C3 deferred. Sampling choices are test-lane proposals.",
   "claims": [
     "C3"
   ],

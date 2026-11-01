@@ -1,0 +1,15 @@
+{
+  "run": "2026-11-01-192422Z-canonical-kernel",
+  "suite": "kernel",
+  "status": "pass",
+  "project_commit": "b78306e75d5dd59dbc867a6c2e81a2778ffec247",
+  "source_subject": "d2d392a2e8caff8ce42baa29c460f75d9aba5ed4",
+  "original_project_pin": "ce804470d1510fce093fb1b49f03b99adaa0f26c",
+  "sandbox": "/workspaces/build/tests/2026-11-01-192422Z-canonical-kernel/workspaces",
+  "classification": "Explicit pre-release public-fork kernel component validation, not consolidated project/serving acceptance",
+  "test_input_override": "Only kernel/sources.env LINUX_COMMIT inside the disposable test snapshot; canonical repository product files preserved",
+  "jobs": 4,
+  "guest_mib": 1024,
+  "vcpus": 4,
+  "exit_code": 0
+}

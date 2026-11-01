@@ -1,0 +1,9 @@
+SUITE_START kernel
++ python3 tests/kernel_series.py
++ bash kernel/build.sh modelos-trim-cpu
++ python3 kernel/audit-entry.py /workspaces/build/modelos-trim-cpu/vmlinux
++ bash kernel/boot.sh modelos-trim-cpu
++ bash kernel/build.sh modelos-trim-cpu-rust
++ python3 kernel/audit-entry.py /workspaces/build/modelos-trim-cpu-rust/vmlinux
++ bash kernel/boot.sh modelos-trim-cpu-rust
+SUITE_END kernel pass 203.0s

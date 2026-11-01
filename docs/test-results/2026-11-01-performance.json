@@ -2,9 +2,10 @@
   "suite": "performance",
   "status": "not_run",
   "pass": null,
-  "commit": "0ae230b1dddd672eed495dc19d169d3666296d39",
-  "reason": "Protocol only; qualified same-backend service, controlled hardware and fault-injection hooks are prerequisites",
-  "design_source": "docs/design.md sections 0, 2 and 12; quote 41 makes performance primary and defers C3. Sampling choices are test-lane proposals.",
+  "commit": "fe52c70203bbf023b635173e802b20376cd4ce12",
+  "reason": "Protocol only; qualified same-backend service, controlled hardware and frozen workload/tuning manifests are prerequisites",
+  "design_sha256": "3987a5e4d7f432f5fa0665d7f6b9fd88fc356de487064befa765e2dfa6268ca3",
+  "design_source": "docs/design.md sections 0, 2 and 12; quotes 41/45 make performance and measured launch mechanisms primary, with C3 deferred. Sampling choices are test-lane proposals.",
   "claims": [
     "C1",
     "C2 comparison controls",
@@ -75,6 +76,33 @@
     ],
     "unresolved": "No run until these inputs and a capable same-backend implementation exist. Do not fill with invented hashes.",
     "additional_design_references": "Record unavailable platform/model/backend cells as unsupported/not_run with evidence; never substitute eager Python or silently drop a stronger supported baseline"
+  },
+  "launch_matrix": {
+    "systems": [
+      "Linux same Core/backend",
+      "tuned Linux same Core/backend",
+      "ModelOS same Core/backend"
+    ],
+    "mechanisms": [
+      "persistent kernel",
+      "host-created CUDA Graph replayed through RM",
+      "device-side graph launch",
+      "persistent kernel plus graph"
+    ],
+    "other_axes": "Same four platform/model rows, two arrivals, two backgrounds, four loads and five repetitions as the primary matrix",
+    "logical_cells": 3840,
+    "status": "not_run",
+    "qualification": "Each mechanism must execute in ModelOS and pass independent numerical checks before performance sampling; unimplemented is pending, not a silently dropped requirement",
+    "required_features": [
+      "flash-attention-style kernels",
+      "fused GEMMs",
+      "tensor cores",
+      "paged KV",
+      "multi-stream"
+    ],
+    "feature_evidence": "For each feature preserve cubin/compiler/source/config hashes, fresh RM replay and GPU-written completion, reference outputs, queue/memory reclamation and trace coverage",
+    "comparison": "Hold model, math, useful work and resource contract fixed across paired mechanisms; attribute CPU enqueue, GPU execution and synchronization separately",
+    "overlap": "Separate launch-mechanism experiment; primary-matrix cells may be shared only with identical frozen manifests. Do not sum as unique executed runs"
   },
   "metrics": {
     "clock": "External gateway monotonic_ns; identical gateway/transport in each paired system",
