@@ -14,6 +14,8 @@ No host driver binding, host reset or cluster setting is changed. The four
 passed-through PCI functions remain bound to vfio-pci. Completed runs leave
 the GPU vendor readable as `0x10de`.
 
+<a id="versions-and-mechanism"></a>
+
 ## Source and build provenance
 
 | Component | Pin / purpose |
@@ -41,6 +43,9 @@ Qwen cubin, without modifying L1's paths. Sources/build outputs are private to
 committed under [`serve/gpu-kexec/results/`](../../serve/gpu-kexec/results/).
 Resolved [producer](../../serve/gpu-kexec/configs/stock-producer.config) and
 [receiver](../../serve/gpu-kexec/configs/gpu-receiver.config) configs are included.
+
+<a id="required-trim-lane-integration-before-k1k2"></a>
+<a id="2026-11-01-receiver-link-and-stock-to-modelos-ram-acceptance"></a>
 
 ## Receiver link and size
 
@@ -125,6 +130,8 @@ and 1,028-byte shared-memory requirements are compiled in. This is a trusted
 offline image ABI, not a general CUDA ELF linker. A future runtime should use
 a versioned cryptographic image/firmware identity contract.
 
+<a id="2026-11-01-k1-gpu-bring-up-and-checked-first-token"></a>
+
 ## K1: close context, shut down, initialize again
 
 The full producer loads NVIDIA/UVM built from source and runs `smoke.cubin`;
@@ -149,6 +156,8 @@ or an assertion about firmware-internal resets.
 An [earlier normal-shutdown attempt with a live context](../../serve/gpu-kexec/results/gpu-k1-20261101/k1-held-context-result.json)
 failed at the same WPR2 guard as K2. Explicit context release before normal
 shutdown is part of the passing K1 recipe.
+
+<a id="2026-11-01-k2-precise-negative-result"></a>
 
 ## K2: live GSP and context, precise failure
 
@@ -189,6 +198,8 @@ A real adoption implementation needs a driver-owned ABI for their lifetimes,
 DMA/IOMMU mappings, transport reconnect and firmware identity, then a matching
 RM attach entry. Numeric handles alone do not supply this. K1 is the working
 handover route; K2 is a specific, reproducible unsupported-state boundary.
+
+<a id="results"></a>
 
 ## Timing and evidence
 
