@@ -109,7 +109,7 @@
   "integration_runtime_pass": true,
   "claims": {
     "C1": "not_demonstrated",
-    "C2": "not_demonstrated",
+    "C2": "partial_lane_reported_weights_cubin_first_token; full_C2_unqualified",
     "C3": "deferred_not_demonstrated"
   },
   "gpu": "not run by CPU lane",
@@ -134,5 +134,6 @@
     "status": "pass",
     "classification": "Earlier explicit public-fork test snapshot; no canonical product pin changed by test lane"
   },
-  "handoff_boundary": "Serving owner must publish its complete rebased build recipe; no dirty/unfinished migration acceptance claimed"
+  "handoff_boundary": "Serving owner must publish its complete rebased build recipe; no dirty/unfinished migration acceptance claimed",
+  "gpu_owner_reports": "K1 normal release passed; held-context K1 and K2 failed; not rerun by test lane"
 }

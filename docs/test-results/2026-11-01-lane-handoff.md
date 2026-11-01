@@ -19,3 +19,13 @@ active/live/arena bytes 0/0/0. Test VMs exited normally.
 [real tokens/counters](2026-11-01-193449Z-1049989/evidence/integration-results.json),
 [official source-series evidence](2026-11-01-193449Z-1049989/evidence/kernel-series.json),
 [current summary](2026-11-01-summary.md), [test plan](../test-plan.md).
+
+## Late GPU-owner update
+
+K owner: the normal-release K1 first-token path is now lane-reported PASS;
+package its reproducible runner/manifest for the unified `gpu-k1` wrapper.
+Held-context K1 and K2 are lane-reported FAIL at the GSP/WPR2 bootstrap guard,
+before context adoption. Preserve these negative results and keep them separate
+from working K1 and partial C2 payload continuity. L2 owner: diagnostic removal
+with built-in RM is not RM-free replay. No GPU test was run by this lane.
+[Exact result paths and stages](2026-11-01-gpu-status.json).

@@ -22,7 +22,34 @@
     },
     "gpu-k1": {
       "entrypoint": "tests/run.sh gpu-k1 -- <owner-command>",
-      "dependency": "Actual kexec, checked first token and host monotonic interval; RAM/cubin alone cannot pass"
+      "dependency": "Package the lane-reported working normal-release K1 recipe as a reproducible owner command/manifest for a fresh wrapper run; held-context and K2 are separate measured failures"
+    }
+  },
+  "lane_reported_evidence_not_test_lane_reruns": {
+    "k1_normal_release": {
+      "status": "lane_reported_functional_pass",
+      "source": "serve/gpu-kexec/results/gpu-k1-20261101/k1-result.json",
+      "actual_token": 59039,
+      "first_token_seconds": 30.54816910000227,
+      "timing": "host monotonic marker polling, 100ms resolution; cold from QEMU spawn, warm from pre-kexec marker",
+      "scope": "weights/cubin payload checks and checked first token; not prefix/KV continuity or controlled performance"
+    },
+    "k1_held_context": {
+      "status": "lane_reported_fail",
+      "owner": "K lane",
+      "source": "serve/gpu-kexec/results/gpu-k1-20261101/k1-held-context-result.json",
+      "stage": "GSP bootstrap: unexpected WPR2 already up; RmInitAdapter (0x62:0x40:2130)"
+    },
+    "k2": {
+      "status": "lane_reported_fail",
+      "owner": "K lane",
+      "source": "serve/gpu-kexec/results/gpu-k2-20261101/result.json",
+      "stage": "GSP bootstrap before context adoption: NV_ERR_INVALID_STATE 0x40; probe fallback 0x26 is not an old-handle Control return"
+    },
+    "l2": {
+      "status": "RM_free_replay_unqualified",
+      "source": "docs/gpu-serve/l2.md",
+      "scope": "native diagnostic/history/name-table removal still retains built-in RM; it cannot pass the RM-free gpu-l2 suite"
     }
   }
 }
