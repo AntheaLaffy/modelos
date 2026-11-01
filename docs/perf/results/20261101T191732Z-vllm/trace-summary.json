@@ -1,0 +1,143 @@
+{
+  "trace_sha256": "2bd2d4e65496527b7f1d41f90742e83168a5d99c596c6d37d381f8b5e59d9bb4",
+  "steps": 32,
+  "boundary": "first through last GPU activity in supplied trace; instrumented; includes prefill unless separately captured",
+  "gpu_span_us": 67141.2255859375,
+  "span_us_per_step": 2098.163299560547,
+  "gpu_busy_fraction": 0.7199312273431345,
+  "gpu_union_us_per_step": 1510.5332794189453,
+  "gpu_gaps_us_per_step": 587.6300201416016,
+  "kernel_count": 11310,
+  "kernel_calls_per_step": 353.4375,
+  "launch_api_count": 667,
+  "launch_api_sum_us_per_step": 259.4514375,
+  "cuda_api_union_us_per_step": 328.1340789794922,
+  "framework_cpu_union_us_per_step": 440.89149475097656,
+  "copy_count": 133,
+  "copy_sum_us_per_step": 1.95103125,
+  "dram_bytes_per_step": null,
+  "dram_note": "Kineto does not measure DRAM transactions; collect ncu dram__bytes_read.sum/ dram__bytes_write.sum",
+  "overlap_note": "CPU, CUDA API and GPU spans overlap; never add them as a time partition",
+  "kernels": {
+    "std::enable_if<!(false), void>::type internal::gemvx::kernel<int, int, __nv_bfloat16, __nv_bfloat16, __nv_bfloat16, float, false, true, true, false, 6, false, cublasGemvParamsEx<int, cublasGemvTensorStridedBatched<__nv_bfloat16 const>, cublasGemvTensorStridedBatched<__nv_bfloat16 const>, cublasGemvTensorStridedBatched<__nv_bfloat16>, float> >(cublasGemvParamsEx<int, cublasGemvTensorStridedBatched<__nv_bfloat16 const>, cublasGemvTensorStridedBatched<__nv_bfloat16 const>, cublasGemvTensorStridedBatched<__nv_bfloat16>, float>)": {
+      "calls": 3504,
+      "sum_us": 31279.06200000004
+    },
+    "void flash::flash_fwd_splitkv_kernel<Flash_fwd_kernel_traits<128, 64, 128, 4, false, false, cutlass::bfloat16_t, Flash_kernel_traits<128, 64, 128, 4, cutlass::bfloat16_t> >, false, false, false, false, true, false, true, false>(flash::Flash_fwd_params)": {
+      "calls": 868,
+      "sum_us": 4943.373999999986
+    },
+    "void flash::flash_fwd_splitkv_combine_kernel<Flash_fwd_kernel_traits<128, 64, 128, 4, false, false, cutlass::bfloat16_t, Flash_kernel_traits<128, 64, 128, 4, cutlass::bfloat16_t> >, 4, 4, true>(flash::Flash_fwd_params)": {
+      "calls": 868,
+      "sum_us": 4106.874000000029
+    },
+    "void cutlass::Kernel2<cutlass_80_wmma_tensorop_bf16_s161616gemm_bf16_16x16_128x2_tn_align8>(cutlass_80_wmma_tensorop_bf16_s161616gemm_bf16_16x16_128x2_tn_align8::Params)": {
+      "calls": 112,
+      "sum_us": 1323.678
+    },
+    "void vllm::reshape_and_cache_flash_kernel<__nv_bfloat16, __nv_bfloat16, (vllm::Fp8KVCacheDataType)0>(__nv_bfloat16 const*, __nv_bfloat16 const*, __nv_bfloat16*, __nv_bfloat16*, long const*, long, long, long, long, long, int, int, int, float const*, float const*, int)": {
+      "calls": 896,
+      "sum_us": 1285.0390000000084
+    },
+    "triton_per_fused_fused_add_rms_norm_2": {
+      "calls": 896,
+      "sum_us": 1019.9800000000083
+    },
+    "triton_per_fused_fused_add_rms_norm_0": {
+      "calls": 896,
+      "sum_us": 930.8500000000023
+    },
+    "triton_red_fused_3": {
+      "calls": 864,
+      "sum_us": 860.5499999999957
+    },
+    "triton_poi_fused_mul_silu_slice_1": {
+      "calls": 896,
+      "sum_us": 696.8119999999983
+    },
+    "memcpy32_post": {
+      "calls": 899,
+      "sum_us": 593.0110000000025
+    },
+    "_gumbel_sample_kernel": {
+      "calls": 32,
+      "sum_us": 226.39400000000003
+    },
+    "void flash::flash_fwd_splitkv_kernel<Flash_fwd_kernel_traits<128, 64, 128, 4, false, false, cutlass::bfloat16_t, Flash_kernel_traits<128, 64, 128, 4, cutlass::bfloat16_t> >, true, false, false, false, true, false, false, false>(flash::Flash_fwd_params)": {
+      "calls": 28,
+      "sum_us": 181.43599999999998
+    },
+    "void at::native::index_elementwise_kernel<128, 4, at::native::gpu_index_kernel<at::native::index_kernel_impl<at::native::OpaqueType<2> >(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>)::{lambda(char*, char const*, long)#1}>(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>, at::native::index_kernel_impl<at::native::OpaqueType<2> >(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>)::{lambda(char*, char const*, long)#1} const&, bool)::{lambda(int)#1}>(long, at::native::gpu_index_kernel<at::native::index_kernel_impl<at::native::OpaqueType<2> >(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>)::{lambda(char*, char const*, long)#1}>(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>, at::native::index_kernel_impl<at::native::OpaqueType<2> >(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>)::{lambda(char*, char const*, long)#1} const&, bool)::{lambda(int)#1})": {
+      "calls": 32,
+      "sum_us": 94.49499999999998
+    },
+    "triton_red_fused_1": {
+      "calls": 32,
+      "sum_us": 79.389
+    },
+    "void at::native::reduce_kernel<512, 1, at::native::ReduceOp<float, at::native::ArgMaxOps<float>, unsigned int, long, 4, 4> >(at::native::ReduceOp<float, at::native::ArgMaxOps<float>, unsigned int, long, 4, 4>)": {
+      "calls": 32,
+      "sum_us": 68.861
+    },
+    "_gather_block_tables_kernel": {
+      "calls": 32,
+      "sum_us": 62.333999999999996
+    },
+    "_post_update_kernel": {
+      "calls": 32,
+      "sum_us": 62.142
+    },
+    "_compute_slot_mappings_kernel": {
+      "calls": 32,
+      "sum_us": 54.683
+    },
+    "_combine_sampled_and_draft_tokens_kernel": {
+      "calls": 32,
+      "sum_us": 53.309
+    },
+    "_get_num_sampled_and_rejected_kernel": {
+      "calls": 32,
+      "sum_us": 52.927000000000014
+    },
+    "triton_per_fused__to_copy_embedding_rms_norm_0": {
+      "calls": 32,
+      "sum_us": 52.510000000000005
+    },
+    "void at::native::vectorized_elementwise_kernel<4, at::native::FillFunctor<int>, std::array<char*, 1ul> >(int, at::native::FillFunctor<int>, std::array<char*, 1ul>)": {
+      "calls": 64,
+      "sum_us": 46.46099999999997
+    },
+    "void at::native::index_elementwise_kernel<128, 4, at::native::gpu_index_kernel<at::native::index_kernel_impl<at::native::OpaqueType<4> >(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>)::{lambda(char*, char const*, long)#1}>(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>, at::native::index_kernel_impl<at::native::OpaqueType<4> >(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>)::{lambda(char*, char const*, long)#1} const&, bool)::{lambda(int)#1}>(long, at::native::gpu_index_kernel<at::native::index_kernel_impl<at::native::OpaqueType<4> >(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>)::{lambda(char*, char const*, long)#1}>(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>, at::native::index_kernel_impl<at::native::OpaqueType<4> >(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>)::{lambda(char*, char const*, long)#1} const&, bool)::{lambda(int)#1})": {
+      "calls": 32,
+      "sum_us": 41.947
+    },
+    "void at::native::index_elementwise_kernel<128, 4, at::native::gpu_index_kernel<at::native::index_kernel_impl<at::native::OpaqueType<8> >(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>)::{lambda(char*, char const*, long)#1}>(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>, at::native::index_kernel_impl<at::native::OpaqueType<8> >(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>)::{lambda(char*, char const*, long)#1} const&, bool)::{lambda(int)#1}>(long, at::native::gpu_index_kernel<at::native::index_kernel_impl<at::native::OpaqueType<8> >(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>)::{lambda(char*, char const*, long)#1}>(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>, at::native::index_kernel_impl<at::native::OpaqueType<8> >(at::TensorIteratorBase&, c10::ArrayRef<long>, c10::ArrayRef<long>)::{lambda(char*, char const*, long)#1} const&, bool)::{lambda(int)#1})": {
+      "calls": 32,
+      "sum_us": 41.70000000000001
+    },
+    "void at::native::_scatter_gather_elementwise_kernel<128, 8, at::native::_cuda_scatter_gather_internal_kernel<false, at::native::OpaqueType<8>, long>::operator()<at::native::TensorAssign>(at::TensorIterator&, long, long, long, at::native::TensorAssign const&)::{lambda(int)#1}>(int, at::native::_cuda_scatter_gather_internal_kernel<false, at::native::OpaqueType<8>, long>::operator()<at::native::TensorAssign>(at::TensorIterator&, long, long, long, at::native::TensorAssign const&)::{lambda(int)#1})": {
+      "calls": 32,
+      "sum_us": 39.907
+    },
+    "_prepare_pos_seq_lens_kernel": {
+      "calls": 32,
+      "sum_us": 29.66500000000002
+    },
+    "void at::native::vectorized_elementwise_kernel<4, at::native::FillFunctor<bool>, std::array<char*, 1ul> >(int, at::native::FillFunctor<bool>, std::array<char*, 1ul>)": {
+      "calls": 32,
+      "sum_us": 23.360000000000003
+    },
+    "void (anonymous namespace)::elementwise_kernel_with_index<int, at::native::arange_cuda_out(c10::Scalar const&, c10::Scalar const&, c10::Scalar const&, at::Tensor&)::{lambda()#1}::operator()() const::{lambda()#3}::operator()() const::{lambda(long)#1}>(int, at::native::arange_cuda_out(c10::Scalar const&, c10::Scalar const&, c10::Scalar const&, at::Tensor&)::{lambda()#1}::operator()() const::{lambda()#3}::operator()() const::{lambda(long)#1}, function_traits<at::native::arange_cuda_out(c10::Scalar const&, c10::Scalar const&, c10::Scalar const&, at::Tensor&)::{lambda()#1}::operator()() const::{lambda()#3}::operator()() const::{lambda(long)#1}>::result_type*)": {
+      "calls": 32,
+      "sum_us": 21.92000000000001
+    },
+    "_apply_write_kernel": {
+      "calls": 6,
+      "sum_us": 15.552000000000001
+    },
+    "_prepare_prefill_inputs_kernel": {
+      "calls": 1,
+      "sum_us": 2.4
+    }
+  }
+}

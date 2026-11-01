@@ -1,0 +1,24 @@
+{
+  "date_utc": "2026-11-01T20:42:18Z",
+  "machine": "g485 / modelos-vfio / RTX 5090 VFIO",
+  "bash_syntax": "pass",
+  "python_ast_files": 9,
+  "valid_json_files": 151,
+  "broken_local_links": [],
+  "gpu_stop_manifests": [],
+  "current_scripts_sha256": {
+    "serve/perf/bench.py": "64099cb1182f06147a951ca2b1a9b58089a56428054bdd423947358dc2c2f84c",
+    "serve/perf/prepare.sh": "c1381126cfde6275b19f8e26acaca37bf63195bde5d4eb61924d29347e6e852d",
+    "serve/perf/l1.py": "16db37ad834da8e335136e0cede7477e8aa6dac73b461e0a3f40f1c68cda7a9f",
+    "serve/perf/run.sh": "92e6dcdd70d3f55b05184b35070d26462e0ee092f8015393d07f97b24c4d5ca4",
+    "serve/perf/guest.py": "bb7630d0dbc2bc30d8909e73dcf08881e90eb238ad41e0aa66bb5e4a153e8994",
+    "serve/perf/prepare-l1.py": "0a327b5205984432024c19a712e8863fca03fbbfa49a725cbc0610ce75f40549",
+    "serve/perf/trace.py": "26c8cc5409d5e402a7b99f9afca25e590cc727c6f5458a7514795489193e03af",
+    "serve/perf/profile-step.py": "ac30a544e156e0079cf5a0e0c5e02aec2e1132c88fa5ebf129b8d9ef23d740a1",
+    "serve/perf/megakernel.py": "3ffd45b5fe1afd0230978f34bf51f80aa8d904e25b8bbad583699ad90895cf27",
+    "serve/perf/report.py": "62f1344fddaf3feef7bc3591558b0b7181e07198d68a6e600854db92a0f54cc2",
+    "serve/perf/ncu.py": "487588ed8e403276f880c0270ce7793cbb537a1715dc97ebbc792ec35a5f0c87",
+    "serve/perf/init.sh": "d79a7aac7cb1a3934720fb343c7c7a9ac6b0d6da68e9f64e031fe528a08aac72"
+  },
+  "scope": "Static and evidence-integrity checks; not ModelOS runtime or numeric acceptance"
+}

@@ -1,0 +1,1119 @@
+{
+  "steps": [
+    {
+      "position": 0,
+      "input_id": 151644,
+      "output_id": 14582,
+      "host_step_seconds": 0.9240705580000004,
+      "device_globaltimer_ns": [
+        1793559360405757696,
+        1793559360405768576,
+        1793559361112169184,
+        1793559361327602048,
+        1793559361329755296
+      ],
+      "embedding_ns": 10880,
+      "layers_ns": 706400608,
+      "norm_head_ns": 215432864,
+      "sampling_ns": 2153248,
+      "device_step_ns": 923997600
+    },
+    {
+      "position": 1,
+      "input_id": 872,
+      "output_id": 198,
+      "host_step_seconds": 0.9274561049999992,
+      "device_globaltimer_ns": [
+        1793559361329874048,
+        1793559361329884512,
+        1793559362039758240,
+        1793559362255200480,
+        1793559362257352064
+      ],
+      "embedding_ns": 10464,
+      "layers_ns": 709873728,
+      "norm_head_ns": 215442240,
+      "sampling_ns": 2151584,
+      "device_step_ns": 927478016
+    },
+    {
+      "position": 2,
+      "input_id": 198,
+      "output_id": 106287,
+      "host_step_seconds": 0.9312052990000002,
+      "device_globaltimer_ns": [
+        1793559362257376032,
+        1793559362257387072,
+        1793559362970960896,
+        1793559363186413024,
+        1793559363188568160
+      ],
+      "embedding_ns": 11040,
+      "layers_ns": 713573824,
+      "norm_head_ns": 215452128,
+      "sampling_ns": 2155136,
+      "device_step_ns": 931192128
+    },
+    {
+      "position": 3,
+      "input_id": 840,
+      "output_id": 20772,
+      "host_step_seconds": 0.9347155269999998,
+      "device_globaltimer_ns": [
+        1793559363188620416,
+        1793559363188631168,
+        1793559363905779168,
+        1793559364121194144,
+        1793559364123343872
+      ],
+      "embedding_ns": 10752,
+      "layers_ns": 717148000,
+      "norm_head_ns": 215414976,
+      "sampling_ns": 2149728,
+      "device_step_ns": 934723456
+    },
+    {
+      "position": 4,
+      "input_id": 20772,
+      "output_id": 279,
+      "host_step_seconds": 0.9384186900000007,
+      "device_globaltimer_ns": [
+        1793559364123380064,
+        1793559364123390560,
+        1793559364844188192,
+        1793559365059616224,
+        1793559365061762368
+      ],
+      "embedding_ns": 10496,
+      "layers_ns": 720797632,
+      "norm_head_ns": 215428032,
+      "sampling_ns": 2146144,
+      "device_step_ns": 938382304
+    },
+    {
+      "position": 5,
+      "input_id": 1246,
+      "output_id": 311,
+      "host_step_seconds": 0.9419809689999994,
+      "device_globaltimer_ns": [
+        1793559365061839680,
+        1793559365061849984,
+        1793559365786179392,
+        1793559366001593568,
+        1793559366003750720
+      ],
+      "embedding_ns": 10304,
+      "layers_ns": 724329408,
+      "norm_head_ns": 215414176,
+      "sampling_ns": 2157152,
+      "device_step_ns": 941911040
+    },
+    {
+      "position": 6,
+      "input_id": 11174,
+      "output_id": 12987,
+      "host_step_seconds": 0.9454989229999988,
+      "device_globaltimer_ns": [
+        1793559366003861280,
+        1793559366003871936,
+        1793559366731792256,
+        1793559366947204576,
+        1793559366949357248
+      ],
+      "embedding_ns": 10656,
+      "layers_ns": 727920320,
+      "norm_head_ns": 215412320,
+      "sampling_ns": 2152672,
+      "device_step_ns": 945495968
+    },
+    {
+      "position": 7,
+      "input_id": 7586,
+      "output_id": 323,
+      "host_step_seconds": 0.9492067949999985,
+      "device_globaltimer_ns": [
+        1793559366949405728,
+        1793559366949416320,
+        1793559367680959328,
+        1793559367896379776,
+        1793559367898543488
+      ],
+      "embedding_ns": 10592,
+      "layers_ns": 731543008,
+      "norm_head_ns": 215420448,
+      "sampling_ns": 2163712,
+      "device_step_ns": 949137760
+    },
+    {
+      "position": 8,
+      "input_id": 304,
+      "output_id": 279,
+      "host_step_seconds": 0.9527473700000009,
+      "device_globaltimer_ns": [
+        1793559367898650272,
+        1793559367898660896,
+        1793559368633805536,
+        1793559368849216896,
+        1793559368851368704
+      ],
+      "embedding_ns": 10624,
+      "layers_ns": 735144640,
+      "norm_head_ns": 215411360,
+      "sampling_ns": 2151808,
+      "device_step_ns": 952718432
+    },
+    {
+      "position": 9,
+      "input_id": 518,
+      "output_id": 3245,
+      "host_step_seconds": 0.9563729250000002,
+      "device_globaltimer_ns": [
+        1793559368851433952,
+        1793559368851444384,
+        1793559369590200608,
+        1793559369805631296,
+        1793559369807795104
+      ],
+      "embedding_ns": 10432,
+      "layers_ns": 738756224,
+      "norm_head_ns": 215430688,
+      "sampling_ns": 2163808,
+      "device_step_ns": 956361152
+    },
+    {
+      "position": 10,
+      "input_id": 3245,
+      "output_id": 2326,
+      "host_step_seconds": 0.9600889590000001,
+      "device_globaltimer_ns": [
+        1793559369807848832,
+        1793559369807859328,
+        1793559370550267488,
+        1793559370765696864,
+        1793559370767861792
+      ],
+      "embedding_ns": 10496,
+      "layers_ns": 742408160,
+      "norm_head_ns": 215429376,
+      "sampling_ns": 2164928,
+      "device_step_ns": 960012960
+    },
+    {
+      "position": 11,
+      "input_id": 220,
+      "output_id": 20,
+      "host_step_seconds": 0.9636950649999996,
+      "device_globaltimer_ns": [
+        1793559370767986880,
+        1793559370767997856,
+        1793559371514076704,
+        1793559371729479136,
+        1793559371731628416
+      ],
+      "embedding_ns": 10976,
+      "layers_ns": 746078848,
+      "norm_head_ns": 215402432,
+      "sampling_ns": 2149280,
+      "device_step_ns": 963641536
+    },
+    {
+      "position": 12,
+      "input_id": 17,
+      "output_id": 2155,
+      "host_step_seconds": 0.9673772609999993,
+      "device_globaltimer_ns": [
+        1793559371731723232,
+        1793559371731733792,
+        1793559372481450688,
+        1793559372696889248,
+        1793559372699049536
+      ],
+      "embedding_ns": 10560,
+      "layers_ns": 749716896,
+      "norm_head_ns": 215438560,
+      "sampling_ns": 2160288,
+      "device_step_ns": 967326304
+    },
+    {
+      "position": 13,
+      "input_id": 15,
+      "output_id": 15,
+      "host_step_seconds": 0.9709234569999978,
+      "device_globaltimer_ns": [
+        1793559372699141536,
+        1793559372699151936,
+        1793559373452438272,
+        1793559373667838784,
+        1793559373669993312
+      ],
+      "embedding_ns": 10400,
+      "layers_ns": 753286336,
+      "norm_head_ns": 215400512,
+      "sampling_ns": 2154528,
+      "device_step_ns": 970851776
+    },
+    {
+      "position": 14,
+      "input_id": 15,
+      "output_id": 15,
+      "host_step_seconds": 0.9744040309999988,
+      "device_globaltimer_ns": [
+        1793559373670103712,
+        1793559373670114240,
+        1793559374426961632,
+        1793559374642363808,
+        1793559374644532352
+      ],
+      "embedding_ns": 10528,
+      "layers_ns": 756847392,
+      "norm_head_ns": 215402176,
+      "sampling_ns": 2168544,
+      "device_step_ns": 974428640
+    },
+    {
+      "position": 15,
+      "input_id": 4244,
+      "output_id": 11,
+      "host_step_seconds": 0.9782013280000008,
+      "device_globaltimer_ns": [
+        1793559374644549504,
+        1793559374644560160,
+        1793559375405117920,
+        1793559375620539872,
+        1793559375622689344
+      ],
+      "embedding_ns": 10656,
+      "layers_ns": 760557760,
+      "norm_head_ns": 215421952,
+      "sampling_ns": 2149472,
+      "device_step_ns": 978139840
+    },
+    {
+      "position": 16,
+      "input_id": 13,
+      "output_id": 29734,
+      "host_step_seconds": 0.9817699009999998,
+      "device_globaltimer_ns": [
+        1793559375622795008,
+        1793559375622805440,
+        1793559376386934784,
+        1793559376602356096,
+        1793559376604523072
+      ],
+      "embedding_ns": 10432,
+      "layers_ns": 764129344,
+      "norm_head_ns": 215421312,
+      "sampling_ns": 2166976,
+      "device_step_ns": 981728064
+    },
+    {
+      "position": 17,
+      "input_id": 151645,
+      "output_id": 198,
+      "host_step_seconds": 0.9853107800000025,
+      "device_globaltimer_ns": [
+        1793559376604609280,
+        1793559376604613760,
+        1793559377372366240,
+        1793559377587790720,
+        1793559377589946400
+      ],
+      "embedding_ns": 4480,
+      "layers_ns": 767752480,
+      "norm_head_ns": 215424480,
+      "sampling_ns": 2155680,
+      "device_step_ns": 985337120
+    },
+    {
+      "position": 18,
+      "input_id": 198,
+      "output_id": 151644,
+      "host_step_seconds": 0.9888833450000014,
+      "device_globaltimer_ns": [
+        1793559377589964736,
+        1793559377589975776,
+        1793559378361296192,
+        1793559378576712896,
+        1793559378578871552
+      ],
+      "embedding_ns": 11040,
+      "layers_ns": 771320416,
+      "norm_head_ns": 215416704,
+      "sampling_ns": 2158656,
+      "device_step_ns": 988906816
+    },
+    {
+      "position": 19,
+      "input_id": 151644,
+      "output_id": 198,
+      "host_step_seconds": 0.9926023200000031,
+      "device_globaltimer_ns": [
+        1793559378578888096,
+        1793559378578892832,
+        1793559379353878240,
+        1793559379569322464,
+        1793559379571468608
+      ],
+      "embedding_ns": 4736,
+      "layers_ns": 774985408,
+      "norm_head_ns": 215444224,
+      "sampling_ns": 2146144,
+      "device_step_ns": 992580512
+    },
+    {
+      "position": 20,
+      "input_id": 77091,
+      "output_id": 510,
+      "host_step_seconds": 0.9961848350000011,
+      "device_globaltimer_ns": [
+        1793559379571530496,
+        1793559379571541120,
+        1793559380350123232,
+        1793559380565550240,
+        1793559380567716224
+      ],
+      "embedding_ns": 10624,
+      "layers_ns": 778582112,
+      "norm_head_ns": 215427008,
+      "sampling_ns": 2165984,
+      "device_step_ns": 996185728
+    },
+    {
+      "position": 21,
+      "input_id": 198,
+      "output_id": 151667,
+      "host_step_seconds": 0.9996772309999997,
+      "device_globaltimer_ns": [
+        1793559380567755392,
+        1793559380567766272,
+        1793559381349871648,
+        1793559381565283296,
+        1793559381567448416
+      ],
+      "embedding_ns": 10880,
+      "layers_ns": 782105376,
+      "norm_head_ns": 215411648,
+      "sampling_ns": 2165120,
+      "device_step_ns": 999693024
+    },
+    {
+      "position": 22,
+      "input_id": 151667,
+      "output_id": 198,
+      "host_step_seconds": 1.003301511,
+      "device_globaltimer_ns": [
+        1793559381567477184,
+        1793559381567481600,
+        1793559382353207488,
+        1793559382568628768,
+        1793559382570775264
+      ],
+      "embedding_ns": 4416,
+      "layers_ns": 785725888,
+      "norm_head_ns": 215421280,
+      "sampling_ns": 2146496,
+      "device_step_ns": 1003298080
+    },
+    {
+      "position": 23,
+      "input_id": 271,
+      "output_id": 151668,
+      "host_step_seconds": 1.0070714510000052,
+      "device_globaltimer_ns": [
+        1793559382570817600,
+        1793559382570828256,
+        1793559383360268608,
+        1793559383575663360,
+        1793559383577826656
+      ],
+      "embedding_ns": 10656,
+      "layers_ns": 789440352,
+      "norm_head_ns": 215394752,
+      "sampling_ns": 2163296,
+      "device_step_ns": 1007009056
+    },
+    {
+      "position": 24,
+      "input_id": 151668,
+      "output_id": 271,
+      "host_step_seconds": 1.0105417640000027,
+      "device_globaltimer_ns": [
+        1793559383577924800,
+        1793559383577929216,
+        1793559384370867680,
+        1793559384586281536,
+        1793559384588442752
+      ],
+      "embedding_ns": 4416,
+      "layers_ns": 792938464,
+      "norm_head_ns": 215413856,
+      "sampling_ns": 2161216,
+      "device_step_ns": 1010517952
+    },
+    {
+      "position": 25,
+      "input_id": 271,
+      "output_id": 59039,
+      "host_step_seconds": 1.0141558320000001,
+      "device_globaltimer_ns": [
+        1793559384588502592,
+        1793559384588513280,
+        1793559385385067616,
+        1793559385600462304,
+        1793559385602617536
+      ],
+      "embedding_ns": 10688,
+      "layers_ns": 796554336,
+      "norm_head_ns": 215394688,
+      "sampling_ns": 2155232,
+      "device_step_ns": 1014114944
+    },
+    {
+      "position": 26,
+      "input_id": 59039,
+      "output_id": 7586,
+      "host_step_seconds": 1.017785289999999,
+      "device_globaltimer_ns": [
+        1793559385602711104,
+        1793559385602721760,
+        1793559386402894976,
+        1793559386618306624,
+        1793559386620456448
+      ],
+      "embedding_ns": 10656,
+      "layers_ns": 800173216,
+      "norm_head_ns": 215411648,
+      "sampling_ns": 2149824,
+      "device_step_ns": 1017745344
+    },
+    {
+      "position": 27,
+      "input_id": 7586,
+      "output_id": 979,
+      "host_step_seconds": 1.0213693979999974,
+      "device_globaltimer_ns": [
+        1793559386620534112,
+        1793559386620544768,
+        1793559387424318144,
+        1793559387639703584,
+        1793559387641854336
+      ],
+      "embedding_ns": 10656,
+      "layers_ns": 803773376,
+      "norm_head_ns": 215385440,
+      "sampling_ns": 2150752,
+      "device_step_ns": 1021320224
+    },
+    {
+      "position": 28,
+      "input_id": 979,
+      "output_id": 3015,
+      "host_step_seconds": 1.0249762120000057,
+      "device_globaltimer_ns": [
+        1793559387641950464,
+        1793559387641961376,
+        1793559388449374272,
+        1793559388664772672,
+        1793559388666939232
+      ],
+      "embedding_ns": 10912,
+      "layers_ns": 807412896,
+      "norm_head_ns": 215398400,
+      "sampling_ns": 2166560,
+      "device_step_ns": 1024988768
+    },
+    {
+      "position": 29,
+      "input_id": 3015,
+      "output_id": 37652,
+      "host_step_seconds": 1.0286094410000004,
+      "device_globaltimer_ns": [
+        1793559388666966848,
+        1793559388666977472,
+        1793559389478037824,
+        1793559389693442880,
+        1793559389695591552
+      ],
+      "embedding_ns": 10624,
+      "layers_ns": 811060352,
+      "norm_head_ns": 215405056,
+      "sampling_ns": 2148672,
+      "device_step_ns": 1028624704
+    },
+    {
+      "position": 30,
+      "input_id": 37652,
+      "output_id": 304,
+      "host_step_seconds": 1.0322597999999985,
+      "device_globaltimer_ns": [
+        1793559389695624000,
+        1793559389695634816,
+        1793559390510274528,
+        1793559390725690912,
+        1793559390727856128
+      ],
+      "embedding_ns": 10816,
+      "layers_ns": 814639712,
+      "norm_head_ns": 215416384,
+      "sampling_ns": 2165216,
+      "device_step_ns": 1032232128
+    },
+    {
+      "position": 31,
+      "input_id": 304,
+      "output_id": 279,
+      "host_step_seconds": 1.0359363600000009,
+      "device_globaltimer_ns": [
+        1793559390727924416,
+        1793559390727934784,
+        1793559391546301248,
+        1793559391761690432,
+        1793559391763846016
+      ],
+      "embedding_ns": 10368,
+      "layers_ns": 818366464,
+      "norm_head_ns": 215389184,
+      "sampling_ns": 2155584,
+      "device_step_ns": 1035921600
+    },
+    {
+      "position": 32,
+      "input_id": 279,
+      "output_id": 16566,
+      "host_step_seconds": 1.0394350779999968,
+      "device_globaltimer_ns": [
+        1793559391763902784,
+        1793559391763914240,
+        1793559392585719424,
+        1793559392801121344,
+        1793559392803272320
+      ],
+      "embedding_ns": 11456,
+      "layers_ns": 821805184,
+      "norm_head_ns": 215401920,
+      "sampling_ns": 2150976,
+      "device_step_ns": 1039369536
+    },
+    {
+      "position": 33,
+      "input_id": 16566,
+      "output_id": 9756,
+      "host_step_seconds": 1.043220128999998,
+      "device_globaltimer_ns": [
+        1793559392803379904,
+        1793559392803390304,
+        1793559393629037760,
+        1793559393844463808,
+        1793559393846625728
+      ],
+      "embedding_ns": 10400,
+      "layers_ns": 825647456,
+      "norm_head_ns": 215426048,
+      "sampling_ns": 2161920,
+      "device_step_ns": 1043245824
+    },
+    {
+      "position": 34,
+      "input_id": 9756,
+      "output_id": 4280,
+      "host_step_seconds": 1.046929065999997,
+      "device_globaltimer_ns": [
+        1793559393846640320,
+        1793559393846651328,
+        1793559394676017152,
+        1793559394891390336,
+        1793559394893539904
+      ],
+      "embedding_ns": 11008,
+      "layers_ns": 829365824,
+      "norm_head_ns": 215373184,
+      "sampling_ns": 2149568,
+      "device_step_ns": 1046899584
+    },
+    {
+      "position": 35,
+      "input_id": 4280,
+      "output_id": 1119,
+      "host_step_seconds": 1.0506442920000012,
+      "device_globaltimer_ns": [
+        1793559394893613280,
+        1793559394893623904,
+        1793559395726679936,
+        1793559395942080672,
+        1793559395944249760
+      ],
+      "embedding_ns": 10624,
+      "layers_ns": 833056032,
+      "norm_head_ns": 215400736,
+      "sampling_ns": 2169088,
+      "device_step_ns": 1050636480
+    },
+    {
+      "position": 36,
+      "input_id": 1119,
+      "output_id": 14473,
+      "host_step_seconds": 1.054361304000004,
+      "device_globaltimer_ns": [
+        1793559395944297984,
+        1793559395944308640,
+        1793559396781051616,
+        1793559396996443776,
+        1793559396998599456
+      ],
+      "embedding_ns": 10656,
+      "layers_ns": 836742976,
+      "norm_head_ns": 215392160,
+      "sampling_ns": 2155680,
+      "device_step_ns": 1054301472
+    },
+    {
+      "position": 37,
+      "input_id": 14473,
+      "output_id": 6973,
+      "host_step_seconds": 1.0582223919999976,
+      "device_globaltimer_ns": [
+        1793559396998703072,
+        1793559396998713824,
+        1793559397839309152,
+        1793559398054688256,
+        1793559398056852288
+      ],
+      "embedding_ns": 10752,
+      "layers_ns": 840595328,
+      "norm_head_ns": 215379104,
+      "sampling_ns": 2164032,
+      "device_step_ns": 1058149216
+    },
+    {
+      "position": 38,
+      "input_id": 6973,
+      "output_id": 89492,
+      "host_step_seconds": 1.0619817749999996,
+      "device_globaltimer_ns": [
+        1793559398056969792,
+        1793559398056981088,
+        1793559398901376288,
+        1793559399116768768,
+        1793559399118918080
+      ],
+      "embedding_ns": 11296,
+      "layers_ns": 844395200,
+      "norm_head_ns": 215392480,
+      "sampling_ns": 2149312,
+      "device_step_ns": 1061948288
+    },
+    {
+      "position": 39,
+      "input_id": 89492,
+      "output_id": 13,
+      "host_step_seconds": 1.0655839920000005,
+      "device_globaltimer_ns": [
+        1793559399118994784,
+        1793559399119005856,
+        1793559399967017056,
+        1793559400182404448,
+        1793559400184572960
+      ],
+      "embedding_ns": 11072,
+      "layers_ns": 848011200,
+      "norm_head_ns": 215387392,
+      "sampling_ns": 2168512,
+      "device_step_ns": 1065578176
+    },
+    {
+      "position": 40,
+      "input_id": 13,
+      "output_id": 1096,
+      "host_step_seconds": 1.0694474729999968,
+      "device_globaltimer_ns": [
+        1793559400184621184,
+        1793559400184631840,
+        1793559401036436416,
+        1793559401251849664,
+        1793559401253999872
+      ],
+      "embedding_ns": 10656,
+      "layers_ns": 851804576,
+      "norm_head_ns": 215413248,
+      "sampling_ns": 2150208,
+      "device_step_ns": 1069378688
+    },
+    {
+      "position": 41,
+      "input_id": 1096,
+      "output_id": 1882,
+      "host_step_seconds": 1.0733375719999998,
+      "device_globaltimer_ns": [
+        1793559401254115136,
+        1793559401254125696,
+        1793559402109890496,
+        1793559402325292224,
+        1793559402327455008
+      ],
+      "embedding_ns": 10560,
+      "layers_ns": 855764800,
+      "norm_head_ns": 215401728,
+      "sampling_ns": 2162784,
+      "device_step_ns": 1073339872
+    },
+    {
+      "position": 42,
+      "input_id": 1882,
+      "output_id": 13666,
+      "host_step_seconds": 1.0772659220000023,
+      "device_globaltimer_ns": [
+        1793559402327494656,
+        1793559402327505536,
+        1793559403187178208,
+        1793559403402580736,
+        1793559403404745696
+      ],
+      "embedding_ns": 10880,
+      "layers_ns": 859672672,
+      "norm_head_ns": 215402528,
+      "sampling_ns": 2164960,
+      "device_step_ns": 1077251040
+    },
+    {
+      "position": 43,
+      "input_id": 13666,
+      "output_id": 979,
+      "host_step_seconds": 1.0812435380000025,
+      "device_globaltimer_ns": [
+        1793559403404800960,
+        1793559403404812224,
+        1793559404268505152,
+        1793559404483894720,
+        1793559404486060256
+      ],
+      "embedding_ns": 11264,
+      "layers_ns": 863692928,
+      "norm_head_ns": 215389568,
+      "sampling_ns": 2165536,
+      "device_step_ns": 1081259296
+    },
+    {
+      "position": 44,
+      "input_id": 979,
+      "output_id": 8205,
+      "host_step_seconds": 1.085146365,
+      "device_globaltimer_ns": [
+        1793559404486087680,
+        1793559404486098976,
+        1793559405353695968,
+        1793559405569065792,
+        1793559405571216096
+      ],
+      "embedding_ns": 11296,
+      "layers_ns": 867596992,
+      "norm_head_ns": 215369824,
+      "sampling_ns": 2150304,
+      "device_step_ns": 1085128416
+    },
+    {
+      "position": 45,
+      "input_id": 8205,
+      "output_id": 11,
+      "host_step_seconds": 1.0892388179999983,
+      "device_globaltimer_ns": [
+        1793559405571275936,
+        1793559405571286400,
+        1793559406442919776,
+        1793559406658304544,
+        1793559406660455200
+      ],
+      "embedding_ns": 10464,
+      "layers_ns": 871633376,
+      "norm_head_ns": 215384768,
+      "sampling_ns": 2150656,
+      "device_step_ns": 1089179264
+    },
+    {
+      "position": 46,
+      "input_id": 11,
+      "output_id": 20507,
+      "host_step_seconds": 1.0930953569999957,
+      "device_globaltimer_ns": [
+        1793559406660558080,
+        1793559406660568576,
+        1793559407536155968,
+        1793559407751518976,
+        1793559407753668544
+      ],
+      "embedding_ns": 10496,
+      "layers_ns": 875587392,
+      "norm_head_ns": 215363008,
+      "sampling_ns": 2149568,
+      "device_step_ns": 1093110464
+    },
+    {
+      "position": 47,
+      "input_id": 20507,
+      "output_id": 3720,
+      "host_step_seconds": 1.0972007009999984,
+      "device_globaltimer_ns": [
+        1793559407753697600,
+        1793559407753708032,
+        1793559408633326240,
+        1793559408848723328,
+        1793559408850870432
+      ],
+      "embedding_ns": 10432,
+      "layers_ns": 879618208,
+      "norm_head_ns": 215397088,
+      "sampling_ns": 2147104,
+      "device_step_ns": 1097172832
+    },
+    {
+      "position": 48,
+      "input_id": 3720,
+      "output_id": 37168,
+      "host_step_seconds": 1.1012141320000026,
+      "device_globaltimer_ns": [
+        1793559408850937792,
+        1793559408850948608,
+        1793559409734564768,
+        1793559409949966016,
+        1793559409952111552
+      ],
+      "embedding_ns": 10816,
+      "layers_ns": 883616160,
+      "norm_head_ns": 215401248,
+      "sampling_ns": 2145536,
+      "device_step_ns": 1101173760
+    },
+    {
+      "position": 49,
+      "input_id": 37168,
+      "output_id": 323,
+      "host_step_seconds": 1.105324741000004,
+      "device_globaltimer_ns": [
+        1793559409952213440,
+        1793559409952224000,
+        1793559410839954464,
+        1793559411055336768,
+        1793559411057499072
+      ],
+      "embedding_ns": 10560,
+      "layers_ns": 887730464,
+      "norm_head_ns": 215382304,
+      "sampling_ns": 2162304,
+      "device_step_ns": 1105285632
+    },
+    {
+      "position": 50,
+      "input_id": 323,
+      "output_id": 1062,
+      "host_step_seconds": 1.1096196279999972,
+      "device_globaltimer_ns": [
+        1793559411057593440,
+        1793559411057604160,
+        1793559411949657120,
+        1793559412165076800,
+        1793559412167240704
+      ],
+      "embedding_ns": 10720,
+      "layers_ns": 892052960,
+      "norm_head_ns": 215419680,
+      "sampling_ns": 2163904,
+      "device_step_ns": 1109647264
+    },
+    {
+      "position": 51,
+      "input_id": 1062,
+      "output_id": 3069,
+      "host_step_seconds": 1.1138057470000007,
+      "device_globaltimer_ns": [
+        1793559412167254784,
+        1793559412167265376,
+        1793559413063539744,
+        1793559413278909568,
+        1793559413281061760
+      ],
+      "embedding_ns": 10592,
+      "layers_ns": 896274368,
+      "norm_head_ns": 215369824,
+      "sampling_ns": 2152192,
+      "device_step_ns": 1113806976
+    },
+    {
+      "position": 52,
+      "input_id": 3069,
+      "output_id": 11,
+      "host_step_seconds": 1.1180846799999955,
+      "device_globaltimer_ns": [
+        1793559413281108864,
+        1793559413281119616,
+        1793559414181619936,
+        1793559414397024320,
+        1793559414399186336
+      ],
+      "embedding_ns": 10752,
+      "layers_ns": 900500320,
+      "norm_head_ns": 215404384,
+      "sampling_ns": 2162016,
+      "device_step_ns": 1118077472
+    },
+    {
+      "position": 53,
+      "input_id": 11,
+      "output_id": 14381,
+      "host_step_seconds": 1.1222599839999958,
+      "device_globaltimer_ns": [
+        1793559414399233536,
+        1793559414399244352,
+        1793559415303938048,
+        1793559415519326560,
+        1793559415521482688
+      ],
+      "embedding_ns": 10816,
+      "layers_ns": 904693696,
+      "norm_head_ns": 215388512,
+      "sampling_ns": 2156128,
+      "device_step_ns": 1122249152
+    },
+    {
+      "position": 54,
+      "input_id": 14381,
+      "output_id": 279,
+      "host_step_seconds": 1.1265077119999916,
+      "device_globaltimer_ns": [
+        1793559415521537600,
+        1793559415521548480,
+        1793559416430502112,
+        1793559416645889984,
+        1793559416648057984
+      ],
+      "embedding_ns": 10880,
+      "layers_ns": 908953632,
+      "norm_head_ns": 215387872,
+      "sampling_ns": 2168000,
+      "device_step_ns": 1126520384
+    },
+    {
+      "position": 55,
+      "input_id": 279,
+      "output_id": 3015,
+      "host_step_seconds": 1.1307911489999896,
+      "device_globaltimer_ns": [
+        1793559416648090432,
+        1793559416648101600,
+        1793559417561318528,
+        1793559417776733664,
+        1793559417778898880
+      ],
+      "embedding_ns": 11168,
+      "layers_ns": 913216928,
+      "norm_head_ns": 215415136,
+      "sampling_ns": 2165216,
+      "device_step_ns": 1130808448
+    },
+    {
+      "position": 56,
+      "input_id": 3015,
+      "output_id": 37652,
+      "host_step_seconds": 1.1348262230000046,
+      "device_globaltimer_ns": [
+        1793559417778928352,
+        1793559417778938816,
+        1793559418696219264,
+        1793559418911619968,
+        1793559418913765344
+      ],
+      "embedding_ns": 10464,
+      "layers_ns": 917280448,
+      "norm_head_ns": 215400704,
+      "sampling_ns": 2145376,
+      "device_step_ns": 1134836992
+    }
+  ],
+  "output_ids": [
+    59039,
+    7586,
+    979,
+    3015,
+    37652,
+    304,
+    279,
+    16566,
+    9756,
+    4280,
+    1119,
+    14473,
+    6973,
+    89492,
+    13,
+    1096,
+    1882,
+    13666,
+    979,
+    8205,
+    11,
+    20507,
+    3720,
+    37168,
+    323,
+    1062,
+    3069,
+    11,
+    14381,
+    279,
+    3015,
+    37652
+  ],
+  "expected": [
+    59039,
+    7586,
+    979,
+    3015,
+    37652,
+    304,
+    279,
+    16566,
+    9756,
+    4280,
+    1119,
+    14473,
+    6973,
+    89492,
+    13,
+    1096,
+    1882,
+    13666,
+    979,
+    8205,
+    11,
+    20507,
+    3720,
+    37168,
+    323,
+    1062,
+    3069,
+    11,
+    14381,
+    279,
+    3015,
+    37652
+  ],
+  "match": true,
+  "elapsed_seconds": 58.52258366,
+  "cpu_seconds": 3.319119066,
+  "energy": {
+    "board_joules": 4953.67,
+    "energy_boundary": "NVML board total-energy counter; first through last sample",
+    "sample_count": 1126,
+    "sample_seconds": 58.497005214000005,
+    "nvml_gpu_util_mean_percent": 99.17939609236234,
+    "gpu_busy_fraction": null,
+    "gpu_busy_note": "Use trace.py for kernel/memcpy interval union; NVML util is coarse",
+    "error": null
+  },
+  "cubin_sha256": "d27a8cfb5afcf53f4683ac735375a30a3a1fc415bea882eac6dabb99066bbc00",
+  "boundary": "L1 generated arithmetic and 1 CTA/32 threads, phase-instrumented owned cubin, Linux CUDA setup; not kernel-only replay",
+  "mean_device_step_seconds": 1.0744899127741936,
+  "mean_layers_seconds": 0.8569269398709678,
+  "mean_head_seconds": 0.2153951793548387,
+  "mean_sampling_seconds": 0.0021570157419354835,
+  "host_step_p50_seconds": 1.0733375719999998,
+  "host_step_p99_seconds": 1.1348262230000046
+}

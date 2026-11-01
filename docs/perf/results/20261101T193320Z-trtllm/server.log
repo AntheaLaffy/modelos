@@ -1,0 +1,18 @@
+Traceback (most recent call last):
+  File "/workspaces/venvs/perf-trtllm/bin/trtllm-serve", line 4, in <module>
+    from tensorrt_llm.commands.serve import main
+  File "/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/tensorrt_llm/__init__.py", line 107, in <module>
+    import tensorrt_llm._torch.models as torch_models
+  File "/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/tensorrt_llm/_torch/__init__.py", line 1, in <module>
+    from .llm import LLM
+  File "/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/tensorrt_llm/_torch/llm.py", line 1, in <module>
+    from tensorrt_llm.llmapi.llm import _TorchLLM
+  File "/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/tensorrt_llm/llmapi/__init__.py", line 1, in <module>
+    from .._torch.async_llm import AsyncLLM
+  File "/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/tensorrt_llm/_torch/async_llm.py", line 3, in <module>
+    from ..llmapi.llm import LLM
+  File "/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/tensorrt_llm/llmapi/llm.py", line 17, in <module>
+    from tensorrt_llm._utils import mpi_disabled
+  File "/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/tensorrt_llm/_utils.py", line 47, in <module>
+    from tensorrt_llm.bindings import DataType, GptJsonConfig, LayerType
+ImportError: libnvrtc.so.13: cannot open shared object file: No such file or directory

@@ -1,0 +1,511 @@
+qemu-system-x86_64: vfio: Cannot reset device 0000:00:0d.2, no available reset mechanism.
+qemu-system-x86_64: vfio: Cannot reset device 0000:00:0d.0, no available reset mechanism.
+qemu-system-x86_64: vfio: Cannot reset device 0000:00:0d.2, no available reset mechanism.
+qemu-system-x86_64: vfio: Cannot reset device 0000:00:0d.0, no available reset mechanism.
+qemu-system-x86_64: warning: vfio_container_dma_map(0x5a5231b00fc0, 0x380000000000, 0x800000000, 0x78d180000000) = -22 (Invalid argument)
+0000:02:00.0: PCI peer-to-peer transactions on BARs are not supported.
+[2J[01;01H[=3h[2J[01;01H[2J[01;01H[=3h[2J[01;01HEFI stub: Loaded initrd from LINUX_EFI_INITRD_MEDIA_GUID device path
+[    0.000000] Linux version 6.12.113+deb13-amd64 (debian-kernel@lists.debian.org) (x86_64-linux-gnu-gcc-14 (Debian 14.2.0-19) 14.2.0, GNU ld (GNU Binutils for Debian) 2.44) #1 SMP PREEMPT_DYNAMIC Debian 6.12.113-1 (2026-10-15)
+[    0.000000] Command line: console=ttyS0 panic=-1 efi=noruntime initrd=initrd
+[    0.000000] x86/split lock detection: #DB: warning on user-space bus_locks
+[    0.000000] BIOS-provided physical RAM map:
+[    0.000000] BIOS-e820: [mem 0x0000000000000000-0x000000000009ffff] usable
+[    0.000000] BIOS-e820: [mem 0x0000000000100000-0x00000000007fffff] usable
+[    0.000000] BIOS-e820: [mem 0x0000000000800000-0x0000000000807fff] ACPI NVS
+[    0.000000] BIOS-e820: [mem 0x0000000000808000-0x000000000080afff] usable
+[    0.000000] BIOS-e820: [mem 0x000000000080b000-0x000000000080bfff] ACPI NVS
+[    0.000000] BIOS-e820: [mem 0x000000000080c000-0x0000000000810fff] usable
+[    0.000000] BIOS-e820: [mem 0x0000000000811000-0x00000000008fffff] ACPI NVS
+[    0.000000] BIOS-e820: [mem 0x0000000000900000-0x000000007ed3efff] usable
+[    0.000000] BIOS-e820: [mem 0x000000007ed3f000-0x000000007edfffff] reserved
+[    0.000000] BIOS-e820: [mem 0x000000007ee00000-0x000000007f8ecfff] usable
+[    0.000000] BIOS-e820: [mem 0x000000007f8ed000-0x000000007fb6cfff] reserved
+[    0.000000] BIOS-e820: [mem 0x000000007fb6d000-0x000000007fb7efff] ACPI data
+[    0.000000] BIOS-e820: [mem 0x000000007fb7f000-0x000000007fbfefff] ACPI NVS
+[    0.000000] BIOS-e820: [mem 0x000000007fbff000-0x000000007fe91fff] usable
+[    0.000000] BIOS-e820: [mem 0x000000007fe92000-0x000000007fe95fff] reserved
+[    0.000000] BIOS-e820: [mem 0x000000007fe96000-0x000000007fe97fff] ACPI NVS
+[    0.000000] BIOS-e820: [mem 0x000000007fe98000-0x000000007fedbfff] usable
+[    0.000000] BIOS-e820: [mem 0x000000007fedc000-0x000000007ff5ffff] reserved
+[    0.000000] BIOS-e820: [mem 0x000000007ff60000-0x000000007fffffff] ACPI NVS
+[    0.000000] BIOS-e820: [mem 0x00000000e0000000-0x00000000efffffff] reserved
+[    0.000000] BIOS-e820: [mem 0x00000000feffc000-0x00000000feffffff] reserved
+[    0.000000] BIOS-e820: [mem 0x00000000ffc00000-0x00000000ffffffff] reserved
+[    0.000000] BIOS-e820: [mem 0x0000000100000000-0x000000067fffffff] usable
+[    0.000000] NX (Execute Disable) protection: active
+[    0.000000] APIC: Static calls initialized
+[    0.000000] extended physical RAM map:
+[    0.000000] reserve setup_data: [mem 0x0000000000000000-0x000000000009ffff] usable
+[    0.000000] reserve setup_data: [mem 0x0000000000100000-0x00000000007fffff] usable
+[    0.000000] reserve setup_data: [mem 0x0000000000800000-0x0000000000807fff] ACPI NVS
+[    0.000000] reserve setup_data: [mem 0x0000000000808000-0x000000000080afff] usable
+[    0.000000] reserve setup_data: [mem 0x000000000080b000-0x000000000080bfff] ACPI NVS
+[    0.000000] reserve setup_data: [mem 0x000000000080c000-0x0000000000810fff] usable
+[    0.000000] reserve setup_data: [mem 0x0000000000811000-0x00000000008fffff] ACPI NVS
+[    0.000000] reserve setup_data: [mem 0x0000000000900000-0x000000007dd5e017] usable
+[    0.000000] reserve setup_data: [mem 0x000000007dd5e018-0x000000007dd85a57] usable
+[    0.000000] reserve setup_data: [mem 0x000000007dd85a58-0x000000007ed3efff] usable
+[    0.000000] reserve setup_data: [mem 0x000000007ed3f000-0x000000007edfffff] reserved
+[    0.000000] reserve setup_data: [mem 0x000000007ee00000-0x000000007f8ecfff] usable
+[    0.000000] reserve setup_data: [mem 0x000000007f8ed000-0x000000007fb6cfff] reserved
+[    0.000000] reserve setup_data: [mem 0x000000007fb6d000-0x000000007fb7efff] ACPI data
+[    0.000000] reserve setup_data: [mem 0x000000007fb7f000-0x000000007fbfefff] ACPI NVS
+[    0.000000] reserve setup_data: [mem 0x000000007fbff000-0x000000007fe91fff] usable
+[    0.000000] reserve setup_data: [mem 0x000000007fe92000-0x000000007fe95fff] reserved
+[    0.000000] reserve setup_data: [mem 0x000000007fe96000-0x000000007fe97fff] ACPI NVS
+[    0.000000] reserve setup_data: [mem 0x000000007fe98000-0x000000007fedbfff] usable
+[    0.000000] reserve setup_data: [mem 0x000000007fedc000-0x000000007ff5ffff] reserved
+[    0.000000] reserve setup_data: [mem 0x000000007ff60000-0x000000007fffffff] ACPI NVS
+[    0.000000] reserve setup_data: [mem 0x00000000e0000000-0x00000000efffffff] reserved
+[    0.000000] reserve setup_data: [mem 0x00000000feffc000-0x00000000feffffff] reserved
+[    0.000000] reserve setup_data: [mem 0x00000000ffc00000-0x00000000ffffffff] reserved
+[    0.000000] reserve setup_data: [mem 0x0000000100000000-0x000000067fffffff] usable
+[    0.000000] efi: EFI v2.7 by Debian distribution of EDK II
+[    0.000000] efi: SMBIOS=0x7f988000 ACPI=0x7fb7e000 ACPI 2.0=0x7fb7e014 MEMATTR=0x7dd8b118 INITRD=0x7dd89f18 RNG=0x7fb74018 
+[    0.000000] random: crng init done
+[    0.000000] secureboot: Secure boot disabled
+[    0.000000] SMBIOS 2.8 present.
+[    0.000000] DMI: QEMU Standard PC (Q35 + ICH9, 2009), BIOS 2025.02-8+deb13u1 11/08/2025
+[    0.000000] DMI: Memory slots populated: 1/1
+[    0.000000] Hypervisor detected: KVM
+[    0.000000] last_pfn = 0x7fedc max_arch_pfn = 0x400000000
+[    0.000000] kvm-clock: Using msrs 4b564d01 and 4b564d00
+[    0.000000] kvm-clock: using sched offset of 727282815 cycles
+[    0.000001] clocksource: kvm-clock: mask: 0xffffffffffffffff max_cycles: 0x1cd42e4dffb, max_idle_ns: 881590591483 ns
+[    0.000003] tsc: Detected 3686.400 MHz processor
+[    0.000072] last_pfn = 0x680000 max_arch_pfn = 0x400000000
+[    0.000092] MTRR map: 4 entries (2 fixed + 2 variable; max 18), built from 8 variable MTRRs
+[    0.000094] x86/PAT: Configuration [0-7]: WB  WC  UC- UC  WB  WP  UC- WT  
+[    0.000120] last_pfn = 0x7fedc max_arch_pfn = 0x400000000
+[    0.003637] Using GB pages for direct mapping
+[    0.004037] RAMDISK: [mem 0x64f68000-0x70712fff]
+[    0.004039] ACPI: Early table checksum verification disabled
+[    0.004041] ACPI: RSDP 0x000000007FB7E014 000024 (v02 BOCHS )
+[    0.004044] ACPI: XSDT 0x000000007FB7D0E8 00004C (v01 BOCHS  BXPC     00000001      01000013)
+[    0.004047] ACPI: FACP 0x000000007FB79000 0000F4 (v03 BOCHS  BXPC     00000001 BXPC 00000001)
+[    0.004050] ACPI: DSDT 0x000000007FB7A000 0021FD (v01 BOCHS  BXPC     00000001 BXPC 00000001)
+[    0.004051] ACPI: FACS 0x000000007FBDD000 000040
+[    0.004052] ACPI: APIC 0x000000007FB78000 000090 (v03 BOCHS  BXPC     00000001 BXPC 00000001)
+[    0.004053] ACPI: HPET 0x000000007FB77000 000038 (v01 BOCHS  BXPC     00000001 BXPC 00000001)
+[    0.004054] ACPI: MCFG 0x000000007FB76000 00003C (v01 BOCHS  BXPC     00000001 BXPC 00000001)
+[    0.004055] ACPI: WAET 0x000000007FB75000 000028 (v01 BOCHS  BXPC     00000001 BXPC 00000001)
+[    0.004056] ACPI: Reserving FACP table memory at [mem 0x7fb79000-0x7fb790f3]
+[    0.004057] ACPI: Reserving DSDT table memory at [mem 0x7fb7a000-0x7fb7c1fc]
+[    0.004057] ACPI: Reserving FACS table memory at [mem 0x7fbdd000-0x7fbdd03f]
+[    0.004057] ACPI: Reserving APIC table memory at [mem 0x7fb78000-0x7fb7808f]
+[    0.004058] ACPI: Reserving HPET table memory at [mem 0x7fb77000-0x7fb77037]
+[    0.004058] ACPI: Reserving MCFG table memory at [mem 0x7fb76000-0x7fb7603b]
+[    0.004058] ACPI: Reserving WAET table memory at [mem 0x7fb75000-0x7fb75027]
+[    0.004253] No NUMA configuration found
+[    0.004254] Faking a node at [mem 0x0000000000000000-0x000000067fffffff]
+[    0.004257] NODE_DATA(0) allocated [mem 0x67ffd5680-0x67fffffff]
+[    0.004369] Zone ranges:
+[    0.004369]   DMA      [mem 0x0000000000001000-0x0000000000ffffff]
+[    0.004370]   DMA32    [mem 0x0000000001000000-0x00000000ffffffff]
+[    0.004371]   Normal   [mem 0x0000000100000000-0x000000067fffffff]
+[    0.004371]   Device   empty
+[    0.004372] Movable zone start for each node
+[    0.004372] Early memory node ranges
+[    0.004372]   node   0: [mem 0x0000000000001000-0x000000000009ffff]
+[    0.004373]   node   0: [mem 0x0000000000100000-0x00000000007fffff]
+[    0.004374]   node   0: [mem 0x0000000000808000-0x000000000080afff]
+[    0.004374]   node   0: [mem 0x000000000080c000-0x0000000000810fff]
+[    0.004374]   node   0: [mem 0x0000000000900000-0x000000007ed3efff]
+[    0.004374]   node   0: [mem 0x000000007ee00000-0x000000007f8ecfff]
+[    0.004375]   node   0: [mem 0x000000007fbff000-0x000000007fe91fff]
+[    0.004375]   node   0: [mem 0x000000007fe98000-0x000000007fedbfff]
+[    0.004375]   node   0: [mem 0x0000000100000000-0x000000067fffffff]
+[    0.004376] Initmem setup node 0 [mem 0x0000000000001000-0x000000067fffffff]
+[    0.004381] On node 0, zone DMA: 1 pages in unavailable ranges
+[    0.004391] On node 0, zone DMA: 96 pages in unavailable ranges
+[    0.004391] On node 0, zone DMA: 8 pages in unavailable ranges
+[    0.004392] On node 0, zone DMA: 1 pages in unavailable ranges
+[    0.004401] On node 0, zone DMA: 239 pages in unavailable ranges
+[    0.006860] On node 0, zone DMA32: 193 pages in unavailable ranges
+[    0.006867] On node 0, zone DMA32: 786 pages in unavailable ranges
+[    0.006867] On node 0, zone DMA32: 6 pages in unavailable ranges
+[    0.007042] On node 0, zone Normal: 292 pages in unavailable ranges
+[    0.007371] ACPI: PM-Timer IO Port: 0x608
+[    0.007378] ACPI: LAPIC_NMI (acpi_id[0xff] dfl dfl lint[0x1])
+[    0.007396] IOAPIC[0]: apic_id 0, version 17, address 0xfec00000, GSI 0-23
+[    0.007398] ACPI: INT_SRC_OVR (bus 0 bus_irq 0 global_irq 2 dfl dfl)
+[    0.007399] ACPI: INT_SRC_OVR (bus 0 bus_irq 5 global_irq 5 high level)
+[    0.007400] ACPI: INT_SRC_OVR (bus 0 bus_irq 9 global_irq 9 high level)
+[    0.007400] ACPI: INT_SRC_OVR (bus 0 bus_irq 10 global_irq 10 high level)
+[    0.007401] ACPI: INT_SRC_OVR (bus 0 bus_irq 11 global_irq 11 high level)
+[    0.007402] ACPI: Using ACPI (MADT) for SMP configuration information
+[    0.007403] ACPI: HPET id: 0x8086a201 base: 0xfed00000
+[    0.007404] TSC deadline timer available
+[    0.007407] CPU topo: Max. logical packages:   1
+[    0.007407] CPU topo: Max. logical dies:       1
+[    0.007407] CPU topo: Max. dies per package:   1
+[    0.007409] CPU topo: Max. threads per core:   1
+[    0.007410] CPU topo: Num. cores per package:     4
+[    0.007410] CPU topo: Num. threads per package:   4
+[    0.007410] CPU topo: Allowing 4 present CPUs plus 0 hotplug CPUs
+[    0.007421] kvm-guest: APIC: eoi() replaced with kvm_guest_apic_eoi_write()
+[    0.007429] kvm-guest: KVM setup pv remote TLB flush
+[    0.007431] kvm-guest: setup PV sched yield
+[    0.007438] PM: hibernation: Registered nosave memory: [mem 0x00000000-0x00000fff]
+[    0.007439] PM: hibernation: Registered nosave memory: [mem 0x000a0000-0x000fffff]
+[    0.007440] PM: hibernation: Registered nosave memory: [mem 0x00800000-0x00807fff]
+[    0.007441] PM: hibernation: Registered nosave memory: [mem 0x0080b000-0x0080bfff]
+[    0.007441] PM: hibernation: Registered nosave memory: [mem 0x00811000-0x008fffff]
+[    0.007441] PM: hibernation: Registered nosave memory: [mem 0x7ed3f000-0x7edfffff]
+[    0.007442] PM: hibernation: Registered nosave memory: [mem 0x7f8ed000-0x7fbfefff]
+[    0.007442] PM: hibernation: Registered nosave memory: [mem 0x7fe92000-0x7fe97fff]
+[    0.007443] PM: hibernation: Registered nosave memory: [mem 0x7fedc000-0xffffffff]
+[    0.007444] [mem 0x80000000-0xdfffffff] available for PCI devices
+[    0.007444] Booting paravirtualized kernel on KVM
+[    0.007445] clocksource: refined-jiffies: mask: 0xffffffff max_cycles: 0xffffffff, max_idle_ns: 7645519600211568 ns
+[    0.010228] setup_percpu: NR_CPUS:8192 nr_cpumask_bits:4 nr_cpu_ids:4 nr_node_ids:1
+[    0.010406] percpu: Embedded 66 pages/cpu s233472 r8192 d28672 u524288
+[    0.010427] kvm-guest: PV spinlocks enabled
+[    0.010429] PV qspinlock hash table entries: 256 (order: 0, 4096 bytes, linear)
+[    0.010430] Kernel command line: console=ttyS0 panic=-1 efi=noruntime initrd=initrd
+[    0.012905] Dentry cache hash table entries: 4194304 (order: 13, 33554432 bytes, linear)
+[    0.014190] Inode-cache hash table entries: 2097152 (order: 12, 16777216 bytes, linear)
+[    0.014238] Fallback order for Node 0: 0 
+[    0.014240] Built 1 zonelists, mobility grouping on.  Total pages: 6289834
+[    0.014241] Policy zone: Normal
+[    0.014245] mem auto-init: stack:all(zero), heap alloc:on, heap free:off
+[    0.014249] software IO TLB: area num 4.
+[    0.029044] SLUB: HWalign=64, Order=0-3, MinObjects=0, CPUs=4, Nodes=1
+[    0.035617] ftrace: allocating 45248 entries in 180 pages
+[    0.035618] ftrace: allocated 180 pages with 4 groups
+[    0.036150] Dynamic Preempt: voluntary
+[    0.036180] rcu: Preemptible hierarchical RCU implementation.
+[    0.036180] rcu: 	RCU restricting CPUs from NR_CPUS=8192 to nr_cpu_ids=4.
+[    0.036181] 	Trampoline variant of Tasks RCU enabled.
+[    0.036181] 	Rude variant of Tasks RCU enabled.
+[    0.036181] 	Tracing variant of Tasks RCU enabled.
+[    0.036182] rcu: RCU calculated value of scheduler-enlistment delay is 25 jiffies.
+[    0.036183] rcu: Adjusting geometry for rcu_fanout_leaf=16, nr_cpu_ids=4
+[    0.036187] RCU Tasks: Setting shift to 2 and lim to 1 rcu_task_cb_adjust=1 rcu_task_cpu_ids=4.
+[    0.036188] RCU Tasks Rude: Setting shift to 2 and lim to 1 rcu_task_cb_adjust=1 rcu_task_cpu_ids=4.
+[    0.036189] RCU Tasks Trace: Setting shift to 2 and lim to 1 rcu_task_cb_adjust=1 rcu_task_cpu_ids=4.
+[    0.038400] NR_IRQS: 524544, nr_irqs: 456, preallocated irqs: 16
+[    0.038571] rcu: srcu_init: Setting srcu_struct sizes based on contention.
+[    0.038576] clocksource: jiffies: mask: 0xffffffff max_cycles: 0xffffffff, max_idle_ns: 7645041785100000 ns
+[    0.038613] Console: colour dummy device 80x25
+[    0.038651] printk: legacy console [ttyS0] enabled
+[    0.121813] ACPI: Core revision 20240827
+[    0.122200] clocksource: hpet: mask: 0xffffffff max_cycles: 0xffffffff, max_idle_ns: 19112604467 ns
+[    0.122992] APIC: Switch to symmetric I/O mode setup
+[    0.123463] x2apic enabled
+[    0.123809] APIC: Switched APIC routing to: physical x2apic
+[    0.124208] kvm-guest: APIC: send_IPI_mask() replaced with kvm_send_ipi_mask()
+[    0.124721] kvm-guest: APIC: send_IPI_mask_allbutself() replaced with kvm_send_ipi_mask_allbutself()
+[    0.125365] kvm-guest: setup PV IPIs
+[    0.126140] ..TIMER: vector=0x30 apic1=0 pin1=2 apic2=-1 pin2=-1
+[    0.126598] clocksource: tsc-early: mask: 0xffffffffffffffff max_cycles: 0x6a464ae9873, max_idle_ns: 881590529744 ns
+[    0.127394] Calibrating delay loop (skipped) preset value.. 7372.80 BogoMIPS (lpj=14745600)
+[    0.128064] x86/cpu: User Mode Instruction Prevention (UMIP) activated
+[    0.128577] Last level iTLB entries: 4KB 0, 2MB 0, 4MB 0
+[    0.128954] Last level dTLB entries: 4KB 0, 2MB 0, 4MB 0, 1GB 0
+[    0.129379] Spectre V1 : Mitigation: usercopy/swapgs barriers and __user pointer sanitization
+[    0.129979] Spectre V2 : Mitigation: Enhanced / Automatic IBRS
+[    0.130387] Spectre V2 : Enabling IBPB for BPF
+[    0.130697] Spectre V2 : mitigation: Enabling conditional Indirect Branch Prediction Barrier
+[    0.131393] Speculative Store Bypass: Mitigation: Speculative Store Bypass disabled via prctl
+[    0.131989] x86/fpu: Supporting XSAVE feature 0x001: 'x87 floating point registers'
+[    0.132528] x86/fpu: Supporting XSAVE feature 0x002: 'SSE registers'
+[    0.132975] x86/fpu: Supporting XSAVE feature 0x004: 'AVX registers'
+[    0.133423] x86/fpu: Supporting XSAVE feature 0x200: 'Protection Keys User registers'
+[    0.133971] x86/fpu: xstate_offset[2]:  576, xstate_sizes[2]:  256
+[    0.134408] x86/fpu: xstate_offset[9]:  832, xstate_sizes[9]:    8
+[    0.134844] x86/fpu: Enabled xstate features 0x207, context size is 840 bytes, using 'compacted' format.
+[    0.149789] Freeing SMP alternatives memory: 40K
+[    0.150119] pid_max: default: 32768 minimum: 301
+[    0.150459] LSM: initializing lsm=lockdown,capability,landlock,yama,apparmor,tomoyo,bpf,ipe,ima,evm
+[    0.151122] landlock: Up and running.
+[    0.151373] Yama: disabled by default; enable with sysctl kernel.yama.*
+[    0.151445] AppArmor: AppArmor initialized
+[    0.151733] TOMOYO Linux initialized
+[    0.152100] LSM support for eBPF active
+[    0.152436] Mount-cache hash table entries: 65536 (order: 7, 524288 bytes, linear)
+[    0.152993] Mountpoint-cache hash table entries: 65536 (order: 7, 524288 bytes, linear)
+[    0.153733] smpboot: CPU0: Intel(R) Core(TM) Ultra 9 285K (family: 0x6, model: 0xc6, stepping: 0x2)
+[    0.154479] Performance Events: unsupported p6 CPU model 198 no PMU driver, software events only.
+[    0.155111] signal: max sigframe size: 3632
+[    0.155392] rcu: Hierarchical SRCU implementation.
+[    0.155392] rcu: 	Max phase no-delay instances is 1000.
+[    0.155392] Timer migration: 1 hierarchy levels; 8 children per group; 1 crossnode level
+[    0.155392] NMI watchdog: Perf NMI watchdog permanently disabled
+[    0.155392] smp: Bringing up secondary CPUs ...
+[    0.155392] smpboot: x86: Booting SMP configuration:
+[    0.155397] .... node  #0, CPUs:      #1 #2 #3
+[    0.155674] smp: Brought up 1 node, 4 CPUs
+[    0.156050] smpboot: Total of 4 processors activated (29491.20 BogoMIPS)
+[    0.170444] node 0 deferred pages initialised in 12ms
+[    0.171541] Memory: 24409192K/25159336K available (16384K kernel code, 2499K rwdata, 11820K rodata, 4172K init, 4892K bss, 743972K reserved, 0K cma-reserved)
+[    0.173087] devtmpfs: initialized
+[    0.173087] x86/mm: Memory block size: 128MB
+[    0.173087] ACPI: PM: Registering ACPI NVS region [mem 0x00800000-0x00807fff] (32768 bytes)
+[    0.175394] ACPI: PM: Registering ACPI NVS region [mem 0x0080b000-0x0080bfff] (4096 bytes)
+[    0.175976] ACPI: PM: Registering ACPI NVS region [mem 0x00811000-0x008fffff] (978944 bytes)
+[    0.176590] ACPI: PM: Registering ACPI NVS region [mem 0x7fb7f000-0x7fbfefff] (524288 bytes)
+[    0.177186] ACPI: PM: Registering ACPI NVS region [mem 0x7fe96000-0x7fe97fff] (8192 bytes)
+[    0.177767] ACPI: PM: Registering ACPI NVS region [mem 0x7ff60000-0x7fffffff] (655360 bytes)
+[    0.178390] futex hash table entries: 1024 (order: 4, 65536 bytes, linear)
+[    0.178910] pinctrl core: initialized pinctrl subsystem
+[    0.179846] NET: Registered PF_NETLINK/PF_ROUTE protocol family
+[    0.180710] DMA: preallocated 4096 KiB GFP_KERNEL pool for atomic allocations
+[    0.181631] DMA: preallocated 4096 KiB GFP_KERNEL|GFP_DMA pool for atomic allocations
+[    0.182612] DMA: preallocated 4096 KiB GFP_KERNEL|GFP_DMA32 pool for atomic allocations
+[    0.183187] audit: initializing netlink subsys (disabled)
+[    0.183408] audit: type=2000 audit(1793562603.666:1): state=initialized audit_enabled=0 res=1
+[    0.183453] thermal_sys: Registered thermal governor 'fair_share'
+[    0.184061] thermal_sys: Registered thermal governor 'bang_bang'
+[    0.184504] thermal_sys: Registered thermal governor 'step_wise'
+[    0.184929] thermal_sys: Registered thermal governor 'user_space'
+[    0.185355] thermal_sys: Registered thermal governor 'power_allocator'
+[    0.185791] cpuidle: using governor ladder
+[    0.185791] cpuidle: using governor menu
+[    0.185791] acpiphp: ACPI Hot Plug PCI Controller Driver version: 0.5
+[    0.187471] PCI: ECAM [mem 0xe0000000-0xefffffff] (base 0xe0000000) for domain 0000 [bus 00-ff]
+[    0.188095] PCI: Using configuration type 1 for base access
+[    0.188554] kprobes: kprobe jump-optimization is enabled. All kprobes are optimized if possible.
+[    0.188554] HugeTLB: registered 1.00 GiB page size, pre-allocated 0 pages
+[    0.188554] HugeTLB: 16380 KiB vmemmap can be freed for a 1.00 GiB page
+[    0.188554] HugeTLB: registered 2.00 MiB page size, pre-allocated 0 pages
+[    0.188839] HugeTLB: 28 KiB vmemmap can be freed for a 2.00 MiB page
+[    0.191438] ACPI: Added _OSI(Module Device)
+[    0.191738] ACPI: Added _OSI(Processor Device)
+[    0.192057] ACPI: Added _OSI(Processor Aggregator Device)
+[    0.192721] ACPI: 1 ACPI AML tables successfully acquired and loaded
+[    0.193306] ACPI: Interpreter enabled
+[    0.193306] ACPI: PM: (supports S0 S3 S4 S5)
+[    0.193306] ACPI: Using IOAPIC for interrupt routing
+[    0.193306] PCI: Using host bridge windows from ACPI; if necessary, use "pci=nocrs" and report a bug
+[    0.193306] PCI: Ignoring E820 reservations for host bridge windows
+[    0.195426] ACPI: Enabled 2 GPEs in block 00 to 3F
+[    0.196506] ACPI: PCI Root Bridge [PCI0] (domain 0000 [bus 00-ff])
+[    0.196949] acpi PNP0A08:00: _OSC: OS supports [ExtendedConfig ASPM ClockPM Segments MSI HPX-Type3]
+[    0.197597] acpi PNP0A08:00: _OSC: platform does not support [PCIeHotplug LTR]
+[    0.198122] acpi PNP0A08:00: _OSC: OS now controls [SHPCHotplug PME AER PCIeCapability]
+[    0.198788] PCI host bridge to bus 0000:00
+[    0.199084] pci_bus 0000:00: root bus resource [io  0x0000-0x0cf7 window]
+[    0.199394] pci_bus 0000:00: root bus resource [io  0x0d00-0xffff window]
+[    0.199885] pci_bus 0000:00: root bus resource [mem 0x000a0000-0x000bffff window]
+[    0.200411] pci_bus 0000:00: root bus resource [mem 0x80000000-0xdfffffff window]
+[    0.200940] pci_bus 0000:00: root bus resource [mem 0xf0000000-0xfebfffff window]
+[    0.201467] pci_bus 0000:00: root bus resource [mem 0x380000000000-0x381fffffffff window]
+[    0.202045] pci_bus 0000:00: root bus resource [bus 00-ff]
+[    0.202464] pci 0000:00:00.0: [8086:29c0] type 00 class 0x060000 conventional PCI endpoint
+[    0.203384] pci 0000:00:01.0: [1af4:1009] type 00 class 0x000200 conventional PCI endpoint
+[    0.204352] pci 0000:00:01.0: BAR 0 [io  0x6100-0x613f]
+[    0.205528] pci 0000:00:01.0: BAR 1 [mem 0x84086000-0x84086fff]
+[    0.208170] pci 0000:00:01.0: BAR 4 [mem 0x380802050000-0x380802053fff 64bit pref]
+[    0.209921] pci 0000:00:02.0: [1af4:1009] type 00 class 0x000200 conventional PCI endpoint
+[    0.211305] pci 0000:00:02.0: BAR 0 [io  0x60c0-0x60ff]
+[    0.212160] pci 0000:00:02.0: BAR 1 [mem 0x84085000-0x84085fff]
+[    0.214990] pci 0000:00:02.0: BAR 4 [mem 0x380802054000-0x380802057fff 64bit pref]
+[    0.216313] pci 0000:00:03.0: [10de:2b85] type 00 class 0x030000 conventional PCI endpoint
+[    0.219046] pci 0000:00:03.0: BAR 0 [mem 0x80000000-0x83ffffff]
+[    0.220873] pci 0000:00:03.0: BAR 1 [mem 0x380000000000-0x3807ffffffff 64bit pref]
+[    0.222885] pci 0000:00:03.0: BAR 3 [mem 0x380800000000-0x380801ffffff 64bit pref]
+[    0.225201] pci 0000:00:03.0: BAR 5 [io  0x6000-0x607f]
+[    0.226774] pci 0000:00:03.0: ROM [mem 0xfff80000-0xffffffff pref]
+[    0.227253] pci 0000:00:03.0: Enabling HDA controller
+[    0.227422] pci 0000:00:03.0: Video device with shadowed ROM at [mem 0x000c0000-0x000dffff]
+[    0.228378] pci 0000:00:04.0: [10de:22e8] type 00 class 0x040300 PCIe Root Complex Integrated Endpoint
+[    0.229475] pci 0000:00:04.0: BAR 0 [mem 0x84080000-0x84083fff]
+[    0.232139] pci 0000:00:05.0: [8086:7ec0] type 00 class 0x0c0330 conventional PCI endpoint
+[    0.233129] pci 0000:00:05.0: BAR 0 [mem 0x380802040000-0x38080204ffff 64bit]
+[    0.236187] pci 0000:00:06.0: [8086:7ec2] type 00 class 0x0c0340 conventional PCI endpoint
+[    0.237243] pci 0000:00:06.0: BAR 0 [mem 0x380802000000-0x38080203ffff 64bit]
+[    0.238183] pci 0000:00:06.0: BAR 2 [mem 0x380802058000-0x380802058fff 64bit]
+[    0.240023] pci 0000:00:06.0: supports D1 D2
+[    0.240566] pci 0000:00:1f.0: [8086:2918] type 00 class 0x060100 conventional PCI endpoint
+[    0.241436] pci 0000:00:1f.0: quirk: [io  0x0600-0x067f] claimed by ICH6 ACPI/GPIO/TCO
+[    0.242159] pci 0000:00:1f.2: [8086:2922] type 00 class 0x010601 conventional PCI endpoint
+[    0.244342] pci 0000:00:1f.2: BAR 4 [io  0x6140-0x615f]
+[    0.245595] pci 0000:00:1f.2: BAR 5 [mem 0x84084000-0x84084fff]
+[    0.246496] pci 0000:00:1f.3: [8086:2930] type 00 class 0x0c0500 conventional PCI endpoint
+[    0.247969] pci 0000:00:1f.3: BAR 4 [io  0x6080-0x60bf]
+[    0.249994] ACPI: PCI: Interrupt link LNKA configured for IRQ 10
+[    0.250455] ACPI: PCI: Interrupt link LNKB configured for IRQ 10
+[    0.250911] ACPI: PCI: Interrupt link LNKC configured for IRQ 11
+[    0.251364] ACPI: PCI: Interrupt link LNKD configured for IRQ 11
+[    0.251424] ACPI: PCI: Interrupt link LNKE configured for IRQ 10
+[    0.251877] ACPI: PCI: Interrupt link LNKF configured for IRQ 10
+[    0.252620] ACPI: PCI: Interrupt link LNKG configured for IRQ 11
+[    0.253167] ACPI: PCI: Interrupt link LNKH configured for IRQ 11
+[    0.253790] ACPI: PCI: Interrupt link GSIA configured for IRQ 16
+[    0.254268] ACPI: PCI: Interrupt link GSIB configured for IRQ 17
+[    0.254700] ACPI: PCI: Interrupt link GSIC configured for IRQ 18
+[    0.255397] ACPI: PCI: Interrupt link GSID configured for IRQ 19
+[    0.255824] ACPI: PCI: Interrupt link GSIE configured for IRQ 20
+[    0.256251] ACPI: PCI: Interrupt link GSIF configured for IRQ 21
+[    0.256681] ACPI: PCI: Interrupt link GSIG configured for IRQ 22
+[    0.257107] ACPI: PCI: Interrupt link GSIH configured for IRQ 23
+[    0.257757] iommu: Default domain type: Translated
+[    0.257757] iommu: DMA domain TLB invalidation policy: lazy mode
+[    0.257757] pps_core: LinuxPPS API ver. 1 registered
+[    0.257757] pps_core: Software ver. 5.3.6 - Copyright 2005-2007 Rodolfo Giometti <giometti@linux.it>
+[    0.259397] PTP clock support registered
+[    0.259681] EDAC MC: Ver: 3.0.0
+[    0.260028] NetLabel: Initializing
+[    0.260028] NetLabel:  domain hash size = 128
+[    0.260091] NetLabel:  protocols = UNLABELED CIPSOv4 CALIPSO
+[    0.260526] NetLabel:  unlabeled traffic allowed by default
+[    0.260909] PCI: Using ACPI for IRQ routing
+[    0.300115] pci 0000:00:03.0: vgaarb: setting as boot VGA device
+[    0.300115] pci 0000:00:03.0: vgaarb: bridge control possible
+[    0.300313] pci 0000:00:03.0: vgaarb: VGA device added: decodes=io+mem,owns=io+mem,locks=none
+[    0.300910] vgaarb: loaded
+[    0.301136] hpet0: at MMIO 0xfed00000, IRQs 2, 8, 0
+[    0.301483] hpet0: 3 comparators, 64-bit 100.000000 MHz counter
+[    0.305669] clocksource: Switched to clocksource kvm-clock
+[    0.306156] VFS: Disk quotas dquot_6.6.0
+[    0.306444] VFS: Dquot-cache hash table entries: 512 (order 0, 4096 bytes)
+[    0.306937] AppArmor: AppArmor Filesystem Enabled
+[    0.306937] pnp: PnP ACPI init
+[    0.306937] system 00:04: [mem 0xe0000000-0xefffffff window] has been reserved
+[    0.306937] pnp: PnP ACPI: found 5 devices
+[    0.313419] clocksource: acpi_pm: mask: 0xffffff max_cycles: 0xffffff, max_idle_ns: 2085701024 ns
+[    0.314067] NET: Registered PF_INET protocol family
+[    0.314650] IP idents hash table entries: 262144 (order: 9, 2097152 bytes, linear)
+[    0.321066] tcp_listen_portaddr_hash hash table entries: 16384 (order: 6, 262144 bytes, linear)
+[    0.321721] Table-perturb hash table entries: 65536 (order: 6, 262144 bytes, linear)
+[    0.322523] TCP established hash table entries: 262144 (order: 9, 2097152 bytes, linear)
+[    0.323366] TCP bind hash table entries: 65536 (order: 9, 2097152 bytes, linear)
+[    0.323993] TCP: Hash tables configured (established 262144 bind 65536)
+[    0.324558] MPTCP token hash table entries: 32768 (order: 8, 786432 bytes, linear)
+[    0.325179] UDP hash table entries: 16384 (order: 7, 524288 bytes, linear)
+[    0.325736] UDP-Lite hash table entries: 16384 (order: 7, 524288 bytes, linear)
+[    0.326322] NET: Registered PF_UNIX/PF_LOCAL protocol family
+[    0.326728] NET: Registered PF_XDP protocol family
+[    0.327073] pci_bus 0000:00: resource 4 [io  0x0000-0x0cf7 window]
+[    0.327514] pci_bus 0000:00: resource 5 [io  0x0d00-0xffff window]
+[    0.327949] pci_bus 0000:00: resource 6 [mem 0x000a0000-0x000bffff window]
+[    0.328434] pci_bus 0000:00: resource 7 [mem 0x80000000-0xdfffffff window]
+[    0.328922] pci_bus 0000:00: resource 8 [mem 0xf0000000-0xfebfffff window]
+[    0.329417] pci_bus 0000:00: resource 9 [mem 0x380000000000-0x381fffffffff window]
+[    0.330018] pci 0000:00:04.0: extending delay after power-on from D3hot to 20 msec
+[    0.330914] PCI: CLS 64 bytes, default 64
+[    0.331236] PCI-DMA: Using software bounce buffering for IO (SWIOTLB)
+[    0.331310] Trying to unpack rootfs image as initramfs...
+[    0.331692] software IO TLB: mapped [mem 0x0000000079d5e000-0x000000007dd5e000] (64MB)
+[    0.333698] clocksource: tsc: mask: 0xffffffffffffffff max_cycles: 0x6a464ae9873, max_idle_ns: 881590529744 ns
+[    0.334641] Initialise system trusted keyrings
+[    0.334965] Key type blacklist registered
+[    0.335312] workingset: timestamp_bits=36 max_order=23 bucket_order=0
+[    0.335769] zbud: loaded
+[    0.336009] fuse: init (API version 7.41)
+[    0.336392] integrity: Platform Keyring initialized
+[    0.336740] integrity: Machine keyring initialized
+[    0.342061] Key type asymmetric registered
+[    0.342363] Asymmetric key parser 'x509' registered
+[    1.269099] Freeing initrd memory: 188076K
+[    1.280544] Block layer SCSI generic (bsg) driver version 0.4 loaded (major 246)
+[    1.285046] io scheduler mq-deadline registered
+[    1.288237] ledtrig-cpu: registered to indicate activity on CPUs
+[    1.289618] shpchp: Standard Hot Plug PCI Controller Driver version: 0.4
+[    1.291449] ACPI: \_SB_.GSIF: Enabled at IRQ 21
+[    1.293282] ACPI: \_SB_.GSIG: Enabled at IRQ 22
+[    1.295100] Serial: 8250/16550 driver, 4 ports, IRQ sharing enabled
+[    1.296487] 00:02: ttyS0 at I/O 0x3f8 (irq = 4, base_baud = 115200) is a 16550A
+[    1.298193] Linux agpgart interface v0.103
+[    1.299373] i8042: PNP: PS/2 Controller [PNP0303:KBD,PNP0f13:MOU] at 0x60,0x64 irq 1,12
+[    1.301288] serio: i8042 KBD port at 0x60,0x64 irq 1
+[    1.302060] serio: i8042 AUX port at 0x60,0x64 irq 12
+[    1.302917] mousedev: PS/2 mouse device common for all mice
+[    1.303815] rtc_cmos 00:03: RTC can wake from S4
+[    1.305159] input: AT Translated Set 2 keyboard as /devices/platform/i8042/serio0/input/input0
+[    1.306938] rtc_cmos 00:03: registered as rtc0
+[    1.307717] rtc_cmos 00:03: setting system clock to 2026-11-01T19:50:04 UTC (1793562604)
+[    1.309027] rtc_cmos 00:03: alarms up to one day, y3k, 242 bytes nvram
+[    1.310045] intel_pstate: CPU model not supported
+[    1.311021] NET: Registered PF_INET6 protocol family
+[    1.312203] Segment Routing with IPv6
+[    1.312784] In-situ OAM (IOAM) with IPv6
+[    1.313420] mip6: Mobile IPv6
+[    1.313891] NET: Registered PF_PACKET protocol family
+[    1.314717] mpls_gso: MPLS GSO support
+[    1.315475] IPI shorthand broadcast: enabled
+[    1.316922] sched_clock: Marking stable (1236001673, 80815818)->(1325571009, -8753518)
+[    1.318249] registered taskstats version 1
+[    1.318939] Loading compiled-in X.509 certificates
+[    1.327826] Loaded X.509 cert 'Build time autogenerated kernel key: 29317ac4c2db579bcd19a2136bf2b1ce59aadf18'
+[    1.330268] Demotion targets for Node 0: null
+[    1.331080] Key type .fscrypt registered
+[    1.331692] Key type fscrypt-provisioning registered
+[    1.333028] Key type encrypted registered
+[    1.333656] AppArmor: AppArmor sha256 policy hashing enabled
+[    1.334551] ima: No TPM chip found, activating TPM-bypass!
+[    1.335398] ima: Allocated hash algorithm: sha256
+[    1.336122] ima: No architecture policies found
+[    1.336838] evm: Initialising EVM extended attributes:
+[    1.337626] evm: security.selinux
+[    1.338143] evm: security.SMACK64 (disabled)
+[    1.338828] evm: security.SMACK64EXEC (disabled)
+[    1.339543] evm: security.SMACK64TRANSMUTE (disabled)
+[    1.340319] evm: security.SMACK64MMAP (disabled)
+[    1.341037] evm: security.apparmor
+[    1.341573] evm: security.ima
+[    1.342039] evm: security.capability
+[    1.342607] evm: HMAC attrs: 0x1
+[    1.343904] RAS: Correctable Errors collector initialized.
+[    1.346480] clk: Disabling unused clocks
+[    1.347098] PM: genpd: Disabling unused power domains
+[    1.349065] Freeing unused decrypted memory: 2028K
+[    1.350028] Freeing unused kernel image (initmem) memory: 4172K
+[    1.350683] Write protecting the kernel read-only data: 28672k
+[    1.351408] Freeing unused kernel image (rodata/data gap) memory: 468K
+[    1.356120] x86/mm: Checked W+X mappings: passed, no W+X pages found.
+[    1.356787] Run /init as init process
+[    1.369103] netfs: FS-Cache loaded
+[    1.374710] 9pnet: Installing 9P2000 support
+[    1.382869] 9p: Installing v9fs 9p2000 file system support
+[    1.401021] ACPI: bus type drm_connector registered
+[    1.413948] nvidia: loading out-of-tree module taints kernel.
+[    1.414605] nvidia: module verification failed: signature and/or required key missing - tainting kernel
+[    1.470103] nvidia-nvlink: Nvlink Core is being initialized, major device number 243
+[    1.470506] 
+[    1.475581] ACPI: \_SB_.GSIH: Enabled at IRQ 23
+[    1.476009] nvidia 0000:00:03.0: vgaarb: VGA decodes changed: olddecodes=io+mem,decodes=none:owns=io+mem
+[    4.135562] NVRM: loading NVIDIA UNIX Open Kernel Module for x86_64  615.78.08  Release Build  (root@coder-43928b23-0a04-46ca-9f22-d6b68e7f8d0b-7d6587654c-jzlb9)  Sat Oct 31 23:32:23 UTC 2026
+PERF_DRIVER_READY
+PERF_PYTHON_STARTED
+PERF_ENVIRONMENT_RECORDED
+PERF_ROW {"elapsed_seconds": 1.4736335079999918, "requests": 32, "output_tokens": 1024, "tokens_per_second": 694.8810504382245, "requests_per_second": 21.715032826194516, "ttft_p50_seconds": 0.006599074000007477, "ttft_p99_seconds": 0.008647280999994678, "itl_p50_seconds": 0.001283324999988622, "itl_p99_seconds": 0.0016800700000061397, "itl_observations": 992, "exact_itl_requests": 32, "slo_goodput_tokens_per_second": 694.8810504382245, "slo_goodput_requests_per_second": 21.715032826194516, "errors": 0, "server_cpu_seconds": 1.8200000000000003, "server_cpu_seconds_per_output_token": 0.0017773437500000003, "client_cpu_seconds": 0.14364825300000003, "energy": {"board_joules": 409.614, "energy_boundary": "NVML board total-energy counter; first through last sample", "sample_count": 30, "sample_seconds": 1.4786450510000009, "sample_first_monotonic": 76.719619526, "sample_last_monotonic": 78.198264577, "nvml_gpu_util_mean_percent": 81.53333333333333, "gpu_busy_fraction": null, "gpu_busy_note": "Use trace.py for kernel/memcpy interval union; NVML util is coarse", "error": null}, "tokens_per_board_joule": 2.4999145537017777, "prompt_tokens": 32, "requested_output_tokens": 32, "batch": 1, "repeat": 0, "load": "closed-loop synchronized batches", "prompt_seed": 20261102, "prefix_state": "unique random token IDs per cell; backend default prefix cache retained"}
+PERF_ROW {"elapsed_seconds": 5.6742209359999976, "requests": 32, "output_tokens": 1024, "tokens_per_second": 180.46530291114496, "requests_per_second": 5.63954071597328, "ttft_p50_seconds": 0.006595826999998167, "ttft_p99_seconds": 4.209513270000002, "itl_p50_seconds": 0.001282027999991442, "itl_p99_seconds": 0.0016056689999999207, "itl_observations": 992, "exact_itl_requests": 32, "slo_goodput_tokens_per_second": 174.82576219517168, "slo_goodput_requests_per_second": 5.463305068599115, "errors": 0, "server_cpu_seconds": 1.8400000000000034, "server_cpu_seconds_per_output_token": 0.0017968750000000033, "client_cpu_seconds": 0.264185397, "energy": {"board_joules": 626.478, "energy_boundary": "NVML board total-energy counter; first through last sample", "sample_count": 111, "sample_seconds": 5.675643020999999, "sample_first_monotonic": 78.218262012, "sample_last_monotonic": 83.893905033, "nvml_gpu_util_mean_percent": 17.61261261261261, "gpu_busy_fraction": null, "gpu_busy_note": "Use trace.py for kernel/memcpy interval union; NVML util is coarse", "error": null}, "tokens_per_board_joule": 1.6345346524538773, "prompt_tokens": 32, "requested_output_tokens": 32, "batch": 1, "repeat": 1, "load": "closed-loop synchronized batches", "prompt_seed": 20261103, "prefix_state": "unique random token IDs per cell; backend default prefix cache retained"}
+PERF_ROW {"elapsed_seconds": 1.4838748470000098, "requests": 32, "output_tokens": 1024, "tokens_per_second": 690.0851524441221, "requests_per_second": 21.565161013878814, "ttft_p50_seconds": 0.0064600799999965375, "ttft_p99_seconds": 0.020885243000009268, "itl_p50_seconds": 0.0012818440000046394, "itl_p99_seconds": 0.0016691409999936013, "itl_observations": 992, "exact_itl_requests": 32, "slo_goodput_tokens_per_second": 690.0851524441221, "slo_goodput_requests_per_second": 21.565161013878814, "errors": 0, "server_cpu_seconds": 1.8099999999999952, "server_cpu_seconds_per_output_token": 0.0017675781249999953, "client_cpu_seconds": 0.12780653200000003, "energy": {"board_joules": 386.225, "energy_boundary": "NVML board total-energy counter; first through last sample", "sample_count": 30, "sample_seconds": 1.4854245519999978, "sample_first_monotonic": 83.90327499, "sample_last_monotonic": 85.388699542, "nvml_gpu_util_mean_percent": 89.46666666666667, "gpu_busy_fraction": null, "gpu_busy_note": "Use trace.py for kernel/memcpy interval union; NVML util is coarse", "error": null}, "tokens_per_board_joule": 2.651304291539905, "prompt_tokens": 32, "requested_output_tokens": 32, "batch": 1, "repeat": 2, "load": "closed-loop synchronized batches", "prompt_seed": 20261104, "prefix_state": "unique random token IDs per cell; backend default prefix cache retained"}
+PERF_ROW {"elapsed_seconds": 0.5136823370000059, "requests": 32, "output_tokens": 1024, "tokens_per_second": 1993.4498935282415, "requests_per_second": 62.29530917275755, "ttft_p50_seconds": 0.011655976000000123, "ttft_p99_seconds": 0.028631388000007973, "itl_p50_seconds": 0.001629612000002112, "itl_p99_seconds": 0.0025168869999987464, "itl_observations": 992, "exact_itl_requests": 32, "slo_goodput_tokens_per_second": 1993.4498935282415, "slo_goodput_requests_per_second": 62.29530917275755, "errors": 0, "server_cpu_seconds": 0.6500000000000057, "server_cpu_seconds_per_output_token": 0.0006347656250000056, "client_cpu_seconds": 0.06388172800000003, "energy": {"board_joules": 105.211, "energy_boundary": "NVML board total-energy counter; first through last sample", "sample_count": 11, "sample_seconds": 0.5150089969999954, "sample_first_monotonic": 85.396080772, "sample_last_monotonic": 85.911089769, "nvml_gpu_util_mean_percent": 89.72727272727273, "gpu_busy_fraction": null, "gpu_busy_note": "Use trace.py for kernel/memcpy interval union; NVML util is coarse", "error": null}, "tokens_per_board_joule": 9.732822613605041, "prompt_tokens": 32, "requested_output_tokens": 32, "batch": 4, "repeat": 0, "load": "closed-loop synchronized batches", "prompt_seed": 20261105, "prefix_state": "unique random token IDs per cell; backend default prefix cache retained"}
+PERF_ROW {"elapsed_seconds": 0.49747070399999416, "requests": 32, "output_tokens": 1024, "tokens_per_second": 2058.412669864499, "requests_per_second": 64.3253959332656, "ttft_p50_seconds": 0.011710089999994011, "ttft_p99_seconds": 0.01255646900000329, "itl_p50_seconds": 0.0016242899999951987, "itl_p99_seconds": 0.0025409260000088807, "itl_observations": 992, "exact_itl_requests": 32, "slo_goodput_tokens_per_second": 2058.412669864499, "slo_goodput_requests_per_second": 64.3253959332656, "errors": 0, "server_cpu_seconds": 0.6199999999999974, "server_cpu_seconds_per_output_token": 0.0006054687499999975, "client_cpu_seconds": 0.06817472300000005, "energy": {"board_joules": 98.591, "energy_boundary": "NVML board total-energy counter; first through last sample", "sample_count": 11, "sample_seconds": 0.49992115199999887, "sample_first_monotonic": 85.91933056, "sample_last_monotonic": 86.419251712, "nvml_gpu_util_mean_percent": 83.72727272727273, "gpu_busy_fraction": null, "gpu_busy_note": "Use trace.py for kernel/memcpy interval union; NVML util is coarse", "error": null}, "tokens_per_board_joule": 10.386343581057096, "prompt_tokens": 32, "requested_output_tokens": 32, "batch": 4, "repeat": 1, "load": "closed-loop synchronized batches", "prompt_seed": 20261106, "prefix_state": "unique random token IDs per cell; backend default prefix cache retained"}
+PERF_ROW {"elapsed_seconds": 0.4973166740000039, "requests": 32, "output_tokens": 1024, "tokens_per_second": 2059.0502059056075, "requests_per_second": 64.34531893455024, "ttft_p50_seconds": 0.011379859000001602, "ttft_p99_seconds": 0.012783111999993935, "itl_p50_seconds": 0.0016298609999978453, "itl_p99_seconds": 0.0025001510000066673, "itl_observations": 992, "exact_itl_requests": 32, "slo_goodput_tokens_per_second": 2059.0502059056075, "slo_goodput_requests_per_second": 64.34531893455024, "errors": 0, "server_cpu_seconds": 0.6599999999999966, "server_cpu_seconds_per_output_token": 0.0006445312499999967, "client_cpu_seconds": 0.0663227019999999, "energy": {"board_joules": 100.941, "energy_boundary": "NVML board total-energy counter; first through last sample", "sample_count": 11, "sample_seconds": 0.4988504489999883, "sample_first_monotonic": 86.440243476, "sample_last_monotonic": 86.939093925, "nvml_gpu_util_mean_percent": 85.18181818181819, "gpu_busy_fraction": null, "gpu_busy_note": "Use trace.py for kernel/memcpy interval union; NVML util is coarse", "error": null}, "tokens_per_board_joule": 10.144539879731724, "prompt_tokens": 32, "requested_output_tokens": 32, "batch": 4, "repeat": 2, "load": "closed-loop synchronized batches", "prompt_seed": 20261107, "prefix_state": "unique random token IDs per cell; backend default prefix cache retained"}
+PERF_ROW {"elapsed_seconds": 0.19098987899999997, "requests": 32, "output_tokens": 1024, "tokens_per_second": 5361.540650015282, "requests_per_second": 167.54814531297757, "ttft_p50_seconds": 0.014897152999992613, "ttft_p99_seconds": 0.054628985999997326, "itl_p50_seconds": 0.0019657979999863073, "itl_p99_seconds": 0.004449573999991685, "itl_observations": 992, "exact_itl_requests": 32, "slo_goodput_tokens_per_second": 5361.540650015282, "slo_goodput_requests_per_second": 167.54814531297757, "errors": 0, "server_cpu_seconds": 0.259999999999998, "server_cpu_seconds_per_output_token": 0.00025390624999999806, "client_cpu_seconds": 0.037725679999999984, "energy": {"board_joules": 36.022, "energy_boundary": "NVML board total-energy counter; first through last sample", "sample_count": 5, "sample_seconds": 0.19241259999999727, "sample_first_monotonic": 86.947563661, "sample_last_monotonic": 87.139976261, "nvml_gpu_util_mean_percent": 91.0, "gpu_busy_fraction": null, "gpu_busy_note": "Use trace.py for kernel/memcpy interval union; NVML util is coarse", "error": null}, "tokens_per_board_joule": 28.427072344678255, "prompt_tokens": 32, "requested_output_tokens": 32, "batch": 16, "repeat": 0, "load": "closed-loop synchronized batches", "prompt_seed": 20261108, "prefix_state": "unique random token IDs per cell; backend default prefix cache retained"}
+PERF_ROW {"elapsed_seconds": 0.15553987500000233, "requests": 32, "output_tokens": 1024, "tokens_per_second": 6583.520785264774, "requests_per_second": 205.73502453952418, "ttft_p50_seconds": 0.015338147999997886, "ttft_p99_seconds": 0.018563572000005024, "itl_p50_seconds": 0.001960979000003249, "itl_p99_seconds": 0.004357665000000566, "itl_observations": 992, "exact_itl_requests": 32, "slo_goodput_tokens_per_second": 6583.520785264774, "slo_goodput_requests_per_second": 205.73502453952418, "errors": 0, "server_cpu_seconds": 0.21000000000000085, "server_cpu_seconds_per_output_token": 0.00020507812500000083, "client_cpu_seconds": 0.035327518999999974, "energy": {"board_joules": 23.102, "energy_boundary": "NVML board total-energy counter; first through last sample", "sample_count": 4, "sample_seconds": 0.15698659500000645, "sample_first_monotonic": 87.14734093, "sample_last_monotonic": 87.304327525, "nvml_gpu_util_mean_percent": 91.0, "gpu_busy_fraction": null, "gpu_busy_note": "Use trace.py for kernel/memcpy interval union; NVML util is coarse", "error": null}, "tokens_per_board_joule": 44.325166652237904, "prompt_tokens": 32, "requested_output_tokens": 32, "batch": 16, "repeat": 1, "load": "closed-loop synchronized batches", "prompt_seed": 20261109, "prefix_state": "unique random token IDs per cell; backend default prefix cache retained"}
+PERF_ROW {"elapsed_seconds": 0.15674485200000277, "requests": 32, "output_tokens": 1024, "tokens_per_second": 6532.909929316096, "requests_per_second": 204.153435291128, "ttft_p50_seconds": 0.017586612000002333, "ttft_p99_seconds": 0.019229866000003426, "itl_p50_seconds": 0.001961273999995683, "itl_p99_seconds": 0.004311091999994687, "itl_observations": 992, "exact_itl_requests": 32, "slo_goodput_tokens_per_second": 6532.909929316096, "slo_goodput_requests_per_second": 204.153435291128, "errors": 0, "server_cpu_seconds": 0.21000000000000085, "server_cpu_seconds_per_output_token": 0.00020507812500000083, "client_cpu_seconds": 0.03189248600000005, "energy": {"board_joules": 38.749, "energy_boundary": "NVML board total-energy counter; first through last sample", "sample_count": 4, "sample_seconds": 0.15673204499999827, "sample_first_monotonic": 87.311205517, "sample_last_monotonic": 87.467937562, "nvml_gpu_util_mean_percent": 80.5, "gpu_busy_fraction": null, "gpu_busy_note": "Use trace.py for kernel/memcpy interval union; NVML util is coarse", "error": null}, "tokens_per_board_joule": 26.426488425507753, "prompt_tokens": 32, "requested_output_tokens": 32, "batch": 16, "repeat": 2, "load": "closed-loop synchronized batches", "prompt_seed": 20261110, "prefix_state": "unique random token IDs per cell; backend default prefix cache retained"}
+PERF_ROW {"elapsed_seconds": 0.5980441960000036, "requests": 128, "output_tokens": 4096, "tokens_per_second": 6848.992143717712, "requests_per_second": 214.0310044911785, "ttft_p50_seconds": 0.047907737000002726, "ttft_p99_seconds": 0.07118680499999641, "itl_p50_seconds": 0.007685465999998087, "itl_p99_seconds": 0.01868136399998832, "itl_observations": 3968, "exact_itl_requests": 128, "slo_goodput_tokens_per_second": 6848.992143717712, "slo_goodput_requests_per_second": 214.0310044911785, "errors": 0, "server_cpu_seconds": 0.8400000000000034, "server_cpu_seconds_per_output_token": 0.00020507812500000083, "client_cpu_seconds": 0.12564740800000007, "energy": {"board_joules": 90.208, "energy_boundary": "NVML board total-energy counter; first through last sample", "sample_count": 13, "sample_seconds": 0.5994144960000085, "sample_first_monotonic": 87.476622173, "sample_last_monotonic": 88.076036669, "nvml_gpu_util_mean_percent": 53.0, "gpu_busy_fraction": null, "gpu_busy_note": "Use trace.py for kernel/memcpy interval union; NVML util is coarse", "error": null}, "tokens_per_board_joule": 45.40617240156084, "prompt_tokens": 32, "requested_output_tokens": 32, "batch": 64, "repeat": 0, "load": "closed-loop synchronized batches", "prompt_seed": 20261111, "prefix_state": "unique random token IDs per cell; backend default prefix cache retained"}
+PERF_ROW {"elapsed_seconds": 0.5932923919999951, "requests": 128, "output_tokens": 4096, "tokens_per_second": 6903.847167485731, "requests_per_second": 215.7452239839291, "ttft_p50_seconds": 0.04736729200000411, "ttft_p99_seconds": 0.05890515000000107, "itl_p50_seconds": 0.007763916000001814, "itl_p99_seconds": 0.013624959000011927, "itl_observations": 3968, "exact_itl_requests": 128, "slo_goodput_tokens_per_second": 6903.847167485731, "slo_goodput_requests_per_second": 215.7452239839291, "errors": 0, "server_cpu_seconds": 0.8500000000000014, "server_cpu_seconds_per_output_token": 0.00020751953125000035, "client_cpu_seconds": 0.13172558700000003, "energy": {"board_joules": 73.22, "energy_boundary": "NVML board total-energy counter; first through last sample", "sample_count": 13, "sample_seconds": 0.5946967830000034, "sample_first_monotonic": 88.092382798, "sample_last_monotonic": 88.687079581, "nvml_gpu_util_mean_percent": 24.384615384615383, "gpu_busy_fraction": null, "gpu_busy_note": "Use trace.py for kernel/memcpy interval union; NVML util is coarse", "error": null}, "tokens_per_board_joule": 55.940999726850585, "prompt_tokens": 32, "requested_output_tokens": 32, "batch": 64, "repeat": 1, "load": "closed-loop synchronized batches", "prompt_seed": 20261112, "prefix_state": "unique random token IDs per cell; backend default prefix cache retained"}
+PERF_ROW {"elapsed_seconds": 0.6021727330000033, "requests": 128, "output_tokens": 4096, "tokens_per_second": 6802.034990182755, "requests_per_second": 212.5635934432111, "ttft_p50_seconds": 0.05739714800000684, "ttft_p99_seconds": 0.06639017999999908, "itl_p50_seconds": 0.007765383999995379, "itl_p99_seconds": 0.011026174999997806, "itl_observations": 3968, "exact_itl_requests": 128, "slo_goodput_tokens_per_second": 6802.034990182755, "slo_goodput_requests_per_second": 212.5635934432111, "errors": 0, "server_cpu_seconds": 0.8599999999999994, "server_cpu_seconds_per_output_token": 0.00020996093749999986, "client_cpu_seconds": 0.134248358, "energy": {"board_joules": 79.117, "energy_boundary": "NVML board total-energy counter; first through last sample", "sample_count": 13, "sample_seconds": 0.6037061250000022, "sample_first_monotonic": 88.713457901, "sample_last_monotonic": 89.317164026, "nvml_gpu_util_mean_percent": 27.846153846153847, "gpu_busy_fraction": null, "gpu_busy_note": "Use trace.py for kernel/memcpy interval union; NVML util is coarse", "error": null}, "tokens_per_board_joule": 51.7714271269133, "prompt_tokens": 32, "requested_output_tokens": 32, "batch": 64, "repeat": 2, "load": "closed-loop synchronized batches", "prompt_seed": 20261113, "prefix_state": "unique random token IDs per cell; backend default prefix cache retained"}
+PERF_ROW {"elapsed_seconds": 5.7239776149999955, "requests": 32, "output_tokens": 4096, "tokens_per_second": 715.5863064988599, "requests_per_second": 5.590518019522343, "ttft_p50_seconds": 0.006755905999995093, "ttft_p99_seconds": 0.008367805000006001, "itl_p50_seconds": 0.0013558570000071768, "itl_p99_seconds": 0.0017293139999878804, "itl_observations": 4064, "exact_itl_requests": 32, "slo_goodput_tokens_per_second": 715.5863064988599, "slo_goodput_requests_per_second": 5.590518019522343, "errors": 0, "server_cpu_seconds": 6.880000000000003, "server_cpu_seconds_per_output_token": 0.0016796875000000006, "client_cpu_seconds": 0.4479382350000001, "energy": {"board_joules": 1593.743, "energy_boundary": "NVML board total-energy counter; first through last sample", "sample_count": 111, "sample_seconds": 5.725630643000002, "sample_first_monotonic": 89.340345833, "sample_last_monotonic": 95.065976476, "nvml_gpu_util_mean_percent": 90.63063063063063, "gpu_busy_fraction": null, "gpu_busy_note": "Use trace.py for kernel/memcpy interval union; NVML util is coarse", "error": null}, "tokens_per_board_joule": 2.5700505037512325, "prompt_tokens": 128, "requested_output_tokens": 128, "batch": 1, "repeat": 0, "load": "closed-loop synchronized batches", "prompt_seed": 20261114, "prefix_state": "unique random token IDs per cell; backend default prefix cache retained"}
+PERF_ROW {"elapsed_seconds": 5.725523905999992, "requests": 32, "output_tokens": 4096, "tokens_per_second": 715.3930482602033, "requests_per_second": 5.589008189532838, "ttft_p50_seconds": 0.006703718000011349, "ttft_p99_seconds": 0.008772175999993692, "itl_p50_seconds": 0.0013569150000023456, "itl_p99_seconds": 0.001704359000001432, "itl_observations": 4064, "exact_itl_requests": 32, "slo_goodput_tokens_per_second": 715.3930482602033, "slo_goodput_requests_per_second": 5.589008189532838, "errors": 0, "server_cpu_seconds": 6.879999999999988, "server_cpu_seconds_per_output_token": 0.0016796874999999972, "client_cpu_seconds": 0.44494773199999993, "energy": {"board_joules": 1600.01, "energy_boundary": "NVML board total-energy counter; first through last sample", "sample_count": 111, "sample_seconds": 5.727262793000008, "sample_first_monotonic": 95.088117559, "sample_last_monotonic": 100.815380352, "nvml_gpu_util_mean_percent": 97.33333333333333, "gpu_busy_fraction": null, "gpu_busy_note": "Use trace.py for kernel/memcpy interval union; NVML util is coarse", "error": null}, "tokens_per_board_joule": 2.5599840000999996, "prompt_tokens": 128, "requested_output_tokens": 128, "batch": 1, "repeat": 1, "load": "closed-loop synchronized batches", "prompt_seed": 20261115, "prefix_state": "unique random token IDs per cell; backend default prefix cache retained"}
+PERF_ROW {"elapsed_seconds": 5.725286838000002, "requests": 32, "output_tokens": 4096, "tokens_per_second": 715.4226706710897, "requests_per_second": 5.589239614617888, "ttft_p50_seconds": 0.006837328999992565, "ttft_p99_seconds": 0.008292228000001955, "itl_p50_seconds": 0.0013561000000095191, "itl_p99_seconds": 0.0016899609999967424, "itl_observations": 4064, "exact_itl_requests": 32, "slo_goodput_tokens_per_second": 715.4226706710897, "slo_goodput_requests_per_second": 5.589239614617888, "errors": 0, "server_cpu_seconds": 6.910000000000011, "server_cpu_seconds_per_output_token": 0.0016870117187500026, "client_cpu_seconds": 0.456391859, "energy": {"board_joules": 1640.482, "energy_boundary": "NVML board total-energy counter; first through last sample", "sample_count": 111, "sample_seconds": 5.726710793999999, "sample_first_monotonic": 100.828074582, "sample_last_monotonic": 106.554785376, "nvml_gpu_util_mean_percent": 97.07207207207207, "gpu_busy_fraction": null, "gpu_busy_note": "Use trace.py for kernel/memcpy interval union; NVML util is coarse", "error": null}, "tokens_per_board_joule": 2.496827152019955, "prompt_tokens": 128, "requested_output_tokens": 128, "batch": 1, "repeat": 2, "load": "closed-loop synchronized batches", "prompt_seed": 20261116, "prefix_state": "unique random token IDs per cell; backend default prefix cache retained"}
+PERF_ROW {"elapsed_seconds": 1.8487133870000036, "requests": 32, "output_tokens": 4096, "tokens_per_second": 2215.594926072763, "requests_per_second": 17.30933535994346, "ttft_p50_seconds": 0.011627055999994695, "ttft_p99_seconds": 0.014292251000000533, "itl_p50_seconds": 0.0017231630000082987, "itl_p99_seconds": 0.00242221299998846, "itl_observations": 4064, "exact_itl_requests": 32, "slo_goodput_tokens_per_second": 2215.594926072763, "slo_goodput_requests_per_second": 17.30933535994346, "errors": 0, "server_cpu_seconds": 2.309999999999988, "server_cpu_seconds_per_output_token": 0.0005639648437499971, "client_cpu_seconds": 0.2130333560000004, "energy": {"board_joules": 411.68, "energy_boundary": "NVML board total-energy counter; first through last sample", "sample_count": 36, "sample_seconds": 1.8501685340000051, "sample_first_monotonic": 106.578116572, "sample_last_monotonic": 108.428285106, "nvml_gpu_util_mean_percent": 96.72222222222223, "gpu_busy_fraction": null, "gpu_busy_note": "Use trace.py for kernel/memcpy interval union; NVML util is coarse", "error": null}, "tokens_per_board_joule": 9.949475320637388, "prompt_tokens": 128, "requested_output_tokens": 128, "batch": 4, "repeat": 0, "load": "closed-loop synchronized batches", "prompt_seed": 20261117, "prefix_state": "unique random token IDs per cell; backend default prefix cache retained"}
+PERF_ROW {"elapsed_seconds": 1.8454521010000065, "requests": 32, "output_tokens": 4096, "tokens_per_second": 2219.510329084388, "requests_per_second": 17.339924445971782, "ttft_p50_seconds": 0.011536855999992213, "ttft_p99_seconds": 0.013997740999997177, "itl_p50_seconds": 0.0017220830000042042, "itl_p99_seconds": 0.0022646649999984447, "itl_observations": 4064, "exact_itl_requests": 32, "slo_goodput_tokens_per_second": 2219.510329084388, "slo_goodput_requests_per_second": 17.339924445971782, "errors": 0, "server_cpu_seconds": 2.25, "server_cpu_seconds_per_output_token": 0.00054931640625, "client_cpu_seconds": 0.2181853760000001, "energy": {"board_joules": 437.353, "energy_boundary": "NVML board total-energy counter; first through last sample", "sample_count": 36, "sample_seconds": 1.8468174000000062, "sample_first_monotonic": 108.436883411, "sample_last_monotonic": 110.283700811, "nvml_gpu_util_mean_percent": 96.69444444444444, "gpu_busy_fraction": null, "gpu_busy_note": "Use trace.py for kernel/memcpy interval union; NVML util is coarse", "error": null}, "tokens_per_board_joule": 9.365432499605582, "prompt_tokens": 128, "requested_output_tokens": 128, "batch": 4, "repeat": 1, "load": "closed-loop synchronized batches", "prompt_seed": 20261118, "prefix_state": "unique random token IDs per cell; backend default prefix cache retained"}
+PERF_ROW {"elapsed_seconds": 1.856678832, "requests": 32, "output_tokens": 4096, "tokens_per_second": 2206.0896744257166, "requests_per_second": 17.23507558145091, "ttft_p50_seconds": 0.011968666999990774, "ttft_p99_seconds": 0.017732745000003547, "itl_p50_seconds": 0.0017223760000035782, "itl_p99_seconds": 0.0023104959999926677, "itl_observations": 4064, "exact_itl_requests": 32, "slo_goodput_tokens_per_second": 2206.0896744257166, "slo_goodput_requests_per_second": 17.23507558145091, "errors": 0, "server_cpu_seconds": 2.280000000000001, "server_cpu_seconds_per_output_token": 0.0005566406250000003, "client_cpu_seconds": 0.21259277700000023, "energy": {"board_joules": 438.546, "energy_boundary": "NVML board total-energy counter; first through last sample", "sample_count": 37, "sample_seconds": 1.8580587550000018, "sample_first_monotonic": 110.293529314, "sample_last_monotonic": 112.151588069, "nvml_gpu_util_mean_percent": 96.54054054054055, "gpu_busy_fraction": null, "gpu_busy_note": "Use trace.py for kernel/memcpy interval union; NVML util is coarse", "error": null}, "tokens_per_board_joule": 9.339955215644425, "prompt_tokens": 128, "requested_output_tokens": 128, "batch": 4, "repeat": 2, "load": "closed-loop synchronized batches", "prompt_seed": 20261119, "prefix_state": "unique random token IDs per cell; backend default prefix cache retained"}
+PERF_ROW {"elapsed_seconds": 0.6086204510000073, "requests": 32, "output_tokens": 4096, "tokens_per_second": 6729.974310376815, "requests_per_second": 52.57792429981887, "ttft_p50_seconds": 0.02120581300000879, "ttft_p99_seconds": 0.038420685000005506, "itl_p50_seconds": 0.002156651999996484, "itl_p99_seconds": 0.0039105869999929155, "itl_observations": 4064, "exact_itl_requests": 32, "slo_goodput_tokens_per_second": 6729.974310376815, "slo_goodput_requests_per_second": 52.57792429981887, "errors": 0, "server_cpu_seconds": 0.8399999999999892, "server_cpu_seconds_per_output_token": 0.00020507812499999736, "client_cpu_seconds": 0.12344826399999986, "energy": {"board_joules": 141.681, "energy_boundary": "NVML board total-energy counter; first through last sample", "sample_count": 13, "sample_seconds": 0.6100175030000088, "sample_first_monotonic": 112.159609639, "sample_last_monotonic": 112.769627142, "nvml_gpu_util_mean_percent": 76.38461538461539, "gpu_busy_fraction": null, "gpu_busy_note": "Use trace.py for kernel/memcpy interval union; NVML util is coarse", "error": null}, "tokens_per_board_joule": 28.91001616307056, "prompt_tokens": 128, "requested_output_tokens": 128, "batch": 16, "repeat": 0, "load": "closed-loop synchronized batches", "prompt_seed": 20261120, "prefix_state": "unique random token IDs per cell; backend default prefix cache retained"}
+PERF_ROW {"elapsed_seconds": 0.5992246499999965, "requests": 32, "output_tokens": 4096, "tokens_per_second": 6835.499841336674, "requests_per_second": 53.402342510442764, "ttft_p50_seconds": 0.025564407000004508, "ttft_p99_seconds": 0.027202637000002028, "itl_p50_seconds": 0.0021626749999938966, "itl_p99_seconds": 0.0027657239999996364, "itl_observations": 4064, "exact_itl_requests": 32, "slo_goodput_tokens_per_second": 6835.499841336674, "slo_goodput_requests_per_second": 53.402342510442764, "errors": 0, "server_cpu_seconds": 0.8100000000000023, "server_cpu_seconds_per_output_token": 0.00019775390625000056, "client_cpu_seconds": 0.12055450499999987, "energy": {"board_joules": 146.958, "energy_boundary": "NVML board total-energy counter; first through last sample", "sample_count": 13, "sample_seconds": 0.6006440600000076, "sample_first_monotonic": 112.78006547, "sample_last_monotonic": 113.38070953, "nvml_gpu_util_mean_percent": 97.61538461538461, "gpu_busy_fraction": null, "gpu_busy_note": "Use trace.py for kernel/memcpy interval union; NVML util is coarse", "error": null}, "tokens_per_board_joule": 27.871908980797233, "prompt_tokens": 128, "requested_output_tokens": 128, "batch": 16, "repeat": 1, "load": "closed-loop synchronized batches", "prompt_seed": 20261121, "prefix_state": "unique random token IDs per cell; backend default prefix cache retained"}
+PERF_ROW {"elapsed_seconds": 0.6048995980000029, "requests": 32, "output_tokens": 4096, "tokens_per_second": 6771.371668195389, "requests_per_second": 52.90134115777648, "ttft_p50_seconds": 0.029100810000002753, "ttft_p99_seconds": 0.031190264999992223, "itl_p50_seconds": 0.002152942999998686, "itl_p99_seconds": 0.002655399000005332, "itl_observations": 4064, "exact_itl_requests": 32, "slo_goodput_tokens_per_second": 6771.371668195389, "slo_goodput_requests_per_second": 52.90134115777648, "errors": 0, "server_cpu_seconds": 0.8299999999999983, "server_cpu_seconds_per_output_token": 0.00020263671874999958, "client_cpu_seconds": 0.11705514699999986, "energy": {"board_joules": 146.173, "energy_boundary": "NVML board total-energy counter; first through last sample", "sample_count": 13, "sample_seconds": 0.6062855809999945, "sample_first_monotonic": 113.391732667, "sample_last_monotonic": 113.998018248, "nvml_gpu_util_mean_percent": 96.0, "gpu_busy_fraction": null, "gpu_busy_note": "Use trace.py for kernel/memcpy interval union; NVML util is coarse", "error": null}, "tokens_per_board_joule": 28.021590854672205, "prompt_tokens": 128, "requested_output_tokens": 128, "batch": 16, "repeat": 2, "load": "closed-loop synchronized batches", "prompt_seed": 20261122, "prefix_state": "unique random token IDs per cell; backend default prefix cache retained"}
+PERF_ROW {"elapsed_seconds": 2.206735706999993, "requests": 128, "output_tokens": 16384, "tokens_per_second": 7424.541121090426, "requests_per_second": 58.00422750851895, "ttft_p50_seconds": 0.07946672299999591, "ttft_p99_seconds": 0.08807338100000095, "itl_p50_seconds": 0.007931283000004896, "itl_p99_seconds": 0.009598021000002177, "itl_observations": 16256, "exact_itl_requests": 128, "slo_goodput_tokens_per_second": 6786.4946184967175, "slo_goodput_requests_per_second": 53.019489207005606, "errors": 0, "server_cpu_seconds": 2.969999999999999, "server_cpu_seconds_per_output_token": 0.00018127441406249993, "client_cpu_seconds": 0.39842319999999987, "energy": {"board_joules": 382.795, "energy_boundary": "NVML board total-energy counter; first through last sample", "sample_count": 43, "sample_seconds": 2.2058219449999967, "sample_first_monotonic": 114.011962735, "sample_last_monotonic": 116.21778468, "nvml_gpu_util_mean_percent": 46.348837209302324, "gpu_busy_fraction": null, "gpu_busy_note": "Use trace.py for kernel/memcpy interval union; NVML util is coarse", "error": null}, "tokens_per_board_joule": 42.8009770242558, "prompt_tokens": 128, "requested_output_tokens": 128, "batch": 64, "repeat": 0, "load": "closed-loop synchronized batches", "prompt_seed": 20261123, "prefix_state": "unique random token IDs per cell; backend default prefix cache retained"}
+PERF_ROW {"elapsed_seconds": 2.2062075450000123, "requests": 128, "output_tokens": 16384, "tokens_per_second": 7426.318542483232, "requests_per_second": 58.01811361315025, "ttft_p50_seconds": 0.07905900899999097, "ttft_p99_seconds": 0.08963113600000838, "itl_p50_seconds": 0.007923556999998027, "itl_p99_seconds": 0.010510768000003168, "itl_observations": 16256, "exact_itl_requests": 128, "slo_goodput_tokens_per_second": 6440.010611059677, "slo_goodput_requests_per_second": 50.31258289890373, "errors": 0, "server_cpu_seconds": 2.960000000000008, "server_cpu_seconds_per_output_token": 0.00018066406250000049, "client_cpu_seconds": 0.425427891, "energy": {"board_joules": 375.848, "energy_boundary": "NVML board total-energy counter; first through last sample", "sample_count": 43, "sample_seconds": 2.207856305000007, "sample_first_monotonic": 116.239206661, "sample_last_monotonic": 118.447062966, "nvml_gpu_util_mean_percent": 31.162790697674417, "gpu_busy_fraction": null, "gpu_busy_note": "Use trace.py for kernel/memcpy interval union; NVML util is coarse", "error": null}, "tokens_per_board_joule": 43.592090419531296, "prompt_tokens": 128, "requested_output_tokens": 128, "batch": 64, "repeat": 1, "load": "closed-loop synchronized batches", "prompt_seed": 20261124, "prefix_state": "unique random token IDs per cell; backend default prefix cache retained"}
+PERF_ROW {"elapsed_seconds": 2.202681460000008, "requests": 128, "output_tokens": 16384, "tokens_per_second": 7438.206702842971, "requests_per_second": 58.11098986596071, "ttft_p50_seconds": 0.0621125979999988, "ttft_p99_seconds": 0.08861689600000489, "itl_p50_seconds": 0.007905357000012714, "itl_p99_seconds": 0.009929294999992067, "itl_observations": 16256, "exact_itl_requests": 128, "slo_goodput_tokens_per_second": 6101.653935925874, "slo_goodput_requests_per_second": 47.66917137442089, "errors": 0, "server_cpu_seconds": 2.989999999999995, "server_cpu_seconds_per_output_token": 0.0001824951171874997, "client_cpu_seconds": 0.418767527, "energy": {"board_joules": 371.159, "energy_boundary": "NVML board total-energy counter; first through last sample", "sample_count": 43, "sample_seconds": 2.204147957999993, "sample_first_monotonic": 118.469772472, "sample_last_monotonic": 120.67392043, "nvml_gpu_util_mean_percent": 32.348837209302324, "gpu_busy_fraction": null, "gpu_busy_note": "Use trace.py for kernel/memcpy interval union; NVML util is coarse", "error": null}, "tokens_per_board_joule": 44.142806721647595, "prompt_tokens": 128, "requested_output_tokens": 128, "batch": 64, "repeat": 2, "load": "closed-loop synchronized batches", "prompt_seed": 20261125, "prefix_state": "unique random token IDs per cell; backend default prefix cache retained"}
+PERF_ROW {"elapsed_seconds": 5.888483315000002, "requests": 32, "output_tokens": 4096, "tokens_per_second": 695.59507616606, "requests_per_second": 5.434336532547344, "ttft_p50_seconds": 0.008628017000006594, "ttft_p99_seconds": 0.018756585000005543, "itl_p50_seconds": 0.0013793519999865111, "itl_p99_seconds": 0.0017618969999944056, "itl_observations": 4064, "exact_itl_requests": 32, "slo_goodput_tokens_per_second": 695.59507616606, "slo_goodput_requests_per_second": 5.434336532547344, "errors": 0, "server_cpu_seconds": 7.040000000000006, "server_cpu_seconds_per_output_token": 0.0017187500000000015, "client_cpu_seconds": 0.46969959699999997, "energy": {"board_joules": 1682.518, "energy_boundary": "NVML board total-energy counter; first through last sample", "sample_count": 114, "sample_seconds": 5.889920748999998, "sample_first_monotonic": 120.693928716, "sample_last_monotonic": 126.583849465, "nvml_gpu_util_mean_percent": 91.0, "gpu_busy_fraction": null, "gpu_busy_note": "Use trace.py for kernel/memcpy interval union; NVML util is coarse", "error": null}, "tokens_per_board_joule": 2.4344464665459746, "prompt_tokens": 512, "requested_output_tokens": 128, "batch": 1, "repeat": 0, "load": "closed-loop synchronized batches", "prompt_seed": 20261126, "prefix_state": "unique random token IDs per cell; backend default prefix cache retained"}
+PERF_ROW {"elapsed_seconds": 5.924492414999989, "requests": 32, "output_tokens": 4096, "tokens_per_second": 691.3672451718394, "requests_per_second": 5.401306602904995, "ttft_p50_seconds": 0.009105074000018476, "ttft_p99_seconds": 0.010091615999996861, "itl_p50_seconds": 0.001384713999982523, "itl_p99_seconds": 0.0018100800000127037, "itl_observations": 4064, "exact_itl_requests": 32, "slo_goodput_tokens_per_second": 691.3672451718394, "slo_goodput_requests_per_second": 5.401306602904995, "errors": 0, "server_cpu_seconds": 7.109999999999985, "server_cpu_seconds_per_output_token": 0.0017358398437499964, "client_cpu_seconds": 0.47257820100000014, "energy": {"board_joules": 1713.027, "energy_boundary": "NVML board total-energy counter; first through last sample", "sample_count": 114, "sample_seconds": 5.925979901999995, "sample_first_monotonic": 126.611005283, "sample_last_monotonic": 132.536985185, "nvml_gpu_util_mean_percent": 97.64912280701755, "gpu_busy_fraction": null, "gpu_busy_note": "Use trace.py for kernel/memcpy interval union; NVML util is coarse", "error": null}, "tokens_per_board_joule": 2.3910889904245525, "prompt_tokens": 512, "requested_output_tokens": 128, "batch": 1, "repeat": 1, "load": "closed-loop synchronized batches", "prompt_seed": 20261127, "prefix_state": "unique random token IDs per cell; backend default prefix cache retained"}
+PERF_ROW {"elapsed_seconds": 5.947103298000002, "requests": 32, "output_tokens": 4096, "tokens_per_second": 688.7386673403632, "requests_per_second": 5.380770838596588, "ttft_p50_seconds": 0.009182316000021729, "ttft_p99_seconds": 0.018238102999987404, "itl_p50_seconds": 0.001390828000012334, "itl_p99_seconds": 0.0017553499999962696, "itl_observations": 4064, "exact_itl_requests": 32, "slo_goodput_tokens_per_second": 688.7386673403632, "slo_goodput_requests_per_second": 5.380770838596588, "errors": 0, "server_cpu_seconds": 7.130000000000024, "server_cpu_seconds_per_output_token": 0.0017407226562500058, "client_cpu_seconds": 0.4813816519999996, "energy": {"board_joules": 1697.149, "energy_boundary": "NVML board total-energy counter; first through last sample", "sample_count": 115, "sample_seconds": 5.948505592000004, "sample_first_monotonic": 132.549053346, "sample_last_monotonic": 138.497558938, "nvml_gpu_util_mean_percent": 97.99130434782609, "gpu_busy_fraction": null, "gpu_busy_note": "Use trace.py for kernel/memcpy interval union; NVML util is coarse", "error": null}, "tokens_per_board_joule": 2.4134592778830855, "prompt_tokens": 512, "requested_output_tokens": 128, "batch": 1, "repeat": 2, "load": "closed-loop synchronized batches", "prompt_seed": 20261128, "prefix_state": "unique random token IDs per cell; backend default prefix cache retained"}
+PERF_ROW {"elapsed_seconds": 1.982403278000021, "requests": 32, "output_tokens": 4096, "tokens_per_second": 2066.178988632583, "requests_per_second": 16.142023348692053, "ttft_p50_seconds": 0.020778698000015083, "ttft_p99_seconds": 0.024565050999996174, "itl_p50_seconds": 0.0017800829999998768, "itl_p99_seconds": 0.002441798999996081, "itl_observations": 4064, "exact_itl_requests": 32, "slo_goodput_tokens_per_second": 2066.178988632583, "slo_goodput_requests_per_second": 16.142023348692053, "errors": 0, "server_cpu_seconds": 2.4099999999999966, "server_cpu_seconds_per_output_token": 0.0005883789062499992, "client_cpu_seconds": 0.2206546239999998, "energy": {"board_joules": 512.62, "energy_boundary": "NVML board total-energy counter; first through last sample", "sample_count": 39, "sample_seconds": 1.9839698680000026, "sample_first_monotonic": 138.524515247, "sample_last_monotonic": 140.508485115, "nvml_gpu_util_mean_percent": 100.0, "gpu_busy_fraction": null, "gpu_busy_note": "Use trace.py for kernel/memcpy interval union; NVML util is coarse", "error": null}, "tokens_per_board_joule": 7.990324216768757, "prompt_tokens": 512, "requested_output_tokens": 128, "batch": 4, "repeat": 0, "load": "closed-loop synchronized batches", "prompt_seed": 20261129, "prefix_state": "unique random token IDs per cell; backend default prefix cache retained"}
+PERF_ROW {"elapsed_seconds": 1.9831773070000054, "requests": 32, "output_tokens": 4096, "tokens_per_second": 2065.37256428983, "requests_per_second": 16.135723158514296, "ttft_p50_seconds": 0.021104274000009582, "ttft_p99_seconds": 0.022183065999996643, "itl_p50_seconds": 0.0017825249999816606, "itl_p99_seconds": 0.0024733280000077684, "itl_observations": 4064, "exact_itl_requests": 32, "slo_goodput_tokens_per_second": 2065.37256428983, "slo_goodput_requests_per_second": 16.135723158514296, "errors": 0, "server_cpu_seconds": 2.410000000000011, "server_cpu_seconds_per_output_token": 0.0005883789062500026, "client_cpu_seconds": 0.21981835500000013, "energy": {"board_joules": 528.36, "energy_boundary": "NVML board total-energy counter; first through last sample", "sample_count": 39, "sample_seconds": 1.984611908000005, "sample_first_monotonic": 140.530716296, "sample_last_monotonic": 142.515328204, "nvml_gpu_util_mean_percent": 100.0, "gpu_busy_fraction": null, "gpu_busy_note": "Use trace.py for kernel/memcpy interval union; NVML util is coarse", "error": null}, "tokens_per_board_joule": 7.752290105231282, "prompt_tokens": 512, "requested_output_tokens": 128, "batch": 4, "repeat": 1, "load": "closed-loop synchronized batches", "prompt_seed": 20261130, "prefix_state": "unique random token IDs per cell; backend default prefix cache retained"}
+PERF_ROW {"elapsed_seconds": 1.9820095809999998, "requests": 32, "output_tokens": 4096, "tokens_per_second": 2066.5894046452645, "requests_per_second": 16.14522972379113, "ttft_p50_seconds": 0.020766571999985217, "ttft_p99_seconds": 0.022413265000011506, "itl_p50_seconds": 0.001781313000009277, "itl_p99_seconds": 0.0025631899999893903, "itl_observations": 4064, "exact_itl_requests": 32, "slo_goodput_tokens_per_second": 2066.5894046452645, "slo_goodput_requests_per_second": 16.14522972379113, "errors": 0, "server_cpu_seconds": 2.4199999999999733, "server_cpu_seconds_per_output_token": 0.0005908203124999935, "client_cpu_seconds": 0.2268963779999993, "energy": {"board_joules": 484.483, "energy_boundary": "NVML board total-energy counter; first through last sample", "sample_count": 39, "sample_seconds": 1.9835920550000026, "sample_first_monotonic": 142.543356107, "sample_last_monotonic": 144.526948162, "nvml_gpu_util_mean_percent": 100.0, "gpu_busy_fraction": null, "gpu_busy_note": "Use trace.py for kernel/memcpy interval union; NVML util is coarse", "error": null}, "tokens_per_board_joule": 8.45437301205615, "prompt_tokens": 512, "requested_output_tokens": 128, "batch": 4, "repeat": 2, "load": "closed-loop synchronized batches", "prompt_seed": 20261131, "prefix_state": "unique random token IDs per cell; backend default prefix cache retained"}
+PERF_ROW {"elapsed_seconds": 0.7699493189999771, "requests": 32, "output_tokens": 4096, "tokens_per_second": 5319.830667971695, "requests_per_second": 41.56117709352887, "ttft_p50_seconds": 0.061008313999991515, "ttft_p99_seconds": 0.06640366000002018, "itl_p50_seconds": 0.002581742999979042, "itl_p99_seconds": 0.0035123050000152034, "itl_observations": 4064, "exact_itl_requests": 32, "slo_goodput_tokens_per_second": 5319.830667971695, "slo_goodput_requests_per_second": 41.56117709352887, "errors": 0, "server_cpu_seconds": 1.0200000000000244, "server_cpu_seconds_per_output_token": 0.00024902343750000597, "client_cpu_seconds": 0.13989969599999963, "energy": {"board_joules": 204.931, "energy_boundary": "NVML board total-energy counter; first through last sample", "sample_count": 16, "sample_seconds": 0.7714315460000023, "sample_first_monotonic": 144.548492017, "sample_last_monotonic": 145.319923563, "nvml_gpu_util_mean_percent": 100.0, "gpu_busy_fraction": null, "gpu_busy_note": "Use trace.py for kernel/memcpy interval union; NVML util is coarse", "error": null}, "tokens_per_board_joule": 19.98721520902157, "prompt_tokens": 512, "requested_output_tokens": 128, "batch": 16, "repeat": 0, "load": "closed-loop synchronized batches", "prompt_seed": 20261132, "prefix_state": "unique random token IDs per cell; backend default prefix cache retained"}
+PERF_ROW {"elapsed_seconds": 0.780592267000003, "requests": 32, "output_tokens": 4096, "tokens_per_second": 5247.297690690529, "requests_per_second": 40.994513208519756, "ttft_p50_seconds": 0.05847005399999716, "ttft_p99_seconds": 0.06517990700001519, "itl_p50_seconds": 0.0025700190000179646, "itl_p99_seconds": 0.004894264999990128, "itl_observations": 4064, "exact_itl_requests": 32, "slo_goodput_tokens_per_second": 5247.297690690529, "slo_goodput_requests_per_second": 40.994513208519756, "errors": 0, "server_cpu_seconds": 0.9900000000000091, "server_cpu_seconds_per_output_token": 0.00024169921875000222, "client_cpu_seconds": 0.13163289800000033, "energy": {"board_joules": 239.673, "energy_boundary": "NVML board total-energy counter; first through last sample", "sample_count": 16, "sample_seconds": 0.7819858569999951, "sample_first_monotonic": 145.332383507, "sample_last_monotonic": 146.114369364, "nvml_gpu_util_mean_percent": 95.5, "gpu_busy_fraction": null, "gpu_busy_note": "Use trace.py for kernel/memcpy interval union; NVML util is coarse", "error": null}, "tokens_per_board_joule": 17.089951725893197, "prompt_tokens": 512, "requested_output_tokens": 128, "batch": 16, "repeat": 1, "load": "closed-loop synchronized batches", "prompt_seed": 20261133, "prefix_state": "unique random token IDs per cell; backend default prefix cache retained"}
+PERF_ROW {"elapsed_seconds": 0.7743765870000061, "requests": 32, "output_tokens": 4096, "tokens_per_second": 5289.416117122311, "requests_per_second": 41.32356341501806, "ttft_p50_seconds": 0.06094014399999992, "ttft_p99_seconds": 0.06271671499999343, "itl_p50_seconds": 0.002579042000007803, "itl_p99_seconds": 0.003060027000003629, "itl_observations": 4064, "exact_itl_requests": 32, "slo_goodput_tokens_per_second": 5289.416117122311, "slo_goodput_requests_per_second": 41.32356341501806, "errors": 0, "server_cpu_seconds": 1.0, "server_cpu_seconds_per_output_token": 0.000244140625, "client_cpu_seconds": 0.13352898899999932, "energy": {"board_joules": 211.061, "energy_boundary": "NVML board total-energy counter; first through last sample", "sample_count": 16, "sample_seconds": 0.7759829649999972, "sample_first_monotonic": 146.139485662, "sample_last_monotonic": 146.915468627, "nvml_gpu_util_mean_percent": 93.625, "gpu_busy_fraction": null, "gpu_busy_note": "Use trace.py for kernel/memcpy interval union; NVML util is coarse", "error": null}, "tokens_per_board_joule": 19.40671180369656, "prompt_tokens": 512, "requested_output_tokens": 128, "batch": 16, "repeat": 2, "load": "closed-loop synchronized batches", "prompt_seed": 20261134, "prefix_state": "unique random token IDs per cell; backend default prefix cache retained"}
+PERF_ROW {"elapsed_seconds": 2.9851291960000026, "requests": 128, "output_tokens": 16384, "tokens_per_second": 5488.539665872467, "requests_per_second": 42.879216139628646, "ttft_p50_seconds": 0.246567481999989, "ttft_p99_seconds": 0.7260106540000208, "itl_p50_seconds": 0.007883136999993212, "itl_p99_seconds": 0.010784521999994467, "itl_observations": 16256, "exact_itl_requests": 128, "slo_goodput_tokens_per_second": 2572.752968377719, "slo_goodput_requests_per_second": 20.09963256545093, "errors": 0, "server_cpu_seconds": 3.6899999999999977, "server_cpu_seconds_per_output_token": 0.00022521972656249986, "client_cpu_seconds": 0.5042252779999998, "energy": {"board_joules": 706.609, "energy_boundary": "NVML board total-energy counter; first through last sample", "sample_count": 58, "sample_seconds": 2.9865498839999987, "sample_first_monotonic": 146.935243405, "sample_last_monotonic": 149.921793289, "nvml_gpu_util_mean_percent": 53.5, "gpu_busy_fraction": null, "gpu_busy_note": "Use trace.py for kernel/memcpy interval union; NVML util is coarse", "error": null}, "tokens_per_board_joule": 23.186797790574417, "prompt_tokens": 512, "requested_output_tokens": 128, "batch": 64, "repeat": 0, "load": "closed-loop synchronized batches", "prompt_seed": 20261135, "prefix_state": "unique random token IDs per cell; backend default prefix cache retained"}
+PERF_ROW {"elapsed_seconds": 2.5135469530000023, "requests": 128, "output_tokens": 16384, "tokens_per_second": 6518.278872986696, "requests_per_second": 50.92405369520856, "ttft_p50_seconds": 0.1842730379999864, "ttft_p99_seconds": 0.2224571659999981, "itl_p50_seconds": 0.008039873999990732, "itl_p99_seconds": 0.010225018999989288, "itl_observations": 16256, "exact_itl_requests": 128, "slo_goodput_tokens_per_second": 4379.468617787937, "slo_goodput_requests_per_second": 34.214598576468255, "errors": 0, "server_cpu_seconds": 3.269999999999996, "server_cpu_seconds_per_output_token": 0.00019958496093749976, "client_cpu_seconds": 0.4974996520000001, "energy": {"board_joules": 665.687, "energy_boundary": "NVML board total-energy counter; first through last sample", "sample_count": 49, "sample_seconds": 2.5156390040000076, "sample_first_monotonic": 149.965673636, "sample_last_monotonic": 152.48131264, "nvml_gpu_util_mean_percent": 56.42857142857143, "gpu_busy_fraction": null, "gpu_busy_note": "Use trace.py for kernel/memcpy interval union; NVML util is coarse", "error": null}, "tokens_per_board_joule": 24.61216758025919, "prompt_tokens": 512, "requested_output_tokens": 128, "batch": 64, "repeat": 1, "load": "closed-loop synchronized batches", "prompt_seed": 20261136, "prefix_state": "unique random token IDs per cell; backend default prefix cache retained"}
+PERF_ROW {"elapsed_seconds": 2.5074256890000015, "requests": 128, "output_tokens": 16384, "tokens_per_second": 6534.191649976347, "requests_per_second": 51.048372265440214, "ttft_p50_seconds": 0.15293934499999295, "ttft_p99_seconds": 0.2351132310000139, "itl_p50_seconds": 0.007922907999983408, "itl_p99_seconds": 0.01001471800000786, "itl_observations": 16256, "exact_itl_requests": 128, "slo_goodput_tokens_per_second": 2807.6604745992117, "slo_goodput_requests_per_second": 21.93484745780634, "errors": 0, "server_cpu_seconds": 3.269999999999996, "server_cpu_seconds_per_output_token": 0.00019958496093749976, "client_cpu_seconds": 0.4906379300000001, "energy": {"board_joules": 629.499, "energy_boundary": "NVML board total-energy counter; first through last sample", "sample_count": 49, "sample_seconds": 2.5089985850000005, "sample_first_monotonic": 152.524816818, "sample_last_monotonic": 155.033815403, "nvml_gpu_util_mean_percent": 62.97959183673469, "gpu_busy_fraction": null, "gpu_busy_note": "Use trace.py for kernel/memcpy interval union; NVML util is coarse", "error": null}, "tokens_per_board_joule": 26.02704690555505, "prompt_tokens": 512, "requested_output_tokens": 128, "batch": 64, "repeat": 2, "load": "closed-loop synchronized batches", "prompt_seed": 20261137, "prefix_state": "unique random token IDs per cell; backend default prefix cache retained"}
+PERF_JOB_EXIT=0
+[  183.208463] ACPI: PM: Preparing to enter system sleep state S5
+[  183.209298] reboot: Power down

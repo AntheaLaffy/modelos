@@ -1,0 +1,7 @@
+{
+  "started": true,
+  "prompt_tokens": 128,
+  "output_tokens": 32,
+  "prompt_seed": 20262345,
+  "native_prefix_cache": "fresh prompt seed"
+}

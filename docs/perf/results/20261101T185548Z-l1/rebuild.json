@@ -1,0 +1,20 @@
+{
+  "checked_utc": "2026-11-01T20:13:29.467281+00:00",
+  "source_pin": "c9dc6f8c6572ea453ef464835c96bcf2ff0ae7c0",
+  "rebuild_matches_measured_cubin": true,
+  "cubin_sha256": "d27a8cfb5afcf53f4683ac735375a30a3a1fc415bea882eac6dabb99066bbc00",
+  "source_sha256": {
+    "qwen-gpu.cu": "6cf22d641e449b424c94b70a474c0bc2042be73f58716643883599c7cd16b8fc",
+    "qwen-gpu.h": "e411153896fe4235b90f1e3b9a6ece5a01329b2424e6d35671004aab4b3993cb",
+    "qwen.ptx": "ff66910447b62cd79890fba30bdef3d6612dd1e5018d103734c0fd4042531718"
+  },
+  "clang": "Debian clang version 19.1.7 (3+b1)\nTarget: x86_64-pc-linux-gnu\nThread model: posix\nInstalledDir: /usr/lib/llvm-19/bin\n",
+  "ptxas": "ptxas: NVIDIA (R) Ptx optimizing assembler\nCopyright (c) 2005-2026 NVIDIA Corporation\nBuilt on Tue_Sep_01_08:45:21_PDT_2026\nCuda compilation tools, release 13.4, V13.4.92\nBuild cuda_13.4.r13.4/compiler.38855100_0\n",
+  "resources": {
+    "registers": 55,
+    "stack_bytes": 0,
+    "spill_bytes": 0,
+    "application_shared_bytes": 4,
+    "target": "sm_120"
+  }
+}

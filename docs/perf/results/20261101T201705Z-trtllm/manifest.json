@@ -1,0 +1,121 @@
+{
+  "date_utc": "20261101T201705Z",
+  "machine": "g485 / modelos-vfio / RTX 5090 VFIO",
+  "boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
+  "backend": "trtllm",
+  "command": [
+    "qemu-system-x86_64",
+    "-machine",
+    "q35,accel=kvm",
+    "-cpu",
+    "host,host-phys-bits=on",
+    "-global",
+    "q35-pcihost.pci-hole64-size=128G",
+    "-smp",
+    "4",
+    "-m",
+    "24576",
+    "-nodefaults",
+    "-display",
+    "none",
+    "-serial",
+    "stdio",
+    "-no-reboot",
+    "-monitor",
+    "none",
+    "-net",
+    "none",
+    "-kernel",
+    "/boot/vmlinuz-6.12.113+deb13-amd64",
+    "-initrd",
+    "/workspaces/build/perf/init.cpio.gz",
+    "-append",
+    "console=ttyS0 panic=-1 efi=noruntime",
+    "-virtfs",
+    "local,path=/workspaces/build/perf/root-trtllm,mount_tag=perfroot,security_model=none,readonly=on",
+    "-virtfs",
+    "local,path=/workspaces,mount_tag=workspace,security_model=none",
+    "-drive",
+    "if=pflash,format=raw,unit=0,file=/usr/share/OVMF/OVMF_CODE_4M.fd,readonly=on",
+    "-drive",
+    "if=pflash,format=raw,unit=1,file=/workspaces/traces/perf/20261101T201705Z-trtllm/vars.fd",
+    "-device",
+    "vfio-pci,host=0000:02:00.0",
+    "-device",
+    "vfio-pci,host=0000:02:00.1",
+    "-device",
+    "vfio-pci,host=0000:00:0d.0",
+    "-device",
+    "vfio-pci,host=0000:00:0d.2"
+  ],
+  "before": {
+    "0000:02:00.0": {
+      "vendor": "0x10de",
+      "device": "0x2b85",
+      "driver": "vfio-pci"
+    },
+    "0000:02:00.1": {
+      "vendor": "0x10de",
+      "device": "0x22e8",
+      "driver": "vfio-pci"
+    },
+    "0000:00:0d.0": {
+      "vendor": "0x8086",
+      "device": "0x7ec0",
+      "driver": "vfio-pci"
+    },
+    "0000:00:0d.2": {
+      "vendor": "0x8086",
+      "device": "0x7ec2",
+      "driver": "vfio-pci"
+    }
+  },
+  "raw": "/workspaces/traces/perf/20261101T201705Z-trtllm",
+  "revision": "3ac20e883c4f518e5d3d3e86876e4b07c37ef940",
+  "script_sha256": {
+    "bench.py": "64099cb1182f06147a951ca2b1a9b58089a56428054bdd423947358dc2c2f84c",
+    "prepare.sh": "c99d7e68bc023b032229bdba26f1a9d73a4b288d59549e35d00116fbb24100c4",
+    "l1.py": "16db37ad834da8e335136e0cede7477e8aa6dac73b461e0a3f40f1c68cda7a9f",
+    "run.sh": "92e6dcdd70d3f55b05184b35070d26462e0ee092f8015393d07f97b24c4d5ca4",
+    "guest.py": "bb7630d0dbc2bc30d8909e73dcf08881e90eb238ad41e0aa66bb5e4a153e8994",
+    "prepare-l1.py": "0a327b5205984432024c19a712e8863fca03fbbfa49a725cbc0610ce75f40549",
+    "trace.py": "20be888c7edcdede2e8f53f70c2e6a1cc09b41fc07bc676bfa4a0c46d3a4b42f",
+    "profile-step.py": "ac30a544e156e0079cf5a0e0c5e02aec2e1132c88fa5ebf129b8d9ef23d740a1",
+    "megakernel.py": "3ffd45b5fe1afd0230978f34bf51f80aa8d904e25b8bbad583699ad90895cf27",
+    "report.py": "c2f645dc529c0209b6e722fc1d3edde57c0d2ac1a8cb2420061ba7fcdb025493",
+    "ncu.py": "487588ed8e403276f880c0270ce7793cbb537a1715dc97ebbc792ec35a5f0c87",
+    "init.sh": "d79a7aac7cb1a3934720fb343c7c7a9ac6b0d6da68e9f64e031fe528a08aac72"
+  },
+  "image_sha256": "4336c75fc1a6a58e7bda66cbe9f4042f88064e7abc93faaea9e2aceb19459561  /boot/vmlinuz-6.12.113+deb13-amd64\n0902b025385a05f9351ab1512d7f599f16e806a6350791e9c1fd8d483a37a7bb  /workspaces/build/perf/init-root/nvidia.ko\n87d6f467068dae7e86c744128a65e2f4156489aa2100c3e228dd9dfd90f20f92  /workspaces/build/perf/init-root/nvidia-uvm.ko\nec070142c3941371dcb4ab593f04f50b63124246f9b50331a422a2cc003f56cf  /workspaces/build/perf/init.cpio.gz\n",
+  "job_script": "set -euo pipefail\nexport PATH=/workspaces/venvs/perf-trtllm/bin:/usr/bin:/bin\nexport LD_LIBRARY_PATH=/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/nvidia/cu13/lib:/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/torch/lib:/usr/lib\nexport HOME=/workspaces/build/perf/home-trtllm TMPDIR=/tmp OMP_NUM_THREADS=4 TOKENIZERS_PARALLELISM=false\nexport HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 VLLM_NO_USAGE_STATS=1\nexport MAX_JOBS=4\nexport PERF_TOKEN_BUDGET=8192\nexport PERF_ATTENTION=auto\nexport PERF_PROFILE_ONLY=0\nif [ trtllm = trtllm ]; then\n export LD_LIBRARY_PATH=/workspaces/build/perf/mpi/usr/lib/x86_64-linux-gnu:/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/tensorrt_libs:/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/tensorrt_llm/libs:/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/nvidia/nccl/lib:/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/nvidia/nvshmem/lib:$LD_LIBRARY_PATH\n export MPI4PY_LIBMPI=/usr/lib/x86_64-linux-gnu/libmpi.so.40\n export OMPI_ALLOW_RUN_AS_ROOT=1 OMPI_ALLOW_RUN_AS_ROOT_CONFIRM=1\n export PRTE_ALLOW_RUN_AS_ROOT=1 PRTE_ALLOW_RUN_AS_ROOT_CONFIRM=1\n export OMPI_MCA_btl_tcp_if_include=lo\n export PRTE_MCA_oob_tcp_if_include=lo\nfi\nif [ -d /workspaces/build/perf/cuda/nvidia/cu13 ]; then\n export CUDA_HOME=/workspaces/build/perf/cuda/nvidia/cu13\n export PATH=$CUDA_HOME/bin:$PATH\nfi\ncd /workspaces/repository\n/workspaces/venvs/perf-trtllm/bin/python serve/perf/bench.py --backend trtllm --out /workspaces/repository/docs/perf/results/20261101T201705Z-trtllm --raw /workspaces/traces/perf/20261101T201705Z-trtllm\n",
+  "checkpoint_sha256": "f47f71177f32bcd101b7573ec9171e6a57f4f4d31148d38e382306f42996874b",
+  "qemu_exit": 0,
+  "wall_seconds": 50.81119161300012,
+  "host_qemu_cpu_seconds_boot_to_exit": 67.497062,
+  "host_cpu_boundary": "QEMU total, including boot, model load, warmup and measurement; guest server CPU/token is reported separately",
+  "after": {
+    "0000:02:00.0": {
+      "vendor": "0x10de",
+      "device": "0x2b85",
+      "driver": "vfio-pci"
+    },
+    "0000:02:00.1": {
+      "vendor": "0x10de",
+      "device": "0x22e8",
+      "driver": "vfio-pci"
+    },
+    "0000:00:0d.0": {
+      "vendor": "0x8086",
+      "device": "0x7ec0",
+      "driver": "vfio-pci"
+    },
+    "0000:00:0d.2": {
+      "vendor": "0x8086",
+      "device": "0x7ec2",
+      "driver": "vfio-pci"
+    }
+  },
+  "gpu_stop": false,
+  "console_sha256": "b62900530ae9aa6ceda307ff892d402b8bc66d1193e7ae89ffe65b5c9832716f",
+  "pass": false
+}

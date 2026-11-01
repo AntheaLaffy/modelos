@@ -1,0 +1,27 @@
+Traceback (most recent call last):
+  File "/workspaces/venvs/perf-trtllm/bin/trtllm-serve", line 4, in <module>
+    from tensorrt_llm.commands.serve import main
+  File "/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/tensorrt_llm/__init__.py", line 107, in <module>
+    import tensorrt_llm._torch.models as torch_models
+  File "/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/tensorrt_llm/_torch/__init__.py", line 1, in <module>
+    from .llm import LLM
+  File "/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/tensorrt_llm/_torch/llm.py", line 1, in <module>
+    from tensorrt_llm.llmapi.llm import _TorchLLM
+  File "/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/tensorrt_llm/llmapi/__init__.py", line 1, in <module>
+    from .._torch.async_llm import AsyncLLM
+  File "/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/tensorrt_llm/_torch/async_llm.py", line 3, in <module>
+    from ..llmapi.llm import LLM
+  File "/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/tensorrt_llm/llmapi/llm.py", line 18, in <module>
+    from tensorrt_llm.inputs.data import TextPrompt
+  File "/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/tensorrt_llm/inputs/__init__.py", line 3, in <module>
+    from .multimodal import MultimodalInput
+  File "/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/tensorrt_llm/inputs/multimodal.py", line 10, in <module>
+    from torchvision.transforms import ToPILImage
+  File "/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/torchvision/__init__.py", line 9, in <module>
+    from .extension import _HAS_OPS  # usort:skip
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/torchvision/extension.py", line 92, in <module>
+    _check_cuda_version()
+  File "/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages/torchvision/extension.py", line 78, in _check_cuda_version
+    raise RuntimeError(
+RuntimeError: Detected that PyTorch and torchvision were compiled with different CUDA major versions. PyTorch has CUDA Version=13.0 and torchvision has CUDA Version=12.8. Please reinstall the torchvision that matches your PyTorch install.
