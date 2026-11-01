@@ -492,7 +492,7 @@ launch candidates or of a complete optimized model backend.
 | --- | --- | --- |
 | Tensor cores | BF16 WMMA, FP32 accumulation, 16x16x16; all 256 outputs equal independent integer products for runtime scales 1 and 2. | Tuned model GEMM performance, fused model operators, cuBLAS integration or a mature-backend acceptance. |
 | Tiled online attention | One query of dimension 32, 32 keys/values, tiles of 8; all 32 outputs within 3 ULP of Python float64 dense softmax, against the fixture's 128-ULP bound. | FlashAttention library support, variable-length/production attention, large-context numerics or throughput. |
-| Paged KV addressing | Blocks of 8 tokens; both kernel-written permutations `2,0,3,1` and `1,3,0,2` are bitwise equal to contiguous attention. | An integrated request KV allocator, model-level page lifecycle, long-context service or C2 KV resume. |
+| Paged KV fixture: selection qualification limited by A18 | Blocks of 8 tokens; both kernel-written permutations `2,0,3,1` and `1,3,0,2` produce outputs bitwise equal to contiguous attention. Source uses the table, but this oracle is invariant to joint K/V permutation. | Correct page selection is not independently qualified by those output checks. Integrated KV allocation/lifetime, long-context service and C2 KV resume are separate claims. |
 | Concurrent queues | Two GPFIFOs, buffers and work tokens with separate ASYNC context-share allocations; 64 checked isolated words and three GPU-clock overlaps of 6872608, 6870272 and 6871104 ns. | Service-level multi-stream benefit, model batching/scaling or adversarial memory isolation. Shared client/VAS/TSG remain. |
 
 All numbers above retain the owner fixture's dimensions/counts and acceptance
@@ -511,6 +511,54 @@ requirements. Next decisive evidence is actual optimized model integration,
 reference numerics and matched service comparisons, with library/shape and
 resource envelopes declared. Device-side graph resolution and the true hybrid
 remain separate missing launch contracts. C3 remains deferred under [Q41].
+
+### Page-selection oracle: narrow the admitted claim
+
+At [snapshot ecd260a](https://github.com/yunwei37/modelos/tree/ecd260a1c9718eae94ca47a05b0ab8e94ce7f4e5), the
+[A18 audit](../audit/2026-11-01-optim-cpu.md#a18--medium-paged-kv-oracle-cannot-distinguish-the-mapping-mechanism)
+finds a qualification gap in the earlier paged fixture. Primary inputs are
+[`optim.cu`, initialization and attention](../../serve/gpu-l1/launch/optim.cu)
+and the [complete counterexample](../audit/evidence/2026-11-01-optim-cpu.json)
+under `A18_paged_oracle`. This is ordinary functional qualification under
+[Q43], [Q45], not a reason to resume deferred C3 ([Q41]).
+
+The fixture scatters all **32 K/V pairs into four 8-token pages**, then reduces
+the entire set. Single-query attention is
+`sum_i(exp(q dot k_i) * v_i) / sum_i(exp(q dot k_i))`; jointly permuting all
+pairs leaves that mathematical result unchanged. In a CPU reconstruction of
+the exact source inputs, **bypassing the table and reading physical 0..31**
+under either reported permutation gives **zero float64 difference** and
+identical rounded float32 output bits. This lane independently reproduced
+those published controls and checked that the K/V multisets are identical.
+Changing the selected multiset in a separate host sanity check changes output.
+These are CPU mathematical checks, not native GPU execution or timing.
+
+The current GPU source **does use the page table**. No wrong-mapping GPU
+variant was run here, and reduction-order rounding could affect that variant's
+bitwise result. A18 therefore does not establish a product miscompute or say
+the exact GPU bypass necessarily passes. It shows that the intended oracle
+does not discriminate page semantics; incidental roundoff is insufficient.
+The positive native output/chain results remain real, within this narrower
+qualification boundary. Tensor/softmax numerics, concurrent queues, full-model
+token equality and K1 continuation retain their separate evidence.
+
+**Proposed admission rule for Claude.** Record paged-fixture execution and
+source-visible table use, while keeping independent page-selection qualification
+pending. To restore that claim, the owner chooses a workload whose required
+output changes under the declared wrong mapping/table bypass, compares against
+an independent logical-state reference, and retains correct and deliberately
+wrong-control outputs with the exact source/image/layout/input identities.
+The correct path must pass its numerical criterion and the wrong control must
+fail it for a semantic difference, rather than only a rounding accident.
+The chosen invalid behavior and tested envelope stay explicit; one negative
+control does not establish all possible mapping/lifetime properties.
+
+This is an evidence requirement for the advertised mechanism, not a prescribed
+kernel implementation. A new source fix, compiler success, graph-chain pass or
+unchanged `pass=true` is not by itself A18 closure. The test/serve/audit owners
+own implementation and reruns. ModelOS's >=1.3x gate still needs correctly
+qualified workloads; weakened numerical/address semantics cannot count as a
+performance gain. This lane changes proposals only, not another lane's code.
 
 ## Runnable substrate and artifact provenance
 
@@ -596,7 +644,7 @@ not another boot/build or a new hardware measurement.
 | Location | Observed mismatch or unsupported implication | Proposed targeted correction |
 | --- | --- | --- |
 | Sections 5/13/16, substrate/artifact | Older text retains CPU VFS/MM and no-TCP limitations; public branch heads advance independently of measured pins. | Cite the reusable kernel-only TCP/source-series acceptance and artifact-specific tested pins; distinguish source-only export from the whole application fork and GPU images. |
-| Section 0, standard GPU optimizations | “Cubins and RM calls” can read as blanket replay support. | Record tensor-core/attention/paged-addressing/concurrent-queue fixture passes with exact scopes; keep actual optimized-model/library integration and performance separate. Native device graph and true hybrid remain pending ([Q45]). |
+| Section 0, standard GPU optimizations | “Cubins and RM calls” can read as blanket replay support. | Record tensor-core/attention/concurrent-queue fixtures and paged output consistency with exact scopes; A18 leaves independent page-selection qualification pending. Keep optimized-model/library integration and performance separate. Native device graph and true hybrid remain pending ([Q45]). |
 | D1, launch-rate dependence | Broad removal claim rests on one persistent workload. | Bound it to absence of per-token RM allocation/relaunch in the accepted L1 path. |
 | D2 and M3 status | Receiver-link failure and “GPU untested” are superseded. | Link RAM and bounded K1 first-token acceptance; label K2's pre-adoption failure precisely and keep full state continuity/recovery performance unqualified. |
 | D4 and older requirements/milestones | Active C3 gates survive in older sections. | Mark isolation deferred consistently; retain the future contract and present resource correctness. |

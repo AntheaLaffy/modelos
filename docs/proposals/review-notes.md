@@ -77,6 +77,18 @@ handoff target. K2 remains negative, and mature-backend/strong-engine/same-core
 performance, job/multi-request recovery and gateway delivery remain open.
 Historical experiments below retain their original scope and source snapshots.
 
+## Current A18 qualification follow-up
+
+The [page-selection oracle review](decisions-review.md#page-selection-oracle-narrow-the-admitted-claim)
+now narrows the earlier paged-addressing wording: native execution/output
+consistency and source table use remain observed, but the full-set attention
+oracle cannot independently establish correct page selection. Its published
+CPU table-bypass counterexample reproduces without a GPU. No native wrong-
+mapping run or product miscompute is inferred. Serve/test/audit own a stronger
+semantic control and its rerun; this ordinary correctness gap does not resume
+deferred C3 or change the performance target. Earlier positive fixture records
+remain historical evidence within this corrected scope.
+
 ## 1. What the new evidence settles
 
 | Area | Current evidence | Consequence for the design |
@@ -124,7 +136,7 @@ questions are not erased by a delegated decision or a narrower milestone.
 
 | Draft issue | Current evidence | Evidence that settles it / acceptable result |
 | --- | --- | --- |
-| Backend feasibility | L1 custom SM120 Qwen and ordinary tensor-core/attention/paged-addressing/concurrent-queue fixtures work within their separate scopes. Mature model-backend integration, GB10 and backward/optimizer execution remain unqualified. | Target/backend/model/precision pins and real same-core serving plus training numerics. A negative port result is recorded as such; it does not convert an inference-only demo into the requested mature backend ([Q14], [Q21]). |
+| Backend feasibility | L1 custom SM120 Qwen and ordinary tensor-core/attention/concurrent-queue fixtures work within separate scopes. The paged fixture has output consistency but A18 limits independent page-selection qualification. Mature model-backend integration, GB10 and backward/optimizer execution remain unqualified. | Target/backend/model/precision pins and real same-core serving plus training numerics. A negative port result is recorded as such; it does not convert an inference-only demo into the requested mature backend ([Q14], [Q21]). |
 | Replay completeness and compatibility | L1 bounded symbolic replay works; L2 closes named launch-capture gaps and runs checked native variants, while retaining RM bootstrap/compute services. | Declare supported compatibility envelopes and test fresh bindings/error/lifetime paths. For L2, qualify actual independent replay and matched retained/replaced RM accounting. Keep executable sections, full ELF, firmware and selected inputs separate; small diagnostic removal is not protocol replacement ([Q26], [Q32]–[Q34]). |
 | Kexec safety | Receive-only RAM and bounded K1 first-token reconstruction pass; held-context K1/K2 fail at WPR2 bootstrap. The later PAT experiment repairs the cold control; no recovery advantage follows. | Test full retained request/job state and matched recovery controls. For K2, serialize/adopt the actual RM/GSP/mapping/DMA/IRQ state under an explicit ABI; old-handle control was never reached in the failed test. Keep the literal failure stage and avoid claiming generic adoption impossible ([Q24]–[Q26], [Q35]). |
 | Isolation and fault containment — deferred by [Q41] | Private CPU arenas and sequential GPU state do not establish adversarial tenant separation. The current contract is one trusted tenant. | Future C3: threat model/compiler contract plus wrong-generation, failed-prefill, delayed-DMA, cancel/reuse and recovery tests with paired overhead. No current isolation gate. Correct cancellation/DMA lifetime remains necessary for one tenant; completion/free success alone is not a cancel-race proof. |

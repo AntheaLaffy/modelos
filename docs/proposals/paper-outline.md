@@ -247,7 +247,9 @@ timing boundary, not as a competitive GPU baseline.
 
 The [D1 operation-coverage review](decisions-review.md#standard-cuda-operations-fixture-coverage-model-integration-pending)
 can fill F6's functional coverage entries for tensor cores, tiled online
-attention, paged addressing and concurrent queues. Keep library/model
+attention and concurrent queues. Paged-fixture output consistency and source
+table use are recorded, while [A18](decisions-review.md#page-selection-oracle-narrow-the-admitted-claim)
+leaves independent page-selection qualification pending. Keep library/model
 integration, service throughput, the failed initial captured chain and native
 device-graph loading as separate evidence rows. No fixture supplies F3/F4's
 missing strongest-baseline or same-core service result.
@@ -287,6 +289,15 @@ figure can substitute these results for F3/F4's strongest-baseline/same-core
 service comparison.
 
 ## Threats to validity and rejection criteria
+
+- **Oracle sensitivity:** a reference comparison must distinguish the claimed
+  mechanism from the specified wrong behavior. A18's full-set attention fixture
+  is invariant to joint K/V permutation, so both existing page permutations
+  can agree with a host-model table bypass. This is a qualification gap, not
+  an observed native GPU miscompute. Retain independent logical-state outputs
+  and a semantically discriminating rejected wrong-mapping control before
+  claiming page-selection qualification. The [review](decisions-review.md#page-selection-oracle-narrow-the-admitted-claim)
+  supplies exact source, counterexample and closure boundaries.
 
 - **Attribution:** a different backend, dtype/math, sampling path, transport,
   batch/capacity or algorithm can dominate the result. Keep both strongest-system

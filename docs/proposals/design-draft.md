@@ -50,8 +50,10 @@ host-created CUDA Graph replayed through RM, device-side graph launch, and
 persistent plus graph. Required standard operations include attention, fused
 GEMMs, tensor cores, paged KV and multiple streams. The
 [ordinary-CUDA fixtures](../gpu-serve/l1.md#ordinary-performance-kernels-quote-45-step-3)
-now demonstrate tensor-core launch/shared-memory ABI, tiled online attention,
-paged addressing and actual concurrent queues on ModelOS. Their bounded tests
+now demonstrate tensor-core launch/shared-memory ABI, tiled online attention
+and actual concurrent queues on ModelOS. The paged fixture executes source-
+visible table accesses, but its permutation-invariant oracle does not yet
+independently qualify page selection (A18). Their bounded tests
 do not qualify a mature optimized model backend, production attention library
 or service-level benefit. Being expressible as cubins and RM calls alone
 does not establish coverage. A [recorded straight-line kernel-node graph](../gpu-serve/l1.md#captured-cuda-graph-kernel-only-execution-passed)
@@ -559,9 +561,13 @@ teardown. A graph prepared on full Linux may be an input to ModelOS replay;
 libcuda still does not execute inside ModelOS. Attention/GEMM/tensor-core,
 paged-KV and multi-stream tests need real outputs, not API enumeration. The
 [D1 fixture review](decisions-review.md#standard-cuda-operations-fixture-coverage-model-integration-pending)
-now records those positive small-workload results and the unpassed captured
-dependency chain. Qualification must extend to the actual model and resource
-lifecycle, with separate library/shape/backend acceptance. Select
+records the positive small-workload results, the initial chain failure and
+its separately accepted published-source follow-up. Qualification must extend to the actual model and resource
+lifecycle, with separate library/shape/backend acceptance. The
+[A18 qualification review](decisions-review.md#page-selection-oracle-narrow-the-admitted-claim)
+requires a page-selection oracle that rejects the declared semantic wrong
+mapping; current permutation/output equality is insufficient. This does not
+assert a native miscompute or add deferred tenant-isolation work. Select
 the candidate by measured end-to-end goodput and costs, including resident
 resources and interference, rather than by kernel-launch count alone ([Q45]).
 
@@ -896,7 +902,7 @@ specific unmet dependency, not abandonment of the goal.
 | M1: Rust core plus mature target GPU backend | **Blocked** on backend port/qualification and Rust core integration. | [Backend audit](../research/feasibility.md#megakernel-backends-and-the-target-gpus), [GPU report](../gpu-serve/README.md#l1-and-l2-recordreplay). A Rust boot hook and C CPU engine are not the Linux same-core/backend service milestone ([Q14], [Q21]). |
 | M2 prerequisite: L1 RM-level mechanism | **Done** for the pinned functional single-CTA workload. | [L1 report](../gpu-serve/l1.md#qwen-acceptance-results-pass), [independent token check](../gpu-serve/l1-qwen-checked.json): kernel-only replay, 320/320 output tokens, 441 persistent steps, release/free and guest teardown. No libcuda or CPU inference fallback ([Q26], [Q32]–[Q34]). |
 | L1 reusable replay follow-up | **Done** within the bounded resource-table/workload format. | [Follow-up report](../gpu-serve/l1.md#follow-up-1-reusable-resource-replay-and-two-guest-configurations), [matrix manifest](../gpu-serve/l1-replay-matrix.json): the same binary/resource trace matches 320/320 tokens in each guest configuration with changed memory placement. This expands binding evidence, not generic CUDA/graph coverage. |
-| M2: complete GPU service and launch selection | **Partial functional acceptance; performance selection in progress.** | [GPU/TCP acceptance](../gpu-serve/l1.md#tcp-acceptance-and-remaining-work) passes token/concurrency/cancel/reuse and its own static audit; [recorded graph](../gpu-serve/l1.md#captured-cuda-graph-kernel-only-execution-passed) passes the bounded model workload. These are separate images. Ordinary tensor-core/attention/paged-addressing/concurrent-queue fixtures also pass. Efficient parallel/mature-model-backend integration and matched service-level persistent/graph/device-graph/hybrid performance remain open under [Q45]. |
+| M2: complete GPU service and launch selection | **Partial functional acceptance; performance selection in progress.** | [GPU/TCP acceptance](../gpu-serve/l1.md#tcp-acceptance-and-remaining-work) passes token/concurrency/cancel/reuse and its own static audit; [recorded graph](../gpu-serve/l1.md#captured-cuda-graph-kernel-only-execution-passed) passes the bounded model workload. These are separate images. Ordinary tensor-core/attention/concurrent-queue fixtures pass; paged output consistency passes but independent page-selection qualification remains limited by A18. Efficient parallel/mature-model-backend integration and matched service-level persistent/graph/device-graph/hybrid performance remain open under [Q45]. |
 | L2: measured RM replacement | **CPU compute-object replacement demonstrated; independent RM-free bootstrap open.** | [Context replacement](../gpu-serve/l2.md#continuation-replacing-the-cpu-compute-object) passes checked cubin/root-free after restoring FECS preparation. One CPU resource/class is removed at runtime; GSP compute allocation and RM bootstrap/mapping/transport remain. The helper adds linked code; this is not replacement of most RM ([Q32]–[Q34]). |
 | Direct-RM hardware fixture | **In progress**: implementation, fixture parsing, no-GPU boot and public forks published; hardware acceptance pending. | [Trim handoff](../kernel-trim/README.md#runnable-direct-rm-test-and-serve-lane-handoff). The 1025-write ring-wrap test is expected, not observed; L1's separate 441-step result cannot pass it by substitution ([Q26], [Q30]). |
 | M3 prerequisite: KHO RAM continuity into a trimmed receiver | **Done** for stock control and ordinary-Linux-to-trimmed-receiver RAM tests. | [Trim integration](../kernel-trim/README.md#kho-receiver-integration-2026-11-01), [warm JSON](../kernel-trim/kho/warm-result.json), [entry audit](../kernel-trim/kho/receiver-entry.json). All 2097152 bytes checked; no model/GPU involved ([Q35]). |
