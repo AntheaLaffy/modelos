@@ -170,6 +170,18 @@ raw runner says pass; missing final census stays unknown. A separate explicit
 2D watchdog notification passes, without proving the automatic policy or
 recovery. See [owner records](../serve/gpu-l2/results/context-and-catalog.json).
 
+A18 is an ordinary functional qualification gap in the current paged-KV
+fixture, not an observed native wrong result or a resumed C3 requirement.
+The source uses its block table, but full-set attention is invariant to joint
+K/V permutation. Existing permutation/output equality therefore establishes
+execution and consistency, not independently correct page selection. Before
+admitting that feature, the GPU owner must supply an independent logical-state
+reference and a declared wrong-mapping/table-bypass control whose semantically
+changed required output fails the numerical criterion; retain correct and
+wrong-control outputs with exact source/image/layout/input identities.
+Roundoff alone is insufficient. The test lane records this open acceptance
+condition and runs no GPU variant. [Audit and CPU counterexample](audit/2026-11-01-optim-cpu.md#a18--medium-paged-kv-oracle-cannot-distinguish-the-mapping-mechanism).
+
 ## Claim-to-suite map and current status
 
 | Claim in governing design | Suite/evidence that would demonstrate it | Current status |
@@ -278,8 +290,9 @@ The corrected stock device-graph reference passes; native loading rejects
 unresolved `cudaGraphLaunch` relocations before GPU submission. True native
 device-side Graph and a CUDA-Graph/persistent hybrid remain unqualified.
 Later L1 small fixtures pass WMMA BF16 GEMM, one-query tiled online-softmax
-attention, paged-KV permutations and independent ASYNC queues. These qualify
-those functional subsets, not production FlashAttention/GEMM libraries,
+attention, paged-KV permutations and independent ASYNC queues. These record
+those functional subsets, with independent page-selection qualification still
+limited by A18; they do not qualify production FlashAttention/GEMM libraries,
 whole-model optimized throughput or the full performance matrix. Required mechanisms/features cannot be silently
 omitted as unsupported. This stub does not implement or execute
 them. Keep useful work, math and resource contracts equal and attribute CPU

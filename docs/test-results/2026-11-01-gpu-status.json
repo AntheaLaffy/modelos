@@ -168,7 +168,7 @@
       "status": "lane_reported_pass",
       "source": "docs/gpu-serve/l1-optim-result.json",
       "reference": "docs/gpu-serve/l1-optim-reference-result.json",
-      "scope": "WMMA 16x16x16, one-query tiled online-softmax attention, paged-KV permutations and two independent asynchronous queues; small functional fixtures, not production FlashAttention/GEMM/model throughput or adversarial isolation"
+      "scope": "WMMA 16x16x16, one-query tiled online-softmax attention and two independent asynchronous queues have scoped functional evidence. Paged outputs agree under two permutations, but A18 leaves independent page selection unqualified; not production libraries/model throughput or adversarial isolation."
     },
     "l1_optim_initial_chain": {
       "status": "lane_reported_initial_timeout_retained",
@@ -324,6 +324,16 @@
       "reference_engine_output_tokens_per_second": 757.306,
       "reference_engine_divided_by_modelos": 94.9006322101157,
       "scope": "Graph beats cooperative persistent on this decoder in one graph-then-persistent acceptance pass. Strict FP32-order GEMV and serial prefill differ from BF16/tensor-core normal serving; no same-backend OS effect or repeated SLO qualification. Optimized decoder is not yet the TCP/cancel consumer."
+    },
+    "l1_paged_oracle_A18": {
+      "status": "qualification_gap_open",
+      "owner": "L1/serve, with test/audit reviewing acceptance",
+      "source": "docs/audit/evidence/2026-11-01-optim-cpu.json",
+      "report": "docs/audit/2026-11-01-optim-cpu.md",
+      "source_sha256": "d655e44f5aa243ef94016eefdca5c44669a400512b4cfb270f2cc2db430c0d8d",
+      "scope": "Source-visible table use and positive native outputs remain real. Joint K/V permutation preserves full-set attention, so existing equality does not independently qualify page selection. Published CPU table-bypass reconstruction equals the logical reference; no native wrong-mapping variant or product miscompute is inferred.",
+      "closure": "GPU owner records a semantic wrong-mapping control rejected against an independent logical-state reference, correct-path numerics and exact source/image/layout/input/output identities; no C3 gate added",
+      "test_lane_gpu_execution": false
     }
   },
   "l1_wrapper_followup": {

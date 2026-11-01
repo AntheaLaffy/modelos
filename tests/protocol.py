@@ -46,7 +46,7 @@ if suite == 'performance':
             status='not_run',
             qualification='Each mechanism must execute in ModelOS and pass independent numerical checks before performance sampling; unimplemented is pending, not a silently dropped requirement',
             required_features=['flash-attention-style kernels', 'fused GEMMs', 'tensor cores', 'paged KV', 'multi-stream'],
-            feature_evidence='For each feature preserve cubin/compiler/source/config hashes, fresh RM replay and GPU-written completion, reference outputs, queue/memory reclamation and trace coverage',
+            feature_evidence='For each feature preserve cubin/compiler/source/config hashes, fresh RM replay and GPU-written completion, reference outputs, queue/memory reclamation and trace coverage. Paged-KV selection additionally needs an independent logical-state oracle and an explicit wrong-mapping/table-bypass control that changes the required output and fails numerically; permutation-invariant output equality is insufficient (A18)',
             comparison='Hold model, math, useful work and resource contract fixed across paired mechanisms; attribute CPU enqueue, GPU execution and synchronization separately',
             overlap='Separate launch-mechanism experiment; primary-matrix cells may be shared only with identical frozen manifests. Do not sum as unique executed runs'),
         metrics=dict(
