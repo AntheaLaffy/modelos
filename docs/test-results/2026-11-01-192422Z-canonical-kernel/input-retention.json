@@ -1,0 +1,15 @@
+{
+  "recorded_utc": "2026-11-01T23:56:22.053197+00:00",
+  "removed": [
+    {
+      "path": "/workspaces/build/tests/2026-11-01-192422Z-canonical-kernel/workspaces/src/linux",
+      "reason": "Completed passing CPU-kernel component; reconstructible source only, all compiled outputs and raw evidence retained"
+    },
+    {
+      "path": "/workspaces/build/tests/2026-11-01-192422Z-canonical-kernel/workspaces/src/linux-series",
+      "reason": "Completed passing CPU-kernel component; reconstructible source only, all compiled outputs and raw evidence retained"
+    }
+  ],
+  "retained": "All component JSON/logs, patch/source-tree hashes, compiled images and configs",
+  "original_shared_inputs": "untouched"
+}

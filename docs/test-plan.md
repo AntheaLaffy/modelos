@@ -182,6 +182,15 @@ wrong-control outputs with exact source/image/layout/input identities.
 Roundoff alone is insufficient. The test lane records this open acceptance
 condition and runs no GPU variant. [Audit and CPU counterexample](audit/2026-11-01-optim-cpu.md#a18--medium-paged-kv-oracle-cannot-distinguish-the-mapping-mechanism).
 
+The later L2 doorbell and FECS variants are two independent owner-reported
+passes, not a combined acceptance: direct BAR0 mapping removes the C661 CPU
+resource (102 CPU creations), while explicit FECS backing/mapping skips CPU
+log preparation in another guest (103). Each still has 64 GSP allocations and
+201/217 messages, retaining RM memory/VA/context/transport/firmware bootstrap.
+They do not meet standalone `gpu-l2` acceptance. Stable control-packet bytes,
+smaller code and fewer CPU objects are not the fraction of RM replaced or a
+C1 performance result. [Owner capsule](../serve/gpu-l2/results/doorbell-and-fecs.json).
+
 ## Claim-to-suite map and current status
 
 | Claim in governing design | Suite/evidence that would demonstrate it | Current status |

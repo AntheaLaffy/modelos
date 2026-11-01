@@ -334,6 +334,45 @@
       "scope": "Source-visible table use and positive native outputs remain real. Joint K/V permutation preserves full-set attention, so existing equality does not independently qualify page selection. Published CPU table-bypass reconstruction equals the logical reference; no native wrong-mapping variant or product miscompute is inferred.",
       "closure": "GPU owner records a semantic wrong-mapping control rejected against an independent logical-state reference, correct-path numerics and exact source/image/layout/input/output identities; no C3 gate added",
       "test_lane_gpu_execution": false
+    },
+    "l2_direct_doorbell_and_FECS": {
+      "status": "two_independent_lane_reported_passes_RM_retained",
+      "source": "serve/gpu-l2/results/doorbell-and-fecs.json",
+      "source_sha256": "54b2ca74002ce54c50a13531a658d4be9c61461d1b2a5f749e1aacef7543a621",
+      "variants": {
+        "direct-bar0": {
+          "kernel_commit": "ef14f305a8edabbd1757eb576d9bda681db891e7",
+          "driver_commit": "90b22e42650e33cce27ae16149bfd4b7870848ef",
+          "cpu_created": 102,
+          "cpu_classes": 22,
+          "gpu_alloc_ok": 64,
+          "gpu_alloc_failed": 0,
+          "counts": {
+            "sends": 201,
+            "replies": 217,
+            "reads": 1239120,
+            "writes": 19482,
+            "overflow": 0
+          }
+        },
+        "no-log-map": {
+          "kernel_commit": "f6c0a9435b0f20b953bb181cbccb4845d9a955d1",
+          "driver_commit": "a7e008ad7360e094c8f1cfee70790882f1f678e4",
+          "cpu_created": 103,
+          "cpu_classes": 23,
+          "gpu_alloc_ok": 64,
+          "gpu_alloc_failed": 0,
+          "counts": {
+            "sends": 201,
+            "replies": 217,
+            "reads": 1228184,
+            "writes": 19481,
+            "overflow": 0
+          }
+        }
+      },
+      "readback": "Both capsules have checked cubin admission, explicit 2D watchdog completion, root-free witness, zero overflow and healthy post-exit identities; no GPU access by test lane",
+      "scope": "Direct BAR0 doorbell removes C661 CPU ownership in one run; explicit FECS backing/mapping skips CPU log preparation in a separate run. They are not a combined result. RM memory/VA/context/transport/firmware bootstrap remain; 64 GSP allocations and 201/217 messages do not satisfy standalone RM-free acceptance."
     }
   },
   "l1_wrapper_followup": {

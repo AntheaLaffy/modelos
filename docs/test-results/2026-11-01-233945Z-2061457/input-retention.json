@@ -1,0 +1,23 @@
+{
+  "recorded_utc": "2026-11-01T23:55:45.678226+00:00",
+  "removed": [
+    {
+      "path": "/workspaces/build/tests/2026-11-01-233945Z-2061457/workspaces/src/linux",
+      "reason": "Completed test-owned reproducible input; all raw evidence and compiled outputs retained"
+    },
+    {
+      "path": "/workspaces/build/tests/2026-11-01-233945Z-2061457/workspaces/src/linux-series",
+      "reason": "Completed test-owned reproducible input; all raw evidence and compiled outputs retained"
+    },
+    {
+      "path": "/workspaces/build/tests/2026-11-01-233945Z-2061457/workspaces/src/linux-serve",
+      "reason": "Completed test-owned reproducible input; all raw evidence and compiled outputs retained"
+    },
+    {
+      "path": "/workspaces/build/tests/2026-11-01-233945Z-2061457/workspaces/models/qwen3-0.6b",
+      "reason": "Completed test-owned reproducible input; all raw evidence and compiled outputs retained"
+    }
+  ],
+  "retained": "All per-run results, logs, source/checkpoint/flat/image hashes and compiled images",
+  "original_shared_inputs": "untouched"
+}
