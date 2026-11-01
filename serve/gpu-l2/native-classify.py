@@ -14,9 +14,14 @@ for p,packet in enumerate(runs[0]['packets']):
   for field in ('gpu_physical','gpu_virtual'):
    values=[r['packets'][p]['entries'][i][field] for r in runs]
    if len(set(values))>1:changed.append(dict(packet=p,buffer_id=e['id'],field=field,values=values))
+changed_handles=[]
+for p,packet in enumerate(runs[0]['packets']):
+ for field in ('client','channel'):
+  values=[r['packets'][p][field] for r in runs]
+  if len(set(values))>1:changed_handles.append(dict(packet=p,field=field,values=values))
 result=dict(runs=[dict(run=r['run'],log_sha256=r['log_sha256']) for r in runs],
  template_sha256=hashlib.sha256(json.dumps(base,sort_keys=True,separators=(',',':')).encode()).hexdigest(),
- context_packets=len(base),entry_counts=[len(p['entries']) for p in base],candidate_static=base,changed_addresses=changed,
+ context_packets=len(base),entry_counts=[len(p['entries']) for p in base],candidate_static=base,changed_addresses=changed,changed_handles=changed_handles,
  classification=dict(template='engine, entry order, buffer roles, lengths, physical attributes, init/nonmapped flags for this GPU/firmware/workload',
  runtime='fresh PA/VA, client/subdevice/channel IDs, RPC sequence and replies; always reconstruct even when equal in these boots',
  bookkeeping='CPU ResourceServer graphics children are absent; channel/context ownership, mappings and shared teardown remain',

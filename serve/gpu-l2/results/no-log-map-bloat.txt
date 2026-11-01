@@ -1,0 +1,12 @@
+add/remove: 2/5 grow/shrink: 0/2 up/down: 1942/-3226 (-1284)
+Function                                     old     new   delta
+l2_prepare_context_locked.isra                 -    1932   +1932
+l2_prepare_context_locked.isra.cold            -      10     +10
+l2_prepare_compute_context                   135     133      -2
+l2_prepare_context_locked.cold                10       -     -10
+kgraphicsAllocKgraphicsBuffers_KERNEL.cold      20       -     -20
+__FUNCTION__                               63439   63410     -29
+fecsBufferIsMapped                            64       -     -64
+kgraphicsAllocKgraphicsBuffers_KERNEL       1186       -   -1186
+l2_prepare_context_locked                   1915       -   -1915
+Total: Before=16075997, After=16074713, chg -0.01%

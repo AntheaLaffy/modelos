@@ -35,7 +35,9 @@ case ${1:-nonames} in
  no-gr-catalog) pin=762741a31315d3f4ccf12d9f91488b2346c88365; driver_branch=modelos/l2-catalog-615.78.08; kernel_pin=f6c0a9435b0f20b953bb181cbccb4845d9a955d1;;
  no-vgpu-gr) pin=3c4b0112d51a465549e4dcb566ce5ec20f311dc2; driver_branch=modelos/l2-catalog-615.78.08; kernel_pin=f6c0a9435b0f20b953bb181cbccb4845d9a955d1;;
  no-gr-rtti) pin=90b22e42650e33cce27ae16149bfd4b7870848ef; driver_branch=modelos/l2-catalog-615.78.08; kernel_pin=f6c0a9435b0f20b953bb181cbccb4845d9a955d1;;
- *) echo 'usage: build-native.sh native0|nohistory|nonames|unprepared|warmcompute|splitcompute|census-nonames|census-split|promotion-native|missing-fecs|fecs-context|no-cec0-class|fecs-map-only|raw-promote|golden-replay|catalog-lookup|no-boot-3d|catalog-min|no-compute-mmio|watch-observe|watch-direct|combined|watch-replay|all-contexts|no-gr-catalog|no-vgpu-gr|no-gr-rtti' >&2; exit 2;;
+ direct-bar0) pin=90b22e42650e33cce27ae16149bfd4b7870848ef; driver_branch=modelos/l2-catalog-615.78.08; kernel_pin=ef14f305a8edabbd1757eb576d9bda681db891e7;;
+ no-log-map) pin=a7e008ad7360e094c8f1cfee70790882f1f678e4; driver_branch=modelos/l2-context-615.78.08; kernel_pin=f6c0a9435b0f20b953bb181cbccb4845d9a955d1;;
+ *) echo 'usage: build-native.sh native0|nohistory|nonames|unprepared|warmcompute|splitcompute|census-nonames|census-split|promotion-native|missing-fecs|fecs-context|no-cec0-class|fecs-map-only|raw-promote|golden-replay|catalog-lookup|no-boot-3d|catalog-min|no-compute-mmio|watch-observe|watch-direct|combined|watch-replay|all-contexts|no-gr-catalog|no-vgpu-gr|no-gr-rtti|direct-bar0|no-log-map' >&2; exit 2;;
 esac
 src=$base/linux; nv=$base/nvidia; out=$base/build
 inputs_pin=5d306454ca2906e3ff6b3b1b084e657180d541ab

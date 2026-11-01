@@ -1,0 +1,5 @@
+add/remove: 1/0 grow/shrink: 0/1 up/down: 242/-171 (71)
+Function                                     old     new   delta
+l2_map_doorbell                                -     242    +242
+modelos_l1_resources                        1529    1358    -171
+Total: Before=16075997, After=16076068, chg +0.00%
