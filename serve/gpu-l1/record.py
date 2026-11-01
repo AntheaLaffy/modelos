@@ -1,0 +1,62 @@
+#!/usr/bin/env python3
+"""Invoke only through record.sh, which holds the shared GPU flock."""
+import hashlib
+import json
+from pathlib import Path
+import subprocess
+import time
+
+BUILD=Path('/workspaces/build/gpu-serve/l1')
+LOG=Path('/workspaces/logs/gpu-serve')
+REPORT=Path('/workspaces/repository/docs/gpu-serve')
+DEVICES=('0000:02:00.0','0000:02:00.1','0000:00:0d.0','0000:00:0d.2')
+RAW=Path('/workspaces/traces/l1')/time.strftime('%Y%m%d-%H%M%S',time.gmtime())
+RAW.mkdir(parents=True,exist_ok=False)
+
+def devices():
+    out={}
+    for name in DEVICES:
+        p=Path('/sys/bus/pci/devices')/name
+        out[name]={'vendor':(p/'vendor').read_text().strip(),'driver':(p/'driver').resolve().name}
+    return out
+
+before=devices()
+assert all(x['driver']=='vfio-pci' for x in before.values()),before
+assert before[DEVICES[0]]['vendor']=='0x10de',before
+assert not (LOG/'GPU_NEEDS_HOST_REBOOT').exists()
+args=['qemu-system-x86_64','-machine','q35,accel=kvm','-cpu','host,host-phys-bits=on',
+      '-global','q35-pcihost.pci-hole64-size=128G','-smp','4','-m','8192',
+      '-nographic','-no-reboot','-monitor','none','-net','none',
+      '-kernel','/boot/vmlinuz-6.12.113+deb13-amd64','-initrd',str(BUILD/'init.cpio.gz'),
+      '-append','console=ttyS0 panic=-1 loglevel=6',
+      '-chardev',f'file,id=l1,path={RAW}/events.bin',
+      '-device','virtio-serial-pci','-device','virtserialport,chardev=l1,name=modelos.l1']
+for name in DEVICES:args+=['-device',f'vfio-pci,host={name}']
+record={'classification':'temporary full-stack L1 recording reference',
+        'before':before,'command':args,'raw_directory':str(RAW),
+        'artifacts':(BUILD/'SHA256SUMS').read_text().splitlines()}
+started=time.monotonic()
+with (RAW/'boot.log').open('w',buffering=1) as log:
+    log.write('L1_REFERENCE_QEMU '+json.dumps(args)+'\n')
+    try:
+        p=subprocess.run(args,stdin=subprocess.DEVNULL,stdout=log,stderr=subprocess.STDOUT,timeout=300)
+        record['qemu_exit']=p.returncode
+    except subprocess.TimeoutExpired:
+        record['qemu_exit']='timeout; this runner terminated its own QEMU'
+record['wall_seconds']=time.monotonic()-started
+time.sleep(3)
+record['after']=devices()
+record['needs_host_reboot']=record['after'][DEVICES[0]]['vendor']=='0xffff'
+if record['needs_host_reboot']:
+    (LOG/'GPU_NEEDS_HOST_REBOOT').write_text('GPU vendor is 0xffff; stop GPU work.\n')
+boot=(RAW/'boot.log').read_text(errors='replace')
+record['persistent_pass']='L1_PERSISTENT_PASS requests=1 words=32 first=7 last=100' in boot and 'L1_REFERENCE_EXIT=0' in boot
+record['reference_pass']=record['persistent_pass'] and record['qemu_exit']==0
+trace=RAW/'events.bin'
+record['trace_bytes']=trace.stat().st_size
+record['trace_sha256']=hashlib.sha256(trace.read_bytes()).hexdigest()
+(RAW/'result.json').write_text(json.dumps(record,indent=2)+'\n')
+(REPORT/'l1-record-result.json').write_text(json.dumps(record,indent=2)+'\n')
+(REPORT/'l1-record-boot.log').write_text(boot)
+print(json.dumps(record,indent=2),flush=True)
+raise SystemExit(0 if record['reference_pass'] else 1)

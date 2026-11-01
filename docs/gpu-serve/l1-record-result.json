@@ -1,0 +1,92 @@
+{
+  "classification": "temporary full-stack L1 recording reference",
+  "before": {
+    "0000:02:00.0": {
+      "vendor": "0x10de",
+      "driver": "vfio-pci"
+    },
+    "0000:02:00.1": {
+      "vendor": "0x10de",
+      "driver": "vfio-pci"
+    },
+    "0000:00:0d.0": {
+      "vendor": "0x8086",
+      "driver": "vfio-pci"
+    },
+    "0000:00:0d.2": {
+      "vendor": "0x8086",
+      "driver": "vfio-pci"
+    }
+  },
+  "command": [
+    "qemu-system-x86_64",
+    "-machine",
+    "q35,accel=kvm",
+    "-cpu",
+    "host,host-phys-bits=on",
+    "-global",
+    "q35-pcihost.pci-hole64-size=128G",
+    "-smp",
+    "4",
+    "-m",
+    "8192",
+    "-nographic",
+    "-no-reboot",
+    "-monitor",
+    "none",
+    "-net",
+    "none",
+    "-kernel",
+    "/boot/vmlinuz-6.12.113+deb13-amd64",
+    "-initrd",
+    "/workspaces/build/gpu-serve/l1/init.cpio.gz",
+    "-append",
+    "console=ttyS0 panic=-1 loglevel=6",
+    "-chardev",
+    "file,id=l1,path=/workspaces/traces/l1/20261101-001103/events.bin",
+    "-device",
+    "virtio-serial-pci",
+    "-device",
+    "virtserialport,chardev=l1,name=modelos.l1",
+    "-device",
+    "vfio-pci,host=0000:02:00.0",
+    "-device",
+    "vfio-pci,host=0000:02:00.1",
+    "-device",
+    "vfio-pci,host=0000:00:0d.0",
+    "-device",
+    "vfio-pci,host=0000:00:0d.2"
+  ],
+  "raw_directory": "/workspaces/traces/l1/20261101-001103",
+  "artifacts": [
+    "029055ed6b0d0f5497bb05e5901c3003aa67238ff89ce98f1dd5f1e316cdc69e  /workspaces/build/gpu-serve/l1/recorder.so",
+    "4d2638e32f1ba2fc77c133594585aa4945b474a4c7e72c7438815362f3ded2b7  /workspaces/build/gpu-serve/l1/persistent-reference",
+    "8972ab55092914b25b0f7f8317bcf88ef598e76a7765d3236c863221824fb447  /workspaces/build/gpu-serve/l1/persistent.cubin",
+    "aca35ff7bbda259cc256290793c911b291bbb99cf211bbfae2a76602882d82bb  /workspaces/build/gpu-serve/l1/init.cpio.gz"
+  ],
+  "qemu_exit": 0,
+  "wall_seconds": 7.779221608998341,
+  "after": {
+    "0000:02:00.0": {
+      "vendor": "0x10de",
+      "driver": "vfio-pci"
+    },
+    "0000:02:00.1": {
+      "vendor": "0x10de",
+      "driver": "vfio-pci"
+    },
+    "0000:00:0d.0": {
+      "vendor": "0x8086",
+      "driver": "vfio-pci"
+    },
+    "0000:00:0d.2": {
+      "vendor": "0x8086",
+      "driver": "vfio-pci"
+    }
+  },
+  "needs_host_reboot": false,
+  "persistent_pass": true,
+  "reference_pass": true,
+  "trace_bytes": 309142070,
+  "trace_sha256": "0c33fc445e39233d76cc3759c509ecb3acda693985c4394207b4114bbbb65ef4"
+}
