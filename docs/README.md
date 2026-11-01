@@ -103,6 +103,16 @@ and future moves. Proposed paths are not completed results.
 
 - [ModelOS L1 RM resource trace, version 1](../serve/gpu-l1/trace-format.md) — Versioned symbolic RM replay contract, inputs, relocation rules and validation boundaries.
 
+- [CPU evidence: 2026-11-01-184337Z-773664](test-results/2026-11-01-184337Z-773664/evidence/README.md) — Latest completed CPU rerun artifact sizes, SHA256 and content commits; static FAIL remains explicit.
+
+- [Owning-lane handoff](test-results/2026-11-01-184337Z-773664/owner-handoff.md) — Latest run static failure and literal owning-lane diagnostics.
+
+- [CPU test run 2026-11-01-184337Z-773664](test-results/2026-11-01-184337Z-773664/summary.md) — Completed CPU run report, pinned source and literal suite verdicts.
+
+- [CPU test run 2026-11-01-184337Z-773664](test-results/2026-11-01-all.md) — Completed CPU run report, pinned source and literal suite verdicts.
+
+- [CPU test summary — 2026-11-01](test-results/2026-11-01-summary.md) — Consolidated latest CPU unit/kernel/runtime PASS, overall static FAIL and unqualified GPU/performance claims.
+
 Only Claude edits the governing operator record and design. Documents in
 `docs/proposals/` are proposals; lane reports and manifests establish observed
 results. New evidence indexes describe retained blobs without moving them.
