@@ -176,3 +176,39 @@ ModelOS 启用 KHO 后最终链接失败；去掉 debugfs 后仍缺少 migration
 等已裁除实现。因此 GPU K1、K2 和首 token 计时尚未进行，不能把构建阻塞
 宣称为 GSP 接管失败。报告已给出精确符号清单和 trim lane 所需的接收端依赖
 拆分建议；本 lane 没有修改其他 lane 的文件或两个公开 fork，也没有占用 GPU。
+
+## 2026-11-01: receiver link and stock-to-ModelOS RAM acceptance
+
+The private tree now links and boots with the trim lane's receiver-only draft,
+`CONFIG_KEXEC_HANDOVER_RECEIVER=y`. This retains original incoming KHO restore
+functions and omits outgoing serialization/file loading/CMA. It does not
+restore process VM, reverse mapping or LRU. An attempted full MM dependency
+closure was abandoned because it pulled unrelated page-cache/VFS roots.
+
+Actual options: KEXEC_HANDOVER=y, KEXEC_HANDOVER_RECEIVER=y; KEXEC=n,
+KEXEC_FILE=n, CRASH_DUMP=n, CRASH_HOTPLUG=n, KEXEC_HANDOVER_DEBUG=n,
+KEXEC_HANDOVER_DEBUGFS=n, DEBUG_FS=n, CMA=n, MIGRATION=n, MEMORY_ISOLATION=n.
+The baseline already enables RELOCATABLE. The exact resolved delta is retained
+with the [result](../../serve/gpu-kexec/results/receiver-20261101/result.json)
+and [console excerpt](../../serve/gpu-kexec/results/receiver-20261101/boot-excerpt.log).
+
+Stock 6.18.57 kexecs into the kernel-only receiver: `kho_boot=1`, physical
+0x17ba00000, 2 MiB checked byte for byte, FNV32 6f9c9dc5; then CPL 0 and
+PID-1 mm=none with four workers. The receiver's early serial console needs
+`earlyprintk=serial,ttyS0,115200 keep_bootcon`; a missing console was not
+accepted as a failed boot. The test's own QEMU was stopped after 20 seconds
+because the kernel-only target intentionally idles. No GPU was attached.
+
+Size on identical compiler/base configuration: bzImage 721,920 -> 726,016
+bytes (+4,096); ELF text 3,277,592 -> 3,281,411 (+3,819), data 1,370,444 ->
+1,371,528 (+1,084), BSS unchanged. Cost includes a small RAM check initcall.
+These are CPU profile costs, not a GPU driver/image comparison.
+
+The exact options and cost were delivered to the trim Workspace at
+`/workspaces/logs/kexec-trim-handoff-20261101.md`; delivery was checked by
+reading the file back. Hot agent-message transport is unavailable, so
+consumption by the running trim session is unverified. Source provenance is
+the trim-owned draft; its complete applied diff remains at
+`/workspaces/kexec/receiver-complete.patch` until canonical fork publication.
+The prior build-failure table above is historical and is superseded for RAM
+receiver linkage. GPU K1/K2 and first-token measurements remain pending.

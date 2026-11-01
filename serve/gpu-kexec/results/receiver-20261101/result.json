@@ -1,0 +1,28 @@
+{
+  "baseline": {
+    "bzImage_bytes": 721920,
+    "text": 3277592,
+    "data": 1370444,
+    "bss": 933888,
+    "config_sha256": "a8c254a3554785d1b759a9cffb861c6cdc73d954e054692a9e9296e4494de869"
+  },
+  "receiver": {
+    "bzImage_bytes": 726016,
+    "text": 3281411,
+    "data": 1371528,
+    "bss": 933888,
+    "config_sha256": "1a811987d50db97cb4cdeb69ddb389f1e60b3c288d1aaed241c55e36a1b1204f"
+  },
+  "source": "f929f7155e173f59f50f889d69af499f7f4f8683",
+  "receiver_draft_sha256": "25f248033f7d02e627316085254c89033f0eaa235e2a07d4afe0bc39b261c76c",
+  "patch_provenance": "Trim lane unpublished receiver-only draft copied read-only; no public fork changed by kexec lane",
+  "ram_pass": true,
+  "cost_includes": "receiver plus small built-in RAM validation entry",
+  "global_gpu_lock_taken": false,
+  "delta": {
+    "bzImage_bytes": 4096,
+    "text": 3819,
+    "data": 1084,
+    "bss": 0
+  }
+}
