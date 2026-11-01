@@ -13,7 +13,7 @@ decision D5. [Review notes](review-notes.md) map every open question to evidence
 settlement criteria and Claude's recorded decisions under [Q40].
 
 Evidence snapshot: ModelOS main
-[`6405147`](https://github.com/yunwei37/modelos/tree/6405147e608f18d91e4472bc66abb5d0a8e7ff11),
+[`70ca1a1`](https://github.com/yunwei37/modelos/tree/70ca1a12bd65b9273b4018932f51c56b6de18737),
 read on 2026-11-01. Implementation reports remain authoritative for their
 specific revisions, configurations and test boundaries. **Done** below means
 the named milestone has evidence, not that ModelOS is production-ready.
@@ -60,7 +60,9 @@ These implement the experiments requested in [Q32]–[Q35]. L1 has demonstrated
 workload-specific RM-level bring-up replay and persistent Qwen3-0.6B execution:
 320/320 reference tokens match over 441 GPU steps, with no libcuda. Its
 single-CTA functional implementation is not a mature production backend.
-L2 replay, ModelOS KHO reception and GPU adoption remain open. After entry into
+L2 replay and GPU adoption remain open. A receive-only ModelOS KHO path now
+links, boots and validates RAM continuity from ordinary Linux; this is not
+retained model or GPU execution acceptance. After entry into
 the intended ModelOS kernel, no guest user program runs ([Q25], [Q26]). Linux
 userspace used by the builder, recorder, external gateway or K preparation
 stage is outside that boundary. The latest CPU serving image executes without
@@ -98,7 +100,7 @@ reports functional passes and an overall serving-image static failure.
 | L1 mechanism regression | **Target:** 320/320 tokens over the pinned five-prompt workload, 441 complete GPU steps on one persistent launch; release acknowledged, RM free successful, normal guest exit and healthy post-exit device. | Observed in [L1](../gpu-serve/l1.md#qwen-acceptance-results-pass) and [token JSON](../gpu-serve/l1-qwen-checked.json); single CTA, sequential prompts, not a throughput promise. |
 | Direct RM ring wrap | **Target:** 1025 checked GPU writes/completions across the fixture's 1024-entry ring, one wrap, checked drain/cleanup, no libcuda. | [Trim fixture](../kernel-trim/README.md#runnable-direct-rm-test-and-serve-lane-handoff). Published contract; hardware run is still pending. Do not label 1025 as an observed pass. |
 | CPU functional-rate anchors | **Target:** measure/report the matched single-stream and four-stream rates using the existing protocol; investigate changes against reported 5.525 and 13.889 tokens/s anchors, retaining every fresh value. | [CPU report](../minimal-serve/README.md#kernel-specialization-and-evidence-s5). Fresh rerun rates differ; these are diagnostic anchors, not guaranteed floors or GPU SLOs. |
-| KHO byte continuity | **Target:** validate the existing 2097152-byte pattern and actual warm KHO boot before using retained state. | Stock-to-stock [RAM result](../../serve/gpu-kexec/results/ram-result.json) passes. ModelOS receiver does not link; no weights/KV/GPU continuity inferred. |
+| KHO byte continuity | **Target:** reproduce 2097152-byte continuity, actual warm KHO boot and the receiver's no-user-entry audit before using retained state. | Stock-to-stock and ordinary-Linux-to-trimmed-receiver RAM tests pass. [Trim receiver result](../kernel-trim/kho/warm-result.json), [entry audit](../kernel-trim/kho/receiver-entry.json). No weights/KV/GPU continuity inferred. |
 | Reliability/accounting | **Target:** reproduce zero live arenas/descriptors/bytes and admitted equals released at the recorded quiescent CPU checkpoints: 110/110 after the additional requests and 115/115 at the final checkpoint. | [Fresh CPU results](../test-results/2026-10-31-0012-runtime/evidence/integration-results.json). GPU DMA accounting and long-duration qualification remain unmeasured. |
 | Active C1/C2 production numbers | **Target:** obtain the strongest-baseline and same-backend resource comparisons plus actual recovery pause with resumed correctness. This proposal supplies no unsupported numeric gain, pause ceiling or soak duration. C3 isolation/overhead qualification is deferred. | [Q9], [Q16], [Q36], [Q40], [Q41]. Functional counts do not settle these claims. Canonical D5 and Section 0 contain unmeasured policy thresholds; this draft recommends their evidence-based revision by Claude. |
 
@@ -142,6 +144,7 @@ are reported rather than hidden by selecting only successful requests.
 | Request-level isolation: deferred ([Q10], [Q11], superseded for current priority by [Q41]) | Retain the future multi-tenant design; current execution assumes one trusted tenant. Keep resource lifetime and cancellation correctness. | No current C3 release gate or isolation claim. Future resumption needs invariant/adversarial/overhead evidence. |
 | Mature load-time backend; no GPUOS dependency ([Q14], [Q21], [Q26]) | Separate compilation/recording from execution; pin supported architecture, code, resource manifest and driver/firmware compatibility. | Accepted target-model backend and kernel-only execution, not a compiler README alone. |
 | Required experiments and source publication ([Q27]–[Q30], [Q32]–[Q35]) | First GPU work uses the existing g485 KVM/VFIO environment; investigate L1, L2 and K; source changes live in public forks. | Platform record, lane reports, trace/manifest artifacts and public source pins. |
+| Usable open-source artifact and OSDI-quality evidence ([Q42], [Q43]) | Keep source pins, documented entry points, protocol boundaries and implementation/design deviations reviewable. | Reproduction using the documented recipes, claim-to-evidence mapping and owner reports of deviations; publication intent does not establish a claim or acceptance. |
 
 These requirements are the destination. Their presence in a design document
 does not certify the current prototype, hardening settings or operational
@@ -457,8 +460,8 @@ boundary. A GSP response or PCI enumeration alone is not launch acceptance.
 | --- | --- | --- | --- |
 | L1: RM API | Record context/resource creation, mappings, cubin setup and submission memory on the full stack. Replay a workload-specific symbolic resource/submission plan through the built-in RM; retain RM, omit libcuda and user frontends. | Fresh bindings for handles/addresses/work tokens; checked persistent computation, release and free; token comparison for the pinned model. | **Demonstrated mechanism:** [L1](../gpu-serve/l1.md#qwen-acceptance-results-pass), 320/320 tokens, 441 GPU steps on one persistent CTA, no libcuda. Not generic replay, high-performance serving, concurrency or mature-backend acceptance. |
 | L2: GSP RPC/MMIO | Record RM-to-GSP messages, replies, register accesses and the memory/DMA structures they reference. Replay the necessary state machine with matching firmware and a smaller control layer. | Dynamic replies, timers/IRQs, DMA addresses and reset/firmware state reconstructed safely. Any retained RM portion must be accounted for. | [Recorder and classification report](../gpu-serve/l2.md): checked cubin runs on an instrumented full driver and exported traces; capture gaps remain, RM removal is zero, replay not implemented. |
-| K1: Linux preparation, normal kexec shutdown | Prepare compatible image/state under Linux; quiesce devices, preserve selected RAM, enter ModelOS, reinitialize through its own device path. | Validate retained data; reconstruct driver objects, mappings and GPU contents as needed. Record actual shutdown/reset branches and include their cost in recovery time. | [K report](../gpu-serve/kexec.md): stock-to-stock KHO RAM continuity passes; ModelOS receiver fails final link. GPU K1 not run. |
-| K2: Linux preparation, live device-context adoption | Preserve compatible device/firmware context while changing kernels, with explicit old/new ownership transfer. | Retain all DMA-visible memory and translation dependencies; stop old owners; prove new RM/replayer adoption, stale-work exclusion and rollback behavior. | Same receiver-link prerequisite; no GPU adoption experiment or measured attach failure yet. |
+| K1: Linux preparation, normal kexec shutdown | Prepare compatible image/state under Linux; quiesce devices, preserve selected RAM, enter ModelOS, reinitialize through its own device path. | Validate retained data; reconstruct driver objects, mappings and GPU contents as needed. Record actual shutdown/reset branches and include their cost in recovery time. | The historical [K report](../gpu-serve/kexec.md) records the former receiver failure; later [trim integration](../kernel-trim/README.md#kho-receiver-integration-2026-11-01) resolves it and passes RAM handoff to the trimmed receiver. GPU K1 remains untested. |
+| K2: Linux preparation, live device-context adoption | Preserve compatible device/firmware context while changing kernels, with explicit old/new ownership transfer. | Retain all DMA-visible memory and translation dependencies; stop old owners; prove new RM/replayer adoption, stale-work exclusion and rollback behavior. | Receive-only RAM prerequisite now passes; GPU-profile integration and actual device adoption remain untested. No measured attach failure or GPU-context continuity claim. |
 
 For L1/L2, fresh guest boot and compatible reset state are the initial replay
 boundary. K is a separate experiment and must not inherit that fresh-reset
@@ -553,12 +556,23 @@ NVIDIA device adoption; the general source evidence is in
 [feasibility](../research/feasibility.md#kexec-handover-and-live-update-orchestrator).
 The version-specific [K report](../gpu-serve/kexec.md#versions-and-mechanism)
 confirms KHO in Linux 6.18.57, with a different API from newer documentation.
-Its stock-to-stock named-region RAM test passes. The current ModelOS receiver
-does not link when KHO pulls in removed debugfs/VFS and migration/rmap/LRU
-dependencies. A receiver-only integration preserving the kernel-only contract
-is still required; restoring user VM services is not the proposed fix
-([Q24], [Q26], [Q35]). No working ModelOS KHO/LUO or GPU handoff is inferred
-from the stock-kernel result.
+Its stock-to-stock named-region RAM test passes. The later [receive-only trim
+integration](../kernel-trim/README.md#kho-receiver-integration-2026-11-01) resolves
+the former link failure at public Linux commit `ce804470d`: incoming FDT,
+scratch allocation, page restore and named reservation revival remain, while
+outgoing loading/serialization, debugfs and CMA/migration paths stay excluded.
+The ordinary-Linux-to-trimmed-kernel test checks all 2097152 retained bytes,
+then runs kernel-only workers. Its measured receiver has no test probe; the
+warm verification uses a separate test image. This establishes the RAM receiver
+mechanism without restoring user MM/VFS ([Q24], [Q26], [Q35]). GPU-profile
+integration, actual model-state validation, GPU reinitialization/adoption and
+first-token timing remain required. No complete C2, LUO or GPU handoff is inferred
+from the RAM-only result.
+
+The kexec lane's [separate receiver run](../gpu-serve/kexec.md#2026-11-01-receiver-link-and-stock-to-modelos-ram-acceptance)
+also validates RAM handoff on its pinned receiver draft. Its image includes a
+RAM-check initcall and has different source/configuration pins; it is not the
+trim lane's probe-free measured ELF. Both results leave GPU K1/K2 untested.
 
 Controlled runtime reinitialization is not recovery from arbitrary corruption
 of the privileged kernel. After a panic or uncertain device writes, retained
@@ -731,8 +745,8 @@ specific unmet dependency, not abandonment of the goal.
 | M2: complete persistent GPU service | **In progress** beyond the L1 mechanism. | [L1 remaining boundaries](../gpu-serve/l1.md#remaining-boundaries): kernel TCP/domain connection, concurrency/cancel/accounting and parallel execution remain. Mature backend and full image static acceptance are separate dependencies. |
 | L2: measured RM replacement | **Blocked** on complete executable replay inputs and standalone execution. | [L2 report](../gpu-serve/l2.md#remaining-acceptance-and-rm-removal): full-driver traces exist; current measured RM removal is zero. Quantify replaced/retained RM only with a working replayer and matched linked-image accounting ([Q32]–[Q34]). |
 | Direct-RM hardware fixture | **In progress**: implementation, fixture parsing, no-GPU boot and public forks published; hardware acceptance pending. | [Trim handoff](../kernel-trim/README.md#runnable-direct-rm-test-and-serve-lane-handoff). The 1025-write ring-wrap test is expected, not observed; L1's separate 441-step result cannot pass it by substitution ([Q26], [Q30]). |
-| M3 prerequisite: stock-kernel KHO RAM continuity | **Done** for the RAM-only test. | [K results](../gpu-serve/kexec.md#results), [RAM JSON](../../serve/gpu-kexec/results/ram-result.json). Warm KHO boot and byte validation pass; no model/GPU is involved ([Q35]). |
-| M3: ModelOS K1/K2 and C2 | **Blocked** on receiver link dependencies, then state validation and device reinitialization/adoption. | [K report](../gpu-serve/kexec.md#required-trim-lane-integration-before-k1k2), [build result](../../serve/gpu-kexec/results/modelos-build-result.json). GPU K1/K2 are not run; a link failure is not a measured GSP attach failure ([Q35]). |
+| M3 prerequisite: KHO RAM continuity into a trimmed receiver | **Done** for stock control and ordinary-Linux-to-trimmed-receiver RAM tests. | [Trim integration](../kernel-trim/README.md#kho-receiver-integration-2026-11-01), [warm JSON](../kernel-trim/kho/warm-result.json), [entry audit](../kernel-trim/kho/receiver-entry.json). All 2097152 bytes checked; no model/GPU involved ([Q35]). |
+| M3: ModelOS GPU K1/K2 and C2 | **In progress** beyond the now-passing RAM receiver prerequisite; GPU integration, model state and device reinitialization/adoption remain untested. | The [new receiver recipe](../kernel-trim/README.md#recipe-for-the-kexec-lane) supersedes the historical [receiver-link failure](../../serve/gpu-kexec/results/modelos-build-result.json). GPU K1/K2 are not run; RAM success is not GPU adoption ([Q35]). |
 | M3: C3 spatial/temporal protection | **Deferred** by [Q41]; not a current performance milestone dependency. | [CPU domain scope](../minimal-serve/README.md#what-remains-for-the-gpu-path), [incident evidence](../research/motivation-numbers.md#cross-request-kv-exposure-primary-incident-and-advisories). Checked GPU code and asynchronous ownership evidence would be needed to resume the isolation claim. |
 | Unified CPU acceptance | **Run; overall FAIL** on serving-image static deletion, with functional checks passed. | [Published summary](../test-results/2026-10-31-summary.md), [test plan](../test-plan.md): clean kernel C/Rust profiles pass; serving numerics/runtime/accounting pass; common serving ELF audit fails. GPU was not run by the test lane ([Q36]). |
 | M4: real LoRA, mixed workloads, soak and failover | **Blocked** on GPU forward/backward, checkpoint and correct resource/recovery paths; isolation is not a current prerequisite ([Q41]). | Section 11 is a proposed first design; current [CPU report](../minimal-serve/README.md#what-remains-for-the-gpu-path) and [research gaps](../research/README.md#evidence-still-missing) contain no completed training/failover result. The four-Spark goal remains future work ([Q9]). |
@@ -787,7 +801,8 @@ No publication deadline is inferred from it; claims are governed by evidence.
 [Q40] delegates these choices to Claude: read the evidence, decide, record and
 continue. The [canonical decisions](../design.md#15-decisions-taken-2026-11-01)
 are authoritative; this lane records their effect and proposes evidence-based
-updates for Claude's review. Only Claude changes that design ([Q37]).
+updates for Claude's review. Only Claude changes that design, by targeted
+modifications with evidence and reversal conditions ([Q37], [Q44]).
 
 | Original question | Direction and research tension | Recorded decision / evidence still required |
 | --- | --- | --- |
@@ -838,3 +853,6 @@ proposals and externally verified facts are labeled separately above.
 [Q37]: ../user-instruction.md
 [Q40]: ../user-instruction.md
 [Q41]: ../user-instruction.md
+[Q42]: ../user-instruction.md
+[Q43]: ../user-instruction.md
+[Q44]: ../user-instruction.md
