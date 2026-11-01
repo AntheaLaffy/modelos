@@ -132,6 +132,10 @@ def k1():
         execute(['bash', 'serve/gpu-kexec/'+script], script+'.log')
     execute(['python3', 'kernel/audit-entry.py', '/workspaces/kexec/build-gpu/vmlinux'], 'entry-audit.log')
     base = Path('/workspaces/kexec')
+    config = (base/'build-gpu/.config').read_text().splitlines()
+    assert 'CONFIG_MODELOS_KERNEL_ONLY=y' in config
+    for option in ('BLK_DEV_INITRD', 'BINFMT_ELF', 'BINFMT_SCRIPT', 'BINFMT_MISC', 'IA32_EMULATION', 'X86_X32_ABI'):
+        assert all(f'CONFIG_{option}={value}' not in config for value in ('y', 'm')), option
     previous = set(base.glob('k1-*'))
     execute(['python3', 'serve/gpu-kexec/run-gpu.py', 'k1'], 'command.log')
     lane = json.loads((base/'k1-latest.json').read_text())
@@ -152,7 +156,8 @@ def k1():
         assert marker in text, marker
     assert 'L1_QWEN_FINISH status=0x0 release=1 matched=1' in text
     assert f'KEXEC_FIRST_TOKEN token={ref} expected={ref} cpl=0 mm=none' in text
-    for path in (console, fresh/'result.json', base/'payload-files.json', base/'build-gpu/.config'):
+    shutil.copy2(fresh/'result.json', folder/'k1-owner-result.json')
+    for path in (console, base/'payload-files.json', base/'build-gpu/.config'):
         preserve(path)
     report.update(acceptance=lane, console_sha256=sha(console),
                   kexec_to_first_checked_token_seconds=end-begin,

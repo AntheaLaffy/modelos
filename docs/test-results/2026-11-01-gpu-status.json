@@ -21,18 +21,20 @@
       "dependency": "Actual RM-free replay and checked GPU-written result; recording alone cannot pass"
     },
     "gpu-k1": {
-      "entrypoint": "tests/run.sh gpu-k1 -- <owner-command>",
-      "dependency": "Package the lane-reported working normal-release K1 recipe as a reproducible owner command/manifest for a fresh wrapper run; held-context and K2 are separate measured failures"
+      "entrypoint": "tests/run.sh gpu-k1",
+      "dependency": "GPU owner executes the default published build/pack/run recipe in modelos-vfio; wrapper delivered, hardware execution by test lane forbidden",
+      "alternate": "tests/run.sh gpu-k1 -- <manifest-producing-owner-command>"
     }
   },
   "lane_reported_evidence_not_test_lane_reruns": {
     "k1_normal_release": {
       "status": "lane_reported_functional_pass",
-      "source": "serve/gpu-kexec/results/gpu-k1-20261101/k1-result.json",
+      "source": "serve/gpu-kexec/results/named-ram-gpu-20261101/k1-result.json",
       "actual_token": 59039,
-      "first_token_seconds": 30.54816910000227,
+      "first_token_seconds": 30.42822488800448,
       "timing": "host monotonic marker polling, 100ms resolution; cold from QEMU spawn, warm from pre-kexec marker",
-      "scope": "weights/cubin payload checks and checked first token; not prefix/KV continuity or controlled performance"
+      "scope": "Latest published reproducible normal-release K1: same cold/warm target image, retained weight/cubin integrity and checked token; prior hardware state and timing boundaries still differ, not controlled speedup or prefix/KV continuity",
+      "target_image_sha256": "84866807e33d35111b16d0f51b439551f5638838d508c81645d74740cf191737"
     },
     "k1_held_context": {
       "status": "lane_reported_fail",
@@ -43,13 +45,23 @@
     "k2": {
       "status": "lane_reported_fail",
       "owner": "K lane",
-      "source": "serve/gpu-kexec/results/gpu-k2-20261101/result.json",
+      "source": "serve/gpu-kexec/results/named-ram-gpu-20261101/k2-result.json",
       "stage": "GSP bootstrap before context adoption: NV_ERR_INVALID_STATE 0x40; probe fallback 0x26 is not an old-handle Control return"
     },
     "l2": {
       "status": "RM_free_replay_unqualified",
       "source": "docs/gpu-serve/l2.md",
-      "scope": "native diagnostic/history/name-table removal still retains built-in RM; it cannot pass the RM-free gpu-l2 suite"
+      "scope": "Symbolic direct-GSP compute allocation replay passes with retained RM context preparation; unprepared context fails. Zero bootstrap subsystems/classes/compilation products removed; not RM-free replay."
+    },
+    "receiver_ram_only": {
+      "source": "serve/gpu-kexec/results/public-receiver-20261101/result.json",
+      "status": "lane_reported_pass",
+      "scope": "Public receiver source 1761a80d; same-config/toolchain CPU bzImage +4096 bytes, RAM-only prerequisite; not GPU/C2 completion"
+    },
+    "l1_four_streams": {
+      "status": "lane_reported_pass",
+      "source": "docs/gpu-serve/l1-qwen-4streams-checked.json",
+      "scope": "320/320 tokens, four overlapping persistent CTAs, per-request canaries/echo and arena reuse; not test-lane wrapper execution, GPU cancellation or adversarial C3"
     }
   }
 }

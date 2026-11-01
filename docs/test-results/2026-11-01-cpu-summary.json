@@ -1,11 +1,11 @@
 {
-  "run": "2026-11-01-195649Z-1104926",
-  "commit": "41ae219bd093a982ff0bacd4314c131a6e828343",
-  "overall": "fail",
+  "run": "2026-11-01-200835Z-1265041",
+  "commit": "0ad58329b9dd494f8431a530c8c807ff431378e5",
+  "overall": "pass",
   "suites": [
     {
       "suite": "unit",
-      "started_utc": "2026-11-01T19:57:08.140569+00:00",
+      "started_utc": "2026-11-01T20:08:51.117031+00:00",
       "checks": {
         "fresh_reference_matches_pin": true,
         "layer_numerics": "numerics.json",
@@ -13,22 +13,22 @@
         "domain_lifecycle": "covered by integration on the real kernel; no standalone host domain unit API"
       },
       "status": "pass",
-      "seconds": 91.64196848869324,
-      "commit": "41ae219bd093a982ff0bacd4314c131a6e828343",
-      "run": "2026-11-01-195649Z-1104926",
-      "evidence": "2026-11-01-195649Z-1104926/evidence"
+      "seconds": 72.42905807495117,
+      "commit": "0ad58329b9dd494f8431a530c8c807ff431378e5",
+      "run": "2026-11-01-200835Z-1265041",
+      "evidence": "2026-11-01-200835Z-1265041/evidence"
     },
     {
       "suite": "kernel",
-      "started_utc": "2026-11-01T19:58:39.782645+00:00",
+      "started_utc": "2026-11-01T20:10:03.546216+00:00",
       "checks": {
         "modelos-trim-cpu": {
           "bzImage_bytes": 644096,
           "bzImage_limit": 708608,
-          "image_sha256": "b60a3e001f587e1b8a01dc7c7328a3230fc1db2472cf35a5be77a34247e45fbf",
+          "image_sha256": "e9abf2c1fff9f1a58d1d5fc644af45435966b60dfffd049d14e7269694c15653",
           "config_sha256": "d80307ffbc3d8a7986f76124cfeab64e1cd390c866c36f73e3003c2ddb84bc04",
           "vmlinux_bytes": 11001864,
-          "vmlinux_sha256": "a1939d21e275ba6469883161ddfbc44cb43937b6c04d796ed07b3f7943e25e7b",
+          "vmlinux_sha256": "09ccd60be9da323d1824787f570aeeacf93d4535eabec614d8b6f57e33e7b4d1",
           "entry_audit_pass": true,
           "entry_audit": {
             "file": "/workspaces/build/modelos-trim-cpu/vmlinux",
@@ -54,10 +54,10 @@
         "modelos-trim-cpu-rust": {
           "bzImage_bytes": 644096,
           "bzImage_limit": 708608,
-          "image_sha256": "54f50a8abe6fed936b8ca4873990b7c8637dfc42de4028cdff7ace1c01efadcc",
+          "image_sha256": "de39b4670ee07b45c406a3b0562a303eb307343109459fbadf222d14c2cb9876",
           "config_sha256": "943d280a8fee0d23295eadb34bde7db4b3b26bac8c53b54409bab5b1cf5335d2",
           "vmlinux_bytes": 11013096,
-          "vmlinux_sha256": "7db812a361b12334834b174a2c8b20b6f778ef6bd94e27d10dbc42d3d2cb8a5a",
+          "vmlinux_sha256": "8be864231271a58ff69e8824350929318dae2690106cb526580d4f1cfbd25fe5",
           "entry_audit_pass": true,
           "entry_audit": {
             "file": "/workspaces/build/modelos-trim-cpu-rust/vmlinux",
@@ -82,37 +82,97 @@
         }
       },
       "status": "pass",
-      "seconds": 245.97843194007874,
-      "commit": "41ae219bd093a982ff0bacd4314c131a6e828343",
-      "run": "2026-11-01-195649Z-1104926",
-      "evidence": "2026-11-01-195649Z-1104926/evidence"
+      "seconds": 204.44575381278992,
+      "commit": "0ad58329b9dd494f8431a530c8c807ff431378e5",
+      "run": "2026-11-01-200835Z-1265041",
+      "evidence": "2026-11-01-200835Z-1265041/evidence"
     },
     {
       "suite": "integration",
-      "started_utc": "2026-11-01T20:02:45.761175+00:00",
-      "status": "fail",
-      "error": "Serving-image static audit failed; see integration-static.json and kernel-image.json",
-      "traceback": "Traceback (most recent call last):\n  File \"/workspaces/repository/tests/run.py\", line 179, in inside\n    result['checks'] = globals()[name]()\n                       ~~~~~~~~~~~~~~~^^\n  File \"/workspaces/repository/tests/run.py\", line 120, in integration\n    return integration_acceptance()\n  File \"/workspaces/repository/tests/run.py\", line 162, in integration_acceptance\n    assert record['static_status'] == 'pass', 'Serving-image static audit failed; see integration-static.json and kernel-image.json'\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nAssertionError: Serving-image static audit failed; see integration-static.json and kernel-image.json\n",
-      "owning_lane": "serve/trim",
-      "triage": "Owner handoff: inspect the raw command and static/runtime evidence; test lane does not change product code.",
-      "seconds": 238.45759344100952,
-      "commit": "41ae219bd093a982ff0bacd4314c131a6e828343",
-      "run": "2026-11-01-195649Z-1104926",
-      "evidence": "2026-11-01-195649Z-1104926/evidence"
+      "started_utc": "2026-11-01T20:13:27.992059+00:00",
+      "checks": {
+        "bzImage_bytes": 1070080,
+        "bzImage_limit": 1510503,
+        "image_sha256": "0d86066ef50402b793655cf6b2b92353ad548ab716c8a3cab6af92faf8d3f86d",
+        "config_sha256": "08c24ae0d8f7ca681415bc716c13d43c7671626400065e0ff3f64ab0931bb232",
+        "vmlinux_bytes": 11272928,
+        "vmlinux_sha256": "233c6aed72e6d13b7aacd4a8e0d6854b07f2422646f38200f3a2bc88a40fd14f",
+        "entry_audit_pass": true,
+        "entry_audit": {
+          "file": "/workspaces/build/serve/kernel/vmlinux",
+          "default_user_gdt": {
+            "4": "0x0",
+            "5": "0x0",
+            "6": "0x0"
+          },
+          "remaining_user_entry_symbols": [],
+          "cpu_syscall_return_instructions": [],
+          "kernel_iret_instructions": 6,
+          "definition": "Static final-ELF check, not a runtime transition counter or hardware proof. Kernel IRET remains for IRQ/NMI return."
+        },
+        "size_pass": true,
+        "static_status": "pass",
+        "acceptance": "integration-results.json"
+      },
+      "status": "pass",
+      "seconds": 206.10565519332886,
+      "commit": "0ad58329b9dd494f8431a530c8c807ff431378e5",
+      "run": "2026-11-01-200835Z-1265041",
+      "evidence": "2026-11-01-200835Z-1265041/evidence"
     }
   ],
   "integration_static": {
-    "static_status": "fail",
-    "error": "Image size/common entry audit failed; see kernel-image.json",
-    "traceback": "Traceback (most recent call last):\n  File \"/workspaces/repository/tests/run.py\", line 127, in integration_acceptance\n    record = image_checks(Path('/workspaces/build/serve/kernel'), 1510503)  # historical + 10%\n  File \"/workspaces/repository/tests/run.py\", line 58, in image_checks\n    assert record['size_pass'] and record['entry_audit_pass'], 'Image size/common entry audit failed; see '+build.name+'-image.json'\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nAssertionError: Image size/common entry audit failed; see kernel-image.json\n"
+    "bzImage_bytes": 1070080,
+    "bzImage_limit": 1510503,
+    "image_sha256": "0d86066ef50402b793655cf6b2b92353ad548ab716c8a3cab6af92faf8d3f86d",
+    "config_sha256": "08c24ae0d8f7ca681415bc716c13d43c7671626400065e0ff3f64ab0931bb232",
+    "vmlinux_bytes": 11272928,
+    "vmlinux_sha256": "233c6aed72e6d13b7aacd4a8e0d6854b07f2422646f38200f3a2bc88a40fd14f",
+    "entry_audit_pass": true,
+    "entry_audit": {
+      "file": "/workspaces/build/serve/kernel/vmlinux",
+      "default_user_gdt": {
+        "4": "0x0",
+        "5": "0x0",
+        "6": "0x0"
+      },
+      "remaining_user_entry_symbols": [],
+      "cpu_syscall_return_instructions": [],
+      "kernel_iret_instructions": 6,
+      "definition": "Static final-ELF check, not a runtime transition counter or hardware proof. Kernel IRET remains for IRQ/NMI return."
+    },
+    "size_pass": true,
+    "static_status": "pass"
   },
   "integration_runtime_pass": true,
   "claims": {
     "C1": "not_demonstrated",
-    "C2": "not_demonstrated",
+    "C2": "partial_lane_reported_weights_cubin_first_token; full_C2_unqualified; not_tested_by_CPU_suites",
     "C3": "deferred_not_demonstrated"
   },
   "gpu": "not run by CPU lane",
-  "performance": "not_run",
-  "isolation": "not_run"
+  "performance": "not_run; 2240 primary cells and separate 3840 launch cells are protocols, not executed benchmarks",
+  "isolation": "not_run",
+  "reviewed_repository_commit": "0ad58329b9dd494f8431a530c8c807ff431378e5",
+  "cpu_product_inputs_changed_since_run": [],
+  "serving_source": {
+    "pin": "ed56973fd7f055a0f448cb04820f7dd013221893",
+    "clean": true,
+    "builder_sha256": "e19e674b152d5a8685ff6632835509458451217716d1a62b7d0e132a68c45083",
+    "recipe": "Committed public kernel-only TCP application on the trim deletion base; historical patch recipe removed"
+  },
+  "canonical_kernel": {
+    "producer_pin": "d2d392a2e8caff8ce42baa29c460f75d9aba5ed4",
+    "patches": 9,
+    "source_tree": "c804a0db94feeb4261eccdf07d8fdd079fc6136d",
+    "expected_tree": "c804a0db94feeb4261eccdf07d8fdd079fc6136d",
+    "status": "pass"
+  },
+  "cleanup": {
+    "qemu_pid": 1339306,
+    "pid_absent": true,
+    "qmp_socket_absent": true,
+    "console_exit_zero": true
+  },
+  "gpu_owner_reports": "2026-11-01-gpu-status.json"
 }

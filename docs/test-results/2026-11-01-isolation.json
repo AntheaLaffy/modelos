@@ -2,7 +2,7 @@
   "suite": "isolation",
   "status": "not_run",
   "pass": null,
-  "commit": "899111d6ab35540025100bbd42caeaac1e9bf109",
+  "commit": "0ad58329b9dd494f8431a530c8c807ff431378e5",
   "reason": "Deferred protocol only; fault-injection hooks are not a current performance prerequisite",
   "design_sha256": "3987a5e4d7f432f5fa0665d7f6b9fd88fc356de487064befa765e2dfa6268ca3",
   "design_source": "docs/design.md sections 0, 2 and 12; quotes 41/45 make performance and measured launch mechanisms primary, with C3 deferred. Sampling choices are test-lane proposals.",

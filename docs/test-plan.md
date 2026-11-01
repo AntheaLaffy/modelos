@@ -46,12 +46,14 @@ to the existing scripts' fixed `/workspaces` paths. Existing `kernel/` and
 snapshot, preserving other lanes' working trees and VMs. The checkpoint
 cache is copied, and the installed Python environment is mounted read-only.
 The original model flat file, compiled kernels and prior inference results
-are not reused. The Linux fork pin comes from `kernel/sources.env`. The
+are not reused. The trim Linux fork pin comes from `kernel/sources.env`; the
+independent serving source pin comes from `serve/sources.env` when present,
+and both are retained in `run.json`. The
 kernel suite checks out pristine v6.18.57, applies the canonical deletion
 series in order, verifies the resulting source tree, then calls the trim
 builder. Pins predating the canonical exporter use the complete fork series.
-The serve builder's current source recipe is recorded separately; during
-its migration, a run is pinned to the committed recipe, never dirty lane work.
+The serve builder's independent committed public-fork recipe is recorded
+separately; a run never substitutes dirty lane work for its recorded pin.
 Source downloads may be cached; compilation and model export/reference
 inference are fresh. A successful run stops its serving VM through QMP.
 
@@ -59,6 +61,10 @@ Builds default to `JOBS=4`, allow 1 through 8, and run sequentially. CPU
 kernel guests use 1 GiB and four vCPUs; the serving guest uses 4 GiB and four
 vCPUs. Tests never start a GPU guest as part of `all`. Retained sandboxes
 are evidence/debug artifacts, not additional Coder Workspaces or services.
+Under PVC pressure, completed test sandboxes may lose reproducible source
+checkouts or duplicate flat weights; exact removals and retained hashes are
+recorded in per-run `source-retention.json` / `artifact-retention.json`.
+Per-run result directories, raw evidence and compiled images remain.
 
 ## Levels and exact acceptance
 
@@ -162,12 +168,14 @@ not a fresh result of these new wrappers. Latest CPU statuses and any migration
 failure are in the dated summary under `docs/test-results/`; historical
 October 31 static failures remain immutable.
 
-The [November 1 consolidated CPU rerun](test-results/2026-11-01-summary.md)
-applied 9 official exported core patches from pin `d2d392a2` and passed Unit and both
-CPU kernel profiles. Fresh serving functional tests passed, but the common
-static audit still found `do_mmap`, `handle_mm_fault`, `start_thread` and
-`user_mode_thread`. The tested committed serving recipe remained historical;
-the serve lane's unpublished rebase is a dependency, not an accepted fix.
+The [November 1 consolidated CPU rerun](test-results/2026-11-01-summary.md),
+`2026-11-01-200835Z-1265041` at project `0ad58329`, is **PASS**.
+It applies 9 official exported core patches from trim pin `d2d392a2` and
+passes Unit plus both CPU kernel profiles. The fresh serving image uses
+public source `ed56973f`; its common static audit reports `[]`,
+and 5x64, concurrency/cancel and 100-request reclamation pass. The prior
+four-symbol static failure is retained in the pre-rebase run. This qualifies
+the tested CPU functional checkpoint, not the Rust/mature-GPU runtime or C1/C2/C3.
 No GPU suite or performance experiment was run by the test lane.
 
 The separate [canonical source-only component run](test-results/2026-11-01-192422Z-canonical-kernel/summary.md)
