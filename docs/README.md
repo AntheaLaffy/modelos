@@ -33,7 +33,7 @@ and future moves. Proposed paths are not completed results.
 
 - [L1: record and replay the RM API](gpu-serve/l1.md) — Kernel-only TCP/Qwen, published fixture chains and 896-token multi-CTA Graph/resident acceptance; measured selection, Linux performance gap and device-graph limits.
 
-- [L2: GSP RPC and MMIO recording](gpu-serve/l2.md) — CPU graphics class removal, named-text pruning, public-pin replay and stock control-stream classification; byte stability is separate from RM removal.
+- [L2: GSP RPC and MMIO recording](gpu-serve/l2.md) — CPU graphics class removal, public-pin replay, independent direct-doorbell/explicit-FECS passes and control-stream classification; RM-free bootstrap remains open.
 
 - [Kernel evidence navigation](kernel-trim/evidence-index.md) — Artifact byte sizes, SHA256, content commits and owner-report provenance.
 

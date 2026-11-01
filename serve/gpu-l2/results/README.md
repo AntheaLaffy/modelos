@@ -1,6 +1,6 @@
 # L2 diagnostic and hybrid replay evidence
 
-Inventory snapshot: `5ebedb3030c0`. **19 files, 1,028,542 bytes**.
+Inventory snapshot: `489648660f3e`. **23 files, 1,074,451 bytes**.
 Bytes and SHA256 describe Git blobs; links are immutable. A content commit
 identifies the last blob change, not necessarily the experiment's source pin.
 The [owner report](../../../docs/gpu-serve/l2.md) and run manifests retain
@@ -41,7 +41,16 @@ The [complete stock control-stream classification](../../../docs/gpu-serve/l2.md
 compares 211 sends/replies across 93 opcodes in each loss-checked tape. The
 99.38% equal request bytes are a byte-stability observation, not the fraction
 of RM removed; runtime handles remain dynamic even when equal. Three unresolved
-SDK names stay numeric. New queued native experiments have no GPU verdict here.
+SDK names stay numeric. The initially queued doorbell/FECS variants now pass
+independently, as described below; their combined variant is still pending.
+
+The [direct-doorbell/explicit-FECS results](../../../docs/gpu-serve/l2.md#continuation-direct-doorbell-and-explicit-fecs-ownership)
+are independent variants. Direct BAR0 mapping removes the C661 CPU allocation
+and follows the current channel token; the changed BAR base/handle is observed
+rather than replayed as a constant. The FECS variant retains real backing/map
+and context teardown while bypassing the log-preparation bundle. Both pass
+cubin, explicit watchdog 2D and root free; neither removes RM bootstrap or
+the 64 GSP allocations. Their combination has no verdict at this snapshot.
 
 | Artifact | Bytes | SHA256 | Content commit | Purpose |
 | --- | ---: | --- | --- | --- |
@@ -64,3 +73,7 @@ SDK names stay numeric. New queued native experiments have no GPU verdict here.
 | [register-offsets.txt](https://github.com/yunwei37/modelos/blob/97a107ec7de2605f3635659d58825b5fa84e73b7/serve/gpu-l2/results/register-offsets.txt) | 195,129 | `b441f940ad89dd4f9ad3da394de4ea7cfec8855f0c4df8a964f20ffaebc939c4` | `97a107e` | Variant-specific source/measurement or literal result; preserve its baseline |
 | [rm-code-inventory.json](https://github.com/yunwei37/modelos/blob/36328b4c64461c31441a2ee6eba07908e8e34ea3/serve/gpu-l2/results/rm-code-inventory.json) | 3,741 | `a644a3f392f03799030e82cbbf812276aa3569fe9cc06d739515f9192c6c8546` | `36328b4` | Variant-specific source/measurement or literal result; preserve its baseline |
 | [control-classification.json](https://github.com/yunwei37/modelos/blob/5ebedb3030c0b61f83958a5b09458a7976253b68/serve/gpu-l2/results/control-classification.json) | 157,022 | `012ea467e4505f61a9bd79e5151b95548ea2f6cc100055fe39fdae233b7b68ca` | `5ebedb3` | Stock control opcode/byte classification; distinct from native RM-removal evidence |
+| [direct-bar0-bloat.txt](https://github.com/yunwei37/modelos/blob/489648660f3eb07c1b1cf19700b0c7695cd04b51/serve/gpu-l2/results/direct-bar0-bloat.txt) | 302 | `b17c559345bc0a50e073639da12737fa75c2af52a78bd524f27cabb32766b0dc` | `4896486` | Independent doorbell/FECS variant: source, size or actual runtime/cleanup evidence |
+| [doorbell-and-fecs.json](https://github.com/yunwei37/modelos/blob/489648660f3eb07c1b1cf19700b0c7695cd04b51/serve/gpu-l2/results/doorbell-and-fecs.json) | 39,981 | `54b2ca74002ce54c50a13531a658d4be9c61461d1b2a5f749e1aacef7543a621` | `4896486` | Independent doorbell/FECS variant: source, size or actual runtime/cleanup evidence |
+| [doorbell-context-classification.json](https://github.com/yunwei37/modelos/blob/489648660f3eb07c1b1cf19700b0c7695cd04b51/serve/gpu-l2/results/doorbell-context-classification.json) | 4,862 | `94c911e7a7f62947f4d6ed8245d693c0509f1c5be2e14ad5ed11f8a60c774804` | `4896486` | Independent doorbell/FECS variant: source, size or actual runtime/cleanup evidence |
+| [no-log-map-bloat.txt](https://github.com/yunwei37/modelos/blob/489648660f3eb07c1b1cf19700b0c7695cd04b51/serve/gpu-l2/results/no-log-map-bloat.txt) | 764 | `a5cbcd50512fae330842501041940d7eaba5daefc95fce9ad15e3b2cdc4dfe0d` | `4896486` | Independent doorbell/FECS variant: source, size or actual runtime/cleanup evidence |
