@@ -1,0 +1,8 @@
+add/remove: 0/1 grow/shrink: 0/4 up/down: 0/-637 (-637)
+Function                                     old     new   delta
+kgrobjSetComputeMmio_IMPL.cold                 9       -      -9
+__FUNCTION__                               63613   63581     -32
+kgrobjFreeComputeMmio_IMPL                    78       5     -73
+kgrobjGetMemInterMapParams_IMPL              102      10     -92
+kgrobjSetComputeMmio_IMPL                    438       7    -431
+Total: Before=16095007, After=16094370, chg -0.00%

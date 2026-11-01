@@ -105,6 +105,9 @@ record['resources_pass']='L1_REPLAY_RESOURCES_PASS' in text
 record['replay_pass']='L1_REPLAY_PERSISTENT_PASS' in text
 record['kernel_ready']='MODELOS_READY' in text
 record['pass']=record[{'probe':'probe_pass','resources':'resources_pass','replay':'replay_pass','qwen':'qwen_pass'}[gate]] and record['kernel_ready'] and record['qemu_exit']==0
+record['cleanup_pass']='L1_RM_FREE status=0x00000000' in text and 'L1_RM_PROBE_FAIL' not in text and 'L1_REPLAY_RETAIN' not in text
+record['watchdog_pass']=True if 'L2_WATCHDOG_GPU_COMPLETE' in text else False if 'L2_WATCHDOG_TIMEOUT' in text else None
+record['pass']=record['pass'] and record['cleanup_pass'] and record['watchdog_pass'] is not False and not record['needs_host_reboot'] and record['after'][DEVICES[0]]['vendor']=='0x10de' and all(x['driver']=='vfio-pci' for x in record['after'].values())
 record['classification']={'probe':'kernel-only GPU/RM initialization prerequisite; no cubin replay','resources':'kernel-only direct RM resource mapping/channel validation; no cubin launch','replay':'kernel-only persistent cubin launch and checked request','qwen':'kernel-only persistent Qwen3-0.6B GPU decode versus CPU reference'}[gate]
 base='l1-modelos-probe' if gate=='probe' else 'l1-'+gate
 if TAG:base+='-'+TAG

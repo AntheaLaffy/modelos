@@ -1,0 +1,936 @@
+{
+  "variant": "catalog-lookup",
+  "source_commit": "d0c3d402058d392dd25b20f946d2e47608d9ce77",
+  "source_sha256": "9e3e7098da3e03aaa5388271f0721326e9bb9fdf0d0642b56d8a97189ba1720d",
+  "lookup_ids": [
+    "0x0",
+    "0x2",
+    "0x2080",
+    "0x3e",
+    "0x40",
+    "0x402c",
+    "0x503c",
+    "0x50a0",
+    "0x70",
+    "0x73",
+    "0x7e",
+    "0x80",
+    "0x8f",
+    "0x90",
+    "0x902d",
+    "0x9067",
+    "0x90cd",
+    "0x90d0",
+    "0x90f1",
+    "0xa06c",
+    "0xa06f",
+    "0xc2",
+    "0xc36f",
+    "0xc661",
+    "0xc96f",
+    "0xca6f",
+    "0xcab5",
+    "0xce97"
+  ],
+  "rows_before": 223,
+  "rows_after": 28,
+  "kept": [
+    {
+      "name": "NV01_ROOT",
+      "id": "0x0"
+    },
+    {
+      "name": "NV_EVENT_BUFFER",
+      "id": "0x90cd"
+    },
+    {
+      "name": "NV_OPERATIONAL_EVENT_BUFFER_BIND",
+      "id": "0x90d0"
+    },
+    {
+      "name": "NV01_DEVICE_0",
+      "id": "0x80"
+    },
+    {
+      "name": "KEPLER_CHANNEL_GPFIFO_A",
+      "id": "0xa06f"
+    },
+    {
+      "name": "VOLTA_CHANNEL_GPFIFO_A",
+      "id": "0xc36f"
+    },
+    {
+      "name": "BLACKWELL_CHANNEL_GPFIFO_A",
+      "id": "0xc96f"
+    },
+    {
+      "name": "BLACKWELL_CHANNEL_GPFIFO_B",
+      "id": "0xca6f"
+    },
+    {
+      "name": "FERMI_CONTEXT_SHARE_A",
+      "id": "0x9067"
+    },
+    {
+      "name": "KERNEL_WATCHDOG",
+      "id": "0x8f"
+    },
+    {
+      "name": "KERNEL_GRAPHICS_CONTEXT",
+      "id": "0x90"
+    },
+    {
+      "name": "NV20_SUBDEVICE_0",
+      "id": "0x2080"
+    },
+    {
+      "name": "KEPLER_CHANNEL_GROUP_A",
+      "id": "0xa06c"
+    },
+    {
+      "name": "NV01_MEMORY_LOCAL_USER",
+      "id": "0x40"
+    },
+    {
+      "name": "NV01_MEMORY_LOCAL_PHYSICAL",
+      "id": "0xc2"
+    },
+    {
+      "name": "NV50_MEMORY_VIRTUAL",
+      "id": "0x50a0"
+    },
+    {
+      "name": "NV01_MEMORY_SYSTEM",
+      "id": "0x3e"
+    },
+    {
+      "name": "NV01_MEMORY_VIRTUAL",
+      "id": "0x70"
+    },
+    {
+      "name": "FERMI_VASPACE_A",
+      "id": "0x90f1"
+    },
+    {
+      "name": "NV50_THIRD_PARTY_P2P",
+      "id": "0x503c"
+    },
+    {
+      "name": "NV40_I2C",
+      "id": "0x402c"
+    },
+    {
+      "name": "HOPPER_USERMODE_A",
+      "id": "0xc661"
+    },
+    {
+      "name": "NV04_DISPLAY_COMMON",
+      "id": "0x73"
+    },
+    {
+      "name": "BLACKWELL_DMA_COPY_B",
+      "id": "0xcab5"
+    },
+    {
+      "name": "BLACKWELL_B",
+      "id": "0xce97"
+    },
+    {
+      "name": "FERMI_TWOD_A",
+      "id": "0x902d"
+    },
+    {
+      "name": "NV01_CONTEXT_DMA",
+      "id": "0x2"
+    },
+    {
+      "name": "NV01_EVENT_KERNEL_CALLBACK_EX",
+      "id": "0x7e"
+    }
+  ],
+  "dropped": [
+    {
+      "name": "NV01_ROOT_NON_PRIV",
+      "id": "0x1"
+    },
+    {
+      "name": "NV01_ROOT_CLIENT",
+      "id": "0x41"
+    },
+    {
+      "name": "MPS_COMPUTE",
+      "id": "0x900e"
+    },
+    {
+      "name": "FABRIC_MANAGER_SESSION",
+      "id": "0xf"
+    },
+    {
+      "name": "NV_IMEX_SESSION",
+      "id": "0xf1"
+    },
+    {
+      "name": "NV0020_GPU_MANAGEMENT",
+      "id": "0x20"
+    },
+    {
+      "name": "NV_SEMAPHORE_SURFACE",
+      "id": "0xda"
+    },
+    {
+      "name": "NV50_P2P",
+      "id": "0x503b"
+    },
+    {
+      "name": "NV0060_SYNC_GPU_BOOST",
+      "id": "0x60"
+    },
+    {
+      "name": "GT200_DEBUGGER",
+      "id": "0x83de"
+    },
+    {
+      "name": "NV30_GSYNC",
+      "id": "0x30f1"
+    },
+    {
+      "name": "GF100_PROFILER",
+      "id": "0x90cc"
+    },
+    {
+      "name": "MAXWELL_PROFILER_CONTEXT",
+      "id": "0xb1cc"
+    },
+    {
+      "name": "MAXWELL_PROFILER_DEVICE",
+      "id": "0xb2cc"
+    },
+    {
+      "name": "PROFILER_DEVICE_EVENT",
+      "id": "0xb0cd"
+    },
+    {
+      "name": "PROFILER_CONTEXT_EVENT",
+      "id": "0xb0ce"
+    },
+    {
+      "name": "TRACE_DEVICE_EVENT",
+      "id": "0xcdcd"
+    },
+    {
+      "name": "WPPS_CONFIG_SESSION",
+      "id": "0xd0cd"
+    },
+    {
+      "name": "G84_PERFBUFFER",
+      "id": "0x844c"
+    },
+    {
+      "name": "KEPLER_DEVICE_VGPU",
+      "id": "0xa080"
+    },
+    {
+      "name": "GF100_HDACODEC",
+      "id": "0x90ec"
+    },
+    {
+      "name": "NVA083_GRID_DISPLAYLESS",
+      "id": "0xa083"
+    },
+    {
+      "name": "GF100_CHANNEL_GPFIFO",
+      "id": "0x906f"
+    },
+    {
+      "name": "KEPLER_CHANNEL_GPFIFO_B",
+      "id": "0xa16f"
+    },
+    {
+      "name": "MAXWELL_CHANNEL_GPFIFO_A",
+      "id": "0xb06f"
+    },
+    {
+      "name": "PASCAL_CHANNEL_GPFIFO_A",
+      "id": "0xc06f"
+    },
+    {
+      "name": "TURING_CHANNEL_GPFIFO_A",
+      "id": "0xc46f"
+    },
+    {
+      "name": "AMPERE_CHANNEL_GPFIFO_A",
+      "id": "0xc56f"
+    },
+    {
+      "name": "HOPPER_CHANNEL_GPFIFO_A",
+      "id": "0xc86f"
+    },
+    {
+      "name": "UVM_CHANNEL_RETAINER",
+      "id": "0xc574"
+    },
+    {
+      "name": "NV2081_BINAPI",
+      "id": "0x2081"
+    },
+    {
+      "name": "NV2082_BINAPI_PRIVILEGED",
+      "id": "0x2082"
+    },
+    {
+      "name": "NV01_MEMORY_LOCAL_PRIVILEGED",
+      "id": "0x3f"
+    },
+    {
+      "name": "NV_MEMORY_MAPPER",
+      "id": "0xfe"
+    },
+    {
+      "name": "NV01_MEMORY_SYSTEM_OS_DESCRIPTOR",
+      "id": "0x71"
+    },
+    {
+      "name": "NV01_MEMORY_SYNCPOINT",
+      "id": "0xc3"
+    },
+    {
+      "name": "NV01_MEMORY_DEVICELESS",
+      "id": "0x90ce"
+    },
+    {
+      "name": "NV01_MEMORY_FRAMEBUFFER_CONSOLE",
+      "id": "0x76"
+    },
+    {
+      "name": "NV01_MEMORY_HW_RESOURCES",
+      "id": "0xb1"
+    },
+    {
+      "name": "NV01_MEMORY_LIST_SYSTEM",
+      "id": "0x81"
+    },
+    {
+      "name": "NV01_MEMORY_LIST_FBMEM",
+      "id": "0x82"
+    },
+    {
+      "name": "NV01_MEMORY_LIST_OBJECT",
+      "id": "0x83"
+    },
+    {
+      "name": "NV_MEMORY_EXPORT",
+      "id": "0xe0"
+    },
+    {
+      "name": "NV_MEMORY_FABRIC_IMPORT_V2",
+      "id": "0xf9"
+    },
+    {
+      "name": "NV_MEMORY_FABRIC",
+      "id": "0xf8"
+    },
+    {
+      "name": "NV_MEMORY_FABRIC_IMPORTED_REF",
+      "id": "0xfb"
+    },
+    {
+      "name": "NV_MEMORY_MULTICAST_FABRIC",
+      "id": "0xfd"
+    },
+    {
+      "name": "NVENC_SW_SESSION",
+      "id": "0xa0bc"
+    },
+    {
+      "name": "NVFBC_SW_SESSION",
+      "id": "0xa0bd"
+    },
+    {
+      "name": "NVA081_VGPU_CONFIG",
+      "id": "0xa081"
+    },
+    {
+      "name": "NVA084_KERNEL_HOST_VGPU_DEVICE",
+      "id": "0xa084"
+    },
+    {
+      "name": "GF100_SUBDEVICE_MASTER",
+      "id": "0x90e6"
+    },
+    {
+      "name": "GF100_SUBDEVICE_INFOROM",
+      "id": "0x90e7"
+    },
+    {
+      "name": "NV01_TIMER",
+      "id": "0x4"
+    },
+    {
+      "name": "NV20_SUBDEVICE_DIAG",
+      "id": "0x208f"
+    },
+    {
+      "name": "GF100_ZBC_CLEAR",
+      "id": "0x9096"
+    },
+    {
+      "name": "NV40_DEBUG_BUFFER",
+      "id": "0xdb"
+    },
+    {
+      "name": "RM_USER_SHARED_DATA",
+      "id": "0xde"
+    },
+    {
+      "name": "VOLTA_USERMODE_A",
+      "id": "0xc361"
+    },
+    {
+      "name": "TURING_USERMODE_A",
+      "id": "0xc461"
+    },
+    {
+      "name": "AMPERE_USERMODE_A",
+      "id": "0xc561"
+    },
+    {
+      "name": "BLACKWELL_USERMODE_A",
+      "id": "0xc761"
+    },
+    {
+      "name": "NVC371_DISP_SF_USER",
+      "id": "0xc371"
+    },
+    {
+      "name": "NVC671_DISP_SF_USER",
+      "id": "0xc671"
+    },
+    {
+      "name": "NVC771_DISP_SF_USER",
+      "id": "0xc771"
+    },
+    {
+      "name": "NVC871_DISP_SF_USER",
+      "id": "0xc871"
+    },
+    {
+      "name": "NVC971_DISP_SF_USER",
+      "id": "0xc971"
+    },
+    {
+      "name": "NVCA71_DISP_SF_USER",
+      "id": "0xca71"
+    },
+    {
+      "name": "NVCB71_DISP_SF_USER",
+      "id": "0xcb71"
+    },
+    {
+      "name": "NVCC71_DISP_SF_USER",
+      "id": "0xcc71"
+    },
+    {
+      "name": "MMU_FAULT_BUFFER",
+      "id": "0xc369"
+    },
+    {
+      "name": "ACCESS_COUNTER_NOTIFY_BUFFER",
+      "id": "0xc365"
+    },
+    {
+      "name": "MMU_VIDMEM_ACCESS_BIT_BUFFER",
+      "id": "0xc763"
+    },
+    {
+      "name": "HOPPER_MMU_VIDMEM_ACCESS_BIT_BUFFER",
+      "id": "0xc863"
+    },
+    {
+      "name": "AMPERE_SMC_PARTITION_REF",
+      "id": "0xc637"
+    },
+    {
+      "name": "AMPERE_SMC_EXEC_PARTITION_REF",
+      "id": "0xc638"
+    },
+    {
+      "name": "AMPERE_SMC_CONFIG_SESSION",
+      "id": "0xc639"
+    },
+    {
+      "name": "AMPERE_SMC_MONITOR_SESSION",
+      "id": "0xc640"
+    },
+    {
+      "name": "NVC570_DISPLAY",
+      "id": "0xc570"
+    },
+    {
+      "name": "NVC670_DISPLAY",
+      "id": "0xc670"
+    },
+    {
+      "name": "NVC770_DISPLAY",
+      "id": "0xc770"
+    },
+    {
+      "name": "NVC870_DISPLAY",
+      "id": "0xc870"
+    },
+    {
+      "name": "NVC970_DISPLAY",
+      "id": "0xc970"
+    },
+    {
+      "name": "NVCA70_DISPLAY",
+      "id": "0xca70"
+    },
+    {
+      "name": "NVCB70_DISPLAY",
+      "id": "0xcb70"
+    },
+    {
+      "name": "NVCC70_DISPLAY",
+      "id": "0xcc70"
+    },
+    {
+      "name": "NVC372_DISPLAY_SW",
+      "id": "0xc372"
+    },
+    {
+      "name": "NV9010_VBLANK_CALLBACK",
+      "id": "0x9010"
+    },
+    {
+      "name": "NV0092_RG_LINE_CALLBACK",
+      "id": "0x92"
+    },
+    {
+      "name": "NVC57A_CURSOR_IMM_CHANNEL_PIO",
+      "id": "0xc57a"
+    },
+    {
+      "name": "NVC67A_CURSOR_IMM_CHANNEL_PIO",
+      "id": "0xc67a"
+    },
+    {
+      "name": "NVC87A_CURSOR_IMM_CHANNEL_PIO",
+      "id": "0xc87a"
+    },
+    {
+      "name": "NVC97A_CURSOR_IMM_CHANNEL_PIO",
+      "id": "0xc97a"
+    },
+    {
+      "name": "NVCA7A_CURSOR_IMM_CHANNEL_PIO",
+      "id": "0xca7a"
+    },
+    {
+      "name": "NVCB7A_CURSOR_IMM_CHANNEL_PIO",
+      "id": "0xcb7a"
+    },
+    {
+      "name": "NVCC7A_CURSOR_IMM_CHANNEL_PIO",
+      "id": "0xcc7a"
+    },
+    {
+      "name": "NVC57B_WINDOW_IMM_CHANNEL_DMA",
+      "id": "0xc57b"
+    },
+    {
+      "name": "NVC57D_CORE_CHANNEL_DMA",
+      "id": "0xc57d"
+    },
+    {
+      "name": "NVC57E_WINDOW_CHANNEL_DMA",
+      "id": "0xc57e"
+    },
+    {
+      "name": "NVC573_DISP_CAPABILITIES",
+      "id": "0xc573"
+    },
+    {
+      "name": "NVC67B_WINDOW_IMM_CHANNEL_DMA",
+      "id": "0xc67b"
+    },
+    {
+      "name": "NVC67D_CORE_CHANNEL_DMA",
+      "id": "0xc67d"
+    },
+    {
+      "name": "NVC77D_CORE_CHANNEL_DMA",
+      "id": "0xc77d"
+    },
+    {
+      "name": "NVC77F_ANY_CHANNEL_DMA",
+      "id": "0xc77f"
+    },
+    {
+      "name": "NVC67E_WINDOW_CHANNEL_DMA",
+      "id": "0xc67e"
+    },
+    {
+      "name": "NVC673_DISP_CAPABILITIES",
+      "id": "0xc673"
+    },
+    {
+      "name": "NVC773_DISP_CAPABILITIES",
+      "id": "0xc773"
+    },
+    {
+      "name": "NVC87B_WINDOW_IMM_CHANNEL_DMA",
+      "id": "0xc87b"
+    },
+    {
+      "name": "NVC87D_CORE_CHANNEL_DMA",
+      "id": "0xc87d"
+    },
+    {
+      "name": "NVC87E_WINDOW_CHANNEL_DMA",
+      "id": "0xc87e"
+    },
+    {
+      "name": "NVC873_DISP_CAPABILITIES",
+      "id": "0xc873"
+    },
+    {
+      "name": "NVC97B_WINDOW_IMM_CHANNEL_DMA",
+      "id": "0xc97b"
+    },
+    {
+      "name": "NVC97D_CORE_CHANNEL_DMA",
+      "id": "0xc97d"
+    },
+    {
+      "name": "NVC97E_WINDOW_CHANNEL_DMA",
+      "id": "0xc97e"
+    },
+    {
+      "name": "NVC973_DISP_CAPABILITIES",
+      "id": "0xc973"
+    },
+    {
+      "name": "NVCA73_DISP_CAPABILITIES",
+      "id": "0xca73"
+    },
+    {
+      "name": "NVCA7B_WINDOW_IMM_CHANNEL_DMA",
+      "id": "0xca7b"
+    },
+    {
+      "name": "NVCA7D_CORE_CHANNEL_DMA",
+      "id": "0xca7d"
+    },
+    {
+      "name": "NVCA7E_WINDOW_CHANNEL_DMA",
+      "id": "0xca7e"
+    },
+    {
+      "name": "NVCB73_DISP_CAPABILITIES",
+      "id": "0xcb73"
+    },
+    {
+      "name": "NVCB7B_WINDOW_IMM_CHANNEL_DMA",
+      "id": "0xcb7b"
+    },
+    {
+      "name": "NVCB7D_CORE_CHANNEL_DMA",
+      "id": "0xcb7d"
+    },
+    {
+      "name": "NVCB7E_WINDOW_CHANNEL_DMA",
+      "id": "0xcb7e"
+    },
+    {
+      "name": "NVCC73_DISP_CAPABILITIES",
+      "id": "0xcc73"
+    },
+    {
+      "name": "NVCC7B_WINDOW_IMM_CHANNEL_DMA",
+      "id": "0xcc7b"
+    },
+    {
+      "name": "NVCC7D_CORE_CHANNEL_DMA",
+      "id": "0xcc7d"
+    },
+    {
+      "name": "NVCC7E_WINDOW_CHANNEL_DMA",
+      "id": "0xcc7e"
+    },
+    {
+      "name": "GF100_DISP_SW",
+      "id": "0x9072"
+    },
+    {
+      "name": "GF100_TIMED_SEMAPHORE_SW",
+      "id": "0x9074"
+    },
+    {
+      "name": "NV50_DEFERRED_API_CLASS",
+      "id": "0x5080"
+    },
+    {
+      "name": "GP100_UVM_SW",
+      "id": "0xc076"
+    },
+    {
+      "name": "NV04_SOFTWARE_TEST",
+      "id": "0x7d"
+    },
+    {
+      "name": "MAXWELL_DMA_COPY_A",
+      "id": "0xb0b5"
+    },
+    {
+      "name": "PASCAL_DMA_COPY_A",
+      "id": "0xc0b5"
+    },
+    {
+      "name": "TURING_DMA_COPY_A",
+      "id": "0xc5b5"
+    },
+    {
+      "name": "AMPERE_DMA_COPY_A",
+      "id": "0xc6b5"
+    },
+    {
+      "name": "AMPERE_DMA_COPY_B",
+      "id": "0xc7b5"
+    },
+    {
+      "name": "HOPPER_DMA_COPY_A",
+      "id": "0xc8b5"
+    },
+    {
+      "name": "BLACKWELL_DMA_COPY_A",
+      "id": "0xc9b5"
+    },
+    {
+      "name": "NVB8B0_VIDEO_DECODER",
+      "id": "0xb8b0"
+    },
+    {
+      "name": "NVC4B0_VIDEO_DECODER",
+      "id": "0xc4b0"
+    },
+    {
+      "name": "NVC6B0_VIDEO_DECODER",
+      "id": "0xc6b0"
+    },
+    {
+      "name": "NVC7B0_VIDEO_DECODER",
+      "id": "0xc7b0"
+    },
+    {
+      "name": "NVC9B0_VIDEO_DECODER",
+      "id": "0xc9b0"
+    },
+    {
+      "name": "NVCDB0_VIDEO_DECODER",
+      "id": "0xcdb0"
+    },
+    {
+      "name": "NVCEB0_VIDEO_DECODER",
+      "id": "0xceb0"
+    },
+    {
+      "name": "NVCFB0_VIDEO_DECODER",
+      "id": "0xcfb0"
+    },
+    {
+      "name": "NVD1B0_VIDEO_DECODER",
+      "id": "0xd1b0"
+    },
+    {
+      "name": "NVD2B0_VIDEO_DECODER",
+      "id": "0xd2b0"
+    },
+    {
+      "name": "NVB8D1_VIDEO_NVJPG",
+      "id": "0xb8d1"
+    },
+    {
+      "name": "NVC4D1_VIDEO_NVJPG",
+      "id": "0xc4d1"
+    },
+    {
+      "name": "NVC9D1_VIDEO_NVJPG",
+      "id": "0xc9d1"
+    },
+    {
+      "name": "NVCDD1_VIDEO_NVJPG",
+      "id": "0xcdd1"
+    },
+    {
+      "name": "NVCED0_VIDEO_NVJPG",
+      "id": "0xced0"
+    },
+    {
+      "name": "NVCFD1_VIDEO_NVJPG",
+      "id": "0xcfd1"
+    },
+    {
+      "name": "NVD2D1_VIDEO_NVJPG",
+      "id": "0xd2d1"
+    },
+    {
+      "name": "NVB8FA_VIDEO_OFA",
+      "id": "0xb8fa"
+    },
+    {
+      "name": "NVC6FA_VIDEO_OFA",
+      "id": "0xc6fa"
+    },
+    {
+      "name": "NVC7FA_VIDEO_OFA",
+      "id": "0xc7fa"
+    },
+    {
+      "name": "NVC9FA_VIDEO_OFA",
+      "id": "0xc9fa"
+    },
+    {
+      "name": "NVCDFA_VIDEO_OFA",
+      "id": "0xcdfa"
+    },
+    {
+      "name": "NVCEFA_VIDEO_OFA",
+      "id": "0xcefa"
+    },
+    {
+      "name": "NVCFFA_VIDEO_OFA",
+      "id": "0xcffa"
+    },
+    {
+      "name": "NVD1FA_VIDEO_OFA",
+      "id": "0xd1fa"
+    },
+    {
+      "name": "NVD2FA_VIDEO_OFA",
+      "id": "0xd2fa"
+    },
+    {
+      "name": "NVD1B7_VIDEO_ENCODER",
+      "id": "0xd1b7"
+    },
+    {
+      "name": "NVC4B7_VIDEO_ENCODER",
+      "id": "0xc4b7"
+    },
+    {
+      "name": "NVB4B7_VIDEO_ENCODER",
+      "id": "0xb4b7"
+    },
+    {
+      "name": "NVC7B7_VIDEO_ENCODER",
+      "id": "0xc7b7"
+    },
+    {
+      "name": "NVC9B7_VIDEO_ENCODER",
+      "id": "0xc9b7"
+    },
+    {
+      "name": "NVCEB7_VIDEO_ENCODER",
+      "id": "0xceb7"
+    },
+    {
+      "name": "NVCFB7_VIDEO_ENCODER",
+      "id": "0xcfb7"
+    },
+    {
+      "name": "HOPPER_SEC2_WORK_LAUNCH_A",
+      "id": "0xcba2"
+    },
+    {
+      "name": "AMPERE_A",
+      "id": "0xc697"
+    },
+    {
+      "name": "AMPERE_COMPUTE_A",
+      "id": "0xc6c0"
+    },
+    {
+      "name": "AMPERE_B",
+      "id": "0xc797"
+    },
+    {
+      "name": "AMPERE_COMPUTE_B",
+      "id": "0xc7c0"
+    },
+    {
+      "name": "ADA_A",
+      "id": "0xc997"
+    },
+    {
+      "name": "ADA_COMPUTE_A",
+      "id": "0xc9c0"
+    },
+    {
+      "name": "HOPPER_A",
+      "id": "0xcb97"
+    },
+    {
+      "name": "HOPPER_COMPUTE_A",
+      "id": "0xcbc0"
+    },
+    {
+      "name": "BLACKWELL_A",
+      "id": "0xcd97"
+    },
+    {
+      "name": "BLACKWELL_COMPUTE_A",
+      "id": "0xcdc0"
+    },
+    {
+      "name": "BLACKWELL_INLINE_TO_MEMORY_A",
+      "id": "0xcd40"
+    },
+    {
+      "name": "KEPLER_INLINE_TO_MEMORY_B",
+      "id": "0xa140"
+    },
+    {
+      "name": "TURING_A",
+      "id": "0xc597"
+    },
+    {
+      "name": "TURING_COMPUTE_A",
+      "id": "0xc5c0"
+    },
+    {
+      "name": "NV01_EVENT",
+      "id": "0x5"
+    },
+    {
+      "name": "NV01_EVENT_OS_EVENT",
+      "id": "0x79"
+    },
+    {
+      "name": "NV01_EVENT_KERNEL_CALLBACK",
+      "id": "0x78"
+    },
+    {
+      "name": "NV_CONFIDENTIAL_COMPUTE",
+      "id": "0xcb33"
+    },
+    {
+      "name": "NV_COUNTER_COLLECTION_UNIT",
+      "id": "0xcbca"
+    },
+    {
+      "name": "NV_CE_UTILS",
+      "id": "0x50"
+    },
+    {
+      "name": "LOCK_STRESS_OBJECT",
+      "id": "0x100"
+    },
+    {
+      "name": "LOCK_TEST_RELAXED_DUP_OBJECT",
+      "id": "0x101"
+    }
+  ],
+  "unknown_retained": [],
+  "scope": "Observed boot and fixed cubin. Descriptor queries, not general GPU/API support or all firmware objects.",
+  "specialized_sha256": "2d8f0fdaf91707ce3006a254222aeedcdb496270f1bcaf5dea74a6e8ef0d1780"
+}

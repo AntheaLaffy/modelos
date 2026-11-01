@@ -5,6 +5,7 @@ repo=$(cd "$(dirname "$0")/../.." && pwd)
 base=${L2_NATIVE_BASE:-/workspaces/l2/reproduce}
 mkdir -p "$base"
 exec 9>"$base/native.lock"; flock 9
+kernel_pin=6a108415b0178979ecf77b337cbe02581a78d65b
 driver_branch=modelos/l2-native-615.78.08
 case ${1:-nonames} in
  native0) pin=7beb63f49b443ef2c0c80af7d7b5c2bc48aa36b5;;
@@ -18,10 +19,19 @@ case ${1:-nonames} in
  promotion-native) pin=f5f713b04cac418d55187923263c166c7ec293bc; driver_branch=modelos/l2-direct-gsp-615.78.08;;
  missing-fecs) pin=4f339c20ee1041e74bd6ebfc6d229dec344da48f; driver_branch=modelos/l2-direct-gsp-615.78.08;;
  fecs-context) pin=9cb997a9875473ddd6fb791b400ce17529493569; driver_branch=modelos/l2-direct-gsp-615.78.08;;
- *) echo 'usage: build-native.sh native0|nohistory|nonames|unprepared|warmcompute|splitcompute|census-nonames|census-split|promotion-native|missing-fecs|fecs-context' >&2; exit 2;;
+ no-cec0-class) pin=5077596087818e40e2a9d945a3dbfcdb0db7f22f; driver_branch=modelos/l2-direct-gsp-615.78.08;;
+ fecs-map-only) pin=de17a9ade13aa5dd5116352baff31f98713f0b4a; driver_branch=modelos/l2-direct-gsp-615.78.08;;
+ raw-promote) pin=0164f1dc6cf3f2f825743af0f67d0fef8ec737ab; driver_branch=modelos/l2-direct-gsp-615.78.08;;
+ golden-replay) pin=97f7c4506e9a67b97112225856fe5f841284a7f0; driver_branch=modelos/l2-direct-gsp-615.78.08;;
+ catalog-lookup) pin=2dc58a9262d3319726b781c36266ef388c13377e; driver_branch=modelos/l2-catalog-615.78.08;;
+ no-boot-3d) pin=0f98d0b34e8f05f4bf0b1a5e3472f35bf3b1c28f; driver_branch=modelos/l2-catalog-615.78.08;;
+ catalog-min) pin=575088e88cb9cf1ecd53ead5fd12030ed7296096; driver_branch=modelos/l2-catalog-615.78.08;;
+ no-compute-mmio) pin=410928096732f54fef013264fab48e5afd4e05b7; driver_branch=modelos/l2-catalog-615.78.08;;
+ watch-observe) pin=eb62d96abb0f2bc94571b9ec3695eb730d47f51b; driver_branch=modelos/l2-watchdog-615.78.08; kernel_pin=b71072a5e735982b2cfc6d11a36205b045a6f1b1;;
+ watch-direct) pin=20a519faae90ccbe6f69952b362c094ff56391db; driver_branch=modelos/l2-watchdog-615.78.08; kernel_pin=f6c0a9435b0f20b953bb181cbccb4845d9a955d1;;
+ *) echo 'usage: build-native.sh native0|nohistory|nonames|unprepared|warmcompute|splitcompute|census-nonames|census-split|promotion-native|missing-fecs|fecs-context|no-cec0-class|fecs-map-only|raw-promote|golden-replay|catalog-lookup|no-boot-3d|catalog-min|no-compute-mmio|watch-observe|watch-direct' >&2; exit 2;;
 esac
 src=$base/linux; nv=$base/nvidia; out=$base/build
-kernel_pin=6a108415b0178979ecf77b337cbe02581a78d65b
 inputs_pin=5d306454ca2906e3ff6b3b1b084e657180d541ab
 if [ ! -d "$src/.git" ]; then git clone --depth 1 --branch modelos/l2-native-v6.18.57 https://github.com/yunwei37/linux.git "$src"; fi
 if [ ! -d "$nv/.git" ]; then git clone --depth 16 --branch "$driver_branch" https://github.com/yunwei37/open-gpu-kernel-modules.git "$nv"; fi
