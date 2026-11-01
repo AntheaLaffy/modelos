@@ -126,6 +126,40 @@ def l1():
     report['acceptance'] = checked
     report['scope'] = 'Sequential persistent decode 5x64 only; GPU concurrency/cancel and C1/C2/C3 are separate'
 
+def k1():
+    # Reuse the K lane's now-published build/pack/guest recipe under our lock.
+    for script in ('build-gpu.sh', 'build-producer.sh', 'pack-gpu.sh'):
+        execute(['bash', 'serve/gpu-kexec/'+script], script+'.log')
+    execute(['python3', 'kernel/audit-entry.py', '/workspaces/kexec/build-gpu/vmlinux'], 'entry-audit.log')
+    base = Path('/workspaces/kexec')
+    previous = set(base.glob('k1-*'))
+    execute(['python3', 'serve/gpu-kexec/run-gpu.py', 'k1'], 'command.log')
+    lane = json.loads((base/'k1-latest.json').read_text())
+    fresh = Path(lane['run'])
+    assert fresh.parent == base and fresh not in previous
+    assert lane['pass'] and lane['token_pass'] and lane['payload_pass']
+    assert lane['qemu_exit'] == 0 and not lane['needs_host_reboot']
+    assert lane['target_image_sha256'] == sha(base/'disk-files/target')
+    ref = json.loads((repo/'docs/minimal-serve/reference.json').read_text())['cases'][0]['output_ids'][0]
+    assert lane['actual_token'] == lane['reference_token'] == ref
+    markers = lane['markers']
+    begin, end = markers['KEXEC_EXEC_BEGIN'], markers['KEXEC_FIRST_TOKEN']
+    assert 0 < begin < end and abs(lane['first_token_seconds']-(end-begin)) < 1e-6
+    console = fresh/'boot.log'
+    text = console.read_text(errors='replace')
+    for marker in ('KEXEC_EXEC_BEGIN', 'KEXEC_PAYLOAD_PASS', 'L1_QWEN_PERSISTENT_SUBMIT',
+                   'KEXEC_QWEN_PASS matched=1 cpl=0 mm=none', 'L1_RM_FREE status=0x00000000'):
+        assert marker in text, marker
+    assert 'L1_QWEN_FINISH status=0x0 release=1 matched=1' in text
+    assert f'KEXEC_FIRST_TOKEN token={ref} expected={ref} cpl=0 mm=none' in text
+    for path in (console, fresh/'result.json', base/'payload-files.json', base/'build-gpu/.config'):
+        preserve(path)
+    report.update(acceptance=lane, console_sha256=sha(console),
+                  kexec_to_first_checked_token_seconds=end-begin,
+                  timing='K-lane host monotonic marker observations, 100ms polling; relative seconds retained without fabricating absolute nanoseconds',
+                  scope='Normal-release K1 retained weights/cubin and checked GPU first token; no prefix/KV continuity or K2 adoption claim')
+
+
 def owner_replay():
     path = folder/'lane-result.json'
     execute(command, 'command.log', {**os.environ, 'MODELOS_TEST_RESULT': str(path), 'MODELOS_TEST_RUN_ID': run, 'JOBS': '4'})
@@ -157,7 +191,7 @@ def owner_replay():
 
 try:
     os.chdir(repo)
-    if suite in ('l2', 'k1') and not command:
+    if suite == 'l2' and not command:
         report['reason'] = 'No complete owner replay/first-token entrypoint supplied; recording and stock RAM handover are insufficient. Use -- <owner-command>.'
     else:
         with Path('/workspaces/gpu.lock').open('a') as lock:
@@ -168,7 +202,7 @@ try:
             assert report['before'][devices[0]]['vendor'] == '0x10de'
             try:
                 {'vfio': vfio_guest, 'reference': reference, 'l1': l1,
-                 'l2': owner_replay, 'k1': owner_replay}[suite]()
+                 'l2': owner_replay, 'k1': owner_replay if command else k1}[suite]()
                 report['status'], code = 'pass', 0
             finally:
                 report['after'] = enumerate_host()

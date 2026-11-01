@@ -114,7 +114,8 @@ tests/run.sh gpu-vfio
 tests/run.sh gpu-reference
 tests/run.sh gpu-l1
 tests/run.sh gpu-l2 -- <L2-owner-replay-command>
-tests/run.sh gpu-k1 -- <K1-owner-handover-command>
+tests/run.sh gpu-k1                 # published K-lane build/pack/run recipe
+tests/run.sh gpu-k1 -- <owner-command>  # optional manifest-producing alternate
 ```
 
 | Suite / owner | Executable and pass criterion |
@@ -123,10 +124,15 @@ tests/run.sh gpu-k1 -- <K1-owner-handover-command>
 | `gpu-reference` / reference lane | Wrap existing `serve/gpu/prepare-reference.sh` and `run-reference.py`, without nesting its shell lock. Require 32 checked sm_120 cubin words `3*i+7`, first 7/last 100, compute_pass, QEMU exit 0 and healthy unchanged assignment. This ordinary guest has user space/libcuda and does not pass ModelOS replay. |
 | `gpu-l1` / L1 lane | Wrap existing `prepare-qwen.sh`, `build-modelos.sh`, `probe-modelos.py` with Qwen gate/UEFI, then `analyze-qwen.py`. Preserve the actual profile/compiler manifest. Require a fresh kernel-only persistent GPU launch, CPL 0/mm=none, checked release/RM free, QMP exit 0, and **all five actual 64-token output arrays equal the CPU reference**. Independently check the five arrays after the lane analyzer. No generic command exit or old checked JSON can substitute. This is sequential L1 decode acceptance, not GPU service concurrency/cancel or C1/C2/C3. |
 | `gpu-l2` / L2 lane | Run the owner's real replay command. Require a fresh guest with no RM, real GPU-written output exactly equal to the nonempty expected array, QEMU exit 0 and hash-bound raw console. Current recording/capture scripts alone are insufficient. First qualify standalone RM-free replay as in [l2.md](gpu-serve/l2.md), then qualify any kernel-only integration separately. |
-| `gpu-k1` / K lane | Run the owner's real Linux-to-ModelOS normal-shutdown kexec command. Require actual kexec, no user space after transition, CPL 0/mm=none, and a **checked first generated token** equal to the named CPU reference case. Measure host monotonic time from immediately before initiating kexec to receiving/validating that token; require positive ordered timestamps and QEMU exit 0. A cubin, GPU_READY, RAM KHO or device probe cannot pass. K2 live-context adoption remains separate. |
+| `gpu-k1` / K lane | Wrap the published K lane's `build-gpu.sh`, `build-producer.sh`, `pack-gpu.sh` and `run-gpu.py k1`, plus the common entry audit; an optional owner command may use the manifest contract below. Require actual kexec, no user space after transition, CPL 0/mm=none, and a **checked first generated token** equal to the named CPU reference case. Measure host monotonic time from immediately before initiating kexec to receiving/validating that token; require positive ordered timestamps and QEMU exit 0. A cubin, GPU_READY, RAM KHO or device probe cannot pass. K2 live-context adoption remains separate. |
 
-For L2/K1, no command means **pending**, exit 2, with no device access. The
-owner writes `$MODELOS_TEST_RESULT` in the new run directory. Common fields:
+For L2, no command means **pending**, exit 2, with no device access. Default
+K1 checks the newly created owner run directory, raw GPU submit/token/free
+markers, target-image hash, payload integrity and the named CPU token. It
+preserves the owner's relative host-monotonic marker observations at 100-ms
+polling resolution; it does not invent absolute nanosecond timestamps. The
+wrapper is delivered but has not been run by this CPU test lane. For an
+alternate L2/K1 command, the owner writes `$MODELOS_TEST_RESULT` in the new run directory. Common fields:
 `suite` (`gpu-l2` or `gpu-k1`), `run_id` equal to `$MODELOS_TEST_RUN_ID`,
 `pass`, `fresh_guest`, `qemu_exit`, `console` path and `console_sha256`.
 L2 additionally supplies `rm_present=false`, `gpu_written=true`, `gpu_output`
@@ -147,7 +153,7 @@ not establish C2 object-state survival. `gpu-k` is an alias for `gpu-k1`.
 | Claim in governing design | Suite/evidence that would demonstrate it | Current status |
 | --- | --- | --- |
 | C1: model-aware ownership improves machine resource use at a fixed serving SLO | `performance`: same Core/backend ModelOS versus strongest tuned Linux, fixed serving SLO/load, background LoRA progress, P99/goodput and total machine costs; also test design section 0's 1.3x best-system goodput/step-time objective against the strongest supported engines | **Not demonstrated.** Protocol only, not run. CPU request scheduling and lane-recorded L1 token equality are prerequisites, not C1 benefit. |
-| C2: model state lifetime independent of runtime/kernel | `gpu-k1` checked resumed token with retained weight/code/prefix/KV integrity manifest, plus cold/reload controls and GB10 physical-memory/KV-capacity accounting. Report K1 reconstruction versus K2 live-context continuity independently; design decision D2 requires K2 or an equivalent mechanism before calling C2 complete. | **Partial lane evidence; full C2 unqualified.** The K lane reports normal-release K1 preserving weights/cubin and checking token 59039 in 30.548 s; test lane did not rerun it. Prefix/KV/request-state continuity is not established. The reported case exceeds the proposed 5-s target; cold/warm images and prior hardware state differ, so no controlled speedup follows. Held-context K1 and K2 fail at GSP/WPR2 initialization. |
+| C2: model state lifetime independent of runtime/kernel | `gpu-k1` checked resumed token with retained weight/code/prefix/KV integrity manifest, plus cold/reload controls and GB10 physical-memory/KV-capacity accounting. Report K1 reconstruction versus K2 live-context continuity independently; design decision D2 requires K2 or an equivalent mechanism before calling C2 complete. | **Partial lane evidence; full C2 unqualified.** The K lane reports normal-release K1 preserving weights/cubin and checking token 59039 in 30.428 s in its published reproducible run; test lane did not rerun it. Prefix/KV/request-state continuity is not established. The reported case exceeds the proposed 5-s target; the latest cold/warm target image is identical, but timing boundaries and prior hardware state differ, so no controlled speedup follows. Held-context K1 and K2 fail at GSP/WPR2 initialization. |
 | C3: load-time protection in one privileged address space | Future `isolation` adversarial spatial/temporal ownership suite, then paired checks-on/off overhead; reject cross-request/stale-generation/late-DMA accesses and preserve victim golden outputs | **Deferred, not demonstrated.** Operator quote 41/design section 0 removes isolation from current requirements. The stub launches nothing and is not a CPU/performance acceptance gate. Normal token equality, arena balance and Rust compilation do not establish C3. |
 
 The November 1 lane report records L1 5x64 equality, but this CPU test lane has
