@@ -113,6 +113,162 @@ and future moves. Proposed paths are not completed results.
 
 - [CPU test summary — 2026-11-01](test-results/2026-11-01-summary.md) — Consolidated latest CPU unit/kernel/runtime PASS, overall static FAIL and unqualified GPU/performance claims.
 
+- [Design conformance audit — 2026-11-01](audit/2026-11-01-design-conformance.md) — Engineering audit snapshot, evidence and owner findings; historical failure states remain explicit.
+
+- [Documentation, metrics and hygiene audit — 2026-11-01](audit/2026-11-01-documentation.md) — Engineering audit snapshot, evidence and owner findings; historical failure states remain explicit.
+
+- [Engineering audit follow-up — 2026-11-01](audit/2026-11-01-follow-up.md) — Engineering audit snapshot, evidence and owner findings; historical failure states remain explicit.
+
+- [Clean reproduction audit — 2026-11-01](audit/2026-11-01-reproducibility.md) — Engineering audit snapshot, evidence and owner findings; historical failure states remain explicit.
+
+- [Engineering audit](audit/README.md) — Engineering audit snapshot, evidence and owner findings; historical failure states remain explicit.
+
+- [Engineering audit evidence](audit/evidence/README.md) — Immutable artifact bytes, SHA256, content commits and owner-report provenance; preserve the actual verdict.
+
+- [GPU integration evidence: l1-integration-20261101](gpu-serve/l1-integration-20261101/evidence/README.md) — Immutable artifact bytes, SHA256, content commits and owner-report provenance; preserve the actual verdict.
+
+- [CPU test run 2026-11-01-200053Z-554805](gpu-serve/l1-integration-20261101/summary.md) — Recorded run, owning-lane result or source provenance; consult its pinned snapshot and literal verdict.
+
+- [Kernel continuation evidence](kernel-trim/continuation/README.md) — Immutable artifact bytes, SHA256, content commits and owner-report provenance; preserve the actual verdict.
+
+- [Applying the deletion series to the serving kernel](kernel-trim/serving-rebase.md) — Recorded run, owning-lane result or source provenance; consult its pinned snapshot and literal verdict.
+
+- [ModelOS performance lane](perf/README.md) — Measured Linux baselines, controls, diagnostics or reproduction; matched ModelOS advantage remains unqualified.
+
+- [Baseline matrix](perf/baselines.md) — Measured Linux baselines, controls, diagnostics or reproduction; matched ModelOS advantage remains unqualified.
+
+- [Where each token step goes](perf/breakdown.md) — Measured Linux baselines, controls, diagnostics or reproduction; matched ModelOS advantage remains unqualified.
+
+- [Persistent kernels, CUDA Graph and their combination](perf/graph-controls.md) — Measured Linux baselines, controls, diagnostics or reproduction; matched ModelOS advantage remains unqualified.
+
+- [Mechanism proposals for Claude](perf/mechanisms.md) — Measured Linux baselines, controls, diagnostics or reproduction; matched ModelOS advantage remains unqualified.
+
+- [Reproduce the performance suite](perf/reproduce.md) — Measured Linux baselines, controls, diagnostics or reproduction; matched ModelOS advantage remains unqualified.
+
+- [Performance run evidence: 20261101T185222Z-vllm](perf/results/20261101T185222Z-vllm/README.md) — Immutable artifact bytes, SHA256, content commits and owner-report provenance; preserve the actual verdict.
+
+- [Performance run evidence: 20261101T185548Z-l1](perf/results/20261101T185548Z-l1/README.md) — Immutable artifact bytes, SHA256, content commits and owner-report provenance; preserve the actual verdict.
+
+- [Performance run evidence: 20261101T185700Z-eager](perf/results/20261101T185700Z-eager/README.md) — Immutable artifact bytes, SHA256, content commits and owner-report provenance; preserve the actual verdict.
+
+- [Performance run evidence: 20261101T185902Z-sglang](perf/results/20261101T185902Z-sglang/README.md) — Immutable artifact bytes, SHA256, content commits and owner-report provenance; preserve the actual verdict.
+
+- [Performance run evidence: 20261101T190054Z-vllm](perf/results/20261101T190054Z-vllm/README.md) — Immutable artifact bytes, SHA256, content commits and owner-report provenance; preserve the actual verdict.
+
+- [Performance run evidence: 20261101T190445Z-profile](perf/results/20261101T190445Z-profile/README.md) — Immutable artifact bytes, SHA256, content commits and owner-report provenance; preserve the actual verdict.
+
+- [Performance run evidence: 20261101T190532Z-sglang](perf/results/20261101T190532Z-sglang/README.md) — Immutable artifact bytes, SHA256, content commits and owner-report provenance; preserve the actual verdict.
+
+- [Performance run evidence: 20261101T190642Z-vllm](perf/results/20261101T190642Z-vllm/README.md) — Immutable artifact bytes, SHA256, content commits and owner-report provenance; preserve the actual verdict.
+
+- [Performance run evidence: 20261101T191019Z-megakernel](perf/results/20261101T191019Z-megakernel/README.md) — Immutable artifact bytes, SHA256, content commits and owner-report provenance; preserve the actual verdict.
+
+- [Performance run evidence: 20261101T191043Z-vllm](perf/results/20261101T191043Z-vllm/README.md) — Immutable artifact bytes, SHA256, content commits and owner-report provenance; preserve the actual verdict.
+
+- [Performance run evidence: 20261101T191213Z-sglang](perf/results/20261101T191213Z-sglang/README.md) — Immutable artifact bytes, SHA256, content commits and owner-report provenance; preserve the actual verdict.
+
+- [Performance run evidence: 20261101T191359Z-megakernel](perf/results/20261101T191359Z-megakernel/README.md) — Immutable artifact bytes, SHA256, content commits and owner-report provenance; preserve the actual verdict.
+
+- [Performance run evidence: 20261101T191732Z-vllm](perf/results/20261101T191732Z-vllm/README.md) — Immutable artifact bytes, SHA256, content commits and owner-report provenance; preserve the actual verdict.
+
+- [Performance run evidence: 20261101T192119Z-vllm](perf/results/20261101T192119Z-vllm/README.md) — Immutable artifact bytes, SHA256, content commits and owner-report provenance; preserve the actual verdict.
+
+- [Performance run evidence: 20261101T192431Z-sglang](perf/results/20261101T192431Z-sglang/README.md) — Immutable artifact bytes, SHA256, content commits and owner-report provenance; preserve the actual verdict.
+
+- [Performance run evidence: 20261101T192856Z-eager](perf/results/20261101T192856Z-eager/README.md) — Immutable artifact bytes, SHA256, content commits and owner-report provenance; preserve the actual verdict.
+
+- [Performance run evidence: 20261101T193025Z-vllm](perf/results/20261101T193025Z-vllm/README.md) — Immutable artifact bytes, SHA256, content commits and owner-report provenance; preserve the actual verdict.
+
+- [Performance run evidence: 20261101T193353Z-sglang](perf/results/20261101T193353Z-sglang/README.md) — Immutable artifact bytes, SHA256, content commits and owner-report provenance; preserve the actual verdict.
+
+- [Performance run evidence: 20261101T193737Z-megakernel](perf/results/20261101T193737Z-megakernel/README.md) — Immutable artifact bytes, SHA256, content commits and owner-report provenance; preserve the actual verdict.
+
+- [Performance run evidence: 20261101T193826Z-sglang](perf/results/20261101T193826Z-sglang/README.md) — Immutable artifact bytes, SHA256, content commits and owner-report provenance; preserve the actual verdict.
+
+- [Performance run evidence: 20261101T194359Z-vllm](perf/results/20261101T194359Z-vllm/README.md) — Immutable artifact bytes, SHA256, content commits and owner-report provenance; preserve the actual verdict.
+
+- [Performance run evidence: 20261101T194608Z-sglang](perf/results/20261101T194608Z-sglang/README.md) — Immutable artifact bytes, SHA256, content commits and owner-report provenance; preserve the actual verdict.
+
+- [Performance run evidence: 20261101T194959Z-sglang](perf/results/20261101T194959Z-sglang/README.md) — Immutable artifact bytes, SHA256, content commits and owner-report provenance; preserve the actual verdict.
+
+- [Performance run evidence: 20261101T195307Z-vllm](perf/results/20261101T195307Z-vllm/README.md) — Immutable artifact bytes, SHA256, content commits and owner-report provenance; preserve the actual verdict.
+
+- [Performance run evidence: 20261101T200049Z-sglang](perf/results/20261101T200049Z-sglang/README.md) — Immutable artifact bytes, SHA256, content commits and owner-report provenance; preserve the actual verdict.
+
+- [Performance run evidence: 20261101T200411Z-trtllm](perf/results/20261101T200411Z-trtllm/README.md) — Immutable artifact bytes, SHA256, content commits and owner-report provenance; preserve the actual verdict.
+
+- [Performance run evidence: 20261101T201239Z-trtllm](perf/results/20261101T201239Z-trtllm/README.md) — Immutable artifact bytes, SHA256, content commits and owner-report provenance; preserve the actual verdict.
+
+- [Performance run evidence: 20261101T201705Z-trtllm](perf/results/20261101T201705Z-trtllm/README.md) — Immutable artifact bytes, SHA256, content commits and owner-report provenance; preserve the actual verdict.
+
+- [Performance run evidence: 20261101T203224Z-trtllm](perf/results/20261101T203224Z-trtllm/README.md) — Immutable artifact bytes, SHA256, content commits and owner-report provenance; preserve the actual verdict.
+
+- [Performance run evidence: 20261101T203503Z-trtllm](perf/results/20261101T203503Z-trtllm/README.md) — Immutable artifact bytes, SHA256, content commits and owner-report provenance; preserve the actual verdict.
+
+- [Performance run evidence: 20261101T203728Z-trtllm](perf/results/20261101T203728Z-trtllm/README.md) — Immutable artifact bytes, SHA256, content commits and owner-report provenance; preserve the actual verdict.
+
+- [Recorded runs](perf/results/README.md) — Measured Linux baselines, controls, diagnostics or reproduction; matched ModelOS advantage remains unqualified.
+
+- [Performance run evidence: results](perf/results/evidence-index.md) — Immutable artifact bytes, SHA256, content commits and owner-report provenance; preserve the actual verdict.
+
+- [Full measured matrix](perf/results/matrix.md) — Measured Linux baselines, controls, diagnostics or reproduction; matched ModelOS advantage remains unqualified.
+
+- [Review of the adopted decisions](proposals/decisions-review.md) — Lane proposal or paper framing for coordinator review; not a new governing instruction.
+
+- [ModelOS paper outline](proposals/paper-outline.md) — Lane proposal or paper framing for coordinator review; not a new governing instruction.
+
+- [CPU run evidence: 2026-11-01-190439Z-951996](test-results/2026-11-01-190439Z-951996/evidence/README.md) — Immutable artifact bytes, SHA256, content commits and owner-report provenance; preserve the actual verdict.
+
+- [Owning-lane handoff](test-results/2026-11-01-190439Z-951996/owner-handoff.md) — Recorded run, owning-lane result or source provenance; consult its pinned snapshot and literal verdict.
+
+- [CPU test run 2026-11-01-190439Z-951996](test-results/2026-11-01-190439Z-951996/summary.md) — Recorded run, owning-lane result or source provenance; consult its pinned snapshot and literal verdict.
+
+- [isolation: NOT RUN](test-results/2026-11-01-190439Z-isolation/summary.md) — Recorded run, owning-lane result or source provenance; consult its pinned snapshot and literal verdict.
+
+- [performance: NOT RUN](test-results/2026-11-01-190439Z-performance/summary.md) — Recorded run, owning-lane result or source provenance; consult its pinned snapshot and literal verdict.
+
+- [CPU run evidence: 2026-11-01-192422Z-canonical-kernel](test-results/2026-11-01-192422Z-canonical-kernel/evidence/README.md) — Immutable artifact bytes, SHA256, content commits and owner-report provenance; preserve the actual verdict.
+
+- [Canonical source-only kernel: pass](test-results/2026-11-01-192422Z-canonical-kernel/summary.md) — Recorded run, owning-lane result or source provenance; consult its pinned snapshot and literal verdict.
+
+- [CPU run evidence: 2026-11-01-193449Z-1049989](test-results/2026-11-01-193449Z-1049989/evidence/README.md) — Immutable artifact bytes, SHA256, content commits and owner-report provenance; preserve the actual verdict.
+
+- [Owning-lane handoff](test-results/2026-11-01-193449Z-1049989/owner-handoff.md) — Recorded run, owning-lane result or source provenance; consult its pinned snapshot and literal verdict.
+
+- [CPU test run 2026-11-01-193449Z-1049989](test-results/2026-11-01-193449Z-1049989/summary.md) — Recorded run, owning-lane result or source provenance; consult its pinned snapshot and literal verdict.
+
+- [CPU run evidence: 2026-11-01-195649Z-1104926](test-results/2026-11-01-195649Z-1104926/evidence/README.md) — Immutable artifact bytes, SHA256, content commits and owner-report provenance; preserve the actual verdict.
+
+- [Owning-lane handoff](test-results/2026-11-01-195649Z-1104926/owner-handoff.md) — Recorded run, owning-lane result or source provenance; consult its pinned snapshot and literal verdict.
+
+- [CPU test run 2026-11-01-195649Z-1104926](test-results/2026-11-01-195649Z-1104926/summary.md) — Recorded run, owning-lane result or source provenance; consult its pinned snapshot and literal verdict.
+
+- [isolation: NOT RUN](test-results/2026-11-01-195919Z-isolation/summary.md) — Recorded run, owning-lane result or source provenance; consult its pinned snapshot and literal verdict.
+
+- [performance: NOT RUN](test-results/2026-11-01-195919Z-performance/summary.md) — Recorded run, owning-lane result or source provenance; consult its pinned snapshot and literal verdict.
+
+- [CPU run evidence: 2026-11-01-200835Z-1265041](test-results/2026-11-01-200835Z-1265041/evidence/README.md) — Immutable artifact bytes, SHA256, content commits and owner-report provenance; preserve the actual verdict.
+
+- [Owning-lane handoff](test-results/2026-11-01-200835Z-1265041/owner-handoff.md) — Recorded run, owning-lane result or source provenance; consult its pinned snapshot and literal verdict.
+
+- [CPU test run 2026-11-01-200835Z-1265041](test-results/2026-11-01-200835Z-1265041/summary.md) — Recorded run, owning-lane result or source provenance; consult its pinned snapshot and literal verdict.
+
+- [isolation: NOT RUN](test-results/2026-11-01-201017Z-isolation/summary.md) — Recorded run, owning-lane result or source provenance; consult its pinned snapshot and literal verdict.
+
+- [performance: NOT RUN](test-results/2026-11-01-201017Z-performance/summary.md) — Recorded run, owning-lane result or source provenance; consult its pinned snapshot and literal verdict.
+
+- [CPU run evidence: 2026-11-01-202048Z-1348371](test-results/2026-11-01-202048Z-1348371/evidence/README.md) — Immutable artifact bytes, SHA256, content commits and owner-report provenance; preserve the actual verdict.
+
+- [Owning-lane handoff](test-results/2026-11-01-202048Z-1348371/owner-handoff.md) — Recorded run, owning-lane result or source provenance; consult its pinned snapshot and literal verdict.
+
+- [CPU test run 2026-11-01-202048Z-1348371](test-results/2026-11-01-202048Z-1348371/summary.md) — Recorded run, owning-lane result or source provenance; consult its pinned snapshot and literal verdict.
+
+- [Kexec reproduction configuration inventory](../serve/gpu-kexec/configs/README.md) — Immutable artifact bytes, SHA256, content commits and owner-report provenance; preserve the actual verdict.
+
+- [Named-RAM GPU handover acceptance, 2026-11-01](../serve/gpu-kexec/results/named-ram-gpu-20261101/README.md) — Recorded run, owning-lane result or source provenance; consult its pinned snapshot and literal verdict.
+
+- [L2 diagnostic and hybrid replay evidence](../serve/gpu-l2/results/README.md) — Immutable artifact bytes, SHA256, content commits and owner-report provenance; preserve the actual verdict.
+
 Only Claude edits the governing operator record and design. Documents in
 `docs/proposals/` are proposals; lane reports and manifests establish observed
 results. New evidence indexes describe retained blobs without moving them.
