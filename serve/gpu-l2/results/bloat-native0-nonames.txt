@@ -1,0 +1,12 @@
+add/remove: 0/2 grow/shrink: 0/7 up/down: 0/-4300 (-4300)
+Function                                     old     new   delta
+kgspSendRpc_IMPL                             525     461     -64
+kgspLogRpcDebugInfo                          511     443     -68
+_kgspCheckAndLogTimeout                     3998    3915     -83
+_kgspCompleteRpcHistoryEntry                 143       -    -143
+_kgspLogRpcHistoryEntry.isra                 572     388    -184
+kgspLogRpcDebugInfoToProtobuf               1231    1046    -185
+kgspRecvPoll_IMPL                           1869    1629    -240
+_kgspRpcDrainEvents                         7609    6516   -1093
+rpcName                                     2240       -   -2240
+Total: Before=16342166, After=16337866, chg -0.03%
