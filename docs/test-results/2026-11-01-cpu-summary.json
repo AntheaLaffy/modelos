@@ -1,11 +1,11 @@
 {
-  "run": "2026-11-01-232433Z-1978569",
-  "commit": "907c062a6595c3fd3df9f98df66a5d30df9a6b13",
+  "run": "2026-11-01-233945Z-2061457",
+  "commit": "d2951a8e75b1e903d4e3c077df78af00f57b01b9",
   "overall": "pass",
   "suites": [
     {
       "suite": "unit",
-      "started_utc": "2026-11-01T23:24:51.328079+00:00",
+      "started_utc": "2026-11-01T23:40:12.503491+00:00",
       "checks": {
         "fresh_reference_matches_pin": true,
         "layer_numerics": "numerics.json",
@@ -13,22 +13,22 @@
         "domain_lifecycle": "covered by integration on the real kernel; no standalone host domain unit API"
       },
       "status": "pass",
-      "seconds": 115.76811408996582,
-      "commit": "907c062a6595c3fd3df9f98df66a5d30df9a6b13",
-      "run": "2026-11-01-232433Z-1978569",
-      "evidence": "2026-11-01-232433Z-1978569/evidence"
+      "seconds": 125.60705709457397,
+      "commit": "d2951a8e75b1e903d4e3c077df78af00f57b01b9",
+      "run": "2026-11-01-233945Z-2061457",
+      "evidence": "2026-11-01-233945Z-2061457/evidence"
     },
     {
       "suite": "kernel",
-      "started_utc": "2026-11-01T23:26:47.096273+00:00",
+      "started_utc": "2026-11-01T23:42:18.110663+00:00",
       "checks": {
         "modelos-trim-cpu": {
           "bzImage_bytes": 644096,
           "bzImage_limit": 708608,
-          "image_sha256": "367bb745a7d13e4178ca7437061c5e8d6cd4421d310c9c20d6548736862ea07d",
+          "image_sha256": "073f66b32f33811c51cc33861cad3c234f258b2fa7fa3f5babe61e33aba19ef1",
           "config_sha256": "d80307ffbc3d8a7986f76124cfeab64e1cd390c866c36f73e3003c2ddb84bc04",
           "vmlinux_bytes": 10999928,
-          "vmlinux_sha256": "e89859e845931ec8ff3dd7be7c7c7854623449bb66ddbdff0144f08bcb573baa",
+          "vmlinux_sha256": "9c10cb9c1d93231d18d7c9e9e431348947b85f01a73d48c9d6519cad88e4eb77",
           "entry_audit_pass": true,
           "entry_audit": {
             "file": "/workspaces/build/modelos-trim-cpu/vmlinux",
@@ -54,10 +54,10 @@
         "modelos-trim-cpu-rust": {
           "bzImage_bytes": 644096,
           "bzImage_limit": 708608,
-          "image_sha256": "93f27c416133e996dc5687ac9994f0154cb5cda15d3e59a17234f1b9e4d7a7e7",
+          "image_sha256": "c91274823b30db06ecea94e95efdf4d5bcc12604493a78c1f872858bf04b5ba6",
           "config_sha256": "943d280a8fee0d23295eadb34bde7db4b3b26bac8c53b54409bab5b1cf5335d2",
           "vmlinux_bytes": 11011088,
-          "vmlinux_sha256": "387e3aea46e3a26978419e9b6e0f0bc2bc3ed79c0aa661668a29434bd87ffcca",
+          "vmlinux_sha256": "1fe498c76773198b11fa5c2ea7fba968524a09743357c897c75dbb2a28d28066",
           "entry_audit_pass": true,
           "entry_audit": {
             "file": "/workspaces/build/modelos-trim-cpu-rust/vmlinux",
@@ -82,21 +82,21 @@
         }
       },
       "status": "pass",
-      "seconds": 276.7053418159485,
-      "commit": "907c062a6595c3fd3df9f98df66a5d30df9a6b13",
-      "run": "2026-11-01-232433Z-1978569",
-      "evidence": "2026-11-01-232433Z-1978569/evidence"
+      "seconds": 313.5586166381836,
+      "commit": "d2951a8e75b1e903d4e3c077df78af00f57b01b9",
+      "run": "2026-11-01-233945Z-2061457",
+      "evidence": "2026-11-01-233945Z-2061457/evidence"
     },
     {
       "suite": "integration",
-      "started_utc": "2026-11-01T23:31:23.801727+00:00",
+      "started_utc": "2026-11-01T23:47:31.669433+00:00",
       "checks": {
         "bzImage_bytes": 1057792,
         "bzImage_limit": 1510503,
-        "image_sha256": "98dd28cf4248f321aadf37a6a4eede4a2046aaf288a6ec64d66cfb3d56afaa49",
+        "image_sha256": "6afb0c67aef74f053e1c7a900c63e18fc5c2ddd31cc624e4fd9405c634962d0a",
         "config_sha256": "781794a415fa16f6a3a88512425664aa99aac4ed0ded0fcdcac32511c4176c53",
         "vmlinux_bytes": 11251976,
-        "vmlinux_sha256": "1ba66ebeb8c28b0be63b2033e228ee612178cbbd54f5f8837346ab0002982b27",
+        "vmlinux_sha256": "629f6ea65bd9de0a9ade82551fc2373027c108bc4b4e59605f79d090db9bfe9f",
         "entry_audit_pass": true,
         "entry_audit": {
           "file": "/workspaces/build/serve/kernel/vmlinux",
@@ -115,19 +115,19 @@
         "acceptance": "integration-results.json"
       },
       "status": "pass",
-      "seconds": 311.28242921829224,
-      "commit": "907c062a6595c3fd3df9f98df66a5d30df9a6b13",
-      "run": "2026-11-01-232433Z-1978569",
-      "evidence": "2026-11-01-232433Z-1978569/evidence"
+      "seconds": 301.22161650657654,
+      "commit": "d2951a8e75b1e903d4e3c077df78af00f57b01b9",
+      "run": "2026-11-01-233945Z-2061457",
+      "evidence": "2026-11-01-233945Z-2061457/evidence"
     }
   ],
   "integration_static": {
     "bzImage_bytes": 1057792,
     "bzImage_limit": 1510503,
-    "image_sha256": "98dd28cf4248f321aadf37a6a4eede4a2046aaf288a6ec64d66cfb3d56afaa49",
+    "image_sha256": "6afb0c67aef74f053e1c7a900c63e18fc5c2ddd31cc624e4fd9405c634962d0a",
     "config_sha256": "781794a415fa16f6a3a88512425664aa99aac4ed0ded0fcdcac32511c4176c53",
     "vmlinux_bytes": 11251976,
-    "vmlinux_sha256": "1ba66ebeb8c28b0be63b2033e228ee612178cbbd54f5f8837346ab0002982b27",
+    "vmlinux_sha256": "629f6ea65bd9de0a9ade82551fc2373027c108bc4b4e59605f79d090db9bfe9f",
     "entry_audit_pass": true,
     "entry_audit": {
       "file": "/workspaces/build/serve/kernel/vmlinux",
@@ -167,14 +167,14 @@
     "clean": true
   },
   "cleanup": {
-    "qemu_pid": 2033587,
+    "qemu_pid": 2174554,
     "pid_absent": true,
     "qmp_socket_absent": true,
     "console_exit_zero": true,
     "collection_reserve_removed": true
   },
   "cpu_product_inputs_changed_since_run": [],
-  "comparison_commit": "ecd260a1c9718eae94ca47a05b0ab8e94ce7f4e5",
+  "comparison_commit": "f6dbec95520151167dd74b69ee9bf11fc3f0d270",
   "dirty_source_pins": "Only committed pins were used; foreign trim worktree edits were excluded",
   "hash_acceptance": "ELF hash comparisons are provenance only; source reconstruction, build/static/KVM and image budgets determine acceptance",
   "gpu_owner_reports": "2026-11-01-gpu-status.json",

@@ -2,7 +2,7 @@
   "suite": "performance",
   "status": "not_run",
   "pass": null,
-  "commit": "e6167e29991158ed2a070a47bf4cac9c89b9fac8",
+  "commit": "6273d5b3f6988af2c248a5cb2e1541e1aa9301b7",
   "reason": "Protocol only; qualified same-backend service, controlled hardware and frozen workload/tuning manifests are prerequisites",
   "design_sha256": "dc3ed0f8f41d3df368782f96b2a1f92b353ea1a8fd83d3f84a17382fe6a4cdad",
   "design_source": "docs/design.md sections 0, 2 and 12; quotes 41/45 make performance and measured launch mechanisms primary, with C3 deferred. Sampling choices are test-lane proposals.",
@@ -100,7 +100,7 @@
       "paged KV",
       "multi-stream"
     ],
-    "feature_evidence": "For each feature preserve cubin/compiler/source/config hashes, fresh RM replay and GPU-written completion, reference outputs, queue/memory reclamation and trace coverage",
+    "feature_evidence": "For each feature preserve cubin/compiler/source/config hashes, fresh RM replay and GPU-written completion, reference outputs, queue/memory reclamation and trace coverage. Paged-KV selection additionally needs an independent logical-state oracle and an explicit wrong-mapping/table-bypass control that changes the required output and fails numerically; permutation-invariant output equality is insufficient (A18)",
     "comparison": "Hold model, math, useful work and resource contract fixed across paired mechanisms; attribute CPU enqueue, GPU execution and synchronization separately",
     "overlap": "Separate launch-mechanism experiment; primary-matrix cells may be shared only with identical frozen manifests. Do not sum as unique executed runs"
   },

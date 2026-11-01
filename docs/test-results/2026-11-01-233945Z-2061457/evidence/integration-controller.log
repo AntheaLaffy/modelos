@@ -1,0 +1,2 @@
+{"pid": 2174554, "host": "127.0.0.1", "port": 41161, "qmp": "/workspaces/build/serve/qmp.sock", "started": 1793577024.1826062, "image_sha256": "6afb0c67aef74f053e1c7a900c63e18fc5c2ddd31cc624e4fd9405c634962d0a", "weights_bytes": 1192235008}
+QEMU_EXIT 0
