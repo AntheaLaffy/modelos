@@ -1,0 +1,40 @@
+{
+  "linux_commit": "ce804470d1510fce093fb1b49f03b99adaa0f26c",
+  "gpu_used": false,
+  "cpus": 4,
+  "ram_MiB": 4096,
+  "receiver_initrd": false,
+  "test_only_extra_source": "kernel/kho/verify.c + init/Makefile obj-y entry (test.sh restores both)",
+  "sha256": {
+    "/workspaces/build/modelos-kho-producer/arch/x86/boot/bzImage": "c675dcc95ded0a4ecc95bd931ef9ebfdc3127537dc5b7d888ed6eec2bca84b3e",
+    "/workspaces/build/modelos-kho-receiver/arch/x86/boot/bzImage": "9a834e2b9acde090a55c9a67e96f0dca45d4f8bf0ab2725eca31f2c30feb5d7c",
+    "/workspaces/build/modelos-kho-test/arch/x86/boot/bzImage": "78507383e71acac013ddc1999707c840b9e046e4c4cb4111006d5d67c386da2c",
+    "/workspaces/build/modelos-kho-test/cold.cpio.gz": "48dd00b9f808956d9bef36e8550f2ba139a22bd803ee32000e43047d89bfef71",
+    "/workspaces/build/modelos-kho-receiver/.config": "43d4d69229d0717cea5f6ed5917c3ddb10e97896d753962bd821c0c53c1526ba",
+    "/workspaces/build/modelos-kho-test/.config": "43d4d69229d0717cea5f6ed5917c3ddb10e97896d753962bd821c0c53c1526ba"
+  },
+  "result": {
+    "pass": true,
+    "qemu_exit": 0,
+    "checks": [
+      [
+        "0",
+        "0x000000013ba00000",
+        "0x0000000000200000",
+        "6f9c9dc5"
+      ],
+      [
+        "1",
+        "0x000000013ba00000",
+        "0x0000000000200000",
+        "6f9c9dc5"
+      ]
+    ],
+    "busy_cpus": [
+      0,
+      1,
+      2,
+      3
+    ]
+  }
+}

@@ -6,6 +6,82 @@ are kept separate: prior work motivates the method; only VM logs establish a
 working configuration. Linux and driver sources live outside this repository.
 
 
+## KHO receiver integration (2026-11-01)
+
+The former KHO final-link failure is resolved by Linux fork commit
+`ce804470d` (on top of the serve lane's `f929f7155`). Build public
+`modelos_kho_defconfig`, or use ModelOS profile `modelos-kho-receiver`.
+`CONFIG_KEXEC_HANDOVER_RECEIVER=y` retains the v6.18.57 incoming `kho-v1`
+FDT, early scratch-only allocation, page deserialization/restore APIs and named
+reservation revival. It selects RELOCATABLE; KEXEC/KEXEC_FILE/DEBUGFS, CMA,
+COMPACTION and MIGRATION stay off. Scratch becomes ordinary unmovable kernel
+memory; outgoing serialization/finalization/kexec loading is excluded from the
+source. No rmap, user VMA/fault/COW, LRU, VFS or user-copy implementation was
+added back. The old unresolved-symbol list came from the outgoing file loader
+and CMA/migration branches, not a requirement of this receive-only path.
+
+| Same-source CPU control vs receiver | Control | Receiver | Difference |
+| --- | ---: | ---: | ---: |
+| bzImage bytes | 644096 | 648192 | +4096 |
+| Complete ELF bytes | 11002312 | 11004560 | +2248 |
+| Sized symbols | 9178 | 9223 | +45 |
+| ELF text bytes | 3214994 | 3222869 | +7875 |
+| ELF data bytes | 1376964 | 1377948 | +984 |
+| ELF bss bytes | 884736 | 880640 | -4096 (alignment) |
+
+Costs include relocatable loading, libfdt reading and memblock scratch support;
+no driver/firmware/test probe is included. [Control metrics](kho/control-measure.json),
+[receiver metrics](kho/receiver-measure.json), [entry audit](kho/receiver-entry.json)
+and [cold KVM boot](kho/cold-boot.log) retain the measurements. This is one shared-
+host configuration, not a general KHO performance claim.
+
+A **real RAM-only warm handover passed**, ordinary Linux producer to the trimmed
+receiver: `kho_boot=0` then `1`, physical `0x13ba00000` on both sides, all
+2,097,152 bytes checked and FNV32 `6f9c9dc5` on both. The receiver had no initrd
+or user init, then ran four bound CPL-0/mm-none workers for 20 seconds and
+returned 37 from the lifecycle probe. QMP quit, QEMU exit 0.
+[Full console](kho/warm-boot.log) and [hashes/result](kho/warm-result.json).
+The receiver verification initcall is linked only into the separate test image;
+the measured production receiver has no probe. The test never writes the warm
+pattern, so a missing KHO boot cannot silently initialize a passing result.
+
+The source check also exposed a misplaced old `#ifndef` inside the alternative
+clone syscall signatures. Commit `b4a80d1a3` moves it outside those alternatives:
+normal Linux's clone syscall links again; kernel-only builds still compile it
+out. The ordinary producer now builds and boots, exercising that compatibility
+path as well as KHO's unchanged producer mode.
+
+### Recipe for the kexec lane
+
+Use a clean checkout at `ce804470d` or a later descendant (do not overwrite
+another lane's dirty tree). Build and merge this receive-side profile instead
+of `serve/gpu-kexec/kho.config`, which intentionally describes the producer:
+
+```sh
+make -C "$LINUX" O="$OUT" LLVM=1 modelos_kho_defconfig
+make -C "$LINUX" O="$OUT" LLVM=1 -j4 bzImage vmlinux
+# Receiver command line, with the SAME name/size/alignment as the producer:
+# console=ttyS0 kho=on reserve_mem=2M:4096:modelos-image
+```
+
+For a GPU receiver, start from `modelos_nvidia_defconfig`, enable
+KEXEC_HANDOVER and KEXEC_HANDOVER_RECEIVER, and explicitly disable KEXEC,
+KEXEC_FILE, KEXEC_HANDOVER_DEBUG/DEBUGFS, DEBUG_FS, CMA, COMPACTION and MIGRATION;
+run olddefconfig and inspect the resolved config. Keep that lane's matching
+built-in firmware and L1 payload integration. This test does not qualify GPU
+shutdown/reinitialization, GSP/RM-context adoption, vmalloc payload restoration
+or first-token timing.
+
+The reproduction harness is [kernel/kho/test.sh](../../kernel/kho/test.sh),
+with a guest-only producer loader and shared continuity checker. It expects
+an already built normal producer at `/workspaces/build/modelos-kho-producer`
+and this receiver at `/workspaces/build/modelos-kho-receiver`; four build jobs,
+one four-vCPU/4-GiB VM, no network or VFIO. It temporarily links the receiver
+checker, restores the source files, builds a producer-only module and initrd,
+and controls its own VM by QMP. The producer uses the same fork with MODELOS
+disabled and ordinary KEXEC/KEXEC_FILE/KEXEC_HANDOVER/DEBUGFS enabled. See the
+resolved producer config kept with the evidence. No Workspace/host kexec occurs.
+
 ## Runnable direct RM test and serve-lane handoff
 
 The submission module is now a complete, opt-in built-in SM120 **store test**,

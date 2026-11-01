@@ -1,0 +1,23 @@
+{
+  "elf": "/workspaces/build/tests/2026-10-31-000518Z-578011/workspaces/build/serve/kernel/vmlinux",
+  "references": {
+    "do_mmap": [
+      {
+        "caller": "vm_mmap_pgoff",
+        "instruction": "ffffffff812869b4:\te8 87 eb 00 00       \tcall   ffffffff81295540 <do_mmap>"
+      }
+    ],
+    "handle_mm_fault": [
+      {
+        "caller": "__get_user_pages",
+        "instruction": "ffffffff8128cd85:\te8 16 73 00 00       \tcall   ffffffff812940a0 <handle_mm_fault>"
+      },
+      {
+        "caller": "exc_page_fault",
+        "instruction": "ffffffff81435ff3:\te8 a8 e0 e5 ff       \tcall   ffffffff812940a0 <handle_mm_fault>"
+      }
+    ],
+    "start_thread": [],
+    "user_mode_thread": []
+  }
+}
