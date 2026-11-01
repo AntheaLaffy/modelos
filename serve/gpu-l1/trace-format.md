@@ -102,3 +102,12 @@ operation count and placement inputs. The runner records the resource-trace
 and image hashes alongside the complete QEMU command. Token equality is
 independently checked by `analyze-qwen.py`; replay completion alone is not
 inference acceptance.
+
+The `state_bytes` input controls the private decode-state pool. The recorded
+VRAM allocation schema is unchanged; its size expression references this
+symbol. The native backend selects 64 MiB per stream (`l1_streams=1..4`).
+Each QMD CTA receives a 256-byte command slot and each request owns a distinct
+64-MiB state arena. Queue words 8/9 carry request ID/echo, 10/11 select arena
+and capacity, and words 12..15 record GPU globaltimer start/end. A single
+QMD grid contains all persistent CTAs; it is not a sequence of per-token
+kernel launches. `L1_STREAMS=4` selects the concurrent acceptance run.

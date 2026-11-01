@@ -16,6 +16,7 @@
     "gpu_bias",
     "weights_phys",
     "model_bytes",
+    "state_bytes",
     "va",
     "virt",
     "group",
@@ -34,7 +35,8 @@
   "defaults": {
     "gpu_bias": 0,
     "weights_phys": 4294967296,
-    "model_bytes": 1192235008
+    "model_bytes": 1192235008,
+    "state_bytes": 67108864
   },
   "templates": {
     "virtual": "000000000000000000000000000000000000000000000000",
@@ -324,7 +326,11 @@
       "out": "state",
       "template": "local_memory",
       "cls": 64,
-      "size": 67108864,
+      "size": {
+        "symbol": "state_bytes",
+        "field": "value",
+        "add": 0
+      },
       "gpu": {
         "symbol": "gpu_bias",
         "field": "value",

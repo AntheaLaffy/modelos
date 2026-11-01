@@ -2,7 +2,7 @@
 """Load-time CUDA compilation of the CPU-validated Qwen arithmetic graph.
 
 No CUDA runtime is linked. clang emits PTX; the offline NVIDIA assembler emits
-an sm_120 cubin. A single persistent CTA evaluates whole decode steps. Matrix
+an sm_120 cubin. Persistent CTAs evaluate independent whole decode steps. Matrix
 rows are distributed among lanes; scalar stages preserve the CPU operation
 order. This intentionally makes no throughput claim.
 """
@@ -45,8 +45,10 @@ D void copy_bytes(void *d,const void *s,unsigned n) {for(unsigned i=0;i<n;i++)((
  source=source.replace('\tfor (j = 0; j < Q_DIM; j++)\n\t\ts->x[j] += s->proj[j];\n}', '\tif(!lane())for (j = 0; j < Q_DIM; j++)\n\t\ts->x[j] += s->proj[j];\n\tsync();\n}')
  source=source[:source.index('qu32 q_logits(')]
  tail='''
-extern "C" __attribute__((global)) void qwen_persistent(unsigned *queue,const qu8 *weights,struct q_state *state,float *logits)
+extern "C" __attribute__((global)) void qwen_persistent(unsigned *queue,const qu8 *weights,struct q_state *arena_base,float *logits_base)
 {
+ unsigned block;asm("mov.u32 %0, %%ctaid.x;":"=r"(block));queue+=block*64;
+ if(!lane()){unsigned sm;asm("mov.u32 %0, %%smid;":"=r"(sm));queue[6]=sm;}
  __attribute__((shared)) unsigned command;
  struct q_model model={weights,(const q_header *)weights};
  unsigned previous=0;
@@ -55,10 +57,16 @@ extern "C" __attribute__((global)) void qwen_persistent(unsigned *queue,const qu
   sync();unsigned current=command;
   if(current==0xffffffffU)break;
   if(!current||current==previous)continue;
-  unsigned token=queue[2],position=queue[3];
-  if(!lane())state->capacity=Q_MAX_SEQ;
+  unsigned token=queue[2],position=queue[3],arena=queue[10];
+  struct q_state *state=(struct q_state *)((qu8 *)arena_base+(qu64)arena*0x4000000);
+  float *logits=(float *)((qu8 *)logits_base+(qu64)arena*0x4000000);
+  if(!lane()) {
+   qu64 clock;asm volatile("mov.u64 %0, %%globaltimer;":"=l"(clock));
+   queue[12]=(unsigned)clock;queue[13]=clock>>32;queue[9]=queue[8];
+  }
+  if(!lane()&&arena<queue[11])state->capacity=Q_MAX_SEQ;
   sync();
-  if(token>=Q_VOCAB||position>=Q_MAX_SEQ) {if(!lane())queue[5]=1;}
+  if(token>=Q_VOCAB||position>=Q_MAX_SEQ||arena>=queue[11]) {if(!lane())queue[5]=1;}
   else {
    q_begin(&model,state,token);
    #pragma unroll 1
@@ -72,7 +80,11 @@ extern "C" __attribute__((global)) void qwen_persistent(unsigned *queue,const qu
    }
   }
   sync();
-  if(!lane())asm volatile("st.release.sys.global.u32 [%0],%1;"::"l"(queue+1),"r"(current):"memory");
+  if(!lane()) {
+   qu64 clock;asm volatile("mov.u64 %0, %%globaltimer;":"=l"(clock));
+   queue[14]=(unsigned)clock;queue[15]=clock>>32;
+   asm volatile("st.release.sys.global.u32 [%0],%1;"::"l"(queue+1),"r"(current):"memory");
+  }
   previous=current;
  }
 }

@@ -37,13 +37,20 @@ def main():
  for option in ('BLK_DEV_INITRD','BINFMT_ELF','MULTIUSER'):
   assert f'# CONFIG_{option} is not set' in cfg
  gpu_image=Path('/workspaces/logs/gpu-serve/qwen-compiled-image.json')
- d={'pass':True,'classification':'functional equivalence, one persistent CTA; not a performance claim',
+ d={'pass':True,'classification':f'functional equivalence, {manifest.get("streams",1)} persistent CTA streams; not a performance claim',
     'config_sha256':sha(config),'reference_sha256':sha(golden),'console_sha256':sha(log),'runner_manifest_sha256':sha(result),
     'weights_sha256':sha('/workspaces/models/qwen3-0.6b/qwen3-bf16.bin'),
     'gpu_image':json.loads(gpu_image.read_text()) if gpu_image.exists() else None,
     'gpu_steps':int(finish[1]),'inference_seconds_including_prefill':int(finish[2])/1e9,
     'cases':cases,'persistent_launches':1,'release_semaphore':1,'rm_client_free_status':0,
     'kernel_only':True,'guest_mib':manifest.get('guest_mib',8192),'vcpus':manifest.get('vcpus',4),'source_note':'Pinned public source commits are documented in l1.md; raw run archive is in the runner manifest.'}
+ if manifest.get('streams',1)>1:
+  intervals=[dict(slot=int(n),sm=int(sm),start=int(st),end=int(en)) for n,sm,st,en in re.findall(r'L1_QWEN_GPU_INTERVAL slot=(\d+) sm=(\d+) start=(\d+) end=(\d+)',text)]
+  assert len(intervals)==manifest['streams'] and len({x['slot'] for x in intervals})==len(intervals)
+  overlap=min(x['end'] for x in intervals)-max(x['start'] for x in intervals);assert overlap>0
+  assert f'L1_QWEN_CONCURRENT_PASS streams={manifest["streams"]} peak={manifest["streams"]}' in text
+  assert len(re.findall(r'L1_QWEN_CASE_PASS .*request_echo=\d+ canaries=32',text))==5
+  d['concurrency']={'streams':manifest['streams'],'gpu_intervals':intervals,'overlap_ns':overlap,'distinct_state_arenas':manifest['streams'],'checked_canary_words_per_request':32,'request_id_echo':True}
  if d['gpu_image']:d['gpu_image'].pop('payloads',None)
  out.write_text(json.dumps(d,indent=2)+'\n');print('L1_QWEN_INDEPENDENT_CHECK_PASS cases=5 tokens=320 steps='+str(d['gpu_steps']))
 if __name__=='__main__':main()

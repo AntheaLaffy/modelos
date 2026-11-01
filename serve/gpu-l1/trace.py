@@ -7,7 +7,7 @@ def ref(name,field='value',add=0):return {'symbol':name,'field':field,'add':add}
 def patch(offset,width,value):return {'offset':offset,'width':width,'value':value}
 def make(image,output):
  d=json.loads(Path(image).read_text());origin=d['allocation_calls'];classes=d['resource_classes']
- symbols=['client','device','sub','gpu_bias','weights_phys','model_bytes','va','virt','group','ctx','local','host','error','usermode','doorbell','channel','compute','token','weights','state']
+ symbols=['client','device','sub','gpu_bias','weights_phys','model_bytes','state_bytes','va','virt','group','ctx','local','host','error','usermode','doorbell','channel','compute','token','weights','state']
  ops=[]
  def alloc(name,parent,cls,template,patches=(),source=None):ops.append(dict(op='alloc',out=name,parent=ref(parent),cls=cls,template=template,patches=list(patches),source_call=source))
  alloc('va','device',classes['vaspace'],'vaspace',[patch(4,4,0),patch(8,8,(1<<47)-4096)],origin['vaspace'])
@@ -25,12 +25,12 @@ def make(image,output):
  ops.append(dict(op='control',out='group',object=ref('group'),command=0xa06c0101,template='schedule',capture=False))
  ops.append(dict(op='control',out='token',object=ref('channel'),command=0xc36f0108,template='work_token',capture=True))
  memory('weights','local_memory',d['classes']['memory'],(1192235008+8191)&~8191,0x10000000,2,origin['local_memory'])
- memory('state','local_memory',d['classes']['memory'],0x4000000,0x60000000,2,origin['local_memory'])
+ memory('state','local_memory',d['classes']['memory'],ref('state_bytes'),0x60000000,2,origin['local_memory'])
  for op in ops:
   if op['out'] in ('weights','state'):op['qwen_only']=1
  plan={'format':'modelos-l1-rm','version':1,'driver':'615.78.08','gpu_class':'SM120','source_raw_sha256':d['raw_sha256'],
        'external_symbols':['client','device','sub'],'symbols':symbols,
-       'defaults':{'gpu_bias':0,'weights_phys':0x100000000,'model_bytes':1192235008},
+       'defaults':{'gpu_bias':0,'weights_phys':0x100000000,'model_bytes':1192235008,'state_bytes':0x4000000},
        'templates':{'virtual':'00'*24,'empty':'','schedule':d['control_calls']['0xa06c0101']['params'],'work_token':d['control_calls']['0xc36f0108']['params'],'doorbell':d['payloads']['doorbell']},
        'operations':ops,
        'adaptations':['Kernel bootstrap supplies a fresh privileged RM client/device/subdevice.',

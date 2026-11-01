@@ -15,6 +15,7 @@ assert 512<=MEMORY<=32768
 VCPUS=int(os.environ.get('L1_VCPUS','4'));assert 1<=VCPUS<=4
 PHYSICAL=int(os.environ.get('L1_WEIGHTS_PHYS','0x100000000'),0)
 GPU_BIAS=int(os.environ.get('L1_GPU_BIAS','0'),0)
+STREAMS=int(os.environ.get('L1_STREAMS','1'));assert 1<=STREAMS<=4
 TAG=os.environ.get('L1_RUN_TAG','')
 assert not TAG or all(c.isalnum() or c in '-_' for c in TAG)
 LOG=Path('/workspaces/logs/gpu-serve')
@@ -55,7 +56,7 @@ if os.environ.get('L1_GATE')=='qwen':
     weights=Path('/workspaces/models/qwen3-0.6b/qwen3-bf16.bin')
     assert hashlib.sha256(weights.read_bytes()).hexdigest()=='15f274d4434191168c6f15fa249181aec8691cec378ae066e9e8843a9b171efb'
     args += ['-device',f'loader,file={weights},addr={PHYSICAL:#x},force-raw=on']
-    args[args.index('-append')+1]+=f' memmap=1164292K${PHYSICAL:#x} l1_weights_phys={PHYSICAL:#x} l1_gpu_bias={GPU_BIAS:#x}'
+    args[args.index('-append')+1]+=f' memmap=1164292K${PHYSICAL:#x} l1_weights_phys={PHYSICAL:#x} l1_gpu_bias={GPU_BIAS:#x} l1_streams={STREAMS}'
 for device in DEVICES:args+=['-device',f'vfio-pci,host={device}']
 assert '-initrd' not in args
 mode='uefi' if os.environ.get('L1_UEFI')=='1' else 'bios'
@@ -72,7 +73,7 @@ archive.mkdir(parents=True,exist_ok=False)
 gate=os.environ.get('L1_GATE','probe')
 assert gate in ('probe','resources','replay','qwen')
 record={'classification':'kernel-only GPU/RM initialization prerequisite; no cubin replay',
-        'mode':mode,'guest_mib':MEMORY,'vcpus':VCPUS,'weights_physical':PHYSICAL,'gpu_bias':GPU_BIAS,'archive':str(archive),'before':before,'command':args,'image_sha256':hashlib.sha256(image.read_bytes()).hexdigest()}
+        'mode':mode,'guest_mib':MEMORY,'vcpus':VCPUS,'streams':STREAMS,'weights_physical':PHYSICAL,'gpu_bias':GPU_BIAS,'archive':str(archive),'before':before,'command':args,'image_sha256':hashlib.sha256(image.read_bytes()).hexdigest()}
 boot=LOG/'modelos-l1-probe.log'
 started=time.monotonic()
 with boot.open('w',buffering=1) as log:
