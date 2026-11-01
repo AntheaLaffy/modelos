@@ -2,7 +2,7 @@
 
 Review of [the draft](design-draft.md), including the questions originally
 published in `c7d65a9`. Evidence snapshot:
-[`41ae219`](https://github.com/yunwei37/modelos/tree/41ae219bd093a982ff0bacd4314c131a6e828343),
+[`3f13fe7`](https://github.com/yunwei37/modelos/tree/3f13fe738b3b11ec606fc6b8c19059614c501325),
 read on 2026-11-01 UTC. This review updates only proposal files. Claude owns
 adoption into `docs/design.md` and all edits to the operator's words ([Q37]).
 The governing [numbered quotations](../user-instruction.md) are requirements;
@@ -34,8 +34,15 @@ it does not regenerate or edit either protected canonical file.
 [Q45] makes persistent, host-created CUDA Graph replay, device-side graph and
 persistent+graph candidates to compare. Standard attention/GEMM/tensor-core,
 paged-KV and multi-stream support is required coverage to demonstrate, not an
-inference from the accepted custom L1 kernel. No graph acceptance is published
-at this snapshot. The reusable L1 resource-table follow-up does strengthen
+inference from the accepted custom L1 kernel. Recorded straight-line
+kernel-node graph acceptance now passes; device-side graph, persistent+graph
+and end-to-end launch-performance selection remain unqualified. A later
+[fixed-position native comparison](decisions-review.md#fixed-position-launch-evidence-and-its-decision-limit)
+supplies microbenchmark data; its graph-aware persistent mode is a software
+interpreter, not device-side CUDA Graph launch. The
+[launch/recovery admission review](decisions-review.md#launch-and-recovery-evidence-admission)
+records exact scope, sources and the repaired PAT control. The reusable L1
+resource-table follow-up also strengthens
 fresh-binding evidence; see its [report and matrix](../gpu-serve/l1.md#follow-up-1-reusable-resource-replay-and-two-guest-configurations).
 
 **Observed** means read in a committed lane result, not rerun by this lane.
@@ -47,12 +54,12 @@ functional pass, static audit and production claim are different evidence.
 
 | Area | Current evidence | Consequence for the design |
 | --- | --- | --- |
-| L1 mechanism | [L1 acceptance](../gpu-serve/l1.md#qwen-acceptance-results-pass), [independent token check](../gpu-serve/l1-qwen-checked.json): kernel-only guest, no libcuda/ioctl frontend, full Qwen3-0.6B GPU graph, 320/320 reference tokens, 441 steps on one persistent CTA, release/free and healthy teardown. | RM API-level recording, reconstruction and replay is **demonstrated for this workload**, not merely a proposed GPU path. Preserve that positive result. It does not establish a mature parallel backend, generic CUDA replay, TCP-domain integration, GPU cancellation or training. |
+| L1 mechanism | [L1 acceptance](../gpu-serve/l1.md#qwen-acceptance-results-pass), [independent token check](../gpu-serve/l1-qwen-checked.json): kernel-only guest, no libcuda/ioctl frontend, full Qwen3-0.6B GPU graph, 320/320 reference tokens, 441 steps on one persistent CTA, release/free and healthy teardown. | RM API-level recording, reconstruction and replay is **demonstrated for this workload**, not merely a proposed GPU path. Preserve that positive result. Later GPU/TCP and recorded kernel-node graph acceptances extend functionality on separate images. They do not establish a mature parallel backend, generic CUDA replay, training or performance advantage. |
 | L1 replay coverage | [Normalization and omission experiments](../gpu-serve/l1.md#l1-normalization-and-omission-experiments) and [remaining boundaries](../gpu-serve/l1.md#remaining-boundaries): accepted execution uses a typed workload resource plan with fresh bindings; the complete ioctl audit candidate remains incomplete. | Do not describe acceptance as blindly replaying all captured calls, or as a complete generic checkpoint implementation. Unused opaque schemas do not invalidate the narrower demonstrated mechanism. |
-| L2 | [Native variants](../gpu-serve/l2.md#incremental-native-replayer-and-measured-removals) now run checked kernel-only cubins and remove small host diagnostics while retaining RM bootstrap and compute services. | The remaining question is **what a working independent replayer replaces**. The reported diagnostic byte savings are real, but bootstrap replacement remains zero; no “most RM removed” claim follows. |
+| L2 | [context replacement](../gpu-serve/l2.md#continuation-replacing-the-cpu-compute-object) now runs checked kernel-only cubins without the CPU compute object, retaining RM bootstrap/context mapping, GSP compute allocation and transport. | The remaining question is **what a working independent replayer replaces**. Runtime CPU object removal is demonstrated, but its helper adds linked code; no “most RM removed” or RM-free claim follows. |
 | Kexec | RAM receiver acceptance is followed by [K1 first-token success](../gpu-serve/kexec.md#2026-11-01-k1-gpu-bring-up-and-checked-first-token) after normal old-context release. [K2](../gpu-serve/kexec.md#2026-11-01-k2-precise-negative-result) fails at the fresh RM WPR2 bootstrap guard before adoption. | Bounded weight/cubin reconstruction is demonstrated; full prefix/KV/request/job-state continuation and a controlled recovery gain are not. Do not keep the old receiver-link failure or “GPU not run” as current status. |
 | Trim | [Published direct-RM test](../kernel-trim/README.md#runnable-direct-rm-test-and-serve-lane-handoff): public forks, complete built-in store fixture and hardware entry; no-GPU fixture/boot checks pass. The hardware marker is explicitly expected, not observed. | The 1025-write contract is an available **target**, not an existing hardware pass. The separate L1 test does not retroactively run this fixture. |
-| CPU/test | [Fresh summary](../test-results/2026-11-01-summary.md): reference/numerics, kernel profiles and real serving behavior pass functionally; serving ELF retains four forbidden user-mode symbols. | Overall CPU acceptance is **FAIL** until source-deletion acceptance passes. Do not promote `S5_ALL_PASS` or runtime JSON `pass: true` to a common static-audit pass. |
+| CPU/test | [Fresh summary](../test-results/2026-11-01-summary.md): the latest pinned full rerun passes reference/numerics, kernel profiles, serving behavior and common static audit. | Overall CPU acceptance is **PASS for that snapshot**. The earlier four-symbol failure remains historical; CPU acceptance does not qualify another GPU image or performance claim. |
 
 L1's accepted public implementation is
 [`f929f7155`](https://github.com/yunwei37/linux/commit/f929f7155e173f59f50f889d69af499f7f4f8683),
@@ -92,21 +99,22 @@ questions are not erased by a delegated decision or a narrower milestone.
 | --- | --- | --- |
 | Backend feasibility | L1 custom SM120 Qwen works. Mature general backend, GB10 and backward/optimizer execution are not qualified. | Target/backend/model/precision pins and real same-core serving plus training numerics. A negative port result is recorded as such; it does not convert an inference-only demo into the requested mature backend ([Q14], [Q21]). |
 | Replay completeness and compatibility | L1 bounded symbolic replay works; L2 closes named launch-capture gaps and runs checked native variants, while retaining RM bootstrap/compute services. | Declare supported compatibility envelopes and test fresh bindings/error/lifetime paths. For L2, qualify actual independent replay and matched retained/replaced RM accounting. Keep executable sections, full ELF, firmware and selected inputs separate; small diagnostic removal is not protocol replacement ([Q26], [Q32]–[Q34]). |
-| Kexec safety | Receive-only RAM works. K1 reconstructs first-token execution after context release; held-context K1 and K2 fail at WPR2 bootstrap. | Test full retained request/job state and matched recovery controls. For K2, serialize/adopt the actual RM/GSP/mapping/DMA/IRQ state under an explicit ABI; old-handle control was never reached in the failed test. Keep the literal failure stage and avoid claiming generic adoption impossible ([Q24]–[Q26], [Q35]). |
+| Kexec safety | Receive-only RAM and bounded K1 first-token reconstruction pass; held-context K1/K2 fail at WPR2 bootstrap. The later PAT experiment repairs the cold control; no recovery advantage follows. | Test full retained request/job state and matched recovery controls. For K2, serialize/adopt the actual RM/GSP/mapping/DMA/IRQ state under an explicit ABI; old-handle control was never reached in the failed test. Keep the literal failure stage and avoid claiming generic adoption impossible ([Q24]–[Q26], [Q35]). |
 | Isolation and fault containment — deferred by [Q41] | Private CPU arenas and sequential GPU state do not establish adversarial tenant separation. The current contract is one trusted tenant. | Future C3: threat model/compiler contract plus wrong-generation, failed-prefill, delayed-DMA, cancel/reuse and recovery tests with paired overhead. No current isolation gate. Correct cancellation/DMA lifetime remains necessary for one tenant; completion/free success alone is not a cancel-race proof. |
 | Allocator forward progress | CPU accounting returns to zero at tested checkpoints. Trim documents possible indefinite waits for no-fail allocations without reclaim. | Exhaustion/fault-injection runs proving admission bounds, emergency/recovery progress and safe release/quarantine without unbounded allocation. Balanced arena counters alone do not prove every kernel allocation or GPU DMA lifetime is safe ([Q9], [Q12], [Q26]). |
 | Causal benefit | CPU and one-CTA GPU timings are functional observations. There is no matched optimized same-backend Linux/ModelOS experiment. | Freeze semantics, capacity, protocol/load and timing boundary; record uncertainty and total CPU/device/memory/energy costs at the same SLO. Report a Linux tie/win as a negative result for that condition. Do not promise a gain percentage beforehand ([Q8], [Q16]–[Q18], [Q22]). |
-| Production coverage | Fresh CPU functional acceptance passes but serving static deletion fails; GPU TCP/domain concurrency, training, failover and soak remain open. | Remove `do_mmap`, `handle_mm_fault`, `start_thread`, `user_mode_thread` and pass the complete common audit plus functional rerun. Then GPU serving, training/checkpoint, overload, long-context and reliability evidence. Preserve source deletion ([Q25], [Q26]); [Q41] defers isolation, not numerical or lifetime correctness. |
+| Production coverage | Latest CPU functional/static acceptance and separate GPU/TCP concurrency/cancel/reuse pass. Training, failover, soak and broader GPU qualification remain open. | Preserve image-specific source/audit/functional evidence; qualify optimized GPU operators/backend, training/checkpoint, overload, long-context and reliability. Preserve source deletion ([Q25], [Q26]); [Q41] defers isolation, not numerical or lifetime correctness. |
 | Platform/recovery coupling | g485 reference and L1 guests complete with healthy post-exit device checks. This is not a reset/recovery qualification for all failures or GB10. | Platform-specific initialization, failure detection, safe teardown and approved recovery evidence; preserve firmware/binding/device identity. K2 adoption and unsupported Spark passthrough remain distinct questions. Device recovery authority belongs to the operator/platform owner, not this documentation lane ([Q27]–[Q29]). |
 
-The new [serving call-site record](../kernel-trim/kho/serving-four-symbol-refs.json)
-also narrows the independent static-audit problem: `vm_mmap_pgoff` calls
+The historical [serving call-site record](../kernel-trim/kho/serving-four-symbol-refs.json)
+narrowed the earlier static-audit problem: `vm_mmap_pgoff` calls
 `do_mmap`; `__get_user_pages` and `exc_page_fault` call `handle_mm_fault`.
 That scan finds no direct callers for `start_thread` or `user_mode_thread`,
 which does not prove their source or symbols have been removed. The passing
 receive-only KHO ELF is a different artifact and does not pass the serving
-image's audit. The serving owner must remove the retained paths and rerun its
-own common audit and functional acceptance.
+image's audit. The latest serving owner/test rerun now supplies its own
+passing common audit and functional acceptance; the historical call-site scan
+must not be treated as a current four-symbol failure.
 
 ### Quantifying L2's actual RM replacement
 
@@ -118,13 +126,24 @@ Record firmware and replayer code separately. A claimed reduction must include
 a real GPU output/completion and teardown in the reduced image; no `nvidia.ko`
 process/module label alone proves that statically linked RM was removed.
 
-**Current result:** [the native variants](../gpu-serve/l2.md#incremental-native-replayer-and-measured-removals)
+**Earlier diagnostic result:** [the native variants](../gpu-serve/l2.md#incremental-native-replayer-and-measured-removals)
 remove **2048 text + 9088 rodata = 11136 linked bytes** of host diagnostics,
 with checked cubin output and RM free. The report separately says independent
 RM-free bootstrap replacement remains zero; no bootstrap/compute RPC,
 register-offset or resource-class reduction occurs. Full ELF, relocatable core
 object and compressed-image sizes differ from section deltas and must not be
 substituted for them. This is not replacement of most RM or a performance gain.
+The later [CPU compute-object replacement](../gpu-serve/l2.md#continuation-replacing-the-cpu-compute-object)
+does reduce a runtime CPU resource/class, while retaining the GSP compute
+object and RM services. Its helper adds linked code. The
+[decision review](decisions-review.md#launch-and-recovery-evidence-admission)
+records the matched variant counts, section sizes and missing-FECS negative.
+
+The [runnable-substrate/artifact review](decisions-review.md#runnable-substrate-and-artifact-provenance)
+adds the reusable TCP trim acceptance and current per-artifact rebuild pins.
+The kernel-only socket/iterator path has actual consumers and independent
+source/audit/payload evidence; it is no longer an unclosed TCP port. Runtime
+performance, the Rust model core and mature GPU backend remain unqualified.
 
 ## 4. Evidence-based numeric targets
 
@@ -138,12 +157,13 @@ estimates or synthetic aggregate results.
 | --- | --- | --- | --- |
 | Binding performance gate | **Target:** ModelOS serving SLO-goodput / strongest eligible baseline SLO-goodput >=1.3, or strongest eligible training baseline step time / ModelOS step time >=1.3, at matched work/correctness. | Adopted [performance focus](../design.md#0-performance-focus-quote-41-2026-11-01); [test plan](../test-plan.md#performance-protocol-exact-matrix-not-run) defines the metric/protocol and is NOT RUN. | No achieved gain, blanket platform coverage or OS attribution from a changed backend. Same-core Linux control is separately necessary. |
 | CPU numerical correctness | **Target:** reproduce all 320 greedy tokens, five prompts with 64 outputs each, against the pinned independent reference. Preserve the separate layer/arena checks in the test plan. | [CPU summary](../test-results/2026-11-01-summary.md), unit/numerics links: 320-token equality and 252 layer-numerics checks pass. | Exhaustive model accuracy, training correctness or all future precisions. |
-| L1 numerical/mechanism correctness | **Target:** reproduce 320/320 matching outputs on the pinned five cases and 441 complete GPU steps on one persistent launch, followed by acknowledged release, successful RM free and normal guest teardown. | [L1 results](../gpu-serve/l1.md#qwen-acceptance-results-pass); [JSON fields](../gpu-serve/l1-qwen-checked.json): `gpu_steps=441`, `pass=true`. The steps include prefill; generated tokens are a different count. | High throughput, multi-CTA execution, TCP serving, concurrent cancellation, generic CUDA replay or a ring-wrap result for another image. |
+| L1 numerical/mechanism correctness | **Target:** reproduce 320/320 matching outputs on the pinned five cases and 441 complete GPU steps on one persistent launch, followed by acknowledged release, successful RM free and normal guest teardown. | [L1 results](../gpu-serve/l1.md#qwen-acceptance-results-pass); [JSON fields](../gpu-serve/l1-qwen-checked.json): `gpu_steps=441`, `pass=true`. The steps include prefill; generated tokens are a different count. | High throughput, generic CUDA replay or a ring-wrap result for another image. Later multi-CTA TCP/concurrent-cancel acceptance is a separate artifact, not this single-CTA target. |
 | Direct-RM store/ring fixture | **Target, hardware pending:** 1025 real GPU-written outputs and unique completions, one wrap of the 1024-entry ring, checked drain/cleanup and the fixture's exact output marker. | [Trim report, expected marker and per-launch protocol](../kernel-trim/README.md#exactly-what-the-serve-lane-should-run). No-GPU run says fixture PASS then SKIP; no accepted hardware PASS. | This number is **not a measured hardware result**. L1's 441 persistent steps are not interchangeable with 1025 GPFIFO launches. |
 | CPU domain lifecycle | **Target:** preserve four complete concurrent streams plus a fifth cancelled reference prefix; after the existing 100 additional requests, 110 admitted equals 110 released with active/live/bytes all zero; final checkpoint 115/115 and zero live state. | [October 31 runtime JSON](../test-results/2026-10-31-0012-runtime/evidence/integration-results.json), [November 1 summary](../test-results/2026-11-01-summary.md). Passed for the CPU service. | General kernel leak freedom, GPU arena/DMA reclamation or production tenant isolation. |
-| Source-deletion regression | **Target:** common audit reports zero forbidden user-entry/user-MM symbols for the actual serving image, while numerics/runtime still pass. | [Summary](../test-results/2026-11-01-summary.md): trim C/Rust images pass; serving image retains the four named symbols and fails. Runtime task scans showing zero user address spaces do not change that. | An overall pass before the static failure is fixed; a static result borrowed from another ELF. |
+| Reusable source-series regression | **Target:** reproduce clean application of the 11 core commits, or 12 including receive-only KHO, to the pinned upstream tag; rebuild and audit the selected actual consumer image. | [Final application record](../kernel-trim/net/final-series-application.json) records both clean trees; [TCP result](../kernel-trim/net/final-serving-result.json) adds actual token/concurrency/lifecycle acceptance. | A source-only tree is not the full application fork, a GPU run or an image-size/performance guarantee. |
+| Source-deletion regression | **Target:** common audit reports zero forbidden user-entry/user-MM symbols for the actual serving image, while numerics/runtime still pass. | [Summary](../test-results/2026-11-01-summary.md): latest trim C/Rust and serving images pass their common audits and functionality; historical four-symbol failures remain recorded. | A static result borrowed from another ELF or a runtime scan substituted for the common audit. |
 | KHO RAM prerequisite | **Target:** reproduce individual validation of 2097152 bytes, actual warm-KHO marker, matching producer/receiver FNV32 `6f9c9dc5`, and kernel-only receiver entry audit. | Historical stock control and later [trim warm result](../kernel-trim/kho/warm-result.json) pass. The ordinary Linux producer and trimmed receiver use the same physical `0x13ba00000` region; four workers then run at CPL 0/mm-none, with normal QEMU exit. | Retained weights/KV, GPU context, GSP adoption, or any recovery-time ceiling. |
-| K1 reconstruction prerequisite | **Target:** reproduce weight/cubin integrity, kernel-only GPU reconstruction and the checked reference first token with normal prior context release; report the full timing boundary. | [K1](../gpu-serve/kexec.md#2026-11-01-k1-gpu-bring-up-and-checked-first-token): token 59039, host-observed 30.548 s with 100-ms polling. Cold observation 82.893 s has different start/state/image. | No derived speedup, recovery-time ceiling or prefix/KV/request/job continuation. K2 separately fails before adoption. |
+| K1 reconstruction prerequisite | **Target:** reproduce weight/cubin integrity, kernel-only GPU reconstruction and the checked reference first token with normal prior context release; report the full timing boundary. | [K1](../gpu-serve/kexec.md#2026-11-01-k1-gpu-bring-up-and-checked-first-token): checked first token after context release. The [later PAT control](../gpu-serve/kexec.md#cache-state-attribution-and-corrected-gpu-default) supersedes historical startup contrasts; see the decision review for repeated timings and exact boundaries. | No derived speedup, recovery-time ceiling or prefix/KV/request/job continuation. K2 separately fails before adoption. |
 | CPU functional rate reporting | **Target:** publish rates with the existing single-stream 64-token and four-stream 256-token timing boundaries and raw durations; use the measured anchors below for investigation, not hard pass floors. | [Historical service table](../minimal-serve/README.md#kernel-specialization-and-evidence-s5): 5.525 tokens/s from 64 tokens / 11.583 s; 13.889 tokens/s from 256 / 18.432 s, at the report's displayed precision. Fresh raw values appear below. | Production TTFT/ITL percentiles, optimized same-backend speedup or guaranteed minimum throughput on a shared host. |
 
 ### Receiver image size anchors
@@ -154,7 +174,13 @@ and 648192 bytes for the receiver, reported difference +4096 bytes. **Target:**
 retain the kernel-only audit and RAM correctness while reporting matched image
 sizes against these anchors; do not turn one compiler/configuration result into
 a universal size ceiling. These are compressed image sizes, not RAM residency.
-The measured receiver excludes the verification probe; the warm acceptance
+These are historical anchors. The [new trim checkpoint](../kernel-trim/net/final-summary.json)
+records CPU/KHO compressed files of 623616/627712 bytes and RM/KHO files of
+7398400/7402496 bytes; each pair still differs by 4096 bytes. The RM profiles
+have no firmware/GPU acceptance. The independent CPU TCP image is 988160 bytes,
+with its own config/toolchain and payload record. These figures must not be
+combined into a universal runtime footprint or a size-only speedup claim.
+The earlier measured receiver excludes the verification probe; its warm acceptance
 uses the separate test image named in its manifest. No GPU or first-token timing
 was measured in this experiment.
 
@@ -216,13 +242,15 @@ additional unmeasured performance or recovery threshold.
 
 ## 5. Adoption checklist for Claude
 
-- Change the L1 feasibility statement to **demonstrated mechanism, functional
-  single CTA**; retain mature-backend, parallel-service and training gaps.
-- Split L1 acceptance, L2 diagnostic removal/retained bootstrap, the pending
-  direct-RM fixture, KHO RAM, bounded K1 first-token success and K2's precise
-  bootstrap negative into separate rows. The old receiver failure is superseded.
-- Preserve the serving-image static **FAIL**, even where a runtime checker
-  reports success. Fixes and reruns belong to their owning lanes, not this review.
+- Preserve the original functional single-CTA L1 result, plus separate
+  GPU/TCP and recorded kernel-node graph acceptance. Retain mature-backend,
+  efficient multi-SM execution, broader graph-operation and training gaps.
+- Split L1 persistent/TCP/graph images, L2 CPU-object replacement/retained
+  bootstrap, the pending direct-RM fixture, KHO RAM, bounded K1 first-token
+  success and K2's precise negative. The old receiver failure is superseded;
+  the PAT experiment repairs the startup control without proving a C2 gain.
+- Record the latest serving-image static/functionality **PASS** for its pinned
+  image and preserve historical failures. Do not borrow it for another image.
 - Preserve Section 4's binding performance gate and sourced lab regressions.
   Reconcile old D5/Section 2 text without replacing >=1.3x by functional counts;
   keep planned SLO profiles and unsupported outcome claims distinct.
