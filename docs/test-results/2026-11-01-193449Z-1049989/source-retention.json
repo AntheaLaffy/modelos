@@ -1,0 +1,10 @@
+{
+  "recorded_utc": "2026-11-01T20:22:47.880254+00:00",
+  "action": "remove_reconstructible_source_checkouts",
+  "paths": [
+    "/workspaces/build/tests/2026-11-01-193449Z-1049989/workspaces/src/linux",
+    "/workspaces/build/tests/2026-11-01-193449Z-1049989/workspaces/src/linux-series",
+    "/workspaces/build/tests/2026-11-01-193449Z-1049989/workspaces/src/linux-serve"
+  ],
+  "reason": "PVC reached 97% during newest-pin run; only completed test-owned source copies removed. All evidence, compiled images and per-run directories retained; shared trees untouched"
+}

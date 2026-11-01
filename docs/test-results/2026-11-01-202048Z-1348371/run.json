@@ -1,0 +1,152 @@
+{
+  "run": "2026-11-01-202048Z-1348371",
+  "commit": "97586d956391d8bbe552c2cc0699382042d55117",
+  "suite": "all",
+  "date_timezone": "America/Los_Angeles",
+  "workspace": "modelos-dev",
+  "hostname": "coder-21b4f7a2-4aca-4772-91b6-de8764c961b4-d7dcfd76f-5dvm6",
+  "source_worktree": "",
+  "jobs": "4",
+  "guest_limits": {
+    "MiB": 4096,
+    "vcpus": 4
+  },
+  "sandbox": "/workspaces/build/tests/2026-11-01-202048Z-1348371/workspaces",
+  "status": "pass",
+  "linux_pin": {
+    "LINUX_URL": "https://github.com/yunwei37/linux.git",
+    "LINUX_BRANCH": "modelos/v6.18.57",
+    "LINUX_COMMIT": "d2d392a2e8caff8ce42baa29c460f75d9aba5ed4",
+    "NVIDIA_URL": "https://github.com/yunwei37/open-gpu-kernel-modules.git",
+    "NVIDIA_BRANCH": "modelos/615.78.08",
+    "NVIDIA_COMMIT": "194190ef8111df5b95eee594b8750afa2646b03f"
+  },
+  "serving_pin": {
+    "LINUX_URL": "https://github.com/yunwei37/linux.git",
+    "LINUX_BRANCH": "modelos/v6.18.57",
+    "LINUX_COMMIT": "0c80538f2869d76cd7ad5cb4fc50cc244fbb962b",
+    "NVIDIA_URL": "https://github.com/yunwei37/open-gpu-kernel-modules.git",
+    "NVIDIA_BRANCH": "modelos/615.78.08",
+    "NVIDIA_COMMIT": "3751c47901dccc668830e38f8970c06788a4e314"
+  },
+  "exit_code": 0,
+  "suites": [
+    {
+      "suite": "unit",
+      "started_utc": "2026-11-01T20:21:04.170376+00:00",
+      "checks": {
+        "fresh_reference_matches_pin": true,
+        "layer_numerics": "numerics.json",
+        "host_greedy": "host-check.json",
+        "domain_lifecycle": "covered by integration on the real kernel; no standalone host domain unit API"
+      },
+      "status": "pass",
+      "seconds": 63.54637575149536,
+      "commit": "97586d956391d8bbe552c2cc0699382042d55117",
+      "run": "2026-11-01-202048Z-1348371",
+      "evidence": "2026-11-01-202048Z-1348371/evidence"
+    },
+    {
+      "suite": "kernel",
+      "started_utc": "2026-11-01T20:22:07.716844+00:00",
+      "checks": {
+        "modelos-trim-cpu": {
+          "bzImage_bytes": 644096,
+          "bzImage_limit": 708608,
+          "image_sha256": "7813902e9b330ad49b0a60594c9cc83ea4401b7ea23d74d0bf9071bb78e364b9",
+          "config_sha256": "d80307ffbc3d8a7986f76124cfeab64e1cd390c866c36f73e3003c2ddb84bc04",
+          "vmlinux_bytes": 11001864,
+          "vmlinux_sha256": "27d01d2f3d73b4be7cf4434c66197d8d508e9bf10c246a2f181aa3175d759343",
+          "entry_audit_pass": true,
+          "entry_audit": {
+            "file": "/workspaces/build/modelos-trim-cpu/vmlinux",
+            "default_user_gdt": {
+              "4": "0x0",
+              "5": "0x0",
+              "6": "0x0"
+            },
+            "remaining_user_entry_symbols": [],
+            "cpu_syscall_return_instructions": [],
+            "kernel_iret_instructions": 6,
+            "definition": "Static final-ELF check, not a runtime transition counter or hardware proof. Kernel IRET remains for IRQ/NMI return."
+          },
+          "size_pass": true,
+          "trim_record_provenance": {
+            "record": "current-cpu-measure.json",
+            "recorded_vmlinux_sha256": "7ffc378a9d8bdf5642a68a27f2b948db560ee18115ead049ca25fd696e929b2e",
+            "actual_matches": false,
+            "acceptance": "Informational only: timestamps/compiler/build paths may change the hash"
+          },
+          "status": "pass"
+        },
+        "modelos-trim-cpu-rust": {
+          "bzImage_bytes": 644096,
+          "bzImage_limit": 708608,
+          "image_sha256": "9053e49519357b856787ae1d0ed621be872f82e19b43bdd2c8f09a318b9a7351",
+          "config_sha256": "943d280a8fee0d23295eadb34bde7db4b3b26bac8c53b54409bab5b1cf5335d2",
+          "vmlinux_bytes": 11013096,
+          "vmlinux_sha256": "73f51c8c1eddfbb2b203b64956a41822e0481d14a32d5758d8262d5def55c322",
+          "entry_audit_pass": true,
+          "entry_audit": {
+            "file": "/workspaces/build/modelos-trim-cpu-rust/vmlinux",
+            "default_user_gdt": {
+              "4": "0x0",
+              "5": "0x0",
+              "6": "0x0"
+            },
+            "remaining_user_entry_symbols": [],
+            "cpu_syscall_return_instructions": [],
+            "kernel_iret_instructions": 6,
+            "definition": "Static final-ELF check, not a runtime transition counter or hardware proof. Kernel IRET remains for IRQ/NMI return."
+          },
+          "size_pass": true,
+          "trim_record_provenance": {
+            "record": "current-rust-measure.json",
+            "recorded_vmlinux_sha256": "80d8a90a8962480e8be60146f2fa1a8e8f563a768cfe0b5bbbad6dae25f8b3da",
+            "actual_matches": false,
+            "acceptance": "Informational only: timestamps/compiler/build paths may change the hash"
+          },
+          "status": "pass"
+        }
+      },
+      "status": "pass",
+      "seconds": 202.3646275997162,
+      "commit": "97586d956391d8bbe552c2cc0699382042d55117",
+      "run": "2026-11-01-202048Z-1348371",
+      "evidence": "2026-11-01-202048Z-1348371/evidence"
+    },
+    {
+      "suite": "integration",
+      "started_utc": "2026-11-01T20:25:30.081555+00:00",
+      "checks": {
+        "bzImage_bytes": 1070080,
+        "bzImage_limit": 1510503,
+        "image_sha256": "14089b93e9370c03d9c431b3537364a24d6b8848de7461b0463bafcffb17c2ed",
+        "config_sha256": "08c24ae0d8f7ca681415bc716c13d43c7671626400065e0ff3f64ab0931bb232",
+        "vmlinux_bytes": 11272928,
+        "vmlinux_sha256": "5a375cf3e7f595835a3e3f3592725a6cca54e211968e065865373346f5f7976e",
+        "entry_audit_pass": true,
+        "entry_audit": {
+          "file": "/workspaces/build/serve/kernel/vmlinux",
+          "default_user_gdt": {
+            "4": "0x0",
+            "5": "0x0",
+            "6": "0x0"
+          },
+          "remaining_user_entry_symbols": [],
+          "cpu_syscall_return_instructions": [],
+          "kernel_iret_instructions": 6,
+          "definition": "Static final-ELF check, not a runtime transition counter or hardware proof. Kernel IRET remains for IRQ/NMI return."
+        },
+        "size_pass": true,
+        "static_status": "pass",
+        "acceptance": "integration-results.json"
+      },
+      "status": "pass",
+      "seconds": 194.478182554245,
+      "commit": "97586d956391d8bbe552c2cc0699382042d55117",
+      "run": "2026-11-01-202048Z-1348371",
+      "evidence": "2026-11-01-202048Z-1348371/evidence"
+    }
+  ]
+}

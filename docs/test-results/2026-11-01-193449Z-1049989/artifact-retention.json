@@ -5,5 +5,6 @@
   "sha256": "15f274d4434191168c6f15fa249181aec8691cec378ae066e9e8843a9b171efb",
   "recorded_utc": "2026-11-01T20:06:51.473399+00:00",
   "reason": "Space for the serving-rebase fresh test; all per-run directories, raw logs, JSON, source/build images and original shared model/checkpoint remain",
-  "regeneration": "serve/prepare_model.py from the retained pinned checkpoint; reference and SHA256 retained in evidence/reference.json"
+  "regeneration": "serve/prepare_model.py from the retained pinned checkpoint; reference and SHA256 retained in evidence/reference.json",
+  "followup": "See source-retention.json for later source-copy reclamation; raw evidence and compiled images remain"
 }
