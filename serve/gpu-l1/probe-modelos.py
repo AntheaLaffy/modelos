@@ -59,6 +59,8 @@ if mode=='uefi':
     args[args.index('-append')+1]+=' efi=noruntime'
 archive=Path('/workspaces/traces/l1')/('kernel-'+mode+'-'+time.strftime('%Y%m%d-%H%M%S',time.gmtime()))
 archive.mkdir(parents=True,exist_ok=False)
+gate=os.environ.get('L1_GATE','probe')
+assert gate in ('probe','resources','replay')
 record={'classification':'kernel-only GPU/RM initialization prerequisite; no cubin replay',
         'mode':mode,'archive':str(archive),'before':before,'command':args,'image_sha256':hashlib.sha256(image.read_bytes()).hexdigest()}
 boot=LOG/'modelos-l1-probe.log'
@@ -84,10 +86,15 @@ record['needs_host_reboot']=record['after'][DEVICES[0]]['vendor']=='0xffff'
 if record['needs_host_reboot']:(LOG/'GPU_NEEDS_HOST_REBOOT').write_text('GPU vendor is 0xffff; stop GPU work.\n')
 text=boot.read_text(errors='replace')
 record['probe_pass']='L1_RM_PROBE_PASS' in text and 'L1_RM_CONTEXT cpl=0 mm=none' in text
+record['gate']=gate
+record['resources_pass']='L1_REPLAY_RESOURCES_PASS' in text
+record['replay_pass']='L1_REPLAY_PERSISTENT_PASS' in text
 record['kernel_ready']='MODELOS_READY' in text
-record['pass']=record['probe_pass'] and record['kernel_ready'] and record['qemu_exit']==0
-(REPORT/'l1-modelos-probe-result.json').write_text(json.dumps(record,indent=2)+'\n')
-(REPORT/'l1-modelos-probe.log').write_text(text)
+record['pass']=record[{'probe':'probe_pass','resources':'resources_pass','replay':'replay_pass'}[gate]] and record['kernel_ready'] and record['qemu_exit']==0
+record['classification']={'probe':'kernel-only GPU/RM initialization prerequisite; no cubin replay','resources':'kernel-only direct RM resource mapping/channel validation; no cubin launch','replay':'kernel-only persistent cubin launch and checked request'}[gate]
+base='l1-modelos-probe' if gate=='probe' else 'l1-'+gate
+(REPORT/(base+'-result.json')).write_text(json.dumps(record,indent=2)+'\n')
+(REPORT/(base+'.log')).write_text(text)
 (archive/'boot.log').write_text(text)
 (archive/'result.json').write_text(json.dumps(record,indent=2)+'\n')
 print(json.dumps(record,indent=2),flush=True)

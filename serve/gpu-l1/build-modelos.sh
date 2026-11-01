@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
-# Build the trim lane's pinned public forks with firmware, without a guest.
+# Build the recorded L1 workload with public fork sources; no GPU is accessed.
 set -euo pipefail
 repo=$(cd "$(dirname "$0")/../.." && pwd)
-source "$repo/kernel/sources.env"
-# L1 consumer atop the trim fork; do not change the trim lane source manifest.
-LINUX_COMMIT=b643c40bb
+LINUX_URL=https://github.com/yunwei37/linux.git
+LINUX_BRANCH=modelos/v6.18.57
+LINUX_COMMIT=d381fb0dc
+NVIDIA_URL=https://github.com/yunwei37/open-gpu-kernel-modules.git
+NVIDIA_BRANCH=modelos/615.78.08
 NVIDIA_COMMIT=3751c47901dccc668830e38f8970c06788a4e314
 src=/workspaces/src/linux-serve
 nv=/workspaces/src/nvidia-modelos
@@ -18,23 +20,26 @@ for item in linux nvidia; do
   git -C "$path" checkout --detach "$commit"
  fi
  test "$(git -C "$path" rev-parse HEAD)" = "$(git -C "$path" rev-parse "$commit")"
+ git -C "$path" diff --quiet HEAD --
 done
-export LINUX_SRC=$src NVIDIA_SRC=$nv JOBS=4 LLVM=1
-"$repo/kernel/nvidia-prepare.sh"
-mkdir -p "$out"
-cp "$repo/kernel/configs/modelos-trim-core-gpu.config" "$out/.config"
-firmware='nvidia/615.78.08/gsp_ga10x.bin nvidia/615.78.08/ucodes_ga10x.bin nvidia/615.78.08/gsp_tu10x.bin nvidia/615.78.08/ucodes_tu10x.bin'
-"$src/scripts/config" --file "$out/.config" --enable MODELOS_L1 --enable EFI --enable EFI_STUB --enable RELOCATABLE --disable EFI_MIXED \
- --set-str EXTRA_FIRMWARE "$firmware" \
- --set-str EXTRA_FIRMWARE_DIR /workspaces/build/gpu-serve/reference/root/lib/firmware
-make -C "$src" O="$out" olddefconfig
-make -C "$src" O="$out" -j4 prepare
-# conftest.sh changes into its source directory, so relative -I$(obj) fails
-# in a clean out-of-tree build. Keep the fork unchanged; supply absolute paths.
+if [ -e "$src/drivers/modelos-nvidia" ] || [ -L "$src/drivers/modelos-nvidia" ]; then
+ test "$(readlink -f "$src/drivers/modelos-nvidia")" = "$(realpath "$nv/kernel-open")"
+else
+ ln -s "$nv/kernel-open" "$src/drivers/modelos-nvidia"
+fi
+export PTXAS=${PTXAS:-/workspaces/venvs/gpu-serve/lib/python3.13/site-packages/nvidia/cuda_nvcc/bin/ptxas}
+test -x "$PTXAS"
+make -C "$nv" -j4 kernel-open/nvidia/nv-kernel.o_binary
+mkdir -p "$out/init/modelos_l1"
+cp "$repo/serve/gpu-l1/modelos.config" "$out/.config"
+python3 "$repo/serve/gpu-l1/image.py" header "$repo/serve/gpu-l1/workload-image.json" "$out/init/modelos_l1/l1-image.h"
+make -C "$src" O="$out" LLVM=1 olddefconfig
+make -C "$src" O="$out" LLVM=1 -j4 prepare
+# conftest.sh changes directory; probes need absolute generated-header paths.
 probe_flags=$(sh "$nv/kernel-open/conftest.sh" clang x86_64 "$src" "$out" build_cflags)
 probe_flags+=" -I$out/drivers/modelos-nvidia -I$nv/kernel-open"
-make -C "$src" O="$out" -j4 NV_CFLAGS_FROM_CONFTEST="$probe_flags" drivers/modelos-nvidia/
-make -C "$src" O="$out" -j4 NV_CFLAGS_FROM_CONFTEST="$probe_flags" bzImage vmlinux
-cp "$out/.config" "$repo/serve/gpu-l1/modelos.config"
+# The consumer includes nv-linux.h, so generate driver conftests first.
+make -C "$src" O="$out" LLVM=1 -j4 NV_CFLAGS_FROM_CONFTEST="$probe_flags" drivers/modelos-nvidia/
+make -C "$src" O="$out" LLVM=1 -j4 NV_CFLAGS_FROM_CONFTEST="$probe_flags" bzImage vmlinux
 sha256sum "$out/arch/x86/boot/bzImage" "$out/vmlinux" > "$out/SHA256SUMS"
 echo L1_MODEL_OS_IMAGE_BUILT

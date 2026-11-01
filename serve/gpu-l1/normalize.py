@@ -154,7 +154,7 @@ def main(raw,output):
         qmd=qmds[0];image=bytearray(qmd['raw']);relocations=[]
         # Address fields from tinygrad's pinned nv_615.py QMDv5 definitions.
         address_fields=[('program',1055,1024,1076,1056,4),
-                        ('release0',511,480,536,512,0)]
+                        ('release0',511,480,536,512,0),('program_prefetch',1919,1888,1936,1920,8)]
         address_fields += [(f'constant{i}',1375+i*64,1344+i*64,1394+i*64,1376+i*64,6) for i in range(8)]
         number=int.from_bytes(image,'little')
         for name,hi,lo,hi2,lo2,shift in address_fields:
