@@ -13,6 +13,99 @@ still meet that requirement. Evidence can support trying an architecture
 without demonstrating its performance or production readiness. Claude decides
 from the evidence under [Q40]; no operator answer is pending.
 
+## Current D1/D2 evidence: launch choice and request continuation
+
+Read at [snapshot 907c062](https://github.com/yunwei37/modelos/tree/907c062a6595c3fd3df9f98df66a5d30df9a6b13). This targeted update supersedes
+older "no KV/cursor continuation" and "no measured launch selection" status
+below, while preserving the earlier experiments as historical evidence.
+Neither result meets the binding strongest-baseline performance gate.
+
+### D1: a measured local choice, with a large backend gap
+
+The [multi-CTA report](../gpu-serve/l1.md#multi-cta-decoder-and-measured-selection-quote-45-step-4),
+[measurement capsule](../gpu-serve/l1-parallel-measurements.json) and
+[strict image audit](../gpu-serve/l1-parallel-strict.json) qualify the pinned
+ordinary-nvcc decoder on RTX 5090: 170 CTAs, 256 threads each, BF16 checkpoint
+weights but strict FP32-order reductions and FP64 exp. Graph and persistent
+each match five 64-token cases plus a separate 128-token output, **896/896
+tokens total**. This is custom arithmetic, not the mature optimized backend.
+
+| Native mode | Five-case decode tokens/s | 128/128 decode tokens/s | 128/128 output tokens/s, including prefill | 128/128 TTFT, ms |
+| --- | ---: | ---: | ---: | ---: |
+| Recorded one-node Graph | 32.052 | 10.926 | 7.980 | 4416.6 |
+| Cooperative persistent queue | 28.423 | 9.630 | 7.043 | 4985.7 |
+
+Values are rounded from the linked capsule to three decimals for rates and
+one for TTFT. Four vCPUs/8192 MiB, batch one, unlocked clocks, one acceptance
+pass per mode, Graph first; upload is excluded and one CPU busy-polls. Decode
+rates exclude the first output; output rates include token-by-token prefill.
+The image has **no TCP** and does not replace the existing four-stream service.
+It is neither a randomized repeated comparison nor a serving SLO result.
+
+**Proposed implementation default for Claude under [Q40], [Q45]:** use the
+finite Graph path for this decoder/configuration, and reselect after backend,
+shape or service integration changes. The previous one-warp tie does not make
+persistence universal. True native device-side CUDA Graph remains loader-
+blocked; the software graph interpreter is a different mechanism.
+
+At the matching batch-one 128/128 shape, the capsule cites **757.306 output
+tokens/s** from the pinned SGLang matrix versus **7.980** here. Arithmetic,
+prefill, prompts, RAM, repetitions and HTTP/internal boundaries differ: this
+is a visible engineering gap, not a matched OS ratio or achieved target. The
+Graph decode GPU interval is **91.516 ms** versus **91.523 ms** CPU submission-
+through-completion (capsule means, rounded to three decimals). GPU work and
+barriers dominate this particular decoder; these different clocks do not
+calibrate queue/transport latency. Prioritize actual optimized arithmetic and
+batched prefill, then rerun the launch/service comparison and same-core Linux
+control; host submission removal alone is not evidence of closing this gap.
+
+The [standard-operation follow-up](../gpu-serve/l1.md#ordinary-performance-kernels-quote-45-step-3)
+also passes the actual five-node optimization dependency chain after combined
+fixture/ABI fixes, rebuilt from the public pin. This supersedes the earlier
+chain-timeout status. Keep the historical failure; these fixes do not isolate
+its single cause or qualify a generic graph ABI/production attention library.
+
+### D2: real request data now survives reconstructed execution
+
+Source: [request-state method/results](../../serve/gpu-kexec/experiments/request-state/results.md),
+[all samples](../../serve/gpu-kexec/experiments/request-state/results/samples.csv),
+[run admission](../../serve/gpu-kexec/experiments/request-state/results/runs.json)
+and [artifact pins](../../serve/gpu-kexec/experiments/request-state/results/artifacts.json).
+Linux quiesces and snapshots GPU-produced FP32 KV/state plus cursor into a
+versioned pointer-free KHO record, closes the old context, then ModelOS creates
+fresh RM resources and restores into a zeroed allocation at a different GPU
+VA. **58782728 arena bytes** are copied, including unused capacity; FNV detects
+accidental corruption, not hostile-checkpoint authenticity. No old GPU context,
+queue or pointer is adopted. This supports D2's retained-data/reconstruction
+route under [Q32]–[Q35], rather than only byte retention or a fresh first token.
+
+| Checkpoint after emitted outputs | Restore full-pause median, s | Serial-prefix-replay full-pause median, s | Successor steps: restore / replay |
+| --- | ---: | ---: | ---: |
+| 8 | 6.024 | 39.233 | 8 / 41 |
+| 32 | 6.234 | 65.969 | 8 / 65 |
+
+These are medians of three separate guests per cell, rounded to three decimal
+places: **12 positive guests / 96 checked new tokens** in total. Restore skips
+prefix recomputation; its next eight outputs match the reference at the saved
+cursor. A separate one-bit corruption control rejects before inference and
+has no successor outputs. Public-source rebuild/restore is an additional
+functional acceptance outside these timing samples.
+
+Pause starts at quiescence and includes snapshot, context teardown, publication,
+shutdown/kexec, new RM, validation/copies and first correct new token. Immutable
+preparation occurs before the old request starts and is excluded. Polling is
+100 ms; gateway delivery/reconnection is not measured. **Every restore sample
+misses the canonical proposed 5-s handoff target.** The serial control is a
+same-artifact mechanism ablation, not tuned-Linux checkpoint recovery or a
+normal-engine baseline; earlier cold-start numbers use a different boundary.
+
+**Admission:** bounded request-data continuity now passes; full C2, K2/context
+adoption, multiple requests/generations, cancellation, training-state resume,
+gateway delivery and production recovery remain unqualified. Extend this ABI
+to the optimized backend and compare matched Linux checkpoint/reload at the
+same complete-pause boundary. Do not label reconstruction as live adoption or
+use a serial-recompute ratio as the paper's OS performance result.
+
 ## D1: a load-time execution set, with launch mechanism measured
 
 **Decision.** Several compiled kernels are permitted; a whole-model kernel is
@@ -85,8 +178,9 @@ normal release of the old CUDA context. The later
 [cache-state control](../gpu-serve/kexec.md#cache-state-attribution-and-corrected-gpu-default)
 identifies and repairs the earlier cold-path PAT confound. Its repeated
 observations are detailed below; historical cold/warm startup values must not
-support a recovery-speedup claim. No prefix/KV/request or job-state continuation
-is demonstrated. The [K2 result](../gpu-serve/kexec.md#2026-11-01-k2-precise-negative-result)
+support a recovery-speedup claim. That earlier experiment has no request
+continuation; the current request-state result above now adds bounded KV/cursor
+resume. Job-state and production recovery remain unqualified. The [K2 result](../gpu-serve/kexec.md#2026-11-01-k2-precise-negative-result)
 remains a measured failure before adoption: fresh RM rejects already-live WPR2
 state. The old-handle control query never executes. The cache experiment uses
 its own pinned source/cubin and does not rerun K2. Public source recipes and
@@ -272,7 +366,7 @@ use different builds and do not jointly qualify an untested combined image.
 | Recorded host-created graph, D1 | [Graph check](../gpu-serve/l1-launch-graph-checked.json): stock and ModelOS each pass **320 tokens / 441 steps**; normalized graph has **3 nodes**, edges `0->1->2`. [Owner report](../gpu-serve/l1.md#captured-cuda-graph-kernel-only-execution-passed): each node uses one 32-thread CTA; ModelOS rebinds code/cbuf0, QMDs and dependency addresses, submitting only the root. Its own entry audit passes, with no guest libcuda. | Typed straight-line kernel nodes with fixed argument addresses and mutable mapped request state. No malloc/free nodes, node-update API, device-side graph launch, persistent+graph, mature parallel backend or throughput advantage is established. A graph result is not a generic CUDA ABI or application checkpoint. |
 | Persistent GPU/TCP service | [Checked TCP record](../gpu-serve/l1-tcp-checked.json) and [report](../gpu-serve/l1.md#tcp-acceptance-and-remaining-work): **320/320** sequential tokens, four complete concurrent streams plus one cancelled prefix, **115** balanced request releases and no live GPU arena owners. | Separate four-CTA service image; not the graph image or an optimized multi-SM model. The resident **512-MiB** pool stays until drain: zero request-owned bytes is not early physical free. Broader numerics, fault/recovery, context length and performance remain open. |
 | L2 CPU compute-object replacement | [Owner continuation](../gpu-serve/l2.md#continuation-replacing-the-cpu-compute-object): checked cubin/root-free pass after FECS preparation is restored; runtime CPU resource creations **106->105**, observed classes **26->25**. Missing-FECS negative returns **0x57**. | Passing replacement still has **202 sends / 218 replies** and the GSP compute object; RM bootstrap/context mapping/transport remain. Linked text **6716320->6717824 bytes** grows. Object removal is not static-code saving or RM-free bring-up. Counts/sizes are local to the named native variants. |
-| C2 retained data / reconstruction, D2 | Checked weight/cubin/first-token K1 acceptance survives the corrected cache configuration. RAM retention and rebuilt execution are functional facts. | This engine reruns prefill and retains no request KV/cursor. Full request/job continuation, controlled pause benefit and K2/equivalent adoption remain unqualified. The WPR2 negative is tied to its earlier image, not generalized to every future RM. |
+| C2 retained data / reconstruction, D2 | Checked weight/cubin/first-token K1 acceptance survives the corrected cache configuration. RAM retention and rebuilt execution are functional facts. | The earlier cache experiment reruns prefill. The later request-state experiment now restores real KV/cursor; multi-request/job continuity, matched Linux recovery benefit and K2/equivalent adoption remain unqualified. The WPR2 negative is tied to its earlier image, not generalized to every future RM. |
 
 ### Corrected recovery control
 
@@ -402,9 +496,9 @@ launch candidates or of a complete optimized model backend.
 | Concurrent queues | Two GPFIFOs, buffers and work tokens with separate ASYNC context-share allocations; 64 checked isolated words and three GPU-clock overlaps of 6872608, 6870272 and 6871104 ns. | Service-level multi-stream benefit, model batching/scaling or adversarial memory isolation. Shared client/VAS/TSG remain. |
 
 All numbers above retain the owner fixture's dimensions/counts and acceptance
-bound; no production SLO is inferred. The native test launches the witnessed
-kernels independently. The initial captured dependency-chain experiment timed
-out; it is **not** covered by these passing results. Output/completion-buffer
+bound; no production SLO is inferred. The initial native test launches the witnessed kernels independently and
+does not cover its timed-out chain. The current follow-up above separately
+passes the actual dependency chain on the published image. Output/completion-buffer
 overlap and serialized shared-context execution were fixture defects corrected
 before the final acceptance. Changing ASYNC subcontexts, resources or output
 layouts requires its own lifecycle and numerical qualification.
@@ -487,8 +581,9 @@ vmap, IRQs, timers, RCU and actual driver dependencies survive. This supports
 the architectural boundary in [Q24], not a claim that Linux has no remaining
 execution or scheduling mechanism. C1 still requires the same-core/same-kernel
 Linux control plus the strongest eligible serving engines; source/image
-reduction alone cannot establish a runtime advantage. C2 request-state resume,
-training and native GB10 remain separate missing evidence.
+reduction alone cannot establish a runtime advantage. Bounded C2 request-state
+resume now has separate evidence above; optimized-backend/production recovery,
+training and native GB10 remain unqualified.
 
 **Review validation.** Checked the six recorded profile sizes and KHO deltas
 against their measurement JSONs; checked CPU-ELF publication equivalence,

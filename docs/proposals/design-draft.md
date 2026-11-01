@@ -96,6 +96,9 @@ work and TTFT as well as output-token rate; one output token does not support
 a within-request ITL distribution. Freeze the primary profile/metric and SLO
 before comparison. These additions do not silently enlarge the published
 [test-plan matrix](../test-plan.md#performance-protocol-exact-matrix-not-run).
+The test lane now declares a separate required-scene extension; its counts
+and blocked inputs are [mapped in the paper outline](paper-outline.md#whole-path-attribution-and-offload-extension),
+with every extension cell still not_run.
 
 For CPU offload ([Q47]), a Model Instance owns its host/device weight tiles,
 KV and bounded staging pool. A transfer Task identifies source/destination
@@ -118,6 +121,23 @@ on GB10 needs its own placement/cache contract; it does not imply zero cost.
 No offload throughput, copy bandwidth, memory-capacity gain or OS advantage is
 accepted yet. The [paper mapping](paper-outline.md#whole-path-attribution-and-offload-extension)
 specifies the decisive records; the binding >=1.3x target remains unchanged.
+
+### Current launch and recovery acceptance
+
+The [D1/D2 evidence review](decisions-review.md#current-d1d2-evidence-launch-choice-and-request-continuation)
+updates the earlier mechanism snapshots: the multi-CTA decoder favors finite
+Graph in its single-pass measurements; the old persistent default is not
+universal ([Q40], [Q45]). This remains custom arithmetic and is far behind the
+normal-engine reference, without a matched OS comparison. The optimized image
+has not replaced the four-stream TCP service. The actual five-node optimization
+chain also now passes; its earlier timeout is retained as historical evidence.
+
+K1 now restores actual GPU KV/state and a request cursor into fresh resources
+and produces checked successor tokens without replaying the prefix ([Q35]).
+This is bounded request-data continuity, not live device-context adoption or
+production recovery; full pause still misses the proposed handoff-time target.
+The linked review provides exact conditions, sample counts and numerical
+results. These positive results do not pass the binding performance gate.
 
 ## 1. Summary
 
@@ -516,7 +536,8 @@ graph paths. The graph reconstructs QMD dependencies and posts one root
 submission per step, with fixed argument addresses and mapped mutable request
 state. It does not restore an opaque host graph executable. Allocation/free
 nodes, node-update APIs, device-side graph launch and persistent+graph remain
-unqualified; no launch winner is selected under [Q45]. Prefill, decode, backward and optimizer work can have
+unqualified. The current pinned multi-CTA decoder favors finite Graph in
+single-pass measurements; service-level selection remains open under [Q45]. Prefill, decode, backward and optimizer work can have
 different shapes and quiescence boundaries. Dynamic arrivals and batching are
 runtime scheduling inputs; they do not justify a runtime JIT, tenant code
 loader or libcuda dependency ([Q14], [Q26]). Reset, recovery, image replacement
@@ -575,7 +596,7 @@ boundary. A GSP response or PCI enumeration alone is not launch acceptance.
 | --- | --- | --- | --- |
 | L1: RM API | Record context/resource creation, mappings, cubin setup and submission memory on the full stack. Replay a workload-specific symbolic resource/submission plan through the built-in RM; retain RM, omit libcuda and user frontends. | Fresh bindings for handles/addresses/work tokens; checked persistent computation, release and free; token comparison for the pinned model. | **Demonstrated mechanism:** [L1](../gpu-serve/l1.md#qwen-acceptance-results-pass), 320/320 tokens, 441 GPU steps on one persistent CTA, no libcuda. Not generic replay, high-performance serving, concurrency or mature-backend acceptance. |
 | L2: GSP RPC/MMIO | Record RM-to-GSP messages, replies, register accesses and the memory/DMA structures they reference. Replay the necessary state machine with matching firmware and a smaller control layer. | Dynamic replies, timers/IRQs, DMA addresses and reset/firmware state reconstructed safely. Any retained RM portion must be accounted for. | [Context replacement](../gpu-serve/l2.md#continuation-replacing-the-cpu-compute-object) runs checked cubins without constructing the CPU compute object; FECS preparation, RM mappings/bootstrap/transport and the GSP compute object remain. Independent RM-free bootstrap is not qualified. |
-| K1: Linux preparation, normal kexec shutdown | Prepare compatible image/state under Linux; quiesce devices, preserve selected RAM, enter ModelOS, reinitialize through its own device path. | Validate retained data; reconstruct driver objects, mappings and GPU contents as needed. Record actual shutdown/reset branches and include their cost in recovery time. | [K1 result](../gpu-serve/kexec.md#2026-11-01-k1-gpu-bring-up-and-checked-first-token) passes weight/cubin integrity and first token after normal context release. No prefix/KV/request-state continuation or controlled recovery gain; held-context K1 fails at GSP bootstrap. |
+| K1: Linux preparation, normal kexec shutdown | Prepare compatible image/state under Linux; quiesce devices, preserve selected RAM, enter ModelOS, reinitialize through its own device path. | Validate retained data; reconstruct driver objects, mappings and GPU contents as needed. Record actual shutdown/reset branches and include their cost in recovery time. | [K1 result](../gpu-serve/kexec.md#2026-11-01-k1-gpu-bring-up-and-checked-first-token) passes weight/cubin integrity and first token after normal context release. The later [request-state acceptance](../gpu-serve/kexec.md#actual-request-state-continuation-through-k1) restores GPU KV/cursor without prefix replay. Matched Linux recovery benefit remains unqualified; held-context K1 fails at GSP bootstrap. |
 | K2: Linux preparation, live device-context adoption | Preserve compatible device/firmware context while changing kernels, with explicit old/new ownership transfer. | Retain all DMA-visible memory and translation dependencies; stop old owners; prove new RM/replayer adoption, stale-work exclusion and rollback behavior. | [Measured negative](../gpu-serve/kexec.md#2026-11-01-k2-precise-negative-result): skipping the producer NVIDIA shutdown callback leaves WPR2 up; fresh RM bootstrap rejects it before adoption. The old-handle query is never reached. Not a proof that adoption is impossible. |
 
 For L1/L2, fresh guest boot and compatible reset state are the initial replay
@@ -696,9 +717,12 @@ repairs the cold control: original cold used UC-minus while the warm path
 inherited WC; explicit MTRR/PAT initialization gives WC on both paths without
 restoring process VM. Earlier cold/warm startup contrasts must not support a
 recovery advantage. The [decision review](decisions-review.md#launch-and-recovery-evidence-admission)
-records the repeated measurements and their timing boundaries. This prototype
-reruns prefill and retains no request KV/cursor; checked first-token
-reconstruction is still short of request continuation. [K2](../gpu-serve/kexec.md#2026-11-01-k2-precise-negative-result)
+records the repeated measurements and their timing boundaries. The prototype
+in that cache experiment reruns prefill and retains no KV/cursor. The later
+[request-state experiment](../gpu-serve/kexec.md#actual-request-state-continuation-through-k1)
+now restores actual KV/cursor into fresh GPU resources and checks successor
+tokens. Its full-pause boundary and unmet target are recorded in the D1/D2
+review; multi-request/job recovery and matched Linux benefit remain open. [K2](../gpu-serve/kexec.md#2026-11-01-k2-precise-negative-result)
 now has a precise negative at the fresh RM bootstrap guard, not an untested
 adoption path or a returned old-handle control error. Full request/job recovery
 and a driver-owned live-context adoption ABI remain open.
@@ -876,7 +900,7 @@ specific unmet dependency, not abandonment of the goal.
 | L2: measured RM replacement | **CPU compute-object replacement demonstrated; independent RM-free bootstrap open.** | [Context replacement](../gpu-serve/l2.md#continuation-replacing-the-cpu-compute-object) passes checked cubin/root-free after restoring FECS preparation. One CPU resource/class is removed at runtime; GSP compute allocation and RM bootstrap/mapping/transport remain. The helper adds linked code; this is not replacement of most RM ([Q32]–[Q34]). |
 | Direct-RM hardware fixture | **In progress**: implementation, fixture parsing, no-GPU boot and public forks published; hardware acceptance pending. | [Trim handoff](../kernel-trim/README.md#runnable-direct-rm-test-and-serve-lane-handoff). The 1025-write ring-wrap test is expected, not observed; L1's separate 441-step result cannot pass it by substitution ([Q26], [Q30]). |
 | M3 prerequisite: KHO RAM continuity into a trimmed receiver | **Done** for stock control and ordinary-Linux-to-trimmed-receiver RAM tests. | [Trim integration](../kernel-trim/README.md#kho-receiver-integration-2026-11-01), [warm JSON](../kernel-trim/kho/warm-result.json), [entry audit](../kernel-trim/kho/receiver-entry.json). All 2097152 bytes checked; no model/GPU involved ([Q35]). |
-| M3: ModelOS GPU K1/K2 and C2 | **Partial K1 pass; K2 measured negative; full C2 in progress.** | [K1](../gpu-serve/kexec.md#2026-11-01-k1-gpu-bring-up-and-checked-first-token) validates retained weights/cubin and checked first token after context release. [K2](../gpu-serve/kexec.md#2026-11-01-k2-precise-negative-result) fails at WPR2 bootstrap before adoption. Prefix/KV/request/job continuation and controlled recovery benefit remain unqualified ([Q35]). |
+| M3: ModelOS GPU K1/K2 and C2 | **Partial K1 pass; K2 measured negative; full C2 in progress.** | [K1](../gpu-serve/kexec.md#2026-11-01-k1-gpu-bring-up-and-checked-first-token) validates retained weights/cubin and checked first token after context release. [K2](../gpu-serve/kexec.md#2026-11-01-k2-precise-negative-result) fails at WPR2 bootstrap before adoption. Bounded KV/cursor continuation now passes in the [request-state experiment](../gpu-serve/kexec.md#actual-request-state-continuation-through-k1); job/multi-request recovery and matched Linux benefit remain unqualified ([Q35]). |
 | M3: C3 spatial/temporal protection | **Deferred** by [Q41]; not a current performance milestone dependency. | [CPU domain scope](../minimal-serve/README.md#what-remains-for-the-gpu-path), [incident evidence](../research/motivation-numbers.md#cross-request-kv-exposure-primary-incident-and-advisories). Checked GPU code and asynchronous ownership evidence would be needed to resume the isolation claim. |
 | Unified CPU acceptance | **Run; overall PASS** for the latest pinned CPU rerun. | [Published summary](../test-results/2026-11-01-summary.md), [test plan](../test-plan.md): kernel C/Rust, serving numerics/runtime/accounting and common serving ELF audit pass. GPU was not run by the CPU test lane; earlier failures remain recorded ([Q36]). |
 | M4: real LoRA, mixed workloads, soak and failover | **Blocked** on GPU forward/backward, checkpoint and correct resource/recovery paths; isolation is not a current prerequisite ([Q41]). | Section 11 is a proposed first design; current [CPU report](../minimal-serve/README.md#what-remains-for-the-gpu-path) and [research gaps](../research/README.md#evidence-still-missing) contain no completed training/failover result. The four-Spark goal remains future work ([Q9]). |

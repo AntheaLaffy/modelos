@@ -41,8 +41,10 @@ fixtures pass; optimized model-backend integration remains open. A separate
 ordinary-Linux-to-trimmed-kernel experiment preserves and checks **2097152
 bytes** of RAM across kexec. A later K1 experiment transfers checked model
 weights/cubin and reconstructs GPU execution to a reference first token after
-releasing the old context. These establish bounded mechanisms; they do not
-establish production performance or full request/job-state recovery. A later
+releasing the old context. A later request-state experiment continues a request
+from retained GPU KV and cursor in fresh device resources, without prefix
+replay. These establish bounded mechanisms; they do not establish production
+performance, job recovery or live GPU-context adoption. A later
 cache-state experiment repairs the cold recovery control and rejects the
 earlier startup-advantage interpretation. The
 evaluation compares tuned serving engines, mature GPU backends
@@ -60,7 +62,8 @@ Abstract evidence: [L1 acceptance](../gpu-serve/l1.md#qwen-acceptance-results-pa
 [standard-operation fixture scope](../gpu-serve/l1.md#ordinary-performance-kernels-quote-45-step-3),
 [corrected recovery control](../../serve/gpu-kexec/experiments/pat-transfer/results.md),
 [trim warm handoff](../kernel-trim/kho/warm-result.json),
-[K1 first-token result](../gpu-serve/kexec.md#2026-11-01-k1-gpu-bring-up-and-checked-first-token);
+[K1 first-token result](../gpu-serve/kexec.md#2026-11-01-k1-gpu-bring-up-and-checked-first-token),
+[request-state continuation](../gpu-serve/kexec.md#actual-request-state-continuation-through-k1);
 target source above.
 Before submission, replace planned-evaluation wording with actual results and
 their qualified scope. Do not fill a missing result with an estimated speedup.
@@ -77,7 +80,7 @@ fused kernels alone does not establish that value.
 | --- | --- | --- | --- |
 | Model-native OS boundary | One ownership/scheduling path for model instances, requests and jobs improves useful work at a fixed serving contract. | Best-tuned engine/backend comparison for the binding performance target, plus Linux/tuned Linux/ModelOS with the same core and compiled kernels; mix inference with real checked LoRA and measure total machine costs. | CPU ownership/functional tests exist; matched performance and training do not. If gains vanish with the same backend or stronger tuning, report that negative OS result. |
 | GPU bring-up by symbolic record/replay without libcuda | Reconstruct resources with fresh bindings and execute checked model work in the kernel-only image; compare retained-RM L1, reduced-control L2 and prepared-state K boundaries. | Fresh replay across the declared placement/configuration envelope, complete numerics and lifecycle; exercise graph/standard-kernel coverage; for L2, working RM-free output followed by matched linked-image/RM accounting. | L1 persistent, GPU/TCP service and a recorded kernel-node graph pass within separate scopes. L2 replaces the CPU compute object but retains RM/GSP services. General graph ABI, RM-free bootstrap and optimized production serving remain unqualified. |
-| Model state as an OS object, architectural C2 | Valid model state outlives runtime/kernel execution and can reconstruct useful work with a measured pause. | Actual retained weight/code/layout/KV or job-state manifest, checked continuation and matched cold/reload controls. Separate K1 reconstruction from K2 context adoption. | RAM and bounded K1 weight/cubin-to-first-token reconstruction pass. K2 fails at WPR2 bootstrap before adoption. Full request/job-state continuity and a controlled recovery gain remain unqualified. |
+| Model state as an OS object, architectural C2 | Valid model state outlives runtime/kernel execution and can reconstruct useful work with a measured pause. | Actual retained weight/code/layout/KV or job-state manifest, checked continuation and matched cold/reload controls. Separate K1 reconstruction from K2 context adoption. | RAM and bounded K1 weight/cubin-to-first-token reconstruction pass. K2 fails at WPR2 bootstrap before adoption. Bounded GPU KV/cursor continuation now passes; multi-request/job recovery, K2 adoption and matched Linux recovery benefit remain unqualified. |
 
 The first contribution needs both a practically competitive result and causal
 attribution. The replay contribution must be distinguished from compiling a
@@ -154,8 +157,14 @@ are required to test scheduling/generalization and avoid a fixed-workload win.
 The [new canonical performance account](../design.md#where-a-win-can-come-from-and-what-counts-as-an-os-win-quote-46)
 and [Q46]–[Q47] add the following proposed evaluation extension, read at
 [`bc60a93`](https://github.com/yunwei37/modelos/tree/bc60a93622b7d09e68d9bcf5d64d4315418386f7). The existing perf sweep and test-plan cell counts
-above retain their original definitions. **These are missing evidence rows,
-not executed runs or newly implemented test-lane suites.**
+above retain their original definitions. The current test plan now separately
+publishes this extension: **7280 additional primary logical cells and 12480
+extension launch cells, all not_run**, with unfrozen model/input/placement
+manifests explicitly blocked. These are declared protocol counts, not executed
+runs. Source: [required-scene extension](../test-plan.md#performance-protocol-exact-matrix-not-run),
+read at the current D1/D2 snapshot above; its primary count is
+`(4*3+1)*7*2*2*4*5`, and its launch count is `(4*3+1)*3*4*2*2*4*5`.
+They do not retroactively turn baseline sweeps or fixture checks into acceptance.
 
 | Scene / question | Required matched controls and records | Claim decision / figure use |
 | --- | --- | --- |
@@ -181,7 +190,8 @@ asynchronous copy engine, offloaded model serving or migration of live KV.
 This extension makes the first contribution falsifiable where copies, arrivals
 and ownership might matter; it does not promise that they dominate or that an
 OS change wins. The test lane owns executable protocol updates and counts.
-This lane adds only a proposed contract and figure-data requirements.
+This lane maintains the proposed contract and figure-data requirements;
+the test lane's separately published extension remains unexecuted.
 
 ### Evaluation questions and decisive records
 
@@ -222,9 +232,9 @@ No missing measurement should be replaced with a synthetic bar or curve.
 | F2: optimized baseline token critical path | Where small-model time remains after normal tuning. | Perf-owner uninstrumented token times plus separately captured CPU/CUDA/device intervals, launch gaps, memory transfers and transaction counters. The published breakdown supplies a profile-local diagnostic; full service correlation and same-core attribution remain missing. |
 | F3: strongest-baseline goodput/latency curves | Whether the binding performance target holds under offered load. | Per-request timestamps/token counts, errors/rejects, frozen SLO, tuning and repetition manifests for all eligible systems; **1.3x reference line is a target**, not a measured bar. |
 | F4: same-backend ablation | Separate model-kernel gains from OS effects. | Identical core/cubin/math and work on Linux, tuned Linux and ModelOS; goodput, latency, total CPU and energy. Missing qualified same-core implementations. |
-| F5: launch-mechanism comparison | Whether persistent, graph, device-graph or hybrid execution is better for each shape/load. | Correctness-qualified matched execution variants; activity intervals, kernel occupancy/resource use, host work and goodput. L1 has functional persistent/TCP and recorded graph points plus a 120-sample fixed-position native launch comparison. It does not select the service-level winner; graph-aware persistent is a software interpreter. Native device-side CUDA Graph and true persistent+graph remain unqualified. |
+| F5: launch-mechanism comparison | Whether persistent, graph, device-graph or hybrid execution is better for each shape/load. | Correctness-qualified matched execution variants; activity intervals, kernel occupancy/resource use, host work and goodput. L1 has functional persistent/TCP and recorded graph points plus a 120-sample fixed-position native launch comparison. The later multi-CTA single-pass comparison favors finite Graph for that decoder, while service-level selection stays open; graph-aware persistent is a software interpreter. Native device-side CUDA Graph and true persistent+graph remain unqualified. |
 | F6: replay reconstruction and RM boundary | Supported symbolic bindings and the actual cost/reduction of each replay boundary. | L1 persistent/TCP/graph manifests and ordinary-CUDA operator/concurrent-queue fixtures, with the failed captured chain retained; L2 diagnostic-removal and CPU compute-object replacement variants with runtime-count and linked-section accounting, firmware separate. Independent RM-free bootstrap remains unqualified; object reduction is not static-code reduction. |
-| F7: retained model-object recovery timeline | K1 reconstruction versus matched cold reload; K2 failure stage or adoption if later demonstrated. | Use the corrected PAT experiment to show original/fixed cold and K1 copy/target-boot/startup intervals with all samples, explicitly distinguishing host timing origins. Full KV/checkpoint continuation and same-backend matched resume/reload data are still needed. Show K2's measured bootstrap negative separately. |
+| F7: retained model-object recovery timeline | K1 reconstruction versus matched cold reload; K2 failure stage or adoption if later demonstrated. | Use the corrected PAT experiment to show original/fixed cold and K1 copy/target-boot/startup intervals with all samples, explicitly distinguishing host timing origins. Add actual request-state restore versus serial replay with complete pause, per-sample ranges, corruption rejection and missed target. Multi-request/job continuation and same-backend Linux resume/reload remain missing. Show K2's measured bootstrap negative separately. |
 | F8: mixed inference/training tradeoff | Useful training progress at the same inference contract. | Checked optimizer updates, inference goodput/tails, admission and machine costs across the shared load. No completed LoRA evidence at this snapshot. |
 | F9: platform memory and KV capacity | Discrete and unified memory have different physical accounting. | Unique physical model/KV/scratch/staging/reserved bytes, access-path measurements and maximum correct admitted work on RTX 5090 and native GB10. No inferred duplicate-weight or extra-KV percentage. |
 | F10: artifact/audit evidence map | What is reproducible and which design deviations remain. | Source/config/image/firmware hashes, independent command results, static audits and owner fixes. Latest pinned CPU functionality and common static deletion pass; retain historical failures and separate GPU image audits. |
@@ -255,7 +265,8 @@ K1 median at that precision.
 Full QEMU-spawn to token is **32.982/39.741 s**, including Linux preparation
 for K1. There are three repetitions per condition, on a shared host with no
 frequency lock; this is not a population tail or equivalence estimate.
-The prototype reruns prefill and retains no KV/cursor. Keep different host
+That historical cache-control prototype reruns prefill and retains no KV/cursor;
+the separate request-state experiment now demonstrates bounded continuation. Keep different host
 timing origins visible and do not form a startup-speedup ratio from them.
 K2 remains a bootstrap negative on its earlier image.
 
@@ -264,6 +275,16 @@ adds an actual CPU compute-object replacement with a missing-FECS negative
 control. It retains the GSP compute object and RM bootstrap/mapping/transport;
 runtime object reduction currently adds linked code. The figure must separate
 runtime object counts, linked section bytes and protocol replacement.
+
+The [current D1/D2 admission review](decisions-review.md#current-d1d2-evidence-launch-choice-and-request-continuation)
+supplies updated F5/F7 data with exact source links: a local finite-Graph
+selection on the custom multi-CTA decoder, and real GPU KV/cursor restore with
+checked successor outputs. F5 must show its large normal-engine gap and
+unmatched boundaries, not call it an OS win. F7 must distinguish complete pause
+from preparation and gateway delivery, preserve the serial control's limited
+role, and show that every restore sample misses the proposed target. Neither
+figure can substitute these results for F3/F4's strongest-baseline/same-core
+service comparison.
 
 ## Threats to validity and rejection criteria
 
