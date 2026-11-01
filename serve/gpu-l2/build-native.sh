@@ -15,7 +15,10 @@ case ${1:-nonames} in
  splitcompute) pin=7666d1f5e769138c4d5ee4dcbf3192da55c27193; driver_branch=modelos/l2-direct-gsp-615.78.08;;
  census-nonames) pin=9162e480bb93d7e969be125e25d4d439114fadbd; driver_branch=modelos/l2-census-615.78.08;;
  census-split) pin=2b2a687e0bc6500000c0e31f2ebe4535428fd053; driver_branch=modelos/l2-direct-gsp-615.78.08;;
- *) echo 'usage: build-native.sh native0|nohistory|nonames|unprepared|warmcompute|splitcompute|census-nonames|census-split' >&2; exit 2;;
+ promotion-native) pin=f5f713b04cac418d55187923263c166c7ec293bc; driver_branch=modelos/l2-direct-gsp-615.78.08;;
+ missing-fecs) pin=4f339c20ee1041e74bd6ebfc6d229dec344da48f; driver_branch=modelos/l2-direct-gsp-615.78.08;;
+ fecs-context) pin=9cb997a9875473ddd6fb791b400ce17529493569; driver_branch=modelos/l2-direct-gsp-615.78.08;;
+ *) echo 'usage: build-native.sh native0|nohistory|nonames|unprepared|warmcompute|splitcompute|census-nonames|census-split|promotion-native|missing-fecs|fecs-context' >&2; exit 2;;
 esac
 src=$base/linux; nv=$base/nvidia; out=$base/build
 kernel_pin=6a108415b0178979ecf77b337cbe02581a78d65b
