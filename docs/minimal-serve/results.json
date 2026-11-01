@@ -84,8 +84,8 @@
         37652
       ],
       "reason": 0,
-      "seconds": 14.87645889306441,
-      "first_token_seconds": 3.3746761940419674
+      "seconds": 4.9735088189918315,
+      "first_token_seconds": 1.1853025049931603
     },
     {
       "output_ids": [
@@ -155,8 +155,8 @@
         3070
       ],
       "reason": 0,
-      "seconds": 15.194679617183283,
-      "first_token_seconds": 3.5682742421049625
+      "seconds": 4.914595782000106,
+      "first_token_seconds": 1.0467359600006603
     },
     {
       "output_ids": [
@@ -226,8 +226,8 @@
         2618
       ],
       "reason": 0,
-      "seconds": 14.915447928011417,
-      "first_token_seconds": 3.461870127124712
+      "seconds": 4.914311549000558,
+      "first_token_seconds": 1.1399023029953241
     },
     {
       "output_ids": [
@@ -297,8 +297,8 @@
         264
       ],
       "reason": 0,
-      "seconds": 14.664535406045616,
-      "first_token_seconds": 2.7936731909867376
+      "seconds": 4.917434217000846,
+      "first_token_seconds": 1.1672657370072557
     },
     {
       "output_ids": [
@@ -368,8 +368,8 @@
         14074
       ],
       "reason": 0,
-      "seconds": 13.14272554195486,
-      "first_token_seconds": 3.9351012660190463
+      "seconds": 5.0730375239945715,
+      "first_token_seconds": 1.174094089990831
     }
   ],
   "concurrent_and_cancel": [
@@ -441,8 +441,8 @@
         37652
       ],
       "reason": 0,
-      "seconds": 19.790893391007558,
-      "first_token_seconds": 5.4212145591154695
+      "seconds": 8.136160931011545,
+      "first_token_seconds": 2.386686166006257
     },
     {
       "output_ids": [
@@ -512,8 +512,8 @@
         3070
       ],
       "reason": 0,
-      "seconds": 19.517057662829757,
-      "first_token_seconds": 4.892116542905569
+      "seconds": 7.85568558399973,
+      "first_token_seconds": 1.873791418998735
     },
     {
       "output_ids": [
@@ -583,8 +583,8 @@
         2618
       ],
       "reason": 0,
-      "seconds": 19.767417073016986,
-      "first_token_seconds": 5.136634651105851
+      "seconds": 8.335642099002143,
+      "first_token_seconds": 2.420042141995509
     },
     {
       "output_ids": [
@@ -654,8 +654,8 @@
         264
       ],
       "reason": 0,
-      "seconds": 19.95073541905731,
-      "first_token_seconds": 5.531652895035222
+      "seconds": 8.035606099991128,
+      "first_token_seconds": 2.110626951995073
     },
     {
       "output_ids": [
@@ -665,8 +665,8 @@
         264
       ],
       "reason": 1,
-      "seconds": 6.567566985962912,
-      "first_token_seconds": 5.646829144097865
+      "seconds": 2.4471999689994846,
+      "first_token_seconds": 2.0906987210037187
     }
   ],
   "after_concurrent": {
@@ -678,10 +678,10 @@
     "peak_active": 5,
     "userspace_tasks": 0,
     "worker_steps": [
-      174,
-      202,
-      154,
-      292
+      363,
+      271,
+      93,
+      95
     ]
   },
   "after_100": {
@@ -693,10 +693,10 @@
     "peak_active": 5,
     "userspace_tasks": 0,
     "worker_steps": [
-      199,
-      227,
-      178,
-      318
+      387,
+      296,
+      118,
+      121
     ]
   },
   "budget_zero_rejected": true,
@@ -704,15 +704,15 @@
     {
       "streams": 1,
       "tokens": 64,
-      "seconds": 11.58269643993117,
-      "tokens_per_second": 5.5254836671158,
+      "seconds": 5.101868248995743,
+      "tokens_per_second": 12.544424292532021,
       "timing": "end-to-end, includes prefill and TCP, excludes tokenization and boot"
     },
     {
       "streams": 4,
       "tokens": 256,
-      "seconds": 18.431643133983016,
-      "tokens_per_second": 13.88915779993616,
+      "seconds": 8.13750081899343,
+      "tokens_per_second": 31.459290228577323,
       "timing": "end-to-end, includes prefill and TCP, excludes tokenization and boot"
     }
   ],
@@ -725,37 +725,19 @@
     "peak_active": 5,
     "userspace_tasks": 0,
     "worker_steps": [
-      320,
-      317,
-      276,
-      450
+      472,
+      385,
+      294,
+      212
     ]
   },
   "binary_checks": {
     "forbidden_user_entry_symbols": [],
-    "config_sha256": "0b69595dc4a03e672398565f60ec3bd90c348e7af0f960ae9f3dc7c9469e750d",
-    "bzImage_bytes": 1373184,
-    "vmlinux_bytes": 12769280,
-    "image_sha256": "7f324eb2ae64c36ef8340174961110744da83b1f71ab84055164ea7385fa7209"
+    "config_sha256": "e72e5065406918d3cfd4b759a449b3b6cab63860a3b25428f49e251d921e1fef",
+    "bzImage_bytes": 1070080,
+    "vmlinux_bytes": 11272952,
+    "image_sha256": "806d9dae410b3ee9356a510bf0bfefb16b206d11576aef274e742733a9b18094"
   },
   "ring0_no_userspace": true,
-  "pass": true,
-  "source": {
-    "linux": "2ff600d29ee478d0a8d46ef8a58afb5e038fe692",
-    "modelos_entry": "3e2e2c4c10458ac6a3b202b3d225fbf6254dd5c6",
-    "user_entry_deletion": "7bc9d72ff9eb74ddcacb459e12d7dc41050224a8"
-  },
-  "patch_sha256": {
-    "kernel/patches/serve-0002-remove-network-user-entry.patch": "f5cfd48f924f2593adad357623cb7d21dd5f2a76771d8a16c5d35a62f96cb10c",
-    "kernel/patches/serve-0001-kernel-token-service.patch": "528a4247fe4aecff6055bf747040b3ac1ed7120dfc0b11d1250e23fbbb7f32c0"
-  },
-  "runtime": {
-    "qemu": "QEMU emulator version 10.0.13 (Debian 1:10.0.13+ds-0+deb13u1)",
-    "gcc": "gcc (Debian 14.2.0-19) 14.2.0",
-    "guest_mib": 4096,
-    "vcpus": 4,
-    "acceleration": "KVM",
-    "network": "temporary Workspace loopback user-net forward",
-    "cleanup": "QMP quit, QEMU_EXIT=0"
-  }
+  "pass": true
 }
