@@ -106,7 +106,17 @@ def kernel():
 def integration():
     assert RESULTS.get('unit', {}).get('status') == 'pass', 'fresh unit/reference prerequisite failed'
     command(['bash', 'serve/build.sh'], 'integration-build.log')
-    record = image_checks(Path('/workspaces/build/serve/kernel'), 1510503)  # historical + 10%
+    return integration_acceptance()
+
+
+def integration_acceptance():
+    # A static product failure must not prevent independent runtime evidence.
+    try:
+        record = image_checks(Path('/workspaces/build/serve/kernel'), 1510503)  # historical + 10%
+        record['static_status'] = 'pass'
+    except Exception as exc:
+        record = dict(static_status='fail', error=str(exc), traceback=traceback.format_exc())
+    (EVIDENCE/'integration-static.json').write_text(json.dumps(record, indent=2)+'\n')
     controller = None
     with (EVIDENCE/'integration-controller.log').open('w') as log:
         try:
@@ -135,6 +145,7 @@ def integration():
     assert result['after_100']['admitted'] == result['after_100']['released'] == 110
     assert 'QEMU_EXIT=0' in (EVIDENCE/'integration-boot.log').read_text()
     record['acceptance'] = 'integration-results.json'
+    assert record['static_status'] == 'pass', record
     return record
 
 
