@@ -1,6 +1,6 @@
 # Test results and evidence
 
-Inventory snapshot: `4e338fa43bf8`. **13 files, 44,144 bytes**.
+Inventory snapshot: `3f0e894a84a0`. **13 files, 47,950 bytes**.
 Sizes and SHA256 values describe committed Git blobs, not resident memory or
 PVC files. The content commit identifies the last change to each blob; it is
 not necessarily the experiment's source revision. Inventory rows link immutable
@@ -16,8 +16,10 @@ latest full CPU run passes Unit, canonical C/Rust kernel build/static/KVM,
 and serving static/runtime acceptance. The four historical serving symbols
 are absent from the rebased image. Earlier failed run verdicts remain intact.
 The test lane did not run GPU acceptance; GPU-owner reports carry that
-separate evidence. Performance remains not_run, C1 unproved, C2 partial and
-C3 deferred.
+separate evidence. The full matched performance protocol remains not_run;
+ordinary-Linux baseline measurements are separate. C1 is unproved, warm K1
+reconstruction is lane-demonstrated, broader C2 has unqualified boundaries
+and a protected-design wording conflict, and C3 is deferred.
 
 | Run | Role | Detailed evidence inventory |
 | --- | --- | --- |
@@ -31,8 +33,8 @@ lexicographic filename order, establish the sequence and exact source commits.
 Latest committed CPU rerun: [2026-11-01 consolidated summary](2026-11-01-summary.md).
 Performance/isolation protocol files that say NOT RUN are not claim acceptance.
 
-Latest completed run at this snapshot: [202048Z report](2026-11-01-202048Z-1348371/summary.md),
-[exact source pins and guest cleanup](2026-11-01-202048Z-1348371/source-provenance.json).
+Latest completed run at this snapshot: [204646Z report](2026-11-01-204646Z-1420134/summary.md),
+[exact source pins and guest cleanup](2026-11-01-204646Z-1420134/source-provenance.json).
 The dated summary above is the mutable latest-run entrypoint; the hash table
 below is this immutable content inventory. The earlier
 [184337Z inventory](2026-11-01-184337Z-773664/evidence/README.md) is retained.
@@ -44,14 +46,14 @@ below is this immutable content inventory. The earlier
 | [2026-10-31-integration.json](https://github.com/yunwei37/modelos/blob/96b3b39bd795b3d737c4c3edacc1a2038bbf0c3b/docs/test-results/2026-10-31-integration.json) | 4,141 | `177e66839e34c8bc53ba20d67bf6704722c0e404b9d549fbc530bc9e265a0bc0` | `96b3b39b` | Structured run/reference/numerical/protocol evidence; retain literal verdict |
 | [2026-10-31-kernel.json](https://github.com/yunwei37/modelos/blob/96b3b39bd795b3d737c4c3edacc1a2038bbf0c3b/docs/test-results/2026-10-31-kernel.json) | 1,208 | `e86404b9176d49b755267ce2b06359272bd71812a405854c9691e5e56f2d611b` | `96b3b39b` | Structured run/reference/numerical/protocol evidence; retain literal verdict |
 | [2026-10-31-unit.json](https://github.com/yunwei37/modelos/blob/96b3b39bd795b3d737c4c3edacc1a2038bbf0c3b/docs/test-results/2026-10-31-unit.json) | 515 | `adace50e2d120b39c69e8045be91d36abb8f9e99b9568a6ae0052d1d45cb9c5d` | `96b3b39b` | Structured run/reference/numerical/protocol evidence; retain literal verdict |
-| [2026-11-01-all.json](https://github.com/yunwei37/modelos/blob/4e338fa43bf88197d54898c777689f0fabd43c58/docs/test-results/2026-11-01-all.json) | 6,295 | `947198a91662f0b4e1756dba4ca9a5815361ea4c9579c31a096e4da78b3ccb4a` | `4e338fa4` | Structured run/reference/numerical/protocol evidence; retain literal verdict |
-| [2026-11-01-cpu-summary.json](https://github.com/yunwei37/modelos/blob/4e338fa43bf88197d54898c777689f0fabd43c58/docs/test-results/2026-11-01-cpu-summary.json) | 7,396 | `1b616af7e5d1db8f2784d6e160bbb08e4b2df42d74e3ed8d8582521273dff3fd` | `4e338fa4` | Structured run/reference/numerical/protocol evidence; retain literal verdict |
-| [2026-11-01-gpu-status.json](https://github.com/yunwei37/modelos/blob/97586d956391d8bbe552c2cc0699382042d55117/docs/test-results/2026-11-01-gpu-status.json) | 3,457 | `cbd9c4dd3a0a10c3e53f13853299a092845bfba901875e34515aaec204967562` | `97586d95` | Structured run/reference/numerical/protocol evidence; retain literal verdict |
-| [2026-11-01-integration.json](https://github.com/yunwei37/modelos/blob/4e338fa43bf88197d54898c777689f0fabd43c58/docs/test-results/2026-11-01-integration.json) | 1,227 | `7945f5443dbfe9ed0dbf52b990958a92af212cc3e02c1c98956db335dbb0d417` | `4e338fa4` | Structured run/reference/numerical/protocol evidence; retain literal verdict |
-| [2026-11-01-isolation.json](https://github.com/yunwei37/modelos/blob/97586d956391d8bbe552c2cc0699382042d55117/docs/test-results/2026-11-01-isolation.json) | 1,857 | `37b5d6b0fcb56bdf30a027f0d1702b5f9978be400e09b62587522a752f0d6ac1` | `97586d95` | Structured run/reference/numerical/protocol evidence; retain literal verdict |
-| [2026-11-01-kernel.json](https://github.com/yunwei37/modelos/blob/4e338fa43bf88197d54898c777689f0fabd43c58/docs/test-results/2026-11-01-kernel.json) | 2,850 | `86955b1030a15c735a3f8c0e596e482250cfd5b41b5e236fb6a19376bf59efdd` | `4e338fa4` | Structured run/reference/numerical/protocol evidence; retain literal verdict |
-| [2026-11-01-performance.json](https://github.com/yunwei37/modelos/blob/97586d956391d8bbe552c2cc0699382042d55117/docs/test-results/2026-11-01-performance.json) | 7,248 | `07b2699811fe059c7337f2670e0256db432a1c5509c2b08e018adf6dac7622a4` | `97586d95` | Structured run/reference/numerical/protocol evidence; retain literal verdict |
-| [2026-11-01-unit.json](https://github.com/yunwei37/modelos/blob/4e338fa43bf88197d54898c777689f0fabd43c58/docs/test-results/2026-11-01-unit.json) | 516 | `1d058a2cb91a6e8903d9e43fbcca0acfb35ca16aec2883246288cfdd8de1be94` | `4e338fa4` | Structured run/reference/numerical/protocol evidence; retain literal verdict |
+| [2026-11-01-all.json](https://github.com/yunwei37/modelos/blob/3f0e894a84a0d4e713fc49bbdd5f550864064c3f/docs/test-results/2026-11-01-all.json) | 6,467 | `d4ce4554eecc31b1dcaf1e23f0586598a7f4e6218f614b5685380d949b4d3976` | `3f0e894a` | Structured run/reference/numerical/protocol evidence; retain literal verdict |
+| [2026-11-01-cpu-summary.json](https://github.com/yunwei37/modelos/blob/3f0e894a84a0d4e713fc49bbdd5f550864064c3f/docs/test-results/2026-11-01-cpu-summary.json) | 8,617 | `7172d9d09a8a52d9da6a4febf0d4553d4ee3b6362c39f863128618f5031083ff` | `3f0e894a` | Structured run/reference/numerical/protocol evidence; retain literal verdict |
+| [2026-11-01-gpu-status.json](https://github.com/yunwei37/modelos/blob/3f0e894a84a0d4e713fc49bbdd5f550864064c3f/docs/test-results/2026-11-01-gpu-status.json) | 5,867 | `ec82fa05020f6567bbd1e2bd551a71aa221d13701eeff6c6bf94c307d9c31807` | `3f0e894a` | Structured run/reference/numerical/protocol evidence; retain literal verdict |
+| [2026-11-01-integration.json](https://github.com/yunwei37/modelos/blob/3f0e894a84a0d4e713fc49bbdd5f550864064c3f/docs/test-results/2026-11-01-integration.json) | 1,229 | `bf6f5b6371a5b369204005c21337bd7f5b901ff426aaac9895472ac5ca4d1306` | `3f0e894a` | Structured run/reference/numerical/protocol evidence; retain literal verdict |
+| [2026-11-01-isolation.json](https://github.com/yunwei37/modelos/blob/3f0e894a84a0d4e713fc49bbdd5f550864064c3f/docs/test-results/2026-11-01-isolation.json) | 1,857 | `90eacccf828207af36babdfb0653e390e3ecba84ab4574a5e561a70f44e614f7` | `3f0e894a` | Structured run/reference/numerical/protocol evidence; retain literal verdict |
+| [2026-11-01-kernel.json](https://github.com/yunwei37/modelos/blob/3f0e894a84a0d4e713fc49bbdd5f550864064c3f/docs/test-results/2026-11-01-kernel.json) | 2,851 | `b3a75b107667946aae5844ed3eb3fa6f8d24ac6f0f17384b46a5221782800f3c` | `3f0e894a` | Structured run/reference/numerical/protocol evidence; retain literal verdict |
+| [2026-11-01-performance.json](https://github.com/yunwei37/modelos/blob/3f0e894a84a0d4e713fc49bbdd5f550864064c3f/docs/test-results/2026-11-01-performance.json) | 7,248 | `18b152266d7fa3cdbb56eebdd247ba89025a15c370e3c3173779b790f823a5a4` | `3f0e894a` | Structured run/reference/numerical/protocol evidence; retain literal verdict |
+| [2026-11-01-unit.json](https://github.com/yunwei37/modelos/blob/3f0e894a84a0d4e713fc49bbdd5f550864064c3f/docs/test-results/2026-11-01-unit.json) | 516 | `0f93b41fbd4e232b27ed1746582b2e0d2210bb139d5927415e6e68688cd7f133` | `3f0e894a` | Structured run/reference/numerical/protocol evidence; retain literal verdict |
 
 The audit's A14 digest drift is closed for this test-owned index by the
 immutable links above. The separate minimal-serve index belongs to the serve/
