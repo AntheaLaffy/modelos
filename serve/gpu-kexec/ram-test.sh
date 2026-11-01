@@ -2,6 +2,8 @@
 # KHO mechanism prerequisite only; no VFIO devices and no GPU access.
 set -euo pipefail
 repo=$(cd "$(dirname "$0")/../.." && pwd)
+kind=${1:-stock}
+case "$kind" in stock|modelos) ;; *) exit 2;; esac
 base=/workspaces/kexec
 src="$base/linux-stock"
 out="$base/build-stock"
@@ -16,6 +18,7 @@ for x in sh mount insmod poweroff echo cat; do ln -sf busybox "$root/bin/$x"; do
 cp /sbin/kexec "$root/bin/kexec"
 while read -r dep; do if [ -f "$dep" ]; then cp --parents "$dep" "$root"; fi; done < <(ldd /sbin/kexec | grep -oE '/[^ ()]+' | sort -u)
 cp "$base/probe/probe.ko" "$root/"
+echo "$kind" > "$root/receiver-kind"
 cat > "$root/init" <<'INIT'
 #!/bin/sh
 export PATH=/bin
@@ -32,7 +35,9 @@ case "$(cat /proc/cmdline)" in
  *)
  mount -t debugfs debugfs /sys/kernel/debug
  echo 1 > /sys/kernel/debug/kho/out/finalize
- kexec -s -l /target --initrd=/warm.cpio.gz --append='console=ttyS0 kho=on kho_scratch=256M reserve_mem=2M:4096:modelos-image phase=warm panic=-1' || { echo KEXEC_LOAD_FAILED; poweroff -f; }
+ args=
+ [ "$(cat /receiver-kind)" != stock ] || args=--initrd=/warm.cpio.gz
+ kexec -s -l /target $args --append='console=ttyS0 earlyprintk=serial,ttyS0,115200 keep_bootcon kho=on kho_scratch=256M reserve_mem=2M:4096:modelos-image phase=warm panic=-1' || { echo KEXEC_LOAD_FAILED; poweroff -f; }
  echo KEXEC_EXEC_BEGIN
  kexec -e
  echo KEXEC_EXEC_FAILED
@@ -42,6 +47,17 @@ INIT
 chmod +x "$root/init"
 (cd "$root"; find . ! -path ./target ! -path ./warm.cpio.gz -print0 | cpio --null -o -H newc 2>/dev/null | gzip -1) > "$base/warm.cpio.gz"
 cp "$base/warm.cpio.gz" "$root/warm.cpio.gz"
-cp "$out/arch/x86/boot/bzImage" "$root/target"
+target="$out/arch/x86/boot/bzImage"
+[ "$kind" = stock ] || target="$base/build-modelos/arch/x86/boot/bzImage"
+cp "$target" "$root/target"
 (cd "$root"; find . -print0 | cpio --null -o -H newc 2>/dev/null | gzip -1) > "$base/cold.cpio.gz"
-timeout 180 qemu-system-x86_64 -machine q35,accel=kvm -cpu host -smp 4 -m 4096 -nographic -no-reboot -monitor none -net none -kernel "$out/arch/x86/boot/bzImage" -initrd "$base/cold.cpio.gz" -append 'console=ttyS0 kho=on kho_scratch=256M reserve_mem=2M:4096:modelos-image panic=-1' > "$base/ram-boot.log" 2>&1
+set +e
+timeout 30 qemu-system-x86_64 -machine q35,accel=kvm -cpu host -smp 4 -m 4096 -nographic -no-reboot -monitor none -net none -kernel "$out/arch/x86/boot/bzImage" -initrd "$base/cold.cpio.gz" -append 'console=ttyS0 kho=on kho_scratch=256M reserve_mem=2M:4096:modelos-image panic=-1' > "$base/ram-boot.log" 2>&1
+
+status=$?
+set -e
+if [ "$kind" = modelos ]; then
+ grep -q "kho_boot=1" "$base/ram-boot.log"
+ grep -q "KEXEC_RAM_PASS" "$base/ram-boot.log"
+ grep -q "MODELOS_READY" "$base/ram-boot.log"
+else exit "$status"; fi

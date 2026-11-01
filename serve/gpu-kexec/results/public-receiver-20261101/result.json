@@ -1,0 +1,28 @@
+{
+  "linux_commit": "1761a80dcc7c9bbe21c6e4cb64bee241fb98ad95",
+  "compiler": "gcc (Debian 14.2.0-19) 14.2.0",
+  "baseline": {
+    "bzImage_bytes": 721920,
+    "text": 3277189,
+    "data": 1370444,
+    "bss": 933888,
+    "config_sha256": "a8c254a3554785d1b759a9cffb861c6cdc73d954e054692a9e9296e4494de869",
+    "image_sha256": "5d1775d74a98d5f961ba72e01429fffd640f09f73a77cb232e0e235de9060b53"
+  },
+  "receiver": {
+    "bzImage_bytes": 726016,
+    "text": 3281008,
+    "data": 1371528,
+    "bss": 933888,
+    "config_sha256": "1c8fada57123d2acb74f4a5dffa302250e22b034eb0edef5e997a1a4f4ec1ffd",
+    "image_sha256": "180ef54c6a611ea61faf9d3865d0502e7792fe38d667df28741997a249b04794"
+  },
+  "delta": {
+    "bzImage_bytes": 4096,
+    "text": 3819,
+    "data": 1084,
+    "bss": 0
+  },
+  "ram_pass": true,
+  "note": "Same public-source CPU config/toolchain; includes optional small RAM validator. No GPU driver in this profile."
+}

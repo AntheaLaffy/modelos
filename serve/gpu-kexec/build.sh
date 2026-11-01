@@ -5,7 +5,7 @@ repo=$(cd "$(dirname "$0")/../.." && pwd)
 mode=${1:?stock or modelos}
 case "$mode" in
  stock) pin=2ff600d29ee478d0a8d46ef8a58afb5e038fe692; remote=https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git ;;
- modelos) pin=6595a5c0983133005c51a1b16e4805cde5209bab; remote=https://github.com/yunwei37/linux.git ;;
+ modelos) pin=1761a80dcc7c9bbe21c6e4cb64bee241fb98ad95; remote=https://github.com/yunwei37/linux.git ;;
  *) exit 2 ;;
 esac
 src=/workspaces/kexec/linux-$mode
@@ -18,13 +18,12 @@ fi
 test "$(git -C "$src" rev-parse HEAD)" = "$pin"
 mkdir -p "$out"
 if [ "$mode" = stock ]; then
- make -C "$src" O="$out" x86_64_defconfig
+ cp "$repo/serve/gpu-kexec/configs/stock-producer.config" "$out/.config"
 else
  git -C "$repo" show d43a0bc:kernel/configs/modelos-trim-final.config > "$out/.config"
 fi
-"$src/scripts/kconfig/merge_config.sh" -m -O "$out" "$out/.config" "$repo/serve/gpu-kexec/kho.config"
-if [ "$mode" = modelos ]; then
- "$src/scripts/config" --file "$out/.config" --disable KEXEC_HANDOVER_DEBUGFS --disable DEBUG_FS
-fi
+fragment=kho.config
+[ "$mode" = stock ] || fragment=receiver.config
+"$src/scripts/kconfig/merge_config.sh" -m -O "$out" "$out/.config" "$repo/serve/gpu-kexec/$fragment"
 make -C "$src" O="$out" olddefconfig
 make -C "$src" O="$out" -j4 bzImage

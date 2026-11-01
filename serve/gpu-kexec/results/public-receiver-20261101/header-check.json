@@ -1,0 +1,19 @@
+{
+  "l1-image.h": {
+    "shared_arrays_and_expressions_match": true,
+    "extra_unused_arrays": [
+      "l1_doorbell"
+    ],
+    "byte_identical": false
+  },
+  "l1-plan.h": {
+    "shared_arrays_and_expressions_match": true,
+    "extra_unused_arrays": [],
+    "byte_identical": false
+  },
+  "l1-golden.h": {
+    "shared_arrays_and_expressions_match": true,
+    "extra_unused_arrays": [],
+    "byte_identical": true
+  }
+}

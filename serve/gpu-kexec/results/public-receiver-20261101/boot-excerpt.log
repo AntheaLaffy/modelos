@@ -1,0 +1,5 @@
+[    0.620835] KEXEC_RAM_PASS kho_boot=0 phys=0x000000017ba00000 bytes=0x0000000000200000 fnv32=6f9c9dc5
+KHO: found kexec handover data. Will skip init for some devices
+KEXEC_RAM_PASS kho_boot=1 phys=0x000000017ba00000 bytes=0x0000000000200000 fnv32=6f9c9dc5
+modelos: MODELOS_PRIVILEGE cpl=0 cs=0x10 active_mm_init=1
+modelos: MODELOS_READY workers=4 pid=1 pid1_mm=none uptime_ns=173388948
