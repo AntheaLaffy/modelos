@@ -1,0 +1,24 @@
+Relocation section '.rela.altinstr_replacement' at offset 0x812e0 contains 366 entries:
+000000000000017a  0000003400000002 R_X86_64_PC32          0000000000000000 .text.start_thread + 21
+Relocation section '.rela.altinstr_aux' at offset 0x84940 contains 855 entries:
+000000000000002d  0000003400000002 R_X86_64_PC32          0000000000000000 .text.start_thread + 12
+Relocation section '.rela.altinstr_aux' at offset 0x84940 contains 855 entries:
+0000000000000032  0000003400000002 R_X86_64_PC32          0000000000000000 .text.start_thread + 21
+Relocation section '.rela.export_symbol' at offset 0x4eb760 contains 5172 entries:
+0000000000000118  0000c6cd00000001 R_X86_64_64            0000000000000000 start_thread + 0
+Relocation section '.rela.altinstructions' at offset 0x53e948 contains 2056 entries:
+0000000000000460  0000003400000002 R_X86_64_PC32          0000000000000000 .text.start_thread + 11
+Relocation section '.rela.altinstructions' at offset 0x53e948 contains 2056 entries:
+000000000000046e  0000003400000002 R_X86_64_PC32          0000000000000000 .text.start_thread + 11
+Relocation section '.rela__ex_table' at offset 0x54b918 contains 642 entries:
+0000000000000048  0000003400000002 R_X86_64_PC32          0000000000000000 .text.start_thread + 30
+Relocation section '.rela__ex_table' at offset 0x54b918 contains 642 entries:
+000000000000004c  0000003400000002 R_X86_64_PC32          0000000000000000 .text.start_thread + 30
+Relocation section '.rela__ex_table' at offset 0x54b918 contains 642 entries:
+0000000000000054  0000003400000002 R_X86_64_PC32          0000000000000000 .text.start_thread + 32
+Relocation section '.rela__ex_table' at offset 0x54b918 contains 642 entries:
+0000000000000058  0000003400000002 R_X86_64_PC32          0000000000000000 .text.start_thread + 32
+Relocation section '.rela.discard.addressable' at offset 0x6491d0 contains 6140 entries:
+0000000000000070  0000c6cd00000001 R_X86_64_64            0000000000000000 start_thread + 0
+Relocation section '.rela.ibt_endbr_seal' at offset 0x9f3738 contains 4637 entries:
+0000000000001130  000004f900000002 R_X86_64_PC32          0000000000000000 .text.user_mode_thread + 0

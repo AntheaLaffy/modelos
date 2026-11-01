@@ -1,0 +1,11 @@
+Applied patch to 'drivers/char/random.c' cleanly.
+Applied patch to 'fs/exec.c' cleanly.
+Applied patch to 'init/Kconfig' with conflicts.
+Applied patch to 'init/Makefile' with conflicts.
+Applied patch to 'init/modelos.c' with conflicts.
+Applied patch to 'kernel/Makefile' cleanly.
+Applied patch to 'kernel/reboot.c' cleanly.
+Applied patch to 'net/socket.c' cleanly.
+U init/Kconfig
+U init/Makefile
+U init/modelos.c

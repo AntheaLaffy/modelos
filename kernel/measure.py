@@ -10,6 +10,8 @@ for line in raw.splitlines():
  f=line.split()
  if len(f)==4:syms.append((f[3],f[2],int(f[1],16)))
 families={
+ 'user_only_helpers':r'^(?:check_mm|cleanup_lazy_tlbs|may_access_mm|complete_vfork_done|wait_for_vfork_done|copy_oom_score_adj|copy_clone_args_from_user|clone3_args_valid|check_unshare_flags|unshare_fs|disable_TSC|enable_TSC|get_tsc_mode|set_tsc_mode|set_cpuid_faulting|disable_cpuid|enable_cpuid|get_cpuid_mode|set_cpuid_mode|arch_setup_new_exec)$',
+ 'user_fpu_syscall_inspection':r'^(?:collect_syscall|task_current_syscall|fpu__clear_user_states|fpu_flush_thread|switch_fpu_return|fpregs_lock_and_load|flush_thread)$',
  'user_identity_queues_helpers':r'^(?:alloc_uid$|free_uid$|prepare_creds$|prepare_kernel_cred$|commit_creds$|inc_rlimit.*ucounts$|dec_rlimit.*ucounts$|__send_signal|sigqueue_alloc$|__sigqueue_free$|unwind_user|memdup_user|vmemdup_user|strndup_user|vmalloc_user|vmalloc_32_user|call_usermodehelper|__usermodehelper|uid_cache_init$|user_namespace_sysctl_init$|init_user_buckets$|signals_init$)',
 
  'user_copy':r'^(?:__get_user_|__put_user_|_copy_from_user|_copy_to_user|copy_from_user|copy_to_user|strncpy_from_user|strnlen_user|kstrto.*_from_user|bitmap_parse.*_user|__kfifo_(?:from|to)_user)',

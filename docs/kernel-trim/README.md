@@ -6,6 +6,90 @@ are kept separate: prior work motivates the method; only VM logs establish a
 working configuration. Linux and driver sources live outside this repository.
 
 
+## Latest continuation: reusable series and remaining source cuts
+
+Current public Linux head: `d2d392a2e8caff8ce42baa29c460f75d9aba5ed4`;
+runtime source removal: `9ecd8efd56dc52aec84140c4af86d92f579d70e7`.
+NVIDIA remains `194190ef8111df5b95eee594b8750afa2646b03f`. The branch preserves
+parallel L1 application updates. The [serving rebase/apply recipe](serving-rebase.md)
+records all four retained serving symbols, exact call/metadata references,
+three application merge points and independently checked prefix equivalence.
+The public export tool produces **nine core patches or ten with KHO**, cleanly
+applied on v6.18.57; no duplicate implementation patch stack is maintained here.
+The serving lane still owns the actual payload port and serving acceptance;
+no newly rebuilt TCP-serving image is claimed by this lane.
+A temporary GCC build of the rebased payload now reaches final link and
+exposes the precise socket/kvec/checksum integration closure; see the linked
+recipe and errors. Its temporary source overlay was fully restored.
+
+The remaining-source pass excludes syscall-frame inspection (`lib/syscall.o`),
+FPU user-return/signal reset/exec-flush bodies, non-kthread FPU inheritance,
+user TSC/CPUID prctl/exec policy, and orphaned user MM/vfork/clone3/unshare/OOM
+helpers in fork.c. These bodies are **preprocessor-excluded for the kernel-only
+specialization**, rather than merely left to the optimizer or replaced by
+panics. Ordinary Linux branches remain available for the pre-handover producer.
+The actual kernel FPU begin/end, kernel context storage, scheduler/kthreads,
+kernel page tables and physical/vmap/DMA/PCI/IRQ mechanisms remain consumers.
+
+| Latest measured profile | bzImage bytes | Full ELF bytes | Sized symbols |
+| --- | ---: | ---: | ---: |
+| CPU C | 644096 | 11001896 | 9169 |
+| CPU Rust (system Rust 1.85.1) | 644096 | 11013200 | 9349 |
+| Built-in NVIDIA RM, no firmware/GPU | 7414784 | 24945408 | 33182 |
+| CPU KHO receiver | 648192 | 11004160 | 9214 |
+| NVIDIA KHO receiver, no firmware/GPU | 7418880 | 24947624 | 33226 |
+
+The C control before this pass was 644096/11002312 bytes and 9178 symbols:
+**-9 symbols, -1768 ELF text bytes, -416 full-ELF bytes**, unchanged bzImage
+rounding. CPU/Rust compressed images remain **629 KiB**, 95.52% below the
+recorded defconfig size. Preprocessed active main-source positions decrease
+**181323 → 180781 (-542)**: FPU core -75, x86 process -111, fork -312,
+lib/syscall -44. [Per-file accounting and definition](continuation/active-source-lines.json).
+Headers and later linker discard are excluded from that LOC definition;
+Rust is counted as full input. It is CPU-main-source accounting, not all native
+NVIDIA RM input: the unchanged RM source/object inventory remains in the earlier
+inventory section. Raw preprocessor runs have zero errors.
+
+The minimal KHO receiver adds **4096 compressed bytes** to both CPU and NVIDIA
+profiles. CPU full ELF +2264 bytes/+45 symbols; NVIDIA +2216/+44. The shared
+[kho-receiver.fragment](../../kernel/configs/kho-receiver.fragment) explicitly
+keeps KASLR off for this comparison. Merely enabling RELOCATABLE and accepting
+new defaults enabled RANDOMIZE_BASE/RANDOMIZE_MEMORY in an exploratory GPU
+build: it grew 106496 compressed bytes and generated a 413636-byte relocation
+table. Those randomization options are not needed to receive KHO state.
+The minimum profile avoids that separate cost; no rmap/LRU/migration/CMA or
+outgoing file-loader body is restored.
+
+All four latest C/Rust/RM/KHO-RM cold profiles passed 30-second four-vCPU KVM
+boots, stop/return 37 and four 20-second busy reports at CPL 0/mm=none, then
+QMP quit. Every measured ELF has empty forbidden-symbol families and the common
+user-entry audit passes. Both RM variants exercised the actual opt-in cubin
+parser then **SKIP no selected GPU**; no hardware PASS is inferred. A warm
+2-MiB named-region handover was repeated after the new source cuts and again
+passed, including `kho_boot=1`, exact bytes/hash/address, four workers and clean
+VM exit. [Latest evidence](continuation/): metrics, entry audits, build excerpts,
+cold consoles, series application and [warm recheck](continuation/warm-recheck.log).
+Builds use Clang 19.1.7, system Rust 1.85.1, four build jobs; guests use four
+vCPUs and 1 GiB for cold boots/4 GiB for the RAM handover. Firmware and model
+weights are excluded from the absolute image sizes above.
+
+Names alone do not identify removable user execution. `fpstate_init_user`
+initializes the register image that kernel FPU users also need;
+`set_user_nice` is called by kernel-thread scheduling;
+`native_flush_tlb_one_user` is used for kernel page-table/TLB operations.
+The initial credential/namespace anchors and empty signal/task bookkeeping
+still back kernel execution objects; they do not provide ELF execution, a user
+VMA tree, queued user signal delivery or a CPL-3 entry. Removing their shared
+fields requires replacing the actual kernel API consumers, not relabeling a
+live dependency as dead. The static audit is a specified symbol/instruction
+check, not proof that every generic Linux data field is minimal.
+
+Hardware ownership remains unchanged. L1 validates the shared RM bridge on the
+5090, but its NVIDIA pin is `3751c479`; the distinct `modelos.nv_test=1` store
+entry introduced later still needs the serve lane's recorded hardware run.
+The exact runner/expected 1025-launch result remain below. Only modelos-dev
+was accessed here; no GPU, VFIO Workspace, host or cluster operation was used.
+
 ## KHO receiver integration (2026-11-01)
 
 The former KHO final-link failure is resolved by Linux fork commit
@@ -91,9 +175,11 @@ MMIO submission, completion/ring-drain checks and checked cleanup. It no longer
 requires a caller-supplied QMD template or resource manifest for this fixture.
 No libcuda, ioctl transport, UVM or CPU user process is used in the target.
 
-Current branch heads are Linux `870b4eab27eb8d726f3816d4bd962e2dab112f42` and NVIDIA `194190ef8111df5b95eee594b8750afa2646b03f`. The GPU
+The original store-test publication checkpoint used Linux `870b4eab27eb8d726f3816d4bd962e2dab112f42` and NVIDIA `194190ef8111df5b95eee594b8750afa2646b03f`. The GPU
 implementation commit is `9fddf51dab9d654844b493a7d3ce8c8e41136c06`; subsequent
 driver commits change documentation/the host-side runner, not GPU kernel code.
+The image measurements in this subsection describe that original store-test
+checkpoint; the latest continuation table above records subsequent Linux cuts.
 The final pin-based rebuild produced the **same vmlinux SHA-256** as the tested
 image: `fcd51982074173f3ae9150d771178a12329c28bd4e92c066b9bbbd824ffeb894`. Its bzImage is 7,414,784 bytes and full ELF
 24,945,816 bytes (33,191 sized symbols: +12 symbols/+432 ELF bytes over the
@@ -149,7 +235,7 @@ SM120 assembler. Preserve active/dirty checkouts rather than resetting them.
 
 ```sh
 git -C "$LINUX" fetch https://github.com/yunwei37/linux.git modelos/v6.18.57
-git -C "$LINUX" checkout 870b4eab27eb8d726f3816d4bd962e2dab112f42
+git -C "$LINUX" checkout d2d392a2e8caff8ce42baa29c460f75d9aba5ed4
 git -C "$NV" fetch https://github.com/yunwei37/open-gpu-kernel-modules.git modelos/615.78.08
 git -C "$NV" checkout 194190ef8111df5b95eee594b8750afa2646b03f
 export PTXAS
@@ -219,7 +305,7 @@ The canonical source branches are public and were pushed without force:
 
 | Repository / branch | Published head | Upstream base |
 | --- | --- | --- |
-| [yunwei37/linux — modelos/v6.18.57](https://github.com/yunwei37/linux/tree/modelos/v6.18.57) | `870b4eab27eb8d726f3816d4bd962e2dab112f42` | `2ff600d29ee478d0a8d46ef8a58afb5e038fe692` (v6.18.57) |
+| [yunwei37/linux — modelos/v6.18.57](https://github.com/yunwei37/linux/tree/modelos/v6.18.57) | `d2d392a2e8caff8ce42baa29c460f75d9aba5ed4` | `2ff600d29ee478d0a8d46ef8a58afb5e038fe692` (v6.18.57) |
 | [yunwei37/open-gpu-kernel-modules — modelos/615.78.08](https://github.com/yunwei37/open-gpu-kernel-modules/tree/modelos/615.78.08) | `194190ef8111df5b95eee594b8750afa2646b03f` | `1a82fbfda8f321b056eb3568850f9316c5e465c5` (615.78.08) |
 
 The Linux publication has seven ordered source-removal commits plus public
@@ -239,7 +325,7 @@ To rebuild from the public forks without applying ModelOS patches:
 
 ```sh
 git clone --branch modelos/v6.18.57 https://github.com/yunwei37/linux.git linux
-git -C linux checkout 870b4eab27eb8d726f3816d4bd962e2dab112f42
+git -C linux checkout d2d392a2e8caff8ce42baa29c460f75d9aba5ed4
 git clone --branch modelos/615.78.08 https://github.com/yunwei37/open-gpu-kernel-modules.git nvidia
 git -C nvidia checkout 194190ef8111df5b95eee594b8750afa2646b03f
 export PTXAS=/absolute/path/to/ptxas  # SM120 support; tested CUDA 12.9.86
@@ -1115,3 +1201,9 @@ returned 37. See [publication build](forks/publication-build.log) and
 [publication boot](forks/publication-boot.log). GitHub ref API checks matched
 both branch heads listed above. This establishes publication/rebuild/no-GPU
 boot, not GPU execution.
+
+Final shared-worktree synchronization attempted `git pull --rebase`, which Git
+refused because another lane had uncommitted test-result updates. Those files
+and index entries were left in place. `git fetch` plus `git merge --ff-only`
+synchronized main without stashing or rewriting history; only trim-owned paths
+were staged for this continuation commit. Publication used a normal push.

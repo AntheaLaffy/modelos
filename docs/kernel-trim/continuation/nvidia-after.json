@@ -1,0 +1,31 @@
+{
+  "profile": "modelos-trim-nvidia-gpu",
+  "bzImage_bytes": 7414784,
+  "vmlinux_bytes": 24945408,
+  "sha256": "43d433f22cc22fef028484790bf6e0b680eab10b16dbbcd91435bc4ddf7263f9",
+  "config_sha256": "e7aaa91a5e6a9b3e975c564f68680d8724cdbf8a3cad4a53fefb03958bbe3b13",
+  "defined_sized_symbols": 33182,
+  "text_symbols": 24130,
+  "families": {
+    "user_only_helpers": [],
+    "user_fpu_syscall_inspection": [],
+    "user_identity_queues_helpers": [],
+    "user_copy": [],
+    "user_frame_and_groups": [],
+    "syscall_abi": [],
+    "exec": [],
+    "user_mm": [],
+    "user_signal_ptrace": [],
+    "user_return": [],
+    "vfs": [],
+    "module_loader": [],
+    "nvidia_user": []
+  },
+  "sections": {
+    "text": 6914763,
+    "data": 11321012,
+    "bss": 770048
+  },
+  "selected_input_files": 686,
+  "selected_input_full_lines": 501254
+}

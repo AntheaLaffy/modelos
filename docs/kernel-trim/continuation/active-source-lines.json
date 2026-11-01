@@ -1,0 +1,42 @@
+{
+  "definition": "Unique nonblank preprocessor line positions in selected main C/asm files; excludes headers. Includes code later discarded at link; Rust counted as full input.",
+  "before": 181323,
+  "after": 180781,
+  "delta": -542,
+  "errors": [],
+  "changed_units": [
+    {
+      "file": "arch/x86/kernel/fpu/core.c",
+      "before": 324,
+      "after": 249,
+      "delta": -75
+    },
+    {
+      "file": "arch/x86/kernel/process.c",
+      "before": 497,
+      "after": 386,
+      "delta": -111
+    },
+    {
+      "file": "kernel/fork.c",
+      "before": 1238,
+      "after": 926,
+      "delta": -312
+    },
+    {
+      "file": "lib/syscall.c",
+      "before": 44,
+      "after": 0,
+      "delta": -44
+    }
+  ],
+  "kho_checkpoint_before_tail": {
+    "active_main_source_lines": 181716,
+    "delta_over_cpu_control": 393
+  },
+  "raw_logs": {
+    "/workspaces/logs/trim-before-user-tail-lines.json": "858da25503419d5531c2b8009004d3bea5aad908395d37afb41bb12efdc65075",
+    "/workspaces/logs/trim-final-active-lines.json": "2909f50fe5ad17dc95539bfc2f2805d0be7848103490598dfbbc58283fa99445",
+    "/workspaces/logs/kho-receiver-lines.json": "42447546b59a2cee88a3cc2ca2d34eb79b039d6a38399b9aa11484749d42db47"
+  }
+}

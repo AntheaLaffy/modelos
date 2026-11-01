@@ -11,3 +11,11 @@ contents were committed to the forks. Their old revisions remain in ModelOS
 history. The build scripts check the pinned fork commits; they do not apply
 patches or copy submission code over the driver. `serve-*` patches belong to
 the separate serve lane and are unaffected.
+
+The fork also carries an application-independent deletion series at
+`tools/modelos/trim-series` and `tools/modelos/export-trim-series.sh`.
+Run the exporter into an empty directory: nine core commits, or ten with
+`--with-kho`, on v6.18.57. Generated mail patches are build/rebase artifacts;
+keep them outside this repository. The immutable commit manifest remains
+canonical. See [the serving rebase recipe](../../docs/kernel-trim/serving-rebase.md)
+for the historical three-patch prefix and the application merge points.

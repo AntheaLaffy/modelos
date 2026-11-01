@@ -1,0 +1,31 @@
+{
+  "profile": "modelos-kho-nvidia",
+  "bzImage_bytes": 7418880,
+  "vmlinux_bytes": 24947624,
+  "sha256": "594e14475346bf874a7157a29916c070535895635defd047ca15be5bfdb1e1f8",
+  "config_sha256": "f0bc861077ef5fc9e175f486f21ea3a3a15d1f536d358f132607898b7f62cbe0",
+  "defined_sized_symbols": 33226,
+  "text_symbols": 24165,
+  "families": {
+    "user_only_helpers": [],
+    "user_fpu_syscall_inspection": [],
+    "user_identity_queues_helpers": [],
+    "user_copy": [],
+    "user_frame_and_groups": [],
+    "syscall_abi": [],
+    "exec": [],
+    "user_mm": [],
+    "user_signal_ptrace": [],
+    "user_return": [],
+    "vfs": [],
+    "module_loader": [],
+    "nvidia_user": []
+  },
+  "sections": {
+    "text": 6922574,
+    "data": 11321996,
+    "bss": 765952
+  },
+  "selected_input_files": 695,
+  "selected_input_full_lines": 502789
+}

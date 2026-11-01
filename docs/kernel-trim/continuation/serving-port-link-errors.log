@@ -1,0 +1,335 @@
+  LD      vmlinux.unstripped
+ld: net/core/skbuff.o: in function `skb_may_tx_timestamp.part.0':
+skbuff.c:(.text.skb_may_tx_timestamp.part.0+0x24): undefined reference to `file_ns_capable'
+ld: net/core/skbuff.o: in function `mm_unaccount_pinned_pages':
+skbuff.c:(.text.mm_unaccount_pinned_pages+0x14): undefined reference to `free_uid'
+ld: net/core/skbuff.o: in function `skb_splice_bits':
+skbuff.c:(.text.skb_splice_bits+0x77): undefined reference to `nosteal_pipe_buf_ops'
+ld: skbuff.c:(.text.skb_splice_bits+0x9d): undefined reference to `splice_to_pipe'
+ld: net/core/skbuff.o: in function `skb_copy_and_csum_bits':
+skbuff.c:(.text.skb_copy_and_csum_bits+0x48): undefined reference to `csum_partial_copy_nocheck'
+ld: skbuff.c:(.text.skb_copy_and_csum_bits+0x152): undefined reference to `csum_partial_copy_nocheck'
+ld: net/core/skbuff.o: in function `csum_and_copy_from_iter_full':
+skbuff.c:(.text.csum_and_copy_from_iter_full+0x59): undefined reference to `csum_and_copy_from_user'
+ld: skbuff.c:(.text.csum_and_copy_from_iter_full+0xd1): undefined reference to `csum_and_copy_from_user'
+ld: skbuff.c:(.text.csum_and_copy_from_iter_full+0x1a8): undefined reference to `csum_partial_copy_nocheck'
+ld: skbuff.c:(.text.csum_and_copy_from_iter_full+0x240): undefined reference to `csum_partial_copy_nocheck'
+ld: skbuff.c:(.text.csum_and_copy_from_iter_full+0x344): undefined reference to `csum_partial_copy_nocheck'
+ld: skbuff.c:(.text.csum_and_copy_from_iter_full+0x4f2): undefined reference to `csum_partial_copy_nocheck'
+ld: skbuff.c:(.text.csum_and_copy_from_iter_full+0x60e): undefined reference to `iov_iter_revert'
+ld: net/core/skbuff.o: in function `skb_splice_from_iter':
+skbuff.c:(.text.skb_splice_from_iter+0xa4): undefined reference to `iov_iter_extract_pages'
+ld: skbuff.c:(.text.skb_splice_from_iter+0x140): undefined reference to `iov_iter_revert'
+ld: net/core/skbuff.o: in function `skb_zerocopy_iter_stream':
+skbuff.c:(.text.skb_zerocopy_iter_stream+0xa3): undefined reference to `iov_iter_revert'
+ld: net/core/dev.o: in function `dev_name_hash':
+dev.c:(.text.dev_name_hash+0x1e): undefined reference to `full_name_hash'
+ld: net/socket.o: in function `__sock_release':
+socket.c:(.text.__sock_release+0x76): undefined reference to `iput'
+ld: net/socket.o: in function `move_addr_to_user':
+socket.c:(.text.move_addr_to_user+0x48): undefined reference to `_copy_to_user'
+ld: net/socket.o: in function `sockfs_init_fs_context':
+socket.c:(.text.sockfs_init_fs_context+0x6): undefined reference to `init_pseudo'
+ld: net/socket.o: in function `sockfs_dname':
+socket.c:(.text.sockfs_dname+0x18): undefined reference to `dynamic_dname'
+ld: net/socket.o: in function `init_once':
+socket.c:(.text.init_once+0x5): undefined reference to `inode_init_once'
+ld: net/socket.o: in function `sockfs_setattr':
+socket.c:(.text.sockfs_setattr+0x4): undefined reference to `nop_mnt_idmap'
+ld: socket.c:(.text.sockfs_setattr+0x10): undefined reference to `simple_setattr'
+ld: net/socket.o: in function `sock_init':
+socket.c:(.init.text+0x55): undefined reference to `register_filesystem'
+ld: socket.c:(.init.text+0x67): undefined reference to `kern_mount'
+ld: socket.c:(.init.text+0x84): undefined reference to `unregister_filesystem'
+ld: net/socket.o: in function `sock_alloc':
+socket.c:(.text.sock_alloc+0xe): undefined reference to `alloc_inode'
+ld: socket.c:(.text.sock_alloc+0x1f): undefined reference to `get_next_ino'
+ld: net/socket.o: in function `sock_wake_async':
+socket.c:(.text.sock_wake_async+0x4d): undefined reference to `kill_fasync'
+ld: net/socket.o: in function `get_user_ifreq':
+socket.c:(.text.get_user_ifreq+0x11): undefined reference to `_copy_from_user'
+ld: net/socket.o: in function `put_user_ifreq':
+socket.c:(.text.put_user_ifreq+0xf): undefined reference to `_copy_to_user'
+ld: net/socket.o:(.data.sock_fs_type+0x28): undefined reference to `kill_anon_super'
+ld: net/socket.o:(.rodata.sockfs_ops+0x68): undefined reference to `simple_statfs'
+ld: net/core/sock.o: in function `copy_to_sockptr_offset':
+sock.c:(.text.copy_to_sockptr_offset+0x27): undefined reference to `_copy_to_user'
+ld: net/core/sock.o: in function `copy_from_sockptr':
+sock.c:(.text.copy_from_sockptr+0x16): undefined reference to `_copy_from_user'
+ld: net/core/sock.o: in function `sk_ns_capable':
+sock.c:(.text.sk_ns_capable+0xc): undefined reference to `file_ns_capable'
+ld: net/core/sock.o: in function `sk_send_sigurg':
+sock.c:(.text.sk_send_sigurg+0x1a): undefined reference to `send_sigurg'
+ld: net/core/sock.o: in function `sock_gettstamp':
+sock.c:(.text.sock_gettstamp+0xba): undefined reference to `put_timespec64'
+ld: net/core/sock.o: in function `sk_getsockopt':
+sock.c:(.text.sk_getsockopt+0x3f0): undefined reference to `pidfd_prepare'
+ld: sock.c:(.text.sk_getsockopt+0x432): undefined reference to `put_unused_fd'
+ld: sock.c:(.text.sk_getsockopt+0x43c): undefined reference to `fput'
+ld: sock.c:(.text.sk_getsockopt+0x475): undefined reference to `fd_install'
+ld: net/core/sock.o: in function `sk_ioctl':
+sock.c:(.text.sk_ioctl+0x36): undefined reference to `__get_user_4'
+ld: sock.c:(.text.sk_ioctl+0x87): undefined reference to `__put_user_4'
+ld: net/core/datagram.o: in function `simple_copy_to_iter':
+datagram.c:(.text.simple_copy_to_iter+0xd): undefined reference to `_copy_to_iter'
+ld: net/core/datagram.o: in function `csum_and_copy_to_iter':
+datagram.c:(.text.csum_and_copy_to_iter+0x8d): undefined reference to `csum_and_copy_to_user'
+ld: datagram.c:(.text.csum_and_copy_to_iter+0x107): undefined reference to `csum_and_copy_to_user'
+ld: datagram.c:(.text.csum_and_copy_to_iter+0x1f9): undefined reference to `csum_partial_copy_nocheck'
+ld: datagram.c:(.text.csum_and_copy_to_iter+0x297): undefined reference to `csum_partial_copy_nocheck'
+ld: datagram.c:(.text.csum_and_copy_to_iter+0x39f): undefined reference to `csum_partial_copy_nocheck'
+ld: datagram.c:(.text.csum_and_copy_to_iter+0x554): undefined reference to `csum_partial_copy_nocheck'
+ld: net/core/datagram.o: in function `__skb_datagram_iter':
+datagram.c:(.text.__skb_datagram_iter+0x22c): undefined reference to `iov_iter_revert'
+ld: net/core/datagram.o: in function `skb_copy_datagram_from_iter':
+datagram.c:(.text.skb_copy_datagram_from_iter+0x5b): undefined reference to `_copy_from_iter'
+ld: datagram.c:(.text.skb_copy_datagram_from_iter+0xdc): undefined reference to `copy_page_from_iter'
+ld: net/core/datagram.o: in function `zerocopy_fill_skb_from_iter':
+datagram.c:(.text.zerocopy_fill_skb_from_iter+0x8e): undefined reference to `iov_iter_get_pages2'
+ld: net/core/datagram.o: in function `skb_copy_and_csum_datagram_msg':
+datagram.c:(.text.skb_copy_and_csum_datagram_msg+0xcd): undefined reference to `iov_iter_revert'
+ld: net/core/stream.o: in function `sk_stream_error':
+stream.c:(.text.sk_stream_error+0x27): undefined reference to `send_sig'
+ld: net/core/scm.o: in function `__scm_destroy':
+scm.c:(.text.__scm_destroy+0x2d): undefined reference to `fput'
+ld: scm.c:(.text.__scm_destroy+0x38): undefined reference to `free_uid'
+ld: net/core/scm.o: in function `__scm_send':
+scm.c:(.text.__scm_send+0x128): undefined reference to `fget_raw'
+ld: scm.c:(.text.__scm_send+0x1f0): undefined reference to `pidfs_register_pid'
+ld: net/core/scm.o: in function `scm_detach_fds':
+scm.c:(.text.scm_detach_fds+0x89): undefined reference to `receive_fd'
+ld: scm.c:(.text.scm_detach_fds+0xa8): undefined reference to `__put_user_4'
+ld: scm.c:(.text.scm_detach_fds+0xb5): undefined reference to `__put_user_4'
+ld: scm.c:(.text.scm_detach_fds+0xc4): undefined reference to `__put_user_8'
+ld: net/core/filter.o: in function `__get_filter':
+filter.c:(.text.__get_filter+0x6d): undefined reference to `_copy_from_user'
+ld: net/core/filter.o: in function `copy_bpf_fprog_from_user':
+filter.c:(.text.copy_bpf_fprog_from_user+0x19): undefined reference to `_copy_from_user'
+ld: net/core/filter.o: in function `sk_get_filter':
+filter.c:(.text.sk_get_filter+0x7a): undefined reference to `_copy_to_user'
+ld: net/netlink/af_netlink.o: in function `netlink_getsockopt':
+af_netlink.c:(.text.netlink_getsockopt+0x29): undefined reference to `__get_user_4'
+ld: af_netlink.c:(.text.netlink_getsockopt+0xc2): undefined reference to `__put_user_4'
+ld: af_netlink.c:(.text.netlink_getsockopt+0xee): undefined reference to `__put_user_4'
+ld: af_netlink.c:(.text.netlink_getsockopt+0x14b): undefined reference to `__put_user_4'
+ld: af_netlink.c:(.text.netlink_getsockopt+0x168): undefined reference to `_copy_to_user'
+ld: net/netlink/af_netlink.o: in function `netlink_setsockopt':
+af_netlink.c:(.text.netlink_setsockopt+0x3a): undefined reference to `_copy_from_user'
+ld: net/netlink/af_netlink.o: in function `__netlink_ns_capable':
+af_netlink.c:(.text.__netlink_ns_capable+0x16): undefined reference to `file_ns_capable'
+ld: net/netlink/af_netlink.o: in function `netlink_sendmsg':
+af_netlink.c:(.text.netlink_sendmsg+0x1e7): undefined reference to `_copy_from_iter'
+ld: af_netlink.c:(.text.netlink_sendmsg+0x1fb): undefined reference to `iov_iter_revert'
+ld: net/ethtool/ioctl.o: in function `ethtool_set_value':
+ioctl.c:(.text.ethtool_set_value+0x23): undefined reference to `_copy_from_user'
+ld: net/ethtool/ioctl.o: in function `ethtool_copy_validate_indir':
+ioctl.c:(.text.ethtool_copy_validate_indir+0x24): undefined reference to `_copy_from_user'
+ld: net/ethtool/ioctl.o: in function `ethtool_set_coalesce':
+ioctl.c:(.text.ethtool_set_coalesce+0x73): undefined reference to `_copy_from_user'
+ld: net/ethtool/ioctl.o: in function `ethtool_set_settings':
+ioctl.c:(.text.ethtool_set_settings+0x4b): undefined reference to `_copy_from_user'
+ld: net/ethtool/ioctl.o: in function `ethtool_set_ringparam':
+ioctl.c:(.text.ethtool_set_ringparam+0x70): undefined reference to `_copy_from_user'
+ld: net/ethtool/ioctl.o:ioctl.c:(.text.ethtool_set_rxfh_indir+0x6d): more undefined references to `_copy_from_user' follow
+ld: net/ethtool/ioctl.o: in function `ethtool_get_any_eeprom':
+ioctl.c:(.text.ethtool_get_any_eeprom+0xd9): undefined reference to `_copy_to_user'
+ld: ioctl.c:(.text.ethtool_get_any_eeprom+0x11b): undefined reference to `_copy_to_user'
+ld: net/ethtool/ioctl.o: in function `ethtool_get_coalesce':
+ioctl.c:(.text.ethtool_get_coalesce+0x6c): undefined reference to `_copy_to_user'
+ld: net/ethtool/ioctl.o: in function `ethtool_get_value':
+ioctl.c:(.text.ethtool_get_value+0x2d): undefined reference to `_copy_to_user'
+ld: net/ethtool/ioctl.o: in function `ethtool_rxnfc_copy_to_user':
+ioctl.c:(.text.ethtool_rxnfc_copy_to_user+0x19): undefined reference to `_copy_to_user'
+ld: net/ethtool/ioctl.o:ioctl.c:(.text.ethtool_rxnfc_copy_to_user+0x54): more undefined references to `_copy_to_user' follow
+ld: net/ethtool/ioctl.o: in function `ethtool_get_sset_info':
+ioctl.c:(.text.ethtool_get_sset_info+0x33): undefined reference to `_copy_from_user'
+ld: ioctl.c:(.text.ethtool_get_sset_info+0xea): undefined reference to `_copy_to_user'
+ld: ioctl.c:(.text.ethtool_get_sset_info+0x12b): undefined reference to `_copy_to_user'
+ld: net/ethtool/ioctl.o: in function `ethtool_get_rxfh_indir':
+ioctl.c:(.text.ethtool_get_rxfh_indir+0x69): undefined reference to `_copy_from_user'
+ld: ioctl.c:(.text.ethtool_get_rxfh_indir+0x8a): undefined reference to `_copy_to_user'
+ld: ioctl.c:(.text.ethtool_get_rxfh_indir+0x12f): undefined reference to `_copy_to_user'
+ld: net/ethtool/ioctl.o: in function `ethtool_get_channels':
+ioctl.c:(.text.ethtool_get_channels+0x53): undefined reference to `_copy_to_user'
+ld: net/ethtool/ioctl.o: in function `ethtool_get_per_queue_coalesce':
+ioctl.c:(.text.ethtool_get_per_queue_coalesce+0xb8): undefined reference to `_copy_to_user'
+ld: net/ethtool/ioctl.o: in function `ethtool_set_per_queue':
+ioctl.c:(.text.ethtool_set_per_queue+0x2f): undefined reference to `_copy_from_user'
+ld: net/ethtool/ioctl.o: in function `store_link_ksettings_for_user.constprop.0':
+ioctl.c:(.text.store_link_ksettings_for_user.constprop.0+0x5d): undefined reference to `_copy_to_user'
+ld: net/ethtool/ioctl.o: in function `ethtool_get_link_ksettings':
+ioctl.c:(.text.ethtool_get_link_ksettings+0x46): undefined reference to `_copy_from_user'
+ld: ioctl.c:(.text.ethtool_get_link_ksettings+0x89): undefined reference to `_copy_to_user'
+ld: net/ethtool/ioctl.o: in function `ethtool_get_rxfh':
+ioctl.c:(.text.ethtool_get_rxfh+0x82): undefined reference to `_copy_from_user'
+ld: ioctl.c:(.text.ethtool_get_rxfh+0xeb): undefined reference to `_copy_to_user'
+ld: ioctl.c:(.text.ethtool_get_rxfh+0x215): undefined reference to `_copy_to_user'
+ld: ioctl.c:(.text.ethtool_get_rxfh+0x234): undefined reference to `_copy_to_user'
+ld: ioctl.c:(.text.ethtool_get_rxfh+0x24c): undefined reference to `_copy_to_user'
+ld: ioctl.c:(.text.ethtool_get_rxfh+0x26b): undefined reference to `_copy_to_user'
+ld: net/ethtool/ioctl.o: in function `ethtool_set_rxfh':
+ioctl.c:(.text.ethtool_set_rxfh+0x95): undefined reference to `_copy_from_user'
+ld: ioctl.c:(.text.ethtool_set_rxfh+0x2d0): undefined reference to `_copy_from_user'
+ld: ioctl.c:(.text.ethtool_set_rxfh+0x558): undefined reference to `_copy_to_user'
+ld: net/ethtool/ioctl.o: in function `ethtool_rxnfc_copy_struct.constprop.0':
+ioctl.c:(.text.ethtool_rxnfc_copy_struct.constprop.0+0x40): undefined reference to `_copy_from_user'
+ld: ioctl.c:(.text.ethtool_rxnfc_copy_struct.constprop.0+0x69): undefined reference to `_copy_from_user'
+ld: net/ethtool/ioctl.o: in function `ethtool_get_settings':
+ioctl.c:(.text.ethtool_get_settings+0x114): undefined reference to `_copy_to_user'
+ld: net/ethtool/ioctl.o: in function `__dev_ethtool':
+ioctl.c:(.text.__dev_ethtool+0x57): undefined reference to `_copy_from_user'
+ld: ioctl.c:(.text.__dev_ethtool+0x337): undefined reference to `_copy_from_user'
+ld: ioctl.c:(.text.__dev_ethtool+0x398): undefined reference to `_copy_to_user'
+ld: ioctl.c:(.text.__dev_ethtool+0x3b5): undefined reference to `_copy_to_user'
+ld: ioctl.c:(.text.__dev_ethtool+0x437): undefined reference to `_copy_to_user'
+ld: ioctl.c:(.text.__dev_ethtool+0x4c1): undefined reference to `_copy_from_user'
+ld: ioctl.c:(.text.__dev_ethtool+0x584): undefined reference to `_copy_from_user'
+ld: ioctl.c:(.text.__dev_ethtool+0x677): undefined reference to `_copy_to_user'
+ld: ioctl.c:(.text.__dev_ethtool+0x6dc): undefined reference to `_copy_from_user'
+ld: ioctl.c:(.text.__dev_ethtool+0x79d): undefined reference to `_copy_to_user'
+ld: ioctl.c:(.text.__dev_ethtool+0x859): undefined reference to `_copy_from_user'
+ld: ioctl.c:(.text.__dev_ethtool+0x8d4): undefined reference to `_copy_from_user'
+ld: ioctl.c:(.text.__dev_ethtool+0x9ab): undefined reference to `_copy_to_user'
+ld: ioctl.c:(.text.__dev_ethtool+0xa25): undefined reference to `_copy_to_user'
+ld: ioctl.c:(.text.__dev_ethtool+0xa78): undefined reference to `_copy_from_user'
+ld: ioctl.c:(.text.__dev_ethtool+0xb11): undefined reference to `_copy_from_user'
+ld: ioctl.c:(.text.__dev_ethtool+0xb8f): undefined reference to `_copy_to_user'
+ld: ioctl.c:(.text.__dev_ethtool+0xbba): undefined reference to `_copy_to_user'
+ld: ioctl.c:(.text.__dev_ethtool+0xc01): undefined reference to `_copy_from_user'
+ld: ioctl.c:(.text.__dev_ethtool+0xd2a): undefined reference to `_copy_to_user'
+ld: ioctl.c:(.text.__dev_ethtool+0xd59): undefined reference to `_copy_to_user'
+ld: ioctl.c:(.text.__dev_ethtool+0xdbb): undefined reference to `_copy_from_user'
+ld: ioctl.c:(.text.__dev_ethtool+0xf44): undefined reference to `_copy_from_user'
+ld: ioctl.c:(.text.__dev_ethtool+0xfab): undefined reference to `_copy_to_user'
+ld: ioctl.c:(.text.__dev_ethtool+0xfda): undefined reference to `_copy_to_user'
+ld: ioctl.c:(.text.__dev_ethtool+0x1017): undefined reference to `_copy_from_user'
+ld: ioctl.c:(.text.__dev_ethtool+0x1052): undefined reference to `_copy_to_user'
+ld: ioctl.c:(.text.__dev_ethtool+0x1075): undefined reference to `_copy_to_user'
+ld: ioctl.c:(.text.__dev_ethtool+0x1203): undefined reference to `_copy_from_user'
+ld: ioctl.c:(.text.__dev_ethtool+0x1246): undefined reference to `_copy_to_user'
+ld: ioctl.c:(.text.__dev_ethtool+0x1312): undefined reference to `__get_user_4'
+ld: ioctl.c:(.text.__dev_ethtool+0x1343): undefined reference to `_copy_to_user'
+ld: ioctl.c:(.text.__dev_ethtool+0x135e): undefined reference to `_copy_to_user'
+ld: ioctl.c:(.text.__dev_ethtool+0x1397): undefined reference to `_copy_from_user'
+ld: ioctl.c:(.text.__dev_ethtool+0x13cb): undefined reference to `_copy_from_user'
+ld: ioctl.c:(.text.__dev_ethtool+0x1488): undefined reference to `_copy_to_user'
+ld: ioctl.c:(.text.__dev_ethtool+0x14b9): undefined reference to `_copy_from_user'
+ld: ioctl.c:(.text.__dev_ethtool+0x1575): undefined reference to `_copy_from_user'
+ld: ioctl.c:(.text.__dev_ethtool+0x15d8): undefined reference to `_copy_from_user'
+ld: ioctl.c:(.text.__dev_ethtool+0x1610): undefined reference to `_copy_to_user'
+ld: ioctl.c:(.text.__dev_ethtool+0x1673): undefined reference to `_copy_from_user'
+ld: ioctl.c:(.text.__dev_ethtool+0x1717): undefined reference to `_copy_to_user'
+ld: ioctl.c:(.text.__dev_ethtool+0x173b): undefined reference to `_copy_to_user'
+ld: ioctl.c:(.text.__dev_ethtool+0x17b3): undefined reference to `_copy_to_user'
+ld: ioctl.c:(.text.__dev_ethtool+0x17e8): undefined reference to `_copy_from_user'
+ld: ioctl.c:(.text.__dev_ethtool+0x181e): undefined reference to `_copy_to_user'
+ld: ioctl.c:(.text.__dev_ethtool+0x18ac): undefined reference to `_copy_from_user'
+ld: ioctl.c:(.text.__dev_ethtool+0x196a): undefined reference to `_copy_to_user'
+ld: ioctl.c:(.text.__dev_ethtool+0x19be): undefined reference to `_copy_from_user'
+ld: ioctl.c:(.text.__dev_ethtool+0x1a2f): undefined reference to `memdup_user'
+ld: ioctl.c:(.text.__dev_ethtool+0x1a8c): undefined reference to `_copy_from_user'
+ld: ioctl.c:(.text.__dev_ethtool+0x1bb7): undefined reference to `_copy_to_user'
+ld: ioctl.c:(.text.__dev_ethtool+0x1be8): undefined reference to `_copy_to_user'
+ld: ioctl.c:(.text.__dev_ethtool+0x1ca4): undefined reference to `_copy_from_user'
+ld: ioctl.c:(.text.__dev_ethtool+0x1d92): undefined reference to `_copy_to_user'
+ld: ioctl.c:(.text.__dev_ethtool+0x1e0c): undefined reference to `_copy_from_user'
+ld: ioctl.c:(.text.__dev_ethtool+0x1e64): undefined reference to `memdup_user'
+ld: ioctl.c:(.text.__dev_ethtool+0x1f41): undefined reference to `_copy_to_user'
+ld: ioctl.c:(.text.__dev_ethtool+0x1f8c): undefined reference to `_copy_from_user'
+ld: net/ipv4/ip_options.o: in function `ip_options_get':
+ip_options.c:(.text.ip_options_get+0x71): undefined reference to `_copy_from_user'
+ld: net/ipv4/ip_output.o: in function `ip_generic_getfrag':
+ip_output.c:(.text.ip_generic_getfrag+0x2f): undefined reference to `_copy_from_iter'
+ld: ip_output.c:(.text.ip_generic_getfrag+0x45): undefined reference to `iov_iter_revert'
+ld: net/ipv4/ip_output.o: in function `ip_reply_glue_bits':
+ip_output.c:(.text.ip_reply_glue_bits+0x11): undefined reference to `csum_partial_copy_nocheck'
+ld: net/ipv4/ip_sockglue.o: in function `copy_to_sockptr':
+ip_sockglue.c:(.text.copy_to_sockptr+0x22): undefined reference to `_copy_to_user'
+ld: net/ipv4/ip_sockglue.o: in function `copy_from_sockptr':
+ip_sockglue.c:(.text.copy_from_sockptr+0x16): undefined reference to `_copy_from_user'
+ld: net/ipv4/tcp.o: in function `vma_start_write':
+tcp.c:(.text.vma_start_write+0x17): undefined reference to `__vma_start_write'
+ld: net/ipv4/tcp.o: in function `strncpy_from_sockptr':
+tcp.c:(.text.strncpy_from_sockptr+0x21): undefined reference to `strncpy_from_user'
+ld: net/ipv4/tcp.o: in function `copy_from_sockptr':
+tcp.c:(.text.copy_from_sockptr+0x16): undefined reference to `_copy_from_user'
+ld: net/ipv4/tcp.o: in function `tcp_zerocopy_vm_insert_batch':
+tcp.c:(.text.tcp_zerocopy_vm_insert_batch+0x34): undefined reference to `vm_insert_pages'
+ld: tcp.c:(.text.tcp_zerocopy_vm_insert_batch+0x79): undefined reference to `zap_page_range_single'
+ld: tcp.c:(.text.tcp_zerocopy_vm_insert_batch+0x93): undefined reference to `vm_insert_pages'
+ld: net/ipv4/tcp.o: in function `copy_to_sockptr':
+tcp.c:(.text.copy_to_sockptr+0x22): undefined reference to `_copy_to_user'
+ld: net/ipv4/tcp.o: in function `tcp_recvmsg_dmabuf':
+tcp.c:(.text.tcp_recvmsg_dmabuf+0x98): undefined reference to `_copy_to_iter'
+ld: net/ipv4/tcp.o: in function `tcp_recvmsg_locked':
+tcp.c:(.text.tcp_recvmsg_locked+0x119): undefined reference to `_copy_to_iter'
+ld: net/ipv4/tcp.o: in function `tcp_zerocopy_receive':
+tcp.c:(.text.tcp_zerocopy_receive+0xdd): undefined reference to `import_ubuf'
+ld: tcp.c:(.text.tcp_zerocopy_receive+0x21f): undefined reference to `lock_vma_under_rcu'
+ld: tcp.c:(.text.tcp_zerocopy_receive+0x2c2): undefined reference to `zap_page_range_single'
+ld: tcp.c:(.text.tcp_zerocopy_receive+0x519): undefined reference to `import_ubuf'
+ld: net/ipv4/tcp.o: in function `tcp_sendmsg_locked':
+tcp.c:(.text.tcp_sendmsg_locked+0x594): undefined reference to `_copy_from_iter_nocache'
+ld: tcp.c:(.text.tcp_sendmsg_locked+0x5b6): undefined reference to `_copy_from_iter'
+ld: tcp.c:(.text.tcp_sendmsg_locked+0x5cd): undefined reference to `iov_iter_revert'
+ld: net/ipv4/tcp.o: in function `do_tcp_setsockopt':
+tcp.c:(.text.do_tcp_setsockopt+0x541): undefined reference to `_copy_from_user'
+ld: net/ipv4/tcp.o: in function `do_tcp_getsockopt':
+tcp.c:(.text.do_tcp_getsockopt+0x74e): undefined reference to `check_zeroed_user'
+ld: net/ipv4/tcp_output.o: in function `tcp_connect':
+tcp_output.c:(.text.tcp_connect+0x5eb): undefined reference to `copy_page_from_iter'
+ld: net/ipv4/raw.o: in function `raw_getfrag':
+raw.c:(.text.raw_getfrag+0x5c): undefined reference to `csum_partial_copy_nocheck'
+ld: net/ipv4/raw.o: in function `raw_getsockopt':
+raw.c:(.text.raw_getsockopt+0x2a): undefined reference to `__get_user_4'
+ld: raw.c:(.text.raw_getsockopt+0x52): undefined reference to `__put_user_4'
+ld: raw.c:(.text.raw_getsockopt+0x6a): undefined reference to `_copy_to_user'
+ld: net/ipv4/raw.o: in function `raw_setsockopt':
+raw.c:(.text.raw_setsockopt+0x4c): undefined reference to `_copy_from_user'
+ld: net/ipv4/raw.o: in function `raw_sendmsg':
+raw.c:(.text.raw_sendmsg+0x383): undefined reference to `_copy_from_iter'
+ld: raw.c:(.text.raw_sendmsg+0x3a8): undefined reference to `iov_iter_revert'
+ld: raw.c:(.text.raw_sendmsg+0x632): undefined reference to `_copy_from_iter'
+ld: raw.c:(.text.raw_sendmsg+0x645): undefined reference to `iov_iter_revert'
+ld: net/ipv4/udp.o: in function `udplite_getfrag':
+udp.c:(.text.udplite_getfrag+0x1f): undefined reference to `_copy_from_iter'
+ld: udp.c:(.text.udplite_getfrag+0x35): undefined reference to `iov_iter_revert'
+ld: net/ipv4/udp.o: in function `udp_recvmsg':
+udp.c:(.text.udp_recvmsg+0x1ab): undefined reference to `_copy_to_iter'
+ld: udp.c:(.text.udp_recvmsg+0x1ce): undefined reference to `iov_iter_revert'
+ld: net/ipv4/udp.o: in function `udp_lib_setsockopt':
+udp.c:(.text.udp_lib_setsockopt+0x88): undefined reference to `_copy_from_user'
+ld: net/ipv4/udp.o: in function `udp_lib_getsockopt':
+udp.c:(.text.udp_lib_getsockopt+0x10): undefined reference to `__get_user_4'
+ld: udp.c:(.text.udp_lib_getsockopt+0xd5): undefined reference to `__put_user_4'
+ld: udp.c:(.text.udp_lib_getsockopt+0xeb): undefined reference to `_copy_to_user'
+ld: net/ipv4/udp_offload.o: in function `__udp_gso_segment':
+udp_offload.c:(.text.__udp_gso_segment+0x347): undefined reference to `csum_ipv6_magic'
+ld: net/ipv4/arp.o: in function `arp_ioctl':
+arp.c:(.text.arp_ioctl+0x48): undefined reference to `_copy_from_user'
+ld: arp.c:(.text.arp_ioctl+0x364): undefined reference to `_copy_to_user'
+ld: net/ipv4/icmp.o: in function `icmp_push_reply':
+icmp.c:(.text.icmp_push_reply+0x90): undefined reference to `csum_partial_copy_nocheck'
+ld: net/ipv4/af_inet.o: in function `inet_ioctl':
+af_inet.c:(.text.inet_ioctl+0xc4): undefined reference to `_copy_from_user'
+ld: net/ipv4/igmp.o: in function `copy_to_sockptr_offset':
+igmp.c:(.text.copy_to_sockptr_offset+0x27): undefined reference to `_copy_to_user'
+ld: net/ipv4/fib_frontend.o: in function `ip_rt_ioctl':
+fib_frontend.c:(.text.ip_rt_ioctl+0x144): undefined reference to `_copy_from_user'
+ld: net/ipv4/ping.o: in function `ping_common_sendmsg':
+ping.c:(.text.ping_common_sendmsg+0x38): undefined reference to `_copy_from_iter'
+ld: ping.c:(.text.ping_common_sendmsg+0x50): undefined reference to `iov_iter_revert'
+ld: net/ipv6/tcpv6_offload.o: in function `tcp6_gro_receive':
+tcpv6_offload.c:(.text.tcp6_gro_receive+0xa7): undefined reference to `csum_ipv6_magic'
+ld: net/ipv6/tcpv6_offload.o: in function `tcp6_gro_complete':
+tcpv6_offload.c:(.text.tcp6_gro_complete+0x75): undefined reference to `csum_ipv6_magic'
+ld: net/ipv6/tcpv6_offload.o: in function `tcp6_gso_segment':
+tcpv6_offload.c:(.text.tcp6_gso_segment+0x21c): undefined reference to `csum_ipv6_magic'
+ld: net/ipv4/ipconfig.o: in function `ip_auto_config':
+ipconfig.c:(.init.text+0x61d): undefined reference to `ROOT_DEV'
+make[3]: *** [/workspaces/src/linux/scripts/Makefile.vmlinux:72: vmlinux.unstripped] Error 1
+make[2]: *** [/workspaces/src/linux/Makefile:1272: vmlinux] Error 2
+make[1]: *** [/workspaces/src/linux/Makefile:248: __sub-make] Error 2
+make[1]: Leaving directory '/workspaces/build/modelos-serve-rebase-probe'
+make: *** [Makefile:248: __sub-make] Error 2
+PROBE_BUILD_EXIT=2

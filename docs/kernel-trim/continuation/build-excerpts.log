@@ -1,0 +1,52 @@
+===== trim-user-tail-final-c-build.log (last 12 lines) =====
+  AS      arch/x86/boot/compressed/piggy.o
+  LD      arch/x86/boot/compressed/vmlinux
+  ZOFFSET arch/x86/boot/zoffset.h
+  OBJCOPY arch/x86/boot/vmlinux.bin
+  AS      arch/x86/boot/header.o
+  LD      arch/x86/boot/setup.elf
+  OBJCOPY arch/x86/boot/setup.bin
+  BUILD   arch/x86/boot/bzImage
+Kernel: arch/x86/boot/bzImage is ready  (#9)
+make[1]: Leaving directory '/workspaces/build/modelos-trim-cpu'
+make: Leaving directory '/workspaces/src/linux'
+BUILD_EXIT=0
+===== trim-user-tail-final-system-rust-build.log (last 12 lines) =====
+  AS      arch/x86/boot/compressed/piggy.o
+  LD      arch/x86/boot/compressed/vmlinux
+  ZOFFSET arch/x86/boot/zoffset.h
+  OBJCOPY arch/x86/boot/vmlinux.bin
+  AS      arch/x86/boot/header.o
+  LD      arch/x86/boot/setup.elf
+  OBJCOPY arch/x86/boot/setup.bin
+  BUILD   arch/x86/boot/bzImage
+Kernel: arch/x86/boot/bzImage is ready  (#5)
+make[1]: Leaving directory '/workspaces/build/modelos-trim-cpu-rust'
+make: Leaving directory '/workspaces/src/linux'
+BUILD_EXIT=0
+===== trim-user-tail-final-nvidia-build.log (last 12 lines) =====
+  AS      arch/x86/boot/compressed/piggy.o
+  LD      arch/x86/boot/compressed/vmlinux
+  ZOFFSET arch/x86/boot/zoffset.h
+  OBJCOPY arch/x86/boot/vmlinux.bin
+  AS      arch/x86/boot/header.o
+  LD      arch/x86/boot/setup.elf
+  OBJCOPY arch/x86/boot/setup.bin
+  BUILD   arch/x86/boot/bzImage
+Kernel: arch/x86/boot/bzImage is ready  (#12)
+make[1]: Leaving directory '/workspaces/build/modelos-trim-nvidia-gpu'
+make: Leaving directory '/workspaces/src/linux'
+BUILD_EXIT=0
+===== kho-nvidia-minimal-build.log (last 12 lines) =====
+  AS      arch/x86/boot/compressed/piggy.o
+  LD      arch/x86/boot/compressed/vmlinux
+  ZOFFSET arch/x86/boot/zoffset.h
+  OBJCOPY arch/x86/boot/vmlinux.bin
+  AS      arch/x86/boot/header.o
+  LD      arch/x86/boot/setup.elf
+  OBJCOPY arch/x86/boot/setup.bin
+  BUILD   arch/x86/boot/bzImage
+Kernel: arch/x86/boot/bzImage is ready  (#2)
+make[1]: Leaving directory '/workspaces/build/modelos-kho-nvidia'
+make: Leaving directory '/workspaces/src/linux'
+BUILD_EXIT=0

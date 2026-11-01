@@ -1,0 +1,31 @@
+{
+  "profile": "modelos-kho-receiver",
+  "bzImage_bytes": 648192,
+  "vmlinux_bytes": 11004160,
+  "sha256": "b30da9c709c9b4673680a00b299ad270815838820436ff9802ed65d922cdf251",
+  "config_sha256": "003445a70e34ba39b50f04ab2365d6f91c12f1f6fa9ab5120ae2f3e4daf261c9",
+  "defined_sized_symbols": 9214,
+  "text_symbols": 5719,
+  "families": {
+    "user_only_helpers": [],
+    "user_fpu_syscall_inspection": [],
+    "user_identity_queues_helpers": [],
+    "user_copy": [],
+    "user_frame_and_groups": [],
+    "syscall_abi": [],
+    "exec": [],
+    "user_mm": [],
+    "user_signal_ptrace": [],
+    "user_return": [],
+    "vfs": [],
+    "module_loader": [],
+    "nvidia_user": []
+  },
+  "sections": {
+    "text": 3221101,
+    "data": 1377948,
+    "bss": 880640
+  },
+  "selected_input_files": 603,
+  "selected_input_full_lines": 428086
+}
