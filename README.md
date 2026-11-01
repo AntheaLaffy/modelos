@@ -33,13 +33,15 @@ records describe completed runs; they do not imply a service is currently up.
 | Track | Recorded result and boundary | Evidence |
 | --- | --- | --- |
 | Kernel trimming | C and Rust kernel-only images boot in KVM without user init or initramfs. Current CPU profiles remove user-entry and process-MM code; internal kernel tasks and hardware mappings remain. | [Report](docs/kernel-trim/README.md), [classification](docs/kernel-trim/trim/classification.md), [CPU boot](docs/kernel-trim/trim/current-cpu-boot.log) |
-| CPU serving | Qwen3-0.6B runs in a four-vCPU, 4-GiB KVM guest. Five prompts match 64 greedy reference tokens each; concurrency, cancellation and arena reclamation are checked. The recorded VM was stopped after acceptance. | [Report and reproduction](docs/minimal-serve/README.md), [results](docs/minimal-serve/results.json), [test log](docs/minimal-serve/tests.log) |
+| CPU serving | The rebased public-fork CPU service passes regenerated numerical/token references, common static audit, concurrency/cancellation and request reclamation. The former four-symbol static failure is resolved; earlier failures remain historical records. | [Latest full CPU acceptance](docs/test-results/2026-11-01-summary.md), [static audit](docs/test-results/2026-11-01-202048Z-1348371/evidence/kernel-image.json) |
 | GPU reference | An ordinary Linux guest with the full NVIDIA stack passes a checked RTX 5090 cubin computation. This validates the reference environment, not ModelOS GPU inference. | [Report](docs/gpu-serve/README.md), [result](docs/gpu-serve/reference-result.json), [console](docs/gpu-serve/reference-boot.log) |
-| L1 GPU replay | Demonstrated on RTX 5090 in fresh kernel-only guests: direct RM, persistent GPU Qwen3-0.6B and 320/320 tokens per run. A symbolic resource-table interpreter passes both 8-GiB/4-vCPU and 12-GiB/2-vCPU layouts with the same image/trace. Arbitrary CUDA replay, a TCP GPU service and a performance advantage remain unqualified. | [L1 report](docs/gpu-serve/l1.md#follow-up-1-reusable-resource-replay-and-two-guest-configurations), [matrix manifest](docs/gpu-serve/l1-replay-matrix.json) |
-| L2 GSP/MMIO replay | In progress: instrumented stock-driver captures and checked cubins are recorded, including joint user-mapping observations. RM-free replay and kernel-only integration are not implemented/qualified; measured RM removal is zero. | [L2 report](docs/gpu-serve/l2.md#joint-observations-and-the-replay-admission-blocker) |
-| Kexec/KHO | In progress: stock-to-stock and ordinary-Linux-to-trimmed-receiver warm RAM continuity both pass for 2 MiB. The minimal receive-only path resolves the older producer-config link failure. GPU K1/K2, retained model/device state and first-token timing remain unverified. | [Receiver report](docs/kernel-trim/README.md#kho-receiver-integration-2026-11-01), [warm result](docs/kernel-trim/kho/warm-result.json), [GPU follow-up](docs/gpu-serve/kexec.md#results) |
-| CPU test acceptance | Unit/numerics, C/Rust boot/static checks and CPU service runtime checks pass. Overall acceptance remains **FAIL**: the separate serving ELF retains `do_mmap`, `handle_mm_fault`, `start_thread` and `user_mode_thread`. | [Fresh test summary](docs/test-results/2026-11-01-summary.md), [static failure handoff](docs/test-results/2026-11-01-lane-handoff.md) |
-| Research | Primary-source survey is recorded. Backend target qualification, an optimized same-backend OS benefit, GPU-state handoff and production training are not established; isolation is deferred. | [Research summary](docs/research/README.md), [related work](docs/related-work.md) |
+| L1 GPU replay and TCP | Kernel-only GPU TCP serving passes five 64-token comparisons, four concurrent streams plus cancellation, 115/115 request releases and checked drain/RM free. Earlier symbolic resource replay also passes two guest layouts. These are bounded functional tests, not a general CUDA ABI or performance qualification. | [GPU TCP acceptance](docs/gpu-serve/l1.md#tcp-acceptance-and-remaining-work), [independent check](docs/gpu-serve/l1-tcp-checked.json), [replay matrix](docs/gpu-serve/l1-replay-matrix.json) |
+| L2 GSP/MMIO replay | A hybrid direct-GSP compute allocation/cubin path passes while retaining RM bootstrap and CPU context preparation. Capture/diagnostic removal evidence is published; independent RM-free bootstrap remains unqualified. | [Hybrid replayer](docs/gpu-serve/l2.md#controlled-context-test-and-passing-split-replayer), [retained objects and sizes](docs/gpu-serve/l2.md#object-census-and-size-with-identical-instrumentation) |
+| Kexec/KHO | K1 carries weights/cubin into kernel-only ModelOS and checks first token 59039 after normal shutdown/reinitialization. K2 fails at the live-WPR2 guard before old-context adoption. Prefix/KV/request-state continuity and a controlled recovery speedup remain unqualified. | [K1](docs/gpu-serve/kexec.md#k1-close-context-shut-down-initialize-again), [K2](docs/gpu-serve/kexec.md#k2-live-gsp-and-context-precise-failure), [timing boundaries](docs/gpu-serve/kexec.md#timing-and-evidence) |
+| CPU test acceptance | Recorded full run `2026-11-01-202048Z-1348371`: **PASS** for unit, canonical C/Rust kernel build/static/KVM, and serving static/runtime checks. The passing serving bzImage is 1,070,080 bytes; no forbidden user-entry symbols remain. | [Consolidated result](docs/test-results/2026-11-01-summary.md), [owner handoff](docs/test-results/2026-11-01-lane-handoff.md) |
+| Performance controls | Tuned ordinary-Linux serving baselines and diagnostic profiles are measured. The custom Linux SM120 megakernel fails independent token checks and is excluded from eligible wins. Matched ModelOS/parallel-backend and SLO-controlled advantages are not established. | [Baseline report](docs/perf/baselines.md), [measured breakdown](docs/perf/breakdown.md), [graph controls](docs/perf/graph-controls.md) |
+| Engineering audit | Independent CPU reproduction and open conformance/reproducibility findings are recorded. Historical findings retain their snapshot; repo link/inventory repairs here await the audit owner's recheck. | [Audit entrypoint](docs/audit/README.md), [repo repair scope](docs/repo-layout.md#navigation-and-artifact-audit) |
+| Research | The literature audit is retained. Mature optimized SM120 megakernel qualification, same-backend OS attribution, a demonstrated ModelOS performance advantage and production training remain open; isolation is deferred. | [Research snapshot](docs/research/README.md), [current measurements](docs/perf/README.md) |
 
 The original [design proposal](docs/proposals/design-draft.md) is retained as
 provenance for the coordinator-adopted [design](docs/design.md). Its original
@@ -51,10 +53,10 @@ reports above for current acceptance.
 | Demonstration | One evidence entrypoint |
 | --- | --- |
 | Kernel-only C/Rust boot; 644,096-byte CPU bzImages and source/ELF checks | [Kernel acceptance record](docs/test-results/2026-11-01-kernel.json) |
-| CPU Qwen3-0.6B serving, 320 reference tokens, concurrency/cancellation and reclamation | [CPU runtime record](docs/test-results/2026-11-01-184337Z-773664/evidence/integration-results.json) |
-| Hardware GPU bring-up replay and persistent Qwen3: 320/320 tokens in each of two fresh guest layouts | [L1 replay matrix](docs/gpu-serve/l1-replay-matrix.json) |
+| CPU Qwen3-0.6B serving, 320 reference tokens, concurrency/cancellation and reclamation | [CPU runtime record](docs/test-results/2026-11-01-202048Z-1348371/evidence/integration-results.json) |
+| GPU bring-up replay and TCP Qwen3: 320/320 tokens, concurrency/cancel and checked request release | [Independent GPU TCP check](docs/gpu-serve/l1-tcp-checked.json) |
 | g485 GPU/audio/Thunderbolt passthrough setup exercised by a checked stock guest | [Assignment and reference manifest](docs/gpu-serve/reference-result.json) |
-| CPU functional tests pass; one serving-image static acceptance check fails | [Fresh test results](docs/test-results/2026-11-01-summary.md) |
+| Complete CPU unit/kernel/integration acceptance, including source-deletion static audit: PASS | [Fresh test results](docs/test-results/2026-11-01-summary.md) |
 
 ## Repository layout
 
@@ -67,6 +69,8 @@ docs/                   documentation index, design and evidence
   research/             literature audit, mechanisms and scoped numbers
   references/           original reference material
   test-results/         test-lane run records
+  perf/                 measured controls, diagnostics and run evidence
+  audit/                engineering audit reports and bounded evidence
 kernel/                 source pins, configs, build/boot and audit tools
 serve/                  CPU serving prototype and GPU experiments
 tests/                  test-lane entrypoints
@@ -110,17 +114,20 @@ Canonical source branches are public:
 | [yunwei37/open-gpu-kernel-modules](https://github.com/yunwei37/open-gpu-kernel-modules/tree/modelos/615.78.08) | `modelos/615.78.08` | [sources.env](kernel/sources.env) |
 
 The [fork guide](kernel/patches/README.md) explains the source boundary.
-Trim/driver implementations live in those forks; historical patch stacks
-remain in Git history. Serve-specific integration patches still live here.
+Trim/driver and active serving implementations live in those forks. The
+CPU application has its own [source pin](serve/sources.env). Retained
+`kernel/patches/serve-*` files are historical provenance; the active public-fork
+builder no longer applies them.
 
 ## Serve and test
 
-The network-facing request-domain prototype is CPU-only. Follow the exact pinned dependencies,
+The CPU and GPU paths both have tested request-domain TCP profiles. For the
+CPU quickstart below, follow the exact pinned dependencies,
 model preparation, host-reference check and build in the
 [minimal serving reproduction guide](docs/minimal-serve/README.md#reproduce-and-lifecycle).
 It uses a separate Linux tree, a CPU Python environment and model artifacts
-on the Workspace PVC; its historical source/patch recipe differs from the
-current trim profile. After preparation and a successful `serve/build.sh`,
+on the Workspace PVC. `serve/build.sh` checks the public application pin in
+`serve/sources.env`; it does not reconstruct the historical local patch stack. After preparation and a successful `serve/build.sh`,
 use separate terminals in the same Workspace:
 
 ```sh
@@ -140,26 +147,29 @@ temporary Workspace-local endpoint; tokenization runs outside the guest.
 This is not an OpenAI-compatible API or a deployed public service. The
 [test plan](docs/test-plan.md) now defines the clean-snapshot suites and
 prerequisites. Run `tests/run.sh all`, or select `unit`, `kernel` or
-`integration`. Integration regenerates its reference dependency and retains
-overall failure even when runtime checks pass: the recorded serving-image
-[static failure](docs/test-results/2026-11-01-lane-handoff.md) is still
-open. These documentation changes do not constitute a new CPU/GPU test run.
+`integration`. Integration regenerates its reference dependency and checks
+the actual image's common static audit as well as runtime behavior. The
+[latest full CPU run](docs/test-results/2026-11-01-summary.md) passes;
+pre-rebase failures remain in the historical results. These documentation
+changes do not constitute a new CPU/GPU test run.
 
 For GPU work, start with the
 [stock reference guide](docs/gpu-serve/README.md#reproduce-the-reference).
-The demonstrated GPU Qwen path has its own [L1 reproduction recipe](docs/gpu-serve/l1.md#reproduce-qwen).
-GPU guests belong in the VFIO Workspace and share its existing
-`/workspaces/gpu.lock`. L1 currently uses a validation queue; TCP-domain
-integration, GPU concurrency/cancellation and performance qualification remain
-open. Follow the separately owned [L2](docs/gpu-serve/l2.md) and
-[kexec](docs/gpu-serve/kexec.md) reports for their incomplete acceptance.
+The GPU TCP path has its own [build and acceptance recipe](docs/gpu-serve/l1.md#in-guest-tcp-with-replayed-gpu-bring-up),
+alongside the earlier [Qwen validation recipe](docs/gpu-serve/l1.md#reproduce-qwen).
+GPU guests belong in the VFIO Workspace and share `/workspaces/gpu.lock`.
+The accepted protocol is a bounded test service with no production authentication
+or complete fault recovery. Performance qualification, broader model/context
+coverage and ModelOS graph/hybrid comparisons remain open. Use the separate
+[L2](docs/gpu-serve/l2.md), [kexec](docs/gpu-serve/kexec.md) and
+[performance reproduction](docs/perf/reproduce.md) guides for those tracks.
 
 ## Workspaces and machines
 
 | Environment | Role |
 | --- | --- |
 | `yunwei356/modelos-dev` on `lab` | Repository, CPU kernel builds and KVM tests; no assigned GPU. Checkout: `/workspaces/repository`. |
-| `yunwei356/modelos-vfio` on `g485` | GPU experiments through the `vfio-dev` Coder template, with RTX 5090 and Thunderbolt passthrough resources. Serve, L2 and kexec lanes share the one GPU. |
+| `yunwei356/modelos-vfio` on `g485` | GPU experiments through the `vfio-dev` Coder template, with RTX 5090 and Thunderbolt passthrough resources. Serve, L2, kexec and performance lanes share the one GPU. |
 | DGX Spark / GB10 machines | Planned unified-memory and later multi-node evaluation targets in the design; no ModelOS serving acceptance is claimed. |
 
 Keep existing Workspaces, PVCs, source trees, running guests and lane owners

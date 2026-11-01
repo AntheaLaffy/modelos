@@ -29,11 +29,11 @@ and future moves. Proposed paths are not completed results.
 
 - [GPU evidence inventory](gpu-serve/evidence-index.md) — Artifact byte sizes, SHA256, content commits and owner-report provenance.
 
-- [Kexec/KHO GPU handover experiment](gpu-serve/kexec.md) — Stock KHO RAM continuity PASS, trimmed receiver link FAIL, GPU K1/K2 not run.
+- [Kexec/KHO GPU handover experiment](gpu-serve/kexec.md) — RAM/weight/cubin handoff and K1 checked token PASS; K2 fails at its recorded bootstrap guard.
 
-- [L1: record and replay the RM API](gpu-serve/l1.md) — Hardware kernel-only RM replay, persistent Qwen3 320/320 tokens and remaining service boundaries.
+- [L1: record and replay the RM API](gpu-serve/l1.md) — Kernel-only RM replay, multi-stream GPU TCP/Qwen acceptance and remaining performance/runtime boundaries.
 
-- [L2: GSP RPC and MMIO recording](gpu-serve/l2.md) — Stock-driver RPC/MMIO captures and joint observations; RM-free replay remains unqualified.
+- [L2: GSP RPC and MMIO recording](gpu-serve/l2.md) — Capture closure, diagnostic removals and a passing hybrid path; independent RM-free bootstrap remains unqualified.
 
 - [Kernel evidence navigation](kernel-trim/evidence-index.md) — Artifact byte sizes, SHA256, content commits and owner-report provenance.
 
@@ -45,7 +45,7 @@ and future moves. Proposed paths are not completed results.
 
 - [CPU serving evidence](minimal-serve/evidence-index.md) — Artifact byte sizes, SHA256, content commits and owner-report provenance.
 
-- [Proposed complete ModelOS design](proposals/design-draft.md) — Lane design proposal for coordinator reconciliation; status snapshot can precede newer GPU evidence.
+- [Proposed complete ModelOS design](proposals/design-draft.md) — Maintained lane design proposal for coordinator reconciliation; preserve its explicit snapshot and adoption boundary.
 
 - [Original reference material](references/README.md) — Artifact byte sizes, SHA256, content commits and owner-report provenance.
 

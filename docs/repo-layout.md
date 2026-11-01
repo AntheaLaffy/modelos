@@ -18,6 +18,8 @@ docs/design.md               design entrypoint
 docs/proposals/              design draft and review proposals (not governing design)
 docs/test-plan.md            acceptance plan and test entrypoints
 docs/test-results/<run-id>/  test reports and bounded evidence
+docs/perf/                  measured controls, diagnostics and run manifests
+docs/audit/                 engineering audits and bounded verification evidence
 docs/kernel-trim/README.md  trim status and reproduction
 docs/kernel-trim/trim/      classification and direct-RM explanation
 docs/kernel-trim/{forks,inventory,kho,logs,trim}/  retained checkpoint evidence
@@ -37,6 +39,7 @@ serve/gpu/                  stock Linux GPU reference tools
 serve/gpu-l1/               RM recorder, symbolic trace and replay integration
 serve/gpu-l2/               GSP/MMIO recording and replay integration
 serve/gpu-kexec/            Linux-to-ModelOS experiments, with retained results/
+serve/perf/                 ordinary-Linux benchmark and profiling harness
 tests/                      test-lane runners and checks
 ```
 
@@ -79,18 +82,27 @@ evidence. Record large artifacts by location and hash instead of committing
 their contents. Do not globally ignore `.log`, `.json`, `.tsv` or `.config`
 files, since small evidence and resolved configs are intentional inputs.
 
-## Committed artifact audit
+## Navigation and artifact audit
 
-The inventory records actual Git blob sizes, not build-directory or resident
-memory sizes. Current counts and hashes are in the linked indexes. Historical
+The inventory records logical Git blob sizes, not build-directory, packed Git
+storage or resident memory sizes; repeated blobs may be deduplicated by Git. Current counts and hashes are in the linked indexes. Historical
 evidence remains tracked; adding an ignore pattern would not remove it.
+
+Six Kexec compatibility fragment IDs now cover the 21 previously broken
+callers, including protected-design links, without editing the protected files.
+Inventory rows link their exact Git blob and retain the digest for that content;
+new mutable aliases do not silently invalidate old snapshots. The audit owner
+can recheck A11/A14 against these changes. Historical external access issues
+and verified primary-source alternatives are documented in the
+[reference access guide](references/README.md#access-and-alternate-source-navigation).
 
 | Area | Observed review concern | Inventory / provenance |
 | --- | --- | --- |
 | L1 generated candidate | `serve/gpu-l1/normalized-candidate.json` is 2,147,282 bytes; deliberately incomplete, not an accepted general replay tape. Keep the accepted bounded workload plan separate. | [GPU evidence and generated-input inventory](gpu-serve/evidence-index.md) |
 | Trim checkpoint output | 55 raw/table artifacts total 2,043,156 bytes; largest is `mm-to-final-bloat.txt`, 574,114 bytes. Full symbol diffs, per-symbol measurements and build logs are owner candidates for external storage plus bounded summaries. | [Trim inventory](kernel-trim/trim/evidence-index.md) |
-| Test build output | Three 2026-10-31 evidence directories total 550,086 bytes; two indexed 2026-11-01 reruns add 714,595 bytes; two committed `integration-build.log` blobs are byte-identical. Keep run provenance while avoiding new duplicate full build logs. | [First run](test-results/2026-10-31-235652Z-532171/evidence/README.md), [reference run](test-results/2026-10-31-000518Z-578011/evidence/README.md), [runtime run](test-results/2026-10-31-0012-runtime/evidence/README.md), [latest rerun](test-results/2026-11-01-184337Z-773664/evidence/README.md) |
+| Test build output | 218 recorded evidence artifacts total 3,124,997 logical bytes. Keep failed and passing snapshots distinct; full compiler/guest logs and repeated reference outputs are owner-reviewed externalization candidates. | [Test navigation](test-results/README.md), [latest CPU summary](test-results/2026-11-01-summary.md) |
 | Minimal KHO receiver | Eight committed config/log/JSON records total 87,274 bytes. A receive-only warm RAM handover passes; GPU handoff remains unverified. | [KHO inventory](kernel-trim/kho/README.md) |
+| Performance outputs | 255 result artifacts total 9,763,440 logical bytes; 73 full server/console logs account for 7,378,486 bytes. Preserve curated metrics/manifests and startup failures; move unbounded logs/raw profiles only through the owner. | [Measured matrix](perf/results/matrix.md), [aggregate inventory](perf/results/evidence-index.md) and per-run inventories |
 | Reference export | The original conversation is 157,776 bytes of source material, not build output. Preserve its contents and governing link. | [Reference inventory](references/README.md) |
 | Compiler/model/disk/trace outputs | No currently tracked path matches `.gitignore`; no tracked model, VM disk, compiled binary or trace archive was found. The former test wrapper has been removed; no vendored QEMU executable is tracked. | Ignore-rule and tracked-file checks; [GPU inventory](gpu-serve/evidence-index.md) records raw traces outside Git |
 
@@ -110,13 +122,15 @@ to conceal these historical records; this audit reports them explicitly.
 | Trim | `docs/kernel-trim/logs/*`, `inventory/*`, `forks/*` evidence, `measurements.tsv` | Consolidate into the corresponding evidence run or a labeled baseline/publication/NV-test run; preserve the TSV-to-log mapping, provenance and new inventories. Do not merge unrelated checkpoints just because filenames look alike. |
 | Trim | `kernel/configs/modelos-cut-entry*.config`, `modelos-trim-core*.config`, `modelos-trim-final*.config`, `modelos-trim-mm*.config`, `modelos-trim-gpu.config` | Review against still-supported build commands. Retire superseded profiles to Git history or `configs/history/<checkpoint>/`, updating callers and reproduction docs. Keep `baseline.config`, `tiny.config` and current CPU/Rust/NVIDIA configs at active paths; coordinate any shared serving dependency before moving it. |
 | Trim | Public fork source and `kernel/patches/README.md` | Source publication and the two stale local source-link repairs are complete. Keep canonical branch/commit pointers and historical reproduction text distinct; do not recreate deleted source copies here. Further changes to runnable RM tests remain the trim owner's work. |
-| Serve / L1 | `kernel/patches/serve-0001-kernel-token-service.patch`, `serve-0002-remove-network-user-entry.patch` | These are live integration inputs, not duplicates to delete. When their implementation is published in the forks, update `serve/build.sh` and source pins together, then remove the patches. The current serving recipe also reads old trim patches from Git history: preserve or replace that dependency explicitly. |
+| Serve / L1 | `kernel/patches/serve-*`, `serve/build.sh`, `serve/sources.env` | The active application now comes from the public fork and source pin; the local serve patches are historical. Retire/archive those paths only after updating historical callers and preserving commit-based reproduction; do not reintroduce a second active source stack. |
 | Serve | `docs/minimal-serve/{boot.log,tests.log,host-check.json,reference.json,results.json,config-diff.txt}` | Move to `docs/minimal-serve/evidence/<recorded-run>/` with an index. Update report links and the report-output paths in `serve/prepare_model.py`, `serve/check_host.py`, `serve/client.py` and any test consumers before changing destinations. |
 | Serve / L1 | `docs/gpu-serve/reference-*`, `l1-*`, and `serve/gpu-l1/normalized-candidate.json` | Group stock-reference, recording, ablation, probe, replay and Qwen evidence into separate indexed runs. Review the 2.15-MB incomplete candidate for externalization while keeping the accepted workload plan reviewable. Update producer paths and links; raw L1 traces stay under `/workspaces/traces/l1/`. |
-| L2 | `serve/gpu-l2/`, `docs/gpu-serve/l2.md`, PVC captures | Keep raw captures under `/workspaces/traces/l2/`; add a bounded machine-readable manifest for the reported joint-run hashes, sizes, source pin and admission gaps if needed for later replay. No raw tapes need copying into Git. |
-| Kexec | `serve/gpu-kexec/results/*`, `docs/gpu-serve/kexec.md`, and the newer trim receiver | The receive-only RAM integration is verified by both trim and Kexec reports. Mark older full-producer-config failures as historical, and qualify GPU receiver assembly, K1/K2 and retained model state separately. Move documentation evidence only when updating generators and links; preserve `/workspaces/kexec/` artifacts and the [current result index](../serve/gpu-kexec/results/README.md). |
+| L2 | `serve/gpu-l2/results/`, `docs/gpu-serve/l2.md` and PVC captures | Preserve the hybrid/direct-GSP and diagnostic-removal evidence separately from RM-free bootstrap. Group bounded result capsules and update their producers/consumers together. Raw tapes stay on the PVC; the [current results inventory](../serve/gpu-l2/results/README.md) links immutable observations. |
+| Kexec | `serve/gpu-kexec/results/*`, `configs/` and `docs/gpu-serve/kexec.md` | K1 checked-token and K2 negative evidence are now published. Preserve their different boundaries, pins and timing origins; group documentation results only when updating generators/links. Keep receiver/profile configs as reproduction inputs. Preserve legacy fragment IDs during future heading edits and keep old link failures labeled historical. |
 | Design proposal lane / Claude | Retained `docs/proposals/design-draft.md`, `review-notes.md`; protected design files | The original draft has been adopted by Claude into the governing design. Proposal authors maintain proposals; only Claude reconciles further changes into `docs/design.md`, `docs/design/` and the operator record. Keep status snapshots explicit and reconcile the later consolidated CPU static failure through that owner. |
-| Test | `docs/test-results/*`, especially the three `*/evidence/` build logs | Keep the consolidated CPU summary and literal static FAIL. Group loose dated summaries/JSON with their run or add stable navigation; reduce duplicate full build logs only after updating consumers and preserving hashes. Existing runtime/static evidence must stay distinct. |
+| Test | `docs/test-results/*`, dated JSON aliases and `*/evidence/` logs | Latest full CPU acceptance passes; earlier static failures remain historical. Keep aliases separate from immutable per-run records and digest links. Externalize duplicate/full build logs only after preserving hashes and updating consumers. GPU-owner acceptance and the CPU harness protocols remain separate lanes. |
+| Performance | `docs/perf/results/<run>/`, `serve/perf/` and raw profiles | Keep the measured eligible Linux sweep, failed numerics/startup runs and diagnostic profiles distinct. Reduce full server/console logs to indexed excerpts plus external immutable artifacts through the harness owner; retain commands, package pins, metrics and checks. Same-backend ModelOS attribution and graph/persistent/hybrid qualification remain separate from Linux baselines. |
+| Audit | `docs/audit/` and `docs/audit/evidence/` | Recheck repository anchor/digest repairs against the audit snapshot and update A11/A14 only with owner evidence. The repo lane does not rewrite audit findings or claim code-issue closure. New evidence has an immutable size/provenance index. |
 | Repo | Research taxonomy, references and document indexes | Research consolidation is complete; reference contents remain at stable paths with a provenance index. Maintain document/evidence indexes and links as owners land moves; no research/source facts were rewritten by this cleanup. |
 
 The handoff changes organization only. An owner decides how to implement its
