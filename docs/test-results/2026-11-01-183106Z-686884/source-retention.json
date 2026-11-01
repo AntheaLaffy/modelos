@@ -1,0 +1,21 @@
+{
+  "recorded_utc": "2026-11-01T20:08:04.245507+00:00",
+  "reason": "Space for fresh serving-rebase run; per-run result and sandbox parent directories retained",
+  "actions": [
+    {
+      "path": "/workspaces/build/tests/2026-11-01-183106Z-686884/workspaces/src/linux",
+      "action": "remove_reconstructible_source_checkout",
+      "retained": "Source pins, applied series/patch hashes, build logs, config, ELF and image remain; original shared source caches untouched"
+    },
+    {
+      "path": "/workspaces/build/tests/2026-11-01-183106Z-686884/workspaces/src/linux-series",
+      "action": "remove_reconstructible_source_checkout",
+      "retained": "Source pins, applied series/patch hashes, build logs, config, ELF and image remain; original shared source caches untouched"
+    },
+    {
+      "path": "/workspaces/build/tests/2026-11-01-183106Z-686884/workspaces/src/linux-serve",
+      "action": "remove_reconstructible_source_checkout",
+      "retained": "Source pins, applied series/patch hashes, build logs, config, ELF and image remain; original shared source caches untouched"
+    }
+  ]
+}

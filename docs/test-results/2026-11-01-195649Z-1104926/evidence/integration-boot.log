@@ -1,0 +1,473 @@
+QEMU_COMMAND ["qemu-system-x86_64", "-machine", "pc,accel=kvm", "-cpu", "host", "-m", "4096", "-smp", "4", "-nodefaults", "-display", "none", "-monitor", "none", "-serial", "stdio", "-no-reboot", "-qmp", "unix:/workspaces/build/serve/qmp.sock,server=on,wait=off", "-kernel", "/workspaces/build/serve/kernel/arch/x86/boot/bzImage", "-device", "loader,file=/workspaces/models/qwen3-0.6b/qwen3-bf16.bin,addr=0x40000000,force-raw=on", "-netdev", "user,id=n0,restrict=on,hostfwd=tcp:127.0.0.1:39507-:7373", "-device", "virtio-net-pci,netdev=n0", "-append", "console=ttyS0,115200 printk.time=1 panic=-1 memmap=1280M$0x40000000 ip=10.0.2.15::10.0.2.2:255.255.255.0:modelos:eth0:off"]
+[    0.000000] Linux version 6.18.57-dirty (root@coder-21b4f7a2-4aca-4772-91b6-de8764c961b4-d7dcfd76f-5dvm6) (gcc (Debian 14.2.0-19) 14.2.0, GNU ld (GNU Binutils for Debian) 2.44) #1 SMP Sun Nov  1 20:04:43 UTC 2026
+[    0.000000] Command line: console=ttyS0,115200 printk.time=1 panic=-1 memmap=1280M$0x40000000 ip=10.0.2.15::10.0.2.2:255.255.255.0:modelos:eth0:off
+[    0.000000] BIOS-provided physical RAM map:
+[    0.000000] BIOS-e820: [mem 0x0000000000000000-0x000000000009fbff] usable
+[    0.000000] BIOS-e820: [mem 0x000000000009fc00-0x000000000009ffff] reserved
+[    0.000000] BIOS-e820: [mem 0x00000000000f0000-0x00000000000fffff] reserved
+[    0.000000] BIOS-e820: [mem 0x0000000000100000-0x00000000bffdffff] usable
+[    0.000000] BIOS-e820: [mem 0x00000000bffe0000-0x00000000bfffffff] reserved
+[    0.000000] BIOS-e820: [mem 0x00000000feffc000-0x00000000feffffff] reserved
+[    0.000000] BIOS-e820: [mem 0x00000000fffc0000-0x00000000ffffffff] reserved
+[    0.000000] BIOS-e820: [mem 0x0000000100000000-0x000000013fffffff] usable
+[    0.000000] NX (Execute Disable) protection: active
+[    0.000000] APIC: Static calls initialized
+[    0.000000] user-defined physical RAM map:
+[    0.000000] user: [mem 0x0000000000000000-0x000000000009fbff] usable
+[    0.000000] user: [mem 0x000000000009fc00-0x000000000009ffff] reserved
+[    0.000000] user: [mem 0x00000000000f0000-0x00000000000fffff] reserved
+[    0.000000] user: [mem 0x0000000000100000-0x000000003fffffff] usable
+[    0.000000] user: [mem 0x0000000040000000-0x000000008fffffff] reserved
+[    0.000000] user: [mem 0x0000000090000000-0x00000000bffdffff] usable
+[    0.000000] user: [mem 0x00000000bffe0000-0x00000000bfffffff] reserved
+[    0.000000] user: [mem 0x00000000feffc000-0x00000000feffffff] reserved
+[    0.000000] user: [mem 0x00000000fffc0000-0x00000000ffffffff] reserved
+[    0.000000] user: [mem 0x0000000100000000-0x000000013fffffff] usable
+[    0.000000] Hypervisor detected: KVM
+[    0.000000] last_pfn = 0xbffe0 max_arch_pfn = 0x400000000
+[    0.000000] kvm-clock: Using msrs 4b564d01 and 4b564d00
+[    0.000000] kvm-clock: using sched offset of 180606109 cycles
+[    0.000002] clocksource: kvm-clock: mask: 0xffffffffffffffff max_cycles: 0x1cd42e4dffb, max_idle_ns: 881590591483 ns
+[    0.000003] tsc: Detected 3686.400 MHz processor
+[    0.000175] last_pfn = 0x140000 max_arch_pfn = 0x400000000
+[    0.000176] x86/PAT: PAT support disabled because CONFIG_X86_PAT is disabled in the kernel.
+[    0.000177] x86/PAT: Configuration [0-7]: WB  WT  UC- UC  WB  WT  UC- UC  
+[    0.000179] last_pfn = 0xbffe0 max_arch_pfn = 0x400000000
+[    0.005502] found SMP MP-table at [mem 0x000f5480-0x000f548f]
+[    0.005509] Using GB pages for direct mapping
+[    0.005602] ACPI: Early table checksum verification disabled
+[    0.005605] ACPI: RSDP 0x00000000000F5290 000014 (v00 BOCHS )
+[    0.005614] ACPI: RSDT 0x00000000BFFE2423 000034 (v01 BOCHS  BXPC     00000001 BXPC 00000001)
+[    0.005618] ACPI: FACP 0x00000000BFFE22BF 000074 (v01 BOCHS  BXPC     00000001 BXPC 00000001)
+[    0.005624] ACPI: DSDT 0x00000000BFFE0040 00227F (v01 BOCHS  BXPC     00000001 BXPC 00000001)
+[    0.005627] ACPI: FACS 0x00000000BFFE0000 000040
+[    0.005629] ACPI: APIC 0x00000000BFFE2333 000090 (v03 BOCHS  BXPC     00000001 BXPC 00000001)
+[    0.005631] ACPI: HPET 0x00000000BFFE23C3 000038 (v01 BOCHS  BXPC     00000001 BXPC 00000001)
+[    0.005633] ACPI: WAET 0x00000000BFFE23FB 000028 (v01 BOCHS  BXPC     00000001 BXPC 00000001)
+[    0.005635] ACPI: Reserving FACP table memory at [mem 0xbffe22bf-0xbffe2332]
+[    0.005636] ACPI: Reserving DSDT table memory at [mem 0xbffe0040-0xbffe22be]
+[    0.005637] ACPI: Reserving FACS table memory at [mem 0xbffe0000-0xbffe003f]
+[    0.005637] ACPI: Reserving APIC table memory at [mem 0xbffe2333-0xbffe23c2]
+[    0.005638] ACPI: Reserving HPET table memory at [mem 0xbffe23c3-0xbffe23fa]
+[    0.005638] ACPI: Reserving WAET table memory at [mem 0xbffe23fb-0xbffe2422]
+[    0.006896] Zone ranges:
+[    0.006897]   DMA32    [mem 0x0000000000001000-0x00000000ffffffff]
+[    0.006898]   Normal   [mem 0x0000000100000000-0x000000013fffffff]
+[    0.006899] Movable zone start for each node
+[    0.006900] Early memory node ranges
+[    0.006900]   node   0: [mem 0x0000000000001000-0x000000000009efff]
+[    0.006901]   node   0: [mem 0x0000000000100000-0x000000003fffffff]
+[    0.006902]   node   0: [mem 0x0000000090000000-0x00000000bffdffff]
+[    0.006902]   node   0: [mem 0x0000000100000000-0x000000013fffffff]
+[    0.006903] Initmem setup node 0 [mem 0x0000000000001000-0x000000013fffffff]
+[    0.007498] On node 0, zone DMA32: 1 pages in unavailable ranges
+[    0.024222] On node 0, zone DMA32: 97 pages in unavailable ranges
+[    0.051777] On node 0, zone Normal: 32 pages in unavailable ranges
+[    0.052127] ACPI: PM-Timer IO Port: 0x608
+[    0.052142] ACPI: LAPIC_NMI (acpi_id[0xff] dfl dfl lint[0x1])
+[    0.052177] IOAPIC[0]: apic_id 0, version 17, address 0xfec00000, GSI 0-23
+[    0.052180] ACPI: INT_SRC_OVR (bus 0 bus_irq 0 global_irq 2 dfl dfl)
+[    0.052181] ACPI: INT_SRC_OVR (bus 0 bus_irq 5 global_irq 5 high level)
+[    0.052182] ACPI: INT_SRC_OVR (bus 0 bus_irq 9 global_irq 9 high level)
+[    0.052184] ACPI: INT_SRC_OVR (bus 0 bus_irq 10 global_irq 10 high level)
+[    0.052184] ACPI: INT_SRC_OVR (bus 0 bus_irq 11 global_irq 11 high level)
+[    0.052188] ACPI: Using ACPI (MADT) for SMP configuration information
+[    0.052189] ACPI: HPET id: 0x8086a201 base: 0xfed00000
+[    0.052193] TSC deadline timer available
+[    0.052196] CPU topo: Max. logical packages:   1
+[    0.052197] CPU topo: Max. logical dies:       1
+[    0.052197] CPU topo: Max. dies per package:   1
+[    0.052199] CPU topo: Max. threads per core:   1
+[    0.052200] CPU topo: Num. cores per package:     4
+[    0.052200] CPU topo: Num. threads per package:   4
+[    0.052201] CPU topo: Allowing 4 present CPUs plus 0 hotplug CPUs
+[    0.052215] kvm-guest: APIC: eoi() replaced with 0xffffffff81226330()
+[    0.052221] kvm-guest: KVM setup pv remote TLB flush
+[    0.052224] kvm-guest: setup PV sched yield
+[    0.052228] [mem 0xc0000000-0xfeffbfff] available for PCI devices
+[    0.052229] Booting paravirtualized kernel on KVM
+[    0.052231] clocksource: refined-jiffies: mask: 0xffffffff max_cycles: 0xffffffff, max_idle_ns: 7645519600211568 ns
+[    0.052235] setup_percpu: NR_CPUS:4 nr_cpumask_bits:4 nr_cpu_ids:4 nr_node_ids:1
+[    0.068126] percpu: Embedded 33 pages/cpu s103640 r0 d31528 u524288
+[    0.068163] Kernel command line: console=ttyS0,115200 printk.time=1 panic=-1 memmap=1280M$0x40000000 ip=10.0.2.15::10.0.2.2:255.255.255.0:modelos:eth0:off
+[    0.068192] random: crng init done
+[    0.068193] printk: log buffer data + meta data: 131072 + 458752 = 589824 bytes
+[    0.072898] Dentry cache hash table entries: 524288 (order: 10, 4194304 bytes, linear)
+[    0.075003] Inode-cache hash table entries: 262144 (order: 9, 2097152 bytes, linear)
+[    0.075048] software IO TLB: area num 4.
+[    0.165132] Built 1 zonelists, mobility grouping on.  Total pages: 720766
+[    0.165137] mem auto-init: stack:all(zero), heap alloc:off, heap free:off
+[    0.169862] SLUB: HWalign=64, Order=0-1, MinObjects=0, CPUs=4, Nodes=1
+[    0.169986] rcu: Hierarchical RCU implementation.
+[    0.169988] rcu: RCU calculated value of scheduler-enlistment delay is 25 jiffies.
+[    0.169997] NR_IRQS: 4352, nr_irqs: 72, preallocated irqs: 16
+[    0.170201] rcu: srcu_init: Setting srcu_struct sizes based on contention.
+[    0.170208] clocksource: jiffies: mask: 0xffffffff max_cycles: 0xffffffff, max_idle_ns: 7645041785100000 ns
+[    0.170287] printk: legacy console [ttyS0] enabled
+[    0.239711] ACPI: Core revision 20250807
+[    0.240276] clocksource: hpet: mask: 0xffffffff max_cycles: 0xffffffff, max_idle_ns: 19112604467 ns
+[    0.241506] APIC: Switch to symmetric I/O mode setup
+[    0.242193] x2apic enabled
+[    0.242656] APIC: Switched APIC routing to: physical x2apic
+[    0.243231] kvm-guest: APIC: send_IPI_mask() replaced with 0xffffffff81226620()
+[    0.243974] kvm-guest: APIC: send_IPI_mask_allbutself() replaced with 0xffffffff812265e0()
+[    0.244813] kvm-guest: setup PV IPIs
+[    0.245869] ..TIMER: vector=0x30 apic1=0 pin1=2 apic2=-1 pin2=-1
+[    0.246501] clocksource: tsc-early: mask: 0xffffffffffffffff max_cycles: 0x6a464ae9873, max_idle_ns: 881590529744 ns
+[    0.247568] Calibrating delay loop (skipped) preset value.. 7372.80 BogoMIPS (lpj=14745600)
+[    0.248535] Last level iTLB entries: 4KB 0, 2MB 0, 4MB 0
+[    0.249081] Last level dTLB entries: 4KB 0, 2MB 0, 4MB 0, 1GB 0
+[    0.251575] mitigations: Enabled attack vectors: SMT mitigations: off
+[    0.252234] Speculative Store Bypass: Vulnerable
+[    0.252707] Spectre V2 : Vulnerable
+[    0.253071] Spectre V1 : Vulnerable: __user pointer sanitization and usercopy barriers only; no swapgs barriers
+[    0.254106] x86/fpu: Supporting XSAVE feature 0x001: 'x87 floating point registers'
+[    0.254900] x86/fpu: Supporting XSAVE feature 0x002: 'SSE registers'
+[    0.255568] x86/fpu: Supporting XSAVE feature 0x004: 'AVX registers'
+[    0.256231] x86/fpu: Supporting XSAVE feature 0x200: 'Protection Keys User registers'
+[    0.257042] x86/fpu: xstate_offset[2]:  576, xstate_sizes[2]:  256
+[    0.257684] x86/fpu: xstate_offset[9]:  832, xstate_sizes[9]:    8
+[    0.258329] x86/fpu: Enabled xstate features 0x207, context size is 840 bytes, using 'compacted' format.
+[    0.260353] Freeing SMP alternatives memory: 12K
+[    0.260842] pid_max: default: 32768 minimum: 301
+[    0.261425] Mount-cache hash table entries: 8192 (order: 4, 65536 bytes, linear)
+[    0.262236] Mountpoint-cache hash table entries: 8192 (order: 4, 65536 bytes, linear)
+[    0.263210] smpboot: CPU0: Intel(R) Core(TM) Ultra 9 285K (family: 0x6, model: 0xc6, stepping: 0x2)
+[    0.263568] signal: max sigframe size: 3232
+[    0.263568] rcu: Hierarchical SRCU implementation.
+[    0.263568] rcu: 	Max phase no-delay instances is 1000.
+[    0.263568] smp: Bringing up secondary CPUs ...
+[    0.263568] smpboot: x86: Booting SMP configuration:
+[    0.263572] .... node  #0, CPUs:      #1 #2 #3
+[    0.264892] smp: Brought up 1 node, 4 CPUs
+[    0.265823] smpboot: Total of 4 processors activated (29491.20 BogoMIPS)
+[    0.266558] Memory: 2752260K/2883064K available (4331K kernel code, 625K rwdata, 496K rodata, 692K init, 716K bss, 128972K reserved, 0K cma-reserved)
+[    0.267933] NET: Registered PF_NETLINK/PF_ROUTE protocol family
+[    0.268603] thermal_sys: Registered thermal governor 'step_wise'
+[    0.268679] PCI: Using configuration type 1 for base access
+[    0.274656] ACPI: Added _OSI(Module Device)
+[    0.275124] ACPI: Added _OSI(Processor Device)
+[    0.275572] ACPI: Added _OSI(Processor Aggregator Device)
+[    0.276826] ACPI: 1 ACPI AML tables successfully acquired and loaded
+[    0.278358] ACPI: Interpreter enabled
+[    0.278761] ACPI: PM: (supports S0 S5)
+[    0.279156] ACPI: Using IOAPIC for interrupt routing
+[    0.279585] PCI: Using host bridge windows from ACPI; if necessary, use "pci=nocrs" and report a bug
+[    0.280530] PCI: Using E820 reservations for host bridge windows
+[    0.281214] ACPI: Enabled 2 GPEs in block 00 to 0F
+[    0.282997] ACPI: PCI Root Bridge [PCI0] (domain 0000 [bus 00-ff])
+[    0.283574] acpi PNP0A03:00: _OSC: OS supports [ASPM ClockPM Segments HPX-Type3]
+[    0.284340] acpi PNP0A03:00: PCIe port services disabled; not requesting _OSC control
+[    0.285158] acpi PNP0A03:00: fail to add MMCONFIG information, can't access extended configuration space under this bridge
+[    0.286375] PCI host bridge to bus 0000:00
+[    0.286812] pci_bus 0000:00: root bus resource [io  0x0000-0x0cf7 window]
+[    0.287537] pci_bus 0000:00: root bus resource [io  0x0d00-0xffff window]
+[    0.287570] pci_bus 0000:00: root bus resource [mem 0x000a0000-0x000bffff window]
+[    0.288349] pci_bus 0000:00: root bus resource [mem 0xc0000000-0xfebfffff window]
+[    0.289127] pci_bus 0000:00: root bus resource [mem 0x380000000000-0x38007fffffff window]
+[    0.289985] pci_bus 0000:00: root bus resource [bus 00-ff]
+[    0.290613] pci 0000:00:00.0: [8086:1237] type 00 class 0x060000 conventional PCI endpoint
+[    0.291893] pci 0000:00:01.0: [8086:7000] type 00 class 0x060100 conventional PCI endpoint
+[    0.293189] pci 0000:00:01.1: [8086:7010] type 00 class 0x010180 conventional PCI endpoint
+[    0.294700] pci 0000:00:01.1: BAR 4 [io  0xc020-0xc02f]
+[    0.295287] pci 0000:00:01.1: BAR 0 [io  0x01f0-0x01f7]: legacy IDE quirk
+[    0.295571] pci 0000:00:01.1: BAR 1 [io  0x03f6]: legacy IDE quirk
+[    0.296219] pci 0000:00:01.1: BAR 2 [io  0x0170-0x0177]: legacy IDE quirk
+[    0.296937] pci 0000:00:01.1: BAR 3 [io  0x0376]: legacy IDE quirk
+[    0.297704] pci 0000:00:01.3: [8086:7113] type 00 class 0x068000 conventional PCI endpoint
+[    0.298965] pci 0000:00:01.3: quirk: [io  0x0600-0x063f] claimed by PIIX4 ACPI
+[    0.299578] pci 0000:00:01.3: quirk: [io  0x0700-0x070f] claimed by PIIX4 SMB
+[    0.300601] pci 0000:00:02.0: [1af4:1000] type 00 class 0x020000 conventional PCI endpoint
+[    0.302471] pci 0000:00:02.0: BAR 0 [io  0xc000-0xc01f]
+[    0.303029] pci 0000:00:02.0: BAR 1 [mem 0xfebc0000-0xfebc0fff]
+[    0.303599] pci 0000:00:02.0: BAR 4 [mem 0x380000000000-0x380000003fff 64bit pref]
+[    0.304392] pci 0000:00:02.0: ROM [mem 0xfeb80000-0xfebbffff pref]
+[    0.306496] ACPI: PCI: Interrupt link LNKA configured for IRQ 10
+[    0.307337] ACPI: PCI: Interrupt link LNKB configured for IRQ 10
+[    0.307634] ACPI: PCI: Interrupt link LNKC configured for IRQ 11
+[    0.308324] ACPI: PCI: Interrupt link LNKD configured for IRQ 11
+[    0.308986] ACPI: PCI: Interrupt link LNKS configured for IRQ 9
+[    0.310085] PCI: Using ACPI for IRQ routing
+[    0.310611] vgaarb: loaded
+[    0.311033] clocksource: Switched to clocksource kvm-clock
+[    0.311033] pnp: PnP ACPI init
+[    0.311033] pnp: PnP ACPI: found 4 devices
+[    0.312174] clocksource: acpi_pm: mask: 0xffffff max_cycles: 0xffffff, max_idle_ns: 2085701024 ns
+[    0.312174] NET: Registered PF_INET protocol family
+[    0.312174] IP idents hash table entries: 65536 (order: 7, 524288 bytes, linear)
+[    0.316745] tcp_listen_portaddr_hash hash table entries: 2048 (order: 3, 32768 bytes, linear)
+[    0.317658] Table-perturb hash table entries: 65536 (order: 6, 262144 bytes, linear)
+[    0.318512] TCP established hash table entries: 32768 (order: 6, 262144 bytes, linear)
+[    0.319514] TCP bind hash table entries: 32768 (order: 8, 1048576 bytes, linear)
+[    0.323120] TCP: Hash tables configured (established 32768 bind 32768)
+[    0.323942] UDP hash table entries: 2048 (order: 5, 131072 bytes, linear)
+[    0.324751] UDP-Lite hash table entries: 2048 (order: 5, 131072 bytes, linear)
+[    0.325621] pci_bus 0000:00: resource 4 [io  0x0000-0x0cf7 window]
+[    0.326290] pci_bus 0000:00: resource 5 [io  0x0d00-0xffff window]
+[    0.326933] pci_bus 0000:00: resource 6 [mem 0x000a0000-0x000bffff window]
+[    0.327656] pci_bus 0000:00: resource 7 [mem 0xc0000000-0xfebfffff window]
+[    0.328373] pci_bus 0000:00: resource 8 [mem 0x380000000000-0x38007fffffff window]
+[    0.329185] pci 0000:00:01.0: PIIX3: Enabling Passive Release
+[    0.329814] pci 0000:00:00.0: Limiting direct PCI/PCI transfers
+[    0.330473] PCI: CLS 0 bytes, default 64
+[    0.330888] PCI-DMA: Using software bounce buffering for IO (SWIOTLB)
+[    0.331560] software IO TLB: mapped [mem 0x00000000bbfe0000-0x00000000bffe0000] (64MB)
+[    0.332395] clocksource: tsc: mask: 0xffffffffffffffff max_cycles: 0x6a464ae9873, max_idle_ns: 881590529744 ns
+[    0.334094] workingset: timestamp_bits=62 max_order=20 bucket_order=0
+[    0.336759] ACPI: \_SB_.LNKB: Enabled at IRQ 10
+[    0.339405] Serial: 8250/16550 driver, 4 ports, IRQ sharing disabled
+[    0.341333] 00:03: ttyS0 at I/O 0x3f8 (irq = 4, base_baud = 115200) is a 16550A
+[    0.346927] IPI shorthand broadcast: enabled
+[    0.347921] sched_clock: Marking stable (274554618, 73360004)->(355657682, -7743060)
+[    0.375589] IP-Config: Complete:
+[    0.376360]      device=eth0, hwaddr=52:54:00:12:34:56, ipaddr=10.0.2.15, mask=255.255.255.0, gw=10.0.2.2
+[    0.378510]      host=modelos, domain=, nis-domain=(none)
+[    0.379740]      bootserver=255.255.255.255, rootserver=255.255.255.255, rootpath=
+[    0.380053] Freeing unused kernel image (initmem) memory: 692K
+[    0.383109] Write protecting the kernel read-only data: 8192k
+[    0.385112] Freeing unused kernel image (text/rodata gap) memory: 1812K
+[    0.387002] Freeing unused kernel image (rodata/data gap) memory: 1552K
+[    0.388514] modelos: MODELOS_PRIVILEGE cpl=0 cs=0x10 active_mm_init=1
+[    0.390027] modelos-serve: SERVE_MODEL bytes=1192235008 BF16=1 layers=28 userspace_tasks=0
+[    0.392078] modelos-serve: SERVE_USER_ENTRY compiled_out=1 no_initramfs=1
+[    0.393812] modelos: worker cpu=0 actual_cpu=0 pid=40 mm=none online
+[    0.395277] modelos-serve: SERVE_WORKER cpu=0 actual_cpu=0 cpl=0 mm=none
+[    0.395468] modelos: worker cpu=1 actual_cpu=1 pid=41 mm=none online
+[    0.398231] modelos-serve: SERVE_WORKER cpu=1 actual_cpu=1 cpl=0 mm=none
+[    0.398591] modelos: worker cpu=2 actual_cpu=2 pid=42 mm=none online
+[    0.401200] modelos-serve: SERVE_WORKER cpu=2 actual_cpu=2 cpl=0 mm=none
+[    0.402933] modelos: worker cpu=3 actual_cpu=3 pid=43 mm=none online
+[    0.404391] modelos-serve: SERVE_WORKER cpu=3 actual_cpu=3 cpl=0 mm=none
+[    0.404536] modelos: MODELOS_READY workers=4 pid=1 pid1_mm=none uptime_ns=331175965
+[    0.407975] modelos-serve: SERVE_READY port=7373 workers=4 max_domains=8 no_userspace=1
+[    5.862824] modelos-serve: DOMAIN_ADMIT id=1 prompt=26 budget=64 bytes=20706312
+[   14.280702] modelos-serve: DOMAIN_RELEASE id=1 generated=64 reason=0 bytes=20706312
+[   14.287748] modelos-serve: DOMAIN_ADMIT id=2 prompt=23 budget=64 bytes=20018184
+[   22.205377] modelos-serve: DOMAIN_RELEASE id=2 generated=64 reason=0 bytes=20018184
+[   22.208929] modelos-serve: DOMAIN_ADMIT id=3 prompt=25 budget=64 bytes=20476936
+[   32.150338] modelos-serve: DOMAIN_RELEASE id=3 generated=64 reason=0 bytes=20476936
+[   32.179643] modelos-serve: DOMAIN_ADMIT id=4 prompt=26 budget=64 bytes=20706312
+[   50.864771] modelos-serve: DOMAIN_RELEASE id=4 generated=64 reason=0 bytes=20706312
+[   50.870106] modelos-serve: DOMAIN_ADMIT id=5 prompt=26 budget=64 bytes=20706312
+[   62.089999] modelos-serve: DOMAIN_RELEASE id=5 generated=64 reason=0 bytes=20706312
+[   62.094381] modelos-serve: DOMAIN_ADMIT id=104 prompt=26 budget=64 bytes=20706312
+[   62.096082] modelos-serve: DOMAIN_ADMIT id=101 prompt=26 budget=64 bytes=20706312
+[   62.096257] modelos-serve: DOMAIN_ADMIT id=102 prompt=23 budget=64 bytes=20018184
+[   62.096403] modelos-serve: DOMAIN_ADMIT id=103 prompt=25 budget=64 bytes=20476936
+[   62.132254] modelos-serve: DOMAIN_ADMIT id=105 prompt=26 budget=64 bytes=20706312
+[   66.810069] modelos-serve: DOMAIN_RELEASE id=105 generated=4 reason=1 bytes=20706312
+[   75.974488] modelos-serve: DOMAIN_RELEASE id=102 generated=64 reason=0 bytes=20018184
+[   76.211116] modelos-serve: DOMAIN_RELEASE id=103 generated=64 reason=0 bytes=20476936
+[   76.283872] modelos-serve: DOMAIN_RELEASE id=104 generated=64 reason=0 bytes=20706312
+[   76.351264] modelos-serve: DOMAIN_RELEASE id=101 generated=64 reason=0 bytes=20706312
+[   76.354669] modelos-serve: DOMAIN_ADMIT id=1002 prompt=1 budget=1 bytes=521224
+[   76.354671] modelos-serve: DOMAIN_ADMIT id=1000 prompt=1 budget=1 bytes=521224
+[   76.354724] modelos-serve: DOMAIN_ADMIT id=1001 prompt=1 budget=1 bytes=521224
+[   76.359398] modelos-serve: DOMAIN_ADMIT id=1003 prompt=1 budget=1 bytes=521224
+[   76.491305] modelos-serve: DOMAIN_RELEASE id=1003 generated=1 reason=0 bytes=521224
+[   76.491305] modelos-serve: DOMAIN_RELEASE id=1001 generated=1 reason=0 bytes=521224
+[   76.491305] modelos-serve: DOMAIN_RELEASE id=1000 generated=1 reason=0 bytes=521224
+[   76.491316] modelos-serve: DOMAIN_RELEASE id=1002 generated=1 reason=0 bytes=521224
+[   76.493554] modelos-serve: DOMAIN_ADMIT id=1004 prompt=1 budget=1 bytes=521224
+[   76.493587] modelos-serve: DOMAIN_ADMIT id=1005 prompt=1 budget=1 bytes=521224
+[   76.497106] modelos-serve: DOMAIN_ADMIT id=1006 prompt=1 budget=1 bytes=521224
+[   76.499743] modelos-serve: DOMAIN_ADMIT id=1007 prompt=1 budget=1 bytes=521224
+[   76.639702] modelos-serve: DOMAIN_RELEASE id=1004 generated=1 reason=0 bytes=521224
+[   76.639702] modelos-serve: DOMAIN_RELEASE id=1005 generated=1 reason=0 bytes=521224
+[   76.639701] modelos-serve: DOMAIN_RELEASE id=1007 generated=1 reason=0 bytes=521224
+[   76.639716] modelos-serve: DOMAIN_RELEASE id=1006 generated=1 reason=0 bytes=521224
+[   76.640536] modelos-serve: DOMAIN_ADMIT id=1008 prompt=1 budget=1 bytes=521224
+[   76.640599] modelos-serve: DOMAIN_ADMIT id=1009 prompt=1 budget=1 bytes=521224
+[   76.650667] modelos-serve: DOMAIN_ADMIT id=1010 prompt=1 budget=1 bytes=521224
+[   76.651617] modelos-serve: DOMAIN_ADMIT id=1011 prompt=1 budget=1 bytes=521224
+[   76.782175] modelos-serve: DOMAIN_RELEASE id=1009 generated=1 reason=0 bytes=521224
+[   76.782189] modelos-serve: DOMAIN_RELEASE id=1008 generated=1 reason=0 bytes=521224
+[   76.783801] modelos-serve: DOMAIN_ADMIT id=1012 prompt=1 budget=1 bytes=521224
+[   76.785307] modelos-serve: DOMAIN_ADMIT id=1013 prompt=1 budget=1 bytes=521224
+[   76.793623] modelos-serve: DOMAIN_RELEASE id=1011 generated=1 reason=0 bytes=521224
+[   76.793636] modelos-serve: DOMAIN_RELEASE id=1010 generated=1 reason=0 bytes=521224
+[   76.803663] modelos-serve: DOMAIN_ADMIT id=1015 prompt=1 budget=1 bytes=521224
+[   76.803853] modelos-serve: DOMAIN_ADMIT id=1014 prompt=1 budget=1 bytes=521224
+[   76.952136] modelos-serve: DOMAIN_RELEASE id=1012 generated=1 reason=0 bytes=521224
+[   76.955707] modelos-serve: DOMAIN_RELEASE id=1013 generated=1 reason=0 bytes=521224
+[   76.956759] modelos-serve: DOMAIN_ADMIT id=1016 prompt=1 budget=1 bytes=521224
+[   76.957049] modelos-serve: DOMAIN_ADMIT id=1017 prompt=1 budget=1 bytes=521224
+[   76.975049] modelos-serve: DOMAIN_RELEASE id=1014 generated=1 reason=0 bytes=521224
+[   76.979285] modelos-serve: DOMAIN_RELEASE id=1015 generated=1 reason=0 bytes=521224
+[   76.981398] modelos-serve: DOMAIN_ADMIT id=1018 prompt=1 budget=1 bytes=521224
+[   76.985229] modelos-serve: DOMAIN_ADMIT id=1019 prompt=1 budget=1 bytes=521224
+[   77.132795] modelos-serve: DOMAIN_RELEASE id=1017 generated=1 reason=0 bytes=521224
+[   77.133194] modelos-serve: DOMAIN_RELEASE id=1016 generated=1 reason=0 bytes=521224
+[   77.135673] modelos-serve: DOMAIN_ADMIT id=1020 prompt=1 budget=1 bytes=521224
+[   77.135679] modelos-serve: DOMAIN_ADMIT id=1021 prompt=1 budget=1 bytes=521224
+[   77.159279] modelos-serve: DOMAIN_RELEASE id=1019 generated=1 reason=0 bytes=521224
+[   77.159294] modelos-serve: DOMAIN_RELEASE id=1018 generated=1 reason=0 bytes=521224
+[   77.171708] modelos-serve: DOMAIN_ADMIT id=1022 prompt=1 budget=1 bytes=521224
+[   77.175640] modelos-serve: DOMAIN_ADMIT id=1023 prompt=1 budget=1 bytes=521224
+[   77.317341] modelos-serve: DOMAIN_RELEASE id=1021 generated=1 reason=0 bytes=521224
+[   77.319099] modelos-serve: DOMAIN_RELEASE id=1020 generated=1 reason=0 bytes=521224
+[   77.320331] modelos-serve: DOMAIN_ADMIT id=1024 prompt=1 budget=1 bytes=521224
+[   77.320585] modelos-serve: DOMAIN_ADMIT id=1025 prompt=1 budget=1 bytes=521224
+[   77.356998] modelos-serve: DOMAIN_RELEASE id=1022 generated=1 reason=0 bytes=521224
+[   77.357014] modelos-serve: DOMAIN_RELEASE id=1023 generated=1 reason=0 bytes=521224
+[   77.367742] modelos-serve: DOMAIN_ADMIT id=1026 prompt=1 budget=1 bytes=521224
+[   77.367760] modelos-serve: DOMAIN_ADMIT id=1027 prompt=1 budget=1 bytes=521224
+[   77.480361] modelos-serve: DOMAIN_RELEASE id=1025 generated=1 reason=0 bytes=521224
+[   77.480369] modelos-serve: DOMAIN_RELEASE id=1024 generated=1 reason=0 bytes=521224
+[   77.482611] modelos-serve: DOMAIN_ADMIT id=1028 prompt=1 budget=1 bytes=521224
+[   77.482909] modelos-serve: DOMAIN_ADMIT id=1029 prompt=1 budget=1 bytes=521224
+[   77.534830] modelos-serve: DOMAIN_RELEASE id=1027 generated=1 reason=0 bytes=521224
+[   77.534844] modelos-serve: DOMAIN_RELEASE id=1026 generated=1 reason=0 bytes=521224
+[   77.547670] modelos-serve: DOMAIN_ADMIT id=1030 prompt=1 budget=1 bytes=521224
+[   77.548582] modelos-serve: DOMAIN_ADMIT id=1031 prompt=1 budget=1 bytes=521224
+[   77.645563] modelos-serve: DOMAIN_RELEASE id=1029 generated=1 reason=0 bytes=521224
+[   77.647015] modelos-serve: DOMAIN_RELEASE id=1028 generated=1 reason=0 bytes=521224
+[   77.648325] modelos-serve: DOMAIN_ADMIT id=1032 prompt=1 budget=1 bytes=521224
+[   77.650220] modelos-serve: DOMAIN_ADMIT id=1033 prompt=1 budget=1 bytes=521224
+[   77.714494] modelos-serve: DOMAIN_RELEASE id=1031 generated=1 reason=0 bytes=521224
+[   77.714508] modelos-serve: DOMAIN_RELEASE id=1030 generated=1 reason=0 bytes=521224
+[   77.723657] modelos-serve: DOMAIN_ADMIT id=1034 prompt=1 budget=1 bytes=521224
+[   77.725740] modelos-serve: DOMAIN_ADMIT id=1035 prompt=1 budget=1 bytes=521224
+[   77.816550] modelos-serve: DOMAIN_RELEASE id=1032 generated=1 reason=0 bytes=521224
+[   77.816869] modelos-serve: DOMAIN_RELEASE id=1033 generated=1 reason=0 bytes=521224
+[   77.819166] modelos-serve: DOMAIN_ADMIT id=1036 prompt=1 budget=1 bytes=521224
+[   77.819400] modelos-serve: DOMAIN_ADMIT id=1037 prompt=1 budget=1 bytes=521224
+[   77.891722] modelos-serve: DOMAIN_RELEASE id=1035 generated=1 reason=0 bytes=521224
+[   77.891737] modelos-serve: DOMAIN_RELEASE id=1034 generated=1 reason=0 bytes=521224
+[   77.899757] modelos-serve: DOMAIN_ADMIT id=1038 prompt=1 budget=1 bytes=521224
+[   77.900676] modelos-serve: DOMAIN_ADMIT id=1039 prompt=1 budget=1 bytes=521224
+[   77.971751] modelos-serve: DOMAIN_RELEASE id=1037 generated=1 reason=0 bytes=521224
+[   77.971760] modelos-serve: DOMAIN_RELEASE id=1036 generated=1 reason=0 bytes=521224
+[   77.974228] modelos-serve: DOMAIN_ADMIT id=1040 prompt=1 budget=1 bytes=521224
+[   77.974597] modelos-serve: DOMAIN_ADMIT id=1041 prompt=1 budget=1 bytes=521224
+[   78.056441] modelos-serve: DOMAIN_RELEASE id=1038 generated=1 reason=0 bytes=521224
+[   78.056453] modelos-serve: DOMAIN_RELEASE id=1039 generated=1 reason=0 bytes=521224
+[   78.066998] modelos-serve: DOMAIN_ADMIT id=1042 prompt=1 budget=1 bytes=521224
+[   78.071186] modelos-serve: DOMAIN_ADMIT id=1043 prompt=1 budget=1 bytes=521224
+[   78.135588] modelos-serve: DOMAIN_RELEASE id=1041 generated=1 reason=0 bytes=521224
+[   78.135594] modelos-serve: DOMAIN_RELEASE id=1040 generated=1 reason=0 bytes=521224
+[   78.137818] modelos-serve: DOMAIN_ADMIT id=1044 prompt=1 budget=1 bytes=521224
+[   78.138127] modelos-serve: DOMAIN_ADMIT id=1045 prompt=1 budget=1 bytes=521224
+[   78.234955] modelos-serve: DOMAIN_RELEASE id=1042 generated=1 reason=0 bytes=521224
+[   78.242804] modelos-serve: DOMAIN_RELEASE id=1043 generated=1 reason=0 bytes=521224
+[   78.247814] modelos-serve: DOMAIN_ADMIT id=1046 prompt=1 budget=1 bytes=521224
+[   78.251109] modelos-serve: DOMAIN_ADMIT id=1047 prompt=1 budget=1 bytes=521224
+[   78.303672] modelos-serve: DOMAIN_RELEASE id=1045 generated=1 reason=0 bytes=521224
+[   78.303679] modelos-serve: DOMAIN_RELEASE id=1044 generated=1 reason=0 bytes=521224
+[   78.306250] modelos-serve: DOMAIN_ADMIT id=1048 prompt=1 budget=1 bytes=521224
+[   78.307621] modelos-serve: DOMAIN_ADMIT id=1049 prompt=1 budget=1 bytes=521224
+[   78.419053] modelos-serve: DOMAIN_RELEASE id=1047 generated=1 reason=0 bytes=521224
+[   78.419069] modelos-serve: DOMAIN_RELEASE id=1046 generated=1 reason=0 bytes=521224
+[   78.427643] modelos-serve: DOMAIN_ADMIT id=1050 prompt=1 budget=1 bytes=521224
+[   78.428764] modelos-serve: DOMAIN_ADMIT id=1051 prompt=1 budget=1 bytes=521224
+[   78.470437] modelos-serve: DOMAIN_RELEASE id=1048 generated=1 reason=0 bytes=521224
+[   78.472699] modelos-serve: DOMAIN_RELEASE id=1049 generated=1 reason=0 bytes=521224
+[   78.473842] modelos-serve: DOMAIN_ADMIT id=1052 prompt=1 budget=1 bytes=521224
+[   78.474800] modelos-serve: DOMAIN_ADMIT id=1053 prompt=1 budget=1 bytes=521224
+[   78.593091] modelos-serve: DOMAIN_RELEASE id=1051 generated=1 reason=0 bytes=521224
+[   78.593104] modelos-serve: DOMAIN_RELEASE id=1050 generated=1 reason=0 bytes=521224
+[   78.629959] modelos-serve: DOMAIN_RELEASE id=1052 generated=1 reason=0 bytes=521224
+[   78.630891] modelos-serve: DOMAIN_RELEASE id=1053 generated=1 reason=0 bytes=521224
+[   78.632112] modelos-serve: DOMAIN_ADMIT id=1055 prompt=1 budget=1 bytes=521224
+[   78.632113] modelos-serve: DOMAIN_ADMIT id=1054 prompt=1 budget=1 bytes=521224
+[   78.632175] modelos-serve: DOMAIN_ADMIT id=1056 prompt=1 budget=1 bytes=521224
+[   78.644872] modelos-serve: DOMAIN_ADMIT id=1057 prompt=1 budget=1 bytes=521224
+[   78.781029] modelos-serve: DOMAIN_RELEASE id=1054 generated=1 reason=0 bytes=521224
+[   78.781030] modelos-serve: DOMAIN_RELEASE id=1056 generated=1 reason=0 bytes=521224
+[   78.781039] modelos-serve: DOMAIN_RELEASE id=1055 generated=1 reason=0 bytes=521224
+[   78.783915] modelos-serve: DOMAIN_RELEASE id=1057 generated=1 reason=0 bytes=521224
+[   78.784048] modelos-serve: DOMAIN_ADMIT id=1059 prompt=1 budget=1 bytes=521224
+[   78.785722] modelos-serve: DOMAIN_ADMIT id=1058 prompt=1 budget=1 bytes=521224
+[   78.785772] modelos-serve: DOMAIN_ADMIT id=1060 prompt=1 budget=1 bytes=521224
+[   78.785788] modelos-serve: DOMAIN_ADMIT id=1061 prompt=1 budget=1 bytes=521224
+[   78.919418] modelos-serve: DOMAIN_RELEASE id=1059 generated=1 reason=0 bytes=521224
+[   78.927748] modelos-serve: DOMAIN_RELEASE id=1058 generated=1 reason=0 bytes=521224
+[   78.927760] modelos-serve: DOMAIN_RELEASE id=1060 generated=1 reason=0 bytes=521224
+[   78.927782] modelos-serve: DOMAIN_RELEASE id=1061 generated=1 reason=0 bytes=521224
+[   78.928153] modelos-serve: DOMAIN_ADMIT id=1062 prompt=1 budget=1 bytes=521224
+[   78.931706] modelos-serve: DOMAIN_ADMIT id=1063 prompt=1 budget=1 bytes=521224
+[   78.931820] modelos-serve: DOMAIN_ADMIT id=1064 prompt=1 budget=1 bytes=521224
+[   78.935652] modelos-serve: DOMAIN_ADMIT id=1065 prompt=1 budget=1 bytes=521224
+[   79.069013] modelos-serve: DOMAIN_RELEASE id=1062 generated=1 reason=0 bytes=521224
+[   79.079843] modelos-serve: DOMAIN_RELEASE id=1065 generated=1 reason=0 bytes=521224
+[   79.079851] modelos-serve: DOMAIN_RELEASE id=1064 generated=1 reason=0 bytes=521224
+[   79.079891] modelos-serve: DOMAIN_RELEASE id=1063 generated=1 reason=0 bytes=521224
+[   79.080349] modelos-serve: DOMAIN_ADMIT id=1066 prompt=1 budget=1 bytes=521224
+[   79.080920] modelos-serve: DOMAIN_ADMIT id=1067 prompt=1 budget=1 bytes=521224
+[   79.091744] modelos-serve: DOMAIN_ADMIT id=1068 prompt=1 budget=1 bytes=521224
+[   79.092273] modelos-serve: DOMAIN_ADMIT id=1069 prompt=1 budget=1 bytes=521224
+[   79.251461] modelos-serve: DOMAIN_RELEASE id=1066 generated=1 reason=0 bytes=521224
+[   79.253915] modelos-serve: DOMAIN_RELEASE id=1067 generated=1 reason=0 bytes=521224
+[   79.255061] modelos-serve: DOMAIN_ADMIT id=1070 prompt=1 budget=1 bytes=521224
+[   79.255619] modelos-serve: DOMAIN_ADMIT id=1071 prompt=1 budget=1 bytes=521224
+[   79.266015] modelos-serve: DOMAIN_RELEASE id=1069 generated=1 reason=0 bytes=521224
+[   79.267287] modelos-serve: DOMAIN_RELEASE id=1068 generated=1 reason=0 bytes=521224
+[   79.275652] modelos-serve: DOMAIN_ADMIT id=1072 prompt=1 budget=1 bytes=521224
+[   79.275658] modelos-serve: DOMAIN_ADMIT id=1073 prompt=1 budget=1 bytes=521224
+[   79.415218] modelos-serve: DOMAIN_RELEASE id=1071 generated=1 reason=0 bytes=521224
+[   79.417816] modelos-serve: DOMAIN_RELEASE id=1070 generated=1 reason=0 bytes=521224
+[   79.419062] modelos-serve: DOMAIN_ADMIT id=1074 prompt=1 budget=1 bytes=521224
+[   79.419632] modelos-serve: DOMAIN_ADMIT id=1075 prompt=1 budget=1 bytes=521224
+[   79.439509] modelos-serve: DOMAIN_RELEASE id=1073 generated=1 reason=0 bytes=521224
+[   79.439521] modelos-serve: DOMAIN_RELEASE id=1072 generated=1 reason=0 bytes=521224
+[   79.451704] modelos-serve: DOMAIN_ADMIT id=1076 prompt=1 budget=1 bytes=521224
+[   79.451711] modelos-serve: DOMAIN_ADMIT id=1077 prompt=1 budget=1 bytes=521224
+[   79.573161] modelos-serve: DOMAIN_RELEASE id=1075 generated=1 reason=0 bytes=521224
+[   79.576587] modelos-serve: DOMAIN_RELEASE id=1074 generated=1 reason=0 bytes=521224
+[   79.577651] modelos-serve: DOMAIN_ADMIT id=1078 prompt=1 budget=1 bytes=521224
+[   79.579641] modelos-serve: DOMAIN_ADMIT id=1079 prompt=1 budget=1 bytes=521224
+[   79.613290] modelos-serve: DOMAIN_RELEASE id=1077 generated=1 reason=0 bytes=521224
+[   79.613301] modelos-serve: DOMAIN_RELEASE id=1076 generated=1 reason=0 bytes=521224
+[   79.623676] modelos-serve: DOMAIN_ADMIT id=1080 prompt=1 budget=1 bytes=521224
+[   79.623679] modelos-serve: DOMAIN_ADMIT id=1081 prompt=1 budget=1 bytes=521224
+[   79.742918] modelos-serve: DOMAIN_RELEASE id=1078 generated=1 reason=0 bytes=521224
+[   79.747682] modelos-serve: DOMAIN_RELEASE id=1079 generated=1 reason=0 bytes=521224
+[   79.748791] modelos-serve: DOMAIN_ADMIT id=1082 prompt=1 budget=1 bytes=521224
+[   79.749245] modelos-serve: DOMAIN_ADMIT id=1083 prompt=1 budget=1 bytes=521224
+[   79.795019] modelos-serve: DOMAIN_RELEASE id=1081 generated=1 reason=0 bytes=521224
+[   79.796177] modelos-serve: DOMAIN_RELEASE id=1080 generated=1 reason=0 bytes=521224
+[   79.803651] modelos-serve: DOMAIN_ADMIT id=1084 prompt=1 budget=1 bytes=521224
+[   79.804630] modelos-serve: DOMAIN_ADMIT id=1085 prompt=1 budget=1 bytes=521224
+[   79.912448] modelos-serve: DOMAIN_RELEASE id=1083 generated=1 reason=0 bytes=521224
+[   79.912457] modelos-serve: DOMAIN_RELEASE id=1082 generated=1 reason=0 bytes=521224
+[   79.915122] modelos-serve: DOMAIN_ADMIT id=1086 prompt=1 budget=1 bytes=521224
+[   79.915274] modelos-serve: DOMAIN_ADMIT id=1087 prompt=1 budget=1 bytes=521224
+[   79.958099] modelos-serve: DOMAIN_RELEASE id=1084 generated=1 reason=0 bytes=521224
+[   79.958106] modelos-serve: DOMAIN_RELEASE id=1085 generated=1 reason=0 bytes=521224
+[   79.969996] modelos-serve: DOMAIN_ADMIT id=1088 prompt=1 budget=1 bytes=521224
+[   79.970890] modelos-serve: DOMAIN_ADMIT id=1089 prompt=1 budget=1 bytes=521224
+[   80.063686] modelos-serve: DOMAIN_RELEASE id=1087 generated=1 reason=0 bytes=521224
+[   80.063694] modelos-serve: DOMAIN_RELEASE id=1086 generated=1 reason=0 bytes=521224
+[   80.066216] modelos-serve: DOMAIN_ADMIT id=1090 prompt=1 budget=1 bytes=521224
+[   80.067075] modelos-serve: DOMAIN_ADMIT id=1091 prompt=1 budget=1 bytes=521224
+[   80.116451] modelos-serve: DOMAIN_RELEASE id=1088 generated=1 reason=0 bytes=521224
+[   80.116465] modelos-serve: DOMAIN_RELEASE id=1089 generated=1 reason=0 bytes=521224
+[   80.123677] modelos-serve: DOMAIN_ADMIT id=1092 prompt=1 budget=1 bytes=521224
+[   80.124574] modelos-serve: DOMAIN_ADMIT id=1093 prompt=1 budget=1 bytes=521224
+[   80.219112] modelos-serve: DOMAIN_RELEASE id=1090 generated=1 reason=0 bytes=521224
+[   80.219120] modelos-serve: DOMAIN_RELEASE id=1091 generated=1 reason=0 bytes=521224
+[   80.221243] modelos-serve: DOMAIN_ADMIT id=1094 prompt=1 budget=1 bytes=521224
+[   80.223648] modelos-serve: DOMAIN_ADMIT id=1095 prompt=1 budget=1 bytes=521224
+[   80.281658] modelos-serve: DOMAIN_RELEASE id=1092 generated=1 reason=0 bytes=521224
+[   80.281672] modelos-serve: DOMAIN_RELEASE id=1093 generated=1 reason=0 bytes=521224
+[   80.294447] modelos-serve: DOMAIN_ADMIT id=1096 prompt=1 budget=1 bytes=521224
+[   80.295656] modelos-serve: DOMAIN_ADMIT id=1097 prompt=1 budget=1 bytes=521224
+[   80.383899] modelos-serve: DOMAIN_RELEASE id=1094 generated=1 reason=0 bytes=521224
+[   80.383907] modelos-serve: DOMAIN_RELEASE id=1095 generated=1 reason=0 bytes=521224
+[   80.386095] modelos-serve: DOMAIN_ADMIT id=1098 prompt=1 budget=1 bytes=521224
+[   80.386321] modelos-serve: DOMAIN_ADMIT id=1099 prompt=1 budget=1 bytes=521224
+[   80.455547] modelos-serve: DOMAIN_RELEASE id=1097 generated=1 reason=0 bytes=521224
+[   80.455560] modelos-serve: DOMAIN_RELEASE id=1096 generated=1 reason=0 bytes=521224
+[   80.532506] modelos-serve: DOMAIN_RELEASE id=1099 generated=1 reason=0 bytes=521224
+[   80.533551] modelos-serve: DOMAIN_RELEASE id=1098 generated=1 reason=0 bytes=521224
+[   80.538351] modelos-serve: DOMAIN_ADMIT id=2010 prompt=26 budget=64 bytes=20706312
+[   93.473486] modelos-serve: DOMAIN_RELEASE id=2010 generated=64 reason=0 bytes=20706312
+[   93.479497] modelos-serve: DOMAIN_ADMIT id=2040 prompt=26 budget=64 bytes=20706312
+[   93.480435] modelos-serve: DOMAIN_ADMIT id=2042 prompt=25 budget=64 bytes=20476936
+[   93.480467] modelos-serve: DOMAIN_ADMIT id=2041 prompt=23 budget=64 bytes=20018184
+[   93.527967] modelos-serve: DOMAIN_ADMIT id=2043 prompt=26 budget=64 bytes=20706312
+[  105.795135] modelos-serve: DOMAIN_RELEASE id=2041 generated=64 reason=0 bytes=20018184
+[  106.077786] modelos-serve: DOMAIN_RELEASE id=2042 generated=64 reason=0 bytes=20476936
+[  106.215305] modelos-serve: DOMAIN_RELEASE id=2040 generated=64 reason=0 bytes=20706312
+[  106.353382] modelos-serve: DOMAIN_RELEASE id=2043 generated=64 reason=0 bytes=20706312
+QEMU_EXIT=0

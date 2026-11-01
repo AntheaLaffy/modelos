@@ -1,0 +1,9 @@
+{
+  "action": "remove_rebuildable_flat_weight_duplicate_only",
+  "path": "/workspaces/build/tests/2026-11-01-193449Z-1049989/workspaces/models/qwen3-0.6b/qwen3-bf16.bin",
+  "bytes": 1192235008,
+  "sha256": "15f274d4434191168c6f15fa249181aec8691cec378ae066e9e8843a9b171efb",
+  "recorded_utc": "2026-11-01T20:06:51.473399+00:00",
+  "reason": "Space for the serving-rebase fresh test; all per-run directories, raw logs, JSON, source/build images and original shared model/checkpoint remain",
+  "regeneration": "serve/prepare_model.py from the retained pinned checkpoint; reference and SHA256 retained in evidence/reference.json"
+}

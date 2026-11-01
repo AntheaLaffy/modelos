@@ -1,0 +1,10 @@
+{
+  "recorded_utc": "2026-11-01T20:08:33.667108+00:00",
+  "action": "remove_reconstructible_source_checkouts",
+  "paths": [
+    "/workspaces/build/tests/2026-11-01-184337Z-773664/workspaces/src/linux",
+    "/workspaces/build/tests/2026-11-01-184337Z-773664/workspaces/src/linux-series",
+    "/workspaces/build/tests/2026-11-01-184337Z-773664/workspaces/src/linux-serve"
+  ],
+  "reason": "Space for the fresh serving-rebase test; per-run evidence, build outputs and sandbox parent retained; shared inputs untouched"
+}
