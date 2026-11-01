@@ -1,0 +1,31 @@
+{
+  "suite": "isolation",
+  "status": "not_run",
+  "pass": null,
+  "commit": "899111d6ab35540025100bbd42caeaac1e9bf109",
+  "reason": "Deferred protocol only; fault-injection hooks are not a current performance prerequisite",
+  "design_sha256": "3987a5e4d7f432f5fa0665d7f6b9fd88fc356de487064befa765e2dfa6268ca3",
+  "design_source": "docs/design.md sections 0, 2 and 12; quotes 41/45 make performance and measured launch mechanisms primary, with C3 deferred. Sampling choices are test-lane proposals.",
+  "claims": [
+    "C3"
+  ],
+  "priority": "deferred by operator quote 41; not a current performance/CPU acceptance gate",
+  "cases": [
+    "KV offset below/above request arena and malformed extent rejected",
+    "request A cannot read or overwrite live request B KV/output",
+    "cancel/free/reuse with stale generation/descriptor and delayed completion",
+    "late DMA after cancellation is drained or quarantined before arena reassignment",
+    "wrong device epoch after reset/recovery cannot publish old output",
+    "failed prefill/admission and repeated cancel races preserve other requests and accounting"
+  ],
+  "pass_criterion": "Every injected access is rejected or confined; independent victim golden outputs and canaries unchanged; no state disclosure; all ownership/quarantine accounted after drain",
+  "evidence_required": [
+    "compiler/verifier decisions",
+    "raw injection descriptors and seeds",
+    "victim before/after byte hashes and token outputs",
+    "DMA/completion/generation traces",
+    "allocation/ownership/quarantine counters"
+  ],
+  "overhead": "100*(1-goodput_checks_on/goodput_checks_off), paired identical trusted workloads from performance matrix; also report TTFT/ITL and CPU/memory costs",
+  "limitation": "Ordinary correct generation, Rust compilation, bounds-only checks and arena balance do not demonstrate C3"
+}
