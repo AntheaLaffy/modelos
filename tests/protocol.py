@@ -85,6 +85,27 @@ else:
                            'allocation/ownership/quarantine counters'],
         overhead='100*(1-goodput_checks_on/goodput_checks_off), paired identical trusted workloads from performance matrix; also report TTFT/ITL and CPU/memory costs',
         limitation='Ordinary correct generation, Rust compilation, bounds-only checks and arena balance do not demonstrate C3')
+if suite == 'performance':
+    # Quote 46 extends the earlier decode matrix; these are protocol cells only.
+    common['required_scene_extension'] = dict(
+        status='not_run', source='docs/design.md section 0, quote 46; concrete shapes below are test-lane proposals',
+        inherited_axes='Same seven systems, two arrival timing profiles, two backgrounds, four offered-load fractions, five independent repetitions; same calibration/SLO/metric rules',
+        original_model_rows=common['matrix']['platform_model_rows'],
+        shapes=[dict(scene='prefill-heavy', input_tokens=64, output_tokens=1),
+                dict(scene='many small concurrent requests', input_tokens=16, output_tokens=8,
+                     concurrency='Open-loop offered load; freeze eight admission slots for paired controls, report queue/rejection/backlog'),
+                dict(scene='mixed prefill/decode', sequence='Alternate 64-input/1-output and 16-input/64-output requests 1:1 in scheduled arrival order')],
+        offload_row=dict(platform='one RTX 5090, 32 GiB VRAM', model='70B-class checkpoint identity/precision unresolved; must exceed usable VRAM',
+            input_tokens=64, output_tokens=1,
+            placement='Freeze exact offloaded layer/expert/KV bytes and host/GPU compute split; count staging and resident physical copies',
+            linux_tuning='Best supported pinned staging, asynchronous copies, prefetch and optional CPU compute; retain tuning candidates and selected configuration',
+            blocker='Model/tokenizer/checkpoint, host capacity and qualified matched backend/placement manifests are not yet frozen'),
+        scene_model_rows=13, primary_logical_cells=7280, launch_logical_cells=12480,
+        count='(4 model rows * 3 additional shapes + 1 offload row) * 7 systems * 2 arrivals * 2 backgrounds * 4 loads * 5 repetitions; launch uses 3 systems * 4 mechanisms instead of 7 systems',
+        scope='The earlier 2240 primary/3840 launch cells remain the decode subset, not complete quote-46 coverage. Extension cells are not executed; do not add overlapping cells as distinct runs.',
+        prompt_manifest='Freeze exact token IDs for each shape and independent reference before execution; the earlier five prompt texts and BurstGPT timing alone do not define 64/16-token inputs. Missing input manifest is blocked/not_run, never fabricated.',
+        attribution=['arithmetic/kernel work', 'weights/KV/staging/PCIe copies', 'launch/submission', 'scheduling/batching', 'TCP/protocol/request path with tokenization boundary', 'allocation/page faults'],
+        os_win='Only a benefit that tuned Linux with the same kernels and engine cannot match counts as OS effect; transplantable kernel improvements are reported separately')
 date = dt.datetime.now(ZoneInfo('America/Los_Angeles')).strftime('%Y-%m-%d')
 run = date+'-'+dt.datetime.now(dt.timezone.utc).strftime('%H%M%SZ')+'-'+suite
 store = root/'docs/test-results'
