@@ -4,7 +4,7 @@ Working outline for Claude, following canonical
 [Section 16](../design.md#16-osdi-form-and-artifact-contract-quotes-42-43) and
 [Q42]–[Q43]. This is not a completed paper or evidence of venue acceptance.
 Repository evidence snapshot:
-[`3f13fe7`](https://github.com/yunwei37/modelos/tree/3f13fe738b3b11ec606fc6b8c19059614c501325),
+[`52b1e7b`](https://github.com/yunwei37/modelos/tree/52b1e7b8fcc988d1713185dc5714cec1f4295383),
 read on 2026-11-01. [Decisions review](decisions-review.md) records policy,
 counterevidence and canonical sentences needing targeted updates.
 
@@ -36,7 +36,8 @@ through a modified NVIDIA resource manager, without libcuda in the serving
 kernel. A prototype executes Qwen3-0.6B on an RTX 5090 and matches all **320**
 reference output tokens over **441** persistent GPU steps. A separate
 recorded three-node kernel graph reproduces the same token/step acceptance
-without libcuda. A separate
+without libcuda. Separate ordinary-CUDA operator and concurrent-queue
+fixtures pass; optimized model-backend integration remains open. A separate
 ordinary-Linux-to-trimmed-kernel experiment preserves and checks **2097152
 bytes** of RAM across kexec. A later K1 experiment transfers checked model
 weights/cubin and reconstructs GPU execution to a reference first token after
@@ -54,6 +55,7 @@ has not been demonstrated.
 Abstract evidence: [L1 acceptance](../gpu-serve/l1.md#qwen-acceptance-results-pass),
 [checked tokens](../gpu-serve/l1-qwen-checked.json),
 [graph check](../gpu-serve/l1-launch-graph-checked.json),
+[standard-operation fixture scope](../gpu-serve/l1.md#ordinary-performance-kernels-quote-45-step-3),
 [corrected recovery control](../../serve/gpu-kexec/experiments/pat-transfer/results.md),
 [trim warm handoff](../kernel-trim/kho/warm-result.json),
 [K1 first-token result](../gpu-serve/kexec.md#2026-11-01-k1-gpu-bring-up-and-checked-first-token);
@@ -128,7 +130,7 @@ from the linked test-plan performance table and metric definitions.
 | Perf specialized backend/control | Linux specialized SM120 Qwen kernel and eager control; same prompt/output shapes, but the specialized adapter is batch-one, non-HTTP greedy ID delivery, and declares no continuous batching/LoRA. | Qualify numerics and separate code/backend potential from HTTP service performance. This research kernel is not automatically the selected mature backend. |
 | Committed acceptance platform/workload matrix | RTX 5090 with Qwen3-0.6B, Llama-3.2-1B, Qwen3-8B; GB10 with Qwen3-30B-A3B; same-core Linux, tuned Linux and ModelOS, strong engines and a mature megakernel; fixed prompts and pinned BurstGPT; inference alone/with LoRA. | Decides the qualified workload envelope. Native GB10, larger models, LoRA and same-core implementations are prerequisites, not completed rows. |
 | Committed acceptance sampling | Offered load at `25%,50%,75%,90%` of tuned-Linux isolated capacity; five independent paired repetitions; `1000` warmup then `10000` offered arrivals; seed `0`; plan reports **2240 logical cells**. | These are planned cells, not executed experiments. Retain every unsupported/not-run cell and failed/rejected request; do not derive a completed coverage count from this table. |
-| Committed launch ablation | The test plan separately crosses persistent/host-graph/device-graph/hybrid with the same-core systems and workload axes: **3840 logical launch cells, all not run**. | Do not add these to the primary matrix as executed runs. Shared cells require identical frozen manifests; required standard-operation coverage remains pending until implemented and checked. |
+| Committed launch ablation | The test plan separately crosses persistent/host-graph/device-graph/hybrid with the same-core systems and workload axes: **3840 logical launch cells, all not run**. | Do not add these to the primary matrix as executed runs. Shared cells require identical frozen manifests. Ordinary standard-operation fixtures now pass at their declared scope; these do not execute the service-level launch matrix or qualify the actual optimized model. |
 
 The perf draft applies TTFT **1 s** and maximum token gap **0.05 s** in
 `request`; the committed plan's initial warm Qwen3-0.6B profile uses TTFT
@@ -185,7 +187,7 @@ No missing measurement should be replaced with a synthetic bar or curve.
 | F3: strongest-baseline goodput/latency curves | Whether the binding performance target holds under offered load. | Per-request timestamps/token counts, errors/rejects, frozen SLO, tuning and repetition manifests for all eligible systems; **1.3x reference line is a target**, not a measured bar. |
 | F4: same-backend ablation | Separate model-kernel gains from OS effects. | Identical core/cubin/math and work on Linux, tuned Linux and ModelOS; goodput, latency, total CPU and energy. Missing qualified same-core implementations. |
 | F5: launch-mechanism comparison | Whether persistent, graph, device-graph or hybrid execution is better for each shape/load. | Correctness-qualified matched execution variants; activity intervals, kernel occupancy/resource use, host work and goodput. L1 has functional persistent/TCP and recorded graph points plus a 120-sample fixed-position native launch comparison. It does not select the service-level winner; graph-aware persistent is a software interpreter. Native device-side CUDA Graph and true persistent+graph remain unqualified. |
-| F6: replay reconstruction and RM boundary | Supported symbolic bindings and the actual cost/reduction of each replay boundary. | L1 persistent/TCP/graph manifests; L2 diagnostic-removal and CPU compute-object replacement variants with runtime-count and linked-section accounting, firmware separate. Independent RM-free bootstrap remains unqualified; object reduction is not static-code reduction. |
+| F6: replay reconstruction and RM boundary | Supported symbolic bindings and the actual cost/reduction of each replay boundary. | L1 persistent/TCP/graph manifests and ordinary-CUDA operator/concurrent-queue fixtures, with the failed captured chain retained; L2 diagnostic-removal and CPU compute-object replacement variants with runtime-count and linked-section accounting, firmware separate. Independent RM-free bootstrap remains unqualified; object reduction is not static-code reduction. |
 | F7: retained model-object recovery timeline | K1 reconstruction versus matched cold reload; K2 failure stage or adoption if later demonstrated. | Use the corrected PAT experiment to show original/fixed cold and K1 copy/target-boot/startup intervals with all samples, explicitly distinguishing host timing origins. Full KV/checkpoint continuation and same-backend matched resume/reload data are still needed. Show K2's measured bootstrap negative separately. |
 | F8: mixed inference/training tradeoff | Useful training progress at the same inference contract. | Checked optimizer updates, inference goodput/tails, admission and machine costs across the shared load. No completed LoRA evidence at this snapshot. |
 | F9: platform memory and KV capacity | Discrete and unified memory have different physical accounting. | Unique physical model/KV/scratch/staging/reserved bytes, access-path measurements and maximum correct admitted work on RTX 5090 and native GB10. No inferred duplicate-weight or extra-KV percentage. |
@@ -196,6 +198,13 @@ already fill bounded correctness/mechanism annotations using the abstract's
 linked sources. They cannot fill performance curves or a full model-recovery
 comparison. CPU functional token rates belong in artifact diagnostics with their
 timing boundary, not as a competitive GPU baseline.
+
+The [D1 operation-coverage review](decisions-review.md#standard-cuda-operations-fixture-coverage-model-integration-pending)
+can fill F6's functional coverage entries for tensor cores, tiled online
+attention, paged addressing and concurrent queues. Keep library/model
+integration, service throughput, the failed initial captured chain and native
+device-graph loading as separate evidence rows. No fixture supplies F3/F4's
+missing strongest-baseline or same-core service result.
 
 The [launch/recovery admission review](decisions-review.md#launch-and-recovery-evidence-admission)
 supplies bounded data for F5/F7: recorded graph correctness, the fixed-position

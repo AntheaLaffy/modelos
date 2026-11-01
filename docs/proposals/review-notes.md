@@ -2,7 +2,7 @@
 
 Review of [the draft](design-draft.md), including the questions originally
 published in `c7d65a9`. Evidence snapshot:
-[`3f13fe7`](https://github.com/yunwei37/modelos/tree/3f13fe738b3b11ec606fc6b8c19059614c501325),
+[`52b1e7b`](https://github.com/yunwei37/modelos/tree/52b1e7b8fcc988d1713185dc5714cec1f4295383),
 read on 2026-11-01 UTC. This review updates only proposal files. Claude owns
 adoption into `docs/design.md` and all edits to the operator's words ([Q37]).
 The governing [numbered quotations](../user-instruction.md) are requirements;
@@ -33,8 +33,11 @@ it does not regenerate or edit either protected canonical file.
 
 [Q45] makes persistent, host-created CUDA Graph replay, device-side graph and
 persistent+graph candidates to compare. Standard attention/GEMM/tensor-core,
-paged-KV and multi-stream support is required coverage to demonstrate, not an
-inference from the accepted custom L1 kernel. Recorded straight-line
+paged-KV and multi-stream support now has separate bounded ordinary-CUDA
+fixture acceptance, as recorded in the [D1 operation review](decisions-review.md#standard-cuda-operations-fixture-coverage-model-integration-pending).
+This covers operator/ABI/queue mechanisms, not mature model integration,
+production libraries or service-level benefit; the initial captured chain
+remains unpassed. Recorded straight-line
 kernel-node graph acceptance now passes; device-side graph, persistent+graph
 and end-to-end launch-performance selection remain unqualified. A later
 [fixed-position native comparison](decisions-review.md#fixed-position-launch-evidence-and-its-decision-limit)
@@ -97,7 +100,7 @@ questions are not erased by a delegated decision or a narrower milestone.
 
 | Draft issue | Current evidence | Evidence that settles it / acceptable result |
 | --- | --- | --- |
-| Backend feasibility | L1 custom SM120 Qwen works. Mature general backend, GB10 and backward/optimizer execution are not qualified. | Target/backend/model/precision pins and real same-core serving plus training numerics. A negative port result is recorded as such; it does not convert an inference-only demo into the requested mature backend ([Q14], [Q21]). |
+| Backend feasibility | L1 custom SM120 Qwen and ordinary tensor-core/attention/paged-addressing/concurrent-queue fixtures work within their separate scopes. Mature model-backend integration, GB10 and backward/optimizer execution remain unqualified. | Target/backend/model/precision pins and real same-core serving plus training numerics. A negative port result is recorded as such; it does not convert an inference-only demo into the requested mature backend ([Q14], [Q21]). |
 | Replay completeness and compatibility | L1 bounded symbolic replay works; L2 closes named launch-capture gaps and runs checked native variants, while retaining RM bootstrap/compute services. | Declare supported compatibility envelopes and test fresh bindings/error/lifetime paths. For L2, qualify actual independent replay and matched retained/replaced RM accounting. Keep executable sections, full ELF, firmware and selected inputs separate; small diagnostic removal is not protocol replacement ([Q26], [Q32]–[Q34]). |
 | Kexec safety | Receive-only RAM and bounded K1 first-token reconstruction pass; held-context K1/K2 fail at WPR2 bootstrap. The later PAT experiment repairs the cold control; no recovery advantage follows. | Test full retained request/job state and matched recovery controls. For K2, serialize/adopt the actual RM/GSP/mapping/DMA/IRQ state under an explicit ABI; old-handle control was never reached in the failed test. Keep the literal failure stage and avoid claiming generic adoption impossible ([Q24]–[Q26], [Q35]). |
 | Isolation and fault containment — deferred by [Q41] | Private CPU arenas and sequential GPU state do not establish adversarial tenant separation. The current contract is one trusted tenant. | Future C3: threat model/compiler contract plus wrong-generation, failed-prefill, delayed-DMA, cancel/reuse and recovery tests with paired overhead. No current isolation gate. Correct cancellation/DMA lifetime remains necessary for one tenant; completion/free success alone is not a cancel-race proof. |

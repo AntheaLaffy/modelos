@@ -2,7 +2,7 @@
 
 Proposal for Claude's targeted review; this lane does not edit the canonical
 design or quotation log ([Q37], [Q44]). Repository evidence was read at
-[`3f13fe7`](https://github.com/yunwei37/modelos/tree/3f13fe738b3b11ec606fc6b8c19059614c501325)
+[`52b1e7b`](https://github.com/yunwei37/modelos/tree/52b1e7b8fcc988d1713185dc5714cec1f4295383)
 on 2026-11-01. The [maintained draft](design-draft.md) follows the current task's
 decisions and the canonical [performance focus](../design.md#0-performance-focus-quote-41-2026-11-01).
 The [paper outline](paper-outline.md) maps them to experiments.
@@ -34,8 +34,10 @@ and [matrix](../gpu-serve/l1-replay-matrix.json) strengthen fresh-binding eviden
 the same binary and resource trace produce **320/320 tokens in each** of the
 reported guest configurations. The later recorded CUDA Graph and GPU/TCP
 acceptances extend coverage, on separate images, as bounded below. A general
-CUDA recorder, tensor-core model execution and backward kernels remain
-unqualified; no optimized-backend or launch-performance win follows.
+CUDA recorder, optimized tensor-core execution of the actual model and
+backward kernels remain unqualified. The later ordinary-CUDA operator fixtures
+below add positive mechanism evidence, not a mature model backend or a
+service-level performance win.
 
 **Evidence that changes implementation selection.** A pinned mature backend
 must pass actual model operators and numerics on each supported GPU. Then
@@ -347,6 +349,41 @@ evidence-based ordering proposal for Claude, not a new restriction on GPU
 lanes. A matched, correctness-qualified service win with measured CPU/device
 costs would change the launch default. The binding >=1.3x gate is unchanged.
 
+### Standard CUDA operations: fixture coverage, model integration pending
+
+The [ordinary-performance-kernel report](../gpu-serve/l1.md#ordinary-performance-kernels-quote-45-step-3),
+[native result](../gpu-serve/l1-optim-result.json),
+[console](../gpu-serve/l1-optim.log), and
+[entry audit](../gpu-serve/l1-optim-entry.json) extend D1/[Q45] support.
+Ordinary nvcc SM120 code runs through replayed RM bring-up without guest
+libcuda or instruction patching; native output, cleanup and entry checks pass.
+These are **four optimization fixtures**, not qualification of all four
+launch candidates or of a complete optimized model backend.
+
+| Operation | Observed fixture scope | Claim still unsupported |
+| --- | --- | --- |
+| Tensor cores | BF16 WMMA, FP32 accumulation, 16x16x16; all 256 outputs equal independent integer products for runtime scales 1 and 2. | Tuned model GEMM performance, fused model operators, cuBLAS integration or a mature-backend acceptance. |
+| Tiled online attention | One query of dimension 32, 32 keys/values, tiles of 8; all 32 outputs within 3 ULP of Python float64 dense softmax, against the fixture's 128-ULP bound. | FlashAttention library support, variable-length/production attention, large-context numerics or throughput. |
+| Paged KV addressing | Blocks of 8 tokens; both kernel-written permutations `2,0,3,1` and `1,3,0,2` are bitwise equal to contiguous attention. | An integrated request KV allocator, model-level page lifecycle, long-context service or C2 KV resume. |
+| Concurrent queues | Two GPFIFOs, buffers and work tokens with separate ASYNC context-share allocations; 64 checked isolated words and three GPU-clock overlaps of 6872608, 6870272 and 6871104 ns. | Service-level multi-stream benefit, model batching/scaling or adversarial memory isolation. Shared client/VAS/TSG remain. |
+
+All numbers above retain the owner fixture's dimensions/counts and acceptance
+bound; no production SLO is inferred. The native test launches the witnessed
+kernels independently. The initial captured dependency-chain experiment timed
+out; it is **not** covered by these passing results. Output/completion-buffer
+overlap and serialized shared-context execution were fixture defects corrected
+before the final acceptance. Changing ASYNC subcontexts, resources or output
+layouts requires its own lifecycle and numerical qualification.
+
+**D1 conclusion.** These results strengthen the feasibility of ordinary
+load-time CUDA kernels with shared-memory/compiler ABI and multiple queues.
+They supersede blanket "standard operations pending" wording at fixture scope.
+They do not select a launch winner or relax the mature-backend/no-libcuda
+requirements. Next decisive evidence is actual optimized model integration,
+reference numerics and matched service comparisons, with library/shape and
+resource envelopes declared. Device-side graph resolution and the true hybrid
+remain separate missing launch contracts. C3 remains deferred under [Q41].
+
 ## Runnable substrate and artifact provenance
 
 The [current trim checkpoint](../kernel-trim/README.md#current-checkpoint-tcp-integration-and-unused-syscall-unit-removal)
@@ -430,7 +467,7 @@ not another boot/build or a new hardware measurement.
 | Location | Observed mismatch or unsupported implication | Proposed targeted correction |
 | --- | --- | --- |
 | Sections 5/13/16, substrate/artifact | Older text retains CPU VFS/MM and no-TCP limitations; public branch heads advance independently of measured pins. | Cite the reusable kernel-only TCP/source-series acceptance and artifact-specific tested pins; distinguish source-only export from the whole application fork and GPU images. |
-| Section 0, standard GPU optimizations | “Cubins and RM calls” can read as blanket replay support. | State required coverage; list each candidate as pending until checked ModelOS execution, with performance measured separately ([Q45]). |
+| Section 0, standard GPU optimizations | “Cubins and RM calls” can read as blanket replay support. | Record tensor-core/attention/paged-addressing/concurrent-queue fixture passes with exact scopes; keep actual optimized-model/library integration and performance separate. Native device graph and true hybrid remain pending ([Q45]). |
 | D1, launch-rate dependence | Broad removal claim rests on one persistent workload. | Bound it to absence of per-token RM allocation/relaunch in the accepted L1 path. |
 | D2 and M3 status | Receiver-link failure and “GPU untested” are superseded. | Link RAM and bounded K1 first-token acceptance; label K2's pre-adoption failure precisely and keep full state continuity/recovery performance unqualified. |
 | D4 and older requirements/milestones | Active C3 gates survive in older sections. | Mark isolation deferred consistently; retain the future contract and present resource correctness. |
