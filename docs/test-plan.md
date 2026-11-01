@@ -285,6 +285,20 @@ omitted as unsupported. This stub does not implement or execute
 them. Keep useful work, math and resource contracts equal and attribute CPU
 enqueue, GPU execution and synchronization separately.
 
+The later L1 published-source multi-CTA decoder checks **896/896 tokens**
+across finite one-node Graph and cooperative persistent modes: each has the
+original 5x64 plus a 128-input/128-output request. Finite Graph wins for this
+decoder in that single ordered acceptance pass; it is not a universal
+persistent-versus-Graph result. Its 128/128 output rate is 7.980 tokens/s versus
+the recorded normal SGLang target of 757.306, with different arithmetic,
+prefill, prompts and request boundaries. This is a performance gap, not an
+OS comparison or C1 acceptance. The decoder is not yet integrated into the
+TCP/cancellation consumer. The published five-node optimization-fixture chain
+also now passes; retain the earlier timeout as a separate historical failure.
+See [owner measurements](gpu-serve/l1-parallel-measurements.json) and
+[published chain receipt](gpu-serve/l1-optim-published-chain-result.json).
+No GPU execution was performed by this test lane.
+
 The [performance lane report](perf/README.md) now contains ordinary-Linux
 SM120 serving/eager sweeps and profiling. Those fixed-batch measurements do
 not execute this 2240-cell matched same-Core/backend protocol or the separate

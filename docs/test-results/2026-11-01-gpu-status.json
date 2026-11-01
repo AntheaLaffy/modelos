@@ -174,7 +174,7 @@
       "status": "lane_reported_initial_timeout_retained",
       "owner": "L1 lane",
       "source": "docs/gpu-serve/l1.md",
-      "scope": "Initial five-node dependency chain timed out; final qualification uses independent launches with corrected fixture output addresses and ASYNC contexts, not proof the original chain works"
+      "scope": "Historical initial five-node chain timeout retained; output/semaphore and launch-geometry fixes now have a separate published-source actual chained execution pass. Combined fixes do not identify one cause of the old timeout."
     },
     "l1_graph_artifact_availability": {
       "status": "unknown_exact_old_image_ELF_config_availability",
@@ -293,6 +293,37 @@
         }
       },
       "scope": "Typed replay replaces workload CEC0, golden CE97 and watchdog 902D CPU graphics shadows. Combined all-contexts has 103 CPU instances/23 classes, 64 GSP allocations and 201/217 messages. RM context/mapping/transport/firmware bootstrap remain; full standalone RM-free suite is pending."
+    },
+    "l1_optimization_chain": {
+      "status": "lane_reported_published_source_pass",
+      "source": "docs/gpu-serve/l1-optim-published-chain-result.json",
+      "console": "docs/gpu-serve/l1-optim-published-chain.log",
+      "image_sha256": "3d54411713141c62359491993742fa1d4c929dcced502a00c7d0e2d6b9f344d0",
+      "scope": "Actual five-node dependency chain, one host submission/pass, two paged-KV permutations and overlapping streams. Small fixtures, not optimized whole-model or C1 evidence."
+    },
+    "l1_multi_CTA_decoder": {
+      "status": "lane_reported_functional_pass_with_performance_gap",
+      "source": "docs/gpu-serve/l1-parallel-result.json",
+      "measurement": "docs/gpu-serve/l1-parallel-measurements.json",
+      "strict": "docs/gpu-serve/l1-parallel-strict.json",
+      "linux_pin": "805e7ba2d809bc1d2993153850cbc5ce9868345b",
+      "image_sha256": "d7f8bfc5b827aa6cf41d524d70396d2ca6ad747c21d2a865feeb812f19710a4d",
+      "checked_tokens": {
+        "graph": {
+          "original_prompts": 320,
+          "longer_request": 128
+        },
+        "persistent": {
+          "original_prompts": 320,
+          "longer_request": 128
+        }
+      },
+      "total_checked_tokens": 896,
+      "selected_mechanism_for_this_workload": "finite one-node Graph",
+      "graph_128_128_output_tokens_per_second": 7.979988988095243,
+      "reference_engine_output_tokens_per_second": 757.306,
+      "reference_engine_divided_by_modelos": 94.9006322101157,
+      "scope": "Graph beats cooperative persistent on this decoder in one graph-then-persistent acceptance pass. Strict FP32-order GEMV and serial prefill differ from BF16/tensor-core normal serving; no same-backend OS effect or repeated SLO qualification. Optimized decoder is not yet the TCP/cancel consumer."
     }
   },
   "l1_wrapper_followup": {
@@ -336,5 +367,17 @@
   "k1_wrapper_followup": {
     "change": "Default K1 clears ambient KEXEC_* request/corruption/image/output/config overrides and uses published owner defaults at JOBS=4; explicit owner command remains available",
     "hardware_execution": "not_run_by_test_lane"
+  },
+  "latest_l1_read_only_validation": {
+    "hardware_execution": false,
+    "source_project_commit": "907c062",
+    "checks": [
+      "896 unique observed token positions match committed independent reference arrays",
+      "Native console hash matches owner measurements",
+      "Parallel receipt/strict/measurement image hashes agree",
+      "QEMU exit zero and unchanged post-exit identities in both new owner receipts",
+      "Strong-baseline comparison ratio recomputed; no OS attribution inferred"
+    ],
+    "old_failures": "Historical initial chain timeout and native device-Graph loader rejection remain distinct records"
   }
 }
