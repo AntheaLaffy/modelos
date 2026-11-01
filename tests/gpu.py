@@ -54,7 +54,9 @@ def execute(args, name, env=None):
 
 def preserve(path):
     path = Path(path)
-    shutil.copy2(path, folder/path.name)
+    target = folder/path.name
+    if path.resolve() != target.resolve():
+        shutil.copy2(path, target)
 
 def vfio_guest():
     # A stock guest with init proves PCI assignment, not the ModelOS boundary.

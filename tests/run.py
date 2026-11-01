@@ -55,7 +55,7 @@ def image_checks(build, limit):
     record['entry_audit'] = json.JSONDecoder().raw_decode((EVIDENCE/audit_log).read_text())[0]
     record['size_pass'] = image.stat().st_size <= limit
     (EVIDENCE/(build.name+'-image.json')).write_text(json.dumps(record, indent=2)+'\n')
-    assert record['size_pass'] and record['entry_audit_pass'], record
+    assert record['size_pass'] and record['entry_audit_pass'], 'Image size/common entry audit failed; see '+build.name+'-image.json'
     return record
 
 
@@ -159,7 +159,7 @@ def integration_acceptance():
     assert result['after_100']['admitted'] == result['after_100']['released'] == 110
     assert 'QEMU_EXIT=0' in (EVIDENCE/'integration-boot.log').read_text()
     record['acceptance'] = 'integration-results.json'
-    assert record['static_status'] == 'pass', record
+    assert record['static_status'] == 'pass', 'Serving-image static audit failed; see integration-static.json and kernel-image.json'
     return record
 
 
