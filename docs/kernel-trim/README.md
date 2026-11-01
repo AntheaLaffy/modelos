@@ -67,6 +67,8 @@ runner described below in the GPU owner's Workspace; record the exact pins,
 firmware/image hashes and `MODELOS_NVTEST PASS launches=1025 ... cleanup=ok`
 line. This lane used no GPU and left no owned guest running.
 
+<a id="current-checkpoint-tcp-integration-and-unused-syscall-unit-removal"></a>
+
 ## Previous checkpoint: TCP integration and unused syscall-unit removal
 
 This lane's published Linux rebuild snapshot is

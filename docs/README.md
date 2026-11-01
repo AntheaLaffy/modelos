@@ -29,11 +29,11 @@ and future moves. Proposed paths are not completed results.
 
 - [GPU evidence inventory](gpu-serve/evidence-index.md) — Artifact byte sizes, SHA256, content commits and owner-report provenance.
 
-- [Kexec/KHO GPU handover experiment](gpu-serve/kexec.md) — RAM/weight/cubin handoff and K1 checked token PASS; K2 fails at its recorded bootstrap guard.
+- [Kexec/KHO GPU handover experiment](gpu-serve/kexec.md) — K1 weight/cubin plus real GPU KV/cursor continuation, full-pause controls and corruption rejection; K2 live-context adoption remains negative.
 
 - [L1: record and replay the RM API](gpu-serve/l1.md) — Kernel-only GPU TCP/Qwen and graph acceptance, four fixed-position launch controls and the native device-graph loader boundary.
 
-- [L2: GSP RPC and MMIO recording](gpu-serve/l2.md) — Capture closure, diagnostic removals and a passing hybrid path; independent RM-free bootstrap remains unqualified.
+- [L2: GSP RPC and MMIO recording](gpu-serve/l2.md) — Capture closure, all three CPU graphics-shadow replacements and quantified catalog/text pruning; RM bootstrap/address/context services remain.
 
 - [Kernel evidence navigation](kernel-trim/evidence-index.md) — Artifact byte sizes, SHA256, content commits and owner-report provenance.
 
@@ -312,6 +312,26 @@ and future moves. Proposed paths are not completed results.
 - [CPU test run 2026-11-01-221341Z-1754356](test-results/2026-11-01-221341Z-1754356/summary.md) — Published run or protocol; preserve its exact source and literal verdict.
 
 - [Complete CPU retry evidence](test-results/2026-11-01-221341Z-1754356/evidence-index.md) — Immutable artifact bytes, SHA256 and content/source provenance for the complete CPU retry.
+
+- [Performance protocol: 225604Z](test-results/2026-11-01-225604Z-performance/summary.md) — Protocol remains NOT RUN; no measured result or claim acceptance.
+
+- [Removing residual file and user-VMA format support](kernel-trim/formatting.md) — File/dentry and user-VMA printf source cuts, retained physical-memory diagnostics and six-profile validation.
+
+- [C2 request-state handoff: plan and admission](../serve/gpu-kexec/experiments/request-state/plan.md) — K1 request-state experiment: plan, bounded acceptance, source/artifact provenance and timing limits.
+
+- [GPU-generated request state across K1](../serve/gpu-kexec/experiments/request-state/results.md) — K1 request-state experiment: plan, bounded acceptance, source/artifact provenance and timing limits.
+
+- [Evidence index](../serve/gpu-kexec/experiments/request-state/results/README.md) — K1 request-state experiment: plan, bounded acceptance, source/artifact provenance and timing limits.
+
+- [Request-state handoff artifact inventory](../serve/gpu-kexec/experiments/request-state/results/evidence-index.md) — K1 request-state experiment: plan, bounded acceptance, source/artifact provenance and timing limits.
+
+- [Residual-formatting source-cut evidence](kernel-trim/format/README.md) — Immutable sizes, SHA256 and per-stage provenance for six-profile formatting source cuts.
+
+- [Owning-lane handoff](test-results/2026-11-01-225448Z-1873256/owner-handoff.md) — Passing CPU checkpoint at project 87b5012; later source/backend changes need separate acceptance.
+
+- [CPU test run 2026-11-01-225448Z-1873256](test-results/2026-11-01-225448Z-1873256/summary.md) — Passing CPU checkpoint at project 87b5012; later source/backend changes need separate acceptance.
+
+- [CPU checkpoint 225448Z evidence](test-results/2026-11-01-225448Z-1873256/evidence-index.md) — Passing CPU checkpoint at project 87b5012; later source/backend changes need separate acceptance.
 
 Only Claude edits the governing operator record and design. Documents in
 `docs/proposals/` are proposals; lane reports and manifests establish observed
