@@ -1,0 +1,78 @@
+{
+  "linux_tested_commit": "effd7a9450f6b75a9addda1aa70779662c58aff7",
+  "linux_tested_tree": "d46d1c63a0f158fab75c2977a25de6bfd3f27c79",
+  "public_feature_commit": "bdf93d6f4feb0aa7512c4172b57251832ac92fdc",
+  "public_lineage_merge": "7753ce7de17420629a6cb431547a952400939236",
+  "replay_inputs_commit": "1f5df47c1b16c89f4f55799efc80861da7d4c821",
+  "nvidia_target": "3751c47901dccc668830e38f8970c06788a4e314",
+  "producer_linux": "2ff600d29ee478d0a8d46ef8a58afb5e038fe692",
+  "producer_nvidia": "1a82fbfda8f321b056eb3568850f9316c5e465c5",
+  "producer_shutdown_patch": "84953c21eafc8daa24fa341caa9627a98789aaaf",
+  "payload": {
+    "weights_bytes": 1192235008,
+    "cubin_bytes": 94208,
+    "cubin_offset": 1193279488,
+    "weights_fnv": 1329420083,
+    "weights_sha256": "15f274d4434191168c6f15fa249181aec8691cec378ae066e9e8843a9b171efb",
+    "cubin_fnv": 1423876378,
+    "cubin_sha256": "bcab0f48252e3bf3750ce6b078da8cf7c741622f078490265d56d9e772e3fef4"
+  },
+  "measured_artifacts": {
+    "target": {
+      "path": "/workspaces/kexec/request-state/disk-files/target",
+      "bytes": 95466496,
+      "sha256": "c0a23a4e452ec09da4df7291162afcb1b9b6b70c9c494c34f181b66075f78a5d"
+    },
+    "initramfs": {
+      "path": "/workspaces/kexec/request-state/warm-init.cpio.gz",
+      "bytes": 169641318,
+      "sha256": "62e507c09c7e6175ea2dad83a33216ef1243ecaa68218ce853c4a7c60fbf2a4e"
+    },
+    "payload_disk": {
+      "path": "/workspaces/kexec/request-state/payload.ext4",
+      "bytes": 2147483648,
+      "sha256": "6455e81a349cf5433d24bd86a9c8824449c58c8089c342c16e086c1818c6450a"
+    },
+    "checkpoint8": {
+      "path": "/workspaces/kexec/request-state/checkpoint-8.bin",
+      "bytes": 58786824,
+      "sha256": "a9c5efcd107d56db73fa86da9d28b90f68b9c0d3a71eed39cae7e04a1e4f7f84"
+    },
+    "checkpoint32": {
+      "path": "/workspaces/kexec/request-state/checkpoint-32.bin",
+      "bytes": 58786824,
+      "sha256": "de59d1920c4e09a8cbced2e767e46d9323705d6bea3856b9afb48587566fee0b"
+    }
+  },
+  "reference": {
+    "path": "/workspaces/kexec/pinned-l1-inputs/docs/minimal-serve/reference.json",
+    "bytes": 10051,
+    "sha256": "5c8d7a5deca23806ac6fd88007797f55a9ee49f7f14752ad2316dae845414c06"
+  },
+  "rebuilt_default": {
+    "target": {
+      "path": "/workspaces/kexec/request-state/rebuilt-default/disk-files/target",
+      "bytes": 95466496,
+      "sha256": "cb503361eb955cf95170cc2157deefbfa4be7bd4bfb81c021d89ec9f6fd5188e"
+    },
+    "initramfs": {
+      "path": "/workspaces/kexec/request-state/rebuilt-default/warm-init.cpio.gz",
+      "bytes": 169641344,
+      "sha256": "19ec6905f2d7598a518b9e47d1f224d572fccbf2587ac5caacd330d81de17f2a"
+    },
+    "payload_disk": {
+      "path": "/workspaces/kexec/request-state/rebuilt-default/payload.ext4",
+      "bytes": 2147483648,
+      "sha256": "828d743ecd65cb205887e34ad4b6161bfd91a342662c1e2ba0f1abf73e03157d"
+    },
+    "config": {
+      "path": "serve/gpu-kexec/experiments/request-state/results/receiver.config",
+      "bytes": 45488,
+      "sha256": "67d689d3d2075f2d5a66651a01b2a112c89623e4e13b7e85f97d7f0e2c573222"
+    },
+    "acceptance_raw": "/workspaces/kexec/request-state/rebuilt-default/acceptance/k1-20261101T230006Z",
+    "pause_seconds": 6.048949951000395
+  },
+  "compiler": "Debian clang version 19.1.7 (3+b1)",
+  "request_layout": "#define L1_REQUEST_ARENA_BYTES 58782728ULL\n#define L1_REQUEST_LAYOUT_TAG 0x1fbd5475f1087e13ULL\n#define L1_REQUEST_CAPACITY 256U\n#define L1_REQUEST_KV_OFFSET 62472U\n"
+}

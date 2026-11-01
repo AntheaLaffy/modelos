@@ -1,0 +1,80 @@
+[
+  {
+    "name": "replay-32-block-1",
+    "raw": "/workspaces/kexec/request-state/replay-32/block-1/k1-20261101T223502Z",
+    "pass_value": true,
+    "negative": false
+  },
+  {
+    "name": "replay-32-block-2",
+    "raw": "/workspaces/kexec/request-state/replay-32/block-2/k1-20261101T223850Z",
+    "pass_value": true,
+    "negative": false
+  },
+  {
+    "name": "replay-32-block-3",
+    "raw": "/workspaces/kexec/request-state/replay-32/block-3/k1-20261101T225252Z",
+    "pass_value": true,
+    "negative": false
+  },
+  {
+    "name": "replay-8-block-1",
+    "raw": "/workspaces/kexec/request-state/replay-8/block-1/k1-20261101T222804Z",
+    "pass_value": true,
+    "negative": false
+  },
+  {
+    "name": "replay-8-block-2",
+    "raw": "/workspaces/kexec/request-state/replay-8/block-2/k1-20261101T224253Z",
+    "pass_value": true,
+    "negative": false
+  },
+  {
+    "name": "replay-8-block-3",
+    "raw": "/workspaces/kexec/request-state/replay-8/block-3/k1-20261101T224946Z",
+    "pass_value": true,
+    "negative": false
+  },
+  {
+    "name": "restore-32-block-1",
+    "raw": "/workspaces/kexec/request-state/restore-32/block-1/k1-20261101T223058Z",
+    "pass_value": true,
+    "negative": false
+  },
+  {
+    "name": "restore-32-block-2",
+    "raw": "/workspaces/kexec/request-state/restore-32/block-2/k1-20261101T224117Z",
+    "pass_value": true,
+    "negative": false
+  },
+  {
+    "name": "restore-32-block-3",
+    "raw": "/workspaces/kexec/request-state/restore-32/block-3/k1-20261101T224537Z",
+    "pass_value": true,
+    "negative": false
+  },
+  {
+    "name": "restore-8-block-1",
+    "raw": "/workspaces/kexec/request-state/restore-8/block-1/k1-20261101T222252Z",
+    "pass_value": true,
+    "negative": false
+  },
+  {
+    "name": "restore-8-block-2",
+    "raw": "/workspaces/kexec/request-state/restore-8/block-2/k1-20261101T224427Z",
+    "pass_value": true,
+    "negative": false
+  },
+  {
+    "name": "restore-8-block-3",
+    "raw": "/workspaces/kexec/request-state/restore-8/block-3/k1-20261101T225152Z",
+    "pass_value": true,
+    "negative": false
+  },
+  {
+    "name": "corrupt",
+    "raw": "/workspaces/kexec/request-state/corrupt/k1-20261101T225657Z",
+    "pass_value": false,
+    "negative": true
+  }
+]

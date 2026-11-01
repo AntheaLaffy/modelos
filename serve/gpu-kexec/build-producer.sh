@@ -26,9 +26,9 @@ else
 fi
 make -C "$nv" -j4 modules SYSSRC="$src" SYSOUT="$out" NV_KERNEL_MODULES='nvidia nvidia-uvm'
 mkdir -p "$base/payload-module"
-cp "$repo/serve/gpu-kexec/producer.c" "$base/payload-module/"
-cp "$base/linux-modelos/init/modelos_l1/payload.h" "$base/payload-module/"
-printf 'obj-m += producer.o\n' > "$base/payload-module/Makefile"
+cp "$repo/serve/gpu-kexec/producer.c" "$repo/serve/gpu-kexec/request-producer.c" "$base/payload-module/"
+cp "$base/linux-modelos/init/modelos_l1/payload.h" "$base/linux-modelos/init/modelos_l1/request.h" "$base/payload-module/"
+printf 'obj-m += producer.o request-producer.o\n' > "$base/payload-module/Makefile"
 make -C "$src" O="$out" modules_prepare
 cp "$out/vmlinux.symvers" "$out/Module.symvers"
 make -C "$src" O="$out" M="$base/payload-module" modules

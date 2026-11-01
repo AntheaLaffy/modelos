@@ -5,7 +5,7 @@ repo=$(cd "$(dirname "$0")/../.." && pwd)
 mode=${1:?stock or modelos}
 case "$mode" in
  stock) pin=2ff600d29ee478d0a8d46ef8a58afb5e038fe692; remote=https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git ;;
- modelos) pin=1761a80dcc7c9bbe21c6e4cb64bee241fb98ad95; remote=https://github.com/yunwei37/linux.git ;;
+ modelos) pin=effd7a9450f6b75a9addda1aa70779662c58aff7; remote=https://github.com/yunwei37/linux.git ;;
  *) exit 2 ;;
 esac
 src=/workspaces/kexec/linux-$mode

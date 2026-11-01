@@ -357,6 +357,54 @@ sentences with the committed K1 pass/K2 WPR2 negative; retain the distinction
 between retained data, rebuilt execution and unimplemented context adoption.
 Any startup-performance wording should use the corrected cache-state control.
 
+## Actual request-state continuation through K1
+
+The [completed request-state experiment](../../serve/gpu-kexec/experiments/request-state/results.md)
+now retains actual GPU-generated FP32 KV and a request cursor alongside
+weights/code. Linux stops the persistent kernel, snapshots a 58,782,728-byte
+pointer-free arena, closes its context and publishes a versioned record in a
+second 64 MiB KHO region. ModelOS validates it, initializes fresh RM, zeroes a
+new allocation at a different GPU VA, restores state and produces the exact
+next eight reference tokens. No old context/handle/queue is adopted.
+
+Twelve separate guests cover checkpoints after 8/32 outputs, restore/serial
+replay and three repetitions. All 96 successor token checks pass, GPU work
+drains and RM frees succeed. CPL 0, mm=none and kernel-only/no-initramfs remain.
+Two independently inspected KHO physical dumps validate state/history/cursor.
+A one-bit corruption control rejects before inference launch. All exits
+retain GPU vendor 0x10de.
+
+| Checkpoint | Restore full-pause median | Serial-replay full-pause median |
+| --- | ---: | ---: |
+| After 8 outputs | 6.024 s | 39.233 s |
+| After 32 outputs | 6.234 s | 65.969 s |
+
+Pause includes quiesce, snapshot, context release, publication, shutdown,
+kexec, new RM, validation/copy and the first new token. Immutable model and
+successor-image preparation occurred before the old request started, outside
+this boundary. Every restore sample misses the 5 s target. Gateway delivery
+is unmeasured. The serial control is a mechanism ablation on the correctness
+backend, not a tuned-Linux baseline. This is C2 state-continuity evidence,
+not an OS performance win.
+
+Exact tested Linux revision: effd7a9450f6b75a9addda1aa70779662c58aff7;
+forward-port: bdf93d6f4feb0aa7512c4172b57251832ac92fdc. Tree-preserving merge
+7753ce7de17420629a6cb431547a952400939236 preserves the measured revision in
+public branch history without changing the integrated tree. See
+[full source/artifact provenance](../../serve/gpu-kexec/experiments/request-state/results/artifacts.json)
+and the experiment report for ABI and source integration details. The builder
+pins this measured revision directly; older backport recipes above describe
+historical artifacts. NVIDIA source is unchanged this round.
+
+A separate public-source build/pack and fresh restore acceptance also pass
+(eight exact tokens; full pause 6.049 s), outside the timing matrix.
+
+Next export/import the optimized backend's active KV and cursor, then run a
+matched Linux checkpoint comparison at the same complete-pause boundary,
+including gateway delivery. Multiple requests, repeated generations,
+cancellation and exactly-once semantics remain open; this C prototype is not
+the planned Rust-owned core. K2 live-GSP/context adoption remains negative.
+
 ## 中文结论
 
 KHO 接收端已解除链接阻塞，不必恢复进程虚拟内存、rmap 或 LRU；CPU 配置的
@@ -365,8 +413,8 @@ cubin 交接均通过。K1 在先释放 CUDA context、再正常 shutdown 后，
 启动 GSP，直接通过 RM 运行 GPU cubin，首 token 59039 与 CPU 参考一致；目标仍为
 ring 0、mm=none、无 init、无 initramfs。K2 保留 context 并跳过 NVIDIA shutdown 后，
 数据交接成功，但新 RM 在“WPR2 已启动、缺少有效预初始化状态”处返回 0x40，尚未
-执行旧 handle 查询。最终同镜像计时为 cold 85.32 秒、kexec 后 30.43 秒，后者不包含
-预热 Linux 和准备权重时间；搬运阶段差异仍待归因，不能宣称性能收益。
+执行旧 handle 查询。早期未修正缓存配置的同镜像计时为 cold 85.32 秒、kexec 后 30.43 秒，后者不包含
+预热 Linux 和准备权重时间；其搬运差异已由下述缓存状态实验归因，不能宣称 OS 性能收益。
 真正接管需要 RM/GSP 队列、DMA、GPU VA 和对象生命周期的导入
 协议；目前推荐先采用 K1，不应把数字 handle 的保存当作 context 恢复。
 
@@ -374,4 +422,14 @@ ring 0、mm=none、无 init、无 initramfs。K2 保留 context 并跳过 NVIDIA
 通过，cold 复制中位数从 50.57 秒降至 64.7 毫秒，首 token 从 84.15 秒降至 32.98 秒；
 修复后的 K1 为 30.50 秒。压缩内核增加 12 KiB，未恢复进程 VM，guest 均退出且 GPU
 vendor 为 0x10de。此前的大幅 kexec 优势主要来自错误缓存配置，不能作为论文性能
-优势。后续应对照正确配置的 cold/Linux 路径，测试保留 KV 与请求游标的真正恢复。
+优势。这也是本轮进一步测试 KV 与请求游标恢复的起点。
+
+本轮进一步完成真实请求状态恢复：GPU 生成的 KV 与游标通过第二块 64 MiB KHO RAM
+交接，旧 context 正常释放，新 ModelOS 在不同 GPU VA 的清零 arena 中恢复。12 次
+正向实验的 96 个后续 token 全匹配，损坏状态在推理启动前被拒绝。完整暂停中位数
+为 6.024／6.234 秒，串行重算对照为 39.233／65.969 秒；所有恢复样本仍未达到 5 秒目标。
+这证明免重算前缀的恢复机制，不能作为优于优化 Linux 的性能结论。下一步应接入优化
+后端的 KV ABI，并在相同恢复与网关边界上比较 Linux；本轮没有实现 K2 context 接管。
+
+公开源码固定版本的重新构建、打包与独立恢复验证也已通过（后续 8 个 token 全匹配，
+完整暂停约 6.05 秒），不计入上述 12 次正式性能样本。

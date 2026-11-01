@@ -5,9 +5,7 @@ export PYTHONHASHSEED=0
 repo=$(cd "$(dirname "$0")/../.." && pwd)
 base=/workspaces/kexec
 src="$base/linux-modelos"; nv="$base/nvidia-modelos"; out="$base/build-gpu"
-linux_pin=1761a80dcc7c9bbe21c6e4cb64bee241fb98ad95
-diagnostics_pin=22ca1337e1cef84d4565df759d407dd4c268cdde
-linux_tree=9e372985ca0cc0d7eb8f66a69aaadfc9f89ec27f
+linux_pin=effd7a9450f6b75a9addda1aa70779662c58aff7
 nv_pin=3751c47901dccc668830e38f8970c06788a4e314
 checkout() {
  local dir=$1 remote=$2 pin=$3
@@ -16,21 +14,8 @@ checkout() {
   git -C "$dir" fetch --depth 1 "$remote" "$pin"
   git -C "$dir" checkout --detach FETCH_HEAD
  fi
- if [ "$dir" = "$src" ]; then
-  # Pin the measured old workload plus the public observation-only commit.
-  # New L1 concurrency/TCP changes on the shared branch are outside this ablation.
-  if [ "$(git -C "$dir" write-tree)" != "$linux_tree" ]; then
-   test "$(git -C "$dir" rev-parse HEAD)" = "$pin"
-   git -C "$dir" diff --quiet HEAD --
-   git -C "$dir" fetch --depth 2 "$remote" "$diagnostics_pin"
-   git -C "$dir" cherry-pick --no-commit "$diagnostics_pin"
-  fi
-  test "$(git -C "$dir" write-tree)" = "$linux_tree"
-  git -C "$dir" diff --quiet
- else
-  test "$(git -C "$dir" rev-parse HEAD)" = "$pin"
-  git -C "$dir" diff --quiet HEAD --
- fi
+ test "$(git -C "$dir" rev-parse HEAD)" = "$pin"
+ git -C "$dir" diff --quiet HEAD --
 }
 checkout "$src" https://github.com/yunwei37/linux.git "$linux_pin"
 checkout "$nv" https://github.com/yunwei37/open-gpu-kernel-modules.git "$nv_pin"
@@ -66,6 +51,11 @@ python3 "$inputs/serve/gpu-l1/trace.py" header "$inputs/serve/gpu-l1/resource-tr
 if [ -n "${KEXEC_CONFIG_FRAGMENT:-}" ]; then
  "$src/scripts/kconfig/merge_config.sh" -m -O "$out" "$out/.config" "$KEXEC_CONFIG_FRAGMENT"
 fi
+# The checkpoint is a pointer-free q_state from this exact offline compiler ABI.
+layout=$(sha256sum "$inputs/serve/qwen.h" | cut -c1-16)
+mkdir -p "$base/gpu-root"
+gcc -O2 -Wall -Wextra -DREQUEST_LAYOUT_TAG=0x${layout}ULL -I"$inputs/serve" -I"$src/init/modelos_l1" -I"$out/init/modelos_l1" "$repo/serve/gpu-kexec/request-reference.c" -ldl -o "$base/gpu-root/request-reference"
+"$base/gpu-root/request-reference" --layout > "$out/init/modelos_l1/l1-request-layout.h"
 make -C "$src" O="$out" LLVM=1 olddefconfig
 make -C "$src" O="$out" LLVM=1 -j4 prepare
 flags=$(sh "$nv/kernel-open/conftest.sh" clang x86_64 "$src" "$out" build_cflags)

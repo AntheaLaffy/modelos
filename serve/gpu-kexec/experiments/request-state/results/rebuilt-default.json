@@ -1,0 +1,168 @@
+{
+  "mode": "k1",
+  "before": {
+    "0000:02:00.0": {
+      "vendor": "0x10de",
+      "driver": "vfio-pci"
+    },
+    "0000:02:00.1": {
+      "vendor": "0x10de",
+      "driver": "vfio-pci"
+    },
+    "0000:00:0d.0": {
+      "vendor": "0x8086",
+      "driver": "vfio-pci"
+    },
+    "0000:00:0d.2": {
+      "vendor": "0x8086",
+      "driver": "vfio-pci"
+    }
+  },
+  "command": [
+    "qemu-system-x86_64",
+    "-machine",
+    "q35,accel=kvm",
+    "-cpu",
+    "host,host-phys-bits=on",
+    "-global",
+    "q35-pcihost.pci-hole64-size=128G",
+    "-m",
+    "16384",
+    "-smp",
+    "4",
+    "-nodefaults",
+    "-display",
+    "none",
+    "-serial",
+    "stdio",
+    "-no-reboot",
+    "-net",
+    "none",
+    "-monitor",
+    "none",
+    "-qmp",
+    "unix:/workspaces/kexec/request-state/rebuilt-default/acceptance/k1-20261101T230006Z/qmp.sock,server=on,wait=off",
+    "-drive",
+    "if=pflash,format=raw,unit=0,file=/usr/share/OVMF/OVMF_CODE_4M.fd,readonly=on",
+    "-drive",
+    "if=pflash,format=raw,unit=1,file=/workspaces/kexec/request-state/rebuilt-default/acceptance/k1-20261101T230006Z/vars.fd",
+    "-kernel",
+    "/workspaces/kexec/build-stock/arch/x86/boot/bzImage",
+    "-initrd",
+    "/workspaces/kexec/request-state/rebuilt-default/warm-init.cpio.gz",
+    "-drive",
+    "if=none,id=payload,format=raw,file=/workspaces/kexec/request-state/rebuilt-default/payload.ext4,readonly=on",
+    "-device",
+    "virtio-blk-pci,drive=payload",
+    "-append",
+    "console=ttyS0 earlyprintk=serial,ttyS0,115200 keep_bootcon printk.time=1 kho=on efi=noruntime panic=-1 nokaslr kho_scratch=256M reserve_mem=1280M:2M:modelos-image firmware_class.path=/payload reserve_mem=64M:2M:modelos-request kexec_request=restore:8",
+    "-device",
+    "vfio-pci,host=0000:02:00.0",
+    "-device",
+    "vfio-pci,host=0000:02:00.1",
+    "-device",
+    "vfio-pci,host=0000:00:0d.0",
+    "-device",
+    "vfio-pci,host=0000:00:0d.2"
+  ],
+  "image_sha256": "913485bd2387b1662122381aa9427e0b9398500f3ff84e7a8fee8ccc8ac94ed2",
+  "markers": {
+    "KEXEC_PAYLOAD_READY": 10.131209369006683,
+    "KEXEC_REQUEST_QUIESCE_BEGIN": 44.000486414006446,
+    "KEXEC_REQUEST_CHECKPOINT_READY": 44.100857783007086,
+    "KEXEC_REQUEST_PUBLISHED": 44.20125397101219,
+    "KEXEC_EXEC_BEGIN": 44.20125397101219,
+    "KEXEC_NVIDIA_SHUTDOWN": 44.20125397101219,
+    "MODELOS_NVIDIA: RM/PCI ready": 47.927519415010465,
+    "KEXEC_PAYLOAD_PASS": 48.83726286100864,
+    "KEXEC_REQUEST_VALIDATED": 48.939040092998766,
+    "L1_QWEN_WEIGHTS_READY": 49.04081063201011,
+    "L1_QWEN_PERSISTENT_SUBMIT": 49.04081063201011,
+    "KEXEC_FIRST_TOKEN": 50.04943636500684,
+    "KEXEC_REQUEST_PASS": 57.856102949008346,
+    "MODELOS_READY": 57.856102949008346
+  },
+  "target_image_sha256": "cb503361eb955cf95170cc2157deefbfa4be7bd4bfb81c021d89ec9f6fd5188e",
+  "request_dump": "/workspaces/kexec/request-state/rebuilt-default/checkpoint-8.bin",
+  "qemu_exit": 0,
+  "wall_seconds": 58.546461718011415,
+  "after": {
+    "0000:02:00.0": {
+      "vendor": "0x10de",
+      "driver": "vfio-pci"
+    },
+    "0000:02:00.1": {
+      "vendor": "0x10de",
+      "driver": "vfio-pci"
+    },
+    "0000:00:0d.0": {
+      "vendor": "0x8086",
+      "driver": "vfio-pci"
+    },
+    "0000:00:0d.2": {
+      "vendor": "0x8086",
+      "driver": "vfio-pci"
+    }
+  },
+  "needs_host_reboot": false,
+  "reference_token": 9756,
+  "actual_token": 9756,
+  "token_pass": true,
+  "payload_pass": true,
+  "adoption_status": null,
+  "adoption_pass": false,
+  "producer_flr_observed": false,
+  "pass": true,
+  "first_token_seconds": 5.848182393994648,
+  "rm_registration_seconds": 3.7262654439982725,
+  "weights_ready_seconds": 4.839556660997914,
+  "cubin_submit_seconds": 4.839556660997914,
+  "request_action": "restore",
+  "request_emitted": 8,
+  "request_observed": [
+    [
+      8,
+      9756,
+      9756
+    ],
+    [
+      9,
+      4280,
+      4280
+    ],
+    [
+      10,
+      1119,
+      1119
+    ],
+    [
+      11,
+      14473,
+      14473
+    ],
+    [
+      12,
+      6973,
+      6973
+    ],
+    [
+      13,
+      89492,
+      89492
+    ],
+    [
+      14,
+      13,
+      13
+    ],
+    [
+      15,
+      1096,
+      1096
+    ]
+  ],
+  "request_pass": true,
+  "request_rejected": false,
+  "request_pause_seconds": 6.048949951000395,
+  "timing": "host monotonic marker polling, 100ms resolution; cold from QEMU spawn, warm from pre-kexec marker"
+}

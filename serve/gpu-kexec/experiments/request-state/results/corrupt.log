@@ -1,0 +1,23 @@
+KEXEC_REQUEST_IMAGE_PRELOADED
+KEXEC_REQUEST_PRODUCER_TOKEN index=0 token=59039 expected=59039
+KEXEC_REQUEST_PRODUCER_TOKEN index=1 token=7586 expected=7586
+KEXEC_REQUEST_PRODUCER_TOKEN index=2 token=979 expected=979
+KEXEC_REQUEST_PRODUCER_TOKEN index=3 token=3015 expected=3015
+KEXEC_REQUEST_PRODUCER_TOKEN index=4 token=37652 expected=37652
+KEXEC_REQUEST_PRODUCER_TOKEN index=5 token=304 expected=304
+KEXEC_REQUEST_PRODUCER_TOKEN index=6 token=279 expected=279
+KEXEC_REQUEST_PRODUCER_TOKEN index=7 token=16566 expected=16566
+KEXEC_REQUEST_QUIESCE_BEGIN
+KEXEC_REQUEST_CHECKPOINT_READY emitted=8 position=33 next=16566 arena=58782728 old_gpu_va=0x7fb840000000 state_fnv=915e9166 snapshot_ns=58769260
+REQUEST_CUDA cuCtxDestroy_v2(ctx) status=0
+KEXEC_REQUEST_PRODUCER_PASS context_released=1
+[   40.550467] KEXEC_REQUEST_PUBLISHED phys=0x000000041bc00000 bytes=58786824 emitted=8 position=33 state_fnv=915e9166 corrupt=1
+[   40.550467] KEXEC_REQUEST_PUBLISHED phys=0x000000041bc00000 bytes=58786824 emitted=8 position=33 state_fnv=915e9166 corrupt=1
+KEXEC_EXEC_BEGIN
+[   40.556153] KEXEC_NVIDIA_SHUTDOWN keep=0
+[   40.556153] KEXEC_NVIDIA_SHUTDOWN keep=0
+[    3.016811] L1_RM_CONTEXT cpl=0 mm=none
+[    3.918984] KEXEC_PAYLOAD_PASS phys=0x000000041fc00000 weights=1192235008 cubin=94208 weights_fnv=4f3d5733 cubin_fnv=54dea11a mode=1 old_client=0 kho_boot=1
+[    3.966862] KEXEC_REQUEST_REJECT reason=state-fnv
+[    3.971297] modelos: MODELOS_PRIVILEGE cpl=0 cs=0x10 active_mm_init=1
+[    3.976113] modelos: MODELOS_READY workers=4 pid=1 pid1_mm=none uptime_ns=3974154782

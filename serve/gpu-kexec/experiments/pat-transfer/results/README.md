@@ -19,3 +19,10 @@ comparison with tuned Linux or evidence of resumed request/KV state.
 
 [default-acceptance/](default-acceptance/) records the separate public-recipe
 rebuild acceptance. It is not an additional performance repetition.
+
+During the subsequent request-state experiment, the shared PVC reached99%.
+The owner removed only its two completed PAT staging disk clones after their
+hashes had been recorded. Frozen target kernels, configs, all raw logs and
+common immutable model/cubin/base-disk inputs remain. `pat-transfer.sh run`
+reconstructs those staging disks; bit-identical filesystem images are not
+promised. No other lane's data was cleaned.
