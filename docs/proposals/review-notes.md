@@ -2,7 +2,7 @@
 
 Review of [the draft](design-draft.md), including the questions originally
 published in `c7d65a9`. Evidence snapshot:
-[`2ca7d00`](https://github.com/yunwei37/modelos/tree/2ca7d00492f79d9db5f61e4746745e404eb80c55),
+[`6405147`](https://github.com/yunwei37/modelos/tree/6405147e608f18d91e4472bc66abb5d0a8e7ff11),
 read on 2026-11-01 UTC. This review updates only proposal files. Claude owns
 adoption into `docs/design.md` and all edits to the operator's words ([Q37]).
 The governing [numbered quotations](../user-instruction.md) are requirements;
@@ -14,6 +14,13 @@ They delegate design judgment to Claude and settle the former operator-facing
 choices. Section 2 records those decisions rather than requesting answers.
 Canonical D5 still selects unmeasured policy targets; Section 4 proposes a
 source-backed replacement for Claude to review, without editing that decision.
+
+The same snapshot also records [Q41]: prioritize best performance with a
+significant advantage; isolation is not a current requirement; Codex researches
+and Claude decides. Canonical Section 0 accordingly assumes one trusted tenant
+and defers C3. All isolation settlement criteria below are **future evidence**,
+not current performance gates. Resource lifetime, initialized data and correct
+cancellation/DMA handling still matter for correct execution.
 
 **Observed** means read in a committed lane result, not rerun by this lane.
 **Target** means the exact future acceptance to reproduce or obtain.
@@ -51,8 +58,8 @@ measurement; implementation and claim acceptance still need the evidence below.
 | Ancillary prefill/backward/optimizer kernels alongside a mature megakernel? | L1 runs the full inference graph in one CTA, but its custom lowering is functional. No mature-backend training/target-platform qualification is published. | A pinned mature backend executes the actual inference and LoRA operators on the target, with code/resource manifests, numerical checks and explicit kernel boundaries. | **D1, decided by Claude under [Q40]:** several checked load-time kernels are allowed; no runtime JIT/libcuda, and the mature-backend requirement remains ([Q14], [Q21], [Q26]). Reversal: a mature whole-model inference/training backend with acceptable resource pressure. This does not adopt custom L1 as the final mature backend. |
 | May retained-data reconstruction be the first C2 delivery, with live context adoption separate? | Stock-to-stock KHO validates RAM. The trimmed receiver fails link; GPU K1/K2 are untested. L1 fresh-boot replay is not context survival. | A linking kernel-only receiver, retained model/metadata checks, then separate K1/K2 hardware outcomes and time to checked resumed work. K2 must account for DMA, GSP/channel state and stale-work exclusion. | **D2 under [Q40]:** retained data/reconstructed execution is the first delivery; live context adoption remains separate and full C2 is not complete from RAM alone ([Q32]–[Q35]). Reversal: working K2 with measured resume time. Continue both experiments. |
 | What later GB10 execution method is viable if passthrough is unsupported? | g485 passthrough and L1 SM120 work. The [platform evidence](../research/feasibility.md#gb10-passthrough-and-io) does not establish supported Spark passthrough. No GB10 ModelOS result is published. | Native arm64 kernel/driver bring-up, allocation/coherence behavior, checked execution, teardown and model comparison on the actual GB10 platform. Desktop success cannot supply it. | **D3 under [Q40]:** native-host ModelOS for GB10; g485 passthrough remains development first ([Q21], [Q22], [Q27]–[Q29]). Reversal: an accepted Spark passthrough method. This records the architecture and authorizes no host deployment or recovery action by this lane. |
-| Does production isolation admit only untrusted data with validated images, or hostile custom/native code? | CPU arenas/accounting and L1 sequential KV reuse are useful functional evidence. No accepted adversarial GPU cancellation/DMA suite or arbitrary-native-code verifier exists. | Enforce the adopted admitted-code contract; generated-code access checks, initialized-extent checks, generation/cancel/delayed-DMA/recovery fault tests and TCB review. Hostile native code would need additional mechanisms. | **D4 under [Q40]:** untrusted tenant data with validated Model Images; compiler/verifier, core/checked unsafe, driver and firmware are trusted ([Q9]–[Q11]). Reversal: native-code verification extended with its own evidence. Choosing this threat model does not itself demonstrate C3. |
-| Which SLO/recovery/overhead numbers become release criteria? | D5 adopts prior gain/recovery policy targets and leaves GPU latency provisional. No production tail SLO, C1 gain, GPU recovery pause or isolation-overhead measurement supports them. Fresh CPU rates differ from the older sample. | Comparable repeated same-backend measurements at declared offered load/timing boundaries, including interference, failure accounting, recovery and isolation. | **D5 under [Q40], constrained by [Q16], [Q19], [Q36]:** Claude selected policy targets, not measured results. Its recorded reversal is evidence that makes a target trivial or impossible. **Proposed revision:** use Section 4's lab-backed targets now and leave production figures unqualified until measured, as this task requires. Claude reviews and records that revision; the draft cannot amend canonical D5. |
+| Does production isolation admit only untrusted data with validated images, or hostile custom/native code? | No accepted adversarial GPU cancellation/DMA suite exists. [Q41] now removes isolation from current requirements. | No current C3 acceptance required. If resumed: generated-code access checks, initialized extents, generation/cancel/delayed-DMA/recovery tests and TCB review; hostile native code needs additional mechanisms. | **D4 relaxed by [Q41]:** current execution assumes one trusted tenant; the validated-image multi-tenant contract is deferred. Its earlier reversal condition was extended native-code verification with its own evidence. No current isolation claim follows from CPU accounting or L1 equality. |
+| Which SLO/recovery/overhead numbers become release criteria? | D5 adopts prior gain/recovery policy targets; canonical Section 0 adds a 1.3x primary-metric threshold. None is supported by a matched production measurement. Fresh CPU rates differ from the older sample. | Comparable repeated strongest-baseline and same-backend measurements at declared load/timing boundaries, with failure accounting and recovery. Isolation overhead is deferred under [Q41]. | **D5/Section 0 under [Q40], [Q41], constrained by [Q16], [Q19], [Q36]:** Claude selected policy thresholds, not measured results. **Proposed revision:** use Section 4's lab-backed targets and report measured advantage before adopting replacement performance figures. Claude reviews and records the revision; the draft cannot amend canonical decisions. |
 
 **Questions the operator must decide: none currently.** No earlier quote forces
 escalation after [Q40] delegates these choices. A future conflict with an
@@ -70,10 +77,10 @@ questions are not erased by a delegated decision or a narrower milestone.
 | Backend feasibility | L1 custom SM120 Qwen works. Mature general backend, GB10 and backward/optimizer execution are not qualified. | Target/backend/model/precision pins and real same-core serving plus training numerics. A negative port result is recorded as such; it does not convert an inference-only demo into the requested mature backend ([Q14], [Q21]). |
 | Replay completeness and compatibility | L1 workload-specific symbolic plan succeeds; generic candidate is incomplete. L2 lacks user launch-state coverage and runs with full RM. | Declare each supported workload/driver/firmware/device compatibility envelope; cross-boot fresh bindings, error paths and resource lifetime checks. For L2, first checked standalone replay, then matched linked-image accounting of retained RM versus replacement. Separate executable text/data/bss, full ELF, firmware and selected source inputs; do not call source instrumentation growth runtime removal ([Q26], [Q32]–[Q34]). |
 | Kexec safety | KHO RAM continuity passes; ModelOS receiver pulls removed debugfs/VFS and migration/rmap/LRU dependencies. No GPU adoption run. | Receiver-only integration that links and boots without restoring the forbidden service abstractions; retained-region integrity; then K1 shutdown/reset/reinitialize and K2 adoption results. Log literal stages/status and measure pause only after checked resumed execution ([Q24]–[Q26], [Q35]). |
-| Isolation and fault containment | Private CPU arenas and a single sequential GPU state arena do not test adversarial tenant separation. L1 completion/free success is not a cancel-race proof. | Threat model and compiler/TCB contract plus wrong-generation, failed-prefill, delayed completion/DMA, cancel/reuse and recovery tests. Unknown DMA must remain pinned/quarantined. Obtain measured overhead on identical workloads; finite zero-leak results do not prove arbitrary native-code isolation ([Q9]–[Q11]). |
+| Isolation and fault containment — deferred by [Q41] | Private CPU arenas and sequential GPU state do not establish adversarial tenant separation. The current contract is one trusted tenant. | Future C3: threat model/compiler contract plus wrong-generation, failed-prefill, delayed-DMA, cancel/reuse and recovery tests with paired overhead. No current isolation gate. Correct cancellation/DMA lifetime remains necessary for one tenant; completion/free success alone is not a cancel-race proof. |
 | Allocator forward progress | CPU accounting returns to zero at tested checkpoints. Trim documents possible indefinite waits for no-fail allocations without reclaim. | Exhaustion/fault-injection runs proving admission bounds, emergency/recovery progress and safe release/quarantine without unbounded allocation. Balanced arena counters alone do not prove every kernel allocation or GPU DMA lifetime is safe ([Q9], [Q12], [Q26]). |
 | Causal benefit | CPU and one-CTA GPU timings are functional observations. There is no matched optimized same-backend Linux/ModelOS experiment. | Freeze semantics, capacity, protocol/load and timing boundary; record uncertainty and total CPU/device/memory/energy costs at the same SLO. Report a Linux tie/win as a negative result for that condition. Do not promise a gain percentage beforehand ([Q8], [Q16]–[Q18], [Q22]). |
-| Production coverage | Fresh CPU functional acceptance passes but serving static deletion fails; GPU TCP/domain concurrency, training, failover and soak remain open. | Remove `do_mmap`, `handle_mm_fault`, `start_thread`, `user_mode_thread` from the selected serving ELF and pass the complete common audit plus functional rerun. Then actual GPU service-domain, training/checkpoint, overload, long-context and reliability evidence. Numerical equivalence alone cannot waive source deletion ([Q9], [Q25], [Q26], [Q36]). |
+| Production coverage | Fresh CPU functional acceptance passes but serving static deletion fails; GPU TCP/domain concurrency, training, failover and soak remain open. | Remove `do_mmap`, `handle_mm_fault`, `start_thread`, `user_mode_thread` and pass the complete common audit plus functional rerun. Then GPU serving, training/checkpoint, overload, long-context and reliability evidence. Preserve source deletion ([Q25], [Q26]); [Q41] defers isolation, not numerical or lifetime correctness. |
 | Platform/recovery coupling | g485 reference and L1 guests complete with healthy post-exit device checks. This is not a reset/recovery qualification for all failures or GB10. | Platform-specific initialization, failure detection, safe teardown and approved recovery evidence; preserve firmware/binding/device identity. K2 adoption and unsupported Spark passthrough remain distinct questions. Device recovery authority belongs to the operator/platform owner, not this documentation lane ([Q27]–[Q29]). |
 
 ### Quantifying L2's actual RM replacement
@@ -148,7 +155,8 @@ training recipe.
 No replacement values are invented. Production tail SLO, C1 resource benefit,
 C2 recovery pause, C3 overhead, long-duration reliability and LoRA error budgets
 remain **unmeasured**. Canonical D5's selected policy numbers are not lab facts;
-this proposal recommends leaving replacement production figures unset until
+neither is the 1.3x threshold selected in canonical Section 0 under [Q41].
+This proposal recommends leaving replacement production figures unset until
 qualified. Correctness/fixture counts above are actionable targets now;
 production promises require the evidence in Sections 2–3 and Claude's recorded
 decision under [Q40]. This does not relax architectural requirements.
@@ -163,9 +171,11 @@ decision under [Q40]. This does not relax architectural requirements.
   reports success. Fixes and reruns belong to their owning lanes, not this review.
 - Use only Section 4's source-backed targets/anchors; leave production SLO and
   recovery/performance promises unset rather than carrying the earlier figures.
-- Preserve D1–D4 and record any evidence-based D5 revision through Claude under
-  [Q40]. Ask no operator question or wait for an answer to the delegated choices.
-  Continue L2 replacement, K receiver integration, C3 tests and source deletion.
+- Preserve D1–D3, D4's relaxation and the performance priority under [Q41];
+  record any evidence-based numerical-policy revision through Claude under
+  [Q40]. Ask no operator question or wait for an answer to delegated choices.
+  Continue performance research, L2/K evidence and source deletion; C3 is
+  deferred and does not block performance.
   Neither this note nor a lane brief goes into the operator's quotation log
   ([Q37]).
 
@@ -196,3 +206,4 @@ decision under [Q40]. This does not relax architectural requirements.
 [Q36]: ../user-instruction.md
 [Q37]: ../user-instruction.md
 [Q40]: ../user-instruction.md
+[Q41]: ../user-instruction.md

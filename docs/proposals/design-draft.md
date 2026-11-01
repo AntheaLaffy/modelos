@@ -13,10 +13,30 @@ decision D5. [Review notes](review-notes.md) map every open question to evidence
 settlement criteria and Claude's recorded decisions under [Q40].
 
 Evidence snapshot: ModelOS main
-[`2ca7d00`](https://github.com/yunwei37/modelos/tree/2ca7d00492f79d9db5f61e4746745e404eb80c55),
+[`6405147`](https://github.com/yunwei37/modelos/tree/6405147e608f18d91e4472bc66abb5d0a8e7ff11),
 read on 2026-11-01. Implementation reports remain authoritative for their
 specific revisions, configurations and test boundaries. **Done** below means
 the named milestone has evidence, not that ModelOS is production-ready.
+
+## 0. Current priority: performance (quote 41)
+
+[Q41] makes best performance with a significant advantage the current goal
+and removes isolation from the current requirements. Claude makes the final
+technical decisions ([Q40], [Q41]). The current execution assumption is one
+trusted tenant, as recorded in the canonical design's performance-focus section.
+C3 and the future multi-tenant contract below are deferred, not current release
+gates. Cancellation, initialized-state validity, DMA lifetime and balanced
+resource ownership remain correctness/recovery requirements even for one tenant;
+they do not imply a current tenant-isolation claim.
+
+Evaluate against the strongest tuned serving engines and a mature megakernel
+backend on the same hardware/workload; use Linux with the same core and compiled
+kernels to attribute any OS contribution. Prioritize parallel execution,
+scheduling/batching and memory/transfer costs beyond the functional L1 result.
+The canonical design selects a 1.3x primary-metric policy threshold; this is
+unmeasured, not a lab result or a number supplied by [Q41]. Consistent with this
+proposal's lab-only numerical contract, report measured advantage and its timing
+breakdown before proposing a supported replacement threshold to Claude.
 
 ## 1. Summary
 
@@ -48,10 +68,11 @@ user tasks but fails the common static source-deletion audit: four user-mode
 symbols remain linked. Execution and complete source removal are separate
 acceptance conditions.
 
-Three claims remain to establish: **C1**, model-aware ownership improves
+Two active claims remain to establish: **C1**, model-aware ownership improves
 machine resource use at a fixed serving SLO; **C2**, model state has a lifetime
-independent of the execution component and kernel; **C3**, load-time checks and
-runtime ownership isolate request state in one privileged address space.
+independent of the execution component and kernel. **C3**, load-time checks and
+runtime ownership isolating request state in one privileged address space, is
+retained as a deferred design under [Q41].
 Faster GPU kernels, a small boot image, retained RAM and Rust code alone do
 not establish these claims. The [research survey](../research/README.md)
 provides the evidence and attribution limits behind this distinction.
@@ -79,7 +100,7 @@ reports functional passes and an overall serving-image static failure.
 | CPU functional-rate anchors | **Target:** measure/report the matched single-stream and four-stream rates using the existing protocol; investigate changes against reported 5.525 and 13.889 tokens/s anchors, retaining every fresh value. | [CPU report](../minimal-serve/README.md#kernel-specialization-and-evidence-s5). Fresh rerun rates differ; these are diagnostic anchors, not guaranteed floors or GPU SLOs. |
 | KHO byte continuity | **Target:** validate the existing 2097152-byte pattern and actual warm KHO boot before using retained state. | Stock-to-stock [RAM result](../../serve/gpu-kexec/results/ram-result.json) passes. ModelOS receiver does not link; no weights/KV/GPU continuity inferred. |
 | Reliability/accounting | **Target:** reproduce zero live arenas/descriptors/bytes and admitted equals released at the recorded quiescent CPU checkpoints: 110/110 after the additional requests and 115/115 at the final checkpoint. | [Fresh CPU results](../test-results/2026-10-31-0012-runtime/evidence/integration-results.json). GPU DMA accounting and long-duration qualification remain unmeasured. |
-| C1/C2/C3 production numbers | **Target:** obtain the same-backend, SLO-constrained resource comparison; actual recovery pause with resumed correctness; and adversarial isolation/overhead measurements. This proposal supplies no unsupported numeric gain, pause ceiling, isolation overhead or soak duration. | [Q9], [Q16], [Q36], [Q40]. Functional counts do not settle these claims. Canonical D5 contains unmeasured policy targets; this draft recommends their evidence-based revision by Claude. |
+| Active C1/C2 production numbers | **Target:** obtain the strongest-baseline and same-backend resource comparisons plus actual recovery pause with resumed correctness. This proposal supplies no unsupported numeric gain, pause ceiling or soak duration. C3 isolation/overhead qualification is deferred. | [Q9], [Q16], [Q36], [Q40], [Q41]. Functional counts do not settle these claims. Canonical D5 and Section 0 contain unmeasured policy thresholds; this draft recommends their evidence-based revision by Claude. |
 
 These functional profiles do not define the final supported workload
 envelope. Every advertised model, precision, context bound and concurrency
@@ -98,8 +119,8 @@ are reported rather than hidden by selecting only successful requests.
 - Accepting arbitrary tenant-supplied native CPU code or unchecked CUDA cubins
   is outside the first isolation contract. Tenants supply data and approved
   model/adapter inputs through checked interfaces; Section 10 states the
-  trust boundary. Canonical decision D4 adopts this first threat model under
-  [Q40]; it does not claim arbitrary native extensions are safe.
+  trust boundary. [Q41] and the canonical design defer D4's multi-tenant
+  contract; current performance work assumes one trusted tenant.
 - A CPU prototype, reference CUDA guest, replay smoke kernel or image-size
   reduction is not a substitute for production GPU inference and training
   ([Q9], [Q14], [Q25], [Q26]).
@@ -118,7 +139,7 @@ are reported rather than hidden by selecting only successful requests.
 | Ring 0 without process/VM service abstractions ([Q11], [Q15], [Q24], [Q26]) | No user processes, per-request address spaces, user VMA/fault/swap service, libc or libcuda in the ModelOS image. | Selected-source/ELF audit plus boot and real-service context checks. |
 | Continue source reduction; driver changes permitted ([Q25], [Q26]) | Delete user-facing paths at source/build boundaries; replace driver dependencies with model-owned interfaces where feasible. | Public-fork revision, resolved config, retained-caller inventory and regression evidence. |
 | Robust, production-capable execution ([Q9], [Q12]) | Bounded admission, cancellation/drain, backpressure, health reporting, explicit recovery and rollback semantics. | Overload, disconnect, allocation pressure, device fault, recovery and soak tests. |
-| Request-level isolation ([Q10], [Q11]) | Tenant-bound capabilities, immutable shared state, private mutable arenas, spatial and temporal checks. | Invariant review, adversarial inputs, fault injection and isolation-overhead measurement. |
+| Request-level isolation: deferred ([Q10], [Q11], superseded for current priority by [Q41]) | Retain the future multi-tenant design; current execution assumes one trusted tenant. Keep resource lifetime and cancellation correctness. | No current C3 release gate or isolation claim. Future resumption needs invariant/adversarial/overhead evidence. |
 | Mature load-time backend; no GPUOS dependency ([Q14], [Q21], [Q26]) | Separate compilation/recording from execution; pin supported architecture, code, resource manifest and driver/firmware compatibility. | Accepted target-model backend and kernel-only execution, not a compiler README alone. |
 | Required experiments and source publication ([Q27]–[Q30], [Q32]–[Q35]) | First GPU work uses the existing g485 KVM/VFIO environment; investigate L1, L2 and K; source changes live in public forks. | Platform record, lane reports, trace/manifest artifacts and public source pins. |
 
@@ -553,7 +574,15 @@ proposal uses sequence-based duplicate suppression and explicit failed/resumed
 states; it never silently presents a different model generation as a resumed
 Request. These are proposed reliability semantics motivated by [Q9], [Q12].
 
-## 10. C3 isolation: spatial and temporal ownership
+## 10. Deferred C3 design: spatial and temporal ownership
+
+**Deferred by [Q41].** This section preserves the future multi-tenant proposal
+and its evidence requirements. It does not impose isolation work on current
+performance milestones. The current one-trusted-tenant runtime still needs
+correct initialized extents, cancellation/drain and DMA/resource lifetimes;
+whether a particular check helps that correctness or costs performance must be
+reported explicitly. The remaining tenant-protection mechanisms apply when C3
+is resumed, rather than being assumed present in the accepted L1 image.
 
 ### 10.1 Threat and trust boundary
 
@@ -658,7 +687,7 @@ records ([Q36]); this proposal does not edit it or report unrun suites.
 | --- | --- | --- |
 | C1: model-native resource ownership | Higher SLO-constrained serving/background work efficiency from joint resource ownership. Compare tuned Linux plus the **same core, model code, numerical semantics, request protocol, capacity and admission envelope**; then compare current optimized vLLM/SGLang/TRT-LLM as service references. Measure P99 TTFT/ITL, goodput, training progress, CPU, memory and energy. | A megakernel-only improvement, lower application CPU with higher total CPU, or an unmatched batch/capacity result does not establish the OS claim. A matching/winning Linux control is a negative result for that condition. |
 | C2: persistent model-object lifetime | Validated instance/request/job data survive controlled reinitialization and planned kernel handoff; measure total pause and resumed correctness. Separate K1 data retention/reconstruction from K2 live-context adoption. Compare like timing boundaries with reload and compatible checkpoint/restore alternatives. | Retained bytes alone are partial; lost GPU context is reported. No fixed extra-KV percentage or “minutes to seconds” improvement is inferred from unrelated models/engines. |
-| C3: request isolation in one privileged address space | Load-time checking plus runtime ownership prevents cross-request/tenant spatial and temporal state access within the stated TCB. Compare faults/races with checks on/off; measure SLO-constrained overhead using identical kernels and workloads. | No observed leak in ordinary generation, Rust compilation, or a bounds-only check is insufficient. Unchecked operations and unresolved DMA lifetime paths block the isolation claim. |
+| C3: request isolation in one privileged address space — deferred by [Q41] | Future load-time checking plus runtime ownership prevents cross-request/tenant spatial and temporal state access within the stated TCB. Future evaluation compares faults/races and paired overhead using identical kernels/workloads. | No current C3 claim or performance gate. Ordinary token correctness, Rust compilation and bounds-only checks would still be insufficient if C3 resumes. |
 
 The initial workload matrix retains the existing design: Qwen3-0.6B,
 Llama-3.2-1B and Qwen3-8B on RTX 5090; Qwen3-30B-A3B on GB10; variable-length
@@ -704,9 +733,9 @@ specific unmet dependency, not abandonment of the goal.
 | Direct-RM hardware fixture | **In progress**: implementation, fixture parsing, no-GPU boot and public forks published; hardware acceptance pending. | [Trim handoff](../kernel-trim/README.md#runnable-direct-rm-test-and-serve-lane-handoff). The 1025-write ring-wrap test is expected, not observed; L1's separate 441-step result cannot pass it by substitution ([Q26], [Q30]). |
 | M3 prerequisite: stock-kernel KHO RAM continuity | **Done** for the RAM-only test. | [K results](../gpu-serve/kexec.md#results), [RAM JSON](../../serve/gpu-kexec/results/ram-result.json). Warm KHO boot and byte validation pass; no model/GPU is involved ([Q35]). |
 | M3: ModelOS K1/K2 and C2 | **Blocked** on receiver link dependencies, then state validation and device reinitialization/adoption. | [K report](../gpu-serve/kexec.md#required-trim-lane-integration-before-k1k2), [build result](../../serve/gpu-kexec/results/modelos-build-result.json). GPU K1/K2 are not run; a link failure is not a measured GSP attach failure ([Q35]). |
-| M3: C3 spatial/temporal protection | **Blocked** on checked GPU code and complete asynchronous ownership path. | [CPU domain scope](../minimal-serve/README.md#what-remains-for-the-gpu-path), [incident evidence](../research/motivation-numbers.md#cross-request-kv-exposure-primary-incident-and-advisories). CPU arena accounting is useful partial evidence ([Q10], [Q26]). |
+| M3: C3 spatial/temporal protection | **Deferred** by [Q41]; not a current performance milestone dependency. | [CPU domain scope](../minimal-serve/README.md#what-remains-for-the-gpu-path), [incident evidence](../research/motivation-numbers.md#cross-request-kv-exposure-primary-incident-and-advisories). Checked GPU code and asynchronous ownership evidence would be needed to resume the isolation claim. |
 | Unified CPU acceptance | **Run; overall FAIL** on serving-image static deletion, with functional checks passed. | [Published summary](../test-results/2026-10-31-summary.md), [test plan](../test-plan.md): clean kernel C/Rust profiles pass; serving numerics/runtime/accounting pass; common serving ELF audit fails. GPU was not run by the test lane ([Q36]). |
-| M4: real LoRA, mixed workloads, soak and failover | **Blocked** on GPU forward/backward, checkpoint and isolation acceptance. | Section 11 is a proposed first design; current [CPU report](../minimal-serve/README.md#what-remains-for-the-gpu-path) and [research gaps](../research/README.md#evidence-still-missing) contain no completed training/failover result. The four-Spark goal in the current design remains future work ([Q9]). |
+| M4: real LoRA, mixed workloads, soak and failover | **Blocked** on GPU forward/backward, checkpoint and correct resource/recovery paths; isolation is not a current prerequisite ([Q41]). | Section 11 is a proposed first design; current [CPU report](../minimal-serve/README.md#what-remains-for-the-gpu-path) and [research gaps](../research/README.md#evidence-still-missing) contain no completed training/failover result. The four-Spark goal remains future work ([Q9]). |
 
 As other lanes publish further L1/L2/K and test artifacts, Claude can update this table
 from their recorded results. No lane's working tree or GPU is required to
@@ -765,8 +794,8 @@ updates for Claude's review. Only Claude changes that design ([Q37]).
 | Does load-time megakernel execution allow ancillary kernels? | [Q14], [Q21], [Q26]; no qualified whole-model inference/training backend yet. | D1 permits a checked load-time kernel set with separate stages; mature-backend qualification remains required. Reverse through Claude's recorded process if a qualified whole-model backend becomes available ([Q40]). |
 | Is retained data plus reconstructed execution the first C2 delivery? | [Q32]–[Q35]; no NVIDIA context-survival result. | D2 selects K1 retained data/reconstruction first and K2 context adoption separately. Full C2 is not complete from RAM retention alone. A working K2 with measured resume time is the recorded reversal condition. |
 | How does the later GB10 phase execute? | [Q21], [Q22], [Q27]–[Q29]; Spark passthrough is unsupported by the cited vendor evidence. | D3 selects native-host ModelOS for GB10, with a separate arm64/memory qualification; g485 passthrough remains the development path. An accepted Spark passthrough method could reverse that choice. This document authorizes no host change. |
-| What is the initial isolation threat model? | [Q9]–[Q11]; arbitrary native GPU code lacks demonstrated containment. | D4 selects untrusted tenant data with validated Model Images and the explicit compiler/core/driver/firmware TCB. Extending native-code verification requires its own evidence; the existing C3 tests remain unrun. |
-| Which numerical targets become release criteria? | [Q16], [Q19], [Q36]; [Q40] delegates the decision, but does not supply measured thresholds. | D5 retained the earlier gain/recovery policy targets and provisional GPU latency values. This proposal recommends replacing those unsupported figures with Section 2's lab-backed targets, pending actual production measurements. Claude records any adopted revision; the draft does not silently change D5. |
+| What is the initial isolation threat model? | [Q9]–[Q11]; [Q41] removes isolation from current requirements. | The canonical Section 0 relaxes D4 to one trusted tenant; multi-tenant protection is deferred. D4's future validated-image contract and the unrun C3 evidence remain documented, not current gates. |
+| Which numerical targets become release criteria? | [Q16], [Q19], [Q36]; [Q40], [Q41] delegate the performance decision, without measured thresholds. | D5 retained earlier gain/recovery policy targets; canonical Section 0 adds 1.3x. This proposal recommends Section 2's lab-backed targets and measured performance evidence before replacement production figures. Claude records any adopted revision; the draft does not silently change canonical choices. |
 
 The [question-by-question review](review-notes.md#2-the-five-previously-operator-facing-questions)
 records the adopted decisions, reversal evidence and remaining engineering
@@ -808,3 +837,4 @@ proposals and externally verified facts are labeled separately above.
 [Q36]: ../user-instruction.md
 [Q37]: ../user-instruction.md
 [Q40]: ../user-instruction.md
+[Q41]: ../user-instruction.md
