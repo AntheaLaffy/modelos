@@ -1,0 +1,4 @@
+[   53.698930] L1_QWEN_WEIGHTS_READY bytes=1192235008 GPU=0x10000000
+[   79.593750] KEXEC_FIRST_TOKEN token=59039 expected=59039 cpl=0 mm=none
+[   79.597993] KEXEC_QWEN_PASS matched=1 cpl=0 mm=none
+[   79.625402] modelos: MODELOS_READY workers=4 pid=1 pid1_mm=none uptime_ns=79627561733

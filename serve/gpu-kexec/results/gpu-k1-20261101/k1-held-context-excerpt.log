@@ -1,0 +1,11 @@
+KEXEC_REFERENCE_CONTEXT_HELD
+[   17.840007] KEXEC_PAYLOAD_READY phys=0x000000041fc00000 bytes=0x0000000050000000 weights_fnv=4f3d5733 cubin_fnv=54dea11a old_root=c1d0000e mode=1
+[   17.840007] KEXEC_PAYLOAD_READY phys=0x000000041fc00000 bytes=0x0000000050000000 weights_fnv=4f3d5733 cubin_fnv=54dea11a old_root=c1d0000e mode=1
+KEXEC_EXEC_BEGIN
+[   19.314404] KEXEC_NVIDIA_SHUTDOWN keep=0
+[   19.314404] KEXEC_NVIDIA_SHUTDOWN keep=0
+KHO: found kexec handover data. Will skip init for some devices
+[    2.001419] NVRM: GPU0 _kgspBootGspRm: unexpected WPR2 already up, cannot proceed with booting GSP
+[    2.004011] NVRM: GPU 0000:00:02.0: RmInitAdapter failed! (0x62:0x40:2130)
+[    2.010406] L1_RM_PROBE_FAIL status=0x00000026 held=0
+[    2.024624] modelos: MODELOS_READY workers=4 pid=1 pid1_mm=none uptime_ns=2022963479

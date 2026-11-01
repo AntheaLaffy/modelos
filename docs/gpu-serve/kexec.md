@@ -212,3 +212,54 @@ the trim-owned draft; its complete applied diff remains at
 `/workspaces/kexec/receiver-complete.patch` until canonical fork publication.
 The prior build-failure table above is historical and is superseded for RAM
 receiver linkage. GPU K1/K2 and first-token measurements remain pending.
+
+## 2026-11-01: K1 GPU bring-up and checked first token
+
+The [cold result](../../serve/gpu-kexec/results/gpu-k1-20261101/cold-result.json)
+and [normal-shutdown K1 result](../../serve/gpu-kexec/results/gpu-k1-20261101/k1-result.json)
+passed. Both sides use Linux 6.18.57; producer NVIDIA/UVM are compiled from
+615.78.08 source. Guests have 16 GiB and four vCPUs and run under the global
+GPU lock, released between experiments. All host functions remain vfio-pci;
+GPU vendor after each exit is 0x10de. No host reset or binding change occurs.
+
+The producer runs and checks smoke.cubin, releases the CUDA context normally,
+then requests weights/cubin from its read-only artifact disk. A guest module
+copies 1,192,235,008 weight bytes and the 94,208-byte qwen.cubin into the named
+1280-MiB KHO reservation. The manifest contains offsets/lengths, both FNV32
+checksums, producer TSC, mode and diagnostic RM identifiers. The successor
+finds the region by its KHO name, checks all payload bytes and extracts
+`.text.qwen_persistent` from the handed-over ELF cubin. Firmware and resource/
+constant-buffer metadata are built into the kernel. There is no filesystem,
+init, initramfs, libcuda or CPU decoder in the successor. One persistent GPU
+launch processes the first prompt and returns the checked first token.
+
+| Functional observation | Cold guest | K1 normal context release + shutdown |
+| --- | ---: | ---: |
+| Checked first token | 59039 | 59039 |
+| Host-observed first-token seconds | 82.893 | 30.548 |
+| Target weights-ready kernel timestamp | 53.699 s | 4.005 s |
+| Target first-token kernel timestamp | 79.594 s | 29.795 s |
+
+Cold timing begins at QEMU spawn; K1 timing begins at the producer's
+`KEXEC_EXEC_BEGIN`, excluding warm-Linux boot/model preparation. Polling
+resolution is 100 ms. These are single functional measurements with different
+prior hardware state, not controlled performance claims. Most of the observed
+delta precedes decoding: weights-ready to token is approximately 25.9 s in
+both. Transfer/cache/clock state has not been isolated. The cold run predates
+an extra early payload-check call in the target, so image hashes differ.
+The [artifact manifest](../../serve/gpu-kexec/results/gpu-k1-20261101/artifact.json)
+keeps this limitation explicit and retains the accepted K1 image on the PVC.
+
+A separate K1 attempt kept the CUDA context open until normal device shutdown.
+That [attempt failed](../../serve/gpu-kexec/results/gpu-k1-20261101/k1-held-context-result.json):
+`_kgspBootGspRm: unexpected WPR2 already up`, RmInitAdapter
+`(0x62:0x40:2130)`, then the direct RM probe status `0x26`. Releasing the
+context before normal shutdown was necessary for the passing K1 recipe.
+The producer's NVIDIA FLR wrapper was instrumented and was not called in the
+passing K1 run; the scripts request no PCI reset. This does not constitute a
+hardware trace of every reset signal or firmware-internal reset.
+
+The receiver-only KHO change is now canonical in public Linux commit
+ce804470d1510fce093fb1b49f03b99adaa0f26c. The private GPU measurement hooks
+are being isolated behind a test-only option so the default five-prompt L1
+workload remains unchanged. K2's independent skip-teardown experiment is next.

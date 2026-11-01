@@ -1,0 +1,7 @@
+{
+  "warm_target_sha256": "47ab2559127dd581057b4e73fb9e60563efb72fa1caecd17a6d08744f2416f37",
+  "warm_target_path": "/workspaces/kexec/accepted-k1-bzImage",
+  "weights_sha256": "15f274d4434191168c6f15fa249181aec8691cec378ae066e9e8843a9b171efb",
+  "cubin_sha256": "bcab0f48252e3bf3750ce6b078da8cf7c741622f078490265d56d9e772e3fef4",
+  "cold_and_warm_image_note": "Cold preceded the extra early payload-verification call; the warm decoder/cubin are the same, but target image hashes differ. Timings are functional observations, not a controlled speedup claim."
+}

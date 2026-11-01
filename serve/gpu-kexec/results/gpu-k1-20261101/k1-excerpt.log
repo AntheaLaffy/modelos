@@ -1,0 +1,11 @@
+[   17.285200] KEXEC_PAYLOAD_READY phys=0x000000041fc00000 bytes=0x0000000050000000 weights_fnv=4f3d5733 cubin_fnv=54dea11a old_root=c1d0000e mode=1
+[   17.285200] KEXEC_PAYLOAD_READY phys=0x000000041fc00000 bytes=0x0000000050000000 weights_fnv=4f3d5733 cubin_fnv=54dea11a old_root=c1d0000e mode=1
+KEXEC_EXEC_BEGIN
+[   18.257883] KEXEC_NVIDIA_SHUTDOWN keep=0
+[   18.257883] KEXEC_NVIDIA_SHUTDOWN keep=0
+KHO: found kexec handover data. Will skip init for some devices
+[    3.907649] KEXEC_PAYLOAD_PASS phys=0x000000041fc00000 weights=1192235008 cubin=94208 weights_fnv=4f3d5733 cubin_fnv=54dea11a mode=1 old_client=c1d0000e
+[    4.004830] L1_QWEN_WEIGHTS_READY bytes=1192235008 GPU=0x10000000
+[   29.794562] KEXEC_FIRST_TOKEN token=59039 expected=59039 cpl=0 mm=none
+[   29.798546] KEXEC_QWEN_PASS matched=1 cpl=0 mm=none
+[   29.816387] modelos: MODELOS_READY workers=4 pid=1 pid1_mm=none uptime_ns=29814374810
