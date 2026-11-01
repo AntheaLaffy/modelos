@@ -23,8 +23,9 @@ over existing systems; isolation is deferred under the
 A matched performance advantage has not yet been demonstrated.
 A captured CUDA Graph kernel-node subset now runs under ModelOS. Fixed-position
 finite/graph/persistent/graph-aware-persistent controls are measured; the two
-resident variants tie at the reported resolution. End-to-end comparisons and
-optimized standard-kernel qualification remain open ([launch measurements](docs/gpu-serve/l1.md#matched-launch-measurements-quote-45-step-2)).
+resident variants tie at the reported resolution. Small tensor-core, tiled
+attention, paged-KV and overlapping-stream fixtures also pass. Optimized
+whole-model and end-to-end comparisons remain open ([launch measurements](docs/gpu-serve/l1.md#matched-launch-measurements-quote-45-step-2), [ordinary kernels](docs/gpu-serve/l1.md#ordinary-performance-kernels-quote-45-step-3)).
 
 ## Current status
 
@@ -34,17 +35,18 @@ records describe completed runs; they do not imply a service is currently up.
 | Track | Recorded result and boundary | Evidence |
 | --- | --- | --- |
 | Kernel trimming | The latest trim checkpoint boots 623,616-byte C/Rust kernel-only images and a 988,160-byte CPU TCP image. Network user frontends and the unused syscall unit are excluded; kernel tasks, TCP and hardware mappings retain actual consumers. GPU acceptance is separate. | [Measured checkpoint](docs/kernel-trim/README.md#current-checkpoint-tcp-integration-and-unused-syscall-unit-removal), [sizes and hashes](docs/kernel-trim/net/final-summary.json), [consumer classification](docs/kernel-trim/network.md) |
-| CPU serving | The latest trim-owned TCP run checks 320/320 tokens, concurrency/cancellation and 115/115 request releases at 988,160 image bytes. Independent full-suite CPU acceptance also passes at its own earlier pins. The former four-symbol static failure is resolved; earlier failures remain historical. | [Trim TCP result](docs/kernel-trim/net/final-serving-result.json), [Previous complete suite](docs/test-results/2026-11-01-204646Z-1420134/summary.md), [source equivalence](docs/kernel-trim/net/source-equivalence.json) |
+| CPU serving | The latest trim-owned TCP run checks 320/320 tokens, concurrency/cancellation and 115/115 request releases at 988,160 image bytes. The latest independent full-suite CPU retry also passes at its own recorded pins. The former four-symbol static failure is resolved; earlier failures remain historical. | [Trim TCP result](docs/kernel-trim/net/final-serving-result.json), [Latest complete suite](docs/test-results/2026-11-01-221341Z-1754356/summary.md), [source equivalence](docs/kernel-trim/net/source-equivalence.json) |
 | GPU reference | An ordinary Linux guest with the full NVIDIA stack passes a checked RTX 5090 cubin computation. This validates the reference environment, not ModelOS GPU inference. | [Report](docs/gpu-serve/README.md), [result](docs/gpu-serve/reference-result.json), [console](docs/gpu-serve/reference-boot.log) |
 | L1 GPU replay and TCP | Kernel-only GPU TCP serving passes five 64-token comparisons, four concurrent streams plus cancellation, 115/115 request releases and checked drain/RM free. Earlier symbolic resource replay also passes two guest layouts. These are bounded functional tests, not a general CUDA ABI or performance qualification. | [GPU TCP acceptance](docs/gpu-serve/l1.md#tcp-acceptance-and-remaining-work), [independent check](docs/gpu-serve/l1-tcp-checked.json), [replay matrix](docs/gpu-serve/l1-replay-matrix.json) |
-| CUDA Graph subset | Captured three-node graphs execute in a kernel-only guest: the arithmetic smoke checks 96 words and Qwen checks 320/320 tokens over 441 graph launches. This does not establish a generic CUDA Graph ABI, device-side graph launch or an optimized launch winner. | [Native graph report](docs/gpu-serve/l1.md#captured-cuda-graph-kernel-only-execution-passed), [independent graph check](docs/gpu-serve/l1-launch-graph-checked.json) |
+| CUDA Graph subset | Captured three-node graphs execute in a kernel-only guest: the arithmetic smoke checks 96 words and Qwen checks 320/320 tokens over 441 graph launches. This does not establish a generic CUDA Graph ABI, device-side graph launch or an optimized launch winner. Exact accepted image/ELF/config retention remains an open audit finding. | [Artifact-retention audit](docs/audit/2026-11-01-graph-pat.md#findings-and-exact-handoffs), [Native graph report](docs/gpu-serve/l1.md#captured-cuda-graph-kernel-only-execution-passed), [independent graph check](docs/gpu-serve/l1-launch-graph-checked.json) |
 | Native launch controls | 120 checked fixed-position Qwen decode samples compare four native launch mechanisms. Graph-aware persistent and persistent tie; code generation, unlocked clocks and timing-clock skew limit attribution. Device-side CUDA Graph passes on stock Linux but is rejected by the native loader before submission. | [Measured controls and boundaries](docs/gpu-serve/l1.md#matched-launch-measurements-quote-45-step-2), [native device-graph status](docs/gpu-serve/l1-device-graph-status.json) |
+| Ordinary GPU kernel fixtures | Native WMMA BF16 GEMM, tiled online-softmax attention, paged-KV addressing and two asynchronously overlapping streams pass independent output checks. These are small mechanism fixtures; the initial five-node captured chain timed out, and optimized whole-model throughput remains unqualified. | [Fixture report and boundaries](docs/gpu-serve/l1.md#ordinary-performance-kernels-quote-45-step-3), [native result](docs/gpu-serve/l1-optim-result.json) |
 | L2 GSP/MMIO replay | A hybrid direct-GSP compute allocation/cubin path passes while retaining RM bootstrap and CPU context preparation. Capture/diagnostic removal evidence is published; independent RM-free bootstrap remains unqualified. | [Hybrid replayer](docs/gpu-serve/l2.md#controlled-context-test-and-passing-split-replayer), [retained objects and sizes](docs/gpu-serve/l2.md#object-census-and-size-with-identical-instrumentation) |
 | Kexec/KHO | K1 carries weights/cubin and checks token 59039; K2 fails before old-context adoption. A 12-guest cache-state experiment attributes and fixes the earlier cold-copy disparity. Corrected controls do not establish an OS/recovery advantage; request KV/cursor continuity remains open. | [Corrected cache controls](docs/gpu-serve/kexec.md#cache-state-attribution-and-corrected-gpu-default), [K2 boundary](docs/gpu-serve/kexec.md#k2-live-gsp-and-context-precise-failure) |
-| CPU test acceptance | Latest attempt `2026-11-01-215247Z-1647057`: infrastructure **FAIL** from shared-PVC ENOSPC before integration guest startup; unit/kernel passed. No product regression or integration PASS is inferred. Previous complete run `2026-11-01-204646Z-1420134` passed all suites at its recorded pins. | [Latest attempt](docs/test-results/2026-11-01-215247Z-1647057/summary.md), [previous full PASS](docs/test-results/2026-11-01-204646Z-1420134/summary.md) |
+| CPU test acceptance | Full retry `2026-11-01-221341Z-1754356`: **PASS** for unit, canonical eleven-patch C/Rust build/static/KVM and serving static/runtime checks. Test-series CPU images are 644,096 bytes; its serving image is 1,061,888 bytes. Earlier ENOSPC and static failures remain historical. | [Latest CPU acceptance](docs/test-results/2026-11-01-summary.md), [immutable run](docs/test-results/2026-11-01-221341Z-1754356/summary.md), [source boundary](docs/test-results/2026-11-01-221341Z-1754356/post-run-source-comparison.json) |
 | Performance controls | Tuned ordinary-Linux serving baselines and diagnostic profiles are measured. The custom Linux SM120 megakernel fails independent token checks and is excluded from eligible wins. Matched ModelOS/parallel-backend and SLO-controlled advantages are not established. | [Baseline report](docs/perf/baselines.md), [measured breakdown](docs/perf/breakdown.md), [graph controls](docs/perf/graph-controls.md) |
-| Engineering audit | Independent CPU reproduction and open conformance/reproducibility findings are recorded. Historical findings retain their snapshot; the audit confirms the legacy-anchor and digest findings closed; other owner findings remain open. | [Audit entrypoint](docs/audit/README.md), [repo repair scope](docs/repo-layout.md#navigation-and-artifact-audit) |
-| Research | The literature audit is retained. Mature optimized SM120 megakernel qualification, same-backend OS attribution, a demonstrated ModelOS performance advantage and production training remain open; isolation is deferred. | [Research snapshot](docs/research/README.md), [current measurements](docs/perf/README.md) |
+| Engineering audit | Independent CPU reproduction and open conformance/reproducibility findings are recorded. Historical findings retain their snapshot; Graph/launch/PAT results are independently checked, and legacy-anchor/digest findings are closed. Accepted Graph binary retention and other owner findings remain open. | [Audit entrypoint](docs/audit/README.md), [repo repair scope](docs/repo-layout.md#navigation-and-artifact-audit) |
+| Research | The literature audit is retained. Mature optimized SM120 whole-model backend qualification, same-backend OS attribution, a demonstrated ModelOS performance advantage and production training remain open; isolation is deferred. | [Research snapshot](docs/research/README.md), [current measurements](docs/perf/README.md) |
 
 The original [design proposal](docs/proposals/design-draft.md) is retained as
 provenance for the coordinator-adopted [design](docs/design.md). Its original
@@ -60,7 +62,7 @@ reports above for current acceptance.
 | GPU bring-up replay and TCP Qwen3: 320/320 tokens, concurrency/cancel and checked request release | [Independent GPU TCP check](docs/gpu-serve/l1-tcp-checked.json) |
 | Captured three-node CUDA Graph replay under ModelOS: 320/320 Qwen tokens | [Independent graph check](docs/gpu-serve/l1-launch-graph-checked.json) |
 | g485 GPU/audio/Thunderbolt passthrough setup exercised by a checked stock guest | [Assignment and reference manifest](docs/gpu-serve/reference-result.json) |
-| CPU tests: latest attempt stops at infrastructure ENOSPC; previous complete suite passed | [Test results and preceding acceptance](docs/test-results/2026-11-01-summary.md) |
+| Complete CPU unit/kernel/integration retry passes, including source-deletion static audit | [CPU retry acceptance](docs/test-results/2026-11-01-221341Z-1754356/summary.md) |
 
 ## Repository layout
 
@@ -155,10 +157,10 @@ This is not an OpenAI-compatible API or a deployed public service. The
 prerequisites. Run `tests/run.sh all`, or select `unit`, `kernel` or
 `integration`. Integration regenerates its reference dependency and checks
 the actual image's common static audit as well as runtime behavior. The
-[last complete CPU run](docs/test-results/2026-11-01-204646Z-1420134/summary.md) passes.
-The [newer infrastructure failure](docs/test-results/2026-11-01-215247Z-1647057/summary.md)
-stopped before integration guest startup; no acceptance is inferred from that
-attempt. Pre-rebase failures also remain historical. These documentation
+[latest complete CPU retry](docs/test-results/2026-11-01-221341Z-1754356/summary.md) passes.
+The [preceding infrastructure failure](docs/test-results/2026-11-01-215247Z-1647057/summary.md)
+stopped before integration guest startup and remains a separate failed attempt.
+Pre-rebase static failures also remain historical. These documentation
 changes do not constitute a new CPU/GPU test run.
 
 For GPU work, start with the

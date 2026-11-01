@@ -97,21 +97,21 @@ and future moves. Proposed paths are not completed results.
 
 - [isolation: NOT RUN](test-results/2026-11-01-isolation.md) — Protocol only; no measured result or claim acceptance.
 
-- [Owning-lane handoff — 2026-11-01](test-results/2026-11-01-lane-handoff.md) — Literal product/harness failures and owner diagnostics.
+- [Owning-lane handoff — 2026-11-01](test-results/2026-11-01-lane-handoff.md) — Current CPU retry acceptance and owner boundaries, with earlier failures retained by run.
 
 - [performance: NOT RUN](test-results/2026-11-01-performance.md) — Protocol only; no measured result or claim acceptance.
 
 - [ModelOS L1 RM resource trace, version 1](../serve/gpu-l1/trace-format.md) — Versioned symbolic RM replay contract, inputs, relocation rules and validation boundaries.
 
-- [CPU evidence: 2026-11-01-184337Z-773664](test-results/2026-11-01-184337Z-773664/evidence/README.md) — Latest completed CPU rerun artifact sizes, SHA256 and content commits; static FAIL remains explicit.
+- [CPU evidence: 2026-11-01-184337Z-773664](test-results/2026-11-01-184337Z-773664/evidence/README.md) — Historical 184337Z rerun sizes, SHA256 and content commits; its static FAIL remains explicit.
 
-- [Owning-lane handoff](test-results/2026-11-01-184337Z-773664/owner-handoff.md) — Latest run static failure and literal owning-lane diagnostics.
+- [Owning-lane handoff](test-results/2026-11-01-184337Z-773664/owner-handoff.md) — Historical 184337Z static failure and literal owning-lane diagnostics.
 
 - [CPU test run 2026-11-01-184337Z-773664](test-results/2026-11-01-184337Z-773664/summary.md) — Completed CPU run report, pinned source and literal suite verdicts.
 
 - [CPU test run 2026-11-01-184337Z-773664](test-results/2026-11-01-all.md) — Completed CPU run report, pinned source and literal suite verdicts.
 
-- [CPU test summary — 2026-11-01](test-results/2026-11-01-summary.md) — Consolidated latest CPU unit/kernel/runtime PASS, overall static FAIL and unqualified GPU/performance claims.
+- [CPU test summary — 2026-11-01](test-results/2026-11-01-summary.md) — Latest complete CPU retry PASS, retained ENOSPC/static failures and separately scoped GPU/performance evidence.
 
 - [Design conformance audit — 2026-11-01](audit/2026-11-01-design-conformance.md) — Engineering audit snapshot, evidence and owner findings; historical failure states remain explicit.
 
@@ -300,6 +300,18 @@ and future moves. Proposed paths are not completed results.
 - [Storage and harness handoff](test-results/2026-11-01-215247Z-1647057/owner-handoff.md) — Test/infrastructure ownership and recovered failure-receipt boundary.
 
 - [Recovered failure evidence](test-results/2026-11-01-215247Z-1647057/evidence-index.md) — Immutable sizes, SHA256 and provenance for partial output and recovered records.
+
+- [CUDA Graph and cache-state audit — 2026-11-01](audit/2026-11-01-graph-pat.md) — Independent Graph/PAT/launch review, owner closures and open accepted-artifact retention finding.
+
+- [isolation: NOT RUN](test-results/2026-11-01-215655Z-isolation/summary.md) — Published run or protocol; preserve its exact source and literal verdict.
+
+- [performance: NOT RUN](test-results/2026-11-01-215655Z-performance/summary.md) — Published run or protocol; preserve its exact source and literal verdict.
+
+- [Owning-lane handoff](test-results/2026-11-01-221341Z-1754356/owner-handoff.md) — Published run or protocol; preserve its exact source and literal verdict.
+
+- [CPU test run 2026-11-01-221341Z-1754356](test-results/2026-11-01-221341Z-1754356/summary.md) — Published run or protocol; preserve its exact source and literal verdict.
+
+- [Complete CPU retry evidence](test-results/2026-11-01-221341Z-1754356/evidence-index.md) — Immutable artifact bytes, SHA256 and content/source provenance for the complete CPU retry.
 
 Only Claude edits the governing operator record and design. Documents in
 `docs/proposals/` are proposals; lane reports and manifests establish observed
