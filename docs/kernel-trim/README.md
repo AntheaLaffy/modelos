@@ -24,6 +24,19 @@ image: `fcd51982074173f3ae9150d771178a12329c28bd4e92c066b9bbbd824ffeb894`. Its b
 trim checkpoint below; compressed image size unchanged). The public `modelos_nvidia_defconfig` resolves
 identically to the measured ModelOS GPU profile.
 
+**Hardware follow-up (2026-11-01):** the serve lane's [L1 report](../gpu-serve/l1.md)
+records 320/320 Qwen3-0.6B tokens matching the reference in a real RTX 5090
+kernel-only guest. Its builder pins NVIDIA `3751c47901dccc668830e38f8970c06788a4e314`
+and Linux `f929f7155e173f59f50f889d69af499f7f4f8683`. That validates the shared
+direct RM bridge and the L1 consumer. It does **not** execute the separate
+`modelos.nv_test=1` store-test implementation introduced in `9fddf51d` and pinned
+here at `194190ef`. No `MODELOS_NVTEST PASS launches=1025` hardware log is
+present in the L1 evidence. The serve lane should run the exact bounded runner
+below in its GPU Workspace and return the full serial log/manifest; this trim
+lane has not accessed that Workspace or GPU. Until that evidence arrives,
+this particular entry's hardware result remains **pending**, not inferred
+from the L1 workload success.
+
 **Hardware acceptance is pending.** What passed here: offline ptxas 12.9.86
 assembly (8 registers, 256 bytes code, parameter base `0x380`, no stack/spill),
 actual kernel cubin parsing plus truncated-input rejection, default-disabled
