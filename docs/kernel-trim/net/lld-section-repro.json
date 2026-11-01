@@ -1,0 +1,37 @@
+{
+  "before_objtool": {
+    "sections": 65279,
+    "symtabs": [
+      {
+        "index": 65275,
+        "type": 2,
+        "link": 65278,
+        "size": 1939896
+      },
+      {
+        "index": 65276,
+        "type": 18,
+        "link": 0,
+        "size": 323316
+      }
+    ]
+  },
+  "after_objtool": {
+    "sections": 65281,
+    "symtabs": [
+      {
+        "index": 65275,
+        "type": 2,
+        "link": 65278,
+        "size": 1939896
+      },
+      {
+        "index": 65276,
+        "type": 18,
+        "link": 0,
+        "size": 323316
+      }
+    ]
+  },
+  "objtool_exit": 0
+}

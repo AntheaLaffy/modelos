@@ -1,11 +1,19 @@
 # Applying the deletion series to the serving kernel
 
-The canonical public pin for this handoff is Linux
-`d2d392a2e8caff8ce42baa29c460f75d9aba5ed4`, branch `modelos/v6.18.57`.
-The runtime removal commit is `9ecd8efd56dc52aec84140c4af86d92f579d70e7`;
-`d2d392a2e` only adds the export manifest/tool and instructions. The branch
-also preserves the serve lane's intervening L1 commits, including `bb3f4e451`.
-No source history was rewritten. NVIDIA remains `194190ef8111df5b95eee594b8750afa2646b03f`.
+The canonical public pin is Linux
+`a703ee7e56de6ee260e23066a8987b307987a487`, branch `modelos/v6.18.57`;
+NVIDIA is `194190ef8111df5b95eee594b8750afa2646b03f`.
+Kernel-only networking is the independent source commit `80f07dc95126`;
+`096922622e98` omits the unused syscall/UID-overflow compilation unit.
+The full fork also preserves the serve lane's CPU/GPU application and later
+L1/KHO updates. No history was force-pushed or rewritten after publication.
+[Actual measured-source/provenance equivalence](net/source-equivalence.json).
+
+The final CPU-serving image passes both entry/user-MM audits and real
+320-token/concurrency/lifetime acceptance. Its size is **988160 bytes**.
+[Final results and exact artifact hashes](net/final-summary.json).
+The older final-link failure was a consumer-port problem, not evidence
+that CPU user VMAs were necessary. [Historical missing-symbol list](continuation/serving-port-result.json).
 
 ## What the four serving symbols reference
 
@@ -32,13 +40,13 @@ that only happens not to call the retained user code.
 
 The public fork maintains **commit IDs**, not another set of edited patch files:
 
-- `tools/modelos/trim-series`: nine ordered core commits on v6.18.57.
+- `tools/modelos/trim-series`: eleven ordered core commits on v6.18.57.
 - `tools/modelos/export-trim-series.sh OUT [--with-kho]`: generate mail patches;
-  `--with-kho` adds the independent receive-only KHO commit as patch ten.
+  `--with-kho` adds the independent receive-only KHO commit as patch twelve.
 - `Documentation/modelos-trim-series.rst`: public application instructions.
 
 Both exports were applied to the upstream tag in isolated Git indexes, with
-no worktree changes and no conflicts. [Resulting trees, patch hashes and counts](continuation/series-application.json).
+no worktree changes and no conflicts. [Final resulting trees, patch hashes and counts](net/final-series-application.json).
 L1 payload commits, unrelated documentation/defconfigs and later application
 changes are not pulled into this source-only series. The NVIDIA integration
 commit declares an optional built-in driver; CPU images need no driver tree.
@@ -52,7 +60,7 @@ checkouts/build outputs; do not reset them):
 # Fetch the pinned branch with enough ancestry, not a one-commit snapshot.
 git clone --depth=64 --single-branch --branch modelos/v6.18.57 \
   https://github.com/yunwei37/linux.git "$PORT"
-git -C "$PORT" checkout d2d392a2e8caff8ce42baa29c460f75d9aba5ed4
+git -C "$PORT" checkout a703ee7e56de6ee260e23066a8987b307987a487
 # OUTSIDE the source/repository; exporter refuses a nonempty destination.
 "$PORT/tools/modelos/export-trim-series.sh" "$SERIES"
 # Optional alternative: "$PORT/tools/modelos/export-trim-series.sh" "$SERIES" --with-kho
@@ -69,90 +77,70 @@ A general defconfig cannot simply enable MODELOS_KERNEL_ONLY while retaining
 incompatible user facilities. This series targets x86-64/v6.18.57, not every
 Linux version or architecture.
 
-## Moving the existing serving payload
+## Building the existing serving payload on the pinned fork
 
-Prefer the **whole pinned fork** as the new source base, then carry only the
-serving application changes. The serving builder must stop reapplying its
-historical first three trim patches to the upstream tag. Those three patches
-produce tree `7b458e25969df2d3b8f108a5f1762fb83a147165`, exactly the fork tree
-at `915f1376a`. [Independent equivalence check](continuation/serving-prefix.log).
-Do not apply that prefix twice.
+Prefer the whole pinned fork. It already contains the serve owner's
+`init/modelos_serve/` sources and worker/network hooks. Do not apply the old
+three-patch trim prefix or `serve-0001/0002` on top of it. The trim lane's
+`kernel/build-network.sh` configures and builds those existing fork sources;
+it does not copy or modify the serve-owned implementation. The temporary
+source overlays used during the earlier port probe have been fully restored.
 
-The historical serving patches have no full-index base hashes, so blindly
-using `git apply --3way` on them cannot perform a proper three-way rebase.
-The following creates a full-index **application-only** patch from the known
-prefix without touching the source worktree. `REPO` is the ModelOS checkout;
-`PORT` is the clean, application-owned checkout pinned above.
+In a clean, application-owned checkout (preserve existing dirty checkouts):
 
 ```sh
-idx=$(mktemp); rm "$idx"
-GIT_INDEX_FILE="$idx" git -C "$PORT" read-tree 915f1376a
-GIT_INDEX_FILE="$idx" git -C "$PORT" apply --cached \
-  "$REPO/kernel/patches/serve-0001-kernel-token-service.patch"
-GIT_INDEX_FILE="$idx" git -C "$PORT" apply --cached \
-  "$REPO/kernel/patches/serve-0002-remove-network-user-entry.patch"
-GIT_INDEX_FILE="$idx" git -C "$PORT" diff --cached --full-index 915f1376a > "$PAYLOAD_PATCH"
-rm "$idx"
-# On the whole pinned fork, or the reconstructed source-only base:
-git -C "$PORT" apply --3way "$PAYLOAD_PATCH"
+# REPO is the ModelOS checkout; PORT is the intended clean kernel checkout.
+. "$REPO/kernel/sources.env"
+git -C "$PORT" fetch --depth=64 "$LINUX_URL" "$LINUX_BRANCH"
+git -C "$PORT" checkout "$LINUX_COMMIT"
+cd "$REPO"
+LINUX_SRC="$PORT" BUILD_ROOT=/workspaces/build bash kernel/build-network.sh modelos-network
+/workspaces/venvs/serve/bin/python -B kernel/test-network.py \
+  --build /workspaces/build/modelos-network \
+  --run-dir /workspaces/logs/trim-net-acceptance/NEW-UNUSED-RUN-DIRECTORY
 ```
 
-The last command is expected to report the following three source conflicts;
-this rebase was tested in a private index. [Exact result](continuation/serving-rebase.log).
-Keep both sides' required changes:
+The model path is `/workspaces/models/qwen3-0.6b/qwen3-bf16.bin` and the committed
+reference revision is `c1899de289a04d12100db370d81485cdf75e47ca`. The existing
+Qwen Makefile uses GCC-only `-mpreferred-stack-boundary=5`, so this CPU service
+build uses GCC 14.2.0, not Clang. Core C/Rust/RM profiles use Clang/LLD 19.1.7;
+Rust uses the system Rust 1.85.1. Keep these toolchain/config differences when
+interpreting image sizes. The port is not a claim that the historical larger
+serving config differs only by source deletions.
 
-1. `init/Kconfig`: retain kernel-only/NVIDIA/L1 options and append the serving
-   lane's MODELOS_SERVE declaration and its real NET/INET/VIRTIO_NET consumers.
-2. `init/Makefile`: retain ModelOS C/Rust/L1 objects and add the existing
-   `obj-$(CONFIG_MODELOS_SERVE) += modelos_serve/` application entry.
-3. `init/modelos.c`: keep the newer `modelos_lifecycle_probe`, its stop/return-37
-   block and the kernel-only `__set_task_comm`. Retain the serving prototypes,
-   the `modelos_serve_worker(cpu)` worker hook, prepare the model before starting
-   workers, and start the listener after workers are ready. Do not replace the
-   whole file with its historical version.
+The test is temporary CPU evaluation: four vCPUs, 4 GiB, no GPU/initrd/guest
+disks, Pod-loopback TCP only. It reuses the canonical client, preserves its
+checks, writes only its own new run directory and quits its own VM through QMP.
+Its recorded functional rate samples are not a performance comparison.
 
-The other five application-touched files merged cleanly in that check.
-Copy/build the serve lane's existing `qwen.h`, `qwen_fp.c`, `serve_core.c` and
-`Makefile.kernel` using its current ownership/build flow. Regenerate its
-application patches/pin on the new base, stage only its own paths and run its
-full `tests/run.sh integration` acceptance. This lane did not edit those
-application files or the serve-owned patches/tree.
+## Applying only the source series to another application
 
-This is a checked **source rebase recipe**, not a serving-image acceptance.
-In particular, adding kernel TCP networking introduces real consumers absent
-from the CPU/RM profiles: upstream `sock_alloc` uses `new_inode_pseudo`,
-`sock_release` uses `iput`, and `sock_init` mounts sockfs. The serving port must
-provide kernel socket ownership without reinstating the user file/ioctl/mmap
-frontend, or explicitly retain only genuinely consumed kernel mechanisms.
-A compile/link probe has now exercised this exact rebase with the existing
-serving payload copied read-only. Using its legacy config also enabled unused
-TTY/VGA/MEI character frontends, so a second probe starts from the public minimal
-CPU config and adds only NET, INET, NETDEVICES, NET_CORE, VIRTIO, VIRTIO_PCI,
-VIRTIO_NET, IP_PNP and MODELOS_SERVE; it disables IPv6, netfilter, UNIX/packet,
-XFRM and dynamic IP protocols. The existing qwen Makefile uses GCC-only
-`-mpreferred-stack-boundary=5`, so use GCC for this application port, or have
-its owner adapt that flag before choosing Clang. The minimal GCC probe reaches
-final link but fails: [exact errors](continuation/serving-port-link-errors.log)
-and [result/symbol inventory](continuation/serving-port-result.json). No VM was
-started; all temporary source overlays were restored afterward.
+The export recipe above is independently checked: **11 core patches, or 12
+with receive-only KHO**, apply on the upstream tag. It includes the kernel-only
+TCP/socket/iterator specialization, not the L1/LLM application or the parallel
+architecture metadata-GC change. Adapt the application's own privileged entry
+and real config consumers; rebuild and audit its final ELF. Do not copy the
+whole historical `init/modelos.c` over newer lifecycle/KHO/application hooks.
 
-The follow-up is now concrete: upstream sockfs lifecycle/fops pull inode/fd/
-splice helpers; generic skb/iov-iterator code retains user pin/unaccount/copy
-branches; `ip_auto_config` still references `ROOT_DEV` for root-NFS boot policy.
-Separate those user-only branches from the actual kernel socket/kvec consumer.
-Conversely, `skb_copy_and_csum_bits` genuinely calls
-`csum_partial_copy_nocheck`: that **kernel-only checksum-copy** path must be
-retained or provided for NET, independently of the user-copy wrappers in the
-same upstream assembly unit. The earlier no-NET CPU/RM profiles have no such
-consumer. This is a consumer-port follow-up, not evidence that user VMAs are
-needed. Keep socket lifetime ownership, kvec send/recv and kernel checksum
-semantics; then repeat the final link, audit and serving acceptance.
+The historical serving prefix produced exactly tree
+`7b458e25969df2d3b8f108a5f1762fb83a147165` at `915f1376a`.
+[Equivalence proof](continuation/serving-prefix.log).
+The earlier application-only three-way probe found conflicts in `init/Kconfig`,
+`init/Makefile` and `init/modelos.c`; [the archived merge result](continuation/serving-rebase.log)
+retains that history. When carrying a different application's entry onto the
+series, preserve the current kthread stop/return-37 probe, its kernel-only task
+name helper and all required application worker/prepare/listener hooks.
 
-A new link failure is not grounds to re-enable `mm/memory.o`, user GUP, a user
-ELF loader or return-to-user code. Record the actual consumer and recheck the
-resulting image. No complete rebased TCP-serving build is claimed here.
+The actual network consumer closure is now implemented: socket ownership uses
+RCU without sockfs/files; kernel iterators/checksum-copy remain; user MM/GUP,
+file ioctls, poll/splice, user ancillary transport and signal/zero-copy branches
+are excluded. Virtio ethtool/RSS callbacks live outside the user ioctl unit.
+Static IP still consumes `devinet_ioctl` and `ip_rt_ioctl` with kernel objects.
+[Consumer relocations and source accounting](network.md).
+Never solve a new link failure by silently enabling user memory or exec again.
 
-Required final checks remain the common user-entry audit (including all four
-symbols), the broader family accounting, four CPL-0/mm-none workers, model/token
-correctness, concurrent clients, cancellation and request-resource cleanup.
-The existing serving acceptance stays separate from the trim/KHO VM evidence.
+Every new image must pass the common entry audit (including all four symbols),
+broader family accounting and its actual payload acceptance. The final trim
+CPU service and post-removal RAM handover pass; GPU execution belongs to the
+serve lane. The separate `modelos.nv_test=1` 1025-launch entry still requires its
+owner's explicit hardware log using the main report's bounded runner.

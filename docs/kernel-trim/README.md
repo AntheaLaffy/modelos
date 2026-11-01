@@ -1,12 +1,103 @@
 # Linux kernel trimming for ModelOS
 
 This lane tests a Linux-derived, single privileged address space in an x86-64
-VM. It does not yet execute a model or exercise a GPU. Sources and measurements
+VM. It also validates a bounded CPU model service; GPU hardware belongs to the
+serve lane. Sources and measurements
 are kept separate: prior work motivates the method; only VM logs establish a
 working configuration. Linux and driver sources live outside this repository.
 
 
-## Latest continuation: reusable series and remaining source cuts
+## Current checkpoint: TCP integration and unused syscall-unit removal
+
+The published Linux branch head is
+[`a703ee7e56de6ee260e23066a8987b307987a487`](https://github.com/yunwei37/linux/commit/a703ee7e56de6ee260e23066a8987b307987a487).
+NVIDIA remains `194190ef8111df5b95eee594b8750afa2646b03f`.
+[Exact rebuild pins](../../kernel/sources.env),
+[current apply/rebase recipe](serving-rebase.md), and
+[method/consumer classification](network.md).
+The independent network source commit is `80f07dc95126`; the unused
+`kernel/sys.o` removal is `096922622e98`. The public manifest exports **11 core
+commits or 12 with KHO**, both cleanly applied to v6.18.57.
+No second implementation patch stack is maintained in ModelOS.
+
+The full fork preserves the concurrent CPU/GPU serving port, GPU graph and KHO
+updates. The measured local sys.o checkpoint was `a27db9238`; its unpublished
+one-file commit was normally rebased before push. The intervening public
+changes affect only disabled L1 sources/Kconfig and export documentation;
+all six measured profiles have MODELOS_L1 off. The syscall-unit patch is
+identical. [Source-equivalence/provenance record](net/source-equivalence.json).
+The published pin was also rebuilt and booted as C: its ELF is byte-identical
+to the measured checkpoint. This establishes the CPU/Rust/RM/TCP/KHO source
+handoff, not acceptance of the
+concurrent GPU graph feature.
+
+| Final measured profile | bzImage bytes | Full ELF bytes | Sized symbols |
+| --- | ---: | ---: | ---: |
+| CPU C | 623616 (609 KiB) | 10989016 | 8882 |
+| CPU Rust, system Rust 1.85.1 | 623616 (609 KiB) | 10990256 | 8891 |
+| CPU Qwen TCP service | 988160 (965 KiB) | 10314912 | 14981 |
+| Built-in NVIDIA RM, no firmware/GPU | 7398400 | 24933008 | 32906 |
+| CPU KHO receiver | 627712 | 10991240 | 8928 |
+| NVIDIA KHO receiver, no firmware/GPU | 7402496 | 24935288 | 32951 |
+
+[Hashes, ELF sections, configs and summary](net/final-summary.json),
+[full serving measurement](net/final-serving-measure.json),
+[CPU inputs](net/final-cpu-inputs.json),
+[network inputs](net/final-serving-inputs.json), and
+[NVIDIA inputs](net/final-nvidia-inputs.json).
+Archive object bytes include IR/metadata and are not resident code size.
+All measured entry audits and forbidden symbol families pass, including
+`do_mmap`, `handle_mm_fault`, `start_thread` and `user_mode_thread` absent.
+
+The network cut removes socket files/fds/sockfs, user ioctl/poll/splice,
+user netlink endpoints, SCM rights/credentials, user iterators/GUP/zero-copy
+pinning and user checksum-copy branches. It keeps real TCP, kernel buffers,
+static IP/route configuration and actual virtio ethtool/RSS callbacks.
+[Thirty object relocation references](net/consumer-references.json) distinguish
+consumers from misleading names: `ip_auto_config` really needs `devinet_ioctl`
+and `ip_rt_ioctl` with kernel structures. Socket storage has RCU lifetime and
+some inode-shaped identity fields, with no inode/file/mount implementation.
+
+C/Rust/RM/KHO cold boots each run four busy CPL-0/mm-none workers, exercise
+stop/return 37 and quit through QMP. The full TCP service passed **320/320
+tokens**, four concurrent streams plus a fifth cancellation, 100 additional
+requests, zero-budget rejection and final **115 admitted/115 released,
+active/live/arena bytes = 0/0/0**. All workers progress and sampled userspace
+tasks remain zero. [Canonical client results](net/final-serving-result.json),
+[console excerpt](net/final-serving-boot-excerpt.log),
+[runner/teardown](net/final-serving-runner.json).
+This is a temporary Pod-loopback CPU evaluation, not a deployed service or a
+controlled rate benchmark. All owned guests exited; no GPU/host/cluster action
+was taken.
+
+KHO still adds **4096 compressed bytes** in both CPU and NVIDIA configurations.
+The post-removal warm test preserves the exact 2-MiB region at
+`0x13ba00000`, FNV32 `6f9c9dc5`, changes kho_boot 0 -> 1, then runs four busy
+workers and exits cleanly. [Warm log](net/final-kho-warm.log).
+No migration/rmap/LRU/CMA or outgoing loader is restored.
+
+The shared changed-network-unit preprocessor comparison removes **4066 active
+main-source positions** (44791 -> 40725); dropping the unused syscall/prctl/
+UID-sysctl compilation unit removes another **592** from the CPU profile
+(180781 -> 180189). These are defined source-input metrics, not resident LOC.
+The public fork's imported alternatives/SMP-lock metadata GC independently
+reduces retained code: it accounts for the extra 20-KiB CPU reduction from the
+previous 629-KiB checkpoint; do not attribute that to sys.o alone.
+An LLD 19.1.7 extended-index edge was reproduced during the RM integration;
+modpost correctly rejected its malformed section link. The justified sys.o
+removal moves the tested RM artifact to 65269 sections, and RM plus KHO also
+builds. No ELF header or validator was bypassed. [Details](network.md).
+
+Kernel scheduling/kthreads, wait queues/workqueues, RCU, kernel page tables,
+page allocation/vmap, IRQ/APIC, timers and SMP still have consumers. RM needs
+PCI/DMA, firmware and kernel synchronization. Generic task/credential anchors
+remain kernel data, not user processes or user VMAs. No tripwire was added.
+L1/GPU TCP validates the shared RM bridge; the distinct `modelos.nv_test=1`
+1025-launch entry still has no owner-published hardware PASS log. Its exact
+bounded serve-lane runner/expected output remains below. Hardware acceptance
+of that entry remains pending; this lane does not access the GPU Workspace.
+
+## Previous checkpoint: d2d392a2e reusable series and source cuts
 
 Current public Linux head: `d2d392a2e8caff8ce42baa29c460f75d9aba5ed4`;
 runtime source removal: `9ecd8efd56dc52aec84140c4af86d92f579d70e7`.
@@ -235,7 +326,7 @@ SM120 assembler. Preserve active/dirty checkouts rather than resetting them.
 
 ```sh
 git -C "$LINUX" fetch https://github.com/yunwei37/linux.git modelos/v6.18.57
-git -C "$LINUX" checkout d2d392a2e8caff8ce42baa29c460f75d9aba5ed4
+git -C "$LINUX" checkout a703ee7e56de6ee260e23066a8987b307987a487
 git -C "$NV" fetch https://github.com/yunwei37/open-gpu-kernel-modules.git modelos/615.78.08
 git -C "$NV" checkout 194190ef8111df5b95eee594b8750afa2646b03f
 export PTXAS
@@ -305,10 +396,10 @@ The canonical source branches are public and were pushed without force:
 
 | Repository / branch | Published head | Upstream base |
 | --- | --- | --- |
-| [yunwei37/linux — modelos/v6.18.57](https://github.com/yunwei37/linux/tree/modelos/v6.18.57) | `d2d392a2e8caff8ce42baa29c460f75d9aba5ed4` | `2ff600d29ee478d0a8d46ef8a58afb5e038fe692` (v6.18.57) |
+| [yunwei37/linux — modelos/v6.18.57](https://github.com/yunwei37/linux/tree/modelos/v6.18.57) | `a703ee7e56de6ee260e23066a8987b307987a487` | `2ff600d29ee478d0a8d46ef8a58afb5e038fe692` (v6.18.57) |
 | [yunwei37/open-gpu-kernel-modules — modelos/615.78.08](https://github.com/yunwei37/open-gpu-kernel-modules/tree/modelos/615.78.08) | `194190ef8111df5b95eee594b8750afa2646b03f` | `1a82fbfda8f321b056eb3568850f9316c5e465c5` (615.78.08) |
 
-The Linux publication has seven ordered source-removal commits plus public
+The current Linux manifest has eleven ordered source-specialization commits plus optional KHO, public
 minimal configurations/documentation and a test-entry pointer. The driver
 branch contains the modified kernel OS boundary, seven-method RM bridge,
 self-contained SM120 kernel test and bounded VFIO acceptance runner. Linux history was fetched through v6.18, shared with the public

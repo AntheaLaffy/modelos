@@ -14,7 +14,7 @@ the separate serve lane and are unaffected.
 
 The fork also carries an application-independent deletion series at
 `tools/modelos/trim-series` and `tools/modelos/export-trim-series.sh`.
-Run the exporter into an empty directory: nine core commits, or ten with
+Run the exporter into an empty directory: eleven core commits, or twelve with
 `--with-kho`, on v6.18.57. Generated mail patches are build/rebase artifacts;
 keep them outside this repository. The immutable commit manifest remains
 canonical. See [the serving rebase recipe](../../docs/kernel-trim/serving-rebase.md)

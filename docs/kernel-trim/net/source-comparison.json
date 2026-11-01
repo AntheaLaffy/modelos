@@ -1,0 +1,135 @@
+{
+  "definition": "Same final NET config and compiler command, before/after active nonblank main-source positions for changed compilation units present in the final archive. Headers specialize with each source state; no compilation/link or VM runs during the parent-source substitution. Not a working baseline ELF: parent NET fails final link. Excludes removed units and new lib/modelos-net.c; do not call the totals whole-kernel LOC.",
+  "parent_commit": "1761a80dcc7c9bbe21c6e4cb64bee241fb98ad95",
+  "units": {
+    "lib/iov_iter.c": {
+      "before": 1199,
+      "after": 1011,
+      "delta": -188
+    },
+    "net/socket.c": {
+      "before": 2289,
+      "after": 596,
+      "delta": -1693
+    },
+    "net/core/sock.c": {
+      "before": 2859,
+      "after": 2729,
+      "delta": -130
+    },
+    "net/core/skbuff.c": {
+      "before": 4423,
+      "after": 4207,
+      "delta": -216
+    },
+    "net/core/datagram.c": {
+      "before": 598,
+      "after": 560,
+      "delta": -38
+    },
+    "net/core/stream.c": {
+      "before": 130,
+      "after": 126,
+      "delta": -4
+    },
+    "net/core/scm.c": {
+      "before": 362,
+      "after": 61,
+      "delta": -301
+    },
+    "net/core/filter.c": {
+      "before": 8243,
+      "after": 8143,
+      "delta": -100
+    },
+    "net/netlink/af_netlink.c": {
+      "before": 1971,
+      "after": 1696,
+      "delta": -275
+    },
+    "net/ethtool/common.c": {
+      "before": 898,
+      "after": 975,
+      "delta": 77
+    },
+    "net/ipv4/ip_output.c": {
+      "before": 1131,
+      "after": 1117,
+      "delta": -14
+    },
+    "net/ipv4/ip_sockglue.c": {
+      "before": 1412,
+      "after": 1401,
+      "delta": -11
+    },
+    "net/ipv4/tcp.c": {
+      "before": 3657,
+      "after": 2731,
+      "delta": -926
+    },
+    "net/ipv4/tcp_input.c": {
+      "before": 4577,
+      "after": 4576,
+      "delta": -1
+    },
+    "net/ipv4/tcp_ipv4.c": {
+      "before": 1439,
+      "after": 1435,
+      "delta": -4
+    },
+    "net/ipv4/raw.c": {
+      "before": 696,
+      "after": 687,
+      "delta": -9
+    },
+    "net/ipv4/udp.c": {
+      "before": 2374,
+      "after": 2307,
+      "delta": -67
+    },
+    "net/ipv4/udplite.c": {
+      "before": 74,
+      "after": 72,
+      "delta": -2
+    },
+    "net/ipv4/arp.c": {
+      "before": 895,
+      "after": 844,
+      "delta": -51
+    },
+    "net/ipv4/devinet.c": {
+      "before": 1909,
+      "after": 1908,
+      "delta": -1
+    },
+    "net/ipv4/af_inet.c": {
+      "before": 1263,
+      "after": 1181,
+      "delta": -82
+    },
+    "net/ipv4/fib_frontend.c": {
+      "before": 1212,
+      "after": 1211,
+      "delta": -1
+    },
+    "net/ipv4/ping.c": {
+      "before": 632,
+      "after": 631,
+      "delta": -1
+    },
+    "net/ipv4/ipconfig.c": {
+      "before": 502,
+      "after": 496,
+      "delta": -6
+    },
+    "arch/x86/lib/csum-wrappers_64.c": {
+      "before": 46,
+      "after": 24,
+      "delta": -22
+    }
+  },
+  "before": 44791,
+  "after": 40725,
+  "errors": [],
+  "delta": -4066
+}

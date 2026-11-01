@@ -1,0 +1,12 @@
+Hypervisor detected: KVM
+[    0.460092] modelos: MODELOS_PRIVILEGE cpl=0 cs=0x10 active_mm_init=1
+[    0.461544] modelos-serve: SERVE_MODEL bytes=1192235008 BF16=1 layers=28 userspace_tasks=0
+[    0.463343] modelos-serve: SERVE_USER_ENTRY compiled_out=1 no_initramfs=1
+[    0.465246] modelos: MODELOS_KTHREAD_EXIT result=37 expected=37
+[    0.467409] modelos-serve: SERVE_WORKER cpu=0 actual_cpu=0 cpl=0 mm=none
+[    0.469521] modelos-serve: SERVE_WORKER cpu=1 actual_cpu=1 cpl=0 mm=none
+[    0.472385] modelos-serve: SERVE_WORKER cpu=2 actual_cpu=2 cpl=0 mm=none
+[    0.474894] modelos-serve: SERVE_WORKER cpu=3 actual_cpu=3 cpl=0 mm=none
+[    0.475026] modelos: MODELOS_READY workers=4 pid=1 pid1_mm=none uptime_ns=470547363
+[    0.477732] modelos-serve: SERVE_READY port=7373 workers=4 max_domains=8 no_userspace=1
+QEMU_EXIT=0

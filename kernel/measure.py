@@ -16,6 +16,8 @@ families={
 
  'user_copy':r'^(?:__get_user_|__put_user_|_copy_from_user|_copy_to_user|copy_from_user|copy_to_user|strncpy_from_user|strnlen_user|kstrto.*_from_user|bitmap_parse.*_user|__kfifo_(?:from|to)_user)',
  'user_frame_and_groups':r'^(?:start_thread$|user_mode_thread$|kill_pgrp$|__kill_pgrp_info$|kill_orphaned_pgrp$|is_current_pgrp_orphaned$|put_timespec64$|get_timespec64$|nanosleep_copyout$)',
+ 'user_syscall_object':r'^(?:overflowuid$|overflowgid$|fs_overflowuid$|fs_overflowgid$|.*init_overflow_sysctl|do_sysinfo$|do_sys_times$|do_getpgid$|do_prlimit$|prctl_(?:set_mm|get_tid_address|set_vma|get_auxv|get_thp_disable|set_thp_disable)$)',
+ 'network_user_frontend':r'^(?:socket_file_ops$|sock_(?:mmap|read_iter|write_iter|splice_read|ioctl|alloc_file|map_fd|wake_async|gettstamp)$|sk_(?:ioctl|send_sigurg|get_filter|attach_filter|reuseport_attach_filter)$|(?:inet|tcp|udp|raw|ip|netlink)_getsockopt$|(?:tcp_mmap|tcp_poll|udp_poll|datagram_poll|datagram_poll_queue|tcp_splice_read|inet_splice_eof)$|netlink_(?:sendmsg|recvmsg|setsockopt)$|__scm_send$|scm_(?:detach_fds|recv_unix)$|mm_account_pinned_pages$|msg_zerocopy_|iov_iter_init$|iov_iter_extract_user_pages$|import_(?:ubuf|iovec)$|csum_and_copy_(?:from|to)_user$|move_addr_to_user$|get_user_ifreq$|compat_sock_ioctl$)',
  'syscall_abi':r'^(?:__x64_sys_|__ia32_sys_|__se_sys_|__do_sys_|sys_call_table$|entry_SYSCALL|do_syscall_)',
  'exec':r'^(?:kernel_execve|do_execve|bprm_execve|search_binary_handler|load_elf|begin_new_exec)',
  'user_mm':r'^(?:do_mmap|vm_mmap|do_brk|handle_mm_fault|do_user_addr_fault|do_anonymous_page|do_wp_page|wp_page_copy|do_swap_page|copy_page_range|exit_mmap|unmap_vmas|dup_mmap|dup_mm|copy_mm|anon_vma_|folio_add_anon_rmap|page_add_anon_rmap)',

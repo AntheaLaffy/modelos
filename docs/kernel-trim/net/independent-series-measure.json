@@ -1,0 +1,32 @@
+{
+  "profile": "modelos-serve-rebase-probe",
+  "bzImage_bytes": 1008640,
+  "vmlinux_bytes": 10326128,
+  "sha256": "2c79a5e8cef758af9be265d1f3d4158ac34bf7e9a374165371802a3900ad71dc",
+  "config_sha256": "8486d6e183ff8d365d8d2c6cdcfa6dfac770538e2c51ace83c32dab557e3206a",
+  "defined_sized_symbols": 15224,
+  "text_symbols": 10534,
+  "families": {
+    "user_only_helpers": [],
+    "user_fpu_syscall_inspection": [],
+    "user_identity_queues_helpers": [],
+    "user_copy": [],
+    "user_frame_and_groups": [],
+    "network_user_frontend": [],
+    "syscall_abi": [],
+    "exec": [],
+    "user_mm": [],
+    "user_signal_ptrace": [],
+    "user_return": [],
+    "vfs": [],
+    "module_loader": [],
+    "nvidia_user": []
+  },
+  "sections": {
+    "text": 3900004,
+    "data": 1462448,
+    "bss": 892928
+  },
+  "selected_input_files": 760,
+  "selected_input_full_lines": 647898
+}

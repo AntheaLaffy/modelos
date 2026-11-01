@@ -1,0 +1,33 @@
+{
+  "profile": "modelos-trim-cpu",
+  "bzImage_bytes": 623616,
+  "vmlinux_bytes": 10989016,
+  "sha256": "fb0945bf1ba7f253be63f4e83101b411b0b6c031c1255fb38912c79a476b9d80",
+  "config_sha256": "d80307ffbc3d8a7986f76124cfeab64e1cd390c866c36f73e3003c2ddb84bc04",
+  "defined_sized_symbols": 8882,
+  "text_symbols": 5433,
+  "families": {
+    "user_only_helpers": [],
+    "user_fpu_syscall_inspection": [],
+    "user_identity_queues_helpers": [],
+    "user_copy": [],
+    "user_frame_and_groups": [],
+    "user_syscall_object": [],
+    "network_user_frontend": [],
+    "syscall_abi": [],
+    "exec": [],
+    "user_mm": [],
+    "user_signal_ptrace": [],
+    "user_return": [],
+    "vfs": [],
+    "module_loader": [],
+    "nvidia_user": []
+  },
+  "sections": {
+    "text": 3169424,
+    "data": 1372672,
+    "bss": 888832
+  },
+  "selected_input_files": 593,
+  "selected_input_full_lines": 423439
+}

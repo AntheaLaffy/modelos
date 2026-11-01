@@ -1,0 +1,77 @@
+{
+  "profile": "modelos-trim-nvidia-gpu",
+  "linux_archive_inputs": {
+    "arch/x86/boot": {
+      "objects": 2,
+      "object_file_bytes": 9736,
+      "main_source_full_lines": 0
+    },
+    "arch/x86/entry": {
+      "objects": 2,
+      "object_file_bytes": 36504,
+      "main_source_full_lines": 1675
+    },
+    "arch/x86/kernel": {
+      "objects": 103,
+      "object_file_bytes": 2430888,
+      "main_source_full_lines": 57552
+    },
+    "arch/x86/lib": {
+      "objects": 18,
+      "object_file_bytes": 100560,
+      "main_source_full_lines": 4434
+    },
+    "arch/x86/mm": {
+      "objects": 13,
+      "object_file_bytes": 361808,
+      "main_source_full_lines": 12757
+    },
+    "arch/x86/realmode": {
+      "objects": 2,
+      "object_file_bytes": 37784,
+      "main_source_full_lines": 242
+    },
+    "arch/x86/virt": {
+      "objects": 1,
+      "object_file_bytes": 9524,
+      "main_source_full_lines": 45
+    },
+    "drivers": {
+      "objects": 279,
+      "object_file_bytes": 4380344,
+      "main_source_full_lines": 173990
+    },
+    "drivers/modelos-nvidia": {
+      "objects": 53,
+      "object_file_bytes": 25185796,
+      "main_source_full_lines": 32397
+    },
+    "init": {
+      "objects": 5,
+      "object_file_bytes": 86604,
+      "main_source_full_lines": 2366
+    },
+    "kernel": {
+      "objects": 96,
+      "object_file_bytes": 2471764,
+      "main_source_full_lines": 122933
+    },
+    "lib": {
+      "objects": 89,
+      "object_file_bytes": 1037104,
+      "main_source_full_lines": 40594
+    },
+    "mm": {
+      "objects": 26,
+      "object_file_bytes": 859904,
+      "main_source_full_lines": 49157
+    }
+  },
+  "nvidia_core_inputs": {
+    "main_source_files": 1101,
+    "main_source_full_lines": 854689,
+    "native_input_objects": 1101,
+    "native_input_object_file_bytes": 29958672
+  },
+  "definition": "Pre-link input accounting, not resident machine-code size. ThinLTO object bytes include LLVM IR and metadata. NVIDIA core source lines include full selected C/generated inputs, not preprocessed/live LOC; final GC discards code. Archive parents are not double-counted."
+}

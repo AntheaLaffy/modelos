@@ -1,0 +1,20 @@
+{
+  "measured_local_commit": "a27db9238c5086e02e4604f7ee2bd8e7c729cf08",
+  "public_runtime_commit": "096922622e9895141580fde8ab6a8b638d604b69",
+  "difference": [
+    "init/Kconfig",
+    "init/modelos_l1/Makefile",
+    "init/modelos_l1/launch.c",
+    "init/modelos_l1/launch.h",
+    "init/modelos_l1/replay.c"
+  ],
+  "all_measured_profiles_MODELOS_L1_disabled": true,
+  "kernel_Makefile_identical": true,
+  "explanation": "Normal pull --rebase of the unpublished sys.o commit preserved a concurrent GPU graph addition. Only init/Kconfig and disabled L1 source/build inputs differ; no measured profile selects L1. No published history was rewritten.",
+  "publication_head": "a703ee7e56de6ee260e23066a8987b307987a487",
+  "metadata_only_commit": "a703ee7e5",
+  "public_sys_commit": "096922622e9895141580fde8ab6a8b638d604b69",
+  "public_pin_cpu_rebuild_and_KVM_boot_pass": true,
+  "public_pin_cpu_ELF_sha256": "fb0945bf1ba7f253be63f4e83101b411b0b6c031c1255fb38912c79a476b9d80",
+  "cpu_ELF_identical_to_measured_checkpoint": true
+}

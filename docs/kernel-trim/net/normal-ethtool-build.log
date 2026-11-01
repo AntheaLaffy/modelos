@@ -1,0 +1,13 @@
+make: Entering directory '/workspaces/src/linux'
+make[1]: Entering directory '/workspaces/build/baseline'
+  SYNC    include/config/auto.conf
+  GEN     Makefile
+  GEN     Makefile
+  DESCEND objtool
+  INSTALL libsubcmd_headers
+  CALL    /workspaces/src/linux/scripts/checksyscalls.sh
+  CC      net/ethtool/common.o
+  CC      net/ethtool/ioctl.o
+make[1]: Leaving directory '/workspaces/build/baseline'
+make: Leaving directory '/workspaces/src/linux'
+NORMAL_ETHTOOL_COMPILE_AND_COMBINE_PASS

@@ -1,0 +1,152 @@
+[
+  {
+    "object": "init/modelos_serve/serve_core.o",
+    "section": ".text.send_bytes",
+    "target": "kernel_sendmsg"
+  },
+  {
+    "object": "init/modelos_serve/serve_core.o",
+    "section": ".text.recv_bytes",
+    "target": "kernel_recvmsg"
+  },
+  {
+    "object": "init/modelos_serve/serve_core.o",
+    "section": ".text.connection_main",
+    "target": "sock_release"
+  },
+  {
+    "object": "init/modelos_serve/serve_core.o",
+    "section": ".text.modelos_serve_network",
+    "target": "sock_create_kern"
+  },
+  {
+    "object": "init/modelos_serve/serve_core.o",
+    "section": ".text.modelos_serve_network",
+    "target": "kernel_bind"
+  },
+  {
+    "object": "init/modelos_serve/serve_core.o",
+    "section": ".text.modelos_serve_network",
+    "target": "kernel_listen"
+  },
+  {
+    "object": "init/modelos_serve/serve_core.o",
+    "section": ".text.modelos_serve_network",
+    "target": "sock_release"
+  },
+  {
+    "object": "init/modelos_serve/serve_core.o",
+    "section": ".text.modelos_serve_network",
+    "target": "kernel_accept"
+  },
+  {
+    "object": "init/modelos_serve/serve_core.o",
+    "section": ".text.modelos_serve_network",
+    "target": "sock_release"
+  },
+  {
+    "object": "net/core/dev.o",
+    "section": ".text.dev_name_hash",
+    "target": "full_name_hash"
+  },
+  {
+    "object": "net/ipv4/ipconfig.o",
+    "section": ".init.text",
+    "target": "ip_rt_ioctl"
+  },
+  {
+    "object": "net/ipv4/ipconfig.o",
+    "section": ".init.text",
+    "target": "devinet_ioctl"
+  },
+  {
+    "object": "net/ipv4/ipconfig.o",
+    "section": ".init.text",
+    "target": "devinet_ioctl"
+  },
+  {
+    "object": "net/ipv4/ipconfig.o",
+    "section": ".init.text",
+    "target": "devinet_ioctl"
+  },
+  {
+    "object": "drivers/net/virtio_net.o",
+    "section": ".text.virtnet_stats_sprintf",
+    "target": "ethtool_sprintf"
+  },
+  {
+    "object": "drivers/net/virtio_net.o",
+    "section": ".text.virtnet_stats_sprintf",
+    "target": "ethtool_sprintf"
+  },
+  {
+    "object": "drivers/net/virtio_net.o",
+    "section": ".text.virtnet_get_stats_string",
+    "target": "ethtool_sprintf"
+  },
+  {
+    "object": "drivers/net/virtio_net.o",
+    "section": ".text.virtnet_get_stats_string",
+    "target": "ethtool_sprintf"
+  },
+  {
+    "object": "drivers/net/virtio_net.o",
+    "section": ".text.virtnet_probe",
+    "target": "netdev_rss_key_fill"
+  },
+  {
+    "object": "drivers/net/virtio_net.o",
+    "section": ".rodata.virtnet_ethtool_ops",
+    "target": "ethtool_op_get_link"
+  },
+  {
+    "object": "drivers/net/net_failover.o",
+    "section": ".text.nfo_ethtool_get_link_ksettings",
+    "target": "__ethtool_get_link_ksettings"
+  },
+  {
+    "object": "drivers/net/net_failover.o",
+    "section": ".rodata.failover_ethtool_ops",
+    "target": "ethtool_op_get_link"
+  },
+  {
+    "object": "net/core/skbuff.o",
+    "section": ".text.skb_copy_and_csum_bits",
+    "target": "csum_partial_copy_nocheck"
+  },
+  {
+    "object": "net/core/skbuff.o",
+    "section": ".text.skb_copy_and_csum_bits",
+    "target": "csum_partial_copy_nocheck"
+  },
+  {
+    "object": "net/core/skbuff.o",
+    "section": ".text.csum_and_copy_from_iter_full",
+    "target": "csum_partial_copy_nocheck"
+  },
+  {
+    "object": "net/core/skbuff.o",
+    "section": ".text.csum_and_copy_from_iter_full",
+    "target": "csum_partial_copy_nocheck"
+  },
+  {
+    "object": "net/core/skbuff.o",
+    "section": ".text.csum_and_copy_from_iter_full",
+    "target": "csum_partial_copy_nocheck"
+  },
+  {
+    "object": "net/core/skbuff.o",
+    "section": ".text.csum_and_copy_from_iter_full",
+    "target": "csum_partial_copy_nocheck"
+  },
+  {
+    "object": "net/socket.o",
+    "section": ".text.__sock_create",
+    "target": "sock_release"
+  },
+  {
+    "object": "net/socket.o",
+    "section": ".text.kernel_accept",
+    "target": "sock_release"
+  }
+]

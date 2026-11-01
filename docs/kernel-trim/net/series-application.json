@@ -1,0 +1,12 @@
+{
+  "trim-net-series-1793567971": {
+    "patches": 10,
+    "tree": "c394aef0ce7b2a380650e4aeb3840131b4f09587",
+    "clean": true
+  },
+  "trim-net-series-1793567971-kho": {
+    "patches": 11,
+    "tree": "7fa3ab5cf8d49a236dd264dd0c87be0d90c381b3",
+    "clean": true
+  }
+}

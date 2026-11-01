@@ -1,0 +1,1333 @@
+make: Entering directory '/workspaces/src/linux'
+make[1]: Entering directory '/workspaces/build/modelos-kho-test'
+  GEN     Makefile
+#
+# No change to .config
+#
+make[1]: Leaving directory '/workspaces/build/modelos-kho-test'
+make: Leaving directory '/workspaces/src/linux'
+make: Entering directory '/workspaces/src/linux'
+make[1]: Entering directory '/workspaces/build/modelos-kho-test'
+  SYNC    include/config/auto.conf
+  GEN     Makefile
+  GEN     Makefile
+  CC      scripts/mod/devicetable-offsets.s
+  DESCEND objtool
+  CC      kernel/bounds.s
+  INSTALL libsubcmd_headers
+  CC      arch/x86/kernel/asm-offsets.s
+  CC      kernel/sched/rq-offsets.s
+  CALL    /workspaces/src/linux/scripts/checksyscalls.sh
+  AS      arch/x86/boot/startup/la57toggle.o
+  CC      init/main.o
+  CC      mm/mempool.o
+  CC      arch/x86/boot/startup/gdt_idt.o
+  CC      kernel/fork.o
+  CC      arch/x86/boot/startup/map_kernel.o
+  CC      mm/maccess.o
+  AR      arch/x86/boot/startup/lib.a
+  OBJCOPY arch/x86/boot/startup/gdt_idt.pi.o
+  OBJCOPY arch/x86/boot/startup/map_kernel.pi.o
+  AR      arch/x86/boot/startup/built-in.a
+  AS      arch/x86/entry/entry.o
+  CC      init/calibrate.o
+/workspaces/src/linux/kernel/fork.c:2566:1: warning: unused label 'bad_fork_free_pid' [-Wunused-label]
+ 2566 | bad_fork_free_pid:
+      | ^~~~~~~~~~~~~~~~~~
+/workspaces/src/linux/kernel/fork.c:436:27: warning: unused variable 'mm_cachep' [-Wunused-variable]
+  436 | static struct kmem_cache *mm_cachep;
+      |                           ^~~~~~~~~
+  AS      arch/x86/entry/entry_64.o
+2 warnings generated.
+  CC      kernel/exec_domain.o
+  AR      arch/x86/entry/built-in.a
+  CC      arch/x86/realmode/init.o
+  CC      init/init_task.o
+  CC      mm/shrinker.o
+  AS      arch/x86/realmode/rm/header.o
+  CC      kernel/panic.o
+  CC      init/modelos.o
+  AS      arch/x86/realmode/rm/trampoline_64.o
+  AS      arch/x86/realmode/rm/reboot.o
+  CC      mm/util.o
+  PASYMS  arch/x86/realmode/rm/pasyms.h
+  LDS     arch/x86/realmode/rm/realmode.lds
+  LD      arch/x86/realmode/rm/realmode.elf
+  RELOCS  arch/x86/realmode/rm/realmode.relocs
+  OBJCOPY arch/x86/realmode/rm/realmode.bin
+  AS      arch/x86/realmode/rmpiggy.o
+/workspaces/src/linux/init/modelos.c:60:17: warning: no previous prototype for function 'modelos_enter' [-Wmissing-prototypes]
+   60 | void __noreturn modelos_enter(void)
+      |                 ^
+/workspaces/src/linux/init/modelos.c:60:1: note: declare 'static' if the function is not intended to be used outside of this translation unit
+   60 | void __noreturn modelos_enter(void)
+      | ^
+      | static 
+1 warning generated.
+  CC      init/modelos_kho_verify.o
+  AR      arch/x86/realmode/built-in.a
+  CC      kernel/cpu.o
+  AS      arch/x86/kernel/head_64.o
+  CC      arch/x86/kernel/head64.o
+  CC      mm/mmzone.o
+  CC      init/version.o
+  CC      arch/x86/kernel/ebda.o
+  AR      init/built-in.a
+  CC      mm/vmstat.o
+  CC      kernel/exit.o
+  CC      mm/mm_init.o
+  CC      arch/x86/kernel/platform-quirks.o
+  CC      mm/percpu.o
+  CC      arch/x86/kernel/process_64.o
+  CC      kernel/softirq.o
+  CC      mm/slab_common.o
+  CC      kernel/resource.o
+  CC      arch/x86/kernel/traps.o
+  CC      mm/compaction.o
+  CC      arch/x86/kernel/idt.o
+  CC      kernel/sysctl.o
+  CC      mm/show_mem.o
+  CC      arch/x86/kernel/irq.o
+  CC      lib/argv_split.o
+  CC      lib/cmdline.o
+  CC      kernel/user.o
+  CC      lib/cpumask.o
+  CC      mm/list_lru.o
+  CC      arch/x86/kernel/irq_64.o
+  CC      kernel/signal.o
+  CC      lib/dec_and_lock.o
+  CC      mm/debug.o
+  CC      lib/decompress.o
+  CC      arch/x86/kernel/dumpstack_64.o
+  CC      lib/dump_stack.o
+  CC      kernel/sys.o
+  CC      mm/highmem.o
+  CC      arch/x86/kernel/time.o
+  CC      lib/earlycpio.o
+  CC      lib/extable.o
+  CC      arch/x86/kernel/ioport.o
+/workspaces/src/linux/kernel/sys.c:235:12: warning: unused function 'set_one_prio' [-Wunused-function]
+  235 | static int set_one_prio(struct task_struct *p, int niceval, int error)
+      |            ^~~~~~~~~~~~
+/workspaces/src/linux/kernel/sys.c:1089:13: warning: unused function 'do_sys_times' [-Wunused-function]
+ 1089 | static void do_sys_times(struct tms *tms)
+      |             ^~~~~~~~~~~~
+/workspaces/src/linux/kernel/sys.c:1231:12: warning: unused function 'do_getpgid' [-Wunused-function]
+ 1231 | static int do_getpgid(pid_t pid)
+      |            ^~~~~~~~~~
+/workspaces/src/linux/kernel/sys.c:1377:12: warning: unused function 'override_release' [-Wunused-function]
+ 1377 | static int override_release(char __user *release, size_t len)
+      |            ^~~~~~~~~~~~~~~~
+/workspaces/src/linux/kernel/sys.c:1564:12: warning: unused function 'do_prlimit' [-Wunused-function]
+ 1564 | static int do_prlimit(struct task_struct *tsk, unsigned int resource,
+      |            ^~~~~~~~~~
+/workspaces/src/linux/kernel/sys.c:1756:13: warning: unused function 'rlim_to_rlim64' [-Wunused-function]
+ 1756 | static void rlim_to_rlim64(const struct rlimit *rlim, struct rlimit64 *rlim64)
+      |             ^~~~~~~~~~~~~~
+/workspaces/src/linux/kernel/sys.c:1768:13: warning: unused function 'rlim64_to_rlim' [-Wunused-function]
+ 1768 | static void rlim64_to_rlim(const struct rlimit64 *rlim64, struct rlimit *rlim)
+      |             ^~~~~~~~~~~~~~
+/workspaces/src/linux/kernel/sys.c:1781:12: warning: unused function 'check_prlimit_permission' [-Wunused-function]
+ 1781 | static int check_prlimit_permission(struct task_struct *task,
+      |            ^~~~~~~~~~~~~~~~~~~~~~~~
+/workspaces/src/linux/kernel/sys.c:1914:13: warning: unused function 'accumulate_thread_rusage' [-Wunused-function]
+ 1914 | static void accumulate_thread_rusage(struct task_struct *t, struct rusage *r)
+      |             ^~~~~~~~~~~~~~~~~~~~~~~~
+/workspaces/src/linux/kernel/sys.c:2284:12: warning: unused function 'prctl_set_mm' [-Wunused-function]
+ 2284 | static int prctl_set_mm(int opt, unsigned long addr,
+      |            ^~~~~~~~~~~~
+/workspaces/src/linux/kernel/sys.c:2427:12: warning: unused function 'prctl_get_tid_address' [-Wunused-function]
+ 2427 | static int prctl_get_tid_address(struct task_struct *me, int __user * __user *tid_addr)
+      |            ^~~~~~~~~~~~~~~~~~~~~
+/workspaces/src/linux/kernel/sys.c:2433:12: warning: unused function 'propagate_has_child_subreaper' [-Wunused-function]
+ 2433 | static int propagate_has_child_subreaper(struct task_struct *p, void *data)
+      |            ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+/workspaces/src/linux/kernel/sys.c:2479:12: warning: unused function 'prctl_set_vma' [-Wunused-function]
+ 2479 | static int prctl_set_vma(unsigned long opt, unsigned long addr,
+      |            ^~~~~~~~~~~~~
+/workspaces/src/linux/kernel/sys.c:2549:12: warning: unused function 'prctl_get_auxv' [-Wunused-function]
+ 2549 | static int prctl_get_auxv(void __user *addr, unsigned long len)
+      |            ^~~~~~~~~~~~~~
+/workspaces/src/linux/kernel/sys.c:2559:12: warning: unused function 'prctl_get_thp_disable' [-Wunused-function]
+ 2559 | static int prctl_get_thp_disable(unsigned long arg2, unsigned long arg3,
+      |            ^~~~~~~~~~~~~~~~~~~~~
+/workspaces/src/linux/kernel/sys.c:2575:12: warning: unused function 'prctl_set_thp_disable' [-Wunused-function]
+ 2575 | static int prctl_set_thp_disable(bool thp_disable, unsigned long flags,
+      |            ^~~~~~~~~~~~~~~~~~~~~
+/workspaces/src/linux/kernel/sys.c:2986:12: warning: unused function 'do_sysinfo' [-Wunused-function]
+ 2986 | static int do_sysinfo(struct sysinfo *info)
+      |            ^~~~~~~~~~
+17 warnings generated.
+  CC      kernel/workqueue.o
+  CC      lib/fdt.o
+  CC      mm/pgtable-generic.o
+  CC      lib/fdt_addresses.o
+  CC      lib/fdt_empty_tree.o
+  CC      lib/fdt_ro.o
+  CC      lib/fdt_rw.o
+  CC      arch/x86/kernel/dumpstack.o
+  CC      lib/fdt_strerror.o
+  CC      mm/vmalloc.o
+  CC      lib/fdt_sw.o
+  CC      lib/fdt_wip.o
+  CC      lib/flex_proportions.o
+  CC      kernel/pid.o
+  CC      arch/x86/kernel/nmi.o
+  CC      lib/idr.o
+/workspaces/src/linux/mm/vmalloc.c:1136:1: warning: unused function 'find_vmap_area_exceed_addr_lock' [-Wunused-function]
+ 1136 | find_vmap_area_exceed_addr_lock(unsigned long addr, struct vmap_area **va)
+      | ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+  CC      lib/iomem_copy.o
+  CC      lib/irq_regs.o
+1 warning generated.
+  CC      arch/x86/kernel/setup.o
+  CC      mm/page_alloc.o
+  CC      kernel/task_work.o
+  CC      lib/is_single_threaded.o
+  CC      lib/klist.o
+  CC      kernel/extable.o
+/workspaces/src/linux/mm/page_alloc.c:4410:21: warning: unused function 'zonelist_iter_begin' [-Wunused-function]
+ 4410 | static unsigned int zonelist_iter_begin(void)
+      |                     ^~~~~~~~~~~~~~~~~~~
+/workspaces/src/linux/mm/page_alloc.c:4418:21: warning: unused function 'check_retry_zonelist' [-Wunused-function]
+ 4418 | static unsigned int check_retry_zonelist(unsigned int seq)
+      |                     ^~~~~~~~~~~~~~~~~~~~
+/workspaces/src/linux/mm/page_alloc.c:4492:13: warning: unused function 'wake_all_kswapds' [-Wunused-function]
+ 4492 | static void wake_all_kswapds(unsigned int order, gfp_t gfp_mask,
+      |             ^~~~~~~~~~~~~~~~
+  CC      lib/kobject.o
+  CC      arch/x86/kernel/x86_init.o
+3 warnings generated.
+  CC      mm/page_frag_cache.o
+  CC      lib/kobject_uevent.o
+  CC      arch/x86/kernel/i8259.o
+  CC      kernel/params.o
+  CC      mm/init-mm.o
+  CC      arch/x86/kernel/irqinit.o
+  CC      lib/logic_pio.o
+  CC      kernel/kthread.o
+  CC      mm/memblock.o
+  CC      lib/maple_tree.o
+  CC      arch/x86/kernel/irq_work.o
+  CC      kernel/nsproxy.o
+  CC      mm/slub.o
+  CC      arch/x86/kernel/probe_roms.o
+  CC      kernel/nstree.o
+  CC      lib/memcat_p.o
+  CC      lib/nmi_backtrace.o
+  CC      arch/x86/kernel/bootflag.o
+  CC      kernel/nscommon.o
+  CC      mm/dmapool.o
+  CC      lib/objpool.o
+  CC      kernel/notifier.o
+  CC      arch/x86/kernel/e820.o
+  CC      mm/sparse.o
+  CC      lib/plist.o
+  CC      lib/radix-tree.o
+  CC      kernel/ksysfs.o
+  CC      arch/x86/kernel/pci-dma.o
+  CC      mm/sparse-vmemmap.o
+  CC      lib/ratelimit.o
+  CC      kernel/cred.o
+  CC      lib/rbtree.o
+  CC      arch/x86/kernel/quirks.o
+  CC      lib/seq_buf.o
+  CC      mm/early_ioremap.o
+/workspaces/src/linux/kernel/cred.c:36:27: warning: unused variable 'cred_jar' [-Wunused-variable]
+   36 | static struct kmem_cache *cred_jar;
+      |                           ^~~~~~~~
+1 warning generated.
+  CC      kernel/reboot.o
+  CC      lib/siphash.o
+  CC      arch/x86/kernel/kdebugfs.o
+  CC      mm/modelos.o
+  CC      lib/string.o
+  CC      lib/sys_info.o
+  CC      arch/x86/kernel/alternative.o
+  CC      kernel/async.o
+/workspaces/src/linux/mm/modelos.c:42:14: warning: unused variable 'ptl' [-Wunused-variable]
+   42 |         spinlock_t *ptl;
+      |                     ^~~
+/workspaces/src/linux/mm/modelos.c:392:19: warning: no previous prototype for function 'modelos_kernel_mm_alloc' [-Wmissing-prototypes]
+  392 | struct mm_struct *modelos_kernel_mm_alloc(void)
+      |                   ^
+/workspaces/src/linux/mm/modelos.c:392:1: note: declare 'static' if the function is not intended to be used outside of this translation unit
+  392 | struct mm_struct *modelos_kernel_mm_alloc(void)
+      | ^
+      | static 
+  CC      lib/timerqueue.o
+2 warnings generated.
+  AR      mm/built-in.a
+  CC      kernel/range.o
+  CC      arch/x86/kernel/i8253.o
+  CC      kernel/smpboot.o
+  CC      lib/vsprintf.o
+  CC      lib/win_minmax.o
+  CC      arch/x86/kernel/tsc.o
+  CC      kernel/ucount.o
+  CC      arch/x86/mm/init.o
+  CC      kernel/regset.o
+  CC      arch/x86/kernel/tsc_msr.o
+  CC      kernel/ksyms_common.o
+  CC      lib/xarray.o
+  CC      arch/x86/mm/init_64.o
+  CC      arch/x86/kernel/io_delay.o
+  CC      lib/lockref.o
+  CC      arch/x86/kernel/rtc.o
+  CC      kernel/sched/core.o
+  CC      lib/sort.o
+  CC      lib/parser.o
+  CC      arch/x86/mm/fault.o
+  CC      arch/x86/kernel/resource.o
+  CC      lib/debug_locks.o
+  CC      arch/x86/kernel/static_call.o
+  CC      lib/random32.o
+  CC      arch/x86/kernel/process.o
+/workspaces/src/linux/arch/x86/mm/fault.c:420:12: warning: unused function 'is_errata93' [-Wunused-function]
+  420 | static int is_errata93(struct pt_regs *regs, unsigned long address)
+      |            ^~~~~~~~~~~
+/workspaces/src/linux/arch/x86/mm/fault.c:592:1: warning: unused function 'pgtable_bad' [-Wunused-function]
+  592 | pgtable_bad(struct pt_regs *regs, unsigned long error_code,
+      | ^~~~~~~~~~~
+/workspaces/src/linux/arch/x86/mm/fault.c:869:1: warning: unused function 'bad_area_access_error' [-Wunused-function]
+  869 | bad_area_access_error(struct pt_regs *regs, unsigned long error_code,
+      | ^~~~~~~~~~~~~~~~~~~~~
+/workspaces/src/linux/arch/x86/mm/fault.c:908:1: warning: unused function 'do_sigbus' [-Wunused-function]
+  908 | do_sigbus(struct pt_regs *regs, unsigned long error_code, unsigned long address,
+      | ^~~~~~~~~
+  CC      lib/bust_spinlocks.o
+4 warnings generated.
+  CC      arch/x86/mm/ioremap.o
+  CC      kernel/sched/fair.o
+  CC      lib/kasprintf.o
+  CC      arch/x86/kernel/fpu/init.o
+  CC      arch/x86/mm/extable.o
+  CC      lib/bitmap.o
+  CC      arch/x86/kernel/fpu/bugs.o
+  CC      arch/x86/kernel/fpu/core.o
+  CC      lib/scatterlist.o
+  CC      kernel/sched/build_policy.o
+  CC      arch/x86/mm/pgtable.o
+/workspaces/src/linux/lib/scatterlist.c:1089:16: warning: unused function 'extract_user_to_sg' [-Wunused-function]
+ 1089 | static ssize_t extract_user_to_sg(struct iov_iter *iter,
+      |                ^~~~~~~~~~~~~~~~~~
+/workspaces/src/linux/lib/scatterlist.c:1142:16: warning: unused function 'extract_bvec_to_sg' [-Wunused-function]
+ 1142 | static ssize_t extract_bvec_to_sg(struct iov_iter *iter,
+      |                ^~~~~~~~~~~~~~~~~~
+/workspaces/src/linux/lib/scatterlist.c:1188:16: warning: unused function 'extract_kvec_to_sg' [-Wunused-function]
+ 1188 | static ssize_t extract_kvec_to_sg(struct iov_iter *iter,
+      |                ^~~~~~~~~~~~~~~~~~
+/workspaces/src/linux/lib/scatterlist.c:1250:16: warning: unused function 'extract_folioq_to_sg' [-Wunused-function]
+ 1250 | static ssize_t extract_folioq_to_sg(struct iov_iter *iter,
+      |                ^~~~~~~~~~~~~~~~~~~~
+/workspaces/src/linux/lib/scatterlist.c:1311:16: warning: unused function 'extract_xarray_to_sg' [-Wunused-function]
+ 1311 | static ssize_t extract_xarray_to_sg(struct iov_iter *iter,
+      |                ^~~~~~~~~~~~~~~~~~~~
+5 warnings generated.
+  CC      lib/list_sort.o
+  CC      arch/x86/kernel/fpu/xstate.o
+  CC      lib/uuid.o
+  CC      lib/clz_ctz.o
+  CC      arch/x86/mm/physaddr.o
+  CC      lib/bsearch.o
+In file included from /workspaces/src/linux/kernel/sched/build_policy.c:66:
+/workspaces/src/linux/kernel/sched/syscalls.c:886:1: warning: unused function 'do_sched_setscheduler' [-Wunused-function]
+  886 | do_sched_setscheduler(pid_t pid, int policy, struct sched_param __user *param)
+      | ^~~~~~~~~~~~~~~~~~~~~
+/workspaces/src/linux/kernel/sched/syscalls.c:905:12: warning: unused function 'sched_copy_attr' [-Wunused-function]
+  905 | static int sched_copy_attr(struct sched_attr __user *uattr, struct sched_attr *attr)
+      |            ^~~~~~~~~~~~~~~
+/workspaces/src/linux/kernel/sched/syscalls.c:947:13: warning: unused function 'get_params' [-Wunused-function]
+  947 | static void get_params(struct task_struct *p, struct sched_attr *attr)
+      |             ^~~~~~~~~~
+/workspaces/src/linux/kernel/sched/syscalls.c:1284:12: warning: unused function 'get_user_cpu_mask' [-Wunused-function]
+ 1284 | static int get_user_cpu_mask(unsigned long __user *user_mask_ptr, unsigned len,
+      |            ^~~~~~~~~~~~~~~~~
+/workspaces/src/linux/kernel/sched/syscalls.c:1567:12: warning: unused function 'sched_rr_get_interval' [-Wunused-function]
+ 1567 | static int sched_rr_get_interval(pid_t pid, struct timespec64 *t)
+      |            ^~~~~~~~~~~~~~~~~~~~~
+/workspaces/src/linux/arch/x86/kernel/fpu/xstate.c:1126:13: warning: unused function 'copy_feature' [-Wunused-function]
+ 1126 | static void copy_feature(bool from_xstate, struct membuf *to, void *xstate,
+      |             ^~~~~~~~~~~~
+/workspaces/src/linux/arch/x86/kernel/fpu/xstate.c:1729:12: warning: unused function 'xstate_request_perm' [-Wunused-function]
+ 1729 | static int xstate_request_perm(unsigned long idx, bool guest)
+      |            ^~~~~~~~~~~~~~~~~~~
+2 warnings generated.
+  AR      arch/x86/kernel/fpu/built-in.a
+  CC      arch/x86/mm/tlb.o
+  CC      arch/x86/kernel/i8237.o
+  CC      lib/find_bit.o
+5 warnings generated.
+  CC      kernel/sched/build_utility.o
+  CC      lib/llist.o
+  CC      arch/x86/kernel/stacktrace.o
+  CC      lib/lwq.o
+  CC      lib/memweight.o
+  CC      lib/kfifo.o
+  CC      arch/x86/mm/cpu_entry_area.o
+/workspaces/src/linux/arch/x86/kernel/stacktrace.c:88:1: warning: unused function 'copy_stack_frame' [-Wunused-function]
+   88 | copy_stack_frame(const struct stack_frame_user __user *fp,
+      | ^~~~~~~~~~~~~~~~
+1 warning generated.
+  CC      arch/x86/kernel/cpu/cacheinfo.o
+  CC      arch/x86/mm/maccess.o
+  CC      lib/percpu-refcount.o
+  AR      kernel/sched/built-in.a
+  CC      kernel/locking/mutex.o
+  CC      arch/x86/mm/pgprot.o
+  CC      arch/x86/kernel/cpu/scattered.o
+  CC      lib/rhashtable.o
+  CC      arch/x86/kernel/cpu/topology_common.o
+  CC      kernel/locking/semaphore.o
+  CC      arch/x86/mm/pat/set_memory.o
+  CC      arch/x86/kernel/cpu/topology_ext.o
+  CC      lib/base64.o
+  CC      kernel/locking/rwsem.o
+  CC      lib/once.o
+  CC      arch/x86/kernel/cpu/topology_amd.o
+  CC      lib/refcount.o
+  CC      arch/x86/mm/pat/memtype.o
+  CC      kernel/locking/percpu-rwsem.o
+  CC      lib/rcuref.o
+  CC      arch/x86/kernel/cpu/common.o
+  CC      lib/errseq.o
+  CC      lib/bucket_locks.o
+  AR      arch/x86/mm/pat/built-in.a
+  CC      kernel/locking/spinlock.o
+  AR      arch/x86/mm/built-in.a
+  CC      kernel/locking/osq_lock.o
+  CC      kernel/locking/qspinlock.o
+  CC      kernel/power/qos.o
+  CC      lib/generic-radix-tree.o
+/workspaces/src/linux/arch/x86/kernel/cpu/common.c:2223:13: warning: unused function 'wrmsrq_cstar' [-Wunused-function]
+ 2223 | static void wrmsrq_cstar(unsigned long val)
+      |             ^~~~~~~~~~~~
+1 warning generated.
+  CC      arch/x86/kernel/cpu/rdrand.o
+  CC      kernel/locking/qrwlock.o
+  CC      arch/x86/kernel/cpu/match.o
+  CC      lib/bitmap-str.o
+  AR      kernel/power/built-in.a
+  CC      lib/string_helpers.o
+  CC      arch/x86/kernel/cpu/bugs.o
+  AR      kernel/locking/built-in.a
+  CC      kernel/printk/printk.o
+  CC      kernel/irq/irqdesc.o
+  CC      lib/hexdump.o
+  CC      lib/kstrtox.o
+/workspaces/src/linux/kernel/printk/printk.c:474:15: warning: unused variable 'syslog_partial' [-Wunused-variable]
+  474 | static size_t syslog_partial;
+      |               ^~~~~~~~~~~~~~
+/workspaces/src/linux/kernel/printk/printk.c:475:13: warning: unused variable 'syslog_time' [-Wunused-variable]
+  475 | static bool syslog_time;
+      |             ^~~~~~~~~~~
+/workspaces/src/linux/kernel/printk/printk.c:615:12: warning: unused function 'check_syslog_permissions' [-Wunused-function]
+  615 | static int check_syslog_permissions(int type, int source)
+      |            ^~~~~~~~~~~~~~~~~~~~~~~~
+/workspaces/src/linux/kernel/printk/printk.c:1738:13: warning: unused function 'syslog_clear' [-Wunused-function]
+ 1738 | static void syslog_clear(void)
+      |             ^~~~~~~~~~~~
+  CC      kernel/irq/handle.o
+  CC      lib/math/div64.o
+  CC      arch/x86/kernel/cpu/aperfmperf.o
+4 warnings generated.
+  CC      kernel/printk/printk_safe.o
+  CC      lib/math/gcd.o
+  CC      lib/math/lcm.o
+  CC      lib/math/int_log.o
+  CC      kernel/irq/manage.o
+  CC      lib/math/int_sqrt.o
+  CC      lib/math/reciprocal_div.o
+  AR      lib/math/built-in.a
+  CC      lib/crc/crc32-main.o
+  CC      kernel/printk/nbcon.o
+  CC      arch/x86/kernel/cpu/cpuid-deps.o
+  AR      lib/crc/built-in.a
+  CC      lib/crypto/blake2s.o
+  CC      arch/x86/kernel/cpu/cpuid_0x2_table.o
+  CC      kernel/printk/printk_ringbuffer.o
+  CC      kernel/irq/spurious.o
+  CC      arch/x86/kernel/cpu/umwait.o
+  CC      lib/crypto/chacha-block-generic.o
+  CC      kernel/irq/resend.o
+  AR      kernel/printk/built-in.a
+  CC      kernel/irq/chip.o
+  AR      lib/crypto/built-in.a
+  CC      lib/iomap.o
+  CC      lib/iomap_copy.o
+  CC      arch/x86/kernel/cpu/powerflags.o
+  CC      kernel/irq/dummychip.o
+  CC      arch/x86/kernel/cpu/topology.o
+  AS      arch/x86/lib/bhi.o
+  CC      lib/devres.o
+  CC      arch/x86/lib/cmdline.o
+  CC      arch/x86/lib/copy_mc.o
+  CC      kernel/irq/devres.o
+  CC      arch/x86/kernel/cpu/feat_ctl.o
+  CC      lib/bitrev.o
+  AS      arch/x86/lib/copy_page_64.o
+  CC      arch/x86/lib/cpu.o
+  CC      arch/x86/kernel/cpu/intel.o
+  CC      lib/xz/xz_dec_syms.o
+  CC      kernel/irq/kexec.o
+  CC      arch/x86/lib/csum-partial_64.o
+  CC      lib/xz/xz_dec_stream.o
+  CC      arch/x86/lib/delay.o
+  CC      arch/x86/kernel/cpu/tsx.o
+  CC      kernel/irq/autoprobe.o
+  CC      arch/x86/lib/insn-eval.o
+  CC      lib/xz/xz_dec_lzma2.o
+  CC      arch/x86/kernel/cpu/amd.o
+  CC      kernel/irq/irqdomain.o
+  CC      lib/xz/xz_dec_bcj.o
+  CC      arch/x86/lib/insn.o
+  AS      arch/x86/lib/memcpy_64.o
+  AR      lib/xz/built-in.a
+  AS      arch/x86/lib/memmove_64.o
+  CC      lib/percpu_counter.o
+  CC      arch/x86/kernel/cpu/hygon.o
+  CC      kernel/irq/migration.o
+  AS      arch/x86/lib/memset_64.o
+  CC      arch/x86/lib/pc-conf-reg.o
+  CC      lib/group_cpus.o
+  CC      arch/x86/kernel/cpu/centaur.o
+  CC      arch/x86/lib/msr-smp.o
+  CC      kernel/irq/cpuhotplug.o
+  CC      arch/x86/lib/cache-smp.o
+  CC      arch/x86/kernel/cpu/zhaoxin.o
+  CC      lib/fw_table.o
+  CC      arch/x86/lib/msr.o
+  CC      arch/x86/kernel/cpu/perfctr-watchdog.o
+  CC      kernel/irq/affinity.o
+  CC      lib/modelos-ucs2.o
+  CC      arch/x86/lib/msr-reg-export.o
+  AR      lib/lib.a
+  AR      lib/built-in.a
+  CC      kernel/rcu/update.o
+  CC      arch/x86/lib/iomem.o
+  CC      kernel/irq/matrix.o
+  CC      arch/x86/kernel/cpu/vmware.o
+  AR      arch/x86/lib/lib.a
+  AR      arch/x86/lib/built-in.a
+  CC      kernel/rcu/sync.o
+  AR      kernel/irq/built-in.a
+  CC      drivers/acpi/tables.o
+  CC      drivers/acpi/osi.o
+  CC      kernel/rcu/srcutree.o
+  CC      arch/x86/kernel/cpu/hypervisor.o
+  CC      arch/x86/kernel/acpi/boot.o
+  CC      arch/x86/kernel/cpu/mshyperv.o
+  CC      drivers/acpi/osl.o
+  CC      kernel/rcu/tree.o
+  CC      arch/x86/kernel/acpi/madt_wakeup.o
+  AR      arch/x86/kernel/cpu/built-in.a
+  CC      kernel/rcu/rcu_segcblist.o
+  CC      drivers/acpi/utils.o
+  CC      drivers/pnp/core.o
+  AS      arch/x86/kernel/acpi/madt_playdead.o
+  AR      arch/x86/kernel/acpi/built-in.a
+  CC      drivers/acpi/reboot.o
+  CC      arch/x86/kernel/reboot.o
+  AR      kernel/rcu/built-in.a
+  CC      kernel/dma/mapping.o
+  CC      drivers/pnp/card.o
+  CC      drivers/acpi/nvs.o
+  CC      arch/x86/kernel/smp.o
+  CC      kernel/dma/direct.o
+  CC      drivers/pnp/driver.o
+  CC      drivers/acpi/wakeup.o
+  CC      arch/x86/kernel/smpboot.o
+  CC      drivers/pnp/resource.o
+  CC      kernel/dma/swiotlb.o
+  CC      drivers/acpi/sleep.o
+  CC      kernel/dma/remap.o
+  CC      drivers/pnp/manager.o
+  CC      arch/x86/kernel/tsc_sync.o
+  CC      drivers/acpi/device_sysfs.o
+  CC      arch/x86/kernel/setup_percpu.o
+  CC      drivers/pnp/support.o
+  AR      kernel/dma/built-in.a
+  CC      kernel/entry/common.o
+  CC      drivers/acpi/device_pm.o
+  CC      drivers/pnp/interface.o
+  CC      arch/x86/kernel/mpparse.o
+  AR      kernel/entry/built-in.a
+  CC      drivers/acpi/bus.o
+  CC      kernel/time/time.o
+  CC      drivers/pnp/quirks.o
+  CC      arch/x86/kernel/apic/apic.o
+  CC      drivers/pnp/system.o
+  CC      kernel/time/timer.o
+  CC      drivers/acpi/glue.o
+  CC      drivers/pnp/pnpacpi/core.o
+  CC      drivers/acpi/scan.o
+  CC      arch/x86/kernel/apic/apic_common.o
+  CC      kernel/time/hrtimer.o
+  CC      drivers/pnp/pnpacpi/rsparser.o
+  CC      arch/x86/kernel/apic/apic_noop.o
+  CC      drivers/acpi/mipi-disco-img.o
+  CC      arch/x86/kernel/apic/ipi.o
+  CC      kernel/time/sleep_timeout.o
+  AR      drivers/pnp/pnpacpi/built-in.a
+  AR      drivers/pnp/built-in.a
+  CC      kernel/time/timekeeping.o
+  CC      arch/x86/kernel/apic/vector.o
+  CC      drivers/acpi/resource.o
+  CC      kernel/time/ntp.o
+  CC      drivers/acpi/acpi_processor.o
+  CC      drivers/acpi/processor_core.o
+  CC      kernel/time/clocksource.o
+  CC      arch/x86/kernel/apic/init.o
+  CC      kernel/time/jiffies.o
+  CC      arch/x86/kernel/apic/hw_nmi.o
+  CC      drivers/acpi/processor_pdc.o
+  CC      drivers/acpi/ec.o
+  CC      kernel/time/timer_list.o
+  CC      kernel/dma.o
+  CC      arch/x86/kernel/apic/io_apic.o
+  CC      kernel/time/timeconv.o
+  CC      drivers/acpi/acpi_apd.o
+  CC      kernel/smp.o
+  CC      kernel/time/alarmtimer.o
+  CC      drivers/acpi/acpi_platform.o
+  CC      arch/x86/kernel/apic/x2apic_phys.o
+  CC      arch/x86/kernel/trace_clock.o
+  CC      kernel/time/posix-stubs.o
+  CC      arch/x86/virt/svm/cmdline.o
+  CC      arch/x86/kernel/apic/x2apic_cluster.o
+  AR      arch/x86/virt/svm/built-in.a
+  CC      drivers/acpi/acpi_pnp.o
+  AR      arch/x86/virt/built-in.a
+  CC      kernel/kexec_handover.o
+/workspaces/src/linux/kernel/time/posix-stubs.c:41:12: warning: unused function 'do_clock_gettime' [-Wunused-function]
+   41 | static int do_clock_gettime(clockid_t which_clock, struct timespec64 *tp)
+      |            ^~~~~~~~~~~~~~~~
+1 warning generated.
+  CC      drivers/acpi/power.o
+  CC      kernel/time/clockevents.o
+  CC      arch/x86/kernel/apic/apic_flat_64.o
+  CC      arch/x86/kernel/apic/probe_64.o
+  CC      kernel/time/tick-common.o
+  CC      drivers/acpi/event.o
+  CC      kernel/stop_machine.o
+  AR      arch/x86/kernel/apic/built-in.a
+  CC      arch/x86/kernel/early_printk.o
+  CC      kernel/time/tick-broadcast.o
+  CC      drivers/acpi/evged.o
+  CC      kernel/irq_work.o
+  CC      arch/x86/kernel/hpet.o
+  AR      kernel/time/built-in.a
+  CC      drivers/acpi/sysfs.o
+  CC      arch/x86/kernel/kvm.o
+  CC      kernel/static_call.o
+  CC      drivers/acpi/property.o
+  CC      arch/x86/kernel/kvmclock.o
+  CC      kernel/static_call_inline.o
+  CC      drivers/acpi/acpi_lpat.o
+  CC      kernel/context_tracking.o
+  CC      kernel/iomem.o
+  CC      arch/x86/kernel/paravirt.o
+  CC      drivers/acpi/acpi_lpit.o
+  CC      drivers/acpi/acpi_pcc.o
+  AR      kernel/built-in.a
+  CC      drivers/acpi/acpi_mrrm.o
+  CC      arch/x86/kernel/pvclock.o
+  CC      drivers/acpi/acpica/dsargs.o
+  CC      drivers/acpi/acpica/dscontrol.o
+  CC      drivers/char/random.o
+  CC      drivers/acpi/acpica/dsdebug.o
+  CC      drivers/acpi/acpica/dsfield.o
+  CC      arch/x86/kernel/unwind_guess.o
+  CC      arch/x86/kernel/vsmp_64.o
+  CC      drivers/acpi/acpica/dsinit.o
+/workspaces/src/linux/drivers/char/random.c:93:30: warning: unused variable 'fasync' [-Wunused-variable]
+   93 | static struct fasync_struct *fasync;
+      |                              ^~~~~~
+/workspaces/src/linux/drivers/char/random.c:1418:17: warning: unused function 'random_poll' [-Wunused-function]
+ 1418 | static __poll_t random_poll(struct file *file, poll_table *wait)
+      |                 ^~~~~~~~~~~
+/workspaces/src/linux/drivers/char/random.c:1452:16: warning: unused function 'random_write_iter' [-Wunused-function]
+ 1452 | static ssize_t random_write_iter(struct kiocb *kiocb, struct iov_iter *iter)
+      |                ^~~~~~~~~~~~~~~~~
+/workspaces/src/linux/drivers/char/random.c:1457:16: warning: unused function 'urandom_read_iter' [-Wunused-function]
+ 1457 | static ssize_t urandom_read_iter(struct kiocb *kiocb, struct iov_iter *iter)
+      |                ^~~~~~~~~~~~~~~~~
+/workspaces/src/linux/drivers/char/random.c:1481:16: warning: unused function 'random_read_iter' [-Wunused-function]
+ 1481 | static ssize_t random_read_iter(struct kiocb *kiocb, struct iov_iter *iter)
+      |                ^~~~~~~~~~~~~~~~
+/workspaces/src/linux/drivers/char/random.c:1496:13: warning: unused function 'random_ioctl' [-Wunused-function]
+ 1496 | static long random_ioctl(struct file *f, unsigned int cmd, unsigned long arg)
+      |             ^~~~~~~~~~~~
+6 warnings generated.
+  AR      drivers/char/built-in.a
+  CC      drivers/acpi/container.o
+  CC      drivers/acpi/acpi_memhotplug.o
+  CC      drivers/acpi/acpica/dsmethod.o
+  LDS     arch/x86/kernel/vmlinux.lds
+  AR      arch/x86/kernel/built-in.a
+  AR      arch/x86/built-in.a
+  CC      drivers/acpi/acpica/dsmthdat.o
+  CC      drivers/acpi/spcr.o
+  CC      drivers/acpi/acpica/dsobject.o
+  CC      drivers/acpi/acpica/dsopcode.o
+  CC      drivers/base/component.o
+  CC      drivers/acpi/dptf/int340x_thermal.o
+  CC      drivers/acpi/acpica/dspkginit.o
+  CC      drivers/acpi/x86/apple.o
+  AR      drivers/acpi/dptf/built-in.a
+  CC      drivers/acpi/acpica/dsutils.o
+  CC      drivers/acpi/x86/cmos_rtc.o
+  CC      drivers/base/core.o
+  CC      drivers/acpi/x86/s2idle.o
+  CC      drivers/acpi/acpica/dswexec.o
+  CC      drivers/acpi/acpica/dswload.o
+  CC      drivers/acpi/x86/utils.o
+  CC      drivers/acpi/x86/blacklist.o
+  CC      drivers/acpi/acpica/dswload2.o
+  CC      drivers/base/bus.o
+  CC      drivers/acpi/acpica/dswscope.o
+  CC      drivers/base/dd.o
+  AR      drivers/acpi/x86/built-in.a
+  CC      drivers/acpi/acpica/dswstate.o
+  CC      drivers/acpi/acpica/evevent.o
+  CC      drivers/base/syscore.o
+  CC      drivers/acpi/acpica/evgpe.o
+  CC      drivers/misc/eeprom/eeprom_93cx6.o
+  CC      drivers/base/driver.o
+  CC      drivers/acpi/acpica/evgpeblk.o
+  CC      drivers/base/class.o
+  AR      drivers/misc/eeprom/built-in.a
+  AR      drivers/misc/built-in.a
+  CC      drivers/acpi/acpica/evgpeinit.o
+  CC      drivers/acpi/acpica/evgpeutil.o
+  CC      drivers/base/platform.o
+  CC      drivers/acpi/acpica/evglock.o
+  CC      drivers/acpi/acpica/evhandler.o
+  CC      drivers/base/cpu.o
+  CC      drivers/acpi/acpica/evmisc.o
+  CC      drivers/acpi/acpica/evregion.o
+  CC      drivers/acpi/acpica/evrgnini.o
+  CC      drivers/acpi/acpica/evsci.o
+  CC      drivers/base/firmware.o
+  CC      drivers/acpi/acpica/evxface.o
+  CC      drivers/base/init.o
+  CC      drivers/acpi/acpica/evxfevnt.o
+  CC      drivers/base/map.o
+  CC      drivers/base/devres.o
+  CC      drivers/acpi/acpica/evxfgpe.o
+  CC      drivers/base/attribute_container.o
+  CC      drivers/acpi/acpica/evxfregn.o
+  CC      drivers/acpi/acpica/exconcat.o
+  CC      drivers/rtc/lib.o
+  CC      drivers/base/transport_class.o
+  CC      drivers/rtc/rtc-mc146818-lib.o
+  CC      drivers/acpi/acpica/exconfig.o
+  CC      drivers/base/topology.o
+  CC      drivers/base/container.o
+  CC      drivers/acpi/acpica/exconvrt.o
+  AR      drivers/rtc/built-in.a
+  CC      drivers/acpi/acpica/excreate.o
+  CC      drivers/base/property.o
+  CC      drivers/base/cacheinfo.o
+  CC      drivers/base/swnode.o
+  CC      drivers/acpi/acpica/exdebug.o
+  CC      drivers/acpi/acpica/exdump.o
+  CC      drivers/acpi/acpica/exfield.o
+  CC      drivers/base/faux.o
+  CC      drivers/acpi/acpica/exfldio.o
+  CC      drivers/acpi/acpica/exmisc.o
+  CC      drivers/acpi/acpica/exmutex.o
+  CC      drivers/base/firmware_loader/builtin/main.o
+  CC      drivers/base/physical_location.o
+  CC      drivers/acpi/acpica/exnames.o
+  CC      drivers/power/supply/power_supply_core.o
+  AR      drivers/base/firmware_loader/builtin/built-in.a
+  AR      drivers/base/firmware_loader/built-in.a
+  CC      drivers/thermal/thermal_core.o
+  CC      drivers/acpi/acpica/exoparg1.o
+  AR      drivers/base/built-in.a
+  CC      drivers/acpi/acpica/exoparg2.o
+  AR      drivers/power/supply/built-in.a
+  AR      drivers/power/built-in.a
+  CC      drivers/acpi/acpica/exoparg3.o
+  CC      drivers/acpi/acpica/exoparg6.o
+  CC      drivers/acpi/acpica/exprep.o
+  CC      drivers/acpi/acpica/exregion.o
+  CC      drivers/thermal/thermal_sysfs.o
+  CC      drivers/clocksource/acpi_pm.o
+  CC      drivers/thermal/thermal_trip.o
+  CC      drivers/acpi/acpica/exresnte.o
+  CC      drivers/acpi/acpica/exresolv.o
+  CC      drivers/thermal/thermal_helpers.o
+  CC      drivers/thermal/thermal_thresholds.o
+  CC      drivers/clocksource/i8253.o
+  CC      drivers/acpi/acpica/exresop.o
+  CC      drivers/thermal/gov_step_wise.o
+  AR      drivers/clocksource/built-in.a
+  CC      drivers/acpi/acpica/exserial.o
+  CC      drivers/mailbox/mailbox.o
+  CC      drivers/mailbox/pcc.o
+  CC      drivers/thermal/intel/therm_throt.o
+  CC      drivers/acpi/acpica/exstore.o
+  CC      drivers/acpi/acpica/exstoren.o
+  AR      drivers/mailbox/built-in.a
+  CC      drivers/acpi/acpica/exstorob.o
+  CC      drivers/acpi/acpica/exsystem.o
+  CC      drivers/acpi/acpica/extrace.o
+  CC      drivers/acpi/acpica/exutils.o
+  CC      drivers/acpi/acpica/hwacpi.o
+  AR      drivers/thermal/intel/built-in.a
+  AR      drivers/thermal/built-in.a
+  CC      drivers/acpi/acpica/hwesleep.o
+  CC      drivers/acpi/acpica/hwgpe.o
+  CC      drivers/acpi/acpica/hwregs.o
+  CC      drivers/acpi/acpica/hwsleep.o
+  CC      drivers/acpi/acpica/hwvalid.o
+  CC      drivers/acpi/acpica/hwxface.o
+  CC      drivers/acpi/acpica/hwxfsleep.o
+  CC      drivers/acpi/acpica/nsaccess.o
+  CC      drivers/acpi/acpica/nsalloc.o
+  CC      drivers/acpi/acpica/nsarguments.o
+  CC      drivers/acpi/acpica/nsconvert.o
+  CC      drivers/acpi/acpica/nsdump.o
+  CC      drivers/acpi/acpica/nseval.o
+  CC      drivers/acpi/acpica/nsinit.o
+  CC      drivers/acpi/acpica/nsload.o
+  CC      drivers/acpi/acpica/nsnames.o
+  CC      drivers/acpi/acpica/nsobject.o
+  CC      drivers/acpi/acpica/nsparse.o
+  CC      drivers/acpi/acpica/nspredef.o
+  CC      drivers/acpi/acpica/nsprepkg.o
+  CC      drivers/acpi/acpica/nsrepair.o
+  CC      drivers/acpi/acpica/nsrepair2.o
+  CC      drivers/acpi/acpica/nssearch.o
+  CC      drivers/acpi/acpica/nsutils.o
+  CC      drivers/acpi/acpica/nswalk.o
+  CC      drivers/acpi/acpica/nsxfeval.o
+  CC      drivers/acpi/acpica/nsxfname.o
+  CC      drivers/acpi/acpica/nsxfobj.o
+  CC      drivers/acpi/acpica/psargs.o
+  CC      drivers/acpi/acpica/psloop.o
+  CC      drivers/acpi/acpica/psobject.o
+  CC      drivers/acpi/acpica/psopcode.o
+  CC      drivers/acpi/acpica/psopinfo.o
+  CC      drivers/acpi/acpica/psparse.o
+  CC      drivers/acpi/acpica/psscope.o
+  CC      drivers/acpi/acpica/pstree.o
+  CC      drivers/acpi/acpica/psutils.o
+  CC      drivers/acpi/acpica/pswalk.o
+  CC      drivers/acpi/acpica/psxface.o
+  CC      drivers/acpi/acpica/rsaddr.o
+  CC      drivers/acpi/acpica/rscalc.o
+  CC      drivers/acpi/acpica/rscreate.o
+  CC      drivers/acpi/acpica/rsdumpinfo.o
+  CC      drivers/acpi/acpica/rsinfo.o
+  CC      drivers/acpi/acpica/rsio.o
+  CC      drivers/acpi/acpica/rsirq.o
+  CC      drivers/acpi/acpica/rslist.o
+  CC      drivers/acpi/acpica/rsmemory.o
+  CC      drivers/acpi/acpica/rsmisc.o
+  CC      drivers/acpi/acpica/rsserial.o
+  CC      drivers/acpi/acpica/rsutils.o
+  CC      drivers/acpi/acpica/rsxface.o
+  CC      drivers/acpi/acpica/tbdata.o
+  CC      drivers/acpi/acpica/tbfadt.o
+  CC      drivers/acpi/acpica/tbfind.o
+  CC      drivers/acpi/acpica/tbinstal.o
+  CC      drivers/acpi/acpica/tbprint.o
+  CC      drivers/acpi/acpica/tbutils.o
+  CC      drivers/acpi/acpica/tbxface.o
+  CC      drivers/acpi/acpica/tbxfload.o
+  CC      drivers/acpi/acpica/tbxfroot.o
+  CC      drivers/acpi/acpica/utaddress.o
+  CC      drivers/acpi/acpica/utalloc.o
+  CC      drivers/acpi/acpica/utascii.o
+  CC      drivers/acpi/acpica/utbuffer.o
+  CC      drivers/acpi/acpica/utcksum.o
+  CC      drivers/acpi/acpica/utcopy.o
+  CC      drivers/acpi/acpica/utexcep.o
+  CC      drivers/acpi/acpica/utdebug.o
+  CC      drivers/acpi/acpica/utdecode.o
+  CC      drivers/acpi/acpica/utdelete.o
+  CC      drivers/acpi/acpica/uterror.o
+  CC      drivers/acpi/acpica/uteval.o
+  CC      drivers/acpi/acpica/utglobal.o
+  CC      drivers/acpi/acpica/uthex.o
+  CC      drivers/acpi/acpica/utids.o
+  CC      drivers/acpi/acpica/utinit.o
+  CC      drivers/acpi/acpica/utlock.o
+  CC      drivers/acpi/acpica/utmath.o
+  CC      drivers/acpi/acpica/utmisc.o
+  CC      drivers/acpi/acpica/utmutex.o
+  CC      drivers/acpi/acpica/utnonansi.o
+  CC      drivers/acpi/acpica/utobject.o
+  CC      drivers/acpi/acpica/utosi.o
+  CC      drivers/acpi/acpica/utownerid.o
+  CC      drivers/acpi/acpica/utpredef.o
+  CC      drivers/acpi/acpica/utresdecode.o
+  CC      drivers/acpi/acpica/utresrc.o
+  CC      drivers/acpi/acpica/utstate.o
+  CC      drivers/acpi/acpica/utstring.o
+  CC      drivers/acpi/acpica/utstrsuppt.o
+  CC      drivers/acpi/acpica/utstrtoul64.o
+  CC      drivers/acpi/acpica/utxface.o
+  CC      drivers/acpi/acpica/utxfinit.o
+  CC      drivers/acpi/acpica/utxferror.o
+  CC      drivers/acpi/acpica/utxfmutex.o
+  AR      drivers/acpi/acpica/built-in.a
+  AR      drivers/acpi/built-in.a
+  AR      drivers/built-in.a
+  AR      built-in.a
+  AR      vmlinux.a
+  GEN     .tmp_initcalls.lds
+  LD      vmlinux.o
+vmlinux.o: warning: objtool: fpu__init_system_xstate+0x256: unreachable instruction
+vmlinux.o: warning: objtool: ssb_apply_mitigation+0x53: unreachable instruction
+vmlinux.o: warning: objtool: phys_p4d_init+0x184: unreachable instruction
+vmlinux.o: warning: objtool: vmemmap_p4d_populate+0xbf: unreachable instruction
+vmlinux.o: warning: objtool: speculation_ctrl_update+0x13e: unreachable instruction
+vmlinux.o: warning: objtool: __switch_to_xtra+0x2dd: unreachable instruction
+vmlinux.o: warning: objtool: x86_match_cpu+0x9b: unreachable instruction
+vmlinux.o: warning: objtool: x86_virt_spec_ctrl+0x36: unreachable instruction
+  MODPOST vmlinux.symvers
+  CC      .vmlinux.export.o
+  UPD     include/generated/utsversion.h
+  CC      init/version-timestamp.o
+  LD      vmlinux.unstripped
+  NM      System.map
+  SORTTAB vmlinux.unstripped
+  OBJCOPY vmlinux
+  GEN     modules.builtin.modinfo
+  GEN     modules.builtin
+  CC      arch/x86/boot/pm.o
+  AS      arch/x86/boot/pmjump.o
+  CC      arch/x86/boot/version.o
+  AS      arch/x86/boot/compressed/head_64.o
+  VOFFSET arch/x86/boot/compressed/../voffset.h
+  CC      arch/x86/boot/compressed/cmdline.o
+  CC      arch/x86/boot/compressed/error.o
+  OBJCOPY arch/x86/boot/compressed/vmlinux.bin
+  CC      arch/x86/boot/compressed/early_serial_console.o
+  CC      arch/x86/boot/compressed/ident_map_64.o
+  CC      arch/x86/boot/compressed/idt_64.o
+  AS      arch/x86/boot/compressed/idt_handlers_64.o
+  CC      arch/x86/boot/compressed/pgtable_64.o
+  CC      arch/x86/boot/compressed/acpi.o
+  CC      arch/x86/boot/compressed/misc.o
+  XZKERN  arch/x86/boot/compressed/vmlinux.bin.xz
+  MKPIGGY arch/x86/boot/compressed/piggy.S
+  AS      arch/x86/boot/compressed/piggy.o
+  LD      arch/x86/boot/compressed/vmlinux
+  ZOFFSET arch/x86/boot/zoffset.h
+  OBJCOPY arch/x86/boot/vmlinux.bin
+  AS      arch/x86/boot/header.o
+  LD      arch/x86/boot/setup.elf
+  OBJCOPY arch/x86/boot/setup.bin
+  BUILD   arch/x86/boot/bzImage
+Kernel: arch/x86/boot/bzImage is ready  (#5)
+make[1]: Leaving directory '/workspaces/build/modelos-kho-test'
+make: Leaving directory '/workspaces/src/linux'
+make: Entering directory '/workspaces/src/linux'
+make[1]: Entering directory '/workspaces/build/modelos-kho-producer'
+  SYNC    include/config/auto.conf
+  GEN     Makefile
+  GEN     Makefile
+  CC      scripts/mod/devicetable-offsets.s
+  CC      kernel/bounds.s
+  CC      arch/x86/kernel/asm-offsets.s
+  CC      kernel/sched/rq-offsets.s
+  CALL    /workspaces/src/linux/scripts/checksyscalls.sh
+  DESCEND objtool
+  INSTALL libsubcmd_headers
+make[1]: Leaving directory '/workspaces/build/modelos-kho-producer'
+make: Leaving directory '/workspaces/src/linux'
+make: Entering directory '/workspaces/src/linux'
+make[1]: Entering directory '/workspaces/build/modelos-kho-test/probe'
+  CC [M]  verify.o
+  MODPOST Module.symvers
+  CC [M]  verify.mod.o
+  CC [M]  .module-common.o
+  LD [M]  verify.ko
+make[1]: Leaving directory '/workspaces/build/modelos-kho-test/probe'
+make: Leaving directory '/workspaces/src/linux'
+VM_COMMAND qemu-system-x86_64 -machine pc,accel=kvm -cpu host -smp 4 -m 4096 -nodefaults -display none -serial stdio -monitor none -no-reboot -qmp unix:/workspaces/build/modelos-kho-test/qmp.sock,server=on,wait=off -kernel /workspaces/build/modelos-kho-producer/arch/x86/boot/bzImage -initrd /workspaces/build/modelos-kho-test/cold.cpio.gz -append console=ttyS0,115200 kho=on kho_scratch=256M reserve_mem=2M:4096:modelos-image panic=-1
+Linux version 6.18.57+ (root@coder-21b4f7a2-4aca-4772-91b6-de8764c961b4-d7dcfd76f-5dvm6) (Debian clang version 19.1.7 (3+b1), Debian LLD 19.1.7) #3 SMP Sun Nov  1 18:54:28 UTC 2026
+Command line: console=ttyS0,115200 kho=on kho_scratch=256M reserve_mem=2M:4096:modelos-image panic=-1
+BIOS-provided physical RAM map:
+BIOS-e820: [mem 0x0000000000000000-0x000000000009fbff] usable
+BIOS-e820: [mem 0x000000000009fc00-0x000000000009ffff] reserved
+BIOS-e820: [mem 0x00000000000f0000-0x00000000000fffff] reserved
+BIOS-e820: [mem 0x0000000000100000-0x00000000bffdffff] usable
+BIOS-e820: [mem 0x00000000bffe0000-0x00000000bfffffff] reserved
+BIOS-e820: [mem 0x00000000feffc000-0x00000000feffffff] reserved
+BIOS-e820: [mem 0x00000000fffc0000-0x00000000ffffffff] reserved
+BIOS-e820: [mem 0x0000000100000000-0x000000013fffffff] usable
+Malformed early option 'kho_scratch'
+NX (Execute Disable) protection: active
+APIC: Static calls initialized
+Hypervisor detected: KVM
+last_pfn = 0xbffe0 max_arch_pfn = 0x400000000
+kvm-clock: Using msrs 4b564d01 and 4b564d00
+kvm-clock: using sched offset of 524245715 cycles
+clocksource: kvm-clock: mask: 0xffffffffffffffff max_cycles: 0x1cd42e4dffb, max_idle_ns: 881590591483 ns
+tsc: Detected 3686.400 MHz processor
+last_pfn = 0x140000 max_arch_pfn = 0x400000000
+x86/PAT: PAT support disabled because CONFIG_X86_PAT is disabled in the kernel.
+x86/PAT: Configuration [0-7]: WB  WT  UC- UC  WB  WT  UC- UC  
+last_pfn = 0xbffe0 max_arch_pfn = 0x400000000
+found SMP MP-table at [mem 0x000f5480-0x000f548f]
+Using GB pages for direct mapping
+RAMDISK: [mem 0xbfddb000-0xbffdffff]
+ACPI: Early table checksum verification disabled
+ACPI: RSDP 0x00000000000F5290 000014 (v00 BOCHS )
+ACPI: RSDT 0x00000000BFFE241D 000034 (v01 BOCHS  BXPC     00000001 BXPC 00000001)
+ACPI: FACP 0x00000000BFFE22B9 000074 (v01 BOCHS  BXPC     00000001 BXPC 00000001)
+ACPI: DSDT 0x00000000BFFE0040 002279 (v01 BOCHS  BXPC     00000001 BXPC 00000001)
+ACPI: FACS 0x00000000BFFE0000 000040
+ACPI: APIC 0x00000000BFFE232D 000090 (v03 BOCHS  BXPC     00000001 BXPC 00000001)
+ACPI: HPET 0x00000000BFFE23BD 000038 (v01 BOCHS  BXPC     00000001 BXPC 00000001)
+ACPI: WAET 0x00000000BFFE23F5 000028 (v01 BOCHS  BXPC     00000001 BXPC 00000001)
+ACPI: Reserving FACP table memory at [mem 0xbffe22b9-0xbffe232c]
+ACPI: Reserving DSDT table memory at [mem 0xbffe0040-0xbffe22b8]
+ACPI: Reserving FACS table memory at [mem 0xbffe0000-0xbffe003f]
+ACPI: Reserving APIC table memory at [mem 0xbffe232d-0xbffe23bc]
+ACPI: Reserving HPET table memory at [mem 0xbffe23bd-0xbffe23f4]
+ACPI: Reserving WAET table memory at [mem 0xbffe23f5-0xbffe241c]
+Zone ranges:
+  DMA32    [mem 0x0000000000001000-0x00000000ffffffff]
+  Normal   [mem 0x0000000100000000-0x000000013fffffff]
+Movable zone start for each node
+Early memory node ranges
+  node   0: [mem 0x0000000000001000-0x000000000009efff]
+  node   0: [mem 0x0000000000100000-0x00000000bffdffff]
+  node   0: [mem 0x0000000100000000-0x000000013fffffff]
+Initmem setup node 0 [mem 0x0000000000001000-0x000000013fffffff]
+On node 0, zone DMA32: 1 pages in unavailable ranges
+On node 0, zone DMA32: 97 pages in unavailable ranges
+On node 0, zone Normal: 32 pages in unavailable ranges
+ACPI: PM-Timer IO Port: 0x608
+ACPI: LAPIC_NMI (acpi_id[0xff] dfl dfl lint[0x1])
+IOAPIC[0]: apic_id 0, version 17, address 0xfec00000, GSI 0-23
+ACPI: INT_SRC_OVR (bus 0 bus_irq 0 global_irq 2 dfl dfl)
+ACPI: INT_SRC_OVR (bus 0 bus_irq 5 global_irq 5 high level)
+ACPI: INT_SRC_OVR (bus 0 bus_irq 9 global_irq 9 high level)
+ACPI: INT_SRC_OVR (bus 0 bus_irq 10 global_irq 10 high level)
+ACPI: INT_SRC_OVR (bus 0 bus_irq 11 global_irq 11 high level)
+ACPI: Using ACPI (MADT) for SMP configuration information
+ACPI: HPET id: 0x8086a201 base: 0xfed00000
+TSC deadline timer available
+CPU topo: Max. logical packages:   1
+CPU topo: Max. logical dies:       1
+CPU topo: Max. dies per package:   1
+CPU topo: Max. threads per core:   1
+CPU topo: Num. cores per package:     4
+CPU topo: Num. threads per package:   4
+CPU topo: Allowing 4 present CPUs plus 0 hotplug CPUs
+kvm-guest: APIC: eoi() replaced with 0xffffffffa4e42f50()
+kvm-guest: KVM setup pv remote TLB flush
+kvm-guest: setup PV sched yield
+[mem 0xc0000000-0xfeffbfff] available for PCI devices
+Booting paravirtualized kernel on KVM
+clocksource: refined-jiffies: mask: 0xffffffff max_cycles: 0xffffffff, max_idle_ns: 7645519600211568 ns
+setup_percpu: NR_CPUS:4 nr_cpumask_bits:4 nr_cpu_ids:4 nr_node_ids:1
+percpu: Embedded 38 pages/cpu s116256 r8192 d31200 u524288
+Kernel command line: console=ttyS0,115200 kho=on kho_scratch=256M reserve_mem=2M:4096:modelos-image panic=-1
+random: crng init done
+printk: log buffer data + meta data: 131072 + 458752 = 589824 bytes
+Dentry cache hash table entries: 524288 (order: 10, 4194304 bytes, linear)
+Inode-cache hash table entries: 262144 (order: 9, 2097152 bytes, linear)
+software IO TLB: area num 4.
+Built 1 zonelists, mobility grouping on.  Total pages: 1048446
+mem auto-init: stack:all(zero), heap alloc:off, heap free:off
+SLUB: HWalign=64, Order=0-1, MinObjects=0, CPUs=4, Nodes=1
+rcu: Hierarchical RCU implementation.
+rcu: RCU calculated value of scheduler-enlistment delay is 25 jiffies.
+NR_IRQS: 4352, nr_irqs: 72, preallocated irqs: 16
+rcu: srcu_init: Setting srcu_struct sizes based on contention.
+clocksource: jiffies: mask: 0xffffffff max_cycles: 0xffffffff, max_idle_ns: 7645041785100000 ns
+printk: legacy console [ttyS0] enabled
+ACPI: Core revision 20250807
+clocksource: hpet: mask: 0xffffffff max_cycles: 0xffffffff, max_idle_ns: 19112604467 ns
+APIC: Switch to symmetric I/O mode setup
+x2apic enabled
+APIC: Switched APIC routing to: physical x2apic
+kvm-guest: APIC: send_IPI_mask() replaced with 0xffffffffa4e42d60()
+kvm-guest: APIC: send_IPI_mask_allbutself() replaced with 0xffffffffa4e42d70()
+kvm-guest: setup PV IPIs
+..TIMER: vector=0x30 apic1=0 pin1=2 apic2=-1 pin2=-1
+clocksource: tsc-early: mask: 0xffffffffffffffff max_cycles: 0x6a464ae9873, max_idle_ns: 881590529744 ns
+Calibrating delay loop (skipped) preset value.. 7372.80 BogoMIPS (lpj=14745600)
+Last level iTLB entries: 4KB 0, 2MB 0, 4MB 0
+Last level dTLB entries: 4KB 0, 2MB 0, 4MB 0, 1GB 0
+mitigations: Enabled attack vectors: SMT mitigations: off
+Speculative Store Bypass: Vulnerable
+Spectre V2 : Vulnerable
+Spectre V1 : Vulnerable: __user pointer sanitization and usercopy barriers only; no swapgs barriers
+x86/fpu: Supporting XSAVE feature 0x001: 'x87 floating point registers'
+x86/fpu: Supporting XSAVE feature 0x002: 'SSE registers'
+x86/fpu: Supporting XSAVE feature 0x004: 'AVX registers'
+x86/fpu: Supporting XSAVE feature 0x200: 'Protection Keys User registers'
+x86/fpu: xstate_offset[2]:  576, xstate_sizes[2]:  256
+x86/fpu: xstate_offset[9]:  832, xstate_sizes[9]:    8
+x86/fpu: Enabled xstate features 0x207, context size is 840 bytes, using 'compacted' format.
+Freeing SMP alternatives memory: 12K
+pid_max: default: 32768 minimum: 301
+Mount-cache hash table entries: 8192 (order: 4, 65536 bytes, linear)
+Mountpoint-cache hash table entries: 8192 (order: 4, 65536 bytes, linear)
+smpboot: CPU0: Intel(R) Core(TM) Ultra 9 285K (family: 0x6, model: 0xc6, stepping: 0x2)
+Performance Events: unsupported CPU family 6 model 198 no PMU driver, software events only.
+signal: max sigframe size: 3232
+rcu: Hierarchical SRCU implementation.
+rcu: 	Max phase no-delay instances is 1000.
+smp: Bringing up secondary CPUs ...
+smpboot: x86: Booting SMP configuration:
+.... node  #0, CPUs:      #1 #2 #3
+smp: Brought up 1 node, 4 CPUs
+smpboot: Total of 4 processors activated (29491.20 BogoMIPS)
+Memory: 2796888K/4193784K available (4743K kernel code, 756K rwdata, 752K rodata, 828K init, 448K bss, 1394792K reserved, 0K cma-reserved)
+devtmpfs: initialized
+thermal_sys: Registered thermal governor 'step_wise'
+cpuidle: using governor ladder
+PCI: Using configuration type 1 for base access
+ACPI: Added _OSI(Module Device)
+ACPI: Added _OSI(Processor Device)
+ACPI: Added _OSI(Processor Aggregator Device)
+ACPI: 1 ACPI AML tables successfully acquired and loaded
+ACPI: Interpreter enabled
+ACPI: PM: (supports S0 S5)
+ACPI: Using IOAPIC for interrupt routing
+PCI: Using host bridge windows from ACPI; if necessary, use "pci=nocrs" and report a bug
+PCI: Using E820 reservations for host bridge windows
+ACPI: Enabled 2 GPEs in block 00 to 0F
+ACPI: PCI Root Bridge [PCI0] (domain 0000 [bus 00-ff])
+acpi PNP0A03:00: _OSC: OS supports [ASPM ClockPM Segments HPX-Type3]
+acpi PNP0A03:00: PCIe port services disabled; not requesting _OSC control
+acpi PNP0A03:00: fail to add MMCONFIG information, can't access extended configuration space under this bridge
+PCI host bridge to bus 0000:00
+pci_bus 0000:00: root bus resource [io  0x0000-0x0cf7 window]
+pci_bus 0000:00: root bus resource [io  0x0d00-0xffff window]
+pci_bus 0000:00: root bus resource [mem 0x000a0000-0x000bffff window]
+pci_bus 0000:00: root bus resource [mem 0xc0000000-0xfebfffff window]
+pci_bus 0000:00: root bus resource [mem 0x140000000-0x1bfffffff window]
+pci_bus 0000:00: root bus resource [bus 00-ff]
+pci 0000:00:00.0: [8086:1237] type 00 class 0x060000 conventional PCI endpoint
+pci 0000:00:01.0: [8086:7000] type 00 class 0x060100 conventional PCI endpoint
+pci 0000:00:01.1: [8086:7010] type 00 class 0x010180 conventional PCI endpoint
+pci 0000:00:01.1: BAR 4 [io  0xc000-0xc00f]
+pci 0000:00:01.1: BAR 0 [io  0x01f0-0x01f7]: legacy IDE quirk
+pci 0000:00:01.1: BAR 1 [io  0x03f6]: legacy IDE quirk
+pci 0000:00:01.1: BAR 2 [io  0x0170-0x0177]: legacy IDE quirk
+pci 0000:00:01.1: BAR 3 [io  0x0376]: legacy IDE quirk
+pci 0000:00:01.3: [8086:7113] type 00 class 0x068000 conventional PCI endpoint
+pci 0000:00:01.3: quirk: [io  0x0600-0x063f] claimed by PIIX4 ACPI
+pci 0000:00:01.3: quirk: [io  0x0700-0x070f] claimed by PIIX4 SMB
+ACPI: PCI: Interrupt link LNKA configured for IRQ 10
+ACPI: PCI: Interrupt link LNKB configured for IRQ 10
+ACPI: PCI: Interrupt link LNKC configured for IRQ 11
+ACPI: PCI: Interrupt link LNKD configured for IRQ 11
+ACPI: PCI: Interrupt link LNKS configured for IRQ 9
+PCI: Using ACPI for IRQ routing
+vgaarb: loaded
+clocksource: Switched to clocksource kvm-clock
+ACPI: Failed to create genetlink family for ACPI event
+pnp: PnP ACPI init
+pnp: PnP ACPI: found 4 devices
+clocksource: acpi_pm: mask: 0xffffff max_cycles: 0xffffff, max_idle_ns: 2085701024 ns
+pci_bus 0000:00: resource 4 [io  0x0000-0x0cf7 window]
+pci_bus 0000:00: resource 5 [io  0x0d00-0xffff window]
+pci_bus 0000:00: resource 6 [mem 0x000a0000-0x000bffff window]
+pci_bus 0000:00: resource 7 [mem 0xc0000000-0xfebfffff window]
+pci_bus 0000:00: resource 8 [mem 0x140000000-0x1bfffffff window]
+pci 0000:00:01.0: PIIX3: Enabling Passive Release
+pci 0000:00:00.0: Limiting direct PCI/PCI transfers
+PCI: CLS 0 bytes, default 64
+PCI-DMA: Using software bounce buffering for IO (SWIOTLB)
+Unpacking initramfs...
+software IO TLB: mapped [mem 0x00000000bbddb000-0x00000000bfddb000] (64MB)
+RAPL PMU: API unit is 2^-32 Joules, 0 fixed counters, 10737418240 ms ovfl timer
+clocksource: tsc: mask: 0xffffffffffffffff max_cycles: 0x6a464ae9873, max_idle_ns: 881590529744 ns
+workingset: timestamp_bits=62 max_order=20 bucket_order=0
+Serial: 8250/16550 driver, 4 ports, IRQ sharing disabled
+00:03: ttyS0 at I/O 0x3f8 (irq = 4, base_baud = 115200) is a 16550A
+intel_pstate: CPU model not supported
+IPI shorthand broadcast: enabled
+sched_clock: Marking stable (145346937, 54278003)->(204825007, -5200067)
+Freeing initrd memory: 2068K
+Freeing unused kernel image (initmem) memory: 828K
+Write protecting the kernel read-only data: 8192k
+Freeing unused kernel image (text/rodata gap) memory: 1400K
+Freeing unused kernel image (rodata/data gap) memory: 1296K
+Run /init as init process
+verify: loading out-of-tree module taints kernel.
+MODELOS_KHO_RAM_PASS kho_boot=0 phys=0x000000013ba00000 bytes=0x0000000000200000 fnv32=6f9c9dc5
+MODELOS_KHO_EXEC_BEGIN
+kexec_core: Starting new kernel
+Linux version 6.18.57+ (root@coder-21b4f7a2-4aca-4772-91b6-de8764c961b4-d7dcfd76f-5dvm6) (Debian clang version 19.1.7 (3+b1), Debian LLD 19.1.7) #5 SMP Sun Nov  1 21:32:11 UTC 2026
+Command line: console=ttyS0,115200 earlyprintk=serial,ttyS0,115200 kho=on reserve_mem=2M:4096:modelos-image panic=-1
+BIOS-provided physical RAM map:
+BIOS-e820: [mem 0x0000000000000000-0x000000000009fbff] usable
+BIOS-e820: [mem 0x000000000009fc00-0x000000000009ffff] reserved
+BIOS-e820: [mem 0x00000000000f0000-0x00000000000fffff] reserved
+BIOS-e820: [mem 0x0000000000100000-0x00000000bffdffff] usable
+BIOS-e820: [mem 0x00000000bffe0000-0x00000000bfffffff] reserved
+BIOS-e820: [mem 0x00000000feffc000-0x00000000feffffff] reserved
+BIOS-e820: [mem 0x00000000fffc0000-0x00000000ffffffff] reserved
+BIOS-e820: [mem 0x0000000100000000-0x000000013fffffff] usable
+random: crng init done
+KHO: found kexec handover data. Will skip init for some devices
+printk: legacy bootconsole [earlyser0] enabled
+NX (Execute Disable) protection: active
+APIC: Static calls initialized
+Hypervisor detected: KVM
+last_pfn = 0xbffe0 max_arch_pfn = 0x400000000
+kvm-clock: Using msrs 4b564d01 and 4b564d00
+kvm-clock: using sched offset of 882511889 cycles
+clocksource: kvm-clock: mask: 0xffffffffffffffff max_cycles: 0x1cd42e4dffb, max_idle_ns: 881590591483 ns
+tsc: Detected 3686.400 MHz processor
+last_pfn = 0x140000 max_arch_pfn = 0x400000000
+x86/PAT: PAT support disabled because CONFIG_X86_PAT is disabled in the kernel.
+x86/PAT: Configuration [0-7]: WB  WT  UC- UC  WB  WT  UC- UC  
+x2apic: enabled by BIOS, switching to x2apic ops
+last_pfn = 0xbffe0 max_arch_pfn = 0x400000000
+found SMP MP-table at [mem 0x000f5480-0x000f548f]
+Using GB pages for direct mapping
+ACPI: Early table checksum verification disabled
+ACPI: RSDP 0x00000000000F5290 000014 (v00 BOCHS )
+ACPI: RSDT 0x00000000BFFE241D 000034 (v01 BOCHS  BXPC     00000001 BXPC 00000001)
+ACPI: FACP 0x00000000BFFE22B9 000074 (v01 BOCHS  BXPC     00000001 BXPC 00000001)
+ACPI: DSDT 0x00000000BFFE0040 002279 (v01 BOCHS  BXPC     00000001 BXPC 00000001)
+ACPI: FACS 0x00000000BFFE0000 000040
+ACPI: APIC 0x00000000BFFE232D 000090 (v03 BOCHS  BXPC     00000001 BXPC 00000001)
+ACPI: HPET 0x00000000BFFE23BD 000038 (v01 BOCHS  BXPC     00000001 BXPC 00000001)
+ACPI: WAET 0x00000000BFFE23F5 000028 (v01 BOCHS  BXPC     00000001 BXPC 00000001)
+ACPI: Reserving FACP table memory at [mem 0xbffe22b9-0xbffe232c]
+ACPI: Reserving DSDT table memory at [mem 0xbffe0040-0xbffe22b8]
+ACPI: Reserving FACS table memory at [mem 0xbffe0000-0xbffe003f]
+ACPI: Reserving APIC table memory at [mem 0xbffe232d-0xbffe23bc]
+ACPI: Reserving HPET table memory at [mem 0xbffe23bd-0xbffe23f4]
+ACPI: Reserving WAET table memory at [mem 0xbffe23f5-0xbffe241c]
+APIC: Switched APIC routing to: cluster x2apic
+Zone ranges:
+  DMA32    [mem 0x0000000000001000-0x00000000ffffffff]
+  Normal   [mem 0x0000000100000000-0x000000013fffffff]
+Movable zone start for each node
+Early memory node ranges
+  node   0: [mem 0x0000000000001000-0x000000000009efff]
+  node   0: [mem 0x0000000000100000-0x000000007a7fffff]
+  node   0: [mem 0x000000007a800000-0x00000000bbbfffff]
+  node   0: [mem 0x00000000bbc00000-0x00000000bffdffff]
+  node   0: [mem 0x0000000100000000-0x0000000130bfffff]
+  node   0: [mem 0x0000000130c00000-0x000000013b3fffff]
+  node   0: [mem 0x000000013b400000-0x000000013fffffff]
+Initmem setup node 0 [mem 0x0000000000001000-0x000000013fffffff]
+On node 0, zone DMA32: 1 pages in unavailable ranges
+On node 0, zone DMA32: 97 pages in unavailable ranges
+On node 0, zone Normal: 32 pages in unavailable ranges
+ACPI: PM-Timer IO Port: 0x608
+ACPI: LAPIC_NMI (acpi_id[0xff] dfl dfl lint[0x1])
+IOAPIC[0]: apic_id 0, version 17, address 0xfec00000, GSI 0-23
+ACPI: INT_SRC_OVR (bus 0 bus_irq 0 global_irq 2 dfl dfl)
+ACPI: INT_SRC_OVR (bus 0 bus_irq 5 global_irq 5 high level)
+ACPI: INT_SRC_OVR (bus 0 bus_irq 9 global_irq 9 high level)
+ACPI: INT_SRC_OVR (bus 0 bus_irq 10 global_irq 10 high level)
+ACPI: INT_SRC_OVR (bus 0 bus_irq 11 global_irq 11 high level)
+ACPI: Using ACPI (MADT) for SMP configuration information
+ACPI: HPET id: 0x8086a201 base: 0xfed00000
+TSC deadline timer available
+CPU topo: Max. logical packages:   1
+CPU topo: Max. logical dies:       1
+CPU topo: Max. dies per package:   1
+CPU topo: Max. threads per core:   1
+CPU topo: Num. cores per package:     4
+CPU topo: Num. threads per package:   4
+CPU topo: Allowing 4 present CPUs plus 0 hotplug CPUs
+kvm-guest: APIC: eoi() replaced with 0xffffffff812151f0()
+kvm-guest: KVM setup pv remote TLB flush
+kvm-guest: setup PV sched yield
+[mem 0xc0000000-0xfeffbfff] available for PCI devices
+Booting paravirtualized kernel on KVM
+clocksource: refined-jiffies: mask: 0xffffffff max_cycles: 0xffffffff, max_idle_ns: 7645519600211568 ns
+setup_percpu: NR_CPUS:4 nr_cpumask_bits:4 nr_cpu_ids:4 nr_node_ids:1
+percpu: Embedded 32 pages/cpu s98912 r0 d32160 u524288
+Kernel command line: console=ttyS0,115200 earlyprintk=serial,ttyS0,115200 kho=on reserve_mem=2M:4096:modelos-image panic=-1
+Revived memory reservation 'modelos-image' from KHO
+printk: log buffer data + meta data: 131072 + 458752 = 589824 bytes
+software IO TLB: area num 4.
+Built 1 zonelists, mobility grouping on.  Total pages: 1048446
+mem auto-init: stack:all(zero), heap alloc:off, heap free:off
+SLUB: HWalign=64, Order=0-1, MinObjects=0, CPUs=4, Nodes=1
+rcu: Hierarchical RCU implementation.
+rcu: RCU calculated value of scheduler-enlistment delay is 25 jiffies.
+NR_IRQS: 4352, nr_irqs: 72, preallocated irqs: 16
+rcu: srcu_init: Setting srcu_struct sizes based on contention.
+clocksource: jiffies: mask: 0xffffffff max_cycles: 0xffffffff, max_idle_ns: 7645041785100000 ns
+ACPI: Core revision 20250807
+clocksource: hpet: mask: 0xffffffff max_cycles: 0xffffffff, max_idle_ns: 19112604467 ns
+APIC: Switch to symmetric I/O mode setup
+APIC: Switched APIC routing to: physical x2apic
+kvm-guest: APIC: send_IPI_mask() replaced with 0xffffffff81215000()
+kvm-guest: APIC: send_IPI_mask_allbutself() replaced with 0xffffffff81215010()
+kvm-guest: setup PV IPIs
+..TIMER: vector=0x30 apic1=0 pin1=2 apic2=-1 pin2=-1
+clocksource: tsc-early: mask: 0xffffffffffffffff max_cycles: 0x6a464ae9873, max_idle_ns: 881590529744 ns
+Calibrating delay loop (skipped) preset value.. 7372.80 BogoMIPS (lpj=14745600)
+Last level iTLB entries: 4KB 0, 2MB 0, 4MB 0
+Last level dTLB entries: 4KB 0, 2MB 0, 4MB 0, 1GB 0
+mitigations: Enabled attack vectors: SMT mitigations: off
+Speculative Store Bypass: Vulnerable
+Spectre V2 : Vulnerable
+Spectre V1 : Vulnerable: __user pointer sanitization and usercopy barriers only; no swapgs barriers
+x86/fpu: Supporting XSAVE feature 0x001: 'x87 floating point registers'
+x86/fpu: Supporting XSAVE feature 0x002: 'SSE registers'
+x86/fpu: Supporting XSAVE feature 0x004: 'AVX registers'
+x86/fpu: xstate_offset[2]:  576, xstate_sizes[2]:  256
+x86/fpu: Enabled xstate features 0x7, context size is 832 bytes, using 'compacted' format.
+Freeing SMP alternatives memory: 4K
+pid_max: default: 32768 minimum: 301
+smpboot: CPU0: Intel(R) Core(TM) Ultra 9 285K (family: 0x6, model: 0xc6, stepping: 0x2)
+rcu: Hierarchical SRCU implementation.
+rcu: 	Max phase no-delay instances is 1000.
+smp: Bringing up secondary CPUs ...
+smpboot: x86: Booting SMP configuration:
+.... node  #0, CPUs:      #1 #2 #3
+smp: Brought up 1 node, 4 CPUs
+smpboot: Total of 4 processors activated (29491.20 BogoMIPS)
+Memory: 4048768K/4193784K available (2913K kernel code, 561K rwdata, 292K rodata, 616K init, 864K bss, 143316K reserved, 0K cma-reserved)
+thermal_sys: Registered thermal governor 'step_wise'
+ACPI: Added _OSI(Module Device)
+ACPI: Added _OSI(Processor Device)
+ACPI: Added _OSI(Processor Aggregator Device)
+ACPI Error: AE_BAD_PARAMETER, During Region initialization (20250807/tbxfload-52)
+ACPI: Unable to load the System Description Tables
+ACPI Error: Could not remove SCI handler (20250807/evmisc-251)
+clocksource: Switched to clocksource kvm-clock
+pnp: PnP ACPI: disabled
+clocksource: acpi_pm: mask: 0xffffff max_cycles: 0xffffff, max_idle_ns: 2085701024 ns
+PCI-DMA: Using software bounce buffering for IO (SWIOTLB)
+software IO TLB: mapped [mem 0x00000000b7000000-0x00000000bb000000] (64MB)
+MODELOS_KHO_RAM_PASS kho_boot=1 phys=0x000000013ba00000 bytes=0x0000000000200000 fnv32=6f9c9dc5
+clocksource: tsc: mask: 0xffffffffffffffff max_cycles: 0x6a464ae9873, max_idle_ns: 881590529744 ns
+platform rtc_cmos: registered platform RTC device (no PNP device found)
+IPI shorthand broadcast: enabled
+sched_clock: Marking stable (777356149, -1034397)->(776654904, -333152)
+Freeing unused kernel image (initmem) memory: 616K
+Write protecting the kernel read-only data: 6144k
+Freeing unused kernel image (text/rodata gap) memory: 1180K
+Freeing unused kernel image (rodata/data gap) memory: 1756K
+modelos: MODELOS_PRIVILEGE cpl=0 cs=0x10 active_mm_init=1
+modelos: MODELOS_KTHREAD_EXIT result=37 expected=37
+modelos: worker cpu=0 actual_cpu=0 pid=35 mm=none online
+modelos: worker cpu=1 actual_cpu=1 pid=36 mm=none online
+modelos: worker cpu=2 actual_cpu=2 pid=37 mm=none online
+modelos: worker cpu=3 actual_cpu=3 pid=38 mm=none online
+modelos: MODELOS_READY workers=4 pid=1 pid1_mm=none uptime_ns=791915376
+modelos: MODELOS_BUSY cpu=0 elapsed_s=10 iterations=6855524352 value=14969597205433876481 cpl=0 mm=none
+modelos: MODELOS_BUSY cpu=1 elapsed_s=10 iterations=6820724736 value=17682260239709372418 cpl=0 mm=none
+modelos: MODELOS_BUSY cpu=2 elapsed_s=10 iterations=6849626112 value=72122415692578819 cpl=0 mm=none
+modelos: MODELOS_BUSY cpu=3 elapsed_s=10 iterations=6813712384 value=434576388500684804 cpl=0 mm=none
+modelos: MODELOS_BUSY cpu=0 elapsed_s=20 iterations=13265272832 value=6974234964465549313 cpl=0 mm=none
+modelos: MODELOS_BUSY cpu=1 elapsed_s=20 iterations=13232766976 value=71763116072108034 cpl=0 mm=none
+modelos: MODELOS_BUSY cpu=2 elapsed_s=20 iterations=13251444736 value=717637966490435587 cpl=0 mm=none
+modelos: MODELOS_BUSY cpu=3 elapsed_s=20 iterations=13176864768 value=8547376531775488004 cpl=0 mm=none
+VM_QMP_QUIT
+{"pass": true, "qemu_exit": 0, "checks": [["0", "0x000000013ba00000", "0x0000000000200000", "6f9c9dc5"], ["1", "0x000000013ba00000", "0x0000000000200000", "6f9c9dc5"]], "busy_cpus": [0, 1, 2, 3]}

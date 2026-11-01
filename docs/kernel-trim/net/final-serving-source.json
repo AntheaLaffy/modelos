@@ -1,0 +1,11 @@
+{
+  "linux_commit": "a27db9238c5086e02e4604f7ee2bd8e7c729cf08",
+  "working_diff_sha256": "51f321790a2dc7dbe0b8f4c434e150d3bd8f11e45cebcd7351e5fd11487e47db",
+  "application_sha256": {
+    "qwen.h": "1fbd5475f1087e136416169b264bd513ddd9d56804f58dc29635832e7c52c858",
+    "qwen_fp.c": "f9f13afd649b752422ebfdca827af8abff19dab8c8a835836771780066ec09b9",
+    "serve_core.c": "7d98e8ec5ff6f9b15fa27ab3a9bade1c3d422eb4bd4aba143cbe43410be2add9",
+    "Makefile": "cae7f39f44a8aebf0c3591bafe732ea3aa763bca6ebc205c733e9148a553ef4d"
+  },
+  "build_script_sha256": "e721292de70e61a227b7c5a026a56a9cfaea2857787577036ba2e381524309ac"
+}

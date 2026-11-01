@@ -1,0 +1,32 @@
+{
+  "profile": "modelos-trim-cpu-rust",
+  "bzImage_bytes": 623616,
+  "vmlinux_bytes": 10990440,
+  "sha256": "92d7079faebc5378cb934e27374a84dc7bd193d295893b259bda0026062e82fc",
+  "config_sha256": "943d280a8fee0d23295eadb34bde7db4b3b26bac8c53b54409bab5b1cf5335d2",
+  "defined_sized_symbols": 8892,
+  "text_symbols": 5442,
+  "families": {
+    "user_only_helpers": [],
+    "user_fpu_syscall_inspection": [],
+    "user_identity_queues_helpers": [],
+    "user_copy": [],
+    "user_frame_and_groups": [],
+    "network_user_frontend": [],
+    "syscall_abi": [],
+    "exec": [],
+    "user_mm": [],
+    "user_signal_ptrace": [],
+    "user_return": [],
+    "vfs": [],
+    "module_loader": [],
+    "nvidia_user": []
+  },
+  "sections": {
+    "text": 3170448,
+    "data": 1373384,
+    "bss": 888832
+  },
+  "selected_input_files": 604,
+  "selected_input_full_lines": 429475
+}
