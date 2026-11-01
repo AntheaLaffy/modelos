@@ -9,6 +9,8 @@ import shutil
 import subprocess
 import time
 
+GATE=os.environ.get('L1_GATE','probe')
+TCP=GATE=='tcp'
 BUILD=Path(os.environ.get('L1_KERNEL_BUILD','/workspaces/build/gpu-serve/modelos-l1'))
 MEMORY=int(os.environ.get('L1_GUEST_MIB','8192'))
 assert 512<=MEMORY<=32768
@@ -49,14 +51,20 @@ qmp=BUILD/'probe-qmp.sock';qmp.unlink(missing_ok=True)
 image=BUILD/'arch/x86/boot/bzImage'
 args=['qemu-system-x86_64','-machine','q35,accel=kvm','-cpu','host,host-phys-bits=on',
       '-global','q35-pcihost.pci-hole64-size=128G','-smp',str(VCPUS),'-m',str(MEMORY),
-      '-nodefaults','-display','none','-serial','stdio','-no-reboot','-monitor','none','-net','none',
+      '-nodefaults','-display','none','-serial','stdio','-no-reboot','-monitor','none',
       '-qmp',f'unix:{qmp},server=on,wait=off','-kernel',str(image),
       '-append','console=ttyS0,115200 earlyprintk=serial,ttyS0,115200 printk.time=1 panic=-1 keep_bootcon']
-if os.environ.get('L1_GATE')=='qwen':
+if not TCP:args+=['-net','none']
+if GATE in ('qwen','tcp'):
     weights=Path('/workspaces/models/qwen3-0.6b/qwen3-bf16.bin')
     assert hashlib.sha256(weights.read_bytes()).hexdigest()=='15f274d4434191168c6f15fa249181aec8691cec378ae066e9e8843a9b171efb'
     args += ['-device',f'loader,file={weights},addr={PHYSICAL:#x},force-raw=on']
     args[args.index('-append')+1]+=f' memmap=1164292K${PHYSICAL:#x} l1_weights_phys={PHYSICAL:#x} l1_gpu_bias={GPU_BIAS:#x} l1_streams={STREAMS}'
+if TCP:
+    with socket.socket() as probe:
+        probe.bind(('127.0.0.1',0));port=probe.getsockname()[1]
+    args+=['-netdev',f'user,id=n0,restrict=on,hostfwd=tcp:127.0.0.1:{port}-:7373','-device','virtio-net-pci,netdev=n0']
+    args[args.index('-append')+1]+=' ip=10.0.2.15::10.0.2.2:255.255.255.0:modelos:eth0:off'
 for device in DEVICES:args+=['-device',f'vfio-pci,host={device}']
 assert '-initrd' not in args
 mode='uefi' if os.environ.get('L1_UEFI')=='1' else 'bios'
@@ -70,8 +78,8 @@ if mode=='uefi':
     args[args.index('-append')+1]+=' efi=noruntime'
 archive=Path('/workspaces/traces/l1')/('kernel-'+mode+'-'+time.strftime('%Y%m%d-%H%M%S',time.gmtime()))
 archive.mkdir(parents=True,exist_ok=False)
-gate=os.environ.get('L1_GATE','probe')
-assert gate in ('probe','resources','replay','qwen')
+gate=GATE
+assert gate in ('probe','resources','replay','qwen','tcp')
 record={'classification':'kernel-only GPU/RM initialization prerequisite; no cubin replay',
         'mode':mode,'guest_mib':MEMORY,'vcpus':VCPUS,'streams':STREAMS,'weights_physical':PHYSICAL,'gpu_bias':GPU_BIAS,'archive':str(archive),'before':before,'command':args,'image_sha256':hashlib.sha256(image.read_bytes()).hexdigest()}
 boot=LOG/'modelos-l1-probe.log'
@@ -80,10 +88,28 @@ with boot.open('w',buffering=1) as log:
     log.write('L1_KERNEL_QEMU '+json.dumps(args)+'\n')
     process=subprocess.Popen(args,stdin=subprocess.DEVNULL,stdout=log,stderr=subprocess.STDOUT)
     try:
-        while time.monotonic()-started<int(os.environ.get('L1_TIMEOUT','180')) and process.poll() is None:
-            text=boot.read_text(errors='replace')
-            if 'MODELOS_READY' in text or 'Kernel panic' in text:break
-            time.sleep(.2)
+        if TCP:
+            (BUILD/'vm.json').write_text(json.dumps(dict(pid=process.pid,host='127.0.0.1',port=port,qmp=str(qmp),image_sha256=record['image_sha256']))+'\n')
+            deadline=time.monotonic()+180
+            while time.monotonic()<deadline and process.poll() is None:
+                text=boot.read_text(errors='replace')
+                if 'SERVE_READY port=7373' in text or 'Kernel panic' in text:break
+                time.sleep(.2)
+            assert 'SERVE_READY port=7373' in boot.read_text(errors='replace'),'TCP service did not start'
+            environment=dict(os.environ,SERVE_BUILD=str(BUILD),SERVE_KERNEL=str(BUILD),SERVE_BOOT_LOG=str(boot),SERVE_RESULTS=str(REPORT/'l1-tcp-acceptance.json'))
+            python='/workspaces/venvs/qwen-serve/bin/python'
+            with (archive/'client.log').open('w') as output:
+                record['tcp_client_exit']=subprocess.run([python,'/workspaces/repository/serve/client.py','--test'],env=environment,stdout=output,stderr=subprocess.STDOUT,timeout=1800).returncode
+            with (archive/'drain.log').open('w') as output:
+                record['tcp_drain_exit']=subprocess.run([python,'/workspaces/repository/serve/client.py','--gpu-drain'],env=environment,stdout=output,stderr=subprocess.STDOUT,timeout=35).returncode
+            shutil.copyfile(REPORT/'l1-tcp-acceptance.json',archive/'acceptance.json')
+            shutil.copyfile(archive/'client.log',REPORT/'l1-tcp-client.log')
+            shutil.copyfile(archive/'drain.log',REPORT/'l1-tcp-drain.log')
+        else:
+            while time.monotonic()-started<int(os.environ.get('L1_TIMEOUT','180')) and process.poll() is None:
+                text=boot.read_text(errors='replace')
+                if 'MODELOS_READY' in text or 'Kernel panic' in text:break
+                time.sleep(.2)
         if process.poll() is None:quit_guest(qmp)
         record['qemu_exit']=process.wait(timeout=15)
     except BaseException as exc:
@@ -98,12 +124,13 @@ if record['needs_host_reboot']:(LOG/'GPU_NEEDS_HOST_REBOOT').write_text('GPU ven
 text=boot.read_text(errors='replace')
 record['probe_pass']='L1_RM_PROBE_PASS' in text and 'L1_RM_CONTEXT cpl=0 mm=none' in text
 record['qwen_pass']='L1_QWEN_PASS cases=5 tokens=320 cpl=0 mm=none' in text
+record['tcp_pass']=TCP and record.get('tcp_client_exit')==0 and record.get('tcp_drain_exit')==0 and 'L1_GPU_TCP_DRAIN release=1 owners=0' in text and 'L1_RM_FREE status=0x00000000 tcp_drain=1' in text
 record['gate']=gate
 record['resources_pass']='L1_REPLAY_RESOURCES_PASS' in text
 record['replay_pass']='L1_REPLAY_PERSISTENT_PASS' in text
 record['kernel_ready']='MODELOS_READY' in text
-record['pass']=record[{'probe':'probe_pass','resources':'resources_pass','replay':'replay_pass','qwen':'qwen_pass'}[gate]] and record['kernel_ready'] and record['qemu_exit']==0
-record['classification']={'probe':'kernel-only GPU/RM initialization prerequisite; no cubin replay','resources':'kernel-only direct RM resource mapping/channel validation; no cubin launch','replay':'kernel-only persistent cubin launch and checked request','qwen':'kernel-only persistent Qwen3-0.6B GPU decode versus CPU reference'}[gate]
+record['pass']=record[{'probe':'probe_pass','resources':'resources_pass','replay':'replay_pass','qwen':'qwen_pass','tcp':'tcp_pass'}[gate]] and record['kernel_ready'] and record['qemu_exit']==0
+record['classification']={'probe':'kernel-only GPU/RM initialization prerequisite; no cubin replay','resources':'kernel-only direct RM resource mapping/channel validation; no cubin launch','replay':'kernel-only persistent cubin launch and checked request','qwen':'kernel-only persistent Qwen3-0.6B GPU decode versus CPU reference','tcp':'kernel-only in-guest TCP requests served by replayed persistent Qwen GPU CTAs'}[gate]
 base='l1-modelos-probe' if gate=='probe' else 'l1-'+gate
 if TAG:base+='-'+TAG
 record['resource_trace_sha256']=hashlib.sha256((Path('/workspaces/repository/serve/gpu-l1/resource-trace.json')).read_bytes()).hexdigest()

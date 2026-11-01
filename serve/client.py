@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Workspace tokenizer/gateway and acceptance tests; nothing here runs in guest."""
 import argparse
+import os
 import hashlib
 import re
 import subprocess
@@ -12,7 +13,10 @@ import struct
 import time
 
 ROOT = Path('/workspaces/repository')
-BUILD = Path('/workspaces/build/serve')
+BUILD = Path(os.environ.get('SERVE_BUILD','/workspaces/build/serve'))
+KERNEL = Path(os.environ.get('SERVE_KERNEL',str(BUILD/'kernel')))
+BOOT_LOG = Path(os.environ.get('SERVE_BOOT_LOG','/workspaces/logs/serve/boot.log'))
+RESULTS = Path(os.environ.get('SERVE_RESULTS',str(ROOT/'docs/minimal-serve/results.json')))
 MAGIC = 0x31534f4d
 HEADER = struct.Struct('<4I')
 
@@ -108,11 +112,20 @@ def wait_ready():
             assert result['userspace_tasks']==0
             return result
         except (OSError,EOFError,FileNotFoundError):
-            log=Path('/workspaces/logs/serve/boot.log').read_text(errors='replace')
+            log=BOOT_LOG.read_text(errors='replace')
             if 'Kernel panic' in log or 'QEMU_EXIT=' in log:
                 raise RuntimeError(log[-6000:])
             time.sleep(1)
     raise TimeoutError('kernel TCP server did not become ready')
+
+
+def gpu_drain():
+    """Stop admissions, fence all GPU work and free the held RM client."""
+    with connect() as sock:
+        sock.sendall(HEADER.pack(MAGIC,4,9001,0))
+        reply=receive(sock)
+        assert reply==(17,9001,0),reply
+    print('GPU_DRAIN_PASS',flush=True)
 
 
 def run_tests():
@@ -176,27 +189,27 @@ def run_tests():
         results['functional_rates']=rates
         results['final']=drained()
         assert all(x>0 for x in results['final']['worker_steps'])
-        boot=Path('/workspaces/logs/serve/boot.log').read_text()
+        boot=BOOT_LOG.read_text()
         assert 'SERVE_USER_ENTRY compiled_out=1 no_initramfs=1' in boot
         for cpu in range(4):
             assert f'SERVE_WORKER cpu={cpu} actual_cpu={cpu} cpl=0 mm=none' in boot
         assert '-initrd' not in boot.splitlines()[0]
         assert 'Kernel panic' not in boot and 'Run /init' not in boot
-        config=(BUILD/'kernel/.config').read_text()
+        config=(KERNEL/'.config').read_text()
         for option in ('BLK_DEV_INITRD','BINFMT_ELF','BINFMT_SCRIPT','IA32_EMULATION',
                        'X86_X32_ABI','X86_VSYSCALL_EMULATION'):
             # Kconfig omits symbols whose dependencies are false. Missing is n.
             assert not re.search(rf'^CONFIG_{option}=[ym]$', config, re.M), option
         assert 'CONFIG_MODELOS_KERNEL_ONLY=y' in config
-        symbols=subprocess.check_output(['nm',str(BUILD/'kernel/vmlinux')],text=True)
+        symbols=subprocess.check_output(['nm',str(KERNEL/'vmlinux')],text=True)
         forbidden=r'(__x64_sys_|__ia32_sys_|entry_SYSCALL|x64_sys_call|sys_call_table|do_syscall_64|kernel_execve|do_execveat_common|bprm_execve|exit_to_user_mode|swapgs_restore_regs_and_return_to_usermode|do_mmap|handle_mm_fault|start_thread|user_mode_thread)'
         remaining=[line for line in symbols.splitlines() if re.search(forbidden,line)]
         assert not remaining, remaining
         vm=json.loads((BUILD/'vm.json').read_text())
         results['binary_checks']={'forbidden_user_entry_symbols':remaining,
                                  'config_sha256':hashlib.sha256(config.encode()).hexdigest(),
-                                 'bzImage_bytes':(BUILD/'kernel/arch/x86/boot/bzImage').stat().st_size,
-                                 'vmlinux_bytes':(BUILD/'kernel/vmlinux').stat().st_size,
+                                 'bzImage_bytes':(KERNEL/'arch/x86/boot/bzImage').stat().st_size,
+                                 'vmlinux_bytes':(KERNEL/'vmlinux').stat().st_size,
                                  'image_sha256':vm['image_sha256']}
         results['ring0_no_userspace']=True
         results['pass']=True
@@ -206,7 +219,7 @@ def run_tests():
         results['error']=repr(exc)
         raise
     finally:
-        (ROOT/'docs/minimal-serve/results.json').write_text(json.dumps(results,indent=2)+'\n')
+        RESULTS.write_text(json.dumps(results,indent=2)+'\n')
 
 
 if __name__=='__main__':
@@ -215,8 +228,11 @@ if __name__=='__main__':
     parser.add_argument('--prompt')
     parser.add_argument('--budget',type=int,default=64)
     parser.add_argument('--stop',action='store_true')
+    parser.add_argument('--gpu-drain',action='store_true')
     args=parser.parse_args()
-    if args.stop:
+    if args.gpu_drain:
+        gpu_drain()
+    elif args.stop:
         stop_vm()
     elif args.test:
         run_tests()

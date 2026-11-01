@@ -27,6 +27,15 @@ test -x "$PTXAS"
 make -C "$nv" -j4 kernel-open/nvidia/nv-kernel.o_binary
 mkdir -p "$out/init/modelos_l1"
 cp "$repo/serve/gpu-l1/modelos.config" "$out/.config"
+if [ "${L1_TCP:-0}" = 1 ]; then
+ L1_QWEN=1
+ "$src/scripts/config" --file "$out/.config" --enable NET --enable INET \
+  --enable NETDEVICES --enable NET_CORE --enable VIRTIO_MENU --enable VIRTIO \
+  --enable VIRTIO_PCI --enable VIRTIO_NET --enable IP_PNP --enable MODELOS_SERVE \
+  --enable MODELOS_L1_TCP --disable IPV6 --disable NETFILTER --disable UNIX \
+  --disable PACKET --disable XFRM --disable IP_PNP_DHCP --disable IP_PNP_BOOTP \
+  --disable IP_PNP_RARP --disable INTEL_MEI --disable VGA_ARB
+fi
 image_args=()
 if [ "${L1_QWEN:-0}" = 1 ]; then
  python3 "$repo/serve/gpu-l1/make-qwen.py" --repo "$repo" --ptxas "$PTXAS"
@@ -46,5 +55,6 @@ probe_flags+=" -I$out/drivers/modelos-nvidia -I$nv/kernel-open"
 # The consumer includes nv-linux.h, so generate driver conftests first.
 make -C "$src" O="$out" LLVM=1 -j4 NV_CFLAGS_FROM_CONFTEST="$probe_flags" drivers/modelos-nvidia/
 make -C "$src" O="$out" LLVM=1 -j4 NV_CFLAGS_FROM_CONFTEST="$probe_flags" bzImage vmlinux
+python3 "$repo/kernel/audit-entry.py" "$out/vmlinux"
 sha256sum "$out/arch/x86/boot/bzImage" "$out/vmlinux" > "$out/SHA256SUMS"
 echo L1_MODEL_OS_IMAGE_BUILT

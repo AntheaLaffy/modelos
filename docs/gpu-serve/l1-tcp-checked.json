@@ -1,0 +1,70 @@
+{
+  "classification": "functional TCP/GPU equivalence and lifecycle; not a performance claim",
+  "golden_tokens": 320,
+  "concurrent_completed_streams": 4,
+  "cancelled_streams": 1,
+  "requests_admitted": 115,
+  "requests_released": 115,
+  "arena_owners": {},
+  "distinct_reused_arenas": {
+    "7": 2080374784,
+    "6": 2013265920,
+    "5": 1946157056,
+    "4": 1879048192,
+    "3": 1811939328
+  },
+  "gpu_pool_bytes": 536870912,
+  "arena_bytes_charged_after_test": 0,
+  "canary_words_checked_per_release": 32,
+  "cpu_inference_object_linked": false,
+  "guest_golden_case_table_linked": false,
+  "persistent_launches": 1,
+  "persistent_ctas": 4,
+  "gpu_steps_by_worker": [
+    210,
+    209,
+    381,
+    564
+  ],
+  "cpu_completed_steps_by_worker": [
+    210,
+    209,
+    380,
+    564
+  ],
+  "image_sha256": "526a838e8ae5a7f871c0cbd4cfad550b383a4da453355aaec991bf229f594282",
+  "config_sha256": "e76382f8938ed59e205fbd8926346649cc60cc0147b162236b604ef40313fc36",
+  "entry_audit": {
+    "file": "/workspaces/build/gpu-serve/modelos-l1-efi/vmlinux",
+    "default_user_gdt": {
+      "4": "0x0",
+      "5": "0x0",
+      "6": "0x0"
+    },
+    "remaining_user_entry_symbols": [],
+    "cpu_syscall_return_instructions": [],
+    "kernel_iret_instructions": 6,
+    "definition": "Static final-ELF check, not a runtime transition counter or hardware proof. Kernel IRET remains for IRQ/NMI return."
+  },
+  "functional_rates": [
+    {
+      "streams": 1,
+      "tokens": 64,
+      "seconds": 96.43613592498878,
+      "tokens_per_second": 0.6636516424691811,
+      "timing": "end-to-end, includes prefill and TCP, excludes tokenization and boot"
+    },
+    {
+      "streams": 4,
+      "tokens": 256,
+      "seconds": 94.32233256100153,
+      "tokens_per_second": 2.7140974258077843,
+      "timing": "end-to-end, includes prefill and TCP, excludes tokenization and boot"
+    }
+  ],
+  "raw_archive": "/workspaces/traces/l1/kernel-uefi-20261101-201809",
+  "guest_mib": 8192,
+  "vcpus": 4,
+  "post_guest_vendor": "0x10de",
+  "pass": true
+}

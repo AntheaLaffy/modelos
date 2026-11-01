@@ -1,0 +1,831 @@
+L1_KERNEL_QEMU ["qemu-system-x86_64", "-machine", "q35,accel=kvm", "-cpu", "host,host-phys-bits=on", "-global", "q35-pcihost.pci-hole64-size=128G", "-smp", "4", "-m", "8192", "-nodefaults", "-display", "none", "-serial", "stdio", "-no-reboot", "-monitor", "none", "-qmp", "unix:/workspaces/build/gpu-serve/modelos-l1-efi/probe-qmp.sock,server=on,wait=off", "-kernel", "/workspaces/build/gpu-serve/modelos-l1-efi/arch/x86/boot/bzImage", "-append", "console=ttyS0,115200 earlyprintk=serial,ttyS0,115200 printk.time=1 panic=-1 keep_bootcon memmap=1164292K$0x100000000 l1_weights_phys=0x100000000 l1_gpu_bias=0x0 l1_streams=4 ip=10.0.2.15::10.0.2.2:255.255.255.0:modelos:eth0:off efi=noruntime", "-device", "loader,file=/workspaces/models/qwen3-0.6b/qwen3-bf16.bin,addr=0x100000000,force-raw=on", "-netdev", "user,id=n0,restrict=on,hostfwd=tcp:127.0.0.1:37661-:7373", "-device", "virtio-net-pci,netdev=n0", "-device", "vfio-pci,host=0000:02:00.0", "-device", "vfio-pci,host=0000:02:00.1", "-device", "vfio-pci,host=0000:00:0d.0", "-device", "vfio-pci,host=0000:00:0d.2", "-drive", "if=pflash,format=raw,unit=0,file=/usr/share/OVMF/OVMF_CODE_4M.fd,readonly=on", "-drive", "if=pflash,format=raw,unit=1,file=/workspaces/build/gpu-serve/modelos-l1-efi/probe-vars.fd"]
+qemu-system-x86_64: vfio: Cannot reset device 0000:00:0d.2, no available reset mechanism.
+qemu-system-x86_64: vfio: Cannot reset device 0000:00:0d.0, no available reset mechanism.
+qemu-system-x86_64: vfio: Cannot reset device 0000:00:0d.2, no available reset mechanism.
+qemu-system-x86_64: vfio: Cannot reset device 0000:00:0d.0, no available reset mechanism.
+qemu-system-x86_64: warning: vfio_container_dma_map(0x59fd3e342840, 0x380000000000, 0x800000000, 0x74e3c0000000) = -22 (Invalid argument)
+0000:02:00.0: PCI peer-to-peer transactions on BARs are not supported.
+[2J[01;01H[=3h[2J[01;01H[2J[01;01H[=3h[2J[01;01HLinux version 6.18.57+ (root@coder-43928b23-0a04-46ca-9f22-d6b68e7f8d0b-7d6587654c-jzlb9) (Debian clang version 19.1.7 (3+b1), Debian LLD 19.1.7) #16 SMP Sun Nov  1 20:17:17 UTC 2026
+Command line: console=ttyS0,115200 earlyprintk=serial,ttyS0,115200 printk.time=1 panic=-1 keep_bootcon memmap=1164292K$0x100000000 l1_weights_phys=0x100000000 l1_gpu_bias=0x0 l1_streams=4 ip=10.0.2.15::10.0.2.2:255.255.255.0:modelos:eth0:off efi=noruntime
+BIOS-provided physical RAM map:
+BIOS-e820: [mem 0x0000000000000000-0x000000000009ffff] usable
+BIOS-e820: [mem 0x0000000000100000-0x00000000007fffff] usable
+BIOS-e820: [mem 0x0000000000800000-0x0000000000807fff] ACPI NVS
+BIOS-e820: [mem 0x0000000000808000-0x000000000080afff] usable
+BIOS-e820: [mem 0x000000000080b000-0x000000000080bfff] ACPI NVS
+BIOS-e820: [mem 0x000000000080c000-0x0000000000810fff] usable
+BIOS-e820: [mem 0x0000000000811000-0x00000000008fffff] ACPI NVS
+BIOS-e820: [mem 0x0000000000900000-0x000000007ed3efff] usable
+BIOS-e820: [mem 0x000000007ed3f000-0x000000007edfffff] reserved
+BIOS-e820: [mem 0x000000007ee00000-0x000000007f8ecfff] usable
+BIOS-e820: [mem 0x000000007f8ed000-0x000000007fb6cfff] reserved
+BIOS-e820: [mem 0x000000007fb6d000-0x000000007fb7efff] ACPI data
+BIOS-e820: [mem 0x000000007fb7f000-0x000000007fbfefff] ACPI NVS
+BIOS-e820: [mem 0x000000007fbff000-0x000000007fe91fff] usable
+BIOS-e820: [mem 0x000000007fe92000-0x000000007fe95fff] reserved
+BIOS-e820: [mem 0x000000007fe96000-0x000000007fe97fff] ACPI NVS
+BIOS-e820: [mem 0x000000007fe98000-0x000000007fedbfff] usable
+BIOS-e820: [mem 0x000000007fedc000-0x000000007ff5ffff] reserved
+BIOS-e820: [mem 0x000000007ff60000-0x000000007fffffff] ACPI NVS
+BIOS-e820: [mem 0x00000000e0000000-0x00000000efffffff] reserved
+BIOS-e820: [mem 0x00000000feffc000-0x00000000feffffff] reserved
+BIOS-e820: [mem 0x00000000ffc00000-0x00000000ffffffff] reserved
+BIOS-e820: [mem 0x0000000100000000-0x000000027fffffff] usable
+printk: legacy bootconsole [earlyser0] enabled
+printk: debug: skip boot console de-registration.
+NX (Execute Disable) protection: active
+APIC: Static calls initialized
+user-defined physical RAM map:
+user: [mem 0x0000000000000000-0x000000000009ffff] usable
+user: [mem 0x0000000000100000-0x00000000007fffff] usable
+user: [mem 0x0000000000800000-0x0000000000807fff] ACPI NVS
+user: [mem 0x0000000000808000-0x000000000080afff] usable
+user: [mem 0x000000000080b000-0x000000000080bfff] ACPI NVS
+user: [mem 0x000000000080c000-0x0000000000810fff] usable
+user: [mem 0x0000000000811000-0x00000000008fffff] ACPI NVS
+user: [mem 0x0000000000900000-0x000000007ed3efff] usable
+user: [mem 0x000000007ed3f000-0x000000007edfffff] reserved
+user: [mem 0x000000007ee00000-0x000000007f8ecfff] usable
+user: [mem 0x000000007f8ed000-0x000000007fb6cfff] reserved
+user: [mem 0x000000007fb6d000-0x000000007fb7efff] ACPI data
+user: [mem 0x000000007fb7f000-0x000000007fbfefff] ACPI NVS
+user: [mem 0x000000007fbff000-0x000000007fe91fff] usable
+user: [mem 0x000000007fe92000-0x000000007fe95fff] reserved
+user: [mem 0x000000007fe96000-0x000000007fe97fff] ACPI NVS
+user: [mem 0x000000007fe98000-0x000000007fedbfff] usable
+user: [mem 0x000000007fedc000-0x000000007ff5ffff] reserved
+user: [mem 0x000000007ff60000-0x000000007fffffff] ACPI NVS
+user: [mem 0x00000000e0000000-0x00000000efffffff] reserved
+user: [mem 0x00000000feffc000-0x00000000feffffff] reserved
+user: [mem 0x00000000ffc00000-0x0000000147100fff] reserved
+user: [mem 0x0000000147101000-0x000000027fffffff] usable
+efi: EFI v2.7 by Debian distribution of EDK II
+efi: SMBIOS=0x7f988000 ACPI=0x7fb7e000 ACPI 2.0=0x7fb7e014 MEMATTR=0x7e862418 RNG=0x7fb74018 
+random: crng init done
+Hypervisor detected: KVM
+last_pfn = 0x7fedc max_arch_pfn = 0x400000000
+kvm-clock: Using msrs 4b564d01 and 4b564d00
+kvm-clock: using sched offset of 870980157 cycles
+clocksource: kvm-clock: mask: 0xffffffffffffffff max_cycles: 0x1cd42e4dffb, max_idle_ns: 881590591483 ns
+tsc: Detected 3686.400 MHz processor
+last_pfn = 0x280000 max_arch_pfn = 0x400000000
+x86/PAT: PAT support disabled because CONFIG_X86_PAT is disabled in the kernel.
+x86/PAT: Configuration [0-7]: WB  WT  UC- UC  WB  WT  UC- UC  
+Memory KASLR using RDRAND RDTSC...
+last_pfn = 0x7fedc max_arch_pfn = 0x400000000
+Using GB pages for direct mapping
+Secure boot disabled
+ACPI: Early table checksum verification disabled
+ACPI: RSDP 0x000000007FB7E014 000024 (v02 BOCHS )
+ACPI: XSDT 0x000000007FB7D0E8 00004C (v01 BOCHS  BXPC     00000001      01000013)
+ACPI: FACP 0x000000007FB79000 0000F4 (v03 BOCHS  BXPC     00000001 BXPC 00000001)
+ACPI: DSDT 0x000000007FB7A000 0021EC (v01 BOCHS  BXPC     00000001 BXPC 00000001)
+ACPI: FACS 0x000000007FBDD000 000040
+ACPI: APIC 0x000000007FB78000 000090 (v03 BOCHS  BXPC     00000001 BXPC 00000001)
+ACPI: HPET 0x000000007FB77000 000038 (v01 BOCHS  BXPC     00000001 BXPC 00000001)
+ACPI: MCFG 0x000000007FB76000 00003C (v01 BOCHS  BXPC     00000001 BXPC 00000001)
+ACPI: WAET 0x000000007FB75000 000028 (v01 BOCHS  BXPC     00000001 BXPC 00000001)
+ACPI: Reserving FACP table memory at [mem 0x7fb79000-0x7fb790f3]
+ACPI: Reserving DSDT table memory at [mem 0x7fb7a000-0x7fb7c1eb]
+ACPI: Reserving FACS table memory at [mem 0x7fbdd000-0x7fbdd03f]
+ACPI: Reserving APIC table memory at [mem 0x7fb78000-0x7fb7808f]
+ACPI: Reserving HPET table memory at [mem 0x7fb77000-0x7fb77037]
+ACPI: Reserving MCFG table memory at [mem 0x7fb76000-0x7fb7603b]
+ACPI: Reserving WAET table memory at [mem 0x7fb75000-0x7fb75027]
+Zone ranges:
+  DMA32    [mem 0x0000000000001000-0x00000000ffffffff]
+  Normal   [mem 0x0000000100000000-0x000000027fffffff]
+Movable zone start for each node
+Early memory node ranges
+  node   0: [mem 0x0000000000001000-0x000000000009ffff]
+  node   0: [mem 0x0000000000100000-0x00000000007fffff]
+  node   0: [mem 0x0000000000808000-0x000000000080afff]
+  node   0: [mem 0x000000000080c000-0x0000000000810fff]
+  node   0: [mem 0x0000000000900000-0x000000007ed3efff]
+  node   0: [mem 0x000000007ee00000-0x000000007f8ecfff]
+  node   0: [mem 0x000000007fbff000-0x000000007fe91fff]
+  node   0: [mem 0x000000007fe98000-0x000000007fedbfff]
+  node   0: [mem 0x0000000147101000-0x000000027fffffff]
+Initmem setup node 0 [mem 0x0000000000001000-0x000000027fffffff]
+On node 0, zone DMA32: 1 pages in unavailable ranges
+On node 0, zone DMA32: 96 pages in unavailable ranges
+On node 0, zone DMA32: 8 pages in unavailable ranges
+On node 0, zone DMA32: 1 pages in unavailable ranges
+On node 0, zone DMA32: 239 pages in unavailable ranges
+On node 0, zone DMA32: 193 pages in unavailable ranges
+On node 0, zone DMA32: 786 pages in unavailable ranges
+On node 0, zone DMA32: 6 pages in unavailable ranges
+On node 0, zone Normal: 29221 pages in unavailable ranges
+ACPI: PM-Timer IO Port: 0x608
+ACPI: LAPIC_NMI (acpi_id[0xff] dfl dfl lint[0x1])
+IOAPIC[0]: apic_id 0, version 17, address 0xfec00000, GSI 0-23
+ACPI: INT_SRC_OVR (bus 0 bus_irq 0 global_irq 2 dfl dfl)
+ACPI: INT_SRC_OVR (bus 0 bus_irq 5 global_irq 5 high level)
+ACPI: INT_SRC_OVR (bus 0 bus_irq 9 global_irq 9 high level)
+ACPI: INT_SRC_OVR (bus 0 bus_irq 10 global_irq 10 high level)
+ACPI: INT_SRC_OVR (bus 0 bus_irq 11 global_irq 11 high level)
+ACPI: Using ACPI (MADT) for SMP configuration information
+ACPI: HPET id: 0x8086a201 base: 0xfed00000
+TSC deadline timer available
+CPU topo: Max. logical packages:   1
+CPU topo: Max. logical dies:       1
+CPU topo: Max. dies per package:   1
+CPU topo: Max. threads per core:   1
+CPU topo: Num. cores per package:     4
+CPU topo: Num. threads per package:   4
+CPU topo: Allowing 4 present CPUs plus 0 hotplug CPUs
+kvm-guest: APIC: eoi() replaced with 0xffffffff96363ea0()
+kvm-guest: KVM setup pv remote TLB flush
+kvm-guest: setup PV sched yield
+[mem 0x80000000-0xdfffffff] available for PCI devices
+Booting paravirtualized kernel on KVM
+clocksource: refined-jiffies: mask: 0xffffffff max_cycles: 0xffffffff, max_idle_ns: 7645519600211568 ns
+setup_percpu: NR_CPUS:4 nr_cpumask_bits:4 nr_cpu_ids:4 nr_node_ids:1
+percpu: Embedded 32 pages/cpu s100696 r0 d30376 u524288
+Kernel command line: console=ttyS0,115200 earlyprintk=serial,ttyS0,115200 printk.time=1 panic=-1 keep_bootcon memmap=1164292K$0x100000000 l1_weights_phys=0x100000000 l1_gpu_bias=0x0 l1_streams=4 ip=10.0.2.15::10.0.2.2:255.255.255.0:modelos:eth0:off efi=noruntime
+[    0.039239] printk: log buffer data + meta data: 131072 + 458752 = 589824 bytes
+[    0.039756] software IO TLB: area num 4.
+[    0.049736] Built 1 zonelists, mobility grouping on.  Total pages: 1804457
+[    0.050211] mem auto-init: stack:all(zero), heap alloc:off, heap free:off
+[    0.059088] SLUB: HWalign=64, Order=0-1, MinObjects=0, CPUs=4, Nodes=1
+Poking KASLR using RDRAND RDTSC...
+[    0.059790] rcu: Hierarchical RCU implementation.
+[    0.060109] rcu: RCU calculated value of scheduler-enlistment delay is 25 jiffies.
+[    0.060626] NR_IRQS: 4352, nr_irqs: 456, preallocated irqs: 16
+[    0.061176] rcu: srcu_init: Setting srcu_struct sizes based on contention.
+[    0.061656] clocksource: jiffies: mask: 0xffffffff max_cycles: 0xffffffff, max_idle_ns: 7645041785100000 ns
+[    0.062326] ACPI: Core revision 20250807
+[    0.062686] clocksource: hpet: mask: 0xffffffff max_cycles: 0xffffffff, max_idle_ns: 19112604467 ns
+[    0.063641] APIC: Switch to symmetric I/O mode setup
+[    0.064116] x2apic enabled
+[    0.064422] APIC: Switched APIC routing to: physical x2apic
+[    0.064807] kvm-guest: APIC: send_IPI_mask() replaced with 0xffffffff96363cb0()
+[    0.065299] kvm-guest: APIC: send_IPI_mask_allbutself() replaced with 0xffffffff96363cc0()
+[    0.065858] kvm-guest: setup PV IPIs
+[    0.066630] ..TIMER: vector=0x30 apic1=0 pin1=2 apic2=-1 pin2=-1
+[    0.067046] clocksource: tsc-early: mask: 0xffffffffffffffff max_cycles: 0x6a464ae9873, max_idle_ns: 881590529744 ns
+[    0.067768] Calibrating delay loop (skipped) preset value.. 7372.80 BogoMIPS (lpj=14745600)
+[    0.068413] Last level iTLB entries: 4KB 0, 2MB 0, 4MB 0
+[    0.068774] Last level dTLB entries: 4KB 0, 2MB 0, 4MB 0, 1GB 0
+[    0.069176] mitigations: Enabled attack vectors: SMT mitigations: off
+[    0.069616] Speculative Store Bypass: Vulnerable
+[    0.069927] Spectre V2 : Vulnerable
+[    0.070162] Spectre V1 : Vulnerable: __user pointer sanitization and usercopy barriers only; no swapgs barriers
+[    0.070856] x86/fpu: Supporting XSAVE feature 0x001: 'x87 floating point registers'
+[    0.071396] x86/fpu: Supporting XSAVE feature 0x002: 'SSE registers'
+[    0.071768] x86/fpu: Supporting XSAVE feature 0x004: 'AVX registers'
+[    0.072209] x86/fpu: xstate_offset[2]:  576, xstate_sizes[2]:  256
+[    0.072638] x86/fpu: Enabled xstate features 0x7, context size is 832 bytes, using 'compacted' format.
+[    0.073475] Freeing SMP alternatives memory: 8K
+[    0.073794] pid_max: default: 32768 minimum: 301
+[    0.074171] smpboot: CPU0: Intel(R) Core(TM) Ultra 9 285K (family: 0x6, model: 0xc6, stepping: 0x2)
+[    0.074861] rcu: Hierarchical SRCU implementation.
+[    0.075190] rcu: 	Max phase no-delay instances is 1000.
+[    0.075592] smp: Bringing up secondary CPUs ...
+[    0.075767] smpboot: x86: Booting SMP configuration:
+[    0.075767] .... node  #0, CPUs:      #1 #2 #3
+[    0.075767] smp: Brought up 1 node, 4 CPUs
+[    0.075767] smpboot: Total of 4 processors activated (29491.20 BogoMIPS)
+[    0.075767] Memory: 6898348K/7217828K available (7217K kernel code, 653K rwdata, 124356K rodata, 684K init, 696K bss, 317768K reserved, 0K cma-reserved)
+[    0.075879] thermal_sys: Registered thermal governor 'step_wise'
+[    0.075932] PCI: ECAM [mem 0xe0000000-0xefffffff] (base 0xe0000000) for domain 0000 [bus 00-ff]
+[    0.076908] PCI: ECAM [mem 0xe0000000-0xefffffff] reserved as E820 entry
+[    0.077351] PCI: Using configuration type 1 for base access
+[    0.077877] ACPI: Added _OSI(Module Device)
+[    0.078153] ACPI: Added _OSI(Processor Device)
+[    0.078446] ACPI: Added _OSI(Processor Aggregator Device)
+[    0.079242] ACPI: 1 ACPI AML tables successfully acquired and loaded
+[    0.080046] ACPI: Interpreter enabled
+[    0.080289] ACPI: PM: (supports S0 S5)
+[    0.080545] ACPI: Using IOAPIC for interrupt routing
+[    0.080883] PCI: Using host bridge windows from ACPI; if necessary, use "pci=nocrs" and report a bug
+[    0.081487] PCI: Using E820 reservations for host bridge windows
+[    0.081921] ACPI: Enabled 2 GPEs in block 00 to 3F
+[    0.082945] ACPI: PCI Root Bridge [PCI0] (domain 0000 [bus 00-ff])
+[    0.083355] acpi PNP0A08:00: _OSC: OS supports [ExtendedConfig ASPM ClockPM Segments MSI HPX-Type3]
+[    0.083770] acpi PNP0A08:00: PCIe port services disabled; not requesting _OSC control
+[    0.084316] PCI host bridge to bus 0000:00
+[    0.084586] pci_bus 0000:00: root bus resource [io  0x0000-0x0cf7 window]
+[    0.085032] pci_bus 0000:00: root bus resource [io  0x0d00-0xffff window]
+[    0.085480] pci_bus 0000:00: root bus resource [mem 0x000a0000-0x000bffff window]
+[    0.085972] pci_bus 0000:00: root bus resource [mem 0x80000000-0xdfffffff window]
+[    0.086477] pci_bus 0000:00: root bus resource [mem 0xf0000000-0xfebfffff window]
+[    0.086969] pci_bus 0000:00: root bus resource [mem 0x380000000000-0x381fffffffff window]
+[    0.087525] pci_bus 0000:00: root bus resource [bus 00-ff]
+[    0.087797] pci 0000:00:00.0: [8086:29c0] type 00 class 0x060000 conventional PCI endpoint
+[    0.088700] pci 0000:00:01.0: [1af4:1000] type 00 class 0x020000 conventional PCI endpoint
+[    0.090188] pci 0000:00:01.0: BAR 0 [io  0x60e0-0x60ff]
+[    0.090550] pci 0000:00:01.0: BAR 1 [mem 0x84085000-0x84085fff]
+[    0.090962] pci 0000:00:01.0: BAR 4 [mem 0x380802050000-0x380802053fff 64bit pref]
+[    0.091494] pci 0000:00:01.0: ROM [mem 0xfffc0000-0xffffffff pref]
+[    0.092202] pci 0000:00:02.0: [10de:2b85] type 00 class 0x030000 conventional PCI endpoint
+[    0.095010] pci 0000:00:02.0: BAR 0 [mem 0x80000000-0x83ffffff]
+[    0.095436] pci 0000:00:02.0: BAR 1 [mem 0x380000000000-0x3807ffffffff 64bit pref]
+[    0.095779] pci 0000:00:02.0: BAR 3 [mem 0x380800000000-0x380801ffffff 64bit pref]
+[    0.096320] pci 0000:00:02.0: BAR 5 [io  0x6000-0x607f]
+[    0.096690] pci 0000:00:02.0: ROM [mem 0xfff80000-0xffffffff pref]
+[    0.097146] pci 0000:00:02.0: Enabling HDA controller
+[    0.097524] pci 0000:00:02.0: Video device with shadowed ROM at [mem 0x000c0000-0x000dffff]
+[    0.098462] pci 0000:00:03.0: [10de:22e8] type 00 class 0x040300 PCIe Root Complex Integrated Endpoint
+[    0.099995] pci 0000:00:03.0: BAR 0 [mem 0x84080000-0x84083fff]
+[    0.100960] pci 0000:00:04.0: [8086:7ec0] type 00 class 0x0c0330 conventional PCI endpoint
+[    0.102368] pci 0000:00:04.0: BAR 0 [mem 0x380802040000-0x38080204ffff 64bit]
+[    0.103263] pci 0000:00:05.0: [8086:7ec2] type 00 class 0x0c0340 conventional PCI endpoint
+[    0.104885] pci 0000:00:05.0: BAR 0 [mem 0x380802000000-0x38080203ffff 64bit]
+[    0.105368] pci 0000:00:05.0: BAR 2 [mem 0x380802054000-0x380802054fff 64bit]
+[    0.106027] pci 0000:00:05.0: supports D1 D2
+[    0.106522] pci 0000:00:1f.0: [8086:2918] type 00 class 0x060100 conventional PCI endpoint
+[    0.107293] pci 0000:00:1f.0: quirk: [io  0x0600-0x067f] claimed by ICH6 ACPI/GPIO/TCO
+[    0.107898] pci 0000:00:1f.2: [8086:2922] type 00 class 0x010601 conventional PCI endpoint
+[    0.109003] pci 0000:00:1f.2: BAR 4 [io  0x60c0-0x60df]
+[    0.109355] pci 0000:00:1f.2: BAR 5 [mem 0x84084000-0x84084fff]
+[    0.110444] pci 0000:00:1f.3: [8086:2930] type 00 class 0x0c0500 conventional PCI endpoint
+[    0.111349] pci 0000:00:1f.3: BAR 4 [io  0x6080-0x60bf]
+[    0.112852] ACPI: PCI: Interrupt link LNKA configured for IRQ 10
+[    0.113293] ACPI: PCI: Interrupt link LNKB configured for IRQ 10
+[    0.113736] ACPI: PCI: Interrupt link LNKC configured for IRQ 11
+[    0.114182] ACPI: PCI: Interrupt link LNKD configured for IRQ 11
+[    0.114621] ACPI: PCI: Interrupt link LNKE configured for IRQ 10
+[    0.115605] ACPI: PCI: Interrupt link LNKF configured for IRQ 10
+[    0.115994] ACPI: PCI: Interrupt link LNKG configured for IRQ 11
+[    0.116525] ACPI: PCI: Interrupt link LNKH configured for IRQ 11
+[    0.116962] ACPI: PCI: Interrupt link GSIA configured for IRQ 16
+[    0.117378] ACPI: PCI: Interrupt link GSIB configured for IRQ 17
+[    0.117776] ACPI: PCI: Interrupt link GSIC configured for IRQ 18
+[    0.118180] ACPI: PCI: Interrupt link GSID configured for IRQ 19
+[    0.118587] ACPI: PCI: Interrupt link GSIE configured for IRQ 20
+[    0.118986] ACPI: PCI: Interrupt link GSIF configured for IRQ 21
+[    0.119407] ACPI: PCI: Interrupt link GSIG configured for IRQ 22
+[    0.119773] ACPI: PCI: Interrupt link GSIH configured for IRQ 23
+[    0.120428] PCI: Using ACPI for IRQ routing
+[    0.160205] clocksource: Switched to clocksource kvm-clock
+[    0.160634] pnp: PnP ACPI init
+[    0.161149] system 00:03: [mem 0xe0000000-0xefffffff window] has been reserved
+[    0.162526] pnp: PnP ACPI: found 4 devices
+[    0.167712] clocksource: acpi_pm: mask: 0xffffff max_cycles: 0xffffff, max_idle_ns: 2085701024 ns
+[    0.169134] IP idents hash table entries: 131072 (order: 8, 1048576 bytes, linear)
+[    0.171069] tcp_listen_portaddr_hash hash table entries: 4096 (order: 4, 65536 bytes, linear)
+[    0.172345] Table-perturb hash table entries: 65536 (order: 6, 262144 bytes, linear)
+[    0.173496] TCP established hash table entries: 65536 (order: 7, 524288 bytes, linear)
+[    0.174715] TCP bind hash table entries: 65536 (order: 9, 2097152 bytes, linear)
+[    0.175937] TCP: Hash tables configured (established 65536 bind 65536)
+[    0.176946] UDP hash table entries: 4096 (order: 6, 262144 bytes, linear)
+[    0.177974] UDP-Lite hash table entries: 4096 (order: 6, 262144 bytes, linear)
+[    0.179091] pci 0000:00:01.0: ROM [mem 0xfffc0000-0xffffffff pref]: can't claim; no compatible bridge window
+[    0.180636] pci 0000:00:01.0: ROM [mem 0x84000000-0x8403ffff pref]: assigned
+[    0.181686] pci_bus 0000:00: resource 4 [io  0x0000-0x0cf7 window]
+[    0.182619] pci_bus 0000:00: resource 5 [io  0x0d00-0xffff window]
+[    0.183539] pci_bus 0000:00: resource 6 [mem 0x000a0000-0x000bffff window]
+[    0.184567] pci_bus 0000:00: resource 7 [mem 0x80000000-0xdfffffff window]
+[    0.185588] pci_bus 0000:00: resource 8 [mem 0xf0000000-0xfebfffff window]
+[    0.186605] pci_bus 0000:00: resource 9 [mem 0x380000000000-0x381fffffffff window]
+[    0.187859] pci 0000:00:03.0: extending delay after power-on from D3hot to 20 msec
+[    0.189158] PCI: CLS 64 bytes, default 64
+[    0.189754] PCI-DMA: Using software bounce buffering for IO (SWIOTLB)
+[    0.190715] software IO TLB: mapped [mem 0x000000007a810000-0x000000007e810000] (64MB)
+[    0.191919] clocksource: tsc: mask: 0xffffffffffffffff max_cycles: 0x6a464ae9873, max_idle_ns: 881590529744 ns
+[    0.194386] ACPI: \_SB_.GSIF: Enabled at IRQ 21
+[    0.196212] NVRM: _sysCreateOs: RM Access Sys Cap creation failed: 0x56
+[    0.447524] ACPI: \_SB_.GSIG: Enabled at IRQ 22
+[    3.057592] MODELOS_NVIDIA: RM/PCI ready, no character devices
+[    3.058104] L1_RM_CONTEXT cpl=0 mm=none
+[    3.058374] L1_RM_CALL root status=0x00000000
+[    3.058702] L1_RM_CALL gpu-id status=0x00000000
+[    3.059436] L1_RM_CALL device status=0x00000000
+[    3.059969] L1_RM_CALL subdevice status=0x00000000
+[    3.060296] L1_RM_CALL classes status=0x00000000
+[    3.060611] L1_RM_PROBE_PASS gpu=0x00000002 classes=122 no_userspace=1
+[    3.064918] L1_TRACE_OP index=0 resource=va status=0x0 value=0xcaf00002 gpu=0x0 bytes=0
+[    3.065719] L1_TRACE_OP index=1 resource=virt status=0x0 value=0xcaf00003 gpu=0x0 bytes=0
+[    3.071543] L1_TRACE_OP index=2 resource=group status=0x0 value=0xcaf00004 gpu=0x0 bytes=0
+[    3.072398] L1_TRACE_OP index=3 resource=ctx status=0x0 value=0xcaf00007 gpu=0x0 bytes=0
+[    3.072952] L1_REPLAY_CALL memory-alloc status=0x00000000
+[    3.074042] L1_REPLAY_CALL memory-gpu-map status=0x00000000
+[    3.074573] L1_REPLAY_CALL memory-cpu-map status=0x00000000
+[    3.074983] L1_REPLAY_MEMORY class=0x40 bytes=2097152 gpu=0x2000000 cpu=ffffb8cc42000000
+[    3.437243] L1_TRACE_OP index=4 resource=local status=0x0 value=0xcaf00008 gpu=0x2000000 bytes=2097152
+[    3.438084] L1_REPLAY_CALL memory-alloc status=0x00000000
+[    3.439295] L1_REPLAY_CALL memory-gpu-map status=0x00000000
+[    3.439749] L1_REPLAY_CALL memory-cpu-map status=0x00000000
+[    3.440198] L1_REPLAY_MEMORY class=0x3e bytes=65536 gpu=0x1000000 cpu=ffffb8cc41eaf000
+[    3.440797] L1_TRACE_OP index=5 resource=host status=0x0 value=0xcaf00009 gpu=0x1000000 bytes=65536
+[    3.441492] L1_REPLAY_CALL memory-alloc status=0x00000000
+[    3.441912] L1_REPLAY_CALL memory-gpu-map status=0x00000000
+[    3.442356] L1_REPLAY_CALL memory-cpu-map status=0x00000000
+[    3.442846] L1_REPLAY_MEMORY class=0x3e bytes=4096 gpu=0x1100000 cpu=ffff94240945c000
+[    3.443441] L1_TRACE_OP index=6 resource=error status=0x0 value=0xcaf0000a gpu=0x1100000 bytes=4096
+[    3.444204] L1_TRACE_OP index=7 resource=usermode status=0x0 value=0xcaf0000b gpu=0x0 bytes=0
+[    3.445700] L1_TRACE_OP index=8 resource=doorbell status=0x0 value=0x0 gpu=0x0 bytes=0
+[    3.447815] L1_TRACE_OP index=9 resource=channel status=0x0 value=0xcaf0000c gpu=0x0 bytes=0
+[    3.453843] L1_TRACE_OP index=10 resource=compute status=0x0 value=0xcaf0000d gpu=0x0 bytes=0
+[    3.454766] L1_TRACE_OP index=11 resource=group status=0x0 value=0xcaf00004 gpu=0x0 bytes=0
+[    3.455358] L1_TRACE_OP index=12 resource=token status=0x0 value=0x40000002 gpu=0x0 bytes=0
+[    3.455961] L1_REPLAY_CALL memory-alloc status=0x00000000
+[    3.459399] L1_REPLAY_CALL memory-gpu-map status=0x00000000
+[    3.464317] L1_REPLAY_CALL memory-cpu-map status=0x00000000
+[    3.464718] L1_REPLAY_MEMORY class=0x40 bytes=1192239104 gpu=0x10000000 cpu=ffffb8cc80000000
+[    3.465304] L1_TRACE_OP index=13 resource=weights status=0x0 value=0xcaf0000e gpu=0x10000000 bytes=1192239104
+[    3.466004] L1_REPLAY_CALL memory-alloc status=0x00000000
+[    3.467838] L1_REPLAY_CALL memory-gpu-map status=0x00000000
+[    3.470930] L1_REPLAY_CALL memory-cpu-map status=0x00000000
+[    3.471320] L1_REPLAY_MEMORY class=0x40 bytes=536870912 gpu=0x60000000 cpu=ffffb8cce0000000
+[    3.471905] L1_TRACE_OP index=14 resource=state status=0x0 value=0xcaf0000f gpu=0x60000000 bytes=536870912
+[    3.472577] L1_TRACE_PASS format=modelos-l1-rm version=1 operations=15 symbols=21 gpu_bias=0x0 weights_phys=0x100000000
+[    3.473325] L1_REPLAY_CALL resource-trace status=0x00000000
+[    3.473714] L1_REPLAY_RESOURCES_PASS token=0x40000002 no_submission=1
+[   55.266247] L1_QWEN_WEIGHTS_READY bytes=1192235008 GPU=0x10000000
+[   55.270223] L1_QWEN_PERSISTENT_SUBMIT regs=78 smem=1028 code_bytes=76288
+[   55.270725] L1_GPU_TCP_PERSISTENT_READY ctas=4 arenas=8 arena_bytes=67108864 no_libcuda=1 launches=1
+[   55.271405] L1_RM_CALL replay-resources status=0x00000000
+[   55.271814] L1_RM_TCP_HANDOFF retained=1 no_userspace=1
+[   55.272206] IPI shorthand broadcast: enabled
+[   55.272522] sched_clock: Marking stable (55273700277, -1887741)->(55276745248, -4932712)
+[   55.273189] MODELOS_SUBMISSION_SKETCH linked ops=ffffffff9df49cd8; hardware validation pending
+[   55.299786] IP-Config: Complete:
+[   55.302127]      device=eth0, hwaddr=52:54:00:12:34:56, ipaddr=10.0.2.15, mask=255.255.255.0, gw=10.0.2.2
+[   55.304900]      host=modelos, domain=, nis-domain=(none)
+[   55.306059]      bootserver=255.255.255.255, rootserver=255.255.255.255, rootpath=
+[   55.306333] Freeing unused kernel image (initmem) memory: 684K
+[   55.308521] Write protecting the kernel read-only data: 133120k
+[   55.309980] Freeing unused kernel image (text/rodata gap) memory: 972K
+[   55.311310] Freeing unused kernel image (rodata/data gap) memory: 572K
+[   55.312394] modelos: MODELOS_PRIVILEGE cpl=0 cs=0x10 active_mm_init=1
+[   55.313497] modelos-serve: SERVE_MODEL bytes=1192235008 BF16=1 layers=28 userspace_tasks=0 GPU=1
+[   55.314942] modelos-serve: SERVE_USER_ENTRY compiled_out=1 no_initramfs=1
+[   55.316113] modelos: MODELOS_KTHREAD_EXIT result=37 expected=37
+[   55.317304] modelos: worker cpu=0 actual_cpu=0 pid=58 mm=none online
+[   55.317831] modelos-serve: SERVE_WORKER cpu=0 actual_cpu=0 cpl=0 mm=none
+[   55.317884] modelos: worker cpu=1 actual_cpu=1 pid=59 mm=none online
+[   55.318822] modelos-serve: SERVE_WORKER cpu=1 actual_cpu=1 cpl=0 mm=none
+[   55.318888] modelos: worker cpu=2 actual_cpu=2 pid=60 mm=none online
+[   55.320380] modelos-serve: SERVE_WORKER cpu=2 actual_cpu=2 cpl=0 mm=none
+[   55.320437] modelos: worker cpu=3 actual_cpu=3 pid=61 mm=none online
+[   55.322525] modelos-serve: SERVE_WORKER cpu=3 actual_cpu=3 cpl=0 mm=none
+[   55.323626] modelos: MODELOS_READY workers=4 pid=1 pid1_mm=none uptime_ns=55325514178
+[   55.324986] modelos-serve: SERVE_READY port=7373 workers=4 max_domains=8 no_userspace=1
+[   56.375668] L1_GPU_ARENA_ACQUIRE slot=7 request=1 gpu=0x7c000000 bytes=67108864
+[   56.376259] modelos-serve: DOMAIN_ADMIT id=1 prompt=26 budget=64 bytes=67108864
+[   57.267784] L1_GPU_WORKER worker=3 sm=3 cpl=0 mm=none first_start=1793564348322104896 first_end=1793564349212529440
+[  152.699981] L1_GPU_ARENA_RELEASE slot=7 request=1 canaries=32 owner=0
+[  152.704270] modelos-serve: DOMAIN_RELEASE id=1 generated=64 reason=0 bytes=67108864
+[  152.707105] L1_GPU_ARENA_ACQUIRE slot=7 request=2 gpu=0x7c000000 bytes=67108864
+[  152.707952] modelos-serve: DOMAIN_ADMIT id=2 prompt=23 budget=64 bytes=67108864
+[  153.599792] L1_GPU_WORKER worker=2 sm=2 cpl=0 mm=none first_start=1793564444656632416 first_end=1793564445545627424
+[  245.067898] L1_GPU_ARENA_RELEASE slot=7 request=2 canaries=32 owner=0
+[  245.068700] modelos-serve: DOMAIN_RELEASE id=2 generated=64 reason=0 bytes=67108864
+[  245.069903] L1_GPU_ARENA_ACQUIRE slot=7 request=3 gpu=0x7c000000 bytes=67108864
+[  245.070463] modelos-serve: DOMAIN_ADMIT id=3 prompt=25 budget=64 bytes=67108864
+[  340.179958] L1_GPU_ARENA_RELEASE slot=7 request=3 canaries=32 owner=0
+[  340.181174] modelos-serve: DOMAIN_RELEASE id=3 generated=64 reason=0 bytes=67108864
+[  340.183121] L1_GPU_ARENA_ACQUIRE slot=7 request=4 gpu=0x7c000000 bytes=67108864
+[  340.184358] modelos-serve: DOMAIN_ADMIT id=4 prompt=26 budget=64 bytes=67108864
+[  436.559819] L1_GPU_ARENA_RELEASE slot=7 request=4 canaries=32 owner=0
+[  436.560624] modelos-serve: DOMAIN_RELEASE id=4 generated=64 reason=0 bytes=67108864
+[  436.561916] L1_GPU_ARENA_ACQUIRE slot=7 request=5 gpu=0x7c000000 bytes=67108864
+[  436.563123] modelos-serve: DOMAIN_ADMIT id=5 prompt=26 budget=64 bytes=67108864
+[  532.995912] L1_GPU_ARENA_RELEASE slot=7 request=5 canaries=32 owner=0
+[  532.996692] modelos-serve: DOMAIN_RELEASE id=5 generated=64 reason=0 bytes=67108864
+[  533.024983] L1_GPU_ARENA_ACQUIRE slot=7 request=101 gpu=0x7c000000 bytes=67108864
+[  533.024995] L1_GPU_ARENA_ACQUIRE slot=6 request=103 gpu=0x78000000 bytes=67108864
+[  533.025014] L1_GPU_ARENA_ACQUIRE slot=5 request=102 gpu=0x74000000 bytes=67108864
+[  533.025015] modelos-serve: DOMAIN_ADMIT id=102 prompt=23 budget=64 bytes=67108864
+[  533.025020] L1_GPU_ARENA_ACQUIRE slot=4 request=105 gpu=0x70000000 bytes=67108864
+[  533.025023] modelos-serve: DOMAIN_ADMIT id=105 prompt=26 budget=64 bytes=67108864
+[  533.025640] modelos-serve: DOMAIN_ADMIT id=101 prompt=26 budget=64 bytes=67108864
+[  533.026798] modelos-serve: DOMAIN_ADMIT id=103 prompt=25 budget=64 bytes=67108864
+[  533.203075] L1_GPU_ARENA_ACQUIRE slot=3 request=104 gpu=0x6c000000 bytes=67108864
+[  533.203640] modelos-serve: DOMAIN_ADMIT id=104 prompt=26 budget=64 bytes=67108864
+[  533.899782] L1_GPU_WORKER worker=1 sm=1 cpl=0 mm=none first_start=1793564824984447776 first_end=1793564825855948672
+[  533.899796] L1_GPU_WORKER worker=0 sm=0 cpl=0 mm=none first_start=1793564824992610528 first_end=1793564825855926624
+[  565.299818] L1_GPU_ARENA_RELEASE slot=4 request=105 canaries=32 owner=0
+[  565.305004] modelos-serve: DOMAIN_RELEASE id=105 generated=4 reason=1 bytes=67108864
+[  628.095882] L1_GPU_ARENA_RELEASE slot=5 request=102 canaries=32 owner=0
+[  628.096683] modelos-serve: DOMAIN_RELEASE id=102 generated=64 reason=0 bytes=67108864
+[  633.155814] L1_GPU_ARENA_RELEASE slot=6 request=103 canaries=32 owner=0
+[  633.155825] L1_GPU_ARENA_RELEASE slot=7 request=101 canaries=32 owner=0
+[  633.159964] modelos-serve: DOMAIN_RELEASE id=103 generated=64 reason=0 bytes=67108864
+[  633.161062] modelos-serve: DOMAIN_RELEASE id=101 generated=64 reason=0 bytes=67108864
+[  635.727824] L1_GPU_ARENA_RELEASE slot=3 request=104 canaries=32 owner=0
+[  635.728386] modelos-serve: DOMAIN_RELEASE id=104 generated=64 reason=0 bytes=67108864
+[  635.730982] L1_GPU_ARENA_ACQUIRE slot=6 request=1000 gpu=0x78000000 bytes=67108864
+[  635.730985] L1_GPU_ARENA_ACQUIRE slot=7 request=1001 gpu=0x7c000000 bytes=67108864
+[  635.731579] modelos-serve: DOMAIN_ADMIT id=1000 prompt=1 budget=1 bytes=67108864
+[  635.731720] L1_GPU_ARENA_ACQUIRE slot=5 request=1003 gpu=0x74000000 bytes=67108864
+[  635.732884] modelos-serve: DOMAIN_ADMIT id=1001 prompt=1 budget=1 bytes=67108864
+[  635.732926] L1_GPU_ARENA_ACQUIRE slot=4 request=1002 gpu=0x70000000 bytes=67108864
+[  635.732928] modelos-serve: DOMAIN_ADMIT id=1002 prompt=1 budget=1 bytes=67108864
+[  635.734107] modelos-serve: DOMAIN_ADMIT id=1003 prompt=1 budget=1 bytes=67108864
+[  636.603935] L1_GPU_ARENA_RELEASE slot=5 request=1003 canaries=32 owner=0
+[  636.603937] L1_GPU_ARENA_RELEASE slot=4 request=1002 canaries=32 owner=0
+[  636.603941] modelos-serve: DOMAIN_RELEASE id=1002 generated=1 reason=0 bytes=67108864
+[  636.603945] modelos-serve: DOMAIN_RELEASE id=1003 generated=1 reason=0 bytes=67108864
+[  636.603980] L1_GPU_ARENA_RELEASE slot=6 request=1000 canaries=32 owner=0
+[  636.603988] modelos-serve: DOMAIN_RELEASE id=1000 generated=1 reason=0 bytes=67108864
+[  636.604155] L1_GPU_ARENA_RELEASE slot=7 request=1001 canaries=32 owner=0
+[  636.604156] modelos-serve: DOMAIN_RELEASE id=1001 generated=1 reason=0 bytes=67108864
+[  636.606284] L1_GPU_ARENA_ACQUIRE slot=7 request=1004 gpu=0x7c000000 bytes=67108864
+[  636.607062] L1_GPU_ARENA_ACQUIRE slot=6 request=1005 gpu=0x78000000 bytes=67108864
+[  636.607069] L1_GPU_ARENA_ACQUIRE slot=4 request=1006 gpu=0x70000000 bytes=67108864
+[  636.607071] modelos-serve: DOMAIN_ADMIT id=1005 prompt=1 budget=1 bytes=67108864
+[  636.607080] modelos-serve: DOMAIN_ADMIT id=1006 prompt=1 budget=1 bytes=67108864
+[  636.614630] L1_GPU_ARENA_ACQUIRE slot=5 request=1007 gpu=0x74000000 bytes=67108864
+[  636.614661] modelos-serve: DOMAIN_ADMIT id=1004 prompt=1 budget=1 bytes=67108864
+[  636.643080] modelos-serve: DOMAIN_ADMIT id=1007 prompt=1 budget=1 bytes=67108864
+[  637.479837] L1_GPU_ARENA_RELEASE slot=5 request=1007 canaries=32 owner=0
+[  637.479837] L1_GPU_ARENA_RELEASE slot=7 request=1004 canaries=32 owner=0
+[  637.479842] L1_GPU_ARENA_RELEASE slot=4 request=1006 canaries=32 owner=0
+[  637.479844] modelos-serve: DOMAIN_RELEASE id=1006 generated=1 reason=0 bytes=67108864
+[  637.479844] modelos-serve: DOMAIN_RELEASE id=1007 generated=1 reason=0 bytes=67108864
+[  637.479848] L1_GPU_ARENA_RELEASE slot=6 request=1005 canaries=32 owner=0
+[  637.479852] modelos-serve: DOMAIN_RELEASE id=1005 generated=1 reason=0 bytes=67108864
+[  637.480637] L1_GPU_ARENA_ACQUIRE slot=6 request=1008 gpu=0x78000000 bytes=67108864
+[  637.480638] modelos-serve: DOMAIN_ADMIT id=1008 prompt=1 budget=1 bytes=67108864
+[  637.480779] L1_GPU_ARENA_ACQUIRE slot=4 request=1009 gpu=0x70000000 bytes=67108864
+[  637.480782] modelos-serve: DOMAIN_ADMIT id=1009 prompt=1 budget=1 bytes=67108864
+[  637.482687] modelos-serve: DOMAIN_RELEASE id=1004 generated=1 reason=0 bytes=67108864
+[  637.485613] L1_GPU_ARENA_ACQUIRE slot=5 request=1010 gpu=0x74000000 bytes=67108864
+[  637.487045] L1_GPU_ARENA_ACQUIRE slot=7 request=1011 gpu=0x7c000000 bytes=67108864
+[  637.488522] modelos-serve: DOMAIN_ADMIT id=1010 prompt=1 budget=1 bytes=67108864
+[  637.489717] modelos-serve: DOMAIN_ADMIT id=1011 prompt=1 budget=1 bytes=67108864
+[  638.355850] L1_GPU_ARENA_RELEASE slot=5 request=1010 canaries=32 owner=0
+[  638.355850] L1_GPU_ARENA_RELEASE slot=4 request=1009 canaries=32 owner=0
+[  638.355850] L1_GPU_ARENA_RELEASE slot=6 request=1008 canaries=32 owner=0
+[  638.355858] modelos-serve: DOMAIN_RELEASE id=1008 generated=1 reason=0 bytes=67108864
+[  638.355858] modelos-serve: DOMAIN_RELEASE id=1010 generated=1 reason=0 bytes=67108864
+[  638.355859] L1_GPU_ARENA_RELEASE slot=7 request=1011 canaries=32 owner=0
+[  638.355864] modelos-serve: DOMAIN_RELEASE id=1011 generated=1 reason=0 bytes=67108864
+[  638.356545] L1_GPU_ARENA_ACQUIRE slot=7 request=1012 gpu=0x7c000000 bytes=67108864
+[  638.356546] modelos-serve: DOMAIN_ADMIT id=1012 prompt=1 budget=1 bytes=67108864
+[  638.356634] L1_GPU_ARENA_ACQUIRE slot=6 request=1013 gpu=0x78000000 bytes=67108864
+[  638.356635] modelos-serve: DOMAIN_ADMIT id=1013 prompt=1 budget=1 bytes=67108864
+[  638.361609] modelos-serve: DOMAIN_RELEASE id=1009 generated=1 reason=0 bytes=67108864
+[  638.363076] L1_GPU_ARENA_ACQUIRE slot=5 request=1014 gpu=0x74000000 bytes=67108864
+[  638.364034] L1_GPU_ARENA_ACQUIRE slot=4 request=1015 gpu=0x70000000 bytes=67108864
+[  638.365079] modelos-serve: DOMAIN_ADMIT id=1014 prompt=1 budget=1 bytes=67108864
+[  638.366257] modelos-serve: DOMAIN_ADMIT id=1015 prompt=1 budget=1 bytes=67108864
+[  639.231848] L1_GPU_ARENA_RELEASE slot=5 request=1014 canaries=32 owner=0
+[  639.231857] L1_GPU_ARENA_RELEASE slot=7 request=1012 canaries=32 owner=0
+[  639.231857] L1_GPU_ARENA_RELEASE slot=6 request=1013 canaries=32 owner=0
+[  639.231860] L1_GPU_ARENA_RELEASE slot=4 request=1015 canaries=32 owner=0
+[  639.231863] modelos-serve: DOMAIN_RELEASE id=1012 generated=1 reason=0 bytes=67108864
+[  639.231864] modelos-serve: DOMAIN_RELEASE id=1015 generated=1 reason=0 bytes=67108864
+[  639.232420] L1_GPU_ARENA_ACQUIRE slot=7 request=1017 gpu=0x7c000000 bytes=67108864
+[  639.232421] modelos-serve: DOMAIN_ADMIT id=1017 prompt=1 budget=1 bytes=67108864
+[  639.232427] L1_GPU_ARENA_ACQUIRE slot=4 request=1016 gpu=0x70000000 bytes=67108864
+[  639.232428] modelos-serve: DOMAIN_ADMIT id=1016 prompt=1 budget=1 bytes=67108864
+[  639.232882] modelos-serve: DOMAIN_RELEASE id=1014 generated=1 reason=0 bytes=67108864
+[  639.233187] L1_GPU_ARENA_ACQUIRE slot=5 request=1018 gpu=0x74000000 bytes=67108864
+[  639.233968] modelos-serve: DOMAIN_RELEASE id=1013 generated=1 reason=0 bytes=67108864
+[  639.234437] modelos-serve: DOMAIN_ADMIT id=1018 prompt=1 budget=1 bytes=67108864
+[  639.235744] L1_GPU_ARENA_ACQUIRE slot=6 request=1019 gpu=0x78000000 bytes=67108864
+[  639.247525] modelos-serve: DOMAIN_ADMIT id=1019 prompt=1 budget=1 bytes=67108864
+[  640.107835] L1_GPU_ARENA_RELEASE slot=7 request=1017 canaries=32 owner=0
+[  640.107835] L1_GPU_ARENA_RELEASE slot=4 request=1016 canaries=32 owner=0
+[  640.107836] L1_GPU_ARENA_RELEASE slot=5 request=1018 canaries=32 owner=0
+[  640.107838] modelos-serve: DOMAIN_RELEASE id=1017 generated=1 reason=0 bytes=67108864
+[  640.107838] modelos-serve: DOMAIN_RELEASE id=1018 generated=1 reason=0 bytes=67108864
+[  640.107842] L1_GPU_ARENA_RELEASE slot=6 request=1019 canaries=32 owner=0
+[  640.107843] modelos-serve: DOMAIN_RELEASE id=1019 generated=1 reason=0 bytes=67108864
+[  640.108537] modelos-serve: DOMAIN_RELEASE id=1016 generated=1 reason=0 bytes=67108864
+[  640.109248] L1_GPU_ARENA_ACQUIRE slot=6 request=1021 gpu=0x78000000 bytes=67108864
+[  640.109256] L1_GPU_ARENA_ACQUIRE slot=5 request=1020 gpu=0x74000000 bytes=67108864
+[  640.109257] modelos-serve: DOMAIN_ADMIT id=1020 prompt=1 budget=1 bytes=67108864
+[  640.109775] L1_GPU_ARENA_ACQUIRE slot=7 request=1022 gpu=0x7c000000 bytes=67108864
+[  640.109899] L1_GPU_ARENA_ACQUIRE slot=4 request=1023 gpu=0x70000000 bytes=67108864
+[  640.109899] modelos-serve: DOMAIN_ADMIT id=1023 prompt=1 budget=1 bytes=67108864
+[  640.111010] modelos-serve: DOMAIN_ADMIT id=1021 prompt=1 budget=1 bytes=67108864
+[  640.117753] modelos-serve: DOMAIN_ADMIT id=1022 prompt=1 budget=1 bytes=67108864
+[  640.979825] L1_GPU_ARENA_RELEASE slot=5 request=1020 canaries=32 owner=0
+[  640.979842] L1_GPU_ARENA_RELEASE slot=6 request=1021 canaries=32 owner=0
+[  640.979909] L1_GPU_ARENA_RELEASE slot=4 request=1023 canaries=32 owner=0
+[  640.979912] modelos-serve: DOMAIN_RELEASE id=1023 generated=1 reason=0 bytes=67108864
+[  640.979914] L1_GPU_ARENA_RELEASE slot=7 request=1022 canaries=32 owner=0
+[  640.979917] modelos-serve: DOMAIN_RELEASE id=1022 generated=1 reason=0 bytes=67108864
+[  640.980612] L1_GPU_ARENA_ACQUIRE slot=7 request=1024 gpu=0x7c000000 bytes=67108864
+[  640.980614] modelos-serve: DOMAIN_ADMIT id=1024 prompt=1 budget=1 bytes=67108864
+[  640.980619] L1_GPU_ARENA_ACQUIRE slot=4 request=1025 gpu=0x70000000 bytes=67108864
+[  640.980620] modelos-serve: DOMAIN_ADMIT id=1025 prompt=1 budget=1 bytes=67108864
+[  640.985229] modelos-serve: DOMAIN_RELEASE id=1020 generated=1 reason=0 bytes=67108864
+[  640.987390] modelos-serve: DOMAIN_RELEASE id=1021 generated=1 reason=0 bytes=67108864
+[  640.989535] L1_GPU_ARENA_ACQUIRE slot=5 request=1026 gpu=0x74000000 bytes=67108864
+[  640.991304] L1_GPU_ARENA_ACQUIRE slot=6 request=1027 gpu=0x78000000 bytes=67108864
+[  640.991677] modelos-serve: DOMAIN_ADMIT id=1026 prompt=1 budget=1 bytes=67108864
+[  640.992816] modelos-serve: DOMAIN_ADMIT id=1027 prompt=1 budget=1 bytes=67108864
+[  641.855822] L1_GPU_ARENA_RELEASE slot=7 request=1024 canaries=32 owner=0
+[  641.855837] L1_GPU_ARENA_RELEASE slot=5 request=1026 canaries=32 owner=0
+[  641.855946] L1_GPU_ARENA_RELEASE slot=4 request=1025 canaries=32 owner=0
+[  641.855949] L1_GPU_ARENA_RELEASE slot=6 request=1027 canaries=32 owner=0
+[  641.855949] modelos-serve: DOMAIN_RELEASE id=1025 generated=1 reason=0 bytes=67108864
+[  641.855953] modelos-serve: DOMAIN_RELEASE id=1027 generated=1 reason=0 bytes=67108864
+[  641.856859] modelos-serve: DOMAIN_RELEASE id=1024 generated=1 reason=0 bytes=67108864
+[  641.857890] modelos-serve: DOMAIN_RELEASE id=1026 generated=1 reason=0 bytes=67108864
+[  641.858072] L1_GPU_ARENA_ACQUIRE slot=5 request=1028 gpu=0x74000000 bytes=67108864
+[  641.858071] L1_GPU_ARENA_ACQUIRE slot=6 request=1029 gpu=0x78000000 bytes=67108864
+[  641.858075] modelos-serve: DOMAIN_ADMIT id=1029 prompt=1 budget=1 bytes=67108864
+[  641.859044] L1_GPU_ARENA_ACQUIRE slot=7 request=1030 gpu=0x7c000000 bytes=67108864
+[  641.859069] L1_GPU_ARENA_ACQUIRE slot=4 request=1031 gpu=0x70000000 bytes=67108864
+[  641.859074] modelos-serve: DOMAIN_ADMIT id=1031 prompt=1 budget=1 bytes=67108864
+[  641.859551] modelos-serve: DOMAIN_ADMIT id=1028 prompt=1 budget=1 bytes=67108864
+[  641.860106] modelos-serve: DOMAIN_ADMIT id=1030 prompt=1 budget=1 bytes=67108864
+[  642.731834] L1_GPU_ARENA_RELEASE slot=6 request=1029 canaries=32 owner=0
+[  642.731835] L1_GPU_ARENA_RELEASE slot=5 request=1028 canaries=32 owner=0
+[  642.731835] L1_GPU_ARENA_RELEASE slot=7 request=1030 canaries=32 owner=0
+[  642.731838] modelos-serve: DOMAIN_RELEASE id=1030 generated=1 reason=0 bytes=67108864
+[  642.731841] L1_GPU_ARENA_RELEASE slot=4 request=1031 canaries=32 owner=0
+[  642.731842] modelos-serve: DOMAIN_RELEASE id=1031 generated=1 reason=0 bytes=67108864
+[  642.732305] L1_GPU_ARENA_ACQUIRE slot=7 request=1033 gpu=0x7c000000 bytes=67108864
+[  642.732306] modelos-serve: DOMAIN_ADMIT id=1033 prompt=1 budget=1 bytes=67108864
+[  642.732318] L1_GPU_ARENA_ACQUIRE slot=4 request=1032 gpu=0x70000000 bytes=67108864
+[  642.732320] modelos-serve: DOMAIN_ADMIT id=1032 prompt=1 budget=1 bytes=67108864
+[  642.732637] modelos-serve: DOMAIN_RELEASE id=1029 generated=1 reason=0 bytes=67108864
+[  642.733673] modelos-serve: DOMAIN_RELEASE id=1028 generated=1 reason=0 bytes=67108864
+[  642.734323] L1_GPU_ARENA_ACQUIRE slot=6 request=1034 gpu=0x78000000 bytes=67108864
+[  642.735671] L1_GPU_ARENA_ACQUIRE slot=5 request=1035 gpu=0x74000000 bytes=67108864
+[  642.736030] modelos-serve: DOMAIN_ADMIT id=1034 prompt=1 budget=1 bytes=67108864
+[  642.737190] modelos-serve: DOMAIN_ADMIT id=1035 prompt=1 budget=1 bytes=67108864
+[  643.607836] L1_GPU_ARENA_RELEASE slot=5 request=1035 canaries=32 owner=0
+[  643.607837] L1_GPU_ARENA_RELEASE slot=4 request=1032 canaries=32 owner=0
+[  643.607838] L1_GPU_ARENA_RELEASE slot=6 request=1034 canaries=32 owner=0
+[  643.607840] modelos-serve: DOMAIN_RELEASE id=1032 generated=1 reason=0 bytes=67108864
+[  643.607844] L1_GPU_ARENA_RELEASE slot=7 request=1033 canaries=32 owner=0
+[  643.607846] modelos-serve: DOMAIN_RELEASE id=1033 generated=1 reason=0 bytes=67108864
+[  643.608500] L1_GPU_ARENA_ACQUIRE slot=7 request=1036 gpu=0x7c000000 bytes=67108864
+[  643.608502] modelos-serve: DOMAIN_ADMIT id=1036 prompt=1 budget=1 bytes=67108864
+[  643.608516] L1_GPU_ARENA_ACQUIRE slot=4 request=1037 gpu=0x70000000 bytes=67108864
+[  643.608520] modelos-serve: DOMAIN_ADMIT id=1037 prompt=1 budget=1 bytes=67108864
+[  643.611324] modelos-serve: DOMAIN_RELEASE id=1035 generated=1 reason=0 bytes=67108864
+[  643.612366] modelos-serve: DOMAIN_RELEASE id=1034 generated=1 reason=0 bytes=67108864
+[  643.613683] L1_GPU_ARENA_ACQUIRE slot=5 request=1038 gpu=0x74000000 bytes=67108864
+[  643.620711] L1_GPU_ARENA_ACQUIRE slot=6 request=1039 gpu=0x78000000 bytes=67108864
+[  643.621932] modelos-serve: DOMAIN_ADMIT id=1038 prompt=1 budget=1 bytes=67108864
+[  643.622613] modelos-serve: DOMAIN_ADMIT id=1039 prompt=1 budget=1 bytes=67108864
+[  644.483822] L1_GPU_ARENA_RELEASE slot=6 request=1039 canaries=32 owner=0
+[  644.483825] L1_GPU_ARENA_RELEASE slot=5 request=1038 canaries=32 owner=0
+[  644.483827] modelos-serve: DOMAIN_RELEASE id=1038 generated=1 reason=0 bytes=67108864
+[  644.483876] L1_GPU_ARENA_RELEASE slot=4 request=1037 canaries=32 owner=0
+[  644.483882] L1_GPU_ARENA_RELEASE slot=7 request=1036 canaries=32 owner=0
+[  644.483891] modelos-serve: DOMAIN_RELEASE id=1036 generated=1 reason=0 bytes=67108864
+[  644.489225] modelos-serve: DOMAIN_RELEASE id=1039 generated=1 reason=0 bytes=67108864
+[  644.491604] L1_GPU_ARENA_ACQUIRE slot=7 request=1041 gpu=0x7c000000 bytes=67108864
+[  644.491647] L1_GPU_ARENA_ACQUIRE slot=6 request=1040 gpu=0x78000000 bytes=67108864
+[  644.491649] modelos-serve: DOMAIN_ADMIT id=1040 prompt=1 budget=1 bytes=67108864
+[  644.493126] modelos-serve: DOMAIN_RELEASE id=1037 generated=1 reason=0 bytes=67108864
+[  644.493226] L1_GPU_ARENA_ACQUIRE slot=5 request=1042 gpu=0x74000000 bytes=67108864
+[  644.493228] modelos-serve: DOMAIN_ADMIT id=1042 prompt=1 budget=1 bytes=67108864
+[  644.493681] modelos-serve: DOMAIN_ADMIT id=1041 prompt=1 budget=1 bytes=67108864
+[  644.495192] L1_GPU_ARENA_ACQUIRE slot=4 request=1043 gpu=0x70000000 bytes=67108864
+[  644.506708] modelos-serve: DOMAIN_ADMIT id=1043 prompt=1 budget=1 bytes=67108864
+[  645.363834] L1_GPU_ARENA_RELEASE slot=7 request=1041 canaries=32 owner=0
+[  645.363835] L1_GPU_ARENA_RELEASE slot=6 request=1040 canaries=32 owner=0
+[  645.363838] L1_GPU_ARENA_RELEASE slot=4 request=1043 canaries=32 owner=0
+[  645.363840] modelos-serve: DOMAIN_RELEASE id=1041 generated=1 reason=0 bytes=67108864
+[  645.363948] L1_GPU_ARENA_RELEASE slot=5 request=1042 canaries=32 owner=0
+[  645.363952] modelos-serve: DOMAIN_RELEASE id=1042 generated=1 reason=0 bytes=67108864
+[  645.365056] modelos-serve: DOMAIN_RELEASE id=1043 generated=1 reason=0 bytes=67108864
+[  645.365172] L1_GPU_ARENA_ACQUIRE slot=7 request=1045 gpu=0x7c000000 bytes=67108864
+[  645.365198] L1_GPU_ARENA_ACQUIRE slot=5 request=1044 gpu=0x74000000 bytes=67108864
+[  645.365203] modelos-serve: DOMAIN_ADMIT id=1044 prompt=1 budget=1 bytes=67108864
+[  645.368220] modelos-serve: DOMAIN_RELEASE id=1040 generated=1 reason=0 bytes=67108864
+[  645.369893] modelos-serve: DOMAIN_ADMIT id=1045 prompt=1 budget=1 bytes=67108864
+[  645.374049] L1_GPU_ARENA_ACQUIRE slot=6 request=1046 gpu=0x78000000 bytes=67108864
+[  645.374061] L1_GPU_ARENA_ACQUIRE slot=4 request=1047 gpu=0x70000000 bytes=67108864
+[  645.374063] modelos-serve: DOMAIN_ADMIT id=1047 prompt=1 budget=1 bytes=67108864
+[  645.379091] modelos-serve: DOMAIN_ADMIT id=1046 prompt=1 budget=1 bytes=67108864
+[  646.239835] L1_GPU_ARENA_RELEASE slot=6 request=1046 canaries=32 owner=0
+[  646.239836] L1_GPU_ARENA_RELEASE slot=7 request=1045 canaries=32 owner=0
+[  646.239839] modelos-serve: DOMAIN_RELEASE id=1045 generated=1 reason=0 bytes=67108864
+[  646.239839] L1_GPU_ARENA_RELEASE slot=4 request=1047 canaries=32 owner=0
+[  646.239843] L1_GPU_ARENA_RELEASE slot=5 request=1044 canaries=32 owner=0
+[  646.239845] modelos-serve: DOMAIN_RELEASE id=1044 generated=1 reason=0 bytes=67108864
+[  646.239844] modelos-serve: DOMAIN_RELEASE id=1047 generated=1 reason=0 bytes=67108864
+[  646.240390] L1_GPU_ARENA_ACQUIRE slot=5 request=1048 gpu=0x74000000 bytes=67108864
+[  646.240391] modelos-serve: DOMAIN_ADMIT id=1048 prompt=1 budget=1 bytes=67108864
+[  646.240399] L1_GPU_ARENA_ACQUIRE slot=4 request=1049 gpu=0x70000000 bytes=67108864
+[  646.240400] modelos-serve: DOMAIN_ADMIT id=1049 prompt=1 budget=1 bytes=67108864
+[  646.240606] modelos-serve: DOMAIN_RELEASE id=1046 generated=1 reason=0 bytes=67108864
+[  646.240773] L1_GPU_ARENA_ACQUIRE slot=6 request=1050 gpu=0x78000000 bytes=67108864
+[  646.243539] L1_GPU_ARENA_ACQUIRE slot=7 request=1051 gpu=0x7c000000 bytes=67108864
+[  646.244507] modelos-serve: DOMAIN_ADMIT id=1050 prompt=1 budget=1 bytes=67108864
+[  646.245054] modelos-serve: DOMAIN_ADMIT id=1051 prompt=1 budget=1 bytes=67108864
+[  647.111838] L1_GPU_ARENA_RELEASE slot=5 request=1048 canaries=32 owner=0
+[  647.111838] L1_GPU_ARENA_RELEASE slot=6 request=1050 canaries=32 owner=0
+[  647.111839] L1_GPU_ARENA_RELEASE slot=7 request=1051 canaries=32 owner=0
+[  647.111841] modelos-serve: DOMAIN_RELEASE id=1050 generated=1 reason=0 bytes=67108864
+[  647.111841] modelos-serve: DOMAIN_RELEASE id=1048 generated=1 reason=0 bytes=67108864
+[  647.111842] L1_GPU_ARENA_RELEASE slot=4 request=1049 canaries=32 owner=0
+[  647.113009] modelos-serve: DOMAIN_RELEASE id=1051 generated=1 reason=0 bytes=67108864
+[  647.113656] L1_GPU_ARENA_ACQUIRE slot=7 request=1053 gpu=0x7c000000 bytes=67108864
+[  647.113670] L1_GPU_ARENA_ACQUIRE slot=6 request=1052 gpu=0x78000000 bytes=67108864
+[  647.113672] modelos-serve: DOMAIN_ADMIT id=1052 prompt=1 budget=1 bytes=67108864
+[  647.114139] modelos-serve: DOMAIN_RELEASE id=1049 generated=1 reason=0 bytes=67108864
+[  647.114181] L1_GPU_ARENA_ACQUIRE slot=5 request=1054 gpu=0x74000000 bytes=67108864
+[  647.114183] modelos-serve: DOMAIN_ADMIT id=1054 prompt=1 budget=1 bytes=67108864
+[  647.115313] modelos-serve: DOMAIN_ADMIT id=1053 prompt=1 budget=1 bytes=67108864
+[  647.116120] L1_GPU_ARENA_ACQUIRE slot=4 request=1055 gpu=0x70000000 bytes=67108864
+[  647.121936] modelos-serve: DOMAIN_ADMIT id=1055 prompt=1 budget=1 bytes=67108864
+[  647.987839] L1_GPU_ARENA_RELEASE slot=4 request=1055 canaries=32 owner=0
+[  647.987839] L1_GPU_ARENA_RELEASE slot=5 request=1054 canaries=32 owner=0
+[  647.987840] L1_GPU_ARENA_RELEASE slot=6 request=1052 canaries=32 owner=0
+[  647.987844] modelos-serve: DOMAIN_RELEASE id=1054 generated=1 reason=0 bytes=67108864
+[  647.987844] L1_GPU_ARENA_RELEASE slot=7 request=1053 canaries=32 owner=0
+[  647.987846] modelos-serve: DOMAIN_RELEASE id=1053 generated=1 reason=0 bytes=67108864
+[  647.988693] L1_GPU_ARENA_ACQUIRE slot=7 request=1057 gpu=0x7c000000 bytes=67108864
+[  647.988695] modelos-serve: DOMAIN_ADMIT id=1057 prompt=1 budget=1 bytes=67108864
+[  647.988756] L1_GPU_ARENA_ACQUIRE slot=5 request=1056 gpu=0x74000000 bytes=67108864
+[  647.988757] modelos-serve: DOMAIN_ADMIT id=1056 prompt=1 budget=1 bytes=67108864
+[  647.989090] modelos-serve: DOMAIN_RELEASE id=1055 generated=1 reason=0 bytes=67108864
+[  647.990120] modelos-serve: DOMAIN_RELEASE id=1052 generated=1 reason=0 bytes=67108864
+[  647.991494] L1_GPU_ARENA_ACQUIRE slot=4 request=1058 gpu=0x70000000 bytes=67108864
+[  647.994678] L1_GPU_ARENA_ACQUIRE slot=6 request=1059 gpu=0x78000000 bytes=67108864
+[  647.995775] modelos-serve: DOMAIN_ADMIT id=1058 prompt=1 budget=1 bytes=67108864
+[  647.996880] modelos-serve: DOMAIN_ADMIT id=1059 prompt=1 budget=1 bytes=67108864
+[  648.859818] L1_GPU_ARENA_RELEASE slot=5 request=1056 canaries=32 owner=0
+[  648.859830] L1_GPU_ARENA_RELEASE slot=6 request=1059 canaries=32 owner=0
+[  648.859831] L1_GPU_ARENA_RELEASE slot=7 request=1057 canaries=32 owner=0
+[  648.859833] modelos-serve: DOMAIN_RELEASE id=1057 generated=1 reason=0 bytes=67108864
+[  648.859913] L1_GPU_ARENA_RELEASE slot=4 request=1058 canaries=32 owner=0
+[  648.859916] modelos-serve: DOMAIN_RELEASE id=1058 generated=1 reason=0 bytes=67108864
+[  648.863255] modelos-serve: DOMAIN_RELEASE id=1056 generated=1 reason=0 bytes=67108864
+[  648.863962] modelos-serve: DOMAIN_RELEASE id=1059 generated=1 reason=0 bytes=67108864
+[  648.864506] L1_GPU_ARENA_ACQUIRE slot=7 request=1060 gpu=0x7c000000 bytes=67108864
+[  648.864508] L1_GPU_ARENA_ACQUIRE slot=5 request=1061 gpu=0x74000000 bytes=67108864
+[  648.864510] modelos-serve: DOMAIN_ADMIT id=1061 prompt=1 budget=1 bytes=67108864
+[  648.864770] L1_GPU_ARENA_ACQUIRE slot=4 request=1062 gpu=0x70000000 bytes=67108864
+[  648.864771] modelos-serve: DOMAIN_ADMIT id=1062 prompt=1 budget=1 bytes=67108864
+[  648.865274] L1_GPU_ARENA_ACQUIRE slot=6 request=1063 gpu=0x78000000 bytes=67108864
+[  648.865664] modelos-serve: DOMAIN_ADMIT id=1060 prompt=1 budget=1 bytes=67108864
+[  648.866196] modelos-serve: DOMAIN_ADMIT id=1063 prompt=1 budget=1 bytes=67108864
+[  649.739842] L1_GPU_ARENA_RELEASE slot=4 request=1062 canaries=32 owner=0
+[  649.739843] L1_GPU_ARENA_RELEASE slot=6 request=1063 canaries=32 owner=0
+[  649.739843] L1_GPU_ARENA_RELEASE slot=7 request=1060 canaries=32 owner=0
+[  649.739846] L1_GPU_ARENA_RELEASE slot=5 request=1061 canaries=32 owner=0
+[  649.739849] modelos-serve: DOMAIN_RELEASE id=1063 generated=1 reason=0 bytes=67108864
+[  649.739849] modelos-serve: DOMAIN_RELEASE id=1060 generated=1 reason=0 bytes=67108864
+[  649.740526] modelos-serve: DOMAIN_RELEASE id=1062 generated=1 reason=0 bytes=67108864
+[  649.741043] modelos-serve: DOMAIN_RELEASE id=1061 generated=1 reason=0 bytes=67108864
+[  649.741693] L1_GPU_ARENA_ACQUIRE slot=7 request=1064 gpu=0x7c000000 bytes=67108864
+[  649.741721] L1_GPU_ARENA_ACQUIRE slot=6 request=1065 gpu=0x78000000 bytes=67108864
+[  649.741722] modelos-serve: DOMAIN_ADMIT id=1065 prompt=1 budget=1 bytes=67108864
+[  649.742150] L1_GPU_ARENA_ACQUIRE slot=5 request=1066 gpu=0x74000000 bytes=67108864
+[  649.742473] L1_GPU_ARENA_ACQUIRE slot=4 request=1067 gpu=0x70000000 bytes=67108864
+[  649.742474] modelos-serve: DOMAIN_ADMIT id=1067 prompt=1 budget=1 bytes=67108864
+[  649.743430] modelos-serve: DOMAIN_ADMIT id=1064 prompt=1 budget=1 bytes=67108864
+[  649.744629] modelos-serve: DOMAIN_ADMIT id=1066 prompt=1 budget=1 bytes=67108864
+[  650.615812] L1_GPU_ARENA_RELEASE slot=5 request=1066 canaries=32 owner=0
+[  650.615870] L1_GPU_ARENA_RELEASE slot=6 request=1065 canaries=32 owner=0
+[  650.615880] L1_GPU_ARENA_RELEASE slot=4 request=1067 canaries=32 owner=0
+[  650.615886] L1_GPU_ARENA_RELEASE slot=7 request=1064 canaries=32 owner=0
+[  650.615888] modelos-serve: DOMAIN_RELEASE id=1067 generated=1 reason=0 bytes=67108864
+[  650.615895] modelos-serve: DOMAIN_RELEASE id=1064 generated=1 reason=0 bytes=67108864
+[  650.616971] modelos-serve: DOMAIN_RELEASE id=1066 generated=1 reason=0 bytes=67108864
+[  650.617810] L1_GPU_ARENA_ACQUIRE slot=7 request=1069 gpu=0x7c000000 bytes=67108864
+[  650.618604] modelos-serve: DOMAIN_RELEASE id=1065 generated=1 reason=0 bytes=67108864
+[  650.630740] L1_GPU_ARENA_ACQUIRE slot=6 request=1068 gpu=0x78000000 bytes=67108864
+[  650.630803] L1_GPU_ARENA_ACQUIRE slot=5 request=1070 gpu=0x74000000 bytes=67108864
+[  650.630805] modelos-serve: DOMAIN_ADMIT id=1070 prompt=1 budget=1 bytes=67108864
+[  650.632040] modelos-serve: DOMAIN_ADMIT id=1069 prompt=1 budget=1 bytes=67108864
+[  650.632078] L1_GPU_ARENA_ACQUIRE slot=4 request=1071 gpu=0x70000000 bytes=67108864
+[  650.632080] modelos-serve: DOMAIN_ADMIT id=1071 prompt=1 budget=1 bytes=67108864
+[  650.632749] modelos-serve: DOMAIN_ADMIT id=1068 prompt=1 budget=1 bytes=67108864
+[  651.503844] L1_GPU_ARENA_RELEASE slot=4 request=1071 canaries=32 owner=0
+[  651.503846] L1_GPU_ARENA_RELEASE slot=7 request=1069 canaries=32 owner=0
+[  651.503854] modelos-serve: DOMAIN_RELEASE id=1071 generated=1 reason=0 bytes=67108864
+[  651.503904] L1_GPU_ARENA_RELEASE slot=6 request=1068 canaries=32 owner=0
+[  651.503906] modelos-serve: DOMAIN_RELEASE id=1068 generated=1 reason=0 bytes=67108864
+[  651.503911] L1_GPU_ARENA_RELEASE slot=5 request=1070 canaries=32 owner=0
+[  651.503914] modelos-serve: DOMAIN_RELEASE id=1070 generated=1 reason=0 bytes=67108864
+[  651.509988] modelos-serve: DOMAIN_RELEASE id=1069 generated=1 reason=0 bytes=67108864
+[  651.510563] L1_GPU_ARENA_ACQUIRE slot=7 request=1072 gpu=0x7c000000 bytes=67108864
+[  651.510618] L1_GPU_ARENA_ACQUIRE slot=6 request=1073 gpu=0x78000000 bytes=67108864
+[  651.510620] modelos-serve: DOMAIN_ADMIT id=1073 prompt=1 budget=1 bytes=67108864
+[  651.516439] L1_GPU_ARENA_ACQUIRE slot=5 request=1074 gpu=0x74000000 bytes=67108864
+[  651.516879] modelos-serve: DOMAIN_ADMIT id=1072 prompt=1 budget=1 bytes=67108864
+[  651.517051] L1_GPU_ARENA_ACQUIRE slot=4 request=1075 gpu=0x70000000 bytes=67108864
+[  651.519539] modelos-serve: DOMAIN_ADMIT id=1074 prompt=1 budget=1 bytes=67108864
+[  651.520208] modelos-serve: DOMAIN_ADMIT id=1075 prompt=1 budget=1 bytes=67108864
+[  652.383832] L1_GPU_ARENA_RELEASE slot=7 request=1072 canaries=32 owner=0
+[  652.383832] L1_GPU_ARENA_RELEASE slot=4 request=1075 canaries=32 owner=0
+[  652.383838] modelos-serve: DOMAIN_RELEASE id=1072 generated=1 reason=0 bytes=67108864
+[  652.383845] L1_GPU_ARENA_RELEASE slot=5 request=1074 canaries=32 owner=0
+[  652.383850] modelos-serve: DOMAIN_RELEASE id=1074 generated=1 reason=0 bytes=67108864
+[  652.384044] L1_GPU_ARENA_RELEASE slot=6 request=1073 canaries=32 owner=0
+[  652.384047] modelos-serve: DOMAIN_RELEASE id=1073 generated=1 reason=0 bytes=67108864
+[  652.384942] L1_GPU_ARENA_ACQUIRE slot=6 request=1076 gpu=0x78000000 bytes=67108864
+[  652.384943] modelos-serve: DOMAIN_ADMIT id=1076 prompt=1 budget=1 bytes=67108864
+[  652.384966] L1_GPU_ARENA_ACQUIRE slot=5 request=1077 gpu=0x74000000 bytes=67108864
+[  652.384966] modelos-serve: DOMAIN_ADMIT id=1077 prompt=1 budget=1 bytes=67108864
+[  652.387969] modelos-serve: DOMAIN_RELEASE id=1075 generated=1 reason=0 bytes=67108864
+[  652.392230] L1_GPU_ARENA_ACQUIRE slot=7 request=1078 gpu=0x7c000000 bytes=67108864
+[  652.395784] L1_GPU_ARENA_ACQUIRE slot=4 request=1079 gpu=0x70000000 bytes=67108864
+[  652.396873] modelos-serve: DOMAIN_ADMIT id=1078 prompt=1 budget=1 bytes=67108864
+[  652.398174] modelos-serve: DOMAIN_ADMIT id=1079 prompt=1 budget=1 bytes=67108864
+[  653.259836] L1_GPU_ARENA_RELEASE slot=7 request=1078 canaries=32 owner=0
+[  653.259837] L1_GPU_ARENA_RELEASE slot=6 request=1076 canaries=32 owner=0
+[  653.259839] modelos-serve: DOMAIN_RELEASE id=1076 generated=1 reason=0 bytes=67108864
+[  653.259840] L1_GPU_ARENA_RELEASE slot=4 request=1079 canaries=32 owner=0
+[  653.259842] modelos-serve: DOMAIN_RELEASE id=1079 generated=1 reason=0 bytes=67108864
+[  653.259845] L1_GPU_ARENA_RELEASE slot=5 request=1077 canaries=32 owner=0
+[  653.259847] modelos-serve: DOMAIN_RELEASE id=1077 generated=1 reason=0 bytes=67108864
+[  653.260508] L1_GPU_ARENA_ACQUIRE slot=5 request=1080 gpu=0x74000000 bytes=67108864
+[  653.260510] modelos-serve: DOMAIN_ADMIT id=1080 prompt=1 budget=1 bytes=67108864
+[  653.260523] L1_GPU_ARENA_ACQUIRE slot=4 request=1081 gpu=0x70000000 bytes=67108864
+[  653.260525] modelos-serve: DOMAIN_ADMIT id=1081 prompt=1 budget=1 bytes=67108864
+[  653.260601] modelos-serve: DOMAIN_RELEASE id=1078 generated=1 reason=0 bytes=67108864
+[  653.261368] L1_GPU_ARENA_ACQUIRE slot=6 request=1082 gpu=0x78000000 bytes=67108864
+[  653.261971] L1_GPU_ARENA_ACQUIRE slot=7 request=1083 gpu=0x7c000000 bytes=67108864
+[  653.262321] modelos-serve: DOMAIN_ADMIT id=1082 prompt=1 budget=1 bytes=67108864
+[  653.262869] modelos-serve: DOMAIN_ADMIT id=1083 prompt=1 budget=1 bytes=67108864
+[  654.135811] L1_GPU_ARENA_RELEASE slot=7 request=1083 canaries=32 owner=0
+[  654.135866] L1_GPU_ARENA_RELEASE slot=6 request=1082 canaries=32 owner=0
+[  654.135867] L1_GPU_ARENA_RELEASE slot=5 request=1080 canaries=32 owner=0
+[  654.135874] L1_GPU_ARENA_RELEASE slot=4 request=1081 canaries=32 owner=0
+[  654.135876] modelos-serve: DOMAIN_RELEASE id=1080 generated=1 reason=0 bytes=67108864
+[  654.135883] modelos-serve: DOMAIN_RELEASE id=1081 generated=1 reason=0 bytes=67108864
+[  654.136901] modelos-serve: DOMAIN_RELEASE id=1083 generated=1 reason=0 bytes=67108864
+[  654.141850] L1_GPU_ARENA_ACQUIRE slot=5 request=1084 gpu=0x74000000 bytes=67108864
+[  654.141852] modelos-serve: DOMAIN_ADMIT id=1084 prompt=1 budget=1 bytes=67108864
+[  654.141860] L1_GPU_ARENA_ACQUIRE slot=4 request=1085 gpu=0x70000000 bytes=67108864
+[  654.141862] modelos-serve: DOMAIN_ADMIT id=1085 prompt=1 budget=1 bytes=67108864
+[  654.142779] modelos-serve: DOMAIN_RELEASE id=1082 generated=1 reason=0 bytes=67108864
+[  654.143528] L1_GPU_ARENA_ACQUIRE slot=7 request=1086 gpu=0x7c000000 bytes=67108864
+[  654.144651] L1_GPU_ARENA_ACQUIRE slot=6 request=1087 gpu=0x78000000 bytes=67108864
+[  654.145064] modelos-serve: DOMAIN_ADMIT id=1086 prompt=1 budget=1 bytes=67108864
+[  654.146241] modelos-serve: DOMAIN_ADMIT id=1087 prompt=1 budget=1 bytes=67108864
+[  655.015842] L1_GPU_ARENA_RELEASE slot=7 request=1086 canaries=32 owner=0
+[  655.015844] L1_GPU_ARENA_RELEASE slot=6 request=1087 canaries=32 owner=0
+[  655.015845] L1_GPU_ARENA_RELEASE slot=5 request=1084 canaries=32 owner=0
+[  655.015846] L1_GPU_ARENA_RELEASE slot=4 request=1085 canaries=32 owner=0
+[  655.015847] modelos-serve: DOMAIN_RELEASE id=1084 generated=1 reason=0 bytes=67108864
+[  655.015848] modelos-serve: DOMAIN_RELEASE id=1087 generated=1 reason=0 bytes=67108864
+[  655.015849] modelos-serve: DOMAIN_RELEASE id=1085 generated=1 reason=0 bytes=67108864
+[  655.016320] L1_GPU_ARENA_ACQUIRE slot=5 request=1089 gpu=0x74000000 bytes=67108864
+[  655.016323] modelos-serve: DOMAIN_ADMIT id=1089 prompt=1 budget=1 bytes=67108864
+[  655.016326] L1_GPU_ARENA_ACQUIRE slot=4 request=1088 gpu=0x70000000 bytes=67108864
+[  655.016327] modelos-serve: DOMAIN_ADMIT id=1088 prompt=1 budget=1 bytes=67108864
+[  655.018125] modelos-serve: DOMAIN_RELEASE id=1086 generated=1 reason=0 bytes=67108864
+[  655.018332] L1_GPU_ARENA_ACQUIRE slot=7 request=1090 gpu=0x7c000000 bytes=67108864
+[  655.020532] L1_GPU_ARENA_ACQUIRE slot=6 request=1091 gpu=0x78000000 bytes=67108864
+[  655.022422] modelos-serve: DOMAIN_ADMIT id=1090 prompt=1 budget=1 bytes=67108864
+[  655.024511] modelos-serve: DOMAIN_ADMIT id=1091 prompt=1 budget=1 bytes=67108864
+[  655.887843] L1_GPU_ARENA_RELEASE slot=4 request=1088 canaries=32 owner=0
+[  655.887843] L1_GPU_ARENA_RELEASE slot=6 request=1091 canaries=32 owner=0
+[  655.887845] L1_GPU_ARENA_RELEASE slot=7 request=1090 canaries=32 owner=0
+[  655.887848] L1_GPU_ARENA_RELEASE slot=5 request=1089 canaries=32 owner=0
+[  655.887848] modelos-serve: DOMAIN_RELEASE id=1091 generated=1 reason=0 bytes=67108864
+[  655.887851] modelos-serve: DOMAIN_RELEASE id=1090 generated=1 reason=0 bytes=67108864
+[  655.889643] modelos-serve: DOMAIN_RELEASE id=1088 generated=1 reason=0 bytes=67108864
+[  655.890292] L1_GPU_ARENA_ACQUIRE slot=7 request=1092 gpu=0x7c000000 bytes=67108864
+[  655.890323] L1_GPU_ARENA_ACQUIRE slot=6 request=1093 gpu=0x78000000 bytes=67108864
+[  655.890326] modelos-serve: DOMAIN_ADMIT id=1093 prompt=1 budget=1 bytes=67108864
+[  655.890729] modelos-serve: DOMAIN_RELEASE id=1089 generated=1 reason=0 bytes=67108864
+[  655.890773] L1_GPU_ARENA_ACQUIRE slot=4 request=1094 gpu=0x70000000 bytes=67108864
+[  655.890775] modelos-serve: DOMAIN_ADMIT id=1094 prompt=1 budget=1 bytes=67108864
+[  655.892488] modelos-serve: DOMAIN_ADMIT id=1092 prompt=1 budget=1 bytes=67108864
+[  655.893333] L1_GPU_ARENA_ACQUIRE slot=5 request=1095 gpu=0x74000000 bytes=67108864
+[  655.899491] modelos-serve: DOMAIN_ADMIT id=1095 prompt=1 budget=1 bytes=67108864
+[  656.763847] L1_GPU_ARENA_RELEASE slot=5 request=1095 canaries=32 owner=0
+[  656.763855] L1_GPU_ARENA_RELEASE slot=4 request=1094 canaries=32 owner=0
+[  656.763856] L1_GPU_ARENA_RELEASE slot=6 request=1093 canaries=32 owner=0
+[  656.763858] L1_GPU_ARENA_RELEASE slot=7 request=1092 canaries=32 owner=0
+[  656.763861] modelos-serve: DOMAIN_RELEASE id=1092 generated=1 reason=0 bytes=67108864
+[  656.763861] modelos-serve: DOMAIN_RELEASE id=1093 generated=1 reason=0 bytes=67108864
+[  656.764464] L1_GPU_ARENA_ACQUIRE slot=7 request=1097 gpu=0x7c000000 bytes=67108864
+[  656.764465] modelos-serve: DOMAIN_ADMIT id=1097 prompt=1 budget=1 bytes=67108864
+[  656.764470] L1_GPU_ARENA_ACQUIRE slot=6 request=1096 gpu=0x78000000 bytes=67108864
+[  656.764471] modelos-serve: DOMAIN_ADMIT id=1096 prompt=1 budget=1 bytes=67108864
+[  656.765184] modelos-serve: DOMAIN_RELEASE id=1095 generated=1 reason=0 bytes=67108864
+[  656.766225] modelos-serve: DOMAIN_RELEASE id=1094 generated=1 reason=0 bytes=67108864
+[  656.767540] L1_GPU_ARENA_ACQUIRE slot=5 request=1098 gpu=0x74000000 bytes=67108864
+[  656.769745] L1_GPU_ARENA_ACQUIRE slot=4 request=1099 gpu=0x70000000 bytes=67108864
+[  656.770216] modelos-serve: DOMAIN_ADMIT id=1098 prompt=1 budget=1 bytes=67108864
+[  656.771321] modelos-serve: DOMAIN_ADMIT id=1099 prompt=1 budget=1 bytes=67108864
+[  657.635846] L1_GPU_ARENA_RELEASE slot=6 request=1096 canaries=32 owner=0
+[  657.635846] L1_GPU_ARENA_RELEASE slot=7 request=1097 canaries=32 owner=0
+[  657.635846] L1_GPU_ARENA_RELEASE slot=4 request=1099 canaries=32 owner=0
+[  657.635850] modelos-serve: DOMAIN_RELEASE id=1096 generated=1 reason=0 bytes=67108864
+[  657.635850] modelos-serve: DOMAIN_RELEASE id=1099 generated=1 reason=0 bytes=67108864
+[  657.635851] L1_GPU_ARENA_RELEASE slot=5 request=1098 canaries=32 owner=0
+[  657.635852] modelos-serve: DOMAIN_RELEASE id=1098 generated=1 reason=0 bytes=67108864
+[  657.637217] modelos-serve: DOMAIN_RELEASE id=1097 generated=1 reason=0 bytes=67108864
+[  657.646715] L1_GPU_ARENA_ACQUIRE slot=7 request=2010 gpu=0x7c000000 bytes=67108864
+[  657.647864] modelos-serve: DOMAIN_ADMIT id=2010 prompt=26 budget=64 bytes=67108864
+[  754.071881] L1_GPU_ARENA_RELEASE slot=7 request=2010 canaries=32 owner=0
+[  754.076414] modelos-serve: DOMAIN_RELEASE id=2010 generated=64 reason=0 bytes=67108864
+[  754.079965] L1_GPU_ARENA_ACQUIRE slot=7 request=2040 gpu=0x7c000000 bytes=67108864
+[  754.079982] L1_GPU_ARENA_ACQUIRE slot=6 request=2041 gpu=0x78000000 bytes=67108864
+[  754.080099] L1_GPU_ARENA_ACQUIRE slot=5 request=2042 gpu=0x74000000 bytes=67108864
+[  754.080101] modelos-serve: DOMAIN_ADMIT id=2042 prompt=25 budget=64 bytes=67108864
+[  754.080157] L1_GPU_ARENA_ACQUIRE slot=4 request=2043 gpu=0x70000000 bytes=67108864
+[  754.080159] modelos-serve: DOMAIN_ADMIT id=2043 prompt=26 budget=64 bytes=67108864
+[  754.081295] modelos-serve: DOMAIN_ADMIT id=2040 prompt=26 budget=64 bytes=67108864
+[  754.082575] modelos-serve: DOMAIN_ADMIT id=2041 prompt=23 budget=64 bytes=67108864
+[  844.563817] L1_GPU_ARENA_RELEASE slot=6 request=2041 canaries=32 owner=0
+[  844.565159] modelos-serve: DOMAIN_RELEASE id=2041 generated=64 reason=0 bytes=67108864
+[  847.111823] L1_GPU_ARENA_RELEASE slot=5 request=2042 canaries=32 owner=0
+[  847.112491] modelos-serve: DOMAIN_RELEASE id=2042 generated=64 reason=0 bytes=67108864
+[  848.391822] L1_GPU_ARENA_RELEASE slot=4 request=2043 canaries=32 owner=0
+[  848.391826] L1_GPU_ARENA_RELEASE slot=7 request=2040 canaries=32 owner=0
+[  848.391830] modelos-serve: DOMAIN_RELEASE id=2040 generated=64 reason=0 bytes=67108864
+[  848.396599] modelos-serve: DOMAIN_RELEASE id=2043 generated=64 reason=0 bytes=67108864
+[  848.699772] L1_GPU_TCP_DRAIN release=1 owners=0 steps=210,209,381,564
+[  848.712760] L1_RM_FREE status=0x00000000 tcp_drain=1

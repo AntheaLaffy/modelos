@@ -3,7 +3,7 @@
 This lane uses the privileged `yunwei356/modelos-vfio` Workspace on g485.
 Its experiments are temporary guests, not deployed services. Host device
 bindings and recovery are outside this lane. The single RTX 5090 is shared
-with the L2 recorder; every subsequent GPU guest is launched through
+with the L2 and kexec lanes; every subsequent GPU guest is launched through
 `flock /workspaces/gpu.lock`, with the lock released between experiments.
 
 ## Step 1: ordinary Linux reference — passed
@@ -81,7 +81,12 @@ quotes 32–34. The original direct-port plan is superseded by this experiment.
 L1 recording, tested control omissions and fresh kernel-only persistent-cubin
 replay passed; see [l1.md](l1.md) for separate evidence at each gate.
 Qwen3-0.6B GPU validation also passed: 5 × 64 tokens equal the original
-CPU/HF reference in a fresh kernel-only guest. The whole ioctl tape is not a
+CPU/HF reference in a fresh kernel-only guest. L1 now has a symbolic resource
+trace tested across two guest configurations, passes the serving deletion
+static audit, runs four concurrent GPU CTAs with private arenas, and serves
+actual in-guest TCP requests through replayed bring-up. The full network
+acceptance ends with 115/115 requests released and clean GPU/RM drain.
+See the current acceptance table in [l1.md](l1.md). The whole ioctl tape is not a
 generic, fully normalized CUDA checkpoint. Raw L1 traces belong under
 `/workspaces/traces/l1/`; tools and normalized traces belong in
 `serve/gpu-l1/`, with results in `docs/gpu-serve/l1.md`.

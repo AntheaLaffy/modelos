@@ -270,3 +270,9 @@ It no longer applies the historical v6.18.57 application patches. The public
 and enables PCI/MSI, virtio PCI/net, IPv4, static IP configuration and the
 kernel TCP application. It keeps user execution and initramfs disabled.
 `kernel/audit-entry.py` runs on every completed build.
+
+The same request-domain/TCP implementation now has a GPU backend selected by
+`CONFIG_MODELOS_L1_TCP`. See [L1 GPU serving](../gpu-serve/l1.md) for replayed
+bring-up, the bounded GPU arena pool, drain protocol and GPU acceptance.
+`L1_TCP=1 bash serve/gpu-l1/build-modelos.sh` builds that profile; the CPU
+profile and its four-GiB VM remain available through `serve/build.sh`.
