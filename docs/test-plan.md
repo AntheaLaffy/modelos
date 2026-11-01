@@ -16,6 +16,8 @@ tests/run.sh                 # unit, kernel, integration; no GPU
 tests/run.sh unit
 tests/run.sh kernel
 tests/run.sh integration     # regenerates and checks the unit/reference dependency too
+tests/run.sh performance     # protocol only: not_run, exit 2
+tests/run.sh isolation       # deferred C3 protocol only: not_run, exit 2
 ```
 
 The test lane owns this plan, `tests/`, and `docs/test-results/`. The trim
@@ -130,9 +132,9 @@ not establish C2 object-state survival. `gpu-k` is an alias for `gpu-k1`.
 
 | Claim in governing design | Suite/evidence that would demonstrate it | Current status |
 | --- | --- | --- |
-| C1: request is the machine scheduling/resource unit | `performance`: same Core/backend ModelOS versus strongest tuned Linux, fixed serving SLO/load, background LoRA progress, P99/goodput and total machine costs; implementation ownership must also match the design | **Not demonstrated.** Protocol only, not run. CPU request scheduling and lane-recorded L1 token equality are prerequisites, not C1 benefit. |
+| C1: request is the machine scheduling/resource unit | `performance`: same Core/backend ModelOS versus strongest tuned Linux, fixed serving SLO/load, background LoRA progress, P99/goodput and total machine costs; also test design section 0's 1.3x best-system goodput/step-time objective against the strongest supported engines | **Not demonstrated.** Protocol only, not run. CPU request scheduling and lane-recorded L1 token equality are prerequisites, not C1 benefit. |
 | C2: model state lifetime independent of runtime/kernel | `gpu-k1` checked resumed token with retained weight/code/prefix/KV integrity manifest, plus cold/reload controls and GB10 physical-memory/KV-capacity accounting. Report K1 reconstruction versus K2 live-context continuity independently. | **Not demonstrated.** Stock-to-stock 2-MiB RAM KHO is partial mechanism evidence. K1-to-first-token and retained model-object correctness are not qualified by the test lane. |
-| C3: load-time protection in one privileged address space | `isolation` adversarial spatial/temporal ownership suite, then paired checks-on/off `performance` overhead; reject cross-request/stale-generation/late-DMA accesses and preserve victim golden outputs | **Not demonstrated.** `isolation` is explicitly not run; normal token equality, arena balance, Rust compilation and bounds-only tests do not establish isolation. |
+| C3: load-time protection in one privileged address space | Future `isolation` adversarial spatial/temporal ownership suite, then paired checks-on/off overhead; reject cross-request/stale-generation/late-DMA accesses and preserve victim golden outputs | **Deferred, not demonstrated.** Operator quote 41/design section 0 removes isolation from current requirements. The stub launches nothing and is not a CPU/performance acceptance gate. Normal token equality, arena balance and Rust compilation do not establish C3. |
 
 The November 1 lane report records L1 5x64 equality, but this CPU test lane has
 not rerun a GPU. Its recorded 8-GiB run and raw artifacts remain lane evidence,
@@ -148,7 +150,7 @@ October 31 static failures remain immutable.
 | CPU serving checkpoint (functional prerequisite to M1/M2) | Unit + kernel + integration all pass, including fresh reference, ring 0, 5×64, concurrent cancel and 100-request balance | Serve lane runs integration after engine/domain changes; test lane reruns all for an acceptance snapshot. This C/CPU checkpoint is not the design's Rust + mature GPU megakernel M1 or M2. |
 | M1: Linux Core/backend service and baseline | Same model/backend, real batching/cancel/streaming, validated correctness and reproducible Linux configuration | Runtime/GPU owner plus test lane; pending until that implementation exists. |
 | M2: same Core/backend under ModelOS | GPU reference plus the chosen L1/L2/K path's real kernel-only compute and serving acceptance; CPU/domain checks still pass; same-backend comparison protocol below | GPU owners execute device suites in modelos-vfio. A built-in driver or stock guest smoke alone cannot pass M2. |
-| M3: KHO preservation and protection | Byte/object integrity across real kexec, recovery time, adversarial cross-request memory checks and fault injection with checked outcomes | K/runtime owners implement and run; no present CPU success implies C2/C3. |
+| M3: KHO preservation; future protection | Byte/object integrity across real kexec and checked recovery time; C3 fault/isolation work is deferred under quote 41 | K/runtime owners implement and run; no present CPU success implies C2/C3. C3 does not block current performance work. |
 | M4: training, failover, soak | Real training-domain workloads, four-Spark failover and prolonged load with bounded admission, cancellation, error recovery and no resource growth | Training/fleet owners run on the declared hardware; pending. |
 
 ## Performance protocol: exact matrix, NOT RUN
@@ -157,30 +159,31 @@ October 31 static failures remain immutable.
 returns 2 with `status=not_run`, `pass=null`; it launches no benchmark.
 `tests/run.sh isolation` similarly records the C3 fault/overhead protocol as
 not run. Definitions live in `tests/protocol.py`. The platform/model and
-baseline choices come from design sections 3/5. Sampling and load choices
+baseline choices come from adopted design sections 0, 2 and 12. Sampling and load choices
 below are the test lane's proposed experiment protocol, not a change to the
 governing design or evidence that its targets were achieved.
 
 | Axis | Exact values |
 | --- | --- |
 | Platform/model rows | RTX 5090 × {Qwen3-0.6B, Llama-3.2-1B, Qwen3-8B}; GB10 × {Qwen3-30B-A3B} |
-| Systems | Linux + same Core/backend; tuned Linux + same Core/backend; ModelOS + same Core/backend |
+| Systems | Linux + same Core/backend; tuned Linux + same Core/backend; ModelOS + same Core/backend; best-tuned vLLM; best-tuned SGLang; best-tuned TensorRT-LLM; Linux mature megakernel (MPK/chosen backend) |
 | Arrivals | Five fixed prompt texts from the CPU reference, 64 new tokens, evenly spaced; first 10000 arrivals from the pinned BurstGPT test split with relative timing rescaled to offered rate |
 | Background | None; one continuous same-model LoRA job |
 | Offered rates | 25%, 50%, 75%, 90% of tuned-Linux isolated capacity for that platform/model/arrival contract |
 | Replication | Five independent repetitions; RNG seed 0 shuffles system order within each matched block |
 | Window | 1000 warmup arrivals excluded; then 10000 offered arrivals, with draining and all failures/rejections reported |
 
-This is 4 × 3 × 2 × 2 × 4 × 5 = **960 logical cells**, not 960 executed
+This is 4 × 7 × 2 × 2 × 4 × 5 = **2240 logical cells**, not 2240 executed
 experiments. Before admission, freeze exact model/tokenizer/precision/backend/
 cubin/compiler and Core hashes, native context/admission/capacity contract,
 dataset revision/split/file hash, LoRA rank/optimizer/data/seed/token contract,
 and hardware/firmware/power state. Linux tuning records CPU/IRQ affinity,
 `isolcpus`, `nohz_full`, worker `SCHED_FIFO` priority and background cgroups.
 These unresolved manifests and missing qualified same-backend implementations
-are explicit blockers; the stub invents no hashes or measurements. vLLM V1,
-SGLang, TRT-LLM and Linux+MPK are separate service references, never substitutes
-for the paired same-backend OS control.
+are explicit blockers; the stub invents no hashes or measurements. Unsupported
+platform/model/backend cells are recorded as unsupported/not_run with evidence,
+never silently dropped. Strong service engines do not substitute for the
+paired same-backend OS control, and eager Python is not a competitive baseline.
 
 Metric definitions use identical external gateway `monotonic_ns` timestamps:
 
@@ -192,8 +195,11 @@ Metric definitions use identical external gateway `monotonic_ns` timestamps:
 - **P50/P95/P99**: nearest rank `ceil(p*N)` with N reported. Rejects, failures
   and cancellations have separate counts and remain in the offered-work
   accounting; never silently discard them from success denominators.
-- **Frozen SLO**: TTFT and per-request maximum-ITL thresholds are 1.1 times
-  their tuned-Linux isolated calibration P99, fixed before the paired runs.
+- **Frozen SLO**: the design's initial warm Qwen3-0.6B/5090 proposed profile
+  is P99 TTFT <= 1 s and P99 ITL <= 50 ms (up to 128 prompt/128 generated
+  tokens; fixed 64-token runs lie inside this envelope). Other profiles use
+  thresholds 1.1 times their tuned-Linux isolated calibration P99, frozen
+  before comparisons. Per-request maximum ITL is reported separately.
   Calibration/profile details must be retained; thresholds are not chosen
   after seeing ModelOS results. Calibration uses tuned Linux with no
   background and one request in flight, 1000 warmup then 10000 arrivals.
@@ -207,6 +213,14 @@ Metric definitions use identical external gateway `monotonic_ns` timestamps:
   updates per second, ModelOS/tuned-Linux ratio at equal offered inference
   work, same SLO and comparable goodput. Report steps/s and checked training
   correctness. No gain or a winning Linux control is a valid negative result.
+- **Current primary performance goal** (design section 0): at least 1.3x
+  SLO-constrained serving goodput versus the strongest supported baseline,
+  or baseline/ModelOS training step time at least 1.3x, with timing attribution,
+  P50/P99, tokens/J and uncertainty. Training step time includes queued work
+  through validated optimizer-update completion at the same batch/accumulation
+  contract. Report the same-backend OS effect separately from backend gains.
+  Tokens/J uses useful completed tokens divided by measured machine joules in
+  the same window, with gateway energy treated consistently.
 - **Machine cost**: total host plus gateway CPU seconds, physical bytes/KV
   capacity (shared GB10 pages counted once), GPU utilization, joules and
   thermal/power state. Lower application CPU alone is not an OS benefit.
@@ -220,7 +234,8 @@ Metric definitions use identical external gateway `monotonic_ns` timestamps:
 - **C3 overhead**: `100 * (1 - goodput_checks_on / goodput_checks_off)` on
   paired identical trusted workloads, with TTFT/ITL and CPU/memory costs.
 
-`isolation` requires rejected/confined KV under/overflow and cross-request
+The following optional future `isolation` protocol is deferred by quote 41;
+it does not block current CPU or performance acceptance. It requires rejected/confined KV under/overflow and cross-request
 access, cancel/free/reuse races with stale generations, delayed completion/
 DMA, epoch changes and failed admission/prefill. Victim byte hashes, canaries
 and token reference must stay intact; every live reference, quarantine and

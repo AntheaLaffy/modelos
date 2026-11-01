@@ -121,6 +121,7 @@ def integration():
 
 
 def integration_acceptance():
+    (REPO/'docs/minimal-serve/results.json').unlink(missing_ok=True)
     # A static product failure must not prevent independent runtime evidence.
     try:
         record = image_checks(Path('/workspaces/build/serve/kernel'), 1510503)  # historical + 10%
@@ -140,19 +141,18 @@ def integration_acceptance():
                 assert controller.poll() is None, 'controller exited before VM record'
                 time.sleep(0.1)
             assert vm.exists(), 'controller did not create VM record'
-            # The snapshot contains historical lane reports. Never label an old
-            # result as this VM's evidence if readiness fails before client finally.
-            (REPO/'docs/minimal-serve/results.json').unlink(missing_ok=True)
             command([PYTHON, 'serve/client.py', '--test'], 'integration-client.log')
         finally:
-            if controller is not None and Path('/workspaces/build/serve/qmp.sock').exists():
-                command(['python3', 'serve/client.py', '--stop'], 'integration-stop.log')
-            if controller is not None:
-                assert controller.wait(timeout=30) == 0, 'QEMU/controller exit'
-            for src, dest in [('/workspaces/logs/serve/boot.log', 'integration-boot.log'),
-                              (str(REPO/'docs/minimal-serve/results.json'), 'integration-results.json')]:
-                if Path(src).exists():
-                    shutil.copy2(src, EVIDENCE/dest)
+            try:
+                if controller is not None and Path('/workspaces/build/serve/qmp.sock').exists():
+                    command(['python3', 'serve/client.py', '--stop'], 'integration-stop.log')
+                if controller is not None:
+                    assert controller.wait(timeout=30) == 0, 'QEMU/controller exit'
+            finally:
+                for src, dest in [('/workspaces/logs/serve/boot.log', 'integration-boot.log'),
+                                  (str(REPO/'docs/minimal-serve/results.json'), 'integration-results.json')]:
+                    if Path(src).exists():
+                        shutil.copy2(src, EVIDENCE/dest)
     result = json.loads((EVIDENCE/'integration-results.json').read_text())
     assert result['pass']
     assert result['initial']['admitted'] == result['initial']['released'] == 0
@@ -274,6 +274,7 @@ def outside(suite):
             static = json.loads(static_path.read_text()) if static_path.exists() else {'static_status': 'not_reached'}
             runtime = json.loads(runtime_path.read_text()) if runtime_path.exists() else {'pass': None}
             claims = {name: 'not_demonstrated' for name in ('C1', 'C2', 'C3')}
+            claims['C3'] = 'deferred_not_demonstrated'
             acceptance = dict(run=run, commit=revision, overall=metadata['status'], suites=results,
                 integration_static=static, integration_runtime_pass=runtime.get('pass'), claims=claims,
                 gpu='not run by CPU lane', performance='not_run', isolation='not_run')
@@ -289,7 +290,7 @@ def outside(suite):
             (dest/'owner-handoff.md').write_text('\n'.join(handoff))
             current = summary + '\nIntegration static: **'+str(static.get('static_status'))+'**; fresh runtime pass: **'+str(runtime.get('pass'))+'**.\n\n'
             current += f'[Owner handoff]({run}/owner-handoff.md), [machine summary]({date}-cpu-summary.json).\n\n'
-            current += 'C1: not demonstrated (performance protocol not run). C2: not demonstrated (GPU K1 plus retained-state correctness required). C3: not demonstrated (adversarial isolation/overhead not run). GPU suites are run by their owners.\n'
+            current += 'C1: not demonstrated (performance protocol not run). C2: not demonstrated (GPU K1 plus retained-state correctness required). C3: deferred by quote 41, not demonstrated and not a current acceptance gate. GPU suites are run by their owners.\n'
             (store/f'{date}-summary.md').write_text(current)
         print(summary)
     return code
