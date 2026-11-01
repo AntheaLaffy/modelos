@@ -1,0 +1,29 @@
+{
+  "reviewed_utc": "2026-11-01T20:59:22.043745+00:00",
+  "project": "f7c21d107d0431d1ee330f850f47d99251e411c4",
+  "reviewed_repository_commit": "d9b3e7761699575d9e0a7047018ddbf7e83534d9",
+  "cpu_product_inputs_changed_since_run": [],
+  "kernel_producer_pin": "d2d392a2e8caff8ce42baa29c460f75d9aba5ed4",
+  "canonical_patches": 9,
+  "kernel_source_tree": "c804a0db94feeb4261eccdf07d8fdd079fc6136d",
+  "expected_kernel_source_tree": "c804a0db94feeb4261eccdf07d8fdd079fc6136d",
+  "serving_pin": {
+    "LINUX_URL": "https://github.com/yunwei37/linux.git",
+    "LINUX_BRANCH": "modelos/v6.18.57",
+    "LINUX_COMMIT": "35df7f4a7de421246bc8db005979b6e0a5037788",
+    "NVIDIA_URL": "https://github.com/yunwei37/open-gpu-kernel-modules.git",
+    "NVIDIA_BRANCH": "modelos/615.78.08",
+    "NVIDIA_COMMIT": "3751c47901dccc668830e38f8970c06788a4e314"
+  },
+  "actual_serving_head": "35df7f4a7de421246bc8db005979b6e0a5037788",
+  "serving_source_clean": true,
+  "serving_builder_sha256": "e19e674b152d5a8685ff6632835509458451217716d1a62b7d0e132a68c45083",
+  "public_branch_observed": "35df7f4a7de421246bc8db005979b6e0a5037788\trefs/heads/modelos/v6.18.57",
+  "branch_head_note": "Provenance only; acceptance uses the committed independent trim/serve pins, never an unrecorded rolling branch",
+  "cleanup": {
+    "qemu_pid": 1503678,
+    "pid_absent": true,
+    "qmp_socket_absent": true,
+    "console_exit_zero": true
+  }
+}

@@ -62,6 +62,50 @@
       "status": "lane_reported_pass",
       "source": "docs/gpu-serve/l1-qwen-4streams-checked.json",
       "scope": "320/320 tokens, four overlapping persistent CTAs, per-request canaries/echo and arena reuse; not test-lane wrapper execution, GPU cancellation or adversarial C3"
+    },
+    "l1_tcp_service": {
+      "status": "lane_reported_pass",
+      "source": "docs/gpu-serve/l1-tcp-checked.json",
+      "raw_runtime": "docs/gpu-serve/l1-tcp-acceptance.json",
+      "public_linux_pin": "35df7f4a7de421246bc8db005979b6e0a5037788",
+      "golden_tokens": 320,
+      "concurrent_completed_streams": 4,
+      "cancelled_streams": 1,
+      "requests_admitted": 115,
+      "requests_released": 115,
+      "live_gpu_arena_owners": {},
+      "arena_bytes_charged_after_test": 0,
+      "resident_gpu_pool_bytes_until_drain": 536870912,
+      "cpu_inference_object_linked": false,
+      "scope": "Kernel TCP requests served by four persistent GPU CTAs; 32 canary words checked per release. This is owner-reported evidence, not a test-lane GPU run, adversarial C3, performance or a general image validator."
+    },
+    "performance_baselines": {
+      "status": "lane_reported_ordinary_Linux_measurements",
+      "source": "docs/perf/README.md",
+      "boundary": "Fixed-batch server/eager sweeps and profiles; not the complete same-Core/backend C1 protocol or ModelOS Graph/hybrid qualification"
+    },
+    "performance_megakernel_correctness": {
+      "status": "lane_reported_fail",
+      "owner": "performance/backend lane",
+      "source": "docs/perf/results/20261101T193737Z-megakernel/correctness.json",
+      "stage": "Five specialized SM120 megakernel token streams differ from both FP32 golden and independent HF BF16 streams; excluded from eligible performance wins",
+      "executed_by_test_lane": false
     }
+  },
+  "l1_wrapper_followup": {
+    "change": "Unique run tag and matching explicit result/console analyzer paths; force Qwen gate rather than ambient TCP build",
+    "hardware_execution": "not_run_by_test_lane",
+    "owner": "L1 lane executes tests/run.sh gpu-l1"
+  },
+  "design_status_handoff": {
+    "owner": "Claude/coordinator",
+    "file": "docs/design.md",
+    "source_commit": "f7c21d1",
+    "issues": [
+      "M3 status calls warm retention/reconstructed execution demonstrated, but D2 still requires request state plus K2/equivalent for full C2 completion",
+      "M3 evidence cell still says K1/K2 not run and receiver link failed",
+      "Unified-test status still describes historical four-symbol failure after newer complete passing runs"
+    ],
+    "test_lane_action": "Report exact evidence and scopes; do not edit protected design or infer broader C2 acceptance"
   }
 }

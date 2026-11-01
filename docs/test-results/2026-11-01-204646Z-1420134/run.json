@@ -1,0 +1,152 @@
+{
+  "run": "2026-11-01-204646Z-1420134",
+  "commit": "f7c21d107d0431d1ee330f850f47d99251e411c4",
+  "suite": "all",
+  "date_timezone": "America/Los_Angeles",
+  "workspace": "modelos-dev",
+  "hostname": "coder-21b4f7a2-4aca-4772-91b6-de8764c961b4-d7dcfd76f-5dvm6",
+  "source_worktree": "?? docs/test-results/2026-11-01-195649Z-1104926/source-retention.json\n?? docs/test-results/2026-11-01-200835Z-1265041/source-retention.json\n?? kernel/test-network.py\n",
+  "jobs": "4",
+  "guest_limits": {
+    "MiB": 4096,
+    "vcpus": 4
+  },
+  "sandbox": "/workspaces/build/tests/2026-11-01-204646Z-1420134/workspaces",
+  "status": "pass",
+  "linux_pin": {
+    "LINUX_URL": "https://github.com/yunwei37/linux.git",
+    "LINUX_BRANCH": "modelos/v6.18.57",
+    "LINUX_COMMIT": "d2d392a2e8caff8ce42baa29c460f75d9aba5ed4",
+    "NVIDIA_URL": "https://github.com/yunwei37/open-gpu-kernel-modules.git",
+    "NVIDIA_BRANCH": "modelos/615.78.08",
+    "NVIDIA_COMMIT": "194190ef8111df5b95eee594b8750afa2646b03f"
+  },
+  "serving_pin": {
+    "LINUX_URL": "https://github.com/yunwei37/linux.git",
+    "LINUX_BRANCH": "modelos/v6.18.57",
+    "LINUX_COMMIT": "35df7f4a7de421246bc8db005979b6e0a5037788",
+    "NVIDIA_URL": "https://github.com/yunwei37/open-gpu-kernel-modules.git",
+    "NVIDIA_BRANCH": "modelos/615.78.08",
+    "NVIDIA_COMMIT": "3751c47901dccc668830e38f8970c06788a4e314"
+  },
+  "exit_code": 0,
+  "suites": [
+    {
+      "suite": "unit",
+      "started_utc": "2026-11-01T20:47:03.815991+00:00",
+      "checks": {
+        "fresh_reference_matches_pin": true,
+        "layer_numerics": "numerics.json",
+        "host_greedy": "host-check.json",
+        "domain_lifecycle": "covered by integration on the real kernel; no standalone host domain unit API"
+      },
+      "status": "pass",
+      "seconds": 99.07970261573792,
+      "commit": "f7c21d107d0431d1ee330f850f47d99251e411c4",
+      "run": "2026-11-01-204646Z-1420134",
+      "evidence": "2026-11-01-204646Z-1420134/evidence"
+    },
+    {
+      "suite": "kernel",
+      "started_utc": "2026-11-01T20:48:42.895796+00:00",
+      "checks": {
+        "modelos-trim-cpu": {
+          "bzImage_bytes": 644096,
+          "bzImage_limit": 708608,
+          "image_sha256": "c977c22df4127e6f717de591229de27b4e6b3bd1fa74b52af71597157388342a",
+          "config_sha256": "d80307ffbc3d8a7986f76124cfeab64e1cd390c866c36f73e3003c2ddb84bc04",
+          "vmlinux_bytes": 11001864,
+          "vmlinux_sha256": "2685921d43c75d7d26737d2b595a29c82e670fcc41f6a084f9689a6bf578d839",
+          "entry_audit_pass": true,
+          "entry_audit": {
+            "file": "/workspaces/build/modelos-trim-cpu/vmlinux",
+            "default_user_gdt": {
+              "4": "0x0",
+              "5": "0x0",
+              "6": "0x0"
+            },
+            "remaining_user_entry_symbols": [],
+            "cpu_syscall_return_instructions": [],
+            "kernel_iret_instructions": 6,
+            "definition": "Static final-ELF check, not a runtime transition counter or hardware proof. Kernel IRET remains for IRQ/NMI return."
+          },
+          "size_pass": true,
+          "trim_record_provenance": {
+            "record": "current-cpu-measure.json",
+            "recorded_vmlinux_sha256": "7ffc378a9d8bdf5642a68a27f2b948db560ee18115ead049ca25fd696e929b2e",
+            "actual_matches": false,
+            "acceptance": "Informational only: timestamps/compiler/build paths may change the hash"
+          },
+          "status": "pass"
+        },
+        "modelos-trim-cpu-rust": {
+          "bzImage_bytes": 644096,
+          "bzImage_limit": 708608,
+          "image_sha256": "17f0beae7e9816c9787513142081f2016c80df08e4334285545737c2ce681df2",
+          "config_sha256": "943d280a8fee0d23295eadb34bde7db4b3b26bac8c53b54409bab5b1cf5335d2",
+          "vmlinux_bytes": 11013096,
+          "vmlinux_sha256": "ca5a98b110ec7f2758df48af3f6e0cfcb4ac6a01f78511157445a6d08d982d48",
+          "entry_audit_pass": true,
+          "entry_audit": {
+            "file": "/workspaces/build/modelos-trim-cpu-rust/vmlinux",
+            "default_user_gdt": {
+              "4": "0x0",
+              "5": "0x0",
+              "6": "0x0"
+            },
+            "remaining_user_entry_symbols": [],
+            "cpu_syscall_return_instructions": [],
+            "kernel_iret_instructions": 6,
+            "definition": "Static final-ELF check, not a runtime transition counter or hardware proof. Kernel IRET remains for IRQ/NMI return."
+          },
+          "size_pass": true,
+          "trim_record_provenance": {
+            "record": "current-rust-measure.json",
+            "recorded_vmlinux_sha256": "80d8a90a8962480e8be60146f2fa1a8e8f563a768cfe0b5bbbad6dae25f8b3da",
+            "actual_matches": false,
+            "acceptance": "Informational only: timestamps/compiler/build paths may change the hash"
+          },
+          "status": "pass"
+        }
+      },
+      "status": "pass",
+      "seconds": 280.25619411468506,
+      "commit": "f7c21d107d0431d1ee330f850f47d99251e411c4",
+      "run": "2026-11-01-204646Z-1420134",
+      "evidence": "2026-11-01-204646Z-1420134/evidence"
+    },
+    {
+      "suite": "integration",
+      "started_utc": "2026-11-01T20:53:23.152075+00:00",
+      "checks": {
+        "bzImage_bytes": 1070080,
+        "bzImage_limit": 1510503,
+        "image_sha256": "3ca318e17b35569a1fe3282580acf14bf0e915fd316dcab286d86bf86a0b0780",
+        "config_sha256": "08c24ae0d8f7ca681415bc716c13d43c7671626400065e0ff3f64ab0931bb232",
+        "vmlinux_bytes": 11272928,
+        "vmlinux_sha256": "3bff79a847682df758e8230b20c882ee79d7da8db6bf146338be5d9f76c9a9d5",
+        "entry_audit_pass": true,
+        "entry_audit": {
+          "file": "/workspaces/build/serve/kernel/vmlinux",
+          "default_user_gdt": {
+            "4": "0x0",
+            "5": "0x0",
+            "6": "0x0"
+          },
+          "remaining_user_entry_symbols": [],
+          "cpu_syscall_return_instructions": [],
+          "kernel_iret_instructions": 6,
+          "definition": "Static final-ELF check, not a runtime transition counter or hardware proof. Kernel IRET remains for IRQ/NMI return."
+        },
+        "size_pass": true,
+        "static_status": "pass",
+        "acceptance": "integration-results.json"
+      },
+      "status": "pass",
+      "seconds": 312.47633624076843,
+      "commit": "f7c21d107d0431d1ee330f850f47d99251e411c4",
+      "run": "2026-11-01-204646Z-1420134",
+      "evidence": "2026-11-01-204646Z-1420134/evidence"
+    }
+  ]
+}

@@ -170,10 +170,10 @@ failure are in the dated summary under `docs/test-results/`; historical
 October 31 static failures remain immutable.
 
 The [November 1 consolidated CPU rerun](test-results/2026-11-01-summary.md),
-`2026-11-01-202048Z-1348371` at project `97586d95`, is **PASS**.
+`2026-11-01-204646Z-1420134` at project `f7c21d10`, is **PASS**.
 It applies 9 official exported core patches from trim pin `d2d392a2` and
 passes Unit plus both CPU kernel profiles. The fresh serving image uses
-public source `0c80538f`; its common static audit reports `[]`,
+public source `35df7f4a`; its common static audit reports `[]`,
 and 5x64, concurrency/cancel and 100-request reclamation pass. The prior
 four-symbol static failure is retained in the pre-rebase run. This qualifies
 the tested CPU functional checkpoint, not the Rust/mature-GPU runtime or C1/C2/C3.
