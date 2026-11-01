@@ -1,0 +1,28 @@
+{
+  "run": "2026-11-01-232433Z-1978569",
+  "project_commit": "907c062a6595c3fd3df9f98df66a5d30df9a6b13",
+  "canonical_kernel": {
+    "producer_pin": "eb321a69567c2e157e9da13af4b0cf80de6221fe",
+    "base": "2ff600d29ee478d0a8d46ef8a58afb5e038fe692",
+    "patches": 13,
+    "source_tree": "6a5e4ea947a4b5b8c993081c1e9765d0dd9eb4a8",
+    "expected_tree": "6a5e4ea947a4b5b8c993081c1e9765d0dd9eb4a8",
+    "expected_tree_record": "/workspaces/repository/docs/kernel-trim/format/series-application.json",
+    "status": "pass"
+  },
+  "serving_source": {
+    "pin": "805e7ba2d809bc1d2993153850cbc5ce9868345b",
+    "clean": true
+  },
+  "cleanup": {
+    "qemu_pid": 2033587,
+    "pid_absent": true,
+    "qmp_socket_absent": true,
+    "console_exit_zero": true,
+    "collection_reserve_removed": true
+  },
+  "cpu_product_inputs_changed_since_run": [],
+  "comparison_commit": "ecd260a1c9718eae94ca47a05b0ab8e94ce7f4e5",
+  "dirty_source_pins": "Only committed pins were used; foreign trim worktree edits were excluded",
+  "hash_acceptance": "ELF hash comparisons are provenance only; source reconstruction, build/static/KVM and image budgets determine acceptance"
+}

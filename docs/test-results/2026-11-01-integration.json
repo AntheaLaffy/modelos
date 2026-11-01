@@ -1,13 +1,13 @@
 {
   "suite": "integration",
-  "started_utc": "2026-11-01T23:14:41.009437+00:00",
+  "started_utc": "2026-11-01T23:31:23.801727+00:00",
   "checks": {
-    "bzImage_bytes": 1061888,
+    "bzImage_bytes": 1057792,
     "bzImage_limit": 1510503,
-    "image_sha256": "0ade6a9f06a6d21a749bb509c8f3dcf9474a207c7ca4a75c42651175ed11504f",
+    "image_sha256": "98dd28cf4248f321aadf37a6a4eede4a2046aaf288a6ec64d66cfb3d56afaa49",
     "config_sha256": "781794a415fa16f6a3a88512425664aa99aac4ed0ded0fcdcac32511c4176c53",
-    "vmlinux_bytes": 11253736,
-    "vmlinux_sha256": "0a1db84563d01743987766efe037376e15981118e60ef2096b65c45d701b2d73",
+    "vmlinux_bytes": 11251976,
+    "vmlinux_sha256": "1ba66ebeb8c28b0be63b2033e228ee612178cbbd54f5f8837346ab0002982b27",
     "entry_audit_pass": true,
     "entry_audit": {
       "file": "/workspaces/build/serve/kernel/vmlinux",
@@ -26,8 +26,8 @@
     "acceptance": "integration-results.json"
   },
   "status": "pass",
-  "seconds": 289.79091715812683,
-  "commit": "5420c348f17b978eea814ce46b55e4b1d8f30f14",
-  "run": "2026-11-01-230810Z-1933980",
-  "evidence": "2026-11-01-230810Z-1933980/evidence"
+  "seconds": 311.28242921829224,
+  "commit": "907c062a6595c3fd3df9f98df66a5d30df9a6b13",
+  "run": "2026-11-01-232433Z-1978569",
+  "evidence": "2026-11-01-232433Z-1978569/evidence"
 }
