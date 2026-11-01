@@ -28,7 +28,7 @@ mode=$((keep+1))
 insmod /producer.ko $old mode=$mode || { echo KEXEC_PRODUCER_PAYLOAD_FAIL; poweroff -f; }
 mount -t debugfs debugfs /sys/kernel/debug
 echo 1 > /sys/kernel/debug/kho/out/finalize
-kexec -s -l /payload/target --append='console=ttyS0 earlyprintk=serial,ttyS0,115200 keep_bootcon printk.time=1 kho=on reserve_mem=1280M:2M:modelos-image efi=noruntime panic=-1' || { echo KEXEC_LOAD_FAIL; poweroff -f; }
+kexec -s -l /payload/target --append='console=ttyS0 earlyprintk=serial,ttyS0,115200 keep_bootcon printk.time=1 kho=on reserve_mem=1280M:2M:modelos-image efi=noruntime panic=-1 nokaslr' || { echo KEXEC_LOAD_FAIL; poweroff -f; }
 echo KEXEC_EXEC_BEGIN
 kexec -e
 echo KEXEC_EXEC_FAIL

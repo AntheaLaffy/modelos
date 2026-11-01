@@ -3,7 +3,8 @@
 import hashlib,json,os,re,shutil,socket,subprocess,sys,time
 from pathlib import Path
 base=Path('/workspaces/kexec');mode=sys.argv[1];assert mode in ('cold','k1','k2')
-run=base/(mode+'-'+time.strftime('%Y%m%dT%H%M%SZ',time.gmtime()));run.mkdir()
+output=Path(os.environ.get('KEXEC_RUN_DIR',str(base)));output.mkdir(parents=True,exist_ok=True)
+run=output/(mode+'-'+time.strftime('%Y%m%dT%H%M%SZ',time.gmtime()));run.mkdir()
 devices=['0000:02:00.0','0000:02:00.1','0000:00:0d.0','0000:00:0d.2']
 def snapshot():
  return {n:dict(vendor=(Path('/sys/bus/pci/devices')/n/'vendor').read_text().strip(),driver=(Path('/sys/bus/pci/devices')/n/'driver').resolve().name)for n in devices}
@@ -16,9 +17,11 @@ def quit_vm(path):
 before=snapshot();assert before[devices[0]]['vendor']=='0x10de';assert all(v['driver']=='vfio-pci' for v in before.values())
 assert not (base/'GPU_NEEDS_HOST_REBOOT').exists()
 qmp=run/'qmp.sock';variables=run/'vars.fd';shutil.copyfile('/usr/share/OVMF/OVMF_VARS_4M.fd',variables)
-kernel=base/('build-gpu/arch/x86/boot/bzImage' if mode=='cold' else 'build-stock/arch/x86/boot/bzImage')
+target=Path(os.environ.get('KEXEC_TARGET_IMAGE',str(base/'build-gpu/arch/x86/boot/bzImage')))
+disk=Path(os.environ.get('KEXEC_PAYLOAD_DISK',str(base/'payload.ext4')))
+kernel=target if mode=='cold' else base/'build-stock/arch/x86/boot/bzImage'
 cmd=['qemu-system-x86_64','-machine','q35,accel=kvm','-cpu','host,host-phys-bits=on','-global','q35-pcihost.pci-hole64-size=128G','-m','16384','-smp','4','-nodefaults','-display','none','-serial','stdio','-no-reboot','-net','none','-monitor','none','-qmp',f'unix:{qmp},server=on,wait=off','-drive','if=pflash,format=raw,unit=0,file=/usr/share/OVMF/OVMF_CODE_4M.fd,readonly=on','-drive',f'if=pflash,format=raw,unit=1,file={variables}','-kernel',str(kernel)]
-append='console=ttyS0 earlyprintk=serial,ttyS0,115200 keep_bootcon printk.time=1 kho=on efi=noruntime panic=-1'
+append='console=ttyS0 earlyprintk=serial,ttyS0,115200 keep_bootcon printk.time=1 kho=on efi=noruntime panic=-1 nokaslr'
 if mode=='cold':
  physical=0x400000000
  meta=json.loads((base/'payload-files.json').read_text())
@@ -28,16 +31,16 @@ if mode=='cold':
  cmd+=['-device',f'loader,file={base}/disk-files/weights.bin,addr={physical},force-raw=on',
        '-device',f'loader,file={base}/disk-files/qwen.cubin,addr={physical+meta["cubin_offset"]},force-raw=on',
        '-device',f'loader,file={manifest},addr={physical+(1280<<20)-4096},force-raw=on',
-       '-drive',f'if=none,id=payload,format=raw,file={base}/payload.ext4,readonly=on','-device','virtio-blk-pci,drive=payload']
+       '-drive',f'if=none,id=payload,format=raw,file={disk},readonly=on','-device','virtio-blk-pci,drive=payload']
  append+=' reserve_mem=1280M:4G:modelos-image'
 
 else:
- cmd+=['-initrd',str(base/'warm-init.cpio.gz'),'-drive',f'if=none,id=payload,format=raw,file={base}/payload.ext4,readonly=on','-device','virtio-blk-pci,drive=payload']
+ cmd+=['-initrd',str(base/'warm-init.cpio.gz'),'-drive',f'if=none,id=payload,format=raw,file={disk},readonly=on','-device','virtio-blk-pci,drive=payload']
  append+=' kho_scratch=256M reserve_mem=1280M:2M:modelos-image firmware_class.path=/payload'
  if mode=='k2':append+=' kexec_keep_gpu=1'
 cmd+=['-append',append]
 for d in devices:cmd+=['-device','vfio-pci,host='+d]
-r=dict(mode=mode,before=before,command=cmd,image_sha256=hashlib.sha256(kernel.read_bytes()).hexdigest(),markers={},target_image_sha256=hashlib.sha256((kernel if mode=='cold' else base/'disk-files/target').read_bytes()).hexdigest())
+r=dict(mode=mode,before=before,command=cmd,image_sha256=hashlib.sha256(kernel.read_bytes()).hexdigest(),markers={},target_image_sha256=hashlib.sha256((target if 'KEXEC_TARGET_IMAGE'in os.environ or mode=='cold' else base/'disk-files/target').read_bytes()).hexdigest())
 start=time.monotonic();log=run/'boot.log'
 with log.open('w',buffering=1)as f:
  p=subprocess.Popen(cmd,stdin=subprocess.DEVNULL,stdout=f,stderr=subprocess.STDOUT)
@@ -74,6 +77,6 @@ if 'KEXEC_EXEC_BEGIN' in r['markers']:
   if marker in r['markers']:r[label]=r['markers'][marker]-r['markers']['KEXEC_EXEC_BEGIN']
 r['timing']='host monotonic marker polling, 100ms resolution; cold from QEMU spawn, warm from pre-kexec marker'
 (run/'result.json').write_text(json.dumps(r,indent=2)+'\n')
-(base/(mode+'-latest.json')).write_text(json.dumps(dict(run=str(run),**r),indent=2)+'\n')
+(output/(mode+'-latest.json')).write_text(json.dumps(dict(run=str(run),**r),indent=2)+'\n')
 print(json.dumps(dict(run=str(run),**r),indent=2),flush=True)
 raise SystemExit(0 if r['pass']else 1)

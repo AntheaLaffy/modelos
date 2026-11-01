@@ -289,6 +289,39 @@ is historical provenance, not an assertion that its old checkout remains the
 current receiver. Only this lane's paths are staged in ModelOS; other lanes'
 work remains untouched.
 
+## Cache-state attribution experiment (in progress)
+
+The next C2-supporting comparison repairs the startup control before claiming
+an advantage. The old receiver has MTRR/PAT disabled; Linux6.18.57 still reads
+its existing PAT MSR and updates cache encodings in pat_bp_init. Thus a warm
+kernel can inherit WC mappings which an identically configured cold kernel
+lacks. The [experiment plan](../../serve/gpu-kexec/experiments/pat-transfer/plan.md)
+fixes the hypothesis, correctness oracle, four-cell comparison and repetitions.
+
+The first original cold preflight had destination PAT type7(UC-minus) and
+copied weights in50.525s. A diagnostic fixed cold preflight had type1(WC),
+copied in66.185ms, and produced the correct token. One earlier fixed cold
+rejected its payload before copying (0x25); it is retained as a failed setup,
+not a slow/fast performance sample. Physical KASLR was uncontrolled while
+QEMU prefilled a fixed RAM range. All final targets now use nokaslr; the
+12-guest matrix reruns all four cells and excludes preflight samples.
+It is still running under the shared GPU lock; no median or speedup is claimed.
+
+The observation-only public Linux commit is
+[22ca1337e1cef84d4565df759d407dd4c268cdde](https://github.com/yunwei37/linux/commit/22ca1337e1cef84d4565df759d407dd4c268cdde).
+For the measured old workload it is applied to base1761a80d, reproducing source
+tree9e372985ca0cc0d7eb8f66a69aaadfc9f89ec27f exactly. This avoids mixing newer
+L1 concurrency/TCP changes with the frozen cubin. The builder pins replay
+metadata/arithmetic to ModelOS commit1f5df47, checks the source tree, and uses
+only this lane's checkout. The updated public-source recipe compiled successfully.
+A new frame/declaration order is not a claim of bit-identical rebuilding.
+
+Claude-only targeted design updates proposed: sections8.2,9.2,13 and D2 still
+contain the superseded receiver-link blocker. Replace those status sentences
+with the committed K1 pass/K2 WPR2 negative; retain the distinction between
+retained data, rebuilt execution and unimplemented context adoption. Any
+startup-performance wording should wait for the matched cache-state matrix.
+
 ## 中文结论
 
 KHO 接收端已解除链接阻塞，不必恢复进程虚拟内存、rmap 或 LRU；CPU 配置的
