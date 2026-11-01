@@ -78,9 +78,10 @@ This lane owns L1, the RM API sequence plus mapped submission memory;
 a separate lane owns L2, GSP RPC/MMIO. See design section 8 and operator
 quotes 32–34. The original direct-port plan is superseded by this experiment.
 
-L1 recording of a checked persistent-kernel request passed; see
-[l1.md](l1.md). Normalization, minimality tests, fresh ModelOS replay and
-persistent Qwen3 decoding are pending. Passing the reference is not evidence
-that any of these later steps works. Raw L1 traces belong under
+L1 recording, tested control omissions and fresh kernel-only persistent-cubin
+replay passed; see [l1.md](l1.md) for separate evidence at each gate.
+Qwen3-0.6B GPU validation also passed: 5 × 64 tokens equal the original
+CPU/HF reference in a fresh kernel-only guest. The whole ioctl tape is not a
+generic, fully normalized CUDA checkpoint. Raw L1 traces belong under
 `/workspaces/traces/l1/`; tools and normalized traces belong in
 `serve/gpu-l1/`, with results in `docs/gpu-serve/l1.md`.

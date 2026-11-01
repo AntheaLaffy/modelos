@@ -1,0 +1,8 @@
+ptxas info    : 0 bytes gmem
+ptxas info    : Compiling entry function 'qwen_persistent' for 'sm_120'
+ptxas info    : Function properties for qwen_persistent
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 55 registers, used 1 barriers, 4 bytes smem
+ptxas info    : Compile time = 99.184 ms
+
+QWEN_CUBIN_COMPILED 55

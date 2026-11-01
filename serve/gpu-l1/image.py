@@ -56,17 +56,33 @@ def extract(raw,cubin,output):
  Path(output).write_text(json.dumps(data,indent=2)+'\n')
  print('L1_IMAGE_EXTRACTED',data['classes'],{k:len(bytes.fromhex(v)) for k,v in data['payloads'].items()})
 
-def header(image,out):
- d=json.loads(Path(image).read_text());lines=['/* Generated from the normalized L1 workload image. */']
+def header(image,out,qwen=None):
+ d=json.loads(Path(image).read_text());
+ if qwen:d['payloads'].update(json.loads(Path(qwen).read_text())['payloads'])
+ lines=['/* Generated from the normalized L1 workload image. */']
+ if qwen:
+  meta=json.loads(Path(qwen).read_text());lines += [f'#define L1_QWEN_REGISTERS {meta["registers"]}',f'#define L1_QWEN_SHARED_BYTES {meta["shared_bytes"]}']
  for name,hexdata in d['payloads'].items():
   b=bytes.fromhex(hexdata);lines.append('static const unsigned char l1_'+name+'[] = {')
   lines += [','.join(f'0x{x:02x}' for x in b[i:i+16])+',' for i in range(0,len(b),16)]
   lines.append('};')
  Path(out).write_text('\n'.join(lines)+'\n')
+def golden(reference,out):
+ ref=json.loads(Path(reference).read_text());lines=[]
+ for i,c in enumerate(ref['cases']):
+  for key,name in [('input_ids','input'),('output_ids','output')]:
+   lines.append('static const unsigned l1_%s_%d[] = {%s};'%(name,i,','.join(map(str,c[key]))))
+ lines.append('static const struct {const unsigned *input,*output;unsigned inputs,outputs;} l1_cases[]={')
+ for i,c in enumerate(ref['cases']):lines.append('{l1_input_%d,l1_output_%d,%d,%d},'%(i,i,len(c['input_ids']),len(c['output_ids'])))
+ lines.append('};')
+ Path(out).write_text('\n'.join(lines)+'\n')
+
 if __name__=='__main__':
  p=argparse.ArgumentParser();s=p.add_subparsers(dest='cmd',required=True)
  a=s.add_parser('extract');a.add_argument('raw');a.add_argument('cubin');a.add_argument('output')
- a=s.add_parser('header');a.add_argument('image');a.add_argument('output')
+ a=s.add_parser('header');a.add_argument('image');a.add_argument('output');a.add_argument('--qwen')
+ a=s.add_parser('golden');a.add_argument('reference');a.add_argument('output')
  a=p.parse_args()
  if a.cmd=='extract':extract(a.raw,a.cubin,a.output)
- else:header(a.image,a.output)
+ elif a.cmd=='header':header(a.image,a.output,a.qwen)
+ else:golden(a.reference,a.output)

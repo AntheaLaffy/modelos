@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Kernel-only RM prerequisite, not a completed cubin replay. Hold gpu.lock."""
+"""Run one kernel-only GPU acceptance gate. Caller must hold gpu.lock."""
 import hashlib
 import os
 import json
@@ -46,6 +46,11 @@ args=['qemu-system-x86_64','-machine','q35,accel=kvm','-cpu','host,host-phys-bit
       '-nodefaults','-display','none','-serial','stdio','-no-reboot','-monitor','none','-net','none',
       '-qmp',f'unix:{qmp},server=on,wait=off','-kernel',str(image),
       '-append','console=ttyS0,115200 earlyprintk=serial,ttyS0,115200 printk.time=1 panic=-1 keep_bootcon']
+if os.environ.get('L1_GATE')=='qwen':
+    weights=Path('/workspaces/models/qwen3-0.6b/qwen3-bf16.bin')
+    assert hashlib.sha256(weights.read_bytes()).hexdigest()=='15f274d4434191168c6f15fa249181aec8691cec378ae066e9e8843a9b171efb'
+    args += ['-device',f'loader,file={weights},addr=0x100000000,force-raw=on']
+    args[args.index('-append')+1]+=' memmap=1164292K$0x100000000'
 for device in DEVICES:args+=['-device',f'vfio-pci,host={device}']
 assert '-initrd' not in args
 mode='uefi' if os.environ.get('L1_UEFI')=='1' else 'bios'
@@ -60,7 +65,7 @@ if mode=='uefi':
 archive=Path('/workspaces/traces/l1')/('kernel-'+mode+'-'+time.strftime('%Y%m%d-%H%M%S',time.gmtime()))
 archive.mkdir(parents=True,exist_ok=False)
 gate=os.environ.get('L1_GATE','probe')
-assert gate in ('probe','resources','replay')
+assert gate in ('probe','resources','replay','qwen')
 record={'classification':'kernel-only GPU/RM initialization prerequisite; no cubin replay',
         'mode':mode,'archive':str(archive),'before':before,'command':args,'image_sha256':hashlib.sha256(image.read_bytes()).hexdigest()}
 boot=LOG/'modelos-l1-probe.log'
@@ -69,7 +74,7 @@ with boot.open('w',buffering=1) as log:
     log.write('L1_KERNEL_QEMU '+json.dumps(args)+'\n')
     process=subprocess.Popen(args,stdin=subprocess.DEVNULL,stdout=log,stderr=subprocess.STDOUT)
     try:
-        while time.monotonic()-started<180 and process.poll() is None:
+        while time.monotonic()-started<int(os.environ.get('L1_TIMEOUT','180')) and process.poll() is None:
             text=boot.read_text(errors='replace')
             if 'MODELOS_READY' in text or 'Kernel panic' in text:break
             time.sleep(.2)
@@ -86,12 +91,13 @@ record['needs_host_reboot']=record['after'][DEVICES[0]]['vendor']=='0xffff'
 if record['needs_host_reboot']:(LOG/'GPU_NEEDS_HOST_REBOOT').write_text('GPU vendor is 0xffff; stop GPU work.\n')
 text=boot.read_text(errors='replace')
 record['probe_pass']='L1_RM_PROBE_PASS' in text and 'L1_RM_CONTEXT cpl=0 mm=none' in text
+record['qwen_pass']='L1_QWEN_PASS cases=5 tokens=320 cpl=0 mm=none' in text
 record['gate']=gate
 record['resources_pass']='L1_REPLAY_RESOURCES_PASS' in text
 record['replay_pass']='L1_REPLAY_PERSISTENT_PASS' in text
 record['kernel_ready']='MODELOS_READY' in text
-record['pass']=record[{'probe':'probe_pass','resources':'resources_pass','replay':'replay_pass'}[gate]] and record['kernel_ready'] and record['qemu_exit']==0
-record['classification']={'probe':'kernel-only GPU/RM initialization prerequisite; no cubin replay','resources':'kernel-only direct RM resource mapping/channel validation; no cubin launch','replay':'kernel-only persistent cubin launch and checked request'}[gate]
+record['pass']=record[{'probe':'probe_pass','resources':'resources_pass','replay':'replay_pass','qwen':'qwen_pass'}[gate]] and record['kernel_ready'] and record['qemu_exit']==0
+record['classification']={'probe':'kernel-only GPU/RM initialization prerequisite; no cubin replay','resources':'kernel-only direct RM resource mapping/channel validation; no cubin launch','replay':'kernel-only persistent cubin launch and checked request','qwen':'kernel-only persistent Qwen3-0.6B GPU decode versus CPU reference'}[gate]
 base='l1-modelos-probe' if gate=='probe' else 'l1-'+gate
 (REPORT/(base+'-result.json')).write_text(json.dumps(record,indent=2)+'\n')
 (REPORT/(base+'.log')).write_text(text)
