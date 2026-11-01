@@ -1,0 +1,1240 @@
+{
+  "date": "2026-11-01",
+  "timezone": "America/Los_Angeles",
+  "baseline": "6a3cc44",
+  "refreshed_through": "3f13fe738b3b11ec606fc6b8c19059614c501325",
+  "no_gpu_used": true,
+  "jobs": 4,
+  "audit_guest_mib_max": 4096,
+  "builds_tsv": "l1-graph-qwen\t0\t182\nkexec-pat-default\t0\t192\ncpu-integration\t1\t77\ncpu-integration\t0\t451\nkernel-a703\t0\t84\nl1-bench-1b59\t0\t176\nserve-build-1b59\t0\t142\n",
+  "graph": {
+    "classification": "read-only raw trace and token verification; no GPU accessed",
+    "graphs": {
+      "smoke": {
+        "pass": true,
+        "trace_bytes": 62743082,
+        "trace_sha256": "fbcbc8e8cc9fb62fb96eb573b6640ecf09f284f86c07cc2b3ce6705a979c4693",
+        "paired_ioctls": 588,
+        "capture_gap_records": 0,
+        "record_counts": {
+          "1": 588,
+          "2": 588,
+          "5": 27,
+          "6": 1,
+          "7": 12,
+          "8": 14871,
+          "10": 1,
+          "11": 894,
+          "12": 894,
+          "14": 278,
+          "16": 1,
+          "18": 275
+        },
+        "qmd_nodes": 3,
+        "qmd_dependency_chain_matches_manifest": true,
+        "reference_console_sha256": "2609ac0d35d7e3c4141bf93ecaad81b83548a4fdff13fbd7db2ff732f9be30cd",
+        "reference_raw_console_sha256": "ed6242d2b4475bbd43b82cd5bc54c96a453d433398562f10178d5994ef057ddb",
+        "reference_console_export": "Python universal-newline text export; contents match but bytes/hash differ from raw console",
+        "native_console_sha256": "1f2382d1b8b5d71aeba8807ee5a4989bba66d65897756a5c6cc3aacf41eaabab",
+        "native_image_sha256": "cd75491c760a95199cc435b3e5de4ec2b04b3cb9e47015ca4f41c46d580b4a5d",
+        "native_archive": "/workspaces/traces/l1/kernel-uefi-20261101-210512",
+        "archived_native_files": [
+          "boot.log",
+          "result.json"
+        ],
+        "guest_mib_owner": 8192,
+        "steps": 3
+      },
+      "qwen": {
+        "pass": true,
+        "trace_bytes": 77872788,
+        "trace_sha256": "93057251b540c6302e59de0d7a700e1779e3c311aad41eadd6192af7ac684990",
+        "paired_ioctls": 732,
+        "capture_gap_records": 0,
+        "record_counts": {
+          "1": 732,
+          "2": 732,
+          "5": 27,
+          "6": 1,
+          "7": 888,
+          "8": 18067,
+          "10": 1,
+          "11": 1174,
+          "12": 1174,
+          "14": 1854,
+          "16": 1,
+          "18": 22175
+        },
+        "qmd_nodes": 3,
+        "qmd_dependency_chain_matches_manifest": true,
+        "reference_console_sha256": "8291f2b9625b001d67f79f9c66763050d83d230657c26e2bf0b3f95373b5e72e",
+        "reference_raw_console_sha256": "26de761ddd35b8b7b8a3ba8f428da81b6a25fa215882961d20b1a713cdd4f93c",
+        "reference_console_export": "Python universal-newline text export; contents match but bytes/hash differ from raw console",
+        "native_console_sha256": "611f8fbd77900eeb4e57049fee1ccd6550224bfeb35c32422846a9ca54f19514",
+        "native_image_sha256": "1d55d465e890b890b846e3f612b34d11e4bdd25b4069e137e6870cdd87da1ab8",
+        "native_archive": "/workspaces/traces/l1/kernel-uefi-20261101-211636",
+        "archived_native_files": [
+          "boot.log",
+          "result.json"
+        ],
+        "guest_mib_owner": 8192,
+        "steps": 441
+      }
+    }
+  },
+  "pat": {
+    "classification": "read-only owner evidence; audit launched no GPU guest",
+    "rows": [
+      {
+        "variant": "original",
+        "mode": "cold",
+        "run": "/workspaces/kexec/pat-transfer/matrix/original/block-1/cold-20261101T212530Z",
+        "copy_seconds": 50.567753584,
+        "host_first_token_seconds": 84.14690661498753,
+        "target_first_token_seconds": 80.839766,
+        "qemu_start_to_token_seconds": 84.14690661498753,
+        "console_sha256": "e3445d87eab8dd58a1d0a1e1ab4fc0ec55be90c2abe938b255ee4885bb3ca1f6",
+        "result_sha256": "ffe0344c8e7767e565ac8d1f68c597e4d9c4b360e7ada04e75ee63208a328ff0",
+        "maps": {
+          "source": {
+            "pat": "0007040600070406",
+            "pat_ret": "0",
+            "pat_enabled": "0",
+            "mtrr": "0000000000000c06",
+            "mtrr_ret": "0",
+            "pte": "80000004000001e3",
+            "level": "3",
+            "index": "0",
+            "type": "6",
+            "wc_bits": "10",
+            "cpu": "2"
+          },
+          "weights": {
+            "pat": "0007040600070406",
+            "pat_ret": "0",
+            "pat_enabled": "0",
+            "mtrr": "0000000000000c06",
+            "mtrr_ret": "0",
+            "pte": "80003800004001f3",
+            "level": "2",
+            "index": "2",
+            "type": "7",
+            "wc_bits": "10",
+            "cpu": "2"
+          }
+        }
+      },
+      {
+        "variant": "original",
+        "mode": "k1",
+        "run": "/workspaces/kexec/pat-transfer/matrix/original/block-1/k1-20261101T212807Z",
+        "copy_seconds": 0.06624854000000001,
+        "host_first_token_seconds": 30.633892918005586,
+        "target_first_token_seconds": 29.820309,
+        "qemu_start_to_token_seconds": 46.59284037600446,
+        "console_sha256": "4bbea44b56a5497070c0e31a25e4b76b5d4fea4fd83a865337611c0150c75263",
+        "result_sha256": "ccf0b20af3306bcd6f25b9743ff93c719a5de73c981bb81b5668b5cbdfb7eb6f",
+        "maps": {
+          "source": {
+            "pat": "0407050600070106",
+            "pat_ret": "0",
+            "pat_enabled": "0",
+            "mtrr": "0000000000000c06",
+            "mtrr_ret": "0",
+            "pte": "800000041fc001e3",
+            "level": "2",
+            "index": "0",
+            "type": "6",
+            "wc_bits": "8",
+            "cpu": "0"
+          },
+          "weights": {
+            "pat": "0407050600070106",
+            "pat_ret": "0",
+            "pat_enabled": "0",
+            "mtrr": "0000000000000c06",
+            "mtrr_ret": "0",
+            "pte": "80003800004001eb",
+            "level": "2",
+            "index": "1",
+            "type": "1",
+            "wc_bits": "8",
+            "cpu": "0"
+          }
+        }
+      },
+      {
+        "variant": "original",
+        "mode": "cold",
+        "run": "/workspaces/kexec/pat-transfer/matrix/original/block-2/cold-20261101T213145Z",
+        "copy_seconds": 50.56667127,
+        "host_first_token_seconds": 84.04214958299417,
+        "target_first_token_seconds": 80.702422,
+        "qemu_start_to_token_seconds": 84.04214958299417,
+        "console_sha256": "a3b0def24e7391b381c562d201be362b702f96b84bb83d7d80f680e39c906ec7",
+        "result_sha256": "72b538e6cc2da2f26cbffb4d62cc12c85cf63e8fd903455d363f9033555ee668",
+        "maps": {
+          "source": {
+            "pat": "0007040600070406",
+            "pat_ret": "0",
+            "pat_enabled": "0",
+            "mtrr": "0000000000000c06",
+            "mtrr_ret": "0",
+            "pte": "80000004000001e3",
+            "level": "3",
+            "index": "0",
+            "type": "6",
+            "wc_bits": "10",
+            "cpu": "0"
+          },
+          "weights": {
+            "pat": "0007040600070406",
+            "pat_ret": "0",
+            "pat_enabled": "0",
+            "mtrr": "0000000000000c06",
+            "mtrr_ret": "0",
+            "pte": "80003800004001f3",
+            "level": "2",
+            "index": "2",
+            "type": "7",
+            "wc_bits": "10",
+            "cpu": "0"
+          }
+        }
+      },
+      {
+        "variant": "original",
+        "mode": "k1",
+        "run": "/workspaces/kexec/pat-transfer/matrix/original/block-2/k1-20261101T213025Z",
+        "copy_seconds": 0.065016952,
+        "host_first_token_seconds": 30.458789429001627,
+        "target_first_token_seconds": 29.789105,
+        "qemu_start_to_token_seconds": 39.601030259000254,
+        "console_sha256": "050a6534895166785f1f7d47fe04c04f05cc8f2286cf8f026f42768f763d34ca",
+        "result_sha256": "ca4be8a6cf5780d77420def2a6a53c63843f22c10902befa7782269baeda71f5",
+        "maps": {
+          "source": {
+            "pat": "0407050600070106",
+            "pat_ret": "0",
+            "pat_enabled": "0",
+            "mtrr": "0000000000000c06",
+            "mtrr_ret": "0",
+            "pte": "800000041fc001e3",
+            "level": "2",
+            "index": "0",
+            "type": "6",
+            "wc_bits": "8",
+            "cpu": "0"
+          },
+          "weights": {
+            "pat": "0407050600070106",
+            "pat_ret": "0",
+            "pat_enabled": "0",
+            "mtrr": "0000000000000c06",
+            "mtrr_ret": "0",
+            "pte": "80003800004001eb",
+            "level": "2",
+            "index": "1",
+            "type": "1",
+            "wc_bits": "8",
+            "cpu": "0"
+          }
+        }
+      },
+      {
+        "variant": "original",
+        "mode": "cold",
+        "run": "/workspaces/kexec/pat-transfer/matrix/original/block-3/cold-20261101T213517Z",
+        "copy_seconds": 50.558088311000006,
+        "host_first_token_seconds": 84.14931451600569,
+        "target_first_token_seconds": 80.847981,
+        "qemu_start_to_token_seconds": 84.14931451600569,
+        "console_sha256": "33020c0a8fb375b6ef958e253640e30c83af6a39ba6907d521370b833da0a65b",
+        "result_sha256": "f9db52b8d8d0e10a0a4fd4d60b4244c5223584094d238b58afe45dd4bc1a5e21",
+        "maps": {
+          "source": {
+            "pat": "0007040600070406",
+            "pat_ret": "0",
+            "pat_enabled": "0",
+            "mtrr": "0000000000000c06",
+            "mtrr_ret": "0",
+            "pte": "80000004000001e3",
+            "level": "3",
+            "index": "0",
+            "type": "6",
+            "wc_bits": "10",
+            "cpu": "2"
+          },
+          "weights": {
+            "pat": "0007040600070406",
+            "pat_ret": "0",
+            "pat_enabled": "0",
+            "mtrr": "0000000000000c06",
+            "mtrr_ret": "0",
+            "pte": "80003800004001f3",
+            "level": "2",
+            "index": "2",
+            "type": "7",
+            "wc_bits": "10",
+            "cpu": "2"
+          }
+        }
+      },
+      {
+        "variant": "original",
+        "mode": "k1",
+        "run": "/workspaces/kexec/pat-transfer/matrix/original/block-3/k1-20261101T213313Z",
+        "copy_seconds": 0.06269155900000001,
+        "host_first_token_seconds": 30.556260391007527,
+        "target_first_token_seconds": 29.833168,
+        "qemu_start_to_token_seconds": 39.7882616220013,
+        "console_sha256": "e0dbc25524e90be1bf407fbe7106950f398f7feddc09e0b22c20dacdd5e01ad2",
+        "result_sha256": "4a1055ddb1412e621d1aa0a5fd2a2acb4b48c9b0b19664b9b9bd39ab745f9a12",
+        "maps": {
+          "source": {
+            "pat": "0407050600070106",
+            "pat_ret": "0",
+            "pat_enabled": "0",
+            "mtrr": "0000000000000c06",
+            "mtrr_ret": "0",
+            "pte": "800000041fc001e3",
+            "level": "2",
+            "index": "0",
+            "type": "6",
+            "wc_bits": "8",
+            "cpu": "2"
+          },
+          "weights": {
+            "pat": "0407050600070106",
+            "pat_ret": "0",
+            "pat_enabled": "0",
+            "mtrr": "0000000000000c06",
+            "mtrr_ret": "0",
+            "pte": "80003800004001eb",
+            "level": "2",
+            "index": "1",
+            "type": "1",
+            "wc_bits": "8",
+            "cpu": "2"
+          }
+        }
+      },
+      {
+        "variant": "fixed",
+        "mode": "cold",
+        "run": "/workspaces/kexec/pat-transfer/matrix/fixed/block-1/cold-20261101T212731Z",
+        "copy_seconds": 0.06487772900000001,
+        "host_first_token_seconds": 32.80619198799832,
+        "target_first_token_seconds": 29.500738,
+        "qemu_start_to_token_seconds": 32.80619198799832,
+        "console_sha256": "a654071a1d5a7eeb74f665c9686448177f01fe65b97f8732e7432256fb3d1bd0",
+        "result_sha256": "6d2569a6c62c91f00c9379520f982330c4fc850abba9dcf761b151364ffa725b",
+        "maps": {
+          "source": {
+            "pat": "0407050600070106",
+            "pat_ret": "0",
+            "pat_enabled": "1",
+            "mtrr": "0000000000000c06",
+            "mtrr_ret": "0",
+            "pte": "80000004000001e3",
+            "level": "3",
+            "index": "0",
+            "type": "6",
+            "wc_bits": "8",
+            "cpu": "1"
+          },
+          "weights": {
+            "pat": "0407050600070106",
+            "pat_ret": "0",
+            "pat_enabled": "1",
+            "mtrr": "0000000000000c06",
+            "mtrr_ret": "0",
+            "pte": "80003800004001eb",
+            "level": "2",
+            "index": "1",
+            "type": "1",
+            "wc_bits": "8",
+            "cpu": "1"
+          }
+        }
+      },
+      {
+        "variant": "fixed",
+        "mode": "k1",
+        "run": "/workspaces/kexec/pat-transfer/matrix/fixed/block-1/k1-20261101T212858Z",
+        "copy_seconds": 0.059286573,
+        "host_first_token_seconds": 30.49654909700621,
+        "target_first_token_seconds": 29.688922,
+        "qemu_start_to_token_seconds": 39.731731562002096,
+        "console_sha256": "c7e89457aa881a7c41a6519cb3c818e863519a4a86c3626a257d1a20581886a2",
+        "result_sha256": "982d488745771c5b85989a0dc792d8b1d0663769a8f6adab81580d1c93f1b589",
+        "maps": {
+          "source": {
+            "pat": "0407050600070106",
+            "pat_ret": "0",
+            "pat_enabled": "1",
+            "mtrr": "0000000000000c06",
+            "mtrr_ret": "0",
+            "pte": "800000041fc001e3",
+            "level": "2",
+            "index": "0",
+            "type": "6",
+            "wc_bits": "8",
+            "cpu": "1"
+          },
+          "weights": {
+            "pat": "0407050600070106",
+            "pat_ret": "0",
+            "pat_enabled": "1",
+            "mtrr": "0000000000000c06",
+            "mtrr_ret": "0",
+            "pte": "80003800004001eb",
+            "level": "2",
+            "index": "1",
+            "type": "1",
+            "wc_bits": "8",
+            "cpu": "1"
+          }
+        }
+      },
+      {
+        "variant": "fixed",
+        "mode": "cold",
+        "run": "/workspaces/kexec/pat-transfer/matrix/fixed/block-2/cold-20261101T213108Z",
+        "copy_seconds": 0.060761645,
+        "host_first_token_seconds": 32.98234913799388,
+        "target_first_token_seconds": 29.708243,
+        "qemu_start_to_token_seconds": 32.98234913799388,
+        "console_sha256": "990fd3eea79eff8e6c8af419236881edd70fb38a5bc1fd6a8f50a7072f630759",
+        "result_sha256": "bf5ed60f482d37776d2afc823afe3601a6068cf64a6eed15fe3769f8d70e0227",
+        "maps": {
+          "source": {
+            "pat": "0407050600070106",
+            "pat_ret": "0",
+            "pat_enabled": "1",
+            "mtrr": "0000000000000c06",
+            "mtrr_ret": "0",
+            "pte": "80000004000001e3",
+            "level": "3",
+            "index": "0",
+            "type": "6",
+            "wc_bits": "8",
+            "cpu": "0"
+          },
+          "weights": {
+            "pat": "0407050600070106",
+            "pat_ret": "0",
+            "pat_enabled": "1",
+            "mtrr": "0000000000000c06",
+            "mtrr_ret": "0",
+            "pte": "80003800004001eb",
+            "level": "2",
+            "index": "1",
+            "type": "1",
+            "wc_bits": "8",
+            "cpu": "0"
+          }
+        }
+      },
+      {
+        "variant": "fixed",
+        "mode": "k1",
+        "run": "/workspaces/kexec/pat-transfer/matrix/fixed/block-2/k1-20261101T212941Z",
+        "copy_seconds": 0.061533914,
+        "host_first_token_seconds": 30.570474530002684,
+        "target_first_token_seconds": 29.830697,
+        "qemu_start_to_token_seconds": 39.80015773999912,
+        "console_sha256": "cfbc6998f3477e8afb3d2d90c6cf58626a37e03e53f4bf5acf525727530ad4a1",
+        "result_sha256": "84e9010c7672c3f2a98f4d29a04b4f6e93c741e58b49edb555754f43163668e8",
+        "maps": {
+          "source": {
+            "pat": "0407050600070106",
+            "pat_ret": "0",
+            "pat_enabled": "1",
+            "mtrr": "0000000000000c06",
+            "mtrr_ret": "0",
+            "pte": "800000041fc001e3",
+            "level": "2",
+            "index": "0",
+            "type": "6",
+            "wc_bits": "8",
+            "cpu": "2"
+          },
+          "weights": {
+            "pat": "0407050600070106",
+            "pat_ret": "0",
+            "pat_enabled": "1",
+            "mtrr": "0000000000000c06",
+            "mtrr_ret": "0",
+            "pte": "80003800004001eb",
+            "level": "2",
+            "index": "1",
+            "type": "1",
+            "wc_bits": "8",
+            "cpu": "2"
+          }
+        }
+      },
+      {
+        "variant": "fixed",
+        "mode": "cold",
+        "run": "/workspaces/kexec/pat-transfer/matrix/fixed/block-3/cold-20261101T213356Z",
+        "copy_seconds": 0.06469585600000001,
+        "host_first_token_seconds": 32.993714439013274,
+        "target_first_token_seconds": 29.654086,
+        "qemu_start_to_token_seconds": 32.993714439013274,
+        "console_sha256": "41cbaa4528cac991529ce84d5b236bd8db4dbe1b800f23e8787376ae68f89578",
+        "result_sha256": "1d22b511f3f805f574e5c43530653fd93376df09ee0a60b8a2d194a59d446c8d",
+        "maps": {
+          "source": {
+            "pat": "0407050600070106",
+            "pat_ret": "0",
+            "pat_enabled": "1",
+            "mtrr": "0000000000000c06",
+            "mtrr_ret": "0",
+            "pte": "80000004000001e3",
+            "level": "3",
+            "index": "0",
+            "type": "6",
+            "wc_bits": "8",
+            "cpu": "2"
+          },
+          "weights": {
+            "pat": "0407050600070106",
+            "pat_ret": "0",
+            "pat_enabled": "1",
+            "mtrr": "0000000000000c06",
+            "mtrr_ret": "0",
+            "pte": "80003800004001eb",
+            "level": "2",
+            "index": "1",
+            "type": "1",
+            "wc_bits": "8",
+            "cpu": "2"
+          }
+        }
+      },
+      {
+        "variant": "fixed",
+        "mode": "k1",
+        "run": "/workspaces/kexec/pat-transfer/matrix/fixed/block-3/k1-20261101T213433Z",
+        "copy_seconds": 0.062544364,
+        "host_first_token_seconds": 30.293061460994068,
+        "target_first_token_seconds": 29.719506,
+        "qemu_start_to_token_seconds": 39.74128908000421,
+        "console_sha256": "609700328df2593723e7fc096865a24aec4e8e5ad3951a2d4d0aff4290307398",
+        "result_sha256": "48d5d094a66dad61f871939fcab619163a3667fc0273d888eddc1d025019f88f",
+        "maps": {
+          "source": {
+            "pat": "0407050600070106",
+            "pat_ret": "0",
+            "pat_enabled": "1",
+            "mtrr": "0000000000000c06",
+            "mtrr_ret": "0",
+            "pte": "800000041fc001e3",
+            "level": "2",
+            "index": "0",
+            "type": "6",
+            "wc_bits": "8",
+            "cpu": "1"
+          },
+          "weights": {
+            "pat": "0407050600070106",
+            "pat_ret": "0",
+            "pat_enabled": "1",
+            "mtrr": "0000000000000c06",
+            "mtrr_ret": "0",
+            "pte": "80003800004001eb",
+            "level": "2",
+            "index": "1",
+            "type": "1",
+            "wc_bits": "8",
+            "cpu": "1"
+          }
+        }
+      }
+    ],
+    "artifacts": {
+      "original/image": {
+        "path": "/workspaces/kexec/pat-transfer/original/bzImage",
+        "bytes": 95458304,
+        "sha256": "ffad758dc6db8dcb02c53c1bb1fd5692083503a869289ae2e1f5294aa8263961"
+      },
+      "original/config": {
+        "path": "/workspaces/kexec/pat-transfer/original/config",
+        "bytes": 45447,
+        "sha256": "cfdcc8e542372892027ec93684846dcb5c0f2b12e841e54c61f8dc39398df352"
+      },
+      "original/vmlinux": {
+        "path": "/workspaces/kexec/pat-transfer/original/vmlinux",
+        "bytes": 142411616,
+        "sha256": "4a0e5ed01f6fdc21d691a7138d3f7a278125f8877698cccfe503c6d21a4368b8"
+      },
+      "original/payload_disk": {
+        "path": "/workspaces/kexec/pat-transfer/original/payload.ext4",
+        "bytes": 2147483648,
+        "sha256": "3e2c7e25cf74b79f5d81c9f0b7d52e157366e018e4d705056d4bcc39ec17cc50"
+      },
+      "fixed/image": {
+        "path": "/workspaces/kexec/pat-transfer/fixed/bzImage",
+        "bytes": 95470592,
+        "sha256": "d817f882ecd5fa41270b315c0fc8f497104ae9eccf805e506595137c8920a001"
+      },
+      "fixed/config": {
+        "path": "/workspaces/kexec/pat-transfer/fixed/config",
+        "bytes": 45517,
+        "sha256": "dc3e09ee8352f5764347e78f51c81efa71ddcf26ff241f2f7553571643e6c395"
+      },
+      "fixed/vmlinux": {
+        "path": "/workspaces/kexec/pat-transfer/fixed/vmlinux",
+        "bytes": 142415272,
+        "sha256": "b5009f28352269cfa2bf0808ca2d5f9fdd139b70db41277f99c763ed89f57af7"
+      },
+      "fixed/payload_disk": {
+        "path": "/workspaces/kexec/pat-transfer/fixed/payload.ext4",
+        "bytes": 2147483648,
+        "sha256": "fa47b2b55f8e99701e366ca5dc55835e0590d92a1f409465343f2c7a6e2805df"
+      }
+    },
+    "groups": {
+      "original/cold": {
+        "n": 3,
+        "copy_median_seconds": 50.56667127,
+        "copy_min_seconds": 50.558088311000006,
+        "copy_max_seconds": 50.567753584,
+        "host_first_token_median_seconds": 84.14690661498753,
+        "target_first_token_median_seconds": 80.839766,
+        "qemu_start_to_token_median_seconds": 84.14690661498753
+      },
+      "original/k1": {
+        "n": 3,
+        "copy_median_seconds": 0.065016952,
+        "copy_min_seconds": 0.06269155900000001,
+        "copy_max_seconds": 0.06624854000000001,
+        "host_first_token_median_seconds": 30.556260391007527,
+        "target_first_token_median_seconds": 29.820309,
+        "qemu_start_to_token_median_seconds": 39.7882616220013
+      },
+      "fixed/cold": {
+        "n": 3,
+        "copy_median_seconds": 0.06469585600000001,
+        "copy_min_seconds": 0.060761645,
+        "copy_max_seconds": 0.06487772900000001,
+        "host_first_token_median_seconds": 32.98234913799388,
+        "target_first_token_median_seconds": 29.654086,
+        "qemu_start_to_token_median_seconds": 32.98234913799388
+      },
+      "fixed/k1": {
+        "n": 3,
+        "copy_median_seconds": 0.061533914,
+        "copy_min_seconds": 0.059286573,
+        "copy_max_seconds": 0.062544364,
+        "host_first_token_median_seconds": 30.49654909700621,
+        "target_first_token_median_seconds": 29.719506,
+        "qemu_start_to_token_median_seconds": 39.74128908000421
+      }
+    }
+  },
+  "launch_bench": {
+    "pass": true,
+    "samples": 120,
+    "native_console_sha256": "78806fc9e626284b377949b15a45355104fccc8473c0e3cec351a4a8c28e21fd",
+    "image_sha256": "fca166cc09e05bb48adf71a4473d53c8a2e0151ef4957ae33f89ce85d9071baa",
+    "groups": {
+      "finite": {
+        "mean_step_ms": 1047.1513430666666,
+        "decode_steps_per_second": 0.9549717971725269,
+        "median_host_submit_us": 0.396,
+        "median_gpu_fe_to_sm_us": 1.92,
+        "mean_gpu_work_ms": 1047.1732373333334,
+        "median_gpu_node_gap_us": 0.096
+      },
+      "graph": {
+        "mean_step_ms": 1000.6943322999999,
+        "decode_steps_per_second": 0.9993061494628394,
+        "median_host_submit_us": 0.514,
+        "median_gpu_fe_to_sm_us": 1.856,
+        "mean_gpu_work_ms": 1000.710608,
+        "median_gpu_node_gap_us": 3.584
+      },
+      "persistent": {
+        "mean_step_ms": 987.5811372999999,
+        "decode_steps_per_second": 1.0125750302744265,
+        "median_host_submit_us": 0.031,
+        "median_gpu_fe_to_sm_us": 0,
+        "mean_gpu_work_ms": 987.6070538666667,
+        "median_gpu_node_gap_us": 0.064
+      },
+      "graph_persistent": {
+        "mean_step_ms": 987.5532661333333,
+        "decode_steps_per_second": 1.0126036076164282,
+        "median_host_submit_us": 0.018,
+        "median_gpu_fe_to_sm_us": 0,
+        "mean_gpu_work_ms": 987.5773376000001,
+        "median_gpu_node_gap_us": 1.088
+      }
+    },
+    "scope": "Read-only same-position microbenchmark; not SLO/C1 or a mature optimized backend",
+    "device": {
+      "stock_reference_pass": true,
+      "trace_sha256": "ba68df5017b3a405aeba18b0e2a3a615f1a5fbcdfc92a5bd30f77deb5862158b",
+      "trace_bytes": 62892078,
+      "native_status": {
+        "stock_driver_feature": "passed with parent graph launch environment, 3 device child launches/96 checked words",
+        "initial_reference_failure": "cuLaunchKernel of the device-launching parent outside any graph returns CUDA_ERROR_NOT_SUPPORTED (801); not a hardware incompatibility",
+        "modelos_status": "load_rejected",
+        "native_gpu_launch_attempted": false,
+        "native_timing": null,
+        "reason": "unresolved text relocation",
+        "text_relocations": [
+          {
+            "offset": 160,
+            "type": "0x38",
+            "symbol": "device_graph_parent",
+            "undefined": false,
+            "addend": 208
+          },
+          {
+            "offset": 176,
+            "type": "0x39",
+            "symbol": "device_graph_parent",
+            "undefined": false,
+            "addend": 208
+          },
+          {
+            "offset": 192,
+            "type": "0x4b",
+            "symbol": "cudaGraphLaunch",
+            "undefined": true,
+            "addend": 0
+          }
+        ],
+        "missing_contract": "GPU device-builtin resolver for cudaGraphLaunch plus device graph executable/launch-environment ABI upload; no native RM graph API substitutes for this libcuda preparation",
+        "core_strictness": "no manual SASS or PTX patch applied; loader rejects unresolved text relocations",
+        "official_requirement": "Device graphs must be launched from another graph when launched from the device.",
+        "source": "https://docs.nvidia.com/cuda/cuda-programming-guide/04-special-topics/cuda-graphs.html#device-launch"
+      },
+      "stock_console_sha256": "20021ca3ca3b7e699e81680fb348d97b736b154ce8abb4255898be2baa07ef09"
+    }
+  },
+  "A16_original_reproducer": {
+    "classification": "CPU-only metadata/layout reproducer; no GPU executed",
+    "command": "python3 serve/gpu-l1/launch/image.py header 449-node-static-reproducer.json 449-node-static-reproducer.h",
+    "exit": 0,
+    "nodes": 449,
+    "last_constant_start": "0xc0000",
+    "first_push_buffer_start": "0xc0000",
+    "overlap": true,
+    "templates_stack_bytes": 172416,
+    "code_gpu_stack_bytes": 3592,
+    "node_code_payload_total_bytes": 172416,
+    "header_sha256": "ae8c8029045a7d35e120e8fd37a3339c0bdde0505cc4a30774b8defa89816246"
+  },
+  "A16_owner_closure": {
+    "owner_commit": "3f13fe7",
+    "linux": "1b59a988b8a226ad01d96a8c72b1991fabefb293",
+    "original_reproducer_still_retained": true,
+    "node_metadata_on_heap": true,
+    "max_nodes": 512,
+    "regions": {
+      "qmd": [
+        65536,
+        327680
+      ],
+      "constants": [
+        393216,
+        917504
+      ],
+      "push": [
+        917504,
+        1048576
+      ]
+    },
+    "disjoint_and_within_command_pool": true,
+    "A16": "closed by owner layout/storage revision; static geometry verified, no449-node GPU run claimed"
+  },
+  "cpu": {
+    "run": "2026-11-01-220301Z-1717158",
+    "meta": {
+      "run": "2026-11-01-220301Z-1717158",
+      "commit": "6a3cc448ae413c1ed905b644988e34203c583339",
+      "suite": "integration",
+      "date_timezone": "America/Los_Angeles",
+      "workspace": "modelos-dev",
+      "hostname": "coder-21b4f7a2-4aca-4772-91b6-de8764c961b4-d7dcfd76f-5dvm6",
+      "source_worktree": "?? docs/test-results/2026-11-01-215903Z-1714266/\n",
+      "jobs": "4",
+      "guest_limits": {
+        "MiB": 4096,
+        "vcpus": 4
+      },
+      "sandbox": "/workspaces/build/tests/2026-11-01-220301Z-1717158/workspaces",
+      "status": "pass",
+      "linux_pin": {
+        "LINUX_URL": "https://github.com/yunwei37/linux.git",
+        "LINUX_BRANCH": "modelos/v6.18.57",
+        "LINUX_COMMIT": "d2d392a2e8caff8ce42baa29c460f75d9aba5ed4",
+        "NVIDIA_URL": "https://github.com/yunwei37/open-gpu-kernel-modules.git",
+        "NVIDIA_BRANCH": "modelos/615.78.08",
+        "NVIDIA_COMMIT": "194190ef8111df5b95eee594b8750afa2646b03f"
+      },
+      "serving_pin": {
+        "LINUX_URL": "https://github.com/yunwei37/linux.git",
+        "LINUX_BRANCH": "modelos/v6.18.57",
+        "LINUX_COMMIT": "4dfa3bc7988349f9ff3c9d2e3411150a8180953e",
+        "NVIDIA_URL": "https://github.com/yunwei37/open-gpu-kernel-modules.git",
+        "NVIDIA_BRANCH": "modelos/615.78.08",
+        "NVIDIA_COMMIT": "3751c47901dccc668830e38f8970c06788a4e314"
+      },
+      "exit_code": 0,
+      "suites": [
+        {
+          "suite": "unit",
+          "started_utc": "2026-11-01T22:03:21.447708+00:00",
+          "checks": {
+            "fresh_reference_matches_pin": true,
+            "layer_numerics": "numerics.json",
+            "host_greedy": "host-check.json",
+            "domain_lifecycle": "covered by integration on the real kernel; no standalone host domain unit API"
+          },
+          "status": "pass",
+          "seconds": 124.85395073890686,
+          "commit": "6a3cc448ae413c1ed905b644988e34203c583339",
+          "run": "2026-11-01-220301Z-1717158",
+          "evidence": "2026-11-01-220301Z-1717158/evidence"
+        },
+        {
+          "suite": "integration",
+          "started_utc": "2026-11-01T22:05:26.301704+00:00",
+          "checks": {
+            "bzImage_bytes": 1057792,
+            "bzImage_limit": 1510503,
+            "image_sha256": "4bf1f2c1ac8b8a91e35a4bfeed525edfb916b9e7593f3c15dd0fd6f67fb48262",
+            "config_sha256": "781794a415fa16f6a3a88512425664aa99aac4ed0ded0fcdcac32511c4176c53",
+            "vmlinux_bytes": 11253912,
+            "vmlinux_sha256": "f33ba4fa031bcd1ffd741d1a68261ac38443b7b0f21384d6aad91dae65ac8858",
+            "entry_audit_pass": true,
+            "entry_audit": {
+              "file": "/workspaces/build/serve/kernel/vmlinux",
+              "default_user_gdt": {
+                "4": "0x0",
+                "5": "0x0",
+                "6": "0x0"
+              },
+              "remaining_user_entry_symbols": [],
+              "cpu_syscall_return_instructions": [],
+              "kernel_iret_instructions": 6,
+              "definition": "Static final-ELF check, not a runtime transition counter or hardware proof. Kernel IRET remains for IRQ/NMI return."
+            },
+            "size_pass": true,
+            "static_status": "pass",
+            "acceptance": "integration-results.json"
+          },
+          "status": "pass",
+          "seconds": 306.24677991867065,
+          "commit": "6a3cc448ae413c1ed905b644988e34203c583339",
+          "run": "2026-11-01-220301Z-1717158",
+          "evidence": "2026-11-01-220301Z-1717158/evidence"
+        }
+      ]
+    },
+    "actual_linux": "4dfa3bc7988349f9ff3c9d2e3411150a8180953e",
+    "final": {
+      "active": 0,
+      "live": 0,
+      "arena_bytes": 0,
+      "admitted": 115,
+      "released": 115,
+      "peak_active": 5,
+      "userspace_tasks": 0,
+      "worker_steps": [
+        333,
+        279,
+        379,
+        372
+      ]
+    },
+    "entry": {
+      "bzImage_bytes": 1057792,
+      "bzImage_limit": 1510503,
+      "image_sha256": "4bf1f2c1ac8b8a91e35a4bfeed525edfb916b9e7593f3c15dd0fd6f67fb48262",
+      "config_sha256": "781794a415fa16f6a3a88512425664aa99aac4ed0ded0fcdcac32511c4176c53",
+      "vmlinux_bytes": 11253912,
+      "vmlinux_sha256": "f33ba4fa031bcd1ffd741d1a68261ac38443b7b0f21384d6aad91dae65ac8858",
+      "entry_audit_pass": true,
+      "entry_audit": {
+        "file": "/workspaces/build/serve/kernel/vmlinux",
+        "default_user_gdt": {
+          "4": "0x0",
+          "5": "0x0",
+          "6": "0x0"
+        },
+        "remaining_user_entry_symbols": [],
+        "cpu_syscall_return_instructions": [],
+        "kernel_iret_instructions": 6,
+        "definition": "Static final-ELF check, not a runtime transition counter or hardware proof. Kernel IRET remains for IRQ/NMI return."
+      },
+      "size_pass": true,
+      "static_status": "pass"
+    },
+    "all_arrays_rechecked": true,
+    "qemu_exit": 0,
+    "seconds_total": 451
+  },
+  "build_artifacts": {
+    "graph": {
+      "artifacts": {
+        "vmlinux": {
+          "bytes": 142397032,
+          "sha256": "6c5b7e8db79d282f20972675ab90c537f18ffa14a3a6b0c05f9a96e0bff80350"
+        },
+        "arch/x86/boot/bzImage": {
+          "bytes": 95433728,
+          "sha256": "10f0b7347a286c0848905d094d363cceff2cb34e42aac1e6d054333b3c39cb06"
+        },
+        ".config": {
+          "bytes": 45428,
+          "sha256": "6d4930b6581bc461ecea3d785e2fd791a97dd5544308ce4d45077f203ec1d3d4"
+        }
+      },
+      "entry_audit": {
+        "file": "/workspaces/build/audit/20261101-graph-pat/build/graph-qwen/vmlinux",
+        "default_user_gdt": {
+          "4": "0x0",
+          "5": "0x0",
+          "6": "0x0"
+        },
+        "remaining_user_entry_symbols": [],
+        "cpu_syscall_return_instructions": [],
+        "kernel_iret_instructions": 6,
+        "definition": "Static final-ELF check, not a runtime transition counter or hardware proof. Kernel IRET remains for IRQ/NMI return."
+      }
+    },
+    "pat-default": {
+      "artifacts": {
+        "vmlinux": {
+          "bytes": 142415264,
+          "sha256": "add184088478c3899cb358e5426b4b9b7b5500b7e611c91844a4f96619c6a090"
+        },
+        "arch/x86/boot/bzImage": {
+          "bytes": 95470592,
+          "sha256": "203dfb621d9c1d30473de9c6b215de909bc8c8918510881d640687d945ac151e"
+        },
+        ".config": {
+          "bytes": 45538,
+          "sha256": "97b1a39515adefc64f2045424726cd74a136946d60049aa14dcdd4c3740a6e34"
+        }
+      },
+      "entry_audit": {
+        "file": "/workspaces/build/audit/20261101-graph-pat/kexec/build-gpu/vmlinux",
+        "default_user_gdt": {
+          "4": "0x0",
+          "5": "0x0",
+          "6": "0x0"
+        },
+        "remaining_user_entry_symbols": [],
+        "cpu_syscall_return_instructions": [],
+        "kernel_iret_instructions": 6,
+        "definition": "Static final-ELF check, not a runtime transition counter or hardware proof. Kernel IRET remains for IRQ/NMI return."
+      }
+    },
+    "kernel-a703": {
+      "artifacts": {
+        "vmlinux": {
+          "bytes": 10989200,
+          "sha256": "e3ace520b75810f1020f29521198adf174ffd45125879d0d6e57654b4f987561"
+        },
+        "arch/x86/boot/bzImage": {
+          "bytes": 623616,
+          "sha256": "fbe9d034d0ab1962815426c5d6bdb45d001d2b6edc7871eb78de4b761ebce9a6"
+        },
+        ".config": {
+          "bytes": 40360,
+          "sha256": "d80307ffbc3d8a7986f76124cfeab64e1cd390c866c36f73e3003c2ddb84bc04"
+        }
+      },
+      "entry_audit": {
+        "file": "/workspaces/build/audit/20261101-graph-pat/kernel-current/modelos-trim-cpu/vmlinux",
+        "default_user_gdt": {
+          "4": "0x0",
+          "5": "0x0",
+          "6": "0x0"
+        },
+        "remaining_user_entry_symbols": [],
+        "cpu_syscall_return_instructions": [],
+        "kernel_iret_instructions": 6,
+        "definition": "Static final-ELF check, not a runtime transition counter or hardware proof. Kernel IRET remains for IRQ/NMI return."
+      }
+    },
+    "launch-bench": {
+      "artifacts": {
+        "vmlinux": {
+          "bytes": 142397808,
+          "sha256": "8c1a15d5a0afd9428043ddb988a58b560b82d6223736327f699adb335eeea02f"
+        },
+        "arch/x86/boot/bzImage": {
+          "bytes": 95478784,
+          "sha256": "30152256d014fa18af3007d3e8baaf5b3b94c925c13f57c6a1b66dadabdd5e44"
+        },
+        ".config": {
+          "bytes": 45428,
+          "sha256": "6d4930b6581bc461ecea3d785e2fd791a97dd5544308ce4d45077f203ec1d3d4"
+        }
+      },
+      "entry_audit": {
+        "file": "/workspaces/build/audit/20261101-graph-pat/build/launch-bench/vmlinux",
+        "default_user_gdt": {
+          "4": "0x0",
+          "5": "0x0",
+          "6": "0x0"
+        },
+        "remaining_user_entry_symbols": [],
+        "cpu_syscall_return_instructions": [],
+        "kernel_iret_instructions": 6,
+        "definition": "Static final-ELF check, not a runtime transition counter or hardware proof. Kernel IRET remains for IRQ/NMI return."
+      }
+    },
+    "serve-1b59": {
+      "seconds": 142,
+      "entry_audit": {
+        "file": "/workspaces/build/audit/20261101-graph-pat/build/serve/kernel/vmlinux",
+        "default_user_gdt": {
+          "4": "0x0",
+          "5": "0x0",
+          "6": "0x0"
+        },
+        "remaining_user_entry_symbols": [],
+        "cpu_syscall_return_instructions": [],
+        "kernel_iret_instructions": 6,
+        "definition": "Static final-ELF check, not a runtime transition counter or hardware proof. Kernel IRET remains for IRQ/NMI return."
+      },
+      "artifacts": {
+        "vmlinux": {
+          "bytes": 11253736,
+          "sha256": "80ebdfe748882e304e97b5f81ec3488f0cffdfc0bff5668e29894ae495d3d84d"
+        },
+        "arch/x86/boot/bzImage": {
+          "bytes": 1061888,
+          "sha256": "099ce8e7f3b5cfa628f75de9a2378c5479fef775d5da12c3a09fb71bed1a8927"
+        },
+        ".config": {
+          "bytes": 54530,
+          "sha256": "781794a415fa16f6a3a88512425664aa99aac4ed0ded0fcdcac32511c4176c53"
+        }
+      }
+    }
+  },
+  "raw_hashes": {
+    "l1-graph-build.log": {
+      "bytes": 91249,
+      "sha256": "cc391896d116fa123dcf394953760521c4da3e151a51cf2695062664311d2f76"
+    },
+    "kexec-pat-build.log": {
+      "bytes": 90982,
+      "sha256": "d7cc5af57c72f2a64d8162ca082ff57c90d4de00d772c50a724d35dab3f2bd6f"
+    },
+    "kernel-current.log": {
+      "bytes": 61591,
+      "sha256": "4ee3768950fc72e4959d82245cef7717c2d7b1c5a8a60ff7322d630fe8201943"
+    },
+    "l1-bench-build.log": {
+      "bytes": 88962,
+      "sha256": "15523ec8f826b7dff974fc56aa9a410bd0e8f7a9b2cfd94776ad53a46aeb1898"
+    },
+    "cpu-enospc.log": {
+      "bytes": 1168,
+      "sha256": "7be9fab71af2ee8b545fd29731036ed88fc6893e23556e5e462f50e72d2a1654"
+    },
+    "cpu.log": {
+      "bytes": 497,
+      "sha256": "16c356dcf0d020e78ff3a3599c6444e6a26bac2422caf411c7bdf30c3c8ff247"
+    },
+    "builds.tsv": {
+      "bytes": 147,
+      "sha256": "5630af2cc275353dda04cb82a50bcce7d07f82db68622792d59f375768e99269"
+    },
+    "graph-limits-reproducer.json": {
+      "bytes": 521,
+      "sha256": "673c3fa679fe90d26b4670b7e6cb443a843f28dff97ca4e8ba0ff6926b0fe254"
+    },
+    "graph-limits-closure.json": {
+      "bytes": 503,
+      "sha256": "779c3d4dabb425b25066fd2e2063fa0939d0a6c7d09bd5f553a904b6096f7508"
+    },
+    "cpu/run.json": {
+      "bytes": 3229,
+      "sha256": "0ffb347336273907a367fb27a8e12c46afaf406aa76d556c6b27b0bca9670b89"
+    },
+    "cpu/unit.json": {
+      "bytes": 517,
+      "sha256": "5b2b2d5f22edf055b0fd362be6e32ba3114156129185769b2a684a36604b1abd"
+    },
+    "cpu/integration.json": {
+      "bytes": 1229,
+      "sha256": "078b8639ce038c63cf425066e95b7bca447632545276da5a34111f5667c371df"
+    },
+    "cpu/evidence/integration-results.json": {
+      "bytes": 11314,
+      "sha256": "02147ee74b2f760c26fd01b0d7f44711f1ff27fafad7f9f1fb97f83ac07886e2"
+    },
+    "cpu/evidence/integration-boot.log": {
+      "bytes": 36293,
+      "sha256": "5a54b38d7843322df33711762252c023490a01ec317066325eb98e9ab65d76b8"
+    },
+    "cpu/evidence/integration-client.log": {
+      "bytes": 1249,
+      "sha256": "e47bc6ecfbb753d346f6a9f2863728723cd54aa0d9013a92475adb6fe1bda2f3"
+    },
+    "cpu/evidence/integration-static.json": {
+      "bytes": 843,
+      "sha256": "1b63c7be31d1cc35d7d1dae2a7ef668af615068090feca469379299f7ad6f9c9"
+    },
+    "serve-current.log": {
+      "bytes": 75197,
+      "sha256": "6c2a6c801c29e01096263873c820a4b2762ddd0ecb7b18db7cbf65e5f8309439"
+    }
+  },
+  "links": {
+    "baseline_local": 1040,
+    "baseline_broken": [
+      {
+        "file": "README.md",
+        "line": 40,
+        "target": "docs/gpu-serve/kexec.md#timing-and-evidence",
+        "status": "missing_anchor"
+      }
+    ],
+    "current_local": 1087,
+    "current_broken": [],
+    "external": 941,
+    "http_status": {
+      "200": 243,
+      "inaccessible": 698
+    },
+    "http_scope": "Baseline896 URLs checked, only new URLs refreshed after3f13fe7; unchanged URL results cached from same audit",
+    "json_errors": []
+  },
+  "findings": {
+    "high_open": 0,
+    "medium_open": [
+      "A03",
+      "A05",
+      "A06",
+      "A07",
+      "A08",
+      "A09",
+      "A10",
+      "A13",
+      "A17"
+    ],
+    "low_open": [
+      "A12"
+    ],
+    "closed": [
+      "A01",
+      "A02",
+      "A04",
+      "A11",
+      "A14",
+      "A15",
+      "A16"
+    ],
+    "A11_regression_closed_by": "ef6b8ba",
+    "A16_closed_by": "3f13fe7"
+  },
+  "handoff": {
+    "transport": "existing supervisor filesystem queues",
+    "delivered_readback": true,
+    "consumption": "unverified",
+    "agents_created": 0
+  },
+  "raw_root": "/workspaces/build/audit/20261101-graph-pat",
+  "immutable_inventories": {
+    "rows": 779,
+    "failures": [],
+    "per_index": {
+      "serve/gpu-l1/README.md": 3,
+      "serve/gpu-l1/launch/README.md": 2,
+      "serve/gpu-l2/results/README.md": 4,
+      "serve/gpu-kexec/configs/README.md": 2,
+      "serve/gpu-kexec/results/README.md": 33,
+      "docs/references/README.md": 1,
+      "docs/test-results/README.md": 13,
+      "docs/gpu-serve/evidence-index.md": 67,
+      "docs/minimal-serve/evidence-index.md": 6,
+      "docs/kernel-trim/evidence-index.md": 6,
+      "docs/kernel-trim/net/README.md": 51,
+      "docs/kernel-trim/continuation/README.md": 24,
+      "docs/kernel-trim/kho/README.md": 8,
+      "docs/kernel-trim/forks/README.md": 8,
+      "docs/kernel-trim/trim/evidence-index.md": 55,
+      "docs/kernel-trim/logs/README.md": 8,
+      "docs/audit/evidence/README.md": 7,
+      "docs/perf/results/evidence-index.md": 3,
+      "docs/perf/results/20261101T185222Z-vllm/README.md": 5,
+      "docs/perf/results/20261101T190445Z-profile/README.md": 6,
+      "docs/perf/results/20261101T192431Z-sglang/README.md": 7,
+      "docs/perf/results/20261101T190642Z-vllm/README.md": 5,
+      "docs/perf/results/20261101T194359Z-vllm/README.md": 7,
+      "docs/perf/results/20261101T195307Z-vllm/README.md": 8,
+      "docs/perf/results/20261101T200049Z-sglang/README.md": 8,
+      "docs/perf/results/20261101T191019Z-megakernel/README.md": 4,
+      "docs/perf/results/20261101T203224Z-trtllm/README.md": 7,
+      "docs/perf/results/20261101T190054Z-vllm/README.md": 5,
+      "docs/perf/results/20261101T193353Z-sglang/README.md": 7,
+      "docs/perf/results/20261101T193025Z-vllm/README.md": 8,
+      "docs/perf/results/20261101T191043Z-vllm/README.md": 6,
+      "docs/perf/results/20261101T190532Z-sglang/README.md": 5,
+      "docs/perf/results/20261101T194959Z-sglang/README.md": 7,
+      "docs/perf/results/20261101T192856Z-eager/README.md": 6,
+      "docs/perf/results/20261101T200411Z-trtllm/README.md": 6,
+      "docs/perf/results/20261101T203728Z-trtllm/README.md": 7,
+      "docs/perf/results/20261101T201239Z-trtllm/README.md": 6,
+      "docs/perf/results/20261101T191359Z-megakernel/README.md": 6,
+      "docs/perf/results/20261101T201705Z-trtllm/README.md": 6,
+      "docs/perf/results/20261101T193826Z-sglang/README.md": 7,
+      "docs/perf/results/20261101T192119Z-vllm/README.md": 8,
+      "docs/perf/results/20261101T191213Z-sglang/README.md": 6,
+      "docs/perf/results/20261101T185548Z-l1/README.md": 5,
+      "docs/perf/results/20261101T193737Z-megakernel/README.md": 8,
+      "docs/perf/results/20261101T203503Z-trtllm/README.md": 7,
+      "docs/perf/results/20261101T191732Z-vllm/README.md": 9,
+      "docs/perf/results/20261101T185902Z-sglang/README.md": 5,
+      "docs/perf/results/20261101T185700Z-eager/README.md": 5,
+      "docs/perf/results/20261101T194608Z-sglang/README.md": 7,
+      "docs/gpu-serve/l1-integration-20261101/evidence/README.md": 7,
+      "docs/test-results/2026-11-01-215247Z-1647057/evidence-index.md": 28,
+      "docs/test-results/2026-11-01-200835Z-1265041/evidence/README.md": 26,
+      "docs/test-results/2026-11-01-183106Z-686884/evidence/README.md": 26,
+      "docs/test-results/2026-10-31-000518Z-578011/evidence/README.md": 7,
+      "docs/test-results/2026-11-01-193449Z-1049989/evidence/README.md": 26,
+      "docs/test-results/2026-11-01-192422Z-canonical-kernel/evidence/README.md": 11,
+      "docs/test-results/2026-11-01-202048Z-1348371/evidence/README.md": 26,
+      "docs/test-results/2026-10-31-0012-runtime/evidence/README.md": 9,
+      "docs/test-results/2026-11-01-204646Z-1420134/evidence/README.md": 26,
+      "docs/test-results/2026-11-01-190439Z-951996/evidence/README.md": 26,
+      "docs/test-results/2026-10-31-235652Z-532171/evidence/README.md": 9,
+      "docs/test-results/2026-11-01-184337Z-773664/evidence/README.md": 26,
+      "docs/test-results/2026-11-01-195649Z-1104926/evidence/README.md": 26
+    }
+  },
+  "final_local": {
+    "links": 1160,
+    "bad": [],
+    "json_errors": []
+  },
+  "identity": {
+    "name": "Yunwei 123",
+    "email": "yunwei356@gmail.com",
+    "source": "live Workspace project author convention verified"
+  },
+  "publication_parent": "feeb39f9d098f5a167ef8d572393ad83a069c2ae",
+  "late_test_receipt": {
+    "run": "2026-11-01-215247Z-1647057",
+    "status": "fail",
+    "phase": "ENOSPC before runtime/result collection",
+    "product_regression": "not inferred",
+    "owner_recovery_and_parser_fix": "feeb39f",
+    "audit_scope": "receipt/source review only; the audit451s integration pass is a separate run, never a substituted full all pass"
+  }
+}
