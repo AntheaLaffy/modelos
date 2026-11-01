@@ -41,16 +41,21 @@ def image_checks(build, limit):
     assert 'CONFIG_MODELOS_KERNEL_ONLY=y' in config
     for option in ('BLK_DEV_INITRD', 'BINFMT_ELF', 'BINFMT_SCRIPT', 'IA32_EMULATION', 'X86_X32_ABI'):
         assert f'CONFIG_{option}=y' not in config, option
-    symbols = sp.check_output(['nm', str(build/'vmlinux')], text=True)
-    pattern = r'\b(?:entry_SYSCALL\w*|entry_INT80\w*|__x64_sys_\w*|__ia32_sys_\w*|sys_call_table|do_syscall_\w*|kernel_execve|do_execveat_common|bprm_execve|start_thread|user_mode_thread|exit_to_user_mode\w*|swapgs_restore_regs_and_return_to_usermode)\b'
-    forbidden = [line for line in symbols.splitlines() if re.search(pattern, line)]
-    assert not forbidden, forbidden
     image = build/'arch/x86/boot/bzImage'
     record = dict(bzImage_bytes=image.stat().st_size, bzImage_limit=limit,
                   image_sha256=sha(image), config_sha256=sha(build/'.config'),
                   vmlinux_bytes=(build/'vmlinux').stat().st_size,
-                  vmlinux_sha256=sha(build/'vmlinux'), forbidden_symbols=forbidden)
-    assert image.stat().st_size <= limit, record
+                  vmlinux_sha256=sha(build/'vmlinux'))
+    audit_log = build.name+'-entry-audit.log'
+    try:
+        command(['python3', 'kernel/audit-entry.py', build/'vmlinux'], audit_log)
+        record['entry_audit_pass'] = True
+    except RuntimeError:
+        record['entry_audit_pass'] = False
+    record['entry_audit'] = json.JSONDecoder().raw_decode((EVIDENCE/audit_log).read_text())[0]
+    record['size_pass'] = image.stat().st_size <= limit
+    (EVIDENCE/(build.name+'-image.json')).write_text(json.dumps(record, indent=2)+'\n')
+    assert record['size_pass'] and record['entry_audit_pass'], record
     return record
 
 
@@ -81,7 +86,6 @@ def kernel():
             command(['bash', 'kernel/build.sh', profile], profile+'-build.log')
             build = Path('/workspaces/build')/profile
             record = image_checks(build, 708608)  # Historical + 10%, round up to 512 bytes.
-            command(['python3', 'kernel/audit-entry.py', build/'vmlinux'], profile+'-audit.json')
             command(['bash', 'kernel/boot.sh', profile], profile+'-boot.log',
                     env={**os.environ, 'ACCEL': 'kvm', 'BOOT_TIMEOUT': '30'})
             boot = (EVIDENCE/(profile+'-boot.log')).read_text()
