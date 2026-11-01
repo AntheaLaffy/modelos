@@ -6,7 +6,7 @@
     {
       "id": 0,
       "entry": "optim_init",
-      "next": -1,
+      "next": 1,
       "registers": 36,
       "shared_bytes": 0,
       "grid": [
@@ -27,7 +27,7 @@
     {
       "id": 1,
       "entry": "optim_tensor",
-      "next": -1,
+      "next": 2,
       "registers": 22,
       "shared_bytes": 1024,
       "grid": [
@@ -48,7 +48,7 @@
     {
       "id": 2,
       "entry": "optim_flash",
-      "next": -1,
+      "next": 3,
       "registers": 37,
       "shared_bytes": 2048,
       "grid": [
@@ -69,7 +69,7 @@
     {
       "id": 3,
       "entry": "optim_paged",
-      "next": -1,
+      "next": 4,
       "registers": 40,
       "shared_bytes": 2048,
       "grid": [
@@ -109,7 +109,24 @@
       "qmd_template": "0000000000000000000000000000000000003f41000000000000000000000000000000001300000000002000000000000000000000000000a403500f0000000000000000010000000000000000008101000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000020000100011002000848b4040000640000000000010000000100000001000000000000000000c80100000000000010040000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000801100001000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
     }
   ],
-  "edges": [],
+  "edges": [
+    [
+      0,
+      1
+    ],
+    [
+      1,
+      2
+    ],
+    [
+      2,
+      3
+    ],
+    [
+      3,
+      4
+    ]
+  ],
   "source_trace_sha256": "aa73282cebdbccb0ebfa8a158046f8c9741c71f1d45806ce5777417e502f7326",
   "cubin_sha256": "82ae6a75238b9d7f62a0bab76a5d52af5e7809cd17e5cf8b82fed78684836975",
   "raw_graph_launches": 1,
@@ -129,6 +146,6 @@
   ],
   "graph_memory": "native QMD/constant/code pool in existing RM VRAM allocation; no graph malloc/free nodes",
   "adaptations": [
-    "independent witnessed nodes qualify ordinary kernels and shared-channel multi-stream execution; not the five-node captured dependency chain"
+    "restore the witnessed five-node chain after correcting the output/semaphore overlap; independent shared channels remain separate"
   ]
 }

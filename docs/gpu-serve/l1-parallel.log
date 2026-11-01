@@ -1,0 +1,1241 @@
+L1_KERNEL_QEMU ["qemu-system-x86_64", "-machine", "q35,accel=kvm", "-cpu", "host,host-phys-bits=on", "-global", "q35-pcihost.pci-hole64-size=128G", "-smp", "4", "-m", "8192", "-nodefaults", "-display", "none", "-serial", "stdio", "-no-reboot", "-monitor", "none", "-qmp", "unix:/workspaces/build/gpu-serve/modelos-l1-efi/probe-qmp.sock,server=on,wait=off", "-kernel", "/workspaces/build/gpu-serve/modelos-l1-efi/arch/x86/boot/bzImage", "-append", "console=ttyS0,115200 earlyprintk=serial,ttyS0,115200 printk.time=1 panic=-1 keep_bootcon memmap=1164292K$0x100000000 l1_weights_phys=0x100000000 l1_gpu_bias=0x0 l1_streams=1 efi=noruntime", "-net", "none", "-device", "loader,file=/workspaces/models/qwen3-0.6b/qwen3-bf16.bin,addr=0x100000000,force-raw=on", "-device", "vfio-pci,host=0000:02:00.0", "-device", "vfio-pci,host=0000:02:00.1", "-device", "vfio-pci,host=0000:00:0d.0", "-device", "vfio-pci,host=0000:00:0d.2", "-drive", "if=pflash,format=raw,unit=0,file=/usr/share/OVMF/OVMF_CODE_4M.fd,readonly=on", "-drive", "if=pflash,format=raw,unit=1,file=/workspaces/build/gpu-serve/modelos-l1-efi/probe-vars.fd"]
+qemu-system-x86_64: vfio: Cannot reset device 0000:00:0d.2, no available reset mechanism.
+qemu-system-x86_64: vfio: Cannot reset device 0000:00:0d.0, no available reset mechanism.
+qemu-system-x86_64: vfio: Cannot reset device 0000:00:0d.2, no available reset mechanism.
+qemu-system-x86_64: vfio: Cannot reset device 0000:00:0d.0, no available reset mechanism.
+qemu-system-x86_64: warning: vfio_container_dma_map(0x560626599f40, 0x380000000000, 0x800000000, 0x70c280000000) = -22 (Invalid argument)
+0000:02:00.0: PCI peer-to-peer transactions on BARs are not supported.
+[2J[01;01H[=3h[2J[01;01H[2J[01;01H[=3h[2J[01;01HLinux version 6.18.57+ (root@coder-43928b23-0a04-46ca-9f22-d6b68e7f8d0b-7d6587654c-jzlb9) (Debian clang version 19.1.7 (3+b1), Debian LLD 19.1.7) #35 SMP Sun Nov  1 23:09:04 UTC 2026
+Command line: console=ttyS0,115200 earlyprintk=serial,ttyS0,115200 printk.time=1 panic=-1 keep_bootcon memmap=1164292K$0x100000000 l1_weights_phys=0x100000000 l1_gpu_bias=0x0 l1_streams=1 efi=noruntime
+BIOS-provided physical RAM map:
+BIOS-e820: [mem 0x0000000000000000-0x000000000009ffff] usable
+BIOS-e820: [mem 0x0000000000100000-0x00000000007fffff] usable
+BIOS-e820: [mem 0x0000000000800000-0x0000000000807fff] ACPI NVS
+BIOS-e820: [mem 0x0000000000808000-0x000000000080afff] usable
+BIOS-e820: [mem 0x000000000080b000-0x000000000080bfff] ACPI NVS
+BIOS-e820: [mem 0x000000000080c000-0x0000000000810fff] usable
+BIOS-e820: [mem 0x0000000000811000-0x00000000008fffff] ACPI NVS
+BIOS-e820: [mem 0x0000000000900000-0x000000007ed3efff] usable
+BIOS-e820: [mem 0x000000007ed3f000-0x000000007edfffff] reserved
+BIOS-e820: [mem 0x000000007ee00000-0x000000007f8ecfff] usable
+BIOS-e820: [mem 0x000000007f8ed000-0x000000007fb6cfff] reserved
+BIOS-e820: [mem 0x000000007fb6d000-0x000000007fb7efff] ACPI data
+BIOS-e820: [mem 0x000000007fb7f000-0x000000007fbfefff] ACPI NVS
+BIOS-e820: [mem 0x000000007fbff000-0x000000007fe91fff] usable
+BIOS-e820: [mem 0x000000007fe92000-0x000000007fe95fff] reserved
+BIOS-e820: [mem 0x000000007fe96000-0x000000007fe97fff] ACPI NVS
+BIOS-e820: [mem 0x000000007fe98000-0x000000007fedbfff] usable
+BIOS-e820: [mem 0x000000007fedc000-0x000000007ff5ffff] reserved
+BIOS-e820: [mem 0x000000007ff60000-0x000000007fffffff] ACPI NVS
+BIOS-e820: [mem 0x00000000e0000000-0x00000000efffffff] reserved
+BIOS-e820: [mem 0x00000000feffc000-0x00000000feffffff] reserved
+BIOS-e820: [mem 0x00000000ffc00000-0x00000000ffffffff] reserved
+BIOS-e820: [mem 0x0000000100000000-0x000000027fffffff] usable
+printk: legacy bootconsole [earlyser0] enabled
+printk: debug: skip boot console de-registration.
+NX (Execute Disable) protection: active
+APIC: Static calls initialized
+user-defined physical RAM map:
+user: [mem 0x0000000000000000-0x000000000009ffff] usable
+user: [mem 0x0000000000100000-0x00000000007fffff] usable
+user: [mem 0x0000000000800000-0x0000000000807fff] ACPI NVS
+user: [mem 0x0000000000808000-0x000000000080afff] usable
+user: [mem 0x000000000080b000-0x000000000080bfff] ACPI NVS
+user: [mem 0x000000000080c000-0x0000000000810fff] usable
+user: [mem 0x0000000000811000-0x00000000008fffff] ACPI NVS
+user: [mem 0x0000000000900000-0x000000007ed3efff] usable
+user: [mem 0x000000007ed3f000-0x000000007edfffff] reserved
+user: [mem 0x000000007ee00000-0x000000007f8ecfff] usable
+user: [mem 0x000000007f8ed000-0x000000007fb6cfff] reserved
+user: [mem 0x000000007fb6d000-0x000000007fb7efff] ACPI data
+user: [mem 0x000000007fb7f000-0x000000007fbfefff] ACPI NVS
+user: [mem 0x000000007fbff000-0x000000007fe91fff] usable
+user: [mem 0x000000007fe92000-0x000000007fe95fff] reserved
+user: [mem 0x000000007fe96000-0x000000007fe97fff] ACPI NVS
+user: [mem 0x000000007fe98000-0x000000007fedbfff] usable
+user: [mem 0x000000007fedc000-0x000000007ff5ffff] reserved
+user: [mem 0x000000007ff60000-0x000000007fffffff] ACPI NVS
+user: [mem 0x00000000e0000000-0x00000000efffffff] reserved
+user: [mem 0x00000000feffc000-0x00000000feffffff] reserved
+user: [mem 0x00000000ffc00000-0x0000000147100fff] reserved
+user: [mem 0x0000000147101000-0x000000027fffffff] usable
+efi: EFI v2.7 by Debian distribution of EDK II
+efi: SMBIOS=0x7f988000 ACPI=0x7fb7e000 ACPI 2.0=0x7fb7e014 MEMATTR=0x7e921018 RNG=0x7fb74018 
+random: crng init done
+Hypervisor detected: KVM
+last_pfn = 0x7fedc max_arch_pfn = 0x400000000
+kvm-clock: Using msrs 4b564d01 and 4b564d00
+kvm-clock: using sched offset of 857148257 cycles
+clocksource: kvm-clock: mask: 0xffffffffffffffff max_cycles: 0x1cd42e4dffb, max_idle_ns: 881590591483 ns
+tsc: Detected 3686.400 MHz processor
+last_pfn = 0x280000 max_arch_pfn = 0x400000000
+x86/PAT: PAT support disabled because CONFIG_X86_PAT is disabled in the kernel.
+x86/PAT: Configuration [0-7]: WB  WT  UC- UC  WB  WT  UC- UC  
+Memory KASLR using RDRAND RDTSC...
+last_pfn = 0x7fedc max_arch_pfn = 0x400000000
+Using GB pages for direct mapping
+Secure boot disabled
+ACPI: Early table checksum verification disabled
+ACPI: RSDP 0x000000007FB7E014 000024 (v02 BOCHS )
+ACPI: XSDT 0x000000007FB7D0E8 00004C (v01 BOCHS  BXPC     00000001      01000013)
+ACPI: FACP 0x000000007FB79000 0000F4 (v03 BOCHS  BXPC     00000001 BXPC 00000001)
+ACPI: DSDT 0x000000007FB7A000 0021DB (v01 BOCHS  BXPC     00000001 BXPC 00000001)
+ACPI: FACS 0x000000007FBDD000 000040
+ACPI: APIC 0x000000007FB78000 000090 (v03 BOCHS  BXPC     00000001 BXPC 00000001)
+ACPI: HPET 0x000000007FB77000 000038 (v01 BOCHS  BXPC     00000001 BXPC 00000001)
+ACPI: MCFG 0x000000007FB76000 00003C (v01 BOCHS  BXPC     00000001 BXPC 00000001)
+ACPI: WAET 0x000000007FB75000 000028 (v01 BOCHS  BXPC     00000001 BXPC 00000001)
+ACPI: Reserving FACP table memory at [mem 0x7fb79000-0x7fb790f3]
+ACPI: Reserving DSDT table memory at [mem 0x7fb7a000-0x7fb7c1da]
+ACPI: Reserving FACS table memory at [mem 0x7fbdd000-0x7fbdd03f]
+ACPI: Reserving APIC table memory at [mem 0x7fb78000-0x7fb7808f]
+ACPI: Reserving HPET table memory at [mem 0x7fb77000-0x7fb77037]
+ACPI: Reserving MCFG table memory at [mem 0x7fb76000-0x7fb7603b]
+ACPI: Reserving WAET table memory at [mem 0x7fb75000-0x7fb75027]
+Zone ranges:
+  DMA32    [mem 0x0000000000001000-0x00000000ffffffff]
+  Normal   [mem 0x0000000100000000-0x000000027fffffff]
+Movable zone start for each node
+Early memory node ranges
+  node   0: [mem 0x0000000000001000-0x000000000009ffff]
+  node   0: [mem 0x0000000000100000-0x00000000007fffff]
+  node   0: [mem 0x0000000000808000-0x000000000080afff]
+  node   0: [mem 0x000000000080c000-0x0000000000810fff]
+  node   0: [mem 0x0000000000900000-0x000000007ed3efff]
+  node   0: [mem 0x000000007ee00000-0x000000007f8ecfff]
+  node   0: [mem 0x000000007fbff000-0x000000007fe91fff]
+  node   0: [mem 0x000000007fe98000-0x000000007fedbfff]
+  node   0: [mem 0x0000000147101000-0x000000027fffffff]
+Initmem setup node 0 [mem 0x0000000000001000-0x000000027fffffff]
+On node 0, zone DMA32: 1 pages in unavailable ranges
+On node 0, zone DMA32: 96 pages in unavailable ranges
+On node 0, zone DMA32: 8 pages in unavailable ranges
+On node 0, zone DMA32: 1 pages in unavailable ranges
+On node 0, zone DMA32: 239 pages in unavailable ranges
+On node 0, zone DMA32: 193 pages in unavailable ranges
+On node 0, zone DMA32: 786 pages in unavailable ranges
+On node 0, zone DMA32: 6 pages in unavailable ranges
+On node 0, zone Normal: 29221 pages in unavailable ranges
+ACPI: PM-Timer IO Port: 0x608
+ACPI: LAPIC_NMI (acpi_id[0xff] dfl dfl lint[0x1])
+IOAPIC[0]: apic_id 0, version 17, address 0xfec00000, GSI 0-23
+ACPI: INT_SRC_OVR (bus 0 bus_irq 0 global_irq 2 dfl dfl)
+ACPI: INT_SRC_OVR (bus 0 bus_irq 5 global_irq 5 high level)
+ACPI: INT_SRC_OVR (bus 0 bus_irq 9 global_irq 9 high level)
+ACPI: INT_SRC_OVR (bus 0 bus_irq 10 global_irq 10 high level)
+ACPI: INT_SRC_OVR (bus 0 bus_irq 11 global_irq 11 high level)
+ACPI: Using ACPI (MADT) for SMP configuration information
+ACPI: HPET id: 0x8086a201 base: 0xfed00000
+TSC deadline timer available
+CPU topo: Max. logical packages:   1
+CPU topo: Max. logical dies:       1
+CPU topo: Max. dies per package:   1
+CPU topo: Max. threads per core:   1
+CPU topo: Num. cores per package:     4
+CPU topo: Num. threads per package:   4
+CPU topo: Allowing 4 present CPUs plus 0 hotplug CPUs
+kvm-guest: APIC: eoi() replaced with 0xffffffff9775f3c0()
+kvm-guest: KVM setup pv remote TLB flush
+kvm-guest: setup PV sched yield
+[mem 0x80000000-0xdfffffff] available for PCI devices
+Booting paravirtualized kernel on KVM
+clocksource: refined-jiffies: mask: 0xffffffff max_cycles: 0xffffffff, max_idle_ns: 7645519600211568 ns
+setup_percpu: NR_CPUS:4 nr_cpumask_bits:4 nr_cpu_ids:4 nr_node_ids:1
+percpu: Embedded 32 pages/cpu s98976 r0 d32096 u524288
+Kernel command line: console=ttyS0,115200 earlyprintk=serial,ttyS0,115200 printk.time=1 panic=-1 keep_bootcon memmap=1164292K$0x100000000 l1_weights_phys=0x100000000 l1_gpu_bias=0x0 l1_streams=1 efi=noruntime
+[    0.039800] printk: log buffer data + meta data: 131072 + 458752 = 589824 bytes
+[    0.040317] software IO TLB: area num 4.
+[    0.050413] Built 1 zonelists, mobility grouping on.  Total pages: 1804457
+[    0.050903] mem auto-init: stack:all(zero), heap alloc:off, heap free:off
+[    0.060351] SLUB: HWalign=64, Order=0-1, MinObjects=0, CPUs=4, Nodes=1
+Poking KASLR using RDRAND RDTSC...
+[    0.061048] rcu: Hierarchical RCU implementation.
+[    0.061368] rcu: RCU calculated value of scheduler-enlistment delay is 25 jiffies.
+[    0.061884] NR_IRQS: 4352, nr_irqs: 456, preallocated irqs: 16
+[    0.062432] rcu: srcu_init: Setting srcu_struct sizes based on contention.
+[    0.062906] clocksource: jiffies: mask: 0xffffffff max_cycles: 0xffffffff, max_idle_ns: 7645041785100000 ns
+[    0.063578] ACPI: Core revision 20250807
+[    0.063931] clocksource: hpet: mask: 0xffffffff max_cycles: 0xffffffff, max_idle_ns: 19112604467 ns
+[    0.064635] APIC: Switch to symmetric I/O mode setup
+[    0.065068] x2apic enabled
+[    0.065374] APIC: Switched APIC routing to: physical x2apic
+[    0.065757] kvm-guest: APIC: send_IPI_mask() replaced with 0xffffffff9775f1d0()
+[    0.066250] kvm-guest: APIC: send_IPI_mask_allbutself() replaced with 0xffffffff9775f1e0()
+[    0.066810] kvm-guest: setup PV IPIs
+[    0.067552] ..TIMER: vector=0x30 apic1=0 pin1=2 apic2=-1 pin2=-1
+[    0.067967] clocksource: tsc-early: mask: 0xffffffffffffffff max_cycles: 0x6a464ae9873, max_idle_ns: 881590529744 ns
+[    0.068701] Calibrating delay loop (skipped) preset value.. 7372.80 BogoMIPS (lpj=14745600)
+[    0.069344] Last level iTLB entries: 4KB 0, 2MB 0, 4MB 0
+[    0.069705] Last level dTLB entries: 4KB 0, 2MB 0, 4MB 0, 1GB 0
+[    0.070106] mitigations: Enabled attack vectors: SMT mitigations: off
+[    0.070541] Speculative Store Bypass: Vulnerable
+[    0.070851] Spectre V2 : Vulnerable
+[    0.071087] Spectre V1 : Vulnerable: __user pointer sanitization and usercopy barriers only; no swapgs barriers
+[    0.071776] x86/fpu: Supporting XSAVE feature 0x001: 'x87 floating point registers'
+[    0.072306] x86/fpu: Supporting XSAVE feature 0x002: 'SSE registers'
+[    0.072701] x86/fpu: Supporting XSAVE feature 0x004: 'AVX registers'
+[    0.073142] x86/fpu: xstate_offset[2]:  576, xstate_sizes[2]:  256
+[    0.073580] x86/fpu: Enabled xstate features 0x7, context size is 832 bytes, using 'compacted' format.
+[    0.074409] Freeing SMP alternatives memory: 8K
+[    0.074750] pid_max: default: 32768 minimum: 301
+[    0.075121] smpboot: CPU0: Intel(R) Core(TM) Ultra 9 285K (family: 0x6, model: 0xc6, stepping: 0x2)
+[    0.075799] rcu: Hierarchical SRCU implementation.
+[    0.076118] rcu: 	Max phase no-delay instances is 1000.
+[    0.076505] smp: Bringing up secondary CPUs ...
+[    0.076701] smpboot: x86: Booting SMP configuration:
+[    0.076701] .... node  #0, CPUs:      #1 #2 #3
+[    0.076701] smp: Brought up 1 node, 4 CPUs
+[    0.076701] smpboot: Total of 4 processors activated (29491.20 BogoMIPS)
+[    0.076701] Memory: 6898508K/7217828K available (6522K kernel code, 633K rwdata, 124372K rodata, 664K init, 736K bss, 317608K reserved, 0K cma-reserved)
+[    0.076758] thermal_sys: Registered thermal governor 'step_wise'
+[    0.076809] PCI: ECAM [mem 0xe0000000-0xefffffff] (base 0xe0000000) for domain 0000 [bus 00-ff]
+[    0.077791] PCI: ECAM [mem 0xe0000000-0xefffffff] reserved as E820 entry
+[    0.078235] PCI: Using configuration type 1 for base access
+[    0.078615] ACPI: Added _OSI(Module Device)
+[    0.078891] ACPI: Added _OSI(Processor Device)
+[    0.079185] ACPI: Added _OSI(Processor Aggregator Device)
+[    0.079976] ACPI: 1 ACPI AML tables successfully acquired and loaded
+[    0.080786] ACPI: Interpreter enabled
+[    0.081030] ACPI: PM: (supports S0 S5)
+[    0.081277] ACPI: Using IOAPIC for interrupt routing
+[    0.081630] PCI: Using host bridge windows from ACPI; if necessary, use "pci=nocrs" and report a bug
+[    0.082230] PCI: Using E820 reservations for host bridge windows
+[    0.082674] ACPI: Enabled 2 GPEs in block 00 to 3F
+[    0.083699] ACPI: PCI Root Bridge [PCI0] (domain 0000 [bus 00-ff])
+[    0.084131] acpi PNP0A08:00: _OSC: OS supports [ExtendedConfig ASPM ClockPM Segments MSI HPX-Type3]
+[    0.084703] acpi PNP0A08:00: PCIe port services disabled; not requesting _OSC control
+[    0.085282] PCI host bridge to bus 0000:00
+[    0.085580] pci_bus 0000:00: root bus resource [io  0x0000-0x0cf7 window]
+[    0.086056] pci_bus 0000:00: root bus resource [io  0x0d00-0xffff window]
+[    0.086535] pci_bus 0000:00: root bus resource [mem 0x000a0000-0x000bffff window]
+[    0.087057] pci_bus 0000:00: root bus resource [mem 0x80000000-0xdfffffff window]
+[    0.087583] pci_bus 0000:00: root bus resource [mem 0xf0000000-0xfebfffff window]
+[    0.088105] pci_bus 0000:00: root bus resource [mem 0x380000000000-0x381fffffffff window]
+[    0.088684] pci_bus 0000:00: root bus resource [bus 00-ff]
+[    0.088734] pci 0000:00:00.0: [8086:29c0] type 00 class 0x060000 conventional PCI endpoint
+[    0.089684] pci 0000:00:01.0: [10de:2b85] type 00 class 0x030000 conventional PCI endpoint
+[    0.092168] pci 0000:00:01.0: BAR 0 [mem 0x80000000-0x83ffffff]
+[    0.092604] pci 0000:00:01.0: BAR 1 [mem 0x380000000000-0x3807ffffffff 64bit pref]
+[    0.092714] pci 0000:00:01.0: BAR 3 [mem 0x380800000000-0x380801ffffff 64bit pref]
+[    0.093249] pci 0000:00:01.0: BAR 5 [io  0x6000-0x607f]
+[    0.093625] pci 0000:00:01.0: ROM [mem 0xfff80000-0xffffffff pref]
+[    0.094106] pci 0000:00:01.0: Enabling HDA controller
+[    0.094499] pci 0000:00:01.0: Video device with shadowed ROM at [mem 0x000c0000-0x000dffff]
+[    0.095453] pci 0000:00:02.0: [10de:22e8] type 00 class 0x040300 PCIe Root Complex Integrated Endpoint
+[    0.096718] pci 0000:00:02.0: BAR 0 [mem 0x84080000-0x84083fff]
+[    0.097662] pci 0000:00:03.0: [8086:7ec0] type 00 class 0x0c0330 conventional PCI endpoint
+[    0.098837] pci 0000:00:03.0: BAR 0 [mem 0x380802040000-0x38080204ffff 64bit]
+[    0.099777] pci 0000:00:04.0: [8086:7ec2] type 00 class 0x0c0340 conventional PCI endpoint
+[    0.101221] pci 0000:00:04.0: BAR 0 [mem 0x380802000000-0x38080203ffff 64bit]
+[    0.101733] pci 0000:00:04.0: BAR 2 [mem 0x380802050000-0x380802050fff 64bit]
+[    0.102432] pci 0000:00:04.0: supports D1 D2
+[    0.102960] pci 0000:00:1f.0: [8086:2918] type 00 class 0x060100 conventional PCI endpoint
+[    0.103779] pci 0000:00:1f.0: quirk: [io  0x0600-0x067f] claimed by ICH6 ACPI/GPIO/TCO
+[    0.104475] pci 0000:00:1f.2: [8086:2922] type 00 class 0x010601 conventional PCI endpoint
+[    0.105158] pci 0000:00:1f.2: BAR 4 [io  0x60c0-0x60df]
+[    0.105527] pci 0000:00:1f.2: BAR 5 [mem 0x84084000-0x84084fff]
+[    0.106148] pci 0000:00:1f.3: [8086:2930] type 00 class 0x0c0500 conventional PCI endpoint
+[    0.107086] pci 0000:00:1f.3: BAR 4 [io  0x6080-0x60bf]
+[    0.108513] ACPI: PCI: Interrupt link LNKA configured for IRQ 10
+[    0.108744] ACPI: PCI: Interrupt link LNKB configured for IRQ 10
+[    0.109199] ACPI: PCI: Interrupt link LNKC configured for IRQ 11
+[    0.109656] ACPI: PCI: Interrupt link LNKD configured for IRQ 11
+[    0.110225] ACPI: PCI: Interrupt link LNKE configured for IRQ 10
+[    0.110861] ACPI: PCI: Interrupt link LNKF configured for IRQ 10
+[    0.111565] ACPI: PCI: Interrupt link LNKG configured for IRQ 11
+[    0.112027] ACPI: PCI: Interrupt link LNKH configured for IRQ 11
+[    0.112525] ACPI: PCI: Interrupt link GSIA configured for IRQ 16
+[    0.112707] ACPI: PCI: Interrupt link GSIB configured for IRQ 17
+[    0.113129] ACPI: PCI: Interrupt link GSIC configured for IRQ 18
+[    0.113553] ACPI: PCI: Interrupt link GSID configured for IRQ 19
+[    0.113976] ACPI: PCI: Interrupt link GSIE configured for IRQ 20
+[    0.114400] ACPI: PCI: Interrupt link GSIF configured for IRQ 21
+[    0.114822] ACPI: PCI: Interrupt link GSIG configured for IRQ 22
+[    0.115243] ACPI: PCI: Interrupt link GSIH configured for IRQ 23
+[    0.116024] PCI: Using ACPI for IRQ routing
+[    0.156039] clocksource: Switched to clocksource kvm-clock
+[    0.156039] ACPI: Failed to create genetlink family for ACPI event
+[    0.156039] pnp: PnP ACPI init
+[    0.156039] system 00:03: [mem 0xe0000000-0xefffffff window] has been reserved
+[    0.156421] pnp: PnP ACPI: found 4 devices
+[    0.161599] clocksource: acpi_pm: mask: 0xffffff max_cycles: 0xffffff, max_idle_ns: 2085701024 ns
+[    0.162929] pci_bus 0000:00: resource 4 [io  0x0000-0x0cf7 window]
+[    0.163858] pci_bus 0000:00: resource 5 [io  0x0d00-0xffff window]
+[    0.164800] pci_bus 0000:00: resource 6 [mem 0x000a0000-0x000bffff window]
+[    0.165823] pci_bus 0000:00: resource 7 [mem 0x80000000-0xdfffffff window]
+[    0.166858] pci_bus 0000:00: resource 8 [mem 0xf0000000-0xfebfffff window]
+[    0.167898] pci_bus 0000:00: resource 9 [mem 0x380000000000-0x381fffffffff window]
+[    0.169168] pci 0000:00:02.0: extending delay after power-on from D3hot to 20 msec
+[    0.170433] PCI: CLS 64 bytes, default 64
+[    0.171039] PCI-DMA: Using software bounce buffering for IO (SWIOTLB)
+[    0.172014] software IO TLB: mapped [mem 0x000000007a8f9000-0x000000007e8f9000] (64MB)
+[    0.173246] clocksource: tsc: mask: 0xffffffffffffffff max_cycles: 0x6a464ae9873, max_idle_ns: 881590529744 ns
+[    0.175239] NVRM: _sysCreateOs: RM Access Sys Cap creation failed: 0x56
+[    0.429078] ACPI: \_SB_.GSIF: Enabled at IRQ 21
+[    3.048848] MODELOS_NVIDIA: RM/PCI ready, no character devices
+[    3.049762] L1_RM_CONTEXT cpl=0 mm=none
+[    3.050356] L1_RM_CALL root status=0x00000000
+[    3.051036] L1_RM_CALL gpu-id status=0x00000000
+[    3.052139] L1_RM_CALL device status=0x00000000
+[    3.053058] L1_RM_CALL subdevice status=0x00000000
+[    3.053781] L1_RM_CALL classes status=0x00000000
+[    3.054474] L1_RM_PROBE_PASS gpu=0x00000001 classes=122 no_userspace=1
+[    3.059268] L1_TRACE_OP index=0 resource=va status=0x0 value=0xcaf00002 gpu=0x0 bytes=0
+[    3.060744] L1_TRACE_OP index=1 resource=virt status=0x0 value=0xcaf00003 gpu=0x0 bytes=0
+[    3.067380] L1_TRACE_OP index=2 resource=group status=0x0 value=0xcaf00004 gpu=0x0 bytes=0
+[    3.068968] L1_TRACE_OP index=3 resource=ctx status=0x0 value=0xcaf00007 gpu=0x0 bytes=0
+[    3.070217] L1_REPLAY_CALL memory-alloc status=0x00000000
+[    3.071755] L1_REPLAY_CALL memory-gpu-map status=0x00000000
+[    3.072808] L1_REPLAY_CALL memory-cpu-map status=0x00000000
+[    3.073652] L1_REPLAY_MEMORY class=0x40 bytes=2097152 gpu=0x2000000 cpu=ffffab12c2000000
+[    3.431221] L1_TRACE_OP index=4 resource=local status=0x0 value=0xcaf00008 gpu=0x2000000 bytes=2097152
+[    3.432127] L1_REPLAY_CALL memory-alloc status=0x00000000
+[    3.433626] L1_REPLAY_CALL memory-gpu-map status=0x00000000
+[    3.434030] L1_REPLAY_CALL memory-cpu-map status=0x00000000
+[    3.434422] L1_REPLAY_MEMORY class=0x3e bytes=1048576 gpu=0x1000000 cpu=ffffab12c1ea4000
+[    3.435061] L1_TRACE_OP index=5 resource=host status=0x0 value=0xcaf00009 gpu=0x1000000 bytes=1048576
+[    3.435722] L1_REPLAY_CALL memory-alloc status=0x00000000
+[    3.436119] L1_REPLAY_CALL memory-gpu-map status=0x00000000
+[    3.436550] L1_REPLAY_CALL memory-cpu-map status=0x00000000
+[    3.436958] L1_REPLAY_MEMORY class=0x3e bytes=4096 gpu=0x1100000 cpu=ffff9a3f88d1c000
+[    3.437505] L1_TRACE_OP index=6 resource=error status=0x0 value=0xcaf0000a gpu=0x1100000 bytes=4096
+[    3.438152] L1_TRACE_OP index=7 resource=usermode status=0x0 value=0xcaf0000b gpu=0x0 bytes=0
+[    3.439531] L1_TRACE_OP index=8 resource=doorbell status=0x0 value=0x0 gpu=0x0 bytes=0
+[    3.441522] L1_TRACE_OP index=9 resource=channel status=0x0 value=0xcaf0000c gpu=0x0 bytes=0
+[    3.447250] L1_TRACE_OP index=10 resource=compute status=0x0 value=0xcaf0000d gpu=0x0 bytes=0
+[    3.448176] L1_TRACE_OP index=11 resource=group status=0x0 value=0xcaf00004 gpu=0x0 bytes=0
+[    3.448780] L1_TRACE_OP index=12 resource=token status=0x0 value=0x40000002 gpu=0x0 bytes=0
+[    3.449387] L1_REPLAY_CALL memory-alloc status=0x00000000
+[    3.452770] L1_REPLAY_CALL memory-gpu-map status=0x00000000
+[    3.457540] L1_REPLAY_CALL memory-cpu-map status=0x00000000
+[    3.457938] L1_REPLAY_MEMORY class=0x40 bytes=1192239104 gpu=0x10000000 cpu=ffffab1300000000
+[    3.458528] L1_TRACE_OP index=13 resource=weights status=0x0 value=0xcaf0000e gpu=0x10000000 bytes=1192239104
+[    3.459230] L1_REPLAY_CALL memory-alloc status=0x00000000
+[    3.460391] L1_REPLAY_CALL memory-gpu-map status=0x00000000
+[    3.461001] L1_REPLAY_CALL memory-cpu-map status=0x00000000
+[    3.461389] L1_REPLAY_MEMORY class=0x40 bytes=67108864 gpu=0x60000000 cpu=ffffab12e4000000
+[    3.461965] L1_TRACE_OP index=14 resource=state status=0x0 value=0xcaf0000f gpu=0x60000000 bytes=67108864
+[    3.462630] L1_TRACE_PASS format=modelos-l1-rm version=1 operations=15 symbols=22 gpu_bias=0x0 weights_phys=0x100000000
+[    3.463382] L1_REPLAY_CALL resource-trace status=0x00000000
+[    3.463768] L1_REPLAY_RESOURCES_PASS token=0x40000002 no_submission=1
+[    3.467856] L1_GRAPH_NODE index=0 entry=qwen_parallel next=-1 code=0x2100000 qmd=0x1010000 regs=64
+[    3.472057] L1_GRAPH_NODE index=1 entry=qwen_parallel_resident next=-1 code=0x2115200 qmd=0x1010200 regs=66
+[    3.472749] L1_GRAPH_UPLOAD nodes=2 code_bytes=171776 command_memory=system typed_edges=1
+[   53.986054] L1_GRAPH_QWEN_WEIGHTS bytes=1192235008 gpu=0x10000000
+[   65.375125] L1_PARALLEL_TOKEN mode=graph case=0 index=0 position=25 got=59039 expected=59039 cpu_ns=17267489 submit_ns=171 gpu_ns=17258112
+[   65.376088] L1_PARALLEL_TOKEN mode=graph case=0 index=1 position=26 got=7586 expected=7586 cpu_ns=17716938 submit_ns=184 gpu_ns=17707680
+[   65.377009] L1_PARALLEL_TOKEN mode=graph case=0 index=2 position=27 got=979 expected=979 cpu_ns=18163323 submit_ns=184 gpu_ns=18154112
+[   65.377909] L1_PARALLEL_TOKEN mode=graph case=0 index=3 position=28 got=3015 expected=3015 cpu_ns=18610834 submit_ns=193 gpu_ns=18601440
+[   65.378838] L1_PARALLEL_TOKEN mode=graph case=0 index=4 position=29 got=37652 expected=37652 cpu_ns=19043178 submit_ns=179 gpu_ns=19034016
+[   65.379762] L1_PARALLEL_TOKEN mode=graph case=0 index=5 position=30 got=304 expected=304 cpu_ns=19497581 submit_ns=242 gpu_ns=19488224
+[   65.380665] L1_PARALLEL_TOKEN mode=graph case=0 index=6 position=31 got=279 expected=279 cpu_ns=19943453 submit_ns=179 gpu_ns=19934304
+[   65.381578] L1_PARALLEL_TOKEN mode=graph case=0 index=7 position=32 got=16566 expected=16566 cpu_ns=20391037 submit_ns=246 gpu_ns=20381696
+[   65.382502] L1_PARALLEL_TOKEN mode=graph case=0 index=8 position=33 got=9756 expected=9756 cpu_ns=20833254 submit_ns=187 gpu_ns=20824096
+[   65.383373] L1_PARALLEL_TOKEN mode=graph case=0 index=9 position=34 got=4280 expected=4280 cpu_ns=21280435 submit_ns=180 gpu_ns=21271040
+[   65.384233] L1_PARALLEL_TOKEN mode=graph case=0 index=10 position=35 got=1119 expected=1119 cpu_ns=21740339 submit_ns=228 gpu_ns=21731168
+[   65.385101] L1_PARALLEL_TOKEN mode=graph case=0 index=11 position=36 got=14473 expected=14473 cpu_ns=22180781 submit_ns=170 gpu_ns=22171744
+[   65.385975] L1_PARALLEL_TOKEN mode=graph case=0 index=12 position=37 got=6973 expected=6973 cpu_ns=22620662 submit_ns=316 gpu_ns=22611328
+[   65.386852] L1_PARALLEL_TOKEN mode=graph case=0 index=13 position=38 got=89492 expected=89492 cpu_ns=23072561 submit_ns=172 gpu_ns=23063520
+[   65.387725] L1_PARALLEL_TOKEN mode=graph case=0 index=14 position=39 got=13 expected=13 cpu_ns=23515021 submit_ns=168 gpu_ns=23505472
+[   65.388560] L1_PARALLEL_TOKEN mode=graph case=0 index=15 position=40 got=1096 expected=1096 cpu_ns=23962177 submit_ns=234 gpu_ns=23952896
+[   65.389423] L1_PARALLEL_TOKEN mode=graph case=0 index=16 position=41 got=1882 expected=1882 cpu_ns=24407176 submit_ns=168 gpu_ns=24397856
+[   65.390280] L1_PARALLEL_TOKEN mode=graph case=0 index=17 position=42 got=13666 expected=13666 cpu_ns=24862472 submit_ns=220 gpu_ns=24853280
+[   65.391163] L1_PARALLEL_TOKEN mode=graph case=0 index=18 position=43 got=979 expected=979 cpu_ns=25306649 submit_ns=171 gpu_ns=25297632
+[   65.392008] L1_PARALLEL_TOKEN mode=graph case=0 index=19 position=44 got=8205 expected=8205 cpu_ns=25758189 submit_ns=169 gpu_ns=25749152
+[   65.392870] L1_PARALLEL_TOKEN mode=graph case=0 index=20 position=45 got=11 expected=11 cpu_ns=26197853 submit_ns=221 gpu_ns=26188800
+[   65.393702] L1_PARALLEL_TOKEN mode=graph case=0 index=21 position=46 got=20507 expected=20507 cpu_ns=26643254 submit_ns=221 gpu_ns=26634272
+[   65.394580] L1_PARALLEL_TOKEN mode=graph case=0 index=22 position=47 got=3720 expected=3720 cpu_ns=27093403 submit_ns=180 gpu_ns=27084448
+[   65.395444] L1_PARALLEL_TOKEN mode=graph case=0 index=23 position=48 got=37168 expected=37168 cpu_ns=27547263 submit_ns=326 gpu_ns=27537888
+[   65.396314] L1_PARALLEL_TOKEN mode=graph case=0 index=24 position=49 got=323 expected=323 cpu_ns=27978130 submit_ns=216 gpu_ns=27968896
+[   65.397167] L1_PARALLEL_TOKEN mode=graph case=0 index=25 position=50 got=1062 expected=1062 cpu_ns=28435118 submit_ns=198 gpu_ns=28426048
+[   65.398050] L1_PARALLEL_TOKEN mode=graph case=0 index=26 position=51 got=3069 expected=3069 cpu_ns=28882288 submit_ns=169 gpu_ns=28873152
+[   65.398995] L1_PARALLEL_TOKEN mode=graph case=0 index=27 position=52 got=11 expected=11 cpu_ns=29336533 submit_ns=479 gpu_ns=29327264
+[   65.399861] L1_PARALLEL_TOKEN mode=graph case=0 index=28 position=53 got=14381 expected=14381 cpu_ns=29784220 submit_ns=296 gpu_ns=29775008
+[   65.400741] L1_PARALLEL_TOKEN mode=graph case=0 index=29 position=54 got=279 expected=279 cpu_ns=30212755 submit_ns=487 gpu_ns=30203456
+[   65.401592] L1_PARALLEL_TOKEN mode=graph case=0 index=30 position=55 got=3015 expected=3015 cpu_ns=30665020 submit_ns=173 gpu_ns=30656160
+[   65.402477] L1_PARALLEL_TOKEN mode=graph case=0 index=31 position=56 got=37652 expected=37652 cpu_ns=31114106 submit_ns=169 gpu_ns=31105216
+[   65.403387] L1_PARALLEL_TOKEN mode=graph case=0 index=32 position=57 got=311 expected=311 cpu_ns=31554060 submit_ns=170 gpu_ns=31545088
+[   65.404239] L1_PARALLEL_TOKEN mode=graph case=0 index=33 position=58 got=9756 expected=9756 cpu_ns=32008770 submit_ns=225 gpu_ns=31999776
+[   65.405110] L1_PARALLEL_TOKEN mode=graph case=0 index=34 position=59 got=1117 expected=1117 cpu_ns=32451720 submit_ns=332 gpu_ns=32442592
+[   65.405972] L1_PARALLEL_TOKEN mode=graph case=0 index=35 position=60 got=1119 expected=1119 cpu_ns=32893410 submit_ns=283 gpu_ns=32884448
+[   65.406848] L1_PARALLEL_TOKEN mode=graph case=0 index=36 position=61 got=6973 expected=6973 cpu_ns=33336337 submit_ns=308 gpu_ns=33327296
+[   65.407714] L1_PARALLEL_TOKEN mode=graph case=0 index=37 position=62 got=89492 expected=89492 cpu_ns=33780616 submit_ns=208 gpu_ns=33771744
+[   65.408586] L1_PARALLEL_TOKEN mode=graph case=0 index=38 position=63 got=13 expected=13 cpu_ns=34233226 submit_ns=175 gpu_ns=34224320
+[   65.409424] L1_PARALLEL_TOKEN mode=graph case=0 index=39 position=64 got=576 expected=576 cpu_ns=34683727 submit_ns=428 gpu_ns=34674752
+[   65.410268] L1_PARALLEL_TOKEN mode=graph case=0 index=40 position=65 got=9756 expected=9756 cpu_ns=35136065 submit_ns=224 gpu_ns=35127296
+[   65.411139] L1_PARALLEL_TOKEN mode=graph case=0 index=41 position=66 got=41625 expected=41625 cpu_ns=35588261 submit_ns=167 gpu_ns=35579584
+[   65.412011] L1_PARALLEL_TOKEN mode=graph case=0 index=42 position=67 got=8573 expected=8573 cpu_ns=36027744 submit_ns=341 gpu_ns=36018816
+[   65.412871] L1_PARALLEL_TOKEN mode=graph case=0 index=43 position=68 got=518 expected=518 cpu_ns=36472131 submit_ns=205 gpu_ns=36463264
+[   65.413715] L1_PARALLEL_TOKEN mode=graph case=0 index=44 position=69 got=264 expected=264 cpu_ns=36902956 submit_ns=288 gpu_ns=36894208
+[   65.414579] L1_PARALLEL_TOKEN mode=graph case=0 index=45 position=70 got=9315 expected=9315 cpu_ns=37362306 submit_ns=170 gpu_ns=37354432
+[   65.415443] L1_PARALLEL_TOKEN mode=graph case=0 index=46 position=71 got=3685 expected=3685 cpu_ns=37811975 submit_ns=169 gpu_ns=37803360
+[   65.416300] L1_PARALLEL_TOKEN mode=graph case=0 index=47 position=72 got=279 expected=279 cpu_ns=38265678 submit_ns=225 gpu_ns=38257024
+[   65.417154] L1_PARALLEL_TOKEN mode=graph case=0 index=48 position=73 got=66432 expected=66432 cpu_ns=38713608 submit_ns=169 gpu_ns=38704928
+[   65.418027] L1_PARALLEL_TOKEN mode=graph case=0 index=49 position=74 got=1459 expected=1459 cpu_ns=39149359 submit_ns=190 gpu_ns=39140736
+[   65.418903] L1_PARALLEL_TOKEN mode=graph case=0 index=50 position=75 got=11 expected=11 cpu_ns=39595664 submit_ns=175 gpu_ns=39586912
+[   65.419737] L1_PARALLEL_TOKEN mode=graph case=0 index=51 position=76 got=892 expected=892 cpu_ns=40041843 submit_ns=431 gpu_ns=40032992
+[   65.420583] L1_PARALLEL_TOKEN mode=graph case=0 index=52 position=77 got=374 expected=374 cpu_ns=40496284 submit_ns=177 gpu_ns=40487488
+[   65.421430] L1_PARALLEL_TOKEN mode=graph case=0 index=53 position=78 got=279 expected=279 cpu_ns=40941494 submit_ns=166 gpu_ns=40932832
+[   65.422273] L1_PARALLEL_TOKEN mode=graph case=0 index=54 position=79 got=9315 expected=9315 cpu_ns=41388155 submit_ns=268 gpu_ns=41379520
+[   65.423142] L1_PARALLEL_TOKEN mode=graph case=0 index=55 position=80 got=518 expected=518 cpu_ns=41831300 submit_ns=247 gpu_ns=41822720
+[   65.423988] L1_PARALLEL_TOKEN mode=graph case=0 index=56 position=81 got=892 expected=892 cpu_ns=42273238 submit_ns=165 gpu_ns=42264640
+[   65.424840] L1_PARALLEL_TOKEN mode=graph case=0 index=57 position=82 got=279 expected=279 cpu_ns=42726273 submit_ns=251 gpu_ns=42717504
+[   65.425687] L1_PARALLEL_TOKEN mode=graph case=0 index=58 position=83 got=3720 expected=3720 cpu_ns=43179104 submit_ns=217 gpu_ns=43170496
+[   65.426547] L1_PARALLEL_TOKEN mode=graph case=0 index=59 position=84 got=9044 expected=9044 cpu_ns=43614368 submit_ns=174 gpu_ns=43605952
+[   65.427427] L1_PARALLEL_TOKEN mode=graph case=0 index=60 position=85 got=49485 expected=49485 cpu_ns=44055440 submit_ns=170 gpu_ns=44047040
+[   65.428302] L1_PARALLEL_TOKEN mode=graph case=0 index=61 position=86 got=448 expected=448 cpu_ns=44505546 submit_ns=176 gpu_ns=44497152
+[   65.429162] L1_PARALLEL_TOKEN mode=graph case=0 index=62 position=87 got=3015 expected=3015 cpu_ns=44951964 submit_ns=373 gpu_ns=44943264
+[   65.430027] L1_PARALLEL_TOKEN mode=graph case=0 index=63 position=88 got=37652 expected=37652 cpu_ns=45393320 submit_ns=235 gpu_ns=45384832
+[   65.430914] L1_PARALLEL_TOKEN mode=graph case=1 index=0 position=22 got=334 expected=334 cpu_ns=15943025 submit_ns=168 gpu_ns=15933568
+[   65.431760] L1_PARALLEL_TOKEN mode=graph case=1 index=1 position=23 got=40248 expected=40248 cpu_ns=16377150 submit_ns=174 gpu_ns=16367872
+[   65.432630] L1_PARALLEL_TOKEN mode=graph case=1 index=2 position=24 got=12712 expected=12712 cpu_ns=16822584 submit_ns=172 gpu_ns=16813024
+[   65.433497] L1_PARALLEL_TOKEN mode=graph case=1 index=3 position=25 got=311 expected=311 cpu_ns=17261737 submit_ns=170 gpu_ns=17252576
+[   65.434338] L1_PARALLEL_TOKEN mode=graph case=1 index=4 position=26 got=279 expected=279 cpu_ns=17707461 submit_ns=224 gpu_ns=17697920
+[   65.435190] L1_PARALLEL_TOKEN mode=graph case=1 index=5 position=27 got=34242 expected=34242 cpu_ns=18164535 submit_ns=169 gpu_ns=18155232
+[   65.436054] L1_PARALLEL_TOKEN mode=graph case=1 index=6 position=28 got=15072 expected=15072 cpu_ns=18609052 submit_ns=173 gpu_ns=18599840
+[   65.436921] L1_PARALLEL_TOKEN mode=graph case=1 index=7 position=29 got=315 expected=315 cpu_ns=19050617 submit_ns=165 gpu_ns=19041216
+[   65.437758] L1_PARALLEL_TOKEN mode=graph case=1 index=8 position=30 got=362 expected=362 cpu_ns=19495611 submit_ns=161 gpu_ns=19486496
+[   65.438607] L1_PARALLEL_TOKEN mode=graph case=1 index=9 position=31 got=301 expected=301 cpu_ns=19951355 submit_ns=161 gpu_ns=19941888
+[   65.439445] L1_PARALLEL_TOKEN mode=graph case=1 index=10 position=32 got=10782 expected=10782 cpu_ns=20379050 submit_ns=168 gpu_ns=20369760
+[   65.440312] L1_PARALLEL_TOKEN mode=graph case=1 index=11 position=33 got=25 expected=25 cpu_ns=20837054 submit_ns=172 gpu_ns=20827616
+[   65.441148] L1_PARALLEL_TOKEN mode=graph case=1 index=12 position=34 got=362 expected=362 cpu_ns=21276312 submit_ns=169 gpu_ns=21267072
+[   65.441995] L1_PARALLEL_TOKEN mode=graph case=1 index=13 position=35 got=41106 expected=41106 cpu_ns=21731128 submit_ns=176 gpu_ns=21721920
+[   65.442901] L1_PARALLEL_TOKEN mode=graph case=1 index=14 position=36 got=315 expected=315 cpu_ns=22181246 submit_ns=236 gpu_ns=22171968
+[   65.443757] L1_PARALLEL_TOKEN mode=graph case=1 index=15 position=37 got=26867 expected=26867 cpu_ns=22615671 submit_ns=238 gpu_ns=22606496
+[   65.444635] L1_PARALLEL_TOKEN mode=graph case=1 index=16 position=38 got=388 expected=388 cpu_ns=23069210 submit_ns=225 gpu_ns=23059776
+[   65.445497] L1_PARALLEL_TOKEN mode=graph case=1 index=17 position=39 got=11 expected=11 cpu_ns=23521769 submit_ns=247 gpu_ns=23512576
+[   65.446403] L1_PARALLEL_TOKEN mode=graph case=1 index=18 position=40 got=52079 expected=52079 cpu_ns=23963458 submit_ns=329 gpu_ns=23953984
+[   65.447328] L1_PARALLEL_TOKEN mode=graph case=1 index=19 position=41 got=11 expected=11 cpu_ns=24405926 submit_ns=199 gpu_ns=24396800
+[   65.448190] L1_PARALLEL_TOKEN mode=graph case=1 index=20 position=42 got=323 expected=323 cpu_ns=24853155 submit_ns=168 gpu_ns=24844000
+[   65.449057] L1_PARALLEL_TOKEN mode=graph case=1 index=21 position=43 got=66772 expected=66772 cpu_ns=25309018 submit_ns=168 gpu_ns=25299936
+[   65.449936] L1_PARALLEL_TOKEN mode=graph case=1 index=22 position=44 got=18901 expected=18901 cpu_ns=25758277 submit_ns=235 gpu_ns=25749248
+[   65.450836] L1_PARALLEL_TOKEN mode=graph case=1 index=23 position=45 got=56177 expected=56177 cpu_ns=26204755 submit_ns=170 gpu_ns=26195808
+[   65.451721] L1_PARALLEL_TOKEN mode=graph case=1 index=24 position=46 got=44364 expected=44364 cpu_ns=26642474 submit_ns=209 gpu_ns=26633312
+[   65.452624] L1_PARALLEL_TOKEN mode=graph case=1 index=25 position=47 got=14374 expected=14374 cpu_ns=27085071 submit_ns=167 gpu_ns=27076160
+[   65.453526] L1_PARALLEL_TOKEN mode=graph case=1 index=26 position=48 got=3070 expected=3070 cpu_ns=27545994 submit_ns=166 gpu_ns=27537120
+[   65.454403] L1_PARALLEL_TOKEN mode=graph case=1 index=27 position=49 got=37155 expected=37155 cpu_ns=27990915 submit_ns=169 gpu_ns=27981888
+[   65.455303] L1_PARALLEL_TOKEN mode=graph case=1 index=28 position=50 got=25 expected=25 cpu_ns=28438940 submit_ns=213 gpu_ns=28430016
+[   65.456145] L1_PARALLEL_TOKEN mode=graph case=1 index=29 position=51 got=576 expected=576 cpu_ns=28881170 submit_ns=240 gpu_ns=28872192
+[   65.457001] L1_PARALLEL_TOKEN mode=graph case=1 index=30 position=52 got=34242 expected=34242 cpu_ns=29333732 submit_ns=260 gpu_ns=29324704
+[   65.457883] L1_PARALLEL_TOKEN mode=graph case=1 index=31 position=53 got=15072 expected=15072 cpu_ns=29766901 submit_ns=275 gpu_ns=29757888
+[   65.458783] L1_PARALLEL_TOKEN mode=graph case=1 index=32 position=54 got=315 expected=315 cpu_ns=30217789 submit_ns=169 gpu_ns=30208768
+[   65.459635] L1_PARALLEL_TOKEN mode=graph case=1 index=33 position=55 got=362 expected=362 cpu_ns=30666297 submit_ns=165 gpu_ns=30657440
+[   65.460489] L1_PARALLEL_TOKEN mode=graph case=1 index=34 position=56 got=301 expected=301 cpu_ns=31103937 submit_ns=167 gpu_ns=31095136
+[   65.461347] L1_PARALLEL_TOKEN mode=graph case=1 index=35 position=57 got=10782 expected=10782 cpu_ns=31554332 submit_ns=170 gpu_ns=31545280
+[   65.462221] L1_PARALLEL_TOKEN mode=graph case=1 index=36 position=58 got=56177 expected=56177 cpu_ns=32010380 submit_ns=259 gpu_ns=32001408
+[   65.463108] L1_PARALLEL_TOKEN mode=graph case=1 index=37 position=59 got=45 expected=45 cpu_ns=32449702 submit_ns=174 gpu_ns=32440928
+[   65.463947] L1_PARALLEL_TOKEN mode=graph case=1 index=38 position=60 got=477 expected=477 cpu_ns=32902874 submit_ns=183 gpu_ns=32894048
+[   65.464800] L1_PARALLEL_TOKEN mode=graph case=1 index=39 position=61 got=832 expected=832 cpu_ns=33336656 submit_ns=167 gpu_ns=33327680
+[   65.465649] L1_PARALLEL_TOKEN mode=graph case=1 index=40 position=62 got=304 expected=304 cpu_ns=33780538 submit_ns=172 gpu_ns=33771648
+[   65.466500] L1_PARALLEL_TOKEN mode=graph case=1 index=41 position=63 got=279 expected=279 cpu_ns=34223896 submit_ns=170 gpu_ns=34214912
+[   65.467363] L1_PARALLEL_TOKEN mode=graph case=1 index=42 position=64 got=4746 expected=4746 cpu_ns=34682228 submit_ns=169 gpu_ns=34673312
+[   65.468223] L1_PARALLEL_TOKEN mode=graph case=1 index=43 position=65 got=315 expected=315 cpu_ns=35130087 submit_ns=496 gpu_ns=35121152
+[   65.469075] L1_PARALLEL_TOKEN mode=graph case=1 index=44 position=66 got=279 expected=279 cpu_ns=35579528 submit_ns=197 gpu_ns=35570720
+[   65.469924] L1_PARALLEL_TOKEN mode=graph case=1 index=45 position=67 got=8600 expected=8600 cpu_ns=36029571 submit_ns=213 gpu_ns=36020672
+[   65.470802] L1_PARALLEL_TOKEN mode=graph case=1 index=46 position=68 got=7514 expected=7514 cpu_ns=36479647 submit_ns=173 gpu_ns=36471008
+[   65.471665] L1_PARALLEL_TOKEN mode=graph case=1 index=47 position=69 got=581 expected=581 cpu_ns=36905915 submit_ns=171 gpu_ns=36897280
+[   65.472517] L1_PARALLEL_TOKEN mode=graph case=1 index=48 position=70 got=9789 expected=9789 cpu_ns=37365418 submit_ns=172 gpu_ns=37356736
+[   65.473385] L1_PARALLEL_TOKEN mode=graph case=1 index=49 position=71 got=38935 expected=38935 cpu_ns=37808095 submit_ns=229 gpu_ns=37799232
+[   65.474258] L1_PARALLEL_TOKEN mode=graph case=1 index=50 position=72 got=315 expected=315 cpu_ns=38258995 submit_ns=390 gpu_ns=38250176
+[   65.475172] L1_PARALLEL_TOKEN mode=graph case=1 index=51 position=73 got=279 expected=279 cpu_ns=38703900 submit_ns=176 gpu_ns=38695360
+[   65.476030] L1_PARALLEL_TOKEN mode=graph case=1 index=52 position=74 got=3070 expected=3070 cpu_ns=39149499 submit_ns=167 gpu_ns=39140832
+[   65.476898] L1_PARALLEL_TOKEN mode=graph case=1 index=53 position=75 got=43487 expected=43487 cpu_ns=39603251 submit_ns=169 gpu_ns=39594688
+[   65.477771] L1_PARALLEL_TOKEN mode=graph case=1 index=54 position=76 got=6072 expected=6072 cpu_ns=40040843 submit_ns=174 gpu_ns=40032032
+[   65.478649] L1_PARALLEL_TOKEN mode=graph case=1 index=55 position=77 got=3452 expected=3452 cpu_ns=40500750 submit_ns=174 gpu_ns=40491968
+[   65.479525] L1_PARALLEL_TOKEN mode=graph case=1 index=56 position=78 got=16437 expected=16437 cpu_ns=40932509 submit_ns=166 gpu_ns=40923776
+[   65.480424] L1_PARALLEL_TOKEN mode=graph case=1 index=57 position=79 got=97219 expected=97219 cpu_ns=41394414 submit_ns=232 gpu_ns=41385728
+[   65.481307] L1_PARALLEL_TOKEN mode=graph case=1 index=58 position=80 got=279 expected=279 cpu_ns=41841914 submit_ns=302 gpu_ns=41833152
+[   65.482157] L1_PARALLEL_TOKEN mode=graph case=1 index=59 position=81 got=43582 expected=43582 cpu_ns=42274117 submit_ns=201 gpu_ns=42265312
+[   65.483051] L1_PARALLEL_TOKEN mode=graph case=1 index=60 position=82 got=16301 expected=16301 cpu_ns=42717872 submit_ns=225 gpu_ns=42709184
+[   65.483928] L1_PARALLEL_TOKEN mode=graph case=1 index=61 position=83 got=14126 expected=14126 cpu_ns=43170026 submit_ns=230 gpu_ns=43161376
+[   65.484813] L1_PARALLEL_TOKEN mode=graph case=1 index=62 position=84 got=315 expected=315 cpu_ns=43605200 submit_ns=169 gpu_ns=43596576
+[   65.485665] L1_PARALLEL_TOKEN mode=graph case=1 index=63 position=85 got=3070 expected=3070 cpu_ns=44057415 submit_ns=299 gpu_ns=44048768
+[   65.486528] L1_PARALLEL_TOKEN mode=graph case=2 index=0 position=24 got=95456 expected=95456 cpu_ns=16824062 submit_ns=167 gpu_ns=16814752
+[   65.487408] L1_PARALLEL_TOKEN mode=graph case=2 index=1 position=25 got=0 expected=0 cpu_ns=17259502 submit_ns=198 gpu_ns=17250144
+[   65.488227] L1_PARALLEL_TOKEN mode=graph case=2 index=2 position=26 got=5692 expected=5692 cpu_ns=17710593 submit_ns=171 gpu_ns=17701376
+[   65.489090] L1_PARALLEL_TOKEN mode=graph case=2 index=3 position=27 got=525 expected=525 cpu_ns=18160078 submit_ns=169 gpu_ns=18150784
+[   65.489935] L1_PARALLEL_TOKEN mode=graph case=2 index=4 position=28 got=3070 expected=3070 cpu_ns=18615363 submit_ns=167 gpu_ns=18605792
+[   65.490803] L1_PARALLEL_TOKEN mode=graph case=2 index=5 position=29 got=93965 expected=93965 cpu_ns=19047124 submit_ns=232 gpu_ns=19037824
+[   65.491677] L1_PARALLEL_TOKEN mode=graph case=2 index=6 position=30 got=14976 expected=14976 cpu_ns=19507104 submit_ns=167 gpu_ns=19497632
+[   65.492551] L1_PARALLEL_TOKEN mode=graph case=2 index=7 position=31 got=10414 expected=10414 cpu_ns=19940655 submit_ns=245 gpu_ns=19931232
+[   65.493424] L1_PARALLEL_TOKEN mode=graph case=2 index=8 position=32 got=334 expected=334 cpu_ns=20383614 submit_ns=169 gpu_ns=20374432
+[   65.494270] L1_PARALLEL_TOKEN mode=graph case=2 index=9 position=33 got=369 expected=369 cpu_ns=20837752 submit_ns=172 gpu_ns=20828448
+[   65.495132] L1_PARALLEL_TOKEN mode=graph case=2 index=10 position=34 got=6832 expected=6832 cpu_ns=21286320 submit_ns=281 gpu_ns=21276992
+[   65.496000] L1_PARALLEL_TOKEN mode=graph case=2 index=11 position=35 got=264 expected=264 cpu_ns=21735842 submit_ns=266 gpu_ns=21726560
+[   65.496862] L1_PARALLEL_TOKEN mode=graph case=2 index=12 position=36 got=501 expected=501 cpu_ns=22180156 submit_ns=235 gpu_ns=22171008
+[   65.497718] L1_PARALLEL_TOKEN mode=graph case=2 index=13 position=37 got=4128 expected=4128 cpu_ns=22622047 submit_ns=170 gpu_ns=22612960
+[   65.498599] L1_PARALLEL_TOKEN mode=graph case=2 index=14 position=38 got=11 expected=11 cpu_ns=23065461 submit_ns=171 gpu_ns=23056224
+[   65.499436] L1_PARALLEL_TOKEN mode=graph case=2 index=15 position=39 got=3156 expected=3156 cpu_ns=23520657 submit_ns=168 gpu_ns=23511296
+[   65.500302] L1_PARALLEL_TOKEN mode=graph case=2 index=16 position=40 got=448 expected=448 cpu_ns=23960182 submit_ns=175 gpu_ns=23951200
+[   65.501161] L1_PARALLEL_TOKEN mode=graph case=2 index=17 position=41 got=9814 expected=9814 cpu_ns=24409969 submit_ns=171 gpu_ns=24400928
+[   65.502027] L1_PARALLEL_TOKEN mode=graph case=2 index=18 position=42 got=40841 expected=40841 cpu_ns=24850303 submit_ns=171 gpu_ns=24841248
+[   65.502921] L1_PARALLEL_TOKEN mode=graph case=2 index=19 position=43 got=311 expected=311 cpu_ns=25309821 submit_ns=168 gpu_ns=25300832
+[   65.503779] L1_PARALLEL_TOKEN mode=graph case=2 index=20 position=44 got=1492 expected=1492 cpu_ns=25751553 submit_ns=201 gpu_ns=25742464
+[   65.504652] L1_PARALLEL_TOKEN mode=graph case=2 index=21 position=45 got=498 expected=498 cpu_ns=26203941 submit_ns=248 gpu_ns=26194784
+[   65.505509] L1_PARALLEL_TOKEN mode=graph case=2 index=22 position=46 got=1281 expected=1281 cpu_ns=26646198 submit_ns=231 gpu_ns=26636928
+[   65.506375] L1_PARALLEL_TOKEN mode=graph case=2 index=23 position=47 got=279 expected=279 cpu_ns=27101203 submit_ns=167 gpu_ns=27092000
+[   65.507241] L1_PARALLEL_TOKEN mode=graph case=2 index=24 position=48 got=1429 expected=1429 cpu_ns=27535546 submit_ns=168 gpu_ns=27526336
+[   65.508111] L1_PARALLEL_TOKEN mode=graph case=2 index=25 position=49 got=315 expected=315 cpu_ns=27988703 submit_ns=236 gpu_ns=27979712
+[   65.508968] L1_PARALLEL_TOKEN mode=graph case=2 index=26 position=50 got=697 expected=697 cpu_ns=28429105 submit_ns=169 gpu_ns=28420128
+[   65.509815] L1_PARALLEL_TOKEN mode=graph case=2 index=27 position=51 got=6832 expected=6832 cpu_ns=28873372 submit_ns=225 gpu_ns=28864256
+[   65.510691] L1_PARALLEL_TOKEN mode=graph case=2 index=28 position=52 got=11618 expected=11618 cpu_ns=29329557 submit_ns=248 gpu_ns=29320512
+[   65.511565] L1_PARALLEL_TOKEN mode=graph case=2 index=29 position=53 got=1447 expected=1447 cpu_ns=29777883 submit_ns=172 gpu_ns=29765568
+[   65.512427] L1_PARALLEL_TOKEN mode=graph case=2 index=30 position=54 got=16 expected=16 cpu_ns=30218417 submit_ns=601 gpu_ns=30209056
+[   65.513262] L1_PARALLEL_TOKEN mode=graph case=2 index=31 position=55 got=13 expected=13 cpu_ns=30667771 submit_ns=272 gpu_ns=30658560
+[   65.514093] L1_PARALLEL_TOKEN mode=graph case=2 index=32 position=56 got=3070 expected=3070 cpu_ns=31113043 submit_ns=252 gpu_ns=31104128
+[   65.514972] L1_PARALLEL_TOKEN mode=graph case=2 index=33 position=57 got=3479 expected=3479 cpu_ns=31559345 submit_ns=217 gpu_ns=31550304
+[   65.515830] L1_PARALLEL_TOKEN mode=graph case=2 index=34 position=58 got=448 expected=448 cpu_ns=31998145 submit_ns=267 gpu_ns=31988896
+[   65.516677] L1_PARALLEL_TOKEN mode=graph case=2 index=35 position=59 got=264 expected=264 cpu_ns=32443622 submit_ns=232 gpu_ns=32434496
+[   65.517528] L1_PARALLEL_TOKEN mode=graph case=2 index=36 position=60 got=2797 expected=2797 cpu_ns=32894239 submit_ns=168 gpu_ns=32885472
+[   65.518386] L1_PARALLEL_TOKEN mode=graph case=2 index=37 position=61 got=5795 expected=5795 cpu_ns=33332126 submit_ns=194 gpu_ns=33323072
+[   65.519270] L1_PARALLEL_TOKEN mode=graph case=2 index=38 position=62 got=334 expected=334 cpu_ns=33776041 submit_ns=175 gpu_ns=33767232
+[   65.520118] L1_PARALLEL_TOKEN mode=graph case=2 index=39 position=63 got=1365 expected=1365 cpu_ns=34220403 submit_ns=168 gpu_ns=34211488
+[   65.520984] L1_PARALLEL_TOKEN mode=graph case=2 index=40 position=64 got=2573 expected=2573 cpu_ns=34684822 submit_ns=291 gpu_ns=34675904
+[   65.521844] L1_PARALLEL_TOKEN mode=graph case=2 index=41 position=65 got=3151 expected=3151 cpu_ns=35123845 submit_ns=168 gpu_ns=35115168
+[   65.522715] L1_PARALLEL_TOKEN mode=graph case=2 index=42 position=66 got=11 expected=11 cpu_ns=35578284 submit_ns=176 gpu_ns=35569632
+[   65.523548] L1_PARALLEL_TOKEN mode=graph case=2 index=43 position=67 got=88153 expected=88153 cpu_ns=36024498 submit_ns=173 gpu_ns=36015840
+[   65.524419] L1_PARALLEL_TOKEN mode=graph case=2 index=44 position=68 got=8845 expected=8845 cpu_ns=36462533 submit_ns=165 gpu_ns=36453760
+[   65.525279] L1_PARALLEL_TOKEN mode=graph case=2 index=45 position=69 got=311 expected=311 cpu_ns=36917391 submit_ns=180 gpu_ns=36908416
+[   65.526127] L1_PARALLEL_TOKEN mode=graph case=2 index=46 position=70 got=2506 expected=2506 cpu_ns=37355606 submit_ns=284 gpu_ns=37346880
+[   65.526999] L1_PARALLEL_TOKEN mode=graph case=2 index=47 position=71 got=24798 expected=24798 cpu_ns=37817185 submit_ns=177 gpu_ns=37808416
+[   65.527874] L1_PARALLEL_TOKEN mode=graph case=2 index=48 position=72 got=1550 expected=1550 cpu_ns=38264657 submit_ns=185 gpu_ns=38255936
+[   65.528740] L1_PARALLEL_TOKEN mode=graph case=2 index=49 position=73 got=13 expected=13 cpu_ns=38698671 submit_ns=171 gpu_ns=38690048
+[   65.529576] L1_PARALLEL_TOKEN mode=graph case=2 index=50 position=74 got=2303 expected=2303 cpu_ns=39151900 submit_ns=170 gpu_ns=39143328
+[   65.530437] L1_PARALLEL_TOKEN mode=graph case=2 index=51 position=75 got=256 expected=256 cpu_ns=39597738 submit_ns=175 gpu_ns=39588992
+[   65.531291] L1_PARALLEL_TOKEN mode=graph case=2 index=52 position=76 got=353 expected=353 cpu_ns=40047175 submit_ns=234 gpu_ns=40038432
+[   65.532146] L1_PARALLEL_TOKEN mode=graph case=2 index=53 position=77 got=13314 expected=13314 cpu_ns=40497221 submit_ns=265 gpu_ns=40488448
+[   65.533035] L1_PARALLEL_TOKEN mode=graph case=2 index=54 position=78 got=53386 expected=53386 cpu_ns=40934564 submit_ns=625 gpu_ns=40925504
+[   65.533911] L1_PARALLEL_TOKEN mode=graph case=2 index=55 position=79 got=330 expected=330 cpu_ns=41374840 submit_ns=442 gpu_ns=41366112
+[   65.534781] L1_PARALLEL_TOKEN mode=graph case=2 index=56 position=80 got=40 expected=40 cpu_ns=41838438 submit_ns=269 gpu_ns=41829824
+[   65.535620] L1_PARALLEL_TOKEN mode=graph case=2 index=57 position=81 got=1366 expected=1366 cpu_ns=42281042 submit_ns=362 gpu_ns=42272384
+[   65.536483] L1_PARALLEL_TOKEN mode=graph case=2 index=58 position=82 got=311 expected=311 cpu_ns=42719484 submit_ns=386 gpu_ns=42710592
+[   65.537339] L1_PARALLEL_TOKEN mode=graph case=2 index=59 position=83 got=3960 expected=3960 cpu_ns=43177417 submit_ns=171 gpu_ns=43168960
+[   65.538197] L1_PARALLEL_TOKEN mode=graph case=2 index=60 position=84 got=15154 expected=15154 cpu_ns=43613071 submit_ns=225 gpu_ns=43604544
+[   65.539082] L1_PARALLEL_TOKEN mode=graph case=2 index=61 position=85 got=369 expected=369 cpu_ns=44042783 submit_ns=166 gpu_ns=44034304
+[   65.539930] L1_PARALLEL_TOKEN mode=graph case=2 index=62 position=86 got=264 expected=264 cpu_ns=44496256 submit_ns=172 gpu_ns=44487520
+[   65.540782] L1_PARALLEL_TOKEN mode=graph case=2 index=63 position=87 got=2618 expected=2618 cpu_ns=44947331 submit_ns=226 gpu_ns=44938912
+[   65.541642] L1_PARALLEL_TOKEN mode=graph case=3 index=0 position=25 got=641 expected=641 cpu_ns=17267958 submit_ns=242 gpu_ns=17258464
+[   65.542491] L1_PARALLEL_TOKEN mode=graph case=3 index=1 position=26 got=279 expected=279 cpu_ns=17703367 submit_ns=176 gpu_ns=17694112
+[   65.543345] L1_PARALLEL_TOKEN mode=graph case=3 index=2 position=27 got=1042 expected=1042 cpu_ns=18160279 submit_ns=169 gpu_ns=18150912
+[   65.544209] L1_PARALLEL_TOKEN mode=graph case=3 index=3 position=28 got=220 expected=220 cpu_ns=18609214 submit_ns=232 gpu_ns=18599904
+[   65.545058] L1_PARALLEL_TOKEN mode=graph case=3 index=4 position=29 got=17 expected=17 cpu_ns=19051100 submit_ns=165 gpu_ns=19041824
+[   65.545889] L1_PARALLEL_TOKEN mode=graph case=3 index=5 position=30 got=16 expected=16 cpu_ns=19494725 submit_ns=166 gpu_ns=19485472
+[   65.546731] L1_PARALLEL_TOKEN mode=graph case=3 index=6 position=31 got=19 expected=19 cpu_ns=19945456 submit_ns=241 gpu_ns=19936128
+[   65.547559] L1_PARALLEL_TOKEN mode=graph case=3 index=7 position=32 got=22 expected=22 cpu_ns=20391018 submit_ns=167 gpu_ns=20381792
+[   65.548390] L1_PARALLEL_TOKEN mode=graph case=3 index=8 position=33 got=11 expected=11 cpu_ns=20836992 submit_ns=169 gpu_ns=20827680
+[   65.549222] L1_PARALLEL_TOKEN mode=graph case=3 index=9 position=34 got=21048 expected=21048 cpu_ns=21287381 submit_ns=172 gpu_ns=21278304
+[   65.550088] L1_PARALLEL_TOKEN mode=graph case=3 index=10 position=35 got=1030 expected=1030 cpu_ns=21735963 submit_ns=248 gpu_ns=21726368
+[   65.550955] L1_PARALLEL_TOKEN mode=graph case=3 index=11 position=36 got=3635 expected=3635 cpu_ns=22175312 submit_ns=329 gpu_ns=22166144
+[   65.551813] L1_PARALLEL_TOKEN mode=graph case=3 index=12 position=37 got=264 expected=264 cpu_ns=22622337 submit_ns=246 gpu_ns=22613216
+[   65.552662] L1_PARALLEL_TOKEN mode=graph case=3 index=13 position=38 got=18719 expected=18719 cpu_ns=23058856 submit_ns=254 gpu_ns=23049600
+[   65.553536] L1_PARALLEL_TOKEN mode=graph case=3 index=14 position=39 got=315 expected=315 cpu_ns=23512267 submit_ns=167 gpu_ns=23503072
+[   65.554385] L1_PARALLEL_TOKEN mode=graph case=3 index=15 position=40 got=18770 expected=18770 cpu_ns=23963217 submit_ns=173 gpu_ns=23954240
+[   65.555268] L1_PARALLEL_TOKEN mode=graph case=3 index=16 position=41 got=323 expected=323 cpu_ns=24409964 submit_ns=219 gpu_ns=24400832
+[   65.556119] L1_PARALLEL_TOKEN mode=graph case=3 index=17 position=42 got=26403 expected=26403 cpu_ns=24858687 submit_ns=253 gpu_ns=24849312
+[   65.556999] L1_PARALLEL_TOKEN mode=graph case=3 index=18 position=43 got=13 expected=13 cpu_ns=25316016 submit_ns=238 gpu_ns=25306688
+[   65.557844] L1_PARALLEL_TOKEN mode=graph case=3 index=19 position=44 got=576 expected=576 cpu_ns=25755617 submit_ns=169 gpu_ns=25746464
+[   65.558718] L1_PARALLEL_TOKEN mode=graph case=3 index=20 position=45 got=11580 expected=11580 cpu_ns=26199007 submit_ns=168 gpu_ns=26189728
+[   65.559601] L1_PARALLEL_TOKEN mode=graph case=3 index=21 position=46 got=11 expected=11 cpu_ns=26640383 submit_ns=209 gpu_ns=26630784
+[   65.560453] L1_PARALLEL_TOKEN mode=graph case=3 index=22 position=47 got=3055 expected=3055 cpu_ns=27090597 submit_ns=169 gpu_ns=27081600
+[   65.561323] L1_PARALLEL_TOKEN mode=graph case=3 index=23 position=48 got=93988 expected=93988 cpu_ns=27541470 submit_ns=169 gpu_ns=27532288
+[   65.562201] L1_PARALLEL_TOKEN mode=graph case=3 index=24 position=49 got=323 expected=323 cpu_ns=27993985 submit_ns=171 gpu_ns=27984832
+[   65.563071] L1_PARALLEL_TOKEN mode=graph case=3 index=25 position=50 got=59437 expected=59437 cpu_ns=28433387 submit_ns=172 gpu_ns=28424352
+[   65.563955] L1_PARALLEL_TOKEN mode=graph case=3 index=26 position=51 got=4785 expected=4785 cpu_ns=28879073 submit_ns=169 gpu_ns=28870240
+[   65.564831] L1_PARALLEL_TOKEN mode=graph case=3 index=27 position=52 got=15368 expected=15368 cpu_ns=29328457 submit_ns=169 gpu_ns=29319424
+[   65.565711] L1_PARALLEL_TOKEN mode=graph case=3 index=28 position=53 got=11 expected=11 cpu_ns=29769795 submit_ns=185 gpu_ns=29760640
+[   65.566572] L1_PARALLEL_TOKEN mode=graph case=3 index=29 position=54 got=1030 expected=1030 cpu_ns=30226103 submit_ns=171 gpu_ns=30217152
+[   65.567441] L1_PARALLEL_TOKEN mode=graph case=3 index=30 position=55 got=3635 expected=3635 cpu_ns=30663121 submit_ns=170 gpu_ns=30654176
+[   65.568313] L1_PARALLEL_TOKEN mode=graph case=3 index=31 position=56 got=264 expected=264 cpu_ns=31113120 submit_ns=171 gpu_ns=31104224
+[   65.569177] L1_PARALLEL_TOKEN mode=graph case=3 index=32 position=57 got=52314 expected=52314 cpu_ns=31555875 submit_ns=231 gpu_ns=31547008
+[   65.570058] L1_PARALLEL_TOKEN mode=graph case=3 index=33 position=58 got=28049 expected=28049 cpu_ns=32004068 submit_ns=167 gpu_ns=31995008
+[   65.570948] L1_PARALLEL_TOKEN mode=graph case=3 index=34 position=59 got=44782 expected=44782 cpu_ns=32456817 submit_ns=172 gpu_ns=32448000
+[   65.571832] L1_PARALLEL_TOKEN mode=graph case=3 index=35 position=60 got=13 expected=13 cpu_ns=32896531 submit_ns=172 gpu_ns=32887712
+[   65.572680] L1_PARALLEL_TOKEN mode=graph case=3 index=36 position=61 got=576 expected=576 cpu_ns=33322870 submit_ns=167 gpu_ns=33314048
+[   65.573537] L1_PARALLEL_TOKEN mode=graph case=3 index=37 position=62 got=3283 expected=3283 cpu_ns=33784248 submit_ns=179 gpu_ns=33775360
+[   65.574399] L1_PARALLEL_TOKEN mode=graph case=3 index=38 position=63 got=315 expected=315 cpu_ns=34234398 submit_ns=173 gpu_ns=34225504
+[   65.575255] L1_PARALLEL_TOKEN mode=graph case=3 index=39 position=64 got=4104 expected=4104 cpu_ns=34684177 submit_ns=234 gpu_ns=34675360
+[   65.576117] L1_PARALLEL_TOKEN mode=graph case=3 index=40 position=65 got=67 expected=67 cpu_ns=35132307 submit_ns=167 gpu_ns=35123648
+[   65.576957] L1_PARALLEL_TOKEN mode=graph case=3 index=41 position=66 got=269 expected=269 cpu_ns=35577915 submit_ns=270 gpu_ns=35568928
+[   65.577804] L1_PARALLEL_TOKEN mode=graph case=3 index=42 position=67 got=11 expected=11 cpu_ns=36020360 submit_ns=168 gpu_ns=36011392
+[   65.578640] L1_PARALLEL_TOKEN mode=graph case=3 index=43 position=68 got=88677 expected=88677 cpu_ns=36470052 submit_ns=169 gpu_ns=36461440
+[   65.579512] L1_PARALLEL_TOKEN mode=graph case=3 index=44 position=69 got=389 expected=389 cpu_ns=36909237 submit_ns=230 gpu_ns=36900384
+[   65.580359] L1_PARALLEL_TOKEN mode=graph case=3 index=45 position=70 got=279 expected=279 cpu_ns=37350482 submit_ns=229 gpu_ns=37341824
+[   65.581208] L1_PARALLEL_TOKEN mode=graph case=3 index=46 position=71 got=6821 expected=6821 cpu_ns=37815268 submit_ns=272 gpu_ns=37806336
+[   65.582066] L1_PARALLEL_TOKEN mode=graph case=3 index=47 position=72 got=315 expected=315 cpu_ns=38252703 submit_ns=356 gpu_ns=38243744
+[   65.582931] L1_PARALLEL_TOKEN mode=graph case=3 index=48 position=73 got=279 expected=279 cpu_ns=38710573 submit_ns=216 gpu_ns=38701920
+[   65.583778] L1_PARALLEL_TOKEN mode=graph case=3 index=49 position=74 got=3731 expected=3731 cpu_ns=39150920 submit_ns=166 gpu_ns=39141824
+[   65.584638] L1_PARALLEL_TOKEN mode=graph case=3 index=50 position=75 got=9680 expected=9680 cpu_ns=39589439 submit_ns=166 gpu_ns=39580800
+[   65.585502] L1_PARALLEL_TOKEN mode=graph case=3 index=51 position=76 got=372 expected=372 cpu_ns=40056496 submit_ns=191 gpu_ns=40047904
+[   65.586349] L1_PARALLEL_TOKEN mode=graph case=3 index=52 position=77 got=11 expected=11 cpu_ns=40499439 submit_ns=166 gpu_ns=40490880
+[   65.587192] L1_PARALLEL_TOKEN mode=graph case=3 index=53 position=78 got=572 expected=572 cpu_ns=40941155 submit_ns=175 gpu_ns=40932576
+[   65.588040] L1_PARALLEL_TOKEN mode=graph case=3 index=54 position=79 got=264 expected=264 cpu_ns=41388251 submit_ns=182 gpu_ns=41379744
+[   65.588890] L1_PARALLEL_TOKEN mode=graph case=3 index=55 position=80 got=44782 expected=44782 cpu_ns=41832138 submit_ns=168 gpu_ns=41823424
+[   65.589762] L1_PARALLEL_TOKEN mode=graph case=3 index=56 position=81 got=315 expected=315 cpu_ns=42283268 submit_ns=190 gpu_ns=42274624
+[   65.590622] L1_PARALLEL_TOKEN mode=graph case=3 index=57 position=82 got=3738 expected=3738 cpu_ns=42718222 submit_ns=181 gpu_ns=42709696
+[   65.591483] L1_PARALLEL_TOKEN mode=graph case=3 index=58 position=83 got=6749 expected=6749 cpu_ns=43175654 submit_ns=210 gpu_ns=43167168
+[   65.592342] L1_PARALLEL_TOKEN mode=graph case=3 index=59 position=84 got=89489 expected=89489 cpu_ns=43616811 submit_ns=170 gpu_ns=43608384
+[   65.593219] L1_PARALLEL_TOKEN mode=graph case=3 index=60 position=85 got=13 expected=13 cpu_ns=44051714 submit_ns=404 gpu_ns=44042848
+[   65.594055] L1_PARALLEL_TOKEN mode=graph case=3 index=61 position=86 got=5692 expected=5692 cpu_ns=44501819 submit_ns=286 gpu_ns=44492992
+[   65.594923] L1_PARALLEL_TOKEN mode=graph case=3 index=62 position=87 got=11 expected=11 cpu_ns=44950112 submit_ns=464 gpu_ns=44941344
+[   65.595759] L1_PARALLEL_TOKEN mode=graph case=3 index=63 position=88 got=264 expected=264 cpu_ns=45403872 submit_ns=214 gpu_ns=45395456
+[   65.596607] L1_PARALLEL_TOKEN mode=graph case=4 index=0 position=25 got=24973 expected=24973 cpu_ns=17258205 submit_ns=167 gpu_ns=17248992
+[   65.597477] L1_PARALLEL_TOKEN mode=graph case=4 index=1 position=26 got=16002 expected=16002 cpu_ns=17710259 submit_ns=198 gpu_ns=17700896
+[   65.598341] L1_PARALLEL_TOKEN mode=graph case=4 index=2 position=27 got=374 expected=374 cpu_ns=18161387 submit_ns=171 gpu_ns=18152192
+[   65.599183] L1_PARALLEL_TOKEN mode=graph case=4 index=3 position=28 got=264 expected=264 cpu_ns=18615012 submit_ns=177 gpu_ns=18605568
+[   65.600024] L1_PARALLEL_TOKEN mode=graph case=4 index=4 position=29 got=95178 expected=95178 cpu_ns=19044738 submit_ns=172 gpu_ns=19035520
+[   65.600895] L1_PARALLEL_TOKEN mode=graph case=4 index=5 position=30 got=1882 expected=1882 cpu_ns=19493921 submit_ns=168 gpu_ns=19484736
+[   65.601748] L1_PARALLEL_TOKEN mode=graph case=4 index=6 position=31 got=429 expected=429 cpu_ns=19942749 submit_ns=169 gpu_ns=19933664
+[   65.602598] L1_PARALLEL_TOKEN mode=graph case=4 index=7 position=32 got=17601 expected=17601 cpu_ns=20384271 submit_ns=173 gpu_ns=20374752
+[   65.603465] L1_PARALLEL_TOKEN mode=graph case=4 index=8 position=33 got=3807 expected=3807 cpu_ns=20827307 submit_ns=170 gpu_ns=20818016
+[   65.604318] L1_PARALLEL_TOKEN mode=graph case=4 index=9 position=34 got=7354 expected=7354 cpu_ns=21289887 submit_ns=177 gpu_ns=21280480
+[   65.605177] L1_PARALLEL_TOKEN mode=graph case=4 index=10 position=35 got=11 expected=11 cpu_ns=21719935 submit_ns=175 gpu_ns=21710848
+[   65.606013] L1_PARALLEL_TOKEN mode=graph case=4 index=11 position=36 got=1817 expected=1817 cpu_ns=22178255 submit_ns=436 gpu_ns=22168768
+[   65.606886] L1_PARALLEL_TOKEN mode=graph case=4 index=12 position=37 got=5619 expected=5619 cpu_ns=22619107 submit_ns=284 gpu_ns=22609920
+[   65.607751] L1_PARALLEL_TOKEN mode=graph case=4 index=13 position=38 got=264 expected=264 cpu_ns=23067879 submit_ns=192 gpu_ns=23058816
+[   65.608602] L1_PARALLEL_TOKEN mode=graph case=4 index=14 position=39 got=16587 expected=16587 cpu_ns=23509603 submit_ns=168 gpu_ns=23500416
+[   65.609480] L1_PARALLEL_TOKEN mode=graph case=4 index=15 position=40 got=3476 expected=3476 cpu_ns=23967021 submit_ns=168 gpu_ns=23957856
+[   65.610343] L1_PARALLEL_TOKEN mode=graph case=4 index=16 position=41 got=304 expected=304 cpu_ns=24399827 submit_ns=261 gpu_ns=24390624
+[   65.611202] L1_PARALLEL_TOKEN mode=graph case=4 index=17 position=42 got=279 expected=279 cpu_ns=24859657 submit_ns=263 gpu_ns=24850368
+[   65.612056] L1_PARALLEL_TOKEN mode=graph case=4 index=18 position=43 got=1590 expected=1590 cpu_ns=25315145 submit_ns=168 gpu_ns=25305952
+[   65.612926] L1_PARALLEL_TOKEN mode=graph case=4 index=19 position=44 got=1985 expected=1985 cpu_ns=25750792 submit_ns=168 gpu_ns=25741824
+[   65.613790] L1_PARALLEL_TOKEN mode=graph case=4 index=20 position=45 got=13 expected=13 cpu_ns=26196328 submit_ns=168 gpu_ns=26187136
+[   65.614636] L1_PARALLEL_TOKEN mode=graph case=4 index=21 position=46 got=5692 expected=5692 cpu_ns=26641632 submit_ns=233 gpu_ns=26632352
+[   65.615503] L1_PARALLEL_TOKEN mode=graph case=4 index=22 position=47 got=594 expected=594 cpu_ns=27096157 submit_ns=231 gpu_ns=27087136
+[   65.616356] L1_PARALLEL_TOKEN mode=graph case=4 index=23 position=48 got=264 expected=264 cpu_ns=27534900 submit_ns=281 gpu_ns=27525888
+[   65.617207] L1_PARALLEL_TOKEN mode=graph case=4 index=24 position=49 got=3019 expected=3019 cpu_ns=27985087 submit_ns=167 gpu_ns=27976000
+[   65.618069] L1_PARALLEL_TOKEN mode=graph case=4 index=25 position=50 got=14319 expected=14319 cpu_ns=28436449 submit_ns=173 gpu_ns=28427552
+[   65.618952] L1_PARALLEL_TOKEN mode=graph case=4 index=26 position=51 got=29208 expected=29208 cpu_ns=28873190 submit_ns=168 gpu_ns=28864352
+[   65.619826] L1_PARALLEL_TOKEN mode=graph case=4 index=27 position=52 got=4008 expected=4008 cpu_ns=29323480 submit_ns=168 gpu_ns=29314368
+[   65.620701] L1_PARALLEL_TOKEN mode=graph case=4 index=28 position=53 got=315 expected=315 cpu_ns=29768682 submit_ns=165 gpu_ns=29759648
+[   65.621565] L1_PARALLEL_TOKEN mode=graph case=4 index=29 position=54 got=279 expected=279 cpu_ns=30205010 submit_ns=164 gpu_ns=30195968
+[   65.622424] L1_PARALLEL_TOKEN mode=graph case=4 index=30 position=55 got=1882 expected=1882 cpu_ns=30655035 submit_ns=179 gpu_ns=30646080
+[   65.623292] L1_PARALLEL_TOKEN mode=graph case=4 index=31 position=56 got=1447 expected=1447 cpu_ns=31118417 submit_ns=169 gpu_ns=31109184
+[   65.624158] L1_PARALLEL_TOKEN mode=graph case=4 index=32 position=57 got=44364 expected=44364 cpu_ns=31556912 submit_ns=167 gpu_ns=31548160
+[   65.625038] L1_PARALLEL_TOKEN mode=graph case=4 index=33 position=58 got=14374 expected=14374 cpu_ns=32011280 submit_ns=169 gpu_ns=32002208
+[   65.625915] L1_PARALLEL_TOKEN mode=graph case=4 index=34 position=59 got=3070 expected=3070 cpu_ns=32444943 submit_ns=168 gpu_ns=32435872
+[   65.626803] L1_PARALLEL_TOKEN mode=graph case=4 index=35 position=60 got=16 expected=16 cpu_ns=32892313 submit_ns=166 gpu_ns=32883520
+[   65.627644] L1_PARALLEL_TOKEN mode=graph case=4 index=36 position=61 got=13 expected=13 cpu_ns=33338877 submit_ns=235 gpu_ns=33330048
+[   65.628485] L1_PARALLEL_TOKEN mode=graph case=4 index=37 position=62 got=4968 expected=4968 cpu_ns=33788737 submit_ns=172 gpu_ns=33779968
+[   65.629350] L1_PARALLEL_TOKEN mode=graph case=4 index=38 position=63 got=44152 expected=44152 cpu_ns=34223800 submit_ns=200 gpu_ns=34214976
+[   65.630277] L1_PARALLEL_TOKEN mode=graph case=4 index=39 position=64 got=279 expected=279 cpu_ns=34678884 submit_ns=242 gpu_ns=34670080
+[   65.631282] L1_PARALLEL_TOKEN mode=graph case=4 index=40 position=65 got=51175 expected=51175 cpu_ns=35139198 submit_ns=168 gpu_ns=35130144
+[   65.632263] L1_PARALLEL_TOKEN mode=graph case=4 index=41 position=66 got=1019 expected=1019 cpu_ns=35572905 submit_ns=177 gpu_ns=35563968
+[   65.633186] L1_PARALLEL_TOKEN mode=graph case=4 index=42 position=67 got=12 expected=12 cpu_ns=36025700 submit_ns=170 gpu_ns=36016928
+[   65.634052] L1_PARALLEL_TOKEN mode=graph case=4 index=43 position=68 got=3070 expected=3070 cpu_ns=36471563 submit_ns=168 gpu_ns=36462784
+[   65.634998] L1_PARALLEL_TOKEN mode=graph case=4 index=44 position=69 got=45747 expected=45747 cpu_ns=36907483 submit_ns=169 gpu_ns=36898816
+[   65.635961] L1_PARALLEL_TOKEN mode=graph case=4 index=45 position=70 got=95518 expected=95518 cpu_ns=37360982 submit_ns=331 gpu_ns=37351872
+[   65.636988] L1_PARALLEL_TOKEN mode=graph case=4 index=46 position=71 got=1446 expected=1446 cpu_ns=37803533 submit_ns=453 gpu_ns=37794528
+[   65.637908] L1_PARALLEL_TOKEN mode=graph case=4 index=47 position=72 got=686 expected=686 cpu_ns=38247515 submit_ns=264 gpu_ns=38238624
+[   65.638860] L1_PARALLEL_TOKEN mode=graph case=4 index=48 position=73 got=1184 expected=1184 cpu_ns=38694654 submit_ns=173 gpu_ns=38685792
+[   65.639794] L1_PARALLEL_TOKEN mode=graph case=4 index=49 position=74 got=19828 expected=19828 cpu_ns=39155817 submit_ns=241 gpu_ns=39147200
+[   65.640789] L1_PARALLEL_TOKEN mode=graph case=4 index=50 position=75 got=11 expected=11 cpu_ns=39606755 submit_ns=183 gpu_ns=39598112
+[   65.641701] L1_PARALLEL_TOKEN mode=graph case=4 index=51 position=76 got=3015 expected=3015 cpu_ns=40048060 submit_ns=216 gpu_ns=40039424
+[   65.642719] L1_PARALLEL_TOKEN mode=graph case=4 index=52 position=77 got=11 expected=11 cpu_ns=40491863 submit_ns=165 gpu_ns=40483360
+[   65.643642] L1_PARALLEL_TOKEN mode=graph case=4 index=53 position=78 got=40480 expected=40480 cpu_ns=40938741 submit_ns=168 gpu_ns=40930080
+[   65.644590] L1_PARALLEL_TOKEN mode=graph case=4 index=54 position=79 got=11 expected=11 cpu_ns=41377377 submit_ns=192 gpu_ns=41368864
+[   65.645457] L1_PARALLEL_TOKEN mode=graph case=4 index=55 position=80 got=12021 expected=12021 cpu_ns=41839250 submit_ns=170 gpu_ns=41830528
+[   65.646333] L1_PARALLEL_TOKEN mode=graph case=4 index=56 position=81 got=11 expected=11 cpu_ns=42269076 submit_ns=175 gpu_ns=42260320
+[   65.647178] L1_PARALLEL_TOKEN mode=graph case=4 index=57 position=82 got=13163 expected=13163 cpu_ns=42730866 submit_ns=168 gpu_ns=42722400
+[   65.648054] L1_PARALLEL_TOKEN mode=graph case=4 index=58 position=83 got=11 expected=11 cpu_ns=43174613 submit_ns=274 gpu_ns=43166016
+[   65.648898] L1_PARALLEL_TOKEN mode=graph case=4 index=59 position=84 got=323 expected=323 cpu_ns=43620469 submit_ns=172 gpu_ns=43611936
+[   65.649752] L1_PARALLEL_TOKEN mode=graph case=4 index=60 position=85 got=45524 expected=45524 cpu_ns=44065547 submit_ns=210 gpu_ns=44056960
+[   65.650644] L1_PARALLEL_TOKEN mode=graph case=4 index=61 position=86 got=18805 expected=18805 cpu_ns=44500068 submit_ns=291 gpu_ns=44491488
+[   65.651538] L1_PARALLEL_TOKEN mode=graph case=4 index=62 position=87 got=476 expected=476 cpu_ns=44948275 submit_ns=170 gpu_ns=44939808
+[   65.652397] L1_PARALLEL_TOKEN mode=graph case=4 index=63 position=88 got=14074 expected=14074 cpu_ns=45405095 submit_ns=168 gpu_ns=45396640
+[   65.653285] L1_PARALLEL_MODE_PASS mode=graph tokens=320 steps=441 decode_steps=315 decode_cpu_ns=9827906103 decode_gpu_ns=9825078112
+[   78.348861] L1_PARALLEL_TOKEN mode=persistent case=0 index=0 position=25 got=59039 expected=59039 cpu_ns=19323090 submit_ns=18 gpu_ns=19320832
+[   78.349793] L1_PARALLEL_TOKEN mode=persistent case=0 index=1 position=26 got=7586 expected=7586 cpu_ns=19832733 submit_ns=28 gpu_ns=19830848
+[   78.350685] L1_PARALLEL_TOKEN mode=persistent case=0 index=2 position=27 got=979 expected=979 cpu_ns=20337917 submit_ns=30 gpu_ns=20335616
+[   78.351556] L1_PARALLEL_TOKEN mode=persistent case=0 index=3 position=28 got=3015 expected=3015 cpu_ns=20852122 submit_ns=33 gpu_ns=20849984
+[   78.352441] L1_PARALLEL_TOKEN mode=persistent case=0 index=4 position=29 got=37652 expected=37652 cpu_ns=21350595 submit_ns=19 gpu_ns=21348416
+[   78.353342] L1_PARALLEL_TOKEN mode=persistent case=0 index=5 position=30 got=304 expected=304 cpu_ns=21867275 submit_ns=17 gpu_ns=21865120
+[   78.354224] L1_PARALLEL_TOKEN mode=persistent case=0 index=6 position=31 got=279 expected=279 cpu_ns=22369734 submit_ns=18 gpu_ns=22367584
+[   78.355102] L1_PARALLEL_TOKEN mode=persistent case=0 index=7 position=32 got=16566 expected=16566 cpu_ns=22882444 submit_ns=18 gpu_ns=22880352
+[   78.355996] L1_PARALLEL_TOKEN mode=persistent case=0 index=8 position=33 got=9756 expected=9756 cpu_ns=23385332 submit_ns=18 gpu_ns=23383136
+[   78.356888] L1_PARALLEL_TOKEN mode=persistent case=0 index=9 position=34 got=4280 expected=4280 cpu_ns=23889906 submit_ns=18 gpu_ns=23888064
+[   78.357766] L1_PARALLEL_TOKEN mode=persistent case=0 index=10 position=35 got=1119 expected=1119 cpu_ns=24409482 submit_ns=17 gpu_ns=24407584
+[   78.358659] L1_PARALLEL_TOKEN mode=persistent case=0 index=11 position=36 got=14473 expected=14473 cpu_ns=24926611 submit_ns=17 gpu_ns=24924640
+[   78.359556] L1_PARALLEL_TOKEN mode=persistent case=0 index=12 position=37 got=6973 expected=6973 cpu_ns=25417019 submit_ns=18 gpu_ns=25415072
+[   78.360442] L1_PARALLEL_TOKEN mode=persistent case=0 index=13 position=38 got=89492 expected=89492 cpu_ns=25920823 submit_ns=18 gpu_ns=25918944
+[   78.361343] L1_PARALLEL_TOKEN mode=persistent case=0 index=14 position=39 got=13 expected=13 cpu_ns=26441341 submit_ns=18 gpu_ns=26439328
+[   78.362202] L1_PARALLEL_TOKEN mode=persistent case=0 index=15 position=40 got=1096 expected=1096 cpu_ns=26953137 submit_ns=18 gpu_ns=26951232
+[   78.363115] L1_PARALLEL_TOKEN mode=persistent case=0 index=16 position=41 got=1882 expected=1882 cpu_ns=27449029 submit_ns=17 gpu_ns=27447168
+[   78.364003] L1_PARALLEL_TOKEN mode=persistent case=0 index=17 position=42 got=13666 expected=13666 cpu_ns=27968724 submit_ns=18 gpu_ns=27966720
+[   78.364905] L1_PARALLEL_TOKEN mode=persistent case=0 index=18 position=43 got=979 expected=979 cpu_ns=28471415 submit_ns=18 gpu_ns=28469472
+[   78.365781] L1_PARALLEL_TOKEN mode=persistent case=0 index=19 position=44 got=8205 expected=8205 cpu_ns=28985753 submit_ns=18 gpu_ns=28895776
+[   78.366681] L1_PARALLEL_TOKEN mode=persistent case=0 index=20 position=45 got=11 expected=11 cpu_ns=29492619 submit_ns=18 gpu_ns=29491040
+[   78.367546] L1_PARALLEL_TOKEN mode=persistent case=0 index=21 position=46 got=20507 expected=20507 cpu_ns=30001502 submit_ns=19 gpu_ns=29999392
+[   78.368448] L1_PARALLEL_TOKEN mode=persistent case=0 index=22 position=47 got=3720 expected=3720 cpu_ns=30505462 submit_ns=18 gpu_ns=30503744
+[   78.369339] L1_PARALLEL_TOKEN mode=persistent case=0 index=23 position=48 got=37168 expected=37168 cpu_ns=31023089 submit_ns=18 gpu_ns=31021216
+[   78.370262] L1_PARALLEL_TOKEN mode=persistent case=0 index=24 position=49 got=323 expected=323 cpu_ns=31534082 submit_ns=19 gpu_ns=31532288
+[   78.371136] L1_PARALLEL_TOKEN mode=persistent case=0 index=25 position=50 got=1062 expected=1062 cpu_ns=32037709 submit_ns=17 gpu_ns=32035584
+[   78.372020] L1_PARALLEL_TOKEN mode=persistent case=0 index=26 position=51 got=3069 expected=3069 cpu_ns=32538693 submit_ns=18 gpu_ns=32536928
+[   78.372906] L1_PARALLEL_TOKEN mode=persistent case=0 index=27 position=52 got=11 expected=11 cpu_ns=33053558 submit_ns=18 gpu_ns=33052000
+[   78.373766] L1_PARALLEL_TOKEN mode=persistent case=0 index=28 position=53 got=14381 expected=14381 cpu_ns=33543802 submit_ns=19 gpu_ns=33542016
+[   78.374686] L1_PARALLEL_TOKEN mode=persistent case=0 index=29 position=54 got=279 expected=279 cpu_ns=34065307 submit_ns=22 gpu_ns=34063616
+[   78.375560] L1_PARALLEL_TOKEN mode=persistent case=0 index=30 position=55 got=3015 expected=3015 cpu_ns=34571032 submit_ns=18 gpu_ns=34569216
+[   78.376446] L1_PARALLEL_TOKEN mode=persistent case=0 index=31 position=56 got=37652 expected=37652 cpu_ns=35087608 submit_ns=19 gpu_ns=35085792
+[   78.377347] L1_PARALLEL_TOKEN mode=persistent case=0 index=32 position=57 got=311 expected=311 cpu_ns=35578432 submit_ns=17 gpu_ns=35576768
+[   78.378247] L1_PARALLEL_TOKEN mode=persistent case=0 index=33 position=58 got=9756 expected=9756 cpu_ns=36091795 submit_ns=17 gpu_ns=36090176
+[   78.379143] L1_PARALLEL_TOKEN mode=persistent case=0 index=34 position=59 got=1117 expected=1117 cpu_ns=36606235 submit_ns=17 gpu_ns=36604576
+[   78.380054] L1_PARALLEL_TOKEN mode=persistent case=0 index=35 position=60 got=1119 expected=1119 cpu_ns=37115347 submit_ns=18 gpu_ns=37113760
+[   78.381015] L1_PARALLEL_TOKEN mode=persistent case=0 index=36 position=61 got=6973 expected=6973 cpu_ns=37615970 submit_ns=18 gpu_ns=37523616
+[   78.381905] L1_PARALLEL_TOKEN mode=persistent case=0 index=37 position=62 got=89492 expected=89492 cpu_ns=38128658 submit_ns=18 gpu_ns=38127200
+[   78.382860] L1_PARALLEL_TOKEN mode=persistent case=0 index=38 position=63 got=13 expected=13 cpu_ns=38640089 submit_ns=18 gpu_ns=38638496
+[   78.383736] L1_PARALLEL_TOKEN mode=persistent case=0 index=39 position=64 got=576 expected=576 cpu_ns=39153657 submit_ns=19 gpu_ns=39152160
+[   78.384638] L1_PARALLEL_TOKEN mode=persistent case=0 index=40 position=65 got=9756 expected=9756 cpu_ns=39663324 submit_ns=18 gpu_ns=39661888
+[   78.385533] L1_PARALLEL_TOKEN mode=persistent case=0 index=41 position=66 got=41625 expected=41625 cpu_ns=40174501 submit_ns=18 gpu_ns=40173120
+[   78.386452] L1_PARALLEL_TOKEN mode=persistent case=0 index=42 position=67 got=8573 expected=8573 cpu_ns=40669275 submit_ns=17 gpu_ns=40667680
+[   78.387340] L1_PARALLEL_TOKEN mode=persistent case=0 index=43 position=68 got=518 expected=518 cpu_ns=41184899 submit_ns=18 gpu_ns=41183552
+[   78.388218] L1_PARALLEL_TOKEN mode=persistent case=0 index=44 position=69 got=264 expected=264 cpu_ns=41690083 submit_ns=18 gpu_ns=41688640
+[   78.389096] L1_PARALLEL_TOKEN mode=persistent case=0 index=45 position=70 got=9315 expected=9315 cpu_ns=42198904 submit_ns=18 gpu_ns=42197312
+[   78.389980] L1_PARALLEL_TOKEN mode=persistent case=0 index=46 position=71 got=3685 expected=3685 cpu_ns=42714715 submit_ns=17 gpu_ns=42713056
+[   78.390879] L1_PARALLEL_TOKEN mode=persistent case=0 index=47 position=72 got=279 expected=279 cpu_ns=43216600 submit_ns=18 gpu_ns=43215072
+[   78.391753] L1_PARALLEL_TOKEN mode=persistent case=0 index=48 position=73 got=66432 expected=66432 cpu_ns=43734770 submit_ns=18 gpu_ns=43733376
+[   78.392651] L1_PARALLEL_TOKEN mode=persistent case=0 index=49 position=74 got=1459 expected=1459 cpu_ns=44237018 submit_ns=18 gpu_ns=44235456
+[   78.393538] L1_PARALLEL_TOKEN mode=persistent case=0 index=50 position=75 got=11 expected=11 cpu_ns=44752371 submit_ns=18 gpu_ns=44751104
+[   78.394403] L1_PARALLEL_TOKEN mode=persistent case=0 index=51 position=76 got=892 expected=892 cpu_ns=45260187 submit_ns=19 gpu_ns=45258880
+[   78.395275] L1_PARALLEL_TOKEN mode=persistent case=0 index=52 position=77 got=374 expected=374 cpu_ns=45751070 submit_ns=17 gpu_ns=45749856
+[   78.396146] L1_PARALLEL_TOKEN mode=persistent case=0 index=53 position=78 got=279 expected=279 cpu_ns=46269220 submit_ns=18 gpu_ns=46268000
+[   78.397021] L1_PARALLEL_TOKEN mode=persistent case=0 index=54 position=79 got=9315 expected=9315 cpu_ns=46785723 submit_ns=17 gpu_ns=46784320
+[   78.397902] L1_PARALLEL_TOKEN mode=persistent case=0 index=55 position=80 got=518 expected=518 cpu_ns=47297021 submit_ns=18 gpu_ns=47295904
+[   78.398788] L1_PARALLEL_TOKEN mode=persistent case=0 index=56 position=81 got=892 expected=892 cpu_ns=47791175 submit_ns=18 gpu_ns=47789856
+[   78.399658] L1_PARALLEL_TOKEN mode=persistent case=0 index=57 position=82 got=279 expected=279 cpu_ns=48304038 submit_ns=18 gpu_ns=48302624
+[   78.400530] L1_PARALLEL_TOKEN mode=persistent case=0 index=58 position=83 got=3720 expected=3720 cpu_ns=48808926 submit_ns=18 gpu_ns=48807840
+[   78.401418] L1_PARALLEL_TOKEN mode=persistent case=0 index=59 position=84 got=9044 expected=9044 cpu_ns=49330011 submit_ns=19 gpu_ns=49328672
+[   78.402312] L1_PARALLEL_TOKEN mode=persistent case=0 index=60 position=85 got=49485 expected=49485 cpu_ns=49822826 submit_ns=18 gpu_ns=49821632
+[   78.403207] L1_PARALLEL_TOKEN mode=persistent case=0 index=61 position=86 got=448 expected=448 cpu_ns=50343143 submit_ns=18 gpu_ns=50342048
+[   78.404081] L1_PARALLEL_TOKEN mode=persistent case=0 index=62 position=87 got=3015 expected=3015 cpu_ns=50839411 submit_ns=17 gpu_ns=50838272
+[   78.404965] L1_PARALLEL_TOKEN mode=persistent case=0 index=63 position=88 got=37652 expected=37652 cpu_ns=51350063 submit_ns=18 gpu_ns=51349120
+[   78.405860] L1_PARALLEL_TOKEN mode=persistent case=1 index=0 position=22 got=334 expected=334 cpu_ns=17796493 submit_ns=21 gpu_ns=17794336
+[   78.406765] L1_PARALLEL_TOKEN mode=persistent case=1 index=1 position=23 got=40248 expected=40248 cpu_ns=18308098 submit_ns=18 gpu_ns=18305984
+[   78.407653] L1_PARALLEL_TOKEN mode=persistent case=1 index=2 position=24 got=12712 expected=12712 cpu_ns=18821587 submit_ns=17 gpu_ns=18819456
+[   78.408543] L1_PARALLEL_TOKEN mode=persistent case=1 index=3 position=25 got=311 expected=311 cpu_ns=19313337 submit_ns=18 gpu_ns=19311072
+[   78.409412] L1_PARALLEL_TOKEN mode=persistent case=1 index=4 position=26 got=279 expected=279 cpu_ns=19834405 submit_ns=18 gpu_ns=19741760
+[   78.410282] L1_PARALLEL_TOKEN mode=persistent case=1 index=5 position=27 got=34242 expected=34242 cpu_ns=20339150 submit_ns=18 gpu_ns=20337216
+[   78.411170] L1_PARALLEL_TOKEN mode=persistent case=1 index=6 position=28 got=15072 expected=15072 cpu_ns=20850514 submit_ns=18 gpu_ns=20848320
+[   78.412059] L1_PARALLEL_TOKEN mode=persistent case=1 index=7 position=29 got=315 expected=315 cpu_ns=21357317 submit_ns=18 gpu_ns=21355360
+[   78.412926] L1_PARALLEL_TOKEN mode=persistent case=1 index=8 position=30 got=362 expected=362 cpu_ns=21854693 submit_ns=18 gpu_ns=21852576
+[   78.413790] L1_PARALLEL_TOKEN mode=persistent case=1 index=9 position=31 got=301 expected=301 cpu_ns=22360194 submit_ns=17 gpu_ns=22358112
+[   78.414660] L1_PARALLEL_TOKEN mode=persistent case=1 index=10 position=32 got=10782 expected=10782 cpu_ns=22883874 submit_ns=18 gpu_ns=22881856
+[   78.415555] L1_PARALLEL_TOKEN mode=persistent case=1 index=11 position=33 got=25 expected=25 cpu_ns=23381102 submit_ns=18 gpu_ns=23378912
+[   78.416413] L1_PARALLEL_TOKEN mode=persistent case=1 index=12 position=34 got=362 expected=362 cpu_ns=23898863 submit_ns=18 gpu_ns=23896992
+[   78.417289] L1_PARALLEL_TOKEN mode=persistent case=1 index=13 position=35 got=41106 expected=41106 cpu_ns=24404706 submit_ns=18 gpu_ns=24402656
+[   78.418184] L1_PARALLEL_TOKEN mode=persistent case=1 index=14 position=36 got=315 expected=315 cpu_ns=24918818 submit_ns=18 gpu_ns=24916640
+[   78.419061] L1_PARALLEL_TOKEN mode=persistent case=1 index=15 position=37 got=26867 expected=26867 cpu_ns=25421984 submit_ns=18 gpu_ns=25419936
+[   78.419954] L1_PARALLEL_TOKEN mode=persistent case=1 index=16 position=38 got=388 expected=388 cpu_ns=25929964 submit_ns=18 gpu_ns=25928064
+[   78.420830] L1_PARALLEL_TOKEN mode=persistent case=1 index=17 position=39 got=11 expected=11 cpu_ns=26442278 submit_ns=18 gpu_ns=26440224
+[   78.421689] L1_PARALLEL_TOKEN mode=persistent case=1 index=18 position=40 got=52079 expected=52079 cpu_ns=26946072 submit_ns=18 gpu_ns=26944224
+[   78.422594] L1_PARALLEL_TOKEN mode=persistent case=1 index=19 position=41 got=11 expected=11 cpu_ns=27451502 submit_ns=18 gpu_ns=27449408
+[   78.423458] L1_PARALLEL_TOKEN mode=persistent case=1 index=20 position=42 got=323 expected=323 cpu_ns=27961233 submit_ns=18 gpu_ns=27959456
+[   78.424337] L1_PARALLEL_TOKEN mode=persistent case=1 index=21 position=43 got=66772 expected=66772 cpu_ns=28477314 submit_ns=18 gpu_ns=28475456
+[   78.425241] L1_PARALLEL_TOKEN mode=persistent case=1 index=22 position=44 got=18901 expected=18901 cpu_ns=28978035 submit_ns=18 gpu_ns=28976160
+[   78.426140] L1_PARALLEL_TOKEN mode=persistent case=1 index=23 position=45 got=56177 expected=56177 cpu_ns=29492554 submit_ns=18 gpu_ns=29490848
+[   78.427055] L1_PARALLEL_TOKEN mode=persistent case=1 index=24 position=46 got=44364 expected=44364 cpu_ns=30003733 submit_ns=18 gpu_ns=30001920
+[   78.427960] L1_PARALLEL_TOKEN mode=persistent case=1 index=25 position=47 got=14374 expected=14374 cpu_ns=30497520 submit_ns=18 gpu_ns=30495712
+[   78.428891] L1_PARALLEL_TOKEN mode=persistent case=1 index=26 position=48 got=3070 expected=3070 cpu_ns=31019299 submit_ns=18 gpu_ns=31017472
+[   78.429933] L1_PARALLEL_TOKEN mode=persistent case=1 index=27 position=49 got=37155 expected=37155 cpu_ns=31534089 submit_ns=18 gpu_ns=31532288
+[   78.431018] L1_PARALLEL_TOKEN mode=persistent case=1 index=28 position=50 got=25 expected=25 cpu_ns=32032754 submit_ns=18 gpu_ns=32031008
+[   78.432055] L1_PARALLEL_TOKEN mode=persistent case=1 index=29 position=51 got=576 expected=576 cpu_ns=32538946 submit_ns=18 gpu_ns=32537312
+[   78.433096] L1_PARALLEL_TOKEN mode=persistent case=1 index=30 position=52 got=34242 expected=34242 cpu_ns=33047658 submit_ns=19 gpu_ns=33046240
+[   78.434157] L1_PARALLEL_TOKEN mode=persistent case=1 index=31 position=53 got=15072 expected=15072 cpu_ns=33553538 submit_ns=18 gpu_ns=33551840
+[   78.435230] L1_PARALLEL_TOKEN mode=persistent case=1 index=32 position=54 got=315 expected=315 cpu_ns=34061657 submit_ns=19 gpu_ns=34060064
+[   78.436273] L1_PARALLEL_TOKEN mode=persistent case=1 index=33 position=55 got=362 expected=362 cpu_ns=34564535 submit_ns=18 gpu_ns=34562592
+[   78.437314] L1_PARALLEL_TOKEN mode=persistent case=1 index=34 position=56 got=301 expected=301 cpu_ns=35086317 submit_ns=18 gpu_ns=35084608
+[   78.438355] L1_PARALLEL_TOKEN mode=persistent case=1 index=35 position=57 got=10782 expected=10782 cpu_ns=35596240 submit_ns=18 gpu_ns=35594752
+[   78.439374] L1_PARALLEL_TOKEN mode=persistent case=1 index=36 position=58 got=56177 expected=56177 cpu_ns=36103973 submit_ns=17 gpu_ns=36102304
+[   78.440284] L1_PARALLEL_TOKEN mode=persistent case=1 index=37 position=59 got=45 expected=45 cpu_ns=36614996 submit_ns=18 gpu_ns=36613440
+[   78.441163] L1_PARALLEL_TOKEN mode=persistent case=1 index=38 position=60 got=477 expected=477 cpu_ns=37122501 submit_ns=18 gpu_ns=37120672
+[   78.442127] L1_PARALLEL_TOKEN mode=persistent case=1 index=39 position=61 got=832 expected=832 cpu_ns=37630434 submit_ns=18 gpu_ns=37628864
+[   78.443165] L1_PARALLEL_TOKEN mode=persistent case=1 index=40 position=62 got=304 expected=304 cpu_ns=38130485 submit_ns=18 gpu_ns=38129152
+[   78.444163] L1_PARALLEL_TOKEN mode=persistent case=1 index=41 position=63 got=279 expected=279 cpu_ns=38640409 submit_ns=19 gpu_ns=38638976
+[   78.445125] L1_PARALLEL_TOKEN mode=persistent case=1 index=42 position=64 got=4746 expected=4746 cpu_ns=39146126 submit_ns=18 gpu_ns=39144672
+[   78.446087] L1_PARALLEL_TOKEN mode=persistent case=1 index=43 position=65 got=315 expected=315 cpu_ns=39652782 submit_ns=18 gpu_ns=39651264
+[   78.447118] L1_PARALLEL_TOKEN mode=persistent case=1 index=44 position=66 got=279 expected=279 cpu_ns=40166439 submit_ns=18 gpu_ns=40164960
+[   78.448145] L1_PARALLEL_TOKEN mode=persistent case=1 index=45 position=67 got=8600 expected=8600 cpu_ns=40672578 submit_ns=17 gpu_ns=40671104
+[   78.449141] L1_PARALLEL_TOKEN mode=persistent case=1 index=46 position=68 got=7514 expected=7514 cpu_ns=41178148 submit_ns=18 gpu_ns=41176768
+[   78.450152] L1_PARALLEL_TOKEN mode=persistent case=1 index=47 position=69 got=581 expected=581 cpu_ns=41689053 submit_ns=18 gpu_ns=41687872
+[   78.451114] L1_PARALLEL_TOKEN mode=persistent case=1 index=48 position=70 got=9789 expected=9789 cpu_ns=42185852 submit_ns=17 gpu_ns=42184640
+[   78.452041] L1_PARALLEL_TOKEN mode=persistent case=1 index=49 position=71 got=38935 expected=38935 cpu_ns=42715295 submit_ns=18 gpu_ns=42713856
+[   78.452967] L1_PARALLEL_TOKEN mode=persistent case=1 index=50 position=72 got=315 expected=315 cpu_ns=43228210 submit_ns=17 gpu_ns=43226816
+[   78.453845] L1_PARALLEL_TOKEN mode=persistent case=1 index=51 position=73 got=279 expected=279 cpu_ns=43724086 submit_ns=18 gpu_ns=43722560
+[   78.454725] L1_PARALLEL_TOKEN mode=persistent case=1 index=52 position=74 got=3070 expected=3070 cpu_ns=44242901 submit_ns=19 gpu_ns=44241344
+[   78.455612] L1_PARALLEL_TOKEN mode=persistent case=1 index=53 position=75 got=43487 expected=43487 cpu_ns=44727820 submit_ns=18 gpu_ns=44726400
+[   78.456514] L1_PARALLEL_TOKEN mode=persistent case=1 index=54 position=76 got=6072 expected=6072 cpu_ns=45227881 submit_ns=23 gpu_ns=45135904
+[   78.457417] L1_PARALLEL_TOKEN mode=persistent case=1 index=55 position=77 got=3452 expected=3452 cpu_ns=45762771 submit_ns=32 gpu_ns=45672384
+[   78.458320] L1_PARALLEL_TOKEN mode=persistent case=1 index=56 position=78 got=16437 expected=16437 cpu_ns=46273135 submit_ns=17 gpu_ns=46272032
+[   78.459228] L1_PARALLEL_TOKEN mode=persistent case=1 index=57 position=79 got=97219 expected=97219 cpu_ns=46769742 submit_ns=17 gpu_ns=46768640
+[   78.460152] L1_PARALLEL_TOKEN mode=persistent case=1 index=58 position=80 got=279 expected=279 cpu_ns=47291392 submit_ns=18 gpu_ns=47290080
+[   78.461040] L1_PARALLEL_TOKEN mode=persistent case=1 index=59 position=81 got=43582 expected=43582 cpu_ns=47801206 submit_ns=18 gpu_ns=47799968
+[   78.461937] L1_PARALLEL_TOKEN mode=persistent case=1 index=60 position=82 got=16301 expected=16301 cpu_ns=48309069 submit_ns=19 gpu_ns=48307744
+[   78.462850] L1_PARALLEL_TOKEN mode=persistent case=1 index=61 position=83 got=14126 expected=14126 cpu_ns=48803283 submit_ns=18 gpu_ns=48802112
+[   78.463752] L1_PARALLEL_TOKEN mode=persistent case=1 index=62 position=84 got=315 expected=315 cpu_ns=49324065 submit_ns=17 gpu_ns=49322848
+[   78.464627] L1_PARALLEL_TOKEN mode=persistent case=1 index=63 position=85 got=3070 expected=3070 cpu_ns=49815426 submit_ns=18 gpu_ns=49814464
+[   78.465517] L1_PARALLEL_TOKEN mode=persistent case=2 index=0 position=24 got=95456 expected=95456 cpu_ns=18818845 submit_ns=23 gpu_ns=18816704
+[   78.466419] L1_PARALLEL_TOKEN mode=persistent case=2 index=1 position=25 got=0 expected=0 cpu_ns=19321593 submit_ns=25 gpu_ns=19319456
+[   78.467262] L1_PARALLEL_TOKEN mode=persistent case=2 index=2 position=26 got=5692 expected=5692 cpu_ns=19830005 submit_ns=26 gpu_ns=19827968
+[   78.468146] L1_PARALLEL_TOKEN mode=persistent case=2 index=3 position=27 got=525 expected=525 cpu_ns=20337134 submit_ns=19 gpu_ns=20335072
+[   78.469021] L1_PARALLEL_TOKEN mode=persistent case=2 index=4 position=28 got=3070 expected=3070 cpu_ns=20854464 submit_ns=18 gpu_ns=20852416
+[   78.469901] L1_PARALLEL_TOKEN mode=persistent case=2 index=5 position=29 got=93965 expected=93965 cpu_ns=21356921 submit_ns=19 gpu_ns=21354688
+[   78.470802] L1_PARALLEL_TOKEN mode=persistent case=2 index=6 position=30 got=14976 expected=14976 cpu_ns=21848366 submit_ns=18 gpu_ns=21846304
+[   78.471698] L1_PARALLEL_TOKEN mode=persistent case=2 index=7 position=31 got=10414 expected=10414 cpu_ns=22367022 submit_ns=18 gpu_ns=22365248
+[   78.472590] L1_PARALLEL_TOKEN mode=persistent case=2 index=8 position=32 got=334 expected=334 cpu_ns=22873293 submit_ns=19 gpu_ns=22871328
+[   78.473462] L1_PARALLEL_TOKEN mode=persistent case=2 index=9 position=33 got=369 expected=369 cpu_ns=23381344 submit_ns=18 gpu_ns=23290336
+[   78.474334] L1_PARALLEL_TOKEN mode=persistent case=2 index=10 position=34 got=6832 expected=6832 cpu_ns=23891618 submit_ns=19 gpu_ns=23889632
+[   78.475221] L1_PARALLEL_TOKEN mode=persistent case=2 index=11 position=35 got=264 expected=264 cpu_ns=24405846 submit_ns=18 gpu_ns=24404000
+[   78.476095] L1_PARALLEL_TOKEN mode=persistent case=2 index=12 position=36 got=501 expected=501 cpu_ns=24911276 submit_ns=17 gpu_ns=24909472
+[   78.476972] L1_PARALLEL_TOKEN mode=persistent case=2 index=13 position=37 got=4128 expected=4128 cpu_ns=25416911 submit_ns=18 gpu_ns=25414944
+[   78.477862] L1_PARALLEL_TOKEN mode=persistent case=2 index=14 position=38 got=11 expected=11 cpu_ns=25927282 submit_ns=18 gpu_ns=25925344
+[   78.478739] L1_PARALLEL_TOKEN mode=persistent case=2 index=15 position=39 got=3156 expected=3156 cpu_ns=26437603 submit_ns=18 gpu_ns=26435648
+[   78.479631] L1_PARALLEL_TOKEN mode=persistent case=2 index=16 position=40 got=448 expected=448 cpu_ns=26932345 submit_ns=18 gpu_ns=26930688
+[   78.480511] L1_PARALLEL_TOKEN mode=persistent case=2 index=17 position=41 got=9814 expected=9814 cpu_ns=27456643 submit_ns=18 gpu_ns=27454816
+[   78.481409] L1_PARALLEL_TOKEN mode=persistent case=2 index=18 position=42 got=40841 expected=40841 cpu_ns=27959411 submit_ns=18 gpu_ns=27957536
+[   78.482322] L1_PARALLEL_TOKEN mode=persistent case=2 index=19 position=43 got=311 expected=311 cpu_ns=28470828 submit_ns=17 gpu_ns=28468928
+[   78.483205] L1_PARALLEL_TOKEN mode=persistent case=2 index=20 position=44 got=1492 expected=1492 cpu_ns=28976721 submit_ns=18 gpu_ns=28974784
+[   78.484105] L1_PARALLEL_TOKEN mode=persistent case=2 index=21 position=45 got=498 expected=498 cpu_ns=29482659 submit_ns=18 gpu_ns=29481024
+[   78.484988] L1_PARALLEL_TOKEN mode=persistent case=2 index=22 position=46 got=1281 expected=1281 cpu_ns=30003917 submit_ns=18 gpu_ns=30002112
+[   78.485880] L1_PARALLEL_TOKEN mode=persistent case=2 index=23 position=47 got=279 expected=279 cpu_ns=30500193 submit_ns=18 gpu_ns=30498368
+[   78.486769] L1_PARALLEL_TOKEN mode=persistent case=2 index=24 position=48 got=1429 expected=1429 cpu_ns=31012927 submit_ns=18 gpu_ns=31011168
+[   78.487657] L1_PARALLEL_TOKEN mode=persistent case=2 index=25 position=49 got=315 expected=315 cpu_ns=31523373 submit_ns=18 gpu_ns=31521632
+[   78.488532] L1_PARALLEL_TOKEN mode=persistent case=2 index=26 position=50 got=697 expected=697 cpu_ns=32029628 submit_ns=18 gpu_ns=32027840
+[   78.489414] L1_PARALLEL_TOKEN mode=persistent case=2 index=27 position=51 got=6832 expected=6832 cpu_ns=32540663 submit_ns=17 gpu_ns=32539008
+[   78.490304] L1_PARALLEL_TOKEN mode=persistent case=2 index=28 position=52 got=11618 expected=11618 cpu_ns=33051267 submit_ns=18 gpu_ns=33049600
+[   78.491222] L1_PARALLEL_TOKEN mode=persistent case=2 index=29 position=53 got=1447 expected=1447 cpu_ns=33546146 submit_ns=18 gpu_ns=33544416
+[   78.492115] L1_PARALLEL_TOKEN mode=persistent case=2 index=30 position=54 got=16 expected=16 cpu_ns=34062834 submit_ns=18 gpu_ns=34061152
+[   78.492996] L1_PARALLEL_TOKEN mode=persistent case=2 index=31 position=55 got=13 expected=13 cpu_ns=34571598 submit_ns=18 gpu_ns=34570016
+[   78.493864] L1_PARALLEL_TOKEN mode=persistent case=2 index=32 position=56 got=3070 expected=3070 cpu_ns=35082708 submit_ns=18 gpu_ns=35081088
+[   78.494771] L1_PARALLEL_TOKEN mode=persistent case=2 index=33 position=57 got=3479 expected=3479 cpu_ns=35592905 submit_ns=18 gpu_ns=35591296
+[   78.495667] L1_PARALLEL_TOKEN mode=persistent case=2 index=34 position=58 got=448 expected=448 cpu_ns=36095377 submit_ns=19 gpu_ns=36093856
+[   78.496556] L1_PARALLEL_TOKEN mode=persistent case=2 index=35 position=59 got=264 expected=264 cpu_ns=36596893 submit_ns=18 gpu_ns=36595296
+[   78.497439] L1_PARALLEL_TOKEN mode=persistent case=2 index=36 position=60 got=2797 expected=2797 cpu_ns=37103809 submit_ns=19 gpu_ns=37102048
+[   78.498352] L1_PARALLEL_TOKEN mode=persistent case=2 index=37 position=61 got=5795 expected=5795 cpu_ns=37632269 submit_ns=19 gpu_ns=37630784
+[   78.499245] L1_PARALLEL_TOKEN mode=persistent case=2 index=38 position=62 got=334 expected=334 cpu_ns=38128064 submit_ns=18 gpu_ns=38126432
+[   78.500130] L1_PARALLEL_TOKEN mode=persistent case=2 index=39 position=63 got=1365 expected=1365 cpu_ns=38636040 submit_ns=19 gpu_ns=38634656
+[   78.501035] L1_PARALLEL_TOKEN mode=persistent case=2 index=40 position=64 got=2573 expected=2573 cpu_ns=39158356 submit_ns=18 gpu_ns=39156832
+[   78.501925] L1_PARALLEL_TOKEN mode=persistent case=2 index=41 position=65 got=3151 expected=3151 cpu_ns=39655831 submit_ns=18 gpu_ns=39654304
+[   78.502867] L1_PARALLEL_TOKEN mode=persistent case=2 index=42 position=66 got=11 expected=11 cpu_ns=40175068 submit_ns=18 gpu_ns=40173600
+[   78.503739] L1_PARALLEL_TOKEN mode=persistent case=2 index=43 position=67 got=88153 expected=88153 cpu_ns=40675691 submit_ns=17 gpu_ns=40674272
+[   78.504652] L1_PARALLEL_TOKEN mode=persistent case=2 index=44 position=68 got=8845 expected=8845 cpu_ns=41180848 submit_ns=18 gpu_ns=41179520
+[   78.505549] L1_PARALLEL_TOKEN mode=persistent case=2 index=45 position=69 got=311 expected=311 cpu_ns=41676601 submit_ns=18 gpu_ns=41675200
+[   78.506450] L1_PARALLEL_TOKEN mode=persistent case=2 index=46 position=70 got=2506 expected=2506 cpu_ns=42192506 submit_ns=18 gpu_ns=42191072
+[   78.507339] L1_PARALLEL_TOKEN mode=persistent case=2 index=47 position=71 got=24798 expected=24798 cpu_ns=42707157 submit_ns=18 gpu_ns=42705920
+[   78.508240] L1_PARALLEL_TOKEN mode=persistent case=2 index=48 position=72 got=1550 expected=1550 cpu_ns=43221494 submit_ns=18 gpu_ns=43220160
+[   78.509132] L1_PARALLEL_TOKEN mode=persistent case=2 index=49 position=73 got=13 expected=13 cpu_ns=43718097 submit_ns=18 gpu_ns=43716736
+[   78.509988] L1_PARALLEL_TOKEN mode=persistent case=2 index=50 position=74 got=2303 expected=2303 cpu_ns=44233667 submit_ns=18 gpu_ns=44232320
+[   78.510887] L1_PARALLEL_TOKEN mode=persistent case=2 index=51 position=75 got=256 expected=256 cpu_ns=44736765 submit_ns=18 gpu_ns=44735392
+[   78.511759] L1_PARALLEL_TOKEN mode=persistent case=2 index=52 position=76 got=353 expected=353 cpu_ns=45269184 submit_ns=18 gpu_ns=45267840
+[   78.512631] L1_PARALLEL_TOKEN mode=persistent case=2 index=53 position=77 got=13314 expected=13314 cpu_ns=45762840 submit_ns=18 gpu_ns=45761504
+[   78.513532] L1_PARALLEL_TOKEN mode=persistent case=2 index=54 position=78 got=53386 expected=53386 cpu_ns=46256054 submit_ns=18 gpu_ns=46255072
+[   78.514439] L1_PARALLEL_TOKEN mode=persistent case=2 index=55 position=79 got=330 expected=330 cpu_ns=46778032 submit_ns=18 gpu_ns=46776736
+[   78.515310] L1_PARALLEL_TOKEN mode=persistent case=2 index=56 position=80 got=40 expected=40 cpu_ns=47295236 submit_ns=17 gpu_ns=47294176
+[   78.516168] L1_PARALLEL_TOKEN mode=persistent case=2 index=57 position=81 got=1366 expected=1366 cpu_ns=47793644 submit_ns=18 gpu_ns=47792448
+[   78.517056] L1_PARALLEL_TOKEN mode=persistent case=2 index=58 position=82 got=311 expected=311 cpu_ns=48304876 submit_ns=18 gpu_ns=48303648
+[   78.517926] L1_PARALLEL_TOKEN mode=persistent case=2 index=59 position=83 got=3960 expected=3960 cpu_ns=48807050 submit_ns=21 gpu_ns=48805984
+[   78.518820] L1_PARALLEL_TOKEN mode=persistent case=2 index=60 position=84 got=15154 expected=15154 cpu_ns=49317205 submit_ns=17 gpu_ns=49316000
+[   78.519718] L1_PARALLEL_TOKEN mode=persistent case=2 index=61 position=85 got=369 expected=369 cpu_ns=49817699 submit_ns=18 gpu_ns=49816640
+[   78.520604] L1_PARALLEL_TOKEN mode=persistent case=2 index=62 position=86 got=264 expected=264 cpu_ns=50317855 submit_ns=18 gpu_ns=50316672
+[   78.521489] L1_PARALLEL_TOKEN mode=persistent case=2 index=63 position=87 got=2618 expected=2618 cpu_ns=50837691 submit_ns=18 gpu_ns=50836384
+[   78.522418] L1_PARALLEL_TOKEN mode=persistent case=3 index=0 position=25 got=641 expected=641 cpu_ns=19321637 submit_ns=20 gpu_ns=19319616
+[   78.523290] L1_PARALLEL_TOKEN mode=persistent case=3 index=1 position=26 got=279 expected=279 cpu_ns=19828625 submit_ns=25 gpu_ns=19826496
+[   78.524163] L1_PARALLEL_TOKEN mode=persistent case=3 index=2 position=27 got=1042 expected=1042 cpu_ns=20336475 submit_ns=18 gpu_ns=20334432
+[   78.525048] L1_PARALLEL_TOKEN mode=persistent case=3 index=3 position=28 got=220 expected=220 cpu_ns=20844290 submit_ns=18 gpu_ns=20842176
+[   78.525912] L1_PARALLEL_TOKEN mode=persistent case=3 index=4 position=29 got=17 expected=17 cpu_ns=21352975 submit_ns=18 gpu_ns=21350912
+[   78.526784] L1_PARALLEL_TOKEN mode=persistent case=3 index=5 position=30 got=16 expected=16 cpu_ns=21850963 submit_ns=18 gpu_ns=21849024
+[   78.527642] L1_PARALLEL_TOKEN mode=persistent case=3 index=6 position=31 got=19 expected=19 cpu_ns=22363023 submit_ns=18 gpu_ns=22361056
+[   78.528504] L1_PARALLEL_TOKEN mode=persistent case=3 index=7 position=32 got=22 expected=22 cpu_ns=22879214 submit_ns=18 gpu_ns=22877280
+[   78.529362] L1_PARALLEL_TOKEN mode=persistent case=3 index=8 position=33 got=11 expected=11 cpu_ns=23388882 submit_ns=18 gpu_ns=23386880
+[   78.530231] L1_PARALLEL_TOKEN mode=persistent case=3 index=9 position=34 got=21048 expected=21048 cpu_ns=23897625 submit_ns=18 gpu_ns=23895648
+[   78.531121] L1_PARALLEL_TOKEN mode=persistent case=3 index=10 position=35 got=1030 expected=1030 cpu_ns=24410347 submit_ns=17 gpu_ns=24408640
+[   78.532008] L1_PARALLEL_TOKEN mode=persistent case=3 index=11 position=36 got=3635 expected=3635 cpu_ns=24910953 submit_ns=18 gpu_ns=24908960
+[   78.532891] L1_PARALLEL_TOKEN mode=persistent case=3 index=12 position=37 got=264 expected=264 cpu_ns=25418304 submit_ns=18 gpu_ns=25416352
+[   78.533898] L1_PARALLEL_TOKEN mode=persistent case=3 index=13 position=38 got=18719 expected=18719 cpu_ns=25922722 submit_ns=18 gpu_ns=25920704
+[   78.534930] L1_PARALLEL_TOKEN mode=persistent case=3 index=14 position=39 got=315 expected=315 cpu_ns=26436684 submit_ns=17 gpu_ns=26434880
+[   78.535887] L1_PARALLEL_TOKEN mode=persistent case=3 index=15 position=40 got=18770 expected=18770 cpu_ns=26944280 submit_ns=18 gpu_ns=26942400
+[   78.536945] L1_PARALLEL_TOKEN mode=persistent case=3 index=16 position=41 got=323 expected=323 cpu_ns=27444768 submit_ns=18 gpu_ns=27442976
+[   78.537968] L1_PARALLEL_TOKEN mode=persistent case=3 index=17 position=42 got=26403 expected=26403 cpu_ns=27966381 submit_ns=18 gpu_ns=27964544
+[   78.539032] L1_PARALLEL_TOKEN mode=persistent case=3 index=18 position=43 got=13 expected=13 cpu_ns=28462219 submit_ns=18 gpu_ns=28372352
+[   78.540043] L1_PARALLEL_TOKEN mode=persistent case=3 index=19 position=44 got=576 expected=576 cpu_ns=28985107 submit_ns=17 gpu_ns=28983200
+[   78.541071] L1_PARALLEL_TOKEN mode=persistent case=3 index=20 position=45 got=11580 expected=11580 cpu_ns=29485945 submit_ns=18 gpu_ns=29484160
+[   78.542122] L1_PARALLEL_TOKEN mode=persistent case=3 index=21 position=46 got=11 expected=11 cpu_ns=30002300 submit_ns=18 gpu_ns=30000512
+[   78.543146] L1_PARALLEL_TOKEN mode=persistent case=3 index=22 position=47 got=3055 expected=3055 cpu_ns=30510146 submit_ns=18 gpu_ns=30508384
+[   78.544139] L1_PARALLEL_TOKEN mode=persistent case=3 index=23 position=48 got=93988 expected=93988 cpu_ns=31025230 submit_ns=18 gpu_ns=31023488
+[   78.545146] L1_PARALLEL_TOKEN mode=persistent case=3 index=24 position=49 got=323 expected=323 cpu_ns=31519164 submit_ns=17 gpu_ns=31517376
+[   78.546088] L1_PARALLEL_TOKEN mode=persistent case=3 index=25 position=50 got=59437 expected=59437 cpu_ns=32050900 submit_ns=21 gpu_ns=32049152
+[   78.547094] L1_PARALLEL_TOKEN mode=persistent case=3 index=26 position=51 got=4785 expected=4785 cpu_ns=32553129 submit_ns=18 gpu_ns=32551424
+[   78.548088] L1_PARALLEL_TOKEN mode=persistent case=3 index=27 position=52 got=15368 expected=15368 cpu_ns=33052463 submit_ns=18 gpu_ns=33050752
+[   78.549147] L1_PARALLEL_TOKEN mode=persistent case=3 index=28 position=53 got=11 expected=11 cpu_ns=33548825 submit_ns=18 gpu_ns=33547072
+[   78.550129] L1_PARALLEL_TOKEN mode=persistent case=3 index=29 position=54 got=1030 expected=1030 cpu_ns=34059039 submit_ns=19 gpu_ns=34057344
+[   78.551113] L1_PARALLEL_TOKEN mode=persistent case=3 index=30 position=55 got=3635 expected=3635 cpu_ns=34575394 submit_ns=18 gpu_ns=34573472
+[   78.552152] L1_PARALLEL_TOKEN mode=persistent case=3 index=31 position=56 got=264 expected=264 cpu_ns=35082044 submit_ns=21 gpu_ns=35080384
+[   78.553185] L1_PARALLEL_TOKEN mode=persistent case=3 index=32 position=57 got=52314 expected=52314 cpu_ns=35591660 submit_ns=18 gpu_ns=35590048
+[   78.554133] L1_PARALLEL_TOKEN mode=persistent case=3 index=33 position=58 got=28049 expected=28049 cpu_ns=36096720 submit_ns=18 gpu_ns=36095136
+[   78.555041] L1_PARALLEL_TOKEN mode=persistent case=3 index=34 position=59 got=44782 expected=44782 cpu_ns=36603215 submit_ns=17 gpu_ns=36601568
+[   78.555936] L1_PARALLEL_TOKEN mode=persistent case=3 index=35 position=60 got=13 expected=13 cpu_ns=37106424 submit_ns=18 gpu_ns=37104608
+[   78.556801] L1_PARALLEL_TOKEN mode=persistent case=3 index=36 position=61 got=576 expected=576 cpu_ns=37616325 submit_ns=17 gpu_ns=37614688
+[   78.557677] L1_PARALLEL_TOKEN mode=persistent case=3 index=37 position=62 got=3283 expected=3283 cpu_ns=38132239 submit_ns=18 gpu_ns=38130752
+[   78.558573] L1_PARALLEL_TOKEN mode=persistent case=3 index=38 position=63 got=315 expected=315 cpu_ns=38628553 submit_ns=19 gpu_ns=38627008
+[   78.559452] L1_PARALLEL_TOKEN mode=persistent case=3 index=39 position=64 got=4104 expected=4104 cpu_ns=39156295 submit_ns=18 gpu_ns=39154848
+[   78.560345] L1_PARALLEL_TOKEN mode=persistent case=3 index=40 position=65 got=67 expected=67 cpu_ns=39666723 submit_ns=18 gpu_ns=39665184
+[   78.561214] L1_PARALLEL_TOKEN mode=persistent case=3 index=41 position=66 got=269 expected=269 cpu_ns=40153335 submit_ns=18 gpu_ns=40151936
+[   78.562087] L1_PARALLEL_TOKEN mode=persistent case=3 index=42 position=67 got=11 expected=11 cpu_ns=40668879 submit_ns=17 gpu_ns=40667488
+[   78.562958] L1_PARALLEL_TOKEN mode=persistent case=3 index=43 position=68 got=88677 expected=88677 cpu_ns=41175103 submit_ns=18 gpu_ns=41173632
+[   78.563853] L1_PARALLEL_TOKEN mode=persistent case=3 index=44 position=69 got=389 expected=389 cpu_ns=41681847 submit_ns=18 gpu_ns=41680320
+[   78.564729] L1_PARALLEL_TOKEN mode=persistent case=3 index=45 position=70 got=279 expected=279 cpu_ns=42193111 submit_ns=19 gpu_ns=42191456
+[   78.565602] L1_PARALLEL_TOKEN mode=persistent case=3 index=46 position=71 got=6821 expected=6821 cpu_ns=42696585 submit_ns=18 gpu_ns=42695136
+[   78.566497] L1_PARALLEL_TOKEN mode=persistent case=3 index=47 position=72 got=315 expected=315 cpu_ns=43212849 submit_ns=18 gpu_ns=43211360
+[   78.567370] L1_PARALLEL_TOKEN mode=persistent case=3 index=48 position=73 got=279 expected=279 cpu_ns=43711114 submit_ns=19 gpu_ns=43709536
+[   78.568242] L1_PARALLEL_TOKEN mode=persistent case=3 index=49 position=74 got=3731 expected=3731 cpu_ns=44242927 submit_ns=18 gpu_ns=44241568
+[   78.569130] L1_PARALLEL_TOKEN mode=persistent case=3 index=50 position=75 got=9680 expected=9680 cpu_ns=44738418 submit_ns=18 gpu_ns=44737024
+[   78.570016] L1_PARALLEL_TOKEN mode=persistent case=3 index=51 position=76 got=372 expected=372 cpu_ns=45258427 submit_ns=22 gpu_ns=45257088
+[   78.570896] L1_PARALLEL_TOKEN mode=persistent case=3 index=52 position=77 got=11 expected=11 cpu_ns=45759184 submit_ns=19 gpu_ns=45757920
+[   78.571758] L1_PARALLEL_TOKEN mode=persistent case=3 index=53 position=78 got=572 expected=572 cpu_ns=46261169 submit_ns=21 gpu_ns=46259840
+[   78.572632] L1_PARALLEL_TOKEN mode=persistent case=3 index=54 position=79 got=264 expected=264 cpu_ns=46779777 submit_ns=18 gpu_ns=46778464
+[   78.573510] L1_PARALLEL_TOKEN mode=persistent case=3 index=55 position=80 got=44782 expected=44782 cpu_ns=47286185 submit_ns=18 gpu_ns=47284896
+[   78.574419] L1_PARALLEL_TOKEN mode=persistent case=3 index=56 position=81 got=315 expected=315 cpu_ns=47794523 submit_ns=19 gpu_ns=47793184
+[   78.575292] L1_PARALLEL_TOKEN mode=persistent case=3 index=57 position=82 got=3738 expected=3738 cpu_ns=48292164 submit_ns=18 gpu_ns=48291104
+[   78.576179] L1_PARALLEL_TOKEN mode=persistent case=3 index=58 position=83 got=6749 expected=6749 cpu_ns=48808703 submit_ns=18 gpu_ns=48807680
+[   78.577068] L1_PARALLEL_TOKEN mode=persistent case=3 index=59 position=84 got=89489 expected=89489 cpu_ns=49324637 submit_ns=18 gpu_ns=49323424
+[   78.577971] L1_PARALLEL_TOKEN mode=persistent case=3 index=60 position=85 got=13 expected=13 cpu_ns=49815349 submit_ns=18 gpu_ns=49813984
+[   78.578850] L1_PARALLEL_TOKEN mode=persistent case=3 index=61 position=86 got=5692 expected=5692 cpu_ns=50315157 submit_ns=18 gpu_ns=50314048
+[   78.579739] L1_PARALLEL_TOKEN mode=persistent case=3 index=62 position=87 got=11 expected=11 cpu_ns=50826375 submit_ns=19 gpu_ns=50825440
+[   78.580602] L1_PARALLEL_TOKEN mode=persistent case=3 index=63 position=88 got=264 expected=264 cpu_ns=51344447 submit_ns=18 gpu_ns=51343264
+[   78.581481] L1_PARALLEL_TOKEN mode=persistent case=4 index=0 position=25 got=24973 expected=24973 cpu_ns=19321051 submit_ns=22 gpu_ns=19318784
+[   78.582388] L1_PARALLEL_TOKEN mode=persistent case=4 index=1 position=26 got=16002 expected=16002 cpu_ns=19829517 submit_ns=18 gpu_ns=19827296
+[   78.583283] L1_PARALLEL_TOKEN mode=persistent case=4 index=2 position=27 got=374 expected=374 cpu_ns=20334587 submit_ns=19 gpu_ns=20332544
+[   78.584160] L1_PARALLEL_TOKEN mode=persistent case=4 index=3 position=28 got=264 expected=264 cpu_ns=20853882 submit_ns=18 gpu_ns=20851872
+[   78.585042] L1_PARALLEL_TOKEN mode=persistent case=4 index=4 position=29 got=95178 expected=95178 cpu_ns=21349818 submit_ns=18 gpu_ns=21347808
+[   78.585939] L1_PARALLEL_TOKEN mode=persistent case=4 index=5 position=30 got=1882 expected=1882 cpu_ns=21860549 submit_ns=18 gpu_ns=21858432
+[   78.586856] L1_PARALLEL_TOKEN mode=persistent case=4 index=6 position=31 got=429 expected=429 cpu_ns=22358319 submit_ns=19 gpu_ns=22356256
+[   78.587732] L1_PARALLEL_TOKEN mode=persistent case=4 index=7 position=32 got=17601 expected=17601 cpu_ns=22872409 submit_ns=18 gpu_ns=22870368
+[   78.588629] L1_PARALLEL_TOKEN mode=persistent case=4 index=8 position=33 got=3807 expected=3807 cpu_ns=23391745 submit_ns=18 gpu_ns=23389856
+[   78.589515] L1_PARALLEL_TOKEN mode=persistent case=4 index=9 position=34 got=7354 expected=7354 cpu_ns=23891522 submit_ns=18 gpu_ns=23889792
+[   78.590397] L1_PARALLEL_TOKEN mode=persistent case=4 index=10 position=35 got=11 expected=11 cpu_ns=24411738 submit_ns=18 gpu_ns=24409792
+[   78.591257] L1_PARALLEL_TOKEN mode=persistent case=4 index=11 position=36 got=1817 expected=1817 cpu_ns=24916983 submit_ns=18 gpu_ns=24915296
+[   78.592146] L1_PARALLEL_TOKEN mode=persistent case=4 index=12 position=37 got=5619 expected=5619 cpu_ns=25429139 submit_ns=17 gpu_ns=25427200
+[   78.593037] L1_PARALLEL_TOKEN mode=persistent case=4 index=13 position=38 got=264 expected=264 cpu_ns=25936251 submit_ns=18 gpu_ns=25934336
+[   78.593907] L1_PARALLEL_TOKEN mode=persistent case=4 index=14 position=39 got=16587 expected=16587 cpu_ns=26436793 submit_ns=18 gpu_ns=26434880
+[   78.594807] L1_PARALLEL_TOKEN mode=persistent case=4 index=15 position=40 got=3476 expected=3476 cpu_ns=26944303 submit_ns=17 gpu_ns=26942432
+[   78.595694] L1_PARALLEL_TOKEN mode=persistent case=4 index=16 position=41 got=304 expected=304 cpu_ns=27450533 submit_ns=25 gpu_ns=27448640
+[   78.596578] L1_PARALLEL_TOKEN mode=persistent case=4 index=17 position=42 got=279 expected=279 cpu_ns=27959381 submit_ns=18 gpu_ns=27957408
+[   78.597461] L1_PARALLEL_TOKEN mode=persistent case=4 index=18 position=43 got=1590 expected=1590 cpu_ns=28469600 submit_ns=18 gpu_ns=28467648
+[   78.598348] L1_PARALLEL_TOKEN mode=persistent case=4 index=19 position=44 got=1985 expected=1985 cpu_ns=28974049 submit_ns=18 gpu_ns=28972224
+[   78.599234] L1_PARALLEL_TOKEN mode=persistent case=4 index=20 position=45 got=13 expected=13 cpu_ns=29487437 submit_ns=18 gpu_ns=29485632
+[   78.600096] L1_PARALLEL_TOKEN mode=persistent case=4 index=21 position=46 got=5692 expected=5692 cpu_ns=29990638 submit_ns=18 gpu_ns=29989056
+[   78.600982] L1_PARALLEL_TOKEN mode=persistent case=4 index=22 position=47 got=594 expected=594 cpu_ns=30505709 submit_ns=18 gpu_ns=30503712
+[   78.601854] L1_PARALLEL_TOKEN mode=persistent case=4 index=23 position=48 got=264 expected=264 cpu_ns=31022990 submit_ns=18 gpu_ns=31021344
+[   78.602731] L1_PARALLEL_TOKEN mode=persistent case=4 index=24 position=49 got=3019 expected=3019 cpu_ns=31526153 submit_ns=18 gpu_ns=31524384
+[   78.603614] L1_PARALLEL_TOKEN mode=persistent case=4 index=25 position=50 got=14319 expected=14319 cpu_ns=32034531 submit_ns=18 gpu_ns=32032896
+[   78.604512] L1_PARALLEL_TOKEN mode=persistent case=4 index=26 position=51 got=29208 expected=29208 cpu_ns=32546993 submit_ns=18 gpu_ns=32545280
+[   78.605411] L1_PARALLEL_TOKEN mode=persistent case=4 index=27 position=52 got=4008 expected=4008 cpu_ns=33046238 submit_ns=18 gpu_ns=33044384
+[   78.606309] L1_PARALLEL_TOKEN mode=persistent case=4 index=28 position=53 got=315 expected=315 cpu_ns=33553531 submit_ns=18 gpu_ns=33551936
+[   78.607181] L1_PARALLEL_TOKEN mode=persistent case=4 index=29 position=54 got=279 expected=279 cpu_ns=34062054 submit_ns=21 gpu_ns=34060416
+[   78.608053] L1_PARALLEL_TOKEN mode=persistent case=4 index=30 position=55 got=1882 expected=1882 cpu_ns=34572118 submit_ns=18 gpu_ns=34570432
+[   78.608938] L1_PARALLEL_TOKEN mode=persistent case=4 index=31 position=56 got=1447 expected=1447 cpu_ns=35080678 submit_ns=18 gpu_ns=35079104
+[   78.609823] L1_PARALLEL_TOKEN mode=persistent case=4 index=32 position=57 got=44364 expected=44364 cpu_ns=35586057 submit_ns=18 gpu_ns=35584416
+[   78.610723] L1_PARALLEL_TOKEN mode=persistent case=4 index=33 position=58 got=14374 expected=14374 cpu_ns=36091771 submit_ns=18 gpu_ns=36090272
+[   78.611619] L1_PARALLEL_TOKEN mode=persistent case=4 index=34 position=59 got=3070 expected=3070 cpu_ns=36609062 submit_ns=29 gpu_ns=36607296
+[   78.612501] L1_PARALLEL_TOKEN mode=persistent case=4 index=35 position=60 got=16 expected=16 cpu_ns=37116003 submit_ns=30 gpu_ns=37114432
+[   78.613362] L1_PARALLEL_TOKEN mode=persistent case=4 index=36 position=61 got=13 expected=13 cpu_ns=37611890 submit_ns=18 gpu_ns=37610368
+[   78.614229] L1_PARALLEL_TOKEN mode=persistent case=4 index=37 position=62 got=4968 expected=4968 cpu_ns=38125695 submit_ns=18 gpu_ns=38124160
+[   78.615111] L1_PARALLEL_TOKEN mode=persistent case=4 index=38 position=63 got=44152 expected=44152 cpu_ns=38635890 submit_ns=18 gpu_ns=38634560
+[   78.616005] L1_PARALLEL_TOKEN mode=persistent case=4 index=39 position=64 got=279 expected=279 cpu_ns=39153936 submit_ns=18 gpu_ns=39152384
+[   78.616878] L1_PARALLEL_TOKEN mode=persistent case=4 index=40 position=65 got=51175 expected=51175 cpu_ns=39662561 submit_ns=18 gpu_ns=39661312
+[   78.617771] L1_PARALLEL_TOKEN mode=persistent case=4 index=41 position=66 got=1019 expected=1019 cpu_ns=40162342 submit_ns=18 gpu_ns=40160864
+[   78.618661] L1_PARALLEL_TOKEN mode=persistent case=4 index=42 position=67 got=12 expected=12 cpu_ns=40675100 submit_ns=17 gpu_ns=40673600
+[   78.619518] L1_PARALLEL_TOKEN mode=persistent case=4 index=43 position=68 got=3070 expected=3070 cpu_ns=41175475 submit_ns=19 gpu_ns=41174016
+[   78.620402] L1_PARALLEL_TOKEN mode=persistent case=4 index=44 position=69 got=45747 expected=45747 cpu_ns=41672488 submit_ns=18 gpu_ns=41670336
+[   78.621300] L1_PARALLEL_TOKEN mode=persistent case=4 index=45 position=70 got=95518 expected=95518 cpu_ns=42186939 submit_ns=18 gpu_ns=42098560
+[   78.622193] L1_PARALLEL_TOKEN mode=persistent case=4 index=46 position=71 got=1446 expected=1446 cpu_ns=42696989 submit_ns=18 gpu_ns=42695584
+[   78.623081] L1_PARALLEL_TOKEN mode=persistent case=4 index=47 position=72 got=686 expected=686 cpu_ns=43213060 submit_ns=18 gpu_ns=43211520
+[   78.623949] L1_PARALLEL_TOKEN mode=persistent case=4 index=48 position=73 got=1184 expected=1184 cpu_ns=43735602 submit_ns=17 gpu_ns=43734304
+[   78.624835] L1_PARALLEL_TOKEN mode=persistent case=4 index=49 position=74 got=19828 expected=19828 cpu_ns=44225011 submit_ns=18 gpu_ns=44223648
+[   78.625741] L1_PARALLEL_TOKEN mode=persistent case=4 index=50 position=75 got=11 expected=11 cpu_ns=44753645 submit_ns=18 gpu_ns=44752224
+[   78.626618] L1_PARALLEL_TOKEN mode=persistent case=4 index=51 position=76 got=3015 expected=3015 cpu_ns=45268438 submit_ns=18 gpu_ns=45267008
+[   78.627515] L1_PARALLEL_TOKEN mode=persistent case=4 index=52 position=77 got=11 expected=11 cpu_ns=45766833 submit_ns=18 gpu_ns=45765536
+[   78.628424] L1_PARALLEL_TOKEN mode=persistent case=4 index=53 position=78 got=40480 expected=40480 cpu_ns=46256862 submit_ns=17 gpu_ns=46255520
+[   78.629476] L1_PARALLEL_TOKEN mode=persistent case=4 index=54 position=79 got=11 expected=11 cpu_ns=46774623 submit_ns=19 gpu_ns=46773344
+[   78.630486] L1_PARALLEL_TOKEN mode=persistent case=4 index=55 position=80 got=12021 expected=12021 cpu_ns=47290296 submit_ns=19 gpu_ns=47289056
+[   78.631402] L1_PARALLEL_TOKEN mode=persistent case=4 index=56 position=81 got=11 expected=11 cpu_ns=47804692 submit_ns=18 gpu_ns=47803328
+[   78.632272] L1_PARALLEL_TOKEN mode=persistent case=4 index=57 position=82 got=13163 expected=13163 cpu_ns=48305138 submit_ns=18 gpu_ns=48303680
+[   78.633194] L1_PARALLEL_TOKEN mode=persistent case=4 index=58 position=83 got=11 expected=11 cpu_ns=48802869 submit_ns=19 gpu_ns=48801664
+[   78.634101] L1_PARALLEL_TOKEN mode=persistent case=4 index=59 position=84 got=323 expected=323 cpu_ns=49316218 submit_ns=18 gpu_ns=49314976
+[   78.635047] L1_PARALLEL_TOKEN mode=persistent case=4 index=60 position=85 got=45524 expected=45524 cpu_ns=49820642 submit_ns=18 gpu_ns=49819360
+[   78.636047] L1_PARALLEL_TOKEN mode=persistent case=4 index=61 position=86 got=18805 expected=18805 cpu_ns=50327544 submit_ns=17 gpu_ns=50326560
+[   78.636976] L1_PARALLEL_TOKEN mode=persistent case=4 index=62 position=87 got=476 expected=476 cpu_ns=50833879 submit_ns=19 gpu_ns=50832736
+[   78.637909] L1_PARALLEL_TOKEN mode=persistent case=4 index=63 position=88 got=14074 expected=14074 cpu_ns=51357791 submit_ns=18 gpu_ns=51356640
+[   78.639217] L1_PARALLEL_MODE_PASS mode=persistent tokens=320 steps=441 decode_steps=315 decode_cpu_ns=11082600957 decode_gpu_ns=11081371072
+[   94.680448] L1_PARALLEL_SHAPE_TOKEN mode=graph index=0 got=197 expected=197 cpu_ns=62908416 gpu_ns=62900512
+[   94.681189] L1_PARALLEL_SHAPE_TOKEN mode=graph index=1 got=197 expected=197 cpu_ns=63346334 gpu_ns=63338368
+[   94.681898] L1_PARALLEL_SHAPE_TOKEN mode=graph index=2 got=1 expected=1 cpu_ns=63797259 gpu_ns=63788992
+[   94.682593] L1_PARALLEL_SHAPE_TOKEN mode=graph index=3 got=197 expected=197 cpu_ns=64253648 gpu_ns=64245536
+[   94.683310] L1_PARALLEL_SHAPE_TOKEN mode=graph index=4 got=197 expected=197 cpu_ns=64689294 gpu_ns=64681472
+[   94.684030] L1_PARALLEL_SHAPE_TOKEN mode=graph index=5 got=1 expected=1 cpu_ns=65127010 gpu_ns=65118752
+[   94.684727] L1_PARALLEL_SHAPE_TOKEN mode=graph index=6 got=197 expected=197 cpu_ns=65583082 gpu_ns=65575168
+[   94.685444] L1_PARALLEL_SHAPE_TOKEN mode=graph index=7 got=197 expected=197 cpu_ns=66047565 gpu_ns=66039456
+[   94.686167] L1_PARALLEL_SHAPE_TOKEN mode=graph index=8 got=1 expected=1 cpu_ns=66480656 gpu_ns=66472864
+[   94.686862] L1_PARALLEL_SHAPE_TOKEN mode=graph index=9 got=197 expected=197 cpu_ns=66934566 gpu_ns=66926592
+[   94.687595] L1_PARALLEL_SHAPE_TOKEN mode=graph index=10 got=197 expected=197 cpu_ns=67379610 gpu_ns=67371552
+[   94.688325] L1_PARALLEL_SHAPE_TOKEN mode=graph index=11 got=1 expected=1 cpu_ns=67823866 gpu_ns=67816064
+[   94.689033] L1_PARALLEL_SHAPE_TOKEN mode=graph index=12 got=197 expected=197 cpu_ns=68277423 gpu_ns=68269600
+[   94.689766] L1_PARALLEL_SHAPE_TOKEN mode=graph index=13 got=197 expected=197 cpu_ns=68740083 gpu_ns=68732160
+[   94.690482] L1_PARALLEL_SHAPE_TOKEN mode=graph index=14 got=1 expected=1 cpu_ns=69168877 gpu_ns=69160768
+[   94.691158] L1_PARALLEL_SHAPE_TOKEN mode=graph index=15 got=197 expected=197 cpu_ns=69608094 gpu_ns=69600224
+[   94.691860] L1_PARALLEL_SHAPE_TOKEN mode=graph index=16 got=197 expected=197 cpu_ns=70062018 gpu_ns=70054016
+[   94.692548] L1_PARALLEL_SHAPE_TOKEN mode=graph index=17 got=1 expected=1 cpu_ns=70526853 gpu_ns=70519072
+[   94.693232] L1_PARALLEL_SHAPE_TOKEN mode=graph index=18 got=197 expected=197 cpu_ns=70961740 gpu_ns=70953952
+[   94.693933] L1_PARALLEL_SHAPE_TOKEN mode=graph index=19 got=197 expected=197 cpu_ns=71411219 gpu_ns=71403520
+[   94.694621] L1_PARALLEL_SHAPE_TOKEN mode=graph index=20 got=1 expected=1 cpu_ns=71861087 gpu_ns=71853376
+[   94.695296] L1_PARALLEL_SHAPE_TOKEN mode=graph index=21 got=197 expected=197 cpu_ns=72302870 gpu_ns=72295232
+[   94.695994] L1_PARALLEL_SHAPE_TOKEN mode=graph index=22 got=197 expected=197 cpu_ns=72740478 gpu_ns=72732800
+[   94.696685] L1_PARALLEL_SHAPE_TOKEN mode=graph index=23 got=1 expected=1 cpu_ns=73172992 gpu_ns=73164960
+[   94.697385] L1_PARALLEL_SHAPE_TOKEN mode=graph index=24 got=197 expected=197 cpu_ns=73632646 gpu_ns=73624864
+[   94.698111] L1_PARALLEL_SHAPE_TOKEN mode=graph index=25 got=197 expected=197 cpu_ns=74096732 gpu_ns=74088928
+[   94.698835] L1_PARALLEL_SHAPE_TOKEN mode=graph index=26 got=1 expected=1 cpu_ns=74529877 gpu_ns=74522272
+[   94.699499] L1_PARALLEL_SHAPE_TOKEN mode=graph index=27 got=197 expected=197 cpu_ns=74975631 gpu_ns=74967936
+[   94.700216] L1_PARALLEL_SHAPE_TOKEN mode=graph index=28 got=197 expected=197 cpu_ns=75424937 gpu_ns=75417184
+[   94.700944] L1_PARALLEL_SHAPE_TOKEN mode=graph index=29 got=1 expected=1 cpu_ns=75878101 gpu_ns=75870208
+[   94.701647] L1_PARALLEL_SHAPE_TOKEN mode=graph index=30 got=197 expected=197 cpu_ns=76316277 gpu_ns=76308384
+[   94.702339] L1_PARALLEL_SHAPE_TOKEN mode=graph index=31 got=197 expected=197 cpu_ns=76754173 gpu_ns=76746176
+[   94.703022] L1_PARALLEL_SHAPE_TOKEN mode=graph index=32 got=1 expected=1 cpu_ns=77209354 gpu_ns=77201760
+[   94.703681] L1_PARALLEL_SHAPE_TOKEN mode=graph index=33 got=197 expected=197 cpu_ns=77659460 gpu_ns=77651904
+[   94.704361] L1_PARALLEL_SHAPE_TOKEN mode=graph index=34 got=197 expected=197 cpu_ns=78118801 gpu_ns=78111232
+[   94.705043] L1_PARALLEL_SHAPE_TOKEN mode=graph index=35 got=1 expected=1 cpu_ns=78559564 gpu_ns=78552032
+[   94.705677] L1_PARALLEL_SHAPE_TOKEN mode=graph index=36 got=197 expected=197 cpu_ns=79000646 gpu_ns=78992896
+[   94.706338] L1_PARALLEL_SHAPE_TOKEN mode=graph index=37 got=197 expected=197 cpu_ns=79434300 gpu_ns=79426528
+[   94.706999] L1_PARALLEL_SHAPE_TOKEN mode=graph index=38 got=1 expected=1 cpu_ns=79878420 gpu_ns=79870592
+[   94.707625] L1_PARALLEL_SHAPE_TOKEN mode=graph index=39 got=197 expected=197 cpu_ns=80343794 gpu_ns=80336224
+[   94.708301] L1_PARALLEL_SHAPE_TOKEN mode=graph index=40 got=197 expected=197 cpu_ns=80798131 gpu_ns=80790752
+[   94.708970] L1_PARALLEL_SHAPE_TOKEN mode=graph index=41 got=1 expected=1 cpu_ns=81239593 gpu_ns=81232096
+[   94.709597] L1_PARALLEL_SHAPE_TOKEN mode=graph index=42 got=197 expected=197 cpu_ns=81688112 gpu_ns=81680448
+[   94.710262] L1_PARALLEL_SHAPE_TOKEN mode=graph index=43 got=197 expected=197 cpu_ns=82133423 gpu_ns=82125888
+[   94.710921] L1_PARALLEL_SHAPE_TOKEN mode=graph index=44 got=1 expected=1 cpu_ns=82589172 gpu_ns=82581824
+[   94.711544] L1_PARALLEL_SHAPE_TOKEN mode=graph index=45 got=197 expected=197 cpu_ns=83042998 gpu_ns=83035648
+[   94.712199] L1_PARALLEL_SHAPE_TOKEN mode=graph index=46 got=197 expected=197 cpu_ns=83475780 gpu_ns=83468192
+[   94.712861] L1_PARALLEL_SHAPE_TOKEN mode=graph index=47 got=1 expected=1 cpu_ns=83917609 gpu_ns=83910144
+[   94.713485] L1_PARALLEL_SHAPE_TOKEN mode=graph index=48 got=197 expected=197 cpu_ns=84385487 gpu_ns=84378176
+[   94.714151] L1_PARALLEL_SHAPE_TOKEN mode=graph index=49 got=197 expected=197 cpu_ns=84809561 gpu_ns=84802208
+[   94.714806] L1_PARALLEL_SHAPE_TOKEN mode=graph index=50 got=1 expected=1 cpu_ns=85266762 gpu_ns=85259200
+[   94.715430] L1_PARALLEL_SHAPE_TOKEN mode=graph index=51 got=197 expected=197 cpu_ns=85726402 gpu_ns=85719072
+[   94.716089] L1_PARALLEL_SHAPE_TOKEN mode=graph index=52 got=197 expected=197 cpu_ns=86171685 gpu_ns=86164160
+[   94.716744] L1_PARALLEL_SHAPE_TOKEN mode=graph index=53 got=1 expected=1 cpu_ns=86608877 gpu_ns=86601504
+[   94.717379] L1_PARALLEL_SHAPE_TOKEN mode=graph index=54 got=197 expected=197 cpu_ns=87046755 gpu_ns=87039456
+[   94.718058] L1_PARALLEL_SHAPE_TOKEN mode=graph index=55 got=197 expected=197 cpu_ns=87507175 gpu_ns=87499968
+[   94.718710] L1_PARALLEL_SHAPE_TOKEN mode=graph index=56 got=1 expected=1 cpu_ns=87951014 gpu_ns=87943232
+[   94.719337] L1_PARALLEL_SHAPE_TOKEN mode=graph index=57 got=197 expected=197 cpu_ns=88402513 gpu_ns=88396032
+[   94.719995] L1_PARALLEL_SHAPE_TOKEN mode=graph index=58 got=197 expected=197 cpu_ns=88849707 gpu_ns=88842432
+[   94.720643] L1_PARALLEL_SHAPE_TOKEN mode=graph index=59 got=1 expected=1 cpu_ns=89274926 gpu_ns=89267200
+[   94.721287] L1_PARALLEL_SHAPE_TOKEN mode=graph index=60 got=197 expected=197 cpu_ns=89727263 gpu_ns=89719808
+[   94.721952] L1_PARALLEL_SHAPE_TOKEN mode=graph index=61 got=197 expected=197 cpu_ns=90188630 gpu_ns=90181344
+[   94.722599] L1_PARALLEL_SHAPE_TOKEN mode=graph index=62 got=1 expected=1 cpu_ns=90640347 gpu_ns=90633120
+[   94.723233] L1_PARALLEL_SHAPE_TOKEN mode=graph index=63 got=197 expected=197 cpu_ns=91085388 gpu_ns=91078240
+[   94.723894] L1_PARALLEL_SHAPE_TOKEN mode=graph index=64 got=197 expected=197 cpu_ns=91527125 gpu_ns=91520064
+[   94.724553] L1_PARALLEL_SHAPE_TOKEN mode=graph index=65 got=1 expected=1 cpu_ns=91983959 gpu_ns=91976896
+[   94.725216] L1_PARALLEL_SHAPE_TOKEN mode=graph index=66 got=197 expected=197 cpu_ns=92430985 gpu_ns=92423936
+[   94.725913] L1_PARALLEL_SHAPE_TOKEN mode=graph index=67 got=197 expected=197 cpu_ns=92875240 gpu_ns=92867968
+[   94.726597] L1_PARALLEL_SHAPE_TOKEN mode=graph index=68 got=1 expected=1 cpu_ns=93318923 gpu_ns=93311616
+[   94.727255] L1_PARALLEL_SHAPE_TOKEN mode=graph index=69 got=197 expected=197 cpu_ns=93761021 gpu_ns=93753824
+[   94.727959] L1_PARALLEL_SHAPE_TOKEN mode=graph index=70 got=197 expected=197 cpu_ns=94194500 gpu_ns=94187296
+[   94.728643] L1_PARALLEL_SHAPE_TOKEN mode=graph index=71 got=1 expected=1 cpu_ns=94639819 gpu_ns=94632608
+[   94.729304] L1_PARALLEL_SHAPE_TOKEN mode=graph index=72 got=197 expected=197 cpu_ns=95103359 gpu_ns=95096384
+[   94.730038] L1_PARALLEL_SHAPE_TOKEN mode=graph index=73 got=197 expected=197 cpu_ns=95555743 gpu_ns=95548832
+[   94.730844] L1_PARALLEL_SHAPE_TOKEN mode=graph index=74 got=1 expected=1 cpu_ns=95995734 gpu_ns=95988800
+[   94.731593] L1_PARALLEL_SHAPE_TOKEN mode=graph index=75 got=197 expected=197 cpu_ns=96454413 gpu_ns=96447360
+[   94.732394] L1_PARALLEL_SHAPE_TOKEN mode=graph index=76 got=197 expected=197 cpu_ns=96904151 gpu_ns=96897184
+[   94.733199] L1_PARALLEL_SHAPE_TOKEN mode=graph index=77 got=1 expected=1 cpu_ns=97346138 gpu_ns=97339104
+[   94.733981] L1_PARALLEL_SHAPE_TOKEN mode=graph index=78 got=197 expected=197 cpu_ns=97795402 gpu_ns=97788064
+[   94.734783] L1_PARALLEL_SHAPE_TOKEN mode=graph index=79 got=197 expected=197 cpu_ns=98240829 gpu_ns=98233984
+[   94.735491] L1_PARALLEL_SHAPE_TOKEN mode=graph index=80 got=1 expected=1 cpu_ns=98687095 gpu_ns=98680224
+[   94.736223] L1_PARALLEL_SHAPE_TOKEN mode=graph index=81 got=197 expected=197 cpu_ns=99134659 gpu_ns=99127744
+[   94.736979] L1_PARALLEL_SHAPE_TOKEN mode=graph index=82 got=197 expected=197 cpu_ns=99589127 gpu_ns=99581920
+[   94.737732] L1_PARALLEL_SHAPE_TOKEN mode=graph index=83 got=1 expected=1 cpu_ns=100013080 gpu_ns=100006240
+[   94.738475] L1_PARALLEL_SHAPE_TOKEN mode=graph index=84 got=197 expected=197 cpu_ns=100466264 gpu_ns=100459392
+[   94.739244] L1_PARALLEL_SHAPE_TOKEN mode=graph index=85 got=197 expected=197 cpu_ns=100923987 gpu_ns=100917184
+[   94.740060] L1_PARALLEL_SHAPE_TOKEN mode=graph index=86 got=1 expected=1 cpu_ns=101356201 gpu_ns=101349344
+[   94.740852] L1_PARALLEL_SHAPE_TOKEN mode=graph index=87 got=197 expected=197 cpu_ns=101822947 gpu_ns=101816096
+[   94.741669] L1_PARALLEL_SHAPE_TOKEN mode=graph index=88 got=197 expected=197 cpu_ns=102244614 gpu_ns=102237888
+[   94.742492] L1_PARALLEL_SHAPE_TOKEN mode=graph index=89 got=1 expected=1 cpu_ns=102680037 gpu_ns=102673088
+[   94.743281] L1_PARALLEL_SHAPE_TOKEN mode=graph index=90 got=197 expected=197 cpu_ns=103160499 gpu_ns=103153760
+[   94.744096] L1_PARALLEL_SHAPE_TOKEN mode=graph index=91 got=197 expected=197 cpu_ns=103587658 gpu_ns=103580960
+[   94.744916] L1_PARALLEL_SHAPE_TOKEN mode=graph index=92 got=1 expected=1 cpu_ns=104033477 gpu_ns=104026784
+[   94.745706] L1_PARALLEL_SHAPE_TOKEN mode=graph index=93 got=197 expected=197 cpu_ns=104489286 gpu_ns=104482464
+[   94.746534] L1_PARALLEL_SHAPE_TOKEN mode=graph index=94 got=197 expected=197 cpu_ns=104919907 gpu_ns=104913184
+[   94.747358] L1_PARALLEL_SHAPE_TOKEN mode=graph index=95 got=1 expected=1 cpu_ns=105368336 gpu_ns=105361600
+[   94.748160] L1_PARALLEL_SHAPE_TOKEN mode=graph index=96 got=197 expected=197 cpu_ns=105816919 gpu_ns=105810048
+[   94.749001] L1_PARALLEL_SHAPE_TOKEN mode=graph index=97 got=197 expected=197 cpu_ns=106248033 gpu_ns=106241376
+[   94.749852] L1_PARALLEL_SHAPE_TOKEN mode=graph index=98 got=1 expected=1 cpu_ns=106721067 gpu_ns=106714496
+[   94.750603] L1_PARALLEL_SHAPE_TOKEN mode=graph index=99 got=197 expected=197 cpu_ns=107158394 gpu_ns=107151712
+[   94.751304] L1_PARALLEL_SHAPE_TOKEN mode=graph index=100 got=197 expected=197 cpu_ns=107605963 gpu_ns=107599104
+[   94.752034] L1_PARALLEL_SHAPE_TOKEN mode=graph index=101 got=1 expected=1 cpu_ns=108061091 gpu_ns=108054432
+[   94.752726] L1_PARALLEL_SHAPE_TOKEN mode=graph index=102 got=197 expected=197 cpu_ns=108501448 gpu_ns=108494496
+[   94.753439] L1_PARALLEL_SHAPE_TOKEN mode=graph index=103 got=197 expected=197 cpu_ns=108950749 gpu_ns=108943872
+[   94.754168] L1_PARALLEL_SHAPE_TOKEN mode=graph index=104 got=1 expected=1 cpu_ns=109399109 gpu_ns=109392416
+[   94.754852] L1_PARALLEL_SHAPE_TOKEN mode=graph index=105 got=197 expected=197 cpu_ns=109848280 gpu_ns=109841664
+[   94.755555] L1_PARALLEL_SHAPE_TOKEN mode=graph index=106 got=197 expected=197 cpu_ns=110297664 gpu_ns=110291136
+[   94.756259] L1_PARALLEL_SHAPE_TOKEN mode=graph index=107 got=1 expected=1 cpu_ns=110763050 gpu_ns=110756352
+[   94.756943] L1_PARALLEL_SHAPE_TOKEN mode=graph index=108 got=197 expected=197 cpu_ns=111210090 gpu_ns=111203456
+[   94.757645] L1_PARALLEL_SHAPE_TOKEN mode=graph index=109 got=197 expected=197 cpu_ns=111648351 gpu_ns=111641696
+[   94.758351] L1_PARALLEL_SHAPE_TOKEN mode=graph index=110 got=1 expected=1 cpu_ns=112066212 gpu_ns=112059392
+[   94.759032] L1_PARALLEL_SHAPE_TOKEN mode=graph index=111 got=197 expected=197 cpu_ns=112533117 gpu_ns=112526400
+[   94.759735] L1_PARALLEL_SHAPE_TOKEN mode=graph index=112 got=197 expected=197 cpu_ns=112985076 gpu_ns=112978464
+[   94.760437] L1_PARALLEL_SHAPE_TOKEN mode=graph index=113 got=1 expected=1 cpu_ns=113422954 gpu_ns=113416512
+[   94.761120] L1_PARALLEL_SHAPE_TOKEN mode=graph index=114 got=197 expected=197 cpu_ns=113898888 gpu_ns=113892384
+[   94.761828] L1_PARALLEL_SHAPE_TOKEN mode=graph index=115 got=197 expected=197 cpu_ns=114325504 gpu_ns=114319040
+[   94.762527] L1_PARALLEL_SHAPE_TOKEN mode=graph index=116 got=1 expected=1 cpu_ns=114776542 gpu_ns=114770048
+[   94.763183] L1_PARALLEL_SHAPE_TOKEN mode=graph index=117 got=197 expected=197 cpu_ns=115237727 gpu_ns=115231328
+[   94.763858] L1_PARALLEL_SHAPE_TOKEN mode=graph index=118 got=197 expected=197 cpu_ns=115655252 gpu_ns=115648896
+[   94.764524] L1_PARALLEL_SHAPE_TOKEN mode=graph index=119 got=1 expected=1 cpu_ns=116120656 gpu_ns=116114208
+[   94.765181] L1_PARALLEL_SHAPE_TOKEN mode=graph index=120 got=197 expected=197 cpu_ns=116561560 gpu_ns=116555232
+[   94.765865] L1_PARALLEL_SHAPE_TOKEN mode=graph index=121 got=197 expected=197 cpu_ns=117002479 gpu_ns=116995936
+[   94.766528] L1_PARALLEL_SHAPE_TOKEN mode=graph index=122 got=1 expected=1 cpu_ns=117440539 gpu_ns=117434112
+[   94.767195] L1_PARALLEL_SHAPE_TOKEN mode=graph index=123 got=197 expected=197 cpu_ns=117900543 gpu_ns=117894016
+[   94.767894] L1_PARALLEL_SHAPE_TOKEN mode=graph index=124 got=197 expected=197 cpu_ns=118351711 gpu_ns=118345280
+[   94.768566] L1_PARALLEL_SHAPE_TOKEN mode=graph index=125 got=1 expected=1 cpu_ns=118802023 gpu_ns=118795680
+[   94.769232] L1_PARALLEL_SHAPE_TOKEN mode=graph index=126 got=197 expected=197 cpu_ns=119241816 gpu_ns=119235040
+[   94.769919] L1_PARALLEL_SHAPE_TOKEN mode=graph index=127 got=197 expected=197 cpu_ns=119684559 gpu_ns=119678240
+[   94.770585] L1_PARALLEL_SHAPE_PASS mode=graph input=128 output=128 steps=255 prefill_token_by_token=1 ttft_ns=4416616580 decode_steps=127 decode_cpu_ns=11623478528 decode_gpu_ns=11622562016 request_ns=16040122385
+[  112.945770] L1_PARALLEL_SHAPE_TOKEN mode=persistent index=0 got=197 expected=197 cpu_ns=71262148 gpu_ns=71261568
+[  112.946511] L1_PARALLEL_SHAPE_TOKEN mode=persistent index=1 got=197 expected=197 cpu_ns=71771265 gpu_ns=71770944
+[  112.947222] L1_PARALLEL_SHAPE_TOKEN mode=persistent index=2 got=1 expected=1 cpu_ns=72278009 gpu_ns=72277408
+[  112.947909] L1_PARALLEL_SHAPE_TOKEN mode=persistent index=3 got=197 expected=197 cpu_ns=72805115 gpu_ns=72804672
+[  112.948622] L1_PARALLEL_SHAPE_TOKEN mode=persistent index=4 got=197 expected=197 cpu_ns=73301912 gpu_ns=73301184
+[  112.949337] L1_PARALLEL_SHAPE_TOKEN mode=persistent index=5 got=1 expected=1 cpu_ns=73804961 gpu_ns=73804480
+[  112.950023] L1_PARALLEL_SHAPE_TOKEN mode=persistent index=6 got=197 expected=197 cpu_ns=74325216 gpu_ns=74324768
+[  112.950737] L1_PARALLEL_SHAPE_TOKEN mode=persistent index=7 got=197 expected=197 cpu_ns=74812996 gpu_ns=74812544
+[  112.951449] L1_PARALLEL_SHAPE_TOKEN mode=persistent index=8 got=1 expected=1 cpu_ns=75342258 gpu_ns=75341888
+[  112.952146] L1_PARALLEL_SHAPE_TOKEN mode=persistent index=9 got=197 expected=197 cpu_ns=75856273 gpu_ns=75855904
+[  112.952865] L1_PARALLEL_SHAPE_TOKEN mode=persistent index=10 got=197 expected=197 cpu_ns=76358145 gpu_ns=76357632
+[  112.953601] L1_PARALLEL_SHAPE_TOKEN mode=persistent index=11 got=1 expected=1 cpu_ns=76863160 gpu_ns=76862496
+[  112.954297] L1_PARALLEL_SHAPE_TOKEN mode=persistent index=12 got=197 expected=197 cpu_ns=77374415 gpu_ns=77374016
+[  112.955019] L1_PARALLEL_SHAPE_TOKEN mode=persistent index=13 got=197 expected=197 cpu_ns=77895018 gpu_ns=77894784
+[  112.955744] L1_PARALLEL_SHAPE_TOKEN mode=persistent index=14 got=1 expected=1 cpu_ns=78390647 gpu_ns=78390336
+[  112.956444] L1_PARALLEL_SHAPE_TOKEN mode=persistent index=15 got=197 expected=197 cpu_ns=78908755 gpu_ns=78908128
+[  112.957169] L1_PARALLEL_SHAPE_TOKEN mode=persistent index=16 got=197 expected=197 cpu_ns=79412244 gpu_ns=79412000
+[  112.957898] L1_PARALLEL_SHAPE_TOKEN mode=persistent index=17 got=1 expected=1 cpu_ns=79925682 gpu_ns=79925440
+[  112.958595] L1_PARALLEL_SHAPE_TOKEN mode=persistent index=18 got=197 expected=197 cpu_ns=80420344 gpu_ns=80420000
+[  112.959319] L1_PARALLEL_SHAPE_TOKEN mode=persistent index=19 got=197 expected=197 cpu_ns=80944735 gpu_ns=80944448
+[  112.960039] L1_PARALLEL_SHAPE_TOKEN mode=persistent index=20 got=1 expected=1 cpu_ns=81460102 gpu_ns=81459776
+[  112.960739] L1_PARALLEL_SHAPE_TOKEN mode=persistent index=21 got=197 expected=197 cpu_ns=81959065 gpu_ns=81959008
+[  112.961474] L1_PARALLEL_SHAPE_TOKEN mode=persistent index=22 got=197 expected=197 cpu_ns=82454813 gpu_ns=82454880
+[  112.962196] L1_PARALLEL_SHAPE_TOKEN mode=persistent index=23 got=1 expected=1 cpu_ns=82961694 gpu_ns=82961376
+[  112.962898] L1_PARALLEL_SHAPE_TOKEN mode=persistent index=24 got=197 expected=197 cpu_ns=83486794 gpu_ns=83486656
+[  112.963625] L1_PARALLEL_SHAPE_TOKEN mode=persistent index=25 got=197 expected=197 cpu_ns=83996952 gpu_ns=83996448
+[  112.964355] L1_PARALLEL_SHAPE_TOKEN mode=persistent index=26 got=1 expected=1 cpu_ns=84496709 gpu_ns=84496512
+[  112.965056] L1_PARALLEL_SHAPE_TOKEN mode=persistent index=27 got=197 expected=197 cpu_ns=85007883 gpu_ns=85007584
+[  112.965796] L1_PARALLEL_SHAPE_TOKEN mode=persistent index=28 got=197 expected=197 cpu_ns=85514817 gpu_ns=85514528
+[  112.966531] L1_PARALLEL_SHAPE_TOKEN mode=persistent index=29 got=1 expected=1 cpu_ns=86027500 gpu_ns=86027456
+[  112.967237] L1_PARALLEL_SHAPE_TOKEN mode=persistent index=30 got=197 expected=197 cpu_ns=86526405 gpu_ns=86526240
+[  112.967962] L1_PARALLEL_SHAPE_TOKEN mode=persistent index=31 got=197 expected=197 cpu_ns=87043911 gpu_ns=87043584
+[  112.968687] L1_PARALLEL_SHAPE_TOKEN mode=persistent index=32 got=1 expected=1 cpu_ns=87538347 gpu_ns=87538304
+[  112.969400] L1_PARALLEL_SHAPE_TOKEN mode=persistent index=33 got=197 expected=197 cpu_ns=88050622 gpu_ns=88050560
+[  112.970123] L1_PARALLEL_SHAPE_TOKEN mode=persistent index=34 got=197 expected=197 cpu_ns=88569117 gpu_ns=88567072
+[  112.970849] L1_PARALLEL_SHAPE_TOKEN mode=persistent index=35 got=1 expected=1 cpu_ns=89093840 gpu_ns=89093472
+[  112.971549] L1_PARALLEL_SHAPE_TOKEN mode=persistent index=36 got=197 expected=197 cpu_ns=89604267 gpu_ns=89604320
+[  112.972275] L1_PARALLEL_SHAPE_TOKEN mode=persistent index=37 got=197 expected=197 cpu_ns=90113027 gpu_ns=90113120
+[  112.972999] L1_PARALLEL_SHAPE_TOKEN mode=persistent index=38 got=1 expected=1 cpu_ns=90608917 gpu_ns=90609280
+[  112.973700] L1_PARALLEL_SHAPE_TOKEN mode=persistent index=39 got=197 expected=197 cpu_ns=91121236 gpu_ns=91121280
+[  112.974423] L1_PARALLEL_SHAPE_TOKEN mode=persistent index=40 got=197 expected=197 cpu_ns=91611974 gpu_ns=91612000
+[  112.975142] L1_PARALLEL_SHAPE_TOKEN mode=persistent index=41 got=1 expected=1 cpu_ns=92151415 gpu_ns=92151456
+[  112.975839] L1_PARALLEL_SHAPE_TOKEN mode=persistent index=42 got=197 expected=197 cpu_ns=92658462 gpu_ns=92658464
+[  112.976564] L1_PARALLEL_SHAPE_TOKEN mode=persistent index=43 got=197 expected=197 cpu_ns=93169391 gpu_ns=93169504
+[  112.977291] L1_PARALLEL_SHAPE_TOKEN mode=persistent index=44 got=1 expected=1 cpu_ns=93655925 gpu_ns=93656064
+[  112.977986] L1_PARALLEL_SHAPE_TOKEN mode=persistent index=45 got=197 expected=197 cpu_ns=94171051 gpu_ns=94171168
+[  112.978701] L1_PARALLEL_SHAPE_TOKEN mode=persistent index=46 got=197 expected=197 cpu_ns=94678229 gpu_ns=94678240
+[  112.979421] L1_PARALLEL_SHAPE_TOKEN mode=persistent index=47 got=1 expected=1 cpu_ns=95196827 gpu_ns=95197056
+[  112.980113] L1_PARALLEL_SHAPE_TOKEN mode=persistent index=48 got=197 expected=197 cpu_ns=95710397 gpu_ns=95710784
+[  112.980833] L1_PARALLEL_SHAPE_TOKEN mode=persistent index=49 got=197 expected=197 cpu_ns=96222277 gpu_ns=96222528
+[  112.981556] L1_PARALLEL_SHAPE_TOKEN mode=persistent index=50 got=1 expected=1 cpu_ns=96708612 gpu_ns=96708896
+[  112.982247] L1_PARALLEL_SHAPE_TOKEN mode=persistent index=51 got=197 expected=197 cpu_ns=97246734 gpu_ns=97246912
+[  112.982965] L1_PARALLEL_SHAPE_TOKEN mode=persistent index=52 got=197 expected=197 cpu_ns=97745387 gpu_ns=97745568
+[  112.983684] L1_PARALLEL_SHAPE_TOKEN mode=persistent index=53 got=1 expected=1 cpu_ns=98259539 gpu_ns=98259520
+[  112.984378] L1_PARALLEL_SHAPE_TOKEN mode=persistent index=54 got=197 expected=197 cpu_ns=98744625 gpu_ns=98745024
+[  112.985099] L1_PARALLEL_SHAPE_TOKEN mode=persistent index=55 got=197 expected=197 cpu_ns=99260003 gpu_ns=99260160
+[  112.985820] L1_PARALLEL_SHAPE_TOKEN mode=persistent index=56 got=1 expected=1 cpu_ns=99780139 gpu_ns=99780320
+[  112.986515] L1_PARALLEL_SHAPE_TOKEN mode=persistent index=57 got=197 expected=197 cpu_ns=100305496 gpu_ns=100305696
+[  112.987247] L1_PARALLEL_SHAPE_TOKEN mode=persistent index=58 got=197 expected=197 cpu_ns=100800897 gpu_ns=100801280
+[  112.987976] L1_PARALLEL_SHAPE_TOKEN mode=persistent index=59 got=1 expected=1 cpu_ns=101309158 gpu_ns=101309440
+[  112.988681] L1_PARALLEL_SHAPE_TOKEN mode=persistent index=60 got=197 expected=197 cpu_ns=101810804 gpu_ns=101811136
+[  112.989419] L1_PARALLEL_SHAPE_TOKEN mode=persistent index=61 got=197 expected=197 cpu_ns=102319669 gpu_ns=102320000
+[  112.990154] L1_PARALLEL_SHAPE_TOKEN mode=persistent index=62 got=1 expected=1 cpu_ns=102825687 gpu_ns=102825952
+[  112.990858] L1_PARALLEL_SHAPE_TOKEN mode=persistent index=63 got=197 expected=197 cpu_ns=103348497 gpu_ns=103348832
+[  112.991598] L1_PARALLEL_SHAPE_TOKEN mode=persistent index=64 got=197 expected=197 cpu_ns=103836614 gpu_ns=103836928
+[  112.992330] L1_PARALLEL_SHAPE_TOKEN mode=persistent index=65 got=1 expected=1 cpu_ns=104355509 gpu_ns=104355872
+[  112.993040] L1_PARALLEL_SHAPE_TOKEN mode=persistent index=66 got=197 expected=197 cpu_ns=104873570 gpu_ns=104873952
+[  112.993783] L1_PARALLEL_SHAPE_TOKEN mode=persistent index=67 got=197 expected=197 cpu_ns=105377726 gpu_ns=105378144
+[  112.994510] L1_PARALLEL_SHAPE_TOKEN mode=persistent index=68 got=1 expected=1 cpu_ns=105891349 gpu_ns=105891840
+[  112.995212] L1_PARALLEL_SHAPE_TOKEN mode=persistent index=69 got=197 expected=197 cpu_ns=106387236 gpu_ns=106387840
+[  112.995939] L1_PARALLEL_SHAPE_TOKEN mode=persistent index=70 got=197 expected=197 cpu_ns=106912691 gpu_ns=106913152
+[  112.996720] L1_PARALLEL_SHAPE_TOKEN mode=persistent index=71 got=1 expected=1 cpu_ns=107417329 gpu_ns=107417760
+[  112.997428] L1_PARALLEL_SHAPE_TOKEN mode=persistent index=72 got=197 expected=197 cpu_ns=107918828 gpu_ns=107919392
+[  112.998157] L1_PARALLEL_SHAPE_TOKEN mode=persistent index=73 got=197 expected=197 cpu_ns=108422809 gpu_ns=108423360
+[  112.998888] L1_PARALLEL_SHAPE_TOKEN mode=persistent index=74 got=1 expected=1 cpu_ns=108937079 gpu_ns=108937536
+[  112.999596] L1_PARALLEL_SHAPE_TOKEN mode=persistent index=75 got=197 expected=197 cpu_ns=109457692 gpu_ns=109458272
+[  113.000330] L1_PARALLEL_SHAPE_TOKEN mode=persistent index=76 got=197 expected=197 cpu_ns=109951517 gpu_ns=109952064
+[  113.001086] L1_PARALLEL_SHAPE_TOKEN mode=persistent index=77 got=1 expected=1 cpu_ns=110487082 gpu_ns=110487616
+[  113.001820] L1_PARALLEL_SHAPE_TOKEN mode=persistent index=78 got=197 expected=197 cpu_ns=110977052 gpu_ns=110977632
+[  113.002563] L1_PARALLEL_SHAPE_TOKEN mode=persistent index=79 got=197 expected=197 cpu_ns=111487162 gpu_ns=111487840
+[  113.003292] L1_PARALLEL_SHAPE_TOKEN mode=persistent index=80 got=1 expected=1 cpu_ns=112006314 gpu_ns=112006944
+[  113.003997] L1_PARALLEL_SHAPE_TOKEN mode=persistent index=81 got=197 expected=197 cpu_ns=112486889 gpu_ns=112487520
+[  113.004729] L1_PARALLEL_SHAPE_TOKEN mode=persistent index=82 got=197 expected=197 cpu_ns=112985654 gpu_ns=112986400
+[  113.005491] L1_PARALLEL_SHAPE_TOKEN mode=persistent index=83 got=1 expected=1 cpu_ns=113524425 gpu_ns=113525120
+[  113.006195] L1_PARALLEL_SHAPE_TOKEN mode=persistent index=84 got=197 expected=197 cpu_ns=114012613 gpu_ns=114013216
+[  113.006920] L1_PARALLEL_SHAPE_TOKEN mode=persistent index=85 got=197 expected=197 cpu_ns=114547021 gpu_ns=114547712
+[  113.007648] L1_PARALLEL_SHAPE_TOKEN mode=persistent index=86 got=1 expected=1 cpu_ns=115042109 gpu_ns=115042816
+[  113.008358] L1_PARALLEL_SHAPE_TOKEN mode=persistent index=87 got=197 expected=197 cpu_ns=115548267 gpu_ns=115549120
+[  113.009088] L1_PARALLEL_SHAPE_TOKEN mode=persistent index=88 got=197 expected=197 cpu_ns=116065044 gpu_ns=116065792
+[  113.009829] L1_PARALLEL_SHAPE_TOKEN mode=persistent index=89 got=1 expected=1 cpu_ns=116585107 gpu_ns=116585856
+[  113.010538] L1_PARALLEL_SHAPE_TOKEN mode=persistent index=90 got=197 expected=197 cpu_ns=117068980 gpu_ns=117069696
+[  113.011274] L1_PARALLEL_SHAPE_TOKEN mode=persistent index=91 got=197 expected=197 cpu_ns=117581741 gpu_ns=117582368
+[  113.012005] L1_PARALLEL_SHAPE_TOKEN mode=persistent index=92 got=1 expected=1 cpu_ns=118085396 gpu_ns=118086208
+[  113.012716] L1_PARALLEL_SHAPE_TOKEN mode=persistent index=93 got=197 expected=197 cpu_ns=118599865 gpu_ns=118600576
+[  113.013453] L1_PARALLEL_SHAPE_TOKEN mode=persistent index=94 got=197 expected=197 cpu_ns=119106859 gpu_ns=119107744
+[  113.014180] L1_PARALLEL_SHAPE_TOKEN mode=persistent index=95 got=1 expected=1 cpu_ns=119608780 gpu_ns=119609728
+[  113.014879] L1_PARALLEL_SHAPE_TOKEN mode=persistent index=96 got=197 expected=197 cpu_ns=120111006 gpu_ns=120112128
+[  113.015608] L1_PARALLEL_SHAPE_TOKEN mode=persistent index=97 got=197 expected=197 cpu_ns=120649009 gpu_ns=120649888
+[  113.016336] L1_PARALLEL_SHAPE_TOKEN mode=persistent index=98 got=1 expected=1 cpu_ns=121132665 gpu_ns=121133536
+[  113.017042] L1_PARALLEL_SHAPE_TOKEN mode=persistent index=99 got=197 expected=197 cpu_ns=121648365 gpu_ns=121649248
+[  113.017777] L1_PARALLEL_SHAPE_TOKEN mode=persistent index=100 got=197 expected=197 cpu_ns=122161891 gpu_ns=122162816
+[  113.018514] L1_PARALLEL_SHAPE_TOKEN mode=persistent index=101 got=1 expected=1 cpu_ns=122678818 gpu_ns=122679808
+[  113.019224] L1_PARALLEL_SHAPE_TOKEN mode=persistent index=102 got=197 expected=197 cpu_ns=123177805 gpu_ns=123178784
+[  113.019957] L1_PARALLEL_SHAPE_TOKEN mode=persistent index=103 got=197 expected=197 cpu_ns=123681640 gpu_ns=123682720
+[  113.020695] L1_PARALLEL_SHAPE_TOKEN mode=persistent index=104 got=1 expected=1 cpu_ns=124193033 gpu_ns=124194176
+[  113.021415] L1_PARALLEL_SHAPE_TOKEN mode=persistent index=105 got=197 expected=197 cpu_ns=124709128 gpu_ns=124710144
+[  113.022148] L1_PARALLEL_SHAPE_TOKEN mode=persistent index=106 got=197 expected=197 cpu_ns=125201510 gpu_ns=125202464
+[  113.022879] L1_PARALLEL_SHAPE_TOKEN mode=persistent index=107 got=1 expected=1 cpu_ns=125713950 gpu_ns=125714848
+[  113.023589] L1_PARALLEL_SHAPE_TOKEN mode=persistent index=108 got=197 expected=197 cpu_ns=126232499 gpu_ns=126233536
+[  113.024326] L1_PARALLEL_SHAPE_TOKEN mode=persistent index=109 got=197 expected=197 cpu_ns=126755022 gpu_ns=126756096
+[  113.025064] L1_PARALLEL_SHAPE_TOKEN mode=persistent index=110 got=1 expected=1 cpu_ns=127258709 gpu_ns=127259712
+[  113.025795] L1_PARALLEL_SHAPE_TOKEN mode=persistent index=111 got=197 expected=197 cpu_ns=127754782 gpu_ns=127755840
+[  113.026533] L1_PARALLEL_SHAPE_TOKEN mode=persistent index=112 got=197 expected=197 cpu_ns=128276851 gpu_ns=128277920
+[  113.027275] L1_PARALLEL_SHAPE_TOKEN mode=persistent index=113 got=1 expected=1 cpu_ns=128784643 gpu_ns=128785856
+[  113.027991] L1_PARALLEL_SHAPE_TOKEN mode=persistent index=114 got=197 expected=197 cpu_ns=129294375 gpu_ns=129295456
+[  113.028740] L1_PARALLEL_SHAPE_TOKEN mode=persistent index=115 got=197 expected=197 cpu_ns=129801279 gpu_ns=129802176
+[  113.029493] L1_PARALLEL_SHAPE_TOKEN mode=persistent index=116 got=1 expected=1 cpu_ns=130322948 gpu_ns=130324160
+[  113.030203] L1_PARALLEL_SHAPE_TOKEN mode=persistent index=117 got=197 expected=197 cpu_ns=130829205 gpu_ns=130830432
+[  113.030937] L1_PARALLEL_SHAPE_TOKEN mode=persistent index=118 got=197 expected=197 cpu_ns=131284196 gpu_ns=131285408
+[  113.031671] L1_PARALLEL_SHAPE_TOKEN mode=persistent index=119 got=1 expected=1 cpu_ns=131834788 gpu_ns=131835968
+[  113.032382] L1_PARALLEL_SHAPE_TOKEN mode=persistent index=120 got=197 expected=197 cpu_ns=132317287 gpu_ns=132318528
+[  113.033120] L1_PARALLEL_SHAPE_TOKEN mode=persistent index=121 got=197 expected=197 cpu_ns=132837670 gpu_ns=132838880
+[  113.033865] L1_PARALLEL_SHAPE_TOKEN mode=persistent index=122 got=1 expected=1 cpu_ns=133352051 gpu_ns=133353056
+[  113.034580] L1_PARALLEL_SHAPE_TOKEN mode=persistent index=123 got=197 expected=197 cpu_ns=133852900 gpu_ns=133854112
+[  113.035317] L1_PARALLEL_SHAPE_TOKEN mode=persistent index=124 got=197 expected=197 cpu_ns=134389118 gpu_ns=134390368
+[  113.036051] L1_PARALLEL_SHAPE_TOKEN mode=persistent index=125 got=1 expected=1 cpu_ns=134870474 gpu_ns=134871744
+[  113.036772] L1_PARALLEL_SHAPE_TOKEN mode=persistent index=126 got=197 expected=197 cpu_ns=135377471 gpu_ns=135378720
+[  113.037526] L1_PARALLEL_SHAPE_TOKEN mode=persistent index=127 got=197 expected=197 cpu_ns=135898782 gpu_ns=135899872
+[  113.038263] L1_PARALLEL_SHAPE_PASS mode=persistent input=128 output=128 steps=255 prefill_token_by_token=1 ttft_ns=4985690493 decode_steps=127 decode_cpu_ns=13188048542 decode_gpu_ns=13188094944 request_ns=18173760640
+[  113.039623] L1_PARALLEL_PASS modes=2 cases=5 tokens_per_mode=320 cpl=0 mm=none
+[  113.040133] L1_RM_CALL replay-resources status=0x00000000
+[  113.051882] L1_RM_FREE status=0x00000000
+[  113.052181] IPI shorthand broadcast: enabled
+[  113.052478] sched_clock: Marking stable (113050925504, -2204654)->(113057140157, -8419307)
+[  113.053080] MODELOS_SUBMISSION_SKETCH linked ops=ffffffff9f35bb18; hardware validation pending
+[  113.053795] Freeing unused kernel image (initmem) memory: 664K
+[  113.054208] Write protecting the kernel read-only data: 133120k
+[  113.054985] Freeing unused kernel image (text/rodata gap) memory: 1668K
+[  113.055705] Freeing unused kernel image (rodata/data gap) memory: 556K
+[  113.056167] modelos: MODELOS_PRIVILEGE cpl=0 cs=0x10 active_mm_init=1
+[  113.056676] modelos: MODELOS_KTHREAD_EXIT result=37 expected=37
+[  113.057129] modelos: worker cpu=0 actual_cpu=0 pid=57 mm=none online
+[  113.058177] modelos: worker cpu=1 actual_cpu=1 pid=58 mm=none online
+[  113.058714] modelos: worker cpu=2 actual_cpu=2 pid=59 mm=none online
+[  113.060716] modelos: worker cpu=3 actual_cpu=3 pid=60 mm=none online
+[  113.061261] modelos: MODELOS_READY workers=4 pid=1 pid1_mm=none uptime_ns=113063466300

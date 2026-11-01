@@ -1,0 +1,16 @@
+{
+  "command": [
+    "/workspaces/venvs/perf-sglang/lib/python3.12/site-packages/nvidia/cu13/bin/nvcc",
+    "--cubin",
+    "-arch=sm_120",
+    "-O3",
+    "--fmad=false",
+    "--ptxas-options=-v",
+    "/workspaces/build/gpu-serve/launch/parallel.cu",
+    "-o",
+    "/workspaces/build/gpu-serve/launch/parallel.cubin"
+  ],
+  "report": "/workspaces/build/gpu-serve/launch/parallel.cu(32): warning #177-D: function \"copy_bytes\" was declared but never referenced\n  static __attribute__((device)) __inline__ __attribute__((always_inline)) void copy_bytes(void *d,const void *s,unsigned n) {for(unsigned i=0;i<n;i++)((qu8*)d)[i]=((const qu8*)s)[i];}\n                                                                                ^\n\nRemark: The warnings can be suppressed with \"-diag-suppress <warning-number>\"\n\nptxas info    : 0 bytes gmem\nptxas info    : Compiling entry function 'qwen_parallel_resident' for 'sm_120'\nptxas info    : Function properties for qwen_parallel_resident\n    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads\nptxas info    : Used 66 registers, used 1 barriers, 80 bytes smem\nptxas info    : Compile time = 129.157 ms\nptxas info    : Compiling entry function 'qwen_parallel' for 'sm_120'\nptxas info    : Function properties for qwen_parallel\n    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads\nptxas info    : Used 64 registers, used 1 barriers, 72 bytes smem\nptxas info    : Compile time = 118.713 ms\n",
+  "source_sha256": "da58339741cf1d25e6ee7436f225edf062fbe0e848c23bb3e6399e1fa859ff03",
+  "cubin_sha256": "a59ea7c8a7f503afc78ee1c891d0d339a55e0700ec2f815690364cb89eba312e"
+}

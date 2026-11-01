@@ -1,0 +1,10 @@
+{
+  "pass": true,
+  "method": "nvdisasm read-only inspection of the ordinary nvcc cubin",
+  "cubin_sha256": "82ae6a75238b9d7f62a0bab76a5d52af5e7809cd17e5cf8b82fed78684836975",
+  "tensor_core_instructions": [
+    "        /*0580*/                   HMMA.16816.F32.BF16 R16, R8, R12, RZ ;",
+    "        /*0590*/                   HMMA.16816.F32.BF16 R12, R8, R14, RZ ;"
+  ],
+  "instructions_modified": false
+}

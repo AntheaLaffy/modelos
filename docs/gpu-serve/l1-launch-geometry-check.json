@@ -1,0 +1,36 @@
+{
+  "pass": true,
+  "compiler": "nvcc/PTXAS 13.4",
+  "method": "ordinary CUDA geometry kernel; nvdisasm read-only inspection; no instruction edits",
+  "source": "serve/gpu-l1/launch/geometry.cu",
+  "cubin_sha256": "17f32b25993192cb18a782d36f7ce72e4ac11e09f32cb9764d245777a04bf521",
+  "cbuf0_block_dimensions_offset": "0x360",
+  "cbuf0_grid_dimensions_offset": "0x370",
+  "rows": [
+    [
+      "256",
+      "170",
+      "1",
+      "1",
+      "170",
+      "170"
+    ],
+    [
+      "256",
+      "170",
+      "1",
+      "1",
+      "340",
+      "170"
+    ],
+    [
+      "256",
+      "170",
+      "1",
+      "1",
+      "510",
+      "170"
+    ]
+  ],
+  "limits": "diagnostic only; not a performance sample or three-node CUDA graph despite generic runner marker"
+}

@@ -1,0 +1,10 @@
+{
+  "raw_sha256": "4b2a6e0ae016c0c02178bc5aab7686eba109fb3b4fec140e049bbf3e22d6d526",
+  "ioctl_calls": 598,
+  "ioctl_return_records": 598,
+  "buffer_capture_gaps": [],
+  "instantiated": 1,
+  "uploaded": 1,
+  "launches_issued": 441,
+  "launches_complete": 441
+}

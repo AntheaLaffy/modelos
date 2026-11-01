@@ -80,6 +80,9 @@ def from_manifest(manifest,output):
  for i,n in enumerate(nodes):
   assert n['next']==-1 or i<n['next']<len(nodes),'forward dependencies required'
   assert len(bytes.fromhex(n['qmd_template']))==384
+  q=bytes.fromhex(n['qmd_template'])
+  assert n['grid']==[bits(q,hi,lo) for hi,lo in ((1279,1248),(1295,1280),(1327,1312))], 'grid metadata/QMD mismatch'
+  assert n['block']==[bits(q,hi,lo) for hi,lo in ((1103,1088),(1119,1104),(1127,1120))], 'block metadata/QMD mismatch'
   for field in ('code','constant0'):
    blob=bytes.fromhex(n[field]);assert len(blob)<=(0x100000 if field=='code' else 1024)
    lines.append(f'static const unsigned char graph_{i}_{field}[]={{'+','.join(map(str,blob))+'};')

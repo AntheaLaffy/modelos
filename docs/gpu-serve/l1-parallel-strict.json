@@ -1,0 +1,17 @@
+{
+  "pass": true,
+  "linux_commit": "805e7ba2d809bc1d2993153850cbc5ce9868345b",
+  "nvidia_commit": "3751c47901dccc668830e38f8970c06788a4e314",
+  "vmlinux_sha256": "0f01221ee08738d2090bc58552b0425063e5884ac115731d2352fbb644b82b51",
+  "image_sha256": "d7f8bfc5b827aa6cf41d524d70396d2ca6ad747c21d2a865feeb812f19710a4d",
+  "forbidden_symbols": [
+    "do_mmap",
+    "handle_mm_fault",
+    "start_thread",
+    "user_mode_thread"
+  ],
+  "remaining": [],
+  "no_initrd": true,
+  "runtime_cpl0_mm_none": true,
+  "config": "/workspaces/build/gpu-serve/launch/parallel-published.config"
+}
