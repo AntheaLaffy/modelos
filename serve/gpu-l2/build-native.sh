@@ -29,7 +29,10 @@ case ${1:-nonames} in
  no-compute-mmio) pin=410928096732f54fef013264fab48e5afd4e05b7; driver_branch=modelos/l2-catalog-615.78.08;;
  watch-observe) pin=eb62d96abb0f2bc94571b9ec3695eb730d47f51b; driver_branch=modelos/l2-watchdog-615.78.08; kernel_pin=b71072a5e735982b2cfc6d11a36205b045a6f1b1;;
  watch-direct) pin=20a519faae90ccbe6f69952b362c094ff56391db; driver_branch=modelos/l2-watchdog-615.78.08; kernel_pin=f6c0a9435b0f20b953bb181cbccb4845d9a955d1;;
- *) echo 'usage: build-native.sh native0|nohistory|nonames|unprepared|warmcompute|splitcompute|census-nonames|census-split|promotion-native|missing-fecs|fecs-context|no-cec0-class|fecs-map-only|raw-promote|golden-replay|catalog-lookup|no-boot-3d|catalog-min|no-compute-mmio|watch-observe|watch-direct' >&2; exit 2;;
+ combined) pin=30e35bf568d8202dd3b0c0f7b6b87cc1afdf6940; driver_branch=modelos/l2-catalog-615.78.08;;
+ watch-replay) pin=dbcf6092cc2ad8aa099b3419fc57d00b1f1b04c2; driver_branch=modelos/l2-watchdog-615.78.08; kernel_pin=f6c0a9435b0f20b953bb181cbccb4845d9a955d1;;
+ all-contexts) pin=fcf58ff1c5e65ae3f5dfac9e91336535310651e2; driver_branch=modelos/l2-catalog-615.78.08; kernel_pin=f6c0a9435b0f20b953bb181cbccb4845d9a955d1;;
+ *) echo 'usage: build-native.sh native0|nohistory|nonames|unprepared|warmcompute|splitcompute|census-nonames|census-split|promotion-native|missing-fecs|fecs-context|no-cec0-class|fecs-map-only|raw-promote|golden-replay|catalog-lookup|no-boot-3d|catalog-min|no-compute-mmio|watch-observe|watch-direct|combined|watch-replay|all-contexts' >&2; exit 2;;
 esac
 src=$base/linux; nv=$base/nvidia; out=$base/build
 inputs_pin=5d306454ca2906e3ff6b3b1b084e657180d541ab

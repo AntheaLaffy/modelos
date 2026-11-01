@@ -1,0 +1,206 @@
+{
+  "runs": [
+    {
+      "run": "golden-replay",
+      "log_sha256": "c76fe5300b5f00b61e9594b40277a6732748c945184bf511c4c799de941fd1e4"
+    },
+    {
+      "run": "combined",
+      "log_sha256": "6c9a3e100a649887a23101bcd1c7014a3521515435ed996885636d2f4f4d11c1"
+    },
+    {
+      "run": "watch-replay",
+      "log_sha256": "20cb50d15d53fcca1924355efa7ee8f6e93a5315036eef4fa64ca01f2b740ebf"
+    }
+  ],
+  "template_sha256": "d6f5902feb985f5c57ec9598a7c8d5724c6c0761424f0e82b72a85928bdb334d",
+  "context_packets": 3,
+  "entry_counts": [
+    9,
+    8,
+    4
+  ],
+  "candidate_static": [
+    {
+      "engine": 1,
+      "entries": [
+        {
+          "id": 0,
+          "bytes": 3633152,
+          "phys_attr": 4,
+          "initialize": 1,
+          "nonmapped": 0
+        },
+        {
+          "id": 2,
+          "bytes": 36864,
+          "phys_attr": 4,
+          "initialize": 1,
+          "nonmapped": 0
+        },
+        {
+          "id": 3,
+          "bytes": 0,
+          "phys_attr": 0,
+          "initialize": 0,
+          "nonmapped": 0
+        },
+        {
+          "id": 4,
+          "bytes": 0,
+          "phys_attr": 0,
+          "initialize": 0,
+          "nonmapped": 0
+        },
+        {
+          "id": 5,
+          "bytes": 0,
+          "phys_attr": 0,
+          "initialize": 0,
+          "nonmapped": 0
+        },
+        {
+          "id": 6,
+          "bytes": 0,
+          "phys_attr": 0,
+          "initialize": 0,
+          "nonmapped": 0
+        },
+        {
+          "id": 9,
+          "bytes": 65536,
+          "phys_attr": 5,
+          "initialize": 1,
+          "nonmapped": 0
+        },
+        {
+          "id": 10,
+          "bytes": 524288,
+          "phys_attr": 4,
+          "initialize": 1,
+          "nonmapped": 1
+        },
+        {
+          "id": 11,
+          "bytes": 524288,
+          "phys_attr": 4,
+          "initialize": 1,
+          "nonmapped": 0
+        }
+      ]
+    },
+    {
+      "engine": 1,
+      "entries": [
+        {
+          "id": 0,
+          "bytes": 3633152,
+          "phys_attr": 4,
+          "initialize": 1,
+          "nonmapped": 0
+        },
+        {
+          "id": 2,
+          "bytes": 36864,
+          "phys_attr": 4,
+          "initialize": 1,
+          "nonmapped": 0
+        },
+        {
+          "id": 3,
+          "bytes": 0,
+          "phys_attr": 0,
+          "initialize": 0,
+          "nonmapped": 0
+        },
+        {
+          "id": 4,
+          "bytes": 0,
+          "phys_attr": 0,
+          "initialize": 0,
+          "nonmapped": 0
+        },
+        {
+          "id": 5,
+          "bytes": 0,
+          "phys_attr": 0,
+          "initialize": 0,
+          "nonmapped": 0
+        },
+        {
+          "id": 6,
+          "bytes": 0,
+          "phys_attr": 0,
+          "initialize": 0,
+          "nonmapped": 0
+        },
+        {
+          "id": 9,
+          "bytes": 0,
+          "phys_attr": 0,
+          "initialize": 0,
+          "nonmapped": 0
+        },
+        {
+          "id": 11,
+          "bytes": 0,
+          "phys_attr": 0,
+          "initialize": 0,
+          "nonmapped": 0
+        }
+      ]
+    },
+    {
+      "engine": 1,
+      "entries": [
+        {
+          "id": 0,
+          "bytes": 3633152,
+          "phys_attr": 4,
+          "initialize": 1,
+          "nonmapped": 0
+        },
+        {
+          "id": 2,
+          "bytes": 36864,
+          "phys_attr": 4,
+          "initialize": 1,
+          "nonmapped": 0
+        },
+        {
+          "id": 9,
+          "bytes": 0,
+          "phys_attr": 0,
+          "initialize": 0,
+          "nonmapped": 0
+        },
+        {
+          "id": 11,
+          "bytes": 0,
+          "phys_attr": 0,
+          "initialize": 0,
+          "nonmapped": 0
+        }
+      ]
+    }
+  ],
+  "changed_addresses": [
+    {
+      "packet": 0,
+      "buffer_id": 9,
+      "field": "gpu_physical",
+      "values": [
+        4427743232,
+        4427218944,
+        4569825280
+      ]
+    }
+  ],
+  "classification": {
+    "template": "engine, entry order, buffer roles, lengths, physical attributes, init/nonmapped flags for this GPU/firmware/workload",
+    "runtime": "fresh PA/VA, client/subdevice/channel IDs, RPC sequence and replies; always reconstruct even when equal in these boots",
+    "bookkeeping": "CPU ResourceServer graphics children are absent; channel/context ownership, mappings and shared teardown remain",
+    "unknown": "FSP/GSP/WPR bootstrap, unrelated control commands and MMIO dependencies have not been replaced by these templates"
+  },
+  "caveat": "Equal observed values do not establish a static semantic field. This classifies three typed promotion packets, not the complete recorded initialization trace."
+}
