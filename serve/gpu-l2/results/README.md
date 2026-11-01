@@ -1,6 +1,6 @@
 # L2 diagnostic and hybrid replay evidence
 
-Inventory snapshot: `907c062a6595`. **18 files, 871,520 bytes**.
+Inventory snapshot: `5ebedb3030c0`. **19 files, 1,028,542 bytes**.
 Bytes and SHA256 describe Git blobs; links are immutable. A content commit
 identifies the last blob change, not necessarily the experiment's source pin.
 The [owner report](../../../docs/gpu-serve/l2.md) and run manifests retain
@@ -37,6 +37,12 @@ baseline from the earlier 6.96% catalog-only comparison above. The public-pin
 identical full ELF bytes. Exploratory Git-index tree labels do not establish
 the unstaged build source; use the published commits and actual binary hashes.
 
+The [complete stock control-stream classification](../../../docs/gpu-serve/l2.md#continuation-classifying-the-complete-control-stream)
+compares 211 sends/replies across 93 opcodes in each loss-checked tape. The
+99.38% equal request bytes are a byte-stability observation, not the fraction
+of RM removed; runtime handles remain dynamic even when equal. Three unresolved
+SDK names stay numeric. New queued native experiments have no GPU verdict here.
+
 | Artifact | Bytes | SHA256 | Content commit | Purpose |
 | --- | ---: | --- | --- | --- |
 | [bloat-census-split.txt](https://github.com/yunwei37/modelos/blob/97a107ec7de2605f3635659d58825b5fa84e73b7/serve/gpu-l2/results/bloat-census-split.txt) | 430 | `3698483896ac274f0aa3909b528fb6ab9eaf478d9579ee2d5149298f7c1c4050` | `97a107e` | Variant-specific source/measurement or literal result; preserve its baseline |
@@ -57,3 +63,4 @@ the unstaged build source; use the published commits and actual binary hashes.
 | [no-vgpu-gr-bloat.txt](https://github.com/yunwei37/modelos/blob/157738e1c56a9025cf9135c9d935e020c5437ff7/serve/gpu-l2/results/no-vgpu-gr-bloat.txt) | 954 | `f11d088eede5632e3a8edf35b4e4c5e314caeb6cf2b13b628a6217581c4648b9` | `157738e` | Variant-specific source/measurement or literal result; preserve its baseline |
 | [register-offsets.txt](https://github.com/yunwei37/modelos/blob/97a107ec7de2605f3635659d58825b5fa84e73b7/serve/gpu-l2/results/register-offsets.txt) | 195,129 | `b441f940ad89dd4f9ad3da394de4ea7cfec8855f0c4df8a964f20ffaebc939c4` | `97a107e` | Variant-specific source/measurement or literal result; preserve its baseline |
 | [rm-code-inventory.json](https://github.com/yunwei37/modelos/blob/36328b4c64461c31441a2ee6eba07908e8e34ea3/serve/gpu-l2/results/rm-code-inventory.json) | 3,741 | `a644a3f392f03799030e82cbbf812276aa3569fe9cc06d739515f9192c6c8546` | `36328b4` | Variant-specific source/measurement or literal result; preserve its baseline |
+| [control-classification.json](https://github.com/yunwei37/modelos/blob/5ebedb3030c0b61f83958a5b09458a7976253b68/serve/gpu-l2/results/control-classification.json) | 157,022 | `012ea467e4505f61a9bd79e5151b95548ea2f6cc100055fe39fdae233b7b68ca` | `5ebedb3` | Stock control opcode/byte classification; distinct from native RM-removal evidence |

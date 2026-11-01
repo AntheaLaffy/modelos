@@ -33,7 +33,7 @@ and future moves. Proposed paths are not completed results.
 
 - [L1: record and replay the RM API](gpu-serve/l1.md) — Kernel-only TCP/Qwen, published fixture chains and 896-token multi-CTA Graph/resident acceptance; measured selection, Linux performance gap and device-graph limits.
 
-- [L2: GSP RPC and MMIO recording](gpu-serve/l2.md) — CPU graphics construction/class-linkage removal, quantified named-text pruning and public-pin 6-GiB/2-vCPU replay; RM bootstrap/address/context services remain.
+- [L2: GSP RPC and MMIO recording](gpu-serve/l2.md) — CPU graphics class removal, named-text pruning, public-pin replay and stock control-stream classification; byte stability is separate from RM removal.
 
 - [Kernel evidence navigation](kernel-trim/evidence-index.md) — Artifact byte sizes, SHA256, content commits and owner-report provenance.
 
@@ -344,6 +344,12 @@ and future moves. Proposed paths are not completed results.
 - [Ordinary-kernel and CPU/recovery audit](audit/2026-11-01-optim-cpu.md) — Independent CPU/compiler/retained-state checks; A17 exact binary retention and A18 paged-KV oracle remain open.
 
 - [Matched Linux kernel-handoff plan](../serve/gpu-kexec/experiments/linux-handoff/plan.md) — Same-state Linux-to-Linux versus Linux-to-ModelOS pause comparison; baseline tooling/plan is not a measured result.
+
+- [Owning-lane handoff](test-results/2026-11-01-232433Z-1978569/owner-handoff.md) — CPU PASS at serving pin 805e7ba2, with source reconstruction, immutable build/runtime evidence and cleanup.
+
+- [CPU test run 2026-11-01-232433Z-1978569](test-results/2026-11-01-232433Z-1978569/summary.md) — CPU PASS at serving pin 805e7ba2, with source reconstruction, immutable build/runtime evidence and cleanup.
+
+- [Current-serving-pin CPU acceptance evidence](test-results/2026-11-01-232433Z-1978569/evidence-index.md) — CPU PASS at serving pin 805e7ba2, with source reconstruction, immutable build/runtime evidence and cleanup.
 
 Only Claude edits the governing operator record and design. Documents in
 `docs/proposals/` are proposals; lane reports and manifests establish observed
