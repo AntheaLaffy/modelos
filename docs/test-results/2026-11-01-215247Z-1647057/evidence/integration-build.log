@@ -1,0 +1,6 @@
+warning: source repository is shallow, ignoring --local
+warning: --local is ignored
+error: unable to write file drivers/gpu/drm/amd/display/dc/dml/dcn32/display_mode_vba_util_32.c
+error: unable to write file drivers/gpu/drm/amd/display/dc/dml/dcn32/display_rq_dlg_calc_32.c
+error: unable to write file drivers/gpu/drm/amd/display/dc/dml/dcn321/dcn321_fpu.c
+fatal: cannot create directory at 'drivers/gpu/drm/amd/display/dc/dml/dcn35': No space left on device

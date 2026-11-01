@@ -359,6 +359,13 @@ inferred from old reports. GPU suites additionally support pending (exit 2);
 performance/isolation stubs record not_run with pass=null and exit 2. Every
 CPU all run refreshes the dated summary and owner-handoff report automatically.
 
+The CPU runner reserves 4 MiB for result collection and releases it before
+copying evidence. Collection errors fail the run; truncated JSON bytes retain
+the `.partial` suffix and a structured infrastructure failure replaces the
+unreadable suite receipt. Shared-PVC exhaustion is not a product-regression
+verdict. The reserved file is removed at completion; it is not a committed
+artifact or a capacity guarantee against concurrent writers.
+
 If compilation or a product assertion fails, preserve the full log and
 literal failure, name the owning lane and leave its code alone. If a wrapper
 misreads a marker/path or handles its own lifecycle incorrectly, fix the

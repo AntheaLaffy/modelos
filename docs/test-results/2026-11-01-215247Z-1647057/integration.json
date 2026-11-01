@@ -1,0 +1,11 @@
+{
+  "suite": "integration",
+  "status": "fail",
+  "phase": "build_and_result_collection",
+  "owning_lane": "test/infrastructure",
+  "error": "ENOSPC on the shared PVC before runtime acceptance; empty integration result retained byte-for-byte as integration.json.partial",
+  "runtime": "not_reached",
+  "triage": "Infrastructure/storage failure; no product-regression verdict",
+  "run": "2026-11-01-215247Z-1647057",
+  "commit": "6a3cc448ae413c1ed905b644988e34203c583339"
+}

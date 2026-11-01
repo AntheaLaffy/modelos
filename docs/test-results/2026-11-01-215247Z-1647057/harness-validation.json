@@ -1,0 +1,13 @@
+{
+  "validation": "result_collection_error_injection",
+  "passed": true,
+  "hardware_run": false,
+  "cases": [
+    "copy_enospc",
+    "empty_suite",
+    "truncated_evidence"
+  ],
+  "command": "python3 docs/test-results/2026-11-01-215247Z-1647057/evidence/collection-error-injection.py",
+  "script_sha256": "ea1be9bb50cf3bdd831eadd510fe2dc002b85f183ea78bc13a0441c92acba4e4",
+  "recorded_utc": "2026-11-01T22:10:33.139581+00:00"
+}

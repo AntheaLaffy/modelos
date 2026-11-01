@@ -1,0 +1,11 @@
+{
+  "action": "remove_reconstructible_failed_run_inputs_only",
+  "paths": [
+    "/workspaces/build/tests/2026-11-01-215247Z-1647057/workspaces/src/linux",
+    "/workspaces/build/tests/2026-11-01-215247Z-1647057/workspaces/src/linux-series",
+    "/workspaces/build/tests/2026-11-01-215247Z-1647057/workspaces/src/linux-serve",
+    "/workspaces/build/tests/2026-11-01-215247Z-1647057/workspaces/models/qwen3-0.6b"
+  ],
+  "reason": "Fresh retry after shared ENOSPC; all original raw results, partial bytes and compiled outputs retained; original shared inputs untouched",
+  "recorded_utc": "2026-11-01T22:10:35.625043+00:00"
+}

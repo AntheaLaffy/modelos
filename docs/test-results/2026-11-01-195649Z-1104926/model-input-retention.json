@@ -1,0 +1,9 @@
+{
+  "recorded_utc": "2026-11-01T22:01:33.851514+00:00",
+  "action": "remove_reconstructible_duplicate_model_inputs",
+  "path": "/workspaces/build/tests/2026-11-01-195649Z-1104926/workspaces/models/qwen3-0.6b",
+  "revision": "c1899de289a04d12100db370d81485cdf75e47ca",
+  "flat_sha256": "15f274d4434191168c6f15fa249181aec8691cec378ae066e9e8843a9b171efb",
+  "checkpoint_sha256": "f47f71177f32bcd101b7573ec9171e6a57f4f4d31148d38e382306f42996874b",
+  "reason": "Recover from shared PVC ENOSPC; raw evidence, actual compiled outputs and per-run directories retained; original shared checkpoint/model cache untouched"
+}

@@ -217,7 +217,10 @@ def outside(suite):
                     jobs=os.environ.get('JOBS', '4'), guest_limits={'MiB': 4096, 'vcpus': 4},
                     sandbox=str(sandbox), status='running')
     code = 1
+    reserve = dest/'.collection-reserve'
     try:
+        # Leave room to retain a failure receipt if builds fill the shared PVC.
+        reserve.write_bytes(bytes(4*1024*1024))
         clone(REPO, sandbox/'repository', revision)
         assert not sp.check_output(['git', '-C', str(sandbox/'repository'), 'status', '--porcelain'])
         for name in ('build', 'logs', 'src', 'venvs'):
@@ -245,14 +248,39 @@ def outside(suite):
     except Exception as exc:
         metadata.update(error=str(exc), traceback=traceback.format_exc())
     finally:
+        reserve.unlink(missing_ok=True)
         generated = sandbox/'repository/docs/test-results'
         if (generated/'evidence').exists():
-            shutil.copytree(generated/'evidence', dest/'evidence')
+            try:
+                shutil.copytree(generated/'evidence', dest/'evidence')
+            except OSError as exc:
+                metadata.setdefault('collection_errors', []).append(str(exc))
+                code = 1
+        # Truncated copies are raw evidence, never valid machine results.
+        for path in dest.rglob('*.json'):
+            try:
+                json.loads(path.read_text())
+            except (OSError, ValueError) as exc:
+                path.rename(str(path)+'.partial')
+                metadata.setdefault('collection_errors', []).append(f'{path}: {exc}')
+                code = 1
         results = []
         for name in ('unit', 'kernel', 'integration'):
             path = generated/(name+'.json')
             if path.exists():
-                result = json.loads(path.read_text())
+                try:
+                    result = json.loads(path.read_text())
+                except (OSError, ValueError) as exc:
+                    code = 1
+                    error = f'{name} result unreadable: {exc}'
+                    metadata.setdefault('collection_errors', []).append(error)
+                    try:
+                        shutil.copy2(path, dest/(name+'.json.partial'))
+                    except OSError as copy_exc:
+                        metadata['collection_errors'].append(str(copy_exc))
+                    result = dict(suite=name, status='fail', seconds=None,
+                                  phase='result_collection', error=error,
+                                  owning_lane='test/infrastructure')
                 result.update(commit=revision, run=run, evidence=f'{run}/evidence')
                 results.append(result)
                 (store/f'{date}-{name}.json').write_text(json.dumps(result, indent=2)+'\n')
@@ -267,7 +295,9 @@ def outside(suite):
         (dest/'run.json').write_text(json.dumps(metadata, indent=2)+'\n')
         (store/f'{date}-{suite}.json').write_text(json.dumps(metadata, indent=2)+'\n') if suite == 'all' or not results else None
         summary = '\n'.join([f'# CPU test run {run}', '', f'Commit: `{revision}`. Overall: **{metadata["status"]}**.', '',
-            *[f'- {r["suite"]}: **{r["status"]}** ({r["seconds"]:.1f} s)' for r in results], '',
+            *[f'- {r["suite"]}: **{r["status"]}** (' +
+              (f'{r["seconds"]:.1f} s' if isinstance(r.get('seconds'), (int, float)) else 'duration unknown') + ')'
+              for r in results], '',
             'Evidence and commands: this run directory. Sandbox retained outside Git at '+str(sandbox)+'.',
             'No GPU was used. Functional rates are observations on a shared host, not performance acceptance.', ''])
         (dest/'summary.md').write_text(summary)
@@ -293,8 +323,11 @@ def outside(suite):
             if not results:
                 handoff += ['Setup did not reach the CPU suites; owner: test/prerequisite provider.', '',
                             metadata.get('error', 'See runner.log for the prerequisite failure.'), '']
-            elif not any(r['status'] != 'pass' for r in results):
+            elif metadata['status'] == 'pass':
                 handoff += ['No CPU suite failure in this run. GPU/research claims remain separately unqualified.', '']
+            elif not any(r['status'] != 'pass' for r in results):
+                handoff += ['Reported assertions passed but the runner/collection failed; owner: test/infrastructure.',
+                            *metadata.get('collection_errors', []), '']
             (dest/'owner-handoff.md').write_text('\n'.join(handoff))
             current = summary + '\nIntegration static: **'+str(static.get('static_status'))+'**; fresh runtime pass: **'+str(runtime.get('pass'))+'**.\n\n'
             current += f'[Owner handoff]({run}/owner-handoff.md), [machine summary]({date}-cpu-summary.json).\n\n'

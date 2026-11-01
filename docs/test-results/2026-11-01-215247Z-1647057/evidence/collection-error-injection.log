@@ -1,0 +1,47 @@
+HARNESS SIMULATION ONLY: injected errors and synthetic receipts in temporary directories; no hardware execution.
+SIMULATION_CASE copy_enospc hardware_run=false
+# CPU test run 2026-11-01-221033Z-1732443
+
+Commit: `ffffffffffffffffffffffffffffffffffffffff`. Overall: **fail**.
+
+- unit: **pass** (0.1 s)
+- kernel: **pass** (0.1 s)
+- integration: **pass** (0.1 s)
+
+Evidence and commands: this run directory. Sandbox retained outside Git at /tmp/modelos-collection-regression-wzd70l2n/copy_enospc/build/2026-11-01-221033Z-1732443/workspaces.
+No GPU was used. Functional rates are observations on a shared host, not performance acceptance.
+
+SIMULATION_CASE empty_suite hardware_run=false
+# CPU test run 2026-11-01-221033Z-1732443
+
+Commit: `ffffffffffffffffffffffffffffffffffffffff`. Overall: **fail**.
+
+- unit: **pass** (0.1 s)
+- kernel: **pass** (0.1 s)
+- integration: **fail** (duration unknown)
+
+Evidence and commands: this run directory. Sandbox retained outside Git at /tmp/modelos-collection-regression-wzd70l2n/empty_suite/build/2026-11-01-221033Z-1732443/workspaces.
+No GPU was used. Functional rates are observations on a shared host, not performance acceptance.
+
+SIMULATION_CASE truncated_evidence hardware_run=false
+# CPU test run 2026-11-01-221033Z-1732443
+
+Commit: `ffffffffffffffffffffffffffffffffffffffff`. Overall: **fail**.
+
+- unit: **pass** (0.1 s)
+- kernel: **pass** (0.1 s)
+- integration: **pass** (0.1 s)
+
+Evidence and commands: this run directory. Sandbox retained outside Git at /tmp/modelos-collection-regression-wzd70l2n/truncated_evidence/build/2026-11-01-221033Z-1732443/workspaces.
+No GPU was used. Functional rates are observations on a shared host, not performance acceptance.
+
+{
+  "validation": "harness_error_injection",
+  "hardware_run": false,
+  "passed_cases": [
+    "copy_enospc",
+    "empty_suite",
+    "truncated_evidence"
+  ],
+  "passed": true
+}
