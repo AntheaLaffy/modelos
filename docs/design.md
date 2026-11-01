@@ -39,6 +39,33 @@ Where the advantage can come from (each is a lane's experiment):
 - **Training:** mixed inference plus background LoRA protected only by
   performance targets, not by isolation.
 
+### Where a win can come from, and what counts as an OS win (quote 46)
+
+Every performance number is reported as a decomposition along the whole path,
+not only "GPU kernel time": (1) kernel work (the arithmetic itself), (2)
+memory copies (weights, KV, staging, PCIe, and on unified memory the copies
+that a different placement removes), (3) launch and submission overhead, (4)
+scheduling and batching decisions, (5) the request path itself (TCP, protocol,
+tokenization boundary), (6) allocation and page faults. Each contribution is
+attributed to a layer, and the OS-level contribution is claimed only for what
+a tuned-Linux baseline with the same kernels and the same engine cannot match.
+
+Two consequences:
+
+- Faster kernels and fusion are expected to be most of any win on a small
+  model. That is fine for "best performance", but the paper's OS claim needs
+  the ablation: same kernels, same engine, Linux vs ModelOS. A win that
+  survives only as the kernel (that is, is reproducible inside vLLM by
+  swapping the kernel) is reported as a kernel win, not an OS win.
+- Workloads matter. Decode-heavy small models are the hardest case for OS
+  structure because the GPU is busy almost all the time. OS structure should
+  pay most where the request path, copies, scheduling and the arrival of work
+  dominate: large prompt with a few output tokens (prefill-heavy, for example
+  64 input / 1 output), many small concurrent requests, mixed
+  prefill/decode, and background training. These are the workloads the
+  evaluation must include to test the OS claim; the shape is an experiment
+  parameter, not a single fixed benchmark.
+
 Anything that costs measurable performance for isolation, portability or
 elegance is suspect under this focus and must be justified by a measured
 benefit. The perf lane produces the measurement matrix; Claude decides which
