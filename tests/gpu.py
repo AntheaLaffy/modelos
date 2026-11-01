@@ -132,9 +132,11 @@ def l1():
     report['scope'] = 'Sequential persistent decode 5x64 only; GPU concurrency/cancel and C1/C2/C3 are separate'
 
 def k1():
-    # Reuse the K lane's now-published build/pack/guest recipe under our lock.
+    # Reuse published defaults; ambient request experiments must not alter this suite.
+    env = {key: value for key, value in os.environ.items() if not key.startswith('KEXEC_')}
+    env['JOBS'] = '4'
     for script in ('build-gpu.sh', 'build-producer.sh', 'pack-gpu.sh'):
-        execute(['bash', 'serve/gpu-kexec/'+script], script+'.log')
+        execute(['bash', 'serve/gpu-kexec/'+script], script+'.log', env)
     execute(['python3', 'kernel/audit-entry.py', '/workspaces/kexec/build-gpu/vmlinux'], 'entry-audit.log')
     base = Path('/workspaces/kexec')
     config = (base/'build-gpu/.config').read_text().splitlines()
@@ -142,7 +144,7 @@ def k1():
     for option in ('BLK_DEV_INITRD', 'BINFMT_ELF', 'BINFMT_SCRIPT', 'BINFMT_MISC', 'IA32_EMULATION', 'X86_X32_ABI'):
         assert all(f'CONFIG_{option}={value}' not in config for value in ('y', 'm')), option
     previous = set(base.glob('k1-*'))
-    execute(['python3', 'serve/gpu-kexec/run-gpu.py', 'k1'], 'command.log')
+    execute(['python3', 'serve/gpu-kexec/run-gpu.py', 'k1'], 'command.log', env)
     lane = json.loads((base/'k1-latest.json').read_text())
     fresh = Path(lane['run'])
     assert fresh.parent == base and fresh not in previous

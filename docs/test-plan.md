@@ -136,7 +136,12 @@ tests/run.sh gpu-k1 -- <owner-command>  # optional manifest-producing alternate
 
 For L2, no command means **pending**, exit 2, with no device access. Default
 K1 checks the newly created owner run directory, raw GPU submit/token/free
-markers, target-image hash, payload integrity and the named CPU token. It
+markers, target-image hash, payload integrity and the named CPU token. Its
+default recipe clears ambient `KEXEC_*` experiment overrides so request-mode,
+corruption, image, output and config-fragment settings cannot silently change
+this first-token suite. Custom experiments use the explicit owner-command
+manifest contract below. The newer KV/cursor evidence is a separate K-owner
+request-state experiment, not a fresh execution of this default wrapper. It
 preserves the owner's relative host-monotonic marker observations at 100-ms
 polling resolution; it does not invent absolute nanosecond timestamps. The
 wrapper is delivered but has not been run by this CPU test lane. For an
