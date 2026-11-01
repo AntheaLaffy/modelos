@@ -155,6 +155,15 @@ command or missing evidence is a failure, not acceptance. Optional K1
 ownership and restored output; without it K1 first-token success still does
 not establish C2 object-state survival. `gpu-k` is an alias for `gpu-k1`.
 
+Latest L2 owner records add typed context/golden-object reconstruction and
+fixed-workload catalog pruning (222 to 28 registrations), with checked cubin
+and root free. RM mappings, FECS state, transport and firmware bootstrap remain;
+these do not meet `gpu-l2` standalone RM-free acceptance. Preserve the automatic
+watchdog observation timeout as a failed admission even though its historical
+raw runner says pass; missing final census stays unknown. A separate explicit
+2D watchdog notification passes, without proving the automatic policy or
+recovery. See [owner records](../serve/gpu-l2/results/context-and-catalog.json).
+
 ## Claim-to-suite map and current status
 
 | Claim in governing design | Suite/evidence that would demonstrate it | Current status |

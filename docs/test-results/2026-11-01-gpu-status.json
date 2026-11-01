@@ -51,8 +51,8 @@
     },
     "l2": {
       "status": "RM_free_replay_unqualified",
-      "source": "serve/gpu-l2/results/context-removal.json",
-      "scope": "Passing fecs-context replacement removes the CPU compute object (106->105 instances, 26->25 observed classes) while retaining RM context/mappings/FECS/transport/bootstrap; no static-code reduction and not RM-free replay"
+      "source": "serve/gpu-l2/results/context-and-catalog.json",
+      "scope": "Native typed context and golden-object reconstruction pass, with RM allocation/mapping/FECS/GSP transport/bootstrap retained. Catalog 222->28 registrations removes 244832 text/121728 rodata bytes; compute-only MMIO removes another 576/256 bytes. Not standalone RM-free replay or C1 performance proof."
     },
     "receiver_ram_only": {
       "source": "serve/gpu-kexec/results/public-receiver-20261101/result.json",
@@ -181,6 +181,33 @@
       "owner": "L1/serve lane",
       "source": "docs/audit/2026-11-01-graph-pat.md",
       "finding": "A17: recorded graph archives contain console/result only; mutable later ELF/config cannot be substituted for old runtime image hashes. Golden outputs and separate fresh static builds remain valid at their own boundaries. Owner must identify retained exact artifacts or freeze a new named acceptance."
+    },
+    "l2_watchdog_observation": {
+      "status": "lane_reported_fail",
+      "owner": "L2 lane",
+      "source": "serve/gpu-l2/results/context-and-catalog.json",
+      "variant": "watch-observe",
+      "driver_commit": "eb62d96abb0f2bc94571b9ec3695eb730d47f51b",
+      "kernel_commit": "b71072a5e735982b2cfc6d11a36205b045a6f1b1",
+      "admission_pass": false,
+      "historical_raw_runner_pass": true,
+      "final_counts": null,
+      "stage": "Cubin passed before L2_WATCHDOG_TIMEOUT and probe 0x65 held=1; legacy raw pass is not admission. Owner corrected admission; retain original negative."
+    },
+    "l2_watchdog_direct": {
+      "status": "lane_reported_pass",
+      "source": "serve/gpu-l2/results/context-and-catalog.json",
+      "variant": "watch-direct",
+      "driver_commit": "20a519faae90ccbe6f69952b362c094ff56391db",
+      "kernel_commit": "f6c0a9435b0f20b953bb181cbccb4845d9a955d1",
+      "scope": "Explicit sentinel 0xffff -> GPU completion 0, checked cubin and root free; not automatic 1-Hz policy or recovery qualification"
+    },
+    "l2_boot_class_negative": {
+      "status": "lane_reported_expected_negative_control",
+      "owner": "L2 lane",
+      "source": "serve/gpu-l2/results/context-and-catalog.json",
+      "variant": "no-boot-3d",
+      "stage": "Deleting CE97 registration before replacing its caller fails INVALID_CLASS 0x22; typed golden-object replacement passes separately. Failed counts are not successful pruning."
     }
   },
   "l1_wrapper_followup": {
@@ -208,5 +235,15 @@
       "A09 trace selection omits CPU events crossing window start"
     ],
     "test_lane_resolution": "Protocol now defines both clocks, half-open N/rate window, event-window token/energy accounting and clipped intersecting intervals; performance owners recalculate measured results, retaining history"
+  },
+  "l2_read_only_validation": {
+    "source": "serve/gpu-l2/results/context-and-catalog.json",
+    "hardware_execution": false,
+    "checks": [
+      "Admission false despite historical raw pass in timeout negative",
+      "Missing watchdog census remains null",
+      "Catalog and MMIO section deltas recomputed from owner section records",
+      "New typed/golden/watchdog successes remain scoped to retained RM"
+    ]
   }
 }
