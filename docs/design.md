@@ -1,6 +1,42 @@
 # ModelOS design
 
-_Adopted by Claude on 2026-11-01 from the design lane's draft; open questions decided in Section 15 (`docs/proposals/design-draft.md`, commit `c7d65a9`), with L1 hardware evidence of 2026-11-01 folded in. Only Claude edits this file and `docs/user-instruction.md` (quote 37); the numbered quotes there govern._
+_Adopted by Claude on 2026-11-01 from the design lane's draft; open questions decided in Section 15. **Focus changed 2026-11-01 (quote 41): performance with a significant advantage over existing systems is the goal; isolation is not a current requirement.** (`docs/proposals/design-draft.md`, commit `c7d65a9`), with L1 hardware evidence of 2026-11-01 folded in. Only Claude edits this file and `docs/user-instruction.md` (quote 37); the numbered quotes there govern._
+
+## 0. Performance focus (quote 41, 2026-11-01)
+
+The operator's current goal: **the best performance, with a significant
+advantage over existing systems**. Isolation is not a current requirement
+([Q41]); the C3 isolation work continues only where it does not block
+performance, and the first threat-model contract (D4) is relaxed to "one trusted
+tenant" until the operator says otherwise.
+
+What is being measured. Comparison systems are the strongest realistic
+alternatives on the same hardware and workload: vLLM/SGLang/TensorRT-LLM with
+their own best tuning; a megakernel backend on Linux (Mirage MPK or the chosen
+mature backend); and, for the OS-level claim, Linux plus the same ModelOS core
+and the same compiled kernels. A "significant advantage" means at least 1.3x
+on the primary metric with a clear explanation of where the time went; the
+primary metric is SLO-constrained goodput for serving and step time for
+training, with P50/P99 latency and tokens/J reported.
+
+Where the advantage can come from (each is a lane's experiment):
+
+- **Execution:** load-time specialization, fewer and longer-lived kernels,
+  fusing the decode loop and sampling, and removing per-step host entry (L1
+  replay + a persistent kernel, already shows 320/320 tokens matching).
+- **Scheduling and batching:** batching and token scheduling decided on model
+  objects with no second scheduler, dynamic shape handling compiled per shape
+  class, per-request KV placement chosen by the OS.
+- **Memory and transfer:** bounding what moves per token, keeping weights and
+  KV in the fastest tier, and on unified memory removing copies and
+  double-buffering that the OS can prove unnecessary.
+- **Training:** mixed inference plus background LoRA protected only by
+  performance targets, not by isolation.
+
+Anything that costs measurable performance for isolation, portability or
+elegance is suspect under this focus and must be justified by a measured
+benefit. The perf lane produces the measurement matrix; Claude decides which
+mechanism each lane implements.
 
 ## 1. Summary
 
@@ -746,7 +782,7 @@ own milestone with arm64 configs and its own memory contract
 `research/feasibility.md`; g485 passthrough is demonstrated end to end.
 *Reversal:* an accepted passthrough method on Spark.
 
-**D4. Isolation threat model.** The first production contract covers
+**D4. Isolation threat model (relaxed by quote 41: isolation is not a current requirement; this contract applies when isolation work resumes).** The first production contract covers
 **untrusted tenant data with validated Model Images**: prompts, budgets,
 timing, cancellation and training data are untrusted; the compiler/verifier,
 the Rust core and its checked `unsafe`, the modified driver and firmware are
