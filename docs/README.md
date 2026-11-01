@@ -10,13 +10,13 @@ and future moves. Proposed paths are not completed results.
 - [Contributing](../CONTRIBUTING.md) — ownership, small commits, evidence and operator-words rules.
 - [Documentation index](README.md) — this inventory of Markdown documents and entrypoints.
 - [Operator instructions](user-instruction.md) — governing verbatim operator record; lane briefs are excluded.
-- [Design](design.md) — architectural thesis, model objects, claims, implementation paths, evaluation and risks.
-- [Repository layout](repo-layout.md) — target structure, names and concrete per-owner migration handoff.
+- [Design](design.md) — coordinator-adopted goals, requirements, system model, architecture, claims and evidence-backed milestones.
+- [Repository layout](repo-layout.md) — current tree, committed-artifact audit and concrete per-owner residual moves.
 - [Kernel trimming](kernel-trim/README.md) — public source publication, profile reproduction and historical boot/size progression.
 - [Kernel classification](kernel-trim/trim/classification.md) — removed and retained code, source call chains and current boundaries.
 - [Direct RM](kernel-trim/trim/direct-rm.md) — kernel NVIDIA interface, submission sequence and unperformed hardware acceptance.
 - [Minimal CPU serving](minimal-serve/README.md) — Qwen3-0.6B engine, protocol, token checks, cancellation, reclamation and lifecycle.
-- [GPU serving](gpu-serve/README.md) — stock-driver RTX 5090 compute reference and pending ModelOS replay steps.
+- [GPU serving](gpu-serve/README.md) — stock-driver RTX 5090 reference and navigation to L1, L2 and kexec results.
 - [Related work entrypoint](related-work.md) — navigation to the detailed research audit and its provenance.
 - [Research summary](research/README.md) — source conventions, main findings, design proposals and missing evidence.
 - [Competitor matrix](research/competitors.md) — mechanisms, real author baselines, hardware, scoped numbers and artifacts.

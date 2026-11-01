@@ -27,17 +27,35 @@ records describe completed runs; they do not imply a service is currently up.
 | Kernel trimming | C and Rust kernel-only images boot in KVM without user init or initramfs. Current CPU profiles remove user-entry and process-MM code; internal kernel tasks and hardware mappings remain. | [Report](docs/kernel-trim/README.md), [classification](docs/kernel-trim/trim/classification.md), [CPU boot](docs/kernel-trim/trim/current-cpu-boot.log) |
 | CPU serving | Qwen3-0.6B runs in a four-vCPU, 4-GiB KVM guest. Five prompts match 64 greedy reference tokens each; concurrency, cancellation and arena reclamation are checked. The recorded VM was stopped after acceptance. | [Report and reproduction](docs/minimal-serve/README.md), [results](docs/minimal-serve/results.json), [test log](docs/minimal-serve/tests.log) |
 | GPU reference | An ordinary Linux guest with the full NVIDIA stack passes a checked RTX 5090 cubin computation. This validates the reference environment, not ModelOS GPU inference. | [Report](docs/gpu-serve/README.md), [result](docs/gpu-serve/reference-result.json), [console](docs/gpu-serve/reference-boot.log) |
-| ModelOS GPU path | Built-in RM and direct submission components compile/link. Hardware initialization and launch in ModelOS remain unverified; L1 RM replay, L2 GSP/MMIO replay and Linux-to-ModelOS kexec are experimental paths. | [Direct RM boundary](docs/kernel-trim/trim/direct-rm.md), [GPU follow-up status](docs/gpu-serve/README.md#l1-and-l2-recordreplay), [design](docs/design.md#8-gpu-bring-up-by-recordreplay-and-kexec) |
+| L1 GPU replay | Demonstrated on RTX 5090 in a fresh kernel-only guest: direct RM, persistent GPU Qwen3-0.6B, 320/320 reference tokens across five prompts and clean completion/free. This is a workload-specific plan with sequential requests, not a general CUDA replay engine or a TCP GPU service. | [L1 report](docs/gpu-serve/l1.md#qwen-acceptance-results-pass), [independent token check](docs/gpu-serve/l1-qwen-checked.json) |
+| L2 GSP/MMIO replay | In progress: instrumented stock-driver captures and checked cubins are recorded, including joint user-mapping observations. RM-free replay and kernel-only integration are not implemented/qualified; measured RM removal is zero. | [L2 report](docs/gpu-serve/l2.md#joint-observations-and-the-replay-admission-blocker) |
+| Kexec/KHO | In progress: stock-to-stock KHO preserves and checks 2 MiB. The ModelOS KHO receiver fails to link; GPU K1/K2 and first-token timing have not run. | [Kexec results](docs/gpu-serve/kexec.md#results), [receiver build result](serve/gpu-kexec/results/modelos-build-result.json) |
+| CPU test acceptance | Unit/numerics, C/Rust boot/static checks and CPU service runtime checks pass. Overall acceptance remains **FAIL**: the separate serving ELF retains `do_mmap`, `handle_mm_fault`, `start_thread` and `user_mode_thread`. | [Test summary](docs/test-results/2026-10-31-summary.md), [static failure handoff](docs/test-results/2026-10-31-serve-static-failure.md) |
 | Research | Primary-source survey is recorded. Backend target portability, OS-only performance gains, GPU-state handoff and production training/isolation are not established. | [Research summary](docs/research/README.md), [related work](docs/related-work.md) |
+
+The original [design proposal](docs/proposals/design-draft.md) is retained as
+provenance for the coordinator-adopted [design](docs/design.md). Its original
+status snapshot may precede later results; use the evidence-linked track
+reports above for current acceptance.
+
+## Evidence and results
+
+| Demonstration | One evidence entrypoint |
+| --- | --- |
+| Kernel-only C/Rust boot; 644,096-byte CPU bzImages and source/ELF checks | [Kernel acceptance record](docs/test-results/2026-10-31-kernel.json) |
+| CPU Qwen3-0.6B serving, 320 reference tokens, concurrency/cancellation and reclamation | [CPU runtime record](docs/test-results/2026-10-31-0012-runtime/evidence/integration-results.json) |
+| Hardware GPU bring-up replay and persistent Qwen3: 320/320 tokens | [Independent L1 check](docs/gpu-serve/l1-qwen-checked.json) |
+| g485 GPU/audio/Thunderbolt passthrough setup exercised by a checked stock guest | [Assignment and reference manifest](docs/gpu-serve/reference-result.json) |
+| CPU functional tests pass; one serving-image static acceptance check fails | [Consolidated test results](docs/test-results/2026-10-31-summary.md) |
 
 ## Repository layout
 
 ```text
 docs/                   documentation index, design and evidence
-  design/               design details (design lane)
   kernel-trim/          trimming reports and recorded measurements
   minimal-serve/        CPU serving report and evidence
   gpu-serve/            stock GPU reference and GPU-path reports
+  proposals/            retained design proposal and new review proposals
   research/             literature audit, mechanisms and scoped numbers
   references/           original reference material
   test-results/         test-lane run records
@@ -46,7 +64,9 @@ serve/                  CPU serving prototype and GPU experiments
 tests/                  test-lane entrypoints
 ```
 
-Some lane directories are introduced as their work lands. See
+See the [documentation index](docs/README.md) for every document and evidence
+inventory. `docs/design/` is reserved for coordinator-authored detail and is
+not yet present. See
 [repo-layout.md](docs/repo-layout.md) for current ownership, naming conventions
 and the owner-applied migration list. Large source trees, model weights,
 firmware, traces, VM disks and build outputs stay outside this repository.
@@ -87,7 +107,7 @@ remain in Git history. Serve-specific integration patches still live here.
 
 ## Serve and test
 
-The working serving path is CPU-only. Follow the exact pinned dependencies,
+The network-facing request-domain prototype is CPU-only. Follow the exact pinned dependencies,
 model preparation, host-reference check and build in the
 [minimal serving reproduction guide](docs/minimal-serve/README.md#reproduce-and-lifecycle).
 It uses a separate Linux tree, a CPU Python environment and model artifacts
@@ -110,15 +130,21 @@ python3 serve/boot.py
 Use a fresh guest for the recorded counter checks. The client connects to a
 temporary Workspace-local endpoint; tokenization runs outside the guest.
 This is not an OpenAI-compatible API or a deployed public service. The
-[test plan](docs/test-plan.md) is owned by the test lane and is pending
-publication in this snapshot; until it lands, the linked lane reports and
-their raw results are the available test instructions and evidence.
+[test plan](docs/test-plan.md) now defines the clean-snapshot suites and
+prerequisites. Run `tests/run.sh all`, or select `unit`, `kernel` or
+`integration`. Integration regenerates its reference dependency and retains
+overall failure even when runtime checks pass: the recorded serving-image
+[static failure](docs/test-results/2026-10-31-serve-static-failure.md) is still
+open. These documentation changes do not constitute a new CPU/GPU test run.
 
 For GPU work, start with the
 [stock reference guide](docs/gpu-serve/README.md#reproduce-the-reference).
+The demonstrated GPU Qwen path has its own [L1 reproduction recipe](docs/gpu-serve/l1.md#reproduce-qwen).
 GPU guests belong in the VFIO Workspace and share its existing
-`/workspaces/gpu.lock`. Reference success does not establish L1/L2 replay,
-GPU model correctness or GPU-state preservation across kexec.
+`/workspaces/gpu.lock`. L1 currently uses a validation queue; TCP-domain
+integration, GPU concurrency/cancellation and performance qualification remain
+open. Follow the separately owned [L2](docs/gpu-serve/l2.md) and
+[kexec](docs/gpu-serve/kexec.md) reports for their incomplete acceptance.
 
 ## Workspaces and machines
 
