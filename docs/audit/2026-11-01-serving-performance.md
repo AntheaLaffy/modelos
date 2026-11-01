@@ -1,0 +1,98 @@
+# Serving and performance audit — 2026-11-01
+
+Audit lane, America/Los_Angeles. Baseline project `f7c21d107d0431d1ee330f850f47d99251e411c4`; documentation closure review through `d9b3e7761699575d9e0a7047018ddbf7e83534d9`, with the final test/repo/L2 refresh through `b1d92051d2d90f02f2ef8e2e447cfee8708a74fc`. This supplements the [original matrix](2026-11-01-design-conformance.md) and [previous independent reproduction](2026-11-01-follow-up.md), rather than replacing their historical failures. [Machine-readable checks](evidence/2026-11-01-serving-performance.json) bind the findings to source, raw files and calculations.
+
+**No high-severity finding is open. Eight medium and one low remain.** A14's nine old index discrepancies are closed. The new A15 L1 index discrepancy was found at the baseline and closed by owner commit `d9b3e77` during this audit. A11 is closed by Kexec anchor repairs and the reference access guide; anonymous access limitations remain explicit. A01/A02/A04 remain closed.
+
+No GPU was used. GPU acceptance below is an independent read-only check of the owning lane's retained experiment, not a new GPU run. All audit builds use `-j4`; audit CPU guests are capped at 4 GiB. The owner's existing TCP run used 8 GiB and ordinary-Linux performance runs used 24 GiB; neither was launched by this lane.
+
+## Design constraints and current implementation
+
+Public serving Linux pin: `35df7f4a7de421246bc8db005979b6e0a5037788`. Public NVIDIA pin: `3751c47901dccc668830e38f8970c06788a4e314`. These exact objects exist in clean audit source copies; the new Linux pin was fetched from the public fork. Paths beginning `init/modelos_l1/` below refer to that Linux pin.
+
+| Constraining statement | Code or artifact implementing it | Assessment |
+| --- | --- | --- |
+| Ring 0; no process/user-VM service | Linux `init/Makefile:67`, `init/main.c:689,938,1546`; `serve/serve_core.c` worker CPL/mm diagnostics; `docs/gpu-serve/l1-tcp.log` records all four workers and RM at CPL0/mm-none. Both the retained accepted ELF and fresh offline ELF pass `kernel/audit-entry.py`. | Kernel tasks and hardware mappings remain, as allowed by §5.1. No user syscall/return roots were found in these images. This is a C functional prototype, not the Rust destination. |
+| No libcuda or CUDA userspace after entry; direct RM submission | Driver `src/nvidia/arch/nvalloc/unix/src/modelos-rm.c:8-49`; Linux `init/modelos_l1/probe.c:17-19,87-103`; `replay.c:343-371` constructs QMD/GPFIFO and rings the doorbell. TCP service calls `modelos_gpu_step` from `serve/serve_core.c:259-262`. | The retained ELF exports `modelos_gpu_step` and contains neither CPU inference functions `q_begin/q_layer/q_logits` nor the old `l1_cases` golden table. Ordinary Linux recorder/performance userspace is outside this execution boundary. |
+| Load-time compilation | `serve/gpu-l1/build-modelos.sh:33-49` selects the TCP profile, runs the offline Qwen compiler and creates immutable headers before linking. `replay.c:343-373` installs compiled code/launch metadata. | No node runtime JIT/libcuda path found. A mature optimized backend and general checked Model Image remain destination gaps; the present workload is a specialized functional compiler. |
+| Stable mappings with explicit privileged changes | `replay.c:331-341` maps/copies/unmaps the source at load; `replay.c:214-265` retains a fixed GPU arena pool and checks ownership/completion. Each reused arena slot has a stable GPU address in the TCP log. | Consistent with §5.1's admitted-lifetime discipline. Temporary load mapping and driver mappings are not per-request user VM. A05 still affects failed bootstrap cleanup. |
+| Image / Instance / Request / Job / Task semantics | `serve/serve_core.c:313-434` admits bounded requests, reserves a slot, streams and drains; `replay.c:223-250` checks owner IDs and waits for the matching completion serial; `probe.c:100-103` retains the initialized RM instance. | This improves Request/Task and Instance behavior. Image validation/generations/device epochs, full Rust objects and real training Job/optimizer lifecycle remain incomplete. A03/A05/A06 are concrete defects; deferred C3 is not a current gate. |
+| C2 retained data / reconstructed resources / live context | Existing named-RAM K1 artifacts and the prior audit independently establish weights/cubin retention and reconstructed first-token execution. K2's WPR2 failure is separate. | No new K evidence in this delta. K1 30.428 s exceeds the adopted 5-s target. Request/KV/optimizer state and continuous device context remain unqualified; retained data alone does not complete C2. |
+| Platform memory contract | `replay.c:321-341` explicitly copies host model bytes into device allocations; `replay.c:223-235` owns the private 64-MiB arenas. TCP acceptance reports the eight-arena pool separately from zero active charged arena bytes after drain. | RTX host and VRAM budgets remain distinct. Pool allocation is 536870912 bytes even when active-request charge is zero. No GB10 native arm64/coherence/shared-physical-capacity evidence exists. |
+| Performance and quote 45 | `docs/perf/` now publishes measured Linux controls and launch-mechanism gaps; L1 has a persistent four-CTA TCP service. | CUDA Graph on Linux baselines is not CUDA Graph replay under ModelOS. Persistent+graph/device launch, standard optimized ModelOS kernels, real LoRA, same-backend OS effect, whole-machine tokens/J and the 1.3× benefit remain unqualified. |
+
+## Clean builds and independent validation
+
+Fresh output and private mount namespaces isolate audit writes from the shared checkout. Read-only compiler/firmware/checkpoint environments are the documented prerequisites. Hardcoded `/workspaces` paths in the builders are accommodated only inside those private namespaces; there is no new host installation or product patch.
+
+| Component | Command and exact boundary | Outcome |
+| --- | --- | --- |
+| Current L1 TCP image | `L1_TCP=1 JOBS=4 L1_KERNEL_BUILD=/workspaces/build/gpu-serve/modelos-l1-tcp-clean bash serve/gpu-l1/build-modelos.sh`, project f7c21d1, Linux35df7f4/NVIDIA3751c479, fresh source/output | **PASS, 234 s.** Driver core and documented offline compiler/firmware prerequisites reused; all kernel output fresh. Common ELF audit passes. |
+| Current CPU integration | `JOBS=4 tests/run.sh integration` from a clean f7c21d1 project snapshot with the documented dependencies mounted read-only | **PASS, 462 s total.** Fresh Unit 99.9 s and Integration 335.6 s. Actual serving source35df7f4; 320 reference tokens, four completed concurrent streams, cancelled prefix, 100-request reclamation, final115/115 balance, all workers CPL0/mm-none, clean static audit and QEMU exit0. Run `2026-11-01-210002Z-1530820`. |
+| Canonical kernel, standalone CPU serving, earlier L1/L2 | Commands and timings in [previous audit](2026-11-01-follow-up.md#build-and-execution-evidence) | Previously independently built. Their implementation/build commands are unchanged except the new L1 TCP profile and GPU-conditional serving integration; no fabricated new full `all` run is inferred. |
+| GPU runtime | No audit command executed | Owner TCP result independently checked against archived logs, JSON, image/config/ELF and golden arrays. |
+
+Fresh L1 bzImage SHA256 `fbe4a55f592246687ced9e6477fa40c05a9ed830a74da25cbb8459c5ed4509f0`; ELF `830e224980944969097a9d31e33de897d5f611ba9d7fcc278b9b672d3d2be613`; config `2565c48138f83ec1318135f0850c3c792df57448c42a33945bd4772ba7fd4d8f`. The ELF has zero user GDT entries, no forbidden user-entry symbols, no syscall-return instruction and six kernel IRET sites. It is a fresh build, not a bit-identical rebuild of the owner's accepted GPU image. Config differences are compiler capability detection (`RUST_IS_AVAILABLE`, disabled `RUST`, `PAHOLE_VERSION`), retained in the audit receipt.
+
+Audit setup failures are preserved as audit failures, not product regressions: a private mount initially hid Git alternate-object paths; the first CPU retry lacked its required `/workspaces/src/linux` input; an incorrectly overlapping own retry invalidated a disposable build's temporary files. Only this lane's duplicate process was stopped. The successful L1 build uses a self-contained source and separate clean output. No owner process or source was touched.
+
+Shared PVC free space fell from 14 GiB to below 1 GiB. This audit reclaimed its failed disposable copies (about 6.5 GiB), retaining failed logs/result summaries, and later reclaimed the earlier audit's public, reproducible `ed56973` source cache at `…/20261101-follow-up/integration/build/tests/2026-11-01-200507Z-1230241/workspaces/src/linux-serve`. Two earlier audit-only kernel source caches were also reclaimed after retaining their HEAD/tree and binary Git diffs. All final compiled artifacts/logs remain; that source cache must now be fetched again from the recorded public pin. The deletion target and clean Git HEAD were checked before cleanup. Other lanes' sources, builds, guests and PVC contents were preserved.
+
+## GPU TCP acceptance: verified owner evidence
+
+Source commit `454724d`, final evidence `7d6a2d6`, raw archive `/workspaces/traces/l1/kernel-uefi-20261101-201809`.
+
+- All five 64-token output arrays equal the CPU reference; four concurrent streams also match, and the fifth stream's cancelled prefix matches.
+- Exactly 115 acquire/release pairs; no duplicate live slot owner; all 32 canary words checked on every release; zero active/live/request-charged arena bytes and balanced counters after drain.
+- The raw archive's console, client/drain logs, acceptance/result JSON and config match the committed bytes. The accepted bzImage hash matches both result records; the retained accepted ELF independently passes the common user-entry audit.
+- GPU steps `[210,209,381,564]` versus CPU-completed steps `[210,209,380,564]` account for the one cancelled in-flight completion. The log records terminal persistent release, zero owners and successful recursive RM free.
+- Reported functional rates recompute: 64/96.436135925 = 0.663651642 tokens/s; 256/94.322332561 = 2.714097426 tokens/s. These are functional CPU/TCP/GPU end-to-end rates, not a competitive performance result.
+
+The successful TCP drain path now retains its adapter/stack if recursive free fails (`probe.c:30-39`). **A05 remains open** because bootstrap error cleanup (`probe.c:110-112`) still ignores the failed-free status before releasing them.
+
+## Performance findings and numeric reconciliation
+
+Published perf commit `612adc0` includes 42 run manifests and 216 grouped metric cells. Every manifest's console digest and cited project object verifies; output-token/elapsed arithmetic and reported per-repeat median aggregation agree. The read-only raw audit covers 482 request rows across 13 runs, with no output-count arithmetic mismatch. The strongest reported 128/128 fixed-batch rates independently reproduce: SGLang B1/B4/B16 = 757.306/2339.167/6965.255 tokens/s, vLLM B64 = 20974.291. These are observed throughput points, not SLO capacity certification.
+
+**A07 — medium, perf.** `serve/perf/bench.py:98-136`, specifically line 134, computes TTFT from planned arrival `due`. The governing test plan measures actual tokenized submission. The perf reproduction guide explicitly documents the different arrival-based metric, so its prose matches its code, but the two project contracts disagree. Report actual-submission TTFT, scheduled-arrival latency and dispatch delay separately; coordinate any governing-definition change with test/Claude. Recalculate SLO eligibility and related summaries from retained event timestamps.
+
+**A08 — medium, perf.** `bench.py:203-208,227-239` divides SLO counts by the interval including response drain. For `20261101T203728Z-trtllm`, row 38, 128 equally spaced arrivals at 128 requests/s all meet the harness SLO. The code divides by **2.231215496 s**, reporting **57.367833914 requests/s**. The nominal N/rate arrival window is **1 s**, yielding **128 requests/s**; first-to-last arrival is 0.9921875 s and needs an explicitly frozen endpoint convention. Preserve that convention and drain duration, regenerate goodput/bounds, and retain drain-inclusive throughput under its own name. This is a real reported-number defect, not an arithmetic error in its chosen formula.
+
+**A09 — medium, perf.** `serve/perf/trace.py:24-43` selects CPU/API events by start time inside the GPU span. Select every intersecting interval and clip both ends before union accounting. Real SGLang `200049` trace SHA256 `28d955eb4ad8bb8b9816c2c2d344edea939f42343c99898c2dd4c001a96c840f` contains three CPU ops crossing the start: CPU union changes from **304.968536377 to 305.062759399 µs/step**. CUDA API union is unchanged in this trace. GPU activity union and the report's decode-gap ceiling are unaffected by this CPU interval defect. Preserve that practical limit when correcting the diagnostic.
+
+The report already excludes the custom megakernel's five failed BF16 streams and distinguishes failed startup from unsupported hardware. CUDA graphs on stock Linux and measured board joules are appropriately labeled. No 1.3× ModelOS result, same-backend OS effect, five-paired-repeat CI or machine-energy benefit is established.
+
+## Final L2 native-context refresh (b1d9205)
+
+Read-only checks of the new `context-removal.json` agree with all nine saved binary size/SHA records, three archived console digests and all nine complete 632-byte promotion packets. All three public driver pins were successfully fetched. The passing replacement `9cb997a` removes the CPU compute resource: CPU creations 106→105, observed classes 26→25; GSP allocation remains 64 successes/0 failures and RM messages remain 202/218. The missing-FECS control `4f339c2` has three workload promotion entries and 63 successful/1 failed GSP allocation; restoring the FECS preparation bundle gives the four-entry shape and the recorded checked cubin/root-free pass. Main/patch allocation, FECS/access-map state, mappings, teardown, DMA/transport and bootstrap still retain RM. The helper adds linked text rather than establishing a static-code saving. A13's section-family labeling remains open, including the new capsule producer `serve/gpu-l2/summarize-native.py:7-13`. These additional variants were not rebuilt or run by audit; their archived artifacts/source pins were checked. The previously rebuilt nonames component remains a separate build result.
+
+## Documentation, closure and owner instructions
+
+At f7c21d1 the scan covered 1075 local links, 209 local size/hash rows and 259 distinct external URLs. It found 21 missing Kexec anchors, one new stale L1 row, no JSON parse errors, 235 HTTP successes and 24 inaccessible URLs. Nineteen newly pinned artifact URLs verify independently through exact Git blobs despite unauthenticated HTTP404; the old private/publisher/TLS limitations remain literal access failures.
+
+**A14 — closed** by `736790b` and `7d6a2d6`: all 19 pinned test/serve artifact rows match their immutable object lengths/digests. The old nine stale aliases are no longer mismatched.
+
+**A15 — medium, closed during audit.** At f7c21d1, `serve/gpu-l1/README.md:3,26` still described `resource-trace.json` as 6955 bytes/SHA449d6c5f; the actual file is 7080 bytes/SHAa0ddb656. Owner `d9b3e77` pins the correct `3ac20e8` blob, digest and aggregate total 2161319. This is the owner's fix.
+
+**A11 — closed.** Owner `f7e21b8` restores all six legacy Kexec IDs, resolving the 21 baseline local callers without modifying protected prose. The follow-up scan through d9b3e77 finds **992 local links with zero broken targets**. All **650 immutable inventory rows** verify through Git, including the new L1 row. Of 893 external URLs, 238 return HTTP200 and 655 are inaccessible; pinned artifact pages dominate the unauthenticated404s. Git-backed object verification is retained separately. The reference access guide now supplies working MIT/author primary mirrors for the TLS/publisher failures and documents private-repository access. Those alternate URLs pass the HTTP scan, and the named ModelOS commit objects also exist. This closes the original repair-or-document instruction; anonymous/public access is still not claimed. A final local scan after the latest additions checks 1011 links with zero failures.
+
+**A10 — medium, Claude only.** Protected `docs/design.md` still contains conflicting status text: §2 says consolidated results absent; §5.1 describes old CPU/GPU boundaries; §7 still asks operator clarification already resolved by D1; §8's rows still describe old single-CTA/capture/receiver-link boundaries; §13's K1/K2 status contradicts its same-row “not run” evidence text, its consolidated-test row reports the historical four-symbol failure as current, and M4 still gates on isolation; D2 evidence still says the receiver cannot link. Reconcile these sentences with accepted CPU/TCP/L2/K results, preserve the historic negative runs and C2's three-part split, and remove current isolation gating under quote 41. This audit does not edit the protected files.
+
+**A12 — low, partial, repo/serve/trim/test.** Owner d9b3e77 adds extensive navigation and immutable inventories. Remaining exact stale text includes `docs/README.md:114`, which still describes the latest CPU summary as overall static FAIL; owner `55f4570` correctly reconciles the active public-source builder versus historical serving-patch status in `docs/repo-layout.md:125`. Owner migration plans still govern duplicated logs/large diagnostic candidates. No active patch/config or generated witness is declared dead merely because it looks similar; no owner byte was deleted.
+
+Remaining product findings **A03/A05/A06** and L2 capsule label **A13** retain their precise instructions in the [index](README.md). A03 is now at `replay.c:336`, A05 at `probe.c:110-112`, and A06 at `serve/serve_core.c:79-89,322,361,461-480`. L2 still labels section-family sum 748704 as exact `.data` instead of separating 649728 and `.data..percpu` 98976.
+
+Delivery destinations (controller logs and both existing Workspace `/workspaces/logs/audit-handoff-20261101-<owner>.md`):
+
+| Lane | Paths / required action |
+| --- | --- |
+| serve | `init/modelos_l1/{replay,probe}.c`, `serve/serve_core.c`: A03 full admission contract, A05 failure ownership, A06 bounded receive lifecycle. A15 is now closed. |
+| perf | `serve/perf/{bench,trace,report}.py`, `docs/perf/`: correct A07/A08/A09 metrics and regenerate affected records/bounds while retaining historical runs. |
+| l2 | `serve/gpu-l2/results/continuation.json`, `docs/gpu-serve/l2.md`: correct A13 section versus aggregate labels. |
+| kexec | `docs/gpu-serve/kexec.md`: local anchors now verified repaired; preserve them and source/timing boundaries. |
+| test | `docs/test-plan.md`, `docs/test-results/`: A14 closure; coordinate submission/arrival metric definitions with perf, retain immutable evidence. |
+| repo | `docs/README.md`, `docs/repo-layout.md`, inventories: finish A12 status/migration reconciliation, preserve accessible source evidence and owner artifacts. |
+| trim | `kernel/`, fork/evidence documentation: A01/A02/A04 remain closed; coordinate historical serving-patch provenance under A12; no new product patch requested. |
+| Claude | Protected `docs/design.md`: targeted A10 corrections only; retain C2 scope and current performance focus. |
+
+File delivery and readback are verified. Agent consumption is **unverified**: no hot thread transport is available. No agent was spawned, interrupted, concurrently resumed or replaced. Audit changes are confined to `docs/audit/`; owner implementation credit remains with those lanes.
