@@ -1,0 +1,121 @@
+{
+  "run": "2026-11-01-184337Z-773664",
+  "commit": "0ecd8171aa06364edfe603e7c16d69b7004cf7c1",
+  "overall": "fail",
+  "suites": [
+    {
+      "suite": "unit",
+      "started_utc": "2026-11-01T18:43:54.222760+00:00",
+      "checks": {
+        "fresh_reference_matches_pin": true,
+        "layer_numerics": "numerics.json",
+        "host_greedy": "host-check.json",
+        "domain_lifecycle": "covered by integration on the real kernel; no standalone host domain unit API"
+      },
+      "status": "pass",
+      "seconds": 70.34603333473206,
+      "commit": "0ecd8171aa06364edfe603e7c16d69b7004cf7c1",
+      "run": "2026-11-01-184337Z-773664",
+      "evidence": "2026-11-01-184337Z-773664/evidence"
+    },
+    {
+      "suite": "kernel",
+      "started_utc": "2026-11-01T18:45:04.568860+00:00",
+      "checks": {
+        "modelos-trim-cpu": {
+          "bzImage_bytes": 644096,
+          "bzImage_limit": 708608,
+          "image_sha256": "27507f74efbe60a77c9aa43e9f4c5f0b35dbe415b398819a9deebebac1e57691",
+          "config_sha256": "d80307ffbc3d8a7986f76124cfeab64e1cd390c866c36f73e3003c2ddb84bc04",
+          "vmlinux_bytes": 11002280,
+          "vmlinux_sha256": "5551f390a2f6b83d4d4090df9c079496788f8ad219d64672ae754981d5502c30",
+          "entry_audit_pass": true,
+          "entry_audit": {
+            "file": "/workspaces/build/modelos-trim-cpu/vmlinux",
+            "default_user_gdt": {
+              "4": "0x0",
+              "5": "0x0",
+              "6": "0x0"
+            },
+            "remaining_user_entry_symbols": [],
+            "cpu_syscall_return_instructions": [],
+            "kernel_iret_instructions": 6,
+            "definition": "Static final-ELF check, not a runtime transition counter or hardware proof. Kernel IRET remains for IRQ/NMI return."
+          },
+          "size_pass": true,
+          "trim_record_provenance": {
+            "record": "current-cpu-measure.json",
+            "recorded_vmlinux_sha256": "7ffc378a9d8bdf5642a68a27f2b948db560ee18115ead049ca25fd696e929b2e",
+            "actual_matches": false,
+            "acceptance": "Informational only: timestamps/compiler/build paths may change the hash"
+          },
+          "status": "pass"
+        },
+        "modelos-trim-cpu-rust": {
+          "bzImage_bytes": 644096,
+          "bzImage_limit": 708608,
+          "image_sha256": "c30b0a46e1f92626a043aee29009b4ad0081e097d8a3fe18d72a0cd17a235c47",
+          "config_sha256": "943d280a8fee0d23295eadb34bde7db4b3b26bac8c53b54409bab5b1cf5335d2",
+          "vmlinux_bytes": 11013504,
+          "vmlinux_sha256": "5797296e3ae333baee7130154ec270f4691a2877bfeb8083b5e781b396954198",
+          "entry_audit_pass": true,
+          "entry_audit": {
+            "file": "/workspaces/build/modelos-trim-cpu-rust/vmlinux",
+            "default_user_gdt": {
+              "4": "0x0",
+              "5": "0x0",
+              "6": "0x0"
+            },
+            "remaining_user_entry_symbols": [],
+            "cpu_syscall_return_instructions": [],
+            "kernel_iret_instructions": 6,
+            "definition": "Static final-ELF check, not a runtime transition counter or hardware proof. Kernel IRET remains for IRQ/NMI return."
+          },
+          "size_pass": true,
+          "trim_record_provenance": {
+            "record": "current-rust-measure.json",
+            "recorded_vmlinux_sha256": "80d8a90a8962480e8be60146f2fa1a8e8f563a768cfe0b5bbbad6dae25f8b3da",
+            "actual_matches": false,
+            "acceptance": "Informational only: timestamps/compiler/build paths may change the hash"
+          },
+          "status": "pass"
+        }
+      },
+      "status": "pass",
+      "seconds": 259.83841609954834,
+      "commit": "0ecd8171aa06364edfe603e7c16d69b7004cf7c1",
+      "run": "2026-11-01-184337Z-773664",
+      "evidence": "2026-11-01-184337Z-773664/evidence"
+    },
+    {
+      "suite": "integration",
+      "started_utc": "2026-11-01T18:49:24.408248+00:00",
+      "status": "fail",
+      "error": "Serving-image static audit failed; see integration-static.json and kernel-image.json",
+      "traceback": "Traceback (most recent call last):\n  File \"/workspaces/repository/tests/run.py\", line 179, in inside\n    result['checks'] = globals()[name]()\n                       ~~~~~~~~~~~~~~~^^\n  File \"/workspaces/repository/tests/run.py\", line 120, in integration\n    return integration_acceptance()\n  File \"/workspaces/repository/tests/run.py\", line 162, in integration_acceptance\n    assert record['static_status'] == 'pass', 'Serving-image static audit failed; see integration-static.json and kernel-image.json'\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nAssertionError: Serving-image static audit failed; see integration-static.json and kernel-image.json\n",
+      "owning_lane": "serve/trim",
+      "triage": "Owner handoff: inspect the raw command and static/runtime evidence; test lane does not change product code.",
+      "seconds": 192.78468537330627,
+      "commit": "0ecd8171aa06364edfe603e7c16d69b7004cf7c1",
+      "run": "2026-11-01-184337Z-773664",
+      "evidence": "2026-11-01-184337Z-773664/evidence"
+    }
+  ],
+  "integration_static": {
+    "static_status": "fail",
+    "error": "Image size/common entry audit failed; see kernel-image.json",
+    "traceback": "Traceback (most recent call last):\n  File \"/workspaces/repository/tests/run.py\", line 127, in integration_acceptance\n    record = image_checks(Path('/workspaces/build/serve/kernel'), 1510503)  # historical + 10%\n  File \"/workspaces/repository/tests/run.py\", line 58, in image_checks\n    assert record['size_pass'] and record['entry_audit_pass'], 'Image size/common entry audit failed; see '+build.name+'-image.json'\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nAssertionError: Image size/common entry audit failed; see kernel-image.json\n"
+  },
+  "integration_runtime_pass": true,
+  "claims": {
+    "C1": "not_demonstrated_performance_not_run",
+    "C2": "not_demonstrated_K1_token_and_retained_state_unqualified",
+    "C3": "deferred_by_quote_41_not_demonstrated"
+  },
+  "gpu": "not run by CPU lane",
+  "performance": "not_run",
+  "isolation": "not_run",
+  "reviewed_repository_commit": "68061686503c578ebc00b0c7ac4e25d7d40995b0",
+  "cpu_product_inputs_changed_since_run": [],
+  "handoff_boundary": "Serving rebase/build recipe not yet published in the tested committed CPU inputs; no test of dirty/unfinished migration work"
+}

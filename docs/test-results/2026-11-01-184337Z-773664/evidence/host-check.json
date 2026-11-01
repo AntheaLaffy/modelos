@@ -1,0 +1,50 @@
+[
+  {
+    "case": 0,
+    "expected": 1,
+    "actual": 1,
+    "equal": true,
+    "seconds": 0.11127568385563791,
+    "first_mismatch": null
+  },
+  {
+    "case": 1,
+    "expected": 64,
+    "actual": 64,
+    "equal": true,
+    "seconds": 7.333887560060248,
+    "first_mismatch": null
+  },
+  {
+    "case": 2,
+    "expected": 64,
+    "actual": 64,
+    "equal": true,
+    "seconds": 6.999872954096645,
+    "first_mismatch": null
+  },
+  {
+    "case": 3,
+    "expected": 64,
+    "actual": 64,
+    "equal": true,
+    "seconds": 7.223487263079733,
+    "first_mismatch": null
+  },
+  {
+    "case": 4,
+    "expected": 64,
+    "actual": 64,
+    "equal": true,
+    "seconds": 7.424146916018799,
+    "first_mismatch": null
+  },
+  {
+    "case": 5,
+    "expected": 64,
+    "actual": 64,
+    "equal": true,
+    "seconds": 7.536831073928624,
+    "first_mismatch": null
+  }
+]

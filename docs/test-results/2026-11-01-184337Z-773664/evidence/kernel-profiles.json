@@ -1,0 +1,60 @@
+{
+  "modelos-trim-cpu": {
+    "bzImage_bytes": 644096,
+    "bzImage_limit": 708608,
+    "image_sha256": "27507f74efbe60a77c9aa43e9f4c5f0b35dbe415b398819a9deebebac1e57691",
+    "config_sha256": "d80307ffbc3d8a7986f76124cfeab64e1cd390c866c36f73e3003c2ddb84bc04",
+    "vmlinux_bytes": 11002280,
+    "vmlinux_sha256": "5551f390a2f6b83d4d4090df9c079496788f8ad219d64672ae754981d5502c30",
+    "entry_audit_pass": true,
+    "entry_audit": {
+      "file": "/workspaces/build/modelos-trim-cpu/vmlinux",
+      "default_user_gdt": {
+        "4": "0x0",
+        "5": "0x0",
+        "6": "0x0"
+      },
+      "remaining_user_entry_symbols": [],
+      "cpu_syscall_return_instructions": [],
+      "kernel_iret_instructions": 6,
+      "definition": "Static final-ELF check, not a runtime transition counter or hardware proof. Kernel IRET remains for IRQ/NMI return."
+    },
+    "size_pass": true,
+    "trim_record_provenance": {
+      "record": "current-cpu-measure.json",
+      "recorded_vmlinux_sha256": "7ffc378a9d8bdf5642a68a27f2b948db560ee18115ead049ca25fd696e929b2e",
+      "actual_matches": false,
+      "acceptance": "Informational only: timestamps/compiler/build paths may change the hash"
+    },
+    "status": "pass"
+  },
+  "modelos-trim-cpu-rust": {
+    "bzImage_bytes": 644096,
+    "bzImage_limit": 708608,
+    "image_sha256": "c30b0a46e1f92626a043aee29009b4ad0081e097d8a3fe18d72a0cd17a235c47",
+    "config_sha256": "943d280a8fee0d23295eadb34bde7db4b3b26bac8c53b54409bab5b1cf5335d2",
+    "vmlinux_bytes": 11013504,
+    "vmlinux_sha256": "5797296e3ae333baee7130154ec270f4691a2877bfeb8083b5e781b396954198",
+    "entry_audit_pass": true,
+    "entry_audit": {
+      "file": "/workspaces/build/modelos-trim-cpu-rust/vmlinux",
+      "default_user_gdt": {
+        "4": "0x0",
+        "5": "0x0",
+        "6": "0x0"
+      },
+      "remaining_user_entry_symbols": [],
+      "cpu_syscall_return_instructions": [],
+      "kernel_iret_instructions": 6,
+      "definition": "Static final-ELF check, not a runtime transition counter or hardware proof. Kernel IRET remains for IRQ/NMI return."
+    },
+    "size_pass": true,
+    "trim_record_provenance": {
+      "record": "current-rust-measure.json",
+      "recorded_vmlinux_sha256": "80d8a90a8962480e8be60146f2fa1a8e8f563a768cfe0b5bbbad6dae25f8b3da",
+      "actual_matches": false,
+      "acceptance": "Informational only: timestamps/compiler/build paths may change the hash"
+    },
+    "status": "pass"
+  }
+}

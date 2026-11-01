@@ -122,6 +122,9 @@ L2 additionally supplies `rm_present=false`, `gpu_written=true`, `gpu_output`
 and `expected_output`. K1 supplies `kexec_performed`, `kernel_only_after`,
 `no_userspace_after`, `clock="host_monotonic_ns"`, `host_kexec_begin_ns`,
 `host_first_checked_token_ns`, `reference_case` (0..4), and `first_token_id`.
+It also supplies `gpu_written=true`, a positive `gpu_completion`, and the
+`gpu_image` path plus `gpu_image_sha256`; a CPU fallback token cannot pass
+this GPU suite.
 Raw logs and checked arrays are retained, not just owner assertions. A failed
 command or missing evidence is a failure, not acceptance. Optional K1
 `retained_state` must identify weights/code/KV regions, before/after hashes,
@@ -133,7 +136,7 @@ not establish C2 object-state survival. `gpu-k` is an alias for `gpu-k1`.
 | Claim in governing design | Suite/evidence that would demonstrate it | Current status |
 | --- | --- | --- |
 | C1: request is the machine scheduling/resource unit | `performance`: same Core/backend ModelOS versus strongest tuned Linux, fixed serving SLO/load, background LoRA progress, P99/goodput and total machine costs; also test design section 0's 1.3x best-system goodput/step-time objective against the strongest supported engines | **Not demonstrated.** Protocol only, not run. CPU request scheduling and lane-recorded L1 token equality are prerequisites, not C1 benefit. |
-| C2: model state lifetime independent of runtime/kernel | `gpu-k1` checked resumed token with retained weight/code/prefix/KV integrity manifest, plus cold/reload controls and GB10 physical-memory/KV-capacity accounting. Report K1 reconstruction versus K2 live-context continuity independently. | **Not demonstrated.** Stock-to-stock 2-MiB RAM KHO is partial mechanism evidence. K1-to-first-token and retained model-object correctness are not qualified by the test lane. |
+| C2: model state lifetime independent of runtime/kernel | `gpu-k1` checked resumed token with retained weight/code/prefix/KV integrity manifest, plus cold/reload controls and GB10 physical-memory/KV-capacity accounting. Report K1 reconstruction versus K2 live-context continuity independently. | **Not demonstrated.** RAM-only KHO, including the November 1 kernel-only receiver result in the K lane, is partial mechanism evidence. K1-to-first-token and retained model-object correctness are not qualified by the test lane. |
 | C3: load-time protection in one privileged address space | Future `isolation` adversarial spatial/temporal ownership suite, then paired checks-on/off overhead; reject cross-request/stale-generation/late-DMA accesses and preserve victim golden outputs | **Deferred, not demonstrated.** Operator quote 41/design section 0 removes isolation from current requirements. The stub launches nothing and is not a CPU/performance acceptance gate. Normal token equality, arena balance and Rust compilation do not establish C3. |
 
 The November 1 lane report records L1 5x64 equality, but this CPU test lane has
@@ -141,6 +144,14 @@ not rerun a GPU. Its recorded 8-GiB run and raw artifacts remain lane evidence,
 not a fresh result of these new wrappers. Latest CPU statuses and any migration
 failure are in the dated summary under `docs/test-results/`; historical
 October 31 static failures remain immutable.
+
+The [November 1 consolidated CPU rerun](test-results/2026-11-01-summary.md)
+reconstructed 14 real commits to trim pin `ce804470` and passed Unit and both
+CPU kernel profiles. Fresh serving functional tests passed, but the common
+static audit still found `do_mmap`, `handle_mm_fault`, `start_thread` and
+`user_mode_thread`. The tested committed serving recipe remained historical;
+the serve lane's unpublished rebase is a dependency, not an accepted fix.
+No GPU suite or performance experiment was run by the test lane.
 
 ## Milestones and runners
 

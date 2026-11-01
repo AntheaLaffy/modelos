@@ -1,0 +1,13 @@
+{
+  "suite": "integration",
+  "started_utc": "2026-11-01T18:49:24.408248+00:00",
+  "status": "fail",
+  "error": "Serving-image static audit failed; see integration-static.json and kernel-image.json",
+  "traceback": "Traceback (most recent call last):\n  File \"/workspaces/repository/tests/run.py\", line 179, in inside\n    result['checks'] = globals()[name]()\n                       ~~~~~~~~~~~~~~~^^\n  File \"/workspaces/repository/tests/run.py\", line 120, in integration\n    return integration_acceptance()\n  File \"/workspaces/repository/tests/run.py\", line 162, in integration_acceptance\n    assert record['static_status'] == 'pass', 'Serving-image static audit failed; see integration-static.json and kernel-image.json'\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nAssertionError: Serving-image static audit failed; see integration-static.json and kernel-image.json\n",
+  "owning_lane": "serve/trim",
+  "triage": "Owner handoff: inspect the raw command and static/runtime evidence; test lane does not change product code.",
+  "seconds": 192.78468537330627,
+  "commit": "0ecd8171aa06364edfe603e7c16d69b7004cf7c1",
+  "run": "2026-11-01-184337Z-773664",
+  "evidence": "2026-11-01-184337Z-773664/evidence"
+}

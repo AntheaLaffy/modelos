@@ -141,6 +141,8 @@ def owner_replay():
         report['scope'] = 'RM-free replay result; recording or full-driver cubin success cannot pass'
     else:
         assert all(lane[key] is True for key in ('kexec_performed', 'kernel_only_after', 'no_userspace_after'))
+        assert lane['gpu_written'] is True and isinstance(lane['gpu_completion'], int) and lane['gpu_completion'] > 0
+        assert sha(lane['gpu_image']) == lane['gpu_image_sha256']
         assert lane['clock'] == 'host_monotonic_ns'
         begin, end = lane['host_kexec_begin_ns'], lane['host_first_checked_token_ns']
         assert isinstance(begin, int) and isinstance(end, int) and 0 < begin < end
