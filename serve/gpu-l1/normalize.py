@@ -43,9 +43,13 @@ def store_value(data):
 def u32(data,offset):return struct.unpack_from('<I',data,offset)[0]
 def bits(data,hi,lo):return (int.from_bytes(data,'little')>>lo)&((1<<(hi-lo+1))-1)
 
-def find_qmd(data):
+def find_qmd(data,any_geometry=False):
     """Recognize SET_INLINE_QMD_ADDRESS_A/B + 96 words, not aligned copies."""
-    for at in range(0,len(data)-396+1,4):
+    at=-4
+    while True:
+        at=data.find(bytes.fromhex("c6206220"),at+4)
+        if at<0 or at+396>len(data):break
+        if at%4:continue
         header=u32(data,at)
         # Increasing packet, compute subchannel 1, method 0x318, 98 words.
         if header!=0x206220c6:
@@ -53,9 +57,9 @@ def find_qmd(data):
         qmd=data[at+12:at+396]
         if bits(qmd,471,468)!=5:
             continue
-        if tuple(bits(qmd,hi,lo) for hi,lo in ((1103,1088),(1119,1104),(1127,1120)))!=(32,1,1):
+        if not any_geometry and tuple(bits(qmd,hi,lo) for hi,lo in ((1103,1088),(1119,1104),(1127,1120)))!=(32,1,1):
             continue
-        if tuple(bits(qmd,hi,lo) for hi,lo in ((1279,1248),(1295,1280),(1327,1312)))!=(1,1,1):
+        if not any_geometry and tuple(bits(qmd,hi,lo) for hi,lo in ((1279,1248),(1295,1280),(1327,1312)))!=(1,1,1):
             continue
         address=(((u32(data,at+4)&0x1ff)<<32)|u32(data,at+8))<<8
         yield at,qmd,address

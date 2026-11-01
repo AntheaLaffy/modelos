@@ -65,6 +65,7 @@ if TCP:
         probe.bind(('127.0.0.1',0));port=probe.getsockname()[1]
     args+=['-netdev',f'user,id=n0,restrict=on,hostfwd=tcp:127.0.0.1:{port}-:7373','-device','virtio-net-pci,netdev=n0']
     args[args.index('-append')+1]+=' ip=10.0.2.15::10.0.2.2:255.255.255.0:modelos:eth0:off'
+if GATE=='optim':args[args.index('-append')+1]+=' l1_streams=2'
 if GATE=='launch-bench':args[args.index('-append')+1]+=' l1_launch_mode=bench l1_launch_memory='+os.environ.get('L1_COMMAND_MEMORY','system')
 for device in DEVICES:args+=['-device',f'vfio-pci,host={device}']
 assert '-initrd' not in args
@@ -80,7 +81,7 @@ if mode=='uefi':
 archive=Path('/workspaces/traces/l1')/('kernel-'+mode+'-'+time.strftime('%Y%m%d-%H%M%S',time.gmtime()))
 archive.mkdir(parents=True,exist_ok=False)
 gate=GATE
-assert gate in ('probe','resources','replay','qwen','tcp','graph','graph-qwen','launch-bench')
+assert gate in ('probe','resources','replay','qwen','tcp','graph','graph-qwen','launch-bench','optim')
 record={'classification':'kernel-only GPU/RM initialization prerequisite; no cubin replay',
         'mode':mode,'guest_mib':MEMORY,'vcpus':VCPUS,'streams':STREAMS,'weights_physical':PHYSICAL,'gpu_bias':GPU_BIAS,'archive':str(archive),'before':before,'command':args,'image_sha256':hashlib.sha256(image.read_bytes()).hexdigest()}
 boot=LOG/'modelos-l1-probe.log'
@@ -125,6 +126,7 @@ if record['needs_host_reboot']:(LOG/'GPU_NEEDS_HOST_REBOOT').write_text('GPU ven
 text=boot.read_text(errors='replace')
 record['probe_pass']='L1_RM_PROBE_PASS' in text and 'L1_RM_CONTEXT cpl=0 mm=none' in text
 record['qwen_pass']='L1_QWEN_PASS cases=5 tokens=320 cpl=0 mm=none' in text
+record['optim_pass']='L1_OPTIM_PASS tensor=1 flash=1 paged=1 multistream=1 cpl=0 mm=none' in text
 record['launch_bench_pass']='L1_LAUNCH_BENCH_PASS modes=4 samples=120 position=32 identical_arithmetic=1 cpl=0 mm=none' in text
 record['graph_qwen_pass']='L1_GRAPH_QWEN_PASS cases=5 tokens=320 steps=441 cpl=0 mm=none no_libcuda=1' in text
 record['graph_pass']='L1_GRAPH_PASS launches=3 nodes=3 words=96 cpl=0 mm=none no_libcuda=1' in text
@@ -133,8 +135,8 @@ record['gate']=gate
 record['resources_pass']='L1_REPLAY_RESOURCES_PASS' in text
 record['replay_pass']='L1_REPLAY_PERSISTENT_PASS' in text
 record['kernel_ready']='MODELOS_READY' in text
-record['pass']=record[{'probe':'probe_pass','resources':'resources_pass','replay':'replay_pass','qwen':'qwen_pass','tcp':'tcp_pass','graph':'graph_pass','graph-qwen':'graph_qwen_pass','launch-bench':'launch_bench_pass'}[gate]] and record['kernel_ready'] and record['qemu_exit']==0
-record['classification']={'probe':'kernel-only GPU/RM initialization prerequisite; no cubin replay','resources':'kernel-only direct RM resource mapping/channel validation; no cubin launch','replay':'kernel-only persistent cubin launch and checked request','qwen':'kernel-only persistent Qwen3-0.6B GPU decode versus CPU reference','tcp':'kernel-only in-guest TCP requests served by replayed persistent Qwen GPU CTAs','graph':'recorded CUDA graph nodes replayed by native QMD dependencies','graph-qwen':'recorded three-node Qwen decode graph replayed through native RM bring-up','launch-bench':'matched same-arithmetic fixed-position decode launch benchmark'}[gate]
+record['pass']=record[{'probe':'probe_pass','resources':'resources_pass','replay':'replay_pass','qwen':'qwen_pass','tcp':'tcp_pass','graph':'graph_pass','graph-qwen':'graph_qwen_pass','optim':'optim_pass','launch-bench':'launch_bench_pass'}[gate]] and record['kernel_ready'] and record['qemu_exit']==0
+record['classification']={'probe':'kernel-only GPU/RM initialization prerequisite; no cubin replay','resources':'kernel-only direct RM resource mapping/channel validation; no cubin launch','replay':'kernel-only persistent cubin launch and checked request','qwen':'kernel-only persistent Qwen3-0.6B GPU decode versus CPU reference','tcp':'kernel-only in-guest TCP requests served by replayed persistent Qwen GPU CTAs','graph':'recorded CUDA graph nodes replayed by native QMD dependencies','graph-qwen':'recorded three-node Qwen decode graph replayed through native RM bring-up','optim':'native tensor core, online attention, kernel paged KV and concurrent channels','launch-bench':'matched same-arithmetic fixed-position decode launch benchmark'}[gate]
 base='l1-modelos-probe' if gate=='probe' else 'l1-'+gate
 if TAG:base+='-'+TAG
 record['resource_trace_sha256']=hashlib.sha256((Path('/workspaces/repository/serve/gpu-l1/resource-trace.json')).read_bytes()).hexdigest()
