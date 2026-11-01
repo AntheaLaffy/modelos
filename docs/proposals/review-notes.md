@@ -95,7 +95,7 @@ remain historical evidence within this corrected scope.
 | --- | --- | --- |
 | L1 mechanism | [L1 acceptance](../gpu-serve/l1.md#qwen-acceptance-results-pass), [independent token check](../gpu-serve/l1-qwen-checked.json): kernel-only guest, no libcuda/ioctl frontend, full Qwen3-0.6B GPU graph, 320/320 reference tokens, 441 steps on one persistent CTA, release/free and healthy teardown. | RM API-level recording, reconstruction and replay is **demonstrated for this workload**, not merely a proposed GPU path. Preserve that positive result. Later GPU/TCP and recorded kernel-node graph acceptances extend functionality on separate images. They do not establish a mature parallel backend, generic CUDA replay, training or performance advantage. |
 | L1 replay coverage | [Normalization and omission experiments](../gpu-serve/l1.md#l1-normalization-and-omission-experiments) and [remaining boundaries](../gpu-serve/l1.md#remaining-boundaries): accepted execution uses a typed workload resource plan with fresh bindings; the complete ioctl audit candidate remains incomplete. | Do not describe acceptance as blindly replaying all captured calls, or as a complete generic checkpoint implementation. Unused opaque schemas do not invalidate the narrower demonstrated mechanism. |
-| L2 | [context replacement](../gpu-serve/l2.md#continuation-replacing-the-cpu-compute-object) now runs checked kernel-only cubins without the CPU compute object, retaining RM bootstrap/context mapping, GSP compute allocation and transport. | The remaining question is **what a working independent replayer replaces**. Runtime CPU object removal is demonstrated, but its helper adds linked code; no “most RM removed” or RM-free claim follows. |
+| L2 | [Later native reductions](../gpu-serve/l2.md#continuation-removing-the-cpu-graphics-code-dependency) run checked cubins without the three CPU graphics shadows/linkage, retaining GSP allocations and RM bootstrap/context mapping/transport. Separate doorbell/FECS variants are bounded in the current review. | The remaining question is **what a working independent replayer replaces**. Runtime bookkeeping and bounded linked-code reduction are demonstrated; stable packet bytes are a different metric. No “most RM removed,” RM-free or speedup claim follows. |
 | Kexec | RAM receiver acceptance is followed by [K1 first-token success](../gpu-serve/kexec.md#2026-11-01-k1-gpu-bring-up-and-checked-first-token) after normal old-context release. [K2](../gpu-serve/kexec.md#2026-11-01-k2-precise-negative-result) fails at the fresh RM WPR2 bootstrap guard before adoption. | Weight/cubin reconstruction and later bounded GPU KV/cursor continuation are demonstrated. Multi-request/job continuity, K2 adoption and matched Linux recovery benefit remain unqualified. Do not keep the old receiver-link failure or “GPU not run” as current status. |
 | Trim | [Published direct-RM test](../kernel-trim/README.md#runnable-direct-rm-test-and-serve-lane-handoff): public forks, complete built-in store fixture and hardware entry; no-GPU fixture/boot checks pass. The hardware marker is explicitly expected, not observed. | The 1025-write contract is an available **target**, not an existing hardware pass. The separate L1 test does not retroactively run this fixture. |
 | CPU/test | [Fresh summary](../test-results/2026-11-01-summary.md): the latest pinned full rerun passes reference/numerics, kernel profiles, serving behavior and common static audit. | Overall CPU acceptance is **PASS for that snapshot**. The earlier four-symbol failure remains historical; CPU acceptance does not qualify another GPU image or performance claim. |
@@ -165,18 +165,14 @@ Record firmware and replayer code separately. A claimed reduction must include
 a real GPU output/completion and teardown in the reduced image; no `nvidia.ko`
 process/module label alone proves that statically linked RM was removed.
 
-**Earlier diagnostic result:** [the native variants](../gpu-serve/l2.md#incremental-native-replayer-and-measured-removals)
-remove **2048 text + 9088 rodata = 11136 linked bytes** of host diagnostics,
-with checked cubin output and RM free. The report separately says independent
-RM-free bootstrap replacement remains zero; no bootstrap/compute RPC,
-register-offset or resource-class reduction occurs. Full ELF, relocatable core
-object and compressed-image sizes differ from section deltas and must not be
-substituted for them. This is not replacement of most RM or a performance gain.
-The later [CPU compute-object replacement](../gpu-serve/l2.md#continuation-replacing-the-cpu-compute-object)
-does reduce a runtime CPU resource/class, while retaining the GSP compute
-object and RM services. Its helper adds linked code. The
-[decision review](decisions-review.md#launch-and-recovery-evidence-admission)
-records the matched variant counts, section sizes and missing-FECS negative.
+The [current L2 boundary review](decisions-review.md#current-l2-boundary-replacement-code-size-and-packet-stability)
+supersedes the earlier diagnostic-only/one-compute-object status. It admits
+all three CPU graphics-shadow/linkage replacements and the separately tested
+direct-doorbell and explicit-FECS entry paths. GSP allocations, bootstrap,
+memory/mapping/context ownership and transport remain. The named-text fraction
+has its own precise denominator; full-stack control-byte stability has another.
+Neither is a whole-driver reduction percentage or a performance result.
+Earlier diagnostic byte deltas remain in their original source reports.
 
 The [runnable-substrate/artifact review](decisions-review.md#runnable-substrate-and-artifact-provenance)
 adds the reusable TCP trim acceptance and current per-artifact rebuild pins.

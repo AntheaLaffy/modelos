@@ -560,6 +560,101 @@ own implementation and reruns. ModelOS's >=1.3x gate still needs correctly
 qualified workloads; weakened numerical/address semantics cannot count as a
 performance gain. This lane changes proposals only, not another lane's code.
 
+## Current L2 boundary: replacement, code size and packet stability
+
+Read at [snapshot 4896486](https://github.com/yunwei37/modelos/tree/489648660f3eb07c1b1cf19700b0c7695cd04b51), for the pinned RTX 5090 native
+workload. Sources: [graphics linkage/pruning](../gpu-serve/l2.md#continuation-removing-the-cpu-graphics-code-dependency),
+[control-stream classification](../gpu-serve/l2.md#continuation-classifying-the-complete-control-stream),
+and [doorbell/FECS follow-up](../gpu-serve/l2.md#continuation-direct-doorbell-and-explicit-fecs-ownership).
+This updates the earlier one-CPU-compute-object checkpoint. The accepted
+native image is kernel-only **with RM linked**; absence of a userspace driver
+or `nvidia.ko` is not absence of RM. [Q26], [Q32]–[Q34] permit this measured
+reduction path; they do not make incomplete RM-free bootstrap an achieved claim.
+
+### What is actually replaced
+
+The later native path replaces CPU graphics shadows for compute CEC0,
+golden-image CE97 and watchdog 902D, their constructor/RTTI dependency,
+typed promotion/allocation dispatch and unused resource-catalog entries.
+Corresponding GSP classes and their live buffers remain. Public-pin cold
+rebuild/replay also passes with changed guest RAM/vCPU allocation; this is
+bounded fresh-resource evidence, not cross-GPU/firmware qualification.
+
+| Separate accepted variant | CPU resource creations / observed classes | Successful / failed GSP class allocations | RM-format sends / replies |
+| --- | ---: | ---: | ---: |
+| cold-no-gr-rtti | 103 / 23 | 64 / 0 | 201 / 217 |
+| direct-bar0 | 102 / 22 | 64 / 0 | 201 / 217 |
+| no-log-map | 103 / 23 | 64 / 0 | 201 / 217 |
+
+Source: [graphics capsule](../../serve/gpu-l2/results/graphics-code-removal.json)
+and [doorbell/FECS capsule](../../serve/gpu-l2/results/doorbell-and-fecs.json).
+Each row passes the checked cubin, explicit watchdog 2D notification, root
+free and post-exit device checks. The explicit notification is not acceptance
+of the automatic watchdog period or fault recovery. The direct-BAR0 hardware-
+specific map removes the C661 CPU allocation; explicit FECS preparation
+separately avoids the CPU log-map/reset entry path while retaining FECS
+backing/mapping. **The two changes are not combined in these rows.** Do not
+sum their counters or infer deletion of every linked logging function.
+
+The [named-code inventory](../../serve/gpu-l2/results/final-rm-code-inventory.json)
+compares `native0` with `no-gr-rtti`: linked RM-origin function names decrease
+**16049 -> 13554**, and attributed named text **3319550 -> 3072276 bytes**,
+an exact **247274-byte** decrease, **7.45%** rounded to two decimals. Overlapping
+named function ranges are unioned; unnamed/transformed/inlined code, data,
+wrappers and firmware are outside this denominator. This is not a percentage
+of the entire driver or proof that the remainder is irreducible. Full image,
+linked sections, firmware, runtime objects and protocol traffic are distinct
+accounting axes. None of these measurements establishes a latency/throughput
+gain or meets the binding performance gate.
+
+### What the stable bytes do not establish
+
+The [control capsule](../../serve/gpu-l2/results/control-classification.json)
+compares two **full-stack stock-guest** captures, `joint2` and `mapped8`, with
+matching opcode order. Each contains **211 sends / 211 replies across 93
+control opcodes**. These are not the native function-76 control census or all
+native RM messages in the table above. After excluding the 32-byte RPC header,
+both directions compare **240693 bytes**, including the 40-byte control envelope:
+
+| Direction | Equal bytes | Changed/unpaired bytes | Whole equal records | Equal fraction |
+| --- | ---: | ---: | ---: | ---: |
+| Requests | 239197 | 1496 | 198 | 99.38% |
+| Replies | 239280 | 1413 | 200 | 99.41% |
+
+Percentages are recomputed from those exact byte totals and rounded to two
+decimals. They describe these deterministic captures, **not RM removal or a
+static replay ABI**. Handles, sequence, PA/VA and replies require current
+ownership/typed binding even when equal in observed boots. Three opcode names
+remain unresolved; the capsule retains their literal IDs rather than dropping
+them. A changed byte is not automatically an address relocation either.
+
+The [doorbell context comparison](../../serve/gpu-l2/results/doorbell-context-classification.json)
+provides a concrete witness: the workload channel changes from **0xcaf0000c
+to 0xcaf0000b** when a CPU allocation is removed, while typed context layout
+is unchanged. A trace with the old literal handle cannot substitute for the
+new resource owner. Shared template shape and byte stability are leads for
+specialization; neither replaces allocation, mapping, completion or teardown.
+
+### Remaining design and paper claim
+
+RM still owns device/GSP/WPR bootstrap, transport/interrupt processing,
+GPU memory/page tables, VA mappings, channel/context sharing and teardown.
+Earlier missing-FECS/direct-allocation negatives identify required ownership
+work, not a theorem that lower services cannot be reimplemented. Independent
+RM-free cold boot remains unqualified. A further reduction needs a live
+allocator/page-table/context owner and bootstrap/transport path, qualified
+against actual firmware and complete lifetime/failure gates; more constant
+packet substitution is not that proof. Queued combined/opcode experiments
+have no verdict in this snapshot.
+
+For F6, show runtime-object replacement, attributed named text/linked sections
+and stock packet stability separately, each with its variant and denominator.
+Keep L1's checked model replay distinct from L2's cubin/control experiments.
+The strongest-system and same-core comparisons under [Q41], [Q46] remain
+necessary for any performance claim. This lane recomputed capsule accounting,
+unknown-command retention, native censuses and the changed-handle witness;
+it did not reparse private raw tapes/images or run hardware.
+
 ## Runnable substrate and artifact provenance
 
 The [current trim checkpoint](../kernel-trim/README.md#current-checkpoint-tcp-integration-and-unused-syscall-unit-removal)
