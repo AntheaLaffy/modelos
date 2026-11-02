@@ -1,0 +1,52 @@
+{
+  "variant": "bif-observe",
+  "driver": "310bf6a21ca797e9a79f3e4123c21015462b1779",
+  "kernel": "2820acebabb89115c2552470a13231e9cfa5dba9",
+  "boot_sha256": "d1adfc5f6cdb84defbe9996e66cd62f636f87a6ac219a58e32471633a5f92ffa",
+  "command": "0x20800aac",
+  "fields": [
+    "bPcieGen4Capable",
+    "bIsC2CLinkUp",
+    "bIsDeviceMultiFunction",
+    "bGcxPmuCfgSpaceRestore"
+  ],
+  "stock": [
+    {
+      "run": "dma1",
+      "tape_sha256": "2d0e2abbfa248adbaee31fc9041bd3e6f680b226cba2f30b9289a0e555929f67",
+      "request": "00000000",
+      "reply": "01000000"
+    },
+    {
+      "run": "mapped8",
+      "tape_sha256": "6637ce2e8de93c82729a8d0eb9524e3ae2014932c0c9e550f7f605710cd9527f",
+      "request": "00000000",
+      "reply": "01000000"
+    }
+  ],
+  "native": [
+    {
+      "index": 0,
+      "kind": 1,
+      "sequence": 19,
+      "client": 3254779910,
+      "object": 2882347136,
+      "params": 4,
+      "status": 0,
+      "header_status": 4294967295,
+      "payload": "00000000"
+    },
+    {
+      "index": 1,
+      "kind": 2,
+      "sequence": 19,
+      "client": 3254779910,
+      "object": 2882347136,
+      "params": 4,
+      "status": 0,
+      "header_status": 0,
+      "payload": "01000000"
+    }
+  ],
+  "scope": "Four output-only NvBool fields, same recorded physical GPU/default firmware/profile; not a generic topology, power-management or other-device qualification."
+}

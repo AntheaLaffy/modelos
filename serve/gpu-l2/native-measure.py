@@ -8,7 +8,7 @@ base=Path(a.base);b=base/'build';root=Path('/workspaces/traces/l2/native')
 r=json.loads((root/f'l1-replay-{a.variant}-result.json').read_text());assert not r['needs_host_reboot']
 assert hashlib.sha256((b/'arch/x86/boot/bzImage').read_bytes()).hexdigest()==r['image_sha256'], 'build changed since the guest ran'
 log=(root/f'l1-replay-{a.variant}.log').read_text()
-admitted=bool(r['pass'] and 'L1_RM_FREE status=0x00000000' in log and 'L1_RM_PROBE_FAIL' not in log and 'L1_REPLAY_RETAIN' not in log and 'L2_WATCHDOG_TIMEOUT' not in log and 'L2_CPU_HANDLER_UNSUPPORTED' not in log and 'L2_FIFO_REPLAY_REJECT' not in log)
+admitted=bool(r['pass'] and 'L1_RM_FREE status=0x00000000' in log and 'L1_RM_PROBE_FAIL' not in log and 'L1_REPLAY_RETAIN' not in log and 'L2_WATCHDOG_TIMEOUT' not in log and 'L2_CPU_HANDLER_UNSUPPORTED' not in log and 'L2_FIFO_REPLAY_REJECT' not in log and 'L2_BIF_REPLAY_REJECT' not in log)
 assert (not admitted) if a.expect_failure else admitted
 if a.expect_failure:assert a.failure_marker in log and ('L1_RM_PROBE_FAIL' in log or 'L1_REPLAY_RETAIN' in log), 'no evidence that the proposed removal was exercised'
 else:assert 'L2_NATIVE_COUNTS' in log and 'L1_RM_FREE status=0x00000000' in log
