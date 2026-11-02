@@ -213,16 +213,16 @@ failure are in the dated summary under `docs/test-results/`; historical
 October 31 static failures remain immutable.
 
 The [November 1 consolidated CPU rerun](test-results/2026-11-01-summary.md),
-`2026-11-01-002819Z-2312034` at project `5529a4dc`, is **PASS**.
+`2026-11-01-010052Z-2404893` at project `0ad927a5`, is **PASS**.
 It applies 15 official core patches from trim pin `4c53bcc1` to
-fresh v6.18.57; actual tree `15fcec011bfbb3a6af5d99e28091decd41ad7ea1` matches the current trim record
-within the run. Unit, both C/Rust build/static/KVM profiles and serving source
-`805e7ba2` pass. The common static audit has no forbidden symbols;
-5x64 equality, concurrency/cancel and 100-request reclamation pass. The prior
-001401Z, 235622Z, 233945Z, 232433Z, 230810Z, 225448Z and 221341Z successes, ENOSPC attempt and earlier static failures remain separate
-immutable records. This is CPU functional acceptance, not proof of the
-Rust/mature-GPU architecture or C1/C2/C3. No GPU suite or full matched
-performance experiment was run by the test lane.
+fresh v6.18.57; actual tree `15fcec011bfbb3a6af5d99e28091decd41ad7ea1` matches the trim record during the run.
+Unit, both C/Rust build/static/KVM profiles and serving source `805e7ba2`
+pass. No forbidden entry symbols remain; 5x64 equality, concurrency/cancel
+and 100-request reclamation pass. The preceding 002819Z fifteen-patch and
+001401Z thirteen-patch checkpoints, earlier successes, ENOSPC attempt and
+static failures remain separate records. This is CPU functional acceptance,
+not proof of the Rust/mature-GPU architecture or C1/C2/C3. No GPU suite or
+full matched performance experiment was executed by the test lane.
 
 The separate [canonical source-only component run](test-results/2026-11-01-192422Z-canonical-kernel/summary.md)
 selected public fork pin `d2d392a2` only inside a disposable test snapshot and
@@ -284,6 +284,16 @@ sampling. Missing support stays blocked/not_run. Handwritten paths remain
 functional and smallest-size experiments; their diagnostic controls cannot
 supply an eligible primary-performance win. This is an engine eligibility
 rule within the seven system slots, not a new matrix axis or a new result.
+
+The [mature-backend lane](megakernel/README.md) now publishes source/build
+receipts for Mirage mocha, DPS and AlpinDale variants. Actual target-model
+GPU token qualification and kernel-only execution remain separate pending
+gates. Its AutoMegaKernel import omits all 56 trained Q/K norm weights, and
+the default AlpinDale 384-thread reduction loses 128 peak positions in the
+owner's exhaustive CPU witness. These are scoped source defects, not proof
+that one defect explains every historical token mismatch. No candidate is
+promoted to an eligible C1 engine by a successful build/import; the test lane
+only read published receipts and executed no GPU work.
 
 This is 4 × 7 × 2 × 2 × 4 × 5 = **2240 logical cells**, not 2240 executed
 experiments. Before admission, freeze exact model/tokenizer/precision/backend/

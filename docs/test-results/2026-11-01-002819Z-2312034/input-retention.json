@@ -1,0 +1,17 @@
+{
+  "recorded_utc": "2026-11-02T01:00:52.218815+00:00",
+  "removed": [
+    "/workspaces/build/tests/2026-11-01-002819Z-2312034/workspaces/src/linux",
+    "/workspaces/build/tests/2026-11-01-002819Z-2312034/workspaces/src/linux-series",
+    "/workspaces/build/tests/2026-11-01-002819Z-2312034/workspaces/src/linux-serve",
+    "/workspaces/build/tests/2026-11-01-002819Z-2312034/workspaces/models/qwen3-0.6b"
+  ],
+  "retained": "All per-run receipts/logs/hashes/configs and compiled images. Original shared inputs untouched.",
+  "cleanup_verified": {
+    "qemu_pid": 2351476,
+    "pid_absent": true,
+    "qmp_socket_absent": true,
+    "console_exit_zero": true,
+    "collection_reserve_removed": true
+  }
+}

@@ -382,6 +382,23 @@
       "stock_128_decode_gpu_ms": 91.96328818897638,
       "previous_modelos_128_decode_gpu_ms": 91.5162363464567,
       "scope": "Quiet stock CUDA uses the same arithmetic; similar slow GPU body times localize the prior gap to kernel implementation. Native value is the earlier recorded run; HTTP/SSE/TCP/gateway, same-Core request scheduling and full SLO matrix remain unmeasured. No GPU run by test lane."
+    },
+    "mature_backend_qualification": {
+      "status": "source_and_build_evidence_only_target_model_GPU_gate_pending",
+      "owner": "megakernel/backend lane",
+      "read_utc": "2026-11-02T01:02:54.872443+00:00",
+      "project_commit": "1de16365ea25182435cac0751639fbeff72da593",
+      "receipt_sha256": {
+        "docs/megakernel/README.md": "9519dc42d79a1632a9581cb076c68f62628a1ab7be7dd68d5e545ab73d772c12",
+        "docs/megakernel/builds/manifest.json": "67be499415aeceacfc38008f431711cafdd00a624c0d980418d9865957025a4d",
+        "docs/megakernel/automegakernel-import.json": "c31acf45eff14b5f2ea0ebf1b6f4fdf0a1c3b334be11426df17d4bf0bdec5e14",
+        "docs/megakernel/qwen-reduction-check.json": "5d966fcb0bde1bf8fcd9952ac79528e9f3ce61f87ca7a0ee454323cc31e38a66"
+      },
+      "candidate_builds": "Mirage mocha SM120, DPS and AlpinDale variants build in owner receipts; build/import is not five-by-64 target-model qualification or native execution",
+      "known_source_defects": "AutoMegaKernel actual Qwen3 import references none of 56 trained Q/K norm weights; default 384-thread AlpinDale reduction drops 128 unique-peak positions in the exhaustive CPU witness. These defects do not prove the cause of every prior token mismatch",
+      "acceptance": "Exact independent target-model/shape numerics on stock GPU, then actual kernel-only execution; same engine/math/resource identities on Linux and ModelOS before performance sampling",
+      "test_lane_scope": "Read committed published receipts in modelos-dev only; no GPU/guest execution and no product changes",
+      "C1": "not_demonstrated"
     }
   },
   "l1_wrapper_followup": {

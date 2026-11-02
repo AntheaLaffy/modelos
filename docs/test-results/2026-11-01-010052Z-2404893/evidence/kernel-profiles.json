@@ -1,0 +1,62 @@
+{
+  "modelos-trim-cpu": {
+    "bzImage_bytes": 644096,
+    "bzImage_limit": 708608,
+    "image_sha256": "f4da26eab6cbd4530ed38b193f91bff40c9e10b7bca55051d61bb56148638852",
+    "config_sha256": "d80307ffbc3d8a7986f76124cfeab64e1cd390c866c36f73e3003c2ddb84bc04",
+    "vmlinux_bytes": 10999960,
+    "vmlinux_sha256": "74dfe2e3352ef0d477663138f3387b208951a4facbbb330a119db68527214141",
+    "entry_audit_pass": true,
+    "entry_audit": {
+      "file": "/workspaces/build/modelos-trim-cpu/vmlinux",
+      "default_user_gdt": {
+        "4": "0x0",
+        "5": "0x0",
+        "6": "0x0"
+      },
+      "remaining_user_entry_symbols": [],
+      "cpu_syscall_return_instructions": [],
+      "kernel_iret_instructions": 6,
+      "definition": "Static final-ELF check, not a runtime transition counter or hardware proof. Kernel IRET remains for IRQ/NMI return."
+    },
+    "size_pass": true,
+    "trim_record_selector": "control/modelos-trim-cpu/after",
+    "trim_record_provenance": {
+      "record": "docs/kernel-trim/events/summary.json",
+      "recorded_vmlinux_sha256": "1f8847dee50edc8ea6bb8a5e2eba7daa29a51250b1c729f8d72f418b930eb809",
+      "actual_matches": false,
+      "acceptance": "Informational only: timestamps/compiler/build paths may change the hash"
+    },
+    "status": "pass"
+  },
+  "modelos-trim-cpu-rust": {
+    "bzImage_bytes": 644096,
+    "bzImage_limit": 708608,
+    "image_sha256": "bad639556545a3e46c03958254aa311ed1b584850d1938cb458ec90bb2076b75",
+    "config_sha256": "943d280a8fee0d23295eadb34bde7db4b3b26bac8c53b54409bab5b1cf5335d2",
+    "vmlinux_bytes": 11011288,
+    "vmlinux_sha256": "8f50ac3c7203b5ad3e586dde193a83385cc381869854b8a751523d5587ad336b",
+    "entry_audit_pass": true,
+    "entry_audit": {
+      "file": "/workspaces/build/modelos-trim-cpu-rust/vmlinux",
+      "default_user_gdt": {
+        "4": "0x0",
+        "5": "0x0",
+        "6": "0x0"
+      },
+      "remaining_user_entry_symbols": [],
+      "cpu_syscall_return_instructions": [],
+      "kernel_iret_instructions": 6,
+      "definition": "Static final-ELF check, not a runtime transition counter or hardware proof. Kernel IRET remains for IRQ/NMI return."
+    },
+    "size_pass": true,
+    "trim_record_selector": "control/modelos-trim-cpu-rust/after",
+    "trim_record_provenance": {
+      "record": "docs/kernel-trim/events/summary.json",
+      "recorded_vmlinux_sha256": "5593999a5a02dd65dc4809722725d661690f89ab76625460a3c4eead0d82eb8e",
+      "actual_matches": false,
+      "acceptance": "Informational only: timestamps/compiler/build paths may change the hash"
+    },
+    "status": "pass"
+  }
+}

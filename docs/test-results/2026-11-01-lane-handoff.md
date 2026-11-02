@@ -1,6 +1,6 @@
 # Owning-lane handoff — 2026-11-01
 
-Fresh full run `2026-11-01-002819Z-2312034` at `5529a4dcd7149f2943918b264eb705181886d4fc`: **PASS**. No GPU was accessed.
+Fresh full run `2026-11-01-010052Z-2404893` at `0ad927a51c2e6057e8e151f3a547f2314680f667`: **PASS**. No GPU was accessed.
 
 | Owner | Result and remaining boundary |
 | --- | --- |
@@ -13,6 +13,14 @@ Fresh full run `2026-11-01-002819Z-2312034` at `5529a4dcd7149f2943918b264eb70518
 | performance / backend | Full matched protocol remains not_run. Quote 48 requires qualified mature megakernel or standard fast-kernel Graph engine selection and port qualification; handwritten paths are functional/size only. Stock CUDA same-arithmetic control checks 448 tokens but not the HTTP/TCP/gateway or SLO path; the native comparison is an earlier run and not OS benefit. Specialized megakernel correctness failures stay excluded from wins. A07/A08/A09: actual-send TTFT versus planned arrival, half-open N/rate goodput window excluding drain, intersect/clip trace intervals; owners recalculate owned measurements while preserving history. |
 | Claude / coordinator | Protected design still has stale receiver/test status and inconsistent warm-C2 completion wording versus D2 request-state/K2-equivalent requirements. Reconcile from exact current evidence; C1 unproved, C2 partial, C3 deferred. Test lane edits no protected files. |
 
-[Current summary](2026-11-01-summary.md), [raw static proof](2026-11-01-002819Z-2312034/evidence/kernel-image.json),
-[actual runtime](2026-11-01-002819Z-2312034/evidence/integration-results.json), [source/cleanup](2026-11-01-002819Z-2312034/source-provenance.json),
+[Current summary](2026-11-01-summary.md), [raw static proof](2026-11-01-010052Z-2404893/evidence/kernel-image.json),
+[actual runtime](2026-11-01-010052Z-2404893/evidence/integration-results.json), [source/cleanup](2026-11-01-010052Z-2404893/source-provenance.json),
 [GPU owner paths](2026-11-01-gpu-status.json), [ENOSPC attempt](2026-11-01-215247Z-1647057/run.json).
+
+Backend owner follow-up: committed mature-backend receipts now include
+Mirage mocha/DPS/AlpinDale builds, but target-model GPU numerics and native
+execution remain pending. AutoMegaKernel's actual import omits the 56 Q/K
+norm weights; the default 384-thread AlpinDale reduction loses 128 peak
+positions in the CPU witness. Owner fixes/requalifies; no cause for all
+historical mismatches or eligible speedup is inferred. See
+[backend gate](../megakernel/README.md). No GPU was run by this lane.
