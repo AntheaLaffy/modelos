@@ -24,7 +24,7 @@ def sha(p):
 
 def main():
     p=argparse.ArgumentParser()
-    p.add_argument('mode',choices=['capture','measure'])
+    p.add_argument('mode',choices=['capture','measure','fixture'])
     a=p.parse_args()
     before=devices()
     assert not STOP.exists() and before[DEVICES[0]]['vendor']=='0x10de',before
@@ -49,6 +49,9 @@ export MODELOS_BENCH_SOURCE={run}
 cd {REPO}
 exec {venv}/bin/python serve/kernels/experiment.py {a.mode} {run}
 '''
+    if a.mode=='fixture':
+        job=job[:job.index('exec ')] + f'export L1_TRACE_DEVICE={run}/events.bin L1_TRACE_DELTA=1 LD_PRELOAD={BASE}/recorder.so\nexec {venv}/bin/python serve/kernels/stock-fixture.py {run}\n'
+        (run/'events.bin').touch()
     (BASE/'job.sh').write_text(job)
     (run/'job.sh').write_text(job)
     shutil.copyfile('/usr/share/OVMF/OVMF_VARS_4M.fd',run/'vars.fd')
@@ -67,6 +70,7 @@ exec {venv}/bin/python serve/kernels/experiment.py {a.mode} {run}
     manifest={'command':cmd,'before':before,'job':job,'init_sha256':sha(BASE/'init.cpio.gz'),
               'capture_library_sha256':sha(BASE/'capture.so') if a.mode=='capture' else None,
               'benchmark_source_sha256':{name:sha(run/name) for name in ('bench.py','metrics.py')},
+              'checkpoint_sha256':{p.name:sha(p) for p in Path('/workspaces/models/qwen3-0.6b/hf').glob('*.safetensors')},
               'revision':subprocess.check_output(['git','rev-parse','HEAD'],cwd=REPO,text=True).strip(),
               'source_sha256':{x.name:sha(x) for x in (REPO/'serve/kernels').glob('*') if x.is_file()},
               'boundary':'stock Linux 6.12.113 / NVIDIA 615.78.08, 4 vCPU, 24 GiB; not ModelOS'}

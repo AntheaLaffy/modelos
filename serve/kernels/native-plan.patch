@@ -1,0 +1,5 @@
+--- a/l1-plan.h
++++ b/l1-plan.h
+@@ -52 +52 @@
+-{.kind=L1_OP_MEMORY,.out=L1_LOCAL,.name="local",.params=l1_plan_local_memory,.params_size=128,.gpu={.slot=L1_GPU_BIAS,.field=0,.add=33554432ULL},.size={.slot=-1,.add=2097152ULL},.cls=64U,.cache=2U},
++{.kind=L1_OP_MEMORY,.out=L1_LOCAL,.name="local",.params=l1_plan_local_memory,.params_size=128,.gpu={.slot=L1_GPU_BIAS,.field=0,.add=268435456ULL},.size={.slot=-1,.add=536870912ULL},.cls=64U,.cache=2U},

@@ -1,0 +1,734 @@
+{
+  "entry": "_fwd_kernel",
+  "source_launch": {
+    "name": "_fwd_kernel",
+    "hash": "3afca24739b5f3f0be853db20a7a8512d3db05a4cebff11e49571914c35b075e",
+    "phase": "128-128-b1",
+    "function": 2002860016,
+    "module_id": 45,
+    "module_load_events": 1,
+    "source": "/workspaces/venvs/perf-sglang/lib/python3.12/site-packages/sglang/kernels/ops/attention/extend_attention.py",
+    "line": 374,
+    "grid": [
+      1,
+      16,
+      2
+    ],
+    "block": [
+      256,
+      1,
+      1
+    ],
+    "registers": 255,
+    "shared": 65536,
+    "cubin_sha256": "f19de7d914e67fbcf34431281822b99a2dc4c859c96bb5ac1c7f6fdff284af0d",
+    "signature": {
+      "Q_Extend": "*bf16",
+      "K_Extend": "*bf16",
+      "V_Extend": "*bf16",
+      "O_Extend": "*bf16",
+      "LSE_Extend": "constexpr",
+      "K_Buffer": "*bf16",
+      "V_Buffer": "*bf16",
+      "qo_indptr": "*i64",
+      "kv_indptr": "*i32",
+      "kv_indices": "*i64",
+      "mask_ptr": "constexpr",
+      "mask_indptr": "constexpr",
+      "sink_ptr": "constexpr",
+      "window_kv_offset_ptr": "constexpr",
+      "sm_scale": "fp32",
+      "k_scale": "fp32",
+      "v_scale": "fp32",
+      "kv_group_num": "i32",
+      "stride_qbs": "i32",
+      "stride_qh": "i32",
+      "stride_kbs": "i32",
+      "stride_kh": "i32",
+      "stride_vbs": "i32",
+      "stride_vh": "i32",
+      "stride_obs": "i32",
+      "stride_oh": "i32",
+      "stride_lse_bs": "i32",
+      "stride_lse_h": "i32",
+      "stride_buf_kbs": "i32",
+      "stride_buf_kh": "i32",
+      "stride_buf_vbs": "i32",
+      "stride_buf_vh": "i32",
+      "stride_buf_kpage": "i32",
+      "stride_buf_ktok": "i32",
+      "stride_buf_vpage": "i32",
+      "stride_buf_vtok": "i32",
+      "compact_batch_size": "constexpr",
+      "SLIDING_WINDOW_SIZE": "constexpr",
+      "logit_cap": "constexpr",
+      "xai_temperature_len": "constexpr",
+      "Lq": "constexpr",
+      "Lv": "constexpr",
+      "BLOCK_DMODEL": "constexpr",
+      "BLOCK_DPE": "constexpr",
+      "BLOCK_DV": "constexpr",
+      "BLOCK_M": "constexpr",
+      "BLOCK_N": "constexpr",
+      "BLOCK_N_PREFIX": "constexpr",
+      "USE_CUSTOM_MASK": "constexpr",
+      "IS_CAUSAL": "constexpr",
+      "SKIP_PREFIX_CUSTOM_MASK": "constexpr",
+      "STORE_LSE": "constexpr",
+      "SKIP_PREFIX": "constexpr",
+      "SKIP_EXTEND": "constexpr",
+      "STORE_TRANSPOSE": "constexpr",
+      "HAS_SINK": "constexpr",
+      "USE_COMPACT_TILE_GRID": "constexpr",
+      "USE_EXP2": "constexpr",
+      "USE_FP8_PREFIX": "constexpr",
+      "USE_FP8_EXTEND": "constexpr",
+      "FP8_MAX": "constexpr",
+      "IS_GFX1250": "constexpr",
+      "PAGE_SIZE": "constexpr",
+      "IDENTITY_KV_INDICES": "constexpr",
+      "SCORE_MOD": "constexpr",
+      "Aux0": "constexpr",
+      "aux0_stride_t": "i32",
+      "aux0_stride_h": "i32",
+      "aux0_len": "i32"
+    },
+    "constants": {
+      "(4,)": null,
+      "(10,)": null,
+      "(11,)": null,
+      "(12,)": null,
+      "(13,)": null,
+      "(36,)": 1,
+      "(37,)": -1,
+      "(38,)": 0.0,
+      "(39,)": -1,
+      "(40,)": 128,
+      "(41,)": 128,
+      "(42,)": 128,
+      "(43,)": 0,
+      "(44,)": 128,
+      "(45,)": 64,
+      "(46,)": 128,
+      "(47,)": 128,
+      "(48,)": false,
+      "(49,)": true,
+      "(50,)": true,
+      "(51,)": false,
+      "(52,)": false,
+      "(53,)": false,
+      "(54,)": false,
+      "(55,)": false,
+      "(56,)": false,
+      "(57,)": false,
+      "(58,)": false,
+      "(59,)": false,
+      "(60,)": 1.0,
+      "(61,)": false,
+      "(62,)": 1,
+      "(63,)": false,
+      "(64,)": null,
+      "(65,)": null
+    },
+    "arguments": {
+      "Q_Extend": {
+        "pointer": 140143034368000,
+        "shape": [
+          128,
+          16,
+          128
+        ],
+        "stride": [
+          4096,
+          128,
+          1
+        ],
+        "dtype": "torch.bfloat16"
+      },
+      "K_Extend": {
+        "pointer": 140138875195392,
+        "shape": [
+          128,
+          8,
+          128
+        ],
+        "stride": [
+          1024,
+          128,
+          1
+        ],
+        "dtype": "torch.bfloat16"
+      },
+      "V_Extend": {
+        "pointer": 140138875457536,
+        "shape": [
+          128,
+          8,
+          128
+        ],
+        "stride": [
+          1024,
+          128,
+          1
+        ],
+        "dtype": "torch.bfloat16"
+      },
+      "O_Extend": {
+        "pointer": 140143035416576,
+        "shape": [
+          128,
+          16,
+          128
+        ],
+        "stride": [
+          2048,
+          128,
+          1
+        ],
+        "dtype": "torch.bfloat16"
+      },
+      "LSE_Extend": null,
+      "K_Buffer": {
+        "pointer": 140165418844160,
+        "shape": [
+          233512,
+          8,
+          128
+        ],
+        "stride": [
+          1024,
+          128,
+          1
+        ],
+        "dtype": "torch.bfloat16"
+      },
+      "V_Buffer": {
+        "pointer": 140165897076736,
+        "shape": [
+          233512,
+          8,
+          128
+        ],
+        "stride": [
+          1024,
+          128,
+          1
+        ],
+        "dtype": "torch.bfloat16"
+      },
+      "qo_indptr": {
+        "pointer": 140171777559552,
+        "shape": [
+          2
+        ],
+        "stride": [
+          1
+        ],
+        "dtype": "torch.int64"
+      },
+      "kv_indptr": {
+        "pointer": 140171777558528,
+        "shape": [
+          2
+        ],
+        "stride": [
+          1
+        ],
+        "dtype": "torch.int32"
+      },
+      "kv_indices": {
+        "pointer": 0,
+        "shape": [
+          0
+        ],
+        "stride": [
+          1
+        ],
+        "dtype": "torch.int64"
+      },
+      "mask_ptr": null,
+      "mask_indptr": null,
+      "sink_ptr": null,
+      "window_kv_offset_ptr": null,
+      "sm_scale": 0.08838834764831845,
+      "k_scale": 1.0,
+      "v_scale": 1.0,
+      "kv_group_num": 2,
+      "stride_qbs": 4096,
+      "stride_qh": 128,
+      "stride_kbs": 1024,
+      "stride_kh": 128,
+      "stride_vbs": 1024,
+      "stride_vh": 128,
+      "stride_obs": 2048,
+      "stride_oh": 128,
+      "stride_lse_bs": 0,
+      "stride_lse_h": 0,
+      "stride_buf_kbs": 1024,
+      "stride_buf_kh": 128,
+      "stride_buf_vbs": 1024,
+      "stride_buf_vh": 128,
+      "stride_buf_kpage": 1024,
+      "stride_buf_ktok": 1024,
+      "stride_buf_vpage": 1024,
+      "stride_buf_vtok": 1024,
+      "compact_batch_size": 1,
+      "SLIDING_WINDOW_SIZE": -1,
+      "logit_cap": 0.0,
+      "xai_temperature_len": -1,
+      "Lq": 128,
+      "Lv": 128,
+      "BLOCK_DMODEL": 128,
+      "BLOCK_DPE": 0,
+      "BLOCK_DV": 128,
+      "BLOCK_M": 64,
+      "BLOCK_N": 128,
+      "BLOCK_N_PREFIX": 128,
+      "USE_CUSTOM_MASK": false,
+      "IS_CAUSAL": true,
+      "SKIP_PREFIX_CUSTOM_MASK": true,
+      "STORE_LSE": false,
+      "SKIP_PREFIX": false,
+      "SKIP_EXTEND": false,
+      "STORE_TRANSPOSE": false,
+      "HAS_SINK": false,
+      "USE_COMPACT_TILE_GRID": false,
+      "USE_EXP2": false,
+      "USE_FP8_PREFIX": false,
+      "USE_FP8_EXTEND": false,
+      "FP8_MAX": 1.0,
+      "IS_GFX1250": false,
+      "PAGE_SIZE": 1,
+      "IDENTITY_KV_INDICES": false,
+      "SCORE_MOD": null,
+      "Aux0": null,
+      "aux0_stride_t": 0,
+      "aux0_stride_h": 0,
+      "aux0_len": 0
+    },
+    "pid": 230
+  },
+  "bindings": [
+    [
+      0,
+      8,
+      1048576,
+      true,
+      "Q_Extend"
+    ],
+    [
+      8,
+      8,
+      2093056,
+      true,
+      "K_Extend"
+    ],
+    [
+      16,
+      8,
+      2355200,
+      true,
+      "V_Extend"
+    ],
+    [
+      24,
+      8,
+      2617344,
+      true,
+      "O_Extend"
+    ],
+    [
+      32,
+      8,
+      3141632,
+      true,
+      "K_Buffer"
+    ],
+    [
+      40,
+      8,
+      3141888,
+      true,
+      "V_Buffer"
+    ],
+    [
+      48,
+      8,
+      3142144,
+      true,
+      "qo_indptr"
+    ],
+    [
+      56,
+      8,
+      3142400,
+      true,
+      "kv_indptr"
+    ],
+    [
+      64,
+      8,
+      3142656,
+      true,
+      "kv_indices"
+    ],
+    [
+      72,
+      4,
+      1035273459,
+      false,
+      "sm_scale"
+    ],
+    [
+      76,
+      4,
+      1065353216,
+      false,
+      "k_scale"
+    ],
+    [
+      80,
+      4,
+      1065353216,
+      false,
+      "v_scale"
+    ],
+    [
+      84,
+      4,
+      2,
+      false,
+      "kv_group_num"
+    ],
+    [
+      88,
+      4,
+      4096,
+      false,
+      "stride_qbs"
+    ],
+    [
+      92,
+      4,
+      128,
+      false,
+      "stride_qh"
+    ],
+    [
+      96,
+      4,
+      1024,
+      false,
+      "stride_kbs"
+    ],
+    [
+      100,
+      4,
+      128,
+      false,
+      "stride_kh"
+    ],
+    [
+      104,
+      4,
+      1024,
+      false,
+      "stride_vbs"
+    ],
+    [
+      108,
+      4,
+      128,
+      false,
+      "stride_vh"
+    ],
+    [
+      112,
+      4,
+      2048,
+      false,
+      "stride_obs"
+    ],
+    [
+      116,
+      4,
+      128,
+      false,
+      "stride_oh"
+    ],
+    [
+      120,
+      4,
+      0,
+      false,
+      "stride_lse_bs"
+    ],
+    [
+      124,
+      4,
+      0,
+      false,
+      "stride_lse_h"
+    ],
+    [
+      128,
+      4,
+      1024,
+      false,
+      "stride_buf_kbs"
+    ],
+    [
+      132,
+      4,
+      128,
+      false,
+      "stride_buf_kh"
+    ],
+    [
+      136,
+      4,
+      1024,
+      false,
+      "stride_buf_vbs"
+    ],
+    [
+      140,
+      4,
+      128,
+      false,
+      "stride_buf_vh"
+    ],
+    [
+      144,
+      4,
+      1024,
+      false,
+      "stride_buf_kpage"
+    ],
+    [
+      148,
+      4,
+      1024,
+      false,
+      "stride_buf_ktok"
+    ],
+    [
+      152,
+      4,
+      1024,
+      false,
+      "stride_buf_vpage"
+    ],
+    [
+      156,
+      4,
+      1024,
+      false,
+      "stride_buf_vtok"
+    ],
+    [
+      160,
+      4,
+      0,
+      false,
+      "aux0_stride_t"
+    ],
+    [
+      164,
+      4,
+      0,
+      false,
+      "aux0_stride_h"
+    ],
+    [
+      168,
+      4,
+      0,
+      false,
+      "aux0_len"
+    ],
+    [
+      176,
+      8,
+      0,
+      false,
+      "__global_scratch"
+    ],
+    [
+      184,
+      8,
+      0,
+      false,
+      "__profile_scratch"
+    ]
+  ],
+  "buffers": {
+    "Q_Extend": {
+      "offset": 1048576,
+      "bytes": 1044480,
+      "fill_bf16": 0,
+      "pointer": 140143034368000,
+      "shape": [
+        128,
+        16,
+        128
+      ],
+      "stride": [
+        4096,
+        128,
+        1
+      ],
+      "dtype": "torch.bfloat16"
+    },
+    "K_Extend": {
+      "offset": 2093056,
+      "bytes": 262144,
+      "fill_bf16": 0,
+      "pointer": 140138875195392,
+      "shape": [
+        128,
+        8,
+        128
+      ],
+      "stride": [
+        1024,
+        128,
+        1
+      ],
+      "dtype": "torch.bfloat16"
+    },
+    "V_Extend": {
+      "offset": 2355200,
+      "bytes": 262144,
+      "fill_bf16": 16256,
+      "pointer": 140138875457536,
+      "shape": [
+        128,
+        8,
+        128
+      ],
+      "stride": [
+        1024,
+        128,
+        1
+      ],
+      "dtype": "torch.bfloat16"
+    },
+    "O_Extend": {
+      "offset": 2617344,
+      "bytes": 524288,
+      "fill_bf16": 32705,
+      "pointer": 140143035416576,
+      "shape": [
+        128,
+        16,
+        128
+      ],
+      "stride": [
+        2048,
+        128,
+        1
+      ],
+      "dtype": "torch.bfloat16"
+    },
+    "K_Buffer": {
+      "offset": 3141632,
+      "bytes": 256,
+      "fill_bf16": 0,
+      "pointer": 140165418844160,
+      "shape": [
+        233512,
+        8,
+        128
+      ],
+      "stride": [
+        1024,
+        128,
+        1
+      ],
+      "dtype": "torch.bfloat16"
+    },
+    "V_Buffer": {
+      "offset": 3141888,
+      "bytes": 256,
+      "fill_bf16": 0,
+      "pointer": 140165897076736,
+      "shape": [
+        233512,
+        8,
+        128
+      ],
+      "stride": [
+        1024,
+        128,
+        1
+      ],
+      "dtype": "torch.bfloat16"
+    },
+    "qo_indptr": {
+      "offset": 3142144,
+      "bytes": 256,
+      "fill_bf16": 0,
+      "pointer": 140171777559552,
+      "shape": [
+        2
+      ],
+      "stride": [
+        1
+      ],
+      "dtype": "torch.int64"
+    },
+    "kv_indptr": {
+      "offset": 3142400,
+      "bytes": 256,
+      "fill_bf16": 0,
+      "pointer": 140171777558528,
+      "shape": [
+        2
+      ],
+      "stride": [
+        1
+      ],
+      "dtype": "torch.int32"
+    },
+    "kv_indices": {
+      "offset": 3142656,
+      "bytes": 256,
+      "fill_bf16": 0,
+      "pointer": 0,
+      "shape": [
+        0
+      ],
+      "stride": [
+        1
+      ],
+      "dtype": "torch.int64"
+    }
+  },
+  "cubin": "/workspaces/kernels/20261102T054631Z-capture/module-230-45.cubin",
+  "cubin_sha256": "c609cd92cead2f539d3e2e4b380ccbfe6d05b754d89fd5db0d1fde6b2d367000",
+  "compiler_cubin": "/workspaces/kernels/20261102T054631Z-capture/triton/3afca24739b5f3f0be853db20a7a8512d3db05a4cebff11e49571914c35b075e/_fwd_kernel.cubin",
+  "compiler_cubin_sha256": "f19de7d914e67fbcf34431281822b99a2dc4c859c96bb5ac1c7f6fdff284af0d",
+  "driver_containers": [
+    "c609cd92cead2f539d3e2e4b380ccbfe6d05b754d89fd5db0d1fde6b2d367000"
+  ],
+  "entry_payload_sha256": "95fe7c51045c5965fd6c79196cb78ae600dd8509f530bc6ed38d1ca0d9e70f7c",
+  "local_memory": {
+    "high_shift4": 100,
+    "non_throttled_c": 85,
+    "per_tpc_bytes": 4915200,
+    "allocation_bytes": 536870912,
+    "gpu_base": 268435456,
+    "tls_offset": 2097152,
+    "evidence": "stock control events.bin, actual QMD and methods 0x790/0x2e4; no kernel edit"
+  },
+  "host_bytes": 4194304,
+  "host_gpu_base": 67108864,
+  "address_plan_change": "host arena moved from 0x1000000; growing it in place overlaps recorded error memory at 0x1100000",
+  "text_sha256": "4b4ac7dab9c084f35e9fb4096c2cf78c50a185df19ae167a9e870b26b8ba2f04",
+  "kernel_patch": "none",
+  "fixture": "Q=K=0,V=1,prefix length=0,causal 128-token B1; all outputs exactly BF16 1",
+  "scope": "arithmetic/loader fixture, not a Qwen serving path or token gate",
+  "qmd_resource_template": "recorded stock production prefill QMD; native runtime rebuilds addresses, dependencies and release controls",
+  "kernel_only_source_revision": "d6deb5692e3ea5fe4d792997f3b6e262057b95a8"
+}

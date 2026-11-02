@@ -1,0 +1,17 @@
+--- a/init/modelos_l1/launch.c
++++ b/init/modelos_l1/launch.c
+@@ -65 +65 @@
+-  const struct l1_launch_node *node=&graph_nodes[i];NvU32 cb[256]={0},*q=c->nodes[i].qmd;NvU64 ca=cb_address(c,i);
++  const struct l1_launch_node *node=&graph_nodes[i];NvU32 cb[512]={0},*q=c->nodes[i].qmd;NvU64 ca=cb_address(c,i);
+@@ -89 +89 @@
+-  field(q,1199,1184,0);field(q,1215,1200,0);
++  field(q,1199,1184,0);field(q,1215,1200,100);
+@@ -109,0 +110,3 @@
++ NvU64 tls=c->r->local.gpu+0x200000;
++ push[words++]=0x20022000|(0x790/4);push[words++]=tls>>32;push[words++]=(NvU32)tls;
++ push[words++]=0x20032000|(0x2e4/4);push[words++]=0;push[words++]=0x4b0000;push[words++]=0x55;
+@@ -136,0 +140 @@
++#include "l1-production-fixture.h"
+@@ -498 +502 @@
+- s=smoke(c,0,3);if(s==NV_OK)pr_info("L1_GRAPH_PASS launches=3 nodes=3 words=96 cpl=0 mm=none no_libcuda=1\n");
++ s=production_fixture(c);

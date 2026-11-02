@@ -1,0 +1,8 @@
+{
+  "pass": true,
+  "words": 262144,
+  "bad_count": 0,
+  "bad_first": [],
+  "binding": "c609cd92cead2f539d3e2e4b380ccbfe6d05b754d89fd5db0d1fde6b2d367000",
+  "boundary": "stock CUDA control; not ModelOS"
+}
