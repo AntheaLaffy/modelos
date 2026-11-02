@@ -223,5 +223,35 @@
     "fetch_error": null,
     "patch": "none",
     "license": "Apache-2.0 (package license; existing per-file notices preserved)"
+  },
+  {
+    "installed_path": "/workspaces/venvs/perf-sglang/lib/python3.12/site-packages/flashinfer/norm/kernels/rmsnorm.py",
+    "copied_path": "serve/kernels/upstream/flashinfer/norm/kernels/rmsnorm.py",
+    "sha256": "7d42251b7a880af07799b26ddcfc768857d74c617755f1bcd35623cba241f114",
+    "wheel_record_equal": true,
+    "upstream_commit": "d84335d8c54e0c8f9f7e22faa15c7e34a58abf94",
+    "candidate_commit": "d84335d8c54e0c8f9f7e22faa15c7e34a58abf94",
+    "upstream_path": "flashinfer/norm/kernels/rmsnorm.py",
+    "upstream_url": "https://raw.githubusercontent.com/flashinfer-ai/flashinfer/d84335d8c54e0c8f9f7e22faa15c7e34a58abf94/flashinfer/norm/kernels/rmsnorm.py",
+    "upstream_equal": true,
+    "upstream_sha256": "7d42251b7a880af07799b26ddcfc768857d74c617755f1bcd35623cba241f114",
+    "fetch_error": null,
+    "patch": "none",
+    "license": "Apache-2.0 (package license; existing per-file notices preserved)"
+  },
+  {
+    "installed_path": "/workspaces/venvs/perf-sglang/lib/python3.12/site-packages/flashinfer/norm/kernels/fused_add_rmsnorm.py",
+    "copied_path": "serve/kernels/upstream/flashinfer/norm/kernels/fused_add_rmsnorm.py",
+    "sha256": "e2ed311cf8e4fe9fea3f6aa997ac220322acc6781524b129e9ffbeb8f19c2d5e",
+    "wheel_record_equal": true,
+    "upstream_commit": "d84335d8c54e0c8f9f7e22faa15c7e34a58abf94",
+    "candidate_commit": "d84335d8c54e0c8f9f7e22faa15c7e34a58abf94",
+    "upstream_path": "flashinfer/norm/kernels/fused_add_rmsnorm.py",
+    "upstream_url": "https://raw.githubusercontent.com/flashinfer-ai/flashinfer/d84335d8c54e0c8f9f7e22faa15c7e34a58abf94/flashinfer/norm/kernels/fused_add_rmsnorm.py",
+    "upstream_equal": true,
+    "upstream_sha256": "e2ed311cf8e4fe9fea3f6aa997ac220322acc6781524b129e9ffbeb8f19c2d5e",
+    "fetch_error": null,
+    "patch": "none",
+    "license": "Apache-2.0 (package license; existing per-file notices preserved)"
   }
 ]
