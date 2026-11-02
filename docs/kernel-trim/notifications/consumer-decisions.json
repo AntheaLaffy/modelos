@@ -1,0 +1,37 @@
+{
+  "required_disabled_options": [
+    "SYSFS",
+    "THERMAL_NETLINK",
+    "THERMAL_STATISTICS",
+    "THERMAL_HWMON",
+    "THERMAL_DEBUGFS"
+  ],
+  "omitted_units": [
+    "drivers/thermal/thermal_sysfs.o",
+    "drivers/thermal/thermal_thresholds.o"
+  ],
+  "excluded_calls": {
+    "drivers/thermal/thermal_core.c": {
+      "functions": [
+        "thermal_build_list_of_policies"
+      ]
+    },
+    "thermal_zone_destroy_device_groups(tz);": 1,
+    "thermal_cooling_device_setup_sysfs(cdev);": 1,
+    "thermal_cooling_device_destroy_sysfs(cdev);": 2,
+    "thermal_cooling_device_stats_reinit(cdev);": 1,
+    "thermal_cooling_device_stats_update(cdev, state);": 1,
+    "thermal_thresholds_handle(tz, &low, &high);": 1,
+    "thermal_thresholds_exit(tz);": 1,
+    "thermal_remove_hwmon_sysfs(tz);": 1
+  },
+  "retained_consumers": [
+    "thermal_zone_handle_trips",
+    "thermal_zone_set_trips",
+    "governor->manage",
+    "monitor_thermal_zone",
+    "thermal_instance_add/delete and cdev->ops state changes",
+    "thermal_zone_device_critical and ACPI critical callback"
+  ],
+  "threshold_invariant": "Only thermal_netlink.c calls threshold add/delete/flush/for_each. Its Kconfig is disabled in ModelOS; the initialized user_thresholds list stays empty. Removing its handle call does not remove the hardware trip boundaries produced immediately before it."
+}

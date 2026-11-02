@@ -1,0 +1,116 @@
+{
+  "elf_sha256": "449641cc57d1f802ece47d3bb8cc40ed229cf47b7358f5b5335a0c54fd92fdac",
+  "direct_call_or_tail_jump_refs": {
+    "pci_uevent": [
+      "ffffffff8127ab13:\tcall   ffffffff81350a10 <add_uevent_var>",
+      "ffffffff8127ab38:\tcall   ffffffff81350a10 <add_uevent_var>",
+      "ffffffff8127ab53:\tcall   ffffffff81350a10 <add_uevent_var>",
+      "ffffffff8127ab72:\tcall   ffffffff81350a10 <add_uevent_var>",
+      "ffffffff8127aba9:\tcall   ffffffff81350a10 <add_uevent_var>"
+    ],
+    "__acpi_device_uevent_modalias": [
+      "ffffffff8128723f:\tcall   ffffffff81350a10 <add_uevent_var>"
+    ],
+    "acpi_scan_is_offline": [
+      "ffffffff81288cb7:\tcall   ffffffff81350ae0 <kobject_uevent_env>"
+    ],
+    "acpi_device_add_finalize": [
+      "ffffffff81289c30:\tjmp    ffffffff81350f20 <kobject_uevent>"
+    ],
+    "acpi_sysfs_add_hotplug_profile": [
+      "ffffffff812929ce:\tjmp    ffffffff81350f20 <kobject_uevent>"
+    ],
+    "container_device_online": [
+      "ffffffff812c85dc:\tjmp    ffffffff81350f20 <kobject_uevent>"
+    ],
+    "virtio_uevent": [
+      "ffffffff812cd6e9:\tjmp    ffffffff81350a10 <add_uevent_var>"
+    ],
+    "device_del": [
+      "ffffffff812d4b89:\tcall   ffffffff81350f20 <kobject_uevent>"
+    ],
+    "dev_uevent": [
+      "ffffffff812d4f01:\tcall   ffffffff81350a10 <add_uevent_var>",
+      "ffffffff812d4f1c:\tcall   ffffffff81350a10 <add_uevent_var>",
+      "ffffffff812d4f4f:\tcall   ffffffff81350a10 <add_uevent_var>",
+      "ffffffff812d4f6e:\tcall   ffffffff81350a10 <add_uevent_var>",
+      "ffffffff812d4f98:\tcall   ffffffff81350a10 <add_uevent_var>",
+      "ffffffff812d4fd3:\tcall   ffffffff81350a10 <add_uevent_var>"
+    ],
+    "device_offline": [
+      "ffffffff812d5358:\tcall   ffffffff81350f20 <kobject_uevent>"
+    ],
+    "device_online": [
+      "ffffffff812d53ca:\tcall   ffffffff81350f20 <kobject_uevent>"
+    ],
+    "device_add": [
+      "ffffffff812d5e3c:\tcall   ffffffff81350f20 <kobject_uevent>",
+      "ffffffff812d5ea2:\tcall   ffffffff81350f20 <kobject_uevent>"
+    ],
+    "driver_bound": [
+      "ffffffff812d7d4b:\tjmp    ffffffff81350f20 <kobject_uevent>"
+    ],
+    "device_release_driver_internal": [
+      "ffffffff812d84f9:\tcall   ffffffff81350f20 <kobject_uevent>"
+    ],
+    "driver_register": [
+      "ffffffff812d8705:\tcall   ffffffff81350f20 <kobject_uevent>"
+    ],
+    "platform_uevent": [
+      "ffffffff812d8d77:\tcall   ffffffff81350a10 <add_uevent_var>"
+    ],
+    "cpu_uevent": [
+      "ffffffff812d9499:\tcall   ffffffff81350a10 <add_uevent_var>"
+    ],
+    "swnode_register": [
+      "ffffffff812dae9e:\tcall   ffffffff81350f20 <kobject_uevent>"
+    ],
+    "netdev_uevent": [
+      "ffffffff81308fe9:\tcall   ffffffff81350a10 <add_uevent_var>",
+      "ffffffff81309004:\tjmp    ffffffff81350a10 <add_uevent_var>"
+    ],
+    "__kobject_del": [
+      "ffffffff81350243:\tcall   ffffffff81350f20 <kobject_uevent>"
+    ],
+    "kset_register": [
+      "ffffffff813506e3:\tcall   ffffffff81350f20 <kobject_uevent>"
+    ],
+    "add_uevent_var": [
+      "ffffffff81350a4c:\tjmp    ffffffff81350ad2 <add_uevent_var+0xc2>"
+    ],
+    "kobject_uevent_env": [
+      "ffffffff81350b2c:\tjmp    ffffffff81350f0c <kobject_uevent_env+0x42c>",
+      "ffffffff81350b3b:\tjmp    ffffffff81350f0c <kobject_uevent_env+0x42c>",
+      "ffffffff81350b62:\tjmp    ffffffff81350b73 <kobject_uevent_env+0x93>",
+      "ffffffff81350b6d:\tjmp    ffffffff81350b39 <kobject_uevent_env+0x59>",
+      "ffffffff81350bcd:\tcall   ffffffff81350a10 <add_uevent_var>",
+      "ffffffff81350bdb:\tjmp    ffffffff81350efb <kobject_uevent_env+0x41b>",
+      "ffffffff81350bee:\tcall   ffffffff81350a10 <add_uevent_var>",
+      "ffffffff81350c04:\tcall   ffffffff81350a10 <add_uevent_var>",
+      "ffffffff81350c1f:\tjmp    ffffffff81350c52 <kobject_uevent_env+0x172>",
+      "ffffffff81350c2b:\tcall   ffffffff81350a10 <add_uevent_var>",
+      "ffffffff81350c47:\tjmp    ffffffff81350c1a <kobject_uevent_env+0x13a>",
+      "ffffffff81350c5d:\tjmp    ffffffff81350d3e <kobject_uevent_env+0x25e>",
+      "ffffffff81350c70:\tjmp    ffffffff81350efb <kobject_uevent_env+0x41b>",
+      "ffffffff81350c7b:\tjmp    ffffffff81350d3e <kobject_uevent_env+0x25e>",
+      "ffffffff81350cb3:\tjmp    ffffffff81350d3e <kobject_uevent_env+0x25e>",
+      "ffffffff81350d2a:\tjmp    ffffffff81350d11 <kobject_uevent_env+0x231>",
+      "ffffffff81350d39:\tjmp    ffffffff81350ca8 <kobject_uevent_env+0x1c8>",
+      "ffffffff81350d59:\tcall   ffffffff81350a10 <add_uevent_var>",
+      "ffffffff81350d97:\tjmp    ffffffff81350def <kobject_uevent_env+0x30f>",
+      "ffffffff81350dd4:\tjmp    ffffffff81350d7f <kobject_uevent_env+0x29f>",
+      "ffffffff81350df8:\tjmp    ffffffff81350e80 <kobject_uevent_env+0x3a0>",
+      "ffffffff81350e7b:\tjmp    ffffffff81350deb <kobject_uevent_env+0x30b>",
+      "ffffffff81350e9b:\tjmp    ffffffff81350efb <kobject_uevent_env+0x41b>"
+    ],
+    "kobject_uevent": [
+      "ffffffff81350f22:\tjmp    ffffffff81350ae0 <kobject_uevent_env>"
+    ],
+    "acpi_sysfs_init": [
+      "ffffffff816b3fd2:\tcall   ffffffff81350f20 <kobject_uevent>",
+      "ffffffff816b3fe0:\tcall   ffffffff81350f20 <kobject_uevent>",
+      "ffffffff816b3fee:\tcall   ffffffff81350f20 <kobject_uevent>"
+    ]
+  },
+  "limitations": "Direct native calls only; separately recorded callback initializer roots cover indirect registration references."
+}

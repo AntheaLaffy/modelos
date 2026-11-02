@@ -1,0 +1,336 @@
+{
+  "drivers/acpi/container.c": [
+    {
+      "line": 87,
+      "text": "\tkobject_uevent(&dev->kobj, KOBJ_ONLINE);"
+    }
+  ],
+  "drivers/acpi/device_sysfs.c": [
+    {
+      "line": 251,
+      "text": "\tif (add_uevent_var(env, \"MODALIAS=\"))"
+    }
+  ],
+  "drivers/acpi/scan.c": [
+    {
+      "line": 125,
+      "text": "\t\t\t\tkobject_uevent_env(&pn->dev->kobj, KOBJ_CHANGE, envp);"
+    },
+    {
+      "line": 1856,
+      "text": "\tkobject_uevent(&device->dev.kobj, KOBJ_ADD);"
+    }
+  ],
+  "drivers/acpi/sysfs.c": [
+    {
+      "line": 549,
+      "text": "\tkobject_uevent(tables_kobj, KOBJ_ADD);"
+    },
+    {
+      "line": 550,
+      "text": "\tkobject_uevent(tables_data_kobj, KOBJ_ADD);"
+    },
+    {
+      "line": 551,
+      "text": "\tkobject_uevent(dynamic_tables_kobj, KOBJ_ADD);"
+    },
+    {
+      "line": 974,
+      "text": "\t.sysfs_ops = &kobj_sysfs_ops,"
+    },
+    {
+      "line": 993,
+      "text": "\tkobject_uevent(&hotplug->kobj, KOBJ_ADD);"
+    }
+  ],
+  "drivers/base/core.c": [
+    {
+      "line": 2718,
+      "text": "\t\t\t\tadd_uevent_var(env, \"DRIVER=%s\", drv->name);"
+    },
+    {
+      "line": 2738,
+      "text": "\t\tadd_uevent_var(env, \"MAJOR=%u\", MAJOR(dev->devt));"
+    },
+    {
+      "line": 2739,
+      "text": "\t\tadd_uevent_var(env, \"MINOR=%u\", MINOR(dev->devt));"
+    },
+    {
+      "line": 2742,
+      "text": "\t\t\tadd_uevent_var(env, \"DEVNAME=%s\", name);"
+    },
+    {
+      "line": 2744,
+      "text": "\t\t\t\tadd_uevent_var(env, \"DEVMODE=%#o\", mode & 0777);"
+    },
+    {
+      "line": 2746,
+      "text": "\t\t\t\tadd_uevent_var(env, \"DEVUID=%u\", from_kuid(&init_user_ns, uid));"
+    },
+    {
+      "line": 2748,
+      "text": "\t\t\t\tadd_uevent_var(env, \"DEVGID=%u\", from_kgid(&init_user_ns, gid));"
+    },
+    {
+      "line": 2754,
+      "text": "\t\tadd_uevent_var(env, \"DEVTYPE=%s\", dev->type->name);"
+    },
+    {
+      "line": 3288,
+      "text": "\t.sysfs_ops\t= &kobj_sysfs_ops,"
+    },
+    {
+      "line": 3747,
+      "text": "\tkobject_uevent(&dev->kobj, KOBJ_ADD);"
+    },
+    {
+      "line": 3830,
+      "text": "\tkobject_uevent(&dev->kobj, KOBJ_REMOVE);"
+    },
+    {
+      "line": 3992,
+      "text": "\tkobject_uevent(&dev->kobj, KOBJ_REMOVE);"
+    },
+    {
+      "line": 4294,
+      "text": "\t\t\t\tkobject_uevent(&dev->kobj, KOBJ_OFFLINE);"
+    },
+    {
+      "line": 4323,
+      "text": "\t\t\t\tkobject_uevent(&dev->kobj, KOBJ_ONLINE);"
+    }
+  ],
+  "drivers/base/cpu.c": [
+    {
+      "line": 370,
+      "text": "\t\tadd_uevent_var(env, \"MODALIAS=%s\", buf);"
+    }
+  ],
+  "drivers/base/dd.c": [
+    {
+      "line": 481,
+      "text": "\tkobject_uevent(&dev->kobj, KOBJ_BIND);"
+    },
+    {
+      "line": 1365,
+      "text": "\t\tkobject_uevent(&dev->kobj, KOBJ_UNBIND);"
+    }
+  ],
+  "drivers/base/driver.c": [
+    {
+      "line": 257,
+      "text": "\tkobject_uevent(&drv->p->kobj, KOBJ_ADD);"
+    }
+  ],
+  "drivers/base/platform.c": [
+    {
+      "line": 1346,
+      "text": "\tadd_uevent_var(env, \"MODALIAS=%s%s\", PLATFORM_MODULE_PREFIX,"
+    }
+  ],
+  "drivers/base/swnode.c": [
+    {
+      "line": 780,
+      "text": "\t.sysfs_ops = &kobj_sysfs_ops,"
+    },
+    {
+      "line": 833,
+      "text": "\tkobject_uevent(&swnode->kobj, KOBJ_ADD);"
+    }
+  ],
+  "drivers/pci/pci-driver.c": [
+    {
+      "line": 1613,
+      "text": "\tif (add_uevent_var(env, \"PCI_CLASS=%04X\", pdev->class))"
+    },
+    {
+      "line": 1616,
+      "text": "\tif (add_uevent_var(env, \"PCI_ID=%04X:%04X\", pdev->vendor, pdev->device))"
+    },
+    {
+      "line": 1619,
+      "text": "\tif (add_uevent_var(env, \"PCI_SUBSYS_ID=%04X:%04X\", pdev->subsystem_vendor,"
+    },
+    {
+      "line": 1623,
+      "text": "\tif (add_uevent_var(env, \"PCI_SLOT_NAME=%s\", pci_name(pdev)))"
+    },
+    {
+      "line": 1626,
+      "text": "\tif (add_uevent_var(env, \"MODALIAS=pci:v%08Xd%08Xsv%08Xsd%08Xbc%02Xsc%02Xi%02X\","
+    },
+    {
+      "line": 1668,
+      "text": "\t\tkobject_uevent_env(&pdev->dev.kobj, KOBJ_CHANGE, envp);"
+    }
+  ],
+  "drivers/power/supply/power_supply_core.c": [
+    {
+      "line": 112,
+      "text": "\t\tkobject_uevent(&psy->dev.kobj, KOBJ_CHANGE);"
+    }
+  ],
+  "drivers/virtio/virtio.c": [
+    {
+      "line": 102,
+      "text": "\treturn add_uevent_var(env, \"MODALIAS=virtio:d%08Xv%08X\","
+    }
+  ],
+  "kernel/cpu.c": [
+    {
+      "line": 2657,
+      "text": "\tkobject_uevent(&dev->kobj, KOBJ_OFFLINE);"
+    },
+    {
+      "line": 2666,
+      "text": "\tkobject_uevent(&dev->kobj, KOBJ_ONLINE);"
+    }
+  ],
+  "kernel/irq/irqdesc.c": [
+    {
+      "line": 354,
+      "text": "\t.sysfs_ops\t= &kobj_sysfs_ops,"
+    }
+  ],
+  "kernel/params.c": [
+    {
+      "line": 804,
+      "text": "\tkobject_uevent(&mk->kobj, KOBJ_ADD);"
+    },
+    {
+      "line": 866,
+      "text": "\t\t\tkobject_uevent(&mk->kobj, KOBJ_ADD);"
+    }
+  ],
+  "kernel/workqueue.c": [
+    {
+      "line": 7552,
+      "text": "\tkobject_uevent(&wq_dev->dev.kobj, KOBJ_ADD);"
+    }
+  ],
+  "lib/kobject.c": [
+    {
+      "line": 521,
+      "text": "\tkobject_uevent_env(kobj, KOBJ_MOVE, envp);"
+    },
+    {
+      "line": 576,
+      "text": "\tkobject_uevent_env(kobj, KOBJ_MOVE, envp);"
+    },
+    {
+      "line": 601,
+      "text": "\t\tkobject_uevent(kobj, KOBJ_REMOVE);"
+    },
+    {
+      "line": 750,
+      "text": "\t.sysfs_ops\t= &kobj_sysfs_ops,"
+    },
+    {
+      "line": 844,
+      "text": "const struct sysfs_ops kobj_sysfs_ops = {"
+    },
+    {
+      "line": 848,
+      "text": "EXPORT_SYMBOL_GPL(kobj_sysfs_ops);"
+    },
+    {
+      "line": 877,
+      "text": "\tkobject_uevent(&k->kobj, KOBJ_ADD);"
+    },
+    {
+      "line": 938,
+      "text": "\t.sysfs_ops\t= &kobj_sysfs_ops,"
+    }
+  ],
+  "lib/kobject_uevent.c": [
+    {
+      "line": 135,
+      "text": "\t    add_uevent_var(env, \"SYNTH_UUID=%.*s\", UUID_STRING_LEN, buf))"
+    },
+    {
+      "line": 169,
+      "text": "\t\tif (add_uevent_var(env, \"SYNTH_ARG_%.*s=%.*s\","
+    },
+    {
+      "line": 209,
+      "text": "\t\tr = kobject_uevent_env(kobj, action, no_uuid_envp);"
+    },
+    {
+      "line": 223,
+      "text": "\tr = kobject_uevent_env(kobj, action, env->envp);"
+    },
+    {
+      "line": 477,
+      "text": "int kobject_uevent_env(struct kobject *kobj, enum kobject_action action,"
+    },
+    {
+      "line": 556,
+      "text": "\tretval = add_uevent_var(env, \"ACTION=%s\", action_string);"
+    },
+    {
+      "line": 559,
+      "text": "\tretval = add_uevent_var(env, \"DEVPATH=%s\", devpath);"
+    },
+    {
+      "line": 562,
+      "text": "\tretval = add_uevent_var(env, \"SUBSYSTEM=%s\", subsystem);"
+    },
+    {
+      "line": 569,
+      "text": "\t\t\tretval = add_uevent_var(env, \"%s\", envp_ext[i]);"
+    },
+    {
+      "line": 607,
+      "text": "\tretval = add_uevent_var(env, \"SEQNUM=%llu\","
+    },
+    {
+      "line": 620,
+      "text": "\t\tretval = add_uevent_var(env, \"HOME=/\");"
+    },
+    {
+      "line": 623,
+      "text": "\t\tretval = add_uevent_var(env,"
+    },
+    {
+      "line": 658,
+      "text": "int kobject_uevent(struct kobject *kobj, enum kobject_action action)"
+    },
+    {
+      "line": 660,
+      "text": "\treturn kobject_uevent_env(kobj, action, NULL);"
+    },
+    {
+      "line": 672,
+      "text": "int add_uevent_var(struct kobj_uevent_env *env, const char *format, ...)"
+    }
+  ],
+  "net/core/dev.c": [
+    {
+      "line": 12618,
+      "text": "\tkobject_uevent(&dev->dev.kobj, KOBJ_REMOVE);"
+    },
+    {
+      "line": 12644,
+      "text": "\tkobject_uevent(&dev->dev.kobj, KOBJ_ADD);"
+    }
+  ],
+  "net/core/net-sysfs.c": [
+    {
+      "line": 1280,
+      "text": "\tkobject_uevent(kobj, KOBJ_ADD);"
+    },
+    {
+      "line": 2013,
+      "text": "\tkobject_uevent(kobj, KOBJ_ADD);"
+    },
+    {
+      "line": 2224,
+      "text": "\tretval = add_uevent_var(env, \"INTERFACE=%s\", dev->name);"
+    },
+    {
+      "line": 2232,
+      "text": "\tretval = add_uevent_var(env, \"IFINDEX=%d\", dev->ifindex);"
+    }
+  ]
+}

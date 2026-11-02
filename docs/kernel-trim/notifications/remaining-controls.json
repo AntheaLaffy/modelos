@@ -1,0 +1,494 @@
+{
+  "still_linked_symbols": {
+    "raw_netlink_and_route_notifications": {
+      "__netlink_kernel_create": 1118,
+      "netlink_unicast": 593,
+      "nlmsg_notify": 151,
+      "rtmsg_ifinfo": 24,
+      "rtmsg_ifinfo_build_skb": 3032,
+      "rtmsg_ifinfo_event": 91,
+      "rtmsg_ifinfo_send": 22,
+      "rtnl_notify": 41,
+      "rtnl_set_sk_err": 18
+    },
+    "object_lifetime_and_hardware": {
+      "bus_probe_device": 138,
+      "device_add": 951,
+      "device_del": 595,
+      "device_release": 104,
+      "driver_attach": 21,
+      "driver_detach": 114,
+      "kobject_add": 176,
+      "kobject_del": 40,
+      "kobject_get": 54,
+      "kobject_put": 137,
+      "kset_register": 86,
+      "pci_device_probe": 232,
+      "thermal_zone_device_critical": 7
+    },
+    "kernel_tcp_cache": {
+      "fib_table_lookup": 760,
+      "ip_auto_config": 1945,
+      "tcp_metrics_init": 136,
+      "tcp_recvmsg": 2282,
+      "tcp_sendmsg": 59,
+      "virtnet_poll": 1116,
+      "virtnet_probe": 4708
+    }
+  },
+  "interpretation": "Outgoing raw Netlink and residual attribute metadata are next source-root candidates, not evidence of a userspace reader or hardware requirement. Object/hardware/socket lifecycle remains consumed. Sized symbols are finite evidence, not complete control-frontend closure.",
+  "attribute_name_candidates": [
+    {
+      "name": "acpi_data_node_attr_show",
+      "address": "0xffffffff81286820",
+      "bytes": 32,
+      "type": "t"
+    },
+    {
+      "name": "acpi_data_show",
+      "address": "0xffffffff812922f0",
+      "bytes": 115,
+      "type": "t"
+    },
+    {
+      "name": "acpi_table_show",
+      "address": "0xffffffff81291dc0",
+      "bytes": 104,
+      "type": "t"
+    },
+    {
+      "name": "adr_show",
+      "address": "0xffffffff812868d0",
+      "bytes": 59,
+      "type": "t"
+    },
+    {
+      "name": "allocation_policy_show",
+      "address": "0xffffffff812d9e70",
+      "bytes": 3,
+      "type": "t"
+    },
+    {
+      "name": "auto_remove_on_show",
+      "address": "0xffffffff812d3c80",
+      "bytes": 3,
+      "type": "t"
+    },
+    {
+      "name": "coherency_line_size_show",
+      "address": "0xffffffff812d9e00",
+      "bytes": 3,
+      "type": "t"
+    },
+    {
+      "name": "common_cpu_attr_groups",
+      "address": "0xffffffff81768ec0",
+      "bytes": 8,
+      "type": "b"
+    },
+    {
+      "name": "coredump_store",
+      "address": "0xffffffff812d6fb0",
+      "bytes": 54,
+      "type": "t"
+    },
+    {
+      "name": "counter_show",
+      "address": "0xffffffff81291ea0",
+      "bytes": 371,
+      "type": "t"
+    },
+    {
+      "name": "cpu_capacity_show",
+      "address": "0xffffffff812d95d0",
+      "bytes": 3,
+      "type": "t"
+    },
+    {
+      "name": "cpu_root_attr_groups",
+      "address": "0xffffffff8168b350",
+      "bytes": 16,
+      "type": "d"
+    },
+    {
+      "name": "description_show",
+      "address": "0xffffffff81286a90",
+      "bytes": 135,
+      "type": "t"
+    },
+    {
+      "name": "device_show",
+      "address": "0xffffffff812cd350",
+      "bytes": 3,
+      "type": "t"
+    },
+    {
+      "name": "driver_override_show",
+      "address": "0xffffffff812d6380",
+      "bytes": 42,
+      "type": "t"
+    },
+    {
+      "name": "driver_override_store",
+      "address": "0xffffffff812d6320",
+      "bytes": 28,
+      "type": "t"
+    },
+    {
+      "name": "eject_store",
+      "address": "0xffffffff81287010",
+      "bytes": 216,
+      "type": "t"
+    },
+    {
+      "name": "enabled_show",
+      "address": "0xffffffff81291b20",
+      "bytes": 30,
+      "type": "t"
+    },
+    {
+      "name": "enabled_store",
+      "address": "0xffffffff812922a0",
+      "bytes": 72,
+      "type": "t"
+    },
+    {
+      "name": "features_show",
+      "address": "0xffffffff812cd4d0",
+      "bytes": 3,
+      "type": "t"
+    },
+    {
+      "name": "hid_show",
+      "address": "0xffffffff81286b20",
+      "bytes": 38,
+      "type": "t"
+    },
+    {
+      "name": "hotplugable_cpu_attr_groups",
+      "address": "0xffffffff81768eb8",
+      "bytes": 8,
+      "type": "b"
+    },
+    {
+      "name": "hrv_show",
+      "address": "0xffffffff812869f0",
+      "bytes": 72,
+      "type": "t"
+    },
+    {
+      "name": "id_show",
+      "address": "0xffffffff812cb2b0",
+      "bytes": 63,
+      "type": "t"
+    },
+    {
+      "name": "id_show",
+      "address": "0xffffffff812d9bb0",
+      "bytes": 3,
+      "type": "t"
+    },
+    {
+      "name": "level_show",
+      "address": "0xffffffff812d9df0",
+      "bytes": 3,
+      "type": "t"
+    },
+    {
+      "name": "modalias_show",
+      "address": "0xffffffff81286ff0",
+      "bytes": 23,
+      "type": "t"
+    },
+    {
+      "name": "modalias_show",
+      "address": "0xffffffff812cd490",
+      "bytes": 3,
+      "type": "t"
+    },
+    {
+      "name": "modalias_show",
+      "address": "0xffffffff812d8770",
+      "bytes": 23,
+      "type": "t"
+    },
+    {
+      "name": "new_id_store",
+      "address": "0xffffffff8127ae50",
+      "bytes": 253,
+      "type": "t"
+    },
+    {
+      "name": "numa_node_show",
+      "address": "0xffffffff812d8630",
+      "bytes": 3,
+      "type": "t"
+    },
+    {
+      "name": "number_of_sets_show",
+      "address": "0xffffffff812d9e10",
+      "bytes": 3,
+      "type": "t"
+    },
+    {
+      "name": "options_show",
+      "address": "0xffffffff812cb8d0",
+      "bytes": 1102,
+      "type": "t"
+    },
+    {
+      "name": "path_show",
+      "address": "0xffffffff81286970",
+      "bytes": 15,
+      "type": "t"
+    },
+    {
+      "name": "physical_line_partition_show",
+      "address": "0xffffffff812d9e20",
+      "bytes": 3,
+      "type": "t"
+    },
+    {
+      "name": "platform_dev_groups",
+      "address": "0xffffffff8168b0f0",
+      "bytes": 16,
+      "type": "d"
+    },
+    {
+      "name": "pnp_dev_groups",
+      "address": "0xffffffff8168a380",
+      "bytes": 16,
+      "type": "D"
+    },
+    {
+      "name": "power_state_show",
+      "address": "0xffffffff81286880",
+      "bytes": 37,
+      "type": "t"
+    },
+    {
+      "name": "real_power_state_show",
+      "address": "0xffffffff81286840",
+      "bytes": 64,
+      "type": "t"
+    },
+    {
+      "name": "remove_id_store",
+      "address": "0xffffffff8127af50",
+      "bytes": 290,
+      "type": "t"
+    },
+    {
+      "name": "resource_alignment_show",
+      "address": "0xffffffff81277ab0",
+      "bytes": 22,
+      "type": "t"
+    },
+    {
+      "name": "resource_alignment_store",
+      "address": "0xffffffff81277a20",
+      "bytes": 140,
+      "type": "t"
+    },
+    {
+      "name": "resource_in_use_show",
+      "address": "0xffffffff81290ac0",
+      "bytes": 36,
+      "type": "t"
+    },
+    {
+      "name": "resources_show",
+      "address": "0xffffffff812cb390",
+      "bytes": 341,
+      "type": "t"
+    },
+    {
+      "name": "resources_store",
+      "address": "0xffffffff812cb590",
+      "bytes": 832,
+      "type": "t"
+    },
+    {
+      "name": "runtime_pm_show",
+      "address": "0xffffffff812d3c90",
+      "bytes": 3,
+      "type": "t"
+    },
+    {
+      "name": "shared_cpu_list_show",
+      "address": "0xffffffff812d9e60",
+      "bytes": 3,
+      "type": "t"
+    },
+    {
+      "name": "shared_cpu_map_show",
+      "address": "0xffffffff812d9e50",
+      "bytes": 3,
+      "type": "t"
+    },
+    {
+      "name": "size_show",
+      "address": "0xffffffff812d9e40",
+      "bytes": 3,
+      "type": "t"
+    },
+    {
+      "name": "state_synced_show",
+      "address": "0xffffffff812d6f90",
+      "bytes": 28,
+      "type": "t"
+    },
+    {
+      "name": "state_synced_store",
+      "address": "0xffffffff812d70d0",
+      "bytes": 141,
+      "type": "t"
+    },
+    {
+      "name": "status_show",
+      "address": "0xffffffff812d3c70",
+      "bytes": 3,
+      "type": "t"
+    },
+    {
+      "name": "status_show",
+      "address": "0xffffffff812869a0",
+      "bytes": 72,
+      "type": "t"
+    },
+    {
+      "name": "status_show",
+      "address": "0xffffffff812cd360",
+      "bytes": 20,
+      "type": "t"
+    },
+    {
+      "name": "sun_show",
+      "address": "0xffffffff81286a40",
+      "bytes": 72,
+      "type": "t"
+    },
+    {
+      "name": "sync_state_only_show",
+      "address": "0xffffffff812d38a0",
+      "bytes": 3,
+      "type": "t"
+    },
+    {
+      "name": "type_show",
+      "address": "0xffffffff812d9bc0",
+      "bytes": 38,
+      "type": "t"
+    },
+    {
+      "name": "uid_show",
+      "address": "0xffffffff812868b0",
+      "bytes": 28,
+      "type": "t"
+    },
+    {
+      "name": "vendor_show",
+      "address": "0xffffffff812cd4a0",
+      "bytes": 3,
+      "type": "t"
+    },
+    {
+      "name": "virtio_dev_groups",
+      "address": "0xffffffff8168a8b0",
+      "bytes": 16,
+      "type": "d"
+    },
+    {
+      "name": "ways_of_associativity_show",
+      "address": "0xffffffff812d9e30",
+      "bytes": 3,
+      "type": "t"
+    },
+    {
+      "name": "write_policy_show",
+      "address": "0xffffffff812d9dc0",
+      "bytes": 3,
+      "type": "t"
+    }
+  ],
+  "real_kernel_show_store_consumers": [
+    {
+      "name": "__xa_store",
+      "address": "0xffffffff8135a250",
+      "bytes": 204,
+      "type": "T",
+      "consumer": "xarray mutation"
+    },
+    {
+      "name": "acpi_ex_store",
+      "address": "0xffffffff812ad790",
+      "bytes": 1055,
+      "type": "T",
+      "consumer": "firmware AML Store opcode"
+    },
+    {
+      "name": "inet_sk_state_store",
+      "address": "0xffffffff8133f010",
+      "bytes": 8,
+      "type": "T",
+      "consumer": "TCP state transition"
+    },
+    {
+      "name": "irq_stack_backing_store",
+      "address": "0xffffffff8171a000",
+      "bytes": 16384,
+      "type": "D",
+      "consumer": "IRQ stack storage, not a method"
+    },
+    {
+      "name": "mas_wr_node_store",
+      "address": "0xffffffff81351440",
+      "bytes": 566,
+      "type": "t",
+      "consumer": "maple-tree mutation"
+    },
+    {
+      "name": "mas_wr_spanning_store",
+      "address": "0xffffffff813527f0",
+      "bytes": 978,
+      "type": "t",
+      "consumer": "maple-tree mutation"
+    },
+    {
+      "name": "sysrq_sched_debug_show",
+      "address": "0xffffffff8123bbc0",
+      "bytes": 1584,
+      "type": "T",
+      "consumer": "kernel scheduler diagnostic output"
+    },
+    {
+      "name": "sysrq_timer_list_show",
+      "address": "0xffffffff81253f00",
+      "bytes": 676,
+      "type": "T",
+      "consumer": "kernel timer diagnostic output"
+    },
+    {
+      "name": "vprintk_store",
+      "address": "0xffffffff812400d0",
+      "bytes": 893,
+      "type": "T",
+      "consumer": "kernel printk storage"
+    },
+    {
+      "name": "xa_store",
+      "address": "0xffffffff8135a320",
+      "bytes": 58,
+      "type": "T",
+      "consumer": "xarray mutation"
+    },
+    {
+      "name": "xas_store",
+      "address": "0xffffffff813599b0",
+      "bytes": 861,
+      "type": "T",
+      "consumer": "xarray mutation"
+    }
+  ],
+  "candidate_definition": "All sized matches, preserving duplicate local symbol names/addresses. Naming is only a heuristic; source roots need individual classification. Known allocator/AML/TCP/printk/SysRq and IRQ storage matches are separated."
+}

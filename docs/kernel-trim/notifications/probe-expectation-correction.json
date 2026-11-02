@@ -1,0 +1,23 @@
+{
+  "initial_receipt": {
+    "classification": "temporary CPU functional probe, no GPU/network/disk/initrd",
+    "profile": "modelos-trim-thermal-probe",
+    "cpus": 4,
+    "ram_MiB": 1024,
+    "source_commit": "478107189bb22b0dced372cc7d8a553bc0ee676b",
+    "source_diff_sha256": "7958500825d3618b21936d3d774c718c617c466b3193e9875d766d8ce627cc7f",
+    "fixture_sha256": "91871cea0980f29d8cd9873dfed7e195a434da5d12789c4d80effb40cdfb70ec",
+    "config_sha256": "d80307ffbc3d8a7986f76124cfeab64e1cd390c866c36f73e3003c2ddb84bc04",
+    "pass": false,
+    "vmlinux_sha256": "100bb04a77a91867a518ab03e2f8aad057c326d56906a9c49d50c4acb0ebbe7e",
+    "bzImage_sha256": "4a225ba1b0d495379cd8b756bde5966db2d5c9fa6c50ddbbc2db40a0edbb06cb",
+    "source_overlay_restored": true,
+    "canonical_cpu_artifacts_unchanged": true
+  },
+  "initial_expected_low": 39000,
+  "observed_low": 38999,
+  "corrected_expected_low": 38999,
+  "kernel_rule": "drivers/thermal/thermal_core.c: thermal_zone_handle_trips uses *low = td->threshold - 1, before and after the cut",
+  "production_code_changed_to_satisfy_test": false,
+  "matched_controls_pass": true
+}

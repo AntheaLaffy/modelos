@@ -1,0 +1,54 @@
+{
+  "drivers/acpi/bus.c": [
+    {
+      "line": 1216,
+      "text": "\t.uevent\t\t= acpi_device_uevent,"
+    }
+  ],
+  "drivers/base/core.c": [
+    {
+      "line": 2794,
+      "text": "\t.uevent =\tdev_uevent,"
+    }
+  ],
+  "drivers/base/cpu.c": [
+    {
+      "line": 386,
+      "text": "\t.uevent = cpu_uevent,"
+    }
+  ],
+  "drivers/base/platform.c": [
+    {
+      "line": 1452,
+      "text": "\t.uevent\t\t= platform_uevent,"
+    }
+  ],
+  "drivers/pci/pci-driver.c": [
+    {
+      "line": 1642,
+      "text": "void pci_uevent_ers(struct pci_dev *pdev, enum pci_ers_result err_type)"
+    },
+    {
+      "line": 1747,
+      "text": "\t.uevent\t\t= pci_uevent,"
+    }
+  ],
+  "drivers/power/supply/power_supply_core.c": [
+    {
+      "line": 30,
+      "text": "\t.dev_uevent = power_supply_uevent,"
+    }
+  ],
+  "drivers/virtio/virtio.c": [
+    {
+      "line": 455,
+      "text": "\t.uevent = virtio_uevent,"
+    }
+  ],
+  "net/core/net-sysfs.c": [
+    {
+      "line": 2274,
+      "text": "\t.dev_uevent = netdev_uevent,"
+    }
+  ]
+}

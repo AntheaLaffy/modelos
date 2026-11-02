@@ -1,0 +1,15 @@
+{
+  "pull": {
+    "exit": 128,
+    "stdout": "",
+    "stderr": "error: cannot pull with rebase: You have unstaged changes.\nerror: Please commit or stash them.\n"
+  },
+  "fetch": {
+    "stdout": "",
+    "stderr": "From https://github.com/yunwei37/modelos\n * branch            main       -> FETCH_HEAD\n"
+  },
+  "ff_only": {
+    "stdout": "Already up to date.\n",
+    "stderr": ""
+  }
+}

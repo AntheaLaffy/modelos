@@ -1,0 +1,40 @@
+{
+  "source_files": {
+    "drivers/acpi/sysfs.c": [
+      {
+        "offset": 26339,
+        "initializer": ".sysfs_ops = &kobj_sysfs_ops,"
+      }
+    ],
+    "drivers/base/core.c": [
+      {
+        "offset": 93370,
+        "initializer": ".sysfs_ops\t= &kobj_sysfs_ops,"
+      }
+    ],
+    "drivers/base/swnode.c": [
+      {
+        "offset": 18363,
+        "initializer": ".sysfs_ops = &kobj_sysfs_ops,"
+      }
+    ],
+    "kernel/irq/irqdesc.c": [
+      {
+        "offset": 9135,
+        "initializer": ".sysfs_ops\t= &kobj_sysfs_ops,"
+      }
+    ],
+    "lib/kobject.c": [
+      {
+        "offset": 19048,
+        "initializer": ".sysfs_ops\t= &kobj_sysfs_ops,"
+      },
+      {
+        "offset": 23558,
+        "initializer": ".sysfs_ops\t= &kobj_sysfs_ops,"
+      }
+    ]
+  },
+  "decision": "Remove the generic kobj read/write dispatch functions and sysfs_ops table together with its six reference-profile ktype initializer roots. Object release, parent/list/refcount and namespace/ownership fields stay. Other optional ktypes outside the six reference profiles require an explicit source port.",
+  "no_replacement_stub": true
+}

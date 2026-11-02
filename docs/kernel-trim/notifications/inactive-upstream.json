@@ -1,0 +1,36 @@
+{
+  "dispatch": {
+    "tested_base": "d6deb5692e3ea5fe4d792997f3b6e262057b95a8",
+    "publication_base": "75d460bb9b2f6c45036c75f008f5e94404ae80e5",
+    "changed_files": [
+      "include/linux/modelos_dps_request.h",
+      "init/Kconfig",
+      "init/Makefile",
+      "init/modelos_dps_request.c",
+      "kernel/kexec_handover.c"
+    ],
+    "disabled_in_all_profiles": [
+      "MODELOS_KEXEC_DPS",
+      "MODELOS_KEXEC_DPS_REQUEST"
+    ],
+    "reason": "New request receiver object and header are DPS-only; KHO serial selection change is inside the existing MODELOS_KEXEC_DPS block. No active reference-profile code change.",
+    "reviewed_diff": "git diff d6deb5692..75d460bb9 -- init/Kconfig init/Makefile kernel/kexec_handover.c"
+  },
+  "thermal": {
+    "tested_base": "478107189bb22b0dced372cc7d8a553bc0ee676b",
+    "publication_base": "d00c119b747d310c65dc85223ccc40e0b159d24e",
+    "changed_files": [
+      "include/linux/modelos_kexec_tcp_request.h",
+      "include/linux/modelos_kexec_wire.h",
+      "init/Kconfig",
+      "init/Makefile",
+      "init/modelos_kexec_tcp.c"
+    ],
+    "disabled_in_all_profiles": [
+      "MODELOS_KEXEC_DPS",
+      "MODELOS_KEXEC_DPS_REQUEST",
+      "MODELOS_KEXEC_TCP"
+    ],
+    "reason": "The new reconnect application and its headers are selected only by KEXEC_TCP. KEXEC_DPS dependency is broadened for a Linux control, but still defaults to n; all reference configs keep DPS/REQUEST/TCP off. No active compiled reference-profile source changes."
+  }
+}

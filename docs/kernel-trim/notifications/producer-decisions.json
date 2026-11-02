@@ -1,0 +1,95 @@
+{
+  "drivers/acpi/container.c": {
+    "functions": [
+      "container_device_online"
+    ]
+  },
+  "drivers/acpi/scan.c": {
+    "functions": [
+      "acpi_device_add_finalize"
+    ],
+    "standalone_notification_calls": 2
+  },
+  "drivers/acpi/bus.c": {
+    "functions": [
+      "acpi_device_uevent"
+    ]
+  },
+  "drivers/acpi/device_sysfs.c": {
+    "functions": [
+      "__acpi_device_uevent_modalias",
+      "acpi_device_uevent_modalias"
+    ]
+  },
+  "drivers/base/cpu.c": {
+    "functions": [
+      "cpu_uevent"
+    ]
+  },
+  "drivers/base/platform.c": {
+    "functions": [
+      "platform_uevent"
+    ]
+  },
+  "drivers/virtio/virtio.c": {
+    "functions": [
+      "virtio_uevent"
+    ]
+  },
+  "drivers/pci/pci-driver.c": {
+    "functions": [
+      "pci_uevent",
+      "pci_uevent_ers"
+    ]
+  },
+  "net/core/net-sysfs.c": {
+    "functions": [
+      "netdev_uevent"
+    ],
+    "standalone_notification_calls": 3
+  },
+  "drivers/base/bus.c": {
+    "bus_event_root": "Remove user event filter/table; keep bus/system ksets and hardware probe/detach."
+  },
+  "drivers/base/core.c": {
+    "device_event_root": "Remove filter/name/driver/environment builders and table; existing kset creation receives NULL ops, object lifetime remains.",
+    "standalone_notification_calls": 5
+  },
+  "lib/kobject.c": {
+    "lifetime": "Remove event-only old-path/env allocations from rename/move and auto-remove event block. Preserve name/parent/refcount/list operations.",
+    "standalone_notification_calls": 3
+  },
+  "drivers/acpi/power.c": {
+    "standalone_notification_calls": 1
+  },
+  "drivers/acpi/sysfs.c": {
+    "standalone_notification_calls": 4
+  },
+  "drivers/base/dd.c": {
+    "standalone_notification_calls": 2
+  },
+  "drivers/base/driver.c": {
+    "standalone_notification_calls": 1
+  },
+  "drivers/base/swnode.c": {
+    "standalone_notification_calls": 1
+  },
+  "drivers/pci/pcie/err.c": {
+    "standalone_notification_calls": 3
+  },
+  "drivers/power/supply/power_supply_core.c": {
+    "standalone_notification_calls": 1
+  },
+  "kernel/cpu.c": {
+    "standalone_notification_calls": 2
+  },
+  "kernel/params.c": {
+    "standalone_notification_calls": 2
+  },
+  "kernel/workqueue.c": {
+    "standalone_notification_calls": 3
+  },
+  "net/core/dev.c": {
+    "standalone_notification_calls": 4
+  }
+}

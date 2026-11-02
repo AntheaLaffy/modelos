@@ -1,0 +1,61 @@
+{
+  "elf_sha256": "343709e5a18cba94d4ef238c80e4998fc84aff539228f61c888c7a085305bc5f",
+  "roots": {
+    "kobj_attr_show": {
+      "symbol": {
+        "address": 18446744071582318256,
+        "size": 19,
+        "type": "t"
+      },
+      "data_pointers": [
+        {
+          "holder": "kobj_sysfs_ops",
+          "offset": 0
+        }
+      ]
+    },
+    "kobj_attr_store": {
+      "symbol": {
+        "address": 18446744071582318288,
+        "size": 19,
+        "type": "t"
+      },
+      "data_pointers": [
+        {
+          "holder": "kobj_sysfs_ops",
+          "offset": 8
+        }
+      ]
+    },
+    "kobj_sysfs_ops": {
+      "symbol": {
+        "address": 18446744071583319024,
+        "size": 16,
+        "type": "D"
+      },
+      "data_pointers": [
+        {
+          "holder": "acpi_hotplug_profile_ktype",
+          "offset": 8
+        },
+        {
+          "holder": "class_dir_ktype",
+          "offset": 8
+        },
+        {
+          "holder": "dynamic_kobj_ktype",
+          "offset": 8
+        },
+        {
+          "holder": "kset_ktype",
+          "offset": 8
+        },
+        {
+          "holder": "software_node_type",
+          "offset": 8
+        }
+      ]
+    }
+  },
+  "interpretation": "Exact 64-bit pointer bytes in defined data objects, plus separately recorded source initializer sites; no claim about unselected optional ktypes."
+}

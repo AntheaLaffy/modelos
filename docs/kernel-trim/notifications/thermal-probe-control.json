@@ -1,0 +1,22 @@
+{
+  "classification": "temporary CPU functional probe, no GPU/network/disk/initrd",
+  "profile": "modelos-trim-thermal-control",
+  "cpus": 4,
+  "ram_MiB": 1024,
+  "source_commit": "478107189bb22b0dced372cc7d8a553bc0ee676b",
+  "source_diff_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "fixture_sha256": "d0e0426bdcaf930b4f0dd2d2cc6bb7ed2e718ac663be5c4fe3281b571c182500",
+  "config_sha256": "d80307ffbc3d8a7986f76124cfeab64e1cd390c866c36f73e3003c2ddb84bc04",
+  "pass": true,
+  "vmlinux_sha256": "edf379197537e840e8831b86e803260d9d96b825f644abaae1ca5da2d44c757d",
+  "bzImage_sha256": "2c15962a1706ae70a9d5d9efc5512f7600b37dc0972b60878d41765a7e303e2a",
+  "result": "[    1.085696] MODELOS_THERMAL_PROBE PASS high_state=1 cooldown=0 critical=1 trip_programs=4 low=38999 high=90000 cleanup=ok cpl=0 mm=none",
+  "busy_cpus_20s": [
+    0,
+    1,
+    2,
+    3
+  ],
+  "source_overlay_restored": true,
+  "canonical_cpu_artifacts_unchanged": true
+}

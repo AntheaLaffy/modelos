@@ -1,0 +1,7 @@
+[    1.092376] MODELOS_THERMAL_PROBE PASS high_state=1 cooldown=0 critical=1 trip_programs=4 low=38999 high=90000 cleanup=ok cpl=0 mm=none
+[   20.206728] modelos: MODELOS_BUSY cpu=0 elapsed_s=20 iterations=13600686080 value=16690059359437586433 cpl=0 mm=none
+[   20.208241] modelos: MODELOS_BUSY cpu=1 elapsed_s=20 iterations=13579386880 value=17659961077290434562 cpl=0 mm=none
+[   20.212421] modelos: MODELOS_BUSY cpu=2 elapsed_s=20 iterations=13591511040 value=11151761076246413315 cpl=0 mm=none
+[   20.216472] modelos: MODELOS_BUSY cpu=3 elapsed_s=20 iterations=13624016896 value=9916275522100920324 cpl=0 mm=none
+VM_QMP_QUIT
+VM_BOOT_WALL_SECONDS=0.451009

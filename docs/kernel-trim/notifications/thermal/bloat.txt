@@ -1,0 +1,130 @@
+PROFILE modelos-trim-cpu
+add/remove: 1/2 grow/shrink: 0/3 up/down: 2/-114 (-112)
+Function                                     old     new   delta
+__initstub__kmod_thermal_sys__449_1991_thermal_init2       -       2      +2
+__initstub__kmod_thermal_sys__450_1955_thermal_init2       2       -      -2
+thermal_release                              190     179     -11
+type_show                                     57      32     -25
+dev_attr_type                                 64      32     -32
+thermal_zone_destroy_device_groups            44       -     -44
+Total: Before=2614706, After=2614594, chg -0.00%
+
+PROFILE modelos-trim-cpu-rust
+add/remove: 1/2 grow/shrink: 0/3 up/down: 2/-114 (-112)
+Function                                     old     new   delta
+__initstub__kmod_thermal_sys__449_1991_thermal_init2       -       2      +2
+__initstub__kmod_thermal_sys__450_1955_thermal_init2       2       -      -2
+thermal_release                              190     179     -11
+type_show                                     57      32     -25
+dev_attr_type                                 64      32     -32
+thermal_zone_destroy_device_groups            44       -     -44
+Total: Before=2615735, After=2615623, chg -0.00%
+
+PROFILE modelos-serve-rebase-probe
+add/remove: 0/61 grow/shrink: 0/10 up/down: 0/-4586 (-4586)
+Function                                     old     new   delta
+thermal_cooling_device_destroy_sysfs           1       -      -1
+thermal_thresholds_exit                        5       -      -5
+thermal_zone_device_disable                    7       -      -7
+thermal_zone_device_unregister               289     281      -8
+available_policies_show                       11       -     -11
+thermal_zone_mode_attrs                       16       -     -16
+weight_show                                   21       -     -21
+trip_point_temp_show                          21       -     -21
+thermal_release                              162     140     -22
+thermal_trip_type_name                        23       -     -23
+trip_point_hyst_show                          24       -     -24
+thermal_thresholds_init                       24       -     -24
+type_show                                     63      38     -25
+class_thermal_zone_destructor.isra            50      25     -25
+kmalloc_array_noprof.constprop               129     100     -29
+policy_show                                   31       -     -31
+__thermal_zone_cdev_unbind                   356     325     -31
+trip_type_names                               32       -     -32
+dev_attr_type                                 64      32     -32
+dev_attr_temp                                 32       -     -32
+dev_attr_sustainable_power                    32       -     -32
+dev_attr_slope                                32       -     -32
+dev_attr_policy                               32       -     -32
+dev_attr_offset                               32       -     -32
+dev_attr_mode                                 32       -     -32
+dev_attr_k_pu                                 32       -     -32
+dev_attr_k_po                                 32       -     -32
+dev_attr_k_i                                  32       -     -32
+dev_attr_k_d                                  32       -     -32
+dev_attr_integral_cutoff                      32       -     -32
+dev_attr_available_policies                   32       -     -32
+trip_point_type_show                          34       -     -34
+trip_point_show                               38       -     -38
+__thermal_zone_device_update                 916     876     -40
+sustainable_power_show                        43       -     -43
+slope_show                                    43       -     -43
+offset_show                                   43       -     -43
+k_pu_show                                     43       -     -43
+k_po_show                                     43       -     -43
+k_i_show                                      43       -     -43
+k_d_show                                      43       -     -43
+integral_cutoff_show                          43       -     -43
+thermal_zone_destroy_device_groups            44       -     -44
+thermal_zone_set_trip_hyst                    46       -     -46
+thermal_zone_mode_attribute_group             48       -     -48
+thermal_zone_attribute_group                  48       -     -48
+thermal_zone_device_register_with_trips     1800    1742     -58
+temp_show                                     72       -     -72
+thermal_build_list_of_policies                75       -     -75
+policy_store                                  83       -     -83
+sustainable_power_store                       84       -     -84
+slope_store                                   84       -     -84
+offset_store                                  84       -     -84
+k_pu_store                                    84       -     -84
+k_po_store                                    84       -     -84
+k_i_store                                     84       -     -84
+k_d_store                                     84       -     -84
+integral_cutoff_store                         84       -     -84
+__thermal_thresholds_flush                    85       -     -85
+mode_show                                     93       -     -93
+mode_store                                   102       -    -102
+thermal_zone_dev_attrs                       104       -    -104
+weight_store                                 106       -    -106
+thermal_zone_device_set_policy               114       -    -114
+thermal_zone_get_temp                        115       -    -115
+trip_point_hyst_store                        182       -    -182
+thermal_thresholds_handle                    186       -    -186
+trip_point_temp_store                        193       -    -193
+thermal_zone_set_trip_temp                   203       -    -203
+__thermal_zone_cdev_bind                     884     658    -226
+thermal_zone_create_device_groups            503       -    -503
+Total: Before=3242947, After=3238361, chg -0.14%
+
+PROFILE modelos-trim-nvidia-gpu
+add/remove: 1/2 grow/shrink: 0/3 up/down: 2/-114 (-112)
+Function                                     old     new   delta
+__initstub__kmod_thermal_sys__449_1991_thermal_init2       -       2      +2
+__initstub__kmod_thermal_sys__450_1955_thermal_init2       2       -      -2
+thermal_release                              190     179     -11
+type_show                                     57      32     -25
+dev_attr_type                                 64      32     -32
+thermal_zone_destroy_device_groups            44       -     -44
+Total: Before=15324741, After=15324629, chg -0.00%
+
+PROFILE modelos-kho-receiver
+add/remove: 1/2 grow/shrink: 0/3 up/down: 2/-114 (-112)
+Function                                     old     new   delta
+__initstub__kmod_thermal_sys__449_1991_thermal_init2       -       2      +2
+__initstub__kmod_thermal_sys__450_1955_thermal_init2       2       -      -2
+thermal_release                              190     179     -11
+type_show                                     57      32     -25
+dev_attr_type                                 64      32     -32
+thermal_zone_destroy_device_groups            44       -     -44
+Total: Before=2620324, After=2620212, chg -0.00%
+
+PROFILE modelos-kho-nvidia
+add/remove: 1/2 grow/shrink: 0/3 up/down: 2/-114 (-112)
+Function                                     old     new   delta
+__initstub__kmod_thermal_sys__449_1991_thermal_init2       -       2      +2
+__initstub__kmod_thermal_sys__450_1955_thermal_init2       2       -      -2
+thermal_release                              190     179     -11
+type_show                                     57      32     -25
+dev_attr_type                                 64      32     -32
+thermal_zone_destroy_device_groups            44       -     -44
+Total: Before=15330340, After=15330228, chg -0.00%

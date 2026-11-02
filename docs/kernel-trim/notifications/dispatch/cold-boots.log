@@ -1,0 +1,60 @@
+PROFILE modelos-trim-cpu
+VM_COMMAND qemu-system-x86_64 -machine pc,accel=kvm -m 1024 -smp 4 -nodefaults -display none -serial stdio -monitor none -no-reboot -qmp unix:/workspaces/build/modelos-trim-cpu/qmp.sock,server=on,wait=off -kernel /workspaces/build/modelos-trim-cpu/arch/x86/boot/bzImage -cpu host -append console=ttyS0,115200 earlyprintk=serial,ttyS0,115200 printk.time=1 panic=-1 keep_bootcon modelos.nv_test=1 modelos.nv_gpu=0
+Hypervisor detected: KVM
+[    0.260399] modelos: MODELOS_KTHREAD_EXIT result=37 expected=37
+[    0.273173] modelos: MODELOS_READY workers=4 pid=1 pid1_mm=none uptime_ns=263736587
+[   20.263008] modelos: MODELOS_BUSY cpu=0 elapsed_s=20 iterations=12160335872 value=11656956712122843137 cpl=0 mm=none
+[   20.265651] modelos: MODELOS_BUSY cpu=1 elapsed_s=20 iterations=12171542528 value=706878878420893698 cpl=0 mm=none
+[   20.267630] modelos: MODELOS_BUSY cpu=2 elapsed_s=20 iterations=12160598016 value=15164812225678147587 cpl=0 mm=none
+[   20.271766] modelos: MODELOS_BUSY cpu=3 elapsed_s=20 iterations=12039094272 value=15613389982626086916 cpl=0 mm=none
+VM_QMP_QUIT
+VM_BOOT_WALL_SECONDS=0.765440
+PROFILE modelos-trim-cpu-rust
+VM_COMMAND qemu-system-x86_64 -machine pc,accel=kvm -m 1024 -smp 4 -nodefaults -display none -serial stdio -monitor none -no-reboot -qmp unix:/workspaces/build/modelos-trim-cpu-rust/qmp.sock,server=on,wait=off -kernel /workspaces/build/modelos-trim-cpu-rust/arch/x86/boot/bzImage -cpu host -append console=ttyS0,115200 earlyprintk=serial,ttyS0,115200 printk.time=1 panic=-1 keep_bootcon modelos.nv_test=1 modelos.nv_gpu=0
+Hypervisor detected: KVM
+[    0.334920] modelos_rust: MODELOS_RUST_ENTRY after_initcalls=1
+[    0.339427] modelos: MODELOS_KTHREAD_EXIT result=37 expected=37
+[    0.353173] modelos: MODELOS_READY workers=4 pid=1 pid1_mm=none uptime_ns=349045723
+[   20.341177] modelos: MODELOS_BUSY cpu=0 elapsed_s=20 iterations=15983509504 value=15754738830132838401 cpl=0 mm=none
+[   20.344985] modelos: MODELOS_BUSY cpu=1 elapsed_s=20 iterations=15748628480 value=3120536527147565058 cpl=0 mm=none
+[   20.347427] modelos: MODELOS_BUSY cpu=2 elapsed_s=20 iterations=15936192512 value=13867671622813024259 cpl=0 mm=none
+[   20.351509] modelos: MODELOS_BUSY cpu=3 elapsed_s=20 iterations=16007168000 value=13372281683063996420 cpl=0 mm=none
+VM_QMP_QUIT
+VM_BOOT_WALL_SECONDS=0.879513
+PROFILE modelos-trim-nvidia-gpu
+VM_COMMAND qemu-system-x86_64 -machine pc,accel=kvm -m 1024 -smp 4 -nodefaults -display none -serial stdio -monitor none -no-reboot -qmp unix:/workspaces/build/modelos-trim-nvidia-gpu/qmp.sock,server=on,wait=off -kernel /workspaces/build/modelos-trim-nvidia-gpu/arch/x86/boot/bzImage -cpu host -append console=ttyS0,115200 earlyprintk=serial,ttyS0,115200 printk.time=1 panic=-1 keep_bootcon modelos.nv_test=1 modelos.nv_gpu=0
+Hypervisor detected: KVM
+[    0.352337] MODELOS_NVTEST fixture PASS arch=sm_120 code=256 regs=8 param_base=0x380 constant=904
+[    0.354916] MODELOS_NVTEST SKIP no selected GPU index=0 count=0
+[    0.367892] modelos: MODELOS_KTHREAD_EXIT result=37 expected=37
+[    0.379369] modelos: MODELOS_READY workers=4 pid=1 pid1_mm=none uptime_ns=369077484
+[   20.369500] modelos: MODELOS_BUSY cpu=0 elapsed_s=20 iterations=12126126080 value=1353997585762353153 cpl=0 mm=none
+[   20.371578] modelos: MODELOS_BUSY cpu=1 elapsed_s=20 iterations=12209487872 value=18284010200976982018 cpl=0 mm=none
+[   20.373071] modelos: MODELOS_BUSY cpu=2 elapsed_s=20 iterations=12108038144 value=17424678605631127555 cpl=0 mm=none
+[   20.377899] modelos: MODELOS_BUSY cpu=3 elapsed_s=20 iterations=12200247296 value=7717720991183077380 cpl=0 mm=none
+VM_QMP_QUIT
+VM_BOOT_WALL_SECONDS=1.501649
+PROFILE modelos-kho-receiver
+VM_COMMAND qemu-system-x86_64 -machine pc,accel=kvm -m 1024 -smp 4 -nodefaults -display none -serial stdio -monitor none -no-reboot -qmp unix:/workspaces/build/modelos-kho-receiver/qmp.sock,server=on,wait=off -kernel /workspaces/build/modelos-kho-receiver/arch/x86/boot/bzImage -cpu host -append console=ttyS0,115200 earlyprintk=serial,ttyS0,115200 printk.time=1 panic=-1 keep_bootcon modelos.nv_test=1 modelos.nv_gpu=0
+Hypervisor detected: KVM
+[    0.194109] modelos: MODELOS_KTHREAD_EXIT result=37 expected=37
+[    0.204928] modelos: MODELOS_READY workers=4 pid=1 pid1_mm=none uptime_ns=198915827
+[   20.195581] modelos: MODELOS_BUSY cpu=0 elapsed_s=20 iterations=12631539712 value=2737039705156222977 cpl=0 mm=none
+[   20.201935] modelos: MODELOS_BUSY cpu=2 elapsed_s=20 iterations=12627935232 value=7894397776438034435 cpl=0 mm=none
+[   20.203549] modelos: MODELOS_BUSY cpu=3 elapsed_s=20 iterations=12532908032 value=12278793148048015364 cpl=0 mm=none
+[   20.207140] modelos: MODELOS_BUSY cpu=1 elapsed_s=20 iterations=12635799552 value=10735958340397236226 cpl=0 mm=none
+VM_QMP_QUIT
+VM_BOOT_WALL_SECONDS=0.436276
+PROFILE modelos-kho-nvidia
+VM_COMMAND qemu-system-x86_64 -machine pc,accel=kvm -m 1024 -smp 4 -nodefaults -display none -serial stdio -monitor none -no-reboot -qmp unix:/workspaces/build/modelos-kho-nvidia/qmp.sock,server=on,wait=off -kernel /workspaces/build/modelos-kho-nvidia/arch/x86/boot/bzImage -cpu host -append console=ttyS0,115200 earlyprintk=serial,ttyS0,115200 printk.time=1 panic=-1 keep_bootcon modelos.nv_test=1 modelos.nv_gpu=0
+Hypervisor detected: KVM
+[    0.128461] MODELOS_NVTEST fixture PASS arch=sm_120 code=256 regs=8 param_base=0x380 constant=904
+[    0.130451] MODELOS_NVTEST SKIP no selected GPU index=0 count=0
+[    0.139956] modelos: MODELOS_KTHREAD_EXIT result=37 expected=37
+[    0.145589] modelos: MODELOS_READY workers=4 pid=1 pid1_mm=none uptime_ns=140987735
+[   20.141456] modelos: MODELOS_BUSY cpu=0 elapsed_s=20 iterations=15991832576 value=1147128755476496385 cpl=0 mm=none
+[   20.142378] modelos: MODELOS_BUSY cpu=1 elapsed_s=20 iterations=16259809280 value=11076147797859958786 cpl=0 mm=none
+[   20.143300] modelos: MODELOS_BUSY cpu=2 elapsed_s=20 iterations=16082075648 value=17544106383371599875 cpl=0 mm=none
+[   20.144250] modelos: MODELOS_BUSY cpu=3 elapsed_s=20 iterations=16089022464 value=14305645942716039172 cpl=0 mm=none
+VM_QMP_QUIT
+VM_BOOT_WALL_SECONDS=0.511043

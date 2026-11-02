@@ -1,0 +1,105 @@
+{
+  "scope": "Only ten retired trim-lane output caches; current six profiles, other lanes and published images/configs/System.map are untouched.",
+  "profiles": {
+    "modelos-cut-entry": {
+      "intermediate_files_removed": 1344,
+      "bytes_reclaimed": 52664454,
+      "preserved_sha256": {
+        "vmlinux": "905427548d884b5f39a674700b1ceefb765f516e3fcda071a3361244011da947",
+        "arch/x86/boot/bzImage": "c2d05768b5d92191d17bcf89f62726c40441d1e6a19622c3f5269d1f1755d1d6",
+        ".config": "6f73041ee15ffa28eb4d8de74b97f06e2b76e64289ad548cc5c7c4bc7a51aba8",
+        "System.map": "7d40ba09f2d6b3b6a8c5c683cf215e6885ea1de156da3db9bfeb61c14abdddc0"
+      }
+    },
+    "modelos-cut-entry-nvidia": {
+      "intermediate_files_removed": 1393,
+      "bytes_reclaimed": 57213022,
+      "preserved_sha256": {
+        "vmlinux": "b27386adf03ebf29fb3aa650a3ec2e71fdf2d5ddfefdd50b179dac1421bbfd1c",
+        "arch/x86/boot/bzImage": "5d254e9a84e4ff89eea4a724220e270f20d78bb80eae48197b2b8b509c59bf81",
+        ".config": "35ed9d37ac4a56227cdad02fa03468529556a87cc2c678ad26194001367944b3",
+        "System.map": "70fb3593826afbc9be4f5c3f9d73160384e265a6de31616f1d6be1fe34f8ad04"
+      }
+    },
+    "modelos-trim-core": {
+      "intermediate_files_removed": 1162,
+      "bytes_reclaimed": 47558020,
+      "preserved_sha256": {
+        "vmlinux": "73df4d56740526822622b15f8100e04024e15da3cffb96957bb424ca5a3d4e0f",
+        "arch/x86/boot/bzImage": "ff189e74a276e6a43ccee61ec2c56af8fa8595911a5ab20cdba03a349bea318e",
+        ".config": "1e7718789d16e413a7c2934dbb29439f9313121e15db89bd42e443f7f2baa1e9",
+        "System.map": "9e11972ce4768ed99b8a5acbf4bbb04d8e3c5ac00a0aa77f3eabc87f72b2f614"
+      }
+    },
+    "modelos-trim-core-rust": {
+      "intermediate_files_removed": 1185,
+      "bytes_reclaimed": 171683242,
+      "preserved_sha256": {
+        "vmlinux": "1c54b8b1f8046d8586890397cfb6f21dda5b9636a743afaa2752eeba0fe80b02",
+        "arch/x86/boot/bzImage": "81eb4ee147bff795c65c06ea8660a2f890a4f477a099e2713c824cb819bb4012",
+        ".config": "f6da00b7df3aad34db2621c66085b6f87bbae25cccd0abe4bda42c024c884396",
+        "System.map": "98b82e5360823c71ba3a97d466dbc268c64a73ddd7f8178b2beebe0227f97b60"
+      }
+    },
+    "modelos-trim-core-gpu": {
+      "intermediate_files_removed": 1223,
+      "bytes_reclaimed": 128411988,
+      "preserved_sha256": {
+        "vmlinux": "0ce6527de9dd58620e768341b0adba625932ac7aa26289028b257797af43f673",
+        "arch/x86/boot/bzImage": "38e5b2b07eb71237013698f9e6ffb4bf985f4429033c42c2176dadb67af6221c",
+        ".config": "a658bf8df11f6e26b0db7df821a5ffa7054527b09f2b1eb9735a1dc45c5dee87",
+        "System.map": "b2a71ec6f40af0281dd5b6b24d07ba9f307aed815c0b9c8ff498f6a0b2f40e83"
+      }
+    },
+    "modelos-trim-final": {
+      "intermediate_files_removed": 1165,
+      "bytes_reclaimed": 47808530,
+      "preserved_sha256": {
+        "vmlinux": "052ef9f6910a80bfed85fd9a5e75f9f52dd5cbf4f1a78bc79d25b5b47a978adc",
+        "arch/x86/boot/bzImage": "8bf76a41e9afb8f665311c5e63e9b3c81d6fbc54275ced5e9953c6096f2aac93",
+        ".config": "27cce6b791f53d3e5ef6dc905c05ebbc4c87e1228446e087705ef10a76a3b469",
+        "System.map": "8991a7ffb1689c30c45c2b7ac9e2a6561b6b9b67bce0ac19947204cfb7b1cf86"
+      }
+    },
+    "modelos-trim-final-rust": {
+      "intermediate_files_removed": 1189,
+      "bytes_reclaimed": 171974439,
+      "preserved_sha256": {
+        "vmlinux": "5f5404dc63f1b34080f960bddc21aeb8192785a8e43cd8eeade2b9144cc457f4",
+        "arch/x86/boot/bzImage": "2b23a82bdb52125f0780727278e3e6e79493a5183b8d0063e3fa3a366f99c135",
+        ".config": "9345fc61d4961942116188ed5c2ac2915ab49fe12b67b6aecd350d41803a668b",
+        "System.map": "67c63bf64b0cc807c3c54788725ebffbee9ce2209caa190d9839bba2731c3159"
+      }
+    },
+    "modelos-trim-final-gpu": {
+      "intermediate_files_removed": 1226,
+      "bytes_reclaimed": 128604194,
+      "preserved_sha256": {
+        "vmlinux": "de0d95aa5ed0d3e490544efaf371bf2cc3d0e63d159a7f852fb98f5088af4d1a",
+        "arch/x86/boot/bzImage": "517ed65c72b6a2ba220dbfa1f498de21b6e501ef91688d6255fc922568d79de7",
+        ".config": "4737afdd67aa97030cfcc5c7d98f3eabff012d03d12cbd99c65b495dda8560ac",
+        "System.map": "a0bf2ce5613ddf82fe7c64e0a9d8789848899f7b0cc2af3e6df77041275e9103"
+      }
+    },
+    "modelos-trim-mm": {
+      "intermediate_files_removed": 1317,
+      "bytes_reclaimed": 51515228,
+      "preserved_sha256": {
+        "vmlinux": "a3ad7a3bd519874da59de30ba18e4961113150b145c910ac320cb09de6944789",
+        "arch/x86/boot/bzImage": "dddfea7b9f2f834c56925ad12d92a3011e9fbb7f6d0bf88724219f45348a0f45",
+        ".config": "effb3cb09a09c1574c2196aebc0648cfd3ef4342a1c0772ed2e4dccd834d613c",
+        "System.map": "6b5a8f3bda8ccb465ad29def81d73a4a92cab0631846a75f1a721c130945ac81"
+      }
+    },
+    "modelos-trim-mm-rust": {
+      "intermediate_files_removed": 1211,
+      "bytes_reclaimed": 173949332,
+      "preserved_sha256": {
+        "vmlinux": "dec8fffae0c9ec9118289e10329dbe9c97006db5bdc7d68ff3d27017f84afc6a",
+        "arch/x86/boot/bzImage": "7747eab53b4698f57ae0e3d53b05a4c96f15f54079fd1f097ea29db89baa9370",
+        ".config": "03182e633ab195111524682fea2af8415595036d3f45efb1aaf4d2391a4fa916",
+        "System.map": "cce4e03c76d66bca9668fe30cc7397f3915319a37cfeb2f957a08c8f42dfc6ea"
+      }
+    }
+  }
+}

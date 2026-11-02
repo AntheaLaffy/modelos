@@ -7,7 +7,30 @@ are kept separate: prior work motivates the method; only VM logs establish a
 working configuration. Linux and driver sources live outside this repository.
 
 
-## Current checkpoint: Generic Netlink consumers, ACPI events and diagnostics
+## Current checkpoint: kobject events and thermal user interfaces
+
+Linux pin [`93cac5643adfe623614d82bc511ed888fc7013ff`](https://github.com/yunwei37/linux/commit/93cac5643adfe623614d82bc511ed888fc7013ff); NVIDIA
+remains tested `194190ef8111df5b95eee594b8750afa2646b03f`.
+The export is **26 core / 27 with KHO**, both applied cleanly to v6.18.57.
+[Proof](notifications/series-application.json), [serving recipe](serving-rebase.md).
+
+Three source commits remove generic kobject sysfs dispatch, uevent producers
+and callback roots, thermal sysfs and unused user-threshold lists. Real object,
+probe/notifier and thermal-control lifetimes remain. C/Rust stay **609 KiB**;
+CPU Qwen TCP is **917 → 913 KiB**, sized symbols **14112 → 14007**. Built-in RM
+falls **7225 → 7221 KiB**. Every cut passes six builds, KVM workers, actual
+320-token/concurrency/lifetime serving and exact 2-MiB warm KHO.
+The matched thermal probe passes cooling **0→1→0**, critical dispatch and exact
+trip-window checks before/after. It is excluded from shipped images.
+[Consumers, metrics and limits](notifications.md), [data](notifications/summary.json),
+[public-pin/source proof](notifications/publication.json).
+
+Route notifications and other attribute roots remain explicitly inventoried;
+dedicated GPU NVTEST remains the serve-owner handoff. No GPU was accessed.
+
+<a id="current-checkpoint-generic-netlink-consumers-acpi-events-and-diagnostics"></a>
+
+## Previous checkpoint: Generic Netlink consumers, ACPI events and diagnostics
 
 Linux rebuild pin:
 [`c32c72bb350c2b291bf7e1928dfd46188e01a14e`](https://github.com/yunwei37/linux/commit/c32c72bb350c2b291bf7e1928dfd46188e01a14e).

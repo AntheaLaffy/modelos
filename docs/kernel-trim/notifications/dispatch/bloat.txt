@@ -1,0 +1,57 @@
+PROFILE modelos-trim-cpu
+add/remove: 1/4 grow/shrink: 0/0 up/down: 44/-98 (-54)
+Function                                     old     new   delta
+__initstub__kmod_swnode__185_1121_software_node_init2       -      44     +44
+kobj_sysfs_ops                                16       -     -16
+kobj_attr_store                               19       -     -19
+kobj_attr_show                                19       -     -19
+__initstub__kmod_swnode__185_1119_software_node_init2      44       -     -44
+Total: Before=2617532, After=2617478, chg -0.00%
+
+PROFILE modelos-trim-cpu-rust
+add/remove: 1/4 grow/shrink: 0/0 up/down: 44/-98 (-54)
+Function                                     old     new   delta
+__initstub__kmod_swnode__185_1121_software_node_init2       -      44     +44
+kobj_sysfs_ops                                16       -     -16
+kobj_attr_store                               19       -     -19
+kobj_attr_show                                19       -     -19
+__initstub__kmod_swnode__185_1119_software_node_init2      44       -     -44
+Total: Before=2618561, After=2618507, chg -0.00%
+
+PROFILE modelos-serve-rebase-probe
+add/remove: 0/3 grow/shrink: 0/0 up/down: 0/-54 (-54)
+Function                                     old     new   delta
+kobj_sysfs_ops                                16       -     -16
+kobj_attr_store                               19       -     -19
+kobj_attr_show                                19       -     -19
+Total: Before=3246929, After=3246875, chg -0.00%
+
+PROFILE modelos-trim-nvidia-gpu
+add/remove: 1/4 grow/shrink: 0/0 up/down: 44/-98 (-54)
+Function                                     old     new   delta
+__initstub__kmod_swnode__185_1121_software_node_init2       -      44     +44
+kobj_sysfs_ops                                16       -     -16
+kobj_attr_store                               19       -     -19
+kobj_attr_show                                19       -     -19
+__initstub__kmod_swnode__185_1119_software_node_init2      44       -     -44
+Total: Before=15327809, After=15327755, chg -0.00%
+
+PROFILE modelos-kho-receiver
+add/remove: 1/4 grow/shrink: 0/0 up/down: 44/-98 (-54)
+Function                                     old     new   delta
+__initstub__kmod_swnode__185_1121_software_node_init2       -      44     +44
+kobj_sysfs_ops                                16       -     -16
+kobj_attr_store                               19       -     -19
+kobj_attr_show                                19       -     -19
+__initstub__kmod_swnode__185_1119_software_node_init2      44       -     -44
+Total: Before=2623150, After=2623096, chg -0.00%
+
+PROFILE modelos-kho-nvidia
+add/remove: 1/4 grow/shrink: 0/0 up/down: 44/-98 (-54)
+Function                                     old     new   delta
+__initstub__kmod_swnode__185_1121_software_node_init2       -      44     +44
+kobj_sysfs_ops                                16       -     -16
+kobj_attr_store                               19       -     -19
+kobj_attr_show                                19       -     -19
+__initstub__kmod_swnode__185_1119_software_node_init2      44       -     -44
+Total: Before=15333408, After=15333354, chg -0.00%

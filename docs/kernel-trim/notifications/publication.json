@@ -1,0 +1,118 @@
+{
+  "snapshot_utc": "2026-11-02T07:32:01.431562+00:00",
+  "linux_pin": "93cac5643adfe623614d82bc511ed888fc7013ff",
+  "driver_tested_pin": "194190ef8111df5b95eee594b8750afa2646b03f",
+  "observed_fork_refs": {
+    "linux": {
+      "url": "https://github.com/yunwei37/linux.git",
+      "ref": "refs/heads/modelos/v6.18.57",
+      "observed_head": "93cac5643adfe623614d82bc511ed888fc7013ff"
+    },
+    "nvidia": {
+      "url": "https://github.com/yunwei37/open-gpu-kernel-modules.git",
+      "ref": "refs/heads/modelos/615.78.08",
+      "observed_head": "84953c21eafc8daa24fa341caa9627a98789aaaf"
+    }
+  },
+  "source_commits": {
+    "dispatch": {
+      "tested_base": "d6deb5692e3ea5fe4d792997f3b6e262057b95a8",
+      "publication_parent": "75d460bb9b2f6c45036c75f008f5e94404ae80e5",
+      "public_commit": "63029bf8c6dd6c99d9b77dd64fbb28208cee0ff7",
+      "stable_patch_id": "3d551a6f854696f2e18eb2274000f1a92bfa2dfb",
+      "same_patch": true,
+      "public_tree_from_tested_patch": "9e8cce3496c3a166cc7bfbfa9a3c05b41f3ce501",
+      "tree_equal": true,
+      "inactive_upstream": true
+    },
+    "producers": {
+      "tested_base": "63029bf8c6dd6c99d9b77dd64fbb28208cee0ff7",
+      "publication_parent": "63029bf8c6dd6c99d9b77dd64fbb28208cee0ff7",
+      "public_commit": "478107189bb22b0dced372cc7d8a553bc0ee676b",
+      "stable_patch_id": "62d90d6c29535d59f767fd16c5cc20c68a05830b",
+      "same_patch": true,
+      "public_tree_from_tested_patch": "d8c98ddca5d2194cf37a433701b35b04090e3414",
+      "tree_equal": true,
+      "inactive_upstream": false
+    },
+    "thermal": {
+      "tested_base": "478107189bb22b0dced372cc7d8a553bc0ee676b",
+      "publication_parent": "d00c119b747d310c65dc85223ccc40e0b159d24e",
+      "public_commit": "78fafa40b4a51d59a19da152ad7712aa66ee459a",
+      "stable_patch_id": "408b0cc1a1a20b83c77f63cb98172e6b1f8e1d1a",
+      "same_patch": true,
+      "public_tree_from_tested_patch": "ee610a42b5e7e466c09e741fbca58aff18e710f7",
+      "tree_equal": true,
+      "inactive_upstream": true
+    }
+  },
+  "metadata_only_files_after_last_cut": [
+    "Documentation/modelos-trim-series.rst",
+    "tools/modelos/trim-series"
+  ],
+  "combined_service_source": {
+    "linux_commit": "478107189bb22b0dced372cc7d8a553bc0ee676b",
+    "working_diff_sha256": "3865c69e1af33ee92aba3180099b85331ff0e85dd9b9aa15666e2fda4531d30b",
+    "application_sha256": {
+      "qwen.h": "1fbd5475f1087e136416169b264bd513ddd9d56804f58dc29635832e7c52c858",
+      "qwen_fp.c": "f9f13afd649b752422ebfdca827af8abff19dab8c8a835836771780066ec09b9",
+      "serve_core.c": "94ff299411adf21918de1a6b4d478a2d28ff3bb471ec29ff714ce4cb574dfb17",
+      "Makefile": "cae7f39f44a8aebf0c3591bafe732ea3aa763bca6ebc205c733e9148a553ef4d"
+    },
+    "build_script_sha256": "e721292de70e61a227b7c5a026a56a9cfaea2857787577036ba2e381524309ac"
+  },
+  "service_diff_abbreviation_at_capture": 10,
+  "service_application_matches_public": true,
+  "public_cpu": {
+    "candidate_sha256": "f7da5a0f62c3cf127d020b89bfc6438837e641eca4e0e61fb68dde093a1b27ba",
+    "public_sha256": "bd90537cd7d7bd382276b4f0f477b21af15248384420a12b25238270d38f9cb3",
+    "byte_identical": false,
+    "candidate_build_stamp": "28 SMP Mon Nov  2 06:50:55 UTC 2026",
+    "public_build_stamp": "29 SMP Mon Nov  2 07:29:20 UTC 2026",
+    "candidate_bzImage_bytes": 623616,
+    "public_bzImage_bytes": 623616,
+    "equal_fields": [
+      "vmlinux_bytes",
+      "defined_sized_symbols",
+      "text_symbols",
+      "sections",
+      "config_sha256"
+    ],
+    "cold_busy_cpus_20s": [
+      0,
+      1,
+      2,
+      3
+    ],
+    "entry_audit": {
+      "file": "/workspaces/build/modelos-trim-cpu/vmlinux",
+      "default_user_gdt": {
+        "4": "0x0",
+        "5": "0x0",
+        "6": "0x0"
+      },
+      "remaining_user_entry_symbols": [],
+      "cpu_syscall_return_instructions": [],
+      "kernel_iret_instructions": 6,
+      "definition": "Static final-ELF check, not a runtime transition counter or hardware proof. Kernel IRET remains for IRQ/NMI return."
+    },
+    "console_sha256": "3f55f5afbf70c781378c98f16ce41ce8603a65aa5f883cf27548320ed65d4a69",
+    "interpretation": "Incremental public rebuild, not a clean reproducibility claim; artifact hash identity and compression size equality are measured, not inferred."
+  },
+  "gpu_hardware": {
+    "work_performed": false,
+    "dedicated_nvtest_pass_in_shared_reports": false,
+    "searched_paths": [
+      "docs/gpu-serve",
+      "docs/test-results",
+      "serve",
+      "tests"
+    ],
+    "handoff": "Serve owner appends the dedicated nv_test=1 acceptance command; L1/DPS and software fixture SKIP do not establish this path."
+  },
+  "test_assets_sha256": {
+    "thermal-probe.c": "d0e0426bdcaf930b4f0dd2d2cc6bb7ed2e718ac663be5c4fe3281b571c182500",
+    "test-thermal.py": "96f7a92dee0a7bf1524bfe6291dba2faf9f1ca0af5f12ee4a4943d3b95551803"
+  },
+  "public_thermal_probe_receipt": "thermal-probe-public.json"
+}
