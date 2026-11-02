@@ -171,3 +171,29 @@ Transformers 5 (`pad_token_id` absent), before graph compilation. The declared
 Transformers 4.57.1 dependency is now isolated in this lane's own package
 target for a retry. This environment failure is not called SM120 rejection.
 Native DPS replay and the matched Linux/ModelOS timing are the next gates.
+
+## Step 4: AlpinDale numerical failure resolved in an explicit FP32 mode
+
+The [FP32 activation/KV patch](../../serve/megakernel/qwen-fp32-activations.patch),
+applied after the padded argmax patch, preserves the upstream model-operation
+implementation while eliminating hidden/KV BF16 truncation and the initial
+barrier-reset race. The adapter provides FP32 RoPE tables, hidden and K/V
+buffers and disables TF32 for the independent HF/FP32 comparison. This is a
+new, stated precision mode; it does not qualify the old BF16 mode.
+
+All **320/320 short-reference tokens** match CPU/FP32 and HF/FP32. All three
+128/128 timed outputs also match **128/128**. The median direct B1 rate is
+**470.491 output token/s**, including token-by-token prefill, after warmup.
+B16 remains unsupported. On a forced common input, relative hidden L2 error
+versus HF/FP32 is 2.55e-7, 3.71e-7 and 7.71e-7 after 1, 2 and 28 layers,
+respectively. The five-stream plus warmup/timing run completes without the
+previous stall; this is bounded liveness evidence, not a universal race proof.
+[Tokens/hidden checks](results/qwen-fp32/correctness.json),
+[timings](results/qwen-fp32/metrics.json),
+[guest](results/20261102T013149Z/manifest.json),
+[console](results/20261102T013149Z/console.log).
+
+DPS remains faster at the matching B1 128/128 boundary (511.241 versus
+470.491). Therefore **DPS remains the selected framework** for the native
+port. The patch and its exact precision/memory implications are retained in
+`serve/megakernel/`; no upstream fork is necessary to reproduce it.
