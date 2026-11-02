@@ -339,9 +339,9 @@ failure are in the dated summary under `docs/test-results/`; historical
 October 31 static failures remain immutable.
 
 The [latest consolidated CPU rerun](test-results/2026-11-01-summary.md),
-`2026-11-01-053758Z-3115222` at `c2a01f56`, is **PASS**. Unit and 20-patch
-C/Rust source/build/static/KVM checks pass at trim `0fdc1ad9`; source
-tree `04f4b18a9175a1e9537601cdadbbb0784f47dc1a` matches `docs/kernel-trim/dispatch/series-application.json`.
+`2026-11-01-055205Z-3165994` at `463281f5`, is **PASS**. Unit and 23-patch
+C/Rust source/build/static/KVM checks pass at trim `c32c72bb`; source
+tree `fcc8d67ccfc56129a5450ea0df855c8b82915804` matches `docs/kernel-trim/genl/series-application.json`.
 Serving `a2eec0ec` now passes source equality,
 common static audit, 5x64 greedy equality, 4 concurrent + 1 cancel and 100 extra
 requests, with 115 balanced releases and zero live domain resources. This

@@ -11,7 +11,7 @@ Original artifact bytes and producer paths are unchanged. Full build logs and
 unbounded dumps are owner-reviewed externalization candidates, not new Git inputs.
 
 Start with the [current consolidated CPU result](2026-11-01-summary.md) and
-[owner handoff](2026-11-01-lane-handoff.md). The latest full CPU run `2026-11-01-053758Z-3115222` passes Unit, 20-patch C/Rust build/static/KVM,
+[owner handoff](2026-11-01-lane-handoff.md). The latest full CPU run `2026-11-01-055205Z-3165994` passes Unit, 23-patch C/Rust build/static/KVM,
 and serving source/static/runtime checks at its exact recorded pins. Older
 source/static/storage failures are historical and remain retained.
 The test lane did not run GPU acceptance; GPU-owner reports carry that
@@ -38,9 +38,9 @@ lexicographic filename order, establish the sequence and exact source commits.
 Latest committed CPU rerun: [2026-11-01 consolidated summary](2026-11-01-summary.md).
 Performance/isolation protocol files that say NOT RUN are not claim acceptance.
 
-Latest completed run: [2026-11-01-053758Z-3115222 PASS](2026-11-01-053758Z-3115222/summary.md),
-[exact source and runtime proof](2026-11-01-053758Z-3115222/source-provenance.json).
-Canonical 20-patch reconstruction matches the trim record; both kernel profiles
+Latest completed run: [2026-11-01-055205Z-3165994 PASS](2026-11-01-055205Z-3165994/summary.md),
+[exact source and runtime proof](2026-11-01-055205Z-3165994/source-provenance.json).
+Canonical 23-patch reconstruction matches the trim record; both kernel profiles
 pass. Serving pin `a2eec0ec` passes all four source
 comparisons, common static checks, 320 reference tokens, concurrency/cancel and
 115 balanced releases. The former source mismatch is resolved by 9483b04 for
