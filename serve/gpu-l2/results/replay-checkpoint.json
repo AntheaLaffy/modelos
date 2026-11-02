@@ -1,0 +1,1895 @@
+{
+  "scope": "Fresh guest kernel/RAM, same physical RTX 5090, no physical power cycle. Fixed integer cubin only. RM remains built in.",
+  "summaries": [
+    {
+      "variant": "native0",
+      "driver_commit": "7beb63f49b443ef2c0c80af7d7b5c2bc48aa36b5",
+      "kernel_commit": "6a108415b0178979ecf77b337cbe02581a78d65b",
+      "passed": true,
+      "raw_runner_pass": true,
+      "artifacts": {
+        "vmlinux": {
+          "bytes": 144505520,
+          "sha256": "a2d957e7af89da1b0a946e0351c96f6477d2961e18b79616c4e16e5090527580",
+          "sections": {
+            ".text": 6716896,
+            ".rodata": 127156032,
+            ".data": 748704,
+            ".bss": 2850816
+          }
+        },
+        "bzImage": {
+          "bytes": 95446016,
+          "sha256": "c97b6a8314fbffc2d0e599c6b8d1e732a9cd848c324941919b9998c202ae7392",
+          "sections": {
+            ".text": 95428608,
+            ".rodata": 0,
+            ".data": 1024,
+            ".bss": 0
+          }
+        },
+        "nvidia-core.o": {
+          "bytes": 24547840,
+          "sha256": "d141986e23f9ef5381f5ab0df15414c6c1a2a71a4f0966cc94edd0f1815a36fd",
+          "sections": {
+            ".text": 4092599,
+            ".rodata": 10257777,
+            ".data": 68175,
+            ".bss": 32670
+          }
+        }
+      },
+      "host_after": {
+        "0000:02:00.0": {
+          "vendor": "0x10de",
+          "driver": "vfio-pci"
+        },
+        "0000:02:00.1": {
+          "vendor": "0x10de",
+          "driver": "vfio-pci"
+        },
+        "0000:00:0d.0": {
+          "vendor": "0x8086",
+          "driver": "vfio-pci"
+        },
+        "0000:00:0d.2": {
+          "vendor": "0x8086",
+          "driver": "vfio-pci"
+        }
+      },
+      "counts": {
+        "sends": 203,
+        "replies": 219,
+        "reads": 1237889,
+        "writes": 19516,
+        "overflow": 0
+      },
+      "rpc_counts": [
+        "L2_NATIVE_RPC id=4 sends=3 replies=3",
+        "L2_NATIVE_RPC id=10 sends=21 replies=21",
+        "L2_NATIVE_RPC id=70 sends=1 replies=1",
+        "L2_NATIVE_RPC id=71 sends=1 replies=1",
+        "L2_NATIVE_RPC id=76 sends=112 replies=112",
+        "L2_NATIVE_RPC id=103 sends=64 replies=64",
+        "L2_NATIVE_RPC id=228 sends=1 replies=1",
+        "L2_NATIVE_RPC id=4108 sends=0 replies=2",
+        "L2_NATIVE_RPC id=4124 sends=0 replies=14"
+      ],
+      "launch_phases": [],
+      "cpu_created": null,
+      "cpu_classes": null,
+      "gpu_alloc_ok": null,
+      "gpu_alloc_failed": null,
+      "lookup_classes": null,
+      "register_offsets": 17739,
+      "register_set_sha256": "9f833854a101f6fa0c6cbce051123ca0bdbbce5217e2e1f0239c56b175ef7355",
+      "boot_sha256": "afac94b401a1a8cc8e12b948f41b08c08606824e03216520f4595a68641b77ce",
+      "source_summary_path": "/workspaces/traces/l2/native/native0/summary.json",
+      "source_summary_sha256": "a41829502b4dd09a6ff2111a3fe95e0aef462debc534af845986c4af44f82559"
+    },
+    {
+      "variant": "census-nonames",
+      "driver_commit": "9162e480bb93d7e969be125e25d4d439114fadbd",
+      "kernel_commit": "6a108415b0178979ecf77b337cbe02581a78d65b",
+      "passed": true,
+      "raw_runner_pass": true,
+      "artifacts": {
+        "vmlinux": {
+          "bytes": 144505544,
+          "sha256": "b5d59cf3e7d872e7d2de1f611c697c55ac1fafceb01fa4b0cf9088574fcd8c56",
+          "sections": {
+            ".text": 6715296,
+            ".rodata": 127147008,
+            ".data": 748704,
+            ".bss": 2850816
+          }
+        },
+        "bzImage": {
+          "bytes": 95446016,
+          "sha256": "63d243617b4222bfc40cc3d1320dac32df039c5ed9c65075dec3dedbba5bf74b",
+          "sections": {
+            ".text": 95428608,
+            ".rodata": 0,
+            ".data": 1024,
+            ".bss": 0
+          }
+        },
+        "nvidia-core.o": {
+          "bytes": 24528472,
+          "sha256": "734430b41f042826cf8d9afac7c2f31ff14b0871f8d3bdf9b4eedbc778015cc9",
+          "sections": {
+            ".text": 4090555,
+            ".rodata": 10248665,
+            ".data": 68175,
+            ".bss": 32670
+          }
+        }
+      },
+      "host_after": {
+        "0000:02:00.0": {
+          "vendor": "0x10de",
+          "driver": "vfio-pci"
+        },
+        "0000:02:00.1": {
+          "vendor": "0x10de",
+          "driver": "vfio-pci"
+        },
+        "0000:00:0d.0": {
+          "vendor": "0x8086",
+          "driver": "vfio-pci"
+        },
+        "0000:00:0d.2": {
+          "vendor": "0x8086",
+          "driver": "vfio-pci"
+        }
+      },
+      "counts": {
+        "sends": 203,
+        "replies": 219,
+        "reads": 1249752,
+        "writes": 19476,
+        "overflow": 0
+      },
+      "rpc_counts": [
+        "L2_NATIVE_RPC id=4 sends=3 replies=3",
+        "L2_NATIVE_RPC id=10 sends=21 replies=21",
+        "L2_NATIVE_RPC id=70 sends=1 replies=1",
+        "L2_NATIVE_RPC id=71 sends=1 replies=1",
+        "L2_NATIVE_RPC id=76 sends=112 replies=112",
+        "L2_NATIVE_RPC id=103 sends=64 replies=64",
+        "L2_NATIVE_RPC id=228 sends=1 replies=1",
+        "L2_NATIVE_RPC id=4108 sends=0 replies=2",
+        "L2_NATIVE_RPC id=4124 sends=0 replies=14"
+      ],
+      "launch_phases": [],
+      "cpu_created": 106,
+      "cpu_classes": 26,
+      "gpu_alloc_ok": 64,
+      "gpu_alloc_failed": 0,
+      "lookup_classes": 0,
+      "register_offsets": 17739,
+      "register_set_sha256": "9f833854a101f6fa0c6cbce051123ca0bdbbce5217e2e1f0239c56b175ef7355",
+      "boot_sha256": "f10ce1b3f0b67305d45070dde8db6b7c330ef448db32c10904b8ef2f5c75226a",
+      "source_summary_path": "/workspaces/traces/l2/native/census-nonames/summary.json",
+      "source_summary_sha256": "2be27e29e8aaf967df98de8e455dd55efc065c997f509dc8f771238666c7affc"
+    },
+    {
+      "variant": "no-usermode-class",
+      "driver_commit": "eed1f5600e001f6bd18349037d0ac63f277cc96d",
+      "kernel_commit": "ef14f305a8edabbd1757eb576d9bda681db891e7",
+      "passed": true,
+      "raw_runner_pass": true,
+      "artifacts": {
+        "vmlinux": {
+          "bytes": 144274768,
+          "sha256": "0509204d7930203bba9a47d93f88864ba6abaf594ce9880c44cf78e793827267",
+          "sections": {
+            ".text": 6453504,
+            ".rodata": 127016000,
+            ".data": 735968,
+            ".bss": 2863104
+          }
+        },
+        "bzImage": {
+          "bytes": 95298560,
+          "sha256": "658a1906fd1c57f19cbd3b1596933aa920ad03de82ebd21a1796de6997714060",
+          "sections": {
+            ".text": 95281152,
+            ".rodata": 0,
+            ".data": 1024,
+            ".bss": 0
+          }
+        },
+        "nvidia-core.o": {
+          "bytes": 22786280,
+          "sha256": "2fa34c1b4deb2ff142022f5c687f733fa5552c6a84501769b5e723908d702b8a",
+          "sections": {
+            ".text": 3845036,
+            ".rodata": 10112712,
+            ".data": 55467,
+            ".bss": 32646
+          }
+        }
+      },
+      "host_after": {
+        "0000:02:00.0": {
+          "vendor": "0x10de",
+          "driver": "vfio-pci"
+        },
+        "0000:02:00.1": {
+          "vendor": "0x10de",
+          "driver": "vfio-pci"
+        },
+        "0000:00:0d.0": {
+          "vendor": "0x8086",
+          "driver": "vfio-pci"
+        },
+        "0000:00:0d.2": {
+          "vendor": "0x8086",
+          "driver": "vfio-pci"
+        }
+      },
+      "counts": {
+        "sends": 201,
+        "replies": 217,
+        "reads": 1242524,
+        "writes": 19442,
+        "overflow": 0
+      },
+      "rpc_counts": [
+        "L2_NATIVE_RPC id=4 sends=3 replies=3",
+        "L2_NATIVE_RPC id=10 sends=19 replies=19",
+        "L2_NATIVE_RPC id=70 sends=1 replies=1",
+        "L2_NATIVE_RPC id=71 sends=1 replies=1",
+        "L2_NATIVE_RPC id=76 sends=112 replies=112",
+        "L2_NATIVE_RPC id=103 sends=64 replies=64",
+        "L2_NATIVE_RPC id=228 sends=1 replies=1",
+        "L2_NATIVE_RPC id=4108 sends=0 replies=2",
+        "L2_NATIVE_RPC id=4124 sends=0 replies=14"
+      ],
+      "launch_phases": [],
+      "cpu_created": 102,
+      "cpu_classes": 22,
+      "gpu_alloc_ok": 64,
+      "gpu_alloc_failed": 0,
+      "lookup_classes": 25,
+      "register_offsets": 17739,
+      "register_set_sha256": "9f833854a101f6fa0c6cbce051123ca0bdbbce5217e2e1f0239c56b175ef7355",
+      "boot_sha256": "d012bbb17b7aa5c68e9d8a06eb288cf4f5737b6681b7aff8b0f2f3af75340d11",
+      "source_summary_path": "/workspaces/traces/l2/native/no-usermode-class/summary.json",
+      "source_summary_sha256": "6ca3988823d6bec5b27bb87988166d3fce31b01dd3cb08eb2c2c275e2b0dbe88"
+    },
+    {
+      "variant": "no-virtual-proxy",
+      "driver_commit": "d936ba3ade3ff3097a26e94dabd56bdf695546c3",
+      "kernel_commit": "2820acebabb89115c2552470a13231e9cfa5dba9",
+      "passed": true,
+      "raw_runner_pass": true,
+      "artifacts": {
+        "vmlinux": {
+          "bytes": 144275000,
+          "sha256": "8112d93f0dc1062552082acc177b892d0d2ef2c53058d8b2191fe86b9cf24c57",
+          "sections": {
+            ".text": 6454944,
+            ".rodata": 127016384,
+            ".data": 735968,
+            ".bss": 2863104
+          }
+        },
+        "bzImage": {
+          "bytes": 95298560,
+          "sha256": "a465b1f77832fe6d5cb03a2be56cdab90ce50bef53ae8153c726dde7cef71bce",
+          "sections": {
+            ".text": 95281152,
+            ".rodata": 0,
+            ".data": 1024,
+            ".bss": 0
+          }
+        },
+        "nvidia-core.o": {
+          "bytes": 22788280,
+          "sha256": "d52283e597123b350fa7c1efe75324e8822ab30c054a34314a8e75280c5dbc23",
+          "sections": {
+            ".text": 3845750,
+            ".rodata": 10112855,
+            ".data": 55467,
+            ".bss": 32646
+          }
+        }
+      },
+      "host_after": {
+        "0000:02:00.0": {
+          "vendor": "0x10de",
+          "driver": "vfio-pci"
+        },
+        "0000:02:00.1": {
+          "vendor": "0x10de",
+          "driver": "vfio-pci"
+        },
+        "0000:00:0d.0": {
+          "vendor": "0x8086",
+          "driver": "vfio-pci"
+        },
+        "0000:00:0d.2": {
+          "vendor": "0x8086",
+          "driver": "vfio-pci"
+        }
+      },
+      "counts": {
+        "sends": 199,
+        "replies": 215,
+        "reads": 1234920,
+        "writes": 19481,
+        "overflow": 0
+      },
+      "rpc_counts": [
+        "L2_NATIVE_RPC id=4 sends=3 replies=3",
+        "L2_NATIVE_RPC id=10 sends=18 replies=18",
+        "L2_NATIVE_RPC id=70 sends=1 replies=1",
+        "L2_NATIVE_RPC id=71 sends=1 replies=1",
+        "L2_NATIVE_RPC id=76 sends=112 replies=112",
+        "L2_NATIVE_RPC id=103 sends=63 replies=63",
+        "L2_NATIVE_RPC id=228 sends=1 replies=1",
+        "L2_NATIVE_RPC id=4108 sends=0 replies=2",
+        "L2_NATIVE_RPC id=4124 sends=0 replies=14"
+      ],
+      "launch_phases": [
+        {
+          "sends": 0,
+          "replies": 0,
+          "rm_reads": 0,
+          "rm_writes": 0
+        }
+      ],
+      "cpu_created": 101,
+      "cpu_classes": 22,
+      "gpu_alloc_ok": 63,
+      "gpu_alloc_failed": 0,
+      "lookup_classes": 25,
+      "register_offsets": 17739,
+      "register_set_sha256": "9f833854a101f6fa0c6cbce051123ca0bdbbce5217e2e1f0239c56b175ef7355",
+      "boot_sha256": "01c1725a70e65ce0653f47b7a9c4386d7812dfe526f3f83261f9387032cdc6d5",
+      "source_summary_path": "/workspaces/traces/l2/native/no-virtual-proxy/summary.json",
+      "source_summary_sha256": "cd084920ecd138b39cecefa96b08b141d0b4fc3fb97c5bd98aeb70184bdabd1f"
+    },
+    {
+      "variant": "sm-observe",
+      "driver_commit": "739d01385252d601cfc383a12aa6b20f5fa3a61a",
+      "kernel_commit": "87c6adf32eb18c5f9179b80552935285d85953b8",
+      "passed": true,
+      "raw_runner_pass": true,
+      "artifacts": {
+        "vmlinux": {
+          "bytes": 144277792,
+          "sha256": "6ab97ee86e47d7a9861d41588851f3dfdb8ae99918780ddeac57c946701818e5",
+          "sections": {
+            ".text": 6456512,
+            ".rodata": 127021248,
+            ".data": 736096,
+            ".bss": 2863104
+          }
+        },
+        "bzImage": {
+          "bytes": 95302656,
+          "sha256": "fdb9616651fa2caa1cddba6ffbc3803b7ca8dd4d41886bb6d189dddd6bafba00",
+          "sections": {
+            ".text": 95285248,
+            ".rodata": 0,
+            ".data": 1024,
+            ".bss": 0
+          }
+        },
+        "nvidia-core.o": {
+          "bytes": 22807864,
+          "sha256": "11ad617d99aea9f1bf61c1510a2399d2cf1fbd5ca26d4da4d921b609ee4f7bd0",
+          "sections": {
+            ".text": 3846687,
+            ".rodata": 10117786,
+            ".data": 55531,
+            ".bss": 32646
+          }
+        }
+      },
+      "host_after": {
+        "0000:02:00.0": {
+          "vendor": "0x10de",
+          "driver": "vfio-pci"
+        },
+        "0000:02:00.1": {
+          "vendor": "0x10de",
+          "driver": "vfio-pci"
+        },
+        "0000:00:0d.0": {
+          "vendor": "0x8086",
+          "driver": "vfio-pci"
+        },
+        "0000:00:0d.2": {
+          "vendor": "0x8086",
+          "driver": "vfio-pci"
+        }
+      },
+      "counts": {
+        "sends": 201,
+        "replies": 217,
+        "reads": 1237899,
+        "writes": 19482,
+        "overflow": 0
+      },
+      "rpc_counts": [
+        "L2_NATIVE_RPC id=4 sends=3 replies=3",
+        "L2_NATIVE_RPC id=10 sends=19 replies=19",
+        "L2_NATIVE_RPC id=70 sends=1 replies=1",
+        "L2_NATIVE_RPC id=71 sends=1 replies=1",
+        "L2_NATIVE_RPC id=76 sends=112 replies=112",
+        "L2_NATIVE_RPC id=103 sends=64 replies=64",
+        "L2_NATIVE_RPC id=228 sends=1 replies=1",
+        "L2_NATIVE_RPC id=4108 sends=0 replies=2",
+        "L2_NATIVE_RPC id=4124 sends=0 replies=14"
+      ],
+      "launch_phases": [
+        {
+          "sends": 0,
+          "replies": 0,
+          "rm_reads": 0,
+          "rm_writes": 0
+        }
+      ],
+      "cpu_created": 102,
+      "cpu_classes": 22,
+      "gpu_alloc_ok": 64,
+      "gpu_alloc_failed": 0,
+      "lookup_classes": 25,
+      "register_offsets": 17739,
+      "register_set_sha256": "9f833854a101f6fa0c6cbce051123ca0bdbbce5217e2e1f0239c56b175ef7355",
+      "boot_sha256": "66557efaa8630cf1bef9f232f8dc7a08f18788cc8a533fb93243e9903b983069",
+      "source_summary_path": "/workspaces/traces/l2/native/sm-observe/summary.json",
+      "source_summary_sha256": "f11a15117ed2559ef84be34318853aba3862367572b9318820cfd921ecf73a5b"
+    },
+    {
+      "variant": "sm-replay",
+      "driver_commit": "bf13e94d0e295dfdc81993420b5312d71dc2f772",
+      "kernel_commit": "87c6adf32eb18c5f9179b80552935285d85953b8",
+      "passed": true,
+      "raw_runner_pass": true,
+      "artifacts": {
+        "vmlinux": {
+          "bytes": 144277856,
+          "sha256": "517a5743679bfd968cab70a4864ca4fabea38fdc1166eda0da01583de9318017",
+          "sections": {
+            ".text": 6456576,
+            ".rodata": 127021184,
+            ".data": 736096,
+            ".bss": 2863104
+          }
+        },
+        "bzImage": {
+          "bytes": 95298560,
+          "sha256": "8baf71c482f014791a311d519c77285f756694f41b6dd981f438627714487745",
+          "sections": {
+            ".text": 95281152,
+            ".rodata": 0,
+            ".data": 1024,
+            ".bss": 0
+          }
+        },
+        "nvidia-core.o": {
+          "bytes": 22808088,
+          "sha256": "cedca47d80a40db722807f6a195bf0d769925392912d63c250618433716fabce",
+          "sections": {
+            ".text": 3846733,
+            ".rodata": 10117733,
+            ".data": 55531,
+            ".bss": 32646
+          }
+        }
+      },
+      "host_after": {
+        "0000:02:00.0": {
+          "vendor": "0x10de",
+          "driver": "vfio-pci"
+        },
+        "0000:02:00.1": {
+          "vendor": "0x10de",
+          "driver": "vfio-pci"
+        },
+        "0000:00:0d.0": {
+          "vendor": "0x8086",
+          "driver": "vfio-pci"
+        },
+        "0000:00:0d.2": {
+          "vendor": "0x8086",
+          "driver": "vfio-pci"
+        }
+      },
+      "counts": {
+        "sends": 199,
+        "replies": 215,
+        "reads": 1142117,
+        "writes": 19438,
+        "overflow": 0
+      },
+      "rpc_counts": [
+        "L2_NATIVE_RPC id=4 sends=3 replies=3",
+        "L2_NATIVE_RPC id=10 sends=19 replies=19",
+        "L2_NATIVE_RPC id=70 sends=1 replies=1",
+        "L2_NATIVE_RPC id=76 sends=111 replies=111",
+        "L2_NATIVE_RPC id=103 sends=64 replies=64",
+        "L2_NATIVE_RPC id=228 sends=1 replies=1",
+        "L2_NATIVE_RPC id=4108 sends=0 replies=2",
+        "L2_NATIVE_RPC id=4124 sends=0 replies=14"
+      ],
+      "launch_phases": [
+        {
+          "sends": 0,
+          "replies": 0,
+          "rm_reads": 0,
+          "rm_writes": 0
+        }
+      ],
+      "cpu_created": 102,
+      "cpu_classes": 22,
+      "gpu_alloc_ok": 64,
+      "gpu_alloc_failed": 0,
+      "lookup_classes": 25,
+      "register_offsets": 17739,
+      "register_set_sha256": "9f833854a101f6fa0c6cbce051123ca0bdbbce5217e2e1f0239c56b175ef7355",
+      "boot_sha256": "bcbf823e350a938847a43836ebcc0488ea4db36d8f8dbcade13c36fa740568f7",
+      "source_summary_path": "/workspaces/traces/l2/native/sm-replay/summary.json",
+      "source_summary_sha256": "af9160a44e2789f843d7bd770468a4c34e64b77dab2fa4b1f37b4d9752d54745"
+    },
+    {
+      "variant": "cold-replay-combined",
+      "driver_commit": "473e7908921869eb059eb7963d09bc5926ec966c",
+      "kernel_commit": "2820acebabb89115c2552470a13231e9cfa5dba9",
+      "passed": true,
+      "raw_runner_pass": true,
+      "artifacts": {
+        "vmlinux": {
+          "bytes": 144275232,
+          "sha256": "3ed02eab7082c2287b42c1dd7a67acf96d27a26e258c2408a51daaf97adb4e58",
+          "sections": {
+            ".text": 6454944,
+            ".rodata": 127020032,
+            ".data": 736032,
+            ".bss": 2863104
+          }
+        },
+        "bzImage": {
+          "bytes": 95298560,
+          "sha256": "cc506a8a83bf8cf77ded2fde536996224a5a2a52c1fc85cf7d6f6f01ae8312c4",
+          "sections": {
+            ".text": 95281152,
+            ".rodata": 0,
+            ".data": 1024,
+            ".bss": 0
+          }
+        },
+        "nvidia-core.o": {
+          "bytes": 22790032,
+          "sha256": "3f19690ff2bd29b0bbdbf2feca54103a67641986ab1415063c9aafd8dad1a7e5",
+          "sections": {
+            ".text": 3845143,
+            ".rodata": 10116443,
+            ".data": 55467,
+            ".bss": 32646
+          }
+        }
+      },
+      "host_after": {
+        "0000:02:00.0": {
+          "vendor": "0x10de",
+          "driver": "vfio-pci"
+        },
+        "0000:02:00.1": {
+          "vendor": "0x10de",
+          "driver": "vfio-pci"
+        },
+        "0000:00:0d.0": {
+          "vendor": "0x8086",
+          "driver": "vfio-pci"
+        },
+        "0000:00:0d.2": {
+          "vendor": "0x8086",
+          "driver": "vfio-pci"
+        }
+      },
+      "counts": {
+        "sends": 197,
+        "replies": 213,
+        "reads": 1246708,
+        "writes": 19437,
+        "overflow": 0
+      },
+      "rpc_counts": [
+        "L2_NATIVE_RPC id=4 sends=3 replies=3",
+        "L2_NATIVE_RPC id=10 sends=18 replies=18",
+        "L2_NATIVE_RPC id=70 sends=1 replies=1",
+        "L2_NATIVE_RPC id=76 sends=111 replies=111",
+        "L2_NATIVE_RPC id=103 sends=63 replies=63",
+        "L2_NATIVE_RPC id=228 sends=1 replies=1",
+        "L2_NATIVE_RPC id=4108 sends=0 replies=2",
+        "L2_NATIVE_RPC id=4124 sends=0 replies=14"
+      ],
+      "launch_phases": [
+        {
+          "sends": 0,
+          "replies": 0,
+          "rm_reads": 0,
+          "rm_writes": 0
+        }
+      ],
+      "cpu_created": 101,
+      "cpu_classes": 22,
+      "gpu_alloc_ok": 63,
+      "gpu_alloc_failed": 0,
+      "lookup_classes": 25,
+      "register_offsets": 17739,
+      "register_set_sha256": "9f833854a101f6fa0c6cbce051123ca0bdbbce5217e2e1f0239c56b175ef7355",
+      "boot_sha256": "84555af02cda88a37067bbe0a1fec4ba769a6ae65cf4653d6a75ba03863000a1",
+      "source_summary_path": "/workspaces/traces/l2/native/cold-replay-combined/summary.json",
+      "source_summary_sha256": "1eba2bc607e39f8ee11afd6a284bb2d4dd8a901f5ea14bb0abb5378b584e77e7"
+    },
+    {
+      "variant": "single-frame",
+      "driver_commit": "98088f7e8dc70e0831546d60747c73e0c1a2916b",
+      "kernel_commit": "2820acebabb89115c2552470a13231e9cfa5dba9",
+      "passed": true,
+      "raw_runner_pass": true,
+      "artifacts": {
+        "vmlinux": {
+          "bytes": 144275232,
+          "sha256": "c9ef1cb440aed3e3cf7c2cc2205a49ec34c762d86886d5ea06cb3f8bc165159e",
+          "sections": {
+            ".text": 6453728,
+            ".rodata": 127019456,
+            ".data": 736032,
+            ".bss": 2863104
+          }
+        },
+        "bzImage": {
+          "bytes": 95302656,
+          "sha256": "b5d3131972f64aa57df5ac6de3e8252bbf8adb9bed91782b1db890ea300cdc8f",
+          "sections": {
+            ".text": 95285248,
+            ".rodata": 0,
+            ".data": 1024,
+            ".bss": 0
+          }
+        },
+        "nvidia-core.o": {
+          "bytes": 22787000,
+          "sha256": "0c9cc9dfaa74066c886f036a570c401a99bd54d0ce1309bda56e6afd4a818011",
+          "sections": {
+            ".text": 3843956,
+            ".rodata": 10115865,
+            ".data": 55467,
+            ".bss": 32646
+          }
+        }
+      },
+      "host_after": {
+        "0000:02:00.0": {
+          "vendor": "0x10de",
+          "driver": "vfio-pci"
+        },
+        "0000:02:00.1": {
+          "vendor": "0x10de",
+          "driver": "vfio-pci"
+        },
+        "0000:00:0d.0": {
+          "vendor": "0x8086",
+          "driver": "vfio-pci"
+        },
+        "0000:00:0d.2": {
+          "vendor": "0x8086",
+          "driver": "vfio-pci"
+        }
+      },
+      "counts": {
+        "sends": 197,
+        "replies": 213,
+        "reads": 1244310,
+        "writes": 19437,
+        "overflow": 0
+      },
+      "rpc_counts": [
+        "L2_NATIVE_RPC id=4 sends=3 replies=3",
+        "L2_NATIVE_RPC id=10 sends=18 replies=18",
+        "L2_NATIVE_RPC id=70 sends=1 replies=1",
+        "L2_NATIVE_RPC id=76 sends=111 replies=111",
+        "L2_NATIVE_RPC id=103 sends=63 replies=63",
+        "L2_NATIVE_RPC id=228 sends=1 replies=1",
+        "L2_NATIVE_RPC id=4108 sends=0 replies=2",
+        "L2_NATIVE_RPC id=4124 sends=0 replies=14"
+      ],
+      "launch_phases": [
+        {
+          "sends": 0,
+          "replies": 0,
+          "rm_reads": 0,
+          "rm_writes": 0
+        }
+      ],
+      "cpu_created": 101,
+      "cpu_classes": 22,
+      "gpu_alloc_ok": 63,
+      "gpu_alloc_failed": 0,
+      "lookup_classes": 25,
+      "register_offsets": 17739,
+      "register_set_sha256": "9f833854a101f6fa0c6cbce051123ca0bdbbce5217e2e1f0239c56b175ef7355",
+      "boot_sha256": "8c6e2c07c7d4122b471ef1d9f36d76eca7b7f884b63dd5cd4cba67f3254cd454",
+      "source_summary_path": "/workspaces/traces/l2/native/single-frame/summary.json",
+      "source_summary_sha256": "78433a1cd278912716177a4d0202ee25568ba436110ef27a910a5094cdd7668f"
+    },
+    {
+      "variant": "cold-single-frame",
+      "driver_commit": "98088f7e8dc70e0831546d60747c73e0c1a2916b",
+      "kernel_commit": "2820acebabb89115c2552470a13231e9cfa5dba9",
+      "passed": true,
+      "raw_runner_pass": true,
+      "artifacts": {
+        "vmlinux": {
+          "bytes": 144275232,
+          "sha256": "62eecdcbd8a51db214729b586e1cce6dd8846f2f6fece291ee89605c0f42011a",
+          "sections": {
+            ".text": 6453728,
+            ".rodata": 127019456,
+            ".data": 736032,
+            ".bss": 2863104
+          }
+        },
+        "bzImage": {
+          "bytes": 95302656,
+          "sha256": "f52dd5e7c6da848825e79fa9e2f54f5ffb89617305cd73cd42ce95a6daccc48c",
+          "sections": {
+            ".text": 95285248,
+            ".rodata": 0,
+            ".data": 1024,
+            ".bss": 0
+          }
+        },
+        "nvidia-core.o": {
+          "bytes": 22787000,
+          "sha256": "0c9cc9dfaa74066c886f036a570c401a99bd54d0ce1309bda56e6afd4a818011",
+          "sections": {
+            ".text": 3843956,
+            ".rodata": 10115865,
+            ".data": 55467,
+            ".bss": 32646
+          }
+        }
+      },
+      "host_after": {
+        "0000:02:00.0": {
+          "vendor": "0x10de",
+          "driver": "vfio-pci"
+        },
+        "0000:02:00.1": {
+          "vendor": "0x10de",
+          "driver": "vfio-pci"
+        },
+        "0000:00:0d.0": {
+          "vendor": "0x8086",
+          "driver": "vfio-pci"
+        },
+        "0000:00:0d.2": {
+          "vendor": "0x8086",
+          "driver": "vfio-pci"
+        }
+      },
+      "counts": {
+        "sends": 197,
+        "replies": 213,
+        "reads": 1244099,
+        "writes": 19475,
+        "overflow": 0
+      },
+      "rpc_counts": [
+        "L2_NATIVE_RPC id=4 sends=3 replies=3",
+        "L2_NATIVE_RPC id=10 sends=18 replies=18",
+        "L2_NATIVE_RPC id=70 sends=1 replies=1",
+        "L2_NATIVE_RPC id=76 sends=111 replies=111",
+        "L2_NATIVE_RPC id=103 sends=63 replies=63",
+        "L2_NATIVE_RPC id=228 sends=1 replies=1",
+        "L2_NATIVE_RPC id=4108 sends=0 replies=2",
+        "L2_NATIVE_RPC id=4124 sends=0 replies=14"
+      ],
+      "launch_phases": [
+        {
+          "sends": 0,
+          "replies": 0,
+          "rm_reads": 0,
+          "rm_writes": 0
+        }
+      ],
+      "cpu_created": 101,
+      "cpu_classes": 22,
+      "gpu_alloc_ok": 63,
+      "gpu_alloc_failed": 0,
+      "lookup_classes": 25,
+      "register_offsets": 17739,
+      "register_set_sha256": "9f833854a101f6fa0c6cbce051123ca0bdbbce5217e2e1f0239c56b175ef7355",
+      "boot_sha256": "b128b9d4131826444b371e39d9747ba4e042e2c6a6b38ec0a6d462d815947eaa",
+      "witnesses": [
+        "L2_FLUSH_PAGE cpu=ffff8b0f8220a000 dma=0x000000010220a000 phys=0x000000010220a000 phys_valid=1 iommu=0 bytes=4096 all_zero=1 device_owned=1",
+        "NVRM: GPU0 kmemsysInitFlushSysmemBuffer_GA100: L2_FLUSH_OWNER rm_memdesc=0 dma=0x10220a000",
+        "NVRM: GPU0 l2_replay_sm_order: L2_SM_ORDER_REPLAY bytes=81952 uuid_match=1 physical_gpu=1 recorded_sm=170 recorded_tpc=85",
+        "NVRM: GPU0 l2_gsp_promote_context: L2_DIRECT_PROMOTE status=0x0 entries=9",
+        "NVRM: GPU0 l2_prepare_context_locked: L2_CONTEXT_PREP class=0xce97 entries=9 cpu_gr_object=0",
+        "NVRM: GPU0 l2_prepare_context_locked: L2_CONTEXT_STATUS status=0x0",
+        "NVRM: GPU0 l2_replay_golden_object: L2_GOLDEN_OBJECT class=0xce97 status=0x0",
+        "NVRM: GPU0 l2_gsp_promote_context: L2_DIRECT_PROMOTE status=0x0 entries=8",
+        "NVRM: GPU0 l2_prepare_context_locked: L2_CONTEXT_PREP class=0x902d entries=8 cpu_gr_object=0",
+        "NVRM: GPU0 l2_prepare_context_locked: L2_CONTEXT_STATUS status=0x0",
+        "NVRM: GPU0 l2_replay_golden_object: L2_GOLDEN_OBJECT class=0x902d status=0x0",
+        "L1_RM_PROBE_PASS gpu=0x00000001 classes=122 no_userspace=1",
+        "L2_DIRECT_VASPACE virtual_range_proxy=0 mappings=3 fresh_va=1",
+        "NVRM: l2_direct_memory_map: L2_DIRECT_DMA unmap=0 memory=0xcaf00007 va=0x120000000 heap_before=140736951480320 heap_after=140736949383168 reserved=2097152 status=0x0",
+        "NVRM: l2_direct_memory_map: L2_DIRECT_DMA unmap=0 memory=0xcaf00008 va=0x120200000 heap_before=140736949383168 heap_after=140736949317632 reserved=65536 status=0x0",
+        "NVRM: l2_direct_memory_map: L2_DIRECT_DMA unmap=0 memory=0xcaf00009 va=0x120210000 heap_before=140736949317632 heap_after=140736949313536 reserved=4096 status=0x0",
+        "L2_DIRECT_BAR0 pci=0000:00:01.0 bar=0x0000000080000000 offset=0xbb0000 bytes=65536 mapped=1",
+        "NVRM: l2_gsp_promote_context: L2_DIRECT_PROMOTE status=0x0 entries=4",
+        "NVRM: l2_prepare_context_locked: L2_CONTEXT_PREP class=0xcec0 entries=4 cpu_gr_object=0",
+        "NVRM: l2_prepare_context_locked: L2_CONTEXT_STATUS status=0x0",
+        "NVRM: l2_gsp_compute_alloc: L2_DIRECT_COMPUTE status=0x0 client=0xc1d0000c parent=0xcaf0000a object=0xe2000001",
+        "L1_REPLAY_REQUEST done=1 first=7 last=100 correct=1 gpget=0",
+        "L1_REPLAY_PERSISTENT_PASS words=32 first=7 last=100 cpl=0 no_userspace=1",
+        "L2_LAUNCH_DELTA sends=0 replies=0 rm_reads=0 rm_writes=0",
+        "NVRM: l2_direct_memory_map: L2_DIRECT_DMA unmap=1 memory=0xcaf00009 va=0x120210000 heap_before=140736949313536 heap_after=140736949317632 reserved=0 status=0x0",
+        "NVRM: l2_direct_memory_map: L2_DIRECT_DMA unmap=1 memory=0xcaf00008 va=0x120200000 heap_before=140736949317632 heap_after=140736949383168 reserved=0 status=0x0",
+        "NVRM: l2_direct_memory_map: L2_DIRECT_DMA unmap=1 memory=0xcaf00007 va=0x120000000 heap_before=140736949383168 heap_after=140736951480320 reserved=0 status=0x0",
+        "L2_DIRECT_BAR0_UNMAP status=0x0",
+        "NVRM: l2_watchdog_roundtrip: L2_WATCHDOG_STATE flags=0x3 robust=1 power=1",
+        "NVRM: l2_watchdog_roundtrip: L2_WATCHDOG_DIRECT_PASS sentinel=0xffff completion=0x0",
+        "NVRM: l2_watchdog_roundtrip: L2_WATCHDOG_QUEUE token=0x40000001 get=0 put=3",
+        "NVRM: l2_watchdog_roundtrip: L2_WATCHDOG_DIRECT_STATUS status=0x0",
+        "L1_RM_FREE status=0x00000000",
+        "modelos: MODELOS_PRIVILEGE cpl=0 cs=0x10 active_mm_init=1",
+        "modelos: MODELOS_READY workers=2 pid=1 pid1_mm=none uptime_ns=10409262316"
+      ],
+      "source_summary_path": "/workspaces/traces/l2/native/cold-single-frame/summary.json",
+      "source_summary_sha256": "adb098ce7642930b1ecadb7f62c6672c5774ef02a9f95438ff1b0c6d671a6875"
+    }
+  ],
+  "inventory": {
+    "baseline": {
+      "variant": "native0",
+      "core_defined_function_names": 17745,
+      "linked_core_function_names": 16049,
+      "linked_named_rm_text_bytes": 3319550,
+      "caveat": "Core-defined symbol names matched in final vmlinux; overlapping ranges counted once. Excludes unnamed or transformed code, data and firmware."
+    },
+    "candidate": {
+      "variant": "cold-single-frame",
+      "core_defined_function_names": 15219,
+      "linked_core_function_names": 13519,
+      "linked_named_rm_text_bytes": 3068931,
+      "caveat": "Core-defined symbol names matched in final vmlinux; overlapping ranges counted once. Excludes unnamed or transformed code, data and firmware."
+    },
+    "retained_named_text_fraction": 0.9245021162506967,
+    "removed_function_names": 2542,
+    "added_function_names": 12,
+    "full_inventory_path": "/workspaces/traces/l2/native/cold-single-frame/rm-inventory.json",
+    "full_inventory_sha256": "009da105813d6a7d4c450f214cd8c15aaf1f228f83d51be2dac66daaebaa24be"
+  },
+  "resources": [
+    {
+      "id": "0x0",
+      "cpu_created": 13,
+      "alloc_rpc": 12,
+      "gpu_ok": 12,
+      "gpu_failed": 0,
+      "info_lookups": 78,
+      "info_misses": 0,
+      "external": "NV01_ROOT",
+      "internal": "RmClientResource"
+    },
+    {
+      "id": "0x80",
+      "cpu_created": 12,
+      "alloc_rpc": 12,
+      "gpu_ok": 12,
+      "gpu_failed": 0,
+      "info_lookups": 99,
+      "info_misses": 0,
+      "external": "NV01_DEVICE_0",
+      "internal": "Device"
+    },
+    {
+      "id": "0x2080",
+      "cpu_created": 12,
+      "alloc_rpc": 12,
+      "gpu_ok": 12,
+      "gpu_failed": 0,
+      "info_lookups": 211,
+      "info_misses": 0,
+      "external": "NV20_SUBDEVICE_0",
+      "internal": "Subdevice"
+    },
+    {
+      "id": "0x8f",
+      "cpu_created": 1,
+      "alloc_rpc": 0,
+      "gpu_ok": 0,
+      "gpu_failed": 0,
+      "info_lookups": 7,
+      "info_misses": 0,
+      "external": "KERNEL_WATCHDOG",
+      "internal": "KernelWatchdog"
+    },
+    {
+      "id": "0x73",
+      "cpu_created": 2,
+      "alloc_rpc": 2,
+      "gpu_ok": 2,
+      "gpu_failed": 0,
+      "info_lookups": 46,
+      "info_misses": 0,
+      "external": "NV04_DISPLAY_COMMON",
+      "internal": "DispCommon"
+    },
+    {
+      "id": "0x503c",
+      "cpu_created": 1,
+      "alloc_rpc": 0,
+      "gpu_ok": 0,
+      "gpu_failed": 0,
+      "info_lookups": 7,
+      "info_misses": 0,
+      "external": "NV50_THIRD_PARTY_P2P",
+      "internal": "ThirdPartyP2P"
+    },
+    {
+      "id": "0x7e",
+      "cpu_created": 4,
+      "alloc_rpc": 3,
+      "gpu_ok": 3,
+      "gpu_failed": 0,
+      "info_lookups": 35,
+      "info_misses": 0,
+      "external": "NV01_EVENT_KERNEL_CALLBACK_EX",
+      "internal": "EventApi"
+    },
+    {
+      "id": "0x3e",
+      "cpu_created": 11,
+      "alloc_rpc": 0,
+      "gpu_ok": 0,
+      "gpu_failed": 0,
+      "info_lookups": 77,
+      "info_misses": 0,
+      "external": "NV01_MEMORY_SYSTEM",
+      "internal": "SystemMemory"
+    },
+    {
+      "id": "0x50a0",
+      "cpu_created": 6,
+      "alloc_rpc": 0,
+      "gpu_ok": 0,
+      "gpu_failed": 0,
+      "info_lookups": 42,
+      "info_misses": 0,
+      "external": "NV50_MEMORY_VIRTUAL",
+      "internal": "VirtualMemory"
+    },
+    {
+      "id": "0x90f1",
+      "cpu_created": 3,
+      "alloc_rpc": 6,
+      "gpu_ok": 6,
+      "gpu_failed": 0,
+      "info_lookups": 33,
+      "info_misses": 0,
+      "external": "FERMI_VASPACE_A",
+      "internal": "VaSpaceApi"
+    },
+    {
+      "id": "0x40",
+      "cpu_created": 5,
+      "alloc_rpc": 0,
+      "gpu_ok": 0,
+      "gpu_failed": 0,
+      "info_lookups": 35,
+      "info_misses": 0,
+      "external": "NV01_MEMORY_LOCAL_USER",
+      "internal": "VideoMemory"
+    },
+    {
+      "id": "0xca6f",
+      "cpu_created": 3,
+      "alloc_rpc": 3,
+      "gpu_ok": 3,
+      "gpu_failed": 0,
+      "info_lookups": 24,
+      "info_misses": 0,
+      "external": "BLACKWELL_CHANNEL_GPFIFO_B",
+      "internal": "KernelChannel"
+    },
+    {
+      "id": "0xa06c",
+      "cpu_created": 5,
+      "alloc_rpc": 1,
+      "gpu_ok": 1,
+      "gpu_failed": 0,
+      "info_lookups": 40,
+      "info_misses": 0,
+      "external": "KEPLER_CHANNEL_GROUP_A",
+      "internal": "KernelChannelGroupApi"
+    },
+    {
+      "id": "0x90",
+      "cpu_created": 5,
+      "alloc_rpc": 0,
+      "gpu_ok": 0,
+      "gpu_failed": 0,
+      "info_lookups": 35,
+      "info_misses": 0,
+      "external": "KERNEL_GRAPHICS_CONTEXT",
+      "internal": "KernelGraphicsContext"
+    },
+    {
+      "id": "0x9067",
+      "cpu_created": 9,
+      "alloc_rpc": 1,
+      "gpu_ok": 1,
+      "gpu_failed": 0,
+      "info_lookups": 64,
+      "info_misses": 0,
+      "external": "FERMI_CONTEXT_SHARE_A",
+      "internal": "KernelCtxShareApi"
+    },
+    {
+      "id": "0xcab5",
+      "cpu_created": 2,
+      "alloc_rpc": 2,
+      "gpu_ok": 2,
+      "gpu_failed": 0,
+      "info_lookups": 18,
+      "info_misses": 0,
+      "external": "BLACKWELL_DMA_COPY_B",
+      "internal": "KernelCeContext"
+    },
+    {
+      "id": "0xc36f",
+      "cpu_created": 1,
+      "alloc_rpc": 1,
+      "gpu_ok": 1,
+      "gpu_failed": 0,
+      "info_lookups": 12,
+      "info_misses": 0,
+      "external": "VOLTA_CHANNEL_GPFIFO_A",
+      "internal": "KernelChannel"
+    },
+    {
+      "id": "0xc2",
+      "cpu_created": 1,
+      "alloc_rpc": 0,
+      "gpu_ok": 0,
+      "gpu_failed": 0,
+      "info_lookups": 7,
+      "info_misses": 0,
+      "external": "NV01_MEMORY_LOCAL_PHYSICAL",
+      "internal": "PhysicalMemory"
+    },
+    {
+      "id": "0xce97",
+      "cpu_created": 0,
+      "alloc_rpc": 1,
+      "gpu_ok": 1,
+      "gpu_failed": 0,
+      "info_lookups": 0,
+      "info_misses": 0
+    },
+    {
+      "id": "0x90cd",
+      "cpu_created": 0,
+      "alloc_rpc": 1,
+      "gpu_ok": 1,
+      "gpu_failed": 0,
+      "info_lookups": 2,
+      "info_misses": 0,
+      "external": "NV_EVENT_BUFFER",
+      "internal": "EventBuffer"
+    },
+    {
+      "id": "0x90d0",
+      "cpu_created": 0,
+      "alloc_rpc": 1,
+      "gpu_ok": 1,
+      "gpu_failed": 0,
+      "info_lookups": 1,
+      "info_misses": 0,
+      "external": "NV_OPERATIONAL_EVENT_BUFFER_BIND",
+      "internal": "OpEventBufferBind"
+    },
+    {
+      "id": "0x70",
+      "cpu_created": 1,
+      "alloc_rpc": 1,
+      "gpu_ok": 1,
+      "gpu_failed": 0,
+      "info_lookups": 8,
+      "info_misses": 0,
+      "external": "NV01_MEMORY_VIRTUAL",
+      "internal": "VirtualMemoryRange"
+    },
+    {
+      "id": "0x2",
+      "cpu_created": 2,
+      "alloc_rpc": 0,
+      "gpu_ok": 0,
+      "gpu_failed": 0,
+      "info_lookups": 14,
+      "info_misses": 0,
+      "external": "NV01_CONTEXT_DMA",
+      "internal": "ContextDma"
+    },
+    {
+      "id": "0x902d",
+      "cpu_created": 0,
+      "alloc_rpc": 1,
+      "gpu_ok": 1,
+      "gpu_failed": 0,
+      "info_lookups": 0,
+      "info_misses": 0
+    },
+    {
+      "id": "0x402c",
+      "cpu_created": 1,
+      "alloc_rpc": 1,
+      "gpu_ok": 1,
+      "gpu_failed": 0,
+      "info_lookups": 10,
+      "info_misses": 0,
+      "external": "NV40_I2C",
+      "internal": "I2cApi"
+    },
+    {
+      "id": "0xc96f",
+      "cpu_created": 1,
+      "alloc_rpc": 1,
+      "gpu_ok": 1,
+      "gpu_failed": 0,
+      "info_lookups": 8,
+      "info_misses": 0,
+      "external": "BLACKWELL_CHANNEL_GPFIFO_A",
+      "internal": "KernelChannel"
+    },
+    {
+      "id": "0xcec0",
+      "cpu_created": 0,
+      "alloc_rpc": 1,
+      "gpu_ok": 1,
+      "gpu_failed": 0,
+      "info_lookups": 0,
+      "info_misses": 0
+    }
+  ],
+  "controls": {
+    "run": "cold-single-frame",
+    "source": "accepted native boot log; opcode metadata only, not payload snapshots",
+    "source_sha256": "b128b9d4131826444b371e39d9747ba4e042e2c6a6b38ec0a6d462d815947eaa",
+    "reassembled_continuations": {},
+    "opcodes": 59,
+    "sends": 111,
+    "replies": 111,
+    "controls": [
+      {
+        "cmd": 545262177,
+        "sends": 21,
+        "replies": 21,
+        "failed": 0,
+        "params_min": 8,
+        "params_max": 8,
+        "cmd_hex": "0x20800a61",
+        "sdk_names": [
+          "NV2080_CTRL_CMD_INTERNAL_FIFO_GET_NUM_CHANNELS"
+        ]
+      },
+      {
+        "cmd": 7537291,
+        "sends": 8,
+        "replies": 8,
+        "failed": 0,
+        "params_min": 56,
+        "params_max": 56,
+        "cmd_hex": "0x73028b",
+        "sdk_names": [
+          "NV0073_CTRL_CMD_SPECIFIC_OR_GET_INFO"
+        ]
+      },
+      {
+        "cmd": 545270280,
+        "sends": 6,
+        "replies": 6,
+        "failed": 0,
+        "params_min": 4,
+        "params_max": 4,
+        "cmd_hex": "0x20802a08",
+        "sdk_names": [
+          "NV2080_CTRL_CMD_CE_GET_FAULT_METHOD_BUFFER_SIZE"
+        ]
+      },
+      {
+        "cmd": 2431713542,
+        "sends": 6,
+        "replies": 6,
+        "failed": 0,
+        "params_min": 184,
+        "params_max": 184,
+        "cmd_hex": "0x90f10106",
+        "sdk_names": [
+          "NV90F1_CTRL_CMD_VASPACE_COPY_SERVER_RESERVED_PDES"
+        ]
+      },
+      {
+        "cmd": 7537169,
+        "sends": 3,
+        "replies": 3,
+        "failed": 0,
+        "params_min": 16,
+        "params_max": 16,
+        "cmd_hex": "0x730211",
+        "sdk_names": [
+          "NV0073_CTRL_CMD_SPECIFIC_GET_I2C_PORTID"
+        ]
+      },
+      {
+        "cmd": 545259819,
+        "sends": 3,
+        "replies": 3,
+        "failed": 0,
+        "params_min": 560,
+        "params_max": 560,
+        "cmd_hex": "0x2080012b",
+        "sdk_names": [
+          "NV2080_CTRL_CMD_GPU_PROMOTE_CTX"
+        ]
+      },
+      {
+        "cmd": 545260289,
+        "sends": 3,
+        "replies": 3,
+        "failed": 0,
+        "params_min": 20,
+        "params_max": 20,
+        "cmd_hex": "0x20800301",
+        "sdk_names": [
+          "NV2080_CTRL_CMD_EVENT_SET_NOTIFICATION"
+        ]
+      },
+      {
+        "cmd": 545262188,
+        "sends": 3,
+        "replies": 3,
+        "failed": 0,
+        "params_min": 4,
+        "params_max": 4,
+        "cmd_hex": "0x20800a6c",
+        "sdk_names": [
+          "NV2080_CTRL_CMD_INTERNAL_MEMSYS_L2_INVALIDATE_EVICT"
+        ]
+      },
+      {
+        "cmd": 2691629315,
+        "sends": 3,
+        "replies": 3,
+        "failed": 0,
+        "params_min": 3,
+        "params_max": 3,
+        "cmd_hex": "0xa06f0103",
+        "sdk_names": [
+          "NVA06F_CTRL_CMD_GPFIFO_SCHEDULE"
+        ]
+      },
+      {
+        "cmd": 545259952,
+        "sends": 2,
+        "replies": 2,
+        "failed": 0,
+        "params_min": 1284,
+        "params_max": 1284,
+        "cmd_hex": "0x208001b0",
+        "sdk_names": [
+          "NV2080_CTRL_CMD_GPU_GET_CONSTRUCTED_FALCON_INFO"
+        ]
+      },
+      {
+        "cmd": 545262208,
+        "sends": 2,
+        "replies": 2,
+        "failed": 0,
+        "params_min": 16,
+        "params_max": 16,
+        "cmd_hex": "0x20800a80",
+        "sdk_names": [
+          "NV2080_CTRL_CMD_INTERNAL_PERF_GPU_BOOST_SYNC_GET_INFO"
+        ]
+      },
+      {
+        "cmd": 545262323,
+        "sends": 2,
+        "replies": 2,
+        "failed": 0,
+        "params_min": 2,
+        "params_max": 2,
+        "cmd_hex": "0x20800af3",
+        "sdk_names": [
+          "NV2080_CTRL_CMD_INTERNAL_CONF_COMPUTE_GET_STATIC_INFO"
+        ]
+      },
+      {
+        "cmd": 545270278,
+        "sends": 2,
+        "replies": 2,
+        "failed": 0,
+        "params_min": 4,
+        "params_max": 4,
+        "cmd_hex": "0x20802a06",
+        "sdk_names": [
+          "NV2080_CTRL_CMD_CE_UPDATE_CLASS_DB"
+        ]
+      },
+      {
+        "cmd": 545270287,
+        "sends": 2,
+        "replies": 2,
+        "failed": 0,
+        "params_min": 32,
+        "params_max": 32,
+        "cmd_hex": "0x20802a0f",
+        "sdk_names": [
+          "NV2080_CTRL_CMD_INTERNAL_CE_GET_PCE_CONFIG_FOR_LCE_TYPE"
+        ]
+      },
+      {
+        "cmd": 7536903,
+        "sends": 1,
+        "replies": 1,
+        "failed": 0,
+        "params_min": 12,
+        "params_max": 12,
+        "cmd_hex": "0x730107",
+        "sdk_names": [
+          "NV0073_CTRL_CMD_SYSTEM_GET_SUPPORTED"
+        ]
+      },
+      {
+        "cmd": 7536977,
+        "sends": 1,
+        "replies": 1,
+        "failed": 0,
+        "params_min": 40,
+        "params_max": 40,
+        "cmd_hex": "0x730151",
+        "sdk_names": [
+          "NV0073_CTRL_CMD_SYSTEM_MAP_SHARED_DATA"
+        ]
+      },
+      {
+        "cmd": 545259839,
+        "sends": 1,
+        "replies": 1,
+        "failed": 0,
+        "params_min": 136,
+        "params_max": 136,
+        "cmd_hex": "0x2080013f",
+        "sdk_names": [
+          "NV2080_CTRL_CMD_GPU_GET_OEM_BOARD_INFO"
+        ]
+      },
+      {
+        "cmd": 545261584,
+        "sends": 1,
+        "replies": 1,
+        "failed": 0,
+        "params_min": 124,
+        "params_max": 124,
+        "cmd_hex": "0x20800810",
+        "sdk_names": [
+          "NV2080_CTRL_CMD_BIOS_GET_INFO_V2"
+        ]
+      },
+      {
+        "cmd": 545262081,
+        "sends": 1,
+        "replies": 1,
+        "failed": 0,
+        "params_min": 32,
+        "params_max": 32,
+        "cmd_hex": "0x20800a01",
+        "sdk_names": [
+          "NV2080_CTRL_CMD_INTERNAL_DISPLAY_GET_STATIC_INFO"
+        ]
+      },
+      {
+        "cmd": 545262108,
+        "sends": 1,
+        "replies": 1,
+        "failed": 0,
+        "params_min": 40,
+        "params_max": 40,
+        "cmd_hex": "0x20800a1c",
+        "sdk_names": [
+          "NV2080_CTRL_CMD_INTERNAL_MEMSYS_GET_STATIC_CONFIG"
+        ]
+      },
+      {
+        "cmd": 545262111,
+        "sends": 1,
+        "replies": 1,
+        "failed": 0,
+        "params_min": 184,
+        "params_max": 184,
+        "cmd_hex": "0x20800a1f",
+        "sdk_names": [
+          "NV2080_CTRL_CMD_INTERNAL_STATIC_KGR_GET_CAPS"
+        ]
+      },
+      {
+        "cmd": 545262118,
+        "sends": 1,
+        "replies": 1,
+        "failed": 0,
+        "params_min": 10848,
+        "params_max": 10848,
+        "cmd_hex": "0x20800a26",
+        "sdk_names": [
+          "NV2080_CTRL_CMD_INTERNAL_STATIC_KGR_GET_FLOORSWEEPING_MASKS"
+        ]
+      },
+      {
+        "cmd": 545262122,
+        "sends": 1,
+        "replies": 1,
+        "failed": 0,
+        "params_min": 4032,
+        "params_max": 4032,
+        "cmd_hex": "0x20800a2a",
+        "sdk_names": [
+          "NV2080_CTRL_CMD_INTERNAL_STATIC_KGR_GET_INFO"
+        ]
+      },
+      {
+        "cmd": 545262124,
+        "sends": 1,
+        "replies": 1,
+        "failed": 0,
+        "params_min": 320,
+        "params_max": 320,
+        "cmd_hex": "0x20800a2c",
+        "sdk_names": [
+          "NV2080_CTRL_CMD_INTERNAL_STATIC_KGR_GET_ZCULL_INFO"
+        ]
+      },
+      {
+        "cmd": 545262126,
+        "sends": 1,
+        "replies": 1,
+        "failed": 0,
+        "params_min": 96,
+        "params_max": 96,
+        "cmd_hex": "0x20800a2e",
+        "sdk_names": [
+          "NV2080_CTRL_CMD_INTERNAL_STATIC_KGR_GET_ROP_INFO"
+        ]
+      },
+      {
+        "cmd": 545262128,
+        "sends": 1,
+        "replies": 1,
+        "failed": 0,
+        "params_min": 2048,
+        "params_max": 2048,
+        "cmd_hex": "0x20800a30",
+        "sdk_names": [
+          "NV2080_CTRL_CMD_INTERNAL_STATIC_KGR_GET_PPC_MASKS"
+        ]
+      },
+      {
+        "cmd": 545262130,
+        "sends": 1,
+        "replies": 1,
+        "failed": 0,
+        "params_min": 1664,
+        "params_max": 1664,
+        "cmd_hex": "0x20800a32",
+        "sdk_names": [
+          "NV2080_CTRL_CMD_INTERNAL_STATIC_KGR_GET_CONTEXT_BUFFERS_INFO"
+        ]
+      },
+      {
+        "cmd": 545262132,
+        "sends": 1,
+        "replies": 1,
+        "failed": 0,
+        "params_min": 72,
+        "params_max": 72,
+        "cmd_hex": "0x20800a34",
+        "sdk_names": [
+          "NV2080_CTRL_CMD_INTERNAL_STATIC_KGR_GET_SM_ISSUE_RATE_MODIFIER"
+        ]
+      },
+      {
+        "cmd": 545262141,
+        "sends": 1,
+        "replies": 1,
+        "failed": 0,
+        "params_min": 32,
+        "params_max": 32,
+        "cmd_hex": "0x20800a3d",
+        "sdk_names": [
+          "NV2080_CTRL_CMD_INTERNAL_STATIC_KGR_GET_FECS_RECORD_SIZE"
+        ]
+      },
+      {
+        "cmd": 545262143,
+        "sends": 1,
+        "replies": 1,
+        "failed": 0,
+        "params_min": 256,
+        "params_max": 256,
+        "cmd_hex": "0x20800a3f",
+        "sdk_names": [
+          "NV2080_CTRL_CMD_INTERNAL_STATIC_KGR_GET_FECS_TRACE_DEFINES"
+        ]
+      },
+      {
+        "cmd": 545262144,
+        "sends": 1,
+        "replies": 1,
+        "failed": 0,
+        "params_min": 24580,
+        "params_max": 24580,
+        "cmd_hex": "0x20800a40",
+        "sdk_names": [
+          "NV2080_CTRL_CMD_INTERNAL_GET_DEVICE_INFO_TABLE"
+        ]
+      },
+      {
+        "cmd": 545262145,
+        "sends": 1,
+        "replies": 1,
+        "failed": 0,
+        "params_min": 20492,
+        "params_max": 20492,
+        "cmd_hex": "0x20800a41",
+        "sdk_names": [
+          "NV2080_CTRL_CMD_INTERNAL_GPU_GET_USER_REGISTER_ACCESS_MAP"
+        ]
+      },
+      {
+        "cmd": 545262152,
+        "sends": 1,
+        "replies": 1,
+        "failed": 0,
+        "params_min": 8,
+        "params_max": 8,
+        "cmd_hex": "0x20800a48",
+        "sdk_names": [
+          "NV2080_CTRL_CMD_INTERNAL_STATIC_KGR_GET_PDB_PROPERTIES"
+        ]
+      },
+      {
+        "cmd": 545262153,
+        "sends": 1,
+        "replies": 1,
+        "failed": 0,
+        "params_min": 24,
+        "params_max": 24,
+        "cmd_hex": "0x20800a49",
+        "sdk_names": [
+          "NV2080_CTRL_CMD_INTERNAL_DISPLAY_WRITE_INST_MEM"
+        ]
+      },
+      {
+        "cmd": 545262155,
+        "sends": 1,
+        "replies": 1,
+        "failed": 0,
+        "params_min": 4,
+        "params_max": 4,
+        "cmd_hex": "0x20800a4b",
+        "sdk_names": [
+          "NV2080_CTRL_CMD_INTERNAL_DISPLAY_GET_IP_VERSION"
+        ]
+      },
+      {
+        "cmd": 545262169,
+        "sends": 1,
+        "replies": 1,
+        "failed": 0,
+        "params_min": 16,
+        "params_max": 16,
+        "cmd_hex": "0x20800a59",
+        "sdk_names": [
+          "NV2080_CTRL_CMD_INTERNAL_GMMU_GET_STATIC_INFO"
+        ]
+      },
+      {
+        "cmd": 545262172,
+        "sends": 1,
+        "replies": 1,
+        "failed": 0,
+        "params_min": 2112,
+        "params_max": 2112,
+        "cmd_hex": "0x20800a5c",
+        "sdk_names": [
+          "NV2080_CTRL_CMD_INTERNAL_INTR_GET_KERNEL_TABLE"
+        ]
+      },
+      {
+        "cmd": 545262215,
+        "sends": 1,
+        "replies": 1,
+        "failed": 1,
+        "params_min": 1072,
+        "params_max": 1072,
+        "cmd_hex": "0x20800a87",
+        "sdk_names": [
+          "NV2080_CTRL_CMD_INTERNAL_NVLINK_GET_NVLINK_DEVICE_INFO"
+        ]
+      },
+      {
+        "cmd": 545262239,
+        "sends": 1,
+        "replies": 1,
+        "failed": 0,
+        "params_min": 184,
+        "params_max": 184,
+        "cmd_hex": "0x20800a9f",
+        "sdk_names": [
+          "NV2080_CTRL_CMD_INTERNAL_GMMU_COPY_RESERVED_SPLIT_GVASPACE_PDES_TO_SERVER"
+        ]
+      },
+      {
+        "cmd": 545262252,
+        "sends": 1,
+        "replies": 1,
+        "failed": 0,
+        "params_min": 4,
+        "params_max": 4,
+        "cmd_hex": "0x20800aac",
+        "sdk_names": [
+          "NV2080_CTRL_CMD_INTERNAL_BIF_GET_STATIC_INFO"
+        ]
+      },
+      {
+        "cmd": 545262258,
+        "sends": 1,
+        "replies": 1,
+        "failed": 0,
+        "params_min": 4,
+        "params_max": 4,
+        "cmd_hex": "0x20800ab2",
+        "sdk_names": [
+          "NV2080_CTRL_CMD_INTERNAL_CCU_GET_SAMPLE_INFO"
+        ]
+      },
+      {
+        "cmd": 545262259,
+        "sends": 1,
+        "replies": 1,
+        "failed": 0,
+        "params_min": 144,
+        "params_max": 144,
+        "cmd_hex": "0x20800ab3",
+        "sdk_names": [
+          "NV2080_CTRL_CMD_INTERNAL_CCU_MAP"
+        ]
+      },
+      {
+        "cmd": 545262264,
+        "sends": 1,
+        "replies": 1,
+        "failed": 0,
+        "params_min": 4,
+        "params_max": 4,
+        "cmd_hex": "0x20800ab8",
+        "sdk_names": [
+          "NV2080_CTRL_CMD_INTERNAL_GET_PCIE_P2P_CAPS"
+        ]
+      },
+      {
+        "cmd": 545262278,
+        "sends": 1,
+        "replies": 1,
+        "failed": 0,
+        "params_min": 4104,
+        "params_max": 4104,
+        "cmd_hex": "0x20800ac6",
+        "sdk_names": [
+          "NV2080_CTRL_CMD_INTERNAL_INIT_BRIGHTC_STATE_LOAD"
+        ]
+      },
+      {
+        "cmd": 545262303,
+        "sends": 1,
+        "replies": 1,
+        "failed": 0,
+        "params_min": 8388,
+        "params_max": 8388,
+        "cmd_hex": "0x20800adf",
+        "sdk_names": [
+          "NV2080_CTRL_CMD_INTERNAL_SET_STATIC_EDID_DATA"
+        ]
+      },
+      {
+        "cmd": 545262334,
+        "sends": 1,
+        "replies": 1,
+        "failed": 0,
+        "params_min": 16,
+        "params_max": 16,
+        "cmd_hex": "0x20800afe",
+        "sdk_names": [
+          "NV2080_CTRL_CMD_INTERNAL_INIT_USER_SHARED_DATA"
+        ]
+      },
+      {
+        "cmd": 545262335,
+        "sends": 1,
+        "replies": 1,
+        "failed": 0,
+        "params_min": 16,
+        "params_max": 16,
+        "cmd_hex": "0x20800aff",
+        "sdk_names": [
+          "NV2080_CTRL_CMD_INTERNAL_USER_SHARED_DATA_SET_DATA_POLL"
+        ]
+      },
+      {
+        "cmd": 545262339,
+        "sends": 1,
+        "replies": 1,
+        "failed": 0,
+        "params_min": 16352,
+        "params_max": 16352,
+        "cmd_hex": "0x20800b03",
+        "sdk_names": [
+          "NV2080_CTRL_CMD_INTERNAL_STATIC_KGR_GET_SM_ISSUE_RATE_MODIFIER_V2"
+        ]
+      },
+      {
+        "cmd": 545262341,
+        "sends": 1,
+        "replies": 1,
+        "failed": 0,
+        "params_min": 16352,
+        "params_max": 16352,
+        "cmd_hex": "0x20800b05",
+        "sdk_names": [
+          "NV2080_CTRL_CMD_INTERNAL_STATIC_KGR_GET_SM_ISSUE_THROTTLE_CTRL"
+        ]
+      },
+      {
+        "cmd": 545263890,
+        "sends": 1,
+        "replies": 1,
+        "failed": 0,
+        "params_min": 3340,
+        "params_max": 3340,
+        "cmd_hex": "0x20801112",
+        "sdk_names": [
+          "NV2080_CTRL_CMD_FIFO_GET_DEVICE_INFO_TABLE"
+        ]
+      },
+      {
+        "cmd": 545265667,
+        "sends": 1,
+        "replies": 1,
+        "failed": 0,
+        "params_min": 200,
+        "params_max": 200,
+        "cmd_hex": "0x20801803",
+        "sdk_names": [
+          "NV2080_CTRL_CMD_BUS_GET_PCI_BAR_INFO"
+        ]
+      },
+      {
+        "cmd": 545270285,
+        "sends": 1,
+        "replies": 1,
+        "failed": 0,
+        "params_min": 284,
+        "params_max": 284,
+        "cmd_hex": "0x20802a0d",
+        "sdk_names": [
+          "NV2080_CTRL_CMD_CE_UPDATE_PCE_LCE_MAPPINGS_V2"
+        ]
+      },
+      {
+        "cmd": 545270286,
+        "sends": 1,
+        "replies": 1,
+        "failed": 0,
+        "params_min": 136,
+        "params_max": 136,
+        "cmd_hex": "0x20802a0e",
+        "sdk_names": [
+          "NV2080_CTRL_CMD_CE_GET_HUB_PCE_MASK_V2"
+        ]
+      },
+      {
+        "cmd": 545273345,
+        "sends": 1,
+        "replies": 1,
+        "failed": 0,
+        "params_min": 72,
+        "params_max": 72,
+        "cmd_hex": "0x20803601",
+        "sdk_names": [
+          "NV2080_CTRL_CMD_GSP_GET_FEATURES"
+        ]
+      },
+      {
+        "cmd": 1076625665,
+        "sends": 1,
+        "replies": 1,
+        "failed": 0,
+        "params_min": 16,
+        "params_max": 16,
+        "cmd_hex": "0x402c0101",
+        "sdk_names": [
+          "NV402C_CTRL_CMD_I2C_GET_PORT_INFO"
+        ]
+      },
+      {
+        "cmd": 2429354241,
+        "sends": 1,
+        "replies": 1,
+        "failed": 0,
+        "params_min": 8,
+        "params_max": 8,
+        "cmd_hex": "0x90cd0101",
+        "sdk_names": [
+          "NV_EVENT_BUFFER_CTRL_CMD_ENABLE_EVENTS"
+        ]
+      },
+      {
+        "cmd": 2691432705,
+        "sends": 1,
+        "replies": 1,
+        "failed": 0,
+        "params_min": 3,
+        "params_max": 3,
+        "cmd_hex": "0xa06c0101",
+        "sdk_names": [
+          "NVA06C_CTRL_CMD_GPFIFO_SCHEDULE"
+        ]
+      },
+      {
+        "cmd": 2691432714,
+        "sends": 1,
+        "replies": 1,
+        "failed": 0,
+        "params_min": 88,
+        "params_max": 88,
+        "cmd_hex": "0xa06c010a",
+        "sdk_names": [
+          "NVA06C_CTRL_CMD_INTERNAL_PROMOTE_FAULT_METHOD_BUFFERS"
+        ]
+      },
+      {
+        "cmd": 2691629316,
+        "sends": 1,
+        "replies": 1,
+        "failed": 0,
+        "params_min": 4,
+        "params_max": 4,
+        "cmd_hex": "0xa06f0104",
+        "sdk_names": [
+          "NVA06F_CTRL_CMD_BIND"
+        ]
+      }
+    ],
+    "caveat": "Equal opcode/size is not equal payload semantics. Handles, addresses, replies and device state remain live dependencies; failed replies can be tolerated feature probes."
+  },
+  "caveats": [
+    "native0 predates resource-class census: class counts unknown, not zero; census-nonames separately measures the unchanged resource path.",
+    "CPU/GSP counts are successful creations across the whole run, not live objects at exit.",
+    "1101 compilation products are files in a reused build directory, not 1101 proved retained linked objects.",
+    "Named RM text is a lower bound excluding Linux wrappers, anonymous/transformed text, data and firmware.",
+    "One UUID-bound metadata query and transport continuation removed; FSP/GSP/WPR bootstrap, context backing and page-table ownership remain RM dependencies."
+  ]
+}
