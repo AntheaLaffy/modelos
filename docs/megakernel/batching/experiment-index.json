@@ -1,0 +1,839 @@
+[
+  {
+    "name": "dps-batch-compact-qualified",
+    "runner_report": "dps-batch-compact-qualified-result.json",
+    "runner_report_sha256": "22b2a6ac0ec7a50567f92c1e1833c07d7992af02aa9038765b2850f93a7c1e3d",
+    "log": "dps-batch-compact-qualified-boot.log",
+    "log_sha256": "8ca607c2c5c2801a2336945ae5a5a0232a03a31da1753b3b464e67bc022306a8",
+    "independent_result": "batching/dps-batch-compact-qualified/result.json",
+    "qualified": true,
+    "rate_eligible": true,
+    "token_comparisons": 18852,
+    "classification": "qualified numerical suite",
+    "needs_host_reboot": false,
+    "vendor_after": {
+      "0000:02:00.0": {
+        "vendor": "0x10de",
+        "driver": "vfio-pci"
+      },
+      "0000:02:00.1": {
+        "vendor": "0x10de",
+        "driver": "vfio-pci"
+      },
+      "0000:00:0d.0": {
+        "vendor": "0x8086",
+        "driver": "vfio-pci"
+      },
+      "0000:00:0d.2": {
+        "vendor": "0x8086",
+        "driver": "vfio-pci"
+      }
+    }
+  },
+  {
+    "name": "dps-batch-contiguous-control",
+    "runner_report": "dps-batch-contiguous-control-result.json",
+    "runner_report_sha256": "e1b40d2af1b6fa3e786c2b62a36f5d3201d0b208c20f7d3bbce8e99a0aed5d54",
+    "log": "dps-batch-contiguous-control-boot.log",
+    "log_sha256": "87d9883f65d407473e80055eb428e9a727cdc03a399e1bee89d876eeac9c08f7",
+    "independent_result": null,
+    "qualified": false,
+    "rate_eligible": false,
+    "token_comparisons": 0,
+    "classification": "superseded pilot or bootstrap diagnostic; no eligible rate",
+    "needs_host_reboot": false,
+    "vendor_after": {
+      "0000:02:00.0": {
+        "vendor": "0x10de",
+        "driver": "vfio-pci"
+      },
+      "0000:02:00.1": {
+        "vendor": "0x10de",
+        "driver": "vfio-pci"
+      },
+      "0000:00:0d.0": {
+        "vendor": "0x8086",
+        "driver": "vfio-pci"
+      },
+      "0000:00:0d.2": {
+        "vendor": "0x8086",
+        "driver": "vfio-pci"
+      }
+    }
+  },
+  {
+    "name": "dps-batch-device-final-no-rom",
+    "runner_report": "dps-batch-device-final-no-rom-result.json",
+    "runner_report_sha256": "21f7ed475f832b3e1ed1c143bb35aa9659feab2084dcfd9f8cac36cc0b36267b",
+    "log": "dps-batch-device-final-no-rom-boot.log",
+    "log_sha256": "496fe32bbb58d25a85686d56289c1f7c98bc5c4834e886d6c31f8e37d03b0336",
+    "independent_result": null,
+    "qualified": false,
+    "rate_eligible": false,
+    "token_comparisons": 0,
+    "classification": "superseded pilot or bootstrap diagnostic; no eligible rate",
+    "needs_host_reboot": false,
+    "vendor_after": {
+      "0000:02:00.0": {
+        "vendor": "0x10de",
+        "driver": "vfio-pci"
+      },
+      "0000:02:00.1": {
+        "vendor": "0x10de",
+        "driver": "vfio-pci"
+      },
+      "0000:00:0d.0": {
+        "vendor": "0x8086",
+        "driver": "vfio-pci"
+      },
+      "0000:00:0d.2": {
+        "vendor": "0x8086",
+        "driver": "vfio-pci"
+      }
+    }
+  },
+  {
+    "name": "dps-batch-device-final",
+    "runner_report": "dps-batch-device-final-result.json",
+    "runner_report_sha256": "c40f6899a703f3d9708889167d4dc49f80680d15736457bda126ac3ccd5b94ce",
+    "log": "dps-batch-device-final-boot.log",
+    "log_sha256": "3f4528a2ed4b5250211eaf812a35ce6d1b8b0b4317ca567d7fd94a93348af65e",
+    "independent_result": null,
+    "qualified": false,
+    "rate_eligible": false,
+    "token_comparisons": 0,
+    "classification": "superseded pilot or bootstrap diagnostic; no eligible rate",
+    "needs_host_reboot": false,
+    "vendor_after": {
+      "0000:02:00.0": {
+        "vendor": "0x10de",
+        "driver": "vfio-pci"
+      },
+      "0000:02:00.1": {
+        "vendor": "0x10de",
+        "driver": "vfio-pci"
+      },
+      "0000:00:0d.0": {
+        "vendor": "0x8086",
+        "driver": "vfio-pci"
+      },
+      "0000:00:0d.2": {
+        "vendor": "0x8086",
+        "driver": "vfio-pci"
+      }
+    }
+  },
+  {
+    "name": "dps-batch-device-native-record-no-rom",
+    "runner_report": "dps-batch-device-native-record-no-rom-result.json",
+    "runner_report_sha256": "eed45c107638259664cacb59ca445ebab0b77f6e738153f8a53a652c82544cf5",
+    "log": "dps-batch-device-native-record-no-rom-boot.log",
+    "log_sha256": "977980902533111e8fac7c3d6590a2e2e7ed0b7218cc7c267af41e968e7f0552",
+    "independent_result": null,
+    "qualified": false,
+    "rate_eligible": false,
+    "token_comparisons": 0,
+    "classification": "superseded pilot or bootstrap diagnostic; no eligible rate",
+    "needs_host_reboot": false,
+    "vendor_after": {
+      "0000:02:00.0": {
+        "vendor": "0x10de",
+        "driver": "vfio-pci"
+      },
+      "0000:02:00.1": {
+        "vendor": "0x10de",
+        "driver": "vfio-pci"
+      },
+      "0000:00:0d.0": {
+        "vendor": "0x8086",
+        "driver": "vfio-pci"
+      },
+      "0000:00:0d.2": {
+        "vendor": "0x8086",
+        "driver": "vfio-pci"
+      }
+    }
+  },
+  {
+    "name": "dps-batch-device-profile",
+    "runner_report": "dps-batch-device-profile-result.json",
+    "runner_report_sha256": "20d51ed3d3a0c81aec6bc67af2bfc3999281605281949a1f1b1b555410c4b30a",
+    "log": "dps-batch-device-profile-boot.log",
+    "log_sha256": "2f5f17c3a0d323b5e510d2ea1be8a833ab040e51334d5277ae06236b0ec7f4d5",
+    "independent_result": "batching/dps-batch-device-profile/result.json",
+    "qualified": true,
+    "rate_eligible": false,
+    "token_comparisons": 40356,
+    "classification": "qualified profile; no eligible rates",
+    "needs_host_reboot": false,
+    "vendor_after": {
+      "0000:02:00.0": {
+        "vendor": "0x10de",
+        "driver": "vfio-pci"
+      },
+      "0000:02:00.1": {
+        "vendor": "0x10de",
+        "driver": "vfio-pci"
+      },
+      "0000:00:0d.0": {
+        "vendor": "0x8086",
+        "driver": "vfio-pci"
+      },
+      "0000:00:0d.2": {
+        "vendor": "0x8086",
+        "driver": "vfio-pci"
+      }
+    }
+  },
+  {
+    "name": "dps-batch-device-table",
+    "runner_report": "dps-batch-device-table-result.json",
+    "runner_report_sha256": "b0657ec737bd8618dcc074b4c17cc02245059db9dfeb4836bf5724b36483f2b5",
+    "log": "dps-batch-device-table-boot.log",
+    "log_sha256": "7675bdaf3e0cdfe7a8fe8ea15d47825994b4d0cc8bc3058222faa073546c26e2",
+    "independent_result": "batching/dps-batch-device-table/result.json",
+    "qualified": true,
+    "rate_eligible": true,
+    "token_comparisons": 40356,
+    "classification": "qualified numerical suite",
+    "needs_host_reboot": false,
+    "vendor_after": {
+      "0000:02:00.0": {
+        "vendor": "0x10de",
+        "driver": "vfio-pci"
+      },
+      "0000:02:00.1": {
+        "vendor": "0x10de",
+        "driver": "vfio-pci"
+      },
+      "0000:00:0d.0": {
+        "vendor": "0x8086",
+        "driver": "vfio-pci"
+      },
+      "0000:00:0d.2": {
+        "vendor": "0x8086",
+        "driver": "vfio-pci"
+      }
+    }
+  },
+  {
+    "name": "dps-batch-host-table-control",
+    "runner_report": "dps-batch-host-table-control-result.json",
+    "runner_report_sha256": "892aa35a549b6f66de3cafc11c23a7e531e109a74d1e0881217f59510caed3b4",
+    "log": "dps-batch-host-table-control-boot.log",
+    "log_sha256": "656131d9360b04d82cda1b3cf2c3b823532c4e4cdf19944d9eefb2052bca8e08",
+    "independent_result": null,
+    "qualified": false,
+    "rate_eligible": false,
+    "token_comparisons": 0,
+    "classification": "superseded pilot or bootstrap diagnostic; no eligible rate",
+    "needs_host_reboot": false,
+    "vendor_after": {
+      "0000:02:00.0": {
+        "vendor": "0x10de",
+        "driver": "vfio-pci"
+      },
+      "0000:02:00.1": {
+        "vendor": "0x10de",
+        "driver": "vfio-pci"
+      },
+      "0000:00:0d.0": {
+        "vendor": "0x8086",
+        "driver": "vfio-pci"
+      },
+      "0000:00:0d.2": {
+        "vendor": "0x8086",
+        "driver": "vfio-pci"
+      }
+    }
+  },
+  {
+    "name": "dps-batch-matched-linux",
+    "runner_report": "dps-batch-matched-linux-result.json",
+    "runner_report_sha256": "40afb529588118928f50179e4cfd3440fda2a6dc993d92eba9ebf86f893c5108",
+    "log": "dps-batch-matched-linux-boot.log",
+    "log_sha256": "7898ef249018f943624da9148aa97a7ae88cb49a4de50e3d8f1a924b1cba005e",
+    "independent_result": "batching/dps-batch-matched-linux/result.json",
+    "qualified": true,
+    "rate_eligible": true,
+    "token_comparisons": 18852,
+    "classification": "qualified numerical suite",
+    "needs_host_reboot": false,
+    "vendor_after": {
+      "0000:02:00.0": {
+        "vendor": "0x10de",
+        "driver": "vfio-pci"
+      },
+      "0000:02:00.1": {
+        "vendor": "0x10de",
+        "driver": "vfio-pci"
+      },
+      "0000:00:0d.0": {
+        "vendor": "0x8086",
+        "driver": "vfio-pci"
+      },
+      "0000:00:0d.2": {
+        "vendor": "0x8086",
+        "driver": "vfio-pci"
+      }
+    }
+  },
+  {
+    "name": "dps-batch-native-full-record",
+    "runner_report": "dps-batch-native-full-record-result.json",
+    "runner_report_sha256": "d8b48a6258bb1846d0360981597605aae4def79d12c8b0ff530ed82b95364faf",
+    "log": "dps-batch-native-full-record-boot.log",
+    "log_sha256": "264b8daf81d9acba2a41c512e4f69031e69365b61817dc91ca703a5a2061fa98",
+    "independent_result": "batching/dps-batch-native-full-record/result.json",
+    "qualified": true,
+    "rate_eligible": true,
+    "token_comparisons": 40356,
+    "classification": "qualified numerical suite",
+    "needs_host_reboot": false,
+    "vendor_after": {
+      "0000:02:00.0": {
+        "vendor": "0x10de",
+        "driver": "vfio-pci"
+      },
+      "0000:02:00.1": {
+        "vendor": "0x10de",
+        "driver": "vfio-pci"
+      },
+      "0000:00:0d.0": {
+        "vendor": "0x8086",
+        "driver": "vfio-pci"
+      },
+      "0000:00:0d.2": {
+        "vendor": "0x8086",
+        "driver": "vfio-pci"
+      }
+    }
+  },
+  {
+    "name": "dps-batch-native-pool20k-linux",
+    "runner_report": "dps-batch-native-pool20k-linux-result.json",
+    "runner_report_sha256": "05e36828705437ea80b0e514798a512d3303de79a50e892c906a4f8223feb39a",
+    "log": "dps-batch-native-pool20k-linux-boot.log",
+    "log_sha256": "4cc3b10a2ec1e640bb4739dbfb577e010f1771333d309ccab3d82d88f7c41689",
+    "independent_result": "batching/dps-batch-native-pool20k-linux/result.json",
+    "qualified": true,
+    "rate_eligible": true,
+    "token_comparisons": 40356,
+    "classification": "qualified numerical suite",
+    "needs_host_reboot": false,
+    "vendor_after": {
+      "0000:02:00.0": {
+        "vendor": "0x10de",
+        "driver": "vfio-pci"
+      },
+      "0000:02:00.1": {
+        "vendor": "0x10de",
+        "driver": "vfio-pci"
+      },
+      "0000:00:0d.0": {
+        "vendor": "0x8086",
+        "driver": "vfio-pci"
+      },
+      "0000:00:0d.2": {
+        "vendor": "0x8086",
+        "driver": "vfio-pci"
+      }
+    }
+  },
+  {
+    "name": "dps-batch-native-pool20k-record",
+    "runner_report": "dps-batch-native-pool20k-record-result.json",
+    "runner_report_sha256": "0a6a61264fe33834c07a3f787bf4d2e10a8be4ce4e1a30c292a415f26854e98d",
+    "log": "dps-batch-native-pool20k-record-boot.log",
+    "log_sha256": "932a8626be5d9a9295f1860689f425c643fd376052c3e8e591201ef5a233cd4f",
+    "independent_result": "batching/dps-batch-native-pool20k-record/result.json",
+    "qualified": true,
+    "rate_eligible": true,
+    "token_comparisons": 40356,
+    "classification": "qualified numerical suite",
+    "needs_host_reboot": false,
+    "vendor_after": {
+      "0000:02:00.0": {
+        "vendor": "0x10de",
+        "driver": "vfio-pci"
+      },
+      "0000:02:00.1": {
+        "vendor": "0x10de",
+        "driver": "vfio-pci"
+      },
+      "0000:00:0d.0": {
+        "vendor": "0x8086",
+        "driver": "vfio-pci"
+      },
+      "0000:00:0d.2": {
+        "vendor": "0x8086",
+        "driver": "vfio-pci"
+      }
+    }
+  },
+  {
+    "name": "dps-batch-native-record",
+    "runner_report": "dps-batch-native-record-result.json",
+    "runner_report_sha256": "ad30cf7eb98f224208fdaac12d9818b747cb55c2a7a522aee41f626bd7c89211",
+    "log": "dps-batch-native-record-boot.log",
+    "log_sha256": "3229d202df6a3f9f5de0546e68e11f8ed7bcabe841fcc898b6137705475f0ee5",
+    "independent_result": null,
+    "qualified": false,
+    "rate_eligible": false,
+    "token_comparisons": 0,
+    "classification": "superseded pilot or bootstrap diagnostic; no eligible rate",
+    "needs_host_reboot": false,
+    "vendor_after": {
+      "0000:02:00.0": {
+        "vendor": "0x10de",
+        "driver": "vfio-pci"
+      },
+      "0000:02:00.1": {
+        "vendor": "0x10de",
+        "driver": "vfio-pci"
+      },
+      "0000:00:0d.0": {
+        "vendor": "0x8086",
+        "driver": "vfio-pci"
+      },
+      "0000:00:0d.2": {
+        "vendor": "0x8086",
+        "driver": "vfio-pci"
+      }
+    }
+  },
+  {
+    "name": "dps-batch-paged-abi2",
+    "runner_report": "dps-batch-paged-abi2-result.json",
+    "runner_report_sha256": "ca6fca2efa9325e38194ce4e5e082fc2d5dba3efecbaf6134f3f1ce92991a6ba",
+    "log": "dps-batch-paged-abi2-boot.log",
+    "log_sha256": "c65f20ae21ac14329966e5ce07de97dc1c3febb77a5f71a8a83ec42fff4e7f1f",
+    "independent_result": "batching/dps-batch-paged-abi2/result.json",
+    "qualified": true,
+    "rate_eligible": true,
+    "token_comparisons": 40356,
+    "classification": "qualified numerical suite",
+    "needs_host_reboot": false,
+    "vendor_after": {
+      "0000:02:00.0": {
+        "vendor": "0x10de",
+        "driver": "vfio-pci"
+      },
+      "0000:02:00.1": {
+        "vendor": "0x10de",
+        "driver": "vfio-pci"
+      },
+      "0000:00:0d.0": {
+        "vendor": "0x8086",
+        "driver": "vfio-pci"
+      },
+      "0000:00:0d.2": {
+        "vendor": "0x8086",
+        "driver": "vfio-pci"
+      }
+    }
+  },
+  {
+    "name": "dps-batch-paged-b1-v1",
+    "runner_report": "dps-batch-paged-b1-v1-result.json",
+    "runner_report_sha256": "3e745b41bb10b5fba700f9b14bd57176b2ab50ad745f74b65c1e23a83dae2414",
+    "log": "dps-batch-paged-b1-v1-boot.log",
+    "log_sha256": "5aba28bfc9111f02bf3ac931b935c8fa00a939ae8c8e16c2bf830479716af4f0",
+    "independent_result": null,
+    "qualified": false,
+    "rate_eligible": false,
+    "token_comparisons": 0,
+    "classification": "superseded pilot or bootstrap diagnostic; no eligible rate",
+    "needs_host_reboot": false,
+    "vendor_after": {
+      "0000:02:00.0": {
+        "vendor": "0x10de",
+        "driver": "vfio-pci"
+      },
+      "0000:02:00.1": {
+        "vendor": "0x10de",
+        "driver": "vfio-pci"
+      },
+      "0000:00:0d.0": {
+        "vendor": "0x8086",
+        "driver": "vfio-pci"
+      },
+      "0000:00:0d.2": {
+        "vendor": "0x8086",
+        "driver": "vfio-pci"
+      }
+    }
+  },
+  {
+    "name": "dps-batch-paged-full",
+    "runner_report": "dps-batch-paged-full-result.json",
+    "runner_report_sha256": "1ec3620f475d777557647502e9736c229c1e17ed18843128e78f819cf90b357c",
+    "log": "dps-batch-paged-full-boot.log",
+    "log_sha256": "330dd020633b8677f9f8961bd20dcfff9b41520b6e0251c4987999697ae6db6d",
+    "independent_result": null,
+    "qualified": false,
+    "rate_eligible": false,
+    "token_comparisons": 0,
+    "classification": "superseded pilot or bootstrap diagnostic; no eligible rate",
+    "needs_host_reboot": false,
+    "vendor_after": {
+      "0000:02:00.0": {
+        "vendor": "0x10de",
+        "driver": "vfio-pci"
+      },
+      "0000:02:00.1": {
+        "vendor": "0x10de",
+        "driver": "vfio-pci"
+      },
+      "0000:00:0d.0": {
+        "vendor": "0x8086",
+        "driver": "vfio-pci"
+      },
+      "0000:00:0d.2": {
+        "vendor": "0x8086",
+        "driver": "vfio-pci"
+      }
+    }
+  },
+  {
+    "name": "dps-batch-qualified-native-record",
+    "runner_report": "dps-batch-qualified-native-record-result.json",
+    "runner_report_sha256": "9f6351b7d3352e593def812ed66a2371e15b882d65037f39b4cc9d86385f6749",
+    "log": "dps-batch-qualified-native-record-boot.log",
+    "log_sha256": "046a8cefac2e1eb590758c02ed3023c96a08a043dbcce85b2c5a492e5c4d3a77",
+    "independent_result": "batching/dps-batch-qualified-native-record/result.json",
+    "qualified": true,
+    "rate_eligible": true,
+    "token_comparisons": 18852,
+    "classification": "qualified numerical suite",
+    "needs_host_reboot": false,
+    "vendor_after": {
+      "0000:02:00.0": {
+        "vendor": "0x10de",
+        "driver": "vfio-pci"
+      },
+      "0000:02:00.1": {
+        "vendor": "0x10de",
+        "driver": "vfio-pci"
+      },
+      "0000:00:0d.0": {
+        "vendor": "0x8086",
+        "driver": "vfio-pci"
+      },
+      "0000:00:0d.2": {
+        "vendor": "0x8086",
+        "driver": "vfio-pci"
+      }
+    }
+  },
+  {
+    "name": "dps-batch-qualified",
+    "runner_report": "dps-batch-qualified-result.json",
+    "runner_report_sha256": "8ab886bcb798d2bddda0ef07d0d10e6ca6d86d6a849d8a46f0970071cf84b192",
+    "log": "dps-batch-qualified-boot.log",
+    "log_sha256": "740bfee2d0b7654f0002528ef1f7535a644e2504dd1ccead1975e51b362a7301",
+    "independent_result": "batching/dps-batch-qualified/result.json",
+    "qualified": true,
+    "rate_eligible": true,
+    "token_comparisons": 40356,
+    "classification": "qualified numerical suite",
+    "needs_host_reboot": false,
+    "vendor_after": {
+      "0000:02:00.0": {
+        "vendor": "0x10de",
+        "driver": "vfio-pci"
+      },
+      "0000:02:00.1": {
+        "vendor": "0x10de",
+        "driver": "vfio-pci"
+      },
+      "0000:00:0d.0": {
+        "vendor": "0x8086",
+        "driver": "vfio-pci"
+      },
+      "0000:00:0d.2": {
+        "vendor": "0x8086",
+        "driver": "vfio-pci"
+      }
+    }
+  },
+  {
+    "name": "dps-batch-request-qualified",
+    "runner_report": "dps-batch-request-qualified-result.json",
+    "runner_report_sha256": "6ac9c83294ac26ad4bc48bb46814cd077c894dae8016ca4d1848bb73c6fd4551",
+    "log": "dps-batch-request-qualified-boot.log",
+    "log_sha256": "b2b434077e2793dc18bc7b46e5daf56a1c031056611330e3eb47783a33276546",
+    "independent_result": "batching/dps-batch-request-qualified/result.json",
+    "qualified": true,
+    "rate_eligible": true,
+    "token_comparisons": 40356,
+    "classification": "qualified numerical suite",
+    "needs_host_reboot": false,
+    "vendor_after": {
+      "0000:02:00.0": {
+        "vendor": "0x10de",
+        "driver": "vfio-pci"
+      },
+      "0000:02:00.1": {
+        "vendor": "0x10de",
+        "driver": "vfio-pci"
+      },
+      "0000:00:0d.0": {
+        "vendor": "0x8086",
+        "driver": "vfio-pci"
+      },
+      "0000:00:0d.2": {
+        "vendor": "0x8086",
+        "driver": "vfio-pci"
+      }
+    }
+  },
+  {
+    "name": "dps-batch-serial-control",
+    "runner_report": "dps-batch-serial-control-result.json",
+    "runner_report_sha256": "d6cb8460d18cae0fb01fec5a327c6017c7955c6a683ae6f0870945cb8e8205a5",
+    "log": "dps-batch-serial-control-boot.log",
+    "log_sha256": "ea8b6b6bacba667893b4e5b4699aa13cad2ebaa2cab77627f5d71374bc340aa4",
+    "independent_result": "batching/dps-batch-serial-control/result.json",
+    "qualified": true,
+    "rate_eligible": true,
+    "token_comparisons": 39060,
+    "classification": "qualified numerical suite",
+    "needs_host_reboot": false,
+    "vendor_after": {
+      "0000:02:00.0": {
+        "vendor": "0x10de",
+        "driver": "vfio-pci"
+      },
+      "0000:02:00.1": {
+        "vendor": "0x10de",
+        "driver": "vfio-pci"
+      },
+      "0000:00:0d.0": {
+        "vendor": "0x8086",
+        "driver": "vfio-pci"
+      },
+      "0000:00:0d.2": {
+        "vendor": "0x8086",
+        "driver": "vfio-pci"
+      }
+    }
+  },
+  {
+    "name": "dps-batch-serial-qualified",
+    "runner_report": "dps-batch-serial-qualified-result.json",
+    "runner_report_sha256": "62af20bfcc04563314c78c32dd9fed8388d23870e9ce63a8c2de0f6ab510d74a",
+    "log": "dps-batch-serial-qualified-boot.log",
+    "log_sha256": "808a6d48c7a378c2989f14a1de2a4578aef1796c3d60f0c66d793ab80e083e48",
+    "independent_result": "batching/dps-batch-serial-qualified/result.json",
+    "qualified": true,
+    "rate_eligible": true,
+    "token_comparisons": 39060,
+    "classification": "qualified numerical suite",
+    "needs_host_reboot": false,
+    "vendor_after": {
+      "0000:02:00.0": {
+        "vendor": "0x10de",
+        "driver": "vfio-pci"
+      },
+      "0000:02:00.1": {
+        "vendor": "0x10de",
+        "driver": "vfio-pci"
+      },
+      "0000:00:0d.0": {
+        "vendor": "0x8086",
+        "driver": "vfio-pci"
+      },
+      "0000:00:0d.2": {
+        "vendor": "0x8086",
+        "driver": "vfio-pci"
+      }
+    }
+  },
+  {
+    "name": "l1-parallel-batch-contract-fixed-native",
+    "runner_report": "l1-parallel-batch-contract-fixed-native-result.json",
+    "runner_report_sha256": "a0916d5d267a0f7d5d7cbe0e7763292185818f3e7f28d8ccd57077fd65d7c48f",
+    "log": "l1-parallel-batch-contract-fixed-native.log",
+    "log_sha256": "2cdc0abc129bb698f10e14fd499add0f67e77ad6d8ddd251bf72b7291779f7ad",
+    "independent_result": null,
+    "qualified": false,
+    "rate_eligible": false,
+    "token_comparisons": 0,
+    "classification": "superseded pilot or bootstrap diagnostic; no eligible rate",
+    "needs_host_reboot": false,
+    "vendor_after": {
+      "0000:02:00.0": {
+        "vendor": "0x10de",
+        "driver": "vfio-pci"
+      },
+      "0000:02:00.1": {
+        "vendor": "0x10de",
+        "driver": "vfio-pci"
+      },
+      "0000:00:0d.0": {
+        "vendor": "0x8086",
+        "driver": "vfio-pci"
+      },
+      "0000:00:0d.2": {
+        "vendor": "0x8086",
+        "driver": "vfio-pci"
+      }
+    }
+  },
+  {
+    "name": "l1-parallel-batch-contract-native",
+    "runner_report": "l1-parallel-batch-contract-native-result.json",
+    "runner_report_sha256": "9009ef915f350ec1506a60184be1e044b0f200d660499c59c235dc0c9f053e74",
+    "log": "l1-parallel-batch-contract-native.log",
+    "log_sha256": "8e6f23f8c3ee3857d5b7b4835eccf38ba331cea6e1ff647c937ee1d59bb55f7b",
+    "independent_result": "batching/l1-parallel-batch-contract-native/result.json",
+    "qualified": true,
+    "rate_eligible": true,
+    "token_comparisons": 18852,
+    "classification": "qualified numerical suite",
+    "needs_host_reboot": false,
+    "vendor_after": {
+      "0000:02:00.0": {
+        "vendor": "0x10de",
+        "driver": "vfio-pci"
+      },
+      "0000:02:00.1": {
+        "vendor": "0x10de",
+        "driver": "vfio-pci"
+      },
+      "0000:00:0d.0": {
+        "vendor": "0x8086",
+        "driver": "vfio-pci"
+      },
+      "0000:00:0d.2": {
+        "vendor": "0x8086",
+        "driver": "vfio-pci"
+      }
+    }
+  },
+  {
+    "name": "l1-parallel-batch-host-table",
+    "runner_report": "l1-parallel-batch-host-table-result.json",
+    "runner_report_sha256": "dd86896eb318079bb3c575a97d12de99577b37324b6853f62dbdfb7aa8b58b67",
+    "log": "l1-parallel-batch-host-table.log",
+    "log_sha256": "4af4129bafd048340d4b4187bfe7828daca8800d06168e18bf44c82ba022db0b",
+    "independent_result": "batching/l1-parallel-batch-host-table/result.json",
+    "qualified": false,
+    "rate_eligible": false,
+    "token_comparisons": 0,
+    "classification": "superseded pilot or bootstrap diagnostic; no eligible rate",
+    "needs_host_reboot": false,
+    "vendor_after": {
+      "0000:02:00.0": {
+        "vendor": "0x10de",
+        "driver": "vfio-pci"
+      },
+      "0000:02:00.1": {
+        "vendor": "0x10de",
+        "driver": "vfio-pci"
+      },
+      "0000:00:0d.0": {
+        "vendor": "0x8086",
+        "driver": "vfio-pci"
+      },
+      "0000:00:0d.2": {
+        "vendor": "0x8086",
+        "driver": "vfio-pci"
+      }
+    }
+  },
+  {
+    "name": "l1-parallel-batch-native-full",
+    "runner_report": "l1-parallel-batch-native-full-result.json",
+    "runner_report_sha256": "df0a3d850f950bd32e3cf00c1211ec6bc2d742808a50a42b799c31e17d5053a5",
+    "log": "l1-parallel-batch-native-full.log",
+    "log_sha256": "25aa43d35c566fb9962c411b65d6400f948a99972b61baba21bca6c531ffb195",
+    "independent_result": null,
+    "qualified": false,
+    "rate_eligible": false,
+    "token_comparisons": 0,
+    "classification": "superseded pilot or bootstrap diagnostic; no eligible rate",
+    "needs_host_reboot": false,
+    "vendor_after": {
+      "0000:02:00.0": {
+        "vendor": "0x10de",
+        "driver": "vfio-pci"
+      },
+      "0000:02:00.1": {
+        "vendor": "0x10de",
+        "driver": "vfio-pci"
+      },
+      "0000:00:0d.0": {
+        "vendor": "0x8086",
+        "driver": "vfio-pci"
+      },
+      "0000:00:0d.2": {
+        "vendor": "0x8086",
+        "driver": "vfio-pci"
+      }
+    }
+  },
+  {
+    "name": "l1-parallel-batch-native-pool20k",
+    "runner_report": "l1-parallel-batch-native-pool20k-result.json",
+    "runner_report_sha256": "65be7b82f5eab24555971ae9214e160f2970e0903827d2dc240b82a36e8cdb91",
+    "log": "l1-parallel-batch-native-pool20k.log",
+    "log_sha256": "aed75ba1afa69138898e4f31666069f52349366b7db76155b54f61470f6b0277",
+    "independent_result": "batching/l1-parallel-batch-native-pool20k/result.json",
+    "qualified": true,
+    "rate_eligible": true,
+    "token_comparisons": 40356,
+    "classification": "qualified numerical suite",
+    "needs_host_reboot": false,
+    "vendor_after": {
+      "0000:02:00.0": {
+        "vendor": "0x10de",
+        "driver": "vfio-pci"
+      },
+      "0000:02:00.1": {
+        "vendor": "0x10de",
+        "driver": "vfio-pci"
+      },
+      "0000:00:0d.0": {
+        "vendor": "0x8086",
+        "driver": "vfio-pci"
+      },
+      "0000:00:0d.2": {
+        "vendor": "0x8086",
+        "driver": "vfio-pci"
+      }
+    }
+  },
+  {
+    "name": "l1-parallel-batch-qualified-native",
+    "runner_report": "l1-parallel-batch-qualified-native-result.json",
+    "runner_report_sha256": "d91bb4c0b6442c27898d03fcd51f17663b7c033a336a0e7da4bf01a0dbb902e4",
+    "log": "l1-parallel-batch-qualified-native.log",
+    "log_sha256": "f97090384b67502eeacea7748b561555beefae5c7ff0a68bce732e72d416f611",
+    "independent_result": null,
+    "qualified": false,
+    "rate_eligible": false,
+    "token_comparisons": 0,
+    "classification": "superseded pilot or bootstrap diagnostic; no eligible rate",
+    "needs_host_reboot": false,
+    "vendor_after": {
+      "0000:02:00.0": {
+        "vendor": "0x10de",
+        "driver": "vfio-pci"
+      },
+      "0000:02:00.1": {
+        "vendor": "0x10de",
+        "driver": "vfio-pci"
+      },
+      "0000:00:0d.0": {
+        "vendor": "0x8086",
+        "driver": "vfio-pci"
+      },
+      "0000:00:0d.2": {
+        "vendor": "0x8086",
+        "driver": "vfio-pci"
+      }
+    }
+  }
+]

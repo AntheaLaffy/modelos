@@ -1,0 +1,63 @@
+{
+  "name": "l1-parallel-batch-host-table",
+  "qualified": false,
+  "config": {
+    "name": "paged-native",
+    "native_copy": true,
+    "paged": true,
+    "sm_count": 170,
+    "threads": 320,
+    "dynamic_shared_bytes": 81920,
+    "weight_stages": 2,
+    "stage_bytes": 32768,
+    "scheduler_stages": 1,
+    "clc": false,
+    "cluster": 1,
+    "source_sha256": "befaed8fb08bb44327f738808364d250681cb2509c4919fddd1e9f3bf1c934bf",
+    "cubin_sha256": "84fe398029fbe737c8cd10e55aaa176906bb1d0b3f81296e77d73186d5f7911b",
+    "command": [
+      "/workspaces/build/perf/cuda/nvidia/cu13/bin/nvcc",
+      "--cubin",
+      "-arch=sm_120a",
+      "-std=c++20",
+      "-O3",
+      "--expt-relaxed-constexpr",
+      "--ptxas-options=-v",
+      "-DDPS_RING_BYTES=65536",
+      "-DDPS_SSTAGES=1",
+      "-DDPS_TRACE=0",
+      "/workspaces/megakernel/batch/paged-native/parallel.cu",
+      "-o",
+      "/workspaces/megakernel/batch/paged-native/parallel.cubin"
+    ]
+  },
+  "host_config": {
+    "policy": 0,
+    "max_batch": 16,
+    "shapes": 2,
+    "pool_pages": 4096,
+    "scratch_bytes": 738197504,
+    "model": {
+      "source": "/workspaces/megakernel/qwen3-fp16.bin",
+      "target": "/workspaces/megakernel/batch/qwen3-fp16-2048.bin",
+      "bytes": 1193283584,
+      "sha256": "f59700611b352f33676bd37ec08a9a81a98d8ef96a246a16fc62ffce6dd9068f",
+      "change": "Only header max_seq/total/rope offsets and appended 2048-position FP16 RoPE; existing weight bytes unchanged"
+    },
+    "source_sha256": {
+      "reference.c": "ec5a76140f7a0c38544ec4a5ebd21843ae753ab76f0ca647d736269a74cf9509",
+      "batch-golden.h": "529cfe2981f8b55b656de1e015806411db5d673eba29ac0fae3e73ad6ce71a80",
+      "batch-host.h": "3bea46184cbc463a1f510bf805ab129d7d2f542bd8ce08cfcbdb8e5b80e472d9",
+      "batch-protocol.h": "11b922bae914149399cf6c01a3d1de1f97f798f2f32afebd34967eabb47f2491",
+      "batch-run.h": "15cd8ac892cf0b04a2f86b92d43829953b26f2900537a0fbcc44d98073574f0e"
+    }
+  },
+  "token_comparisons": 0,
+  "all_printed_tokens_exact": true,
+  "cells": [],
+  "continuous": [],
+  "outputs": [],
+  "timings": [],
+  "log_sha256": "4af4129bafd048340d4b4187bfe7828daca8800d06168e18bf44c82ba022db0b",
+  "manifest_sha256": "dd86896eb318079bb3c575a97d12de99577b37324b6853f62dbdfb7aa8b58b67"
+}

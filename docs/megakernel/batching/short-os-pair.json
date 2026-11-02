@@ -1,0 +1,156 @@
+{
+  "cubin_sha256": "115e921c7bef455a017f6f9953ed5b918fe9895f3a30c1ba97d2e72b5fab8bb8",
+  "native_image_sha256": "9fadf4cdb570b798672ee87832e9d370d2317763a8226b2a1ae17619459d7cfc",
+  "native_entry_audit": {
+    "file": "/workspaces/megakernel/batch/native/vmlinux",
+    "default_user_gdt": {
+      "4": "0x0",
+      "5": "0x0",
+      "6": "0x0"
+    },
+    "remaining_user_entry_symbols": [],
+    "cpu_syscall_return_instructions": [],
+    "kernel_iret_instructions": 6,
+    "definition": "Static final-ELF check, not a runtime transition counter or hardware proof. Kernel IRET remains for IRQ/NMI return."
+  },
+  "linux": "dps-batch-matched-linux",
+  "native": "l1-parallel-batch-contract-native",
+  "record": "dps-batch-qualified-native-record",
+  "token_comparisons_per_os": 18852,
+  "cells": [
+    {
+      "batch": 1,
+      "shape": "128-128",
+      "linux_output_tokens_per_second": 489.17302266117724,
+      "modelos_output_tokens_per_second": 491.83420918951566,
+      "modelos_over_linux": 1.0054401743453905,
+      "observed_percent_difference": 0.5440174345390458,
+      "linux_request_ns": 261666106,
+      "native_request_ns": 260250299,
+      "linux_gpu_ns": 261661888,
+      "native_gpu_ns": 260228608
+    },
+    {
+      "batch": 1,
+      "shape": "64-1",
+      "linux_output_tokens_per_second": 22.434079196920987,
+      "modelos_output_tokens_per_second": 22.60946968245339,
+      "modelos_over_linux": 1.0078180380836168,
+      "observed_percent_difference": 0.7818038083616807,
+      "linux_request_ns": 44575041,
+      "native_request_ns": 44229255,
+      "linux_gpu_ns": 44567424,
+      "native_gpu_ns": 44202304
+    },
+    {
+      "batch": 4,
+      "shape": "128-128",
+      "linux_output_tokens_per_second": 656.6513703748508,
+      "modelos_output_tokens_per_second": 661.8676898410339,
+      "modelos_over_linux": 1.0079438187469332,
+      "observed_percent_difference": 0.7943818746933173,
+      "linux_request_ns": 779713594,
+      "native_request_ns": 773568506,
+      "linux_gpu_ns": 779722336,
+      "native_gpu_ns": 773558432
+    },
+    {
+      "batch": 4,
+      "shape": "64-1",
+      "linux_output_tokens_per_second": 28.477405535213116,
+      "modelos_output_tokens_per_second": 28.66884510230875,
+      "modelos_over_linux": 1.0067225073175614,
+      "observed_percent_difference": 0.672250731756141,
+      "linux_request_ns": 140462234,
+      "native_request_ns": 139524281,
+      "linux_gpu_ns": 140452544,
+      "native_gpu_ns": 139499744
+    },
+    {
+      "batch": 16,
+      "shape": "128-128",
+      "linux_output_tokens_per_second": 704.0082554648067,
+      "modelos_output_tokens_per_second": 706.140775964431,
+      "modelos_over_linux": 1.0030291129160358,
+      "observed_percent_difference": 0.3029112916035803,
+      "linux_request_ns": 2909056796,
+      "native_request_ns": 2900271546,
+      "linux_gpu_ns": 2909101504,
+      "native_gpu_ns": 2900319904
+    },
+    {
+      "batch": 16,
+      "shape": "64-1",
+      "linux_output_tokens_per_second": 33.840842760165394,
+      "modelos_output_tokens_per_second": 34.009479696090864,
+      "modelos_over_linux": 1.0049832368868772,
+      "observed_percent_difference": 0.4983236886877185,
+      "linux_request_ns": 472801464,
+      "native_request_ns": 470457065,
+      "linux_gpu_ns": 472799840,
+      "native_gpu_ns": 470439136
+    }
+  ],
+  "config": {
+    "name": "batch-native-qualified",
+    "native_copy": true,
+    "paged": true,
+    "device_table": true,
+    "profile": false,
+    "sm_count": 170,
+    "threads": 320,
+    "dynamic_shared_bytes": 81920,
+    "weight_stages": 2,
+    "stage_bytes": 32768,
+    "scheduler_stages": 1,
+    "clc": false,
+    "cluster": 1,
+    "source_sha256": "c9640e964547927af7ba1fcb48ce0043e567fa474b49e84f64bed39b0629b519",
+    "cubin_sha256": "115e921c7bef455a017f6f9953ed5b918fe9895f3a30c1ba97d2e72b5fab8bb8",
+    "command": [
+      "/workspaces/build/perf/cuda/nvidia/cu13/bin/nvcc",
+      "--cubin",
+      "-arch=sm_120a",
+      "-std=c++20",
+      "-O3",
+      "--expt-relaxed-constexpr",
+      "--ptxas-options=-v",
+      "-DDPS_RING_BYTES=65536",
+      "-DDPS_SSTAGES=1",
+      "-DDPS_TRACE=0",
+      "/workspaces/megakernel/batch/batch-native-qualified/parallel.cu",
+      "-o",
+      "/workspaces/megakernel/batch/batch-native-qualified/parallel.cubin"
+    ]
+  },
+  "host_config": {
+    "policy": 0,
+    "max_batch": 16,
+    "shapes": 2,
+    "pool_pages": 4096,
+    "scratch_bytes": 738197504,
+    "model": {
+      "source": "/workspaces/megakernel/qwen3-fp16.bin",
+      "target": "/workspaces/megakernel/batch/qwen3-fp16-2048.bin",
+      "bytes": 1193283584,
+      "sha256": "f59700611b352f33676bd37ec08a9a81a98d8ef96a246a16fc62ffce6dd9068f",
+      "change": "Only header max_seq/total/rope offsets and appended 2048-position FP16 RoPE; existing weight bytes unchanged"
+    },
+    "source_sha256": {
+      "reference.c": "8a5dad1192454277608c07350c0db11e737af45e949aae17d9052033e2ec9566",
+      "batch-golden.h": "529cfe2981f8b55b656de1e015806411db5d673eba29ac0fae3e73ad6ce71a80",
+      "batch-host.h": "415e68f1e4526a66e0406b97416ddf369092d24f679900c8726712f8f5272d89",
+      "batch-protocol.h": "11b922bae914149399cf6c01a3d1de1f97f798f2f32afebd34967eabb47f2491",
+      "batch-run.h": "15cd8ac892cf0b04a2f86b92d43829953b26f2900537a0fbcc44d98073574f0e"
+    }
+  },
+  "scope": "Warm GPU request: admission/page allocation + prefill + generated-ID delivery + page reclamation; 4 vCPU/24 GiB, BIOS, ROM disabled, same FP16 cubin. No TCP, tokenization, model loading or boot in rates.",
+  "attribution": "Observed matched-engine OS delta, not causal: sequential boots and unlocked clocks. The separate TMA/emulated-copy gap is an engine compatibility-path cost on Linux too. Signed CPU/GPU residuals use different clocks and are not pure OS time.",
+  "pass": true,
+  "token_comparisons_each": {
+    "dps-batch-matched-linux": 18852,
+    "l1-parallel-batch-contract-native": 18852,
+    "dps-batch-qualified-native-record": 18852
+  },
+  "native_artifact_directory": "/workspaces/megakernel/batch/native-short-accepted"
+}

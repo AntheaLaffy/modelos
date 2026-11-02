@@ -170,5 +170,7 @@
     "FFMA.RP": 1,
     "RET.REL.NODEC": 1
   },
-  "source": "offline SASS opcode inspection, not runtime utilization"
+  "source": "offline SASS opcode inspection, not runtime utilization",
+  "cubin_sha256": "a47399ec6e8c07a134f95183aee9cae5310524721f73f707a2ab9195f133ba56",
+  "inspection_command": "/workspaces/build/perf/cuda/nvidia/cu13/bin/cuobjdump --dump-sass /workspaces/megakernel/batch/batch-qualified/parallel.cubin"
 }
