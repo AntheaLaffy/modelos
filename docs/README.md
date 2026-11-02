@@ -385,6 +385,166 @@ and future moves. Proposed paths are not completed results.
 
 - [Fifteen-patch CPU acceptance evidence](test-results/2026-11-01-002819Z-2312034/evidence-index.md) — Fifteen-patch CPU PASS at project 5529a4d, with reconstructed-tree, build/runtime and cleanup proof.
 
+- [CUDA control, protocol provenance and event-input audit — 2026-11-01](audit/2026-11-01-control-repro.md) — Independent engineering audit with owner findings, reproducibility checks and explicit snapshot limits.
+
+- [Controller cuts, memory owners and backend audit — 2026-11-01](audit/2026-11-01-controls-backend.md) — Independent engineering audit with owner findings, reproducibility checks and explicit snapshot limits.
+
+- [CPU publication and result audit — 2026-11-01](audit/2026-11-01-cpu-publication.md) — Independent engineering audit with owner findings, reproducibility checks and explicit snapshot limits.
+
+- [DPS continuity, optimization and source audit — 2026-11-01](audit/2026-11-01-dps-continuity.md) — Independent engineering audit with owner findings, reproducibility checks and explicit snapshot limits.
+
+- [L2 firmware and CPU publication audit — 2026-11-01](audit/2026-11-01-l2-firmware.md) — Independent engineering audit with owner findings, reproducibility checks and explicit snapshot limits.
+
+- [Native execution and publication audit — 2026-11-01](audit/2026-11-01-native-publication.md) — Independent engineering audit with owner findings, reproducibility checks and explicit snapshot limits.
+
+- [Receive lifecycle and matched recovery audit — 2026-11-01](audit/2026-11-01-receive-recovery.md) — Independent engineering audit with owner findings, reproducibility checks and explicit snapshot limits.
+
+- [Controller and bus/driver sysfs source cuts](kernel-trim/controls.md) — Source consumer cuts, retained kernel mechanisms and per-stage CPU build/boot/service evidence.
+
+- [Device/class, Generic Netlink and rtnetlink source cuts](kernel-trim/dispatch.md) — Source consumer cuts, retained kernel mechanisms and per-stage CPU build/boot/service evidence.
+
+- [Removing the remaining Generic Netlink consumers and framework](kernel-trim/genl.md) — Source consumer cuts, retained kernel mechanisms and per-stage CPU build/boot/service evidence.
+
+- [Exact-flags SGLang baseline and numerical gate](kernels/BASELINE.md) — Production SGLang kernel provenance and baseline; BF16 fails the strict short-stream FP32 gate.
+
+- [Kernel provenance](kernels/PROVENANCE.md) — Production SGLang kernel provenance and baseline; BF16 fails the strict short-stream FP32 gate.
+
+- [Production kernel reuse](kernels/README.md) — Production SGLang kernel provenance and baseline; BF16 fails the strict short-stream FP32 gate.
+
+- [Megakernel qualification and native replay on RTX 5090](megakernel/README.md) — DPS/framework qualification, native port or tuning; bounded numerics and kernel gains remain separate from OS attribution.
+
+- [DPS whole-request native replay](megakernel/native.md) — DPS/framework qualification, native port or tuning; bounded numerics and kernel gains remain separate from OS attribution.
+
+- [DPS optimization (operator quote 49)](megakernel/optimization/README.md) — DPS/framework qualification, native port or tuning; bounded numerics and kernel gains remain separate from OS attribution.
+
+- [Owning-lane handoff](test-results/2026-11-01-010052Z-2404893/owner-handoff.md) — Recorded CPU run or unrun protocol; preserve the exact pin and literal PASS/FAIL/not_run boundary.
+
+- [CPU test run 2026-11-01-010052Z-2404893](test-results/2026-11-01-010052Z-2404893/summary.md) — Recorded CPU run or unrun protocol; preserve the exact pin and literal PASS/FAIL/not_run boundary.
+
+- [performance: NOT RUN](test-results/2026-11-01-010212Z-performance/summary.md) — Recorded CPU run or unrun protocol; preserve the exact pin and literal PASS/FAIL/not_run boundary.
+
+- [Owning-lane handoff](test-results/2026-11-01-011621Z-2457003/owner-handoff.md) — Recorded CPU run or unrun protocol; preserve the exact pin and literal PASS/FAIL/not_run boundary.
+
+- [CPU test run 2026-11-01-011621Z-2457003](test-results/2026-11-01-011621Z-2457003/summary.md) — Recorded CPU run or unrun protocol; preserve the exact pin and literal PASS/FAIL/not_run boundary.
+
+- [performance: NOT RUN](test-results/2026-11-01-011726Z-performance/summary.md) — Recorded CPU run or unrun protocol; preserve the exact pin and literal PASS/FAIL/not_run boundary.
+
+- [Owning-lane handoff](test-results/2026-11-01-015157Z-2575733/owner-handoff.md) — Recorded CPU run or unrun protocol; preserve the exact pin and literal PASS/FAIL/not_run boundary.
+
+- [CPU test run 2026-11-01-015157Z-2575733](test-results/2026-11-01-015157Z-2575733/summary.md) — Recorded CPU run or unrun protocol; preserve the exact pin and literal PASS/FAIL/not_run boundary.
+
+- [performance: NOT RUN](test-results/2026-11-01-015325Z-performance/summary.md) — Recorded CPU run or unrun protocol; preserve the exact pin and literal PASS/FAIL/not_run boundary.
+
+- [Owning-lane handoff](test-results/2026-11-01-021024Z-2649627/owner-handoff.md) — Recorded CPU run or unrun protocol; preserve the exact pin and literal PASS/FAIL/not_run boundary.
+
+- [CPU test run 2026-11-01-021024Z-2649627](test-results/2026-11-01-021024Z-2649627/summary.md) — Recorded CPU run or unrun protocol; preserve the exact pin and literal PASS/FAIL/not_run boundary.
+
+- [performance: NOT RUN](test-results/2026-11-01-021108Z-performance/summary.md) — Recorded CPU run or unrun protocol; preserve the exact pin and literal PASS/FAIL/not_run boundary.
+
+- [Owning-lane handoff](test-results/2026-11-01-022031Z-2705975/owner-handoff.md) — Recorded CPU run or unrun protocol; preserve the exact pin and literal PASS/FAIL/not_run boundary.
+
+- [CPU test run 2026-11-01-022031Z-2705975](test-results/2026-11-01-022031Z-2705975/summary.md) — Recorded CPU run or unrun protocol; preserve the exact pin and literal PASS/FAIL/not_run boundary.
+
+- [CPU test run 2026-11-01-030716Z-2750891](test-results/2026-11-01-030716Z-2750891/owner-handoff.md) — Recorded CPU run or unrun protocol; preserve the exact pin and literal PASS/FAIL/not_run boundary.
+
+- [CPU test run 2026-11-01-030716Z-2750891](test-results/2026-11-01-030716Z-2750891/summary.md) — Recorded CPU run or unrun protocol; preserve the exact pin and literal PASS/FAIL/not_run boundary.
+
+- [performance: NOT RUN](test-results/2026-11-01-030838Z-performance/summary.md) — Recorded CPU run or unrun protocol; preserve the exact pin and literal PASS/FAIL/not_run boundary.
+
+- [CPU test run 2026-11-01-034256Z-2845124](test-results/2026-11-01-034256Z-2845124/owner-handoff.md) — Recorded CPU run or unrun protocol; preserve the exact pin and literal PASS/FAIL/not_run boundary.
+
+- [CPU test run 2026-11-01-034256Z-2845124](test-results/2026-11-01-034256Z-2845124/summary.md) — Recorded CPU run or unrun protocol; preserve the exact pin and literal PASS/FAIL/not_run boundary.
+
+- [performance: NOT RUN](test-results/2026-11-01-034522Z-performance/summary.md) — Recorded CPU run or unrun protocol; preserve the exact pin and literal PASS/FAIL/not_run boundary.
+
+- [CPU test run 2026-11-01-041320Z-2905759](test-results/2026-11-01-041320Z-2905759/owner-handoff.md) — Recorded CPU run or unrun protocol; preserve the exact pin and literal PASS/FAIL/not_run boundary.
+
+- [CPU test run 2026-11-01-041320Z-2905759](test-results/2026-11-01-041320Z-2905759/summary.md) — Recorded CPU run or unrun protocol; preserve the exact pin and literal PASS/FAIL/not_run boundary.
+
+- [performance: NOT RUN](test-results/2026-11-01-041548Z-performance/summary.md) — Recorded CPU run or unrun protocol; preserve the exact pin and literal PASS/FAIL/not_run boundary.
+
+- [CPU test run 2026-11-01-043050Z-2950392](test-results/2026-11-01-043050Z-2950392/owner-handoff.md) — Recorded CPU run or unrun protocol; preserve the exact pin and literal PASS/FAIL/not_run boundary.
+
+- [CPU test run 2026-11-01-043050Z-2950392](test-results/2026-11-01-043050Z-2950392/summary.md) — Recorded CPU run or unrun protocol; preserve the exact pin and literal PASS/FAIL/not_run boundary.
+
+- [CPU test run 2026-11-01-045632Z-2998474](test-results/2026-11-01-045632Z-2998474/owner-handoff.md) — Recorded CPU run or unrun protocol; preserve the exact pin and literal PASS/FAIL/not_run boundary.
+
+- [CPU test run 2026-11-01-045632Z-2998474](test-results/2026-11-01-045632Z-2998474/summary.md) — Recorded CPU run or unrun protocol; preserve the exact pin and literal PASS/FAIL/not_run boundary.
+
+- [CPU test run 2026-11-01-052518Z-3081974](test-results/2026-11-01-052518Z-3081974/owner-handoff.md) — Recorded CPU run or unrun protocol; preserve the exact pin and literal PASS/FAIL/not_run boundary.
+
+- [CPU test run 2026-11-01-052518Z-3081974](test-results/2026-11-01-052518Z-3081974/summary.md) — Recorded CPU run or unrun protocol; preserve the exact pin and literal PASS/FAIL/not_run boundary.
+
+- [Selected DPS engine survives kexec with its original TMA helper](../serve/gpu-kexec/experiments/dps/README.md) — Kexec reconstruction or live data-plane experiment; lifecycle, quarantine and timing limits remain explicit.
+
+- [Self-review before full execution](../serve/gpu-kexec/experiments/dps/plan-review.md) — Kexec reconstruction or live data-plane experiment; lifecycle, quarantine and timing limits remain explicit.
+
+- [C2: retain the qualified DPS execution engine through kexec](../serve/gpu-kexec/experiments/dps/plan.md) — Kexec reconstruction or live data-plane experiment; lifecycle, quarantine and timing limits remain explicit.
+
+- [Completed-run self-review](../serve/gpu-kexec/experiments/dps/result-review.md) — Kexec reconstruction or live data-plane experiment; lifecycle, quarantine and timing limits remain explicit.
+
+- [Matched Linux kernel handoff and the root-packaging control](../serve/gpu-kexec/experiments/linux-handoff/results.md) — Kexec reconstruction or live data-plane experiment; lifecycle, quarantine and timing limits remain explicit.
+
+- [Matched kernel-handoff evidence](../serve/gpu-kexec/experiments/linux-handoff/results/README.md) — Kexec reconstruction or live data-plane experiment; lifecycle, quarantine and timing limits remain explicit.
+
+- [Live GPU data-plane continuity through kexec](../serve/gpu-kexec/experiments/resident/README.md) — Kexec reconstruction or live data-plane experiment; lifecycle, quarantine and timing limits remain explicit.
+
+- [Admission: resident GPU work across kexec](../serve/gpu-kexec/experiments/resident/plan.md) — Kexec reconstruction or live data-plane experiment; lifecycle, quarantine and timing limits remain explicit.
+
+- [L1 throughput controls](../serve/gpu-l1/throughput/README.md) — Lane tools and reproduction guide; use the linked measured reports for acceptance.
+
+- [Qualification harness](../serve/megakernel/README.md) — DPS/framework qualification, native port or tuning; bounded numerics and kernel gains remain separate from OS attribution.
+
+- [Uevent/sysfs and controller source cuts evidence](kernel-trim/controls/README.md) — Immutable artifact sizes, SHA256 and source/content provenance; consult the owner verdict and retained limits.
+
+- [Device/class and Netlink command source cuts evidence](kernel-trim/dispatch/README.md) — Immutable artifact sizes, SHA256 and source/content provenance; consult the owner verdict and retained limits.
+
+- [Generic Netlink and ACPI event source cuts evidence](kernel-trim/genl/README.md) — Immutable artifact sizes, SHA256 and source/content provenance; consult the owner verdict and retained limits.
+
+- [Megakernel qualification evidence](megakernel/evidence-index.md) — Immutable artifact sizes, SHA256 and source/content provenance; consult the owner verdict and retained limits.
+
+- [Megakernel build evidence](megakernel/builds/README.md) — Immutable artifact sizes, SHA256 and source/content provenance; consult the owner verdict and retained limits.
+
+- [Native DPS inputs and static evidence](megakernel/native/README.md) — Immutable artifact sizes, SHA256 and source/content provenance; consult the owner verdict and retained limits.
+
+- [Megakernel qualification run evidence](megakernel/results/README.md) — Immutable artifact sizes, SHA256 and source/content provenance; consult the owner verdict and retained limits.
+
+- [DPS optimization evidence](megakernel/optimization/evidence-index.md) — Immutable artifact sizes, SHA256 and source/content provenance; consult the owner verdict and retained limits.
+
+- [Production-kernel source provenance](kernels/evidence-index.md) — Immutable artifact sizes, SHA256 and source/content provenance; consult the owner verdict and retained limits.
+
+- [Production-engine baseline evidence](kernels/results/README.md) — Immutable artifact sizes, SHA256 and source/content provenance; consult the owner verdict and retained limits.
+
+- [resident handoff evidence inventory](../serve/gpu-kexec/experiments/resident/evidence-index.md) — Immutable artifact sizes, SHA256 and source/content provenance; consult the owner verdict and retained limits.
+
+- [dps handoff evidence inventory](../serve/gpu-kexec/experiments/dps/evidence-index.md) — Immutable artifact sizes, SHA256 and source/content provenance; consult the owner verdict and retained limits.
+
+- [linux-handoff handoff evidence inventory](../serve/gpu-kexec/experiments/linux-handoff/results/evidence-index.md) — Immutable artifact sizes, SHA256 and source/content provenance; consult the owner verdict and retained limits.
+
+- [CPU run 2026-11-01-010052Z-2404893 evidence](test-results/2026-11-01-010052Z-2404893/evidence-index.md) — Immutable artifact sizes, SHA256 and source/content provenance; consult the owner verdict and retained limits.
+
+- [CPU run 2026-11-01-011621Z-2457003 evidence](test-results/2026-11-01-011621Z-2457003/evidence-index.md) — Immutable artifact sizes, SHA256 and source/content provenance; consult the owner verdict and retained limits.
+
+- [CPU run 2026-11-01-015157Z-2575733 evidence](test-results/2026-11-01-015157Z-2575733/evidence-index.md) — Immutable artifact sizes, SHA256 and source/content provenance; consult the owner verdict and retained limits.
+
+- [CPU run 2026-11-01-021024Z-2649627 evidence](test-results/2026-11-01-021024Z-2649627/evidence-index.md) — Immutable artifact sizes, SHA256 and source/content provenance; consult the owner verdict and retained limits.
+
+- [CPU run 2026-11-01-022031Z-2705975 evidence](test-results/2026-11-01-022031Z-2705975/evidence-index.md) — Immutable artifact sizes, SHA256 and source/content provenance; consult the owner verdict and retained limits.
+
+- [CPU run 2026-11-01-030716Z-2750891 evidence](test-results/2026-11-01-030716Z-2750891/evidence-index.md) — Immutable artifact sizes, SHA256 and source/content provenance; consult the owner verdict and retained limits.
+
+- [CPU run 2026-11-01-034256Z-2845124 evidence](test-results/2026-11-01-034256Z-2845124/evidence-index.md) — Immutable artifact sizes, SHA256 and source/content provenance; consult the owner verdict and retained limits.
+
+- [CPU run 2026-11-01-041320Z-2905759 evidence](test-results/2026-11-01-041320Z-2905759/evidence-index.md) — Immutable artifact sizes, SHA256 and source/content provenance; consult the owner verdict and retained limits.
+
+- [CPU run 2026-11-01-043050Z-2950392 evidence](test-results/2026-11-01-043050Z-2950392/evidence-index.md) — Immutable artifact sizes, SHA256 and source/content provenance; consult the owner verdict and retained limits.
+
+- [CPU run 2026-11-01-045632Z-2998474 evidence](test-results/2026-11-01-045632Z-2998474/evidence-index.md) — Immutable artifact sizes, SHA256 and source/content provenance; consult the owner verdict and retained limits.
+
+- [CPU run 2026-11-01-052518Z-3081974 evidence](test-results/2026-11-01-052518Z-3081974/evidence-index.md) — Immutable artifact sizes, SHA256 and source/content provenance; consult the owner verdict and retained limits.
+
+- [Test input and build retention receipts](test-results/retention-index.md) — Immutable artifact sizes, SHA256 and source/content provenance; consult the owner verdict and retained limits.
+
 Only Claude edits the governing operator record and design. Documents in
 `docs/proposals/` are proposals; lane reports and manifests establish observed
 results. New evidence indexes describe retained blobs without moving them.
