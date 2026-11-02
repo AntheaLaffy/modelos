@@ -12,7 +12,7 @@ and future moves. Proposed paths are not completed results.
 - [Operator instructions](user-instruction.md) — governing verbatim operator record; lane briefs are excluded.
 - [Design](design.md) — coordinator-adopted goals, requirements, system model, architecture, claims and evidence-backed milestones.
 - [Repository layout](repo-layout.md) — current tree, committed-artifact audit and concrete per-owner residual moves.
-- [Kernel trimming](kernel-trim/README.md) — public source publication, profile reproduction and historical boot/size progression.
+- [Kernel trimming](kernel-trim/README.md) — Fifteen-patch event/Netlink source cuts, profile reproduction and historical boot/size progression.
 - [Kernel classification](kernel-trim/trim/classification.md) — removed and retained code, source call chains and current boundaries.
 - [Direct RM](kernel-trim/trim/direct-rm.md) — kernel NVIDIA interface, submission sequence and unperformed hardware acceptance.
 - [Minimal CPU serving](minimal-serve/README.md) — Qwen3-0.6B engine, protocol, token checks, cancellation, reclamation and lifecycle.
@@ -366,6 +366,24 @@ and future moves. Proposed paths are not completed results.
 - [CPU test run 2026-11-01-235622Z-2188959](test-results/2026-11-01-235622Z-2188959/summary.md) — Complete CPU PASS at project 10ba9b0, with source reconstruction, immutable evidence and cleanup.
 
 - [Latest CPU regression evidence](test-results/2026-11-01-235622Z-2188959/evidence-index.md) — Complete CPU PASS at project 10ba9b0, with source reconstruction, immutable evidence and cleanup.
+
+- [Event input and Netlink control removal](kernel-trim/events.md) — Event/Netlink input and thermal-management cuts, retained internal consumers and six-profile CPU validation.
+
+- [Owning-lane handoff](test-results/2026-11-01-001401Z-2255050/owner-handoff.md) — Published thirteen-patch CPU PASS at project 258324e; preserve this checkpoint independently of later fifteen-patch acceptance.
+
+- [CPU test run 2026-11-01-001401Z-2255050](test-results/2026-11-01-001401Z-2255050/summary.md) — Published thirteen-patch CPU PASS at project 258324e; preserve this checkpoint independently of later fifteen-patch acceptance.
+
+- [Event-input and Netlink source-cut evidence](kernel-trim/events/README.md) — Immutable sizes, SHA256 and content provenance for the two event/Netlink input cuts.
+
+- [Published thirteen-patch CPU checkpoint evidence](test-results/2026-11-01-001401Z-2255050/evidence-index.md) — Published thirteen-patch CPU PASS at project 258324e; preserve this checkpoint independently of later fifteen-patch acceptance.
+
+- [Owning-lane handoff](test-results/2026-11-01-002819Z-2312034/owner-handoff.md) — Fifteen-patch CPU PASS at project 5529a4d, with reconstructed-tree, build/runtime and cleanup proof.
+
+- [CPU test run 2026-11-01-002819Z-2312034](test-results/2026-11-01-002819Z-2312034/summary.md) — Fifteen-patch CPU PASS at project 5529a4d, with reconstructed-tree, build/runtime and cleanup proof.
+
+- [performance: NOT RUN](test-results/2026-11-01-004308Z-performance/summary.md) — Performance protocol remains NOT RUN; mature/fast-kernel engine eligibility is not measured acceptance.
+
+- [Fifteen-patch CPU acceptance evidence](test-results/2026-11-01-002819Z-2312034/evidence-index.md) — Fifteen-patch CPU PASS at project 5529a4d, with reconstructed-tree, build/runtime and cleanup proof.
 
 Only Claude edits the governing operator record and design. Documents in
 `docs/proposals/` are proposals; lane reports and manifests establish observed

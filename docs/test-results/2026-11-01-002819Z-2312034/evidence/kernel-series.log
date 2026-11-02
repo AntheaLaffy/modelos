@@ -1,0 +1,8 @@
+Cloning into '/workspaces/src/linux-series'...
+warning: source repository is shallow, ignoring --local
+warning: --local is ignored
+HEAD is now at 4c53bcc1d docs: export the event input and thermal management cuts
+Exported 15 patches on base 2ff600d29ee478d0a8d46ef8a58afb5e038fe692 to /workspaces/src/linux-series-patches
+Previous HEAD position was 4c53bcc1d docs: export the event input and thermal management cuts
+HEAD is now at 2ff600d29 Linux 6.18.57
+KERNEL_SERIES_RECONSTRUCTED 15 15fcec011bfbb3a6af5d99e28091decd41ad7ea1

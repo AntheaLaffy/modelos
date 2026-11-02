@@ -201,7 +201,7 @@ C1 performance result. [Owner capsule](../serve/gpu-l2/results/doorbell-and-fecs
 
 | Claim in governing design | Suite/evidence that would demonstrate it | Current status |
 | --- | --- | --- |
-| C1: model-aware ownership improves machine resource use at a fixed serving SLO | `performance`: same Core/backend ModelOS versus strongest tuned Linux, fixed serving SLO/load, background LoRA progress, P99/goodput and total machine costs; also test design section 0's 1.3x best-system goodput/step-time objective against the strongest supported engines | **Not demonstrated.** Protocol only, not run, including the added prefill/mixed/offload scenes. CPU request scheduling and lane-recorded L1 token equality are prerequisites, not C1 benefit. |
+| C1: model-aware ownership improves machine resource use at a fixed serving SLO | `performance`: same Core/backend ModelOS versus strongest tuned Linux, fixed serving SLO/load, background LoRA progress, P99/goodput and total machine costs; also test design section 0's 1.3x best-system goodput/step-time objective against the strongest supported engines | **Not demonstrated.** Protocol only, not run, including the added prefill/mixed/offload scenes and quote-48 engine qualification. CPU request scheduling and lane-recorded L1 token equality are prerequisites, not C1 benefit. |
 | C2: model state lifetime independent of runtime/kernel | `gpu-k1` checked resumed token with retained weight/code/prefix/KV integrity manifest, plus cold/reload controls and GB10 physical-memory/KV-capacity accounting. Report K1 reconstruction versus K2 live-context continuity independently; design decision D2 requires K2 or an equivalent mechanism before calling C2 complete. | **Request-data continuity now lane-demonstrated; full C2 unqualified.** Twelve positive K1 guests retain actual GPU-generated KV/cursor at 8/32 emitted tokens and check 8 resumed tokens each (96 total), with a zeroed new GPU VA. Corrupted state rejects before inference. Restore pause medians are 6.024/6.234 s; every restore misses 5 s and gateway reconnection is unmeasured. Serial prefix replay is not an optimized-Linux recovery baseline. K2 remains the WPR2 negative; multiple requests, Job state and full C2 completion remain unqualified. No GPU rerun by this lane. |
 | C3: load-time protection in one privileged address space | Future `isolation` adversarial spatial/temporal ownership suite, then paired checks-on/off overhead; reject cross-request/stale-generation/late-DMA accesses and preserve victim golden outputs | **Deferred, not demonstrated.** Operator quote 41/design section 0 removes isolation from current requirements. The stub launches nothing and is not a CPU/performance acceptance gate. Normal token equality, arena balance and Rust compilation do not establish C3. |
 
@@ -213,13 +213,13 @@ failure are in the dated summary under `docs/test-results/`; historical
 October 31 static failures remain immutable.
 
 The [November 1 consolidated CPU rerun](test-results/2026-11-01-summary.md),
-`2026-11-01-235622Z-2188959` at project `10ba9b05`, is **PASS**.
-It applies 13 official core patches from trim pin `eb321a69` to
-fresh v6.18.57; actual tree `6a5e4ea947a4b5b8c993081c1e9765d0dd9eb4a8` matches the current trim record
+`2026-11-01-002819Z-2312034` at project `5529a4dc`, is **PASS**.
+It applies 15 official core patches from trim pin `4c53bcc1` to
+fresh v6.18.57; actual tree `15fcec011bfbb3a6af5d99e28091decd41ad7ea1` matches the current trim record
 within the run. Unit, both C/Rust build/static/KVM profiles and serving source
 `805e7ba2` pass. The common static audit has no forbidden symbols;
 5x64 equality, concurrency/cancel and 100-request reclamation pass. The prior
-233945Z, 232433Z, 230810Z, 225448Z and 221341Z successes, ENOSPC attempt and earlier static failures remain separate
+001401Z, 235622Z, 233945Z, 232433Z, 230810Z, 225448Z and 221341Z successes, ENOSPC attempt and earlier static failures remain separate
 immutable records. This is CPU functional acceptance, not proof of the
 Rust/mature-GPU architecture or C1/C2/C3. No GPU suite or full matched
 performance experiment was run by the test lane.
@@ -266,12 +266,24 @@ governing design or evidence that its targets were achieved.
 | Axis | Exact values |
 | --- | --- |
 | Platform/model rows | RTX 5090 × {Qwen3-0.6B, Llama-3.2-1B, Qwen3-8B}; GB10 × {Qwen3-30B-A3B} |
-| Systems | Linux + same Core/backend; tuned Linux + same Core/backend; ModelOS + same Core/backend; best-tuned vLLM; best-tuned SGLang; best-tuned TensorRT-LLM; Linux mature megakernel (MPK/chosen backend) |
+| Systems | Linux + same Core/backend; tuned Linux + same Core/backend; ModelOS + same Core/backend; best-tuned vLLM; best-tuned SGLang; best-tuned TensorRT-LLM; Linux qualified mature megakernel or standard fast-kernel Graph set (quote 48) |
 | Arrivals | Five fixed prompt texts from the CPU reference, 64 new tokens, evenly spaced; first 10000 arrivals from the pinned BurstGPT test split with relative timing rescaled to offered rate |
 | Background | None; one continuous same-model LoRA job |
 | Offered rates | 25%, 50%, 75%, 90% of tuned-Linux isolated capacity for that platform/model/arrival contract |
 | Replication | Five independent repetitions; RNG seed 0 shuffles system order within each matched block |
 | Window | 1000 warmup arrivals excluded; then 10000 offered arrivals, with draining and all failures/rejections reported |
+
+Quote 48/design section 0 gates the reference engine: prefer a qualified
+mature megakernel framework on the target architecture; otherwise use a
+qualified standard fast-kernel set under CUDA Graph, including
+flash-attention-style attention and cuBLASLt/Triton GEMMs. Freeze exact
+framework/version/compiler/cubin/layout and math/resource identities, and
+use the same engine on Linux and ModelOS. Independent model/shape numerics
+and actual kernel-only execution must qualify it before primary performance
+sampling. Missing support stays blocked/not_run. Handwritten paths remain
+functional and smallest-size experiments; their diagnostic controls cannot
+supply an eligible primary-performance win. This is an engine eligibility
+rule within the seven system slots, not a new matrix axis or a new result.
 
 This is 4 × 7 × 2 × 2 × 4 × 5 = **2240 logical cells**, not 2240 executed
 experiments. Before admission, freeze exact model/tokenizer/precision/backend/
