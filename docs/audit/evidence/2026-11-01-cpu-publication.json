@@ -1,0 +1,363 @@
+{
+  "snapshot": "964e7de4e1384cc5574ea8877b53e73ae8ead193",
+  "GPU_used": false,
+  "guests_started": 0,
+  "inventory": {
+    "rows": 1188,
+    "failures": []
+  },
+  "source_reconstruction": {
+    "mode": "independent audit-owned bare index; read-only public object cache",
+    "patches": [
+      {
+        "commit": "f7ffed0bbbae90e435d224fcc5802161daef8ac4",
+        "patch_sha256": "133598516d50206133182818d0900d65472e652c38e5d9fe4bc3b0225abba3b0",
+        "applied": true
+      },
+      {
+        "commit": "ae7ee0f9fb6a6d9da8f9982f0384990445d664bb",
+        "patch_sha256": "71bdd9928081c27f8b0f6533166655ef75d552149016b2157443150d16972518",
+        "applied": true
+      },
+      {
+        "commit": "915f1376af63310db031fd973ee81e56dc368394",
+        "patch_sha256": "0f6b999126915aae8c3caa567fcacb3f85ce600ebad8d2735d4a2aea0597f18f",
+        "applied": true
+      },
+      {
+        "commit": "73ae10c617992734732ab7da20f7688253cbd9cc",
+        "patch_sha256": "b310d51d880a74b90d41b38ae634842bac084b919dbc564c1a53b06b0162bd8b",
+        "applied": true
+      },
+      {
+        "commit": "5ad25cae0e4a81d605a8fad6749e2f2b5eafbd29",
+        "patch_sha256": "fc05113946f886745f4f85619d29a1a099cb551b30c55e057a99beef131d8f68",
+        "applied": true
+      },
+      {
+        "commit": "53f3f30bdd96f69c1f6990f9a1fcb97509d4543a",
+        "patch_sha256": "4e30b4fb8e97e1a4099bb39f49655b8c28dd959ddc7ae79130bb3e28399c5ecd",
+        "applied": true
+      },
+      {
+        "commit": "d0a6c9fd58abcc22e5c15f0fe90a46d1d029e772",
+        "patch_sha256": "24752ca85f34ab364baf5b81b8dd89133c2ccb0e7dd65e63daae43f3fc384725",
+        "applied": true
+      },
+      {
+        "commit": "b4a80d1a3e10cd1585888d2317306aca2ed2feba",
+        "patch_sha256": "28db187c5508358395d2692b173e4432f9eb6c0f56a9fa58fbee2f188af793d7",
+        "applied": true
+      },
+      {
+        "commit": "9ecd8efd56dc52aec84140c4af86d92f579d70e7",
+        "patch_sha256": "82384cf98df5715ed6bfc1ed6e049c7c5273cd52b15fd70d15749b76d13d4273",
+        "applied": true
+      },
+      {
+        "commit": "80f07dc9512651d2f90b405e9acf6b19d57c56cf",
+        "patch_sha256": "2898af77b27e393efa785eb176fc4219b00ac02d1962399635049adcd48c6912",
+        "applied": true
+      },
+      {
+        "commit": "096922622e9895141580fde8ab6a8b638d604b69",
+        "patch_sha256": "1a4be26f31f480c31c4f2475d77e77520bccea73963cee9500cdf0f077021e99",
+        "applied": true
+      },
+      {
+        "commit": "0f92600c8f802ed10daf259566f1f6ac0c274137",
+        "patch_sha256": "fd5759dc1487cb200abc20632cfef3c0c83ccf95ddbdfa9052ed27209194fe7c",
+        "applied": true
+      },
+      {
+        "commit": "05ce6d169ec6cbbd124c3795912f008e6cdbe7dd",
+        "patch_sha256": "c11350e3ea899ad43a369ddc777914a29f09ced72c04531b6c358080b5b8b20f",
+        "applied": true
+      },
+      {
+        "commit": "5c3f6d8659aed34c694b266a93724f42cdb55e0d",
+        "patch_sha256": "84b29cac8b0e65463d7537e1109b431a1917e6d71f7ce8455a88e6dfea30c341",
+        "applied": true
+      },
+      {
+        "commit": "99201c68e96fa6e3da7cc63fc3f785a05ab9c628",
+        "patch_sha256": "c9ee4e79002e7eec0b853da970785a1200a69791f12d23358679e50851fb399f",
+        "applied": true
+      },
+      {
+        "commit": "17b6f0490f95c622579352c2aca6db96bb34c1ae",
+        "patch_sha256": "048567249964965cdd583ed85fa4415394a53966bb20269137517f32e12fd504",
+        "applied": true
+      },
+      {
+        "commit": "020c20a403046e32e1bbe33a42ae748d69c8393c",
+        "patch_sha256": "1789ec5b23a4917c0bcc7bd809778389f00b09e0d14beadd1a4474c515796c89",
+        "applied": true
+      },
+      {
+        "commit": "1dcbc0e62af413efce27e2ada5473e95f48ce7de",
+        "patch_sha256": "d5590c1955220fe4e67579c1247d58a086e99c695fe27acb354240109a2de9e7",
+        "applied": true
+      },
+      {
+        "commit": "9fe7bf88e01a04ac7c83531162c0322899b553b6",
+        "patch_sha256": "397407ee78615118a214af373c2760f5d42cfc2b64ba7a99fb784c1a111fcf4c",
+        "applied": true
+      },
+      {
+        "commit": "4e3a2f89e3c4c589c62b73e98a907fe2f21ad040",
+        "patch_sha256": "e202593da80bdb915883f6dc6050ee461b3c2ee85af37075e236fdd221cf8110",
+        "applied": true
+      }
+    ],
+    "tree": "04f4b18a9175a1e9537601cdadbbb0784f47dc1a",
+    "seconds": 1.9635141170583665,
+    "owner_checkout_modified": false,
+    "pass": true
+  },
+  "source_comparisons": [
+    {
+      "host": "serve/qwen.h",
+      "fork": "init/modelos_serve/qwen.h",
+      "equal": true,
+      "host_sha256": "1fbd5475f1087e136416169b264bd513ddd9d56804f58dc29635832e7c52c858",
+      "fork_sha256": "1fbd5475f1087e136416169b264bd513ddd9d56804f58dc29635832e7c52c858"
+    },
+    {
+      "host": "serve/qwen_fp.c",
+      "fork": "init/modelos_serve/qwen_fp.c",
+      "equal": true,
+      "host_sha256": "f9f13afd649b752422ebfdca827af8abff19dab8c8a835836771780066ec09b9",
+      "fork_sha256": "f9f13afd649b752422ebfdca827af8abff19dab8c8a835836771780066ec09b9"
+    },
+    {
+      "host": "serve/serve_core.c",
+      "fork": "init/modelos_serve/serve_core.c",
+      "equal": false,
+      "host_sha256": "7d98e8ec5ff6f9b15fa27ab3a9bade1c3d422eb4bd4aba143cbe43410be2add9",
+      "fork_sha256": "dc1dfe291702f1b67701c7d95d2649d4a45a4acf06d24a5f18b10d8b0356fcfb",
+      "diff": "evidence/serve_core.c-source-mismatch.diff"
+    },
+    {
+      "host": "serve/Makefile.kernel",
+      "fork": "init/modelos_serve/Makefile",
+      "equal": true,
+      "host_sha256": "cae7f39f44a8aebf0c3591bafe732ea3aa763bca6ebc205c733e9148a553ef4d",
+      "fork_sha256": "cae7f39f44a8aebf0c3591bafe732ea3aa763bca6ebc205c733e9148a553ef4d"
+    }
+  ],
+  "budget_prose_error": {
+    "path": "docs/test-results/2026-11-01-034256Z-2845124/summary.md",
+    "line": 12,
+    "says": "644096-byte image budgets",
+    "actual_image_bytes": 644096,
+    "actual_budget_bytes": 708608,
+    "owner": "test",
+    "severity": "low",
+    "finding": "A12 subdetail; does not change PASS"
+  },
+  "formal": {
+    "run": "2026-11-01-034256Z-2845124",
+    "project": "cd07278dd05cd5da454cc319bed1eeeac880d85b",
+    "status": "fail",
+    "suites": [
+      {
+        "suite": "unit",
+        "status": "pass",
+        "seconds": 100.43057131767273
+      },
+      {
+        "suite": "kernel",
+        "status": "pass",
+        "seconds": 274.42482447624207
+      },
+      {
+        "suite": "integration",
+        "status": "fail",
+        "seconds": 40.52989053726196
+      }
+    ],
+    "receipt_consistency": true,
+    "artifacts": [
+      {
+        "path": "/workspaces/build/tests/2026-11-01-034256Z-2845124/workspaces/build/modelos-trim-cpu/arch/x86/boot/bzImage",
+        "exists": true,
+        "bytes": 644096,
+        "sha256": "babee92159222f45c12276f12a2e0bad0b2b830262a3ee59a541f47c445c57ba",
+        "pass": true
+      },
+      {
+        "path": "/workspaces/build/tests/2026-11-01-034256Z-2845124/workspaces/build/modelos-trim-cpu/vmlinux",
+        "exists": true,
+        "bytes": 10999496,
+        "sha256": "18ce8ca35cdc70efd57f3ebd8bdbd64502d6ca4e27bc51bbec507e42b8cfd67e",
+        "pass": true
+      },
+      {
+        "path": "/workspaces/build/tests/2026-11-01-034256Z-2845124/workspaces/build/modelos-trim-cpu/.config",
+        "exists": true,
+        "bytes": 40360,
+        "sha256": "d80307ffbc3d8a7986f76124cfeab64e1cd390c866c36f73e3003c2ddb84bc04",
+        "pass": true
+      },
+      {
+        "path": "/workspaces/build/tests/2026-11-01-034256Z-2845124/workspaces/build/modelos-trim-cpu-rust/arch/x86/boot/bzImage",
+        "exists": true,
+        "bytes": 644096,
+        "sha256": "261743c60203d2e6d27a06a0de5d675ef155eae26e186f4923dacb23ac0591ca",
+        "pass": true
+      },
+      {
+        "path": "/workspaces/build/tests/2026-11-01-034256Z-2845124/workspaces/build/modelos-trim-cpu-rust/vmlinux",
+        "exists": true,
+        "bytes": 11010800,
+        "sha256": "4293ec2ca4ddeca59e54a6ccbeeabaaef3c1f3868cf049530192c14203487871",
+        "pass": true
+      },
+      {
+        "path": "/workspaces/build/tests/2026-11-01-034256Z-2845124/workspaces/build/modelos-trim-cpu-rust/.config",
+        "exists": true,
+        "bytes": 40934,
+        "sha256": "943d280a8fee0d23295eadb34bde7db4b3b26bac8c53b54409bab5b1cf5335d2",
+        "pass": true
+      }
+    ],
+    "raw_guest_metadata": [],
+    "source_inputs_removed": true,
+    "numerical_checks": {
+      "host_checks": 6,
+      "all_equal": true,
+      "hidden_comparisons": 252,
+      "hidden_max_abs": 0.00390625,
+      "all_capacity_position_layer_tuples": 252
+    },
+    "kernel_logs": {
+      "modelos-trim-cpu": {
+        "workers4": true,
+        "CPL0_mm_none": true,
+        "qmp_quit": true
+      },
+      "modelos-trim-cpu-rust": {
+        "workers4": true,
+        "CPL0_mm_none": true,
+        "qmp_quit": true
+      }
+    },
+    "reference_sha256": "6c1a8662b5ba65057ac80f4e66afbf9aa2e77a27b9cd57723be8a85d07048a37",
+    "host_aggregate_rows": [
+      {
+        "case": 0,
+        "expected": 1,
+        "actual": 1,
+        "equal": true,
+        "seconds": 0.18507336406037211,
+        "first_mismatch": null
+      },
+      {
+        "case": 1,
+        "expected": 64,
+        "actual": 64,
+        "equal": true,
+        "seconds": 10.3165263379924,
+        "first_mismatch": null
+      },
+      {
+        "case": 2,
+        "expected": 64,
+        "actual": 64,
+        "equal": true,
+        "seconds": 7.862610895885155,
+        "first_mismatch": null
+      },
+      {
+        "case": 3,
+        "expected": 64,
+        "actual": 64,
+        "equal": true,
+        "seconds": 9.347397468984127,
+        "first_mismatch": null
+      },
+      {
+        "case": 4,
+        "expected": 64,
+        "actual": 64,
+        "equal": true,
+        "seconds": 12.763646546052769,
+        "first_mismatch": null
+      },
+      {
+        "case": 5,
+        "expected": 64,
+        "actual": 64,
+        "equal": true,
+        "seconds": 11.952977393986657,
+        "first_mismatch": null
+      }
+    ]
+  },
+  "builds": [
+    {
+      "component": "serve",
+      "exit": "1",
+      "seconds": "0"
+    },
+    {
+      "component": "l1-default",
+      "exit": "0",
+      "seconds": "147"
+    }
+  ],
+  "literal_serve_failure": "/workspaces/repository/serve/serve_core.c /workspaces/src/linux-serve/init/modelos_serve/serve_core.c differ: char 775, line 31\n",
+  "census": {
+    "local": 1723,
+    "broken": [],
+    "artifact_rows": 0,
+    "artifact_failures": [],
+    "external": 1491,
+    "external_status": {
+      "200": 276,
+      "inaccessible": 1215
+    },
+    "commit_candidates": 458,
+    "json_errors": [],
+    "external_cache": "/workspaces/build/audit/20261101-native/audit-links.json; unchanged URLs reused; not live semantic verification"
+  },
+  "artifact_checks": {
+    "arch/x86/boot/bzImage": {
+      "path": "/workspaces/build/audit/20261101-verdict/l1-view/build/gpu-serve/modelos-l1-efi/arch/x86/boot/bzImage",
+      "bytes": 95417344,
+      "sha256": "c7d31e58c3e861c9bb04d1e7c5d14bd77cc4a895937b693fbbe30aef0581dfbb"
+    },
+    "vmlinux": {
+      "path": "/workspaces/build/audit/20261101-verdict/l1-view/build/gpu-serve/modelos-l1-efi/vmlinux",
+      "bytes": 142393944,
+      "sha256": "63a2efced972bbb88b3cfd9f1df71b6d0737fd87ad6ad99023890bfe49cd8fa5"
+    },
+    ".config": {
+      "path": "/workspaces/build/audit/20261101-verdict/l1-view/build/gpu-serve/modelos-l1-efi/.config",
+      "bytes": 45450,
+      "sha256": "a86df262e442b35964e881b0417b1242ea603266f63ef279a4bcc33c87a2dd2d"
+    }
+  },
+  "entry_audit": {
+    "file": "/workspaces/build/audit/20261101-verdict/l1-view/build/gpu-serve/modelos-l1-efi/vmlinux",
+    "default_user_gdt": {
+      "4": "0x0",
+      "5": "0x0",
+      "6": "0x0"
+    },
+    "remaining_user_entry_symbols": [],
+    "cpu_syscall_return_instructions": [],
+    "kernel_iret_instructions": 6,
+    "definition": "Static final-ELF check, not a runtime transition counter or hardware proof. Kernel IRET remains for IRQ/NMI return."
+  },
+  "own_cleanup": {
+    "files": 1278,
+    "logical_bytes": 381276012,
+    "scope": "completed own L1 .o/.a only; image/ELF/config/logs retained"
+  },
+  "raw_root": "/workspaces/build/audit/20261101-verdict",
+  "audit_setup_error": "Initial readback looked for serve/reference.json; corrected to committed docs/minimal-serve/reference.json. No product failure or changed golden.",
+  "publication_parent": "964e7de4e1384cc5574ea8877b53e73ae8ead193",
+  "later_paths_not_independently_accepted": []
+}

@@ -4,20 +4,24 @@ Updated **2026-11-01 (America/Los_Angeles)** by the local Codex audit lane.
 Governing direction: quote 43, [design](../design.md), [test plan](../test-plan.md)
 and [contribution rules](../../CONTRIBUTING.md).
 
-**Current independently audited snapshot7a3c131: default CPU build regresses.**
-A02 is reopened HIGH: serve/build.sh rejects public9b1675cd versus the older
-repository application copy before compilation. Earlier805e7ba2 build/runtime
-passes remain historical, and A01 remains closed for its tested images.
-Findings: **1 high,11 medium,1 low open**. New A19 requires an exact tested
-public-fork binding for the accepted patched DPS receiver. Native DPS passes
-1792-token same-cubin checks; resident GPU queue continuation passes24 new
-tokens with old resources quarantined. These do not complete C1/fullC2,
-production serving or nativeGB10; C3 remains deferred. No audit GPU was used.
+**Current independently audited snapshot 964e7de: default CPU build still fails.**
+A02 remains HIGH at public a2eec0ec: repository serve_core.c differs from its
+fork copy before compilation. The latest formal all-run is FAIL (unit and
+20-patch kernel PASS; serving integration build FAIL). Six kernel artifact
+hashes and the independently reconstructed source tree verify. Findings:
+**1 high, 11 medium, 1 low open**. Default L1 compiles in 147 s; this does not
+qualify the CPU recipe or new GPU runtime. A19 public receiver binding remains.
+Five broken fragments are repaired; A12 retains other details and a new
+size/budget-label error. C1/full C2/production/GB10 remain unqualified;
+C3 is deferred. No GPU or guest was used by this audit increment.
 
 ## Audits and evidence
 
-- **[Latest native/publication audit](2026-11-01-native-publication.md)** — snapshot7a3c131; reopened A02 source-copy mismatch, new A19 public receiver binding, native1792-token pair and resident24-token positive.
-- **[Latest bounded evidence](evidence/2026-11-01-native-publication.json)** — fresh81s canonical/153s default-L1 builds, literal serveFAIL, actual analyzer readbacks and five broken fragments.
+- **[Latest CPU publication audit](2026-11-01-cpu-publication.md)** — 964e7de; current a2eec0ec failure, formal unit/kernel PASS versus integration FAIL, independent 20-patch source reconstruction, six artifact hashes and navigation repair.
+- **[Latest bounded evidence](evidence/2026-11-01-cpu-publication.json)** — fresh 147 s default L1, literal default serve failure, formal readback, patch hashes/tree and cache-bounded census.
+
+- **[Previous native/publication audit](2026-11-01-native-publication.md)** — snapshot7a3c131; reopened A02 source-copy mismatch, new A19 public receiver binding, native1792-token pair and resident24-token positive.
+- **[Previous bounded evidence](evidence/2026-11-01-native-publication.json)** — fresh81s canonical/153s default-L1 builds, literal serveFAIL, actual analyzer readbacks and five broken fragments.
 
 - **[Previous receive/recovery audit](2026-11-01-receive-recovery.md)** — d9ee385 CPU experiment; d902aa6 K/L2/census,94738a2 formal readback. A06 reproduced with three16-slot controls; normal115-release acceptance recovers; matched K1 and UUID-bound SM replay verify.
 - **[Previous bounded evidence](evidence/2026-11-01-receive-recovery.json)** — actual probes/arrays,152s serve and175s SM builds, preserved audit setup failures, stopped CPU guests,120 continuation checks/nine K artifacts and nine L2 binaries.
@@ -57,9 +61,9 @@ production serving or nativeGB10; C3 remains deferred. No audit GPU was used.
   [original build results](evidence/2026-11-01-builds.tsv).
 
 The previous complete CPU passes below are historical and do not validate the
-new default9b source binding; A02 now blocks clean serving acceptance.
+new default a2eec0ec source binding; A02 now blocks clean serving acceptance.
 
-The latest independently checked formal tests/run.sh all is
+The latest independently checked complete PASS remains historical:
 2026-11-01-015157Z-2575733 atd9ee385 (published94738a2):
 Unit109.981022s, Kernel272.349963s,
 Integration288.415718s, all PASS. All17 source patches/tree,
@@ -86,7 +90,7 @@ acceptance. Quote48/deferredC3/fullC2/nativeGB10 boundaries remain.
 | ID | Severity / state | Owner and paths | Required outcome |
 | --- | --- | --- | --- |
 | A01 | High, **closed** | serve; `serve/build.sh`, `serve/client.py`, public `init/modelos_serve/` | New public serving source removes the four user-entry/MM roots; independent static and runtime integration pass. |
-| A02 | High, **reopened** | serve; serve/sources.env, build.sh:26-29, serve_core.c | Public9b application differs from project at line31; align intended source contract without bypassing cmp, then clean build/full CPU acceptance. |
+| A02 | High, **reopened** | serve; serve/sources.env, build.sh:26-29, serve_core.c | Public a2eec0ec application differs from project at line31; align intended source contract without bypassing cmp, then clean build/full CPU acceptance. |
 | A03 | Medium | serve/L1; public `805e7ba2:init/modelos_l1/launch.c:143-147`, `4dfa3bc:replay.c:355`, image producer | Validate the complete selected image/layout/platform contract before resource admission; the trusted fixture still checks only magic/byte count here. |
 | A04 | Medium, **closed** | serve/L1; public `replay.c` | Resource bindings precede the CPU source mapping; the old allocation-return mapping leak is gone. |
 | A05 | Medium | serve/L1; public `35df7f4:init/modelos_l1/probe.c:110-112` | Retain resource/adapter ownership if recursive RM free fails instead of releasing it as if free succeeded. |
@@ -96,7 +100,7 @@ acceptance. Quote48/deferredC3/fullC2/nativeGB10 boundaries remain.
 | A09 | Medium | perf published; `serve/perf/trace.py:24-43` | Include intersecting CPU/API intervals and clip them to the declared measurement span before union accounting. |
 | A10 | Medium, partial | Claude; protected `docs/design.md` | Reconcile current test/KHO/K1 evidence, the resolved D1 clarification and deferred isolation. CPU functional completion now has independent support; preserve old failed snapshots. |
 | A11 | Medium, **closed** | kexec + repo + Claude; `docs/gpu-serve/kexec.md`, caller links | Original six IDs/21 callers repaired by f7e21b8; new timing anchor regression repaired by ef6b8ba. Access guide supplies primary mirrors/private access requirements. Git inventory objects verify; anonymous access limits remain explicit. |
-| A12 | Low | serve/L1 + trim + test + repo; evidence/navigation/legacy patch paths | Fix new throughput recipe stage ordering; identify committed inputs for frozen-protocol regeneration; test-reference selector/schema detail is closed by5529a4d/feb47fd and verified in the17-patch formal run. Preserve owner migration/provenance; older native ordered prepare.sh remains valid. |
+| A12 | Low | serve/L1 + trim + test + repo; evidence/navigation/legacy patch paths | Five fragment defects closed by8f0d977. Correct test summary size/budget label and plan20/17 count. Fix throughput recipe stage ordering; identify committed inputs for frozen-protocol regeneration; test-reference selector/schema detail is closed by5529a4d/feb47fd and verified in the17-patch formal run. Preserve owner migration/provenance; older native ordered prepare.sh remains valid. |
 | A13 | Medium | l2; `serve/gpu-l2/results/continuation.json:180,281,382` and capsule production | Distinguish exact sections from families. Newcontrol-phase data=637056 versus family736032; four new vmlinux capsules each include98976percpu bytes under that label. Binary hashes/text/rodata savings already agree. |
 | A14 | Medium, **closed** | test/repo/serve; test/serve artifact inventories | Owners pinned immutable rows; all 19 first fixed rows and the later 650-row inventory verify through exact Git object bytes/digests. |
 | A15 | Medium, **closed** | serve/repo; `serve/gpu-l1/README.md:3,26` | New resource-trace row discrepancy found at f7c21d1; d9b3e77 pins the correct 7080-byte blob, digest and total. |
@@ -108,10 +112,10 @@ acceptance. Quote48/deferredC3/fullC2/nativeGB10 boundaries remain.
 
 The first six findings' source/validation context remains in the original
 audit; current source line shifts and all closure evidence are in the follow-up.
-At7a3c131:1188 immutable inventories match Git bytes;1685 local links include
-five broken proposal-to-megakernel fragments. No JSON parse errors. Of1482
-external URLs,274 return200 and1208 are inaccessible, cache boundaries explicit.
-A12 includes these navigation defects; documentation is not all green.
+At964e7de:1188 immutable inventories match exact Git bytes; all1723 local
+links resolve after8f0d977. No JSON parse errors. Of1491 external URLs,
+276 return200 and1215 are inaccessible; unchanged URL checks reuse cache.
+This is mechanical resolution, not universal live citation acceptance.
 
 ## Destination gaps and verified progress
 
@@ -124,9 +128,10 @@ A12 includes these navigation defects; documentation is not all green.
 
 ## Fixes and delivery
 
-This increment reopens A02, adds A19, corrects native DPS/resident continuity
-status and records five new broken fragments under A12. Only audit paths
-change. Three build verdicts, source-cache setup attempts, exact outputs and
+This increment retains A02 at a2eec0ec and A19, verifies the new formal CPU
+failure, closes five fragment defects, and records two low-severity test prose
+errors under A12. The preceding native/resident audit remains historical. Only audit paths
+change. Current and historical build verdicts, exact source/output identities and
 limits remain literal; no GPU or guest was used. Completed own intermediates
 were reclaimed with final artifacts and full logs unchanged.
 
