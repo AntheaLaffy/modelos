@@ -99,4 +99,21 @@ reproduces.
 
 ## Unit rerun
 
-Pending step 3: run `tests/run.sh unit` in the Workspace; exit code and last 20 lines are appended below by that step.
+Command: `tests/run.sh unit` (documented equivalent of `python3 tests/run.py unit`), run in the Workspace at commit `2016507de4a4419243373e3eb8b6f647509d1b11`.
+
+Exit code: `0`
+
+Last 20 lines of its output:
+
+```
+# CPU test run 2026-11-02-090132Z-3620941
+
+Commit: `2016507de4a4419243373e3eb8b6f647509d1b11`. Overall: **pass**.
+
+- unit: **pass** (67.2 s)
+
+Evidence and commands: this run directory. Sandbox retained outside Git at /workspaces/build/tests/2026-11-02-090132Z-3620941/workspaces.
+No GPU was used. Functional rates are observations on a shared host, not performance acceptance.
+```
+
+The suite passed. It wrote its own evidence directory under `docs/test-results/` (that path belongs to the test lane, not this one), so it is left uncommitted here; this lane changed only `docs/omp/` and `tests/omp/`.
