@@ -534,6 +534,13 @@ library kernels each need their own model/precision/platform evidence. No
 sm_120 acceptance transfers automatically to sm_121; no fallback is already
 qualified on both. The [engine-admission review](decisions-review.md#q48-engine-selection-and-evidence-to-admit-a-backend)
 defines the missing evidence without declaring a framework selected or ported.
+A later [branch-specific qualification review](decisions-review.md#branch-specific-source-eligibility-and-a-bounded-numerical-defect)
+admits Mirage `mocha` as a frontend candidate while retaining the inspected
+`mpk`/`main` exclusions. It also bounds a separate Qwen argmax defect and the
+still-failed model checks. Select by pinned revision, effective build/model
+configuration and accepted workload, rather than project name. Neither
+frontend dispatch nor a local reduction repair qualifies the replacement
+engine's model numerics, native execution or performance ([Q43], [Q48]).
 
 L1 now establishes a functional SM120 implementation for the pinned Qwen3
 workload: its custom offline lowering runs the full graph on one persistent

@@ -78,7 +78,13 @@ export, native model correctness and same-engine service evidence. No engine
 is newly qualified by this proposal. The draft now includes the adopted option
 and its compatibility metadata; Claude owns selection under [Q40]. Existing
 lab counts stay regression targets for their functional images, rather than
-numerical or performance qualification of a replacement engine.
+numerical or performance qualification of a replacement engine. The later
+[source/numerics review](decisions-review.md#branch-specific-source-eligibility-and-a-bounded-numerical-defect)
+adds a branch-specific Mirage candidate and a structural argmax defect in a
+different Qwen backend. What settles those leads is actual model acceptance
+at the recorded configuration, followed by native replay and matched service
+measurement. A frontend pass or power-of-two reduction witness alone does
+not settle them; no new engine selection or operator decision follows.
 
 ## Current D1/D2 acceptance follow-up
 

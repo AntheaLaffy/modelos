@@ -197,6 +197,62 @@ The [ordinary-CUDA fixtures](../gpu-serve/l1.md#ordinary-performance-kernels-quo
 support pursuing replay of standard operators, but do not qualify a full
 library, model or training backend. No new engine has been accepted here.
 
+#### Branch-specific source eligibility and a bounded numerical defect
+
+Read at [snapshot a222426](https://github.com/yunwei37/modelos/tree/a2224269d443ee2372fe2c73d57c7339acd786f4).
+The [megakernel lane's source qualification](../megakernel/README.md#step-1-live-source-eligibility-2026-11-02-utc)
+and [pinned source/dispatch capsule](../megakernel/mirage-source-audit.json)
+change the candidate inventory, without qualifying a replacement engine.
+The older survey remains evidence for its inspected revisions; an exclusion
+at one branch does not exclude the whole project ([Q21], [Q48]).
+
+| Pinned Mirage source | Observed frontend behavior | Admitted consequence |
+| --- | --- | --- |
+| `mpk` at `2edbcf4035d61b66fc16a1d36ffab41c4c401549`; `main` at `ffe38dff251017cdddeb1891cc808b43e7f51f25` | Both linear methods reject capability 120 with CUTLASS enabled or disabled. | Preserve the exclusions for these revisions and methods. |
+| `mocha` at `5b3acb6c11d986cedfa099c47f5f6e77b8183865` | Both methods return the `linear` / `linear_with_residual` task names at capability 120; source also contains SM120a compiler flags. | A real candidate for target compilation and model tests. Inert graph/tensor dispatch establishes neither compilation nor numerical/GPU acceptance. |
+
+The capsule records the branch scan, its source hashes and missing-path
+statuses. This review verified the three tabled source hashes and their
+extracted dispatch methods against immutable upstream bytes; other branch
+rows were read as capsule accounting. The new candidate does not establish
+SM121, all Qwen operators, training or a libcuda-free export. No new stock or
+native GPU acceptance was published in this snapshot's candidate report.
+
+A [later build follow-up at 0ad927a](https://github.com/yunwei37/modelos/blob/0ad927a51c2e6057e8e151f3a547f2314680f667/docs/megakernel/README.md#step-2-reproducible-builds-and-model-semantic-gates)
+reports successful `mocha` framework runtime/Cython builds and import, plus
+the original, block-size-control and padded-reduction Qwen builds. Its
+[build manifest](https://github.com/yunwei37/modelos/blob/0ad927a51c2e6057e8e151f3a547f2314680f667/docs/megakernel/builds/manifest.json)
+records outputs/logs and explicitly labels the boundary as CPU build. This
+advances build eligibility; it does not show that a generated Qwen graph or
+an accepted token stream ran on stock CUDA or ModelOS. Token gates remain
+queued in that report; no model repair or performance result is admitted.
+
+Separately, the [AlpinDale investigation](../megakernel/README.md#alpindale-numerical-investigation)
+and [CPU witness](../megakernel/qwen-reduction-check.json) identify a selection
+defect at upstream `5030e154d39ecd054df03eb4dd9c8aa8185414d1`.
+Its [build tuning](https://github.com/AlpinDale/qwen_megakernel/blob/5030e154d39ecd054df03eb4dd9c8aa8185414d1/qwen_megakernel/build.py#L21)
+defaults `LDG_LM_BLOCK_SIZE` to **384**, whereas the
+[CUDA source fallback](https://github.com/AlpinDale/qwen_megakernel/blob/5030e154d39ecd054df03eb4dd9c8aa8185414d1/csrc/kernel.cu#L39)
+is **256**. The fused LM head's
+[halving reduction](https://github.com/AlpinDale/qwen_megakernel/blob/5030e154d39ecd054df03eb4dd9c8aa8185414d1/csrc/kernel.cu#L1169)
+omits **128 of 384 thread-local maximum candidates**. An independent set-
+coverage reconstruction matches the committed unique-peak witness. The
+**256/512** power-of-two cases and a **384-to-512** padded reduction retain
+all candidates in that CPU model. These counts are structural coverage, not
+a token-error probability or GPU performance measurement.
+
+The earlier [whole-model check](../perf/results/20261101T193737Z-megakernel/correctness.json)
+fails all **five** streams against both FP32 golden and independent HF/BF16
+outputs. That failed artifact already records corrected checkpoint RoPE
+configuration. The reduction defect supplies a further repair hypothesis;
+the proposed block-size change still needs its own passing model result.
+Preserve the failed tokens and keep its diagnostic timing out of eligible
+performance ratios. Acceptance
+still needs the selected configuration's full model numerics and lifecycle,
+then native replay and same-engine service evidence. Log effective build
+tuning and model configuration alongside source hashes: a source fallback
+alone does not identify the code that ran ([Q40], [Q43], [Q46], [Q48]).
+
 **Proposed evidence contract for the selected engine:**
 
 | Boundary | Evidence that admits the claimed scope | Current limit |

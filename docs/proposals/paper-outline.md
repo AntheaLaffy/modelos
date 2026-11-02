@@ -99,6 +99,15 @@ Closest-work comparisons come from the [competitor matrix](../research/competito
 and [prior-work analysis](../research/prior-work-bpf-gpu-server.md); reuse their
 baseline and scope limitations. No “first system” claim is justified here.
 
+The later [candidate/source and numerical review](decisions-review.md#branch-specific-source-eligibility-and-a-bounded-numerical-defect)
+can fill F10's backend-qualification history: older pinned Mirage exclusions,
+a newer branch's frontend eligibility, and an independently checked reduction
+defect in a separate Qwen implementation. Keep the earlier failed full-model
+tokens alongside the repair hypothesis. F3/F4 still require a correct engine;
+frontend success and a CPU selection witness do not admit diagnostic timing
+as a competitive result. Effective compiler tuning and checkpoint semantics
+must accompany every engine revision and numerical reference ([Q43], [Q48]).
+
 ## Proposed paper structure
 
 | Section | Argument and evidence to present |
