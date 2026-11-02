@@ -29,11 +29,11 @@ and future moves. Proposed paths are not completed results.
 
 - [GPU evidence inventory](gpu-serve/evidence-index.md) — Artifact byte sizes, SHA256, content commits and owner-report provenance.
 
-- [Kexec/KHO GPU handover experiment](gpu-serve/kexec.md) — Matched KV reconstruction and resident/DPS live data-plane continuity; quarantine and control-plane limits.
+- [Kexec/KHO GPU handover experiment](gpu-serve/kexec.md) — Reconstruction, live DPS instance, conservative RAM reuse and selected-backend Request continuation; control-plane/network limits remain.
 
-- [L1: record and replay the RM API](gpu-serve/l1.md) — Clean-public 13,784-output TCP result and 13,852-output persistent-session candidate; new public rebuild, broader-input DPS and lifecycle limits remain explicit.
+- [L1: record and replay the RM API](gpu-serve/l1.md) — Clean-public 304-request TCP/SLO acceptance and exact-input 7,920-token CUDA control; whole-service OS advantage remains unproved.
 
-- [L2: GSP RPC and MMIO recording](gpu-serve/l2.md) — Composed ownership, firmware reduction and actual CPU dispatch census; live RM bootstrap remains.
+- [L2: GSP RPC and MMIO recording](gpu-serve/l2.md) — Nineteen unqueried tables removed, 17.94% named-RM-text reduction and fixed lifecycle acceptance; independent RM-free bootstrap remains open.
 
 - [Kernel evidence navigation](kernel-trim/evidence-index.md) — Artifact byte sizes, SHA256, content commits and owner-report provenance.
 
@@ -564,6 +564,48 @@ and future moves. Proposed paths are not completed results.
 - [Official unit/integration source-sync evidence](gpu-serve/l1-cpu-source-sync/README.md) — Immutable official unit/integration source-sync records; no full kernel/CPU-suite acceptance is implied.
 
 - [Synchronized-source full CPU acceptance evidence](test-results/2026-11-01-053758Z-3115222/evidence-index.md) — Immutable bytes, SHA256 and exact source/build/static/runtime proof for the post-fix CPU PASS.
+
+- [Six-layer attribution boundary](kernels/BREAKDOWN.md) — Exact production-kernel provenance, native copy PASS/attention FAIL and incomplete full-model/OS attribution.
+
+- [Executed production kernels](kernels/EXTRACTION.md) — Exact production-kernel provenance, native copy PASS/attention FAIL and incomplete full-model/OS attribution.
+
+- [Native reuse: one copied operator passes; attention and serving do not](kernels/NATIVE.md) — Exact production-kernel provenance, native copy PASS/attention FAIL and incomplete full-model/OS attribution.
+
+- [Optimized DPS native gate (operator 49)](megakernel/optimization/native.md) — Optimized DPS same-cubin Linux/ModelOS gate; engine improvement and OS attribution remain separate.
+
+- [CPU test run 2026-11-01-055205Z-3165994](test-results/2026-11-01-055205Z-3165994/owner-handoff.md) — Recorded full/unit-only CPU run or storage failure; preserve the exact suite, pin and literal verdict.
+
+- [CPU test run 2026-11-01-055205Z-3165994](test-results/2026-11-01-055205Z-3165994/summary.md) — Recorded full/unit-only CPU run or storage failure; preserve the exact suite, pin and literal verdict.
+
+- [CPU test run 2026-11-01-061439Z-3240235](test-results/2026-11-01-061439Z-3240235/owner-handoff.md) — Recorded full/unit-only CPU run or storage failure; preserve the exact suite, pin and literal verdict.
+
+- [CPU test run 2026-11-01-061439Z-3240235](test-results/2026-11-01-061439Z-3240235/summary.md) — Recorded full/unit-only CPU run or storage failure; preserve the exact suite, pin and literal verdict.
+
+- [CPU test run 2026-11-01-062722Z-3294813](test-results/2026-11-01-062722Z-3294813/summary.md) — Recorded full/unit-only CPU run or storage failure; preserve the exact suite, pin and literal verdict.
+
+- [CPU test run 2026-11-01-063132Z-3304086](test-results/2026-11-01-063132Z-3304086/summary.md) — Recorded full/unit-only CPU run or storage failure; preserve the exact suite, pin and literal verdict.
+
+- [CPU test run 2026-11-01-063256Z-3307718](test-results/2026-11-01-063256Z-3307718/summary.md) — Recorded full/unit-only CPU run or storage failure; preserve the exact suite, pin and literal verdict.
+
+- [CPU test run 2026-11-01-063256Z-3307718](test-results/2026-11-01-unit.md) — Recorded full/unit-only CPU run or storage failure; preserve the exact suite, pin and literal verdict.
+
+- [Retained DPS Request KV and cursor across a planned kernel handoff](../serve/gpu-kexec/experiments/continuation/README.md) — Six retained DPS Request arenas and 1,968 genuinely resumed tokens across planned kexec; malformed cursor rejects.
+
+- [Pre-execution self-review](../serve/gpu-kexec/experiments/continuation/plan-review.md) — Selected-DPS six-request KV/cursor continuation, malformed-state rejection and bounded console timing.
+
+- [C2: qualified DPS request continuation across kexec](../serve/gpu-kexec/experiments/continuation/plan.md) — Selected-DPS six-request KV/cursor continuation, malformed-state rejection and bounded console timing.
+
+- [Result self-review](../serve/gpu-kexec/experiments/continuation/result-review.md) — Selected-DPS six-request KV/cursor continuation, malformed-state rejection and bounded console timing.
+
+- [Selected-DPS request continuation evidence](../serve/gpu-kexec/experiments/continuation/evidence-index.md) — Immutable logical sizes, SHA256 and exact content/source provenance; preserve owner verdicts and limits.
+
+- [Clean-public CPU unit/integration evidence](gpu-serve/l1-cpu-persistent-public/README.md) — Immutable logical sizes, SHA256 and exact content/source provenance; preserve owner verdicts and limits.
+
+- [Retained diagnostic-link failure evidence](gpu-serve/l1-cpu-persistent-public-diag-failure/README.md) — Immutable logical sizes, SHA256 and exact content/source provenance; preserve owner verdicts and limits.
+
+- [CPU acceptance 2026-11-01-055205Z-3165994 evidence](test-results/2026-11-01-055205Z-3165994/evidence-index.md) — Immutable logical sizes, SHA256 and exact content/source provenance; preserve owner verdicts and limits.
+
+- [CPU acceptance 2026-11-01-061439Z-3240235 evidence](test-results/2026-11-01-061439Z-3240235/evidence-index.md) — Immutable logical sizes, SHA256 and exact content/source provenance; preserve owner verdicts and limits.
 
 Only Claude edits the governing operator record and design. Documents in
 `docs/proposals/` are proposals; lane reports and manifests establish observed
