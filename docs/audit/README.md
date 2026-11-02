@@ -14,8 +14,11 @@ remain unqualified; measured launch subsets pass and C3 is deferred.
 
 ## Audits and evidence
 
-- **[Latest controller/memory/backend audit](2026-11-01-controls-backend.md)** — implementationea1679f, supplementald2bc24a plus8b6bc40 FP32 readback; new87s canonical build/30s CPU boot, exact17/18 trees, full17-patch CPU readback, four new L2 archives and stock-DPS numerics.
-- **[Latest bounded evidence](evidence/2026-11-01-controls-backend.json)** — exact firmware failure/retry, formal artifact checks, MMIO recomputation, lossless ELF storage and continuing A13.
+- **[Latest receive/recovery audit](2026-11-01-receive-recovery.md)** — d9ee385 CPU experiment; d902aa6 K/L2/census,94738a2 formal readback. A06 reproduced with three16-slot controls; normal115-release acceptance recovers; matched K1 and UUID-bound SM replay verify.
+- **[Latest bounded evidence](evidence/2026-11-01-receive-recovery.json)** — actual probes/arrays,152s serve and175s SM builds, preserved audit setup failures, stopped CPU guests,120 continuation checks/nine K artifacts and nine L2 binaries.
+
+- **[Previous controller/memory/backend audit](2026-11-01-controls-backend.md)** — implementationea1679f, supplementald2bc24a plus8b6bc40 FP32 readback; new87s canonical build/30s CPU boot, exact17/18 trees, full17-patch CPU readback, four new L2 archives and stock-DPS numerics.
+- **[Previous bounded evidence](evidence/2026-11-01-controls-backend.json)** — exact firmware failure/retry, formal artifact checks, MMIO recomputation, lossless ELF storage and continuing A13.
 
 - **[Previous CUDA-control/protocol/kernel audit](2026-11-01-control-repro.md)** — baseline258324e, kernel refresh4eddd01, test/policy refresh througha222426;448 stock outputs, exact gcc artifact reproduction, frozen v2 checks,15/16 exact source trees and a new canonical TCP build/CPU guest acceptance.
 - **[Previous bounded evidence](evidence/2026-11-01-control-repro.json)** — raw/control/compiler identities, A12 clean-stage/source-regeneration limits, new15 formal acceptance, quote48 eligibility and stopped4096MiB guest evidence.
@@ -49,21 +52,26 @@ remain unqualified; measured launch subsets pass and C3 is deferred.
   [original build results](evidence/2026-11-01-builds.tsv).
 
 The latest independently checked formal tests/run.sh all is
-2026-11-01-011621Z-2457003 atfeb47fd: Unit118.600222s,
-Kernel290.396243s, Integration277.871997s all PASS. It reconstructs17 core
-patches fromf1524636, expected/actual treec6d8a9af matching independent export/
-application; nine binary/config hashes and actual token/concurrent/cancel/
-115-balanced-release checks verify. The preceding010052Z fifteen-patch run
-separately passes readback; historical failures/passes remain literal.
+2026-11-01-015157Z-2575733 atd9ee385 (published94738a2):
+Unit109.981022s, Kernel272.349963s,
+Integration288.415718s, all PASS. All17 source patches/tree,
+nine artifact hashes and token/concurrent/cancel/115-balance checks verify.
+Earlier complete runs remain separate literal records.
 
-The audit separately builds publicf1524636 C in87s (623616bytes), passes its
-30s CPU-only1024MiB/four-vCPU boot (QMP stopped), and reconstructs17 core/18 KHO
-trees. A fresh-output L2 direct-DMA build first fails after167s on missing
-absolute-path firmware, then completes in47s with retained audit firmware
-bound read-only in a private namespace. Failure/retry are preserved; the retry
-resumes that output. Both final entry audits pass. No GPU was used.
-Earlier canonical/default-serving/source-only profiles retain distinct source/
-config/compiler identities. Quote48 primary-performance gates remain.
+The audit separately clean-builds serving805e7ba2 in152s, then demonstrates
+A06 in a4096MiB/four-vCPU CPU-only guest:15 stalled connections permit stats,
+16 block all1/10/30s probes for each of three input forms; closing one restores
+access. The ordinary client then passes133.776946s/320 tokens, concurrent
+cancellation and115 releases. An initial audit metadata-start race and its
+separately stopped guest are retained. Both guests are stopped.
+Public SM replay builds175s and passes the common entry audit. No GPU was used.
+
+Matched K1 readback verifies15 positive/120 successor tokens plus corruption
+rejection and nine large artifacts. Profile pause ratio1.354463x is not
+C1/OS-abstraction benefit; all six ModelOS samples exceed5s. Three new L2
+branches/nine binaries and complete81952-byte stock responses verify. Later
+composed197/213/watchdog/throughput publications remain outside this frozen raw
+acceptance. Quote48/deferredC3/fullC2/nativeGB10 boundaries remain.
 
 ## Current findings
 
@@ -74,7 +82,7 @@ config/compiler identities. Quote48 primary-performance gates remain.
 | A03 | Medium | serve/L1; public `805e7ba2:init/modelos_l1/launch.c:143-147`, `4dfa3bc:replay.c:355`, image producer | Validate the complete selected image/layout/platform contract before resource admission; the trusted fixture still checks only magic/byte count here. |
 | A04 | Medium, **closed** | serve/L1; public `replay.c` | Resource bindings precede the CPU source mapping; the old allocation-return mapping leak is gone. |
 | A05 | Medium | serve/L1; public `35df7f4:init/modelos_l1/probe.c:110-112` | Retain resource/adapter ownership if recursive RM free fails instead of releasing it as if free succeeded. |
-| A06 | Medium | serve; `serve/serve_core.c:79-89,322,361,461-480` | Bound incomplete-frame/idle connection lifetime and release control slots without violating admitted work's drain/accounting. |
+| A06 | Medium | serve; `serve/serve_core.c:79-89,322,361,461-480` | Real CPU witness:15 stalled peers permit stats;16 block all1/10/30s probes across empty/header/prompt cases. Bound lifetime/reclaim slots and preserve admitted drain/accounting. |
 | A07 | Medium, partial | perf published; `serve/perf/bench.py:98-136` | Frozen throughput client implements submission TTFT and separate arrival/dispatch fields; committed perf source/results still need publication and migration. |
 | A08 | Medium, partial | perf published; `serve/perf/bench.py:203-208,227-239` | Frozen throughput client passes the half-open offered-window check; committed perf source/results still need migration, with drain throughput separate. |
 | A09 | Medium | perf published; `serve/perf/trace.py:24-43` | Include intersecting CPU/API intervals and clip them to the declared measurement span before union accounting. |
@@ -90,34 +98,35 @@ config/compiler identities. Quote48 primary-performance gates remain.
 
 The first six findings' source/validation context remains in the original
 audit; current source line shifts and all closure evidence are in the follow-up.
-Atd2bc24a, all1188 immutable inventory rows and1528 local Markdown links pass;
-no JSON parse errors. Of1469 external URLs,266 return HTTP200 and1203 are
-inaccessible, with retained cache results for unchanged URLs. Mechanical/access
-checks are distinct from semantic support or private Git-object existence.
-A10/A12 status/provenance, A13 labels and A17/A18 remain open.
+Atd902aa6, all1188 immutable inventory rows and1579 local Markdown links pass;
+no JSON parse errors. Of1473 external URLs,266 return HTTP200 and1207 are
+inaccessible, retaining earlier cache results for unchanged URLs. Mechanical/
+access checks are distinct from semantic support or Git-object existence.
+Newer publication parent files are not silently included; A10/A12/A13/A17/A18
+remain open.
 
 ## Destination gaps and verified progress
 
 | Owner | Present boundary / remaining design work |
 | --- | --- |
 | serve / perf | C CPU domains pass; complete Rust Image/Instance/Request/Job/Task semantics, mature optimized backend, real LoRA and same-backend/strong-engine performance qualification remain. The four-CTA persistent GPU TCP functional path is verified. Captured three-node CUDA Graph passes;120 fixed-position samples compare finite/graph/persistent/software-graph-aware modes. Ordinary WMMA/tiled-softmax/multi-stream fixtures now execute; A18 limits paged-addressing qualification. Native device-side CUDA Graph and a true persistent+CUDA Graph combination remain unqualified. The new multi-CTA896-token result and five-node chain now pass independent raw readback; Graph is favored only for this tested decoder, whose128/128 rate is7.980 versus normal-engine757.306 tokens/s at different arithmetic/request boundaries. Stock-DPS B1 numerics now qualify at declared FP16; native DPS, optimized ModelOS performance and OS advantages remain unqualified. |
-| l2 | Named capture omissions are closed; native diagnostic reductions and a split host/GSP compute allocation execute correctly. A later checked native continuation removes the CPU compute object; RM context-buffer/FECS preparation, mappings, bootstrap and transport remain. Nineteen variants/57 archived binaries and named-RM text reduction247274bytes/7.45% now independently verify; the fresh no-gr-rtti build passes. The hybrid is not an RM-free backend or a CUDA Graph result. |
-| kexec / trim | Public K1 retains weights/cubin and reconstructs first token59039; PAT-controlled K1 median30.497s from pre-kexec,39.741s including preparation; repaired cold32.982s from QEMU spawn. The old30.428s snapshot remains historical; public K2 fails at the live-WPR2 guard before adoption. New K1 single-request actual KV/cursor restoration checks96 next tokens across12 positive runs; restore pause medians6.024/6.234s miss5s. Multi-request/Job/optimizer state, live-context adoption, full C2 and matched optimized recovery remain unqualified. |
+| l2 | Named capture omissions are closed; native diagnostic reductions and a split host/GSP compute allocation execute correctly. A later checked native continuation removes the CPU compute object; RM context-buffer/FECS preparation, mappings, bootstrap and transport remain. Nineteen variants/57 archived binaries and named-RM text reduction247274bytes/7.45% now independently verify; the fresh no-gr-rtti build passes. The hybrid is not an RM-free backend or a CUDA Graph result. Three further UUID-bound SM/proxy branches and nine artifacts verify; observer and replay variants are distinct. Later composed/transport/watchdog results are owner publications pending separate raw verification. |
+| kexec / trim | Public K1 retains weights/cubin and reconstructs first token59039; PAT-controlled K1 median30.497s from pre-kexec,39.741s including preparation; repaired cold32.982s from QEMU spawn. The old30.428s snapshot remains historical; public K2 fails at the live-WPR2 guard before adoption. New K1 single-request actual KV/cursor restoration checks96 next tokens across12 positive runs; restore pause medians6.024/6.234s miss5s. New matched kernel replacement verifies120 continuations/15 positive guests plus corruption rejection; Linux also restores KV. Observed stronger-profile ratio1.354463x; ModelOS medians6.030/6.138s still miss5s. Multi-request/Job/optimizer, live-context, gateway/fullC2 and matched optimized recovery remain unqualified. |
 | serve / Claude | Native GB10/arm64 implementation and measured unique-physical-page accounting remain unqualified. RTX host/VRAM evidence is not a GB10 memory contract. |
 
 ## Fixes and delivery
 
-This increment changes only audit index/report/evidence: current17-patch
-formal status, new public canonical build/CPU boot, L2 memory-owner/archive
-checks, complete MMIO classification and stock-DPS numerical progress.
-The A12 selector closure is independently maintained; A13 continues in four
-new capsules. No product or protected file changed. Completed audit-owned
-intermediates reclaimed399745238logical bytes, with unchanged final artifact
-hashes and full logs retained. Other owners' sources, guests, GPU, dirty work
-and PVC lifecycle remain intact.
+This increment strengthens A06 with real failure/control/recovery evidence,
+refreshes full CPU readback, checks matched K1 arithmetic/artifact retention,
+and verifies partial L2 SM replay with a fresh offline build. Only audit docs/
+evidence changed. A13 remains; A12 adds precise stale navigation sentences.
+Audit setup/start errors remain explicit and both own guests stopped.
+Completed audit intermediates reclaimed409812456logical bytes with unchanged
+final artifacts/full logs. Other owners, dirty work, GPU and PVC lifecycle
+remain untouched.
 
 Precise messages are queued in the controller's `logs/` and owning Workspace
 `/workspaces/logs/` as `audit-handoff-20261101-<owner>.md`; `serve`, `perf`,
-`trim`, `l2`, `kexec`, `test`, `repo` `claude` and `mega` have named instructions and
+`trim`, `l2`, `kexec`, `test`, `repo`, `claude` and `mega` have named instructions and
 paths. File delivery/readback is checked; **agent consumption is unverified**.
 No active lane was interrupted, resumed concurrently or replaced.
