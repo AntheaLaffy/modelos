@@ -1,0 +1,11 @@
+KERNEL_READY {"active": 0, "live": 0, "arena_bytes": 0, "admitted": 0, "released": 0, "peak_active": 0, "userspace_tasks": 0, "worker_steps": [0, 0, 0, 0]}
+TOKEN_EQUAL 1 64 12.384229760151356
+TOKEN_EQUAL 2 64 10.887814563000575
+TOKEN_EQUAL 3 64 11.75285260216333
+TOKEN_EQUAL 4 64 12.513464112998918
+TOKEN_EQUAL 5 64 12.311241996008903
+CONCURRENT_AND_CANCEL_PASS {"active": 0, "live": 0, "arena_bytes": 0, "admitted": 10, "released": 10, "peak_active": 5, "userspace_tasks": 0, "worker_steps": [171, 212, 207, 232]}
+ARENA_100_PASS {"active": 0, "live": 0, "arena_bytes": 0, "admitted": 110, "released": 110, "peak_active": 5, "userspace_tasks": 0, "worker_steps": [196, 236, 232, 258]}
+FUNCTIONAL_RATE {"streams": 1, "tokens": 64, "seconds": 6.816169927129522, "tokens_per_second": 9.389437276977068, "timing": "end-to-end, includes prefill and TCP, excludes tokenization and boot"}
+FUNCTIONAL_RATE {"streams": 4, "tokens": 256, "seconds": 9.326672971015796, "tokens_per_second": 27.448158715928287, "timing": "end-to-end, includes prefill and TCP, excludes tokenization and boot"}
+S5_ALL_PASS {"active": 0, "live": 0, "arena_bytes": 0, "admitted": 115, "released": 115, "peak_active": 5, "userspace_tasks": 0, "worker_steps": [285, 423, 320, 335]}

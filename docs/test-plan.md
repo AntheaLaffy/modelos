@@ -87,7 +87,8 @@ kernel page tables, internal allocators or housekeeping scheduling disappeared.
 The C CPU prototype also does not establish the planned Rust/GPU architecture.
 
 The kernel suite compares each built ELF SHA256 with the trim lane's
-current `genl/summary.json` framework-stage after entries when present,
+current `notifications/summary.json` thermal-stage after entries when present,
+then `genl/summary.json` framework-stage after entries,
 then `dispatch/summary.json` route-stage after entries,
 then `controls/summary.json` sysfs-stage after entries,
 then `events/summary.json` control-stage after entries,
@@ -105,7 +106,8 @@ tree are recorded and checked against matching trim application evidence.
 The current event-removal record uses an ordered `core.patches` list;
 earlier records use a count plus a hash map. The harness distinguishes those
 field types, and compares the complete ordered hash list before accepting
-a reference tree. When present, `genl/series-application.json` (23 core patches) takes precedence
+a reference tree. When present, `notifications/series-application.json` (26 core patches) takes precedence
+over `genl/series-application.json` (23 core patches), which takes precedence
 over `dispatch/series-application.json` (20 core patches), then
 `controls/series-application.json`, which takes precedence over the event and
 older matching records. The 23/20-patch ordered lists and the prior 17-patch record use the same
@@ -359,7 +361,7 @@ and all historical failed arrays remain unchanged.
 ## Claim-to-suite map and current status
 
 The latest read-only GPU-owner snapshot is in
-[test-results/2026-11-01-gpu-status.json](test-results/2026-11-01-gpu-status.json).
+[test-results/2026-11-02-gpu-status.json](test-results/2026-11-02-gpu-status.json).
 The optimized DPS native gate checks 1792 tokens on each compatible-binary
 Linux/ModelOS path; observed B1 rates 546.170/550.292 tok/s are an unlocked-clock
 component comparison. The newer 53-input serving-corpus check rejects both
@@ -400,8 +402,8 @@ not a fresh result of these new wrappers. Latest CPU statuses and any migration
 failure are in the dated summary under `docs/test-results/`; historical
 October 31 static failures remain immutable.
 
-The [latest consolidated CPU rerun](test-results/2026-11-01-summary.md),
-`2026-11-01-072903Z-3482952` at `3179efb9`, is **PASS**. Unit and 23-patch
+The [latest consolidated CPU rerun](test-results/2026-11-02-summary.md),
+`2026-11-02-082450Z-3537817` at `4d29d15c`, is **PASS**. Unit and 23-patch
 C/Rust source/build/static/KVM checks pass at trim `c32c72bb`; source
 tree `fcc8d67ccfc56129a5450ea0df855c8b82915804` matches `docs/kernel-trim/genl/series-application.json`.
 Serving `d6deb569` now passes source equality,
@@ -728,3 +730,10 @@ harness and rerun the affected suite, retaining the failed attempt. Missing
 tools, access or pinned inputs are prerequisite failures, not product
 acceptance. Do not silently skip failures. Review actual JSON and raw logs
 before declaring a milestone accepted.
+
+The committed trim pin advanced to `93cac5643adfe623614d82bc511ed888fc7013ff`
+after the November2 23-patch full PASS completed. That run retains its original
+verdict and source bindings; it does not qualify the newer26-patch tree.
+The harness now selects the matching notification record by complete ordered
+patch hashes and compares latest thermal-stage ELF hashes as provenance only.
+A fresh full CPU rerun is required for the new pin. Serving pin remains d6deb569.

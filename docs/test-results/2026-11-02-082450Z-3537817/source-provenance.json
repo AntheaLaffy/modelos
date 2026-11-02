@@ -1,0 +1,82 @@
+{
+  "run": "2026-11-02-082450Z-3537817",
+  "project_commit": "4d29d15cb6a5a607f69e555b3b84de3a7a73e98a",
+  "canonical_kernel": {
+    "producer_pin": "c32c72bb350c2b291bf7e1928dfd46188e01a14e",
+    "patches": 23,
+    "tree": "fcc8d67ccfc56129a5450ea0df855c8b82915804",
+    "expected_tree_record": "docs/kernel-trim/genl/series-application.json",
+    "ordered_patch_hashes_match": true,
+    "status": "pass"
+  },
+  "serving_source": {
+    "pin": "d6deb5692e3ea5fe4d792997f3b6e262057b95a8",
+    "comparisons": [
+      {
+        "host": "serve/qwen.h",
+        "fork": "init/modelos_serve/qwen.h",
+        "sha256": "1fbd5475f1087e136416169b264bd513ddd9d56804f58dc29635832e7c52c858",
+        "equal": true
+      },
+      {
+        "host": "serve/qwen_fp.c",
+        "fork": "init/modelos_serve/qwen_fp.c",
+        "sha256": "f9f13afd649b752422ebfdca827af8abff19dab8c8a835836771780066ec09b9",
+        "equal": true
+      },
+      {
+        "host": "serve/serve_core.c",
+        "fork": "init/modelos_serve/serve_core.c",
+        "sha256": "94ff299411adf21918de1a6b4d478a2d28ff3bb471ec29ff714ce4cb574dfb17",
+        "equal": true
+      },
+      {
+        "host": "serve/Makefile.kernel",
+        "fork": "init/modelos_serve/Makefile",
+        "sha256": "cae7f39f44a8aebf0c3591bafe732ea3aa763bca6ebc205c733e9148a553ef4d",
+        "equal": true
+      }
+    ],
+    "status": "pass"
+  },
+  "serving_static_runtime": {
+    "static_status": "pass",
+    "runtime_pass": true,
+    "greedy_checked_tokens": 320,
+    "concurrent_full_streams": 4,
+    "cancelled_prefix_tokens": 4,
+    "after_100": {
+      "active": 0,
+      "live": 0,
+      "arena_bytes": 0,
+      "admitted": 110,
+      "released": 110,
+      "peak_active": 5,
+      "userspace_tasks": 0,
+      "worker_steps": [
+        196,
+        236,
+        232,
+        258
+      ]
+    },
+    "final": {
+      "active": 0,
+      "live": 0,
+      "arena_bytes": 0,
+      "admitted": 115,
+      "released": 115,
+      "peak_active": 5,
+      "userspace_tasks": 0,
+      "worker_steps": [
+        285,
+        423,
+        320,
+        335
+      ]
+    },
+    "QEMU_EXIT": 0
+  },
+  "image_hash_acceptance": "Provenance only; image hash mismatch alone does not fail",
+  "scope": "Fresh full CPU run at its recorded commit/pins; no GPU run, performance not_run; old source/static failures retained"
+}

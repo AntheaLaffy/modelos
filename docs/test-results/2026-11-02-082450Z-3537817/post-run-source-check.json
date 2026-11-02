@@ -1,0 +1,35 @@
+{
+  "run": "2026-11-02-082450Z-3537817",
+  "project_commit": "4d29d15cb6a5a607f69e555b3b84de3a7a73e98a",
+  "checked_current_project_commit": "e0328dd12333f0bf9361567ff9258dfe07429ca0",
+  "CPU_input_paths_checked": [
+    "tests/run.sh",
+    "tests/run.py",
+    "tests/sandbox.sh",
+    "tests/numerics.py",
+    "tests/engine_probe.c",
+    "tests/kernel_series.py",
+    "kernel/build.sh",
+    "kernel/boot.sh",
+    "kernel/audit-entry.py",
+    "kernel/configs",
+    "kernel/sources.env",
+    "serve/build.sh",
+    "serve/boot.py",
+    "serve/client.py",
+    "serve/prepare_model.py",
+    "serve/check_host.py",
+    "serve/qwen.h",
+    "serve/qwen_fp.c",
+    "serve/serve_core.c",
+    "serve/Makefile.kernel",
+    "serve/kernel.config",
+    "serve/sources.env",
+    "docs/minimal-serve/reference.json"
+  ],
+  "status": "later_input_change",
+  "changed_paths": [
+    "kernel/sources.env"
+  ],
+  "note": "The later committed trim pin changed after this completed PASS. This run proves its recorded old sources only; the new pin needs a fresh run. Foreign working-tree edits are excluded."
+}

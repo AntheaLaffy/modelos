@@ -1,0 +1,97 @@
+{
+  "run": "2026-11-01-055205Z-3165994",
+  "recorded_utc": "2026-11-02T08:24:48.844306+00:00",
+  "reason": "Shared PVC headroom for fresh clean CPU run; completed own sandboxes, no active references",
+  "strategy": "Remove compiled intermediate files only; keep exact final bzImage/vmlinux/.config/System.map for every C/Rust/serving profile and all raw evidence",
+  "profiles": {
+    "modelos-trim-cpu": {
+      "kept_relative_paths": [
+        ".config",
+        "System.map",
+        "arch/x86/boot/bzImage",
+        "vmlinux"
+      ]
+    },
+    "modelos-trim-cpu-rust": {
+      "kept_relative_paths": [
+        ".config",
+        "System.map",
+        "arch/x86/boot/bzImage",
+        "vmlinux"
+      ]
+    },
+    "serve/kernel": {
+      "kept_relative_paths": [
+        ".config",
+        "System.map",
+        "arch/x86/boot/bzImage",
+        "vmlinux"
+      ]
+    }
+  },
+  "removed_files": 9571,
+  "removed_bytes": 403500150,
+  "removed_path_inventory_sha256": "c12685949e4f2c317f77dd17136a77ce475b498c69f7fd98fb0002af759d2a24",
+  "retained_final_artifacts": [
+    {
+      "path": "/workspaces/build/tests/2026-11-01-055205Z-3165994/workspaces/build/modelos-trim-cpu/vmlinux",
+      "bytes": 10999352,
+      "sha256": "75caa7b190e1e85b29426dc8151a8d0b2f4186d9d01b1da11ec0b034debc3e7c"
+    },
+    {
+      "path": "/workspaces/build/tests/2026-11-01-055205Z-3165994/workspaces/build/modelos-trim-cpu/arch/x86/boot/bzImage",
+      "bytes": 644096,
+      "sha256": "b46958f317d1df926e15593428f3e3e7e30d86547cf1d2ab1814f3497a5e98e2"
+    },
+    {
+      "path": "/workspaces/build/tests/2026-11-01-055205Z-3165994/workspaces/build/modelos-trim-cpu/System.map",
+      "bytes": 391598,
+      "sha256": "e1ebdece7e2cf0773428a8c97ad4f18359bed2fa07cb9733d94712bb2c64e707"
+    },
+    {
+      "path": "/workspaces/build/tests/2026-11-01-055205Z-3165994/workspaces/build/modelos-trim-cpu/.config",
+      "bytes": 40360,
+      "sha256": "d80307ffbc3d8a7986f76124cfeab64e1cd390c866c36f73e3003c2ddb84bc04"
+    },
+    {
+      "path": "/workspaces/build/tests/2026-11-01-055205Z-3165994/workspaces/build/modelos-trim-cpu-rust/vmlinux",
+      "bytes": 11010656,
+      "sha256": "54d4d5cf31a37174d65018b0494637e49121f5a8a4203cc202941328e7a7b143"
+    },
+    {
+      "path": "/workspaces/build/tests/2026-11-01-055205Z-3165994/workspaces/build/modelos-trim-cpu-rust/arch/x86/boot/bzImage",
+      "bytes": 644096,
+      "sha256": "1f114c1309f4e63a090a1b23bd0a8903cba2c7a1c94775b6cae4cf9f868f6400"
+    },
+    {
+      "path": "/workspaces/build/tests/2026-11-01-055205Z-3165994/workspaces/build/modelos-trim-cpu-rust/System.map",
+      "bytes": 401453,
+      "sha256": "43a8f92ad2546aa9dd67d6fac160f2df4b3ab98b0eb3c2748042955b4567b539"
+    },
+    {
+      "path": "/workspaces/build/tests/2026-11-01-055205Z-3165994/workspaces/build/modelos-trim-cpu-rust/.config",
+      "bytes": 40934,
+      "sha256": "943d280a8fee0d23295eadb34bde7db4b3b26bac8c53b54409bab5b1cf5335d2"
+    },
+    {
+      "path": "/workspaces/build/tests/2026-11-01-055205Z-3165994/workspaces/build/serve/kernel/vmlinux",
+      "bytes": 11226760,
+      "sha256": "fe412587bc674678552da3bbf42a3061f1fbf1ef86b8f1bbb43dca16cc8e9cdf"
+    },
+    {
+      "path": "/workspaces/build/tests/2026-11-01-055205Z-3165994/workspaces/build/serve/kernel/arch/x86/boot/bzImage",
+      "bytes": 1020928,
+      "sha256": "43fbe2227748dd39cb0ad914ada85905bdb40cdda61d805029402e6b3723d5e9"
+    },
+    {
+      "path": "/workspaces/build/tests/2026-11-01-055205Z-3165994/workspaces/build/serve/kernel/System.map",
+      "bytes": 592142,
+      "sha256": "617826e7f57c6c27525e2675711d8428f570f3df57261a04803a0eba0efeda06"
+    },
+    {
+      "path": "/workspaces/build/tests/2026-11-01-055205Z-3165994/workspaces/build/serve/kernel/.config",
+      "bytes": 54494,
+      "sha256": "8bade905a4c44e9a1347a76eea16a129764a55b8634e14eb39466eef296e613c"
+    }
+  ]
+}

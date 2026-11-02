@@ -116,6 +116,11 @@ def kernel():
                 measured = genl
                 historical = json.loads(genl.read_text())['framework'][profile]['after']
                 record['trim_record_selector'] = 'framework/'+profile+'/after'
+            notifications = REPO/'docs/kernel-trim/notifications/summary.json'
+            if notifications.exists():
+                measured = notifications
+                historical = json.loads(notifications.read_text())['thermal'][profile]['after']
+                record['trim_record_selector'] = 'thermal/'+profile+'/after'
             record['trim_record_provenance'] = dict(record=str(measured.relative_to(REPO)), recorded_vmlinux_sha256=historical['sha256'],
                 actual_matches=record['vmlinux_sha256'] == historical['sha256'],
                 acceptance='Informational only: timestamps/compiler/build paths may change the hash')

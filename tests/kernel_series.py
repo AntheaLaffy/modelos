@@ -77,7 +77,8 @@ tree = git('write-tree')
 expected = reference = None
 if canonical:
     expected, reference = recorded_tree(
-        [repo/'docs/kernel-trim/genl/series-application.json',
+        [repo/'docs/kernel-trim/notifications/series-application.json',
+         repo/'docs/kernel-trim/genl/series-application.json',
          repo/'docs/kernel-trim/dispatch/series-application.json',
          repo/'docs/kernel-trim/controls/series-application.json',
          repo/'docs/kernel-trim/events/series-application.json',
