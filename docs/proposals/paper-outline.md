@@ -46,8 +46,10 @@ bytes** of RAM across kexec. A later K1 experiment transfers checked model
 weights/cubin and reconstructs GPU execution to a reference first token after
 releasing the old context. A later request-state experiment continues a request
 from retained GPU KV and cursor in fresh device resources, without prefix
-replay. These establish bounded mechanisms; they do not establish production
-performance, job recovery or live GPU-context adoption. A later
+replay. The later selected DPS engine also executes new whole requests after
+kexec through its retained resident data plane. These establish bounded
+mechanisms; they do not establish production performance, job recovery,
+interrupted DPS Request continuation or RM lifecycle adoption. A later
 cache-state experiment repairs the cold recovery control and rejects the
 earlier startup-advantage interpretation. A subsequent matched kernel-handoff
 experiment shows that Linux also restores the same retained KV/cursor without
@@ -56,8 +58,9 @@ root-packaging and remaining initialization differences bound attribution.
 The evaluation compares tuned serving engines, qualified existing GPU engines
 and a Linux control with the same execution core, separating backend gains from
 the OS contribution. The proposed attribution extension includes request-path,
-copy/placement and CPU-offload costs under [Q46]–[Q47]; those scenes remain
-unmeasured. It also compares persistent and graph-based execution and
+copy/placement and CPU-offload costs under [Q46]–[Q47]. Handwritten TCP
+prefill/counter diagnostics now exist; matched causal attribution and the
+offload scene remain unmeasured. It also compares persistent and graph-based execution and
 measures reconstruction from retained model objects. The performance acceptance
 target is at least **1.3x** over the strongest eligible baseline; that target
 has not been demonstrated.
@@ -75,6 +78,13 @@ Abstract evidence: [L1 acceptance](../gpu-serve/l1.md#qwen-acceptance-results-pa
 target source above.
 Before submission, replace planned-evaluation wording with actual results and
 their qualified scope. Do not fill a missing result with an estimated speedup.
+
+The [publication follow-up](decisions-review.md#publication-follow-up-production-kernels-and-resident-dps)
+adds the new resident DPS report to F6/F7's mechanism evidence, without
+equating new-request completion with interrupted-request recovery. Under [Q54],
+production-kernel reuse is the implementation direction; F4 must carry the
+reused code/precision/ABI and matched Linux control. Native import and its
+performance remain to be demonstrated.
 
 ## Thesis and contribution contract
 
@@ -531,3 +541,5 @@ remain explicit owner work.
 [Q51]: ../user-instruction.md
 [Q52]: ../user-instruction.md
 [Q53]: ../user-instruction.md
+
+[Q54]: ../user-instruction.md

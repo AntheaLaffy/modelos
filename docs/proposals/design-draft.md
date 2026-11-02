@@ -194,7 +194,14 @@ These implement the experiments requested in [Q32]–[Q35]. L1 has demonstrated
 workload-specific RM-level bring-up replay and persistent Qwen3-0.6B execution:
 320/320 reference tokens match over 441 GPU steps, with no libcuda. Its
 single-CTA functional implementation is not a mature production backend.
-Independent RM-free L2 bootstrap and live GPU-context adoption remain open.
+Independent RM-free L2 bootstrap and RM lifecycle adoption remain open.
+The later [resident DPS follow-up](decisions-review.md#publication-follow-up-production-kernels-and-resident-dps)
+now admits selected-engine data-plane continuity, including the TMA helper,
+for new whole requests after kexec. Interrupted DPS Request continuation,
+reclamation and full C2 service semantics remain separate and unqualified.
+Under [Q54], reuse production kernel code through the replay path with pinned
+source, licenses and checked ABI; these integration/performance results are
+not implied by the handwritten prefill ablations.
 Receive-only KHO RAM continuity works; the later K1 experiment also hands over
 weights/cubin and reconstructs GPU execution to a checked first token after
 normal context release. K2 fails before adoption at the GSP WPR2 bootstrap
@@ -202,9 +209,12 @@ guard. These are bounded mechanism results, not full C2 or controlled speedups.
 After entry into
 the intended ModelOS kernel, no guest user program runs ([Q25], [Q26]). Linux
 userspace used by the builder, recorder, external gateway or K preparation
-stage is outside that boundary. The [latest full CPU rerun](https://github.com/yunwei37/modelos/blob/7a3c131c5c9774fb0abb80ae7fd72f66e0062789/docs/test-results/2026-11-01-summary.md)
-passes both functionality and the common static source-deletion audit; the
-earlier four-symbol failure remains historical. The separate GPU/TCP image
+stage is outside that boundary. A [historical full CPU rerun](https://github.com/yunwei37/modelos/blob/7a3c131c5c9774fb0abb80ae7fd72f66e0062789/docs/test-results/2026-11-01-summary.md)
+passed functionality and the common source-deletion audit; the earlier
+four-symbol failure remains historical. The newer
+[source-gate rerun](decisions-review.md#cpu-source-gate-follow-up-the-new-serving-pin-also-fails)
+fails before serving build/runtime, so the historical PASS is not current
+acceptance of the latest CPU source pin. The separate GPU/TCP image
 also has its own passing entry audit and functional results. Execution and
 complete source removal remain separate, image-specific acceptance conditions.
 
@@ -1157,3 +1167,5 @@ proposals and externally verified facts are labeled separately above.
 [Q51]: ../user-instruction.md
 [Q52]: ../user-instruction.md
 [Q53]: ../user-instruction.md
+
+[Q54]: ../user-instruction.md

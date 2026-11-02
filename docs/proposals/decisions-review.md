@@ -719,6 +719,31 @@ No serving ELF/guest/static/runtime result was produced. Preserve the equality
 gate and let serve/trim publish matching sources and rerun; this is separate
 from the accepted instrumented GPU candidate ([Q42], [Q43]).
 
+### Publication follow-up: production kernels and resident DPS
+
+The later [operator record](https://github.com/yunwei37/modelos/blob/9df5feb/docs/user-instruction.md), [Q54],
+directs examining and reusing SGLang's kernel code. Carry production-kernel
+source identity, license/attribution, model/dtype/resource ABI and correctness
+through the existing replay path; the handwritten backend's prefill results
+are diagnostics, not a reason to keep inventing replacement model operators.
+Reuse is a direction, not demonstrated import, tuned performance or a native
+SGLang service. Claude decides the integration from the evidence ([Q40]).
+
+The concurrently published [DPS handoff report](https://github.com/yunwei37/modelos/blob/9df5feb/serve/gpu-kexec/experiments/dps/README.md)
+now demonstrates the selected engine's **resident data-plane continuity**,
+including the original TMA helper resolved by libcuda before handoff. The
+receiver submits new whole requests to retained code, weights, mappings and
+executor, with no post-handoff libcuda or rebuilt RM. This supersedes a blanket
+selected-engine-continuity-pending statement. It does **not** demonstrate an
+interrupted DPS Request resuming, RM allocation/free or lifecycle adoption,
+streaming, cancellation/reuse, or complete C2 service acceptance. Retain the
+fresh-RM WPR2 negative separately; that failed mechanism does not refute this
+resident path. The report's matched copy/barrier variants diagnose engine
+compatibility costs, not an OS or strongest-system advantage. This follow-up
+reads the owner report; it does not claim independent recomputation of that
+new experiment's raw arrays. The earlier prefill/DPS-rate analysis above stays
+explicitly tied to its frozen snapshot.
+
 ## D2: retained data first, reconstructed execution
 
 **Decision.** First deliver retained model data plus reconstructed execution
@@ -1388,3 +1413,5 @@ that have not been run.
 [Q51]: ../user-instruction.md
 [Q52]: ../user-instruction.md
 [Q53]: ../user-instruction.md
+
+[Q54]: ../user-instruction.md

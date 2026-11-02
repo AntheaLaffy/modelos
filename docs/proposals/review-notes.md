@@ -130,6 +130,13 @@ still fails source consistency with the newer public serving pin. No new
 operator decision is needed: Claude can adopt these bounded corrections
 under [Q40], with artifact fixes remaining with serve/trim ([Q42], [Q43]).
 
+The [publication follow-up](decisions-review.md#publication-follow-up-production-kernels-and-resident-dps)
+also records [Q54]'s production-kernel reuse direction and the new owner-reported
+resident DPS/TMA continuity. New-request execution across handoff is now
+demonstrated; interrupted DPS Request resume and RM lifecycle ownership remain
+unqualified. This is report-level admission, separate from this pass's raw
+prefill-record recomputation.
+
 ## Late CPU artifact status
 
 The [late source-gate review](decisions-review.md#late-artifact-check-current-cpu-serving-source-gate-fails)
@@ -445,3 +452,5 @@ additional unmeasured performance or recovery threshold.
 [Q51]: ../user-instruction.md
 [Q52]: ../user-instruction.md
 [Q53]: ../user-instruction.md
+
+[Q54]: ../user-instruction.md
