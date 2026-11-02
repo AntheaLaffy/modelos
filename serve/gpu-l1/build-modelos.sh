@@ -34,7 +34,7 @@ if [ "${L1_TCP:-0}" = 1 ]; then
   --enable VIRTIO_PCI --enable VIRTIO_NET --enable IP_PNP --enable MODELOS_SERVE \
   --enable MODELOS_L1_TCP --disable IPV6 --disable NETFILTER --disable UNIX \
   --disable PACKET --disable XFRM --disable IP_PNP_DHCP --disable IP_PNP_BOOTP \
-  --disable IP_PNP_RARP --disable INTEL_MEI --disable VGA_ARB
+  --disable IP_PNP_RARP --disable INTEL_MEI --disable VGA_ARB --disable INET_DIAG
 fi
 if [ -n "${L1_LAUNCH:-}" ]; then
  "$src/scripts/config" --file "$out/.config" --enable MODELOS_L1_LAUNCH
