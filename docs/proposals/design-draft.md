@@ -585,14 +585,16 @@ configuration and accepted workload, rather than project name. Neither
 frontend dispatch nor a local reduction repair qualifies the replacement
 engine's model numerics, native execution or performance ([Q43], [Q48]).
 
-The [qualified scheduling follow-up](decisions-review.md#q49-scheduling-follow-up-qualified-stock-gain-native-pair-and-source-closure-pending)
-now admits the selected static cooperative scheduler's stock-Linux gain under
-[Q49]. This is a backend configuration result; the optimized native pair and
-whole-service comparison remain pending. The tested generator/runner source
-binding also needs closure before claiming a clean published reproduction.
-Do not combine its gain with the different resident atomic queue's copy/barrier
-contrast or infer that existing recovery/lifecycle acceptance transfers to the
-selected static launch ([Q42], [Q43], [Q45], [Q46]).
+The [optimized DPS gate review](decisions-review.md#q49-optimized-gate-stock-gain-native-body-parity-and-service-input-rejection)
+now admits layer-major parallel prefill's narrow stock-Linux gain and its
+optimized native-compatible OS pair under [Q49]. The selected published
+runner/source hashes match their manifest; clean regeneration is not rerun
+here. The identical-cubin OS comparison remains near parity, and both
+immutable stock static/parallel extensions fail the wider strict serving-input
+gate. The local backend target is distinct from the strongest-service gate;
+matched whole-service performance remains missing. Do not combine this gain
+with another resident queue's copy/barrier contrast or transfer its recovery/
+lifecycle acceptance to this static launch ([Q42], [Q43], [Q45], [Q46]).
 
 The later [stock model review](decisions-review.md#stock-model-acceptance-dps-selection-is-now-evidence-backed-within-b1)
 supersedes queued-token status: DPS FP16 and an explicit AlpinDale FP32 mode
@@ -618,9 +620,12 @@ the demonstrated mechanism.
 The [broader-input admission review](decisions-review.md#q49q54-broader-inputs-a-pinned-dps-rejection-and-a-separate-public-service-pass)
 now limits the older native-compatible DPS qualification: that exact cubin
 fails a newly checked serving input under stock CUDA. Its previous accepted
-suite remains valid, while broader service eligibility fails; newer static/TMA
-variants require their own evidence. Bind numerical acceptance to actual
-inputs and the exact scheduler/precision/launch variant. The separate clean
+suite remains valid, while broader service eligibility fails. The later
+optimized-gate review also rejects the immutable stock static and
+parallel-prefill extensions on the complete actual-input corpus; it does not
+transfer those witnesses to a different native-compatible cubin. Bind
+numerical acceptance to actual inputs and the exact scheduler/precision/launch
+variant. The separate clean
 public TCP image now has a [later accepted tail-SLO profile](decisions-review.md#public-tcp-follow-up-accepted-tails-and-exact-input-body-control):
 fair phase turns plus persistent sessions close the earlier observed B4 tail
 loss for its frozen closed-loop suite. The same selected cubin now has an

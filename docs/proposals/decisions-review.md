@@ -782,6 +782,165 @@ measurements would change the performance assessment. Existing K1/request
 recovery and resident new-request acceptance do not transfer automatically to
 this static launch/lifecycle configuration ([Q40], [Q41], [Q45], [Q46], [Q49]).
 
+### Q49 optimized gate: stock gain, native body parity and service-input rejection
+
+Read at [snapshot 296cbb3](https://github.com/yunwei37/modelos/tree/296cbb3aa2697e4971307b0ca57cf90cc80599fe).
+This supersedes the earlier **optimized-native-pair pending** statement for
+the selected parallel-prefill configuration. **V** marks primary committed
+records read and independently reparsed here; derived ratios/percentages are
+identified separately. This review runs CPU-only checks over existing evidence,
+not a new GPU experiment, compilation or clean reproduction.
+
+**Keep three results separate.** The backend's local optimization passes its
+original numerical workload; its adapted cubin also runs in ModelOS; the
+optimized stock backend fails the wider strict serving-input gate. Those
+statements are compatible. None supplies the strongest-baseline service
+advantage required by D5 ([Q41], [Q43], [Q46], [Q48], [Q49], [Q54]).
+
+| Evidence boundary | Recomputed observation | Admission consequence |
+| --- | --- | --- |
+| Stock Linux, selected TMA backend | **740.8842656295825 output tokens/s**, median of **740.6213112683018 / 741.5495017488422 / 740.8842656295825** (V). | Local engine gain, including prefill and generated-ID delivery; no TCP, tokenization, cold load or continuous batching. |
+| Linux, identical native-compatible cubin, recording disabled | **546.1697260058071 output tokens/s** (V). | Eligible body-timing control for the native cubin, distinct from the faster TMA extension. |
+| ModelOS, that same compatible cubin | **550.2915866142879 output tokens/s** (V). | Optimized kernel-only numerical/replay gate passes; whole-service qualification remains absent. |
+| Stock immutable optimized extension, actual service inputs | **51/53** complete cases, **2534/2640** equal output positions, **two** first-divergence witnesses; `eligible_rate: null` (V). | No accepted rate for the full strict serving corpus. Narrow producer timings remain valid. |
+
+The first row is from [parallel-prefill-v3/result.json](https://github.com/yunwei37/modelos/blob/296cbb3aa2697e4971307b0ca57cf90cc80599fe/docs/megakernel/optimization/parallel-prefill-v3/result.json),
+`timings` and `eligible_rate`; its [manifest](https://github.com/yunwei37/modelos/blob/296cbb3aa2697e4971307b0ca57cf90cc80599fe/docs/megakernel/optimization/parallel-prefill-v3/manifest.json)
+binds the console/job hashes and **four vCPUs / 24 GiB**, stock Linux
+**6.12.113 / NVIDIA 615.78.08** (V). Original qualification checks **320**
+short-reference positions plus **128** warm and **three times 128** timed
+outputs, **832** comparisons in total (V, summed here), with only the original
+**six** distinct input sequences. The selected patch adds layer-major prompt
+scheduling with private position workspaces and shared KV; its source
+explicitly invalidates shared mbarriers before continuation. It does not add
+multi-request batching. The [patch](../../serve/megakernel/dps-parallel-prefill.patch)
+and report describe the mechanism; the phase traces support the scheduling
+explanation but do not independently measure cache-hit rates. The selected
+point has one guest with within-guest timing repeats; the configuration search
+does not supply independent winner repetitions or a confidence interval.
+
+The calculated engine ratios are **1.449304119x** versus historical **511.2**,
+**1.447326576x** versus the fresh **511.89847415182265** CLC reference, and
+**1.266315532x** versus static-only **585.0708192116838** (ratios rounded to
+nine decimals; denominators in [reference](../megakernel/optimization/reference/result.json)
+and [static](../megakernel/optimization/static/result.json) results). The
+local **664.56 tokens/s** target is exceeded; that target comes from the
+optimization report and is **not** D5's strongest-service goodput threshold.
+Do not multiply alternative scheduler/configuration gains or borrow a
+resident-executor speed ratio from another binary.
+
+**Phase percentages need the right parent.** The following V values are
+per-field medians of the separate `phase_ns` timestamp builds, converted
+from nanoseconds and rounded to **six decimals**. Those builds pass tokens
+but are excluded from winning-rate selection; these are device first-output
+intervals, not streamed TTFT or attention-only prefill. Each actual request's
+intervals sum correctly; separate medians need not describe one request.
+
+| Profile parent | Through first generated output, ms | Remaining 127 outputs, ms |
+| --- | ---: | ---: |
+| CLC reference | 108.745728 | 141.065952 |
+| Static cooperative | 92.970880 | 125.688192 |
+| Static plus parallel prefill | 41.604128 | 130.339360 |
+
+Sources: [reference-profile](https://github.com/yunwei37/modelos/blob/296cbb3aa2697e4971307b0ca57cf90cc80599fe/docs/megakernel/optimization/reference-profile/result.json),
+[static-profile](https://github.com/yunwei37/modelos/blob/296cbb3aa2697e4971307b0ca57cf90cc80599fe/docs/megakernel/optimization/static-profile/result.json)
+and [parallel profile](https://github.com/yunwei37/modelos/blob/296cbb3aa2697e4971307b0ca57cf90cc80599fe/docs/megakernel/optimization/parallel-prefill-v3-profile/result.json),
+`timings[].phase_ns`. Calculated relative to **static**, first-output time
+falls **55.250%** and continuation rises **3.701%**. Relative to **CLC**, they
+fall **61.742%** and **7.604%**, respectively (percentages rounded to three
+decimals). Mixing CLC absolute times with static-relative percentages gives
+the wrong direction for continuation. The mixed host/copy/allocation/launch
+residual is not a measured OS cost; neither phase attribution nor source
+trimming establishes an OS speedup ([Q46]).
+
+**The optimized OS pair is real, with bounded timing.** The
+[paired record](https://github.com/yunwei37/modelos/blob/296cbb3aa2697e4971307b0ca57cf90cc80599fe/docs/megakernel/optimization/native-paired-results.json),
+`linux_stock`, `modelos_kernel_only` and `stock_recorded_correctness`, links
+three raw logs. This review rechecks every raw ID against the original CPU
+reference arrays: **1792/1792 positions over 24 requests per gate** (V),
+**six** cases repeated **four** times. Performance uses only the last
+**three** repeats' **128/128 B1** case; the full-recorded Linux run is a
+correctness control, excluded from the eligible OS ratio. Both OSes use
+**four vCPUs / 24 GiB** (V). The native receipt has no initrd and emits
+`cpl=0 mm=none no_libcuda=1`; its own static audit passes. This is a
+workload-specific L1 replay result, not generic CUDA support, streaming,
+cancel/reuse, allocator lifecycle, training or C2 continuation.
+
+The recorded matched cubin is
+`ad2d7c716c0ba0996066528a4cd6df8fdc47948a69ef5527375d828f0360a321`,
+with the same FP16 image on both OSes. [Compiler](../megakernel/optimization/native/compiler.json)
+and graph records bind **170 CTAs / 320 threads / 81,920 allocated dynamic
+shared bytes** (V), static scheduling and the upstream emulated copy/barrier
+path. ModelOS uses source export `805e7ba2d809bc1d2993153850cbc5ce9868345b`
+and driver `3751c47901dccc668830e38f8970c06788a4e314`; image SHA256 is
+`e3eefb11d541369e0862f1bd96bd5ec75b2451ae5b37b5bb66711ab1b76e76d0`.
+These identities are recorded by the producer; this review cross-checks
+metadata and log hashes, without rehashing the large binary artifacts or
+independently inspecting the ELF.
+
+The recomputed ModelOS/Linux ratio is **1.007546849x**, an observed
+**0.755%** difference (ratio rounded to nine decimals; percentage to three).
+Median CPU request brackets are **234.359383 / 232.603956 ms** and GPU
+brackets **234.356544 / 232.594464 ms**, Linux / ModelOS (V, six decimals,
+paired record). [Stock timer code](../../serve/megakernel/prepare-record.py)
+and [native timer code](../../serve/megakernel/patch-native.py) begin after
+mapped queue input writes and stop at graph/GPU completion; host output
+readback/comparison follows the timer. This is not a client-visible request
+rate. Sequential boots and unlocked clocks do not establish causality.
+The faster Torch extension and this cubin differ in copy/barrier backend,
+ABI/context layout and timer scope; their calculated **26.281%** rate gap
+cannot be charged wholly to copying or to the OS. Its presence on Linux
+rules out attributing that whole gap to ModelOS.
+
+For the selected new configuration, this review hashes the published
+`optimize-dps.py`, `prepare-dps-experiment.py` and `dps-prefill.py` and matches
+all **three** to its manifest (V). This closes the earlier blanket
+selected-runner-missing description for these files, while preserving the
+historical A20 finding at its frozen snapshot. Source identity is progress,
+not a fresh clean build or proof that every historical runner is reproducible.
+
+**Wider inputs reject service admission.** The consumer
+[parallel-input checked record](https://github.com/yunwei37/modelos/blob/296cbb3aa2697e4971307b0ca57cf90cc80599fe/docs/gpu-serve/l1-throughput-dps-parallel-inputs-checked.json)
+and [raw console](https://github.com/yunwei37/modelos/blob/296cbb3aa2697e4971307b0ca57cf90cc80599fe/docs/gpu-serve/l1-throughput-dps-parallel-inputs-boot.log)
+(`DPS_STATIC_INPUT_RESULT`) bind exactly the producer's source SHA256
+`dce361d17602f5ad31d37118eec08194dab9f4f8341e9f974714e3027d42ea0e`
+and extension SHA256
+`4f8581b455f555bffad623ac3bd40f3b1c69f6682b3640f33235581994511b25`.
+Independent comparison here confirms every planned input ran, using the
+stock engine's **2048-position** allocation (V). Original short prompts
+all pass; **14/16** of the **128/128** cases pass, while **16/16** each of
+**64/1** and **1024/16** pass (V). Both mismatch locations are zero-based:
+case **11**, output **10**, actual **1**, expected **198**; case **15**,
+output **0**, actual **69**, expected **288** (V). The separate immutable
+static extension has the same full-corpus verdict and witnesses in its
+[checked arrays](../gpu-serve/l1-throughput-dps-static-inputs-checked.json),
+also independently compared here. Completion of all inputs is not numerical
+acceptance. Diagnostic elapsed times are not eligible service rates.
+
+This directly rejects the **stock extensions** under the current strict
+corpus contract. It does not demonstrate the same new witnesses in the
+different native-compatible cubin, whose broader-input qualification is
+still missing. Nor does it revoke the narrow passing native pair. Precision,
+accumulation path and implementation cause remain unresolved; no golden,
+tolerance or corpus change is authorized by this review. Replacing the
+handwritten service requires resolving the mismatch or an independently
+justified common quality contract adopted by Claude, followed by native
+streaming/cancel/lifecycle and matched-service acceptance ([Q40], [Q41],
+[Q43], [Q49], [Q54]).
+
+**Proposed targeted corrections to current canonical Section 16.** Claude
+alone edits the canonical text ([Q37], [Q44]); no operator answer is needed
+([Q40], [Q55]).
+
+| Current phrase / issue | Proposed correction and reversal evidence |
+| --- | --- |
+| “time to first output 108.7 -> 41.6 ms (-55.3%)” and “continuation 141.1 -> 130.3 ms (+3.7% slower)” mix parents. | Use static's 92.970880 / 125.688192 ms for the quoted static-relative percentages, or retain CLC times with the correctly derived CLC-relative reductions above. Recompute if the raw phase records change. |
+| “the engine now beats the SGLang B1 point” conflicts with its own 740.88 versus 757.31 comparison. | State that the quoted DPS point remains below that quoted SGLang point. This is not a matched service comparison; a comparable eligible run would settle competitive performance. |
+| “all five short streams” and the pair's 1792/1792 can read as general backend qualification. | Add the later 51/53 actual-input rejection and exact extension identities. Keep narrow producer success, stock service admission and the native cubin's untested broader inputs separate. Reversal requires actual-input numerical acceptance for the proposed default. |
+| Rejected controls described as passing tokens include the resource-rejected stage count and numerically rejected CTA width. | Keep resource failure, numerical rejection and slower qualified controls separate, as in the versioned optimization ledger. A later passing rerun changes only its own configuration verdict. |
+| The approximate compatibility “cost” can read as a pure copy penalty. | Report the calculated 26.281% rate gap with copy/barrier/ABI/context and timer-scope differences; no exclusive copying attribution is measured. A controlled same-boundary ablation would settle that component. |
+| Local optimization target reached can read as project performance acceptance. | Preserve the achieved local backend target while keeping D5's strongest eligible service metric and OS-attribution comparison unpassed. Reversal requires those matched end-to-end measurements, not another kernel-only ratio. |
+
 ### CPU source-gate follow-up: the new serving pin also fails
 
 The [latest CPU report](https://github.com/yunwei37/modelos/blob/964e7de4e1384cc5574ea8877b53e73ae8ead193/docs/test-results/2026-11-01-summary.md)
@@ -2045,3 +2204,5 @@ that have not been run.
 [Q54]: ../user-instruction.md
 
 [Q9]: ../user-instruction.md
+
+[Q55]: ../user-instruction.md

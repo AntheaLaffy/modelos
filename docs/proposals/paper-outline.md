@@ -329,13 +329,32 @@ The phase panel uses the separate profiling builds, with first-output and
 continuation intervals and a mixed host-minus-GPU residual. It cannot label
 that residual pure OS time or equate first output with service TTFT.
 
-F4 can show the same-extension Linux scheduler comparison as a backend
-optimization, separately from the still-missing optimized native pair and
-strongest-service goodput curves. Do not stack or multiply this result with
-the different atomic resident queue's TMA compatibility comparison. F10 must
-show the tested-runner/source-binding gap alongside valid retained numerical
-receipts; published script presence alone does not establish regeneration.
-These data advance [Q49] and [Q46] attribution while leaving D5 unpassed.
+The [later optimized-gate review](decisions-review.md#q49-optimized-gate-stock-gain-native-body-parity-and-service-input-rejection)
+closes the optimized native-pair gap for the original workload. F4 should show
+stock TMA backend improvement, identical-adapted-cubin OS parity and missing
+whole-service comparison as separate panels. Selected new runner/source
+hashes match their manifest; historical source gaps remain versioned and no
+clean regeneration is newly claimed. Do not multiply this result by the
+different atomic resident queue's copy/barrier contrast. D5 remains unpassed.
+
+F2's phase panel needs all three parent configurations: CLC, static, and
+static plus parallel prefill. The new V medians are **41.604128 ms** through
+first output and **130.339360 ms** for continuation. Relative to static,
+these are a calculated **55.250% reduction / 3.701% increase**; relative to
+CLC they are **61.742% / 7.604% reductions** (percentages rounded to three
+decimals). Do not mix parent denominators or call device first-output time
+streaming TTFT. Raw phase URLs and actual-request interval checks are in the
+review; separate profile builds are excluded from winning-rate selection.
+
+F10 must also show actual-input rejection: the immutable stock static and
+parallel-prefill extensions each pass **51/53** complete cases, with the same
+two witnesses (V). The native cubin's **1792/1792** narrow acceptance does
+not fill its broader-input gate. F3 has no eligible full-corpus mature-backend
+service rate from these records. The decisive next evidence is a qualified
+actual-input engine with native streaming/lifecycle semantics and matched
+same-policy/protocol service controls; retain negative results and the
+strongest eligible engine rather than changing corpus or quality after
+seeing outcomes ([Q41]–[Q43], [Q46], [Q49], [Q54]).
 
 ### Production-kernel reuse: evidence for F4 and F10
 

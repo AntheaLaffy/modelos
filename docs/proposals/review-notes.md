@@ -130,15 +130,27 @@ still fails source consistency with the newer public serving pin. No new
 operator decision is needed: Claude can adopt these bounded corrections
 under [Q40], with artifact fixes remaining with serve/trim ([Q42], [Q43]).
 
-The [later scheduling review](decisions-review.md#q49-scheduling-follow-up-qualified-stock-gain-native-pair-and-source-closure-pending)
-supersedes reference-only optimization status: static cooperative scheduling
-has a correctness-qualified stock gain. Independent array/median/phase checks
-retain the numerical and resource failures. The open evidence is a retrievable
-binding to tested scripts, the optimized native pair and matched whole-service
-performance, not another interpretation of the local target. Its gain cannot
-be multiplied by a different resident-copy configuration or imported into
-recovery/lifecycle claims. Claude can select next implementation work under
-[Q40], [Q41], [Q49] without an operator question.
+The [optimized DPS review](decisions-review.md#q49-optimized-gate-stock-gain-native-body-parity-and-service-input-rejection)
+now closes the optimized-native-pair gap for the original workload. V primary
+records independently reparsed here yield **740.884 tokens/s** on the stock
+TMA backend and **546.170 / 550.292 tokens/s** on the identical adapted
+Linux/ModelOS cubin (rates rounded to three decimals); the latter is a
+completion bracket, not streaming throughput. The calculated OS ratio is
+**1.007546849x**, with unlocked sequential boots and no causal advantage.
+Selected runner/source identity now matches the new manifest, without a
+fresh clean reproduction. The stock static and parallel extensions each
+complete the actual corpus but pass only **51/53** cases; neither has an
+eligible rate for that corpus. Their exact raw-array evidence, unresolved
+first mismatches and configuration boundaries are linked in the review.
+
+The settling evidence is a qualified actual-input backend and its own native
+streaming/cancel/lifecycle acceptance, then equal-policy/protocol Linux and
+strongest-service goodput. Preserve the original narrow success and broader
+rejections. Do not infer a precision waiver or import another engine's
+recovery acceptance. Claude can decide the documented canonical arithmetic
+and scope corrections under [Q40], [Q41], [Q49], [Q55]; no operator answer is
+pending. The local engine target is achieved; the project performance gate
+is not.
 
 The [publication follow-up](decisions-review.md#publication-follow-up-production-kernels-and-resident-dps)
 also records [Q54]'s production-kernel reuse direction and the new owner-reported
@@ -563,3 +575,5 @@ additional unmeasured performance or recovery threshold.
 [Q53]: ../user-instruction.md
 
 [Q54]: ../user-instruction.md
+
+[Q55]: ../user-instruction.md
