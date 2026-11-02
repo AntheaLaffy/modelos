@@ -449,6 +449,17 @@
       "B16": "unsupported",
       "scope": "New patched activation/KV FP32 mode plus barrier change; all original BF16 and padded-timing negatives retained. Bounded run liveness only, not universal race proof. No native ModelOS/same-engine OS or SLO acceptance; DPS remains owner selected candidate",
       "executed_by_test_lane": false
+    },
+    "l2_composed_replay": {
+      "source": "serve/gpu-l2/results/replay-checkpoint.json",
+      "sha256": "15c93604c3db47a3fbd8b082986706e2c400af8417c2c9758cd6ddaa9fd44be8",
+      "scope": "Fresh guest kernel/RAM, same physical RTX 5090, no physical power cycle. Fixed integer cubin only. RM remains built in.",
+      "owner": "L2 lane",
+      "status": "owner_fixed_cubin_composed_pass_RM_free_pending",
+      "result": "Latest composed image checks 32 integer words, independent 2D notification, exact return of three VA reservations and root free; 101 CPU creations/22 classes, 63 GSP allocations, 197/213 RPCs",
+      "retained_RM": "Named RM text 3068931 bytes versus 3319550 baseline: 250619 bytes/7.55 percent removed, 92.45 percent retained. Bootstrap, backing/page tables, context lifetimes and transport remain",
+      "metadata": "UUID-bound 81952-byte SM-order reply checked against an independent native reply; one query replayed. No cross-GPU or power-cycle qualification",
+      "test_lane_executed": false
     }
   },
   "l1_wrapper_followup": {

@@ -1,0 +1,29 @@
+{
+  "completed_removals": [
+    {
+      "run": "2026-11-01-235622Z-2188959",
+      "reproducible_project_snapshot_removed": "/workspaces/build/tests/2026-11-01-235622Z-2188959/workspaces/repository",
+      "retained": "Final compiled images/configs and complete raw results/logs; older input-retention receipts still describe prior source removals"
+    },
+    {
+      "run": "2026-11-01-233945Z-2061457",
+      "reproducible_project_snapshot_removed": "/workspaces/build/tests/2026-11-01-233945Z-2061457/workspaces/repository",
+      "retained": "Final compiled images/configs and complete raw results/logs; older input-retention receipts still describe prior source removals"
+    },
+    {
+      "run": "2026-11-01-232433Z-1978569",
+      "reproducible_project_snapshot_removed": "/workspaces/build/tests/2026-11-01-232433Z-1978569/workspaces/repository",
+      "retained": "Final compiled images/configs and complete raw results/logs; older input-retention receipts still describe prior source removals"
+    },
+    {
+      "run": "2026-11-01-230810Z-1933980",
+      "reproducible_project_snapshot_removed": "/workspaces/build/tests/2026-11-01-230810Z-1933980/workspaces/repository",
+      "retained": "Final compiled images/configs and complete raw results/logs; older input-retention receipts still describe prior source removals"
+    }
+  ],
+  "skipped": [
+    "225448Z",
+    "221341Z"
+  ],
+  "cleanup_harness_note": "Stopped on absent old source-provenance.json before touching those runs; four earlier snapshots already removed safely and recorded here"
+}

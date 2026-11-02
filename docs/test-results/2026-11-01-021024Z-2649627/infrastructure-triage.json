@@ -1,0 +1,12 @@
+{
+  "status": "fail",
+  "owner": "test/infrastructure",
+  "cause": "Shared PVC ENOSPC during serving build/result write; integration verdict unavailable, no serving guest created",
+  "unit": "pass",
+  "kernel": "pass",
+  "serving_vm_record_absent": true,
+  "product_regression": "not_established",
+  "collection_errors": [
+    "integration result unreadable: Expecting value: line 1 column 1 (char 0)"
+  ]
+}

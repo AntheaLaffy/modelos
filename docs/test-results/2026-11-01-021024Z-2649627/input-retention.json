@@ -1,0 +1,13 @@
+{
+  "removed": [
+    "/workspaces/build/tests/2026-11-01-021024Z-2649627/workspaces/src/linux",
+    "/workspaces/build/tests/2026-11-01-021024Z-2649627/workspaces/src/linux-series",
+    "/workspaces/build/tests/2026-11-01-021024Z-2649627/workspaces/src/linux-serve",
+    "/workspaces/build/tests/2026-11-01-021024Z-2649627/workspaces/models/qwen3-0.6b",
+    "/workspaces/build/tests/2026-11-01-015157Z-2575733/workspaces/repository",
+    "/workspaces/build/tests/2026-11-01-011621Z-2457003/workspaces/repository",
+    "/workspaces/build/tests/2026-11-01-010052Z-2404893/workspaces/repository",
+    "/workspaces/build/tests/2026-11-01-002819Z-2312034/workspaces/repository"
+  ],
+  "retained": "All per-run evidence, source/model hashes, tested commits, final compiled images/configs; only rebuildable test-owned sources/inputs and completed project snapshots reclaimed"
+}

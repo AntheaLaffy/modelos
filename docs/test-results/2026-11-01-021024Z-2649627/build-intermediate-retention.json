@@ -1,0 +1,45 @@
+{
+  "removed": [
+    {
+      "run": "2026-11-01-015157Z-2575733",
+      "nonfinal_build_files_removed": 5962,
+      "logical_bytes": 326132509
+    },
+    {
+      "run": "2026-11-01-011621Z-2457003",
+      "nonfinal_build_files_removed": 5962,
+      "logical_bytes": 326132273
+    },
+    {
+      "run": "2026-11-01-010052Z-2404893",
+      "nonfinal_build_files_removed": 5962,
+      "logical_bytes": 326133307
+    },
+    {
+      "run": "2026-11-01-002819Z-2312034",
+      "nonfinal_build_files_removed": 5962,
+      "logical_bytes": 326133419
+    },
+    {
+      "run": "2026-11-01-235622Z-2188959",
+      "nonfinal_build_files_removed": 9562,
+      "logical_bytes": 401831618
+    },
+    {
+      "run": "2026-11-01-233945Z-2061457",
+      "nonfinal_build_files_removed": 9562,
+      "logical_bytes": 401831574
+    },
+    {
+      "run": "2026-11-01-232433Z-1978569",
+      "nonfinal_build_files_removed": 9562,
+      "logical_bytes": 401831642
+    },
+    {
+      "run": "2026-11-01-230810Z-1933980",
+      "nonfinal_build_files_removed": 9562,
+      "logical_bytes": 401848399
+    }
+  ],
+  "retained": "Every final vmlinux/bzImage/config/System.map, JSON/logs and per-run evidence; removed only reproducible nonfinal build outputs after pass/guest-stop verification"
+}

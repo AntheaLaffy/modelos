@@ -1,6 +1,6 @@
 # Owning-lane handoff — 2026-11-01
 
-Fresh full run `2026-11-01-015157Z-2575733` at `d9ee38507b2d35ad8b65e7214a43ce7a6d1db659`: **PASS**. No GPU was accessed.
+Fresh full run `2026-11-01-022031Z-2705975` at `252bf5a8cc1349a6f40730bb45f3bbc37f684f51`: **PASS**. No GPU was accessed.
 
 | Owner | Result and remaining boundary |
 | --- | --- |
@@ -13,8 +13,8 @@ Fresh full run `2026-11-01-015157Z-2575733` at `d9ee38507b2d35ad8b65e7214a43ce7a
 | performance / backend | Full matched protocol remains not_run. Quote 48 requires qualified mature megakernel or standard fast-kernel Graph engine selection and port qualification; handwritten paths are functional/size only. Stock CUDA same-arithmetic control checks 448 tokens but not the HTTP/TCP/gateway or SLO path; the native comparison is an earlier run and not OS benefit. Specialized megakernel correctness failures stay excluded from wins. A07/A08/A09: actual-send TTFT versus planned arrival, half-open N/rate goodput window excluding drain, intersect/clip trace intervals; owners recalculate owned measurements while preserving history. |
 | Claude / coordinator | Protected design still has stale receiver/test status and inconsistent warm-C2 completion wording versus D2 request-state/K2-equivalent requirements. Reconcile from exact current evidence; C1 unproved, C2 partial, C3 deferred. Test lane edits no protected files. |
 
-[Current summary](2026-11-01-summary.md), [raw static proof](2026-11-01-015157Z-2575733/evidence/kernel-image.json),
-[actual runtime](2026-11-01-015157Z-2575733/evidence/integration-results.json), [source/cleanup](2026-11-01-015157Z-2575733/source-provenance.json),
+[Current summary](2026-11-01-summary.md), [raw static proof](2026-11-01-022031Z-2705975/evidence/kernel-image.json),
+[actual runtime](2026-11-01-022031Z-2705975/evidence/integration-results.json), [source/cleanup](2026-11-01-022031Z-2705975/source-provenance.json),
 [GPU owner paths](2026-11-01-gpu-status.json), [ENOSPC attempt](2026-11-01-215247Z-1647057/run.json).
 
 Backend owner follow-up ([latest qualification](../megakernel/README.md)):
@@ -62,3 +62,18 @@ retroactively remove the padded timing stall. Native replay, whole-path
 same-engine OS/SLO acceptance and C1 remain pending. This test lane checked
 the published arrays against the fresh CPU and versioned 128-input references:
 [readback receipt](2026-11-01-015157Z-2575733/backend-readback.json). No GPU ran.
+
+This request also has an earlier **FAIL** attempt [2026-11-01-021024Z-2649627](2026-11-01-021024Z-2649627/summary.md):
+unit/kernel passed, but shared-PVC ENOSPC interrupted serving build and result
+writing before a serving VM existed. Integration duration is unknown, with
+partial bytes retained. [Infrastructure triage](2026-11-01-021024Z-2649627/infrastructure-triage.json)
+and retention receipts preserve the failure and the test-owned cleanup.
+The later full retry above is a separate PASS, never a rewrite of that attempt.
+
+The latest L2 owner report composes the fixed cubin's BAR0/VA/flush ownership
+and UUID-bound SM-order reply, with checked reclamation/root free, 101 CPU
+creations, 63 GSP allocations and 197/213 messages. Named RM text is only 7.55%
+smaller (92.45% retained); independent RM-free bootstrap and C1 remain pending.
+No GPU ran here. [Owner checkpoint](../../serve/gpu-l2/results/replay-checkpoint.json).
+
+Owner: test/infrastructure for ENOSPC and retention; L2 for independent RM-free initialization. No CPU product regression established by the failed attempt.

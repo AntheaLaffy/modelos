@@ -1,0 +1,26 @@
+{
+  "recorded_utc": "2026-11-02T02:19:25.800138+00:00",
+  "removed": [
+    {
+      "run": "2026-11-01-015157Z-2575733",
+      "objects": 3600,
+      "logical_bytes": 75675714
+    },
+    {
+      "run": "2026-11-01-011621Z-2457003",
+      "objects": 3600,
+      "logical_bytes": 75675486
+    },
+    {
+      "run": "2026-11-01-010052Z-2404893",
+      "objects": 3600,
+      "logical_bytes": 75684654
+    },
+    {
+      "run": "2026-11-01-002819Z-2312034",
+      "objects": 3600,
+      "logical_bytes": 75684770
+    }
+  ],
+  "retained": "All final vmlinux/bzImage/configs, source/model hash receipts and raw logs; only completed test-owned .o/.a intermediates removed"
+}

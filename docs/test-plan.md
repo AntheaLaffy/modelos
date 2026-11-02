@@ -200,6 +200,16 @@ They do not meet standalone `gpu-l2` acceptance. Stable control-packet bytes,
 smaller code and fewer CPU objects are not the fraction of RM replaced or a
 C1 performance result. [Owner capsule](../serve/gpu-l2/results/doorbell-and-fecs.json).
 
+A newer [composed L2 checkpoint](../serve/gpu-l2/results/replay-checkpoint.json)
+now combines direct BAR0/VA/flush ownership with a UUID-bound SM-order reply
+and bounded transport. The owner checks the fixed 32-word cubin, three exact
+VA returns, 2D notification and root free; counters are 101 CPU creations,
+63 GSP allocations and 197/213 messages. Named RM text is only 7.55% smaller
+than baseline, with 92.45% retained. This supersedes the earlier independent-
+variant composition boundary for this fixed fixture, while standalone
+RM-free initialization, Qwen execution, cross-GPU/power-cycle coverage and
+performance acceptance remain pending. This lane only reads committed reports.
+
 ## Claim-to-suite map and current status
 
 | Claim in governing design | Suite/evidence that would demonstrate it | Current status |
@@ -216,15 +226,16 @@ failure are in the dated summary under `docs/test-results/`; historical
 October 31 static failures remain immutable.
 
 The [November 1 consolidated CPU rerun](test-results/2026-11-01-summary.md),
-`2026-11-01-015157Z-2575733` at project `d9ee3850`, is **PASS**.
+`2026-11-01-022031Z-2705975` at project `252bf5a8`, is **PASS**.
 It applies 17 official core patches from trim pin `f1524636` to
 fresh v6.18.57; actual tree `c6d8a9af6e76523735339efd992be87bfe0632bd` and the full ordered patch-hash list
 match the controls record during the run. Unit, both C/Rust build/static/KVM
 profiles and serving source `805e7ba2` pass. Forbidden entry symbols are
 absent; 5x64 equality, concurrency/cancel and 100-request balance pass.
-The preceding 011621Z seventeen-patch, 010052Z/002819Z fifteen-patch and 001401Z thirteen-patch passes,
+The preceding 015157Z/011621Z seventeen-patch, 010052Z/002819Z fifteen-patch and 001401Z thirteen-patch passes,
 earlier successes, ENOSPC attempt and static failures remain separate
-records. This is CPU functional acceptance, not the Rust/mature-GPU target
+records. The new 021024Z ENOSPC attempt is an infrastructure FAIL before
+serving guest creation; the 022031Z full retry is a separate PASS. This is CPU functional acceptance, not the Rust/mature-GPU target
 or proof of C1/C2/C3. No GPU or full matched performance experiment was run
 by the test lane.
 

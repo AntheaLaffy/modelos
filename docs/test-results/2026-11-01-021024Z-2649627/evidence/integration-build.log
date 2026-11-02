@@ -1,0 +1,39 @@
+warning: source repository is shallow, ignoring --local
+warning: --local is ignored
+error: unable to write file drivers/net/ethernet/sfc/bitfield.h
+error: unable to write file drivers/net/ethernet/sfc/ef10.c
+error: unable to write file drivers/net/ethernet/sfc/ef100.c
+error: unable to write file drivers/net/ethernet/sfc/ef100.h
+error: unable to write file drivers/net/ethernet/sfc/ef100_ethtool.c
+error: unable to write file drivers/net/ethernet/sfc/ef100_ethtool.h
+error: unable to write file drivers/net/ethernet/sfc/ef100_netdev.c
+error: unable to write file drivers/net/ethernet/sfc/ef100_netdev.h
+error: unable to write file drivers/net/ethernet/sfc/ef100_nic.c
+error: unable to write file drivers/net/ethernet/sfc/ef100_nic.h
+error: unable to write file drivers/net/ethernet/sfc/ef100_regs.h
+error: unable to write file drivers/net/ethernet/sfc/ef100_rep.c
+error: unable to write file drivers/net/ethernet/sfc/ef100_rep.h
+error: unable to write file drivers/net/ethernet/sfc/ef100_rx.c
+error: unable to write file drivers/net/ethernet/sfc/ef100_rx.h
+error: unable to write file drivers/net/ethernet/sfc/ef100_sriov.c
+error: unable to write file drivers/net/ethernet/sfc/ef100_sriov.h
+error: unable to write file drivers/net/ethernet/sfc/ef100_tx.c
+error: unable to write file drivers/net/ethernet/sfc/ef100_tx.h
+error: unable to write file drivers/net/ethernet/sfc/ef10_regs.h
+error: unable to write file drivers/net/ethernet/sfc/ef10_sriov.c
+error: unable to write file drivers/net/ethernet/sfc/ef10_sriov.h
+error: unable to write file drivers/net/ethernet/sfc/efx.c
+error: unable to write file drivers/net/ethernet/sfc/efx.h
+error: unable to write file drivers/net/ethernet/sfc/efx_channels.c
+error: unable to write file drivers/net/ethernet/sfc/efx_channels.h
+error: unable to write file drivers/net/ethernet/sfc/efx_common.c
+error: unable to write file drivers/net/ethernet/sfc/efx_common.h
+error: unable to write file drivers/net/ethernet/sfc/efx_devlink.c
+error: unable to write file drivers/net/ethernet/sfc/efx_devlink.h
+error: unable to write file drivers/net/ethernet/sfc/efx_reflash.c
+error: unable to write file drivers/net/ethernet/sfc/efx_reflash.h
+error: unable to write file drivers/net/ethernet/sfc/enum.h
+error: unable to write file drivers/net/ethernet/sfc/ethtool.c
+error: unable to write file drivers/net/ethernet/sfc/ethtool_common.c
+error: unable to write file drivers/net/ethernet/sfc/ethtool_common.h
+fatal: cannot create directory at 'drivers/net/ethernet/sfc/falcon': No space left on device
