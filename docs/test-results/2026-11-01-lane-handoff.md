@@ -66,8 +66,8 @@ These standalone GPU tools do not alter the tested CPU inputs and were not
 executed here. See the per-run source-provenance.json freshness record.
 
 Latest L2/audit owner follow-up: GA10x-only firmware and regenerated inputs
-pass the owner fixed-cubin/cleanup gates, with78541824-byte image and10.82%
-named RM reduction;89.18% of named RM text and bootstrap/backing/context/
+pass the owner fixed-cubin/cleanup gates, with a 78541824-byte image and 10.82%
+named RM reduction; 89.18% of named RM text and bootstrap/backing/context/
 transport remain. Standalone RM-free acceptance is pending. Mega owns A20: exact
 measured optimization runner/generator/helper source bindings must be published
 without replacing historical hashes. Kexec owns missing preload LOAD_END in
