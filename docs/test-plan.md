@@ -87,8 +87,9 @@ kernel page tables, internal allocators or housekeeping scheduling disappeared.
 The C CPU prototype also does not establish the planned Rust/GPU architecture.
 
 The kernel suite compares each built ELF SHA256 with the trim lane's
-current `format/vma/measurements.json` after-stage entries when present,
-then `net/final-cpu-measure.json` / `net/final-rust-measure.json`, falling
+current `events/summary.json` control-stage after entries when present,
+then `format/vma/measurements.json` after-stage entries and
+`net/final-cpu-measure.json` / `net/final-rust-measure.json`, falling
 back to the older `trim/current-*-measure.json` records when absent. This is
 **provenance only**: a differing hash is recorded, never a failure by itself. Source path,
 build timestamp and toolchain can affect it. Source reconstruction, static
@@ -98,6 +99,11 @@ When the pin provides `tools/modelos/export-trim-series.sh`, the test invokes
 that canonical helper and applies its core mail patches, excluding unrelated
 L1 application payloads and documentation. Patch hashes and the source-only
 tree are recorded and checked against matching trim application evidence.
+The current event-removal record uses an ordered `core.patches` list;
+earlier records use a count plus a hash map. The harness distinguishes those
+field types, and compares the complete ordered hash list before accepting
+a reference tree. `events/series-application.json` takes precedence over
+older matching records.
 The existing builder requires HEAD at the producer pin but permits tracked
 source changes: the test updates only its disposable detached HEAD reference,
 preserving the applied source/index tree and recording that it differs from
