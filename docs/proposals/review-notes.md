@@ -176,6 +176,25 @@ prepare that measurement; they are not executed TCP/SLO results. No operator
 decision is requested; Claude chooses from the evidence ([Q40], [Q41], [Q46]).
 Historical experiments below retain their original scope and source snapshots.
 
+## Current Q54 production-source admission
+
+The [source and capture audit](decisions-review.md#q54-source-and-capture-audit-production-reuse-is-not-yet-native-acceptance)
+independently verifies the copied source against pinned upstream bytes. This
+settles source identity for the retained files, not model execution, a complete
+binary export or performance. Published production launch/token/measurement
+results remain pending at that snapshot. The audit identifies module-binding,
+graph-dependency/argument and launch-attribute capture boundaries from the
+tools themselves, without alleging an observed native miscompute.
+
+The open D1/D5 question is settled by executed-binary/graph provenance,
+independent numerical acceptance, native execution and matched same-engine
+service evidence. Neither a unique-name inventory label nor a completed job
+with failed token checks satisfies those conditions. The owner chooses the
+export route and Claude makes the design decision under [Q40]; no operator
+question or new tenant-isolation gate is introduced. Source/license retention
+advances the artifact under [Q42], [Q43], [Q54]; the binding performance target
+is unchanged.
+
 ## Current C2 matched-recovery follow-up
 
 The [matched recovery review](decisions-review.md#d2-follow-up-linux-also-retains-request-state-across-kernel-replacement)

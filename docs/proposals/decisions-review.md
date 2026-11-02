@@ -744,6 +744,62 @@ reads the owner report; it does not claim independent recomputation of that
 new experiment's raw arrays. The earlier prefill/DPS-rate analysis above stays
 explicitly tied to its frozen snapshot.
 
+### Q54 source and capture audit: production reuse is not yet native acceptance
+
+At [snapshot b5dc962](https://github.com/yunwei37/modelos/tree/b5dc962a13200094eb69bc5c1f2b457549ceaf0d),
+the [kernel reuse report](../kernels/README.md) and
+[source ledger](../kernels/sources.json) advance [Q54] from a direction to
+retained, inspectable production source. This review independently recomputed
+SHA256 for **15 copied files** and compared every file byte-for-byte with its
+pinned upstream URL in that ledger. All matched upstream SGLang commit
+`297e54fd105e974cdf401e5b4d20253a22c16f90`. The ledger's wheel RECORD equality
+flags are owner-recorded evidence; this review did not reopen the installed
+wheel. This count is source coverage, not executed operators, launch coverage
+or accepted ModelOS tokens. The preserved package license and original
+notices are linked in [PROVENANCE](../kernels/PROVENANCE.md).
+
+The snapshot's tracked `docs/kernels/` contains the report, provenance and
+source ledger, with no published `inventory.json`, capture-result token arrays
+or measurement result. That establishes **published execution evidence
+pending**, not that the owner has never run a capture outside Git. No native
+SGLang model or speedup is admitted here. The target configuration in the
+report is the existing stock SGLang BF16 attention path; copied Python host
+wrappers are not a self-contained node backend. For example,
+[`unquant.py`](https://github.com/yunwei37/modelos/blob/b5dc962/serve/kernels/upstream/sglang/srt/layers/quantization/unquant.py)
+imports PyTorch and multiple backend dispatch paths. Only witnessed execution
+can identify which path the actual model uses; source presence cannot assign
+its GEMMs to a particular library or license.
+
+The following are source-level limits of the committed builder tools, not
+observed incorrect GPU output or reasons to reintroduce libcuda into ModelOS
+([Q26], [Q45], [Q54]):
+
+| Evidence boundary | What the committed tools establish | What remains to admit the stronger claim |
+| --- | --- | --- |
+| Executed binary identity | [`capture.c`](https://github.com/yunwei37/modelos/blob/b5dc962/serve/kernels/capture.c), `callback`, saves module-load cubins and queries a launch's module handle, but does not emit that handle or a launch-to-module-ID relation. [`inventory.py`](https://github.com/yunwei37/modelos/blob/b5dc962/serve/kernels/inventory.py), `main`, joins `.text` names to dumped modules and labels a single candidate hash `exact module`. | Treat that label as a unique name/hash candidate within the dumped set. A demonstrated module/function identity binding and capture-gap accounting are needed for actual executed-binary attribution; a unique name does not establish completeness. |
+| Launch classes versus execution | `callback` records driver API entry and deduplicates by phase, function, geometry and shared-memory size. [`sitecustomize.py`](https://github.com/yunwei37/modelos/blob/b5dc962/serve/kernels/sitecustomize.py), `launch`, likewise retains the first specialization/phase/grid observation. | Counts are witnessed classes, not dynamic launch counts, durations or successful completions. Changed argument values at the same class are not a request timeline. Bind them to completed work and outputs before claiming coverage or overhead. |
+| Graph reconstruction | `callback` enumerates node types and kernel names/geometry at instantiation and separately records graph-launch handles/phases. It does not serialize dependency edges, kernel-node argument bytes or non-kernel-node payloads. `inventory.py` analyzes only `event == launch` rows. | A graph node list is not a replayable dependency graph. Link the executed graph and its bindings, dependencies and relevant node payloads to the exported image. Existing straight-line native graph fixtures do not supply missing production-graph metadata. |
+| ABI and resources | Eager capture records parameter offsets/sizes/bytes where `kernelParams` and the parameter query work, and notes whether `extra` exists. Extended launches retain geometry/shared-memory fields. | An empty parameter list can mean unavailable introspection, not a no-argument kernel; `extra` payloads and extended launch attributes are not serialized. Reconstruct pointer ownership, workspaces, constants/relocations, synchronization and required launch attributes, or mark the operation unsupported. Raw pointer bytes alone are not symbolic replay. |
+| Numerical and performance admission | [`experiment.py`](https://github.com/yunwei37/modelos/blob/b5dc962/serve/kernels/experiment.py), `main`, writes independent-reference comparisons and distinguishes instrumented capture from measurement. Its final `complete` flag can be true with `all_equal` false; it does not abort on a recorded token mismatch. | Job completion is not numerical acceptance. Preserve and review actual/expected arrays, including precision-dependent differences. Use correctness-qualified uninstrumented results for performance; capture includes instrumentation and forced compilation. No change to quality tolerance is inferred from an import succeeding. |
+
+For D1, the source package supports pursuing the adopted multiple-kernel
+execution set without replacing production operators with new handwritten
+ones. It does not qualify the set's model ABI, full operator closure, native
+Graph, device-side launch or persistent-plus-Graph. For D5, no rate from this
+publication fills the strongest-service comparison or same-engine OS
+ablation. Carry separate provenance for CUDA/cuBLASLt, PyTorch and FlashInfer
+where executed; the SGLang package license does not establish permission to
+redistribute every loaded binary ([Q42], [Q43], [Q54]).
+
+The next evidence that would change this assessment is a published capture
+with explicit unknowns, executed binary/graph bindings and independent output
+checks, followed by native numerical acceptance of that exported work and a
+matched same-engine service measurement. These are admission conditions for
+claims, not a prescribed implementation route or a new workload/count/SLO.
+The implementation owner chooses how to close them; Claude decides adoption
+from the evidence ([Q40], [Q41]). Keep the selected DPS path and its bounded
+acceptance separate until a production-kernel replacement qualifies.
+
 ## D2: retained data first, reconstructed execution
 
 **Decision.** First deliver retained model data plus reconstructed execution

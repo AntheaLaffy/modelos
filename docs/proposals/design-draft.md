@@ -637,6 +637,16 @@ runtime dependency, workspace, constant, relocation and launch ABI the node
 must reconstruct; unresolved requirements remain unsupported. This does not
 imply that recording a library API call captures a runnable kernel set.
 
+The [production-source and capture audit](decisions-review.md#q54-source-and-capture-audit-production-reuse-is-not-yet-native-acceptance)
+now admits byte-verified upstream source retention under [Q54]. Production
+execution and native import remain pending at that snapshot. The builder
+contract must preserve actual module/function identity, graph dependencies and
+node bindings, required launch attributes and pointer/workspace ownership;
+unique-name cubin matching or a node list alone is insufficient. Treat recorded
+launch classes and tool completion separately from completed GPU work and
+model numerical acceptance. These refine the existing export contract; no
+new runtime or replacement operator is proposed ([Q26], [Q43], [Q45]).
+
 Extend Model Image metadata with the selected upstream engine revision,
 compiler/options, kernel and graph identities, shape/precision envelope,
 tensor packing and workspace layout. These proposed fields refine the

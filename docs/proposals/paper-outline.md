@@ -317,6 +317,28 @@ still fails serving source consistency at that new pin. These additions fill
 bounded F2 diagnostics and artifact status, not C1 or a new OS speedup
 ([Q41]–[Q43], [Q46], [Q48]–[Q50]).
 
+### Production-kernel reuse: evidence for F4 and F10
+
+The [Q54 source/capture audit](decisions-review.md#q54-source-and-capture-audit-production-reuse-is-not-yet-native-acceptance)
+adds verified source identity to F10, not a performance point to F4. Show source
+retention, witnessed launches, exported dependency closure, native model
+correctness and whole-service acceptance as separate states. At the audited
+snapshot, published source/tools exist; production launch inventory and native
+model/measurement results remain pending. A tool's unique-name `exact module`
+label does not by itself prove a launch-to-binary binding, and launch-class
+counts do not measure dynamic execution or time.
+
+F10 needs the pinned source/license ledger, executed module hashes bound to
+functions and graphs, explicit missing capture fields, reconstructed argument/
+workspace ownership and reference-output checks. F4 then needs the same
+qualified exported work on Linux and ModelOS with matched precision, resources
+and client boundaries. Keep instrumentation-heavy capture separate from clean
+performance runs. An `all_equal: false` capture cannot become a numerical pass
+because the job completed. Numerical tolerance changes require their own
+model-quality evidence; this outline supplies none. No new source count or
+capture speed is a substitute for D5's primary-metric advantage ([Q41]–[Q43],
+[Q45], [Q46], [Q54]).
+
 ### Evaluation questions and decisive records
 
 | Question | Perf lane matrix / data | Test-plan mapping and conclusion rule |
