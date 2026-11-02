@@ -1,0 +1,101 @@
+{
+  "classification": "temporary full-stack L1 recording reference",
+  "before": {
+    "0000:02:00.0": {
+      "vendor": "0x10de",
+      "driver": "vfio-pci"
+    },
+    "0000:02:00.1": {
+      "vendor": "0x10de",
+      "driver": "vfio-pci"
+    },
+    "0000:00:0d.0": {
+      "vendor": "0x8086",
+      "driver": "vfio-pci"
+    },
+    "0000:00:0d.2": {
+      "vendor": "0x8086",
+      "driver": "vfio-pci"
+    }
+  },
+  "command": [
+    "qemu-system-x86_64",
+    "-machine",
+    "q35,accel=kvm",
+    "-cpu",
+    "host,host-phys-bits=on",
+    "-global",
+    "q35-pcihost.pci-hole64-size=128G",
+    "-smp",
+    "4",
+    "-m",
+    "8192",
+    "-nographic",
+    "-no-reboot",
+    "-monitor",
+    "none",
+    "-net",
+    "none",
+    "-kernel",
+    "/boot/vmlinuz-6.12.113+deb13-amd64",
+    "-initrd",
+    "/workspaces/build/gpu-serve/throughput/dps-parallel-control/init.cpio.gz",
+    "-append",
+    "console=ttyS0 panic=-1 loglevel=6 l1_reference_no_record=1 l1_reference_tile=16 l1_reference_grid_multiplier=1 l1_reference_block=256 l1_reference_workload=smoke",
+    "-chardev",
+    "file,id=l1,path=/workspaces/traces/l1/20261102-065834/events.bin",
+    "-device",
+    "virtio-serial-pci",
+    "-device",
+    "virtserialport,chardev=l1,name=modelos.l1",
+    "-device",
+    "vfio-pci,host=0000:02:00.0",
+    "-device",
+    "vfio-pci,host=0000:02:00.1",
+    "-device",
+    "vfio-pci,host=0000:00:0d.0",
+    "-device",
+    "vfio-pci,host=0000:00:0d.2",
+    "-virtfs",
+    "local,path=/workspaces/build/perf/root,mount_tag=reference,security_model=none,readonly=on",
+    "-virtfs",
+    "local,path=/workspaces,mount_tag=workspace,security_model=none,readonly=on"
+  ],
+  "raw_directory": "/workspaces/traces/l1/20261102-065834",
+  "artifacts": [
+    "a1d6b41451e6e236f91233bebfe53af8186470b133adef54a577eec3bbc5ce36  /workspaces/build/gpu-serve/throughput/dps-parallel-control/golden.json",
+    "ac68a3040f2bf60bfdc55c9da9a654720b62501af581b79aebd997a14277eb6b  /workspaces/build/gpu-serve/throughput/dps-parallel-control/qualified.json",
+    "37138cb724fa76a4bcd23fe7a58e1e12360cf1d5399199314330a357e8dcc21f  /workspaces/build/gpu-serve/throughput/dps-parallel-control/source-hashes.json",
+    "7bb0a2e44ca472f59711c84b16e99010d0d4c608669d8a912113bf7691d5fac1  /workspaces/build/gpu-serve/throughput/dps-parallel-control/mature-eligibility.py",
+    "a5bea9e9273ad5a5f9ede920cfda22a499b8a16b1f2289c6b7089b123ad9c831  /workspaces/build/gpu-serve/throughput/dps-parallel-control/root/init",
+    "9f744542de234622331eeaf4d4f34ab81fa436d10ce588632935927cfd98d859  /workspaces/build/gpu-serve/throughput/dps-parallel-control/init.cpio.gz"
+  ],
+  "omit_controls": [],
+  "recording": false,
+  "qemu_exit": 0,
+  "wall_seconds": 62.881541451002704,
+  "after": {
+    "0000:02:00.0": {
+      "vendor": "0x10de",
+      "driver": "vfio-pci"
+    },
+    "0000:02:00.1": {
+      "vendor": "0x10de",
+      "driver": "vfio-pci"
+    },
+    "0000:00:0d.0": {
+      "vendor": "0x8086",
+      "driver": "vfio-pci"
+    },
+    "0000:00:0d.2": {
+      "vendor": "0x8086",
+      "driver": "vfio-pci"
+    }
+  },
+  "needs_host_reboot": false,
+  "expected_marker": "DPS_STATIC_INPUT_DONE cases=53",
+  "persistent_pass": false,
+  "reference_pass": false,
+  "trace_bytes": 0,
+  "trace_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+}

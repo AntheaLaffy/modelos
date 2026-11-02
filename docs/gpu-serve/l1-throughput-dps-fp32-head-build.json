@@ -1,0 +1,13 @@
+{
+  "parent": "/workspaces/megakernel/optimization/sources/parallel-prefill-v3",
+  "parent_source_sha256": "dce361d17602f5ad31d37118eec08194dab9f4f8341e9f974714e3027d42ea0e",
+  "patched_source_sha256": "ccafffa4443a337ac695a3975251f4f9359f2656220097a352502f7e5ae56a3d",
+  "patch": "serve/gpu-l1/throughput/dps-fp32-logits.patch",
+  "change": "remove final logits FP16 rounding only; FP16 intermediate tensors and weight-copy/scheduling unchanged",
+  "extension_sha256": "a12d64521207c600424f695553adc510abd889d6bc4eaee85e1aa0e1868b0369",
+  "patch_sha256": "d6b4e3f4debd72cc91a843a8e50de445bca7b18846ea51fe0942d16a2bf41165",
+  "cuda": "CUDA 13 package /workspaces/build/perf/cuda/nvidia/cu13",
+  "conditions": "Workspace CPU build, MAX_JOBS=4, DPS_ARCH=120a, RING_BYTES=65536, SSTAGES=1; no GPU or host binding used",
+  "compile_log": "l1-throughput-dps-fp32-head-build.log",
+  "qualification": "rejected on actual-serving-input tokens; no eligible rate"
+}

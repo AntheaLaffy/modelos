@@ -1,0 +1,15 @@
+--- a/cuda/qwen_dps_megakernel.cu
++++ b/cuda/qwen_dps_megakernel.cu
+@@ -858,9 +858,9 @@
+         const uint8_t *st = stage_wait(S, ws);
+         #pragma unroll
+         for (int r = warp; r < LM_CHUNK_ROWS; r += COMPUTE_WARPS) {
+-            // HF logits are fp16
+-            const float logit = h2f_round(dot_row<F, NJ>(st + r * rb, st + LM_CHUNK_ROWS * rb + r * sb, 0, x) *
+-                                          p.lm.gscale);
++            // Preserve the FP32 accumulator for the CPU/FP32 token contract.
++            const float logit = dot_row<F, NJ>(st + r * rb, st + LM_CHUNK_ROWS * rb + r * sb, 0, x) *
++                                          p.lm.gscale;
+             const int row = T.idx * LM_ROWS + c * LM_CHUNK_ROWS + r;
+             if (better(logit, row, bv, bi)) { bv = logit; bi = row; }
+         }
