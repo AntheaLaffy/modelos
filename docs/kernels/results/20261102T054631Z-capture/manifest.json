@@ -1,0 +1,120 @@
+{
+  "command": [
+    "qemu-system-x86_64",
+    "-machine",
+    "q35,accel=kvm",
+    "-cpu",
+    "host,host-phys-bits=on",
+    "-global",
+    "q35-pcihost.pci-hole64-size=128G",
+    "-smp",
+    "4",
+    "-m",
+    "24576",
+    "-nodefaults",
+    "-display",
+    "none",
+    "-serial",
+    "stdio",
+    "-no-reboot",
+    "-monitor",
+    "none",
+    "-net",
+    "none",
+    "-kernel",
+    "/boot/vmlinuz-6.12.113+deb13-amd64",
+    "-initrd",
+    "/workspaces/kernels/init.cpio.gz",
+    "-append",
+    "console=ttyS0 panic=-1 efi=noruntime",
+    "-virtfs",
+    "local,path=/workspaces/build/perf/root,mount_tag=perfroot,security_model=none,readonly=on",
+    "-virtfs",
+    "local,path=/workspaces,mount_tag=workspace,security_model=none",
+    "-virtfs",
+    "local,path=/workspaces/kernels,mount_tag=perflocal,security_model=none",
+    "-drive",
+    "if=pflash,format=raw,unit=0,file=/usr/share/OVMF/OVMF_CODE_4M.fd,readonly=on",
+    "-drive",
+    "if=pflash,format=raw,unit=1,file=/workspaces/kernels/20261102T054631Z-capture/vars.fd",
+    "-device",
+    "vfio-pci,host=0000:02:00.0",
+    "-device",
+    "vfio-pci,host=0000:02:00.1",
+    "-device",
+    "vfio-pci,host=0000:00:0d.0",
+    "-device",
+    "vfio-pci,host=0000:00:0d.2"
+  ],
+  "before": {
+    "0000:02:00.0": {
+      "vendor": "0x10de",
+      "driver": "vfio-pci"
+    },
+    "0000:02:00.1": {
+      "vendor": "0x10de",
+      "driver": "vfio-pci"
+    },
+    "0000:00:0d.0": {
+      "vendor": "0x8086",
+      "driver": "vfio-pci"
+    },
+    "0000:00:0d.2": {
+      "vendor": "0x8086",
+      "driver": "vfio-pci"
+    }
+  },
+  "job": "set -euo pipefail\nulimit -c 0\nexport PATH=/workspaces/build/perf/cuda/nvidia/cu13/bin:/workspaces/venvs/perf-sglang/bin:/usr/bin:/bin\nexport LD_LIBRARY_PATH=/workspaces/venvs/perf-sglang/lib/python3.12/site-packages/nvidia/cu13/lib:/workspaces/venvs/perf-sglang/lib/python3.12/site-packages/torch/lib:/usr/lib\nexport CUDA_HOME=/workspaces/build/perf/cuda/nvidia/cu13\nexport HOME=/workspaces/build/perf/home-sglang\nexport OMP_NUM_THREADS=4 TOKENIZERS_PARALLELISM=false PYTHONUNBUFFERED=1\nexport HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 PYTHONDONTWRITEBYTECODE=1 MAX_JOBS=4\nexport MODELOS_BENCH_SOURCE=/workspaces/kernels/20261102T054631Z-capture\ncd /workspaces/repository\nexec /workspaces/venvs/perf-sglang/bin/python serve/kernels/experiment.py capture /workspaces/kernels/20261102T054631Z-capture\n",
+  "init_sha256": "3d30939f8d6bce698f1ad64cfec6ccd46ce33391d2e2e44d76734bc190c54533",
+  "capture_library_sha256": "9730292aebd8a4cbb10f4fd075e03a8e9c40d5419941a7d5ee2b9dd065e0e222",
+  "benchmark_source_sha256": {
+    "bench.py": "19f3690dd5e3116238883c3cb628555a127e593fe734d166bd20eb4df6476556",
+    "metrics.py": "40a6ac3c107117388e9f74688d96d3bc7dbe1ffe430b9789722cbcab3a069f6b"
+  },
+  "checkpoint_sha256": {
+    "model.safetensors": "f47f71177f32bcd101b7573ec9171e6a57f4f4d31148d38e382306f42996874b"
+  },
+  "revision": "4a4edda1b23eb19e5e6ff0ae368809c40f865471",
+  "source_sha256": {
+    "capture.c": "ecbd5d96a06b9e80cf1610011db802b55a18910053e1a23a784e04f0dfc68947",
+    "native-guest.py": "96bed40dbf4c0408cf82aa5902306ee8346c5961c110c70745d931551bfa2de8",
+    "native-launch.patch": "3de3d7411b477babab0b0356bb044d43543027a3383a8dda88d8321ec65d4f45",
+    "build-native.sh": "c329ccb0a8fcb1f9fcad5c32c5182015968d0198c1e34ca9bb87c83cf89b7299",
+    "inventory.py": "e617a8a3e4eb099cb846771d4635ee6452ab192fb96660003b463defe0d74f9f",
+    "prepare.sh": "8a77edb3208818e65a146dc714a92b1dd777bad605c2dc3ba442510439aa9088",
+    "installed-Reduce.cuh.patch": "cf69d4c55cacf43f44ca8c23d10eb0a5031d023d592db961b3126c047ead70cc",
+    "sitecustomize.py": "ee38cf49727bc653188820a0f61871c70291d9dd932e64a115fcf84d051c8525",
+    "native-plan.patch": "75587ab148a395e049081fb2d21ab670387d93da6f902129dad39625d3f48109",
+    "installed-SharedReduceOps.h.patch": "05675e3c73f7d66b9fa52f5c0e225dd2cf1357e686e904b47b6232c317c6f3b3",
+    "dependencies.py": "4a8e300d32e88c838911c4cca3cf4da0b50a475d05200635a234652bf725990c",
+    "graph-capture.py": "b62ca68e8fa4dea5541ec20bae3e544164c6c5d935613ef37759ea644c80f82c",
+    "guest.py": "e8643acd522f260b487ea2b0eefbe042cb86958c3a56089b5f6ed257a1efe1cd",
+    "bind-native.py": "fb58b98efc07e916b3f75bbbf1d2c6b4adf7fc35ed2a809471857c024001f617",
+    "experiment.py": "b6aa4360916fe7d4e2272576a97456e87d68ffaab94500fa43074b2d3246ea62",
+    "provenance.py": "58f875e40178edb71bbbbb8cfa33f424ff21c5777a8e2c05cd83d19e617f6c7f",
+    "capture-elf.h": "0a7a2c35c4d7832c613a1c6e3e4d15838d4ead6c58ff11302d97e15a527e3b4a",
+    "native-memory.patch": "dc1b988b14aa452b65aad216a6cbdb1cff4c4fd39634cb65ad8038828764ddc1"
+  },
+  "boundary": "stock Linux 6.12.113 / NVIDIA 615.78.08, 4 vCPU, 24 GiB; not ModelOS",
+  "qemu_exit": 0,
+  "after": {
+    "0000:02:00.0": {
+      "vendor": "0x10de",
+      "driver": "vfio-pci"
+    },
+    "0000:02:00.1": {
+      "vendor": "0x10de",
+      "driver": "vfio-pci"
+    },
+    "0000:00:0d.0": {
+      "vendor": "0x8086",
+      "driver": "vfio-pci"
+    },
+    "0000:00:0d.2": {
+      "vendor": "0x8086",
+      "driver": "vfio-pci"
+    }
+  },
+  "console_sha256": "c4336fef638e16fd7dbab39fa49a2d38b75ae3af173125196f0ab82f71f9ffec",
+  "pass": true
+}

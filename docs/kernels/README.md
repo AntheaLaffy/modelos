@@ -51,3 +51,7 @@ The observer reads parameter sizes and register counts from the loaded
 CUDA ELF, checked independently with `cuobjdump`; the Triton hook binds
 metadata to the exact function handle. It calls no CUDA API inside a CUPTI
 callback, following [NVIDIA's callback contract](https://docs.nvidia.com/cupti/main/main.html#cupti-callback-api).
+
+The [executed-kernel inventory](EXTRACTION.md) distinguishes replayed graphs
+from startup probes and links actual driver module identities. The [six-layer
+attribution](BREAKDOWN.md) keeps the unmatched native measurements unknown.

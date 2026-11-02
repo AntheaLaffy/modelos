@@ -12,6 +12,11 @@ SITE=Path('/workspaces/venvs/perf-sglang/lib/python3.12/site-packages')
 REPO=Path(__file__).resolve().parents[2]
 COMMIT='297e54fd105e974cdf401e5b4d20253a22c16f90'
 FILES=[
+ 'sglang/kernels/ops/activation/softcap.py',
+ 'sglang/kernels/ops/attention/kv_indices.py',
+ 'sglang/kernels/ops/attention/position.py',
+ 'sglang/kernels/ops/memory/common.py',
+ 'sglang/kernels/ops/memory/small_copy.py',
  'sglang/kernels/ops/attention/decode_attention.py',
  'sglang/kernels/ops/attention/extend_attention.py',
  'sglang/kernels/ops/attention/metadata.py',
