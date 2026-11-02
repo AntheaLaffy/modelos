@@ -1,0 +1,12 @@
+{
+  "name": "reference",
+  "parent": null,
+  "sched": "clc",
+  "sms": 170,
+  "threads": 320,
+  "ring": 65536,
+  "sstages": 1,
+  "cluster": 1,
+  "changed_axis": "reference",
+  "source": "/workspaces/megakernel/optimization/sources/reference"
+}
