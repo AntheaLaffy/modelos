@@ -87,7 +87,8 @@ kernel page tables, internal allocators or housekeeping scheduling disappeared.
 The C CPU prototype also does not establish the planned Rust/GPU architecture.
 
 The kernel suite compares each built ELF SHA256 with the trim lane's
-current `dispatch/summary.json` route-stage after entries when present,
+current `genl/summary.json` framework-stage after entries when present,
+then `dispatch/summary.json` route-stage after entries,
 then `controls/summary.json` sysfs-stage after entries,
 then `events/summary.json` control-stage after entries,
 then `format/vma/measurements.json` after-stage entries and
@@ -104,9 +105,10 @@ tree are recorded and checked against matching trim application evidence.
 The current event-removal record uses an ordered `core.patches` list;
 earlier records use a count plus a hash map. The harness distinguishes those
 field types, and compares the complete ordered hash list before accepting
-a reference tree. `dispatch/series-application.json` (20 core patches) takes precedence over
+a reference tree. When present, `genl/series-application.json` (23 core patches) takes precedence
+over `dispatch/series-application.json` (20 core patches), then
 `controls/series-application.json`, which takes precedence over the event and
-older matching records. Its current 20-patch ordered list and the prior 17-patch record use the same
+older matching records. The 23/20-patch ordered lists and the prior 17-patch record use the same
 schema as the event checkpoint. A reference tree is selected only if every patch hash
 matches; an older tree must never be compared against a newer series.
 The existing builder requires HEAD at the producer pin but permits tracked
@@ -297,6 +299,30 @@ any precision/accumulation change requires new binary provenance and its own
 baseline. Preserve failed arrays and the reference; do not infer a native-loader
 fault from this ordinary-Linux mismatch. No GPU was run by this test lane.
 
+The later [broader-input DPS control](gpu-serve/l1.md#mature-backend-substitution-new-input-rejection)
+rejects direct substitution of the pinned `ceb6c01e` atomic/emulated-copy
+cubin on a new 128/128 input: case 6 / seed 4700128, zero-based output 10
+is 1 instead of FP32 reference 198. Two owner stock-driver guests reproduce
+the witness with unchanged image bytes. The first 11 complete cases pass;
+remaining planned cases including 64/1 are not reached, and 1024/16 exceeds
+this wrapper's context. Earlier original-case qualification remains valid,
+and this witness does not reject all newer/static DPS variants. Precision
+versus engine cause is unresolved. Serve/L1 and mega must qualify actual
+inputs and the extended context before broader serving eligibility; failed
+arrays/reference and absence of a qualified failed-run rate remain explicit.
+
+A [final public-source GPU TCP run](gpu-serve/l1.md#final-clean-public-source-verification)
+passes 302 releases / 13784 outputs on its tensor-prefill/SIMT decoder,
+separately from DPS. Four-stream 128/128 tail misses leave owner SLO-cohort
+rates below raw drain-inclusive throughput; no open-loop capacity or C1 win
+is established. The new scheduling candidate is not yet GPU-accepted. The
+accepted bzImage/config remain hash-bound, but the old full ELF is unavailable
+following outside cache cleanup: historical static-audit PASS does not imply
+a fresh audit of a missing binary. Audit A13 also remains open for exact ELF
+section versus section-family labels; A10's root README/protected-design
+status corrections stay with repo/Claude. These are owner receipts, not fresh
+test-lane GPU execution, and do not close the default CPU source/pin failure.
+
 ## Claim-to-suite map and current status
 
 | Claim in governing design | Suite/evidence that would demonstrate it | Current status |
@@ -313,14 +339,14 @@ failure are in the dated summary under `docs/test-results/`; historical
 October 31 static failures remain immutable.
 
 The [latest consolidated CPU rerun](test-results/2026-11-01-summary.md),
-`2026-11-01-045632Z-2998474` at `403a63e3`, is **FAIL**. Unit and twenty-patch kernel
+`2026-11-01-052518Z-3081974` at `90197e53`, is **FAIL**. Unit and twenty-patch kernel
 build/static/KVM pass at trim pin `0fdc1ad9`; source tree
 `04f4b18a9175a1e9537601cdadbbb0784f47dc1a` matches the dispatch record. Integration fails
 before compilation because unchanged `serve/build.sh` finds host `serve_core.c`
 differs from the new serving pin `a2eec0ec`.
 Serving static/runtime checks were not reached; do not substitute the earlier
 passing image. Serve/trim owns source/pin synchronization. The preceding
-043050Z, 041320Z and 034256Z/a2eec0ec and 030716Z/9b1675cd mismatches, 022031Z/805e7ba2 full PASS and all storage/static
+045632Z, 043050Z, 041320Z and 034256Z/a2eec0ec and 030716Z/9b1675cd mismatches, 022031Z/805e7ba2 full PASS and all storage/static
 failures remain retained. No GPU suite or full matched performance experiment
 ran in this test lane.
 

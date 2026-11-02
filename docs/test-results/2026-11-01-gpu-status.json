@@ -754,5 +754,95 @@
     ],
     "required": "Resolve and record the intended numerical contract before unchanged BF16 cubins qualify for the strict FP32 serving gate; retain observed IDs/failures. A precision/accumulation change needs fresh compiled-kernel provenance and its own baseline. No oracle swap or presumed native-loader defect.",
     "claims": "C1 unproved; no new ModelOS kernel-only serving acceptance; full C2 unqualified, C3 deferred"
+  },
+  "latest_L1_broader_input_and_public_receipt": {
+    "scope": "Read-only committed GPU-owner/audit reports; no test-lane GPU or guest execution",
+    "recorded_utc": "2026-11-02T05:26:56.580294+00:00",
+    "project_snapshot": "90197e53adedcfa04fa56183f94a1837eb599fa0",
+    "sources": [
+      {
+        "path": "docs/gpu-serve/l1.md",
+        "sha256": "bebb9d64995fc23923f3d230a9951d9d73700672734d31fc7ae70a6118cd48d8"
+      },
+      {
+        "path": "docs/gpu-serve/l1-throughput-dps-shape-witness-checked.json",
+        "sha256": "fae459fbe0390eb3e3839041bce2f78fee018bd7906cafc97d05e41fe47219a5"
+      },
+      {
+        "path": "docs/gpu-serve/l1-throughput-dps-shape-witness-result.json",
+        "sha256": "515b44668a4ba9736de2e5d44084173cd1112e69c90df08da441152f10a0e74b"
+      },
+      {
+        "path": "docs/gpu-serve/l1-throughput-tcp-fast-final-public-checked.json",
+        "sha256": "33fe87085e90fcdff473d67fbe2c430c053c4c8fe6d94fdffbd9488c8d0a80cd"
+      },
+      {
+        "path": "docs/gpu-serve/l1-throughput-tcp-fast-final-public-result.json",
+        "sha256": "9c80016eabe5e2f0ed16c0678a8a2b5ba477b2320dc7d8202bc59b88c0927659"
+      },
+      {
+        "path": "docs/gpu-serve/l1-throughput-cache-recovery.json",
+        "sha256": "3c44593b270dfc838c2d557ec30c0f3320edd1893cd8837947ab11cf5b9ab333"
+      },
+      {
+        "path": "docs/audit/2026-11-01-l2-firmware.md",
+        "sha256": "b2d55c6eb9513165da80dfddaad7a0d7cdc9c5337870f85899bc652ec7cf99ab"
+      }
+    ],
+    "DPS_broader_numerical_gate": {
+      "owner": [
+        "serve/L1",
+        "mega"
+      ],
+      "status": "failed_broader_input_gate_for_pinned_cubin",
+      "cubin": "ceb6c01effa2562cea605c9e64b4b8fbffeddedc2e629d64fda8baef229c02fa",
+      "witness": "Stock-driver control using the qualified atomic/emulated-copy DPS cubin/FP16 image: shape case6, seed4700128,128/128; zero-based output index10 actual1 vs FP32 reference198. A second fresh owner guest reproduces it.",
+      "retained_positive": "Original five short and six128/128 inputs pass (first11 complete cases); prior six-case framework and K continuity receipts retain their bounded verdicts. This is not a rejection of every static/newer DPS variant.",
+      "not_reached": "Remaining planned cases including64/1;1024/16 exceeds the256-token wrapper context. No failed-run throughput qualifies.",
+      "required": "Resolve the witness, then numerically qualify actual serving inputs/context and streaming/cancel/state semantics with the same eligible engine on both OSes. Precision versus engine cause remains unknown; preserve the reference and failed arrays."
+    },
+    "public_GPU_TCP": {
+      "status": "owner_reported_bounded_functional_pass",
+      "sources": "Linuxa2eec0eca/NVIDIA3751c479, empty Linux source patch",
+      "requests_released": 302,
+      "checked_outputs": 13784,
+      "boundary": "Selected tensor-prefill/SIMT-decode engine, not substituted DPS. Closed-loop timing/drain throughput and SLO cohort rates are not the preregistered offered-window sustainable capacity or C1. Default CPU source cmp still fails independently.",
+      "B4_128_128": {
+        "raw_output_tps": [
+          336.12,
+          311.16,
+          339.06
+        ],
+        "owner_SLO_cohort_output_tps": [
+          252.09,
+          272.27,
+          233.11
+        ],
+        "TTFT_P99_max_ms": 1057.47,
+        "SLO": "TTFT1s / every ITL50ms; some tail requests miss. No scheduling-candidate GPU pass yet."
+      }
+    },
+    "artifact_retention": {
+      "owner": "serve/L1",
+      "status": "accepted_bzImage/config_hashes_retained; original_full_vmlinux_unavailable_after_outside_cache_cleanup",
+      "required": "Keep historical completed static audit distinct from a fresh audit of an unavailable ELF; retain exact future accepted artifacts. Test lane cleanup is confined to completed CPU test sandboxes."
+    },
+    "audit_A13": {
+      "owner": "L2",
+      "status": "open_section_family_label",
+      "required": "Expose exact.data636992 and.data..percpu98976 separately from their735968-byte family sum; retain artifact identity when migrating labels"
+    },
+    "audit_A10": {
+      "owner": [
+        "repo",
+        "Claude for protected design"
+      ],
+      "required": "Distinguish current20-patch644096-byte CPU pass/source-preflight failure from historical15-patch/full-PASS README/design statements"
+    },
+    "claims": {
+      "C1": "not_demonstrated",
+      "C2": "partial_owner_evidence_full_lifecycle_unqualified",
+      "C3": "deferred_not_demonstrated"
+    }
   }
 }
