@@ -1,0 +1,30 @@
+W1102 03:50:02.877000 1163149 torch/utils/cpp_extension.py:178] No CUDA runtime is found, using CUDA_HOME='/workspaces/build/perf/cuda/nvidia/cu13'
+running build_ext
+building 'qwen_dps_C' extension
+creating /workspaces/megakernel/optimization/sources/static-sm120/cuda/build/temp-qwen_dps_C
+[1/2] /workspaces/build/perf/cuda/nvidia/cu13/bin/nvcc -MD -MF /workspaces/megakernel/optimization/sources/static-sm120/cuda/build/temp-qwen_dps_C/qwen_dps_megakernel.o.d -I/workspaces/megakernel/optimization/sources/static-sm120/cuda -I/workspaces/venvs/perf-vllm/lib/python3.12/site-packages/torch/include -I/workspaces/venvs/perf-vllm/lib/python3.12/site-packages/torch/include/torch/csrc/api/include -I/workspaces/build/perf/cuda/nvidia/cu13/include -I/workspaces/venvs/perf-vllm/include -I/workspaces/build/perf/python/cpython-3.12.16-linux-x86_64-gnu/include/python3.12 -c -c /workspaces/megakernel/optimization/sources/static-sm120/cuda/qwen_dps_megakernel.cu -o /workspaces/megakernel/optimization/sources/static-sm120/cuda/build/temp-qwen_dps_C/qwen_dps_megakernel.o -D__CUDA_NO_HALF_OPERATORS__ -D__CUDA_NO_HALF_CONVERSIONS__ -D__CUDA_NO_BFLOAT16_CONVERSIONS__ -D__CUDA_NO_HALF2_OPERATORS__ --expt-relaxed-constexpr --compiler-options ''"'"'-fPIC'"'"'' -O3 -std=c++20 -gencode=arch=compute_120a,code=sm_120a -DDPS_RING_BYTES=65536 -DDPS_SSTAGES=1 -DDPS_TRACE=0 --expt-relaxed-constexpr -lineinfo -DTORCH_API_INCLUDE_EXTENSION_H -DTORCH_EXTENSION_NAME=qwen_dps_C
+ptxas info    : 0 bytes gmem
+ptxas info    : Compiling entry function '_ZN4qwen15qwen_dps_kernelILi2EEEvNS_6ParamsE' for 'sm_120a'
+ptxas info    : Function properties for _ZN4qwen15qwen_dps_kernelILi2EEEvNS_6ParamsE
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 100 registers, used 2 barriers
+ptxas info    : Compile time = 201.842 ms
+ptxas info    : Compiling entry function '_ZN4qwen15qwen_dps_kernelILi1EEEvNS_6ParamsE' for 'sm_120a'
+ptxas info    : Function properties for _ZN4qwen15qwen_dps_kernelILi1EEEvNS_6ParamsE
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 110 registers, used 2 barriers
+ptxas info    : Compile time = 184.740 ms
+ptxas info    : Compiling entry function '_ZN4qwen15qwen_dps_kernelILi0EEEvNS_6ParamsE' for 'sm_120a'
+ptxas info    : Function properties for _ZN4qwen15qwen_dps_kernelILi0EEEvNS_6ParamsE
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 114 registers, used 2 barriers
+ptxas info    : Compile time = 129.029 ms
+ptxas info    : Compiling entry function '_ZN4qwen14qwen_dps_probeEPi' for 'sm_120a'
+ptxas info    : Function properties for _ZN4qwen14qwen_dps_probeEPi
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 8 registers, used 0 barriers
+ptxas info    : Compile time = 0.573 ms
+[2/2] c++ -MMD -MF /workspaces/megakernel/optimization/sources/static-sm120/cuda/build/temp-qwen_dps_C/qwen_dps_ops.o.d -pthread -fno-strict-overflow -Wsign-compare -Wunreachable-code -DNDEBUG -g -O3 -Wall -O3 -fstack-protector -fstack-clash-protection -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=2 -fno-omit-frame-pointer -mno-omit-leaf-frame-pointer -fPIC -fPIC -I/workspaces/megakernel/optimization/sources/static-sm120/cuda -I/workspaces/venvs/perf-vllm/lib/python3.12/site-packages/torch/include -I/workspaces/venvs/perf-vllm/lib/python3.12/site-packages/torch/include/torch/csrc/api/include -I/workspaces/build/perf/cuda/nvidia/cu13/include -I/workspaces/venvs/perf-vllm/include -I/workspaces/build/perf/python/cpython-3.12.16-linux-x86_64-gnu/include/python3.12 -c -c /workspaces/megakernel/optimization/sources/static-sm120/cuda/qwen_dps_ops.cpp -o /workspaces/megakernel/optimization/sources/static-sm120/cuda/build/temp-qwen_dps_C/qwen_dps_ops.o -O3 -std=c++20 -DTORCH_API_INCLUDE_EXTENSION_H -DTORCH_EXTENSION_NAME=qwen_dps_C
+creating build/lib.linux-x86_64-cpython-312
+c++ -pthread -fno-strict-overflow -Wsign-compare -Wunreachable-code -DNDEBUG -g -O3 -Wall -O3 -fstack-protector -fstack-clash-protection -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=2 -fno-omit-frame-pointer -mno-omit-leaf-frame-pointer -fPIC -shared -Wl,-z,noexecstack -Wl,-z,relro -Wl,-z,now -Wl,--build-id=sha1 -Wl,--exclude-libs,ALL /workspaces/megakernel/optimization/sources/static-sm120/cuda/build/temp-qwen_dps_C/qwen_dps_megakernel.o /workspaces/megakernel/optimization/sources/static-sm120/cuda/build/temp-qwen_dps_C/qwen_dps_ops.o -L/workspaces/venvs/perf-vllm/lib/python3.12/site-packages/torch/lib -L/workspaces/build/perf/cuda/nvidia/cu13/lib64 -L/workspaces/build/perf/python/cpython-3.12.16-linux-x86_64-gnu/lib -lc10 -ltorch -ltorch_cpu -ltorch_python -lcudart -lc10_cuda -ltorch_cuda -o build/lib.linux-x86_64-cpython-312/qwen_dps_C.cpython-312-x86_64-linux-gnu.so
+copying build/lib.linux-x86_64-cpython-312/qwen_dps_C.cpython-312-x86_64-linux-gnu.so -> 

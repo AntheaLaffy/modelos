@@ -1,0 +1,15 @@
+{
+  "name": "atomic",
+  "parent": "reference",
+  "sched": "atomic",
+  "sms": 170,
+  "threads": 320,
+  "generic": false,
+  "splits": 8,
+  "min_ctas": 1,
+  "ring": 65536,
+  "sstages": 1,
+  "cluster": 1,
+  "changed_axis": "sched",
+  "source": "/workspaces/megakernel/optimization/sources/atomic"
+}

@@ -1,0 +1,16 @@
+{
+  "name": "scheduler-two",
+  "parent": "reference",
+  "sched": "clc",
+  "sms": 170,
+  "threads": 320,
+  "generic": false,
+  "splits": 8,
+  "min_ctas": 1,
+  "profile": false,
+  "ring": 65536,
+  "sstages": 2,
+  "cluster": 1,
+  "changed_axis": "sstages",
+  "source": "/workspaces/megakernel/optimization/sources/scheduler-two"
+}

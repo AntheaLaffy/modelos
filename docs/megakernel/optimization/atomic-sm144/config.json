@@ -1,0 +1,16 @@
+{
+  "name": "atomic-sm144",
+  "parent": "atomic",
+  "sched": "atomic",
+  "sms": 144,
+  "threads": 320,
+  "generic": false,
+  "splits": 8,
+  "min_ctas": 1,
+  "profile": false,
+  "ring": 65536,
+  "sstages": 1,
+  "cluster": 1,
+  "changed_axis": "sms",
+  "source": "/workspaces/megakernel/optimization/sources/atomic-sm144"
+}

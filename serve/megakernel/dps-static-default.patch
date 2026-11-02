@@ -1,0 +1,11 @@
+--- a/megakernel_dynamic/qwen_dps.py
++++ b/megakernel_dynamic/qwen_dps.py
+@@ -214,7 +214,7 @@
+ class DpsDecoder:
+     """Stateless-per-request decoder: every generate() call is one kernel launch."""
+ 
+-    def __init__(self, weights: dict, tokenizer, backend: str = "cuda", sched: str = "auto",
++    def __init__(self, weights: dict, tokenizer, backend: str = "cuda", sched: str = "static",
+                  weight_format: str = None, max_seq: int = MAX_SEQ_LEN, trace: bool = False):
+         if sched not in SCHED_MODES:
+             raise ValueError(f"sched must be one of {list(SCHED_MODES)}")

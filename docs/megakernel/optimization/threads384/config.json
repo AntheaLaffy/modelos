@@ -1,0 +1,15 @@
+{
+  "name": "threads384",
+  "parent": "generic320",
+  "sched": "clc",
+  "sms": 170,
+  "threads": 384,
+  "generic": true,
+  "splits": 8,
+  "min_ctas": 1,
+  "ring": 65536,
+  "sstages": 1,
+  "cluster": 1,
+  "changed_axis": "threads",
+  "source": "/workspaces/megakernel/optimization/sources/threads384"
+}

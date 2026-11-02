@@ -1,0 +1,15 @@
+{
+  "name": "split-one",
+  "parent": "reference",
+  "sched": "clc",
+  "sms": 170,
+  "threads": 320,
+  "generic": false,
+  "splits": 1,
+  "min_ctas": 1,
+  "ring": 65536,
+  "sstages": 1,
+  "cluster": 1,
+  "changed_axis": "splits",
+  "source": "/workspaces/megakernel/optimization/sources/split-one"
+}

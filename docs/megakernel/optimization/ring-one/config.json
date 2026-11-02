@@ -1,0 +1,16 @@
+{
+  "name": "ring-one",
+  "parent": "reference",
+  "sched": "clc",
+  "sms": 170,
+  "threads": 320,
+  "generic": false,
+  "splits": 8,
+  "min_ctas": 1,
+  "profile": false,
+  "ring": 32768,
+  "sstages": 1,
+  "cluster": 1,
+  "changed_axis": "ring",
+  "source": "/workspaces/megakernel/optimization/sources/ring-one"
+}

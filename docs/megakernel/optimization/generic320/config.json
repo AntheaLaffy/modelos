@@ -1,0 +1,13 @@
+{
+  "name": "generic320",
+  "parent": "reference",
+  "sched": "clc",
+  "sms": 170,
+  "threads": 320,
+  "generic": true,
+  "ring": 65536,
+  "sstages": 1,
+  "cluster": 1,
+  "changed_axis": "generic",
+  "source": "/workspaces/megakernel/optimization/sources/generic320"
+}
