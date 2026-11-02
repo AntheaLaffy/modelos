@@ -1,0 +1,169 @@
+{
+  "date_utc": "20261101T235950Z",
+  "machine": "g485 / modelos-vfio / RTX 5090",
+  "shape": [
+    64,
+    1
+  ],
+  "batch": 1,
+  "pass": true,
+  "boundary": "host binary TCP client -> QEMU user networking -> kernel-only L1 service -> streamed IDs; pretokenized, excludes boot/load",
+  "command": [
+    "qemu-system-x86_64",
+    "-machine",
+    "q35,accel=kvm",
+    "-cpu",
+    "host,host-phys-bits=on",
+    "-global",
+    "q35-pcihost.pci-hole64-size=128G",
+    "-smp",
+    "4",
+    "-m",
+    "8192",
+    "-nodefaults",
+    "-display",
+    "none",
+    "-serial",
+    "stdio",
+    "-no-reboot",
+    "-monitor",
+    "none",
+    "-qmp",
+    "unix:/tmp/modelos-perf/traces/20261101T235950Z-native-64-1-b1/qmp.sock,server=on,wait=off",
+    "-kernel",
+    "/tmp/modelos-perf/native-build/arch/x86/boot/bzImage",
+    "-append",
+    "console=ttyS0,115200 earlyprintk=serial,ttyS0,115200 printk.time=1 panic=-1 keep_bootcon memmap=1164292K$0x100000000 l1_weights_phys=0x100000000 l1_gpu_bias=0x0 l1_streams=4 ip=10.0.2.15::10.0.2.2:255.255.255.0:modelos:eth0:off efi=noruntime",
+    "-device",
+    "loader,file=/workspaces/models/qwen3-0.6b/qwen3-bf16.bin,addr=0x100000000,force-raw=on",
+    "-netdev",
+    "user,id=n0,restrict=on,hostfwd=tcp:127.0.0.1:58491-:7373",
+    "-device",
+    "virtio-net-pci,netdev=n0",
+    "-device",
+    "vfio-pci,host=0000:02:00.0",
+    "-device",
+    "vfio-pci,host=0000:02:00.1",
+    "-device",
+    "vfio-pci,host=0000:00:0d.0",
+    "-device",
+    "vfio-pci,host=0000:00:0d.2",
+    "-drive",
+    "if=pflash,format=raw,unit=0,file=/usr/share/OVMF/OVMF_CODE_4M.fd,readonly=on",
+    "-drive",
+    "if=pflash,format=raw,unit=1,file=/tmp/modelos-perf/traces/20261101T235950Z-native-64-1-b1/vars.fd"
+  ],
+  "before": {
+    "0000:02:00.0": {
+      "vendor": "0x10de",
+      "driver": "vfio-pci"
+    },
+    "0000:02:00.1": {
+      "vendor": "0x10de",
+      "driver": "vfio-pci"
+    },
+    "0000:00:0d.0": {
+      "vendor": "0x8086",
+      "driver": "vfio-pci"
+    },
+    "0000:00:0d.2": {
+      "vendor": "0x8086",
+      "driver": "vfio-pci"
+    }
+  },
+  "image_sha256": "5e1516c7b12d8caf6902919095f7500de7f6bdc384a0dacfeaabc6eebc17afb7",
+  "runtime_source_sha256": {
+    "native-path.py": "e73756ae17bc56dc1c48171ef99d616e1b5fed70dd6174e007baf4581e93ce8b",
+    "metrics.py": "40a6ac3c107117388e9f74688d96d3bc7dbe1ffe430b9789722cbcab3a069f6b"
+  },
+  "native_source": {
+    "linux_commit": "c165dd7b0dc6529de0aa3b74e52275cd71b3bb76",
+    "nvidia_commit": "3751c47901dccc668830e38f8970c06788a4e314",
+    "timing_patch_sha256": "14976ef2b28246da170fc707f2095a0654c189def4027c624e642c2268f94f38",
+    "copied_payload_headers": {
+      "l1-image.h": "1dfecebf3718b3dffb8e1a6bc9914dac6733f98a0fe4e9bee8110a1d4be01142",
+      "l1-golden.h": "04d1ec2489eb4f04b9f38dfb1c9864788acd50e10669e7d60fd6527c464838b4",
+      "l1-plan.h": "f9058c46d55eefb42d21aa9c71ab0d893bf9795b615b0c7145f7559a8f35c26a"
+    },
+    "source": "Committed fork archive plus timing patch and compile-only guard for the disabled graph branch with retained TCP headers; no arithmetic, scheduler policy, admission limits, protocol or GPU cubin change",
+    "configuration_origin": "/workspaces/build/gpu-serve/l1-tcp-reproduce/.config"
+  },
+  "instrumentation": "GPU cubin unchanged; existing per-step globaltimer words plus CPU counters, dumped after measured requests",
+  "warm_checked_first_token": {
+    "id": 77,
+    "due": 106942.021233406,
+    "sent": 106942.021246607,
+    "done": 106966.125344198,
+    "stream_event_times": [
+      106966.102982091
+    ],
+    "stream_event_token_counts": [
+      1
+    ],
+    "exact_single_token_events": true,
+    "itl_seconds": [],
+    "output_tokens": 1,
+    "output_ids": [
+      59039
+    ],
+    "error": null,
+    "reason": 0,
+    "ttft_seconds": 24.081735484011006,
+    "scheduled_arrival_to_first_token_seconds": 24.081748684999184,
+    "client_dispatch_delay_seconds": 1.3200988178141415e-05,
+    "metric_contract": "submission-ttft-half-open-arrivals-v2",
+    "slo_pass": false,
+    "slo_unobservable": false
+  },
+  "initial_stats": {
+    "active": 0,
+    "counters": [
+      0,
+      0,
+      1,
+      1,
+      1,
+      0,
+      26,
+      0,
+      0,
+      0
+    ]
+  },
+  "final_stats": {
+    "active": 0,
+    "counters": [
+      0,
+      0,
+      2,
+      2,
+      1,
+      0,
+      26,
+      64,
+      0,
+      0
+    ]
+  },
+  "qmp_quit_acknowledged": true,
+  "qemu_exit": 0,
+  "after": {
+    "0000:02:00.0": {
+      "vendor": "0x10de",
+      "driver": "vfio-pci"
+    },
+    "0000:02:00.1": {
+      "vendor": "0x10de",
+      "driver": "vfio-pci"
+    },
+    "0000:00:0d.0": {
+      "vendor": "0x8086",
+      "driver": "vfio-pci"
+    },
+    "0000:00:0d.2": {
+      "vendor": "0x8086",
+      "driver": "vfio-pci"
+    }
+  },
+  "gpu_stop": false
+}

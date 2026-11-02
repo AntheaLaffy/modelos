@@ -5,6 +5,15 @@ Environment verified **2026-11-01 UTC**: g485 / `yunwei356/modelos-vfio`, Debian
 existing Workspace, serve, L2 and kexec lanes. No host driver/service installation,
 rebinding, reset or host recovery is part of this harness.
 
+For quotes 50-52, use the [prefill/NVFP4 commands](prefill-nvfp4.md#reproduce)
+and [Flash-Next image/build commands](flash-offload.md#reproduction-and-cleanup).
+After measurements, the private Flash weights/image were removed and 2.27 GB
+of this lane's CUDA ComputeCache files on the shared PVC were copied,
+hash-verified and cleared. The [cleanup receipt](results/pvc-cache-cleanup.json)
+records their container-root backups. SDKs, guest roots and raw traces remain;
+later launches may rebuild those caches. These cleanup actions occur outside
+every reported request interval.
+
 ## Prepare images and environments
 
 The ordinary-Linux image reuses the qualified stock kernel, modules and firmware
@@ -147,8 +156,11 @@ same fixed prompt set, so later levels may have warm native prefix-cache hits;
 this is distinct from the unique-prompt closed-loop matrix. This finite arrival train does
 not by itself establish long-term maximum sustainable load.
 
-TTFT starts at the intended arrival time and ends at the first nonempty token
-event, including client dispatch delay, HTTP, scheduling, prefill and delivery.
+TTFT starts at actual tokenized request submission and ends at the first
+nonempty token event, including HTTP, scheduling, prefill and delivery.
+Scheduled-arrival-to-first-token latency and client dispatch delay are separate
+metrics; the old arrival-based TTFT is superseded by the
+[A07/A08 corrections](metric-corrections.md).
 ITL uses consecutive single-token event timestamps. vLLM and SGLang return
 delta token IDs, so the benchmark does not request costly logprobs. TRT 1.2.1's
 completion protocol rejects logprobs; its adapter instead uses the documented
@@ -166,7 +178,12 @@ when some requests bundle tokens; it is not the entire cell's true ITL tail.
 
 The declared per-request SLO is TTFT <= 1 s and **every** observed ITL <= 50 ms,
 with the full requested output completed. Goodput counts only output tokens
-or completed requests meeting that SLO divided by the measured interval. This
+or completed requests meeting that SLO divided by the declared goodput window.
+For open-loop N requests at rate r, that is the half-open scheduled arrival
+window `[first_due, first_due+N/r)`. Responses are drained afterwards; record
+arrival span, endpoints, actual drain and drain-inclusive output throughput
+separately. Closed-loop batches instead use complete synchronized batch-cycle
+time including the final drain, and are explicitly labeled as that boundary. This
 is stricter than merely accepting a pooled P99. Errors and early stops do not
 silently disappear. Eager/megakernel goodput has a direct-ID, fixed-batch boundary
 and must not be compared as if it included serving transport or queues.
@@ -175,9 +192,32 @@ Server CPU/token is user+system CPU delta for the persistent guest server and
 its process descendants, divided by completed output tokens; client CPU is
 separate. Eager and megakernel CPU use the local process CPU clock. The manifest
 also records physical-host QEMU CPU over **boot through exit**, including
-initialization/warmup; it is not labeled steady serving CPU/token. Matched
-steady physical-host accounting is still needed before an OS CPU-efficiency
-claim. No package or process merely existing counts as acceptance.
+initialization/warmup; it is not labeled steady serving CPU/token.
+
+The host-CPU follow-up brackets every serving/eager cell with physical-host
+`/proc/<QEMU PID>/stat` user+system counters, including guest execution and all
+QEMU threads. The guest sends a uniquely numbered serial marker; the controller
+samples the counter and atomically publishes a uniquely named response through
+the existing shared Workspace. The guest waits for that response before the
+timed traffic starts, then requests a second sample after draining the cell.
+No guest/host clock synchronization or interpolation is used. Endpoint values,
+PID, host monotonic timestamps, clock-tick resolution, guest round-trip times,
+CPU delta and the complete host window remain in each metric row. A missing
+response fails the run instead of inventing CPU cost. An independent
+[psutil counter check](results/host-cpu-counter-check.json) cross-checks the
+host parser against a live QEMU process.
+
+`host_qemu_cpu_seconds_per_output_token` divides that bracket's actual CPU delta
+by completed output tokens. It includes the guest client, server, guest kernel,
+NVML monitor, device emulation/KVM and the boundary rendezvous; it excludes boot,
+load/warmup, the outer controller and unrelated host services. The bracket is
+slightly wider than the traffic/energy interval, so report its actual excess
+duration and counter resolution. Do not subtract guest server CPU and call the
+difference OS overhead: the two counters cover different work and boundaries.
+Older rows have unknown per-cell physical CPU; their boot-to-exit total is
+never substituted. Whole-machine/gateway accounting and the matched ModelOS
+control remain necessary before an OS CPU-efficiency claim. No package or
+process merely existing counts as acceptance.
 
 GPU utilization from NVML is a coarse sampled activity percentage, not exact
 busy fraction or SM occupancy. `trace.py` measures the GPU activity interval
@@ -195,9 +235,9 @@ tail/energy sample intervals are disclosed in the raw results.
 
 ```sh
 python3 serve/perf/trace.py /workspaces/traces/perf/<run>/eager-trace.json \
-  --steps 128 --out docs/perf/results/<run>/trace-summary.json
+  --steps 128 --out docs/perf/results/<run>/trace-summary-v2.json
 python3 serve/perf/trace.py /workspaces/traces/perf/<run>/profile/<engine-trace>.json.gz \
-  --steps 32 --out docs/perf/results/<run>/trace-summary.json
+  --steps 32 --out docs/perf/results/<run>/trace-summary-v2.json
 python3 serve/perf/report.py
 ```
 
@@ -206,6 +246,10 @@ Summarize the engine's GPU trace, not a frontend-only trace. Record the actual
 number of forward steps and whether the span includes prefill. NCU produces
 `ncu.csv` for a single warmed eager forward at position 129, with actual DRAM
 counters. Replay/profiler latency is excluded from the baseline matrix.
+CPU/API summaries select every intersecting interval and clip both ends of the
+GPU window. Original `trace-summary.json` files remain historical evidence;
+the corrected summaries use the distinct `trace-summary-v2.json` name.
+Serving `corrected-metrics.json` files retain source and raw-input hashes.
 The attempted custom megakernel Kineto step deadlocked and has no qualified
 trace; the final adapter does not repeat that diagnostic. SGLang profiling uses
 its `/start_profile` CPU/GPU options in profile-only mode.

@@ -1,0 +1,45 @@
+{
+  "analysis_date_utc": "2026-11-01T22:14:34Z",
+  "machine": "g485 / modelos-vfio / RTX 5090 VFIO",
+  "pass": true,
+  "source_commit": "3f13fe738b3b11ec606fc6b8c19059614c501325",
+  "source_path": "docs/gpu-serve/l1-launch-mechanisms.json",
+  "source_sha256": "d5870e3e2c5413ffb816dbc8139624a2327b01496f83d54bbb8aacc3c7292b5d",
+  "modes": {
+    "finite": {
+      "samples": 30,
+      "mean_step_ms": 1047.1513430666666,
+      "mean_gpu_work_ms": 1047.1732373333334,
+      "median_host_submit_us": 0.396,
+      "median_gpu_node_gap_us": 0.096,
+      "median_gpu_fe_to_sm_us": 1.92
+    },
+    "graph": {
+      "samples": 30,
+      "mean_step_ms": 1000.6943322999999,
+      "mean_gpu_work_ms": 1000.710608,
+      "median_host_submit_us": 0.514,
+      "median_gpu_node_gap_us": 3.584,
+      "median_gpu_fe_to_sm_us": 1.856
+    },
+    "persistent": {
+      "samples": 30,
+      "mean_step_ms": 987.5811372999999,
+      "mean_gpu_work_ms": 987.6070538666667,
+      "median_host_submit_us": 0.031,
+      "median_gpu_node_gap_us": 0.064,
+      "median_gpu_fe_to_sm_us": null
+    },
+    "graph_persistent": {
+      "samples": 30,
+      "mean_step_ms": 987.5532661333333,
+      "mean_gpu_work_ms": 987.5773376000001,
+      "median_host_submit_us": 0.018,
+      "median_gpu_node_gap_us": 1.088,
+      "median_gpu_fe_to_sm_us": null
+    }
+  },
+  "finite_over_persistent": 1.0603193029076363,
+  "persistent_over_software_graph_persistent": 1.000028222443915,
+  "scope": "independent CPU-only recomputation of owner retained fixed-position launch samples; not a fresh GPU run, model correctness rerun, generic CUDA device-graph qualification, or SLO capacity comparison"
+}

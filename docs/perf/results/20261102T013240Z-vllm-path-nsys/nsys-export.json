@@ -1,0 +1,6 @@
+{
+  "returncode": 1,
+  "stdout": "",
+  "stderr": "Exportation error: File not found: '/tmp/modelos-perf/traces/20261102T013240Z-vllm-path-nsys/vllm-nsys.nsys-rep'.\n",
+  "report": "/tmp/modelos-perf/traces/20261102T013240Z-vllm-path-nsys/vllm-nsys.nsys-rep"
+}

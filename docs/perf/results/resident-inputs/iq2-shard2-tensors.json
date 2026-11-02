@@ -1,0 +1,25 @@
+{
+  "data_offset": 192,
+  "tensors": [
+    {
+      "name": "per_layer_token_embd.weight",
+      "dims": [
+        160,
+        320001536
+      ],
+      "type": 20,
+      "offset": 0,
+      "padded_bytes": 28800138240,
+      "file_offset": 192,
+      "category": "ple"
+    }
+  ],
+  "totals": {
+    "ple": 28800138240
+  },
+  "meta": {
+    "split.no": 1,
+    "split.count": 2,
+    "split.tensors.count": 1224
+  }
+}

@@ -1,0 +1,310 @@
+{
+  "date_utc": "2026-11-02T02:08:57Z",
+  "boundary": "Durable Workspace PVC raw traces/requests/meters outside Git; models, VM variables and regenerable sqlite excluded. Only completed guests archived.",
+  "archives": [
+    {
+      "run": "20261101T230648Z-vllm-path",
+      "source": "/tmp/modelos-perf/traces/20261101T230648Z-vllm-path",
+      "archive": "/workspaces/traces/perf/quotes-46-47/20261101T230648Z-vllm-path.tar.gz",
+      "bytes": 44712738,
+      "sha256": "95250ab528ed0b978a06c3f53d38bb645568ce9c2d19cc9ba332195bced9282d",
+      "files": 81
+    },
+    {
+      "run": "20261101T231540Z-sglang-path",
+      "source": "/tmp/modelos-perf/traces/20261101T231540Z-sglang-path",
+      "archive": "/workspaces/traces/perf/quotes-46-47/20261101T231540Z-sglang-path.tar.gz",
+      "bytes": 41545612,
+      "sha256": "b46b0fed8660661102c2b0e37756591080dfa1139e5ebf355ced3c7810127019",
+      "files": 71
+    },
+    {
+      "run": "20261101T232205Z-vllm-offload",
+      "source": "/tmp/modelos-perf/traces/20261101T232205Z-vllm-offload",
+      "archive": "/workspaces/traces/perf/quotes-46-47/20261101T232205Z-vllm-offload.tar.gz",
+      "bytes": 14198299,
+      "sha256": "c85bfb26a49152589f5f007910a8d297eacf92c3f8dac6eb1c70bf64cde5d0e1",
+      "files": 49
+    },
+    {
+      "run": "20261101T233337Z-native-64-1-b1",
+      "source": "/tmp/modelos-perf/traces/20261101T233337Z-native-64-1-b1",
+      "archive": "/workspaces/traces/perf/quotes-46-47/20261101T233337Z-native-64-1-b1.tar.gz",
+      "bytes": 81,
+      "sha256": "be377e2e84b92d6aebcc45aabb62abef6db7e527618ea67a96c3197946f2f286",
+      "files": 0
+    },
+    {
+      "run": "20261101T233754Z-vllm-path-nsys",
+      "source": "/tmp/modelos-perf/traces/20261101T233754Z-vllm-path-nsys",
+      "archive": "/workspaces/traces/perf/quotes-46-47/20261101T233754Z-vllm-path-nsys.tar.gz",
+      "bytes": 81,
+      "sha256": "ed4e6ea2367b37b4bf50d60fb4baff6baec0f8175d66851cb9cd3c9f6817be81",
+      "files": 0
+    },
+    {
+      "run": "20261101T233956Z-vllm-path-cpu1",
+      "source": "/tmp/modelos-perf/traces/20261101T233956Z-vllm-path-cpu1",
+      "archive": "/workspaces/traces/perf/quotes-46-47/20261101T233956Z-vllm-path-cpu1.tar.gz",
+      "bytes": 44406567,
+      "sha256": "319ad1e7933ea6005a75bbc318000cbfde907f3391109cb7ef5b44e9d4f4a666",
+      "files": 82
+    },
+    {
+      "run": "20261101T234437Z-vllm-offload-traffic",
+      "source": "/tmp/modelos-perf/traces/20261101T234437Z-vllm-offload-traffic",
+      "archive": "/workspaces/traces/perf/quotes-46-47/20261101T234437Z-vllm-offload-traffic.tar.gz",
+      "bytes": 7810648,
+      "sha256": "7851c80a785ff38d5ff2c2b7d6fbdd50103088c2ef6017ce5ccdeedb91363c92",
+      "files": 18
+    },
+    {
+      "run": "20261101T234830Z-sglang-offload",
+      "source": "/tmp/modelos-perf/traces/20261101T234830Z-sglang-offload",
+      "archive": "/workspaces/traces/perf/quotes-46-47/20261101T234830Z-sglang-offload.tar.gz",
+      "bytes": 14791026,
+      "sha256": "b39a4a04d1212e3775e049e5744da02842e64abffd9254ed20907b973d8bd568",
+      "files": 44
+    },
+    {
+      "run": "20261101T235534Z-vllm-offload-traffic",
+      "source": "/tmp/modelos-perf/traces/20261101T235534Z-vllm-offload-traffic",
+      "archive": "/workspaces/traces/perf/quotes-46-47/20261101T235534Z-vllm-offload-traffic.tar.gz",
+      "bytes": 7441893,
+      "sha256": "2e088ba16ea3a103a6f7e7de04045415c1f4d200311b4f43ebf960b4d8a6e905",
+      "files": 18
+    },
+    {
+      "run": "20261101T235950Z-native-64-1-b1",
+      "source": "/tmp/modelos-perf/traces/20261101T235950Z-native-64-1-b1",
+      "archive": "/workspaces/traces/perf/quotes-46-47/20261101T235950Z-native-64-1-b1.tar.gz",
+      "bytes": 81,
+      "sha256": "747f1a2fc493a5aead41a13ec1a68653502019fc0d9f3b913cb616617ba56ff7",
+      "files": 0
+    },
+    {
+      "run": "20261102T000222Z-sglang-path-nsys",
+      "source": "/tmp/modelos-perf/traces/20261102T000222Z-sglang-path-nsys",
+      "archive": "/workspaces/traces/perf/quotes-46-47/20261102T000222Z-sglang-path-nsys.tar.gz",
+      "bytes": 16471602,
+      "sha256": "e14aa9e90a4a90310a08610e8692bc6be190af0a16ac9d030a00284a86d6145d",
+      "files": 2
+    },
+    {
+      "run": "20261102T000433Z-sglang-path-cpu1",
+      "source": "/tmp/modelos-perf/traces/20261102T000433Z-sglang-path-cpu1",
+      "archive": "/workspaces/traces/perf/quotes-46-47/20261102T000433Z-sglang-path-cpu1.tar.gz",
+      "bytes": 41450746,
+      "sha256": "d191faac1382fba5c08027875b38155f147430c207dfe7414e2dee094353af56",
+      "files": 72
+    },
+    {
+      "run": "20261102T000620Z-vllm-path-nsys",
+      "source": "/tmp/modelos-perf/traces/20261102T000620Z-vllm-path-nsys",
+      "archive": "/workspaces/traces/perf/quotes-46-47/20261102T000620Z-vllm-path-nsys.tar.gz",
+      "bytes": 18908297,
+      "sha256": "c20c1e69e97978763e7d712069aea3a72d1cfd27707acf9f549a61406b92aa58",
+      "files": 2
+    },
+    {
+      "run": "20261102T000928Z-llama-offload-nsys-traffic",
+      "source": "/tmp/modelos-perf/traces/20261102T000928Z-llama-offload-nsys-traffic",
+      "archive": "/workspaces/traces/perf/quotes-46-47/20261102T000928Z-llama-offload-nsys-traffic.tar.gz",
+      "bytes": 9219157,
+      "sha256": "e5ad05f2cf8a3c34f3b09d5da1aa98862d4b3e43621016a4d35e5d10e1644bb7",
+      "files": 16
+    },
+    {
+      "run": "20261102T001054Z-sglang-offload-traffic",
+      "source": "/tmp/modelos-perf/traces/20261102T001054Z-sglang-offload-traffic",
+      "archive": "/workspaces/traces/perf/quotes-46-47/20261102T001054Z-sglang-offload-traffic.tar.gz",
+      "bytes": 8113429,
+      "sha256": "ca44d5e84716be1e2142f896b5b8329602bdb74da731e8957f9b00e7c1decaac",
+      "files": 16
+    },
+    {
+      "run": "20261102T002344Z-llama-offload",
+      "source": "/tmp/modelos-perf/traces/20261102T002344Z-llama-offload",
+      "archive": "/workspaces/traces/perf/quotes-46-47/20261102T002344Z-llama-offload.tar.gz",
+      "bytes": 187584,
+      "sha256": "1d01c194b63e167d1c58eb68c0dabd5184791499d80f44600cbf2746b7dbe7c6",
+      "files": 38
+    },
+    {
+      "run": "20261102T003204Z-sglang-offload-traffic",
+      "source": "/tmp/modelos-perf/traces/20261102T003204Z-sglang-offload-traffic",
+      "archive": "/workspaces/traces/perf/quotes-46-47/20261102T003204Z-sglang-offload-traffic.tar.gz",
+      "bytes": 7576846,
+      "sha256": "94e482dc10d3a872d3da8ca013755d78c1056b11b7af0790bdb779753eb3c9e8",
+      "files": 16
+    },
+    {
+      "run": "20261102T003359Z-native-64-1-b16",
+      "source": "/tmp/modelos-perf/traces/20261102T003359Z-native-64-1-b16",
+      "archive": "/workspaces/traces/perf/quotes-46-47/20261102T003359Z-native-64-1-b16.tar.gz",
+      "bytes": 82,
+      "sha256": "996def4a08d329ff98301a7c4d6aefee3e3d82afee3e4880b9114c6389017f1b",
+      "files": 0
+    },
+    {
+      "run": "20261102T004151Z-vllm-path-nsys",
+      "source": "/tmp/modelos-perf/traces/20261102T004151Z-vllm-path-nsys",
+      "archive": "/workspaces/traces/perf/quotes-46-47/20261102T004151Z-vllm-path-nsys.tar.gz",
+      "bytes": 24879762,
+      "sha256": "77ce6775b8e430a297811cb9bb25179acfeb064ddb66a98712eed2c309f9886c",
+      "files": 2
+    },
+    {
+      "run": "20261102T004605Z-native-128-128-b1",
+      "source": "/tmp/modelos-perf/traces/20261102T004605Z-native-128-128-b1",
+      "archive": "/workspaces/traces/perf/quotes-46-47/20261102T004605Z-native-128-128-b1.tar.gz",
+      "bytes": 84,
+      "sha256": "04b71f8feeff6c4dd46fcace6781476186685a5fc8bc3897702807ec667bf694",
+      "files": 0
+    },
+    {
+      "run": "20261102T010018Z-sglang-path-nsys",
+      "source": "/tmp/modelos-perf/traces/20261102T010018Z-sglang-path-nsys",
+      "archive": "/workspaces/traces/perf/quotes-46-47/20261102T010018Z-sglang-path-nsys.tar.gz",
+      "bytes": 20636330,
+      "sha256": "5572f37180b897cba3c9e1c433740fc4aca1da594a8758341e286563e0fb6a9d",
+      "files": 2
+    },
+    {
+      "run": "20261102T011047Z-vllm-offload-traffic-prefetch",
+      "source": "/tmp/modelos-perf/traces/20261102T011047Z-vllm-offload-traffic-prefetch",
+      "archive": "/workspaces/traces/perf/quotes-46-47/20261102T011047Z-vllm-offload-traffic-prefetch.tar.gz",
+      "bytes": 8375673,
+      "sha256": "14158d8d6065573d6659f2e4ffbd300aad878318d410830dda47e35e28a49b81",
+      "files": 18
+    },
+    {
+      "run": "20261102T011537Z-native-128-128-b16",
+      "source": "/tmp/modelos-perf/traces/20261102T011537Z-native-128-128-b16",
+      "archive": "/workspaces/traces/perf/quotes-46-47/20261102T011537Z-native-128-128-b16.tar.gz",
+      "bytes": 85,
+      "sha256": "ee89253ddf1d1e503aa67d64721a9acb452570d67a0419b1d7987cbfa58d867a",
+      "files": 0
+    },
+    {
+      "run": "20261102T013240Z-vllm-path-nsys",
+      "source": "/tmp/modelos-perf/traces/20261102T013240Z-vllm-path-nsys",
+      "archive": "/workspaces/traces/perf/quotes-46-47/20261102T013240Z-vllm-path-nsys.tar.gz",
+      "bytes": 10948436,
+      "sha256": "00bfa36ecb5fa49fa37c1ac2d857116cd39bc996b3546c5a3d0228b2a4dade1f",
+      "files": 4
+    },
+    {
+      "run": "20261102T013513Z-sglang-offload-traffic-prefetch",
+      "source": "/tmp/modelos-perf/traces/20261102T013513Z-sglang-offload-traffic-prefetch",
+      "archive": "/workspaces/traces/perf/quotes-46-47/20261102T013513Z-sglang-offload-traffic-prefetch.tar.gz",
+      "bytes": 98,
+      "sha256": "fd86cf9170b61f1b775297fb77bf3ca0020f6513335edfcd08322c5d294219f7",
+      "files": 0
+    },
+    {
+      "run": "20261102T014322Z-llama-offload-traffic",
+      "source": "/tmp/modelos-perf/traces/20261102T014322Z-llama-offload-traffic",
+      "archive": "/workspaces/traces/perf/quotes-46-47/20261102T014322Z-llama-offload-traffic.tar.gz",
+      "bytes": 27962,
+      "sha256": "46b4969996a246e81ca6497097600c9fe7e78e14948ef77cc6aee89f19a77037",
+      "files": 14
+    },
+    {
+      "run": "20261102T015306Z-native-current-64-1-b1",
+      "source": "/tmp/modelos-perf/traces/20261102T015306Z-native-current-64-1-b1",
+      "archive": "/workspaces/traces/perf/quotes-46-47/20261102T015306Z-native-current-64-1-b1.tar.gz",
+      "bytes": 89,
+      "sha256": "a34eaf97b34ecff79eb389ceb7d6f186369e94a93d3abdb19d576a7b2251cf39",
+      "files": 0
+    },
+    {
+      "run": "20261102T015314Z-native-current-64-1-b16",
+      "source": "/tmp/modelos-perf/traces/20261102T015314Z-native-current-64-1-b16",
+      "archive": "/workspaces/traces/perf/quotes-46-47/20261102T015314Z-native-current-64-1-b16.tar.gz",
+      "bytes": 90,
+      "sha256": "36a0faf735df1ec9cb89217e3bf0c7615156d3cf53473b56ab54513e7e191f8c",
+      "files": 0
+    },
+    {
+      "run": "20261102T015323Z-native-current-128-128-b1",
+      "source": "/tmp/modelos-perf/traces/20261102T015323Z-native-current-128-128-b1",
+      "archive": "/workspaces/traces/perf/quotes-46-47/20261102T015323Z-native-current-128-128-b1.tar.gz",
+      "bytes": 92,
+      "sha256": "f09df3e58dc45d9111cfb6120b6be3778f0473e24f3c57014a5a77574637306b",
+      "files": 0
+    },
+    {
+      "run": "20261102T015403Z-native-current-128-128-b16",
+      "source": "/tmp/modelos-perf/traces/20261102T015403Z-native-current-128-128-b16",
+      "archive": "/workspaces/traces/perf/quotes-46-47/20261102T015403Z-native-current-128-128-b16.tar.gz",
+      "bytes": 93,
+      "sha256": "eb94d1110448e94be8ccc7e997fbce55fb6d748be7cab7c0b6128bc5d067f74b",
+      "files": 0
+    },
+    {
+      "run": "20261102T015416Z-native-current-512-8-b1",
+      "source": "/tmp/modelos-perf/traces/20261102T015416Z-native-current-512-8-b1",
+      "archive": "/workspaces/traces/perf/quotes-46-47/20261102T015416Z-native-current-512-8-b1.tar.gz",
+      "bytes": 90,
+      "sha256": "03260b1380ed6f4de77ab3372c1f61b035432e85afee831f4610118780e6921e",
+      "files": 0
+    },
+    {
+      "run": "20261102T015425Z-native-current-512-8-b16",
+      "source": "/tmp/modelos-perf/traces/20261102T015425Z-native-current-512-8-b16",
+      "archive": "/workspaces/traces/perf/quotes-46-47/20261102T015425Z-native-current-512-8-b16.tar.gz",
+      "bytes": 91,
+      "sha256": "6a93bde4e11ad9848e0e03124e2bff119a858ca3e8508bd39df2480cd6905dc5",
+      "files": 0
+    },
+    {
+      "run": "20261102T015436Z-native-current-1024-16-b1",
+      "source": "/tmp/modelos-perf/traces/20261102T015436Z-native-current-1024-16-b1",
+      "archive": "/workspaces/traces/perf/quotes-46-47/20261102T015436Z-native-current-1024-16-b1.tar.gz",
+      "bytes": 92,
+      "sha256": "c1200e5317648530d044a98e707dbc9d8688a083090427689c0e0de217b07d2b",
+      "files": 0
+    },
+    {
+      "run": "20261102T015445Z-native-current-1024-16-b16",
+      "source": "/tmp/modelos-perf/traces/20261102T015445Z-native-current-1024-16-b16",
+      "archive": "/workspaces/traces/perf/quotes-46-47/20261102T015445Z-native-current-1024-16-b16.tar.gz",
+      "bytes": 93,
+      "sha256": "f2c22fcbd1887809b859a80d8c3bd233d3427ba777acb8cad10a413aa564bf2e",
+      "files": 0
+    },
+    {
+      "run": "20261102T015504Z-native-current-2048-32-b1",
+      "source": "/tmp/modelos-perf/traces/20261102T015504Z-native-current-2048-32-b1",
+      "archive": "/workspaces/traces/perf/quotes-46-47/20261102T015504Z-native-current-2048-32-b1.tar.gz",
+      "bytes": 92,
+      "sha256": "8145d6d8fb515190911b849cc8b05001bd9bd49abc06e75e1951ab7c57f06cf5",
+      "files": 0
+    },
+    {
+      "run": "20261102T015511Z-native-current-2048-32-b16",
+      "source": "/tmp/modelos-perf/traces/20261102T015511Z-native-current-2048-32-b16",
+      "archive": "/workspaces/traces/perf/quotes-46-47/20261102T015511Z-native-current-2048-32-b16.tar.gz",
+      "bytes": 93,
+      "sha256": "f68fca695f1fbb8519a4f50c1af2160fe1bb3f00757e9e7004acf66efdc92467",
+      "files": 0
+    },
+    {
+      "run": "20261102T015831Z-native-current-64-1-b16",
+      "source": "/tmp/modelos-perf/traces/20261102T015831Z-native-current-64-1-b16",
+      "archive": "/workspaces/traces/perf/quotes-46-47/20261102T015831Z-native-current-64-1-b16.tar.gz",
+      "bytes": 90,
+      "sha256": "eb8bca681f2f0e5bed225f1d6d3c070b62059d519e54c68c60d4e100fd2b3146",
+      "files": 0
+    },
+    {
+      "run": "20261102T015842Z-native-current-64-1-b16",
+      "source": "/tmp/modelos-perf/traces/20261102T015842Z-native-current-64-1-b16",
+      "archive": "/workspaces/traces/perf/quotes-46-47/20261102T015842Z-native-current-64-1-b16.tar.gz",
+      "bytes": 90,
+      "sha256": "6c430eaf927bf07339f29d71444852fb572cd199fe5c21d440d40674aacb7dc0",
+      "files": 0
+    }
+  ]
+}

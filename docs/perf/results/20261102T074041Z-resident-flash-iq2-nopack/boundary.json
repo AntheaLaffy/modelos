@@ -1,0 +1,21 @@
+{
+  "date_utc": "2026-11-02T07:41:26Z",
+  "machine": "g485 / modelos-vfio / RTX 5090 VFIO",
+  "variant": "iq2",
+  "guest_ram_mib": 32768,
+  "guest_vcpus": 24,
+  "meminfo": "MemTotal:       32860396 kB\nMemFree:        30653856 kB\nMemAvailable:   31224772 kB\nBuffers:            2108 kB\nCached:          1339760 kB\nSwapCached:            0 kB\nActive:          1744464 kB\nInactive:         110492 kB\nActive(anon):     962912 kB\nInactive(anon):        0 kB\nActive(file):     781552 kB\nInactive(file):   110492 kB\nUnevictable:           0 kB\nMlocked:               0 kB\nSwapTotal:             0 kB\nSwapFree:              0 kB\nZswap:                 0 kB\nZswapped:              0 kB\nDirty:                 0 kB\nWriteback:             0 kB\nAnonPages:        513192 kB\nMapped:           396604 kB\nShmem:            449832 kB\nKReclaimable:      93748 kB\nSlab:              73844 kB\nSReclaimable:      36404 kB\nSUnreclaim:        37440 kB\nKernelStack:        4704 kB\nPageTables:         3724 kB\nSecPageTables:         0 kB\nNFS_Unstable:          0 kB\nBounce:                0 kB\nWritebackTmp:          0 kB\nCommitLimit:    16430196 kB\nCommitted_AS:    1933764 kB\nVmallocTotal:   34359738367 kB\nVmallocUsed:       57708 kB\nVmallocChunk:          0 kB\nPercpu:             6624 kB\nHardwareCorrupted:     0 kB\nAnonHugePages:    231424 kB\nShmemHugePages:        0 kB\nShmemPmdMapped:        0 kB\nFileHugePages:         0 kB\nFilePmdMapped:         0 kB\nUnaccepted:            0 kB\nHugePages_Total:       0\nHugePages_Free:        0\nHugePages_Rsvd:        0\nHugePages_Surp:        0\nHugepagesize:       2048 kB\nHugetlb:               0 kB\nDirectMap4k:      101804 kB\nDirectMap2M:     7231488 kB\nDirectMap1G:    28311552 kB\n",
+  "memlock_before": [
+    8388608,
+    8388608
+  ],
+  "memlock_after": [
+    -1,
+    -1
+  ],
+  "no_swap": "Filename\t\t\t\tType\t\tSize\t\tUsed\t\tPriority\n",
+  "ttft_boundary": "Before JSON HTTP submission through first generated token ID or nonempty content; first visible text also recorded",
+  "prompt_boundary": "Native /completion raw token IDs; client tokenization outside request; no chat template",
+  "quality_boundary": "Fixed public arithmetic QA, native /apply-template with thinking disabled, eight greedy tokens; first integer exact match is narrow task accuracy",
+  "cache_boundary": "drop_caches in guest only; private ext4 QEMU cache=none; mlocked CPU experts and GPU weights retained"
+}

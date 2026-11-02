@@ -1,0 +1,310 @@
+[
+  {
+    "reference_run": "20261102T033304Z-vllm-quality",
+    "reference_engine": "vllm",
+    "candidate_run": "20261102T040722Z-vllm-quality-nvfp4",
+    "engine": "vllm",
+    "engine_version": "0.32.0",
+    "torch_version": "2.13.0",
+    "kv_cache_override": null,
+    "equal_sequences": 1,
+    "sequences": 12,
+    "equal_token_positions": 68,
+    "token_positions": 384,
+    "sequential_request_output_tokens_per_second": 753.1617997133942,
+    "case_results": [
+      {
+        "case": 0,
+        "matched_positions": 7,
+        "equal_sequence": false
+      },
+      {
+        "case": 1,
+        "matched_positions": 8,
+        "equal_sequence": false
+      },
+      {
+        "case": 2,
+        "matched_positions": 4,
+        "equal_sequence": false
+      },
+      {
+        "case": 3,
+        "matched_positions": 0,
+        "equal_sequence": false
+      },
+      {
+        "case": 4,
+        "matched_positions": 3,
+        "equal_sequence": false
+      },
+      {
+        "case": 5,
+        "matched_positions": 3,
+        "equal_sequence": false
+      },
+      {
+        "case": 6,
+        "matched_positions": 1,
+        "equal_sequence": false
+      },
+      {
+        "case": 7,
+        "matched_positions": 8,
+        "equal_sequence": false
+      },
+      {
+        "case": 8,
+        "matched_positions": 0,
+        "equal_sequence": false
+      },
+      {
+        "case": 9,
+        "matched_positions": 2,
+        "equal_sequence": false
+      },
+      {
+        "case": 10,
+        "matched_positions": 0,
+        "equal_sequence": false
+      },
+      {
+        "case": 11,
+        "matched_positions": 32,
+        "equal_sequence": true
+      }
+    ],
+    "boundary": "12 fixed public prompts, B1 greedy, 32 outputs, includes per-request HTTP/generation wall, excludes inter-request setup. Free-generation equality is not teacher-forced error or task accuracy."
+  },
+  {
+    "reference_run": "20261102T033304Z-vllm-quality",
+    "reference_engine": "vllm",
+    "candidate_run": "20261102T043403Z-vllm-quality-nvfp4",
+    "engine": "vllm",
+    "engine_version": "0.32.0",
+    "torch_version": "2.13.0",
+    "kv_cache_override": null,
+    "equal_sequences": 1,
+    "sequences": 12,
+    "equal_token_positions": 68,
+    "token_positions": 384,
+    "sequential_request_output_tokens_per_second": 746.3066334208448,
+    "case_results": [
+      {
+        "case": 0,
+        "matched_positions": 7,
+        "equal_sequence": false
+      },
+      {
+        "case": 1,
+        "matched_positions": 8,
+        "equal_sequence": false
+      },
+      {
+        "case": 2,
+        "matched_positions": 4,
+        "equal_sequence": false
+      },
+      {
+        "case": 3,
+        "matched_positions": 0,
+        "equal_sequence": false
+      },
+      {
+        "case": 4,
+        "matched_positions": 3,
+        "equal_sequence": false
+      },
+      {
+        "case": 5,
+        "matched_positions": 3,
+        "equal_sequence": false
+      },
+      {
+        "case": 6,
+        "matched_positions": 1,
+        "equal_sequence": false
+      },
+      {
+        "case": 7,
+        "matched_positions": 8,
+        "equal_sequence": false
+      },
+      {
+        "case": 8,
+        "matched_positions": 0,
+        "equal_sequence": false
+      },
+      {
+        "case": 9,
+        "matched_positions": 2,
+        "equal_sequence": false
+      },
+      {
+        "case": 10,
+        "matched_positions": 0,
+        "equal_sequence": false
+      },
+      {
+        "case": 11,
+        "matched_positions": 32,
+        "equal_sequence": true
+      }
+    ],
+    "boundary": "12 fixed public prompts, B1 greedy, 32 outputs, includes per-request HTTP/generation wall, excludes inter-request setup. Free-generation equality is not teacher-forced error or task accuracy."
+  },
+  {
+    "reference_run": "20261102T033304Z-vllm-quality",
+    "reference_engine": "vllm",
+    "candidate_run": "20261102T044731Z-vllm-quality-nvfp4-kvbf16",
+    "engine": "vllm",
+    "engine_version": "0.32.0",
+    "torch_version": "2.13.0",
+    "kv_cache_override": "bfloat16",
+    "equal_sequences": 1,
+    "sequences": 12,
+    "equal_token_positions": 54,
+    "token_positions": 384,
+    "sequential_request_output_tokens_per_second": 643.8297234625949,
+    "case_results": [
+      {
+        "case": 0,
+        "matched_positions": 2,
+        "equal_sequence": false
+      },
+      {
+        "case": 1,
+        "matched_positions": 7,
+        "equal_sequence": false
+      },
+      {
+        "case": 2,
+        "matched_positions": 0,
+        "equal_sequence": false
+      },
+      {
+        "case": 3,
+        "matched_positions": 3,
+        "equal_sequence": false
+      },
+      {
+        "case": 4,
+        "matched_positions": 0,
+        "equal_sequence": false
+      },
+      {
+        "case": 5,
+        "matched_positions": 2,
+        "equal_sequence": false
+      },
+      {
+        "case": 6,
+        "matched_positions": 2,
+        "equal_sequence": false
+      },
+      {
+        "case": 7,
+        "matched_positions": 6,
+        "equal_sequence": false
+      },
+      {
+        "case": 8,
+        "matched_positions": 0,
+        "equal_sequence": false
+      },
+      {
+        "case": 9,
+        "matched_positions": 0,
+        "equal_sequence": false
+      },
+      {
+        "case": 10,
+        "matched_positions": 0,
+        "equal_sequence": false
+      },
+      {
+        "case": 11,
+        "matched_positions": 32,
+        "equal_sequence": true
+      }
+    ],
+    "boundary": "12 fixed public prompts, B1 greedy, 32 outputs, includes per-request HTTP/generation wall, excludes inter-request setup. Free-generation equality is not teacher-forced error or task accuracy."
+  },
+  {
+    "reference_run": "20261102T054317Z-trtllm-quality",
+    "reference_engine": "trtllm",
+    "candidate_run": "20261102T053333Z-trtllm-quality-nvfp4",
+    "engine": "trtllm",
+    "engine_version": "1.2.1",
+    "torch_version": "2.9.1+cu130",
+    "kv_cache_override": null,
+    "equal_sequences": 1,
+    "sequences": 12,
+    "equal_token_positions": 42,
+    "token_positions": 384,
+    "sequential_request_output_tokens_per_second": 508.19216893018574,
+    "case_results": [
+      {
+        "case": 0,
+        "matched_positions": 1,
+        "equal_sequence": false
+      },
+      {
+        "case": 1,
+        "matched_positions": 1,
+        "equal_sequence": false
+      },
+      {
+        "case": 2,
+        "matched_positions": 0,
+        "equal_sequence": false
+      },
+      {
+        "case": 3,
+        "matched_positions": 0,
+        "equal_sequence": false
+      },
+      {
+        "case": 4,
+        "matched_positions": 2,
+        "equal_sequence": false
+      },
+      {
+        "case": 5,
+        "matched_positions": 2,
+        "equal_sequence": false
+      },
+      {
+        "case": 6,
+        "matched_positions": 1,
+        "equal_sequence": false
+      },
+      {
+        "case": 7,
+        "matched_positions": 0,
+        "equal_sequence": false
+      },
+      {
+        "case": 8,
+        "matched_positions": 0,
+        "equal_sequence": false
+      },
+      {
+        "case": 9,
+        "matched_positions": 3,
+        "equal_sequence": false
+      },
+      {
+        "case": 10,
+        "matched_positions": 0,
+        "equal_sequence": false
+      },
+      {
+        "case": 11,
+        "matched_positions": 32,
+        "equal_sequence": true
+      }
+    ],
+    "boundary": "12 fixed public prompts, B1 greedy, 32 outputs, includes per-request HTTP/generation wall, excludes inter-request setup. Free-generation equality is not teacher-forced error or task accuracy."
+  }
+]

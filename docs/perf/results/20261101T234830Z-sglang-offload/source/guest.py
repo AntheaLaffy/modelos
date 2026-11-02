@@ -1,0 +1,160 @@
+#!/usr/bin/env python3
+"""Caller holds gpu.lock. One owned stock-Linux guest; no host device changes."""
+import hashlib
+import json
+import os
+import resource
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import threading
+import time
+
+REPO = Path(__file__).resolve().parents[2]
+BASE = Path('/workspaces/build/perf')
+DEVICES = ('0000:02:00.0', '0000:02:00.1', '0000:00:0d.0', '0000:00:0d.2')
+STOP = Path('/workspaces/logs/gpu-serve/GPU_NEEDS_HOST_REBOOT')
+
+def devices():
+    result = {}
+    for name in DEVICES:
+        p = Path('/sys/bus/pci/devices') / name
+        result[name] = {'vendor': (p / 'vendor').read_text().strip(),
+                        'device': (p / 'device').read_text().strip(),
+                        'driver': (p / 'driver').resolve().name}
+    return result
+
+def sha(path):
+    h = hashlib.sha256()
+    with path.open('rb') as f:
+        for chunk in iter(lambda: f.read(1024 * 1024), b''): h.update(chunk)
+    return h.hexdigest()
+
+backend = sys.argv[1]
+before = devices()
+if STOP.exists() or before[DEVICES[0]]['vendor'] != '0x10de':
+    raise SystemExit('GPU stop condition; external operator recovery required')
+assert all(v['driver'] == 'vfio-pci' for v in before.values()), before
+suite = os.getenv('PERF_SUITE', 'baseline')
+assert suite in ('baseline', 'path', 'offload')
+tool = os.getenv('PERF_TOOL','kineto'); assert tool in ('kineto','nsys')
+threads=int(os.getenv('PERF_THREADS','4'));assert 1<=threads<=4
+run = time.strftime('%Y%m%dT%H%M%SZ', time.gmtime()) + '-' + backend + ('' if suite == 'baseline' else '-'+suite) + ('-nsys' if tool=='nsys' else '') + (f'-cpu{threads}' if threads!=4 else '') + ('-traffic' if os.getenv('PERF_TRAFFIC_ONLY')=='1' else '')
+out = REPO / 'docs/perf/results' / run
+out.mkdir(parents=True, exist_ok=False)
+source = out/'source'
+if suite != 'baseline':
+    source.mkdir()
+    for p in Path(__file__).parent.iterdir():
+        if p.suffix in ('.py','.sh'):shutil.copyfile(p,source/p.name)
+local = Path('/tmp/modelos-perf'); local.mkdir(exist_ok=True)
+raw = (Path('/workspaces/traces/perf') if suite == 'baseline' else local/'traces') / run
+raw.mkdir(parents=True, exist_ok=False)
+home = BASE / ('home-' + backend)
+home.mkdir(exist_ok=True)
+venv = '/workspaces/venvs/perf-' + ('vllm' if backend in ('eager', 'profile', 'megakernel', 'ncu', 'l1', 'llama') else backend)
+freeze = BASE / (Path(venv).name.removeprefix('perf-') + '-freeze.txt')
+if freeze.exists(): shutil.copyfile(freeze, out / 'requirements.txt')
+job = f'''set -euo pipefail
+export PATH={venv}/bin:/usr/bin:/bin
+export LD_LIBRARY_PATH={venv}/lib/python3.12/site-packages/nvidia/cu13/lib:{venv}/lib/python3.12/site-packages/torch/lib:/usr/lib
+export HOME={home} TMPDIR=/tmp OMP_NUM_THREADS={threads} TOKENIZERS_PARALLELISM=false
+export HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 VLLM_NO_USAGE_STATS=1
+export MAX_JOBS=4
+export PERF_TOKEN_BUDGET={int(os.environ.get('PERF_TOKEN_BUDGET', '8192'))}
+export PERF_ATTENTION={os.environ.get('PERF_ATTENTION', 'auto') if os.environ.get('PERF_ATTENTION', 'auto') in ('auto','xqa','triton') else 'auto'}
+export PERF_PROFILE_ONLY={'1' if os.environ.get('PERF_PROFILE_ONLY') == '1' else '0'}
+export PERF_HOST_CPU=1
+export PERF_SUITE={suite} PERF_OFFLOAD_GB={int(os.getenv('PERF_OFFLOAD_GB','4'))}
+export PERF_TOOL={tool}
+export PERF_TRAFFIC_ONLY={'1' if os.getenv('PERF_TRAFFIC_ONLY')=='1' else '0'}
+export PERF_MODEL={'/tmp/modelos-perf/models/qwen3-8b' if suite == 'offload' else '/workspaces/models/qwen3-0.6b/hf'}
+if [ {backend} = trtllm ]; then
+ export LD_LIBRARY_PATH=/workspaces/build/perf/mpi/usr/lib/x86_64-linux-gnu:{venv}/lib/python3.12/site-packages/tensorrt_libs:{venv}/lib/python3.12/site-packages/tensorrt_llm/libs:{venv}/lib/python3.12/site-packages/nvidia/nccl/lib:{venv}/lib/python3.12/site-packages/nvidia/nvshmem/lib:$LD_LIBRARY_PATH
+ export MPI4PY_LIBMPI=/usr/lib/x86_64-linux-gnu/libmpi.so.40
+ export OMPI_ALLOW_RUN_AS_ROOT=1 OMPI_ALLOW_RUN_AS_ROOT_CONFIRM=1
+ export PRTE_ALLOW_RUN_AS_ROOT=1 PRTE_ALLOW_RUN_AS_ROOT_CONFIRM=1
+ export OMPI_MCA_btl_tcp_if_include=lo
+ export PRTE_MCA_oob_tcp_if_include=lo
+fi
+if [ -d /workspaces/build/perf/cuda/nvidia/cu13 ]; then
+ export CUDA_HOME=/workspaces/build/perf/cuda/nvidia/cu13
+ export PATH=$CUDA_HOME/bin:$PATH
+fi
+cd {REPO}
+{venv}/bin/python {source/'bench.py' if suite != 'baseline' else 'serve/perf/bench.py'} --backend {backend} --out {out} --raw {raw}
+'''
+if backend == 'ncu':
+    job = job[:job.rindex(f'{venv}/bin/python')] + f'''/workspaces/build/perf/ncu/opt/nvidia/nsight-compute/2026.3.1/ncu --replay-mode range --clock-control none --cache-control none --metrics dram__bytes_op_read.sum,dram__bytes_op_write.sum,gpu__time_duration.sum --csv --log-file {out}/ncu.csv {venv}/bin/python serve/perf/profile-step.py
+{venv}/bin/python serve/perf/ncu.py {out}/ncu.csv
+'''
+(BASE / 'job.sh').write_text(job)
+shutil.copyfile('/usr/share/OVMF/OVMF_VARS_4M.fd', raw / 'vars.fd')
+cmd = ['qemu-system-x86_64', '-machine', 'q35,accel=kvm', '-cpu', 'host,host-phys-bits=on',
+       '-global', 'q35-pcihost.pci-hole64-size=128G', '-smp', '4', '-m', '24576',
+       '-nodefaults', '-display', 'none', '-serial', 'stdio', '-no-reboot', '-monitor', 'none',
+       '-net', 'none', '-kernel', '/boot/vmlinuz-6.12.113+deb13-amd64',
+       '-initrd', str(BASE / 'init.cpio.gz'), '-append', 'console=ttyS0 panic=-1 efi=noruntime',
+       '-virtfs', f'local,path={BASE}/{"root-trtllm" if backend=="trtllm" else "root"},mount_tag=perfroot,security_model=none,readonly=on',
+       '-virtfs', 'local,path=/workspaces,mount_tag=workspace,security_model=none',
+       '-virtfs', 'local,path=/tmp/modelos-perf,mount_tag=perflocal,security_model=none',
+       '-drive', 'if=pflash,format=raw,unit=0,file=/usr/share/OVMF/OVMF_CODE_4M.fd,readonly=on',
+       '-drive', f'if=pflash,format=raw,unit=1,file={raw}/vars.fd']
+for dev in DEVICES: cmd += ['-device', 'vfio-pci,host=' + dev]
+manifest = {'date_utc': run[:16], 'machine': 'g485 / modelos-vfio / RTX 5090 VFIO',
+            'suite':suite, 'profile_tool':tool, 'traffic_only':os.getenv('PERF_TRAFFIC_ONLY')=='1',
+            'boundary': 'ordinary Linux 4-vCPU 24-GiB guest; not ModelOS', 'backend': backend,
+            'command': cmd, 'before': before, 'raw': str(raw),
+            'revision': subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=REPO, text=True).strip(),
+            'script_sha256': {p.name: sha(p) for p in Path(__file__).parent.iterdir() if p.is_file()},
+            'image_sha256': (BASE / 'image-sha256.txt').read_text()}
+manifest['job_script']=job
+model_path = local/'models/qwen3-8b' if suite == 'offload' else Path('/workspaces/models/qwen3-0.6b/hf')
+manifest['model_files_sha256'] = {p.name:sha(p) for p in model_path.glob('*.safetensors')}
+start = time.monotonic()
+cpu_before = resource.getrusage(resource.RUSAGE_CHILDREN)
+try:
+    with (out / 'console.log').open('wb') as log:
+        process = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
+        def relay():
+            for line in process.stdout:
+                log.write(line);log.flush()
+                if not line.startswith(b'PERF_HOST_CPU '):continue
+                identifier=line.decode().strip().split()[-1]
+                if not identifier.isdecimal():continue
+                response={'id':identifier,'pid':process.pid,'clock_ticks_per_second':os.sysconf('SC_CLK_TCK'),
+                          'counter_source':'physical host /proc/QEMU_PID/stat utime+stime; all QEMU threads, includes guest time'}
+                try:
+                    stat=Path(f'/proc/{process.pid}/stat').read_text()
+                    fields=stat[stat.rfind(')')+2:].split()
+                    response['cpu_seconds']=(int(fields[11])+int(fields[12]))/response['clock_ticks_per_second']
+                    response['host_sample_monotonic_ns']=time.monotonic_ns()
+                except Exception as exc:response['error']=repr(exc)
+                destination=raw/f'host-cpu-{identifier}.json'
+                temporary=destination.with_suffix('.tmp')
+                temporary.write_text(json.dumps(response)+'\n');temporary.replace(destination)
+        reader=threading.Thread(target=relay,daemon=True);reader.start()
+        try:
+            manifest['qemu_exit'] = process.wait(timeout=int(os.environ.get('PERF_TIMEOUT', '3600')))
+        except BaseException:
+            process.kill()
+            process.wait()
+            raise
+        finally:
+            reader.join()
+finally:
+    manifest['wall_seconds'] = time.monotonic() - start
+    cpu_after = resource.getrusage(resource.RUSAGE_CHILDREN)
+    manifest['host_qemu_cpu_seconds_boot_to_exit'] = cpu_after.ru_utime+cpu_after.ru_stime-cpu_before.ru_utime-cpu_before.ru_stime
+    manifest['host_cpu_boundary'] = 'QEMU total, including boot, model load, warmup and measurement; guest server CPU/token is reported separately'
+    manifest['after'] = devices()
+    bad = manifest['after'][DEVICES[0]]['vendor'] == '0xffff'
+    if bad: STOP.write_text('GPU vendor is 0xffff after perf guest; stop GPU work.\n')
+    manifest['gpu_stop'] = bad
+    manifest['console_sha256'] = sha(out / 'console.log')
+    text = (out / 'console.log').read_text(errors='replace')
+    manifest['pass'] = 'PERF_JOB_EXIT=0' in text and manifest.get('qemu_exit') == 0 and manifest['after'] == before
+    (out / 'manifest.json').write_text(json.dumps(manifest, indent=2) + '\n')
+    print(json.dumps({'run': str(out), 'pass': manifest['pass'], 'gpu_stop': bad}), flush=True)
+raise SystemExit(0 if manifest['pass'] else 1)

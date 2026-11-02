@@ -1,0 +1,4668 @@
+[
+  {
+    "approx_prompt_tokens": 512,
+    "max_output_tokens": 16,
+    "batch": 1,
+    "cache": "guest-page-cache-cold",
+    "measurement_elapsed_seconds": 7.732661753999999,
+    "traffic_start_realtime_ns": 1793592165945680099,
+    "traffic_end_realtime_ns": 1793592173678340663,
+    "output_tokens": 16,
+    "prompt_tokens": 363,
+    "tokens_per_second": 2.069145206270457,
+    "prompt_tokens_per_second": 46.94373186726099,
+    "ttft_p50_seconds": 6.675205297000005,
+    "ttft_p99_seconds": 6.675205297000005,
+    "requests": [
+      {
+        "sent": 54.741480935,
+        "done": 62.47404566,
+        "ttft_seconds": 6.675205297000005,
+        "stream_event_times": [
+          61.416686232,
+          61.601036189,
+          61.681319668,
+          61.681333033,
+          61.787740154,
+          61.787754151,
+          61.881788444,
+          61.881801409,
+          61.967094774,
+          61.967108161,
+          62.199992461,
+          62.313218344,
+          62.313232202,
+          62.396710785,
+          62.396723799,
+          62.474002162
+        ],
+        "usage": {
+          "prompt_tokens": 363,
+          "completion_tokens": 16,
+          "total_tokens": 379,
+          "prompt_tokens_details": {
+            "cached_tokens": 0
+          }
+        },
+        "text": "An operating system (OS) manages memory and storage through a combination of hardware abstraction",
+        "error": null,
+        "ttft_boundary": "Immediately before HTTP submission through first nonempty generated content/reasoning SSE; empty role frames excluded",
+        "itl_note": "Streaming text chunks are not guaranteed single-token events; exact ITL unavailable"
+      }
+    ],
+    "before": {
+      "realtime_ns": 1793592165838324246,
+      "monotonic": 54.634061297,
+      "meminfo": "MemTotal:       30068976 kB\nMemFree:        10187744 kB\nMemAvailable:   10023348 kB\nBuffers:            2132 kB\nCached:           665820 kB\nSwapCached:            0 kB\nActive:         18808144 kB\nInactive:           3328 kB\nActive(anon):   18650592 kB\nInactive(anon):        0 kB\nActive(file):     157552 kB\nInactive(file):     3328 kB\nUnevictable:           0 kB\nMlocked:               0 kB\nSwapTotal:             0 kB\nSwapFree:              0 kB\nZswap:                 0 kB\nZswapped:              0 kB\nDirty:                52 kB\nWriteback:             0 kB\nAnonPages:      18143520 kB\nMapped:           407880 kB\nShmem:            507092 kB\nKReclaimable:      12628 kB\nSlab:              66032 kB\nSReclaimable:      12628 kB\nSUnreclaim:        53404 kB\nKernelStack:        5952 kB\nPageTables:        38680 kB\nSecPageTables:         0 kB\nNFS_Unstable:          0 kB\nBounce:                0 kB\nWritebackTmp:          0 kB\nCommitLimit:    15034488 kB\nCommitted_AS:   18471136 kB\nVmallocTotal:   34359738367 kB\nVmallocUsed:      258620 kB\nVmallocChunk:          0 kB\nPercpu:             6624 kB\nHardwareCorrupted:     0 kB\nAnonHugePages:  17938432 kB\nShmemHugePages:        0 kB\nShmemPmdMapped:        0 kB\nFileHugePages:         0 kB\nFilePmdMapped:         0 kB\nUnaccepted:            0 kB\nHugePages_Total:       0\nHugePages_Free:        0\nHugePages_Rsvd:        0\nHugePages_Surp:        0\nHugepagesize:       2048 kB\nHugetlb:               0 kB\nDirectMap4k:      163244 kB\nDirectMap2M:     7481344 kB\nDirectMap1G:    24117248 kB\n",
+      "disk_stat": [
+        6488115,
+        94,
+        72108498,
+        443370,
+        0,
+        0,
+        0,
+        0,
+        0,
+        31580,
+        443370,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "status": "Name:\toominf\nUmask:\t0000\nState:\tS (sleeping)\nTgid:\t418\nNgid:\t0\nPid:\t418\nPPid:\t417\nTracerPid:\t0\nUid:\t0\t0\t0\t0\nGid:\t0\t0\t0\t0\nFDSize:\t128\nGroups:\t \nNStgid:\t418\nNSpid:\t418\nNSpgid:\t418\nNSsid:\t418\nKthread:\t0\nVmPeak:\t104859988 kB\nVmSize:\t104859988 kB\nVmLck:\t       0 kB\nVmPin:\t       0 kB\nVmHWM:\t18601960 kB\nVmRSS:\t18601960 kB\nRssAnon:\t18054292 kB\nRssFile:\t  301824 kB\nRssShmem:\t  245844 kB\nVmData:\t20498816 kB\nVmStk:\t     132 kB\nVmExe:\t    6760 kB\nVmLib:\t  518932 kB\nVmPTE:\t   37336 kB\nVmSwap:\t       0 kB\nHugetlbPages:\t       0 kB\nCoreDumping:\t0\nTHP_enabled:\t1\nuntag_mask:\t0xffffffffffffffff\nThreads:\t54\nSigQ:\t0/116691\nSigPnd:\t0000000000000000\nShdPnd:\t0000000000000000\nSigBlk:\t0000000000000000\nSigIgn:\t0000000000001000\nSigCgt:\t0000000100000442\nCapInh:\t0000000000000000\nCapPrm:\t000001ffffffffff\nCapEff:\t000001ffffffffff\nCapBnd:\t000001ffffffffff\nCapAmb:\t0000000000000000\nNoNewPrivs:\t0\nSeccomp:\t0\nSeccomp_filters:\t0\nSpeculation_Store_Bypass:\tthread vulnerable\nSpeculationIndirectBranch:\tconditional enabled\nCpus_allowed:\tffffff\nCpus_allowed_list:\t0-23\nMems_allowed:\t00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000001\nMems_allowed_list:\t0\nvoluntary_ctxt_switches:\t325\nnonvoluntary_ctxt_switches:\t1\nx86_Thread_features:\t\nx86_Thread_features_locked:\t\n",
+      "io": "rchar: 10344359686\nwchar: 18881\nsyscr: 2078\nsyscw: 13131\nread_bytes: 10535849984\nwrite_bytes: 53555200\ncancelled_write_bytes: 0\n",
+      "smaps_rollup": "200000000-7fffa800a000 ---p 00000000 00:00 0                             [rollup]\nRss:            18413460 kB\nPss:            18408092 kB\nPss_Dirty:      18117436 kB\nPss_Anon:       18054292 kB\nPss_File:         296456 kB\nPss_Shmem:         57344 kB\nShared_Clean:       7740 kB\nShared_Dirty:          0 kB\nPrivate_Clean:    288284 kB\nPrivate_Dirty:  18117436 kB\nReferenced:     18411324 kB\nAnonymous:      18054292 kB\nKSM:                   0 kB\nLazyFree:              0 kB\nAnonHugePages:  17889280 kB\nShmemPmdMapped:        0 kB\nFilePmdMapped:         0 kB\nShared_Hugetlb:        0 kB\nPrivate_Hugetlb:       0 kB\nSwap:                  0 kB\nSwapPss:               0 kB\nLocked:                0 kB\n",
+      "threads": [
+        {
+          "tid": 418,
+          "comm": "oominf",
+          "user_ticks": 16,
+          "system_ticks": 9,
+          "minor_faults": 22672,
+          "major_faults": 80
+        },
+        {
+          "tid": 431,
+          "comm": "[NSys]",
+          "user_ticks": 18,
+          "system_ticks": 42,
+          "minor_faults": 13212,
+          "major_faults": 1
+        },
+        {
+          "tid": 432,
+          "comm": "[NSys Comms]",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 216,
+          "major_faults": 3
+        },
+        {
+          "tid": 433,
+          "comm": "*2CommsProcesso",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 5,
+          "major_faults": 0
+        },
+        {
+          "tid": 434,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 159,
+          "major_faults": 0
+        },
+        {
+          "tid": 435,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 156,
+          "major_faults": 0
+        },
+        {
+          "tid": 436,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 155,
+          "major_faults": 0
+        },
+        {
+          "tid": 437,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 154,
+          "major_faults": 0
+        },
+        {
+          "tid": 438,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 156,
+          "major_faults": 0
+        },
+        {
+          "tid": 439,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 151,
+          "major_faults": 0
+        },
+        {
+          "tid": 440,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 158,
+          "major_faults": 0
+        },
+        {
+          "tid": 441,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 151,
+          "major_faults": 0
+        },
+        {
+          "tid": 442,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 156,
+          "major_faults": 0
+        },
+        {
+          "tid": 443,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 156,
+          "major_faults": 0
+        },
+        {
+          "tid": 444,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 156,
+          "major_faults": 0
+        },
+        {
+          "tid": 445,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 156,
+          "major_faults": 0
+        },
+        {
+          "tid": 446,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 156,
+          "major_faults": 0
+        },
+        {
+          "tid": 447,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 151,
+          "major_faults": 0
+        },
+        {
+          "tid": 448,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 151,
+          "major_faults": 0
+        },
+        {
+          "tid": 449,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 151,
+          "major_faults": 0
+        },
+        {
+          "tid": 450,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 156,
+          "major_faults": 0
+        },
+        {
+          "tid": 451,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 151,
+          "major_faults": 0
+        },
+        {
+          "tid": 452,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 153,
+          "major_faults": 0
+        },
+        {
+          "tid": 453,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 151,
+          "major_faults": 0
+        },
+        {
+          "tid": 454,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 153,
+          "major_faults": 0
+        },
+        {
+          "tid": 455,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 151,
+          "major_faults": 0
+        },
+        {
+          "tid": 456,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 156,
+          "major_faults": 0
+        },
+        {
+          "tid": 457,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 165,
+          "major_faults": 0
+        },
+        {
+          "tid": 458,
+          "comm": "oominf-engine",
+          "user_ticks": 152,
+          "system_ticks": 721,
+          "minor_faults": 71262,
+          "major_faults": 110
+        },
+        {
+          "tid": 459,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 155,
+          "major_faults": 0
+        },
+        {
+          "tid": 461,
+          "comm": "cuda00005400016",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 155,
+          "major_faults": 0
+        },
+        {
+          "tid": 462,
+          "comm": "CUPTI worker th",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 156,
+          "major_faults": 0
+        },
+        {
+          "tid": 463,
+          "comm": "oominf-engine",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 152,
+          "major_faults": 0
+        },
+        {
+          "tid": 464,
+          "comm": "oominf-engine",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 155,
+          "major_faults": 0
+        },
+        {
+          "tid": 465,
+          "comm": "cuda-EvtHandlr",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 164,
+          "major_faults": 0
+        },
+        {
+          "tid": 466,
+          "comm": "oominf-engine",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 157,
+          "major_faults": 0
+        },
+        {
+          "tid": 10088,
+          "comm": "oominf-expert-0",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 138,
+          "major_faults": 0
+        },
+        {
+          "tid": 10089,
+          "comm": "oominf-expert-1",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 137,
+          "major_faults": 0
+        },
+        {
+          "tid": 10090,
+          "comm": "oominf-expert-2",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 138,
+          "major_faults": 0
+        },
+        {
+          "tid": 10091,
+          "comm": "oominf-expert-3",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 137,
+          "major_faults": 0
+        },
+        {
+          "tid": 10092,
+          "comm": "oominf-expert-4",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 139,
+          "major_faults": 0
+        },
+        {
+          "tid": 10093,
+          "comm": "oominf-expert-5",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 137,
+          "major_faults": 0
+        },
+        {
+          "tid": 10094,
+          "comm": "oominf-expert-6",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 137,
+          "major_faults": 0
+        },
+        {
+          "tid": 10095,
+          "comm": "oominf-expert-7",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 137,
+          "major_faults": 0
+        },
+        {
+          "tid": 10096,
+          "comm": "oominf-expert-8",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 137,
+          "major_faults": 0
+        },
+        {
+          "tid": 10097,
+          "comm": "oominf-expert-9",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 138,
+          "major_faults": 0
+        },
+        {
+          "tid": 10098,
+          "comm": "oominf-expert-1",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 137,
+          "major_faults": 0
+        },
+        {
+          "tid": 10099,
+          "comm": "oominf-expert-1",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 137,
+          "major_faults": 0
+        },
+        {
+          "tid": 10100,
+          "comm": "oominf-read",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 137,
+          "major_faults": 0
+        },
+        {
+          "tid": 10101,
+          "comm": "oominf-read",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 136,
+          "major_faults": 0
+        },
+        {
+          "tid": 10102,
+          "comm": "oominf-read",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 136,
+          "major_faults": 0
+        },
+        {
+          "tid": 10103,
+          "comm": "oominf-read",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 137,
+          "major_faults": 0
+        },
+        {
+          "tid": 10104,
+          "comm": "oominf-read",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 137,
+          "major_faults": 0
+        },
+        {
+          "tid": 10105,
+          "comm": "oominf-read",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 136,
+          "major_faults": 0
+        }
+      ]
+    },
+    "after": {
+      "realtime_ns": 1793592173698944974,
+      "monotonic": 62.494682181,
+      "meminfo": "MemTotal:       30068976 kB\nMemFree:        10049128 kB\nMemAvailable:   10065896 kB\nBuffers:            2140 kB\nCached:           865312 kB\nSwapCached:            0 kB\nActive:         19018092 kB\nInactive:         171180 kB\nActive(anon):   18829008 kB\nInactive(anon):        0 kB\nActive(file):     189084 kB\nInactive(file):   171180 kB\nUnevictable:           0 kB\nMlocked:               0 kB\nSwapTotal:             0 kB\nSwapFree:              0 kB\nZswap:                 0 kB\nZswapped:              0 kB\nDirty:               912 kB\nWriteback:             0 kB\nAnonPages:      18322356 kB\nMapped:           416140 kB\nShmem:            507092 kB\nKReclaimable:      10460 kB\nSlab:              64560 kB\nSReclaimable:      10460 kB\nSUnreclaim:        54100 kB\nKernelStack:        6016 kB\nPageTables:        39132 kB\nSecPageTables:         0 kB\nNFS_Unstable:          0 kB\nBounce:                0 kB\nWritebackTmp:          0 kB\nCommitLimit:    15034488 kB\nCommitted_AS:   18674536 kB\nVmallocTotal:   34359738367 kB\nVmallocUsed:      258620 kB\nVmallocChunk:          0 kB\nPercpu:             6624 kB\nHardwareCorrupted:     0 kB\nAnonHugePages:  18040832 kB\nShmemHugePages:        0 kB\nShmemPmdMapped:        0 kB\nFileHugePages:         0 kB\nFilePmdMapped:         0 kB\nUnaccepted:            0 kB\nHugePages_Total:       0\nHugePages_Free:        0\nHugePages_Rsvd:        0\nHugePages_Surp:        0\nHugepagesize:       2048 kB\nHugetlb:               0 kB\nDirectMap4k:      163244 kB\nDirectMap2M:     7481344 kB\nDirectMap1G:    24117248 kB\n",
+      "disk_stat": [
+        6530758,
+        94,
+        148271154,
+        792602,
+        0,
+        0,
+        0,
+        0,
+        0,
+        35920,
+        792602,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "status": "Name:\toominf\nUmask:\t0000\nState:\tS (sleeping)\nTgid:\t418\nNgid:\t0\nPid:\t418\nPPid:\t417\nTracerPid:\t0\nUid:\t0\t0\t0\t0\nGid:\t0\t0\t0\t0\nFDSize:\t128\nGroups:\t \nNStgid:\t418\nNSpid:\t418\nNSpgid:\t418\nNSsid:\t418\nKthread:\t0\nVmPeak:\t105056596 kB\nVmSize:\t105016596 kB\nVmLck:\t       0 kB\nVmPin:\t       0 kB\nVmHWM:\t18765668 kB\nVmRSS:\t18765668 kB\nRssAnon:\t18210352 kB\nRssFile:\t  309472 kB\nRssShmem:\t  245844 kB\nVmData:\t20656012 kB\nVmStk:\t     132 kB\nVmExe:\t    6760 kB\nVmLib:\t  518932 kB\nVmPTE:\t   37688 kB\nVmSwap:\t       0 kB\nHugetlbPages:\t       0 kB\nCoreDumping:\t0\nTHP_enabled:\t1\nuntag_mask:\t0xffffffffffffffff\nThreads:\t54\nSigQ:\t0/116691\nSigPnd:\t0000000000000000\nShdPnd:\t0000000000000000\nSigBlk:\t0000000000000000\nSigIgn:\t0000000000001000\nSigCgt:\t0000000100000442\nCapInh:\t0000000000000000\nCapPrm:\t000001ffffffffff\nCapEff:\t000001ffffffffff\nCapBnd:\t000001ffffffffff\nCapAmb:\t0000000000000000\nNoNewPrivs:\t0\nSeccomp:\t0\nSeccomp_filters:\t0\nSpeculation_Store_Bypass:\tthread vulnerable\nSpeculationIndirectBranch:\tconditional enabled\nCpus_allowed:\tffffff\nCpus_allowed_list:\t0-23\nMems_allowed:\t00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000001\nMems_allowed_list:\t0\nvoluntary_ctxt_switches:\t325\nnonvoluntary_ctxt_switches:\t1\nx86_Thread_features:\t\nx86_Thread_features_locked:\t\n",
+      "io": "rchar: 10413530271\nwchar: 47129\nsyscr: 2120\nsyscw: 37484\nread_bytes: 49626882048\nwrite_bytes: 153214976\ncancelled_write_bytes: 0\n",
+      "smaps_rollup": "200000000-7fffa800a000 ---p 00000000 00:00 0                             [rollup]\nRss:            18577168 kB\nPss:            18571511 kB\nPss_Dirty:      18279604 kB\nPss_Anon:       18210352 kB\nPss_File:         303815 kB\nPss_Shmem:         57344 kB\nShared_Clean:       7804 kB\nShared_Dirty:          0 kB\nPrivate_Clean:    289760 kB\nPrivate_Dirty:  18279604 kB\nReferenced:     18575176 kB\nAnonymous:      18210352 kB\nKSM:                   0 kB\nLazyFree:              0 kB\nAnonHugePages:  17973248 kB\nShmemPmdMapped:        0 kB\nFilePmdMapped:         0 kB\nShared_Hugetlb:        0 kB\nPrivate_Hugetlb:       0 kB\nSwap:                  0 kB\nSwapPss:               0 kB\nLocked:                0 kB\n",
+      "threads": [
+        {
+          "tid": 418,
+          "comm": "oominf",
+          "user_ticks": 16,
+          "system_ticks": 9,
+          "minor_faults": 22672,
+          "major_faults": 80
+        },
+        {
+          "tid": 431,
+          "comm": "[NSys]",
+          "user_ticks": 53,
+          "system_ticks": 58,
+          "minor_faults": 37593,
+          "major_faults": 1
+        },
+        {
+          "tid": 432,
+          "comm": "[NSys Comms]",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 216,
+          "major_faults": 3
+        },
+        {
+          "tid": 433,
+          "comm": "*2CommsProcesso",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 5,
+          "major_faults": 0
+        },
+        {
+          "tid": 434,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 413,
+          "major_faults": 1
+        },
+        {
+          "tid": 435,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 156,
+          "major_faults": 0
+        },
+        {
+          "tid": 436,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 155,
+          "major_faults": 0
+        },
+        {
+          "tid": 437,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 154,
+          "major_faults": 0
+        },
+        {
+          "tid": 438,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 156,
+          "major_faults": 0
+        },
+        {
+          "tid": 439,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 151,
+          "major_faults": 0
+        },
+        {
+          "tid": 440,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 158,
+          "major_faults": 0
+        },
+        {
+          "tid": 441,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 151,
+          "major_faults": 0
+        },
+        {
+          "tid": 442,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 156,
+          "major_faults": 0
+        },
+        {
+          "tid": 443,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 156,
+          "major_faults": 0
+        },
+        {
+          "tid": 444,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 156,
+          "major_faults": 0
+        },
+        {
+          "tid": 445,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 156,
+          "major_faults": 0
+        },
+        {
+          "tid": 446,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 156,
+          "major_faults": 0
+        },
+        {
+          "tid": 447,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 151,
+          "major_faults": 0
+        },
+        {
+          "tid": 448,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 151,
+          "major_faults": 0
+        },
+        {
+          "tid": 449,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 151,
+          "major_faults": 0
+        },
+        {
+          "tid": 450,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 156,
+          "major_faults": 0
+        },
+        {
+          "tid": 451,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 151,
+          "major_faults": 0
+        },
+        {
+          "tid": 452,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 153,
+          "major_faults": 0
+        },
+        {
+          "tid": 453,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 151,
+          "major_faults": 0
+        },
+        {
+          "tid": 454,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 153,
+          "major_faults": 0
+        },
+        {
+          "tid": 455,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 159,
+          "major_faults": 0
+        },
+        {
+          "tid": 456,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 158,
+          "major_faults": 0
+        },
+        {
+          "tid": 457,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 165,
+          "major_faults": 0
+        },
+        {
+          "tid": 458,
+          "comm": "oominf-engine",
+          "user_ticks": 402,
+          "system_ticks": 730,
+          "minor_faults": 82118,
+          "major_faults": 160
+        },
+        {
+          "tid": 459,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 155,
+          "major_faults": 0
+        },
+        {
+          "tid": 461,
+          "comm": "cuda00005400016",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 155,
+          "major_faults": 0
+        },
+        {
+          "tid": 462,
+          "comm": "CUPTI worker th",
+          "user_ticks": 2,
+          "system_ticks": 0,
+          "minor_faults": 7121,
+          "major_faults": 0
+        },
+        {
+          "tid": 463,
+          "comm": "oominf-engine",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 154,
+          "major_faults": 0
+        },
+        {
+          "tid": 464,
+          "comm": "oominf-engine",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 155,
+          "major_faults": 0
+        },
+        {
+          "tid": 465,
+          "comm": "cuda-EvtHandlr",
+          "user_ticks": 1,
+          "system_ticks": 0,
+          "minor_faults": 164,
+          "major_faults": 0
+        },
+        {
+          "tid": 466,
+          "comm": "oominf-engine",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 157,
+          "major_faults": 0
+        },
+        {
+          "tid": 10088,
+          "comm": "oominf-expert-0",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 181,
+          "major_faults": 0
+        },
+        {
+          "tid": 10089,
+          "comm": "oominf-expert-1",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 141,
+          "major_faults": 0
+        },
+        {
+          "tid": 10090,
+          "comm": "oominf-expert-2",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 142,
+          "major_faults": 0
+        },
+        {
+          "tid": 10091,
+          "comm": "oominf-expert-3",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 139,
+          "major_faults": 0
+        },
+        {
+          "tid": 10092,
+          "comm": "oominf-expert-4",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 141,
+          "major_faults": 0
+        },
+        {
+          "tid": 10093,
+          "comm": "oominf-expert-5",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 139,
+          "major_faults": 0
+        },
+        {
+          "tid": 10094,
+          "comm": "oominf-expert-6",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 139,
+          "major_faults": 0
+        },
+        {
+          "tid": 10095,
+          "comm": "oominf-expert-7",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 138,
+          "major_faults": 0
+        },
+        {
+          "tid": 10096,
+          "comm": "oominf-expert-8",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 141,
+          "major_faults": 0
+        },
+        {
+          "tid": 10097,
+          "comm": "oominf-expert-9",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 142,
+          "major_faults": 0
+        },
+        {
+          "tid": 10098,
+          "comm": "oominf-expert-1",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 141,
+          "major_faults": 0
+        },
+        {
+          "tid": 10099,
+          "comm": "oominf-expert-1",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 141,
+          "major_faults": 0
+        },
+        {
+          "tid": 10100,
+          "comm": "oominf-read",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 137,
+          "major_faults": 0
+        },
+        {
+          "tid": 10101,
+          "comm": "oominf-read",
+          "user_ticks": 3,
+          "system_ticks": 18,
+          "minor_faults": 221,
+          "major_faults": 0
+        },
+        {
+          "tid": 10102,
+          "comm": "oominf-read",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 136,
+          "major_faults": 0
+        },
+        {
+          "tid": 10103,
+          "comm": "oominf-read",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 137,
+          "major_faults": 0
+        },
+        {
+          "tid": 10104,
+          "comm": "oominf-read",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 139,
+          "major_faults": 0
+        },
+        {
+          "tid": 10105,
+          "comm": "oominf-read",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 136,
+          "major_faults": 0
+        }
+      ]
+    },
+    "counters_delta": {
+      "guest_block_read_bytes": 38995279872,
+      "guest_read_requests": 42643,
+      "guest_disk_read_seconds_sum": 349.232,
+      "guest_disk_busy_seconds": 4.34,
+      "guest_disk_weighted_io_seconds": 349.232,
+      "cpu_seconds_by_thread_role": {
+        "expert": 0.0,
+        "reader": 0.21,
+        "other": 3.1299999999999994
+      },
+      "limits": "Block reads include engine metadata and all model regions, not only experts. Read service-time sum can exceed wall time. CPU thread-role counters do not measure stalled wall time."
+    },
+    "engine_stats_before": {
+      "status": 200,
+      "body": {
+        "instance_id": "1793592147",
+        "requests": {
+          "active": 0,
+          "completed": 0,
+          "queued": 0,
+          "rejected": 0
+        },
+        "context": {
+          "tokens": 0,
+          "max": 8192
+        },
+        "throughput": {
+          "decode_tps": null
+        },
+        "experts": {
+          "routed": 0,
+          "vram_hits": 0,
+          "host_hits": 0,
+          "host_computed": 0,
+          "disk_reads": 0
+        },
+        "tiers": {
+          "records": 25088,
+          "bytes": 73081552896,
+          "vram": {
+            "records": 9152,
+            "bytes": 25792872448
+          },
+          "host": {
+            "records": 4629,
+            "bytes": 14533165056
+          }
+        }
+      }
+    },
+    "engine_stats_after": {
+      "status": 200,
+      "body": {
+        "instance_id": "1793592147",
+        "requests": {
+          "active": 0,
+          "completed": 1,
+          "queued": 0,
+          "rejected": 0
+        },
+        "context": {
+          "tokens": 0,
+          "max": 8192
+        },
+        "throughput": {
+          "decode_tps": 16.039497528461222
+        },
+        "experts": {
+          "routed": 20018,
+          "vram_hits": 6261,
+          "host_hits": 14,
+          "host_computed": 13,
+          "disk_reads": 13743
+        },
+        "tiers": {
+          "records": 25088,
+          "bytes": 73081552896,
+          "vram": {
+            "records": 9152,
+            "bytes": 25792872448
+          },
+          "host": {
+            "records": 4629,
+            "bytes": 14533165056
+          }
+        }
+      }
+    },
+    "memory_peak": {
+      "rss_bytes": 19214995456,
+      "locked_kib": 0,
+      "pinned_kib": 0
+    },
+    "nvml": {
+      "pcie_rx_integrated_kb": 44417882.56495281,
+      "pcie_tx_integrated_kb": 3676849.729462833,
+      "pcie_boundary": "NVML device-wide RX/TX KB/s (20-ms hardware windows), sampled every 50 ms, trapezoidal integral in reported KB; not an exact cumulative byte counter or memcpy-only metric",
+      "vram_used_peak_bytes": 32892977152,
+      "board_joules": 853.206,
+      "energy_boundary": "NVML board total-energy counter; first through last sample",
+      "sample_count": 84,
+      "sample_seconds": 7.7570106060000015,
+      "sample_first_monotonic": 54.694037349,
+      "sample_last_monotonic": 62.451047955,
+      "nvml_gpu_util_mean_percent": 12.797619047619047,
+      "gpu_busy_fraction": null,
+      "gpu_busy_note": "Use trace.py for kernel/memcpy interval union; NVML util is coarse",
+      "error": null
+    },
+    "host_qemu_cpu_seconds": 7.340000000000003,
+    "host_qemu_window_seconds": 7.853384792,
+    "host_qemu_cpu_seconds_per_output_token": 0.4587500000000002,
+    "host_qemu_cpu_counter_before": {
+      "id": "1793592165861732029",
+      "pid": 1165344,
+      "clock_ticks_per_second": 100,
+      "counter_source": "physical host /proc/QEMU_PID/stat utime+stime; all QEMU threads, includes guest time",
+      "cpu_seconds": 195.73,
+      "host_sample_monotonic_ns": 121456570958822,
+      "host_qemu_storage_io": {
+        "rchar": 37298596297,
+        "wchar": 150694434,
+        "syscr": 8604968,
+        "syscw": 11794529,
+        "read_bytes": 37026966016,
+        "write_bytes": 53907456,
+        "cancelled_write_bytes": 24576
+      },
+      "guest_round_trip_seconds": 0.006594063999997957
+    },
+    "host_qemu_cpu_counter_after": {
+      "id": "1793592173715465377",
+      "pid": 1165344,
+      "clock_ticks_per_second": 100,
+      "counter_source": "physical host /proc/QEMU_PID/stat utime+stime; all QEMU threads, includes guest time",
+      "cpu_seconds": 203.07,
+      "host_sample_monotonic_ns": 121464424343614,
+      "host_qemu_storage_io": {
+        "rchar": 76396322145,
+        "wchar": 249890485,
+        "syscr": 8696969,
+        "syscw": 11861293,
+        "read_bytes": 76111084032,
+        "write_bytes": 152473600,
+        "cancelled_write_bytes": 24576
+      },
+      "guest_round_trip_seconds": 0.006353567999994425
+    },
+    "host_cpu_boundary": "physical QEMU process user+system CPU, includes guest server/client/kernel/monitor and KVM; excludes outer controller, other host processes and boot/warmup; includes bracketing rendezvous overhead"
+  },
+  {
+    "approx_prompt_tokens": 512,
+    "max_output_tokens": 16,
+    "batch": 1,
+    "cache": "warm-repeat",
+    "measurement_elapsed_seconds": 1.4245183030000064,
+    "traffic_start_realtime_ns": 1793592173789579885,
+    "traffic_end_realtime_ns": 1793592175214096996,
+    "output_tokens": 16,
+    "prompt_tokens": 363,
+    "tokens_per_second": 11.23186691691102,
+    "prompt_tokens_per_second": 254.82298067741877,
+    "ttft_p50_seconds": 1.1998213619999945,
+    "ttft_p99_seconds": 1.1998213619999945,
+    "requests": [
+      {
+        "sent": 62.585380755,
+        "done": 64.009804057,
+        "ttft_seconds": 1.1998213619999945,
+        "stream_event_times": [
+          63.785202117,
+          63.813160617,
+          63.83100847,
+          63.831018601,
+          63.850923608,
+          63.850931861,
+          63.871561744,
+          63.871573451,
+          63.891868408,
+          63.891880313,
+          63.949863276,
+          63.970402002,
+          63.97041345,
+          63.990347741,
+          63.990358146,
+          64.009763651
+        ],
+        "usage": {
+          "prompt_tokens": 363,
+          "completion_tokens": 16,
+          "total_tokens": 379,
+          "prompt_tokens_details": {
+            "cached_tokens": 0
+          }
+        },
+        "text": "An operating system (OS) manages memory and storage through a combination of hardware abstraction",
+        "error": null,
+        "ttft_boundary": "Immediately before HTTP submission through first nonempty generated content/reasoning SSE; empty role frames excluded",
+        "itl_note": "Streaming text chunks are not guaranteed single-token events; exact ITL unavailable"
+      }
+    ],
+    "before": {
+      "realtime_ns": 1793592173724870626,
+      "monotonic": 62.520607184,
+      "meminfo": "MemTotal:       30068976 kB\nMemFree:        10047308 kB\nMemAvailable:   10064440 kB\nBuffers:            2140 kB\nCached:           865676 kB\nSwapCached:            0 kB\nActive:         19018092 kB\nInactive:         171544 kB\nActive(anon):   18829008 kB\nInactive(anon):        0 kB\nActive(file):     189084 kB\nInactive(file):   171544 kB\nUnevictable:           0 kB\nMlocked:               0 kB\nSwapTotal:             0 kB\nSwapFree:              0 kB\nZswap:                 0 kB\nZswapped:              0 kB\nDirty:               184 kB\nWriteback:            36 kB\nAnonPages:      18322372 kB\nMapped:           415412 kB\nShmem:            507092 kB\nKReclaimable:      10460 kB\nSlab:              64560 kB\nSReclaimable:      10460 kB\nSUnreclaim:        54100 kB\nKernelStack:        6016 kB\nPageTables:        39132 kB\nSecPageTables:         0 kB\nNFS_Unstable:          0 kB\nBounce:                0 kB\nWritebackTmp:          0 kB\nCommitLimit:    15034488 kB\nCommitted_AS:   18674536 kB\nVmallocTotal:   34359738367 kB\nVmallocUsed:      258620 kB\nVmallocChunk:          0 kB\nPercpu:             6624 kB\nHardwareCorrupted:     0 kB\nAnonHugePages:  18040832 kB\nShmemHugePages:        0 kB\nShmemPmdMapped:        0 kB\nFileHugePages:         0 kB\nFilePmdMapped:         0 kB\nUnaccepted:            0 kB\nHugePages_Total:       0\nHugePages_Free:        0\nHugePages_Rsvd:        0\nHugePages_Surp:        0\nHugepagesize:       2048 kB\nHugetlb:               0 kB\nDirectMap4k:      163244 kB\nDirectMap2M:     7481344 kB\nDirectMap1G:    24117248 kB\n",
+      "disk_stat": [
+        6530758,
+        94,
+        148271154,
+        792602,
+        0,
+        0,
+        0,
+        0,
+        0,
+        35920,
+        792602,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "status": "Name:\toominf\nUmask:\t0000\nState:\tS (sleeping)\nTgid:\t418\nNgid:\t0\nPid:\t418\nPPid:\t417\nTracerPid:\t0\nUid:\t0\t0\t0\t0\nGid:\t0\t0\t0\t0\nFDSize:\t128\nGroups:\t \nNStgid:\t418\nNSpid:\t418\nNSpgid:\t418\nNSsid:\t418\nKthread:\t0\nVmPeak:\t105056596 kB\nVmSize:\t105015572 kB\nVmLck:\t       0 kB\nVmPin:\t       0 kB\nVmHWM:\t18764700 kB\nVmRSS:\t18764700 kB\nRssAnon:\t18210376 kB\nRssFile:\t  308480 kB\nRssShmem:\t  245844 kB\nVmData:\t20656012 kB\nVmStk:\t     132 kB\nVmExe:\t    6760 kB\nVmLib:\t  518932 kB\nVmPTE:\t   37688 kB\nVmSwap:\t       0 kB\nHugetlbPages:\t       0 kB\nCoreDumping:\t0\nTHP_enabled:\t1\nuntag_mask:\t0xffffffffffffffff\nThreads:\t54\nSigQ:\t0/116691\nSigPnd:\t0000000000000000\nShdPnd:\t0000000000000000\nSigBlk:\t0000000000000000\nSigIgn:\t0000000000001000\nSigCgt:\t0000000100000442\nCapInh:\t0000000000000000\nCapPrm:\t000001ffffffffff\nCapEff:\t000001ffffffffff\nCapBnd:\t000001ffffffffff\nCapAmb:\t0000000000000000\nNoNewPrivs:\t0\nSeccomp:\t0\nSeccomp_filters:\t0\nSpeculation_Store_Bypass:\tthread vulnerable\nSpeculationIndirectBranch:\tconditional enabled\nCpus_allowed:\tffffff\nCpus_allowed_list:\t0-23\nMems_allowed:\t00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000001\nMems_allowed_list:\t0\nvoluntary_ctxt_switches:\t325\nnonvoluntary_ctxt_switches:\t1\nx86_Thread_features:\t\nx86_Thread_features_locked:\t\n",
+      "io": "rchar: 10413530271\nwchar: 48249\nsyscr: 2120\nsyscw: 37584\nread_bytes: 49626882048\nwrite_bytes: 153616384\ncancelled_write_bytes: 0\n",
+      "smaps_rollup": "200000000-7fffa800a000 ---p 00000000 00:00 0                             [rollup]\nRss:            18576200 kB\nPss:            18570543 kB\nPss_Dirty:      18278636 kB\nPss_Anon:       18210376 kB\nPss_File:         302823 kB\nPss_Shmem:         57344 kB\nShared_Clean:       7804 kB\nShared_Dirty:          0 kB\nPrivate_Clean:    289760 kB\nPrivate_Dirty:  18278636 kB\nReferenced:     18574208 kB\nAnonymous:      18210376 kB\nKSM:                   0 kB\nLazyFree:              0 kB\nAnonHugePages:  17973248 kB\nShmemPmdMapped:        0 kB\nFilePmdMapped:         0 kB\nShared_Hugetlb:        0 kB\nPrivate_Hugetlb:       0 kB\nSwap:                  0 kB\nSwapPss:               0 kB\nLocked:                0 kB\n",
+      "threads": [
+        {
+          "tid": 418,
+          "comm": "oominf",
+          "user_ticks": 16,
+          "system_ticks": 9,
+          "minor_faults": 22672,
+          "major_faults": 80
+        },
+        {
+          "tid": 431,
+          "comm": "[NSys]",
+          "user_ticks": 54,
+          "system_ticks": 58,
+          "minor_faults": 37857,
+          "major_faults": 1
+        },
+        {
+          "tid": 432,
+          "comm": "[NSys Comms]",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 216,
+          "major_faults": 3
+        },
+        {
+          "tid": 433,
+          "comm": "*2CommsProcesso",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 5,
+          "major_faults": 0
+        },
+        {
+          "tid": 434,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 413,
+          "major_faults": 1
+        },
+        {
+          "tid": 435,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 156,
+          "major_faults": 0
+        },
+        {
+          "tid": 436,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 155,
+          "major_faults": 0
+        },
+        {
+          "tid": 437,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 154,
+          "major_faults": 0
+        },
+        {
+          "tid": 438,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 156,
+          "major_faults": 0
+        },
+        {
+          "tid": 439,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 151,
+          "major_faults": 0
+        },
+        {
+          "tid": 440,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 158,
+          "major_faults": 0
+        },
+        {
+          "tid": 441,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 151,
+          "major_faults": 0
+        },
+        {
+          "tid": 442,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 156,
+          "major_faults": 0
+        },
+        {
+          "tid": 443,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 156,
+          "major_faults": 0
+        },
+        {
+          "tid": 444,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 156,
+          "major_faults": 0
+        },
+        {
+          "tid": 445,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 156,
+          "major_faults": 0
+        },
+        {
+          "tid": 446,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 156,
+          "major_faults": 0
+        },
+        {
+          "tid": 447,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 151,
+          "major_faults": 0
+        },
+        {
+          "tid": 448,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 151,
+          "major_faults": 0
+        },
+        {
+          "tid": 449,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 151,
+          "major_faults": 0
+        },
+        {
+          "tid": 450,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 156,
+          "major_faults": 0
+        },
+        {
+          "tid": 451,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 151,
+          "major_faults": 0
+        },
+        {
+          "tid": 452,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 153,
+          "major_faults": 0
+        },
+        {
+          "tid": 453,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 151,
+          "major_faults": 0
+        },
+        {
+          "tid": 454,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 153,
+          "major_faults": 0
+        },
+        {
+          "tid": 455,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 159,
+          "major_faults": 0
+        },
+        {
+          "tid": 456,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 164,
+          "major_faults": 0
+        },
+        {
+          "tid": 457,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 165,
+          "major_faults": 0
+        },
+        {
+          "tid": 458,
+          "comm": "oominf-engine",
+          "user_ticks": 402,
+          "system_ticks": 730,
+          "minor_faults": 82118,
+          "major_faults": 160
+        },
+        {
+          "tid": 459,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 155,
+          "major_faults": 0
+        },
+        {
+          "tid": 461,
+          "comm": "cuda00005400016",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 155,
+          "major_faults": 0
+        },
+        {
+          "tid": 462,
+          "comm": "CUPTI worker th",
+          "user_ticks": 2,
+          "system_ticks": 0,
+          "minor_faults": 7121,
+          "major_faults": 0
+        },
+        {
+          "tid": 463,
+          "comm": "oominf-engine",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 154,
+          "major_faults": 0
+        },
+        {
+          "tid": 464,
+          "comm": "oominf-engine",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 155,
+          "major_faults": 0
+        },
+        {
+          "tid": 465,
+          "comm": "cuda-EvtHandlr",
+          "user_ticks": 1,
+          "system_ticks": 0,
+          "minor_faults": 164,
+          "major_faults": 0
+        },
+        {
+          "tid": 466,
+          "comm": "oominf-engine",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 157,
+          "major_faults": 0
+        },
+        {
+          "tid": 10088,
+          "comm": "oominf-expert-0",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 181,
+          "major_faults": 0
+        },
+        {
+          "tid": 10089,
+          "comm": "oominf-expert-1",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 141,
+          "major_faults": 0
+        },
+        {
+          "tid": 10090,
+          "comm": "oominf-expert-2",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 142,
+          "major_faults": 0
+        },
+        {
+          "tid": 10091,
+          "comm": "oominf-expert-3",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 139,
+          "major_faults": 0
+        },
+        {
+          "tid": 10092,
+          "comm": "oominf-expert-4",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 141,
+          "major_faults": 0
+        },
+        {
+          "tid": 10093,
+          "comm": "oominf-expert-5",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 139,
+          "major_faults": 0
+        },
+        {
+          "tid": 10094,
+          "comm": "oominf-expert-6",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 139,
+          "major_faults": 0
+        },
+        {
+          "tid": 10095,
+          "comm": "oominf-expert-7",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 138,
+          "major_faults": 0
+        },
+        {
+          "tid": 10096,
+          "comm": "oominf-expert-8",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 141,
+          "major_faults": 0
+        },
+        {
+          "tid": 10097,
+          "comm": "oominf-expert-9",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 142,
+          "major_faults": 0
+        },
+        {
+          "tid": 10098,
+          "comm": "oominf-expert-1",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 141,
+          "major_faults": 0
+        },
+        {
+          "tid": 10099,
+          "comm": "oominf-expert-1",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 141,
+          "major_faults": 0
+        },
+        {
+          "tid": 10100,
+          "comm": "oominf-read",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 137,
+          "major_faults": 0
+        },
+        {
+          "tid": 10101,
+          "comm": "oominf-read",
+          "user_ticks": 3,
+          "system_ticks": 18,
+          "minor_faults": 221,
+          "major_faults": 0
+        },
+        {
+          "tid": 10102,
+          "comm": "oominf-read",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 136,
+          "major_faults": 0
+        },
+        {
+          "tid": 10103,
+          "comm": "oominf-read",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 137,
+          "major_faults": 0
+        },
+        {
+          "tid": 10104,
+          "comm": "oominf-read",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 139,
+          "major_faults": 0
+        },
+        {
+          "tid": 10105,
+          "comm": "oominf-read",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 136,
+          "major_faults": 0
+        }
+      ]
+    },
+    "after": {
+      "realtime_ns": 1793592175256951863,
+      "monotonic": 64.052688862,
+      "meminfo": "MemTotal:       30068976 kB\nMemFree:        10019720 kB\nMemAvailable:   10065892 kB\nBuffers:            2140 kB\nCached:           896688 kB\nSwapCached:            0 kB\nActive:         19032252 kB\nInactive:         200488 kB\nActive(anon):   18843168 kB\nInactive(anon):        0 kB\nActive(file):     189084 kB\nInactive(file):   200488 kB\nUnevictable:           0 kB\nMlocked:               0 kB\nSwapTotal:             0 kB\nSwapFree:              0 kB\nZswap:                 0 kB\nZswapped:              0 kB\nDirty:               316 kB\nWriteback:           136 kB\nAnonPages:      18334832 kB\nMapped:           417784 kB\nShmem:            509140 kB\nKReclaimable:      10652 kB\nSlab:              64992 kB\nSReclaimable:      10652 kB\nSUnreclaim:        54340 kB\nKernelStack:        6016 kB\nPageTables:        39156 kB\nSecPageTables:         0 kB\nNFS_Unstable:          0 kB\nBounce:                0 kB\nWritebackTmp:          0 kB\nCommitLimit:    15034488 kB\nCommitted_AS:   18683352 kB\nVmallocTotal:   34359738367 kB\nVmallocUsed:      258620 kB\nVmallocChunk:          0 kB\nPercpu:             6624 kB\nHardwareCorrupted:     0 kB\nAnonHugePages:  18049024 kB\nShmemHugePages:        0 kB\nShmemPmdMapped:        0 kB\nFileHugePages:         0 kB\nFilePmdMapped:         0 kB\nUnaccepted:            0 kB\nHugePages_Total:       0\nHugePages_Free:        0\nHugePages_Rsvd:        0\nHugePages_Surp:        0\nHugepagesize:       2048 kB\nHugetlb:               0 kB\nDirectMap4k:      163244 kB\nDirectMap2M:     7481344 kB\nDirectMap1G:    24117248 kB\n",
+      "disk_stat": [
+        6540988,
+        94,
+        166707026,
+        883557,
+        0,
+        0,
+        0,
+        0,
+        0,
+        36968,
+        883557,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "status": "Name:\toominf\nUmask:\t0000\nState:\tS (sleeping)\nTgid:\t418\nNgid:\t0\nPid:\t418\nPPid:\t417\nTracerPid:\t0\nUid:\t0\t0\t0\t0\nGid:\t0\t0\t0\t0\nFDSize:\t128\nGroups:\t \nNStgid:\t418\nNSpid:\t418\nNSpgid:\t418\nNSsid:\t418\nKthread:\t0\nVmPeak:\t105056596 kB\nVmSize:\t104974060 kB\nVmLck:\t       0 kB\nVmPin:\t       0 kB\nVmHWM:\t18779048 kB\nVmRSS:\t18779048 kB\nRssAnon:\t18222676 kB\nRssFile:\t  308480 kB\nRssShmem:\t  247892 kB\nVmData:\t20622580 kB\nVmStk:\t     132 kB\nVmExe:\t    6760 kB\nVmLib:\t  518932 kB\nVmPTE:\t   37712 kB\nVmSwap:\t       0 kB\nHugetlbPages:\t       0 kB\nCoreDumping:\t0\nTHP_enabled:\t1\nuntag_mask:\t0xffffffffffffffff\nThreads:\t53\nSigQ:\t0/116691\nSigPnd:\t0000000000000000\nShdPnd:\t0000000000000000\nSigBlk:\t0000000000000000\nSigIgn:\t0000000000001000\nSigCgt:\t0000000100000442\nCapInh:\t0000000000000000\nCapPrm:\t000001ffffffffff\nCapEff:\t000001ffffffffff\nCapBnd:\t000001ffffffffff\nCapAmb:\t0000000000000000\nNoNewPrivs:\t0\nSeccomp:\t0\nSeccomp_filters:\t0\nSpeculation_Store_Bypass:\tthread vulnerable\nSpeculationIndirectBranch:\tconditional enabled\nCpus_allowed:\tffffff\nCpus_allowed_list:\t0-23\nMems_allowed:\t00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000001\nMems_allowed_list:\t0\nvoluntary_ctxt_switches:\t325\nnonvoluntary_ctxt_switches:\t1\nx86_Thread_features:\t\nx86_Thread_features_locked:\t\n",
+      "io": "rchar: 10413530271\nwchar: 59445\nsyscr: 2120\nsyscw: 44828\nread_bytes: 59066048512\nwrite_bytes: 183123968\ncancelled_write_bytes: 0\n",
+      "smaps_rollup": "200000000-7fffa800a000 ---p 00000000 00:00 0                             [rollup]\nRss:            18591572 kB\nPss:            18585915 kB\nPss_Dirty:      18294024 kB\nPss_Anon:       18222676 kB\nPss_File:         303847 kB\nPss_Shmem:         59392 kB\nShared_Clean:       7804 kB\nShared_Dirty:          0 kB\nPrivate_Clean:    289744 kB\nPrivate_Dirty:  18294024 kB\nReferenced:     18589580 kB\nAnonymous:      18222676 kB\nKSM:                   0 kB\nLazyFree:              0 kB\nAnonHugePages:  17981440 kB\nShmemPmdMapped:        0 kB\nFilePmdMapped:         0 kB\nShared_Hugetlb:        0 kB\nPrivate_Hugetlb:       0 kB\nSwap:                  0 kB\nSwapPss:               0 kB\nLocked:                0 kB\n",
+      "threads": [
+        {
+          "tid": 418,
+          "comm": "oominf",
+          "user_ticks": 16,
+          "system_ticks": 9,
+          "minor_faults": 22672,
+          "major_faults": 80
+        },
+        {
+          "tid": 431,
+          "comm": "[NSys]",
+          "user_ticks": 66,
+          "system_ticks": 65,
+          "minor_faults": 45025,
+          "major_faults": 1
+        },
+        {
+          "tid": 432,
+          "comm": "[NSys Comms]",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 216,
+          "major_faults": 3
+        },
+        {
+          "tid": 433,
+          "comm": "*2CommsProcesso",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 5,
+          "major_faults": 0
+        },
+        {
+          "tid": 434,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 413,
+          "major_faults": 1
+        },
+        {
+          "tid": 435,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 156,
+          "major_faults": 0
+        },
+        {
+          "tid": 436,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 155,
+          "major_faults": 0
+        },
+        {
+          "tid": 437,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 154,
+          "major_faults": 0
+        },
+        {
+          "tid": 438,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 156,
+          "major_faults": 0
+        },
+        {
+          "tid": 439,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 151,
+          "major_faults": 0
+        },
+        {
+          "tid": 440,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 158,
+          "major_faults": 0
+        },
+        {
+          "tid": 441,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 151,
+          "major_faults": 0
+        },
+        {
+          "tid": 442,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 156,
+          "major_faults": 0
+        },
+        {
+          "tid": 443,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 156,
+          "major_faults": 0
+        },
+        {
+          "tid": 444,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 156,
+          "major_faults": 0
+        },
+        {
+          "tid": 445,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 156,
+          "major_faults": 0
+        },
+        {
+          "tid": 446,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 156,
+          "major_faults": 0
+        },
+        {
+          "tid": 447,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 151,
+          "major_faults": 0
+        },
+        {
+          "tid": 448,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 151,
+          "major_faults": 0
+        },
+        {
+          "tid": 449,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 151,
+          "major_faults": 0
+        },
+        {
+          "tid": 450,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 156,
+          "major_faults": 0
+        },
+        {
+          "tid": 451,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 151,
+          "major_faults": 0
+        },
+        {
+          "tid": 452,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 153,
+          "major_faults": 0
+        },
+        {
+          "tid": 453,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 151,
+          "major_faults": 0
+        },
+        {
+          "tid": 454,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 153,
+          "major_faults": 0
+        },
+        {
+          "tid": 455,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 164,
+          "major_faults": 0
+        },
+        {
+          "tid": 456,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 247,
+          "major_faults": 0
+        },
+        {
+          "tid": 457,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 165,
+          "major_faults": 0
+        },
+        {
+          "tid": 458,
+          "comm": "oominf-engine",
+          "user_ticks": 440,
+          "system_ticks": 732,
+          "minor_faults": 83314,
+          "major_faults": 160
+        },
+        {
+          "tid": 461,
+          "comm": "cuda00005400016",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 155,
+          "major_faults": 0
+        },
+        {
+          "tid": 462,
+          "comm": "CUPTI worker th",
+          "user_ticks": 3,
+          "system_ticks": 1,
+          "minor_faults": 7387,
+          "major_faults": 0
+        },
+        {
+          "tid": 463,
+          "comm": "oominf-engine",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 154,
+          "major_faults": 0
+        },
+        {
+          "tid": 464,
+          "comm": "oominf-engine",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 155,
+          "major_faults": 0
+        },
+        {
+          "tid": 465,
+          "comm": "cuda-EvtHandlr",
+          "user_ticks": 1,
+          "system_ticks": 0,
+          "minor_faults": 164,
+          "major_faults": 0
+        },
+        {
+          "tid": 466,
+          "comm": "oominf-engine",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 157,
+          "major_faults": 0
+        },
+        {
+          "tid": 10088,
+          "comm": "oominf-expert-0",
+          "user_ticks": 2,
+          "system_ticks": 0,
+          "minor_faults": 207,
+          "major_faults": 0
+        },
+        {
+          "tid": 10089,
+          "comm": "oominf-expert-1",
+          "user_ticks": 1,
+          "system_ticks": 0,
+          "minor_faults": 155,
+          "major_faults": 0
+        },
+        {
+          "tid": 10090,
+          "comm": "oominf-expert-2",
+          "user_ticks": 1,
+          "system_ticks": 0,
+          "minor_faults": 155,
+          "major_faults": 0
+        },
+        {
+          "tid": 10091,
+          "comm": "oominf-expert-3",
+          "user_ticks": 1,
+          "system_ticks": 0,
+          "minor_faults": 152,
+          "major_faults": 0
+        },
+        {
+          "tid": 10092,
+          "comm": "oominf-expert-4",
+          "user_ticks": 1,
+          "system_ticks": 0,
+          "minor_faults": 151,
+          "major_faults": 0
+        },
+        {
+          "tid": 10093,
+          "comm": "oominf-expert-5",
+          "user_ticks": 2,
+          "system_ticks": 0,
+          "minor_faults": 148,
+          "major_faults": 0
+        },
+        {
+          "tid": 10094,
+          "comm": "oominf-expert-6",
+          "user_ticks": 2,
+          "system_ticks": 0,
+          "minor_faults": 146,
+          "major_faults": 0
+        },
+        {
+          "tid": 10095,
+          "comm": "oominf-expert-7",
+          "user_ticks": 1,
+          "system_ticks": 0,
+          "minor_faults": 146,
+          "major_faults": 0
+        },
+        {
+          "tid": 10096,
+          "comm": "oominf-expert-8",
+          "user_ticks": 1,
+          "system_ticks": 0,
+          "minor_faults": 149,
+          "major_faults": 0
+        },
+        {
+          "tid": 10097,
+          "comm": "oominf-expert-9",
+          "user_ticks": 1,
+          "system_ticks": 0,
+          "minor_faults": 153,
+          "major_faults": 0
+        },
+        {
+          "tid": 10098,
+          "comm": "oominf-expert-1",
+          "user_ticks": 1,
+          "system_ticks": 0,
+          "minor_faults": 147,
+          "major_faults": 0
+        },
+        {
+          "tid": 10099,
+          "comm": "oominf-expert-1",
+          "user_ticks": 1,
+          "system_ticks": 0,
+          "minor_faults": 145,
+          "major_faults": 0
+        },
+        {
+          "tid": 10100,
+          "comm": "oominf-read",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 137,
+          "major_faults": 0
+        },
+        {
+          "tid": 10101,
+          "comm": "oominf-read",
+          "user_ticks": 4,
+          "system_ticks": 22,
+          "minor_faults": 221,
+          "major_faults": 0
+        },
+        {
+          "tid": 10102,
+          "comm": "oominf-read",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 136,
+          "major_faults": 0
+        },
+        {
+          "tid": 10103,
+          "comm": "oominf-read",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 137,
+          "major_faults": 0
+        },
+        {
+          "tid": 10104,
+          "comm": "oominf-read",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 139,
+          "major_faults": 0
+        },
+        {
+          "tid": 10105,
+          "comm": "oominf-read",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 136,
+          "major_faults": 0
+        }
+      ]
+    },
+    "counters_delta": {
+      "guest_block_read_bytes": 9439166464,
+      "guest_read_requests": 10230,
+      "guest_disk_read_seconds_sum": 90.955,
+      "guest_disk_busy_seconds": 1.048,
+      "guest_disk_weighted_io_seconds": 90.955,
+      "cpu_seconds_by_thread_role": {
+        "expert": 0.15000000000000002,
+        "reader": 0.05,
+        "other": 0.6100000000000001
+      },
+      "limits": "Block reads include engine metadata and all model regions, not only experts. Read service-time sum can exceed wall time. CPU thread-role counters do not measure stalled wall time."
+    },
+    "engine_stats_before": {
+      "status": 200,
+      "body": {
+        "instance_id": "1793592147",
+        "requests": {
+          "active": 0,
+          "completed": 1,
+          "queued": 0,
+          "rejected": 0
+        },
+        "context": {
+          "tokens": 0,
+          "max": 8192
+        },
+        "throughput": {
+          "decode_tps": 16.039497528461222
+        },
+        "experts": {
+          "routed": 20018,
+          "vram_hits": 6261,
+          "host_hits": 14,
+          "host_computed": 13,
+          "disk_reads": 13743
+        },
+        "tiers": {
+          "records": 25088,
+          "bytes": 73081552896,
+          "vram": {
+            "records": 9152,
+            "bytes": 25792872448
+          },
+          "host": {
+            "records": 4629,
+            "bytes": 14533165056
+          }
+        }
+      }
+    },
+    "engine_stats_after": {
+      "status": 200,
+      "body": {
+        "instance_id": "1793592147",
+        "requests": {
+          "active": 0,
+          "completed": 2,
+          "queued": 0,
+          "rejected": 0
+        },
+        "context": {
+          "tokens": 0,
+          "max": 8192
+        },
+        "throughput": {
+          "decode_tps": 9.766536498897608
+        },
+        "experts": {
+          "routed": 40036,
+          "vram_hits": 22151,
+          "host_hits": 733,
+          "host_computed": 65,
+          "disk_reads": 17152
+        },
+        "tiers": {
+          "records": 25088,
+          "bytes": 73081552896,
+          "vram": {
+            "records": 9152,
+            "bytes": 25792872448
+          },
+          "host": {
+            "records": 4629,
+            "bytes": 14533165056
+          }
+        }
+      }
+    },
+    "memory_peak": {
+      "rss_bytes": 19229745152,
+      "locked_kib": 0,
+      "pinned_kib": 0
+    },
+    "nvml": {
+      "pcie_rx_integrated_kb": 14547853.385370081,
+      "pcie_tx_integrated_kb": 1376929.7238902578,
+      "pcie_boundary": "NVML device-wide RX/TX KB/s (20-ms hardware windows), sampled every 50 ms, trapezoidal integral in reported KB; not an exact cumulative byte counter or memcpy-only metric",
+      "vram_used_peak_bytes": 32926531584,
+      "board_joules": 270.755,
+      "energy_boundary": "NVML board total-energy counter; first through last sample",
+      "sample_count": 17,
+      "sample_seconds": 1.46733416,
+      "sample_first_monotonic": 62.542527777,
+      "sample_last_monotonic": 64.009861937,
+      "nvml_gpu_util_mean_percent": 25.88235294117647,
+      "gpu_busy_fraction": null,
+      "gpu_busy_note": "Use trace.py for kernel/memcpy interval union; NVML util is coarse",
+      "error": null
+    },
+    "host_qemu_cpu_seconds": 1.9800000000000182,
+    "host_qemu_window_seconds": 1.532756446,
+    "host_qemu_cpu_seconds_per_output_token": 0.12375000000000114,
+    "host_qemu_cpu_counter_before": {
+      "id": "1793592173740381730",
+      "pid": 1165344,
+      "clock_ticks_per_second": 100,
+      "counter_source": "physical host /proc/QEMU_PID/stat utime+stime; all QEMU threads, includes guest time",
+      "cpu_seconds": 203.13,
+      "host_sample_monotonic_ns": 121464449147723,
+      "host_qemu_storage_io": {
+        "rchar": 76396327490,
+        "wchar": 252043170,
+        "syscr": 8697583,
+        "syscw": 11861996,
+        "read_bytes": 76111084032,
+        "write_bytes": 154624000,
+        "cancelled_write_bytes": 24576
+      },
+      "guest_round_trip_seconds": 0.005874843999997381
+    },
+    "host_qemu_cpu_counter_after": {
+      "id": "1793592175272939760",
+      "pid": 1165344,
+      "clock_ticks_per_second": 100,
+      "counter_source": "physical host /proc/QEMU_PID/stat utime+stime; all QEMU threads, includes guest time",
+      "cpu_seconds": 205.11,
+      "host_sample_monotonic_ns": 121465981904169,
+      "host_qemu_storage_io": {
+        "rchar": 85835661211,
+        "wchar": 281550437,
+        "syscr": 8721943,
+        "syscw": 11880503,
+        "read_bytes": 85550250496,
+        "write_bytes": 183984128,
+        "cancelled_write_bytes": 24576
+      },
+      "guest_round_trip_seconds": 0.006048102999997695
+    },
+    "host_cpu_boundary": "physical QEMU process user+system CPU, includes guest server/client/kernel/monitor and KVM; excludes outer controller, other host processes and boot/warmup; includes bracketing rendezvous overhead"
+  },
+  {
+    "approx_prompt_tokens": 512,
+    "max_output_tokens": 16,
+    "batch": 4,
+    "cache": "guest-page-cache-cold",
+    "measurement_elapsed_seconds": 6.099133471999991,
+    "traffic_start_realtime_ns": 1793592175376319815,
+    "traffic_end_realtime_ns": 1793592181475452109,
+    "output_tokens": 64,
+    "prompt_tokens": 1452,
+    "tokens_per_second": 10.493293890650586,
+    "prompt_tokens_per_second": 238.06660514413514,
+    "ttft_p50_seconds": 2.5840224760000012,
+    "ttft_p99_seconds": 5.318287738000009,
+    "requests": [
+      {
+        "sent": 64.172116099,
+        "done": 69.958365356,
+        "ttft_seconds": 1.2462450510000025,
+        "stream_event_times": [
+          65.41836115,
+          65.445837425,
+          65.44584799,
+          66.791128627,
+          66.791153425,
+          68.127138791,
+          69.523041489,
+          69.556023302,
+          69.592204986,
+          69.620807185,
+          69.688746157,
+          69.740126528,
+          69.803140474,
+          69.863340707,
+          69.920225263,
+          69.958215214
+        ],
+        "usage": {
+          "prompt_tokens": 363,
+          "completion_tokens": 16,
+          "total_tokens": 379,
+          "prompt_tokens_details": {
+            "cached_tokens": 0
+          }
+        },
+        "text": "An operating system (OS) manages memory and storage through a combination of hardware abstraction",
+        "error": null,
+        "ttft_boundary": "Immediately before HTTP submission through first nonempty generated content/reasoning SSE; empty role frames excluded",
+        "itl_note": "Streaming text chunks are not guaranteed single-token events; exact ITL unavailable"
+      },
+      {
+        "sent": 64.17238002,
+        "done": 70.240368053,
+        "ttft_seconds": 3.921455495999993,
+        "stream_event_times": [
+          68.093835516,
+          68.127168459,
+          69.523092572,
+          69.556062737,
+          69.59238598,
+          69.62084889,
+          69.688782705,
+          69.740175738,
+          69.803202519,
+          69.863404674,
+          69.920277785,
+          69.958254343,
+          69.998497229,
+          70.041436146,
+          70.108470808,
+          70.24032792
+        ],
+        "usage": {
+          "prompt_tokens": 363,
+          "completion_tokens": 16,
+          "total_tokens": 379,
+          "prompt_tokens_details": {
+            "cached_tokens": 0
+          }
+        },
+        "text": "An operating system (OS) acts as the intermediary between hardware and software, with",
+        "error": null,
+        "ttft_boundary": "Immediately before HTTP submission through first nonempty generated content/reasoning SSE; empty role frames excluded",
+        "itl_note": "Streaming text chunks are not guaranteed single-token events; exact ITL unavailable"
+      },
+      {
+        "sent": 64.172607743,
+        "done": 70.108757815,
+        "ttft_seconds": 2.5840224760000012,
+        "stream_event_times": [
+          66.756630219,
+          66.791189082,
+          68.127181085,
+          69.523068905,
+          69.556049709,
+          69.592296488,
+          69.620828427,
+          69.68877131,
+          69.740151814,
+          69.803180684,
+          69.863382503,
+          69.920254219,
+          69.958234247,
+          69.99846698,
+          70.041407898,
+          70.108429105
+        ],
+        "usage": {
+          "prompt_tokens": 363,
+          "completion_tokens": 16,
+          "total_tokens": 379,
+          "prompt_tokens_details": {
+            "cached_tokens": 0
+          }
+        },
+        "text": "An operating system (OS) acts as the intermediary between hardware and software, with",
+        "error": null,
+        "ttft_boundary": "Immediately before HTTP submission through first nonempty generated content/reasoning SSE; empty role frames excluded",
+        "itl_note": "Streaming text chunks are not guaranteed single-token events; exact ITL unavailable"
+      },
+      {
+        "sent": 64.172669401,
+        "done": 70.271165452,
+        "ttft_seconds": 5.318287738000009,
+        "stream_event_times": [
+          69.490957139,
+          69.523111505,
+          69.556074242,
+          69.592436493,
+          69.620865315,
+          69.6887925,
+          69.740186208,
+          69.803220487,
+          69.863423369,
+          69.920296534,
+          69.958271812,
+          69.998517838,
+          70.041448695,
+          70.108492407,
+          70.240391213,
+          70.270805407
+        ],
+        "usage": {
+          "prompt_tokens": 363,
+          "completion_tokens": 16,
+          "total_tokens": 379,
+          "prompt_tokens_details": {
+            "cached_tokens": 0
+          }
+        },
+        "text": "An operating system (OS) manages memory and storage through a combination of hardware abstraction",
+        "error": null,
+        "ttft_boundary": "Immediately before HTTP submission through first nonempty generated content/reasoning SSE; empty role frames excluded",
+        "itl_note": "Streaming text chunks are not guaranteed single-token events; exact ITL unavailable"
+      }
+    ],
+    "before": {
+      "realtime_ns": 1793592175311866532,
+      "monotonic": 64.107603289,
+      "meminfo": "MemTotal:       30068976 kB\nMemFree:        10238484 kB\nMemAvailable:   10077344 kB\nBuffers:            2132 kB\nCached:           675748 kB\nSwapCached:            0 kB\nActive:         19009944 kB\nInactive:           3216 kB\nActive(anon):   18843792 kB\nInactive(anon):        0 kB\nActive(file):     166152 kB\nInactive(file):     3216 kB\nUnevictable:           0 kB\nMlocked:               0 kB\nSwapTotal:             0 kB\nSwapFree:              0 kB\nZswap:                 0 kB\nZswapped:              0 kB\nDirty:              1044 kB\nWriteback:           136 kB\nAnonPages:      18334828 kB\nMapped:           417784 kB\nShmem:            509140 kB\nKReclaimable:      10652 kB\nSlab:              64992 kB\nSReclaimable:      10652 kB\nSUnreclaim:        54340 kB\nKernelStack:        6000 kB\nPageTables:        39156 kB\nSecPageTables:         0 kB\nNFS_Unstable:          0 kB\nBounce:                0 kB\nWritebackTmp:          0 kB\nCommitLimit:    15034488 kB\nCommitted_AS:   18684376 kB\nVmallocTotal:   34359738367 kB\nVmallocUsed:      258588 kB\nVmallocChunk:          0 kB\nPercpu:             6624 kB\nHardwareCorrupted:     0 kB\nAnonHugePages:  18049024 kB\nShmemHugePages:        0 kB\nShmemPmdMapped:        0 kB\nFileHugePages:         0 kB\nFilePmdMapped:         0 kB\nUnaccepted:            0 kB\nHugePages_Total:       0\nHugePages_Free:        0\nHugePages_Rsvd:        0\nHugePages_Surp:        0\nHugepagesize:       2048 kB\nHugetlb:               0 kB\nDirectMap4k:      163244 kB\nDirectMap2M:     7481344 kB\nDirectMap1G:    24117248 kB\n",
+      "disk_stat": [
+        6540988,
+        94,
+        166707026,
+        883557,
+        0,
+        0,
+        0,
+        0,
+        0,
+        36968,
+        883557,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "status": "Name:\toominf\nUmask:\t0000\nState:\tS (sleeping)\nTgid:\t418\nNgid:\t0\nPid:\t418\nPPid:\t417\nTracerPid:\t0\nUid:\t0\t0\t0\t0\nGid:\t0\t0\t0\t0\nFDSize:\t128\nGroups:\t \nNStgid:\t418\nNSpid:\t418\nNSpgid:\t418\nNSsid:\t418\nKthread:\t0\nVmPeak:\t105056596 kB\nVmSize:\t104975084 kB\nVmLck:\t       0 kB\nVmPin:\t       0 kB\nVmHWM:\t18779384 kB\nVmRSS:\t18779384 kB\nRssAnon:\t18222676 kB\nRssFile:\t  308816 kB\nRssShmem:\t  247892 kB\nVmData:\t20622580 kB\nVmStk:\t     132 kB\nVmExe:\t    6760 kB\nVmLib:\t  518932 kB\nVmPTE:\t   37712 kB\nVmSwap:\t       0 kB\nHugetlbPages:\t       0 kB\nCoreDumping:\t0\nTHP_enabled:\t1\nuntag_mask:\t0xffffffffffffffff\nThreads:\t53\nSigQ:\t0/116691\nSigPnd:\t0000000000000000\nShdPnd:\t0000000000000000\nSigBlk:\t0000000000000000\nSigIgn:\t0000000000001000\nSigCgt:\t0000000100000442\nCapInh:\t0000000000000000\nCapPrm:\t000001ffffffffff\nCapEff:\t000001ffffffffff\nCapBnd:\t000001ffffffffff\nCapAmb:\t0000000000000000\nNoNewPrivs:\t0\nSeccomp:\t0\nSeccomp_filters:\t0\nSpeculation_Store_Bypass:\tthread vulnerable\nSpeculationIndirectBranch:\tconditional enabled\nCpus_allowed:\tffffff\nCpus_allowed_list:\t0-23\nMems_allowed:\t00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000001\nMems_allowed_list:\t0\nvoluntary_ctxt_switches:\t325\nnonvoluntary_ctxt_switches:\t1\nx86_Thread_features:\t\nx86_Thread_features_locked:\t\n",
+      "io": "rchar: 10413530271\nwchar: 61103\nsyscr: 2120\nsyscw: 45464\nread_bytes: 59066048512\nwrite_bytes: 185974784\ncancelled_write_bytes: 0\n",
+      "smaps_rollup": "200000000-7fffa800a000 ---p 00000000 00:00 0                             [rollup]\nRss:            18590884 kB\nPss:            18585227 kB\nPss_Dirty:      18293336 kB\nPss_Anon:       18222676 kB\nPss_File:         303159 kB\nPss_Shmem:         59392 kB\nShared_Clean:       7804 kB\nShared_Dirty:          0 kB\nPrivate_Clean:    289744 kB\nPrivate_Dirty:  18293336 kB\nReferenced:     18588892 kB\nAnonymous:      18222676 kB\nKSM:                   0 kB\nLazyFree:              0 kB\nAnonHugePages:  17981440 kB\nShmemPmdMapped:        0 kB\nFilePmdMapped:         0 kB\nShared_Hugetlb:        0 kB\nPrivate_Hugetlb:       0 kB\nSwap:                  0 kB\nSwapPss:               0 kB\nLocked:                0 kB\n",
+      "threads": [
+        {
+          "tid": 418,
+          "comm": "oominf",
+          "user_ticks": 16,
+          "system_ticks": 9,
+          "minor_faults": 22672,
+          "major_faults": 80
+        },
+        {
+          "tid": 431,
+          "comm": "[NSys]",
+          "user_ticks": 70,
+          "system_ticks": 65,
+          "minor_faults": 45366,
+          "major_faults": 1
+        },
+        {
+          "tid": 432,
+          "comm": "[NSys Comms]",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 216,
+          "major_faults": 3
+        },
+        {
+          "tid": 433,
+          "comm": "*2CommsProcesso",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 5,
+          "major_faults": 0
+        },
+        {
+          "tid": 434,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 413,
+          "major_faults": 1
+        },
+        {
+          "tid": 435,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 156,
+          "major_faults": 0
+        },
+        {
+          "tid": 436,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 155,
+          "major_faults": 0
+        },
+        {
+          "tid": 437,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 154,
+          "major_faults": 0
+        },
+        {
+          "tid": 438,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 156,
+          "major_faults": 0
+        },
+        {
+          "tid": 439,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 151,
+          "major_faults": 0
+        },
+        {
+          "tid": 440,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 158,
+          "major_faults": 0
+        },
+        {
+          "tid": 441,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 151,
+          "major_faults": 0
+        },
+        {
+          "tid": 442,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 156,
+          "major_faults": 0
+        },
+        {
+          "tid": 443,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 156,
+          "major_faults": 0
+        },
+        {
+          "tid": 444,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 156,
+          "major_faults": 0
+        },
+        {
+          "tid": 445,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 156,
+          "major_faults": 0
+        },
+        {
+          "tid": 446,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 156,
+          "major_faults": 0
+        },
+        {
+          "tid": 447,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 151,
+          "major_faults": 0
+        },
+        {
+          "tid": 448,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 151,
+          "major_faults": 0
+        },
+        {
+          "tid": 449,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 151,
+          "major_faults": 0
+        },
+        {
+          "tid": 450,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 156,
+          "major_faults": 0
+        },
+        {
+          "tid": 451,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 151,
+          "major_faults": 0
+        },
+        {
+          "tid": 452,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 153,
+          "major_faults": 0
+        },
+        {
+          "tid": 453,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 151,
+          "major_faults": 0
+        },
+        {
+          "tid": 454,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 153,
+          "major_faults": 0
+        },
+        {
+          "tid": 455,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 164,
+          "major_faults": 0
+        },
+        {
+          "tid": 456,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 247,
+          "major_faults": 0
+        },
+        {
+          "tid": 457,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 165,
+          "major_faults": 0
+        },
+        {
+          "tid": 458,
+          "comm": "oominf-engine",
+          "user_ticks": 440,
+          "system_ticks": 732,
+          "minor_faults": 83314,
+          "major_faults": 160
+        },
+        {
+          "tid": 461,
+          "comm": "cuda00005400016",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 155,
+          "major_faults": 0
+        },
+        {
+          "tid": 462,
+          "comm": "CUPTI worker th",
+          "user_ticks": 3,
+          "system_ticks": 1,
+          "minor_faults": 7387,
+          "major_faults": 0
+        },
+        {
+          "tid": 463,
+          "comm": "oominf-engine",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 154,
+          "major_faults": 0
+        },
+        {
+          "tid": 464,
+          "comm": "oominf-engine",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 155,
+          "major_faults": 0
+        },
+        {
+          "tid": 465,
+          "comm": "cuda-EvtHandlr",
+          "user_ticks": 1,
+          "system_ticks": 0,
+          "minor_faults": 164,
+          "major_faults": 0
+        },
+        {
+          "tid": 466,
+          "comm": "oominf-engine",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 157,
+          "major_faults": 0
+        },
+        {
+          "tid": 10088,
+          "comm": "oominf-expert-0",
+          "user_ticks": 2,
+          "system_ticks": 0,
+          "minor_faults": 207,
+          "major_faults": 0
+        },
+        {
+          "tid": 10089,
+          "comm": "oominf-expert-1",
+          "user_ticks": 1,
+          "system_ticks": 0,
+          "minor_faults": 155,
+          "major_faults": 0
+        },
+        {
+          "tid": 10090,
+          "comm": "oominf-expert-2",
+          "user_ticks": 1,
+          "system_ticks": 0,
+          "minor_faults": 155,
+          "major_faults": 0
+        },
+        {
+          "tid": 10091,
+          "comm": "oominf-expert-3",
+          "user_ticks": 1,
+          "system_ticks": 0,
+          "minor_faults": 152,
+          "major_faults": 0
+        },
+        {
+          "tid": 10092,
+          "comm": "oominf-expert-4",
+          "user_ticks": 1,
+          "system_ticks": 0,
+          "minor_faults": 151,
+          "major_faults": 0
+        },
+        {
+          "tid": 10093,
+          "comm": "oominf-expert-5",
+          "user_ticks": 2,
+          "system_ticks": 0,
+          "minor_faults": 148,
+          "major_faults": 0
+        },
+        {
+          "tid": 10094,
+          "comm": "oominf-expert-6",
+          "user_ticks": 2,
+          "system_ticks": 0,
+          "minor_faults": 146,
+          "major_faults": 0
+        },
+        {
+          "tid": 10095,
+          "comm": "oominf-expert-7",
+          "user_ticks": 1,
+          "system_ticks": 0,
+          "minor_faults": 146,
+          "major_faults": 0
+        },
+        {
+          "tid": 10096,
+          "comm": "oominf-expert-8",
+          "user_ticks": 1,
+          "system_ticks": 0,
+          "minor_faults": 149,
+          "major_faults": 0
+        },
+        {
+          "tid": 10097,
+          "comm": "oominf-expert-9",
+          "user_ticks": 1,
+          "system_ticks": 0,
+          "minor_faults": 153,
+          "major_faults": 0
+        },
+        {
+          "tid": 10098,
+          "comm": "oominf-expert-1",
+          "user_ticks": 1,
+          "system_ticks": 0,
+          "minor_faults": 147,
+          "major_faults": 0
+        },
+        {
+          "tid": 10099,
+          "comm": "oominf-expert-1",
+          "user_ticks": 1,
+          "system_ticks": 0,
+          "minor_faults": 145,
+          "major_faults": 0
+        },
+        {
+          "tid": 10100,
+          "comm": "oominf-read",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 137,
+          "major_faults": 0
+        },
+        {
+          "tid": 10101,
+          "comm": "oominf-read",
+          "user_ticks": 4,
+          "system_ticks": 22,
+          "minor_faults": 221,
+          "major_faults": 0
+        },
+        {
+          "tid": 10102,
+          "comm": "oominf-read",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 136,
+          "major_faults": 0
+        },
+        {
+          "tid": 10103,
+          "comm": "oominf-read",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 137,
+          "major_faults": 0
+        },
+        {
+          "tid": 10104,
+          "comm": "oominf-read",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 139,
+          "major_faults": 0
+        },
+        {
+          "tid": 10105,
+          "comm": "oominf-read",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 136,
+          "major_faults": 0
+        }
+      ]
+    },
+    "after": {
+      "realtime_ns": 1793592181518223570,
+      "monotonic": 70.313960406,
+      "meminfo": "MemTotal:       30068976 kB\nMemFree:        10103888 kB\nMemAvailable:   10099368 kB\nBuffers:            2132 kB\nCached:           845800 kB\nSwapCached:            0 kB\nActive:         19025148 kB\nInactive:         172728 kB\nActive(anon):   18859180 kB\nInactive(anon):        0 kB\nActive(file):     165968 kB\nInactive(file):   172728 kB\nUnevictable:           0 kB\nMlocked:               0 kB\nSwapTotal:             0 kB\nSwapFree:              0 kB\nZswap:                 0 kB\nZswapped:              0 kB\nDirty:               680 kB\nWriteback:             0 kB\nAnonPages:      18350336 kB\nMapped:           417712 kB\nShmem:            509140 kB\nKReclaimable:      11020 kB\nSlab:              65576 kB\nSReclaimable:      11020 kB\nSUnreclaim:        54556 kB\nKernelStack:        6016 kB\nPageTables:        39184 kB\nSecPageTables:         0 kB\nNFS_Unstable:          0 kB\nBounce:                0 kB\nWritebackTmp:          0 kB\nCommitLimit:    15034488 kB\nCommitted_AS:   18689056 kB\nVmallocTotal:   34359738367 kB\nVmallocUsed:      258620 kB\nVmallocChunk:          0 kB\nPercpu:             6624 kB\nHardwareCorrupted:     0 kB\nAnonHugePages:  18059264 kB\nShmemHugePages:        0 kB\nShmemPmdMapped:        0 kB\nFileHugePages:         0 kB\nFilePmdMapped:         0 kB\nUnaccepted:            0 kB\nHugePages_Total:       0\nHugePages_Free:        0\nHugePages_Rsvd:        0\nHugePages_Surp:        0\nHugepagesize:       2048 kB\nHugetlb:               0 kB\nDirectMap4k:      163244 kB\nDirectMap2M:     7481344 kB\nDirectMap1G:    24117248 kB\n",
+      "disk_stat": [
+        6590941,
+        94,
+        255018986,
+        1274011,
+        0,
+        0,
+        0,
+        0,
+        0,
+        42000,
+        1274011,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "status": "Name:\toominf\nUmask:\t0000\nState:\tS (sleeping)\nTgid:\t418\nNgid:\t0\nPid:\t418\nPPid:\t417\nTracerPid:\t0\nUid:\t0\t0\t0\t0\nGid:\t0\t0\t0\t0\nFDSize:\t128\nGroups:\t \nNStgid:\t418\nNSpid:\t418\nNSpgid:\t418\nNSsid:\t418\nKthread:\t0\nVmPeak:\t105056596 kB\nVmSize:\t104974060 kB\nVmLck:\t       0 kB\nVmPin:\t       0 kB\nVmHWM:\t18792452 kB\nVmRSS:\t18792452 kB\nRssAnon:\t18236080 kB\nRssFile:\t  308480 kB\nRssShmem:\t  247892 kB\nVmData:\t20627388 kB\nVmStk:\t     132 kB\nVmExe:\t    6760 kB\nVmLib:\t  518932 kB\nVmPTE:\t   37736 kB\nVmSwap:\t       0 kB\nHugetlbPages:\t       0 kB\nCoreDumping:\t0\nTHP_enabled:\t1\nuntag_mask:\t0xffffffffffffffff\nThreads:\t53\nSigQ:\t0/116691\nSigPnd:\t0000000000000000\nShdPnd:\t0000000000000000\nSigBlk:\t0000000000000000\nSigIgn:\t0000000000001000\nSigCgt:\t0000000100000442\nCapInh:\t0000000000000000\nCapPrm:\t000001ffffffffff\nCapEff:\t000001ffffffffff\nCapBnd:\t000001ffffffffff\nCapAmb:\t0000000000000000\nNoNewPrivs:\t0\nSeccomp:\t0\nSeccomp_filters:\t0\nSpeculation_Store_Bypass:\tthread vulnerable\nSpeculationIndirectBranch:\tconditional enabled\nCpus_allowed:\tffffff\nCpus_allowed_list:\t0-23\nMems_allowed:\t00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000001\nMems_allowed_list:\t0\nvoluntary_ctxt_switches:\t326\nnonvoluntary_ctxt_switches:\t1\nx86_Thread_features:\t\nx86_Thread_features_locked:\t\n",
+      "io": "rchar: 10413530271\nwchar: 118412\nsyscr: 2120\nsyscw: 87033\nread_bytes: 104281772032\nwrite_bytes: 355524608\ncancelled_write_bytes: 0\n",
+      "smaps_rollup": "200000000-7fffa800a000 ---p 00000000 00:00 0                             [rollup]\nRss:            18603952 kB\nPss:            18598295 kB\nPss_Dirty:      18307116 kB\nPss_Anon:       18236080 kB\nPss_File:         302823 kB\nPss_Shmem:         59392 kB\nShared_Clean:       7804 kB\nShared_Dirty:          0 kB\nPrivate_Clean:    289032 kB\nPrivate_Dirty:  18307116 kB\nReferenced:     18601960 kB\nAnonymous:      18236080 kB\nKSM:                   0 kB\nLazyFree:              0 kB\nAnonHugePages:  17989632 kB\nShmemPmdMapped:        0 kB\nFilePmdMapped:         0 kB\nShared_Hugetlb:        0 kB\nPrivate_Hugetlb:       0 kB\nSwap:                  0 kB\nSwapPss:               0 kB\nLocked:                0 kB\n",
+      "threads": [
+        {
+          "tid": 418,
+          "comm": "oominf",
+          "user_ticks": 16,
+          "system_ticks": 9,
+          "minor_faults": 22672,
+          "major_faults": 80
+        },
+        {
+          "tid": 431,
+          "comm": "[NSys]",
+          "user_ticks": 152,
+          "system_ticks": 85,
+          "minor_faults": 87010,
+          "major_faults": 1
+        },
+        {
+          "tid": 432,
+          "comm": "[NSys Comms]",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 216,
+          "major_faults": 3
+        },
+        {
+          "tid": 433,
+          "comm": "*2CommsProcesso",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 5,
+          "major_faults": 0
+        },
+        {
+          "tid": 434,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 419,
+          "major_faults": 1
+        },
+        {
+          "tid": 435,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 156,
+          "major_faults": 0
+        },
+        {
+          "tid": 436,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 155,
+          "major_faults": 0
+        },
+        {
+          "tid": 437,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 154,
+          "major_faults": 0
+        },
+        {
+          "tid": 438,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 156,
+          "major_faults": 0
+        },
+        {
+          "tid": 439,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 151,
+          "major_faults": 0
+        },
+        {
+          "tid": 440,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 158,
+          "major_faults": 0
+        },
+        {
+          "tid": 441,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 151,
+          "major_faults": 0
+        },
+        {
+          "tid": 442,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 156,
+          "major_faults": 0
+        },
+        {
+          "tid": 443,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 156,
+          "major_faults": 0
+        },
+        {
+          "tid": 444,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 156,
+          "major_faults": 0
+        },
+        {
+          "tid": 445,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 156,
+          "major_faults": 0
+        },
+        {
+          "tid": 446,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 156,
+          "major_faults": 0
+        },
+        {
+          "tid": 447,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 151,
+          "major_faults": 0
+        },
+        {
+          "tid": 448,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 151,
+          "major_faults": 0
+        },
+        {
+          "tid": 449,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 151,
+          "major_faults": 0
+        },
+        {
+          "tid": 450,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 156,
+          "major_faults": 0
+        },
+        {
+          "tid": 451,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 151,
+          "major_faults": 0
+        },
+        {
+          "tid": 452,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 153,
+          "major_faults": 0
+        },
+        {
+          "tid": 453,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 151,
+          "major_faults": 0
+        },
+        {
+          "tid": 454,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 168,
+          "major_faults": 0
+        },
+        {
+          "tid": 455,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 255,
+          "major_faults": 0
+        },
+        {
+          "tid": 456,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 282,
+          "major_faults": 0
+        },
+        {
+          "tid": 457,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 165,
+          "major_faults": 0
+        },
+        {
+          "tid": 458,
+          "comm": "oominf-engine",
+          "user_ticks": 554,
+          "system_ticks": 738,
+          "minor_faults": 84065,
+          "major_faults": 160
+        },
+        {
+          "tid": 461,
+          "comm": "cuda00005400016",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 155,
+          "major_faults": 0
+        },
+        {
+          "tid": 462,
+          "comm": "CUPTI worker th",
+          "user_ticks": 8,
+          "system_ticks": 1,
+          "minor_faults": 7713,
+          "major_faults": 0
+        },
+        {
+          "tid": 463,
+          "comm": "oominf-engine",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 155,
+          "major_faults": 0
+        },
+        {
+          "tid": 464,
+          "comm": "oominf-engine",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 155,
+          "major_faults": 0
+        },
+        {
+          "tid": 465,
+          "comm": "cuda-EvtHandlr",
+          "user_ticks": 1,
+          "system_ticks": 0,
+          "minor_faults": 164,
+          "major_faults": 0
+        },
+        {
+          "tid": 466,
+          "comm": "oominf-engine",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 157,
+          "major_faults": 0
+        },
+        {
+          "tid": 10088,
+          "comm": "oominf-expert-0",
+          "user_ticks": 4,
+          "system_ticks": 0,
+          "minor_faults": 210,
+          "major_faults": 0
+        },
+        {
+          "tid": 10089,
+          "comm": "oominf-expert-1",
+          "user_ticks": 3,
+          "system_ticks": 0,
+          "minor_faults": 155,
+          "major_faults": 0
+        },
+        {
+          "tid": 10090,
+          "comm": "oominf-expert-2",
+          "user_ticks": 3,
+          "system_ticks": 0,
+          "minor_faults": 156,
+          "major_faults": 0
+        },
+        {
+          "tid": 10091,
+          "comm": "oominf-expert-3",
+          "user_ticks": 3,
+          "system_ticks": 0,
+          "minor_faults": 152,
+          "major_faults": 0
+        },
+        {
+          "tid": 10092,
+          "comm": "oominf-expert-4",
+          "user_ticks": 3,
+          "system_ticks": 0,
+          "minor_faults": 153,
+          "major_faults": 0
+        },
+        {
+          "tid": 10093,
+          "comm": "oominf-expert-5",
+          "user_ticks": 3,
+          "system_ticks": 0,
+          "minor_faults": 150,
+          "major_faults": 0
+        },
+        {
+          "tid": 10094,
+          "comm": "oominf-expert-6",
+          "user_ticks": 3,
+          "system_ticks": 0,
+          "minor_faults": 152,
+          "major_faults": 0
+        },
+        {
+          "tid": 10095,
+          "comm": "oominf-expert-7",
+          "user_ticks": 3,
+          "system_ticks": 0,
+          "minor_faults": 156,
+          "major_faults": 0
+        },
+        {
+          "tid": 10096,
+          "comm": "oominf-expert-8",
+          "user_ticks": 3,
+          "system_ticks": 0,
+          "minor_faults": 153,
+          "major_faults": 0
+        },
+        {
+          "tid": 10097,
+          "comm": "oominf-expert-9",
+          "user_ticks": 3,
+          "system_ticks": 0,
+          "minor_faults": 155,
+          "major_faults": 0
+        },
+        {
+          "tid": 10098,
+          "comm": "oominf-expert-1",
+          "user_ticks": 3,
+          "system_ticks": 0,
+          "minor_faults": 153,
+          "major_faults": 0
+        },
+        {
+          "tid": 10099,
+          "comm": "oominf-expert-1",
+          "user_ticks": 3,
+          "system_ticks": 0,
+          "minor_faults": 151,
+          "major_faults": 0
+        },
+        {
+          "tid": 10100,
+          "comm": "oominf-read",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 137,
+          "major_faults": 0
+        },
+        {
+          "tid": 10101,
+          "comm": "oominf-read",
+          "user_ticks": 5,
+          "system_ticks": 44,
+          "minor_faults": 301,
+          "major_faults": 0
+        },
+        {
+          "tid": 10102,
+          "comm": "oominf-read",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 136,
+          "major_faults": 0
+        },
+        {
+          "tid": 10103,
+          "comm": "oominf-read",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 137,
+          "major_faults": 0
+        },
+        {
+          "tid": 10104,
+          "comm": "oominf-read",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 147,
+          "major_faults": 0
+        },
+        {
+          "tid": 10105,
+          "comm": "oominf-read",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 136,
+          "major_faults": 0
+        }
+      ]
+    },
+    "counters_delta": {
+      "guest_block_read_bytes": 45215723520,
+      "guest_read_requests": 49953,
+      "guest_disk_read_seconds_sum": 390.454,
+      "guest_disk_busy_seconds": 5.032,
+      "guest_disk_weighted_io_seconds": 390.454,
+      "cpu_seconds_by_thread_role": {
+        "expert": 0.21999999999999995,
+        "reader": 0.23,
+        "other": 2.2699999999999996
+      },
+      "limits": "Block reads include engine metadata and all model regions, not only experts. Read service-time sum can exceed wall time. CPU thread-role counters do not measure stalled wall time."
+    },
+    "engine_stats_before": {
+      "status": 200,
+      "body": {
+        "instance_id": "1793592147",
+        "requests": {
+          "active": 0,
+          "completed": 2,
+          "queued": 0,
+          "rejected": 0
+        },
+        "context": {
+          "tokens": 0,
+          "max": 8192
+        },
+        "throughput": {
+          "decode_tps": 9.766536498897608
+        },
+        "experts": {
+          "routed": 40036,
+          "vram_hits": 22151,
+          "host_hits": 733,
+          "host_computed": 65,
+          "disk_reads": 17152
+        },
+        "tiers": {
+          "records": 25088,
+          "bytes": 73081552896,
+          "vram": {
+            "records": 9152,
+            "bytes": 25792872448
+          },
+          "host": {
+            "records": 4629,
+            "bytes": 14533165056
+          }
+        }
+      }
+    },
+    "engine_stats_after": {
+      "status": 200,
+      "body": {
+        "instance_id": "1793592147",
+        "requests": {
+          "active": 0,
+          "completed": 6,
+          "queued": 0,
+          "rejected": 0
+        },
+        "context": {
+          "tokens": 0,
+          "max": 8192
+        },
+        "throughput": {
+          "decode_tps": 24.25236815431966
+        },
+        "experts": {
+          "routed": 107462,
+          "vram_hits": 70819,
+          "host_hits": 3229,
+          "host_computed": 113,
+          "disk_reads": 33414
+        },
+        "tiers": {
+          "records": 25088,
+          "bytes": 73081552896,
+          "vram": {
+            "records": 8832,
+            "bytes": 24906825728
+          },
+          "host": {
+            "records": 4629,
+            "bytes": 14533165056
+          }
+        }
+      }
+    },
+    "memory_peak": {
+      "rss_bytes": 19244474368,
+      "locked_kib": 0,
+      "pinned_kib": 0
+    },
+    "nvml": {
+      "pcie_rx_integrated_kb": 59053016.85894898,
+      "pcie_tx_integrated_kb": 5138162.662758468,
+      "pcie_boundary": "NVML device-wide RX/TX KB/s (20-ms hardware windows), sampled every 50 ms, trapezoidal integral in reported KB; not an exact cumulative byte counter or memcpy-only metric",
+      "vram_used_peak_bytes": 33262075904,
+      "board_joules": 1232.694,
+      "energy_boundary": "NVML board total-energy counter; first through last sample",
+      "sample_count": 67,
+      "sample_seconds": 6.141691488999996,
+      "sample_first_monotonic": 64.129526768,
+      "sample_last_monotonic": 70.271218257,
+      "nvml_gpu_util_mean_percent": 35.850746268656714,
+      "gpu_busy_fraction": null,
+      "gpu_busy_note": "Use trace.py for kernel/memcpy interval union; NVML util is coarse",
+      "error": null
+    },
+    "host_qemu_cpu_seconds": 8.060000000000002,
+    "host_qemu_window_seconds": 6.207269687,
+    "host_qemu_cpu_seconds_per_output_token": 0.12593750000000004,
+    "host_qemu_cpu_counter_before": {
+      "id": "1793592175327554498",
+      "pid": 1165344,
+      "clock_ticks_per_second": 100,
+      "counter_source": "physical host /proc/QEMU_PID/stat utime+stime; all QEMU threads, includes guest time",
+      "cpu_seconds": 205.25,
+      "host_sample_monotonic_ns": 121466036444294,
+      "host_qemu_storage_io": {
+        "rchar": 85835670260,
+        "wchar": 283992283,
+        "syscr": 8723020,
+        "syscw": 11881747,
+        "read_bytes": 85550250496,
+        "write_bytes": 186163200,
+        "cancelled_write_bytes": 61440
+      },
+      "guest_round_trip_seconds": 0.00584524999999303
+    },
+    "host_qemu_cpu_counter_after": {
+      "id": "1793592181534600183",
+      "pid": 1165344,
+      "clock_ticks_per_second": 100,
+      "counter_source": "physical host /proc/QEMU_PID/stat utime+stime; all QEMU threads, includes guest time",
+      "cpu_seconds": 213.31,
+      "host_sample_monotonic_ns": 121472243713981,
+      "host_qemu_storage_io": {
+        "rchar": 131052305685,
+        "wchar": 454693710,
+        "syscr": 8855475,
+        "syscw": 11986278,
+        "read_bytes": 130765974016,
+        "write_bytes": 356032512,
+        "cancelled_write_bytes": 61440
+      },
+      "guest_round_trip_seconds": 0.00616776800001162
+    },
+    "host_cpu_boundary": "physical QEMU process user+system CPU, includes guest server/client/kernel/monitor and KVM; excludes outer controller, other host processes and boot/warmup; includes bracketing rendezvous overhead"
+  },
+  {
+    "approx_prompt_tokens": 512,
+    "max_output_tokens": 16,
+    "batch": 4,
+    "cache": "warm-repeat",
+    "measurement_elapsed_seconds": 6.288425955000008,
+    "traffic_start_realtime_ns": 1793592181610921644,
+    "traffic_end_realtime_ns": 1793592187899347103,
+    "output_tokens": 64,
+    "prompt_tokens": 1452,
+    "tokens_per_second": 10.177427619882012,
+    "prompt_tokens_per_second": 230.90038912607315,
+    "ttft_p50_seconds": 2.9477507280000026,
+    "ttft_p99_seconds": 5.887045537000006,
+    "requests": [
+      {
+        "sent": 70.406718945,
+        "done": 76.599397159,
+        "ttft_seconds": 1.4723645080000125,
+        "stream_event_times": [
+          71.879083453,
+          71.90602183,
+          71.906035277,
+          73.375889994,
+          74.854223697,
+          76.324475318,
+          76.35187042,
+          76.379631438,
+          76.407381164,
+          76.434739969,
+          76.462436887,
+          76.490283481,
+          76.517851484,
+          76.545201688,
+          76.571960546,
+          76.599257112
+        ],
+        "usage": {
+          "prompt_tokens": 363,
+          "completion_tokens": 16,
+          "total_tokens": 379,
+          "prompt_tokens_details": {
+            "cached_tokens": 0
+          }
+        },
+        "text": "An operating system (OS) manages memory and storage through a combination of hardware abstraction",
+        "error": null,
+        "ttft_boundary": "Immediately before HTTP submission through first nonempty generated content/reasoning SSE; empty role frames excluded",
+        "itl_note": "Streaming text chunks are not guaranteed single-token events; exact ITL unavailable"
+      },
+      {
+        "sent": 70.406946212,
+        "done": 76.695058708,
+        "ttft_seconds": 5.887045537000006,
+        "stream_event_times": [
+          76.293991749,
+          76.324541237,
+          76.35195793,
+          76.379720713,
+          76.407451341,
+          76.434788081,
+          76.462553493,
+          76.490341968,
+          76.517915483,
+          76.545243807,
+          76.572034681,
+          76.599324189,
+          76.635234856,
+          76.669461928,
+          76.694847644,
+          76.694860934
+        ],
+        "usage": {
+          "prompt_tokens": 363,
+          "completion_tokens": 16,
+          "total_tokens": 379,
+          "prompt_tokens_details": {
+            "cached_tokens": 0
+          }
+        },
+        "text": "An operating system (OS) acts as the intermediary between hardware and software, with",
+        "error": null,
+        "ttft_boundary": "Immediately before HTTP submission through first nonempty generated content/reasoning SSE; empty role frames excluded",
+        "itl_note": "Streaming text chunks are not guaranteed single-token events; exact ITL unavailable"
+      },
+      {
+        "sent": 70.407012892,
+        "done": 76.669592095,
+        "ttft_seconds": 4.420278229000004,
+        "stream_event_times": [
+          74.827291121,
+          74.8543313,
+          76.324524595,
+          76.351920459,
+          76.379660656,
+          76.407433823,
+          76.434771289,
+          76.462525833,
+          76.490326132,
+          76.517889736,
+          76.545228586,
+          76.572013705,
+          76.599305109,
+          76.635222315,
+          76.669434898,
+          76.669442326
+        ],
+        "usage": {
+          "prompt_tokens": 363,
+          "completion_tokens": 16,
+          "total_tokens": 379,
+          "prompt_tokens_details": {
+            "cached_tokens": 0
+          }
+        },
+        "text": "An operating system (OS) acts as the intermediary between hardware and software, with",
+        "error": null,
+        "ttft_boundary": "Immediately before HTTP submission through first nonempty generated content/reasoning SSE; empty role frames excluded",
+        "itl_note": "Streaming text chunks are not guaranteed single-token events; exact ITL unavailable"
+      },
+      {
+        "sent": 70.407068309,
+        "done": 76.669976993,
+        "ttft_seconds": 2.9477507280000026,
+        "stream_event_times": [
+          73.354819037,
+          73.375920549,
+          74.854257681,
+          76.324501223,
+          76.351893225,
+          76.379647408,
+          76.407410004,
+          76.434760577,
+          76.462490986,
+          76.490306044,
+          76.517878217,
+          76.545218423,
+          76.57199155,
+          76.599282559,
+          76.635180908,
+          76.66940909
+        ],
+        "usage": {
+          "prompt_tokens": 363,
+          "completion_tokens": 16,
+          "total_tokens": 379,
+          "prompt_tokens_details": {
+            "cached_tokens": 0
+          }
+        },
+        "text": "An operating system (OS) manages memory and storage through a combination of hardware abstraction",
+        "error": null,
+        "ttft_boundary": "Immediately before HTTP submission through first nonempty generated content/reasoning SSE; empty role frames excluded",
+        "itl_note": "Streaming text chunks are not guaranteed single-token events; exact ITL unavailable"
+      }
+    ],
+    "before": {
+      "realtime_ns": 1793592181545608709,
+      "monotonic": 70.341345249,
+      "meminfo": "MemTotal:       30068976 kB\nMemFree:        10102432 kB\nMemAvailable:   10099368 kB\nBuffers:            2132 kB\nCached:           847256 kB\nSwapCached:            0 kB\nActive:         19025148 kB\nInactive:         174184 kB\nActive(anon):   18859180 kB\nInactive(anon):        0 kB\nActive(file):     165968 kB\nInactive(file):   174184 kB\nUnevictable:           0 kB\nMlocked:               0 kB\nSwapTotal:             0 kB\nSwapFree:              0 kB\nZswap:                 0 kB\nZswapped:              0 kB\nDirty:               316 kB\nWriteback:             0 kB\nAnonPages:      18350336 kB\nMapped:           417712 kB\nShmem:            509140 kB\nKReclaimable:      11020 kB\nSlab:              65576 kB\nSReclaimable:      11020 kB\nSUnreclaim:        54556 kB\nKernelStack:        6016 kB\nPageTables:        39184 kB\nSecPageTables:         0 kB\nNFS_Unstable:          0 kB\nBounce:                0 kB\nWritebackTmp:          0 kB\nCommitLimit:    15034488 kB\nCommitted_AS:   18689056 kB\nVmallocTotal:   34359738367 kB\nVmallocUsed:      258604 kB\nVmallocChunk:          0 kB\nPercpu:             6624 kB\nHardwareCorrupted:     0 kB\nAnonHugePages:  18059264 kB\nShmemHugePages:        0 kB\nShmemPmdMapped:        0 kB\nFileHugePages:         0 kB\nFilePmdMapped:         0 kB\nUnaccepted:            0 kB\nHugePages_Total:       0\nHugePages_Free:        0\nHugePages_Rsvd:        0\nHugePages_Surp:        0\nHugepagesize:       2048 kB\nHugetlb:               0 kB\nDirectMap4k:      163244 kB\nDirectMap2M:     7481344 kB\nDirectMap1G:    24117248 kB\n",
+      "disk_stat": [
+        6590941,
+        94,
+        255018986,
+        1274011,
+        0,
+        0,
+        0,
+        0,
+        0,
+        42000,
+        1274011,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "status": "Name:\toominf\nUmask:\t0000\nState:\tS (sleeping)\nTgid:\t418\nNgid:\t0\nPid:\t418\nPPid:\t417\nTracerPid:\t0\nUid:\t0\t0\t0\t0\nGid:\t0\t0\t0\t0\nFDSize:\t128\nGroups:\t \nNStgid:\t418\nNSpid:\t418\nNSpgid:\t418\nNSsid:\t418\nKthread:\t0\nVmPeak:\t105056596 kB\nVmSize:\t104974060 kB\nVmLck:\t       0 kB\nVmPin:\t       0 kB\nVmHWM:\t18792452 kB\nVmRSS:\t18792452 kB\nRssAnon:\t18236080 kB\nRssFile:\t  308480 kB\nRssShmem:\t  247892 kB\nVmData:\t20627388 kB\nVmStk:\t     132 kB\nVmExe:\t    6760 kB\nVmLib:\t  518932 kB\nVmPTE:\t   37736 kB\nVmSwap:\t       0 kB\nHugetlbPages:\t       0 kB\nCoreDumping:\t0\nTHP_enabled:\t1\nuntag_mask:\t0xffffffffffffffff\nThreads:\t53\nSigQ:\t0/116691\nSigPnd:\t0000000000000000\nShdPnd:\t0000000000000000\nSigBlk:\t0000000000000000\nSigIgn:\t0000000000001000\nSigCgt:\t0000000100000442\nCapInh:\t0000000000000000\nCapPrm:\t000001ffffffffff\nCapEff:\t000001ffffffffff\nCapBnd:\t000001ffffffffff\nCapAmb:\t0000000000000000\nNoNewPrivs:\t0\nSeccomp:\t0\nSeccomp_filters:\t0\nSpeculation_Store_Bypass:\tthread vulnerable\nSpeculationIndirectBranch:\tconditional enabled\nCpus_allowed:\tffffff\nCpus_allowed_list:\t0-23\nMems_allowed:\t00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000001\nMems_allowed_list:\t0\nvoluntary_ctxt_switches:\t326\nnonvoluntary_ctxt_switches:\t1\nx86_Thread_features:\t\nx86_Thread_features_locked:\t\n",
+      "io": "rchar: 10413530271\nwchar: 119813\nsyscr: 2120\nsyscw: 87406\nread_bytes: 104281772032\nwrite_bytes: 357044224\ncancelled_write_bytes: 0\n",
+      "smaps_rollup": "200000000-7fffa800a000 ---p 00000000 00:00 0                             [rollup]\nRss:            18604252 kB\nPss:            18598595 kB\nPss_Dirty:      18307416 kB\nPss_Anon:       18236080 kB\nPss_File:         303123 kB\nPss_Shmem:         59392 kB\nShared_Clean:       7804 kB\nShared_Dirty:          0 kB\nPrivate_Clean:    289032 kB\nPrivate_Dirty:  18307416 kB\nReferenced:     18602260 kB\nAnonymous:      18236080 kB\nKSM:                   0 kB\nLazyFree:              0 kB\nAnonHugePages:  17989632 kB\nShmemPmdMapped:        0 kB\nFilePmdMapped:         0 kB\nShared_Hugetlb:        0 kB\nPrivate_Hugetlb:       0 kB\nSwap:                  0 kB\nSwapPss:               0 kB\nLocked:                0 kB\n",
+      "threads": [
+        {
+          "tid": 418,
+          "comm": "oominf",
+          "user_ticks": 16,
+          "system_ticks": 9,
+          "minor_faults": 22672,
+          "major_faults": 80
+        },
+        {
+          "tid": 431,
+          "comm": "[NSys]",
+          "user_ticks": 152,
+          "system_ticks": 85,
+          "minor_faults": 87341,
+          "major_faults": 1
+        },
+        {
+          "tid": 432,
+          "comm": "[NSys Comms]",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 216,
+          "major_faults": 3
+        },
+        {
+          "tid": 433,
+          "comm": "*2CommsProcesso",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 5,
+          "major_faults": 0
+        },
+        {
+          "tid": 434,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 419,
+          "major_faults": 1
+        },
+        {
+          "tid": 435,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 156,
+          "major_faults": 0
+        },
+        {
+          "tid": 436,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 155,
+          "major_faults": 0
+        },
+        {
+          "tid": 437,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 154,
+          "major_faults": 0
+        },
+        {
+          "tid": 438,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 156,
+          "major_faults": 0
+        },
+        {
+          "tid": 439,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 151,
+          "major_faults": 0
+        },
+        {
+          "tid": 440,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 158,
+          "major_faults": 0
+        },
+        {
+          "tid": 441,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 151,
+          "major_faults": 0
+        },
+        {
+          "tid": 442,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 156,
+          "major_faults": 0
+        },
+        {
+          "tid": 443,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 156,
+          "major_faults": 0
+        },
+        {
+          "tid": 444,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 156,
+          "major_faults": 0
+        },
+        {
+          "tid": 445,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 156,
+          "major_faults": 0
+        },
+        {
+          "tid": 446,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 156,
+          "major_faults": 0
+        },
+        {
+          "tid": 447,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 151,
+          "major_faults": 0
+        },
+        {
+          "tid": 448,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 151,
+          "major_faults": 0
+        },
+        {
+          "tid": 449,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 151,
+          "major_faults": 0
+        },
+        {
+          "tid": 450,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 156,
+          "major_faults": 0
+        },
+        {
+          "tid": 451,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 151,
+          "major_faults": 0
+        },
+        {
+          "tid": 452,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 153,
+          "major_faults": 0
+        },
+        {
+          "tid": 453,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 151,
+          "major_faults": 0
+        },
+        {
+          "tid": 454,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 168,
+          "major_faults": 0
+        },
+        {
+          "tid": 455,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 255,
+          "major_faults": 0
+        },
+        {
+          "tid": 456,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 282,
+          "major_faults": 0
+        },
+        {
+          "tid": 457,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 165,
+          "major_faults": 0
+        },
+        {
+          "tid": 458,
+          "comm": "oominf-engine",
+          "user_ticks": 554,
+          "system_ticks": 738,
+          "minor_faults": 84065,
+          "major_faults": 160
+        },
+        {
+          "tid": 461,
+          "comm": "cuda00005400016",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 155,
+          "major_faults": 0
+        },
+        {
+          "tid": 462,
+          "comm": "CUPTI worker th",
+          "user_ticks": 8,
+          "system_ticks": 1,
+          "minor_faults": 7713,
+          "major_faults": 0
+        },
+        {
+          "tid": 463,
+          "comm": "oominf-engine",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 155,
+          "major_faults": 0
+        },
+        {
+          "tid": 464,
+          "comm": "oominf-engine",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 155,
+          "major_faults": 0
+        },
+        {
+          "tid": 465,
+          "comm": "cuda-EvtHandlr",
+          "user_ticks": 1,
+          "system_ticks": 0,
+          "minor_faults": 164,
+          "major_faults": 0
+        },
+        {
+          "tid": 466,
+          "comm": "oominf-engine",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 157,
+          "major_faults": 0
+        },
+        {
+          "tid": 10088,
+          "comm": "oominf-expert-0",
+          "user_ticks": 4,
+          "system_ticks": 0,
+          "minor_faults": 210,
+          "major_faults": 0
+        },
+        {
+          "tid": 10089,
+          "comm": "oominf-expert-1",
+          "user_ticks": 3,
+          "system_ticks": 0,
+          "minor_faults": 155,
+          "major_faults": 0
+        },
+        {
+          "tid": 10090,
+          "comm": "oominf-expert-2",
+          "user_ticks": 3,
+          "system_ticks": 0,
+          "minor_faults": 156,
+          "major_faults": 0
+        },
+        {
+          "tid": 10091,
+          "comm": "oominf-expert-3",
+          "user_ticks": 3,
+          "system_ticks": 0,
+          "minor_faults": 152,
+          "major_faults": 0
+        },
+        {
+          "tid": 10092,
+          "comm": "oominf-expert-4",
+          "user_ticks": 3,
+          "system_ticks": 0,
+          "minor_faults": 153,
+          "major_faults": 0
+        },
+        {
+          "tid": 10093,
+          "comm": "oominf-expert-5",
+          "user_ticks": 3,
+          "system_ticks": 0,
+          "minor_faults": 150,
+          "major_faults": 0
+        },
+        {
+          "tid": 10094,
+          "comm": "oominf-expert-6",
+          "user_ticks": 3,
+          "system_ticks": 0,
+          "minor_faults": 152,
+          "major_faults": 0
+        },
+        {
+          "tid": 10095,
+          "comm": "oominf-expert-7",
+          "user_ticks": 3,
+          "system_ticks": 0,
+          "minor_faults": 156,
+          "major_faults": 0
+        },
+        {
+          "tid": 10096,
+          "comm": "oominf-expert-8",
+          "user_ticks": 3,
+          "system_ticks": 0,
+          "minor_faults": 153,
+          "major_faults": 0
+        },
+        {
+          "tid": 10097,
+          "comm": "oominf-expert-9",
+          "user_ticks": 3,
+          "system_ticks": 0,
+          "minor_faults": 155,
+          "major_faults": 0
+        },
+        {
+          "tid": 10098,
+          "comm": "oominf-expert-1",
+          "user_ticks": 3,
+          "system_ticks": 0,
+          "minor_faults": 153,
+          "major_faults": 0
+        },
+        {
+          "tid": 10099,
+          "comm": "oominf-expert-1",
+          "user_ticks": 3,
+          "system_ticks": 0,
+          "minor_faults": 151,
+          "major_faults": 0
+        },
+        {
+          "tid": 10100,
+          "comm": "oominf-read",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 137,
+          "major_faults": 0
+        },
+        {
+          "tid": 10101,
+          "comm": "oominf-read",
+          "user_ticks": 5,
+          "system_ticks": 44,
+          "minor_faults": 301,
+          "major_faults": 0
+        },
+        {
+          "tid": 10102,
+          "comm": "oominf-read",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 136,
+          "major_faults": 0
+        },
+        {
+          "tid": 10103,
+          "comm": "oominf-read",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 137,
+          "major_faults": 0
+        },
+        {
+          "tid": 10104,
+          "comm": "oominf-read",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 147,
+          "major_faults": 0
+        },
+        {
+          "tid": 10105,
+          "comm": "oominf-read",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 136,
+          "major_faults": 0
+        }
+      ]
+    },
+    "after": {
+      "realtime_ns": 1793592187942108068,
+      "monotonic": 76.737845186,
+      "meminfo": "MemTotal:       30068976 kB\nMemFree:         9961308 kB\nMemAvailable:   10111916 kB\nBuffers:            2132 kB\nCached:          1004812 kB\nSwapCached:            0 kB\nActive:         19044400 kB\nInactive:         327720 kB\nActive(anon):   18878432 kB\nInactive(anon):        0 kB\nActive(file):     165968 kB\nInactive(file):   327720 kB\nUnevictable:           0 kB\nMlocked:               0 kB\nSwapTotal:             0 kB\nSwapFree:              0 kB\nZswap:                 0 kB\nZswapped:              0 kB\nDirty:               932 kB\nWriteback:           136 kB\nAnonPages:      18365244 kB\nMapped:           421920 kB\nShmem:            513236 kB\nKReclaimable:      11292 kB\nSlab:              66024 kB\nSReclaimable:      11292 kB\nSUnreclaim:        54732 kB\nKernelStack:        6016 kB\nPageTables:        39212 kB\nSecPageTables:         0 kB\nNFS_Unstable:          0 kB\nBounce:                0 kB\nWritebackTmp:          0 kB\nCommitLimit:    15034488 kB\nCommitted_AS:   18694640 kB\nVmallocTotal:   34359738367 kB\nVmallocUsed:      258620 kB\nVmallocChunk:          0 kB\nPercpu:             6624 kB\nHardwareCorrupted:     0 kB\nAnonHugePages:  18073600 kB\nShmemHugePages:        0 kB\nShmemPmdMapped:        0 kB\nFileHugePages:         0 kB\nFilePmdMapped:         0 kB\nUnaccepted:            0 kB\nHugePages_Total:       0\nHugePages_Free:        0\nHugePages_Rsvd:        0\nHugePages_Surp:        0\nHugepagesize:       2048 kB\nHugetlb:               0 kB\nDirectMap4k:      163244 kB\nDirectMap2M:     7481344 kB\nDirectMap1G:    24117248 kB\n",
+      "disk_stat": [
+        6642370,
+        94,
+        347706698,
+        1710885,
+        0,
+        0,
+        0,
+        0,
+        0,
+        47188,
+        1710885,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "status": "Name:\toominf\nUmask:\t0000\nState:\tS (sleeping)\nTgid:\t418\nNgid:\t0\nPid:\t418\nPPid:\t417\nTracerPid:\t0\nUid:\t0\t0\t0\t0\nGid:\t0\t0\t0\t0\nFDSize:\t128\nGroups:\t \nNStgid:\t418\nNSpid:\t418\nNSpgid:\t418\nNSsid:\t418\nKthread:\t0\nVmPeak:\t105056596 kB\nVmSize:\t104975084 kB\nVmLck:\t       0 kB\nVmPin:\t       0 kB\nVmHWM:\t18811696 kB\nVmRSS:\t18811696 kB\nRssAnon:\t18250740 kB\nRssFile:\t  308968 kB\nRssShmem:\t  251988 kB\nVmData:\t20628492 kB\nVmStk:\t     132 kB\nVmExe:\t    6760 kB\nVmLib:\t  518932 kB\nVmPTE:\t   37764 kB\nVmSwap:\t       0 kB\nHugetlbPages:\t       0 kB\nCoreDumping:\t0\nTHP_enabled:\t1\nuntag_mask:\t0xffffffffffffffff\nThreads:\t53\nSigQ:\t0/116691\nSigPnd:\t0000000000000000\nShdPnd:\t0000000000000000\nSigBlk:\t0000000000000000\nSigIgn:\t0000000000001000\nSigCgt:\t0000000100000442\nCapInh:\t0000000000000000\nCapPrm:\t000001ffffffffff\nCapEff:\t000001ffffffffff\nCapBnd:\t000001ffffffffff\nCapAmb:\t0000000000000000\nNoNewPrivs:\t0\nSeccomp:\t0\nSeccomp_filters:\t0\nSpeculation_Store_Bypass:\tthread vulnerable\nSpeculationIndirectBranch:\tconditional enabled\nCpus_allowed:\tffffff\nCpus_allowed_list:\t0-23\nMems_allowed:\t00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000001\nMems_allowed_list:\t0\nvoluntary_ctxt_switches:\t326\nnonvoluntary_ctxt_switches:\t1\nx86_Thread_features:\t\nx86_Thread_features_locked:\t\n",
+      "io": "rchar: 10413530271\nwchar: 173910\nsyscr: 2120\nsyscw: 125928\nread_bytes: 151737880576\nwrite_bytes: 514179072\ncancelled_write_bytes: 0\n",
+      "smaps_rollup": "200000000-7fffa800a000 ---p 00000000 00:00 0                             [rollup]\nRss:            18623196 kB\nPss:            18617539 kB\nPss_Dirty:      18326744 kB\nPss_Anon:       18250740 kB\nPss_File:         303311 kB\nPss_Shmem:         63488 kB\nShared_Clean:       7804 kB\nShared_Dirty:          0 kB\nPrivate_Clean:    288648 kB\nPrivate_Dirty:  18326744 kB\nReferenced:     18621204 kB\nAnonymous:      18250740 kB\nKSM:                   0 kB\nLazyFree:              0 kB\nAnonHugePages:  18003968 kB\nShmemPmdMapped:        0 kB\nFilePmdMapped:         0 kB\nShared_Hugetlb:        0 kB\nPrivate_Hugetlb:       0 kB\nSwap:                  0 kB\nSwapPss:               0 kB\nLocked:                0 kB\n",
+      "threads": [
+        {
+          "tid": 418,
+          "comm": "oominf",
+          "user_ticks": 16,
+          "system_ticks": 9,
+          "minor_faults": 22672,
+          "major_faults": 80
+        },
+        {
+          "tid": 431,
+          "comm": "[NSys]",
+          "user_ticks": 217,
+          "system_ticks": 106,
+          "minor_faults": 125666,
+          "major_faults": 1
+        },
+        {
+          "tid": 432,
+          "comm": "[NSys Comms]",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 216,
+          "major_faults": 3
+        },
+        {
+          "tid": 433,
+          "comm": "*2CommsProcesso",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 5,
+          "major_faults": 0
+        },
+        {
+          "tid": 434,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 419,
+          "major_faults": 1
+        },
+        {
+          "tid": 435,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 156,
+          "major_faults": 0
+        },
+        {
+          "tid": 436,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 155,
+          "major_faults": 0
+        },
+        {
+          "tid": 437,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 154,
+          "major_faults": 0
+        },
+        {
+          "tid": 438,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 156,
+          "major_faults": 0
+        },
+        {
+          "tid": 439,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 151,
+          "major_faults": 0
+        },
+        {
+          "tid": 440,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 158,
+          "major_faults": 0
+        },
+        {
+          "tid": 441,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 151,
+          "major_faults": 0
+        },
+        {
+          "tid": 442,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 156,
+          "major_faults": 0
+        },
+        {
+          "tid": 443,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 156,
+          "major_faults": 0
+        },
+        {
+          "tid": 444,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 156,
+          "major_faults": 0
+        },
+        {
+          "tid": 445,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 156,
+          "major_faults": 0
+        },
+        {
+          "tid": 446,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 156,
+          "major_faults": 0
+        },
+        {
+          "tid": 447,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 151,
+          "major_faults": 0
+        },
+        {
+          "tid": 448,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 151,
+          "major_faults": 0
+        },
+        {
+          "tid": 449,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 151,
+          "major_faults": 0
+        },
+        {
+          "tid": 450,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 156,
+          "major_faults": 0
+        },
+        {
+          "tid": 451,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 151,
+          "major_faults": 0
+        },
+        {
+          "tid": 452,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 153,
+          "major_faults": 0
+        },
+        {
+          "tid": 453,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 151,
+          "major_faults": 0
+        },
+        {
+          "tid": 454,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 257,
+          "major_faults": 0
+        },
+        {
+          "tid": 455,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 270,
+          "major_faults": 0
+        },
+        {
+          "tid": 456,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 284,
+          "major_faults": 0
+        },
+        {
+          "tid": 457,
+          "comm": "tokio-rt-worker",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 165,
+          "major_faults": 0
+        },
+        {
+          "tid": 458,
+          "comm": "oominf-engine",
+          "user_ticks": 671,
+          "system_ticks": 742,
+          "minor_faults": 85376,
+          "major_faults": 160
+        },
+        {
+          "tid": 461,
+          "comm": "cuda00005400016",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 155,
+          "major_faults": 0
+        },
+        {
+          "tid": 462,
+          "comm": "CUPTI worker th",
+          "user_ticks": 13,
+          "system_ticks": 1,
+          "minor_faults": 7750,
+          "major_faults": 0
+        },
+        {
+          "tid": 463,
+          "comm": "oominf-engine",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 155,
+          "major_faults": 0
+        },
+        {
+          "tid": 464,
+          "comm": "oominf-engine",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 155,
+          "major_faults": 0
+        },
+        {
+          "tid": 465,
+          "comm": "cuda-EvtHandlr",
+          "user_ticks": 1,
+          "system_ticks": 0,
+          "minor_faults": 164,
+          "major_faults": 0
+        },
+        {
+          "tid": 466,
+          "comm": "oominf-engine",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 157,
+          "major_faults": 0
+        },
+        {
+          "tid": 10088,
+          "comm": "oominf-expert-0",
+          "user_ticks": 5,
+          "system_ticks": 0,
+          "minor_faults": 210,
+          "major_faults": 0
+        },
+        {
+          "tid": 10089,
+          "comm": "oominf-expert-1",
+          "user_ticks": 4,
+          "system_ticks": 0,
+          "minor_faults": 155,
+          "major_faults": 0
+        },
+        {
+          "tid": 10090,
+          "comm": "oominf-expert-2",
+          "user_ticks": 4,
+          "system_ticks": 0,
+          "minor_faults": 156,
+          "major_faults": 0
+        },
+        {
+          "tid": 10091,
+          "comm": "oominf-expert-3",
+          "user_ticks": 5,
+          "system_ticks": 0,
+          "minor_faults": 152,
+          "major_faults": 0
+        },
+        {
+          "tid": 10092,
+          "comm": "oominf-expert-4",
+          "user_ticks": 4,
+          "system_ticks": 0,
+          "minor_faults": 153,
+          "major_faults": 0
+        },
+        {
+          "tid": 10093,
+          "comm": "oominf-expert-5",
+          "user_ticks": 5,
+          "system_ticks": 0,
+          "minor_faults": 150,
+          "major_faults": 0
+        },
+        {
+          "tid": 10094,
+          "comm": "oominf-expert-6",
+          "user_ticks": 4,
+          "system_ticks": 0,
+          "minor_faults": 152,
+          "major_faults": 0
+        },
+        {
+          "tid": 10095,
+          "comm": "oominf-expert-7",
+          "user_ticks": 4,
+          "system_ticks": 0,
+          "minor_faults": 156,
+          "major_faults": 0
+        },
+        {
+          "tid": 10096,
+          "comm": "oominf-expert-8",
+          "user_ticks": 5,
+          "system_ticks": 0,
+          "minor_faults": 153,
+          "major_faults": 0
+        },
+        {
+          "tid": 10097,
+          "comm": "oominf-expert-9",
+          "user_ticks": 5,
+          "system_ticks": 0,
+          "minor_faults": 155,
+          "major_faults": 0
+        },
+        {
+          "tid": 10098,
+          "comm": "oominf-expert-1",
+          "user_ticks": 5,
+          "system_ticks": 0,
+          "minor_faults": 153,
+          "major_faults": 0
+        },
+        {
+          "tid": 10099,
+          "comm": "oominf-expert-1",
+          "user_ticks": 4,
+          "system_ticks": 0,
+          "minor_faults": 151,
+          "major_faults": 0
+        },
+        {
+          "tid": 10100,
+          "comm": "oominf-read",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 137,
+          "major_faults": 0
+        },
+        {
+          "tid": 10101,
+          "comm": "oominf-read",
+          "user_ticks": 10,
+          "system_ticks": 66,
+          "minor_faults": 302,
+          "major_faults": 0
+        },
+        {
+          "tid": 10102,
+          "comm": "oominf-read",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 136,
+          "major_faults": 0
+        },
+        {
+          "tid": 10103,
+          "comm": "oominf-read",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 137,
+          "major_faults": 0
+        },
+        {
+          "tid": 10104,
+          "comm": "oominf-read",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 147,
+          "major_faults": 0
+        },
+        {
+          "tid": 10105,
+          "comm": "oominf-read",
+          "user_ticks": 0,
+          "system_ticks": 0,
+          "minor_faults": 136,
+          "major_faults": 0
+        }
+      ]
+    },
+    "counters_delta": {
+      "guest_block_read_bytes": 47456108544,
+      "guest_read_requests": 51429,
+      "guest_disk_read_seconds_sum": 436.874,
+      "guest_disk_busy_seconds": 5.188,
+      "guest_disk_weighted_io_seconds": 436.874,
+      "cpu_seconds_by_thread_role": {
+        "expert": 0.16999999999999998,
+        "reader": 0.27,
+        "other": 2.1199999999999997
+      },
+      "limits": "Block reads include engine metadata and all model regions, not only experts. Read service-time sum can exceed wall time. CPU thread-role counters do not measure stalled wall time."
+    },
+    "engine_stats_before": {
+      "status": 200,
+      "body": {
+        "instance_id": "1793592147",
+        "requests": {
+          "active": 0,
+          "completed": 6,
+          "queued": 0,
+          "rejected": 0
+        },
+        "context": {
+          "tokens": 0,
+          "max": 8192
+        },
+        "throughput": {
+          "decode_tps": 24.25236815431966
+        },
+        "experts": {
+          "routed": 107462,
+          "vram_hits": 70819,
+          "host_hits": 3229,
+          "host_computed": 113,
+          "disk_reads": 33414
+        },
+        "tiers": {
+          "records": 25088,
+          "bytes": 73081552896,
+          "vram": {
+            "records": 8832,
+            "bytes": 24906825728
+          },
+          "host": {
+            "records": 4629,
+            "bytes": 14533165056
+          }
+        }
+      }
+    },
+    "engine_stats_after": {
+      "status": 200,
+      "body": {
+        "instance_id": "1793592147",
+        "requests": {
+          "active": 0,
+          "completed": 10,
+          "queued": 0,
+          "rejected": 0
+        },
+        "context": {
+          "tokens": 0,
+          "max": 8192
+        },
+        "throughput": {
+          "decode_tps": 28.795038327597737
+        },
+        "experts": {
+          "routed": 173756,
+          "vram_hits": 116580,
+          "host_hits": 6623,
+          "host_computed": 167,
+          "disk_reads": 50553
+        },
+        "tiers": {
+          "records": 25088,
+          "bytes": 73081552896,
+          "vram": {
+            "records": 8832,
+            "bytes": 24906825728
+          },
+          "host": {
+            "records": 4629,
+            "bytes": 14533165056
+          }
+        }
+      }
+    },
+    "memory_peak": {
+      "rss_bytes": 19263393792,
+      "locked_kib": 0,
+      "pinned_kib": 0
+    },
+    "nvml": {
+      "pcie_rx_integrated_kb": 65486837.94926328,
+      "pcie_tx_integrated_kb": 5203706.757099593,
+      "pcie_boundary": "NVML device-wide RX/TX KB/s (20-ms hardware windows), sampled every 50 ms, trapezoidal integral in reported KB; not an exact cumulative byte counter or memcpy-only metric",
+      "vram_used_peak_bytes": 33161412608,
+      "board_joules": 1237.943,
+      "energy_boundary": "NVML board total-energy counter; first through last sample",
+      "sample_count": 69,
+      "sample_seconds": 6.330926894000001,
+      "sample_first_monotonic": 70.364184981,
+      "sample_last_monotonic": 76.695111875,
+      "nvml_gpu_util_mean_percent": 24.681159420289855,
+      "gpu_busy_fraction": null,
+      "gpu_busy_note": "Use trace.py for kernel/memcpy interval union; NVML util is coarse",
+      "error": null
+    },
+    "host_qemu_cpu_seconds": 6.6699999999999875,
+    "host_qemu_window_seconds": 6.397881738,
+    "host_qemu_cpu_seconds_per_output_token": 0.1042187499999998,
+    "host_qemu_cpu_counter_before": {
+      "id": "1793592181561292287",
+      "pid": 1165344,
+      "clock_ticks_per_second": 100,
+      "counter_source": "physical host /proc/QEMU_PID/stat utime+stime; all QEMU threads, includes guest time",
+      "cpu_seconds": 213.36,
+      "host_sample_monotonic_ns": 121472270356674,
+      "host_qemu_storage_io": {
+        "rchar": 131052314096,
+        "wchar": 455874541,
+        "syscr": 8856472,
+        "syscw": 11987381,
+        "read_bytes": 130765974016,
+        "write_bytes": 357203968,
+        "cancelled_write_bytes": 135168
+      },
+      "guest_round_trip_seconds": 0.006821068000007813
+    },
+    "host_qemu_cpu_counter_after": {
+      "id": "1793592187958963086",
+      "pid": 1165344,
+      "clock_ticks_per_second": 100,
+      "counter_source": "physical host /proc/QEMU_PID/stat utime+stime; all QEMU threads, includes guest time",
+      "cpu_seconds": 220.03,
+      "host_sample_monotonic_ns": 121478668238412,
+      "host_qemu_storage_io": {
+        "rchar": 178509291356,
+        "wchar": 613933135,
+        "syscr": 8982994,
+        "syscw": 12084360,
+        "read_bytes": 178222082560,
+        "write_bytes": 514494464,
+        "cancelled_write_bytes": 135168
+      },
+      "guest_round_trip_seconds": 0.00601026900000079
+    },
+    "host_cpu_boundary": "physical QEMU process user+system CPU, includes guest server/client/kernel/monitor and KVM; excludes outer controller, other host processes and boot/warmup; includes bracketing rendezvous overhead"
+  }
+]

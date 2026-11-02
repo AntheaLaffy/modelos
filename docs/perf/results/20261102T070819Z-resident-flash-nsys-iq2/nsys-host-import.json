@@ -1,0 +1,16 @@
+{
+  "command": [
+    "/tmp/modelos-perf/nsys/opt/nvidia/nsight-systems/2026.3.2/target-linux-x64/nsys",
+    "import",
+    "-f",
+    "-i",
+    "/tmp/modelos-perf/traces/20261102T070819Z-resident-flash-nsys-iq2/nsys-temp/nsys-root/nsys-report-8256.qdstrm",
+    "-o",
+    "/tmp/modelos-perf/traces/20261102T070819Z-resident-flash-nsys-iq2/resident-nsys.nsys-rep"
+  ],
+  "returncode": 0,
+  "raw_sha256": "96cb745f4151d57c3330c92c55a668f2d7e332ad37d105a13075e41ef3a216af",
+  "stdout": "\nProcessing [0%                                                                 ]\nProcessing [1%                                                                 ]\nProcessing [2%                                                                 ]\nProcessing [=5%                                                                ]\nProcessing [==6%                                                               ]\nProcessing [==7%                                                               ]\nProcessing [===8%                                                              ]\nProcessing [====9%                                                             ]\nProcessing [===10%                                                             ]\nProcessing [====11%                                                            ]\nProcessing [=====12%                                                           ]\nProcessing [=====13%                                                           ]\nProcessing [======14%                                                          ]\nProcessing [=======15%                                                         ]\nProcessing [=======16%                                                         ]\nProcessing [========17%                                                        ]\nProcessing [=========18%                                                       ]\nProcessing [=========19%                                                       ]\nProcessing [==========20%                                                      ]\nProcessing [===========================================================93%     ]\nProcessing [=============================================================96%   ]\nProcessing [==============================================================98%  ]\nProcessing [===============================================================100%]\nProcessing [===============================================================100%]\nSaved report file to \"/tmp/modelos-perf/traces/20261102T070819Z-resident-flash-nsys-iq2/resident-nsys.nsys-rep\"\n",
+  "stderr": "",
+  "boundary": "CPU-only postprocessing of the retained capture after healthy guest teardown; original run/guest conversion failure remains unchanged"
+}

@@ -1,0 +1,16 @@
+{
+  "command": [
+    "/tmp/modelos-perf/nsys/opt/nvidia/nsight-systems/2026.3.2/target-linux-x64/nsys",
+    "import",
+    "-f",
+    "-i",
+    "/tmp/modelos-perf/traces/20261102T040313Z-sglang-prefill-nsys/nsys-temp/nsys-root/nsys-report-d83b.qdstrm",
+    "-o",
+    "/tmp/modelos-perf/traces/20261102T040313Z-sglang-prefill-nsys/sglang-nsys.nsys-rep"
+  ],
+  "returncode": 0,
+  "raw_sha256": "955d04eca0dca456fd671b049c6ed2a492a87b936e0d4d815eba4497c1e97366",
+  "stdout": "\nProcessing [0%                                                                 ]\nProcessing [1%                                                                 ]\nProcessing [2%                                                                 ]\nProcessing [=5%                                                                ]\nProcessing [==7%                                                               ]\nProcessing [====9%                                                             ]\nProcessing [====11%                                                            ]\nProcessing [=====13%                                                           ]\nProcessing [=======16%                                                         ]\nProcessing [=========19%                                                       ]\nProcessing [==========20%                                                      ]\nProcessing [=========================================================91%       ]\nProcessing [=============================================================96%   ]\nProcessing [==============================================================98%  ]\nProcessing [===============================================================100%]\nProcessing [===============================================================100%]\nSaved report file to \"/tmp/modelos-perf/traces/20261102T040313Z-sglang-prefill-nsys/sglang-nsys.nsys-rep\"\n",
+  "stderr": "",
+  "boundary": "CPU-only postprocessing of the retained capture after healthy guest teardown; original run/guest conversion failure remains unchanged"
+}

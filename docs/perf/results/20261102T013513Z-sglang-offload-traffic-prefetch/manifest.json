@@ -1,0 +1,142 @@
+{
+  "date_utc": "20261102T013513Z",
+  "machine": "g485 / modelos-vfio / RTX 5090 VFIO",
+  "suite": "offload",
+  "profile_tool": "kineto",
+  "traffic_only": true,
+  "boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
+  "backend": "sglang",
+  "command": [
+    "qemu-system-x86_64",
+    "-machine",
+    "q35,accel=kvm",
+    "-cpu",
+    "host,host-phys-bits=on",
+    "-global",
+    "q35-pcihost.pci-hole64-size=128G",
+    "-smp",
+    "4",
+    "-m",
+    "24576",
+    "-nodefaults",
+    "-display",
+    "none",
+    "-serial",
+    "stdio",
+    "-no-reboot",
+    "-monitor",
+    "none",
+    "-net",
+    "none",
+    "-kernel",
+    "/boot/vmlinuz-6.12.113+deb13-amd64",
+    "-initrd",
+    "/workspaces/build/perf/init.cpio.gz",
+    "-append",
+    "console=ttyS0 panic=-1 efi=noruntime",
+    "-virtfs",
+    "local,path=/workspaces/build/perf/root,mount_tag=perfroot,security_model=none,readonly=on",
+    "-virtfs",
+    "local,path=/workspaces,mount_tag=workspace,security_model=none",
+    "-virtfs",
+    "local,path=/tmp/modelos-perf,mount_tag=perflocal,security_model=none",
+    "-drive",
+    "if=pflash,format=raw,unit=0,file=/usr/share/OVMF/OVMF_CODE_4M.fd,readonly=on",
+    "-drive",
+    "if=pflash,format=raw,unit=1,file=/tmp/modelos-perf/traces/20261102T013513Z-sglang-offload-traffic-prefetch/vars.fd",
+    "-device",
+    "vfio-pci,host=0000:02:00.0",
+    "-device",
+    "vfio-pci,host=0000:02:00.1",
+    "-device",
+    "vfio-pci,host=0000:00:0d.0",
+    "-device",
+    "vfio-pci,host=0000:00:0d.2"
+  ],
+  "before": {
+    "0000:02:00.0": {
+      "vendor": "0x10de",
+      "device": "0x2b85",
+      "driver": "vfio-pci"
+    },
+    "0000:02:00.1": {
+      "vendor": "0x10de",
+      "device": "0x22e8",
+      "driver": "vfio-pci"
+    },
+    "0000:00:0d.0": {
+      "vendor": "0x8086",
+      "device": "0x7ec0",
+      "driver": "vfio-pci"
+    },
+    "0000:00:0d.2": {
+      "vendor": "0x8086",
+      "device": "0x7ec2",
+      "driver": "vfio-pci"
+    }
+  },
+  "raw": "/tmp/modelos-perf/traces/20261102T013513Z-sglang-offload-traffic-prefetch",
+  "revision": "ea1679fd4697c4f88afbc5989c4d9ce82b4afa80",
+  "script_sha256": {
+    "metrics.py": "40a6ac3c107117388e9f74688d96d3bc7dbe1ffe430b9789722cbcab3a069f6b",
+    "bench.py": "5f7314b34625167625306d361aa40f67e7dc3149f16981e4685a2516621df00f",
+    "prepare-offload.py": "a72d2cb180ad4e4db5c716176e2fa24ad747e790df0d77b3a51855cb1f7393e4",
+    "prepare-offload.sh": "05e2e96eb5ba8171f059b4f9713f2d0b7140522ccde1162c91157d8cf6b7bd04",
+    "prepare-native.py": "6a957f572f1ff5851aa77b19b636bed4874af5aba817206ede685352f604e9f4",
+    "prepare.sh": "2c7e5b5cd46522857a9b47bf8f5466450238ea39175b7618f745b80fceece5ae",
+    "nsys-analyze.py": "7a6f1d76606a67750dbab6b30f005fe7a2824679bbf201ee1d1125dca3970e99",
+    "l1.py": "16db37ad834da8e335136e0cede7477e8aa6dac73b461e0a3f40f1c68cda7a9f",
+    "prepare-native.sh": "490b8b494442107a7fd730df809ecb99d3bf69471fa1290e8f872eb68eb154a1",
+    "run.sh": "8746a0693b86818426381a22591ea7ce2f7f030e019a34a9ef1283778edae8f7",
+    "guest.py": "f9264d586679962b8c8be06235314552d34347d4caf0f83e6e5095d1b5dd041c",
+    "prepare-l1.py": "0a327b5205984432024c19a712e8863fca03fbbfa49a725cbc0610ce75f40549",
+    "native-path.py": "e73756ae17bc56dc1c48171ef99d616e1b5fed70dd6174e007baf4581e93ce8b",
+    "pathbench.py": "cf012a5096f2c1dcb7ea81cdf37607e44b344419ac3e554f0f5d12cd028fd328",
+    "path-report.py": "fdb6a0911fb28c1e594ebc6cca51da5aa2caabaea1976e74fcd6ae1ea05b7857",
+    "trace.py": "9a3b69fecadf23c7979b3a537d6cf6a35f34c576209a92164a61b8441ddc33a4",
+    "profile-step.py": "ac30a544e156e0079cf5a0e0c5e02aec2e1132c88fa5ebf129b8d9ef23d740a1",
+    "megakernel.py": "3ffd45b5fe1afd0230978f34bf51f80aa8d904e25b8bbad583699ad90895cf27",
+    "path-analyze.py": "9b9d320218ce12a1dd8c90712ab34345553ee621512313f6df507e53c16d9ddf",
+    "report.py": "74e392c091edd3dc801d635b2b13ba4518e9c313459cd7b9dedaddcc79f41bd3",
+    "ncu.py": "487588ed8e403276f880c0270ce7793cbb537a1715dc97ebbc792ec35a5f0c87",
+    "init.sh": "24c92256d28afcff0f0db2cb31364be6e83dd43087afbb295aef89c5fd10f942"
+  },
+  "image_sha256": "4336c75fc1a6a58e7bda66cbe9f4042f88064e7abc93faaea9e2aceb19459561  /boot/vmlinuz-6.12.113+deb13-amd64\n0902b025385a05f9351ab1512d7f599f16e806a6350791e9c1fd8d483a37a7bb  /workspaces/build/perf/init-root/nvidia.ko\n87d6f467068dae7e86c744128a65e2f4156489aa2100c3e228dd9dfd90f20f92  /workspaces/build/perf/init-root/nvidia-uvm.ko\na6fb0c345a499c8b335fbfda0307521c32854b39f3bdc9ce71eba85f7d712382  /workspaces/build/perf/init.cpio.gz\n",
+  "job_script": "set -euo pipefail\nexport PATH=/workspaces/venvs/perf-sglang/bin:/usr/bin:/bin\nexport LD_LIBRARY_PATH=/workspaces/venvs/perf-sglang/lib/python3.12/site-packages/nvidia/cu13/lib:/workspaces/venvs/perf-sglang/lib/python3.12/site-packages/torch/lib:/usr/lib\nexport HOME=/workspaces/build/perf/home-sglang TMPDIR=/tmp OMP_NUM_THREADS=4 TOKENIZERS_PARALLELISM=false\nexport HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 VLLM_NO_USAGE_STATS=1\nexport PYTHONDONTWRITEBYTECODE=1\nexport MAX_JOBS=4\nexport PERF_TOKEN_BUDGET=8192\nexport PERF_ATTENTION=auto\nexport PERF_PROFILE_ONLY=0\nexport PERF_HOST_CPU=1\nexport PERF_SUITE=offload PERF_OFFLOAD_GB=4\nexport PERF_TOOL=kineto\nexport PERF_TRAFFIC_ONLY=1\nexport PERF_PREFETCH=1\nexport PERF_MODEL=/tmp/modelos-perf/models/qwen3-8b\nif [ sglang = trtllm ]; then\n export LD_LIBRARY_PATH=/workspaces/build/perf/mpi/usr/lib/x86_64-linux-gnu:/workspaces/venvs/perf-sglang/lib/python3.12/site-packages/tensorrt_libs:/workspaces/venvs/perf-sglang/lib/python3.12/site-packages/tensorrt_llm/libs:/workspaces/venvs/perf-sglang/lib/python3.12/site-packages/nvidia/nccl/lib:/workspaces/venvs/perf-sglang/lib/python3.12/site-packages/nvidia/nvshmem/lib:$LD_LIBRARY_PATH\n export MPI4PY_LIBMPI=/usr/lib/x86_64-linux-gnu/libmpi.so.40\n export OMPI_ALLOW_RUN_AS_ROOT=1 OMPI_ALLOW_RUN_AS_ROOT_CONFIRM=1\n export PRTE_ALLOW_RUN_AS_ROOT=1 PRTE_ALLOW_RUN_AS_ROOT_CONFIRM=1\n export OMPI_MCA_btl_tcp_if_include=lo\n export PRTE_MCA_oob_tcp_if_include=lo\nfi\nif [ -d /workspaces/build/perf/cuda/nvidia/cu13 ]; then\n export CUDA_HOME=/workspaces/build/perf/cuda/nvidia/cu13\n export PATH=$CUDA_HOME/bin:$PATH\nfi\ncd /workspaces/repository\n/workspaces/venvs/perf-sglang/bin/python /workspaces/repository/docs/perf/results/20261102T013513Z-sglang-offload-traffic-prefetch/source/bench.py --backend sglang --out /workspaces/repository/docs/perf/results/20261102T013513Z-sglang-offload-traffic-prefetch --raw /tmp/modelos-perf/traces/20261102T013513Z-sglang-offload-traffic-prefetch\n",
+  "model_files_sha256": {
+    "model-00002-of-00005.safetensors": "5991236cea6fe21f3d43cab0f0e84448734fbbe0789816202989f2ddc9d18282",
+    "model-00005-of-00005.safetensors": "20c2d6366ab85c90786ccdd829cd2b9e7d30ef3b2ebbb998280e7e4014b542ff",
+    "model-00003-of-00005.safetensors": "c5185c4794be2d8a9784d5753c9922db38df478ce11f9ed0b415b7304d896836",
+    "model-00001-of-00005.safetensors": "31d6a825ae35f11fb85b195b4c42c146c051e446433125a215336abdf95cbf5f",
+    "model-00004-of-00005.safetensors": "b5ee7de71fbf17db3d5704e0c8f2bc7d005ca9e1d7ca2aeb19827b0cfcaa917a"
+  },
+  "qemu_exit": 0,
+  "wall_seconds": 59.1251162099943,
+  "host_qemu_cpu_seconds_boot_to_exit": 67.59427000000001,
+  "host_cpu_boundary": "QEMU total, including boot, model load, warmup and measurement; guest server CPU/token is reported separately",
+  "after": {
+    "0000:02:00.0": {
+      "vendor": "0x10de",
+      "device": "0x2b85",
+      "driver": "vfio-pci"
+    },
+    "0000:02:00.1": {
+      "vendor": "0x10de",
+      "device": "0x22e8",
+      "driver": "vfio-pci"
+    },
+    "0000:00:0d.0": {
+      "vendor": "0x8086",
+      "device": "0x7ec0",
+      "driver": "vfio-pci"
+    },
+    "0000:00:0d.2": {
+      "vendor": "0x8086",
+      "device": "0x7ec2",
+      "driver": "vfio-pci"
+    }
+  },
+  "gpu_stop": false,
+  "console_sha256": "771113f3e4a4d48ac31693538bd6e3288aae022b01668a5f37997940ee68651b",
+  "pass": false
+}

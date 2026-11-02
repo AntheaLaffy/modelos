@@ -1,0 +1,85 @@
+{
+  "machine": "g485 / modelos-vfio / RTX 5090",
+  "date_utc": "20261102T015416Z",
+  "image_sha256": "e8b440575e2e5a64568f5fc19493a7b940df19e365a64fc4fc3079876e411113",
+  "analysis_sha256": "bbb5901026e91758b2d366633d2dac4c8cf0569f6de57a3d6153fe8a906e3a91",
+  "tools": "Existing L1_TCP_ACCOUNT: GPU globaltimer and kernel ktime; client host monotonic endpoints. No instrumentation or image change.",
+  "cohorts": [
+    {
+      "serving_measurement_status": "one real cohort; tail uncertainty stated",
+      "client_connection_p50_seconds": null,
+      "client_connection_p99_seconds": null,
+      "client_connection_observations": 0,
+      "shape": [
+        512,
+        8
+      ],
+      "batch": 1,
+      "completed": 1,
+      "errors": 0,
+      "cohort_wall_ns": 463813812.99579513,
+      "serialized_gpu_body_sum_ns": 460356256,
+      "gpu_fraction_of_cohort": 0.9925453772636424,
+      "gpu_reduction_needed_for_1_3x_at_fixed_other_cohort_time": 0.2325024488103916,
+      "all_non_gpu_cohort_time_deletion_ceiling": 1.0075106115116965,
+      "request_mean_phase_ns": {
+        "gpu_body": 460356256,
+        "cpu_submission": 19790,
+        "submission_mutex_wait": 945,
+        "completion_and_loop_remainder": 799628,
+        "scheduler_ready_wait": 13181,
+        "token_send_calls": 43048,
+        "descriptor_allocation": 423,
+        "unattributed_boundary": 338241.00168299675
+      },
+      "request_mean_wall_ns": 461571512.001683,
+      "requests": [
+        {
+          "id": 1000,
+          "client_wall_ns": 461571512.001683,
+          "phase_ns": {
+            "gpu_body": 460356256,
+            "cpu_submission": 19790,
+            "submission_mutex_wait": 945,
+            "completion_and_loop_remainder": 799628,
+            "scheduler_ready_wait": 13181,
+            "token_send_calls": 43048,
+            "descriptor_allocation": 423,
+            "unattributed_boundary": 338241.00168299675
+          },
+          "counter": {
+            "id": 1000,
+            "input": 512,
+            "output": 8,
+            "steps": 39,
+            "gpu_ns": 460356256,
+            "submit_ns": 19790,
+            "submit_queue_wait_ns": 945,
+            "scheduler_wait_ns": 13181,
+            "send_ns": 43048,
+            "alloc_ns": 423,
+            "compute_ns": 461176619,
+            "prefill_ns": 398359016,
+            "decode_ns": 62817603,
+            "canaries": 32
+          },
+          "counter_partition_nonnegative": true,
+          "gpu_body_per_graph_step_ns": 11804006.564102564,
+          "client_connection_seconds": null,
+          "client_request_send_seconds": null
+        }
+      ]
+    }
+  ],
+  "boot_weight_copy_outside_request_boundary": [
+    {
+      "mode": "gpu-dma",
+      "bytes": "1193283584",
+      "staging_bytes": "4194304",
+      "submissions": "285",
+      "gpu_ns": "25119520",
+      "submit_ns": "147307"
+    }
+  ],
+  "limits": "Per-domain states are algebraically separated with completion/loop and boundary residuals explicit. Different clock rates can yield small negative residuals; flag them. GPU bodies are serialized by service_lock, so their durations can be summed. GPU body includes VRAM traffic. Completion remainder is not pure OS overhead. Boundary residual includes unmeasured parsing, TCP, admission, arena metadata, final frame and account-lock waiting; it is not pure networking. KV/mapped-control traffic bytes and fault-service duration remain unknown. One cohort per cell does not establish tail distributions."
+}

@@ -1,0 +1,7 @@
+{
+  "status": "raw capture retained; numeric qualification pending host import/analysis",
+  "captures": [
+    "/tmp/modelos-perf/traces/20261102T040313Z-sglang-prefill-nsys/nsys-temp/nsys-root/nsys-report-d83b.qdstrm"
+  ],
+  "converter_error": "Exportation error: File not found: '/tmp/modelos-perf/traces/20261102T040313Z-sglang-prefill-nsys/sglang-nsys.nsys-rep'.\n"
+}

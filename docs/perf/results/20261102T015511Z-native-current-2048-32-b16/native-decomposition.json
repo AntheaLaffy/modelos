@@ -1,0 +1,41 @@
+{
+  "machine": "g485 / modelos-vfio / RTX 5090",
+  "date_utc": "20261102T015511Z",
+  "image_sha256": "e8b440575e2e5a64568f5fc19493a7b940df19e365a64fc4fc3079876e411113",
+  "analysis_sha256": "bbb5901026e91758b2d366633d2dac4c8cf0569f6de57a3d6153fe8a906e3a91",
+  "tools": "Existing L1_TCP_ACCOUNT: GPU globaltimer and kernel ktime; client host monotonic endpoints. No instrumentation or image change.",
+  "cohorts": [
+    {
+      "serving_measurement_status": "all rejected; no serving throughput measurement",
+      "client_connection_p50_seconds": null,
+      "client_connection_p99_seconds": null,
+      "client_connection_observations": 0,
+      "shape": [
+        2048,
+        32
+      ],
+      "batch": 16,
+      "completed": 0,
+      "errors": 16,
+      "cohort_wall_ns": 1021178123.9922857,
+      "serialized_gpu_body_sum_ns": 0,
+      "gpu_fraction_of_cohort": 0.0,
+      "gpu_reduction_needed_for_1_3x_at_fixed_other_cohort_time": null,
+      "all_non_gpu_cohort_time_deletion_ceiling": null,
+      "request_mean_phase_ns": {},
+      "request_mean_wall_ns": null,
+      "requests": []
+    }
+  ],
+  "boot_weight_copy_outside_request_boundary": [
+    {
+      "mode": "gpu-dma",
+      "bytes": "1193283584",
+      "staging_bytes": "4194304",
+      "submissions": "285",
+      "gpu_ns": "25117376",
+      "submit_ns": "143294"
+    }
+  ],
+  "limits": "Per-domain states are algebraically separated with completion/loop and boundary residuals explicit. Different clock rates can yield small negative residuals; flag them. GPU bodies are serialized by service_lock, so their durations can be summed. GPU body includes VRAM traffic. Completion remainder is not pure OS overhead. Boundary residual includes unmeasured parsing, TCP, admission, arena metadata, final frame and account-lock waiting; it is not pure networking. KV/mapped-control traffic bytes and fault-service duration remain unknown. One cohort per cell does not establish tail distributions."
+}

@@ -1,0 +1,382 @@
+[
+  {
+    "engine": "vllm",
+    "path": "/workspaces/venvs/perf-vllm/lib/python3.12/site-packages/vllm/config/offload.py",
+    "sha256": "1dbcc23fedee34e09fe275b5889c43d77bbbafed7b36d097a620fb3e905c7aab",
+    "excerpts": [
+      {
+        "line": 23,
+        "text": "\n    cpu_offload_gb: float = Field(default=0, ge=0)\n    \"\"\"The space in GiB to offload to CPU, per GPU. Default is 0, which means"
+      },
+      {
+        "line": 38,
+        "text": "    are offloaded non-selectively until the memory limit defined by\n    `cpu_offload_gb` is reached.\n    Examples:"
+      },
+      {
+        "line": 58,
+        "text": "    Example: group_size=8, num_in_group=2 offloads layers 6,7,14,15,22,23,...\n    Unlike cpu_offload_gb, this uses explicit async prefetching to hide transfer\n    latency."
+      },
+      {
+        "line": 86,
+        "text": "    - \"auto\": Selects based on which sub-config has non-default values\n      (prefetch if offload_group_size > 0, uva if cpu_offload_gb > 0).\n    - \"uva\": UVA (Unified Virtual Addressing) zero-copy offloading."
+      },
+      {
+        "line": 116,
+        "text": "        # Warn if both backends have non-default values\n        uva_active = self.uva.cpu_offload_gb > 0\n        prefetch_active = self.prefetch.offload_group_size > 0"
+      }
+    ]
+  },
+  {
+    "engine": "vllm",
+    "path": "/workspaces/venvs/perf-vllm/lib/python3.12/site-packages/vllm/v1/simple_kv_offload/worker.py",
+    "sha256": "9c4d1805464159360f3a37b759e846716e90b106aceee8104360814125827da3",
+    "excerpts": [
+      {
+        "line": 220,
+        "text": "\n        pin_memory = PIN_MEMORY\n        if not pin_memory:"
+      },
+      {
+        "line": 221,
+        "text": "        pin_memory = PIN_MEMORY\n        if not pin_memory:\n            logger.warning("
+      },
+      {
+        "line": 233,
+        "text": "            tensor = torch.zeros(cpu_shape, dtype=gpu_tensor.dtype, device=\"cpu\")\n            if pin_memory:\n                pin_tensor(tensor)"
+      }
+    ]
+  },
+  {
+    "engine": "vllm",
+    "path": "/workspaces/venvs/perf-vllm/lib/python3.12/site-packages/vllm/v1/simple_kv_offload/cuda_mem_ops.py",
+    "sha256": "0d11651f647f1c34a141f7b352d42ee1097e05bf737ad8cba770015b7c4b0080",
+    "excerpts": [
+      {
+        "line": 28,
+        "text": "    This bypasses PyTorch's CUDACachingHostAllocator which rounds\n    every ``pin_memory=True`` allocation up to the next power of 2\n    (e.g. 100 GB becomes 128 GB)."
+      }
+    ]
+  },
+  {
+    "engine": "vllm",
+    "path": "/workspaces/venvs/perf-vllm/lib/python3.12/site-packages/vllm/v1/kv_offload/cpu/shared_offload_region.py",
+    "sha256": "7ac04febeb8ff920fb350f7f6cfef366bd12c216a226980a4150c60cc6016cf9",
+    "excerpts": [
+      {
+        "line": 145,
+        "text": "                    self.mmap_path,\n                    self.total_size_bytes / 1e9,\n                )"
+      }
+    ]
+  },
+  {
+    "engine": "vllm",
+    "path": "/workspaces/venvs/perf-vllm/lib/python3.12/site-packages/vllm/v1/kv_offload/cpu/gpu_worker.py",
+    "sha256": "d074628708ad0378e9b73502c1f3945a647c531d54102a1db9f90ba1c7f98dff",
+    "excerpts": [
+      {
+        "line": 225,
+        "text": "            rank,\n            offset / 1e9,\n            total_size / 1e9,"
+      },
+      {
+        "line": 226,
+        "text": "            offset / 1e9,\n            total_size / 1e9,\n        )"
+      },
+      {
+        "line": 237,
+        "text": "        rank,\n        total_size / 1e9,\n        len(addresses),"
+      },
+      {
+        "line": 249,
+        "text": "    return (\n        torch.empty(num_copy_ops, dtype=ptr_dtype, pin_memory=pin),\n        torch.empty(num_copy_ops, dtype=ptr_dtype, pin_memory=pin),"
+      },
+      {
+        "line": 250,
+        "text": "        torch.empty(num_copy_ops, dtype=ptr_dtype, pin_memory=pin),\n        torch.empty(num_copy_ops, dtype=ptr_dtype, pin_memory=pin),\n        torch.empty(num_copy_ops, dtype=ptr_dtype, pin_memory=pin),"
+      },
+      {
+        "line": 251,
+        "text": "        torch.empty(num_copy_ops, dtype=ptr_dtype, pin_memory=pin),\n        torch.empty(num_copy_ops, dtype=ptr_dtype, pin_memory=pin),\n    )"
+      },
+      {
+        "line": 785,
+        "text": "        self._mmap_region = mmap_region\n        pin_memory = PIN_MEMORY\n        logger.info(\"Allocating %d CPU tensors...\", len(kv_caches.tensors))"
+      },
+      {
+        "line": 787,
+        "text": "        logger.info(\"Allocating %d CPU tensors...\", len(kv_caches.tensors))\n        if mmap_region is not None and pin_memory:\n            pin_mmap_region(mmap_region)"
+      },
+      {
+        "line": 789,
+        "text": "            pin_mmap_region(mmap_region)\n        host_memory_is_pinned = pin_memory and (\n            mmap_region is None or mmap_region.is_pinned"
+      },
+      {
+        "line": 821,
+        "text": "                    device=\"cpu\",\n                    pin_memory=pin_memory,\n                )"
+      },
+      {
+        "line": 827,
+        "text": "                    cpu_page_size_bytes,\n                    num_cpu_chunks * cpu_page_size_bytes / 1e9,\n                    time.monotonic() - t0,"
+      }
+    ]
+  },
+  {
+    "engine": "vllm",
+    "path": "/workspaces/venvs/perf-vllm/lib/python3.12/site-packages/vllm/model_executor/offloader/prefetch.py",
+    "sha256": "d835fa9292f52f283835f724951bae645a84d554c48f30ed639e3297e7eeb776",
+    "excerpts": [
+      {
+        "line": 23,
+        "text": "from vllm.logger import init_logger\nfrom vllm.model_executor.offloader.base import BaseOffloader, should_pin_memory\nfrom vllm.utils.torch_utils import get_dtype_size"
+      },
+      {
+        "line": 111,
+        "text": "            slot_capacity,\n            self.total_bytes / 1e9,\n        )"
+      },
+      {
+        "line": 177,
+        "text": "        self.buffer_pool: StaticBufferPool | None = None\n        self.total_offloaded_bytes = 0\n"
+      },
+      {
+        "line": 379,
+        "text": "            offloader.post_init()\n            self.total_offloaded_bytes += offloader.offloaded_bytes\n"
+      },
+      {
+        "line": 383,
+        "text": "            f\"[PrefetchOffloader] Initialized {len(self.module_offloaders)} modules. \"\n            f\"Total GPU memory saved: {self.total_offloaded_bytes / 1e9:.4f} GB, \"\n            f\"Static buffer pool: {self.buffer_pool.total_bytes / 1e9:.4f} GB \""
+      },
+      {
+        "line": 384,
+        "text": "            f\"Total GPU memory saved: {self.total_offloaded_bytes / 1e9:.4f} GB, \"\n            f\"Static buffer pool: {self.buffer_pool.total_bytes / 1e9:.4f} GB \"\n            f\"(group_size={self.group_size}, num_in_group={self.num_in_group}, \""
+      },
+      {
+        "line": 413,
+        "text": "        self.layer_idx = layer_idx\n        self.offloaded_bytes = 0\n"
+      },
+      {
+        "line": 453,
+        "text": "            param_offloader.post_init()\n            self.offloaded_bytes += param_offloader.offloaded_bytes\n"
+      },
+      {
+        "line": 557,
+        "text": "                assert gpu_buffer is not None, \"GPU buffer not assigned\"\n                assert not should_pin_memory() or cpu_storage.is_pinned(), (\n                    f\"CPU storage for {name} is not pinned! \""
+      },
+      {
+        "line": 591,
+        "text": "        self._param_name = param_name\n        self.offloaded_bytes = 0\n        self._cpu_storage = None"
+      },
+      {
+        "line": 658,
+        "text": "        param = self._param\n        pin_memory = should_pin_memory()\n"
+      },
+      {
+        "line": 667,
+        "text": "            device=\"cpu\",\n            pin_memory=pin_memory,\n        )"
+      },
+      {
+        "line": 671,
+        "text": "\n        self.offloaded_bytes = (\n            self._cpu_storage.numel() * self._cpu_storage.element_size()"
+      },
+      {
+        "line": 695,
+        "text": "        if param.data.device.type == \"cpu\":\n            if should_pin_memory() and not param.data.is_pinned():\n                pinned = torch.empty_strided("
+      },
+      {
+        "line": 702,
+        "text": "                    device=\"cpu\",\n                    pin_memory=True,\n                )"
+      }
+    ]
+  },
+  {
+    "engine": "vllm",
+    "path": "/workspaces/venvs/perf-vllm/lib/python3.12/site-packages/vllm/model_executor/offloader/uva.py",
+    "sha256": "1064eaff828cda23308654d2186c08f2c336e7fa25e2e7b9f518b051ea89ce0c",
+    "excerpts": [
+      {
+        "line": 14,
+        "text": "from vllm.logger import init_logger\nfrom vllm.model_executor.offloader.base import BaseOffloader, should_pin_memory\nfrom vllm.utils.gpu_sync_debug import gpu_sync_allowed"
+      },
+      {
+        "line": 51,
+        "text": "\n        self.pin_memory = should_pin_memory()\n        self.uva_offloading = ("
+      },
+      {
+        "line": 88,
+        "text": "        # offload parameters to CPU\n        # use pin_memory if possible, which helps cudagraph capture speed\n        offloaded_parameters = False"
+      },
+      {
+        "line": 115,
+        "text": "            cpu_data = p.data.to(device=\"cpu\")\n            if self.pin_memory:\n                cpu_data = cpu_data.pin_memory()"
+      },
+      {
+        "line": 116,
+        "text": "            if self.pin_memory:\n                cpu_data = cpu_data.pin_memory()\n"
+      },
+      {
+        "line": 132,
+        "text": "                module.forward = original_forward\n                with nullcontext() if self.pin_memory else gpu_sync_allowed():\n                    device_state = {"
+      }
+    ]
+  },
+  {
+    "engine": "vllm",
+    "path": "/workspaces/venvs/perf-vllm/lib/python3.12/site-packages/vllm/model_executor/offloader/__init__.py",
+    "sha256": "63775e5fd5fec29dee22f3b47f9fa861bde06a67dc8687ebe813046925fcbd15",
+    "excerpts": [
+      {
+        "line": 11,
+        "text": "    set_offloader,\n    should_pin_memory,\n)"
+      },
+      {
+        "line": 24,
+        "text": "    \"set_offloader\",\n    \"should_pin_memory\",\n]"
+      }
+    ]
+  },
+  {
+    "engine": "vllm",
+    "path": "/workspaces/venvs/perf-vllm/lib/python3.12/site-packages/vllm/model_executor/offloader/base.py",
+    "sha256": "982e295299e2a282703ef6bec91897883f187f1ca31c21b6b46bda9566e09303",
+    "excerpts": [
+      {
+        "line": 15,
+        "text": "from vllm.logger import init_logger\nfrom vllm.utils.platform_utils import is_pin_memory_available\n"
+      },
+      {
+        "line": 23,
+        "text": "\ndef should_pin_memory() -> bool:\n    \"\"\"Check if pinned memory should be used for weight offloading."
+      },
+      {
+        "line": 31,
+        "text": "    return (\n        is_pin_memory_available() and not envs.VLLM_WEIGHT_OFFLOADING_DISABLE_PIN_MEMORY\n    )"
+      },
+      {
+        "line": 147,
+        "text": "    selects prefetch if ``offload_group_size > 0``, UVA if\n    ``cpu_offload_gb > 0``, otherwise noop.\n    \"\"\""
+      },
+      {
+        "line": 159,
+        "text": "            backend = \"prefetch\"\n        elif uva.cpu_offload_gb > 0:\n            backend = \"uva\""
+      },
+      {
+        "line": 174,
+        "text": "        return UVAOffloader(\n            cpu_offload_max_bytes=int(uva.cpu_offload_gb * 1024**3),\n            cpu_offload_params=uva.cpu_offload_params,"
+      }
+    ]
+  },
+  {
+    "engine": "sglang",
+    "path": "/workspaces/venvs/perf-sglang/lib/python3.12/site-packages/sglang/srt/utils/offloader.py",
+    "sha256": "f73b8bed5028b9e2ed16b86355a92602aa8650f3737f1eba432708836a30cf39",
+    "excerpts": [
+      {
+        "line": 20,
+        "text": ")\nfrom sglang.srt.utils import MultiprocessingSerializer, is_pin_memory_available\nfrom sglang.srt.utils.host_shared_memory import ("
+      },
+      {
+        "line": 69,
+        "text": "def create_offloader():\n    if get_exec().offload.cpu_offload_gb > 0:\n        return OffloaderV1("
+      },
+      {
+        "line": 71,
+        "text": "        return OffloaderV1(\n            cpu_offload_max_bytes=int(get_exec().offload.cpu_offload_gb * 1024**3)\n        )"
+      },
+      {
+        "line": 74,
+        "text": "    if get_exec().offload.offload_group_size > 0:\n        assert get_exec().offload.cpu_offload_gb == 0, (\n            \"V2 offload does not support cpu_offload_gb yet\""
+      },
+      {
+        "line": 75,
+        "text": "        assert get_exec().offload.cpu_offload_gb == 0, (\n            \"V2 offload does not support cpu_offload_gb yet\"\n        )"
+      },
+      {
+        "line": 156,
+        "text": "\n        pin_memory = is_pin_memory_available()\n        # offload parameters to CPU"
+      },
+      {
+        "line": 158,
+        "text": "        # offload parameters to CPU\n        # use pin_memory if possible, which helps cudagraph capture speed\n        offloaded_parameters = False"
+      },
+      {
+        "line": 169,
+        "text": "\n            # `torch.empty_like` does not support `pin_memory` argument\n            cpu_data = torch.empty_strided("
+      },
+      {
+        "line": 176,
+        "text": "                device=\"cpu\",\n                pin_memory=pin_memory,\n            )"
+      },
+      {
+        "line": 424,
+        "text": "        super().__init__(module, param_name)\n        _move_param_to_cpu(self._param, pin_memory=True)\n"
+      },
+      {
+        "line": 473,
+        "text": "        )\n        param.data = _create_cpu_data(new_tensor, pin_memory=True)\n"
+      },
+      {
+        "line": 476,
+        "text": "\ndef _move_param_to_cpu(param, pin_memory: bool):\n    param.data = _create_cpu_data(param.data, pin_memory=pin_memory)"
+      },
+      {
+        "line": 477,
+        "text": "def _move_param_to_cpu(param, pin_memory: bool):\n    param.data = _create_cpu_data(param.data, pin_memory=pin_memory)\n"
+      },
+      {
+        "line": 480,
+        "text": "\ndef _create_cpu_data(data, pin_memory: bool):\n    cpu_data = _empty_strided_like("
+      },
+      {
+        "line": 484,
+        "text": "        device=\"cpu\",\n        pin_memory=pin_memory,\n    )"
+      },
+      {
+        "line": 520,
+        "text": "\ndef _empty_strided_like(x: torch.Tensor, device, pin_memory=False):\n    return torch.empty_strided("
+      },
+      {
+        "line": 527,
+        "text": "        device=device,\n        pin_memory=pin_memory,\n    )"
+      },
+      {
+        "line": 547,
+        "text": "        if self._rank == 0:\n            _move_param_to_cpu(self._param, pin_memory=True)\n        else:"
+      }
+    ]
+  },
+  {
+    "engine": "sglang",
+    "path": "/workspaces/venvs/perf-sglang/lib/python3.12/site-packages/sglang/multimodal_gen/runtime/managers/memory_managers/layerwise_offload.py",
+    "sha256": "adf06cc1b4fa986103a923c5bdbf5608e887f250fd0f441bee94c34b94afb856",
+    "excerpts": [
+      {
+        "line": 486,
+        "text": "    if stride is None:\n        return torch.empty(*size, dtype=dtype, pin_memory=True)\n    return torch.empty_strided(size=shape, stride=stride, dtype=dtype, pin_memory=True)"
+      },
+      {
+        "line": 487,
+        "text": "        return torch.empty(*size, dtype=dtype, pin_memory=True)\n    return torch.empty_strided(size=shape, stride=stride, dtype=dtype, pin_memory=True)\n"
+      },
+      {
+        "line": 2842,
+        "text": "        try:\n            return host.pin_memory()\n        except RuntimeError as exc:"
+      }
+    ]
+  },
+  {
+    "engine": "sglang",
+    "path": "/workspaces/venvs/perf-sglang/lib/python3.12/site-packages/sglang/multimodal_gen/test/unit/test_layerwise_offload.py",
+    "sha256": "c21ddadd40eb8270f239af3307e3f8d2754a9c231b7e635c246b7a4d4b63cb4f",
+    "excerpts": [
+      {
+        "line": 666,
+        "text": "        nonlocal allocations\n        if kwargs.get(\"pin_memory\"):\n            allocations += 1"
+      },
+      {
+        "line": 2786,
+        "text": "    def record_pool_use(*args, **kwargs):\n        if kwargs.get(\"pin_memory\"):\n            pooled.append(kwargs)"
+      },
+      {
+        "line": 2807,
+        "text": "    def record_pool_use(*args, **kwargs):\n        if kwargs.get(\"pin_memory\"):\n            pooled.append(kwargs)"
+      }
+    ]
+  }
+]

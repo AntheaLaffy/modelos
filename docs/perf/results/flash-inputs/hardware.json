@@ -1,0 +1,16 @@
+{
+  "machine": "g485 / modelos-vfio",
+  "date_utc": "2026-11-02T04:40:38Z",
+  "boundary": "Read-only host inventory after Flash runs; individual request boundaries remain in their manifests.",
+  "gpu_sysfs": {
+    "vendor": "0x10de",
+    "device": "0x2b85",
+    "current_link_speed": "2.5 GT/s PCIe",
+    "current_link_width": "16",
+    "max_link_speed": "32.0 GT/s PCIe",
+    "max_link_width": "16"
+  },
+  "host_meminfo": "MemTotal:       63879676 kB\nMemFree:         3218596 kB\nMemAvailable:   31495384 kB\nBuffers:         1077032 kB\nCached:         26543228 kB\nSwapCached:       119432 kB\nActive:         30070520 kB\nInactive:       27444204 kB\nActive(anon):   29544208 kB\nInactive(anon):   534212 kB\nActive(file):     526312 kB\nInactive(file): 26909992 kB\nUnevictable:      183112 kB\nMlocked:           16920 kB\nSwapTotal:       8388604 kB\nSwapFree:        7546864 kB\nZswap:                 0 kB\nZswapped:              0 kB\nDirty:             32656 kB\nWriteback:             0 kB\nAnonPages:      30062660 kB\nMapped:           570600 kB\nShmem:            171588 kB\nKReclaimable:    1559752 kB\nSlab:            2052080 kB\nSReclaimable:    1559752 kB\nSUnreclaim:       492328 kB\nKernelStack:       29888 kB\nPageTables:        92836 kB\nSecPageTables:      5108 kB\nNFS_Unstable:          0 kB\nBounce:                0 kB\nWritebackTmp:          0 kB\nCommitLimit:    40328440 kB\nCommitted_AS:   39039352 kB\nVmallocTotal:   34359738367 kB\nVmallocUsed:       84080 kB\nVmallocChunk:          0 kB\nPercpu:            36480 kB\nHardwareCorrupted:     0 kB\nAnonHugePages:  25169920 kB\nShmemHugePages:    94208 kB\nShmemPmdMapped:        0 kB\nFileHugePages:   4614144 kB\nFilePmdMapped:     69632 kB\nCmaTotal:              0 kB\nCmaFree:               0 kB\nUnaccepted:            0 kB\nBalloon:               0 kB\nGPUActive:             0 kB\nGPUReclaim:            0 kB\nHugePages_Total:       0\nHugePages_Free:        0\nHugePages_Rsvd:        0\nHugePages_Surp:        0\nHugepagesize:       2048 kB\nHugetlb:               0 kB\nDirectMap4k:    39062632 kB\nDirectMap2M:    26347520 kB\nDirectMap1G:     2097152 kB\n",
+  "storage_inventory": "NAME      SIZE MODEL                                    TRAN   ROTA\nloop0    66.8M                                                    0\nloop1       4K                                                    0\nloop2    66.8M                                                    0\nloop3   283.8M                                                    0\nloop4   283.9M                                                    0\nloop5   614.5M                                                    0\nloop6    91.7M                                                    0\nloop7     402M                                                    0\nloop8    50.3M                                                    0\nloop9    44.7M                                                    0\nloop11  222.9M                                                    0\nloop12  222.9M                                                    0\nsda       128G VIRTUAL-DISK                             iscsi     1\nnvme0n1   1.8T CT2000T710SSD8                           nvme      0\n",
+  "model_disk_path": "/tmp/modelos-perf/disks/flashnext.raw (private image, removed after measurements)"
+}

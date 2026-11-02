@@ -4,8 +4,9 @@ Machine/date underlying measured arithmetic: **g485 RTX 5090 VFIO,
 2026-11-01 UTC, driver 615.78.08**, detailed versions in the linked runs.
 This ranking is a proposal, not an adoption decision or measured ModelOS gain.
 
-The strongest observed B1 serving control is now SGLang/Triton (757.31 token/s
-on 128/128). Its dedicated profile is 84.46% GPU activity and 15.54% gaps across
+The selected B1 serving control is SGLang/Triton (757.31 token/s on 128/128 in
+the original sweep; 758.94 in the host-CPU follow-up). Its dedicated profile is
+84.46% GPU activity and 15.54% gaps across
 prefill plus decode. GPU step annotations further isolate **31 decode steps**:
 94.73% GPU activity and 5.27% gaps. Thus decode gap deletion caps at **1.0556x**,
 and measured decode-copy execution deletion at **1.00195x**. These measured
@@ -17,6 +18,12 @@ For a fraction `f` of baseline critical-path time improved by factor `r`,
 requires `f >= 1 - 1/1.3 = 23.077%`. Fractions must come from the strongest
 matched Linux baseline, not from eager or the functional L1 implementation.
 Additive CPU profiler durations are not critical-path fractions.
+The later [native launch controls](graph-controls.md#native-functional-core-launch-evidence)
+independently recompute to 1.0603x finite/persistent and only 1.000028x
+persistent/software-graph-persistent on the functional one-warp FP32 core.
+Different GPU code schedules and unlocked clocks prevent attributing the 6%
+difference to launch removal. Neither result supports 1.3x on its own, and
+neither is the optimized Linux/ModelOS serving comparison.
 The profile-local bounds cover first through last GPU activity, including an
 initial request forward. They exclude outer HTTP work and delivery, and mix
 prefill/decode. They motivate kernel work but do not mathematically rule out
@@ -94,6 +101,60 @@ optimistic and must be checked by uninstrumented end-to-end execution.
 
 ## Decisive comparison
 
+The [quotes 46/47 whole-path account](path-decomposition.md) changes the
+priority by scene. Its results and ceilings are labelled g485 / RTX 5090,
+2026-11-01–02 UTC; versions, shapes and batch are linked in the generated
+matrix. A kernel duration containing UVA reads is not a compute-time budget.
+
+1. **Offload placement, batching and prefetch:** first investigate the large
+   copy/stall budget. At 8B 128/32, explicit-copy SGLang spends 2.590 s copying
+   versus 0.313 s in kernels in its B1 profiled 2.917-s cohort. Kernel deletion
+   alone caps at 1.1202x. Build a byte-accounted placement/prefetch control,
+   verify actual resident/offloaded tensors and compare native Linux prefetch
+   before proposing OS-owned policy. Expected opportunity is high here,
+   implementation effort moderate; the OS-specific residual remains unknown.
+   The actual vLLM grouped-prefetch Linux control improves B16 128/32
+   throughput from 61.650 to 156.522 token/s (2.539x), with a larger declared
+   host-weight set. This makes engine-policy tuning an essential comparator
+   before attributing a similarly sized offload improvement to the OS.
+2. **Shape-class GPU work:** retain the decode GEMV priority above and measure
+   prefill separately. At 0.6B 2048/32 B16, SGLang's first Nsight cohort needs
+   24.16% less kernel time for 1.3x; deleting named elementwise kernels caps at
+   1.0576x. Efficient matrix work and larger fusions must supply the difference.
+   This is substantial kernel engineering and reproducible on Linux.
+   The later exact current ModelOS graph image also confirms the direction:
+   native 128/128 B1 is 97.043% GPU-body time over the cohort, and 1024/16
+   B1 is 99.726%. Removing all other cohort time caps at 1.0305x/1.0027x.
+   Its serving path already uses one model GPU node per tile/decode step;
+   improving that fused body's math, memory work and batching matters more
+   than merging additional host launches.
+3. **Short-request scheduling, submission and protocol:** 64/1 B1 has only
+   19.60% kernel coverage in that same instrumented SGLang control. Even all
+   kernel deletion caps at 1.244x. Measure actual engine queue histograms,
+   submission gaps and client/server CPU before selecting persistent execution
+   or request-path changes. A single enclosing scheduler/network scope is not
+   exclusive attribution. Effort is moderate; end-to-end gain is unqualified.
+   Current native 64/1 B16 repeats record connection-call P50 near 1.03–1.06 s
+   before payload submission, with variable admission outcomes. This is a
+   measured request-path problem, but forwarding/backlog/packet evidence is
+   needed before assigning it to an OS layer or claiming a novel advantage.
+4. **KV placement/prefix sharing and copy elimination:** shared-prefix admission
+   and long-context memory pressure need their own matched workloads. Explicit
+   copies in resident decode were too small to supply 1.3x alone. Offloaded
+   weight traffic is a different, large opportunity; required bytes cannot be
+   erased by renaming the path zero-copy. Current short/random-prefix evidence
+   does not quantify an OS-only KV advantage.
+5. **Inference plus background LoRA:** use only a measured slack budget and
+   preserve inference tails. The decode gap-only ceiling remains 5.27% of
+   standalone training progress before interference. Whole-request host gaps
+   in a short-output cell are not automatically contiguous GPU training slots.
+   This has the highest validation effort and no demonstrated 1.3x serving
+   gain; compare Linux concurrent scheduling under the identical SLO.
+
+Allocation/fault removal is not a ranked standalone 1.3x mechanism: native
+descriptor allocation is sub-microsecond against seconds of functional GPU
+work, while Linux fault counts alone provide no removable-time estimate.
+
 First establish numerically qualified efficient SM120 kernels. The
 [graph/persistent report](graph-controls.md) proposes the matched graph off/on
 by persistence off/on comparison under both Linux and ModelOS. This separates
@@ -106,3 +167,90 @@ tail SLO from the separately tuned vLLM/SGLang/TRT controls. A 1.3x win over eag
 a single-CTA functional decoder, an unsupported engine, or a Linux server with
 CUDA graphs deliberately disabled does not satisfy the goal. With current
 evidence, the 1.3x OS claim remains **unproven**.
+
+## Quote 50-52: scene-dependent ranking
+
+Evidence: g485 / modelos-vfio / RTX 5090, **2026-11-02 UTC**. The
+[prefill matrix](prefill-matrix.md) uses Qwen3-0.6B BF16 and candidate NVFP4,
+B1/B4, 512/1 through 4096/1. The [offload matrix](flash-matrix.md) uses
+Flash-Next NVFP4 expert storage, explicitly listed mixed runtime precision,
+B1/B4, actual 65/16, 363/16 and 1388/16. The table below ranks proposals by
+plausible benefit relative to work needed; its ceilings are conditional
+arithmetic, not implemented ModelOS speedups.
+
+| Priority / mechanism | Arithmetic and scene | What must be built and controlled | Effort / standalone 1.3x |
+|---|---|---|---|
+| 1 for capacity spill: model-object placement, expert/KV/prefix reuse | Automatic-CPU long offload B4 warm reads 145.86 GB and spends 15.900 s disk-busy in 16.746493 s. A 1.3x target is 12.881918 s: at least 19.0% less disk busy time is necessary even after eliminating every other cost. | Expose expert/table/KV working sets and reuse/cost to placement, prefetch and admission; first beat Linux's existing LRFU tiers, reserve/tier-size knobs and native prefix caches under identical memory/cache state. | High; plausible scene-level gain if I/O demand falls, **not yet an OS-specific gain**. |
+| 1 for resident decode: fused/merged kernels by shape | Original 31-step decode still requires 18.80% less GPU time after perfect gap deletion. In the new BF16 prefill trace, deleting the named norm/activation/rotary/store-KV group gives only 1.006-1.056x. | Efficient sm_120 kernels; distinguish decode GEMV, small-batch GEMM, prefill GEMM and attention shapes. Retain the same quality and exact operation boundaries on Linux. | Medium/high; broad kernel/memory-traffic changes may reach 1.3x; the measured small named BF16 prefill group alone cannot. |
+| 2: model-object batching/token scheduling | BF16 SGLang 512/1 increases aggregate prompt throughput from about 66.6k at B1 to 99.1k at B4, while TTFT grows. This gain is already available on Linux and is not a latency speedup. | Joint arrival/SLO-aware admission, token budgets and interference policy. Measure equal offered load, goodput and request tails, including prefill-heavy interference. | Medium; aggregate throughput can exceed 1.3x when a serial baseline is underfilled; a tuned Linux comparison remains required. |
+| 3: persistent decode + in-kernel sampling | Perfect decode gap removal alone was 1.056x in the qualified decode account. Current prefill is predominantly new matrix/attention work; disk-bound offload must still fetch weights. | Port the same efficient persistent backend to both systems, device sampling, graph/persistence 2x2 control and equal IDs/precision. | High; persistence alone is **not a supported 1.3x claim** for these measured cases. |
+| 4: remove GPU-path copies | SGLang 4096/1 B4 Kineto observes 0.054 ms explicit copies in 165.271 ms: their total deletion is only about 1.00033x. Offload has large required H2D payloads; CUDA event completeness prevents an exact copy-only ceiling there. | Trace each staging/ownership transfer; eliminate only redundant copies, retain mandatory weight/KV movement. Compare against direct reads/prefetch already in the Linux engine. | Low/medium for specific redundant copies; small resident-prefill copies cannot reach 1.3x alone. |
+| 5: mixed inference + background LoRA | No new LoRA measurement supports a latency gain. Flash offload already pressures NVMe, PCIe and RAM; filling those resources can hurt inference. | Concurrent useful-work metric with unchanged inference SLO, memory cap, quality and Linux scheduler control; preempt/checkpoint training when its bandwidth interferes. | High; possible utilization benefit, **not established 1.3x inference speedup**. |
+
+In a deliberately serial sensitivity model `R = (R-D)+D`, holding the residual
+fixed, `D/R = 15.900/16.746493` would require about **24.3% less disk service**
+for 1.3x. This model is not the measured overlap partition: disk service,
+PCIe, GPU and CPU experts overlap. The independent necessary condition above
+does not make that serial assumption. Reducing reads, improving service and
+overlapping it are separate hypotheses and need separate counters.
+
+The automatic Linux CPU-expert decision is an immediate control: at 1388/16
+B4 warm it produced about 3.822 token/s versus 3.619 with six explicit CPU
+experts, about 1.056x in one pair. Keep both results and their uncertainty;
+do not label this available engine tuning an OS invention. The first NVFP4
+small-model equality run also diverged substantially from BF16. A low-precision
+throughput gain must carry its precision/quality result, not enter an
+equal-quality OS headline automatically.
+
+## Quote 53: measured Linux placement comes before an OS claim
+
+Evidence: **g485 / modelos-vfio / RTX 5090, 2026-11-02 UTC, llama.cpp
+b12032, GSQ-RCO IQ2_XS main / IQ4_NL PLE, 2048/16, concurrency 4,
+32768-MiB guest RAM**. The [resident-bank account](resident-experts.md)
+retains the complete run identities and incomplete work.
+
+A real native Linux tuning chain raised whole-cohort output throughput from
+2.230458 to 3.264068 to 4.032970 to **7.617887 tok/s**: twelve batch threads,
+a 1-GiB GPU expert cache, then allocated/locked CPU weights with lazy PLE.
+The last loading-policy change alone is about **1.89x**; the complete chain
+is about **3.42x**. This is the Linux baseline to beat. It is not ModelOS
+performance and must not be credited to removing the user/kernel boundary.
+
+For Claude's decision, the scene changes the priorities:
+
+1. **Production kernels plus native memory policy.** The small-model current
+   service still needs production attention/GEMM performance. For the large
+   model, make allocated/pinned expert storage and the engine's own GPU
+   cache the starting baseline. The measured Linux gain already exceeds
+   1.3x; an OS claim needs the same policy/kernels in its Linux control.
+2. **Copy batching, overlap and placement of the complete bank.** An earlier
+   qualified mmap control spends 12.496 s of summed host memcpy API envelopes
+   in a 16.847-s cohort. These overlap GPU work; they are not a 74% exclusive
+   overhead. The best loading mode needs a new profile before estimating its
+   residual copy/submission ceiling. A practical experiment uses the same
+   engine/checkpoint and counts API calls, memory kinds, fully contained
+   copy bytes, GPU overlap and end-to-end latency.
+3. **Fusion per shape class.** The earlier qualified control's complete
+   GPU-kernel deletion ceiling is only 1.293761x; named elementwise deletion
+   is 1.006780x. Those kernels alone cannot credibly provide 1.3x there.
+   Do not reuse that bound for the faster loading mode. Copy/compute overlap
+   and large GEMM improvements need separate arithmetic after its trace.
+4. **Model-object batching and KV/prefix placement.** The measured matrix
+   disables KV reuse to isolate table/weight caching. Native prefix caching
+   must be enabled in both systems when evaluating a reused-prefix workload.
+   A gain from turning it on in only ModelOS is not an OS contribution.
+5. **Persistent decode with in-kernel sampling and removal of GPU-path
+   copies.** Separate unavoidable CPU-resident expert weight traffic from
+   redundant staging/activation/logit copies. Measure decode separately from
+   prefill before assigning a per-output-token weight-copy budget. Existing
+   Linux persistent/graph and pinned-transfer controls remain necessary.
+6. **Mixed inference and background LoRA.** Still unmeasured. The best normal
+   IQ2_XS run samples about 33.797 GB VRAM, leaving little framebuffer for
+   another model's optimizer/activations. A proposal must count memory and
+   preserve the foreground SLO before assigning any throughput gain.
+
+For the measured cold-row control (same machine/date/model, 2048/16 B1,
+no GPU expert cache), disk busy time is 0.176 s in about 5.43 s: deleting
+that entire envelope has an optimistic ceiling of about **1.034x**.
+Cold-row placement alone cannot provide 1.3x in that cell. This conclusion
+applies to that measured scene, not every sparse-table access pattern.

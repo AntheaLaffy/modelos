@@ -1,0 +1,137 @@
+--- a/init/modelos_l1/replay.c
++++ b/init/modelos_l1/replay.c
+@@ -103,7 +103,9 @@
+  if(l1_boot_weights_phys)c->resources[L1_WEIGHTS_PHYS].value=l1_boot_weights_phys;
+  c->resources[L1_GPU_BIAS].value+=l1_boot_gpu_bias;
+  if(IS_ENABLED(CONFIG_MODELOS_L1_TCP))l1_streams=4;
+- if(IS_ENABLED(CONFIG_MODELOS_L1_LAUNCH))c->resources[L1_HOST_BYTES].value=0x100000;
++#ifdef CONFIG_MODELOS_L1_LAUNCH
++ c->resources[L1_HOST_BYTES].value=0x100000;
++#endif
+  c->resources[L1_STATE_BYTES].value=0x4000000ULL*(IS_ENABLED(CONFIG_MODELOS_L1_TCP)?MODELOS_GPU_ARENAS:l1_streams);
+  if(shared){memcpy(c->resources,shared->resources,sizeof(c->resources));c->virt=shared->virt;c->resources[L1_GPU_BIAS].value+=0x400000;
+   static const unsigned fresh[]={L1_CTX,L1_LOCAL,L1_HOST,L1_ERROR,L1_CHANNEL,L1_COMPUTE,L1_TOKEN};for(unsigned f=0;f<ARRAY_SIZE(fresh);f++)memset(&c->resources[fresh[f]],0,sizeof(c->resources[0]));}
+@@ -232,6 +234,9 @@
+ }
+ 
+ #ifdef CONFIG_MODELOS_L1_TCP
++struct perf_step {u64 cpu_begin,cpu_submit,cpu_done,gpu_begin,gpu_end;u32 request,position,worker;};
++static struct perf_step perf_steps[4][4096];
++static unsigned perf_counts[4];
+ static struct {
+  struct l1_memory state;
+  NvU32 *queue,*released,serial[4],owner[MODELOS_GPU_ARENAS];
+@@ -257,17 +262,24 @@
+ }
+ int modelos_gpu_step(unsigned worker,unsigned arena,u32 request,u32 token,u32 position,u32 *result)
+ {
+- NvU32 *q,serial;u64 deadline;
++ NvU32 *q,serial;u64 deadline,perf_begin=ktime_get_ns(),perf_submit;
+  if(!modelos_l1_serving()||worker>=4||arena>=MODELOS_GPU_ARENAS||READ_ONCE(l1_service.owner[arena])!=request)return -EINVAL;
+  q=l1_service.queue+worker*64;
+  if(l1_service.serial[worker]>=0xfffffffeU)return -EOVERFLOW;
+  serial=++l1_service.serial[worker];
+  WRITE_ONCE(q[2],token);WRITE_ONCE(q[3],position);WRITE_ONCE(q[8],request);WRITE_ONCE(q[10],arena);WRITE_ONCE(q[11],MODELOS_GPU_ARENAS);
+  wmb();WRITE_ONCE(q[0],serial);wmb();deadline=ktime_get_ns()+20ULL*NSEC_PER_SEC;
++ perf_submit=ktime_get_ns();
+  while(READ_ONCE(q[1])!=serial&&ktime_get_ns()<deadline)usleep_range(50,100);
+  if(READ_ONCE(q[1])!=serial)return -ETIMEDOUT;
+  dma_rmb();if(READ_ONCE(q[5])||READ_ONCE(q[9])!=request)return -EIO;
+  *result=READ_ONCE(q[4]);
++ if(perf_counts[worker]<4096) {
++  struct perf_step *p=&perf_steps[worker][perf_counts[worker]++];
++  p->cpu_done=ktime_get_ns();p->cpu_begin=perf_begin;p->cpu_submit=perf_submit;
++  p->gpu_begin=READ_ONCE(*(NvU64 *)(q+12));p->gpu_end=READ_ONCE(*(NvU64 *)(q+14));
++  p->request=request;p->position=position;p->worker=worker;
++ }
+  if(serial==1)pr_info("L1_GPU_WORKER worker=%u sm=%u cpl=0 mm=none first_start=%llu first_end=%llu\n",worker,READ_ONCE(q[6]),READ_ONCE(*(NvU64 *)(q+12)),READ_ONCE(*(NvU64 *)(q+14)));
+  return 0;
+ }
+@@ -282,6 +294,13 @@
+  while(READ_ONCE(*l1_service.released)!=1&&ktime_get_ns()<deadline)usleep_range(50,100);
+  if(READ_ONCE(*l1_service.released)!=1)return -ETIMEDOUT;
+  pr_info("L1_GPU_TCP_DRAIN release=1 owners=0 steps=%u,%u,%u,%u\n",l1_service.serial[0],l1_service.serial[1],l1_service.serial[2],l1_service.serial[3]);
++ for(i=0;i<4;i++) {
++  unsigned j;
++  for(j=0;j<perf_counts[i];j++) {
++   struct perf_step *p=&perf_steps[i][j];
++   pr_info("PERF_NATIVE_STEP id=%u pos=%u worker=%u cpu_begin=%llu cpu_submit=%llu cpu_done=%llu gpu_begin=%llu gpu_end=%llu\n",p->request,p->position,p->worker,p->cpu_begin,p->cpu_submit,p->cpu_done,p->gpu_begin,p->gpu_end);
++  }
++ }
+  return modelos_l1_release_held();
+ }
+ #endif
+--- a/init/modelos_serve/serve_core.c
++++ b/init/modelos_serve/serve_core.c
+@@ -46,6 +46,7 @@
+ 	struct completion finished;
+ 	struct q_state *arena;
+ 	u64 bytes;
++	u64 perf_ready,perf_wait,perf_send,perf_alloc;
+ 	u32 id, prompt_len, budget, pos, generated, token, slot;
+ 	u32 prompt[PROMPT_MAX];
+ 	enum domain_state state;
+@@ -197,6 +198,7 @@
+ 		u32 slot = (cursor + i) % DOMAIN_MAX;
+ 		if (domains[slot] && domains[slot]->state == READY) {
+ 			d = domains[slot];
++			d->perf_wait += ktime_get_ns()-d->perf_ready;
+ 			d->state = BUSY;
+ 			cursor = (slot + 1) % DOMAIN_MAX;
+ 			atomic_dec(&ready_count);
+@@ -225,6 +227,7 @@
+ 	spin_unlock_irqrestore(&queue_lock, flags);
+ 	pr_info("DOMAIN_RELEASE id=%u generated=%u reason=%u bytes=%llu\n",
+ 		d->id, d->generated, reason, d->bytes);
++	pr_info("PERF_NATIVE_DOMAIN id=%u ready_wait_ns=%llu token_send_ns=%llu alloc_ns=%llu steps=%u generated=%u\n",d->id,d->perf_wait,d->perf_send,d->perf_alloc,d->pos,d->generated);
+ 	frame(sock, OUT_DONE, d->id, reason);
+ 	kernel_sock_shutdown(sock, SHUT_RD);
+ 	/* The connection owner may free d as soon as this completion is visible. */
+@@ -246,6 +249,7 @@
+ 		u32 layer;
+ #endif
+ 		bool emit;
++		u64 perf_send;
+ 		wait_event_interruptible(work_wait, atomic_read(&ready_count) || kthread_should_stop());
+ 		d = claim_domain();
+ 		if (!d)
+@@ -287,11 +291,13 @@
+ 			}
+ 			d->token = next;
+ 			d->generated++;
++			perf_send=ktime_get_ns();
+ 			if (frame(d->sock, OUT_TOKEN, d->id, next)) {
+ 				finish_domain(d, 2);
+ 				continue;
+ 			}
+ 		}
++		if(emit)d->perf_send+=ktime_get_ns()-perf_send;
+ 		d->pos++;
+ 		spin_lock_irqsave(&queue_lock, flags);
+ 		worker_steps[cpu]++;
+@@ -301,6 +307,7 @@
+ 			continue;
+ 		}
+ 		spin_lock_irqsave(&queue_lock, flags);
++		d->perf_ready=ktime_get_ns();
+ 		d->state = READY;
+ 		atomic_inc(&ready_count);
+ 		spin_unlock_irqrestore(&queue_lock, flags);
+@@ -343,7 +350,9 @@
+ 	if (!le32_to_cpu(budget) || le32_to_cpu(budget) > BUDGET_MAX ||
+ 	    count + le32_to_cpu(budget) > Q_MAX_SEQ)
+ 		goto bad;
++	{u64 perf_alloc=ktime_get_ns();
+ 	d = kzalloc(sizeof(*d), GFP_KERNEL);
++	if(d)d->perf_alloc=ktime_get_ns()-perf_alloc;}
+ 	if (!d) {
+ 		error = ENOMEM;
+ 		goto bad;
+@@ -405,6 +414,7 @@
+ 	d->arena->capacity = count + d->budget;
+ #endif
+ 	spin_lock_irqsave(&queue_lock, flags);
++	d->perf_ready=ktime_get_ns();
+ 	d->state = READY;
+ 	active++;
+ 	admitted++;

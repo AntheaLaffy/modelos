@@ -1,0 +1,16 @@
+{
+  "command": [
+    "/tmp/modelos-perf/nsys/opt/nvidia/nsight-systems/2026.3.2/target-linux-x64/nsys",
+    "import",
+    "-f",
+    "-i",
+    "/tmp/modelos-perf/traces/20261102T013240Z-vllm-path-nsys/nsys-temp/nsys-root/nsys-report-f962.qdstrm",
+    "-o",
+    "/tmp/modelos-perf/traces/20261102T013240Z-vllm-path-nsys/vllm-nsys.nsys-rep"
+  ],
+  "returncode": 0,
+  "raw_sha256": "fd74ed8cab7c306d323222272506498927aa0079acb52ce44999fe1be5916b4e",
+  "stdout": "\nProcessing [0%                                                                 ]\nProcessing [1%                                                                 ]\nProcessing [2%                                                                 ]\nProcessing [=5%                                                                ]\nProcessing [==6%                                                               ]\nProcessing [==7%                                                               ]\nProcessing [===8%                                                              ]\nProcessing [====9%                                                             ]\nProcessing [===10%                                                             ]\nProcessing [====11%                                                            ]\nProcessing [=====12%                                                           ]\nProcessing [=====13%                                                           ]\nProcessing [======14%                                                          ]\nProcessing [=======15%                                                         ]\nProcessing [=======16%                                                         ]\nProcessing [========17%                                                        ]\nProcessing [=========18%                                                       ]\nProcessing [=========19%                                                       ]\nProcessing [==========20%                                                      ]\nProcessing [===========================================================93%     ]\nProcessing [=============================================================96%   ]\nProcessing [==============================================================98%  ]\nProcessing [===============================================================100%]\nProcessing [===============================================================100%]\nSaved report file to \"/tmp/modelos-perf/traces/20261102T013240Z-vllm-path-nsys/vllm-nsys.nsys-rep\"\n",
+  "stderr": "",
+  "boundary": "CPU-only postprocessing of the retained capture after healthy guest teardown; original run/guest conversion failure remains unchanged"
+}

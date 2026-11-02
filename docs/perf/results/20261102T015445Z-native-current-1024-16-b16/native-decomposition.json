@@ -1,0 +1,323 @@
+{
+  "machine": "g485 / modelos-vfio / RTX 5090",
+  "date_utc": "20261102T015445Z",
+  "image_sha256": "e8b440575e2e5a64568f5fc19493a7b940df19e365a64fc4fc3079876e411113",
+  "analysis_sha256": "bbb5901026e91758b2d366633d2dac4c8cf0569f6de57a3d6153fe8a906e3a91",
+  "tools": "Existing L1_TCP_ACCOUNT: GPU globaltimer and kernel ktime; client host monotonic endpoints. No instrumentation or image change.",
+  "cohorts": [
+    {
+      "serving_measurement_status": "one real cohort; tail uncertainty stated",
+      "client_connection_p50_seconds": null,
+      "client_connection_p99_seconds": null,
+      "client_connection_observations": 0,
+      "shape": [
+        1024,
+        16
+      ],
+      "batch": 16,
+      "completed": 8,
+      "errors": 8,
+      "cohort_wall_ns": 10537571663.99737,
+      "serialized_gpu_body_sum_ns": 10520544896,
+      "gpu_fraction_of_cohort": 0.9983841848444511,
+      "gpu_reduction_needed_for_1_3x_at_fixed_other_cohort_time": 0.23114271467069045,
+      "all_non_gpu_cohort_time_deletion_ceiling": 1.0016184302396585,
+      "request_mean_phase_ns": {
+        "gpu_body": 1315068112,
+        "cpu_submission": 52475.5,
+        "submission_mutex_wait": 3908017949.625,
+        "completion_and_loop_remainder": 1466347.25,
+        "scheduler_ready_wait": 4779626373.25,
+        "token_send_calls": 140493.75,
+        "descriptor_allocation": 774.75,
+        "unattributed_boundary": 491547548.1255348
+      },
+      "request_mean_wall_ns": 10495920074.250534,
+      "requests": [
+        {
+          "id": 1000,
+          "client_wall_ns": 10474670805.997448,
+          "phase_ns": {
+            "gpu_body": 1315283936,
+            "cpu_submission": 55119,
+            "submission_mutex_wait": 4068204944,
+            "completion_and_loop_remainder": 1277731,
+            "scheduler_ready_wait": 5034171199,
+            "token_send_calls": 113542,
+            "descriptor_allocation": 1546,
+            "unattributed_boundary": 55562788.99744797
+          },
+          "counter": {
+            "id": 1000,
+            "input": 1024,
+            "output": 16,
+            "steps": 79,
+            "gpu_ns": 1315283936,
+            "submit_ns": 55119,
+            "submit_queue_wait_ns": 4068204944,
+            "scheduler_wait_ns": 5034171199,
+            "send_ns": 113542,
+            "alloc_ns": 1546,
+            "compute_ns": 5384821730,
+            "prefill_ns": 3676574034,
+            "decode_ns": 1708247696,
+            "canaries": 32
+          },
+          "counter_partition_nonnegative": true,
+          "gpu_body_per_graph_step_ns": 16649163.746835442,
+          "client_connection_seconds": null,
+          "client_request_send_seconds": null
+        },
+        {
+          "id": 1001,
+          "client_wall_ns": 10428689034.000854,
+          "phase_ns": {
+            "gpu_body": 1315143072,
+            "cpu_submission": 50953,
+            "submission_mutex_wait": 1593453966,
+            "completion_and_loop_remainder": 1295700,
+            "scheduler_ready_wait": 7425932896,
+            "token_send_calls": 136437,
+            "descriptor_allocation": 1369,
+            "unattributed_boundary": 92674641.00085449
+          },
+          "counter": {
+            "id": 1001,
+            "input": 1024,
+            "output": 16,
+            "steps": 79,
+            "gpu_ns": 1315143072,
+            "submit_ns": 50953,
+            "submit_queue_wait_ns": 1593453966,
+            "scheduler_wait_ns": 7425932896,
+            "send_ns": 136437,
+            "alloc_ns": 1369,
+            "compute_ns": 2909943691,
+            "prefill_ns": 1793183897,
+            "decode_ns": 1116759794,
+            "canaries": 32
+          },
+          "counter_partition_nonnegative": true,
+          "gpu_body_per_graph_step_ns": 16647380.658227848,
+          "client_connection_seconds": null,
+          "client_request_send_seconds": null
+        },
+        {
+          "id": 1002,
+          "client_wall_ns": 10489255413.995125,
+          "phase_ns": {
+            "gpu_body": 1313119872,
+            "cpu_submission": 57026,
+            "submission_mutex_wait": 7590379336,
+            "completion_and_loop_remainder": 1221578,
+            "scheduler_ready_wait": 1537567110,
+            "token_send_calls": 260151,
+            "descriptor_allocation": 763,
+            "unattributed_boundary": 46649577.99512482
+          },
+          "counter": {
+            "id": 1002,
+            "input": 1024,
+            "output": 16,
+            "steps": 79,
+            "gpu_ns": 1313119872,
+            "submit_ns": 57026,
+            "submit_queue_wait_ns": 7590379336,
+            "scheduler_wait_ns": 1537567110,
+            "send_ns": 260151,
+            "alloc_ns": 763,
+            "compute_ns": 8904777812,
+            "prefill_ns": 7705545740,
+            "decode_ns": 1199232072,
+            "canaries": 32
+          },
+          "counter_partition_nonnegative": true,
+          "gpu_body_per_graph_step_ns": 16621770.53164557,
+          "client_connection_seconds": null,
+          "client_request_send_seconds": null
+        },
+        {
+          "id": 1003,
+          "client_wall_ns": 10534744561.009575,
+          "phase_ns": {
+            "gpu_body": 1315561440,
+            "cpu_submission": 48707,
+            "submission_mutex_wait": 4547449122,
+            "completion_and_loop_remainder": 2404099,
+            "scheduler_ready_wait": 4643411886,
+            "token_send_calls": 140829,
+            "descriptor_allocation": 418,
+            "unattributed_boundary": 25728060.00957489
+          },
+          "counter": {
+            "id": 1003,
+            "input": 1024,
+            "output": 16,
+            "steps": 79,
+            "gpu_ns": 1315561440,
+            "submit_ns": 48707,
+            "submit_queue_wait_ns": 4547449122,
+            "scheduler_wait_ns": 4643411886,
+            "send_ns": 140829,
+            "alloc_ns": 418,
+            "compute_ns": 5865463368,
+            "prefill_ns": 4779008602,
+            "decode_ns": 1086454766,
+            "canaries": 32
+          },
+          "counter_partition_nonnegative": true,
+          "gpu_body_per_graph_step_ns": 16652676.455696203,
+          "client_connection_seconds": null,
+          "client_request_send_seconds": null
+        },
+        {
+          "id": 1004,
+          "client_wall_ns": 10534444295.000868,
+          "phase_ns": {
+            "gpu_body": 1316580064,
+            "cpu_submission": 59677,
+            "submission_mutex_wait": 3622838916,
+            "completion_and_loop_remainder": 1264151,
+            "scheduler_ready_wait": 5364734175,
+            "token_send_calls": 137478,
+            "descriptor_allocation": 997,
+            "unattributed_boundary": 228828837.00086784
+          },
+          "counter": {
+            "id": 1004,
+            "input": 1024,
+            "output": 16,
+            "steps": 79,
+            "gpu_ns": 1316580064,
+            "submit_ns": 59677,
+            "submit_queue_wait_ns": 3622838916,
+            "scheduler_wait_ns": 5364734175,
+            "send_ns": 137478,
+            "alloc_ns": 997,
+            "compute_ns": 4940742808,
+            "prefill_ns": 3541716056,
+            "decode_ns": 1399026752,
+            "canaries": 32
+          },
+          "counter_partition_nonnegative": true,
+          "gpu_body_per_graph_step_ns": 16665570.430379746,
+          "client_connection_seconds": null,
+          "client_request_send_seconds": null
+        },
+        {
+          "id": 1005,
+          "client_wall_ns": 10488265085.9945,
+          "phase_ns": {
+            "gpu_body": 1316235680,
+            "cpu_submission": 43579,
+            "submission_mutex_wait": 2129102583,
+            "completion_and_loop_remainder": 1267794,
+            "scheduler_ready_wait": 5869752042,
+            "token_send_calls": 101122,
+            "descriptor_allocation": 675,
+            "unattributed_boundary": 1171761610.9944992
+          },
+          "counter": {
+            "id": 1005,
+            "input": 1024,
+            "output": 16,
+            "steps": 79,
+            "gpu_ns": 1316235680,
+            "submit_ns": 43579,
+            "submit_queue_wait_ns": 2129102583,
+            "scheduler_wait_ns": 5869752042,
+            "send_ns": 101122,
+            "alloc_ns": 675,
+            "compute_ns": 3446649636,
+            "prefill_ns": 1959272369,
+            "decode_ns": 1487377267,
+            "canaries": 32
+          },
+          "counter_partition_nonnegative": true,
+          "gpu_body_per_graph_step_ns": 16661211.139240507,
+          "client_connection_seconds": null,
+          "client_request_send_seconds": null
+        },
+        {
+          "id": 1011,
+          "client_wall_ns": 10531943492.998835,
+          "phase_ns": {
+            "gpu_body": 1313958720,
+            "cpu_submission": 58339,
+            "submission_mutex_wait": 4669177359,
+            "completion_and_loop_remainder": 1704807,
+            "scheduler_ready_wait": 3387596190,
+            "token_send_calls": 104393,
+            "descriptor_allocation": 151,
+            "unattributed_boundary": 1159343533.9988346
+          },
+          "counter": {
+            "id": 1011,
+            "input": 1024,
+            "output": 16,
+            "steps": 79,
+            "gpu_ns": 1313958720,
+            "submit_ns": 58339,
+            "submit_queue_wait_ns": 4669177359,
+            "scheduler_wait_ns": 3387596190,
+            "send_ns": 104393,
+            "alloc_ns": 151,
+            "compute_ns": 5984899225,
+            "prefill_ns": 5106458684,
+            "decode_ns": 878440541,
+            "canaries": 32
+          },
+          "counter_partition_nonnegative": true,
+          "gpu_body_per_graph_step_ns": 16632388.860759493,
+          "client_connection_seconds": null,
+          "client_request_send_seconds": null
+        },
+        {
+          "id": 1014,
+          "client_wall_ns": 10485347905.007074,
+          "phase_ns": {
+            "gpu_body": 1314662112,
+            "cpu_submission": 46404,
+            "submission_mutex_wait": 3043537371,
+            "completion_and_loop_remainder": 1294918,
+            "scheduler_ready_wait": 4973845488,
+            "token_send_calls": 129998,
+            "descriptor_allocation": 279,
+            "unattributed_boundary": 1151831335.0070744
+          },
+          "counter": {
+            "id": 1014,
+            "input": 1024,
+            "output": 16,
+            "steps": 79,
+            "gpu_ns": 1314662112,
+            "submit_ns": 46404,
+            "submit_queue_wait_ns": 3043537371,
+            "scheduler_wait_ns": 4973845488,
+            "send_ns": 129998,
+            "alloc_ns": 279,
+            "compute_ns": 4359540805,
+            "prefill_ns": 2842224418,
+            "decode_ns": 1517316387,
+            "canaries": 32
+          },
+          "counter_partition_nonnegative": true,
+          "gpu_body_per_graph_step_ns": 16641292.556962024,
+          "client_connection_seconds": null,
+          "client_request_send_seconds": null
+        }
+      ]
+    }
+  ],
+  "boot_weight_copy_outside_request_boundary": [
+    {
+      "mode": "gpu-dma",
+      "bytes": "1193283584",
+      "staging_bytes": "4194304",
+      "submissions": "285",
+      "gpu_ns": "25242112",
+      "submit_ns": "146060"
+    }
+  ],
+  "limits": "Per-domain states are algebraically separated with completion/loop and boundary residuals explicit. Different clock rates can yield small negative residuals; flag them. GPU bodies are serialized by service_lock, so their durations can be summed. GPU body includes VRAM traffic. Completion remainder is not pure OS overhead. Boundary residual includes unmeasured parsing, TCP, admission, arena metadata, final frame and account-lock waiting; it is not pure networking. KV/mapped-control traffic bytes and fault-service duration remain unknown. One cohort per cell does not establish tail distributions."
+}

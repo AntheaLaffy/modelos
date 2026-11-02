@@ -1,0 +1,18 @@
+{
+  "machine": "g485 / modelos-vfio / RTX 5090 VFIO",
+  "date_utc": "2026-11-02T05:50:39Z",
+  "counts": {
+    "successful_guests": 28,
+    "failed_guests_retained": 7,
+    "prefill_rows": 168,
+    "prefill_requests": 2688,
+    "flash_cohorts": 28,
+    "flash_requests": 70,
+    "quality_comparisons": 4,
+    "frozen_source_files": 617,
+    "nvfp4_decode_rows": 6,
+    "nvfp4_decode_requests": 51
+  },
+  "status": "passed",
+  "scope": "Actual completed runs, frozen harness hashes, healthy GPU teardown, TTFT identity, output/throughput arithmetic, private direct-I/O disk, guest memory cap and read-only block path. Does not qualify missing CUDA events or establish model quality."
+}

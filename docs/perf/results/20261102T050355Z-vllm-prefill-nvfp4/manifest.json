@@ -1,0 +1,153 @@
+{
+  "date_utc": "20261102T050355Z",
+  "machine": "g485 / modelos-vfio / RTX 5090 VFIO",
+  "precision": "nvfp4",
+  "kv_cache_override": null,
+  "suite": "prefill",
+  "profile_tool": "kineto",
+  "traffic_only": false,
+  "boundary": "ordinary Linux 4-vCPU 24-GiB guest; not ModelOS",
+  "backend": "vllm",
+  "command": [
+    "qemu-system-x86_64",
+    "-machine",
+    "q35,accel=kvm",
+    "-cpu",
+    "host,host-phys-bits=on",
+    "-global",
+    "q35-pcihost.pci-hole64-size=128G",
+    "-smp",
+    "4",
+    "-m",
+    "24576",
+    "-nodefaults",
+    "-display",
+    "none",
+    "-serial",
+    "stdio",
+    "-no-reboot",
+    "-monitor",
+    "none",
+    "-net",
+    "none",
+    "-kernel",
+    "/boot/vmlinuz-6.12.113+deb13-amd64",
+    "-initrd",
+    "/workspaces/build/perf/init.cpio.gz",
+    "-append",
+    "console=ttyS0 panic=-1 efi=noruntime",
+    "-virtfs",
+    "local,path=/workspaces/build/perf/root,mount_tag=perfroot,security_model=none,readonly=on",
+    "-virtfs",
+    "local,path=/workspaces,mount_tag=workspace,security_model=none",
+    "-virtfs",
+    "local,path=/tmp/modelos-perf,mount_tag=perflocal,security_model=none",
+    "-drive",
+    "if=pflash,format=raw,unit=0,file=/usr/share/OVMF/OVMF_CODE_4M.fd,readonly=on",
+    "-drive",
+    "if=pflash,format=raw,unit=1,file=/tmp/modelos-perf/traces/20261102T050355Z-vllm-prefill-nvfp4/vars.fd",
+    "-device",
+    "vfio-pci,host=0000:02:00.0",
+    "-device",
+    "vfio-pci,host=0000:02:00.1",
+    "-device",
+    "vfio-pci,host=0000:00:0d.0",
+    "-device",
+    "vfio-pci,host=0000:00:0d.2"
+  ],
+  "before": {
+    "0000:02:00.0": {
+      "vendor": "0x10de",
+      "device": "0x2b85",
+      "driver": "vfio-pci"
+    },
+    "0000:02:00.1": {
+      "vendor": "0x10de",
+      "device": "0x22e8",
+      "driver": "vfio-pci"
+    },
+    "0000:00:0d.0": {
+      "vendor": "0x8086",
+      "device": "0x7ec0",
+      "driver": "vfio-pci"
+    },
+    "0000:00:0d.2": {
+      "vendor": "0x8086",
+      "device": "0x7ec2",
+      "driver": "vfio-pci"
+    }
+  },
+  "raw": "/tmp/modelos-perf/traces/20261102T050355Z-vllm-prefill-nvfp4",
+  "revision": "403a63e38fb2fdadb4e89d3a9781b5b6ce2d245e",
+  "script_sha256": {
+    "prepare-fio.sh": "77b95a692201c52726683669a66d974c87ce871afa9d82072914f567e9452793",
+    "native-analyze.py": "bbb5901026e91758b2d366633d2dac4c8cf0569f6de57a3d6153fe8a906e3a91",
+    "metrics.py": "40a6ac3c107117388e9f74688d96d3bc7dbe1ffe430b9789722cbcab3a069f6b",
+    "bench.py": "19f3690dd5e3116238883c3cb628555a127e593fe734d166bd20eb4df6476556",
+    "prepare-offload.py": "a72d2cb180ad4e4db5c716176e2fa24ad747e790df0d77b3a51855cb1f7393e4",
+    "prepare-offload.sh": "05e2e96eb5ba8171f059b4f9713f2d0b7140522ccde1162c91157d8cf6b7bd04",
+    "prepare-native.py": "6a957f572f1ff5851aa77b19b636bed4874af5aba817206ede685352f604e9f4",
+    "prepare.sh": "2c7e5b5cd46522857a9b47bf8f5466450238ea39175b7618f745b80fceece5ae",
+    "nsys-analyze.py": "c495b1d8f932d64fe6f709a1d326937e5a175dea7a604046fe479dad9ec6eb13",
+    "validate-extended.py": "060d10c4cfaeb72313588ae4fb599982cabdbc6ecf500045e0e9e33bd166e2da",
+    "flashbench.py": "691e3f6c4637061feb63e3819974a620ac1e1b95b80a5659a921c1565d8b723f",
+    "extended-report.py": "5c4fea187a84ed598f2be3e55db282bb798921a04721afb3b0709d728120da0b",
+    "l1.py": "16db37ad834da8e335136e0cede7477e8aa6dac73b461e0a3f40f1c68cda7a9f",
+    "prepare-flash.py": "ef09062a32ed4486f9d4b577bdeef10355b89ba31e08528d69c244746d2d6a7e",
+    "prepare-native.sh": "490b8b494442107a7fd730df809ecb99d3bf69471fa1290e8f872eb68eb154a1",
+    "cleanup-flash.py": "0fd1638cc7996f1a3a72b927cad8cf14b3aff628e6f32d19b8c8b6da7c4d13e6",
+    "flash-report.py": "72d8ea564962ba977f29c21f004b1303576cdadc2a6bbb14bed462514e7f5cd7",
+    "prepare-oom.sh": "7a29d7ee871da7b7fa9d2298be0175869e1fa1e9fc791bd6f9b5068a6cb2d746",
+    "run.sh": "481e99ecc08b75dea8c12c91ec955fd341e8895fc7d7e9d4e5f6265f6cc5a0a5",
+    "guest.py": "98d40b7bd6091f13f82483eae047ddda8da12dec0dab3a178cf184cde1ac64e8",
+    "prepare-l1.py": "0a327b5205984432024c19a712e8863fca03fbbfa49a725cbc0610ce75f40549",
+    "prepare-nvfp4.py": "a37cfbd24bfc47e8c96203b124e127d9fe3fafb31ef49ec1e50fb963c5977d34",
+    "native-path.py": "0d5e0079523b4220e719c92feaac0a466db83e47ffd62e92882cd9bbf22017c2",
+    "pathbench.py": "10d9155c3191276638135ce3c6437a2de4be66e2a638546df9389362c95024b6",
+    "path-report.py": "4399bd987643df10c8e2bcd3c069094d92fd0c45933bf94a558dad7346a605db",
+    "quality.py": "c4e07c0b45762d2b91354be3c565f4b5edb949e4ee345741d0ff3e73b3ded0a6",
+    "trt-entry.py": "7bc21dc782d497f411c974a35645bde0f65c54509e4b71d66c71951d4cde9b41",
+    "trace.py": "9a3b69fecadf23c7979b3a537d6cf6a35f34c576209a92164a61b8441ddc33a4",
+    "prepare-current.py": "e1e0a6378087c4475f8d38131fc4ffdceb09f541709d8d7e9a45c7c081eeec9e",
+    "profile-step.py": "ac30a544e156e0079cf5a0e0c5e02aec2e1132c88fa5ebf129b8d9ef23d740a1",
+    "megakernel.py": "3ffd45b5fe1afd0230978f34bf51f80aa8d904e25b8bbad583699ad90895cf27",
+    "path-analyze.py": "9b9d320218ce12a1dd8c90712ab34345553ee621512313f6df507e53c16d9ddf",
+    "report.py": "74e392c091edd3dc801d635b2b13ba4518e9c313459cd7b9dedaddcc79f41bd3",
+    "ncu.py": "487588ed8e403276f880c0270ce7793cbb537a1715dc97ebbc792ec35a5f0c87",
+    "init.sh": "24c92256d28afcff0f0db2cb31364be6e83dd43087afbb295aef89c5fd10f942"
+  },
+  "image_sha256": "4336c75fc1a6a58e7bda66cbe9f4042f88064e7abc93faaea9e2aceb19459561  /boot/vmlinuz-6.12.113+deb13-amd64\n0902b025385a05f9351ab1512d7f599f16e806a6350791e9c1fd8d483a37a7bb  /workspaces/build/perf/init-root/nvidia.ko\n87d6f467068dae7e86c744128a65e2f4156489aa2100c3e228dd9dfd90f20f92  /workspaces/build/perf/init-root/nvidia-uvm.ko\na6fb0c345a499c8b335fbfda0307521c32854b39f3bdc9ce71eba85f7d712382  /workspaces/build/perf/init.cpio.gz\n",
+  "job_script": "set -euo pipefail\nulimit -c 0\nexport PATH=/workspaces/venvs/perf-vllm/bin:/usr/bin:/bin\nexport LD_LIBRARY_PATH=/workspaces/venvs/perf-vllm/lib/python3.12/site-packages/nvidia/cu13/lib:/workspaces/venvs/perf-vllm/lib/python3.12/site-packages/torch/lib:/usr/lib\nexport HOME=/tmp/modelos-perf/homes/vllm TMPDIR=/tmp OMP_NUM_THREADS=4 TOKENIZERS_PARALLELISM=false\nmkdir -p \"$HOME\"\nexport PYTHONUNBUFFERED=1\nexport HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 VLLM_NO_USAGE_STATS=1\nexport PYTHONDONTWRITEBYTECODE=1\nexport MAX_JOBS=1\nexport PERF_TOKEN_BUDGET=8192\nexport PERF_ATTENTION=auto\nexport PERF_PROFILE_ONLY=0\nexport PERF_HOST_CPU=1\nexport PERF_SUITE=prefill PERF_OFFLOAD_GB=4\nexport PERF_TOOL=kineto\nexport PERF_TRAFFIC_ONLY=0\nexport PERF_PREFETCH=0\nexport PERF_PRECISION=nvfp4\nexport PERF_KV_BF16=0\nexport PERF_FLASH_AUTO=0\nexport PERF_MODEL=/tmp/modelos-perf/models/qwen3-0.6b-nvfp4\nif [ vllm = trtllm ]; then\n export LD_LIBRARY_PATH=/workspaces/build/perf/mpi/usr/lib/x86_64-linux-gnu:/workspaces/venvs/perf-vllm/lib/python3.12/site-packages/tensorrt_libs:/workspaces/venvs/perf-vllm/lib/python3.12/site-packages/tensorrt_llm/libs:/workspaces/venvs/perf-vllm/lib/python3.12/site-packages/nvidia/nccl/lib:/workspaces/venvs/perf-vllm/lib/python3.12/site-packages/nvidia/nvshmem/lib:$LD_LIBRARY_PATH\n export MPI4PY_LIBMPI=/usr/lib/x86_64-linux-gnu/libmpi.so.40\n export OMPI_ALLOW_RUN_AS_ROOT=1 OMPI_ALLOW_RUN_AS_ROOT_CONFIRM=1\n export PRTE_ALLOW_RUN_AS_ROOT=1 PRTE_ALLOW_RUN_AS_ROOT_CONFIRM=1\n export OMPI_MCA_btl_tcp_if_include=lo\n export PRTE_MCA_oob_tcp_if_include=lo\nfi\nif [ -d /workspaces/build/perf/cuda/nvidia/cu13 ]; then\n export CUDA_HOME=/workspaces/build/perf/cuda/nvidia/cu13\n export PATH=$CUDA_HOME/bin:$PATH\nfi\ncd /workspaces/repository\n/workspaces/venvs/perf-vllm/bin/python /workspaces/repository/docs/perf/results/20261102T050355Z-vllm-prefill-nvfp4/source/bench.py --backend vllm --out /workspaces/repository/docs/perf/results/20261102T050355Z-vllm-prefill-nvfp4 --raw /tmp/modelos-perf/traces/20261102T050355Z-vllm-prefill-nvfp4\n",
+  "model_files_sha256": {
+    "model.safetensors": "f93cda479e431262458e2ba04cc4259be6b6caadbb53a2f2b0813c045e8e8d55"
+  },
+  "qemu_exit": 0,
+  "wall_seconds": 831.5150185469975,
+  "host_qemu_cpu_seconds_boot_to_exit": 971.918506,
+  "host_cpu_boundary": "QEMU total, including boot, model load, warmup and measurement; guest server CPU/token is reported separately",
+  "after": {
+    "0000:02:00.0": {
+      "vendor": "0x10de",
+      "device": "0x2b85",
+      "driver": "vfio-pci"
+    },
+    "0000:02:00.1": {
+      "vendor": "0x10de",
+      "device": "0x22e8",
+      "driver": "vfio-pci"
+    },
+    "0000:00:0d.0": {
+      "vendor": "0x8086",
+      "device": "0x7ec0",
+      "driver": "vfio-pci"
+    },
+    "0000:00:0d.2": {
+      "vendor": "0x8086",
+      "device": "0x7ec2",
+      "driver": "vfio-pci"
+    }
+  },
+  "gpu_stop": false,
+  "console_sha256": "840be7f4c47c2cb83934758f3a2e4fd758fc28b52816bf2979a7fbad02f02172",
+  "pass": true
+}

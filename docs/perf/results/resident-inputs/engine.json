@@ -1,0 +1,10 @@
+{
+  "git": "dde879bc4f954b809892fd0d660515f42536394a",
+  "release": "b12032 cuda-12.8 x64",
+  "version": "version: 0.8.0-dev (build 12032, commit dde879bc4)\nbuilt with GNU 13.3.0 for Linux x86_64\n",
+  "sha256": {
+    "llama-server": "684ba4aaa98885c37989a78126ae1879d6f457e3d197a6f97e9855e17f3d0d35",
+    "libggml-cuda.so": "b68552971c250e1a3bd770db4335ade97a271e10763ff2f94915517227bfb6b0",
+    "libllama.so": "9cfda7463d62c90410ce360abb3efeeeb4eab59f5834a1a34eae573ed78fb004"
+  }
+}

@@ -12,6 +12,11 @@ def union(intervals):
         total += max(0, b-max(a,end)); end=max(end,b)
     return total
 
+def clipped(events, category, begin, end):
+    return [{**e,'ts':max(begin,e['ts']),'dur':min(end,e['ts']+e['dur'])-max(begin,e['ts'])}
+            for e in events if e.get('cat') in category and e.get('dur',0)>0
+            and e['ts']<end and e['ts']+e['dur']>begin]
+
 p=argparse.ArgumentParser()
 p.add_argument('trace',type=Path)
 p.add_argument('--steps',type=int,required=True)
@@ -23,12 +28,12 @@ gpu=[e for e in events if e.get('cat') in ('kernel','gpu_memcpy','gpu_memset') a
 assert gpu, 'No GPU activities; cannot report zero GPU time'
 begin=min(e['ts'] for e in gpu); end=max(e['ts']+e['dur'] for e in gpu)
 duration=end-begin
-api=[e for e in events if e.get('cat') in ('cuda_runtime','cuda_driver') and e.get('dur',0)>0 and begin<=e['ts']<=end]
+api=clipped(events,('cuda_runtime','cuda_driver'),begin,end)
 kernels=[e for e in gpu if e.get('cat')=='kernel']
 copies=[e for e in gpu if e.get('cat')=='gpu_memcpy']
 busy=union([(e['ts'],e['ts']+e['dur']) for e in gpu])
 launch=[e for e in api if 'launch' in e.get('name','').lower()]
-cpu=[e for e in events if e.get('cat')=='cpu_op' and e.get('dur',0)>0 and begin<=e['ts']<=end]
+cpu=clipped(events,('cpu_op',),begin,end)
 groups={}
 for e in kernels:
     name=e['name']; g=groups.setdefault(name,{'calls':0,'sum_us':0})
@@ -36,6 +41,7 @@ for e in kernels:
 out={'trace_sha256':hashlib.sha256(a.trace.read_bytes()).hexdigest(),
      'analysis_script_sha256':hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),'steps':a.steps,
      'boundary':'first through last GPU activity in supplied trace; instrumented; includes prefill unless separately captured',
+     'cpu_api_interval_policy':'all intersecting intervals, clipped at both ends of GPU activity span',
      'gpu_span_us':duration,'span_us_per_step':duration/a.steps,
      'gpu_busy_fraction':busy/duration,'gpu_union_us_per_step':busy/a.steps,'gpu_gaps_us_per_step':(duration-busy)/a.steps,
      'kernel_count':len(kernels),'kernel_calls_per_step':len(kernels)/a.steps,

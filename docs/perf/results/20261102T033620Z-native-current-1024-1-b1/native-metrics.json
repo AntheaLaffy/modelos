@@ -1,0 +1,63 @@
+[
+  {
+    "prompt_tokens": 1024,
+    "requested_output_tokens": 1,
+    "batch": 1,
+    "repeat": 0,
+    "requests": [
+      {
+        "id": 1000,
+        "due": 119876.471387173,
+        "sent": 119876.472590466,
+        "done": 119877.561790722,
+        "stream_event_times": [
+          119877.561721661
+        ],
+        "stream_event_token_counts": [
+          1
+        ],
+        "exact_single_token_events": true,
+        "itl_seconds": [],
+        "output_tokens": 1,
+        "output_ids": [
+          198
+        ],
+        "error": null,
+        "reason": 0,
+        "client_connection_seconds": 8.927400631364435e-05,
+        "client_request_send_seconds": 4.897499457001686e-05,
+        "ttft_seconds": 1.0891311949962983,
+        "scheduled_arrival_to_first_token_seconds": 1.0903344879916403,
+        "client_dispatch_delay_seconds": 0.0012032929953420535,
+        "metric_contract": "submission-ttft-half-open-arrivals-v2",
+        "slo_pass": false,
+        "slo_unobservable": false
+      }
+    ],
+    "elapsed_seconds": 1.0906054199876962,
+    "output_tokens": 1,
+    "tokens_per_second": 0.9169219056432725,
+    "host_qemu_cpu_seconds": 1.1099999999999994,
+    "host_qemu_cpu_seconds_per_output_token": 1.1099999999999994,
+    "errors": 0,
+    "metric_contract": "submission-ttft-half-open-arrivals-v2",
+    "goodput_window_seconds": 1.0906054199876962,
+    "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
+    "measurement_elapsed_seconds": 1.0906054199876962,
+    "response_elapsed_seconds": 1.0904035489948,
+    "slo_passing_requests": 0,
+    "slo_unobservable_requests": 0,
+    "goodput_lower_bound_tokens_per_second": 0.0,
+    "goodput_upper_bound_tokens_per_second": 0.0,
+    "goodput_lower_bound_requests_per_second": 0.0,
+    "goodput_upper_bound_requests_per_second": 0.0,
+    "slo_goodput_tokens_per_second": 0.0,
+    "slo_goodput_requests_per_second": 0.0,
+    "ttft_p50_seconds": 1.0891311949962983,
+    "ttft_p99_seconds": 1.0891311949962983,
+    "scheduled_arrival_to_first_token_p50_seconds": 1.0903344879916403,
+    "scheduled_arrival_to_first_token_p99_seconds": 1.0903344879916403,
+    "client_dispatch_delay_p50_seconds": 0.0012032929953420535,
+    "client_dispatch_delay_p99_seconds": 0.0012032929953420535
+  }
+]

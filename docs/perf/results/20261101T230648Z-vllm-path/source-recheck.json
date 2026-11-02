@@ -1,0 +1,10 @@
+{
+  "pass": true,
+  "script_sha256": {
+    "bench.py": "1fd6ba1e3a9525d1d11d50567bbcbda896846e8e1801329bdc20715d1798d591",
+    "metrics.py": "40a6ac3c107117388e9f74688d96d3bc7dbe1ffe430b9789722cbcab3a069f6b",
+    "init.sh": "24c92256d28afcff0f0db2cb31364be6e83dd43087afbb295aef89c5fd10f942",
+    "pathbench.py": "4623019e60af28c71fa33c3028a574ad27fd83af095885a3906a414998a4755a"
+  },
+  "method": "Pathbench first revision reconstructed by reversing later llama/counter extensions; every retained execution source byte hash matches original pre-run manifest. Other runtime sources copied unchanged."
+}

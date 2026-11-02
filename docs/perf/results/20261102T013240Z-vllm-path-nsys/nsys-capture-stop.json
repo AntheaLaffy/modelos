@@ -1,0 +1,5 @@
+{
+  "status": 200,
+  "response": "",
+  "boundary": "explicit CUDA profiler stop while server/worker are still alive, before termination"
+}

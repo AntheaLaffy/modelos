@@ -1,0 +1,90 @@
+[
+  {
+    "prompt_tokens": 512,
+    "requested_output_tokens": 8,
+    "batch": 1,
+    "repeat": 0,
+    "requests": [
+      {
+        "id": 1000,
+        "due": 113752.945383772,
+        "sent": 113752.94647702,
+        "done": 113753.408048532,
+        "stream_event_times": [
+          113753.345286536,
+          113753.354154062,
+          113753.363073675,
+          113753.372047461,
+          113753.381051242,
+          113753.389962426,
+          113753.398943309,
+          113753.407997649
+        ],
+        "stream_event_token_counts": [
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        "exact_single_token_events": true,
+        "itl_seconds": [
+          0.008867526004905812,
+          0.008919612999306992,
+          0.008973785996204242,
+          0.009003781000501476,
+          0.008911183991585858,
+          0.008980883008916862,
+          0.009054340000147931
+        ],
+        "output_tokens": 8,
+        "output_ids": [
+          198,
+          198,
+          198,
+          198,
+          198,
+          198,
+          198,
+          198
+        ],
+        "error": null,
+        "reason": 0,
+        "ttft_seconds": 0.3988095160020748,
+        "scheduled_arrival_to_first_token_seconds": 0.3999027639947599,
+        "client_dispatch_delay_seconds": 0.0010932479926850647,
+        "metric_contract": "submission-ttft-half-open-arrivals-v2",
+        "slo_pass": true,
+        "slo_unobservable": false
+      }
+    ],
+    "elapsed_seconds": 0.46381381299579516,
+    "output_tokens": 8,
+    "tokens_per_second": 17.248300451268634,
+    "host_qemu_cpu_seconds": 0.45999999999999996,
+    "host_qemu_cpu_seconds_per_output_token": 0.057499999999999996,
+    "errors": 0,
+    "metric_contract": "submission-ttft-half-open-arrivals-v2",
+    "goodput_window_seconds": 0.46381381299579516,
+    "goodput_boundary": "closed-loop complete synchronized batch cycles, including final response drain",
+    "measurement_elapsed_seconds": 0.46381381299579516,
+    "response_elapsed_seconds": 0.46266475999436807,
+    "slo_passing_requests": 1,
+    "slo_unobservable_requests": 0,
+    "goodput_lower_bound_tokens_per_second": 17.248300451268634,
+    "goodput_upper_bound_tokens_per_second": 17.248300451268634,
+    "goodput_lower_bound_requests_per_second": 2.156037556408579,
+    "goodput_upper_bound_requests_per_second": 2.156037556408579,
+    "slo_goodput_tokens_per_second": 17.248300451268634,
+    "slo_goodput_requests_per_second": 2.156037556408579,
+    "ttft_p50_seconds": 0.3988095160020748,
+    "ttft_p99_seconds": 0.3988095160020748,
+    "scheduled_arrival_to_first_token_p50_seconds": 0.3999027639947599,
+    "scheduled_arrival_to_first_token_p99_seconds": 0.3999027639947599,
+    "client_dispatch_delay_p50_seconds": 0.0010932479926850647,
+    "client_dispatch_delay_p99_seconds": 0.0010932479926850647
+  }
+]

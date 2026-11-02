@@ -1,0 +1,145 @@
+{
+  "model": "local BF16-derived mixed candidate",
+  "revision": "db3a185731e162be9ffa4d52d20d7509939e60e8",
+  "files": [
+    {
+      "file": "mixed/flash-mixed-00001-of-00009.gguf",
+      "bytes": 1481978208,
+      "sha256": "dc6287934b8a75fc3e25905c8c2896125179fa10f5912eb8580b0ab0c16dae05"
+    },
+    {
+      "file": "mixed/flash-mixed-00002-of-00009.gguf",
+      "bytes": 28800138432,
+      "sha256": "81ea612c230e5c3ee1e1036873b316bd6f3d0ba00aa9e12da9238b3ec75ef643"
+    },
+    {
+      "file": "mixed/flash-mixed-00003-of-00009.gguf",
+      "bytes": 5524808544,
+      "sha256": "29dc6dd62a7564a51ae692d6ea0ccb79f5fa55ca72bd77667ea21e1b2809ab7a"
+    },
+    {
+      "file": "mixed/flash-mixed-00004-of-00009.gguf",
+      "bytes": 5542567776,
+      "sha256": "56cdbb236b376f4172407acdc0f41874c4b9b1c48d30d5da4fd87f223a1cd5a7"
+    },
+    {
+      "file": "mixed/flash-mixed-00005-of-00009.gguf",
+      "bytes": 5495185888,
+      "sha256": "cd24f1d0531e40a0d50eb3a0b5848a171db486fb97c4cdfd7ee8495a475203e2"
+    },
+    {
+      "file": "mixed/flash-mixed-00006-of-00009.gguf",
+      "bytes": 5503445024,
+      "sha256": "f6675081122d46df125954c8681b8c75b83d50db5ae5dca4d459873b7e10d6ad"
+    },
+    {
+      "file": "mixed/flash-mixed-00007-of-00009.gguf",
+      "bytes": 5538727776,
+      "sha256": "ed7e787879cffcf1251d2248d324713bc90bd5690ec3d59887cd500e8fc52464"
+    },
+    {
+      "file": "mixed/flash-mixed-00008-of-00009.gguf",
+      "bytes": 5637003808,
+      "sha256": "70abfce0989f281f50ea5750499a8c2d9d0e3a4a60617a788b8c49d0527f81d2"
+    },
+    {
+      "file": "mixed/flash-mixed-00009-of-00009.gguf",
+      "bytes": 769785152,
+      "sha256": "d60561417d4a7ab018014d9a978f50a76038fe7ba6c8659f7698fd159b595513"
+    }
+  ],
+  "image": "/tmp/modelos-perf/disks/resident-mixed.raw",
+  "image_logical_bytes": 73014444032,
+  "image_allocated_bytes": 64839524352,
+  "quantization": {
+    "source_model": "bartowski/Qwen3.8-Flash-Next-GGUF",
+    "source_revision": "db3a185731e162be9ffa4d52d20d7509939e60e8",
+    "source_bf16_files": [
+      "Qwen3.8-Flash-Next-bf16-00001-of-00009.gguf",
+      "Qwen3.8-Flash-Next-bf16-00002-of-00009.gguf",
+      "Qwen3.8-Flash-Next-bf16-00003-of-00009.gguf",
+      "Qwen3.8-Flash-Next-bf16-00004-of-00009.gguf",
+      "Qwen3.8-Flash-Next-bf16-00005-of-00009.gguf",
+      "Qwen3.8-Flash-Next-bf16-00006-of-00009.gguf",
+      "Qwen3.8-Flash-Next-bf16-00007-of-00009.gguf",
+      "Qwen3.8-Flash-Next-bf16-00008-of-00009.gguf",
+      "Qwen3.8-Flash-Next-bf16-00009-of-00009.gguf"
+    ],
+    "imatrix": {
+      "file": "Qwen3.8-Flash-Next-imatrix.gguf",
+      "sha256": "fed6813d84fa71f2a7b87051e2ff5595a22166809f67e233e81e68296c59f2cb",
+      "bytes": 580038752
+    },
+    "quantizer_sha256": "5f37f3c3ce84ee4fae2d2166e44f1607af97c95da0b24e44bf88e59b01cc71c8",
+    "command": [
+      "/tmp/modelos-perf/llama/llama-b12032/llama-quantize",
+      "--imatrix",
+      "/tmp/modelos-perf/quant-inputs/Qwen3.8-Flash-Next-imatrix.gguf",
+      "--keep-split",
+      "--max-buffer-size",
+      "1024",
+      "--tensor-type",
+      ".*ffn_(gate|up)_exps\\.weight=iq2_xxs",
+      "--tensor-type",
+      ".*ffn_down_exps\\.weight=q2_0",
+      "--tensor-type",
+      "^per_layer_token_embd\\.weight$=iq4_nl",
+      "/tmp/modelos-perf/resident-download/bf16/Qwen3.8-Flash-Next-bf16/Qwen3.8-Flash-Next-bf16-00001-of-00009.gguf",
+      "/tmp/modelos-perf/resident-download/mixed/mixed/flash-mixed.gguf",
+      "Q4_K_M",
+      "8"
+    ],
+    "cuda_visible_devices": "",
+    "scheme": "BF16 source; IQ2_XXS routed gate/up, Q2_0 routed down, IQ4_NL PLE, native Q4_K_M remaining tensors; inspect actual output inventories",
+    "quantization_seconds": 2535.5389333860076,
+    "files": [
+      {
+        "file": "mixed/flash-mixed-00001-of-00009.gguf",
+        "bytes": 1481978208,
+        "sha256": "dc6287934b8a75fc3e25905c8c2896125179fa10f5912eb8580b0ab0c16dae05"
+      },
+      {
+        "file": "mixed/flash-mixed-00002-of-00009.gguf",
+        "bytes": 28800138432,
+        "sha256": "81ea612c230e5c3ee1e1036873b316bd6f3d0ba00aa9e12da9238b3ec75ef643"
+      },
+      {
+        "file": "mixed/flash-mixed-00003-of-00009.gguf",
+        "bytes": 5524808544,
+        "sha256": "29dc6dd62a7564a51ae692d6ea0ccb79f5fa55ca72bd77667ea21e1b2809ab7a"
+      },
+      {
+        "file": "mixed/flash-mixed-00004-of-00009.gguf",
+        "bytes": 5542567776,
+        "sha256": "56cdbb236b376f4172407acdc0f41874c4b9b1c48d30d5da4fd87f223a1cd5a7"
+      },
+      {
+        "file": "mixed/flash-mixed-00005-of-00009.gguf",
+        "bytes": 5495185888,
+        "sha256": "cd24f1d0531e40a0d50eb3a0b5848a171db486fb97c4cdfd7ee8495a475203e2"
+      },
+      {
+        "file": "mixed/flash-mixed-00006-of-00009.gguf",
+        "bytes": 5503445024,
+        "sha256": "f6675081122d46df125954c8681b8c75b83d50db5ae5dca4d459873b7e10d6ad"
+      },
+      {
+        "file": "mixed/flash-mixed-00007-of-00009.gguf",
+        "bytes": 5538727776,
+        "sha256": "ed7e787879cffcf1251d2248d324713bc90bd5690ec3d59887cd500e8fc52464"
+      },
+      {
+        "file": "mixed/flash-mixed-00008-of-00009.gguf",
+        "bytes": 5637003808,
+        "sha256": "70abfce0989f281f50ea5750499a8c2d9d0e3a4a60617a788b8c49d0527f81d2"
+      },
+      {
+        "file": "mixed/flash-mixed-00009-of-00009.gguf",
+        "bytes": 769785152,
+        "sha256": "d60561417d4a7ab018014d9a978f50a76038fe7ba6c8659f7698fd159b595513"
+      }
+    ],
+    "total_file_bytes": 64293640608
+  },
+  "boundary": "private ext4 image; QEMU cache=none; guest page cache inside 32768 MiB"
+}

@@ -1,0 +1,5 @@
+{
+  "returncode": 1,
+  "stdout": "",
+  "stderr": "Exportation error: File not found: '/tmp/modelos-perf/traces/20261102T040148Z-oominf-flash-nvfp4-nsys/oominf-nsys.nsys-rep'.\n"
+}

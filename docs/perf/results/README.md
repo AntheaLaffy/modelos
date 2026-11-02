@@ -1,6 +1,7 @@
 # Recorded runs
 
 Machine: g485 RTX 5090 VFIO. Dates and complete versions are in each run manifest/environment.
+Quote 50-52 extensions: [prefill/NVFP4 matrix](../prefill-matrix.md), [Flash-Next cold/warm matrix](../flash-matrix.md), [extended validation](extended-validation.json). These use separate reporters and measurement boundaries.
 This is an evidence index; a passing harness process is not a correctness or 1.3x acceptance claim.
 
 | Run (UTC) | Engine | Process completed | Qualification | GPU stop |
@@ -47,6 +48,10 @@ This is an evidence index; a passing harness process is not a correctness or 1.3
 | [20261101T203224Z-trtllm](20261101T203224Z-trtllm/manifest.json) | trtllm | True | harness completed | False |
 | [20261101T203503Z-trtllm](20261101T203503Z-trtllm/manifest.json) | trtllm | True | harness completed | False |
 | [20261101T203728Z-trtllm](20261101T203728Z-trtllm/manifest.json) | trtllm | True | harness completed | False |
+| [20261101T205409Z-vllm](20261101T205409Z-vllm/manifest.json) | vllm | True | harness completed | False |
+| [20261101T205739Z-sglang](20261101T205739Z-sglang/manifest.json) | sglang | True | harness completed | False |
+| [20261101T210231Z-trtllm](20261101T210231Z-trtllm/manifest.json) | trtllm | True | harness completed | False |
+| [20261101T210532Z-eager](20261101T210532Z-eager/manifest.json) | eager | True | harness completed | False |
 
 Small result JSON/console files are retained here. Large traces, request-level output and caches remain outside Git at each manifest's `raw` path.
 Failed bootstrap trials are superseded by successful runs, when available; they are not zero-throughput measurements.

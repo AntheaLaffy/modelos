@@ -14,8 +14,9 @@ import threading
 import time
 
 import psutil
+from metrics import request_metrics, contract_metrics
 
-MODEL = '/workspaces/models/qwen3-0.6b/hf'
+MODEL = os.getenv('PERF_MODEL', '/workspaces/models/qwen3-0.6b/hf')
 
 def save(path, value):
     path.write_text(json.dumps(value, indent=2, allow_nan=False) + '\n')
@@ -41,7 +42,10 @@ class Meter:
                 while True:
                     row = {'t': time.monotonic()}
                     for key, fn in [('power_w', lambda: nv.nvmlDeviceGetPowerUsage(h) / 1000),
+                                    ('memory_used_bytes', lambda: nv.nvmlDeviceGetMemoryInfo(h).used),
                                     ('gpu_util_percent', lambda: nv.nvmlDeviceGetUtilizationRates(h).gpu),
+                                    ('pcie_rx_kb_s', lambda: nv.nvmlDeviceGetPcieThroughput(h,nv.NVML_PCIE_UTIL_RX_BYTES)),
+                                    ('pcie_tx_kb_s', lambda: nv.nvmlDeviceGetPcieThroughput(h,nv.NVML_PCIE_UTIL_TX_BYTES)),
                                     ('energy_mj', lambda: nv.nvmlDeviceGetTotalEnergyConsumption(h))]:
                         try: row[key] = fn()
                         except nv.NVMLError: row[key] = None
@@ -71,7 +75,13 @@ class Meter:
                 joules = sum((b['t'] - a['t']) * (b['power_w'] + a['power_w']) / 2 for a, b in zip(r, r[1:]))
                 boundary = 'NVML board power trapezoidal integration; first through last sample'
         util = [x['gpu_util_percent'] for x in r if x.get('gpu_util_percent') is not None]
-        return {'board_joules': joules, 'energy_boundary': boundary, 'sample_count': len(r),
+        traffic={}
+        for direction in ('rx','tx'):
+            key=f'pcie_{direction}_kb_s'
+            traffic[f'pcie_{direction}_integrated_kb']=sum((b['t']-a['t'])*(b[key]+a[key])/2 for a,b in zip(r,r[1:])) if len(r)>1 and all(x.get(key) is not None for x in r) else None
+        return {**traffic,'pcie_boundary':'NVML device-wide RX/TX KB/s (20-ms hardware windows), sampled every 50 ms, trapezoidal integral in reported KB; not an exact cumulative byte counter or memcpy-only metric',
+                'vram_used_peak_bytes':max((x['memory_used_bytes'] for x in r if x.get('memory_used_bytes') is not None),default=None),
+                'board_joules': joules, 'energy_boundary': boundary, 'sample_count': len(r),
                 'sample_seconds': r[-1]['t'] - r[0]['t'] if len(r) > 1 else None,
                 'sample_first_monotonic': r[0]['t'] if r else None,
                 'sample_last_monotonic': r[-1]['t'] if r else None,
@@ -95,6 +105,31 @@ def prompts(n, length, shared=False, seed=20261101):
     common = [rng.randrange(1000, 12000) for _ in range(length)]
     return [common[:-1] + [1000 + i] if shared else [rng.randrange(1000, 12000) for _ in range(length)] for i in range(n)]
 
+def host_cpu_snapshot(args):
+    """Bracket cells with a host counter, without assuming guest/host clock sync."""
+    if os.getenv('PERF_HOST_CPU')!='1':return None
+    identifier=str(time.time_ns());begin=time.monotonic()
+    print('PERF_HOST_CPU '+identifier,flush=True)
+    response=args.raw/f'host-cpu-{identifier}.json'
+    while not response.exists():
+        if time.monotonic()-begin>10:raise RuntimeError('Host QEMU CPU counter did not reply')
+        time.sleep(.005)
+    value=json.loads(response.read_text())
+    if value.get('error'):raise RuntimeError(value['error'])
+    assert value['id']==identifier
+    value['guest_round_trip_seconds']=time.monotonic()-begin
+    return value
+
+def host_cpu_result(before,after,tokens):
+    if before is None or after is None:return {'host_qemu_cpu_seconds_per_output_token':None}
+    seconds=after['cpu_seconds']-before['cpu_seconds']
+    assert seconds>=0 and before['pid']==after['pid']
+    return {'host_qemu_cpu_seconds':seconds,
+            'host_qemu_window_seconds':(after['host_sample_monotonic_ns']-before['host_sample_monotonic_ns'])/1e9,
+            'host_qemu_cpu_seconds_per_output_token':seconds/tokens if tokens else None,
+            'host_qemu_cpu_counter_before':before,'host_qemu_cpu_counter_after':after,
+            'host_cpu_boundary':'physical QEMU process user+system CPU, includes guest server/client/kernel/monitor and KVM; excludes outer controller, other host processes and boot/warmup; includes bracketing rendezvous overhead'}
+
 async def request(session, ids, output, backend, due):
     await asyncio.sleep(max(0, due - time.monotonic()))
     start = time.monotonic()
@@ -106,15 +141,19 @@ async def request(session, ids, output, backend, due):
     body['ignore_eos'] = True
     times, token_ids, counts, usage = [], [], [], None
     error = None
+    trace={};encode_start=time.thread_time_ns();payload=json.dumps(body)
+    encode_cpu_ns=time.thread_time_ns()-encode_start;parse_cpu_ns=0
     try:
-        async with session.post('http://127.0.0.1:8000/v1/completions', json=body) as response:
+        async with session.post('http://127.0.0.1:8000/v1/completions', data=payload,
+                headers={'Content-Type':'application/json'},trace_request_ctx=trace) as response:
             if response.status != 200: raise RuntimeError(f'HTTP {response.status}: ' + (await response.text())[:1000])
             # aiohttp iteration yields complete newline-delimited SSE lines.
             async for line in response.content:
                 if not line.startswith(b'data: '): continue
                 payload = line[6:].strip()
                 if payload == b'[DONE]': break
-                d = json.loads(payload)
+                parse_start=time.thread_time_ns();d = json.loads(payload)
+                parse_cpu_ns+=time.thread_time_ns()-parse_start
                 if d.get('usage'): usage = d['usage']
                 for c in d.get('choices', []):
                     lp = c.get('logprobs') or {}
@@ -131,13 +170,12 @@ async def request(session, ids, output, backend, due):
     if ntokens is None and counts and all(x is not None for x in counts): ntokens = sum(counts)
     if ntokens is None: error = error or 'No authoritative output token count'
     if ntokens != sum(x or 0 for x in counts): exact = False; itls = []
-    ttft = times[0] - due if times else None
-    slo = not error and exact and ntokens == output and ttft <= 1.0 and max(itls, default=0) <= .05
-    return {'due': due, 'sent': start, 'done': done, 'ttft_seconds': ttft,
+    return request_metrics({'due': due, 'sent': start, 'done': done,
             'client_dispatch_delay_seconds': start - due, 'itl_seconds': itls,
             'stream_event_times': times, 'stream_event_token_counts': counts,
             'exact_single_token_events': exact, 'output_tokens': ntokens, 'usage': usage,
-            'slo_pass': slo, 'error': error}
+            'error': error,'output_ids':token_ids,'client_json_encode_cpu_ns':encode_cpu_ns,'client_sse_json_parse_cpu_ns':parse_cpu_ns,
+            'client_trace':trace},output)
 
 async def serving(args):
     import aiohttp
@@ -183,6 +221,7 @@ async def serving(args):
                         for repeat in range(3):
                             n = max(32, batch * 2)
                             inputs = prompts(n, length, seed=20261102+len(rows))
+                            host_before=host_cpu_snapshot(args)
                             before = cpu_tree(server.pid)
                             client_cpu = time.process_time()
                             with Meter() as meter:
@@ -192,7 +231,8 @@ async def serving(args):
                                     due = time.monotonic()
                                     results += await asyncio.gather(*(request(session, ids, output, args.backend, due) for ids in inputs[offset:offset+batch]))
                                 elapsed = time.monotonic() - start
-                            row = summarize(results, elapsed, meter, before, cpu_tree(server.pid), time.process_time() - client_cpu)
+                            row = summarize(results, elapsed, meter, before, cpu_tree(server.pid), time.process_time() - client_cpu,output)
+                            row.update(host_cpu_result(host_before,host_cpu_snapshot(args),row['output_tokens']))
                             row.update(prompt_tokens=length, requested_output_tokens=output, batch=batch, repeat=repeat, load='closed-loop synchronized batches', prompt_seed=20261102+len(rows), prefix_state='unique random token IDs per cell; backend default prefix cache retained')
                             rows.append(row)
                             with (args.raw / 'requests.jsonl').open('a') as f:
@@ -201,10 +241,12 @@ async def serving(args):
                             print('PERF_ROW', json.dumps(row), flush=True)
                 # Fixed offered loads include all waiting time, with no client semaphore.
                 for rate in (() if profile_only else (8, 32, 128)):
-                    before = cpu_tree(server.pid); client_cpu = time.process_time(); start = time.monotonic()
+                    host_before=host_cpu_snapshot(args)
+                    before = cpu_tree(server.pid); client_cpu = time.process_time();start = time.monotonic()
                     with Meter() as meter:
                         results = await asyncio.gather(*(request(session, ids, 128, args.backend, start+i/rate) for i, ids in enumerate(prompts(128, 128))))
-                    row = summarize(results, time.monotonic()-start, meter, before, cpu_tree(server.pid), time.process_time()-client_cpu)
+                    row = summarize(results, time.monotonic()-start, meter, before, cpu_tree(server.pid), time.process_time()-client_cpu,128,rate)
+                    row.update(host_cpu_result(host_before,host_cpu_snapshot(args),row['output_tokens']))
                     row.update(prompt_tokens=128, requested_output_tokens=128, offered_requests_per_second=rate, load='open-loop equally spaced arrivals')
                     rows.append(row)
                     with (args.raw / 'requests.jsonl').open('a') as f: f.write(json.dumps({'row':len(rows)-1,'requests':results})+'\n')
@@ -224,23 +266,22 @@ async def serving(args):
                 try: server.wait(timeout=30)
                 except subprocess.TimeoutExpired: os.killpg(server.pid, signal.SIGKILL); server.wait()
 
-def summarize(results, elapsed, meter, cpu0, cpu1, client_cpu):
+def summarize(results, elapsed, meter, cpu0, cpu1, client_cpu, output, offered_rps=None):
     total = sum(r['output_tokens'] or 0 for r in results if not r['error'])
-    ttft = [r['ttft_seconds'] for r in results if r['ttft_seconds'] is not None]
     itl = [v for r in results for v in r['itl_seconds']]
     energy = meter.summary()
     cpu = cpu1 - cpu0 if cpu0 is not None and cpu1 is not None else None
-    return {'elapsed_seconds': elapsed, 'requests': len(results), 'output_tokens': total,
+    row={'elapsed_seconds': elapsed, 'requests': len(results), 'output_tokens': total,
             'tokens_per_second': total / elapsed, 'requests_per_second': len(results) / elapsed,
-            'ttft_p50_seconds': percentile(ttft, .5), 'ttft_p99_seconds': percentile(ttft, .99),
+            'drain_inclusive_output_tokens_per_second':total/elapsed,
             'itl_p50_seconds': percentile(itl, .5), 'itl_p99_seconds': percentile(itl, .99),
             'itl_observations': len(itl), 'exact_itl_requests': sum(r['exact_single_token_events'] for r in results),
-            'slo_goodput_tokens_per_second': sum(r['output_tokens'] for r in results if r['slo_pass']) / elapsed if all(r['exact_single_token_events'] or r['error'] for r in results) else None,
-            'slo_goodput_requests_per_second': sum(r['slo_pass'] for r in results) / elapsed if all(r['exact_single_token_events'] or r['error'] for r in results) else None,
             'errors': sum(bool(r['error']) for r in results), 'server_cpu_seconds': cpu,
             'server_cpu_seconds_per_output_token': cpu / total if cpu is not None and total else None,
             'client_cpu_seconds': client_cpu, 'energy': energy,
             'tokens_per_board_joule': total / energy['board_joules'] if energy['board_joules'] and total else None}
+    row.update(contract_metrics(results,elapsed,output,offered_rps))
+    return row
 
 def eager(args):
     import torch
@@ -264,6 +305,7 @@ def eager(args):
             with torch.inference_mode():
                 generate()
                 for repeat in range(3):
+                    host_before=host_cpu_snapshot(args)
                     with Meter() as meter:
                         cpu = time.process_time(); start = time.monotonic()
                         stamps, result = generate()
@@ -277,6 +319,7 @@ def eager(args):
                                  'slo_goodput_tokens_per_second':batch*output/elapsed if stamps[0]-start<=1 and max(itl)<=.05 else 0,
                                  'tokens_per_board_joule':batch*output/energy['board_joules'] if energy['board_joules'] else None,
                                  'output_ids_raw':str(args.raw / 'eager-output.jsonl')})
+                    rows[-1].update(host_cpu_result(host_before,host_cpu_snapshot(args),batch*output))
                     with (args.raw / 'eager-output.jsonl').open('a') as f:
                         f.write(json.dumps({'row':len(rows)-1,'output_ids':result})+'\n')
                     save(args.out / 'metrics.json', rows)
@@ -316,4 +359,7 @@ if __name__ == '__main__':
         from megakernel import run
         run(args)
     elif args.backend in ('eager','profile'): eager(args)
+    elif os.getenv('PERF_SUITE') in ('path','offload','prefill','quality'):
+        from pathbench import serving as path_serving
+        asyncio.run(path_serving(args))
     else: asyncio.run(serving(args))

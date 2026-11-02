@@ -85,6 +85,9 @@ both use Transformers 5.19.0. TRT-LLM 1.2.1 uses Torch 2.9.1+cu130,
 Transformers 4.57.3 and FlashInfer 0.6.4. Their own dependency sets are retained. Results
 describe these exact versioned configurations, not an engine-independent
 ranking or a converged search of every tuning parameter.
+Serving TTFT and open-loop goodput below use the
+[corrected submission/arrival-window contract](metric-corrections.md),
+recomputed from retained requests. Original measured records remain intact.
 
 The [full matrix](results/matrix.md) contains all input/output shapes,
 latencies, SLO bounds, NVML activity, CPU/output token and board tokens/J,
@@ -121,30 +124,30 @@ observed B1/B16/B64 choice on this shape, while 16384 is marginally faster at
 B4. The detokenization boundary differs as documented above, so these are
 configured service results rather than an isolated GPU-kernel comparison.
 
-For the two useful reference configurations at 128/128, SLO is first token
+For the three selected reference configurations at 128/128, SLO is first token
 <=1 s and **every** token interval <=50 ms, full output required. TTFT includes
-arrival, local HTTP, scheduling, prefill and client receipt. Quantiles below
+actual submission, local HTTP, scheduling, prefill and client receipt. Quantiles below
 are medians of per-repeat quantiles, not a pooled P99. ITL quantiles use only
 requests whose events expose exactly one token each; bundled-token requests
 have unknown true ITL. CPU is guest server-tree CPU, excluding the client;
 energy is GPU board only.
 
-| Engine / batch | Output t/s | TTFT P50/P99 ms | ITL P50/P99 ms | SLO goodput t/s | CPU ms/output token | Output tokens/board J |
+| Engine / batch | Output t/s | Submission TTFT P50/P99 ms | ITL P50/P99 ms | Cycle-window SLO goodput t/s | Guest CPU ms/output token | Output tokens/board J |
 | --- | ---: | --- | --- | --- | ---: | ---: |
-| SGLang Triton / 1 | 757.31 | 7.226 / 10.584 | 1.275 / 1.638 | 757.31 | 1.614 | 2.608 |
-| SGLang Triton / 4 | 2339.17 | 13.276 / 14.334 | 1.617 / 2.261 | 2339.17 | 0.547 | 9.434 |
-| SGLang Triton / 16 | 6965.25 | 27.470 / 31.863 | 2.093 / 3.778 | 6965.25 | 0.205 | 27.910 |
-| SGLang Triton / 64 | 6205.46 | 80.671 / 86.409 | 9.674 / 11.851 | 5963.06 | 0.220 | 43.031 |
-| vLLM 8192 / 1 | 647.53 | 6.702 / 8.489 | 1.503 / 1.888 | unknown [628.02, 647.53] | 1.057 | 2.530 |
-| vLLM 8192 / 4 | 2095.04 | 14.615 / 23.274 | 1.801 / 2.232 | 2095.04 | 0.327 | 9.226 |
-| vLLM 8192 / 16 | 6334.29 | 25.133 / 31.331 | 2.316 / 2.907 | 6334.29 | 0.112 | 27.594 |
-| vLLM 8192 / 64 | 20974.29 | 57.639 / 73.703 | 2.502 / 4.788 | unknown [20974.29, 20974.29]* | 0.054 | 60.450 |
-| TRT-LLM 8192 / 1 | 634.16 | 12.764 / 46.635 | 1.480 / 2.091 | 634.16 | 1.868 | 2.515 |
-| TRT-LLM 8192 / 4 | 1993.87 | 37.029 / 50.755 | 1.811 / 3.112 | 1993.87 | 0.615 | 9.016 |
-| TRT-LLM 8192 / 16 | 6043.98 | 47.333 / 51.565 | 2.398 / 4.495 | 6043.98 | 0.225 | 25.773 |
-| TRT-LLM 8192 / 64 | 20256.51 | 68.078 / 84.162 | 2.467 / 10.120 | 20256.51 | 0.087 | 62.441 |
+| SGLang Triton / 1 | 757.306 | 7.201 / 10.460 | 1.275 / 1.638 | 757.306 | 1.614 | 2.608 |
+| SGLang Triton / 4 | 2339.167 | 12.978 / 14.011 | 1.617 / 2.261 | 2339.167 | 0.547 | 9.434 |
+| SGLang Triton / 16 | 6965.255 | 26.108 / 30.382 | 2.093 / 3.778 | 6965.255 | 0.205 | 27.910 |
+| SGLang Triton / 64 | 6205.463 | 78.885 / 83.271 | 9.674 / 11.851 | 5963.062 | 0.220 | 43.031 |
+| vLLM 8192 / 1 | 647.526 | 6.677 / 8.427 | 1.503 / 1.888 | unknown [628.020, 647.526] | 1.057 | 2.530 |
+| vLLM 8192 / 4 | 2095.043 | 14.400 / 22.962 | 1.801 / 2.232 | 2095.043 | 0.327 | 9.226 |
+| vLLM 8192 / 16 | 6334.289 | 24.652 / 30.202 | 2.316 / 2.907 | 6334.289 | 0.112 | 27.594 |
+| vLLM 8192 / 64 | 20974.291 | 56.177 / 70.398 | 2.502 / 4.788 | unknown [20974.291, 20974.291] | 0.054 | 60.450 |
+| TRT-LLM 8192 / 1 | 634.159 | 12.739 / 46.610 | 1.480 / 2.091 | 634.159 | 1.868 | 2.515 |
+| TRT-LLM 8192 / 4 | 1993.867 | 36.694 / 50.507 | 1.811 / 3.112 | 1993.867 | 0.615 | 9.016 |
+| TRT-LLM 8192 / 16 | 6043.975 | 46.993 / 51.291 | 2.398 / 4.495 | 6043.975 | 0.225 | 25.773 |
+| TRT-LLM 8192 / 64 | 20256.514 | 67.302 / 83.184 | 2.467 / 10.120 | 20256.514 | 0.087 | 62.441 |
 
-*A median of three lower/upper bounds can coincide even though one repeat's
+A median of three lower/upper bounds can coincide even though one repeat's
 point goodput is unknown. This is not exact observability in every repeat.
 The raw repeat bounds remain available. Short board-energy samples carry
 counter-resolution and boundary uncertainty; do not interpret small differences
@@ -155,20 +158,25 @@ semaphore. They reuse a prompt set across load levels, allowing native warm
 prefix hits at later levels. These are real load tests, not a maximum sustained
 capacity result. The following selected runs retain the same machine/versions
 above; values are one arrival train each, not three-repeat estimates.
+Goodput uses `[first_due, first_due+N/rate)` while output throughput includes
+response drain. Several systems can pass the same finite cohort at identical
+arrival-window goodput despite different drain-inclusive output rates; this
+does not establish equal sustained capacity. Scheduled-arrival latency and
+dispatch delay are reported separately from submission TTFT.
 
-| Engine / budget / attention | Offered requests/s | Output t/s | SLO goodput t/s | TTFT P99 ms | ITL P99 ms |
-| --- | ---: | ---: | --- | ---: | ---: |
-| vLLM / 8192 / default | 8 | 1018.14 | unknown [954.50, 1018.14] | 12.104 | 2.486 |
-| vLLM / 8192 / default | 32 | 3887.88 | unknown [3644.89, 3887.88] | 13.708 | 4.695 |
-| vLLM / 8192 / default | 128 | 12855.89 | 12855.89 | 20.258 | 5.627 |
-| SGLang / 8192 / Triton | 8 | 1020.18 | 1020.18 | 11.288 | 2.353 |
-| SGLang / 8192 / Triton | 32 | 3894.27 | 3894.27 | 20.138 | 10.396 |
-| SGLang / 8192 / Triton | 128 | 7430.94 | 2670.49 | 960.084 | 52.169 |
-| SGLang / 8192 / XQA | 32 | 2804.72 | 0.00 | 4327.379 | 12.018 |
-| SGLang / 8192 / XQA | 128 | 7647.83 | 7647.83 | 601.932 | 27.298 |
-| TRT-LLM / 8192 / PyTorch | 8 | 1017.72 | 1017.72 | 45.146 | 8.780 |
-| TRT-LLM / 8192 / PyTorch | 32 | 3864.52 | 3864.52 | 49.702 | 11.843 |
-| TRT-LLM / 8192 / PyTorch | 128 | 7387.49 | 7387.49 | 619.660 | 14.732 |
+| Engine / budget / attention | Offered requests/s | Drain-inclusive output t/s | Arrival-window SLO goodput t/s | Submission TTFT P99 ms | Scheduled-arrival latency P99 ms | Dispatch delay P99 ms | ITL P99 ms |
+| --- | ---: | ---: | --- | ---: | ---: | ---: | ---: |
+| vLLM / 8192 / default | 8 | 1018.138 | unknown [960.000, 1024.000] | 9.255 | 12.104 | 1.082 | 2.486 |
+| vLLM / 8192 / default | 32 | 3887.879 | unknown [3840.000, 4096.000] | 12.455 | 13.708 | 1.071 | 4.695 |
+| vLLM / 8192 / default | 128 | 12855.892 | 16384.000 | 19.521 | 20.258 | 1.071 | 5.627 |
+| SGLang / 8192 / Triton | 8 | 1020.181 | 1024.000 | 9.349 | 11.288 | 1.148 | 2.353 |
+| SGLang / 8192 / Triton | 32 | 3894.270 | 4096.000 | 15.142 | 20.138 | 1.073 | 10.396 |
+| SGLang / 8192 / Triton | 128 | 7430.938 | 5888.000 | 959.013 | 960.084 | 1.195 | 52.169 |
+| SGLang / 8192 / XQA | 32 | 2804.723 | 0.000 | 4326.398 | 4327.379 | 1.685 | 12.018 |
+| SGLang / 8192 / XQA | 128 | 7647.835 | 16384.000 | 601.348 | 601.932 | 1.067 | 27.298 |
+| TRT-LLM / 8192 / PyTorch | 8 | 1017.721 | 1024.000 | 44.385 | 45.146 | 1.824 | 8.780 |
+| TRT-LLM / 8192 / PyTorch | 32 | 3864.523 | 4096.000 | 47.635 | 49.702 | 1.084 | 11.843 |
+| TRT-LLM / 8192 / PyTorch | 128 | 7387.485 | 16384.000 | 618.902 | 619.660 | 1.065 | 14.732 |
 
 The nonmonotonic XQA result is retained literally; its cause is unisolated.
 Warmup uses four B1 requests and does not guarantee every dynamically selected
@@ -218,3 +226,37 @@ uncertainty; longer runs are needed for precise energy comparisons.
 Llama-3.2-1B is optional and is not substituted for a missing Qwen measurement.
 Its gated checkpoint/license and a different architecture would need a separate
 qualified model cache, correctness reference and recorded suite.
+
+## Physical host CPU follow-up
+
+Machine/date: **g485 RTX 5090 VFIO, 2026-11-01 UTC**, four vCPUs / 24 GiB,
+NVIDIA 615.78.08, BF16 Qwen3-0.6B. The follow-up repeats the selected vLLM
+0.32.0 / 8192-budget, SGLang 0.5.23 / Triton / 8192-budget, TRT-LLM 1.2.1 /
+PyTorch / 8192-budget and eager configurations. Torch/Transformers versions,
+complete commands, physical CPU values and measured boundary excess are in
+the generated [host CPU tables](results/host-cpu.md). These are new measured
+runs, not CPU costs inferred from the earlier runs' boot totals.
+All four runs completed: [runtime integrity evidence](results/host-cpu-validation.json)
+covers 153 measured intervals, monotonic counters, distinct request IDs,
+source/console hashes and healthy GPU teardown.
+
+At 128/128, the SGLang follow-up records **758.94 / 2346.49 / 6993.56 token/s**
+at B1/B4/B16. vLLM records **20739.83 token/s at B64**; the original sweep's
+20974.29 remains the highest observed B64 median. The selected configuration
+ranking is unchanged. Keep these repeats distinct from the original sweep;
+they do not establish a statistically significant improvement or regression.
+
+The B1 physical-host CPU costs are **1.677 ms/token for vLLM, 2.002 for SGLang,
+2.673 for TRT-LLM**; B64 costs are **0.0824 / 0.2692 / 0.1428 ms/token**,
+respectively. These include the guest client, kernel, monitor and KVM plus the
+sampling boundary work. SGLang's faster B1 delivery therefore does not imply
+the lowest measured CPU cost. Neither this cross-engine comparison nor the
+gap between physical CPU and guest server CPU isolates an OS contribution.
+
+The serving runs' CPU brackets exceed their traffic intervals by median
+12.12--12.70 ms, with a maximum of 36.39 ms. The longest response round trip
+is 190.42 ms, but delay after the final counter sample is outside that CPU
+bracket. Endpoints, actual windows and 100-Hz counter resolution are retained;
+no correction is guessed. Outer-controller/gateway CPU and whole-machine
+energy remain outside these measurements. The matched ModelOS control and
+the larger sustained/paired protocol in the test plan remain unrun.

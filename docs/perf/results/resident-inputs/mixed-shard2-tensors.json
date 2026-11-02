@@ -1,0 +1,28 @@
+{
+  "file": "/tmp/modelos-perf/resident-download/mixed/mixed/flash-mixed-00002-of-00009.gguf",
+  "file_bytes": 28800138432,
+  "version": 3,
+  "data_offset": 192,
+  "tensors": [
+    {
+      "name": "per_layer_token_embd.weight",
+      "dims": [
+        160,
+        320001536
+      ],
+      "type": 20,
+      "offset": 0,
+      "file_offset": 192,
+      "padded_bytes": 28800138240,
+      "category": "ple"
+    }
+  ],
+  "totals": {
+    "ple": 28800138240
+  },
+  "meta": {
+    "split.no": 1,
+    "split.count": 9,
+    "split.tensors.count": 1224
+  }
+}

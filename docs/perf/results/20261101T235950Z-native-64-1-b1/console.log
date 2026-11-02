@@ -1,0 +1,470 @@
+qemu-system-x86_64: vfio: Cannot reset device 0000:00:0d.2, no available reset mechanism.
+qemu-system-x86_64: vfio: Cannot reset device 0000:00:0d.0, no available reset mechanism.
+qemu-system-x86_64: vfio: Cannot reset device 0000:00:0d.2, no available reset mechanism.
+qemu-system-x86_64: vfio: Cannot reset device 0000:00:0d.0, no available reset mechanism.
+qemu-system-x86_64: warning: vfio_container_dma_map(0x5a7b0d72f840, 0x380000000000, 0x800000000, 0x734340000000) = -22 (Invalid argument)
+0000:02:00.0: PCI peer-to-peer transactions on BARs are not supported.
+[2J[01;01H[=3h[2J[01;01H[2J[01;01H[=3h[2J[01;01HLinux version 6.18.57 (root@coder-43928b23-0a04-46ca-9f22-d6b68e7f8d0b-7d6587654c-jzlb9) (Debian clang version 19.1.7 (3+b1), Debian LLD 19.1.7) #1 SMP Sun Nov  1 23:19:44 UTC 2026
+Command line: console=ttyS0,115200 earlyprintk=serial,ttyS0,115200 printk.time=1 panic=-1 keep_bootcon memmap=1164292K$0x100000000 l1_weights_phys=0x100000000 l1_gpu_bias=0x0 l1_streams=4 ip=10.0.2.15::10.0.2.2:255.255.255.0:modelos:eth0:off efi=noruntime
+BIOS-provided physical RAM map:
+BIOS-e820: [mem 0x0000000000000000-0x000000000009ffff] usable
+BIOS-e820: [mem 0x0000000000100000-0x00000000007fffff] usable
+BIOS-e820: [mem 0x0000000000800000-0x0000000000807fff] ACPI NVS
+BIOS-e820: [mem 0x0000000000808000-0x000000000080afff] usable
+BIOS-e820: [mem 0x000000000080b000-0x000000000080bfff] ACPI NVS
+BIOS-e820: [mem 0x000000000080c000-0x0000000000810fff] usable
+BIOS-e820: [mem 0x0000000000811000-0x00000000008fffff] ACPI NVS
+BIOS-e820: [mem 0x0000000000900000-0x000000007ed3efff] usable
+BIOS-e820: [mem 0x000000007ed3f000-0x000000007edfffff] reserved
+BIOS-e820: [mem 0x000000007ee00000-0x000000007f8ecfff] usable
+BIOS-e820: [mem 0x000000007f8ed000-0x000000007fb6cfff] reserved
+BIOS-e820: [mem 0x000000007fb6d000-0x000000007fb7efff] ACPI data
+BIOS-e820: [mem 0x000000007fb7f000-0x000000007fbfefff] ACPI NVS
+BIOS-e820: [mem 0x000000007fbff000-0x000000007fe91fff] usable
+BIOS-e820: [mem 0x000000007fe92000-0x000000007fe95fff] reserved
+BIOS-e820: [mem 0x000000007fe96000-0x000000007fe97fff] ACPI NVS
+BIOS-e820: [mem 0x000000007fe98000-0x000000007fedbfff] usable
+BIOS-e820: [mem 0x000000007fedc000-0x000000007ff5ffff] reserved
+BIOS-e820: [mem 0x000000007ff60000-0x000000007fffffff] ACPI NVS
+BIOS-e820: [mem 0x00000000e0000000-0x00000000efffffff] reserved
+BIOS-e820: [mem 0x00000000feffc000-0x00000000feffffff] reserved
+BIOS-e820: [mem 0x00000000ffc00000-0x00000000ffffffff] reserved
+BIOS-e820: [mem 0x0000000100000000-0x000000027fffffff] usable
+printk: legacy bootconsole [earlyser0] enabled
+printk: debug: skip boot console de-registration.
+NX (Execute Disable) protection: active
+APIC: Static calls initialized
+user-defined physical RAM map:
+user: [mem 0x0000000000000000-0x000000000009ffff] usable
+user: [mem 0x0000000000100000-0x00000000007fffff] usable
+user: [mem 0x0000000000800000-0x0000000000807fff] ACPI NVS
+user: [mem 0x0000000000808000-0x000000000080afff] usable
+user: [mem 0x000000000080b000-0x000000000080bfff] ACPI NVS
+user: [mem 0x000000000080c000-0x0000000000810fff] usable
+user: [mem 0x0000000000811000-0x00000000008fffff] ACPI NVS
+user: [mem 0x0000000000900000-0x000000007ed3efff] usable
+user: [mem 0x000000007ed3f000-0x000000007edfffff] reserved
+user: [mem 0x000000007ee00000-0x000000007f8ecfff] usable
+user: [mem 0x000000007f8ed000-0x000000007fb6cfff] reserved
+user: [mem 0x000000007fb6d000-0x000000007fb7efff] ACPI data
+user: [mem 0x000000007fb7f000-0x000000007fbfefff] ACPI NVS
+user: [mem 0x000000007fbff000-0x000000007fe91fff] usable
+user: [mem 0x000000007fe92000-0x000000007fe95fff] reserved
+user: [mem 0x000000007fe96000-0x000000007fe97fff] ACPI NVS
+user: [mem 0x000000007fe98000-0x000000007fedbfff] usable
+user: [mem 0x000000007fedc000-0x000000007ff5ffff] reserved
+user: [mem 0x000000007ff60000-0x000000007fffffff] ACPI NVS
+user: [mem 0x00000000e0000000-0x00000000efffffff] reserved
+user: [mem 0x00000000feffc000-0x00000000feffffff] reserved
+user: [mem 0x00000000ffc00000-0x0000000147100fff] reserved
+user: [mem 0x0000000147101000-0x000000027fffffff] usable
+efi: EFI v2.7 by Debian distribution of EDK II
+efi: SMBIOS=0x7f988000 ACPI=0x7fb7e000 ACPI 2.0=0x7fb7e014 MEMATTR=0x7e862418 RNG=0x7fb74018 
+random: crng init done
+Hypervisor detected: KVM
+last_pfn = 0x7fedc max_arch_pfn = 0x400000000
+kvm-clock: Using msrs 4b564d01 and 4b564d00
+kvm-clock: using sched offset of 864078403 cycles
+clocksource: kvm-clock: mask: 0xffffffffffffffff max_cycles: 0x1cd42e4dffb, max_idle_ns: 881590591483 ns
+tsc: Detected 3686.400 MHz processor
+last_pfn = 0x280000 max_arch_pfn = 0x400000000
+x86/PAT: PAT support disabled because CONFIG_X86_PAT is disabled in the kernel.
+x86/PAT: Configuration [0-7]: WB  WT  UC- UC  WB  WT  UC- UC  
+Memory KASLR using RDRAND RDTSC...
+last_pfn = 0x7fedc max_arch_pfn = 0x400000000
+Using GB pages for direct mapping
+Secure boot disabled
+ACPI: Early table checksum verification disabled
+ACPI: RSDP 0x000000007FB7E014 000024 (v02 BOCHS )
+ACPI: XSDT 0x000000007FB7D0E8 00004C (v01 BOCHS  BXPC     00000001      01000013)
+ACPI: FACP 0x000000007FB79000 0000F4 (v03 BOCHS  BXPC     00000001 BXPC 00000001)
+ACPI: DSDT 0x000000007FB7A000 0021EC (v01 BOCHS  BXPC     00000001 BXPC 00000001)
+ACPI: FACS 0x000000007FBDD000 000040
+ACPI: APIC 0x000000007FB78000 000090 (v03 BOCHS  BXPC     00000001 BXPC 00000001)
+ACPI: HPET 0x000000007FB77000 000038 (v01 BOCHS  BXPC     00000001 BXPC 00000001)
+ACPI: MCFG 0x000000007FB76000 00003C (v01 BOCHS  BXPC     00000001 BXPC 00000001)
+ACPI: WAET 0x000000007FB75000 000028 (v01 BOCHS  BXPC     00000001 BXPC 00000001)
+ACPI: Reserving FACP table memory at [mem 0x7fb79000-0x7fb790f3]
+ACPI: Reserving DSDT table memory at [mem 0x7fb7a000-0x7fb7c1eb]
+ACPI: Reserving FACS table memory at [mem 0x7fbdd000-0x7fbdd03f]
+ACPI: Reserving APIC table memory at [mem 0x7fb78000-0x7fb7808f]
+ACPI: Reserving HPET table memory at [mem 0x7fb77000-0x7fb77037]
+ACPI: Reserving MCFG table memory at [mem 0x7fb76000-0x7fb7603b]
+ACPI: Reserving WAET table memory at [mem 0x7fb75000-0x7fb75027]
+Zone ranges:
+  DMA32    [mem 0x0000000000001000-0x00000000ffffffff]
+  Normal   [mem 0x0000000100000000-0x000000027fffffff]
+Movable zone start for each node
+Early memory node ranges
+  node   0: [mem 0x0000000000001000-0x000000000009ffff]
+  node   0: [mem 0x0000000000100000-0x00000000007fffff]
+  node   0: [mem 0x0000000000808000-0x000000000080afff]
+  node   0: [mem 0x000000000080c000-0x0000000000810fff]
+  node   0: [mem 0x0000000000900000-0x000000007ed3efff]
+  node   0: [mem 0x000000007ee00000-0x000000007f8ecfff]
+  node   0: [mem 0x000000007fbff000-0x000000007fe91fff]
+  node   0: [mem 0x000000007fe98000-0x000000007fedbfff]
+  node   0: [mem 0x0000000147101000-0x000000027fffffff]
+Initmem setup node 0 [mem 0x0000000000001000-0x000000027fffffff]
+On node 0, zone DMA32: 1 pages in unavailable ranges
+On node 0, zone DMA32: 96 pages in unavailable ranges
+On node 0, zone DMA32: 8 pages in unavailable ranges
+On node 0, zone DMA32: 1 pages in unavailable ranges
+On node 0, zone DMA32: 239 pages in unavailable ranges
+On node 0, zone DMA32: 193 pages in unavailable ranges
+On node 0, zone DMA32: 786 pages in unavailable ranges
+On node 0, zone DMA32: 6 pages in unavailable ranges
+On node 0, zone Normal: 29221 pages in unavailable ranges
+ACPI: PM-Timer IO Port: 0x608
+ACPI: LAPIC_NMI (acpi_id[0xff] dfl dfl lint[0x1])
+IOAPIC[0]: apic_id 0, version 17, address 0xfec00000, GSI 0-23
+ACPI: INT_SRC_OVR (bus 0 bus_irq 0 global_irq 2 dfl dfl)
+ACPI: INT_SRC_OVR (bus 0 bus_irq 5 global_irq 5 high level)
+ACPI: INT_SRC_OVR (bus 0 bus_irq 9 global_irq 9 high level)
+ACPI: INT_SRC_OVR (bus 0 bus_irq 10 global_irq 10 high level)
+ACPI: INT_SRC_OVR (bus 0 bus_irq 11 global_irq 11 high level)
+ACPI: Using ACPI (MADT) for SMP configuration information
+ACPI: HPET id: 0x8086a201 base: 0xfed00000
+TSC deadline timer available
+CPU topo: Max. logical packages:   1
+CPU topo: Max. logical dies:       1
+CPU topo: Max. dies per package:   1
+CPU topo: Max. threads per core:   1
+CPU topo: Num. cores per package:     4
+CPU topo: Num. threads per package:   4
+CPU topo: Allowing 4 present CPUs plus 0 hotplug CPUs
+kvm-guest: APIC: eoi() replaced with 0xffffffff9a364250()
+kvm-guest: KVM setup pv remote TLB flush
+kvm-guest: setup PV sched yield
+[mem 0x80000000-0xdfffffff] available for PCI devices
+Booting paravirtualized kernel on KVM
+clocksource: refined-jiffies: mask: 0xffffffff max_cycles: 0xffffffff, max_idle_ns: 7645519600211568 ns
+setup_percpu: NR_CPUS:4 nr_cpumask_bits:4 nr_cpu_ids:4 nr_node_ids:1
+percpu: Embedded 32 pages/cpu s100696 r0 d30376 u524288
+Kernel command line: console=ttyS0,115200 earlyprintk=serial,ttyS0,115200 printk.time=1 panic=-1 keep_bootcon memmap=1164292K$0x100000000 l1_weights_phys=0x100000000 l1_gpu_bias=0x0 l1_streams=4 ip=10.0.2.15::10.0.2.2:255.255.255.0:modelos:eth0:off efi=noruntime
+[    0.039091] printk: log buffer data + meta data: 131072 + 458752 = 589824 bytes
+[    0.039608] software IO TLB: area num 4.
+[    0.049503] Built 1 zonelists, mobility grouping on.  Total pages: 1804457
+[    0.049996] mem auto-init: stack:all(zero), heap alloc:off, heap free:off
+[    0.058970] SLUB: HWalign=64, Order=0-1, MinObjects=0, CPUs=4, Nodes=1
+Poking KASLR using RDRAND RDTSC...
+[    0.059664] rcu: Hierarchical RCU implementation.
+[    0.059985] rcu: RCU calculated value of scheduler-enlistment delay is 25 jiffies.
+[    0.060500] NR_IRQS: 4352, nr_irqs: 456, preallocated irqs: 16
+[    0.061051] rcu: srcu_init: Setting srcu_struct sizes based on contention.
+[    0.061522] clocksource: jiffies: mask: 0xffffffff max_cycles: 0xffffffff, max_idle_ns: 7645041785100000 ns
+[    0.062193] ACPI: Core revision 20250807
+[    0.062547] clocksource: hpet: mask: 0xffffffff max_cycles: 0xffffffff, max_idle_ns: 19112604467 ns
+[    0.063277] APIC: Switch to symmetric I/O mode setup
+[    0.063712] x2apic enabled
+[    0.064021] APIC: Switched APIC routing to: physical x2apic
+[    0.064398] kvm-guest: APIC: send_IPI_mask() replaced with 0xffffffff9a364060()
+[    0.064893] kvm-guest: APIC: send_IPI_mask_allbutself() replaced with 0xffffffff9a364070()
+[    0.065450] kvm-guest: setup PV IPIs
+[    0.066193] ..TIMER: vector=0x30 apic1=0 pin1=2 apic2=-1 pin2=-1
+[    0.066609] clocksource: tsc-early: mask: 0xffffffffffffffff max_cycles: 0x6a464ae9873, max_idle_ns: 881590529744 ns
+[    0.067353] Calibrating delay loop (skipped) preset value.. 7372.80 BogoMIPS (lpj=14745600)
+[    0.067997] Last level iTLB entries: 4KB 0, 2MB 0, 4MB 0
+[    0.068354] Last level dTLB entries: 4KB 0, 2MB 0, 4MB 0, 1GB 0
+[    0.068754] mitigations: Enabled attack vectors: SMT mitigations: off
+[    0.069190] Speculative Store Bypass: Vulnerable
+[    0.069499] Spectre V2 : Vulnerable
+[    0.069733] Spectre V1 : Vulnerable: __user pointer sanitization and usercopy barriers only; no swapgs barriers
+[    0.070422] x86/fpu: Supporting XSAVE feature 0x001: 'x87 floating point registers'
+[    0.070953] x86/fpu: Supporting XSAVE feature 0x002: 'SSE registers'
+[    0.071352] x86/fpu: Supporting XSAVE feature 0x004: 'AVX registers'
+[    0.071792] x86/fpu: xstate_offset[2]:  576, xstate_sizes[2]:  256
+[    0.072220] x86/fpu: Enabled xstate features 0x7, context size is 832 bytes, using 'compacted' format.
+[    0.073053] Freeing SMP alternatives memory: 8K
+[    0.073384] pid_max: default: 32768 minimum: 301
+[    0.073758] smpboot: CPU0: Intel(R) Core(TM) Ultra 9 285K (family: 0x6, model: 0xc6, stepping: 0x2)
+[    0.074469] rcu: Hierarchical SRCU implementation.
+[    0.074813] rcu: 	Max phase no-delay instances is 1000.
+[    0.075216] smp: Bringing up secondary CPUs ...
+[    0.075352] smpboot: x86: Booting SMP configuration:
+[    0.075352] .... node  #0, CPUs:      #1 #2 #3
+[    0.075352] smp: Brought up 1 node, 4 CPUs
+[    0.075352] smpboot: Total of 4 processors activated (29491.20 BogoMIPS)
+[    0.075367] Memory: 6896300K/7217828K available (7190K kernel code, 653K rwdata, 124332K rodata, 684K init, 2744K bss, 319816K reserved, 0K cma-reserved)
+[    0.076446] NET: Registered PF_NETLINK/PF_ROUTE protocol family
+[    0.076889] thermal_sys: Registered thermal governor 'step_wise'
+[    0.076942] PCI: ECAM [mem 0xe0000000-0xefffffff] (base 0xe0000000) for domain 0000 [bus 00-ff]
+[    0.077975] PCI: ECAM [mem 0xe0000000-0xefffffff] reserved as E820 entry
+[    0.078446] PCI: Using configuration type 1 for base access
+[    0.078958] ACPI: Added _OSI(Module Device)
+[    0.079251] ACPI: Added _OSI(Processor Device)
+[    0.079354] ACPI: Added _OSI(Processor Aggregator Device)
+[    0.080193] ACPI: 1 ACPI AML tables successfully acquired and loaded
+[    0.080970] ACPI: Interpreter enabled
+[    0.081229] ACPI: PM: (supports S0 S5)
+[    0.081491] ACPI: Using IOAPIC for interrupt routing
+[    0.081842] PCI: Using host bridge windows from ACPI; if necessary, use "pci=nocrs" and report a bug
+[    0.082479] PCI: Using E820 reservations for host bridge windows
+[    0.082935] ACPI: Enabled 2 GPEs in block 00 to 3F
+[    0.084015] ACPI: PCI Root Bridge [PCI0] (domain 0000 [bus 00-ff])
+[    0.084463] acpi PNP0A08:00: _OSC: OS supports [ExtendedConfig ASPM ClockPM Segments MSI HPX-Type3]
+[    0.085095] acpi PNP0A08:00: PCIe port services disabled; not requesting _OSC control
+[    0.085671] PCI host bridge to bus 0000:00
+[    0.085959] pci_bus 0000:00: root bus resource [io  0x0000-0x0cf7 window]
+[    0.086432] pci_bus 0000:00: root bus resource [io  0x0d00-0xffff window]
+[    0.086907] pci_bus 0000:00: root bus resource [mem 0x000a0000-0x000bffff window]
+[    0.087353] pci_bus 0000:00: root bus resource [mem 0x80000000-0xdfffffff window]
+[    0.087877] pci_bus 0000:00: root bus resource [mem 0xf0000000-0xfebfffff window]
+[    0.088408] pci_bus 0000:00: root bus resource [mem 0x380000000000-0x381fffffffff window]
+[    0.088982] pci_bus 0000:00: root bus resource [bus 00-ff]
+[    0.089395] pci 0000:00:00.0: [8086:29c0] type 00 class 0x060000 conventional PCI endpoint
+[    0.090334] pci 0000:00:01.0: [1af4:1000] type 00 class 0x020000 conventional PCI endpoint
+[    0.091819] pci 0000:00:01.0: BAR 0 [io  0x60e0-0x60ff]
+[    0.092183] pci 0000:00:01.0: BAR 1 [mem 0x84085000-0x84085fff]
+[    0.092607] pci 0000:00:01.0: BAR 4 [mem 0x380802050000-0x380802053fff 64bit pref]
+[    0.093120] pci 0000:00:01.0: ROM [mem 0xfffc0000-0xffffffff pref]
+[    0.093928] pci 0000:00:02.0: [10de:2b85] type 00 class 0x030000 conventional PCI endpoint
+[    0.096146] pci 0000:00:02.0: BAR 0 [mem 0x80000000-0x83ffffff]
+[    0.096580] pci 0000:00:02.0: BAR 1 [mem 0x380000000000-0x3807ffffffff 64bit pref]
+[    0.097118] pci 0000:00:02.0: BAR 3 [mem 0x380800000000-0x380801ffffff 64bit pref]
+[    0.097652] pci 0000:00:02.0: BAR 5 [io  0x6000-0x607f]
+[    0.098021] pci 0000:00:02.0: ROM [mem 0xfff80000-0xffffffff pref]
+[    0.098482] pci 0000:00:02.0: Enabling HDA controller
+[    0.098860] pci 0000:00:02.0: Video device with shadowed ROM at [mem 0x000c0000-0x000dffff]
+[    0.099732] pci 0000:00:03.0: [10de:22e8] type 00 class 0x040300 PCIe Root Complex Integrated Endpoint
+[    0.101567] pci 0000:00:03.0: BAR 0 [mem 0x84080000-0x84083fff]
+[    0.103128] pci 0000:00:04.0: [8086:7ec0] type 00 class 0x0c0330 conventional PCI endpoint
+[    0.104293] pci 0000:00:04.0: BAR 0 [mem 0x380802040000-0x38080204ffff 64bit]
+[    0.105228] pci 0000:00:05.0: [8086:7ec2] type 00 class 0x0c0340 conventional PCI endpoint
+[    0.106812] pci 0000:00:05.0: BAR 0 [mem 0x380802000000-0x38080203ffff 64bit]
+[    0.107364] pci 0000:00:05.0: BAR 2 [mem 0x380802054000-0x380802054fff 64bit]
+[    0.108061] pci 0000:00:05.0: supports D1 D2
+[    0.108585] pci 0000:00:1f.0: [8086:2918] type 00 class 0x060100 conventional PCI endpoint
+[    0.109395] pci 0000:00:1f.0: quirk: [io  0x0600-0x067f] claimed by ICH6 ACPI/GPIO/TCO
+[    0.110082] pci 0000:00:1f.2: [8086:2922] type 00 class 0x010601 conventional PCI endpoint
+[    0.111125] pci 0000:00:1f.2: BAR 4 [io  0x60c0-0x60df]
+[    0.111358] pci 0000:00:1f.2: BAR 5 [mem 0x84084000-0x84084fff]
+[    0.112098] pci 0000:00:1f.3: [8086:2930] type 00 class 0x0c0500 conventional PCI endpoint
+[    0.112966] pci 0000:00:1f.3: BAR 4 [io  0x6080-0x60bf]
+[    0.114425] ACPI: PCI: Interrupt link LNKA configured for IRQ 10
+[    0.114885] ACPI: PCI: Interrupt link LNKB configured for IRQ 10
+[    0.115317] ACPI: PCI: Interrupt link LNKC configured for IRQ 11
+[    0.115389] ACPI: PCI: Interrupt link LNKD configured for IRQ 11
+[    0.115821] ACPI: PCI: Interrupt link LNKE configured for IRQ 10
+[    0.116523] ACPI: PCI: Interrupt link LNKF configured for IRQ 10
+[    0.117009] ACPI: PCI: Interrupt link LNKG configured for IRQ 11
+[    0.117489] ACPI: PCI: Interrupt link LNKH configured for IRQ 11
+[    0.117911] ACPI: PCI: Interrupt link GSIA configured for IRQ 16
+[    0.118322] ACPI: PCI: Interrupt link GSIB configured for IRQ 17
+[    0.118738] ACPI: PCI: Interrupt link GSIC configured for IRQ 18
+[    0.119150] ACPI: PCI: Interrupt link GSID configured for IRQ 19
+[    0.119358] ACPI: PCI: Interrupt link GSIE configured for IRQ 20
+[    0.119768] ACPI: PCI: Interrupt link GSIF configured for IRQ 21
+[    0.120184] ACPI: PCI: Interrupt link GSIG configured for IRQ 22
+[    0.120595] ACPI: PCI: Interrupt link GSIH configured for IRQ 23
+[    0.121403] PCI: Using ACPI for IRQ routing
+[    0.161143] clocksource: Switched to clocksource kvm-clock
+[    0.161500] pnp: PnP ACPI init
+[    0.162035] system 00:03: [mem 0xe0000000-0xefffffff window] has been reserved
+[    0.162214] pnp: PnP ACPI: found 4 devices
+[    0.167407] clocksource: acpi_pm: mask: 0xffffff max_cycles: 0xffffff, max_idle_ns: 2085701024 ns
+[    0.168756] NET: Registered PF_INET protocol family
+[    0.169576] IP idents hash table entries: 131072 (order: 8, 1048576 bytes, linear)
+[    0.171512] tcp_listen_portaddr_hash hash table entries: 4096 (order: 4, 65536 bytes, linear)
+[    0.172798] Table-perturb hash table entries: 65536 (order: 6, 262144 bytes, linear)
+[    0.173957] TCP established hash table entries: 65536 (order: 7, 524288 bytes, linear)
+[    0.175175] TCP bind hash table entries: 65536 (order: 9, 2097152 bytes, linear)
+[    0.176402] TCP: Hash tables configured (established 65536 bind 65536)
+[    0.177424] UDP hash table entries: 4096 (order: 6, 262144 bytes, linear)
+[    0.178459] UDP-Lite hash table entries: 4096 (order: 6, 262144 bytes, linear)
+[    0.179567] pci 0000:00:01.0: ROM [mem 0xfffc0000-0xffffffff pref]: can't claim; no compatible bridge window
+[    0.181149] pci 0000:00:01.0: ROM [mem 0x84000000-0x8403ffff pref]: assigned
+[    0.182195] pci_bus 0000:00: resource 4 [io  0x0000-0x0cf7 window]
+[    0.183129] pci_bus 0000:00: resource 5 [io  0x0d00-0xffff window]
+[    0.184061] pci_bus 0000:00: resource 6 [mem 0x000a0000-0x000bffff window]
+[    0.185118] pci_bus 0000:00: resource 7 [mem 0x80000000-0xdfffffff window]
+[    0.186150] pci_bus 0000:00: resource 8 [mem 0xf0000000-0xfebfffff window]
+[    0.187195] pci_bus 0000:00: resource 9 [mem 0x380000000000-0x381fffffffff window]
+[    0.188439] pci 0000:00:03.0: extending delay after power-on from D3hot to 20 msec
+[    0.189713] PCI: CLS 64 bytes, default 64
+[    0.190310] PCI-DMA: Using software bounce buffering for IO (SWIOTLB)
+[    0.191265] software IO TLB: mapped [mem 0x000000007a810000-0x000000007e810000] (64MB)
+[    0.192467] clocksource: tsc: mask: 0xffffffffffffffff max_cycles: 0x6a464ae9873, max_idle_ns: 881590529744 ns
+[    0.194338] ACPI: \_SB_.GSIF: Enabled at IRQ 21
+[    0.195901] NVRM: _sysCreateOs: RM Access Sys Cap creation failed: 0x56
+[    0.448446] ACPI: \_SB_.GSIG: Enabled at IRQ 22
+[    3.064358] MODELOS_NVIDIA: RM/PCI ready, no character devices
+[    3.065300] L1_RM_CONTEXT cpl=0 mm=none
+[    3.065889] L1_RM_CALL root status=0x00000000
+[    3.066574] L1_RM_CALL gpu-id status=0x00000000
+[    3.067686] L1_RM_CALL device status=0x00000000
+[    3.068594] L1_RM_CALL subdevice status=0x00000000
+[    3.069319] L1_RM_CALL classes status=0x00000000
+[    3.070014] L1_RM_PROBE_PASS gpu=0x00000002 classes=122 no_userspace=1
+[    3.074892] L1_TRACE_OP index=0 resource=va status=0x0 value=0xcaf00002 gpu=0x0 bytes=0
+[    3.076389] L1_TRACE_OP index=1 resource=virt status=0x0 value=0xcaf00003 gpu=0x0 bytes=0
+[    3.083067] L1_TRACE_OP index=2 resource=group status=0x0 value=0xcaf00004 gpu=0x0 bytes=0
+[    3.084627] L1_TRACE_OP index=3 resource=ctx status=0x0 value=0xcaf00007 gpu=0x0 bytes=0
+[    3.085849] L1_REPLAY_CALL memory-alloc status=0x00000000
+[    3.087432] L1_REPLAY_CALL memory-gpu-map status=0x00000000
+[    3.088477] L1_REPLAY_CALL memory-cpu-map status=0x00000000
+[    3.089326] L1_REPLAY_MEMORY class=0x40 bytes=2097152 gpu=0x2000000 cpu=ffffb2ac82000000
+[    3.451609] L1_TRACE_OP index=4 resource=local status=0x0 value=0xcaf00008 gpu=0x2000000 bytes=2097152
+[    3.452444] L1_REPLAY_CALL memory-alloc status=0x00000000
+[    3.453636] L1_REPLAY_CALL memory-gpu-map status=0x00000000
+[    3.454049] L1_REPLAY_CALL memory-cpu-map status=0x00000000
+[    3.454446] L1_REPLAY_MEMORY class=0x3e bytes=65536 gpu=0x1000000 cpu=ffffb2ac81ea9000
+[    3.455018] L1_TRACE_OP index=5 resource=host status=0x0 value=0xcaf00009 gpu=0x1000000 bytes=65536
+[    3.455688] L1_REPLAY_CALL memory-alloc status=0x00000000
+[    3.456091] L1_REPLAY_CALL memory-gpu-map status=0x00000000
+[    3.456513] L1_REPLAY_CALL memory-cpu-map status=0x00000000
+[    3.456914] L1_REPLAY_MEMORY class=0x3e bytes=4096 gpu=0x1100000 cpu=ffff91a809134000
+[    3.457478] L1_TRACE_OP index=6 resource=error status=0x0 value=0xcaf0000a gpu=0x1100000 bytes=4096
+[    3.458135] L1_TRACE_OP index=7 resource=usermode status=0x0 value=0xcaf0000b gpu=0x0 bytes=0
+[    3.459559] L1_TRACE_OP index=8 resource=doorbell status=0x0 value=0x0 gpu=0x0 bytes=0
+[    3.461562] L1_TRACE_OP index=9 resource=channel status=0x0 value=0xcaf0000c gpu=0x0 bytes=0
+[    3.467478] L1_TRACE_OP index=10 resource=compute status=0x0 value=0xcaf0000d gpu=0x0 bytes=0
+[    3.468395] L1_TRACE_OP index=11 resource=group status=0x0 value=0xcaf00004 gpu=0x0 bytes=0
+[    3.468992] L1_TRACE_OP index=12 resource=token status=0x0 value=0x40000002 gpu=0x0 bytes=0
+[    3.469592] L1_REPLAY_CALL memory-alloc status=0x00000000
+[    3.473052] L1_REPLAY_CALL memory-gpu-map status=0x00000000
+[    3.477976] L1_REPLAY_CALL memory-cpu-map status=0x00000000
+[    3.478368] L1_REPLAY_MEMORY class=0x40 bytes=1192239104 gpu=0x10000000 cpu=ffffb2acc0000000
+[    3.478956] L1_TRACE_OP index=13 resource=weights status=0x0 value=0xcaf0000e gpu=0x10000000 bytes=1192239104
+[    3.479659] L1_REPLAY_CALL memory-alloc status=0x00000000
+[    3.481485] L1_REPLAY_CALL memory-gpu-map status=0x00000000
+[    3.484574] L1_REPLAY_CALL memory-cpu-map status=0x00000000
+[    3.484966] L1_REPLAY_MEMORY class=0x40 bytes=536870912 gpu=0x60000000 cpu=ffffb2ad20000000
+[    3.485549] L1_TRACE_OP index=14 resource=state status=0x0 value=0xcaf0000f gpu=0x60000000 bytes=536870912
+[    3.486223] L1_TRACE_PASS format=modelos-l1-rm version=1 operations=15 symbols=21 gpu_bias=0x0 weights_phys=0x100000000
+[    3.486981] L1_REPLAY_CALL resource-trace status=0x00000000
+[    3.487373] L1_REPLAY_RESOURCES_PASS token=0x40000002 no_submission=1
+[   54.994674] L1_QWEN_WEIGHTS_READY bytes=1192235008 GPU=0x10000000
+[   54.998933] L1_QWEN_PERSISTENT_SUBMIT regs=78 smem=1028 code_bytes=76288
+[   54.999639] L1_GPU_TCP_PERSISTENT_READY ctas=4 arenas=8 arena_bytes=67108864 no_libcuda=1 launches=1
+[   55.000320] L1_RM_CALL replay-resources status=0x00000000
+[   55.000722] L1_RM_TCP_HANDOFF retained=1 no_userspace=1
+[   55.001114] IPI shorthand broadcast: enabled
+[   55.001420] sched_clock: Marking stable (55001805382, -2169298)->(55006514424, -6878340)
+[   55.002263] MODELOS_SUBMISSION_SKETCH linked ops=ffffffffa1f49a78; hardware validation pending
+[   55.027486] IP-Config: Complete:
+[   55.028032]      device=eth0, hwaddr=52:54:00:12:34:56, ipaddr=10.0.2.15, mask=255.255.255.0, gw=10.0.2.2
+[   55.029610]      host=modelos, domain=, nis-domain=(none)
+[   55.030500]      bootserver=255.255.255.255, rootserver=255.255.255.255, rootpath=
+[   55.030634] Freeing unused kernel image (initmem) memory: 684K
+[   55.032905] Write protecting the kernel read-only data: 133120k
+[   55.034086] Freeing unused kernel image (text/rodata gap) memory: 1000K
+[   55.035270] Freeing unused kernel image (rodata/data gap) memory: 596K
+[   55.036272] modelos: MODELOS_PRIVILEGE cpl=0 cs=0x10 active_mm_init=1
+[   55.037280] modelos-serve: SERVE_MODEL bytes=1192235008 BF16=1 layers=28 userspace_tasks=0 GPU=1
+[   55.038633] modelos-serve: SERVE_USER_ENTRY compiled_out=1 no_initramfs=1
+[   55.040499] modelos: MODELOS_KTHREAD_EXIT result=37 expected=37
+[   55.041446] modelos: worker cpu=0 actual_cpu=0 pid=58 mm=none online
+[   55.041994] modelos-serve: SERVE_WORKER cpu=0 actual_cpu=0 cpl=0 mm=none
+[   55.042036] modelos: worker cpu=1 actual_cpu=1 pid=59 mm=none online
+[   55.043537] modelos-serve: SERVE_WORKER cpu=1 actual_cpu=1 cpl=0 mm=none
+[   55.044596] modelos: worker cpu=2 actual_cpu=2 pid=60 mm=none online
+[   55.045565] modelos-serve: SERVE_WORKER cpu=2 actual_cpu=2 cpl=0 mm=none
+[   55.045611] modelos: worker cpu=3 actual_cpu=3 pid=61 mm=none online
+[   55.047602] modelos-serve: SERVE_WORKER cpu=3 actual_cpu=3 cpl=0 mm=none
+[   55.047609] modelos: MODELOS_READY workers=4 pid=1 pid1_mm=none uptime_ns=55049778444
+[   55.049858] modelos-serve: SERVE_READY port=7373 workers=4 max_domains=8 no_userspace=1
+[   55.148041] L1_GPU_ARENA_ACQUIRE slot=7 request=77 gpu=0x7c000000 bytes=67108864
+[   55.148673] modelos-serve: DOMAIN_ADMIT id=77 prompt=26 budget=1 bytes=67108864
+[   56.027372] L1_GPU_WORKER worker=0 sm=0 cpl=0 mm=none first_start=1793577652586453280 first_end=1793577653461905312
+[   79.227549] L1_GPU_ARENA_RELEASE slot=7 request=77 canaries=32 owner=0
+[   79.233938] modelos-serve: DOMAIN_RELEASE id=77 generated=1 reason=0 bytes=67108864
+[   79.241125] modelos-serve: PERF_NATIVE_DOMAIN id=77 ready_wait_ns=715584 token_send_ns=60248 alloc_ns=393 steps=26 generated=1
+[   79.255499] L1_GPU_ARENA_ACQUIRE slot=7 request=1000 gpu=0x7c000000 bytes=67108864
+[   79.256114] modelos-serve: DOMAIN_ADMIT id=1000 prompt=64 budget=1 bytes=67108864
+[   80.135364] L1_GPU_WORKER worker=1 sm=1 cpl=0 mm=none first_start=1793577676694520288 first_end=1793577677570722496
+[  143.527407] L1_GPU_ARENA_RELEASE slot=7 request=1000 canaries=32 owner=0
+[  143.528037] modelos-serve: DOMAIN_RELEASE id=1000 generated=1 reason=0 bytes=67108864
+[  143.528627] modelos-serve: PERF_NATIVE_DOMAIN id=1000 ready_wait_ns=815726 token_send_ns=23177 alloc_ns=338 steps=64 generated=1
+[  143.539362] L1_GPU_TCP_DRAIN release=1 owners=0 steps=26,64,0,0
+[  143.539924] PERF_NATIVE_STEP id=77 pos=0 worker=0 cpu_begin=55151448624 cpu_submit=55151448780 cpu_done=56029539886 gpu_begin=1793577652586453280 gpu_end=1793577653461905312
+[  143.541325] PERF_NATIVE_STEP id=77 pos=1 worker=0 cpu_begin=56030330624 cpu_submit=56030330668 cpu_done=56909528598 gpu_begin=1793577653465360384 gpu_end=1793577654344444064
+[  143.542709] PERF_NATIVE_STEP id=77 pos=2 worker=0 cpu_begin=56909532996 cpu_submit=56909533044 cpu_done=57793535394 gpu_begin=1793577654344588544 gpu_end=1793577655227611936
+[  143.544097] PERF_NATIVE_STEP id=77 pos=3 worker=0 cpu_begin=57793540394 cpu_submit=57793540489 cpu_done=58681597234 gpu_begin=1793577655228621536 gpu_end=1793577656115556800
+[  143.545481] PERF_NATIVE_STEP id=77 pos=4 worker=0 cpu_begin=58681601458 cpu_submit=58681601494 cpu_done=59573531908 gpu_begin=1793577656116708672 gpu_end=1793577657007464256
+[  143.546859] PERF_NATIVE_STEP id=77 pos=5 worker=0 cpu_begin=59573535844 cpu_submit=59573535881 cpu_done=60469537341 gpu_begin=1793577657008668480 gpu_end=1793577657903678432
+[  143.548240] PERF_NATIVE_STEP id=77 pos=6 worker=0 cpu_begin=60469543289 cpu_submit=60469543418 cpu_done=61369527649 gpu_begin=1793577657904702464 gpu_end=1793577658803717440
+[  143.549628] PERF_NATIVE_STEP id=77 pos=7 worker=0 cpu_begin=61369531757 cpu_submit=61369531798 cpu_done=62273529280 gpu_begin=1793577658804717056 gpu_end=1793577659707706784
+[  143.550924] PERF_NATIVE_STEP id=77 pos=8 worker=0 cpu_begin=62273533551 cpu_submit=62273533599 cpu_done=63181614479 gpu_begin=1793577659708744832 gpu_end=1793577660615582624
+[  143.552093] PERF_NATIVE_STEP id=77 pos=9 worker=0 cpu_begin=63181618091 cpu_submit=63181618130 cpu_done=64093654382 gpu_begin=1793577660616855904 gpu_end=1793577661527636480
+[  143.553235] PERF_NATIVE_STEP id=77 pos=10 worker=0 cpu_begin=64093658635 cpu_submit=64093658672 cpu_done=65009781881 gpu_begin=1793577661528923296 gpu_end=1793577662443664832
+[  143.554348] PERF_NATIVE_STEP id=77 pos=11 worker=0 cpu_begin=65009791072 cpu_submit=65009791308 cpu_done=65929530184 gpu_begin=1793577662445082848 gpu_end=1793577663363752832
+[  143.555459] PERF_NATIVE_STEP id=77 pos=12 worker=0 cpu_begin=65929534448 cpu_submit=65929534485 cpu_done=66853527894 gpu_begin=1793577663364852416 gpu_end=1793577664287372672
+[  143.556565] PERF_NATIVE_STEP id=77 pos=13 worker=0 cpu_begin=66853531463 cpu_submit=66853531509 cpu_done=67781552665 gpu_begin=1793577664288876448 gpu_end=1793577665215397344
+[  143.557692] PERF_NATIVE_STEP id=77 pos=14 worker=0 cpu_begin=67781559543 cpu_submit=67781559660 cpu_done=68713641854 gpu_begin=1793577665216931520 gpu_end=1793577666147337312
+[  143.558794] PERF_NATIVE_STEP id=77 pos=15 worker=0 cpu_begin=68713649094 cpu_submit=68713649302 cpu_done=69649529600 gpu_begin=1793577666149048608 gpu_end=1793577667083400992
+[  143.559888] PERF_NATIVE_STEP id=77 pos=16 worker=0 cpu_begin=69649533135 cpu_submit=69649533173 cpu_done=70589551717 gpu_begin=1793577667084960128 gpu_end=1793577668023217792
+[  143.560987] PERF_NATIVE_STEP id=77 pos=17 worker=0 cpu_begin=70589556891 cpu_submit=70589556996 cpu_done=71533574273 gpu_begin=1793577668025011264 gpu_end=1793577668967131392
+[  143.562076] PERF_NATIVE_STEP id=77 pos=18 worker=0 cpu_begin=71533583517 cpu_submit=71533583758 cpu_done=72481551462 gpu_begin=1793577668969065600 gpu_end=1793577669915091104
+[  143.563163] PERF_NATIVE_STEP id=77 pos=19 worker=0 cpu_begin=72481558035 cpu_submit=72481558167 cpu_done=73433531691 gpu_begin=1793577669917068000 gpu_end=1793577670867008544
+[  143.564254] PERF_NATIVE_STEP id=77 pos=20 worker=0 cpu_begin=73433536515 cpu_submit=73433536552 cpu_done=74389661013 gpu_begin=1793577670869073696 gpu_end=1793577671822858176
+[  143.565365] PERF_NATIVE_STEP id=77 pos=21 worker=0 cpu_begin=74389666139 cpu_submit=74389666251 cpu_done=75349538102 gpu_begin=1793577671825231168 gpu_end=1793577672782989248
+[  143.566473] PERF_NATIVE_STEP id=77 pos=22 worker=0 cpu_begin=75349542725 cpu_submit=75349542766 cpu_done=76313535691 gpu_begin=1793577672785136256 gpu_end=1793577673746883328
+[  143.567584] PERF_NATIVE_STEP id=77 pos=23 worker=0 cpu_begin=76313542473 cpu_submit=76313542591 cpu_done=77281533007 gpu_begin=1793577673749164064 gpu_end=1793577674714822560
+[  143.568681] PERF_NATIVE_STEP id=77 pos=24 worker=0 cpu_begin=77281536499 cpu_submit=77281536534 cpu_done=78253546201 gpu_begin=1793577674717186240 gpu_end=1793577675686690880
+[  143.569776] PERF_NATIVE_STEP id=77 pos=25 worker=0 cpu_begin=78253552354 cpu_submit=78253552585 cpu_done=79229633730 gpu_begin=1793577675689230496 gpu_end=1793577676662606432
+[  143.570876] PERF_NATIVE_STEP id=1000 pos=0 worker=1 cpu_begin=79258812156 cpu_submit=79258812304 cpu_done=80137531853 gpu_begin=1793577676694520288 gpu_end=1793577677570722496
+[  143.571978] PERF_NATIVE_STEP id=1000 pos=1 worker=1 cpu_begin=80139669342 cpu_submit=80139669408 cpu_done=81021545307 gpu_begin=1793577677575403072 gpu_end=1793577678455463104
+[  143.573095] PERF_NATIVE_STEP id=1000 pos=2 worker=1 cpu_begin=81021551962 cpu_submit=81021552083 cpu_done=81905545796 gpu_begin=1793577678457311008 gpu_end=1793577679341289312
+[  143.574195] PERF_NATIVE_STEP id=1000 pos=3 worker=1 cpu_begin=81905551976 cpu_submit=81905552104 cpu_done=82793530921 gpu_begin=1793577679341337056 gpu_end=1793577680229202944
+[  143.575312] PERF_NATIVE_STEP id=1000 pos=4 worker=1 cpu_begin=82793534423 cpu_submit=82793534459 cpu_done=83685543213 gpu_begin=1793577680229345536 gpu_end=1793577681121151680
+[  143.576434] PERF_NATIVE_STEP id=1000 pos=5 worker=1 cpu_begin=83685550285 cpu_submit=83685550431 cpu_done=84581524698 gpu_begin=1793577681121387808 gpu_end=1793577682017007872
+[  143.577568] PERF_NATIVE_STEP id=1000 pos=6 worker=1 cpu_begin=84581528602 cpu_submit=84581528638 cpu_done=85481536176 gpu_begin=1793577682017392448 gpu_end=1793577682917050368
+[  143.578691] PERF_NATIVE_STEP id=1000 pos=7 worker=1 cpu_begin=85481542427 cpu_submit=85481542559 cpu_done=86385533606 gpu_begin=1793577682917432608 gpu_end=1793577683820993152
+[  143.579813] PERF_NATIVE_STEP id=1000 pos=8 worker=1 cpu_begin=86385536960 cpu_submit=86385536997 cpu_done=87293627658 gpu_begin=1793577683821453056 gpu_end=1793577684728865184
+[  143.580945] PERF_NATIVE_STEP id=1000 pos=9 worker=1 cpu_begin=87293632352 cpu_submit=87293632439 cpu_done=88205578753 gpu_begin=1793577684729575424 gpu_end=1793577685640971872
+[  143.582074] PERF_NATIVE_STEP id=1000 pos=10 worker=1 cpu_begin=88205587987 cpu_submit=88205588212 cpu_done=89121534447 gpu_begin=1793577685641557728 gpu_end=1793577686556867392
+[  143.583195] PERF_NATIVE_STEP id=1000 pos=11 worker=1 cpu_begin=89121540822 cpu_submit=89121540955 cpu_done=90041526412 gpu_begin=1793577686557537440 gpu_end=1793577687476784576
+[  143.584321] PERF_NATIVE_STEP id=1000 pos=12 worker=1 cpu_begin=90041529942 cpu_submit=90041529983 cpu_done=90965541465 gpu_begin=1793577687477553184 gpu_end=1793577688400721632
+[  143.585453] PERF_NATIVE_STEP id=1000 pos=13 worker=1 cpu_begin=90965546771 cpu_submit=90965546859 cpu_done=91893531199 gpu_begin=1793577688401597216 gpu_end=1793577689328666656
+[  143.586553] PERF_NATIVE_STEP id=1000 pos=14 worker=1 cpu_begin=91893534912 cpu_submit=91893534948 cpu_done=92825537073 gpu_begin=1793577689329612960 gpu_end=1793577690260636896
+[  143.587655] PERF_NATIVE_STEP id=1000 pos=15 worker=1 cpu_begin=92825543665 cpu_submit=92825543794 cpu_done=93761532382 gpu_begin=1793577690261648960 gpu_end=1793577691196656928
+[  143.588785] PERF_NATIVE_STEP id=1000 pos=16 worker=1 cpu_begin=93761536411 cpu_submit=93761536468 cpu_done=94701575958 gpu_begin=1793577691197668928 gpu_end=1793577692136576704
+[  143.589884] PERF_NATIVE_STEP id=1000 pos=17 worker=1 cpu_begin=94701585708 cpu_submit=94701585980 cpu_done=95645542415 gpu_begin=1793577692137745824 gpu_end=1793577693080504000
+[  143.590981] PERF_NATIVE_STEP id=1000 pos=18 worker=1 cpu_begin=95645548150 cpu_submit=95645548256 cpu_done=96593531123 gpu_begin=1793577693081736096 gpu_end=1793577694028451552
+[  143.592086] PERF_NATIVE_STEP id=1000 pos=19 worker=1 cpu_begin=96593535693 cpu_submit=96593535735 cpu_done=97545530548 gpu_begin=1793577694029751552 gpu_end=1793577694980384704
+[  143.593203] PERF_NATIVE_STEP id=1000 pos=20 worker=1 cpu_begin=97545534781 cpu_submit=97545534817 cpu_done=98501549833 gpu_begin=1793577694981778304 gpu_end=1793577695936217248
+[  143.594304] PERF_NATIVE_STEP id=1000 pos=21 worker=1 cpu_begin=98501554384 cpu_submit=98501554471 cpu_done=99461532310 gpu_begin=1793577695937825632 gpu_end=1793577696896254048
+[  143.595410] PERF_NATIVE_STEP id=1000 pos=22 worker=1 cpu_begin=99461537198 cpu_submit=99461537287 cpu_done=100425742639 gpu_begin=1793577696897836672 gpu_end=1793577697860220544
+[  143.596528] PERF_NATIVE_STEP id=1000 pos=23 worker=1 cpu_begin=100425751633 cpu_submit=100425751875 cpu_done=101393549795 gpu_begin=1793577697862079968 gpu_end=1793577698828362240
+[  143.597664] PERF_NATIVE_STEP id=1000 pos=24 worker=1 cpu_begin=101393554321 cpu_submit=101393554413 cpu_done=102365534222 gpu_begin=1793577698829910912 gpu_end=1793577699800096512
+[  143.598781] PERF_NATIVE_STEP id=1000 pos=25 worker=1 cpu_begin=102365547169 cpu_submit=102365547316 cpu_done=103341527619 gpu_begin=1793577699801931872 gpu_end=1793577700775962016
+[  143.599902] PERF_NATIVE_STEP id=1000 pos=26 worker=1 cpu_begin=103341531501 cpu_submit=103341531550 cpu_done=104321577671 gpu_begin=1793577700777944640 gpu_end=1793577701755944000
+[  143.601028] PERF_NATIVE_STEP id=1000 pos=27 worker=1 cpu_begin=104321587309 cpu_submit=104321587523 cpu_done=105305685686 gpu_begin=1793577701758029344 gpu_end=1793577702740091424
+[  143.602150] PERF_NATIVE_STEP id=1000 pos=28 worker=1 cpu_begin=105305689621 cpu_submit=105305689671 cpu_done=106293630166 gpu_begin=1793577702742160672 gpu_end=1793577703728091648
+[  143.603277] PERF_NATIVE_STEP id=1000 pos=29 worker=1 cpu_begin=106293635171 cpu_submit=106293635285 cpu_done=107285550105 gpu_begin=1793577703730135648 gpu_end=1793577704719985024
+[  143.604405] PERF_NATIVE_STEP id=1000 pos=30 worker=1 cpu_begin=107285555472 cpu_submit=107285555577 cpu_done=108281550452 gpu_begin=1793577704722084384 gpu_end=1793577705715854048
+[  143.605543] PERF_NATIVE_STEP id=1000 pos=31 worker=1 cpu_begin=108281556268 cpu_submit=108281556388 cpu_done=109281524725 gpu_begin=1793577705718114624 gpu_end=1793577706715882016
+[  143.606665] PERF_NATIVE_STEP id=1000 pos=32 worker=1 cpu_begin=109281529972 cpu_submit=109281530014 cpu_done=110285534997 gpu_begin=1793577706718118112 gpu_end=1793577707719748320
+[  143.607792] PERF_NATIVE_STEP id=1000 pos=33 worker=1 cpu_begin=110285538686 cpu_submit=110285538723 cpu_done=111293538235 gpu_begin=1793577707722156512 gpu_end=1793577708727829216
+[  143.608925] PERF_NATIVE_STEP id=1000 pos=34 worker=1 cpu_begin=111293544159 cpu_submit=111293544279 cpu_done=112305581246 gpu_begin=1793577708730191136 gpu_end=1793577709739963712
+[  143.610048] PERF_NATIVE_STEP id=1000 pos=35 worker=1 cpu_begin=112305589249 cpu_submit=112305589442 cpu_done=113321526399 gpu_begin=1793577709742266016 gpu_end=1793577710756118336
+[  143.611172] PERF_NATIVE_STEP id=1000 pos=36 worker=1 cpu_begin=113321529719 cpu_submit=113321529754 cpu_done=114341551709 gpu_begin=1793577710758236128 gpu_end=1793577711776075520
+[  143.612299] PERF_NATIVE_STEP id=1000 pos=37 worker=1 cpu_begin=114341558804 cpu_submit=114341558948 cpu_done=115365546586 gpu_begin=1793577711778295072 gpu_end=1793577712800275840
+[  143.613438] PERF_NATIVE_STEP id=1000 pos=38 worker=1 cpu_begin=115365553244 cpu_submit=115365553390 cpu_done=116393524602 gpu_begin=1793577712802320160 gpu_end=1793577713828341888
+[  143.614558] PERF_NATIVE_STEP id=1000 pos=39 worker=1 cpu_begin=116393528784 cpu_submit=116393528826 cpu_done=117425555078 gpu_begin=1793577713830325440 gpu_end=1793577714860522112
+[  143.615685] PERF_NATIVE_STEP id=1000 pos=40 worker=1 cpu_begin=117425561643 cpu_submit=117425561765 cpu_done=118461549918 gpu_begin=1793577714862389152 gpu_end=1793577715896714048
+[  143.616820] PERF_NATIVE_STEP id=1000 pos=41 worker=1 cpu_begin=118461554676 cpu_submit=118461554766 cpu_done=119501532166 gpu_begin=1793577715898412288 gpu_end=1793577716936942400
+[  143.617939] PERF_NATIVE_STEP id=1000 pos=42 worker=1 cpu_begin=119501535962 cpu_submit=119501536000 cpu_done=120545526001 gpu_begin=1793577716938424128 gpu_end=1793577717981225376
+[  143.619059] PERF_NATIVE_STEP id=1000 pos=43 worker=1 cpu_begin=120545529534 cpu_submit=120545529569 cpu_done=121593627685 gpu_begin=1793577717982448736 gpu_end=1793577719029597696
+[  143.620186] PERF_NATIVE_STEP id=1000 pos=44 worker=1 cpu_begin=121593632446 cpu_submit=121593632536 cpu_done=122645555873 gpu_begin=1793577719030582144 gpu_end=1793577720082031168
+[  143.621519] PERF_NATIVE_STEP id=1000 pos=45 worker=1 cpu_begin=122645563920 cpu_submit=122645564092 cpu_done=123701538606 gpu_begin=1793577720082544672 gpu_end=1793577721138346976
+[  143.622951] PERF_NATIVE_STEP id=1000 pos=46 worker=1 cpu_begin=123701546642 cpu_submit=123701546855 cpu_done=124765535393 gpu_begin=1793577721138558432 gpu_end=1793577722198761632
+[  143.624074] PERF_NATIVE_STEP id=1000 pos=47 worker=1 cpu_begin=124765541318 cpu_submit=124765541476 cpu_done=125833531008 gpu_begin=1793577722202584800 gpu_end=1793577723267098176
+[  143.625207] PERF_NATIVE_STEP id=1000 pos=48 worker=1 cpu_begin=125833535211 cpu_submit=125833535253 cpu_done=126905530035 gpu_begin=1793577723270609792 gpu_end=1793577724339505504
+[  143.626350] PERF_NATIVE_STEP id=1000 pos=49 worker=1 cpu_begin=126905535682 cpu_submit=126905535826 cpu_done=127981605663 gpu_begin=1793577724342641536 gpu_end=1793577725416019776
+[  143.627489] PERF_NATIVE_STEP id=1000 pos=50 worker=1 cpu_begin=127981610424 cpu_submit=127981610517 cpu_done=129061549762 gpu_begin=1793577725418747936 gpu_end=1793577726496735296
+[  143.628619] PERF_NATIVE_STEP id=1000 pos=51 worker=1 cpu_begin=129061556749 cpu_submit=129061556894 cpu_done=130145525411 gpu_begin=1793577726498726368 gpu_end=1793577727581439264
+[  143.629769] PERF_NATIVE_STEP id=1000 pos=52 worker=1 cpu_begin=130145529157 cpu_submit=130145529193 cpu_done=131233531815 gpu_begin=1793577727582730624 gpu_end=1793577728670143936
+[  143.630896] PERF_NATIVE_STEP id=1000 pos=53 worker=1 cpu_begin=131233535465 cpu_submit=131233535501 cpu_done=132325551005 gpu_begin=1793577728670769152 gpu_end=1793577729762683648
+[  143.632023] PERF_NATIVE_STEP id=1000 pos=54 worker=1 cpu_begin=132325557688 cpu_submit=132325557802 cpu_done=133425626179 gpu_begin=1793577729762823232 gpu_end=1793577730859492352
+[  143.633203] PERF_NATIVE_STEP id=1000 pos=55 worker=1 cpu_begin=133425630623 cpu_submit=133425630660 cpu_done=134529532388 gpu_begin=1793577730862928992 gpu_end=1793577731964120768
+[  143.634325] PERF_NATIVE_STEP id=1000 pos=56 worker=1 cpu_begin=134529536169 cpu_submit=134529536207 cpu_done=135637534707 gpu_begin=1793577731966866816 gpu_end=1793577733072698304
+[  143.635446] PERF_NATIVE_STEP id=1000 pos=57 worker=1 cpu_begin=135637538789 cpu_submit=135637538826 cpu_done=136749530058 gpu_begin=1793577733074902112 gpu_end=1793577734185791456
+[  143.636563] PERF_NATIVE_STEP id=1000 pos=58 worker=1 cpu_begin=136749533581 cpu_submit=136749533619 cpu_done=137865534722 gpu_begin=1793577734186930016 gpu_end=1793577735302588224
+[  143.637694] PERF_NATIVE_STEP id=1000 pos=59 worker=1 cpu_begin=137865540181 cpu_submit=137865540270 cpu_done=138989634936 gpu_begin=1793577735302969184 gpu_end=1793577736423583104
+[  143.638811] PERF_NATIVE_STEP id=1000 pos=60 worker=1 cpu_begin=138989638843 cpu_submit=138989638948 cpu_done=140117530690 gpu_begin=1793577736427101312 gpu_end=1793577737552408544
+[  143.639931] PERF_NATIVE_STEP id=1000 pos=61 worker=1 cpu_begin=140117534042 cpu_submit=140117534081 cpu_done=141249533271 gpu_begin=1793577737555029408 gpu_end=1793577738685233952
+[  143.641058] PERF_NATIVE_STEP id=1000 pos=62 worker=1 cpu_begin=141249537202 cpu_submit=141249537250 cpu_done=142385545983 gpu_begin=1793577738687066176 gpu_end=1793577739822827520
+[  143.642177] PERF_NATIVE_STEP id=1000 pos=63 worker=1 cpu_begin=142385551175 cpu_submit=142385551266 cpu_done=143529532360 gpu_begin=1793577739823113824 gpu_end=1793577740963800096
+[  143.655617] L1_RM_FREE status=0x00000000 tcp_drain=1
