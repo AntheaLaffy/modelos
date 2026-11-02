@@ -63,5 +63,5 @@ lines += ['', '## Backend and KV layout', '',
  '## Retention and qualification', '',
  'Duplicate modules across this lane\'s closed runs are hard-linked without changing paths or bytes. cuBLAS logs were compressed losslessly; original hashes are retained in `/workspaces/kernels/compression.json`. Capture failure logs, successful stock controls and native failures remain available. No other lane\'s files were cleaned.', '',
  'Binary extraction is verified independently from native execution. See [BASELINE.md](BASELINE.md) for the unchanged BF16 engine\'s failed strict short FP32 gate and [BREAKDOWN.md](BREAKDOWN.md) for the limits of six-layer attribution. Native Qwen verified tokens and native serving throughput remain unqualified.']
-(out/'EXTRACTION.md').write_text('\n'.join(lines)+'\n')
+(out/'EXTRACTION.md').write_text(('\n'.join(lines)+'\n').replace('20261102T054631Z-capture',Path(d['run']).name))
 print('KERNEL_REPORT_FAMILIES',len(families))
