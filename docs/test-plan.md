@@ -87,7 +87,8 @@ kernel page tables, internal allocators or housekeeping scheduling disappeared.
 The C CPU prototype also does not establish the planned Rust/GPU architecture.
 
 The kernel suite compares each built ELF SHA256 with the trim lane's
-current `controls/summary.json` sysfs-stage after entries when present,
+current `dispatch/summary.json` route-stage after entries when present,
+then `controls/summary.json` sysfs-stage after entries,
 then `events/summary.json` control-stage after entries,
 then `format/vma/measurements.json` after-stage entries and
 `net/final-cpu-measure.json` / `net/final-rust-measure.json`, falling
@@ -103,7 +104,8 @@ tree are recorded and checked against matching trim application evidence.
 The current event-removal record uses an ordered `core.patches` list;
 earlier records use a count plus a hash map. The harness distinguishes those
 field types, and compares the complete ordered hash list before accepting
-a reference tree. `controls/series-application.json` takes precedence over the event and
+a reference tree. `dispatch/series-application.json` (20 core patches) takes precedence over
+`controls/series-application.json`, which takes precedence over the event and
 older matching records. Its 17-patch ordered list uses the same schema as
 the event checkpoint. A reference tree is selected only if every patch hash
 matches; an older tree must never be compared against a newer series.
