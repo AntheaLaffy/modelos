@@ -194,6 +194,30 @@ def integration_acceptance():
     return record
 
 
+
+def release_kernel_source():
+    """Reduce all's peak disk use after both kernel profiles have passed."""
+    source = Path('/workspaces/src/linux-series')
+    assert source.resolve() == source and source.is_dir() and not source.is_symlink()
+    series = json.loads((EVIDENCE/'kernel-series.json').read_text())
+    tree = sp.check_output(['git', '-C', str(source), 'write-tree'], text=True).strip()
+    assert tree == series['reconstructed_tree']
+    retained = []
+    for profile in ('modelos-trim-cpu', 'modelos-trim-cpu-rust'):
+        for tail in ('.config', 'System.map', 'vmlinux', 'arch/x86/boot/bzImage'):
+            path = Path('/workspaces/build')/profile/tail
+            retained.append(dict(path=str(path), bytes=path.stat().st_size, sha256=sha(path)))
+    receipt = dict(removed=str(source), reconstructed_tree=tree,
+                   reason='Both kernel profiles passed; reclaim only disposable reconstructed source before serving build',
+                   retained_final_artifacts=retained,
+                   retained='Canonical patch export/hash/tree evidence, logs and all compiled kernel artifacts; base fork and serving source untouched')
+    (EVIDENCE/'kernel-source-retention.json').write_text(json.dumps(receipt, indent=2)+'\n')
+    shutil.rmtree(source)
+    for artifact in retained:
+        assert sha(artifact['path']) == artifact['sha256']
+    print('KERNEL_SOURCE_RECLAIMED ' + str(source), flush=True)
+
+
 def inside(suite):
     EVIDENCE.mkdir(parents=True, exist_ok=True)
     os.environ.update(JOBS=os.environ.get('JOBS', '4'), OMP_NUM_THREADS='4',
@@ -217,6 +241,8 @@ def inside(suite):
         RESULTS[name] = result
         (EVIDENCE.parent/(name+'.json')).write_text(json.dumps(result, indent=2)+'\n')
         print(f'SUITE_END {name} {result["status"]} {result["seconds"]:.1f}s', flush=True)
+        if suite == 'all' and name == 'kernel' and result['status'] == 'pass':
+            release_kernel_source()
     return int(any(x['status'] != 'pass' for x in RESULTS.values()))
 
 

@@ -65,6 +65,11 @@ Under PVC pressure, completed test sandboxes may lose reproducible source
 checkouts or duplicate flat weights; exact removals and retained hashes are
 recorded in per-run `source-retention.json` / `artifact-retention.json`.
 Per-run result directories, raw evidence and compiled images remain.
+During `all`, after both kernel profiles pass, the harness records and checks
+the reconstructed tree and eight final-artifact hashes, then removes only its
+disposable `linux-series` source directory before building serving. Canonical
+patch/hash/tree evidence and compiled outputs remain; this reduces peak PVC
+use by about 2 GiB without reusing a previous compilation.
 
 ## Levels and exact acceptance
 
@@ -744,3 +749,5 @@ failure; it does not reopen the separately tested default CPU/static recipe.
 Audit A10's protected design numerical/baseline wording remains with Claude.
 The paged-KV wrong-map negative and unavailable historical raw tapes remain
 explicit open owner boundaries, not new wrapper/CPU failures.
+
+Latest attempt `2026-11-02-090904Z-3621739` passed unit/kernel but exhausted the shared PVC during serving compilation/result writing. This is test/infrastructure failure, not a new serving static verdict. The source-retention harness change is awaiting a fresh complete rerun.
