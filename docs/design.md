@@ -21,6 +21,15 @@ training, with P50/P99 latency and tokens/J reported.
 
 Where the advantage can come from (each is a lane's experiment):
 
+Execution-engine choice (quote 48): the OS claim must not be carried by the
+quality of our own kernel. The reference execution engine is a mature
+megakernel framework where one is qualified for sm_120, and otherwise a
+standard fast-kernel set (flash-attention-style attention, cuBLASLt/Triton
+GEMMs) under CUDA Graph, which is what the production engines use. A
+hand-written kernel is kept only as the functional path and as the
+smallest-size experiment. Every comparison reports which engine ran, and
+the OS contribution is measured with the same engine on both sides.
+
 - **Execution:** load-time specialization, fewer and longer-lived kernels,
   fusing the decode loop and sampling, and removing per-step host entry (L1
   replay + a persistent kernel, already shows 320/320 tokens matching).
