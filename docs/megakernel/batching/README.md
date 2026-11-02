@@ -71,7 +71,8 @@ needed; the upstream checkout remains clean at
 
 - Guest: stock Linux 6.12.113, NVIDIA 615.78.08, 4 vCPU, 24 GiB;
   RTX 5090 / SM120, 170 SMs. GPU use is serialized with `gpu.lock` and
-  the lock is released between guests. PCI vendors remain `0x10de`.
+  the lock is released between guests. The GPU vendor remains `0x10de`; companion PCI device vendor values
+  match their own before/after identities.
 - Launch: 170 CTAs, 320 threads/CTA (10 warps), cluster size 1, CLC off,
   static DPS tickets, two 32768-byte weight stages, one scheduler stage.
   Dynamic shared allocation 81920 bytes (required shared structure 81664),
