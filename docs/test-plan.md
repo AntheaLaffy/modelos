@@ -265,6 +265,27 @@ resume. About 14.994 GiB remains quarantined; full ownership/reclaim/control
 plane and gateway recovery remain unqualified. Earlier direct native L1 helper
 resolution failures and fresh-RM WPR2 negatives remain separate.
 
+The latest [L2 firmware-profile receipt](../serve/gpu-l2/results/firmware-profile.json)
+checks the GA10x-only signed firmware pair and regenerated builtin objects
+from recovered, hash-verified inputs. The fixed cubin/2D notification/VA/root
+cleanup passes in the owner guest. Its 78541824-byte image and 17.51% firmware
+profile saving are separate from 2960469 bytes of named RM text (10.82%
+removed, 89.18% retained). ResourceServer creations remain 101 over 21 classes,
+with 62 function-103 class allocations and 200/216 messages; implicit/internal
+objects and three function-4 allocations are outside that class count.
+RM bootstrap, backing/page tables, channels/context and transport remain;
+this still does not pass standalone `gpu-l2` RM-free acceptance. Recovery from
+previously tested builtin bytes is not independent upstream firmware provenance.
+The test lane reads these receipts and does not run the GPU profile.
+
+[Audit A20](audit/2026-11-01-dps-continuity.md) leaves exact optimization
+runner/generator/helper source publication with mega; valid stored numerical
+results remain separate from clean regeneration. A19's direct native-L1
+receiver binding is distinct from the public K receiver. Four K logs lack the
+preload end marker: those durations stay unknown, while their valid
+quiescence/kexec intervals and token checks remain unchanged. These bounds
+apply to C1/C2 status and do not resume the deferred C3 gate.
+
 ## Claim-to-suite map and current status
 
 | Claim in governing design | Suite/evidence that would demonstrate it | Current status |
@@ -281,14 +302,14 @@ failure are in the dated summary under `docs/test-results/`; historical
 October 31 static failures remain immutable.
 
 The [latest consolidated CPU rerun](test-results/2026-11-01-summary.md),
-`2026-11-01-043050Z-2950392` at `b5dc962a`, is **FAIL**. Unit and twenty-patch kernel
+`2026-11-01-045632Z-2998474` at `403a63e3`, is **FAIL**. Unit and twenty-patch kernel
 build/static/KVM pass at trim pin `0fdc1ad9`; source tree
 `04f4b18a9175a1e9537601cdadbbb0784f47dc1a` matches the dispatch record. Integration fails
 before compilation because unchanged `serve/build.sh` finds host `serve_core.c`
 differs from the new serving pin `a2eec0ec`.
 Serving static/runtime checks were not reached; do not substitute the earlier
 passing image. Serve/trim owns source/pin synchronization. The preceding
-041320Z and 034256Z/a2eec0ec and 030716Z/9b1675cd mismatches, 022031Z/805e7ba2 full PASS and all storage/static
+043050Z, 041320Z and 034256Z/a2eec0ec and 030716Z/9b1675cd mismatches, 022031Z/805e7ba2 full PASS and all storage/static
 failures remain retained. No GPU suite or full matched performance experiment
 ran in this test lane.
 

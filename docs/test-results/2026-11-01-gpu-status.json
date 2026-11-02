@@ -662,5 +662,63 @@
       "C2": "bounded instance continuity/reconstruction; full lifecycle unqualified",
       "C3": "deferred_not_demonstrated"
     }
+  },
+  "latest_l2_firmware_and_audit_followup": {
+    "scope": "Read-only committed owner reports, no GPU or guest executed by test lane",
+    "recorded_utc": "2026-11-02T04:57:49.751258+00:00",
+    "project_snapshot": "403a63e38fb2fdadb4e89d3a9781b5b6ce2d245e",
+    "sources": [
+      {
+        "path": "docs/gpu-serve/l2.md",
+        "sha256": "5eebfdc74dc3b87a0028afee11ea314b1bff0285889d60fe9502aa252b09c4fd"
+      },
+      {
+        "path": "serve/gpu-l2/results/firmware-profile.json",
+        "sha256": "8c62530fd77e8c555be6737cac8697c1d16dd69749930656188c6809889dfd73"
+      },
+      {
+        "path": "serve/gpu-l2/results/remaining-rm.json",
+        "sha256": "4be10b2b640324a3c71026d67d24f56a35c209378b852136163c760ba04d75b5"
+      },
+      {
+        "path": "serve/gpu-l2/results/control-methods.json",
+        "sha256": "3f9822f2b086b81b3431bf8fa6def8c9a3171a22518e39f62891a7d1d4988846"
+      },
+      {
+        "path": "docs/audit/2026-11-01-dps-continuity.md",
+        "sha256": "c8522df5deb5d8decafde22cddcef226ab4789c9c0cbe17e43496bcba35b749b"
+      }
+    ],
+    "L2": {
+      "status": "partial_builtin_RM_fixed_cubin_pass; standalone_RM_free_pending",
+      "latest_profile": "ga10x-fw / ga10x-source-fw",
+      "driver": "2d20cb7f8d79d0e1db750ccb6f830098330ed41c",
+      "bzImage_bytes": 78541824,
+      "named_RM_text_bytes": 2960469,
+      "named_RM_reduction_percent": 10.82,
+      "named_RM_retained_percent": 89.18,
+      "resource_server_creations": 101,
+      "resource_classes": 21,
+      "function_103_GSP_class_allocations": 62,
+      "messages": "200/216",
+      "boundary": "Counters exclude implicit/internal objects and three additional function4 allocations. Signed GA10x files are unchanged; unused TU10x pair omitted.17.51% image saving is distinct from named-code reduction or resident memory/performance savings. RM bootstrap/memory/VA/channel/context/transport remain.",
+      "reproducibility": "Owner recovered exact firmware payload bytes from retained builtin objects into its own directory, checked hashes, regenerated both selected assembly objects and passed a new guest. This is tested-object provenance, not independent upstream-package verification. Build preflight rejects unavailable source firmware."
+    },
+    "A20": {
+      "owner": "mega",
+      "status": "source_binding_gap_reported_by_audit",
+      "required": "Publish exact measured optimization runner/generator/helper bytes bound to each accepted/profile manifest; retain actual CUDA-source/extension/token evidence and excluded failures. Newest script must not silently replace historical identity.",
+      "boundaries": "Valid585.071 scheduling observation is retained; no new native same-engine OS pair or full C1. Native-L1 receiver A19 remains separate from publicly bound K receiver."
+    },
+    "K_preload_A12": {
+      "owner": "kexec",
+      "status": "four_of_six_raw_logs_missing_LOAD_END_as_audited",
+      "required": "Keep absent preload durations unknown; future preload timing requires both endpoints. Existing valid quiescence/kexec intervals and token verdicts unchanged."
+    },
+    "claims": {
+      "C1": "not_demonstrated",
+      "C2": "partial_owner_evidence_full_lifecycle_unqualified",
+      "C3": "deferred_not_demonstrated"
+    }
   }
 }

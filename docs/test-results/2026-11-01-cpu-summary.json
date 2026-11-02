@@ -1,11 +1,11 @@
 {
-  "run": "2026-11-01-043050Z-2950392",
-  "commit": "b5dc962a13200094eb69bc5c1f2b457549ceaf0d",
+  "run": "2026-11-01-045632Z-2998474",
+  "commit": "403a63e38fb2fdadb4e89d3a9781b5b6ce2d245e",
   "overall": "fail",
   "suites": [
     {
       "suite": "unit",
-      "started_utc": "2026-11-02T04:31:13.467391+00:00",
+      "started_utc": "2026-11-02T04:56:53.540230+00:00",
       "checks": {
         "fresh_reference_matches_pin": true,
         "layer_numerics": "numerics.json",
@@ -13,22 +13,22 @@
         "domain_lifecycle": "covered by integration on the real kernel; no standalone host domain unit API"
       },
       "status": "pass",
-      "seconds": 124.90071535110474,
-      "commit": "b5dc962a13200094eb69bc5c1f2b457549ceaf0d",
-      "run": "2026-11-01-043050Z-2950392",
-      "evidence": "2026-11-01-043050Z-2950392/evidence"
+      "seconds": 113.83519840240479,
+      "commit": "403a63e38fb2fdadb4e89d3a9781b5b6ce2d245e",
+      "run": "2026-11-01-045632Z-2998474",
+      "evidence": "2026-11-01-045632Z-2998474/evidence"
     },
     {
       "suite": "kernel",
-      "started_utc": "2026-11-02T04:33:18.368143+00:00",
+      "started_utc": "2026-11-02T04:58:47.375511+00:00",
       "checks": {
         "modelos-trim-cpu": {
           "bzImage_bytes": 644096,
           "bzImage_limit": 708608,
-          "image_sha256": "0adf7e7f64bbf56915aa78e12b2123914d7792b6929ac5cc947c951f2233689d",
+          "image_sha256": "deeab1c7461250dbf96e0d337086dc2d2b721bab23ffa4f2c309387ef0783ada",
           "config_sha256": "d80307ffbc3d8a7986f76124cfeab64e1cd390c866c36f73e3003c2ddb84bc04",
           "vmlinux_bytes": 10999496,
-          "vmlinux_sha256": "a5ab1c8e4eaae541dc9fd91f134683af9b5a6fe4b478052361764d0a2428ddb6",
+          "vmlinux_sha256": "7e8e026c4e8ef7b4219d023a1e89a7f2b1ed3fda9a19942d22956805a0d5f528",
           "entry_audit_pass": true,
           "entry_audit": {
             "file": "/workspaces/build/modelos-trim-cpu/vmlinux",
@@ -55,10 +55,10 @@
         "modelos-trim-cpu-rust": {
           "bzImage_bytes": 644096,
           "bzImage_limit": 708608,
-          "image_sha256": "65f04af63e7480a682e8ef5af8ced6355c3a97a5fd3675315c4fc9e51e4f4ba7",
+          "image_sha256": "d1c264e6cc0052df21f3fa13929c4bddef22907f3be27919c7849c31b0f41df8",
           "config_sha256": "943d280a8fee0d23295eadb34bde7db4b3b26bac8c53b54409bab5b1cf5335d2",
           "vmlinux_bytes": 11010800,
-          "vmlinux_sha256": "7b9d9fa0af7aecb63bc504189dfbf0a7c7f71ce8fa047a2881017f00a5acbc20",
+          "vmlinux_sha256": "12315833bcd8166efd35781f2662302b09cdde3c7228cbe18812efd574968772",
           "entry_audit_pass": true,
           "entry_audit": {
             "file": "/workspaces/build/modelos-trim-cpu-rust/vmlinux",
@@ -84,23 +84,23 @@
         }
       },
       "status": "pass",
-      "seconds": 286.73448944091797,
-      "commit": "b5dc962a13200094eb69bc5c1f2b457549ceaf0d",
-      "run": "2026-11-01-043050Z-2950392",
-      "evidence": "2026-11-01-043050Z-2950392/evidence"
+      "seconds": 291.3766574859619,
+      "commit": "403a63e38fb2fdadb4e89d3a9781b5b6ce2d245e",
+      "run": "2026-11-01-045632Z-2998474",
+      "evidence": "2026-11-01-045632Z-2998474/evidence"
     },
     {
       "suite": "integration",
-      "started_utc": "2026-11-02T04:38:05.102829+00:00",
+      "started_utc": "2026-11-02T05:03:38.752291+00:00",
       "status": "fail",
       "error": "integration-build.log: command exited 1; see evidence",
       "traceback": "Traceback (most recent call last):\n  File \"/workspaces/repository/tests/run.py\", line 200, in inside\n    result['checks'] = globals()[name]()\n                       ~~~~~~~~~~~~~~~^^\n  File \"/workspaces/repository/tests/run.py\", line 140, in integration\n    command(['bash', 'serve/build.sh'], 'integration-build.log')\n    ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/workspaces/repository/tests/run.py\", line 28, in command\n    raise RuntimeError(f'{log}: command exited {result.returncode}; see evidence')\nRuntimeError: integration-build.log: command exited 1; see evidence\n",
       "owning_lane": "serve/trim",
       "triage": "Owner handoff: inspect the raw command and static/runtime evidence; test lane does not change product code.",
-      "seconds": 45.6992027759552,
-      "commit": "b5dc962a13200094eb69bc5c1f2b457549ceaf0d",
-      "run": "2026-11-01-043050Z-2950392",
-      "evidence": "2026-11-01-043050Z-2950392/evidence"
+      "seconds": 23.11834955215454,
+      "commit": "403a63e38fb2fdadb4e89d3a9781b5b6ce2d245e",
+      "run": "2026-11-01-045632Z-2998474",
+      "evidence": "2026-11-01-045632Z-2998474/evidence"
     }
   ],
   "integration_static": {
@@ -115,10 +115,10 @@
   "gpu": "not run by CPU lane",
   "performance": "not_run; unchanged exact primary/launch/scene matrices and governing design/operator hashes verified",
   "isolation": "not_run",
-  "source_provenance": "2026-11-01-043050Z-2950392/source-provenance.json",
+  "source_provenance": "2026-11-01-045632Z-2998474/source-provenance.json",
   "failure_owner": "serve/trim",
   "failure_phase": "serve_source_consistency_before_build",
   "previous_full_pass": "2026-11-01-022031Z-2705975",
-  "previous_source_mismatch": "2026-11-01-041320Z-2905759",
+  "previous_source_mismatch": "2026-11-01-043050Z-2950392",
   "performance_protocol_commit": "f196f6839b0e748aa2185df151227ba0cadb2dd2"
 }

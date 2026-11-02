@@ -1,10 +1,10 @@
-# CPU test run 2026-11-01-043050Z-2950392
+# CPU test run 2026-11-01-045632Z-2998474
 
-Overall **FAIL**, clean committed snapshot `b5dc962a13200094eb69bc5c1f2b457549ceaf0d`.
+Overall **FAIL**, clean committed snapshot `403a63e38fb2fdadb4e89d3a9781b5b6ce2d245e`.
 Command: `JOBS=4 tests/run.sh all`, `yunwei356/modelos-dev` on lab.
-Unit **PASS** (124.9s); kernel **PASS**
-(286.7s); integration **FAIL**
-(45.7s).
+Unit **PASS** (113.8s); kernel **PASS**
+(291.4s); integration **FAIL**
+(23.1s).
 
 The official 20-patch deletion export applies to pristine v6.18.57. All ordered
 patch hashes and source tree `04f4b18a9175a1e9537601cdadbbb0784f47dc1a` match the trim
@@ -26,12 +26,12 @@ publication failure for **serve/trim**, not a new runtime or four-symbol static
 verdict. Preserve the equality gate; publish matching intended CPU sources
 and pin, then rerun the clean suite. No product code was changed.
 
-[Exact hashes and no-guest evidence](2026-11-01-043050Z-2950392/source-provenance.json),
-[source diff](2026-11-01-043050Z-2950392/evidence/serve_core.c-source-mismatch.diff),
-[raw serving build output](2026-11-01-043050Z-2950392/evidence/integration-build.log),
-[all suite receipts](2026-11-01-043050Z-2950392/run.json).
+[Exact hashes and no-guest evidence](2026-11-01-045632Z-2998474/source-provenance.json),
+[source diff](2026-11-01-045632Z-2998474/evidence/serve_core.c-source-mismatch.diff),
+[raw serving build output](2026-11-01-045632Z-2998474/evidence/integration-build.log),
+[all suite receipts](2026-11-01-045632Z-2998474/run.json).
 
-The prior `041320Z` and `034256Z`/`a2eec0ec`, and `030716Z`/`9b1675cd` source mismatches and older `022031Z`/`805e7ba2`
+The prior `043050Z`, `041320Z` and `034256Z`/`a2eec0ec`, and `030716Z`/`9b1675cd` source mismatches and older `022031Z`/`805e7ba2`
 full PASS remain separate retained runs. Neither substitutes for this result.
 No GPU was accessed. GPU wrappers remain owner-run only; performance protocol
 is **not_run**. C1 unproved; C2 partial owner evidence/full lifecycle
@@ -64,3 +64,12 @@ Publication follow-up: the production-kernel owner has published source/license
 provenance under docs/kernels/. Capture/native acceptance remains pending.
 These standalone GPU tools do not alter the tested CPU inputs and were not
 executed here. See the per-run source-provenance.json freshness record.
+
+Latest L2/audit owner follow-up: GA10x-only firmware and regenerated inputs
+pass the owner fixed-cubin/cleanup gates, with78541824-byte image and10.82%
+named RM reduction;89.18% of named RM text and bootstrap/backing/context/
+transport remain. Standalone RM-free acceptance is pending. Mega owns A20: exact
+measured optimization runner/generator/helper source bindings must be published
+without replacing historical hashes. Kexec owns missing preload LOAD_END in
+four of six logs: durations stay unknown; valid recovery intervals are unchanged.
+Exact source hashes and scope are in the GPU status JSON. No GPU ran here.
