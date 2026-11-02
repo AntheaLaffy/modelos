@@ -31,14 +31,17 @@
     "compute",
     "token",
     "weights",
-    "state"
+    "state",
+    "state_gpu",
+    "staging"
   ],
   "defaults": {
     "gpu_bias": 0,
     "weights_phys": 4294967296,
     "model_bytes": 1192235008,
     "state_bytes": 67108864,
-    "host_bytes": 65536
+    "host_bytes": 65536,
+    "state_gpu": 1610612736
   },
   "templates": {
     "virtual": "000000000000000000000000000000000000000000000000",
@@ -317,7 +320,11 @@
       "out": "weights",
       "template": "local_memory",
       "cls": 64,
-      "size": 1192239104,
+      "size": {
+        "symbol": "model_bytes",
+        "field": "value",
+        "add": 4096
+      },
       "gpu": {
         "symbol": "gpu_bias",
         "field": "value",
@@ -338,12 +345,27 @@
         "add": 0
       },
       "gpu": {
-        "symbol": "gpu_bias",
+        "symbol": "state_gpu",
         "field": "value",
-        "add": 1610612736
+        "add": 0
       },
       "cache": 2,
       "source_call": 132,
+      "qwen_only": 1
+    },
+    {
+      "op": "memory",
+      "out": "staging",
+      "template": "system_memory",
+      "cls": 62,
+      "size": 4194304,
+      "gpu": {
+        "symbol": "gpu_bias",
+        "field": "value",
+        "add": 67108864
+      },
+      "cache": 0,
+      "source_call": null,
       "qwen_only": 1
     }
   ],

@@ -6,6 +6,7 @@ sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'launch'))
 from image import sections,bits
 from variants import field
 p=argparse.ArgumentParser();p.add_argument('build',type=Path);p.add_argument('--grid-multiplier',type=int,choices=[1,2,3],default=1);p.add_argument('--block',type=int,choices=[128,256,512],default=256);p.add_argument('--template',type=Path,default=Path('/workspaces/repository/serve/gpu-l1/launch/graph-parallel.json'));a=p.parse_args();j=json.loads(a.template.read_text());sec=sections(a.build/'parallel.cubin');report=json.loads((a.build/'parallel-compiler.json').read_text());nodes=[]
+assert a.block==256 or report.get('prefill_backend') not in ('tf32x3','bf16x3'), 'tensor prefill uses eight-warp CTAs'
 entries=['qwen_parallel','qwen_parallel_resident']+(['modelos_upload'] if report.get('upload') else [])
 for i,name in enumerate(entries):
  n=copy.deepcopy(j['nodes'][0]);n['id']=i;n['entry']=name;n['next']=-1;n['code']=sec['.text.'+name].hex();n['constant0']=sec['.nv.constant0.'+name].hex()

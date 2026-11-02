@@ -23,9 +23,9 @@ python3 serve/gpu-l1/throughput/fast.py --stage tree64-reduce --upload \
 python3 serve/gpu-l1/throughput/rebind.py /workspaces/build/gpu-serve/throughput/tree64-reduce
 python3 serve/gpu-l1/throughput/prepare-thin.py
 flock /workspaces/gpu.lock python3 serve/gpu-l1/record.py \
-  --build /workspaces/build/gpu-serve/throughput/tree64-reduce \
-  --reference-root /workspaces/build/gpu-serve/throughput/thin \
-  --variant tree64-reduce --extended --batch-prefill --prefill-tile 64 \
+  --build /workspaces/build/gpu-serve/throughput/thin \
+  --reference-root /workspaces/build/gpu-serve/launch/root \
+  --variant /workspaces/build/gpu-serve/throughput/tree64-reduce/parallel.cubin --extended --batch-prefill --prefill-tile 64 \
   --name l1-throughput-tree64-reduce-reference --workload parallel \
   --expect 'GRAPH_QWEN_PASS cases=6 tokens=448' --timeout 1000 --workspace-readonly
 python3 serve/gpu-l1/throughput/analyze-stages.py

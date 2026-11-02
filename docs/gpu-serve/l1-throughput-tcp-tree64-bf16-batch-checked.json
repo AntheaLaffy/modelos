@@ -1,0 +1,404 @@
+{
+  "pass": true,
+  "profile": "tree64-bf16-batch",
+  "checked_output_tokens": 13784,
+  "requests": 302,
+  "rows": [
+    {
+      "shape": [
+        128,
+        128
+      ],
+      "batch": 1,
+      "repeat": 0,
+      "requests": 16,
+      "tokens_per_second": 189.49148303964938,
+      "slo_goodput_tokens_per_second": 189.49148303964938,
+      "ttft_p50_ms": 34.05402900534682,
+      "ttft_p99_ms": 35.543799996958114,
+      "host_window_ms": 10807.87361599505,
+      "gpu_work_ms_sum": 10719.0904,
+      "request_mean_ms": {
+        "gpu": 669.94315,
+        "submit": 0.0537930625,
+        "submit_queue_wait": 0.0088841875,
+        "scheduler_wait": 0.2080970625,
+        "send": 0.5076715625,
+        "alloc": 0.0646493125,
+        "release": 0.0211194375,
+        "compute": 673.205919125,
+        "prefill": 32.9317553125,
+        "decode": 640.2741638125,
+        "gpu_prefill": 32.880176,
+        "gpu_decode": 637.062974
+      },
+      "guest_page_fault_entries_max": 0
+    },
+    {
+      "shape": [
+        128,
+        128
+      ],
+      "batch": 1,
+      "repeat": 1,
+      "requests": 16,
+      "tokens_per_second": 189.5705305602847,
+      "slo_goodput_tokens_per_second": 189.5705305602847,
+      "ttft_p50_ms": 34.08668599149678,
+      "ttft_p99_ms": 34.4613780034706,
+      "host_window_ms": 10803.366926003946,
+      "gpu_work_ms_sum": 10718.188736,
+      "request_mean_ms": {
+        "gpu": 669.886796,
+        "submit": 0.054241,
+        "submit_queue_wait": 0.0087986875,
+        "scheduler_wait": 0.2050239375,
+        "send": 0.5249195,
+        "alloc": 0.06384225,
+        "release": 0.02091825,
+        "compute": 673.10408575,
+        "prefill": 32.9322029375,
+        "decode": 640.1718828125,
+        "gpu_prefill": 32.881608,
+        "gpu_decode": 637.005188
+      },
+      "guest_page_fault_entries_max": 0
+    },
+    {
+      "shape": [
+        128,
+        128
+      ],
+      "batch": 1,
+      "repeat": 2,
+      "requests": 16,
+      "tokens_per_second": 189.3259118799394,
+      "slo_goodput_tokens_per_second": 189.3259118799394,
+      "ttft_p50_ms": 34.111713990569115,
+      "ttft_p99_ms": 35.36026999063324,
+      "host_window_ms": 10817.325423995499,
+      "gpu_work_ms_sum": 10730.310688,
+      "request_mean_ms": {
+        "gpu": 670.644418,
+        "submit": 0.05424925,
+        "submit_queue_wait": 0.0089355625,
+        "scheduler_wait": 0.2063446875,
+        "send": 0.4945459375,
+        "alloc": 0.065614875,
+        "release": 0.02085925,
+        "compute": 673.863350625,
+        "prefill": 32.9942759375,
+        "decode": 640.8690746875,
+        "gpu_prefill": 32.944072,
+        "gpu_decode": 637.700346
+      },
+      "guest_page_fault_entries_max": 0
+    },
+    {
+      "shape": [
+        64,
+        1
+      ],
+      "batch": 1,
+      "repeat": 0,
+      "requests": 16,
+      "tokens_per_second": 60.51105023224007,
+      "slo_goodput_tokens_per_second": 60.51105023224007,
+      "ttft_p50_ms": 16.320805996656418,
+      "ttft_p99_ms": 16.690624004695565,
+      "host_window_ms": 264.41451501159463,
+      "gpu_work_ms_sum": 242.970592,
+      "request_mean_ms": {
+        "gpu": 15.185662,
+        "submit": 0.0010440625,
+        "submit_queue_wait": 0.000120625,
+        "scheduler_wait": 0.0032708125,
+        "send": 0.0190001875,
+        "alloc": 0.064117,
+        "release": 0.0218690625,
+        "compute": 15.21110275,
+        "prefill": 15.21110275,
+        "decode": 0.0,
+        "gpu_prefill": 15.185662,
+        "gpu_decode": 0.0
+      },
+      "guest_page_fault_entries_max": 0
+    },
+    {
+      "shape": [
+        64,
+        1
+      ],
+      "batch": 1,
+      "repeat": 1,
+      "requests": 16,
+      "tokens_per_second": 60.72025170867212,
+      "slo_goodput_tokens_per_second": 60.72025170867212,
+      "ttft_p50_ms": 16.280273004667833,
+      "ttft_p99_ms": 16.5572799887741,
+      "host_window_ms": 263.5035190032795,
+      "gpu_work_ms_sum": 242.977344,
+      "request_mean_ms": {
+        "gpu": 15.186084,
+        "submit": 0.00160375,
+        "submit_queue_wait": 4.1875e-05,
+        "scheduler_wait": 0.003347875,
+        "send": 0.0204415625,
+        "alloc": 0.0660585625,
+        "release": 0.0215014375,
+        "compute": 15.2125876875,
+        "prefill": 15.2125876875,
+        "decode": 0.0,
+        "gpu_prefill": 15.186084,
+        "gpu_decode": 0.0
+      },
+      "guest_page_fault_entries_max": 0
+    },
+    {
+      "shape": [
+        64,
+        1
+      ],
+      "batch": 1,
+      "repeat": 2,
+      "requests": 16,
+      "tokens_per_second": 60.75476733487136,
+      "slo_goodput_tokens_per_second": 60.75476733487136,
+      "ttft_p50_ms": 16.21572399744764,
+      "ttft_p99_ms": 16.559155003051274,
+      "host_window_ms": 263.35381899843924,
+      "gpu_work_ms_sum": 242.976512,
+      "request_mean_ms": {
+        "gpu": 15.186032,
+        "submit": 0.0013465625,
+        "submit_queue_wait": 4.59375e-05,
+        "scheduler_wait": 0.003466125,
+        "send": 0.019387875,
+        "alloc": 0.0639165625,
+        "release": 0.021768625,
+        "compute": 15.2122666875,
+        "prefill": 15.2122666875,
+        "decode": 0.0,
+        "gpu_prefill": 15.186032,
+        "gpu_decode": 0.0
+      },
+      "guest_page_fault_entries_max": 0
+    },
+    {
+      "shape": [
+        1024,
+        16
+      ],
+      "batch": 1,
+      "repeat": 0,
+      "requests": 16,
+      "tokens_per_second": 18.080326878777573,
+      "slo_goodput_tokens_per_second": 18.080326878777573,
+      "ttft_p50_ms": 648.6027010105317,
+      "ttft_p99_ms": 649.1278469911776,
+      "host_window_ms": 14159.03604599589,
+      "gpu_work_ms_sum": 14118.375968,
+      "request_mean_ms": {
+        "gpu": 882.398498,
+        "submit": 0.017774375,
+        "submit_queue_wait": 0.001786875,
+        "scheduler_wait": 0.0353389375,
+        "send": 0.08529725,
+        "alloc": 0.064221,
+        "release": 0.021300375,
+        "compute": 883.1986880625,
+        "prefill": 647.3005433125,
+        "decode": 235.89814475,
+        "gpu_prefill": 646.87139,
+        "gpu_decode": 235.527108
+      },
+      "guest_page_fault_entries_max": 0
+    },
+    {
+      "shape": [
+        1024,
+        16
+      ],
+      "batch": 1,
+      "repeat": 1,
+      "requests": 16,
+      "tokens_per_second": 18.080113608308025,
+      "slo_goodput_tokens_per_second": 18.080113608308025,
+      "ttft_p50_ms": 648.5318609920796,
+      "ttft_p99_ms": 650.2241899870569,
+      "host_window_ms": 14159.203063987661,
+      "gpu_work_ms_sum": 14116.85856,
+      "request_mean_ms": {
+        "gpu": 882.30366,
+        "submit": 0.018627125,
+        "submit_queue_wait": 0.00165475,
+        "scheduler_wait": 0.0346249375,
+        "send": 0.080995375,
+        "alloc": 0.064928,
+        "release": 0.021082875,
+        "compute": 883.107520625,
+        "prefill": 647.223578,
+        "decode": 235.883942625,
+        "gpu_prefill": 646.791082,
+        "gpu_decode": 235.512578
+      },
+      "guest_page_fault_entries_max": 0
+    },
+    {
+      "shape": [
+        1024,
+        16
+      ],
+      "batch": 1,
+      "repeat": 2,
+      "requests": 16,
+      "tokens_per_second": 18.074257871438864,
+      "slo_goodput_tokens_per_second": 18.074257871438864,
+      "ttft_p50_ms": 648.7899710045895,
+      "ttft_p99_ms": 649.5405579917133,
+      "host_window_ms": 14163.790392994997,
+      "gpu_work_ms_sum": 14122.308256,
+      "request_mean_ms": {
+        "gpu": 882.644266,
+        "submit": 0.0187625,
+        "submit_queue_wait": 0.001716,
+        "scheduler_wait": 0.033934375,
+        "send": 0.084434875,
+        "alloc": 0.063891625,
+        "release": 0.02099125,
+        "compute": 883.445472,
+        "prefill": 647.4977375,
+        "decode": 235.9477345,
+        "gpu_prefill": 647.067368,
+        "gpu_decode": 235.576898
+      },
+      "guest_page_fault_entries_max": 0
+    },
+    {
+      "shape": [
+        128,
+        128
+      ],
+      "batch": 4,
+      "repeat": 0,
+      "requests": 16,
+      "tokens_per_second": 289.7327395641136,
+      "slo_goodput_tokens_per_second": 181.082962227571,
+      "ttft_p50_ms": 95.62982000352349,
+      "ttft_p99_ms": 156.158530007815,
+      "host_window_ms": 7068.583284999477,
+      "gpu_work_ms_sum": 6980.0328,
+      "request_mean_ms": {
+        "gpu": 436.25205,
+        "submit": 0.0335629375,
+        "submit_queue_wait": 331.7119361875,
+        "scheduler_wait": 0.07037375,
+        "send": 1.23956775,
+        "alloc": 20.78489725,
+        "release": 0.0231674375,
+        "compute": 1659.9132310625,
+        "prefill": 77.52890475,
+        "decode": 1582.3843263125,
+        "gpu_prefill": 32.951488,
+        "gpu_decode": 403.300562
+      },
+      "guest_page_fault_entries_max": 0
+    },
+    {
+      "shape": [
+        128,
+        128
+      ],
+      "batch": 4,
+      "repeat": 1,
+      "requests": 16,
+      "tokens_per_second": 281.5832903583488,
+      "slo_goodput_tokens_per_second": 193.58851212136477,
+      "ttft_p50_ms": 105.00036500161514,
+      "ttft_p99_ms": 169.28564199770335,
+      "host_window_ms": 7273.158848998719,
+      "gpu_work_ms_sum": 7184.108512,
+      "request_mean_ms": {
+        "gpu": 449.006782,
+        "submit": 0.03089875,
+        "submit_queue_wait": 368.2059348125,
+        "scheduler_wait": 0.080205625,
+        "send": 1.212454375,
+        "alloc": 13.0184894375,
+        "release": 0.0236399375,
+        "compute": 1691.5641561875,
+        "prefill": 84.5227066875,
+        "decode": 1607.0414495,
+        "gpu_prefill": 32.946412,
+        "gpu_decode": 416.06037
+      },
+      "guest_page_fault_entries_max": 0
+    },
+    {
+      "shape": [
+        128,
+        128
+      ],
+      "batch": 4,
+      "repeat": 2,
+      "requests": 16,
+      "tokens_per_second": 290.41809967427304,
+      "slo_goodput_tokens_per_second": 199.6624435260627,
+      "ttft_p50_ms": 87.3066180065507,
+      "ttft_p99_ms": 147.55078899906948,
+      "host_window_ms": 7051.902075996622,
+      "gpu_work_ms_sum": 6962.80896,
+      "request_mean_ms": {
+        "gpu": 435.17556,
+        "submit": 0.0313695,
+        "submit_queue_wait": 334.203319875,
+        "scheduler_wait": 0.073881875,
+        "send": 1.1924783125,
+        "alloc": 9.309505625,
+        "release": 3.39031475,
+        "compute": 1665.195256375,
+        "prefill": 84.770464375,
+        "decode": 1580.424792,
+        "gpu_prefill": 32.949758,
+        "gpu_decode": 402.225802
+      },
+      "guest_page_fault_entries_max": 0
+    }
+  ],
+  "final": {
+    "active": 0,
+    "live": 0,
+    "arena_bytes": 0,
+    "admitted": 302,
+    "released": 302,
+    "peak": 4,
+    "userspace_tasks": 0,
+    "workers": [
+      2677,
+      1655,
+      5131,
+      4321
+    ]
+  },
+  "static_user_audit_pass": true,
+  "linux_commit": "9b1675cd48a9c64360caf24a5b00c76492ea1f51",
+  "linux_patch_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "linux_dirty": false,
+  "image_sha256": "46cfeb2be2783ce46c2112fafefb57655a81f3a2cf828ea58de99f59aaeb7cfc",
+  "build_resource_trace_sha256": "98822300518f5ebc356c148ca156a1e844ff635496c95f70c7b0b0f43f0c22d1",
+  "cold_copy_record": "mode=gpu-dma bytes=1193283584 staging_bytes=4194304 submissions=285 gpu_ns=25283904 submit_ns=134288",
+  "cold_upload_ms": 159.464832,
+  "batch_histogram": [
+    "L1_GPU_BATCH_HIST size1=7380 size2=344 size3=645 size4=870 coalesce_us=20 shared_work_charged_once=1"
+  ],
+  "accounting_limits": [
+    "GPU body includes device memory accesses, barriers and arithmetic; no independent DRAM stall attribution",
+    "prefill/decode CPU windows include submission and GPU-lock waits; do not add these overlapping fields",
+    "batched GPU work is divided among members and charged exactly once; GPU sum is work, not per-request latency",
+    "request-path residual includes gateway, transport, client drain and uninstrumented CPU bookkeeping; not TCP-only time",
+    "allocation/release windows include waiting for arena mutex; fault entries count all guest CPUs, not fault nanoseconds",
+    "warm weights and KV stay in VRAM; input metadata and result/control traffic still cross PCIe",
+    "cold weight upload is reported separately and is outside warm protocol throughput",
+    "no energy meter is read by this harness; tokens/J unknown"
+  ]
+}

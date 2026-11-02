@@ -1,0 +1,15 @@
+{
+  "format": 1,
+  "stage": "tree64-reduce",
+  "upload": true,
+  "batch": true,
+  "bf16_prefill": true,
+  "tensor_prefill": false,
+  "bf16_decode": false,
+  "grid_multiplier": 1,
+  "block": 256,
+  "source_sha256": "643f0dca355b2f3b0933c99fa71d9fd8441faddacd6fc3394dbc48aabb3523b4",
+  "cubin_sha256": "0736a8256a4da17bf6407bc27dbfe14d61748309a3395cfdaacffebd87e7f7f1",
+  "acceptance": "docs/gpu-serve/l1-throughput-tcp-tree64-bf16-batch-checked.json",
+  "scope": "functional FP32-token-qualified engine, no OS advantage established"
+}

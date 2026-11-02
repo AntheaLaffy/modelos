@@ -1,0 +1,680 @@
+L1_KERNEL_QEMU ["qemu-system-x86_64", "-machine", "q35,accel=kvm", "-cpu", "host,host-phys-bits=on", "-global", "q35-pcihost.pci-hole64-size=128G", "-smp", "4", "-m", "8192", "-nodefaults", "-display", "none", "-serial", "stdio", "-no-reboot", "-monitor", "none", "-qmp", "unix:/workspaces/build/gpu-serve/throughput/native-tcp-tree64-bf16-batch/probe-qmp.sock,server=on,wait=off", "-kernel", "/workspaces/build/gpu-serve/throughput/native-tcp-tree64-bf16-batch/arch/x86/boot/bzImage", "-append", "console=ttyS0,115200 earlyprintk=serial,ttyS0,115200 printk.time=1 panic=-1 keep_bootcon memmap=1165316K$0x100000000 l1_weights_phys=0x100000000 l1_gpu_bias=0x0 l1_streams=1 ip=10.0.2.15::10.0.2.2:255.255.255.0:modelos:eth0:off efi=noruntime", "-device", "loader,file=/workspaces/models/qwen3-0.6b/qwen3-bf16.bin,addr=0x100000000,force-raw=on", "-device", "loader,file=/workspaces/build/gpu-serve/throughput/long/rope.bin,addr=0x147101000,force-raw=on", "-netdev", "user,id=n0,restrict=on,hostfwd=tcp:127.0.0.1:59511-:7373", "-device", "virtio-net-pci,netdev=n0", "-device", "vfio-pci,host=0000:02:00.0", "-device", "vfio-pci,host=0000:02:00.1", "-device", "vfio-pci,host=0000:00:0d.0", "-device", "vfio-pci,host=0000:00:0d.2", "-drive", "if=pflash,format=raw,unit=0,file=/usr/share/OVMF/OVMF_CODE_4M.fd,readonly=on", "-drive", "if=pflash,format=raw,unit=1,file=/workspaces/build/gpu-serve/throughput/native-tcp-tree64-bf16-batch/probe-vars.fd"]
+qemu-system-x86_64: vfio: Cannot reset device 0000:00:0d.2, no available reset mechanism.
+qemu-system-x86_64: vfio: Cannot reset device 0000:00:0d.0, no available reset mechanism.
+qemu-system-x86_64: vfio: Cannot reset device 0000:00:0d.2, no available reset mechanism.
+qemu-system-x86_64: vfio: Cannot reset device 0000:00:0d.0, no available reset mechanism.
+qemu-system-x86_64: warning: vfio_container_dma_map(0x558b9e691db0, 0x380000000000, 0x800000000, 0x7fa3c0000000) = -22 (Invalid argument)
+0000:02:00.0: PCI peer-to-peer transactions on BARs are not supported.
+[2J[01;01H[=3h[2J[01;01H[2J[01;01H[=3h[2J[01;01HLinux version 6.18.57+ (root@coder-43928b23-0a04-46ca-9f22-d6b68e7f8d0b-7d6587654c-jzlb9) (Debian clang version 19.1.7 (3+b1), Debian LLD 19.1.7) #54 SMP Mon Nov  2 02:34:19 UTC 2026
+Command line: console=ttyS0,115200 earlyprintk=serial,ttyS0,115200 printk.time=1 panic=-1 keep_bootcon memmap=1165316K$0x100000000 l1_weights_phys=0x100000000 l1_gpu_bias=0x0 l1_streams=1 ip=10.0.2.15::10.0.2.2:255.255.255.0:modelos:eth0:off efi=noruntime
+BIOS-provided physical RAM map:
+BIOS-e820: [mem 0x0000000000000000-0x000000000009ffff] usable
+BIOS-e820: [mem 0x0000000000100000-0x00000000007fffff] usable
+BIOS-e820: [mem 0x0000000000800000-0x0000000000807fff] ACPI NVS
+BIOS-e820: [mem 0x0000000000808000-0x000000000080afff] usable
+BIOS-e820: [mem 0x000000000080b000-0x000000000080bfff] ACPI NVS
+BIOS-e820: [mem 0x000000000080c000-0x0000000000810fff] usable
+BIOS-e820: [mem 0x0000000000811000-0x00000000008fffff] ACPI NVS
+BIOS-e820: [mem 0x0000000000900000-0x000000007ed3efff] usable
+BIOS-e820: [mem 0x000000007ed3f000-0x000000007edfffff] reserved
+BIOS-e820: [mem 0x000000007ee00000-0x000000007f8ecfff] usable
+BIOS-e820: [mem 0x000000007f8ed000-0x000000007fb6cfff] reserved
+BIOS-e820: [mem 0x000000007fb6d000-0x000000007fb7efff] ACPI data
+BIOS-e820: [mem 0x000000007fb7f000-0x000000007fbfefff] ACPI NVS
+BIOS-e820: [mem 0x000000007fbff000-0x000000007fe91fff] usable
+BIOS-e820: [mem 0x000000007fe92000-0x000000007fe95fff] reserved
+BIOS-e820: [mem 0x000000007fe96000-0x000000007fe97fff] ACPI NVS
+BIOS-e820: [mem 0x000000007fe98000-0x000000007fedbfff] usable
+BIOS-e820: [mem 0x000000007fedc000-0x000000007ff5ffff] reserved
+BIOS-e820: [mem 0x000000007ff60000-0x000000007fffffff] ACPI NVS
+BIOS-e820: [mem 0x00000000e0000000-0x00000000efffffff] reserved
+BIOS-e820: [mem 0x00000000feffc000-0x00000000feffffff] reserved
+BIOS-e820: [mem 0x00000000ffc00000-0x00000000ffffffff] reserved
+BIOS-e820: [mem 0x0000000100000000-0x000000027fffffff] usable
+printk: legacy bootconsole [earlyser0] enabled
+printk: debug: skip boot console de-registration.
+NX (Execute Disable) protection: active
+APIC: Static calls initialized
+user-defined physical RAM map:
+user: [mem 0x0000000000000000-0x000000000009ffff] usable
+user: [mem 0x0000000000100000-0x00000000007fffff] usable
+user: [mem 0x0000000000800000-0x0000000000807fff] ACPI NVS
+user: [mem 0x0000000000808000-0x000000000080afff] usable
+user: [mem 0x000000000080b000-0x000000000080bfff] ACPI NVS
+user: [mem 0x000000000080c000-0x0000000000810fff] usable
+user: [mem 0x0000000000811000-0x00000000008fffff] ACPI NVS
+user: [mem 0x0000000000900000-0x000000007ed3efff] usable
+user: [mem 0x000000007ed3f000-0x000000007edfffff] reserved
+user: [mem 0x000000007ee00000-0x000000007f8ecfff] usable
+user: [mem 0x000000007f8ed000-0x000000007fb6cfff] reserved
+user: [mem 0x000000007fb6d000-0x000000007fb7efff] ACPI data
+user: [mem 0x000000007fb7f000-0x000000007fbfefff] ACPI NVS
+user: [mem 0x000000007fbff000-0x000000007fe91fff] usable
+user: [mem 0x000000007fe92000-0x000000007fe95fff] reserved
+user: [mem 0x000000007fe96000-0x000000007fe97fff] ACPI NVS
+user: [mem 0x000000007fe98000-0x000000007fedbfff] usable
+user: [mem 0x000000007fedc000-0x000000007ff5ffff] reserved
+user: [mem 0x000000007ff60000-0x000000007fffffff] ACPI NVS
+user: [mem 0x00000000e0000000-0x00000000efffffff] reserved
+user: [mem 0x00000000feffc000-0x00000000feffffff] reserved
+user: [mem 0x00000000ffc00000-0x0000000147200fff] reserved
+user: [mem 0x0000000147201000-0x000000027fffffff] usable
+efi: EFI v2.7 by Debian distribution of EDK II
+efi: SMBIOS=0x7f988000 ACPI=0x7fb7e000 ACPI 2.0=0x7fb7e014 MEMATTR=0x7e862418 RNG=0x7fb74018 
+random: crng init done
+Hypervisor detected: KVM
+last_pfn = 0x7fedc max_arch_pfn = 0x400000000
+kvm-clock: Using msrs 4b564d01 and 4b564d00
+kvm-clock: using sched offset of 919240238 cycles
+clocksource: kvm-clock: mask: 0xffffffffffffffff max_cycles: 0x1cd42e4dffb, max_idle_ns: 881590591483 ns
+tsc: Detected 3686.400 MHz processor
+last_pfn = 0x280000 max_arch_pfn = 0x400000000
+x86/PAT: PAT support disabled because CONFIG_X86_PAT is disabled in the kernel.
+x86/PAT: Configuration [0-7]: WB  WT  UC- UC  WB  WT  UC- UC  
+Memory KASLR using RDRAND RDTSC...
+last_pfn = 0x7fedc max_arch_pfn = 0x400000000
+Using GB pages for direct mapping
+Secure boot disabled
+ACPI: Early table checksum verification disabled
+ACPI: RSDP 0x000000007FB7E014 000024 (v02 BOCHS )
+ACPI: XSDT 0x000000007FB7D0E8 00004C (v01 BOCHS  BXPC     00000001      01000013)
+ACPI: FACP 0x000000007FB79000 0000F4 (v03 BOCHS  BXPC     00000001 BXPC 00000001)
+ACPI: DSDT 0x000000007FB7A000 0021EC (v01 BOCHS  BXPC     00000001 BXPC 00000001)
+ACPI: FACS 0x000000007FBDD000 000040
+ACPI: APIC 0x000000007FB78000 000090 (v03 BOCHS  BXPC     00000001 BXPC 00000001)
+ACPI: HPET 0x000000007FB77000 000038 (v01 BOCHS  BXPC     00000001 BXPC 00000001)
+ACPI: MCFG 0x000000007FB76000 00003C (v01 BOCHS  BXPC     00000001 BXPC 00000001)
+ACPI: WAET 0x000000007FB75000 000028 (v01 BOCHS  BXPC     00000001 BXPC 00000001)
+ACPI: Reserving FACP table memory at [mem 0x7fb79000-0x7fb790f3]
+ACPI: Reserving DSDT table memory at [mem 0x7fb7a000-0x7fb7c1eb]
+ACPI: Reserving FACS table memory at [mem 0x7fbdd000-0x7fbdd03f]
+ACPI: Reserving APIC table memory at [mem 0x7fb78000-0x7fb7808f]
+ACPI: Reserving HPET table memory at [mem 0x7fb77000-0x7fb77037]
+ACPI: Reserving MCFG table memory at [mem 0x7fb76000-0x7fb7603b]
+ACPI: Reserving WAET table memory at [mem 0x7fb75000-0x7fb75027]
+Zone ranges:
+  DMA32    [mem 0x0000000000001000-0x00000000ffffffff]
+  Normal   [mem 0x0000000100000000-0x000000027fffffff]
+Movable zone start for each node
+Early memory node ranges
+  node   0: [mem 0x0000000000001000-0x000000000009ffff]
+  node   0: [mem 0x0000000000100000-0x00000000007fffff]
+  node   0: [mem 0x0000000000808000-0x000000000080afff]
+  node   0: [mem 0x000000000080c000-0x0000000000810fff]
+  node   0: [mem 0x0000000000900000-0x000000007ed3efff]
+  node   0: [mem 0x000000007ee00000-0x000000007f8ecfff]
+  node   0: [mem 0x000000007fbff000-0x000000007fe91fff]
+  node   0: [mem 0x000000007fe98000-0x000000007fedbfff]
+  node   0: [mem 0x0000000147201000-0x000000027fffffff]
+Initmem setup node 0 [mem 0x0000000000001000-0x000000027fffffff]
+On node 0, zone DMA32: 1 pages in unavailable ranges
+On node 0, zone DMA32: 96 pages in unavailable ranges
+On node 0, zone DMA32: 8 pages in unavailable ranges
+On node 0, zone DMA32: 1 pages in unavailable ranges
+On node 0, zone DMA32: 239 pages in unavailable ranges
+On node 0, zone DMA32: 193 pages in unavailable ranges
+On node 0, zone DMA32: 786 pages in unavailable ranges
+On node 0, zone DMA32: 6 pages in unavailable ranges
+On node 0, zone Normal: 29477 pages in unavailable ranges
+ACPI: PM-Timer IO Port: 0x608
+ACPI: LAPIC_NMI (acpi_id[0xff] dfl dfl lint[0x1])
+IOAPIC[0]: apic_id 0, version 17, address 0xfec00000, GSI 0-23
+ACPI: INT_SRC_OVR (bus 0 bus_irq 0 global_irq 2 dfl dfl)
+ACPI: INT_SRC_OVR (bus 0 bus_irq 5 global_irq 5 high level)
+ACPI: INT_SRC_OVR (bus 0 bus_irq 9 global_irq 9 high level)
+ACPI: INT_SRC_OVR (bus 0 bus_irq 10 global_irq 10 high level)
+ACPI: INT_SRC_OVR (bus 0 bus_irq 11 global_irq 11 high level)
+ACPI: Using ACPI (MADT) for SMP configuration information
+ACPI: HPET id: 0x8086a201 base: 0xfed00000
+TSC deadline timer available
+CPU topo: Max. logical packages:   1
+CPU topo: Max. logical dies:       1
+CPU topo: Max. dies per package:   1
+CPU topo: Max. threads per core:   1
+CPU topo: Num. cores per package:     4
+CPU topo: Num. threads per package:   4
+CPU topo: Allowing 4 present CPUs plus 0 hotplug CPUs
+kvm-guest: APIC: eoi() replaced with 0xffffffff93765670()
+kvm-guest: KVM setup pv remote TLB flush
+kvm-guest: setup PV sched yield
+[mem 0x80000000-0xdfffffff] available for PCI devices
+Booting paravirtualized kernel on KVM
+clocksource: refined-jiffies: mask: 0xffffffff max_cycles: 0xffffffff, max_idle_ns: 7645519600211568 ns
+setup_percpu: NR_CPUS:4 nr_cpumask_bits:4 nr_cpu_ids:4 nr_node_ids:1
+percpu: Embedded 32 pages/cpu s100760 r0 d30312 u524288
+Kernel command line: console=ttyS0,115200 earlyprintk=serial,ttyS0,115200 printk.time=1 panic=-1 keep_bootcon memmap=1165316K$0x100000000 l1_weights_phys=0x100000000 l1_gpu_bias=0x0 l1_streams=1 ip=10.0.2.15::10.0.2.2:255.255.255.0:modelos:eth0:off efi=noruntime
+[    0.040343] printk: log buffer data + meta data: 131072 + 458752 = 589824 bytes
+[    0.040866] software IO TLB: area num 4.
+[    0.050721] Built 1 zonelists, mobility grouping on.  Total pages: 1804201
+[    0.051223] mem auto-init: stack:all(zero), heap alloc:off, heap free:off
+[    0.060293] SLUB: HWalign=64, Order=0-1, MinObjects=0, CPUs=4, Nodes=1
+Poking KASLR using RDRAND RDTSC...
+[    0.060999] rcu: Hierarchical RCU implementation.
+[    0.061320] rcu: RCU calculated value of scheduler-enlistment delay is 25 jiffies.
+[    0.061839] NR_IRQS: 4352, nr_irqs: 456, preallocated irqs: 16
+[    0.062391] rcu: srcu_init: Setting srcu_struct sizes based on contention.
+[    0.062873] clocksource: jiffies: mask: 0xffffffff max_cycles: 0xffffffff, max_idle_ns: 7645041785100000 ns
+[    0.063544] ACPI: Core revision 20250807
+[    0.063904] clocksource: hpet: mask: 0xffffffff max_cycles: 0xffffffff, max_idle_ns: 19112604467 ns
+[    0.064632] APIC: Switch to symmetric I/O mode setup
+[    0.065073] x2apic enabled
+[    0.065381] APIC: Switched APIC routing to: physical x2apic
+[    0.065758] kvm-guest: APIC: send_IPI_mask() replaced with 0xffffffff93765480()
+[    0.066256] kvm-guest: APIC: send_IPI_mask_allbutself() replaced with 0xffffffff93765490()
+[    0.066816] kvm-guest: setup PV IPIs
+[    0.067561] ..TIMER: vector=0x30 apic1=0 pin1=2 apic2=-1 pin2=-1
+[    0.067986] clocksource: tsc-early: mask: 0xffffffffffffffff max_cycles: 0x6a464ae9873, max_idle_ns: 881590529744 ns
+[    0.068721] Calibrating delay loop (skipped) preset value.. 7372.80 BogoMIPS (lpj=14745600)
+[    0.069374] Last level iTLB entries: 4KB 0, 2MB 0, 4MB 0
+[    0.069736] Last level dTLB entries: 4KB 0, 2MB 0, 4MB 0, 1GB 0
+[    0.070144] mitigations: Enabled attack vectors: SMT mitigations: off
+[    0.070584] Speculative Store Bypass: Vulnerable
+[    0.070906] Spectre V2 : Vulnerable
+[    0.071145] Spectre V1 : Vulnerable: __user pointer sanitization and usercopy barriers only; no swapgs barriers
+[    0.071845] x86/fpu: Supporting XSAVE feature 0x001: 'x87 floating point registers'
+[    0.072383] x86/fpu: Supporting XSAVE feature 0x002: 'SSE registers'
+[    0.072722] x86/fpu: Supporting XSAVE feature 0x004: 'AVX registers'
+[    0.073173] x86/fpu: xstate_offset[2]:  576, xstate_sizes[2]:  256
+[    0.073605] x86/fpu: Enabled xstate features 0x7, context size is 832 bytes, using 'compacted' format.
+[    0.074458] Freeing SMP alternatives memory: 8K
+[    0.074798] pid_max: default: 32768 minimum: 301
+[    0.075194] smpboot: CPU0: Intel(R) Core(TM) Ultra 9 285K (family: 0x6, model: 0xc6, stepping: 0x2)
+[    0.075925] rcu: Hierarchical SRCU implementation.
+[    0.076291] rcu: 	Max phase no-delay instances is 1000.
+[    0.076710] smp: Bringing up secondary CPUs ...
+[    0.076721] smpboot: x86: Booting SMP configuration:
+[    0.076721] .... node  #0, CPUs:      #1 #2 #3
+[    0.076721] smp: Brought up 1 node, 4 CPUs
+[    0.076721] smpboot: Total of 4 processors activated (29491.20 BogoMIPS)
+[    0.076721] Memory: 6897324K/7216804K available (7108K kernel code, 653K rwdata, 124564K rodata, 684K init, 696K bss, 317768K reserved, 0K cma-reserved)
+[    0.076844] thermal_sys: Registered thermal governor 'step_wise'
+[    0.076901] PCI: ECAM [mem 0xe0000000-0xefffffff] (base 0xe0000000) for domain 0000 [bus 00-ff]
+[    0.077950] PCI: ECAM [mem 0xe0000000-0xefffffff] reserved as E820 entry
+[    0.078424] PCI: Using configuration type 1 for base access
+[    0.079020] ACPI: Added _OSI(Module Device)
+[    0.079314] ACPI: Added _OSI(Processor Device)
+[    0.079623] ACPI: Added _OSI(Processor Aggregator Device)
+[    0.080462] ACPI: 1 ACPI AML tables successfully acquired and loaded
+[    0.081080] ACPI: Interpreter enabled
+[    0.081339] ACPI: PM: (supports S0 S5)
+[    0.081598] ACPI: Using IOAPIC for interrupt routing
+[    0.081948] PCI: Using host bridge windows from ACPI; if necessary, use "pci=nocrs" and report a bug
+[    0.082586] PCI: Using E820 reservations for host bridge windows
+[    0.083039] ACPI: Enabled 2 GPEs in block 00 to 3F
+[    0.084130] ACPI: PCI Root Bridge [PCI0] (domain 0000 [bus 00-ff])
+[    0.084566] acpi PNP0A08:00: _OSC: OS supports [ExtendedConfig ASPM ClockPM Segments MSI HPX-Type3]
+[    0.084723] acpi PNP0A08:00: PCIe port services disabled; not requesting _OSC control
+[    0.085302] PCI host bridge to bus 0000:00
+[    0.085590] pci_bus 0000:00: root bus resource [io  0x0000-0x0cf7 window]
+[    0.086065] pci_bus 0000:00: root bus resource [io  0x0d00-0xffff window]
+[    0.086538] pci_bus 0000:00: root bus resource [mem 0x000a0000-0x000bffff window]
+[    0.087064] pci_bus 0000:00: root bus resource [mem 0x80000000-0xdfffffff window]
+[    0.087587] pci_bus 0000:00: root bus resource [mem 0xf0000000-0xfebfffff window]
+[    0.088111] pci_bus 0000:00: root bus resource [mem 0x380000000000-0x381fffffffff window]
+[    0.088690] pci_bus 0000:00: root bus resource [bus 00-ff]
+[    0.088757] pci 0000:00:00.0: [8086:29c0] type 00 class 0x060000 conventional PCI endpoint
+[    0.089703] pci 0000:00:01.0: [1af4:1000] type 00 class 0x020000 conventional PCI endpoint
+[    0.091226] pci 0000:00:01.0: BAR 0 [io  0x60e0-0x60ff]
+[    0.091603] pci 0000:00:01.0: BAR 1 [mem 0x84085000-0x84085fff]
+[    0.092037] pci 0000:00:01.0: BAR 4 [mem 0x380802050000-0x380802053fff 64bit pref]
+[    0.092611] pci 0000:00:01.0: ROM [mem 0xfffc0000-0xffffffff pref]
+[    0.093139] pci 0000:00:02.0: [10de:2b85] type 00 class 0x030000 conventional PCI endpoint
+[    0.095830] pci 0000:00:02.0: BAR 0 [mem 0x80000000-0x83ffffff]
+[    0.096263] pci 0000:00:02.0: BAR 1 [mem 0x380000000000-0x3807ffffffff 64bit pref]
+[    0.096733] pci 0000:00:02.0: BAR 3 [mem 0x380800000000-0x380801ffffff 64bit pref]
+[    0.097268] pci 0000:00:02.0: BAR 5 [io  0x6000-0x607f]
+[    0.097637] pci 0000:00:02.0: ROM [mem 0xfff80000-0xffffffff pref]
+[    0.098101] pci 0000:00:02.0: Enabling HDA controller
+[    0.098489] pci 0000:00:02.0: Video device with shadowed ROM at [mem 0x000c0000-0x000dffff]
+[    0.099435] pci 0000:00:03.0: [10de:22e8] type 00 class 0x040300 PCIe Root Complex Integrated Endpoint
+[    0.101083] pci 0000:00:03.0: BAR 0 [mem 0x84080000-0x84083fff]
+[    0.102057] pci 0000:00:04.0: [8086:7ec0] type 00 class 0x0c0330 conventional PCI endpoint
+[    0.103156] pci 0000:00:04.0: BAR 0 [mem 0x380802040000-0x38080204ffff 64bit]
+[    0.104109] pci 0000:00:05.0: [8086:7ec2] type 00 class 0x0c0340 conventional PCI endpoint
+[    0.108265] pci 0000:00:05.0: BAR 0 [mem 0x380802000000-0x38080203ffff 64bit]
+[    0.108735] pci 0000:00:05.0: BAR 2 [mem 0x380802054000-0x380802054fff 64bit]
+[    0.109457] pci 0000:00:05.0: supports D1 D2
+[    0.109993] pci 0000:00:1f.0: [8086:2918] type 00 class 0x060100 conventional PCI endpoint
+[    0.110926] pci 0000:00:1f.0: quirk: [io  0x0600-0x067f] claimed by ICH6 ACPI/GPIO/TCO
+[    0.111634] pci 0000:00:1f.2: [8086:2922] type 00 class 0x010601 conventional PCI endpoint
+[    0.112716] pci 0000:00:1f.2: BAR 4 [io  0x60c0-0x60df]
+[    0.112728] pci 0000:00:1f.2: BAR 5 [mem 0x84084000-0x84084fff]
+[    0.113356] pci 0000:00:1f.3: [8086:2930] type 00 class 0x0c0500 conventional PCI endpoint
+[    0.114283] pci 0000:00:1f.3: BAR 4 [io  0x6080-0x60bf]
+[    0.115885] ACPI: PCI: Interrupt link LNKA configured for IRQ 10
+[    0.116347] ACPI: PCI: Interrupt link LNKB configured for IRQ 10
+[    0.116762] ACPI: PCI: Interrupt link LNKC configured for IRQ 11
+[    0.117219] ACPI: PCI: Interrupt link LNKD configured for IRQ 11
+[    0.117677] ACPI: PCI: Interrupt link LNKE configured for IRQ 10
+[    0.118336] ACPI: PCI: Interrupt link LNKF configured for IRQ 10
+[    0.119069] ACPI: PCI: Interrupt link LNKG configured for IRQ 11
+[    0.119691] ACPI: PCI: Interrupt link LNKH configured for IRQ 11
+[    0.120134] ACPI: PCI: Interrupt link GSIA configured for IRQ 16
+[    0.120559] ACPI: PCI: Interrupt link GSIB configured for IRQ 17
+[    0.120726] ACPI: PCI: Interrupt link GSIC configured for IRQ 18
+[    0.121152] ACPI: PCI: Interrupt link GSID configured for IRQ 19
+[    0.121573] ACPI: PCI: Interrupt link GSIE configured for IRQ 20
+[    0.121993] ACPI: PCI: Interrupt link GSIF configured for IRQ 21
+[    0.122416] ACPI: PCI: Interrupt link GSIG configured for IRQ 22
+[    0.122838] ACPI: PCI: Interrupt link GSIH configured for IRQ 23
+[    0.123590] PCI: Using ACPI for IRQ routing
+[    0.164870] clocksource: Switched to clocksource kvm-clock
+[    0.164870] pnp: PnP ACPI init
+[    0.164870] system 00:03: [mem 0xe0000000-0xefffffff window] has been reserved
+[    0.164870] pnp: PnP ACPI: found 4 devices
+[    0.172799] clocksource: acpi_pm: mask: 0xffffff max_cycles: 0xffffff, max_idle_ns: 2085701024 ns
+[    0.174168] NET: Registered PF_INET protocol family
+[    0.175015] IP idents hash table entries: 131072 (order: 8, 1048576 bytes, linear)
+[    0.176950] tcp_listen_portaddr_hash hash table entries: 4096 (order: 4, 65536 bytes, linear)
+[    0.178241] Table-perturb hash table entries: 65536 (order: 6, 262144 bytes, linear)
+[    0.179427] TCP established hash table entries: 65536 (order: 7, 524288 bytes, linear)
+[    0.180730] TCP bind hash table entries: 65536 (order: 9, 2097152 bytes, linear)
+[    0.182055] TCP: Hash tables configured (established 65536 bind 65536)
+[    0.183085] UDP hash table entries: 4096 (order: 6, 262144 bytes, linear)
+[    0.184132] UDP-Lite hash table entries: 4096 (order: 6, 262144 bytes, linear)
+[    0.185263] pci 0000:00:01.0: ROM [mem 0xfffc0000-0xffffffff pref]: can't claim; no compatible bridge window
+[    0.186761] pci 0000:00:01.0: ROM [mem 0x84000000-0x8403ffff pref]: assigned
+[    0.187861] pci_bus 0000:00: resource 4 [io  0x0000-0x0cf7 window]
+[    0.188788] pci_bus 0000:00: resource 5 [io  0x0d00-0xffff window]
+[    0.189716] pci_bus 0000:00: resource 6 [mem 0x000a0000-0x000bffff window]
+[    0.190772] pci_bus 0000:00: resource 7 [mem 0x80000000-0xdfffffff window]
+[    0.191818] pci_bus 0000:00: resource 8 [mem 0xf0000000-0xfebfffff window]
+[    0.192872] pci_bus 0000:00: resource 9 [mem 0x380000000000-0x381fffffffff window]
+[    0.194145] pci 0000:00:03.0: extending delay after power-on from D3hot to 20 msec
+[    0.195453] PCI: CLS 64 bytes, default 64
+[    0.196081] PCI-DMA: Using software bounce buffering for IO (SWIOTLB)
+[    0.197056] software IO TLB: mapped [mem 0x000000007a810000-0x000000007e810000] (64MB)
+[    0.198257] clocksource: tsc: mask: 0xffffffffffffffff max_cycles: 0x6a464ae9873, max_idle_ns: 881590529744 ns
+[    0.200017] ACPI: \_SB_.GSIF: Enabled at IRQ 21
+[    0.201580] NVRM: _sysCreateOs: RM Access Sys Cap creation failed: 0x56
+[    0.452995] ACPI: \_SB_.GSIG: Enabled at IRQ 22
+[    3.074963] MODELOS_NVIDIA: RM/PCI ready, no character devices
+[    3.075896] L1_RM_CONTEXT cpl=0 mm=none
+[    3.076496] L1_RM_CALL root status=0x00000000
+[    3.077172] L1_RM_CALL gpu-id status=0x00000000
+[    3.078293] L1_RM_CALL device status=0x00000000
+[    3.079220] L1_RM_CALL subdevice status=0x00000000
+[    3.079950] L1_RM_CALL classes status=0x00000000
+[    3.080651] L1_RM_PROBE_PASS gpu=0x00000002 classes=122 no_userspace=1
+[    3.085529] L1_TRACE_OP index=0 resource=va status=0x0 value=0xcaf00002 gpu=0x0 bytes=0
+[    3.087040] L1_TRACE_OP index=1 resource=virt status=0x0 value=0xcaf00003 gpu=0x0 bytes=0
+[    3.093707] L1_TRACE_OP index=2 resource=group status=0x0 value=0xcaf00004 gpu=0x0 bytes=0
+[    3.095269] L1_TRACE_OP index=3 resource=ctx status=0x0 value=0xcaf00007 gpu=0x0 bytes=0
+[    3.096509] L1_REPLAY_CALL memory-alloc status=0x00000000
+[    3.098079] L1_REPLAY_CALL memory-gpu-map status=0x00000000
+[    3.099149] L1_REPLAY_CALL memory-cpu-map status=0x00000000
+[    3.099985] L1_REPLAY_MEMORY class=0x40 bytes=2097152 gpu=0x2000000 cpu=ffffa85fc2000000
+[    3.459747] L1_TRACE_OP index=4 resource=local status=0x0 value=0xcaf00008 gpu=0x2000000 bytes=2097152
+[    3.460699] L1_REPLAY_CALL memory-alloc status=0x00000000
+[    3.462207] L1_REPLAY_CALL memory-gpu-map status=0x00000000
+[    3.462683] L1_REPLAY_CALL memory-cpu-map status=0x00000000
+[    3.463087] L1_REPLAY_MEMORY class=0x3e bytes=1048576 gpu=0x1000000 cpu=ffffa85fc1eaf000
+[    3.463747] L1_TRACE_OP index=5 resource=host status=0x0 value=0xcaf00009 gpu=0x1000000 bytes=1048576
+[    3.464422] L1_REPLAY_CALL memory-alloc status=0x00000000
+[    3.464833] L1_REPLAY_CALL memory-gpu-map status=0x00000000
+[    3.465233] L1_REPLAY_CALL memory-cpu-map status=0x00000000
+[    3.465627] L1_REPLAY_MEMORY class=0x3e bytes=4096 gpu=0x1100000 cpu=ffff8b2249643000
+[    3.466182] L1_TRACE_OP index=6 resource=error status=0x0 value=0xcaf0000a gpu=0x1100000 bytes=4096
+[    3.466846] L1_TRACE_OP index=7 resource=usermode status=0x0 value=0xcaf0000b gpu=0x0 bytes=0
+[    3.468242] L1_TRACE_OP index=8 resource=doorbell status=0x0 value=0x0 gpu=0x0 bytes=0
+[    3.470265] L1_TRACE_OP index=9 resource=channel status=0x0 value=0xcaf0000c gpu=0x0 bytes=0
+[    3.476157] L1_TRACE_OP index=10 resource=compute status=0x0 value=0xcaf0000d gpu=0x0 bytes=0
+[    3.477095] L1_TRACE_OP index=11 resource=group status=0x0 value=0xcaf00004 gpu=0x0 bytes=0
+[    3.477697] L1_TRACE_OP index=12 resource=token status=0x0 value=0x40000002 gpu=0x0 bytes=0
+[    3.478308] L1_REPLAY_CALL memory-alloc status=0x00000000
+[    3.481783] L1_REPLAY_CALL memory-gpu-map status=0x00000000
+[    3.486694] L1_REPLAY_CALL memory-cpu-map status=0x00000000
+[    3.487095] L1_REPLAY_MEMORY class=0x40 bytes=1193287680 gpu=0x10000000 cpu=ffffa86000000000
+[    3.487687] L1_TRACE_OP index=13 resource=weights status=0x0 value=0xcaf0000e gpu=0x10000000 bytes=1193287680
+[    3.488404] L1_REPLAY_CALL memory-alloc status=0x00000000
+[    3.500388] L1_REPLAY_CALL memory-gpu-map status=0x00000000
+[    3.513580] L1_REPLAY_CALL memory-cpu-map status=0x00000000
+[    3.513979] L1_REPLAY_MEMORY class=0x40 bytes=4294967296 gpu=0x400000000 cpu=ffffa86080000000
+[    3.514576] L1_TRACE_OP index=14 resource=state status=0x0 value=0xcaf0000f gpu=0x400000000 bytes=4294967296
+[    3.516093] L1_REPLAY_CALL memory-alloc status=0x00000000
+[    3.519396] L1_REPLAY_CALL memory-gpu-map status=0x00000000
+[    3.519800] L1_REPLAY_CALL memory-cpu-map status=0x00000000
+[    3.520189] L1_REPLAY_MEMORY class=0x3e bytes=4194304 gpu=0x4000000 cpu=ffffa85fc2201000
+[    3.520760] L1_TRACE_OP index=15 resource=staging status=0x0 value=0xcaf00010 gpu=0x4000000 bytes=4194304
+[    3.521428] L1_TRACE_PASS format=modelos-l1-rm version=1 operations=16 symbols=24 gpu_bias=0x0 weights_phys=0x100000000
+[    3.522183] L1_REPLAY_CALL resource-trace status=0x00000000
+[    3.522573] L1_REPLAY_RESOURCES_PASS token=0x40000002 no_submission=1
+[    3.534330] L1_GRAPH_NODE index=0 entry=qwen_parallel next=-1 code=0x2100000 qmd=0x1010000 regs=72
+[    3.538194] L1_GRAPH_NODE index=1 entry=qwen_parallel_resident next=-1 code=0x213f300 qmd=0x1010200 regs=56
+[    3.538944] L1_GRAPH_NODE index=2 entry=modelos_upload next=-1 code=0x2151300 qmd=0x1010400 regs=22
+[    3.539577] L1_GRAPH_UPLOAD nodes=3 code_bytes=333568 command_memory=system typed_edges=1
+[    3.698782] L1_MODEL_COPY mode=gpu-dma bytes=1193283584 staging_bytes=4194304 submissions=285 gpu_ns=25283904 submit_ns=134288
+[    3.699615] L1_GRAPH_QWEN_WEIGHTS bytes=1193283584 gpu=0x10000000 upload_ns=159464832 extended_header=1
+[    3.700273] L1_GPU_TCP_GRAPH_READY nodes=3 ctas=170 arenas=8 no_libcuda=1 cpl=0 mm=none
+[    3.700838] L1_RM_CALL replay-resources status=0x00000000
+[    3.701214] L1_RM_TCP_HANDOFF retained=1 no_userspace=1
+[    3.701582] IPI shorthand broadcast: enabled
+[    3.701882] sched_clock: Marking stable (3702987650, -2151103)->(3706799633, -5963086)
+[    3.702600] MODELOS_SUBMISSION_SKETCH linked ops=ffffffff9b388d68; hardware validation pending
+[    3.724809] IP-Config: Complete:
+[    3.725120]      device=eth0, hwaddr=52:54:00:12:34:56, ipaddr=10.0.2.15, mask=255.255.255.0, gw=10.0.2.2
+[    3.725797]      host=modelos, domain=, nis-domain=(none)
+[    3.726174]      bootserver=255.255.255.255, rootserver=255.255.255.255, rootpath=
+[    3.726434] Freeing unused kernel image (initmem) memory: 684K
+[    3.727389] Write protecting the kernel read-only data: 133120k
+[    3.728096] Freeing unused kernel image (text/rodata gap) memory: 1080K
+[    3.728763] Freeing unused kernel image (rodata/data gap) memory: 364K
+[    3.729225] modelos: MODELOS_PRIVILEGE cpl=0 cs=0x10 active_mm_init=1
+[    3.729681] modelos-serve: SERVE_MODEL bytes=1192235008 BF16=1 layers=28 userspace_tasks=0 GPU=1
+[    3.730301] modelos-serve: SERVE_USER_ENTRY compiled_out=1 no_initramfs=1
+[    3.731005] modelos: MODELOS_KTHREAD_EXIT result=37 expected=37
+[    3.731535] modelos: worker cpu=0 actual_cpu=0 pid=58 mm=none online
+[    3.731986] modelos-serve: SERVE_WORKER cpu=0 actual_cpu=0 cpl=0 mm=none
+[    3.732671] modelos: worker cpu=1 actual_cpu=1 pid=59 mm=none online
+[    3.734073] modelos-serve: SERVE_WORKER cpu=1 actual_cpu=1 cpl=0 mm=none
+[    3.734388] modelos: worker cpu=2 actual_cpu=2 pid=60 mm=none online
+[    3.736050] modelos-serve: SERVE_WORKER cpu=2 actual_cpu=2 cpl=0 mm=none
+[    3.736335] modelos: worker cpu=3 actual_cpu=3 pid=61 mm=none online
+[    3.738048] modelos-serve: SERVE_WORKER cpu=3 actual_cpu=3 cpl=0 mm=none
+[    3.738094] modelos: MODELOS_READY workers=4 pid=1 pid1_mm=none uptime_ns=3740244363
+[    3.740128] modelos-serve: SERVE_READY port=7373 workers=4 max_domains=8 no_userspace=1
+[  104.553996] L1_TCP_ACCOUNT id=100000 input=26 output=64 steps=64 gpu_ns=230146976 submit_ns=32012 submit_queue_wait_ns=5403 scheduler_wait_ns=101539 send_ns=329168 alloc_ns=114108 release_ns=20717 compute_ns=231751413 prefill_ns=10276010 decode_ns=221475403 gpu_prefill_ns=10245888 gpu_decode_ns=219901088 guest_pf_entries=0 canaries=32
+[  104.559048] L1_TCP_ACCOUNT id=100001 input=23 output=64 steps=64 gpu_ns=227766624 submit_ns=29107 submit_queue_wait_ns=5585 scheduler_wait_ns=95548 send_ns=241791 alloc_ns=62507 release_ns=20687 compute_ns=229368640 prefill_ns=9906491 decode_ns=219462149 gpu_prefill_ns=9882144 gpu_decode_ns=217884480 guest_pf_entries=0 canaries=32
+[  104.563965] L1_TCP_ACCOUNT id=100002 input=25 output=64 steps=64 gpu_ns=229265536 submit_ns=30786 submit_queue_wait_ns=5335 scheduler_wait_ns=106581 send_ns=317305 alloc_ns=65387 release_ns=22538 compute_ns=230918251 prefill_ns=10208503 decode_ns=220709748 gpu_prefill_ns=10182080 gpu_decode_ns=219083456 guest_pf_entries=0 canaries=32
+[  104.568512] L1_TCP_ACCOUNT id=100003 input=26 output=64 steps=64 gpu_ns=230029344 submit_ns=30099 submit_queue_wait_ns=5049 scheduler_wait_ns=114841 send_ns=319955 alloc_ns=72543 release_ns=20839 compute_ns=231623624 prefill_ns=10237176 decode_ns=221386448 gpu_prefill_ns=10209632 gpu_decode_ns=219819712 guest_pf_entries=0 canaries=32
+[  104.572956] L1_TCP_ACCOUNT id=100004 input=26 output=64 steps=64 gpu_ns=230196320 submit_ns=28550 submit_queue_wait_ns=5659 scheduler_wait_ns=108930 send_ns=259174 alloc_ns=62963 release_ns=21000 compute_ns=231810303 prefill_ns=10241924 decode_ns=221568379 gpu_prefill_ns=10216000 gpu_decode_ns=219980320 guest_pf_entries=0 canaries=32
+[  104.577381] L1_TCP_ACCOUNT id=100103 input=26 output=64 steps=64 gpu_ns=175631586 submit_ns=12638 submit_queue_wait_ns=35659142 scheduler_wait_ns=12838 send_ns=375977 alloc_ns=23345394 release_ns=21273 compute_ns=594622955 prefill_ns=36361619 decode_ns=558261336 gpu_prefill_ns=10210528 gpu_decode_ns=165421058 guest_pf_entries=0 canaries=32
+[  104.581889] L1_TCP_ACCOUNT id=100100 input=26 output=64 steps=64 gpu_ns=174962368 submit_ns=13984 submit_queue_wait_ns=134394659 scheduler_wait_ns=33215 send_ns=679167 alloc_ns=160967 release_ns=21089 compute_ns=696610465 prefill_ns=20183458 decode_ns=676427007 gpu_prefill_ns=10187200 gpu_decode_ns=164775168 guest_pf_entries=0 canaries=32
+[  104.586438] L1_TCP_ACCOUNT id=100101 input=23 output=64 steps=64 gpu_ns=181794339 submit_ns=15277 submit_queue_wait_ns=157473289 scheduler_wait_ns=49032 send_ns=687482 alloc_ns=70284 release_ns=21416 compute_ns=713903350 prefill_ns=9998546 decode_ns=703904804 gpu_prefill_ns=9878240 gpu_decode_ns=171916099 guest_pf_entries=0 canaries=32
+[  104.590881] L1_TCP_ACCOUNT id=100102 input=25 output=64 steps=64 gpu_ns=176128027 submit_ns=15619 submit_queue_wait_ns=150094958 scheduler_wait_ns=38508 send_ns=634687 alloc_ns=9914546 release_ns=20469 compute_ns=707734729 prefill_ns=31602046 decode_ns=676132683 gpu_prefill_ns=10173152 gpu_decode_ns=165954875 guest_pf_entries=0 canaries=32
+[  104.595391] L1_TCP_ACCOUNT id=100104 input=26 output=4 steps=5 gpu_ns=22910560 submit_ns=4199 submit_queue_wait_ns=697 scheduler_wait_ns=12906 send_ns=39992 alloc_ns=64140 release_ns=20881 compute_ns=23039864 prefill_ns=10262189 decode_ns=12777675 gpu_prefill_ns=10232448 gpu_decode_ns=12678112 guest_pf_entries=0 canaries=32
+[  104.599695] L1_TCP_ACCOUNT id=100200 input=26 output=1 steps=1 gpu_ns=10204736 submit_ns=557 submit_queue_wait_ns=22 scheduler_wait_ns=1944 send_ns=16164 alloc_ns=64374 release_ns=21259 compute_ns=10230992 prefill_ns=10230992 decode_ns=0 gpu_prefill_ns=10204736 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.603789] L1_TCP_ACCOUNT id=100201 input=23 output=1 steps=1 gpu_ns=9873920 submit_ns=947 submit_queue_wait_ns=25 scheduler_wait_ns=2192 send_ns=6822 alloc_ns=61368 release_ns=20662 compute_ns=9896656 prefill_ns=9896656 decode_ns=0 gpu_prefill_ns=9873920 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.607852] L1_TCP_ACCOUNT id=100202 input=25 output=1 steps=1 gpu_ns=10182752 submit_ns=681 submit_queue_wait_ns=26 scheduler_wait_ns=1947 send_ns=14746 alloc_ns=63046 release_ns=21776 compute_ns=10207914 prefill_ns=10207914 decode_ns=0 gpu_prefill_ns=10182752 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.611955] L1_TCP_ACCOUNT id=100203 input=26 output=1 steps=1 gpu_ns=10206560 submit_ns=828 submit_queue_wait_ns=22 scheduler_wait_ns=2056 send_ns=11272 alloc_ns=60308 release_ns=20803 compute_ns=10232256 prefill_ns=10232256 decode_ns=0 gpu_prefill_ns=10206560 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.616050] L1_TCP_ACCOUNT id=100204 input=26 output=1 steps=1 gpu_ns=10209120 submit_ns=1124 submit_queue_wait_ns=24 scheduler_wait_ns=3412 send_ns=24492 alloc_ns=62369 release_ns=21798 compute_ns=10235608 prefill_ns=10235608 decode_ns=0 gpu_prefill_ns=10209120 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.620209] L1_TCP_ACCOUNT id=100205 input=26 output=1 steps=1 gpu_ns=10204736 submit_ns=1069 submit_queue_wait_ns=34 scheduler_wait_ns=3196 send_ns=15618 alloc_ns=69305 release_ns=21160 compute_ns=10230192 prefill_ns=10230192 decode_ns=0 gpu_prefill_ns=10204736 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.624327] L1_TCP_ACCOUNT id=100206 input=23 output=1 steps=1 gpu_ns=9876160 submit_ns=593 submit_queue_wait_ns=26 scheduler_wait_ns=2612 send_ns=9816 alloc_ns=62807 release_ns=20986 compute_ns=9900491 prefill_ns=9900491 decode_ns=0 gpu_prefill_ns=9876160 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.628344] L1_TCP_ACCOUNT id=100207 input=25 output=1 steps=1 gpu_ns=10183136 submit_ns=809 submit_queue_wait_ns=23 scheduler_wait_ns=3479 send_ns=17422 alloc_ns=62404 release_ns=20874 compute_ns=10208342 prefill_ns=10208342 decode_ns=0 gpu_prefill_ns=10183136 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.632429] L1_TCP_ACCOUNT id=100208 input=26 output=1 steps=1 gpu_ns=10203456 submit_ns=738 submit_queue_wait_ns=23 scheduler_wait_ns=3413 send_ns=15116 alloc_ns=61302 release_ns=20603 compute_ns=10229795 prefill_ns=10229795 decode_ns=0 gpu_prefill_ns=10203456 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.636503] L1_TCP_ACCOUNT id=100209 input=26 output=1 steps=1 gpu_ns=10203520 submit_ns=816 submit_queue_wait_ns=22 scheduler_wait_ns=2171 send_ns=7748 alloc_ns=60473 release_ns=20653 compute_ns=10227747 prefill_ns=10227747 decode_ns=0 gpu_prefill_ns=10203520 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.640569] L1_TCP_ACCOUNT id=100210 input=26 output=1 steps=1 gpu_ns=10207072 submit_ns=862 submit_queue_wait_ns=24 scheduler_wait_ns=2576 send_ns=26428 alloc_ns=63408 release_ns=21321 compute_ns=10231868 prefill_ns=10231868 decode_ns=0 gpu_prefill_ns=10207072 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.643846] L1_TCP_ACCOUNT id=100211 input=23 output=1 steps=1 gpu_ns=9878208 submit_ns=1434 submit_queue_wait_ns=22 scheduler_wait_ns=2729 send_ns=28283 alloc_ns=63830 release_ns=21424 compute_ns=9904684 prefill_ns=9904684 decode_ns=0 gpu_prefill_ns=9878208 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.645725] L1_TCP_ACCOUNT id=100212 input=25 output=1 steps=1 gpu_ns=10177920 submit_ns=799 submit_queue_wait_ns=22 scheduler_wait_ns=3560 send_ns=10866 alloc_ns=61635 release_ns=21243 compute_ns=10203333 prefill_ns=10203333 decode_ns=0 gpu_prefill_ns=10177920 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.647729] L1_TCP_ACCOUNT id=100213 input=26 output=1 steps=1 gpu_ns=10206048 submit_ns=1171 submit_queue_wait_ns=23 scheduler_wait_ns=2226 send_ns=26461 alloc_ns=63148 release_ns=21615 compute_ns=10232459 prefill_ns=10232459 decode_ns=0 gpu_prefill_ns=10206048 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.649607] L1_TCP_ACCOUNT id=100214 input=26 output=1 steps=1 gpu_ns=10204288 submit_ns=1310 submit_queue_wait_ns=23 scheduler_wait_ns=5282 send_ns=23865 alloc_ns=61739 release_ns=21214 compute_ns=10230377 prefill_ns=10230377 decode_ns=0 gpu_prefill_ns=10204288 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.651471] L1_TCP_ACCOUNT id=100215 input=26 output=1 steps=1 gpu_ns=10208800 submit_ns=1229 submit_queue_wait_ns=140 scheduler_wait_ns=2722 send_ns=10029 alloc_ns=62319 release_ns=21115 compute_ns=10233404 prefill_ns=10233404 decode_ns=0 gpu_prefill_ns=10208800 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.653360] L1_TCP_ACCOUNT id=100216 input=23 output=1 steps=1 gpu_ns=9870144 submit_ns=743 submit_queue_wait_ns=25 scheduler_wait_ns=3387 send_ns=22245 alloc_ns=66133 release_ns=21442 compute_ns=9896359 prefill_ns=9896359 decode_ns=0 gpu_prefill_ns=9870144 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.655257] L1_TCP_ACCOUNT id=100217 input=25 output=1 steps=1 gpu_ns=10185472 submit_ns=1397 submit_queue_wait_ns=23 scheduler_wait_ns=2507 send_ns=22718 alloc_ns=63141 release_ns=21156 compute_ns=10211279 prefill_ns=10211279 decode_ns=0 gpu_prefill_ns=10185472 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.657178] L1_TCP_ACCOUNT id=100218 input=26 output=1 steps=1 gpu_ns=10203456 submit_ns=972 submit_queue_wait_ns=22 scheduler_wait_ns=2009 send_ns=11086 alloc_ns=61460 release_ns=21012 compute_ns=10228332 prefill_ns=10228332 decode_ns=0 gpu_prefill_ns=10203456 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.659032] L1_TCP_ACCOUNT id=100219 input=26 output=1 steps=1 gpu_ns=10199424 submit_ns=750 submit_queue_wait_ns=25 scheduler_wait_ns=2534 send_ns=21839 alloc_ns=67661 release_ns=21461 compute_ns=10225348 prefill_ns=10225348 decode_ns=0 gpu_prefill_ns=10199424 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.660927] L1_TCP_ACCOUNT id=100220 input=26 output=1 steps=1 gpu_ns=10201376 submit_ns=1384 submit_queue_wait_ns=32 scheduler_wait_ns=2601 send_ns=24763 alloc_ns=65002 release_ns=21524 compute_ns=10227994 prefill_ns=10227994 decode_ns=0 gpu_prefill_ns=10201376 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.662789] L1_TCP_ACCOUNT id=100221 input=23 output=1 steps=1 gpu_ns=9872224 submit_ns=1520 submit_queue_wait_ns=23 scheduler_wait_ns=2310 send_ns=20273 alloc_ns=61871 release_ns=21281 compute_ns=9897888 prefill_ns=9897888 decode_ns=0 gpu_prefill_ns=9872224 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.664634] L1_TCP_ACCOUNT id=100222 input=25 output=1 steps=1 gpu_ns=10178272 submit_ns=941 submit_queue_wait_ns=100 scheduler_wait_ns=2546 send_ns=16510 alloc_ns=63306 release_ns=21013 compute_ns=10205009 prefill_ns=10205009 decode_ns=0 gpu_prefill_ns=10178272 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.666491] L1_TCP_ACCOUNT id=100223 input=26 output=1 steps=1 gpu_ns=10213056 submit_ns=985 submit_queue_wait_ns=23 scheduler_wait_ns=2232 send_ns=18062 alloc_ns=64765 release_ns=21043 compute_ns=10237220 prefill_ns=10237220 decode_ns=0 gpu_prefill_ns=10213056 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.668344] L1_TCP_ACCOUNT id=100224 input=26 output=1 steps=1 gpu_ns=10204288 submit_ns=925 submit_queue_wait_ns=23 scheduler_wait_ns=2176 send_ns=16862 alloc_ns=63166 release_ns=21284 compute_ns=10229789 prefill_ns=10229789 decode_ns=0 gpu_prefill_ns=10204288 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.670188] L1_TCP_ACCOUNT id=100225 input=26 output=1 steps=1 gpu_ns=10212896 submit_ns=1407 submit_queue_wait_ns=23 scheduler_wait_ns=2311 send_ns=29084 alloc_ns=63618 release_ns=21155 compute_ns=10239896 prefill_ns=10239896 decode_ns=0 gpu_prefill_ns=10212896 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.672039] L1_TCP_ACCOUNT id=100226 input=23 output=1 steps=1 gpu_ns=9870432 submit_ns=1125 submit_queue_wait_ns=22 scheduler_wait_ns=2419 send_ns=10728 alloc_ns=62780 release_ns=20699 compute_ns=9897088 prefill_ns=9897088 decode_ns=0 gpu_prefill_ns=9870432 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.673869] L1_TCP_ACCOUNT id=100227 input=25 output=1 steps=1 gpu_ns=10184640 submit_ns=823 submit_queue_wait_ns=23 scheduler_wait_ns=1769 send_ns=19222 alloc_ns=62736 release_ns=21310 compute_ns=10210448 prefill_ns=10210448 decode_ns=0 gpu_prefill_ns=10184640 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.675719] L1_TCP_ACCOUNT id=100228 input=26 output=1 steps=1 gpu_ns=10206464 submit_ns=974 submit_queue_wait_ns=24 scheduler_wait_ns=2684 send_ns=28652 alloc_ns=63662 release_ns=21611 compute_ns=10232980 prefill_ns=10232980 decode_ns=0 gpu_prefill_ns=10206464 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.677581] L1_TCP_ACCOUNT id=100229 input=26 output=1 steps=1 gpu_ns=10207840 submit_ns=883 submit_queue_wait_ns=36 scheduler_wait_ns=2336 send_ns=12201 alloc_ns=61717 release_ns=20823 compute_ns=10232615 prefill_ns=10232615 decode_ns=0 gpu_prefill_ns=10207840 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.679425] L1_TCP_ACCOUNT id=100230 input=26 output=1 steps=1 gpu_ns=10206784 submit_ns=780 submit_queue_wait_ns=23 scheduler_wait_ns=3054 send_ns=16896 alloc_ns=62790 release_ns=21628 compute_ns=10231246 prefill_ns=10231246 decode_ns=0 gpu_prefill_ns=10206784 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.681364] L1_TCP_ACCOUNT id=100231 input=23 output=1 steps=1 gpu_ns=9875456 submit_ns=738 submit_queue_wait_ns=26 scheduler_wait_ns=2769 send_ns=14008 alloc_ns=66134 release_ns=20694 compute_ns=9901252 prefill_ns=9901252 decode_ns=0 gpu_prefill_ns=9875456 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.683245] L1_TCP_ACCOUNT id=100232 input=25 output=1 steps=1 gpu_ns=10181984 submit_ns=469 submit_queue_wait_ns=22 scheduler_wait_ns=2278 send_ns=11072 alloc_ns=61188 release_ns=20856 compute_ns=10206378 prefill_ns=10206378 decode_ns=0 gpu_prefill_ns=10181984 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.685189] L1_TCP_ACCOUNT id=100233 input=26 output=1 steps=1 gpu_ns=10211840 submit_ns=898 submit_queue_wait_ns=22 scheduler_wait_ns=2504 send_ns=19801 alloc_ns=62169 release_ns=21216 compute_ns=10236328 prefill_ns=10236328 decode_ns=0 gpu_prefill_ns=10211840 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.687120] L1_TCP_ACCOUNT id=100234 input=26 output=1 steps=1 gpu_ns=10204320 submit_ns=1597 submit_queue_wait_ns=36 scheduler_wait_ns=2599 send_ns=26478 alloc_ns=61816 release_ns=24011 compute_ns=10231257 prefill_ns=10231257 decode_ns=0 gpu_prefill_ns=10204320 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.689079] L1_TCP_ACCOUNT id=100235 input=26 output=1 steps=1 gpu_ns=10206240 submit_ns=1125 submit_queue_wait_ns=23 scheduler_wait_ns=1933 send_ns=7887 alloc_ns=62029 release_ns=20564 compute_ns=10231103 prefill_ns=10231103 decode_ns=0 gpu_prefill_ns=10206240 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.690989] L1_TCP_ACCOUNT id=100236 input=23 output=1 steps=1 gpu_ns=9880960 submit_ns=1907 submit_queue_wait_ns=22 scheduler_wait_ns=2868 send_ns=19781 alloc_ns=61026 release_ns=21311 compute_ns=9906968 prefill_ns=9906968 decode_ns=0 gpu_prefill_ns=9880960 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.693188] L1_TCP_ACCOUNT id=100237 input=25 output=1 steps=1 gpu_ns=10187968 submit_ns=1350 submit_queue_wait_ns=24 scheduler_wait_ns=2178 send_ns=25566 alloc_ns=62685 release_ns=21507 compute_ns=10215205 prefill_ns=10215205 decode_ns=0 gpu_prefill_ns=10187968 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.695108] L1_TCP_ACCOUNT id=100238 input=26 output=1 steps=1 gpu_ns=10210272 submit_ns=1249 submit_queue_wait_ns=25 scheduler_wait_ns=2416 send_ns=21800 alloc_ns=62966 release_ns=21840 compute_ns=10235166 prefill_ns=10235166 decode_ns=0 gpu_prefill_ns=10210272 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.697100] L1_TCP_ACCOUNT id=100239 input=26 output=1 steps=1 gpu_ns=10205472 submit_ns=1136 submit_queue_wait_ns=49 scheduler_wait_ns=2900 send_ns=19636 alloc_ns=63097 release_ns=20991 compute_ns=10230866 prefill_ns=10230866 decode_ns=0 gpu_prefill_ns=10205472 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.699007] L1_TCP_ACCOUNT id=100240 input=26 output=1 steps=1 gpu_ns=10202880 submit_ns=832 submit_queue_wait_ns=23 scheduler_wait_ns=2191 send_ns=24757 alloc_ns=63296 release_ns=21865 compute_ns=10228434 prefill_ns=10228434 decode_ns=0 gpu_prefill_ns=10202880 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.700980] L1_TCP_ACCOUNT id=100241 input=23 output=1 steps=1 gpu_ns=9870112 submit_ns=1543 submit_queue_wait_ns=23 scheduler_wait_ns=3052 send_ns=23581 alloc_ns=62779 release_ns=21265 compute_ns=9896172 prefill_ns=9896172 decode_ns=0 gpu_prefill_ns=9870112 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.702859] L1_TCP_ACCOUNT id=100242 input=25 output=1 steps=1 gpu_ns=10179808 submit_ns=1455 submit_queue_wait_ns=24 scheduler_wait_ns=2255 send_ns=12076 alloc_ns=62261 release_ns=21153 compute_ns=10204717 prefill_ns=10204717 decode_ns=0 gpu_prefill_ns=10179808 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.704791] L1_TCP_ACCOUNT id=100243 input=26 output=1 steps=1 gpu_ns=10198560 submit_ns=965 submit_queue_wait_ns=23 scheduler_wait_ns=2320 send_ns=27218 alloc_ns=63046 release_ns=21457 compute_ns=10224764 prefill_ns=10224764 decode_ns=0 gpu_prefill_ns=10198560 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.706695] L1_TCP_ACCOUNT id=100244 input=26 output=1 steps=1 gpu_ns=10212448 submit_ns=1719 submit_queue_wait_ns=23 scheduler_wait_ns=2304 send_ns=19630 alloc_ns=62617 release_ns=21452 compute_ns=10239405 prefill_ns=10239405 decode_ns=0 gpu_prefill_ns=10212448 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.708626] L1_TCP_ACCOUNT id=100245 input=26 output=1 steps=1 gpu_ns=10213184 submit_ns=1221 submit_queue_wait_ns=23 scheduler_wait_ns=2013 send_ns=16907 alloc_ns=62815 release_ns=21113 compute_ns=10238728 prefill_ns=10238728 decode_ns=0 gpu_prefill_ns=10213184 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.710538] L1_TCP_ACCOUNT id=100246 input=23 output=1 steps=1 gpu_ns=9873248 submit_ns=1597 submit_queue_wait_ns=25 scheduler_wait_ns=2295 send_ns=19492 alloc_ns=68844 release_ns=23488 compute_ns=9900086 prefill_ns=9900086 decode_ns=0 gpu_prefill_ns=9873248 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.712432] L1_TCP_ACCOUNT id=100247 input=25 output=1 steps=1 gpu_ns=10184640 submit_ns=1401 submit_queue_wait_ns=23 scheduler_wait_ns=2283 send_ns=19359 alloc_ns=61642 release_ns=21476 compute_ns=10211630 prefill_ns=10211630 decode_ns=0 gpu_prefill_ns=10184640 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.714344] L1_TCP_ACCOUNT id=100248 input=26 output=1 steps=1 gpu_ns=10202720 submit_ns=1584 submit_queue_wait_ns=25 scheduler_wait_ns=2743 send_ns=20645 alloc_ns=65477 release_ns=21320 compute_ns=10228629 prefill_ns=10228629 decode_ns=0 gpu_prefill_ns=10202720 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.716258] L1_TCP_ACCOUNT id=100249 input=26 output=1 steps=1 gpu_ns=10206208 submit_ns=1077 submit_queue_wait_ns=24 scheduler_wait_ns=2175 send_ns=12763 alloc_ns=62005 release_ns=20787 compute_ns=10232615 prefill_ns=10232615 decode_ns=0 gpu_prefill_ns=10206208 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.718169] L1_TCP_ACCOUNT id=100250 input=26 output=1 steps=1 gpu_ns=10209568 submit_ns=1723 submit_queue_wait_ns=24 scheduler_wait_ns=3898 send_ns=14496 alloc_ns=62627 release_ns=21141 compute_ns=10236366 prefill_ns=10236366 decode_ns=0 gpu_prefill_ns=10209568 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.720082] L1_TCP_ACCOUNT id=100251 input=23 output=1 steps=1 gpu_ns=9870112 submit_ns=1290 submit_queue_wait_ns=56 scheduler_wait_ns=4597 send_ns=19109 alloc_ns=70330 release_ns=21305 compute_ns=9896113 prefill_ns=9896113 decode_ns=0 gpu_prefill_ns=9870112 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.721965] L1_TCP_ACCOUNT id=100252 input=25 output=1 steps=1 gpu_ns=10180640 submit_ns=1013 submit_queue_wait_ns=22 scheduler_wait_ns=2398 send_ns=18309 alloc_ns=63139 release_ns=21433 compute_ns=10206138 prefill_ns=10206138 decode_ns=0 gpu_prefill_ns=10180640 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.723864] L1_TCP_ACCOUNT id=100253 input=26 output=1 steps=1 gpu_ns=10213536 submit_ns=1210 submit_queue_wait_ns=23 scheduler_wait_ns=3608 send_ns=11133 alloc_ns=60754 release_ns=23468 compute_ns=10239844 prefill_ns=10239844 decode_ns=0 gpu_prefill_ns=10213536 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.725780] L1_TCP_ACCOUNT id=100254 input=26 output=1 steps=1 gpu_ns=10198592 submit_ns=956 submit_queue_wait_ns=24 scheduler_wait_ns=2228 send_ns=14987 alloc_ns=60833 release_ns=20919 compute_ns=10225046 prefill_ns=10225046 decode_ns=0 gpu_prefill_ns=10198592 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.727667] L1_TCP_ACCOUNT id=100255 input=26 output=1 steps=1 gpu_ns=10207456 submit_ns=718 submit_queue_wait_ns=23 scheduler_wait_ns=3191 send_ns=27103 alloc_ns=62543 release_ns=21395 compute_ns=10233367 prefill_ns=10233367 decode_ns=0 gpu_prefill_ns=10207456 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.729579] L1_TCP_ACCOUNT id=100256 input=23 output=1 steps=1 gpu_ns=9873056 submit_ns=1532 submit_queue_wait_ns=25 scheduler_wait_ns=2831 send_ns=18554 alloc_ns=71348 release_ns=23910 compute_ns=9899657 prefill_ns=9899657 decode_ns=0 gpu_prefill_ns=9873056 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.731459] L1_TCP_ACCOUNT id=100257 input=25 output=1 steps=1 gpu_ns=10190496 submit_ns=1622 submit_queue_wait_ns=74 scheduler_wait_ns=3782 send_ns=14825 alloc_ns=113975 release_ns=21249 compute_ns=10220338 prefill_ns=10220338 decode_ns=0 gpu_prefill_ns=10190496 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.733379] L1_TCP_ACCOUNT id=100258 input=26 output=1 steps=1 gpu_ns=10210144 submit_ns=7707 submit_queue_wait_ns=36 scheduler_wait_ns=2254 send_ns=27880 alloc_ns=125506 release_ns=25468 compute_ns=10243653 prefill_ns=10243653 decode_ns=0 gpu_prefill_ns=10210144 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.735285] L1_TCP_ACCOUNT id=100259 input=26 output=1 steps=1 gpu_ns=10217152 submit_ns=1133 submit_queue_wait_ns=88 scheduler_wait_ns=2419 send_ns=23028 alloc_ns=61448 release_ns=21574 compute_ns=10242850 prefill_ns=10242850 decode_ns=0 gpu_prefill_ns=10217152 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.737219] L1_TCP_ACCOUNT id=100260 input=26 output=1 steps=1 gpu_ns=10206688 submit_ns=1132 submit_queue_wait_ns=24 scheduler_wait_ns=2529 send_ns=28845 alloc_ns=63378 release_ns=32492 compute_ns=10232715 prefill_ns=10232715 decode_ns=0 gpu_prefill_ns=10206688 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.739120] L1_TCP_ACCOUNT id=100261 input=23 output=1 steps=1 gpu_ns=9877536 submit_ns=1460 submit_queue_wait_ns=38 scheduler_wait_ns=2294 send_ns=15850 alloc_ns=61482 release_ns=21150 compute_ns=9904549 prefill_ns=9904549 decode_ns=0 gpu_prefill_ns=9877536 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.741021] L1_TCP_ACCOUNT id=100262 input=25 output=1 steps=1 gpu_ns=10182112 submit_ns=805 submit_queue_wait_ns=24 scheduler_wait_ns=2559 send_ns=21004 alloc_ns=63535 release_ns=21277 compute_ns=10207310 prefill_ns=10207310 decode_ns=0 gpu_prefill_ns=10182112 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.742923] L1_TCP_ACCOUNT id=100263 input=26 output=1 steps=1 gpu_ns=10207488 submit_ns=1091 submit_queue_wait_ns=24 scheduler_wait_ns=2780 send_ns=21297 alloc_ns=61740 release_ns=20826 compute_ns=10234501 prefill_ns=10234501 decode_ns=0 gpu_prefill_ns=10207488 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.744852] L1_TCP_ACCOUNT id=100264 input=26 output=1 steps=1 gpu_ns=10208384 submit_ns=561 submit_queue_wait_ns=38 scheduler_wait_ns=2291 send_ns=9968 alloc_ns=62645 release_ns=21058 compute_ns=10234666 prefill_ns=10234666 decode_ns=0 gpu_prefill_ns=10208384 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.746827] L1_TCP_ACCOUNT id=100265 input=26 output=1 steps=1 gpu_ns=10202752 submit_ns=1139 submit_queue_wait_ns=23 scheduler_wait_ns=2264 send_ns=23823 alloc_ns=63351 release_ns=21474 compute_ns=10228087 prefill_ns=10228087 decode_ns=0 gpu_prefill_ns=10202752 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.748814] L1_TCP_ACCOUNT id=100266 input=23 output=1 steps=1 gpu_ns=9875264 submit_ns=1049 submit_queue_wait_ns=91 scheduler_wait_ns=2245 send_ns=16541 alloc_ns=65416 release_ns=20962 compute_ns=9900893 prefill_ns=9900893 decode_ns=0 gpu_prefill_ns=9875264 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.750814] L1_TCP_ACCOUNT id=100267 input=25 output=1 steps=1 gpu_ns=10181696 submit_ns=812 submit_queue_wait_ns=24 scheduler_wait_ns=2745 send_ns=21543 alloc_ns=61737 release_ns=21671 compute_ns=10207482 prefill_ns=10207482 decode_ns=0 gpu_prefill_ns=10181696 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.752728] L1_TCP_ACCOUNT id=100268 input=26 output=1 steps=1 gpu_ns=10206688 submit_ns=1540 submit_queue_wait_ns=100 scheduler_wait_ns=4859 send_ns=23273 alloc_ns=66547 release_ns=21086 compute_ns=10231477 prefill_ns=10231477 decode_ns=0 gpu_prefill_ns=10206688 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.754791] L1_TCP_ACCOUNT id=100269 input=26 output=1 steps=1 gpu_ns=10212000 submit_ns=611 submit_queue_wait_ns=22 scheduler_wait_ns=3062 send_ns=27405 alloc_ns=61826 release_ns=21415 compute_ns=10238576 prefill_ns=10238576 decode_ns=0 gpu_prefill_ns=10212000 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.756835] L1_TCP_ACCOUNT id=100270 input=26 output=1 steps=1 gpu_ns=10208480 submit_ns=1444 submit_queue_wait_ns=25 scheduler_wait_ns=4297 send_ns=22042 alloc_ns=61423 release_ns=21539 compute_ns=10234760 prefill_ns=10234760 decode_ns=0 gpu_prefill_ns=10208480 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.758895] L1_TCP_ACCOUNT id=100271 input=23 output=1 steps=1 gpu_ns=9872384 submit_ns=967 submit_queue_wait_ns=28 scheduler_wait_ns=4024 send_ns=21101 alloc_ns=62438 release_ns=20907 compute_ns=9898884 prefill_ns=9898884 decode_ns=0 gpu_prefill_ns=9872384 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.760790] L1_TCP_ACCOUNT id=100272 input=25 output=1 steps=1 gpu_ns=10178176 submit_ns=1669 submit_queue_wait_ns=60 scheduler_wait_ns=3429 send_ns=12919 alloc_ns=62813 release_ns=34430 compute_ns=10204559 prefill_ns=10204559 decode_ns=0 gpu_prefill_ns=10178176 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.762696] L1_TCP_ACCOUNT id=100273 input=26 output=1 steps=1 gpu_ns=10203424 submit_ns=758 submit_queue_wait_ns=23 scheduler_wait_ns=1457 send_ns=11964 alloc_ns=60152 release_ns=20803 compute_ns=10228900 prefill_ns=10228900 decode_ns=0 gpu_prefill_ns=10203424 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.764610] L1_TCP_ACCOUNT id=100274 input=26 output=1 steps=1 gpu_ns=10204992 submit_ns=560 submit_queue_wait_ns=22 scheduler_wait_ns=2221 send_ns=19313 alloc_ns=63488 release_ns=20974 compute_ns=10231211 prefill_ns=10231211 decode_ns=0 gpu_prefill_ns=10204992 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.766518] L1_TCP_ACCOUNT id=100275 input=26 output=1 steps=1 gpu_ns=10207616 submit_ns=1411 submit_queue_wait_ns=24 scheduler_wait_ns=2569 send_ns=22815 alloc_ns=62328 release_ns=21532 compute_ns=10234109 prefill_ns=10234109 decode_ns=0 gpu_prefill_ns=10207616 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.768446] L1_TCP_ACCOUNT id=100276 input=23 output=1 steps=1 gpu_ns=9876224 submit_ns=1069 submit_queue_wait_ns=123 scheduler_wait_ns=2592 send_ns=14283 alloc_ns=62696 release_ns=21058 compute_ns=9901606 prefill_ns=9901606 decode_ns=0 gpu_prefill_ns=9876224 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.770354] L1_TCP_ACCOUNT id=100277 input=25 output=1 steps=1 gpu_ns=10180192 submit_ns=701 submit_queue_wait_ns=249 scheduler_wait_ns=2067 send_ns=13562 alloc_ns=62260 release_ns=20840 compute_ns=10205978 prefill_ns=10205978 decode_ns=0 gpu_prefill_ns=10180192 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.772284] L1_TCP_ACCOUNT id=100278 input=26 output=1 steps=1 gpu_ns=10206400 submit_ns=864 submit_queue_wait_ns=23 scheduler_wait_ns=2225 send_ns=18177 alloc_ns=63251 release_ns=21477 compute_ns=10232154 prefill_ns=10232154 decode_ns=0 gpu_prefill_ns=10206400 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.774197] L1_TCP_ACCOUNT id=100279 input=26 output=1 steps=1 gpu_ns=10211008 submit_ns=1060 submit_queue_wait_ns=24 scheduler_wait_ns=2523 send_ns=13279 alloc_ns=60573 release_ns=21096 compute_ns=10236223 prefill_ns=10236223 decode_ns=0 gpu_prefill_ns=10211008 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.776123] L1_TCP_ACCOUNT id=100280 input=26 output=1 steps=1 gpu_ns=10210080 submit_ns=682 submit_queue_wait_ns=23 scheduler_wait_ns=2227 send_ns=10752 alloc_ns=63430 release_ns=20970 compute_ns=10235575 prefill_ns=10235575 decode_ns=0 gpu_prefill_ns=10210080 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.778029] L1_TCP_ACCOUNT id=100281 input=23 output=1 steps=1 gpu_ns=9868896 submit_ns=702 submit_queue_wait_ns=22 scheduler_wait_ns=2390 send_ns=17841 alloc_ns=61080 release_ns=21460 compute_ns=9894013 prefill_ns=9894013 decode_ns=0 gpu_prefill_ns=9868896 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.779905] L1_TCP_ACCOUNT id=100282 input=25 output=1 steps=1 gpu_ns=10177248 submit_ns=642 submit_queue_wait_ns=24 scheduler_wait_ns=2228 send_ns=9894 alloc_ns=61006 release_ns=20836 compute_ns=10203036 prefill_ns=10203036 decode_ns=0 gpu_prefill_ns=10177248 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.781820] L1_TCP_ACCOUNT id=100283 input=26 output=1 steps=1 gpu_ns=10207072 submit_ns=583 submit_queue_wait_ns=23 scheduler_wait_ns=2333 send_ns=18835 alloc_ns=65133 release_ns=21398 compute_ns=10231112 prefill_ns=10231112 decode_ns=0 gpu_prefill_ns=10207072 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.783723] L1_TCP_ACCOUNT id=100284 input=26 output=1 steps=1 gpu_ns=10205120 submit_ns=1250 submit_queue_wait_ns=35 scheduler_wait_ns=10159 send_ns=38950 alloc_ns=108638 release_ns=21856 compute_ns=10232160 prefill_ns=10232160 decode_ns=0 gpu_prefill_ns=10205120 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.785665] L1_TCP_ACCOUNT id=100285 input=26 output=1 steps=1 gpu_ns=10210752 submit_ns=1143 submit_queue_wait_ns=23 scheduler_wait_ns=2316 send_ns=17132 alloc_ns=61536 release_ns=21462 compute_ns=10237348 prefill_ns=10237348 decode_ns=0 gpu_prefill_ns=10210752 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.787575] L1_TCP_ACCOUNT id=100286 input=23 output=1 steps=1 gpu_ns=9869824 submit_ns=1475 submit_queue_wait_ns=26 scheduler_wait_ns=2545 send_ns=18491 alloc_ns=62472 release_ns=21581 compute_ns=9895529 prefill_ns=9895529 decode_ns=0 gpu_prefill_ns=9869824 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.789474] L1_TCP_ACCOUNT id=100287 input=25 output=1 steps=1 gpu_ns=10179904 submit_ns=853 submit_queue_wait_ns=224 scheduler_wait_ns=3307 send_ns=13027 alloc_ns=62855 release_ns=20820 compute_ns=10203946 prefill_ns=10203946 decode_ns=0 gpu_prefill_ns=10179904 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.791392] L1_TCP_ACCOUNT id=100288 input=26 output=1 steps=1 gpu_ns=10212832 submit_ns=1730 submit_queue_wait_ns=24 scheduler_wait_ns=4072 send_ns=16632 alloc_ns=63520 release_ns=21447 compute_ns=10238667 prefill_ns=10238667 decode_ns=0 gpu_prefill_ns=10212832 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.793353] L1_TCP_ACCOUNT id=100289 input=26 output=1 steps=1 gpu_ns=10200640 submit_ns=1004 submit_queue_wait_ns=23 scheduler_wait_ns=2517 send_ns=23243 alloc_ns=65323 release_ns=21409 compute_ns=10226516 prefill_ns=10226516 decode_ns=0 gpu_prefill_ns=10200640 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.795256] L1_TCP_ACCOUNT id=100290 input=26 output=1 steps=1 gpu_ns=10208832 submit_ns=1247 submit_queue_wait_ns=34 scheduler_wait_ns=3042 send_ns=24326 alloc_ns=62628 release_ns=21392 compute_ns=10235520 prefill_ns=10235520 decode_ns=0 gpu_prefill_ns=10208832 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.797180] L1_TCP_ACCOUNT id=100291 input=23 output=1 steps=1 gpu_ns=9873600 submit_ns=1427 submit_queue_wait_ns=23 scheduler_wait_ns=2426 send_ns=20070 alloc_ns=62920 release_ns=21124 compute_ns=9898522 prefill_ns=9898522 decode_ns=0 gpu_prefill_ns=9873600 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.799051] L1_TCP_ACCOUNT id=100292 input=25 output=1 steps=1 gpu_ns=10172832 submit_ns=1136 submit_queue_wait_ns=22 scheduler_wait_ns=2342 send_ns=17406 alloc_ns=62977 release_ns=21463 compute_ns=10199635 prefill_ns=10199635 decode_ns=0 gpu_prefill_ns=10172832 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.800984] L1_TCP_ACCOUNT id=100293 input=26 output=1 steps=1 gpu_ns=10208640 submit_ns=1303 submit_queue_wait_ns=81 scheduler_wait_ns=3183 send_ns=24882 alloc_ns=68437 release_ns=21257 compute_ns=10233388 prefill_ns=10233388 decode_ns=0 gpu_prefill_ns=10208640 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.802886] L1_TCP_ACCOUNT id=100294 input=26 output=1 steps=1 gpu_ns=10208864 submit_ns=763 submit_queue_wait_ns=275 scheduler_wait_ns=2352 send_ns=11585 alloc_ns=61861 release_ns=21174 compute_ns=10235163 prefill_ns=10235163 decode_ns=0 gpu_prefill_ns=10208864 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.804812] L1_TCP_ACCOUNT id=100295 input=26 output=1 steps=1 gpu_ns=10201760 submit_ns=767 submit_queue_wait_ns=22 scheduler_wait_ns=2376 send_ns=20469 alloc_ns=61255 release_ns=21048 compute_ns=10227095 prefill_ns=10227095 decode_ns=0 gpu_prefill_ns=10201760 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.806710] L1_TCP_ACCOUNT id=100296 input=23 output=1 steps=1 gpu_ns=9876768 submit_ns=787 submit_queue_wait_ns=23 scheduler_wait_ns=2384 send_ns=10373 alloc_ns=64335 release_ns=21070 compute_ns=9903816 prefill_ns=9903816 decode_ns=0 gpu_prefill_ns=9876768 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.808599] L1_TCP_ACCOUNT id=100297 input=25 output=1 steps=1 gpu_ns=10184480 submit_ns=1241 submit_queue_wait_ns=23 scheduler_wait_ns=2549 send_ns=18469 alloc_ns=68667 release_ns=21509 compute_ns=10209570 prefill_ns=10209570 decode_ns=0 gpu_prefill_ns=10184480 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.810503] L1_TCP_ACCOUNT id=100298 input=26 output=1 steps=1 gpu_ns=10201920 submit_ns=1060 submit_queue_wait_ns=54 scheduler_wait_ns=2189 send_ns=16928 alloc_ns=62074 release_ns=20896 compute_ns=10228696 prefill_ns=10228696 decode_ns=0 gpu_prefill_ns=10201920 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.812419] L1_TCP_ACCOUNT id=100299 input=26 output=1 steps=1 gpu_ns=10206304 submit_ns=1123 submit_queue_wait_ns=53 scheduler_wait_ns=4893 send_ns=18267 alloc_ns=67880 release_ns=20549 compute_ns=10230893 prefill_ns=10230893 decode_ns=0 gpu_prefill_ns=10206304 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.814325] L1_TCP_ACCOUNT id=1 input=128 output=128 steps=129 gpu_ns=670154752 submit_ns=49904 submit_queue_wait_ns=8260 scheduler_wait_ns=189539 send_ns=537066 alloc_ns=62594 release_ns=20577 compute_ns=673365094 prefill_ns=32917861 decode_ns=640447233 gpu_prefill_ns=32869888 gpu_decode_ns=637284864 guest_pf_entries=0 canaries=32
+[  104.816381] L1_TCP_ACCOUNT id=2 input=128 output=128 steps=129 gpu_ns=669895872 submit_ns=53084 submit_queue_wait_ns=10370 scheduler_wait_ns=197204 send_ns=415312 alloc_ns=63027 release_ns=21058 compute_ns=673103567 prefill_ns=32939207 decode_ns=640164360 gpu_prefill_ns=32885792 gpu_decode_ns=637010080 guest_pf_entries=0 canaries=32
+[  104.818434] L1_TCP_ACCOUNT id=3 input=128 output=128 steps=129 gpu_ns=670008992 submit_ns=54319 submit_queue_wait_ns=8416 scheduler_wait_ns=213080 send_ns=580272 alloc_ns=62784 release_ns=20891 compute_ns=673216696 prefill_ns=32932836 decode_ns=640283860 gpu_prefill_ns=32885344 gpu_decode_ns=637123648 guest_pf_entries=0 canaries=32
+[  104.820496] L1_TCP_ACCOUNT id=4 input=128 output=128 steps=129 gpu_ns=669707168 submit_ns=54056 submit_queue_wait_ns=9140 scheduler_wait_ns=224913 send_ns=414260 alloc_ns=63126 release_ns=20639 compute_ns=672924974 prefill_ns=32933885 decode_ns=639991089 gpu_prefill_ns=32879872 gpu_decode_ns=636827296 guest_pf_entries=0 canaries=32
+[  104.822549] L1_TCP_ACCOUNT id=5 input=128 output=128 steps=129 gpu_ns=670037120 submit_ns=55397 submit_queue_wait_ns=9022 scheduler_wait_ns=224225 send_ns=581653 alloc_ns=62176 release_ns=20702 compute_ns=673253987 prefill_ns=32934040 decode_ns=640319947 gpu_prefill_ns=32881760 gpu_decode_ns=637155360 guest_pf_entries=0 canaries=32
+[  104.824613] L1_TCP_ACCOUNT id=6 input=128 output=128 steps=129 gpu_ns=670132512 submit_ns=51167 submit_queue_wait_ns=8771 scheduler_wait_ns=203923 send_ns=548007 alloc_ns=65513 release_ns=20639 compute_ns=673330545 prefill_ns=32926606 decode_ns=640403939 gpu_prefill_ns=32877984 gpu_decode_ns=637254528 guest_pf_entries=0 canaries=32
+[  104.826663] L1_TCP_ACCOUNT id=7 input=128 output=128 steps=129 gpu_ns=669981088 submit_ns=52729 submit_queue_wait_ns=8960 scheduler_wait_ns=225981 send_ns=574903 alloc_ns=63493 release_ns=20766 compute_ns=673196477 prefill_ns=32944018 decode_ns=640252459 gpu_prefill_ns=32892416 gpu_decode_ns=637088672 guest_pf_entries=0 canaries=32
+[  104.828727] L1_TCP_ACCOUNT id=8 input=128 output=128 steps=129 gpu_ns=669745504 submit_ns=58863 submit_queue_wait_ns=8933 scheduler_wait_ns=200492 send_ns=440479 alloc_ns=67596 release_ns=21222 compute_ns=672972321 prefill_ns=32940266 decode_ns=640032055 gpu_prefill_ns=32879104 gpu_decode_ns=636866400 guest_pf_entries=0 canaries=32
+[  104.830772] L1_TCP_ACCOUNT id=9 input=128 output=128 steps=129 gpu_ns=670024992 submit_ns=56444 submit_queue_wait_ns=9189 scheduler_wait_ns=208038 send_ns=581134 alloc_ns=80512 release_ns=20952 compute_ns=673238636 prefill_ns=32925366 decode_ns=640313270 gpu_prefill_ns=32874592 gpu_decode_ns=637150400 guest_pf_entries=0 canaries=32
+[  104.832840] L1_TCP_ACCOUNT id=10 input=128 output=128 steps=129 gpu_ns=669898464 submit_ns=50521 submit_queue_wait_ns=8768 scheduler_wait_ns=196202 send_ns=406601 alloc_ns=62901 release_ns=23717 compute_ns=673113299 prefill_ns=32928505 decode_ns=640184794 gpu_prefill_ns=32876992 gpu_decode_ns=637021472 guest_pf_entries=0 canaries=32
+[  104.834925] L1_TCP_ACCOUNT id=11 input=128 output=128 steps=129 gpu_ns=669818176 submit_ns=55759 submit_queue_wait_ns=9008 scheduler_wait_ns=198978 send_ns=542987 alloc_ns=67059 release_ns=21156 compute_ns=673020104 prefill_ns=32935380 decode_ns=640084724 gpu_prefill_ns=32884832 gpu_decode_ns=636933344 guest_pf_entries=0 canaries=32
+[  104.837017] L1_TCP_ACCOUNT id=12 input=128 output=128 steps=129 gpu_ns=670158336 submit_ns=53258 submit_queue_wait_ns=8722 scheduler_wait_ns=198804 send_ns=442847 alloc_ns=62607 release_ns=22291 compute_ns=674159712 prefill_ns=32931299 decode_ns=641228413 gpu_prefill_ns=32883904 gpu_decode_ns=637274432 guest_pf_entries=0 canaries=32
+[  104.839076] L1_TCP_ACCOUNT id=13 input=128 output=128 steps=129 gpu_ns=669782720 submit_ns=55296 submit_queue_wait_ns=8936 scheduler_wait_ns=216011 send_ns=580076 alloc_ns=63569 release_ns=20832 compute_ns=672994547 prefill_ns=32916753 decode_ns=640077794 gpu_prefill_ns=32864256 gpu_decode_ns=636918464 guest_pf_entries=0 canaries=32
+[  104.841260] L1_TCP_ACCOUNT id=14 input=128 output=128 steps=129 gpu_ns=670034016 submit_ns=49159 submit_queue_wait_ns=8143 scheduler_wait_ns=212412 send_ns=341430 alloc_ns=61261 release_ns=20604 compute_ns=673236049 prefill_ns=32931746 decode_ns=640304303 gpu_prefill_ns=32881216 gpu_decode_ns=637152800 guest_pf_entries=0 canaries=32
+[  104.843437] L1_TCP_ACCOUNT id=15 input=128 output=128 steps=129 gpu_ns=669998752 submit_ns=53823 submit_queue_wait_ns=8338 scheduler_wait_ns=199845 send_ns=541323 alloc_ns=63614 release_ns=21090 compute_ns=673237034 prefill_ns=32940008 decode_ns=640297026 gpu_prefill_ns=32886624 gpu_decode_ns=637112128 guest_pf_entries=0 canaries=32
+[  104.845664] L1_TCP_ACCOUNT id=16 input=128 output=128 steps=129 gpu_ns=669711936 submit_ns=56910 submit_queue_wait_ns=9171 scheduler_wait_ns=219906 send_ns=594395 alloc_ns=62557 release_ns=20775 compute_ns=672931664 prefill_ns=32930309 decode_ns=640001355 gpu_prefill_ns=32878240 gpu_decode_ns=636833696 guest_pf_entries=0 canaries=32
+[  104.847921] L1_TCP_ACCOUNT id=17 input=128 output=128 steps=129 gpu_ns=669854496 submit_ns=55326 submit_queue_wait_ns=9226 scheduler_wait_ns=220804 send_ns=587087 alloc_ns=62234 release_ns=20695 compute_ns=673064575 prefill_ns=32928245 decode_ns=640136330 gpu_prefill_ns=32881408 gpu_decode_ns=636973088 guest_pf_entries=0 canaries=32
+[  104.850303] L1_TCP_ACCOUNT id=18 input=128 output=128 steps=129 gpu_ns=669518016 submit_ns=51425 submit_queue_wait_ns=8107 scheduler_wait_ns=201059 send_ns=507700 alloc_ns=64309 release_ns=20894 compute_ns=672720471 prefill_ns=32913070 decode_ns=639807401 gpu_prefill_ns=32861728 gpu_decode_ns=636656288 guest_pf_entries=0 canaries=32
+[  104.852388] L1_TCP_ACCOUNT id=19 input=128 output=128 steps=129 gpu_ns=669819040 submit_ns=52273 submit_queue_wait_ns=8880 scheduler_wait_ns=209763 send_ns=405011 alloc_ns=62072 release_ns=20815 compute_ns=673008225 prefill_ns=32924096 decode_ns=640084129 gpu_prefill_ns=32874208 gpu_decode_ns=636944832 guest_pf_entries=0 canaries=32
+[  104.854629] L1_TCP_ACCOUNT id=20 input=128 output=128 steps=129 gpu_ns=669964864 submit_ns=53939 submit_queue_wait_ns=8797 scheduler_wait_ns=195403 send_ns=567615 alloc_ns=65839 release_ns=20802 compute_ns=673179295 prefill_ns=32926838 decode_ns=640252457 gpu_prefill_ns=32878016 gpu_decode_ns=637086848 guest_pf_entries=0 canaries=32
+[  104.856745] L1_TCP_ACCOUNT id=21 input=128 output=128 steps=129 gpu_ns=669671200 submit_ns=54454 submit_queue_wait_ns=8342 scheduler_wait_ns=203660 send_ns=544026 alloc_ns=62618 release_ns=21065 compute_ns=672887754 prefill_ns=32926625 decode_ns=639961129 gpu_prefill_ns=32878240 gpu_decode_ns=636792960 guest_pf_entries=0 canaries=32
+[  104.858836] L1_TCP_ACCOUNT id=22 input=128 output=128 steps=129 gpu_ns=669745600 submit_ns=53562 submit_queue_wait_ns=8682 scheduler_wait_ns=176836 send_ns=551760 alloc_ns=64022 release_ns=20929 compute_ns=672951613 prefill_ns=32931411 decode_ns=640020202 gpu_prefill_ns=32885280 gpu_decode_ns=636860320 guest_pf_entries=0 canaries=32
+[  104.861175] L1_TCP_ACCOUNT id=23 input=128 output=128 steps=129 gpu_ns=669993088 submit_ns=50994 submit_queue_wait_ns=8742 scheduler_wait_ns=209974 send_ns=412386 alloc_ns=62656 release_ns=20931 compute_ns=673206771 prefill_ns=32928907 decode_ns=640277864 gpu_prefill_ns=32879264 gpu_decode_ns=637113824 guest_pf_entries=0 canaries=32
+[  104.863503] L1_TCP_ACCOUNT id=24 input=128 output=128 steps=129 gpu_ns=669837792 submit_ns=53876 submit_queue_wait_ns=8985 scheduler_wait_ns=216698 send_ns=579286 alloc_ns=63819 release_ns=20912 compute_ns=673051848 prefill_ns=32921394 decode_ns=640130454 gpu_prefill_ns=32869376 gpu_decode_ns=636968416 guest_pf_entries=0 canaries=32
+[  104.865654] L1_TCP_ACCOUNT id=25 input=128 output=128 steps=129 gpu_ns=669864128 submit_ns=59289 submit_queue_wait_ns=8967 scheduler_wait_ns=216862 send_ns=589898 alloc_ns=68339 release_ns=20907 compute_ns=673084356 prefill_ns=32933154 decode_ns=640151202 gpu_prefill_ns=32878080 gpu_decode_ns=636986048 guest_pf_entries=0 canaries=32
+[  104.867717] L1_TCP_ACCOUNT id=26 input=128 output=128 steps=129 gpu_ns=669847776 submit_ns=56282 submit_queue_wait_ns=8914 scheduler_wait_ns=197937 send_ns=547447 alloc_ns=63791 release_ns=20706 compute_ns=673061719 prefill_ns=32932283 decode_ns=640129436 gpu_prefill_ns=32883200 gpu_decode_ns=636964576 guest_pf_entries=0 canaries=32
+[  104.869853] L1_TCP_ACCOUNT id=27 input=128 output=128 steps=129 gpu_ns=669833696 submit_ns=51925 submit_queue_wait_ns=8612 scheduler_wait_ns=212603 send_ns=407884 alloc_ns=63124 release_ns=20950 compute_ns=673056496 prefill_ns=32931287 decode_ns=640125209 gpu_prefill_ns=32882432 gpu_decode_ns=636951264 guest_pf_entries=0 canaries=32
+[  104.871933] L1_TCP_ACCOUNT id=28 input=128 output=128 steps=129 gpu_ns=669623904 submit_ns=56551 submit_queue_wait_ns=9206 scheduler_wait_ns=197200 send_ns=583740 alloc_ns=63921 release_ns=20933 compute_ns=672859933 prefill_ns=32932258 decode_ns=639927675 gpu_prefill_ns=32877280 gpu_decode_ns=636746624 guest_pf_entries=0 canaries=32
+[  104.874078] L1_TCP_ACCOUNT id=29 input=128 output=128 steps=129 gpu_ns=670001344 submit_ns=50118 submit_queue_wait_ns=8058 scheduler_wait_ns=200900 send_ns=392027 alloc_ns=64107 release_ns=21126 compute_ns=673227521 prefill_ns=32937965 decode_ns=640289556 gpu_prefill_ns=32886464 gpu_decode_ns=637114880 guest_pf_entries=0 canaries=32
+[  104.876163] L1_TCP_ACCOUNT id=30 input=128 output=128 steps=129 gpu_ns=669692352 submit_ns=59017 submit_queue_wait_ns=9344 scheduler_wait_ns=214231 send_ns=599690 alloc_ns=64835 release_ns=20962 compute_ns=672921944 prefill_ns=32923120 decode_ns=639998824 gpu_prefill_ns=32871104 gpu_decode_ns=636821248 guest_pf_entries=0 canaries=32
+[  104.878235] L1_TCP_ACCOUNT id=31 input=128 output=128 steps=129 gpu_ns=670446048 submit_ns=56586 submit_queue_wait_ns=8842 scheduler_wait_ns=207083 send_ns=586628 alloc_ns=61640 release_ns=21148 compute_ns=673675306 prefill_ns=32925122 decode_ns=640750184 gpu_prefill_ns=32876128 gpu_decode_ns=637569920 guest_pf_entries=0 canaries=32
+[  104.880306] L1_TCP_ACCOUNT id=32 input=128 output=128 steps=129 gpu_ns=670475392 submit_ns=52239 submit_queue_wait_ns=9075 scheduler_wait_ns=199370 send_ns=536527 alloc_ns=64150 release_ns=20917 compute_ns=673707545 prefill_ns=32999472 decode_ns=640708073 gpu_prefill_ns=32943520 gpu_decode_ns=637531872 guest_pf_entries=0 canaries=32
+[  104.882369] L1_TCP_ACCOUNT id=33 input=128 output=128 steps=129 gpu_ns=670752736 submit_ns=53309 submit_queue_wait_ns=9346 scheduler_wait_ns=206160 send_ns=427783 alloc_ns=62070 release_ns=20709 compute_ns=673980026 prefill_ns=33017538 decode_ns=640962488 gpu_prefill_ns=32963392 gpu_decode_ns=637789344 guest_pf_entries=0 canaries=32
+[  104.884450] L1_TCP_ACCOUNT id=34 input=128 output=128 steps=129 gpu_ns=670676416 submit_ns=55236 submit_queue_wait_ns=9023 scheduler_wait_ns=218855 send_ns=550589 alloc_ns=63025 release_ns=20834 compute_ns=673905894 prefill_ns=32993944 decode_ns=640911950 gpu_prefill_ns=32946144 gpu_decode_ns=637730272 guest_pf_entries=0 canaries=32
+[  104.886523] L1_TCP_ACCOUNT id=35 input=128 output=128 steps=129 gpu_ns=670535328 submit_ns=53984 submit_queue_wait_ns=8873 scheduler_wait_ns=219720 send_ns=387622 alloc_ns=62804 release_ns=20796 compute_ns=673743063 prefill_ns=32986674 decode_ns=640756389 gpu_prefill_ns=32936672 gpu_decode_ns=637598656 guest_pf_entries=0 canaries=32
+[  104.888604] L1_TCP_ACCOUNT id=36 input=128 output=128 steps=129 gpu_ns=670629792 submit_ns=53401 submit_queue_wait_ns=8758 scheduler_wait_ns=182267 send_ns=549890 alloc_ns=62892 release_ns=20827 compute_ns=673838078 prefill_ns=32990658 decode_ns=640847420 gpu_prefill_ns=32937248 gpu_decode_ns=637692544 guest_pf_entries=0 canaries=32
+[  104.890672] L1_TCP_ACCOUNT id=37 input=128 output=128 steps=129 gpu_ns=670520608 submit_ns=51489 submit_queue_wait_ns=8951 scheduler_wait_ns=206049 send_ns=389719 alloc_ns=63549 release_ns=20862 compute_ns=673729421 prefill_ns=33001317 decode_ns=640728104 gpu_prefill_ns=32948992 gpu_decode_ns=637571616 guest_pf_entries=0 canaries=32
+[  104.892750] L1_TCP_ACCOUNT id=38 input=128 output=128 steps=129 gpu_ns=670642112 submit_ns=57061 submit_queue_wait_ns=9136 scheduler_wait_ns=216447 send_ns=587918 alloc_ns=63541 release_ns=20765 compute_ns=673870886 prefill_ns=33004325 decode_ns=640866561 gpu_prefill_ns=32953792 gpu_decode_ns=637688320 guest_pf_entries=0 canaries=32
+[  104.894814] L1_TCP_ACCOUNT id=39 input=128 output=128 steps=129 gpu_ns=670844736 submit_ns=54937 submit_queue_wait_ns=9303 scheduler_wait_ns=213545 send_ns=433998 alloc_ns=62805 release_ns=20995 compute_ns=674068754 prefill_ns=32987623 decode_ns=641081131 gpu_prefill_ns=32939136 gpu_decode_ns=637905600 guest_pf_entries=0 canaries=32
+[  104.896908] L1_TCP_ACCOUNT id=40 input=128 output=128 steps=129 gpu_ns=670600384 submit_ns=52349 submit_queue_wait_ns=8996 scheduler_wait_ns=220191 send_ns=554526 alloc_ns=65595 release_ns=20904 compute_ns=673833974 prefill_ns=32995539 decode_ns=640838435 gpu_prefill_ns=32947424 gpu_decode_ns=637652960 guest_pf_entries=0 canaries=32
+[  104.898970] L1_TCP_ACCOUNT id=41 input=128 output=128 steps=129 gpu_ns=670588384 submit_ns=52946 submit_queue_wait_ns=8596 scheduler_wait_ns=212095 send_ns=403785 alloc_ns=63370 release_ns=20813 compute_ns=673795147 prefill_ns=32996507 decode_ns=640798640 gpu_prefill_ns=32947904 gpu_decode_ns=637640480 guest_pf_entries=0 canaries=32
+[  104.901070] L1_TCP_ACCOUNT id=42 input=128 output=128 steps=129 gpu_ns=670647392 submit_ns=54586 submit_queue_wait_ns=8756 scheduler_wait_ns=201556 send_ns=566460 alloc_ns=63793 release_ns=20770 compute_ns=673939812 prefill_ns=32979981 decode_ns=640959831 gpu_prefill_ns=32928352 gpu_decode_ns=637719040 guest_pf_entries=0 canaries=32
+[  104.903141] L1_TCP_ACCOUNT id=43 input=128 output=128 steps=129 gpu_ns=670773312 submit_ns=51542 submit_queue_wait_ns=8546 scheduler_wait_ns=204913 send_ns=420259 alloc_ns=62021 release_ns=20734 compute_ns=673958901 prefill_ns=33002014 decode_ns=640956887 gpu_prefill_ns=32956640 gpu_decode_ns=637816672 guest_pf_entries=0 canaries=32
+[  104.905244] L1_TCP_ACCOUNT id=44 input=128 output=128 steps=129 gpu_ns=670600480 submit_ns=53608 submit_queue_wait_ns=8540 scheduler_wait_ns=194977 send_ns=561980 alloc_ns=63583 release_ns=20945 compute_ns=673809018 prefill_ns=33001488 decode_ns=640807530 gpu_prefill_ns=32955360 gpu_decode_ns=637645120 guest_pf_entries=0 canaries=32
+[  104.907323] L1_TCP_ACCOUNT id=45 input=128 output=128 steps=129 gpu_ns=670644384 submit_ns=53678 submit_queue_wait_ns=8731 scheduler_wait_ns=200579 send_ns=426850 alloc_ns=63108 release_ns=21124 compute_ns=673853941 prefill_ns=32974217 decode_ns=640879724 gpu_prefill_ns=32923488 gpu_decode_ns=637720896 guest_pf_entries=0 canaries=32
+[  104.909449] L1_TCP_ACCOUNT id=46 input=128 output=128 steps=129 gpu_ns=670567552 submit_ns=56770 submit_queue_wait_ns=9081 scheduler_wait_ns=198154 send_ns=572902 alloc_ns=68824 release_ns=20791 compute_ns=673780798 prefill_ns=32994804 decode_ns=640785994 gpu_prefill_ns=32938688 gpu_decode_ns=637628864 guest_pf_entries=0 canaries=32
+[  104.911531] L1_TCP_ACCOUNT id=47 input=128 output=128 steps=129 gpu_ns=670555616 submit_ns=56265 submit_queue_wait_ns=8944 scheduler_wait_ns=215790 send_ns=551282 alloc_ns=85703 release_ns=20845 compute_ns=673773282 prefill_ns=32984998 decode_ns=640788284 gpu_prefill_ns=32936736 gpu_decode_ns=637618880 guest_pf_entries=0 canaries=32
+[  104.913648] L1_TCP_ACCOUNT id=48 input=128 output=128 steps=129 gpu_ns=670731456 submit_ns=56827 submit_queue_wait_ns=9389 scheduler_wait_ns=190217 send_ns=527172 alloc_ns=73155 release_ns=21034 compute_ns=673932615 prefill_ns=32996788 decode_ns=640935827 gpu_prefill_ns=32945184 gpu_decode_ns=637786272 guest_pf_entries=0 canaries=32
+[  104.915717] L1_TCP_ACCOUNT id=49 input=64 output=1 steps=1 gpu_ns=15186432 submit_ns=1337 submit_queue_wait_ns=166 scheduler_wait_ns=4686 send_ns=19127 alloc_ns=64547 release_ns=23299 compute_ns=15211530 prefill_ns=15211530 decode_ns=0 gpu_prefill_ns=15186432 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.917646] L1_TCP_ACCOUNT id=50 input=64 output=1 steps=1 gpu_ns=15185120 submit_ns=771 submit_queue_wait_ns=24 scheduler_wait_ns=3737 send_ns=16792 alloc_ns=62584 release_ns=21624 compute_ns=15207568 prefill_ns=15207568 decode_ns=0 gpu_prefill_ns=15185120 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.919523] L1_TCP_ACCOUNT id=51 input=64 output=1 steps=1 gpu_ns=15173792 submit_ns=1559 submit_queue_wait_ns=23 scheduler_wait_ns=4712 send_ns=20787 alloc_ns=71571 release_ns=21297 compute_ns=15200439 prefill_ns=15200439 decode_ns=0 gpu_prefill_ns=15173792 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.921439] L1_TCP_ACCOUNT id=52 input=64 output=1 steps=1 gpu_ns=15179200 submit_ns=930 submit_queue_wait_ns=22 scheduler_wait_ns=3606 send_ns=14508 alloc_ns=62064 release_ns=28607 compute_ns=15204861 prefill_ns=15204861 decode_ns=0 gpu_prefill_ns=15179200 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.923319] L1_TCP_ACCOUNT id=53 input=64 output=1 steps=1 gpu_ns=15187488 submit_ns=730 submit_queue_wait_ns=23 scheduler_wait_ns=2593 send_ns=19830 alloc_ns=62111 release_ns=21003 compute_ns=15211667 prefill_ns=15211667 decode_ns=0 gpu_prefill_ns=15187488 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.925283] L1_TCP_ACCOUNT id=54 input=64 output=1 steps=1 gpu_ns=15195360 submit_ns=1127 submit_queue_wait_ns=23 scheduler_wait_ns=2789 send_ns=19944 alloc_ns=62934 release_ns=21343 compute_ns=15221541 prefill_ns=15221541 decode_ns=0 gpu_prefill_ns=15195360 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.927207] L1_TCP_ACCOUNT id=55 input=64 output=1 steps=1 gpu_ns=15189120 submit_ns=987 submit_queue_wait_ns=22 scheduler_wait_ns=2707 send_ns=24362 alloc_ns=62220 release_ns=21484 compute_ns=15214760 prefill_ns=15214760 decode_ns=0 gpu_prefill_ns=15189120 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.929172] L1_TCP_ACCOUNT id=56 input=64 output=1 steps=1 gpu_ns=15193408 submit_ns=987 submit_queue_wait_ns=24 scheduler_wait_ns=2405 send_ns=15087 alloc_ns=64764 release_ns=21037 compute_ns=15218517 prefill_ns=15218517 decode_ns=0 gpu_prefill_ns=15193408 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.931072] L1_TCP_ACCOUNT id=57 input=64 output=1 steps=1 gpu_ns=15185152 submit_ns=782 submit_queue_wait_ns=23 scheduler_wait_ns=2505 send_ns=15664 alloc_ns=62109 release_ns=21321 compute_ns=15209732 prefill_ns=15209732 decode_ns=0 gpu_prefill_ns=15185152 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.933028] L1_TCP_ACCOUNT id=58 input=64 output=1 steps=1 gpu_ns=15183680 submit_ns=1166 submit_queue_wait_ns=22 scheduler_wait_ns=2872 send_ns=27202 alloc_ns=62458 release_ns=21706 compute_ns=15209994 prefill_ns=15209994 decode_ns=0 gpu_prefill_ns=15183680 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.934937] L1_TCP_ACCOUNT id=59 input=64 output=1 steps=1 gpu_ns=15181024 submit_ns=1499 submit_queue_wait_ns=1444 scheduler_wait_ns=6273 send_ns=23777 alloc_ns=62726 release_ns=21160 compute_ns=15209538 prefill_ns=15209538 decode_ns=0 gpu_prefill_ns=15181024 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.936878] L1_TCP_ACCOUNT id=60 input=64 output=1 steps=1 gpu_ns=15180288 submit_ns=818 submit_queue_wait_ns=23 scheduler_wait_ns=2338 send_ns=12328 alloc_ns=63227 release_ns=21143 compute_ns=15205615 prefill_ns=15205615 decode_ns=0 gpu_prefill_ns=15180288 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.938762] L1_TCP_ACCOUNT id=61 input=64 output=1 steps=1 gpu_ns=15193568 submit_ns=821 submit_queue_wait_ns=23 scheduler_wait_ns=2482 send_ns=17428 alloc_ns=62350 release_ns=21016 compute_ns=15218733 prefill_ns=15218733 decode_ns=0 gpu_prefill_ns=15193568 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.940698] L1_TCP_ACCOUNT id=62 input=64 output=1 steps=1 gpu_ns=15188224 submit_ns=1056 submit_queue_wait_ns=24 scheduler_wait_ns=3360 send_ns=21780 alloc_ns=70390 release_ns=21551 compute_ns=15213440 prefill_ns=15213440 decode_ns=0 gpu_prefill_ns=15188224 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.942610] L1_TCP_ACCOUNT id=63 input=64 output=1 steps=1 gpu_ns=15191712 submit_ns=992 submit_queue_wait_ns=21 scheduler_wait_ns=2402 send_ns=12452 alloc_ns=63010 release_ns=20828 compute_ns=15216308 prefill_ns=15216308 decode_ns=0 gpu_prefill_ns=15191712 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.944553] L1_TCP_ACCOUNT id=64 input=64 output=1 steps=1 gpu_ns=15177024 submit_ns=1143 submit_queue_wait_ns=23 scheduler_wait_ns=2866 send_ns=22935 alloc_ns=66807 release_ns=21486 compute_ns=15203401 prefill_ns=15203401 decode_ns=0 gpu_prefill_ns=15177024 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.946441] L1_TCP_ACCOUNT id=65 input=64 output=1 steps=1 gpu_ns=15193856 submit_ns=1480 submit_queue_wait_ns=24 scheduler_wait_ns=5136 send_ns=23202 alloc_ns=68550 release_ns=21558 compute_ns=15219775 prefill_ns=15219775 decode_ns=0 gpu_prefill_ns=15193856 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.948360] L1_TCP_ACCOUNT id=66 input=64 output=1 steps=1 gpu_ns=15181856 submit_ns=1061 submit_queue_wait_ns=23 scheduler_wait_ns=3506 send_ns=21053 alloc_ns=62970 release_ns=21687 compute_ns=15208250 prefill_ns=15208250 decode_ns=0 gpu_prefill_ns=15181856 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.950248] L1_TCP_ACCOUNT id=67 input=64 output=1 steps=1 gpu_ns=15192352 submit_ns=1346 submit_queue_wait_ns=25 scheduler_wait_ns=3730 send_ns=18620 alloc_ns=72772 release_ns=21017 compute_ns=15218407 prefill_ns=15218407 decode_ns=0 gpu_prefill_ns=15192352 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.952156] L1_TCP_ACCOUNT id=68 input=64 output=1 steps=1 gpu_ns=15179648 submit_ns=793 submit_queue_wait_ns=22 scheduler_wait_ns=2922 send_ns=27037 alloc_ns=63009 release_ns=21448 compute_ns=15206008 prefill_ns=15206008 decode_ns=0 gpu_prefill_ns=15179648 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.954035] L1_TCP_ACCOUNT id=69 input=64 output=1 steps=1 gpu_ns=15181408 submit_ns=1541 submit_queue_wait_ns=23 scheduler_wait_ns=3975 send_ns=23179 alloc_ns=63662 release_ns=21264 compute_ns=15208115 prefill_ns=15208115 decode_ns=0 gpu_prefill_ns=15181408 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.955919] L1_TCP_ACCOUNT id=70 input=64 output=1 steps=1 gpu_ns=15192800 submit_ns=2604 submit_queue_wait_ns=72 scheduler_wait_ns=6820 send_ns=26147 alloc_ns=72063 release_ns=21467 compute_ns=15220391 prefill_ns=15220391 decode_ns=0 gpu_prefill_ns=15192800 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.957830] L1_TCP_ACCOUNT id=71 input=64 output=1 steps=1 gpu_ns=15182112 submit_ns=1143 submit_queue_wait_ns=23 scheduler_wait_ns=2221 send_ns=24464 alloc_ns=67943 release_ns=21553 compute_ns=15208927 prefill_ns=15208927 decode_ns=0 gpu_prefill_ns=15182112 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.959716] L1_TCP_ACCOUNT id=72 input=64 output=1 steps=1 gpu_ns=15186080 submit_ns=1032 submit_queue_wait_ns=22 scheduler_wait_ns=2295 send_ns=10162 alloc_ns=62085 release_ns=20734 compute_ns=15211726 prefill_ns=15211726 decode_ns=0 gpu_prefill_ns=15186080 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.961656] L1_TCP_ACCOUNT id=73 input=64 output=1 steps=1 gpu_ns=15193728 submit_ns=1069 submit_queue_wait_ns=105 scheduler_wait_ns=5624 send_ns=25570 alloc_ns=77592 release_ns=21357 compute_ns=15220296 prefill_ns=15220296 decode_ns=0 gpu_prefill_ns=15193728 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.963789] L1_TCP_ACCOUNT id=74 input=64 output=1 steps=1 gpu_ns=15186368 submit_ns=1613 submit_queue_wait_ns=23 scheduler_wait_ns=1929 send_ns=14986 alloc_ns=65436 release_ns=21309 compute_ns=15212358 prefill_ns=15212358 decode_ns=0 gpu_prefill_ns=15186368 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.965685] L1_TCP_ACCOUNT id=75 input=64 output=1 steps=1 gpu_ns=15185760 submit_ns=584 submit_queue_wait_ns=23 scheduler_wait_ns=2361 send_ns=11811 alloc_ns=64955 release_ns=20867 compute_ns=15210585 prefill_ns=15210585 decode_ns=0 gpu_prefill_ns=15185760 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.967560] L1_TCP_ACCOUNT id=76 input=64 output=1 steps=1 gpu_ns=15186208 submit_ns=1234 submit_queue_wait_ns=24 scheduler_wait_ns=2862 send_ns=25066 alloc_ns=63985 release_ns=24808 compute_ns=15211744 prefill_ns=15211744 decode_ns=0 gpu_prefill_ns=15186208 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.969466] L1_TCP_ACCOUNT id=77 input=64 output=1 steps=1 gpu_ns=15182304 submit_ns=1357 submit_queue_wait_ns=23 scheduler_wait_ns=2471 send_ns=22417 alloc_ns=63044 release_ns=21532 compute_ns=15209154 prefill_ns=15209154 decode_ns=0 gpu_prefill_ns=15182304 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.971350] L1_TCP_ACCOUNT id=78 input=64 output=1 steps=1 gpu_ns=15182176 submit_ns=1209 submit_queue_wait_ns=191 scheduler_wait_ns=2643 send_ns=12903 alloc_ns=62896 release_ns=20861 compute_ns=15207385 prefill_ns=15207385 decode_ns=0 gpu_prefill_ns=15182176 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.973248] L1_TCP_ACCOUNT id=79 input=64 output=1 steps=1 gpu_ns=15187616 submit_ns=991 submit_queue_wait_ns=23 scheduler_wait_ns=2401 send_ns=19425 alloc_ns=63735 release_ns=21386 compute_ns=15213847 prefill_ns=15213847 decode_ns=0 gpu_prefill_ns=15187616 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.975114] L1_TCP_ACCOUNT id=80 input=64 output=1 steps=1 gpu_ns=15183072 submit_ns=6603 submit_queue_wait_ns=24 scheduler_wait_ns=2670 send_ns=21023 alloc_ns=62240 release_ns=21175 compute_ns=15214435 prefill_ns=15214435 decode_ns=0 gpu_prefill_ns=15183072 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.977006] L1_TCP_ACCOUNT id=81 input=64 output=1 steps=1 gpu_ns=15187712 submit_ns=2833 submit_queue_wait_ns=99 scheduler_wait_ns=8982 send_ns=20508 alloc_ns=62858 release_ns=21732 compute_ns=15216710 prefill_ns=15216710 decode_ns=0 gpu_prefill_ns=15187712 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.978878] L1_TCP_ACCOUNT id=82 input=64 output=1 steps=1 gpu_ns=15189152 submit_ns=1396 submit_queue_wait_ns=24 scheduler_wait_ns=2496 send_ns=26451 alloc_ns=66533 release_ns=21274 compute_ns=15215230 prefill_ns=15215230 decode_ns=0 gpu_prefill_ns=15189152 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.980772] L1_TCP_ACCOUNT id=83 input=64 output=1 steps=1 gpu_ns=15185376 submit_ns=1285 submit_queue_wait_ns=199 scheduler_wait_ns=2965 send_ns=23969 alloc_ns=63095 release_ns=21144 compute_ns=15212026 prefill_ns=15212026 decode_ns=0 gpu_prefill_ns=15185376 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.982653] L1_TCP_ACCOUNT id=84 input=64 output=1 steps=1 gpu_ns=15191008 submit_ns=1057 submit_queue_wait_ns=24 scheduler_wait_ns=2436 send_ns=18676 alloc_ns=62205 release_ns=29247 compute_ns=15216661 prefill_ns=15216661 decode_ns=0 gpu_prefill_ns=15191008 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.984553] L1_TCP_ACCOUNT id=85 input=64 output=1 steps=1 gpu_ns=15187104 submit_ns=1070 submit_queue_wait_ns=23 scheduler_wait_ns=2591 send_ns=18712 alloc_ns=63453 release_ns=21332 compute_ns=15212376 prefill_ns=15212376 decode_ns=0 gpu_prefill_ns=15187104 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.986437] L1_TCP_ACCOUNT id=86 input=64 output=1 steps=1 gpu_ns=15186464 submit_ns=1176 submit_queue_wait_ns=23 scheduler_wait_ns=2544 send_ns=22034 alloc_ns=62958 release_ns=21585 compute_ns=15211467 prefill_ns=15211467 decode_ns=0 gpu_prefill_ns=15186464 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.988339] L1_TCP_ACCOUNT id=87 input=64 output=1 steps=1 gpu_ns=15193536 submit_ns=2326 submit_queue_wait_ns=60 scheduler_wait_ns=5032 send_ns=15373 alloc_ns=64680 release_ns=20871 compute_ns=15220499 prefill_ns=15220499 decode_ns=0 gpu_prefill_ns=15193536 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.990231] L1_TCP_ACCOUNT id=88 input=64 output=1 steps=1 gpu_ns=15179712 submit_ns=792 submit_queue_wait_ns=24 scheduler_wait_ns=2459 send_ns=17346 alloc_ns=63251 release_ns=21267 compute_ns=15205990 prefill_ns=15205990 decode_ns=0 gpu_prefill_ns=15179712 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.992125] L1_TCP_ACCOUNT id=89 input=64 output=1 steps=1 gpu_ns=15181472 submit_ns=1282 submit_queue_wait_ns=24 scheduler_wait_ns=2926 send_ns=24551 alloc_ns=63547 release_ns=21283 compute_ns=15208691 prefill_ns=15208691 decode_ns=0 gpu_prefill_ns=15181472 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.994029] L1_TCP_ACCOUNT id=90 input=64 output=1 steps=1 gpu_ns=15194624 submit_ns=1521 submit_queue_wait_ns=24 scheduler_wait_ns=3309 send_ns=17244 alloc_ns=62747 release_ns=21307 compute_ns=15220040 prefill_ns=15220040 decode_ns=0 gpu_prefill_ns=15194624 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.995937] L1_TCP_ACCOUNT id=91 input=64 output=1 steps=1 gpu_ns=15180928 submit_ns=1815 submit_queue_wait_ns=65 scheduler_wait_ns=5241 send_ns=13830 alloc_ns=69143 release_ns=20895 compute_ns=15207529 prefill_ns=15207529 decode_ns=0 gpu_prefill_ns=15180928 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.997867] L1_TCP_ACCOUNT id=92 input=64 output=1 steps=1 gpu_ns=15183968 submit_ns=1242 submit_queue_wait_ns=54 scheduler_wait_ns=4671 send_ns=18583 alloc_ns=69403 release_ns=20828 compute_ns=15209841 prefill_ns=15209841 decode_ns=0 gpu_prefill_ns=15183968 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  104.999763] L1_TCP_ACCOUNT id=93 input=64 output=1 steps=1 gpu_ns=15184448 submit_ns=928 submit_queue_wait_ns=23 scheduler_wait_ns=2373 send_ns=14794 alloc_ns=62133 release_ns=21042 compute_ns=15209518 prefill_ns=15209518 decode_ns=0 gpu_prefill_ns=15184448 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  105.001677] L1_TCP_ACCOUNT id=94 input=64 output=1 steps=1 gpu_ns=15183584 submit_ns=742 submit_queue_wait_ns=23 scheduler_wait_ns=2718 send_ns=19868 alloc_ns=62356 release_ns=21458 compute_ns=15208847 prefill_ns=15208847 decode_ns=0 gpu_prefill_ns=15183584 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  105.003565] L1_TCP_ACCOUNT id=95 input=64 output=1 steps=1 gpu_ns=15185056 submit_ns=1030 submit_queue_wait_ns=23 scheduler_wait_ns=2552 send_ns=21003 alloc_ns=62539 release_ns=21233 compute_ns=15211285 prefill_ns=15211285 decode_ns=0 gpu_prefill_ns=15185056 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  105.005469] L1_TCP_ACCOUNT id=96 input=64 output=1 steps=1 gpu_ns=15182368 submit_ns=1050 submit_queue_wait_ns=23 scheduler_wait_ns=2163 send_ns=17264 alloc_ns=61764 release_ns=21800 compute_ns=15209557 prefill_ns=15209557 decode_ns=0 gpu_prefill_ns=15182368 gpu_decode_ns=0 guest_pf_entries=0 canaries=32
+[  105.007351] L1_TCP_ACCOUNT id=97 input=1024 output=16 steps=31 gpu_ns=882575168 submit_ns=19231 submit_queue_wait_ns=1581 scheduler_wait_ns=35491 send_ns=88753 alloc_ns=63482 release_ns=20838 compute_ns=883380148 prefill_ns=647340498 decode_ns=236039650 gpu_prefill_ns=646906976 gpu_decode_ns=235668192 guest_pf_entries=0 canaries=32
+[  105.009436] L1_TCP_ACCOUNT id=98 input=1024 output=16 steps=31 gpu_ns=882428896 submit_ns=16173 submit_queue_wait_ns=1609 scheduler_wait_ns=38182 send_ns=61335 alloc_ns=67015 release_ns=21047 compute_ns=883223508 prefill_ns=647289087 decode_ns=235934421 gpu_prefill_ns=646865216 gpu_decode_ns=235563680 guest_pf_entries=0 canaries=32
+[  105.011498] L1_TCP_ACCOUNT id=99 input=1024 output=16 steps=31 gpu_ns=882259616 submit_ns=22063 submit_queue_wait_ns=1586 scheduler_wait_ns=38955 send_ns=89935 alloc_ns=77131 release_ns=21226 compute_ns=883055954 prefill_ns=647290675 decode_ns=235765279 gpu_prefill_ns=646863040 gpu_decode_ns=235396576 guest_pf_entries=0 canaries=32
+[  105.013570] L1_TCP_ACCOUNT id=100 input=1024 output=16 steps=31 gpu_ns=882416128 submit_ns=20299 submit_queue_wait_ns=1765 scheduler_wait_ns=35217 send_ns=94174 alloc_ns=62400 release_ns=20883 compute_ns=883224899 prefill_ns=647362219 decode_ns=235862680 gpu_prefill_ns=646920672 gpu_decode_ns=235495456 guest_pf_entries=0 canaries=32
+[  105.015637] L1_TCP_ACCOUNT id=101 input=1024 output=16 steps=31 gpu_ns=882438496 submit_ns=21420 submit_queue_wait_ns=1776 scheduler_wait_ns=37314 send_ns=100927 alloc_ns=67462 release_ns=21239 compute_ns=883245277 prefill_ns=647334831 decode_ns=235910446 gpu_prefill_ns=646899904 gpu_decode_ns=235538592 guest_pf_entries=0 canaries=32
+[  105.017727] L1_TCP_ACCOUNT id=102 input=1024 output=16 steps=31 gpu_ns=882442976 submit_ns=17635 submit_queue_wait_ns=1788 scheduler_wait_ns=37208 send_ns=68745 alloc_ns=62974 release_ns=21044 compute_ns=883244867 prefill_ns=647350004 decode_ns=235894863 gpu_prefill_ns=646918016 gpu_decode_ns=235524960 guest_pf_entries=0 canaries=32
+[  105.019801] L1_TCP_ACCOUNT id=103 input=1024 output=16 steps=31 gpu_ns=882419328 submit_ns=19776 submit_queue_wait_ns=4126 scheduler_wait_ns=32523 send_ns=97954 alloc_ns=62908 release_ns=25162 compute_ns=883195615 prefill_ns=647310239 decode_ns=235885376 gpu_prefill_ns=646902752 gpu_decode_ns=235516576 guest_pf_entries=0 canaries=32
+[  105.021870] L1_TCP_ACCOUNT id=104 input=1024 output=16 steps=31 gpu_ns=882399232 submit_ns=13409 submit_queue_wait_ns=1741 scheduler_wait_ns=35138 send_ns=64741 alloc_ns=61552 release_ns=20595 compute_ns=883205353 prefill_ns=647214078 decode_ns=235991275 gpu_prefill_ns=646784608 gpu_decode_ns=235614624 guest_pf_entries=0 canaries=32
+[  105.023938] L1_TCP_ACCOUNT id=105 input=1024 output=16 steps=31 gpu_ns=882494880 submit_ns=16812 submit_queue_wait_ns=1590 scheduler_wait_ns=33548 send_ns=95555 alloc_ns=63568 release_ns=21267 compute_ns=883290748 prefill_ns=647324811 decode_ns=235965937 gpu_prefill_ns=646899136 gpu_decode_ns=235595744 guest_pf_entries=0 canaries=32
+[  105.026022] L1_TCP_ACCOUNT id=106 input=1024 output=16 steps=31 gpu_ns=882494080 submit_ns=22165 submit_queue_wait_ns=1531 scheduler_wait_ns=36872 send_ns=68500 alloc_ns=63328 release_ns=21093 compute_ns=883287835 prefill_ns=647300138 decode_ns=235987697 gpu_prefill_ns=646875840 gpu_decode_ns=235618240 guest_pf_entries=0 canaries=32
+[  105.028190] L1_TCP_ACCOUNT id=107 input=1024 output=16 steps=31 gpu_ns=882360864 submit_ns=15244 submit_queue_wait_ns=1721 scheduler_wait_ns=33968 send_ns=100112 alloc_ns=62025 release_ns=20879 compute_ns=883150006 prefill_ns=647385801 decode_ns=235764205 gpu_prefill_ns=646971776 gpu_decode_ns=235389088 guest_pf_entries=0 canaries=32
+[  105.030302] L1_TCP_ACCOUNT id=108 input=1024 output=16 steps=31 gpu_ns=882405632 submit_ns=13823 submit_queue_wait_ns=1518 scheduler_wait_ns=33523 send_ns=97077 alloc_ns=61846 release_ns=20825 compute_ns=883201192 prefill_ns=647322025 decode_ns=235879167 gpu_prefill_ns=646896192 gpu_decode_ns=235509440 guest_pf_entries=0 canaries=32
+[  105.032442] L1_TCP_ACCOUNT id=109 input=1024 output=16 steps=31 gpu_ns=882228832 submit_ns=17444 submit_queue_wait_ns=1601 scheduler_wait_ns=36136 send_ns=103146 alloc_ns=62807 release_ns=21212 compute_ns=883056848 prefill_ns=647231632 decode_ns=235825216 gpu_prefill_ns=646779904 gpu_decode_ns=235448928 guest_pf_entries=0 canaries=32
+[  105.034542] L1_TCP_ACCOUNT id=110 input=1024 output=16 steps=31 gpu_ns=882330976 submit_ns=16640 submit_queue_wait_ns=1583 scheduler_wait_ns=33383 send_ns=69050 alloc_ns=63140 release_ns=21240 compute_ns=883131374 prefill_ns=647227113 decode_ns=235904261 gpu_prefill_ns=646792896 gpu_decode_ns=235538080 guest_pf_entries=0 canaries=32
+[  105.036617] L1_TCP_ACCOUNT id=111 input=1024 output=16 steps=31 gpu_ns=882305888 submit_ns=18479 submit_queue_wait_ns=1545 scheduler_wait_ns=33928 send_ns=99085 alloc_ns=63101 release_ns=21245 compute_ns=883117588 prefill_ns=647262036 decode_ns=235855552 gpu_prefill_ns=646822976 gpu_decode_ns=235482912 guest_pf_entries=0 canaries=32
+[  105.038691] L1_TCP_ACCOUNT id=112 input=1024 output=16 steps=31 gpu_ns=882374976 submit_ns=13777 submit_queue_wait_ns=1529 scheduler_wait_ns=34037 send_ns=65667 alloc_ns=62797 release_ns=21011 compute_ns=883167797 prefill_ns=647263506 decode_ns=235904291 gpu_prefill_ns=646842336 gpu_decode_ns=235532640 guest_pf_entries=0 canaries=32
+[  105.040792] L1_TCP_ACCOUNT id=113 input=1024 output=16 steps=31 gpu_ns=882315232 submit_ns=18419 submit_queue_wait_ns=1525 scheduler_wait_ns=36708 send_ns=93804 alloc_ns=76214 release_ns=20920 compute_ns=883110643 prefill_ns=647316757 decode_ns=235793886 gpu_prefill_ns=646889984 gpu_decode_ns=235425248 guest_pf_entries=0 canaries=32
+[  105.042860] L1_TCP_ACCOUNT id=114 input=1024 output=16 steps=31 gpu_ns=882206528 submit_ns=18593 submit_queue_wait_ns=1733 scheduler_wait_ns=32451 send_ns=63698 alloc_ns=63151 release_ns=21402 compute_ns=883023840 prefill_ns=647208411 decode_ns=235815429 gpu_prefill_ns=646765920 gpu_decode_ns=235440608 guest_pf_entries=0 canaries=32
+[  105.044943] L1_TCP_ACCOUNT id=115 input=1024 output=16 steps=31 gpu_ns=882295104 submit_ns=21446 submit_queue_wait_ns=1615 scheduler_wait_ns=33951 send_ns=97805 alloc_ns=65748 release_ns=21187 compute_ns=883100111 prefill_ns=647260954 decode_ns=235839157 gpu_prefill_ns=646821952 gpu_decode_ns=235473152 guest_pf_entries=0 canaries=32
+[  105.047007] L1_TCP_ACCOUNT id=116 input=1024 output=16 steps=31 gpu_ns=882416576 submit_ns=18952 submit_queue_wait_ns=1658 scheduler_wait_ns=34691 send_ns=64034 alloc_ns=61760 release_ns=20908 compute_ns=883222851 prefill_ns=647255255 decode_ns=235967596 gpu_prefill_ns=646822176 gpu_decode_ns=235594400 guest_pf_entries=0 canaries=32
+[  105.049095] L1_TCP_ACCOUNT id=117 input=1024 output=16 steps=31 gpu_ns=882289664 submit_ns=19932 submit_queue_wait_ns=1687 scheduler_wait_ns=33448 send_ns=90496 alloc_ns=62676 release_ns=20951 compute_ns=883106358 prefill_ns=647241480 decode_ns=235864878 gpu_prefill_ns=646797600 gpu_decode_ns=235492064 guest_pf_entries=0 canaries=32
+[  105.051170] L1_TCP_ACCOUNT id=118 input=1024 output=16 steps=31 gpu_ns=882389440 submit_ns=19003 submit_queue_wait_ns=1626 scheduler_wait_ns=34708 send_ns=68945 alloc_ns=62036 release_ns=20873 compute_ns=883194802 prefill_ns=647215519 decode_ns=235979283 gpu_prefill_ns=646785024 gpu_decode_ns=235604416 guest_pf_entries=0 canaries=32
+[  105.053266] L1_TCP_ACCOUNT id=119 input=1024 output=16 steps=31 gpu_ns=882342976 submit_ns=20664 submit_queue_wait_ns=1709 scheduler_wait_ns=31339 send_ns=91932 alloc_ns=62897 release_ns=20995 compute_ns=883144601 prefill_ns=647324952 decode_ns=235819649 gpu_prefill_ns=646897696 gpu_decode_ns=235445280 guest_pf_entries=0 canaries=32
+[  105.055339] L1_TCP_ACCOUNT id=120 input=1024 output=16 steps=31 gpu_ns=882296416 submit_ns=19476 submit_queue_wait_ns=1553 scheduler_wait_ns=33366 send_ns=62327 alloc_ns=63175 release_ns=20750 compute_ns=883098812 prefill_ns=647230577 decode_ns=235868235 gpu_prefill_ns=646796704 gpu_decode_ns=235499712 guest_pf_entries=0 canaries=32
+[  105.057394] L1_TCP_ACCOUNT id=121 input=1024 output=16 steps=31 gpu_ns=882282176 submit_ns=17709 submit_queue_wait_ns=1628 scheduler_wait_ns=32095 send_ns=90134 alloc_ns=63894 release_ns=21182 compute_ns=883083591 prefill_ns=647163607 decode_ns=235919984 gpu_prefill_ns=646730752 gpu_decode_ns=235551424 guest_pf_entries=0 canaries=32
+[  105.059398] L1_TCP_ACCOUNT id=122 input=1024 output=16 steps=31 gpu_ns=882264032 submit_ns=14482 submit_queue_wait_ns=1655 scheduler_wait_ns=34250 send_ns=55594 alloc_ns=62934 release_ns=22075 compute_ns=883065525 prefill_ns=647183793 decode_ns=235881732 gpu_prefill_ns=646755424 gpu_decode_ns=235508608 guest_pf_entries=0 canaries=32
+[  105.061478] L1_TCP_ACCOUNT id=123 input=1024 output=16 steps=31 gpu_ns=882259360 submit_ns=19277 submit_queue_wait_ns=1670 scheduler_wait_ns=39178 send_ns=97087 alloc_ns=74769 release_ns=21312 compute_ns=883067334 prefill_ns=647219087 decode_ns=235848247 gpu_prefill_ns=646781344 gpu_decode_ns=235478016 guest_pf_entries=0 canaries=32
+[  105.063544] L1_TCP_ACCOUNT id=124 input=1024 output=16 steps=31 gpu_ns=882326400 submit_ns=17644 submit_queue_wait_ns=1636 scheduler_wait_ns=36282 send_ns=73835 alloc_ns=62707 release_ns=20813 compute_ns=883115247 prefill_ns=647223766 decode_ns=235891481 gpu_prefill_ns=646803904 gpu_decode_ns=235522496 guest_pf_entries=0 canaries=32
+[  105.065633] L1_TCP_ACCOUNT id=125 input=1024 output=16 steps=31 gpu_ns=882281088 submit_ns=19500 submit_queue_wait_ns=1695 scheduler_wait_ns=36098 send_ns=101837 alloc_ns=63595 release_ns=20673 compute_ns=883086371 prefill_ns=647151641 decode_ns=235934730 gpu_prefill_ns=646724640 gpu_decode_ns=235556448 guest_pf_entries=0 canaries=32
+[  105.067708] L1_TCP_ACCOUNT id=126 input=1024 output=16 steps=31 gpu_ns=882247744 submit_ns=16100 submit_queue_wait_ns=1864 scheduler_wait_ns=36490 send_ns=72174 alloc_ns=66442 release_ns=21057 compute_ns=883045239 prefill_ns=647196939 decode_ns=235848300 gpu_prefill_ns=646765696 gpu_decode_ns=235482048 guest_pf_entries=0 canaries=32
+[  105.069802] L1_TCP_ACCOUNT id=127 input=1024 output=16 steps=31 gpu_ns=882298752 submit_ns=17191 submit_queue_wait_ns=1566 scheduler_wait_ns=34723 send_ns=100829 alloc_ns=64151 release_ns=21403 compute_ns=883095761 prefill_ns=647126455 decode_ns=235969306 gpu_prefill_ns=646701472 gpu_decode_ns=235597280 guest_pf_entries=0 canaries=32
+[  105.071895] L1_TCP_ACCOUNT id=128 input=1024 output=16 steps=31 gpu_ns=882347072 submit_ns=19646 submit_queue_wait_ns=1656 scheduler_wait_ns=34221 send_ns=71395 alloc_ns=62699 release_ns=20825 compute_ns=883159244 prefill_ns=647258055 decode_ns=235901189 gpu_prefill_ns=646817024 gpu_decode_ns=235530048 guest_pf_entries=0 canaries=32
+[  105.074005] L1_TCP_ACCOUNT id=129 input=1024 output=16 steps=31 gpu_ns=882553696 submit_ns=19355 submit_queue_wait_ns=1513 scheduler_wait_ns=36495 send_ns=101055 alloc_ns=64534 release_ns=20980 compute_ns=883361268 prefill_ns=647280009 decode_ns=236081259 gpu_prefill_ns=646846400 gpu_decode_ns=235707296 guest_pf_entries=0 canaries=32
+[  105.076103] L1_TCP_ACCOUNT id=130 input=1024 output=16 steps=31 gpu_ns=882316864 submit_ns=16877 submit_queue_wait_ns=1487 scheduler_wait_ns=34326 send_ns=78183 alloc_ns=62964 release_ns=21203 compute_ns=883118542 prefill_ns=647190331 decode_ns=235928211 gpu_prefill_ns=646755808 gpu_decode_ns=235561056 guest_pf_entries=0 canaries=32
+[  105.078187] L1_TCP_ACCOUNT id=131 input=1024 output=16 steps=31 gpu_ns=882289408 submit_ns=17847 submit_queue_wait_ns=1612 scheduler_wait_ns=34634 send_ns=102383 alloc_ns=64911 release_ns=20946 compute_ns=883090241 prefill_ns=647205725 decode_ns=235884516 gpu_prefill_ns=646777888 gpu_decode_ns=235511520 guest_pf_entries=0 canaries=32
+[  105.080277] L1_TCP_ACCOUNT id=132 input=1024 output=16 steps=31 gpu_ns=882176800 submit_ns=17812 submit_queue_wait_ns=1656 scheduler_wait_ns=37076 send_ns=102961 alloc_ns=64357 release_ns=20841 compute_ns=882992051 prefill_ns=647136860 decode_ns=235855191 gpu_prefill_ns=646695456 gpu_decode_ns=235481344 guest_pf_entries=0 canaries=32
+[  105.082356] L1_TCP_ACCOUNT id=133 input=1024 output=16 steps=31 gpu_ns=882306848 submit_ns=18774 submit_queue_wait_ns=1891 scheduler_wait_ns=33613 send_ns=102951 alloc_ns=63456 release_ns=20794 compute_ns=883092495 prefill_ns=647172377 decode_ns=235920118 gpu_prefill_ns=646761760 gpu_decode_ns=235545088 guest_pf_entries=0 canaries=32
+[  105.084453] L1_TCP_ACCOUNT id=134 input=1024 output=16 steps=31 gpu_ns=882401024 submit_ns=18647 submit_queue_wait_ns=1512 scheduler_wait_ns=34263 send_ns=63930 alloc_ns=63008 release_ns=21075 compute_ns=883205861 prefill_ns=647211068 decode_ns=235994793 gpu_prefill_ns=646778400 gpu_decode_ns=235622624 guest_pf_entries=0 canaries=32
+[  105.086529] L1_TCP_ACCOUNT id=135 input=1024 output=16 steps=31 gpu_ns=882313728 submit_ns=19765 submit_queue_wait_ns=1598 scheduler_wait_ns=34684 send_ns=96981 alloc_ns=63967 release_ns=20926 compute_ns=883112271 prefill_ns=647219482 decode_ns=235892789 gpu_prefill_ns=646791104 gpu_decode_ns=235522624 guest_pf_entries=0 canaries=32
+[  105.088684] L1_TCP_ACCOUNT id=136 input=1024 output=16 steps=31 gpu_ns=882967744 submit_ns=19992 submit_queue_wait_ns=1717 scheduler_wait_ns=34296 send_ns=69772 alloc_ns=62772 release_ns=21268 compute_ns=883770291 prefill_ns=647817892 decode_ns=235952399 gpu_prefill_ns=647382080 gpu_decode_ns=235585664 guest_pf_entries=0 canaries=32
+[  105.090840] L1_TCP_ACCOUNT id=137 input=1024 output=16 steps=31 gpu_ns=882803872 submit_ns=19413 submit_queue_wait_ns=1455 scheduler_wait_ns=32963 send_ns=90351 alloc_ns=63346 release_ns=21046 compute_ns=883594675 prefill_ns=647666110 decode_ns=235928565 gpu_prefill_ns=647245312 gpu_decode_ns=235558560 guest_pf_entries=0 canaries=32
+[  105.092951] L1_TCP_ACCOUNT id=138 input=1024 output=16 steps=31 gpu_ns=882982560 submit_ns=19601 submit_queue_wait_ns=1634 scheduler_wait_ns=32431 send_ns=62053 alloc_ns=63080 release_ns=21084 compute_ns=883785651 prefill_ns=647731514 decode_ns=236054137 gpu_prefill_ns=647301920 gpu_decode_ns=235680640 guest_pf_entries=0 canaries=32
+[  105.095064] L1_TCP_ACCOUNT id=139 input=1024 output=16 steps=31 gpu_ns=882815616 submit_ns=14321 submit_queue_wait_ns=1706 scheduler_wait_ns=33334 send_ns=94585 alloc_ns=65979 release_ns=21035 compute_ns=883619002 prefill_ns=647692676 decode_ns=235926326 gpu_prefill_ns=647260096 gpu_decode_ns=235555520 guest_pf_entries=0 canaries=32
+[  105.097177] L1_TCP_ACCOUNT id=140 input=1024 output=16 steps=31 gpu_ns=882926592 submit_ns=17808 submit_queue_wait_ns=1743 scheduler_wait_ns=31472 send_ns=70788 alloc_ns=63683 release_ns=20995 compute_ns=883734671 prefill_ns=647681053 decode_ns=236053618 gpu_prefill_ns=647243552 gpu_decode_ns=235683040 guest_pf_entries=0 canaries=32
+[  105.099250] L1_TCP_ACCOUNT id=141 input=1024 output=16 steps=31 gpu_ns=882829280 submit_ns=18059 submit_queue_wait_ns=1539 scheduler_wait_ns=31963 send_ns=86696 alloc_ns=63781 release_ns=21016 compute_ns=883611446 prefill_ns=647766456 decode_ns=235844990 gpu_prefill_ns=647352064 gpu_decode_ns=235477216 guest_pf_entries=0 canaries=32
+[  105.101341] L1_TCP_ACCOUNT id=142 input=1024 output=16 steps=31 gpu_ns=882761632 submit_ns=18500 submit_queue_wait_ns=1582 scheduler_wait_ns=31715 send_ns=64072 alloc_ns=63049 release_ns=20759 compute_ns=883555068 prefill_ns=647659745 decode_ns=235895323 gpu_prefill_ns=647232224 gpu_decode_ns=235529408 guest_pf_entries=0 canaries=32
+[  105.103413] L1_TCP_ACCOUNT id=143 input=1024 output=16 steps=31 gpu_ns=882950976 submit_ns=21383 submit_queue_wait_ns=2873 scheduler_wait_ns=32649 send_ns=96343 alloc_ns=63360 release_ns=21063 compute_ns=883774416 prefill_ns=647786586 decode_ns=235987830 gpu_prefill_ns=647339008 gpu_decode_ns=235611968 guest_pf_entries=0 canaries=32
+[  105.105498] L1_TCP_ACCOUNT id=144 input=1024 output=16 steps=31 gpu_ns=882911616 submit_ns=22046 submit_queue_wait_ns=1938 scheduler_wait_ns=37036 send_ns=67854 alloc_ns=66019 release_ns=20829 compute_ns=883709603 prefill_ns=647745916 decode_ns=235963687 gpu_prefill_ns=647314816 gpu_decode_ns=235596800 guest_pf_entries=0 canaries=32
+[  105.107566] L1_TCP_ACCOUNT id=145 input=128 output=128 steps=129 gpu_ns=433544505 submit_ns=29509 submit_queue_wait_ns=178206521 scheduler_wait_ns=40118 send_ns=922234 alloc_ns=63939 release_ns=21180 compute_ns=1498517074 prefill_ns=33125167 decode_ns=1465391907 gpu_prefill_ns=32955808 gpu_decode_ns=400588697 guest_pf_entries=0 canaries=32
+[  105.109702] L1_TCP_ACCOUNT id=146 input=128 output=128 steps=129 gpu_ns=441008215 submit_ns=31865 submit_queue_wait_ns=330211948 scheduler_wait_ns=67012 send_ns=1284018 alloc_ns=100544 release_ns=20855 compute_ns=1666443465 prefill_ns=145574774 decode_ns=1520868691 gpu_prefill_ns=32906208 gpu_decode_ns=408102007 guest_pf_entries=0 canaries=32
+[  105.111839] L1_TCP_ACCOUNT id=147 input=128 output=128 steps=129 gpu_ns=439972206 submit_ns=32545 submit_queue_wait_ns=390346055 scheduler_wait_ns=85537 send_ns=1382171 alloc_ns=148568 release_ns=21543 compute_ns=1742274590 prefill_ns=85294487 decode_ns=1656980103 gpu_prefill_ns=32949568 gpu_decode_ns=407022638 guest_pf_entries=0 canaries=32
+[  105.113986] L1_TCP_ACCOUNT id=148 input=128 output=128 steps=129 gpu_ns=450199490 submit_ns=36942 submit_queue_wait_ns=369963118 scheduler_wait_ns=95057 send_ns=1333605 alloc_ns=85527565 release_ns=29227 compute_ns=1697915946 prefill_ns=42131525 decode_ns=1655784421 gpu_prefill_ns=32977920 gpu_decode_ns=417221570 guest_pf_entries=0 canaries=32
+[  105.116148] L1_TCP_ACCOUNT id=151 input=128 output=128 steps=129 gpu_ns=440840816 submit_ns=29193 submit_queue_wait_ns=131559349 scheduler_wait_ns=37784 send_ns=917363 alloc_ns=52441844 release_ns=21046 compute_ns=1430230990 prefill_ns=102333218 decode_ns=1327897772 gpu_prefill_ns=32957056 gpu_decode_ns=407883760 guest_pf_entries=0 canaries=32
+[  105.118287] L1_TCP_ACCOUNT id=150 input=128 output=128 steps=129 gpu_ns=433148020 submit_ns=30452 submit_queue_wait_ns=384549431 scheduler_wait_ns=76118 send_ns=1303696 alloc_ns=76795 release_ns=21267 compute_ns=1732368713 prefill_ns=70375727 decode_ns=1661992986 gpu_prefill_ns=32926976 gpu_decode_ns=400221044 guest_pf_entries=0 canaries=32
+[  105.120464] L1_TCP_ACCOUNT id=152 input=128 output=128 steps=129 gpu_ns=426456849 submit_ns=29382 submit_queue_wait_ns=326216258 scheduler_wait_ns=77097 send_ns=1300962 alloc_ns=70484531 release_ns=21722 compute_ns=1672732619 prefill_ns=66257118 decode_ns=1606475501 gpu_prefill_ns=32967232 gpu_decode_ns=393489617 guest_pf_entries=0 canaries=32
+[  105.122597] L1_TCP_ACCOUNT id=149 input=128 output=128 steps=129 gpu_ns=430259691 submit_ns=32909 submit_queue_wait_ns=418420870 scheduler_wait_ns=81422 send_ns=1399620 alloc_ns=63807 release_ns=21616 compute_ns=1749051047 prefill_ns=33088277 decode_ns=1715962770 gpu_prefill_ns=32963872 gpu_decode_ns=397295819 guest_pf_entries=0 canaries=32
+[  105.124723] L1_TCP_ACCOUNT id=156 input=128 output=128 steps=129 gpu_ns=444008051 submit_ns=31927 submit_queue_wait_ns=161541298 scheduler_wait_ns=33665 send_ns=903907 alloc_ns=37501924 release_ns=21134 compute_ns=1472472077 prefill_ns=89660731 decode_ns=1382811346 gpu_prefill_ns=32979200 gpu_decode_ns=411028851 guest_pf_entries=0 canaries=32
+[  105.126844] L1_TCP_ACCOUNT id=153 input=128 output=128 steps=129 gpu_ns=434354785 submit_ns=35542 submit_queue_wait_ns=381381825 scheduler_wait_ns=95838 send_ns=1362434 alloc_ns=63778 release_ns=21161 compute_ns=1715781554 prefill_ns=33102874 decode_ns=1682678680 gpu_prefill_ns=32977600 gpu_decode_ns=401377185 guest_pf_entries=0 canaries=32
+[  105.128970] L1_TCP_ACCOUNT id=154 input=128 output=128 steps=129 gpu_ns=437699402 submit_ns=37166 submit_queue_wait_ns=408086926 scheduler_wait_ns=83119 send_ns=1370365 alloc_ns=92357 release_ns=24780 compute_ns=1743126709 prefill_ns=94081396 decode_ns=1649045313 gpu_prefill_ns=32914272 gpu_decode_ns=404785130 guest_pf_entries=0 canaries=32
+[  105.131083] L1_TCP_ACCOUNT id=155 input=128 output=128 steps=129 gpu_ns=442924290 submit_ns=37347 submit_queue_wait_ns=419206569 scheduler_wait_ns=96981 send_ns=1427156 alloc_ns=33166444 release_ns=20805 compute_ns=1744980935 prefill_ns=121185345 decode_ns=1623795590 gpu_prefill_ns=32955168 gpu_decode_ns=409969122 guest_pf_entries=0 canaries=32
+[  105.133238] L1_TCP_ACCOUNT id=159 input=128 output=128 steps=129 gpu_ns=422343729 submit_ns=35304 submit_queue_wait_ns=326768934 scheduler_wait_ns=61224 send_ns=1243263 alloc_ns=141123 release_ns=21224 compute_ns=1652230915 prefill_ns=70403737 decode_ns=1581827178 gpu_prefill_ns=32942240 gpu_decode_ns=389401489 guest_pf_entries=0 canaries=32
+[  105.135375] L1_TCP_ACCOUNT id=158 input=128 output=128 steps=129 gpu_ns=421779949 submit_ns=35165 submit_queue_wait_ns=344836600 scheduler_wait_ns=55159 send_ns=1173063 alloc_ns=99827 release_ns=21501 compute_ns=1674439737 prefill_ns=145567563 decode_ns=1528872174 gpu_prefill_ns=32909280 gpu_decode_ns=388870669 guest_pf_entries=0 canaries=32
+[  105.137555] L1_TCP_ACCOUNT id=160 input=128 output=128 steps=129 gpu_ns=431221357 submit_ns=34437 submit_queue_wait_ns=281866538 scheduler_wait_ns=56893 send_ns=1154374 alloc_ns=52519049 release_ns=40168 compute_ns=1622007473 prefill_ns=75123199 decode_ns=1546884274 gpu_prefill_ns=32971392 gpu_decode_ns=398249965 guest_pf_entries=0 canaries=32
+[  105.139726] L1_TCP_ACCOUNT id=157 input=128 output=128 steps=129 gpu_ns=450271445 submit_ns=37322 submit_queue_wait_ns=454228739 scheduler_wait_ns=82956 send_ns=1354853 alloc_ns=66261 release_ns=21450 compute_ns=1744037853 prefill_ns=33157338 decode_ns=1710880515 gpu_prefill_ns=32970016 gpu_decode_ns=417301429 guest_pf_entries=0 canaries=32
+[  105.141867] L1_TCP_ACCOUNT id=162 input=128 output=128 steps=129 gpu_ns=436764938 submit_ns=30005 submit_queue_wait_ns=275448921 scheduler_wait_ns=47398 send_ns=1080706 alloc_ns=37267551 release_ns=20986 compute_ns=1590736443 prefill_ns=71691236 decode_ns=1519045207 gpu_prefill_ns=32903392 gpu_decode_ns=403861546 guest_pf_entries=0 canaries=32
+[  105.144029] L1_TCP_ACCOUNT id=164 input=128 output=128 steps=129 gpu_ns=448363216 submit_ns=31260 submit_queue_wait_ns=361661479 scheduler_wait_ns=58498 send_ns=1120163 alloc_ns=32911310 release_ns=28257 compute_ns=1694522063 prefill_ns=107560976 decode_ns=1586961087 gpu_prefill_ns=32970432 gpu_decode_ns=415392784 guest_pf_entries=0 canaries=32
+[  105.146170] L1_TCP_ACCOUNT id=161 input=128 output=128 steps=129 gpu_ns=451344153 submit_ns=33805 submit_queue_wait_ns=459944490 scheduler_wait_ns=83821 send_ns=1394407 alloc_ns=66665 release_ns=21322 compute_ns=1771262634 prefill_ns=33016611 decode_ns=1738246023 gpu_prefill_ns=32961184 gpu_decode_ns=418382969 guest_pf_entries=0 canaries=32
+[  105.148308] L1_TCP_ACCOUNT id=163 input=128 output=128 steps=129 gpu_ns=445465805 submit_ns=31809 submit_queue_wait_ns=420435455 scheduler_wait_ns=201923 send_ns=1319251 alloc_ns=41627903 release_ns=20524 compute_ns=1758698466 prefill_ns=125896003 decode_ns=1632802463 gpu_prefill_ns=32952000 gpu_decode_ns=412513805 guest_pf_entries=0 canaries=32
+[  105.150458] L1_TCP_ACCOUNT id=165 input=128 output=128 steps=129 gpu_ns=458538169 submit_ns=28615 submit_queue_wait_ns=132594060 scheduler_wait_ns=31442 send_ns=819400 alloc_ns=64562 release_ns=22437 compute_ns=1395744530 prefill_ns=48132190 decode_ns=1347612340 gpu_prefill_ns=32968896 gpu_decode_ns=425569273 guest_pf_entries=0 canaries=32
+[  105.152583] L1_TCP_ACCOUNT id=168 input=128 output=128 steps=129 gpu_ns=439064926 submit_ns=25343 submit_queue_wait_ns=337096375 scheduler_wait_ns=89125 send_ns=1411252 alloc_ns=14128342 release_ns=21124 compute_ns=1678573500 prefill_ns=126225721 decode_ns=1552347779 gpu_prefill_ns=32979488 gpu_decode_ns=406085438 guest_pf_entries=0 canaries=32
+[  105.154724] L1_TCP_ACCOUNT id=167 input=128 output=128 steps=129 gpu_ns=449755211 submit_ns=31141 submit_queue_wait_ns=429917227 scheduler_wait_ns=88406 send_ns=1330902 alloc_ns=48187684 release_ns=20853 compute_ns=1764398316 prefill_ns=65990929 decode_ns=1698407387 gpu_prefill_ns=32933568 gpu_decode_ns=416821643 guest_pf_entries=0 canaries=32
+[  105.156873] L1_TCP_ACCOUNT id=166 input=128 output=128 steps=129 gpu_ns=446774878 submit_ns=31395 submit_queue_wait_ns=457120435 scheduler_wait_ns=97199 send_ns=1331875 alloc_ns=80411 release_ns=35493 compute_ns=1812527586 prefill_ns=81138039 decode_ns=1731389547 gpu_prefill_ns=32916832 gpu_decode_ns=413858046 guest_pf_entries=0 canaries=32
+[  105.158983] L1_TCP_ACCOUNT id=170 input=128 output=128 steps=129 gpu_ns=465669619 submit_ns=31913 submit_queue_wait_ns=153991579 scheduler_wait_ns=36898 send_ns=794643 alloc_ns=147317 release_ns=21068 compute_ns=1443641510 prefill_ns=103335060 decode_ns=1340306450 gpu_prefill_ns=32905088 gpu_decode_ns=432764531 guest_pf_entries=0 canaries=32
+[  105.161135] L1_TCP_ACCOUNT id=169 input=128 output=128 steps=129 gpu_ns=446518382 submit_ns=30149 submit_queue_wait_ns=437576571 scheduler_wait_ns=82767 send_ns=1224931 alloc_ns=63371 release_ns=21354 compute_ns=1747656945 prefill_ns=33141172 decode_ns=1714515773 gpu_prefill_ns=32962208 gpu_decode_ns=413556174 guest_pf_entries=0 canaries=32
+[  105.163262] L1_TCP_ACCOUNT id=171 input=128 output=128 steps=129 gpu_ns=453179188 submit_ns=30364 submit_queue_wait_ns=449512743 scheduler_wait_ns=84234 send_ns=1360621 alloc_ns=65932 release_ns=20746 compute_ns=1796305994 prefill_ns=70427881 decode_ns=1725878113 gpu_prefill_ns=32932032 gpu_decode_ns=420247156 guest_pf_entries=0 canaries=32
+[  105.165398] L1_TCP_ACCOUNT id=172 input=128 output=128 steps=129 gpu_ns=446992619 submit_ns=32853 submit_queue_wait_ns=466553007 scheduler_wait_ns=110805 send_ns=1433255 alloc_ns=33191029 release_ns=21103 compute_ns=1798233381 prefill_ns=103257948 decode_ns=1694975433 gpu_prefill_ns=32955584 gpu_decode_ns=414037035 guest_pf_entries=0 canaries=32
+[  105.167548] L1_TCP_ACCOUNT id=173 input=128 output=128 steps=129 gpu_ns=453470599 submit_ns=28379 submit_queue_wait_ns=147591359 scheduler_wait_ns=29679 send_ns=876350 alloc_ns=71264 release_ns=39256 compute_ns=1454177993 prefill_ns=33215282 decode_ns=1420962711 gpu_prefill_ns=32976576 gpu_decode_ns=420494023 guest_pf_entries=0 canaries=32
+[  105.169682] L1_TCP_ACCOUNT id=175 input=128 output=128 steps=129 gpu_ns=443106915 submit_ns=31726 submit_queue_wait_ns=415314667 scheduler_wait_ns=67044 send_ns=1243831 alloc_ns=205334 release_ns=21013 compute_ns=1747178236 prefill_ns=118343933 decode_ns=1628834303 gpu_prefill_ns=32936000 gpu_decode_ns=410170915 guest_pf_entries=0 canaries=32
+[  105.171883] L1_TCP_ACCOUNT id=174 input=128 output=128 steps=129 gpu_ns=456504486 submit_ns=30884 submit_queue_wait_ns=464787687 scheduler_wait_ns=87246 send_ns=1346566 alloc_ns=152087 release_ns=21714 compute_ns=1796794557 prefill_ns=145527032 decode_ns=1651267525 gpu_prefill_ns=32920256 gpu_decode_ns=423584230 guest_pf_entries=0 canaries=32
+[  105.174036] L1_TCP_ACCOUNT id=176 input=128 output=128 steps=129 gpu_ns=442595408 submit_ns=34739 submit_queue_wait_ns=481748902 scheduler_wait_ns=86805 send_ns=1311117 alloc_ns=65069 release_ns=20989 compute_ns=1814574345 prefill_ns=85463294 decode_ns=1729111051 gpu_prefill_ns=32969056 gpu_decode_ns=409626352 guest_pf_entries=0 canaries=32
+[  105.176237] L1_TCP_ACCOUNT id=178 input=128 output=128 steps=129 gpu_ns=420516909 submit_ns=29993 submit_queue_wait_ns=272349955 scheduler_wait_ns=49762 send_ns=1096385 alloc_ns=92566 release_ns=10933618 compute_ns=1590836873 prefill_ns=145573244 decode_ns=1445263629 gpu_prefill_ns=32920800 gpu_decode_ns=387596109 guest_pf_entries=0 canaries=32
+[  105.178389] L1_TCP_ACCOUNT id=179 input=128 output=128 steps=129 gpu_ns=410296440 submit_ns=28714 submit_queue_wait_ns=272679882 scheduler_wait_ns=50362 send_ns=1120013 alloc_ns=137486 release_ns=20887 compute_ns=1612720149 prefill_ns=85382393 decode_ns=1527337756 gpu_prefill_ns=32953408 gpu_decode_ns=377343032 guest_pf_entries=0 canaries=32
+[  105.180519] L1_TCP_ACCOUNT id=177 input=128 output=128 steps=129 gpu_ns=423006644 submit_ns=32481 submit_queue_wait_ns=345752948 scheduler_wait_ns=78972 send_ns=1233440 alloc_ns=69526 release_ns=21301 compute_ns=1683907715 prefill_ns=33200544 decode_ns=1650707171 gpu_prefill_ns=32959328 gpu_decode_ns=390047316 guest_pf_entries=0 canaries=32
+[  105.182643] L1_TCP_ACCOUNT id=180 input=128 output=128 steps=129 gpu_ns=424073223 submit_ns=32285 submit_queue_wait_ns=358203011 scheduler_wait_ns=67023 send_ns=1330021 alloc_ns=180562 release_ns=21065 compute_ns=1695691460 prefill_ns=118349970 decode_ns=1577341490 gpu_prefill_ns=32947904 gpu_decode_ns=391125319 guest_pf_entries=0 canaries=32
+[  105.184786] L1_TCP_ACCOUNT id=184 input=128 output=128 steps=129 gpu_ns=447802085 submit_ns=28744 submit_queue_wait_ns=144421823 scheduler_wait_ns=32916 send_ns=804913 alloc_ns=119561 release_ns=10560184 compute_ns=1433011906 prefill_ns=70377559 decode_ns=1362634347 gpu_prefill_ns=32965120 gpu_decode_ns=414836965 guest_pf_entries=0 canaries=32
+[  105.186923] L1_TCP_ACCOUNT id=181 input=128 output=128 steps=129 gpu_ns=444077353 submit_ns=27488 submit_queue_wait_ns=364622805 scheduler_wait_ns=73194 send_ns=1194433 alloc_ns=73311 release_ns=21175 compute_ns=1700890440 prefill_ns=33135171 decode_ns=1667755269 gpu_prefill_ns=32965216 gpu_decode_ns=411112137 guest_pf_entries=0 canaries=32
+[  105.189046] L1_TCP_ACCOUNT id=183 input=128 output=128 steps=129 gpu_ns=446048505 submit_ns=29575 submit_queue_wait_ns=397246444 scheduler_wait_ns=98360 send_ns=1344627 alloc_ns=52484108 release_ns=5781248 compute_ns=1741559074 prefill_ns=75128356 decode_ns=1666430718 gpu_prefill_ns=32974720 gpu_decode_ns=413073785 guest_pf_entries=0 canaries=32
+[  105.191188] L1_TCP_ACCOUNT id=182 input=128 output=128 steps=129 gpu_ns=471981145 submit_ns=34538 submit_queue_wait_ns=515751552 scheduler_wait_ns=103143 send_ns=1387365 alloc_ns=111208 release_ns=20703 compute_ns=1828839293 prefill_ns=145553580 decode_ns=1683285713 gpu_prefill_ns=32913632 gpu_decode_ns=439067513 guest_pf_entries=0 canaries=32
+[  105.193348] L1_TCP_ACCOUNT id=185 input=128 output=128 steps=129 gpu_ns=446466898 submit_ns=31420 submit_queue_wait_ns=192996207 scheduler_wait_ns=36736 send_ns=914788 alloc_ns=64841 release_ns=5431783 compute_ns=1496556504 prefill_ns=33201713 decode_ns=1463354791 gpu_prefill_ns=32969152 gpu_decode_ns=413497746 guest_pf_entries=0 canaries=32
+[  105.195467] L1_TCP_ACCOUNT id=188 input=128 output=128 steps=129 gpu_ns=440364759 submit_ns=29178 submit_queue_wait_ns=363033509 scheduler_wait_ns=68658 send_ns=1195267 alloc_ns=15156256 release_ns=10581303 compute_ns=1703928088 prefill_ns=103296784 decode_ns=1600631304 gpu_prefill_ns=32962528 gpu_decode_ns=407402231 guest_pf_entries=0 canaries=32
+[  105.197640] L1_TCP_ACCOUNT id=187 input=128 output=128 steps=129 gpu_ns=451495455 submit_ns=33054 submit_queue_wait_ns=456240738 scheduler_wait_ns=73305 send_ns=1353021 alloc_ns=128716 release_ns=20967 compute_ns=1805513247 prefill_ns=85343503 decode_ns=1720169744 gpu_prefill_ns=32946272 gpu_decode_ns=418549183 guest_pf_entries=0 canaries=32
+[  105.199762] L1_TCP_ACCOUNT id=186 input=128 output=128 steps=129 gpu_ns=448118904 submit_ns=32657 submit_queue_wait_ns=451712252 scheduler_wait_ns=83886 send_ns=1394524 alloc_ns=88303 release_ns=38505 compute_ns=1805527996 prefill_ns=145529746 decode_ns=1659998250 gpu_prefill_ns=32904352 gpu_decode_ns=415214552 guest_pf_entries=0 canaries=32
+[  105.201914] L1_TCP_ACCOUNT id=189 input=128 output=128 steps=129 gpu_ns=413985989 submit_ns=31526 submit_queue_wait_ns=282583441 scheduler_wait_ns=65660 send_ns=1078317 alloc_ns=62038 release_ns=21284 compute_ns=1623006571 prefill_ns=33142801 decode_ns=1589863770 gpu_prefill_ns=32960768 gpu_decode_ns=381025221 guest_pf_entries=0 canaries=32
+[  105.204043] L1_TCP_ACCOUNT id=191 input=128 output=128 steps=129 gpu_ns=418005202 submit_ns=31896 submit_queue_wait_ns=301205835 scheduler_wait_ns=51068 send_ns=1044593 alloc_ns=130226 release_ns=10728414 compute_ns=1633988096 prefill_ns=103393027 decode_ns=1530595069 gpu_prefill_ns=32948800 gpu_decode_ns=385056402 guest_pf_entries=0 canaries=32
+[  105.206187] L1_TCP_ACCOUNT id=192 input=128 output=128 steps=129 gpu_ns=423400451 submit_ns=32829 submit_queue_wait_ns=243900897 scheduler_wait_ns=167550 send_ns=1204745 alloc_ns=79972474 release_ns=21460 compute_ns=1580569025 prefill_ns=60348791 decode_ns=1520220234 gpu_prefill_ns=32981664 gpu_decode_ns=390418787 guest_pf_entries=0 canaries=32
+[  105.208329] L1_TCP_ACCOUNT id=190 input=128 output=128 steps=129 gpu_ns=433168998 submit_ns=35534 submit_queue_wait_ns=384551819 scheduler_wait_ns=81515 send_ns=1383201 alloc_ns=80908 release_ns=21139 compute_ns=1706577665 prefill_ns=85370248 decode_ns=1621207417 gpu_prefill_ns=32922464 gpu_decode_ns=400246534 guest_pf_entries=0 canaries=32
+[  105.210440] L1_GPU_BATCH_HIST size1=7380 size2=344 size3=645 size4=870 coalesce_us=20 shared_work_charged_once=1
+[  105.211156] L1_GPU_TCP_DRAIN release=1 owners=0 graph=1 no_libcuda=1
+[  105.238969] L1_RM_FREE status=0x00000000 tcp_drain=1

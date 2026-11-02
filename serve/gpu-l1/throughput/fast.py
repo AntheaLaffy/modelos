@@ -152,17 +152,31 @@ def add_batch(source):
  return source
 
 def main():
- p=argparse.ArgumentParser();p.add_argument('--tensor-prefill',action='store_true');p.add_argument('--batch',action='store_true');p.add_argument('--upload',action='store_true');p.add_argument('--long',action='store_true');p.add_argument('--stage',choices=['baseline','attention','normfusion','barrier','splitk','tensor','prefill','prefill-exact','cg','cg-prefill-exact','tree','tree-prefill-exact','cg64','tree64','cg64-reduce','tree64-reduce'],default='normfusion');p.add_argument('--out',type=Path,default=Path('/workspaces/build/gpu-serve/throughput'));a=p.parse_args();a.out.mkdir(parents=True,exist_ok=True)
+ p=argparse.ArgumentParser();p.add_argument('--tensor-prefill',action='store_true');p.add_argument('--bf16-prefill',action='store_true');p.add_argument('--bf16-decode',action='store_true');p.add_argument('--decode-split',type=int,choices=[8,16,32],default=8);p.add_argument('--batch',action='store_true');p.add_argument('--upload',action='store_true');p.add_argument('--long',action='store_true');p.add_argument('--stage',choices=['baseline','attention','normfusion','barrier','splitk','tensor','prefill','prefill-exact','cg','cg-prefill-exact','tree','tree-prefill-exact','cg64','tree64','cg64-reduce','tree64-reduce'],default='normfusion');p.add_argument('--out',type=Path,default=Path('/workspaces/build/gpu-serve/throughput'));a=p.parse_args();a.out.mkdir(parents=True,exist_ok=True)
  header,source=generate(a.stage)
  if a.batch:
   assert a.stage in ('tree64-reduce','cg64-reduce');source=add_batch(source)
- if a.tensor_prefill:
-  assert a.batch
+ if a.tensor_prefill or a.bf16_prefill:
+  assert a.batch and not (a.tensor_prefill and a.bf16_prefill)
+  if a.bf16_prefill:source=source.replace("#include <mma.h>","#include <mma.h>\n#include <cuda_bf16.h>")
   source=source.replace('pf_matvec(', 'pf_matvec_simt(')
-  pos=source.index('#define PF_MM');source=source[:pos]+(ROOT/'serve/gpu-l1/throughput/prefill-tensor.cuh').read_text()+'\n'+source[pos:]
+  pos=source.index('#define PF_MM');source=source[:pos]+(ROOT/('serve/gpu-l1/throughput/prefill-bf16.cuh' if a.bf16_prefill else 'serve/gpu-l1/throughput/prefill-tensor.cuh')).read_text()+'\n'+source[pos:]
   old='#define PF_MM(out,w,in,rows,cols) pf_matvec_simt(state,n,offsetof(q_state,out),weight(&model,w),offsetof(q_state,in),rows,cols)'
   new='#define PF_MM(out,w,in,rows,cols) (requests?pf_matvec_simt(state,n,offsetof(q_state,out),weight(&model,w),offsetof(q_state,in),rows,cols):pf_matvec_tensor(state,n,offsetof(q_state,out),weight(&model,w),offsetof(q_state,in),rows,cols))'
   assert old in source;source=source.replace(old,new)
+ if a.bf16_decode:
+  source=source.replace('#include <cuda_runtime.h>','#include <cuda_runtime.h>\n#include <mma.h>\n#include <cuda_bf16.h>')
+  first=source.index('D void matvec_rows(');last=source.index('D void matvec(float',first)
+  source=source[:first]+(ROOT/'serve/gpu-l1/throughput/tensor-bf16-matvec.cuh').read_text().replace('DECODE_SPLIT',str(a.decode_split))+source[last:]
+ if a.bf16_decode and a.bf16_prefill:
+  shared='__shared__ __align__(32) __nv_bfloat16 at[8][256],bh[8][256],bl[8][256],br[8][256];\n __shared__ __align__(32) float ct[8][256];'
+  pointers='auto at=(__nv_bfloat16 (*)[256])(tensor_shared);auto bh=(__nv_bfloat16 (*)[256])(tensor_shared+4096);auto bl=(__nv_bfloat16 (*)[256])(tensor_shared+8192);auto br=(__nv_bfloat16 (*)[256])(tensor_shared+12288);auto ct=(float (*)[256])(tensor_shared+16384);'
+  assert source.count(shared)==2
+  source=source.replace(shared,pointers);first=source.index('D void matvec_rows(');source=source[:first]+'__shared__ __align__(32) unsigned char tensor_shared[24576];\n'+source[first:]
+ # Geometry is a typed launch choice, not a hidden 170-CTA allocation bound.
+ source=source.replace('warp_best[8]','warp_best[32]').replace('warp_index[8]','warp_index[32]').replace('i<8;i++)if(warp_best','i<blockDim.x/32;i++)if(warp_best').replace('w<8;w++)if(warp_best','w<blockDim.x/32;w++)if(warp_best')
+ source=source.replace('partial+256','partial+1024').replace('partial+4*256','partial+4*1024').replace('partial[t*256','partial[t*1024').replace('indices[t*256','indices[t*1024')
+ source=source.replace('groups=(rows+7)/8','groups=(rows+blockDim.x/32-1)/(blockDim.x/32)').replace('row=task%groups*8+warp','row=task%groups*(blockDim.x/32)+warp')
  if a.upload:source+='\n'+(ROOT/'serve/gpu-l1/throughput/upload.cuh').read_text()
  if 'prefill' in a.stage or a.stage.startswith(('cg64','tree64')):a.long=True
  if a.long:
@@ -172,5 +186,5 @@ def main():
  command=[str(cuda/'bin/nvcc'),'--cubin','-arch=sm_120','-O3','--fmad=false','--ptxas-options=-v',str(a.out/'parallel.cu'),'-o',str(a.out/'parallel.cubin')]
  r=subprocess.run(command,capture_output=True,text=True);print(r.stderr,flush=True);r.check_returncode()
  frames=re.findall(r'(\d+) bytes stack frame, (\d+) bytes spill stores, (\d+) bytes spill loads',r.stderr);assert len(frames)==(3 if a.upload else 2) and all(all(int(n)==0 for n in f) for f in frames)
- (a.out/'parallel-compiler.json').write_text(json.dumps({'stage':a.stage,'upload':a.upload,'max_batch':4 if a.batch else 1,'prefill_backend':'tf32x3' if a.tensor_prefill else 'simt','prefill_tile':64 if a.stage.startswith(('cg64','tree64')) else 16,'fused_qkv':a.stage.startswith(('cg64','tree64')),'command':command,'report':r.stderr,'source_sha256':hashlib.sha256(source.encode()).hexdigest(),'cubin_sha256':hashlib.sha256((a.out/'parallel.cubin').read_bytes()).hexdigest()},indent=2)+'\n')
+ (a.out/'parallel-compiler.json').write_text(json.dumps({'stage':a.stage,'upload':a.upload,'max_batch':4 if a.batch else 1,'decode_backend':'bf16x3' if a.bf16_decode else 'simt','decode_split':a.decode_split if a.bf16_decode else None,'prefill_backend':'bf16x3' if a.bf16_prefill else 'tf32x3' if a.tensor_prefill else 'simt','prefill_tile':64 if a.stage.startswith(('cg64','tree64')) else 16,'fused_qkv':a.stage.startswith(('cg64','tree64')),'command':command,'report':r.stderr,'source_sha256':hashlib.sha256(source.encode()).hexdigest(),'cubin_sha256':hashlib.sha256((a.out/'parallel.cubin').read_bytes()).hexdigest()},indent=2)+'\n')
 if __name__=='__main__':main()
