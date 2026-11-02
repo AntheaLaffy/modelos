@@ -116,3 +116,58 @@ Other maintained source checks (2026-11-02 UTC) are explicit exclusions:
 No builds, token passes or target-model speeds are invented for these
 out-of-model implementations. Their exclusions are source gates, with the
 separate build/run gates retained for the three plausible Qwen candidates.
+
+## Step 3: first real GPU qualification
+
+Fresh stock Linux guests ran on the actual RTX 5090 (capability 12.0),
+NVIDIA 615.78.08, four vCPUs and 24 GiB. Every completed/aborted guest below
+left PCI vendor `0x10de` and VFIO ownership intact. Each had its own lock
+interval; no host recovery or rebinding was performed.
+
+| Candidate/configuration | CPU/FP32 full streams | Same-precision HF full streams | 128/128 B1 output token/s | B16 |
+|---|---:|---:|---:|---|
+| AlpinDale original, RoPE corrected, head 384 | 0/5 (11/320 positions) | BF16 0/5 (16/320 positions) | 490.758 diagnostic; 930.960 decode-only | Unsupported |
+| Same source, head 256 | 3/5 | BF16 1/5 | 488.256 diagnostic | Unsupported |
+| Padded argmax patch, head 384 | 3/5 | BF16 1/5 | unknown: guest wedged in timing after numerical checks | Unsupported |
+| Qwen DPS, upstream unmodified, FP16, auto/CLC | **5/5 (320/320)** | **FP16 5/5** | **511.241** | Unsupported |
+
+Rates are medians of three repeats after warmup, direct generated-ID delivery,
+including prefill, with fixed 128 input / 128 output and no EOS stop. The DPS
+128/128 output also matches all 128 CPU/FP32 tokens in each repeat. Its full
+request is one launch. Its measured configuration uses CLC, 170 SMs, 320
+threads/block, real mbarrier, 81,664 shared bytes, two weight stages and one
+scheduler stage. No shape/batch extrapolation is reported.
+[Complete DPS outputs](results/qwen-dps/correctness.json),
+[timing repeats](results/qwen-dps/metrics.json),
+[guest manifest](results/20261102T011008Z/manifest.json),
+[console](results/20261102T011008Z/console.log).
+This is a bounded model-specific research implementation, not a claim of a
+production generic megakernel compiler. It is the first numerically qualified
+candidate in this lane.
+
+The argmax defect has a direct GPU witness: for a forced identical first
+input, the original engine selected token 40864 while a full FP32 projection
+of the **same final normalized hidden vector** selected 14582. The 256-thread
+configuration selects 14582. The hidden vector is unchanged across that
+configuration change, so the selection error is separate from body drift.
+Its BF16 hidden-state relative L2 differences from HF are about 0.45%, 0.59%,
+and 2.91% after 1, 2 and 28 layers. The body keeps many intermediates FP32 but
+rounds hidden/KV to BF16; it does not reproduce all HF/BF16 rounding points.
+Fixing the lost maximum alone therefore does not qualify the full model.
+
+The padded-384 guest completed its numerical checks, then stopped advancing
+in the timing phase and was terminated by this lane. Its
+[failed manifest](results/20261102T010153Z/manifest.json) is retained; no timing
+is invented. An additional source defect was found: block 0 resets the global
+barrier counter/generation inside the kernel while peer CTAs can already use
+those locations. A peer arriving before that reset can lose its arrival or
+observe the previous generation. The observed wedge is consistent with this
+race, but a single abort does not establish causal isolation. An explicit
+FP32-activation/KV mode with a generation-preserving initial barrier is being
+tested separately; no success is claimed yet.
+
+Mirage mocha's first actual guest hit its custom model's incompatibility with
+Transformers 5 (`pad_token_id` absent), before graph compilation. The declared
+Transformers 4.57.1 dependency is now isolated in this lane's own package
+target for a retry. This environment failure is not called SM120 rejection.
+Native DPS replay and the matched Linux/ModelOS timing are the next gates.
