@@ -1228,6 +1228,78 @@ closure conditions for the claims eventually made, not new hardware runs or
 fixed implementation instructions. Current C1 goodput, full C2 service, Jobs
 and native GB10 remain unqualified ([Q9], [Q35], [Q41]–[Q43]).
 
+### C2 capacity follow-up: source-free RAM reuse with a surviving GPU instance
+
+At [snapshot f4255c0](https://github.com/yunwei37/modelos/tree/f4255c04590a2fe5977f1a229939f740041dcae6),
+the [buddy-reuse experiment](../../serve/gpu-kexec/experiments/buddy/README.md)
+advances the earlier whole-RAM quarantine result above. This review reran the
+frozen CPU-only analyzer and obtained exactly its
+[summary](../../serve/gpu-kexec/experiments/buddy/summary.json), then independently
+decoded all **five 2 MiB snapshots**, checked their checksums/populations and
+protected queue bits, and reparsed every committed token array, guest receipt,
+arena marker order and host timing subtraction. The **15 archived run files**
+(logs, results and compressed snapshots) match the hashes in the retained
+[raw ledger](../../serve/gpu-kexec/experiments/buddy/raw-sha256.json). No GPU or
+new guest was run. Preparation build logs are not part of that hash count.
+
+| Observed boundary | Recomputed evidence | Meaning |
+| --- | --- | --- |
+| Positive policy, **three independent 16 GiB / 4-vCPU guests** | Returned bytes: **13,678,497,792 / 13,764,337,664 / 13,756,080,128**. Median **12.811 GiB**, remaining non-scratch reservation **2.182 GiB**; GiB values rounded to three decimals using `bytes / 2^30`. | Relative to the policy-off **16,099,483,648-byte** reservation, the median reservation reduction is **85.444%**, rounded to three decimals. This is reusable host RAM, not additional GPU VRAM or demonstrated KV capacity. |
+| Real allocation after handoff | Each positive run allocates **4,096 order-9 blocks / 8 GiB**, fills every byte before the first receiver request, holds them across all **24** receiver requests, then scans and frees them with **zero bad/live test blocks**. | A real capacity/overwrite check, beyond reporting free-page counters. It does not overwrite every returned page or prove safety against arbitrary later DMA. |
+| Negative controls, **one guest each** | Policy-off and bad-checksum runs return **zero pages** and deny the same arena; both still produce correct GPU outputs. The corrupt bitmap's population differs by **one bit** and its checksum fails. | The release policy and metadata rejection determine capacity in this matrix. Failure to allocate is not fabricated throughput or GPU failure. |
+| Numerical work | **17,920 comparisons**, including **8,960 after handoff**: each OS checks **24 requests / 1,792 IDs** per guest. | These repeat the same **448 reference positions** over rounds; they do not qualify new inputs, concurrent requests, training or interrupted Request restoration. |
+
+The source snapshot is taken from actual buddy heads/orders, not zero page
+refcounts. The pinned [source callback](https://github.com/yunwei37/linux/blob/9d2e1a00ad851a756422c854b4ddda6708adaf3d/kernel/kexec_free_snapshot.c),
+`modelos_kexec_snapshot_free`, checks IRQ-disabled capture and zone trylocks;
+allocated pages and per-CPU cached free pages are excluded from the free-list
+snapshot. Its header/bitmap is distinct from the retained DPS queue descriptor.
+The pinned [receiver](https://github.com/yunwei37/linux/blob/fbdace04e7494d0081c8fb28b841cfa46a401b94/kernel/kexec_handover.c),
+`modelos_keep_boot_reservations` and `modelos_reclaim_source_buddy`, captures
+new boot reservations before whole-RAM reservations merge, validates the
+metadata/queue/named ranges and normal-RAM membership, then removes only
+eligible source-free reservations outside those boot ranges and KHO scratch.
+The new allocator constructs its own page metadata. The snapshot does not
+import old `struct page` state or authorize freeing a GPU pin by inference.
+These are source-level checks; the archived bitmap alone does not enumerate
+all final released PFNs after the receiver's exclusions.
+
+The positive runs' median source-quiesce-to-first-complete-new-request record
+is **2.113 s** (**2.109–2.621**); from the kexec marker it is **1.308 s**
+(**1.306–1.312**), rounded to three decimals. Both include arena filling;
+median fill is **0.625 s**, while **0.554 s** scan/free occurs after the
+requests and outside that pause. Host marker polling is **100 ms**. The
+policy-off kexec interval is **0.703 s** without a successful arena fill; no
+handoff-speed advantage follows from these unequal work windows. Initial
+preparation, image preload and gateway reconnect remain excluded. Warm
+receiver throughput is **446.329 tokens/s** median (**445.893–446.991**),
+rounded to three decimals, with no observed OS throughput advantage. This is
+whole new-request execution, not streamed TTFT or interrupted-request resume.
+
+**Proposed design update.** The demonstrated reclaim path now has a
+conservative capacity contract: retain old in-use RAM, reject invalid free-page
+metadata, and reuse only positively identified source-free RAM after protecting
+new boot state. Thus the older whole-RAM reservation is no longer an inherent
+cost of every resident handoff. The remaining reservation still includes old
+CPU/page-cache state and new boot protections, not a measured minimum GPU
+working set. This is supporting C2 ownership/capacity evidence under [Q35],
+not a completed Model Image/Request lifecycle, an offload/GB10 capacity result,
+a C3 guarantee or D5's strongest-system performance advantage ([Q41], [Q46]).
+
+Keep the tested source/receiver pins in
+[provenance](../../serve/gpu-kexec/experiments/buddy/provenance.json):
+`9d2e1a00ad851a756422c854b4ddda6708adaf3d` and
+`fbdace04e7494d0081c8fb28b841cfa46a401b94`. Their later integrated branch tip
+is explicitly untested in this experiment. GPU code, weights, mappings and
+atomic/TMA queue remain the previously qualified resident variant; this does
+not import the static scheduler's speed or the separate older cubin's broader-
+input failure. Trusted source-driver page/DMA lifetime correctness and the
+same KVM/VFIO mappings are assumptions. GPU-owned allocations stay quarantined
+until VM exit. Safe GPU resource allocation/free, repeated handoff, device-epoch
+control, external-service recovery and native GB10 require their own evidence;
+these remain correctness/lifecycle boundaries, not renewed tenant-isolation
+gates. Claude can adopt the bounded capacity result under [Q40], [Q42], [Q43].
+
 ## D3: native GB10, passthrough development on RTX 5090
 
 **Decision.** Develop on the existing g485 passthrough environment; the later

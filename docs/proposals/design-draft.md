@@ -880,8 +880,18 @@ old GPU code/mappings and resolves the TMA helper before handoff, while the
 receiver has no RM or libcuda. Its small queue descriptor and conservative
 RAM quarantine implement a narrower contract than the proposed image/request/
 epoch manifest above. Treat that manifest as future work; do not describe the
-fixture as validated arbitrary Model Image replacement, safe reclamation,
+fixture as validated arbitrary Model Image replacement, safe GPU resource release,
 interrupted DPS Request continuation or full C2 service acceptance ([Q35]).
+
+The [source-free RAM capacity follow-up](decisions-review.md#c2-capacity-follow-up-source-free-ram-reuse-with-a-surviving-gpu-instance)
+now demonstrates selective RAM reuse while the same resident GPU instance
+continues serving its bounded input suite. It snapshots old buddy-free pages,
+protects new boot reservations and scratch, validates metadata, and returns
+only eligible free ranges to the new allocator. Invalid metadata keeps the
+old quarantine. This advances conservative whole-RAM retention; it does not
+free old in-use GPU allocations or implement their lifecycle. Charge remaining
+reservations explicitly and keep GPU resource release, interrupted Requests
+and service recovery separate ([Q35], [Q40], [Q42], [Q43]).
 
 Controlled runtime reinitialization is not recovery from arbitrary corruption
 of the privileged kernel. After a panic or uncertain device writes, retained

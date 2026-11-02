@@ -256,6 +256,23 @@ state integration, Linux tuning, gateway delivery, multiple requests/jobs and
 K2 remain missing. Historical serial-replay and cache-control results retain
 their own timing matrices and cannot be pooled with the new comparison.
 
+## Current C2 source-free RAM reuse
+
+The [capacity review](decisions-review.md#c2-capacity-follow-up-source-free-ram-reuse-with-a-surviving-gpu-instance)
+independently decodes all retained free-page snapshots, reparses numerical
+and arena records, and checks the source/receiver exclusion rules. Whole-RAM
+quarantine now has a demonstrated source-free reuse alternative. GPU-owned resources still remain retained;
+this closes neither their lifecycle nor the proposed full image/request ABI.
+
+The settling evidence for a stronger claim is safe GPU-owned resource
+allocation/release, repeated handoff and checked external-service recovery,
+plus measured model/KV/offload admission if that capacity benefit is claimed.
+The observed host arena is not GPU VRAM or a GB10 result. Keep allocation work
+inside the applicable pause and preserve policy-off/corrupt controls; no
+throughput or recovery-speed advantage follows automatically. This advances
+bounded C2 evidence without adding a current tenant-isolation gate ([Q35],
+[Q40]–[Q43], [Q46]).
+
 ## Current A18 qualification follow-up
 
 The [page-selection oracle review](decisions-review.md#page-selection-oracle-narrow-the-admitted-claim)

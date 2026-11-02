@@ -530,8 +530,28 @@ an OS-throughput interpretation of the compatibility-path gain. F7 should
 label the descriptor's implemented queue checks separately from the proposed
 image/request/epoch ABI and keep conservative quarantine visible. Figure F10
 needs tested receiver/cubin/config provenance; a later public merge is not a
-separately run image. Reclamation, repeated upgrade and interrupted selected-
+separately run image. GPU resource release, repeated upgrade and interrupted selected-
 engine Request recovery require their own records ([Q35], [Q42], [Q43], [Q46]).
+
+### F7/F9 capacity evidence: reclaim versus retention controls
+
+The [independently checked buddy-reuse result](decisions-review.md#c2-capacity-follow-up-source-free-ram-reuse-with-a-surviving-gpu-instance)
+adds a supporting C2 capacity panel. F9 should show returned host RAM,
+remaining non-scratch reservations, scratch and the actually filled/held arena
+for each positive and negative-control guest. Keep free-page reuse separate
+from GPU-owned allocation release and actual KV/model admission capacity.
+The corrupt snapshot and policy-off controls demonstrate rejected release and
+arena denial, not incorrect model output.
+
+F7 should bracket snapshot/reclaim/arena fill and later scan/free separately,
+with the first complete new-request endpoint and polling resolution explicit.
+A control that cannot fill the arena does different work, so its shorter pause
+is not a recovery-speedup baseline. F4 retains the matched resident-engine
+throughput near parity; this capacity result supplies no strongest-service
+performance point. F10 needs the exact tested source/receiver/config/snapshot
+identities, rather than a later untested integrated tree. Full GPU lifecycle,
+repeated upgrades and external-service recovery remain open ([Q35], [Q41]–[Q43],
+[Q46]).
 
 ## Threats to validity and rejection criteria
 
