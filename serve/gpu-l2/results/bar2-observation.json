@@ -1,0 +1,45 @@
+{
+  "variant": "bar2-observe",
+  "driver": "c2e845a78b075c3d7844c23421120cb0d376c249",
+  "kernel": "2820acebabb89115c2552470a13231e9cfa5dba9",
+  "boot_sha256": "405461aef9a06dbe7d3f8a784e56deef6f21c26df98ee32a5f5d1c77d799d021",
+  "stock": [
+    {
+      "run": "dma1",
+      "tape_sha256": "2d0e2abbfa248adbaee31fc9041bd3e6f680b226cba2f30b9289a0e555929f67",
+      "bar_type": 1,
+      "entry_value": 33935601682,
+      "entry_level_shift": 56,
+      "sequence": 35,
+      "request": "00000003565250433800000046000000ffffffffffffffff230000000000000001000000000000001230b8e6070000003800000000000000",
+      "reply": "0000000356525043200000004600000000000000000000002300000000000000"
+    },
+    {
+      "run": "mapped8",
+      "tape_sha256": "6637ce2e8de93c82729a8d0eb9524e3ae2014932c0c9e550f7f605710cd9527f",
+      "bar_type": 1,
+      "entry_value": 33935601682,
+      "entry_level_shift": 56,
+      "sequence": 35,
+      "request": "00000003565250433800000046000000ffffffffffffffff230000000000000001000000000000001230b8e6070000003800000000000000",
+      "reply": "0000000356525043200000004600000000000000000000002300000000000000"
+    }
+  ],
+  "native": {
+    "bar_type": 1,
+    "entry_value": 33935601682,
+    "entry_level_shift": 56,
+    "sequence": 28,
+    "request": "00000003565250433800000046000000ffffffffffffffff1c0000000000000001000000000000001230b8e6070000003800000000000000",
+    "reply": "0000000356525043200000004600000000000000000000001c00000000000000"
+  },
+  "context": {
+    "entry": 33935601682,
+    "shift": 56,
+    "cpu_root": 33935597568,
+    "gsp_root": 33986191360,
+    "bar0_window_offset": 7348224
+  },
+  "direct": null,
+  "classification": "BAR2 type/layout is structural. Entry is read from current CPU page tables; shift is taken from current MMU format. CPU/GSP root values name GPU FB memory, not VFIO host-RAM IOMMU mappings. Equality across samples does not qualify copying their addresses. Lower GSP queue/bootstrap and root ownership remain RM dependencies."
+}
