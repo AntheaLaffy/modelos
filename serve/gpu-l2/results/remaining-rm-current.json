@@ -1,35 +1,35 @@
 {
-  "variant": "observed-controls-pinned",
-  "driver": "0e7692e7117be815119d22a6793b58204a7b9010",
-  "core_sha256": "b99827503d672875b965a782a05ec43a96e200297fa61f693f30e8d82c2f1b7e",
-  "vmlinux_sha256": "98d72b56719c4dc533245f91205c05d86f91b6e129c4d74bdfd2bd328d83fa5c",
+  "variant": "unqueried-controls-pinned",
+  "driver": "553943beb00af00d9f715810a9137ab70b7fb6d1",
+  "core_sha256": "56776bbd7f090164abf2c5eed7f7ad7659a907b512d40e027a28d692f2aa37d1",
+  "vmlinux_sha256": "fa24f5079aa2e0ade4332fc3682e1d899e4b589877b648d65c16a3f8d266b6a2",
   "method": "Object symbol to unique source basename/group, then final linked RM-origin symbols; overlapping ranges counted once per group.",
   "caveat": "Lower-bound names only. Source basenames shared across groups are left ambiguous. Reused object-directory contents are not a count of retained objects. No baseline source attribution is claimed.",
   "rows": [
     {
       "group": "generated NVOC",
-      "text_bytes": 382566,
-      "function_symbols": 4317
+      "text_bytes": 381587,
+      "function_symbols": 4209
     },
     {
       "group": "gpu/mem_mgr",
-      "text_bytes": 260141,
-      "function_symbols": 570
+      "text_bytes": 248637,
+      "function_symbols": 541
     },
     {
       "group": "kernel/mem_mgr",
-      "text_bytes": 126485,
-      "function_symbols": 292
+      "text_bytes": 119031,
+      "function_symbols": 277
     },
     {
       "group": "gpu/bus",
-      "text_bytes": 119248,
-      "function_symbols": 312
+      "text_bytes": 117602,
+      "function_symbols": 300
     },
     {
       "group": "gpu/fifo",
-      "text_bytes": 115722,
-      "function_symbols": 309
+      "text_bytes": 114861,
+      "function_symbols": 308
     },
     {
       "group": "kernel/vgpu",
@@ -43,13 +43,8 @@
     },
     {
       "group": "kernel/rmapi",
-      "text_bytes": 90111,
-      "function_symbols": 295
-    },
-    {
-      "group": "gpu/mig_mgr",
-      "text_bytes": 88580,
-      "function_symbols": 177
+      "text_bytes": 90041,
+      "function_symbols": 294
     },
     {
       "group": "gpu/nvlink",
@@ -62,14 +57,19 @@
       "function_symbols": 197
     },
     {
+      "group": "gpu/mig_mgr",
+      "text_bytes": 79126,
+      "function_symbols": 164
+    },
+    {
       "group": "gpu/mmu",
       "text_bytes": 75184,
       "function_symbols": 206
     },
     {
       "group": "src/nvidia/arch/nvalloc",
-      "text_bytes": 74837,
-      "function_symbols": 423
+      "text_bytes": 74623,
+      "function_symbols": 420
     },
     {
       "group": "libraries/libspdm",
@@ -78,8 +78,8 @@
     },
     {
       "group": "gpu/gr",
-      "text_bytes": 67641,
-      "function_symbols": 191
+      "text_bytes": 60814,
+      "function_symbols": 169
     },
     {
       "group": "kernel/core",
@@ -97,11 +97,6 @@
       "function_symbols": 113
     },
     {
-      "group": "gpu/external_device",
-      "text_bytes": 47269,
-      "function_symbols": 168
-    },
-    {
       "group": "libraries/resserv",
       "text_bytes": 44070,
       "function_symbols": 147
@@ -112,9 +107,9 @@
       "function_symbols": 89
     },
     {
-      "group": "gpu/disp",
-      "text_bytes": 39850,
-      "function_symbols": 158
+      "group": "gpu/external_device",
+      "text_bytes": 37997,
+      "function_symbols": 139
     },
     {
       "group": "gpu/bif",
@@ -127,9 +122,9 @@
       "function_symbols": 101
     },
     {
-      "group": "kernel/virtualization",
-      "text_bytes": 34644,
-      "function_symbols": 81
+      "group": "gpu/disp",
+      "text_bytes": 35614,
+      "function_symbols": 145
     },
     {
       "group": "gpu/mem_sys",
@@ -152,19 +147,24 @@
       "function_symbols": 75
     },
     {
+      "group": "kernel/virtualization",
+      "text_bytes": 25271,
+      "function_symbols": 62
+    },
+    {
       "group": "gpu/intr",
       "text_bytes": 24885,
       "function_symbols": 120
     },
     {
       "group": "kernel/gpu_mgr",
-      "text_bytes": 23757,
-      "function_symbols": 106
+      "text_bytes": 23468,
+      "function_symbols": 105
     },
     {
       "group": "libraries/containers",
-      "text_bytes": 23140,
-      "function_symbols": 111
+      "text_bytes": 23045,
+      "function_symbols": 110
     },
     {
       "group": "gpu/rc",
@@ -218,8 +218,8 @@
     },
     {
       "group": "gpu/timer",
-      "text_bytes": 10464,
-      "function_symbols": 82
+      "text_bytes": 10119,
+      "function_symbols": 80
     },
     {
       "group": "libraries/nvport",
@@ -233,8 +233,8 @@
     },
     {
       "group": "gpu/subdevice",
-      "text_bytes": 7225,
-      "function_symbols": 32
+      "text_bytes": 7072,
+      "function_symbols": 31
     },
     {
       "group": "libraries/nvoc",
@@ -253,8 +253,8 @@
     },
     {
       "group": "gpu/gpu_access.c",
-      "text_bytes": 5915,
-      "function_symbols": 45
+      "text_bytes": 5775,
+      "function_symbols": 44
     },
     {
       "group": "gpu/uvm",
@@ -282,11 +282,6 @@
       "function_symbols": 60
     },
     {
-      "group": "gpu/gpu_user_shared_data.c",
-      "text_bytes": 4583,
-      "function_symbols": 19
-    },
-    {
       "group": "gpu/oob",
       "text_bytes": 4532,
       "function_symbols": 21
@@ -305,6 +300,11 @@
       "group": "gpu/ccu",
       "text_bytes": 4021,
       "function_symbols": 14
+    },
+    {
+      "group": "gpu/gpu_user_shared_data.c",
+      "text_bytes": 3752,
+      "function_symbols": 15
     },
     {
       "group": "gpu/perf",
@@ -332,11 +332,6 @@
       "function_symbols": 10
     },
     {
-      "group": "gpu/gpu_register_access_map.c",
-      "text_bytes": 2410,
-      "function_symbols": 5
-    },
-    {
       "group": "gpu/gpu_resource.c",
       "text_bytes": 2407,
       "function_symbols": 16
@@ -362,14 +357,19 @@
       "function_symbols": 12
     },
     {
+      "group": "gpu/gpu_register_access_map.c",
+      "text_bytes": 2120,
+      "function_symbols": 4
+    },
+    {
       "group": "libraries/mapping_reuse",
       "text_bytes": 1915,
       "function_symbols": 5
     },
     {
       "group": "gpu/gpu_engine_type.c",
-      "text_bytes": 1848,
-      "function_symbols": 6
+      "text_bytes": 1826,
+      "function_symbols": 5
     },
     {
       "group": "gpu/gpu_gspclient.c",
@@ -542,7 +542,7 @@
       "function_symbols": 1
     }
   ],
-  "named_text_total": 2788142,
+  "named_text_total": 2724087,
   "objects_read": 1101,
   "resource_classes": [
     {
@@ -924,22 +924,6 @@
   "resource_count_caveat": "CPU ResourceServer creations and GSP function-103 class allocations only; not total memory/channel/firmware objects. Unknown names remain empty.",
   "linked_nonempty_export_tables": [
     {
-      "class_name": "ComputeInstanceSubscription",
-      "class_id": 13759032,
-      "entries": 1,
-      "handler_export_references": 1,
-      "source": "src/nvidia/generated/g_compute_instance_subscription_nvoc.c",
-      "metadata_lookup_observed": false
-    },
-    {
-      "class_name": "ContextDma",
-      "class_id": 8930331,
-      "entries": 3,
-      "handler_export_references": 3,
-      "source": "src/nvidia/generated/g_context_dma_nvoc.c",
-      "metadata_lookup_observed": false
-    },
-    {
       "class_name": "Device",
       "class_id": 14724128,
       "entries": 3,
@@ -956,44 +940,12 @@
       "metadata_lookup_observed": true
     },
     {
-      "class_name": "DispSwObj",
-      "class_id": 6989282,
-      "entries": 3,
-      "handler_export_references": 3,
-      "source": "src/nvidia/generated/g_disp_objs_nvoc.c",
-      "metadata_lookup_observed": false
-    },
-    {
       "class_name": "EventBuffer",
       "class_id": 6508587,
       "entries": 1,
       "handler_export_references": 0,
       "source": "src/nvidia/generated/g_event_buffer_nvoc.c",
       "metadata_lookup_observed": true
-    },
-    {
-      "class_name": "GPUInstanceSubscription",
-      "class_id": 9567719,
-      "entries": 8,
-      "handler_export_references": 8,
-      "source": "src/nvidia/generated/g_gpu_instance_subscription_nvoc.c",
-      "metadata_lookup_observed": false
-    },
-    {
-      "class_name": "GSyncApi",
-      "class_id": 2180648,
-      "entries": 29,
-      "handler_export_references": 29,
-      "source": "src/nvidia/generated/g_gsync_api_nvoc.c",
-      "metadata_lookup_observed": false
-    },
-    {
-      "class_name": "GpuUserSharedData",
-      "class_id": 6192415,
-      "entries": 2,
-      "handler_export_references": 2,
-      "source": "src/nvidia/generated/g_gpu_user_shared_data_nvoc.c",
-      "metadata_lookup_observed": false
     },
     {
       "class_name": "I2cApi",
@@ -1020,78 +972,6 @@
       "metadata_lookup_observed": true
     },
     {
-      "class_name": "KernelCtxShareApi",
-      "class_id": 2071281,
-      "entries": 3,
-      "handler_export_references": 3,
-      "source": "src/nvidia/generated/g_kernel_ctxshare_nvoc.c",
-      "metadata_lookup_observed": false
-    },
-    {
-      "class_name": "KernelGraphicsContext",
-      "class_id": 8301833,
-      "entries": 6,
-      "handler_export_references": 6,
-      "source": "src/nvidia/generated/g_kernel_graphics_context_nvoc.c",
-      "metadata_lookup_observed": false
-    },
-    {
-      "class_name": "KernelHostVgpuDeviceApi",
-      "class_id": 11611517,
-      "entries": 12,
-      "handler_export_references": 12,
-      "source": "src/nvidia/generated/g_kernel_hostvgpudeviceapi_nvoc.c",
-      "metadata_lookup_observed": false
-    },
-    {
-      "class_name": "KernelSMDebuggerSession",
-      "class_id": 4906113,
-      "entries": 34,
-      "handler_export_references": 34,
-      "source": "src/nvidia/generated/g_kernel_sm_debugger_session_nvoc.c",
-      "metadata_lookup_observed": false
-    },
-    {
-      "class_name": "Memory",
-      "class_id": 4688370,
-      "entries": 9,
-      "handler_export_references": 9,
-      "source": "src/nvidia/generated/g_mem_nvoc.c",
-      "metadata_lookup_observed": false
-    },
-    {
-      "class_name": "MemoryFabricImportV2",
-      "class_id": 16345201,
-      "entries": 1,
-      "handler_export_references": 1,
-      "source": "src/nvidia/generated/g_mem_fabric_import_v2_nvoc.c",
-      "metadata_lookup_observed": false
-    },
-    {
-      "class_name": "MemoryMapper",
-      "class_id": 12117154,
-      "entries": 2,
-      "handler_export_references": 2,
-      "source": "src/nvidia/generated/g_mem_mapper_nvoc.c",
-      "metadata_lookup_observed": false
-    },
-    {
-      "class_name": "MemoryMulticastFabric",
-      "class_id": 1245712,
-      "entries": 7,
-      "handler_export_references": 7,
-      "source": "src/nvidia/generated/g_mem_multicast_fabric_nvoc.c",
-      "metadata_lookup_observed": false
-    },
-    {
-      "class_name": "NvDispApi",
-      "class_id": 3582475,
-      "entries": 27,
-      "handler_export_references": 27,
-      "source": "src/nvidia/generated/g_disp_objs_nvoc.c",
-      "metadata_lookup_observed": false
-    },
-    {
       "class_name": "RmClientResource",
       "class_id": 3647233,
       "entries": 1,
@@ -1100,44 +980,12 @@
       "metadata_lookup_observed": true
     },
     {
-      "class_name": "SemaphoreSurface",
-      "class_id": 15383657,
-      "entries": 6,
-      "handler_export_references": 6,
-      "source": "src/nvidia/generated/g_sem_surf_nvoc.c",
-      "metadata_lookup_observed": false
-    },
-    {
       "class_name": "Subdevice",
       "class_id": 4915635,
       "entries": 50,
       "handler_export_references": 3,
       "source": "src/nvidia/generated/g_subdevice_nvoc.c",
       "metadata_lookup_observed": true
-    },
-    {
-      "class_name": "SystemMemory",
-      "class_id": 31384,
-      "entries": 2,
-      "handler_export_references": 2,
-      "source": "src/nvidia/generated/g_system_mem_nvoc.c",
-      "metadata_lookup_observed": false
-    },
-    {
-      "class_name": "ThirdPartyP2P",
-      "class_id": 3461259,
-      "entries": 5,
-      "handler_export_references": 5,
-      "source": "src/nvidia/generated/g_third_party_p2p_nvoc.c",
-      "metadata_lookup_observed": false
-    },
-    {
-      "class_name": "TimerApi",
-      "class_id": 11614916,
-      "entries": 1,
-      "handler_export_references": 1,
-      "source": "src/nvidia/generated/g_tmr_nvoc.c",
-      "metadata_lookup_observed": false
     },
     {
       "class_name": "VaSpaceApi",
