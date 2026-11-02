@@ -48,7 +48,10 @@ case ${1:-nonames} in
  single-frame) pin=98088f7e8dc70e0831546d60747c73e0c1a2916b; driver_branch=modelos/l2-single-rpc-615.78.08; kernel_pin=2820acebabb89115c2552470a13231e9cfa5dba9;;
  watch-shutdown) pin=18440f0bc85de7bcef435c571afd0c9e7397fe84; driver_branch=modelos/l2-watch-va-615.78.08; kernel_pin=2820acebabb89115c2552470a13231e9cfa5dba9;;
  watch-direct-map) pin=2c98d6caec1c8cc8c90a0c50791f4ef16e8cd542; driver_branch=modelos/l2-watch-va-615.78.08; kernel_pin=2820acebabb89115c2552470a13231e9cfa5dba9;;
- *) echo 'usage: build-native.sh native0|nohistory|nonames|unprepared|warmcompute|splitcompute|census-nonames|census-split|promotion-native|missing-fecs|fecs-context|no-cec0-class|fecs-map-only|raw-promote|golden-replay|catalog-lookup|no-boot-3d|catalog-min|no-compute-mmio|watch-observe|watch-direct|combined|watch-replay|all-contexts|no-gr-catalog|no-vgpu-gr|no-gr-rtti|direct-bar0|no-log-map|no-usermode-class|control-phase|direct-dma|flush-owner|no-virtual-proxy|sm-observe|sm-replay|replay-combined|single-frame|watch-shutdown|watch-direct-map' >&2; exit 2;;
+ watch-gsp-range) pin=694757000ae43f98cc2360b1d5cb3be1e4f66d70; driver_branch=modelos/l2-watch-va-615.78.08; kernel_pin=2820acebabb89115c2552470a13231e9cfa5dba9;;
+ watch-explicit-vas) pin=b7b25e74c4289caa31330a06963467f42a0b34a7; driver_branch=modelos/l2-watch-va-615.78.08; kernel_pin=2820acebabb89115c2552470a13231e9cfa5dba9;;
+ watch-va-owner) pin=d379d3a4e7382ea9045e052db21cdd020127d29c; driver_branch=modelos/l2-watch-va-615.78.08; kernel_pin=2820acebabb89115c2552470a13231e9cfa5dba9;;
+ *) echo 'usage: build-native.sh native0|nohistory|nonames|unprepared|warmcompute|splitcompute|census-nonames|census-split|promotion-native|missing-fecs|fecs-context|no-cec0-class|fecs-map-only|raw-promote|golden-replay|catalog-lookup|no-boot-3d|catalog-min|no-compute-mmio|watch-observe|watch-direct|combined|watch-replay|all-contexts|no-gr-catalog|no-vgpu-gr|no-gr-rtti|direct-bar0|no-log-map|no-usermode-class|control-phase|direct-dma|flush-owner|no-virtual-proxy|sm-observe|sm-replay|replay-combined|single-frame|watch-shutdown|watch-direct-map|watch-gsp-range|watch-explicit-vas|watch-va-owner' >&2; exit 2;;
 esac
 src=$base/linux; nv=$base/nvidia; out=$base/build
 inputs_pin=5d306454ca2906e3ff6b3b1b084e657180d541ab
