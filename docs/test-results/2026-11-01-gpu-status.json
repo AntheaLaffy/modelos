@@ -373,6 +373,15 @@
       },
       "readback": "Both capsules have checked cubin admission, explicit 2D watchdog completion, root-free witness, zero overflow and healthy post-exit identities; no GPU access by test lane",
       "scope": "Direct BAR0 doorbell removes C661 CPU ownership in one run; explicit FECS backing/mapping skips CPU log preparation in a separate run. They are not a combined result. RM memory/VA/context/transport/firmware bootstrap remain; 64 GSP allocations and 201/217 messages do not satisfy standalone RM-free acceptance."
+    },
+    "l1_stock_same_arithmetic_control": {
+      "status": "lane_reported_stock_pass_not_whole_path_OS_acceptance",
+      "source": "docs/gpu-serve/l1-throughput-baseline.json",
+      "source_sha256": "d1e9279e78e6028138513c04eae579eaf1503c5c42530b708f665ab844b41741",
+      "golden_tokens": 448,
+      "stock_128_decode_gpu_ms": 91.96328818897638,
+      "previous_modelos_128_decode_gpu_ms": 91.5162363464567,
+      "scope": "Quiet stock CUDA uses the same arithmetic; similar slow GPU body times localize the prior gap to kernel implementation. Native value is the earlier recorded run; HTTP/SSE/TCP/gateway, same-Core request scheduling and full SLO matrix remain unmeasured. No GPU run by test lane."
     }
   },
   "l1_wrapper_followup": {
@@ -428,5 +437,11 @@
       "Strong-baseline comparison ratio recomputed; no OS attribution inferred"
     ],
     "old_failures": "Historical initial chain timeout and native device-Graph loader rejection remain distinct records"
+  },
+  "latest_audit_owner_handoffs": {
+    "source": "docs/audit/2026-11-01-parallel-rm.md",
+    "serve_A12": "Standalone parallel builder writes before creating output dir; complete ordered prepare/build recipe succeeds. Owner initializes output or documents prerequisite; no product fix by test lane.",
+    "l2_A13": "Exact ELF section bytes and section-family sums still need distinct labels; preserve original measurements.",
+    "scope": "Audit build failures and their corrected retries are separate from current passing CPU all run"
   }
 }

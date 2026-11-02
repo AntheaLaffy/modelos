@@ -321,6 +321,14 @@ See [owner measurements](gpu-serve/l1-parallel-measurements.json) and
 [published chain receipt](gpu-serve/l1-optim-published-chain-result.json).
 No GPU execution was performed by this test lane.
 
+A later stock CUDA same-arithmetic control checks 448 tokens and reports
+128/128 decode GPU intervals of 91.963 ms versus the earlier ModelOS record's
+91.516 ms. These similarly slow body times support kernel-implementation
+attribution; they do not establish an OS benefit. The stock quiet-launch
+measurement and prior native sample have different request-path boundaries;
+HTTP/SSE/TCP/gateway and the full same-Core/SLO protocol remain unqualified.
+[Owner control](gpu-serve/l1-throughput-baseline.json).
+
 The [performance lane report](perf/README.md) now contains ordinary-Linux
 SM120 serving/eager sweeps and profiling. Those fixed-batch measurements do
 not execute this 2240-cell matched same-Core/backend protocol or the separate
