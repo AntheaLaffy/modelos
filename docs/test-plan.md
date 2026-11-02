@@ -500,6 +500,38 @@ arrival window versus response drain, and clipped intersecting trace intervals.
 The performance lane owns correction/recalculation of its measured outputs;
 the test lane changes no benchmark implementation or historical result.
 
+## Updated engine and requested scenes (quotes 49-53), NOT RUN
+
+The governing source now selects **Qwen DPS sm_120a** as the reference engine.
+Freeze upstream/fork/patch identity; qualify each optimization numerically
+before counting speed, then hold the same engine binaries/math/resource
+contract across Linux and ModelOS. Stock 320-token qualification and the
+511 token/s B1 observation do not qualify native execution or an OS win.
+
+The protocol adds seven proposed rows: 512-input/1-output on each of the four
+original platform/model rows; NVFP4 128/128 for requested Qwen3.8 27B and
+Qwen3-0.6B on 5090; and low-precision requested Qwen3.8-Flash-Next 512/1 within
+32 GB host RAM plus 32 GB GPU. Exact requested-model identities, quantizers,
+references and capacities remain unresolved. Cross the same seven systems,
+two arrivals, two backgrounds, four loads and five repetitions: **3920 primary
+logical cells**. The corresponding three-system/four-mechanism launch matrix
+has **6720 cells**. All remain not_run; no overlapping cells count twice.
+
+Disk holds rare weights such as N-gram embeddings or cold vocabulary; experts
+stay in RAM/VRAM. Freeze placement, disk/cache state, moved bytes, staging and
+prefetch; demonstrate fit including every buffer in both 32 GB budgets, or
+mark unsupported. Supported 2-3 bit alternatives require a frozen manifest,
+not an assumed capacity. Quantized modes need an independent declared-precision
+reference, frozen numerical/quality tolerances and paired identical math;
+FP32 token identity is not presumed for a changed precision.
+
+Report prompt tokens/s with full admission-to-first-token time, TTFT and
+separately bracketed GPU prefill timing; account for copies and TCP. One-output
+profiles have no ITL sample: null/not_applicable, not zero; their goodput gate
+uses TTFT plus success. The CPU fixture's 256-token context does not run 512/1.
+The machine-readable `operator_49_53_extension` lists every row and blocker.
+C1 remains unproved; C2 remains bounded owner evidence, C3 deferred.
+
 ## Result format and failure handling
 
 `docs/test-results/<LA-date>-<suite>.json` is the latest dated result;

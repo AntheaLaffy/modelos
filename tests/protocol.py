@@ -112,6 +112,24 @@ if suite == 'performance':
         prompt_manifest='Freeze exact token IDs for each shape and independent reference before execution; the earlier five prompt texts and BurstGPT timing alone do not define 64/16-token inputs. Missing input manifest is blocked/not_run, never fabricated.',
         attribution=['arithmetic/kernel work', 'weights/KV/staging/PCIe copies', 'launch/submission', 'scheduling/batching', 'TCP/protocol/request path with tokenization boundary', 'allocation/page faults'],
         os_win='Only a benefit that tuned Linux with the same kernels and engine cannot match counts as OS effect; transplantable kernel improvements are reported separately')
+if suite == 'performance':
+    common['matrix']['engine_contract']['source'] = 'Design section 0 and engine baseline; governing quotes 48/49'
+    common['matrix']['engine_contract']['preference'] = 'Qualified Qwen DPS sm_120a is the selected reference; optimize pinned upstream/fork/patch candidates with exact-token gates, then compare identical engine binaries across Linux and ModelOS. Standard optimized Graph kernels remain the documented fallback for unsupported cells'
+    common['operator_49_53_extension'] = dict(
+        status='not_run', source='Governing quotes 49-53; shapes/row expansion are test-lane proposals',
+        rows=[dict(platform=p, model=m, shape='512 input / 1 output', precision='Original frozen matrix precision') for p,m in common['matrix']['platform_model_rows']] + [
+            dict(platform='RTX 5090', model='Qwen3.8 27B requested label; exact checkpoint unresolved', precision='NVFP4', shape='128/128'),
+            dict(platform='RTX 5090', model='Qwen3-0.6B', precision='NVFP4 candidate', shape='128/128'),
+            dict(platform='32 GB host RAM + 32 GB GPU', model='Qwen3.8-Flash-Next requested label; exact checkpoint unresolved', precision='Freeze supported low precision, including 2-3 bit if selected', shape='512/1', placement='Rare weights such as N-gram embeddings/cold vocabulary on disk; experts in RAM/VRAM, attention/KV placement declared and counted')],
+        inherited_axes='Seven systems, two arrival timing profiles, two backgrounds, four offered rates, five paired repetitions; launch extension uses three same-engine systems and four mechanisms',
+        primary_logical_cells=3920, launch_logical_cells=6720,
+        count='7 rows * 7 systems * 2 arrivals * 2 backgrounds * 4 rates * 5 repetitions; launch replaces seven systems with 3 * 4',
+        blockers='Freeze exact model/tokenizer/checkpoint, precision/quantizer/scales/reference, shaped token IDs, backend support and native context/resource bounds. CPU fixture max context 256 does not execute 512/1. Unsupported cells stay explicit not_run/unsupported',
+        quantization_gate='Independent declared-precision reference plus frozen quality tolerance and task-quality report; do not demand quantized output equal FP32 by assumption. Same quantized weights/math/layout and numerically qualified binaries for paired OS controls',
+        offload_gate='Prove resident experts plus all host/GPU buffers fit the separate 32 GB budgets; otherwise unsupported. Freeze disk/cache cold-warm state, NVMe throughput, moved/read bytes, staging/prefetch and allocations. No capacity/fit or speed is inferred from nominal bit width',
+        scope='Additional protocol cells only, not executed; do not add overlapping cells as unique runs without identical manifest checks')
+    common['metrics']['prefill_prompt_tps'] = 'Useful prompt tokens for completed requests / full matched admission-to-first-token seconds; also report event-window prompt processing throughput, TTFT and separately bracketed GPU prefill duration. Include copies/scheduling/TCP in whole-path comparisons'
+    common['metrics']['single_output_ITL'] = 'For one generated token ITL has no sample: report null/not_applicable, never zero. Goodput/capacity require the frozen TTFT SLO and success; ITL applies only to multi-output profiles'
 date = dt.datetime.now(ZoneInfo('America/Los_Angeles')).strftime('%Y-%m-%d')
 run = date+'-'+dt.datetime.now(dt.timezone.utc).strftime('%H%M%SZ')+'-'+suite
 store = root/'docs/test-results'
