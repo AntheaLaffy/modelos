@@ -1,17 +1,17 @@
 {
-  "run": "2026-11-01-030716Z-2750891",
-  "commit": "6fc6ce12a9c788c8b613bca891d8ab203879e6e7",
+  "run": "2026-11-01-034256Z-2845124",
+  "commit": "cd07278dd05cd5da454cc319bed1eeeac880d85b",
   "suite": "all",
   "date_timezone": "America/Los_Angeles",
   "workspace": "modelos-dev",
   "hostname": "coder-21b4f7a2-4aca-4772-91b6-de8764c961b4-d7dcfd76f-5dvm6",
-  "source_worktree": "?? docs/test-results/2026-11-01-022031Z-2705975/input-retention.json\n",
+  "source_worktree": " M kernel/measure.py\n M kernel/sources.env\n?? docs/test-results/2026-11-01-030716Z-2750891/input-retention.json\n",
   "jobs": "4",
   "guest_limits": {
     "MiB": 4096,
     "vcpus": 4
   },
-  "sandbox": "/workspaces/build/tests/2026-11-01-030716Z-2750891/workspaces",
+  "sandbox": "/workspaces/build/tests/2026-11-01-034256Z-2845124/workspaces",
   "status": "fail",
   "linux_pin": {
     "LINUX_URL": "https://github.com/yunwei37/linux.git",
@@ -24,7 +24,7 @@
   "serving_pin": {
     "LINUX_URL": "https://github.com/yunwei37/linux.git",
     "LINUX_BRANCH": "modelos/v6.18.57",
-    "LINUX_COMMIT": "9b1675cd48a9c64360caf24a5b00c76492ea1f51",
+    "LINUX_COMMIT": "a2eec0eca9ca30319bf8529fca26d5925873c7e3",
     "NVIDIA_URL": "https://github.com/yunwei37/open-gpu-kernel-modules.git",
     "NVIDIA_BRANCH": "modelos/615.78.08",
     "NVIDIA_COMMIT": "3751c47901dccc668830e38f8970c06788a4e314"
@@ -33,7 +33,7 @@
   "suites": [
     {
       "suite": "unit",
-      "started_utc": "2026-11-02T03:07:35.585479+00:00",
+      "started_utc": "2026-11-02T03:43:17.714107+00:00",
       "checks": {
         "fresh_reference_matches_pin": true,
         "layer_numerics": "numerics.json",
@@ -41,22 +41,22 @@
         "domain_lifecycle": "covered by integration on the real kernel; no standalone host domain unit API"
       },
       "status": "pass",
-      "seconds": 105.28305530548096,
-      "commit": "6fc6ce12a9c788c8b613bca891d8ab203879e6e7",
-      "run": "2026-11-01-030716Z-2750891",
-      "evidence": "2026-11-01-030716Z-2750891/evidence"
+      "seconds": 100.43057131767273,
+      "commit": "cd07278dd05cd5da454cc319bed1eeeac880d85b",
+      "run": "2026-11-01-034256Z-2845124",
+      "evidence": "2026-11-01-034256Z-2845124/evidence"
     },
     {
       "suite": "kernel",
-      "started_utc": "2026-11-02T03:09:20.868708+00:00",
+      "started_utc": "2026-11-02T03:44:58.144798+00:00",
       "checks": {
         "modelos-trim-cpu": {
           "bzImage_bytes": 644096,
           "bzImage_limit": 708608,
-          "image_sha256": "f2789c48c054050c78d675627a21b401ddf859708eb1e042b0d77dc434c4bf3e",
+          "image_sha256": "babee92159222f45c12276f12a2e0bad0b2b830262a3ee59a541f47c445c57ba",
           "config_sha256": "d80307ffbc3d8a7986f76124cfeab64e1cd390c866c36f73e3003c2ddb84bc04",
           "vmlinux_bytes": 10999496,
-          "vmlinux_sha256": "4259be19c5239e3368769a0c1dd5f7ef01e6068a60c273f54887d34560a907a9",
+          "vmlinux_sha256": "18ce8ca35cdc70efd57f3ebd8bdbd64502d6ca4e27bc51bbec507e42b8cfd67e",
           "entry_audit_pass": true,
           "entry_audit": {
             "file": "/workspaces/build/modelos-trim-cpu/vmlinux",
@@ -83,10 +83,10 @@
         "modelos-trim-cpu-rust": {
           "bzImage_bytes": 644096,
           "bzImage_limit": 708608,
-          "image_sha256": "41ca28d55c414f3a47fa1240ab82696add238c26697465780f5c88d328a6488c",
+          "image_sha256": "261743c60203d2e6d27a06a0de5d675ef155eae26e186f4923dacb23ac0591ca",
           "config_sha256": "943d280a8fee0d23295eadb34bde7db4b3b26bac8c53b54409bab5b1cf5335d2",
           "vmlinux_bytes": 11010800,
-          "vmlinux_sha256": "0ef82a782c4c68b9f23846b331f4ba55b73fa78082238065ae782866a90d47f4",
+          "vmlinux_sha256": "4293ec2ca4ddeca59e54a6ccbeeabaaef3c1f3868cf049530192c14203487871",
           "entry_audit_pass": true,
           "entry_audit": {
             "file": "/workspaces/build/modelos-trim-cpu-rust/vmlinux",
@@ -112,23 +112,23 @@
         }
       },
       "status": "pass",
-      "seconds": 247.87598538398743,
-      "commit": "6fc6ce12a9c788c8b613bca891d8ab203879e6e7",
-      "run": "2026-11-01-030716Z-2750891",
-      "evidence": "2026-11-01-030716Z-2750891/evidence"
+      "seconds": 274.42482447624207,
+      "commit": "cd07278dd05cd5da454cc319bed1eeeac880d85b",
+      "run": "2026-11-01-034256Z-2845124",
+      "evidence": "2026-11-01-034256Z-2845124/evidence"
     },
     {
       "suite": "integration",
-      "started_utc": "2026-11-02T03:13:28.744795+00:00",
+      "started_utc": "2026-11-02T03:49:32.569716+00:00",
       "status": "fail",
       "error": "integration-build.log: command exited 1; see evidence",
       "traceback": "Traceback (most recent call last):\n  File \"/workspaces/repository/tests/run.py\", line 200, in inside\n    result['checks'] = globals()[name]()\n                       ~~~~~~~~~~~~~~~^^\n  File \"/workspaces/repository/tests/run.py\", line 140, in integration\n    command(['bash', 'serve/build.sh'], 'integration-build.log')\n    ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/workspaces/repository/tests/run.py\", line 28, in command\n    raise RuntimeError(f'{log}: command exited {result.returncode}; see evidence')\nRuntimeError: integration-build.log: command exited 1; see evidence\n",
       "owning_lane": "serve/trim",
       "triage": "Owner handoff: inspect the raw command and static/runtime evidence; test lane does not change product code.",
-      "seconds": 766.8204970359802,
-      "commit": "6fc6ce12a9c788c8b613bca891d8ab203879e6e7",
-      "run": "2026-11-01-030716Z-2750891",
-      "evidence": "2026-11-01-030716Z-2750891/evidence"
+      "seconds": 40.52989053726196,
+      "commit": "cd07278dd05cd5da454cc319bed1eeeac880d85b",
+      "run": "2026-11-01-034256Z-2845124",
+      "evidence": "2026-11-01-034256Z-2845124/evidence"
     }
   ]
 }

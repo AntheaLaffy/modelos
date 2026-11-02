@@ -1,0 +1,134 @@
+{
+  "run": "2026-11-01-034256Z-2845124",
+  "commit": "cd07278dd05cd5da454cc319bed1eeeac880d85b",
+  "suite": "all",
+  "date_timezone": "America/Los_Angeles",
+  "workspace": "modelos-dev",
+  "hostname": "coder-21b4f7a2-4aca-4772-91b6-de8764c961b4-d7dcfd76f-5dvm6",
+  "source_worktree": " M kernel/measure.py\n M kernel/sources.env\n?? docs/test-results/2026-11-01-030716Z-2750891/input-retention.json\n",
+  "jobs": "4",
+  "guest_limits": {
+    "MiB": 4096,
+    "vcpus": 4
+  },
+  "sandbox": "/workspaces/build/tests/2026-11-01-034256Z-2845124/workspaces",
+  "status": "fail",
+  "linux_pin": {
+    "LINUX_URL": "https://github.com/yunwei37/linux.git",
+    "LINUX_BRANCH": "modelos/v6.18.57",
+    "LINUX_COMMIT": "0fdc1ad915600d46ac95ccf32e3032fd7a702f59",
+    "NVIDIA_URL": "https://github.com/yunwei37/open-gpu-kernel-modules.git",
+    "NVIDIA_BRANCH": "modelos/615.78.08",
+    "NVIDIA_COMMIT": "194190ef8111df5b95eee594b8750afa2646b03f"
+  },
+  "serving_pin": {
+    "LINUX_URL": "https://github.com/yunwei37/linux.git",
+    "LINUX_BRANCH": "modelos/v6.18.57",
+    "LINUX_COMMIT": "a2eec0eca9ca30319bf8529fca26d5925873c7e3",
+    "NVIDIA_URL": "https://github.com/yunwei37/open-gpu-kernel-modules.git",
+    "NVIDIA_BRANCH": "modelos/615.78.08",
+    "NVIDIA_COMMIT": "3751c47901dccc668830e38f8970c06788a4e314"
+  },
+  "exit_code": 1,
+  "suites": [
+    {
+      "suite": "unit",
+      "started_utc": "2026-11-02T03:43:17.714107+00:00",
+      "checks": {
+        "fresh_reference_matches_pin": true,
+        "layer_numerics": "numerics.json",
+        "host_greedy": "host-check.json",
+        "domain_lifecycle": "covered by integration on the real kernel; no standalone host domain unit API"
+      },
+      "status": "pass",
+      "seconds": 100.43057131767273,
+      "commit": "cd07278dd05cd5da454cc319bed1eeeac880d85b",
+      "run": "2026-11-01-034256Z-2845124",
+      "evidence": "2026-11-01-034256Z-2845124/evidence"
+    },
+    {
+      "suite": "kernel",
+      "started_utc": "2026-11-02T03:44:58.144798+00:00",
+      "checks": {
+        "modelos-trim-cpu": {
+          "bzImage_bytes": 644096,
+          "bzImage_limit": 708608,
+          "image_sha256": "babee92159222f45c12276f12a2e0bad0b2b830262a3ee59a541f47c445c57ba",
+          "config_sha256": "d80307ffbc3d8a7986f76124cfeab64e1cd390c866c36f73e3003c2ddb84bc04",
+          "vmlinux_bytes": 10999496,
+          "vmlinux_sha256": "18ce8ca35cdc70efd57f3ebd8bdbd64502d6ca4e27bc51bbec507e42b8cfd67e",
+          "entry_audit_pass": true,
+          "entry_audit": {
+            "file": "/workspaces/build/modelos-trim-cpu/vmlinux",
+            "default_user_gdt": {
+              "4": "0x0",
+              "5": "0x0",
+              "6": "0x0"
+            },
+            "remaining_user_entry_symbols": [],
+            "cpu_syscall_return_instructions": [],
+            "kernel_iret_instructions": 6,
+            "definition": "Static final-ELF check, not a runtime transition counter or hardware proof. Kernel IRET remains for IRQ/NMI return."
+          },
+          "size_pass": true,
+          "trim_record_selector": "route/modelos-trim-cpu/after",
+          "trim_record_provenance": {
+            "record": "docs/kernel-trim/dispatch/summary.json",
+            "recorded_vmlinux_sha256": "1dc06d5826d7db51fe63f0dd18bde4d12d10eb4f66bcaba3b21dfaa639d6ef07",
+            "actual_matches": false,
+            "acceptance": "Informational only: timestamps/compiler/build paths may change the hash"
+          },
+          "status": "pass"
+        },
+        "modelos-trim-cpu-rust": {
+          "bzImage_bytes": 644096,
+          "bzImage_limit": 708608,
+          "image_sha256": "261743c60203d2e6d27a06a0de5d675ef155eae26e186f4923dacb23ac0591ca",
+          "config_sha256": "943d280a8fee0d23295eadb34bde7db4b3b26bac8c53b54409bab5b1cf5335d2",
+          "vmlinux_bytes": 11010800,
+          "vmlinux_sha256": "4293ec2ca4ddeca59e54a6ccbeeabaaef3c1f3868cf049530192c14203487871",
+          "entry_audit_pass": true,
+          "entry_audit": {
+            "file": "/workspaces/build/modelos-trim-cpu-rust/vmlinux",
+            "default_user_gdt": {
+              "4": "0x0",
+              "5": "0x0",
+              "6": "0x0"
+            },
+            "remaining_user_entry_symbols": [],
+            "cpu_syscall_return_instructions": [],
+            "kernel_iret_instructions": 6,
+            "definition": "Static final-ELF check, not a runtime transition counter or hardware proof. Kernel IRET remains for IRQ/NMI return."
+          },
+          "size_pass": true,
+          "trim_record_selector": "route/modelos-trim-cpu-rust/after",
+          "trim_record_provenance": {
+            "record": "docs/kernel-trim/dispatch/summary.json",
+            "recorded_vmlinux_sha256": "a202f00c651cc342ef68bb526dea083a195c696468ccefe0a5fbeafc937028a6",
+            "actual_matches": false,
+            "acceptance": "Informational only: timestamps/compiler/build paths may change the hash"
+          },
+          "status": "pass"
+        }
+      },
+      "status": "pass",
+      "seconds": 274.42482447624207,
+      "commit": "cd07278dd05cd5da454cc319bed1eeeac880d85b",
+      "run": "2026-11-01-034256Z-2845124",
+      "evidence": "2026-11-01-034256Z-2845124/evidence"
+    },
+    {
+      "suite": "integration",
+      "started_utc": "2026-11-02T03:49:32.569716+00:00",
+      "status": "fail",
+      "error": "integration-build.log: command exited 1; see evidence",
+      "traceback": "Traceback (most recent call last):\n  File \"/workspaces/repository/tests/run.py\", line 200, in inside\n    result['checks'] = globals()[name]()\n                       ~~~~~~~~~~~~~~~^^\n  File \"/workspaces/repository/tests/run.py\", line 140, in integration\n    command(['bash', 'serve/build.sh'], 'integration-build.log')\n    ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/workspaces/repository/tests/run.py\", line 28, in command\n    raise RuntimeError(f'{log}: command exited {result.returncode}; see evidence')\nRuntimeError: integration-build.log: command exited 1; see evidence\n",
+      "owning_lane": "serve/trim",
+      "triage": "Owner handoff: inspect the raw command and static/runtime evidence; test lane does not change product code.",
+      "seconds": 40.52989053726196,
+      "commit": "cd07278dd05cd5da454cc319bed1eeeac880d85b",
+      "run": "2026-11-01-034256Z-2845124",
+      "evidence": "2026-11-01-034256Z-2845124/evidence"
+    }
+  ]
+}

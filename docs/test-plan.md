@@ -230,6 +230,18 @@ free. The accepted no-range variant has 101 CPU creations / 21 classes,
 failures remain negatives. Independent RM-free bootstrap is still pending;
 lookup census coverage is an observation, not removal acceptance.
 
+The latest [publication audit](audit/2026-11-01-native-publication.md)
+retains A19 for mega/trim: the accepted native DPS receiver still needs an
+exact tested public-fork revision/tree binding. Its accepted base-plus-patch
+recipe remains bounded evidence. The fresh stock DPS optimization reference
+is 511.898 output tokens/s at 4 vCPU / 24 GiB; it is separate from the
+historical native pair and does not qualify a new OS win. The selected
+public TCP candidate at `a2eec0ec` uses tensor prefill plus SIMT decode;
+its owner checks 302 requests / 13784 outputs on the private parent plus
+that exact publication patch. This is not DPS TCP qualification or a test-lane
+GPU rerun. Cold copies, GPU front-end startup and request timing stay separate
+in the [owner accounting](gpu-serve/l1.md#selected-public-image-and-complete-launchcopy-counters).
+
 ## Claim-to-suite map and current status
 
 | Claim in governing design | Suite/evidence that would demonstrate it | Current status |
@@ -246,15 +258,16 @@ failure are in the dated summary under `docs/test-results/`; historical
 October 31 static failures remain immutable.
 
 The [latest consolidated CPU rerun](test-results/2026-11-01-summary.md),
-`2026-11-01-030716Z-2750891` at `6fc6ce12`, is **FAIL**. Unit and twenty-patch kernel
+`2026-11-01-034256Z-2845124` at `cd07278d`, is **FAIL**. Unit and twenty-patch kernel
 build/static/KVM pass at trim pin `0fdc1ad9`; source tree
 `04f4b18a9175a1e9537601cdadbbb0784f47dc1a` matches the dispatch record. Integration fails
-before compilation because `serve/build.sh` finds host `serve_core.c` differs
-from serving pin `9b1675cd`. Serving static/runtime
-checks were not reached; do not substitute the earlier passing image.
-Serve/trim owns the source/pin synchronization. Prior 022031Z and 015157Z
-seventeen-patch full passes and all storage/static failures remain retained.
-No GPU suite or full matched performance experiment ran in this test lane.
+before compilation because unchanged `serve/build.sh` finds host `serve_core.c`
+differs from the new serving pin `a2eec0ec`.
+Serving static/runtime checks were not reached; do not substitute the earlier
+passing image. Serve/trim owns source/pin synchronization. The preceding
+030716Z/9b1675cd mismatch, 022031Z/805e7ba2 full PASS and all storage/static
+failures remain retained. No GPU suite or full matched performance experiment
+ran in this test lane.
 
 The separate [canonical source-only component run](test-results/2026-11-01-192422Z-canonical-kernel/summary.md)
 selected public fork pin `d2d392a2` only inside a disposable test snapshot and

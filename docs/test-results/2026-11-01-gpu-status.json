@@ -571,5 +571,53 @@
       "mature_backend": "Stock DPS and patched FP32 AlpinDale numerics pass within recorded precision/shapes; native replay/same-engine OS and SLO gates remain pending",
       "protected_design": "A10 stale CPU/GPU/receiver/C2/isolation statuses remain coordinator-owned"
     }
+  },
+  "latest_publication_followup": {
+    "scope": "Read-only published owner receipts; no GPU command or guest run by test lane",
+    "sources": [
+      {
+        "path": "docs/audit/2026-11-01-native-publication.md",
+        "sha256": "04b1b0850d1f73a950adf79b71b65958cfb27cf84de40919db9e5bf4b046f13f"
+      },
+      {
+        "path": "docs/megakernel/optimization/README.md",
+        "sha256": "0ccc90e97e22d256536710d0d812a57fdb49983def9d50b23a6a4e4351e68f0e"
+      },
+      {
+        "path": "docs/megakernel/optimization/reference/result.json",
+        "sha256": "bee489275e2800b4d87a72a66443ec629542822db449e4b39025c333ae04a502"
+      },
+      {
+        "path": "docs/megakernel/optimization/reference/manifest.json",
+        "sha256": "34f272535c8fa813bd6edc162cd26c8d6902ea866adf3dcf456ca70b760dc0ab"
+      },
+      {
+        "path": "docs/gpu-serve/l1-throughput-tcp-measured-public-candidate-checked.json",
+        "sha256": "f6bf332b10a22640a277ea9877632cbd9674a9c19f290b93da4735191cdc7c96"
+      },
+      {
+        "path": "docs/gpu-serve/l1.md",
+        "sha256": "10735d21cbbd86613c08d4524fe7c53bb9747f363b7d6d4bdb62d18a97e794b9"
+      },
+      {
+        "path": "docs/megakernel/native.md",
+        "sha256": "a2e2c442d2cd99348e81735a34f3a9b85495a24db8c0c7cbf33e257742c98a69"
+      }
+    ],
+    "dps_reference": "Fresh stock Linux 4-vCPU/24-GiB reference 511.898 output tok/s, all gates pass. Not native optimization acceptance or causal OS gain. Historical native same-cubin pair remains separate.",
+    "selected_tcp": "Owner private parent 208ee80f8 plus exact public a2eec0eca patch: 302 requests / 13784 outputs checked. Pooled BF16 tensor prefill + SIMT decode; not DPS TCP qualification or a new test-lane GPU run.",
+    "accounting": "Owner cold upload 156.898 ms includes CPU memcpy 128.257 ms and copy-kernel brackets 25.215 ms. 128/128 B1 first repeat GPU body 658.947 ms; front-end 1.853 ms over 129 submissions includes ABI/grid-barrier startup, not pure launch latency. Do not use as matched same-engine OS/SLO advantage.",
+    "open_A19": {
+      "owner": [
+        "mega",
+        "trim"
+      ],
+      "issue": "Accepted native DPS modified receiver is documented as base plus patches/private export, without tested public-fork revision/tree binding",
+      "acceptance": "Publish accepted receiver in existing public Linux fork and bind exact tested tree/revision; retain historical accepted patch recipe and do not weaken source identity gates"
+    },
+    "C1": "not_demonstrated",
+    "C2": "partial owner data-plane/reconstruction evidence; full lifecycle remains unqualified",
+    "C3": "deferred_not_demonstrated",
+    "project_snapshot": "cd07278dd05cd5da454cc319bed1eeeac880d85b"
   }
 }

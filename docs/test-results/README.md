@@ -39,22 +39,19 @@ lexicographic filename order, establish the sequence and exact source commits.
 Latest committed CPU rerun: [2026-11-01 consolidated summary](2026-11-01-summary.md).
 Performance/isolation protocol files that say NOT RUN are not claim acceptance.
 
-Latest completed run: [030716Z FAIL](2026-11-01-030716Z-2750891/summary.md),
-[exact source mismatch and no-guest proof](2026-11-01-030716Z-2750891/source-provenance.json).
-Unit and canonical 20-patch kernel pass at trim `0fdc1ad9`; tree
-`04f4b18a9175a1e9537601cdadbbb0784f47dc1a` matches the dispatch record.
-Integration fails because project `serve_core.c` differs from serving pin
-`9b1675cd` at the unchanged builder's cmp gate. No serving ELF/guest exists;
-static/runtime/greedy/concurrency/leak checks were not reached. Owner serve/trim.
-The [022031Z complete PASS](2026-11-01-022031Z-2705975/summary.md) remains the
-prior seventeen-patch/805e7ba2 checkpoint. [021024Z ENOSPC](2026-11-01-021024Z-2649627/summary.md)
-and earlier static/storage failures retain their original verdicts.
-GPU owner reports now include bounded same-cubin DPS native qualification and
-live queue handoff (partial C2); no GPU suite ran here. Full C1/SLO/performance
-matrix remains not_run, including new prefill/precision/disk-tier scenes.
-A18 page-selection qualification remains open: positive fixture outputs are
-permutation-invariant, so a semantic wrong-mapping control is required before
-that mechanism is admitted. This is not a new GPU miscompute or C3 gate.
+Latest completed run: [2026-11-01-034256Z-2845124 FAIL](2026-11-01-034256Z-2845124/summary.md),
+[exact source mismatch and no-guest proof](2026-11-01-034256Z-2845124/source-provenance.json).
+Unit and canonical 20-patch kernel pass at trim `0fdc1ad9`; the source
+tree matches the dispatch record. Integration still fails before compilation
+because project `serve_core.c` differs from newly selected serving pin
+`a2eec0ec`. Static/runtime/greedy/concurrency/leak
+checks were not reached. Owner serve/trim must align source/pin without
+weakening the equality gate. Prior source mismatches, full passes and storage
+failures retain their original verdicts. GPU owner reports provide bounded
+native DPS and live data-plane evidence; no GPU was run here. Full C1/performance
+matrix remains not_run; full C2 lifecycle unqualified, C3 deferred. A19 public
+receiver binding and A18 discriminating page-selection control remain owner
+handoffs, not new test-lane GPU experiments.
 The dated summary above is the mutable latest-run entrypoint; the hash table
 below is this immutable content inventory. The earlier
 [184337Z inventory](2026-11-01-184337Z-773664/evidence/README.md) is retained.

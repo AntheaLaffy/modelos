@@ -1,0 +1,11 @@
+{
+  "recorded_utc": "2026-11-02T03:42:56.841552+00:00",
+  "completed_run": "2026-11-01-030716Z-2750891",
+  "removed_reproducible_inputs": [
+    "/workspaces/build/tests/2026-11-01-030716Z-2750891/workspaces/src",
+    "/workspaces/build/tests/2026-11-01-030716Z-2750891/workspaces/models",
+    "/workspaces/build/tests/2026-11-01-030716Z-2750891/workspaces/repository"
+  ],
+  "preserved": "All raw logs/results/hash/diff evidence and final build images/configs retained; no serving guest existed; both kernel guests quit",
+  "active_processes_referencing_sandbox": []
+}

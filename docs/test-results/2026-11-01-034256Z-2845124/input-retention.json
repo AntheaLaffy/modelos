@@ -1,0 +1,11 @@
+{
+  "recorded_utc": "2026-11-02T03:51:53.205305+00:00",
+  "completed_run": "2026-11-01-034256Z-2845124",
+  "removed_reproducible_inputs": [
+    "/workspaces/build/tests/2026-11-01-034256Z-2845124/workspaces/src",
+    "/workspaces/build/tests/2026-11-01-034256Z-2845124/workspaces/models",
+    "/workspaces/build/tests/2026-11-01-034256Z-2845124/workspaces/repository"
+  ],
+  "preserved": "All raw result/reference/numerics/patch/image/hash/source-diff evidence plus final compiled kernel images/configs remain. Serving never compiled or created a guest. Both kernel guests quit.",
+  "active_processes_referencing_sandbox": []
+}
