@@ -1,0 +1,27 @@
+{
+  "run": "2026-11-01-065633Z-3417787",
+  "project_commit": "f645cc7d230805ee3c4e2bb5e45e8044a08a9374",
+  "checked_current_project_commit": "00edabb2fc831de43b37690f3d818326a7e22884",
+  "CPU_input_paths_unchanged": [
+    "tests",
+    "kernel/build.sh",
+    "kernel/boot.sh",
+    "kernel/audit-entry.py",
+    "kernel/configs",
+    "kernel/sources.env",
+    "serve/build.sh",
+    "serve/boot.py",
+    "serve/client.py",
+    "serve/prepare_model.py",
+    "serve/check_host.py",
+    "serve/qwen.h",
+    "serve/qwen_fp.c",
+    "serve/serve_core.c",
+    "serve/Makefile.kernel",
+    "serve/kernel.config",
+    "serve/sources.env",
+    "docs/minimal-serve/reference.json"
+  ],
+  "status": "pass",
+  "note": "Later docs/GPU publications are not new CPU execution; foreign working-tree edits are excluded by the committed snapshot."
+}

@@ -924,8 +924,8 @@
     }
   },
   "latest_CPU_publication_recheck": {
-    "run": "2026-11-01-061439Z-3240235",
-    "project_commit": "c8fdd469d358edd9795b063fd7cdc3b0136e2195",
+    "run": "2026-11-01-065633Z-3417787",
+    "project_commit": "f645cc7d230805ee3c4e2bb5e45e8044a08a9374",
     "trim_pin": "c32c72bb350c2b291bf7e1928dfd46188e01a14e",
     "serving_pin": "d6deb5692e3ea5fe4d792997f3b6e262057b95a8",
     "status": "full_CPU_PASS",
@@ -936,6 +936,102 @@
       "055205Z23-patch/a2 PASS"
     ],
     "claims": "No GPU execution or C1/fullC2/C3 acceptance implied",
-    "source_provenance": "2026-11-01-061439Z-3240235/source-provenance.json"
+    "source_provenance": "2026-11-01-065633Z-3417787/source-provenance.json"
+  },
+  "latest_native_and_request_continuation_followup": {
+    "scope": "Committed GPU-owner reports read on CPU only; not a test-lane GPU execution or wrapper result",
+    "project_snapshot": "f645cc7d230805ee3c4e2bb5e45e8044a08a9374",
+    "read_utc": "2026-11-02T06:58:58.533109+00:00",
+    "sources": [
+      {
+        "path": "docs/kernels/NATIVE.md",
+        "sha256": "17d10945df2105f52eabd5909cce3fd4c73cc218960359e786b1262e95092636"
+      },
+      {
+        "path": "docs/kernels/native-prefill-result.json",
+        "sha256": "9c57a96446c222b9dcb8d01c5c5278b1f2371a56f396f8b930640434a7e3bd1a"
+      },
+      {
+        "path": "docs/kernels/native-copy-result.json",
+        "sha256": "1e912b8a651f37b9117818680b078502fb9b254479ab8f0d4783f366461ac132"
+      },
+      {
+        "path": "docs/megakernel/optimization/native.md",
+        "sha256": "bce344aedcffa3fe86863a16291e670a2b9ecdd0fba0af2e1fd9737ad8644f42"
+      },
+      {
+        "path": "docs/megakernel/optimization/native-paired-results.json",
+        "sha256": "1d1918d7651453fbea07fca529528f5ed2386550c0767fdab5d6c4aa726ac1a1"
+      },
+      {
+        "path": "serve/gpu-kexec/experiments/continuation/README.md",
+        "sha256": "7244e069229ad8ec5306ac5958bafe2717afd7d66952bac7d79f949172b5d160"
+      },
+      {
+        "path": "serve/gpu-kexec/experiments/continuation/summary.json",
+        "sha256": "5a391fc05192ab2db33a4ed3391eabb39c33398b25574369785cbc1ef5442fa9"
+      },
+      {
+        "path": "docs/gpu-serve/l2.md",
+        "sha256": "156acacfc2544695aafd7851badd334cb7c1efd669f3f293fa425b2249ef75a5"
+      },
+      {
+        "path": "serve/gpu-l2/results/unqueried-controls.json",
+        "sha256": "f74990a53426a980587ea28d1136696921d3234be87f16f5ace581e2c4c6c4cd"
+      }
+    ],
+    "production_kernel_reuse": {
+      "owner": "kernels/L1",
+      "copy": "owner PASS: three repetitions, 96 checked int64 words each",
+      "attention": "owner FAIL: Xid13, completion timeout0x65; identical loaded attention text passes stock-CUDA control",
+      "full_native_Qwen": "unimplemented/unqualified",
+      "handoff": "Investigate native production ABI/local-memory resource setup; no product code change by test lane"
+    },
+    "optimized_DPS": {
+      "owner": "mega/L1",
+      "owner_pass": true,
+      "tokens_per_gate": 1792,
+      "gates": [
+        "recorded Linux correctness",
+        "unrecorded Linux",
+        "kernel-only ModelOS"
+      ],
+      "cubin_sha256": "ad2d7c716c0ba0996066528a4cd6df8fdc47948a69ef5527375d828f0360a321",
+      "Linux_tps": 546.1697260058071,
+      "ModelOS_tps": 550.2915866142879,
+      "boundary": "Same compatible binary B1 warm128/128; observed ratio1.007547. Different stockTMA path740.884 is not the OS control. Unlocked clocks/sequential boots/no network or backgroundLoRA; no C1 acceptance."
+    },
+    "interrupted_request_continuation": {
+      "owner": "Kexec",
+      "measured_receiver": "7da29421d7fc2e3fe168e517c47641e91131891d",
+      "split_outputs": [
+        8,
+        32
+      ],
+      "positive_guests": 6,
+      "negative_cursor_guest": 1,
+      "actual_resumed_comparisons": 1968,
+      "all_comparisons": 19172,
+      "kexec_to_first_valid_resumed_token_medians_s": [
+        0.40298857899324503,
+        0.4027649429917801
+      ],
+      "host_poll_resolution_s": 0.1,
+      "boundary": "Planned one-way B1 data-plane continuation of six parked requests; prefix plus actual suffix equality. 12.746-12.829GiB source-free RAM returned; 2.165-2.248GiB outside scratch retained. No external streaming TTFT, networking acknowledgments, reusable ledger/cancel/release, RM control-plane import, second kexec, crash recovery or full C2. Old whole-request result remains separately scoped."
+    },
+    "L2": {
+      "owner": "L2",
+      "profile": "unqueried-controls",
+      "driver": "553943beb00af00d9f715810a9137ab70b7fb6d1",
+      "named_RM_text_bytes": 2724087,
+      "named_RM_reduction_percent": 17.94,
+      "remaining_percent": 82.06,
+      "boundary": "Fixed fixture removal validation; bootstrap/memory/FIFO/context/GSP services remain linked. Standalone RM-free replay unqualified; gpu-l2 remains pending."
+    },
+    "claims": {
+      "C1": "not_demonstrated",
+      "C2": "partial_owner_evidence_full_lifecycle_unqualified",
+      "C3": "deferred_not_demonstrated"
+    }
   }
 }
