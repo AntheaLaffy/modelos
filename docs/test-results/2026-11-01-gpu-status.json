@@ -460,6 +460,16 @@
       "retained_RM": "Named RM text 3068931 bytes versus 3319550 baseline: 250619 bytes/7.55 percent removed, 92.45 percent retained. Bootstrap, backing/page tables, context lifetimes and transport remain",
       "metadata": "UUID-bound 81952-byte SM-order reply checked against an independent native reply; one query replayed. No cross-GPU or power-cycle qualification",
       "test_lane_executed": false
+    },
+    "latest_watchdog_and_body_controls": {
+      "source_sha256": {
+        "serve/gpu-l2/results/watchdog-lifecycle.json": "3ea5c269ffc0289ff946e31eb282a2dab6ff3534b1121605fd5dc98d02e3066f",
+        "docs/gpu-serve/l1-throughput-kernel-stages.json": "d80b7c6df5a9c135539b432d6bae621ba5e9d0681bfc9e9fb99fd0b2082cb041"
+      },
+      "L2_failure": "watch-direct-map maps 4096-byte backing but C36F allocation fails 0x40; failed-init exact unmap passes, no cubin. Not an accepted resource-count reduction; owner L2 retains missing GSP NV70 child hypothesis",
+      "L2_control": "watch-shutdown checked cubin/root release and shutdown NV_OK; 202/218 messages include extra cleanup. Internal root-Free return not propagated by old shutdown; standalone RM-free still pending",
+      "L1": "Owner 448-token stock per-candidate body controls approach 5 ms versus FP32 PyTorch Graph 4.317 ms, differing brackets and one unlocked-clock pass; not whole-path/SLO/OS benefit. Large-shared native Xid13 fixed through typed QMD min/max/target; failed images retained",
+      "executed_by_test_lane": false
     }
   },
   "l1_wrapper_followup": {

@@ -77,3 +77,13 @@ smaller (92.45% retained); independent RM-free bootstrap and C1 remain pending.
 No GPU ran here. [Owner checkpoint](../../serve/gpu-l2/results/replay-checkpoint.json).
 
 Owner: test/infrastructure for ENOSPC and retention; L2 for independent RM-free initialization. No CPU product regression established by the failed attempt.
+
+Publication follow-up: L2 `watch-direct-map` fails C36F allocation 0x40 after
+mapping backing; cleanup restores 4096 bytes, no cubin. Owner L2 tests the
+missing GSP NV70-child hypothesis; failed counts do not qualify a reduction.
+The separate shutdown control passes but does not propagate its internal
+root-Free return. L1 reports checked 448-token body controls near 5 ms and a
+fixed large-shared QMD launch policy after Xid13. These are bounded kernel/
+launch controls, with one unlocked-clock pass and differing timing brackets;
+full matched OS/SLO and native DPS qualification remain pending. Test lane
+only read published receipts; no GPU execution.
