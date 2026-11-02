@@ -1,0 +1,30 @@
+{
+  "recorded_utc": "2026-11-02T05:52:04.921046+00:00",
+  "completed_run": "2026-11-01-053758Z-3115222",
+  "removed_reproducible_inputs": [
+    "/workspaces/build/tests/2026-11-01-053758Z-3115222/workspaces/src",
+    "/workspaces/build/tests/2026-11-01-053758Z-3115222/workspaces/models",
+    "/workspaces/build/tests/2026-11-01-053758Z-3115222/workspaces/repository"
+  ],
+  "preserved_final_hashes": {
+    "build/modelos-trim-cpu/.config": "d80307ffbc3d8a7986f76124cfeab64e1cd390c866c36f73e3003c2ddb84bc04",
+    "build/modelos-trim-cpu/vmlinux": "6bbf79c01d7384acca52d7cadd7dc5efcfb590f3f95fca6bfb72c36db0023462",
+    "build/modelos-trim-cpu/System.map": "88efdf16ce7be496bf039dd56035b8afa8a0f1c8a67555498360841c35ae71e4",
+    "build/modelos-trim-cpu-rust/.config": "943d280a8fee0d23295eadb34bde7db4b3b26bac8c53b54409bab5b1cf5335d2",
+    "build/modelos-trim-cpu-rust/vmlinux": "1cd366afb5ea53fd42a50efbf1d4406b585334625349e5cdb0f8b374a7e04808",
+    "build/modelos-trim-cpu-rust/System.map": "2d7a564dadef4a89c09ccd85d224b215b092932481bcad6266f3edf50a51a4e1",
+    "build/modelos-trim-cpu-rust/arch/x86_64/boot/bzImage": "d643661039d50bee5ef126674fe7aa3e27509a81d4f6285be4b8032153ef830d",
+    "build/modelos-trim-cpu-rust/arch/x86/boot/bzImage": "d643661039d50bee5ef126674fe7aa3e27509a81d4f6285be4b8032153ef830d",
+    "build/modelos-trim-cpu-rust/arch/x86/boot/compressed/vmlinux": "60bf9cec4c5217e1e528896de0315718bd84f7e6802dc646f8abc6ae4aa441e2",
+    "build/serve/kernel/.config": "8bade905a4c44e9a1347a76eea16a129764a55b8634e14eb39466eef296e613c",
+    "build/serve/kernel/vmlinux": "9c5b56527dd4015e05bbc72e22c226a9f87a4de3e309e451d35812f423813920",
+    "build/serve/kernel/System.map": "617826e7f57c6c27525e2675711d8428f570f3df57261a04803a0eba0efeda06",
+    "build/serve/kernel/arch/x86_64/boot/bzImage": "e186414973223486b81227f300d5550d88d0a6f6b41fff24e5e1a47efcc2ab9e",
+    "build/serve/kernel/arch/x86/boot/bzImage": "e186414973223486b81227f300d5550d88d0a6f6b41fff24e5e1a47efcc2ab9e",
+    "build/serve/kernel/arch/x86/boot/compressed/vmlinux": "7146c8158d585a023b172af18d934200a1336735d82538dde679616cb90acb0c",
+    "build/modelos-trim-cpu/arch/x86_64/boot/bzImage": "47ddaf291607284dba10edf5380be30971b66a3ad7b25378ad12d5849b213cbd",
+    "build/modelos-trim-cpu/arch/x86/boot/bzImage": "47ddaf291607284dba10edf5380be30971b66a3ad7b25378ad12d5849b213cbd",
+    "build/modelos-trim-cpu/arch/x86/boot/compressed/vmlinux": "ccf78a5a5ca3adedb37ceab7b885f04efd238486dfdd778f5d46425712644a24"
+  },
+  "scope": "Completed full-PASS sandbox; all3 guests exited normally. Raw evidence/source/token receipts and final binaries/configs unchanged. No other lane path touched."
+}

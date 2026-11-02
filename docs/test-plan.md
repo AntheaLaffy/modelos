@@ -339,16 +339,15 @@ failure are in the dated summary under `docs/test-results/`; historical
 October 31 static failures remain immutable.
 
 The [latest consolidated CPU rerun](test-results/2026-11-01-summary.md),
-`2026-11-01-052518Z-3081974` at `90197e53`, is **FAIL**. Unit and twenty-patch kernel
-build/static/KVM pass at trim pin `0fdc1ad9`; source tree
-`04f4b18a9175a1e9537601cdadbbb0784f47dc1a` matches the dispatch record. Integration fails
-before compilation because unchanged `serve/build.sh` finds host `serve_core.c`
-differs from the new serving pin `a2eec0ec`.
-Serving static/runtime checks were not reached; do not substitute the earlier
-passing image. Serve/trim owns source/pin synchronization. The preceding
-045632Z, 043050Z, 041320Z and 034256Z/a2eec0ec and 030716Z/9b1675cd mismatches, 022031Z/805e7ba2 full PASS and all storage/static
-failures remain retained. No GPU suite or full matched performance experiment
-ran in this test lane.
+`2026-11-01-053758Z-3115222` at `c2a01f56`, is **PASS**. Unit and 20-patch
+C/Rust source/build/static/KVM checks pass at trim `0fdc1ad9`; source
+tree `04f4b18a9175a1e9537601cdadbbb0784f47dc1a` matches `docs/kernel-trim/dispatch/series-application.json`.
+Serving `a2eec0ec` now passes source equality,
+common static audit, 5x64 greedy equality, 4 concurrent + 1 cancel and 100 extra
+requests, with 115 balanced releases and zero live domain resources. This
+fresh result tests source synchronization 9483b04; prior 052518Z and older
+source/static/storage failures remain historical. No GPU or matched performance
+experiment was run by this test lane. Later source pins need their own receipts.
 
 The separate [canonical source-only component run](test-results/2026-11-01-192422Z-canonical-kernel/summary.md)
 selected public fork pin `d2d392a2` only inside a disposable test snapshot and

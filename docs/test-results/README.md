@@ -11,10 +11,9 @@ Original artifact bytes and producer paths are unchanged. Full build logs and
 unbounded dumps are owner-reviewed externalization candidates, not new Git inputs.
 
 Start with the [current consolidated CPU result](2026-11-01-summary.md) and
-[owner handoff](2026-11-01-lane-handoff.md). At this inventory snapshot, the
-latest full CPU run passes Unit and twenty-patch C/Rust build/static/KVM,
-but fails integration at the source consistency gate before compilation.
-The current serving image is unbuilt; prior static/runtime passes remain historical.
+[owner handoff](2026-11-01-lane-handoff.md). The latest full CPU run `2026-11-01-053758Z-3115222` passes Unit, 20-patch C/Rust build/static/KVM,
+and serving source/static/runtime checks at its exact recorded pins. Older
+source/static/storage failures are historical and remain retained.
 The test lane did not run GPU acceptance; GPU-owner reports carry that
 separate evidence. The full matched performance protocol remains not_run;
 ordinary-Linux baseline measurements are separate. C1 is unproved; C2 has partial
@@ -39,19 +38,15 @@ lexicographic filename order, establish the sequence and exact source commits.
 Latest committed CPU rerun: [2026-11-01 consolidated summary](2026-11-01-summary.md).
 Performance/isolation protocol files that say NOT RUN are not claim acceptance.
 
-Latest completed run: [2026-11-01-052518Z-3081974 FAIL](2026-11-01-052518Z-3081974/summary.md),
-[exact source mismatch and no-guest proof](2026-11-01-052518Z-3081974/source-provenance.json).
-Unit and canonical 20-patch kernel pass at trim `0fdc1ad9`; the source
-tree matches the dispatch record. Integration still fails before compilation
-because project `serve_core.c` differs from newly selected serving pin
-`a2eec0ec`. Static/runtime/greedy/concurrency/leak
-checks were not reached. Owner serve/trim must align source/pin without
-weakening the equality gate. Prior source mismatches, full passes and storage
-failures retain their original verdicts. GPU owner reports provide bounded
-native DPS and live data-plane evidence; no GPU was run here. Full C1/performance
-matrix remains not_run; full C2 lifecycle unqualified, C3 deferred. A19 public
-receiver binding and A18 discriminating page-selection control remain owner
-handoffs, not new test-lane GPU experiments.
+Latest completed run: [2026-11-01-053758Z-3115222 PASS](2026-11-01-053758Z-3115222/summary.md),
+[exact source and runtime proof](2026-11-01-053758Z-3115222/source-provenance.json).
+Canonical 20-patch reconstruction matches the trim record; both kernel profiles
+pass. Serving pin `a2eec0ec` passes all four source
+comparisons, common static checks, 320 reference tokens, concurrency/cancel and
+115 balanced releases. The former source mismatch is resolved by 9483b04 for
+this tested image. Earlier source/static/storage failures retain their original
+verdicts. GPU owner failures and partial results remain separate; no GPU ran
+here, C1/performance remain not_run/unproved, full C2 unqualified, C3 deferred.
 The dated summary above is the mutable latest-run entrypoint; the hash table
 below is this immutable content inventory. The earlier
 [184337Z inventory](2026-11-01-184337Z-773664/evidence/README.md) is retained.

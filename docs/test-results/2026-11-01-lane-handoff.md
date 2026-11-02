@@ -1,41 +1,42 @@
-# CPU test run 2026-11-01-052518Z-3081974
+# CPU test run 2026-11-01-053758Z-3115222
 
-Overall **FAIL**, clean committed snapshot `90197e53adedcfa04fa56183f94a1837eb599fa0`.
+Overall **PASS**, clean committed snapshot `c2a01f56b22e5bb96a6da5b32eed688e48580590`.
 Command: `JOBS=4 tests/run.sh all`, `yunwei356/modelos-dev` on lab.
-Unit **PASS** (159.6s); kernel **PASS**
-(304.1s); integration **FAIL**
-(22.9s).
+unit PASS 115.7s; kernel PASS 292.6s; integration PASS 309.0s.
 
 The official 20-patch deletion export applies to pristine v6.18.57. All ordered
-patch hashes and source tree `04f4b18a9175a1e9537601cdadbbb0784f47dc1a` match the trim
-record at producer `0fdc1ad915600d46ac95ccf32e3032fd7a702f59`. Both C/Rust builds, static audits,
-644096-byte actual images within the 708608-byte budget and four-vCPU/1-GiB KVM checks pass. Image hash
-comparisons with the trim record remain provenance only.
+patch hashes and tree `04f4b18a9175a1e9537601cdadbbb0784f47dc1a` match the trim record
+`docs/kernel-trim/dispatch/series-application.json`, producer `0fdc1ad915600d46ac95ccf32e3032fd7a702f59`. C/Rust build/static/KVM checks pass;
+actual sizes are modelos-trim-cpu: 644096 B, modelos-trim-cpu-rust: 644096 B, within the 708608-byte budget. ELF hashes are
+compared with owner records as provenance only.
 
-Serving pin advanced to `a2eec0eca9ca30319bf8529fca26d5925873c7e3`. The product's
-unchanged `serve/build.sh` still rejects its repository/fork source binding:
+The serving source/pin binding passes all four unchanged product comparisons
+at `a2eec0eca9ca30319bf8529fca26d5925873c7e3`. Its image is
+1020928 bytes within the 1510503-byte budget. Common entry
+checks find no forbidden user-entry symbols or syscall-return instructions.
+The earlier `do_mmap`, `handle_mm_fault`, `start_thread`, `user_mode_thread`
+static failure is resolved for this actual built/tested image.
 
-```text
-/workspaces/repository/serve/serve_core.c /workspaces/src/linux-serve/init/modelos_serve/serve_core.c differ: char 775, line 31
-```
+All 5x64 greedy tokens equal the freshly regenerated FP32 reference. Four
+concurrent full streams match; the fifth cancels after 4
+matching prefix tokens. After 100 extra requests, 110/110 are balanced; after
+all checks, 115/115 are balanced with active/live/arena bytes 0/0/0. All workers
+execute at CPL 0/mm=none, with zero sampled user address spaces. QEMU exits 0.
+These are domain counters and bounded functional tests, not a general kernel
+allocation-leak proof, production soak or performance advantage.
 
-Source checkout completed successfully. No serving ELF or guest was created;
-serving static, 5x64 greedy equality, four concurrent + one cancel and the
-100-request reclamation checks were **not reached**. This is a source/pin
-publication failure for **serve/trim**, not a new runtime or four-symbol static
-verdict. Preserve the equality gate; publish matching intended CPU sources
-and pin, then rerun the clean suite. No product code was changed.
+[Exact source/hashes/counters](2026-11-01-053758Z-3115222/source-provenance.json),
+[static receipt](2026-11-01-053758Z-3115222/evidence/integration-static.json),
+[full token/runtime results](2026-11-01-053758Z-3115222/evidence/integration-results.json),
+[build output](2026-11-01-053758Z-3115222/evidence/integration-build.log), [suite receipts](2026-11-01-053758Z-3115222/run.json).
+The prior 052518Z source mismatch and older static/storage failures keep their
+literal verdicts; commit 9483b04's synchronization is now tested in this run.
+No GPU was accessed; performance remains not_run. C1 unproved, C2 partial
+owner evidence/full lifecycle unqualified, C3 deferred.
 
-[Exact hashes and no-guest evidence](2026-11-01-052518Z-3081974/source-provenance.json),
-[source diff](2026-11-01-052518Z-3081974/evidence/serve_core.c-source-mismatch.diff),
-[raw serving build output](2026-11-01-052518Z-3081974/evidence/integration-build.log),
-[all suite receipts](2026-11-01-052518Z-3081974/run.json).
-
-The prior `045632Z`, `043050Z`, `041320Z` and `034256Z`/`a2eec0ec`, and `030716Z`/`9b1675cd` source mismatches and older `022031Z`/`805e7ba2`
-full PASS remain separate retained runs. Neither substitutes for this result.
-No GPU was accessed. GPU wrappers remain owner-run only; performance protocol
-is **not_run**. C1 unproved; C2 partial owner evidence/full lifecycle
-unqualified; C3 deferred.
+CPU owner handoff: A02 source/pin synchronization now passes clean build,
+static and runtime acceptance at the exact pins above. Historical failures
+remain. This is a bounded closure for the default CPU recipe.
 
 GPU owner handoffs (read-only publications, no test-lane GPU execution):
 
@@ -53,3 +54,16 @@ GPU owner handoffs (read-only publications, no test-lane GPU execution):
 
 Exact owner source hashes and scopes: [GPU status](2026-11-01-gpu-status.json).
 No GPU wrapper or matched performance matrix was executed in this lane.
+
+Latest source-bound GPU follow-up: the pinned ceb6c01e DPS cubin fails new
+128/128 case6/seed4700128 at zero-based output10 (1 vs198) in two stock
+control guests. Preserve original-case positives; remaining planned64/1
+cases were not reached and newer/static variants are not rejected by this
+witness. Serve/L1+mega own broader numerical/serving qualification. Public
+GPU TCP has a separate bounded functional PASS but misses some B4 SLO tails;
+closed-loop drain/cohort rates do not establish open-loop capacity or C1.
+The historical accepted full ELF is unavailable after outside cache cleanup;
+retain the historical static receipt without inventing a fresh audit. A13
+section-family labels remain with L2; README/protected-design status A10
+corrections remain with repo/Claude. Exact owner sources are hashed in the
+GPU status JSON. No test-lane GPU was run.
