@@ -1,0 +1,12 @@
+{
+  "source": "/workspaces/models/qwen3-0.6b/qwen3-bf16.bin",
+  "source_sha256": "15f274d4434191168c6f15fa249181aec8691cec378ae066e9e8843a9b171efb",
+  "target": "/workspaces/megakernel/qwen3-fp16.bin",
+  "target_sha256": "191b151da365da620a5e553dcf2ec8ea87bcd9e7af9c02505ec69cfd4cffbef0",
+  "bytes": 1192235008,
+  "weight_storage": "BF16 checkpoint values converted with IEEE FP16 rounding, same as upstream DPS loader",
+  "rope_storage": "FP32 tables rounded and packed to FP16 at existing offsets",
+  "header_reserved": "0x46313631",
+  "changed_weight_values": 98215,
+  "max_weight_conversion_error": 2.9802322387695312e-08
+}

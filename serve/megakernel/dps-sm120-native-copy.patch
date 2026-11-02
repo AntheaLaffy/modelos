@@ -1,0 +1,20 @@
+--- a/megakernel_dynamic/cuda/dps_arch.cuh
++++ b/megakernel_dynamic/cuda/dps_arch.cuh
+@@ -8,7 +8,7 @@
+ #include <cstdint>
+ #include <cuda_runtime.h>
+ 
+-#if defined(__CUDA_ARCH__) && (__CUDA_ARCH__ >= 900)
++#if defined(__CUDA_ARCH__) && (__CUDA_ARCH__ >= 900) && (__CUDA_ARCH__ < 1200)
+ #define DPS_REAL_MBARRIER 1
+ #else
+ #define DPS_REAL_MBARRIER 0
+@@ -16,7 +16,7 @@
+ 
+ // clusterlaunchcontrol.* is available on every sm_100+ target with CUDA 13
+ // (B200 = sm_100a, GB300 = sm_103a, RTX 5090 = sm_120).
+-#if defined(__CUDA_ARCH__) && (__CUDA_ARCH__ >= 1000)
++#if defined(__CUDA_ARCH__) && (__CUDA_ARCH__ >= 1000) && (__CUDA_ARCH__ < 1200)
+ #define DPS_HAS_CLC 1
+ #else
+ #define DPS_HAS_CLC 0
