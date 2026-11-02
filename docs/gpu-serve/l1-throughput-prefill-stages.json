@@ -1,0 +1,165 @@
+{
+  "conditions": "B1, means of three repeats x16 requests; CPU prefill includes GPU lock/submission/completion, first output head; GPU body includes memory and barriers",
+  "stages": {
+    "qualified-public-base": {
+      "64/1": {
+        "cpu_prefill_ms": 35.01544485416667,
+        "gpu_prefill_ms": null,
+        "gpu_decode_step_ms": null,
+        "throughput": [
+          27.499748824740177,
+          27.439033947767733,
+          27.641763839560053
+        ]
+      },
+      "1024/16": {
+        "cpu_prefill_ms": 1091.9534639166668,
+        "gpu_prefill_ms": null,
+        "gpu_decode_step_ms": null,
+        "throughput": [
+          12.11275056545734,
+          12.111472477611478,
+          12.093845512506116
+        ]
+      },
+      "128/128": {
+        "cpu_prefill_ms": 73.79422052083333,
+        "gpu_prefill_ms": null,
+        "gpu_decode_step_ms": null,
+        "throughput": [
+          181.03643939125638,
+          181.11197640999941,
+          181.02232310465618
+        ]
+      }
+    },
+    "tree64-batch-fixed": {
+      "64/1": {
+        "cpu_prefill_ms": 27.083359083333335,
+        "gpu_prefill_ms": 27.057224,
+        "gpu_decode_step_ms": null,
+        "throughput": [
+          35.16329060801963,
+          35.21772049329232,
+          35.14046675641578
+        ]
+      },
+      "1024/16": {
+        "cpu_prefill_ms": 816.9611673958334,
+        "gpu_prefill_ms": 816.4835406666666,
+        "gpu_decode_step_ms": 15.659727644444445,
+        "throughput": [
+          15.187174284375159,
+          15.180769316107552,
+          15.178216825789905
+        ]
+      },
+      "128/128": {
+        "cpu_prefill_ms": 56.583694854166666,
+        "gpu_prefill_ms": 56.529596,
+        "gpu_decode_step_ms": 5.009776430446194,
+        "throughput": [
+          183.41158481123531,
+          183.34281041529132,
+          183.36988249203557
+        ]
+      }
+    },
+    "tree64-tensor-batch-fixed": {
+      "64/1": {
+        "cpu_prefill_ms": 21.790468333333333,
+        "gpu_prefill_ms": 21.765917333333334,
+        "gpu_decode_step_ms": null,
+        "throughput": [
+          43.67208947006057,
+          43.41994528788154,
+          43.26285920780629
+        ]
+      },
+      "1024/16": {
+        "cpu_prefill_ms": 768.4085797291666,
+        "gpu_prefill_ms": 768.0030526666667,
+        "gpu_decode_step_ms": 15.854785422222221,
+        "throughput": [
+          15.869282235702306,
+          15.855076323071492,
+          15.85142057010006
+        ]
+      },
+      "128/128": {
+        "cpu_prefill_ms": 46.187834645833334,
+        "gpu_prefill_ms": 46.092864666666664,
+        "gpu_decode_step_ms": 5.066880036745407,
+        "throughput": [
+          184.19984879085823,
+          182.49636427922212,
+          184.2541750724675
+        ]
+      }
+    },
+    "tree64-bf16-batch": {
+      "64/1": {
+        "cpu_prefill_ms": 15.211985708333334,
+        "gpu_prefill_ms": 15.185926,
+        "gpu_decode_step_ms": null,
+        "throughput": [
+          60.51105023224007,
+          60.72025170867212,
+          60.75476733487136
+        ]
+      },
+      "1024/16": {
+        "cpu_prefill_ms": 647.3406196041667,
+        "gpu_prefill_ms": 646.9099466666667,
+        "gpu_decode_step_ms": 15.702590755555555,
+        "throughput": [
+          18.080326878777573,
+          18.080113608308025,
+          18.074257871438864
+        ]
+      },
+      "128/128": {
+        "cpu_prefill_ms": 32.95274472916667,
+        "gpu_prefill_ms": 32.901952,
+        "gpu_decode_step_ms": 5.017765112860893,
+        "throughput": [
+          189.49148303964938,
+          189.5705305602847,
+          189.3259118799394
+        ]
+      }
+    },
+    "tree64-bf16-pool": {
+      "64/1": {
+        "cpu_prefill_ms": 10.7232495,
+        "gpu_prefill_ms": 10.700391333333332,
+        "gpu_decode_step_ms": null,
+        "throughput": [
+          85.77456777324046,
+          86.3702340202107,
+          85.49611337340369
+        ]
+      },
+      "1024/16": {
+        "cpu_prefill_ms": 573.9253024166667,
+        "gpu_prefill_ms": 573.5386993333333,
+        "gpu_decode_step_ms": 15.707112222222221,
+        "throughput": [
+          19.708367727333933,
+          19.708465221204357,
+          19.703874545685267
+        ]
+      },
+      "128/128": {
+        "cpu_prefill_ms": 24.008191395833332,
+        "gpu_prefill_ms": 23.95957,
+        "gpu_decode_step_ms": 5.014232713910761,
+        "throughput": [
+          192.35132092354883,
+          192.0839052331435,
+          192.0588501806369
+        ]
+      }
+    }
+  }
+}
