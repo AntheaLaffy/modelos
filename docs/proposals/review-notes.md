@@ -205,6 +205,25 @@ question or new tenant-isolation gate is introduced. Source/license retention
 advances the artifact under [Q42], [Q43], [Q54]; the binding performance target
 is unchanged.
 
+## Current Q54 BF16 numerical-contract evidence
+
+The [new baseline review](decisions-review.md#q54-bf16-baseline-follow-up-numerical-contract-before-native-attribution)
+independently validates the stock server's failed short reference streams,
+passing long subset and retained request/metric arithmetic. This supersedes
+source-only measurement-pending status at the older snapshot. It does not
+supply native model acceptance. Prefix agreement, equal positions and complete
+streams stay separate, and completed guest/measurement flags do not waive the
+numerical failure. New capture metadata code remains distinct from witnessed
+production module/graph coverage.
+
+The settling evidence is a justified common numerical/quality contract,
+stock/native fidelity and quality checks, followed by matched client-level
+performance. Keep the strong production observations and failed arrays visible
+while eligibility is unresolved; do not obtain an easier denominator by
+silently excluding that engine. Claude owns the decision under [Q40], [Q41],
+[Q54]; the test plan already records the failure. No operator question, invented
+tolerance or new hardware run is introduced by this review.
+
 ## Current C2 matched-recovery follow-up
 
 The [matched recovery review](decisions-review.md#d2-follow-up-linux-also-retains-request-state-across-kernel-replacement)

@@ -656,6 +656,16 @@ launch classes and tool completion separately from completed GPU work and
 model numerical acceptance. These refine the existing export contract; no
 new runtime or replacement operator is proposed ([Q26], [Q43], [Q45]).
 
+The [BF16 baseline follow-up](decisions-review.md#q54-bf16-baseline-follow-up-numerical-contract-before-native-attribution)
+now provides stock production measurements and a strict CPU-reference failure
+before native import. Treat export fidelity against the pinned stock engine
+and independent model/task quality as explicit, separate qualification
+questions. Stock output agreement can diagnose the native port, but cannot
+waive the CPU gate. Keep the strongest production observations visible with
+pending eligibility until Claude records a common justified quality contract;
+a precision/accumulation change needs a new baseline ([Q40], [Q41], [Q43],
+[Q46], [Q54]).
+
 Extend Model Image metadata with the selected upstream engine revision,
 compiler/options, kernel and graph identities, shape/precision envelope,
 tensor packing and workspace layout. These proposed fields refine the

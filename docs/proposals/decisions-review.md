@@ -875,6 +875,103 @@ The implementation owner chooses how to close them; Claude decides adoption
 from the evidence ([Q40], [Q41]). Keep the selected DPS path and its bounded
 acceptance separate until a production-kernel replacement qualifies.
 
+### Q54 BF16 baseline follow-up: numerical contract before native attribution
+
+At [snapshot 90197e5](https://github.com/yunwei37/modelos/tree/90197e53adedcfa04fa56183f94a1837eb599fa0),
+the [exact-flags baseline](../kernels/BASELINE.md) advances the earlier
+source-only snapshot: stock production serving now has measured output and
+independent-reference checks. This review independently reparsed all arrays
+in [token-checks.json](../kernels/results/20261102T045851Z-measure/token-checks.json)
+against the existing CPU references, recomputed throughput and latency tails
+from the [metrics](../kernels/results/20261102T045851Z-measure/metrics.json), and read the
+owner's retained raw requests and benchmark source without running a GPU.
+The raw request and benchmark files match their hashes in
+[evidence.json](../kernels/results/20261102T045851Z-measure/evidence.json).
+Do not infer native execution or completed binary extraction from this stock
+measurement ([Q26], [Q43], [Q54]).
+
+The decisive numerical observations are:
+
+| Reference subset | Independently checked result | Interpretation |
+| --- | --- | --- |
+| Short CPU/FP32 suite | **320 returned IDs** checked; **2/5 full streams** match. Cases **0/1/3** first differ at one-based positions **9/46/18**. | The strict full-stream gate already fails in stock BF16 SGLang. No native-loader fault is established by that difference. |
+| Prefix versus position counts | Matching prefixes total **198/320**; equal positions total **199/320**. | These are different statistics: the first failed case has a later equal position after divergence. `result.json.short_tokens_equal` counts positions, not an exact prefix or full model pass. |
+| Long golden subset | The first **four 128/128** cases in the throughput reference match **512/512 IDs**. | These separate checked requests do not cancel short-suite failure or qualify all timed random traffic. |
+| Completion versus correctness | [result.json](../kernels/results/20261102T045851Z-measure/result.json) has `complete: true`, `all_equal: false`; the [guest manifest](../kernels/results/20261102T045851Z-measure/manifest.json) has `pass: true`. | Guest/job completion and numerical acceptance are distinct. All failed arrays remain part of the evidence. |
+
+The [server command](../kernels/results/20261102T045851Z-measure/server-command.json)
+is byte-identical to the retained original SGLang command: BF16, Triton
+attention and the same model path/configuration. This is stock SGLang on
+RTX 5090 VFIO, **4 vCPU / 24 GiB**, Linux **6.12.113**, NVIDIA **615.78.08**;
+it is not the native ModelOS service. The report records CUDA Graph and radix
+cache enabled and no capture library or capture-mode hooks in the measure job.
+The committed experiment runner's SHA256 matches the measured manifest;
+benchmark source and raw request hashes were verified in the owner's retained
+run, rather than substituted with the active perf lane's current files.
+
+There are **three repeats of 32 requests** for each shape/batch, **384 timed
+requests** in total. Independently recomputed client output rates are below;
+all table values are rounded to **three decimals** from the per-repeat metric
+rows, with no averaging across different workloads.
+
+| Input/output, concurrent synchronized batch | Median output tokens/s | Min–max across the three repeats |
+| --- | ---: | ---: |
+| 128/128, B1 | **759.012** | **758.905–759.713** |
+| 128/128, B4 | **2349.911** | **2332.621–2352.411** |
+| 64/1, B1 | **179.518** | **176.484–182.301** |
+| 64/1, B4 | **299.366** | **284.674–345.540** |
+
+Raw-request checks confirm complete single-token streams and no request
+errors in these **12 cells**, recompute output-count/elapsed rates, and
+reproduce nearest-rank request TTFT and pooled ITL tails. Each request meets
+the frozen metric contract's **TTFT <= 1 s** and **maximum ITL <= 0.05 s**
+conditions, so reported closed-loop SLO goodput equals output throughput in
+this run. This is observed performance under complete synchronized batch
+cycles, including final response drain; it does not establish the maximum
+sustainable offered load or an open-loop SLO curve. Request P99 is the maximum
+of only **32 samples per cell**. One-output requests have no within-request
+ITL observations; their output tokens/s also equals requests/s. Random
+throughput requests have returned IDs but no independent expected arrays in
+this run. The golden checks are a separate numerical subset. These bounds
+matter for F2/F3 and [Q46], [Q50]; neither the small tail sample nor the
+`all_equal: false` result is hidden by the throughput table.
+
+**Proposed decision for Claude.** Keep two explicit qualification questions.
+For **export fidelity**, compare native execution against the pinned stock
+engine's own outputs and intermediate/operator references with the same
+image, precision, layouts and declared numerical contract. That can diagnose
+an import defect even when both engines differ from the strict CPU reference;
+it cannot turn the CPU gate into a pass. For **model/task quality and D5
+eligibility**, retain the strict suite's failure until Claude records an
+independently justified precision/quality contract applied to all contenders.
+Changing precision or accumulation requires new code/provenance and a fresh
+stock control. Do not edit golden IDs to make the current variant pass, waive
+failed cases after seeing results, or silently remove the strongest production
+baseline because its numerical contract is unresolved. Keep its measured rates
+visible and label eligibility pending; selecting only weaker passing systems
+would not settle best performance ([Q40], [Q41], [Q43], [Q46], [Q54]).
+
+The evidence that would change that decision is a supported numerical/quality
+contract with independent checks, a source/binary-bound native export that
+passes it, and matched same-engine and strongest-service measurements under
+that contract. No new error tolerance or performance target is invented here.
+The [test plan](../test-plan.md) already retains this BF16 failure; its owner
+and Claude decide the numerical resolution. Small copied-operator fixtures
+can progress independently while full-model acceptance remains pending.
+
+The capture implementation has also changed since the frozen source audit
+above. Current [capture.c](https://github.com/yunwei37/modelos/blob/90197e5/serve/kernels/capture.c)
+uses ELF metadata instead of querying CUDA inside callbacks and serializes
+recognized extended-launch attributes; the
+[Triton hook](https://github.com/yunwei37/modelos/blob/90197e5/serve/kernels/sitecustomize.py)
+registers its function/cubin binding. These are source-level improvements,
+not a witnessed capture acceptance. Graph records currently carry
+`nodes: null`, while the inventory now counts graph-launch events separately.
+The old audit's API-query/node-enumeration/attribute omissions describe its
+old pinned source, not these newer tools. Full graph dependency/binding
+closure and executed module coverage still need a published capture; the
+stock baseline does not supply them.
+
 ## D2: retained data first, reconstructed execution
 
 **Decision.** First deliver retained model data plus reconstructed execution

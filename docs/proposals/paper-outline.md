@@ -358,6 +358,29 @@ model-quality evidence; this outline supplies none. No new source count or
 capture speed is a substitute for D5's primary-metric advantage ([Q41]–[Q43],
 [Q45], [Q46], [Q54]).
 
+### Production BF16 baseline: observed speed and unresolved quality
+
+The [independent BF16 review](decisions-review.md#q54-bf16-baseline-follow-up-numerical-contract-before-native-attribution)
+now supplies stock production output rates for decode-heavy and short-output
+shapes. F3 may show these as closed-loop observations with numerical
+eligibility explicitly unresolved; they are not a native point or a
+sustainable offered-load curve. Keep all repeats and the noisy short-output
+range. The frozen client uses submission TTFT and exact streamed intervals;
+request P99 remains a small-sample maximum. Do not mix this client contract
+with older arrival-to-first-output labels or invent an open-loop denominator.
+
+F10 should place strict-reference failure beside the completed measurement:
+matching prefixes, equal token positions and full matching streams are
+different counts. Long golden matches are a separate subset from random
+timed traffic. F4 requires native/stock fidelity with the same exported work,
+then a fair model-quality contract and matched client boundaries; stock BF16
+divergence alone cannot be attributed to the native loader. Keep the strongest
+production baseline visible while Claude resolves quality eligibility; do not
+replace it silently with a slower contender. Capture-tool source improvements
+advance provenance only until actual graph/module/ABI coverage is published.
+These distinctions preserve [Q41]–[Q43], [Q46], [Q50] and [Q54] without changing
+numerical tolerances or D5's target.
+
 ### Evaluation questions and decisive records
 
 | Question | Perf lane matrix / data | Test-plan mapping and conclusion rule |
