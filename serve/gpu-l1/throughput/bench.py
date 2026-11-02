@@ -48,12 +48,14 @@ async def main(a):
     cases=[c for c in ref['cases'] if tuple(c['shape'])==shape];assert len(cases)==16
     if not a.full_matrix:cases=cases[:batch]
     for repeat in range(3 if a.full_matrix else 1):
-     records=[];start=time.monotonic()
+     records=[];checks=[];start=time.monotonic()
      for offset in range(0,len(cases),batch):
       due=time.monotonic();runs=await asyncio.gather(*(protocol.request(session,c['input_ids'],shape[1],'modelos',due) for c in cases[offset:offset+batch]))
-      for c,r in zip(cases[offset:offset+batch],runs):assert not r['error'] and r['output_ids']==c['output_ids'],(shape,c['case'],r)
+      checks.extend(zip(cases[offset:offset+batch],runs))
       records+=runs
-     elapsed=time.monotonic()-start;row=protocol.contract_metrics(records,elapsed,shape[1]);row.update(shape=shape,batch=batch,repeat=repeat,requests=records,output_tokens=sum(r['output_tokens'] for r in records),tokens_per_second=sum(r['output_tokens'] for r in records)/elapsed)
+     elapsed=time.monotonic()-start
+     for c,r in checks:assert not r['error'] and r['output_ids']==c['output_ids'],(shape,c['case'],r)
+     row=protocol.contract_metrics(records,elapsed,shape[1]);row.update(shape=shape,batch=batch,repeat=repeat,requests=records,output_tokens=sum(r['output_tokens'] for r in records),tokens_per_second=sum(r['output_tokens'] for r in records)/elapsed)
      out['rows'].append(row);save();print('THROUGHPUT_TCP_ROW',shape,batch,repeat,row['tokens_per_second'],flush=True)
   await app.cleanup();out['final']=await idle(a.port);assert out['final']['admitted']==out['final']['released'] and out['final']['userspace_tasks']==0
   r,w=await asyncio.open_connection('127.0.0.1',a.port);w.write(HEADER.pack(MAGIC,4,900001,0));await w.drain();h=HEADER.unpack(await r.readexactly(16));assert h==(MAGIC,17,900001,0);w.close();await w.wait_closed();out['pass']=True;save();print('THROUGHPUT_TCP_PASS golden=320 streams=4 cancel=1 reuse=100',flush=True)

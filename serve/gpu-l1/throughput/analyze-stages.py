@@ -3,7 +3,7 @@
 import json,re,statistics,hashlib
 from pathlib import Path
 R=Path(__file__).resolve().parents[3];D=R/'docs/gpu-serve';refs=json.loads((R/'docs/minimal-serve/reference.json').read_text())['cases']+json.loads((D/'l1-parallel-128-reference.json').read_text())['cases'];stages={}
-for stage in ['baseline','attention','normfusion','barrier','splitk','tensor','prefill-exact','cg','tree','cg64','tree64','tree64-reduce']:
+for stage in ['baseline','attention','normfusion','barrier','splitk','tensor','prefill-exact','cg','tree','cg64','tree64','tree64-reduce','selected-pool']:
  p=D/f'l1-throughput-{stage}-reference-result.json'
  if not p.exists():continue
  m=json.loads(p.read_text());s=(D/f'l1-throughput-{stage}-reference-boot.log').read_text()

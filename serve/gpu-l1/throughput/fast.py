@@ -168,10 +168,10 @@ def main():
   source=source.replace('#include <cuda_runtime.h>','#include <cuda_runtime.h>\n#include <mma.h>\n#include <cuda_bf16.h>')
   first=source.index('D void matvec_rows(');last=source.index('D void matvec(float',first)
   source=source[:first]+(ROOT/'serve/gpu-l1/throughput/tensor-bf16-matvec.cuh').read_text().replace('DECODE_SPLIT',str(a.decode_split))+source[last:]
- if a.bf16_decode and a.bf16_prefill:
+ if a.bf16_prefill:
   shared='__shared__ __align__(32) __nv_bfloat16 at[8][256],bh[8][256],bl[8][256],br[8][256];\n __shared__ __align__(32) float ct[8][256];'
   pointers='auto at=(__nv_bfloat16 (*)[256])(tensor_shared);auto bh=(__nv_bfloat16 (*)[256])(tensor_shared+4096);auto bl=(__nv_bfloat16 (*)[256])(tensor_shared+8192);auto br=(__nv_bfloat16 (*)[256])(tensor_shared+12288);auto ct=(float (*)[256])(tensor_shared+16384);'
-  assert source.count(shared)==2
+  assert source.count(shared)==(2 if a.bf16_decode else 1)
   source=source.replace(shared,pointers);first=source.index('D void matvec_rows(');source=source[:first]+'__shared__ __align__(32) unsigned char tensor_shared[24576];\n'+source[first:]
  # Geometry is a typed launch choice, not a hidden 170-CTA allocation bound.
  source=source.replace('warp_best[8]','warp_best[32]').replace('warp_index[8]','warp_index[32]').replace('i<8;i++)if(warp_best','i<blockDim.x/32;i++)if(warp_best').replace('w<8;w++)if(warp_best','w<blockDim.x/32;w++)if(warp_best')
