@@ -12,9 +12,11 @@ parser = argparse.ArgumentParser()
 parser.add_argument('--source', type=Path, required=True)
 parser.add_argument('--out', type=Path, required=True)
 parser.add_argument('--build-only', action='store_true')
+parser.add_argument('--activation-fp32', action='store_true')
 args = parser.parse_args()
 args.out.mkdir(parents=True, exist_ok=True)
 import torch
+torch.backends.cuda.matmul.allow_tf32 = False
 
 spec = importlib.util.spec_from_file_location('qwen_megakernel.build', args.source / 'qwen_megakernel/build.py')
 build = importlib.util.module_from_spec(spec)
@@ -33,13 +35,19 @@ weights, tokenizer = load_weights(model, verbose=False)
 config = json.loads(Path(model, 'config.json').read_text())
 inv = 1.0 / (config['rope_theta'] ** (torch.arange(0, 128, 2, dtype=torch.float32) / 128))
 angles = torch.outer(torch.arange(2048, dtype=torch.float32), inv)
-weights['cos_table'] = angles.cos().repeat(1, 2).bfloat16().cuda().contiguous()
-weights['sin_table'] = angles.sin().repeat(1, 2).bfloat16().cuda().contiguous()
+dtype = torch.float32 if args.activation_fp32 else torch.bfloat16
+weights['cos_table'] = angles.cos().repeat(1, 2).to(dtype).cuda().contiguous()
+weights['sin_table'] = angles.sin().repeat(1, 2).to(dtype).cuda().contiguous()
 decoder = Decoder(weights=weights, tokenizer=tokenizer, verbose=False)
+if args.activation_fp32:
+    decoder._hidden = decoder._hidden.float()
+    decoder._k_cache = decoder._k_cache.float()
+    decoder._v_cache = decoder._v_cache.float()
 golden = json.loads(Path('/workspaces/repository/docs/minimal-serve/reference.json').read_text())
 result = {'source': str(args.source), 'flags': build.CUDA_FLAGS, 'gpu': torch.cuda.get_device_name(),
           'capability': list(torch.cuda.get_device_capability()), 'torch': torch.__version__,
-          'rope_theta': config['rope_theta'], 'cases': []}
+          'rope_theta': config['rope_theta'], 'activation_fp32': args.activation_fp32, 'cases': []}
+hf_name = 'hf_fp32' if args.activation_fp32 else 'hf_bf16'
 with torch.inference_mode():
     for case in golden['cases']:
         decoder.reset()
@@ -62,8 +70,9 @@ with torch.inference_mode():
     result['last_head_top5'] = head_logits.topk(5).indices.tolist()
     result['last_hidden_finite'] = decoder._norm_out.isfinite().all().item()
     from transformers import AutoModelForCausalLM
-    reference = AutoModelForCausalLM.from_pretrained(model, dtype=torch.bfloat16, attn_implementation='eager').cuda().eval()
-    for row in result['cases']:
+    reference = AutoModelForCausalLM.from_pretrained(model, dtype=dtype, attn_implementation='eager').cuda().eval()
+    for index, row in enumerate(result['cases']):
+        print('QWEN_HF_START', index, hf_name, flush=True)
         x = torch.tensor([row['input_ids']], device='cuda')
         past = None
         expected = []
@@ -72,8 +81,9 @@ with torch.inference_mode():
             past = y.past_key_values
             x = y.logits[:, -1].argmax(-1, keepdim=True)
             expected.append(x.item())
-        row['hf_bf16_ids'] = expected
-        row['equal_hf_bf16'] = row['actual'] == expected
+        row[hf_name + '_ids'] = expected
+        row['equal_' + hf_name] = row['actual'] == expected
+        print('QWEN_HF_DONE', index, row['equal_' + hf_name], flush=True)
     # A common forced input distinguishes model-body drift from a lost argmax.
     layer_hidden = []
     hooks = [layer.register_forward_hook(lambda module, inputs, output:
@@ -86,6 +96,7 @@ with torch.inference_mode():
     import qwen_megakernel.model as upstream_model
     trace = []
     for layers in (1, 2, 28):
+        print('QWEN_FORCED_INPUT_START', layers, flush=True)
         upstream_model.NUM_LAYERS = layers
         decoder.reset()
         selected = decoder.step(first_id)
@@ -93,15 +104,16 @@ with torch.inference_mode():
         expected = layer_hidden[layers - 1].view(-1)
         delta = got - expected
         logits = torch.mv(weights['lm_head_weight'].float(), decoder._norm_out)
-        trace.append({'layers': layers, 'input_id': first_id, 'hidden_max_abs_error_hf_bf16': delta.abs().max().item(),
-                      'hidden_relative_l2_error_hf_bf16': (delta.norm() / expected.norm()).item(),
+        trace.append({'layers': layers, 'input_id': first_id, 'reference_dtype': str(dtype),
+                      'hidden_max_abs_error': delta.abs().max().item(),
+                      'hidden_relative_l2_error': (delta.norm() / expected.norm()).item(),
                       'selected': selected, 'fp32_head_argmax_same_hidden': logits.argmax().item()})
     upstream_model.NUM_LAYERS = 28
     result['forced_input_trace'] = trace
     del reference
     torch.cuda.empty_cache()
     result['all_equal_fp32'] = all(c['equal_fp32'] for c in result['cases'])
-    result['all_equal_hf_bf16'] = all(c['equal_hf_bf16'] for c in result['cases'])
+    result['all_equal_' + hf_name] = all(c['equal_' + hf_name] for c in result['cases'])
     (args.out / 'correctness.json').write_text(json.dumps(result, indent=2) + '\n')
     # Same pinned input, 128 input and 128 output, direct ID-delivery boundary.
     shape = json.loads(Path('/workspaces/repository/docs/gpu-serve/l1-parallel-128-reference.json').read_text())
@@ -111,6 +123,7 @@ with torch.inference_mode():
     assert len(ids) == 128
     rows = []
     for repeat in range(4):
+        print('QWEN_TIMING_START', repeat, flush=True)
         decoder.reset()
         torch.cuda.synchronize()
         start = time.perf_counter()
@@ -128,6 +141,7 @@ with torch.inference_mode():
             rows.append({'batch': 1, 'input_tokens': 128, 'output_tokens': 128,
                          'repeat': repeat, 'elapsed_seconds': elapsed, 'tokens_per_second': 128 / elapsed,
                          'decode_tokens_per_second': 127 / (stamps[-1] - stamps[0]), 'output_ids': output,
-                         'qualified': result['all_equal_fp32']})
+                         'equal_shape_fp32': output == shape['cases'][0]['output_ids'],
+                         'qualified': result['all_equal_fp32'] and output == shape['cases'][0]['output_ids']})
     (args.out / 'metrics.json').write_text(json.dumps({'B1': rows, 'B16': 'unsupported: upstream single-sequence ABI'}, indent=2) + '\n')
-print('QWEN_QUALIFICATION_DONE', args.out, result['all_equal_fp32'], result['all_equal_hf_bf16'], flush=True)
+print('QWEN_QUALIFICATION_DONE', args.out, result['all_equal_fp32'], result['all_equal_' + hf_name], flush=True)

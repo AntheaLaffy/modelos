@@ -1,0 +1,378 @@
+--- a/csrc/kernel.cu
++++ b/csrc/kernel.cu
+@@ -166,14 +166,14 @@
+ // =============================================================================
+ 
+ __device__ void
+-ldg_matvec_qkv(auto &grid, const __nv_bfloat16 *__restrict__ input,
++ldg_matvec_qkv(auto &grid, const void *__restrict__ input,
+                const __nv_bfloat16 *__restrict__ norm_weight,
+                const __nv_bfloat16 *__restrict__ q_weight,
+                const __nv_bfloat16 *__restrict__ k_weight,
+                const __nv_bfloat16 *__restrict__ v_weight,
+                float *__restrict__ g_normalized, float *__restrict__ g_residual,
+                float *__restrict__ q_out, float *__restrict__ k_out,
+-               float *__restrict__ v_out) {
++               float *__restrict__ v_out, bool input_is_bf16) {
+   int block_id = blockIdx.x;
+   int num_blocks = gridDim.x;
+   int warp_id = threadIdx.x / WARP_SIZE;
+@@ -187,12 +187,12 @@
+     float local_sum_sq = 0.0f;
+ 
+     for (int i = threadIdx.x; i < HIDDEN_SIZE; i += LDG_BLOCK_SIZE * 2) {
+-      float v0 = __bfloat162float(__ldg(input + i));
++      float v0 = (input_is_bf16 ? __bfloat162float(__ldg((const __nv_bfloat16 *)input + i)) : __ldg((const float *)input + i));
+       s_norm[i] = v0;
+       local_sum_sq += v0 * v0;
+       int i1 = i + LDG_BLOCK_SIZE;
+       if (i1 < HIDDEN_SIZE) {
+-        float v1 = __bfloat162float(__ldg(input + i1));
++        float v1 = (input_is_bf16 ? __bfloat162float(__ldg((const __nv_bfloat16 *)input + i1)) : __ldg((const float *)input + i1));
+         s_norm[i1] = v1;
+         local_sum_sq += v1 * v1;
+       }
+@@ -315,14 +315,14 @@
+ 
+ __device__ void ldg_attention(
+     auto &grid, float *__restrict__ q, float *__restrict__ k,
+-    const float *__restrict__ v, __nv_bfloat16 *__restrict__ k_cache,
+-    __nv_bfloat16 *__restrict__ v_cache, float *__restrict__ attn_out,
++    const float *__restrict__ v, float *__restrict__ k_cache,
++    float *__restrict__ v_cache, float *__restrict__ attn_out,
+     int cache_len, int max_seq_len, float attn_scale,
+     // QK norm parameters (fused to eliminate a grid.sync)
+     const __nv_bfloat16 *__restrict__ q_norm_weight,
+     const __nv_bfloat16 *__restrict__ k_norm_weight,
+-    const __nv_bfloat16 *__restrict__ cos_table,
+-    const __nv_bfloat16 *__restrict__ sin_table, int position,
++    const float *__restrict__ cos_table,
++    const float *__restrict__ sin_table, int position,
+     // Weights to prefetch during attention (for blocks not doing attention)
+     const __nv_bfloat16 *__restrict__ o_weight,
+     const __nv_bfloat16 *__restrict__ gate_weight,
+@@ -341,8 +341,8 @@
+   int lane_id = threadIdx.x % WARP_SIZE;
+ 
+   const int ATTN_BLOCKS = LDG_ATTN_BLOCKS;
+-  const __nv_bfloat16 *cos_pos = cos_table + position * HEAD_DIM;
+-  const __nv_bfloat16 *sin_pos = sin_table + position * HEAD_DIM;
++  const float *cos_pos = cos_table + position * HEAD_DIM;
++  const float *sin_pos = sin_table + position * HEAD_DIM;
+ 
+   // -- Fused QK norm: block 0 handles all K heads, attention blocks handle Q --
+   // Block 0: K norm + RoPE + KV cache write (8 heads × 128 dim — trivial)
+@@ -350,9 +350,9 @@
+     for (int h = warp_id; h < NUM_KV_HEADS; h += LDG_NUM_WARPS) {
+       float *k_head = k + h * HEAD_DIM;
+       const float *v_head = v + h * HEAD_DIM;
+-      __nv_bfloat16 *kc =
++      float *kc =
+           k_cache + h * max_seq_len * HEAD_DIM + position * HEAD_DIM;
+-      __nv_bfloat16 *vc =
++      float *vc =
+           v_cache + h * max_seq_len * HEAD_DIM + position * HEAD_DIM;
+ 
+       float ss = 0.0f;
+@@ -368,15 +368,15 @@
+         kl[j] = k_head[i] * sc * __bfloat162float(__ldg(k_norm_weight + i));
+ #pragma unroll
+       for (int i = lane_id, j = 0; i < HEAD_DIM; i += WARP_SIZE, j++) {
+-        float cv = __bfloat162float(__ldg(cos_pos + i));
+-        float sv = __bfloat162float(__ldg(sin_pos + i));
++        float cv = __ldg(cos_pos + i);
++        float sv = __ldg(sin_pos + i);
+         int po = (i < HEAD_DIM / 2) ? HEAD_DIM / 2 : -HEAD_DIM / 2;
+         int pi = i + po, pj = pi / WARP_SIZE;
+         float pv = __shfl_sync(0xffffffff, kl[pj], pi % WARP_SIZE);
+         float kf =
+             (i < HEAD_DIM / 2) ? kl[j] * cv - pv * sv : pv * sv + kl[j] * cv;
+-        kc[i] = __float2bfloat16(kf);
+-        vc[i] = __float2bfloat16(v_head[i]);
++        kc[i] = kf;
++        vc[i] = v_head[i];
+       }
+     }
+   }
+@@ -399,8 +399,8 @@
+         ql[j] = qh[i] * sc * __bfloat162float(__ldg(q_norm_weight + i));
+ #pragma unroll
+       for (int i = lane_id, j = 0; i < HEAD_DIM; i += WARP_SIZE, j++) {
+-        float cv = __bfloat162float(__ldg(cos_pos + i));
+-        float sv = __bfloat162float(__ldg(sin_pos + i));
++        float cv = __ldg(cos_pos + i);
++        float sv = __ldg(sin_pos + i);
+         int po = (i < HEAD_DIM / 2) ? HEAD_DIM / 2 : -HEAD_DIM / 2;
+         int pi = i + po, pj = pi / WARP_SIZE;
+         float pv = __shfl_sync(0xffffffff, ql[pj], pi % WARP_SIZE);
+@@ -508,19 +508,18 @@
+ 
+     // Each warp processes a subset of cache positions
+     for (int pos = warp_id; pos < cache_len; pos += LDG_NUM_WARPS) {
+-      const __nv_bfloat16 *k_pos =
++      const float *k_pos =
+           k_cache + kv_head * max_seq_len * HEAD_DIM + pos * HEAD_DIM;
+-      const __nv_bfloat16 *v_pos =
++      const float *v_pos =
+           v_cache + kv_head * max_seq_len * HEAD_DIM + pos * HEAD_DIM;
+ 
+       // Q @ K with __ldg
+       float score = 0.0f;
+-      uint2 k_u2 = __ldg(reinterpret_cast<const uint2 *>(k_pos + q_idx));
+-      __nv_bfloat16 *k_ptr = reinterpret_cast<__nv_bfloat16 *>(&k_u2);
+-      score += q_local[0] * __bfloat162float(k_ptr[0]) +
+-               q_local[1] * __bfloat162float(k_ptr[1]) +
+-               q_local[2] * __bfloat162float(k_ptr[2]) +
+-               q_local[3] * __bfloat162float(k_ptr[3]);
++      float4 k_vec = __ldg(reinterpret_cast<const float4 *>(k_pos + q_idx));
++      score += q_local[0] * k_vec.x +
++               q_local[1] * k_vec.y +
++               q_local[2] * k_vec.z +
++               q_local[3] * k_vec.w;
+       score = ldg_warp_reduce_sum(score) * attn_scale;
+       score = __shfl_sync(0xffffffff, score, 0);
+ 
+@@ -530,12 +529,11 @@
+       sum_exp = sum_exp * exp_diff + fast_exp(score - max_score);
+ 
+       float weight = fast_exp(score - max_score);
+-      uint2 v_u2 = __ldg(reinterpret_cast<const uint2 *>(v_pos + q_idx));
+-      __nv_bfloat16 *v_ptr = reinterpret_cast<__nv_bfloat16 *>(&v_u2);
+-      out_acc[0] = out_acc[0] * exp_diff + weight * __bfloat162float(v_ptr[0]);
+-      out_acc[1] = out_acc[1] * exp_diff + weight * __bfloat162float(v_ptr[1]);
+-      out_acc[2] = out_acc[2] * exp_diff + weight * __bfloat162float(v_ptr[2]);
+-      out_acc[3] = out_acc[3] * exp_diff + weight * __bfloat162float(v_ptr[3]);
++      float4 v_vec = __ldg(reinterpret_cast<const float4 *>(v_pos + q_idx));
++      out_acc[0] = out_acc[0] * exp_diff + weight * v_vec.x;
++      out_acc[1] = out_acc[1] * exp_diff + weight * v_vec.y;
++      out_acc[2] = out_acc[2] * exp_diff + weight * v_vec.z;
++      out_acc[3] = out_acc[3] * exp_diff + weight * v_vec.w;
+     }
+ 
+     // Store each warp's partial results to shared memory
+@@ -654,7 +652,7 @@
+     const __nv_bfloat16 *__restrict__ down_weight,
+     const float *__restrict__ attn_out, float *__restrict__ g_residual,
+     float *__restrict__ g_activations, float *__restrict__ g_mlp_intermediate,
+-    __nv_bfloat16 *__restrict__ hidden_out) {
++    float *__restrict__ hidden_out) {
+   int block_id = blockIdx.x;
+   int num_blocks = gridDim.x;
+   int warp_id = threadIdx.x / WARP_SIZE;
+@@ -856,7 +854,7 @@
+ 
+       sum = ldg_warp_reduce_sum(sum);
+       if (lane_id == 0) {
+-        hidden_out[m] = __float2bfloat16(sum + g_residual[m]);
++        hidden_out[m] = sum + g_residual[m];
+       }
+     }
+   }
+@@ -1203,10 +1201,10 @@
+     const __nv_bfloat16 *__restrict__ embed_weight,
+     const LDGLayerWeights *__restrict__ layer_weights,
+     const __nv_bfloat16 *__restrict__ final_norm_weight,
+-    const __nv_bfloat16 *__restrict__ cos_table,
+-    const __nv_bfloat16 *__restrict__ sin_table,
+-    __nv_bfloat16 *__restrict__ k_cache, __nv_bfloat16 *__restrict__ v_cache,
+-    __nv_bfloat16 *__restrict__ hidden_buffer,
++    const float *__restrict__ cos_table,
++    const float *__restrict__ sin_table,
++    float *__restrict__ k_cache, float *__restrict__ v_cache,
++    float *__restrict__ hidden_buffer,
+     float *__restrict__ g_activations, float *__restrict__ g_residual,
+     float *__restrict__ g_q, float *__restrict__ g_k, float *__restrict__ g_v,
+     float *__restrict__ g_attn_out, float *__restrict__ g_mlp_intermediate,
+@@ -1225,30 +1223,14 @@
+ 
+   // Reset barrier counters + flags on-device
+   if (block_id == 0 && threadIdx.x == 0) {
+-    *barrier_counter = 0;
+-    *barrier_sense = 0;
+     atomicExch(kv_flag, 0u);
+     atomicExch(attn_flag, 0u);
+   }
+   __syncthreads();
+-  if (threadIdx.x == 0) {
+-    asm volatile("fence.acq_rel.gpu;" ::: "memory");
+-    unsigned int arrived = atomicAdd(barrier_counter, 1);
+-    if (arrived == (unsigned int)num_blocks - 1) {
+-      *barrier_counter = 0;
+-      asm volatile("fence.acq_rel.gpu;" ::: "memory");
+-      atomicAdd(barrier_sense, 1);
+-    } else {
+-      volatile unsigned int *vg = (volatile unsigned int *)barrier_sense;
+-      while (*vg == 0) {
+-      }
+-    }
+-    asm volatile("fence.acq_rel.gpu;" ::: "memory");
+-  }
+-  __syncthreads();
+-
++  unsigned int initial_generation = threadIdx.x == 0 ? atomicAdd(barrier_sense, 0u) : 0u;
+   AtomicGridSync grid{barrier_counter, barrier_sense, (unsigned int)gridDim.x,
+-                      1};
++                      initial_generation};
++  grid.sync();
+ 
+   // First layer reads embed row directly (no separate embed + barrier needed)
+   const __nv_bfloat16 *embed_row = embed_weight + input_token_id * HIDDEN_SIZE;
+@@ -1257,16 +1239,16 @@
+ 
+   for (int layer = 0; layer < num_layers; layer++) {
+     const LDGLayerWeights &w = layer_weights[layer];
+-    __nv_bfloat16 *layer_k_cache = k_cache + layer * kv_cache_layer_stride;
+-    __nv_bfloat16 *layer_v_cache = v_cache + layer * kv_cache_layer_stride;
++    float *layer_k_cache = k_cache + layer * kv_cache_layer_stride;
++    float *layer_v_cache = v_cache + layer * kv_cache_layer_stride;
+ 
+     // Layer 0: read directly from embedding table. Other layers: from
+     // hidden_buffer.
+-    const __nv_bfloat16 *layer_input = (layer == 0) ? embed_row : hidden_buffer;
++    const void *layer_input = (layer == 0) ? (const void *)embed_row : (const void *)hidden_buffer;
+ 
+     ldg_matvec_qkv(grid, layer_input, w.input_layernorm_weight, w.q_proj_weight,
+                    w.k_proj_weight, w.v_proj_weight, g_activations, g_residual,
+-                   g_q, g_k, g_v);
++                   g_q, g_k, g_v, layer == 0);
+ 
+     ldg_attention(grid, g_q, g_k, g_v, layer_k_cache, layer_v_cache, g_attn_out,
+                   cache_len, max_seq_len, attn_scale, w.q_norm_weight,
+@@ -1287,12 +1269,12 @@
+     int lane_id = threadIdx.x % WARP_SIZE;
+     float local_sum_sq = 0.0f;
+     for (int i = threadIdx.x; i < HIDDEN_SIZE; i += LDG_BLOCK_SIZE * 2) {
+-      float v0 = __bfloat162float(hidden_buffer[i]);
++      float v0 = hidden_buffer[i];
+       g_activations[i] = v0;
+       local_sum_sq += v0 * v0;
+       int i1 = i + LDG_BLOCK_SIZE;
+       if (i1 < HIDDEN_SIZE) {
+-        float v1 = __bfloat162float(hidden_buffer[i1]);
++        float v1 = hidden_buffer[i1];
+         g_activations[i1] = v1;
+         local_sum_sq += v1 * v1;
+       }
+@@ -1325,10 +1307,10 @@
+     const __nv_bfloat16 *__restrict__ embed_weight,
+     const LDGLayerWeights *__restrict__ layer_weights,
+     const __nv_bfloat16 *__restrict__ final_norm_weight,
+-    const __nv_bfloat16 *__restrict__ cos_table,
+-    const __nv_bfloat16 *__restrict__ sin_table,
+-    __nv_bfloat16 *__restrict__ k_cache, __nv_bfloat16 *__restrict__ v_cache,
+-    __nv_bfloat16 *__restrict__ hidden_buffer,
++    const float *__restrict__ cos_table,
++    const float *__restrict__ sin_table,
++    float *__restrict__ k_cache, float *__restrict__ v_cache,
++    float *__restrict__ hidden_buffer,
+     float *__restrict__ g_activations, float *__restrict__ g_residual,
+     float *__restrict__ g_q, float *__restrict__ g_k, float *__restrict__ g_v,
+     float *__restrict__ g_attn_out, float *__restrict__ g_mlp_intermediate,
+@@ -1343,30 +1325,14 @@
+   int num_blocks = gridDim.x;
+ 
+   if (block_id == 0 && threadIdx.x == 0) {
+-    *barrier_counter = 0;
+-    *barrier_sense = 0;
+     atomicExch(kv_flag, 0u);
+     atomicExch(attn_flag, 0u);
+   }
+   __syncthreads();
+-  if (threadIdx.x == 0) {
+-    asm volatile("fence.acq_rel.gpu;" ::: "memory");
+-    unsigned int arrived = atomicAdd(barrier_counter, 1);
+-    if (arrived == (unsigned int)num_blocks - 1) {
+-      *barrier_counter = 0;
+-      asm volatile("fence.acq_rel.gpu;" ::: "memory");
+-      atomicAdd(barrier_sense, 1);
+-    } else {
+-      volatile unsigned int *vg = (volatile unsigned int *)barrier_sense;
+-      while (*vg == 0) {
+-      }
+-    }
+-    asm volatile("fence.acq_rel.gpu;" ::: "memory");
+-  }
+-  __syncthreads();
+-
++  unsigned int initial_generation = threadIdx.x == 0 ? atomicAdd(barrier_sense, 0u) : 0u;
+   AtomicGridSync grid{barrier_counter, barrier_sense, (unsigned int)gridDim.x,
+-                      1};
++                      initial_generation};
++  grid.sync();
+ 
+   const __nv_bfloat16 *embed_row = embed_weight + input_token_id * HIDDEN_SIZE;
+ 
+@@ -1374,14 +1340,14 @@
+ 
+   for (int layer = 0; layer < num_layers; layer++) {
+     const LDGLayerWeights &w = layer_weights[layer];
+-    __nv_bfloat16 *layer_k_cache = k_cache + layer * kv_cache_layer_stride;
+-    __nv_bfloat16 *layer_v_cache = v_cache + layer * kv_cache_layer_stride;
+-
+-    const __nv_bfloat16 *layer_input = (layer == 0) ? embed_row : hidden_buffer;
++    float *layer_k_cache = k_cache + layer * kv_cache_layer_stride;
++    float *layer_v_cache = v_cache + layer * kv_cache_layer_stride;
++
++    const void *layer_input = (layer == 0) ? (const void *)embed_row : (const void *)hidden_buffer;
+ 
+     ldg_matvec_qkv(grid, layer_input, w.input_layernorm_weight, w.q_proj_weight,
+                    w.k_proj_weight, w.v_proj_weight, g_activations, g_residual,
+-                   g_q, g_k, g_v);
++                   g_q, g_k, g_v, layer == 0);
+ 
+     ldg_attention(grid, g_q, g_k, g_v, layer_k_cache, layer_v_cache, g_attn_out,
+                   cache_len, max_seq_len, attn_scale, w.q_norm_weight,
+@@ -1401,12 +1367,12 @@
+     int lane_id = threadIdx.x % WARP_SIZE;
+     float local_sum_sq = 0.0f;
+     for (int i = threadIdx.x; i < HIDDEN_SIZE; i += LDG_BLOCK_SIZE * 2) {
+-      float v0 = __bfloat162float(hidden_buffer[i]);
++      float v0 = hidden_buffer[i];
+       g_activations[i] = v0;
+       local_sum_sq += v0 * v0;
+       int i1 = i + LDG_BLOCK_SIZE;
+       if (i1 < HIDDEN_SIZE) {
+-        float v1 = __bfloat162float(hidden_buffer[i1]);
++        float v1 = hidden_buffer[i1];
+         g_activations[i1] = v1;
+         local_sum_sq += v1 * v1;
+       }
+@@ -1501,9 +1467,9 @@
+   ldg_decode_kernel_direct<<<LDG_NUM_BLOCKS, LDG_BLOCK_SIZE, 0, stream>>>(
+       (const __nv_bfloat16 *)embed_weight, layer_weights,
+       (const __nv_bfloat16 *)final_norm_weight,
+-      (const __nv_bfloat16 *)cos_table, (const __nv_bfloat16 *)sin_table,
+-      (__nv_bfloat16 *)k_cache, (__nv_bfloat16 *)v_cache,
+-      (__nv_bfloat16 *)hidden_buffer, (float *)g_activations,
++      (const float *)cos_table, (const float *)sin_table,
++      (float *)k_cache, (float *)v_cache,
++      (float *)hidden_buffer, (float *)g_activations,
+       (float *)g_residual, (float *)g_q, (float *)g_k, (float *)g_v,
+       (float *)g_attn_out, (float *)g_mlp_intermediate, (float *)g_normalized,
+       d_barrier_counter, d_barrier_sense, d_kv_flag, d_attn_flag, num_layers,
+@@ -1539,9 +1505,9 @@
+   ldg_decode_kernel_persistent<<<LDG_NUM_BLOCKS, LDG_BLOCK_SIZE, 0, stream>>>(
+       (const __nv_bfloat16 *)embed_weight, layer_weights,
+       (const __nv_bfloat16 *)final_norm_weight,
+-      (const __nv_bfloat16 *)cos_table, (const __nv_bfloat16 *)sin_table,
+-      (__nv_bfloat16 *)k_cache, (__nv_bfloat16 *)v_cache,
+-      (__nv_bfloat16 *)hidden_buffer, (float *)g_activations,
++      (const float *)cos_table, (const float *)sin_table,
++      (float *)k_cache, (float *)v_cache,
++      (float *)hidden_buffer, (float *)g_activations,
+       (float *)g_residual, (float *)g_q, (float *)g_k, (float *)g_v,
+       (float *)g_attn_out, (float *)g_mlp_intermediate, (float *)g_normalized,
+       d_barrier_counter, d_barrier_sense, d_kv_flag, d_attn_flag, num_layers,
+@@ -1595,9 +1561,9 @@
+     ldg_decode_kernel_persistent<<<LDG_NUM_BLOCKS, LDG_BLOCK_SIZE, 0, stream>>>(
+         (const __nv_bfloat16 *)embed_weight, layer_weights,
+         (const __nv_bfloat16 *)final_norm_weight,
+-        (const __nv_bfloat16 *)cos_table, (const __nv_bfloat16 *)sin_table,
+-        (__nv_bfloat16 *)k_cache, (__nv_bfloat16 *)v_cache,
+-        (__nv_bfloat16 *)hidden_buffer, (float *)g_activations,
++        (const float *)cos_table, (const float *)sin_table,
++        (float *)k_cache, (float *)v_cache,
++        (float *)hidden_buffer, (float *)g_activations,
+         (float *)g_residual, (float *)g_q, (float *)g_k, (float *)g_v,
+         (float *)g_attn_out, (float *)g_mlp_intermediate, (float *)g_normalized,
+         d_barrier_counter, d_barrier_sense, d_kv_flag, d_attn_flag, num_layers,
