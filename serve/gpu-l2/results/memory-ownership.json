@@ -1,0 +1,2500 @@
+{
+  "direct-dma": {
+    "variant": "direct-dma",
+    "driver_commit": "d936ba3ade3ff3097a26e94dabd56bdf695546c3",
+    "kernel_commit": "b0874bbeee4714d751a13dd002782960ab81403f",
+    "passed": true,
+    "raw_runner_pass": true,
+    "artifacts": {
+      "vmlinux": {
+        "bytes": 144275000,
+        "sha256": "8f642349f89e52a5779d8d164e9c8ca659583e8856d72168962e3b4040c14d7c",
+        "sections": {
+          ".text": 6455072,
+          ".rodata": 127016384,
+          ".data": 735968,
+          ".bss": 2863104
+        }
+      },
+      "bzImage": {
+        "bytes": 95298560,
+        "sha256": "6f38ea0fb0608d28e1e9a38c50a44536c5e2470d822d71fc151035b7982f7c45",
+        "sections": {
+          ".text": 95281152,
+          ".rodata": 0,
+          ".data": 1024,
+          ".bss": 0
+        }
+      },
+      "nvidia-core.o": {
+        "bytes": 22788280,
+        "sha256": "d52283e597123b350fa7c1efe75324e8822ab30c054a34314a8e75280c5dbc23",
+        "sections": {
+          ".text": 3845750,
+          ".rodata": 10112855,
+          ".data": 55467,
+          ".bss": 32646
+        }
+      }
+    },
+    "host_after": {
+      "0000:02:00.0": {
+        "vendor": "0x10de",
+        "driver": "vfio-pci"
+      },
+      "0000:02:00.1": {
+        "vendor": "0x10de",
+        "driver": "vfio-pci"
+      },
+      "0000:00:0d.0": {
+        "vendor": "0x8086",
+        "driver": "vfio-pci"
+      },
+      "0000:00:0d.2": {
+        "vendor": "0x8086",
+        "driver": "vfio-pci"
+      }
+    },
+    "counts": {
+      "sends": 201,
+      "replies": 217,
+      "reads": 1233508,
+      "writes": 19463,
+      "overflow": 0
+    },
+    "rpc_counts": [
+      "L2_NATIVE_RPC id=4 sends=3 replies=3",
+      "L2_NATIVE_RPC id=10 sends=19 replies=19",
+      "L2_NATIVE_RPC id=70 sends=1 replies=1",
+      "L2_NATIVE_RPC id=71 sends=1 replies=1",
+      "L2_NATIVE_RPC id=76 sends=112 replies=112",
+      "L2_NATIVE_RPC id=103 sends=64 replies=64",
+      "L2_NATIVE_RPC id=228 sends=1 replies=1",
+      "L2_NATIVE_RPC id=4108 sends=0 replies=2",
+      "L2_NATIVE_RPC id=4124 sends=0 replies=14"
+    ],
+    "control_counts": [
+      {
+        "cmd": 545262145,
+        "sends": 1,
+        "replies": 1,
+        "failed": 0,
+        "params_min": 20492,
+        "params_max": 20492
+      },
+      {
+        "cmd": 545259952,
+        "sends": 2,
+        "replies": 2,
+        "failed": 0,
+        "params_min": 1284,
+        "params_max": 1284
+      },
+      {
+        "cmd": 545262215,
+        "sends": 1,
+        "replies": 1,
+        "failed": 1,
+        "params_min": 1072,
+        "params_max": 1072
+      },
+      {
+        "cmd": 545262144,
+        "sends": 1,
+        "replies": 1,
+        "failed": 0,
+        "params_min": 24580,
+        "params_max": 24580
+      },
+      {
+        "cmd": 545263890,
+        "sends": 1,
+        "replies": 1,
+        "failed": 0,
+        "params_min": 3340,
+        "params_max": 3340
+      },
+      {
+        "cmd": 545262172,
+        "sends": 1,
+        "replies": 1,
+        "failed": 0,
+        "params_min": 2112,
+        "params_max": 2112
+      },
+      {
+        "cmd": 545262108,
+        "sends": 1,
+        "replies": 1,
+        "failed": 0,
+        "params_min": 40,
+        "params_max": 40
+      },
+      {
+        "cmd": 545265667,
+        "sends": 1,
+        "replies": 1,
+        "failed": 0,
+        "params_min": 200,
+        "params_max": 200
+      },
+      {
+        "cmd": 545262155,
+        "sends": 1,
+        "replies": 1,
+        "failed": 0,
+        "params_min": 4,
+        "params_max": 4
+      },
+      {
+        "cmd": 545262323,
+        "sends": 2,
+        "replies": 2,
+        "failed": 0,
+        "params_min": 2,
+        "params_max": 2
+      },
+      {
+        "cmd": 545262252,
+        "sends": 1,
+        "replies": 1,
+        "failed": 0,
+        "params_min": 4,
+        "params_max": 4
+      },
+      {
+        "cmd": 545262177,
+        "sends": 21,
+        "replies": 21,
+        "failed": 0,
+        "params_min": 8,
+        "params_max": 8
+      },
+      {
+        "cmd": 545270280,
+        "sends": 6,
+        "replies": 6,
+        "failed": 0,
+        "params_min": 4,
+        "params_max": 4
+      },
+      {
+        "cmd": 545262334,
+        "sends": 1,
+        "replies": 1,
+        "failed": 0,
+        "params_min": 16,
+        "params_max": 16
+      },
+      {
+        "cmd": 545262335,
+        "sends": 1,
+        "replies": 1,
+        "failed": 0,
+        "params_min": 16,
+        "params_max": 16
+      },
+      {
+        "cmd": 545260289,
+        "sends": 3,
+        "replies": 3,
+        "failed": 0,
+        "params_min": 20,
+        "params_max": 20
+      },
+      {
+        "cmd": 545262169,
+        "sends": 1,
+        "replies": 1,
+        "failed": 0,
+        "params_min": 16,
+        "params_max": 16
+      },
+      {
+        "cmd": 545262188,
+        "sends": 3,
+        "replies": 3,
+        "failed": 0,
+        "params_min": 4,
+        "params_max": 4
+      },
+      {
+        "cmd": 545262081,
+        "sends": 1,
+        "replies": 1,
+        "failed": 0,
+        "params_min": 32,
+        "params_max": 32
+      },
+      {
+        "cmd": 545262278,
+        "sends": 1,
+        "replies": 1,
+        "failed": 0,
+        "params_min": 4104,
+        "params_max": 4104
+      },
+      {
+        "cmd": 545262303,
+        "sends": 1,
+        "replies": 1,
+        "failed": 0,
+        "params_min": 8388,
+        "params_max": 8388
+      },
+      {
+        "cmd": 545262153,
+        "sends": 1,
+        "replies": 1,
+        "failed": 0,
+        "params_min": 24,
+        "params_max": 24
+      },
+      {
+        "cmd": 545262208,
+        "sends": 2,
+        "replies": 2,
+        "failed": 0,
+        "params_min": 16,
+        "params_max": 16
+      },
+      {
+        "cmd": 7536977,
+        "sends": 1,
+        "replies": 1,
+        "failed": 0,
+        "params_min": 40,
+        "params_max": 40
+      },
+      {
+        "cmd": 545270287,
+        "sends": 2,
+        "replies": 2,
+        "failed": 0,
+        "params_min": 32,
+        "params_max": 32
+      },
+      {
+        "cmd": 545270278,
+        "sends": 2,
+        "replies": 2,
+        "failed": 0,
+        "params_min": 4,
+        "params_max": 4
+      },
+      {
+        "cmd": 545270286,
+        "sends": 1,
+        "replies": 1,
+        "failed": 0,
+        "params_min": 136,
+        "params_max": 136
+      },
+      {
+        "cmd": 545270285,
+        "sends": 1,
+        "replies": 1,
+        "failed": 0,
+        "params_min": 284,
+        "params_max": 284
+      },
+      {
+        "cmd": 545262258,
+        "sends": 1,
+        "replies": 1,
+        "failed": 0,
+        "params_min": 4,
+        "params_max": 4
+      },
+      {
+        "cmd": 545262259,
+        "sends": 1,
+        "replies": 1,
+        "failed": 0,
+        "params_min": 144,
+        "params_max": 144
+      },
+      {
+        "cmd": 545262239,
+        "sends": 1,
+        "replies": 1,
+        "failed": 0,
+        "params_min": 184,
+        "params_max": 184
+      },
+      {
+        "cmd": 545262111,
+        "sends": 1,
+        "replies": 1,
+        "failed": 0,
+        "params_min": 184,
+        "params_max": 184
+      },
+      {
+        "cmd": 545262122,
+        "sends": 1,
+        "replies": 1,
+        "failed": 0,
+        "params_min": 4032,
+        "params_max": 4032
+      },
+      {
+        "cmd": 545262118,
+        "sends": 1,
+        "replies": 1,
+        "failed": 0,
+        "params_min": 10848,
+        "params_max": 10848
+      },
+      {
+        "cmd": 545262114,
+        "sends": 1,
+        "replies": 1,
+        "failed": 0,
+        "params_min": 81952,
+        "params_max": 81952
+      },
+      {
+        "cmd": 545262128,
+        "sends": 1,
+        "replies": 1,
+        "failed": 0,
+        "params_min": 2048,
+        "params_max": 2048
+      },
+      {
+        "cmd": 545262124,
+        "sends": 1,
+        "replies": 1,
+        "failed": 0,
+        "params_min": 320,
+        "params_max": 320
+      },
+      {
+        "cmd": 545262126,
+        "sends": 1,
+        "replies": 1,
+        "failed": 0,
+        "params_min": 96,
+        "params_max": 96
+      },
+      {
+        "cmd": 545262132,
+        "sends": 1,
+        "replies": 1,
+        "failed": 0,
+        "params_min": 72,
+        "params_max": 72
+      },
+      {
+        "cmd": 545262339,
+        "sends": 1,
+        "replies": 1,
+        "failed": 0,
+        "params_min": 16352,
+        "params_max": 16352
+      },
+      {
+        "cmd": 545262341,
+        "sends": 1,
+        "replies": 1,
+        "failed": 0,
+        "params_min": 16352,
+        "params_max": 16352
+      },
+      {
+        "cmd": 545262141,
+        "sends": 1,
+        "replies": 1,
+        "failed": 0,
+        "params_min": 32,
+        "params_max": 32
+      },
+      {
+        "cmd": 545262143,
+        "sends": 1,
+        "replies": 1,
+        "failed": 0,
+        "params_min": 256,
+        "params_max": 256
+      },
+      {
+        "cmd": 545262152,
+        "sends": 1,
+        "replies": 1,
+        "failed": 0,
+        "params_min": 8,
+        "params_max": 8
+      },
+      {
+        "cmd": 545262130,
+        "sends": 1,
+        "replies": 1,
+        "failed": 0,
+        "params_min": 1664,
+        "params_max": 1664
+      },
+      {
+        "cmd": 2431713542,
+        "sends": 6,
+        "replies": 6,
+        "failed": 0,
+        "params_min": 184,
+        "params_max": 184
+      },
+      {
+        "cmd": 2691629315,
+        "sends": 3,
+        "replies": 3,
+        "failed": 0,
+        "params_min": 3,
+        "params_max": 3
+      },
+      {
+        "cmd": 2691629316,
+        "sends": 1,
+        "replies": 1,
+        "failed": 0,
+        "params_min": 4,
+        "params_max": 4
+      },
+      {
+        "cmd": 545259819,
+        "sends": 3,
+        "replies": 3,
+        "failed": 0,
+        "params_min": 560,
+        "params_max": 560
+      },
+      {
+        "cmd": 545259839,
+        "sends": 1,
+        "replies": 1,
+        "failed": 0,
+        "params_min": 136,
+        "params_max": 136
+      },
+      {
+        "cmd": 2429354241,
+        "sends": 1,
+        "replies": 1,
+        "failed": 0,
+        "params_min": 8,
+        "params_max": 8
+      },
+      {
+        "cmd": 545262264,
+        "sends": 1,
+        "replies": 1,
+        "failed": 0,
+        "params_min": 4,
+        "params_max": 4
+      },
+      {
+        "cmd": 545273345,
+        "sends": 1,
+        "replies": 1,
+        "failed": 0,
+        "params_min": 72,
+        "params_max": 72
+      },
+      {
+        "cmd": 545261584,
+        "sends": 1,
+        "replies": 1,
+        "failed": 0,
+        "params_min": 124,
+        "params_max": 124
+      },
+      {
+        "cmd": 1076625665,
+        "sends": 1,
+        "replies": 1,
+        "failed": 0,
+        "params_min": 16,
+        "params_max": 16
+      },
+      {
+        "cmd": 7536903,
+        "sends": 1,
+        "replies": 1,
+        "failed": 0,
+        "params_min": 12,
+        "params_max": 12
+      },
+      {
+        "cmd": 7537291,
+        "sends": 8,
+        "replies": 8,
+        "failed": 0,
+        "params_min": 56,
+        "params_max": 56
+      },
+      {
+        "cmd": 7537169,
+        "sends": 3,
+        "replies": 3,
+        "failed": 0,
+        "params_min": 16,
+        "params_max": 16
+      },
+      {
+        "cmd": 2691432714,
+        "sends": 1,
+        "replies": 1,
+        "failed": 0,
+        "params_min": 88,
+        "params_max": 88
+      },
+      {
+        "cmd": 2691432705,
+        "sends": 1,
+        "replies": 1,
+        "failed": 0,
+        "params_min": 3,
+        "params_max": 3
+      }
+    ],
+    "launch_phases": [
+      {
+        "sends": 0,
+        "replies": 0,
+        "rm_reads": 0,
+        "rm_writes": 0
+      }
+    ],
+    "resource_classes": [
+      {
+        "id": "0x0",
+        "cpu_created": 13,
+        "alloc_rpc": 12,
+        "gpu_ok": 12,
+        "gpu_failed": 0,
+        "info_lookups": 78,
+        "info_misses": 0
+      },
+      {
+        "id": "0x80",
+        "cpu_created": 12,
+        "alloc_rpc": 12,
+        "gpu_ok": 12,
+        "gpu_failed": 0,
+        "info_lookups": 99,
+        "info_misses": 0
+      },
+      {
+        "id": "0x2080",
+        "cpu_created": 12,
+        "alloc_rpc": 12,
+        "gpu_ok": 12,
+        "gpu_failed": 0,
+        "info_lookups": 211,
+        "info_misses": 0
+      },
+      {
+        "id": "0x8f",
+        "cpu_created": 1,
+        "alloc_rpc": 0,
+        "gpu_ok": 0,
+        "gpu_failed": 0,
+        "info_lookups": 7,
+        "info_misses": 0
+      },
+      {
+        "id": "0x73",
+        "cpu_created": 2,
+        "alloc_rpc": 2,
+        "gpu_ok": 2,
+        "gpu_failed": 0,
+        "info_lookups": 46,
+        "info_misses": 0
+      },
+      {
+        "id": "0x503c",
+        "cpu_created": 1,
+        "alloc_rpc": 0,
+        "gpu_ok": 0,
+        "gpu_failed": 0,
+        "info_lookups": 7,
+        "info_misses": 0
+      },
+      {
+        "id": "0x7e",
+        "cpu_created": 4,
+        "alloc_rpc": 3,
+        "gpu_ok": 3,
+        "gpu_failed": 0,
+        "info_lookups": 35,
+        "info_misses": 0
+      },
+      {
+        "id": "0x3e",
+        "cpu_created": 11,
+        "alloc_rpc": 0,
+        "gpu_ok": 0,
+        "gpu_failed": 0,
+        "info_lookups": 77,
+        "info_misses": 0
+      },
+      {
+        "id": "0x50a0",
+        "cpu_created": 6,
+        "alloc_rpc": 0,
+        "gpu_ok": 0,
+        "gpu_failed": 0,
+        "info_lookups": 42,
+        "info_misses": 0
+      },
+      {
+        "id": "0x90f1",
+        "cpu_created": 3,
+        "alloc_rpc": 6,
+        "gpu_ok": 6,
+        "gpu_failed": 0,
+        "info_lookups": 33,
+        "info_misses": 0
+      },
+      {
+        "id": "0x40",
+        "cpu_created": 5,
+        "alloc_rpc": 0,
+        "gpu_ok": 0,
+        "gpu_failed": 0,
+        "info_lookups": 35,
+        "info_misses": 0
+      },
+      {
+        "id": "0xca6f",
+        "cpu_created": 3,
+        "alloc_rpc": 3,
+        "gpu_ok": 3,
+        "gpu_failed": 0,
+        "info_lookups": 24,
+        "info_misses": 0
+      },
+      {
+        "id": "0xa06c",
+        "cpu_created": 5,
+        "alloc_rpc": 1,
+        "gpu_ok": 1,
+        "gpu_failed": 0,
+        "info_lookups": 40,
+        "info_misses": 0
+      },
+      {
+        "id": "0x90",
+        "cpu_created": 5,
+        "alloc_rpc": 0,
+        "gpu_ok": 0,
+        "gpu_failed": 0,
+        "info_lookups": 35,
+        "info_misses": 0
+      },
+      {
+        "id": "0x9067",
+        "cpu_created": 9,
+        "alloc_rpc": 1,
+        "gpu_ok": 1,
+        "gpu_failed": 0,
+        "info_lookups": 64,
+        "info_misses": 0
+      },
+      {
+        "id": "0xcab5",
+        "cpu_created": 2,
+        "alloc_rpc": 2,
+        "gpu_ok": 2,
+        "gpu_failed": 0,
+        "info_lookups": 18,
+        "info_misses": 0
+      },
+      {
+        "id": "0xa06f",
+        "cpu_created": 0,
+        "alloc_rpc": 0,
+        "gpu_ok": 0,
+        "gpu_failed": 0,
+        "info_lookups": 8,
+        "info_misses": 0
+      },
+      {
+        "id": "0xc36f",
+        "cpu_created": 1,
+        "alloc_rpc": 1,
+        "gpu_ok": 1,
+        "gpu_failed": 0,
+        "info_lookups": 12,
+        "info_misses": 0
+      },
+      {
+        "id": "0xc2",
+        "cpu_created": 1,
+        "alloc_rpc": 0,
+        "gpu_ok": 0,
+        "gpu_failed": 0,
+        "info_lookups": 7,
+        "info_misses": 0
+      },
+      {
+        "id": "0xce97",
+        "cpu_created": 0,
+        "alloc_rpc": 1,
+        "gpu_ok": 1,
+        "gpu_failed": 0,
+        "info_lookups": 0,
+        "info_misses": 0
+      },
+      {
+        "id": "0x90cd",
+        "cpu_created": 0,
+        "alloc_rpc": 1,
+        "gpu_ok": 1,
+        "gpu_failed": 0,
+        "info_lookups": 2,
+        "info_misses": 0
+      },
+      {
+        "id": "0x90d0",
+        "cpu_created": 0,
+        "alloc_rpc": 1,
+        "gpu_ok": 1,
+        "gpu_failed": 0,
+        "info_lookups": 1,
+        "info_misses": 0
+      },
+      {
+        "id": "0x70",
+        "cpu_created": 2,
+        "alloc_rpc": 2,
+        "gpu_ok": 2,
+        "gpu_failed": 0,
+        "info_lookups": 16,
+        "info_misses": 0
+      },
+      {
+        "id": "0x2",
+        "cpu_created": 2,
+        "alloc_rpc": 0,
+        "gpu_ok": 0,
+        "gpu_failed": 0,
+        "info_lookups": 14,
+        "info_misses": 0
+      },
+      {
+        "id": "0x902d",
+        "cpu_created": 0,
+        "alloc_rpc": 1,
+        "gpu_ok": 1,
+        "gpu_failed": 0,
+        "info_lookups": 0,
+        "info_misses": 0
+      },
+      {
+        "id": "0x402c",
+        "cpu_created": 1,
+        "alloc_rpc": 1,
+        "gpu_ok": 1,
+        "gpu_failed": 0,
+        "info_lookups": 10,
+        "info_misses": 0
+      },
+      {
+        "id": "0xc96f",
+        "cpu_created": 1,
+        "alloc_rpc": 1,
+        "gpu_ok": 1,
+        "gpu_failed": 0,
+        "info_lookups": 8,
+        "info_misses": 0
+      },
+      {
+        "id": "0xcec0",
+        "cpu_created": 0,
+        "alloc_rpc": 1,
+        "gpu_ok": 1,
+        "gpu_failed": 0,
+        "info_lookups": 0,
+        "info_misses": 0
+      }
+    ],
+    "cpu_created": 102,
+    "cpu_classes": 22,
+    "gpu_alloc_ok": 64,
+    "gpu_alloc_failed": 0,
+    "lookup_classes": 25,
+    "catalog_entries": [
+      25
+    ],
+    "register_offsets": 17739,
+    "register_set_sha256": "9f833854a101f6fa0c6cbce051123ca0bdbbce5217e2e1f0239c56b175ef7355",
+    "core_compilation_products": 1101,
+    "boot_sha256": "14339dddff46fb76a8715c8ce8b9208e6bcc3c5d2a241c5da6d32fd82d154ce6",
+    "witnesses": [
+      "NVRM: GPU0 l2_gsp_promote_context: L2_DIRECT_PROMOTE status=0x0 entries=9",
+      "NVRM: GPU0 l2_prepare_context_locked: L2_CONTEXT_PREP class=0xce97 entries=9 cpu_gr_object=0",
+      "NVRM: GPU0 l2_prepare_context_locked: L2_CONTEXT_STATUS status=0x0",
+      "NVRM: GPU0 l2_replay_golden_object: L2_GOLDEN_OBJECT class=0xce97 status=0x0",
+      "NVRM: GPU0 l2_gsp_promote_context: L2_DIRECT_PROMOTE status=0x0 entries=8",
+      "NVRM: GPU0 l2_prepare_context_locked: L2_CONTEXT_PREP class=0x902d entries=8 cpu_gr_object=0",
+      "NVRM: GPU0 l2_prepare_context_locked: L2_CONTEXT_STATUS status=0x0",
+      "NVRM: GPU0 l2_replay_golden_object: L2_GOLDEN_OBJECT class=0x902d status=0x0",
+      "L1_RM_PROBE_PASS gpu=0x00000001 classes=122 no_userspace=1",
+      "NVRM: l2_direct_memory_map: L2_DIRECT_DMA unmap=0 memory=0xcaf00008 va=0x120000000 heap_before=140736951480320 heap_after=140736949383168 reserved=2097152 status=0x0",
+      "NVRM: l2_direct_memory_map: L2_DIRECT_DMA unmap=0 memory=0xcaf00009 va=0x120200000 heap_before=140736949383168 heap_after=140736949317632 reserved=65536 status=0x0",
+      "NVRM: l2_direct_memory_map: L2_DIRECT_DMA unmap=0 memory=0xcaf0000a va=0x120210000 heap_before=140736949317632 heap_after=140736949313536 reserved=4096 status=0x0",
+      "L2_DIRECT_BAR0 pci=0000:00:01.0 bar=0x0000000080000000 offset=0xbb0000 bytes=65536 mapped=1",
+      "NVRM: l2_gsp_promote_context: L2_DIRECT_PROMOTE status=0x0 entries=4",
+      "NVRM: l2_prepare_context_locked: L2_CONTEXT_PREP class=0xcec0 entries=4 cpu_gr_object=0",
+      "NVRM: l2_prepare_context_locked: L2_CONTEXT_STATUS status=0x0",
+      "NVRM: l2_gsp_compute_alloc: L2_DIRECT_COMPUTE status=0x0 client=0xc1d0000c parent=0xcaf0000b object=0xe2000001",
+      "L1_REPLAY_REQUEST done=1 first=7 last=100 correct=1 gpget=0",
+      "L1_REPLAY_PERSISTENT_PASS words=32 first=7 last=100 cpl=0 no_userspace=1",
+      "L2_LAUNCH_DELTA sends=0 replies=0 rm_reads=0 rm_writes=0",
+      "NVRM: l2_direct_memory_map: L2_DIRECT_DMA unmap=1 memory=0xcaf0000a va=0x120210000 heap_before=140736949313536 heap_after=140736949317632 reserved=0 status=0x0",
+      "NVRM: l2_direct_memory_map: L2_DIRECT_DMA unmap=1 memory=0xcaf00009 va=0x120200000 heap_before=140736949317632 heap_after=140736949383168 reserved=0 status=0x0",
+      "NVRM: l2_direct_memory_map: L2_DIRECT_DMA unmap=1 memory=0xcaf00008 va=0x120000000 heap_before=140736949383168 heap_after=140736951480320 reserved=0 status=0x0",
+      "L2_DIRECT_BAR0_UNMAP status=0x0",
+      "NVRM: l2_watchdog_roundtrip: L2_WATCHDOG_STATE flags=0x3 robust=1 power=1",
+      "NVRM: l2_watchdog_roundtrip: L2_WATCHDOG_DIRECT_PASS sentinel=0xffff completion=0x0",
+      "NVRM: l2_watchdog_roundtrip: L2_WATCHDOG_QUEUE token=0x40000001 get=0 put=3",
+      "NVRM: l2_watchdog_roundtrip: L2_WATCHDOG_DIRECT_STATUS status=0x0",
+      "L1_RM_FREE status=0x00000000",
+      "modelos: MODELOS_PRIVILEGE cpl=0 cs=0x10 active_mm_init=1",
+      "modelos: MODELOS_READY workers=4 pid=1 pid1_mm=none uptime_ns=10448870921"
+    ],
+    "context": {
+      "run": "direct-dma",
+      "log_sha256": "14339dddff46fb76a8715c8ce8b9208e6bcc3c5d2a241c5da6d32fd82d154ce6",
+      "packets": [
+        {
+          "index": 0,
+          "sha256": "9da4612f2b41994c56036ba766443af47d66e3f20789f50608978c4cc227dc30",
+          "engine": 1,
+          "client": 3252682760,
+          "channel": 3132751941,
+          "entries": [
+            {
+              "id": 0,
+              "bytes": 3633152,
+              "phys_attr": 4,
+              "initialize": 1,
+              "nonmapped": 0,
+              "gpu_physical": 33930907648,
+              "gpu_virtual": 4831969280
+            },
+            {
+              "id": 2,
+              "bytes": 36864,
+              "phys_attr": 4,
+              "initialize": 1,
+              "nonmapped": 0,
+              "gpu_physical": 33934606336,
+              "gpu_virtual": 4835602432
+            },
+            {
+              "id": 3,
+              "bytes": 0,
+              "phys_attr": 0,
+              "initialize": 0,
+              "nonmapped": 0,
+              "gpu_physical": 0,
+              "gpu_virtual": 4836163584
+            },
+            {
+              "id": 4,
+              "bytes": 0,
+              "phys_attr": 0,
+              "initialize": 0,
+              "nonmapped": 0,
+              "gpu_physical": 0,
+              "gpu_virtual": 4836229120
+            },
+            {
+              "id": 5,
+              "bytes": 0,
+              "phys_attr": 0,
+              "initialize": 0,
+              "nonmapped": 0,
+              "gpu_physical": 0,
+              "gpu_virtual": 4898947072
+            },
+            {
+              "id": 6,
+              "bytes": 0,
+              "phys_attr": 0,
+              "initialize": 0,
+              "nonmapped": 0,
+              "gpu_physical": 0,
+              "gpu_virtual": 4836360192
+            },
+            {
+              "id": 9,
+              "bytes": 65536,
+              "phys_attr": 5,
+              "initialize": 1,
+              "nonmapped": 0,
+              "gpu_physical": 4425187328,
+              "gpu_virtual": 4831903744
+            },
+            {
+              "id": 10,
+              "bytes": 524288,
+              "phys_attr": 4,
+              "initialize": 1,
+              "nonmapped": 1,
+              "gpu_physical": 33874771968,
+              "gpu_virtual": 0
+            },
+            {
+              "id": 11,
+              "bytes": 524288,
+              "phys_attr": 4,
+              "initialize": 1,
+              "nonmapped": 0,
+              "gpu_physical": 33874247680,
+              "gpu_virtual": 4835639296
+            }
+          ]
+        },
+        {
+          "index": 1,
+          "sha256": "a7819cb92e6e15b1424d8374904da1732f4314249ca4c47e2dfa0d870161701d",
+          "engine": 1,
+          "client": 3252682762,
+          "channel": 826366208,
+          "entries": [
+            {
+              "id": 0,
+              "bytes": 3633152,
+              "phys_attr": 4,
+              "initialize": 1,
+              "nonmapped": 0,
+              "gpu_physical": 33931010048,
+              "gpu_virtual": 4831969280
+            },
+            {
+              "id": 2,
+              "bytes": 36864,
+              "phys_attr": 4,
+              "initialize": 1,
+              "nonmapped": 0,
+              "gpu_physical": 33930178560,
+              "gpu_virtual": 4831842304
+            },
+            {
+              "id": 3,
+              "bytes": 0,
+              "phys_attr": 0,
+              "initialize": 0,
+              "nonmapped": 0,
+              "gpu_physical": 0,
+              "gpu_virtual": 4831879168
+            },
+            {
+              "id": 4,
+              "bytes": 0,
+              "phys_attr": 0,
+              "initialize": 0,
+              "nonmapped": 0,
+              "gpu_physical": 0,
+              "gpu_virtual": 4836163584
+            },
+            {
+              "id": 5,
+              "bytes": 0,
+              "phys_attr": 0,
+              "initialize": 0,
+              "nonmapped": 0,
+              "gpu_physical": 0,
+              "gpu_virtual": 4898947072
+            },
+            {
+              "id": 6,
+              "bytes": 0,
+              "phys_attr": 0,
+              "initialize": 0,
+              "nonmapped": 0,
+              "gpu_physical": 0,
+              "gpu_virtual": 4836294656
+            },
+            {
+              "id": 9,
+              "bytes": 0,
+              "phys_attr": 0,
+              "initialize": 0,
+              "nonmapped": 0,
+              "gpu_physical": 0,
+              "gpu_virtual": 4831903744
+            },
+            {
+              "id": 11,
+              "bytes": 0,
+              "phys_attr": 0,
+              "initialize": 0,
+              "nonmapped": 0,
+              "gpu_physical": 0,
+              "gpu_virtual": 4835639296
+            }
+          ]
+        },
+        {
+          "index": 2,
+          "sha256": "ab5568f1ec54ebe6eb9efbb14955ad3b2a20223c4371225b3963e66ca45b9a2f",
+          "engine": 1,
+          "client": 3251634188,
+          "channel": 3404726283,
+          "entries": [
+            {
+              "id": 0,
+              "bytes": 3633152,
+              "phys_attr": 4,
+              "initialize": 1,
+              "nonmapped": 0,
+              "gpu_physical": 655360,
+              "gpu_virtual": 4834131968
+            },
+            {
+              "id": 2,
+              "bytes": 36864,
+              "phys_attr": 4,
+              "initialize": 1,
+              "nonmapped": 0,
+              "gpu_physical": 327680,
+              "gpu_virtual": 4834004992
+            },
+            {
+              "id": 9,
+              "bytes": 0,
+              "phys_attr": 0,
+              "initialize": 0,
+              "nonmapped": 0,
+              "gpu_physical": 0,
+              "gpu_virtual": 4834066432
+            },
+            {
+              "id": 11,
+              "bytes": 0,
+              "phys_attr": 0,
+              "initialize": 0,
+              "nonmapped": 0,
+              "gpu_physical": 0,
+              "gpu_virtual": 4837801984
+            }
+          ]
+        }
+      ],
+      "candidate_static": [
+        {
+          "engine": 1,
+          "entries": [
+            {
+              "id": 0,
+              "bytes": 3633152,
+              "phys_attr": 4,
+              "initialize": 1,
+              "nonmapped": 0
+            },
+            {
+              "id": 2,
+              "bytes": 36864,
+              "phys_attr": 4,
+              "initialize": 1,
+              "nonmapped": 0
+            },
+            {
+              "id": 3,
+              "bytes": 0,
+              "phys_attr": 0,
+              "initialize": 0,
+              "nonmapped": 0
+            },
+            {
+              "id": 4,
+              "bytes": 0,
+              "phys_attr": 0,
+              "initialize": 0,
+              "nonmapped": 0
+            },
+            {
+              "id": 5,
+              "bytes": 0,
+              "phys_attr": 0,
+              "initialize": 0,
+              "nonmapped": 0
+            },
+            {
+              "id": 6,
+              "bytes": 0,
+              "phys_attr": 0,
+              "initialize": 0,
+              "nonmapped": 0
+            },
+            {
+              "id": 9,
+              "bytes": 65536,
+              "phys_attr": 5,
+              "initialize": 1,
+              "nonmapped": 0
+            },
+            {
+              "id": 10,
+              "bytes": 524288,
+              "phys_attr": 4,
+              "initialize": 1,
+              "nonmapped": 1
+            },
+            {
+              "id": 11,
+              "bytes": 524288,
+              "phys_attr": 4,
+              "initialize": 1,
+              "nonmapped": 0
+            }
+          ]
+        },
+        {
+          "engine": 1,
+          "entries": [
+            {
+              "id": 0,
+              "bytes": 3633152,
+              "phys_attr": 4,
+              "initialize": 1,
+              "nonmapped": 0
+            },
+            {
+              "id": 2,
+              "bytes": 36864,
+              "phys_attr": 4,
+              "initialize": 1,
+              "nonmapped": 0
+            },
+            {
+              "id": 3,
+              "bytes": 0,
+              "phys_attr": 0,
+              "initialize": 0,
+              "nonmapped": 0
+            },
+            {
+              "id": 4,
+              "bytes": 0,
+              "phys_attr": 0,
+              "initialize": 0,
+              "nonmapped": 0
+            },
+            {
+              "id": 5,
+              "bytes": 0,
+              "phys_attr": 0,
+              "initialize": 0,
+              "nonmapped": 0
+            },
+            {
+              "id": 6,
+              "bytes": 0,
+              "phys_attr": 0,
+              "initialize": 0,
+              "nonmapped": 0
+            },
+            {
+              "id": 9,
+              "bytes": 0,
+              "phys_attr": 0,
+              "initialize": 0,
+              "nonmapped": 0
+            },
+            {
+              "id": 11,
+              "bytes": 0,
+              "phys_attr": 0,
+              "initialize": 0,
+              "nonmapped": 0
+            }
+          ]
+        },
+        {
+          "engine": 1,
+          "entries": [
+            {
+              "id": 0,
+              "bytes": 3633152,
+              "phys_attr": 4,
+              "initialize": 1,
+              "nonmapped": 0
+            },
+            {
+              "id": 2,
+              "bytes": 36864,
+              "phys_attr": 4,
+              "initialize": 1,
+              "nonmapped": 0
+            },
+            {
+              "id": 9,
+              "bytes": 0,
+              "phys_attr": 0,
+              "initialize": 0,
+              "nonmapped": 0
+            },
+            {
+              "id": 11,
+              "bytes": 0,
+              "phys_attr": 0,
+              "initialize": 0,
+              "nonmapped": 0
+            }
+          ]
+        }
+      ],
+      "caveat": "Sent packets only. GPU acceptance requires the independent cubin and teardown gates; PA/VA/handles are current-boot witnesses."
+    }
+  },
+  "flush-owner": {
+    "variant": "flush-owner",
+    "driver_commit": "17d22ff661a3a3615c4a26ef1ccc16bce233a688",
+    "kernel_commit": "87c6adf32eb18c5f9179b80552935285d85953b8",
+    "passed": true,
+    "raw_runner_pass": true,
+    "artifacts": {
+      "vmlinux": {
+        "bytes": 144277680,
+        "sha256": "db22db845f9fc99419a9217f0a91823f52d08ceec915d19957868f2c95997e1e",
+        "sections": {
+          ".text": 6455744,
+          ".rodata": 127017536,
+          ".data": 736096,
+          ".bss": 2863104
+        }
+      },
+      "bzImage": {
+        "bytes": 95298560,
+        "sha256": "b17fb94464ec99600b05ea2cbea83b5ad01c0f10d07abec020163e694754e2d2",
+        "sections": {
+          ".text": 95281152,
+          ".rodata": 0,
+          ".data": 1024,
+          ".bss": 0
+        }
+      },
+      "nvidia-core.o": {
+        "bytes": 22802616,
+        "sha256": "cf4e74ca5cf5dabcc47222bb2626f0e0a6a5626372a6076619274936139e7425",
+        "sections": {
+          ".text": 3845958,
+          ".rodata": 10114087,
+          ".data": 55531,
+          ".bss": 32646
+        }
+      }
+    },
+    "host_after": {
+      "0000:02:00.0": {
+        "vendor": "0x10de",
+        "driver": "vfio-pci"
+      },
+      "0000:02:00.1": {
+        "vendor": "0x10de",
+        "driver": "vfio-pci"
+      },
+      "0000:00:0d.0": {
+        "vendor": "0x8086",
+        "driver": "vfio-pci"
+      },
+      "0000:00:0d.2": {
+        "vendor": "0x8086",
+        "driver": "vfio-pci"
+      }
+    },
+    "counts": {
+      "sends": 201,
+      "replies": 217,
+      "reads": 1237558,
+      "writes": 19442,
+      "overflow": 0
+    },
+    "rpc_counts": [
+      "L2_NATIVE_RPC id=4 sends=3 replies=3",
+      "L2_NATIVE_RPC id=10 sends=19 replies=19",
+      "L2_NATIVE_RPC id=70 sends=1 replies=1",
+      "L2_NATIVE_RPC id=71 sends=1 replies=1",
+      "L2_NATIVE_RPC id=76 sends=112 replies=112",
+      "L2_NATIVE_RPC id=103 sends=64 replies=64",
+      "L2_NATIVE_RPC id=228 sends=1 replies=1",
+      "L2_NATIVE_RPC id=4108 sends=0 replies=2",
+      "L2_NATIVE_RPC id=4124 sends=0 replies=14"
+    ],
+    "control_counts": [
+      {
+        "cmd": 545262145,
+        "sends": 1,
+        "replies": 1,
+        "failed": 0,
+        "params_min": 20492,
+        "params_max": 20492
+      },
+      {
+        "cmd": 545259952,
+        "sends": 2,
+        "replies": 2,
+        "failed": 0,
+        "params_min": 1284,
+        "params_max": 1284
+      },
+      {
+        "cmd": 545262215,
+        "sends": 1,
+        "replies": 1,
+        "failed": 1,
+        "params_min": 1072,
+        "params_max": 1072
+      },
+      {
+        "cmd": 545262144,
+        "sends": 1,
+        "replies": 1,
+        "failed": 0,
+        "params_min": 24580,
+        "params_max": 24580
+      },
+      {
+        "cmd": 545263890,
+        "sends": 1,
+        "replies": 1,
+        "failed": 0,
+        "params_min": 3340,
+        "params_max": 3340
+      },
+      {
+        "cmd": 545262172,
+        "sends": 1,
+        "replies": 1,
+        "failed": 0,
+        "params_min": 2112,
+        "params_max": 2112
+      },
+      {
+        "cmd": 545262108,
+        "sends": 1,
+        "replies": 1,
+        "failed": 0,
+        "params_min": 40,
+        "params_max": 40
+      },
+      {
+        "cmd": 545265667,
+        "sends": 1,
+        "replies": 1,
+        "failed": 0,
+        "params_min": 200,
+        "params_max": 200
+      },
+      {
+        "cmd": 545262155,
+        "sends": 1,
+        "replies": 1,
+        "failed": 0,
+        "params_min": 4,
+        "params_max": 4
+      },
+      {
+        "cmd": 545262323,
+        "sends": 2,
+        "replies": 2,
+        "failed": 0,
+        "params_min": 2,
+        "params_max": 2
+      },
+      {
+        "cmd": 545262252,
+        "sends": 1,
+        "replies": 1,
+        "failed": 0,
+        "params_min": 4,
+        "params_max": 4
+      },
+      {
+        "cmd": 545262177,
+        "sends": 21,
+        "replies": 21,
+        "failed": 0,
+        "params_min": 8,
+        "params_max": 8
+      },
+      {
+        "cmd": 545270280,
+        "sends": 6,
+        "replies": 6,
+        "failed": 0,
+        "params_min": 4,
+        "params_max": 4
+      },
+      {
+        "cmd": 545262334,
+        "sends": 1,
+        "replies": 1,
+        "failed": 0,
+        "params_min": 16,
+        "params_max": 16
+      },
+      {
+        "cmd": 545262335,
+        "sends": 1,
+        "replies": 1,
+        "failed": 0,
+        "params_min": 16,
+        "params_max": 16
+      },
+      {
+        "cmd": 545260289,
+        "sends": 3,
+        "replies": 3,
+        "failed": 0,
+        "params_min": 20,
+        "params_max": 20
+      },
+      {
+        "cmd": 545262169,
+        "sends": 1,
+        "replies": 1,
+        "failed": 0,
+        "params_min": 16,
+        "params_max": 16
+      },
+      {
+        "cmd": 545262188,
+        "sends": 3,
+        "replies": 3,
+        "failed": 0,
+        "params_min": 4,
+        "params_max": 4
+      },
+      {
+        "cmd": 545262081,
+        "sends": 1,
+        "replies": 1,
+        "failed": 0,
+        "params_min": 32,
+        "params_max": 32
+      },
+      {
+        "cmd": 545262278,
+        "sends": 1,
+        "replies": 1,
+        "failed": 0,
+        "params_min": 4104,
+        "params_max": 4104
+      },
+      {
+        "cmd": 545262303,
+        "sends": 1,
+        "replies": 1,
+        "failed": 0,
+        "params_min": 8388,
+        "params_max": 8388
+      },
+      {
+        "cmd": 545262153,
+        "sends": 1,
+        "replies": 1,
+        "failed": 0,
+        "params_min": 24,
+        "params_max": 24
+      },
+      {
+        "cmd": 545262208,
+        "sends": 2,
+        "replies": 2,
+        "failed": 0,
+        "params_min": 16,
+        "params_max": 16
+      },
+      {
+        "cmd": 7536977,
+        "sends": 1,
+        "replies": 1,
+        "failed": 0,
+        "params_min": 40,
+        "params_max": 40
+      },
+      {
+        "cmd": 545270287,
+        "sends": 2,
+        "replies": 2,
+        "failed": 0,
+        "params_min": 32,
+        "params_max": 32
+      },
+      {
+        "cmd": 545270278,
+        "sends": 2,
+        "replies": 2,
+        "failed": 0,
+        "params_min": 4,
+        "params_max": 4
+      },
+      {
+        "cmd": 545270286,
+        "sends": 1,
+        "replies": 1,
+        "failed": 0,
+        "params_min": 136,
+        "params_max": 136
+      },
+      {
+        "cmd": 545270285,
+        "sends": 1,
+        "replies": 1,
+        "failed": 0,
+        "params_min": 284,
+        "params_max": 284
+      },
+      {
+        "cmd": 545262258,
+        "sends": 1,
+        "replies": 1,
+        "failed": 0,
+        "params_min": 4,
+        "params_max": 4
+      },
+      {
+        "cmd": 545262259,
+        "sends": 1,
+        "replies": 1,
+        "failed": 0,
+        "params_min": 144,
+        "params_max": 144
+      },
+      {
+        "cmd": 545262239,
+        "sends": 1,
+        "replies": 1,
+        "failed": 0,
+        "params_min": 184,
+        "params_max": 184
+      },
+      {
+        "cmd": 545262111,
+        "sends": 1,
+        "replies": 1,
+        "failed": 0,
+        "params_min": 184,
+        "params_max": 184
+      },
+      {
+        "cmd": 545262122,
+        "sends": 1,
+        "replies": 1,
+        "failed": 0,
+        "params_min": 4032,
+        "params_max": 4032
+      },
+      {
+        "cmd": 545262118,
+        "sends": 1,
+        "replies": 1,
+        "failed": 0,
+        "params_min": 10848,
+        "params_max": 10848
+      },
+      {
+        "cmd": 545262114,
+        "sends": 1,
+        "replies": 1,
+        "failed": 0,
+        "params_min": 81952,
+        "params_max": 81952
+      },
+      {
+        "cmd": 545262128,
+        "sends": 1,
+        "replies": 1,
+        "failed": 0,
+        "params_min": 2048,
+        "params_max": 2048
+      },
+      {
+        "cmd": 545262124,
+        "sends": 1,
+        "replies": 1,
+        "failed": 0,
+        "params_min": 320,
+        "params_max": 320
+      },
+      {
+        "cmd": 545262126,
+        "sends": 1,
+        "replies": 1,
+        "failed": 0,
+        "params_min": 96,
+        "params_max": 96
+      },
+      {
+        "cmd": 545262132,
+        "sends": 1,
+        "replies": 1,
+        "failed": 0,
+        "params_min": 72,
+        "params_max": 72
+      },
+      {
+        "cmd": 545262339,
+        "sends": 1,
+        "replies": 1,
+        "failed": 0,
+        "params_min": 16352,
+        "params_max": 16352
+      },
+      {
+        "cmd": 545262341,
+        "sends": 1,
+        "replies": 1,
+        "failed": 0,
+        "params_min": 16352,
+        "params_max": 16352
+      },
+      {
+        "cmd": 545262141,
+        "sends": 1,
+        "replies": 1,
+        "failed": 0,
+        "params_min": 32,
+        "params_max": 32
+      },
+      {
+        "cmd": 545262143,
+        "sends": 1,
+        "replies": 1,
+        "failed": 0,
+        "params_min": 256,
+        "params_max": 256
+      },
+      {
+        "cmd": 545262152,
+        "sends": 1,
+        "replies": 1,
+        "failed": 0,
+        "params_min": 8,
+        "params_max": 8
+      },
+      {
+        "cmd": 545262130,
+        "sends": 1,
+        "replies": 1,
+        "failed": 0,
+        "params_min": 1664,
+        "params_max": 1664
+      },
+      {
+        "cmd": 2431713542,
+        "sends": 6,
+        "replies": 6,
+        "failed": 0,
+        "params_min": 184,
+        "params_max": 184
+      },
+      {
+        "cmd": 2691629315,
+        "sends": 3,
+        "replies": 3,
+        "failed": 0,
+        "params_min": 3,
+        "params_max": 3
+      },
+      {
+        "cmd": 2691629316,
+        "sends": 1,
+        "replies": 1,
+        "failed": 0,
+        "params_min": 4,
+        "params_max": 4
+      },
+      {
+        "cmd": 545259819,
+        "sends": 3,
+        "replies": 3,
+        "failed": 0,
+        "params_min": 560,
+        "params_max": 560
+      },
+      {
+        "cmd": 545259839,
+        "sends": 1,
+        "replies": 1,
+        "failed": 0,
+        "params_min": 136,
+        "params_max": 136
+      },
+      {
+        "cmd": 2429354241,
+        "sends": 1,
+        "replies": 1,
+        "failed": 0,
+        "params_min": 8,
+        "params_max": 8
+      },
+      {
+        "cmd": 545262264,
+        "sends": 1,
+        "replies": 1,
+        "failed": 0,
+        "params_min": 4,
+        "params_max": 4
+      },
+      {
+        "cmd": 545273345,
+        "sends": 1,
+        "replies": 1,
+        "failed": 0,
+        "params_min": 72,
+        "params_max": 72
+      },
+      {
+        "cmd": 545261584,
+        "sends": 1,
+        "replies": 1,
+        "failed": 0,
+        "params_min": 124,
+        "params_max": 124
+      },
+      {
+        "cmd": 1076625665,
+        "sends": 1,
+        "replies": 1,
+        "failed": 0,
+        "params_min": 16,
+        "params_max": 16
+      },
+      {
+        "cmd": 7536903,
+        "sends": 1,
+        "replies": 1,
+        "failed": 0,
+        "params_min": 12,
+        "params_max": 12
+      },
+      {
+        "cmd": 7537291,
+        "sends": 8,
+        "replies": 8,
+        "failed": 0,
+        "params_min": 56,
+        "params_max": 56
+      },
+      {
+        "cmd": 7537169,
+        "sends": 3,
+        "replies": 3,
+        "failed": 0,
+        "params_min": 16,
+        "params_max": 16
+      },
+      {
+        "cmd": 2691432714,
+        "sends": 1,
+        "replies": 1,
+        "failed": 0,
+        "params_min": 88,
+        "params_max": 88
+      },
+      {
+        "cmd": 2691432705,
+        "sends": 1,
+        "replies": 1,
+        "failed": 0,
+        "params_min": 3,
+        "params_max": 3
+      }
+    ],
+    "launch_phases": [
+      {
+        "sends": 0,
+        "replies": 0,
+        "rm_reads": 0,
+        "rm_writes": 0
+      }
+    ],
+    "resource_classes": [
+      {
+        "id": "0x0",
+        "cpu_created": 13,
+        "alloc_rpc": 12,
+        "gpu_ok": 12,
+        "gpu_failed": 0,
+        "info_lookups": 78,
+        "info_misses": 0
+      },
+      {
+        "id": "0x80",
+        "cpu_created": 12,
+        "alloc_rpc": 12,
+        "gpu_ok": 12,
+        "gpu_failed": 0,
+        "info_lookups": 99,
+        "info_misses": 0
+      },
+      {
+        "id": "0x2080",
+        "cpu_created": 12,
+        "alloc_rpc": 12,
+        "gpu_ok": 12,
+        "gpu_failed": 0,
+        "info_lookups": 211,
+        "info_misses": 0
+      },
+      {
+        "id": "0x8f",
+        "cpu_created": 1,
+        "alloc_rpc": 0,
+        "gpu_ok": 0,
+        "gpu_failed": 0,
+        "info_lookups": 7,
+        "info_misses": 0
+      },
+      {
+        "id": "0x73",
+        "cpu_created": 2,
+        "alloc_rpc": 2,
+        "gpu_ok": 2,
+        "gpu_failed": 0,
+        "info_lookups": 46,
+        "info_misses": 0
+      },
+      {
+        "id": "0x503c",
+        "cpu_created": 1,
+        "alloc_rpc": 0,
+        "gpu_ok": 0,
+        "gpu_failed": 0,
+        "info_lookups": 7,
+        "info_misses": 0
+      },
+      {
+        "id": "0x7e",
+        "cpu_created": 4,
+        "alloc_rpc": 3,
+        "gpu_ok": 3,
+        "gpu_failed": 0,
+        "info_lookups": 35,
+        "info_misses": 0
+      },
+      {
+        "id": "0x3e",
+        "cpu_created": 11,
+        "alloc_rpc": 0,
+        "gpu_ok": 0,
+        "gpu_failed": 0,
+        "info_lookups": 77,
+        "info_misses": 0
+      },
+      {
+        "id": "0x50a0",
+        "cpu_created": 6,
+        "alloc_rpc": 0,
+        "gpu_ok": 0,
+        "gpu_failed": 0,
+        "info_lookups": 42,
+        "info_misses": 0
+      },
+      {
+        "id": "0x90f1",
+        "cpu_created": 3,
+        "alloc_rpc": 6,
+        "gpu_ok": 6,
+        "gpu_failed": 0,
+        "info_lookups": 33,
+        "info_misses": 0
+      },
+      {
+        "id": "0x40",
+        "cpu_created": 5,
+        "alloc_rpc": 0,
+        "gpu_ok": 0,
+        "gpu_failed": 0,
+        "info_lookups": 35,
+        "info_misses": 0
+      },
+      {
+        "id": "0xca6f",
+        "cpu_created": 3,
+        "alloc_rpc": 3,
+        "gpu_ok": 3,
+        "gpu_failed": 0,
+        "info_lookups": 24,
+        "info_misses": 0
+      },
+      {
+        "id": "0xa06c",
+        "cpu_created": 5,
+        "alloc_rpc": 1,
+        "gpu_ok": 1,
+        "gpu_failed": 0,
+        "info_lookups": 40,
+        "info_misses": 0
+      },
+      {
+        "id": "0x90",
+        "cpu_created": 5,
+        "alloc_rpc": 0,
+        "gpu_ok": 0,
+        "gpu_failed": 0,
+        "info_lookups": 35,
+        "info_misses": 0
+      },
+      {
+        "id": "0x9067",
+        "cpu_created": 9,
+        "alloc_rpc": 1,
+        "gpu_ok": 1,
+        "gpu_failed": 0,
+        "info_lookups": 64,
+        "info_misses": 0
+      },
+      {
+        "id": "0xcab5",
+        "cpu_created": 2,
+        "alloc_rpc": 2,
+        "gpu_ok": 2,
+        "gpu_failed": 0,
+        "info_lookups": 18,
+        "info_misses": 0
+      },
+      {
+        "id": "0xa06f",
+        "cpu_created": 0,
+        "alloc_rpc": 0,
+        "gpu_ok": 0,
+        "gpu_failed": 0,
+        "info_lookups": 8,
+        "info_misses": 0
+      },
+      {
+        "id": "0xc36f",
+        "cpu_created": 1,
+        "alloc_rpc": 1,
+        "gpu_ok": 1,
+        "gpu_failed": 0,
+        "info_lookups": 12,
+        "info_misses": 0
+      },
+      {
+        "id": "0xc2",
+        "cpu_created": 1,
+        "alloc_rpc": 0,
+        "gpu_ok": 0,
+        "gpu_failed": 0,
+        "info_lookups": 7,
+        "info_misses": 0
+      },
+      {
+        "id": "0xce97",
+        "cpu_created": 0,
+        "alloc_rpc": 1,
+        "gpu_ok": 1,
+        "gpu_failed": 0,
+        "info_lookups": 0,
+        "info_misses": 0
+      },
+      {
+        "id": "0x90cd",
+        "cpu_created": 0,
+        "alloc_rpc": 1,
+        "gpu_ok": 1,
+        "gpu_failed": 0,
+        "info_lookups": 2,
+        "info_misses": 0
+      },
+      {
+        "id": "0x90d0",
+        "cpu_created": 0,
+        "alloc_rpc": 1,
+        "gpu_ok": 1,
+        "gpu_failed": 0,
+        "info_lookups": 1,
+        "info_misses": 0
+      },
+      {
+        "id": "0x70",
+        "cpu_created": 2,
+        "alloc_rpc": 2,
+        "gpu_ok": 2,
+        "gpu_failed": 0,
+        "info_lookups": 16,
+        "info_misses": 0
+      },
+      {
+        "id": "0x2",
+        "cpu_created": 2,
+        "alloc_rpc": 0,
+        "gpu_ok": 0,
+        "gpu_failed": 0,
+        "info_lookups": 14,
+        "info_misses": 0
+      },
+      {
+        "id": "0x902d",
+        "cpu_created": 0,
+        "alloc_rpc": 1,
+        "gpu_ok": 1,
+        "gpu_failed": 0,
+        "info_lookups": 0,
+        "info_misses": 0
+      },
+      {
+        "id": "0x402c",
+        "cpu_created": 1,
+        "alloc_rpc": 1,
+        "gpu_ok": 1,
+        "gpu_failed": 0,
+        "info_lookups": 10,
+        "info_misses": 0
+      },
+      {
+        "id": "0xc96f",
+        "cpu_created": 1,
+        "alloc_rpc": 1,
+        "gpu_ok": 1,
+        "gpu_failed": 0,
+        "info_lookups": 8,
+        "info_misses": 0
+      },
+      {
+        "id": "0xcec0",
+        "cpu_created": 0,
+        "alloc_rpc": 1,
+        "gpu_ok": 1,
+        "gpu_failed": 0,
+        "info_lookups": 0,
+        "info_misses": 0
+      }
+    ],
+    "cpu_created": 102,
+    "cpu_classes": 22,
+    "gpu_alloc_ok": 64,
+    "gpu_alloc_failed": 0,
+    "lookup_classes": 25,
+    "catalog_entries": [
+      26
+    ],
+    "register_offsets": 17739,
+    "register_set_sha256": "9f833854a101f6fa0c6cbce051123ca0bdbbce5217e2e1f0239c56b175ef7355",
+    "core_compilation_products": 1101,
+    "boot_sha256": "57c88b1e98e68f326c6aecb7a125f1a094c4fba613aca5fa2b2654d6b7ed87d8",
+    "witnesses": [
+      "L2_FLUSH_PAGE cpu=ffff9090c22fa000 dma=0x00000001022fa000 phys=0x00000001022fa000 phys_valid=1 iommu=0 bytes=4096 all_zero=1 device_owned=1",
+      "NVRM: GPU0 kmemsysInitFlushSysmemBuffer_GA100: L2_FLUSH_OWNER rm_memdesc=0 dma=0x1022fa000",
+      "NVRM: GPU0 l2_gsp_promote_context: L2_DIRECT_PROMOTE status=0x0 entries=9",
+      "NVRM: GPU0 l2_prepare_context_locked: L2_CONTEXT_PREP class=0xce97 entries=9 cpu_gr_object=0",
+      "NVRM: GPU0 l2_prepare_context_locked: L2_CONTEXT_STATUS status=0x0",
+      "NVRM: GPU0 l2_replay_golden_object: L2_GOLDEN_OBJECT class=0xce97 status=0x0",
+      "NVRM: GPU0 l2_gsp_promote_context: L2_DIRECT_PROMOTE status=0x0 entries=8",
+      "NVRM: GPU0 l2_prepare_context_locked: L2_CONTEXT_PREP class=0x902d entries=8 cpu_gr_object=0",
+      "NVRM: GPU0 l2_prepare_context_locked: L2_CONTEXT_STATUS status=0x0",
+      "NVRM: GPU0 l2_replay_golden_object: L2_GOLDEN_OBJECT class=0x902d status=0x0",
+      "L1_RM_PROBE_PASS gpu=0x00000001 classes=122 no_userspace=1",
+      "L2_DIRECT_BAR0 pci=0000:00:01.0 bar=0x0000000080000000 offset=0xbb0000 bytes=65536 mapped=1",
+      "NVRM: l2_gsp_promote_context: L2_DIRECT_PROMOTE status=0x0 entries=4",
+      "NVRM: l2_prepare_context_locked: L2_CONTEXT_PREP class=0xcec0 entries=4 cpu_gr_object=0",
+      "NVRM: l2_prepare_context_locked: L2_CONTEXT_STATUS status=0x0",
+      "NVRM: l2_gsp_compute_alloc: L2_DIRECT_COMPUTE status=0x0 client=0xc1d0000c parent=0xcaf0000b object=0xe2000001",
+      "L1_REPLAY_REQUEST done=1 first=7 last=100 correct=1 gpget=0",
+      "L1_REPLAY_PERSISTENT_PASS words=32 first=7 last=100 cpl=0 no_userspace=1",
+      "L2_LAUNCH_DELTA sends=0 replies=0 rm_reads=0 rm_writes=0",
+      "L2_DIRECT_BAR0_UNMAP status=0x0",
+      "NVRM: l2_watchdog_roundtrip: L2_WATCHDOG_STATE flags=0x3 robust=1 power=1",
+      "NVRM: l2_watchdog_roundtrip: L2_WATCHDOG_DIRECT_PASS sentinel=0xffff completion=0x0",
+      "NVRM: l2_watchdog_roundtrip: L2_WATCHDOG_QUEUE token=0x40000001 get=0 put=3",
+      "NVRM: l2_watchdog_roundtrip: L2_WATCHDOG_DIRECT_STATUS status=0x0",
+      "L1_RM_FREE status=0x00000000",
+      "modelos: MODELOS_PRIVILEGE cpl=0 cs=0x10 active_mm_init=1",
+      "modelos: MODELOS_READY workers=4 pid=1 pid1_mm=none uptime_ns=10449417707"
+    ],
+    "context": {
+      "run": "flush-owner",
+      "log_sha256": "57c88b1e98e68f326c6aecb7a125f1a094c4fba613aca5fa2b2654d6b7ed87d8",
+      "packets": [
+        {
+          "index": 0,
+          "sha256": "4e19547e29d95d4c17513fcdae572864cb2ded22aba4a4d10847603cf6f1f37d",
+          "engine": 1,
+          "client": 3252682760,
+          "channel": 3132751941,
+          "entries": [
+            {
+              "id": 0,
+              "bytes": 3633152,
+              "phys_attr": 4,
+              "initialize": 1,
+              "nonmapped": 0,
+              "gpu_physical": 33930907648,
+              "gpu_virtual": 4831969280
+            },
+            {
+              "id": 2,
+              "bytes": 36864,
+              "phys_attr": 4,
+              "initialize": 1,
+              "nonmapped": 0,
+              "gpu_physical": 33934606336,
+              "gpu_virtual": 4835602432
+            },
+            {
+              "id": 3,
+              "bytes": 0,
+              "phys_attr": 0,
+              "initialize": 0,
+              "nonmapped": 0,
+              "gpu_physical": 0,
+              "gpu_virtual": 4836163584
+            },
+            {
+              "id": 4,
+              "bytes": 0,
+              "phys_attr": 0,
+              "initialize": 0,
+              "nonmapped": 0,
+              "gpu_physical": 0,
+              "gpu_virtual": 4836229120
+            },
+            {
+              "id": 5,
+              "bytes": 0,
+              "phys_attr": 0,
+              "initialize": 0,
+              "nonmapped": 0,
+              "gpu_physical": 0,
+              "gpu_virtual": 4898947072
+            },
+            {
+              "id": 6,
+              "bytes": 0,
+              "phys_attr": 0,
+              "initialize": 0,
+              "nonmapped": 0,
+              "gpu_physical": 0,
+              "gpu_virtual": 4836360192
+            },
+            {
+              "id": 9,
+              "bytes": 65536,
+              "phys_attr": 5,
+              "initialize": 1,
+              "nonmapped": 0,
+              "gpu_physical": 4427481088,
+              "gpu_virtual": 4831903744
+            },
+            {
+              "id": 10,
+              "bytes": 524288,
+              "phys_attr": 4,
+              "initialize": 1,
+              "nonmapped": 1,
+              "gpu_physical": 33874771968,
+              "gpu_virtual": 0
+            },
+            {
+              "id": 11,
+              "bytes": 524288,
+              "phys_attr": 4,
+              "initialize": 1,
+              "nonmapped": 0,
+              "gpu_physical": 33874247680,
+              "gpu_virtual": 4835639296
+            }
+          ]
+        },
+        {
+          "index": 1,
+          "sha256": "a7819cb92e6e15b1424d8374904da1732f4314249ca4c47e2dfa0d870161701d",
+          "engine": 1,
+          "client": 3252682762,
+          "channel": 826366208,
+          "entries": [
+            {
+              "id": 0,
+              "bytes": 3633152,
+              "phys_attr": 4,
+              "initialize": 1,
+              "nonmapped": 0,
+              "gpu_physical": 33931010048,
+              "gpu_virtual": 4831969280
+            },
+            {
+              "id": 2,
+              "bytes": 36864,
+              "phys_attr": 4,
+              "initialize": 1,
+              "nonmapped": 0,
+              "gpu_physical": 33930178560,
+              "gpu_virtual": 4831842304
+            },
+            {
+              "id": 3,
+              "bytes": 0,
+              "phys_attr": 0,
+              "initialize": 0,
+              "nonmapped": 0,
+              "gpu_physical": 0,
+              "gpu_virtual": 4831879168
+            },
+            {
+              "id": 4,
+              "bytes": 0,
+              "phys_attr": 0,
+              "initialize": 0,
+              "nonmapped": 0,
+              "gpu_physical": 0,
+              "gpu_virtual": 4836163584
+            },
+            {
+              "id": 5,
+              "bytes": 0,
+              "phys_attr": 0,
+              "initialize": 0,
+              "nonmapped": 0,
+              "gpu_physical": 0,
+              "gpu_virtual": 4898947072
+            },
+            {
+              "id": 6,
+              "bytes": 0,
+              "phys_attr": 0,
+              "initialize": 0,
+              "nonmapped": 0,
+              "gpu_physical": 0,
+              "gpu_virtual": 4836294656
+            },
+            {
+              "id": 9,
+              "bytes": 0,
+              "phys_attr": 0,
+              "initialize": 0,
+              "nonmapped": 0,
+              "gpu_physical": 0,
+              "gpu_virtual": 4831903744
+            },
+            {
+              "id": 11,
+              "bytes": 0,
+              "phys_attr": 0,
+              "initialize": 0,
+              "nonmapped": 0,
+              "gpu_physical": 0,
+              "gpu_virtual": 4835639296
+            }
+          ]
+        },
+        {
+          "index": 2,
+          "sha256": "22f458995d6527960d6daf7d797e89f0fd1bd84ee8fcce1c6e92c6a8a26e3a0e",
+          "engine": 1,
+          "client": 3251634188,
+          "channel": 3404726283,
+          "entries": [
+            {
+              "id": 0,
+              "bytes": 3633152,
+              "phys_attr": 4,
+              "initialize": 1,
+              "nonmapped": 0,
+              "gpu_physical": 655360,
+              "gpu_virtual": 4831903744
+            },
+            {
+              "id": 2,
+              "bytes": 36864,
+              "phys_attr": 4,
+              "initialize": 1,
+              "nonmapped": 0,
+              "gpu_physical": 327680,
+              "gpu_virtual": 4835536896
+            },
+            {
+              "id": 9,
+              "bytes": 0,
+              "phys_attr": 0,
+              "initialize": 0,
+              "nonmapped": 0,
+              "gpu_physical": 0,
+              "gpu_virtual": 4831838208
+            },
+            {
+              "id": 11,
+              "bytes": 0,
+              "phys_attr": 0,
+              "initialize": 0,
+              "nonmapped": 0,
+              "gpu_physical": 0,
+              "gpu_virtual": 4835573760
+            }
+          ]
+        }
+      ],
+      "candidate_static": [
+        {
+          "engine": 1,
+          "entries": [
+            {
+              "id": 0,
+              "bytes": 3633152,
+              "phys_attr": 4,
+              "initialize": 1,
+              "nonmapped": 0
+            },
+            {
+              "id": 2,
+              "bytes": 36864,
+              "phys_attr": 4,
+              "initialize": 1,
+              "nonmapped": 0
+            },
+            {
+              "id": 3,
+              "bytes": 0,
+              "phys_attr": 0,
+              "initialize": 0,
+              "nonmapped": 0
+            },
+            {
+              "id": 4,
+              "bytes": 0,
+              "phys_attr": 0,
+              "initialize": 0,
+              "nonmapped": 0
+            },
+            {
+              "id": 5,
+              "bytes": 0,
+              "phys_attr": 0,
+              "initialize": 0,
+              "nonmapped": 0
+            },
+            {
+              "id": 6,
+              "bytes": 0,
+              "phys_attr": 0,
+              "initialize": 0,
+              "nonmapped": 0
+            },
+            {
+              "id": 9,
+              "bytes": 65536,
+              "phys_attr": 5,
+              "initialize": 1,
+              "nonmapped": 0
+            },
+            {
+              "id": 10,
+              "bytes": 524288,
+              "phys_attr": 4,
+              "initialize": 1,
+              "nonmapped": 1
+            },
+            {
+              "id": 11,
+              "bytes": 524288,
+              "phys_attr": 4,
+              "initialize": 1,
+              "nonmapped": 0
+            }
+          ]
+        },
+        {
+          "engine": 1,
+          "entries": [
+            {
+              "id": 0,
+              "bytes": 3633152,
+              "phys_attr": 4,
+              "initialize": 1,
+              "nonmapped": 0
+            },
+            {
+              "id": 2,
+              "bytes": 36864,
+              "phys_attr": 4,
+              "initialize": 1,
+              "nonmapped": 0
+            },
+            {
+              "id": 3,
+              "bytes": 0,
+              "phys_attr": 0,
+              "initialize": 0,
+              "nonmapped": 0
+            },
+            {
+              "id": 4,
+              "bytes": 0,
+              "phys_attr": 0,
+              "initialize": 0,
+              "nonmapped": 0
+            },
+            {
+              "id": 5,
+              "bytes": 0,
+              "phys_attr": 0,
+              "initialize": 0,
+              "nonmapped": 0
+            },
+            {
+              "id": 6,
+              "bytes": 0,
+              "phys_attr": 0,
+              "initialize": 0,
+              "nonmapped": 0
+            },
+            {
+              "id": 9,
+              "bytes": 0,
+              "phys_attr": 0,
+              "initialize": 0,
+              "nonmapped": 0
+            },
+            {
+              "id": 11,
+              "bytes": 0,
+              "phys_attr": 0,
+              "initialize": 0,
+              "nonmapped": 0
+            }
+          ]
+        },
+        {
+          "engine": 1,
+          "entries": [
+            {
+              "id": 0,
+              "bytes": 3633152,
+              "phys_attr": 4,
+              "initialize": 1,
+              "nonmapped": 0
+            },
+            {
+              "id": 2,
+              "bytes": 36864,
+              "phys_attr": 4,
+              "initialize": 1,
+              "nonmapped": 0
+            },
+            {
+              "id": 9,
+              "bytes": 0,
+              "phys_attr": 0,
+              "initialize": 0,
+              "nonmapped": 0
+            },
+            {
+              "id": 11,
+              "bytes": 0,
+              "phys_attr": 0,
+              "initialize": 0,
+              "nonmapped": 0
+            }
+          ]
+        }
+      ],
+      "caveat": "Sent packets only. GPU acceptance requires the independent cubin and teardown gates; PA/VA/handles are current-boot witnesses."
+    }
+  }
+}

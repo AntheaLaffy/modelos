@@ -57,6 +57,10 @@ for d in DEVICES:
 manifest = {'command': cmd, 'before': before, 'job': job.read_text(),
             'init_sha256': sha(BASE / 'init.cpio.gz'), 'job_sha256': sha(job),
             'boundary': 'stock Linux 6.12.113, NVIDIA 615.78.08, 4 vCPU, 24 GiB; not ModelOS'}
+repo = Path(__file__).resolve().parents[2]
+manifest['repository_revision'] = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=repo, text=True).strip()
+manifest['script_sha256'] = {p.name: sha(p) for p in Path(__file__).parent.glob('*.py')}
+manifest['checkpoint_sha256'] = {p.name: sha(p) for p in Path('/workspaces/models/qwen3-0.6b/hf').glob('*.safetensors')}
 print('MEGAKERNEL_GUEST_START', run, flush=True)
 try:
     with (run / 'console.log').open('wb') as log:

@@ -1,0 +1,748 @@
+{
+  "left": {
+    "run": "joint2",
+    "sha256": "bd6de848e0f26360ff3633c8b110635f3ca4e3cab4fffb94e78da0e25f54c1c9",
+    "read_events": 1447546,
+    "read_offsets": 241,
+    "observed_offsets": 17740,
+    "non_pramin_observed_offsets": 262,
+    "write_events": 27310,
+    "write_offset_widths": 17521,
+    "pramin_write_offset_widths": 17478,
+    "pramin_read_offsets": 8
+  },
+  "right": {
+    "run": "mapped8",
+    "sha256": "6637ce2e8de93c82729a8d0eb9524e3ae2014932c0c9e550f7f605710cd9527f",
+    "read_events": 1439291,
+    "read_offsets": 241,
+    "observed_offsets": 17740,
+    "non_pramin_observed_offsets": 262,
+    "write_events": 27326,
+    "write_offset_widths": 17521,
+    "pramin_write_offset_widths": 17478,
+    "pramin_read_offsets": 8
+  },
+  "same_write_offset_order": false,
+  "common_write_offset_prefix": 18594,
+  "offset_width_classes": {
+    "same_single_observed_value": 17454,
+    "same_multiple_observed_values": 63,
+    "different_or_missing_values": 4
+  },
+  "caveat": "Observed value sets only. A repeated constant can still be an address or state-dependent command. Different write/poll counts and order need protocol rules, not replaying a fixed loop count. No reset or RM-free replay is qualified.",
+  "largest_contiguous_write_ranges": [
+    {
+      "start": "0x707000",
+      "end": "0x716ffc",
+      "words": 16384
+    },
+    {
+      "start": "0x702000",
+      "end": "0x703004",
+      "words": 1026
+    },
+    {
+      "start": "0x706000",
+      "end": "0x7060fc",
+      "words": 64
+    },
+    {
+      "start": "0xb81400",
+      "end": "0xb8143c",
+      "words": 16
+    },
+    {
+      "start": "0x118df4",
+      "end": "0x118df8",
+      "words": 2
+    },
+    {
+      "start": "0x704000",
+      "end": "0x704004",
+      "words": 2
+    },
+    {
+      "start": "0x705000",
+      "end": "0x705004",
+      "words": 2
+    },
+    {
+      "start": "0x8a1d58",
+      "end": "0x8a1d5c",
+      "words": 2
+    }
+  ],
+  "different_values": [
+    {
+      "offset": "0x118df4",
+      "width": 4,
+      "left_count": 1,
+      "right_count": 1,
+      "left_unique": 1,
+      "right_unique": 1,
+      "classification": "different_or_missing_values",
+      "counts_equal": false,
+      "left_values": [
+        {
+          "value": "0x1d2b8509",
+          "count": 1
+        }
+      ],
+      "right_values": [
+        {
+          "value": "0x103099b9",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "offset": "0x8a1d58",
+      "width": 4,
+      "left_count": 2,
+      "right_count": 2,
+      "left_unique": 1,
+      "right_unique": 1,
+      "classification": "different_or_missing_values",
+      "counts_equal": false,
+      "left_values": [
+        {
+          "value": "0x4bceb000",
+          "count": 2
+        }
+      ],
+      "right_values": [
+        {
+          "value": "0x627b8000",
+          "count": 2
+        }
+      ]
+    },
+    {
+      "offset": "0x8a1d5c",
+      "width": 4,
+      "left_count": 2,
+      "right_count": 2,
+      "left_unique": 1,
+      "right_unique": 1,
+      "classification": "different_or_missing_values",
+      "counts_equal": false,
+      "left_values": [
+        {
+          "value": "0x2",
+          "count": 2
+        }
+      ],
+      "right_values": [
+        {
+          "value": "0x1",
+          "count": 2
+        }
+      ]
+    },
+    {
+      "offset": "0x8f2ac4",
+      "width": 4,
+      "left_count": 223,
+      "right_count": 223,
+      "left_unique": 74,
+      "right_unique": 73,
+      "classification": "different_or_missing_values",
+      "counts_equal": false,
+      "left_values": [
+        {
+          "value": "0x0",
+          "count": 147
+        },
+        {
+          "value": "0x1",
+          "count": 2
+        },
+        {
+          "value": "0x2",
+          "count": 1
+        },
+        {
+          "value": "0x4",
+          "count": 1
+        },
+        {
+          "value": "0x20",
+          "count": 1
+        },
+        {
+          "value": "0x100000",
+          "count": 1
+        },
+        {
+          "value": "0x19c0000",
+          "count": 1
+        },
+        {
+          "value": "0x1baab6b",
+          "count": 1
+        },
+        {
+          "value": "0x35c0002",
+          "count": 1
+        },
+        {
+          "value": "0x5970cac",
+          "count": 1
+        },
+        {
+          "value": "0xb04c7da",
+          "count": 1
+        },
+        {
+          "value": "0xf185798",
+          "count": 1
+        },
+        {
+          "value": "0xf9cebbb",
+          "count": 1
+        },
+        {
+          "value": "0x1410de7e",
+          "count": 1
+        },
+        {
+          "value": "0x1610de7e",
+          "count": 1
+        },
+        {
+          "value": "0x18f18b04",
+          "count": 1
+        },
+        {
+          "value": "0x1a3be8bb",
+          "count": 1
+        },
+        {
+          "value": "0x2010de7e",
+          "count": 1
+        },
+        {
+          "value": "0x21fe5f39",
+          "count": 1
+        },
+        {
+          "value": "0x265c784c",
+          "count": 1
+        },
+        {
+          "value": "0x268e4bd5",
+          "count": 1
+        },
+        {
+          "value": "0x2b124b23",
+          "count": 1
+        },
+        {
+          "value": "0x2e40378b",
+          "count": 1
+        },
+        {
+          "value": "0x2fc98383",
+          "count": 1
+        },
+        {
+          "value": "0x34291741",
+          "count": 1
+        },
+        {
+          "value": "0x47811cb0",
+          "count": 1
+        },
+        {
+          "value": "0x4af1c371",
+          "count": 1
+        },
+        {
+          "value": "0x4bc7e000",
+          "count": 1
+        },
+        {
+          "value": "0x4c3a3c3f",
+          "count": 1
+        },
+        {
+          "value": "0x52da0395",
+          "count": 1
+        },
+        {
+          "value": "0x59f640f7",
+          "count": 1
+        },
+        {
+          "value": "0x5cb39cab",
+          "count": 1
+        },
+        {
+          "value": "0x60e89556",
+          "count": 1
+        },
+        {
+          "value": "0x62eae4d1",
+          "count": 1
+        },
+        {
+          "value": "0x638e4e38",
+          "count": 1
+        },
+        {
+          "value": "0x66da722d",
+          "count": 1
+        },
+        {
+          "value": "0x68f07e66",
+          "count": 1
+        },
+        {
+          "value": "0x6b234f65",
+          "count": 1
+        },
+        {
+          "value": "0x756228cd",
+          "count": 1
+        },
+        {
+          "value": "0x75bfef31",
+          "count": 1
+        },
+        {
+          "value": "0x793aba67",
+          "count": 1
+        },
+        {
+          "value": "0x7cdf2ebf",
+          "count": 1
+        },
+        {
+          "value": "0x82000000",
+          "count": 1
+        },
+        {
+          "value": "0x862b9934",
+          "count": 1
+        },
+        {
+          "value": "0x87d8e96c",
+          "count": 1
+        },
+        {
+          "value": "0x89a99848",
+          "count": 1
+        },
+        {
+          "value": "0x90813ab7",
+          "count": 1
+        },
+        {
+          "value": "0x90dc7eda",
+          "count": 1
+        },
+        {
+          "value": "0x998ce80d",
+          "count": 1
+        },
+        {
+          "value": "0xa0e2a832",
+          "count": 1
+        },
+        {
+          "value": "0xa1f99daf",
+          "count": 1
+        },
+        {
+          "value": "0xa3287481",
+          "count": 1
+        },
+        {
+          "value": "0xa4d4a65e",
+          "count": 1
+        },
+        {
+          "value": "0xa5200b7e",
+          "count": 1
+        },
+        {
+          "value": "0xaadc7cb4",
+          "count": 1
+        },
+        {
+          "value": "0xaf234eb5",
+          "count": 1
+        },
+        {
+          "value": "0xb2c7f14f",
+          "count": 1
+        },
+        {
+          "value": "0xb46a8a00",
+          "count": 1
+        },
+        {
+          "value": "0xb96d4d0a",
+          "count": 1
+        },
+        {
+          "value": "0xb9e20c3d",
+          "count": 1
+        },
+        {
+          "value": "0xbbc07071",
+          "count": 1
+        },
+        {
+          "value": "0xbfba484a",
+          "count": 1
+        },
+        {
+          "value": "0xc0000001",
+          "count": 3
+        },
+        {
+          "value": "0xc2347620",
+          "count": 1
+        },
+        {
+          "value": "0xcae12d1c",
+          "count": 1
+        },
+        {
+          "value": "0xdd5d50ec",
+          "count": 1
+        },
+        {
+          "value": "0xdefea545",
+          "count": 1
+        },
+        {
+          "value": "0xe0080555",
+          "count": 1
+        },
+        {
+          "value": "0xe13340a0",
+          "count": 1
+        },
+        {
+          "value": "0xe148511c",
+          "count": 1
+        },
+        {
+          "value": "0xea972ef3",
+          "count": 1
+        },
+        {
+          "value": "0xefe20574",
+          "count": 1
+        },
+        {
+          "value": "0xf519731d",
+          "count": 1
+        },
+        {
+          "value": "0xf9ac2a5f",
+          "count": 1
+        }
+      ],
+      "right_values": [
+        {
+          "value": "0x0",
+          "count": 147
+        },
+        {
+          "value": "0x1",
+          "count": 3
+        },
+        {
+          "value": "0x4",
+          "count": 1
+        },
+        {
+          "value": "0x20",
+          "count": 1
+        },
+        {
+          "value": "0x100000",
+          "count": 1
+        },
+        {
+          "value": "0x19c0000",
+          "count": 1
+        },
+        {
+          "value": "0x1baab6b",
+          "count": 1
+        },
+        {
+          "value": "0x35c0002",
+          "count": 1
+        },
+        {
+          "value": "0x5970cac",
+          "count": 1
+        },
+        {
+          "value": "0xb04c7da",
+          "count": 1
+        },
+        {
+          "value": "0xf185798",
+          "count": 1
+        },
+        {
+          "value": "0xf9cebbb",
+          "count": 1
+        },
+        {
+          "value": "0x1410de7e",
+          "count": 1
+        },
+        {
+          "value": "0x1610de7e",
+          "count": 1
+        },
+        {
+          "value": "0x18f18b04",
+          "count": 1
+        },
+        {
+          "value": "0x1a3be8bb",
+          "count": 1
+        },
+        {
+          "value": "0x2010de7e",
+          "count": 1
+        },
+        {
+          "value": "0x21fe5f39",
+          "count": 1
+        },
+        {
+          "value": "0x265c784c",
+          "count": 1
+        },
+        {
+          "value": "0x268e4bd5",
+          "count": 1
+        },
+        {
+          "value": "0x2b124b23",
+          "count": 1
+        },
+        {
+          "value": "0x2e40378b",
+          "count": 1
+        },
+        {
+          "value": "0x2fc98383",
+          "count": 1
+        },
+        {
+          "value": "0x34291741",
+          "count": 1
+        },
+        {
+          "value": "0x47811cb0",
+          "count": 1
+        },
+        {
+          "value": "0x4af1c371",
+          "count": 1
+        },
+        {
+          "value": "0x4c3a3c3f",
+          "count": 1
+        },
+        {
+          "value": "0x52da0395",
+          "count": 1
+        },
+        {
+          "value": "0x59f640f7",
+          "count": 1
+        },
+        {
+          "value": "0x5cb39cab",
+          "count": 1
+        },
+        {
+          "value": "0x60e89556",
+          "count": 1
+        },
+        {
+          "value": "0x62eae4d1",
+          "count": 1
+        },
+        {
+          "value": "0x638e4e38",
+          "count": 1
+        },
+        {
+          "value": "0x66da722d",
+          "count": 1
+        },
+        {
+          "value": "0x68c28000",
+          "count": 1
+        },
+        {
+          "value": "0x68f07e66",
+          "count": 1
+        },
+        {
+          "value": "0x6b234f65",
+          "count": 1
+        },
+        {
+          "value": "0x756228cd",
+          "count": 1
+        },
+        {
+          "value": "0x75bfef31",
+          "count": 1
+        },
+        {
+          "value": "0x793aba67",
+          "count": 1
+        },
+        {
+          "value": "0x7cdf2ebf",
+          "count": 1
+        },
+        {
+          "value": "0x82e80000",
+          "count": 1
+        },
+        {
+          "value": "0x862b9934",
+          "count": 1
+        },
+        {
+          "value": "0x87d8e96c",
+          "count": 1
+        },
+        {
+          "value": "0x89a99848",
+          "count": 1
+        },
+        {
+          "value": "0x90813ab7",
+          "count": 1
+        },
+        {
+          "value": "0x90dc7eda",
+          "count": 1
+        },
+        {
+          "value": "0x998ce80d",
+          "count": 1
+        },
+        {
+          "value": "0xa0e2a832",
+          "count": 1
+        },
+        {
+          "value": "0xa1f99daf",
+          "count": 1
+        },
+        {
+          "value": "0xa3287481",
+          "count": 1
+        },
+        {
+          "value": "0xa4d4a65e",
+          "count": 1
+        },
+        {
+          "value": "0xa5200b7e",
+          "count": 1
+        },
+        {
+          "value": "0xaadc7cb4",
+          "count": 1
+        },
+        {
+          "value": "0xaf234eb5",
+          "count": 1
+        },
+        {
+          "value": "0xb2c7f14f",
+          "count": 1
+        },
+        {
+          "value": "0xb46a8a00",
+          "count": 1
+        },
+        {
+          "value": "0xb96d4d0a",
+          "count": 1
+        },
+        {
+          "value": "0xb9e20c3d",
+          "count": 1
+        },
+        {
+          "value": "0xbbc07071",
+          "count": 1
+        },
+        {
+          "value": "0xbfba484a",
+          "count": 1
+        },
+        {
+          "value": "0xc0000001",
+          "count": 3
+        },
+        {
+          "value": "0xc2347620",
+          "count": 1
+        },
+        {
+          "value": "0xcae12d1c",
+          "count": 1
+        },
+        {
+          "value": "0xdd5d50ec",
+          "count": 1
+        },
+        {
+          "value": "0xdefea545",
+          "count": 1
+        },
+        {
+          "value": "0xe0080555",
+          "count": 1
+        },
+        {
+          "value": "0xe13340a0",
+          "count": 1
+        },
+        {
+          "value": "0xe148511c",
+          "count": 1
+        },
+        {
+          "value": "0xea972ef3",
+          "count": 1
+        },
+        {
+          "value": "0xefe20574",
+          "count": 1
+        },
+        {
+          "value": "0xf519731d",
+          "count": 1
+        },
+        {
+          "value": "0xf9ac2a5f",
+          "count": 1
+        }
+      ]
+    }
+  ],
+  "full_inventory_path": "/workspaces/traces/l2/mmio-diff-joint2-mapped8.json",
+  "full_inventory_sha256": "90a0f69c5588b5f8b2c958c42b55d317be13960d75bf8e61dd570f6cc792f5b7"
+}
