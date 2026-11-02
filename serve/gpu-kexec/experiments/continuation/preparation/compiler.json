@@ -1,0 +1,22 @@
+{
+  "command": [
+    "/workspaces/build/perf/cuda/nvidia/cu13/bin/nvcc",
+    "--cubin",
+    "-arch=sm_120a",
+    "-std=c++20",
+    "-O3",
+    "--expt-relaxed-constexpr",
+    "--ptxas-options=-v",
+    "-DDPS_RING_BYTES=65536",
+    "-DDPS_SSTAGES=1",
+    "-DDPS_TRACE=0",
+    "-I/workspaces/kexec/continuation",
+    "-I/workspaces/megakernel/qwen5090/megakernel_dynamic/cuda",
+    "/workspaces/kexec/continuation/continuation.cu",
+    "-o",
+    "/workspaces/kexec/continuation/continuation.cubin"
+  ],
+  "source_sha256": "14eff1c1e202cc5d2a33c4d0dca7a34e05888fb0b568201348007bde579f71c9",
+  "cubin_sha256": "f5f4e06fe26376d9931ceeac1608d27d0ce523e3fbec993c6716c4c0ca255988",
+  "scope": "queue adapter and native start_pos only; unchanged upstream math/scheduler"
+}

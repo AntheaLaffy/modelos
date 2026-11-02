@@ -1,0 +1,61 @@
+{
+  "source_kernel": "9d2e1a00ad851a756422c854b4ddda6708adaf3d",
+  "measured_receiver": "7da29421d7fc2e3fe168e517c47641e91131891d",
+  "receiver_forwardport": "f6cd885db6f743c57f5034b7c88b039aaa575d21",
+  "integrated_kernel": "75d460bb9b2f6c45036c75f008f5e94404ae80e5",
+  "integrated_kernel_tested": false,
+  "upstream_dps": "5bb05f54c1339a8d1ccc8968ca2278772f38b120",
+  "frozen_dps_root": "9df5feb5fc5fc26a0e490f25d6c93939818ade4f",
+  "artifacts": {
+    "source_bzImage": {
+      "path": "/workspaces/kexec/build-stock-buddy/arch/x86/boot/bzImage",
+      "sha256": "d1e61e14def582b944fe0b6737caf9405e4989194331d3f1c07844af23bf7447",
+      "bytes": 14431232
+    },
+    "receiver_bzImage": {
+      "path": "/workspaces/kexec/continuation/target/target",
+      "sha256": "741b4934b34c924fc94ac5c3acffd68a521bad2bb82033b01a8bd3e5cd06f30d",
+      "bytes": 738304
+    },
+    "source_initramfs": {
+      "path": "/workspaces/kexec/continuation/init.cpio.gz",
+      "sha256": "965ea12d7ecb3a641fbb032d792bc2bc59ef7a13901e67e2830216f2650fbbeb",
+      "bytes": 169648539
+    },
+    "publisher": {
+      "path": "/workspaces/kexec/continuation/module/publish.ko",
+      "sha256": "318660e5d79e43760316a67697aa9f24d298513831b8ac5bfaf7552bc45d7731",
+      "bytes": 13760
+    },
+    "producer": {
+      "path": "/workspaces/kexec/continuation/root/dps-producer",
+      "sha256": "17ee843b1e6a50a24a76a34eb0431de1edda9007d08da5311a9ebfeee1b36142",
+      "bytes": 29912
+    },
+    "nvidia_driver": {
+      "path": "/workspaces/kexec/continuation/root/nvidia.ko",
+      "sha256": "d9f45d4c463854eed78f1a964a95be17e0b07161ac8aa7c3ba4737ef855fb51e",
+      "bytes": 27969392
+    },
+    "nvidia_uvm": {
+      "path": "/workspaces/kexec/continuation/root/nvidia-uvm.ko",
+      "sha256": "f149133d66487eb3f21e52545d4ec7848cf62213750a1b41c629f8ccea88adc6",
+      "bytes": 3627072
+    },
+    "weights": {
+      "path": "/workspaces/megakernel/qwen3-fp16.bin",
+      "sha256": "191b151da365da620a5e553dcf2ec8ea87bcd9e7af9c02505ec69cfd4cffbef0",
+      "bytes": 1192235008
+    },
+    "cubin": {
+      "path": "/workspaces/kexec/continuation/continuation.cubin",
+      "sha256": "f5f4e06fe26376d9931ceeac1608d27d0ce523e3fbec993c6716c4c0ca255988",
+      "bytes": 152440
+    },
+    "derived_gpu_source": {
+      "path": "/workspaces/kexec/continuation/continuation.cu",
+      "sha256": "14eff1c1e202cc5d2a33c4d0dca7a34e05888fb0b568201348007bde579f71c9",
+      "bytes": 48638
+    }
+  }
+}

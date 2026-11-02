@@ -598,3 +598,43 @@ lifecycle/ownership transfer and measurement at the real external service bounda
 共 17,920 个 token 比较全部一致。含填充 8 GiB 的 kexec 到首个完整新请求中位数
 1.308 秒；吞吐约 446 tok/s，与 Linux 相近，不能声称 OS 吞吐优势。GPU 自身占用
 的旧页和 RM 生命周期仍未接管，下一步应验证明确的资源所有权和真实服务恢复边界。
+
+
+## Qualified DPS request continuation across kexec
+
+The [request-continuation experiment](../../serve/gpu-kexec/experiments/continuation/README.md)
+now carries six distinct parked requests through one planned handoff on the
+qualified DPS/TMA backend. Native `start_pos` plus retained GPU KV resumes at the
+next token; no attention/GEMM arithmetic is changed. Three guests each at outputs
+8 and 32 complete all 36 requests with exact concatenated reference sequences.
+A seventh guest with a valid checksum but inconsistent position rejects before
+new GPU submission. Both non-mutating shutdown probes pass. All 19,172 numerical
+comparisons pass: 2,724 in ModelOS, of which 1,968 are genuinely resumed tokens and
+756 are recomputation controls. This expands the prior instance-only DPS result.
+
+Kexec-to-first-valid-resumed-token medians are 0.403s for both splits, at 100ms
+host polling resolution. The source-quiesce medians are 0.704/0.403s, including
+publication wait; inherited 1s source-file polling makes that split difference
+non-causal. Timing excludes preparation, earlier prefix compute, image preloading
+and gateway reconnect. This is not client-observed TTFT/ITL or a P99 guarantee.
+Retained next-command wall medians are 4.548/4.504ms versus 37.316/65.303ms for
+identical-DPS prompt/prefix recomputation. Those are component work costs; Linux
+also passes native continuation, so this is retained-KV reuse, not an OS-only
+performance lead. A same-backend Linux handoff/service boundary comparison remains.
+
+The 738,304-byte receiver uses measured public Linux `7da29421d`; forwardport
+`f6cd885db` and provenance merge `75d460bb9` preserve newer trim/L1 work. The
+combined tip is not claimed tested. All seven guests exit with vendor `0x10de`,
+release the shared lock and leave no own VM running. Raw tokens/logs/configs,
+compiler/build errors, hashes, timing details and reproduction commands are in
+the linked report. GPU arenas and old GPU-owned host state remain retained until
+VM exit; no general RM lifecycle, cancel/release or restartable Request ledger
+is established. Next is real gateway sequence/reconnect integration and a fair
+Linux control, while keeping the chosen backend and numerical semantics fixed.
+
+本轮把成熟 DPS 后端从“切换后接新请求”推进到“续完已有请求”：输出第 8/32 个 token
+时分别做三次切换，共续完 36 个请求；错误游标对照在新 GPU 提交前被拒绝。七个 VM
+共 19,172 个 token 比较全部一致，其中 1,968 个是 ModelOS 真正续出的 token。
+kexec 到首个有效续 token 中位数约 0.403 秒，测量分辨率为 100 毫秒；仍未包含网关
+重连，也没有相对 Linux 的 OS 吞吐优势。GPU 资源生命周期尚未接管；下一步应接入
+真实客户端的序号与重连恢复，并按相同边界比较 Linux。
