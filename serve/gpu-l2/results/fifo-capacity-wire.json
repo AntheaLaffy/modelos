@@ -1,0 +1,938 @@
+{
+  "command": "0x20800a61",
+  "layout": "little-endian u32 runlistId (input), u32 numChannels (output); 8 bytes",
+  "recordings": [
+    {
+      "run": "joint2",
+      "tape_sha256": "bd6de848e0f26360ff3633c8b110635f3ca4e3cab4fffb94e78da0e25f54c1c9",
+      "queries": 21,
+      "selector_histogram": {
+        "0": 6,
+        "1": 1,
+        "2": 1,
+        "3": 1,
+        "4": 1,
+        "6": 1,
+        "7": 1,
+        "8": 1,
+        "9": 1,
+        "12": 1,
+        "13": 1,
+        "14": 1,
+        "15": 1,
+        "16": 1,
+        "20": 1,
+        "21": 1
+      },
+      "replies": [
+        [
+          0,
+          2048
+        ],
+        [
+          0,
+          2048
+        ],
+        [
+          0,
+          2048
+        ],
+        [
+          0,
+          2048
+        ],
+        [
+          0,
+          2048
+        ],
+        [
+          0,
+          2048
+        ],
+        [
+          1,
+          2048
+        ],
+        [
+          2,
+          2048
+        ],
+        [
+          3,
+          2048
+        ],
+        [
+          4,
+          2048
+        ],
+        [
+          6,
+          2048
+        ],
+        [
+          7,
+          2048
+        ],
+        [
+          8,
+          2048
+        ],
+        [
+          9,
+          2048
+        ],
+        [
+          12,
+          2048
+        ],
+        [
+          13,
+          2048
+        ],
+        [
+          14,
+          2048
+        ],
+        [
+          15,
+          2048
+        ],
+        [
+          16,
+          2048
+        ],
+        [
+          20,
+          2048
+        ],
+        [
+          21,
+          2048
+        ]
+      ]
+    },
+    {
+      "run": "mapped8",
+      "tape_sha256": "6637ce2e8de93c82729a8d0eb9524e3ae2014932c0c9e550f7f605710cd9527f",
+      "queries": 21,
+      "selector_histogram": {
+        "0": 6,
+        "1": 1,
+        "2": 1,
+        "3": 1,
+        "4": 1,
+        "6": 1,
+        "7": 1,
+        "8": 1,
+        "9": 1,
+        "12": 1,
+        "13": 1,
+        "14": 1,
+        "15": 1,
+        "16": 1,
+        "20": 1,
+        "21": 1
+      },
+      "replies": [
+        [
+          0,
+          2048
+        ],
+        [
+          0,
+          2048
+        ],
+        [
+          0,
+          2048
+        ],
+        [
+          0,
+          2048
+        ],
+        [
+          0,
+          2048
+        ],
+        [
+          0,
+          2048
+        ],
+        [
+          1,
+          2048
+        ],
+        [
+          2,
+          2048
+        ],
+        [
+          3,
+          2048
+        ],
+        [
+          4,
+          2048
+        ],
+        [
+          6,
+          2048
+        ],
+        [
+          7,
+          2048
+        ],
+        [
+          8,
+          2048
+        ],
+        [
+          9,
+          2048
+        ],
+        [
+          12,
+          2048
+        ],
+        [
+          13,
+          2048
+        ],
+        [
+          14,
+          2048
+        ],
+        [
+          15,
+          2048
+        ],
+        [
+          16,
+          2048
+        ],
+        [
+          20,
+          2048
+        ],
+        [
+          21,
+          2048
+        ]
+      ]
+    }
+  ],
+  "native": {
+    "variant": "fifo-wire",
+    "driver": "89de27480fece98a61ff4f44a382edfd330d254b",
+    "boot_sha256": "3968e63cf0014f9efcd47876b3234e0a4034b2fd1f4e8729676e04616c069d43",
+    "queries": 21,
+    "coverage": {
+      "wire_requests": 21,
+      "wire_replies": 21,
+      "api_observed": 21,
+      "unobserved_wire_replies": 0,
+      "wire_payloads_complete": true
+    },
+    "replies": [
+      [
+        0,
+        2048
+      ],
+      [
+        0,
+        2048
+      ],
+      [
+        0,
+        2048
+      ],
+      [
+        0,
+        2048
+      ],
+      [
+        0,
+        2048
+      ],
+      [
+        0,
+        2048
+      ],
+      [
+        1,
+        2048
+      ],
+      [
+        2,
+        2048
+      ],
+      [
+        3,
+        2048
+      ],
+      [
+        4,
+        2048
+      ],
+      [
+        6,
+        2048
+      ],
+      [
+        7,
+        2048
+      ],
+      [
+        8,
+        2048
+      ],
+      [
+        9,
+        2048
+      ],
+      [
+        12,
+        2048
+      ],
+      [
+        13,
+        2048
+      ],
+      [
+        14,
+        2048
+      ],
+      [
+        15,
+        2048
+      ],
+      [
+        16,
+        2048
+      ],
+      [
+        20,
+        2048
+      ],
+      [
+        21,
+        2048
+      ]
+    ],
+    "wire_records": [
+      {
+        "index": 0,
+        "kind": 1,
+        "bytes": 80,
+        "seq": 21,
+        "params": 8,
+        "status": 0,
+        "header_status": 4294967295,
+        "client": 3254779910,
+        "object": 2882347136,
+        "runlist": 0,
+        "channels": 0
+      },
+      {
+        "index": 1,
+        "kind": 2,
+        "bytes": 80,
+        "seq": 21,
+        "params": 8,
+        "status": 0,
+        "header_status": 0,
+        "client": 3254779910,
+        "object": 2882347136,
+        "runlist": 0,
+        "channels": 2048
+      },
+      {
+        "index": 2,
+        "kind": 1,
+        "bytes": 80,
+        "seq": 22,
+        "params": 8,
+        "status": 0,
+        "header_status": 4294967295,
+        "client": 3254779910,
+        "object": 2882347136,
+        "runlist": 0,
+        "channels": 0
+      },
+      {
+        "index": 3,
+        "kind": 2,
+        "bytes": 80,
+        "seq": 22,
+        "params": 8,
+        "status": 0,
+        "header_status": 0,
+        "client": 3254779910,
+        "object": 2882347136,
+        "runlist": 0,
+        "channels": 2048
+      },
+      {
+        "index": 4,
+        "kind": 1,
+        "bytes": 80,
+        "seq": 23,
+        "params": 8,
+        "status": 0,
+        "header_status": 4294967295,
+        "client": 3254779910,
+        "object": 2882347136,
+        "runlist": 0,
+        "channels": 0
+      },
+      {
+        "index": 5,
+        "kind": 2,
+        "bytes": 80,
+        "seq": 23,
+        "params": 8,
+        "status": 0,
+        "header_status": 0,
+        "client": 3254779910,
+        "object": 2882347136,
+        "runlist": 0,
+        "channels": 2048
+      },
+      {
+        "index": 6,
+        "kind": 1,
+        "bytes": 80,
+        "seq": 24,
+        "params": 8,
+        "status": 0,
+        "header_status": 4294967295,
+        "client": 3254779910,
+        "object": 2882347136,
+        "runlist": 0,
+        "channels": 0
+      },
+      {
+        "index": 7,
+        "kind": 2,
+        "bytes": 80,
+        "seq": 24,
+        "params": 8,
+        "status": 0,
+        "header_status": 0,
+        "client": 3254779910,
+        "object": 2882347136,
+        "runlist": 0,
+        "channels": 2048
+      },
+      {
+        "index": 8,
+        "kind": 1,
+        "bytes": 80,
+        "seq": 25,
+        "params": 8,
+        "status": 0,
+        "header_status": 4294967295,
+        "client": 3254779910,
+        "object": 2882347136,
+        "runlist": 0,
+        "channels": 0
+      },
+      {
+        "index": 9,
+        "kind": 2,
+        "bytes": 80,
+        "seq": 25,
+        "params": 8,
+        "status": 0,
+        "header_status": 0,
+        "client": 3254779910,
+        "object": 2882347136,
+        "runlist": 0,
+        "channels": 2048
+      },
+      {
+        "index": 10,
+        "kind": 1,
+        "bytes": 80,
+        "seq": 44,
+        "params": 8,
+        "status": 0,
+        "header_status": 4294967295,
+        "client": 3254779910,
+        "object": 2882347136,
+        "runlist": 0,
+        "channels": 0
+      },
+      {
+        "index": 11,
+        "kind": 2,
+        "bytes": 80,
+        "seq": 44,
+        "params": 8,
+        "status": 0,
+        "header_status": 0,
+        "client": 3254779910,
+        "object": 2882347136,
+        "runlist": 0,
+        "channels": 2048
+      },
+      {
+        "index": 12,
+        "kind": 1,
+        "bytes": 80,
+        "seq": 45,
+        "params": 8,
+        "status": 0,
+        "header_status": 4294967295,
+        "client": 3254779910,
+        "object": 2882347136,
+        "runlist": 1,
+        "channels": 0
+      },
+      {
+        "index": 13,
+        "kind": 2,
+        "bytes": 80,
+        "seq": 45,
+        "params": 8,
+        "status": 0,
+        "header_status": 0,
+        "client": 3254779910,
+        "object": 2882347136,
+        "runlist": 1,
+        "channels": 2048
+      },
+      {
+        "index": 14,
+        "kind": 1,
+        "bytes": 80,
+        "seq": 46,
+        "params": 8,
+        "status": 0,
+        "header_status": 4294967295,
+        "client": 3254779910,
+        "object": 2882347136,
+        "runlist": 2,
+        "channels": 0
+      },
+      {
+        "index": 15,
+        "kind": 2,
+        "bytes": 80,
+        "seq": 46,
+        "params": 8,
+        "status": 0,
+        "header_status": 0,
+        "client": 3254779910,
+        "object": 2882347136,
+        "runlist": 2,
+        "channels": 2048
+      },
+      {
+        "index": 16,
+        "kind": 1,
+        "bytes": 80,
+        "seq": 47,
+        "params": 8,
+        "status": 0,
+        "header_status": 4294967295,
+        "client": 3254779910,
+        "object": 2882347136,
+        "runlist": 3,
+        "channels": 0
+      },
+      {
+        "index": 17,
+        "kind": 2,
+        "bytes": 80,
+        "seq": 47,
+        "params": 8,
+        "status": 0,
+        "header_status": 0,
+        "client": 3254779910,
+        "object": 2882347136,
+        "runlist": 3,
+        "channels": 2048
+      },
+      {
+        "index": 18,
+        "kind": 1,
+        "bytes": 80,
+        "seq": 48,
+        "params": 8,
+        "status": 0,
+        "header_status": 4294967295,
+        "client": 3254779910,
+        "object": 2882347136,
+        "runlist": 4,
+        "channels": 0
+      },
+      {
+        "index": 19,
+        "kind": 2,
+        "bytes": 80,
+        "seq": 48,
+        "params": 8,
+        "status": 0,
+        "header_status": 0,
+        "client": 3254779910,
+        "object": 2882347136,
+        "runlist": 4,
+        "channels": 2048
+      },
+      {
+        "index": 20,
+        "kind": 1,
+        "bytes": 80,
+        "seq": 49,
+        "params": 8,
+        "status": 0,
+        "header_status": 4294967295,
+        "client": 3254779910,
+        "object": 2882347136,
+        "runlist": 6,
+        "channels": 0
+      },
+      {
+        "index": 21,
+        "kind": 2,
+        "bytes": 80,
+        "seq": 49,
+        "params": 8,
+        "status": 0,
+        "header_status": 0,
+        "client": 3254779910,
+        "object": 2882347136,
+        "runlist": 6,
+        "channels": 2048
+      },
+      {
+        "index": 22,
+        "kind": 1,
+        "bytes": 80,
+        "seq": 50,
+        "params": 8,
+        "status": 0,
+        "header_status": 4294967295,
+        "client": 3254779910,
+        "object": 2882347136,
+        "runlist": 7,
+        "channels": 0
+      },
+      {
+        "index": 23,
+        "kind": 2,
+        "bytes": 80,
+        "seq": 50,
+        "params": 8,
+        "status": 0,
+        "header_status": 0,
+        "client": 3254779910,
+        "object": 2882347136,
+        "runlist": 7,
+        "channels": 2048
+      },
+      {
+        "index": 24,
+        "kind": 1,
+        "bytes": 80,
+        "seq": 51,
+        "params": 8,
+        "status": 0,
+        "header_status": 4294967295,
+        "client": 3254779910,
+        "object": 2882347136,
+        "runlist": 8,
+        "channels": 0
+      },
+      {
+        "index": 25,
+        "kind": 2,
+        "bytes": 80,
+        "seq": 51,
+        "params": 8,
+        "status": 0,
+        "header_status": 0,
+        "client": 3254779910,
+        "object": 2882347136,
+        "runlist": 8,
+        "channels": 2048
+      },
+      {
+        "index": 26,
+        "kind": 1,
+        "bytes": 80,
+        "seq": 52,
+        "params": 8,
+        "status": 0,
+        "header_status": 4294967295,
+        "client": 3254779910,
+        "object": 2882347136,
+        "runlist": 9,
+        "channels": 0
+      },
+      {
+        "index": 27,
+        "kind": 2,
+        "bytes": 80,
+        "seq": 52,
+        "params": 8,
+        "status": 0,
+        "header_status": 0,
+        "client": 3254779910,
+        "object": 2882347136,
+        "runlist": 9,
+        "channels": 2048
+      },
+      {
+        "index": 28,
+        "kind": 1,
+        "bytes": 80,
+        "seq": 53,
+        "params": 8,
+        "status": 0,
+        "header_status": 4294967295,
+        "client": 3254779910,
+        "object": 2882347136,
+        "runlist": 12,
+        "channels": 0
+      },
+      {
+        "index": 29,
+        "kind": 2,
+        "bytes": 80,
+        "seq": 53,
+        "params": 8,
+        "status": 0,
+        "header_status": 0,
+        "client": 3254779910,
+        "object": 2882347136,
+        "runlist": 12,
+        "channels": 2048
+      },
+      {
+        "index": 30,
+        "kind": 1,
+        "bytes": 80,
+        "seq": 54,
+        "params": 8,
+        "status": 0,
+        "header_status": 4294967295,
+        "client": 3254779910,
+        "object": 2882347136,
+        "runlist": 13,
+        "channels": 0
+      },
+      {
+        "index": 31,
+        "kind": 2,
+        "bytes": 80,
+        "seq": 54,
+        "params": 8,
+        "status": 0,
+        "header_status": 0,
+        "client": 3254779910,
+        "object": 2882347136,
+        "runlist": 13,
+        "channels": 2048
+      },
+      {
+        "index": 32,
+        "kind": 1,
+        "bytes": 80,
+        "seq": 55,
+        "params": 8,
+        "status": 0,
+        "header_status": 4294967295,
+        "client": 3254779910,
+        "object": 2882347136,
+        "runlist": 14,
+        "channels": 0
+      },
+      {
+        "index": 33,
+        "kind": 2,
+        "bytes": 80,
+        "seq": 55,
+        "params": 8,
+        "status": 0,
+        "header_status": 0,
+        "client": 3254779910,
+        "object": 2882347136,
+        "runlist": 14,
+        "channels": 2048
+      },
+      {
+        "index": 34,
+        "kind": 1,
+        "bytes": 80,
+        "seq": 56,
+        "params": 8,
+        "status": 0,
+        "header_status": 4294967295,
+        "client": 3254779910,
+        "object": 2882347136,
+        "runlist": 15,
+        "channels": 0
+      },
+      {
+        "index": 35,
+        "kind": 2,
+        "bytes": 80,
+        "seq": 56,
+        "params": 8,
+        "status": 0,
+        "header_status": 0,
+        "client": 3254779910,
+        "object": 2882347136,
+        "runlist": 15,
+        "channels": 2048
+      },
+      {
+        "index": 36,
+        "kind": 1,
+        "bytes": 80,
+        "seq": 57,
+        "params": 8,
+        "status": 0,
+        "header_status": 4294967295,
+        "client": 3254779910,
+        "object": 2882347136,
+        "runlist": 16,
+        "channels": 0
+      },
+      {
+        "index": 37,
+        "kind": 2,
+        "bytes": 80,
+        "seq": 57,
+        "params": 8,
+        "status": 0,
+        "header_status": 0,
+        "client": 3254779910,
+        "object": 2882347136,
+        "runlist": 16,
+        "channels": 2048
+      },
+      {
+        "index": 38,
+        "kind": 1,
+        "bytes": 80,
+        "seq": 58,
+        "params": 8,
+        "status": 0,
+        "header_status": 4294967295,
+        "client": 3254779910,
+        "object": 2882347136,
+        "runlist": 20,
+        "channels": 0
+      },
+      {
+        "index": 39,
+        "kind": 2,
+        "bytes": 80,
+        "seq": 58,
+        "params": 8,
+        "status": 0,
+        "header_status": 0,
+        "client": 3254779910,
+        "object": 2882347136,
+        "runlist": 20,
+        "channels": 2048
+      },
+      {
+        "index": 40,
+        "kind": 1,
+        "bytes": 80,
+        "seq": 59,
+        "params": 8,
+        "status": 0,
+        "header_status": 4294967295,
+        "client": 3254779910,
+        "object": 2882347136,
+        "runlist": 21,
+        "channels": 0
+      },
+      {
+        "index": 41,
+        "kind": 2,
+        "bytes": 80,
+        "seq": 59,
+        "params": 8,
+        "status": 0,
+        "header_status": 0,
+        "client": 3254779910,
+        "object": 2882347136,
+        "runlist": 21,
+        "channels": 2048
+      }
+    ]
+  },
+  "qualified_pairs": [
+    {
+      "runlist_id": 0,
+      "num_channels": 2048
+    },
+    {
+      "runlist_id": 1,
+      "num_channels": 2048
+    },
+    {
+      "runlist_id": 2,
+      "num_channels": 2048
+    },
+    {
+      "runlist_id": 3,
+      "num_channels": 2048
+    },
+    {
+      "runlist_id": 4,
+      "num_channels": 2048
+    },
+    {
+      "runlist_id": 6,
+      "num_channels": 2048
+    },
+    {
+      "runlist_id": 7,
+      "num_channels": 2048
+    },
+    {
+      "runlist_id": 8,
+      "num_channels": 2048
+    },
+    {
+      "runlist_id": 9,
+      "num_channels": 2048
+    },
+    {
+      "runlist_id": 12,
+      "num_channels": 2048
+    },
+    {
+      "runlist_id": 13,
+      "num_channels": 2048
+    },
+    {
+      "runlist_id": 14,
+      "num_channels": 2048
+    },
+    {
+      "runlist_id": 15,
+      "num_channels": 2048
+    },
+    {
+      "runlist_id": 16,
+      "num_channels": 2048
+    },
+    {
+      "runlist_id": 20,
+      "num_channels": 2048
+    },
+    {
+      "runlist_id": 21,
+      "num_channels": 2048
+    }
+  ],
+  "classification": "Qualified selector lookup for this physical GPU UUID / firmware / non-MIG profile. All 21 wire request/reply pairs match both tapes exactly in their eight parameter bytes; API entries/completions also number 21. Handles, sequence and DMA state remain dynamic. Earlier 17-line API log is incomplete; reason for that logging discrepancy is not established."
+}
