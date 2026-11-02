@@ -621,9 +621,12 @@ fails a newly checked serving input under stock CUDA. Its previous accepted
 suite remains valid, while broader service eligibility fails; newer static/TMA
 variants require their own evidence. Bind numerical acceptance to actual
 inputs and the exact scheduler/precision/launch variant. The separate clean
-public TCP image now passes its own numerical/lifecycle suite, but its B4
-requests still lose SLO goodput to individual tail gaps. Neither backend's
-results transfer to the other ([Q40], [Q41], [Q43], [Q46], [Q49], [Q54]).
+public TCP image now has a [later accepted tail-SLO profile](decisions-review.md#public-tcp-follow-up-accepted-tails-and-exact-input-body-control):
+fair phase turns plus persistent sessions close the earlier observed B4 tail
+loss for its frozen closed-loop suite. The same selected cubin now has an
+exact-input CUDA body control, but no matched Linux TCP service comparison.
+Neither backend's results transfer to the other; the strongest-baseline
+performance gate remains unmet ([Q40], [Q41], [Q43], [Q46], [Q49], [Q54]).
 
 The builder emits architecture-specific cubins, immutable constants, tensor
 layouts, launch/resource metadata and the set of allowed memory operations.

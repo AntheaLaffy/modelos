@@ -236,12 +236,28 @@ selected variant, followed by its own native/service/lifecycle acceptance.
 Precision versus implementation cause remains unresolved; no golden or
 tolerance change is proposed ([Q40], [Q43], [Q49], [Q54]).
 
-The separate handwritten service now has clean-public-pin owner acceptance
-and independently reparsed output/accounting records. Its B4 SLO misses remain
-visible beside throughput; the pending same-cubin scheduling candidate has no
-runtime/SLO acceptance yet. This closes the older candidate-only artifact
-boundary for that profile while leaving the strongest-service and OS-causal
-comparisons open. It supplies no DPS service result ([Q41], [Q42], [Q46]).
+The separate handwritten service has [later clean-public runtime/SLO acceptance](decisions-review.md#public-tcp-follow-up-accepted-tails-and-exact-input-body-control),
+with **304** balanced releases and an owner-reported **13,852-output**
+acceptance. This review independently re-compares **13,752** retained IDs;
+the other **100** one-output checks are runtime assertions in the hash-matched
+client, with console counts but no retained ID arrays. All **192** HTTP
+requests meet the chosen latency profile.
+These V observations supersede candidate-pending status for this image;
+historical B4 failures remain visible. The selected cubin's exact-input CUDA
+control checks **7,920** outputs across **53** sequences, but lacks a Linux
+TCP endpoint. Settling the OS claim still requires a same-policy/protocol
+service control and the strongest eligible service; no DPS acceptance or
+OS-causal gain follows ([Q41], [Q42], [Q46], [Q49], [Q54]).
+
+**Proposed regression target, not D5 performance acceptance:** preserve this
+public image's exact-output and balanced-release suite, immediate same-socket
+cancel/reuse, zero live arenas, and its existing latency profile on the frozen
+request corpus. The recorded request/output counts above identify that run;
+cancellation races can change the produced prefix length, which must be
+reported and checked rather than forced to the historical total. Preserve
+separate connection-setup/cold-upload timing and warm whole-request accounting.
+Sustainable offered-load capacity, energy and strongest-baseline advantage
+remain missing; this review adds no fabricated rate target ([Q43], [Q46]).
 
 ## Current C2 matched-recovery follow-up
 

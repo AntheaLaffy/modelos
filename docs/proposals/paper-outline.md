@@ -402,6 +402,31 @@ not an accepted result at this snapshot. Maintain closed-loop and client-path
 boundaries and keep strongest-service curves/mature-backend qualification
 pending ([Q41]–[Q43], [Q46], [Q49], [Q54]).
 
+### F2–F4 update: service tails pass; body parity is not an OS win
+
+The [public TCP and exact-input review](decisions-review.md#public-tcp-follow-up-accepted-tails-and-exact-input-body-control)
+supersedes the preceding candidate-only status for the later public image.
+F3 should plot all repeated output/SLO-goodput pairs, with the old failing
+image and later all-request-passing image labeled separately. The new B4
+values are **331.905 / 333.282 / 328.398 tokens/s** (V, three decimals),
+with no SLO rejection in those samples. Use **192** actual HTTP requests and
+**three** closed-loop repeats per shape/concurrency cell as the sample unit;
+these are not independent boots, open-loop capacity or a production SLO.
+The linked review gives frozen primary URLs, individual maxima and exact
+metric boundaries. Both the phase policy and session lifetime changed, so
+F4 cannot assign their separate causal effects from this before/after alone.
+
+F2 can show the first B1 cycle's **659.442 ms** mean GPU work inside
+**664.553 ms** whole-cycle time per completed request (V, three decimals),
+with overlapping CPU spans drawn as timelines rather than an additive stack.
+Startup sessions and cold weight staging have separate panels. F4's new
+body-only control uses all **53** actual input sequences and **7,920** exact
+output comparisons (V); plot prefill and decode brackets by shape, never a
+Linux service-goodput point. F10 binds both accepted artifacts to their own
+pins/hashes and numerical/lifecycle scope. Strongest-service curves and
+same-core, same-policy, same-protocol Linux/ModelOS service data remain
+required for C1 and the binding performance gate ([Q41]–[Q43], [Q46], [Q54]).
+
 ### Evaluation questions and decisive records
 
 | Question | Perf lane matrix / data | Test-plan mapping and conclusion rule |

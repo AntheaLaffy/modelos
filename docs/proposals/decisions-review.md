@@ -1052,6 +1052,128 @@ test whether scheduling recovers this observed tail loss. Integration of mature
 backends and comparison with the strongest service remain separate requirements ([Q41], [Q43], [Q46], [Q48],
 [Q54]). No speedup or new target is inferred from that candidate's source.
 
+### Public TCP follow-up: accepted tails and exact-input body control
+
+Read at [snapshot f645cc7](https://github.com/yunwei37/modelos/tree/f645cc7d230805ee3c4e2bb5e45e8044a08a9374).
+This supersedes the earlier candidate-pending status above for the **handwritten
+TCP service only**. The previous image's tail failures remain valid historical
+observations. **V** below means read in committed primary records and checked
+by CPU-only parsing here; it does not mean an independent rebuild or GPU rerun.
+No experiment, GPU guest or host change was needed for this review.
+
+**Artifact and acceptance.** The [public receipt](https://github.com/yunwei37/modelos/blob/f645cc7d230805ee3c4e2bb5e45e8044a08a9374/docs/gpu-serve/l1-throughput-tcp-persistent-public-result.json)
+(`build_metadata`, image and exit fields) binds clean Linux
+`d6deb5692e3ea5fe4d792997f3b6e262057b95a8`, driver
+`3751c47901dccc668830e38f8970c06788a4e314`, an empty source patch and image
+`401f86032393bfc996bf0d2a9a303bb5172f4355d021f062ddba797f5f8ecd93`.
+The guest has **8 GiB / four vCPUs** (V). The
+[acceptance record](https://github.com/yunwei37/modelos/blob/f645cc7d230805ee3c4e2bb5e45e8044a08a9374/docs/gpu-serve/l1-throughput-tcp-persistent-public-acceptance.json)
+(`golden`, `concurrency_cancel`, `persistent_cancel_reuse`, `rows`, `final`)
+and [console](https://github.com/yunwei37/modelos/blob/f645cc7d230805ee3c4e2bb5e45e8044a08a9374/docs/gpu-serve/l1-throughput-tcp-persistent-public.log)
+(`L1_TCP_ACCOUNT`) reproduce **304 balanced releases** and the owner's
+**13,852-output** acceptance total (V), including immediate same-socket
+cancel/reuse and **100** one-output arena cycles (V). Of that total, this
+review re-compares **13,752 retained output IDs** to reference arrays; the
+remaining **100** are individually asserted by the hash-matched
+[client source](../../serve/gpu-l1/throughput/bench.py) (the one-output loop)
+and counted in the console, but their output arrays are not retained. Thus
+independent raw-ID comparison and owner runtime assertions have different
+coverage; the analyzer's total alone must not conceal that distinction. Canaries and final active/live/arena counters
+pass; the receipt records its own static audit, healthy device and normal
+exit. This review does not newly inspect the retained ELF.
+
+The HTTP matrix contains **192 requests**, arranged as **three repeats of
+16 requests per row** (V). Recomputed event-to-submission TTFT and every
+adjacent-token gap satisfy the recorded **TTFT <= 1 s / maximum ITL <= 50 ms**
+profile in every request. That profile is a chosen regression SLO, not a new
+measurement-derived production guarantee; the long-prompt diagnostic remains
+outside the test plan's initial short-prompt acceptance envelope.
+
+| Input/output, concurrency | Output = SLO-goodput tokens/s, repeats in order | Largest TTFT across repeats, ms | Largest ITL across repeats, ms |
+| --- | --- | ---: | ---: |
+| 128/128, B1 | 192.611 / 192.659 / 192.749 | 25.504 | 6.364 |
+| 64/1, B1 | 87.096 / 88.110 / 87.066 | 11.742 | Not applicable |
+| 1024/16, B1 | 19.538 / 19.766 / 19.769 | 615.067 | 18.553 |
+| 128/128, B4 | 331.905 / 333.282 / 328.398 | 137.844 | 32.327 |
+
+All table values are V, rounded to **three decimals** from `rows[].requests`
+and elapsed windows in the acceptance record; they reproduce the
+[checked rows](https://github.com/yunwei37/modelos/blob/f645cc7d230805ee3c4e2bb5e45e8044a08a9374/docs/gpu-serve/l1-throughput-tcp-persistent-public-checked.json).
+These are warm synchronized closed-loop cycles including final response
+drain, with tokenization excluded and an external token-ID HTTP/SSE gateway
+through QEMU TCP forwarding. Four binary sessions are established before warm
+timing; their connect-plus-handshake costs are separately **0.109 / 0.092 /
+0.087 / 0.106 ms** (V, three decimals, `gateway_connect_records`). All **192**
+request acquisitions are recorded and no replacement connection occurs (V).
+Connection reuse moves startup outside the steady-state boundary; request
+pool waiting, forwarding and client drain remain inside it. This is not an
+open-loop capacity curve, energy measurement or independent-boot uncertainty.
+
+**Where time still goes.** In the first **128/128 B1** repeat, the mean
+charged GPU body is **659.442 ms** inside **664.553 ms per completed request**
+(V, three decimals; `rows[0]` GPU sum and whole-cycle window divided by its
+request count). Their calculated fraction is **99.231%**; eliminating only
+work outside this unchanged serialized body would cap this particular
+cycle's improvement at **1.007751x** (derived here as host window / GPU sum,
+rounded to six decimals). This conditional bound does not apply to a changed
+kernel, overlap, batching or another workload. GPU decode is **5.005 ms per
+step** (V, three decimals, `request_mean_ms.gpu_decode / 127`); it still
+dominates this path. GPU body includes device-memory traffic and barriers,
+not just arithmetic. CPU compute, submission, scheduler, GPU-lock waiting,
+allocation and send spans overlap; neither their sum nor the host/body
+residual is an exclusive TCP or OS-overhead account. Batched GPU work is
+charged once and cannot be subtracted as each request's latency.
+
+The cold record separately reports **1,193,283,584 bytes**, **154.914 ms**
+upload, **126.559 ms** CPU staging and **24.958 ms** GPU copy brackets, using
+**285** submissions of at most **4 MiB** (V, three decimals for times;
+`cold_copy_record`, `cold_upload_ms`). These windows are outside warm serving;
+the component clocks do not supply a nonoverlapping cold-time partition.
+Do not turn their removal into a warm-throughput improvement ([Q46]).
+
+**The input-matched CUDA control closes a different gap.** Its
+[checked record](https://github.com/yunwei37/modelos/blob/f645cc7d230805ee3c4e2bb5e45e8044a08a9374/docs/gpu-serve/l1-throughput-matched-selected-checked.json)
+(`provenance`, `per_request`, `rows`) and
+[raw log](https://github.com/yunwei37/modelos/blob/f645cc7d230805ee3c4e2bb5e45e8044a08a9374/docs/gpu-serve/l1-throughput-matched-selected-boot.log)
+(`CUDA_MATCH_TOKEN`, `CUDA_MATCH_STEP`) cover all **53 input sequences**:
+the original **five** plus **48** shape inputs, repeated **three** times,
+**7,920 exact output comparisons / 159 requests / 8,688 graph submissions**
+(V). Parsing here compares actual outputs to the committed independent
+reference arrays, not only to each log line's printed expected token.
+The recorded cubin is identical to the TCP image:
+`dc7a9463a543f1b5d8b668d409ad863ae32fc4c1af031427d22ce66830a69123`;
+weight/header/RoPE hashes, **170-CTA / 256-thread** geometry and **64-token**
+prefill tile are bound by provenance (V). Frozen binary hashes are recorded,
+not independently rehashed by this review.
+
+| Input/output | Stock / ModelOS mean GPU prefill, ms | Stock / ModelOS mean GPU decode per step, ms |
+| --- | --- | --- |
+| 128/128 | 23.905 / 23.856 | 5.024 / 5.004 |
+| 64/1 | 10.681 / 10.672 | Not applicable |
+| 1024/16 | 572.348 / 571.676 | 15.752 / 15.678 |
+
+Values are V, rounded to **three decimals**; each mean covers **48 requests**
+per shape from `rows`, independently reconstructed from raw brackets. Stock
+runs sequential B1 CUDA Graph without a TCP endpoint, recording or timed
+initialization. ModelOS B1 values come from the accepted TCP run above.
+Unlocked clocks and sequential boots make these small body differences
+noncausal. This supplies neither a Linux HTTP/SSE goodput baseline nor B4
+policy attribution. The [generator](../../serve/gpu-l1/throughput/matched-control.py)
+explicitly preserves this body-only boundary.
+
+**Decision consequence.** D1's replay path now has accepted streamed service
+behavior for this image; D5's significant-advantage gate is still unmet. The
+fair phase policy and persistent sessions changed together across the old
+and new public versions, so their individual effects are not identified; the public kernel parent/configuration
+also changed.
+The next decisive performance evidence is the selected mature backend's
+actual-input streaming/lifecycle qualification and an eligible same-core,
+same-policy, same-protocol Linux service comparison, followed by the strongest
+production-service comparison. Single-variable policy/session controls would
+settle their attribution if that becomes a paper claim. Do not relabel this
+handwritten regression closure as DPS acceptance or an OS advantage
+([Q40]–[Q43], [Q46], [Q48], [Q49], [Q54]).
+
 ### Late CPU closure: clean synchronized source and full acceptance
 
 While this review awaited the shared checkout's publication, test commit
