@@ -452,7 +452,16 @@ static, hardware or serving acceptance. See the [trim fixture](../kernel-trim/RE
 and [L1 acceptance](../gpu-serve/l1.md#qwen-acceptance-results-pass). The
 [artifact review](decisions-review.md#runnable-substrate-and-artifact-provenance)
 maps current profile sizes, consumer exclusions and exact tested pins;
-small image size is not a performance result.
+small image size is not a performance result. The later
+[controller/sysfs checkpoint](../kernel-trim/controls.md) deletes specialized
+controller query/policy and bus/driver attribute roots while retaining automatic
+probing, registration/release and internal notifications. Its remaining-control
+inventory still names Netlink receive/command and device/class/kobject dispatch
+roots; the draft does not claim every legacy interface has been deleted.
+Normal-Linux object builds preserve callbacks, but do not supply the same-core
+performance comparison. Trim-owned CPU/TCP and RAM runs, the later
+independent CPU run, and pending dedicated RM hardware acceptance remain
+separate evidence ([Q24]–[Q26], [Q36], [Q43]).
 
 The existing implementation has a service mapping plus a separate kernel-only
 text-patching root, and driver `vmap`/`ioremap` can populate mappings. The old
@@ -1036,11 +1045,13 @@ reported explicitly, rather than converted to pass results ([Q42]).
 
 Tested snapshots are recorded per artifact: the trim source-only export is
 distinct from the full application fork, and a moving public branch head is
-not an accepted rebuild pin. The current exporter applies 11 core commits,
-or 12 with receive-only KHO, to the upstream tag; the
+not an accepted rebuild pin. The current exporter records 17 core commits,
+or 18 with receive-only KHO, against the upstream tag; the
 [artifact review](decisions-review.md#reproduction-and-pin-policy-proposed-for-adoption)
-links exact tree IDs, measurements and the bounded publication-equivalence
-proof. A changed source/config/backend pin needs its affected image audit and
+links exact tree IDs, measurements and publication correspondence. The latest
+public CPU rebuild is incremental and not byte-identical; earlier equivalence
+proofs and independent tests retain their own pins. A changed source/config/
+backend pin needs its affected image audit and
 payload rerun. No CPU trim build certifies another graph, GPU/TCP or Kexec
 image ([Q30], [Q42]–[Q44]).
 

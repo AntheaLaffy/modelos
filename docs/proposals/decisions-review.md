@@ -802,22 +802,33 @@ now demonstrates the source-deletion boundary with a real TCP consumer
 [network consumer map](../kernel-trim/network.md#consumer-evidence-and-source-exclusions)
 keeps kernel TCP/socket buffers, wait queues, RCU lifetime, kernel iterators,
 checksum-copy, static IP/route and virtio callbacks. Socket files/fds/sockfs,
-user-copy/GUP/iterator dispatch, user socket ioctl/poll/splice and user netlink
-frontends are excluded. Retained inode-shaped identity fields and functions
+user-copy/GUP/iterator dispatch and user socket ioctl/poll/splice are excluded.
+The later [controller and bus/driver sysfs cuts](../kernel-trim/controls.md),
+read at [snapshot ad4409f](https://github.com/yunwei37/modelos/tree/ad4409f9560f35e1b92958b857d6a35ce134d26e),
+also exclude controller query/policy tables and manual bind/unbind/probe
+attributes in the specialized source branch. They retain automatic probing,
+device/driver registration, release, kernel family bookkeeping and outgoing
+notifications. This is not complete deletion of every Netlink/sysfs path:
+the [remaining-controls record](../kernel-trim/controls/remaining-controls.json)
+still identifies receive/command handlers and device/class/kobject dispatch
+roots. Their linked presence is a source-boundary gap, not proof that a
+particular external request can invoke them. Retained inode-shaped identity
+fields and functions
 whose names include `ioctl` are not evidence of a live filesystem or user ABI:
 the map identifies the actual kernel callers and typed inputs.
 
-**Observed sizes, not performance targets.** Source:
-[final summary, profiles and acceptance](../kernel-trim/net/final-summary.json),
-[source equivalence](../kernel-trim/net/source-equivalence.json), and
-[runner/environment](../kernel-trim/net/final-serving-runner.json).
+**Observed sizes, not performance targets.** The following updates the
+earlier network checkpoint to the controller/sysfs checkpoint. Sources:
+[six-profile before/after data](../kernel-trim/controls/summary.json),
+[CPU client acceptance](../kernel-trim/controls/sysfs/serve-client.json) and
+[runner/environment](../kernel-trim/controls/sysfs/serve-run.json).
 
 | Recorded profile | bzImage bytes | Admission boundary |
 | --- | ---: | --- |
 | CPU C / CPU Rust | 623616 each | Separate build/config/toolchain profiles; CPU cold boot and entry audits, not an implemented Rust model runtime. |
-| CPU Qwen TCP | 988160 | Four vCPUs, 4096 MiB, Pod-loopback token protocol, no GPU/initrd/guest disk. All 320 reference tokens, four complete concurrent streams plus a cancelled prefix, 115/115 final admission/release and zero active/live/charged arena bytes pass. |
+| CPU Qwen TCP | 984064 | Four vCPUs, 4096 MiB, Pod-loopback token protocol, no GPU/initrd/guest disk. After each cut, all 320 reference tokens, four complete concurrent streams plus a cancelled prefix, 115/115 final admission/release and zero active/live/charged arena bytes pass. |
 | Built-in NVIDIA RM | 7398400 | No firmware/GPU in this test; build/boot does not qualify device initialization or model execution. |
-| CPU KHO / NVIDIA KHO | 627712 / 7402496 | Each adds 4096 compressed bytes to its respective control. The separate warm CPU test validates retained RAM; neither size is a full GPU recovery artifact. |
+| CPU KHO / NVIDIA KHO | 627712 / 7398400 | CPU adds 4096 compressed bytes; RM adds zero at this pin, while its ELF still adds 2360 bytes. Both warm CPU tests check 2097152 retained bytes; neither size is a full GPU recovery artifact. |
 
 These exact byte counts are compressed file sizes, not resident memory, firmware
 cost or a speedup. The TCP profile uses GCC; C/Rust/RM profiles use Clang/LLD
@@ -826,28 +837,54 @@ affect sizes. Do not derive a source-deletion-only benefit from an older
 serving image or attribute every compressed-byte change to `kernel/sys.o`.
 The source metrics in the report count selected/preprocessed main-source
 positions, excluding headers; they are not executed LOC or resident text.
+Across the two cuts, the service's full ELF changes **10310152 -> 10308384
+bytes**, while compressed size remains **984064 bytes**; these are different
+denominators in the linked before/after data. No runtime speed benefit follows.
+The [ordinary-Linux controls](../kernel-trim/controls/normal-controls.json)
+compile `genetlink.o` and `drivers/base/bus.o`, retain their callbacks and
+record an unchanged producer config. They are object-level compatibility
+checks, not a rebuilt whole producer or same-core service/performance control.
 
 ### Reproduction and pin policy proposed for adoption
 
 Under [Q30], [Q42]–[Q44], the artifact contract should cite **tested snapshots
 per artifact**, not whichever public branch head exists at publication time.
-At this review snapshot, [kernel/sources.env](../../kernel/sources.env) pins
-Linux `a703ee7e56de6ee260e23066a8987b307987a487` and NVIDIA
+At the controller/sysfs snapshot, [kernel/sources.env](../../kernel/sources.env)
+pins Linux `f152463669f2e3d20b6bdb814b33e6f65784d218` and NVIDIA
 `194190ef8111df5b95eee594b8750afa2646b03f` for trim rebuilds. The
-[ref observation](../kernel-trim/net/publication-refs.json) separately records
-advancing heads; it is not validation of those heads. Graph, TCP/GPU and Kexec
+[publication record](../kernel-trim/controls/publication.json) separately
+observes a newer NVIDIA branch head; that is not the tested driver pin.
+Graph, TCP/GPU and Kexec
 acceptances keep their own source/config/cubin/firmware/image pins. A pin
 change requires the affected profile's build, final-ELF audit and payload
 acceptance; a newer branch or successful CPU build cannot qualify it by proxy.
 
 The [source-only exporter](../kernel-trim/serving-rebase.md#clean-series-without-a-second-implementation-copy)
-has **11 core commits / 12 with receive-only KHO**, cleanly applied to the
-upstream tag in the [application record](../kernel-trim/net/final-series-application.json).
-It excludes the model application and parallel architecture metadata-GC
-change. That exported source tree is not the whole public application fork.
-The provenance record relates the measured local checkpoint to the publication
-pin and supplies a **byte-identical CPU ELF rebuild**; it does not claim every
-profile was byte-identically rebuilt or newly rerun on GPU at that pin.
+now records **17 core commits / 18 with receive-only KHO**, applied to the
+upstream tag in the [application record](../kernel-trim/controls/series-application.json),
+including its whitespace warnings. The source-only tree excludes the model
+application and remains distinct from the whole public application fork.
+The current [publication proof](../kernel-trim/controls/publication.json)
+matches the tested/public source patch IDs. Its incremental public CPU rebuild
+boots and agrees on config, sizes, sections and symbol counts, but the ELF
+hash differs with the recorded version/time metadata. It is not a clean or
+byte-identical rebuild. The earlier
+[network CPU-ELF equivalence proof](../kernel-trim/net/source-equivalence.json)
+remains historical evidence for its own pin, not a property inherited here.
+
+Trim-owned runtime acceptance covers both new cuts. A later
+[independent 17-patch CPU run](https://github.com/yunwei37/modelos/blob/d2bc24a98ac973f3510499052077e8c0a74a60e8/docs/test-results/2026-11-01-011621Z-2457003/summary.md)
+passes unit, kernel and integration acceptance. Its
+[source/cleanup record](https://github.com/yunwei37/modelos/blob/d2bc24a98ac973f3510499052077e8c0a74a60e8/docs/test-results/2026-11-01-011621Z-2457003/source-provenance.json)
+matches the **17-patch** exported source tree and excludes foreign edits;
+actual token/concurrency/cancel/accounting records also pass. It has its own
+build/image identities, not a byte-identity guarantee. The preceding
+[15-patch run](../test-results/2026-11-01-010052Z-2404893/summary.md) remains
+historical evidence. The dedicated direct-RM hardware fixture still remains
+pending in the [publication record](../kernel-trim/controls/publication.json).
+L1's separately pinned model pass cannot certify the newer profile's
+store/launch/wrap/cleanup path. Keep these owner/artifact boundaries explicit
+under [Q36], [Q42]–[Q43].
 
 **Target for the next accepted artifact:** preserve clean source-series
 application and final-ELF acceptance, then reproduce that artifact's own payload
@@ -868,10 +905,12 @@ resume now has separate evidence above; optimized-backend/production recovery,
 training and native GB10 remain unqualified.
 
 **Review validation.** Checked the six recorded profile sizes and KHO deltas
-against their measurement JSONs; checked CPU-ELF publication equivalence,
-source-series counts/tree IDs, the actual TCP output/lifecycle record and
-runner hashes. These are read-only consistency checks of committed evidence,
-not another boot/build or a new hardware measurement.
+against the new measurement JSONs; recomputed both cuts' six-profile deltas,
+checked series counts/prefixes and publication patch-ID records, and verified
+both clients' reference arrays, concurrency/cancel/accounting and warm-RAM
+records. Public rebuild hashes are explicitly unequal; no fresh binary/source
+reconstruction was performed here. These are read-only consistency checks of
+committed evidence, not another boot/build or hardware measurement.
 
 ## Targeted canonical adoption list
 
@@ -919,3 +958,4 @@ that have not been run.
 [Q46]: ../user-instruction.md
 [Q47]: ../user-instruction.md
 [Q48]: ../user-instruction.md
+[Q36]: ../user-instruction.md

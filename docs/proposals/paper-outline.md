@@ -412,13 +412,18 @@ changes with evidence and reversal conditions. This lane adds no new release
 automation, experiments, fixtures or implementation files.
 
 The [runnable-substrate and pin review](decisions-review.md#runnable-substrate-and-artifact-provenance)
-adds a reproducible source-only export (11 core commits / 12 with receive-only
-KHO), a separately accepted TCP application image, and the measured-to-public
-CPU-ELF equivalence proof. Figure F10 should show those separate source/tree/
-config/image/run links and historical failures, rather than a single mutable
-"latest branch" marker. Figure F1 can now mark kernel-only TCP/socket/iterator
-integration as implemented. Neither annotation fills F3/F4's missing strongest-
-baseline and same-core performance curves or qualifies the full GPU artifact.
+now records the 17-core / 18-with-KHO source export and trim-owned TCP/RAM
+acceptance after the controller/sysfs cuts. The later independent 17-patch CPU
+run also passes at the recorded source tree. Figure F10 should distinguish
+these build/image identities and the historical byte-equivalence proof:
+the current public CPU rebuild is incremental with a different ELF hash.
+Plot source/config/image/run provenance and failures, not a mutable branch
+marker. Figure F1 can show kernel-only TCP integration and the specific
+removed control roots, alongside retained probing/registration/notification
+and remaining receive/sysfs roots. Ordinary Linux object compilation is a
+compatibility control; it supplies no F4 service performance point. Neither
+annotation fills F3/F4's missing competitive curves or admits the pending
+direct-RM hardware fixture. This updates engineering evidence, not C1.
 
 The current [audit index](../audit/README.md) records independent clean CPU
 build/integration closure of the former source-ref provisioning and static
