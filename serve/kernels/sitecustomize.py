@@ -3,6 +3,7 @@ import os
 
 if os.getenv('MODELOS_KERNEL_CAPTURE'):
     import hashlib
+    import ctypes
     import json
     from pathlib import Path
     from triton.compiler.compiler import CompiledKernel
@@ -10,12 +11,17 @@ if os.getenv('MODELOS_KERNEL_CAPTURE'):
     root = Path(os.environ['MODELOS_KERNEL_CAPTURE'])
     original = CompiledKernel._init_handles
     seen = set()
+    observer = ctypes.CDLL('/workspaces/kernels/capture.so')
+    observer.modelos_bind_function.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_size_t, ctypes.c_char_p]
+    observer.modelos_bind_function.restype = None
 
     def initialize(self):
         original(self)
         if getattr(self, '_modelos_captured', False):
             return
         self._modelos_captured = True
+        blob = ctypes.create_string_buffer(self.asm['cubin'])
+        observer.modelos_bind_function(self.function, blob, len(self.asm['cubin']), self.name.encode())
         run = self._run
 
         def launch(*args, **kwargs):

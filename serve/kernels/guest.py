@@ -31,16 +31,21 @@ def main():
     assert all(x['driver']=='vfio-pci' for x in before.values()),before
     run=BASE/(time.strftime('%Y%m%dT%H%M%SZ',time.gmtime())+'-'+a.mode)
     run.mkdir(parents=True,exist_ok=False)
+    for name in ('bench.py','metrics.py'):
+        shutil.copyfile(REPO/'serve/perf'/name,run/name)
     venv=Path('/workspaces/venvs/perf-sglang')
     cuda=venv/'lib/python3.12/site-packages/nvidia/cu13'
+    toolkit=Path('/workspaces/build/perf/cuda/nvidia/cu13')
+    assert toolkit.is_dir(),toolkit
     job=f'''set -euo pipefail
 ulimit -c 0
-export PATH={cuda}/bin:{venv}/bin:/usr/bin:/bin
+export PATH={toolkit}/bin:{venv}/bin:/usr/bin:/bin
 export LD_LIBRARY_PATH={cuda}/lib:{venv}/lib/python3.12/site-packages/torch/lib:/usr/lib
-export CUDA_HOME={cuda}
+export CUDA_HOME={toolkit}
 export HOME=/workspaces/build/perf/home-sglang
 export OMP_NUM_THREADS=4 TOKENIZERS_PARALLELISM=false PYTHONUNBUFFERED=1
 export HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 PYTHONDONTWRITEBYTECODE=1 MAX_JOBS=4
+export MODELOS_BENCH_SOURCE={run}
 cd {REPO}
 exec {venv}/bin/python serve/kernels/experiment.py {a.mode} {run}
 '''
@@ -60,6 +65,8 @@ exec {venv}/bin/python serve/kernels/experiment.py {a.mode} {run}
     for d in DEVICES:
         cmd+=['-device','vfio-pci,host='+d]
     manifest={'command':cmd,'before':before,'job':job,'init_sha256':sha(BASE/'init.cpio.gz'),
+              'capture_library_sha256':sha(BASE/'capture.so') if a.mode=='capture' else None,
+              'benchmark_source_sha256':{name:sha(run/name) for name in ('bench.py','metrics.py')},
               'revision':subprocess.check_output(['git','rev-parse','HEAD'],cwd=REPO,text=True).strip(),
               'source_sha256':{x.name:sha(x) for x in (REPO/'serve/kernels').glob('*') if x.is_file()},
               'boundary':'stock Linux 6.12.113 / NVIDIA 615.78.08, 4 vCPU, 24 GiB; not ModelOS'}

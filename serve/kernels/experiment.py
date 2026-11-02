@@ -11,7 +11,7 @@ import sys
 import time
 
 REPO = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(REPO/'serve/perf'))
+sys.path.insert(0, os.environ.get('MODELOS_BENCH_SOURCE', str(REPO/'serve/perf')))
 from bench import request, prompts, summarize, cpu_tree, Meter
 
 async def main():
@@ -30,11 +30,10 @@ async def main():
                    TRITON_KERNEL_DUMP='1', TRITON_DUMP_DIR=str(a.out/'dump'),
                    PYTHONPATH=str(REPO/'serve/kernels'),
                    LD_PRELOAD='/workspaces/kernels/capture.so',
-                   CUBLASLT_LOG_LEVEL='5', CUBLASLT_LOG_FILE=str(a.out/'cublaslt.log'))
+                   CUBLASLT_LOG_LEVEL='5', CUBLASLT_LOG_FILE=str(a.out/'cublaslt.log'),
+                   CUBLAS_LOGINFO_DBG='1', CUBLAS_LOGTRACE_DBG='1',
+                   CUBLAS_LOGDEST_DBG=str(a.out/'cublas.log'))
     (a.out/'server-command.json').write_text(json.dumps(cmd, indent=2)+'\n')
-    # Snapshot the benchmark functions used, since the perf lane is active.
-    for name in ('bench.py', 'metrics.py'):
-        (a.out/name).write_bytes((REPO/'serve/perf'/name).read_bytes())
     checks = []
     with (a.out/'server.log').open('w') as log:
         server = subprocess.Popen(cmd, env=env, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
@@ -65,10 +64,12 @@ async def main():
                         result = await run(case['input_ids'], len(case['output_ids']))
                         got = result['output_ids']
                         expected = case['output_ids']
+                        if len(got) != len(expected) or any(not isinstance(x,int) for x in got):
+                            raise RuntimeError(f'Authoritative token IDs unavailable: {group} case {index}: {got[:8]}')
                         prefix = next((i for i, (x,y) in enumerate(zip(got, expected)) if x != y), min(len(got),len(expected)))
                         checks.append({'group': group, 'case': index, 'input_ids': case['input_ids'],
                                        'expected': expected, 'actual': got, 'matching_prefix': prefix,
-                                       'equal': got == expected})
+                                       'equal': got == expected, 'timed_request': result})
                         (a.out/'token-checks.json').write_text(json.dumps(checks, indent=2)+'\n')
                         print('KERNEL_TOKEN_CHECK', group, index, prefix, len(expected), flush=True)
                 rows = []
@@ -92,7 +93,7 @@ async def main():
                         (a.out/'metrics.json').write_text(json.dumps(rows,indent=2)+'\n')
                         with (a.out/'requests.jsonl').open('a') as f:
                             f.write(json.dumps({'row':len(rows)-1,'requests':results})+'\n')
-                        print('KERNEL_CELL',length,output,batch,repeat,row.get('output_tokens_per_second'),flush=True)
+                        print('KERNEL_CELL',length,output,batch,repeat,row['tokens_per_second'],flush=True)
                 (a.out/'result.json').write_text(json.dumps({'complete':True,'mode':a.mode,
                     'all_equal':all(x['equal'] for x in checks),
                     'short_tokens_equal':sum(sum(x==y for x,y in zip(c['actual'],c['expected'])) for c in checks if c['group']=='short'),

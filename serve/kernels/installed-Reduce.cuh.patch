@@ -1,0 +1,9 @@
+--- a/aten/src/ATen/native/cuda/Reduce.cuh
++++ b/aten/src/ATen/native/cuda/Reduce.cuh
+@@ -0,0 +1 @@
++#if !defined(TORCH_STABLE_ONLY) && !defined(TORCH_TARGET_VERSION)
+@@ -1410,0 +1412,4 @@
++
++#else
++#error "This file should not be included when either TORCH_STABLE_ONLY or TORCH_TARGET_VERSION is defined."
++#endif  // !defined(TORCH_STABLE_ONLY) && !defined(TORCH_TARGET_VERSION)

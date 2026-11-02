@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Join witnessed launches to exact ELF modules; never infer execution from cache."""
 import argparse
+from collections import Counter
 import hashlib
 import json
 from pathlib import Path
@@ -58,9 +59,12 @@ def main():
              'module_dump_gaps':[x for x in cupti if x['event']=='module' and not x['saved']],
              'other_gaps':[x for x in cupti if x['event']=='gap'],
              'unresolved_launches':sum(x['identity']!='exact module' for x in launches),
+             'graphs':[x for x in cupti if x['event']=='graph'],
+             'graph_launches':[{'pid':pid,'phase':phase,'executable':executable,'count':count}
+                 for (pid,phase,executable),count in Counter((x['pid'],x['phase'],x['executable']) for x in cupti if x['event']=='graph_launch').items()],
              'triton':triton,'launches':launches,'modules':modules}
     (output/'inventory.json').write_text(json.dumps(summary,indent=2)+'\n')
-    print(json.dumps({k:v for k,v in summary.items() if k not in ('triton','launches','modules')},indent=2))
+    print(json.dumps({k:v for k,v in summary.items() if k not in ('triton','launches','modules','graphs','graph_launches')},indent=2))
     for row in launches:
         if row['phase'].startswith('128-128'):
             print('LAUNCH',row['phase'],row['name'][:180],row['grid'],row['block'],row['registers'],row['dynamic_shared'],row['identity'])
