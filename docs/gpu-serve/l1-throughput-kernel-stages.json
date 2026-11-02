@@ -298,6 +298,33 @@
       "raw_directory": "/workspaces/traces/l1/20261102-013501",
       "trace_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
       "recording": false
+    },
+    "selected-pool": {
+      "pass": true,
+      "golden_tokens": 448,
+      "measurements": {
+        "five_prompt_decode": {
+          "gpu_work_ms_mean": 3.4899473269841272,
+          "gpu_work_ms_sum": 1099.333408,
+          "host_window_ms_mean": 3.5108731206349204,
+          "samples": 315
+        },
+        "128_decode": {
+          "gpu_work_ms_mean": 5.03964346456693,
+          "gpu_work_ms_sum": 640.03472,
+          "host_window_ms_mean": 5.060400330708661,
+          "samples": 127
+        },
+        "128_prefill": {
+          "gpu_work_ms_mean": 12.016512,
+          "gpu_work_ms_sum": 24.033024,
+          "host_window_ms_mean": 12.03705,
+          "samples": 2
+        }
+      },
+      "raw_directory": "/workspaces/traces/l1/20261102-032851",
+      "trace_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "recording": false
     }
   },
   "torch_control": {

@@ -1,0 +1,303 @@
+{
+  "purpose": "retain exploratory, setup-failure and superseded copies outside Git; passing and failed probes are labeled individually, not all rejected",
+  "archive": "/workspaces/logs/gpu-serve/retained-throughput-probes/final-20261102T035355Z",
+  "artifacts": [
+    {
+      "former_repository_path": "docs/gpu-serve/l1-parallel-throughput-normfusion-result.json",
+      "pvc_path": "/workspaces/logs/gpu-serve/retained-throughput-probes/final-20261102T035355Z/l1-parallel-throughput-normfusion-result.json",
+      "sha256": "2c44ecd09ebbf67f7dfd9187d48d4daf768e0ae6d9c33a38e7e61932da133211",
+      "bytes": 2873,
+      "raw_directory": null,
+      "reported_pass": false,
+      "gate": "parallel"
+    },
+    {
+      "former_repository_path": "docs/gpu-serve/l1-parallel-throughput-normfusion.log",
+      "pvc_path": "/workspaces/logs/gpu-serve/retained-throughput-probes/final-20261102T035355Z/l1-parallel-throughput-normfusion.log",
+      "sha256": "8d3874d5f822c97728d8975efbd651a0233f065516987b8649397390c9a23fb4",
+      "bytes": 48117
+    },
+    {
+      "former_repository_path": "docs/gpu-serve/l1-throughput-cg-prefill-exact-reference-boot.log",
+      "pvc_path": "/workspaces/logs/gpu-serve/retained-throughput-probes/final-20261102T035355Z/l1-throughput-cg-prefill-exact-reference-boot.log",
+      "sha256": "fad0f7c8e372b85e0945ff5f111097992ac6a7e6e527f0b5cccce2f0d7035202",
+      "bytes": 85142
+    },
+    {
+      "former_repository_path": "docs/gpu-serve/l1-throughput-cg-prefill-exact-reference-result.json",
+      "pvc_path": "/workspaces/logs/gpu-serve/retained-throughput-probes/final-20261102T035355Z/l1-throughput-cg-prefill-exact-reference-result.json",
+      "sha256": "dbffb8bb650c27cb39f689294ec7fef9a5cbd9fabb0dd11b519f9aab528cae7b",
+      "bytes": 3110,
+      "raw_directory": "/workspaces/traces/l1/20261102-014310",
+      "reported_pass": true,
+      "gate": null
+    },
+    {
+      "former_repository_path": "docs/gpu-serve/l1-throughput-geometry-2-256-reference-boot.log",
+      "pvc_path": "/workspaces/logs/gpu-serve/retained-throughput-probes/final-20261102T035355Z/l1-throughput-geometry-2-256-reference-boot.log",
+      "sha256": "2933dabc7ba8e56fd29cbaa9ebc2f1d6a039aa61932bb8ec4c6e8aa596255b1e",
+      "bytes": 15243
+    },
+    {
+      "former_repository_path": "docs/gpu-serve/l1-throughput-geometry-2-256-reference-result.json",
+      "pvc_path": "/workspaces/logs/gpu-serve/retained-throughput-probes/final-20261102T035355Z/l1-throughput-geometry-2-256-reference-result.json",
+      "sha256": "4b6526a3d8fac7f19f4cd701e7fe4a84abb763d3b568b3781370dc8e6034bd21",
+      "bytes": 3164,
+      "raw_directory": "/workspaces/traces/l1/20261102-022836",
+      "reported_pass": false,
+      "gate": null
+    },
+    {
+      "former_repository_path": "docs/gpu-serve/l1-throughput-kernel-stages-partial.json",
+      "pvc_path": "/workspaces/logs/gpu-serve/retained-throughput-probes/final-20261102T035355Z/l1-throughput-kernel-stages-partial.json",
+      "sha256": "34ab155a8ff24fe4107380dd369818027758645d9ed15a433a6325430f83430a",
+      "bytes": 2580,
+      "raw_directory": null,
+      "reported_pass": null,
+      "gate": null
+    },
+    {
+      "former_repository_path": "docs/gpu-serve/l1-throughput-tcp-cg-prefill-dma-acceptance.json",
+      "pvc_path": "/workspaces/logs/gpu-serve/retained-throughput-probes/final-20261102T035355Z/l1-throughput-tcp-cg-prefill-dma-acceptance.json",
+      "sha256": "1bf5f8491a2b0df4f553dcdf14f38dc4ffdd6fb8380d9ef0cecc29a1bf4e32f8",
+      "bytes": 1457867,
+      "raw_directory": null,
+      "reported_pass": true,
+      "gate": null
+    },
+    {
+      "former_repository_path": "docs/gpu-serve/l1-throughput-tcp-cg-prefill-dma-client.log",
+      "pvc_path": "/workspaces/logs/gpu-serve/retained-throughput-probes/final-20261102T035355Z/l1-throughput-tcp-cg-prefill-dma-client.log",
+      "sha256": "aec83eedee37526143cca4154e6199cd9b9997a6cb3fecd528c24aae59f07578",
+      "bytes": 682
+    },
+    {
+      "former_repository_path": "docs/gpu-serve/l1-throughput-tcp-cg-prefill-dma-result.json",
+      "pvc_path": "/workspaces/logs/gpu-serve/retained-throughput-probes/final-20261102T035355Z/l1-throughput-tcp-cg-prefill-dma-result.json",
+      "sha256": "bf82039695973facb9ff6f98c2723b89a98b8fcd03b75e42d2c9a02dceece1e1",
+      "bytes": 3214,
+      "raw_directory": null,
+      "reported_pass": true,
+      "gate": "tcp"
+    },
+    {
+      "former_repository_path": "docs/gpu-serve/l1-throughput-tcp-cg-prefill-dma.log",
+      "pvc_path": "/workspaces/logs/gpu-serve/retained-throughput-probes/final-20261102T035355Z/l1-throughput-tcp-cg-prefill-dma.log",
+      "sha256": "f522384351dba633755b010c30685f8b4718a7110de57677c4377801170a2965",
+      "bytes": 101998
+    },
+    {
+      "former_repository_path": "docs/gpu-serve/l1-throughput-tcp-normfusion-result.json",
+      "pvc_path": "/workspaces/logs/gpu-serve/retained-throughput-probes/final-20261102T035355Z/l1-throughput-tcp-normfusion-result.json",
+      "sha256": "f955774927031f16a11040bcd248de0b13e23db2af0577185cac19483ef841ad",
+      "bytes": 3216,
+      "raw_directory": null,
+      "reported_pass": false,
+      "gate": "tcp"
+    },
+    {
+      "former_repository_path": "docs/gpu-serve/l1-throughput-tcp-normfusion.log",
+      "pvc_path": "/workspaces/logs/gpu-serve/retained-throughput-probes/final-20261102T035355Z/l1-throughput-tcp-normfusion.log",
+      "sha256": "1ccc64a8f26ffcd2f28f3f95ecac06a2dddc59af4ddb92c92b8c28a7c43e98f4",
+      "bytes": 25527
+    },
+    {
+      "former_repository_path": "docs/gpu-serve/l1-throughput-tcp-prefill-exact-acceptance.json",
+      "pvc_path": "/workspaces/logs/gpu-serve/retained-throughput-probes/final-20261102T035355Z/l1-throughput-tcp-prefill-exact-acceptance.json",
+      "sha256": "54024d767d1fa1a0aa3d0f081557972793042ffad296278c78e4e4550c1e9510",
+      "bytes": 1458283,
+      "raw_directory": null,
+      "reported_pass": true,
+      "gate": null
+    },
+    {
+      "former_repository_path": "docs/gpu-serve/l1-throughput-tcp-prefill-exact-client.log",
+      "pvc_path": "/workspaces/logs/gpu-serve/retained-throughput-probes/final-20261102T035355Z/l1-throughput-tcp-prefill-exact-client.log",
+      "sha256": "65e74f5e499d3eea12c9e6f5f2411b22f10b9291a9f6f7081b18f30618aad90d",
+      "bytes": 687
+    },
+    {
+      "former_repository_path": "docs/gpu-serve/l1-throughput-tcp-publication-candidate-acceptance.json",
+      "pvc_path": "/workspaces/logs/gpu-serve/retained-throughput-probes/final-20261102T035355Z/l1-throughput-tcp-publication-candidate-acceptance.json",
+      "sha256": "19a0a935f2177555861812a0e90c7e7341586506ed73b3da17522da705313c38",
+      "bytes": 1459047,
+      "raw_directory": null,
+      "reported_pass": true,
+      "gate": null
+    },
+    {
+      "former_repository_path": "docs/gpu-serve/l1-throughput-tcp-publication-candidate-checked.json",
+      "pvc_path": "/workspaces/logs/gpu-serve/retained-throughput-probes/final-20261102T035355Z/l1-throughput-tcp-publication-candidate-checked.json",
+      "sha256": "bd8fad20ca9ebf510ff37510dda32df88afbec48d176b55453c987eccde956d6",
+      "bytes": 12250,
+      "raw_directory": null,
+      "reported_pass": true,
+      "gate": null
+    },
+    {
+      "former_repository_path": "docs/gpu-serve/l1-throughput-tcp-publication-candidate-client.log",
+      "pvc_path": "/workspaces/logs/gpu-serve/retained-throughput-probes/final-20261102T035355Z/l1-throughput-tcp-publication-candidate-client.log",
+      "sha256": "69df7b97c5a19400b95c2d7a7082af87d8ba63f14d845ccd5534057db29f0162",
+      "bytes": 682
+    },
+    {
+      "former_repository_path": "docs/gpu-serve/l1-throughput-tcp-publication-candidate-result.json",
+      "pvc_path": "/workspaces/logs/gpu-serve/retained-throughput-probes/final-20261102T035355Z/l1-throughput-tcp-publication-candidate-result.json",
+      "sha256": "8f6cb2091413ae9d0612d35caa66b347b40b292e81caa74374c95d7c69297fde",
+      "bytes": 5558,
+      "raw_directory": null,
+      "reported_pass": true,
+      "gate": "tcp"
+    },
+    {
+      "former_repository_path": "docs/gpu-serve/l1-throughput-tcp-publication-candidate.log",
+      "pvc_path": "/workspaces/logs/gpu-serve/retained-throughput-probes/final-20261102T035355Z/l1-throughput-tcp-publication-candidate.log",
+      "sha256": "5eba7664d560ccb20df25404f0dbc00589eb9e2feee3ab3fe45fd3baa0f71dd9",
+      "bytes": 126535
+    },
+    {
+      "former_repository_path": "docs/gpu-serve/l1-throughput-tcp-shared-policy-fixed-acceptance.json",
+      "pvc_path": "/workspaces/logs/gpu-serve/retained-throughput-probes/final-20261102T035355Z/l1-throughput-tcp-shared-policy-fixed-acceptance.json",
+      "sha256": "e8108e2cfca7d7bc4f27c122fbb15a9f2002253f3485357ce1c44c78b0e6d154",
+      "bytes": 85088,
+      "raw_directory": null,
+      "reported_pass": true,
+      "gate": null
+    },
+    {
+      "former_repository_path": "docs/gpu-serve/l1-throughput-tcp-shared-policy-fixed-checked.json",
+      "pvc_path": "/workspaces/logs/gpu-serve/retained-throughput-probes/final-20261102T035355Z/l1-throughput-tcp-shared-policy-fixed-checked.json",
+      "sha256": "c07a8b80660b5fac0371549585304877a39254cb0897bf8449245191ea876b0a",
+      "bytes": 5122,
+      "raw_directory": null,
+      "reported_pass": true,
+      "gate": null
+    },
+    {
+      "former_repository_path": "docs/gpu-serve/l1-throughput-tcp-shared-policy-fixed-client.log",
+      "pvc_path": "/workspaces/logs/gpu-serve/retained-throughput-probes/final-20261102T035355Z/l1-throughput-tcp-shared-policy-fixed-client.log",
+      "sha256": "975a3f2f7864e1617b8187209d8d99a54c01b0a2dbd534b77a7fa5147d74b96c",
+      "bytes": 265
+    },
+    {
+      "former_repository_path": "docs/gpu-serve/l1-throughput-tcp-shared-policy-fixed-result.json",
+      "pvc_path": "/workspaces/logs/gpu-serve/retained-throughput-probes/final-20261102T035355Z/l1-throughput-tcp-shared-policy-fixed-result.json",
+      "sha256": "7878dc2cdee5f08aace960b23426d102609234932ec4a0a42d7fb206ee0f7f4a",
+      "bytes": 5547,
+      "raw_directory": null,
+      "reported_pass": true,
+      "gate": "tcp"
+    },
+    {
+      "former_repository_path": "docs/gpu-serve/l1-throughput-tcp-shared-policy-fixed.log",
+      "pvc_path": "/workspaces/logs/gpu-serve/retained-throughput-probes/final-20261102T035355Z/l1-throughput-tcp-shared-policy-fixed.log",
+      "sha256": "f6c52cec7ad746a7ff5d7905a1f92da8aed4cd704f508eead665d9f86c749fcd",
+      "bytes": 64775
+    },
+    {
+      "former_repository_path": "docs/gpu-serve/l1-throughput-tcp-tree64-acceptance.json",
+      "pvc_path": "/workspaces/logs/gpu-serve/retained-throughput-probes/final-20261102T035355Z/l1-throughput-tcp-tree64-acceptance.json",
+      "sha256": "785552c3c2c2e89c654b355a0df604cd715a8114f67ed2a1d8e71a58f48e63dc",
+      "bytes": 898,
+      "raw_directory": null,
+      "reported_pass": false,
+      "gate": null
+    },
+    {
+      "former_repository_path": "docs/gpu-serve/l1-throughput-tcp-tree64-batch-acceptance.json",
+      "pvc_path": "/workspaces/logs/gpu-serve/retained-throughput-probes/final-20261102T035355Z/l1-throughput-tcp-tree64-batch-acceptance.json",
+      "sha256": "785552c3c2c2e89c654b355a0df604cd715a8114f67ed2a1d8e71a58f48e63dc",
+      "bytes": 898,
+      "raw_directory": null,
+      "reported_pass": false,
+      "gate": null
+    },
+    {
+      "former_repository_path": "docs/gpu-serve/l1-throughput-tcp-tree64-batch-client.log",
+      "pvc_path": "/workspaces/logs/gpu-serve/retained-throughput-probes/final-20261102T035355Z/l1-throughput-tcp-tree64-batch-client.log",
+      "sha256": "d1244dfa2551a6d05edbaf5967a3fb695569367040f58613ecbb52d79d283c56",
+      "bytes": 1972
+    },
+    {
+      "former_repository_path": "docs/gpu-serve/l1-throughput-tcp-tree64-batch-result.json",
+      "pvc_path": "/workspaces/logs/gpu-serve/retained-throughput-probes/final-20261102T035355Z/l1-throughput-tcp-tree64-batch-result.json",
+      "sha256": "f3c1d3a674fd3790f9f4c4d617df5a3d3e6d3dafb083a83ef429d468adfbcb6c",
+      "bytes": 5591,
+      "raw_directory": null,
+      "reported_pass": false,
+      "gate": "tcp"
+    },
+    {
+      "former_repository_path": "docs/gpu-serve/l1-throughput-tcp-tree64-batch.log",
+      "pvc_path": "/workspaces/logs/gpu-serve/retained-throughput-probes/final-20261102T035355Z/l1-throughput-tcp-tree64-batch.log",
+      "sha256": "945f449816dab9873a7568680886d48f63532d331d19130ad5d84566572478cd",
+      "bytes": 28134
+    },
+    {
+      "former_repository_path": "docs/gpu-serve/l1-throughput-tcp-tree64-client.log",
+      "pvc_path": "/workspaces/logs/gpu-serve/retained-throughput-probes/final-20261102T035355Z/l1-throughput-tcp-tree64-client.log",
+      "sha256": "1694e94c852672443f729272216cb19ead2d7fbb2b82aafa372870ee9b18e198",
+      "bytes": 1972
+    },
+    {
+      "former_repository_path": "docs/gpu-serve/l1-throughput-tcp-tree64-reduce-acceptance.json",
+      "pvc_path": "/workspaces/logs/gpu-serve/retained-throughput-probes/final-20261102T035355Z/l1-throughput-tcp-tree64-reduce-acceptance.json",
+      "sha256": "785552c3c2c2e89c654b355a0df604cd715a8114f67ed2a1d8e71a58f48e63dc",
+      "bytes": 898,
+      "raw_directory": null,
+      "reported_pass": false,
+      "gate": null
+    },
+    {
+      "former_repository_path": "docs/gpu-serve/l1-throughput-tcp-tree64-reduce-client.log",
+      "pvc_path": "/workspaces/logs/gpu-serve/retained-throughput-probes/final-20261102T035355Z/l1-throughput-tcp-tree64-reduce-client.log",
+      "sha256": "2c62295aa734acd4f96fa1841b106d8dce245afd5ab3dbb93acbe74a6ef1ea4e",
+      "bytes": 1972
+    },
+    {
+      "former_repository_path": "docs/gpu-serve/l1-throughput-tcp-tree64-reduce-result.json",
+      "pvc_path": "/workspaces/logs/gpu-serve/retained-throughput-probes/final-20261102T035355Z/l1-throughput-tcp-tree64-reduce-result.json",
+      "sha256": "152c14f5508ab81339801bf3a2033e6f4b896e17fa678be83a142b804c12f29f",
+      "bytes": 5592,
+      "raw_directory": null,
+      "reported_pass": false,
+      "gate": "tcp"
+    },
+    {
+      "former_repository_path": "docs/gpu-serve/l1-throughput-tcp-tree64-reduce.log",
+      "pvc_path": "/workspaces/logs/gpu-serve/retained-throughput-probes/final-20261102T035355Z/l1-throughput-tcp-tree64-reduce.log",
+      "sha256": "eaa63a0c0c6ae92eaecfde0fd7f00758c0bbc64c2caa7e887058dec37bbb5895",
+      "bytes": 28202
+    },
+    {
+      "former_repository_path": "docs/gpu-serve/l1-throughput-tcp-tree64-result.json",
+      "pvc_path": "/workspaces/logs/gpu-serve/retained-throughput-probes/final-20261102T035355Z/l1-throughput-tcp-tree64-result.json",
+      "sha256": "7b2509431200933fda9032a5246b3415952d2292112a108d585d4cc333be14de",
+      "bytes": 5567,
+      "raw_directory": null,
+      "reported_pass": false,
+      "gate": "tcp"
+    },
+    {
+      "former_repository_path": "docs/gpu-serve/l1-throughput-tcp-tree64.log",
+      "pvc_path": "/workspaces/logs/gpu-serve/retained-throughput-probes/final-20261102T035355Z/l1-throughput-tcp-tree64.log",
+      "sha256": "1c124e8dec5b2df4740155b4c25ac8e470637aac0b51c183213b0739a7345d08",
+      "bytes": 28339
+    },
+    {
+      "former_repository_path": "docs/gpu-serve/l1-throughput-tree-reference-boot.log",
+      "pvc_path": "/workspaces/logs/gpu-serve/retained-throughput-probes/final-20261102T035355Z/l1-throughput-tree-reference-boot.log",
+      "sha256": "43b86c001a2bcaeff323fb5a46fd643370615e84a0516bbcc0ca064a76f88000",
+      "bytes": 4216
+    },
+    {
+      "former_repository_path": "docs/gpu-serve/l1-throughput-tree-reference-result.json",
+      "pvc_path": "/workspaces/logs/gpu-serve/retained-throughput-probes/final-20261102T035355Z/l1-throughput-tree-reference-result.json",
+      "sha256": "614250eb46ee11082d792ad2b375facb4463d13a47117444abb7b9eaedd70b95",
+      "bytes": 2987,
+      "raw_directory": "/workspaces/traces/l1/20261102-004541",
+      "reported_pass": false,
+      "gate": null
+    }
+  ]
+}

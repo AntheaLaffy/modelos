@@ -1,0 +1,13 @@
+{
+  "analysis_pass": true,
+  "scope": "historical cold-upload observation; not a final image-provenance or static-audit receipt",
+  "upload_ns": 51238764304,
+  "upload_ms": 51238.764304,
+  "method": "CPU BAR copy in the two-node pre-uploader experiment",
+  "client_pass": true,
+  "requests_released": 302,
+  "post_gpu_vendor": "0x10de",
+  "boot_sha256": "5abf8ed290b0a6a0e97baa0cef7140100776bf68ee1771b65410e00527aeaa31",
+  "raw_directory": null,
+  "build_metadata": "not recorded by this older runner; current source is not substituted for its build identity"
+}

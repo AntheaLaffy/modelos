@@ -1,0 +1,16 @@
+{
+  "observed_utc": "2026-11-02T03:55Z",
+  "scope": "build/gpu-serve/throughput and native build trees removed externally; source/models/traces/logs preserved",
+  "accepted_image_preserved": "/workspaces/artifacts/gpu-l1/a2eec0eca-accepted",
+  "image_sha256": "7947fe09a1d9c75ebdf86892ecaf1106207e6014947652d075607784a7cb4d2c",
+  "config_sha256": "0a44a500725363e54258e2e8042de7c28c1a61db9e4a421a589e671cd98defe0",
+  "old_vmlinux": "unavailable after cleanup",
+  "firmware_restored_from": "read-only existing perf reference root, NVIDIA 615.78.08",
+  "firmware_sha256": {
+    "gsp_ga10x.bin": "a20100cafd5a85e22b3e13188339730c6ced94bd5f654984dd2ed274ed58d584",
+    "ucodes_ga10x.bin": "eed53d76248582d71c629e8b6230aee48ce673c91d782301c94e98ac6a6db7aa",
+    "gsp_tu10x.bin": "0c6124c11d59900a05ab5461e5fc7087fc6687a1badead49a7eeca6ed13eeb3b",
+    "ucodes_tu10x.bin": "6027ab3736f733b5a06e6e61aaae957d1f990426a263849ebcfa8a49eeb4a5d0"
+  },
+  "fair_candidate": "first invocation did not run: rebuild helper was removed with cache; not counted as passing"
+}
