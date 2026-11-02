@@ -1,10 +1,10 @@
-# CPU test run 2026-11-01-041320Z-2905759
+# CPU test run 2026-11-01-043050Z-2950392
 
-Overall **FAIL**, clean committed snapshot `d37d84f787854a83fdb13ff8eda249ec67fd4540`.
+Overall **FAIL**, clean committed snapshot `b5dc962a13200094eb69bc5c1f2b457549ceaf0d`.
 Command: `JOBS=4 tests/run.sh all`, `yunwei356/modelos-dev` on lab.
-Unit **PASS** (112.7s); kernel **PASS**
-(301.2s); integration **FAIL**
-(55.9s).
+Unit **PASS** (124.9s); kernel **PASS**
+(286.7s); integration **FAIL**
+(45.7s).
 
 The official 20-patch deletion export applies to pristine v6.18.57. All ordered
 patch hashes and source tree `04f4b18a9175a1e9537601cdadbbb0784f47dc1a` match the trim
@@ -26,12 +26,12 @@ publication failure for **serve/trim**, not a new runtime or four-symbol static
 verdict. Preserve the equality gate; publish matching intended CPU sources
 and pin, then rerun the clean suite. No product code was changed.
 
-[Exact hashes and no-guest evidence](2026-11-01-041320Z-2905759/source-provenance.json),
-[source diff](2026-11-01-041320Z-2905759/evidence/serve_core.c-source-mismatch.diff),
-[raw serving build output](2026-11-01-041320Z-2905759/evidence/integration-build.log),
-[all suite receipts](2026-11-01-041320Z-2905759/run.json).
+[Exact hashes and no-guest evidence](2026-11-01-043050Z-2950392/source-provenance.json),
+[source diff](2026-11-01-043050Z-2950392/evidence/serve_core.c-source-mismatch.diff),
+[raw serving build output](2026-11-01-043050Z-2950392/evidence/integration-build.log),
+[all suite receipts](2026-11-01-043050Z-2950392/run.json).
 
-The prior `034256Z`/`a2eec0ec` and `030716Z`/`9b1675cd` source mismatches and older `022031Z`/`805e7ba2`
+The prior `041320Z` and `034256Z`/`a2eec0ec`, and `030716Z`/`9b1675cd` source mismatches and older `022031Z`/`805e7ba2`
 full PASS remain separate retained runs. Neither substitutes for this result.
 No GPU was accessed. GPU wrappers remain owner-run only; performance protocol
 is **not_run**. C1 unproved; C2 partial owner evidence/full lifecycle

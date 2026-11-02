@@ -39,8 +39,8 @@ lexicographic filename order, establish the sequence and exact source commits.
 Latest committed CPU rerun: [2026-11-01 consolidated summary](2026-11-01-summary.md).
 Performance/isolation protocol files that say NOT RUN are not claim acceptance.
 
-Latest completed run: [2026-11-01-041320Z-2905759 FAIL](2026-11-01-041320Z-2905759/summary.md),
-[exact source mismatch and no-guest proof](2026-11-01-041320Z-2905759/source-provenance.json).
+Latest completed run: [2026-11-01-043050Z-2950392 FAIL](2026-11-01-043050Z-2950392/summary.md),
+[exact source mismatch and no-guest proof](2026-11-01-043050Z-2950392/source-provenance.json).
 Unit and canonical 20-patch kernel pass at trim `0fdc1ad9`; the source
 tree matches the dispatch record. Integration still fails before compilation
 because project `serve_core.c` differs from newly selected serving pin

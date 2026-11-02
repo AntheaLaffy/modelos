@@ -281,14 +281,14 @@ failure are in the dated summary under `docs/test-results/`; historical
 October 31 static failures remain immutable.
 
 The [latest consolidated CPU rerun](test-results/2026-11-01-summary.md),
-`2026-11-01-041320Z-2905759` at `d37d84f7`, is **FAIL**. Unit and twenty-patch kernel
+`2026-11-01-043050Z-2950392` at `b5dc962a`, is **FAIL**. Unit and twenty-patch kernel
 build/static/KVM pass at trim pin `0fdc1ad9`; source tree
 `04f4b18a9175a1e9537601cdadbbb0784f47dc1a` matches the dispatch record. Integration fails
 before compilation because unchanged `serve/build.sh` finds host `serve_core.c`
 differs from the new serving pin `a2eec0ec`.
 Serving static/runtime checks were not reached; do not substitute the earlier
 passing image. Serve/trim owns source/pin synchronization. The preceding
-034256Z/a2eec0ec and 030716Z/9b1675cd mismatches, 022031Z/805e7ba2 full PASS and all storage/static
+041320Z and 034256Z/a2eec0ec and 030716Z/9b1675cd mismatches, 022031Z/805e7ba2 full PASS and all storage/static
 failures remain retained. No GPU suite or full matched performance experiment
 ran in this test lane.
 
