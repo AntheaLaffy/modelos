@@ -207,13 +207,13 @@ failure are in the dated summary under `docs/test-results/`; historical
 October 31 static failures remain immutable.
 
 The [November 1 consolidated CPU rerun](test-results/2026-11-01-summary.md),
-`2026-11-01-233945Z-2061457` at project `d2951a8e`, is **PASS**.
+`2026-11-01-235622Z-2188959` at project `10ba9b05`, is **PASS**.
 It applies 13 official core patches from trim pin `eb321a69` to
 fresh v6.18.57; actual tree `6a5e4ea947a4b5b8c993081c1e9765d0dd9eb4a8` matches the current trim record
 within the run. Unit, both C/Rust build/static/KVM profiles and serving source
 `805e7ba2` pass. The common static audit has no forbidden symbols;
 5x64 equality, concurrency/cancel and 100-request reclamation pass. The prior
-232433Z, 230810Z, 225448Z and 221341Z successes, ENOSPC attempt and earlier static failures remain separate
+233945Z, 232433Z, 230810Z, 225448Z and 221341Z successes, ENOSPC attempt and earlier static failures remain separate
 immutable records. This is CPU functional acceptance, not proof of the
 Rust/mature-GPU architecture or C1/C2/C3. No GPU suite or full matched
 performance experiment was run by the test lane.
