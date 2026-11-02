@@ -101,6 +101,11 @@ def kernel():
                 measured = events
                 historical = json.loads(events.read_text())['control'][profile]['after']
                 record['trim_record_selector'] = 'control/'+profile+'/after'
+            controls = REPO/'docs/kernel-trim/controls/summary.json'
+            if controls.exists():
+                measured = controls
+                historical = json.loads(controls.read_text())['sysfs'][profile]['after']
+                record['trim_record_selector'] = 'sysfs/'+profile+'/after'
             record['trim_record_provenance'] = dict(record=str(measured.relative_to(REPO)), recorded_vmlinux_sha256=historical['sha256'],
                 actual_matches=record['vmlinux_sha256'] == historical['sha256'],
                 acceptance='Informational only: timestamps/compiler/build paths may change the hash')
