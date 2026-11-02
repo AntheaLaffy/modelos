@@ -1,0 +1,7 @@
+{
+  "source": "/workspaces/megakernel/qwen3-fp16.bin",
+  "target": "/workspaces/megakernel/batch/qwen3-fp16-2048.bin",
+  "bytes": 1193283584,
+  "sha256": "f59700611b352f33676bd37ec08a9a81a98d8ef96a246a16fc62ffce6dd9068f",
+  "change": "Only header max_seq/total/rope offsets and appended 2048-position FP16 RoPE; existing weight bytes unchanged"
+}
