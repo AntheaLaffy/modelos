@@ -707,6 +707,81 @@ Different transport, precision, seeds and guest shapes preclude an OS ratio.
 Revisit engine selection using qualified whole-service performance; retain
 both the faster original Linux reference and the identical-cubin OS control.
 
+### Q49 scheduling follow-up: qualified stock gain, native pair and source closure pending
+
+At [snapshot 403a63e](https://github.com/yunwei37/modelos/tree/403a63e38fb2fdadb4e89d3a9781b5b6ce2d245e),
+the [optimization report](../megakernel/optimization/README.md) and
+[ledger](../megakernel/optimization/summary.json) supersede the earlier
+reference-only snapshot above. This review independently checked every
+configuration's parent/changed axis, manifest console/job hashes, guest shape
+and PCI before/after identities, and every retained result's reference arrays,
+qualification flags, elapsed-time rates and median. No GPU run was performed.
+There are **20 configurations**, **19 numerical receipts**, **18 full numerical
+passes** and **16 eligible rates** after excluding the **two profiling builds**.
+Each full pass checks **320 short + 128 warm + 3 x 128 timed = 832 positions**;
+there are **14,976 passing comparisons** across those configurations, not that
+many distinct prompts or independent performance repetitions. These counts
+come from the per-directory `config.json`, `manifest.json`, `result.json` and
+`console.log` linked by the ledger.
+
+| Recomputed observation | Value and boundary | Consequence |
+| --- | --- | --- |
+| Fresh CLC reference | **511.89847415182265 output tokens/s**, median of three warm 128/128 B1 requests in [reference/result.json](../megakernel/optimization/reference/result.json). | Preserve the new denominator separately from the rounded historical reference. |
+| Static cooperative scheduler, full resident grid | **585.0708192116838 output tokens/s**, median of **585.0708192116838, 585.0186058768955, 585.1491272665301** in [static/result.json](../megakernel/optimization/static/result.json). | **1.142943081x** the fresh reference; **1.144504732x** the historical **511.2** denominator, ratios rounded to nine decimals. This is a stock-Linux scheduling result, not an OS speedup. |
+| Local optimization target | **664.56 output tokens/s**, the report's historical-reference target; `664.56 / 585.0708192116838 = 1.135862494` (rounded). | Still requires that multiplicative improvement over the selected point. It is not D5's strongest-system primary-metric acceptance line. |
+| Numerically rejected width | [threads576/result.json](../megakernel/optimization/threads576/result.json) matches **246/320** short positions; no timed samples. | Ineligible, without a relaxed correctness waiver. |
+| Resource-rejected stage count | [ring-three/console.log](../megakernel/optimization/ring-three/console.log) records `qwen_dps_info failed: invalid argument`; no numerical result. | Retain the failure as unavailable, not zero throughput. |
+
+The [static manifest](../megakernel/optimization/static/manifest.json) records
+**4 vCPU / 24 GiB**, stock Linux **6.12.113**, NVIDIA **615.78.08** and no guest
+network. The accepted shape is Qwen3-0.6B FP16 **128 input / 128 output, B1**;
+the owner report includes prefill and generated-ID delivery, excluding TCP,
+tokenization and cold loading. Reference and static receipts name identical
+kernel-source SHA256 `ba3e1737429cb9154998da82f5cabe8e62022faaf2eb3cc786216034ff1b50fc`
+and extension SHA256 `7d946f418394012dd1d0dd636f184afad1909aaaac2a2c74b62a33cbb40c2803`.
+Their recorded launch modes differ; identical extension bytes do not mean the
+same scheduling path. The [default patch](../../serve/megakernel/dps-static-default.patch)
+changes constructor policy, not CUDA arithmetic. Resident CTA-slot limits
+are not physical SM affinity. The selected static configuration has only one
+recorded guest with within-guest request repeats; the configuration search
+does not provide independent repeats of the winner or a confidence interval.
+
+Separate [reference-profile](../megakernel/optimization/reference-profile/result.json)
+and [static-profile](../megakernel/optimization/static-profile/result.json)
+builds pass numerics but remain excluded from selection. Their recomputed
+median GPU intervals, respectively, are **108.745728 / 92.970880 ms** through
+first output and **141.065952 / 125.688192 ms** for the remaining **127 outputs**.
+Median tail is **0.000416 / 0.000384 ms**; the host-minus-GPU residual is
+**0.049406 / 0.052262 ms**. These are per-field medians of the stored
+`phase_ns` rows, converted exactly from nanoseconds. Per-request GPU intervals
+sum correctly; independently computed medians need not sum to a representative
+request. The residual combines CPU/copy/allocation/launch effects and clock
+boundaries, not an isolated Linux cost. Improvement in both GPU phases
+supports the device-scheduling explanation; the first-output interval includes
+prompt processing and the first head, not attention-only prefill or TCP TTFT.
+
+Source reproducibility remains a separate open boundary. This review confirms
+the [A20 audit](../audit/2026-11-01-dps-continuity.md)'s concrete example:
+`static/manifest.json` records `optimize-dps.py` SHA256
+`216547e9c5baaa6ba9cee9d9c53955828385b83cbbd8970ab158cdb9c1afdede`, while
+[the published runner](../../serve/megakernel/optimize-dps.py) hashes to
+`f8f1a24d593ab0322af456279a12786dae0e781c6a53ce914fb8542c2fc984a1`.
+The tracked snapshot also lacks `prepare-dps-experiment.py`, `dps-warps.py`
+and `dps-chunks.py` named by the manifests. Valid retained arrays/rates do not
+establish clean regeneration from the published scripts. Preserve the receipts;
+close the gap by publishing the exact required source bytes and bindings,
+without rewriting historical hashes ([Q42], [Q43]).
+
+For D1, static is a qualified local stock candidate under [Q49], not a generic
+scheduler policy for all hardware. For D5, it supplies neither strongest-engine
+SLO goodput nor optimized identical-engine Linux/ModelOS service evidence.
+Do not multiply this gain by the resident TMA/emulated contrast: that experiment
+uses a different atomic resident queue and already produces its copy/barrier
+gain on Linux. A source-bound optimized native pair and matched client-level
+measurements would change the performance assessment. Existing K1/request
+recovery and resident new-request acceptance do not transfer automatically to
+this static launch/lifecycle configuration ([Q40], [Q41], [Q45], [Q46], [Q49]).
+
 ### CPU source-gate follow-up: the new serving pin also fails
 
 The [latest CPU report](https://github.com/yunwei37/modelos/blob/964e7de4e1384cc5574ea8877b53e73ae8ead193/docs/test-results/2026-11-01-summary.md)

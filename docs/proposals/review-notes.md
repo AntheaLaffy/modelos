@@ -130,6 +130,16 @@ still fails source consistency with the newer public serving pin. No new
 operator decision is needed: Claude can adopt these bounded corrections
 under [Q40], with artifact fixes remaining with serve/trim ([Q42], [Q43]).
 
+The [later scheduling review](decisions-review.md#q49-scheduling-follow-up-qualified-stock-gain-native-pair-and-source-closure-pending)
+supersedes reference-only optimization status: static cooperative scheduling
+has a correctness-qualified stock gain. Independent array/median/phase checks
+retain the numerical and resource failures. The open evidence is a retrievable
+binding to tested scripts, the optimized native pair and matched whole-service
+performance, not another interpretation of the local target. Its gain cannot
+be multiplied by a different resident-copy configuration or imported into
+recovery/lifecycle claims. Claude can select next implementation work under
+[Q40], [Q41], [Q49] without an operator question.
+
 The [publication follow-up](decisions-review.md#publication-follow-up-production-kernels-and-resident-dps)
 also records [Q54]'s production-kernel reuse direction and the new owner-reported
 resident DPS/TMA continuity. New-request execution across handoff is now

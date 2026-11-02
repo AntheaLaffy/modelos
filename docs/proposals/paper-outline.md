@@ -317,6 +317,25 @@ still fails serving source consistency at that new pin. These additions fill
 bounded F2 diagnostics and artifact status, not C1 or a new OS speedup
 ([Q41]–[Q43], [Q46], [Q48]–[Q50]).
 
+### DPS scheduling data for F2, F4 and F10
+
+The [independent scheduling review](decisions-review.md#q49-scheduling-follow-up-qualified-stock-gain-native-pair-and-source-closure-pending)
+now admits the stock optimization ledger. F2 can plot the correctness-qualified
+configuration sweep, marking numerical/resource failures and profiling builds
+as ineligible rather than zero speed. Keep per-request samples visible; a
+search across configurations is not a set of independent winner repetitions.
+The phase panel uses the separate profiling builds, with first-output and
+continuation intervals and a mixed host-minus-GPU residual. It cannot label
+that residual pure OS time or equate first output with service TTFT.
+
+F4 can show the same-extension Linux scheduler comparison as a backend
+optimization, separately from the still-missing optimized native pair and
+strongest-service goodput curves. Do not stack or multiply this result with
+the different atomic resident queue's TMA compatibility comparison. F10 must
+show the tested-runner/source-binding gap alongside valid retained numerical
+receipts; published script presence alone does not establish regeneration.
+These data advance [Q49] and [Q46] attribution while leaving D5 unpassed.
+
 ### Production-kernel reuse: evidence for F4 and F10
 
 The [Q54 source/capture audit](decisions-review.md#q54-source-and-capture-audit-production-reuse-is-not-yet-native-acceptance)

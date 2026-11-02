@@ -585,6 +585,15 @@ configuration and accepted workload, rather than project name. Neither
 frontend dispatch nor a local reduction repair qualifies the replacement
 engine's model numerics, native execution or performance ([Q43], [Q48]).
 
+The [qualified scheduling follow-up](decisions-review.md#q49-scheduling-follow-up-qualified-stock-gain-native-pair-and-source-closure-pending)
+now admits the selected static cooperative scheduler's stock-Linux gain under
+[Q49]. This is a backend configuration result; the optimized native pair and
+whole-service comparison remain pending. The tested generator/runner source
+binding also needs closure before claiming a clean published reproduction.
+Do not combine its gain with the different resident atomic queue's copy/barrier
+contrast or infer that existing recovery/lifecycle acceptance transfers to the
+selected static launch ([Q42], [Q43], [Q45], [Q46]).
+
 The later [stock model review](decisions-review.md#stock-model-acceptance-dps-selection-is-now-evidence-backed-within-b1)
 supersedes queued-token status: DPS FP16 and an explicit AlpinDale FP32 mode
 both match the pinned short and timed-shape reference streams. Q49 now
