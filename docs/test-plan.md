@@ -321,16 +321,16 @@ The [mature-backend lane](megakernel/README.md) now records actual stock-GPU
 Qwen DPS qualification: all five 64-token streams match the CPU/FP32 and
 independent HF/FP16 references; three 128/128 repeats also match. The test
 lane independently read the committed arrays against this fresh CPU
-reference without running a GPU. B16 remains unsupported; native replay and
-the same-engine Linux/ModelOS/SLO comparison remain pending, so C1 is still
+reference without running a GPU. B16 remains unsupported; the full same-engine Linux/ModelOS/SLO matrix
+remains pending despite the later bounded native qualification below, so C1 is still
 not demonstrated. Stock direct-ID delivery is not the HTTP/TCP serving path.
 AlpinDale's original BF16 and corrected-head BF16 variants still fail full
 five-stream qualification; its padded timing guest stalled, leaving timing
 unknown. A later explicitly patched FP32 activation/KV mode checks all
 320 short-reference tokens and three 128/128 timed outputs against FP32,
 with bounded liveness. It does not retroactively qualify BF16 or prove the
-barrier universally race-free. Both candidates still need native execution;
-DPS remains the owner's selected port candidate.
+barrier universally race-free. AlpinDale still lacks native execution; the later bounded DPS port is
+reported below and remains the selected reference.
 Mirage's first guest failed before graph compilation on a Transformers
 compatibility issue, with an isolated-dependency retry pending. These
 failures belong to the backend owner. AutoMegaKernel's import still omits
