@@ -593,6 +593,132 @@ The [engineering audit](../audit/README.md) also leaves image-contract admission
 do not prove those failure cases. These are compatibility/lifecycle gaps even
 for the trusted-image experiment, not grounds to restart deferred isolation.
 
+### Q46/Q50: prefill progress and a bounded whole-path ceiling
+
+This follow-up reads snapshot [`964e7de4`](https://github.com/yunwei37/modelos/tree/964e7de4e1384cc5574ea8877b53e73ae8ead193).
+The [L1 report](https://github.com/yunwei37/modelos/blob/964e7de4e1384cc5574ea8877b53e73ae8ead193/docs/gpu-serve/l1.md) ("Prefill and six-layer accounting"
+and "Selected public image and complete launch/copy counters") now supplies
+real TCP service evidence, superseding the earlier future-only path description.
+It uses the handwritten fast backend, not the selected DPS engine. Its
+numerics and counters cannot be inherited by a future DPS streaming service
+([Q46], [Q48]–[Q50]).
+
+The [prefill stage record](https://github.com/yunwei37/modelos/blob/964e7de4e1384cc5574ea8877b53e73ae8ead193/docs/gpu-serve/l1-throughput-prefill-stages.json),
+`stages`, gives the following **CPU prefill means**, each over three repeats
+of sixteen B1 requests on RTX 5090. The phase includes GPU-lock waits,
+metadata/submission/completion and the last prompt token's head/first output;
+it is not attention-only GPU time. Values below are rounded to three decimals.
+
+| Formulation / stage key | 64 input / 1 output, ms | 1024 input / 16 output, ms |
+| --- | ---: | ---: |
+| Exact SIMT, `qualified-public-base` | 35.015 | 1091.953 |
+| Shared SIMT, `tree64-batch-fixed` | 27.083 | 816.961 |
+| Three-component TF32, `tree64-tensor-batch-fixed` | 21.790 | 768.409 |
+| Three-component BF16, `tree64-bf16-batch` | 15.212 | 647.341 |
+| Pooled BF16 tensor storage, `tree64-bf16-pool` | 10.723 | 573.925 |
+
+Dividing the unrounded first/last means gives **3.265x** and **1.903x**
+(rounded), respectively. These are within-backend phase ratios with changed
+kernel implementation, not OS speedups, DPS improvements, or strongest-engine
+prefill comparisons. The latter remain missing. BF16 components accumulate
+in FP32 and still require independent token acceptance; this is not generic
+qualification of arbitrary BF16 accumulation or longer contexts.
+
+The later instrumented
+[checked record](https://github.com/yunwei37/modelos/blob/964e7de4e1384cc5574ea8877b53e73ae8ead193/docs/gpu-serve/l1-throughput-tcp-measured-public-candidate-checked.json)
+has **302 requests / 13,784 output comparisons** and balanced final admission/
+release. Its `rows` report these closed-loop output rates, rounded to three
+decimals, with **sixteen requests per repeat**:
+
+| Shape / concurrent streams | Repeat rates, output tokens/s | Largest observed per-repeat TTFT P99, ms |
+| --- | --- | ---: |
+| 128/128, B1 | 192.793 / 189.125 / 192.923 | 197.119 |
+| 64/1, B1 | 84.553 / 85.913 / 84.905 | 12.126 |
+| 1024/16, B1 | 19.803 / 19.771 / 19.762 | 576.670 |
+| 128/128, B4 | 337.495 / 337.815 / 313.269 | 1062.401 |
+
+These rates are not automatically SLO goodput. Preserve the per-request SLO
+classification and the slower repeat; do not display only the fastest run.
+The [protocol](https://github.com/yunwei37/modelos/blob/964e7de4e1384cc5574ea8877b53e73ae8ead193/serve/gpu-l1/throughput/protocol.py), `percentile`,
+uses nearest rank: with sixteen requests, P99 is the sample maximum, not a
+well-supported population tail estimate. B4 here is four concurrent streams
+with runtime coalescing, not a fixed four-sequence kernel launch throughout.
+The frozen [client timing source](https://github.com/yunwei37/modelos/blob/964e7de4e1384cc5574ea8877b53e73ae8ead193/serve/gpu-l1/throughput/bench.py)
+sets `elapsed` before equality checks; HTTP/SSE completion and drain remain
+inside, post-run token comparison outside. One-output requests have no
+within-request ITL observation.
+
+For **128/128 B1 repeat 0**, the host window is **10622.781904 ms** for the
+sixteen requests; summed GPU body is **10543.144160 ms** (`rows[0]`). Their
+ratio is **99.250%** (rounded). Holding this serialized GPU work fixed and
+ideally removing *all* time outside its body gives a diagnostic ceiling
+`host_window / gpu_body = 1.007554x` (rounded). The same calculation for the
+other B1 shapes across all repeats yields **1.092069–1.110902x** at 64/1 and
+**1.003016–1.003336x** at 1024/16 (rounded). This is a conditional bound for
+these traces, not a prediction, OS attribution, or bound on changed kernels,
+placement/batching policies or future offload workloads. GPU body contains
+memory traffic, barriers and arithmetic. Counter sums are not an exclusive
+six-layer time stack; do not apply this serialized inference to B4 overlap.
+
+The first 128/128 repeat also has **1.852858 ms** same-GPU-clock front-end
+time over **129 submissions/request**: **14.363 microseconds/submission**
+(derived, rounded). This includes timestamp-to-body startup/ABI/grid-barrier
+work, not pure hardware launch latency. CPU submission is separately
+**0.050540625 ms/request**. The cold record reports **1,193,283,584 bytes**,
+**128.256785 ms CPU staging**, **25.215360 ms copy-kernel brackets** and
+**156.897588 ms total upload**. Chunk staging/copy is sequential, warm rates
+exclude upload, and no tuned-Linux copy advantage follows. Keep counters and
+their overlap/clock identities visible rather than subtracting unlike clocks.
+
+Artifact scope matters: the
+[guest receipt](https://github.com/yunwei37/modelos/blob/964e7de4e1384cc5574ea8877b53e73ae8ead193/docs/gpu-serve/l1-throughput-tcp-measured-public-candidate-result.json)
+records **4 vCPU / 8192 MiB**, Linux parent
+`208ee80f8861d13fdfea0a614651b22af4f34536` plus patch SHA256
+`f3d951093d4921f7a765650817ffbbcdaf198fe1ba213987f4ba5e02898aaa0f`,
+with `linux_dirty=true`. The report maps that patch to public Linux
+[`a2eec0eca`](https://github.com/yunwei37/linux/commit/a2eec0eca9ca30319bf8529fca26d5925873c7e3);
+this is an accepted pre-publication candidate, not an independently rerun
+clean public-pin image. A clean rebuild and its own runtime receipt would
+settle that reproduction boundary. Cancellation/reuse checks on this backend
+do not settle DPS cancellation, checkpoint ABI, or service attribution.
+
+### DPS optimization target is separate from D5 acceptance
+
+The [optimization report](https://github.com/yunwei37/modelos/blob/964e7de4e1384cc5574ea8877b53e73ae8ead193/docs/megakernel/optimization/README.md)
+and [reference result](https://github.com/yunwei37/modelos/blob/964e7de4e1384cc5574ea8877b53e73ae8ead193/docs/megakernel/optimization/reference/result.json)
+now retain a fresh unchanged DPS reference: **511.89847415182265 output
+tokens/s** median of three warm 128/128 B1 repeats, with **320/320** short
+tokens, warm output and every timed output passing. Its
+[manifest](https://github.com/yunwei37/modelos/blob/964e7de4e1384cc5574ea8877b53e73ae8ead193/docs/megakernel/optimization/reference/manifest.json)
+records **4 vCPU / 24 GiB**, Linux **6.12.113**, NVIDIA **615.78.08**;
+original auto/CLC/TMA remains distinct from the native-compatible variant.
+No optimized candidate or fresh native pair is published in this snapshot.
+
+The report's **664.56 output tokens/s** is the local optimization target
+`1.3 * 511.2`, using its rounded historical DPS reference. The words
+"operator target" in that report must not imply a new verbatim quote:
+[Q49] requests DPS optimization; D5's adopted significant-advantage line is
+over the strongest eligible system on the primary metric ([Q40], [Q41]).
+For orientation only, `664.56 / 757.31 = 0.877527` (rounded), using the
+[perf matrix](https://github.com/yunwei37/modelos/blob/964e7de4e1384cc5574ea8877b53e73ae8ead193/docs/perf/results/matrix.md)'s observed SGLang 128/128
+B1 output-rate point. Thus even reaching that local DPS target would not
+beat that older serving-rate point, let alone establish D5 SLO goodput.
+Different transport, precision, seeds and guest shapes preclude an OS ratio.
+Revisit engine selection using qualified whole-service performance; retain
+both the faster original Linux reference and the identical-cubin OS control.
+
+### CPU source-gate follow-up: the new serving pin also fails
+
+The [latest CPU report](https://github.com/yunwei37/modelos/blob/964e7de4e1384cc5574ea8877b53e73ae8ead193/docs/test-results/2026-11-01-summary.md)
+and [machine summary](https://github.com/yunwei37/modelos/blob/964e7de4e1384cc5574ea8877b53e73ae8ead193/docs/test-results/2026-11-01-cpu-summary.json)
+retain run `2026-11-01-034256Z-2845124` at tested project
+`cd07278dd05cd5da454cc319bed1eeeac880d85b`: unit/kernel pass, integration
+fails source consistency at serving pin `a2eec0eca9ca30319bf8529fca26d5925873c7e3`.
+The new pin therefore does not close the previous CPU artifact blocker.
+No serving ELF/guest/static/runtime result was produced. Preserve the equality
+gate and let serve/trim publish matching sources and rerun; this is separate
+from the accepted instrumented GPU candidate ([Q42], [Q43]).
+
 ## D2: retained data first, reconstructed execution
 
 **Decision.** First deliver retained model data plus reconstructed execution

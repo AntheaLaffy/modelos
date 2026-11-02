@@ -147,8 +147,21 @@ comparison remains missing. Favor integration of the selected mature
 framework or standard fast kernels under CUDA Graph, including efficient
 prefill, before reselecting the launch mechanism ([Q48]); neither body timings
 nor cross-clock residuals establish an OS gain ([Q40], [Q41], [Q45], [Q46]).
-That original multi-CTA image had no TCP. A later handwritten fast TCP
-profile is published separately; it is not the selected DPS service. The actual
+That original multi-CTA image had no TCP. The later handwritten fast TCP
+profile now has checked prefill ablations and complete launch/copy counters;
+it remains separate from the selected DPS service. The
+[whole-path review](decisions-review.md#q46q50-prefill-progress-and-a-bounded-whole-path-ceiling)
+records phase improvements, all repeats and a conditional trace-local bound:
+with its GPU body unchanged, eliminating all outside-body time cannot produce
+even a 1.3x speedup over these B1 traces themselves. D5 still requires the
+strongest eligible baseline on its primary metric. This is a measured diagnostic,
+not a cap on future changed kernels, scheduling or offload policies. Six-layer
+windows overlap and must not be plotted as additive exclusive time ([Q46], [Q50]).
+The [DPS target review](decisions-review.md#dps-optimization-target-is-separate-from-d5-acceptance)
+separates the unchanged stock reference and local optimization target from
+the strongest-baseline SLO gate. The current
+[CPU source-gate rerun](decisions-review.md#cpu-source-gate-follow-up-the-new-serving-pin-also-fails)
+still fails at the newer serving pin, before image/runtime checks. The actual
 five-node optimization chain also now passes; its earlier timeout is retained
 as historical evidence.
 

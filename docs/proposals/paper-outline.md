@@ -277,25 +277,35 @@ counterevidence to a host-launch-only explanation of this decoder's deficit,
 not a confidence interval, an additive six-layer breakdown, a new ModelOS
 speedup or a completed same-core serving experiment ([Q46]).
 
-The [owner's whole-path plan](../gpu-serve/l1.md#throughput-recovery-whole-path-protocol-and-same-arithmetic-control)
-now commits a [frozen HTTP/SSE client](../../serve/gpu-l1/throughput/protocol.py),
-[protocol fingerprints/adaptations](../../serve/gpu-l1/throughput/protocol-source.json)
-and [shape reference](../gpu-serve/l1-throughput-reference.json).
-These are inputs, not measured service results. For their future figure/data
-admission, retain checked output IDs and raw event/request records alongside
-the exact gateway, guest image, core/cubin, client and workload hashes. Report
-client-observed TTFT/ITL, request goodput and final-drain throughput on their
-declared windows. One-token outputs have no within-request ITL sample.
+The [new prefill and whole-path review](decisions-review.md#q46q50-prefill-progress-and-a-bounded-whole-path-ceiling)
+now admits a real HTTP/SSE service gate on the handwritten fast backend,
+including per-repeat arrays and launch/copy counters. F2 should show prefill
+phase ablations and GPU-body versus whole-host intervals, keeping overlapping
+CPU/GPU fields separate. A stacked exclusive six-layer chart would misstate
+the data. Add the conditional unchanged-body ceiling to explain why removing
+outside-body time alone cannot produce a 1.3x trace-local speedup. Show every repeat,
+including the slower rate/tail, and label nearest-rank tails from the small
+closed-loop sample as descriptive observations, not capacity certification.
 
-The proposed ModelOS path includes external gateway and QEMU user networking;
-older Linux baselines used guest loopback. Keep those complete measured paths
-visible and add a matched transport/control for OS attribution rather than
-subtracting an estimated transport cost. Exact copied protocol bytes and
-fingerprints preserve an input; they do not certify metric correctness,
-origin-source availability or execution of the test-plan matrix. Optimized
-arithmetic/prefill and the service connection remain implementation work. F3's
-strongest-engine target and F4's same-core causal comparison stay pending;
-the abstract must retain that boundary ([Q41]–[Q43], [Q46]).
+For [Q50], 64/1 output-token throughput is also requests/s; it is not input
+prefill tokens/s or attention-only throughput. Prefill includes the first
+generated token and last-prompt head. Report phase duration and admitted
+input work with that definition; one output has no within-request ITL sample.
+F3 still needs offered-load goodput curves against the strongest qualified
+service, and F4 still needs same-core/backend/transport causal attribution.
+The ModelOS route includes an external gateway and QEMU user networking;
+older Linux baselines use guest loopback. No estimated subtraction closes it.
+
+The [DPS optimization-target review](decisions-review.md#dps-optimization-target-is-separate-from-d5-acceptance)
+keeps the new unchanged stock reference and local target separate from D5.
+Original and native-compatible DPS rates remain no-network GPU-request
+measurements. Neither supplies the handwritten service's rate, lifecycle or
+checkpoint evidence. Figure F10 should show the instrumented GPU candidate's
+parent-plus-patch provenance separately from a clean public-pin rerun; the
+[latest CPU run](decisions-review.md#cpu-source-gate-follow-up-the-new-serving-pin-also-fails)
+still fails serving source consistency at that new pin. These additions fill
+bounded F2 diagnostics and artifact status, not C1 or a new OS speedup
+([Q41]–[Q43], [Q46], [Q48]–[Q50]).
 
 ### Evaluation questions and decisive records
 

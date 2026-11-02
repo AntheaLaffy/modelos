@@ -109,6 +109,27 @@ The [new workload directions](design-draft.md#performance-attribution-and-cpu-of
 also retain [Q50]–[Q53] as unqualified scenes with the corrected disk/experts
 tiering; no capacity/performance figure is inferred from the request.
 
+## Q46/Q50: new evidence narrows the performance question
+
+The [prefill/accounting review](decisions-review.md#q46q50-prefill-progress-and-a-bounded-whole-path-ceiling)
+now admits real HTTP/SSE service records for the handwritten backend, phase
+ablations, token checks and separately bracketed cold staging/front-end work.
+It replaces a future-only TCP description; it does not qualify a DPS service.
+The conditional B1 outside-body ceilings are below 1.3x even against this
+backend's own traces; D5 still needs the strongest-system primary metric.
+This favors qualified backend work before attributing a win to boundary removal.
+Publish per-repeat tails and SLO classification, not only peak throughput.
+Closure still needs strongest-engine prefill/service comparisons, a matched
+same-core transport/policy control and the optimized engine's own lifecycle
+and recovery evidence ([Q41], [Q46], [Q48]–[Q50]).
+
+The [DPS reference/target review](decisions-review.md#dps-optimization-target-is-separate-from-d5-acceptance)
+distinguishes the local engine-optimization target from strongest-baseline
+acceptance. The [new CPU rerun](decisions-review.md#cpu-source-gate-follow-up-the-new-serving-pin-also-fails)
+still fails source consistency with the newer public serving pin. No new
+operator decision is needed: Claude can adopt these bounded corrections
+under [Q40], with artifact fixes remaining with serve/trim ([Q42], [Q43]).
+
 ## Late CPU artifact status
 
 The [late source-gate review](decisions-review.md#late-artifact-check-current-cpu-serving-source-gate-fails)
