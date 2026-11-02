@@ -1,0 +1,2400 @@
+{
+  "snapshot": "2a77a1b5958cc686adcd767cf8bc607cf6196590",
+  "GPU_used": false,
+  "guests_started": 0,
+  "stock": {
+    "experiments": [
+      {
+        "name": "atomic-sm120",
+        "parent": "atomic",
+        "changed_axis": "sms",
+        "qualified": true,
+        "eligible_rate": 524.4991396882364,
+        "console_sha256": "4dff32335bf500ded7e5da8ed909d35035a4465d2c310734c7313dc49e671e4c",
+        "manifest_pass": true,
+        "repository_label": "bd021f4d00c8c0800b1fb081a729c59291a6fdc8",
+        "config": {
+          "name": "atomic-sm120",
+          "parent": "atomic",
+          "sched": "atomic",
+          "sms": 120,
+          "threads": 320,
+          "generic": false,
+          "splits": 8,
+          "min_ctas": 1,
+          "ring": 65536,
+          "sstages": 1,
+          "cluster": 1,
+          "changed_axis": "sms",
+          "source": "/workspaces/megakernel/optimization/sources/atomic-sm120"
+        },
+        "matching_short_positions": 320,
+        "extension_sha256": "c65f2840774b5b6e37fcbfbf55f7927f0e8a4d6de28d233266fc4cb70edb7191",
+        "kernel_source_sha256": "3fa15b988de6ef4fe9c61618c3bfbaba6ed6a45ba0d1b0553b7d131bbf2c4758",
+        "launches": [
+          [
+            1,
+            120
+          ],
+          [
+            1,
+            120
+          ],
+          [
+            1,
+            120
+          ]
+        ],
+        "runtime": {
+          "num_sms": 170,
+          "clc_supported": true,
+          "real_mbarrier": true,
+          "block_threads": 320,
+          "smem_bytes": 81664,
+          "stage_bytes": 32768,
+          "weight_stages": 2,
+          "sched_stages": 1,
+          "ctas_per_sm": 1,
+          "tiles_per_step": 16128,
+          "lm_tiles": 1187,
+          "max_seq_supported": 2048,
+          "trace_build": false,
+          "phase_tiles": [
+            128,
+            64,
+            128,
+            128,
+            128
+          ]
+        }
+      },
+      {
+        "name": "atomic-sm144",
+        "parent": "atomic",
+        "changed_axis": "sms",
+        "qualified": true,
+        "eligible_rate": 520.1576553965239,
+        "console_sha256": "ed60ce21339ef1b00d885562fac4fc7117e24fb5dffb4c0dbb3b172b926b1af8",
+        "manifest_pass": true,
+        "repository_label": "10f14c6146b555fb2283d9f609e2db729eb0b98d",
+        "config": {
+          "name": "atomic-sm144",
+          "parent": "atomic",
+          "sched": "atomic",
+          "sms": 144,
+          "threads": 320,
+          "generic": false,
+          "splits": 8,
+          "min_ctas": 1,
+          "profile": false,
+          "ring": 65536,
+          "sstages": 1,
+          "cluster": 1,
+          "changed_axis": "sms",
+          "source": "/workspaces/megakernel/optimization/sources/atomic-sm144"
+        },
+        "matching_short_positions": 320,
+        "extension_sha256": "1930bcbcc8998043cdaf6c8f775b71f3b6ee34ce388f8ca70e9395e6778f3d86",
+        "kernel_source_sha256": "8d9810a29b5466282920511546f4ca067e2ea71a9214a5c9ae3ef9f0d1d007ba",
+        "launches": [
+          [
+            1,
+            144
+          ],
+          [
+            1,
+            144
+          ],
+          [
+            1,
+            144
+          ]
+        ],
+        "runtime": {
+          "num_sms": 170,
+          "clc_supported": true,
+          "real_mbarrier": true,
+          "block_threads": 320,
+          "smem_bytes": 81664,
+          "stage_bytes": 32768,
+          "weight_stages": 2,
+          "sched_stages": 1,
+          "ctas_per_sm": 1,
+          "tiles_per_step": 16128,
+          "lm_tiles": 1187,
+          "max_seq_supported": 2048,
+          "trace_build": false,
+          "phase_tiles": [
+            128,
+            64,
+            128,
+            128,
+            128
+          ]
+        }
+      },
+      {
+        "name": "atomic",
+        "parent": "reference",
+        "changed_axis": "sched",
+        "qualified": true,
+        "eligible_rate": 508.96224863974703,
+        "console_sha256": "b7f22c52bc49b7273e0a630b69772bd6424fb35c455fdd95de23a1b879e359af",
+        "manifest_pass": true,
+        "repository_label": "bd021f4d00c8c0800b1fb081a729c59291a6fdc8",
+        "config": {
+          "name": "atomic",
+          "parent": "reference",
+          "sched": "atomic",
+          "sms": 170,
+          "threads": 320,
+          "generic": false,
+          "splits": 8,
+          "min_ctas": 1,
+          "ring": 65536,
+          "sstages": 1,
+          "cluster": 1,
+          "changed_axis": "sched",
+          "source": "/workspaces/megakernel/optimization/sources/atomic"
+        },
+        "matching_short_positions": 320,
+        "extension_sha256": "7d946f418394012dd1d0dd636f184afad1909aaaac2a2c74b62a33cbb40c2803",
+        "kernel_source_sha256": "ba3e1737429cb9154998da82f5cabe8e62022faaf2eb3cc786216034ff1b50fc",
+        "launches": [
+          [
+            1,
+            170
+          ],
+          [
+            1,
+            170
+          ],
+          [
+            1,
+            170
+          ]
+        ],
+        "runtime": {
+          "num_sms": 170,
+          "clc_supported": true,
+          "real_mbarrier": true,
+          "block_threads": 320,
+          "smem_bytes": 81664,
+          "stage_bytes": 32768,
+          "weight_stages": 2,
+          "sched_stages": 1,
+          "ctas_per_sm": 1,
+          "tiles_per_step": 16128,
+          "lm_tiles": 1187,
+          "max_seq_supported": 2048,
+          "trace_build": false,
+          "phase_tiles": [
+            128,
+            64,
+            128,
+            128,
+            128
+          ]
+        }
+      },
+      {
+        "name": "generic320",
+        "parent": "reference",
+        "changed_axis": "generic",
+        "qualified": true,
+        "eligible_rate": 504.9298052304692,
+        "console_sha256": "73264f4ac5a71dc8feeacc88dd70b0032959bac2b6f9f8e5a22e8b68470ef479",
+        "manifest_pass": true,
+        "repository_label": "10f14c6146b555fb2283d9f609e2db729eb0b98d",
+        "config": {
+          "name": "generic320",
+          "parent": "reference",
+          "sched": "clc",
+          "sms": 170,
+          "threads": 320,
+          "generic": true,
+          "ring": 65536,
+          "sstages": 1,
+          "cluster": 1,
+          "changed_axis": "generic",
+          "source": "/workspaces/megakernel/optimization/sources/generic320"
+        },
+        "matching_short_positions": 320,
+        "extension_sha256": "057f729db191853a9280be0c067b68f39559e986242a4dc95ad27909715c18b3",
+        "kernel_source_sha256": "e5068f730a4ccf76692fcbe1cf36d0dfea25f871dca2335e9cc75bd2c545dde0",
+        "launches": [
+          [
+            2,
+            4264576
+          ],
+          [
+            2,
+            4264576
+          ],
+          [
+            2,
+            4264576
+          ]
+        ],
+        "runtime": {
+          "num_sms": 170,
+          "clc_supported": true,
+          "real_mbarrier": true,
+          "block_threads": 320,
+          "smem_bytes": 81664,
+          "stage_bytes": 32768,
+          "weight_stages": 2,
+          "sched_stages": 1,
+          "ctas_per_sm": 1,
+          "tiles_per_step": 16128,
+          "lm_tiles": 1187,
+          "max_seq_supported": 2048,
+          "trace_build": false,
+          "phase_tiles": [
+            128,
+            64,
+            128,
+            128,
+            128
+          ]
+        }
+      },
+      {
+        "name": "reference-profile",
+        "parent": "reference",
+        "changed_axis": "profile",
+        "qualified": true,
+        "eligible_rate": null,
+        "console_sha256": "43b86ed3195486050efbcd794e3db7652297b2860e159a1ec2e0c83e0423a5cd",
+        "manifest_pass": true,
+        "repository_label": "10f14c6146b555fb2283d9f609e2db729eb0b98d",
+        "config": {
+          "name": "reference-profile",
+          "parent": "reference",
+          "sched": "clc",
+          "sms": 170,
+          "threads": 320,
+          "generic": false,
+          "splits": 8,
+          "min_ctas": 1,
+          "profile": true,
+          "ring": 65536,
+          "sstages": 1,
+          "cluster": 1,
+          "changed_axis": "profile",
+          "source": "/workspaces/megakernel/optimization/sources/reference-profile"
+        },
+        "matching_short_positions": 320,
+        "extension_sha256": "11f3ffe0d611fd46bd8b370c6bd32f32550e2436e3397e72f8b58e3181cda369",
+        "kernel_source_sha256": "4d8c6e215661aa1e2711b265458a8fa0ca62751b52511affe5ea76e97cb34cae",
+        "launches": [
+          [
+            2,
+            4264576
+          ],
+          [
+            2,
+            4264576
+          ],
+          [
+            2,
+            4264576
+          ]
+        ],
+        "runtime": {
+          "num_sms": 170,
+          "clc_supported": true,
+          "real_mbarrier": true,
+          "block_threads": 320,
+          "smem_bytes": 81664,
+          "stage_bytes": 32768,
+          "weight_stages": 2,
+          "sched_stages": 1,
+          "ctas_per_sm": 1,
+          "tiles_per_step": 16128,
+          "lm_tiles": 1187,
+          "max_seq_supported": 2048,
+          "trace_build": false,
+          "phase_tiles": [
+            128,
+            64,
+            128,
+            128,
+            128
+          ]
+        },
+        "phase_ns_medians": {
+          "prefill_to_first_output": 108745728,
+          "remaining_127_decode": 141065952,
+          "kernel_tail": 416,
+          "gpu_request": 249833024,
+          "host_copy_allocation_launch_residual": 49406
+        }
+      },
+      {
+        "name": "reference",
+        "parent": null,
+        "changed_axis": "reference",
+        "qualified": true,
+        "eligible_rate": 511.89847415182265,
+        "console_sha256": "030fe45d918b12e587ece3b2c55d7f2c7b31663850674dd4b0dbdd26d72d3f6d",
+        "manifest_pass": true,
+        "repository_label": "f6c17b61a0afd60097dbff1b121c9bb0e530bbb9",
+        "config": {
+          "name": "reference",
+          "parent": null,
+          "sched": "clc",
+          "sms": 170,
+          "threads": 320,
+          "ring": 65536,
+          "sstages": 1,
+          "cluster": 1,
+          "changed_axis": "reference",
+          "source": "/workspaces/megakernel/optimization/sources/reference"
+        },
+        "matching_short_positions": 320,
+        "extension_sha256": "7d946f418394012dd1d0dd636f184afad1909aaaac2a2c74b62a33cbb40c2803",
+        "kernel_source_sha256": "ba3e1737429cb9154998da82f5cabe8e62022faaf2eb3cc786216034ff1b50fc",
+        "launches": [
+          [
+            2,
+            4264576
+          ],
+          [
+            2,
+            4264576
+          ],
+          [
+            2,
+            4264576
+          ]
+        ],
+        "runtime": {
+          "num_sms": 170,
+          "clc_supported": true,
+          "real_mbarrier": true,
+          "block_threads": 320,
+          "smem_bytes": 81664,
+          "stage_bytes": 32768,
+          "weight_stages": 2,
+          "sched_stages": 1,
+          "ctas_per_sm": 1,
+          "tiles_per_step": 16128,
+          "lm_tiles": 1187,
+          "max_seq_supported": 2048,
+          "trace_build": false,
+          "phase_tiles": [
+            128,
+            64,
+            128,
+            128,
+            128
+          ]
+        }
+      },
+      {
+        "name": "ring-one-bounds2",
+        "parent": "ring-one",
+        "changed_axis": "min_ctas",
+        "qualified": true,
+        "eligible_rate": 428.8520595951849,
+        "console_sha256": "658418b4dfc5a7e68beef9bb4b5b6cca0371ecb03dea089bb512d031cb0c653c",
+        "manifest_pass": true,
+        "repository_label": "10f14c6146b555fb2283d9f609e2db729eb0b98d",
+        "config": {
+          "name": "ring-one-bounds2",
+          "parent": "ring-one",
+          "sched": "clc",
+          "sms": 170,
+          "threads": 320,
+          "generic": false,
+          "splits": 8,
+          "min_ctas": 2,
+          "profile": false,
+          "ring": 32768,
+          "sstages": 1,
+          "cluster": 1,
+          "changed_axis": "min_ctas",
+          "source": "/workspaces/megakernel/optimization/sources/ring-one-bounds2"
+        },
+        "matching_short_positions": 320,
+        "extension_sha256": "becb9400db24fe8fc4ac11396f24974beb1681f8d34d0919c597c602268ff535",
+        "kernel_source_sha256": "da8be56fc942604792254dc29b12ef165d60d921510033ca26f006568e5bff41",
+        "launches": [
+          [
+            2,
+            4264576
+          ],
+          [
+            2,
+            4264576
+          ],
+          [
+            2,
+            4264576
+          ]
+        ],
+        "runtime": {
+          "num_sms": 170,
+          "clc_supported": true,
+          "real_mbarrier": true,
+          "block_threads": 320,
+          "smem_bytes": 48896,
+          "stage_bytes": 32768,
+          "weight_stages": 1,
+          "sched_stages": 1,
+          "ctas_per_sm": 2,
+          "tiles_per_step": 16128,
+          "lm_tiles": 1187,
+          "max_seq_supported": 2048,
+          "trace_build": false,
+          "phase_tiles": [
+            128,
+            64,
+            128,
+            128,
+            128
+          ]
+        }
+      },
+      {
+        "name": "ring-one",
+        "parent": "reference",
+        "changed_axis": "ring",
+        "qualified": true,
+        "eligible_rate": 453.12853481188995,
+        "console_sha256": "a185338f186fae4fa6af6583b2eb8bc7dc46a9f832a396824c035d2a4dcb4b25",
+        "manifest_pass": true,
+        "repository_label": "10f14c6146b555fb2283d9f609e2db729eb0b98d",
+        "config": {
+          "name": "ring-one",
+          "parent": "reference",
+          "sched": "clc",
+          "sms": 170,
+          "threads": 320,
+          "generic": false,
+          "splits": 8,
+          "min_ctas": 1,
+          "profile": false,
+          "ring": 32768,
+          "sstages": 1,
+          "cluster": 1,
+          "changed_axis": "ring",
+          "source": "/workspaces/megakernel/optimization/sources/ring-one"
+        },
+        "matching_short_positions": 320,
+        "extension_sha256": "35fbbbcfa38b5a3c6b14e571457257b22d2c6a0b1faf2f969ec698eea17d7730",
+        "kernel_source_sha256": "ba3e1737429cb9154998da82f5cabe8e62022faaf2eb3cc786216034ff1b50fc",
+        "launches": [
+          [
+            2,
+            4264576
+          ],
+          [
+            2,
+            4264576
+          ],
+          [
+            2,
+            4264576
+          ]
+        ],
+        "runtime": {
+          "num_sms": 170,
+          "clc_supported": true,
+          "real_mbarrier": true,
+          "block_threads": 320,
+          "smem_bytes": 48896,
+          "stage_bytes": 32768,
+          "weight_stages": 1,
+          "sched_stages": 1,
+          "ctas_per_sm": 1,
+          "tiles_per_step": 16128,
+          "lm_tiles": 1187,
+          "max_seq_supported": 2048,
+          "trace_build": false,
+          "phase_tiles": [
+            128,
+            64,
+            128,
+            128,
+            128
+          ]
+        }
+      },
+      {
+        "name": "ring-three",
+        "parent": "reference",
+        "changed_axis": "ring",
+        "qualified": false,
+        "eligible_rate": null,
+        "console_sha256": "5955265e0cec2a4dea571f4b7ac5bdd995f82e94dee6f083a80d55a2d6d1691b",
+        "manifest_pass": false,
+        "repository_label": "10f14c6146b555fb2283d9f609e2db729eb0b98d",
+        "config": {
+          "name": "ring-three",
+          "parent": "reference",
+          "sched": "clc",
+          "sms": 170,
+          "threads": 320,
+          "generic": false,
+          "splits": 8,
+          "min_ctas": 1,
+          "profile": false,
+          "ring": 98304,
+          "sstages": 1,
+          "cluster": 1,
+          "changed_axis": "ring",
+          "source": "/workspaces/megakernel/optimization/sources/ring-three"
+        },
+        "failure": "no numerical result; qwen_dps_info invalid argument"
+      },
+      {
+        "name": "scheduler-two",
+        "parent": "reference",
+        "changed_axis": "sstages",
+        "qualified": true,
+        "eligible_rate": 433.39412227640906,
+        "console_sha256": "c82791f340d90c9ffc4cc72a8852cf57ef2c6bbd7736ff0bfadfca1389b61bab",
+        "manifest_pass": true,
+        "repository_label": "10f14c6146b555fb2283d9f609e2db729eb0b98d",
+        "config": {
+          "name": "scheduler-two",
+          "parent": "reference",
+          "sched": "clc",
+          "sms": 170,
+          "threads": 320,
+          "generic": false,
+          "splits": 8,
+          "min_ctas": 1,
+          "profile": false,
+          "ring": 65536,
+          "sstages": 2,
+          "cluster": 1,
+          "changed_axis": "sstages",
+          "source": "/workspaces/megakernel/optimization/sources/scheduler-two"
+        },
+        "matching_short_positions": 320,
+        "extension_sha256": "0cc4b6904ea5de149318fe3040e6c1dce0b51cbbb27aaafe27222a3f64c50086",
+        "kernel_source_sha256": "ba3e1737429cb9154998da82f5cabe8e62022faaf2eb3cc786216034ff1b50fc",
+        "launches": [
+          [
+            2,
+            4264576
+          ],
+          [
+            2,
+            4264576
+          ],
+          [
+            2,
+            4264576
+          ]
+        ],
+        "runtime": {
+          "num_sms": 170,
+          "clc_supported": true,
+          "real_mbarrier": true,
+          "block_threads": 320,
+          "smem_bytes": 81792,
+          "stage_bytes": 32768,
+          "weight_stages": 2,
+          "sched_stages": 2,
+          "ctas_per_sm": 1,
+          "tiles_per_step": 16128,
+          "lm_tiles": 1187,
+          "max_seq_supported": 2048,
+          "trace_build": false,
+          "phase_tiles": [
+            128,
+            64,
+            128,
+            128,
+            128
+          ]
+        }
+      },
+      {
+        "name": "split-one",
+        "parent": "reference",
+        "changed_axis": "splits",
+        "qualified": true,
+        "eligible_rate": 514.3631344336234,
+        "console_sha256": "4bd890b88872278c3ee48ce0a5097297c8eb781a0cd4b6151914f9d672f7744e",
+        "manifest_pass": true,
+        "repository_label": "10f14c6146b555fb2283d9f609e2db729eb0b98d",
+        "config": {
+          "name": "split-one",
+          "parent": "reference",
+          "sched": "clc",
+          "sms": 170,
+          "threads": 320,
+          "generic": false,
+          "splits": 1,
+          "min_ctas": 1,
+          "ring": 65536,
+          "sstages": 1,
+          "cluster": 1,
+          "changed_axis": "splits",
+          "source": "/workspaces/megakernel/optimization/sources/split-one"
+        },
+        "matching_short_positions": 320,
+        "extension_sha256": "e1720db5704e08133e34feec2f44199bd2feb811c6c39db9cdbed1f1b4f6947d",
+        "kernel_source_sha256": "4ee4772a9e708707ab7c43b50a09bbea6b3685245b23248975aee14ef98a96c5",
+        "launches": [
+          [
+            2,
+            3864736
+          ],
+          [
+            2,
+            3864736
+          ],
+          [
+            2,
+            3864736
+          ]
+        ],
+        "runtime": {
+          "num_sms": 170,
+          "clc_supported": true,
+          "real_mbarrier": true,
+          "block_threads": 320,
+          "smem_bytes": 81664,
+          "stage_bytes": 32768,
+          "weight_stages": 2,
+          "sched_stages": 1,
+          "ctas_per_sm": 1,
+          "tiles_per_step": 14560,
+          "lm_tiles": 1187,
+          "max_seq_supported": 256,
+          "trace_build": false,
+          "phase_tiles": [
+            128,
+            8,
+            128,
+            128,
+            128
+          ]
+        }
+      },
+      {
+        "name": "static-profile",
+        "parent": "static",
+        "changed_axis": "profile",
+        "qualified": true,
+        "eligible_rate": null,
+        "console_sha256": "108f48cf9c94b9f7c6ecafc72a609ccb363c4365b8e1c6801a16a7c12a12ed7b",
+        "manifest_pass": true,
+        "repository_label": "10f14c6146b555fb2283d9f609e2db729eb0b98d",
+        "config": {
+          "name": "static-profile",
+          "parent": "static",
+          "sched": "static",
+          "sms": 170,
+          "threads": 320,
+          "generic": false,
+          "splits": 8,
+          "min_ctas": 1,
+          "profile": true,
+          "chunk_divisor": 1,
+          "ring": 65536,
+          "sstages": 1,
+          "cluster": 1,
+          "changed_axis": "profile",
+          "source": "/workspaces/megakernel/optimization/sources/static-profile"
+        },
+        "matching_short_positions": 320,
+        "extension_sha256": "6b511ad0eddd81e572c92fc28d8a2a901230e4e072fb271ddab45ab71fb7a0c9",
+        "kernel_source_sha256": "4d8c6e215661aa1e2711b265458a8fa0ca62751b52511affe5ea76e97cb34cae",
+        "launches": [
+          [
+            4,
+            170
+          ],
+          [
+            4,
+            170
+          ],
+          [
+            4,
+            170
+          ]
+        ],
+        "runtime": {
+          "num_sms": 170,
+          "clc_supported": true,
+          "real_mbarrier": true,
+          "block_threads": 320,
+          "smem_bytes": 81664,
+          "stage_bytes": 32768,
+          "weight_stages": 2,
+          "sched_stages": 1,
+          "ctas_per_sm": 1,
+          "tiles_per_step": 16128,
+          "lm_tiles": 1187,
+          "max_seq_supported": 2048,
+          "trace_build": false,
+          "phase_tiles": [
+            128,
+            64,
+            128,
+            128,
+            128
+          ]
+        },
+        "phase_ns_medians": {
+          "prefill_to_first_output": 92970880,
+          "remaining_127_decode": 125688192,
+          "kernel_tail": 384,
+          "gpu_request": 218627584,
+          "host_copy_allocation_launch_residual": 52262
+        }
+      },
+      {
+        "name": "static-sm120",
+        "parent": "static",
+        "changed_axis": "sms",
+        "qualified": true,
+        "eligible_rate": 489.44641117778116,
+        "console_sha256": "1e742ed2dfb71e1fe7261417661bdff92bf258d5b280d1b6a3907c93f748f3eb",
+        "manifest_pass": true,
+        "repository_label": "10f14c6146b555fb2283d9f609e2db729eb0b98d",
+        "config": {
+          "name": "static-sm120",
+          "parent": "static",
+          "sched": "static",
+          "sms": 120,
+          "threads": 320,
+          "generic": false,
+          "splits": 8,
+          "min_ctas": 1,
+          "profile": false,
+          "ring": 65536,
+          "sstages": 1,
+          "cluster": 1,
+          "changed_axis": "sms",
+          "source": "/workspaces/megakernel/optimization/sources/static-sm120"
+        },
+        "matching_short_positions": 320,
+        "extension_sha256": "64cc5c04d66cccebcb197def9407b539115b4fcc65993afd049ca6f00fb90446",
+        "kernel_source_sha256": "3fa15b988de6ef4fe9c61618c3bfbaba6ed6a45ba0d1b0553b7d131bbf2c4758",
+        "launches": [
+          [
+            4,
+            120
+          ],
+          [
+            4,
+            120
+          ],
+          [
+            4,
+            120
+          ]
+        ],
+        "runtime": {
+          "num_sms": 170,
+          "clc_supported": true,
+          "real_mbarrier": true,
+          "block_threads": 320,
+          "smem_bytes": 81664,
+          "stage_bytes": 32768,
+          "weight_stages": 2,
+          "sched_stages": 1,
+          "ctas_per_sm": 1,
+          "tiles_per_step": 16128,
+          "lm_tiles": 1187,
+          "max_seq_supported": 2048,
+          "trace_build": false,
+          "phase_tiles": [
+            128,
+            64,
+            128,
+            128,
+            128
+          ]
+        }
+      },
+      {
+        "name": "static-sm128",
+        "parent": "static",
+        "changed_axis": "sms",
+        "qualified": true,
+        "eligible_rate": 584.2250189398428,
+        "console_sha256": "9e35d7164b2870b82a502704f01724526fdeda6d0aa9dcb91fdb52b36cbe40df",
+        "manifest_pass": true,
+        "repository_label": "10f14c6146b555fb2283d9f609e2db729eb0b98d",
+        "config": {
+          "name": "static-sm128",
+          "parent": "static",
+          "sched": "static",
+          "sms": 128,
+          "threads": 320,
+          "generic": false,
+          "splits": 8,
+          "min_ctas": 1,
+          "profile": false,
+          "ring": 65536,
+          "sstages": 1,
+          "cluster": 1,
+          "changed_axis": "sms",
+          "source": "/workspaces/megakernel/optimization/sources/static-sm128"
+        },
+        "matching_short_positions": 320,
+        "extension_sha256": "c49c4b3afe80a512b0b4e4363e4a08bbaac05ecc623803f42b9a38adee614768",
+        "kernel_source_sha256": "a3d1c378f1e98c6b1cc64b7aba33cd181f9b9d84d0d762ac59aaa26001e84b19",
+        "launches": [
+          [
+            4,
+            128
+          ],
+          [
+            4,
+            128
+          ],
+          [
+            4,
+            128
+          ]
+        ],
+        "runtime": {
+          "num_sms": 170,
+          "clc_supported": true,
+          "real_mbarrier": true,
+          "block_threads": 320,
+          "smem_bytes": 81664,
+          "stage_bytes": 32768,
+          "weight_stages": 2,
+          "sched_stages": 1,
+          "ctas_per_sm": 1,
+          "tiles_per_step": 16128,
+          "lm_tiles": 1187,
+          "max_seq_supported": 2048,
+          "trace_build": false,
+          "phase_tiles": [
+            128,
+            64,
+            128,
+            128,
+            128
+          ]
+        }
+      },
+      {
+        "name": "static-sm144",
+        "parent": "static",
+        "changed_axis": "sms",
+        "qualified": true,
+        "eligible_rate": 578.3385840678333,
+        "console_sha256": "ad42a8106aaa5c29371bd2e0aba099b0d17675bf5d89a073a27e0c4b46e4e99f",
+        "manifest_pass": true,
+        "repository_label": "10f14c6146b555fb2283d9f609e2db729eb0b98d",
+        "config": {
+          "name": "static-sm144",
+          "parent": "static",
+          "sched": "static",
+          "sms": 144,
+          "threads": 320,
+          "generic": false,
+          "splits": 8,
+          "min_ctas": 1,
+          "profile": false,
+          "ring": 65536,
+          "sstages": 1,
+          "cluster": 1,
+          "changed_axis": "sms",
+          "source": "/workspaces/megakernel/optimization/sources/static-sm144"
+        },
+        "matching_short_positions": 320,
+        "extension_sha256": "08417b7811be4d6151b162bd180b6b7b8f0dc6aa353850fcd2044f2d83b6252b",
+        "kernel_source_sha256": "8d9810a29b5466282920511546f4ca067e2ea71a9214a5c9ae3ef9f0d1d007ba",
+        "launches": [
+          [
+            4,
+            144
+          ],
+          [
+            4,
+            144
+          ],
+          [
+            4,
+            144
+          ]
+        ],
+        "runtime": {
+          "num_sms": 170,
+          "clc_supported": true,
+          "real_mbarrier": true,
+          "block_threads": 320,
+          "smem_bytes": 81664,
+          "stage_bytes": 32768,
+          "weight_stages": 2,
+          "sched_stages": 1,
+          "ctas_per_sm": 1,
+          "tiles_per_step": 16128,
+          "lm_tiles": 1187,
+          "max_seq_supported": 2048,
+          "trace_build": false,
+          "phase_tiles": [
+            128,
+            64,
+            128,
+            128,
+            128
+          ]
+        }
+      },
+      {
+        "name": "static",
+        "parent": "reference",
+        "changed_axis": "sched",
+        "qualified": true,
+        "eligible_rate": 585.0708192116838,
+        "console_sha256": "faad37a93060ec1381d3f8b7d13d53e5a248e04c113408297d554bbd37ee4ee5",
+        "manifest_pass": true,
+        "repository_label": "10f14c6146b555fb2283d9f609e2db729eb0b98d",
+        "config": {
+          "name": "static",
+          "parent": "reference",
+          "sched": "static",
+          "sms": 170,
+          "threads": 320,
+          "generic": false,
+          "splits": 8,
+          "min_ctas": 1,
+          "profile": false,
+          "ring": 65536,
+          "sstages": 1,
+          "cluster": 1,
+          "changed_axis": "sched",
+          "source": "/workspaces/megakernel/optimization/sources/static"
+        },
+        "matching_short_positions": 320,
+        "extension_sha256": "7d946f418394012dd1d0dd636f184afad1909aaaac2a2c74b62a33cbb40c2803",
+        "kernel_source_sha256": "ba3e1737429cb9154998da82f5cabe8e62022faaf2eb3cc786216034ff1b50fc",
+        "launches": [
+          [
+            4,
+            170
+          ],
+          [
+            4,
+            170
+          ],
+          [
+            4,
+            170
+          ]
+        ],
+        "runtime": {
+          "num_sms": 170,
+          "clc_supported": true,
+          "real_mbarrier": true,
+          "block_threads": 320,
+          "smem_bytes": 81664,
+          "stage_bytes": 32768,
+          "weight_stages": 2,
+          "sched_stages": 1,
+          "ctas_per_sm": 1,
+          "tiles_per_step": 16128,
+          "lm_tiles": 1187,
+          "max_seq_supported": 2048,
+          "trace_build": false,
+          "phase_tiles": [
+            128,
+            64,
+            128,
+            128,
+            128
+          ]
+        }
+      },
+      {
+        "name": "threads256",
+        "parent": "generic320",
+        "changed_axis": "threads",
+        "qualified": true,
+        "eligible_rate": 453.52569814789535,
+        "console_sha256": "e268725a0e94e998b569f2276b5b2548244969871c86bdeffac8fc62db86969e",
+        "manifest_pass": true,
+        "repository_label": "10f14c6146b555fb2283d9f609e2db729eb0b98d",
+        "config": {
+          "name": "threads256",
+          "parent": "generic320",
+          "sched": "clc",
+          "sms": 170,
+          "threads": 256,
+          "generic": true,
+          "splits": 8,
+          "min_ctas": 1,
+          "ring": 65536,
+          "sstages": 1,
+          "cluster": 1,
+          "changed_axis": "threads",
+          "source": "/workspaces/megakernel/optimization/sources/threads256"
+        },
+        "matching_short_positions": 320,
+        "extension_sha256": "0844dd32693645b07b86f454c073e62a3e1c86b64c5d1b4ad6425a3c7951b90e",
+        "kernel_source_sha256": "ae0f0552d04db478aba33c1230f46199a90e5c7c2e59308e7936ca6c7ae8da03",
+        "launches": [
+          [
+            2,
+            4264576
+          ],
+          [
+            2,
+            4264576
+          ],
+          [
+            2,
+            4264576
+          ]
+        ],
+        "runtime": {
+          "num_sms": 170,
+          "clc_supported": true,
+          "real_mbarrier": true,
+          "block_threads": 256,
+          "smem_bytes": 79616,
+          "stage_bytes": 32768,
+          "weight_stages": 2,
+          "sched_stages": 1,
+          "ctas_per_sm": 1,
+          "tiles_per_step": 16128,
+          "lm_tiles": 1187,
+          "max_seq_supported": 2048,
+          "trace_build": false,
+          "phase_tiles": [
+            128,
+            64,
+            128,
+            128,
+            128
+          ]
+        }
+      },
+      {
+        "name": "threads384",
+        "parent": "generic320",
+        "changed_axis": "threads",
+        "qualified": true,
+        "eligible_rate": 496.3640114639442,
+        "console_sha256": "7166d35d1b6779272aa16ff19fe66df6b111924a8646be410571e502e2f7a07c",
+        "manifest_pass": true,
+        "repository_label": "10f14c6146b555fb2283d9f609e2db729eb0b98d",
+        "config": {
+          "name": "threads384",
+          "parent": "generic320",
+          "sched": "clc",
+          "sms": 170,
+          "threads": 384,
+          "generic": true,
+          "splits": 8,
+          "min_ctas": 1,
+          "ring": 65536,
+          "sstages": 1,
+          "cluster": 1,
+          "changed_axis": "threads",
+          "source": "/workspaces/megakernel/optimization/sources/threads384"
+        },
+        "matching_short_positions": 320,
+        "extension_sha256": "ae06c2d7eb8abb887f650e4468a1824504bdb04b878553e8f97926b3efc3d4aa",
+        "kernel_source_sha256": "c983279164689863c72550107758bca2a675e93d89d52eff1ef6e9dde42e1426",
+        "launches": [
+          [
+            2,
+            4264576
+          ],
+          [
+            2,
+            4264576
+          ],
+          [
+            2,
+            4264576
+          ]
+        ],
+        "runtime": {
+          "num_sms": 170,
+          "clc_supported": true,
+          "real_mbarrier": true,
+          "block_threads": 384,
+          "smem_bytes": 83840,
+          "stage_bytes": 32768,
+          "weight_stages": 2,
+          "sched_stages": 1,
+          "ctas_per_sm": 1,
+          "tiles_per_step": 16128,
+          "lm_tiles": 1187,
+          "max_seq_supported": 2048,
+          "trace_build": false,
+          "phase_tiles": [
+            128,
+            64,
+            128,
+            128,
+            128
+          ]
+        }
+      },
+      {
+        "name": "threads512",
+        "parent": "generic320",
+        "changed_axis": "threads",
+        "qualified": true,
+        "eligible_rate": 498.6799882272547,
+        "console_sha256": "0d9b5c83602e03aaadd1f9717185449c4f45369e04dcd7f374b4c0119f3a9737",
+        "manifest_pass": true,
+        "repository_label": "10f14c6146b555fb2283d9f609e2db729eb0b98d",
+        "config": {
+          "name": "threads512",
+          "parent": "generic320",
+          "sched": "clc",
+          "sms": 170,
+          "threads": 512,
+          "generic": true,
+          "splits": 8,
+          "min_ctas": 1,
+          "ring": 65536,
+          "sstages": 1,
+          "cluster": 1,
+          "changed_axis": "threads",
+          "source": "/workspaces/megakernel/optimization/sources/threads512"
+        },
+        "matching_short_positions": 320,
+        "extension_sha256": "08bffeb71f6dd67fa8f7464f7bdf8a17d545cbb668c482c6394696bb960dde3f",
+        "kernel_source_sha256": "01e53e09f84788b5de5e6c36ea95f951dc95698285c0cb5d40fb2025ba053a9e",
+        "launches": [
+          [
+            2,
+            4264576
+          ],
+          [
+            2,
+            4264576
+          ],
+          [
+            2,
+            4264576
+          ]
+        ],
+        "runtime": {
+          "num_sms": 170,
+          "clc_supported": true,
+          "real_mbarrier": true,
+          "block_threads": 512,
+          "smem_bytes": 88064,
+          "stage_bytes": 32768,
+          "weight_stages": 2,
+          "sched_stages": 1,
+          "ctas_per_sm": 1,
+          "tiles_per_step": 16128,
+          "lm_tiles": 1187,
+          "max_seq_supported": 2048,
+          "trace_build": false,
+          "phase_tiles": [
+            128,
+            64,
+            128,
+            128,
+            128
+          ]
+        }
+      },
+      {
+        "name": "threads576",
+        "parent": "generic320",
+        "changed_axis": "threads",
+        "qualified": false,
+        "eligible_rate": null,
+        "console_sha256": "a9c9c808725a5467db932a889c79354ff911265473c774d9e2a9ed6256e9a27b",
+        "manifest_pass": false,
+        "repository_label": "10f14c6146b555fb2283d9f609e2db729eb0b98d",
+        "config": {
+          "name": "threads576",
+          "parent": "generic320",
+          "sched": "clc",
+          "sms": 170,
+          "threads": 576,
+          "generic": true,
+          "splits": 8,
+          "min_ctas": 1,
+          "ring": 65536,
+          "sstages": 1,
+          "cluster": 1,
+          "changed_axis": "threads",
+          "source": "/workspaces/megakernel/optimization/sources/threads576"
+        },
+        "matching_short_positions": 246,
+        "extension_sha256": "39c82fc1e39e29e8c2e6b8fd9ed3e9ba839122fcdeb5893ae0467cb7314bd0b4",
+        "kernel_source_sha256": "1a8a98447577b4e716879c0aa0a04d2ce67b1d9ea66cb77baad4f3144e87d378",
+        "launches": [],
+        "runtime": {
+          "num_sms": 170,
+          "clc_supported": true,
+          "real_mbarrier": true,
+          "block_threads": 576,
+          "smem_bytes": 90112,
+          "stage_bytes": 32768,
+          "weight_stages": 2,
+          "sched_stages": 1,
+          "ctas_per_sm": 1,
+          "tiles_per_step": 16128,
+          "lm_tiles": 1187,
+          "max_seq_supported": 2048,
+          "trace_build": false,
+          "phase_tiles": [
+            128,
+            64,
+            128,
+            128,
+            128
+          ]
+        }
+      }
+    ],
+    "total": 20,
+    "qualified": 18,
+    "eligible": 16,
+    "best": "static",
+    "best_rate": 585.0708192116838,
+    "speedup_historical511_2": 1.1445047324172217,
+    "speedup_fresh_reference": 1.1429430810105503,
+    "target": 664.56,
+    "eligible_comparison_tokens": 14976,
+    "reference_static_extension_identical": true
+  },
+  "kexec_raw_hashes": {
+    "rows": 27,
+    "all_match": true
+  },
+  "kexec": {
+    "role": "selected DPS Model Instance data-plane continuity and compatibility-path attribution; no C1 OS speedup",
+    "rows": [
+      {
+        "copy": "emulated",
+        "cubin_sha256": "b14089ea80ff12532e630cec65a56103be7ac9f88b37994ccdf443a54d77bcca",
+        "source_sha256": "0b68ef070b465bbb1993ffe93d7c0ebdb87c31eefee490550eb368f81739283a",
+        "target_sha256": "7f50b89bc0299a69b6b1e39151d7552688dab99e22124b954945a92a6b700d1b",
+        "initrd_sha256": "948f56feb2dfe6b96120498e717e5f1b36bca2fd6100b3d4fbcad84ce602c7a3",
+        "pause_first_completed_request_seconds": 1.3077004740043776,
+        "kexec_first_completed_request_seconds": 0.9059296540071955,
+        "run": "emulated-1",
+        "linux": {
+          "output_tokens_per_second": 351.70172625016426,
+          "gpu_output_tokens_per_second": 355.3367628661001,
+          "wall_ns": [
+            363944759,
+            364023900,
+            363479158
+          ],
+          "gpu_ns": [
+            360549600,
+            359973184,
+            360221664
+          ]
+        },
+        "modelos": {
+          "output_tokens_per_second": 352.05024117793107,
+          "gpu_output_tokens_per_second": 355.82294463768596,
+          "wall_ns": [
+            364253340,
+            362652378,
+            363584469
+          ],
+          "gpu_ns": [
+            360752512,
+            359466656,
+            359729472
+          ]
+        },
+        "quarantine_bytes": 16099483648,
+        "scratch_bytes": 1073741824
+      },
+      {
+        "copy": "emulated",
+        "cubin_sha256": "b14089ea80ff12532e630cec65a56103be7ac9f88b37994ccdf443a54d77bcca",
+        "source_sha256": "0b68ef070b465bbb1993ffe93d7c0ebdb87c31eefee490550eb368f81739283a",
+        "target_sha256": "7f50b89bc0299a69b6b1e39151d7552688dab99e22124b954945a92a6b700d1b",
+        "initrd_sha256": "948f56feb2dfe6b96120498e717e5f1b36bca2fd6100b3d4fbcad84ce602c7a3",
+        "pause_first_completed_request_seconds": 2.008569432000513,
+        "kexec_first_completed_request_seconds": 0.8036547509982483,
+        "run": "emulated-2",
+        "linux": {
+          "output_tokens_per_second": 352.01495878766997,
+          "gpu_output_tokens_per_second": 355.78477582712844,
+          "wall_ns": [
+            363620911,
+            363702080,
+            362194013
+          ],
+          "gpu_ns": [
+            359888960,
+            359768064,
+            358783616
+          ]
+        },
+        "modelos": {
+          "output_tokens_per_second": 352.205899392682,
+          "gpu_output_tokens_per_second": 356.02658664138403,
+          "wall_ns": [
+            363474829,
+            363386780,
+            363423782
+          ],
+          "gpu_ns": [
+            359523712,
+            359349024,
+            359925952
+          ]
+        },
+        "quarantine_bytes": 16099483648,
+        "scratch_bytes": 1073741824
+      },
+      {
+        "copy": "emulated",
+        "cubin_sha256": "b14089ea80ff12532e630cec65a56103be7ac9f88b37994ccdf443a54d77bcca",
+        "source_sha256": "0b68ef070b465bbb1993ffe93d7c0ebdb87c31eefee490550eb368f81739283a",
+        "target_sha256": "7f50b89bc0299a69b6b1e39151d7552688dab99e22124b954945a92a6b700d1b",
+        "initrd_sha256": "948f56feb2dfe6b96120498e717e5f1b36bca2fd6100b3d4fbcad84ce602c7a3",
+        "pause_first_completed_request_seconds": 1.8100498809944838,
+        "kexec_first_completed_request_seconds": 0.8042226700054016,
+        "run": "emulated-3",
+        "linux": {
+          "output_tokens_per_second": 351.76727604667667,
+          "gpu_output_tokens_per_second": 355.01375722685975,
+          "wall_ns": [
+            363387100,
+            363876940,
+            364576932
+          ],
+          "gpu_ns": [
+            359814816,
+            360549408,
+            360611136
+          ]
+        },
+        "modelos": {
+          "output_tokens_per_second": 351.914074811945,
+          "gpu_output_tokens_per_second": 355.36504830166155,
+          "wall_ns": [
+            364223060,
+            363652624,
+            363725151
+          ],
+          "gpu_ns": [
+            360192992,
+            359666560,
+            360351424
+          ]
+        },
+        "quarantine_bytes": 16099483648,
+        "scratch_bytes": 1073741824
+      },
+      {
+        "copy": "tma",
+        "cubin_sha256": "ea02e753672298af991efe00d786f762876bdb1a673a9d2892b10ff75ce3fcb3",
+        "source_sha256": "0b68ef070b465bbb1993ffe93d7c0ebdb87c31eefee490550eb368f81739283a",
+        "target_sha256": "7f50b89bc0299a69b6b1e39151d7552688dab99e22124b954945a92a6b700d1b",
+        "initrd_sha256": "948f56feb2dfe6b96120498e717e5f1b36bca2fd6100b3d4fbcad84ce602c7a3",
+        "pause_first_completed_request_seconds": 1.8083213259960758,
+        "kexec_first_completed_request_seconds": 0.7035206569998991,
+        "run": "tma-1",
+        "linux": {
+          "output_tokens_per_second": 447.52748302984526,
+          "gpu_output_tokens_per_second": 452.06020221330937,
+          "wall_ns": [
+            286775342,
+            286015954,
+            286001784
+          ],
+          "gpu_ns": [
+            283219840,
+            283148128,
+            283105568
+          ]
+        },
+        "modelos": {
+          "output_tokens_per_second": 447.0712691224126,
+          "gpu_output_tokens_per_second": 452.04181070319737,
+          "wall_ns": [
+            286505091,
+            286307819,
+            286051141
+          ],
+          "gpu_ns": [
+            283129824,
+            283159648,
+            283198496
+          ]
+        },
+        "quarantine_bytes": 16099483648,
+        "scratch_bytes": 1073741824
+      },
+      {
+        "copy": "tma",
+        "cubin_sha256": "ea02e753672298af991efe00d786f762876bdb1a673a9d2892b10ff75ce3fcb3",
+        "source_sha256": "0b68ef070b465bbb1993ffe93d7c0ebdb87c31eefee490550eb368f81739283a",
+        "target_sha256": "7f50b89bc0299a69b6b1e39151d7552688dab99e22124b954945a92a6b700d1b",
+        "initrd_sha256": "948f56feb2dfe6b96120498e717e5f1b36bca2fd6100b3d4fbcad84ce602c7a3",
+        "pause_first_completed_request_seconds": 1.5067444750020513,
+        "kexec_first_completed_request_seconds": 0.7029801820026478,
+        "run": "tma-2",
+        "linux": {
+          "output_tokens_per_second": 446.1897777308411,
+          "gpu_output_tokens_per_second": 451.760607084939,
+          "wall_ns": [
+            286334685,
+            286887499,
+            286873448
+          ],
+          "gpu_ns": [
+            283368640,
+            283322656,
+            283335904
+          ]
+        },
+        "modelos": {
+          "output_tokens_per_second": 447.0359350430104,
+          "gpu_output_tokens_per_second": 451.67409049493654,
+          "wall_ns": [
+            286330449,
+            286279647,
+            286687041
+          ],
+          "gpu_ns": [
+            283390176,
+            283354272,
+            283416672
+          ]
+        },
+        "quarantine_bytes": 16099483648,
+        "scratch_bytes": 1073741824
+      },
+      {
+        "copy": "tma",
+        "cubin_sha256": "ea02e753672298af991efe00d786f762876bdb1a673a9d2892b10ff75ce3fcb3",
+        "source_sha256": "0b68ef070b465bbb1993ffe93d7c0ebdb87c31eefee490550eb368f81739283a",
+        "target_sha256": "7f50b89bc0299a69b6b1e39151d7552688dab99e22124b954945a92a6b700d1b",
+        "initrd_sha256": "948f56feb2dfe6b96120498e717e5f1b36bca2fd6100b3d4fbcad84ce602c7a3",
+        "pause_first_completed_request_seconds": 1.4056802340055583,
+        "kexec_first_completed_request_seconds": 0.7029598120134324,
+        "run": "tma-3",
+        "linux": {
+          "output_tokens_per_second": 447.0422816501605,
+          "gpu_output_tokens_per_second": 451.9115292799129,
+          "wall_ns": [
+            286443066,
+            286326384,
+            286017417
+          ],
+          "gpu_ns": [
+            283315392,
+            283241280,
+            283146304
+          ]
+        },
+        "modelos": {
+          "output_tokens_per_second": 446.58085469009455,
+          "gpu_output_tokens_per_second": 451.82173960632093,
+          "wall_ns": [
+            286630937,
+            286235568,
+            286622229
+          ],
+          "gpu_ns": [
+            283226496,
+            283346240,
+            283297568
+          ]
+        },
+        "quarantine_bytes": 16099483648,
+        "scratch_bytes": 1073741824
+      }
+    ],
+    "generated_token_comparisons": 21504,
+    "new_kernel_token_comparisons": 10752,
+    "rates": {
+      "tma": {
+        "linux": {
+          "median": 447.0422816501605,
+          "min": 446.1897777308411,
+          "max": 447.52748302984526,
+          "independent_guests": 3
+        },
+        "modelos": {
+          "median": 447.0359350430104,
+          "min": 446.58085469009455,
+          "max": 447.0712691224126,
+          "independent_guests": 3
+        },
+        "modelos_linux_ratio": 0.9999858031165941
+      },
+      "emulated": {
+        "linux": {
+          "median": 351.76727604667667,
+          "min": 351.70172625016426,
+          "max": 352.01495878766997,
+          "independent_guests": 3
+        },
+        "modelos": {
+          "median": 352.05024117793107,
+          "min": 351.914074811945,
+          "max": 352.205899392682,
+          "independent_guests": 3
+        },
+        "modelos_linux_ratio": 1.000804410047559
+      }
+    },
+    "handoff": {
+      "tma": {
+        "pause_first_completed_request_seconds": {
+          "median": 1.5067444750020513,
+          "min": 1.4056802340055583,
+          "max": 1.8083213259960758,
+          "resolution_seconds": 0.1
+        },
+        "kexec_first_completed_request_seconds": {
+          "median": 0.7029801820026478,
+          "min": 0.7029598120134324,
+          "max": 0.7035206569998991,
+          "resolution_seconds": 0.1
+        }
+      },
+      "emulated": {
+        "pause_first_completed_request_seconds": {
+          "median": 1.8100498809944838,
+          "min": 1.3077004740043776,
+          "max": 2.008569432000513,
+          "resolution_seconds": 0.1
+        },
+        "kexec_first_completed_request_seconds": {
+          "median": 0.8042226700054016,
+          "min": 0.8036547509982483,
+          "max": 0.9059296540071955,
+          "resolution_seconds": 0.1
+        }
+      }
+    },
+    "tma_emulated_ratio": {
+      "linux": 1.270846699199051,
+      "modelos": 1.2698072114572767
+    }
+  },
+  "kexec_independent_checks": [
+    {
+      "name": "emulated-1",
+      "actual_arrays_equal_receipt": true,
+      "marker_subtractions_match": true,
+      "kernel_only_markers": true,
+      "first_new_request_present": true,
+      "image_preload_observed_seconds": null,
+      "preload_end_in_raw_log": false
+    },
+    {
+      "name": "emulated-2",
+      "actual_arrays_equal_receipt": true,
+      "marker_subtractions_match": true,
+      "kernel_only_markers": true,
+      "first_new_request_present": true,
+      "image_preload_observed_seconds": null,
+      "preload_end_in_raw_log": false
+    },
+    {
+      "name": "emulated-3",
+      "actual_arrays_equal_receipt": true,
+      "marker_subtractions_match": true,
+      "kernel_only_markers": true,
+      "first_new_request_present": true,
+      "image_preload_observed_seconds": 0.10049238600186072,
+      "preload_end_in_raw_log": true
+    },
+    {
+      "name": "tma-1",
+      "actual_arrays_equal_receipt": true,
+      "marker_subtractions_match": true,
+      "kernel_only_markers": true,
+      "first_new_request_present": true,
+      "image_preload_observed_seconds": 0.10044690800714307,
+      "preload_end_in_raw_log": true
+    },
+    {
+      "name": "tma-2",
+      "actual_arrays_equal_receipt": true,
+      "marker_subtractions_match": true,
+      "kernel_only_markers": true,
+      "first_new_request_present": true,
+      "image_preload_observed_seconds": null,
+      "preload_end_in_raw_log": false
+    },
+    {
+      "name": "tma-3",
+      "actual_arrays_equal_receipt": true,
+      "marker_subtractions_match": true,
+      "kernel_only_markers": true,
+      "first_new_request_present": true,
+      "image_preload_observed_seconds": null,
+      "preload_end_in_raw_log": false
+    }
+  ],
+  "vfio_cpu_readback": {
+    "GPU_used": false,
+    "guests_started": 0,
+    "compiled_seconds": 1,
+    "artifacts": {
+      "tma": {
+        "compiler": {
+          "command": [
+            "/workspaces/build/perf/cuda/nvidia/cu13/bin/nvcc",
+            "--cubin",
+            "-arch=sm_120a",
+            "-std=c++20",
+            "-O3",
+            "--expt-relaxed-constexpr",
+            "--ptxas-options=-v",
+            "-DDPS_RING_BYTES=65536",
+            "-DDPS_SSTAGES=1",
+            "-DDPS_TRACE=0",
+            "-I/workspaces/megakernel/qwen5090/megakernel_dynamic/cuda",
+            "/workspaces/kexec/dps/tma/resident.cu",
+            "-o",
+            "/workspaces/kexec/dps/tma/resident.cubin"
+          ],
+          "cubin_sha256": "ea02e753672298af991efe00d786f762876bdb1a673a9d2892b10ff75ce3fcb3",
+          "source_sha256": "baa4abefe7b03874bf7edd5f86856e499999d4128b7b480a34b47ac5a7e2e150",
+          "wrapper_sha256": "1c9bafbf17364c304a60b0112b828952dab1c9cb00323a76ec5c34e9b8ba926f",
+          "geometry": {
+            "grid": 170,
+            "block": 320,
+            "shared": 81920
+          },
+          "scheduler": "upstream atomic",
+          "copy": "tma"
+        },
+        "bit_identical_to_accepted_cubin": true
+      },
+      "emulated": {
+        "compiler": {
+          "command": [
+            "/workspaces/build/perf/cuda/nvidia/cu13/bin/nvcc",
+            "--cubin",
+            "-arch=sm_120a",
+            "-std=c++20",
+            "-O3",
+            "--expt-relaxed-constexpr",
+            "--ptxas-options=-v",
+            "-DDPS_RING_BYTES=65536",
+            "-DDPS_SSTAGES=1",
+            "-DDPS_TRACE=0",
+            "-I/workspaces/megakernel/qwen5090/megakernel_dynamic/cuda",
+            "/workspaces/kexec/dps/emulated/resident.cu",
+            "-o",
+            "/workspaces/kexec/dps/emulated/resident.cubin"
+          ],
+          "cubin_sha256": "b14089ea80ff12532e630cec65a56103be7ac9f88b37994ccdf443a54d77bcca",
+          "source_sha256": "baa4abefe7b03874bf7edd5f86856e499999d4128b7b480a34b47ac5a7e2e150",
+          "wrapper_sha256": "1c9bafbf17364c304a60b0112b828952dab1c9cb00323a76ec5c34e9b8ba926f",
+          "geometry": {
+            "grid": 170,
+            "block": 320,
+            "shared": 81920
+          },
+          "scheduler": "upstream atomic",
+          "copy": "emulated"
+        },
+        "bit_identical_to_accepted_cubin": true
+      },
+      "source_kernel": {
+        "path": "/workspaces/kexec/build-stock-live/arch/x86/boot/bzImage",
+        "exists": true,
+        "bytes": 14423040,
+        "sha256": "0b68ef070b465bbb1993ffe93d7c0ebdb87c31eefee490550eb368f81739283a",
+        "pass": true
+      },
+      "target_kernel": {
+        "path": "/workspaces/kexec/dps/target/target",
+        "exists": true,
+        "bytes": 734208,
+        "sha256": "7f50b89bc0299a69b6b1e39151d7552688dab99e22124b954945a92a6b700d1b",
+        "pass": true
+      },
+      "initrd": {
+        "path": "/workspaces/kexec/dps/init.cpio.gz",
+        "exists": true,
+        "bytes": 169651214,
+        "sha256": "948f56feb2dfe6b96120498e717e5f1b36bca2fd6100b3d4fbcad84ce602c7a3",
+        "pass": true
+      },
+      "weights": {
+        "path": "/workspaces/kexec/dps/data/weights.bin",
+        "exists": true,
+        "bytes": 1192235008,
+        "sha256": "191b151da365da620a5e553dcf2ec8ea87bcd9e7af9c02505ec69cfd4cffbef0",
+        "pass": true
+      },
+      "tma_cubin": {
+        "path": "/workspaces/kexec/dps/tma/resident.cubin",
+        "exists": true,
+        "bytes": 152520,
+        "sha256": "ea02e753672298af991efe00d786f762876bdb1a673a9d2892b10ff75ce3fcb3",
+        "pass": true
+      },
+      "emulated_cubin": {
+        "path": "/workspaces/kexec/dps/emulated/resident.cubin",
+        "exists": true,
+        "bytes": 159032,
+        "sha256": "b14089ea80ff12532e630cec65a56103be7ac9f88b37994ccdf443a54d77bcca",
+        "pass": true
+      },
+      "nvidia_module": {
+        "path": "/workspaces/kexec/dps/root/nvidia.ko",
+        "exists": true,
+        "bytes": 27969392,
+        "sha256": "d9f45d4c463854eed78f1a964a95be17e0b07161ac8aa7c3ba4737ef855fb51e",
+        "pass": true
+      },
+      "uvm_module": {
+        "path": "/workspaces/kexec/dps/root/nvidia-uvm.ko",
+        "exists": true,
+        "bytes": 3627072,
+        "sha256": "f149133d66487eb3f21e52545d4ec7848cf62213750a1b41c629f8ccea88adc6",
+        "pass": true
+      },
+      "publisher": {
+        "path": "/workspaces/kexec/dps/root/publish.ko",
+        "exists": true,
+        "bytes": 19848,
+        "sha256": "be584928b2b802ec25ab100133f262c60c11a6d8539b45b66ea2ab23f62cc845",
+        "pass": true
+      },
+      "producer": {
+        "path": "/workspaces/kexec/dps/root/dps-producer",
+        "exists": true,
+        "bytes": 25696,
+        "sha256": "54e20873a1c300ed475d4a5eb1bb3b8e4034d5353e37c90ca68d25163108363c",
+        "pass": true
+      },
+      "short_oracle": {
+        "path": "/workspaces/repository/docs/minimal-serve/reference.json",
+        "exists": true,
+        "bytes": 10051,
+        "sha256": "5c8d7a5deca23806ac6fd88007797f55a9ee49f7f14752ad2316dae845414c06",
+        "pass": true
+      },
+      "long_oracle": {
+        "path": "/workspaces/repository/docs/gpu-serve/l1-parallel-128-reference.json",
+        "exists": true,
+        "bytes": 3869,
+        "sha256": "774d65f40cc191a4fef35c3f68c155b343fef151ab2a86f9505f8b2d76ceff8c",
+        "pass": true
+      },
+      "golden_header": {
+        "path": "/workspaces/repository/serve/gpu-kexec/dps/cases.h",
+        "exists": true,
+        "bytes": 3497,
+        "sha256": "6f211ff3e8492efd71dedb010d8d65010e39166a930b0dced835e165551345e2",
+        "pass": true
+      }
+    },
+    "sources": {
+      "linux_receiver": {
+        "pin": "f8f3a768102d7026a9cea1c0c4983bae60e095b2",
+        "available_in": [
+          "/workspaces/kexec/linux-modelos"
+        ]
+      },
+      "linux_preparer": {
+        "pin": "da5b2dac1d57cd45ca7e0f4f0d51e3f24edc359b",
+        "available_in": [
+          "/workspaces/kexec/linux-stock"
+        ]
+      },
+      "nvidia_shutdown_instrumentation": {
+        "pin": "84953c21eafc8daa24fa341caa9627a98789aaaf",
+        "available_in": [
+          "/workspaces/kexec/nvidia-publish"
+        ]
+      },
+      "dps_upstream": {
+        "pin": "5bb05f54c1339a8d1ccc8968ca2278772f38b120",
+        "available_in": [
+          "/workspaces/megakernel/qwen5090"
+        ]
+      },
+      "dps_wrapper_repository": {
+        "pin": "f6c17b61a0afd60097dbff1b121c9bb0e530bbb9",
+        "available_in": [
+          "/workspaces/repository"
+        ]
+      }
+    },
+    "stock_experiments": [
+      {
+        "name": "atomic-sm120",
+        "source_path": "/workspaces/megakernel/optimization/sources/atomic-sm120",
+        "source_exists": true,
+        "library_count": 1,
+        "source_sha256": "3fa15b988de6ef4fe9c61618c3bfbaba6ed6a45ba0d1b0553b7d131bbf2c4758",
+        "source_pass": true,
+        "extension_sha256": "c65f2840774b5b6e37fcbfbf55f7927f0e8a4d6de28d233266fc4cb70edb7191",
+        "extension_pass": true
+      },
+      {
+        "name": "atomic-sm144",
+        "source_path": "/workspaces/megakernel/optimization/sources/atomic-sm144",
+        "source_exists": true,
+        "library_count": 1,
+        "source_sha256": "8d9810a29b5466282920511546f4ca067e2ea71a9214a5c9ae3ef9f0d1d007ba",
+        "source_pass": true,
+        "extension_sha256": "1930bcbcc8998043cdaf6c8f775b71f3b6ee34ce388f8ca70e9395e6778f3d86",
+        "extension_pass": true
+      },
+      {
+        "name": "atomic",
+        "source_path": "/workspaces/megakernel/optimization/sources/atomic",
+        "source_exists": true,
+        "library_count": 1,
+        "source_sha256": "ba3e1737429cb9154998da82f5cabe8e62022faaf2eb3cc786216034ff1b50fc",
+        "source_pass": true,
+        "extension_sha256": "7d946f418394012dd1d0dd636f184afad1909aaaac2a2c74b62a33cbb40c2803",
+        "extension_pass": true
+      },
+      {
+        "name": "generic320",
+        "source_path": "/workspaces/megakernel/optimization/sources/generic320",
+        "source_exists": true,
+        "library_count": 1,
+        "source_sha256": "e5068f730a4ccf76692fcbe1cf36d0dfea25f871dca2335e9cc75bd2c545dde0",
+        "source_pass": true,
+        "extension_sha256": "057f729db191853a9280be0c067b68f39559e986242a4dc95ad27909715c18b3",
+        "extension_pass": true
+      },
+      {
+        "name": "reference-profile",
+        "source_path": "/workspaces/megakernel/optimization/sources/reference-profile",
+        "source_exists": true,
+        "library_count": 1,
+        "source_sha256": "4d8c6e215661aa1e2711b265458a8fa0ca62751b52511affe5ea76e97cb34cae",
+        "source_pass": true,
+        "extension_sha256": "11f3ffe0d611fd46bd8b370c6bd32f32550e2436e3397e72f8b58e3181cda369",
+        "extension_pass": true
+      },
+      {
+        "name": "reference",
+        "source_path": "/workspaces/megakernel/optimization/sources/reference",
+        "source_exists": true,
+        "library_count": 1,
+        "source_sha256": "ba3e1737429cb9154998da82f5cabe8e62022faaf2eb3cc786216034ff1b50fc",
+        "source_pass": true,
+        "extension_sha256": "7d946f418394012dd1d0dd636f184afad1909aaaac2a2c74b62a33cbb40c2803",
+        "extension_pass": true
+      },
+      {
+        "name": "ring-one-bounds2",
+        "source_path": "/workspaces/megakernel/optimization/sources/ring-one-bounds2",
+        "source_exists": true,
+        "library_count": 1,
+        "source_sha256": "da8be56fc942604792254dc29b12ef165d60d921510033ca26f006568e5bff41",
+        "source_pass": true,
+        "extension_sha256": "becb9400db24fe8fc4ac11396f24974beb1681f8d34d0919c597c602268ff535",
+        "extension_pass": true
+      },
+      {
+        "name": "ring-one",
+        "source_path": "/workspaces/megakernel/optimization/sources/ring-one",
+        "source_exists": true,
+        "library_count": 1,
+        "source_sha256": "ba3e1737429cb9154998da82f5cabe8e62022faaf2eb3cc786216034ff1b50fc",
+        "source_pass": true,
+        "extension_sha256": "35fbbbcfa38b5a3c6b14e571457257b22d2c6a0b1faf2f969ec698eea17d7730",
+        "extension_pass": true
+      },
+      {
+        "name": "ring-three",
+        "source_path": "/workspaces/megakernel/optimization/sources/ring-three"
+      },
+      {
+        "name": "scheduler-two",
+        "source_path": "/workspaces/megakernel/optimization/sources/scheduler-two",
+        "source_exists": true,
+        "library_count": 1,
+        "source_sha256": "ba3e1737429cb9154998da82f5cabe8e62022faaf2eb3cc786216034ff1b50fc",
+        "source_pass": true,
+        "extension_sha256": "0cc4b6904ea5de149318fe3040e6c1dce0b51cbbb27aaafe27222a3f64c50086",
+        "extension_pass": true
+      },
+      {
+        "name": "split-one",
+        "source_path": "/workspaces/megakernel/optimization/sources/split-one",
+        "source_exists": true,
+        "library_count": 1,
+        "source_sha256": "4ee4772a9e708707ab7c43b50a09bbea6b3685245b23248975aee14ef98a96c5",
+        "source_pass": true,
+        "extension_sha256": "e1720db5704e08133e34feec2f44199bd2feb811c6c39db9cdbed1f1b4f6947d",
+        "extension_pass": true
+      },
+      {
+        "name": "static-profile",
+        "source_path": "/workspaces/megakernel/optimization/sources/static-profile",
+        "source_exists": true,
+        "library_count": 1,
+        "source_sha256": "4d8c6e215661aa1e2711b265458a8fa0ca62751b52511affe5ea76e97cb34cae",
+        "source_pass": true,
+        "extension_sha256": "6b511ad0eddd81e572c92fc28d8a2a901230e4e072fb271ddab45ab71fb7a0c9",
+        "extension_pass": true
+      },
+      {
+        "name": "static-sm120",
+        "source_path": "/workspaces/megakernel/optimization/sources/static-sm120",
+        "source_exists": true,
+        "library_count": 1,
+        "source_sha256": "3fa15b988de6ef4fe9c61618c3bfbaba6ed6a45ba0d1b0553b7d131bbf2c4758",
+        "source_pass": true,
+        "extension_sha256": "64cc5c04d66cccebcb197def9407b539115b4fcc65993afd049ca6f00fb90446",
+        "extension_pass": true
+      },
+      {
+        "name": "static-sm128",
+        "source_path": "/workspaces/megakernel/optimization/sources/static-sm128",
+        "source_exists": true,
+        "library_count": 1,
+        "source_sha256": "a3d1c378f1e98c6b1cc64b7aba33cd181f9b9d84d0d762ac59aaa26001e84b19",
+        "source_pass": true,
+        "extension_sha256": "c49c4b3afe80a512b0b4e4363e4a08bbaac05ecc623803f42b9a38adee614768",
+        "extension_pass": true
+      },
+      {
+        "name": "static-sm144",
+        "source_path": "/workspaces/megakernel/optimization/sources/static-sm144",
+        "source_exists": true,
+        "library_count": 1,
+        "source_sha256": "8d9810a29b5466282920511546f4ca067e2ea71a9214a5c9ae3ef9f0d1d007ba",
+        "source_pass": true,
+        "extension_sha256": "08417b7811be4d6151b162bd180b6b7b8f0dc6aa353850fcd2044f2d83b6252b",
+        "extension_pass": true
+      },
+      {
+        "name": "static",
+        "source_path": "/workspaces/megakernel/optimization/sources/static",
+        "source_exists": true,
+        "library_count": 1,
+        "source_sha256": "ba3e1737429cb9154998da82f5cabe8e62022faaf2eb3cc786216034ff1b50fc",
+        "source_pass": true,
+        "extension_sha256": "7d946f418394012dd1d0dd636f184afad1909aaaac2a2c74b62a33cbb40c2803",
+        "extension_pass": true
+      },
+      {
+        "name": "threads256",
+        "source_path": "/workspaces/megakernel/optimization/sources/threads256",
+        "source_exists": true,
+        "library_count": 1,
+        "source_sha256": "ae0f0552d04db478aba33c1230f46199a90e5c7c2e59308e7936ca6c7ae8da03",
+        "source_pass": true,
+        "extension_sha256": "0844dd32693645b07b86f454c073e62a3e1c86b64c5d1b4ad6425a3c7951b90e",
+        "extension_pass": true
+      },
+      {
+        "name": "threads384",
+        "source_path": "/workspaces/megakernel/optimization/sources/threads384",
+        "source_exists": true,
+        "library_count": 1,
+        "source_sha256": "c983279164689863c72550107758bca2a675e93d89d52eff1ef6e9dde42e1426",
+        "source_pass": true,
+        "extension_sha256": "ae06c2d7eb8abb887f650e4468a1824504bdb04b878553e8f97926b3efc3d4aa",
+        "extension_pass": true
+      },
+      {
+        "name": "threads512",
+        "source_path": "/workspaces/megakernel/optimization/sources/threads512",
+        "source_exists": true,
+        "library_count": 1,
+        "source_sha256": "01e53e09f84788b5de5e6c36ea95f951dc95698285c0cb5d40fb2025ba053a9e",
+        "source_pass": true,
+        "extension_sha256": "08bffeb71f6dd67fa8f7464f7bdf8a17d545cbb668c482c6394696bb960dde3f",
+        "extension_pass": true
+      },
+      {
+        "name": "threads576",
+        "source_path": "/workspaces/megakernel/optimization/sources/threads576",
+        "source_exists": true,
+        "library_count": 1,
+        "source_sha256": "1a8a98447577b4e716879c0aa0a04d2ce67b1d9ea66cb77baad4f3144e87d378",
+        "source_pass": true,
+        "extension_sha256": "39c82fc1e39e29e8c2e6b8fd9ed3e9ba839122fcdeb5893ae0467cb7314bd0b4",
+        "extension_pass": true
+      }
+    ],
+    "source_stores_checked": [
+      "/workspaces/kexec/linux-stock",
+      "/workspaces/kexec/nvidia-publish",
+      "/workspaces/kexec/nvidia-modelos",
+      "/workspaces/kexec/linux-stock-live",
+      "/workspaces/kexec/linux-modelos",
+      "/workspaces/kexec/nvidia-stock"
+    ],
+    "compile_setup_failure": {
+      "log": "/workspaces/logs/audit/20261101-dps-continuity/compile-setup-failed.log",
+      "classification": "audit mount used nonrecursive bind hiding read-only nested .git; fixed recursive bind and reran exact prepare.py; not product failure"
+    }
+  },
+  "production_kernel_readback": {
+    "source_commit": "d4322d4",
+    "GPU_used": false,
+    "guests_started": 0,
+    "prepare_and_provenance_seconds": 8,
+    "source_rows": [
+      {
+        "copied_path": "serve/kernels/upstream/sglang/kernels/ops/attention/decode_attention.py",
+        "sha256": "7a3b66ce3daabbb027efd860411cd9abe4b399b1f2cfc3ed5c6c01731eb9fa0a",
+        "wheel_record_equal": true,
+        "upstream_commit": "297e54fd105e974cdf401e5b4d20253a22c16f90",
+        "upstream_equal": true,
+        "upstream_sha256": "7a3b66ce3daabbb027efd860411cd9abe4b399b1f2cfc3ed5c6c01731eb9fa0a"
+      },
+      {
+        "copied_path": "serve/kernels/upstream/sglang/kernels/ops/attention/extend_attention.py",
+        "sha256": "be3baffc80ef9fe484d0b896842522b02bf671785088e05a66ca4dcdb2e8a9b3",
+        "wheel_record_equal": true,
+        "upstream_commit": "297e54fd105e974cdf401e5b4d20253a22c16f90",
+        "upstream_equal": true,
+        "upstream_sha256": "be3baffc80ef9fe484d0b896842522b02bf671785088e05a66ca4dcdb2e8a9b3"
+      },
+      {
+        "copied_path": "serve/kernels/upstream/sglang/kernels/ops/attention/metadata.py",
+        "sha256": "8aa5db57763f5ecfb01a05beba74791d0bf3921952c789d8a8432abf25c231ca",
+        "wheel_record_equal": true,
+        "upstream_commit": "297e54fd105e974cdf401e5b4d20253a22c16f90",
+        "upstream_equal": true,
+        "upstream_sha256": "8aa5db57763f5ecfb01a05beba74791d0bf3921952c789d8a8432abf25c231ca"
+      },
+      {
+        "copied_path": "serve/kernels/upstream/sglang/kernels/ops/attention/score_mod.py",
+        "sha256": "127e2e6466bbfac3c2189cc4f2a9d7751fd819b30d25de65378d66ae63bbafa6",
+        "wheel_record_equal": true,
+        "upstream_commit": "297e54fd105e974cdf401e5b4d20253a22c16f90",
+        "upstream_equal": true,
+        "upstream_sha256": "127e2e6466bbfac3c2189cc4f2a9d7751fd819b30d25de65378d66ae63bbafa6"
+      },
+      {
+        "copied_path": "serve/kernels/upstream/sglang/kernels/jit/csrc/elementwise/rmsnorm.cuh",
+        "sha256": "52f4acbc6c5f82dabb90ac1ef80d8e030e69be68c1790583f462a9d641eb8410",
+        "wheel_record_equal": true,
+        "upstream_commit": "297e54fd105e974cdf401e5b4d20253a22c16f90",
+        "upstream_equal": true,
+        "upstream_sha256": "52f4acbc6c5f82dabb90ac1ef80d8e030e69be68c1790583f462a9d641eb8410"
+      },
+      {
+        "copied_path": "serve/kernels/upstream/sglang/kernels/jit/csrc/elementwise/fused_add_rmsnorm.cuh",
+        "sha256": "31f906f1b51f64e6c5cf57e79f8d6acb0278ccd2547349aaf133b3fe4457bcee",
+        "wheel_record_equal": true,
+        "upstream_commit": "297e54fd105e974cdf401e5b4d20253a22c16f90",
+        "upstream_equal": true,
+        "upstream_sha256": "31f906f1b51f64e6c5cf57e79f8d6acb0278ccd2547349aaf133b3fe4457bcee"
+      },
+      {
+        "copied_path": "serve/kernels/upstream/sglang/kernels/jit/csrc/elementwise/qknorm.cuh",
+        "sha256": "d7cdf1c52c5a2e8d433bd33867edfc8e6723732ec3c4cadff03f572653c89859",
+        "wheel_record_equal": true,
+        "upstream_commit": "297e54fd105e974cdf401e5b4d20253a22c16f90",
+        "upstream_equal": true,
+        "upstream_sha256": "d7cdf1c52c5a2e8d433bd33867edfc8e6723732ec3c4cadff03f572653c89859"
+      },
+      {
+        "copied_path": "serve/kernels/upstream/sglang/kernels/jit/csrc/elementwise/rope.cuh",
+        "sha256": "46780a3c1b3339a5f925f463f9589b39b95cc1f6689c3b7e3384eccc0b35ac73",
+        "wheel_record_equal": true,
+        "upstream_commit": "297e54fd105e974cdf401e5b4d20253a22c16f90",
+        "upstream_equal": true,
+        "upstream_sha256": "46780a3c1b3339a5f925f463f9589b39b95cc1f6689c3b7e3384eccc0b35ac73"
+      },
+      {
+        "copied_path": "serve/kernels/upstream/sglang/kernels/jit/csrc/elementwise/activation.cuh",
+        "sha256": "1f2274f0fab1538a632869ab2f857a6ddc42dfbd8ba56bf5c26adbeb6289a0f3",
+        "wheel_record_equal": true,
+        "upstream_commit": "297e54fd105e974cdf401e5b4d20253a22c16f90",
+        "upstream_equal": true,
+        "upstream_sha256": "1f2274f0fab1538a632869ab2f857a6ddc42dfbd8ba56bf5c26adbeb6289a0f3"
+      },
+      {
+        "copied_path": "serve/kernels/upstream/sglang/kernels/jit/csrc/elementwise/kvcache.cuh",
+        "sha256": "8b4cc36204b5623608c2467974bcd2a8daf283e96cdbd2f7ee268b07fa0f12e6",
+        "wheel_record_equal": true,
+        "upstream_commit": "297e54fd105e974cdf401e5b4d20253a22c16f90",
+        "upstream_equal": true,
+        "upstream_sha256": "8b4cc36204b5623608c2467974bcd2a8daf283e96cdbd2f7ee268b07fa0f12e6"
+      },
+      {
+        "copied_path": "serve/kernels/upstream/sglang/kernels/jit/include/sgl_kernel/impl/norm.cuh",
+        "sha256": "d8dbe98b5a69faf48aa39f13c73306c0882dd92cfaea2fbdb42541692283c0cd",
+        "wheel_record_equal": true,
+        "upstream_commit": "297e54fd105e974cdf401e5b4d20253a22c16f90",
+        "upstream_equal": true,
+        "upstream_sha256": "d8dbe98b5a69faf48aa39f13c73306c0882dd92cfaea2fbdb42541692283c0cd"
+      },
+      {
+        "copied_path": "serve/kernels/upstream/sglang/kernels/jit/include/sgl_kernel/runtime.cuh",
+        "sha256": "1f989a2dee7a32ab519eeb49adf407c5e4054195faa77aa92ce4211343973213",
+        "wheel_record_equal": true,
+        "upstream_commit": "297e54fd105e974cdf401e5b4d20253a22c16f90",
+        "upstream_equal": true,
+        "upstream_sha256": "1f989a2dee7a32ab519eeb49adf407c5e4054195faa77aa92ce4211343973213"
+      },
+      {
+        "copied_path": "serve/kernels/upstream/sglang/srt/layers/sampler.py",
+        "sha256": "b9b0c965731104a5a7a1565bc5927d1ddb6dea278f19e3beb981382c468d63e6",
+        "wheel_record_equal": true,
+        "upstream_commit": "297e54fd105e974cdf401e5b4d20253a22c16f90",
+        "upstream_equal": true,
+        "upstream_sha256": "b9b0c965731104a5a7a1565bc5927d1ddb6dea278f19e3beb981382c468d63e6"
+      },
+      {
+        "copied_path": "serve/kernels/upstream/sglang/srt/layers/linear.py",
+        "sha256": "2c1031cfaafe329a71ac5faf6215a8eb21206b79f8a5e7d821f21bb810c13afc",
+        "wheel_record_equal": true,
+        "upstream_commit": "297e54fd105e974cdf401e5b4d20253a22c16f90",
+        "upstream_equal": true,
+        "upstream_sha256": "2c1031cfaafe329a71ac5faf6215a8eb21206b79f8a5e7d821f21bb810c13afc"
+      },
+      {
+        "copied_path": "serve/kernels/upstream/sglang/srt/layers/quantization/unquant.py",
+        "sha256": "bb993843187c2c7ee12fc88fe74c20c2f0bbcbfd63686a6d40e2911927c696ae",
+        "wheel_record_equal": true,
+        "upstream_commit": "297e54fd105e974cdf401e5b4d20253a22c16f90",
+        "upstream_equal": true,
+        "upstream_sha256": "bb993843187c2c7ee12fc88fe74c20c2f0bbcbfd63686a6d40e2911927c696ae"
+      }
+    ],
+    "capture_library": {
+      "path": "/workspaces/logs/audit/20261101-dps-continuity/kernels-output/capture.so",
+      "bytes": 21160,
+      "sha256": "d421cf7b14030ca2db3e8b0d08fc47f6cceac67a492755ea59d92ba61f5d5aca"
+    },
+    "license_sha256": "1495e1e757ef4d0925a2350563cf5754bb23c51701a8ec4fb3c5cdcbedae6747",
+    "raw_log": "/workspaces/logs/audit/20261101-dps-continuity/kernels-build.log",
+    "DPS_upstream_compile_dependencies_clean": true
+  },
+  "formal_supplement": {
+    "run": "2026-11-01-041320Z-2905759",
+    "project_commit": "d37d84f787854a83fdb13ff8eda249ec67fd4540",
+    "status": "fail",
+    "suites": [
+      {
+        "suite": "unit",
+        "status": "pass",
+        "seconds": 112.65470266342163
+      },
+      {
+        "suite": "kernel",
+        "status": "pass",
+        "seconds": 301.18563961982727
+      },
+      {
+        "suite": "integration",
+        "status": "fail",
+        "seconds": 55.87073588371277
+      }
+    ],
+    "artifacts": [
+      {
+        "path": "/workspaces/build/tests/2026-11-01-041320Z-2905759/workspaces/build/modelos-trim-cpu/arch/x86/boot/bzImage",
+        "sha256": "a2380c24e147d549b3d641b87962ed8b4d1e111136ddab77d5a96959fde4d0b2",
+        "bytes": 644096,
+        "pass": true
+      },
+      {
+        "path": "/workspaces/build/tests/2026-11-01-041320Z-2905759/workspaces/build/modelos-trim-cpu/vmlinux",
+        "sha256": "e60d8703684d8fdf7e1f9a421c8c3bc9b15074b5cb8606250854a52804831ffb",
+        "bytes": 10999496,
+        "pass": true
+      },
+      {
+        "path": "/workspaces/build/tests/2026-11-01-041320Z-2905759/workspaces/build/modelos-trim-cpu/.config",
+        "sha256": "d80307ffbc3d8a7986f76124cfeab64e1cd390c866c36f73e3003c2ddb84bc04",
+        "bytes": 40360,
+        "pass": true
+      },
+      {
+        "path": "/workspaces/build/tests/2026-11-01-041320Z-2905759/workspaces/build/modelos-trim-cpu-rust/arch/x86/boot/bzImage",
+        "sha256": "53039585b70a9f99d551cd7a84693222681875a1e2504f2f2fcba7e209d65e48",
+        "bytes": 644096,
+        "pass": true
+      },
+      {
+        "path": "/workspaces/build/tests/2026-11-01-041320Z-2905759/workspaces/build/modelos-trim-cpu-rust/vmlinux",
+        "sha256": "5a1ef51ff232a2aefef8ec30c4892161f763670ceff0831d000379b8b987a919",
+        "bytes": 11010800,
+        "pass": true
+      },
+      {
+        "path": "/workspaces/build/tests/2026-11-01-041320Z-2905759/workspaces/build/modelos-trim-cpu-rust/.config",
+        "sha256": "943d280a8fee0d23295eadb34bde7db4b3b26bac8c53b54409bab5b1cf5335d2",
+        "bytes": 40934,
+        "pass": true
+      }
+    ],
+    "series": {
+      "patches": 20,
+      "ordered_hashes_equal_previous_independent_reconstruction": true,
+      "tree": "04f4b18a9175a1e9537601cdadbbb0784f47dc1a"
+    },
+    "numerics": {
+      "reference_arrays_equal": true,
+      "host_aggregate_checks_equal": true,
+      "layer_comparisons": 252
+    },
+    "integration_log": "Cloning into '/workspaces/src/linux-serve'...\nFrom https://github.com/yunwei37/linux\n * branch                a2eec0eca9ca30319bf8529fca26d5925873c7e3 -> FETCH_HEAD\nHEAD is now at a2eec0eca modelos: coalesce GPU request batches and measure launch and staging windows\n/workspaces/repository/serve/serve_core.c /workspaces/src/linux-serve/init/modelos_serve/serve_core.c differ: char 775, line 31\n",
+    "A12_budget_and_count_prose_fixed": true
+  },
+  "inventory": {
+    "rows": 1188,
+    "failures": []
+  },
+  "census_frozen": {
+    "local": 1743,
+    "broken": [],
+    "artifact_rows": 0,
+    "artifact_failures": [],
+    "external": 1504,
+    "external_status": {
+      "200": 276,
+      "inaccessible": 1228
+    },
+    "commit_candidates": 467,
+    "json_errors": []
+  },
+  "census_supplement": {
+    "local": 1778,
+    "broken": [],
+    "artifact_rows": 0,
+    "artifact_failures": [],
+    "external": 1506,
+    "external_status": {
+      "200": 276,
+      "inaccessible": 1230
+    },
+    "commit_candidates": 470,
+    "json_errors": []
+  },
+  "external_cache": "unchanged URL checks reuse previous exact-URL cache; not universal live or semantic validation",
+  "unchanged_build_contract": {
+    "kernel/build.sh": "389b534e253be2539976c3d755c256f973583612cf6a805179d7072d7e8b0855",
+    "kernel/sources.env": "b0ed27cf8baf2e559880085a12e1f8799a3a7c3e4c0e4056b872bf160fd8b0c8",
+    "serve/build.sh": "e19e674b152d5a8685ff6632835509458451217716d1a62b7d0e132a68c45083",
+    "serve/sources.env": "324d40d020a40a2a767c284837f43f9f2b4357cea015980c79e30b1ba3592a49",
+    "serve/serve_core.c": "7d98e8ec5ff6f9b15fa27ab3a9bade1c3d422eb4bd4aba143cbe43410be2add9",
+    "serve/gpu-l1/build-modelos.sh": "92a0ad90938be8a981d0ce1ea4ce00a80b8b7f85db67014d996f475af045a392",
+    "tests/run.sh": "af12026afc498ef5b5560eced6873d598766a03447891a293b128045646f4312",
+    "tests/run.py": "ba4c94b67343c4b5602e411183838ad6c5f6f6ab416731d17558d48244136364"
+  },
+  "serve_recheck": {
+    "command": "JOBS=4 bash serve/build.sh",
+    "exit": 1,
+    "seconds": 1,
+    "log": "/workspaces/repository/serve/serve_core.c /workspaces/src/linux-serve/init/modelos_serve/serve_core.c differ: char 775, line 31\n"
+  },
+  "A20": {
+    "severity": "medium",
+    "mismatched_file_revision_labels": 79,
+    "unmatched_path_versions": 60,
+    "unique_unmatched": [
+      {
+        "path": "serve/megakernel/dps-chunks.py",
+        "sha256": "ecf05e20173c1a06fe84e7fd297677fbabf96ca86f10d302ab5dcbd50e92ce16"
+      },
+      {
+        "path": "serve/megakernel/dps-warps.py",
+        "sha256": "4009e974478041f86d1128f090d57942689a30d065258da9d2d73be1ad4309ec"
+      },
+      {
+        "path": "serve/megakernel/dps-warps.py",
+        "sha256": "919eb26dfd903ed09c0533d61e81363603acf863e91d2934cef02dbda22aa88a"
+      },
+      {
+        "path": "serve/megakernel/optimize-dps.py",
+        "sha256": "216547e9c5baaa6ba9cee9d9c53955828385b83cbbd8970ab158cdb9c1afdede"
+      },
+      {
+        "path": "serve/megakernel/optimize-dps.py",
+        "sha256": "cf14822c11cec33004df8b6f52e4de561a2103e91fc3c2af2d2a369be35f148e"
+      },
+      {
+        "path": "serve/megakernel/prepare-dps-experiment.py",
+        "sha256": "8ba802ddd72d0dfd70cf31fcb29852cbfc04981e2757265938b61d5ec396bd59"
+      },
+      {
+        "path": "serve/megakernel/prepare-dps-experiment.py",
+        "sha256": "b4b2edae0791762d87f8e8c55f97161dc823345423556b7f6ba3568b373a39c6"
+      },
+      {
+        "path": "serve/megakernel/prepare-dps-experiment.py",
+        "sha256": "cf38e4d2534a86b6808752fa107fb5b241ada208344c7321fa8388b9fa936e39"
+      },
+      {
+        "path": "serve/megakernel/prepare-dps-experiment.py",
+        "sha256": "e2aa950d12e156ece62a71988a8dc1c61ea0f031c93a5f1f485a8f50ba971fce"
+      }
+    ],
+    "static_example": [
+      {
+        "experiment": "static",
+        "file": "serve/megakernel/dps-phases.py",
+        "recorded_revision": "10f14c6146b555fb2283d9f609e2db729eb0b98d",
+        "recorded_sha256": "990a6d941a69051d461dd8f3a45d952d715ab0611981e4db71f9b281ca83aabd",
+        "revision_blob_sha256": null,
+        "matching_published_versions": [
+          "2a77a1b5958cc686adcd767cf8bc607cf6196590"
+        ]
+      },
+      {
+        "experiment": "static",
+        "file": "serve/megakernel/prepare-dps-experiment.py",
+        "recorded_revision": "10f14c6146b555fb2283d9f609e2db729eb0b98d",
+        "recorded_sha256": "cf38e4d2534a86b6808752fa107fb5b241ada208344c7321fa8388b9fa936e39",
+        "revision_blob_sha256": null,
+        "matching_published_versions": []
+      },
+      {
+        "experiment": "static",
+        "file": "serve/megakernel/optimize-dps.py",
+        "recorded_revision": "10f14c6146b555fb2283d9f609e2db729eb0b98d",
+        "recorded_sha256": "216547e9c5baaa6ba9cee9d9c53955828385b83cbbd8970ab158cdb9c1afdede",
+        "revision_blob_sha256": "f8f1a24d593ab0322af456279a12786dae0e781c6a53ce914fb8542c2fc984a1",
+        "matching_published_versions": []
+      },
+      {
+        "experiment": "static",
+        "file": "serve/megakernel/dps-warps.py",
+        "recorded_revision": "10f14c6146b555fb2283d9f609e2db729eb0b98d",
+        "recorded_sha256": "4009e974478041f86d1128f090d57942689a30d065258da9d2d73be1ad4309ec",
+        "revision_blob_sha256": null,
+        "matching_published_versions": []
+      }
+    ],
+    "scope": "committed path versions reachable from frozen2a77a1b only; not proof no blob or retained private copy exists anywhere",
+    "full_rows_path": "/workspaces/build/audit/20261101-dps-continuity/script-binding.json"
+  },
+  "supplement_commit": "b7ec7c22d722f50bf0a8e078a57bf85e3e4eb5ca",
+  "publication_parent": "b5dc962a13200094eb69bc5c1f2b457549ceaf0d",
+  "later_paths_not_independently_accepted": [
+    "docs/proposals/decisions-review.md",
+    "docs/proposals/design-draft.md",
+    "docs/proposals/paper-outline.md",
+    "docs/proposals/review-notes.md"
+  ],
+  "raw_roots": [
+    "/workspaces/build/audit/20261101-dps-continuity",
+    "/workspaces/logs/audit/20261101-dps-continuity (VFIO CPU-only readback/compilation)"
+  ],
+  "audit_setup_failures": [
+    "Initial mount hid a read-only nested .git: prepare.py exited128; fixed recursive bind, exact compile succeeded.",
+    "Initial readback assumed every LOAD_END marker exists; four raw logs lack it. Corrected null handling and recorded A12 unknowns."
+  ],
+  "source_publication": {
+    "receiver_pin": "f8f3a768102d7026a9cea1c0c4983bae60e095b2",
+    "public_fetch_succeeded": true,
+    "source_path": "init/modelos_dps.c",
+    "source_sha256": "7fc931029d0a708b4087044dc45c45c8f17bf17869476e3dc83b758b65e7142e"
+  }
+}
