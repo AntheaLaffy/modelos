@@ -1,0 +1,20 @@
+SUITE_START unit
++ /workspaces/venvs/serve/bin/python serve/prepare_model.py
++ /workspaces/venvs/serve/bin/python tests/numerics.py
++ /workspaces/venvs/serve/bin/python serve/check_host.py
+SUITE_END unit pass 104.5s
+SUITE_START kernel
++ python3 tests/kernel_series.py
++ bash kernel/build.sh modelos-trim-cpu
++ python3 kernel/audit-entry.py /workspaces/build/modelos-trim-cpu/vmlinux
++ bash kernel/boot.sh modelos-trim-cpu
++ bash kernel/build.sh modelos-trim-cpu-rust
++ python3 kernel/audit-entry.py /workspaces/build/modelos-trim-cpu-rust/vmlinux
++ bash kernel/boot.sh modelos-trim-cpu-rust
+SUITE_END kernel pass 272.3s
+SUITE_START integration
++ bash serve/build.sh
++ python3 kernel/audit-entry.py /workspaces/build/serve/kernel/vmlinux
++ /workspaces/venvs/serve/bin/python serve/client.py --test
++ python3 serve/client.py --stop
+SUITE_END integration pass 240.0s

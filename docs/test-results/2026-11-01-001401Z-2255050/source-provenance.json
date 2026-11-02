@@ -1,0 +1,14 @@
+{
+  "project_commit": "258324ed9335a9ddb2121105c8ead0a2134ed707",
+  "tested_trim_pin": "eb321a69567c2e157e9da13af4b0cf80de6221fe",
+  "tested_serving_pin": "805e7ba2d809bc1d2993153850cbc5ce9868345b",
+  "source_record": "evidence/kernel-series.json",
+  "cleanup": {
+    "qemu_pid": 2299194,
+    "pid_absent": true,
+    "qmp_socket_absent": true,
+    "console_exit_zero": true
+  },
+  "newer_committed_trim_pin": "4c53bcc1dbfc8f116e5aa8575247dc9e5b8ebac9",
+  "freshness": "New trim source was published during the completed passing run; a separate fresh all invocation is required. Original result bytes remain literal."
+}

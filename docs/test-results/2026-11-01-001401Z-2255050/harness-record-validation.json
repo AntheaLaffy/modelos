@@ -1,0 +1,30 @@
+{
+  "hardware_execution": false,
+  "scope": "Actual owner manifest parser checks only; not a new build or boot",
+  "earlier_parser_attempt": {
+    "status": "fail",
+    "error": "TypeError: int object is not iterable",
+    "cause": "Legacy core.patches is a count; the new schema uses a list",
+    "fix": "Distinguish the actual field type"
+  },
+  "checks": [
+    {
+      "record": "docs/kernel-trim/events/series-application.json",
+      "patches": 15,
+      "tree": "15fcec011bfbb3a6af5d99e28091decd41ad7ea1",
+      "mismatched_list_declined": true
+    },
+    {
+      "record": "docs/kernel-trim/format/series-application.json",
+      "patches": 13,
+      "tree": "6a5e4ea947a4b5b8c993081c1e9765d0dd9eb4a8",
+      "mismatched_list_declined": true
+    },
+    {
+      "record": "docs/kernel-trim/net/final-series-application.json",
+      "patches": 11,
+      "tree": "40629c9ccec06beba6c92598b4ad7cc8b7ec5d62",
+      "mismatched_list_declined": true
+    }
+  ]
+}

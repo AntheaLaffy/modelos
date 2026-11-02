@@ -1,0 +1,15 @@
+{
+  "suite": "unit",
+  "started_utc": "2026-11-02T00:14:17.097156+00:00",
+  "checks": {
+    "fresh_reference_matches_pin": true,
+    "layer_numerics": "numerics.json",
+    "host_greedy": "host-check.json",
+    "domain_lifecycle": "covered by integration on the real kernel; no standalone host domain unit API"
+  },
+  "status": "pass",
+  "seconds": 104.53309535980225,
+  "commit": "258324ed9335a9ddb2121105c8ead0a2134ed707",
+  "run": "2026-11-01-001401Z-2255050",
+  "evidence": "2026-11-01-001401Z-2255050/evidence"
+}

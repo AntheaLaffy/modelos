@@ -96,6 +96,11 @@ def kernel():
             if formatting.exists():
                 measured = formatting
                 historical = json.loads(formatting.read_text())[profile]['after']
+            events = REPO/'docs/kernel-trim/events/summary.json'
+            if events.exists():
+                measured = events
+                historical = json.loads(events.read_text())['control'][profile]['after']
+                record['trim_record_selector'] = 'control/'+profile+'/after'
             record['trim_record_provenance'] = dict(record=str(measured.relative_to(REPO)), recorded_vmlinux_sha256=historical['sha256'],
                 actual_matches=record['vmlinux_sha256'] == historical['sha256'],
                 acceptance='Informational only: timestamps/compiler/build paths may change the hash')
