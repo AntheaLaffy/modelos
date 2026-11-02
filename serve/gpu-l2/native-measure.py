@@ -8,7 +8,7 @@ base=Path(a.base);b=base/'build';root=Path('/workspaces/traces/l2/native')
 r=json.loads((root/f'l1-replay-{a.variant}-result.json').read_text());assert not r['needs_host_reboot']
 assert hashlib.sha256((b/'arch/x86/boot/bzImage').read_bytes()).hexdigest()==r['image_sha256'], 'build changed since the guest ran'
 log=(root/f'l1-replay-{a.variant}.log').read_text()
-admitted=bool(r['pass'] and 'L1_RM_FREE status=0x00000000' in log and 'L1_RM_PROBE_FAIL' not in log and 'L1_REPLAY_RETAIN' not in log and 'L2_WATCHDOG_TIMEOUT' not in log and 'L2_CPU_HANDLER_UNSUPPORTED' not in log and 'L2_FIFO_REPLAY_REJECT' not in log and 'L2_BIF_REPLAY_REJECT' not in log)
+admitted=bool(r['pass'] and 'L1_RM_FREE status=0x00000000' in log and 'L1_RM_PROBE_FAIL' not in log and 'L1_REPLAY_RETAIN' not in log and 'L2_WATCHDOG_TIMEOUT' not in log and 'L2_CPU_HANDLER_UNSUPPORTED' not in log and 'L2_FIFO_REPLAY_REJECT' not in log and 'L2_BIF_REPLAY_REJECT' not in log and 'L2_QUEUE_REJECT' not in log)
 bar2=re.search(r'L2_BAR2_DIRECT calls=(\d+) entry=0x[0-9a-f]+ shift=\d+ status=(0x[0-9a-f]+)',log)
 if bar2 and int(bar2[1]):admitted=admitted and int(bar2[1])==1 and int(bar2[2],16)==0
 assert (not admitted) if a.expect_failure else admitted

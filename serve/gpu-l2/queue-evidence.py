@@ -38,6 +38,15 @@ m=re.findall(r'L2_QUEUE_OWNER bytes=(\d+) entries=(\d+) prefix=(\d+) allocation_
 assert len(m)==1
 x=m[0];n=dict(bytes=int(x[0]),entries=int(x[1]),prefix=int(x[2]),allocation_bytes=int(x[3]),cpu=int(x[4],16),dma=int(x[5],16),phys=int(x[6],16),phys_valid=int(x[7]),iommu=int(x[8]),all_zero=int(x[9]),rm_memdesc=int(x[10]))
 assert n['bytes']==528384 and n['entries']==129 and n['allocation_bytes']==n['bytes']+n['prefix'] and n['prefix']%4096==0 and n['all_zero']==1 and n['rm_memdesc']==0
+backing=None
+b=re.findall(r'L2_QUEUE_BACKING allocation_cpu=([0-9a-f]+) allocation_dma=(0x[0-9a-f]+) prefix=(\d+) bytes=(\d+)',log)
+if n['prefix']:
+ assert len(b)==1,'displaced queue lacks original allocation witness'
+if b:
+ assert len(b)==1
+ x=b[0];backing=dict(cpu=int(x[0],16),dma=int(x[1],16),prefix=int(x[2]),bytes=int(x[3]))
+ assert backing['prefix']==n['prefix'] and backing['bytes']==n['allocation_bytes']
+ assert backing['cpu']+n['prefix']==n['cpu'] and backing['dma']+n['prefix']==n['dma']
 pages=[]
 for i,dma,phys,valid in re.findall(r'L2_QUEUE_PAGE index=(\d+) dma=(0x[0-9a-f]+) phys=(0x[0-9a-f]+) phys_valid=(\d+)',log):
  assert int(i)==len(pages)
@@ -53,7 +62,7 @@ assert publish['first']==pages[0]['dma'] and publish['last']==pages[-1]['dma']
 table=struct.pack('<129Q',*[x['dma'] for x in pages])+bytes(4096-1032)
 assert fnv(table)==publish['fnv1a']
 assert 'L1_RM_FREE status=0x00000000' in log and 'L1_RM_PROBE_FAIL' not in log
-out=dict(variant=a.variant,driver=s['driver_commit'],kernel=s['kernel_commit'],boot_sha256=s['boot_sha256'],stock=stock,native=n,pages=pages,publish=publish,
+out=dict(variant=a.variant,driver=s['driver_commit'],kernel=s['kernel_commit'],boot_sha256=s['boot_sha256'],stock=stock,native=n,backing=backing,pages=pages,publish=publish,
  page_table_sha256=hashlib.sha256(table).hexdigest(),
  rpc_counts=s['rpc_counts'],register_set_sha256=s['register_set_sha256'],
  classification=dict(structural='129 self-inclusive 4-KiB PTEs; 4-KiB table plus two 256-KiB queues; remaining initial bytes zero. Stock command-header creation is retained.',
