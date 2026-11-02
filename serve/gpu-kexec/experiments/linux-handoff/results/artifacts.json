@@ -1,0 +1,116 @@
+{
+  "modelos_linux_commit": "effd7a9450f6b75a9addda1aa70779662c58aff7",
+  "modelos_nvidia": "3751c47901dccc668830e38f8970c06788a4e314",
+  "full_linux_commit": "2ff600d29ee478d0a8d46ef8a58afb5e038fe692",
+  "full_nvidia": "1a82fbfda8f321b056eb3568850f9316c5e465c5",
+  "shutdown_instrumentation": "84953c21eafc8daa24fa341caa9627a98789aaaf",
+  "inputs_commit": "1f5df47c1b16c89f4f55799efc80861da7d4c821",
+  "kernel_version": "6.18.57",
+  "driver_version": "615.78.08",
+  "artifacts": {
+    "linux_image": {
+      "path": "/workspaces/kexec/linux-handoff/disk/stock",
+      "bytes": 14423040,
+      "sha256": "913485bd2387b1662122381aa9427e0b9398500f3ff84e7a8fee8ccc8ac94ed2"
+    },
+    "modelos_image": {
+      "path": "/workspaces/kexec/request-state/disk-files/target",
+      "bytes": 95466496,
+      "sha256": "c0a23a4e452ec09da4df7291162afcb1b9b6b70c9c494c34f181b66075f78a5d"
+    },
+    "shared_producer_initrd": {
+      "path": "/workspaces/kexec/linux-handoff/disk/linux-init.cpio.gz",
+      "bytes": 169652339,
+      "sha256": "fe64594f6586ec1e71ffb1af03b821d98f5fb501d5e01511f4082219d1ce1c1b"
+    },
+    "handoff_disk": {
+      "path": "/workspaces/kexec/linux-handoff/handoff.ext4",
+      "bytes": 268435456,
+      "sha256": "fe8e87d63853dfff4ac8b956bae0503ab1d0b964594c5aa1e04fda337bd74ce9"
+    },
+    "immutable_disk": {
+      "path": "/workspaces/kexec/request-state/payload.ext4",
+      "bytes": 2147483648,
+      "sha256": "6455e81a349cf5433d24bd86a9c8824449c58c8089c342c16e086c1818c6450a"
+    }
+  },
+  "payload": {
+    "weights_bytes": 1192235008,
+    "cubin_bytes": 94208,
+    "cubin_offset": 1193279488,
+    "weights_fnv": 1329420083,
+    "weights_sha256": "15f274d4434191168c6f15fa249181aec8691cec378ae066e9e8843a9b171efb",
+    "cubin_fnv": 1423876378,
+    "cubin_sha256": "bcab0f48252e3bf3750ce6b078da8cf7c741622f078490265d56d9e772e3fef4"
+  },
+  "adapter_sources": {
+    "linux-region.c": {
+      "path": "serve/gpu-kexec/linux-region.c",
+      "bytes": 1847,
+      "sha256": "f1d6f3652fd3d6f425ceaf78f884b4971c60bb87ed024ac2b10aec88677fa573"
+    },
+    "linux-request.c": {
+      "path": "serve/gpu-kexec/linux-request.c",
+      "bytes": 5595,
+      "sha256": "811362f4e394b97036ba1c1d0b77ef346bdf8a02d2dbd886ea063e34d261b4e1"
+    },
+    "linux-init.sh": {
+      "path": "serve/gpu-kexec/linux-init.sh",
+      "bytes": 2327,
+      "sha256": "eeb54fa81e9c3e435c30e5386ce4eb79c61eb328007f7e20bcc8d9c4c87db6bd"
+    },
+    "request-reference.c": {
+      "path": "serve/gpu-kexec/request-reference.c",
+      "bytes": 4285,
+      "sha256": "55931fab1f478a2b1e0f8957a58ae3bc53ea8a62781cd9d194c93885165e7ce1"
+    },
+    "request-cuda.h": {
+      "path": "serve/gpu-kexec/request-cuda.h",
+      "bytes": 2389,
+      "sha256": "fe1796e1da2ddd525cb28ceacb2c93404cb96c18b42829fbed6210b293791a25"
+    },
+    "diskroot-init.sh": {
+      "path": "serve/gpu-kexec/diskroot-init.sh",
+      "bytes": 284,
+      "sha256": "bdaada86bd80473451178b526151cc4664486dc95daea27dc6f4da1ade9968da"
+    },
+    "diskroot.sh": {
+      "path": "serve/gpu-kexec/diskroot.sh",
+      "bytes": 1633,
+      "sha256": "a5cf80249d7bf485c24078242f3f374fce1ffe6f32eb16fc19eb18b4159307c4"
+    }
+  },
+  "compiler": "gcc (Debian 14.2.0-19) 14.2.0",
+  "tools_commit": "36aade3e7bb659952daf1a50145ed1df72a7a053",
+  "full_linux_config_sha256": "fb4a06e6c1399f513f966a923a4f5596f8649a96f88002f9dec1aeaa8fa5532c",
+  "modelos_config": "serve/gpu-kexec/experiments/request-state/results/receiver.config",
+  "raw_directory": "/workspaces/kexec/linux-handoff",
+  "diskroot": {
+    "tiny_initramfs": {
+      "path": "/workspaces/kexec/linux-handoff/root/linux-init.cpio.gz",
+      "bytes": 1130396,
+      "sha256": "9190200bc4ca66d242f784efdc1ef607266df4dac201c2b4fdecb3049e0e320c"
+    },
+    "root_disk": {
+      "path": "/workspaces/kexec/linux-handoff/diskroot.ext4",
+      "bytes": 1073741824,
+      "sha256": "c473ad737122183acfafc692a870dabd767c1e81de6519faba7da1e004c625b0"
+    },
+    "client": {
+      "path": "/workspaces/kexec/linux-handoff/root/linux-request",
+      "bytes": 17280,
+      "sha256": "aafdac7cc42b523bcd45adc5cb0852df3bb538e7f211b6433782a6368b335e31"
+    },
+    "region_module": {
+      "path": "/workspaces/kexec/linux-handoff/root/linux-region.ko",
+      "bytes": 10128,
+      "sha256": "a916248d170b40314c64a048e9a4bb7040df057045ea613bc4dfe7a73b42a0b8"
+    }
+  },
+  "analysis": {
+    "path": "serve/gpu-kexec/analyze-linux.py",
+    "bytes": 7252,
+    "sha256": "146d28d625f27a4b5bf6b94fccc1049258728566ad1f2ff9c80e935050640dc1"
+  },
+  "post_measurement_tool_change": "Refuse rebuilding an already measured disk-root image; boot/client binaries unchanged."
+}

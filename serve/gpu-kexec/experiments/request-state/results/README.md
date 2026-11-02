@@ -12,3 +12,10 @@ the timed phase. No memory dump is committed.
 
 The rebuilt-default acceptance is separate from the12 timing samples. Build
 identifiers can change image hashes; byte-identical kernels are not claimed.
+
+On 2026-11-01 the completed rebuilt-default acceptance staging disk
+`/workspaces/kexec/request-state/rebuilt-default/payload.ext4` was retired
+after rechecking its recorded SHA256, to free shared PVC capacity. Its
+source/model inputs, target, initramfs, hashes and raw acceptance logs remain.
+The measured 12-run disk and checkpoint dumps are unchanged. This disk is
+rebuildable with pack-gpu.sh; no outcome is changed by its retirement.

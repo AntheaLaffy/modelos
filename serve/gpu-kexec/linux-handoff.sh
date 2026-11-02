@@ -26,15 +26,21 @@ build)
  ;;
 run)
  if find "$base" -name result.json -print -quit | grep -q .; then echo "Use a fresh KEXEC_LINUX_DIR; recorded samples exist" >&2;exit 2;fi
+ pids=()
  for cell in 'linux 8 1' 'modelos 8 1' 'modelos 32 1' 'linux 32 1' 'linux 32 2' 'modelos 32 2' 'modelos 8 2' 'linux 8 2' 'modelos 32 3' 'linux 8 3' 'modelos 8 3' 'linux 32 3'; do
   read -r receiver emitted block <<< "$cell"
   out="$base/$receiver-$emitted/block-$block";mkdir -p "$out"
   image=/workspaces/kexec/request-state/disk-files/target
   [ "$receiver" != linux ] || image="$base/disk/stock"
+  (
   flock /workspaces/gpu.lock env KEXEC_RECEIVER="$receiver" KEXEC_REQUEST_DIR="$base" KEXEC_REQUEST="restore:$emitted" KEXEC_INITRD="$base/disk/linux-init.cpio.gz" KEXEC_HANDOFF_DISK="$base/handoff.ext4" KEXEC_TARGET_IMAGE="$image" KEXEC_PAYLOAD_DISK=/workspaces/kexec/request-state/payload.ext4 KEXEC_RUN_DIR="$out" python3 "$repo/serve/gpu-kexec/run-gpu.py" k1 > "$out/controller.log" 2>&1
   echo "$cell PASS"
   [ ! -e /workspaces/kexec/GPU_NEEDS_HOST_REBOOT ] || exit 2
+  ) &
+  pids+=("$!")
+  sleep 1
  done
+ for pid in "${pids[@]}";do wait "$pid";done
  mkdir -p "$base/corrupt"
  set +e
  flock /workspaces/gpu.lock env KEXEC_RECEIVER=linux KEXEC_REQUEST_DIR="$base" KEXEC_REQUEST=restore:8 KEXEC_CORRUPT_REQUEST=1 KEXEC_INITRD="$base/disk/linux-init.cpio.gz" KEXEC_HANDOFF_DISK="$base/handoff.ext4" KEXEC_TARGET_IMAGE="$base/disk/stock" KEXEC_PAYLOAD_DISK=/workspaces/kexec/request-state/payload.ext4 KEXEC_RUN_DIR="$base/corrupt" python3 "$repo/serve/gpu-kexec/run-gpu.py" k1 > "$base/corrupt/controller.log" 2>&1

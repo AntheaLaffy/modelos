@@ -1,0 +1,10 @@
+receiver emitted n pause_median_s min_s max_s kexec_median_s
+linux 8 3 8.241970 8.147155 8.255758 8.041272
+modelos 8 3 6.029823 6.029425 6.143159 5.829052
+linux/modelos_median_pause_ratio 8 1.366868
+linux 32 3 8.141374 8.140449 8.279086 7.940491
+modelos 32 3 6.138477 6.137936 6.233736 5.937668
+linux/modelos_median_pause_ratio 32 1.326286
+diskroot 8 3 8.167172 7.462823 9.274870
+diskroot/modelos_median_pause_ratio 8 1.354463
+LINUX_CORRUPTED_STATE_REJECTED_BEFORE_CUDA_INIT

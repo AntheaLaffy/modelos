@@ -1,0 +1,87 @@
+[    0.355221] Unpacking initramfs...
+[    0.355221] Unpacking initramfs...
+[    1.146740] Freeing initrd memory: 165680K
+[    1.146740] Freeing initrd memory: 165680K
+[    1.166667] Run /init as init process
+[    1.166667] Run /init as init process
+[    4.776027] NVRM: loading NVIDIA UNIX Open Kernel Module for x86_64  615.78.08  Release Build  (root@coder-43928b23-0a04-46ca-9f22-d6b68e7f8d0b-7d6587654c-jzlb9)  Sat Oct 31 23:32:23 UTC 2026
+[    4.776027] NVRM: loading NVIDIA UNIX Open Kernel Module for x86_64  615.78.08  Release Build  (root@coder-43928b23-0a04-46ca-9f22-d6b68e7f8d0b-7d6587654c-jzlb9)  Sat Oct 31 23:32:23 UTC 2026
+KEXEC_REQUEST_IMAGE_PRELOADED target=linux
+KEXEC_REQUEST_PRODUCER_TOKEN index=0 token=59039 expected=59039
+KEXEC_REQUEST_PRODUCER_TOKEN index=1 token=7586 expected=7586
+KEXEC_REQUEST_PRODUCER_TOKEN index=2 token=979 expected=979
+KEXEC_REQUEST_PRODUCER_TOKEN index=3 token=3015 expected=3015
+KEXEC_REQUEST_PRODUCER_TOKEN index=4 token=37652 expected=37652
+KEXEC_REQUEST_PRODUCER_TOKEN index=5 token=304 expected=304
+KEXEC_REQUEST_PRODUCER_TOKEN index=6 token=279 expected=279
+KEXEC_REQUEST_PRODUCER_TOKEN index=7 token=16566 expected=16566
+KEXEC_REQUEST_PRODUCER_TOKEN index=8 token=9756 expected=9756
+KEXEC_REQUEST_PRODUCER_TOKEN index=9 token=4280 expected=4280
+KEXEC_REQUEST_PRODUCER_TOKEN index=10 token=1119 expected=1119
+KEXEC_REQUEST_PRODUCER_TOKEN index=11 token=14473 expected=14473
+KEXEC_REQUEST_PRODUCER_TOKEN index=12 token=6973 expected=6973
+KEXEC_REQUEST_PRODUCER_TOKEN index=13 token=89492 expected=89492
+KEXEC_REQUEST_PRODUCER_TOKEN index=14 token=13 expected=13
+KEXEC_REQUEST_PRODUCER_TOKEN index=15 token=1096 expected=1096
+KEXEC_REQUEST_PRODUCER_TOKEN index=16 token=1882 expected=1882
+KEXEC_REQUEST_PRODUCER_TOKEN index=17 token=13666 expected=13666
+KEXEC_REQUEST_PRODUCER_TOKEN index=18 token=979 expected=979
+KEXEC_REQUEST_PRODUCER_TOKEN index=19 token=8205 expected=8205
+KEXEC_REQUEST_PRODUCER_TOKEN index=20 token=11 expected=11
+KEXEC_REQUEST_PRODUCER_TOKEN index=21 token=20507 expected=20507
+KEXEC_REQUEST_PRODUCER_TOKEN index=22 token=3720 expected=3720
+KEXEC_REQUEST_PRODUCER_TOKEN index=23 token=37168 expected=37168
+KEXEC_REQUEST_PRODUCER_TOKEN index=24 token=323 expected=323
+KEXEC_REQUEST_PRODUCER_TOKEN index=25 token=1062 expected=1062
+KEXEC_REQUEST_PRODUCER_TOKEN index=26 token=3069 expected=3069
+KEXEC_REQUEST_PRODUCER_TOKEN index=27 token=11 expected=11
+KEXEC_REQUEST_PRODUCER_TOKEN index=28 token=14381 expected=14381
+KEXEC_REQUEST_PRODUCER_TOKEN index=29 token=279 expected=279
+KEXEC_REQUEST_PRODUCER_TOKEN index=30 token=3015 expected=3015
+KEXEC_REQUEST_PRODUCER_TOKEN index=31 token=37652 expected=37652
+KEXEC_REQUEST_QUIESCE_BEGIN
+KEXEC_REQUEST_CHECKPOINT_READY emitted=32 position=57 next=37652 arena=58782728 old_gpu_va=0x7f8478000000 state_fnv=d341b117 snapshot_ns=57812259
+REQUEST_CUDA cuCtxDestroy_v2(ctx) status=0
+KEXEC_REQUEST_PRODUCER_PASS context_released=1
+[   66.080950] KEXEC_REQUEST_PUBLISHED phys=0x000000041bc00000 bytes=58786824 emitted=32 position=57 state_fnv=d341b117 corrupt=0
+[   66.080950] KEXEC_REQUEST_PUBLISHED phys=0x000000041bc00000 bytes=58786824 emitted=32 position=57 state_fnv=d341b117 corrupt=0
+KEXEC_EXEC_BEGIN
+[   66.086454] KEXEC_NVIDIA_SHUTDOWN keep=0
+[   66.086454] KEXEC_NVIDIA_SHUTDOWN keep=0
+[    0.358038] Unpacking initramfs...
+[    0.358038] Unpacking initramfs...
+[    1.131049] Freeing initrd memory: 165680K
+[    1.131049] Freeing initrd memory: 165680K
+[    1.157323] Run /init as init process
+[    1.157323] Run /init as init process
+[    4.840494] NVRM: loading NVIDIA UNIX Open Kernel Module for x86_64  615.78.08  Release Build  (root@coder-43928b23-0a04-46ca-9f22-d6b68e7f8d0b-7d6587654c-jzlb9)  Sat Oct 31 23:32:23 UTC 2026
+[    4.840494] NVRM: loading NVIDIA UNIX Open Kernel Module for x86_64  615.78.08  Release Build  (root@coder-43928b23-0a04-46ca-9f22-d6b68e7f8d0b-7d6587654c-jzlb9)  Sat Oct 31 23:32:23 UTC 2026
+KEXEC_LINUX_RECEIVER_BEGIN
+[    4.848506] KEXEC_LINUX_REGION name=modelos-image phys=0x000000041fc00000 bytes=0x0000000050000000 kho_boot=1
+[    4.848506] KEXEC_LINUX_REGION name=modelos-image phys=0x000000041fc00000 bytes=0x0000000050000000 kho_boot=1
+[    4.851619] KEXEC_LINUX_REGION name=modelos-request phys=0x000000041bc00000 bytes=0x0000000004000000 kho_boot=1
+[    4.851619] KEXEC_LINUX_REGION name=modelos-request phys=0x000000041bc00000 bytes=0x0000000004000000 kho_boot=1
+KEXEC_LINUX_PHASE name=client-entry uptime_ns=4847889416
+KEXEC_LINUX_PHASE name=image-validated uptime_ns=5787532276
+KEXEC_LINUX_VALIDATED kho_boot=1 arena=58782728 emitted=32 position=57 next=37652 generation=1 state_fnv=d341b117
+KEXEC_LINUX_PHASE name=state-validated uptime_ns=5831512644
+KEXEC_LINUX_PHASE name=cu-init uptime_ns=5900639279
+KEXEC_LINUX_PHASE name=context-created uptime_ns=5967226473
+KEXEC_LINUX_PHASE name=cubin-loaded uptime_ns=5978831845
+KEXEC_LINUX_PHASE name=weights-ready uptime_ns=6067447720
+KEXEC_LINUX_ARENA old_gpu_va=0x7f8478000000 new_gpu_va=0x7f6cfc000000 bytes=58782728 zeroed=1 copied=1
+KEXEC_LINUX_PHASE name=state-ready uptime_ns=6072379148
+KEXEC_LINUX_PHASE name=persistent-launched uptime_ns=6072395825
+KEXEC_REQUEST_TOKEN index=32 token=311 expected=311 position=57 receiver=linux
+KEXEC_FIRST_TOKEN token=311 expected=311 index=32 receiver=linux uptime_ns=7216044687
+KEXEC_REQUEST_TOKEN index=33 token=9756 expected=9756 position=58 receiver=linux
+KEXEC_REQUEST_TOKEN index=34 token=1117 expected=1117 position=59 receiver=linux
+KEXEC_REQUEST_TOKEN index=35 token=1119 expected=1119 position=60 receiver=linux
+KEXEC_REQUEST_TOKEN index=36 token=6973 expected=6973 position=61 receiver=linux
+KEXEC_REQUEST_TOKEN index=37 token=89492 expected=89492 position=62 receiver=linux
+KEXEC_REQUEST_TOKEN index=38 token=13 expected=13 position=63 receiver=linux
+KEXEC_REQUEST_TOKEN index=39 token=576 expected=576 position=64 receiver=linux
+REQUEST_CUDA cuCtxDestroy_v2(ctx) status=0
+KEXEC_LINUX_RELEASE status=0 drained=1 context_released=1
+KEXEC_REQUEST_PASS mode=restore emitted=32 position=57 tokens=8 gpu_steps=8 receiver=linux
+KEXEC_LINUX_READY status=0

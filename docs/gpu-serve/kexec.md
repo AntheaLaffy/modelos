@@ -1,11 +1,14 @@
 # Linux to ModelOS through kexec and KHO
 
-KHO RAM handoff and K1 GPU reinitialization work between Linux 6.18.57 and
-kernel-only ModelOS. The successor uses preserved Qwen3-0.6B weights and cubin
-and produces first token **59039**, matching the CPU reference. K2, retaining
-the old CUDA context and skipping NVIDIA shutdown, fails at the fresh RM's
-live-WPR2 guard before old-context adoption. This is a measured negative
-result, not a claim that an adoption implementation is impossible.
+KHO carries real GPU-generated Qwen3-0.6B KV/cursor state between Linux
+6.18.57 and kernel-only ModelOS. The matched kernel-replacement comparison
+now has 15 positive guests with 120 exact continuation tokens, plus a checked
+corrupted-state rejection. Both Linux and ModelOS retain KV without prefix
+replay. ModelOS's complete console-pause medians are 6.030/6.138 s; every
+sample still misses the 5 s target. The measured receiver-profile advantage
+does not establish a C1 serving-goodput or pure OS-abstraction advantage.
+K2 remains the earlier source-bound live-WPR2 rejection, not a claim that
+GPU-context adoption is impossible.
 
 These are bounded experiments in `yunwei356/modelos-vfio`, not a deployed
 service. Every GPU guest holds `/workspaces/gpu.lock` for its entire lifetime,
@@ -405,6 +408,29 @@ including gateway delivery. Multiple requests, repeated generations,
 cancellation and exactly-once semantics remain open; this C prototype is not
 the planned Rust-owned core. K2 live-GSP/context adoption remains negative.
 
+## Matched Linux recovery and root-packaging control
+
+The [completed 15-run comparison](../../serve/gpu-kexec/experiments/linux-handoff/results.md)
+replaces the kernel on both paths, retaining the same real GPU KV/cursor and
+unchanged cubin. Full Linux also restores without prefix replay. All 120
+successor token checks and releases pass; the RAM-root corrupted-state
+control rejects before receiver CUDA init. Every exit retains 0x10de.
+Linux is a comparison, never a ModelOS userspace helper.
+
+At the 8-output checkpoint, full RAM-root Linux pauses 8.242 s,
+tiny-bootstrap/block-root Linux 8.167 s and ModelOS
+6.030s (medians, three guests each). The fastest observed
+Linux/ModelOS ratio is 1.354x. At 32 outputs, the original RAM-root Linux
+and ModelOS medians are8.141/6.138s;
+the stronger block-root profile is not measured at that position.
+
+The boot packaging control matters: full-root initramfs unpacking contributes
+measurable pause. Combined boot/config, firmware/module and frontend costs
+remain; this is not a pure process/VM-abstraction ablation or a C1/SLO goodput
+win. All ModelOS samples still miss 5 s. See the linked report for every sample,
+range, stage, source/config pin, scheduling deviation and reproduction command.
+No new kernel or NVIDIA source change is required this round.
+
 ## 中文结论
 
 KHO 接收端已解除链接阻塞，不必恢复进程虚拟内存、rmap 或 LRU；CPU 配置的
@@ -433,3 +459,21 @@ vendor 为 0x10de。此前的大幅 kexec 优势主要来自错误缓存配置�
 
 公开源码固定版本的重新构建、打包与独立恢复验证也已通过（后续 8 个 token 全匹配，
 完整暂停约 6.05 秒），不计入上述 12 次正式性能样本。
+
+本轮补齐同样更换内核的 Linux 对照：两边均恢复真实 GPU KV，无需重算前缀。
+15 次正向实验的 120 个后续 token 全匹配，损坏状态在 Linux 接收端 CUDA 初始化前拒绝。
+8 输出位置：Linux 大 initramfs 为 8.242 秒，极小 initramfs 加只读根盘为
+8.167 秒，ModelOS 为 6.030 秒。观测中位数较低的 Linux 对照与 ModelOS
+的暂停比值为 1.354 倍，包含启动配置与驱动路径差异，不能当作稳态 OS 性能优势；
+ModelOS 所有样本仍未达到 5 秒目标。下一步应在相同优化后端和调优后的 Linux 路径上
+继续比较。本 lane 所有实验 guest 已退出，GPU 保持 0x10de。
+
+后续候选实验（尚未运行）：让旧 GPU 常驻 kernel 保持运行，保守地保留其 DMA 可见
+的 guest RAM，新内核先不构造 RM，而是验证并接续原请求队列，区分“GPU 能否继续
+执行”与“新 RM 能否接管”两个问题。需要先验证新内核不会覆盖旧 DMA 页，记录 RAM
+保留成本、guest PCI bus-master 状态与无法释放旧资源的限制；不能把单次队列继续
+执行当作完整 context 生命周期接管，也不推断裸机 IOMMU 能同样工作。
+
+当前原话48优先成熟 megakernel 框架。本轮冻结的手写后端只用于恢复功能与启动路径
+对照，不作为高性能执行引擎。后续 K1 应接入 [megakernel lane 已选 DPS](../megakernel/README.md)
+的已验证布局；上面的常驻执行候选也应优先复用成熟框架或其执行图，仅增加薄队列适配。

@@ -1,0 +1,43 @@
+[    0.401715] Unpacking initramfs...
+[    0.401715] Unpacking initramfs...
+[    1.218147] Freeing initrd memory: 165680K
+[    1.218147] Freeing initrd memory: 165680K
+[    1.240239] Run /init as init process
+[    1.240239] Run /init as init process
+[    4.879221] NVRM: loading NVIDIA UNIX Open Kernel Module for x86_64  615.78.08  Release Build  (root@coder-43928b23-0a04-46ca-9f22-d6b68e7f8d0b-7d6587654c-jzlb9)  Sat Oct 31 23:32:23 UTC 2026
+[    4.879221] NVRM: loading NVIDIA UNIX Open Kernel Module for x86_64  615.78.08  Release Build  (root@coder-43928b23-0a04-46ca-9f22-d6b68e7f8d0b-7d6587654c-jzlb9)  Sat Oct 31 23:32:23 UTC 2026
+KEXEC_REQUEST_IMAGE_PRELOADED target=linux
+KEXEC_REQUEST_PRODUCER_TOKEN index=0 token=59039 expected=59039
+KEXEC_REQUEST_PRODUCER_TOKEN index=1 token=7586 expected=7586
+KEXEC_REQUEST_PRODUCER_TOKEN index=2 token=979 expected=979
+KEXEC_REQUEST_PRODUCER_TOKEN index=3 token=3015 expected=3015
+KEXEC_REQUEST_PRODUCER_TOKEN index=4 token=37652 expected=37652
+KEXEC_REQUEST_PRODUCER_TOKEN index=5 token=304 expected=304
+KEXEC_REQUEST_PRODUCER_TOKEN index=6 token=279 expected=279
+KEXEC_REQUEST_PRODUCER_TOKEN index=7 token=16566 expected=16566
+KEXEC_REQUEST_QUIESCE_BEGIN
+KEXEC_REQUEST_CHECKPOINT_READY emitted=8 position=33 next=16566 arena=58782728 old_gpu_va=0x7faca4000000 state_fnv=915e9166 snapshot_ns=59343092
+REQUEST_CUDA cuCtxDestroy_v2(ctx) status=0
+KEXEC_REQUEST_PRODUCER_PASS context_released=1
+[   41.468881] KEXEC_REQUEST_PUBLISHED phys=0x000000041bc00000 bytes=58786824 emitted=8 position=33 state_fnv=915e9166 corrupt=1
+[   41.468881] KEXEC_REQUEST_PUBLISHED phys=0x000000041bc00000 bytes=58786824 emitted=8 position=33 state_fnv=915e9166 corrupt=1
+KEXEC_EXEC_BEGIN
+[   41.477142] KEXEC_NVIDIA_SHUTDOWN keep=0
+[   41.477142] KEXEC_NVIDIA_SHUTDOWN keep=0
+[    0.419214] Unpacking initramfs...
+[    0.419214] Unpacking initramfs...
+[    1.214677] Freeing initrd memory: 165680K
+[    1.214677] Freeing initrd memory: 165680K
+[    1.253231] Run /init as init process
+[    1.253231] Run /init as init process
+[    4.943177] NVRM: loading NVIDIA UNIX Open Kernel Module for x86_64  615.78.08  Release Build  (root@coder-43928b23-0a04-46ca-9f22-d6b68e7f8d0b-7d6587654c-jzlb9)  Sat Oct 31 23:32:23 UTC 2026
+[    4.943177] NVRM: loading NVIDIA UNIX Open Kernel Module for x86_64  615.78.08  Release Build  (root@coder-43928b23-0a04-46ca-9f22-d6b68e7f8d0b-7d6587654c-jzlb9)  Sat Oct 31 23:32:23 UTC 2026
+KEXEC_LINUX_RECEIVER_BEGIN
+[    4.955141] KEXEC_LINUX_REGION name=modelos-image phys=0x000000041fc00000 bytes=0x0000000050000000 kho_boot=1
+[    4.955141] KEXEC_LINUX_REGION name=modelos-image phys=0x000000041fc00000 bytes=0x0000000050000000 kho_boot=1
+[    4.957764] KEXEC_LINUX_REGION name=modelos-request phys=0x000000041bc00000 bytes=0x0000000004000000 kho_boot=1
+[    4.957764] KEXEC_LINUX_REGION name=modelos-request phys=0x000000041bc00000 bytes=0x0000000004000000 kho_boot=1
+KEXEC_LINUX_PHASE name=client-entry uptime_ns=4952598986
+KEXEC_LINUX_PHASE name=image-validated uptime_ns=5885628884
+KEXEC_REQUEST_REJECT reason=state-fnv receiver=linux
+KEXEC_LINUX_READY status=4

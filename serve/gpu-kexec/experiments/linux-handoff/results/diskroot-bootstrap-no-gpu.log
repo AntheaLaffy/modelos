@@ -1,0 +1,6 @@
+Setup-only: no VFIO device, expected no-GPU module failure; not a timing sample.
+[    0.575771] Run /init as init process
+KEXEC_DISKROOT_SWITCH
+[    0.752027] NVRM: No NVIDIA GPU found.
+[    0.808382] NVRM: No NVIDIA GPU found.
+KEXEC_NVIDIA_LOAD_FAIL

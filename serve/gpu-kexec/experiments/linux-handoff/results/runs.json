@@ -1,0 +1,98 @@
+[
+  {
+    "name": "linux-8-block-1",
+    "raw": "/workspaces/kexec/linux-handoff/linux-8/block-1/k1-20261101T231835Z",
+    "pass_value": true,
+    "negative": false
+  },
+  {
+    "name": "modelos-8-block-1",
+    "raw": "/workspaces/kexec/linux-handoff/modelos-8/block-1/k1-20261101T231938Z",
+    "pass_value": true,
+    "negative": false
+  },
+  {
+    "name": "modelos-32-block-1",
+    "raw": "/workspaces/kexec/linux-handoff/modelos-32/block-1/k1-20261101T232038Z",
+    "pass_value": true,
+    "negative": false
+  },
+  {
+    "name": "linux-32-block-1",
+    "raw": "/workspaces/kexec/linux-handoff/linux-32/block-1/k1-20261101T233625Z",
+    "pass_value": true,
+    "negative": false
+  },
+  {
+    "name": "linux-32-block-2",
+    "raw": "/workspaces/kexec/linux-handoff/linux-32/block-2/k1-20261101T235812Z",
+    "pass_value": true,
+    "negative": false
+  },
+  {
+    "name": "modelos-32-block-2",
+    "raw": "/workspaces/kexec/linux-handoff/modelos-32/block-2/k1-20261102T001444Z",
+    "pass_value": true,
+    "negative": false
+  },
+  {
+    "name": "modelos-8-block-2",
+    "raw": "/workspaces/kexec/linux-handoff/modelos-8/block-2/k1-20261102T001623Z",
+    "pass_value": true,
+    "negative": false
+  },
+  {
+    "name": "linux-8-block-2",
+    "raw": "/workspaces/kexec/linux-handoff/linux-8/block-2/k1-20261102T001724Z",
+    "pass_value": true,
+    "negative": false
+  },
+  {
+    "name": "modelos-32-block-3",
+    "raw": "/workspaces/kexec/linux-handoff/modelos-32/block-3/k1-20261102T001846Z",
+    "pass_value": true,
+    "negative": false
+  },
+  {
+    "name": "linux-8-block-3",
+    "raw": "/workspaces/kexec/linux-handoff/linux-8/block-3/k1-20261102T002013Z",
+    "pass_value": true,
+    "negative": false
+  },
+  {
+    "name": "modelos-8-block-3",
+    "raw": "/workspaces/kexec/linux-handoff/modelos-8/block-3/k1-20261102T002115Z",
+    "pass_value": true,
+    "negative": false
+  },
+  {
+    "name": "linux-32-block-3",
+    "raw": "/workspaces/kexec/linux-handoff/linux-32/block-3/k1-20261102T002215Z",
+    "pass_value": true,
+    "negative": false
+  },
+  {
+    "name": "corrupt",
+    "raw": "/workspaces/kexec/linux-handoff/corrupt/k1-20261102T004438Z",
+    "pass_value": false,
+    "negative": true
+  },
+  {
+    "name": "diskroot-8-block-1",
+    "raw": "/workspaces/kexec/linux-handoff/diskroot-8/block-1/k1-20261102T005731Z",
+    "pass_value": true,
+    "negative": false
+  },
+  {
+    "name": "diskroot-8-block-2",
+    "raw": "/workspaces/kexec/linux-handoff/diskroot-8/block-2/k1-20261102T012941Z",
+    "pass_value": true,
+    "negative": false
+  },
+  {
+    "name": "diskroot-8-block-3",
+    "raw": "/workspaces/kexec/linux-handoff/diskroot-8/block-3/k1-20261102T013047Z",
+    "pass_value": true,
+    "negative": false
+  }
+]

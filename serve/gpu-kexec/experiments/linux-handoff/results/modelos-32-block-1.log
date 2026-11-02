@@ -1,0 +1,69 @@
+[    0.351905] Unpacking initramfs...
+[    0.351905] Unpacking initramfs...
+[    1.129951] Freeing initrd memory: 165680K
+[    1.129951] Freeing initrd memory: 165680K
+[    1.174869] Run /init as init process
+[    1.174869] Run /init as init process
+[    4.784426] NVRM: loading NVIDIA UNIX Open Kernel Module for x86_64  615.78.08  Release Build  (root@coder-43928b23-0a04-46ca-9f22-d6b68e7f8d0b-7d6587654c-jzlb9)  Sat Oct 31 23:32:23 UTC 2026
+[    4.784426] NVRM: loading NVIDIA UNIX Open Kernel Module for x86_64  615.78.08  Release Build  (root@coder-43928b23-0a04-46ca-9f22-d6b68e7f8d0b-7d6587654c-jzlb9)  Sat Oct 31 23:32:23 UTC 2026
+KEXEC_REQUEST_IMAGE_PRELOADED target=modelos
+KEXEC_REQUEST_PRODUCER_TOKEN index=0 token=59039 expected=59039
+KEXEC_REQUEST_PRODUCER_TOKEN index=1 token=7586 expected=7586
+KEXEC_REQUEST_PRODUCER_TOKEN index=2 token=979 expected=979
+KEXEC_REQUEST_PRODUCER_TOKEN index=3 token=3015 expected=3015
+KEXEC_REQUEST_PRODUCER_TOKEN index=4 token=37652 expected=37652
+KEXEC_REQUEST_PRODUCER_TOKEN index=5 token=304 expected=304
+KEXEC_REQUEST_PRODUCER_TOKEN index=6 token=279 expected=279
+KEXEC_REQUEST_PRODUCER_TOKEN index=7 token=16566 expected=16566
+KEXEC_REQUEST_PRODUCER_TOKEN index=8 token=9756 expected=9756
+KEXEC_REQUEST_PRODUCER_TOKEN index=9 token=4280 expected=4280
+KEXEC_REQUEST_PRODUCER_TOKEN index=10 token=1119 expected=1119
+KEXEC_REQUEST_PRODUCER_TOKEN index=11 token=14473 expected=14473
+KEXEC_REQUEST_PRODUCER_TOKEN index=12 token=6973 expected=6973
+KEXEC_REQUEST_PRODUCER_TOKEN index=13 token=89492 expected=89492
+KEXEC_REQUEST_PRODUCER_TOKEN index=14 token=13 expected=13
+KEXEC_REQUEST_PRODUCER_TOKEN index=15 token=1096 expected=1096
+KEXEC_REQUEST_PRODUCER_TOKEN index=16 token=1882 expected=1882
+KEXEC_REQUEST_PRODUCER_TOKEN index=17 token=13666 expected=13666
+KEXEC_REQUEST_PRODUCER_TOKEN index=18 token=979 expected=979
+KEXEC_REQUEST_PRODUCER_TOKEN index=19 token=8205 expected=8205
+KEXEC_REQUEST_PRODUCER_TOKEN index=20 token=11 expected=11
+KEXEC_REQUEST_PRODUCER_TOKEN index=21 token=20507 expected=20507
+KEXEC_REQUEST_PRODUCER_TOKEN index=22 token=3720 expected=3720
+KEXEC_REQUEST_PRODUCER_TOKEN index=23 token=37168 expected=37168
+KEXEC_REQUEST_PRODUCER_TOKEN index=24 token=323 expected=323
+KEXEC_REQUEST_PRODUCER_TOKEN index=25 token=1062 expected=1062
+KEXEC_REQUEST_PRODUCER_TOKEN index=26 token=3069 expected=3069
+KEXEC_REQUEST_PRODUCER_TOKEN index=27 token=11 expected=11
+KEXEC_REQUEST_PRODUCER_TOKEN index=28 token=14381 expected=14381
+KEXEC_REQUEST_PRODUCER_TOKEN index=29 token=279 expected=279
+KEXEC_REQUEST_PRODUCER_TOKEN index=30 token=3015 expected=3015
+KEXEC_REQUEST_PRODUCER_TOKEN index=31 token=37652 expected=37652
+KEXEC_REQUEST_QUIESCE_BEGIN
+KEXEC_REQUEST_CHECKPOINT_READY emitted=32 position=57 next=37652 arena=58782728 old_gpu_va=0x7f800c000000 state_fnv=d341b117 snapshot_ns=58022697
+REQUEST_CUDA cuCtxDestroy_v2(ctx) status=0
+KEXEC_REQUEST_PRODUCER_PASS context_released=1
+[   65.943885] KEXEC_REQUEST_PUBLISHED phys=0x000000041bc00000 bytes=58786824 emitted=32 position=57 state_fnv=d341b117 corrupt=0
+[   65.943885] KEXEC_REQUEST_PUBLISHED phys=0x000000041bc00000 bytes=58786824 emitted=32 position=57 state_fnv=d341b117 corrupt=0
+KEXEC_EXEC_BEGIN
+[   65.949090] KEXEC_NVIDIA_SHUTDOWN keep=0
+[   65.949090] KEXEC_NVIDIA_SHUTDOWN keep=0
+[    3.041327] L1_RM_CONTEXT cpl=0 mm=none
+[    3.935845] KEXEC_PAYLOAD_PASS phys=0x000000041fc00000 weights=1192235008 cubin=94208 weights_fnv=4f3d5733 cubin_fnv=54dea11a mode=1 old_client=0 kho_boot=1
+[    3.983666] KEXEC_REQUEST_VALIDATED kho_boot=1 phys=0x000000041bc00000 arena=58782728 emitted=32 position=57 next=37652 generation=1 state_fnv=d341b117
+[    4.085179] KEXEC_REQUEST_ARENA mode=restore old_gpu_va=0x7f800c000000 new_gpu_va=0x60000000 bytes=58782728 zeroed=1 copied=1 elapsed_ns=4628174
+[    5.244376] KEXEC_REQUEST_TOKEN index=32 token=311 expected=311 position=57
+[    5.244910] KEXEC_FIRST_TOKEN token=311 expected=311 index=32 cpl=0 mm=none
+[    6.412270] KEXEC_REQUEST_TOKEN index=33 token=9756 expected=9756 position=58
+[    7.588306] KEXEC_REQUEST_TOKEN index=34 token=1117 expected=1117 position=59
+[    8.772267] KEXEC_REQUEST_TOKEN index=35 token=1119 expected=1119 position=60
+[    9.956281] KEXEC_REQUEST_TOKEN index=36 token=6973 expected=6973 position=61
+[   11.148267] KEXEC_REQUEST_TOKEN index=37 token=89492 expected=89492 position=62
+[   12.340289] KEXEC_REQUEST_TOKEN index=38 token=13 expected=13 position=63
+[   13.540264] KEXEC_REQUEST_TOKEN index=39 token=576 expected=576 position=64
+[   13.544265] L1_QWEN_FINISH status=0x0 release=1 matched=8 steps=8 elapsed_ns=9458003640
+[   13.545473] KEXEC_QWEN_PASS matched=8 cpl=0 mm=none
+[   13.546208] KEXEC_REQUEST_PASS mode=restore emitted=32 position=57 tokens=8 gpu_steps=8 generation=1
+[   13.553168] L1_RM_FREE status=0x00000000
+[   13.561508] modelos: MODELOS_PRIVILEGE cpl=0 cs=0x10 active_mm_init=1
+[   13.568183] modelos: MODELOS_READY workers=4 pid=1 pid1_mm=none uptime_ns=13569578926
