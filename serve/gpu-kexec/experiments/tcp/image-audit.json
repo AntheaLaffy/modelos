@@ -1,0 +1,28 @@
+{
+  "modelos": {
+    "bzImage_bytes": 979968,
+    "vmlinux_bytes": 10342288,
+    "selected_defined_symbols": {
+      "__x64_sys_execve": false,
+      "do_execveat_common": false,
+      "syscall_enter_from_user_mode": false,
+      "exit_to_user_mode_prepare": false,
+      "vm_mmap": false,
+      "handle_mm_fault": false,
+      "kernel_clone": true
+    }
+  },
+  "linux": {
+    "bzImage_bytes": 13968384,
+    "vmlinux_bytes": 50079560,
+    "selected_defined_symbols": {
+      "__x64_sys_execve": true,
+      "do_execveat_common": false,
+      "syscall_enter_from_user_mode": false,
+      "exit_to_user_mode_prepare": false,
+      "vm_mmap": true,
+      "handle_mm_fault": true,
+      "kernel_clone": true
+    }
+  }
+}

@@ -1,0 +1,248 @@
+{
+  "role": "C2 same-core external TCP recovery; not C1 throughput or durable exactly-once",
+  "rows": [
+    {
+      "run": "linux-1",
+      "receiver": "linux",
+      "logical_tokens": 448,
+      "receiver_new_tokens": 256,
+      "wire_token_receipts": 450,
+      "duplicate_receipts": 2,
+      "gpu_commands": 256,
+      "raw_gpu_console_records": 512,
+      "client_pause_seconds": 1.355082257,
+      "last_prefix_to_new_token_seconds": 1.355410939,
+      "kexec_to_client_new_token_seconds": 1.339414695,
+      "reconnect_hello_ready_seconds": 1.346392806,
+      "listener_bind_after_kexec_seconds": 0.815671358,
+      "client_after_listener_bind_seconds": 0.523743337,
+      "client_complete_after_handoff_seconds": 2.868728756,
+      "gpu_command_median_ns": 4639583.0,
+      "reconnect_attempts": 14,
+      "source_sha256": "d1e61e14def582b944fe0b6737caf9405e4989194331d3f1c07844af23bf7447",
+      "target_sha256": "04d340cc0008ba30892087816363ea44a29179b07dee34fe4cc53faa65de94c9",
+      "initrd_sha256": "e3a4f4db95b1b62013703364773600dbfa17d0f81e4cbef5ae064d0ffb0d3256",
+      "cubin_sha256": "f5f4e06fe26376d9931ceeac1608d27d0ce523e3fbec993c6716c4c0ca255988"
+    },
+    {
+      "run": "linux-2",
+      "receiver": "linux",
+      "logical_tokens": 448,
+      "receiver_new_tokens": 256,
+      "wire_token_receipts": 450,
+      "duplicate_receipts": 2,
+      "gpu_commands": 256,
+      "raw_gpu_console_records": 512,
+      "client_pause_seconds": 1.354328936,
+      "last_prefix_to_new_token_seconds": 1.35456683,
+      "kexec_to_client_new_token_seconds": 1.329677997,
+      "reconnect_hello_ready_seconds": 1.346455388,
+      "listener_bind_after_kexec_seconds": 0.821214985,
+      "client_after_listener_bind_seconds": 0.508463012,
+      "client_complete_after_handoff_seconds": 2.859811696,
+      "gpu_command_median_ns": 4578242.0,
+      "reconnect_attempts": 14,
+      "source_sha256": "d1e61e14def582b944fe0b6737caf9405e4989194331d3f1c07844af23bf7447",
+      "target_sha256": "04d340cc0008ba30892087816363ea44a29179b07dee34fe4cc53faa65de94c9",
+      "initrd_sha256": "e3a4f4db95b1b62013703364773600dbfa17d0f81e4cbef5ae064d0ffb0d3256",
+      "cubin_sha256": "f5f4e06fe26376d9931ceeac1608d27d0ce523e3fbec993c6716c4c0ca255988"
+    },
+    {
+      "run": "linux-3",
+      "receiver": "linux",
+      "logical_tokens": 448,
+      "receiver_new_tokens": 256,
+      "wire_token_receipts": 450,
+      "duplicate_receipts": 2,
+      "gpu_commands": 256,
+      "raw_gpu_console_records": 512,
+      "client_pause_seconds": 1.358565117,
+      "last_prefix_to_new_token_seconds": 1.358787528,
+      "kexec_to_client_new_token_seconds": 1.338517649,
+      "reconnect_hello_ready_seconds": 1.346064044,
+      "listener_bind_after_kexec_seconds": 0.813408154,
+      "client_after_listener_bind_seconds": 0.525109495,
+      "client_complete_after_handoff_seconds": 2.849746028,
+      "gpu_command_median_ns": 4687162.5,
+      "reconnect_attempts": 14,
+      "source_sha256": "d1e61e14def582b944fe0b6737caf9405e4989194331d3f1c07844af23bf7447",
+      "target_sha256": "04d340cc0008ba30892087816363ea44a29179b07dee34fe4cc53faa65de94c9",
+      "initrd_sha256": "e3a4f4db95b1b62013703364773600dbfa17d0f81e4cbef5ae064d0ffb0d3256",
+      "cubin_sha256": "f5f4e06fe26376d9931ceeac1608d27d0ce523e3fbec993c6716c4c0ca255988"
+    },
+    {
+      "run": "modelos-1",
+      "receiver": "modelos",
+      "logical_tokens": 448,
+      "receiver_new_tokens": 256,
+      "wire_token_receipts": 450,
+      "duplicate_receipts": 2,
+      "gpu_commands": 256,
+      "raw_gpu_console_records": 256,
+      "client_pause_seconds": 0.472135787,
+      "last_prefix_to_new_token_seconds": 0.472536022,
+      "kexec_to_client_new_token_seconds": 0.446430593,
+      "reconnect_hello_ready_seconds": 0.462677459,
+      "listener_bind_after_kexec_seconds": 0.369001982,
+      "client_after_listener_bind_seconds": 0.077428611,
+      "client_complete_after_handoff_seconds": 2.547973438,
+      "gpu_command_median_ns": 7377210.5,
+      "reconnect_attempts": 6,
+      "source_sha256": "d1e61e14def582b944fe0b6737caf9405e4989194331d3f1c07844af23bf7447",
+      "target_sha256": "fed3a27736c71f21fa6d096fc299e8c87761473b68d53c40df8693b6bd1b6d78",
+      "initrd_sha256": "e3a4f4db95b1b62013703364773600dbfa17d0f81e4cbef5ae064d0ffb0d3256",
+      "cubin_sha256": "f5f4e06fe26376d9931ceeac1608d27d0ce523e3fbec993c6716c4c0ca255988"
+    },
+    {
+      "run": "modelos-2",
+      "receiver": "modelos",
+      "logical_tokens": 448,
+      "receiver_new_tokens": 256,
+      "wire_token_receipts": 450,
+      "duplicate_receipts": 2,
+      "gpu_commands": 256,
+      "raw_gpu_console_records": 256,
+      "client_pause_seconds": 0.475357191,
+      "last_prefix_to_new_token_seconds": 0.475757456,
+      "kexec_to_client_new_token_seconds": 0.457196192,
+      "reconnect_hello_ready_seconds": 0.463645214,
+      "listener_bind_after_kexec_seconds": 0.423131216,
+      "client_after_listener_bind_seconds": 0.034064976,
+      "client_complete_after_handoff_seconds": 2.563082822,
+      "gpu_command_median_ns": 7386659.0,
+      "reconnect_attempts": 6,
+      "source_sha256": "d1e61e14def582b944fe0b6737caf9405e4989194331d3f1c07844af23bf7447",
+      "target_sha256": "fed3a27736c71f21fa6d096fc299e8c87761473b68d53c40df8693b6bd1b6d78",
+      "initrd_sha256": "e3a4f4db95b1b62013703364773600dbfa17d0f81e4cbef5ae064d0ffb0d3256",
+      "cubin_sha256": "f5f4e06fe26376d9931ceeac1608d27d0ce523e3fbec993c6716c4c0ca255988"
+    },
+    {
+      "run": "modelos-3",
+      "receiver": "modelos",
+      "logical_tokens": 448,
+      "receiver_new_tokens": 256,
+      "wire_token_receipts": 450,
+      "duplicate_receipts": 2,
+      "gpu_commands": 256,
+      "raw_gpu_console_records": 256,
+      "client_pause_seconds": 0.476030567,
+      "last_prefix_to_new_token_seconds": 0.476153431,
+      "kexec_to_client_new_token_seconds": 0.455002764,
+      "reconnect_hello_ready_seconds": 0.467573181,
+      "listener_bind_after_kexec_seconds": 0.369197822,
+      "client_after_listener_bind_seconds": 0.085804942,
+      "client_complete_after_handoff_seconds": 2.560227713,
+      "gpu_command_median_ns": 7346403.5,
+      "reconnect_attempts": 6,
+      "source_sha256": "d1e61e14def582b944fe0b6737caf9405e4989194331d3f1c07844af23bf7447",
+      "target_sha256": "fed3a27736c71f21fa6d096fc299e8c87761473b68d53c40df8693b6bd1b6d78",
+      "initrd_sha256": "e3a4f4db95b1b62013703364773600dbfa17d0f81e4cbef5ae064d0ffb0d3256",
+      "cubin_sha256": "f5f4e06fe26376d9931ceeac1608d27d0ce523e3fbec993c6716c4c0ca255988"
+    }
+  ],
+  "summary": {
+    "modelos": {
+      "client_pause_seconds": {
+        "n": 3,
+        "median": 0.475357191,
+        "min": 0.472135787,
+        "max": 0.476030567
+      },
+      "last_prefix_to_new_token_seconds": {
+        "n": 3,
+        "median": 0.475757456,
+        "min": 0.472536022,
+        "max": 0.476153431
+      },
+      "kexec_to_client_new_token_seconds": {
+        "n": 3,
+        "median": 0.455002764,
+        "min": 0.446430593,
+        "max": 0.457196192
+      },
+      "reconnect_hello_ready_seconds": {
+        "n": 3,
+        "median": 0.463645214,
+        "min": 0.462677459,
+        "max": 0.467573181
+      },
+      "listener_bind_after_kexec_seconds": {
+        "n": 3,
+        "median": 0.369197822,
+        "min": 0.369001982,
+        "max": 0.423131216
+      },
+      "client_after_listener_bind_seconds": {
+        "n": 3,
+        "median": 0.077428611,
+        "min": 0.034064976,
+        "max": 0.085804942
+      },
+      "client_complete_after_handoff_seconds": {
+        "n": 3,
+        "median": 2.560227713,
+        "min": 2.547973438,
+        "max": 2.563082822
+      },
+      "gpu_command_median_ns": {
+        "n": 3,
+        "median": 7377210.5,
+        "min": 7346403.5,
+        "max": 7386659.0
+      }
+    },
+    "linux": {
+      "client_pause_seconds": {
+        "n": 3,
+        "median": 1.355082257,
+        "min": 1.354328936,
+        "max": 1.358565117
+      },
+      "last_prefix_to_new_token_seconds": {
+        "n": 3,
+        "median": 1.355410939,
+        "min": 1.35456683,
+        "max": 1.358787528
+      },
+      "kexec_to_client_new_token_seconds": {
+        "n": 3,
+        "median": 1.338517649,
+        "min": 1.329677997,
+        "max": 1.339414695
+      },
+      "reconnect_hello_ready_seconds": {
+        "n": 3,
+        "median": 1.346392806,
+        "min": 1.346064044,
+        "max": 1.346455388
+      },
+      "listener_bind_after_kexec_seconds": {
+        "n": 3,
+        "median": 0.815671358,
+        "min": 0.813408154,
+        "max": 0.821214985
+      },
+      "client_after_listener_bind_seconds": {
+        "n": 3,
+        "median": 0.523743337,
+        "min": 0.508463012,
+        "max": 0.525109495
+      },
+      "client_complete_after_handoff_seconds": {
+        "n": 3,
+        "median": 2.859811696,
+        "min": 2.849746028,
+        "max": 2.868728756
+      },
+      "gpu_command_median_ns": {
+        "n": 3,
+        "median": 4639583.0,
+        "min": 4578242.0,
+        "max": 4687162.5
+      }
+    }
+  },
+  "logical_tokens": 2688,
+  "new_receiver_tokens": 1536,
+  "wire_token_receipts": 2700
+}

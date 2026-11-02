@@ -638,3 +638,50 @@ Linux control, while keeping the chosen backend and numerical semantics fixed.
 kexec 到首个有效续 token 中位数约 0.403 秒，测量分辨率为 100 毫秒；仍未包含网关
 重连，也没有相对 Linux 的 OS 吞吐优势。GPU 资源生命周期尚未接管；下一步应接入
 真实客户端的序号与重连恢复，并按相同边界比较 Linux。
+
+
+## Client-visible TCP recovery with a same-core Linux control
+
+The [external TCP experiment](../../serve/gpu-kexec/experiments/tcp/README.md)
+now receives real client prompt IDs, hands off six parked DPS requests, reconstructs
+the TCP listener and resumes by request generation/acknowledged sequence. Three
+ModelOS and three full-Linux successors finish all 36 requests: 2,688 logical IDs
+match the HF reference, with 1,536 genuinely new receiver tokens. Two intentional
+lost-ACK retransmissions per guest are deduplicated without extra GPU commands;
+a stale generation rejects before submission. Every guest has exactly 256 new
+GPU serials and completes all ACK/budget state. This extends console-only C2 to
+the external token transport boundary, while Linux's success shows the mechanism
+is not exclusive to ModelOS.
+
+Client HANDOFF→first valid new-token pause is median 0.475s (0.472–0.476) on
+ModelOS and 1.355s (1.354–1.359) on the full-Linux same-core control. Kexec-marker
+intervals are 0.455/1.339s; all remaining requests finish in 2.560/2.860s after
+HANDOFF. This diagnostic boot profile is not a tuned-Linux startup comparison:
+early/normal serial consoles duplicate Linux records and reconnect/IP readiness
+amplifies timing differences. No 1.3x overall or C1/P99/goodput claim follows.
+ModelOS command wall time is actually slower (7.377ms versus4.640ms); GPU/CPU
+timer decomposition is missing and is the next performance priority.
+
+The initial complete preflight's 3.045s pause exposed a 3s HELLO timeout. Its
+raw results remain; both final profiles use the same100ms HELLO /3s steady read
+policy. Linux parser errors from duplicate printk and interleaved BusyBox init
+markers are preserved and recomputed from unchanged raw data, not counted as
+runtime failures. No numerical/protocol run failed. All guests exited with
+vendor0x10de and released the shared lock. Source/target/config/cubin hashes,
+original client events, correction history and reproduction scripts accompany
+the linked report. No own VM remains running.
+
+Measured public Linux `bcf6a28cf` builds both profiles; forwardport `61e600103`
+and public integration `d00c119b7` have the identical source tree. The kernel-only
+image is979,968 bytes and has no target initramfs/userspace; full Linux retains
+normal MM/exec and a minimal idle initramfs. Runtime service threads are mm=none;
+ModelOS shows CPL0/pid1_mm=none. Source CUDA preparation remains outside ModelOS.
+No RM allocation/free/reset adoption, device-resource reclamation, durable ACK
+state, arbitrary crash recovery or native GB10 claim is added.
+
+本轮实现了客户端可见的 TCP 恢复：六个 VM 共续完36个请求，2,688个逻辑 token
+全部正确；每次两次丢 ACK 重发都正确去重，GPU 没有重复计算，错误代次在提交前
+被拒绝。该配置下恢复暂停中位数为 ModelOS0.475秒、同核 Linux1.355秒；但完整
+剩余请求交付仅为2.560/2.860秒，且 ModelOS逐 token命令更慢，因此尚无整体性能
+优势或1.3倍目标的证据。下一步应分解并修复这项命令开销，再去掉诊断日志和重连
+策略的影响做公平性能比较；GPU资源生命周期仍未接管。
