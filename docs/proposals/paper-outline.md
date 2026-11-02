@@ -98,7 +98,7 @@ fused kernels alone does not establish that value.
 | --- | --- | --- | --- |
 | Model-native OS boundary | One ownership/scheduling path for model instances, requests and jobs improves useful work at a fixed serving contract. | Best-tuned engine/backend comparison for the binding performance target, plus Linux/tuned Linux/ModelOS with the same core and compiled kernels; mix inference with real checked LoRA and measure total machine costs. | CPU ownership tests and a native DPS same-cubin submission/completion comparison exist; matched whole-service performance and training do not. If gains vanish with the same backend or stronger tuning, report that negative OS result. |
 | GPU bring-up by symbolic record/replay without libcuda | Reconstruct resources with fresh bindings and execute checked model work in the kernel-only image; compare retained-RM L1, reduced-control L2 and prepared-state K boundaries. | Fresh replay across the declared placement/configuration envelope, complete numerics and lifecycle; exercise graph/standard-kernel coverage; for L2, working RM-free output followed by matched linked-image/RM accounting. | L1 persistent, GPU/TCP service and a recorded kernel-node graph pass within separate scopes. L2 replaces three CPU graphics shadows/linkage and selected entry paths, with separate runtime/code/packet accounting; RM/GSP ownership services remain. Selected DPS framework replay now passes with typed constant resources and explicit copy/scheduler compatibility. General graph ABI, RM-free bootstrap and optimized production serving remain unqualified. |
-| Model state as an OS object, architectural C2 | Valid model state outlives runtime/kernel execution and can reconstruct useful work with a measured pause. | Actual retained weight/code/layout/KV or job-state manifest, checked continuation and matched cold/reload controls. Separate K1 reconstruction from K2 context adoption. | RAM and bounded K1 weight/cubin-to-first-token reconstruction pass. K2 fails at WPR2 bootstrap before adoption. Bounded GPU KV/cursor continuation now passes; a matched Linux retention/kernel-replacement control now passes with bounded pause evidence. Optimized/tuned recovery, multi-request/job recovery and K2 adoption remain unqualified. |
+| Model state as an OS object, architectural C2 | Valid model state outlives runtime/kernel execution and can reconstruct useful work with a measured pause. | Actual retained weight/code/layout/KV or job-state manifest, checked continuation and matched cold/reload controls. Separate K1 reconstruction from K2 context adoption. | RAM and bounded K1 weight/cubin-to-first-token reconstruction pass. K2 fails at WPR2 bootstrap before adoption. Bounded GPU KV/cursor continuation now passes; a matched Linux retention/kernel-replacement control now passes with bounded pause evidence. Resident selected-engine new-request continuity now passes with independently checked matched rates and RAM-quarantine cost. Interrupted DPS Request, optimized external-service recovery, multi-request/job recovery and RM lifecycle adoption remain unqualified. |
 
 The first contribution needs both a practically competitive result and causal
 attribution. Under [Q48] and the adopted Section 0, use a qualified mature
@@ -358,7 +358,7 @@ No missing measurement should be replaced with a synthetic bar or curve.
 | F4: same-backend ablation | Separate model-kernel gains from OS effects. | Custom-decoder body controls and the newer DPS same-cubin submission/completion pair provide bounded diagnostics. Plot samples with variant/run/clock identity, and label post-completion readback and network delivery as excluded. Qualified whole-service same-core implementations, repeated goodput/latency, total CPU and energy remain missing. |
 | F5: launch-mechanism comparison | Whether persistent, graph, device-graph or hybrid execution is better for each shape/load. | Correctness-qualified matched execution variants; activity intervals, kernel occupancy/resource use, host work and goodput. L1 has functional persistent/TCP and recorded graph points plus a 120-sample fixed-position native launch comparison. The later multi-CTA single-pass comparison favors finite Graph for that decoder, while service-level selection stays open; graph-aware persistent is a software interpreter. Native device-side CUDA Graph and true persistent+graph remain unqualified. |
 | F6: replay reconstruction and RM boundary | Supported symbolic bindings and the actual cost/reduction of each replay boundary. | L1 persistent/TCP/graph manifests and ordinary-CUDA operator/concurrent-queue fixtures, with the failed captured chain retained; L2 graphics-shadow/catalog/linkage and separate doorbell/FECS variants, with runtime-object and attributed-text/section accounting, firmware separate. Plot stock packet stability on its own denominator. Independent RM-free bootstrap remains unqualified; object reduction is not static-code reduction. |
-| F7: retained model-object recovery timeline | K1 reconstruction versus matched cold reload; K2 failure stage or adoption if later demonstrated. | Use the corrected PAT experiment to show original/fixed cold and K1 copy/target-boot/startup intervals with all samples, explicitly distinguishing host timing origins. Add actual request-state restore versus serial replay with complete pause, per-sample ranges, corruption rejection and missed target. Matched functional-backend Linux retention/reconstruction now passes, including a stronger block-root profile at the earlier checkpoint; show all samples and the separate unpack interval. Optimized-backend/tuned Linux resume, gateway delivery and multi-request/job continuation remain missing. Show K2's measured bootstrap negative separately. |
+| F7: retained model-object recovery timeline | K1 reconstruction versus matched cold reload; K2 failure stage or adoption if later demonstrated. | Use the corrected PAT experiment to show original/fixed cold and K1 copy/target-boot/startup intervals with all samples, explicitly distinguishing host timing origins. Add actual request-state restore versus serial replay with complete pause, per-sample ranges, corruption rejection and missed target. Matched functional-backend Linux retention/reconstruction now passes, including a stronger block-root profile at the earlier checkpoint; show all samples and the separate unpack interval. Optimized-backend/tuned Linux resume, gateway delivery and multi-request/job continuation remain missing. Add the [independently checked resident DPS panel](#f7-admission-three-different-recovery-properties): new-request completion, polling resolution, matched TMA/emulated paths and RAM quarantine. Show fresh-RM K2's measured bootstrap negative separately; no inferred interrupted-DPS recovery. |
 | F8: mixed inference/training tradeoff | Useful training progress at the same inference contract. | Checked optimizer updates, inference goodput/tails, admission and machine costs across the shared load. No completed LoRA evidence at this snapshot. |
 | F9: platform memory and KV capacity | Discrete and unified memory have different physical accounting. | Unique physical model/KV/scratch/staging/reserved bytes, access-path measurements and maximum correct admitted work on RTX 5090 and native GB10. No inferred duplicate-weight or extra-KV percentage. |
 | F10: artifact/audit evidence map | What is reproducible and which design deviations remain. | Source/config/image/firmware hashes, independent command results, static audits and owner fixes. Historical CPU functionality/static passes remain; the latest full CPU run fails source consistency before serving build. Retain that current artifact blocker and separate native DPS image audit. Add DPS stock/native passing arrays, distinct original/compatible variants, constant-bank/FP16 image and source-patch identities, paired timer boundaries and unsupported B16; service/state qualification stays pending. |
@@ -427,6 +427,26 @@ observed pause ratio cannot populate F3's SLO-goodput curve or F4's steady-state
 OS effect; a ratio above the design's numeric target on a different metric
 does not pass that target. The functional backend and additional boot/frontend
 tuning remain explicit limits ([Q41]–[Q43], [Q46], [Q48]).
+
+### F7 admission: three different recovery properties
+
+The [independent resident DPS review](decisions-review.md#independently-checked-resident-dps-continuity-cost-and-admission-limits)
+supplies a selected-engine panel for F6/F7 and a matched warm diagnostic for
+F4. Keep separate panels for K1 restored KV/cursor, resident DPS serving a new
+whole request, and the earlier fresh-RM WPR2 failure. Draw source preparation,
+image preload, quiescence/publication/probes, kexec and first complete request
+with included/excluded boundaries. Report every guest, marker polling resolution,
+and retained versus allocatable memory. Do not connect these endpoints into
+one recovery speedup bar or label a complete new request as resumed-token TTFT.
+
+F4 should show the same-cubin TMA OS near-parity result alongside the
+copy/barrier contrast that also occurs on Linux. This is counterevidence to
+an OS-throughput interpretation of the compatibility-path gain. F7 should
+label the descriptor's implemented queue checks separately from the proposed
+image/request/epoch ABI and keep conservative quarantine visible. Figure F10
+needs tested receiver/cubin/config provenance; a later public merge is not a
+separately run image. Reclamation, repeated upgrade and interrupted selected-
+engine Request recovery require their own records ([Q35], [Q42], [Q43], [Q46]).
 
 ## Threats to validity and rejection criteria
 
@@ -543,3 +563,5 @@ remain explicit owner work.
 [Q53]: ../user-instruction.md
 
 [Q54]: ../user-instruction.md
+
+[Q35]: ../user-instruction.md

@@ -134,8 +134,17 @@ The [publication follow-up](decisions-review.md#publication-follow-up-production
 also records [Q54]'s production-kernel reuse direction and the new owner-reported
 resident DPS/TMA continuity. New-request execution across handoff is now
 demonstrated; interrupted DPS Request resume and RM lifecycle ownership remain
-unqualified. This is report-level admission, separate from this pass's raw
-prefill-record recomputation.
+unqualified. That initial follow-up was report-level admission; the later
+[independent DPS review](decisions-review.md#independently-checked-resident-dps-continuity-cost-and-admission-limits)
+now reparses every retained OS-phase array, recomputes guest medians/ratios and
+marker intervals, and checks the source-level timing/descriptor contract.
+The current descriptor is narrower than the proposed Model Image/Request/
+epoch ABI, and conservative old-RAM quarantine is an ownership cost, not the
+minimum required DMA footprint. Closure requires evidence for the specific
+reclaim, compatibility, repeated-handoff or interrupted-request claim made.
+The [F7 mapping](paper-outline.md#f7-admission-three-different-recovery-properties)
+keeps those properties separate; no new operator decision or GPU run is needed
+for this documentation correction ([Q35], [Q40], [Q42], [Q43]).
 
 ## Late CPU artifact status
 
@@ -199,7 +208,7 @@ remain historical evidence within this corrected scope.
 | L1 mechanism | [L1 acceptance](../gpu-serve/l1.md#qwen-acceptance-results-pass), [independent token check](../gpu-serve/l1-qwen-checked.json): kernel-only guest, no libcuda/ioctl frontend, full Qwen3-0.6B GPU graph, 320/320 reference tokens, 441 steps on one persistent CTA, release/free and healthy teardown. | RM API-level recording, reconstruction and replay is **demonstrated for this workload**, not merely a proposed GPU path. Preserve that positive result. Later GPU/TCP and recorded kernel-node graph acceptances extend functionality on separate images. They do not establish a mature parallel backend, generic CUDA replay, training or performance advantage. |
 | L1 replay coverage | [Normalization and omission experiments](../gpu-serve/l1.md#l1-normalization-and-omission-experiments) and [remaining boundaries](../gpu-serve/l1.md#remaining-boundaries): accepted execution uses a typed workload resource plan with fresh bindings; the complete ioctl audit candidate remains incomplete. | Do not describe acceptance as blindly replaying all captured calls, or as a complete generic checkpoint implementation. Unused opaque schemas do not invalidate the narrower demonstrated mechanism. |
 | L2 | [Later native reductions](../gpu-serve/l2.md#continuation-removing-the-cpu-graphics-code-dependency) run checked cubins without the three CPU graphics shadows/linkage, retaining GSP allocations and RM bootstrap/context mapping/transport. Separate doorbell/FECS variants are bounded in the current review. | The remaining question is **what a working independent replayer replaces**. Runtime bookkeeping and bounded linked-code reduction are demonstrated; stable packet bytes are a different metric. No “most RM removed,” RM-free or speedup claim follows. |
-| Kexec | RAM receiver acceptance is followed by [K1 first-token success](../gpu-serve/kexec.md#2026-11-01-k1-gpu-bring-up-and-checked-first-token) after normal old-context release. [K2](../gpu-serve/kexec.md#2026-11-01-k2-precise-negative-result) fails at the fresh RM WPR2 bootstrap guard before adoption. | Weight/cubin reconstruction and later bounded GPU KV/cursor continuation are demonstrated. The matched functional-backend Linux control now passes and has a bounded pause comparison. Multi-request/job continuity, K2 adoption and optimized/tuned recovery benefit remain unqualified. Do not keep the old receiver-link failure or “GPU not run” as current status. |
+| Kexec | RAM receiver acceptance is followed by [K1 first-token success](../gpu-serve/kexec.md#2026-11-01-k1-gpu-bring-up-and-checked-first-token) after normal old-context release. [K2](../gpu-serve/kexec.md#2026-11-01-k2-precise-negative-result) fails at the fresh RM WPR2 bootstrap guard before adoption. | Weight/cubin reconstruction and later bounded GPU KV/cursor continuation are demonstrated. The matched functional-backend Linux control now passes and has a bounded pause comparison. The [resident DPS review](decisions-review.md#independently-checked-resident-dps-continuity-cost-and-admission-limits) adds selected-engine new-request execution with retained GPU resources, but multi-request/job recovery, RM lifecycle adoption and optimized external-service benefit remain unqualified. Do not keep the old receiver-link failure or “GPU not run” as current status. |
 | Trim | [Published direct-RM test](../kernel-trim/README.md#runnable-direct-rm-test-and-serve-lane-handoff): public forks, complete built-in store fixture and hardware entry; no-GPU fixture/boot checks pass. The hardware marker is explicitly expected, not observed. | The 1025-write contract is an available **target**, not an existing hardware pass. The separate L1 test does not retroactively run this fixture. |
 | CPU/test | [Late report](https://github.com/yunwei37/modelos/blob/55b176c572ea3d8efb2cf8a4fd95b69ab24a2a31/docs/test-results/2026-11-01-summary.md): unit and twenty-patch kernel checks pass; integration fails the serving source/pin consistency gate before an ELF/guest exists. | Latest full CPU acceptance is FAIL at this publication boundary. Historical passing CPU images remain valid; current serving static/runtime are not reached. The native DPS image has its own independent source/audit/result identity. |
 

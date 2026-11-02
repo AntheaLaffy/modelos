@@ -790,9 +790,115 @@ experiment is useful evidence and must retain its literal failure stage.
 **Overstatement/staleness to correct.** Canonical D2 and its milestone table
 still say the receiver does not link. The receive-only RAM results supersede
 that failure, and K1 adds checked weight/cubin handoff plus GPU first-token
-execution. Request-state preservation remains planned. Fresh-boot L1 and RAM
+execution. Actual KV/cursor reconstruction and the later resident DPS path now
+have separate bounded evidence; complete request/job and device-lifecycle
+recovery remain unqualified. Fresh-boot L1 and RAM
 correctness cannot replace the actual K1 evidence or establish a recovery gain;
 the unmatched single K1/cold observations do not establish one either.
+
+### Independently checked resident DPS: continuity, cost and admission limits
+
+At snapshot [`d37d84f7`](https://github.com/yunwei37/modelos/tree/d37d84f787854a83fdb13ff8eda249ec67fd4540),
+the [paired DPS report](https://github.com/yunwei37/modelos/blob/d37d84f787854a83fdb13ff8eda249ec67fd4540/serve/gpu-kexec/experiments/dps/README.md) is now checked against the six retained `*/boot.log` and
+`*/result.json` pairs, independent CPU references, compiler receipts and source
+timing brackets. This supersedes the initial report-only admission above.
+It adds evidence for the selected engine's Model Instance lifetime under
+[Q35], [Q49]; it does not change the binding performance gate ([Q41], [Q46]).
+
+**Numerical and configuration scope.** Each OS phase in each guest executes
+**24 B1 requests**, six cases over four rounds: **1,792 output comparisons**.
+Across **six guests**, this is **21,504**, including **10,752 after kexec**;
+there are **448 distinct reference output positions**, repeated across rounds,
+guests and OS phases. The two source shutdown probes per guest are additional
+checks, not part of that request-array count. All arrays match the existing
+five short references and the separate long reference; all guests exit normally
+with vendor `0x10de`. The [primary summary](https://github.com/yunwei37/modelos/blob/d37d84f787854a83fdb13ff8eda249ec67fd4540/serve/gpu-kexec/experiments/dps/summary.json), `rows`, and
+[analysis source](https://github.com/yunwei37/modelos/blob/d37d84f787854a83fdb13ff8eda249ec67fd4540/serve/gpu-kexec/dps/analyze.py) identify these denominators.
+No fresh GPU run, build, binary reproduction or new workload is claimed here.
+
+Both variants retain upstream DPS math and a resident atomic-scheduler wrapper;
+the original auto/CLC configuration is not this comparison. The
+[compiler receipts](https://github.com/yunwei37/modelos/blob/d37d84f787854a83fdb13ff8eda249ec67fd4540/serve/gpu-kexec/experiments/dps/build-tma/compiler.json)
+record **170 CTAs × 320 threads**, **81,920 dynamic shared bytes**, B1/context
+scope as bounded in the report. The
+[TMA relocation record](https://github.com/yunwei37/modelos/blob/d37d84f787854a83fdb13ff8eda249ec67fd4540/serve/gpu-kexec/experiments/dps/build-tma/relocations.txt)
+contains `__cuda_syscall_cp_async_bulk_unicast`; the
+[emulated record](https://github.com/yunwei37/modelos/blob/d37d84f787854a83fdb13ff8eda249ec67fd4540/serve/gpu-kexec/experiments/dps/build-emulated/relocations.txt)
+does not. Old Linux resolves this helper once through libcuda. The receiver
+keeps the loaded code/mappings; this is not a working helper resolver in the
+fresh native loader, nor fresh RM bootstrap after handoff.
+
+**Matched warm request result.** The [primary summary](https://github.com/yunwei37/modelos/blob/d37d84f787854a83fdb13ff8eda249ec67fd4540/serve/gpu-kexec/experiments/dps/summary.json), `rates` and
+`tma_emulated_ratio`, contains the following values rounded to six decimal
+places. Each rate is a median of three guest medians; each guest median uses
+three warm 128-input/128-output B1 requests after its first round is warmup.
+
+| Resident variant, identical cubin within each OS pair | Linux output tokens/s | ModelOS output tokens/s | ModelOS/Linux |
+| --- | ---: | ---: | ---: |
+| TMA/mbarrier, atomic scheduling | 447.042282 | 447.035935 | 0.999986x |
+| Emulated copy/barriers, atomic scheduling | 351.767276 | 352.050241 | 1.000804x |
+
+TMA/emulated is **1.270847x on Linux** and **1.269807x on ModelOS**
+(rounded). Preserve the same-TMA near-parity result as negative evidence for
+an OS throughput advantage in this condition. The changed copy **and barrier**
+backend explains a compatibility-path contrast, without isolating each
+component. Sequential OS phases, unlocked clocks and the small guest sample
+do not establish a causal sub-percent OS effect or population confidence
+interval. Original CLC DPS, production engines and the earlier fresh-RM
+compatible cubin are different configurations, not denominators for this pair.
+
+The [producer timing source](https://github.com/yunwei37/modelos/blob/d37d84f787854a83fdb13ff8eda249ec67fd4540/serve/gpu-kexec/dps/producer.c) and
+[tested receiver](https://github.com/yunwei37/linux/blob/f8f3a768102d7026a9cea1c0c4983bae60e095b2/init/modelos_dps.c),
+`consume`, bracket input/command population, completion wait and CPU output-ID
+copy; validation/logging follow the elapsed-time stop. These brackets include
+more than the older native pair's submit-through-completion interval. Neither
+includes network, tokenization, cold loading or initial boot. Do not pool them
+as one timing series or subtract GPU globaltimer from host time to name OS cost.
+
+**Handoff result and endpoint.** The [primary summary](https://github.com/yunwei37/modelos/blob/d37d84f787854a83fdb13ff8eda249ec67fd4540/serve/gpu-kexec/experiments/dps/summary.json), `handoff`, gives TMA
+quiescence-to-first-completed-new-request median **1.507 s**, range
+**1.406–1.808 s**; kexec-marker-to-that-completion median **0.703 s**, range
+**0.703–0.704 s**. Emulated values are **1.810 s [1.308–2.009]** and
+**0.804 s [0.804–0.906]**, respectively. These are rounded to three decimals;
+the [runner](https://github.com/yunwei37/modelos/blob/d37d84f787854a83fdb13ff8eda249ec67fd4540/serve/gpu-kexec/dps/run.py) detects host markers by
+**100 ms polling**, so fine displayed differences do not imply fine timing
+resolution. The endpoint is a complete new **64-output** request. Initial
+Linux/driver/model preparation, target-image preload and gateway reconnect are
+excluded; publication/file-poll delay and both source probes are in the full
+pause. This is neither streaming TTFT nor the next token of an interrupted
+Request. A numerically shorter interval cannot pass the earlier recovery SLO
+on a different endpoint or be divided by the K1 continuation pause as a speedup.
+
+**Ownership cost and next evidence.** All guests have **16 GiB / 4 vCPU**.
+The raw `KEXEC_LIVE_QUARANTINE` line records **16,099,483,648 bytes** unavailable
+to allocation, with **1,073,741,824 bytes** of scratch. The tested
+[KHO source](https://github.com/yunwei37/linux/blob/f8f3a768102d7026a9cea1c0c4983bae60e095b2/kernel/kexec_handover.c),
+`kho_memory_init`, reserves all non-scratch RAM, including inert old metadata,
+until VM exit. This is conservative retention, not a measured minimum GPU
+DMA footprint, a zero-copy capacity saving or a production reclamation policy.
+The accepted KVM/VFIO environment also preserves the host translation boundary;
+native bare-metal IOMMU ownership requires separate evidence.
+
+The [handoff schema](https://github.com/yunwei37/modelos/blob/d37d84f787854a83fdb13ff8eda249ec67fd4540/serve/gpu-kexec/dps/handoff.h) carries magic,
+version/length, queue GPA, serial, copy mode, probe status and checksum. The
+receiver checks reservation/alignment, completed source probes and a parked
+queue before issuing commands. Image/code/layout identities in
+[inputs.json](https://github.com/yunwei37/modelos/blob/d37d84f787854a83fdb13ff8eda249ec67fd4540/serve/gpu-kexec/experiments/dps/inputs.json) are experiment
+provenance; they are **not fields checked in that live descriptor**. It lacks
+the proposed full Model Image identity, Request KV/cursor, object generation
+and device-epoch ownership manifest. This bounds the accepted fixture; it is
+not evidence of a miscompute or an isolation requirement being reintroduced.
+
+For C2/F7 closure, keep three results separate: K1 interrupted-request data
+reconstruction, resident selected-engine new-request continuity, and fresh-RM
+adoption (the earlier WPR2 negative). The next owner evidence should identify
+the actual live DMA/mapping dependencies and costs, then demonstrate any claimed
+safe reclaim, repeated handoff, generation change, cancellation or resumed
+request state with an explicit compatibility descriptor and client endpoint.
+Retain failed probes and old/new ownership boundaries. These are proposed
+closure conditions for the claims eventually made, not new hardware runs or
+fixed implementation instructions. Current C1 goodput, full C2 service, Jobs
+and native GB10 remain unqualified ([Q9], [Q35], [Q41]–[Q43]).
 
 ## D3: native GB10, passthrough development on RTX 5090
 
@@ -1368,7 +1474,7 @@ committed evidence, not another boot/build or hardware measurement.
 | Sections 5/13/16, substrate/artifact | Older text retains CPU VFS/MM and no-TCP limitations; public branch heads advance independently of measured pins. | Cite the reusable kernel-only TCP/source-series acceptance and artifact-specific tested pins; distinguish source-only export from the whole application fork and GPU images. |
 | Section 0, standard GPU optimizations | “Cubins and RM calls” can read as blanket replay support. | Record tensor-core/attention/concurrent-queue fixtures and paged output consistency with exact scopes; A18 leaves independent page-selection qualification pending. Keep optimized-model/library integration and performance separate. Native device graph and true hybrid remain pending ([Q45]). |
 | Section 7/D1, backend and launch-rate wording | Section 0 now admits a standard fast-kernel Graph engine under [Q48], while older paragraphs still read as megakernel-only; broad launch-cost removal also exceeds one persistent workload. | Cross-reference Q49's selected DPS engine and its bounded native same-cubin acceptance. Distinguish original TMA/CLC from the port-compatible variant, and submission/completion timing from service delivery; bound launch-cost evidence to the accepted workload. |
-| D2 and M3 status | Receiver-link failure and “GPU untested” are superseded. | Link RAM, actual KV/cursor continuation and the matched functional-backend Linux recovery control; preserve full timing and packaging boundaries. Label K2's pre-adoption failure precisely; optimized recovery and full C2 remain unqualified. |
+| D2 and M3 status | Receiver-link failure and “GPU untested” are superseded. | Link RAM, actual KV/cursor continuation and the matched functional-backend Linux recovery control; preserve full timing and packaging boundaries. Label K2's fresh-RM pre-adoption failure precisely and add the [independent resident DPS review](#independently-checked-resident-dps-continuity-cost-and-admission-limits). Selected-engine new-request continuity now works; interrupted DPS Request, reclamation and full C2 remain unqualified. |
 | D4 and older requirements/milestones | Active C3 gates survive in older sections. | Mark isolation deferred consistently; retain the future contract and present resource correctness. |
 | D5 and Section 2 | Earlier targets coexist with the binding performance gate. | Record Section 0/current-task precedence explicitly and keep policy targets distinct from measurements. |
 | Sections 2/13, test status | The old four-symbol failure was superseded by passing images; the latest full CPU run now stops at serving source consistency. | Link the [late report](https://github.com/yunwei37/modelos/blob/55b176c572ea3d8efb2cf8a4fd95b69ab24a2a31/docs/test-results/2026-11-01-summary.md), preserving historical PASS and current pre-build FAIL separately. No serving static/runtime verdict exists for the unbuilt image; native GPU artifacts retain their own audits. |
@@ -1415,3 +1521,5 @@ that have not been run.
 [Q53]: ../user-instruction.md
 
 [Q54]: ../user-instruction.md
+
+[Q9]: ../user-instruction.md
