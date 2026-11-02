@@ -1,0 +1,41 @@
+{
+  "machine": "g485 / modelos-vfio / RTX 5090 VFIO",
+  "date_utc": "2026-11-01T21:10:03Z",
+  "pass": true,
+  "runs": [
+    {
+      "run": "20261101T205409Z-vllm",
+      "intervals": 39,
+      "all_counter_ids_unique": true,
+      "counter_sequence_monotonic": true,
+      "source_and_console_hashes_match": true,
+      "gpu_post_exit_healthy": true
+    },
+    {
+      "run": "20261101T205739Z-sglang",
+      "intervals": 39,
+      "all_counter_ids_unique": true,
+      "counter_sequence_monotonic": true,
+      "source_and_console_hashes_match": true,
+      "gpu_post_exit_healthy": true
+    },
+    {
+      "run": "20261101T210231Z-trtllm",
+      "intervals": 39,
+      "all_counter_ids_unique": true,
+      "counter_sequence_monotonic": true,
+      "source_and_console_hashes_match": true,
+      "gpu_post_exit_healthy": true
+    },
+    {
+      "run": "20261101T210532Z-eager",
+      "intervals": 36,
+      "all_counter_ids_unique": true,
+      "counter_sequence_monotonic": true,
+      "source_and_console_hashes_match": true,
+      "gpu_post_exit_healthy": true
+    }
+  ],
+  "intervals": 153,
+  "scope": "live-run counter integrity, source/console hashes and guest teardown; not numerical/model or ModelOS performance acceptance"
+}

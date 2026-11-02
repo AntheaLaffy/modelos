@@ -1,0 +1,229 @@
+{
+  "cubin_sha256": "115e921c7bef455a017f6f9953ed5b918fe9895f3a30c1ba97d2e72b5fab8bb8",
+  "native_image_sha256": "9f201ede6ecae2ee3f6c168615ecc3b87c9def908b8545d71dae5c369d200bb6",
+  "native_entry_audit": {
+    "file": "/workspaces/megakernel/batch/native/vmlinux",
+    "default_user_gdt": {
+      "4": "0x0",
+      "5": "0x0",
+      "6": "0x0"
+    },
+    "remaining_user_entry_symbols": [],
+    "cpu_syscall_return_instructions": [],
+    "kernel_iret_instructions": 6,
+    "definition": "Static final-ELF check, not a runtime transition counter or hardware proof. Kernel IRET remains for IRQ/NMI return."
+  },
+  "linux": "dps-batch-native-pool20k-linux",
+  "native": "l1-parallel-batch-native-pool20k",
+  "record": "dps-batch-native-pool20k-record",
+  "token_comparisons_per_os": 40356,
+  "cells": [
+    {
+      "batch": 1,
+      "shape": "1024-128",
+      "linux_output_tokens_per_second": 161.06714168990763,
+      "modelos_output_tokens_per_second": 161.61228190111643,
+      "modelos_over_linux": 1.0033845525877545,
+      "observed_percent_difference": 0.3384552587754497,
+      "linux_request_ns": 794699643,
+      "native_request_ns": 792019013,
+      "linux_gpu_ns": 794708832,
+      "native_gpu_ns": 792012192
+    },
+    {
+      "batch": 1,
+      "shape": "128-128",
+      "linux_output_tokens_per_second": 488.5691983839047,
+      "modelos_output_tokens_per_second": 490.72107593846926,
+      "modelos_over_linux": 1.0044044478482936,
+      "observed_percent_difference": 0.44044478482936356,
+      "linux_request_ns": 261989500,
+      "native_request_ns": 260840641,
+      "linux_gpu_ns": 261982592,
+      "native_gpu_ns": 260819136
+    },
+    {
+      "batch": 1,
+      "shape": "512-128",
+      "linux_output_tokens_per_second": 260.7587268153661,
+      "modelos_output_tokens_per_second": 261.5169735814205,
+      "modelos_over_linux": 1.0029078480912788,
+      "observed_percent_difference": 0.2907848091278753,
+      "linux_request_ns": 490875230,
+      "native_request_ns": 489451978,
+      "linux_gpu_ns": 490876576,
+      "native_gpu_ns": 489436416
+    },
+    {
+      "batch": 1,
+      "shape": "64-1",
+      "linux_output_tokens_per_second": 22.360024569194998,
+      "modelos_output_tokens_per_second": 22.57266943621282,
+      "modelos_over_linux": 1.0095100462148319,
+      "observed_percent_difference": 0.9510046214831869,
+      "linux_request_ns": 44722670,
+      "native_request_ns": 44301362,
+      "linux_gpu_ns": 44714048,
+      "native_gpu_ns": 44274272
+    },
+    {
+      "batch": 4,
+      "shape": "1024-128",
+      "linux_output_tokens_per_second": 181.40250789179743,
+      "modelos_output_tokens_per_second": 182.37120020450195,
+      "modelos_over_linux": 1.0053400160999004,
+      "observed_percent_difference": 0.5340016099900424,
+      "linux_request_ns": 2822452710,
+      "native_request_ns": 2807460824,
+      "linux_gpu_ns": 2822516992,
+      "native_gpu_ns": 2807509856
+    },
+    {
+      "batch": 4,
+      "shape": "128-128",
+      "linux_output_tokens_per_second": 656.6732220439127,
+      "modelos_output_tokens_per_second": 662.1050054337936,
+      "modelos_over_linux": 1.0082716687806674,
+      "observed_percent_difference": 0.8271668780667429,
+      "linux_request_ns": 779687648,
+      "native_request_ns": 773291239,
+      "linux_gpu_ns": 779698048,
+      "native_gpu_ns": 773282304
+    },
+    {
+      "batch": 4,
+      "shape": "512-128",
+      "linux_output_tokens_per_second": 316.01697146925335,
+      "modelos_output_tokens_per_second": 317.870495947899,
+      "modelos_over_linux": 1.005865268786129,
+      "observed_percent_difference": 0.5865268786128919,
+      "linux_request_ns": 1620166150,
+      "native_request_ns": 1610718851,
+      "linux_gpu_ns": 1620199232,
+      "native_gpu_ns": 1610732064
+    },
+    {
+      "batch": 4,
+      "shape": "64-1",
+      "linux_output_tokens_per_second": 28.45238035708264,
+      "modelos_output_tokens_per_second": 28.596702745839668,
+      "modelos_over_linux": 1.0050724187904758,
+      "observed_percent_difference": 0.5072418790475819,
+      "linux_request_ns": 140585777,
+      "native_request_ns": 139876266,
+      "linux_gpu_ns": 140571136,
+      "native_gpu_ns": 139852160
+    },
+    {
+      "batch": 16,
+      "shape": "1024-128",
+      "linux_output_tokens_per_second": 204.43694562097014,
+      "modelos_output_tokens_per_second": 204.59889575568326,
+      "modelos_over_linux": 1.0007921764543155,
+      "observed_percent_difference": 0.07921764543155074,
+      "linux_request_ns": 10017758746,
+      "native_request_ns": 10009829195,
+      "linux_gpu_ns": 10017995328,
+      "native_gpu_ns": 10010081792
+    },
+    {
+      "batch": 16,
+      "shape": "128-128",
+      "linux_output_tokens_per_second": 703.1028902807556,
+      "modelos_output_tokens_per_second": 705.3936462710247,
+      "modelos_over_linux": 1.0032580665247364,
+      "observed_percent_difference": 0.32580665247363694,
+      "linux_request_ns": 2912802704,
+      "native_request_ns": 2903343418,
+      "linux_gpu_ns": 2912852960,
+      "native_gpu_ns": 2903389088
+    },
+    {
+      "batch": 16,
+      "shape": "512-128",
+      "linux_output_tokens_per_second": 351.5357148730948,
+      "modelos_output_tokens_per_second": 352.65016519071327,
+      "modelos_over_linux": 1.0031702335508663,
+      "observed_percent_difference": 0.31702335508663193,
+      "linux_request_ns": 5825866088,
+      "native_request_ns": 5807455099,
+      "linux_gpu_ns": 5825990944,
+      "native_gpu_ns": 5807588544
+    },
+    {
+      "batch": 16,
+      "shape": "64-1",
+      "linux_output_tokens_per_second": 33.93275812119434,
+      "modelos_output_tokens_per_second": 33.85975224171717,
+      "modelos_over_linux": 0.9978485132503399,
+      "observed_percent_difference": -0.21514867496601475,
+      "linux_request_ns": 471520763,
+      "native_request_ns": 472537421,
+      "linux_gpu_ns": 471515392,
+      "native_gpu_ns": 472521376
+    }
+  ],
+  "config": {
+    "name": "batch-native-pool20k",
+    "native_copy": true,
+    "paged": true,
+    "device_table": true,
+    "profile": false,
+    "sm_count": 170,
+    "threads": 320,
+    "dynamic_shared_bytes": 81920,
+    "weight_stages": 2,
+    "stage_bytes": 32768,
+    "scheduler_stages": 1,
+    "clc": false,
+    "cluster": 1,
+    "source_sha256": "c9640e964547927af7ba1fcb48ce0043e567fa474b49e84f64bed39b0629b519",
+    "cubin_sha256": "115e921c7bef455a017f6f9953ed5b918fe9895f3a30c1ba97d2e72b5fab8bb8",
+    "command": [
+      "/workspaces/build/perf/cuda/nvidia/cu13/bin/nvcc",
+      "--cubin",
+      "-arch=sm_120a",
+      "-std=c++20",
+      "-O3",
+      "--expt-relaxed-constexpr",
+      "--ptxas-options=-v",
+      "-DDPS_RING_BYTES=65536",
+      "-DDPS_SSTAGES=1",
+      "-DDPS_TRACE=0",
+      "/workspaces/megakernel/batch/batch-native-qualified/parallel.cu",
+      "-o",
+      "/workspaces/megakernel/batch/batch-native-qualified/parallel.cubin"
+    ],
+    "identical_cubin_parent": "batch-native-full"
+  },
+  "host_config": {
+    "policy": 0,
+    "max_batch": 16,
+    "shapes": 4,
+    "pool_pages": 20480,
+    "scratch_bytes": 2617245696,
+    "model": {
+      "source": "/workspaces/megakernel/qwen3-fp16.bin",
+      "target": "/workspaces/megakernel/batch/qwen3-fp16-2048.bin",
+      "bytes": 1193283584,
+      "sha256": "f59700611b352f33676bd37ec08a9a81a98d8ef96a246a16fc62ffce6dd9068f",
+      "change": "Only header max_seq/total/rope offsets and appended 2048-position FP16 RoPE; existing weight bytes unchanged"
+    },
+    "source_sha256": {
+      "reference.c": "1703165c24825b9e4077ef43981d738dd2ee60fb4fb9fc378bc478a1cc1e6cab",
+      "batch-golden.h": "529cfe2981f8b55b656de1e015806411db5d673eba29ac0fae3e73ad6ce71a80",
+      "batch-host.h": "6d4049fece37d831762034142f157b9eef588faf77f4b2cf859547c7d3aee001",
+      "batch-protocol.h": "11b922bae914149399cf6c01a3d1de1f97f798f2f32afebd34967eabb47f2491",
+      "batch-run.h": "8b07101bca830a868309d91501bf8d0c954d2a8e0b3b4517bfa6e2a9728a99ac"
+    }
+  },
+  "scope": "Warm GPU request: admission/page allocation + prefill + generated-ID delivery + page reclamation; 4 vCPU/24 GiB, BIOS, ROM disabled, same FP16 cubin. No TCP, tokenization, model loading or boot in rates.",
+  "attribution": "Observed matched-engine OS delta, not causal: sequential boots and unlocked clocks. The separate TMA/emulated-copy gap is an engine compatibility-path cost on Linux too. Signed CPU/GPU residuals use different clocks and are not pure OS time.",
+  "pass": true,
+  "token_comparisons_each": {
+    "dps-batch-native-pool20k-linux": 40356,
+    "l1-parallel-batch-native-pool20k": 40356,
+    "dps-batch-native-pool20k-record": 40356
+  },
+  "native_artifact_directory": "/workspaces/megakernel/batch/native"
+}

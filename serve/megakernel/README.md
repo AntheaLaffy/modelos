@@ -183,3 +183,32 @@ gcc -O2 -Iserve/megakernel -I/workspaces/megakernel/batch/batch-reproduce \
 Use `--policy 1` on `prepare-batch-record.py` for the same-cubin serial-ticket
 control. The native-copy option changes the compatibility copy/barrier path;
 it must get its own stock token gate and rates, not inherit TMA rates.
+
+The native-compatible full-context binding uses `--native-copy` on the AOT
+builder and `--pool-pages 20480` on `prepare-batch-record.py`. Run its stock
+unrecorded numerical suite, then a separate `--record-full` capture with
+`record-l1.py`; normalize that capture's `events.bin` with `normalize-l1.py
+--qwen --entries qwen_dps_batch --phase dps-request-complete`.
+The native helpers reuse pinned L1 source and mutate only the private
+`/workspaces/megakernel/linux` and batch output directories:
+
+```sh
+export MEGAKERNEL_L1_BUILD=/workspaces/megakernel/batch/batch-native-pool20k
+bash serve/megakernel/build-batch-native.sh
+flock /workspaces/gpu.lock env MEGAKERNEL_NO_ROM=1 \
+  L1_KERNEL_BUILD=/workspaces/megakernel/batch/native L1_GUEST_MIB=24576 \
+  L1_GATE=parallel L1_RUN_TAG=batch-native-pool20k L1_TIMEOUT=300 \
+  python3 serve/megakernel/probe-batch-native.py
+python3 serve/megakernel/report-batch.py l1-parallel-batch-native-pool20k batch-native-pool20k --native
+python3 serve/megakernel/analyze-batch-pair.py \
+  --linux dps-batch-native-pool20k-linux --native l1-parallel-batch-native-pool20k \
+  --record dps-batch-native-pool20k-record --build batch-native-pool20k --out full-os-pair.json
+```
+
+`patch-batch-native.py` binds the recorded model, command and pool sizes and
+removes two legacy runtime size overrides. `patch-native.py` restores the
+private pinned replay source before applying adapters, so repeated builds
+start from the same source. The ELF audit, runtime CPL/mm markers and
+matching source/cubin hashes are checked separately from output equality.
+Full recipes rely on the retained capture/build named above; rates from
+instrumented recording are not used in the OS pair.

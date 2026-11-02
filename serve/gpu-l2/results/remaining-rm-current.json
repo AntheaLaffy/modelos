@@ -1,8 +1,8 @@
 {
-  "variant": "queue-dma",
-  "driver": "6c9282b5084ef833cbf6180c40b2e3e88bcbc60e",
+  "variant": "queue-offset-pinned",
+  "driver": "985e1d865779601cc3414ff2091159530bda653f",
   "core_sha256": "144db48b0e0eb40b6d96f2495afbed91d4b3771a2565acf9a8cfbfd166ce82f4",
-  "vmlinux_sha256": "b440f34487d7e004339791fcee64123c469033d09cc54641cb32e280188d06a1",
+  "vmlinux_sha256": "4903da6f811296dcac9b5d192fd70f454c84029610c765aece126582849d3665",
   "method": "Object symbol to unique source basename/group, then final linked RM-origin symbols; overlapping ranges counted once per group.",
   "caveat": "Lower-bound names only. Source basenames shared across groups are left ambiguous. Reused object-directory contents are not a count of retained objects. No baseline source attribution is claimed.",
   "rows": [

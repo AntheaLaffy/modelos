@@ -1,0 +1,45 @@
+{
+  "machine": "g485 / modelos-vfio",
+  "date_utc": "2026-11-02T06:07:22Z",
+  "trigger": "Git status index refresh reported out of disk space; subsequent df showed 3.7 GiB free. Only this lane reproducible CUDA caches were cleared.",
+  "free_bytes_before": 4373770240,
+  "free_bytes_after": 6245609472,
+  "caches": [
+    {
+      "source": "/workspaces/build/perf/home-vllm/.nv/ComputeCache",
+      "backup": "/tmp/modelos-perf/pvc-cache-backup/home-vllm/ComputeCache",
+      "allocated_bytes_removed": 708403200,
+      "files_verified": 466,
+      "status": "copied, hash-verified and cleared; CUDA can regenerate cache"
+    },
+    {
+      "source": "/workspaces/build/perf/home-sglang/.nv/ComputeCache",
+      "backup": "/tmp/modelos-perf/pvc-cache-backup/home-sglang/ComputeCache",
+      "allocated_bytes_removed": 0,
+      "files_verified": 0,
+      "status": "copied, hash-verified and cleared; CUDA can regenerate cache"
+    },
+    {
+      "source": "/workspaces/build/perf/home-trtllm/.nv/ComputeCache",
+      "backup": "/tmp/modelos-perf/pvc-cache-backup/home-trtllm/ComputeCache",
+      "allocated_bytes_removed": 634523648,
+      "files_verified": 42,
+      "status": "copied, hash-verified and cleared; CUDA can regenerate cache"
+    },
+    {
+      "source": "/workspaces/build/perf/home-eager/.nv/ComputeCache",
+      "backup": "/tmp/modelos-perf/pvc-cache-backup/home-eager/ComputeCache",
+      "allocated_bytes_removed": 464777216,
+      "files_verified": 34,
+      "status": "copied, hash-verified and cleared; CUDA can regenerate cache"
+    },
+    {
+      "source": "/workspaces/build/perf/home-ncu/.nv/ComputeCache",
+      "backup": "/tmp/modelos-perf/pvc-cache-backup/home-ncu/ComputeCache",
+      "allocated_bytes_removed": 464773120,
+      "files_verified": 34,
+      "status": "copied, hash-verified and cleared; CUDA can regenerate cache"
+    }
+  ],
+  "preserved": "SDKs, guest roots, raw measurement traces, other lanes, and all Git locks untouched. Each cache has a verified backup on container-root disk. No active performance guest or open cache file was observed."
+}

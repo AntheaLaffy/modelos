@@ -1,0 +1,40 @@
+{
+  "machine": "g485 / modelos-vfio / RTX 5090 VFIO",
+  "date_utc": "2026-11-01T20:58:34Z",
+  "pid": 650601,
+  "independent_reader": "psutil 7.2.2",
+  "samples": [
+    {
+      "psutil_before_cpu_seconds": 59.44,
+      "direct_counter_seconds": 59.44,
+      "psutil_after_cpu_seconds": 59.44,
+      "pass": true
+    },
+    {
+      "psutil_before_cpu_seconds": 59.44,
+      "direct_counter_seconds": 59.44,
+      "psutil_after_cpu_seconds": 59.44,
+      "pass": true
+    },
+    {
+      "psutil_before_cpu_seconds": 59.44,
+      "direct_counter_seconds": 59.44,
+      "psutil_after_cpu_seconds": 59.44,
+      "pass": true
+    },
+    {
+      "psutil_before_cpu_seconds": 59.44,
+      "direct_counter_seconds": 59.44,
+      "psutil_after_cpu_seconds": 59.44,
+      "pass": true
+    },
+    {
+      "psutil_before_cpu_seconds": 59.44,
+      "direct_counter_seconds": 59.44,
+      "psutil_after_cpu_seconds": 59.44,
+      "pass": true
+    }
+  ],
+  "pass": true,
+  "scope": "counter parser/accounting cross-check in physical host against independent psutil, not a performance speedup"
+}

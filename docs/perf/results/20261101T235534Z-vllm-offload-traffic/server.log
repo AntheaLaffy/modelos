@@ -1,0 +1,572 @@
+/workspaces/venvs/perf-vllm/lib/python3.12/site-packages/vllm/entrypoints/openai/api_server.py:24: DeprecationWarning: `vllm.entrypoints.openai.api_server` is deprecated and will likely beunsupported in a future version. Use the corresponding function from `vllm.entrypoints.launchers` instead.
+  warnings.warn(
+/workspaces/venvs/perf-vllm/lib/python3.12/site-packages/vllm/entrypoints/openai/api_server.py:51: DeprecationWarning: The `python -m vllm.entrypoints.openai.api_server` command is deprecated and may be removed in a future release. Please use `vllm server` instead.
+  warnings.warn(
+(APIServer pid=207) INFO 11-01 23:56:06 [api_utils.py:347] 
+(APIServer pid=207) INFO 11-01 23:56:06 [api_utils.py:347]        █     █     █▄   ▄█
+(APIServer pid=207) INFO 11-01 23:56:06 [api_utils.py:347]  ▄▄ ▄█ █     █     █ ▀▄▀ █  version 0.32.0
+(APIServer pid=207) INFO 11-01 23:56:06 [api_utils.py:347]   █▄█▀ █     █     █     █  model   /tmp/modelos-perf/models/qwen3-8b
+(APIServer pid=207) INFO 11-01 23:56:06 [api_utils.py:347]    ▀▀  ▀▀▀▀▀ ▀▀▀▀▀ ▀     ▀
+(APIServer pid=207) INFO 11-01 23:56:06 [api_utils.py:347] 
+(APIServer pid=207) INFO 11-01 23:56:06 [api_utils.py:286] non-default args: {'host': '127.0.0.1', 'model': '/tmp/modelos-perf/models/qwen3-8b', 'dtype': 'bfloat16', 'max_model_len': 4096, 'served_model_name': ['perf'], 'gpu_memory_utilization': 0.85, 'max_num_batched_tokens': 8192, 'max_num_seqs': 128, 'profiler_config': ProfilerConfig(profiler='torch', torch_profiler_dir='/tmp/modelos-perf/traces/20261101T235534Z-vllm-offload-traffic/profile', torch_profiler_activities=None, proton_profiler_dir='', proton_context='shadow', proton_data='tree', proton_backend=None, proton_mode=None, proton_hook=None, proton_output_format=None, proton_graph_attribution=False, torch_profiler_with_stack=True, torch_profiler_with_flops=False, torch_profiler_use_gzip=True, torch_profiler_dump_cuda_time_total=True, torch_profiler_record_shapes=True, torch_profiler_with_memory=True, capture_torch_profiler=False, detailed_trace_annotation=False, ignore_frontend=False, delay_iterations=0, max_iterations=0, warmup_iterations=0, active_iterations=5, wait_iterations=0)}
+(APIServer pid=207) WARNING 11-01 23:56:06 [system_utils.py:255] Found ulimit of 1024 and failed to automatically increase with error current limit exceeds maximum limit. This can cause fd limit errors like `OSError: [Errno 24] Too many open files`. Consider increasing with ulimit -n
+(APIServer pid=207) INFO 11-01 23:56:06 [model.py:733] Resolved architecture: Qwen3ForCausalLM
+(APIServer pid=207) INFO 11-01 23:56:06 [model.py:2152] Using max model len 4096
+(APIServer pid=207) INFO 11-01 23:56:07 [scheduler.py:307] Chunked prefill is enabled with max_num_batched_tokens=8192.
+(APIServer pid=207) INFO 11-01 23:56:07 [kernel.py:467] Final IR op priority after setting platform defaults: IrOpPriorityConfig(rms_norm=['native'], fused_add_rms_norm=['native'], gelu_and_mul_sparse=['triton', 'native'])
+(EngineCore pid=230) INFO 11-01 23:56:15 [core.py:133] Initializing a V1 LLM engine (v0.32.0) with config: model='/tmp/modelos-perf/models/qwen3-8b', speculative_config=None, tokenizer='/tmp/modelos-perf/models/qwen3-8b', skip_tokenizer_init=False, tokenizer_mode=auto, revision=None, tokenizer_revision=None, trust_remote_code=False, dtype=torch.bfloat16, max_seq_len=4096, download_dir=None, load_format=auto, tensor_parallel_size=1, pipeline_parallel_size=1, data_parallel_size=1, decode_context_parallel_size=1, dcp_comm_backend=ag_rs, disable_custom_all_reduce=False, quantization=None, quantization_config=None, enforce_eager=False, aux_output_config=AuxOutputConfig(enable_return_routed_experts=False, max_bytes=None), kv_cache_dtype=auto, device_config=cuda, structured_outputs_config=StructuredOutputsConfig(backend='auto', disable_any_whitespace=False, disable_additional_properties=False, reasoning_parser='', reasoning_parser_plugin='', enable_in_reasoning=False), observability_config=ObservabilityConfig(show_hidden_metrics_for_version=None, otlp_traces_endpoint=None, collect_detailed_traces=None, per_request_spec_decode_metrics='none', kv_cache_metrics=False, kv_cache_metrics_sample=0.01, custom_histogram_buckets=None, cudagraph_metrics=False, enable_layerwise_nvtx_tracing=False, enable_mfu_metrics=False, enable_mm_processor_stats=False, enable_logging_iteration_details=False, jit_monitor_mode='warn', jit_monitor_verbose=False), seed=0, served_model_name=perf, enable_prefix_caching=True, enable_chunked_prefill=True, pooler_config=None, compilation_config={'mode': <CompilationMode.VLLM_COMPILE: 3>, 'debug_dump_path': None, 'cache_dir': '', 'compile_cache_save_format': 'binary', 'backend': 'inductor', 'custom_ops': ['none'], 'ir_enable_torch_wrap': True, 'splitting_ops': ['vllm::unified_attention_with_output', 'vllm::unified_mla_attention_with_output', 'vllm::mamba_mixer2', 'vllm::mamba_mixer', 'vllm::short_conv', 'vllm::qwen4_exp_ple_short_conv', 'vllm::qwen4_exp_qsa_with_output', 'vllm::qwen4_exp_qsa_prepare_with_output', 'vllm::linear_attention', 'vllm::qwen_gdn_attention_core', 'vllm::qwen_gdn_attention_core_fused_norm_packed', 'vllm::gdn_attention_core_xpu', 'vllm::olmo_hybrid_gdn_full_forward', 'vllm::sparse_attn_indexer', 'vllm::rocm_aiter_sparse_attn_indexer', 'vllm::deepseek_v4_attention', 'vllm::hpc_rope_norm_forward', 'vllm::unified_kv_cache_update', 'vllm::unified_mla_kv_cache_update'], 'compile_mm_encoder': False, 'cudagraph_mm_encoder': False, 'encoder_cudagraph_token_budgets': [], 'encoder_cudagraph_max_vision_items_per_batch': 0, 'encoder_cudagraph_max_frames_per_batch': None, 'cudagraph_decoder_replay': True, 'decoder_replay_cudagraph_capture_sizes': [], 'decoder_replay_trim_threshold': 768, 'compile_sizes': [], 'compile_ranges_endpoints': [8192], 'inductor_compile_config': {'enable_auto_functionalized_v2': False, 'combo_kernels': True, 'benchmark_combo_kernel': True}, 'inductor_passes': {}, 'cudagraph_mode': <CUDAGraphMode.FULL_AND_PIECEWISE: (2, 1)>, 'cudagraph_num_of_warmups': 1, 'cudagraph_capture_sizes': [1, 2, 4, 8, 16, 24, 32, 40, 48, 56, 64, 72, 80, 88, 96, 104, 112, 120, 128, 136, 144, 152, 160, 168, 176, 184, 192, 200, 208, 216, 224, 232, 240, 248, 256], 'cudagraph_copy_inputs': False, 'cudagraph_specialize_lora': True, 'use_inductor_graph_partition': False, 'pass_config': {'fuse_norm_quant': False, 'fuse_act_quant': False, 'fuse_attn_quant': False, 'fuse_allreduce_rms': False, 'enable_qk_norm_rope_fusion': False, 'fuse_rope_kvcache_cat_mla': False, 'fuse_act_padding': False, 'fuse_qk_norm_rope_kvcache': False}, 'max_cudagraph_capture_size': 256, 'dynamic_shapes_config': {'type': <DynamicShapesType.BACKED: 'backed'>, 'evaluate_guards': False, 'assume_32_bit_indexing': False}, 'local_cache_dir': None, 'fast_moe_cold_start': False, 'static_all_moe_layers': []}, kernel_config=KernelConfig(ir_op_priority=IrOpPriorityConfig(rms_norm=['native'], fused_add_rms_norm=['native'], gelu_and_mul_sparse=['triton', 'native']), enable_flashinfer_autotune=True, enable_rocm_segmented_attn_autotune=False, enable_cutedsl_warmup=True, enable_jit_warmup=True, moe_backend='auto', sparse_indexer_topk_backend='auto', linear_backend='auto', linear_backend_per_quant=None)
+(EngineCore pid=230) INFO 11-01 23:56:17 [parallel_state.py:1906] world_size=1 rank=0 local_rank=0 distributed_init_method=file:///tmp/vllm_dist_e861df39225b4318bbc4ac83b7c99ec2 backend=nccl
+[rank0]:[W1101 23:56:17.556579281 ProcessGroupGloo.cpp:524] Warning: Unable to resolve hostname to a (local) address. Using the loopback address as fallback. Manually set the network interface to bind to with GLOO_SOCKET_IFNAME. (function operator())
+(EngineCore pid=230) INFO 11-01 23:56:17 [parallel_state.py:2350] rank 0 in world size 1 is assigned as DP rank 0, PP rank 0, PCP rank 0, TP rank 0, ETP rank 0, EP rank N/A, EPLB rank N/A
+(EngineCore pid=230) INFO 11-01 23:56:17 [gpu_worker.py:518] Using V2 Model Runner
+(EngineCore pid=230) WARNING 11-01 23:56:17 [flashinfer.py:143] FlashInfer's precompiled kernels are missing or do not match flashinfer-python 0.7.0.post1 (flashinfer-cubin not installed, flashinfer-jit-cache not installed). FlashInfer then downloads and compiles kernels at startup, which can take several minutes, or fails to import mismatched ones. Run `vllm download-kernels` in this Python environment to install them.
+(EngineCore pid=230) INFO 11-01 23:56:18 [model_runner.py:392] Loading model from scratch...
+(EngineCore pid=230) INFO 11-01 23:56:21 [cuda.py:506] Using FLASH_ATTN attention backend out of potential backends: ['FLASH_ATTN', 'FLASHINFER', 'TRITON_ATTN', 'FLEX_ATTENTION'].
+(EngineCore pid=230) INFO 11-01 23:56:21 [flash_attn.py:1117] Using FlashAttention version 2
+(EngineCore pid=230) INFO 11-01 23:56:22 [base_loader.py:82] Initializing model took 3.556184 seconds
+(EngineCore pid=230) INFO 11-01 23:56:22 [weight_utils.py:1108] Filesystem type for checkpoints: 9P. Checkpoint size: 15.26 GiB. Available RAM: 19.65 GiB.
+(EngineCore pid=230) INFO 11-01 23:56:22 [weight_utils.py:1131] Auto-prefetch is disabled because the filesystem (9P) is not a recognized network FS (NFS/Lustre). If you want to force prefetching, start vLLM with --safetensors-load-strategy=prefetch.
+Loading safetensors checkpoint shards:   0% Completed | 0/5 [00:00<?, ?it/s]
+Loading safetensors checkpoint shards:  20% Completed | 1/5 [00:01<00:07,  1.86s/it]
+Loading safetensors checkpoint shards:  40% Completed | 2/5 [00:03<00:05,  1.82s/it]
+Loading safetensors checkpoint shards:  60% Completed | 3/5 [00:05<00:03,  1.80s/it]
+Loading safetensors checkpoint shards:  80% Completed | 4/5 [00:06<00:01,  1.70s/it]
+Loading safetensors checkpoint shards: 100% Completed | 5/5 [00:07<00:00,  1.29s/it]
+Loading safetensors checkpoint shards: 100% Completed | 5/5 [00:07<00:00,  1.51s/it]
+
+(EngineCore pid=230) INFO 11-01 23:56:29 [default_loader.py:501] Loading weights took 7.54 seconds
+(EngineCore pid=230) INFO 11-01 23:56:30 [model_runner.py:424] Model loading took 15.27 GiB memory and 12.329790 seconds
+(EngineCore pid=230) INFO 11-01 23:56:30 [topk_topp_sampler.py:124] Using FlashInfer for top-p & top-k sampling.
+(EngineCore pid=230) WARNING 11-01 23:56:30 [torch_utils.py:283] OMP_NUM_THREADS=4 is set; leaving Torch threads at 4 for serving. Multi-threaded torch CPU ops during serving can degrade performance through spin-wait contention and cgroup CPU-quota throttling.
+(EngineCore pid=230) INFO 11-01 23:56:30 [utils.py:347] Using LBNHC KV cache layout.
+(EngineCore pid=230) INFO 11-01 23:56:36 [monitor.py:40] [backbone] Starting torch.compile
+(EngineCore pid=230) INFO 11-01 23:56:40 [backends.py:1104] [backbone] Using cache directory: /workspaces/build/perf/home-vllm/.cache/vllm/torch_compile_cache/1dc31c62a9/rank_0_0/backbone for vLLM's torch.compile
+(EngineCore pid=230) INFO 11-01 23:56:40 [backends.py:1166] [backbone] Dynamo bytecode transform time: 3.80 s
+(EngineCore pid=230) INFO 11-01 23:56:52 [backends.py:398] [backbone] Compiling a graph for compile range (1, 8192) takes 12.28 s
+(EngineCore pid=230) INFO 11-01 23:56:54 [backends.py:927] collected artifacts: 37 entries, 3 artifacts, 7101843 bytes total
+(EngineCore pid=230) INFO 11-01 23:56:55 [decorators.py:743] [backbone] saved AOT compiled function to /workspaces/build/perf/home-vllm/.cache/vllm/torch_compile_cache/torch_aot_compile/39c8cf951e91b7b617e6c43c27becce3fdb9b699c55231d6e838ec4865eb05eb/rank_0_0/model
+(EngineCore pid=230) INFO 11-01 23:56:55 [monitor.py:62] [backbone] torch.compile took 18.38 s in total
+(EngineCore pid=230) INFO 11-01 23:56:56 [monitor.py:91] [backbone] Initial profiling/warmup run took 1.36 s
+Capturing CUDA graphs (PIECEWISE):   0%|          | 0/35 [00:00<?, ?it/s]Capturing CUDA graphs (PIECEWISE):   3%|▎         | 1/35 [00:00<00:12,  2.70it/s]Capturing CUDA graphs (PIECEWISE):  11%|█▏        | 4/35 [00:00<00:03,  9.45it/s]Capturing CUDA graphs (PIECEWISE):  20%|██        | 7/35 [00:00<00:02, 13.74it/s]Capturing CUDA graphs (PIECEWISE):  29%|██▊       | 10/35 [00:00<00:01, 17.08it/s]Capturing CUDA graphs (PIECEWISE):  37%|███▋      | 13/35 [00:00<00:01, 19.72it/s]Capturing CUDA graphs (PIECEWISE):  46%|████▌     | 16/35 [00:00<00:00, 21.45it/s]Capturing CUDA graphs (PIECEWISE):  54%|█████▍    | 19/35 [00:01<00:01, 11.29it/s]Capturing CUDA graphs (PIECEWISE):  63%|██████▎   | 22/35 [00:01<00:00, 14.03it/s]Capturing CUDA graphs (PIECEWISE):  71%|███████▏  | 25/35 [00:01<00:00, 16.78it/s]Capturing CUDA graphs (PIECEWISE):  80%|████████  | 28/35 [00:01<00:00, 19.40it/s]Capturing CUDA graphs (PIECEWISE):  89%|████████▊ | 31/35 [00:01<00:00, 21.63it/s]Capturing CUDA graphs (PIECEWISE): 100%|██████████| 35/35 [00:02<00:00, 18.13it/s]Capturing CUDA graphs (PIECEWISE): 100%|██████████| 35/35 [00:02<00:00, 15.94it/s]
+Capturing CUDA graphs (FULL):   0%|          | 0/2 [00:00<?, ?it/s]Capturing CUDA graphs (FULL): 100%|██████████| 2/2 [00:00<00:00, 42.04it/s]
+(EngineCore pid=230) INFO 11-01 23:57:02 [model_runner.py:1127] Graph capturing finished in 3 secs, took 0.25 GiB
+(EngineCore pid=230) INFO 11-01 23:57:02 [gpu_worker.py:759] Available KV cache memory: 9.61 GiB
+(EngineCore pid=230) INFO 11-01 23:57:02 [gpu_worker.py:774] CUDA graph memory profiling is enabled (default since v0.21.0). The current --gpu-memory-utilization=0.8500 is equivalent to --gpu-memory-utilization=0.8415 without CUDA graph memory profiling. To maintain the same effective KV cache size as before, increase --gpu-memory-utilization to 0.8585. To disable, set VLLM_MEMORY_PROFILER_ESTIMATE_CUDAGRAPHS=0.
+(EngineCore pid=230) INFO 11-01 23:57:02 [kv_cache_utils.py:2327] GPU KV cache size: 69,984 tokens, Maximum concurrency for 4,096 tokens per request: 17.09x
+(EngineCore pid=230) INFO 11-01 23:57:02 [kernel_warmup.py:176] JIT kernel warmup starting.
+(EngineCore pid=230) INFO 11-01 23:57:02 [kernel_warmup.py:189] JIT kernel warmup finished in 0.00s.
+(EngineCore pid=230) INFO 11-01 23:57:02 [kernel.py:467] Final IR op priority after setting platform defaults: IrOpPriorityConfig(rms_norm=['native'], fused_add_rms_norm=['native'], gelu_and_mul_sparse=['triton', 'native'])
+(EngineCore pid=230) INFO 11-01 23:57:02 [kernel_warmup.py:460] Using FlashInfer autotune cache file: /workspaces/build/perf/home-vllm/.cache/vllm/flashinfer_autotune_cache/0.7.0.post1/120f/a86537025690ee27b3779a59664514c1fe6c65d2ed1805b3bf0869cb3c13682a/autotune_configs_dp0_rank0.json
+2026-11-01 23:57:02,597 - INFO - autotuner.py:1046 - flashinfer.jit: [Autotuner]: Autotuning process starts ...
+(EngineCore pid=230) INFO 11-01 23:57:02 [kernel_warmup.py:367] Running FlashInfer autotune with 8192 tokens and token buckets (1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 768, 1024, 1280, 1536, 1792, 2048, 2560, 3072, 3584, 4096, 8192).
+2026-11-01 23:57:02,725 - INFO - autotuner.py:1069 - flashinfer.jit: [Autotuner]: Autotuning process ends
+Capturing CUDA graphs (PIECEWISE):   0%|          | 0/35 [00:00<?, ?it/s]Capturing CUDA graphs (PIECEWISE):   9%|▊         | 3/35 [00:00<00:01, 22.30it/s]Capturing CUDA graphs (PIECEWISE):  17%|█▋        | 6/35 [00:00<00:01, 22.50it/s]Capturing CUDA graphs (PIECEWISE):  26%|██▌       | 9/35 [00:00<00:01, 23.06it/s]Capturing CUDA graphs (PIECEWISE):  34%|███▍      | 12/35 [00:00<00:00, 24.12it/s]Capturing CUDA graphs (PIECEWISE):  43%|████▎     | 15/35 [00:00<00:00, 24.73it/s]Capturing CUDA graphs (PIECEWISE):  51%|█████▏    | 18/35 [00:00<00:00, 25.72it/s]Capturing CUDA graphs (PIECEWISE):  60%|██████    | 21/35 [00:00<00:00, 26.95it/s]Capturing CUDA graphs (PIECEWISE):  69%|██████▊   | 24/35 [00:00<00:00, 27.62it/s]Capturing CUDA graphs (PIECEWISE):  80%|████████  | 28/35 [00:01<00:00, 28.63it/s]Capturing CUDA graphs (PIECEWISE):  91%|█████████▏| 32/35 [00:01<00:00, 29.42it/s]Capturing CUDA graphs (PIECEWISE): 100%|██████████| 35/35 [00:01<00:00, 27.14it/s]
+Capturing CUDA graphs (FULL):   0%|          | 0/19 [00:00<?, ?it/s]Capturing CUDA graphs (FULL):  26%|██▋       | 5/19 [00:00<00:00, 47.79it/s]Capturing CUDA graphs (FULL):  53%|█████▎    | 10/19 [00:00<00:00, 48.51it/s]Capturing CUDA graphs (FULL):  79%|███████▉  | 15/19 [00:00<00:00, 18.33it/s]Capturing CUDA graphs (FULL): 100%|██████████| 19/19 [00:00<00:00, 25.26it/s]
+(EngineCore pid=230) INFO 11-01 23:57:47 [model_runner.py:1127] Graph capturing finished in 3 secs, took 0.11 GiB
+(EngineCore pid=230) INFO 11-01 23:57:47 [gpu_worker.py:971] CUDA graph pool memory: 0.11 GiB (actual), 0.27 GiB (estimated), difference: 0.16 GiB (144.6%).
+(EngineCore pid=230) INFO 11-01 23:57:47 [gpu_worker.py:1034] Free memory on device (30.95/31.45 GiB) on startup. Desired GPU memory utilization is (0.85, 26.73 GiB). Actual usage is 15.6 GiB for consumed memory (weights + non-torch), 1.52 GiB for peak activation, and 0.11 GiB for CUDAGraph memory. Replace gpu_memory_utilization config with `--kv-cache-memory=10045055181` (9.36 GiB) to fit into requested memory, or `--kv-cache-memory=14579225600` (13.58 GiB) to fully utilize gpu memory. Current kv cache memory in use is 9.61 GiB.
+(EngineCore pid=230) INFO 11-01 23:57:48 [jit_monitor.py:84] Kernel JIT monitor activated; monitored JIT compilations during inference will use mode=warn.
+(EngineCore pid=230) INFO 11-01 23:57:49 [core.py:395] init engine (profile, create kv cache, warmup model) took 78.70 s (compilation: 18.38 s)
+(EngineCore pid=230) INFO 11-01 23:57:49 [kernel.py:467] Final IR op priority after setting platform defaults: IrOpPriorityConfig(rms_norm=['native'], fused_add_rms_norm=['native'], gelu_and_mul_sparse=['triton', 'native'])
+(APIServer pid=207) INFO 11-01 23:57:49 [wrapper.py:764] Torch profiler enabled. AsyncLLM CPU traces will be collected under /tmp/modelos-perf/traces/20261101T235534Z-vllm-offload-traffic/profile
+(APIServer pid=207) INFO 11-01 23:57:49 [wrapper.py:243] Torch profiling enabled. Traces will be saved to: /tmp/modelos-perf/traces/20261101T235534Z-vllm-offload-traffic/profile
+(APIServer pid=207) INFO 11-01 23:57:49 [entry.py:136] Supported tasks: ['generate']
+(APIServer pid=207) WARNING 11-01 23:57:49 [api_router.py:60] Profiler with mode 'torch' is enabled in the API server. This should ONLY be used for local development!
+(APIServer pid=207) INFO 11-01 23:57:49 [factories.py:89] Scale-out endpoints are disabled. Restart vllm serve with --enable-scale-out to enable them.
+(APIServer pid=207) INFO 11-01 23:57:49 [hf.py:648] Detected the chat template content format to be 'string'. You can set `--chat-template-content-format` to override this.
+(APIServer pid=207) WARNING 11-01 23:57:49 [model.py:1893] Default vLLM sampling parameters have been overridden by the model's `generation_config.json`: `{'temperature': 0.6, 'top_k': 20, 'top_p': 0.95}`. If this is not intended, please relaunch vLLM instance with `--generation-config vllm`.
+(APIServer pid=207) INFO 11-01 23:57:50 [entry.py:140] Starting vLLM server on http://127.0.0.1:8000
+(APIServer pid=207) INFO 11-01 23:57:50 [launcher.py:186] Available routes are:
+(APIServer pid=207) INFO 11-01 23:57:50 [launcher.py:195] Route: /openapi.json, Methods: HEAD, GET
+(APIServer pid=207) INFO 11-01 23:57:50 [launcher.py:195] Route: /docs, Methods: HEAD, GET
+(APIServer pid=207) INFO 11-01 23:57:50 [launcher.py:195] Route: /docs/oauth2-redirect, Methods: HEAD, GET
+(APIServer pid=207) INFO 11-01 23:57:50 [launcher.py:195] Route: /redoc, Methods: HEAD, GET
+(APIServer pid=207) INFO 11-01 23:57:50 [launcher.py:195] Route: /load, Methods: GET
+(APIServer pid=207) INFO 11-01 23:57:50 [launcher.py:195] Route: /version, Methods: GET
+(APIServer pid=207) INFO 11-01 23:57:50 [launcher.py:195] Route: /kv_event_sources, Methods: GET
+(APIServer pid=207) INFO 11-01 23:57:50 [launcher.py:195] Route: /health, Methods: GET
+(APIServer pid=207) INFO 11-01 23:57:50 [launcher.py:195] Route: /metrics, Methods: GET
+(APIServer pid=207) INFO 11-01 23:57:50 [launcher.py:195] Route: /start_profile, Methods: POST
+(APIServer pid=207) INFO 11-01 23:57:50 [launcher.py:195] Route: /stop_profile, Methods: POST
+(APIServer pid=207) INFO 11-01 23:57:50 [launcher.py:195] Route: /tokenize, Methods: POST
+(APIServer pid=207) INFO 11-01 23:57:50 [launcher.py:195] Route: /detokenize, Methods: POST
+(APIServer pid=207) INFO 11-01 23:57:50 [launcher.py:195] Route: /v1/models, Methods: GET
+(APIServer pid=207) INFO 11-01 23:57:50 [launcher.py:195] Route: /v1/systemone, Methods: POST
+(APIServer pid=207) INFO 11-01 23:57:50 [launcher.py:195] Route: /ping, Methods: GET
+(APIServer pid=207) INFO 11-01 23:57:50 [launcher.py:195] Route: /ping, Methods: POST
+(APIServer pid=207) INFO 11-01 23:57:50 [launcher.py:195] Route: /invocations, Methods: POST
+(APIServer pid=207) INFO 11-01 23:57:50 [launcher.py:195] Route: /v1/chat/completions, Methods: POST
+(APIServer pid=207) INFO 11-01 23:57:50 [launcher.py:195] Route: /v1/chat/completions/batch, Methods: POST
+(APIServer pid=207) INFO 11-01 23:57:50 [launcher.py:195] Route: /v1/responses, Methods: POST
+(APIServer pid=207) INFO 11-01 23:57:50 [launcher.py:195] Route: /v1/responses/{response_id}, Methods: GET
+(APIServer pid=207) INFO 11-01 23:57:50 [launcher.py:195] Route: /v1/responses/{response_id}/cancel, Methods: POST
+(APIServer pid=207) INFO 11-01 23:57:50 [launcher.py:195] Route: /v1/completions, Methods: POST
+(APIServer pid=207) INFO 11-01 23:57:50 [launcher.py:195] Route: /v1/messages, Methods: POST
+(APIServer pid=207) INFO 11-01 23:57:50 [launcher.py:195] Route: /v1/messages/count_tokens, Methods: POST
+(APIServer pid=207) INFO 11-01 23:57:50 [launcher.py:195] Route: /generative_scoring, Methods: POST
+(APIServer pid=207) INFO 11-01 23:57:50 [launcher.py:195] Route: /scale_elastic_ep, Methods: POST
+(APIServer pid=207) INFO 11-01 23:57:50 [launcher.py:195] Route: /is_scaling_elastic_ep, Methods: POST
+(APIServer pid=207) INFO 11-01 23:57:50 [launcher.py:195] Route: /v1/chat/completions/render, Methods: POST
+(APIServer pid=207) INFO 11-01 23:57:50 [launcher.py:195] Route: /v1/messages/render, Methods: POST
+(APIServer pid=207) INFO 11-01 23:57:50 [launcher.py:195] Route: /v1/completions/render, Methods: POST
+(APIServer pid=207) INFO 11-01 23:57:50 [launcher.py:195] Route: /v1/responses/render, Methods: POST
+(APIServer pid=207) INFO 11-01 23:57:50 [launcher.py:195] Route: /v1/chat/completions/derender, Methods: POST
+(APIServer pid=207) INFO 11-01 23:57:50 [launcher.py:195] Route: /v1/completions/derender, Methods: POST
+(APIServer pid=207) INFO 11-01 23:57:50 [launcher.py:195] Route: /inference/v1/generate, Methods: POST
+(APIServer pid=207) INFO 11-01 23:57:50 [launcher.py:195] Route: /inference/v1/abort_requests, Methods: POST
+INFO:     Started server process [207]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+INFO:     127.0.0.1:37010 - "GET /health HTTP/1.1" 200 OK
+INFO:     127.0.0.1:37010 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO:     127.0.0.1:37010 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO:     127.0.0.1:37010 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO:     127.0.0.1:37010 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO:     127.0.0.1:37022 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO:     127.0.0.1:37022 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO:     127.0.0.1:37038 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO:     127.0.0.1:37040 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO:     127.0.0.1:37052 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO:     127.0.0.1:37068 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO:     127.0.0.1:37084 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO:     127.0.0.1:37090 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO:     127.0.0.1:37100 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO:     127.0.0.1:37106 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO:     127.0.0.1:37116 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO:     127.0.0.1:37128 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO:     127.0.0.1:37144 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO:     127.0.0.1:37146 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO:     127.0.0.1:37152 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO:     127.0.0.1:37162 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO:     127.0.0.1:37176 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO:     127.0.0.1:37022 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO:     127.0.0.1:37038 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO:     127.0.0.1:37040 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO:     127.0.0.1:37052 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO:     127.0.0.1:37084 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO:     127.0.0.1:37090 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO:     127.0.0.1:37100 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO:     127.0.0.1:37106 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO:     127.0.0.1:37116 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO:     127.0.0.1:37144 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO:     127.0.0.1:37146 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO:     127.0.0.1:37176 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO:     127.0.0.1:37190 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO:     127.0.0.1:37206 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO:     127.0.0.1:37218 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO:     127.0.0.1:37220 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO:     127.0.0.1:37022 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO:     127.0.0.1:37038 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO:     127.0.0.1:37052 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO:     127.0.0.1:37084 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO:     127.0.0.1:37090 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO:     127.0.0.1:37100 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO:     127.0.0.1:37106 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO:     127.0.0.1:37116 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO:     127.0.0.1:37144 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO:     127.0.0.1:37146 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO:     127.0.0.1:37176 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO:     127.0.0.1:37190 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO:     127.0.0.1:37206 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO:     127.0.0.1:37218 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO:     127.0.0.1:37220 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO:     127.0.0.1:37236 - "POST /v1/completions HTTP/1.1" 200 OK
+(APIServer pid=207) INFO 11-01 23:57:54 [api_router.py:39] Starting profiler...
+(EngineCore pid=230) INFO 11-01 23:57:54 [wrapper.py:243] Torch profiling enabled. Traces will be saved to: /tmp/modelos-perf/traces/20261101T235534Z-vllm-offload-traffic/profile
+USDT:2026-11-01 23:57:54 230:230 SyncActivityProfilerHandler.cpp:52] profiler_start
+ERROR: External init callback must run in same thread as registerClient (226137792 != -1311631552)
+USDT:2026-11-01 23:57:54 207:470 SyncActivityProfilerHandler.cpp:52] profiler_start
+(APIServer pid=207) INFO 11-01 23:57:54 [api_router.py:44] Profiler started.
+INFO:     127.0.0.1:37022 - "POST /start_profile HTTP/1.1" 200 OK
+INFO:     127.0.0.1:37038 - "POST /v1/completions HTTP/1.1" 200 OK
+(APIServer pid=207) INFO 11-01 23:57:54 [api_router.py:50] Stopping profiler...
+USDT:2026-11-01 23:57:54 207:470 SyncActivityProfilerHandler.cpp:59] profiler_stop
+USDT:2026-11-01 23:57:54 230:230 SyncActivityProfilerHandler.cpp:59] profiler_stop
+-------------------------------------------------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  
+                                                   Name    Self CPU %      Self CPU   CPU total %     CPU total  CPU time avg       CPU Mem  Self CPU Mem    # of Calls  
+-------------------------------------------------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  
+              concurrent/futures/thread.py(90): _worker        25.00%     347.306ms        25.00%     347.306ms     347.306ms           0 B           0 B             1  
+<built-in method get of _queue.SimpleQueue object at...        24.98%     346.967ms        24.98%     346.967ms     346.967ms           0 B           0 B             1  
+                           asyncio/runners.py(118): run        23.24%     322.810ms        25.00%     347.284ms     347.284ms           0 B           0 B             1  
+                              selectors.py(415): select        16.72%     232.233ms        16.72%     232.233ms     232.233ms           0 B           0 B             1  
+<built-in method poll of select.poll object at 0x7f8...         8.27%     114.953ms         8.27%     114.953ms     114.953ms           0 B           0 B             1  
+               vllm/v1/metrics/loggers.py(1138): record         0.09%       1.300ms         0.24%       3.313ms      97.431us           0 B           0 B            34  
+    uvicorn/protocols/http/httptools_impl.py(463): send         0.08%       1.044ms         0.15%       2.103ms      55.340us           0 B           0 B            38  
+<built-in method flush of _io.TextIOWrapper object a...         0.07%     983.998us         0.07%     983.998us     246.000us           0 B           0 B             4  
+vllm/entrypoints/openai/completion/serving.py(306): ...         0.05%     652.263us         0.17%       2.411ms      75.332us           0 B           0 B            32  
+vllm/entrypoints/serve/engine/protocol.py(44): __log...         0.05%     626.796us         0.06%     860.035us       8.515us           0 B           0 B           101  
+                    zmq/_future.py(670): _handle_events         0.04%     583.518us         0.20%       2.790ms      84.543us           0 B           0 B            33  
+                                 enum.py(1561): __and__         0.04%     536.892us         0.09%       1.218ms       4.544us           0 B           0 B           268  
+                   zmq/_future.py(470): _add_recv_event         0.04%     525.486us         0.15%       2.016ms      59.285us           0 B           0 B            34  
+vllm/v1/engine/output_processor.py(681): process_out...         0.04%     490.591us         0.20%       2.735ms      85.472us           0 B           0 B            32  
+       vllm/v1/engine/async_llm.py(849): output_handler         0.03%     466.602us         0.54%       7.498ms     227.216us           0 B           0 B            33  
+                      zmq/_future.py(586): _handle_recv         0.03%     439.363us         0.12%       1.704ms      50.126us           0 B           0 B            34  
+                              enum.py(1543): _get_value         0.03%     408.141us         0.05%     639.972us       0.606us           0 B           0 B          1056  
+                         <built-in function isinstance>         0.03%     401.762us         0.03%     413.405us       0.176us           0 B           0 B          2348  
+<built-in method decode of msgspec.msgpack.Decoder o...         0.03%     351.756us         0.03%     366.484us      10.779us           0 B           0 B            34  
+              prometheus_client/metrics.py(138): labels         0.03%     347.743us         0.05%     626.368us      14.914us           0 B           0 B            42  
+<built-in method step of tokenizers.decoders.DecodeS...         0.02%     345.071us         0.02%     345.071us      10.783us           0 B           0 B            32  
+<built-in method to_json of pydantic_core._pydantic_...         0.02%     339.765us         0.02%     341.878us      10.360us           0 B           0 B            33  
+                                 enum.py(720): __call__         0.02%     297.396us         0.03%     470.120us       0.861us           0 B           0 B           546  
+vllm/v1/engine/core_client.py(1174): process_outputs...         0.02%     293.029us         0.23%       3.138ms      95.081us           0 B           0 B            33  
+               zmq/sugar/socket.py(785): recv_multipart         0.02%     287.628us         0.02%     313.324us       9.215us           0 B           0 B            34  
+                   prometheus_client/values.py(27): inc         0.02%     279.334us         0.02%     330.252us       0.662us           0 B           0 B           499  
+vllm/v1/engine/output_processor.py(375): _new_reques...         0.02%     260.793us         0.02%     313.678us       9.802us           0 B           0 B            32  
+           starlette/responses.py(255): stream_response         0.02%     242.457us         0.30%       4.100ms     128.121us           0 B           0 B            32  
+      vllm/v1/metrics/stats.py(505): update_from_output         0.02%     214.106us         0.05%     667.456us      20.858us           0 B           0 B            32  
+vllm/v1/engine/output_processor.py(428): _new_comple...         0.02%     211.356us         0.02%     293.560us       9.174us           0 B           0 B            32  
+                 prometheus_client/metrics.py(337): inc         0.02%     210.226us         0.04%     612.586us       1.862us           0 B           0 B           329  
+                 prometheus_client/metrics.py(460): set         0.01%     203.525us         0.04%     511.120us       3.007us           0 B           0 B           170  
+<built-in method set_result of _asyncio.Future objec...         0.01%     195.152us         0.01%     195.152us       1.727us           0 B           0 B           113  
+prometheus_client/metrics.py(73): _raise_if_not_obse...         0.01%     188.239us         0.03%     359.482us       0.616us           0 B           0 B           584  
+                          <frozen os>(710): __getitem__         0.01%     173.224us         0.02%     310.379us       2.316us           0 B           0 B           134  
+       prometheus_client/metrics.py(67): _is_observable         0.01%     173.146us         0.01%     173.146us       0.294us           0 B           0 B           588  
+                                 enum.py(1128): __new__         0.01%     172.724us         0.01%     172.724us       0.316us           0 B           0 B           546  
+<built-in method validate_python of pydantic_core._p...         0.01%     168.263us         0.07%     971.856us      14.292us           0 B           0 B            68  
+             prometheus_client/metrics.py(667): observe         0.01%     161.208us         0.02%     311.546us       3.846us           0 B           0 B            81  
+                zmq/sugar/attrsettr.py(43): __getattr__         0.01%     156.901us         0.03%     369.808us      10.877us           0 B           0 B            34  
+          torch/autograd/profiler.py(414): _start_trace         0.01%     148.947us         0.01%     152.257us     152.257us           0 B           0 B             1  
+                                  enum.py(1550): __or__         0.01%     143.618us         0.02%     328.448us       4.499us           0 B           0 B            73  
+                vllm/v1/metrics/loggers.py(217): record         0.01%     139.473us         0.01%     194.172us       5.711us           0 B           0 B            34  
+vllm/v1/engine/output_processor.py(307): make_reques...         0.01%     136.315us         0.05%     743.553us      23.236us           0 B           0 B            32  
+                    <frozen _collections_abc>(804): get         0.01%     132.245us         0.03%     484.051us       3.249us           0 B           0 B           149  
+                           vllm/envs.py(1903): <lambda>         0.01%     128.674us         0.04%     593.086us       9.267us           0 B           0 B            64  
+                   prometheus_client/values.py(31): set         0.01%     126.585us         0.01%     152.403us       0.896us           0 B           0 B           170  
+        zmq/_future.py(682): _schedule_remaining_events         0.01%     125.203us         0.02%     281.957us       2.820us           0 B           0 B           100  
+                    zmq/_future.py(704): _drop_io_state         0.01%     123.322us         0.03%     467.832us      13.760us           0 B           0 B            34  
+                          zmq/asyncio.py(151): <lambda>         0.01%     119.896us         0.21%       2.910ms      88.176us           0 B           0 B            33  
+-------------------------------------------------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  
+Self CPU time total: 1.389s
+
+(APIServer pid=207) INFO 11-01 23:57:55 [wrapper.py:98] Profiler stopped successfully.
+-------------------------------------------------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  
+                                                   Name    Self CPU %      Self CPU   CPU total %     CPU total  CPU time avg     Self CUDA   Self CUDA %    CUDA total  CUDA time avg       CPU Mem  Self CPU Mem      CUDA Mem  Self CUDA Mem    # of Calls  
+-------------------------------------------------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  
+                   execute_context_0(0)_generation_1(1)         0.00%       0.000us         0.00%       0.000us       0.000us     291.590ms        89.14%     291.590ms       9.406ms           0 B           0 B           0 B           0 B            31  
+std::enable_if<!(false), void>::type internal::gemvx...         0.00%       0.000us         0.00%       0.000us       0.000us     239.393ms        73.18%     239.393ms      71.503us           0 B           0 B           0 B           0 B          3348  
+std::enable_if<!(false), void>::type internal::gemvx...         0.00%       0.000us         0.00%       0.000us       0.000us      50.748ms        15.51%      50.748ms      44.205us           0 B           0 B           0 B           0 B          1148  
+                                               aten::mm         0.06%     827.791us         0.06%     969.957us      30.311us      24.741ms         7.56%      24.741ms     773.153us           0 B           0 B       9.28 MB       9.28 MB            32  
+                 execute_context_1(128)_generation_0(0)         0.00%       0.000us         0.00%       0.000us       0.000us      14.210ms         4.34%      14.210ms      14.210ms           0 B           0 B           0 B           0 B             1  
+void cutlass::Kernel2<cutlass_80_tensorop_bf16_s1681...         0.00%       0.000us         0.00%       0.000us       0.000us       9.883ms         3.02%       9.883ms      91.510us           0 B           0 B           0 B           0 B           108  
+void flash::flash_fwd_splitkv_combine_kernel<Flash_f...         0.00%       0.000us         0.00%       0.000us       0.000us       7.905ms         2.42%       7.905ms       7.083us           0 B           0 B           0 B           0 B          1116  
+void flash::flash_fwd_splitkv_kernel<Flash_fwd_kerne...         0.00%       0.000us         0.00%       0.000us       0.000us       6.751ms         2.06%       6.751ms       6.049us           0 B           0 B           0 B           0 B          1116  
+                                     triton_red_fused_3         0.00%       0.000us         0.00%       0.000us       0.000us       2.606ms         0.80%       2.606ms       2.327us           0 B           0 B           0 B           0 B          1120  
+                  triton_red_fused_fused_add_rms_norm_0         0.00%       0.000us         0.00%       0.000us       0.000us       1.965ms         0.60%       1.965ms       1.706us           0 B           0 B           0 B           0 B          1152  
+                  triton_red_fused_fused_add_rms_norm_2         0.00%       0.000us         0.00%       0.000us       0.000us       1.761ms         0.54%       1.761ms       1.529us           0 B           0 B           0 B           0 B          1152  
+void vllm::reshape_and_cache_flash_kernel<__nv_bfloa...         0.00%       0.000us         0.00%       0.000us       0.000us       1.692ms         0.52%       1.692ms       1.469us           0 B           0 B           0 B           0 B          1152  
+                      triton_poi_fused_mul_silu_slice_1         0.00%       0.000us         0.00%       0.000us       0.000us     975.685us         0.30%     975.685us       0.847us           0 B           0 B           0 B           0 B          1152  
+void cutlass::Kernel2<cutlass_80_tensorop_bf16_s1681...         0.00%       0.000us         0.00%       0.000us       0.000us     969.121us         0.30%     969.121us      26.920us           0 B           0 B           0 B           0 B            36  
+                                          memcpy32_post         0.00%       0.000us         0.00%       0.000us       0.000us     808.313us         0.25%     808.313us       0.705us           0 B           0 B           0 B           0 B          1147  
+                                        cudaGraphLaunch         0.40%       6.039ms         0.40%       6.039ms      88.814us     774.633us         0.24%     774.633us      11.392us           0 B           0 B           0 B           0 B            68  
+                                _vllm_fa2_C::varlen_fwd         0.02%     308.807us         0.04%     632.851us      17.579us     289.620us         0.09%     289.620us       8.045us           0 B           0 B     576.00 KB           0 B            36  
+void flash::flash_fwd_splitkv_kernel<Flash_fwd_kerne...         0.00%       0.000us         0.00%       0.000us       0.000us     289.620us         0.09%     289.620us       8.045us           0 B           0 B           0 B           0 B            36  
+                                  _gumbel_sample_kernel         0.00%       0.000us         0.00%       0.000us       0.000us     242.076us         0.07%     242.076us       7.565us           0 B           0 B           0 B           0 B            32  
+                                            aten::index         0.06%     915.383us         0.10%       1.486ms      15.475us     183.236us         0.06%     183.236us       1.909us           0 B           0 B     288.00 KB     288.00 KB            96  
+void cublasLt::splitKreduce_kernel<32, 16, int, __nv...         0.00%       0.000us         0.00%       0.000us       0.000us     108.221us         0.03%     108.221us       3.006us           0 B           0 B           0 B           0 B            36  
+         triton_red_fused__to_copy_embedding_rms_norm_0         0.00%       0.000us         0.00%       0.000us       0.000us     106.749us         0.03%     106.749us       3.336us           0 B           0 B           0 B           0 B            32  
+void at::native::index_elementwise_kernel<128, 4, at...         0.00%       0.000us         0.00%       0.000us       0.000us      98.844us         0.03%      98.844us       3.089us           0 B           0 B           0 B           0 B            32  
+                                     triton_red_fused_1         0.00%       0.000us         0.00%       0.000us       0.000us      81.375us         0.02%      81.375us       2.543us           0 B           0 B           0 B           0 B            32  
+                                            aten::copy_         0.04%     573.241us         0.08%       1.263ms       6.410us      76.349us         0.02%      76.349us       0.388us           0 B           0 B           0 B           0 B           197  
+                  _C_cache_ops::reshape_and_cache_flash         0.01%     119.860us         0.02%     229.032us       6.362us      71.098us         0.02%      71.098us       1.975us           0 B           0 B           0 B           0 B            36  
+                                            aten::fill_         0.04%     539.294us         0.07%       1.096ms       6.808us      70.174us         0.02%      70.174us       0.436us           0 B           0 B           0 B           0 B           161  
+                                           aten::argmax         0.02%     295.007us         0.03%     413.500us      12.922us      68.930us         0.02%      68.930us       2.154us           0 B           0 B      16.00 KB      16.00 KB            32  
+void at::native::reduce_kernel<512, 1, at::native::R...         0.00%       0.000us         0.00%       0.000us       0.000us      68.930us         0.02%      68.930us       2.154us           0 B           0 B           0 B           0 B            32  
+                                    _post_update_kernel         0.00%       0.000us         0.00%       0.000us       0.000us      63.649us         0.02%      63.649us       1.989us           0 B           0 B           0 B           0 B            32  
+                            _gather_block_tables_kernel         0.00%       0.000us         0.00%       0.000us       0.000us      63.482us         0.02%      63.482us       1.984us           0 B           0 B           0 B           0 B            32  
+                          _compute_slot_mappings_kernel         0.00%       0.000us         0.00%       0.000us       0.000us      54.816us         0.02%      54.816us       1.713us           0 B           0 B           0 B           0 B            32  
+               _combine_sampled_and_draft_tokens_kernel         0.00%       0.000us         0.00%       0.000us       0.000us      53.085us         0.02%      53.085us       1.659us           0 B           0 B           0 B           0 B            32  
+                   _get_num_sampled_and_rejected_kernel         0.00%       0.000us         0.00%       0.000us       0.000us      52.349us         0.02%      52.349us       1.636us           0 B           0 B           0 B           0 B            32  
+void at::native::vectorized_elementwise_kernel<4, at...         0.00%       0.000us         0.00%       0.000us       0.000us      46.622us         0.01%      46.622us       0.728us           0 B           0 B           0 B           0 B            64  
+                         Memcpy HtoD (Pinned -> Device)         0.00%       0.000us         0.00%       0.000us       0.000us      45.312us         0.01%      45.312us       0.657us           0 B           0 B           0 B           0 B            69  
+void at::native::index_elementwise_kernel<128, 4, at...         0.00%       0.000us         0.00%       0.000us       0.000us      42.340us         0.01%      42.340us       1.323us           0 B           0 B           0 B           0 B            32  
+void at::native::index_elementwise_kernel<128, 4, at...         0.00%       0.000us         0.00%       0.000us       0.000us      42.052us         0.01%      42.052us       1.314us           0 B           0 B           0 B           0 B            32  
+                                           aten::gather         0.02%     275.854us         0.03%     385.270us      12.040us      39.935us         0.01%      39.935us       1.248us           0 B           0 B      16.00 KB      16.00 KB            32  
+void at::native::_scatter_gather_elementwise_kernel<...         0.00%       0.000us         0.00%       0.000us       0.000us      39.935us         0.01%      39.935us       1.248us           0 B           0 B           0 B           0 B            32  
+                         Memcpy DtoH (Device -> Pinned)         0.00%       0.000us         0.00%       0.000us       0.000us      31.037us         0.01%      31.037us       0.485us           0 B           0 B           0 B           0 B            64  
+                           _prepare_pos_seq_lens_kernel         0.00%       0.000us         0.00%       0.000us       0.000us      29.631us         0.01%      29.631us       0.926us           0 B           0 B           0 B           0 B            32  
+                                       Memset (Unknown)         0.00%       0.000us         0.00%       0.000us       0.000us      28.544us         0.01%      28.544us       0.793us           0 B           0 B           0 B           0 B            36  
+void at::native::vectorized_elementwise_kernel<4, at...         0.00%       0.000us         0.00%       0.000us       0.000us      23.552us         0.01%      23.552us       0.736us           0 B           0 B           0 B           0 B            32  
+                                           aten::arange         0.02%     282.303us         0.07%       1.051ms      16.419us      21.951us         0.01%      43.902us       0.686us           0 B           0 B      32.00 KB           0 B            64  
+void (anonymous namespace)::elementwise_kernel_with_...         0.00%       0.000us         0.00%       0.000us       0.000us      21.951us         0.01%      21.951us       0.686us           0 B           0 B           0 B           0 B            32  
+                                    _apply_write_kernel         0.00%       0.000us         0.00%       0.000us       0.000us      14.273us         0.00%      14.273us       2.379us           0 B           0 B           0 B           0 B             6  
+                                       cuLaunchKernelEx         0.05%     794.724us         0.05%     794.724us       3.440us       7.809us         0.00%       7.809us       0.034us           0 B           0 B           0 B           0 B           231  
+                                  cudaStreamIsCapturing         0.01%      89.767us         0.01%      89.767us       0.248us       5.408us         0.00%       5.408us       0.015us           0 B           0 B           0 B           0 B           362  
+                               cudaEventRecordWithFlags         0.01%     178.636us         0.01%     178.636us       0.907us       3.872us         0.00%       3.872us       0.020us           0 B           0 B           0 B           0 B           197  
+                         _prepare_prefill_inputs_kernel         0.00%       0.000us         0.00%       0.000us       0.000us       2.496us         0.00%       2.496us       2.496us           0 B           0 B           0 B           0 B             1  
+                         threading.py(1032): _bootstrap         0.00%       1.438us       125.00%        1.869s     373.863ms       0.000us         0.00%       0.000us       0.000us           0 B           0 B           0 B           0 B             5  
+                   threading.py(1075): _bootstrap_inner         0.00%       3.282us       125.00%        1.869s     373.862ms       0.000us         0.00%       0.000us       0.000us           0 B           0 B           0 B           0 B             5  
+                                threading.py(1012): run         0.00%       2.733us        75.00%        1.122s     373.865ms       0.000us         0.00%       0.000us       0.000us           0 B           0 B           0 B           0 B             3  
+                     vllm/v1/engine/utils.py(395): _run         0.00%       0.825us        25.00%     373.869ms     373.869ms       0.000us         0.00%       0.000us       0.000us           0 B           0 B           0 B           0 B             1  
+                                threading.py(655): wait         0.00%       2.045us        75.00%        1.122s     373.860ms       0.000us         0.00%       0.000us       0.000us           0 B           0 B           0 B           0 B             3  
+                                threading.py(355): wait         0.05%     796.235us        25.06%     374.689ms     187.345ms       0.000us         0.00%       0.000us       0.000us           0 B           0 B           0 B           0 B             2  
+vllm/v1/engine/core.py(1968): process_output_sockets...         0.03%     441.832us        25.00%     373.864ms     373.864ms       0.000us         0.00%       0.000us       0.000us           0 B           0 B           0 B           0 B             1  
+                                     queue.py(171): get         0.00%       8.906us         0.06%     839.193us     839.193us       0.000us         0.00%       0.000us       0.000us           0 B           0 B           0 B           0 B             1  
+    vllm/v1/engine/core.py(1888): process_input_sockets         0.00%      59.462us        25.00%     373.860ms     373.860ms       0.000us         0.00%       0.000us       0.000us           0 B           0 B           0 B           0 B             1  
+                           zmq/sugar/poll.py(106): poll         2.33%      34.803ms         2.33%      34.803ms      34.803ms       0.000us         0.00%       0.000us       0.000us           0 B           0 B           0 B           0 B             1  
+                              tqdm/_monitor.py(69): run         0.00%       0.303us        50.00%     747.711ms     373.856ms       0.000us         0.00%       0.000us       0.000us           0 B           0 B           0 B           0 B             2  
+                                threading.py(359): wait        25.00%     373.855ms        50.00%     747.710ms     373.855ms       0.000us         0.00%       0.000us       0.000us           0 B           0 B           0 B           0 B             2  
+                                  <string>(1): <module>         0.00%       0.700us        25.00%     373.850ms     373.850ms       0.000us         0.00%      26.354ms      26.354ms           0 B           0 B           0 B           0 B             1  
+              multiprocessing/spawn.py(122): spawn_main         0.00%       0.808us        25.00%     373.849ms     373.849ms       0.000us         0.00%      26.354ms      26.354ms           0 B           0 B           0 B           0 B             1  
+                   multiprocessing/spawn.py(135): _main         0.00%       0.762us        25.00%     373.849ms     373.849ms       0.000us         0.00%      26.354ms      26.354ms           0 B           0 B           0 B           0 B             1  
+            multiprocessing/process.py(314): _bootstrap         0.00%       0.774us        25.00%     373.848ms     373.848ms       0.000us         0.00%      26.354ms      26.354ms           0 B           0 B           0 B           0 B             1  
+                   multiprocessing/process.py(108): run         0.00%       1.289us        25.00%     373.847ms     373.847ms       0.000us         0.00%      26.354ms      26.354ms           0 B           0 B           0 B           0 B             1  
+          vllm/v1/engine/core.py(1496): run_engine_core         0.00%       0.817us        25.00%     373.846ms     373.846ms       0.000us         0.00%      26.354ms      26.354ms           0 B           0 B           0 B           0 B             1  
+vllm/v1/fault_tolerance/engine_core_sentinel.py(178)...         0.00%       0.362us        25.00%     373.845ms     373.845ms       0.000us         0.00%      26.354ms      26.354ms           0 B           0 B           0 B           0 B             1  
+            vllm/v1/engine/core.py(1551): run_busy_loop         0.00%      67.032us        25.00%     373.845ms     373.845ms       0.000us         0.00%      26.354ms      26.354ms           0 B           0 B           0 B           0 B             1  
+     vllm/v1/engine/core.py(1589): _process_input_queue         0.00%      14.758us         2.35%      35.202ms      35.202ms       0.000us         0.00%       0.000us       0.000us           0 B           0 B           0 B           0 B             1  
+vllm/v1/engine/core.py(1700): _handle_client_request...         0.00%       0.984us         0.05%     717.120us     717.120us       0.000us         0.00%       0.000us       0.000us           0 B           0 B           0 B           0 B             1  
+vllm/v1/engine/core.py(1740): _invoke_utility_method...         0.00%       8.219us         0.05%     716.136us     716.136us       0.000us         0.00%       0.000us       0.000us           0 B           0 B           0 B           0 B             1  
+                 vllm/v1/engine/core.py(1695): <lambda>         0.00%       0.568us         0.05%     686.432us     686.432us       0.000us         0.00%       0.000us       0.000us           0 B           0 B           0 B           0 B             1  
+                   vllm/v1/engine/core.py(849): profile         0.00%       0.678us         0.05%     685.864us     685.864us       0.000us         0.00%       0.000us       0.000us           0 B           0 B           0 B           0 B             1  
+             vllm/v1/executor/abstract.py(304): profile         0.00%       0.928us         0.05%     685.186us     685.186us       0.000us         0.00%       0.000us       0.000us           0 B           0 B           0 B           0 B             1  
+vllm/v1/executor/uniproc_executor.py(103): collectiv...         0.00%       1.744us         0.05%     684.258us     684.258us       0.000us         0.00%       0.000us       0.000us           0 B           0 B           0 B           0 B             1  
+               vllm/v1/serial_utils.py(508): run_method         0.00%       2.279us         0.05%     679.526us     679.526us       0.000us         0.00%       0.000us       0.000us           0 B           0 B           0 B           0 B             1  
+            vllm/v1/worker/gpu_worker.py(1405): profile         0.00%       1.114us         0.05%     677.247us     677.247us       0.000us         0.00%       0.000us       0.000us           0 B           0 B           0 B           0 B             1  
+                   vllm/profiler/wrapper.py(128): start         0.00%       2.206us         0.05%     676.133us     676.133us       0.000us         0.00%       0.000us       0.000us           0 B           0 B           0 B           0 B             1  
+              vllm/profiler/wrapper.py(89): _call_start         0.00%       1.100us         0.05%     673.721us     673.721us       0.000us         0.00%       0.000us       0.000us           0 B           0 B           0 B           0 B             1  
+                  vllm/profiler/wrapper.py(389): _start         0.00%       2.709us         0.04%     672.621us     672.621us       0.000us         0.00%       0.000us       0.000us           0 B           0 B           0 B           0 B             1  
+                torch/profiler/profiler.py(1128): start         0.00%       1.321us         0.04%     655.446us     655.446us       0.000us         0.00%       0.000us       0.000us           0 B           0 B           0 B           0 B             1  
+      torch/profiler/profiler.py(1262): _transit_action         0.00%       1.713us         0.04%     654.125us     654.125us       0.000us         0.00%       0.000us       0.000us           0 B           0 B           0 B           0 B             1  
+           torch/profiler/profiler.py(342): start_trace         0.00%      21.224us         0.04%     652.412us     652.412us       0.000us         0.00%       0.000us       0.000us           0 B           0 B           0 B           0 B             1  
+          torch/autograd/profiler.py(414): _start_trace         0.03%     456.312us         0.03%     457.718us     457.718us       0.000us         0.00%       0.000us       0.000us           0 B           0 B           0 B           0 B             1  
+                    <built-in function perf_counter_ns>         0.00%       1.693us         0.00%       1.693us       0.847us       0.000us         0.00%       0.000us       0.000us           0 B           0 B           0 B           0 B             2  
+     torch/profiler/profiler.py(538): add_metadata_json         0.00%      10.065us         0.00%      14.396us       2.399us       0.000us         0.00%       0.000us       0.000us           0 B           0 B           0 B           0 B             6  
+<built-in method _add_metadata_json of pybind11_buil...         0.00%       4.331us         0.00%       4.331us       0.722us       0.000us         0.00%       0.000us       0.000us           0 B           0 B           0 B           0 B             6  
+<built-in method kineto_available of pybind11_builti...         0.00%       0.226us         0.00%       0.226us       0.226us       0.000us         0.00%       0.000us       0.000us           0 B           0 B           0 B           0 B             1  
+torch/profiler/profiler.py(554): _get_distributed_in...         0.00%      18.446us         0.01%     133.761us     133.761us       0.000us         0.00%       0.000us       0.000us           0 B           0 B           0 B           0 B             1  
+        torch/distributed/__init__.py(17): is_available         0.00%       1.402us         0.00%       2.189us       2.189us       0.000us         0.00%       0.000us       0.000us           0 B           0 B           0 B           0 B             1  
+                            <built-in function hasattr>         0.00%      44.858us         0.00%      44.858us       0.182us       0.000us         0.00%       0.000us       0.000us           0 B           0 B           0 B           0 B           246  
+torch/distributed/distributed_c10d.py(1394): is_init...         0.00%       3.058us         0.00%       4.908us       0.982us       0.000us         0.00%       0.000us       0.000us           0 B           0 B           0 B           0 B             5  
+      torch/distributed/distributed_c10d.py(817): WORLD         0.00%       3.543us         0.00%       5.106us       0.222us       0.000us         0.00%       0.000us       0.000us           0 B           0 B           0 B           0 B            23  
+torch/distributed/distributed_c10d.py(688): default_...         0.00%       1.563us         0.00%       1.563us       0.068us       0.000us         0.00%       0.000us       0.000us           0 B           0 B           0 B           0 B            23  
+torch/distributed/distributed_c10d.py(1471): get_bac...         0.00%       9.772us         0.00%      16.506us      16.506us       0.000us         0.00%       0.000us       0.000us           0 B           0 B           0 B           0 B             1  
+torch/distributed/distributed_c10d.py(1420): _get_de...         0.00%       1.563us         0.00%       3.919us       0.980us       0.000us         0.00%       0.000us       0.000us           0 B           0 B           0 B           0 B             4  
+torch/distributed/distributed_c10d.py(1095): _rank_n...         0.00%       2.043us         0.00%       2.043us       0.128us       0.000us         0.00%       0.000us       0.000us           0 B           0 B           0 B           0 B            16  
+-------------------------------------------------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  
+Self CPU time total: 1.495s
+Self CUDA time total: 327.109ms
+
+(EngineCore pid=230) INFO 11-01 23:57:58 [wrapper.py:98] Profiler stopped successfully.
+(APIServer pid=207) INFO 11-01 23:57:58 [api_router.py:52] Profiler stopped.
+INFO:     127.0.0.1:37052 - "POST /stop_profile HTTP/1.1" 200 OK
+(APIServer pid=207) INFO 11-01 23:57:58 [api_router.py:39] Starting profiler...
+USDT:2026-11-01 23:57:58 230:230 SyncActivityProfilerHandler.cpp:52] profiler_start
+USDT:2026-11-01 23:57:58 207:470 SyncActivityProfilerHandler.cpp:52] profiler_start
+(APIServer pid=207) INFO 11-01 23:57:58 [api_router.py:44] Profiler started.
+INFO:     127.0.0.1:37084 - "POST /start_profile HTTP/1.1" 200 OK
+INFO:     127.0.0.1:37100 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO:     127.0.0.1:37106 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO:     127.0.0.1:37116 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO:     127.0.0.1:37144 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO:     127.0.0.1:37176 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO:     127.0.0.1:37190 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO:     127.0.0.1:37206 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO:     127.0.0.1:37218 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO:     127.0.0.1:37220 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO:     127.0.0.1:37236 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO:     127.0.0.1:37022 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO:     127.0.0.1:37052 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO:     127.0.0.1:37084 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO:     127.0.0.1:35828 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO:     127.0.0.1:35834 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO:     127.0.0.1:35850 - "POST /v1/completions HTTP/1.1" 200 OK
+(APIServer pid=207) INFO 11-01 23:57:59 [api_router.py:50] Stopping profiler...
+USDT:2026-11-01 23:57:59 207:470 SyncActivityProfilerHandler.cpp:59] profiler_stop
+USDT:2026-11-01 23:57:59 230:230 SyncActivityProfilerHandler.cpp:59] profiler_stop
+(APIServer pid=207) INFO 11-01 23:58:00 [loggers.py:335] Engine 000: Avg prompt throughput: 837.0 tokens/s, Avg generation throughput: 204.8 tokens/s, Running: 0 reqs, Waiting: 0 reqs, GPU KV cache usage: 0.0%, Prefix cache hit rate: 0.0%
+-------------------------------------------------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  
+                                                   Name    Self CPU %      Self CPU   CPU total %     CPU total  CPU time avg       CPU Mem  Self CPU Mem    # of Calls  
+-------------------------------------------------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  
+                              selectors.py(415): select        33.33%     513.455ms        33.33%     513.455ms     513.455ms           0 B           0 B             1  
+<built-in method get of _queue.SimpleQueue object at...        33.31%     513.086ms        33.31%     513.086ms     513.086ms           0 B           0 B             1  
+                           asyncio/runners.py(118): run        28.68%     441.849ms        33.33%     513.446ms     513.446ms           0 B           0 B             1  
+    uvicorn/protocols/http/httptools_impl.py(463): send         0.34%       5.174ms         0.56%       8.556ms      14.803us           0 B           0 B           578  
+vllm/entrypoints/openai/completion/serving.py(306): ...         0.28%       4.312ms         0.87%      13.457ms      26.282us           0 B           0 B           512  
+vllm/entrypoints/serve/engine/protocol.py(44): __log...         0.19%       2.936ms         0.29%       4.517ms       2.795us           0 B           0 B          1616  
+vllm/v1/engine/output_processor.py(681): process_out...         0.14%       2.223ms         0.88%      13.609ms     412.390us           0 B           0 B            33  
+<built-in method step of tokenizers.decoders.DecodeS...         0.13%       1.994ms         0.13%       1.994ms       3.894us           0 B           0 B           512  
+               vllm/v1/metrics/loggers.py(1138): record         0.13%       1.979ms         0.31%       4.796ms     137.032us           0 B           0 B            35  
+<built-in method flush of _io.TextIOWrapper object a...         0.12%       1.899ms         0.12%       1.899ms      99.965us           0 B           0 B            19  
+           starlette/responses.py(255): stream_response         0.10%       1.558ms         1.55%      23.864ms      46.609us           0 B           0 B           512  
+<built-in method to_json of pydantic_core._pydantic_...         0.10%       1.499ms         0.10%       1.509ms       2.857us           0 B           0 B           528  
+vllm/v1/engine/output_processor.py(375): _new_reques...         0.08%       1.249ms         0.10%       1.557ms       3.042us           0 B           0 B           512  
+                         <built-in function isinstance>         0.07%       1.020ms         0.07%       1.079ms       0.097us           0 B           0 B         11100  
+vllm/v1/engine/output_processor.py(428): _new_comple...         0.05%     834.223us         0.08%       1.232ms       2.407us           0 B           0 B           512  
+      vllm/v1/metrics/stats.py(505): update_from_output         0.05%     830.674us         0.20%       3.114ms       6.083us           0 B           0 B           512  
+<built-in method validate_python of pydantic_core._p...         0.05%     723.219us         0.32%       4.966ms       4.564us           0 B           0 B          1088  
+<built-in method get of dict object at 0x7f8bb14a304...         0.05%     695.905us         0.05%     695.905us       0.119us           0 B           0 B          5849  
+                    zmq/_future.py(670): _handle_events         0.04%     668.224us         0.19%       2.879ms      84.671us           0 B           0 B            34  
+             prometheus_client/metrics.py(667): observe         0.04%     636.087us         0.09%       1.380ms       1.753us           0 B           0 B           787  
+                          <frozen os>(710): __getitem__         0.04%     630.161us         0.08%       1.187ms       1.001us           0 B           0 B          1186  
+                   prometheus_client/values.py(27): inc         0.04%     621.755us         0.05%     752.837us       0.374us           0 B           0 B          2011  
+vllm/v1/engine/output_processor.py(307): make_reques...         0.04%     602.617us         0.22%       3.393ms       6.626us           0 B           0 B           512  
+vllm/renderers/inputs/preprocess.py(249): extract_pr...         0.04%     598.331us         0.11%       1.641ms       3.108us           0 B           0 B           528  
+              vllm/v1/engine/detokenizer.py(96): update         0.04%     595.729us         0.20%       3.079ms       6.013us           0 B           0 B           512  
+            starlette/_exception_handler.py(34): sender         0.04%     561.977us         0.67%      10.333ms      17.877us           0 B           0 B           578  
+<built-in method decode of msgspec.msgpack.Decoder o...         0.04%     556.783us         0.04%     572.776us      16.365us           0 B           0 B            35  
+                              enum.py(1543): _get_value         0.03%     528.583us         0.05%     705.867us       0.578us           0 B           0 B          1222  
+       vllm/v1/engine/async_llm.py(849): output_handler         0.03%     499.526us         1.29%      19.876ms     584.601us           0 B           0 B            34  
+prometheus_fastapi_instrumentator/middleware.py(169)...         0.03%     496.261us         0.63%       9.771ms      16.905us           0 B           0 B           578  
+fastapi/dependencies/utils.py(598): solve_dependenci...         0.03%     495.735us         0.19%       2.911ms      88.216us           0 B           0 B            33  
+                    <frozen _collections_abc>(804): get         0.03%     492.858us         0.12%       1.887ms       1.382us           0 B           0 B          1366  
+<built-in method set_result of _asyncio.Future objec...         0.03%     458.973us         0.03%     458.973us       0.640us           0 B           0 B           717  
+                      zmq/_future.py(586): _handle_recv         0.03%     450.958us         0.11%       1.729ms      49.404us           0 B           0 B            35  
+                   zmq/_future.py(470): _add_recv_event         0.03%     442.343us         0.11%       1.634ms      46.693us           0 B           0 B            35  
+                            asyncio/locks.py(199): wait         0.03%     430.416us         0.05%     718.277us       1.283us           0 B           0 B           560  
+            vllm/v1/engine/output_processor.py(88): get         0.03%     429.546us         0.06%     856.216us       1.672us           0 B           0 B           512  
+                                 enum.py(1561): __and__         0.03%     422.687us         0.06%     977.119us       3.540us           0 B           0 B           276  
+                           vllm/envs.py(1903): <lambda>         0.03%     421.508us         0.14%       2.085ms       3.827us           0 B           0 B           545  
+vllm/renderers/inputs/preprocess.py(129): parse_dec_...         0.03%     390.254us         0.04%     560.024us       1.000us           0 B           0 B           560  
+                                <built-in function len>         0.03%     388.263us         0.03%     388.263us       0.078us           0 B           0 B          4991  
+                             asyncio/locks.py(181): set         0.02%     358.096us         0.04%     643.599us       1.076us           0 B           0 B           598  
+              prometheus_client/metrics.py(138): labels         0.02%     354.610us         0.03%     438.681us       4.259us           0 B           0 B           103  
+vllm/v1/engine/output_processor.py(939): _update_sta...         0.02%     352.873us         0.23%       3.467ms       6.772us           0 B           0 B           512  
+             vllm/v1/engine/async_llm.py(774): generate         0.02%     344.193us         0.08%       1.280ms       2.501us           0 B           0 B           512  
+             vllm/v1/engine/async_llm.py(767): generate         0.02%     342.064us         0.08%       1.229ms       2.401us           0 B           0 B           512  
+               zmq/sugar/socket.py(785): recv_multipart         0.02%     341.789us         0.02%     365.569us      10.445us           0 B           0 B            35  
+                     starlette/routing.py(251): matches         0.02%     335.983us         0.04%     677.959us       0.858us           0 B           0 B           790  
+vllm/entrypoints/openai/completion/serving.py(443): ...         0.02%     328.791us         0.13%       2.021ms       3.947us           0 B           0 B           512  
+vllm/v1/engine/core_client.py(1174): process_outputs...         0.02%     328.361us         0.20%       3.039ms      89.389us           0 B           0 B            34  
+-------------------------------------------------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  
+Self CPU time total: 1.540s
+
+(APIServer pid=207) INFO 11-01 23:58:08 [api_router.py:52] Profiler stopped.
+INFO:     127.0.0.1:35864 - "POST /stop_profile HTTP/1.1" 200 OK
+(APIServer pid=207) INFO 11-01 23:58:08 [launcher.py:254] [shutdown] API server: shutdown triggered
+-------------------------------------------------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  
+                                                   Name    Self CPU %      Self CPU   CPU total %     CPU total  CPU time avg     Self CUDA   Self CUDA %    CUDA total  CUDA time avg       CPU Mem  Self CPU Mem      CUDA Mem  Self CUDA Mem    # of Calls  
+-------------------------------------------------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  
+                 execute_context_0(0)_generation_16(16)         0.00%       0.000us         0.00%       0.000us       0.000us     310.821ms        63.95%     310.821ms      10.361ms           0 B           0 B           0 B           0 B            30  
+void cutlass::Kernel2<cutlass_80_wmma_tensorop_bf16_...         0.00%       0.000us         0.00%       0.000us       0.000us     309.872ms        63.76%     309.872ms      68.922us           0 B           0 B           0 B           0 B          4496  
+                                               aten::mm         0.13%       2.595ms         0.16%       3.206ms      18.114us     145.539ms        29.95%     145.539ms     822.252us           0 B           0 B     148.38 MB     148.38 MB           177  
+void cutlass::Kernel2<cutlass_80_tensorop_bf16_s1681...         0.00%       0.000us         0.00%       0.000us       0.000us     130.808ms        26.91%     130.808ms     519.079us           0 B           0 B           0 B           0 B           252  
+                        ## Call CompiledFxGraph None ##         0.00%       0.000us         0.00%       0.000us       0.000us     125.399ms        25.80%     125.399ms       3.389ms           0 B           0 B           0 B           0 B            37  
+               execute_context_15(1920)_generation_1(1)         0.00%       0.000us         0.00%       0.000us       0.000us     124.145ms        25.54%     124.145ms     124.145ms           0 B           0 B           0 B           0 B             1  
+void flash::flash_fwd_splitkv_kernel<Flash_fwd_kerne...         0.00%       0.000us         0.00%       0.000us       0.000us      15.057ms         3.10%      15.057ms      13.492us           0 B           0 B           0 B           0 B          1116  
+                 execute_context_1(128)_generation_0(0)         0.00%       0.000us         0.00%       0.000us       0.000us      14.714ms         3.03%      14.714ms      14.714ms           0 B           0 B           0 B           0 B             1  
+                 execute_context_0(0)_generation_15(15)         0.00%       0.000us         0.00%       0.000us       0.000us      10.352ms         2.13%      10.352ms      10.352ms           0 B           0 B           0 B           0 B             1  
+                                     triton_red_fused_3         0.00%       0.000us         0.00%       0.000us       0.000us       3.755ms         0.77%       3.755ms       3.251us           0 B           0 B           0 B           0 B          1155  
+void at::native::elementwise_kernel<128, 4, at::nati...         0.00%       0.000us         0.00%       0.000us       0.000us       3.711ms         0.76%       3.711ms       1.663us           0 B           0 B           0 B           0 B          2232  
+                      triton_poi_fused_mul_silu_slice_1         0.00%       0.000us         0.00%       0.000us       0.000us       3.666ms         0.75%       3.666ms       3.086us           0 B           0 B           0 B           0 B          1188  
+void flash::flash_fwd_splitkv_combine_kernel<Flash_f...         0.00%       0.000us         0.00%       0.000us       0.000us       3.620ms         0.74%       3.620ms       3.243us           0 B           0 B           0 B           0 B          1116  
+                  triton_red_fused_fused_add_rms_norm_0         0.00%       0.000us         0.00%       0.000us       0.000us       3.547ms         0.73%       3.547ms       2.986us           0 B           0 B           0 B           0 B          1188  
+                  triton_red_fused_fused_add_rms_norm_2         0.00%       0.000us         0.00%       0.000us       0.000us       3.214ms         0.66%       3.214ms       2.706us           0 B           0 B           0 B           0 B          1188  
+void vllm::reshape_and_cache_flash_kernel<__nv_bfloa...         0.00%       0.000us         0.00%       0.000us       0.000us       2.279ms         0.47%       2.279ms       1.918us           0 B           0 B           0 B           0 B          1188  
+                      triton_poi_fused_mul_silu_slice_1         0.01%     301.010us         0.03%     640.420us      17.789us       2.225ms         0.46%       2.225ms      61.818us           0 B           0 B           0 B           0 B            36  
+                                _vllm_fa2_C::varlen_fwd         0.04%     891.101us         0.08%       1.602ms      22.252us       1.758ms         0.36%       1.758ms      24.415us           0 B           0 B       9.02 MB           0 B            72  
+void flash::flash_fwd_splitkv_kernel<Flash_fwd_kerne...         0.00%       0.000us         0.00%       0.000us       0.000us       1.758ms         0.36%       1.758ms      24.415us           0 B           0 B           0 B           0 B            72  
+                                  _gumbel_sample_kernel         0.00%       0.000us         0.00%       0.000us       0.000us       1.551ms         0.32%       1.551ms      46.990us           0 B           0 B           0 B           0 B            33  
+void cutlass::Kernel2<cutlass_80_tensorop_bf16_s1681...         0.00%       0.000us         0.00%       0.000us       0.000us     963.168us         0.20%     963.168us      26.755us           0 B           0 B           0 B           0 B            36  
+                  triton_red_fused_fused_add_rms_norm_2         0.01%     291.043us         0.03%     688.860us      19.135us     916.936us         0.19%     916.936us      25.470us           0 B           0 B           0 B           0 B            36  
+std::enable_if<!(false), void>::type internal::gemvx...         0.00%       0.000us         0.00%       0.000us       0.000us     775.913us         0.16%     775.913us     775.913us           0 B           0 B           0 B           0 B             1  
+                                     triton_red_fused_3         0.01%     297.480us         0.03%     710.288us      20.294us     662.573us         0.14%     662.573us      18.931us           0 B           0 B           0 B           0 B            35  
+                  triton_red_fused_fused_add_rms_norm_0         0.02%     366.919us         0.04%     822.248us      22.840us     565.584us         0.12%     565.584us      15.711us           0 B           0 B           0 B           0 B            36  
+                  _C_cache_ops::reshape_and_cache_flash         0.02%     323.567us         0.03%     571.451us       7.937us     373.461us         0.08%     373.461us       5.187us           0 B           0 B           0 B           0 B            72  
+                                            aten::index         0.07%       1.391ms         0.11%       2.264ms      22.869us     196.156us         0.04%     196.156us       1.981us           0 B           0 B       4.03 MB       4.03 MB            99  
+         triton_red_fused__to_copy_embedding_rms_norm_0         0.00%       0.000us         0.00%       0.000us       0.000us     144.282us         0.03%     144.282us       4.372us           0 B           0 B           0 B           0 B            33  
+                                     triton_red_fused_1         0.00%       0.000us         0.00%       0.000us       0.000us     111.963us         0.02%     111.963us       3.393us           0 B           0 B           0 B           0 B            33  
+void cublasLt::splitKreduce_kernel<32, 16, int, __nv...         0.00%       0.000us         0.00%       0.000us       0.000us     108.088us         0.02%     108.088us       3.002us           0 B           0 B           0 B           0 B            36  
+                                           aten::argmax         0.02%     413.140us         0.03%     596.173us      18.066us      99.070us         0.02%      99.070us       3.002us           0 B           0 B      16.50 KB      16.50 KB            33  
+void at::native::reduce_kernel<512, 1, at::native::R...         0.00%       0.000us         0.00%       0.000us       0.000us      99.070us         0.02%      99.070us       3.002us           0 B           0 B           0 B           0 B            33  
+                            _gather_block_tables_kernel         0.00%       0.000us         0.00%       0.000us       0.000us      90.942us         0.02%      90.942us       2.756us           0 B           0 B           0 B           0 B            33  
+                                            aten::copy_         0.04%     814.302us         0.09%       1.767ms       8.534us      88.825us         0.02%      88.825us       0.429us           0 B           0 B           0 B           0 B           207  
+                                            aten::fill_         0.04%     724.554us         0.07%       1.494ms       8.255us      86.912us         0.02%      86.912us       0.480us           0 B           0 B           0 B           0 B           181  
+                                    _post_update_kernel         0.00%       0.000us         0.00%       0.000us       0.000us      84.731us         0.02%      84.731us       2.568us           0 B           0 B           0 B           0 B            33  
+                   _get_num_sampled_and_rejected_kernel         0.00%       0.000us         0.00%       0.000us       0.000us      75.421us         0.02%      75.421us       2.285us           0 B           0 B           0 B           0 B            33  
+void at::native::index_elementwise_kernel<128, 4, at...         0.00%       0.000us         0.00%       0.000us       0.000us      71.455us         0.01%      71.455us       2.165us           0 B           0 B           0 B           0 B            33  
+void at::native::index_elementwise_kernel<128, 4, at...         0.00%       0.000us         0.00%       0.000us       0.000us      69.244us         0.01%      69.244us       2.098us           0 B           0 B           0 B           0 B            33  
+               _combine_sampled_and_draft_tokens_kernel         0.00%       0.000us         0.00%       0.000us       0.000us      68.414us         0.01%      68.414us       2.073us           0 B           0 B           0 B           0 B            33  
+                          _compute_slot_mappings_kernel         0.00%       0.000us         0.00%       0.000us       0.000us      66.525us         0.01%      66.525us       2.016us           0 B           0 B           0 B           0 B            33  
+void at::native::vectorized_elementwise_kernel<4, at...         0.00%       0.000us         0.00%       0.000us       0.000us      61.887us         0.01%      61.887us       0.938us           0 B           0 B           0 B           0 B            66  
+                                           aten::gather         0.02%     400.908us         0.03%     577.640us      17.504us      55.071us         0.01%      55.071us       1.669us           0 B           0 B      16.50 KB      16.50 KB            33  
+void at::native::_scatter_gather_elementwise_kernel<...         0.00%       0.000us         0.00%       0.000us       0.000us      55.071us         0.01%      55.071us       1.669us           0 B           0 B           0 B           0 B            33  
+                         Memcpy HtoD (Pinned -> Device)         0.00%       0.000us         0.00%       0.000us       0.000us      51.200us         0.01%      51.200us       0.683us           0 B           0 B           0 B           0 B            75  
+void at::native::vectorized_gather_kernel<16, long>(...         0.00%       0.000us         0.00%       0.000us       0.000us      50.593us         0.01%      50.593us       1.581us           0 B           0 B           0 B           0 B            32  
+                                    _apply_write_kernel         0.00%       0.000us         0.00%       0.000us       0.000us      37.793us         0.01%      37.793us       3.436us           0 B           0 B           0 B           0 B            11  
+                         Memcpy DtoH (Device -> Pinned)         0.00%       0.000us         0.00%       0.000us       0.000us      37.625us         0.01%      37.625us       0.570us           0 B           0 B           0 B           0 B            66  
+                           _prepare_pos_seq_lens_kernel         0.00%       0.000us         0.00%       0.000us       0.000us      35.264us         0.01%      35.264us       1.069us           0 B           0 B           0 B           0 B            33  
+                                       Memset (Unknown)         0.00%       0.000us         0.00%       0.000us       0.000us      28.000us         0.01%      28.000us       0.778us           0 B           0 B           0 B           0 B            36  
+void at::native::vectorized_elementwise_kernel<4, at...         0.00%       0.000us         0.00%       0.000us       0.000us      24.384us         0.01%      24.384us       0.739us           0 B           0 B           0 B           0 B            33  
+                                           aten::arange         0.02%     402.113us         0.07%       1.477ms      22.385us      23.037us         0.00%      46.074us       0.698us           0 B           0 B      33.00 KB           0 B            66  
+void (anonymous namespace)::elementwise_kernel_with_...         0.00%       0.000us         0.00%       0.000us       0.000us      23.037us         0.00%      23.037us       0.698us           0 B           0 B           0 B           0 B            33  
+                                          memcpy32_post         0.00%       0.000us         0.00%       0.000us       0.000us      21.984us         0.00%      21.984us       0.709us           0 B           0 B           0 B           0 B            31  
+                                     triton_red_fused_1         0.00%       8.814us         0.00%      25.126us      25.126us      18.367us         0.00%      18.367us      18.367us           0 B           0 B           0 B           0 B             1  
+         triton_red_fused__to_copy_embedding_rms_norm_0         0.00%      12.080us         0.00%      43.276us      43.276us      14.368us         0.00%      14.368us      14.368us           0 B           0 B           0 B           0 B             1  
+                         _prepare_prefill_inputs_kernel         0.00%       0.000us         0.00%       0.000us       0.000us       6.560us         0.00%       6.560us       3.280us           0 B           0 B           0 B           0 B             2  
+void at::native::index_elementwise_kernel<128, 4, at...         0.00%       0.000us         0.00%       0.000us       0.000us       4.864us         0.00%       4.864us       4.864us           0 B           0 B           0 B           0 B             1  
+void at::native::unrolled_elementwise_kernel<at::nat...         0.00%       0.000us         0.00%       0.000us       0.000us       0.641us         0.00%       0.641us       0.641us           0 B           0 B           0 B           0 B             1  
+                         threading.py(1032): _bootstrap         0.00%       1.675us       125.00%        2.576s     515.196ms       0.000us         0.00%       0.000us       0.000us           0 B           0 B           0 B           0 B             5  
+                   threading.py(1075): _bootstrap_inner         0.00%       3.127us       125.00%        2.576s     515.196ms       0.000us         0.00%       0.000us       0.000us           0 B           0 B           0 B           0 B             5  
+                                threading.py(1012): run         0.00%       2.518us        75.00%        1.546s     515.200ms       0.000us         0.00%       0.000us       0.000us           0 B           0 B           0 B           0 B             3  
+                     vllm/v1/engine/utils.py(395): _run         0.00%       0.921us        25.00%     515.204ms     515.204ms       0.000us         0.00%       0.000us       0.000us           0 B           0 B           0 B           0 B             1  
+                                threading.py(655): wait         0.00%       1.581us        75.00%        1.546s     515.194ms       0.000us         0.00%       0.000us       0.000us           0 B           0 B           0 B           0 B             3  
+                                threading.py(355): wait         0.02%     390.291us        25.02%     515.598ms     257.799ms       0.000us         0.00%       0.000us       0.000us           0 B           0 B           0 B           0 B             2  
+vllm/v1/engine/core.py(1968): process_output_sockets...         0.03%     552.303us        25.00%     515.199ms     515.199ms       0.000us         0.00%       0.000us       0.000us           0 B           0 B           0 B           0 B             1  
+                                     queue.py(171): get         0.00%       8.917us         0.02%     413.216us     413.216us       0.000us         0.00%       0.000us       0.000us           0 B           0 B           0 B           0 B             1  
+    vllm/v1/engine/core.py(1888): process_input_sockets         0.01%     145.765us        25.00%     515.194ms     515.194ms       0.000us         0.00%       0.000us       0.000us           0 B           0 B           0 B           0 B             1  
+                           zmq/sugar/poll.py(106): poll         0.70%      14.502ms         0.70%      14.502ms      14.502ms       0.000us         0.00%       0.000us       0.000us           0 B           0 B           0 B           0 B             1  
+                              tqdm/_monitor.py(69): run         0.00%       0.325us        50.00%        1.030s     515.189ms       0.000us         0.00%       0.000us       0.000us           0 B           0 B           0 B           0 B             2  
+                                threading.py(359): wait        25.00%     515.189ms        50.00%        1.030s     515.189ms       0.000us         0.00%       0.000us       0.000us           0 B           0 B           0 B           0 B             2  
+                                  <string>(1): <module>         0.00%       0.687us        25.00%     515.184ms     515.184ms       0.000us         0.00%     152.622ms     152.622ms           0 B           0 B           0 B           0 B             1  
+              multiprocessing/spawn.py(122): spawn_main         0.00%       0.851us        25.00%     515.183ms     515.183ms       0.000us         0.00%     152.622ms     152.622ms           0 B           0 B           0 B           0 B             1  
+                   multiprocessing/spawn.py(135): _main         0.00%       0.723us        25.00%     515.182ms     515.182ms       0.000us         0.00%     152.622ms     152.622ms           0 B           0 B           0 B           0 B             1  
+            multiprocessing/process.py(314): _bootstrap         0.00%       0.656us        25.00%     515.182ms     515.182ms       0.000us         0.00%     152.622ms     152.622ms           0 B           0 B           0 B           0 B             1  
+                   multiprocessing/process.py(108): run         0.00%       1.303us        25.00%     515.181ms     515.181ms       0.000us         0.00%     152.622ms     152.622ms           0 B           0 B           0 B           0 B             1  
+          vllm/v1/engine/core.py(1496): run_engine_core         0.00%       0.991us        25.00%     515.180ms     515.180ms       0.000us         0.00%     152.622ms     152.622ms           0 B           0 B           0 B           0 B             1  
+vllm/v1/fault_tolerance/engine_core_sentinel.py(178)...         0.00%       0.312us        25.00%     515.179ms     515.179ms       0.000us         0.00%     152.622ms     152.622ms           0 B           0 B           0 B           0 B             1  
+            vllm/v1/engine/core.py(1551): run_busy_loop         0.01%     113.161us        25.00%     515.178ms     515.178ms       0.000us         0.00%     152.622ms     152.622ms           0 B           0 B           0 B           0 B             1  
+     vllm/v1/engine/core.py(1589): _process_input_queue         0.00%      10.163us         0.72%      14.784ms      14.784ms       0.000us         0.00%       0.000us       0.000us           0 B           0 B           0 B           0 B             1  
+vllm/v1/engine/core.py(1700): _handle_client_request...         0.00%       0.678us         0.02%     326.132us     326.132us       0.000us         0.00%       0.000us       0.000us           0 B           0 B           0 B           0 B             1  
+vllm/v1/engine/core.py(1740): _invoke_utility_method...         0.00%       5.364us         0.02%     325.454us     325.454us       0.000us         0.00%       0.000us       0.000us           0 B           0 B           0 B           0 B             1  
+                 vllm/v1/engine/core.py(1695): <lambda>         0.00%       0.421us         0.01%     302.883us     302.883us       0.000us         0.00%       0.000us       0.000us           0 B           0 B           0 B           0 B             1  
+                   vllm/v1/engine/core.py(849): profile         0.00%       0.656us         0.01%     302.462us     302.462us       0.000us         0.00%       0.000us       0.000us           0 B           0 B           0 B           0 B             1  
+             vllm/v1/executor/abstract.py(304): profile         0.00%       0.855us         0.01%     301.806us     301.806us       0.000us         0.00%       0.000us       0.000us           0 B           0 B           0 B           0 B             1  
+vllm/v1/executor/uniproc_executor.py(103): collectiv...         0.00%       1.558us         0.01%     300.951us     300.951us       0.000us         0.00%       0.000us       0.000us           0 B           0 B           0 B           0 B             1  
+               vllm/v1/serial_utils.py(508): run_method         0.00%       2.147us         0.01%     297.298us     297.298us       0.000us         0.00%       0.000us       0.000us           0 B           0 B           0 B           0 B             1  
+            vllm/v1/worker/gpu_worker.py(1405): profile         0.00%       1.020us         0.01%     295.151us     295.151us       0.000us         0.00%       0.000us       0.000us           0 B           0 B           0 B           0 B             1  
+                   vllm/profiler/wrapper.py(128): start         0.00%       2.073us         0.01%     294.131us     294.131us       0.000us         0.00%       0.000us       0.000us           0 B           0 B           0 B           0 B             1  
+              vllm/profiler/wrapper.py(89): _call_start         0.00%       0.553us         0.01%     291.847us     291.847us       0.000us         0.00%       0.000us       0.000us           0 B           0 B           0 B           0 B             1  
+                  vllm/profiler/wrapper.py(389): _start         0.00%       1.456us         0.01%     291.294us     291.294us       0.000us         0.00%       0.000us       0.000us           0 B           0 B           0 B           0 B             1  
+                torch/profiler/profiler.py(1128): start         0.00%       0.712us         0.01%     276.371us     276.371us       0.000us         0.00%       0.000us       0.000us           0 B           0 B           0 B           0 B             1  
+      torch/profiler/profiler.py(1262): _transit_action         0.00%       1.341us         0.01%     275.659us     275.659us       0.000us         0.00%       0.000us       0.000us           0 B           0 B           0 B           0 B             1  
+           torch/profiler/profiler.py(342): start_trace         0.00%      17.506us         0.01%     274.318us     274.318us       0.000us         0.00%       0.000us       0.000us           0 B           0 B           0 B           0 B             1  
+          torch/autograd/profiler.py(414): _start_trace         0.01%     110.712us         0.01%     111.623us     111.623us       0.000us         0.00%       0.000us       0.000us           0 B           0 B           0 B           0 B             1  
+                    <built-in function perf_counter_ns>         0.00%       1.206us         0.00%       1.206us       0.603us       0.000us         0.00%       0.000us       0.000us           0 B           0 B           0 B           0 B             2  
+     torch/profiler/profiler.py(538): add_metadata_json         0.00%       9.276us         0.00%      12.399us       2.067us       0.000us         0.00%       0.000us       0.000us           0 B           0 B           0 B           0 B             6  
+<built-in method _add_metadata_json of pybind11_buil...         0.00%       3.123us         0.00%       3.123us       0.521us       0.000us         0.00%       0.000us       0.000us           0 B           0 B           0 B           0 B             6  
+<built-in method kineto_available of pybind11_builti...         0.00%       0.231us         0.00%       0.231us       0.231us       0.000us         0.00%       0.000us       0.000us           0 B           0 B           0 B           0 B             1  
+torch/profiler/profiler.py(554): _get_distributed_in...         0.00%      15.386us         0.01%     111.579us     111.579us       0.000us         0.00%       0.000us       0.000us           0 B           0 B           0 B           0 B             1  
+-------------------------------------------------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  
+Self CPU time total: 2.061s
+Self CUDA time total: 486.006ms
+
+(EngineCore pid=230) INFO 11-01 23:58:08 [core.py:1454] [shutdown] EngineCore: trigger received signal=SIGTERM
+(APIServer pid=207) INFO 11-01 23:58:08 [launcher.py:270] [shutdown] API server: stopping engine client mode=abort timeout=0s
+(EngineCore pid=230) INFO 11-01 23:58:08 [core.py:1635] [shutdown] EngineCore: start mode=abort timeout=0s
+(EngineCore pid=230) INFO 11-01 23:58:08 [core.py:1666] [shutdown] EngineCore: request processing complete; starting resource teardown
+(APIServer pid=207) INFO 11-01 23:58:08 [core_client.py:770] [shutdown] MPClient: start timeout=0s
+(EngineCore pid=230) INFO 11-01 23:58:08 [core.py:1499] [shutdown] EngineCore: exiting busy loop
+(APIServer pid=207) INFO 11-01 23:58:08 [core_client.py:772] [shutdown] MPClient: stopping engine manager
+(EngineCore pid=230) INFO 11-01 23:58:08 [wrapper.py:194] Shutting down profiler
+(APIServer pid=207) INFO 11-01 23:58:08 [utils.py:628] [shutdown] Process manager: send sigterm to process EngineCore
+(APIServer pid=207) WARNING 11-01 23:58:08 [utils.py:648] [shutdown] Process manager: force killing remaining processes count=1
+(APIServer pid=207) WARNING 11-01 23:58:08 [utils.py:653] [shutdown] Process manager: force killing remaining process EngineCore pid 230
+(APIServer pid=207) INFO 11-01 23:58:08 [core_client.py:774] [shutdown] MPClient: engine manager stopped
+(APIServer pid=207) INFO 11-01 23:58:08 [core_client.py:775] [shutdown] MPClient: cleaning up background resources
+(APIServer pid=207) INFO 11-01 23:58:08 [core_client.py:777] [shutdown] MPClient: complete
+(APIServer pid=207) ERROR 11-01 23:58:08 [async_llm.py:906] AsyncLLM output_handler failed.
+(APIServer pid=207) ERROR 11-01 23:58:08 [async_llm.py:906] Traceback (most recent call last):
+(APIServer pid=207) ERROR 11-01 23:58:08 [async_llm.py:906]   File "/workspaces/venvs/perf-vllm/lib/python3.12/site-packages/vllm/v1/engine/async_llm.py", line 849, in output_handler
+(APIServer pid=207) ERROR 11-01 23:58:08 [async_llm.py:906]     outputs = await engine_core.get_output_async()
+(APIServer pid=207) ERROR 11-01 23:58:08 [async_llm.py:906]               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+(APIServer pid=207) ERROR 11-01 23:58:08 [async_llm.py:906]   File "/workspaces/venvs/perf-vllm/lib/python3.12/site-packages/vllm/v1/engine/core_client.py", line 1235, in get_output_async
+(APIServer pid=207) ERROR 11-01 23:58:08 [async_llm.py:906]     raise self._format_exception(outputs) from None
+(APIServer pid=207) ERROR 11-01 23:58:08 [async_llm.py:906] vllm.v1.engine.exceptions.EngineDeadError: EngineCore encountered an issue. See stack trace (above) for the root cause.
+(APIServer pid=207) INFO 11-01 23:58:08 [launcher.py:279] [shutdown] API server: engine client stopped
+(APIServer pid=207) INFO 11-01 23:58:08 [launcher.py:282] [shutdown] API server: signalling HTTP server shutdown
+(APIServer pid=207) INFO 11-01 23:58:08 [launcher.py:304] [shutdown] API server: shutting down FastAPI HTTP server
+INFO:     Shutting down
+INFO:     Waiting for application shutdown.
+INFO:     Application shutdown complete.
+/workspaces/build/perf/python/cpython-3.12.16-linux-x86_64-gnu/lib/python3.12/multiprocessing/resource_tracker.py:279: UserWarning: resource_tracker: There appear to be 1 leaked semaphore objects to clean up at shutdown
+  warnings.warn('resource_tracker: There appear to be %d '

@@ -1,0 +1,8 @@
+{
+  "machine": "g485 / modelos-vfio / RTX 5090 VFIO",
+  "date_utc": "20261102T035546Z",
+  "original_boundary_sha256": "ebaa2703ade90d261fc2cdde3913e87adc27e512102f2910fd7df3f17ac039a3",
+  "actual_precision_scope": "Source experts NVFP4, PLE FP8, dense BF16; --dense fp8 changes runtime dense storage. --expert-precision bf16 and --attention-precision bf16 affect prefill; decode attention stays FP32. K8V6 KV. Not all kernels are native NVFP4 arithmetic.",
+  "evidence": "Pinned engine serve --help, source, and retained server-command.json; original generic precision label was too broad.",
+  "numeric_results_changed": false
+}

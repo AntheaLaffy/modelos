@@ -1,0 +1,6 @@
+{
+  "returncode": 1,
+  "stdout": "",
+  "stderr": "Exportation error: File not found: '/tmp/modelos-perf/traces/20261102T000928Z-llama-offload-nsys-traffic/llama-nsys.nsys-rep'.\n",
+  "report": "/tmp/modelos-perf/traces/20261102T000928Z-llama-offload-nsys-traffic/llama-nsys.nsys-rep"
+}

@@ -1,0 +1,56 @@
+{
+  "model": "bartowski/Qwen3.8-Flash-Next-GGUF",
+  "revision": "db3a185731e162be9ffa4d52d20d7509939e60e8",
+  "files": [
+    {
+      "file": "Qwen3.8-Flash-Next-bf16/Qwen3.8-Flash-Next-bf16-00001-of-00009.gguf",
+      "bytes": 10458146848,
+      "sha256": "4c3a95e007bbc385ad1a69851f818bc98aa18b0b68ebfe86a0b226f566eee510"
+    },
+    {
+      "file": "Qwen3.8-Flash-Next-bf16/Qwen3.8-Flash-Next-bf16-00002-of-00009.gguf",
+      "bytes": 102400491712,
+      "sha256": "1d00522a62aa8f1413db64493d29d4607956b727486fb03667bc552718c69f6a"
+    },
+    {
+      "file": "Qwen3.8-Flash-Next-bf16/Qwen3.8-Flash-Next-bf16-00003-of-00009.gguf",
+      "bytes": 39806539104,
+      "sha256": "c145da73284e77e94e7a755b4c7e622915f2075b2e957bd94f12c98b653f32dc"
+    },
+    {
+      "file": "Qwen3.8-Flash-Next-bf16/Qwen3.8-Flash-Next-bf16-00004-of-00009.gguf",
+      "bytes": 39821746016,
+      "sha256": "89582cd043d5ffcf8625bb86513134819600e8a11cd8695e966c194de41b14d1"
+    },
+    {
+      "file": "Qwen3.8-Flash-Next-bf16/Qwen3.8-Flash-Next-bf16-00005-of-00009.gguf",
+      "bytes": 39705745888,
+      "sha256": "7702f06d5922ca4c1e105bf77c107baa74907fcbb2a885f28329aefdf2d8fc17"
+    },
+    {
+      "file": "Qwen3.8-Flash-Next-bf16/Qwen3.8-Flash-Next-bf16-00006-of-00009.gguf",
+      "bytes": 39780201504,
+      "sha256": "20cf50cd52ca2da46d2513e12e2ea432e910d4c2978cf0e207f6f9841d84ce6a"
+    },
+    {
+      "file": "Qwen3.8-Flash-Next-bf16/Qwen3.8-Flash-Next-bf16-00007-of-00009.gguf",
+      "bytes": 39821746016,
+      "sha256": "f6441dc0716da49f94be2efa66535f8a1cbd79c758f9c96a3f6016751a21c37e"
+    },
+    {
+      "file": "Qwen3.8-Flash-Next-bf16/Qwen3.8-Flash-Next-bf16-00008-of-00009.gguf",
+      "bytes": 39257878048,
+      "sha256": "1acf3f34dbe0a15237cabdcf6fc8ea2e7c41a6e47751bc4e7976786dbb79e9f1"
+    },
+    {
+      "file": "Qwen3.8-Flash-Next-bf16/Qwen3.8-Flash-Next-bf16-00009-of-00009.gguf",
+      "bytes": 2977434432,
+      "sha256": "3ecc9a3f96369c85e29da0904dbc03b385e48459d56d8aeb7e651ed52b3b9142"
+    }
+  ],
+  "image": "/tmp/modelos-perf/disks/resident-bf16.raw",
+  "image_logical_bytes": 365072220160,
+  "image_allocated_bytes": 355124289536,
+  "disk_prepare_seconds": 2243.115084330988,
+  "boundary": "private ext4 image; QEMU cache=none; guest page cache within guest RAM"
+}

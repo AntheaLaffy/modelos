@@ -1,0 +1,40 @@
+{
+  "steps": [],
+  "domains": [],
+  "accounts": [
+    {
+      "id": 77,
+      "input": 26,
+      "output": 1,
+      "steps": 2,
+      "gpu_ns": 16209312,
+      "submit_ns": 1847,
+      "submit_queue_wait_ns": 48,
+      "scheduler_wait_ns": 4583,
+      "send_ns": 15193,
+      "alloc_ns": 997,
+      "compute_ns": 16246965,
+      "prefill_ns": 16246965,
+      "decode_ns": 0,
+      "canaries": 32
+    },
+    {
+      "id": 1000,
+      "input": 128,
+      "output": 128,
+      "steps": 135,
+      "gpu_ns": 700968960,
+      "submit_ns": 60689,
+      "submit_queue_wait_ns": 3313,
+      "scheduler_wait_ns": 637035,
+      "send_ns": 3185821,
+      "alloc_ns": 207,
+      "compute_ns": 715991610,
+      "prefill_ns": 84455876,
+      "decode_ns": 631535734,
+      "canaries": 32
+    }
+  ],
+  "intervals": "GPU globaltimer ns and guest ktime ns are distinct clocks; compare durations, do not subtract absolute epochs",
+  "timing_dump": "after all measured responses, during explicit drain; does not add serial log volume per token to request timing"
+}

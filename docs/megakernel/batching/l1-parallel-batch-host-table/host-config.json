@@ -1,0 +1,21 @@
+{
+  "policy": 0,
+  "max_batch": 16,
+  "shapes": 2,
+  "pool_pages": 4096,
+  "scratch_bytes": 738197504,
+  "model": {
+    "source": "/workspaces/megakernel/qwen3-fp16.bin",
+    "target": "/workspaces/megakernel/batch/qwen3-fp16-2048.bin",
+    "bytes": 1193283584,
+    "sha256": "f59700611b352f33676bd37ec08a9a81a98d8ef96a246a16fc62ffce6dd9068f",
+    "change": "Only header max_seq/total/rope offsets and appended 2048-position FP16 RoPE; existing weight bytes unchanged"
+  },
+  "source_sha256": {
+    "reference.c": "ec5a76140f7a0c38544ec4a5ebd21843ae753ab76f0ca647d736269a74cf9509",
+    "batch-golden.h": "529cfe2981f8b55b656de1e015806411db5d673eba29ac0fae3e73ad6ce71a80",
+    "batch-host.h": "3bea46184cbc463a1f510bf805ab129d7d2f542bd8ce08cfcbdb8e5b80e472d9",
+    "batch-protocol.h": "11b922bae914149399cf6c01a3d1de1f97f798f2f32afebd34967eabb47f2491",
+    "batch-run.h": "15cd8ac892cf0b04a2f86b92d43829953b26f2900537a0fbcc44d98073574f0e"
+  }
+}

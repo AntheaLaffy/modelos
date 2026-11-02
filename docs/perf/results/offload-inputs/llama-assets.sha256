@@ -1,0 +1,4 @@
+3a30a35b6425289224efa2be2674dd73eabaed89f609b4d2497e2a564f4e82d9  llama.tar.gz
+098668ca024aaa39b397b368f9daed7eb1cda74b7750a7a08776ecb59765b4e1  llama-cudart.tar.gz
+2fbadc9cc8552352efbdf3cf5bc7b8c9cce84a12c876cca03c858cb062567e2a  llama-source.tar.gz
+93eb6f93161892cb991f1ac84e70a2624aef23c190cf180fd13822475e66f51d  models/qwen3-8b-bf16.gguf

@@ -55,27 +55,42 @@ if [ -n "${L1_LAUNCH:-}" ]; then
    python3 - "$repo" <<'PYFAST'
 import json,subprocess,sys,hashlib
 from pathlib import Path
-repo=Path(sys.argv[1]);tools=repo/'serve/gpu-l1/throughput';out=Path('/workspaces/build/gpu-serve/throughput/fast');s=json.loads((tools/'selected.json').read_text())
-cmd=[sys.executable,str(tools/'fast.py'),'--stage',s['stage'],'--out',str(out)]
-for key in ('upload','batch','tensor_prefill','bf16_prefill','bf16_decode'):
- if s.get(key):cmd.append('--'+key.replace('_','-'))
-if s.get('decode_split'):cmd+=['--decode-split',str(s['decode_split'])]
-subprocess.run(cmd,check=True)
+repo=Path(sys.argv[1]);tools=repo/'serve/gpu-l1/throughput';s=json.loads((tools/'selected.json').read_text())
+if s.get('backend')=='alpin-hybrid':
+ out=Path('/workspaces/build/gpu-serve/throughput/alpin-hybrid')
+ subprocess.run([sys.executable,str(tools/'alpin-native.py'),'--blocks',str(s['blocks']),'--barrier',s['barrier']],check=True)
+else:
+ out=Path('/workspaces/build/gpu-serve/throughput/fast')
+ cmd=[sys.executable,str(tools/'fast.py'),'--stage',s['stage'],'--out',str(out)]
+ for key in ('upload','batch','tensor_prefill','bf16_prefill','bf16_decode'):
+  if s.get(key):cmd.append('--'+key.replace('_','-'))
+ if s.get('decode_split'):cmd+=['--decode-split',str(s['decode_split'])]
+ subprocess.run(cmd,check=True)
+ subprocess.run([sys.executable,str(tools/'rebind.py'),str(out),'--grid-multiplier',str(s['grid_multiplier']),'--block',str(s['block'])],check=True)
 report=json.loads((out/'parallel-compiler.json').read_text())
 assert report['source_sha256']==s['source_sha256'], 'selected CUDA source changed; qualify before updating selected.json'
 assert report['cubin_sha256']==s['cubin_sha256'], 'selected cubin/toolchain changed; qualify before updating selected.json'
-subprocess.run([sys.executable,str(tools/'rebind.py'),str(out),'--grid-multiplier',str(s['grid_multiplier']),'--block',str(s['block'])],check=True)
+
 PYFAST
    "${L1_CPU_PYTHON:-/workspaces/venvs/serve/bin/python}" "$repo/serve/gpu-l1/throughput/extend-rope.py"
    python3 "$repo/serve/gpu-l1/image.py" golden "$repo/docs/gpu-serve/l1-parallel-128-reference.json" "$out/init/modelos_l1/l1-perf-golden.h"
    sed -i 's/l1_/l1_perf_/g' "$out/init/modelos_l1/l1-perf-golden.h"
-   graph=/workspaces/build/gpu-serve/throughput/fast/graph ;;
+   selected_backend=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1])).get("backend","fast"))' "$repo/serve/gpu-l1/throughput/selected.json")
+   graph=/workspaces/build/gpu-serve/throughput/$selected_backend/graph ;;
+  alpin)
+   test "${L1_TCP:-0}" = 1 || { echo 'alpin profile requires L1_TCP=1' >&2;exit 2; }
+   L1_QWEN=1
+   python3 "$repo/serve/gpu-l1/throughput/alpin-native.py"
+   "${L1_CPU_PYTHON:-/workspaces/venvs/serve/bin/python}" "$repo/serve/gpu-l1/throughput/extend-rope.py"
+   python3 "$repo/serve/gpu-l1/image.py" golden "$repo/docs/gpu-serve/l1-parallel-128-reference.json" "$out/init/modelos_l1/l1-perf-golden.h"
+   sed -i 's/l1_/l1_perf_/g' "$out/init/modelos_l1/l1-perf-golden.h"
+   graph=/workspaces/build/gpu-serve/throughput/alpin-hybrid/graph ;;
   bench)
    L1_QWEN=1
    python3 "$repo/serve/gpu-l1/launch/make-qwen.py" --repo "$repo" --ptxas "$PTXAS"
    python3 "$repo/serve/gpu-l1/launch/variants.py" "$repo/serve/gpu-l1/launch/graph-qwen.json" /workspaces/build/gpu-serve/launch/launch-qwen.cubin /workspaces/build/gpu-serve/launch/launch-qwen-compiler.json /workspaces/build/gpu-serve/launch/variants.json --smoke "$repo/serve/gpu-l1/launch/graph-smoke.json"
    graph=/workspaces/build/gpu-serve/launch/variants ;;
-  *) echo 'L1_LAUNCH must be smoke, qwen, optim, parallel, fast or bench' >&2;exit 2 ;;
+  *) echo 'L1_LAUNCH must be smoke, qwen, optim, parallel, fast, alpin or bench' >&2;exit 2 ;;
  esac
  if [[ "$graph" != /* ]];then graph="$repo/serve/gpu-l1/launch/$graph";fi
  python3 "$repo/serve/gpu-l1/launch/image.py" header "$graph.json" "$out/init/modelos_l1/l1-launch.h"

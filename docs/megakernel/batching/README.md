@@ -71,7 +71,8 @@ needed; the upstream checkout remains clean at
 
 - Guest: stock Linux 6.12.113, NVIDIA 615.78.08, 4 vCPU, 24 GiB;
   RTX 5090 / SM120, 170 SMs. GPU use is serialized with `gpu.lock` and
-  the lock is released between guests. PCI vendors remain `0x10de`.
+  the lock is released between guests. The GPU vendor remains `0x10de`; companion PCI device vendor values
+  match their own before/after identities.
 - Launch: 170 CTAs, 320 threads/CTA (10 warps), cluster size 1, CLC off,
   static DPS tickets, two 32768-byte weight stages, one scheduler stage.
   Dynamic shared allocation 81920 bytes (required shared structure 81664),
@@ -119,7 +120,7 @@ scheduler, without a latency/QoS or production-soak claim.
 | Profile timestamps/barriers | excluded | Exact tokens; instrumentation changes timing |
 
 Each row changes one mechanism relative to its named parent; these are
-controls, not a multiplicative chain of speedups. Final-vs-serial B4/B16
+controls, not a multiplicative chain of speedups. Guarded-cubin-vs-serial B4/B16
 numbers reflect scheduling overlap while retaining scalar GEMV-style math.
 The compiler emits [scalar FMA instructions and no tensor-core MMA](sass-mechanism.json).
 This offline SASS inspection is not a runtime utilization profile. The
@@ -154,6 +155,78 @@ it does not turn prefill into a tensor-core matrix-matrix engine. The
 signed CPU-request minus GPU interval mixes different clocks and includes
 admission/poll/delivery/reclaim; it cannot be called pure launch or OS time.
 
-The matched native OS comparison is published separately after binding the
-same cubin and page-pool dimensions through recorded L1 bring-up. The
-historical B1 OS pair is not reused as a batch result.
+## Matched Linux versus ModelOS, including long context
+
+**Both OSes pass 40,356/40,356 output IDs**, including every short stream in
+every slot, warm/three timed full outputs for all twelve batch/shape cells,
+and B4/B16 live admission/cancellation/page reuse. The stock recording also
+passes 40,356 IDs. [Machine-checked full OS pair](full-os-pair.json) binds
+identical cubin, model, page pool, request/golden/ABI header hashes, guest
+4 vCPU/24 GiB, BIOS and `rombar=0` on all four VFIO devices. Linux timing
+comes from the unrecorded control, not the instrumented recorder.
+
+Native execution uses the recorded L1 RM bring-up and launch path, with
+`CPL=0`, `mm=none`, no libcuda, no initrd or userspace root. The final ELF
+audit has no user-entry symbols or CPU syscall-return instructions and all
+default user GDT entries are zero. This static audit is not a hardware
+transition counter; runtime context markers and complete numerical output
+are separately retained. Recording sees 65 cohort launches of one entry;
+each cohort or continuous-arrival fixture uses one launch.
+
+| Batch | Input/output | Linux tok/s | ModelOS tok/s | Observed difference |
+|---:|---|---:|---:|---:|
+| 1 | 128/128 | 488.569 | 490.721 | +0.440% |
+| 1 | 64/1 | 22.360 | 22.573 | +0.951% |
+| 1 | 512/128 | 260.759 | 261.517 | +0.291% |
+| 1 | 1024/128 | 161.067 | 161.612 | +0.338% |
+| 4 | 128/128 | 656.673 | 662.105 | +0.827% |
+| 4 | 64/1 | 28.452 | 28.597 | +0.507% |
+| 4 | 512/128 | 316.017 | 317.870 | +0.587% |
+| 4 | 1024/128 | 181.403 | 182.371 | +0.534% |
+| 16 | 128/128 | 703.103 | 705.394 | +0.326% |
+| 16 | 64/1 | 33.933 | 33.860 | -0.215% |
+| 16 | 512/128 | 351.536 | 352.650 | +0.317% |
+| 16 | 1024/128 | 204.437 | 204.599 | +0.079% |
+
+**No credible OS acceleration is established.** Differences range from
+-0.215% to +0.951%; clocks were not locked and boots ran sequentially.
+B16 64/1 is slightly slower on ModelOS. Linux already runs the full decode
+inside one resident megakernel: batching adds per-request page ownership
+work, but it does not multiply per-token host launches or syscalls.
+
+The native-compatible cubin uses the existing emulated bulk-copy/barrier
+path. It must not inherit the faster TMA engine's Linux rates. The
+4096-page same-pool control isolates this compatibility cost on Linux:
+TMA B4/B16 1148.668/1294.520 versus compatible 656.651/704.008 tok/s.
+That loss already exists on stock Linux and is an engine/loader
+compatibility cost, not an OS penalty. The earlier
+[short-only OS pair](short-os-pair.json), with 18,852 exact IDs per OS,
+remains a separate accepted control.
+
+The final full-context native pool has 20480 page slots (enough for all
+16 requests at 1024 input + 128 output), scratch **2617245696 bytes**, and
+303104 mapped command bytes. It uses the same cubin as the short pair.
+The 32768-page Linux pool's 4026531840-byte state mapping at GPU VA
+`0x60000000` failed natively with RM status `0x51`, before any kernel ran.
+Reducing only pool capacity keeps the mapped extent below 4 GiB and passes;
+the exact internal RM restriction is not claimed to be diagnosed. The API
+rejects admission when the aggregate pool is exhausted; a per-request 2048
+capacity does not guarantee sixteen full 2048-position requests in this
+smaller pool. All requested benchmark shapes fit.
+
+## Native rejected controls and resource fixes
+
+| Attempt/change | Observed result | Treatment |
+|---|---|---|
+| Virtual PCI ROM enabled | BIOS stalls at ROM, or no native kernel marker | No numerical execution/rate; use identical ROM-disabled boot on both OSes |
+| Legacy replay runtime size overrides | Declared 704 MiB state silently reduced to 64 MiB, command enlarged to 1 MiB; MMU Xid31 before output | Remove only those two overrides in private batch adapter; zero tokens/rate for failed attempt |
+| Full 32768-page native allocation | RM GPU mapping returns `0x51` | No tokens/rate; retain failure log; same-cubin 20480-page pool succeeds |
+| GPU table staging with quiescent cancellation guard | No reads of unadmitted/cancelled descriptor page arrays | Correctness requirement, not a speed claim |
+
+[Experiment index](experiment-index.json) distinguishes qualified suites
+from superseded pilots and bootstrap diagnostics. Raw logs preserve their
+original bytes; failed attempts never supply rates. Every GPU guest used
+the shared `flock`; no `0xffff` vendor state was observed and no GPU reset
+was performed. Only this lane's superseded build roots/caches are pruned;
+accepted source/cubins, traces, final images and hash manifests are retained
+under `/workspaces/megakernel`.

@@ -5,6 +5,10 @@ from pathlib import Path
 import subprocess
 
 repo = Path(__file__).resolve().parents[2]
+replay = 'init/modelos_l1/replay.c'
+(Path('/workspaces/megakernel/linux') / replay).write_text(subprocess.check_output([
+    'git', '-C', '/workspaces/src/linux-serve', 'show',
+    '805e7ba2d809bc1d2993153850cbc5ce9868345b:' + replay], text=True))
 path = 'init/modelos_l1/launch.c'
 original = subprocess.check_output(['git', '-C', '/workspaces/src/linux-serve', 'show',
                                     '805e7ba2d809bc1d2993153850cbc5ce9868345b:' + path], text=True)

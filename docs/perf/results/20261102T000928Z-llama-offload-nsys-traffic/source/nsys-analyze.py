@@ -1,0 +1,86 @@
+#!/usr/bin/env python3
+"""Whole-client-window Nsight analysis, normalized to the guest UNIX clock."""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import sqlite3
+import subprocess
+
+def union(items):
+    end=-1;value=0
+    for a,b in sorted(items):value+=max(0,b-max(a,end));end=max(end,b)
+    return value
+
+def main():
+    p=argparse.ArgumentParser();p.add_argument('run',type=Path);a=p.parse_args()
+    manifest=json.loads((a.run/'manifest.json').read_text());raw=Path(manifest['raw']);backend=manifest['backend']
+    report=raw/(backend+'-nsys.nsys-rep');assert report.exists(),'No Nsight report; retain failure, do not report zero GPU work'
+    normalized=raw/(backend+'-nsys-normalized.sqlite')
+    nsysroot=Path('/tmp/modelos-perf/nsys/opt/nvidia/nsight-systems/2026.3.2')
+    env=dict(os.environ,PATH=str(nsysroot/'host-linux-x64')+':'+os.environ['PATH'],QT_QPA_PLATFORM='offscreen')
+    cmd=[str(nsysroot/'target-linux-x64/nsys'),'export','--type=sqlite','--ts-normalize=true',
+         '--force-overwrite=true','--output',str(normalized),str(report)]
+    result=subprocess.run(cmd,env=env,capture_output=True,text=True)
+    assert result.returncode==0,result.stderr
+    db=sqlite3.connect(normalized);db.row_factory=sqlite3.Row
+    tables={r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    strings=dict(db.execute('SELECT id,value FROM StringIds'))
+    session=dict(db.execute('SELECT * FROM TARGET_INFO_SESSION_START_TIME').fetchone())
+    records=json.loads((a.run/'path-profiles.json').read_text()) if (a.run/'path-profiles.json').exists() else []
+    if not records:
+        for i,r in enumerate(json.loads((a.run/'metrics.json').read_text())):
+            if 'traffic_start_realtime_ns' in r:records.append({'shape':[r['prompt_tokens'],r['requested_output_tokens']],
+                'batch':r['batch'],'row':i,'client_start_realtime_ns':r['traffic_start_realtime_ns'],
+                'client_end_realtime_ns':r['traffic_end_realtime_ns']})
+    out=[]
+    for item in records:
+        if 'client_start_realtime_ns' not in item:continue
+        begin=item['client_start_realtime_ns'];end=item['client_end_realtime_ns'];wall=end-begin
+        intervals={k:[] for k in ['kernel','copy','launch','allocation','osrt']};kernels={};copies={};apis={};osrt={};elementwise=[]
+        for table in ['CUPTI_ACTIVITY_KIND_KERNEL','CUPTI_ACTIVITY_KIND_CONCURRENT_KERNEL','CUPTI_ACTIVITY_KIND_MEMCPY',
+                      'CUPTI_ACTIVITY_KIND_MEMSET','CUPTI_ACTIVITY_KIND_RUNTIME','CUPTI_ACTIVITY_KIND_DRIVER','OSRT_API']:
+            if table not in tables:continue
+            for event in db.execute('SELECT * FROM '+table+' WHERE start < ? AND end > ?',(end,begin)):
+                e=dict(event);left=max(begin,e['start']);right=min(end,e['end']);duration=right-left
+                assert duration>0
+                if table in ('CUPTI_ACTIVITY_KIND_KERNEL','CUPTI_ACTIVITY_KIND_CONCURRENT_KERNEL'):
+                    name=strings.get(e.get('demangledName',e.get('shortName',e.get('nameId'))),'unknown')
+                    intervals['kernel'].append((left,right));k=kernels.setdefault(name,{'calls':0,'sum_ns':0});k['calls']+=1;k['sum_ns']+=duration
+                    if re.search(r'rms|norm|silu|rotary|rope|swiglu|activation|store_kv',name,re.I):elementwise.append((left,right))
+                elif table in ('CUPTI_ACTIVITY_KIND_MEMCPY','CUPTI_ACTIVITY_KIND_MEMSET'):
+                    intervals['copy'].append((left,right));name='memset' if table.endswith('MEMSET') else str(e.get('copyKind','unknown'))
+                    k=copies.setdefault(name,{'calls':0,'sum_ns':0,'bytes':0});k['calls']+=1;k['sum_ns']+=duration;k['bytes']+=e.get('bytes',0)
+                elif table=='OSRT_API':
+                    name=strings.get(e['nameId'],'unknown');intervals['osrt'].append((left,right))
+                    k=osrt.setdefault(name,{'calls':0,'sum_ns':0});k['calls']+=1;k['sum_ns']+=duration
+                else:
+                    name=strings.get(e['nameId'],'unknown');k=apis.setdefault(name,{'calls':0,'sum_ns':0});k['calls']+=1;k['sum_ns']+=duration
+                    if 'launch' in name.lower():intervals['launch'].append((left,right))
+                    if any(x in name.lower() for x in ('alloc','free','map','register')):intervals['allocation'].append((left,right))
+        active=union(intervals['kernel']+intervals['copy']);kernel=union(intervals['kernel']);copy=union(intervals['copy']);fused=union(elementwise)
+        assert active>0,'No CUDA events in client window: clock alignment or capture failed'
+        row={k:item[k] for k in ['shape','batch','row'] if k in item}
+        row.update(client_window_ns=wall,layer_observed_union_ns={k:union(v) for k,v in intervals.items()},
+            gpu_activity_union_ns=active,gpu_fraction=active/wall,kernel_fraction=kernel/wall,
+            all_kernel_deletion_ceiling=wall/(wall-kernel) if wall>kernel else None,
+            all_copy_deletion_ceiling=wall/(wall-copy) if wall>copy else None,
+            fusion_required_kernel_reduction_for_1_3x=(1-1/1.3)*wall/kernel if kernel else None,
+            elementwise_named_kernel_union_ns=fused,elementwise_complete_deletion_ceiling=wall/(wall-fused) if wall>fused else None,
+            kernels=dict(sorted(kernels.items(),key=lambda kv:-kv[1]['sum_ns'])),copies=copies,
+            cuda_apis=dict(sorted(apis.items(),key=lambda kv:-kv[1]['sum_ns'])),osrt=dict(sorted(osrt.items(),key=lambda kv:-kv[1]['sum_ns'])))
+        out.append(row)
+    enums={}
+    if 'ENUM_CUDA_MEMCPY_OPER' in tables:enums=dict(db.execute('SELECT id,label FROM ENUM_CUDA_MEMCPY_OPER'))
+    receipt={'machine':manifest['machine'],'date_utc':manifest['date_utc'],'backend':backend,'profile_tool':'Nsight Systems 2026.3.2.476',
+        'report_sha256':hashlib.sha256(report.read_bytes()).hexdigest(),'sqlite_sha256':hashlib.sha256(normalized.read_bytes()).hexdigest(),
+        'analysis_sha256':hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),'normalization_command':cmd,
+        'session':session,'memcpy_kind_labels':enums,'cohorts':out,
+        'boundary':'CUPTI/OSRT intervals intersecting same-guest client realtime endpoints, clipped at both ends. Explicit UTC export, no host/guest clock subtraction.',
+        'limits':'CPU/API/OSRT waits overlap GPU and each other; OSRT blocking waits are not CPU execution or exclusive request-path cost. CUDA kernel duration includes memory stalls. PCIe UVA accesses are not memcpy events.'}
+    (a.run/'nsys-decomposition.json').write_text(json.dumps(receipt,indent=2,allow_nan=False)+'\n')
+    print(json.dumps([{k:v for k,v in r.items() if k not in ('kernels','cuda_apis','osrt')} for r in out]))
+
+if __name__=='__main__':main()

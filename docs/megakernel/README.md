@@ -1,9 +1,19 @@
 # Megakernel qualification and native replay on RTX 5090
 
+Operator 55 batching is complete: **B4 1160.213, B16 1299.979 tok/s** at
+128/128 on the paged Linux DPS engine; all **40,356 IDs** match CPU/FP32,
+including 64/1, 512/128, 1024/128 and live cancellation/page reuse. The
+specialized 740.884 B1 control is retained; general batching regresses B1.
+The identical native-compatible cubin passes **40,356 IDs on each OS**:
+128/128 B4 Linux/ModelOS **656.673/662.105**, B16 **703.103/705.394**.
+Observed differences are below 1% and do not establish an OS speedup.
+[Full batching, long-context, controls and OS evidence](batching/README.md).
+
 Operator 49 optimization: **DPS now qualifies at 740.884 tok/s** with static
 scheduling and layer-major parallel prefill, **1.4493x** over 511.2. All
 320 short tokens and warm/three timed 128-token outputs match CPU/FP32.
-Tuning stops at the requested 1.3x threshold; B4/B16 is not implemented.
+That pass stopped at the requested 1.3x threshold. Operator 55 then added
+the separately qualified B4/B16 path described above.
 [Accepted patches, full configuration and phase attribution](optimization/README.md).
 The optimized same-cubin native pair passes all 1792 tokens on each OS:
 **Linux 546.170, ModelOS 550.292 tok/s** at 4 vCPU / 24 GiB. The observed

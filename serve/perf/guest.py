@@ -8,6 +8,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+import threading
 import time
 
 REPO = Path(__file__).resolve().parents[2]
@@ -35,25 +36,63 @@ before = devices()
 if STOP.exists() or before[DEVICES[0]]['vendor'] != '0x10de':
     raise SystemExit('GPU stop condition; external operator recovery required')
 assert all(v['driver'] == 'vfio-pci' for v in before.values()), before
-run = time.strftime('%Y%m%dT%H%M%SZ', time.gmtime()) + '-' + backend
+suite = os.getenv('PERF_SUITE', 'baseline')
+assert suite in ('baseline', 'path', 'offload', 'prefill', 'quality', 'flash')
+flash=suite=='flash'
+resource.setrlimit(resource.RLIMIT_CORE,(0,0))
+precision=os.getenv('PERF_PRECISION','bf16');assert precision in ('bf16','nvfp4')
+resident = backend == 'resident'
+resident_variant = os.getenv('PERF_RESIDENT_VARIANT', 'iq2')
+assert resident_variant in ('iq2', 'q2', 'mixed', 'bf16')
+kv_bf16=os.getenv('PERF_KV_BF16')=='1'
+tool = os.getenv('PERF_TOOL','kineto'); assert tool in ('kineto','nsys')
+threads=int(os.getenv('PERF_THREADS','4'));assert 1<=threads<=4
+run = time.strftime('%Y%m%dT%H%M%SZ', time.gmtime()) + '-' + backend + ('' if suite == 'baseline' else '-'+suite) + ('-nvfp4' if precision=='nvfp4' else '') + ('-kvbf16' if kv_bf16 else '') + ('-nsys' if tool=='nsys' else '') + (f'-cpu{threads}' if threads!=4 else '') + ('-traffic' if os.getenv('PERF_TRAFFIC_ONLY')=='1' else '') + ('-prefetch' if os.getenv('PERF_PREFETCH')=='1' else '')
+if resident: run += '-' + resident_variant
+if resident and 'PERF_RESIDENT_CACHE_MIB' in os.environ: run += '-cache' + str(int(os.environ['PERF_RESIDENT_CACHE_MIB']))
+if resident and os.getenv('PERF_RESIDENT_REPACK') == '0': run += '-nopack'
+if resident and os.getenv('PERF_RESIDENT_LOAD_MODE') == 'mlock': run += '-mlock'
 out = REPO / 'docs/perf/results' / run
 out.mkdir(parents=True, exist_ok=False)
-raw = Path('/workspaces/traces/perf') / run
+source = out/'source'
+if suite != 'baseline':
+    source.mkdir()
+    for p in Path(__file__).parent.iterdir():
+        if p.suffix in ('.py','.sh'):shutil.copyfile(p,source/p.name)
+local = Path('/tmp/modelos-perf'); local.mkdir(exist_ok=True)
+raw = (Path('/workspaces/traces/perf') if suite == 'baseline' else local/'traces') / run
 raw.mkdir(parents=True, exist_ok=False)
-home = BASE / ('home-' + backend)
-home.mkdir(exist_ok=True)
-venv = '/workspaces/venvs/perf-' + ('vllm' if backend in ('eager', 'profile', 'megakernel', 'ncu', 'l1') else backend)
+home = local/'homes'/backend if suite in ('prefill','quality') or resident else BASE/('home-'+backend)
+home.mkdir(parents=True,exist_ok=True)
+venv = '/workspaces/venvs/perf-' + ('vllm' if backend in ('eager', 'profile', 'megakernel', 'ncu', 'l1', 'llama','oominf','resident') else backend)
 freeze = BASE / (Path(venv).name.removeprefix('perf-') + '-freeze.txt')
 if freeze.exists(): shutil.copyfile(freeze, out / 'requirements.txt')
 job = f'''set -euo pipefail
+ulimit -c 0
 export PATH={venv}/bin:/usr/bin:/bin
 export LD_LIBRARY_PATH={venv}/lib/python3.12/site-packages/nvidia/cu13/lib:{venv}/lib/python3.12/site-packages/torch/lib:/usr/lib
-export HOME={home} TMPDIR=/tmp OMP_NUM_THREADS=4 TOKENIZERS_PARALLELISM=false
+export HOME={'/tmp/perf-home-trtllm' if backend=='trtllm' and suite in ('prefill','quality') else home} TMPDIR=/tmp OMP_NUM_THREADS={threads} TOKENIZERS_PARALLELISM=false
+mkdir -p "$HOME"
+export PYTHONUNBUFFERED=1
 export HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 VLLM_NO_USAGE_STATS=1
-export MAX_JOBS=4
+export PYTHONDONTWRITEBYTECODE=1
+export MAX_JOBS={1 if precision=='nvfp4' else 4}
 export PERF_TOKEN_BUDGET={int(os.environ.get('PERF_TOKEN_BUDGET', '8192'))}
 export PERF_ATTENTION={os.environ.get('PERF_ATTENTION', 'auto') if os.environ.get('PERF_ATTENTION', 'auto') in ('auto','xqa','triton') else 'auto'}
 export PERF_PROFILE_ONLY={'1' if os.environ.get('PERF_PROFILE_ONLY') == '1' else '0'}
+export PERF_HOST_CPU=1
+export PERF_SUITE={suite} PERF_OFFLOAD_GB={int(os.getenv('PERF_OFFLOAD_GB','4'))}
+export PERF_TOOL={tool}
+export PERF_TRAFFIC_ONLY={'1' if os.getenv('PERF_TRAFFIC_ONLY')=='1' else '0'}
+export PERF_PREFETCH={'1' if os.getenv('PERF_PREFETCH')=='1' else '0'}
+export PERF_PRECISION={precision}
+export PERF_KV_BF16={'1' if kv_bf16 else '0'}
+export PERF_FLASH_AUTO={'1' if os.getenv('PERF_FLASH_AUTO')=='1' else '0'}
+export PERF_RESIDENT_VARIANT={resident_variant}
+export PERF_RESIDENT_CACHE_MIB={int(os.getenv('PERF_RESIDENT_CACHE_MIB', '1024'))}
+export PERF_RESIDENT_REPACK={'0' if os.getenv('PERF_RESIDENT_REPACK') == '0' else '1'}
+export PERF_RESIDENT_LOAD_MODE={os.getenv('PERF_RESIDENT_LOAD_MODE', 'mmap+mlock') if os.getenv('PERF_RESIDENT_LOAD_MODE', 'mmap+mlock') in ('mmap+mlock','mlock') else 'mmap+mlock'}
+export PERF_MODEL={'/tmp/offload' if flash else '/tmp/modelos-perf/models/qwen3-0.6b-nvfp4' if precision=='nvfp4' else '/tmp/modelos-perf/models/qwen3-8b' if suite == 'offload' else '/workspaces/models/qwen3-0.6b/hf'}
 if [ {backend} = trtllm ]; then
  export LD_LIBRARY_PATH=/workspaces/build/perf/mpi/usr/lib/x86_64-linux-gnu:{venv}/lib/python3.12/site-packages/tensorrt_libs:{venv}/lib/python3.12/site-packages/tensorrt_llm/libs:{venv}/lib/python3.12/site-packages/nvidia/nccl/lib:{venv}/lib/python3.12/site-packages/nvidia/nvshmem/lib:$LD_LIBRARY_PATH
  export MPI4PY_LIBMPI=/usr/lib/x86_64-linux-gnu/libmpi.so.40
@@ -67,8 +106,10 @@ if [ -d /workspaces/build/perf/cuda/nvidia/cu13 ]; then
  export PATH=$CUDA_HOME/bin:$PATH
 fi
 cd {REPO}
-{venv}/bin/python serve/perf/bench.py --backend {backend} --out {out} --raw {raw}
+{venv}/bin/python {source/'bench.py' if suite != 'baseline' else 'serve/perf/bench.py'} --backend {backend} --out {out} --raw {raw}
 '''
+if flash:
+    job=job.replace(str(source/'bench.py'),str(source/('residentbench.py' if resident else 'flashbench.py')))
 if backend == 'ncu':
     job = job[:job.rindex(f'{venv}/bin/python')] + f'''/workspaces/build/perf/ncu/opt/nvidia/nsight-compute/2026.3.1/ncu --replay-mode range --clock-control none --cache-control none --metrics dram__bytes_op_read.sum,dram__bytes_op_write.sum,gpu__time_duration.sum --csv --log-file {out}/ncu.csv {venv}/bin/python serve/perf/profile-step.py
 {venv}/bin/python serve/perf/ncu.py {out}/ncu.csv
@@ -76,34 +117,68 @@ if backend == 'ncu':
 (BASE / 'job.sh').write_text(job)
 shutil.copyfile('/usr/share/OVMF/OVMF_VARS_4M.fd', raw / 'vars.fd')
 cmd = ['qemu-system-x86_64', '-machine', 'q35,accel=kvm', '-cpu', 'host,host-phys-bits=on',
-       '-global', 'q35-pcihost.pci-hole64-size=128G', '-smp', '4', '-m', '24576',
+       '-global', 'q35-pcihost.pci-hole64-size=128G', '-smp', '24' if flash else '4', '-m', '32768' if resident else '30000' if flash else '24576',
        '-nodefaults', '-display', 'none', '-serial', 'stdio', '-no-reboot', '-monitor', 'none',
        '-net', 'none', '-kernel', '/boot/vmlinuz-6.12.113+deb13-amd64',
-       '-initrd', str(BASE / 'init.cpio.gz'), '-append', 'console=ttyS0 panic=-1 efi=noruntime',
+       '-initrd', str(local/'disk-init.cpio.gz') if flash else str(BASE/'init.cpio.gz'), '-append', 'console=ttyS0 panic=-1 efi=noruntime',
        '-virtfs', f'local,path={BASE}/{"root-trtllm" if backend=="trtllm" else "root"},mount_tag=perfroot,security_model=none,readonly=on',
        '-virtfs', 'local,path=/workspaces,mount_tag=workspace,security_model=none',
+       '-virtfs', 'local,path=/tmp/modelos-perf,mount_tag=perflocal,security_model=none',
        '-drive', 'if=pflash,format=raw,unit=0,file=/usr/share/OVMF/OVMF_CODE_4M.fd,readonly=on',
        '-drive', f'if=pflash,format=raw,unit=1,file={raw}/vars.fd']
 for dev in DEVICES: cmd += ['-device', 'vfio-pci,host=' + dev]
-manifest = {'date_utc': run[:16], 'machine': 'g485 / modelos-vfio / RTX 5090 VFIO',
-            'boundary': 'ordinary Linux 4-vCPU 24-GiB guest; not ModelOS', 'backend': backend,
+if flash:
+    disk = f'/tmp/modelos-perf/disks/resident-{resident_variant}.raw' if resident else '/tmp/modelos-perf/disks/flashnext.raw'
+    cmd+=['-drive',f'if=none,id=weightdisk,format=raw,cache=none,aio=threads,file={disk}',
+          '-device','virtio-blk-pci,drive=weightdisk']
+manifest = {'date_utc': run[:16], 'machine': 'g485 / modelos-vfio / RTX 5090 VFIO', 'precision':precision,
+            'kv_cache_override':'bfloat16' if kv_bf16 else None,
+            'suite':suite, 'profile_tool':tool, 'traffic_only':os.getenv('PERF_TRAFFIC_ONLY')=='1',
+            'boundary': 'ordinary Linux 24-vCPU 30000-MiB guest; cache=none private model disk; not ModelOS' if flash else 'ordinary Linux 4-vCPU 24-GiB guest; not ModelOS', 'backend': backend,
             'command': cmd, 'before': before, 'raw': str(raw),
             'revision': subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=REPO, text=True).strip(),
             'script_sha256': {p.name: sha(p) for p in Path(__file__).parent.iterdir() if p.is_file()},
             'image_sha256': (BASE / 'image-sha256.txt').read_text()}
+if resident:
+    assert flash, 'resident GGUF requires PERF_SUITE=flash'
+    manifest['precision'] = ('BF16-derived IQ2_XXS routed gate/up, Q2_0 routed down, native Q4_K_M remainder, IQ4_NL PLE' if resident_variant == 'mixed' else 'GSQ-RCO mixed ' + resident_variant + ' / IQ4_NL PLE' if resident_variant != 'bf16' else 'BF16 reference')
+    manifest['boundary'] = 'ordinary Linux 24-vCPU 32768-MiB guest; cache=none private GGUF disk; not ModelOS'
+    manifest['model_input'] = json.loads((REPO/'docs/perf/results/resident-inputs'/f'{resident_variant}.json').read_text())
 manifest['job_script']=job
-manifest['checkpoint_sha256'] = sha(Path('/workspaces/models/qwen3-0.6b/hf/model.safetensors'))
+model_path = local/'offload-download/flashnext.oom' if flash else local/'models/qwen3-0.6b-nvfp4' if precision=='nvfp4' else local/'models/qwen3-8b' if suite == 'offload' else Path('/workspaces/models/qwen3-0.6b/hf')
+manifest['model_files_sha256'] = {p.name:sha(p) for p in model_path.glob('*.safetensors')}
 start = time.monotonic()
 cpu_before = resource.getrusage(resource.RUSAGE_CHILDREN)
 try:
-    with (out / 'console.log').open('w') as log:
-        process = subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
+    with (out / 'console.log').open('wb') as log:
+        process = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
+        def relay():
+            for line in process.stdout:
+                log.write(line);log.flush()
+                if not line.startswith(b'PERF_HOST_CPU '):continue
+                identifier=line.decode().strip().split()[-1]
+                if not identifier.isdecimal():continue
+                response={'id':identifier,'pid':process.pid,'clock_ticks_per_second':os.sysconf('SC_CLK_TCK'),
+                          'counter_source':'physical host /proc/QEMU_PID/stat utime+stime; all QEMU threads, includes guest time'}
+                try:
+                    stat=Path(f'/proc/{process.pid}/stat').read_text()
+                    fields=stat[stat.rfind(')')+2:].split()
+                    response['cpu_seconds']=(int(fields[11])+int(fields[12]))/response['clock_ticks_per_second']
+                    response['host_sample_monotonic_ns']=time.monotonic_ns()
+                    response['host_qemu_storage_io']={k.rstrip(':'):int(v) for k,v in (line.split() for line in Path(f'/proc/{process.pid}/io').read_text().splitlines())}
+                except Exception as exc:response['error']=repr(exc)
+                destination=raw/f'host-cpu-{identifier}.json'
+                temporary=destination.with_suffix('.tmp')
+                temporary.write_text(json.dumps(response)+'\n');temporary.replace(destination)
+        reader=threading.Thread(target=relay,daemon=True);reader.start()
         try:
             manifest['qemu_exit'] = process.wait(timeout=int(os.environ.get('PERF_TIMEOUT', '3600')))
         except BaseException:
             process.kill()
             process.wait()
             raise
+        finally:
+            reader.join()
 finally:
     manifest['wall_seconds'] = time.monotonic() - start
     cpu_after = resource.getrusage(resource.RUSAGE_CHILDREN)

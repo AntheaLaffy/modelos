@@ -1,0 +1,12 @@
+{
+  "complete_event_byte_profiles_checked": 62,
+  "boundary_clipped_copy_events": 0,
+  "date_utc": "2026-11-02T02:08:45Z",
+  "machine": "g485 / modelos-vfio / RTX 5090",
+  "real_rows_recomputed": 216,
+  "requests_recomputed": 4533,
+  "pcie_integrals_recomputed": 138,
+  "exclusive_trace_partitions_checked": 56,
+  "scope": "Actual timestamp/metric and sampled traffic arithmetic. Does not qualify missing trace events or establish causal OS attribution.",
+  "pass": true
+}

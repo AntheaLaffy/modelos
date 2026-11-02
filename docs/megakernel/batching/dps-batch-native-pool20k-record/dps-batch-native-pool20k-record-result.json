@@ -1,0 +1,99 @@
+{
+  "classification": "temporary full-stack L1 recording reference",
+  "before": {
+    "0000:02:00.0": {
+      "vendor": "0x10de",
+      "driver": "vfio-pci"
+    },
+    "0000:02:00.1": {
+      "vendor": "0x10de",
+      "driver": "vfio-pci"
+    },
+    "0000:00:0d.0": {
+      "vendor": "0x8086",
+      "driver": "vfio-pci"
+    },
+    "0000:00:0d.2": {
+      "vendor": "0x8086",
+      "driver": "vfio-pci"
+    }
+  },
+  "command": [
+    "qemu-system-x86_64",
+    "-machine",
+    "q35,accel=kvm",
+    "-cpu",
+    "host,host-phys-bits=on",
+    "-global",
+    "q35-pcihost.pci-hole64-size=128G",
+    "-smp",
+    "4",
+    "-m",
+    "24576",
+    "-nographic",
+    "-no-reboot",
+    "-monitor",
+    "none",
+    "-net",
+    "none",
+    "-kernel",
+    "/boot/vmlinuz-6.12.113+deb13-amd64",
+    "-initrd",
+    "/workspaces/megakernel/batch/batch-native-pool20k/init.cpio.gz",
+    "-append",
+    "console=ttyS0 panic=-1 loglevel=6 l1_reference_tile=16 l1_reference_grid_multiplier=1 l1_reference_block=256 l1_reference_workload=parallel",
+    "-chardev",
+    "file,id=l1,path=/workspaces/megakernel/traces/20261102-191615/events.bin",
+    "-device",
+    "virtio-serial-pci",
+    "-device",
+    "virtserialport,chardev=l1,name=modelos.l1",
+    "-device",
+    "vfio-pci,host=0000:02:00.0,rombar=0",
+    "-device",
+    "vfio-pci,host=0000:02:00.1,rombar=0",
+    "-device",
+    "vfio-pci,host=0000:00:0d.0,rombar=0",
+    "-device",
+    "vfio-pci,host=0000:00:0d.2,rombar=0",
+    "-virtfs",
+    "local,path=/workspaces/megakernel/batch/batch-native-pool20k/root,mount_tag=reference,security_model=none,readonly=on",
+    "-virtfs",
+    "local,path=/workspaces,mount_tag=workspace,security_model=none,readonly=on"
+  ],
+  "raw_directory": "/workspaces/megakernel/traces/20261102-191615",
+  "artifacts": [
+    "115e921c7bef455a017f6f9953ed5b918fe9895f3a30c1ba97d2e72b5fab8bb8  /workspaces/megakernel/batch/batch-native-pool20k/parallel.cubin",
+    "7aee189408b5f7e11c140b2717e09f1fe790995d931951d076e633f72c4a4166  /workspaces/megakernel/batch/batch-native-pool20k/root/launch-reference",
+    "a876ff6de478184f04b7509e724e802fdfaa0392793b2af9174d07ed11a5ed9b  /workspaces/megakernel/batch/batch-native-pool20k/root/recorder.so",
+    "d52921b7252f7c7cce3536066e25ec8aa3bec5aa516f9ba6e2f0555d23fb12a3  /workspaces/megakernel/batch/batch-native-pool20k/init.cpio.gz"
+  ],
+  "omit_controls": [],
+  "recording": true,
+  "qemu_exit": 0,
+  "wall_seconds": 125.01871050900081,
+  "after": {
+    "0000:02:00.0": {
+      "vendor": "0x10de",
+      "driver": "vfio-pci"
+    },
+    "0000:02:00.1": {
+      "vendor": "0x10de",
+      "driver": "vfio-pci"
+    },
+    "0000:00:0d.0": {
+      "vendor": "0x8086",
+      "driver": "vfio-pci"
+    },
+    "0000:00:0d.2": {
+      "vendor": "0x8086",
+      "driver": "vfio-pci"
+    }
+  },
+  "needs_host_reboot": false,
+  "expected_marker": "DPS_BATCH_PASS policy=0 max_batch=16 shapes=4",
+  "persistent_pass": true,
+  "reference_pass": true,
+  "trace_bytes": 65393436,
+  "trace_sha256": "ad69134800362dea554e3848e3c314fee3f121d40c3d2a05956025944e0df91c"
+}

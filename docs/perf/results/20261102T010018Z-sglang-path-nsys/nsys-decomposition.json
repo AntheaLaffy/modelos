@@ -1,0 +1,3758 @@
+{
+  "machine": "g485 / modelos-vfio / RTX 5090 VFIO",
+  "date_utc": "20261102T010018Z",
+  "backend": "sglang",
+  "profile_tool": "Nsight Systems 2026.3.2.476",
+  "report_sha256": "58281bf31577911b35f8915bd849d49ed1d1ffafdc626280203ca3835d9d01ff",
+  "sqlite_sha256": "a5bad1529a4f83ab5341bbee6a840bc4b3699b7c200615c363757b36b699b037",
+  "analysis_sha256": "c62ffbf882f6ffcd62b2892f2c0e40d6e1686d987274ceb5d177619310c70548",
+  "normalization_command": [
+    "/tmp/modelos-perf/nsys/opt/nvidia/nsight-systems/2026.3.2/target-linux-x64/nsys",
+    "export",
+    "--type=sqlite",
+    "--ts-normalize=true",
+    "--force-overwrite=true",
+    "--output",
+    "/tmp/modelos-perf/traces/20261102T010018Z-sglang-path-nsys/sglang-nsys-normalized.sqlite",
+    "/tmp/modelos-perf/traces/20261102T010018Z-sglang-path-nsys/sglang-nsys.nsys-rep"
+  ],
+  "session": {
+    "utcEpochNs": 1793581226305919405,
+    "utcTime": "2026-11-02T01:00:26",
+    "localTime": "2026-11-02T01:00:26",
+    "systemClockNs": 5035359094
+  },
+  "memcpy_kind_labels": {
+    "0": "Unknown",
+    "1": "Host-to-Device",
+    "2": "Device-to-Host",
+    "3": "Host-to-Array",
+    "4": "Array-to-Host",
+    "5": "Array-to-Array",
+    "6": "Array-to-Device",
+    "7": "Device-to-Array",
+    "8": "Device-to-Device",
+    "9": "Host-to-Host",
+    "10": "Peer-to-Peer",
+    "11": "Unified Host-to-Device",
+    "12": "Unified Device-to-Host",
+    "13": "Unified Device-to-Device"
+  },
+  "cohorts": [
+    {
+      "shape": [
+        64,
+        1
+      ],
+      "batch": 1,
+      "device_attribution_qualified": true,
+      "device_attribution_status": "no incomplete-CUDA warning; subject to profiler perturbation and stated tool limits",
+      "client_window_ns": 7062677,
+      "layer_observed_union_ns": {
+        "kernel": 1565954,
+        "copy": 7680,
+        "launch": 732332,
+        "allocation": 0,
+        "osrt": 7062677
+      },
+      "gpu_activity_union_ns": 1573634,
+      "gpu_fraction": 0.22280984957969902,
+      "kernel_fraction": 0.2217224432039013,
+      "exclusive_wall_partition_ns": {
+        "before_first_gpu": 1101549,
+        "gpu_kernel": 1565954,
+        "gpu_copy_without_kernel": 7680,
+        "gaps_inside_gpu_span": 3390475,
+        "after_last_gpu": 997019
+      },
+      "all_kernel_deletion_ceiling": 1.2848886509289261,
+      "all_copy_deletion_ceiling": 1.0010885901156301,
+      "fusion_required_kernel_reduction_for_1_3x": 1.0408023086639449,
+      "elementwise_named_kernel_union_ns": 202007,
+      "elementwise_complete_deletion_ceiling": 1.0294442088017643,
+      "kernels": {
+        "void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_64x64_32x6_tn_align8>(T1::Params)": {
+          "calls": 56,
+          "sum_ns": 437969
+        },
+        "void cutlass::Kernel2<cutlass_80_wmma_tensorop_bf16_s161616gemm_bf16_32x32_128x2_tn_align8>(T1::Params)": {
+          "calls": 28,
+          "sum_ns": 233905
+        },
+        "_fwd_kernel": {
+          "calls": 28,
+          "sum_ns": 196443
+        },
+        "std::enable_if<!T7, void>::type internal::gemvx::kernel<int, int, __nv_bfloat16, __nv_bfloat16, __nv_bfloat16, float, (bool)0, (bool)1, (bool)1, (bool)0, (int)6, (bool)0, cublasGemvParamsEx<int, cublasGemvTensorStridedBatched<const __nv_bfloat16>, cublasGemvTensorStridedBatched<const __nv_bfloat16>, cublasGemvTensorStridedBatched<__nv_bfloat16>, float>>(T13)": {
+          "calls": 1,
+          "sum_ns": 192762
+        },
+        "void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_64x64_32x10_tn_align8>(T1::Params)": {
+          "calls": 28,
+          "sum_ns": 142620
+        },
+        "kernel_cutlass_kernel_flashinfernormkernelsfused_add_rmsnormFusedAddRMSNormKernel_object_at__tensorptrbf16gmemalign128oi64102410241_tensorptrbf16gmemalign128oi64102410241_tensorptrbf16gme_0": {
+          "calls": 56,
+          "sum_ns": 82014
+        },
+        "void at::native::elementwise_kernel<(int)128, (int)4, void at::native::gpu_kernel_impl_nocast<at::native::direct_copy_kernel_cuda(at::TensorIteratorBase &)::[lambda() (instance 3)]::operator ()() const::[lambda() (instance 12)]::operator ()() const::[lambda(c10::BFloat16) (instance 1)]>(at::TensorIteratorBase &, const T1 &)::[lambda(int) (instance 1)]>(int, T3)": {
+          "calls": 56,
+          "sum_ns": 79324
+        },
+        "void cublasLt::splitKreduce_kernel<(int)32, (int)16, int, __nv_bfloat16, __nv_bfloat16, float, __nv_bfloat16, (bool)0, __nv_bfloat16, __nv_bfloat16, __nv_bfloat16, (bool)1, (bool)0, (bool)0, (bool)0>(cublasLt::cublasSplitKParams<T6>, const T4 *, const T10 *, T9 *, T5 *, const T6 *, const T6 *, const T11 *, const T4 *, T11 *, void *, long, T6 *, int *, T6 *, T6 *, const T6 *, const T6 *, const T6 *, const T6 *, const T6 *)": {
+          "calls": 56,
+          "sum_ns": 59293
+        },
+        "void sglang::fused_qknorm_half_warp<(bool)1, __nv_bfloat16>(sglang::QKNormParams)": {
+          "calls": 28,
+          "sum_ns": 38458
+        },
+        "void sglang::fused_rope_kernel<(bool)1, (long)128, (bool)1, __nv_bfloat16, __nv_bfloat16, long, (unsigned int)16>(sglang::FusedRopeParams)": {
+          "calls": 28,
+          "sum_ns": 31519
+        },
+        "void sglang::act_and_mul_kernel<__nv_bfloat16, (sglang::ActivationKind)0, (bool)1, (bool)0, (bool)0, (bool)0, (bool)0, (bool)0>(sglang::ActivationParams)": {
+          "calls": 28,
+          "sum_ns": 29088
+        },
+        "void sglang::store_kvcache_kernel<(long)2048, (long)2048, (unsigned int)128, (bool)1, long>(sglang::StoreKVCacheParams)": {
+          "calls": 28,
+          "sum_ns": 20704
+        },
+        "void at::native::unrolled_elementwise_kernel<at::native::direct_copy_kernel_cuda(at::TensorIteratorBase &)::[lambda() (instance 3)]::operator ()() const::[lambda() (instance 4)]::operator ()() const::[lambda(long) (instance 1)], std::array<char *, (unsigned long)2>, (int)4, TrivialOffsetCalculator<(int)1, unsigned int>, TrivialOffsetCalculator<(int)1, unsigned int>, at::native::memory::LoadWithCast<(int)1>, at::native::memory::StoreWithCast<(int)1>>(int, T1, T2, T4, T5, T6, T7)": {
+          "calls": 8,
+          "sum_ns": 6496
+        },
+        "void at::native::reduce_kernel<(int)512, (int)1, at::native::ReduceOp<float, at::native::ArgMaxOps<float>, unsigned int, long, (int)4, (int)4>>(T3)": {
+          "calls": 1,
+          "sum_ns": 4800
+        },
+        "void at::native::index_elementwise_kernel<(int)128, (int)4, void at::native::gpu_index_kernel<void at::native::index_kernel_impl<at::native::OpaqueType<(int)2>>(at::TensorIteratorBase &, c10::ArrayRef<long>, c10::ArrayRef<long>)::[lambda(char *, const char *, long) (instance 1)]>(at::TensorIteratorBase &, c10::ArrayRef<long>, c10::ArrayRef<long>, const T1 &, bool)::[lambda(int) (instance 1)]>(long, T3)": {
+          "calls": 1,
+          "sum_ns": 4736
+        },
+        "void at::native::index_elementwise_kernel<(int)128, (int)4, void at::native::gpu_index_kernel<void at::native::index_put_kernel_impl<at::native::OpaqueType<(int)8>>(at::TensorIterator &, c10::ArrayRef<long>, c10::ArrayRef<long>)::[lambda(char *, const char *, long) (instance 1)]>(at::TensorIteratorBase &, c10::ArrayRef<long>, c10::ArrayRef<long>, const T1 &, bool)::[lambda(int) (instance 1)]>(long, T3)": {
+          "calls": 2,
+          "sum_ns": 2912
+        },
+        "void at_cuda_detail::cub::detail::scan::DeviceScanKernel<at_cuda_detail::cub::detail::scan::policy_hub<long, long, long, unsigned int, std::plus<long>>::Policy1000, const long *, long *, at_cuda_detail::cub::ScanTileState<long, (bool)1>, std::plus<long>, at_cuda_detail::cub::NullType, unsigned int, long, (bool)0, at_cuda_detail::cub::NullType>(T2, T3, T4, int, T5, T6, T7)": {
+          "calls": 3,
+          "sum_ns": 2752
+        },
+        "void at::native::vectorized_elementwise_kernel<(int)2, at::native::CUDAFunctorOnSelf_add<long>, std::array<char *, (unsigned long)2>, (bool)0>(int, T2, T3)": {
+          "calls": 3,
+          "sum_ns": 2240
+        },
+        "void at::native::unrolled_elementwise_kernel<at::native::direct_copy_kernel_cuda(at::TensorIteratorBase &)::[lambda() (instance 3)]::operator ()() const::[lambda() (instance 3)]::operator ()() const::[lambda(int) (instance 1)], std::array<char *, (unsigned long)2>, (int)4, TrivialOffsetCalculator<(int)1, unsigned int>, TrivialOffsetCalculator<(int)1, unsigned int>, at::native::memory::LoadWithCast<(int)1>, at::native::memory::StoreWithCast<(int)1>>(int, T1, T2, T4, T5, T6, T7)": {
+          "calls": 2,
+          "sum_ns": 1568
+        },
+        "void at_cuda_detail::cub::detail::scan::DeviceScanInitKernel<at_cuda_detail::cub::ScanTileState<long, (bool)1>>(T1, int)": {
+          "calls": 3,
+          "sum_ns": 1440
+        },
+        "write_req_to_token_pool_triton": {
+          "calls": 1,
+          "sum_ns": 1311
+        },
+        "void at::native::vectorized_gather_kernel<(int)16, long>(char *, char *, T2 *, int, long, long, long, long, bool)": {
+          "calls": 1,
+          "sum_ns": 1248
+        },
+        "kernel_cutlass_kernel_flashinfernormkernelsrmsnormRMSNormKernel_object_at__tensorptrbf16gmemalign128oi64102410241_tensorptrbf16gmemalign16o10241_tensorptrbf16gmemalign128oi64102410241___T_0": {
+          "calls": 1,
+          "sum_ns": 1088
+        },
+        "compute_position_kernel": {
+          "calls": 1,
+          "sum_ns": 896
+        },
+        "softcap_inplace_logits_kernel": {
+          "calls": 1,
+          "sum_ns": 864
+        },
+        "_small_copy_kernel": {
+          "calls": 1,
+          "sum_ns": 767
+        },
+        "void at::native::vectorized_elementwise_kernel<(int)2, at::native::FillFunctor<long>, std::array<char *, (unsigned long)1>, (bool)0>(int, T2, T3)": {
+          "calls": 1,
+          "sum_ns": 640
+        },
+        "create_flashinfer_kv_indices_triton": {
+          "calls": 1,
+          "sum_ns": 576
+        }
+      },
+      "copies": {
+        "2": {
+          "calls": 1,
+          "sum_ns": 352,
+          "bytes": 8
+        },
+        "1": {
+          "calls": 13,
+          "sum_ns": 3520,
+          "bytes": 580
+        },
+        "8": {
+          "calls": 6,
+          "sum_ns": 3104,
+          "bytes": 132120
+        },
+        "memset": {
+          "calls": 1,
+          "sum_ns": 704,
+          "bytes": 4
+        }
+      },
+      "boundary_clipped_copy_events": 0,
+      "cuda_apis": {
+        "cudaGraphLaunch_v10000": {
+          "calls": 29,
+          "sum_ns": 277192
+        },
+        "cudaLaunchKernel_v7000": {
+          "calls": 81,
+          "sum_ns": 239873
+        },
+        "cuLaunchKernelEx": {
+          "calls": 33,
+          "sum_ns": 118637
+        },
+        "cudaLaunchKernelExC_v11060": {
+          "calls": 28,
+          "sum_ns": 96630
+        },
+        "cudaMemcpyAsync_v3020": {
+          "calls": 19,
+          "sum_ns": 73418
+        },
+        "cudaEventQuery_v3020": {
+          "calls": 15,
+          "sum_ns": 14905
+        },
+        "cudaEventRecordWithFlags_v11010": {
+          "calls": 18,
+          "sum_ns": 12951
+        },
+        "cuKernelGetName": {
+          "calls": 81,
+          "sum_ns": 10192
+        },
+        "cudaMemsetAsync_v3020": {
+          "calls": 1,
+          "sum_ns": 8502
+        },
+        "cudaStreamIsCapturing_v10000": {
+          "calls": 35,
+          "sum_ns": 8072
+        },
+        "cudaStreamWaitEvent_v3020": {
+          "calls": 3,
+          "sum_ns": 4011
+        },
+        "cudaEventCreateWithFlags_v3020": {
+          "calls": 4,
+          "sum_ns": 3547
+        },
+        "cudaEventSynchronize_v3020": {
+          "calls": 1,
+          "sum_ns": 3256
+        },
+        "cudaEventDestroy_v3020": {
+          "calls": 4,
+          "sum_ns": 3035
+        },
+        "cudaEventRecord_v3020": {
+          "calls": 1,
+          "sum_ns": 1344
+        }
+      },
+      "osrt": {
+        "pthread_cond_timedwait": {
+          "calls": 12,
+          "sum_ns": 77690576
+        },
+        "epoll_wait": {
+          "calls": 20,
+          "sum_ns": 63426748
+        },
+        "sem_clockwait": {
+          "calls": 3,
+          "sum_ns": 21188031
+        },
+        "poll": {
+          "calls": 5,
+          "sum_ns": 20989101
+        },
+        "clock_nanosleep": {
+          "calls": 2,
+          "sum_ns": 14125354
+        },
+        "epoll_pwait": {
+          "calls": 5,
+          "sum_ns": 13201458
+        },
+        "read": {
+          "calls": 4,
+          "sum_ns": 7067186
+        },
+        "sem_wait": {
+          "calls": 2,
+          "sum_ns": 7010836
+        },
+        "write": {
+          "calls": 12,
+          "sum_ns": 30520
+        },
+        "send": {
+          "calls": 3,
+          "sum_ns": 13847
+        },
+        "recv": {
+          "calls": 3,
+          "sum_ns": 7390
+        },
+        "epoll_ctl": {
+          "calls": 1,
+          "sum_ns": 2261
+        },
+        "flock": {
+          "calls": 1,
+          "sum_ns": 1443
+        }
+      },
+      "engine_metric_deltas": {
+        "sglang:time_to_first_token_seconds_sum": 0.006169202000009477,
+        "sglang:time_to_first_token_seconds_count": 1.0,
+        "sglang:e2e_request_latency_seconds_sum": 0.006169202000009477,
+        "sglang:e2e_request_latency_seconds_count": 1.0,
+        "sglang:queue_time_seconds_sum": 0.00012651200000846075,
+        "sglang:queue_time_seconds_count": 1.0
+      },
+      "engine_metric_counts": {
+        "sglang:time_to_first_token_seconds": 1.0,
+        "sglang:e2e_request_latency_seconds": 1.0,
+        "sglang:queue_time_seconds": 1.0
+      },
+      "engine_mean_seconds_with_exact_cohort_count": {
+        "sglang:time_to_first_token_seconds": 0.006169202000009477,
+        "sglang:e2e_request_latency_seconds": 0.006169202000009477,
+        "sglang:queue_time_seconds": 0.00012651200000846075
+      },
+      "client_request_mean_seconds": 0.0069739000000055285,
+      "engine_metric_note": "Only means with histogram count delta exactly equal to request count are admitted; native histogram boundaries differ by engine. No per-request distribution is inferred from sums."
+    },
+    {
+      "shape": [
+        64,
+        1
+      ],
+      "batch": 16,
+      "device_attribution_qualified": true,
+      "device_attribution_status": "no incomplete-CUDA warning; subject to profiler perturbation and stated tool limits",
+      "client_window_ns": 26611879,
+      "layer_observed_union_ns": {
+        "kernel": 8953266,
+        "copy": 55136,
+        "launch": 2701489,
+        "allocation": 44521,
+        "osrt": 26611879
+      },
+      "gpu_activity_union_ns": 9008114,
+      "gpu_fraction": 0.33849973540011963,
+      "kernel_fraction": 0.33643870092750683,
+      "exclusive_wall_partition_ns": {
+        "before_first_gpu": 2165812,
+        "gpu_kernel": 8953266,
+        "gpu_copy_without_kernel": 54848,
+        "gaps_inside_gpu_span": 11482898,
+        "after_last_gpu": 3955055
+      },
+      "all_kernel_deletion_ceiling": 1.5070197755622143,
+      "all_copy_deletion_ceiling": 1.0020761582096118,
+      "fusion_required_kernel_reduction_for_1_3x": 0.6859176133216469,
+      "elementwise_named_kernel_union_ns": 849890,
+      "elementwise_complete_deletion_ceiling": 1.0329900769696005,
+      "kernels": {
+        "void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_256x128_32x3_tn_align8>(T1::Params)": {
+          "calls": 56,
+          "sum_ns": 2821870
+        },
+        "void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_128x64_64x3_tn_align8>(T1::Params)": {
+          "calls": 84,
+          "sum_ns": 2002314
+        },
+        "_fwd_kernel": {
+          "calls": 84,
+          "sum_ns": 771687
+        },
+        "void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_64x64_32x6_tn_align8>(T1::Params)": {
+          "calls": 84,
+          "sum_ns": 668339
+        },
+        "void cutlass::Kernel2<cutlass_80_wmma_tensorop_bf16_s161616gemm_bf16_16x16_128x2_tn_align8>(T1::Params)": {
+          "calls": 2,
+          "sum_ns": 386645
+        },
+        "void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_64x64_64x6_tn_align8>(T1::Params)": {
+          "calls": 56,
+          "sum_ns": 355856
+        },
+        "kernel_cutlass_kernel_flashinfernormkernelsfused_add_rmsnormFusedAddRMSNormKernel_object_at__tensorptrbf16gmemalign128oi64102410241_tensorptrbf16gmemalign128oi64102410241_tensorptrbf16gme_0": {
+          "calls": 168,
+          "sum_ns": 292276
+        },
+        "void at::native::elementwise_kernel<(int)128, (int)4, void at::native::gpu_kernel_impl_nocast<at::native::direct_copy_kernel_cuda(at::TensorIteratorBase &)::[lambda() (instance 3)]::operator ()() const::[lambda() (instance 12)]::operator ()() const::[lambda(c10::BFloat16) (instance 1)]>(at::TensorIteratorBase &, const T1 &)::[lambda(int) (instance 1)]>(int, T3)": {
+          "calls": 168,
+          "sum_ns": 268247
+        },
+        "void cutlass::Kernel2<cutlass_80_wmma_tensorop_bf16_s161616gemm_bf16_32x32_128x2_tn_align8>(T1::Params)": {
+          "calls": 28,
+          "sum_ns": 234930
+        },
+        "std::enable_if<!T7, void>::type internal::gemvx::kernel<int, int, __nv_bfloat16, __nv_bfloat16, __nv_bfloat16, float, (bool)0, (bool)1, (bool)1, (bool)0, (int)6, (bool)0, cublasGemvParamsEx<int, cublasGemvTensorStridedBatched<const __nv_bfloat16>, cublasGemvTensorStridedBatched<const __nv_bfloat16>, cublasGemvTensorStridedBatched<__nv_bfloat16>, float>>(T13)": {
+          "calls": 1,
+          "sum_ns": 194810
+        },
+        "void sglang::fused_qknorm_half_warp<(bool)1, __nv_bfloat16>(sglang::QKNormParams)": {
+          "calls": 84,
+          "sum_ns": 178738
+        },
+        "void sglang::fused_rope_kernel<(bool)1, (long)128, (bool)1, __nv_bfloat16, __nv_bfloat16, long, (unsigned int)16>(sglang::FusedRopeParams)": {
+          "calls": 84,
+          "sum_ns": 157405
+        },
+        "void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_64x64_32x10_tn_align8>(T1::Params)": {
+          "calls": 28,
+          "sum_ns": 144029
+        },
+        "void sglang::act_and_mul_kernel<__nv_bfloat16, (sglang::ActivationKind)0, (bool)1, (bool)0, (bool)0, (bool)0, (bool)0, (bool)0>(sglang::ActivationParams)": {
+          "calls": 84,
+          "sum_ns": 143903
+        },
+        "void cublasLt::splitKreduce_kernel<(int)32, (int)16, int, __nv_bfloat16, __nv_bfloat16, float, __nv_bfloat16, (bool)0, __nv_bfloat16, __nv_bfloat16, __nv_bfloat16, (bool)1, (bool)0, (bool)0, (bool)0>(cublasLt::cublasSplitKParams<T6>, const T4 *, const T10 *, T9 *, T5 *, const T6 *, const T6 *, const T11 *, const T4 *, T11 *, void *, long, T6 *, int *, T6 *, T6 *, const T6 *, const T6 *, const T6 *, const T6 *, const T6 *)": {
+          "calls": 112,
+          "sum_ns": 129340
+        },
+        "void sglang::store_kvcache_kernel<(long)2048, (long)2048, (unsigned int)128, (bool)1, long>(sglang::StoreKVCacheParams)": {
+          "calls": 84,
+          "sum_ns": 89183
+        },
+        "void at::native::unrolled_elementwise_kernel<at::native::direct_copy_kernel_cuda(at::TensorIteratorBase &)::[lambda() (instance 3)]::operator ()() const::[lambda() (instance 4)]::operator ()() const::[lambda(long) (instance 1)], std::array<char *, (unsigned long)2>, (int)4, TrivialOffsetCalculator<(int)1, unsigned int>, TrivialOffsetCalculator<(int)1, unsigned int>, at::native::memory::LoadWithCast<(int)1>, at::native::memory::StoreWithCast<(int)1>>(int, T1, T2, T4, T5, T6, T7)": {
+          "calls": 37,
+          "sum_ns": 31198
+        },
+        "void at::native::reduce_kernel<(int)512, (int)1, at::native::ReduceOp<float, at::native::ArgMaxOps<float>, unsigned int, long, (int)4, (int)4>>(T3)": {
+          "calls": 3,
+          "sum_ns": 15391
+        },
+        "void at::native::unrolled_elementwise_kernel<at::native::direct_copy_kernel_cuda(at::TensorIteratorBase &)::[lambda() (instance 3)]::operator ()() const::[lambda() (instance 3)]::operator ()() const::[lambda(int) (instance 1)], std::array<char *, (unsigned long)2>, (int)4, TrivialOffsetCalculator<(int)1, unsigned int>, TrivialOffsetCalculator<(int)1, unsigned int>, at::native::memory::LoadWithCast<(int)1>, at::native::memory::StoreWithCast<(int)1>>(int, T1, T2, T4, T5, T6, T7)": {
+          "calls": 19,
+          "sum_ns": 12640
+        },
+        "void at::native::index_elementwise_kernel<(int)128, (int)4, void at::native::gpu_index_kernel<void at::native::index_kernel_impl<at::native::OpaqueType<(int)4>>(at::TensorIteratorBase &, c10::ArrayRef<long>, c10::ArrayRef<long>)::[lambda(char *, const char *, long) (instance 1)]>(at::TensorIteratorBase &, c10::ArrayRef<long>, c10::ArrayRef<long>, const T1 &, bool)::[lambda(int) (instance 1)]>(long, T3)": {
+          "calls": 10,
+          "sum_ns": 12224
+        },
+        "void at::native::index_elementwise_kernel<(int)128, (int)4, void at::native::gpu_index_kernel<void at::native::index_put_kernel_impl<at::native::OpaqueType<(int)8>>(at::TensorIterator &, c10::ArrayRef<long>, c10::ArrayRef<long>)::[lambda(char *, const char *, long) (instance 1)]>(at::TensorIteratorBase &, c10::ArrayRef<long>, c10::ArrayRef<long>, const T1 &, bool)::[lambda(int) (instance 1)]>(long, T3)": {
+          "calls": 6,
+          "sum_ns": 9568
+        },
+        "void at_cuda_detail::cub::detail::scan::DeviceScanKernel<at_cuda_detail::cub::detail::scan::policy_hub<long, long, long, unsigned int, std::plus<long>>::Policy1000, const long *, long *, at_cuda_detail::cub::ScanTileState<long, (bool)1>, std::plus<long>, at_cuda_detail::cub::NullType, unsigned int, long, (bool)0, at_cuda_detail::cub::NullType>(T2, T3, T4, int, T5, T6, T7)": {
+          "calls": 9,
+          "sum_ns": 9504
+        },
+        "void at::native::vectorized_elementwise_kernel<(int)2, at::native::FillFunctor<long>, std::array<char *, (unsigned long)1>, (bool)0>(int, T2, T3)": {
+          "calls": 16,
+          "sum_ns": 7904
+        },
+        "void at::native::vectorized_elementwise_kernel<(int)2, at::native::CUDAFunctorOnSelf_add<long>, std::array<char *, (unsigned long)2>, (bool)0>(int, T2, T3)": {
+          "calls": 9,
+          "sum_ns": 7680
+        },
+        "void at::native::vectorized_gather_kernel<(int)16, long>(char *, char *, T2 *, int, long, long, long, long, bool)": {
+          "calls": 5,
+          "sum_ns": 7391
+        },
+        "void at::native::<unnamed>::CatArrayBatchedCopy_alignedK_contig<at::native::<unnamed>::OpaqueType<(unsigned int)4>, unsigned int, (int)1, (int)128, (int)1, (int)16>(T1 *, at::native::<unnamed>::CatArrInputTensorMetadata<T1, T2, T4, T5>, at::native::<unnamed>::TensorSizeStride<T2, (unsigned int)4>, int, T2)": {
+          "calls": 8,
+          "sum_ns": 7328
+        },
+        "void at::native::index_elementwise_kernel<(int)128, (int)4, void at::native::gpu_index_kernel<void at::native::index_kernel_impl<at::native::OpaqueType<(int)8>>(at::TensorIteratorBase &, c10::ArrayRef<long>, c10::ArrayRef<long>)::[lambda(char *, const char *, long) (instance 1)]>(at::TensorIteratorBase &, c10::ArrayRef<long>, c10::ArrayRef<long>, const T1 &, bool)::[lambda(int) (instance 1)]>(long, T3)": {
+          "calls": 4,
+          "sum_ns": 6720
+        },
+        "softcap_inplace_logits_kernel": {
+          "calls": 3,
+          "sum_ns": 5344
+        },
+        "write_req_to_token_pool_triton": {
+          "calls": 3,
+          "sum_ns": 4992
+        },
+        "void at::native::index_elementwise_kernel<(int)128, (int)4, void at::native::gpu_index_kernel<void at::native::index_kernel_impl<at::native::OpaqueType<(int)2>>(at::TensorIteratorBase &, c10::ArrayRef<long>, c10::ArrayRef<long>)::[lambda(char *, const char *, long) (instance 1)]>(at::TensorIteratorBase &, c10::ArrayRef<long>, c10::ArrayRef<long>, const T1 &, bool)::[lambda(int) (instance 1)]>(long, T3)": {
+          "calls": 1,
+          "sum_ns": 4896
+        },
+        "void at_cuda_detail::cub::detail::scan::DeviceScanInitKernel<at_cuda_detail::cub::ScanTileState<long, (bool)1>>(T1, int)": {
+          "calls": 9,
+          "sum_ns": 4320
+        },
+        "kernel_cutlass_kernel_flashinfernormkernelsrmsnormRMSNormKernel_object_at__tensorptrbf16gmemalign128oi64102410241_tensorptrbf16gmemalign16o10241_tensorptrbf16gmemalign128oi64102410241___T_0": {
+          "calls": 3,
+          "sum_ns": 4192
+        },
+        "void at::native::<unnamed>::CatArrayBatchedCopy_alignedK_contig<at::native::<unnamed>::OpaqueType<(unsigned int)8>, unsigned int, (int)1, (int)128, (int)1, (int)16>(T1 *, at::native::<unnamed>::CatArrInputTensorMetadata<T1, T2, T4, T5>, at::native::<unnamed>::TensorSizeStride<T2, (unsigned int)4>, int, T2)": {
+          "calls": 4,
+          "sum_ns": 3552
+        },
+        "compute_position_kernel": {
+          "calls": 3,
+          "sum_ns": 3008
+        },
+        "_small_copy_kernel": {
+          "calls": 3,
+          "sum_ns": 2496
+        },
+        "void at::native::<unnamed>::CatArrayBatchedCopy_alignedK_contig<at::native::<unnamed>::OpaqueType<(unsigned int)4>, unsigned int, (int)2, (int)128, (int)1, (int)16>(T1 *, at::native::<unnamed>::CatArrInputTensorMetadata<T1, T2, T4, T5>, at::native::<unnamed>::TensorSizeStride<T2, (unsigned int)4>, int, T2)": {
+          "calls": 2,
+          "sum_ns": 2240
+        },
+        "create_flashinfer_kv_indices_triton": {
+          "calls": 3,
+          "sum_ns": 1760
+        }
+      },
+      "copies": {
+        "2": {
+          "calls": 3,
+          "sum_ns": 1056,
+          "bytes": 128
+        },
+        "8": {
+          "calls": 44,
+          "sum_ns": 23200,
+          "bytes": 2113920
+        },
+        "1": {
+          "calls": 41,
+          "sum_ns": 11648,
+          "bytes": 9400
+        },
+        "memset": {
+          "calls": 31,
+          "sum_ns": 19232,
+          "bytes": 11712
+        }
+      },
+      "boundary_clipped_copy_events": 0,
+      "cuda_apis": {
+        "cudaGraphLaunch_v10000": {
+          "calls": 87,
+          "sum_ns": 1114414
+        },
+        "cudaEventSynchronize_v3020": {
+          "calls": 3,
+          "sum_ns": 990124
+        },
+        "cudaLaunchKernel_v7000": {
+          "calls": 308,
+          "sum_ns": 911729
+        },
+        "cudaMemcpyAsync_v3020": {
+          "calls": 85,
+          "sum_ns": 376895
+        },
+        "cuLaunchKernelEx": {
+          "calls": 99,
+          "sum_ns": 367911
+        },
+        "cudaLaunchKernelExC_v11060": {
+          "calls": 84,
+          "sum_ns": 300011
+        },
+        "cudaEventQuery_v3020": {
+          "calls": 68,
+          "sum_ns": 58934
+        },
+        "cudaHostAlloc_v3020": {
+          "calls": 4,
+          "sum_ns": 44521
+        },
+        "cudaEventRecordWithFlags_v11010": {
+          "calls": 56,
+          "sum_ns": 40624
+        },
+        "cuKernelGetName": {
+          "calls": 308,
+          "sum_ns": 39422
+        },
+        "cudaStreamIsCapturing_v10000": {
+          "calls": 109,
+          "sum_ns": 25931
+        },
+        "cudaMemsetAsync_v3020": {
+          "calls": 3,
+          "sum_ns": 19457
+        },
+        "cudaStreamWaitEvent_v3020": {
+          "calls": 9,
+          "sum_ns": 12100
+        },
+        "cudaEventCreateWithFlags_v3020": {
+          "calls": 12,
+          "sum_ns": 11447
+        },
+        "cudaEventDestroy_v3020": {
+          "calls": 12,
+          "sum_ns": 8910
+        },
+        "cuLaunchKernel": {
+          "calls": 2,
+          "sum_ns": 7424
+        },
+        "cudaEventRecord_v3020": {
+          "calls": 3,
+          "sum_ns": 3828
+        },
+        "cuKernelGetFunction": {
+          "calls": 2,
+          "sum_ns": 2091
+        }
+      },
+      "osrt": {
+        "pthread_cond_timedwait": {
+          "calls": 36,
+          "sum_ns": 297574535
+        },
+        "epoll_wait": {
+          "calls": 59,
+          "sum_ns": 238726866
+        },
+        "sem_wait": {
+          "calls": 19,
+          "sum_ns": 198427510
+        },
+        "sem_clockwait": {
+          "calls": 3,
+          "sum_ns": 79835637
+        },
+        "poll": {
+          "calls": 9,
+          "sum_ns": 79036679
+        },
+        "clock_nanosleep": {
+          "calls": 2,
+          "sum_ns": 53223758
+        },
+        "epoll_pwait": {
+          "calls": 11,
+          "sum_ns": 37909673
+        },
+        "read": {
+          "calls": 7,
+          "sum_ns": 26620692
+        },
+        "pthread_create": {
+          "calls": 2,
+          "sum_ns": 485089
+        },
+        "write": {
+          "calls": 107,
+          "sum_ns": 361942
+        },
+        "send": {
+          "calls": 9,
+          "sum_ns": 29018
+        },
+        "recv": {
+          "calls": 10,
+          "sum_ns": 20374
+        },
+        "pthread_cond_signal": {
+          "calls": 9,
+          "sum_ns": 17328
+        },
+        "accept4": {
+          "calls": 3,
+          "sum_ns": 8126
+        },
+        "flock": {
+          "calls": 3,
+          "sum_ns": 4591
+        },
+        "mmap64": {
+          "calls": 1,
+          "sum_ns": 2669
+        },
+        "epoll_ctl": {
+          "calls": 1,
+          "sum_ns": 1358
+        }
+      },
+      "engine_metric_deltas": {
+        "sglang:time_to_first_token_seconds_sum": 0.2822954820000234,
+        "sglang:time_to_first_token_seconds_count": 16.0,
+        "sglang:e2e_request_latency_seconds_sum": 0.2822954820000234,
+        "sglang:e2e_request_latency_seconds_count": 16.0,
+        "sglang:queue_time_seconds_sum": 0.010676639000067212,
+        "sglang:queue_time_seconds_count": 16.0
+      },
+      "engine_metric_counts": {
+        "sglang:time_to_first_token_seconds": 16.0,
+        "sglang:e2e_request_latency_seconds": 16.0,
+        "sglang:queue_time_seconds": 16.0
+      },
+      "engine_mean_seconds_with_exact_cohort_count": {
+        "sglang:time_to_first_token_seconds": 0.017643467625001463,
+        "sglang:e2e_request_latency_seconds": 0.017643467625001463,
+        "sglang:queue_time_seconds": 0.0006672899375042007
+      },
+      "client_request_mean_seconds": 0.02347507168749985,
+      "engine_metric_note": "Only means with histogram count delta exactly equal to request count are admitted; native histogram boundaries differ by engine. No per-request distribution is inferred from sums."
+    },
+    {
+      "shape": [
+        128,
+        128
+      ],
+      "batch": 1,
+      "device_attribution_qualified": true,
+      "device_attribution_status": "no incomplete-CUDA warning; subject to profiler perturbation and stated tool limits",
+      "client_window_ns": 172181934,
+      "layer_observed_union_ns": {
+        "kernel": 156482375,
+        "copy": 663309,
+        "launch": 14146411,
+        "allocation": 0,
+        "osrt": 172181934
+      },
+      "gpu_activity_union_ns": 156692482,
+      "gpu_fraction": 0.9100402020109729,
+      "kernel_fraction": 0.9088199404241795,
+      "exclusive_wall_partition_ns": {
+        "before_first_gpu": 1490719,
+        "gpu_kernel": 156482375,
+        "gpu_copy_without_kernel": 210107,
+        "gaps_inside_gpu_span": 13068179,
+        "after_last_gpu": 930554
+      },
+      "all_kernel_deletion_ceiling": 10.967310228268195,
+      "all_copy_deletion_ceiling": 1.0038672709742165,
+      "fusion_required_kernel_reduction_for_1_3x": 0.253921839194596,
+      "elementwise_named_kernel_union_ns": 16078610,
+      "elementwise_complete_deletion_ceiling": 1.1029997926245312,
+      "kernels": {
+        "std::enable_if<!T7, void>::type internal::gemvx::kernel<int, int, __nv_bfloat16, __nv_bfloat16, __nv_bfloat16, float, (bool)0, (bool)1, (bool)1, (bool)0, (int)6, (bool)0, cublasGemvParamsEx<int, cublasGemvTensorStridedBatched<const __nv_bfloat16>, cublasGemvTensorStridedBatched<const __nv_bfloat16>, cublasGemvTensorStridedBatched<__nv_bfloat16>, float>>(T13)": {
+          "calls": 14352,
+          "sum_ns": 124593149
+        },
+        "_fwd_grouped_kernel_stage1": {
+          "calls": 3556,
+          "sum_ns": 6263818
+        },
+        "_fwd_kernel_stage2": {
+          "calls": 3556,
+          "sum_ns": 5786743
+        },
+        "kernel_cutlass_kernel_flashinfernormkernelsfused_add_rmsnormFusedAddRMSNormKernel_object_at__tensorptrbf16gmemalign128oi64102410241_tensorptrbf16gmemalign128oi64102410241_tensorptrbf16gme_0": {
+          "calls": 7168,
+          "sum_ns": 5560445
+        },
+        "void sglang::act_and_mul_kernel<__nv_bfloat16, (sglang::ActivationKind)0, (bool)1, (bool)0, (bool)0, (bool)0, (bool)0, (bool)0>(sglang::ActivationParams)": {
+          "calls": 3584,
+          "sum_ns": 3027909
+        },
+        "void sglang::fused_qknorm_half_warp<(bool)1, __nv_bfloat16>(sglang::QKNormParams)": {
+          "calls": 3584,
+          "sum_ns": 2603390
+        },
+        "void sglang::fused_rope_kernel<(bool)1, (long)128, (bool)1, __nv_bfloat16, __nv_bfloat16, long, (unsigned int)16>(sglang::FusedRopeParams)": {
+          "calls": 3584,
+          "sum_ns": 2555607
+        },
+        "void sglang::store_kvcache_kernel<(long)2048, (long)2048, (unsigned int)128, (bool)1, long>(sglang::StoreKVCacheParams)": {
+          "calls": 3584,
+          "sum_ns": 2228093
+        },
+        "void at::native::reduce_kernel<(int)512, (int)1, at::native::ReduceOp<float, at::native::ArgMaxOps<float>, unsigned int, long, (int)4, (int)4>>(T3)": {
+          "calls": 128,
+          "sum_ns": 571949
+        },
+        "void at::native::<unnamed>::indexSelectSmallIndex<c10::BFloat16, long, unsigned int, (int)2, (int)2, (int)-2>(at::cuda::detail::TensorInfo<T1, T3>, at::cuda::detail::TensorInfo<const T1, T3>, at::cuda::detail::TensorInfo<const T2, T3>, int, int, T3, long)": {
+          "calls": 127,
+          "sum_ns": 491595
+        },
+        "void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_128x64_64x3_tn_align8>(T1::Params)": {
+          "calls": 28,
+          "sum_ns": 398547
+        },
+        "void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_64x64_64x6_tn_align8>(T1::Params)": {
+          "calls": 56,
+          "sum_ns": 357206
+        },
+        "void at::native::unrolled_elementwise_kernel<at::native::direct_copy_kernel_cuda(at::TensorIteratorBase &)::[lambda() (instance 3)]::operator ()() const::[lambda() (instance 3)]::operator ()() const::[lambda(int) (instance 1)], std::array<char *, (unsigned long)2>, (int)4, TrivialOffsetCalculator<(int)1, unsigned int>, TrivialOffsetCalculator<(int)1, unsigned int>, at::native::memory::LoadWithCast<(int)1>, at::native::memory::StoreWithCast<(int)1>>(int, T1, T2, T4, T5, T6, T7)": {
+          "calls": 257,
+          "sum_ns": 273530
+        },
+        "void at::native::index_elementwise_kernel<(int)128, (int)4, void at::native::gpu_index_kernel<void at::native::index_put_kernel_impl<at::native::OpaqueType<(int)4>>(at::TensorIterator &, c10::ArrayRef<long>, c10::ArrayRef<long>)::[lambda(char *, const char *, long) (instance 1)]>(at::TensorIteratorBase &, c10::ArrayRef<long>, c10::ArrayRef<long>, const T1 &, bool)::[lambda(int) (instance 1)]>(long, T3)": {
+          "calls": 127,
+          "sum_ns": 265977
+        },
+        "void at::native::vectorized_elementwise_kernel<(int)2, at::native::CUDAFunctorOnSelf_add<long>, std::array<char *, (unsigned long)2>, (bool)0>(int, T2, T3)": {
+          "calls": 257,
+          "sum_ns": 262007
+        },
+        "void at::native::index_elementwise_kernel<(int)128, (int)4, void at::native::gpu_index_kernel<void at::native::index_put_kernel_impl<at::native::OpaqueType<(int)8>>(at::TensorIterator &, c10::ArrayRef<long>, c10::ArrayRef<long>)::[lambda(char *, const char *, long) (instance 1)]>(at::TensorIteratorBase &, c10::ArrayRef<long>, c10::ArrayRef<long>, const T1 &, bool)::[lambda(int) (instance 1)]>(long, T3)": {
+          "calls": 256,
+          "sum_ns": 257530
+        },
+        "void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_64x64_32x6_tn_align8>(T1::Params)": {
+          "calls": 28,
+          "sum_ns": 232676
+        },
+        "_fwd_kernel": {
+          "calls": 28,
+          "sum_ns": 206393
+        },
+        "get_num_kv_splits_triton": {
+          "calls": 127,
+          "sum_ns": 192855
+        },
+        "void at::native::vectorized_elementwise_kernel<(int)4, at::native::CUDAFunctorOnSelf_add<int>, std::array<char *, (unsigned long)2>, (bool)0>(int, T2, T3)": {
+          "calls": 127,
+          "sum_ns": 167101
+        },
+        "void at::native::index_elementwise_kernel<(int)128, (int)4, void at::native::gpu_index_kernel<void at::native::index_kernel_impl<at::native::OpaqueType<(int)8>>(at::TensorIteratorBase &, c10::ArrayRef<long>, c10::ArrayRef<long>)::[lambda(char *, const char *, long) (instance 1)]>(at::TensorIteratorBase &, c10::ArrayRef<long>, c10::ArrayRef<long>, const T1 &, bool)::[lambda(int) (instance 1)]>(long, T3)": {
+          "calls": 127,
+          "sum_ns": 146203
+        },
+        "void at_cuda_detail::cub::detail::scan::DeviceScanKernel<at_cuda_detail::cub::detail::scan::policy_hub<long, long, long, unsigned int, std::plus<long>>::Policy1000, const long *, long *, at_cuda_detail::cub::ScanTileState<long, (bool)1>, std::plus<long>, at_cuda_detail::cub::NullType, unsigned int, long, (bool)0, at_cuda_detail::cub::NullType>(T2, T3, T4, int, T5, T6, T7)": {
+          "calls": 130,
+          "sum_ns": 122716
+        },
+        "create_flashinfer_kv_indices_triton": {
+          "calls": 128,
+          "sum_ns": 116351
+        },
+        "kernel_cutlass_kernel_flashinfernormkernelsrmsnormRMSNormKernel_object_at__tensorptrbf16gmemalign128oi64102410241_tensorptrbf16gmemalign16o10241_tensorptrbf16gmemalign128oi64102410241___T_0": {
+          "calls": 128,
+          "sum_ns": 104446
+        },
+        "softcap_inplace_logits_kernel": {
+          "calls": 128,
+          "sum_ns": 88255
+        },
+        "_small_copy_kernel": {
+          "calls": 128,
+          "sum_ns": 82974
+        },
+        "void at::native::elementwise_kernel<(int)128, (int)4, void at::native::gpu_kernel_impl_nocast<at::native::direct_copy_kernel_cuda(at::TensorIteratorBase &)::[lambda() (instance 3)]::operator ()() const::[lambda() (instance 12)]::operator ()() const::[lambda(c10::BFloat16) (instance 1)]>(at::TensorIteratorBase &, const T1 &)::[lambda(int) (instance 1)]>(int, T3)": {
+          "calls": 56,
+          "sum_ns": 79002
+        },
+        "void cublasLt::splitKreduce_kernel<(int)32, (int)16, int, __nv_bfloat16, __nv_bfloat16, float, __nv_bfloat16, (bool)0, __nv_bfloat16, __nv_bfloat16, __nv_bfloat16, (bool)1, (bool)0, (bool)0, (bool)0>(cublasLt::cublasSplitKParams<T6>, const T4 *, const T10 *, T9 *, T5 *, const T6 *, const T6 *, const T11 *, const T4 *, T11 *, void *, long, T6 *, int *, T6 *, T6 *, const T6 *, const T6 *, const T6 *, const T6 *, const T6 *)": {
+          "calls": 56,
+          "sum_ns": 70270
+        },
+        "void sglang::clamp_position_kernel<long>(T1 *, const T1 *, unsigned long)": {
+          "calls": 127,
+          "sum_ns": 70174
+        },
+        "void at_cuda_detail::cub::detail::scan::DeviceScanInitKernel<at_cuda_detail::cub::ScanTileState<long, (bool)1>>(T1, int)": {
+          "calls": 130,
+          "sum_ns": 57918
+        },
+        "void at::native::unrolled_elementwise_kernel<at::native::direct_copy_kernel_cuda(at::TensorIteratorBase &)::[lambda() (instance 3)]::operator ()() const::[lambda() (instance 4)]::operator ()() const::[lambda(long) (instance 1)], std::array<char *, (unsigned long)2>, (int)4, TrivialOffsetCalculator<(int)1, unsigned int>, TrivialOffsetCalculator<(int)1, unsigned int>, at::native::memory::LoadWithCast<(int)1>, at::native::memory::StoreWithCast<(int)1>>(int, T1, T2, T4, T5, T6, T7)": {
+          "calls": 9,
+          "sum_ns": 8224
+        },
+        "void at::native::index_elementwise_kernel<(int)128, (int)4, void at::native::gpu_index_kernel<void at::native::index_kernel_impl<at::native::OpaqueType<(int)2>>(at::TensorIteratorBase &, c10::ArrayRef<long>, c10::ArrayRef<long>)::[lambda(char *, const char *, long) (instance 1)]>(at::TensorIteratorBase &, c10::ArrayRef<long>, c10::ArrayRef<long>, const T1 &, bool)::[lambda(int) (instance 1)]>(long, T3)": {
+          "calls": 1,
+          "sum_ns": 4832
+        },
+        "void at::native::vectorized_gather_kernel<(int)16, long>(char *, char *, T2 *, int, long, long, long, long, bool)": {
+          "calls": 1,
+          "sum_ns": 1376
+        },
+        "write_req_to_token_pool_triton": {
+          "calls": 1,
+          "sum_ns": 1312
+        },
+        "void at::native::vectorized_elementwise_kernel<(int)2, at::native::FillFunctor<long>, std::array<char *, (unsigned long)1>, (bool)0>(int, T2, T3)": {
+          "calls": 2,
+          "sum_ns": 1280
+        },
+        "void at::native::<unnamed>::CatArrayBatchedCopy_alignedK_contig<at::native::<unnamed>::OpaqueType<(unsigned int)8>, unsigned int, (int)1, (int)128, (int)1, (int)16>(T1 *, at::native::<unnamed>::CatArrInputTensorMetadata<T1, T2, T4, T5>, at::native::<unnamed>::TensorSizeStride<T2, (unsigned int)4>, int, T2)": {
+          "calls": 1,
+          "sum_ns": 800
+        },
+        "compute_position_kernel": {
+          "calls": 1,
+          "sum_ns": 672
+        }
+      },
+      "copies": {
+        "2": {
+          "calls": 128,
+          "sum_ns": 357844,
+          "bytes": 1024
+        },
+        "8": {
+          "calls": 134,
+          "sum_ns": 204699,
+          "bytes": 266248
+        },
+        "1": {
+          "calls": 13,
+          "sum_ns": 3520,
+          "bytes": 1092
+        },
+        "memset": {
+          "calls": 128,
+          "sum_ns": 97246,
+          "bytes": 512
+        }
+      },
+      "boundary_clipped_copy_events": 0,
+      "cuda_apis": {
+        "cudaEventSynchronize_v3020": {
+          "calls": 128,
+          "sum_ns": 47671071
+        },
+        "cudaGraphLaunch_v10000": {
+          "calls": 156,
+          "sum_ns": 6582695
+        },
+        "cudaLaunchKernel_v7000": {
+          "calls": 1609,
+          "sum_ns": 5493266
+        },
+        "cudaMemcpyAsync_v3020": {
+          "calls": 274,
+          "sum_ns": 2308554
+        },
+        "cuLaunchKernelEx": {
+          "calls": 414,
+          "sum_ns": 1439365
+        },
+        "cudaEventQuery_v3020": {
+          "calls": 1903,
+          "sum_ns": 1171701
+        },
+        "cudaMemsetAsync_v3020": {
+          "calls": 128,
+          "sum_ns": 904952
+        },
+        "cudaLaunchKernelExC_v11060": {
+          "calls": 155,
+          "sum_ns": 631085
+        },
+        "cudaEventRecordWithFlags_v11010": {
+          "calls": 526,
+          "sum_ns": 518755
+        },
+        "cudaStreamWaitEvent_v3020": {
+          "calls": 384,
+          "sum_ns": 376780
+        },
+        "cudaEventCreateWithFlags_v3020": {
+          "calls": 385,
+          "sum_ns": 269376
+        },
+        "cudaStreamIsCapturing_v10000": {
+          "calls": 1051,
+          "sum_ns": 253839
+        },
+        "cuKernelGetName": {
+          "calls": 1609,
+          "sum_ns": 228930
+        },
+        "cudaEventDestroy_v3020": {
+          "calls": 385,
+          "sum_ns": 212747
+        },
+        "cudaEventRecord_v3020": {
+          "calls": 128,
+          "sum_ns": 114047
+        }
+      },
+      "osrt": {
+        "pthread_cond_timedwait": {
+          "calls": 26,
+          "sum_ns": 1894217564
+        },
+        "epoll_wait": {
+          "calls": 613,
+          "sum_ns": 1544218038
+        },
+        "sem_wait": {
+          "calls": 10,
+          "sum_ns": 1377095538
+        },
+        "sem_clockwait": {
+          "calls": 3,
+          "sum_ns": 516545802
+        },
+        "poll": {
+          "calls": 150,
+          "sum_ns": 505749783
+        },
+        "clock_nanosleep": {
+          "calls": 2,
+          "sum_ns": 344363868
+        },
+        "epoll_pwait": {
+          "calls": 135,
+          "sum_ns": 323382833
+        },
+        "read": {
+          "calls": 28,
+          "sum_ns": 172219726
+        },
+        "write": {
+          "calls": 470,
+          "sum_ns": 1555001
+        },
+        "send": {
+          "calls": 257,
+          "sum_ns": 685216
+        },
+        "recv": {
+          "calls": 233,
+          "sum_ns": 422213
+        },
+        "epoll_ctl": {
+          "calls": 20,
+          "sum_ns": 28051
+        },
+        "connect": {
+          "calls": 2,
+          "sum_ns": 24102
+        },
+        "flock": {
+          "calls": 10,
+          "sum_ns": 23702
+        },
+        "socket": {
+          "calls": 2,
+          "sum_ns": 22042
+        },
+        "close": {
+          "calls": 2,
+          "sum_ns": 12457
+        },
+        "pthread_cond_signal": {
+          "calls": 3,
+          "sum_ns": 10622
+        },
+        "pthread_mutex_lock": {
+          "calls": 1,
+          "sum_ns": 4739
+        },
+        "fcntl": {
+          "calls": 1,
+          "sum_ns": 1295
+        }
+      },
+      "engine_metric_deltas": {
+        "sglang:time_to_first_token_seconds_sum": 0.008247053000005167,
+        "sglang:time_to_first_token_seconds_count": 1.0,
+        "sglang:e2e_request_latency_seconds_sum": 0.17117075999999543,
+        "sglang:e2e_request_latency_seconds_count": 1.0,
+        "sglang:queue_time_seconds_sum": 0.00016592100000423216,
+        "sglang:queue_time_seconds_count": 1.0
+      },
+      "engine_metric_counts": {
+        "sglang:time_to_first_token_seconds": 1.0,
+        "sglang:e2e_request_latency_seconds": 1.0,
+        "sglang:queue_time_seconds": 1.0
+      },
+      "engine_mean_seconds_with_exact_cohort_count": {
+        "sglang:time_to_first_token_seconds": 0.008247053000005167,
+        "sglang:e2e_request_latency_seconds": 0.17117075999999543,
+        "sglang:queue_time_seconds": 0.00016592100000423216
+      },
+      "client_request_mean_seconds": 0.1719923539999968,
+      "engine_metric_note": "Only means with histogram count delta exactly equal to request count are admitted; native histogram boundaries differ by engine. No per-request distribution is inferred from sums."
+    },
+    {
+      "shape": [
+        128,
+        128
+      ],
+      "batch": 16,
+      "device_attribution_qualified": true,
+      "device_attribution_status": "no incomplete-CUDA warning; subject to profiler perturbation and stated tool limits",
+      "client_window_ns": 297971581,
+      "layer_observed_union_ns": {
+        "kernel": 267365912,
+        "copy": 355444,
+        "launch": 15717225,
+        "allocation": 28899,
+        "osrt": 297971581
+      },
+      "gpu_activity_union_ns": 267474389,
+      "gpu_fraction": 0.8976506689072472,
+      "kernel_fraction": 0.8972866174106718,
+      "exclusive_wall_partition_ns": {
+        "before_first_gpu": 7380477,
+        "gpu_kernel": 267365912,
+        "gpu_copy_without_kernel": 108477,
+        "gaps_inside_gpu_span": 19997748,
+        "after_last_gpu": 3118967
+      },
+      "all_kernel_deletion_ceiling": 9.735829692205062,
+      "all_copy_deletion_ceiling": 1.0011943035199062,
+      "fusion_required_kernel_reduction_for_1_3x": 0.25718563755600066,
+      "elementwise_named_kernel_union_ns": 23205902,
+      "elementwise_complete_deletion_ceiling": 1.0844570620481315,
+      "kernels": {
+        "void cutlass::Kernel2<cutlass_80_wmma_tensorop_bf16_s161616gemm_bf16_16x16_128x2_tn_align8>(T1::Params)": {
+          "calls": 14226,
+          "sum_ns": 165663904
+        },
+        "_fwd_grouped_kernel_stage1": {
+          "calls": 3556,
+          "sum_ns": 34772269
+        },
+        "void cutlass::Kernel2<cutlass_80_wmma_tensorop_bf16_s161616gemm_bf16_16x16_128x1_tn_align8>(T1::Params)": {
+          "calls": 127,
+          "sum_ns": 23911201
+        },
+        "kernel_cutlass_kernel_flashinfernormkernelsfused_add_rmsnormFusedAddRMSNormKernel_object_at__tensorptrbf16gmemalign128oi64102410241_tensorptrbf16gmemalign128oi64102410241_tensorptrbf16gme_0": {
+          "calls": 7224,
+          "sum_ns": 9273181
+        },
+        "void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_128x128_32x4_tn_align8>(T1::Params)": {
+          "calls": 112,
+          "sum_ns": 5869882
+        },
+        "_fwd_kernel_stage2": {
+          "calls": 3556,
+          "sum_ns": 4106799
+        },
+        "void sglang::fused_qknorm_half_warp<(bool)1, __nv_bfloat16>(sglang::QKNormParams)": {
+          "calls": 3612,
+          "sum_ns": 4036056
+        },
+        "void sglang::act_and_mul_kernel<__nv_bfloat16, (sglang::ActivationKind)0, (bool)1, (bool)0, (bool)0, (bool)0, (bool)0, (bool)0>(sglang::ActivationParams)": {
+          "calls": 3612,
+          "sum_ns": 3792879
+        },
+        "void sglang::fused_rope_kernel<(bool)1, (long)128, (bool)1, __nv_bfloat16, __nv_bfloat16, long, (unsigned int)16>(sglang::FusedRopeParams)": {
+          "calls": 3612,
+          "sum_ns": 3532500
+        },
+        "void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_256x128_32x3_tn_align8>(T1::Params)": {
+          "calls": 28,
+          "sum_ns": 2860844
+        },
+        "void sglang::store_kvcache_kernel<(long)2048, (long)2048, (unsigned int)128, (bool)1, long>(sglang::StoreKVCacheParams)": {
+          "calls": 3612,
+          "sum_ns": 2450136
+        },
+        "void at::native::<unnamed>::indexSelectSmallIndex<c10::BFloat16, long, unsigned int, (int)2, (int)2, (int)-2>(at::cuda::detail::TensorInfo<T1, T3>, at::cuda::detail::TensorInfo<const T1, T3>, at::cuda::detail::TensorInfo<const T2, T3>, int, int, T3, long)": {
+          "calls": 127,
+          "sum_ns": 1732780
+        },
+        "_fwd_kernel": {
+          "calls": 56,
+          "sum_ns": 827881
+        },
+        "void at::native::reduce_kernel<(int)512, (int)1, at::native::ReduceOp<float, at::native::ArgMaxOps<float>, unsigned int, long, (int)4, (int)4>>(T3)": {
+          "calls": 129,
+          "sum_ns": 768679
+        },
+        "void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_64x128_64x3_tn_align8>(T1::Params)": {
+          "calls": 56,
+          "sum_ns": 518445
+        },
+        "softcap_inplace_logits_kernel": {
+          "calls": 129,
+          "sum_ns": 450707
+        },
+        "void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_128x64_64x3_tn_align8>(T1::Params)": {
+          "calls": 28,
+          "sum_ns": 393921
+        },
+        "void at::native::index_elementwise_kernel<(int)128, (int)4, void at::native::gpu_index_kernel<void at::native::index_put_kernel_impl<at::native::OpaqueType<(int)8>>(at::TensorIterator &, c10::ArrayRef<long>, c10::ArrayRef<long>)::[lambda(char *, const char *, long) (instance 1)]>(at::TensorIteratorBase &, c10::ArrayRef<long>, c10::ArrayRef<long>, const T1 &, bool)::[lambda(int) (instance 1)]>(long, T3)": {
+          "calls": 258,
+          "sum_ns": 379223
+        },
+        "void at::native::index_elementwise_kernel<(int)128, (int)4, void at::native::gpu_index_kernel<void at::native::index_put_kernel_impl<at::native::OpaqueType<(int)4>>(at::TensorIterator &, c10::ArrayRef<long>, c10::ArrayRef<long>)::[lambda(char *, const char *, long) (instance 1)]>(at::TensorIteratorBase &, c10::ArrayRef<long>, c10::ArrayRef<long>, const T1 &, bool)::[lambda(int) (instance 1)]>(long, T3)": {
+          "calls": 127,
+          "sum_ns": 316695
+        },
+        "void at::native::unrolled_elementwise_kernel<at::native::direct_copy_kernel_cuda(at::TensorIteratorBase &)::[lambda() (instance 3)]::operator ()() const::[lambda() (instance 3)]::operator ()() const::[lambda(int) (instance 1)], std::array<char *, (unsigned long)2>, (int)4, TrivialOffsetCalculator<(int)1, unsigned int>, TrivialOffsetCalculator<(int)1, unsigned int>, at::native::memory::LoadWithCast<(int)1>, at::native::memory::StoreWithCast<(int)1>>(int, T1, T2, T4, T5, T6, T7)": {
+          "calls": 288,
+          "sum_ns": 286646
+        },
+        "void at::native::vectorized_elementwise_kernel<(int)2, at::native::CUDAFunctorOnSelf_add<long>, std::array<char *, (unsigned long)2>, (bool)0>(int, T2, T3)": {
+          "calls": 260,
+          "sum_ns": 278516
+        },
+        "void at::native::elementwise_kernel<(int)128, (int)4, void at::native::gpu_kernel_impl_nocast<at::native::direct_copy_kernel_cuda(at::TensorIteratorBase &)::[lambda() (instance 3)]::operator ()() const::[lambda() (instance 12)]::operator ()() const::[lambda(c10::BFloat16) (instance 1)]>(at::TensorIteratorBase &, const T1 &)::[lambda(int) (instance 1)]>(int, T3)": {
+          "calls": 112,
+          "sum_ns": 265466
+        },
+        "void at::native::index_elementwise_kernel<(int)128, (int)4, void at::native::gpu_index_kernel<void at::native::index_kernel_impl<at::native::OpaqueType<(int)8>>(at::TensorIteratorBase &, c10::ArrayRef<long>, c10::ArrayRef<long>)::[lambda(char *, const char *, long) (instance 1)]>(at::TensorIteratorBase &, c10::ArrayRef<long>, c10::ArrayRef<long>, const T1 &, bool)::[lambda(int) (instance 1)]>(long, T3)": {
+          "calls": 127,
+          "sum_ns": 264954
+        },
+        "get_num_kv_splits_triton": {
+          "calls": 127,
+          "sum_ns": 223805
+        },
+        "create_flashinfer_kv_indices_triton": {
+          "calls": 129,
+          "sum_ns": 194648
+        },
+        "void at::native::vectorized_elementwise_kernel<(int)4, at::native::CUDAFunctorOnSelf_add<int>, std::array<char *, (unsigned long)2>, (bool)0>(int, T2, T3)": {
+          "calls": 127,
+          "sum_ns": 155871
+        },
+        "void at_cuda_detail::cub::detail::scan::DeviceScanKernel<at_cuda_detail::cub::detail::scan::policy_hub<long, long, long, unsigned int, std::plus<long>>::Policy1000, const long *, long *, at_cuda_detail::cub::ScanTileState<long, (bool)1>, std::plus<long>, at_cuda_detail::cub::NullType, unsigned int, long, (bool)0, at_cuda_detail::cub::NullType>(T2, T3, T4, int, T5, T6, T7)": {
+          "calls": 133,
+          "sum_ns": 151935
+        },
+        "_small_copy_kernel": {
+          "calls": 129,
+          "sum_ns": 139643
+        },
+        "kernel_cutlass_kernel_flashinfernormkernelsrmsnormRMSNormKernel_object_at__tensorptrbf16gmemalign128oi64102410241_tensorptrbf16gmemalign16o10241_tensorptrbf16gmemalign128oi64102410241___T_0": {
+          "calls": 129,
+          "sum_ns": 139198
+        },
+        "void sglang::clamp_position_kernel<long>(T1 *, const T1 *, unsigned long)": {
+          "calls": 127,
+          "sum_ns": 115804
+        },
+        "void cublasLt::splitKreduce_kernel<(int)32, (int)16, int, __nv_bfloat16, __nv_bfloat16, float, __nv_bfloat16, (bool)0, __nv_bfloat16, __nv_bfloat16, __nv_bfloat16, (bool)1, (bool)0, (bool)0, (bool)0>(cublasLt::cublasSplitKParams<T6>, const T4 *, const T10 *, T9 *, T5 *, const T6 *, const T6 *, const T11 *, const T4 *, T11 *, void *, long, T6 *, int *, T6 *, T6 *, const T6 *, const T6 *, const T6 *, const T6 *, const T6 *)": {
+          "calls": 56,
+          "sum_ns": 106400
+        },
+        "void at_cuda_detail::cub::detail::scan::DeviceScanInitKernel<at_cuda_detail::cub::ScanTileState<long, (bool)1>>(T1, int)": {
+          "calls": 133,
+          "sum_ns": 77056
+        },
+        "void at::native::unrolled_elementwise_kernel<at::native::direct_copy_kernel_cuda(at::TensorIteratorBase &)::[lambda() (instance 3)]::operator ()() const::[lambda() (instance 4)]::operator ()() const::[lambda(long) (instance 1)], std::array<char *, (unsigned long)2>, (int)4, TrivialOffsetCalculator<(int)1, unsigned int>, TrivialOffsetCalculator<(int)1, unsigned int>, at::native::memory::LoadWithCast<(int)1>, at::native::memory::StoreWithCast<(int)1>>(int, T1, T2, T4, T5, T6, T7)": {
+          "calls": 46,
+          "sum_ns": 53918
+        },
+        "void at::native::vectorized_elementwise_kernel<(int)2, at::native::FillFunctor<long>, std::array<char *, (unsigned long)1>, (bool)0>(int, T2, T3)": {
+          "calls": 32,
+          "sum_ns": 17055
+        },
+        "void at::native::<unnamed>::CatArrayBatchedCopy_alignedK_contig<at::native::<unnamed>::OpaqueType<(unsigned int)8>, unsigned int, (int)1, (int)128, (int)1, (int)16>(T1 *, at::native::<unnamed>::CatArrInputTensorMetadata<T1, T2, T4, T5>, at::native::<unnamed>::TensorSizeStride<T2, (unsigned int)4>, int, T2)": {
+          "calls": 16,
+          "sum_ns": 13664
+        },
+        "void at::native::vectorized_gather_kernel<(int)16, long>(char *, char *, T2 *, int, long, long, long, long, bool)": {
+          "calls": 4,
+          "sum_ns": 7136
+        },
+        "write_req_to_token_pool_triton": {
+          "calls": 2,
+          "sum_ns": 4032
+        },
+        "void at::native::<unnamed>::CatArrayBatchedCopy_alignedK_contig<at::native::<unnamed>::OpaqueType<(unsigned int)4>, unsigned int, (int)1, (int)128, (int)1, (int)16>(T1 *, at::native::<unnamed>::CatArrInputTensorMetadata<T1, T2, T4, T5>, at::native::<unnamed>::TensorSizeStride<T2, (unsigned int)4>, int, T2)": {
+          "calls": 4,
+          "sum_ns": 4032
+        },
+        "compute_position_kernel": {
+          "calls": 2,
+          "sum_ns": 1920
+        },
+        "void at::native::<unnamed>::CatArrayBatchedCopy_vectorized<at::native::<unnamed>::OpaqueType<(unsigned int)8>, unsigned int, (int)1, (int)128, (int)1, (int)16, (int)2>(char *, at::native::<unnamed>::CatArrInputTensorMetadata<T1, T2, T4, T5>, at::native::<unnamed>::TensorSizeStride<T2, (unsigned int)4>, int, T2)": {
+          "calls": 2,
+          "sum_ns": 1696
+        },
+        "void at::native::<unnamed>::CatArrayBatchedCopy_alignedK_contig<at::native::<unnamed>::OpaqueType<(unsigned int)4>, unsigned int, (int)2, (int)128, (int)1, (int)16>(T1 *, at::native::<unnamed>::CatArrInputTensorMetadata<T1, T2, T4, T5>, at::native::<unnamed>::TensorSizeStride<T2, (unsigned int)4>, int, T2)": {
+          "calls": 1,
+          "sum_ns": 1184
+        }
+      },
+      "copies": {
+        "8": {
+          "calls": 183,
+          "sum_ns": 167481,
+          "bytes": 4259968
+        },
+        "2": {
+          "calls": 129,
+          "sum_ns": 128092,
+          "bytes": 16384
+        },
+        "1": {
+          "calls": 26,
+          "sum_ns": 7360,
+          "bytes": 17472
+        },
+        "memset": {
+          "calls": 157,
+          "sum_ns": 52511,
+          "bytes": 20736
+        }
+      },
+      "boundary_clipped_copy_events": 0,
+      "cuda_apis": {
+        "cudaEventSynchronize_v3020": {
+          "calls": 129,
+          "sum_ns": 143483831
+        },
+        "cudaGraphLaunch_v10000": {
+          "calls": 185,
+          "sum_ns": 7416072
+        },
+        "cudaLaunchKernel_v7000": {
+          "calls": 1797,
+          "sum_ns": 6046444
+        },
+        "cudaMemcpyAsync_v3020": {
+          "calls": 336,
+          "sum_ns": 2695666
+        },
+        "cuLaunchKernelEx": {
+          "calls": 447,
+          "sum_ns": 1496634
+        },
+        "cudaEventQuery_v3020": {
+          "calls": 1983,
+          "sum_ns": 1321850
+        },
+        "cudaLaunchKernelExC_v11060": {
+          "calls": 183,
+          "sum_ns": 750323
+        },
+        "cudaMemsetAsync_v3020": {
+          "calls": 129,
+          "sum_ns": 648954
+        },
+        "cudaEventRecordWithFlags_v11010": {
+          "calls": 544,
+          "sum_ns": 509938
+        },
+        "cudaStreamWaitEvent_v3020": {
+          "calls": 387,
+          "sum_ns": 412969
+        },
+        "cudaEventCreateWithFlags_v3020": {
+          "calls": 390,
+          "sum_ns": 279838
+        },
+        "cudaStreamIsCapturing_v10000": {
+          "calls": 1086,
+          "sum_ns": 265637
+        },
+        "cuKernelGetName": {
+          "calls": 1797,
+          "sum_ns": 258891
+        },
+        "cudaEventDestroy_v3020": {
+          "calls": 389,
+          "sum_ns": 229581
+        },
+        "cudaEventRecord_v3020": {
+          "calls": 129,
+          "sum_ns": 119122
+        },
+        "cudaHostAlloc_v3020": {
+          "calls": 1,
+          "sum_ns": 28899
+        },
+        "cuLaunchKernel": {
+          "calls": 2,
+          "sum_ns": 7752
+        },
+        "cuKernelGetFunction": {
+          "calls": 2,
+          "sum_ns": 2673
+        },
+        "cuLibraryGetKernel": {
+          "calls": 1,
+          "sum_ns": 1588
+        }
+      },
+      "osrt": {
+        "pthread_cond_timedwait": {
+          "calls": 50,
+          "sum_ns": 3282816225
+        },
+        "epoll_wait": {
+          "calls": 718,
+          "sum_ns": 2674161841
+        },
+        "sem_wait": {
+          "calls": 10,
+          "sum_ns": 2378481745
+        },
+        "sem_clockwait": {
+          "calls": 4,
+          "sum_ns": 893858308
+        },
+        "poll": {
+          "calls": 179,
+          "sum_ns": 868094342
+        },
+        "clock_nanosleep": {
+          "calls": 2,
+          "sum_ns": 595943162
+        },
+        "epoll_pwait": {
+          "calls": 143,
+          "sum_ns": 496893876
+        },
+        "read": {
+          "calls": 78,
+          "sum_ns": 298079156
+        },
+        "write": {
+          "calls": 2516,
+          "sum_ns": 7868470
+        },
+        "send": {
+          "calls": 274,
+          "sum_ns": 1068600
+        },
+        "recv": {
+          "calls": 267,
+          "sum_ns": 733664
+        },
+        "epoll_ctl": {
+          "calls": 57,
+          "sum_ns": 85700
+        },
+        "connect": {
+          "calls": 4,
+          "sum_ns": 58182
+        },
+        "socket": {
+          "calls": 4,
+          "sum_ns": 52238
+        },
+        "flock": {
+          "calls": 11,
+          "sum_ns": 33683
+        },
+        "close": {
+          "calls": 4,
+          "sum_ns": 30701
+        },
+        "accept4": {
+          "calls": 9,
+          "sum_ns": 19536
+        },
+        "pthread_cond_signal": {
+          "calls": 7,
+          "sum_ns": 12004
+        },
+        "fcntl": {
+          "calls": 4,
+          "sum_ns": 6805
+        }
+      },
+      "engine_metric_deltas": {
+        "sglang:time_to_first_token_seconds_sum": 0.36010454200000197,
+        "sglang:time_to_first_token_seconds_count": 16.0,
+        "sglang:e2e_request_latency_seconds_sum": 4.662245816000038,
+        "sglang:e2e_request_latency_seconds_count": 16.0,
+        "sglang:queue_time_seconds_sum": 0.009108199999971589,
+        "sglang:queue_time_seconds_count": 16.0
+      },
+      "engine_metric_counts": {
+        "sglang:time_to_first_token_seconds": 16.0,
+        "sglang:e2e_request_latency_seconds": 16.0,
+        "sglang:queue_time_seconds": 16.0
+      },
+      "engine_mean_seconds_with_exact_cohort_count": {
+        "sglang:time_to_first_token_seconds": 0.022506533875000123,
+        "sglang:e2e_request_latency_seconds": 0.29139036350000236,
+        "sglang:queue_time_seconds": 0.0005692624999982243
+      },
+      "client_request_mean_seconds": 0.29605753712499894,
+      "engine_metric_note": "Only means with histogram count delta exactly equal to request count are admitted; native histogram boundaries differ by engine. No per-request distribution is inferred from sums."
+    },
+    {
+      "shape": [
+        512,
+        8
+      ],
+      "batch": 1,
+      "device_attribution_qualified": true,
+      "device_attribution_status": "no incomplete-CUDA warning; subject to profiler perturbation and stated tool limits",
+      "client_window_ns": 18151346,
+      "layer_observed_union_ns": {
+        "kernel": 13545160,
+        "copy": 27488,
+        "launch": 1635675,
+        "allocation": 0,
+        "osrt": 18151346
+      },
+      "gpu_activity_union_ns": 13560840,
+      "gpu_fraction": 0.7470983143619212,
+      "kernel_fraction": 0.7462344665789523,
+      "exclusive_wall_partition_ns": {
+        "before_first_gpu": 1436980,
+        "gpu_kernel": 13545160,
+        "gpu_copy_without_kernel": 15680,
+        "gaps_inside_gpu_span": 2355555,
+        "after_last_gpu": 797971
+      },
+      "all_kernel_deletion_ceiling": 3.940645471112109,
+      "all_copy_deletion_ceiling": 1.0015166748713216,
+      "fusion_required_kernel_reduction_for_1_3x": 0.30924493722083424,
+      "elementwise_named_kernel_union_ns": 1225353,
+      "elementwise_complete_deletion_ceiling": 1.0723947481249696,
+      "kernels": {
+        "std::enable_if<!T7, void>::type internal::gemvx::kernel<int, int, __nv_bfloat16, __nv_bfloat16, __nv_bfloat16, float, (bool)0, (bool)1, (bool)1, (bool)0, (int)6, (bool)0, cublasGemvParamsEx<int, cublasGemvTensorStridedBatched<const __nv_bfloat16>, cublasGemvTensorStridedBatched<const __nv_bfloat16>, cublasGemvTensorStridedBatched<__nv_bfloat16>, float>>(T13)": {
+          "calls": 792,
+          "sum_ns": 7081938
+        },
+        "void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_256x128_32x3_tn_align8>(T1::Params)": {
+          "calls": 28,
+          "sum_ns": 1389304
+        },
+        "_fwd_grouped_kernel_stage1": {
+          "calls": 196,
+          "sum_ns": 899974
+        },
+        "void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_128x128_32x4_tn_align8>(T1::Params)": {
+          "calls": 28,
+          "sum_ns": 728875
+        },
+        "_fwd_kernel": {
+          "calls": 28,
+          "sum_ns": 669199
+        },
+        "void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_64x64_64x6_tn_align8>(T1::Params)": {
+          "calls": 28,
+          "sum_ns": 581742
+        },
+        "kernel_cutlass_kernel_flashinfernormkernelsfused_add_rmsnormFusedAddRMSNormKernel_object_at__tensorptrbf16gmemalign128oi64102410241_tensorptrbf16gmemalign128oi64102410241_tensorptrbf16gme_0": {
+          "calls": 448,
+          "sum_ns": 399577
+        },
+        "void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_64x64_32x10_tn_align8>(T1::Params)": {
+          "calls": 28,
+          "sum_ns": 397300
+        },
+        "_fwd_kernel_stage2": {
+          "calls": 196,
+          "sum_ns": 305275
+        },
+        "void sglang::fused_qknorm_half_warp<(bool)1, __nv_bfloat16>(sglang::QKNormParams)": {
+          "calls": 224,
+          "sum_ns": 225440
+        },
+        "void sglang::act_and_mul_kernel<__nv_bfloat16, (sglang::ActivationKind)0, (bool)1, (bool)0, (bool)0, (bool)0, (bool)0, (bool)0>(sglang::ActivationParams)": {
+          "calls": 224,
+          "sum_ns": 219102
+        },
+        "void sglang::fused_rope_kernel<(bool)1, (long)128, (bool)1, __nv_bfloat16, __nv_bfloat16, long, (unsigned int)16>(sglang::FusedRopeParams)": {
+          "calls": 224,
+          "sum_ns": 218171
+        },
+        "void sglang::store_kvcache_kernel<(long)2048, (long)2048, (unsigned int)128, (bool)1, long>(sglang::StoreKVCacheParams)": {
+          "calls": 224,
+          "sum_ns": 156439
+        },
+        "void at::native::elementwise_kernel<(int)128, (int)4, void at::native::gpu_kernel_impl_nocast<at::native::direct_copy_kernel_cuda(at::TensorIteratorBase &)::[lambda() (instance 3)]::operator ()() const::[lambda() (instance 12)]::operator ()() const::[lambda(c10::BFloat16) (instance 1)]>(at::TensorIteratorBase &, const T1 &)::[lambda(int) (instance 1)]>(int, T3)": {
+          "calls": 56,
+          "sum_ns": 91005
+        },
+        "void at::native::reduce_kernel<(int)512, (int)1, at::native::ReduceOp<float, at::native::ArgMaxOps<float>, unsigned int, long, (int)4, (int)4>>(T3)": {
+          "calls": 8,
+          "sum_ns": 35998
+        },
+        "void at::native::<unnamed>::indexSelectSmallIndex<c10::BFloat16, long, unsigned int, (int)2, (int)2, (int)-2>(at::cuda::detail::TensorInfo<T1, T3>, at::cuda::detail::TensorInfo<const T1, T3>, at::cuda::detail::TensorInfo<const T2, T3>, int, int, T3, long)": {
+          "calls": 7,
+          "sum_ns": 26080
+        },
+        "void at::native::unrolled_elementwise_kernel<at::native::direct_copy_kernel_cuda(at::TensorIteratorBase &)::[lambda() (instance 3)]::operator ()() const::[lambda() (instance 3)]::operator ()() const::[lambda(int) (instance 1)], std::array<char *, (unsigned long)2>, (int)4, TrivialOffsetCalculator<(int)1, unsigned int>, TrivialOffsetCalculator<(int)1, unsigned int>, at::native::memory::LoadWithCast<(int)1>, at::native::memory::StoreWithCast<(int)1>>(int, T1, T2, T4, T5, T6, T7)": {
+          "calls": 17,
+          "sum_ns": 17950
+        },
+        "void at::native::index_elementwise_kernel<(int)128, (int)4, void at::native::gpu_index_kernel<void at::native::index_put_kernel_impl<at::native::OpaqueType<(int)8>>(at::TensorIterator &, c10::ArrayRef<long>, c10::ArrayRef<long>)::[lambda(char *, const char *, long) (instance 1)]>(at::TensorIteratorBase &, c10::ArrayRef<long>, c10::ArrayRef<long>, const T1 &, bool)::[lambda(int) (instance 1)]>(long, T3)": {
+          "calls": 16,
+          "sum_ns": 16992
+        },
+        "void at::native::vectorized_elementwise_kernel<(int)2, at::native::CUDAFunctorOnSelf_add<long>, std::array<char *, (unsigned long)2>, (bool)0>(int, T2, T3)": {
+          "calls": 17,
+          "sum_ns": 14944
+        },
+        "void at::native::unrolled_elementwise_kernel<at::native::direct_copy_kernel_cuda(at::TensorIteratorBase &)::[lambda() (instance 3)]::operator ()() const::[lambda() (instance 4)]::operator ()() const::[lambda(long) (instance 1)], std::array<char *, (unsigned long)2>, (int)4, TrivialOffsetCalculator<(int)1, unsigned int>, TrivialOffsetCalculator<(int)1, unsigned int>, at::native::memory::LoadWithCast<(int)1>, at::native::memory::StoreWithCast<(int)1>>(int, T1, T2, T4, T5, T6, T7)": {
+          "calls": 9,
+          "sum_ns": 12864
+        },
+        "void at::native::index_elementwise_kernel<(int)128, (int)4, void at::native::gpu_index_kernel<void at::native::index_put_kernel_impl<at::native::OpaqueType<(int)4>>(at::TensorIterator &, c10::ArrayRef<long>, c10::ArrayRef<long>)::[lambda(char *, const char *, long) (instance 1)]>(at::TensorIteratorBase &, c10::ArrayRef<long>, c10::ArrayRef<long>, const T1 &, bool)::[lambda(int) (instance 1)]>(long, T3)": {
+          "calls": 7,
+          "sum_ns": 11998
+        },
+        "get_num_kv_splits_triton": {
+          "calls": 7,
+          "sum_ns": 10816
+        },
+        "create_flashinfer_kv_indices_triton": {
+          "calls": 8,
+          "sum_ns": 10559
+        },
+        "void at_cuda_detail::cub::detail::scan::DeviceScanKernel<at_cuda_detail::cub::detail::scan::policy_hub<long, long, long, unsigned int, std::plus<long>>::Policy1000, const long *, long *, at_cuda_detail::cub::ScanTileState<long, (bool)1>, std::plus<long>, at_cuda_detail::cub::NullType, unsigned int, long, (bool)0, at_cuda_detail::cub::NullType>(T2, T3, T4, int, T5, T6, T7)": {
+          "calls": 10,
+          "sum_ns": 9728
+        },
+        "void at::native::index_elementwise_kernel<(int)128, (int)4, void at::native::gpu_index_kernel<void at::native::index_kernel_impl<at::native::OpaqueType<(int)8>>(at::TensorIteratorBase &, c10::ArrayRef<long>, c10::ArrayRef<long>)::[lambda(char *, const char *, long) (instance 1)]>(at::TensorIteratorBase &, c10::ArrayRef<long>, c10::ArrayRef<long>, const T1 &, bool)::[lambda(int) (instance 1)]>(long, T3)": {
+          "calls": 7,
+          "sum_ns": 8928
+        },
+        "void at::native::vectorized_elementwise_kernel<(int)4, at::native::CUDAFunctorOnSelf_add<int>, std::array<char *, (unsigned long)2>, (bool)0>(int, T2, T3)": {
+          "calls": 7,
+          "sum_ns": 7775
+        },
+        "kernel_cutlass_kernel_flashinfernormkernelsrmsnormRMSNormKernel_object_at__tensorptrbf16gmemalign128oi64102410241_tensorptrbf16gmemalign16o10241_tensorptrbf16gmemalign128oi64102410241___T_0": {
+          "calls": 8,
+          "sum_ns": 7040
+        },
+        "_small_copy_kernel": {
+          "calls": 8,
+          "sum_ns": 5919
+        },
+        "softcap_inplace_logits_kernel": {
+          "calls": 8,
+          "sum_ns": 5696
+        },
+        "void at::native::index_elementwise_kernel<(int)128, (int)4, void at::native::gpu_index_kernel<void at::native::index_kernel_impl<at::native::OpaqueType<(int)2>>(at::TensorIteratorBase &, c10::ArrayRef<long>, c10::ArrayRef<long>)::[lambda(char *, const char *, long) (instance 1)]>(at::TensorIteratorBase &, c10::ArrayRef<long>, c10::ArrayRef<long>, const T1 &, bool)::[lambda(int) (instance 1)]>(long, T3)": {
+          "calls": 1,
+          "sum_ns": 4896
+        },
+        "void at_cuda_detail::cub::detail::scan::DeviceScanInitKernel<at_cuda_detail::cub::ScanTileState<long, (bool)1>>(T1, int)": {
+          "calls": 10,
+          "sum_ns": 4704
+        },
+        "void sglang::clamp_position_kernel<long>(T1 *, const T1 *, unsigned long)": {
+          "calls": 7,
+          "sum_ns": 4096
+        },
+        "void at::native::vectorized_elementwise_kernel<(int)2, at::native::FillFunctor<long>, std::array<char *, (unsigned long)1>, (bool)0>(int, T2, T3)": {
+          "calls": 2,
+          "sum_ns": 2784
+        },
+        "void at::native::vectorized_gather_kernel<(int)16, long>(char *, char *, T2 *, int, long, long, long, long, bool)": {
+          "calls": 1,
+          "sum_ns": 2208
+        },
+        "write_req_to_token_pool_triton": {
+          "calls": 1,
+          "sum_ns": 1408
+        },
+        "void at::native::<unnamed>::CatArrayBatchedCopy_alignedK_contig<at::native::<unnamed>::OpaqueType<(unsigned int)8>, unsigned int, (int)1, (int)128, (int)1, (int)16>(T1 *, at::native::<unnamed>::CatArrInputTensorMetadata<T1, T2, T4, T5>, at::native::<unnamed>::TensorSizeStride<T2, (unsigned int)4>, int, T2)": {
+          "calls": 1,
+          "sum_ns": 1056
+        },
+        "compute_position_kernel": {
+          "calls": 1,
+          "sum_ns": 672
+        }
+      },
+      "copies": {
+        "2": {
+          "calls": 8,
+          "sum_ns": 6880,
+          "bytes": 64
+        },
+        "8": {
+          "calls": 14,
+          "sum_ns": 11616,
+          "bytes": 1056904
+        },
+        "1": {
+          "calls": 13,
+          "sum_ns": 3552,
+          "bytes": 4164
+        },
+        "memset": {
+          "calls": 8,
+          "sum_ns": 5440,
+          "bytes": 32
+        }
+      },
+      "boundary_clipped_copy_events": 0,
+      "cuda_apis": {
+        "cudaEventSynchronize_v3020": {
+          "calls": 8,
+          "sum_ns": 3271895
+        },
+        "cudaGraphLaunch_v10000": {
+          "calls": 36,
+          "sum_ns": 751125
+        },
+        "cudaLaunchKernel_v7000": {
+          "calls": 169,
+          "sum_ns": 552928
+        },
+        "cudaMemcpyAsync_v3020": {
+          "calls": 34,
+          "sum_ns": 218982
+        },
+        "cuLaunchKernelEx": {
+          "calls": 54,
+          "sum_ns": 199413
+        },
+        "cudaLaunchKernelExC_v11060": {
+          "calls": 35,
+          "sum_ns": 132209
+        },
+        "cudaEventQuery_v3020": {
+          "calls": 111,
+          "sum_ns": 81646
+        },
+        "cudaMemsetAsync_v3020": {
+          "calls": 8,
+          "sum_ns": 45116
+        },
+        "cudaEventRecordWithFlags_v11010": {
+          "calls": 46,
+          "sum_ns": 39510
+        },
+        "cudaStreamWaitEvent_v3020": {
+          "calls": 24,
+          "sum_ns": 26788
+        },
+        "cudaEventCreateWithFlags_v3020": {
+          "calls": 25,
+          "sum_ns": 25430
+        },
+        "cuKernelGetName": {
+          "calls": 169,
+          "sum_ns": 25105
+        },
+        "cudaStreamIsCapturing_v10000": {
+          "calls": 91,
+          "sum_ns": 21116
+        },
+        "cudaEventDestroy_v3020": {
+          "calls": 25,
+          "sum_ns": 14897
+        },
+        "cudaEventRecord_v3020": {
+          "calls": 8,
+          "sum_ns": 8187
+        }
+      },
+      "osrt": {
+        "pthread_cond_timedwait": {
+          "calls": 12,
+          "sum_ns": 199669250
+        },
+        "epoll_wait": {
+          "calls": 51,
+          "sum_ns": 162929185
+        },
+        "sem_wait": {
+          "calls": 9,
+          "sum_ns": 145150623
+        },
+        "sem_clockwait": {
+          "calls": 3,
+          "sum_ns": 54454038
+        },
+        "poll": {
+          "calls": 12,
+          "sum_ns": 53428492
+        },
+        "clock_nanosleep": {
+          "calls": 2,
+          "sum_ns": 36302692
+        },
+        "epoll_pwait": {
+          "calls": 13,
+          "sum_ns": 33775832
+        },
+        "read": {
+          "calls": 3,
+          "sum_ns": 18154950
+        },
+        "write": {
+          "calls": 39,
+          "sum_ns": 142858
+        },
+        "send": {
+          "calls": 16,
+          "sum_ns": 46080
+        },
+        "recv": {
+          "calls": 16,
+          "sum_ns": 30885
+        },
+        "connect": {
+          "calls": 1,
+          "sum_ns": 8715
+        },
+        "pthread_cond_signal": {
+          "calls": 1,
+          "sum_ns": 7160
+        },
+        "socket": {
+          "calls": 1,
+          "sum_ns": 6734
+        },
+        "flock": {
+          "calls": 2,
+          "sum_ns": 4266
+        },
+        "close": {
+          "calls": 1,
+          "sum_ns": 3846
+        },
+        "epoll_ctl": {
+          "calls": 1,
+          "sum_ns": 1325
+        }
+      },
+      "engine_metric_deltas": {
+        "sglang:time_to_first_token_seconds_sum": 0.007798807000000352,
+        "sglang:time_to_first_token_seconds_count": 1.0,
+        "sglang:e2e_request_latency_seconds_sum": 0.017084822000001054,
+        "sglang:e2e_request_latency_seconds_count": 1.0,
+        "sglang:queue_time_seconds_sum": 0.00015553000000068096,
+        "sglang:queue_time_seconds_count": 1.0
+      },
+      "engine_metric_counts": {
+        "sglang:time_to_first_token_seconds": 1.0,
+        "sglang:e2e_request_latency_seconds": 1.0,
+        "sglang:queue_time_seconds": 1.0
+      },
+      "engine_mean_seconds_with_exact_cohort_count": {
+        "sglang:time_to_first_token_seconds": 0.007798807000000352,
+        "sglang:e2e_request_latency_seconds": 0.017084822000001054,
+        "sglang:queue_time_seconds": 0.00015553000000068096
+      },
+      "client_request_mean_seconds": 0.017859793999988938,
+      "engine_metric_note": "Only means with histogram count delta exactly equal to request count are admitted; native histogram boundaries differ by engine. No per-request distribution is inferred from sums."
+    },
+    {
+      "shape": [
+        512,
+        8
+      ],
+      "batch": 16,
+      "device_attribution_qualified": true,
+      "device_attribution_status": "no incomplete-CUDA warning; subject to profiler perturbation and stated tool limits",
+      "client_window_ns": 74764556,
+      "layer_observed_union_ns": {
+        "kernel": 61732619,
+        "copy": 86238,
+        "launch": 3124150,
+        "allocation": 0,
+        "osrt": 74764556
+      },
+      "gpu_activity_union_ns": 61768139,
+      "gpu_fraction": 0.8261687396364662,
+      "kernel_fraction": 0.8256936482041035,
+      "exclusive_wall_partition_ns": {
+        "before_first_gpu": 2742256,
+        "gpu_kernel": 61732619,
+        "gpu_copy_without_kernel": 35520,
+        "gaps_inside_gpu_span": 7341665,
+        "after_last_gpu": 2912496
+      },
+      "all_kernel_deletion_ceiling": 5.7370255856823125,
+      "all_copy_deletion_ceiling": 1.0011547930150222,
+      "fusion_required_kernel_reduction_for_1_3x": 0.279485292482457,
+      "elementwise_named_kernel_union_ns": 5103925,
+      "elementwise_complete_deletion_ceiling": 1.0732684290499752,
+      "kernels": {
+        "void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_256x128_32x3_tn_align8>(T1::Params)": {
+          "calls": 84,
+          "sum_ns": 22379572
+        },
+        "void cutlass::Kernel2<cutlass_80_wmma_tensorop_bf16_s161616gemm_bf16_16x16_128x2_tn_align8>(T1::Params)": {
+          "calls": 784,
+          "sum_ns": 9102149
+        },
+        "void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_64x256_32x4_tn_align8>(T1::Params)": {
+          "calls": 28,
+          "sum_ns": 6150026
+        },
+        "_fwd_kernel": {
+          "calls": 56,
+          "sum_ns": 5726744
+        },
+        "void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_128x128_32x4_tn_align8>(T1::Params)": {
+          "calls": 56,
+          "sum_ns": 4854417
+        },
+        "_fwd_grouped_kernel_stage1": {
+          "calls": 196,
+          "sum_ns": 4367712
+        },
+        "void sglang::act_and_mul_kernel<__nv_bfloat16, (sglang::ActivationKind)0, (bool)1, (bool)0, (bool)0, (bool)0, (bool)0, (bool)0>(sglang::ActivationParams)": {
+          "calls": 252,
+          "sum_ns": 1648790
+        },
+        "void cutlass::Kernel2<cutlass_80_wmma_tensorop_bf16_s161616gemm_bf16_16x16_128x1_tn_align8>(T1::Params)": {
+          "calls": 8,
+          "sum_ns": 1531411
+        },
+        "kernel_cutlass_kernel_flashinfernormkernelsfused_add_rmsnormFusedAddRMSNormKernel_object_at__tensorptrbf16gmemalign128oi64102410241_tensorptrbf16gmemalign128oi64102410241_tensorptrbf16gme_0": {
+          "calls": 504,
+          "sum_ns": 1410618
+        },
+        "void sglang::fused_qknorm_half_warp<(bool)1, __nv_bfloat16>(sglang::QKNormParams)": {
+          "calls": 252,
+          "sum_ns": 777999
+        },
+        "void sglang::fused_rope_kernel<(bool)1, (long)128, (bool)1, __nv_bfloat16, __nv_bfloat16, long, (unsigned int)16>(sglang::FusedRopeParams)": {
+          "calls": 252,
+          "sum_ns": 773859
+        },
+        "void at::native::elementwise_kernel<(int)128, (int)4, void at::native::gpu_kernel_impl_nocast<at::native::direct_copy_kernel_cuda(at::TensorIteratorBase &)::[lambda() (instance 3)]::operator ()() const::[lambda() (instance 12)]::operator ()() const::[lambda(c10::BFloat16) (instance 1)]>(at::TensorIteratorBase &, const T1 &)::[lambda(int) (instance 1)]>(int, T3)": {
+          "calls": 112,
+          "sum_ns": 653165
+        },
+        "void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_64x64_64x6_tn_align8>(T1::Params)": {
+          "calls": 28,
+          "sum_ns": 581839
+        },
+        "void sglang::store_kvcache_kernel<(long)2048, (long)2048, (unsigned int)128, (bool)1, long>(sglang::StoreKVCacheParams)": {
+          "calls": 252,
+          "sum_ns": 487861
+        },
+        "void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_64x64_32x10_tn_align8>(T1::Params)": {
+          "calls": 28,
+          "sum_ns": 397972
+        },
+        "_fwd_kernel_stage2": {
+          "calls": 196,
+          "sum_ns": 270581
+        },
+        "std::enable_if<!T7, void>::type internal::gemvx::kernel<int, int, __nv_bfloat16, __nv_bfloat16, __nv_bfloat16, float, (bool)0, (bool)1, (bool)1, (bool)0, (int)6, (bool)0, cublasGemvParamsEx<int, cublasGemvTensorStridedBatched<const __nv_bfloat16>, cublasGemvTensorStridedBatched<const __nv_bfloat16>, cublasGemvTensorStridedBatched<__nv_bfloat16>, float>>(T13)": {
+          "calls": 1,
+          "sum_ns": 196442
+        },
+        "void at::native::unrolled_elementwise_kernel<at::native::direct_copy_kernel_cuda(at::TensorIteratorBase &)::[lambda() (instance 3)]::operator ()() const::[lambda() (instance 4)]::operator ()() const::[lambda(long) (instance 1)], std::array<char *, (unsigned long)2>, (int)4, TrivialOffsetCalculator<(int)1, unsigned int>, TrivialOffsetCalculator<(int)1, unsigned int>, at::native::memory::LoadWithCast<(int)1>, at::native::memory::StoreWithCast<(int)1>>(int, T1, T2, T4, T5, T6, T7)": {
+          "calls": 46,
+          "sum_ns": 99327
+        },
+        "void at::native::<unnamed>::indexSelectSmallIndex<c10::BFloat16, long, unsigned int, (int)2, (int)2, (int)-2>(at::cuda::detail::TensorInfo<T1, T3>, at::cuda::detail::TensorInfo<const T1, T3>, at::cuda::detail::TensorInfo<const T2, T3>, int, int, T3, long)": {
+          "calls": 7,
+          "sum_ns": 90846
+        },
+        "void at::native::unrolled_elementwise_kernel<at::native::direct_copy_kernel_cuda(at::TensorIteratorBase &)::[lambda() (instance 3)]::operator ()() const::[lambda() (instance 3)]::operator ()() const::[lambda(int) (instance 1)], std::array<char *, (unsigned long)2>, (int)4, TrivialOffsetCalculator<(int)1, unsigned int>, TrivialOffsetCalculator<(int)1, unsigned int>, at::native::memory::LoadWithCast<(int)1>, at::native::memory::StoreWithCast<(int)1>>(int, T1, T2, T4, T5, T6, T7)": {
+          "calls": 48,
+          "sum_ns": 58687
+        },
+        "void at::native::reduce_kernel<(int)512, (int)1, at::native::ReduceOp<float, at::native::ArgMaxOps<float>, unsigned int, long, (int)4, (int)4>>(T3)": {
+          "calls": 9,
+          "sum_ns": 51774
+        },
+        "softcap_inplace_logits_kernel": {
+          "calls": 9,
+          "sum_ns": 29023
+        },
+        "void at::native::index_elementwise_kernel<(int)128, (int)4, void at::native::gpu_index_kernel<void at::native::index_put_kernel_impl<at::native::OpaqueType<(int)8>>(at::TensorIterator &, c10::ArrayRef<long>, c10::ArrayRef<long>)::[lambda(char *, const char *, long) (instance 1)]>(at::TensorIteratorBase &, c10::ArrayRef<long>, c10::ArrayRef<long>, const T1 &, bool)::[lambda(int) (instance 1)]>(long, T3)": {
+          "calls": 18,
+          "sum_ns": 26591
+        },
+        "void at::native::index_elementwise_kernel<(int)128, (int)4, void at::native::gpu_index_kernel<void at::native::index_put_kernel_impl<at::native::OpaqueType<(int)4>>(at::TensorIterator &, c10::ArrayRef<long>, c10::ArrayRef<long>)::[lambda(char *, const char *, long) (instance 1)]>(at::TensorIteratorBase &, c10::ArrayRef<long>, c10::ArrayRef<long>, const T1 &, bool)::[lambda(int) (instance 1)]>(long, T3)": {
+          "calls": 7,
+          "sum_ns": 26205
+        },
+        "void at::native::vectorized_elementwise_kernel<(int)2, at::native::FillFunctor<long>, std::array<char *, (unsigned long)1>, (bool)0>(int, T2, T3)": {
+          "calls": 32,
+          "sum_ns": 25600
+        },
+        "void at::native::vectorized_elementwise_kernel<(int)2, at::native::CUDAFunctorOnSelf_add<long>, std::array<char *, (unsigned long)2>, (bool)0>(int, T2, T3)": {
+          "calls": 20,
+          "sum_ns": 19392
+        },
+        "void at::native::<unnamed>::CatArrayBatchedCopy_alignedK_contig<at::native::<unnamed>::OpaqueType<(unsigned int)8>, unsigned int, (int)1, (int)128, (int)1, (int)16>(T1 *, at::native::<unnamed>::CatArrInputTensorMetadata<T1, T2, T4, T5>, at::native::<unnamed>::TensorSizeStride<T2, (unsigned int)4>, int, T2)": {
+          "calls": 18,
+          "sum_ns": 16672
+        },
+        "kernel_cutlass_kernel_flashinfernormkernelsrmsnormRMSNormKernel_object_at__tensorptrbf16gmemalign128oi64102410241_tensorptrbf16gmemalign16o10241_tensorptrbf16gmemalign128oi64102410241___T_0": {
+          "calls": 9,
+          "sum_ns": 16574
+        },
+        "void at::native::index_elementwise_kernel<(int)128, (int)4, void at::native::gpu_index_kernel<void at::native::index_kernel_impl<at::native::OpaqueType<(int)8>>(at::TensorIteratorBase &, c10::ArrayRef<long>, c10::ArrayRef<long>)::[lambda(char *, const char *, long) (instance 1)]>(at::TensorIteratorBase &, c10::ArrayRef<long>, c10::ArrayRef<long>, const T1 &, bool)::[lambda(int) (instance 1)]>(long, T3)": {
+          "calls": 7,
+          "sum_ns": 14656
+        },
+        "create_flashinfer_kv_indices_triton": {
+          "calls": 9,
+          "sum_ns": 14463
+        },
+        "void at_cuda_detail::cub::detail::scan::DeviceScanKernel<at_cuda_detail::cub::detail::scan::policy_hub<long, long, long, unsigned int, std::plus<long>>::Policy1000, const long *, long *, at_cuda_detail::cub::ScanTileState<long, (bool)1>, std::plus<long>, at_cuda_detail::cub::NullType, unsigned int, long, (bool)0, at_cuda_detail::cub::NullType>(T2, T3, T4, int, T5, T6, T7)": {
+          "calls": 13,
+          "sum_ns": 14239
+        },
+        "get_num_kv_splits_triton": {
+          "calls": 7,
+          "sum_ns": 12288
+        },
+        "void at::native::vectorized_gather_kernel<(int)16, long>(char *, char *, T2 *, int, long, long, long, long, bool)": {
+          "calls": 3,
+          "sum_ns": 11680
+        },
+        "_small_copy_kernel": {
+          "calls": 9,
+          "sum_ns": 8832
+        },
+        "void at::native::vectorized_elementwise_kernel<(int)4, at::native::CUDAFunctorOnSelf_add<int>, std::array<char *, (unsigned long)2>, (bool)0>(int, T2, T3)": {
+          "calls": 7,
+          "sum_ns": 8512
+        },
+        "void at_cuda_detail::cub::detail::scan::DeviceScanInitKernel<at_cuda_detail::cub::ScanTileState<long, (bool)1>>(T1, int)": {
+          "calls": 13,
+          "sum_ns": 7200
+        },
+        "void sglang::clamp_position_kernel<long>(T1 *, const T1 *, unsigned long)": {
+          "calls": 7,
+          "sum_ns": 6080
+        },
+        "void at::native::index_elementwise_kernel<(int)128, (int)4, void at::native::gpu_index_kernel<void at::native::index_kernel_impl<at::native::OpaqueType<(int)2>>(at::TensorIteratorBase &, c10::ArrayRef<long>, c10::ArrayRef<long>)::[lambda(char *, const char *, long) (instance 1)]>(at::TensorIteratorBase &, c10::ArrayRef<long>, c10::ArrayRef<long>, const T1 &, bool)::[lambda(int) (instance 1)]>(long, T3)": {
+          "calls": 1,
+          "sum_ns": 4832
+        },
+        "void at::native::<unnamed>::CatArrayBatchedCopy_alignedK_contig<at::native::<unnamed>::OpaqueType<(unsigned int)4>, unsigned int, (int)1, (int)128, (int)1, (int)16>(T1 *, at::native::<unnamed>::CatArrInputTensorMetadata<T1, T2, T4, T5>, at::native::<unnamed>::TensorSizeStride<T2, (unsigned int)4>, int, T2)": {
+          "calls": 4,
+          "sum_ns": 3904
+        },
+        "write_req_to_token_pool_triton": {
+          "calls": 2,
+          "sum_ns": 3712
+        },
+        "compute_position_kernel": {
+          "calls": 2,
+          "sum_ns": 1888
+        },
+        "void at::native::<unnamed>::CatArrayBatchedCopy_alignedK_contig<at::native::<unnamed>::OpaqueType<(unsigned int)4>, unsigned int, (int)2, (int)128, (int)1, (int)16>(T1 *, at::native::<unnamed>::CatArrInputTensorMetadata<T1, T2, T4, T5>, at::native::<unnamed>::TensorSizeStride<T2, (unsigned int)4>, int, T2)": {
+          "calls": 1,
+          "sum_ns": 1312
+        }
+      },
+      "copies": {
+        "2": {
+          "calls": 9,
+          "sum_ns": 13183,
+          "bytes": 1024
+        },
+        "8": {
+          "calls": 63,
+          "sum_ns": 61823,
+          "bytes": 16910464
+        },
+        "1": {
+          "calls": 26,
+          "sum_ns": 8896,
+          "bytes": 66624
+        },
+        "memset": {
+          "calls": 9,
+          "sum_ns": 2336,
+          "bytes": 512
+        }
+      },
+      "boundary_clipped_copy_events": 0,
+      "cuda_apis": {
+        "cudaEventSynchronize_v3020": {
+          "calls": 9,
+          "sum_ns": 43088479
+        },
+        "cudaGraphLaunch_v10000": {
+          "calls": 65,
+          "sum_ns": 1293348
+        },
+        "cudaLaunchKernel_v7000": {
+          "calls": 358,
+          "sum_ns": 1254176
+        },
+        "cudaMemcpyAsync_v3020": {
+          "calls": 96,
+          "sum_ns": 521170
+        },
+        "cuLaunchKernelEx": {
+          "calls": 87,
+          "sum_ns": 332297
+        },
+        "cudaLaunchKernelExC_v11060": {
+          "calls": 63,
+          "sum_ns": 240492
+        },
+        "cudaEventQuery_v3020": {
+          "calls": 179,
+          "sum_ns": 147022
+        },
+        "cudaMemsetAsync_v3020": {
+          "calls": 9,
+          "sum_ns": 61225
+        },
+        "cudaEventRecordWithFlags_v11010": {
+          "calls": 64,
+          "sum_ns": 60252
+        },
+        "cuKernelGetName": {
+          "calls": 358,
+          "sum_ns": 59733
+        },
+        "cudaStreamWaitEvent_v3020": {
+          "calls": 27,
+          "sum_ns": 34461
+        },
+        "cudaStreamIsCapturing_v10000": {
+          "calls": 126,
+          "sum_ns": 32259
+        },
+        "cudaEventCreateWithFlags_v3020": {
+          "calls": 29,
+          "sum_ns": 25412
+        },
+        "cudaEventDestroy_v3020": {
+          "calls": 29,
+          "sum_ns": 20256
+        },
+        "cudaEventRecord_v3020": {
+          "calls": 9,
+          "sum_ns": 10123
+        },
+        "cuLaunchKernel": {
+          "calls": 1,
+          "sum_ns": 3837
+        },
+        "cuKernelGetFunction": {
+          "calls": 1,
+          "sum_ns": 1878
+        }
+      },
+      "osrt": {
+        "pthread_cond_timedwait": {
+          "calls": 29,
+          "sum_ns": 825469048
+        },
+        "epoll_wait": {
+          "calls": 110,
+          "sum_ns": 671985509
+        },
+        "sem_wait": {
+          "calls": 13,
+          "sum_ns": 594995372
+        },
+        "sem_clockwait": {
+          "calls": 3,
+          "sum_ns": 224293668
+        },
+        "poll": {
+          "calls": 18,
+          "sum_ns": 221717419
+        },
+        "clock_nanosleep": {
+          "calls": 3,
+          "sum_ns": 149389395
+        },
+        "epoll_pwait": {
+          "calls": 17,
+          "sum_ns": 133289399
+        },
+        "read": {
+          "calls": 10,
+          "sum_ns": 74788062
+        },
+        "write": {
+          "calls": 233,
+          "sum_ns": 696245
+        },
+        "send": {
+          "calls": 30,
+          "sum_ns": 102975
+        },
+        "recv": {
+          "calls": 33,
+          "sum_ns": 93501
+        },
+        "open64": {
+          "calls": 1,
+          "sum_ns": 21826
+        },
+        "accept4": {
+          "calls": 5,
+          "sum_ns": 11145
+        },
+        "mmap64": {
+          "calls": 1,
+          "sum_ns": 10384
+        },
+        "pthread_cond_signal": {
+          "calls": 5,
+          "sum_ns": 10206
+        },
+        "flock": {
+          "calls": 3,
+          "sum_ns": 6556
+        },
+        "epoll_ctl": {
+          "calls": 3,
+          "sum_ns": 4850
+        },
+        "pthread_mutex_lock": {
+          "calls": 1,
+          "sum_ns": 3953
+        },
+        "close": {
+          "calls": 1,
+          "sum_ns": 2997
+        }
+      },
+      "engine_metric_deltas": {
+        "sglang:time_to_first_token_seconds_sum": 0.754894113999967,
+        "sglang:time_to_first_token_seconds_count": 16.0,
+        "sglang:e2e_request_latency_seconds_sum": 1.0915088959999935,
+        "sglang:e2e_request_latency_seconds_count": 16.0,
+        "sglang:queue_time_seconds_sum": 0.010209028999994985,
+        "sglang:queue_time_seconds_count": 16.0
+      },
+      "engine_metric_counts": {
+        "sglang:time_to_first_token_seconds": 16.0,
+        "sglang:e2e_request_latency_seconds": 16.0,
+        "sglang:queue_time_seconds": 16.0
+      },
+      "engine_mean_seconds_with_exact_cohort_count": {
+        "sglang:time_to_first_token_seconds": 0.047180882124997936,
+        "sglang:e2e_request_latency_seconds": 0.06821930599999959,
+        "sglang:queue_time_seconds": 0.0006380643124996865
+      },
+      "client_request_mean_seconds": 0.07213739999999991,
+      "engine_metric_note": "Only means with histogram count delta exactly equal to request count are admitted; native histogram boundaries differ by engine. No per-request distribution is inferred from sums."
+    },
+    {
+      "shape": [
+        1024,
+        16
+      ],
+      "batch": 1,
+      "device_attribution_qualified": true,
+      "device_attribution_status": "no incomplete-CUDA warning; subject to profiler perturbation and stated tool limits",
+      "client_window_ns": 35431923,
+      "layer_observed_union_ns": {
+        "kernel": 29334455,
+        "copy": 49247,
+        "launch": 2482470,
+        "allocation": 0,
+        "osrt": 35431923
+      },
+      "gpu_activity_union_ns": 29359190,
+      "gpu_fraction": 0.8286084274906558,
+      "kernel_fraction": 0.8279103282088303,
+      "exclusive_wall_partition_ns": {
+        "before_first_gpu": 1901246,
+        "gpu_kernel": 29334455,
+        "gpu_copy_without_kernel": 24735,
+        "gaps_inside_gpu_span": 3107373,
+        "after_last_gpu": 1064114
+      },
+      "all_kernel_deletion_ceiling": 5.810923976968801,
+      "all_copy_deletion_ceiling": 1.0013918393283765,
+      "fusion_required_kernel_reduction_for_1_3x": 0.2787369874567166,
+      "elementwise_named_kernel_union_ns": 2624523,
+      "elementwise_complete_deletion_ceiling": 1.0799978968159623,
+      "kernels": {
+        "std::enable_if<!T7, void>::type internal::gemvx::kernel<int, int, __nv_bfloat16, __nv_bfloat16, __nv_bfloat16, float, (bool)0, (bool)1, (bool)1, (bool)0, (int)6, (bool)0, cublasGemvParamsEx<int, cublasGemvTensorStridedBatched<const __nv_bfloat16>, cublasGemvTensorStridedBatched<const __nv_bfloat16>, cublasGemvTensorStridedBatched<__nv_bfloat16>, float>>(T13)": {
+          "calls": 1696,
+          "sum_ns": 15019038
+        },
+        "_fwd_grouped_kernel_stage1": {
+          "calls": 420,
+          "sum_ns": 3324701
+        },
+        "void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_128x128_32x4_tn_align8>(T1::Params)": {
+          "calls": 28,
+          "sum_ns": 2165377
+        },
+        "_fwd_kernel": {
+          "calls": 28,
+          "sum_ns": 1768394
+        },
+        "void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_256x128_32x3_tn_align8>(T1::Params)": {
+          "calls": 28,
+          "sum_ns": 1405461
+        },
+        "void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_64x128_64x3_tn_align8>(T1::Params)": {
+          "calls": 28,
+          "sum_ns": 1056451
+        },
+        "kernel_cutlass_kernel_flashinfernormkernelsfused_add_rmsnormFusedAddRMSNormKernel_object_at__tensorptrbf16gmemalign128oi64102410241_tensorptrbf16gmemalign128oi64102410241_tensorptrbf16gme_0": {
+          "calls": 896,
+          "sum_ns": 892928
+        },
+        "void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_128x64_64x3_tn_align8>(T1::Params)": {
+          "calls": 28,
+          "sum_ns": 733549
+        },
+        "_fwd_kernel_stage2": {
+          "calls": 420,
+          "sum_ns": 712045
+        },
+        "void sglang::fused_qknorm_half_warp<(bool)1, __nv_bfloat16>(sglang::QKNormParams)": {
+          "calls": 448,
+          "sum_ns": 509175
+        },
+        "void sglang::act_and_mul_kernel<__nv_bfloat16, (sglang::ActivationKind)0, (bool)1, (bool)0, (bool)0, (bool)0, (bool)0, (bool)0>(sglang::ActivationParams)": {
+          "calls": 448,
+          "sum_ns": 462705
+        },
+        "void sglang::fused_rope_kernel<(bool)1, (long)128, (bool)1, __nv_bfloat16, __nv_bfloat16, long, (unsigned int)16>(sglang::FusedRopeParams)": {
+          "calls": 448,
+          "sum_ns": 446418
+        },
+        "void sglang::store_kvcache_kernel<(long)2048, (long)2048, (unsigned int)128, (bool)1, long>(sglang::StoreKVCacheParams)": {
+          "calls": 448,
+          "sum_ns": 314354
+        },
+        "void at::native::elementwise_kernel<(int)128, (int)4, void at::native::gpu_kernel_impl_nocast<at::native::direct_copy_kernel_cuda(at::TensorIteratorBase &)::[lambda() (instance 3)]::operator ()() const::[lambda() (instance 12)]::operator ()() const::[lambda(c10::BFloat16) (instance 1)]>(at::TensorIteratorBase &, const T1 &)::[lambda(int) (instance 1)]>(int, T3)": {
+          "calls": 56,
+          "sum_ns": 121150
+        },
+        "void at::native::reduce_kernel<(int)512, (int)1, at::native::ReduceOp<float, at::native::ArgMaxOps<float>, unsigned int, long, (int)4, (int)4>>(T3)": {
+          "calls": 16,
+          "sum_ns": 76828
+        },
+        "void at::native::<unnamed>::indexSelectSmallIndex<c10::BFloat16, long, unsigned int, (int)2, (int)2, (int)-2>(at::cuda::detail::TensorInfo<T1, T3>, at::cuda::detail::TensorInfo<const T1, T3>, at::cuda::detail::TensorInfo<const T2, T3>, int, int, T3, long)": {
+          "calls": 15,
+          "sum_ns": 64700
+        },
+        "void at::native::index_elementwise_kernel<(int)128, (int)4, void at::native::gpu_index_kernel<void at::native::index_put_kernel_impl<at::native::OpaqueType<(int)8>>(at::TensorIterator &, c10::ArrayRef<long>, c10::ArrayRef<long>)::[lambda(char *, const char *, long) (instance 1)]>(at::TensorIteratorBase &, c10::ArrayRef<long>, c10::ArrayRef<long>, const T1 &, bool)::[lambda(int) (instance 1)]>(long, T3)": {
+          "calls": 32,
+          "sum_ns": 52767
+        },
+        "void at::native::index_elementwise_kernel<(int)128, (int)4, void at::native::gpu_index_kernel<void at::native::index_put_kernel_impl<at::native::OpaqueType<(int)4>>(at::TensorIterator &, c10::ArrayRef<long>, c10::ArrayRef<long>)::[lambda(char *, const char *, long) (instance 1)]>(at::TensorIteratorBase &, c10::ArrayRef<long>, c10::ArrayRef<long>, const T1 &, bool)::[lambda(int) (instance 1)]>(long, T3)": {
+          "calls": 15,
+          "sum_ns": 36478
+        },
+        "create_flashinfer_kv_indices_triton": {
+          "calls": 16,
+          "sum_ns": 34047
+        },
+        "void at::native::vectorized_elementwise_kernel<(int)2, at::native::CUDAFunctorOnSelf_add<long>, std::array<char *, (unsigned long)2>, (bool)0>(int, T2, T3)": {
+          "calls": 33,
+          "sum_ns": 31679
+        },
+        "void at::native::index_elementwise_kernel<(int)128, (int)4, void at::native::gpu_index_kernel<void at::native::index_kernel_impl<at::native::OpaqueType<(int)8>>(at::TensorIteratorBase &, c10::ArrayRef<long>, c10::ArrayRef<long>)::[lambda(char *, const char *, long) (instance 1)]>(at::TensorIteratorBase &, c10::ArrayRef<long>, c10::ArrayRef<long>, const T1 &, bool)::[lambda(int) (instance 1)]>(long, T3)": {
+          "calls": 15,
+          "sum_ns": 30751
+        },
+        "void at::native::unrolled_elementwise_kernel<at::native::direct_copy_kernel_cuda(at::TensorIteratorBase &)::[lambda() (instance 3)]::operator ()() const::[lambda() (instance 3)]::operator ()() const::[lambda(int) (instance 1)], std::array<char *, (unsigned long)2>, (int)4, TrivialOffsetCalculator<(int)1, unsigned int>, TrivialOffsetCalculator<(int)1, unsigned int>, at::native::memory::LoadWithCast<(int)1>, at::native::memory::StoreWithCast<(int)1>>(int, T1, T2, T4, T5, T6, T7)": {
+          "calls": 33,
+          "sum_ns": 30304
+        },
+        "get_num_kv_splits_triton": {
+          "calls": 15,
+          "sum_ns": 23072
+        },
+        "void at_cuda_detail::cub::detail::scan::DeviceScanKernel<at_cuda_detail::cub::detail::scan::policy_hub<long, long, long, unsigned int, std::plus<long>>::Policy1000, const long *, long *, at_cuda_detail::cub::ScanTileState<long, (bool)1>, std::plus<long>, at_cuda_detail::cub::NullType, unsigned int, long, (bool)0, at_cuda_detail::cub::NullType>(T2, T3, T4, int, T5, T6, T7)": {
+          "calls": 18,
+          "sum_ns": 20702
+        },
+        "kernel_cutlass_kernel_flashinfernormkernelsrmsnormRMSNormKernel_object_at__tensorptrbf16gmemalign128oi64102410241_tensorptrbf16gmemalign16o10241_tensorptrbf16gmemalign128oi64102410241___T_0": {
+          "calls": 16,
+          "sum_ns": 15775
+        },
+        "_small_copy_kernel": {
+          "calls": 16,
+          "sum_ns": 15456
+        },
+        "void at::native::vectorized_elementwise_kernel<(int)4, at::native::CUDAFunctorOnSelf_add<int>, std::array<char *, (unsigned long)2>, (bool)0>(int, T2, T3)": {
+          "calls": 15,
+          "sum_ns": 14176
+        },
+        "softcap_inplace_logits_kernel": {
+          "calls": 16,
+          "sum_ns": 11328
+        },
+        "void sglang::clamp_position_kernel<long>(T1 *, const T1 *, unsigned long)": {
+          "calls": 15,
+          "sum_ns": 10528
+        },
+        "void at::native::unrolled_elementwise_kernel<at::native::direct_copy_kernel_cuda(at::TensorIteratorBase &)::[lambda() (instance 3)]::operator ()() const::[lambda() (instance 4)]::operator ()() const::[lambda(long) (instance 1)], std::array<char *, (unsigned long)2>, (int)4, TrivialOffsetCalculator<(int)1, unsigned int>, TrivialOffsetCalculator<(int)1, unsigned int>, at::native::memory::LoadWithCast<(int)1>, at::native::memory::StoreWithCast<(int)1>>(int, T1, T2, T4, T5, T6, T7)": {
+          "calls": 9,
+          "sum_ns": 9856
+        },
+        "void at_cuda_detail::cub::detail::scan::DeviceScanInitKernel<at_cuda_detail::cub::ScanTileState<long, (bool)1>>(T1, int)": {
+          "calls": 18,
+          "sum_ns": 9791
+        },
+        "void at::native::index_elementwise_kernel<(int)128, (int)4, void at::native::gpu_index_kernel<void at::native::index_kernel_impl<at::native::OpaqueType<(int)2>>(at::TensorIteratorBase &, c10::ArrayRef<long>, c10::ArrayRef<long>)::[lambda(char *, const char *, long) (instance 1)]>(at::TensorIteratorBase &, c10::ArrayRef<long>, c10::ArrayRef<long>, const T1 &, bool)::[lambda(int) (instance 1)]>(long, T3)": {
+          "calls": 1,
+          "sum_ns": 4768
+        },
+        "void at::native::vectorized_gather_kernel<(int)16, long>(char *, char *, T2 *, int, long, long, long, long, bool)": {
+          "calls": 1,
+          "sum_ns": 2816
+        },
+        "write_req_to_token_pool_triton": {
+          "calls": 1,
+          "sum_ns": 1984
+        },
+        "void at::native::vectorized_elementwise_kernel<(int)2, at::native::FillFunctor<long>, std::array<char *, (unsigned long)1>, (bool)0>(int, T2, T3)": {
+          "calls": 2,
+          "sum_ns": 1312
+        },
+        "void at::native::<unnamed>::CatArrayBatchedCopy_alignedK_contig<at::native::<unnamed>::OpaqueType<(unsigned int)8>, unsigned int, (int)1, (int)128, (int)1, (int)16>(T1 *, at::native::<unnamed>::CatArrInputTensorMetadata<T1, T2, T4, T5>, at::native::<unnamed>::TensorSizeStride<T2, (unsigned int)4>, int, T2)": {
+          "calls": 1,
+          "sum_ns": 1056
+        },
+        "compute_position_kernel": {
+          "calls": 1,
+          "sum_ns": 896
+        }
+      },
+      "copies": {
+        "2": {
+          "calls": 16,
+          "sum_ns": 8256,
+          "bytes": 128
+        },
+        "8": {
+          "calls": 22,
+          "sum_ns": 25088,
+          "bytes": 2113800
+        },
+        "1": {
+          "calls": 13,
+          "sum_ns": 3616,
+          "bytes": 8260
+        },
+        "memset": {
+          "calls": 16,
+          "sum_ns": 12287,
+          "bytes": 64
+        }
+      },
+      "boundary_clipped_copy_events": 0,
+      "cuda_apis": {
+        "cudaEventSynchronize_v3020": {
+          "calls": 16,
+          "sum_ns": 12463018
+        },
+        "cudaGraphLaunch_v10000": {
+          "calls": 44,
+          "sum_ns": 1142421
+        },
+        "cudaLaunchKernel_v7000": {
+          "calls": 265,
+          "sum_ns": 889795
+        },
+        "cudaMemcpyAsync_v3020": {
+          "calls": 50,
+          "sum_ns": 375297
+        },
+        "cuLaunchKernelEx": {
+          "calls": 78,
+          "sum_ns": 285583
+        },
+        "cudaEventQuery_v3020": {
+          "calls": 243,
+          "sum_ns": 165530
+        },
+        "cudaLaunchKernelExC_v11060": {
+          "calls": 43,
+          "sum_ns": 164671
+        },
+        "cudaMemsetAsync_v3020": {
+          "calls": 16,
+          "sum_ns": 84248
+        },
+        "cudaEventRecordWithFlags_v11010": {
+          "calls": 78,
+          "sum_ns": 67245
+        },
+        "cudaStreamWaitEvent_v3020": {
+          "calls": 48,
+          "sum_ns": 50176
+        },
+        "cuKernelGetName": {
+          "calls": 265,
+          "sum_ns": 38242
+        },
+        "cudaStreamIsCapturing_v10000": {
+          "calls": 155,
+          "sum_ns": 35584
+        },
+        "cudaEventCreateWithFlags_v3020": {
+          "calls": 49,
+          "sum_ns": 34067
+        },
+        "cudaEventDestroy_v3020": {
+          "calls": 49,
+          "sum_ns": 30275
+        },
+        "cudaEventRecord_v3020": {
+          "calls": 16,
+          "sum_ns": 15414
+        }
+      },
+      "osrt": {
+        "pthread_cond_timedwait": {
+          "calls": 14,
+          "sum_ns": 389782619
+        },
+        "epoll_wait": {
+          "calls": 92,
+          "sum_ns": 317924692
+        },
+        "sem_wait": {
+          "calls": 10,
+          "sum_ns": 283331788
+        },
+        "sem_clockwait": {
+          "calls": 3,
+          "sum_ns": 106295769
+        },
+        "poll": {
+          "calls": 24,
+          "sum_ns": 104480637
+        },
+        "clock_nanosleep": {
+          "calls": 2,
+          "sum_ns": 70863846
+        },
+        "epoll_pwait": {
+          "calls": 19,
+          "sum_ns": 66257842
+        },
+        "read": {
+          "calls": 5,
+          "sum_ns": 35440318
+        },
+        "write": {
+          "calls": 80,
+          "sum_ns": 302649
+        },
+        "send": {
+          "calls": 34,
+          "sum_ns": 117348
+        },
+        "recv": {
+          "calls": 33,
+          "sum_ns": 71773
+        },
+        "epoll_ctl": {
+          "calls": 6,
+          "sum_ns": 8543
+        },
+        "pthread_mutex_lock": {
+          "calls": 1,
+          "sum_ns": 4643
+        },
+        "flock": {
+          "calls": 2,
+          "sum_ns": 4497
+        },
+        "pthread_cond_signal": {
+          "calls": 1,
+          "sum_ns": 2026
+        }
+      },
+      "engine_metric_deltas": {
+        "sglang:time_to_first_token_seconds_sum": 0.011131441000003406,
+        "sglang:time_to_first_token_seconds_count": 1.0,
+        "sglang:e2e_request_latency_seconds_sum": 0.03409022300000686,
+        "sglang:e2e_request_latency_seconds_count": 1.0,
+        "sglang:queue_time_seconds_sum": 0.00016151200000535937,
+        "sglang:queue_time_seconds_count": 1.0
+      },
+      "engine_metric_counts": {
+        "sglang:time_to_first_token_seconds": 1.0,
+        "sglang:e2e_request_latency_seconds": 1.0,
+        "sglang:queue_time_seconds": 1.0
+      },
+      "engine_mean_seconds_with_exact_cohort_count": {
+        "sglang:time_to_first_token_seconds": 0.011131441000003406,
+        "sglang:e2e_request_latency_seconds": 0.03409022300000686,
+        "sglang:queue_time_seconds": 0.00016151200000535937
+      },
+      "client_request_mean_seconds": 0.03501724400000228,
+      "engine_metric_note": "Only means with histogram count delta exactly equal to request count are admitted; native histogram boundaries differ by engine. No per-request distribution is inferred from sums."
+    },
+    {
+      "shape": [
+        1024,
+        16
+      ],
+      "batch": 16,
+      "device_attribution_qualified": true,
+      "device_attribution_status": "no incomplete-CUDA warning; subject to profiler perturbation and stated tool limits",
+      "client_window_ns": 159342663,
+      "layer_observed_union_ns": {
+        "kernel": 146745534,
+        "copy": 144317,
+        "launch": 5400649,
+        "allocation": 48803,
+        "osrt": 159342663
+      },
+      "gpu_activity_union_ns": 146845755,
+      "gpu_fraction": 0.9215721153097586,
+      "kernel_fraction": 0.9209431500463877,
+      "exclusive_wall_partition_ns": {
+        "before_first_gpu": 3782041,
+        "gpu_kernel": 146745534,
+        "gpu_copy_without_kernel": 100221,
+        "gaps_inside_gpu_span": 5424286,
+        "after_last_gpu": 3290581
+      },
+      "all_kernel_deletion_ceiling": 12.64912528878604,
+      "all_copy_deletion_ceiling": 1.0009065232373708,
+      "fusion_required_kernel_reduction_for_1_3x": 0.250579235816681,
+      "elementwise_named_kernel_union_ns": 10213625,
+      "elementwise_complete_deletion_ceiling": 1.0684885059072131,
+      "kernels": {
+        "void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_256x128_32x3_tn_align8>(T1::Params)": {
+          "calls": 168,
+          "sum_ns": 43225095
+        },
+        "_fwd_kernel": {
+          "calls": 112,
+          "sum_ns": 20255727
+        },
+        "void cutlass::Kernel2<cutlass_80_wmma_tensorop_bf16_s161616gemm_bf16_16x16_128x2_tn_align8>(T1::Params)": {
+          "calls": 1682,
+          "sum_ns": 19986194
+        },
+        "_fwd_grouped_kernel_stage1": {
+          "calls": 420,
+          "sum_ns": 18061899
+        },
+        "void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_128x64_64x3_tn_align8>(T1::Params)": {
+          "calls": 140,
+          "sum_ns": 15248604
+        },
+        "void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_128x256_32x3_tn_align8>(T1::Params)": {
+          "calls": 28,
+          "sum_ns": 7164364
+        },
+        "void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_128x128_32x4_tn_align8>(T1::Params)": {
+          "calls": 56,
+          "sum_ns": 4359549
+        },
+        "void sglang::act_and_mul_kernel<__nv_bfloat16, (sglang::ActivationKind)0, (bool)1, (bool)0, (bool)0, (bool)0, (bool)0, (bool)0>(sglang::ActivationParams)": {
+          "calls": 532,
+          "sum_ns": 3023563
+        },
+        "kernel_cutlass_kernel_flashinfernormkernelsfused_add_rmsnormFusedAddRMSNormKernel_object_at__tensorptrbf16gmemalign128oi64102410241_tensorptrbf16gmemalign128oi64102410241_tensorptrbf16gme_0": {
+          "calls": 1064,
+          "sum_ns": 2902148
+        },
+        "void cutlass::Kernel2<cutlass_80_wmma_tensorop_bf16_s161616gemm_bf16_16x16_128x1_tn_align8>(T1::Params)": {
+          "calls": 15,
+          "sum_ns": 2825263
+        },
+        "void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_64x128_64x3_tn_align8>(T1::Params)": {
+          "calls": 56,
+          "sum_ns": 2126526
+        },
+        "void sglang::fused_rope_kernel<(bool)1, (long)128, (bool)1, __nv_bfloat16, __nv_bfloat16, long, (unsigned int)16>(sglang::FusedRopeParams)": {
+          "calls": 532,
+          "sum_ns": 1679699
+        },
+        "void sglang::fused_qknorm_half_warp<(bool)1, __nv_bfloat16>(sglang::QKNormParams)": {
+          "calls": 532,
+          "sum_ns": 1614457
+        },
+        "void at::native::elementwise_kernel<(int)128, (int)4, void at::native::gpu_kernel_impl_nocast<at::native::direct_copy_kernel_cuda(at::TensorIteratorBase &)::[lambda() (instance 3)]::operator ()() const::[lambda() (instance 12)]::operator ()() const::[lambda(c10::BFloat16) (instance 1)]>(at::TensorIteratorBase &, const T1 &)::[lambda(int) (instance 1)]>(int, T3)": {
+          "calls": 224,
+          "sum_ns": 1326484
+        },
+        "void sglang::store_kvcache_kernel<(long)2048, (long)2048, (unsigned int)128, (bool)1, long>(sglang::StoreKVCacheParams)": {
+          "calls": 532,
+          "sum_ns": 1014367
+        },
+        "_fwd_kernel_stage2": {
+          "calls": 420,
+          "sum_ns": 693804
+        },
+        "std::enable_if<!T7, void>::type internal::gemvx::kernel<int, int, __nv_bfloat16, __nv_bfloat16, __nv_bfloat16, float, (bool)0, (bool)1, (bool)1, (bool)0, (int)6, (bool)0, cublasGemvParamsEx<int, cublasGemvTensorStridedBatched<const __nv_bfloat16>, cublasGemvTensorStridedBatched<const __nv_bfloat16>, cublasGemvTensorStridedBatched<__nv_bfloat16>, float>>(T13)": {
+          "calls": 2,
+          "sum_ns": 399924
+        },
+        "void at::native::<unnamed>::indexSelectSmallIndex<c10::BFloat16, long, unsigned int, (int)2, (int)2, (int)-2>(at::cuda::detail::TensorInfo<T1, T3>, at::cuda::detail::TensorInfo<const T1, T3>, at::cuda::detail::TensorInfo<const T2, T3>, int, int, T3, long)": {
+          "calls": 15,
+          "sum_ns": 193211
+        },
+        "void at::native::reduce_kernel<(int)512, (int)1, at::native::ReduceOp<float, at::native::ArgMaxOps<float>, unsigned int, long, (int)4, (int)4>>(T3)": {
+          "calls": 19,
+          "sum_ns": 110142
+        },
+        "void at::native::unrolled_elementwise_kernel<at::native::direct_copy_kernel_cuda(at::TensorIteratorBase &)::[lambda() (instance 3)]::operator ()() const::[lambda() (instance 4)]::operator ()() const::[lambda(long) (instance 1)], std::array<char *, (unsigned long)2>, (int)4, TrivialOffsetCalculator<(int)1, unsigned int>, TrivialOffsetCalculator<(int)1, unsigned int>, at::native::memory::LoadWithCast<(int)1>, at::native::memory::StoreWithCast<(int)1>>(int, T1, T2, T4, T5, T6, T7)": {
+          "calls": 60,
+          "sum_ns": 97310
+        },
+        "void at::native::unrolled_elementwise_kernel<at::native::direct_copy_kernel_cuda(at::TensorIteratorBase &)::[lambda() (instance 3)]::operator ()() const::[lambda() (instance 3)]::operator ()() const::[lambda(int) (instance 1)], std::array<char *, (unsigned long)2>, (int)4, TrivialOffsetCalculator<(int)1, unsigned int>, TrivialOffsetCalculator<(int)1, unsigned int>, at::native::memory::LoadWithCast<(int)1>, at::native::memory::StoreWithCast<(int)1>>(int, T1, T2, T4, T5, T6, T7)": {
+          "calls": 66,
+          "sum_ns": 62847
+        },
+        "softcap_inplace_logits_kernel": {
+          "calls": 19,
+          "sum_ns": 58590
+        },
+        "void at::native::index_elementwise_kernel<(int)128, (int)4, void at::native::gpu_index_kernel<void at::native::index_put_kernel_impl<at::native::OpaqueType<(int)8>>(at::TensorIterator &, c10::ArrayRef<long>, c10::ArrayRef<long>)::[lambda(char *, const char *, long) (instance 1)]>(at::TensorIteratorBase &, c10::ArrayRef<long>, c10::ArrayRef<long>, const T1 &, bool)::[lambda(int) (instance 1)]>(long, T3)": {
+          "calls": 38,
+          "sum_ns": 57791
+        },
+        "void at::native::vectorized_elementwise_kernel<(int)2, at::native::CUDAFunctorOnSelf_add<long>, std::array<char *, (unsigned long)2>, (bool)0>(int, T2, T3)": {
+          "calls": 42,
+          "sum_ns": 42655
+        },
+        "create_flashinfer_kv_indices_triton": {
+          "calls": 19,
+          "sum_ns": 37853
+        },
+        "void at::native::index_elementwise_kernel<(int)128, (int)4, void at::native::gpu_index_kernel<void at::native::index_put_kernel_impl<at::native::OpaqueType<(int)4>>(at::TensorIterator &, c10::ArrayRef<long>, c10::ArrayRef<long>)::[lambda(char *, const char *, long) (instance 1)]>(at::TensorIteratorBase &, c10::ArrayRef<long>, c10::ArrayRef<long>, const T1 &, bool)::[lambda(int) (instance 1)]>(long, T3)": {
+          "calls": 15,
+          "sum_ns": 35968
+        },
+        "kernel_cutlass_kernel_flashinfernormkernelsrmsnormRMSNormKernel_object_at__tensorptrbf16gmemalign128oi64102410241_tensorptrbf16gmemalign16o10241_tensorptrbf16gmemalign128oi64102410241___T_0": {
+          "calls": 19,
+          "sum_ns": 34655
+        },
+        "void at::native::index_elementwise_kernel<(int)128, (int)4, void at::native::gpu_index_kernel<void at::native::index_kernel_impl<at::native::OpaqueType<(int)8>>(at::TensorIteratorBase &, c10::ArrayRef<long>, c10::ArrayRef<long>)::[lambda(char *, const char *, long) (instance 1)]>(at::TensorIteratorBase &, c10::ArrayRef<long>, c10::ArrayRef<long>, const T1 &, bool)::[lambda(int) (instance 1)]>(long, T3)": {
+          "calls": 15,
+          "sum_ns": 31391
+        },
+        "void at_cuda_detail::cub::detail::scan::DeviceScanKernel<at_cuda_detail::cub::detail::scan::policy_hub<long, long, long, unsigned int, std::plus<long>>::Policy1000, const long *, long *, at_cuda_detail::cub::ScanTileState<long, (bool)1>, std::plus<long>, at_cuda_detail::cub::NullType, unsigned int, long, (bool)0, at_cuda_detail::cub::NullType>(T2, T3, T4, int, T5, T6, T7)": {
+          "calls": 27,
+          "sum_ns": 31008
+        },
+        "void at::native::vectorized_elementwise_kernel<(int)4, at::native::CUDAFunctorOnSelf_add<int>, std::array<char *, (unsigned long)2>, (bool)0>(int, T2, T3)": {
+          "calls": 15,
+          "sum_ns": 28736
+        },
+        "get_num_kv_splits_triton": {
+          "calls": 15,
+          "sum_ns": 26591
+        },
+        "void at::native::vectorized_gather_kernel<(int)16, long>(char *, char *, T2 *, int, long, long, long, long, bool)": {
+          "calls": 6,
+          "sum_ns": 25760
+        },
+        "void at::native::<unnamed>::CatArrayBatchedCopy_alignedK_contig<at::native::<unnamed>::OpaqueType<(unsigned int)8>, unsigned int, (int)1, (int)128, (int)1, (int)16>(T1 *, at::native::<unnamed>::CatArrInputTensorMetadata<T1, T2, T4, T5>, at::native::<unnamed>::TensorSizeStride<T2, (unsigned int)4>, int, T2)": {
+          "calls": 22,
+          "sum_ns": 21311
+        },
+        "_small_copy_kernel": {
+          "calls": 19,
+          "sum_ns": 19455
+        },
+        "void at::native::vectorized_elementwise_kernel<(int)2, at::native::FillFunctor<long>, std::array<char *, (unsigned long)1>, (bool)0>(int, T2, T3)": {
+          "calls": 32,
+          "sum_ns": 17151
+        },
+        "void at_cuda_detail::cub::detail::scan::DeviceScanInitKernel<at_cuda_detail::cub::ScanTileState<long, (bool)1>>(T1, int)": {
+          "calls": 27,
+          "sum_ns": 14944
+        },
+        "void sglang::clamp_position_kernel<long>(T1 *, const T1 *, unsigned long)": {
+          "calls": 15,
+          "sum_ns": 13728
+        },
+        "void at::native::<unnamed>::CatArrayBatchedCopy_alignedK_contig<at::native::<unnamed>::OpaqueType<(unsigned int)4>, unsigned int, (int)1, (int)128, (int)1, (int)16>(T1 *, at::native::<unnamed>::CatArrInputTensorMetadata<T1, T2, T4, T5>, at::native::<unnamed>::TensorSizeStride<T2, (unsigned int)4>, int, T2)": {
+          "calls": 12,
+          "sum_ns": 11808
+        },
+        "void at::native::index_elementwise_kernel<(int)128, (int)4, void at::native::gpu_index_kernel<void at::native::index_kernel_impl<at::native::OpaqueType<(int)2>>(at::TensorIteratorBase &, c10::ArrayRef<long>, c10::ArrayRef<long>)::[lambda(char *, const char *, long) (instance 1)]>(at::TensorIteratorBase &, c10::ArrayRef<long>, c10::ArrayRef<long>, const T1 &, bool)::[lambda(int) (instance 1)]>(long, T3)": {
+          "calls": 2,
+          "sum_ns": 9824
+        },
+        "write_req_to_token_pool_triton": {
+          "calls": 4,
+          "sum_ns": 8704
+        },
+        "compute_position_kernel": {
+          "calls": 4,
+          "sum_ns": 3776
+        },
+        "void at::native::<unnamed>::CatArrayBatchedCopy_alignedK_contig<at::native::<unnamed>::OpaqueType<(unsigned int)4>, unsigned int, (int)2, (int)128, (int)1, (int)16>(T1 *, at::native::<unnamed>::CatArrInputTensorMetadata<T1, T2, T4, T5>, at::native::<unnamed>::TensorSizeStride<T2, (unsigned int)4>, int, T2)": {
+          "calls": 3,
+          "sum_ns": 3616
+        }
+      },
+      "copies": {
+        "8": {
+          "calls": 79,
+          "sum_ns": 76734,
+          "bytes": 33820800
+        },
+        "2": {
+          "calls": 19,
+          "sum_ns": 20704,
+          "bytes": 2048
+        },
+        "1": {
+          "calls": 52,
+          "sum_ns": 21408,
+          "bytes": 132160
+        },
+        "memset": {
+          "calls": 47,
+          "sum_ns": 26687,
+          "bytes": 29696
+        }
+      },
+      "boundary_clipped_copy_events": 0,
+      "cuda_apis": {
+        "cudaEventSynchronize_v3020": {
+          "calls": 19,
+          "sum_ns": 109227483
+        },
+        "cudaGraphLaunch_v10000": {
+          "calls": 131,
+          "sum_ns": 2363682
+        },
+        "cudaLaunchKernel_v7000": {
+          "calls": 623,
+          "sum_ns": 1948387
+        },
+        "cudaMemcpyAsync_v3020": {
+          "calls": 146,
+          "sum_ns": 756480
+        },
+        "cuLaunchKernelEx": {
+          "calls": 177,
+          "sum_ns": 622750
+        },
+        "cudaLaunchKernelExC_v11060": {
+          "calls": 127,
+          "sum_ns": 458657
+        },
+        "cudaEventQuery_v3020": {
+          "calls": 634,
+          "sum_ns": 395414
+        },
+        "cudaEventRecordWithFlags_v11010": {
+          "calls": 132,
+          "sum_ns": 115322
+        },
+        "cudaMemsetAsync_v3020": {
+          "calls": 19,
+          "sum_ns": 104211
+        },
+        "cuKernelGetName": {
+          "calls": 623,
+          "sum_ns": 85928
+        },
+        "cudaStreamWaitEvent_v3020": {
+          "calls": 57,
+          "sum_ns": 61661
+        },
+        "cudaStreamIsCapturing_v10000": {
+          "calls": 260,
+          "sum_ns": 58441
+        },
+        "cudaHostAlloc_v3020": {
+          "calls": 6,
+          "sum_ns": 48803
+        },
+        "cudaEventCreateWithFlags_v3020": {
+          "calls": 61,
+          "sum_ns": 45084
+        },
+        "cudaEventDestroy_v3020": {
+          "calls": 61,
+          "sum_ns": 38665
+        },
+        "cudaEventRecord_v3020": {
+          "calls": 19,
+          "sum_ns": 19152
+        },
+        "cuLaunchKernel": {
+          "calls": 2,
+          "sum_ns": 7173
+        },
+        "cuKernelGetFunction": {
+          "calls": 2,
+          "sum_ns": 2623
+        }
+      },
+      "osrt": {
+        "pthread_cond_timedwait": {
+          "calls": 29,
+          "sum_ns": 1755958141
+        },
+        "epoll_wait": {
+          "calls": 192,
+          "sum_ns": 1432120060
+        },
+        "sem_wait": {
+          "calls": 12,
+          "sum_ns": 1271304929
+        },
+        "sem_clockwait": {
+          "calls": 3,
+          "sum_ns": 478027989
+        },
+        "poll": {
+          "calls": 46,
+          "sum_ns": 474062916
+        },
+        "clock_nanosleep": {
+          "calls": 2,
+          "sum_ns": 318685326
+        },
+        "epoll_pwait": {
+          "calls": 34,
+          "sum_ns": 291812845
+        },
+        "read": {
+          "calls": 25,
+          "sum_ns": 159387541
+        },
+        "write": {
+          "calls": 418,
+          "sum_ns": 1751471
+        },
+        "send": {
+          "calls": 62,
+          "sum_ns": 292218
+        },
+        "recv": {
+          "calls": 45,
+          "sum_ns": 235735
+        },
+        "connect": {
+          "calls": 2,
+          "sum_ns": 45705
+        },
+        "socket": {
+          "calls": 2,
+          "sum_ns": 30047
+        },
+        "epoll_ctl": {
+          "calls": 16,
+          "sum_ns": 28312
+        },
+        "close": {
+          "calls": 2,
+          "sum_ns": 19964
+        },
+        "pthread_cond_signal": {
+          "calls": 6,
+          "sum_ns": 16648
+        },
+        "pthread_mutex_lock": {
+          "calls": 2,
+          "sum_ns": 15286
+        },
+        "accept4": {
+          "calls": 6,
+          "sum_ns": 11207
+        },
+        "mmap64": {
+          "calls": 1,
+          "sum_ns": 10757
+        },
+        "flock": {
+          "calls": 6,
+          "sum_ns": 10517
+        },
+        "fcntl": {
+          "calls": 2,
+          "sum_ns": 3814
+        }
+      },
+      "engine_metric_deltas": {
+        "sglang:time_to_first_token_seconds_sum": 1.1484264230000036,
+        "sglang:time_to_first_token_seconds_count": 16.0,
+        "sglang:e2e_request_latency_seconds_sum": 2.418390861000006,
+        "sglang:e2e_request_latency_seconds_count": 16.0,
+        "sglang:queue_time_seconds_sum": 0.041775412000006895,
+        "sglang:queue_time_seconds_count": 16.0
+      },
+      "engine_metric_counts": {
+        "sglang:time_to_first_token_seconds": 16.0,
+        "sglang:e2e_request_latency_seconds": 16.0,
+        "sglang:queue_time_seconds": 16.0
+      },
+      "engine_mean_seconds_with_exact_cohort_count": {
+        "sglang:time_to_first_token_seconds": 0.07177665143750023,
+        "sglang:e2e_request_latency_seconds": 0.15114942881250037,
+        "sglang:queue_time_seconds": 0.002610963250000431
+      },
+      "client_request_mean_seconds": 0.1555097367500009,
+      "engine_metric_note": "Only means with histogram count delta exactly equal to request count are admitted; native histogram boundaries differ by engine. No per-request distribution is inferred from sums."
+    },
+    {
+      "shape": [
+        2048,
+        32
+      ],
+      "batch": 1,
+      "device_attribution_qualified": true,
+      "device_attribution_status": "no incomplete-CUDA warning; subject to profiler perturbation and stated tool limits",
+      "client_window_ns": 73877307,
+      "layer_observed_union_ns": {
+        "kernel": 66256334,
+        "copy": 70173,
+        "launch": 4225121,
+        "allocation": 0,
+        "osrt": 73877307
+      },
+      "gpu_activity_union_ns": 66294637,
+      "gpu_fraction": 0.8973613101517087,
+      "kernel_fraction": 0.8968428424170902,
+      "exclusive_wall_partition_ns": {
+        "before_first_gpu": 2257437,
+        "gpu_kernel": 66256334,
+        "gpu_copy_without_kernel": 38303,
+        "gaps_inside_gpu_span": 4604042,
+        "after_last_gpu": 721191
+      },
+      "all_kernel_deletion_ceiling": 9.69394682280071,
+      "all_copy_deletion_ceiling": 1.0009507617515672,
+      "fusion_required_kernel_reduction_for_1_3x": 0.25731289792900874,
+      "elementwise_named_kernel_union_ns": 5374778,
+      "elementwise_complete_deletion_ceiling": 1.0784610156509695,
+      "kernels": {
+        "std::enable_if<!T7, void>::type internal::gemvx::kernel<int, int, __nv_bfloat16, __nv_bfloat16, __nv_bfloat16, float, (bool)0, (bool)1, (bool)1, (bool)0, (int)6, (bool)0, cublasGemvParamsEx<int, cublasGemvTensorStridedBatched<const __nv_bfloat16>, cublasGemvTensorStridedBatched<const __nv_bfloat16>, cublasGemvTensorStridedBatched<__nv_bfloat16>, float>>(T13)": {
+          "calls": 3504,
+          "sum_ns": 30750020
+        },
+        "_fwd_grouped_kernel_stage1": {
+          "calls": 868,
+          "sum_ns": 11888899
+        },
+        "void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_256x128_32x3_tn_align8>(T1::Params)": {
+          "calls": 56,
+          "sum_ns": 7020302
+        },
+        "_fwd_kernel": {
+          "calls": 28,
+          "sum_ns": 5209096
+        },
+        "void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_64x256_32x4_tn_align8>(T1::Params)": {
+          "calls": 28,
+          "sum_ns": 2043557
+        },
+        "kernel_cutlass_kernel_flashinfernormkernelsfused_add_rmsnormFusedAddRMSNormKernel_object_at__tensorptrbf16gmemalign128oi64102410241_tensorptrbf16gmemalign128oi64102410241_tensorptrbf16gme_0": {
+          "calls": 1792,
+          "sum_ns": 1803987
+        },
+        "_fwd_kernel_stage2": {
+          "calls": 868,
+          "sum_ns": 1590869
+        },
+        "void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_128x128_32x4_tn_align8>(T1::Params)": {
+          "calls": 28,
+          "sum_ns": 1387030
+        },
+        "void sglang::fused_qknorm_half_warp<(bool)1, __nv_bfloat16>(sglang::QKNormParams)": {
+          "calls": 896,
+          "sum_ns": 1045237
+        },
+        "void sglang::fused_rope_kernel<(bool)1, (long)128, (bool)1, __nv_bfloat16, __nv_bfloat16, long, (unsigned int)16>(sglang::FusedRopeParams)": {
+          "calls": 896,
+          "sum_ns": 936579
+        },
+        "void sglang::act_and_mul_kernel<__nv_bfloat16, (sglang::ActivationKind)0, (bool)1, (bool)0, (bool)0, (bool)0, (bool)0, (bool)0>(sglang::ActivationParams)": {
+          "calls": 896,
+          "sum_ns": 926852
+        },
+        "void sglang::store_kvcache_kernel<(long)2048, (long)2048, (unsigned int)128, (bool)1, long>(sglang::StoreKVCacheParams)": {
+          "calls": 896,
+          "sum_ns": 644556
+        },
+        "void at::native::elementwise_kernel<(int)128, (int)4, void at::native::gpu_kernel_impl_nocast<at::native::direct_copy_kernel_cuda(at::TensorIteratorBase &)::[lambda() (instance 3)]::operator ()() const::[lambda() (instance 12)]::operator ()() const::[lambda(c10::BFloat16) (instance 1)]>(at::TensorIteratorBase &, const T1 &)::[lambda(int) (instance 1)]>(int, T3)": {
+          "calls": 56,
+          "sum_ns": 203130
+        },
+        "void at::native::reduce_kernel<(int)512, (int)1, at::native::ReduceOp<float, at::native::ArgMaxOps<float>, unsigned int, long, (int)4, (int)4>>(T3)": {
+          "calls": 32,
+          "sum_ns": 156126
+        },
+        "void at::native::index_elementwise_kernel<(int)128, (int)4, void at::native::gpu_index_kernel<void at::native::index_put_kernel_impl<at::native::OpaqueType<(int)8>>(at::TensorIterator &, c10::ArrayRef<long>, c10::ArrayRef<long>)::[lambda(char *, const char *, long) (instance 1)]>(at::TensorIteratorBase &, c10::ArrayRef<long>, c10::ArrayRef<long>, const T1 &, bool)::[lambda(int) (instance 1)]>(long, T3)": {
+          "calls": 64,
+          "sum_ns": 105629
+        },
+        "void at::native::unrolled_elementwise_kernel<at::native::direct_copy_kernel_cuda(at::TensorIteratorBase &)::[lambda() (instance 3)]::operator ()() const::[lambda() (instance 3)]::operator ()() const::[lambda(int) (instance 1)], std::array<char *, (unsigned long)2>, (int)4, TrivialOffsetCalculator<(int)1, unsigned int>, TrivialOffsetCalculator<(int)1, unsigned int>, at::native::memory::LoadWithCast<(int)1>, at::native::memory::StoreWithCast<(int)1>>(int, T1, T2, T4, T5, T6, T7)": {
+          "calls": 65,
+          "sum_ns": 97181
+        },
+        "create_flashinfer_kv_indices_triton": {
+          "calls": 32,
+          "sum_ns": 91899
+        },
+        "void at::native::index_elementwise_kernel<(int)128, (int)4, void at::native::gpu_index_kernel<void at::native::index_put_kernel_impl<at::native::OpaqueType<(int)4>>(at::TensorIterator &, c10::ArrayRef<long>, c10::ArrayRef<long>)::[lambda(char *, const char *, long) (instance 1)]>(at::TensorIteratorBase &, c10::ArrayRef<long>, c10::ArrayRef<long>, const T1 &, bool)::[lambda(int) (instance 1)]>(long, T3)": {
+          "calls": 31,
+          "sum_ns": 91358
+        },
+        "void at::native::<unnamed>::indexSelectSmallIndex<c10::BFloat16, long, unsigned int, (int)2, (int)2, (int)-2>(at::cuda::detail::TensorInfo<T1, T3>, at::cuda::detail::TensorInfo<const T1, T3>, at::cuda::detail::TensorInfo<const T2, T3>, int, int, T3, long)": {
+          "calls": 31,
+          "sum_ns": 68287
+        },
+        "void at::native::vectorized_elementwise_kernel<(int)2, at::native::CUDAFunctorOnSelf_add<long>, std::array<char *, (unsigned long)2>, (bool)0>(int, T2, T3)": {
+          "calls": 65,
+          "sum_ns": 66044
+        },
+        "void at::native::index_elementwise_kernel<(int)128, (int)4, void at::native::gpu_index_kernel<void at::native::index_kernel_impl<at::native::OpaqueType<(int)8>>(at::TensorIteratorBase &, c10::ArrayRef<long>, c10::ArrayRef<long>)::[lambda(char *, const char *, long) (instance 1)]>(at::TensorIteratorBase &, c10::ArrayRef<long>, c10::ArrayRef<long>, const T1 &, bool)::[lambda(int) (instance 1)]>(long, T3)": {
+          "calls": 31,
+          "sum_ns": 64926
+        },
+        "void at::native::vectorized_elementwise_kernel<(int)4, at::native::CUDAFunctorOnSelf_add<int>, std::array<char *, (unsigned long)2>, (bool)0>(int, T2, T3)": {
+          "calls": 31,
+          "sum_ns": 58013
+        },
+        "get_num_kv_splits_triton": {
+          "calls": 31,
+          "sum_ns": 51840
+        },
+        "void at_cuda_detail::cub::detail::scan::DeviceScanKernel<at_cuda_detail::cub::detail::scan::policy_hub<long, long, long, unsigned int, std::plus<long>>::Policy1000, const long *, long *, at_cuda_detail::cub::ScanTileState<long, (bool)1>, std::plus<long>, at_cuda_detail::cub::NullType, unsigned int, long, (bool)0, at_cuda_detail::cub::NullType>(T2, T3, T4, int, T5, T6, T7)": {
+          "calls": 34,
+          "sum_ns": 42879
+        },
+        "kernel_cutlass_kernel_flashinfernormkernelsrmsnormRMSNormKernel_object_at__tensorptrbf16gmemalign128oi64102410241_tensorptrbf16gmemalign16o10241_tensorptrbf16gmemalign128oi64102410241___T_0": {
+          "calls": 32,
+          "sum_ns": 34238
+        },
+        "_small_copy_kernel": {
+          "calls": 32,
+          "sum_ns": 30686
+        },
+        "void sglang::clamp_position_kernel<long>(T1 *, const T1 *, unsigned long)": {
+          "calls": 31,
+          "sum_ns": 27520
+        },
+        "softcap_inplace_logits_kernel": {
+          "calls": 32,
+          "sum_ns": 22431
+        },
+        "void at_cuda_detail::cub::detail::scan::DeviceScanInitKernel<at_cuda_detail::cub::ScanTileState<long, (bool)1>>(T1, int)": {
+          "calls": 34,
+          "sum_ns": 19552
+        },
+        "void at::native::unrolled_elementwise_kernel<at::native::direct_copy_kernel_cuda(at::TensorIteratorBase &)::[lambda() (instance 3)]::operator ()() const::[lambda() (instance 4)]::operator ()() const::[lambda(long) (instance 1)], std::array<char *, (unsigned long)2>, (int)4, TrivialOffsetCalculator<(int)1, unsigned int>, TrivialOffsetCalculator<(int)1, unsigned int>, at::native::memory::LoadWithCast<(int)1>, at::native::memory::StoreWithCast<(int)1>>(int, T1, T2, T4, T5, T6, T7)": {
+          "calls": 9,
+          "sum_ns": 10048
+        },
+        "void at::native::index_elementwise_kernel<(int)128, (int)4, void at::native::gpu_index_kernel<void at::native::index_kernel_impl<at::native::OpaqueType<(int)2>>(at::TensorIteratorBase &, c10::ArrayRef<long>, c10::ArrayRef<long>)::[lambda(char *, const char *, long) (instance 1)]>(at::TensorIteratorBase &, c10::ArrayRef<long>, c10::ArrayRef<long>, const T1 &, bool)::[lambda(int) (instance 1)]>(long, T3)": {
+          "calls": 1,
+          "sum_ns": 4768
+        },
+        "void at::native::vectorized_gather_kernel<(int)16, long>(char *, char *, T2 *, int, long, long, long, long, bool)": {
+          "calls": 1,
+          "sum_ns": 3936
+        },
+        "write_req_to_token_pool_triton": {
+          "calls": 1,
+          "sum_ns": 2912
+        },
+        "void at::native::vectorized_elementwise_kernel<(int)2, at::native::FillFunctor<long>, std::array<char *, (unsigned long)1>, (bool)0>(int, T2, T3)": {
+          "calls": 2,
+          "sum_ns": 1664
+        },
+        "void at::native::<unnamed>::CatArrayBatchedCopy_alignedK_contig<at::native::<unnamed>::OpaqueType<(unsigned int)8>, unsigned int, (int)1, (int)128, (int)1, (int)16>(T1 *, at::native::<unnamed>::CatArrInputTensorMetadata<T1, T2, T4, T5>, at::native::<unnamed>::TensorSizeStride<T2, (unsigned int)4>, int, T2)": {
+          "calls": 1,
+          "sum_ns": 1248
+        },
+        "compute_position_kernel": {
+          "calls": 1,
+          "sum_ns": 992
+        }
+      },
+      "copies": {
+        "2": {
+          "calls": 32,
+          "sum_ns": 11808,
+          "bytes": 256
+        },
+        "1": {
+          "calls": 13,
+          "sum_ns": 3840,
+          "bytes": 16452
+        },
+        "8": {
+          "calls": 38,
+          "sum_ns": 29182,
+          "bytes": 4227592
+        },
+        "memset": {
+          "calls": 32,
+          "sum_ns": 25599,
+          "bytes": 128
+        }
+      },
+      "boundary_clipped_copy_events": 0,
+      "cuda_apis": {
+        "cudaEventSynchronize_v3020": {
+          "calls": 32,
+          "sum_ns": 35759647
+        },
+        "cudaGraphLaunch_v10000": {
+          "calls": 60,
+          "sum_ns": 1967788
+        },
+        "cudaLaunchKernel_v7000": {
+          "calls": 457,
+          "sum_ns": 1563500
+        },
+        "cudaMemcpyAsync_v3020": {
+          "calls": 82,
+          "sum_ns": 680858
+        },
+        "cuLaunchKernelEx": {
+          "calls": 126,
+          "sum_ns": 452533
+        },
+        "cudaEventQuery_v3020": {
+          "calls": 483,
+          "sum_ns": 311818
+        },
+        "cudaLaunchKernelExC_v11060": {
+          "calls": 59,
+          "sum_ns": 241300
+        },
+        "cudaMemsetAsync_v3020": {
+          "calls": 32,
+          "sum_ns": 161869
+        },
+        "cudaEventRecordWithFlags_v11010": {
+          "calls": 142,
+          "sum_ns": 122330
+        },
+        "cudaStreamWaitEvent_v3020": {
+          "calls": 96,
+          "sum_ns": 96819
+        },
+        "cuKernelGetName": {
+          "calls": 457,
+          "sum_ns": 67679
+        },
+        "cudaEventCreateWithFlags_v3020": {
+          "calls": 97,
+          "sum_ns": 66424
+        },
+        "cudaStreamIsCapturing_v10000": {
+          "calls": 283,
+          "sum_ns": 65500
+        },
+        "cudaEventDestroy_v3020": {
+          "calls": 97,
+          "sum_ns": 56289
+        },
+        "cudaEventRecord_v3020": {
+          "calls": 32,
+          "sum_ns": 29778
+        }
+      },
+      "osrt": {
+        "pthread_cond_timedwait": {
+          "calls": 17,
+          "sum_ns": 812688291
+        },
+        "epoll_wait": {
+          "calls": 183,
+          "sum_ns": 663323541
+        },
+        "sem_wait": {
+          "calls": 10,
+          "sum_ns": 590899828
+        },
+        "sem_clockwait": {
+          "calls": 3,
+          "sum_ns": 221631921
+        },
+        "poll": {
+          "calls": 52,
+          "sum_ns": 218394122
+        },
+        "clock_nanosleep": {
+          "calls": 2,
+          "sum_ns": 147754614
+        },
+        "epoll_pwait": {
+          "calls": 42,
+          "sum_ns": 141578415
+        },
+        "read": {
+          "calls": 27,
+          "sum_ns": 73916355
+        },
+        "write": {
+          "calls": 139,
+          "sum_ns": 388596
+        },
+        "send": {
+          "calls": 66,
+          "sum_ns": 216269
+        },
+        "recv": {
+          "calls": 66,
+          "sum_ns": 127532
+        },
+        "epoll_ctl": {
+          "calls": 18,
+          "sum_ns": 25687
+        },
+        "flock": {
+          "calls": 5,
+          "sum_ns": 9886
+        },
+        "pthread_cond_signal": {
+          "calls": 1,
+          "sum_ns": 1145
+        }
+      },
+      "engine_metric_deltas": {
+        "sglang:time_to_first_token_seconds_sum": 0.020368910999991385,
+        "sglang:time_to_first_token_seconds_count": 1.0,
+        "sglang:e2e_request_latency_seconds_sum": 0.07217940399999634,
+        "sglang:e2e_request_latency_seconds_count": 1.0,
+        "sglang:queue_time_seconds_sum": 0.00015896899999745528,
+        "sglang:queue_time_seconds_count": 1.0
+      },
+      "engine_metric_counts": {
+        "sglang:time_to_first_token_seconds": 1.0,
+        "sglang:e2e_request_latency_seconds": 1.0,
+        "sglang:queue_time_seconds": 1.0
+      },
+      "engine_mean_seconds_with_exact_cohort_count": {
+        "sglang:time_to_first_token_seconds": 0.020368910999991385,
+        "sglang:e2e_request_latency_seconds": 0.07217940399999634,
+        "sglang:queue_time_seconds": 0.00015896899999745528
+      },
+      "client_request_mean_seconds": 0.07303912199999729,
+      "engine_metric_note": "Only means with histogram count delta exactly equal to request count are admitted; native histogram boundaries differ by engine. No per-request distribution is inferred from sums."
+    },
+    {
+      "shape": [
+        2048,
+        32
+      ],
+      "batch": 16,
+      "device_attribution_qualified": true,
+      "device_attribution_status": "no incomplete-CUDA warning; subject to profiler perturbation and stated tool limits",
+      "client_window_ns": 388400551,
+      "layer_observed_union_ns": {
+        "kernel": 369542660,
+        "copy": 278136,
+        "launch": 8675651,
+        "allocation": 63719,
+        "osrt": 388400551
+      },
+      "gpu_activity_union_ns": 369731618,
+      "gpu_fraction": 0.9519338143266435,
+      "kernel_fraction": 0.9514473114122848,
+      "exclusive_wall_partition_ns": {
+        "before_first_gpu": 7100186,
+        "gpu_kernel": 369542660,
+        "gpu_copy_without_kernel": 188958,
+        "gaps_inside_gpu_span": 7889286,
+        "after_last_gpu": 3679461
+      },
+      "all_kernel_deletion_ceiling": 20.596181778757764,
+      "all_copy_deletion_ceiling": 1.0007166192655994,
+      "fusion_required_kernel_reduction_for_1_3x": 0.24254546520993112,
+      "elementwise_named_kernel_union_ns": 21026866,
+      "elementwise_complete_deletion_ceiling": 1.0572356346100293,
+      "kernels": {
+        "void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_256x128_32x3_tn_align8>(T1::Params)": {
+          "calls": 336,
+          "sum_ns": 97702845
+        },
+        "_fwd_grouped_kernel_stage1": {
+          "calls": 868,
+          "sum_ns": 75248754
+        },
+        "_fwd_kernel": {
+          "calls": 168,
+          "sum_ns": 71967735
+        },
+        "void cutlass::Kernel2<cutlass_80_wmma_tensorop_bf16_s161616gemm_bf16_16x16_128x2_tn_align8>(T1::Params)": {
+          "calls": 3476,
+          "sum_ns": 40981704
+        },
+        "void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_128x256_32x3_tn_align8>(T1::Params)": {
+          "calls": 84,
+          "sum_ns": 21625343
+        },
+        "void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_128x64_64x3_tn_align8>(T1::Params)": {
+          "calls": 84,
+          "sum_ns": 15035844
+        },
+        "void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_64x256_32x4_tn_align8>(T1::Params)": {
+          "calls": 84,
+          "sum_ns": 8204304
+        },
+        "void sglang::act_and_mul_kernel<__nv_bfloat16, (sglang::ActivationKind)0, (bool)1, (bool)0, (bool)0, (bool)0, (bool)0, (bool)0>(sglang::ActivationParams)": {
+          "calls": 1036,
+          "sum_ns": 6325893
+        },
+        "kernel_cutlass_kernel_flashinfernormkernelsfused_add_rmsnormFusedAddRMSNormKernel_object_at__tensorptrbf16gmemalign128oi64102410241_tensorptrbf16gmemalign128oi64102410241_tensorptrbf16gme_0": {
+          "calls": 2072,
+          "sum_ns": 5950758
+        },
+        "void cutlass::Kernel2<cutlass_80_wmma_tensorop_bf16_s161616gemm_bf16_16x16_128x1_tn_align8>(T1::Params)": {
+          "calls": 31,
+          "sum_ns": 5838643
+        },
+        "void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_128x128_32x4_tn_align8>(T1::Params)": {
+          "calls": 84,
+          "sum_ns": 5575872
+        },
+        "void sglang::fused_rope_kernel<(bool)1, (long)128, (bool)1, __nv_bfloat16, __nv_bfloat16, long, (unsigned int)16>(sglang::FusedRopeParams)": {
+          "calls": 1036,
+          "sum_ns": 3469824
+        },
+        "void sglang::fused_qknorm_half_warp<(bool)1, __nv_bfloat16>(sglang::QKNormParams)": {
+          "calls": 1036,
+          "sum_ns": 3170946
+        },
+        "void at::native::elementwise_kernel<(int)128, (int)4, void at::native::gpu_kernel_impl_nocast<at::native::direct_copy_kernel_cuda(at::TensorIteratorBase &)::[lambda() (instance 3)]::operator ()() const::[lambda() (instance 12)]::operator ()() const::[lambda(c10::BFloat16) (instance 1)]>(at::TensorIteratorBase &, const T1 &)::[lambda(int) (instance 1)]>(int, T3)": {
+          "calls": 336,
+          "sum_ns": 2659057
+        },
+        "void sglang::store_kvcache_kernel<(long)2048, (long)2048, (unsigned int)128, (bool)1, long>(sglang::StoreKVCacheParams)": {
+          "calls": 1036,
+          "sum_ns": 2117444
+        },
+        "_fwd_kernel_stage2": {
+          "calls": 868,
+          "sum_ns": 1721508
+        },
+        "std::enable_if<!T7, void>::type internal::gemvx::kernel<int, int, __nv_bfloat16, __nv_bfloat16, __nv_bfloat16, float, (bool)0, (bool)1, (bool)1, (bool)0, (int)6, (bool)0, cublasGemvParamsEx<int, cublasGemvTensorStridedBatched<const __nv_bfloat16>, cublasGemvTensorStridedBatched<const __nv_bfloat16>, cublasGemvTensorStridedBatched<__nv_bfloat16>, float>>(T13)": {
+          "calls": 2,
+          "sum_ns": 396468
+        },
+        "void at::native::<unnamed>::indexSelectSmallIndex<c10::BFloat16, long, unsigned int, (int)2, (int)2, (int)-2>(at::cuda::detail::TensorInfo<T1, T3>, at::cuda::detail::TensorInfo<const T1, T3>, at::cuda::detail::TensorInfo<const T2, T3>, int, int, T3, long)": {
+          "calls": 31,
+          "sum_ns": 371543
+        },
+        "void at::native::reduce_kernel<(int)512, (int)1, at::native::ReduceOp<float, at::native::ArgMaxOps<float>, unsigned int, long, (int)4, (int)4>>(T3)": {
+          "calls": 37,
+          "sum_ns": 216089
+        },
+        "void at::native::unrolled_elementwise_kernel<at::native::direct_copy_kernel_cuda(at::TensorIteratorBase &)::[lambda() (instance 3)]::operator ()() const::[lambda() (instance 4)]::operator ()() const::[lambda(long) (instance 1)], std::array<char *, (unsigned long)2>, (int)4, TrivialOffsetCalculator<(int)1, unsigned int>, TrivialOffsetCalculator<(int)1, unsigned int>, at::native::memory::LoadWithCast<(int)1>, at::native::memory::StoreWithCast<(int)1>>(int, T1, T2, T4, T5, T6, T7)": {
+          "calls": 74,
+          "sum_ns": 126110
+        },
+        "softcap_inplace_logits_kernel": {
+          "calls": 37,
+          "sum_ns": 116218
+        },
+        "void at::native::index_elementwise_kernel<(int)128, (int)4, void at::native::gpu_index_kernel<void at::native::index_put_kernel_impl<at::native::OpaqueType<(int)8>>(at::TensorIterator &, c10::ArrayRef<long>, c10::ArrayRef<long>)::[lambda(char *, const char *, long) (instance 1)]>(at::TensorIteratorBase &, c10::ArrayRef<long>, c10::ArrayRef<long>, const T1 &, bool)::[lambda(int) (instance 1)]>(long, T3)": {
+          "calls": 74,
+          "sum_ns": 110077
+        },
+        "create_flashinfer_kv_indices_triton": {
+          "calls": 37,
+          "sum_ns": 102142
+        },
+        "void at::native::unrolled_elementwise_kernel<at::native::direct_copy_kernel_cuda(at::TensorIteratorBase &)::[lambda() (instance 3)]::operator ()() const::[lambda() (instance 3)]::operator ()() const::[lambda(int) (instance 1)], std::array<char *, (unsigned long)2>, (int)4, TrivialOffsetCalculator<(int)1, unsigned int>, TrivialOffsetCalculator<(int)1, unsigned int>, at::native::memory::LoadWithCast<(int)1>, at::native::memory::StoreWithCast<(int)1>>(int, T1, T2, T4, T5, T6, T7)": {
+          "calls": 100,
+          "sum_ns": 101212
+        },
+        "void at::native::vectorized_elementwise_kernel<(int)2, at::native::CUDAFunctorOnSelf_add<long>, std::array<char *, (unsigned long)2>, (bool)0>(int, T2, T3)": {
+          "calls": 80,
+          "sum_ns": 94234
+        },
+        "void at::native::index_elementwise_kernel<(int)128, (int)4, void at::native::gpu_index_kernel<void at::native::index_put_kernel_impl<at::native::OpaqueType<(int)4>>(at::TensorIterator &, c10::ArrayRef<long>, c10::ArrayRef<long>)::[lambda(char *, const char *, long) (instance 1)]>(at::TensorIteratorBase &, c10::ArrayRef<long>, c10::ArrayRef<long>, const T1 &, bool)::[lambda(int) (instance 1)]>(long, T3)": {
+          "calls": 31,
+          "sum_ns": 80221
+        },
+        "kernel_cutlass_kernel_flashinfernormkernelsrmsnormRMSNormKernel_object_at__tensorptrbf16gmemalign128oi64102410241_tensorptrbf16gmemalign16o10241_tensorptrbf16gmemalign128oi64102410241___T_0": {
+          "calls": 37,
+          "sum_ns": 67647
+        },
+        "void at::native::vectorized_elementwise_kernel<(int)4, at::native::CUDAFunctorOnSelf_add<int>, std::array<char *, (unsigned long)2>, (bool)0>(int, T2, T3)": {
+          "calls": 31,
+          "sum_ns": 67164
+        },
+        "void at::native::index_elementwise_kernel<(int)128, (int)4, void at::native::gpu_index_kernel<void at::native::index_kernel_impl<at::native::OpaqueType<(int)8>>(at::TensorIteratorBase &, c10::ArrayRef<long>, c10::ArrayRef<long>)::[lambda(char *, const char *, long) (instance 1)]>(at::TensorIteratorBase &, c10::ArrayRef<long>, c10::ArrayRef<long>, const T1 &, bool)::[lambda(int) (instance 1)]>(long, T3)": {
+          "calls": 31,
+          "sum_ns": 63456
+        },
+        "void at_cuda_detail::cub::detail::scan::DeviceScanKernel<at_cuda_detail::cub::detail::scan::policy_hub<long, long, long, unsigned int, std::plus<long>>::Policy1000, const long *, long *, at_cuda_detail::cub::ScanTileState<long, (bool)1>, std::plus<long>, at_cuda_detail::cub::NullType, unsigned int, long, (bool)0, at_cuda_detail::cub::NullType>(T2, T3, T4, int, T5, T6, T7)": {
+          "calls": 49,
+          "sum_ns": 55102
+        },
+        "get_num_kv_splits_triton": {
+          "calls": 31,
+          "sum_ns": 54334
+        },
+        "void at::native::vectorized_gather_kernel<(int)16, long>(char *, char *, T2 *, int, long, long, long, long, bool)": {
+          "calls": 10,
+          "sum_ns": 47679
+        },
+        "_small_copy_kernel": {
+          "calls": 37,
+          "sum_ns": 39424
+        },
+        "void at_cuda_detail::cub::detail::scan::DeviceScanInitKernel<at_cuda_detail::cub::ScanTileState<long, (bool)1>>(T1, int)": {
+          "calls": 49,
+          "sum_ns": 28575
+        },
+        "void sglang::clamp_position_kernel<long>(T1 *, const T1 *, unsigned long)": {
+          "calls": 31,
+          "sum_ns": 27965
+        },
+        "void at::native::<unnamed>::CatArrayBatchedCopy_alignedK_contig<at::native::<unnamed>::OpaqueType<(unsigned int)4>, unsigned int, (int)1, (int)128, (int)1, (int)16>(T1 *, at::native::<unnamed>::CatArrInputTensorMetadata<T1, T2, T4, T5>, at::native::<unnamed>::TensorSizeStride<T2, (unsigned int)4>, int, T2)": {
+          "calls": 20,
+          "sum_ns": 20352
+        },
+        "write_req_to_token_pool_triton": {
+          "calls": 6,
+          "sum_ns": 18560
+        },
+        "void at::native::vectorized_elementwise_kernel<(int)2, at::native::FillFunctor<long>, std::array<char *, (unsigned long)1>, (bool)0>(int, T2, T3)": {
+          "calls": 32,
+          "sum_ns": 18368
+        },
+        "void at::native::<unnamed>::CatArrayBatchedCopy_alignedK_contig<at::native::<unnamed>::OpaqueType<(unsigned int)8>, unsigned int, (int)1, (int)128, (int)1, (int)16>(T1 *, at::native::<unnamed>::CatArrInputTensorMetadata<T1, T2, T4, T5>, at::native::<unnamed>::TensorSizeStride<T2, (unsigned int)4>, int, T2)": {
+          "calls": 18,
+          "sum_ns": 17664
+        },
+        "void at::native::index_elementwise_kernel<(int)128, (int)4, void at::native::gpu_index_kernel<void at::native::index_kernel_impl<at::native::OpaqueType<(int)2>>(at::TensorIteratorBase &, c10::ArrayRef<long>, c10::ArrayRef<long>)::[lambda(char *, const char *, long) (instance 1)]>(at::TensorIteratorBase &, c10::ArrayRef<long>, c10::ArrayRef<long>, const T1 &, bool)::[lambda(int) (instance 1)]>(long, T3)": {
+          "calls": 2,
+          "sum_ns": 9696
+        },
+        "void at::native::<unnamed>::CatArrayBatchedCopy_vectorized<at::native::<unnamed>::OpaqueType<(unsigned int)8>, unsigned int, (int)1, (int)128, (int)1, (int)16, (int)2>(char *, at::native::<unnamed>::CatArrInputTensorMetadata<T1, T2, T4, T5>, at::native::<unnamed>::TensorSizeStride<T2, (unsigned int)4>, int, T2)": {
+          "calls": 8,
+          "sum_ns": 6944
+        },
+        "compute_position_kernel": {
+          "calls": 6,
+          "sum_ns": 6399
+        },
+        "void at::native::<unnamed>::CatArrayBatchedCopy_alignedK_contig<at::native::<unnamed>::OpaqueType<(unsigned int)4>, unsigned int, (int)2, (int)128, (int)1, (int)16>(T1 *, at::native::<unnamed>::CatArrInputTensorMetadata<T1, T2, T4, T5>, at::native::<unnamed>::TensorSizeStride<T2, (unsigned int)4>, int, T2)": {
+          "calls": 5,
+          "sum_ns": 6111
+        }
+      },
+      "copies": {
+        "8": {
+          "calls": 103,
+          "sum_ns": 101051,
+          "bytes": 67641472
+        },
+        "2": {
+          "calls": 37,
+          "sum_ns": 71231,
+          "bytes": 4096
+        },
+        "1": {
+          "calls": 78,
+          "sum_ns": 34463,
+          "bytes": 263232
+        },
+        "memset": {
+          "calls": 121,
+          "sum_ns": 73791,
+          "bytes": 88064
+        }
+      },
+      "boundary_clipped_copy_events": 0,
+      "cuda_apis": {
+        "cudaEventSynchronize_v3020": {
+          "calls": 37,
+          "sum_ns": 305223392
+        },
+        "cudaGraphLaunch_v10000": {
+          "calls": 205,
+          "sum_ns": 3853897
+        },
+        "cudaLaunchKernel_v7000": {
+          "calls": 983,
+          "sum_ns": 3093955
+        },
+        "cudaMemcpyAsync_v3020": {
+          "calls": 212,
+          "sum_ns": 1196541
+        },
+        "cuLaunchKernelEx": {
+          "calls": 291,
+          "sum_ns": 1006151
+        },
+        "cudaEventQuery_v3020": {
+          "calls": 1146,
+          "sum_ns": 718132
+        },
+        "cudaLaunchKernelExC_v11060": {
+          "calls": 199,
+          "sum_ns": 705716
+        },
+        "cudaEventRecordWithFlags_v11010": {
+          "calls": 232,
+          "sum_ns": 466183
+        },
+        "cudaMemsetAsync_v3020": {
+          "calls": 37,
+          "sum_ns": 196229
+        },
+        "cuKernelGetName": {
+          "calls": 983,
+          "sum_ns": 139537
+        },
+        "cudaStreamWaitEvent_v3020": {
+          "calls": 111,
+          "sum_ns": 118855
+        },
+        "cudaStreamIsCapturing_v10000": {
+          "calls": 458,
+          "sum_ns": 104706
+        },
+        "cudaEventCreateWithFlags_v3020": {
+          "calls": 117,
+          "sum_ns": 85918
+        },
+        "cudaEventDestroy_v3020": {
+          "calls": 117,
+          "sum_ns": 73661
+        },
+        "cudaHostAlloc_v3020": {
+          "calls": 3,
+          "sum_ns": 63719
+        },
+        "cudaEventRecord_v3020": {
+          "calls": 37,
+          "sum_ns": 36382
+        },
+        "cuLaunchKernel": {
+          "calls": 4,
+          "sum_ns": 15932
+        },
+        "cuKernelGetFunction": {
+          "calls": 4,
+          "sum_ns": 5552
+        }
+      },
+      "osrt": {
+        "pthread_cond_timedwait": {
+          "calls": 54,
+          "sum_ns": 4276307657
+        },
+        "epoll_wait": {
+          "calls": 361,
+          "sum_ns": 3492020386
+        },
+        "sem_wait": {
+          "calls": 11,
+          "sum_ns": 3103029132
+        },
+        "sem_clockwait": {
+          "calls": 4,
+          "sum_ns": 1165144337
+        },
+        "poll": {
+          "calls": 82,
+          "sum_ns": 1157104429
+        },
+        "clock_nanosleep": {
+          "calls": 2,
+          "sum_ns": 776801102
+        },
+        "epoll_pwait": {
+          "calls": 62,
+          "sum_ns": 734727120
+        },
+        "read": {
+          "calls": 26,
+          "sum_ns": 388456015
+        },
+        "write": {
+          "calls": 732,
+          "sum_ns": 2831948
+        },
+        "send": {
+          "calls": 107,
+          "sum_ns": 441244
+        },
+        "recv": {
+          "calls": 105,
+          "sum_ns": 341439
+        },
+        "connect": {
+          "calls": 6,
+          "sum_ns": 64476
+        },
+        "epoll_ctl": {
+          "calls": 28,
+          "sum_ns": 53660
+        },
+        "socket": {
+          "calls": 6,
+          "sum_ns": 52020
+        },
+        "close": {
+          "calls": 6,
+          "sum_ns": 34192
+        },
+        "flock": {
+          "calls": 9,
+          "sum_ns": 17041
+        },
+        "pthread_cond_signal": {
+          "calls": 5,
+          "sum_ns": 15459
+        },
+        "pthread_cond_broadcast": {
+          "calls": 1,
+          "sum_ns": 12505
+        },
+        "mmap64": {
+          "calls": 1,
+          "sum_ns": 11861
+        },
+        "accept4": {
+          "calls": 4,
+          "sum_ns": 10083
+        },
+        "fcntl": {
+          "calls": 4,
+          "sum_ns": 5129
+        },
+        "waitpid": {
+          "calls": 1,
+          "sum_ns": 1534
+        }
+      },
+      "engine_metric_deltas": {
+        "sglang:time_to_first_token_seconds_sum": 2.3462579610000205,
+        "sglang:time_to_first_token_seconds_count": 16.0,
+        "sglang:e2e_request_latency_seconds_sum": 6.020534208000015,
+        "sglang:e2e_request_latency_seconds_count": 16.0,
+        "sglang:queue_time_seconds_sum": 0.6402461969999962,
+        "sglang:queue_time_seconds_count": 16.0
+      },
+      "engine_metric_counts": {
+        "sglang:time_to_first_token_seconds": 16.0,
+        "sglang:e2e_request_latency_seconds": 16.0,
+        "sglang:queue_time_seconds": 16.0
+      },
+      "engine_mean_seconds_with_exact_cohort_count": {
+        "sglang:time_to_first_token_seconds": 0.14664112256250128,
+        "sglang:e2e_request_latency_seconds": 0.37628338800000094,
+        "sglang:queue_time_seconds": 0.04001538731249976
+      },
+      "client_request_mean_seconds": 0.3810640389375006,
+      "engine_metric_note": "Only means with histogram count delta exactly equal to request count are admitted; native histogram boundaries differ by engine. No per-request distribution is inferred from sums."
+    }
+  ],
+  "gpu_owner_diagnostics": [
+    {
+      "timestamp": 4649101419,
+      "timestampType": 2,
+      "source": 3,
+      "severity": 2,
+      "text": "Not all NVTX events might have been collected.",
+      "globalPid": 281479640776704
+    },
+    {
+      "timestamp": 35476739864,
+      "timestampType": 1,
+      "source": 1,
+      "severity": 3,
+      "text": "ActivityEnable(CUPTI_ACTIVITY_KIND_UNIFIED_MEMORY_COUNTER) returned 1: CUPTI_ERROR_INVALID_PARAMETER",
+      "globalPid": 281479640776704
+    }
+  ],
+  "cuda_event_completeness": "no incomplete-CUDA warning for GPU-owning process; events remain subject to tool limits",
+  "boundary": "CUPTI/OSRT intervals intersecting same-guest client realtime endpoints, clipped at both ends. Explicit UTC export, no host/guest clock subtraction.",
+  "limits": "CPU/API/OSRT waits overlap GPU and each other; OSRT blocking waits are not CPU execution or exclusive request-path cost. CUDA kernel duration includes memory stalls. PCIe UVA accesses are not memcpy events."
+}

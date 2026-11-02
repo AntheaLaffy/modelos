@@ -1,0 +1,5679 @@
+{
+  "profile": "queue-offset",
+  "driver": "985e1d865779601cc3414ff2091159530bda653f",
+  "kernel": "2820acebabb89115c2552470a13231e9cfa5dba9",
+  "summaries": {
+    "queue-dma": {
+      "variant": "queue-dma",
+      "driver_commit": "6c9282b5084ef833cbf6180c40b2e3e88bcbc60e",
+      "kernel_commit": "2820acebabb89115c2552470a13231e9cfa5dba9",
+      "passed": true,
+      "raw_runner_pass": true,
+      "artifacts": {
+        "vmlinux": {
+          "bytes": 110605336,
+          "sha256": "b440f34487d7e004339791fcee64123c469033d09cc54641cb32e280188d06a1",
+          "sections": {
+            ".text": 6099040,
+            ".rodata": 95119744,
+            ".data": 731040,
+            ".bss": 2867200
+          }
+        },
+        "bzImage": {
+          "bytes": 78390272,
+          "sha256": "f773555492c2c8b14a236a7e50c644502df7137106f00674d718ec80c78e33ee",
+          "sections": {
+            ".text": 78372864,
+            ".rodata": 0,
+            ".data": 1024,
+            ".bss": 0
+          }
+        },
+        "nvidia-core.o": {
+          "bytes": 21613560,
+          "sha256": "144db48b0e0eb40b6d96f2495afbed91d4b3771a2565acf9a8cfbfd166ce82f4",
+          "sections": {
+            ".text": 3574503,
+            ".rodata": 9955718,
+            ".data": 54615,
+            ".bss": 32606
+          }
+        }
+      },
+      "host_after": {
+        "0000:02:00.0": {
+          "vendor": "0x10de",
+          "driver": "vfio-pci"
+        },
+        "0000:02:00.1": {
+          "vendor": "0x10de",
+          "driver": "vfio-pci"
+        },
+        "0000:00:0d.0": {
+          "vendor": "0x8086",
+          "driver": "vfio-pci"
+        },
+        "0000:00:0d.2": {
+          "vendor": "0x8086",
+          "driver": "vfio-pci"
+        }
+      },
+      "counts": {
+        "sends": 177,
+        "replies": 193,
+        "reads": 1131070,
+        "writes": 19445,
+        "overflow": 0
+      },
+      "rpc_counts": [
+        "L2_NATIVE_RPC id=4 sends=3 replies=3",
+        "L2_NATIVE_RPC id=10 sends=22 replies=22",
+        "L2_NATIVE_RPC id=70 sends=1 replies=1",
+        "L2_NATIVE_RPC id=76 sends=89 replies=89",
+        "L2_NATIVE_RPC id=103 sends=62 replies=62",
+        "L2_NATIVE_RPC id=4108 sends=0 replies=2",
+        "L2_NATIVE_RPC id=4124 sends=0 replies=14"
+      ],
+      "control_counts": [
+        {
+          "cmd": 545262145,
+          "sends": 1,
+          "replies": 1,
+          "failed": 0,
+          "params_min": 20492,
+          "params_max": 20492
+        },
+        {
+          "cmd": 545259952,
+          "sends": 2,
+          "replies": 2,
+          "failed": 0,
+          "params_min": 1284,
+          "params_max": 1284
+        },
+        {
+          "cmd": 545262215,
+          "sends": 1,
+          "replies": 1,
+          "failed": 1,
+          "params_min": 1072,
+          "params_max": 1072
+        },
+        {
+          "cmd": 545262144,
+          "sends": 1,
+          "replies": 1,
+          "failed": 0,
+          "params_min": 24580,
+          "params_max": 24580
+        },
+        {
+          "cmd": 545263890,
+          "sends": 1,
+          "replies": 1,
+          "failed": 0,
+          "params_min": 3340,
+          "params_max": 3340
+        },
+        {
+          "cmd": 545262172,
+          "sends": 1,
+          "replies": 1,
+          "failed": 0,
+          "params_min": 2112,
+          "params_max": 2112
+        },
+        {
+          "cmd": 545262108,
+          "sends": 1,
+          "replies": 1,
+          "failed": 0,
+          "params_min": 40,
+          "params_max": 40
+        },
+        {
+          "cmd": 545265667,
+          "sends": 1,
+          "replies": 1,
+          "failed": 0,
+          "params_min": 200,
+          "params_max": 200
+        },
+        {
+          "cmd": 545262155,
+          "sends": 1,
+          "replies": 1,
+          "failed": 0,
+          "params_min": 4,
+          "params_max": 4
+        },
+        {
+          "cmd": 545262323,
+          "sends": 2,
+          "replies": 2,
+          "failed": 0,
+          "params_min": 2,
+          "params_max": 2
+        },
+        {
+          "cmd": 545270280,
+          "sends": 6,
+          "replies": 6,
+          "failed": 0,
+          "params_min": 4,
+          "params_max": 4
+        },
+        {
+          "cmd": 545262334,
+          "sends": 1,
+          "replies": 1,
+          "failed": 0,
+          "params_min": 16,
+          "params_max": 16
+        },
+        {
+          "cmd": 545262335,
+          "sends": 1,
+          "replies": 1,
+          "failed": 0,
+          "params_min": 16,
+          "params_max": 16
+        },
+        {
+          "cmd": 545260289,
+          "sends": 3,
+          "replies": 3,
+          "failed": 0,
+          "params_min": 20,
+          "params_max": 20
+        },
+        {
+          "cmd": 545262169,
+          "sends": 1,
+          "replies": 1,
+          "failed": 0,
+          "params_min": 16,
+          "params_max": 16
+        },
+        {
+          "cmd": 545262188,
+          "sends": 3,
+          "replies": 3,
+          "failed": 0,
+          "params_min": 4,
+          "params_max": 4
+        },
+        {
+          "cmd": 545262081,
+          "sends": 1,
+          "replies": 1,
+          "failed": 0,
+          "params_min": 32,
+          "params_max": 32
+        },
+        {
+          "cmd": 545262278,
+          "sends": 1,
+          "replies": 1,
+          "failed": 0,
+          "params_min": 4104,
+          "params_max": 4104
+        },
+        {
+          "cmd": 545262303,
+          "sends": 1,
+          "replies": 1,
+          "failed": 0,
+          "params_min": 8388,
+          "params_max": 8388
+        },
+        {
+          "cmd": 545262153,
+          "sends": 1,
+          "replies": 1,
+          "failed": 0,
+          "params_min": 24,
+          "params_max": 24
+        },
+        {
+          "cmd": 545262208,
+          "sends": 2,
+          "replies": 2,
+          "failed": 0,
+          "params_min": 16,
+          "params_max": 16
+        },
+        {
+          "cmd": 7536977,
+          "sends": 1,
+          "replies": 1,
+          "failed": 0,
+          "params_min": 40,
+          "params_max": 40
+        },
+        {
+          "cmd": 545270287,
+          "sends": 2,
+          "replies": 2,
+          "failed": 0,
+          "params_min": 32,
+          "params_max": 32
+        },
+        {
+          "cmd": 545270278,
+          "sends": 2,
+          "replies": 2,
+          "failed": 0,
+          "params_min": 4,
+          "params_max": 4
+        },
+        {
+          "cmd": 545270286,
+          "sends": 1,
+          "replies": 1,
+          "failed": 0,
+          "params_min": 136,
+          "params_max": 136
+        },
+        {
+          "cmd": 545270285,
+          "sends": 1,
+          "replies": 1,
+          "failed": 0,
+          "params_min": 284,
+          "params_max": 284
+        },
+        {
+          "cmd": 545262258,
+          "sends": 1,
+          "replies": 1,
+          "failed": 0,
+          "params_min": 4,
+          "params_max": 4
+        },
+        {
+          "cmd": 545262259,
+          "sends": 1,
+          "replies": 1,
+          "failed": 0,
+          "params_min": 144,
+          "params_max": 144
+        },
+        {
+          "cmd": 545262239,
+          "sends": 1,
+          "replies": 1,
+          "failed": 0,
+          "params_min": 184,
+          "params_max": 184
+        },
+        {
+          "cmd": 545262111,
+          "sends": 1,
+          "replies": 1,
+          "failed": 0,
+          "params_min": 184,
+          "params_max": 184
+        },
+        {
+          "cmd": 545262122,
+          "sends": 1,
+          "replies": 1,
+          "failed": 0,
+          "params_min": 4032,
+          "params_max": 4032
+        },
+        {
+          "cmd": 545262118,
+          "sends": 1,
+          "replies": 1,
+          "failed": 0,
+          "params_min": 10848,
+          "params_max": 10848
+        },
+        {
+          "cmd": 545262128,
+          "sends": 1,
+          "replies": 1,
+          "failed": 0,
+          "params_min": 2048,
+          "params_max": 2048
+        },
+        {
+          "cmd": 545262124,
+          "sends": 1,
+          "replies": 1,
+          "failed": 0,
+          "params_min": 320,
+          "params_max": 320
+        },
+        {
+          "cmd": 545262126,
+          "sends": 1,
+          "replies": 1,
+          "failed": 0,
+          "params_min": 96,
+          "params_max": 96
+        },
+        {
+          "cmd": 545262132,
+          "sends": 1,
+          "replies": 1,
+          "failed": 0,
+          "params_min": 72,
+          "params_max": 72
+        },
+        {
+          "cmd": 545262339,
+          "sends": 1,
+          "replies": 1,
+          "failed": 0,
+          "params_min": 16352,
+          "params_max": 16352
+        },
+        {
+          "cmd": 545262341,
+          "sends": 1,
+          "replies": 1,
+          "failed": 0,
+          "params_min": 16352,
+          "params_max": 16352
+        },
+        {
+          "cmd": 545262141,
+          "sends": 1,
+          "replies": 1,
+          "failed": 0,
+          "params_min": 32,
+          "params_max": 32
+        },
+        {
+          "cmd": 545262143,
+          "sends": 1,
+          "replies": 1,
+          "failed": 0,
+          "params_min": 256,
+          "params_max": 256
+        },
+        {
+          "cmd": 545262152,
+          "sends": 1,
+          "replies": 1,
+          "failed": 0,
+          "params_min": 8,
+          "params_max": 8
+        },
+        {
+          "cmd": 545262130,
+          "sends": 1,
+          "replies": 1,
+          "failed": 0,
+          "params_min": 1664,
+          "params_max": 1664
+        },
+        {
+          "cmd": 2431713542,
+          "sends": 6,
+          "replies": 6,
+          "failed": 0,
+          "params_min": 184,
+          "params_max": 184
+        },
+        {
+          "cmd": 2691629315,
+          "sends": 3,
+          "replies": 3,
+          "failed": 0,
+          "params_min": 3,
+          "params_max": 3
+        },
+        {
+          "cmd": 2691629316,
+          "sends": 1,
+          "replies": 1,
+          "failed": 0,
+          "params_min": 4,
+          "params_max": 4
+        },
+        {
+          "cmd": 545259819,
+          "sends": 3,
+          "replies": 3,
+          "failed": 0,
+          "params_min": 560,
+          "params_max": 560
+        },
+        {
+          "cmd": 545259839,
+          "sends": 1,
+          "replies": 1,
+          "failed": 0,
+          "params_min": 136,
+          "params_max": 136
+        },
+        {
+          "cmd": 2429354241,
+          "sends": 1,
+          "replies": 1,
+          "failed": 0,
+          "params_min": 8,
+          "params_max": 8
+        },
+        {
+          "cmd": 545262264,
+          "sends": 1,
+          "replies": 1,
+          "failed": 0,
+          "params_min": 4,
+          "params_max": 4
+        },
+        {
+          "cmd": 545273345,
+          "sends": 1,
+          "replies": 1,
+          "failed": 0,
+          "params_min": 72,
+          "params_max": 72
+        },
+        {
+          "cmd": 545261584,
+          "sends": 1,
+          "replies": 1,
+          "failed": 0,
+          "params_min": 124,
+          "params_max": 124
+        },
+        {
+          "cmd": 1076625665,
+          "sends": 1,
+          "replies": 1,
+          "failed": 0,
+          "params_min": 16,
+          "params_max": 16
+        },
+        {
+          "cmd": 7536903,
+          "sends": 1,
+          "replies": 1,
+          "failed": 0,
+          "params_min": 12,
+          "params_max": 12
+        },
+        {
+          "cmd": 7537291,
+          "sends": 8,
+          "replies": 8,
+          "failed": 0,
+          "params_min": 56,
+          "params_max": 56
+        },
+        {
+          "cmd": 7537169,
+          "sends": 3,
+          "replies": 3,
+          "failed": 0,
+          "params_min": 16,
+          "params_max": 16
+        },
+        {
+          "cmd": 2691432714,
+          "sends": 1,
+          "replies": 1,
+          "failed": 0,
+          "params_min": 88,
+          "params_max": 88
+        },
+        {
+          "cmd": 2691432705,
+          "sends": 1,
+          "replies": 1,
+          "failed": 0,
+          "params_min": 3,
+          "params_max": 3
+        }
+      ],
+      "method_lookups": [
+        {
+          "class_id": 4915635,
+          "cmd": 545262145,
+          "hits": 3,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545259952,
+          "hits": 2,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545262215,
+          "hits": 1,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545262144,
+          "hits": 3,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545263890,
+          "hits": 1,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545262172,
+          "hits": 1,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545262108,
+          "hits": 1,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545265667,
+          "hits": 3,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545262155,
+          "hits": 1,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545262323,
+          "hits": 2,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545262252,
+          "hits": 1,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545262177,
+          "hits": 21,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545270280,
+          "hits": 6,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545262334,
+          "hits": 1,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545262335,
+          "hits": 1,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545260289,
+          "hits": 9,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545262169,
+          "hits": 1,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545262188,
+          "hits": 3,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545262081,
+          "hits": 1,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545262278,
+          "hits": 1,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545262303,
+          "hits": 1,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545262153,
+          "hits": 1,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545262208,
+          "hits": 2,
+          "misses": 0
+        },
+        {
+          "class_id": 4322546,
+          "cmd": 7536977,
+          "hits": 0,
+          "misses": 1
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545270287,
+          "hits": 2,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545270278,
+          "hits": 2,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545270286,
+          "hits": 1,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545270285,
+          "hits": 1,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545262258,
+          "hits": 1,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545262259,
+          "hits": 1,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545262239,
+          "hits": 1,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545262111,
+          "hits": 3,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545262122,
+          "hits": 3,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545262118,
+          "hits": 3,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545262114,
+          "hits": 3,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545262128,
+          "hits": 3,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545262124,
+          "hits": 3,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545262126,
+          "hits": 3,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545262132,
+          "hits": 3,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545262339,
+          "hits": 3,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545262341,
+          "hits": 3,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545262141,
+          "hits": 3,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545262143,
+          "hits": 3,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545262152,
+          "hits": 3,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545262130,
+          "hits": 3,
+          "misses": 0
+        },
+        {
+          "class_id": 13436043,
+          "cmd": 2431713542,
+          "hits": 6,
+          "misses": 0
+        },
+        {
+          "class_id": 6131056,
+          "cmd": 2691629315,
+          "hits": 9,
+          "misses": 0
+        },
+        {
+          "class_id": 6131056,
+          "cmd": 3278831880,
+          "hits": 8,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545259912,
+          "hits": 2,
+          "misses": 0
+        },
+        {
+          "class_id": 14724128,
+          "cmd": 8394758,
+          "hits": 2,
+          "misses": 0
+        },
+        {
+          "class_id": 6131056,
+          "cmd": 2691629316,
+          "hits": 3,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545259839,
+          "hits": 3,
+          "misses": 0
+        },
+        {
+          "class_id": 6508587,
+          "cmd": 2429354241,
+          "hits": 1,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545262264,
+          "hits": 1,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545259778,
+          "hits": 2,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545273345,
+          "hits": 5,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545261584,
+          "hits": 5,
+          "misses": 0
+        },
+        {
+          "class_id": 13547766,
+          "cmd": 1076625665,
+          "hits": 3,
+          "misses": 0
+        },
+        {
+          "class_id": 4322546,
+          "cmd": 7536903,
+          "hits": 8,
+          "misses": 0
+        },
+        {
+          "class_id": 4322546,
+          "cmd": 7537291,
+          "hits": 24,
+          "misses": 0
+        },
+        {
+          "class_id": 4322546,
+          "cmd": 7537169,
+          "hits": 9,
+          "misses": 0
+        },
+        {
+          "class_id": 14724128,
+          "cmd": 8389257,
+          "hits": 2,
+          "misses": 0
+        },
+        {
+          "class_id": 3647233,
+          "cmd": 517,
+          "hits": 2,
+          "misses": 0
+        },
+        {
+          "class_id": 14724128,
+          "cmd": 8389121,
+          "hits": 2,
+          "misses": 0
+        },
+        {
+          "class_id": 2841472,
+          "cmd": 2691432714,
+          "hits": 3,
+          "misses": 0
+        },
+        {
+          "class_id": 2841472,
+          "cmd": 2691432705,
+          "hits": 3,
+          "misses": 0
+        }
+      ],
+      "launch_phases": [
+        {
+          "sends": 0,
+          "replies": 0,
+          "rm_reads": 0,
+          "rm_writes": 0
+        }
+      ],
+      "resource_classes": [
+        {
+          "id": "0x0",
+          "cpu_created": 13,
+          "alloc_rpc": 12,
+          "gpu_ok": 12,
+          "gpu_failed": 0,
+          "info_lookups": 78,
+          "info_misses": 0
+        },
+        {
+          "id": "0x80",
+          "cpu_created": 12,
+          "alloc_rpc": 12,
+          "gpu_ok": 12,
+          "gpu_failed": 0,
+          "info_lookups": 99,
+          "info_misses": 0
+        },
+        {
+          "id": "0x2080",
+          "cpu_created": 12,
+          "alloc_rpc": 12,
+          "gpu_ok": 12,
+          "gpu_failed": 0,
+          "info_lookups": 211,
+          "info_misses": 0
+        },
+        {
+          "id": "0x8f",
+          "cpu_created": 1,
+          "alloc_rpc": 0,
+          "gpu_ok": 0,
+          "gpu_failed": 0,
+          "info_lookups": 7,
+          "info_misses": 0
+        },
+        {
+          "id": "0x73",
+          "cpu_created": 2,
+          "alloc_rpc": 2,
+          "gpu_ok": 2,
+          "gpu_failed": 0,
+          "info_lookups": 46,
+          "info_misses": 0
+        },
+        {
+          "id": "0x503c",
+          "cpu_created": 1,
+          "alloc_rpc": 0,
+          "gpu_ok": 0,
+          "gpu_failed": 0,
+          "info_lookups": 7,
+          "info_misses": 0
+        },
+        {
+          "id": "0x7e",
+          "cpu_created": 4,
+          "alloc_rpc": 3,
+          "gpu_ok": 3,
+          "gpu_failed": 0,
+          "info_lookups": 35,
+          "info_misses": 0
+        },
+        {
+          "id": "0x3e",
+          "cpu_created": 11,
+          "alloc_rpc": 0,
+          "gpu_ok": 0,
+          "gpu_failed": 0,
+          "info_lookups": 77,
+          "info_misses": 0
+        },
+        {
+          "id": "0x50a0",
+          "cpu_created": 6,
+          "alloc_rpc": 0,
+          "gpu_ok": 0,
+          "gpu_failed": 0,
+          "info_lookups": 42,
+          "info_misses": 0
+        },
+        {
+          "id": "0x90f1",
+          "cpu_created": 4,
+          "alloc_rpc": 6,
+          "gpu_ok": 6,
+          "gpu_failed": 0,
+          "info_lookups": 40,
+          "info_misses": 0
+        },
+        {
+          "id": "0x40",
+          "cpu_created": 5,
+          "alloc_rpc": 0,
+          "gpu_ok": 0,
+          "gpu_failed": 0,
+          "info_lookups": 35,
+          "info_misses": 0
+        },
+        {
+          "id": "0xca6f",
+          "cpu_created": 3,
+          "alloc_rpc": 3,
+          "gpu_ok": 3,
+          "gpu_failed": 0,
+          "info_lookups": 24,
+          "info_misses": 0
+        },
+        {
+          "id": "0xa06c",
+          "cpu_created": 5,
+          "alloc_rpc": 1,
+          "gpu_ok": 1,
+          "gpu_failed": 0,
+          "info_lookups": 40,
+          "info_misses": 0
+        },
+        {
+          "id": "0x90",
+          "cpu_created": 5,
+          "alloc_rpc": 0,
+          "gpu_ok": 0,
+          "gpu_failed": 0,
+          "info_lookups": 35,
+          "info_misses": 0
+        },
+        {
+          "id": "0x9067",
+          "cpu_created": 9,
+          "alloc_rpc": 1,
+          "gpu_ok": 1,
+          "gpu_failed": 0,
+          "info_lookups": 64,
+          "info_misses": 0
+        },
+        {
+          "id": "0xcab5",
+          "cpu_created": 2,
+          "alloc_rpc": 2,
+          "gpu_ok": 2,
+          "gpu_failed": 0,
+          "info_lookups": 18,
+          "info_misses": 0
+        },
+        {
+          "id": "0xa06f",
+          "cpu_created": 0,
+          "alloc_rpc": 0,
+          "gpu_ok": 0,
+          "gpu_failed": 0,
+          "info_lookups": 8,
+          "info_misses": 0
+        },
+        {
+          "id": "0xc36f",
+          "cpu_created": 1,
+          "alloc_rpc": 1,
+          "gpu_ok": 1,
+          "gpu_failed": 0,
+          "info_lookups": 12,
+          "info_misses": 0
+        },
+        {
+          "id": "0xc2",
+          "cpu_created": 1,
+          "alloc_rpc": 0,
+          "gpu_ok": 0,
+          "gpu_failed": 0,
+          "info_lookups": 7,
+          "info_misses": 0
+        },
+        {
+          "id": "0xce97",
+          "cpu_created": 0,
+          "alloc_rpc": 1,
+          "gpu_ok": 1,
+          "gpu_failed": 0,
+          "info_lookups": 0,
+          "info_misses": 0
+        },
+        {
+          "id": "0x90cd",
+          "cpu_created": 0,
+          "alloc_rpc": 1,
+          "gpu_ok": 1,
+          "gpu_failed": 0,
+          "info_lookups": 2,
+          "info_misses": 0
+        },
+        {
+          "id": "0x90d0",
+          "cpu_created": 0,
+          "alloc_rpc": 1,
+          "gpu_ok": 1,
+          "gpu_failed": 0,
+          "info_lookups": 1,
+          "info_misses": 0
+        },
+        {
+          "id": "0x2",
+          "cpu_created": 2,
+          "alloc_rpc": 0,
+          "gpu_ok": 0,
+          "gpu_failed": 0,
+          "info_lookups": 14,
+          "info_misses": 0
+        },
+        {
+          "id": "0x902d",
+          "cpu_created": 0,
+          "alloc_rpc": 1,
+          "gpu_ok": 1,
+          "gpu_failed": 0,
+          "info_lookups": 0,
+          "info_misses": 0
+        },
+        {
+          "id": "0x402c",
+          "cpu_created": 1,
+          "alloc_rpc": 1,
+          "gpu_ok": 1,
+          "gpu_failed": 0,
+          "info_lookups": 10,
+          "info_misses": 0
+        },
+        {
+          "id": "0xc96f",
+          "cpu_created": 1,
+          "alloc_rpc": 1,
+          "gpu_ok": 1,
+          "gpu_failed": 0,
+          "info_lookups": 8,
+          "info_misses": 0
+        },
+        {
+          "id": "0xcec0",
+          "cpu_created": 0,
+          "alloc_rpc": 1,
+          "gpu_ok": 1,
+          "gpu_failed": 0,
+          "info_lookups": 0,
+          "info_misses": 0
+        }
+      ],
+      "cpu_created": 101,
+      "cpu_classes": 21,
+      "gpu_alloc_ok": 62,
+      "gpu_alloc_failed": 0,
+      "lookup_classes": 24,
+      "catalog_entries": [
+        24
+      ],
+      "register_offsets": 17739,
+      "register_set_sha256": "9f833854a101f6fa0c6cbce051123ca0bdbbce5217e2e1f0239c56b175ef7355",
+      "core_compilation_products": 1101,
+      "boot_sha256": "307f1b7c9c0ee3918b427daadd5ea57a22881aa6501deb904142ae1d9c78a691",
+      "witnesses": [
+        "L2_FIRMWARE_USED name=nvidia/615.78.08/gsp_ga10x.bin bytes=27043992",
+        "L2_FIRMWARE_USED name=nvidia/615.78.08/ucodes_ga10x.bin bytes=58215936",
+        "L2_FLUSH_PAGE cpu=ffff93a281a02000 dma=0x0000000101a02000 phys=0x0000000101a02000 phys_valid=1 iommu=0 bytes=4096 all_zero=1 device_owned=1",
+        "NVRM: GPU0 kmemsysInitFlushSysmemBuffer_GA100: L2_FLUSH_OWNER rm_memdesc=0 dma=0x101a02000",
+        "L2_QUEUE_OWNER bytes=528384 entries=129 prefix=0 allocation_bytes=528384 cpu=ffff93a282300000 dma=0x0000000102300000 phys=0x0000000102300000 phys_valid=1 iommu=0 all_zero=1 rm_memdesc=0",
+        "L2_QUEUE_PAGE index=0 dma=0x0000000102300000 phys=0x0000000102300000 phys_valid=1",
+        "L2_QUEUE_PAGE index=1 dma=0x0000000102301000 phys=0x0000000102301000 phys_valid=1",
+        "L2_QUEUE_PAGE index=2 dma=0x0000000102302000 phys=0x0000000102302000 phys_valid=1",
+        "L2_QUEUE_PAGE index=3 dma=0x0000000102303000 phys=0x0000000102303000 phys_valid=1",
+        "L2_QUEUE_PAGE index=4 dma=0x0000000102304000 phys=0x0000000102304000 phys_valid=1",
+        "L2_QUEUE_PAGE index=5 dma=0x0000000102305000 phys=0x0000000102305000 phys_valid=1",
+        "L2_QUEUE_PAGE index=6 dma=0x0000000102306000 phys=0x0000000102306000 phys_valid=1",
+        "L2_QUEUE_PAGE index=7 dma=0x0000000102307000 phys=0x0000000102307000 phys_valid=1",
+        "L2_QUEUE_PAGE index=8 dma=0x0000000102308000 phys=0x0000000102308000 phys_valid=1",
+        "L2_QUEUE_PAGE index=9 dma=0x0000000102309000 phys=0x0000000102309000 phys_valid=1",
+        "L2_QUEUE_PAGE index=10 dma=0x000000010230a000 phys=0x000000010230a000 phys_valid=1",
+        "L2_QUEUE_PAGE index=11 dma=0x000000010230b000 phys=0x000000010230b000 phys_valid=1",
+        "L2_QUEUE_PAGE index=12 dma=0x000000010230c000 phys=0x000000010230c000 phys_valid=1",
+        "L2_QUEUE_PAGE index=13 dma=0x000000010230d000 phys=0x000000010230d000 phys_valid=1",
+        "L2_QUEUE_PAGE index=14 dma=0x000000010230e000 phys=0x000000010230e000 phys_valid=1",
+        "L2_QUEUE_PAGE index=15 dma=0x000000010230f000 phys=0x000000010230f000 phys_valid=1",
+        "L2_QUEUE_PAGE index=16 dma=0x0000000102310000 phys=0x0000000102310000 phys_valid=1",
+        "L2_QUEUE_PAGE index=17 dma=0x0000000102311000 phys=0x0000000102311000 phys_valid=1",
+        "L2_QUEUE_PAGE index=18 dma=0x0000000102312000 phys=0x0000000102312000 phys_valid=1",
+        "L2_QUEUE_PAGE index=19 dma=0x0000000102313000 phys=0x0000000102313000 phys_valid=1",
+        "L2_QUEUE_PAGE index=20 dma=0x0000000102314000 phys=0x0000000102314000 phys_valid=1",
+        "L2_QUEUE_PAGE index=21 dma=0x0000000102315000 phys=0x0000000102315000 phys_valid=1",
+        "L2_QUEUE_PAGE index=22 dma=0x0000000102316000 phys=0x0000000102316000 phys_valid=1",
+        "L2_QUEUE_PAGE index=23 dma=0x0000000102317000 phys=0x0000000102317000 phys_valid=1",
+        "L2_QUEUE_PAGE index=24 dma=0x0000000102318000 phys=0x0000000102318000 phys_valid=1",
+        "L2_QUEUE_PAGE index=25 dma=0x0000000102319000 phys=0x0000000102319000 phys_valid=1",
+        "L2_QUEUE_PAGE index=26 dma=0x000000010231a000 phys=0x000000010231a000 phys_valid=1",
+        "L2_QUEUE_PAGE index=27 dma=0x000000010231b000 phys=0x000000010231b000 phys_valid=1",
+        "L2_QUEUE_PAGE index=28 dma=0x000000010231c000 phys=0x000000010231c000 phys_valid=1",
+        "L2_QUEUE_PAGE index=29 dma=0x000000010231d000 phys=0x000000010231d000 phys_valid=1",
+        "L2_QUEUE_PAGE index=30 dma=0x000000010231e000 phys=0x000000010231e000 phys_valid=1",
+        "L2_QUEUE_PAGE index=31 dma=0x000000010231f000 phys=0x000000010231f000 phys_valid=1",
+        "L2_QUEUE_PAGE index=32 dma=0x0000000102320000 phys=0x0000000102320000 phys_valid=1",
+        "L2_QUEUE_PAGE index=33 dma=0x0000000102321000 phys=0x0000000102321000 phys_valid=1",
+        "L2_QUEUE_PAGE index=34 dma=0x0000000102322000 phys=0x0000000102322000 phys_valid=1",
+        "L2_QUEUE_PAGE index=35 dma=0x0000000102323000 phys=0x0000000102323000 phys_valid=1",
+        "L2_QUEUE_PAGE index=36 dma=0x0000000102324000 phys=0x0000000102324000 phys_valid=1",
+        "L2_QUEUE_PAGE index=37 dma=0x0000000102325000 phys=0x0000000102325000 phys_valid=1",
+        "L2_QUEUE_PAGE index=38 dma=0x0000000102326000 phys=0x0000000102326000 phys_valid=1",
+        "L2_QUEUE_PAGE index=39 dma=0x0000000102327000 phys=0x0000000102327000 phys_valid=1",
+        "L2_QUEUE_PAGE index=40 dma=0x0000000102328000 phys=0x0000000102328000 phys_valid=1",
+        "L2_QUEUE_PAGE index=41 dma=0x0000000102329000 phys=0x0000000102329000 phys_valid=1",
+        "L2_QUEUE_PAGE index=42 dma=0x000000010232a000 phys=0x000000010232a000 phys_valid=1",
+        "L2_QUEUE_PAGE index=43 dma=0x000000010232b000 phys=0x000000010232b000 phys_valid=1",
+        "L2_QUEUE_PAGE index=44 dma=0x000000010232c000 phys=0x000000010232c000 phys_valid=1",
+        "L2_QUEUE_PAGE index=45 dma=0x000000010232d000 phys=0x000000010232d000 phys_valid=1",
+        "L2_QUEUE_PAGE index=46 dma=0x000000010232e000 phys=0x000000010232e000 phys_valid=1",
+        "L2_QUEUE_PAGE index=47 dma=0x000000010232f000 phys=0x000000010232f000 phys_valid=1",
+        "L2_QUEUE_PAGE index=48 dma=0x0000000102330000 phys=0x0000000102330000 phys_valid=1",
+        "L2_QUEUE_PAGE index=49 dma=0x0000000102331000 phys=0x0000000102331000 phys_valid=1",
+        "L2_QUEUE_PAGE index=50 dma=0x0000000102332000 phys=0x0000000102332000 phys_valid=1",
+        "L2_QUEUE_PAGE index=51 dma=0x0000000102333000 phys=0x0000000102333000 phys_valid=1",
+        "L2_QUEUE_PAGE index=52 dma=0x0000000102334000 phys=0x0000000102334000 phys_valid=1",
+        "L2_QUEUE_PAGE index=53 dma=0x0000000102335000 phys=0x0000000102335000 phys_valid=1",
+        "L2_QUEUE_PAGE index=54 dma=0x0000000102336000 phys=0x0000000102336000 phys_valid=1",
+        "L2_QUEUE_PAGE index=55 dma=0x0000000102337000 phys=0x0000000102337000 phys_valid=1",
+        "L2_QUEUE_PAGE index=56 dma=0x0000000102338000 phys=0x0000000102338000 phys_valid=1",
+        "L2_QUEUE_PAGE index=57 dma=0x0000000102339000 phys=0x0000000102339000 phys_valid=1",
+        "L2_QUEUE_PAGE index=58 dma=0x000000010233a000 phys=0x000000010233a000 phys_valid=1",
+        "L2_QUEUE_PAGE index=59 dma=0x000000010233b000 phys=0x000000010233b000 phys_valid=1",
+        "L2_QUEUE_PAGE index=60 dma=0x000000010233c000 phys=0x000000010233c000 phys_valid=1",
+        "L2_QUEUE_PAGE index=61 dma=0x000000010233d000 phys=0x000000010233d000 phys_valid=1",
+        "L2_QUEUE_PAGE index=62 dma=0x000000010233e000 phys=0x000000010233e000 phys_valid=1",
+        "L2_QUEUE_PAGE index=63 dma=0x000000010233f000 phys=0x000000010233f000 phys_valid=1",
+        "L2_QUEUE_PAGE index=64 dma=0x0000000102340000 phys=0x0000000102340000 phys_valid=1",
+        "L2_QUEUE_PAGE index=65 dma=0x0000000102341000 phys=0x0000000102341000 phys_valid=1",
+        "L2_QUEUE_PAGE index=66 dma=0x0000000102342000 phys=0x0000000102342000 phys_valid=1",
+        "L2_QUEUE_PAGE index=67 dma=0x0000000102343000 phys=0x0000000102343000 phys_valid=1",
+        "L2_QUEUE_PAGE index=68 dma=0x0000000102344000 phys=0x0000000102344000 phys_valid=1",
+        "L2_QUEUE_PAGE index=69 dma=0x0000000102345000 phys=0x0000000102345000 phys_valid=1",
+        "L2_QUEUE_PAGE index=70 dma=0x0000000102346000 phys=0x0000000102346000 phys_valid=1",
+        "L2_QUEUE_PAGE index=71 dma=0x0000000102347000 phys=0x0000000102347000 phys_valid=1",
+        "L2_QUEUE_PAGE index=72 dma=0x0000000102348000 phys=0x0000000102348000 phys_valid=1",
+        "L2_QUEUE_PAGE index=73 dma=0x0000000102349000 phys=0x0000000102349000 phys_valid=1",
+        "L2_QUEUE_PAGE index=74 dma=0x000000010234a000 phys=0x000000010234a000 phys_valid=1",
+        "L2_QUEUE_PAGE index=75 dma=0x000000010234b000 phys=0x000000010234b000 phys_valid=1",
+        "L2_QUEUE_PAGE index=76 dma=0x000000010234c000 phys=0x000000010234c000 phys_valid=1",
+        "L2_QUEUE_PAGE index=77 dma=0x000000010234d000 phys=0x000000010234d000 phys_valid=1",
+        "L2_QUEUE_PAGE index=78 dma=0x000000010234e000 phys=0x000000010234e000 phys_valid=1",
+        "L2_QUEUE_PAGE index=79 dma=0x000000010234f000 phys=0x000000010234f000 phys_valid=1",
+        "L2_QUEUE_PAGE index=80 dma=0x0000000102350000 phys=0x0000000102350000 phys_valid=1",
+        "L2_QUEUE_PAGE index=81 dma=0x0000000102351000 phys=0x0000000102351000 phys_valid=1",
+        "L2_QUEUE_PAGE index=82 dma=0x0000000102352000 phys=0x0000000102352000 phys_valid=1",
+        "L2_QUEUE_PAGE index=83 dma=0x0000000102353000 phys=0x0000000102353000 phys_valid=1",
+        "L2_QUEUE_PAGE index=84 dma=0x0000000102354000 phys=0x0000000102354000 phys_valid=1",
+        "L2_QUEUE_PAGE index=85 dma=0x0000000102355000 phys=0x0000000102355000 phys_valid=1",
+        "L2_QUEUE_PAGE index=86 dma=0x0000000102356000 phys=0x0000000102356000 phys_valid=1",
+        "L2_QUEUE_PAGE index=87 dma=0x0000000102357000 phys=0x0000000102357000 phys_valid=1",
+        "L2_QUEUE_PAGE index=88 dma=0x0000000102358000 phys=0x0000000102358000 phys_valid=1",
+        "L2_QUEUE_PAGE index=89 dma=0x0000000102359000 phys=0x0000000102359000 phys_valid=1",
+        "L2_QUEUE_PAGE index=90 dma=0x000000010235a000 phys=0x000000010235a000 phys_valid=1",
+        "L2_QUEUE_PAGE index=91 dma=0x000000010235b000 phys=0x000000010235b000 phys_valid=1",
+        "L2_QUEUE_PAGE index=92 dma=0x000000010235c000 phys=0x000000010235c000 phys_valid=1",
+        "L2_QUEUE_PAGE index=93 dma=0x000000010235d000 phys=0x000000010235d000 phys_valid=1",
+        "L2_QUEUE_PAGE index=94 dma=0x000000010235e000 phys=0x000000010235e000 phys_valid=1",
+        "L2_QUEUE_PAGE index=95 dma=0x000000010235f000 phys=0x000000010235f000 phys_valid=1",
+        "L2_QUEUE_PAGE index=96 dma=0x0000000102360000 phys=0x0000000102360000 phys_valid=1",
+        "L2_QUEUE_PAGE index=97 dma=0x0000000102361000 phys=0x0000000102361000 phys_valid=1",
+        "L2_QUEUE_PAGE index=98 dma=0x0000000102362000 phys=0x0000000102362000 phys_valid=1",
+        "L2_QUEUE_PAGE index=99 dma=0x0000000102363000 phys=0x0000000102363000 phys_valid=1",
+        "L2_QUEUE_PAGE index=100 dma=0x0000000102364000 phys=0x0000000102364000 phys_valid=1",
+        "L2_QUEUE_PAGE index=101 dma=0x0000000102365000 phys=0x0000000102365000 phys_valid=1",
+        "L2_QUEUE_PAGE index=102 dma=0x0000000102366000 phys=0x0000000102366000 phys_valid=1",
+        "L2_QUEUE_PAGE index=103 dma=0x0000000102367000 phys=0x0000000102367000 phys_valid=1",
+        "L2_QUEUE_PAGE index=104 dma=0x0000000102368000 phys=0x0000000102368000 phys_valid=1",
+        "L2_QUEUE_PAGE index=105 dma=0x0000000102369000 phys=0x0000000102369000 phys_valid=1",
+        "L2_QUEUE_PAGE index=106 dma=0x000000010236a000 phys=0x000000010236a000 phys_valid=1",
+        "L2_QUEUE_PAGE index=107 dma=0x000000010236b000 phys=0x000000010236b000 phys_valid=1",
+        "L2_QUEUE_PAGE index=108 dma=0x000000010236c000 phys=0x000000010236c000 phys_valid=1",
+        "L2_QUEUE_PAGE index=109 dma=0x000000010236d000 phys=0x000000010236d000 phys_valid=1",
+        "L2_QUEUE_PAGE index=110 dma=0x000000010236e000 phys=0x000000010236e000 phys_valid=1",
+        "L2_QUEUE_PAGE index=111 dma=0x000000010236f000 phys=0x000000010236f000 phys_valid=1",
+        "L2_QUEUE_PAGE index=112 dma=0x0000000102370000 phys=0x0000000102370000 phys_valid=1",
+        "L2_QUEUE_PAGE index=113 dma=0x0000000102371000 phys=0x0000000102371000 phys_valid=1",
+        "L2_QUEUE_PAGE index=114 dma=0x0000000102372000 phys=0x0000000102372000 phys_valid=1",
+        "L2_QUEUE_PAGE index=115 dma=0x0000000102373000 phys=0x0000000102373000 phys_valid=1",
+        "L2_QUEUE_PAGE index=116 dma=0x0000000102374000 phys=0x0000000102374000 phys_valid=1",
+        "L2_QUEUE_PAGE index=117 dma=0x0000000102375000 phys=0x0000000102375000 phys_valid=1",
+        "L2_QUEUE_PAGE index=118 dma=0x0000000102376000 phys=0x0000000102376000 phys_valid=1",
+        "L2_QUEUE_PAGE index=119 dma=0x0000000102377000 phys=0x0000000102377000 phys_valid=1",
+        "L2_QUEUE_PAGE index=120 dma=0x0000000102378000 phys=0x0000000102378000 phys_valid=1",
+        "L2_QUEUE_PAGE index=121 dma=0x0000000102379000 phys=0x0000000102379000 phys_valid=1",
+        "L2_QUEUE_PAGE index=122 dma=0x000000010237a000 phys=0x000000010237a000 phys_valid=1",
+        "L2_QUEUE_PAGE index=123 dma=0x000000010237b000 phys=0x000000010237b000 phys_valid=1",
+        "L2_QUEUE_PAGE index=124 dma=0x000000010237c000 phys=0x000000010237c000 phys_valid=1",
+        "L2_QUEUE_PAGE index=125 dma=0x000000010237d000 phys=0x000000010237d000 phys_valid=1",
+        "L2_QUEUE_PAGE index=126 dma=0x000000010237e000 phys=0x000000010237e000 phys_valid=1",
+        "L2_QUEUE_PAGE index=127 dma=0x000000010237f000 phys=0x000000010237f000 phys_valid=1",
+        "L2_QUEUE_PAGE index=128 dma=0x0000000102380000 phys=0x0000000102380000 phys_valid=1",
+        "L2_QUEUE_PUBLISH table_bytes=4096 cmd_bytes=262144 status_bytes=262144 entries=129 first=0x102300000 last=0x102380000 fnv1a=0x64098eb4d552de96 table_ok=1 rest_zero=1",
+        "NVRM: GPU0 l2_replay_sm_order: L2_SM_ORDER_REPLAY bytes=81952 uuid_match=1 physical_gpu=1 recorded_sm=170 recorded_tpc=85",
+        "NVRM: GPU0 l2_gsp_promote_context: L2_DIRECT_PROMOTE status=0x0 entries=9",
+        "NVRM: GPU0 l2_prepare_context_locked: L2_CONTEXT_PREP class=0xce97 entries=9 cpu_gr_object=0",
+        "NVRM: GPU0 l2_prepare_context_locked: L2_CONTEXT_STATUS status=0x0",
+        "NVRM: GPU0 l2_replay_golden_object: L2_GOLDEN_OBJECT class=0xce97 status=0x0",
+        "NVRM: GPU0 krcWatchdogInit_IMPL: L2_WATCHDOG_VAS_ALLOC explicit_owner=1 status=0x0",
+        "NVRM: GPU0 l2WatchdogMap: L2_WATCHDOG_DMA unmap=0 va=0x120000000 heap_before=144115187537936384 heap_after=144115187537932288 reserved=4096 status=0x0",
+        "NVRM: GPU0 krcWatchdogInit_IMPL: L2_WATCHDOG_CHANNEL_GROUP handle=0xcaf00000 alloc_param=0x0",
+        "NVRM: GPU0 l2_gsp_promote_context: L2_DIRECT_PROMOTE status=0x0 entries=8",
+        "NVRM: GPU0 l2_prepare_context_locked: L2_CONTEXT_PREP class=0x902d entries=8 cpu_gr_object=0",
+        "NVRM: GPU0 l2_prepare_context_locked: L2_CONTEXT_STATUS status=0x0",
+        "NVRM: GPU0 l2_replay_golden_object: L2_GOLDEN_OBJECT class=0x902d status=0x0",
+        "NVRM: GPU0 krcWatchdogInit_IMPL: L2_WATCHDOG_VAS virtual_range_proxy=0 same_channel_vas=1 explicit_owner=1 group=0xcaf00000",
+        "L1_RM_PROBE_PASS gpu=0x00000001 classes=122 no_userspace=1",
+        "L2_DIRECT_VASPACE virtual_range_proxy=0 mappings=3 fresh_va=1",
+        "NVRM: l2_direct_memory_map: L2_DIRECT_DMA unmap=0 memory=0xcaf00007 va=0x120000000 heap_before=140736951480320 heap_after=140736949383168 reserved=2097152 status=0x0",
+        "NVRM: l2_direct_memory_map: L2_DIRECT_DMA unmap=0 memory=0xcaf00008 va=0x120200000 heap_before=140736949383168 heap_after=140736949317632 reserved=65536 status=0x0",
+        "NVRM: l2_direct_memory_map: L2_DIRECT_DMA unmap=0 memory=0xcaf00009 va=0x120210000 heap_before=140736949317632 heap_after=140736949313536 reserved=4096 status=0x0",
+        "L2_DIRECT_BAR0 pci=0000:00:01.0 bar=0x0000000080000000 offset=0xbb0000 bytes=65536 mapped=1",
+        "NVRM: l2_gsp_promote_context: L2_DIRECT_PROMOTE status=0x0 entries=4",
+        "NVRM: l2_prepare_context_locked: L2_CONTEXT_PREP class=0xcec0 entries=4 cpu_gr_object=0",
+        "NVRM: l2_prepare_context_locked: L2_CONTEXT_STATUS status=0x0",
+        "NVRM: l2_gsp_compute_alloc: L2_DIRECT_COMPUTE status=0x0 client=0xc1d0000c parent=0xcaf0000a object=0xe2000001",
+        "L1_REPLAY_REQUEST done=1 first=7 last=100 correct=1 gpget=0",
+        "L1_REPLAY_PERSISTENT_PASS words=32 first=7 last=100 cpl=0 no_userspace=1",
+        "L2_LAUNCH_DELTA sends=0 replies=0 rm_reads=0 rm_writes=0",
+        "NVRM: l2_direct_memory_map: L2_DIRECT_DMA unmap=1 memory=0xcaf00009 va=0x120210000 heap_before=140736949313536 heap_after=140736949317632 reserved=0 status=0x0",
+        "NVRM: l2_direct_memory_map: L2_DIRECT_DMA unmap=1 memory=0xcaf00008 va=0x120200000 heap_before=140736949317632 heap_after=140736949383168 reserved=0 status=0x0",
+        "NVRM: l2_direct_memory_map: L2_DIRECT_DMA unmap=1 memory=0xcaf00007 va=0x120000000 heap_before=140736949383168 heap_after=140736951480320 reserved=0 status=0x0",
+        "L2_DIRECT_BAR0_UNMAP status=0x0",
+        "NVRM: l2_watchdog_roundtrip: L2_WATCHDOG_STATE flags=0x3 robust=1 power=1",
+        "NVRM: l2_watchdog_roundtrip: L2_WATCHDOG_DIRECT_PASS sentinel=0xffff completion=0x0",
+        "NVRM: l2_watchdog_roundtrip: L2_WATCHDOG_QUEUE token=0x40000001 get=0 put=3",
+        "NVRM: l2_watchdog_roundtrip: L2_WATCHDOG_DIRECT_STATUS status=0x0",
+        "NVRM: l2WatchdogUnmap: L2_WATCHDOG_GROUP_FREE group=0xcaf00000 status=0x0",
+        "NVRM: l2WatchdogUnmap: L2_WATCHDOG_DMA unmap=1 va=0x120000000 heap_before=144115187537932288 heap_after=144115187537936384 reserved=4096 returned=4096 status=0x0",
+        "NVRM: krcWatchdogShutdown_IMPL: L2_WATCHDOG_ROOT_FREE status=0x0",
+        "NVRM: l2_watchdog_roundtrip: L2_WATCHDOG_SHUTDOWN status=0x0 client=0xc1e0000a initialized=0",
+        "L1_RM_FREE status=0x00000000",
+        "L2_BAR2_DIRECT calls=1 entry=0x7e6b83012 shift=56 status=0x0",
+        "L2_BAR2_CONTEXT count=1 entry=0x7e6b83012 shift=56 cpu_root=0x7e6b82000 gsp_root=0x7e9bc2000 window=0x702000",
+        "L2_BAR2_WIRE index=0 kind=1 bytes=56 data=00000003565250433800000046000000ffffffffffffffff1c0000000000000001000000000000001230b8e6070000003800000000000000",
+        "L2_BAR2_WIRE index=1 kind=2 bytes=32 data=0000000356525043200000004600000000000000000000001c00000000000000",
+        "L2_BIF_REPLAY calls=1 bytes=4 reply=01000000",
+        "modelos: MODELOS_PRIVILEGE cpl=0 cs=0x10 active_mm_init=1",
+        "modelos: MODELOS_READY workers=2 pid=1 pid1_mm=none uptime_ns=17770466427"
+      ],
+      "unsupported_handlers": [],
+      "firmware_used": [
+        {
+          "name": "nvidia/615.78.08/gsp_ga10x.bin",
+          "bytes": 27043992
+        },
+        {
+          "name": "nvidia/615.78.08/ucodes_ga10x.bin",
+          "bytes": 58215936
+        }
+      ],
+      "method_executions": [
+        {
+          "site": 1,
+          "class_id": 4915635,
+          "cmd": 545260289,
+          "calls": 3
+        },
+        {
+          "site": 1,
+          "class_id": 6131056,
+          "cmd": 2691629315,
+          "calls": 3
+        },
+        {
+          "site": 1,
+          "class_id": 6131056,
+          "cmd": 3278831880,
+          "calls": 4
+        },
+        {
+          "site": 1,
+          "class_id": 4915635,
+          "cmd": 545259912,
+          "calls": 1
+        },
+        {
+          "site": 1,
+          "class_id": 14724128,
+          "cmd": 8394758,
+          "calls": 1
+        },
+        {
+          "site": 1,
+          "class_id": 6131056,
+          "cmd": 2691629316,
+          "calls": 1
+        },
+        {
+          "site": 1,
+          "class_id": 4915635,
+          "cmd": 545259778,
+          "calls": 1
+        },
+        {
+          "site": 1,
+          "class_id": 14724128,
+          "cmd": 8389257,
+          "calls": 1
+        },
+        {
+          "site": 1,
+          "class_id": 3647233,
+          "cmd": 517,
+          "calls": 1
+        },
+        {
+          "site": 1,
+          "class_id": 14724128,
+          "cmd": 8389121,
+          "calls": 1
+        },
+        {
+          "site": 1,
+          "class_id": 2841472,
+          "cmd": 2691432705,
+          "calls": 1
+        }
+      ],
+      "execution_census": {
+        "sites": 3,
+        "dispatches": 18
+      }
+    },
+    "queue-offset": {
+      "variant": "queue-offset",
+      "driver_commit": "985e1d865779601cc3414ff2091159530bda653f",
+      "kernel_commit": "2820acebabb89115c2552470a13231e9cfa5dba9",
+      "passed": true,
+      "raw_runner_pass": true,
+      "artifacts": {
+        "vmlinux": {
+          "bytes": 110605336,
+          "sha256": "c2752b0e288f0c15337470101d70da3c625363c579a11bf8a99be8a7b662e44b",
+          "sections": {
+            ".text": 6099104,
+            ".rodata": 95119808,
+            ".data": 731040,
+            ".bss": 2867200
+          }
+        },
+        "bzImage": {
+          "bytes": 78390272,
+          "sha256": "dec35def8cdb56c6cf1f48017bdd6257abc259b32ff101430d6d93871ae23fe3",
+          "sections": {
+            ".text": 78372864,
+            ".rodata": 0,
+            ".data": 1024,
+            ".bss": 0
+          }
+        },
+        "nvidia-core.o": {
+          "bytes": 21613560,
+          "sha256": "144db48b0e0eb40b6d96f2495afbed91d4b3771a2565acf9a8cfbfd166ce82f4",
+          "sections": {
+            ".text": 3574503,
+            ".rodata": 9955718,
+            ".data": 54615,
+            ".bss": 32606
+          }
+        }
+      },
+      "host_after": {
+        "0000:02:00.0": {
+          "vendor": "0x10de",
+          "driver": "vfio-pci"
+        },
+        "0000:02:00.1": {
+          "vendor": "0x10de",
+          "driver": "vfio-pci"
+        },
+        "0000:00:0d.0": {
+          "vendor": "0x8086",
+          "driver": "vfio-pci"
+        },
+        "0000:00:0d.2": {
+          "vendor": "0x8086",
+          "driver": "vfio-pci"
+        }
+      },
+      "counts": {
+        "sends": 177,
+        "replies": 193,
+        "reads": 1240075,
+        "writes": 19445,
+        "overflow": 0
+      },
+      "rpc_counts": [
+        "L2_NATIVE_RPC id=4 sends=3 replies=3",
+        "L2_NATIVE_RPC id=10 sends=22 replies=22",
+        "L2_NATIVE_RPC id=70 sends=1 replies=1",
+        "L2_NATIVE_RPC id=76 sends=89 replies=89",
+        "L2_NATIVE_RPC id=103 sends=62 replies=62",
+        "L2_NATIVE_RPC id=4108 sends=0 replies=2",
+        "L2_NATIVE_RPC id=4124 sends=0 replies=14"
+      ],
+      "control_counts": [
+        {
+          "cmd": 545262145,
+          "sends": 1,
+          "replies": 1,
+          "failed": 0,
+          "params_min": 20492,
+          "params_max": 20492
+        },
+        {
+          "cmd": 545259952,
+          "sends": 2,
+          "replies": 2,
+          "failed": 0,
+          "params_min": 1284,
+          "params_max": 1284
+        },
+        {
+          "cmd": 545262215,
+          "sends": 1,
+          "replies": 1,
+          "failed": 1,
+          "params_min": 1072,
+          "params_max": 1072
+        },
+        {
+          "cmd": 545262144,
+          "sends": 1,
+          "replies": 1,
+          "failed": 0,
+          "params_min": 24580,
+          "params_max": 24580
+        },
+        {
+          "cmd": 545263890,
+          "sends": 1,
+          "replies": 1,
+          "failed": 0,
+          "params_min": 3340,
+          "params_max": 3340
+        },
+        {
+          "cmd": 545262172,
+          "sends": 1,
+          "replies": 1,
+          "failed": 0,
+          "params_min": 2112,
+          "params_max": 2112
+        },
+        {
+          "cmd": 545262108,
+          "sends": 1,
+          "replies": 1,
+          "failed": 0,
+          "params_min": 40,
+          "params_max": 40
+        },
+        {
+          "cmd": 545265667,
+          "sends": 1,
+          "replies": 1,
+          "failed": 0,
+          "params_min": 200,
+          "params_max": 200
+        },
+        {
+          "cmd": 545262155,
+          "sends": 1,
+          "replies": 1,
+          "failed": 0,
+          "params_min": 4,
+          "params_max": 4
+        },
+        {
+          "cmd": 545262323,
+          "sends": 2,
+          "replies": 2,
+          "failed": 0,
+          "params_min": 2,
+          "params_max": 2
+        },
+        {
+          "cmd": 545270280,
+          "sends": 6,
+          "replies": 6,
+          "failed": 0,
+          "params_min": 4,
+          "params_max": 4
+        },
+        {
+          "cmd": 545262334,
+          "sends": 1,
+          "replies": 1,
+          "failed": 0,
+          "params_min": 16,
+          "params_max": 16
+        },
+        {
+          "cmd": 545262335,
+          "sends": 1,
+          "replies": 1,
+          "failed": 0,
+          "params_min": 16,
+          "params_max": 16
+        },
+        {
+          "cmd": 545260289,
+          "sends": 3,
+          "replies": 3,
+          "failed": 0,
+          "params_min": 20,
+          "params_max": 20
+        },
+        {
+          "cmd": 545262169,
+          "sends": 1,
+          "replies": 1,
+          "failed": 0,
+          "params_min": 16,
+          "params_max": 16
+        },
+        {
+          "cmd": 545262188,
+          "sends": 3,
+          "replies": 3,
+          "failed": 0,
+          "params_min": 4,
+          "params_max": 4
+        },
+        {
+          "cmd": 545262081,
+          "sends": 1,
+          "replies": 1,
+          "failed": 0,
+          "params_min": 32,
+          "params_max": 32
+        },
+        {
+          "cmd": 545262278,
+          "sends": 1,
+          "replies": 1,
+          "failed": 0,
+          "params_min": 4104,
+          "params_max": 4104
+        },
+        {
+          "cmd": 545262303,
+          "sends": 1,
+          "replies": 1,
+          "failed": 0,
+          "params_min": 8388,
+          "params_max": 8388
+        },
+        {
+          "cmd": 545262153,
+          "sends": 1,
+          "replies": 1,
+          "failed": 0,
+          "params_min": 24,
+          "params_max": 24
+        },
+        {
+          "cmd": 545262208,
+          "sends": 2,
+          "replies": 2,
+          "failed": 0,
+          "params_min": 16,
+          "params_max": 16
+        },
+        {
+          "cmd": 7536977,
+          "sends": 1,
+          "replies": 1,
+          "failed": 0,
+          "params_min": 40,
+          "params_max": 40
+        },
+        {
+          "cmd": 545270287,
+          "sends": 2,
+          "replies": 2,
+          "failed": 0,
+          "params_min": 32,
+          "params_max": 32
+        },
+        {
+          "cmd": 545270278,
+          "sends": 2,
+          "replies": 2,
+          "failed": 0,
+          "params_min": 4,
+          "params_max": 4
+        },
+        {
+          "cmd": 545270286,
+          "sends": 1,
+          "replies": 1,
+          "failed": 0,
+          "params_min": 136,
+          "params_max": 136
+        },
+        {
+          "cmd": 545270285,
+          "sends": 1,
+          "replies": 1,
+          "failed": 0,
+          "params_min": 284,
+          "params_max": 284
+        },
+        {
+          "cmd": 545262258,
+          "sends": 1,
+          "replies": 1,
+          "failed": 0,
+          "params_min": 4,
+          "params_max": 4
+        },
+        {
+          "cmd": 545262259,
+          "sends": 1,
+          "replies": 1,
+          "failed": 0,
+          "params_min": 144,
+          "params_max": 144
+        },
+        {
+          "cmd": 545262239,
+          "sends": 1,
+          "replies": 1,
+          "failed": 0,
+          "params_min": 184,
+          "params_max": 184
+        },
+        {
+          "cmd": 545262111,
+          "sends": 1,
+          "replies": 1,
+          "failed": 0,
+          "params_min": 184,
+          "params_max": 184
+        },
+        {
+          "cmd": 545262122,
+          "sends": 1,
+          "replies": 1,
+          "failed": 0,
+          "params_min": 4032,
+          "params_max": 4032
+        },
+        {
+          "cmd": 545262118,
+          "sends": 1,
+          "replies": 1,
+          "failed": 0,
+          "params_min": 10848,
+          "params_max": 10848
+        },
+        {
+          "cmd": 545262128,
+          "sends": 1,
+          "replies": 1,
+          "failed": 0,
+          "params_min": 2048,
+          "params_max": 2048
+        },
+        {
+          "cmd": 545262124,
+          "sends": 1,
+          "replies": 1,
+          "failed": 0,
+          "params_min": 320,
+          "params_max": 320
+        },
+        {
+          "cmd": 545262126,
+          "sends": 1,
+          "replies": 1,
+          "failed": 0,
+          "params_min": 96,
+          "params_max": 96
+        },
+        {
+          "cmd": 545262132,
+          "sends": 1,
+          "replies": 1,
+          "failed": 0,
+          "params_min": 72,
+          "params_max": 72
+        },
+        {
+          "cmd": 545262339,
+          "sends": 1,
+          "replies": 1,
+          "failed": 0,
+          "params_min": 16352,
+          "params_max": 16352
+        },
+        {
+          "cmd": 545262341,
+          "sends": 1,
+          "replies": 1,
+          "failed": 0,
+          "params_min": 16352,
+          "params_max": 16352
+        },
+        {
+          "cmd": 545262141,
+          "sends": 1,
+          "replies": 1,
+          "failed": 0,
+          "params_min": 32,
+          "params_max": 32
+        },
+        {
+          "cmd": 545262143,
+          "sends": 1,
+          "replies": 1,
+          "failed": 0,
+          "params_min": 256,
+          "params_max": 256
+        },
+        {
+          "cmd": 545262152,
+          "sends": 1,
+          "replies": 1,
+          "failed": 0,
+          "params_min": 8,
+          "params_max": 8
+        },
+        {
+          "cmd": 545262130,
+          "sends": 1,
+          "replies": 1,
+          "failed": 0,
+          "params_min": 1664,
+          "params_max": 1664
+        },
+        {
+          "cmd": 2431713542,
+          "sends": 6,
+          "replies": 6,
+          "failed": 0,
+          "params_min": 184,
+          "params_max": 184
+        },
+        {
+          "cmd": 2691629315,
+          "sends": 3,
+          "replies": 3,
+          "failed": 0,
+          "params_min": 3,
+          "params_max": 3
+        },
+        {
+          "cmd": 2691629316,
+          "sends": 1,
+          "replies": 1,
+          "failed": 0,
+          "params_min": 4,
+          "params_max": 4
+        },
+        {
+          "cmd": 545259819,
+          "sends": 3,
+          "replies": 3,
+          "failed": 0,
+          "params_min": 560,
+          "params_max": 560
+        },
+        {
+          "cmd": 545259839,
+          "sends": 1,
+          "replies": 1,
+          "failed": 0,
+          "params_min": 136,
+          "params_max": 136
+        },
+        {
+          "cmd": 2429354241,
+          "sends": 1,
+          "replies": 1,
+          "failed": 0,
+          "params_min": 8,
+          "params_max": 8
+        },
+        {
+          "cmd": 545262264,
+          "sends": 1,
+          "replies": 1,
+          "failed": 0,
+          "params_min": 4,
+          "params_max": 4
+        },
+        {
+          "cmd": 545273345,
+          "sends": 1,
+          "replies": 1,
+          "failed": 0,
+          "params_min": 72,
+          "params_max": 72
+        },
+        {
+          "cmd": 545261584,
+          "sends": 1,
+          "replies": 1,
+          "failed": 0,
+          "params_min": 124,
+          "params_max": 124
+        },
+        {
+          "cmd": 1076625665,
+          "sends": 1,
+          "replies": 1,
+          "failed": 0,
+          "params_min": 16,
+          "params_max": 16
+        },
+        {
+          "cmd": 7536903,
+          "sends": 1,
+          "replies": 1,
+          "failed": 0,
+          "params_min": 12,
+          "params_max": 12
+        },
+        {
+          "cmd": 7537291,
+          "sends": 8,
+          "replies": 8,
+          "failed": 0,
+          "params_min": 56,
+          "params_max": 56
+        },
+        {
+          "cmd": 7537169,
+          "sends": 3,
+          "replies": 3,
+          "failed": 0,
+          "params_min": 16,
+          "params_max": 16
+        },
+        {
+          "cmd": 2691432714,
+          "sends": 1,
+          "replies": 1,
+          "failed": 0,
+          "params_min": 88,
+          "params_max": 88
+        },
+        {
+          "cmd": 2691432705,
+          "sends": 1,
+          "replies": 1,
+          "failed": 0,
+          "params_min": 3,
+          "params_max": 3
+        }
+      ],
+      "method_lookups": [
+        {
+          "class_id": 4915635,
+          "cmd": 545262145,
+          "hits": 3,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545259952,
+          "hits": 2,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545262215,
+          "hits": 1,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545262144,
+          "hits": 3,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545263890,
+          "hits": 1,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545262172,
+          "hits": 1,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545262108,
+          "hits": 1,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545265667,
+          "hits": 3,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545262155,
+          "hits": 1,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545262323,
+          "hits": 2,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545262252,
+          "hits": 1,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545262177,
+          "hits": 21,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545270280,
+          "hits": 6,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545262334,
+          "hits": 1,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545262335,
+          "hits": 1,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545260289,
+          "hits": 9,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545262169,
+          "hits": 1,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545262188,
+          "hits": 3,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545262081,
+          "hits": 1,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545262278,
+          "hits": 1,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545262303,
+          "hits": 1,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545262153,
+          "hits": 1,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545262208,
+          "hits": 2,
+          "misses": 0
+        },
+        {
+          "class_id": 4322546,
+          "cmd": 7536977,
+          "hits": 0,
+          "misses": 1
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545270287,
+          "hits": 2,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545270278,
+          "hits": 2,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545270286,
+          "hits": 1,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545270285,
+          "hits": 1,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545262258,
+          "hits": 1,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545262259,
+          "hits": 1,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545262239,
+          "hits": 1,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545262111,
+          "hits": 3,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545262122,
+          "hits": 3,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545262118,
+          "hits": 3,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545262114,
+          "hits": 3,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545262128,
+          "hits": 3,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545262124,
+          "hits": 3,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545262126,
+          "hits": 3,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545262132,
+          "hits": 3,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545262339,
+          "hits": 3,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545262341,
+          "hits": 3,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545262141,
+          "hits": 3,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545262143,
+          "hits": 3,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545262152,
+          "hits": 3,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545262130,
+          "hits": 3,
+          "misses": 0
+        },
+        {
+          "class_id": 13436043,
+          "cmd": 2431713542,
+          "hits": 6,
+          "misses": 0
+        },
+        {
+          "class_id": 6131056,
+          "cmd": 2691629315,
+          "hits": 9,
+          "misses": 0
+        },
+        {
+          "class_id": 6131056,
+          "cmd": 3278831880,
+          "hits": 8,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545259912,
+          "hits": 2,
+          "misses": 0
+        },
+        {
+          "class_id": 14724128,
+          "cmd": 8394758,
+          "hits": 2,
+          "misses": 0
+        },
+        {
+          "class_id": 6131056,
+          "cmd": 2691629316,
+          "hits": 3,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545259839,
+          "hits": 3,
+          "misses": 0
+        },
+        {
+          "class_id": 6508587,
+          "cmd": 2429354241,
+          "hits": 1,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545262264,
+          "hits": 1,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545259778,
+          "hits": 2,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545273345,
+          "hits": 5,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545261584,
+          "hits": 5,
+          "misses": 0
+        },
+        {
+          "class_id": 13547766,
+          "cmd": 1076625665,
+          "hits": 3,
+          "misses": 0
+        },
+        {
+          "class_id": 4322546,
+          "cmd": 7536903,
+          "hits": 8,
+          "misses": 0
+        },
+        {
+          "class_id": 4322546,
+          "cmd": 7537291,
+          "hits": 24,
+          "misses": 0
+        },
+        {
+          "class_id": 4322546,
+          "cmd": 7537169,
+          "hits": 9,
+          "misses": 0
+        },
+        {
+          "class_id": 14724128,
+          "cmd": 8389257,
+          "hits": 2,
+          "misses": 0
+        },
+        {
+          "class_id": 3647233,
+          "cmd": 517,
+          "hits": 2,
+          "misses": 0
+        },
+        {
+          "class_id": 14724128,
+          "cmd": 8389121,
+          "hits": 2,
+          "misses": 0
+        },
+        {
+          "class_id": 2841472,
+          "cmd": 2691432714,
+          "hits": 3,
+          "misses": 0
+        },
+        {
+          "class_id": 2841472,
+          "cmd": 2691432705,
+          "hits": 3,
+          "misses": 0
+        }
+      ],
+      "launch_phases": [
+        {
+          "sends": 0,
+          "replies": 0,
+          "rm_reads": 0,
+          "rm_writes": 0
+        }
+      ],
+      "resource_classes": [
+        {
+          "id": "0x0",
+          "cpu_created": 13,
+          "alloc_rpc": 12,
+          "gpu_ok": 12,
+          "gpu_failed": 0,
+          "info_lookups": 78,
+          "info_misses": 0
+        },
+        {
+          "id": "0x80",
+          "cpu_created": 12,
+          "alloc_rpc": 12,
+          "gpu_ok": 12,
+          "gpu_failed": 0,
+          "info_lookups": 99,
+          "info_misses": 0
+        },
+        {
+          "id": "0x2080",
+          "cpu_created": 12,
+          "alloc_rpc": 12,
+          "gpu_ok": 12,
+          "gpu_failed": 0,
+          "info_lookups": 211,
+          "info_misses": 0
+        },
+        {
+          "id": "0x8f",
+          "cpu_created": 1,
+          "alloc_rpc": 0,
+          "gpu_ok": 0,
+          "gpu_failed": 0,
+          "info_lookups": 7,
+          "info_misses": 0
+        },
+        {
+          "id": "0x73",
+          "cpu_created": 2,
+          "alloc_rpc": 2,
+          "gpu_ok": 2,
+          "gpu_failed": 0,
+          "info_lookups": 46,
+          "info_misses": 0
+        },
+        {
+          "id": "0x503c",
+          "cpu_created": 1,
+          "alloc_rpc": 0,
+          "gpu_ok": 0,
+          "gpu_failed": 0,
+          "info_lookups": 7,
+          "info_misses": 0
+        },
+        {
+          "id": "0x7e",
+          "cpu_created": 4,
+          "alloc_rpc": 3,
+          "gpu_ok": 3,
+          "gpu_failed": 0,
+          "info_lookups": 35,
+          "info_misses": 0
+        },
+        {
+          "id": "0x3e",
+          "cpu_created": 11,
+          "alloc_rpc": 0,
+          "gpu_ok": 0,
+          "gpu_failed": 0,
+          "info_lookups": 77,
+          "info_misses": 0
+        },
+        {
+          "id": "0x50a0",
+          "cpu_created": 6,
+          "alloc_rpc": 0,
+          "gpu_ok": 0,
+          "gpu_failed": 0,
+          "info_lookups": 42,
+          "info_misses": 0
+        },
+        {
+          "id": "0x90f1",
+          "cpu_created": 4,
+          "alloc_rpc": 6,
+          "gpu_ok": 6,
+          "gpu_failed": 0,
+          "info_lookups": 40,
+          "info_misses": 0
+        },
+        {
+          "id": "0x40",
+          "cpu_created": 5,
+          "alloc_rpc": 0,
+          "gpu_ok": 0,
+          "gpu_failed": 0,
+          "info_lookups": 35,
+          "info_misses": 0
+        },
+        {
+          "id": "0xca6f",
+          "cpu_created": 3,
+          "alloc_rpc": 3,
+          "gpu_ok": 3,
+          "gpu_failed": 0,
+          "info_lookups": 24,
+          "info_misses": 0
+        },
+        {
+          "id": "0xa06c",
+          "cpu_created": 5,
+          "alloc_rpc": 1,
+          "gpu_ok": 1,
+          "gpu_failed": 0,
+          "info_lookups": 40,
+          "info_misses": 0
+        },
+        {
+          "id": "0x90",
+          "cpu_created": 5,
+          "alloc_rpc": 0,
+          "gpu_ok": 0,
+          "gpu_failed": 0,
+          "info_lookups": 35,
+          "info_misses": 0
+        },
+        {
+          "id": "0x9067",
+          "cpu_created": 9,
+          "alloc_rpc": 1,
+          "gpu_ok": 1,
+          "gpu_failed": 0,
+          "info_lookups": 64,
+          "info_misses": 0
+        },
+        {
+          "id": "0xcab5",
+          "cpu_created": 2,
+          "alloc_rpc": 2,
+          "gpu_ok": 2,
+          "gpu_failed": 0,
+          "info_lookups": 18,
+          "info_misses": 0
+        },
+        {
+          "id": "0xa06f",
+          "cpu_created": 0,
+          "alloc_rpc": 0,
+          "gpu_ok": 0,
+          "gpu_failed": 0,
+          "info_lookups": 8,
+          "info_misses": 0
+        },
+        {
+          "id": "0xc36f",
+          "cpu_created": 1,
+          "alloc_rpc": 1,
+          "gpu_ok": 1,
+          "gpu_failed": 0,
+          "info_lookups": 12,
+          "info_misses": 0
+        },
+        {
+          "id": "0xc2",
+          "cpu_created": 1,
+          "alloc_rpc": 0,
+          "gpu_ok": 0,
+          "gpu_failed": 0,
+          "info_lookups": 7,
+          "info_misses": 0
+        },
+        {
+          "id": "0xce97",
+          "cpu_created": 0,
+          "alloc_rpc": 1,
+          "gpu_ok": 1,
+          "gpu_failed": 0,
+          "info_lookups": 0,
+          "info_misses": 0
+        },
+        {
+          "id": "0x90cd",
+          "cpu_created": 0,
+          "alloc_rpc": 1,
+          "gpu_ok": 1,
+          "gpu_failed": 0,
+          "info_lookups": 2,
+          "info_misses": 0
+        },
+        {
+          "id": "0x90d0",
+          "cpu_created": 0,
+          "alloc_rpc": 1,
+          "gpu_ok": 1,
+          "gpu_failed": 0,
+          "info_lookups": 1,
+          "info_misses": 0
+        },
+        {
+          "id": "0x2",
+          "cpu_created": 2,
+          "alloc_rpc": 0,
+          "gpu_ok": 0,
+          "gpu_failed": 0,
+          "info_lookups": 14,
+          "info_misses": 0
+        },
+        {
+          "id": "0x902d",
+          "cpu_created": 0,
+          "alloc_rpc": 1,
+          "gpu_ok": 1,
+          "gpu_failed": 0,
+          "info_lookups": 0,
+          "info_misses": 0
+        },
+        {
+          "id": "0x402c",
+          "cpu_created": 1,
+          "alloc_rpc": 1,
+          "gpu_ok": 1,
+          "gpu_failed": 0,
+          "info_lookups": 10,
+          "info_misses": 0
+        },
+        {
+          "id": "0xc96f",
+          "cpu_created": 1,
+          "alloc_rpc": 1,
+          "gpu_ok": 1,
+          "gpu_failed": 0,
+          "info_lookups": 8,
+          "info_misses": 0
+        },
+        {
+          "id": "0xcec0",
+          "cpu_created": 0,
+          "alloc_rpc": 1,
+          "gpu_ok": 1,
+          "gpu_failed": 0,
+          "info_lookups": 0,
+          "info_misses": 0
+        }
+      ],
+      "cpu_created": 101,
+      "cpu_classes": 21,
+      "gpu_alloc_ok": 62,
+      "gpu_alloc_failed": 0,
+      "lookup_classes": 24,
+      "catalog_entries": [
+        24
+      ],
+      "register_offsets": 17739,
+      "register_set_sha256": "9f833854a101f6fa0c6cbce051123ca0bdbbce5217e2e1f0239c56b175ef7355",
+      "core_compilation_products": 1101,
+      "boot_sha256": "6b057d108c5944e735818c47e2a42ce94febda6c998eb47511d9b3eda293c222",
+      "witnesses": [
+        "L2_FIRMWARE_USED name=nvidia/615.78.08/gsp_ga10x.bin bytes=27043992",
+        "L2_FIRMWARE_USED name=nvidia/615.78.08/ucodes_ga10x.bin bytes=58215936",
+        "L2_FLUSH_PAGE cpu=ffff965801a34000 dma=0x0000000101a34000 phys=0x0000000101a34000 phys_valid=1 iommu=0 bytes=4096 all_zero=1 device_owned=1",
+        "NVRM: GPU0 kmemsysInitFlushSysmemBuffer_GA100: L2_FLUSH_OWNER rm_memdesc=0 dma=0x101a34000",
+        "L2_QUEUE_BACKING allocation_cpu=ffff965802300000 allocation_dma=0x0000000102300000 prefix=65536 bytes=593920",
+        "L2_QUEUE_OWNER bytes=528384 entries=129 prefix=65536 allocation_bytes=593920 cpu=ffff965802310000 dma=0x0000000102310000 phys=0x0000000102310000 phys_valid=1 iommu=0 all_zero=1 rm_memdesc=0",
+        "L2_QUEUE_PAGE index=0 dma=0x0000000102310000 phys=0x0000000102310000 phys_valid=1",
+        "L2_QUEUE_PAGE index=1 dma=0x0000000102311000 phys=0x0000000102311000 phys_valid=1",
+        "L2_QUEUE_PAGE index=2 dma=0x0000000102312000 phys=0x0000000102312000 phys_valid=1",
+        "L2_QUEUE_PAGE index=3 dma=0x0000000102313000 phys=0x0000000102313000 phys_valid=1",
+        "L2_QUEUE_PAGE index=4 dma=0x0000000102314000 phys=0x0000000102314000 phys_valid=1",
+        "L2_QUEUE_PAGE index=5 dma=0x0000000102315000 phys=0x0000000102315000 phys_valid=1",
+        "L2_QUEUE_PAGE index=6 dma=0x0000000102316000 phys=0x0000000102316000 phys_valid=1",
+        "L2_QUEUE_PAGE index=7 dma=0x0000000102317000 phys=0x0000000102317000 phys_valid=1",
+        "L2_QUEUE_PAGE index=8 dma=0x0000000102318000 phys=0x0000000102318000 phys_valid=1",
+        "L2_QUEUE_PAGE index=9 dma=0x0000000102319000 phys=0x0000000102319000 phys_valid=1",
+        "L2_QUEUE_PAGE index=10 dma=0x000000010231a000 phys=0x000000010231a000 phys_valid=1",
+        "L2_QUEUE_PAGE index=11 dma=0x000000010231b000 phys=0x000000010231b000 phys_valid=1",
+        "L2_QUEUE_PAGE index=12 dma=0x000000010231c000 phys=0x000000010231c000 phys_valid=1",
+        "L2_QUEUE_PAGE index=13 dma=0x000000010231d000 phys=0x000000010231d000 phys_valid=1",
+        "L2_QUEUE_PAGE index=14 dma=0x000000010231e000 phys=0x000000010231e000 phys_valid=1",
+        "L2_QUEUE_PAGE index=15 dma=0x000000010231f000 phys=0x000000010231f000 phys_valid=1",
+        "L2_QUEUE_PAGE index=16 dma=0x0000000102320000 phys=0x0000000102320000 phys_valid=1",
+        "L2_QUEUE_PAGE index=17 dma=0x0000000102321000 phys=0x0000000102321000 phys_valid=1",
+        "L2_QUEUE_PAGE index=18 dma=0x0000000102322000 phys=0x0000000102322000 phys_valid=1",
+        "L2_QUEUE_PAGE index=19 dma=0x0000000102323000 phys=0x0000000102323000 phys_valid=1",
+        "L2_QUEUE_PAGE index=20 dma=0x0000000102324000 phys=0x0000000102324000 phys_valid=1",
+        "L2_QUEUE_PAGE index=21 dma=0x0000000102325000 phys=0x0000000102325000 phys_valid=1",
+        "L2_QUEUE_PAGE index=22 dma=0x0000000102326000 phys=0x0000000102326000 phys_valid=1",
+        "L2_QUEUE_PAGE index=23 dma=0x0000000102327000 phys=0x0000000102327000 phys_valid=1",
+        "L2_QUEUE_PAGE index=24 dma=0x0000000102328000 phys=0x0000000102328000 phys_valid=1",
+        "L2_QUEUE_PAGE index=25 dma=0x0000000102329000 phys=0x0000000102329000 phys_valid=1",
+        "L2_QUEUE_PAGE index=26 dma=0x000000010232a000 phys=0x000000010232a000 phys_valid=1",
+        "L2_QUEUE_PAGE index=27 dma=0x000000010232b000 phys=0x000000010232b000 phys_valid=1",
+        "L2_QUEUE_PAGE index=28 dma=0x000000010232c000 phys=0x000000010232c000 phys_valid=1",
+        "L2_QUEUE_PAGE index=29 dma=0x000000010232d000 phys=0x000000010232d000 phys_valid=1",
+        "L2_QUEUE_PAGE index=30 dma=0x000000010232e000 phys=0x000000010232e000 phys_valid=1",
+        "L2_QUEUE_PAGE index=31 dma=0x000000010232f000 phys=0x000000010232f000 phys_valid=1",
+        "L2_QUEUE_PAGE index=32 dma=0x0000000102330000 phys=0x0000000102330000 phys_valid=1",
+        "L2_QUEUE_PAGE index=33 dma=0x0000000102331000 phys=0x0000000102331000 phys_valid=1",
+        "L2_QUEUE_PAGE index=34 dma=0x0000000102332000 phys=0x0000000102332000 phys_valid=1",
+        "L2_QUEUE_PAGE index=35 dma=0x0000000102333000 phys=0x0000000102333000 phys_valid=1",
+        "L2_QUEUE_PAGE index=36 dma=0x0000000102334000 phys=0x0000000102334000 phys_valid=1",
+        "L2_QUEUE_PAGE index=37 dma=0x0000000102335000 phys=0x0000000102335000 phys_valid=1",
+        "L2_QUEUE_PAGE index=38 dma=0x0000000102336000 phys=0x0000000102336000 phys_valid=1",
+        "L2_QUEUE_PAGE index=39 dma=0x0000000102337000 phys=0x0000000102337000 phys_valid=1",
+        "L2_QUEUE_PAGE index=40 dma=0x0000000102338000 phys=0x0000000102338000 phys_valid=1",
+        "L2_QUEUE_PAGE index=41 dma=0x0000000102339000 phys=0x0000000102339000 phys_valid=1",
+        "L2_QUEUE_PAGE index=42 dma=0x000000010233a000 phys=0x000000010233a000 phys_valid=1",
+        "L2_QUEUE_PAGE index=43 dma=0x000000010233b000 phys=0x000000010233b000 phys_valid=1",
+        "L2_QUEUE_PAGE index=44 dma=0x000000010233c000 phys=0x000000010233c000 phys_valid=1",
+        "L2_QUEUE_PAGE index=45 dma=0x000000010233d000 phys=0x000000010233d000 phys_valid=1",
+        "L2_QUEUE_PAGE index=46 dma=0x000000010233e000 phys=0x000000010233e000 phys_valid=1",
+        "L2_QUEUE_PAGE index=47 dma=0x000000010233f000 phys=0x000000010233f000 phys_valid=1",
+        "L2_QUEUE_PAGE index=48 dma=0x0000000102340000 phys=0x0000000102340000 phys_valid=1",
+        "L2_QUEUE_PAGE index=49 dma=0x0000000102341000 phys=0x0000000102341000 phys_valid=1",
+        "L2_QUEUE_PAGE index=50 dma=0x0000000102342000 phys=0x0000000102342000 phys_valid=1",
+        "L2_QUEUE_PAGE index=51 dma=0x0000000102343000 phys=0x0000000102343000 phys_valid=1",
+        "L2_QUEUE_PAGE index=52 dma=0x0000000102344000 phys=0x0000000102344000 phys_valid=1",
+        "L2_QUEUE_PAGE index=53 dma=0x0000000102345000 phys=0x0000000102345000 phys_valid=1",
+        "L2_QUEUE_PAGE index=54 dma=0x0000000102346000 phys=0x0000000102346000 phys_valid=1",
+        "L2_QUEUE_PAGE index=55 dma=0x0000000102347000 phys=0x0000000102347000 phys_valid=1",
+        "L2_QUEUE_PAGE index=56 dma=0x0000000102348000 phys=0x0000000102348000 phys_valid=1",
+        "L2_QUEUE_PAGE index=57 dma=0x0000000102349000 phys=0x0000000102349000 phys_valid=1",
+        "L2_QUEUE_PAGE index=58 dma=0x000000010234a000 phys=0x000000010234a000 phys_valid=1",
+        "L2_QUEUE_PAGE index=59 dma=0x000000010234b000 phys=0x000000010234b000 phys_valid=1",
+        "L2_QUEUE_PAGE index=60 dma=0x000000010234c000 phys=0x000000010234c000 phys_valid=1",
+        "L2_QUEUE_PAGE index=61 dma=0x000000010234d000 phys=0x000000010234d000 phys_valid=1",
+        "L2_QUEUE_PAGE index=62 dma=0x000000010234e000 phys=0x000000010234e000 phys_valid=1",
+        "L2_QUEUE_PAGE index=63 dma=0x000000010234f000 phys=0x000000010234f000 phys_valid=1",
+        "L2_QUEUE_PAGE index=64 dma=0x0000000102350000 phys=0x0000000102350000 phys_valid=1",
+        "L2_QUEUE_PAGE index=65 dma=0x0000000102351000 phys=0x0000000102351000 phys_valid=1",
+        "L2_QUEUE_PAGE index=66 dma=0x0000000102352000 phys=0x0000000102352000 phys_valid=1",
+        "L2_QUEUE_PAGE index=67 dma=0x0000000102353000 phys=0x0000000102353000 phys_valid=1",
+        "L2_QUEUE_PAGE index=68 dma=0x0000000102354000 phys=0x0000000102354000 phys_valid=1",
+        "L2_QUEUE_PAGE index=69 dma=0x0000000102355000 phys=0x0000000102355000 phys_valid=1",
+        "L2_QUEUE_PAGE index=70 dma=0x0000000102356000 phys=0x0000000102356000 phys_valid=1",
+        "L2_QUEUE_PAGE index=71 dma=0x0000000102357000 phys=0x0000000102357000 phys_valid=1",
+        "L2_QUEUE_PAGE index=72 dma=0x0000000102358000 phys=0x0000000102358000 phys_valid=1",
+        "L2_QUEUE_PAGE index=73 dma=0x0000000102359000 phys=0x0000000102359000 phys_valid=1",
+        "L2_QUEUE_PAGE index=74 dma=0x000000010235a000 phys=0x000000010235a000 phys_valid=1",
+        "L2_QUEUE_PAGE index=75 dma=0x000000010235b000 phys=0x000000010235b000 phys_valid=1",
+        "L2_QUEUE_PAGE index=76 dma=0x000000010235c000 phys=0x000000010235c000 phys_valid=1",
+        "L2_QUEUE_PAGE index=77 dma=0x000000010235d000 phys=0x000000010235d000 phys_valid=1",
+        "L2_QUEUE_PAGE index=78 dma=0x000000010235e000 phys=0x000000010235e000 phys_valid=1",
+        "L2_QUEUE_PAGE index=79 dma=0x000000010235f000 phys=0x000000010235f000 phys_valid=1",
+        "L2_QUEUE_PAGE index=80 dma=0x0000000102360000 phys=0x0000000102360000 phys_valid=1",
+        "L2_QUEUE_PAGE index=81 dma=0x0000000102361000 phys=0x0000000102361000 phys_valid=1",
+        "L2_QUEUE_PAGE index=82 dma=0x0000000102362000 phys=0x0000000102362000 phys_valid=1",
+        "L2_QUEUE_PAGE index=83 dma=0x0000000102363000 phys=0x0000000102363000 phys_valid=1",
+        "L2_QUEUE_PAGE index=84 dma=0x0000000102364000 phys=0x0000000102364000 phys_valid=1",
+        "L2_QUEUE_PAGE index=85 dma=0x0000000102365000 phys=0x0000000102365000 phys_valid=1",
+        "L2_QUEUE_PAGE index=86 dma=0x0000000102366000 phys=0x0000000102366000 phys_valid=1",
+        "L2_QUEUE_PAGE index=87 dma=0x0000000102367000 phys=0x0000000102367000 phys_valid=1",
+        "L2_QUEUE_PAGE index=88 dma=0x0000000102368000 phys=0x0000000102368000 phys_valid=1",
+        "L2_QUEUE_PAGE index=89 dma=0x0000000102369000 phys=0x0000000102369000 phys_valid=1",
+        "L2_QUEUE_PAGE index=90 dma=0x000000010236a000 phys=0x000000010236a000 phys_valid=1",
+        "L2_QUEUE_PAGE index=91 dma=0x000000010236b000 phys=0x000000010236b000 phys_valid=1",
+        "L2_QUEUE_PAGE index=92 dma=0x000000010236c000 phys=0x000000010236c000 phys_valid=1",
+        "L2_QUEUE_PAGE index=93 dma=0x000000010236d000 phys=0x000000010236d000 phys_valid=1",
+        "L2_QUEUE_PAGE index=94 dma=0x000000010236e000 phys=0x000000010236e000 phys_valid=1",
+        "L2_QUEUE_PAGE index=95 dma=0x000000010236f000 phys=0x000000010236f000 phys_valid=1",
+        "L2_QUEUE_PAGE index=96 dma=0x0000000102370000 phys=0x0000000102370000 phys_valid=1",
+        "L2_QUEUE_PAGE index=97 dma=0x0000000102371000 phys=0x0000000102371000 phys_valid=1",
+        "L2_QUEUE_PAGE index=98 dma=0x0000000102372000 phys=0x0000000102372000 phys_valid=1",
+        "L2_QUEUE_PAGE index=99 dma=0x0000000102373000 phys=0x0000000102373000 phys_valid=1",
+        "L2_QUEUE_PAGE index=100 dma=0x0000000102374000 phys=0x0000000102374000 phys_valid=1",
+        "L2_QUEUE_PAGE index=101 dma=0x0000000102375000 phys=0x0000000102375000 phys_valid=1",
+        "L2_QUEUE_PAGE index=102 dma=0x0000000102376000 phys=0x0000000102376000 phys_valid=1",
+        "L2_QUEUE_PAGE index=103 dma=0x0000000102377000 phys=0x0000000102377000 phys_valid=1",
+        "L2_QUEUE_PAGE index=104 dma=0x0000000102378000 phys=0x0000000102378000 phys_valid=1",
+        "L2_QUEUE_PAGE index=105 dma=0x0000000102379000 phys=0x0000000102379000 phys_valid=1",
+        "L2_QUEUE_PAGE index=106 dma=0x000000010237a000 phys=0x000000010237a000 phys_valid=1",
+        "L2_QUEUE_PAGE index=107 dma=0x000000010237b000 phys=0x000000010237b000 phys_valid=1",
+        "L2_QUEUE_PAGE index=108 dma=0x000000010237c000 phys=0x000000010237c000 phys_valid=1",
+        "L2_QUEUE_PAGE index=109 dma=0x000000010237d000 phys=0x000000010237d000 phys_valid=1",
+        "L2_QUEUE_PAGE index=110 dma=0x000000010237e000 phys=0x000000010237e000 phys_valid=1",
+        "L2_QUEUE_PAGE index=111 dma=0x000000010237f000 phys=0x000000010237f000 phys_valid=1",
+        "L2_QUEUE_PAGE index=112 dma=0x0000000102380000 phys=0x0000000102380000 phys_valid=1",
+        "L2_QUEUE_PAGE index=113 dma=0x0000000102381000 phys=0x0000000102381000 phys_valid=1",
+        "L2_QUEUE_PAGE index=114 dma=0x0000000102382000 phys=0x0000000102382000 phys_valid=1",
+        "L2_QUEUE_PAGE index=115 dma=0x0000000102383000 phys=0x0000000102383000 phys_valid=1",
+        "L2_QUEUE_PAGE index=116 dma=0x0000000102384000 phys=0x0000000102384000 phys_valid=1",
+        "L2_QUEUE_PAGE index=117 dma=0x0000000102385000 phys=0x0000000102385000 phys_valid=1",
+        "L2_QUEUE_PAGE index=118 dma=0x0000000102386000 phys=0x0000000102386000 phys_valid=1",
+        "L2_QUEUE_PAGE index=119 dma=0x0000000102387000 phys=0x0000000102387000 phys_valid=1",
+        "L2_QUEUE_PAGE index=120 dma=0x0000000102388000 phys=0x0000000102388000 phys_valid=1",
+        "L2_QUEUE_PAGE index=121 dma=0x0000000102389000 phys=0x0000000102389000 phys_valid=1",
+        "L2_QUEUE_PAGE index=122 dma=0x000000010238a000 phys=0x000000010238a000 phys_valid=1",
+        "L2_QUEUE_PAGE index=123 dma=0x000000010238b000 phys=0x000000010238b000 phys_valid=1",
+        "L2_QUEUE_PAGE index=124 dma=0x000000010238c000 phys=0x000000010238c000 phys_valid=1",
+        "L2_QUEUE_PAGE index=125 dma=0x000000010238d000 phys=0x000000010238d000 phys_valid=1",
+        "L2_QUEUE_PAGE index=126 dma=0x000000010238e000 phys=0x000000010238e000 phys_valid=1",
+        "L2_QUEUE_PAGE index=127 dma=0x000000010238f000 phys=0x000000010238f000 phys_valid=1",
+        "L2_QUEUE_PAGE index=128 dma=0x0000000102390000 phys=0x0000000102390000 phys_valid=1",
+        "L2_QUEUE_PUBLISH table_bytes=4096 cmd_bytes=262144 status_bytes=262144 entries=129 first=0x102310000 last=0x102390000 fnv1a=0x8337433c0cb6ba6b table_ok=1 rest_zero=1",
+        "NVRM: GPU0 l2_replay_sm_order: L2_SM_ORDER_REPLAY bytes=81952 uuid_match=1 physical_gpu=1 recorded_sm=170 recorded_tpc=85",
+        "NVRM: GPU0 l2_gsp_promote_context: L2_DIRECT_PROMOTE status=0x0 entries=9",
+        "NVRM: GPU0 l2_prepare_context_locked: L2_CONTEXT_PREP class=0xce97 entries=9 cpu_gr_object=0",
+        "NVRM: GPU0 l2_prepare_context_locked: L2_CONTEXT_STATUS status=0x0",
+        "NVRM: GPU0 l2_replay_golden_object: L2_GOLDEN_OBJECT class=0xce97 status=0x0",
+        "NVRM: GPU0 krcWatchdogInit_IMPL: L2_WATCHDOG_VAS_ALLOC explicit_owner=1 status=0x0",
+        "NVRM: GPU0 l2WatchdogMap: L2_WATCHDOG_DMA unmap=0 va=0x120000000 heap_before=144115187537936384 heap_after=144115187537932288 reserved=4096 status=0x0",
+        "NVRM: GPU0 krcWatchdogInit_IMPL: L2_WATCHDOG_CHANNEL_GROUP handle=0xcaf00000 alloc_param=0x0",
+        "NVRM: GPU0 l2_gsp_promote_context: L2_DIRECT_PROMOTE status=0x0 entries=8",
+        "NVRM: GPU0 l2_prepare_context_locked: L2_CONTEXT_PREP class=0x902d entries=8 cpu_gr_object=0",
+        "NVRM: GPU0 l2_prepare_context_locked: L2_CONTEXT_STATUS status=0x0",
+        "NVRM: GPU0 l2_replay_golden_object: L2_GOLDEN_OBJECT class=0x902d status=0x0",
+        "NVRM: GPU0 krcWatchdogInit_IMPL: L2_WATCHDOG_VAS virtual_range_proxy=0 same_channel_vas=1 explicit_owner=1 group=0xcaf00000",
+        "L1_RM_PROBE_PASS gpu=0x00000001 classes=122 no_userspace=1",
+        "L2_DIRECT_VASPACE virtual_range_proxy=0 mappings=3 fresh_va=1",
+        "NVRM: l2_direct_memory_map: L2_DIRECT_DMA unmap=0 memory=0xcaf00007 va=0x120000000 heap_before=140736951480320 heap_after=140736949383168 reserved=2097152 status=0x0",
+        "NVRM: l2_direct_memory_map: L2_DIRECT_DMA unmap=0 memory=0xcaf00008 va=0x120200000 heap_before=140736949383168 heap_after=140736949317632 reserved=65536 status=0x0",
+        "NVRM: l2_direct_memory_map: L2_DIRECT_DMA unmap=0 memory=0xcaf00009 va=0x120210000 heap_before=140736949317632 heap_after=140736949313536 reserved=4096 status=0x0",
+        "L2_DIRECT_BAR0 pci=0000:00:01.0 bar=0x0000000080000000 offset=0xbb0000 bytes=65536 mapped=1",
+        "NVRM: l2_gsp_promote_context: L2_DIRECT_PROMOTE status=0x0 entries=4",
+        "NVRM: l2_prepare_context_locked: L2_CONTEXT_PREP class=0xcec0 entries=4 cpu_gr_object=0",
+        "NVRM: l2_prepare_context_locked: L2_CONTEXT_STATUS status=0x0",
+        "NVRM: l2_gsp_compute_alloc: L2_DIRECT_COMPUTE status=0x0 client=0xc1d0000c parent=0xcaf0000a object=0xe2000001",
+        "L1_REPLAY_REQUEST done=1 first=7 last=100 correct=1 gpget=0",
+        "L1_REPLAY_PERSISTENT_PASS words=32 first=7 last=100 cpl=0 no_userspace=1",
+        "L2_LAUNCH_DELTA sends=0 replies=0 rm_reads=0 rm_writes=0",
+        "NVRM: l2_direct_memory_map: L2_DIRECT_DMA unmap=1 memory=0xcaf00009 va=0x120210000 heap_before=140736949313536 heap_after=140736949317632 reserved=0 status=0x0",
+        "NVRM: l2_direct_memory_map: L2_DIRECT_DMA unmap=1 memory=0xcaf00008 va=0x120200000 heap_before=140736949317632 heap_after=140736949383168 reserved=0 status=0x0",
+        "NVRM: l2_direct_memory_map: L2_DIRECT_DMA unmap=1 memory=0xcaf00007 va=0x120000000 heap_before=140736949383168 heap_after=140736951480320 reserved=0 status=0x0",
+        "L2_DIRECT_BAR0_UNMAP status=0x0",
+        "NVRM: l2_watchdog_roundtrip: L2_WATCHDOG_STATE flags=0x3 robust=1 power=1",
+        "NVRM: l2_watchdog_roundtrip: L2_WATCHDOG_DIRECT_PASS sentinel=0xffff completion=0x0",
+        "NVRM: l2_watchdog_roundtrip: L2_WATCHDOG_QUEUE token=0x40000001 get=0 put=3",
+        "NVRM: l2_watchdog_roundtrip: L2_WATCHDOG_DIRECT_STATUS status=0x0",
+        "NVRM: l2WatchdogUnmap: L2_WATCHDOG_GROUP_FREE group=0xcaf00000 status=0x0",
+        "NVRM: l2WatchdogUnmap: L2_WATCHDOG_DMA unmap=1 va=0x120000000 heap_before=144115187537932288 heap_after=144115187537936384 reserved=4096 returned=4096 status=0x0",
+        "NVRM: krcWatchdogShutdown_IMPL: L2_WATCHDOG_ROOT_FREE status=0x0",
+        "NVRM: l2_watchdog_roundtrip: L2_WATCHDOG_SHUTDOWN status=0x0 client=0xc1e0000a initialized=0",
+        "L1_RM_FREE status=0x00000000",
+        "L2_BAR2_DIRECT calls=1 entry=0x7e6b83012 shift=56 status=0x0",
+        "L2_BAR2_CONTEXT count=1 entry=0x7e6b83012 shift=56 cpu_root=0x7e6b82000 gsp_root=0x7e9bc2000 window=0x702000",
+        "L2_BAR2_WIRE index=0 kind=1 bytes=56 data=00000003565250433800000046000000ffffffffffffffff1c0000000000000001000000000000001230b8e6070000003800000000000000",
+        "L2_BAR2_WIRE index=1 kind=2 bytes=32 data=0000000356525043200000004600000000000000000000001c00000000000000",
+        "L2_BIF_REPLAY calls=1 bytes=4 reply=01000000",
+        "modelos: MODELOS_PRIVILEGE cpl=0 cs=0x10 active_mm_init=1",
+        "modelos: MODELOS_READY workers=2 pid=1 pid1_mm=none uptime_ns=10805662889"
+      ],
+      "unsupported_handlers": [],
+      "firmware_used": [
+        {
+          "name": "nvidia/615.78.08/gsp_ga10x.bin",
+          "bytes": 27043992
+        },
+        {
+          "name": "nvidia/615.78.08/ucodes_ga10x.bin",
+          "bytes": 58215936
+        }
+      ],
+      "method_executions": [
+        {
+          "site": 1,
+          "class_id": 4915635,
+          "cmd": 545260289,
+          "calls": 3
+        },
+        {
+          "site": 1,
+          "class_id": 6131056,
+          "cmd": 2691629315,
+          "calls": 3
+        },
+        {
+          "site": 1,
+          "class_id": 6131056,
+          "cmd": 3278831880,
+          "calls": 4
+        },
+        {
+          "site": 1,
+          "class_id": 4915635,
+          "cmd": 545259912,
+          "calls": 1
+        },
+        {
+          "site": 1,
+          "class_id": 14724128,
+          "cmd": 8394758,
+          "calls": 1
+        },
+        {
+          "site": 1,
+          "class_id": 6131056,
+          "cmd": 2691629316,
+          "calls": 1
+        },
+        {
+          "site": 1,
+          "class_id": 4915635,
+          "cmd": 545259778,
+          "calls": 1
+        },
+        {
+          "site": 1,
+          "class_id": 14724128,
+          "cmd": 8389257,
+          "calls": 1
+        },
+        {
+          "site": 1,
+          "class_id": 3647233,
+          "cmd": 517,
+          "calls": 1
+        },
+        {
+          "site": 1,
+          "class_id": 14724128,
+          "cmd": 8389121,
+          "calls": 1
+        },
+        {
+          "site": 1,
+          "class_id": 2841472,
+          "cmd": 2691432705,
+          "calls": 1
+        }
+      ],
+      "execution_census": {
+        "sites": 3,
+        "dispatches": 18
+      }
+    },
+    "queue-offset-pinned": {
+      "variant": "queue-offset-pinned",
+      "driver_commit": "985e1d865779601cc3414ff2091159530bda653f",
+      "kernel_commit": "2820acebabb89115c2552470a13231e9cfa5dba9",
+      "passed": true,
+      "raw_runner_pass": true,
+      "artifacts": {
+        "vmlinux": {
+          "bytes": 110605336,
+          "sha256": "4903da6f811296dcac9b5d192fd70f454c84029610c765aece126582849d3665",
+          "sections": {
+            ".text": 6099104,
+            ".rodata": 95119808,
+            ".data": 731040,
+            ".bss": 2867200
+          }
+        },
+        "bzImage": {
+          "bytes": 78390272,
+          "sha256": "2a24c5298ca1139eda68737fee88d17f766d836b31da41707ab7321111795f71",
+          "sections": {
+            ".text": 78372864,
+            ".rodata": 0,
+            ".data": 1024,
+            ".bss": 0
+          }
+        },
+        "nvidia-core.o": {
+          "bytes": 21613560,
+          "sha256": "144db48b0e0eb40b6d96f2495afbed91d4b3771a2565acf9a8cfbfd166ce82f4",
+          "sections": {
+            ".text": 3574503,
+            ".rodata": 9955718,
+            ".data": 54615,
+            ".bss": 32606
+          }
+        }
+      },
+      "host_after": {
+        "0000:02:00.0": {
+          "vendor": "0x10de",
+          "driver": "vfio-pci"
+        },
+        "0000:02:00.1": {
+          "vendor": "0x10de",
+          "driver": "vfio-pci"
+        },
+        "0000:00:0d.0": {
+          "vendor": "0x8086",
+          "driver": "vfio-pci"
+        },
+        "0000:00:0d.2": {
+          "vendor": "0x8086",
+          "driver": "vfio-pci"
+        }
+      },
+      "counts": {
+        "sends": 177,
+        "replies": 193,
+        "reads": 1243524,
+        "writes": 19445,
+        "overflow": 0
+      },
+      "rpc_counts": [
+        "L2_NATIVE_RPC id=4 sends=3 replies=3",
+        "L2_NATIVE_RPC id=10 sends=22 replies=22",
+        "L2_NATIVE_RPC id=70 sends=1 replies=1",
+        "L2_NATIVE_RPC id=76 sends=89 replies=89",
+        "L2_NATIVE_RPC id=103 sends=62 replies=62",
+        "L2_NATIVE_RPC id=4108 sends=0 replies=2",
+        "L2_NATIVE_RPC id=4124 sends=0 replies=14"
+      ],
+      "control_counts": [
+        {
+          "cmd": 545262145,
+          "sends": 1,
+          "replies": 1,
+          "failed": 0,
+          "params_min": 20492,
+          "params_max": 20492
+        },
+        {
+          "cmd": 545259952,
+          "sends": 2,
+          "replies": 2,
+          "failed": 0,
+          "params_min": 1284,
+          "params_max": 1284
+        },
+        {
+          "cmd": 545262215,
+          "sends": 1,
+          "replies": 1,
+          "failed": 1,
+          "params_min": 1072,
+          "params_max": 1072
+        },
+        {
+          "cmd": 545262144,
+          "sends": 1,
+          "replies": 1,
+          "failed": 0,
+          "params_min": 24580,
+          "params_max": 24580
+        },
+        {
+          "cmd": 545263890,
+          "sends": 1,
+          "replies": 1,
+          "failed": 0,
+          "params_min": 3340,
+          "params_max": 3340
+        },
+        {
+          "cmd": 545262172,
+          "sends": 1,
+          "replies": 1,
+          "failed": 0,
+          "params_min": 2112,
+          "params_max": 2112
+        },
+        {
+          "cmd": 545262108,
+          "sends": 1,
+          "replies": 1,
+          "failed": 0,
+          "params_min": 40,
+          "params_max": 40
+        },
+        {
+          "cmd": 545265667,
+          "sends": 1,
+          "replies": 1,
+          "failed": 0,
+          "params_min": 200,
+          "params_max": 200
+        },
+        {
+          "cmd": 545262155,
+          "sends": 1,
+          "replies": 1,
+          "failed": 0,
+          "params_min": 4,
+          "params_max": 4
+        },
+        {
+          "cmd": 545262323,
+          "sends": 2,
+          "replies": 2,
+          "failed": 0,
+          "params_min": 2,
+          "params_max": 2
+        },
+        {
+          "cmd": 545270280,
+          "sends": 6,
+          "replies": 6,
+          "failed": 0,
+          "params_min": 4,
+          "params_max": 4
+        },
+        {
+          "cmd": 545262334,
+          "sends": 1,
+          "replies": 1,
+          "failed": 0,
+          "params_min": 16,
+          "params_max": 16
+        },
+        {
+          "cmd": 545262335,
+          "sends": 1,
+          "replies": 1,
+          "failed": 0,
+          "params_min": 16,
+          "params_max": 16
+        },
+        {
+          "cmd": 545260289,
+          "sends": 3,
+          "replies": 3,
+          "failed": 0,
+          "params_min": 20,
+          "params_max": 20
+        },
+        {
+          "cmd": 545262169,
+          "sends": 1,
+          "replies": 1,
+          "failed": 0,
+          "params_min": 16,
+          "params_max": 16
+        },
+        {
+          "cmd": 545262188,
+          "sends": 3,
+          "replies": 3,
+          "failed": 0,
+          "params_min": 4,
+          "params_max": 4
+        },
+        {
+          "cmd": 545262081,
+          "sends": 1,
+          "replies": 1,
+          "failed": 0,
+          "params_min": 32,
+          "params_max": 32
+        },
+        {
+          "cmd": 545262278,
+          "sends": 1,
+          "replies": 1,
+          "failed": 0,
+          "params_min": 4104,
+          "params_max": 4104
+        },
+        {
+          "cmd": 545262303,
+          "sends": 1,
+          "replies": 1,
+          "failed": 0,
+          "params_min": 8388,
+          "params_max": 8388
+        },
+        {
+          "cmd": 545262153,
+          "sends": 1,
+          "replies": 1,
+          "failed": 0,
+          "params_min": 24,
+          "params_max": 24
+        },
+        {
+          "cmd": 545262208,
+          "sends": 2,
+          "replies": 2,
+          "failed": 0,
+          "params_min": 16,
+          "params_max": 16
+        },
+        {
+          "cmd": 7536977,
+          "sends": 1,
+          "replies": 1,
+          "failed": 0,
+          "params_min": 40,
+          "params_max": 40
+        },
+        {
+          "cmd": 545270287,
+          "sends": 2,
+          "replies": 2,
+          "failed": 0,
+          "params_min": 32,
+          "params_max": 32
+        },
+        {
+          "cmd": 545270278,
+          "sends": 2,
+          "replies": 2,
+          "failed": 0,
+          "params_min": 4,
+          "params_max": 4
+        },
+        {
+          "cmd": 545270286,
+          "sends": 1,
+          "replies": 1,
+          "failed": 0,
+          "params_min": 136,
+          "params_max": 136
+        },
+        {
+          "cmd": 545270285,
+          "sends": 1,
+          "replies": 1,
+          "failed": 0,
+          "params_min": 284,
+          "params_max": 284
+        },
+        {
+          "cmd": 545262258,
+          "sends": 1,
+          "replies": 1,
+          "failed": 0,
+          "params_min": 4,
+          "params_max": 4
+        },
+        {
+          "cmd": 545262259,
+          "sends": 1,
+          "replies": 1,
+          "failed": 0,
+          "params_min": 144,
+          "params_max": 144
+        },
+        {
+          "cmd": 545262239,
+          "sends": 1,
+          "replies": 1,
+          "failed": 0,
+          "params_min": 184,
+          "params_max": 184
+        },
+        {
+          "cmd": 545262111,
+          "sends": 1,
+          "replies": 1,
+          "failed": 0,
+          "params_min": 184,
+          "params_max": 184
+        },
+        {
+          "cmd": 545262122,
+          "sends": 1,
+          "replies": 1,
+          "failed": 0,
+          "params_min": 4032,
+          "params_max": 4032
+        },
+        {
+          "cmd": 545262118,
+          "sends": 1,
+          "replies": 1,
+          "failed": 0,
+          "params_min": 10848,
+          "params_max": 10848
+        },
+        {
+          "cmd": 545262128,
+          "sends": 1,
+          "replies": 1,
+          "failed": 0,
+          "params_min": 2048,
+          "params_max": 2048
+        },
+        {
+          "cmd": 545262124,
+          "sends": 1,
+          "replies": 1,
+          "failed": 0,
+          "params_min": 320,
+          "params_max": 320
+        },
+        {
+          "cmd": 545262126,
+          "sends": 1,
+          "replies": 1,
+          "failed": 0,
+          "params_min": 96,
+          "params_max": 96
+        },
+        {
+          "cmd": 545262132,
+          "sends": 1,
+          "replies": 1,
+          "failed": 0,
+          "params_min": 72,
+          "params_max": 72
+        },
+        {
+          "cmd": 545262339,
+          "sends": 1,
+          "replies": 1,
+          "failed": 0,
+          "params_min": 16352,
+          "params_max": 16352
+        },
+        {
+          "cmd": 545262341,
+          "sends": 1,
+          "replies": 1,
+          "failed": 0,
+          "params_min": 16352,
+          "params_max": 16352
+        },
+        {
+          "cmd": 545262141,
+          "sends": 1,
+          "replies": 1,
+          "failed": 0,
+          "params_min": 32,
+          "params_max": 32
+        },
+        {
+          "cmd": 545262143,
+          "sends": 1,
+          "replies": 1,
+          "failed": 0,
+          "params_min": 256,
+          "params_max": 256
+        },
+        {
+          "cmd": 545262152,
+          "sends": 1,
+          "replies": 1,
+          "failed": 0,
+          "params_min": 8,
+          "params_max": 8
+        },
+        {
+          "cmd": 545262130,
+          "sends": 1,
+          "replies": 1,
+          "failed": 0,
+          "params_min": 1664,
+          "params_max": 1664
+        },
+        {
+          "cmd": 2431713542,
+          "sends": 6,
+          "replies": 6,
+          "failed": 0,
+          "params_min": 184,
+          "params_max": 184
+        },
+        {
+          "cmd": 2691629315,
+          "sends": 3,
+          "replies": 3,
+          "failed": 0,
+          "params_min": 3,
+          "params_max": 3
+        },
+        {
+          "cmd": 2691629316,
+          "sends": 1,
+          "replies": 1,
+          "failed": 0,
+          "params_min": 4,
+          "params_max": 4
+        },
+        {
+          "cmd": 545259819,
+          "sends": 3,
+          "replies": 3,
+          "failed": 0,
+          "params_min": 560,
+          "params_max": 560
+        },
+        {
+          "cmd": 545259839,
+          "sends": 1,
+          "replies": 1,
+          "failed": 0,
+          "params_min": 136,
+          "params_max": 136
+        },
+        {
+          "cmd": 2429354241,
+          "sends": 1,
+          "replies": 1,
+          "failed": 0,
+          "params_min": 8,
+          "params_max": 8
+        },
+        {
+          "cmd": 545262264,
+          "sends": 1,
+          "replies": 1,
+          "failed": 0,
+          "params_min": 4,
+          "params_max": 4
+        },
+        {
+          "cmd": 545273345,
+          "sends": 1,
+          "replies": 1,
+          "failed": 0,
+          "params_min": 72,
+          "params_max": 72
+        },
+        {
+          "cmd": 545261584,
+          "sends": 1,
+          "replies": 1,
+          "failed": 0,
+          "params_min": 124,
+          "params_max": 124
+        },
+        {
+          "cmd": 1076625665,
+          "sends": 1,
+          "replies": 1,
+          "failed": 0,
+          "params_min": 16,
+          "params_max": 16
+        },
+        {
+          "cmd": 7536903,
+          "sends": 1,
+          "replies": 1,
+          "failed": 0,
+          "params_min": 12,
+          "params_max": 12
+        },
+        {
+          "cmd": 7537291,
+          "sends": 8,
+          "replies": 8,
+          "failed": 0,
+          "params_min": 56,
+          "params_max": 56
+        },
+        {
+          "cmd": 7537169,
+          "sends": 3,
+          "replies": 3,
+          "failed": 0,
+          "params_min": 16,
+          "params_max": 16
+        },
+        {
+          "cmd": 2691432714,
+          "sends": 1,
+          "replies": 1,
+          "failed": 0,
+          "params_min": 88,
+          "params_max": 88
+        },
+        {
+          "cmd": 2691432705,
+          "sends": 1,
+          "replies": 1,
+          "failed": 0,
+          "params_min": 3,
+          "params_max": 3
+        }
+      ],
+      "method_lookups": [
+        {
+          "class_id": 4915635,
+          "cmd": 545262145,
+          "hits": 3,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545259952,
+          "hits": 2,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545262215,
+          "hits": 1,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545262144,
+          "hits": 3,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545263890,
+          "hits": 1,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545262172,
+          "hits": 1,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545262108,
+          "hits": 1,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545265667,
+          "hits": 3,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545262155,
+          "hits": 1,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545262323,
+          "hits": 2,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545262252,
+          "hits": 1,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545262177,
+          "hits": 21,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545270280,
+          "hits": 6,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545262334,
+          "hits": 1,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545262335,
+          "hits": 1,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545260289,
+          "hits": 9,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545262169,
+          "hits": 1,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545262188,
+          "hits": 3,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545262081,
+          "hits": 1,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545262278,
+          "hits": 1,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545262303,
+          "hits": 1,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545262153,
+          "hits": 1,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545262208,
+          "hits": 2,
+          "misses": 0
+        },
+        {
+          "class_id": 4322546,
+          "cmd": 7536977,
+          "hits": 0,
+          "misses": 1
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545270287,
+          "hits": 2,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545270278,
+          "hits": 2,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545270286,
+          "hits": 1,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545270285,
+          "hits": 1,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545262258,
+          "hits": 1,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545262259,
+          "hits": 1,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545262239,
+          "hits": 1,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545262111,
+          "hits": 3,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545262122,
+          "hits": 3,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545262118,
+          "hits": 3,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545262114,
+          "hits": 3,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545262128,
+          "hits": 3,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545262124,
+          "hits": 3,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545262126,
+          "hits": 3,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545262132,
+          "hits": 3,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545262339,
+          "hits": 3,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545262341,
+          "hits": 3,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545262141,
+          "hits": 3,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545262143,
+          "hits": 3,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545262152,
+          "hits": 3,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545262130,
+          "hits": 3,
+          "misses": 0
+        },
+        {
+          "class_id": 13436043,
+          "cmd": 2431713542,
+          "hits": 6,
+          "misses": 0
+        },
+        {
+          "class_id": 6131056,
+          "cmd": 2691629315,
+          "hits": 9,
+          "misses": 0
+        },
+        {
+          "class_id": 6131056,
+          "cmd": 3278831880,
+          "hits": 8,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545259912,
+          "hits": 2,
+          "misses": 0
+        },
+        {
+          "class_id": 14724128,
+          "cmd": 8394758,
+          "hits": 2,
+          "misses": 0
+        },
+        {
+          "class_id": 6131056,
+          "cmd": 2691629316,
+          "hits": 3,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545259839,
+          "hits": 3,
+          "misses": 0
+        },
+        {
+          "class_id": 6508587,
+          "cmd": 2429354241,
+          "hits": 1,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545262264,
+          "hits": 1,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545259778,
+          "hits": 2,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545273345,
+          "hits": 5,
+          "misses": 0
+        },
+        {
+          "class_id": 4915635,
+          "cmd": 545261584,
+          "hits": 5,
+          "misses": 0
+        },
+        {
+          "class_id": 13547766,
+          "cmd": 1076625665,
+          "hits": 3,
+          "misses": 0
+        },
+        {
+          "class_id": 4322546,
+          "cmd": 7536903,
+          "hits": 8,
+          "misses": 0
+        },
+        {
+          "class_id": 4322546,
+          "cmd": 7537291,
+          "hits": 24,
+          "misses": 0
+        },
+        {
+          "class_id": 4322546,
+          "cmd": 7537169,
+          "hits": 9,
+          "misses": 0
+        },
+        {
+          "class_id": 14724128,
+          "cmd": 8389257,
+          "hits": 2,
+          "misses": 0
+        },
+        {
+          "class_id": 3647233,
+          "cmd": 517,
+          "hits": 2,
+          "misses": 0
+        },
+        {
+          "class_id": 14724128,
+          "cmd": 8389121,
+          "hits": 2,
+          "misses": 0
+        },
+        {
+          "class_id": 2841472,
+          "cmd": 2691432714,
+          "hits": 3,
+          "misses": 0
+        },
+        {
+          "class_id": 2841472,
+          "cmd": 2691432705,
+          "hits": 3,
+          "misses": 0
+        }
+      ],
+      "launch_phases": [
+        {
+          "sends": 0,
+          "replies": 0,
+          "rm_reads": 0,
+          "rm_writes": 0
+        }
+      ],
+      "resource_classes": [
+        {
+          "id": "0x0",
+          "cpu_created": 13,
+          "alloc_rpc": 12,
+          "gpu_ok": 12,
+          "gpu_failed": 0,
+          "info_lookups": 78,
+          "info_misses": 0
+        },
+        {
+          "id": "0x80",
+          "cpu_created": 12,
+          "alloc_rpc": 12,
+          "gpu_ok": 12,
+          "gpu_failed": 0,
+          "info_lookups": 99,
+          "info_misses": 0
+        },
+        {
+          "id": "0x2080",
+          "cpu_created": 12,
+          "alloc_rpc": 12,
+          "gpu_ok": 12,
+          "gpu_failed": 0,
+          "info_lookups": 211,
+          "info_misses": 0
+        },
+        {
+          "id": "0x8f",
+          "cpu_created": 1,
+          "alloc_rpc": 0,
+          "gpu_ok": 0,
+          "gpu_failed": 0,
+          "info_lookups": 7,
+          "info_misses": 0
+        },
+        {
+          "id": "0x73",
+          "cpu_created": 2,
+          "alloc_rpc": 2,
+          "gpu_ok": 2,
+          "gpu_failed": 0,
+          "info_lookups": 46,
+          "info_misses": 0
+        },
+        {
+          "id": "0x503c",
+          "cpu_created": 1,
+          "alloc_rpc": 0,
+          "gpu_ok": 0,
+          "gpu_failed": 0,
+          "info_lookups": 7,
+          "info_misses": 0
+        },
+        {
+          "id": "0x7e",
+          "cpu_created": 4,
+          "alloc_rpc": 3,
+          "gpu_ok": 3,
+          "gpu_failed": 0,
+          "info_lookups": 35,
+          "info_misses": 0
+        },
+        {
+          "id": "0x3e",
+          "cpu_created": 11,
+          "alloc_rpc": 0,
+          "gpu_ok": 0,
+          "gpu_failed": 0,
+          "info_lookups": 77,
+          "info_misses": 0
+        },
+        {
+          "id": "0x50a0",
+          "cpu_created": 6,
+          "alloc_rpc": 0,
+          "gpu_ok": 0,
+          "gpu_failed": 0,
+          "info_lookups": 42,
+          "info_misses": 0
+        },
+        {
+          "id": "0x90f1",
+          "cpu_created": 4,
+          "alloc_rpc": 6,
+          "gpu_ok": 6,
+          "gpu_failed": 0,
+          "info_lookups": 40,
+          "info_misses": 0
+        },
+        {
+          "id": "0x40",
+          "cpu_created": 5,
+          "alloc_rpc": 0,
+          "gpu_ok": 0,
+          "gpu_failed": 0,
+          "info_lookups": 35,
+          "info_misses": 0
+        },
+        {
+          "id": "0xca6f",
+          "cpu_created": 3,
+          "alloc_rpc": 3,
+          "gpu_ok": 3,
+          "gpu_failed": 0,
+          "info_lookups": 24,
+          "info_misses": 0
+        },
+        {
+          "id": "0xa06c",
+          "cpu_created": 5,
+          "alloc_rpc": 1,
+          "gpu_ok": 1,
+          "gpu_failed": 0,
+          "info_lookups": 40,
+          "info_misses": 0
+        },
+        {
+          "id": "0x90",
+          "cpu_created": 5,
+          "alloc_rpc": 0,
+          "gpu_ok": 0,
+          "gpu_failed": 0,
+          "info_lookups": 35,
+          "info_misses": 0
+        },
+        {
+          "id": "0x9067",
+          "cpu_created": 9,
+          "alloc_rpc": 1,
+          "gpu_ok": 1,
+          "gpu_failed": 0,
+          "info_lookups": 64,
+          "info_misses": 0
+        },
+        {
+          "id": "0xcab5",
+          "cpu_created": 2,
+          "alloc_rpc": 2,
+          "gpu_ok": 2,
+          "gpu_failed": 0,
+          "info_lookups": 18,
+          "info_misses": 0
+        },
+        {
+          "id": "0xa06f",
+          "cpu_created": 0,
+          "alloc_rpc": 0,
+          "gpu_ok": 0,
+          "gpu_failed": 0,
+          "info_lookups": 8,
+          "info_misses": 0
+        },
+        {
+          "id": "0xc36f",
+          "cpu_created": 1,
+          "alloc_rpc": 1,
+          "gpu_ok": 1,
+          "gpu_failed": 0,
+          "info_lookups": 12,
+          "info_misses": 0
+        },
+        {
+          "id": "0xc2",
+          "cpu_created": 1,
+          "alloc_rpc": 0,
+          "gpu_ok": 0,
+          "gpu_failed": 0,
+          "info_lookups": 7,
+          "info_misses": 0
+        },
+        {
+          "id": "0xce97",
+          "cpu_created": 0,
+          "alloc_rpc": 1,
+          "gpu_ok": 1,
+          "gpu_failed": 0,
+          "info_lookups": 0,
+          "info_misses": 0
+        },
+        {
+          "id": "0x90cd",
+          "cpu_created": 0,
+          "alloc_rpc": 1,
+          "gpu_ok": 1,
+          "gpu_failed": 0,
+          "info_lookups": 2,
+          "info_misses": 0
+        },
+        {
+          "id": "0x90d0",
+          "cpu_created": 0,
+          "alloc_rpc": 1,
+          "gpu_ok": 1,
+          "gpu_failed": 0,
+          "info_lookups": 1,
+          "info_misses": 0
+        },
+        {
+          "id": "0x2",
+          "cpu_created": 2,
+          "alloc_rpc": 0,
+          "gpu_ok": 0,
+          "gpu_failed": 0,
+          "info_lookups": 14,
+          "info_misses": 0
+        },
+        {
+          "id": "0x902d",
+          "cpu_created": 0,
+          "alloc_rpc": 1,
+          "gpu_ok": 1,
+          "gpu_failed": 0,
+          "info_lookups": 0,
+          "info_misses": 0
+        },
+        {
+          "id": "0x402c",
+          "cpu_created": 1,
+          "alloc_rpc": 1,
+          "gpu_ok": 1,
+          "gpu_failed": 0,
+          "info_lookups": 10,
+          "info_misses": 0
+        },
+        {
+          "id": "0xc96f",
+          "cpu_created": 1,
+          "alloc_rpc": 1,
+          "gpu_ok": 1,
+          "gpu_failed": 0,
+          "info_lookups": 8,
+          "info_misses": 0
+        },
+        {
+          "id": "0xcec0",
+          "cpu_created": 0,
+          "alloc_rpc": 1,
+          "gpu_ok": 1,
+          "gpu_failed": 0,
+          "info_lookups": 0,
+          "info_misses": 0
+        }
+      ],
+      "cpu_created": 101,
+      "cpu_classes": 21,
+      "gpu_alloc_ok": 62,
+      "gpu_alloc_failed": 0,
+      "lookup_classes": 24,
+      "catalog_entries": [
+        24
+      ],
+      "register_offsets": 17739,
+      "register_set_sha256": "9f833854a101f6fa0c6cbce051123ca0bdbbce5217e2e1f0239c56b175ef7355",
+      "core_compilation_products": 1101,
+      "boot_sha256": "7553c84c819b1592259a502c8337839ab94492707f05bbfa381890ebaccd6d98",
+      "witnesses": [
+        "L2_FIRMWARE_USED name=nvidia/615.78.08/gsp_ga10x.bin bytes=27043992",
+        "L2_FIRMWARE_USED name=nvidia/615.78.08/ucodes_ga10x.bin bytes=58215936",
+        "L2_FLUSH_PAGE cpu=ffff99054015c000 dma=0x000000010015c000 phys=0x000000010015c000 phys_valid=1 iommu=0 bytes=4096 all_zero=1 device_owned=1",
+        "NVRM: GPU0 kmemsysInitFlushSysmemBuffer_GA100: L2_FLUSH_OWNER rm_memdesc=0 dma=0x10015c000",
+        "L2_QUEUE_BACKING allocation_cpu=ffff990542300000 allocation_dma=0x0000000102300000 prefix=65536 bytes=593920",
+        "L2_QUEUE_OWNER bytes=528384 entries=129 prefix=65536 allocation_bytes=593920 cpu=ffff990542310000 dma=0x0000000102310000 phys=0x0000000102310000 phys_valid=1 iommu=0 all_zero=1 rm_memdesc=0",
+        "L2_QUEUE_PAGE index=0 dma=0x0000000102310000 phys=0x0000000102310000 phys_valid=1",
+        "L2_QUEUE_PAGE index=1 dma=0x0000000102311000 phys=0x0000000102311000 phys_valid=1",
+        "L2_QUEUE_PAGE index=2 dma=0x0000000102312000 phys=0x0000000102312000 phys_valid=1",
+        "L2_QUEUE_PAGE index=3 dma=0x0000000102313000 phys=0x0000000102313000 phys_valid=1",
+        "L2_QUEUE_PAGE index=4 dma=0x0000000102314000 phys=0x0000000102314000 phys_valid=1",
+        "L2_QUEUE_PAGE index=5 dma=0x0000000102315000 phys=0x0000000102315000 phys_valid=1",
+        "L2_QUEUE_PAGE index=6 dma=0x0000000102316000 phys=0x0000000102316000 phys_valid=1",
+        "L2_QUEUE_PAGE index=7 dma=0x0000000102317000 phys=0x0000000102317000 phys_valid=1",
+        "L2_QUEUE_PAGE index=8 dma=0x0000000102318000 phys=0x0000000102318000 phys_valid=1",
+        "L2_QUEUE_PAGE index=9 dma=0x0000000102319000 phys=0x0000000102319000 phys_valid=1",
+        "L2_QUEUE_PAGE index=10 dma=0x000000010231a000 phys=0x000000010231a000 phys_valid=1",
+        "L2_QUEUE_PAGE index=11 dma=0x000000010231b000 phys=0x000000010231b000 phys_valid=1",
+        "L2_QUEUE_PAGE index=12 dma=0x000000010231c000 phys=0x000000010231c000 phys_valid=1",
+        "L2_QUEUE_PAGE index=13 dma=0x000000010231d000 phys=0x000000010231d000 phys_valid=1",
+        "L2_QUEUE_PAGE index=14 dma=0x000000010231e000 phys=0x000000010231e000 phys_valid=1",
+        "L2_QUEUE_PAGE index=15 dma=0x000000010231f000 phys=0x000000010231f000 phys_valid=1",
+        "L2_QUEUE_PAGE index=16 dma=0x0000000102320000 phys=0x0000000102320000 phys_valid=1",
+        "L2_QUEUE_PAGE index=17 dma=0x0000000102321000 phys=0x0000000102321000 phys_valid=1",
+        "L2_QUEUE_PAGE index=18 dma=0x0000000102322000 phys=0x0000000102322000 phys_valid=1",
+        "L2_QUEUE_PAGE index=19 dma=0x0000000102323000 phys=0x0000000102323000 phys_valid=1",
+        "L2_QUEUE_PAGE index=20 dma=0x0000000102324000 phys=0x0000000102324000 phys_valid=1",
+        "L2_QUEUE_PAGE index=21 dma=0x0000000102325000 phys=0x0000000102325000 phys_valid=1",
+        "L2_QUEUE_PAGE index=22 dma=0x0000000102326000 phys=0x0000000102326000 phys_valid=1",
+        "L2_QUEUE_PAGE index=23 dma=0x0000000102327000 phys=0x0000000102327000 phys_valid=1",
+        "L2_QUEUE_PAGE index=24 dma=0x0000000102328000 phys=0x0000000102328000 phys_valid=1",
+        "L2_QUEUE_PAGE index=25 dma=0x0000000102329000 phys=0x0000000102329000 phys_valid=1",
+        "L2_QUEUE_PAGE index=26 dma=0x000000010232a000 phys=0x000000010232a000 phys_valid=1",
+        "L2_QUEUE_PAGE index=27 dma=0x000000010232b000 phys=0x000000010232b000 phys_valid=1",
+        "L2_QUEUE_PAGE index=28 dma=0x000000010232c000 phys=0x000000010232c000 phys_valid=1",
+        "L2_QUEUE_PAGE index=29 dma=0x000000010232d000 phys=0x000000010232d000 phys_valid=1",
+        "L2_QUEUE_PAGE index=30 dma=0x000000010232e000 phys=0x000000010232e000 phys_valid=1",
+        "L2_QUEUE_PAGE index=31 dma=0x000000010232f000 phys=0x000000010232f000 phys_valid=1",
+        "L2_QUEUE_PAGE index=32 dma=0x0000000102330000 phys=0x0000000102330000 phys_valid=1",
+        "L2_QUEUE_PAGE index=33 dma=0x0000000102331000 phys=0x0000000102331000 phys_valid=1",
+        "L2_QUEUE_PAGE index=34 dma=0x0000000102332000 phys=0x0000000102332000 phys_valid=1",
+        "L2_QUEUE_PAGE index=35 dma=0x0000000102333000 phys=0x0000000102333000 phys_valid=1",
+        "L2_QUEUE_PAGE index=36 dma=0x0000000102334000 phys=0x0000000102334000 phys_valid=1",
+        "L2_QUEUE_PAGE index=37 dma=0x0000000102335000 phys=0x0000000102335000 phys_valid=1",
+        "L2_QUEUE_PAGE index=38 dma=0x0000000102336000 phys=0x0000000102336000 phys_valid=1",
+        "L2_QUEUE_PAGE index=39 dma=0x0000000102337000 phys=0x0000000102337000 phys_valid=1",
+        "L2_QUEUE_PAGE index=40 dma=0x0000000102338000 phys=0x0000000102338000 phys_valid=1",
+        "L2_QUEUE_PAGE index=41 dma=0x0000000102339000 phys=0x0000000102339000 phys_valid=1",
+        "L2_QUEUE_PAGE index=42 dma=0x000000010233a000 phys=0x000000010233a000 phys_valid=1",
+        "L2_QUEUE_PAGE index=43 dma=0x000000010233b000 phys=0x000000010233b000 phys_valid=1",
+        "L2_QUEUE_PAGE index=44 dma=0x000000010233c000 phys=0x000000010233c000 phys_valid=1",
+        "L2_QUEUE_PAGE index=45 dma=0x000000010233d000 phys=0x000000010233d000 phys_valid=1",
+        "L2_QUEUE_PAGE index=46 dma=0x000000010233e000 phys=0x000000010233e000 phys_valid=1",
+        "L2_QUEUE_PAGE index=47 dma=0x000000010233f000 phys=0x000000010233f000 phys_valid=1",
+        "L2_QUEUE_PAGE index=48 dma=0x0000000102340000 phys=0x0000000102340000 phys_valid=1",
+        "L2_QUEUE_PAGE index=49 dma=0x0000000102341000 phys=0x0000000102341000 phys_valid=1",
+        "L2_QUEUE_PAGE index=50 dma=0x0000000102342000 phys=0x0000000102342000 phys_valid=1",
+        "L2_QUEUE_PAGE index=51 dma=0x0000000102343000 phys=0x0000000102343000 phys_valid=1",
+        "L2_QUEUE_PAGE index=52 dma=0x0000000102344000 phys=0x0000000102344000 phys_valid=1",
+        "L2_QUEUE_PAGE index=53 dma=0x0000000102345000 phys=0x0000000102345000 phys_valid=1",
+        "L2_QUEUE_PAGE index=54 dma=0x0000000102346000 phys=0x0000000102346000 phys_valid=1",
+        "L2_QUEUE_PAGE index=55 dma=0x0000000102347000 phys=0x0000000102347000 phys_valid=1",
+        "L2_QUEUE_PAGE index=56 dma=0x0000000102348000 phys=0x0000000102348000 phys_valid=1",
+        "L2_QUEUE_PAGE index=57 dma=0x0000000102349000 phys=0x0000000102349000 phys_valid=1",
+        "L2_QUEUE_PAGE index=58 dma=0x000000010234a000 phys=0x000000010234a000 phys_valid=1",
+        "L2_QUEUE_PAGE index=59 dma=0x000000010234b000 phys=0x000000010234b000 phys_valid=1",
+        "L2_QUEUE_PAGE index=60 dma=0x000000010234c000 phys=0x000000010234c000 phys_valid=1",
+        "L2_QUEUE_PAGE index=61 dma=0x000000010234d000 phys=0x000000010234d000 phys_valid=1",
+        "L2_QUEUE_PAGE index=62 dma=0x000000010234e000 phys=0x000000010234e000 phys_valid=1",
+        "L2_QUEUE_PAGE index=63 dma=0x000000010234f000 phys=0x000000010234f000 phys_valid=1",
+        "L2_QUEUE_PAGE index=64 dma=0x0000000102350000 phys=0x0000000102350000 phys_valid=1",
+        "L2_QUEUE_PAGE index=65 dma=0x0000000102351000 phys=0x0000000102351000 phys_valid=1",
+        "L2_QUEUE_PAGE index=66 dma=0x0000000102352000 phys=0x0000000102352000 phys_valid=1",
+        "L2_QUEUE_PAGE index=67 dma=0x0000000102353000 phys=0x0000000102353000 phys_valid=1",
+        "L2_QUEUE_PAGE index=68 dma=0x0000000102354000 phys=0x0000000102354000 phys_valid=1",
+        "L2_QUEUE_PAGE index=69 dma=0x0000000102355000 phys=0x0000000102355000 phys_valid=1",
+        "L2_QUEUE_PAGE index=70 dma=0x0000000102356000 phys=0x0000000102356000 phys_valid=1",
+        "L2_QUEUE_PAGE index=71 dma=0x0000000102357000 phys=0x0000000102357000 phys_valid=1",
+        "L2_QUEUE_PAGE index=72 dma=0x0000000102358000 phys=0x0000000102358000 phys_valid=1",
+        "L2_QUEUE_PAGE index=73 dma=0x0000000102359000 phys=0x0000000102359000 phys_valid=1",
+        "L2_QUEUE_PAGE index=74 dma=0x000000010235a000 phys=0x000000010235a000 phys_valid=1",
+        "L2_QUEUE_PAGE index=75 dma=0x000000010235b000 phys=0x000000010235b000 phys_valid=1",
+        "L2_QUEUE_PAGE index=76 dma=0x000000010235c000 phys=0x000000010235c000 phys_valid=1",
+        "L2_QUEUE_PAGE index=77 dma=0x000000010235d000 phys=0x000000010235d000 phys_valid=1",
+        "L2_QUEUE_PAGE index=78 dma=0x000000010235e000 phys=0x000000010235e000 phys_valid=1",
+        "L2_QUEUE_PAGE index=79 dma=0x000000010235f000 phys=0x000000010235f000 phys_valid=1",
+        "L2_QUEUE_PAGE index=80 dma=0x0000000102360000 phys=0x0000000102360000 phys_valid=1",
+        "L2_QUEUE_PAGE index=81 dma=0x0000000102361000 phys=0x0000000102361000 phys_valid=1",
+        "L2_QUEUE_PAGE index=82 dma=0x0000000102362000 phys=0x0000000102362000 phys_valid=1",
+        "L2_QUEUE_PAGE index=83 dma=0x0000000102363000 phys=0x0000000102363000 phys_valid=1",
+        "L2_QUEUE_PAGE index=84 dma=0x0000000102364000 phys=0x0000000102364000 phys_valid=1",
+        "L2_QUEUE_PAGE index=85 dma=0x0000000102365000 phys=0x0000000102365000 phys_valid=1",
+        "L2_QUEUE_PAGE index=86 dma=0x0000000102366000 phys=0x0000000102366000 phys_valid=1",
+        "L2_QUEUE_PAGE index=87 dma=0x0000000102367000 phys=0x0000000102367000 phys_valid=1",
+        "L2_QUEUE_PAGE index=88 dma=0x0000000102368000 phys=0x0000000102368000 phys_valid=1",
+        "L2_QUEUE_PAGE index=89 dma=0x0000000102369000 phys=0x0000000102369000 phys_valid=1",
+        "L2_QUEUE_PAGE index=90 dma=0x000000010236a000 phys=0x000000010236a000 phys_valid=1",
+        "L2_QUEUE_PAGE index=91 dma=0x000000010236b000 phys=0x000000010236b000 phys_valid=1",
+        "L2_QUEUE_PAGE index=92 dma=0x000000010236c000 phys=0x000000010236c000 phys_valid=1",
+        "L2_QUEUE_PAGE index=93 dma=0x000000010236d000 phys=0x000000010236d000 phys_valid=1",
+        "L2_QUEUE_PAGE index=94 dma=0x000000010236e000 phys=0x000000010236e000 phys_valid=1",
+        "L2_QUEUE_PAGE index=95 dma=0x000000010236f000 phys=0x000000010236f000 phys_valid=1",
+        "L2_QUEUE_PAGE index=96 dma=0x0000000102370000 phys=0x0000000102370000 phys_valid=1",
+        "L2_QUEUE_PAGE index=97 dma=0x0000000102371000 phys=0x0000000102371000 phys_valid=1",
+        "L2_QUEUE_PAGE index=98 dma=0x0000000102372000 phys=0x0000000102372000 phys_valid=1",
+        "L2_QUEUE_PAGE index=99 dma=0x0000000102373000 phys=0x0000000102373000 phys_valid=1",
+        "L2_QUEUE_PAGE index=100 dma=0x0000000102374000 phys=0x0000000102374000 phys_valid=1",
+        "L2_QUEUE_PAGE index=101 dma=0x0000000102375000 phys=0x0000000102375000 phys_valid=1",
+        "L2_QUEUE_PAGE index=102 dma=0x0000000102376000 phys=0x0000000102376000 phys_valid=1",
+        "L2_QUEUE_PAGE index=103 dma=0x0000000102377000 phys=0x0000000102377000 phys_valid=1",
+        "L2_QUEUE_PAGE index=104 dma=0x0000000102378000 phys=0x0000000102378000 phys_valid=1",
+        "L2_QUEUE_PAGE index=105 dma=0x0000000102379000 phys=0x0000000102379000 phys_valid=1",
+        "L2_QUEUE_PAGE index=106 dma=0x000000010237a000 phys=0x000000010237a000 phys_valid=1",
+        "L2_QUEUE_PAGE index=107 dma=0x000000010237b000 phys=0x000000010237b000 phys_valid=1",
+        "L2_QUEUE_PAGE index=108 dma=0x000000010237c000 phys=0x000000010237c000 phys_valid=1",
+        "L2_QUEUE_PAGE index=109 dma=0x000000010237d000 phys=0x000000010237d000 phys_valid=1",
+        "L2_QUEUE_PAGE index=110 dma=0x000000010237e000 phys=0x000000010237e000 phys_valid=1",
+        "L2_QUEUE_PAGE index=111 dma=0x000000010237f000 phys=0x000000010237f000 phys_valid=1",
+        "L2_QUEUE_PAGE index=112 dma=0x0000000102380000 phys=0x0000000102380000 phys_valid=1",
+        "L2_QUEUE_PAGE index=113 dma=0x0000000102381000 phys=0x0000000102381000 phys_valid=1",
+        "L2_QUEUE_PAGE index=114 dma=0x0000000102382000 phys=0x0000000102382000 phys_valid=1",
+        "L2_QUEUE_PAGE index=115 dma=0x0000000102383000 phys=0x0000000102383000 phys_valid=1",
+        "L2_QUEUE_PAGE index=116 dma=0x0000000102384000 phys=0x0000000102384000 phys_valid=1",
+        "L2_QUEUE_PAGE index=117 dma=0x0000000102385000 phys=0x0000000102385000 phys_valid=1",
+        "L2_QUEUE_PAGE index=118 dma=0x0000000102386000 phys=0x0000000102386000 phys_valid=1",
+        "L2_QUEUE_PAGE index=119 dma=0x0000000102387000 phys=0x0000000102387000 phys_valid=1",
+        "L2_QUEUE_PAGE index=120 dma=0x0000000102388000 phys=0x0000000102388000 phys_valid=1",
+        "L2_QUEUE_PAGE index=121 dma=0x0000000102389000 phys=0x0000000102389000 phys_valid=1",
+        "L2_QUEUE_PAGE index=122 dma=0x000000010238a000 phys=0x000000010238a000 phys_valid=1",
+        "L2_QUEUE_PAGE index=123 dma=0x000000010238b000 phys=0x000000010238b000 phys_valid=1",
+        "L2_QUEUE_PAGE index=124 dma=0x000000010238c000 phys=0x000000010238c000 phys_valid=1",
+        "L2_QUEUE_PAGE index=125 dma=0x000000010238d000 phys=0x000000010238d000 phys_valid=1",
+        "L2_QUEUE_PAGE index=126 dma=0x000000010238e000 phys=0x000000010238e000 phys_valid=1",
+        "L2_QUEUE_PAGE index=127 dma=0x000000010238f000 phys=0x000000010238f000 phys_valid=1",
+        "L2_QUEUE_PAGE index=128 dma=0x0000000102390000 phys=0x0000000102390000 phys_valid=1",
+        "L2_QUEUE_PUBLISH table_bytes=4096 cmd_bytes=262144 status_bytes=262144 entries=129 first=0x102310000 last=0x102390000 fnv1a=0x8337433c0cb6ba6b table_ok=1 rest_zero=1",
+        "NVRM: GPU0 l2_replay_sm_order: L2_SM_ORDER_REPLAY bytes=81952 uuid_match=1 physical_gpu=1 recorded_sm=170 recorded_tpc=85",
+        "NVRM: GPU0 l2_gsp_promote_context: L2_DIRECT_PROMOTE status=0x0 entries=9",
+        "NVRM: GPU0 l2_prepare_context_locked: L2_CONTEXT_PREP class=0xce97 entries=9 cpu_gr_object=0",
+        "NVRM: GPU0 l2_prepare_context_locked: L2_CONTEXT_STATUS status=0x0",
+        "NVRM: GPU0 l2_replay_golden_object: L2_GOLDEN_OBJECT class=0xce97 status=0x0",
+        "NVRM: GPU0 krcWatchdogInit_IMPL: L2_WATCHDOG_VAS_ALLOC explicit_owner=1 status=0x0",
+        "NVRM: GPU0 l2WatchdogMap: L2_WATCHDOG_DMA unmap=0 va=0x120000000 heap_before=144115187537936384 heap_after=144115187537932288 reserved=4096 status=0x0",
+        "NVRM: GPU0 krcWatchdogInit_IMPL: L2_WATCHDOG_CHANNEL_GROUP handle=0xcaf00000 alloc_param=0x0",
+        "NVRM: GPU0 l2_gsp_promote_context: L2_DIRECT_PROMOTE status=0x0 entries=8",
+        "NVRM: GPU0 l2_prepare_context_locked: L2_CONTEXT_PREP class=0x902d entries=8 cpu_gr_object=0",
+        "NVRM: GPU0 l2_prepare_context_locked: L2_CONTEXT_STATUS status=0x0",
+        "NVRM: GPU0 l2_replay_golden_object: L2_GOLDEN_OBJECT class=0x902d status=0x0",
+        "NVRM: GPU0 krcWatchdogInit_IMPL: L2_WATCHDOG_VAS virtual_range_proxy=0 same_channel_vas=1 explicit_owner=1 group=0xcaf00000",
+        "L1_RM_PROBE_PASS gpu=0x00000001 classes=122 no_userspace=1",
+        "L2_DIRECT_VASPACE virtual_range_proxy=0 mappings=3 fresh_va=1",
+        "NVRM: l2_direct_memory_map: L2_DIRECT_DMA unmap=0 memory=0xcaf00007 va=0x120000000 heap_before=140736951480320 heap_after=140736949383168 reserved=2097152 status=0x0",
+        "NVRM: l2_direct_memory_map: L2_DIRECT_DMA unmap=0 memory=0xcaf00008 va=0x120200000 heap_before=140736949383168 heap_after=140736949317632 reserved=65536 status=0x0",
+        "NVRM: l2_direct_memory_map: L2_DIRECT_DMA unmap=0 memory=0xcaf00009 va=0x120210000 heap_before=140736949317632 heap_after=140736949313536 reserved=4096 status=0x0",
+        "L2_DIRECT_BAR0 pci=0000:00:01.0 bar=0x0000000080000000 offset=0xbb0000 bytes=65536 mapped=1",
+        "NVRM: l2_gsp_promote_context: L2_DIRECT_PROMOTE status=0x0 entries=4",
+        "NVRM: l2_prepare_context_locked: L2_CONTEXT_PREP class=0xcec0 entries=4 cpu_gr_object=0",
+        "NVRM: l2_prepare_context_locked: L2_CONTEXT_STATUS status=0x0",
+        "NVRM: l2_gsp_compute_alloc: L2_DIRECT_COMPUTE status=0x0 client=0xc1d0000c parent=0xcaf0000a object=0xe2000001",
+        "L1_REPLAY_REQUEST done=1 first=7 last=100 correct=1 gpget=0",
+        "L1_REPLAY_PERSISTENT_PASS words=32 first=7 last=100 cpl=0 no_userspace=1",
+        "L2_LAUNCH_DELTA sends=0 replies=0 rm_reads=0 rm_writes=0",
+        "NVRM: l2_direct_memory_map: L2_DIRECT_DMA unmap=1 memory=0xcaf00009 va=0x120210000 heap_before=140736949313536 heap_after=140736949317632 reserved=0 status=0x0",
+        "NVRM: l2_direct_memory_map: L2_DIRECT_DMA unmap=1 memory=0xcaf00008 va=0x120200000 heap_before=140736949317632 heap_after=140736949383168 reserved=0 status=0x0",
+        "NVRM: l2_direct_memory_map: L2_DIRECT_DMA unmap=1 memory=0xcaf00007 va=0x120000000 heap_before=140736949383168 heap_after=140736951480320 reserved=0 status=0x0",
+        "L2_DIRECT_BAR0_UNMAP status=0x0",
+        "NVRM: l2_watchdog_roundtrip: L2_WATCHDOG_STATE flags=0x3 robust=1 power=1",
+        "NVRM: l2_watchdog_roundtrip: L2_WATCHDOG_DIRECT_PASS sentinel=0xffff completion=0x0",
+        "NVRM: l2_watchdog_roundtrip: L2_WATCHDOG_QUEUE token=0x40000001 get=0 put=3",
+        "NVRM: l2_watchdog_roundtrip: L2_WATCHDOG_DIRECT_STATUS status=0x0",
+        "NVRM: l2WatchdogUnmap: L2_WATCHDOG_GROUP_FREE group=0xcaf00000 status=0x0",
+        "NVRM: l2WatchdogUnmap: L2_WATCHDOG_DMA unmap=1 va=0x120000000 heap_before=144115187537932288 heap_after=144115187537936384 reserved=4096 returned=4096 status=0x0",
+        "NVRM: krcWatchdogShutdown_IMPL: L2_WATCHDOG_ROOT_FREE status=0x0",
+        "NVRM: l2_watchdog_roundtrip: L2_WATCHDOG_SHUTDOWN status=0x0 client=0xc1e0000a initialized=0",
+        "L1_RM_FREE status=0x00000000",
+        "L2_BAR2_DIRECT calls=1 entry=0x7e6b83012 shift=56 status=0x0",
+        "L2_BAR2_CONTEXT count=1 entry=0x7e6b83012 shift=56 cpu_root=0x7e6b82000 gsp_root=0x7e9bc2000 window=0x702000",
+        "L2_BAR2_WIRE index=0 kind=1 bytes=56 data=00000003565250433800000046000000ffffffffffffffff1c0000000000000001000000000000001230b8e6070000003800000000000000",
+        "L2_BAR2_WIRE index=1 kind=2 bytes=32 data=0000000356525043200000004600000000000000000000001c00000000000000",
+        "L2_BIF_REPLAY calls=1 bytes=4 reply=01000000",
+        "modelos: MODELOS_PRIVILEGE cpl=0 cs=0x10 active_mm_init=1",
+        "modelos: MODELOS_READY workers=2 pid=1 pid1_mm=none uptime_ns=10700636274"
+      ],
+      "unsupported_handlers": [],
+      "firmware_used": [
+        {
+          "name": "nvidia/615.78.08/gsp_ga10x.bin",
+          "bytes": 27043992
+        },
+        {
+          "name": "nvidia/615.78.08/ucodes_ga10x.bin",
+          "bytes": 58215936
+        }
+      ],
+      "method_executions": [
+        {
+          "site": 1,
+          "class_id": 4915635,
+          "cmd": 545260289,
+          "calls": 3
+        },
+        {
+          "site": 1,
+          "class_id": 6131056,
+          "cmd": 2691629315,
+          "calls": 3
+        },
+        {
+          "site": 1,
+          "class_id": 6131056,
+          "cmd": 3278831880,
+          "calls": 4
+        },
+        {
+          "site": 1,
+          "class_id": 4915635,
+          "cmd": 545259912,
+          "calls": 1
+        },
+        {
+          "site": 1,
+          "class_id": 14724128,
+          "cmd": 8394758,
+          "calls": 1
+        },
+        {
+          "site": 1,
+          "class_id": 6131056,
+          "cmd": 2691629316,
+          "calls": 1
+        },
+        {
+          "site": 1,
+          "class_id": 4915635,
+          "cmd": 545259778,
+          "calls": 1
+        },
+        {
+          "site": 1,
+          "class_id": 14724128,
+          "cmd": 8389257,
+          "calls": 1
+        },
+        {
+          "site": 1,
+          "class_id": 3647233,
+          "cmd": 517,
+          "calls": 1
+        },
+        {
+          "site": 1,
+          "class_id": 14724128,
+          "cmd": 8389121,
+          "calls": 1
+        },
+        {
+          "site": 1,
+          "class_id": 2841472,
+          "cmd": 2691432705,
+          "calls": 1
+        }
+      ],
+      "execution_census": {
+        "sites": 3,
+        "dispatches": 18
+      }
+    }
+  },
+  "relocation": {
+    "baseline": "queue-dma",
+    "baseline_queue_dma": 4331667456,
+    "baseline_table_sha256": "1271a915915b3462966b9ff62924a5f5018f1fa99bf220e9cacf857d94ca9f58",
+    "candidates": [
+      {
+        "variant": "queue-offset",
+        "driver": "985e1d865779601cc3414ff2091159530bda653f",
+        "boot_sha256": "6b057d108c5944e735818c47e2a42ce94febda6c998eb47511d9b3eda293c222",
+        "original_allocation_dma": 4331667456,
+        "queue_dma": 4331732992,
+        "prefix": 65536,
+        "delta_from_baseline_queue": 65536,
+        "changed_pte_slots": 129,
+        "changed_pte_bytes": 129,
+        "page_table_sha256": "fdcf1c332620d2fc5e4e7cdc6c6c7858b5005d3552f676732ba5b1ef406dcef8",
+        "rpc_requests": 177,
+        "rpc_replies_events": 193,
+        "cpu_creations": 101,
+        "cpu_classes": 21,
+        "gsp_class_allocations": 62,
+        "register_offsets": 17739,
+        "register_set_sha256": "9f833854a101f6fa0c6cbce051123ca0bdbbce5217e2e1f0239c56b175ef7355",
+        "host_after": {
+          "0000:02:00.0": {
+            "vendor": "0x10de",
+            "driver": "vfio-pci"
+          },
+          "0000:02:00.1": {
+            "vendor": "0x10de",
+            "driver": "vfio-pci"
+          },
+          "0000:00:0d.0": {
+            "vendor": "0x8086",
+            "driver": "vfio-pci"
+          },
+          "0000:00:0d.2": {
+            "vendor": "0x8086",
+            "driver": "vfio-pci"
+          }
+        }
+      },
+      {
+        "variant": "queue-offset-pinned",
+        "driver": "985e1d865779601cc3414ff2091159530bda653f",
+        "boot_sha256": "7553c84c819b1592259a502c8337839ab94492707f05bbfa381890ebaccd6d98",
+        "original_allocation_dma": 4331667456,
+        "queue_dma": 4331732992,
+        "prefix": 65536,
+        "delta_from_baseline_queue": 65536,
+        "changed_pte_slots": 129,
+        "changed_pte_bytes": 129,
+        "page_table_sha256": "fdcf1c332620d2fc5e4e7cdc6c6c7858b5005d3552f676732ba5b1ef406dcef8",
+        "rpc_requests": 177,
+        "rpc_replies_events": 193,
+        "cpu_creations": 101,
+        "cpu_classes": 21,
+        "gsp_class_allocations": 62,
+        "register_offsets": 17739,
+        "register_set_sha256": "9f833854a101f6fa0c6cbce051123ca0bdbbce5217e2e1f0239c56b175ef7355",
+        "host_after": {
+          "0000:02:00.0": {
+            "vendor": "0x10de",
+            "driver": "vfio-pci"
+          },
+          "0000:02:00.1": {
+            "vendor": "0x10de",
+            "driver": "vfio-pci"
+          },
+          "0000:00:0d.0": {
+            "vendor": "0x8086",
+            "driver": "vfio-pci"
+          },
+          "0000:00:0d.2": {
+            "vendor": "0x8086",
+            "driver": "vfio-pci"
+          }
+        }
+      }
+    ],
+    "qualification": "The GSP command/status queue and its self-inclusive page table work with deliberately displaced live DMA addresses for this fixed cubin workload.",
+    "retained": "Firmware/WPR/FSP/GSP bootstrap, transport, GPU page tables and memory/context services still use built-in RM.",
+    "limitations": [
+      "No arbitrary scatter/gather queue layout or emulated IOMMU qualification.",
+      "No fault/recovery, queue destruction/PCI removal, physical power cycle, Qwen or throughput qualification.",
+      "Prefix RAM is an experiment overhead, not a production memory-footprint reduction."
+    ]
+  },
+  "bar2": {
+    "variant": "queue-offset-pinned",
+    "driver": "985e1d865779601cc3414ff2091159530bda653f",
+    "kernel": "2820acebabb89115c2552470a13231e9cfa5dba9",
+    "boot_sha256": "7553c84c819b1592259a502c8337839ab94492707f05bbfa381890ebaccd6d98",
+    "stock": [
+      {
+        "run": "dma1",
+        "tape_sha256": "2d0e2abbfa248adbaee31fc9041bd3e6f680b226cba2f30b9289a0e555929f67",
+        "bar_type": 1,
+        "entry_value": 33935601682,
+        "entry_level_shift": 56,
+        "sequence": 35,
+        "request": "00000003565250433800000046000000ffffffffffffffff230000000000000001000000000000001230b8e6070000003800000000000000",
+        "reply": "0000000356525043200000004600000000000000000000002300000000000000"
+      },
+      {
+        "run": "mapped8",
+        "tape_sha256": "6637ce2e8de93c82729a8d0eb9524e3ae2014932c0c9e550f7f605710cd9527f",
+        "bar_type": 1,
+        "entry_value": 33935601682,
+        "entry_level_shift": 56,
+        "sequence": 35,
+        "request": "00000003565250433800000046000000ffffffffffffffff230000000000000001000000000000001230b8e6070000003800000000000000",
+        "reply": "0000000356525043200000004600000000000000000000002300000000000000"
+      }
+    ],
+    "native": {
+      "bar_type": 1,
+      "entry_value": 33935601682,
+      "entry_level_shift": 56,
+      "sequence": 28,
+      "request": "00000003565250433800000046000000ffffffffffffffff1c0000000000000001000000000000001230b8e6070000003800000000000000",
+      "reply": "0000000356525043200000004600000000000000000000001c00000000000000"
+    },
+    "context": {
+      "entry": 33935601682,
+      "shift": 56,
+      "cpu_root": 33935597568,
+      "gsp_root": 33986191360,
+      "bar0_window_offset": 7348224
+    },
+    "direct": {
+      "calls": 1,
+      "entry": 33935601682,
+      "shift": 56,
+      "status": 0
+    },
+    "classification": "BAR2 type/layout is structural. Entry is read from current CPU page tables; shift is taken from current MMU format. CPU/GSP root values name GPU FB memory, not VFIO host-RAM IOMMU mappings. Equality across samples does not qualify copying their addresses. Lower GSP queue/bootstrap and root ownership remain RM dependencies."
+  },
+  "queue": {
+    "variant": "queue-offset-pinned",
+    "driver": "985e1d865779601cc3414ff2091159530bda653f",
+    "kernel": "2820acebabb89115c2552470a13231e9cfa5dba9",
+    "boot_sha256": "7553c84c819b1592259a502c8337839ab94492707f05bbfa381890ebaccd6d98",
+    "stock": [
+      {
+        "run": "dma1",
+        "tape_sha256": "2d0e2abbfa248adbaee31fc9041bd3e6f680b226cba2f30b9289a0e555929f67",
+        "serial": 161,
+        "bytes": 528384,
+        "entries": 129,
+        "table_bytes": 4096,
+        "command_bytes": 262144,
+        "status_bytes": 262144,
+        "dma_base": 5536481280,
+        "dma_pages": [
+          5536481280,
+          5536485376,
+          5536489472,
+          5536493568,
+          5536497664,
+          5536501760,
+          5536505856,
+          5536509952,
+          5536514048,
+          5536518144,
+          5536522240,
+          5536526336,
+          5536530432,
+          5536534528,
+          5536538624,
+          5536542720,
+          5536546816,
+          5536550912,
+          5536555008,
+          5536559104,
+          5536563200,
+          5536567296,
+          5536571392,
+          5536575488,
+          5536579584,
+          5536583680,
+          5536587776,
+          5536591872,
+          5536595968,
+          5536600064,
+          5536604160,
+          5536608256,
+          5536612352,
+          5536616448,
+          5536620544,
+          5536624640,
+          5536628736,
+          5536632832,
+          5536636928,
+          5536641024,
+          5536645120,
+          5536649216,
+          5536653312,
+          5536657408,
+          5536661504,
+          5536665600,
+          5536669696,
+          5536673792,
+          5536677888,
+          5536681984,
+          5536686080,
+          5536690176,
+          5536694272,
+          5536698368,
+          5536702464,
+          5536706560,
+          5536710656,
+          5536714752,
+          5536718848,
+          5536722944,
+          5536727040,
+          5536731136,
+          5536735232,
+          5536739328,
+          5536743424,
+          5536747520,
+          5536751616,
+          5536755712,
+          5536759808,
+          5536763904,
+          5536768000,
+          5536772096,
+          5536776192,
+          5536780288,
+          5536784384,
+          5536788480,
+          5536792576,
+          5536796672,
+          5536800768,
+          5536804864,
+          5536808960,
+          5536813056,
+          5536817152,
+          5536821248,
+          5536825344,
+          5536829440,
+          5536833536,
+          5536837632,
+          5536841728,
+          5536845824,
+          5536849920,
+          5536854016,
+          5536858112,
+          5536862208,
+          5536866304,
+          5536870400,
+          5536874496,
+          5536878592,
+          5536882688,
+          5536886784,
+          5536890880,
+          5536894976,
+          5536899072,
+          5536903168,
+          5536907264,
+          5536911360,
+          5536915456,
+          5536919552,
+          5536923648,
+          5536927744,
+          5536931840,
+          5536935936,
+          5536940032,
+          5536944128,
+          5536948224,
+          5536952320,
+          5536956416,
+          5536960512,
+          5536964608,
+          5536968704,
+          5536972800,
+          5536976896,
+          5536980992,
+          5536985088,
+          5536989184,
+          5536993280,
+          5536997376,
+          5537001472,
+          5537005568
+        ],
+        "contiguous": true,
+        "page_table_sha256": "5b7f88e8d65292c55dcd92be69b6b83a63c6803cde3114dd4af60475ce95c5b3",
+        "command_header_first_32": "0200000000000400001000003f00000000100000000000000000000000000000",
+        "snapshot_sha256": "909b1514f4a436f02206970acb6f2b52cfd24aff34c437b6d06e9ef76dec129d"
+      },
+      {
+        "run": "mapped8",
+        "tape_sha256": "6637ce2e8de93c82729a8d0eb9524e3ae2014932c0c9e550f7f605710cd9527f",
+        "serial": 165,
+        "bytes": 528384,
+        "entries": 129,
+        "table_bytes": 4096,
+        "command_bytes": 262144,
+        "status_bytes": 262144,
+        "dma_base": 4320133120,
+        "dma_pages": [
+          4320133120,
+          4320137216,
+          4320141312,
+          4320145408,
+          4320149504,
+          4320153600,
+          4320157696,
+          4320161792,
+          4320165888,
+          4320169984,
+          4320174080,
+          4320178176,
+          4320182272,
+          4320186368,
+          4320190464,
+          4320194560,
+          4320198656,
+          4320202752,
+          4320206848,
+          4320210944,
+          4320215040,
+          4320219136,
+          4320223232,
+          4320227328,
+          4320231424,
+          4320235520,
+          4320239616,
+          4320243712,
+          4320247808,
+          4320251904,
+          4320256000,
+          4320260096,
+          4320264192,
+          4320268288,
+          4320272384,
+          4320276480,
+          4320280576,
+          4320284672,
+          4320288768,
+          4320292864,
+          4320296960,
+          4320301056,
+          4320305152,
+          4320309248,
+          4320313344,
+          4320317440,
+          4320321536,
+          4320325632,
+          4320329728,
+          4320333824,
+          4320337920,
+          4320342016,
+          4320346112,
+          4320350208,
+          4320354304,
+          4320358400,
+          4320362496,
+          4320366592,
+          4320370688,
+          4320374784,
+          4320378880,
+          4320382976,
+          4320387072,
+          4320391168,
+          4320395264,
+          4320399360,
+          4320403456,
+          4320407552,
+          4320411648,
+          4320415744,
+          4320419840,
+          4320423936,
+          4320428032,
+          4320432128,
+          4320436224,
+          4320440320,
+          4320444416,
+          4320448512,
+          4320452608,
+          4320456704,
+          4320460800,
+          4320464896,
+          4320468992,
+          4320473088,
+          4320477184,
+          4320481280,
+          4320485376,
+          4320489472,
+          4320493568,
+          4320497664,
+          4320501760,
+          4320505856,
+          4320509952,
+          4320514048,
+          4320518144,
+          4320522240,
+          4320526336,
+          4320530432,
+          4320534528,
+          4320538624,
+          4320542720,
+          4320546816,
+          4320550912,
+          4320555008,
+          4320559104,
+          4320563200,
+          4320567296,
+          4320571392,
+          4320575488,
+          4320579584,
+          4320583680,
+          4320587776,
+          4320591872,
+          4320595968,
+          4320600064,
+          4320604160,
+          4320608256,
+          4320612352,
+          4320616448,
+          4320620544,
+          4320624640,
+          4320628736,
+          4320632832,
+          4320636928,
+          4320641024,
+          4320645120,
+          4320649216,
+          4320653312,
+          4320657408
+        ],
+        "contiguous": true,
+        "page_table_sha256": "e66e21dd5cf82b17a2920110efbdc6ab6bfcf9a75693e559be0dd4e21b283f80",
+        "command_header_first_32": "0200000000000400001000003f00000000100000000000000000000000000000",
+        "snapshot_sha256": "cd47298106f9fbde92c24ab10585cccc67a7032baa03d36785f2392955eebf1b"
+      }
+    ],
+    "native": {
+      "bytes": 528384,
+      "entries": 129,
+      "prefix": 65536,
+      "allocation_bytes": 593920,
+      "cpu": 18446630846597234688,
+      "dma": 4331732992,
+      "phys": 4331732992,
+      "phys_valid": 1,
+      "iommu": 0,
+      "all_zero": 1,
+      "rm_memdesc": 0
+    },
+    "backing": {
+      "cpu": 18446630846597169152,
+      "dma": 4331667456,
+      "prefix": 65536,
+      "bytes": 593920
+    },
+    "pages": [
+      {
+        "index": 0,
+        "dma": 4331732992,
+        "phys": 4331732992,
+        "phys_valid": 1
+      },
+      {
+        "index": 1,
+        "dma": 4331737088,
+        "phys": 4331737088,
+        "phys_valid": 1
+      },
+      {
+        "index": 2,
+        "dma": 4331741184,
+        "phys": 4331741184,
+        "phys_valid": 1
+      },
+      {
+        "index": 3,
+        "dma": 4331745280,
+        "phys": 4331745280,
+        "phys_valid": 1
+      },
+      {
+        "index": 4,
+        "dma": 4331749376,
+        "phys": 4331749376,
+        "phys_valid": 1
+      },
+      {
+        "index": 5,
+        "dma": 4331753472,
+        "phys": 4331753472,
+        "phys_valid": 1
+      },
+      {
+        "index": 6,
+        "dma": 4331757568,
+        "phys": 4331757568,
+        "phys_valid": 1
+      },
+      {
+        "index": 7,
+        "dma": 4331761664,
+        "phys": 4331761664,
+        "phys_valid": 1
+      },
+      {
+        "index": 8,
+        "dma": 4331765760,
+        "phys": 4331765760,
+        "phys_valid": 1
+      },
+      {
+        "index": 9,
+        "dma": 4331769856,
+        "phys": 4331769856,
+        "phys_valid": 1
+      },
+      {
+        "index": 10,
+        "dma": 4331773952,
+        "phys": 4331773952,
+        "phys_valid": 1
+      },
+      {
+        "index": 11,
+        "dma": 4331778048,
+        "phys": 4331778048,
+        "phys_valid": 1
+      },
+      {
+        "index": 12,
+        "dma": 4331782144,
+        "phys": 4331782144,
+        "phys_valid": 1
+      },
+      {
+        "index": 13,
+        "dma": 4331786240,
+        "phys": 4331786240,
+        "phys_valid": 1
+      },
+      {
+        "index": 14,
+        "dma": 4331790336,
+        "phys": 4331790336,
+        "phys_valid": 1
+      },
+      {
+        "index": 15,
+        "dma": 4331794432,
+        "phys": 4331794432,
+        "phys_valid": 1
+      },
+      {
+        "index": 16,
+        "dma": 4331798528,
+        "phys": 4331798528,
+        "phys_valid": 1
+      },
+      {
+        "index": 17,
+        "dma": 4331802624,
+        "phys": 4331802624,
+        "phys_valid": 1
+      },
+      {
+        "index": 18,
+        "dma": 4331806720,
+        "phys": 4331806720,
+        "phys_valid": 1
+      },
+      {
+        "index": 19,
+        "dma": 4331810816,
+        "phys": 4331810816,
+        "phys_valid": 1
+      },
+      {
+        "index": 20,
+        "dma": 4331814912,
+        "phys": 4331814912,
+        "phys_valid": 1
+      },
+      {
+        "index": 21,
+        "dma": 4331819008,
+        "phys": 4331819008,
+        "phys_valid": 1
+      },
+      {
+        "index": 22,
+        "dma": 4331823104,
+        "phys": 4331823104,
+        "phys_valid": 1
+      },
+      {
+        "index": 23,
+        "dma": 4331827200,
+        "phys": 4331827200,
+        "phys_valid": 1
+      },
+      {
+        "index": 24,
+        "dma": 4331831296,
+        "phys": 4331831296,
+        "phys_valid": 1
+      },
+      {
+        "index": 25,
+        "dma": 4331835392,
+        "phys": 4331835392,
+        "phys_valid": 1
+      },
+      {
+        "index": 26,
+        "dma": 4331839488,
+        "phys": 4331839488,
+        "phys_valid": 1
+      },
+      {
+        "index": 27,
+        "dma": 4331843584,
+        "phys": 4331843584,
+        "phys_valid": 1
+      },
+      {
+        "index": 28,
+        "dma": 4331847680,
+        "phys": 4331847680,
+        "phys_valid": 1
+      },
+      {
+        "index": 29,
+        "dma": 4331851776,
+        "phys": 4331851776,
+        "phys_valid": 1
+      },
+      {
+        "index": 30,
+        "dma": 4331855872,
+        "phys": 4331855872,
+        "phys_valid": 1
+      },
+      {
+        "index": 31,
+        "dma": 4331859968,
+        "phys": 4331859968,
+        "phys_valid": 1
+      },
+      {
+        "index": 32,
+        "dma": 4331864064,
+        "phys": 4331864064,
+        "phys_valid": 1
+      },
+      {
+        "index": 33,
+        "dma": 4331868160,
+        "phys": 4331868160,
+        "phys_valid": 1
+      },
+      {
+        "index": 34,
+        "dma": 4331872256,
+        "phys": 4331872256,
+        "phys_valid": 1
+      },
+      {
+        "index": 35,
+        "dma": 4331876352,
+        "phys": 4331876352,
+        "phys_valid": 1
+      },
+      {
+        "index": 36,
+        "dma": 4331880448,
+        "phys": 4331880448,
+        "phys_valid": 1
+      },
+      {
+        "index": 37,
+        "dma": 4331884544,
+        "phys": 4331884544,
+        "phys_valid": 1
+      },
+      {
+        "index": 38,
+        "dma": 4331888640,
+        "phys": 4331888640,
+        "phys_valid": 1
+      },
+      {
+        "index": 39,
+        "dma": 4331892736,
+        "phys": 4331892736,
+        "phys_valid": 1
+      },
+      {
+        "index": 40,
+        "dma": 4331896832,
+        "phys": 4331896832,
+        "phys_valid": 1
+      },
+      {
+        "index": 41,
+        "dma": 4331900928,
+        "phys": 4331900928,
+        "phys_valid": 1
+      },
+      {
+        "index": 42,
+        "dma": 4331905024,
+        "phys": 4331905024,
+        "phys_valid": 1
+      },
+      {
+        "index": 43,
+        "dma": 4331909120,
+        "phys": 4331909120,
+        "phys_valid": 1
+      },
+      {
+        "index": 44,
+        "dma": 4331913216,
+        "phys": 4331913216,
+        "phys_valid": 1
+      },
+      {
+        "index": 45,
+        "dma": 4331917312,
+        "phys": 4331917312,
+        "phys_valid": 1
+      },
+      {
+        "index": 46,
+        "dma": 4331921408,
+        "phys": 4331921408,
+        "phys_valid": 1
+      },
+      {
+        "index": 47,
+        "dma": 4331925504,
+        "phys": 4331925504,
+        "phys_valid": 1
+      },
+      {
+        "index": 48,
+        "dma": 4331929600,
+        "phys": 4331929600,
+        "phys_valid": 1
+      },
+      {
+        "index": 49,
+        "dma": 4331933696,
+        "phys": 4331933696,
+        "phys_valid": 1
+      },
+      {
+        "index": 50,
+        "dma": 4331937792,
+        "phys": 4331937792,
+        "phys_valid": 1
+      },
+      {
+        "index": 51,
+        "dma": 4331941888,
+        "phys": 4331941888,
+        "phys_valid": 1
+      },
+      {
+        "index": 52,
+        "dma": 4331945984,
+        "phys": 4331945984,
+        "phys_valid": 1
+      },
+      {
+        "index": 53,
+        "dma": 4331950080,
+        "phys": 4331950080,
+        "phys_valid": 1
+      },
+      {
+        "index": 54,
+        "dma": 4331954176,
+        "phys": 4331954176,
+        "phys_valid": 1
+      },
+      {
+        "index": 55,
+        "dma": 4331958272,
+        "phys": 4331958272,
+        "phys_valid": 1
+      },
+      {
+        "index": 56,
+        "dma": 4331962368,
+        "phys": 4331962368,
+        "phys_valid": 1
+      },
+      {
+        "index": 57,
+        "dma": 4331966464,
+        "phys": 4331966464,
+        "phys_valid": 1
+      },
+      {
+        "index": 58,
+        "dma": 4331970560,
+        "phys": 4331970560,
+        "phys_valid": 1
+      },
+      {
+        "index": 59,
+        "dma": 4331974656,
+        "phys": 4331974656,
+        "phys_valid": 1
+      },
+      {
+        "index": 60,
+        "dma": 4331978752,
+        "phys": 4331978752,
+        "phys_valid": 1
+      },
+      {
+        "index": 61,
+        "dma": 4331982848,
+        "phys": 4331982848,
+        "phys_valid": 1
+      },
+      {
+        "index": 62,
+        "dma": 4331986944,
+        "phys": 4331986944,
+        "phys_valid": 1
+      },
+      {
+        "index": 63,
+        "dma": 4331991040,
+        "phys": 4331991040,
+        "phys_valid": 1
+      },
+      {
+        "index": 64,
+        "dma": 4331995136,
+        "phys": 4331995136,
+        "phys_valid": 1
+      },
+      {
+        "index": 65,
+        "dma": 4331999232,
+        "phys": 4331999232,
+        "phys_valid": 1
+      },
+      {
+        "index": 66,
+        "dma": 4332003328,
+        "phys": 4332003328,
+        "phys_valid": 1
+      },
+      {
+        "index": 67,
+        "dma": 4332007424,
+        "phys": 4332007424,
+        "phys_valid": 1
+      },
+      {
+        "index": 68,
+        "dma": 4332011520,
+        "phys": 4332011520,
+        "phys_valid": 1
+      },
+      {
+        "index": 69,
+        "dma": 4332015616,
+        "phys": 4332015616,
+        "phys_valid": 1
+      },
+      {
+        "index": 70,
+        "dma": 4332019712,
+        "phys": 4332019712,
+        "phys_valid": 1
+      },
+      {
+        "index": 71,
+        "dma": 4332023808,
+        "phys": 4332023808,
+        "phys_valid": 1
+      },
+      {
+        "index": 72,
+        "dma": 4332027904,
+        "phys": 4332027904,
+        "phys_valid": 1
+      },
+      {
+        "index": 73,
+        "dma": 4332032000,
+        "phys": 4332032000,
+        "phys_valid": 1
+      },
+      {
+        "index": 74,
+        "dma": 4332036096,
+        "phys": 4332036096,
+        "phys_valid": 1
+      },
+      {
+        "index": 75,
+        "dma": 4332040192,
+        "phys": 4332040192,
+        "phys_valid": 1
+      },
+      {
+        "index": 76,
+        "dma": 4332044288,
+        "phys": 4332044288,
+        "phys_valid": 1
+      },
+      {
+        "index": 77,
+        "dma": 4332048384,
+        "phys": 4332048384,
+        "phys_valid": 1
+      },
+      {
+        "index": 78,
+        "dma": 4332052480,
+        "phys": 4332052480,
+        "phys_valid": 1
+      },
+      {
+        "index": 79,
+        "dma": 4332056576,
+        "phys": 4332056576,
+        "phys_valid": 1
+      },
+      {
+        "index": 80,
+        "dma": 4332060672,
+        "phys": 4332060672,
+        "phys_valid": 1
+      },
+      {
+        "index": 81,
+        "dma": 4332064768,
+        "phys": 4332064768,
+        "phys_valid": 1
+      },
+      {
+        "index": 82,
+        "dma": 4332068864,
+        "phys": 4332068864,
+        "phys_valid": 1
+      },
+      {
+        "index": 83,
+        "dma": 4332072960,
+        "phys": 4332072960,
+        "phys_valid": 1
+      },
+      {
+        "index": 84,
+        "dma": 4332077056,
+        "phys": 4332077056,
+        "phys_valid": 1
+      },
+      {
+        "index": 85,
+        "dma": 4332081152,
+        "phys": 4332081152,
+        "phys_valid": 1
+      },
+      {
+        "index": 86,
+        "dma": 4332085248,
+        "phys": 4332085248,
+        "phys_valid": 1
+      },
+      {
+        "index": 87,
+        "dma": 4332089344,
+        "phys": 4332089344,
+        "phys_valid": 1
+      },
+      {
+        "index": 88,
+        "dma": 4332093440,
+        "phys": 4332093440,
+        "phys_valid": 1
+      },
+      {
+        "index": 89,
+        "dma": 4332097536,
+        "phys": 4332097536,
+        "phys_valid": 1
+      },
+      {
+        "index": 90,
+        "dma": 4332101632,
+        "phys": 4332101632,
+        "phys_valid": 1
+      },
+      {
+        "index": 91,
+        "dma": 4332105728,
+        "phys": 4332105728,
+        "phys_valid": 1
+      },
+      {
+        "index": 92,
+        "dma": 4332109824,
+        "phys": 4332109824,
+        "phys_valid": 1
+      },
+      {
+        "index": 93,
+        "dma": 4332113920,
+        "phys": 4332113920,
+        "phys_valid": 1
+      },
+      {
+        "index": 94,
+        "dma": 4332118016,
+        "phys": 4332118016,
+        "phys_valid": 1
+      },
+      {
+        "index": 95,
+        "dma": 4332122112,
+        "phys": 4332122112,
+        "phys_valid": 1
+      },
+      {
+        "index": 96,
+        "dma": 4332126208,
+        "phys": 4332126208,
+        "phys_valid": 1
+      },
+      {
+        "index": 97,
+        "dma": 4332130304,
+        "phys": 4332130304,
+        "phys_valid": 1
+      },
+      {
+        "index": 98,
+        "dma": 4332134400,
+        "phys": 4332134400,
+        "phys_valid": 1
+      },
+      {
+        "index": 99,
+        "dma": 4332138496,
+        "phys": 4332138496,
+        "phys_valid": 1
+      },
+      {
+        "index": 100,
+        "dma": 4332142592,
+        "phys": 4332142592,
+        "phys_valid": 1
+      },
+      {
+        "index": 101,
+        "dma": 4332146688,
+        "phys": 4332146688,
+        "phys_valid": 1
+      },
+      {
+        "index": 102,
+        "dma": 4332150784,
+        "phys": 4332150784,
+        "phys_valid": 1
+      },
+      {
+        "index": 103,
+        "dma": 4332154880,
+        "phys": 4332154880,
+        "phys_valid": 1
+      },
+      {
+        "index": 104,
+        "dma": 4332158976,
+        "phys": 4332158976,
+        "phys_valid": 1
+      },
+      {
+        "index": 105,
+        "dma": 4332163072,
+        "phys": 4332163072,
+        "phys_valid": 1
+      },
+      {
+        "index": 106,
+        "dma": 4332167168,
+        "phys": 4332167168,
+        "phys_valid": 1
+      },
+      {
+        "index": 107,
+        "dma": 4332171264,
+        "phys": 4332171264,
+        "phys_valid": 1
+      },
+      {
+        "index": 108,
+        "dma": 4332175360,
+        "phys": 4332175360,
+        "phys_valid": 1
+      },
+      {
+        "index": 109,
+        "dma": 4332179456,
+        "phys": 4332179456,
+        "phys_valid": 1
+      },
+      {
+        "index": 110,
+        "dma": 4332183552,
+        "phys": 4332183552,
+        "phys_valid": 1
+      },
+      {
+        "index": 111,
+        "dma": 4332187648,
+        "phys": 4332187648,
+        "phys_valid": 1
+      },
+      {
+        "index": 112,
+        "dma": 4332191744,
+        "phys": 4332191744,
+        "phys_valid": 1
+      },
+      {
+        "index": 113,
+        "dma": 4332195840,
+        "phys": 4332195840,
+        "phys_valid": 1
+      },
+      {
+        "index": 114,
+        "dma": 4332199936,
+        "phys": 4332199936,
+        "phys_valid": 1
+      },
+      {
+        "index": 115,
+        "dma": 4332204032,
+        "phys": 4332204032,
+        "phys_valid": 1
+      },
+      {
+        "index": 116,
+        "dma": 4332208128,
+        "phys": 4332208128,
+        "phys_valid": 1
+      },
+      {
+        "index": 117,
+        "dma": 4332212224,
+        "phys": 4332212224,
+        "phys_valid": 1
+      },
+      {
+        "index": 118,
+        "dma": 4332216320,
+        "phys": 4332216320,
+        "phys_valid": 1
+      },
+      {
+        "index": 119,
+        "dma": 4332220416,
+        "phys": 4332220416,
+        "phys_valid": 1
+      },
+      {
+        "index": 120,
+        "dma": 4332224512,
+        "phys": 4332224512,
+        "phys_valid": 1
+      },
+      {
+        "index": 121,
+        "dma": 4332228608,
+        "phys": 4332228608,
+        "phys_valid": 1
+      },
+      {
+        "index": 122,
+        "dma": 4332232704,
+        "phys": 4332232704,
+        "phys_valid": 1
+      },
+      {
+        "index": 123,
+        "dma": 4332236800,
+        "phys": 4332236800,
+        "phys_valid": 1
+      },
+      {
+        "index": 124,
+        "dma": 4332240896,
+        "phys": 4332240896,
+        "phys_valid": 1
+      },
+      {
+        "index": 125,
+        "dma": 4332244992,
+        "phys": 4332244992,
+        "phys_valid": 1
+      },
+      {
+        "index": 126,
+        "dma": 4332249088,
+        "phys": 4332249088,
+        "phys_valid": 1
+      },
+      {
+        "index": 127,
+        "dma": 4332253184,
+        "phys": 4332253184,
+        "phys_valid": 1
+      },
+      {
+        "index": 128,
+        "dma": 4332257280,
+        "phys": 4332257280,
+        "phys_valid": 1
+      }
+    ],
+    "publish": {
+      "table_bytes": 4096,
+      "command_bytes": 262144,
+      "status_bytes": 262144,
+      "entries": 129,
+      "first": 4331732992,
+      "last": 4332257280,
+      "fnv1a": 9455099867878046315,
+      "table_ok": 1,
+      "rest_zero": 1
+    },
+    "page_table_sha256": "fdcf1c332620d2fc5e4e7cdc6c6c7858b5005d3552f676732ba5b1ef406dcef8",
+    "rpc_counts": [
+      "L2_NATIVE_RPC id=4 sends=3 replies=3",
+      "L2_NATIVE_RPC id=10 sends=22 replies=22",
+      "L2_NATIVE_RPC id=70 sends=1 replies=1",
+      "L2_NATIVE_RPC id=76 sends=89 replies=89",
+      "L2_NATIVE_RPC id=103 sends=62 replies=62",
+      "L2_NATIVE_RPC id=4108 sends=0 replies=2",
+      "L2_NATIVE_RPC id=4124 sends=0 replies=14"
+    ],
+    "register_set_sha256": "9f833854a101f6fa0c6cbce051123ca0bdbbce5217e2e1f0239c56b175ef7355",
+    "classification": {
+      "structural": "129 self-inclusive 4-KiB PTEs; 4-KiB table plus two 256-KiB queues; remaining initial bytes zero. Stock command-header creation is retained.",
+      "dynamic": "DMA API device address, CPU mapping and page table entries. CPU physical addresses are reported only where virt_addr_valid permits. No recorded address is copied.",
+      "bookkeeping": "Linux owner record and PCI reference are CPU-only. They replace one RM shared-memory descriptor, mapping and allocation path, not all RM memory objects."
+    },
+    "limitations": [
+      "Guest has no emulated IOMMU; VFIO host mappings are not inferred from guest physical equality.",
+      "Firmware boot and queue transport/timeout/event handling still use built-in RM.",
+      "Workload/root teardown does not exercise PCI-remove/GSP-queue destruction.",
+      "No allocator-failure or GPU recovery qualification."
+    ]
+  },
+  "named_rm_inventory": {
+    "baseline": {
+      "variant": "native0",
+      "core_defined_function_names": 17745,
+      "linked_core_function_names": 16049,
+      "linked_named_rm_text_bytes": 3319550,
+      "caveat": "Core-defined symbol names matched in final vmlinux; overlapping ranges counted once. Excludes unnamed or transformed code, data and firmware."
+    },
+    "candidate": {
+      "variant": "queue-offset-pinned",
+      "core_defined_function_names": 13811,
+      "linked_core_function_names": 11679,
+      "linked_named_rm_text_bytes": 2723974,
+      "caveat": "Core-defined symbol names matched in final vmlinux; overlapping ranges counted once. Excludes unnamed or transformed code, data and firmware."
+    },
+    "retained_named_text_fraction": 0.8205853202994382
+  },
+  "archive_caveat": "Full interval and object inventories remain in each original native bundle. No deleted historical raw evidence was regenerated.",
+  "comparison": "129 device-address slots and 129 serialized PTE bytes change under a deliberate 65536-byte displacement. Queue layout, RPC/class counts and observed MMIO offset set remain the same.",
+  "limitations": [
+    "No arbitrary scatter/gather queue layout or emulated IOMMU qualification.",
+    "No fault/recovery, queue destruction/PCI removal, physical power cycle, Qwen or throughput qualification.",
+    "Prefix RAM is an experiment overhead, not a production memory-footprint reduction."
+  ]
+}

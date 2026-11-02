@@ -14,6 +14,8 @@ mount --rbind /dev /sysroot/dev
 mount --bind /proc /sysroot/proc
 mount --bind /sys /sysroot/sys
 mount -t tmpfs tmpfs /sysroot/tmp
+mkdir -p /sysroot/tmp/modelos-perf
+mount -t 9p -o trans=virtio,version=9p2000.L,msize=512000,cache=loose perflocal /sysroot/tmp/modelos-perf || poweroff -f
 mount -t tmpfs tmpfs /sysroot/run
 ip link set lo up
 insmod /drm.ko

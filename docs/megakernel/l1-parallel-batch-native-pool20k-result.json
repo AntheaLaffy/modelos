@@ -1,0 +1,103 @@
+{
+  "classification": "DPS paged batch with identical host ownership protocol",
+  "mode": "bios",
+  "guest_mib": 24576,
+  "vcpus": 4,
+  "streams": 1,
+  "weights_physical": 4294967296,
+  "gpu_bias": 0,
+  "archive": "/workspaces/megakernel/traces/kernel-bios-20261102-191852",
+  "before": {
+    "0000:02:00.0": {
+      "vendor": "0x10de",
+      "driver": "vfio-pci"
+    },
+    "0000:02:00.1": {
+      "vendor": "0x10de",
+      "driver": "vfio-pci"
+    },
+    "0000:00:0d.0": {
+      "vendor": "0x8086",
+      "driver": "vfio-pci"
+    },
+    "0000:00:0d.2": {
+      "vendor": "0x8086",
+      "driver": "vfio-pci"
+    }
+  },
+  "command": [
+    "qemu-system-x86_64",
+    "-machine",
+    "q35,accel=kvm",
+    "-cpu",
+    "host,host-phys-bits=on",
+    "-global",
+    "q35-pcihost.pci-hole64-size=128G",
+    "-smp",
+    "4",
+    "-m",
+    "24576",
+    "-nodefaults",
+    "-display",
+    "none",
+    "-serial",
+    "stdio",
+    "-no-reboot",
+    "-monitor",
+    "none",
+    "-qmp",
+    "unix:/workspaces/megakernel/batch/native/probe-qmp.sock,server=on,wait=off",
+    "-kernel",
+    "/workspaces/megakernel/batch/native/arch/x86/boot/bzImage",
+    "-append",
+    "console=ttyS0,115200 earlyprintk=serial,ttyS0,115200 printk.time=1 panic=-1 keep_bootcon memmap=1165316K$0x100000000 l1_weights_phys=0x100000000 l1_gpu_bias=0x0 l1_streams=1",
+    "-net",
+    "none",
+    "-device",
+    "loader,file=/workspaces/megakernel/batch/qwen3-fp16-2048.bin,addr=0x100000000,force-raw=on",
+    "-device",
+    "vfio-pci,host=0000:02:00.0,rombar=0",
+    "-device",
+    "vfio-pci,host=0000:02:00.1,rombar=0",
+    "-device",
+    "vfio-pci,host=0000:00:0d.0,rombar=0",
+    "-device",
+    "vfio-pci,host=0000:00:0d.2,rombar=0"
+  ],
+  "image_sha256": "9f201ede6ecae2ee3f6c168615ecc3b87c9def908b8545d71dae5c369d200bb6",
+  "qemu_exit": 0,
+  "wall_seconds": 174.94412015099078,
+  "after": {
+    "0000:02:00.0": {
+      "vendor": "0x10de",
+      "driver": "vfio-pci"
+    },
+    "0000:02:00.1": {
+      "vendor": "0x10de",
+      "driver": "vfio-pci"
+    },
+    "0000:00:0d.0": {
+      "vendor": "0x8086",
+      "driver": "vfio-pci"
+    },
+    "0000:00:0d.2": {
+      "vendor": "0x8086",
+      "driver": "vfio-pci"
+    }
+  },
+  "needs_host_reboot": false,
+  "probe_pass": true,
+  "qwen_pass": false,
+  "parallel_pass": true,
+  "optim_pass": false,
+  "launch_bench_pass": false,
+  "graph_qwen_pass": false,
+  "graph_pass": false,
+  "tcp_pass": false,
+  "gate": "parallel",
+  "resources_pass": true,
+  "replay_pass": false,
+  "kernel_ready": true,
+  "pass": true,
+  "resource_trace_sha256": "b3209da63b79e1f25962c1cc1bc2a30df4240dd2d4e099eb8fe141c9570407b5"
+}

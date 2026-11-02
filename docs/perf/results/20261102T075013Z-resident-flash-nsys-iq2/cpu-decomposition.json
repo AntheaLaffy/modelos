@@ -1,0 +1,1281 @@
+{
+  "command": [
+    "/tmp/modelos-perf/perf-root/usr/bin/perf",
+    "script",
+    "--ns",
+    "-F",
+    "tid,time,period,ip,sym,dso",
+    "-i",
+    "/tmp/modelos-perf/traces/20261102T075013Z-resident-flash-nsys-iq2/cpu.data",
+    "--kallsyms",
+    "/tmp/modelos-perf/traces/20261102T075013Z-resident-flash-nsys-iq2/guest-kallsyms.txt"
+  ],
+  "machine": "g485 / modelos-vfio / RTX 5090 VFIO",
+  "date_utc": "20261102T075013Z",
+  "event_filter": [
+    "/tmp/modelos-perf/perf-root/usr/bin/perf",
+    "record",
+    "--clockid",
+    "mono",
+    "-e",
+    "cpu-clock",
+    "-F",
+    "99",
+    "--call-graph",
+    "dwarf,8192",
+    "-p",
+    "414",
+    "-o",
+    "/tmp/modelos-perf/traces/20261102T075013Z-resident-flash-nsys-iq2/cpu.data"
+  ],
+  "cohorts": [
+    {
+      "case_file": "2048-16-b1-cold-guest-page-cache.json",
+      "shape": [
+        2048,
+        16
+      ],
+      "batch": 1,
+      "cache": "cold-guest-page-cache",
+      "start": 67.751827854,
+      "end": 72.730703257,
+      "sample_count": 513,
+      "sampled_cpu_seconds_by_category": {
+        "server_protocol_and_scheduler": 0.07070707,
+        "cuda_host_driver_or_submission": 4.12121208,
+        "user_allocation": 0.02020202,
+        "profiler": 0.2020202,
+        "other_or_unresolved": 0.66666666,
+        "cpu_expert_operator": 0.03030303,
+        "kernel_scheduling": 0.05050505,
+        "allocation_or_page_fault": 0.01010101,
+        "tokenization": 0.01010101
+      },
+      "top_leaf_symbols": [
+        {
+          "frame": "7f5a578a1988 [unknown] (/usr/lib/libcuda.so.615.78.08)",
+          "sampled_cpu_seconds": 2.68686866
+        },
+        {
+          "frame": "7f5a578a1984 [unknown] (/usr/lib/libcuda.so.615.78.08)",
+          "sampled_cpu_seconds": 0.2020202
+        },
+        {
+          "frame": "7f5a578a8d52 [unknown] (/usr/lib/libcuda.so.615.78.08)",
+          "sampled_cpu_seconds": 0.11111111
+        },
+        {
+          "frame": "7f5a5789b1dc [unknown] (/usr/lib/libcuda.so.615.78.08)",
+          "sampled_cpu_seconds": 0.1010101
+        },
+        {
+          "frame": "7f5a578a19a4 [unknown] (/usr/lib/libcuda.so.615.78.08)",
+          "sampled_cpu_seconds": 0.1010101
+        },
+        {
+          "frame": "7f5a8d38b4ac [unknown] (/usr/lib/x86_64-linux-gnu/libc.so.6)",
+          "sampled_cpu_seconds": 0.09090909
+        },
+        {
+          "frame": "ffffffffb76abc1b clear_page_erms ([kernel.kallsyms])",
+          "sampled_cpu_seconds": 0.07070707
+        },
+        {
+          "frame": "7f5aa00bbd9e [unknown] ([vdso])",
+          "sampled_cpu_seconds": 0.07070707
+        },
+        {
+          "frame": "ffffffffb771870d _raw_spin_unlock_irqrestore ([kernel.kallsyms])",
+          "sampled_cpu_seconds": 0.07070707
+        },
+        {
+          "frame": "7f5a578a1998 [unknown] (/usr/lib/libcuda.so.615.78.08)",
+          "sampled_cpu_seconds": 0.06060606
+        },
+        {
+          "frame": "ffffffffb7710778 __schedule ([kernel.kallsyms])",
+          "sampled_cpu_seconds": 0.05050505
+        },
+        {
+          "frame": "7f5a578a199c [unknown] (/usr/lib/libcuda.so.615.78.08)",
+          "sampled_cpu_seconds": 0.05050505
+        },
+        {
+          "frame": "7f5a5789b1b2 [unknown] (/usr/lib/libcuda.so.615.78.08)",
+          "sampled_cpu_seconds": 0.05050505
+        },
+        {
+          "frame": "7f5a58960c30 [unknown] (/usr/lib/libcuda.so.615.78.08)",
+          "sampled_cpu_seconds": 0.04040404
+        },
+        {
+          "frame": "ffffffffb7718e55 _raw_spin_unlock_irq ([kernel.kallsyms])",
+          "sampled_cpu_seconds": 0.03030303
+        },
+        {
+          "frame": "7f5a578a19a8 [unknown] (/usr/lib/libcuda.so.615.78.08)",
+          "sampled_cpu_seconds": 0.03030303
+        },
+        {
+          "frame": "7f5a57af2f1a [unknown] (/usr/lib/libcuda.so.615.78.08)",
+          "sampled_cpu_seconds": 0.03030303
+        },
+        {
+          "frame": "7f5a578a19a0 [unknown] (/usr/lib/libcuda.so.615.78.08)",
+          "sampled_cpu_seconds": 0.03030303
+        },
+        {
+          "frame": "ffffffffb6d25dc3 __filemap_add_folio ([kernel.kallsyms])",
+          "sampled_cpu_seconds": 0.03030303
+        },
+        {
+          "frame": "ffffffffb6aa419e do_user_addr_fault ([kernel.kallsyms])",
+          "sampled_cpu_seconds": 0.03030303
+        }
+      ]
+    },
+    {
+      "case_file": "2048-16-b1-warm-repeat.json",
+      "shape": [
+        2048,
+        16
+      ],
+      "batch": 1,
+      "cache": "warm-repeat",
+      "start": 73.513542583,
+      "end": 78.030993703,
+      "sample_count": 485,
+      "sampled_cpu_seconds_by_category": {
+        "cuda_host_driver_or_submission": 3.77777774,
+        "other_or_unresolved": 0.85858585,
+        "profiler": 0.2020202,
+        "cpu_expert_operator": 0.03030303,
+        "allocation_or_page_fault": 0.01010101,
+        "kernel_scheduling": 0.02020202
+      },
+      "top_leaf_symbols": [
+        {
+          "frame": "7f5a578a1988 [unknown] (/usr/lib/libcuda.so.615.78.08)",
+          "sampled_cpu_seconds": 2.7272727
+        },
+        {
+          "frame": "7f5a578a1984 [unknown] (/usr/lib/libcuda.so.615.78.08)",
+          "sampled_cpu_seconds": 0.17171717
+        },
+        {
+          "frame": "7f5a578a19a4 [unknown] (/usr/lib/libcuda.so.615.78.08)",
+          "sampled_cpu_seconds": 0.12121212
+        },
+        {
+          "frame": "7f5a8d38b4ac [unknown] (/usr/lib/x86_64-linux-gnu/libc.so.6)",
+          "sampled_cpu_seconds": 0.12121212
+        },
+        {
+          "frame": "7f5aa00bbd9e [unknown] ([vdso])",
+          "sampled_cpu_seconds": 0.12121212
+        },
+        {
+          "frame": "7f5a5789b1b2 [unknown] (/usr/lib/libcuda.so.615.78.08)",
+          "sampled_cpu_seconds": 0.09090909
+        },
+        {
+          "frame": "7f5a578a8d52 [unknown] (/usr/lib/libcuda.so.615.78.08)",
+          "sampled_cpu_seconds": 0.07070707
+        },
+        {
+          "frame": "7f5a8d38adac pthread_mutex_trylock (/usr/lib/x86_64-linux-gnu/libc.so.6)",
+          "sampled_cpu_seconds": 0.04040404
+        },
+        {
+          "frame": "ffffffffb771870d _raw_spin_unlock_irqrestore ([kernel.kallsyms])",
+          "sampled_cpu_seconds": 0.04040404
+        },
+        {
+          "frame": "ffffffffb6b0d22d finish_task_switch.isra.0 ([kernel.kallsyms])",
+          "sampled_cpu_seconds": 0.04040404
+        },
+        {
+          "frame": "7f5a8c562c00 dequantize_row_iq4_nl (/tmp/modelos-perf/llama/llama-b12032/libggml-base.so.0.28.0)",
+          "sampled_cpu_seconds": 0.03030303
+        },
+        {
+          "frame": "7f5a578a19a8 [unknown] (/usr/lib/libcuda.so.615.78.08)",
+          "sampled_cpu_seconds": 0.03030303
+        },
+        {
+          "frame": "7f5a578a199c [unknown] (/usr/lib/libcuda.so.615.78.08)",
+          "sampled_cpu_seconds": 0.03030303
+        },
+        {
+          "frame": "7f5a5789b1be [unknown] (/usr/lib/libcuda.so.615.78.08)",
+          "sampled_cpu_seconds": 0.03030303
+        },
+        {
+          "frame": "7f5a57999d91 [unknown] (/usr/lib/libcuda.so.615.78.08)",
+          "sampled_cpu_seconds": 0.03030303
+        },
+        {
+          "frame": "7f5a8d3ec647 __sched_yield (/usr/lib/x86_64-linux-gnu/libc.so.6)",
+          "sampled_cpu_seconds": 0.03030303
+        },
+        {
+          "frame": "7f5a578a19a0 [unknown] (/usr/lib/libcuda.so.615.78.08)",
+          "sampled_cpu_seconds": 0.03030303
+        },
+        {
+          "frame": "ffffffffb76abc1b clear_page_erms ([kernel.kallsyms])",
+          "sampled_cpu_seconds": 0.03030303
+        },
+        {
+          "frame": "7f5a58960cce [unknown] (/usr/lib/libcuda.so.615.78.08)",
+          "sampled_cpu_seconds": 0.02020202
+        },
+        {
+          "frame": "7f5a578a1994 [unknown] (/usr/lib/libcuda.so.615.78.08)",
+          "sampled_cpu_seconds": 0.02020202
+        }
+      ]
+    },
+    {
+      "case_file": "2048-16-b4-cold-guest-page-cache.json",
+      "shape": [
+        2048,
+        16
+      ],
+      "batch": 4,
+      "cache": "cold-guest-page-cache",
+      "start": 88.195207913,
+      "end": 106.34835166,
+      "sample_count": 1984,
+      "sampled_cpu_seconds_by_category": {
+        "server_protocol_and_scheduler": 0.06060606,
+        "cuda_host_driver_or_submission": 14.82828268,
+        "other_or_unresolved": 3.34343431,
+        "user_allocation": 0.04040404,
+        "profiler": 1.12121211,
+        "cpu_expert_operator": 0.16161616,
+        "kernel_scheduling": 0.21212121,
+        "openmp_runtime_and_synchronization": 0.18181818,
+        "cpu_dot_arithmetic_operator_unresolved": 0.06060606,
+        "tokenization": 0.01010101,
+        "allocation_or_page_fault": 0.02020202
+      },
+      "top_leaf_symbols": [
+        {
+          "frame": "7f5a578a1988 [unknown] (/usr/lib/libcuda.so.615.78.08)",
+          "sampled_cpu_seconds": 10.32323222
+        },
+        {
+          "frame": "7f5a578a1984 [unknown] (/usr/lib/libcuda.so.615.78.08)",
+          "sampled_cpu_seconds": 0.56565656
+        },
+        {
+          "frame": "7f5a578a19a4 [unknown] (/usr/lib/libcuda.so.615.78.08)",
+          "sampled_cpu_seconds": 0.48484848
+        },
+        {
+          "frame": "7f5aa00bbd9e [unknown] ([vdso])",
+          "sampled_cpu_seconds": 0.41414141
+        },
+        {
+          "frame": "7f5a8d38b4ac [unknown] (/usr/lib/x86_64-linux-gnu/libc.so.6)",
+          "sampled_cpu_seconds": 0.41414141
+        },
+        {
+          "frame": "7f5a5789b1dc [unknown] (/usr/lib/libcuda.so.615.78.08)",
+          "sampled_cpu_seconds": 0.32323232
+        },
+        {
+          "frame": "7f5a578a8d52 [unknown] (/usr/lib/libcuda.so.615.78.08)",
+          "sampled_cpu_seconds": 0.22222222
+        },
+        {
+          "frame": "7f5a5789b1b2 [unknown] (/usr/lib/libcuda.so.615.78.08)",
+          "sampled_cpu_seconds": 0.21212121
+        },
+        {
+          "frame": "ffffffffb771870d _raw_spin_unlock_irqrestore ([kernel.kallsyms])",
+          "sampled_cpu_seconds": 0.21212121
+        },
+        {
+          "frame": "ffffffffb7710778 __schedule ([kernel.kallsyms])",
+          "sampled_cpu_seconds": 0.18181818
+        },
+        {
+          "frame": "ffffffffb76abc1b clear_page_erms ([kernel.kallsyms])",
+          "sampled_cpu_seconds": 0.16161616
+        },
+        {
+          "frame": "7f5a578a199c [unknown] (/usr/lib/libcuda.so.615.78.08)",
+          "sampled_cpu_seconds": 0.15151515
+        },
+        {
+          "frame": "7f5a5789ed15 [unknown] (/usr/lib/libcuda.so.615.78.08)",
+          "sampled_cpu_seconds": 0.13131313
+        },
+        {
+          "frame": "7f5a8ba1de62 [unknown] (/workspaces/venvs/perf-vllm/lib/python3.12/site-packages/torch/lib/libgomp.so.1)",
+          "sampled_cpu_seconds": 0.13131313
+        },
+        {
+          "frame": "7f5a578a19a0 [unknown] (/usr/lib/libcuda.so.615.78.08)",
+          "sampled_cpu_seconds": 0.12121212
+        },
+        {
+          "frame": "ffffffffb6b0d22d finish_task_switch.isra.0 ([kernel.kallsyms])",
+          "sampled_cpu_seconds": 0.1010101
+        },
+        {
+          "frame": "7f5a578a19a8 [unknown] (/usr/lib/libcuda.so.615.78.08)",
+          "sampled_cpu_seconds": 0.1010101
+        },
+        {
+          "frame": "7f5a57a5adaf [unknown] (/usr/lib/libcuda.so.615.78.08)",
+          "sampled_cpu_seconds": 0.09090909
+        },
+        {
+          "frame": "7f5a8d3ec647 __sched_yield (/usr/lib/x86_64-linux-gnu/libc.so.6)",
+          "sampled_cpu_seconds": 0.08080808
+        },
+        {
+          "frame": "7f5a57af2f1a [unknown] (/usr/lib/libcuda.so.615.78.08)",
+          "sampled_cpu_seconds": 0.08080808
+        }
+      ]
+    },
+    {
+      "case_file": "2048-16-b4-warm-repeat.json",
+      "shape": [
+        2048,
+        16
+      ],
+      "batch": 4,
+      "cache": "warm-repeat",
+      "start": 107.199989361,
+      "end": 124.046466945,
+      "sample_count": 1851,
+      "sampled_cpu_seconds_by_category": {
+        "server_protocol_and_scheduler": 0.11111111,
+        "cuda_host_driver_or_submission": 13.68686855,
+        "other_or_unresolved": 3.1313131,
+        "kernel_scheduling": 0.14141414,
+        "profiler": 1.14141413,
+        "user_allocation": 0.12121212,
+        "cpu_dot_arithmetic_operator_unresolved": 0.05050505,
+        "openmp_runtime_and_synchronization": 0.17171717,
+        "cpu_expert_operator": 0.13131313,
+        "allocation_or_page_fault": 0.01010101
+      },
+      "top_leaf_symbols": [
+        {
+          "frame": "7f5a578a1988 [unknown] (/usr/lib/libcuda.so.615.78.08)",
+          "sampled_cpu_seconds": 9.07070698
+        },
+        {
+          "frame": "7f5a578a1984 [unknown] (/usr/lib/libcuda.so.615.78.08)",
+          "sampled_cpu_seconds": 0.61616161
+        },
+        {
+          "frame": "7f5a578a19a4 [unknown] (/usr/lib/libcuda.so.615.78.08)",
+          "sampled_cpu_seconds": 0.43434343
+        },
+        {
+          "frame": "7f5aa00bbd9e [unknown] ([vdso])",
+          "sampled_cpu_seconds": 0.42424242
+        },
+        {
+          "frame": "7f5a8d38b4ac [unknown] (/usr/lib/x86_64-linux-gnu/libc.so.6)",
+          "sampled_cpu_seconds": 0.35353535
+        },
+        {
+          "frame": "7f5a57a5adaf [unknown] (/usr/lib/libcuda.so.615.78.08)",
+          "sampled_cpu_seconds": 0.26262626
+        },
+        {
+          "frame": "7f5a57af2f1a [unknown] (/usr/lib/libcuda.so.615.78.08)",
+          "sampled_cpu_seconds": 0.2020202
+        },
+        {
+          "frame": "7f5a5789b1dc [unknown] (/usr/lib/libcuda.so.615.78.08)",
+          "sampled_cpu_seconds": 0.19191919
+        },
+        {
+          "frame": "ffffffffb76abc1b clear_page_erms ([kernel.kallsyms])",
+          "sampled_cpu_seconds": 0.18181818
+        },
+        {
+          "frame": "7f5a578a199c [unknown] (/usr/lib/libcuda.so.615.78.08)",
+          "sampled_cpu_seconds": 0.18181818
+        },
+        {
+          "frame": "7f5a5789b1b2 [unknown] (/usr/lib/libcuda.so.615.78.08)",
+          "sampled_cpu_seconds": 0.18181818
+        },
+        {
+          "frame": "ffffffffb771870d _raw_spin_unlock_irqrestore ([kernel.kallsyms])",
+          "sampled_cpu_seconds": 0.17171717
+        },
+        {
+          "frame": "7f5a578a8d52 [unknown] (/usr/lib/libcuda.so.615.78.08)",
+          "sampled_cpu_seconds": 0.16161616
+        },
+        {
+          "frame": "7f5a8ba1de62 [unknown] (/workspaces/venvs/perf-vllm/lib/python3.12/site-packages/torch/lib/libgomp.so.1)",
+          "sampled_cpu_seconds": 0.16161616
+        },
+        {
+          "frame": "7f5a5789ed15 [unknown] (/usr/lib/libcuda.so.615.78.08)",
+          "sampled_cpu_seconds": 0.15151515
+        },
+        {
+          "frame": "ffffffffb7710778 __schedule ([kernel.kallsyms])",
+          "sampled_cpu_seconds": 0.11111111
+        },
+        {
+          "frame": "7f5a7ac55779 [unknown] (/tmp/modelos-perf/nsys/opt/nvidia/nsight-systems/2026.3.2/target-linux-x64/libcupti.so.13.4)",
+          "sampled_cpu_seconds": 0.11111111
+        },
+        {
+          "frame": "ffffffffb6b0d22d finish_task_switch.isra.0 ([kernel.kallsyms])",
+          "sampled_cpu_seconds": 0.09090909
+        },
+        {
+          "frame": "7f5a578a19a8 [unknown] (/usr/lib/libcuda.so.615.78.08)",
+          "sampled_cpu_seconds": 0.09090909
+        },
+        {
+          "frame": "ffffffffb7704696 do_syscall_64 ([kernel.kallsyms])",
+          "sampled_cpu_seconds": 0.08080808
+        }
+      ]
+    },
+    {
+      "case_file": "512-16-b1-cold-guest-page-cache.json",
+      "shape": [
+        512,
+        16
+      ],
+      "batch": 1,
+      "cache": "cold-guest-page-cache",
+      "start": 45.665162567,
+      "end": 47.147991287,
+      "sample_count": 144,
+      "sampled_cpu_seconds_by_category": {
+        "server_protocol_and_scheduler": 0.05050505,
+        "cuda_host_driver_or_submission": 1.08080807,
+        "other_or_unresolved": 0.24242424,
+        "profiler": 0.05050505,
+        "cpu_expert_operator": 0.01010101,
+        "user_allocation": 0.01010101,
+        "kernel_scheduling": 0.01010101
+      },
+      "top_leaf_symbols": [
+        {
+          "frame": "7f5a578a1988 [unknown] (/usr/lib/libcuda.so.615.78.08)",
+          "sampled_cpu_seconds": 0.66666666
+        },
+        {
+          "frame": "ffffffffb76abc1b clear_page_erms ([kernel.kallsyms])",
+          "sampled_cpu_seconds": 0.07070707
+        },
+        {
+          "frame": "7f5a5789b1b2 [unknown] (/usr/lib/libcuda.so.615.78.08)",
+          "sampled_cpu_seconds": 0.05050505
+        },
+        {
+          "frame": "7f5a578a19a4 [unknown] (/usr/lib/libcuda.so.615.78.08)",
+          "sampled_cpu_seconds": 0.04040404
+        },
+        {
+          "frame": "7f5a8d3ec647 __sched_yield (/usr/lib/x86_64-linux-gnu/libc.so.6)",
+          "sampled_cpu_seconds": 0.04040404
+        },
+        {
+          "frame": "7f5aa00bbd9e [unknown] ([vdso])",
+          "sampled_cpu_seconds": 0.04040404
+        },
+        {
+          "frame": "7f5a578a8d52 [unknown] (/usr/lib/libcuda.so.615.78.08)",
+          "sampled_cpu_seconds": 0.04040404
+        },
+        {
+          "frame": "7f5a5789b1dc [unknown] (/usr/lib/libcuda.so.615.78.08)",
+          "sampled_cpu_seconds": 0.03030303
+        },
+        {
+          "frame": "7f5a578a1a2c [unknown] (/usr/lib/libcuda.so.615.78.08)",
+          "sampled_cpu_seconds": 0.02020202
+        },
+        {
+          "frame": "7f5a578a19a8 [unknown] (/usr/lib/libcuda.so.615.78.08)",
+          "sampled_cpu_seconds": 0.02020202
+        },
+        {
+          "frame": "7f5aa00bbddd [unknown] ([vdso])",
+          "sampled_cpu_seconds": 0.02020202
+        },
+        {
+          "frame": "ffffffffb7718d0b _raw_spin_lock ([kernel.kallsyms])",
+          "sampled_cpu_seconds": 0.01010101
+        },
+        {
+          "frame": "7f5a8d457353 [unknown] (/usr/lib/x86_64-linux-gnu/libc.so.6)",
+          "sampled_cpu_seconds": 0.01010101
+        },
+        {
+          "frame": "7f5a57975a5a [unknown] (/usr/lib/libcuda.so.615.78.08)",
+          "sampled_cpu_seconds": 0.01010101
+        },
+        {
+          "frame": "7f5a5784656b [unknown] (/usr/lib/libcuda.so.615.78.08)",
+          "sampled_cpu_seconds": 0.01010101
+        },
+        {
+          "frame": "7f5a579361b1 [unknown] (/usr/lib/libcuda.so.615.78.08)",
+          "sampled_cpu_seconds": 0.01010101
+        },
+        {
+          "frame": "ffffffffb6d25dc3 __filemap_add_folio ([kernel.kallsyms])",
+          "sampled_cpu_seconds": 0.01010101
+        },
+        {
+          "frame": "7f5a8d38aa84 pthread_mutex_trylock (/usr/lib/x86_64-linux-gnu/libc.so.6)",
+          "sampled_cpu_seconds": 0.01010101
+        },
+        {
+          "frame": "7f5a57af2f1a [unknown] (/usr/lib/libcuda.so.615.78.08)",
+          "sampled_cpu_seconds": 0.01010101
+        },
+        {
+          "frame": "7f5a5789b187 [unknown] (/usr/lib/libcuda.so.615.78.08)",
+          "sampled_cpu_seconds": 0.01010101
+        }
+      ]
+    },
+    {
+      "case_file": "512-16-b1-warm-repeat.json",
+      "shape": [
+        512,
+        16
+      ],
+      "batch": 1,
+      "cache": "warm-repeat",
+      "start": 47.893679657,
+      "end": 49.158905022,
+      "sample_count": 143,
+      "sampled_cpu_seconds_by_category": {
+        "other_or_unresolved": 0.29292929,
+        "cuda_host_driver_or_submission": 1.010101,
+        "profiler": 0.11111111,
+        "cpu_expert_operator": 0.02020202,
+        "tokenization": 0.01010101
+      },
+      "top_leaf_symbols": [
+        {
+          "frame": "7f5a578a1988 [unknown] (/usr/lib/libcuda.so.615.78.08)",
+          "sampled_cpu_seconds": 0.63636363
+        },
+        {
+          "frame": "7f5a8d3ec647 __sched_yield (/usr/lib/x86_64-linux-gnu/libc.so.6)",
+          "sampled_cpu_seconds": 0.03030303
+        },
+        {
+          "frame": "7f5a5789b1b5 [unknown] (/usr/lib/libcuda.so.615.78.08)",
+          "sampled_cpu_seconds": 0.03030303
+        },
+        {
+          "frame": "7f5a5789b1dc [unknown] (/usr/lib/libcuda.so.615.78.08)",
+          "sampled_cpu_seconds": 0.03030303
+        },
+        {
+          "frame": "7f5aa00bbd9e [unknown] ([vdso])",
+          "sampled_cpu_seconds": 0.03030303
+        },
+        {
+          "frame": "7f5a5789b1b2 [unknown] (/usr/lib/libcuda.so.615.78.08)",
+          "sampled_cpu_seconds": 0.03030303
+        },
+        {
+          "frame": "ffffffffb76abc1b clear_page_erms ([kernel.kallsyms])",
+          "sampled_cpu_seconds": 0.03030303
+        },
+        {
+          "frame": "7f5a8b0aad59 [unknown] (/tmp/modelos-perf/nsys/opt/nvidia/nsight-systems/2026.3.2/target-linux-x64/libToolsInjection64.so)",
+          "sampled_cpu_seconds": 0.03030303
+        },
+        {
+          "frame": "7f5a578a1984 [unknown] (/usr/lib/libcuda.so.615.78.08)",
+          "sampled_cpu_seconds": 0.02020202
+        },
+        {
+          "frame": "7f5a8d38b4ac [unknown] (/usr/lib/x86_64-linux-gnu/libc.so.6)",
+          "sampled_cpu_seconds": 0.02020202
+        },
+        {
+          "frame": "7f5a578a8d52 [unknown] (/usr/lib/libcuda.so.615.78.08)",
+          "sampled_cpu_seconds": 0.02020202
+        },
+        {
+          "frame": "7f5a578a199c [unknown] (/usr/lib/libcuda.so.615.78.08)",
+          "sampled_cpu_seconds": 0.02020202
+        },
+        {
+          "frame": "7f5a578a19a4 [unknown] (/usr/lib/libcuda.so.615.78.08)",
+          "sampled_cpu_seconds": 0.02020202
+        },
+        {
+          "frame": "ffffffffb771870d _raw_spin_unlock_irqrestore ([kernel.kallsyms])",
+          "sampled_cpu_seconds": 0.02020202
+        },
+        {
+          "frame": "7f5a8c50546d ggml_gallocr_allocate_node (/tmp/modelos-perf/llama/llama-b12032/libggml-base.so.0.28.0)",
+          "sampled_cpu_seconds": 0.01010101
+        },
+        {
+          "frame": "7f5a57af2f1a [unknown] (/usr/lib/libcuda.so.615.78.08)",
+          "sampled_cpu_seconds": 0.01010101
+        },
+        {
+          "frame": "7f5a7abc440f [unknown] (/tmp/modelos-perf/nsys/opt/nvidia/nsight-systems/2026.3.2/target-linux-x64/libcupti.so.13.4)",
+          "sampled_cpu_seconds": 0.01010101
+        },
+        {
+          "frame": "7f5a5898d72c [unknown] (/usr/lib/libcuda.so.615.78.08)",
+          "sampled_cpu_seconds": 0.01010101
+        },
+        {
+          "frame": "7f5a8c562c00 dequantize_row_iq4_nl (/tmp/modelos-perf/llama/llama-b12032/libggml-base.so.0.28.0)",
+          "sampled_cpu_seconds": 0.01010101
+        },
+        {
+          "frame": "7f5a5794088a [unknown] (/usr/lib/libcuda.so.615.78.08)",
+          "sampled_cpu_seconds": 0.01010101
+        }
+      ]
+    },
+    {
+      "case_file": "512-16-b4-cold-guest-page-cache.json",
+      "shape": [
+        512,
+        16
+      ],
+      "batch": 4,
+      "cache": "cold-guest-page-cache",
+      "start": 53.217600157,
+      "end": 58.294494997,
+      "sample_count": 596,
+      "sampled_cpu_seconds_by_category": {
+        "server_protocol_and_scheduler": 0.05050505,
+        "cuda_host_driver_or_submission": 3.98989895,
+        "other_or_unresolved": 1.08080807,
+        "profiler": 0.24242424,
+        "kernel_scheduling": 0.03030303,
+        "cpu_expert_operator": 0.02020202,
+        "cpu_dot_arithmetic_operator_unresolved": 0.16161616,
+        "openmp_runtime_and_synchronization": 0.41414141,
+        "allocation_or_page_fault": 0.01010101,
+        "user_allocation": 0.02020202
+      },
+      "top_leaf_symbols": [
+        {
+          "frame": "7f5a578a1988 [unknown] (/usr/lib/libcuda.so.615.78.08)",
+          "sampled_cpu_seconds": 2.75757573
+        },
+        {
+          "frame": "7f5a578a1984 [unknown] (/usr/lib/libcuda.so.615.78.08)",
+          "sampled_cpu_seconds": 0.24242424
+        },
+        {
+          "frame": "7f5a8ba1de62 [unknown] (/workspaces/venvs/perf-vllm/lib/python3.12/site-packages/torch/lib/libgomp.so.1)",
+          "sampled_cpu_seconds": 0.2020202
+        },
+        {
+          "frame": "7f5a8ba1e02a [unknown] (/workspaces/venvs/perf-vllm/lib/python3.12/site-packages/torch/lib/libgomp.so.1)",
+          "sampled_cpu_seconds": 0.16161616
+        },
+        {
+          "frame": "7f5aa00bbd9e [unknown] ([vdso])",
+          "sampled_cpu_seconds": 0.14141414
+        },
+        {
+          "frame": "ffffffffb76abc1b clear_page_erms ([kernel.kallsyms])",
+          "sampled_cpu_seconds": 0.12121212
+        },
+        {
+          "frame": "7f5a578a19a4 [unknown] (/usr/lib/libcuda.so.615.78.08)",
+          "sampled_cpu_seconds": 0.11111111
+        },
+        {
+          "frame": "7f5a5789b1b2 [unknown] (/usr/lib/libcuda.so.615.78.08)",
+          "sampled_cpu_seconds": 0.11111111
+        },
+        {
+          "frame": "7f5a5789b1dc [unknown] (/usr/lib/libcuda.so.615.78.08)",
+          "sampled_cpu_seconds": 0.1010101
+        },
+        {
+          "frame": "7f5a578a1a2c [unknown] (/usr/lib/libcuda.so.615.78.08)",
+          "sampled_cpu_seconds": 0.07070707
+        },
+        {
+          "frame": "7f5a8d38b4ac [unknown] (/usr/lib/x86_64-linux-gnu/libc.so.6)",
+          "sampled_cpu_seconds": 0.07070707
+        },
+        {
+          "frame": "ffffffffb6b0d22d finish_task_switch.isra.0 ([kernel.kallsyms])",
+          "sampled_cpu_seconds": 0.07070707
+        },
+        {
+          "frame": "7f5a5789ed15 [unknown] (/usr/lib/libcuda.so.615.78.08)",
+          "sampled_cpu_seconds": 0.05050505
+        },
+        {
+          "frame": "7f5a57af2f1a [unknown] (/usr/lib/libcuda.so.615.78.08)",
+          "sampled_cpu_seconds": 0.05050505
+        },
+        {
+          "frame": "ffffffffb771870d _raw_spin_unlock_irqrestore ([kernel.kallsyms])",
+          "sampled_cpu_seconds": 0.04040404
+        },
+        {
+          "frame": "7f5a578a8d52 [unknown] (/usr/lib/libcuda.so.615.78.08)",
+          "sampled_cpu_seconds": 0.04040404
+        },
+        {
+          "frame": "ffffffffb6aa419e do_user_addr_fault ([kernel.kallsyms])",
+          "sampled_cpu_seconds": 0.03030303
+        },
+        {
+          "frame": "7f5a578a1994 [unknown] (/usr/lib/libcuda.so.615.78.08)",
+          "sampled_cpu_seconds": 0.03030303
+        },
+        {
+          "frame": "7f5a8d38adac pthread_mutex_trylock (/usr/lib/x86_64-linux-gnu/libc.so.6)",
+          "sampled_cpu_seconds": 0.03030303
+        },
+        {
+          "frame": "7f5a7ac55779 [unknown] (/tmp/modelos-perf/nsys/opt/nvidia/nsight-systems/2026.3.2/target-linux-x64/libcupti.so.13.4)",
+          "sampled_cpu_seconds": 0.03030303
+        }
+      ]
+    },
+    {
+      "case_file": "512-16-b4-warm-repeat.json",
+      "shape": [
+        512,
+        16
+      ],
+      "batch": 4,
+      "cache": "warm-repeat",
+      "start": 59.066541578,
+      "end": 64.247723832,
+      "sample_count": 636,
+      "sampled_cpu_seconds_by_category": {
+        "server_protocol_and_scheduler": 0.16161616,
+        "cuda_host_driver_or_submission": 3.85858582,
+        "user_allocation": 0.05050505,
+        "allocation_or_page_fault": 0.03030303,
+        "other_or_unresolved": 1.06060605,
+        "profiler": 0.31313131,
+        "openmp_runtime_and_synchronization": 0.6060606,
+        "cpu_dot_arithmetic_operator_unresolved": 0.2020202,
+        "kernel_scheduling": 0.09090909,
+        "cpu_expert_operator": 0.05050505
+      },
+      "top_leaf_symbols": [
+        {
+          "frame": "7f5a578a1988 [unknown] (/usr/lib/libcuda.so.615.78.08)",
+          "sampled_cpu_seconds": 2.36363634
+        },
+        {
+          "frame": "7f5a8ba1e02a [unknown] (/workspaces/venvs/perf-vllm/lib/python3.12/site-packages/torch/lib/libgomp.so.1)",
+          "sampled_cpu_seconds": 0.33333333
+        },
+        {
+          "frame": "ffffffffb76abc1b clear_page_erms ([kernel.kallsyms])",
+          "sampled_cpu_seconds": 0.2020202
+        },
+        {
+          "frame": "7f5a578a1984 [unknown] (/usr/lib/libcuda.so.615.78.08)",
+          "sampled_cpu_seconds": 0.19191919
+        },
+        {
+          "frame": "7f5a8d38b4ac [unknown] (/usr/lib/x86_64-linux-gnu/libc.so.6)",
+          "sampled_cpu_seconds": 0.19191919
+        },
+        {
+          "frame": "7f5aa00bbd9e [unknown] ([vdso])",
+          "sampled_cpu_seconds": 0.19191919
+        },
+        {
+          "frame": "7f5a8ba1de62 [unknown] (/workspaces/venvs/perf-vllm/lib/python3.12/site-packages/torch/lib/libgomp.so.1)",
+          "sampled_cpu_seconds": 0.18181818
+        },
+        {
+          "frame": "ffffffffb771870d _raw_spin_unlock_irqrestore ([kernel.kallsyms])",
+          "sampled_cpu_seconds": 0.09090909
+        },
+        {
+          "frame": "7f5a5789b1dc [unknown] (/usr/lib/libcuda.so.615.78.08)",
+          "sampled_cpu_seconds": 0.09090909
+        },
+        {
+          "frame": "7f5a578a8d52 [unknown] (/usr/lib/libcuda.so.615.78.08)",
+          "sampled_cpu_seconds": 0.08080808
+        },
+        {
+          "frame": "7f5a578a1a2c [unknown] (/usr/lib/libcuda.so.615.78.08)",
+          "sampled_cpu_seconds": 0.07070707
+        },
+        {
+          "frame": "7f5a578a19a4 [unknown] (/usr/lib/libcuda.so.615.78.08)",
+          "sampled_cpu_seconds": 0.07070707
+        },
+        {
+          "frame": "ffffffffb7710778 __schedule ([kernel.kallsyms])",
+          "sampled_cpu_seconds": 0.06060606
+        },
+        {
+          "frame": "7f5a7ac55779 [unknown] (/tmp/modelos-perf/nsys/opt/nvidia/nsight-systems/2026.3.2/target-linux-x64/libcupti.so.13.4)",
+          "sampled_cpu_seconds": 0.06060606
+        },
+        {
+          "frame": "7f5a5789b1b2 [unknown] (/usr/lib/libcuda.so.615.78.08)",
+          "sampled_cpu_seconds": 0.05050505
+        },
+        {
+          "frame": "7f5a578a1994 [unknown] (/usr/lib/libcuda.so.615.78.08)",
+          "sampled_cpu_seconds": 0.04040404
+        },
+        {
+          "frame": "7f5a57af2f1a [unknown] (/usr/lib/libcuda.so.615.78.08)",
+          "sampled_cpu_seconds": 0.04040404
+        },
+        {
+          "frame": "7f5a578a19a8 [unknown] (/usr/lib/libcuda.so.615.78.08)",
+          "sampled_cpu_seconds": 0.04040404
+        },
+        {
+          "frame": "7f5a8d4573d4 [unknown] (/usr/lib/x86_64-linux-gnu/libc.so.6)",
+          "sampled_cpu_seconds": 0.04040404
+        },
+        {
+          "frame": "7f5a8d38adac pthread_mutex_trylock (/usr/lib/x86_64-linux-gnu/libc.so.6)",
+          "sampled_cpu_seconds": 0.03030303
+        }
+      ]
+    },
+    {
+      "case_file": "64-16-b1-cold-guest-page-cache.json",
+      "shape": [
+        64,
+        16
+      ],
+      "batch": 1,
+      "cache": "cold-guest-page-cache",
+      "start": 38.563567927,
+      "end": 39.116828184,
+      "sample_count": 52,
+      "sampled_cpu_seconds_by_category": {
+        "server_protocol_and_scheduler": 0.03030303,
+        "cuda_host_driver_or_submission": 0.39393939,
+        "other_or_unresolved": 0.08080808,
+        "user_allocation": 0.01010101,
+        "profiler": 0.01010101
+      },
+      "top_leaf_symbols": [
+        {
+          "frame": "7f5a578a1988 [unknown] (/usr/lib/libcuda.so.615.78.08)",
+          "sampled_cpu_seconds": 0.17171717
+        },
+        {
+          "frame": "ffffffffb76abc1b clear_page_erms ([kernel.kallsyms])",
+          "sampled_cpu_seconds": 0.03030303
+        },
+        {
+          "frame": "7f5a578a1984 [unknown] (/usr/lib/libcuda.so.615.78.08)",
+          "sampled_cpu_seconds": 0.02020202
+        },
+        {
+          "frame": "7f5a65653c73 ggml_cuda_graph_update_required(ggml_backend_cuda_context*, ggml_cgraph*) (/tmp/modelos-perf/llama/llama-b12032/libggml-cuda.so)",
+          "sampled_cpu_seconds": 0.02020202
+        },
+        {
+          "frame": "7f5a5789b1b2 [unknown] (/usr/lib/libcuda.so.615.78.08)",
+          "sampled_cpu_seconds": 0.02020202
+        },
+        {
+          "frame": "7f5a8d456cb7 [unknown] (/usr/lib/x86_64-linux-gnu/libc.so.6)",
+          "sampled_cpu_seconds": 0.01010101
+        },
+        {
+          "frame": "7f5a578a1a2c [unknown] (/usr/lib/libcuda.so.615.78.08)",
+          "sampled_cpu_seconds": 0.01010101
+        },
+        {
+          "frame": "7f5a578a19a0 [unknown] (/usr/lib/libcuda.so.615.78.08)",
+          "sampled_cpu_seconds": 0.01010101
+        },
+        {
+          "frame": "7f5a8d396921 malloc (/usr/lib/x86_64-linux-gnu/libc.so.6)",
+          "sampled_cpu_seconds": 0.01010101
+        },
+        {
+          "frame": "7f5a8d38b4ac [unknown] (/usr/lib/x86_64-linux-gnu/libc.so.6)",
+          "sampled_cpu_seconds": 0.01010101
+        },
+        {
+          "frame": "7f5a656a2686 ggml_cuda_mul_mat_q(ggml_backend_cuda_context&, ggml_tensor const*, ggml_tensor const*, ggml_tensor const*, ggml_tensor*, ggml_cuda_mm_fusion_args_host const*) (/tmp/modelos-perf/llama/llama-b12032/libggml-cuda.so)",
+          "sampled_cpu_seconds": 0.01010101
+        },
+        {
+          "frame": "7f5a5786b329 [unknown] (/usr/lib/libcuda.so.615.78.08)",
+          "sampled_cpu_seconds": 0.01010101
+        },
+        {
+          "frame": "7f5a578a199c [unknown] (/usr/lib/libcuda.so.615.78.08)",
+          "sampled_cpu_seconds": 0.01010101
+        },
+        {
+          "frame": "7f5a578a19a4 [unknown] (/usr/lib/libcuda.so.615.78.08)",
+          "sampled_cpu_seconds": 0.01010101
+        },
+        {
+          "frame": "7f5a578a8d52 [unknown] (/usr/lib/libcuda.so.615.78.08)",
+          "sampled_cpu_seconds": 0.01010101
+        },
+        {
+          "frame": "7f5a5789b1c9 [unknown] (/usr/lib/libcuda.so.615.78.08)",
+          "sampled_cpu_seconds": 0.01010101
+        },
+        {
+          "frame": "7f5a7ac16e80 [unknown] (/tmp/modelos-perf/nsys/opt/nvidia/nsight-systems/2026.3.2/target-linux-x64/libcupti.so.13.4)",
+          "sampled_cpu_seconds": 0.01010101
+        },
+        {
+          "frame": "7f5a8d4573d4 [unknown] (/usr/lib/x86_64-linux-gnu/libc.so.6)",
+          "sampled_cpu_seconds": 0.01010101
+        },
+        {
+          "frame": "7f5a5792fbc4 [unknown] (/usr/lib/libcuda.so.615.78.08)",
+          "sampled_cpu_seconds": 0.01010101
+        },
+        {
+          "frame": "7f5a8d456b87 [unknown] (/usr/lib/x86_64-linux-gnu/libc.so.6)",
+          "sampled_cpu_seconds": 0.01010101
+        }
+      ]
+    },
+    {
+      "case_file": "64-16-b1-warm-repeat.json",
+      "shape": [
+        64,
+        16
+      ],
+      "batch": 1,
+      "cache": "warm-repeat",
+      "start": 39.849187375,
+      "end": 40.272616985,
+      "sample_count": 51,
+      "sampled_cpu_seconds_by_category": {
+        "other_or_unresolved": 0.17171717,
+        "cuda_host_driver_or_submission": 0.27272727,
+        "allocation_or_page_fault": 0.01010101,
+        "profiler": 0.05050505,
+        "user_allocation": 0.01010101
+      },
+      "top_leaf_symbols": [
+        {
+          "frame": "7f5a578a1988 [unknown] (/usr/lib/libcuda.so.615.78.08)",
+          "sampled_cpu_seconds": 0.11111111
+        },
+        {
+          "frame": "7f5a8d38b4ac [unknown] (/usr/lib/x86_64-linux-gnu/libc.so.6)",
+          "sampled_cpu_seconds": 0.03030303
+        },
+        {
+          "frame": "7f5a8d389bf4 pthread_mutex_lock (/usr/lib/x86_64-linux-gnu/libc.so.6)",
+          "sampled_cpu_seconds": 0.02020202
+        },
+        {
+          "frame": "7f5a8c5051c8 ggml_gallocr_allocate_node (/tmp/modelos-perf/llama/llama-b12032/libggml-base.so.0.28.0)",
+          "sampled_cpu_seconds": 0.01010101
+        },
+        {
+          "frame": "7f5a5789b154 [unknown] (/usr/lib/libcuda.so.615.78.08)",
+          "sampled_cpu_seconds": 0.01010101
+        },
+        {
+          "frame": "ffffffffb6d839ce __handle_mm_fault ([kernel.kallsyms])",
+          "sampled_cpu_seconds": 0.01010101
+        },
+        {
+          "frame": "7f5a8d397c47 __libc_calloc (/usr/lib/x86_64-linux-gnu/libc.so.6)",
+          "sampled_cpu_seconds": 0.01010101
+        },
+        {
+          "frame": "7f5a7abb1365 [unknown] (/tmp/modelos-perf/nsys/opt/nvidia/nsight-systems/2026.3.2/target-linux-x64/libcupti.so.13.4)",
+          "sampled_cpu_seconds": 0.01010101
+        },
+        {
+          "frame": "7f5a8b030aec [unknown] (/tmp/modelos-perf/nsys/opt/nvidia/nsight-systems/2026.3.2/target-linux-x64/libToolsInjection64.so)",
+          "sampled_cpu_seconds": 0.01010101
+        },
+        {
+          "frame": "7f5a5789b162 [unknown] (/usr/lib/libcuda.so.615.78.08)",
+          "sampled_cpu_seconds": 0.01010101
+        },
+        {
+          "frame": "ffffffffb6bc5805 smp_call_function_many_cond ([kernel.kallsyms])",
+          "sampled_cpu_seconds": 0.01010101
+        },
+        {
+          "frame": "7f5a5789b1a8 [unknown] (/usr/lib/libcuda.so.615.78.08)",
+          "sampled_cpu_seconds": 0.01010101
+        },
+        {
+          "frame": "7f5a578a19a4 [unknown] (/usr/lib/libcuda.so.615.78.08)",
+          "sampled_cpu_seconds": 0.01010101
+        },
+        {
+          "frame": "7f5a7ac2617b [unknown] (/tmp/modelos-perf/nsys/opt/nvidia/nsight-systems/2026.3.2/target-linux-x64/libcupti.so.13.4)",
+          "sampled_cpu_seconds": 0.01010101
+        },
+        {
+          "frame": "7f5a6563aeff ggml_cuda_can_fuse(ggml_cgraph const*, int, std::initializer_list<ggml_op>, std::initializer_list<ggml_unary_op>) (/tmp/modelos-perf/llama/llama-b12032/libggml-cuda.so)",
+          "sampled_cpu_seconds": 0.01010101
+        },
+        {
+          "frame": "ffffffffb6dbeeb8 kfree ([kernel.kallsyms])",
+          "sampled_cpu_seconds": 0.01010101
+        },
+        {
+          "frame": "7f5a5789ed15 [unknown] (/usr/lib/libcuda.so.615.78.08)",
+          "sampled_cpu_seconds": 0.01010101
+        },
+        {
+          "frame": "7f5a7ac10d00 [unknown] (/tmp/modelos-perf/nsys/opt/nvidia/nsight-systems/2026.3.2/target-linux-x64/libcupti.so.13.4)",
+          "sampled_cpu_seconds": 0.01010101
+        },
+        {
+          "frame": "7f5a578a8d52 [unknown] (/usr/lib/libcuda.so.615.78.08)",
+          "sampled_cpu_seconds": 0.01010101
+        },
+        {
+          "frame": "7f5a8b0aadeb [unknown] (/tmp/modelos-perf/nsys/opt/nvidia/nsight-systems/2026.3.2/target-linux-x64/libToolsInjection64.so)",
+          "sampled_cpu_seconds": 0.01010101
+        }
+      ]
+    },
+    {
+      "case_file": "64-16-b4-cold-guest-page-cache.json",
+      "shape": [
+        64,
+        16
+      ],
+      "batch": 4,
+      "cache": "cold-guest-page-cache",
+      "start": 41.629566238,
+      "end": 42.493170825,
+      "sample_count": 112,
+      "sampled_cpu_seconds_by_category": {
+        "server_protocol_and_scheduler": 0.03030303,
+        "cuda_host_driver_or_submission": 0.55555555,
+        "other_or_unresolved": 0.34343434,
+        "profiler": 0.09090909,
+        "user_allocation": 0.02020202,
+        "cpu_expert_operator": 0.04040404,
+        "cpu_dot_arithmetic_operator_unresolved": 0.02020202,
+        "openmp_runtime_and_synchronization": 0.03030303
+      },
+      "top_leaf_symbols": [
+        {
+          "frame": "7f5a578a1988 [unknown] (/usr/lib/libcuda.so.615.78.08)",
+          "sampled_cpu_seconds": 0.25252525
+        },
+        {
+          "frame": "ffffffffb76abc1b clear_page_erms ([kernel.kallsyms])",
+          "sampled_cpu_seconds": 0.07070707
+        },
+        {
+          "frame": "7f5a8d38b4ac [unknown] (/usr/lib/x86_64-linux-gnu/libc.so.6)",
+          "sampled_cpu_seconds": 0.05050505
+        },
+        {
+          "frame": "7f5a578a8d52 [unknown] (/usr/lib/libcuda.so.615.78.08)",
+          "sampled_cpu_seconds": 0.04040404
+        },
+        {
+          "frame": "7f5a8d4573d4 [unknown] (/usr/lib/x86_64-linux-gnu/libc.so.6)",
+          "sampled_cpu_seconds": 0.03030303
+        },
+        {
+          "frame": "ffffffffb6b0d22d finish_task_switch.isra.0 ([kernel.kallsyms])",
+          "sampled_cpu_seconds": 0.03030303
+        },
+        {
+          "frame": "7f5a578a1a2c [unknown] (/usr/lib/libcuda.so.615.78.08)",
+          "sampled_cpu_seconds": 0.03030303
+        },
+        {
+          "frame": "7f5a5789b1dc [unknown] (/usr/lib/libcuda.so.615.78.08)",
+          "sampled_cpu_seconds": 0.03030303
+        },
+        {
+          "frame": "7f5a578a1984 [unknown] (/usr/lib/libcuda.so.615.78.08)",
+          "sampled_cpu_seconds": 0.02020202
+        },
+        {
+          "frame": "7f5a57a5adaf [unknown] (/usr/lib/libcuda.so.615.78.08)",
+          "sampled_cpu_seconds": 0.02020202
+        },
+        {
+          "frame": "7f5a8ba1de62 [unknown] (/workspaces/venvs/perf-vllm/lib/python3.12/site-packages/torch/lib/libgomp.so.1)",
+          "sampled_cpu_seconds": 0.02020202
+        },
+        {
+          "frame": "7f5a8cf872f6 common_sampler_sample(common_sampler*, llama_context*, int, bool) (/tmp/modelos-perf/llama/llama-b12032/libllama-common.so.0.8.0)",
+          "sampled_cpu_seconds": 0.02020202
+        },
+        {
+          "frame": "7f5a8d456c60 [unknown] (/usr/lib/x86_64-linux-gnu/libc.so.6)",
+          "sampled_cpu_seconds": 0.01010101
+        },
+        {
+          "frame": "ffffffffb6dad72e __rmqueue_pcplist ([kernel.kallsyms])",
+          "sampled_cpu_seconds": 0.01010101
+        },
+        {
+          "frame": "7f5a5789b1ac [unknown] (/usr/lib/libcuda.so.615.78.08)",
+          "sampled_cpu_seconds": 0.01010101
+        },
+        {
+          "frame": "7f5a8c4f14c7 ggml_new_tensor_impl.constprop.2 (/tmp/modelos-perf/llama/llama-b12032/libggml-base.so.0.28.0)",
+          "sampled_cpu_seconds": 0.01010101
+        },
+        {
+          "frame": "ffffffffc0a94e7c osDevReadReg032 ([nvidia])",
+          "sampled_cpu_seconds": 0.01010101
+        },
+        {
+          "frame": "7f5a7aba3a4a [unknown] (/tmp/modelos-perf/nsys/opt/nvidia/nsight-systems/2026.3.2/target-linux-x64/libcupti.so.13.4)",
+          "sampled_cpu_seconds": 0.01010101
+        },
+        {
+          "frame": "7f5a8d3970aa cfree (/usr/lib/x86_64-linux-gnu/libc.so.6)",
+          "sampled_cpu_seconds": 0.01010101
+        },
+        {
+          "frame": "7f5a8d395ecf [unknown] (/usr/lib/x86_64-linux-gnu/libc.so.6)",
+          "sampled_cpu_seconds": 0.01010101
+        }
+      ]
+    },
+    {
+      "case_file": "64-16-b4-warm-repeat.json",
+      "shape": [
+        64,
+        16
+      ],
+      "batch": 4,
+      "cache": "warm-repeat",
+      "start": 43.256613134,
+      "end": 44.077825808,
+      "sample_count": 101,
+      "sampled_cpu_seconds_by_category": {
+        "server_protocol_and_scheduler": 0.03030303,
+        "cuda_host_driver_or_submission": 0.57575757,
+        "other_or_unresolved": 0.24242424,
+        "profiler": 0.06060606,
+        "cpu_expert_operator": 0.04040404,
+        "openmp_runtime_and_synchronization": 0.02020202,
+        "cpu_dot_arithmetic_operator_unresolved": 0.04040404,
+        "user_allocation": 0.01010101
+      },
+      "top_leaf_symbols": [
+        {
+          "frame": "7f5a578a1988 [unknown] (/usr/lib/libcuda.so.615.78.08)",
+          "sampled_cpu_seconds": 0.26262626
+        },
+        {
+          "frame": "ffffffffb76abc1b clear_page_erms ([kernel.kallsyms])",
+          "sampled_cpu_seconds": 0.06060606
+        },
+        {
+          "frame": "7f5a5789b1dc [unknown] (/usr/lib/libcuda.so.615.78.08)",
+          "sampled_cpu_seconds": 0.03030303
+        },
+        {
+          "frame": "7f5a578a1984 [unknown] (/usr/lib/libcuda.so.615.78.08)",
+          "sampled_cpu_seconds": 0.03030303
+        },
+        {
+          "frame": "7f5a578a8d52 [unknown] (/usr/lib/libcuda.so.615.78.08)",
+          "sampled_cpu_seconds": 0.03030303
+        },
+        {
+          "frame": "7f5a578a19a0 [unknown] (/usr/lib/libcuda.so.615.78.08)",
+          "sampled_cpu_seconds": 0.02020202
+        },
+        {
+          "frame": "7f5aa00bbd9e [unknown] ([vdso])",
+          "sampled_cpu_seconds": 0.02020202
+        },
+        {
+          "frame": "7f5a8d4573d4 [unknown] (/usr/lib/x86_64-linux-gnu/libc.so.6)",
+          "sampled_cpu_seconds": 0.02020202
+        },
+        {
+          "frame": "7f5a578a1a2c [unknown] (/usr/lib/libcuda.so.615.78.08)",
+          "sampled_cpu_seconds": 0.02020202
+        },
+        {
+          "frame": "7f5a8c937447 llama_token_data_array_partial_sort_inplace(llama_token_data_array*, int) (/tmp/modelos-perf/llama/llama-b12032/libllama.so.0.8.0)",
+          "sampled_cpu_seconds": 0.02020202
+        },
+        {
+          "frame": "ffffffffb6b0d22d finish_task_switch.isra.0 ([kernel.kallsyms])",
+          "sampled_cpu_seconds": 0.02020202
+        },
+        {
+          "frame": "7f5a8d456c68 [unknown] (/usr/lib/x86_64-linux-gnu/libc.so.6)",
+          "sampled_cpu_seconds": 0.01010101
+        },
+        {
+          "frame": "7f5a57971245 [unknown] (/usr/lib/libcuda.so.615.78.08)",
+          "sampled_cpu_seconds": 0.01010101
+        },
+        {
+          "frame": "7f5a8d3565c7 [unknown] (/usr/lib/x86_64-linux-gnu/libc.so.6)",
+          "sampled_cpu_seconds": 0.01010101
+        },
+        {
+          "frame": "7f5a8c503878 ggml_can_fuse_subgraph_ext (/tmp/modelos-perf/llama/llama-b12032/libggml-base.so.0.28.0)",
+          "sampled_cpu_seconds": 0.01010101
+        },
+        {
+          "frame": "7f5a5789eec1 [unknown] (/usr/lib/libcuda.so.615.78.08)",
+          "sampled_cpu_seconds": 0.01010101
+        },
+        {
+          "frame": "7f5a7ac55779 [unknown] (/tmp/modelos-perf/nsys/opt/nvidia/nsight-systems/2026.3.2/target-linux-x64/libcupti.so.13.4)",
+          "sampled_cpu_seconds": 0.01010101
+        },
+        {
+          "frame": "7f5a7abb436d [unknown] (/tmp/modelos-perf/nsys/opt/nvidia/nsight-systems/2026.3.2/target-linux-x64/libcupti.so.13.4)",
+          "sampled_cpu_seconds": 0.01010101
+        },
+        {
+          "frame": "7f5a6564fa60 ggml_cuda_mul_mat_id(ggml_backend_cuda_context&, ggml_tensor*) (/tmp/modelos-perf/llama/llama-b12032/libggml-cuda.so)",
+          "sampled_cpu_seconds": 0.01010101
+        },
+        {
+          "frame": "7f5a578a19a4 [unknown] (/usr/lib/libcuda.so.615.78.08)",
+          "sampled_cpu_seconds": 0.01010101
+        }
+      ]
+    }
+  ],
+  "boundary": "Native perf cpu-clock period weights, sample points clipped to same-guest monotonic min(sent)..max(done) for each cohort. Quality and warmups excluded.",
+  "limits": "Sampling estimates CPU core-seconds, not exclusive wall time. Periods may straddle boundaries by a sampling interval. OpenMP runtime includes synchronization/spinning; expert operator uses observed call-chain names. Unknown symbols remain unassigned. User-only captures exclude kernel CPU."
+}

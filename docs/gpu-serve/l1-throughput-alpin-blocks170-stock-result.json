@@ -1,0 +1,105 @@
+{
+  "classification": "temporary full-stack L1 recording reference",
+  "before": {
+    "0000:02:00.0": {
+      "vendor": "0x10de",
+      "driver": "vfio-pci"
+    },
+    "0000:02:00.1": {
+      "vendor": "0x10de",
+      "driver": "vfio-pci"
+    },
+    "0000:00:0d.0": {
+      "vendor": "0x8086",
+      "driver": "vfio-pci"
+    },
+    "0000:00:0d.2": {
+      "vendor": "0x8086",
+      "driver": "vfio-pci"
+    }
+  },
+  "command": [
+    "qemu-system-x86_64",
+    "-machine",
+    "q35,accel=kvm",
+    "-cpu",
+    "host,host-phys-bits=on",
+    "-global",
+    "q35-pcihost.pci-hole64-size=128G",
+    "-smp",
+    "4",
+    "-m",
+    "8192",
+    "-nographic",
+    "-no-reboot",
+    "-monitor",
+    "none",
+    "-net",
+    "none",
+    "-kernel",
+    "/boot/vmlinuz-6.12.113+deb13-amd64",
+    "-initrd",
+    "/workspaces/build/gpu-serve/throughput/alpin-blocks170-stock/init.cpio.gz",
+    "-append",
+    "console=ttyS0 panic=-1 loglevel=6 l1_reference_no_record=1 l1_reference_tile=64 l1_reference_cubin=/workspaces/build/gpu-serve/throughput/alpin-blocks170-stock/parallel.cubin l1_reference_grid_multiplier=1 l1_reference_block=256 l1_reference_extended=1 l1_reference_batch=1 l1_reference_workload=parallel",
+    "-chardev",
+    "file,id=l1,path=/workspaces/traces/l1/20261102-085646/events.bin",
+    "-device",
+    "virtio-serial-pci",
+    "-device",
+    "virtserialport,chardev=l1,name=modelos.l1",
+    "-device",
+    "vfio-pci,host=0000:02:00.0",
+    "-device",
+    "vfio-pci,host=0000:02:00.1",
+    "-device",
+    "vfio-pci,host=0000:00:0d.0",
+    "-device",
+    "vfio-pci,host=0000:00:0d.2",
+    "-virtfs",
+    "local,path=/workspaces/megakernel/dps-l1-native/root,mount_tag=reference,security_model=none,readonly=on",
+    "-virtfs",
+    "local,path=/workspaces,mount_tag=workspace,security_model=none,readonly=on"
+  ],
+  "raw_directory": "/workspaces/traces/l1/20261102-085646",
+  "artifacts": [
+    "7a3f98a607c21fc34877f7ccac1b3341c7d8fdcc82f532761747c0735b0d65f7  /workspaces/build/gpu-serve/throughput/alpin-blocks170-stock/reference.c",
+    "94565d903a0189b4a0342a94e58606c2a20984f56b09e746d073020704b476b6  /workspaces/build/gpu-serve/throughput/alpin-blocks170-stock/reference",
+    "5e540e312ed1214a05886736e00f04ec24d65673ef86f6af73da244e405aaf2b  /workspaces/build/gpu-serve/throughput/alpin-blocks170-stock/parallel.cubin",
+    "35a7ea639e86b5b4946579249371afd51728aa72d7f5603487cc76a3a9c3bef3  /workspaces/build/gpu-serve/throughput/alpin-blocks170-stock/header.bin",
+    "d08f8d400f2fc508e50064a011f00aae7b5a0d6d32eb9eba28156b3eeaf34702  /workspaces/build/gpu-serve/throughput/alpin-blocks170-stock/rope.bin",
+    "a1d6b41451e6e236f91233bebfe53af8186470b133adef54a577eec3bbc5ce36  /workspaces/build/gpu-serve/throughput/alpin-blocks170-stock/golden.json",
+    "c59897ff1d10d7c49447079ebef54a01533d5c58959cf0dd6ce962163eca5306  /workspaces/build/gpu-serve/throughput/alpin-blocks170-stock/launch-golden.h",
+    "f1a8d05a37545abad8a247ab5f6a2c3b9369714d895f6e9c4e7ef8cca39266d4  /workspaces/build/gpu-serve/throughput/alpin-blocks170-stock/init.cpio.gz",
+    "dc7a9463a543f1b5d8b668d409ad863ae32fc4c1af031427d22ce66830a69123  /workspaces/build/gpu-serve/throughput/alpin-blocks170-stock/prefill.cubin"
+  ],
+  "omit_controls": [],
+  "recording": false,
+  "variant_sha256": "5e540e312ed1214a05886736e00f04ec24d65673ef86f6af73da244e405aaf2b",
+  "qemu_exit": 0,
+  "wall_seconds": 51.41247087699594,
+  "after": {
+    "0000:02:00.0": {
+      "vendor": "0x10de",
+      "driver": "vfio-pci"
+    },
+    "0000:02:00.1": {
+      "vendor": "0x10de",
+      "driver": "vfio-pci"
+    },
+    "0000:00:0d.0": {
+      "vendor": "0x8086",
+      "driver": "vfio-pci"
+    },
+    "0000:00:0d.2": {
+      "vendor": "0x8086",
+      "driver": "vfio-pci"
+    }
+  },
+  "needs_host_reboot": false,
+  "expected_marker": "CUDA_MATCH_PASS repeats=3 cases=53 tokens=7920",
+  "persistent_pass": true,
+  "reference_pass": true,
+  "trace_bytes": 0,
+  "trace_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+}

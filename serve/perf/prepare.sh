@@ -12,6 +12,14 @@ export UV_PYTHON_INSTALL_DIR="$base/python" UV_CACHE_DIR="$base/uv-cache" UV_LOC
 uv=/workspaces/venvs/perf-tools/bin/uv
 "$uv" python install 3.12.16
 backend=${1:?Usage: prepare.sh vllm|sglang|trtllm|guest|cuda|mpi|megakernel|ncu}
+if [ "$backend" = nsys ]; then
+ target=/tmp/modelos-perf/nsys
+ mkdir -p "$target"
+ curl -fL https://developer.download.nvidia.com/compute/cuda/repos/debian12/x86_64/nsight-systems-2026.3.2_2026.3.2.476-1_amd64.deb -o /tmp/modelos-perf/nsys.deb
+ echo 'e9bf0ff9c613ff5545095a4177676a9579cb666e78c8621c3792f3559e2c1690  /tmp/modelos-perf/nsys.deb' | sha256sum -c -
+ dpkg-deb -x /tmp/modelos-perf/nsys.deb "$target"
+ exit
+fi
 if [ "$backend" = ncu ]; then
  curl -fL https://developer.download.nvidia.com/compute/cuda/repos/debian12/x86_64/nsight-compute-2026.3.1_2026.3.1.2-1_amd64.deb -o "$base/ncu.deb"
  echo "0d8beea4a30c4410d59f5ad2b36457506034d99f9ff04cca481acef92bad7069  $base/ncu.deb" | sha256sum -c -

@@ -1,0 +1,7 @@
+{
+  "date_utc": "2026-11-02T05:50:39Z",
+  "canonical_file": "docs/gpu-serve/l1-throughput-tcp-qualified-public-base-result.json",
+  "canonical_file_sha256": "d9d4588caea3c99cfdb6150af47c42a783694b8176be2a0d471e18228aeb70c3",
+  "image_sha256": "e8b440575e2e5a64568f5fc19493a7b940df19e365a64fc4fc3079876e411113",
+  "matches_measured_frozen_image": true
+}

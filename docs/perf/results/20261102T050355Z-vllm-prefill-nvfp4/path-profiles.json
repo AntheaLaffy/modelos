@@ -1,0 +1,2089 @@
+[
+  {
+    "shape": [
+      512,
+      1
+    ],
+    "batch": 1,
+    "started_status": 200,
+    "start_response": "",
+    "shape_warmup": "one full same-shape cohort, unique seed, outside measured profile cohort",
+    "client_start_realtime_ns": 1793596590028831028,
+    "client_end_realtime_ns": 1793596590091133752,
+    "before": {
+      "clock_monotonic_ns": 751772407418,
+      "clock_realtime_ns": 1793596590027412645,
+      "minor_faults": 1095854,
+      "major_faults": 2453,
+      "voluntary_context_switches": 270307,
+      "involuntary_context_switches": 1898,
+      "vmstat": {
+        "nr_mlock": 0,
+        "nr_foll_pin_acquired": 91129,
+        "nr_foll_pin_released": 41984,
+        "pswpin": 0,
+        "pswpout": 0,
+        "pgfault": 12456707,
+        "pgmajfault": 4728
+      },
+      "processes": [
+        207,
+        244,
+        245
+      ],
+      "vm_locked_kib": 0,
+      "vm_pinned_kib": 0,
+      "tcp_snmp": {
+        "RtoAlgorithm": 1,
+        "RtoMin": 200,
+        "RtoMax": 120000,
+        "MaxConn": -1,
+        "ActiveOpens": 814,
+        "PassiveOpens": 77,
+        "AttemptFails": 737,
+        "EstabResets": 146,
+        "CurrEstab": 8,
+        "InSegs": 5754,
+        "OutSegs": 5754,
+        "RetransSegs": 0,
+        "InErrs": 0,
+        "OutRsts": 810,
+        "InCsumErrors": 0
+      },
+      "user_cpu_seconds": 51.14,
+      "system_cpu_seconds": 6.64
+    },
+    "after": {
+      "clock_monotonic_ns": 751836130537,
+      "clock_realtime_ns": 1793596590091135221,
+      "minor_faults": 1095868,
+      "major_faults": 2453,
+      "voluntary_context_switches": 270318,
+      "involuntary_context_switches": 1898,
+      "vmstat": {
+        "nr_mlock": 0,
+        "nr_foll_pin_acquired": 91129,
+        "nr_foll_pin_released": 41984,
+        "pswpin": 0,
+        "pswpout": 0,
+        "pgfault": 12456721,
+        "pgmajfault": 4728
+      },
+      "processes": [
+        207,
+        244,
+        245
+      ],
+      "vm_locked_kib": 0,
+      "vm_pinned_kib": 0,
+      "tcp_snmp": {
+        "RtoAlgorithm": 1,
+        "RtoMin": 200,
+        "RtoMax": 120000,
+        "MaxConn": -1,
+        "ActiveOpens": 814,
+        "PassiveOpens": 77,
+        "AttemptFails": 737,
+        "EstabResets": 146,
+        "CurrEstab": 8,
+        "InSegs": 5765,
+        "OutSegs": 5765,
+        "RetransSegs": 0,
+        "InErrs": 0,
+        "OutRsts": 810,
+        "InCsumErrors": 0
+      },
+      "user_cpu_seconds": 51.190000000000005,
+      "system_cpu_seconds": 6.64
+    },
+    "requests": [
+      {
+        "due": 751.773825906,
+        "sent": 751.774057936,
+        "done": 751.836049343,
+        "client_dispatch_delay_seconds": 0.000232030000006489,
+        "itl_seconds": [],
+        "stream_event_times": [
+          751.835953974
+        ],
+        "stream_event_token_counts": [
+          1
+        ],
+        "exact_single_token_events": true,
+        "output_tokens": 1,
+        "usage": {
+          "prompt_tokens": 512,
+          "total_tokens": 513,
+          "completion_tokens": 1
+        },
+        "error": null,
+        "output_ids": [
+          271
+        ],
+        "client_json_encode_cpu_ns": 27678,
+        "client_sse_json_parse_cpu_ns": 53476,
+        "client_trace": {
+          "on_request_start": [
+            {
+              "monotonic": 751.77413543,
+              "chunk_bytes": null
+            }
+          ],
+          "on_connection_reuseconn": [
+            {
+              "monotonic": 751.77418834,
+              "chunk_bytes": null
+            }
+          ],
+          "on_request_headers_sent": [
+            {
+              "monotonic": 751.774212329,
+              "chunk_bytes": null
+            }
+          ],
+          "on_request_chunk_sent": [
+            {
+              "monotonic": 751.774229278,
+              "chunk_bytes": 3336
+            }
+          ]
+        },
+        "ttft_seconds": 0.06189603799998622,
+        "scheduled_arrival_to_first_token_seconds": 0.06212806799999271,
+        "metric_contract": "submission-ttft-half-open-arrivals-v2",
+        "slo_pass": true,
+        "slo_unobservable": false
+      }
+    ],
+    "stop_status": 200,
+    "stop_response": "",
+    "engine_metrics_before": null,
+    "engine_metrics_after": null,
+    "traces": [
+      "/tmp/modelos-perf/traces/20261102T050355Z-vllm-prefill-nvfp4/profile/(none)_207.async_llm.1793596590108376536.pt.trace.json.gz",
+      "/tmp/modelos-perf/traces/20261102T050355Z-vllm-prefill-nvfp4/profile/rank0.1793596590210435075.pt.trace.json.gz"
+    ]
+  },
+  {
+    "shape": [
+      512,
+      1
+    ],
+    "batch": 4,
+    "started_status": 200,
+    "start_response": "",
+    "shape_warmup": "one full same-shape cohort, unique seed, outside measured profile cohort",
+    "client_start_realtime_ns": 1793596595074535236,
+    "client_end_realtime_ns": 1793596595162810206,
+    "before": {
+      "clock_monotonic_ns": 756818473987,
+      "clock_realtime_ns": 1793596595073478924,
+      "minor_faults": 1155175,
+      "major_faults": 2455,
+      "voluntary_context_switches": 270491,
+      "involuntary_context_switches": 1905,
+      "vmstat": {
+        "nr_mlock": 0,
+        "nr_foll_pin_acquired": 91129,
+        "nr_foll_pin_released": 41984,
+        "pswpin": 0,
+        "pswpout": 0,
+        "pgfault": 12516032,
+        "pgmajfault": 4730
+      },
+      "processes": [
+        207,
+        244,
+        245
+      ],
+      "vm_locked_kib": 0,
+      "vm_pinned_kib": 0,
+      "tcp_snmp": {
+        "RtoAlgorithm": 1,
+        "RtoMin": 200,
+        "RtoMax": 120000,
+        "MaxConn": -1,
+        "ActiveOpens": 815,
+        "PassiveOpens": 78,
+        "AttemptFails": 737,
+        "EstabResets": 146,
+        "CurrEstab": 8,
+        "InSegs": 5818,
+        "OutSegs": 5818,
+        "RetransSegs": 0,
+        "InErrs": 0,
+        "OutRsts": 810,
+        "InCsumErrors": 0
+      },
+      "user_cpu_seconds": 56.27,
+      "system_cpu_seconds": 6.71
+    },
+    "after": {
+      "clock_monotonic_ns": 756907807156,
+      "clock_realtime_ns": 1793596595162811830,
+      "minor_faults": 1155195,
+      "major_faults": 2455,
+      "voluntary_context_switches": 270508,
+      "involuntary_context_switches": 1906,
+      "vmstat": {
+        "nr_mlock": 0,
+        "nr_foll_pin_acquired": 91129,
+        "nr_foll_pin_released": 41984,
+        "pswpin": 0,
+        "pswpout": 0,
+        "pgfault": 12516052,
+        "pgmajfault": 4730
+      },
+      "processes": [
+        207,
+        244,
+        245
+      ],
+      "vm_locked_kib": 0,
+      "vm_pinned_kib": 0,
+      "tcp_snmp": {
+        "RtoAlgorithm": 1,
+        "RtoMin": 200,
+        "RtoMax": 120000,
+        "MaxConn": -1,
+        "ActiveOpens": 815,
+        "PassiveOpens": 78,
+        "AttemptFails": 737,
+        "EstabResets": 150,
+        "CurrEstab": 4,
+        "InSegs": 5860,
+        "OutSegs": 5860,
+        "RetransSegs": 0,
+        "InErrs": 0,
+        "OutRsts": 812,
+        "InCsumErrors": 0
+      },
+      "user_cpu_seconds": 56.36,
+      "system_cpu_seconds": 6.71
+    },
+    "requests": [
+      {
+        "due": 756.819530211,
+        "sent": 756.819960436,
+        "done": 756.905607014,
+        "client_dispatch_delay_seconds": 0.00043022499994549435,
+        "itl_seconds": [],
+        "stream_event_times": [
+          756.905528141
+        ],
+        "stream_event_token_counts": [
+          1
+        ],
+        "exact_single_token_events": true,
+        "output_tokens": 1,
+        "usage": {
+          "prompt_tokens": 512,
+          "total_tokens": 513,
+          "completion_tokens": 1
+        },
+        "error": null,
+        "output_ids": [
+          778
+        ],
+        "client_json_encode_cpu_ns": 21212,
+        "client_sse_json_parse_cpu_ns": 58455,
+        "client_trace": {
+          "on_request_start": [
+            {
+              "monotonic": 756.820026989,
+              "chunk_bytes": null
+            }
+          ],
+          "on_connection_reuseconn": [
+            {
+              "monotonic": 756.820065709,
+              "chunk_bytes": null
+            }
+          ],
+          "on_request_headers_sent": [
+            {
+              "monotonic": 756.820082726,
+              "chunk_bytes": null
+            }
+          ],
+          "on_request_chunk_sent": [
+            {
+              "monotonic": 756.820095131,
+              "chunk_bytes": 3322
+            }
+          ]
+        },
+        "ttft_seconds": 0.08556770500001676,
+        "scheduled_arrival_to_first_token_seconds": 0.08599792999996225,
+        "metric_contract": "submission-ttft-half-open-arrivals-v2",
+        "slo_pass": true,
+        "slo_unobservable": false
+      },
+      {
+        "due": 756.819530211,
+        "sent": 756.820132547,
+        "done": 756.907416025,
+        "client_dispatch_delay_seconds": 0.0006023359999289823,
+        "itl_seconds": [],
+        "stream_event_times": [
+          756.907356291
+        ],
+        "stream_event_token_counts": [
+          1
+        ],
+        "exact_single_token_events": true,
+        "output_tokens": 1,
+        "usage": {
+          "prompt_tokens": 512,
+          "total_tokens": 513,
+          "completion_tokens": 1
+        },
+        "error": null,
+        "output_ids": [
+          198
+        ],
+        "client_json_encode_cpu_ns": 19016,
+        "client_sse_json_parse_cpu_ns": 42879,
+        "client_trace": {
+          "on_request_start": [
+            {
+              "monotonic": 756.820166824,
+              "chunk_bytes": null
+            }
+          ],
+          "on_connection_reuseconn": [
+            {
+              "monotonic": 756.820185099,
+              "chunk_bytes": null
+            }
+          ],
+          "on_request_headers_sent": [
+            {
+              "monotonic": 756.820193078,
+              "chunk_bytes": null
+            }
+          ],
+          "on_request_chunk_sent": [
+            {
+              "monotonic": 756.820198123,
+              "chunk_bytes": 3340
+            }
+          ]
+        },
+        "ttft_seconds": 0.08722374400008448,
+        "scheduled_arrival_to_first_token_seconds": 0.08782608000001346,
+        "metric_contract": "submission-ttft-half-open-arrivals-v2",
+        "slo_pass": true,
+        "slo_unobservable": false
+      },
+      {
+        "due": 756.819530211,
+        "sent": 756.820214049,
+        "done": 756.907600697,
+        "client_dispatch_delay_seconds": 0.0006838379999862809,
+        "itl_seconds": [],
+        "stream_event_times": [
+          756.907546668
+        ],
+        "stream_event_token_counts": [
+          1
+        ],
+        "exact_single_token_events": true,
+        "output_tokens": 1,
+        "usage": {
+          "prompt_tokens": 512,
+          "total_tokens": 513,
+          "completion_tokens": 1
+        },
+        "error": null,
+        "output_ids": [
+          271
+        ],
+        "client_json_encode_cpu_ns": 17268,
+        "client_sse_json_parse_cpu_ns": 26987,
+        "client_trace": {
+          "on_request_start": [
+            {
+              "monotonic": 756.820243877,
+              "chunk_bytes": null
+            }
+          ],
+          "on_connection_reuseconn": [
+            {
+              "monotonic": 756.820260716,
+              "chunk_bytes": null
+            }
+          ],
+          "on_request_headers_sent": [
+            {
+              "monotonic": 756.82026825,
+              "chunk_bytes": null
+            }
+          ],
+          "on_request_chunk_sent": [
+            {
+              "monotonic": 756.82027288,
+              "chunk_bytes": 3325
+            }
+          ]
+        },
+        "ttft_seconds": 0.08733261899999434,
+        "scheduled_arrival_to_first_token_seconds": 0.08801645699998062,
+        "metric_contract": "submission-ttft-half-open-arrivals-v2",
+        "slo_pass": true,
+        "slo_unobservable": false
+      },
+      {
+        "due": 756.819530211,
+        "sent": 756.820287251,
+        "done": 756.907755553,
+        "client_dispatch_delay_seconds": 0.0007570399999394795,
+        "itl_seconds": [],
+        "stream_event_times": [
+          756.907714727
+        ],
+        "stream_event_token_counts": [
+          1
+        ],
+        "exact_single_token_events": true,
+        "output_tokens": 1,
+        "usage": {
+          "prompt_tokens": 512,
+          "total_tokens": 513,
+          "completion_tokens": 1
+        },
+        "error": null,
+        "output_ids": [
+          198
+        ],
+        "client_json_encode_cpu_ns": 18130,
+        "client_sse_json_parse_cpu_ns": 26880,
+        "client_trace": {
+          "on_request_start": [
+            {
+              "monotonic": 756.820316594,
+              "chunk_bytes": null
+            }
+          ],
+          "on_connection_reuseconn": [
+            {
+              "monotonic": 756.820331946,
+              "chunk_bytes": null
+            }
+          ],
+          "on_request_headers_sent": [
+            {
+              "monotonic": 756.82033827,
+              "chunk_bytes": null
+            }
+          ],
+          "on_request_chunk_sent": [
+            {
+              "monotonic": 756.820342338,
+              "chunk_bytes": 3347
+            }
+          ]
+        },
+        "ttft_seconds": 0.08742747600001621,
+        "scheduled_arrival_to_first_token_seconds": 0.08818451599995569,
+        "metric_contract": "submission-ttft-half-open-arrivals-v2",
+        "slo_pass": true,
+        "slo_unobservable": false
+      }
+    ],
+    "stop_status": 200,
+    "stop_response": "",
+    "engine_metrics_before": null,
+    "engine_metrics_after": null,
+    "traces": [
+      "/tmp/modelos-perf/traces/20261102T050355Z-vllm-prefill-nvfp4/profile/(none)_207.async_llm.1793596595184415932.pt.trace.json.gz",
+      "/tmp/modelos-perf/traces/20261102T050355Z-vllm-prefill-nvfp4/profile/rank0.1793596595381287129.pt.trace.json.gz"
+    ]
+  },
+  {
+    "shape": [
+      1024,
+      1
+    ],
+    "batch": 1,
+    "started_status": 200,
+    "start_response": "",
+    "shape_warmup": "one full same-shape cohort, unique seed, outside measured profile cohort",
+    "client_start_realtime_ns": 1793596605712926393,
+    "client_end_realtime_ns": 1793596605754820858,
+    "before": {
+      "clock_monotonic_ns": 767456960511,
+      "clock_realtime_ns": 1793596605711965473,
+      "minor_faults": 1228231,
+      "major_faults": 2455,
+      "voluntary_context_switches": 270680,
+      "involuntary_context_switches": 1925,
+      "vmstat": {
+        "nr_mlock": 0,
+        "nr_foll_pin_acquired": 91129,
+        "nr_foll_pin_released": 41984,
+        "pswpin": 0,
+        "pswpout": 0,
+        "pgfault": 12589088,
+        "pgmajfault": 4730
+      },
+      "processes": [
+        207,
+        244,
+        245
+      ],
+      "vm_locked_kib": 0,
+      "vm_pinned_kib": 0,
+      "tcp_snmp": {
+        "RtoAlgorithm": 1,
+        "RtoMin": 200,
+        "RtoMax": 120000,
+        "MaxConn": -1,
+        "ActiveOpens": 815,
+        "PassiveOpens": 78,
+        "AttemptFails": 737,
+        "EstabResets": 150,
+        "CurrEstab": 2,
+        "InSegs": 5877,
+        "OutSegs": 5877,
+        "RetransSegs": 0,
+        "InErrs": 0,
+        "OutRsts": 812,
+        "InCsumErrors": 0
+      },
+      "user_cpu_seconds": 67.22999999999999,
+      "system_cpu_seconds": 6.800000000000001
+    },
+    "after": {
+      "clock_monotonic_ns": 767499816999,
+      "clock_realtime_ns": 1793596605754821648,
+      "minor_faults": 1228236,
+      "major_faults": 2455,
+      "voluntary_context_switches": 270685,
+      "involuntary_context_switches": 1926,
+      "vmstat": {
+        "nr_mlock": 0,
+        "nr_foll_pin_acquired": 91129,
+        "nr_foll_pin_released": 41984,
+        "pswpin": 0,
+        "pswpout": 0,
+        "pgfault": 12589093,
+        "pgmajfault": 4730
+      },
+      "processes": [
+        207,
+        244,
+        245
+      ],
+      "vm_locked_kib": 0,
+      "vm_pinned_kib": 0,
+      "tcp_snmp": {
+        "RtoAlgorithm": 1,
+        "RtoMin": 200,
+        "RtoMax": 120000,
+        "MaxConn": -1,
+        "ActiveOpens": 815,
+        "PassiveOpens": 78,
+        "AttemptFails": 737,
+        "EstabResets": 150,
+        "CurrEstab": 2,
+        "InSegs": 5885,
+        "OutSegs": 5885,
+        "RetransSegs": 0,
+        "InErrs": 0,
+        "OutRsts": 812,
+        "InCsumErrors": 0
+      },
+      "user_cpu_seconds": 67.27,
+      "system_cpu_seconds": 6.800000000000001
+    },
+    "requests": [
+      {
+        "due": 767.457921612,
+        "sent": 767.458250588,
+        "done": 767.499777965,
+        "client_dispatch_delay_seconds": 0.0003289760001052855,
+        "itl_seconds": [],
+        "stream_event_times": [
+          767.499712104
+        ],
+        "stream_event_token_counts": [
+          1
+        ],
+        "exact_single_token_events": true,
+        "output_tokens": 1,
+        "usage": {
+          "prompt_tokens": 1024,
+          "total_tokens": 1025,
+          "completion_tokens": 1
+        },
+        "error": null,
+        "output_ids": [
+          271
+        ],
+        "client_json_encode_cpu_ns": 29763,
+        "client_sse_json_parse_cpu_ns": 75367,
+        "client_trace": {
+          "on_request_start": [
+            {
+              "monotonic": 767.458302893,
+              "chunk_bytes": null
+            }
+          ],
+          "on_connection_reuseconn": [
+            {
+              "monotonic": 767.458331272,
+              "chunk_bytes": null
+            }
+          ],
+          "on_request_headers_sent": [
+            {
+              "monotonic": 767.458342381,
+              "chunk_bytes": null
+            }
+          ],
+          "on_request_chunk_sent": [
+            {
+              "monotonic": 767.458352989,
+              "chunk_bytes": 6511
+            }
+          ]
+        },
+        "ttft_seconds": 0.04146151599991299,
+        "scheduled_arrival_to_first_token_seconds": 0.041790492000018276,
+        "metric_contract": "submission-ttft-half-open-arrivals-v2",
+        "slo_pass": true,
+        "slo_unobservable": false
+      }
+    ],
+    "stop_status": 200,
+    "stop_response": "",
+    "engine_metrics_before": null,
+    "engine_metrics_after": null,
+    "traces": [
+      "/tmp/modelos-perf/traces/20261102T050355Z-vllm-prefill-nvfp4/profile/(none)_207.async_llm.1793596605762834611.pt.trace.json.gz",
+      "/tmp/modelos-perf/traces/20261102T050355Z-vllm-prefill-nvfp4/profile/rank0.1793596605841650340.pt.trace.json.gz"
+    ]
+  },
+  {
+    "shape": [
+      1024,
+      1
+    ],
+    "batch": 4,
+    "started_status": 200,
+    "start_response": "",
+    "shape_warmup": "one full same-shape cohort, unique seed, outside measured profile cohort",
+    "client_start_realtime_ns": 1793596611362257682,
+    "client_end_realtime_ns": 1793596611447936042,
+    "before": {
+      "clock_monotonic_ns": 773106321489,
+      "clock_realtime_ns": 1793596611361326512,
+      "minor_faults": 1253466,
+      "major_faults": 2455,
+      "voluntary_context_switches": 270812,
+      "involuntary_context_switches": 1939,
+      "vmstat": {
+        "nr_mlock": 0,
+        "nr_foll_pin_acquired": 91129,
+        "nr_foll_pin_released": 41984,
+        "pswpin": 0,
+        "pswpout": 0,
+        "pgfault": 12614323,
+        "pgmajfault": 4730
+      },
+      "processes": [
+        207,
+        244,
+        245
+      ],
+      "vm_locked_kib": 0,
+      "vm_pinned_kib": 0,
+      "tcp_snmp": {
+        "RtoAlgorithm": 1,
+        "RtoMin": 200,
+        "RtoMax": 120000,
+        "MaxConn": -1,
+        "ActiveOpens": 818,
+        "PassiveOpens": 81,
+        "AttemptFails": 737,
+        "EstabResets": 150,
+        "CurrEstab": 8,
+        "InSegs": 5944,
+        "OutSegs": 5944,
+        "RetransSegs": 0,
+        "InErrs": 0,
+        "OutRsts": 812,
+        "InCsumErrors": 0
+      },
+      "user_cpu_seconds": 73.03999999999999,
+      "system_cpu_seconds": 6.83
+    },
+    "after": {
+      "clock_monotonic_ns": 773192932316,
+      "clock_realtime_ns": 1793596611447936969,
+      "minor_faults": 1253480,
+      "major_faults": 2455,
+      "voluntary_context_switches": 270829,
+      "involuntary_context_switches": 1939,
+      "vmstat": {
+        "nr_mlock": 0,
+        "nr_foll_pin_acquired": 91129,
+        "nr_foll_pin_released": 41984,
+        "pswpin": 0,
+        "pswpout": 0,
+        "pgfault": 12614337,
+        "pgmajfault": 4730
+      },
+      "processes": [
+        207,
+        244,
+        245
+      ],
+      "vm_locked_kib": 0,
+      "vm_pinned_kib": 0,
+      "tcp_snmp": {
+        "RtoAlgorithm": 1,
+        "RtoMin": 200,
+        "RtoMax": 120000,
+        "MaxConn": -1,
+        "ActiveOpens": 818,
+        "PassiveOpens": 81,
+        "AttemptFails": 737,
+        "EstabResets": 152,
+        "CurrEstab": 6,
+        "InSegs": 5987,
+        "OutSegs": 5987,
+        "RetransSegs": 0,
+        "InErrs": 0,
+        "OutRsts": 813,
+        "InCsumErrors": 0
+      },
+      "user_cpu_seconds": 73.13,
+      "system_cpu_seconds": 6.83
+    },
+    "requests": [
+      {
+        "due": 773.107252825,
+        "sent": 773.107992098,
+        "done": 773.190298372,
+        "client_dispatch_delay_seconds": 0.0007392729999082803,
+        "itl_seconds": [],
+        "stream_event_times": [
+          773.190221077
+        ],
+        "stream_event_token_counts": [
+          1
+        ],
+        "exact_single_token_events": true,
+        "output_tokens": 1,
+        "usage": {
+          "prompt_tokens": 1024,
+          "total_tokens": 1025,
+          "completion_tokens": 1
+        },
+        "error": null,
+        "output_ids": [
+          198
+        ],
+        "client_json_encode_cpu_ns": 39448,
+        "client_sse_json_parse_cpu_ns": 74227,
+        "client_trace": {
+          "on_request_start": [
+            {
+              "monotonic": 773.108054887,
+              "chunk_bytes": null
+            }
+          ],
+          "on_connection_reuseconn": [
+            {
+              "monotonic": 773.108084023,
+              "chunk_bytes": null
+            }
+          ],
+          "on_request_headers_sent": [
+            {
+              "monotonic": 773.108095482,
+              "chunk_bytes": null
+            }
+          ],
+          "on_request_chunk_sent": [
+            {
+              "monotonic": 773.108106294,
+              "chunk_bytes": 6512
+            }
+          ]
+        },
+        "ttft_seconds": 0.0822289790000923,
+        "scheduled_arrival_to_first_token_seconds": 0.08296825200000058,
+        "metric_contract": "submission-ttft-half-open-arrivals-v2",
+        "slo_pass": true,
+        "slo_unobservable": false
+      },
+      {
+        "due": 773.107252825,
+        "sent": 773.108137786,
+        "done": 773.192530675,
+        "client_dispatch_delay_seconds": 0.0008849609999970198,
+        "itl_seconds": [],
+        "stream_event_times": [
+          773.192493693
+        ],
+        "stream_event_token_counts": [
+          1
+        ],
+        "exact_single_token_events": true,
+        "output_tokens": 1,
+        "usage": {
+          "prompt_tokens": 1024,
+          "total_tokens": 1025,
+          "completion_tokens": 1
+        },
+        "error": null,
+        "output_ids": [
+          198
+        ],
+        "client_json_encode_cpu_ns": 27518,
+        "client_sse_json_parse_cpu_ns": 66048,
+        "client_trace": {
+          "on_request_start": [
+            {
+              "monotonic": 773.10817899,
+              "chunk_bytes": null
+            }
+          ],
+          "on_connection_reuseconn": [
+            {
+              "monotonic": 773.108196765,
+              "chunk_bytes": null
+            }
+          ],
+          "on_request_headers_sent": [
+            {
+              "monotonic": 773.108204013,
+              "chunk_bytes": null
+            }
+          ],
+          "on_request_chunk_sent": [
+            {
+              "monotonic": 773.108208944,
+              "chunk_bytes": 6486
+            }
+          ]
+        },
+        "ttft_seconds": 0.08435590699991735,
+        "scheduled_arrival_to_first_token_seconds": 0.08524086799991437,
+        "metric_contract": "submission-ttft-half-open-arrivals-v2",
+        "slo_pass": true,
+        "slo_unobservable": false
+      },
+      {
+        "due": 773.107252825,
+        "sent": 773.108227173,
+        "done": 773.192735088,
+        "client_dispatch_delay_seconds": 0.0009743479999997362,
+        "itl_seconds": [],
+        "stream_event_times": [
+          773.192669898
+        ],
+        "stream_event_token_counts": [
+          1
+        ],
+        "exact_single_token_events": true,
+        "output_tokens": 1,
+        "usage": {
+          "prompt_tokens": 1024,
+          "total_tokens": 1025,
+          "completion_tokens": 1
+        },
+        "error": null,
+        "output_ids": [
+          68
+        ],
+        "client_json_encode_cpu_ns": 28557,
+        "client_sse_json_parse_cpu_ns": 41060,
+        "client_trace": {
+          "on_request_start": [
+            {
+              "monotonic": 773.10826715,
+              "chunk_bytes": null
+            }
+          ],
+          "on_connection_reuseconn": [
+            {
+              "monotonic": 773.108282664,
+              "chunk_bytes": null
+            }
+          ],
+          "on_request_headers_sent": [
+            {
+              "monotonic": 773.108288628,
+              "chunk_bytes": null
+            }
+          ],
+          "on_request_chunk_sent": [
+            {
+              "monotonic": 773.108292964,
+              "chunk_bytes": 6497
+            }
+          ]
+        },
+        "ttft_seconds": 0.08444272499991712,
+        "scheduled_arrival_to_first_token_seconds": 0.08541707299991685,
+        "metric_contract": "submission-ttft-half-open-arrivals-v2",
+        "slo_pass": true,
+        "slo_unobservable": false
+      },
+      {
+        "due": 773.107252825,
+        "sent": 773.108305804,
+        "done": 773.192901139,
+        "client_dispatch_delay_seconds": 0.0010529789999509376,
+        "itl_seconds": [],
+        "stream_event_times": [
+          773.192867019
+        ],
+        "stream_event_token_counts": [
+          1
+        ],
+        "exact_single_token_events": true,
+        "output_tokens": 1,
+        "usage": {
+          "prompt_tokens": 1024,
+          "total_tokens": 1025,
+          "completion_tokens": 1
+        },
+        "error": null,
+        "output_ids": [
+          198
+        ],
+        "client_json_encode_cpu_ns": 26465,
+        "client_sse_json_parse_cpu_ns": 40831,
+        "client_trace": {
+          "on_request_start": [
+            {
+              "monotonic": 773.108342874,
+              "chunk_bytes": null
+            }
+          ],
+          "on_connection_reuseconn": [
+            {
+              "monotonic": 773.108358086,
+              "chunk_bytes": null
+            }
+          ],
+          "on_request_headers_sent": [
+            {
+              "monotonic": 773.108363844,
+              "chunk_bytes": null
+            }
+          ],
+          "on_request_chunk_sent": [
+            {
+              "monotonic": 773.108368068,
+              "chunk_bytes": 6480
+            }
+          ]
+        },
+        "ttft_seconds": 0.0845612150000079,
+        "scheduled_arrival_to_first_token_seconds": 0.08561419399995884,
+        "metric_contract": "submission-ttft-half-open-arrivals-v2",
+        "slo_pass": true,
+        "slo_unobservable": false
+      }
+    ],
+    "stop_status": 200,
+    "stop_response": "",
+    "engine_metrics_before": null,
+    "engine_metrics_after": null,
+    "traces": [
+      "/tmp/modelos-perf/traces/20261102T050355Z-vllm-prefill-nvfp4/profile/(none)_207.async_llm.1793596611465898536.pt.trace.json.gz",
+      "/tmp/modelos-perf/traces/20261102T050355Z-vllm-prefill-nvfp4/profile/rank0.1793596611614834797.pt.trace.json.gz"
+    ]
+  },
+  {
+    "shape": [
+      2048,
+      4
+    ],
+    "batch": 1,
+    "started_status": 200,
+    "start_response": "",
+    "shape_warmup": "one full same-shape cohort, unique seed, outside measured profile cohort",
+    "client_start_realtime_ns": 1793596622409800344,
+    "client_end_realtime_ns": 1793596622460871721,
+    "before": {
+      "clock_monotonic_ns": 784153741399,
+      "clock_realtime_ns": 1793596622408746378,
+      "minor_faults": 1254644,
+      "major_faults": 2455,
+      "voluntary_context_switches": 271025,
+      "involuntary_context_switches": 1962,
+      "vmstat": {
+        "nr_mlock": 0,
+        "nr_foll_pin_acquired": 91129,
+        "nr_foll_pin_released": 41984,
+        "pswpin": 0,
+        "pswpout": 0,
+        "pgfault": 12615501,
+        "pgmajfault": 4730
+      },
+      "processes": [
+        207,
+        244,
+        245
+      ],
+      "vm_locked_kib": 0,
+      "vm_pinned_kib": 0,
+      "tcp_snmp": {
+        "RtoAlgorithm": 1,
+        "RtoMin": 200,
+        "RtoMax": 120000,
+        "MaxConn": -1,
+        "ActiveOpens": 818,
+        "PassiveOpens": 81,
+        "AttemptFails": 737,
+        "EstabResets": 152,
+        "CurrEstab": 2,
+        "InSegs": 6011,
+        "OutSegs": 6011,
+        "RetransSegs": 0,
+        "InErrs": 0,
+        "OutRsts": 813,
+        "InCsumErrors": 0
+      },
+      "user_cpu_seconds": 84.52,
+      "system_cpu_seconds": 6.86
+    },
+    "after": {
+      "clock_monotonic_ns": 784205867760,
+      "clock_realtime_ns": 1793596622460872417,
+      "minor_faults": 1254649,
+      "major_faults": 2455,
+      "voluntary_context_switches": 271039,
+      "involuntary_context_switches": 1962,
+      "vmstat": {
+        "nr_mlock": 0,
+        "nr_foll_pin_acquired": 91129,
+        "nr_foll_pin_released": 41984,
+        "pswpin": 0,
+        "pswpout": 0,
+        "pgfault": 12615506,
+        "pgmajfault": 4730
+      },
+      "processes": [
+        207,
+        244,
+        245
+      ],
+      "vm_locked_kib": 0,
+      "vm_pinned_kib": 0,
+      "tcp_snmp": {
+        "RtoAlgorithm": 1,
+        "RtoMin": 200,
+        "RtoMax": 120000,
+        "MaxConn": -1,
+        "ActiveOpens": 818,
+        "PassiveOpens": 81,
+        "AttemptFails": 737,
+        "EstabResets": 154,
+        "CurrEstab": 0,
+        "InSegs": 6027,
+        "OutSegs": 6027,
+        "RetransSegs": 0,
+        "InErrs": 0,
+        "OutRsts": 814,
+        "InCsumErrors": 0
+      },
+      "user_cpu_seconds": 84.57000000000001,
+      "system_cpu_seconds": 6.86
+    },
+    "requests": [
+      {
+        "due": 784.15479556,
+        "sent": 784.155502487,
+        "done": 784.20577693,
+        "client_dispatch_delay_seconds": 0.0007069270000101824,
+        "itl_seconds": [
+          0.00035487600007400033,
+          0.0018278709999322018,
+          0.0007619030000114435
+        ],
+        "stream_event_times": [
+          784.202726937,
+          784.203081813,
+          784.204909684,
+          784.205671587
+        ],
+        "stream_event_token_counts": [
+          1,
+          1,
+          1,
+          1
+        ],
+        "exact_single_token_events": true,
+        "output_tokens": 4,
+        "usage": {
+          "prompt_tokens": 2048,
+          "total_tokens": 2052,
+          "completion_tokens": 4
+        },
+        "error": null,
+        "output_ids": [
+          271,
+          197,
+          197,
+          322
+        ],
+        "client_json_encode_cpu_ns": 59810,
+        "client_sse_json_parse_cpu_ns": 115490,
+        "client_trace": {
+          "on_request_start": [
+            {
+              "monotonic": 784.15558612,
+              "chunk_bytes": null
+            }
+          ],
+          "on_connection_reuseconn": [
+            {
+              "monotonic": 784.15561682,
+              "chunk_bytes": null
+            }
+          ],
+          "on_request_headers_sent": [
+            {
+              "monotonic": 784.155628244,
+              "chunk_bytes": null
+            }
+          ],
+          "on_request_chunk_sent": [
+            {
+              "monotonic": 784.155639718,
+              "chunk_bytes": 12877
+            }
+          ]
+        },
+        "ttft_seconds": 0.047224449999930584,
+        "scheduled_arrival_to_first_token_seconds": 0.04793137699994077,
+        "metric_contract": "submission-ttft-half-open-arrivals-v2",
+        "slo_pass": true,
+        "slo_unobservable": false
+      }
+    ],
+    "stop_status": 200,
+    "stop_response": "",
+    "engine_metrics_before": null,
+    "engine_metrics_after": null,
+    "traces": [
+      "/tmp/modelos-perf/traces/20261102T050355Z-vllm-prefill-nvfp4/profile/(none)_207.async_llm.1793596622469200515.pt.trace.json.gz",
+      "/tmp/modelos-perf/traces/20261102T050355Z-vllm-prefill-nvfp4/profile/rank0.1793596622560017253.pt.trace.json.gz"
+    ]
+  },
+  {
+    "shape": [
+      2048,
+      4
+    ],
+    "batch": 4,
+    "started_status": 200,
+    "start_response": "",
+    "shape_warmup": "one full same-shape cohort, unique seed, outside measured profile cohort",
+    "client_start_realtime_ns": 1793596628877626016,
+    "client_end_realtime_ns": 1793596628994240954,
+    "before": {
+      "clock_monotonic_ns": 790621643927,
+      "clock_realtime_ns": 1793596628876648795,
+      "minor_faults": 1260345,
+      "major_faults": 2455,
+      "voluntary_context_switches": 271187,
+      "involuntary_context_switches": 1969,
+      "vmstat": {
+        "nr_mlock": 0,
+        "nr_foll_pin_acquired": 91129,
+        "nr_foll_pin_released": 41984,
+        "pswpin": 0,
+        "pswpout": 0,
+        "pgfault": 12621202,
+        "pgmajfault": 4730
+      },
+      "processes": [
+        207,
+        244,
+        245
+      ],
+      "vm_locked_kib": 0,
+      "vm_pinned_kib": 0,
+      "tcp_snmp": {
+        "RtoAlgorithm": 1,
+        "RtoMin": 200,
+        "RtoMax": 120000,
+        "MaxConn": -1,
+        "ActiveOpens": 823,
+        "PassiveOpens": 86,
+        "AttemptFails": 737,
+        "EstabResets": 162,
+        "CurrEstab": 2,
+        "InSegs": 6121,
+        "OutSegs": 6121,
+        "RetransSegs": 0,
+        "InErrs": 0,
+        "OutRsts": 818,
+        "InCsumErrors": 0
+      },
+      "user_cpu_seconds": 91.2,
+      "system_cpu_seconds": 6.89
+    },
+    "after": {
+      "clock_monotonic_ns": 790739237296,
+      "clock_realtime_ns": 1793596628994241942,
+      "minor_faults": 1260381,
+      "major_faults": 2455,
+      "voluntary_context_switches": 271210,
+      "involuntary_context_switches": 1969,
+      "vmstat": {
+        "nr_mlock": 0,
+        "nr_foll_pin_acquired": 91129,
+        "nr_foll_pin_released": 41984,
+        "pswpin": 0,
+        "pswpout": 0,
+        "pgfault": 12621238,
+        "pgmajfault": 4730
+      },
+      "processes": [
+        207,
+        244,
+        245
+      ],
+      "vm_locked_kib": 0,
+      "vm_pinned_kib": 0,
+      "tcp_snmp": {
+        "RtoAlgorithm": 1,
+        "RtoMin": 200,
+        "RtoMax": 120000,
+        "MaxConn": -1,
+        "ActiveOpens": 826,
+        "PassiveOpens": 89,
+        "AttemptFails": 737,
+        "EstabResets": 170,
+        "CurrEstab": 0,
+        "InSegs": 6206,
+        "OutSegs": 6206,
+        "RetransSegs": 0,
+        "InErrs": 0,
+        "OutRsts": 822,
+        "InCsumErrors": 0
+      },
+      "user_cpu_seconds": 91.33,
+      "system_cpu_seconds": 6.89
+    },
+    "requests": [
+      {
+        "due": 790.622621115,
+        "sent": 790.62410476,
+        "done": 790.73797966,
+        "client_dispatch_delay_seconds": 0.0014836450000075274,
+        "itl_seconds": [
+          0.0036052460000064457,
+          0.0005736790000128167,
+          0.0018984000000727974
+        ],
+        "stream_event_times": [
+          790.731834417,
+          790.735439663,
+          790.736013342,
+          790.737911742
+        ],
+        "stream_event_token_counts": [
+          1,
+          1,
+          1,
+          1
+        ],
+        "exact_single_token_events": true,
+        "output_tokens": 4,
+        "usage": {
+          "prompt_tokens": 2048,
+          "total_tokens": 2052,
+          "completion_tokens": 4
+        },
+        "error": null,
+        "output_ids": [
+          198,
+          14731,
+          58,
+          271
+        ],
+        "client_json_encode_cpu_ns": 59954,
+        "client_sse_json_parse_cpu_ns": 117268,
+        "client_trace": {
+          "on_request_start": [
+            {
+              "monotonic": 790.624191742,
+              "chunk_bytes": null
+            }
+          ],
+          "on_connection_reuseconn": [
+            {
+              "monotonic": 790.624226578,
+              "chunk_bytes": null
+            }
+          ],
+          "on_request_headers_sent": [
+            {
+              "monotonic": 790.624238983,
+              "chunk_bytes": null
+            }
+          ],
+          "on_request_chunk_sent": [
+            {
+              "monotonic": 790.624250353,
+              "chunk_bytes": 12848
+            }
+          ]
+        },
+        "ttft_seconds": 0.1077296569999362,
+        "scheduled_arrival_to_first_token_seconds": 0.10921330199994372,
+        "metric_contract": "submission-ttft-half-open-arrivals-v2",
+        "slo_pass": true,
+        "slo_unobservable": false
+      },
+      {
+        "due": 790.622621115,
+        "sent": 790.624285861,
+        "done": 790.738909113,
+        "client_dispatch_delay_seconds": 0.0016647459999603598,
+        "itl_seconds": [
+          0.0005161660000112533,
+          0.002044468000008237,
+          0.000757425999950101
+        ],
+        "stream_event_times": [
+          790.735546862,
+          790.736063028,
+          790.738107496,
+          790.738864922
+        ],
+        "stream_event_token_counts": [
+          1,
+          1,
+          1,
+          1
+        ],
+        "exact_single_token_events": true,
+        "output_tokens": 4,
+        "usage": {
+          "prompt_tokens": 2048,
+          "total_tokens": 2052,
+          "completion_tokens": 4
+        },
+        "error": null,
+        "output_ids": [
+          271,
+          14731,
+          715,
+          220
+        ],
+        "client_json_encode_cpu_ns": 51670,
+        "client_sse_json_parse_cpu_ns": 77389,
+        "client_trace": {
+          "on_request_start": [
+            {
+              "monotonic": 790.624351666,
+              "chunk_bytes": null
+            }
+          ],
+          "on_connection_create_start": [
+            {
+              "monotonic": 790.624374856,
+              "chunk_bytes": null
+            }
+          ],
+          "on_connection_create_end": [
+            {
+              "monotonic": 790.624721504,
+              "chunk_bytes": null
+            }
+          ],
+          "on_request_headers_sent": [
+            {
+              "monotonic": 790.624730031,
+              "chunk_bytes": null
+            }
+          ],
+          "on_request_chunk_sent": [
+            {
+              "monotonic": 790.624736609,
+              "chunk_bytes": 12820
+            }
+          ]
+        },
+        "ttft_seconds": 0.11126100100000258,
+        "scheduled_arrival_to_first_token_seconds": 0.11292574699996294,
+        "metric_contract": "submission-ttft-half-open-arrivals-v2",
+        "slo_pass": true,
+        "slo_unobservable": false
+      },
+      {
+        "due": 790.622621115,
+        "sent": 790.624427779,
+        "done": 790.739048853,
+        "client_dispatch_delay_seconds": 0.0018066640000142797,
+        "itl_seconds": [
+          0.0004595299999436975,
+          0.0020368809999808946,
+          0.0008636170000499988
+        ],
+        "stream_event_times": [
+          790.735641757,
+          790.736101287,
+          790.738138168,
+          790.739001785
+        ],
+        "stream_event_token_counts": [
+          1,
+          1,
+          1,
+          1
+        ],
+        "exact_single_token_events": true,
+        "output_tokens": 4,
+        "usage": {
+          "prompt_tokens": 2048,
+          "total_tokens": 2052,
+          "completion_tokens": 4
+        },
+        "error": null,
+        "output_ids": [
+          700,
+          304,
+          279,
+          1879
+        ],
+        "client_json_encode_cpu_ns": 51441,
+        "client_sse_json_parse_cpu_ns": 70860,
+        "client_trace": {
+          "on_request_start": [
+            {
+              "monotonic": 790.624491438,
+              "chunk_bytes": null
+            }
+          ],
+          "on_connection_create_start": [
+            {
+              "monotonic": 790.624508777,
+              "chunk_bytes": null
+            }
+          ],
+          "on_connection_create_end": [
+            {
+              "monotonic": 790.624756149,
+              "chunk_bytes": null
+            }
+          ],
+          "on_request_headers_sent": [
+            {
+              "monotonic": 790.624761666,
+              "chunk_bytes": null
+            }
+          ],
+          "on_request_chunk_sent": [
+            {
+              "monotonic": 790.624766004,
+              "chunk_bytes": 12848
+            }
+          ]
+        },
+        "ttft_seconds": 0.11121397800002342,
+        "scheduled_arrival_to_first_token_seconds": 0.1130206420000377,
+        "metric_contract": "submission-ttft-half-open-arrivals-v2",
+        "slo_pass": true,
+        "slo_unobservable": false
+      },
+      {
+        "due": 790.622621115,
+        "sent": 790.624536504,
+        "done": 790.739182553,
+        "client_dispatch_delay_seconds": 0.001915389000032519,
+        "itl_seconds": [
+          0.0003819930000190652,
+          0.002030709999985447,
+          0.0009705150000627327
+        ],
+        "stream_event_times": [
+          790.735755836,
+          790.736137829,
+          790.738168539,
+          790.739139054
+        ],
+        "stream_event_token_counts": [
+          1,
+          1,
+          1,
+          1
+        ],
+        "exact_single_token_events": true,
+        "output_tokens": 4,
+        "usage": {
+          "prompt_tokens": 2048,
+          "total_tokens": 2052,
+          "completion_tokens": 4
+        },
+        "error": null,
+        "output_ids": [
+          367,
+          198,
+          271,
+          4710
+        ],
+        "client_json_encode_cpu_ns": 47410,
+        "client_sse_json_parse_cpu_ns": 63061,
+        "client_trace": {
+          "on_request_start": [
+            {
+              "monotonic": 790.624595019,
+              "chunk_bytes": null
+            }
+          ],
+          "on_connection_create_start": [
+            {
+              "monotonic": 790.624611021,
+              "chunk_bytes": null
+            }
+          ],
+          "on_connection_create_end": [
+            {
+              "monotonic": 790.624782518,
+              "chunk_bytes": null
+            }
+          ],
+          "on_request_headers_sent": [
+            {
+              "monotonic": 790.624786708,
+              "chunk_bytes": null
+            }
+          ],
+          "on_request_chunk_sent": [
+            {
+              "monotonic": 790.624790006,
+              "chunk_bytes": 12810
+            }
+          ]
+        },
+        "ttft_seconds": 0.11121933199990508,
+        "scheduled_arrival_to_first_token_seconds": 0.1131347209999376,
+        "metric_contract": "submission-ttft-half-open-arrivals-v2",
+        "slo_pass": true,
+        "slo_unobservable": false
+      }
+    ],
+    "stop_status": 200,
+    "stop_response": "",
+    "engine_metrics_before": null,
+    "engine_metrics_after": null,
+    "traces": [
+      "/tmp/modelos-perf/traces/20261102T050355Z-vllm-prefill-nvfp4/profile/(none)_207.async_llm.1793596629013695063.pt.trace.json.gz",
+      "/tmp/modelos-perf/traces/20261102T050355Z-vllm-prefill-nvfp4/profile/rank0.1793596629201762914.pt.trace.json.gz"
+    ]
+  },
+  {
+    "shape": [
+      4096,
+      1
+    ],
+    "batch": 1,
+    "started_status": 200,
+    "start_response": "",
+    "shape_warmup": "one full same-shape cohort, unique seed, outside measured profile cohort",
+    "client_start_realtime_ns": 1793596640955267095,
+    "client_end_realtime_ns": 1793596641007698915,
+    "before": {
+      "clock_monotonic_ns": 802698891453,
+      "clock_realtime_ns": 1793596640953896538,
+      "minor_faults": 1278084,
+      "major_faults": 2455,
+      "voluntary_context_switches": 271407,
+      "involuntary_context_switches": 1987,
+      "vmstat": {
+        "nr_mlock": 0,
+        "nr_foll_pin_acquired": 91129,
+        "nr_foll_pin_released": 41984,
+        "pswpin": 0,
+        "pswpout": 0,
+        "pgfault": 12638941,
+        "pgmajfault": 4730
+      },
+      "processes": [
+        207,
+        244,
+        245
+      ],
+      "vm_locked_kib": 0,
+      "vm_pinned_kib": 0,
+      "tcp_snmp": {
+        "RtoAlgorithm": 1,
+        "RtoMin": 200,
+        "RtoMax": 120000,
+        "MaxConn": -1,
+        "ActiveOpens": 827,
+        "PassiveOpens": 90,
+        "AttemptFails": 737,
+        "EstabResets": 170,
+        "CurrEstab": 2,
+        "InSegs": 6224,
+        "OutSegs": 6224,
+        "RetransSegs": 0,
+        "InErrs": 0,
+        "OutRsts": 822,
+        "InCsumErrors": 0
+      },
+      "user_cpu_seconds": 103.75999999999999,
+      "system_cpu_seconds": 6.91
+    },
+    "after": {
+      "clock_monotonic_ns": 802752694973,
+      "clock_realtime_ns": 1793596641007699616,
+      "minor_faults": 1278089,
+      "major_faults": 2455,
+      "voluntary_context_switches": 271411,
+      "involuntary_context_switches": 1987,
+      "vmstat": {
+        "nr_mlock": 0,
+        "nr_foll_pin_acquired": 91129,
+        "nr_foll_pin_released": 41984,
+        "pswpin": 0,
+        "pswpout": 0,
+        "pgfault": 12638946,
+        "pgmajfault": 4730
+      },
+      "processes": [
+        207,
+        244,
+        245
+      ],
+      "vm_locked_kib": 0,
+      "vm_pinned_kib": 0,
+      "tcp_snmp": {
+        "RtoAlgorithm": 1,
+        "RtoMin": 200,
+        "RtoMax": 120000,
+        "MaxConn": -1,
+        "ActiveOpens": 827,
+        "PassiveOpens": 90,
+        "AttemptFails": 737,
+        "EstabResets": 170,
+        "CurrEstab": 2,
+        "InSegs": 6235,
+        "OutSegs": 6235,
+        "RetransSegs": 0,
+        "InErrs": 0,
+        "OutRsts": 822,
+        "InCsumErrors": 0
+      },
+      "user_cpu_seconds": 103.81,
+      "system_cpu_seconds": 6.91
+    },
+    "requests": [
+      {
+        "due": 802.700262218,
+        "sent": 802.701707923,
+        "done": 802.752583232,
+        "client_dispatch_delay_seconds": 0.0014457049999236915,
+        "itl_seconds": [],
+        "stream_event_times": [
+          802.75251606
+        ],
+        "stream_event_token_counts": [
+          1
+        ],
+        "exact_single_token_events": true,
+        "output_tokens": 1,
+        "usage": {
+          "prompt_tokens": 4096,
+          "total_tokens": 4097,
+          "completion_tokens": 1
+        },
+        "error": null,
+        "output_ids": [
+          198
+        ],
+        "client_json_encode_cpu_ns": 124652,
+        "client_sse_json_parse_cpu_ns": 169901,
+        "client_trace": {
+          "on_request_start": [
+            {
+              "monotonic": 802.701870308,
+              "chunk_bytes": null
+            }
+          ],
+          "on_connection_reuseconn": [
+            {
+              "monotonic": 802.701914124,
+              "chunk_bytes": null
+            }
+          ],
+          "on_request_headers_sent": [
+            {
+              "monotonic": 802.701933006,
+              "chunk_bytes": null
+            }
+          ],
+          "on_request_chunk_sent": [
+            {
+              "monotonic": 802.701946832,
+              "chunk_bytes": 25499
+            }
+          ]
+        },
+        "ttft_seconds": 0.05080813699998998,
+        "scheduled_arrival_to_first_token_seconds": 0.052253841999913675,
+        "metric_contract": "submission-ttft-half-open-arrivals-v2",
+        "slo_pass": true,
+        "slo_unobservable": false
+      }
+    ],
+    "stop_status": 200,
+    "stop_response": "",
+    "engine_metrics_before": null,
+    "engine_metrics_after": null,
+    "traces": [
+      "/tmp/modelos-perf/traces/20261102T050355Z-vllm-prefill-nvfp4/profile/(none)_207.async_llm.1793596641016488925.pt.trace.json.gz",
+      "/tmp/modelos-perf/traces/20261102T050355Z-vllm-prefill-nvfp4/profile/rank0.1793596641106163003.pt.trace.json.gz"
+    ]
+  },
+  {
+    "shape": [
+      4096,
+      1
+    ],
+    "batch": 4,
+    "started_status": 200,
+    "start_response": "",
+    "shape_warmup": "one full same-shape cohort, unique seed, outside measured profile cohort",
+    "client_start_realtime_ns": 1793596647419025178,
+    "client_end_realtime_ns": 1793596647572278283,
+    "before": {
+      "clock_monotonic_ns": 809162619767,
+      "clock_realtime_ns": 1793596647417624634,
+      "minor_faults": 1287101,
+      "major_faults": 2455,
+      "voluntary_context_switches": 271555,
+      "involuntary_context_switches": 2000,
+      "vmstat": {
+        "nr_mlock": 0,
+        "nr_foll_pin_acquired": 91129,
+        "nr_foll_pin_released": 41984,
+        "pswpin": 0,
+        "pswpout": 0,
+        "pgfault": 12647958,
+        "pgmajfault": 4730
+      },
+      "processes": [
+        207,
+        244,
+        245
+      ],
+      "vm_locked_kib": 0,
+      "vm_pinned_kib": 0,
+      "tcp_snmp": {
+        "RtoAlgorithm": 1,
+        "RtoMin": 200,
+        "RtoMax": 120000,
+        "MaxConn": -1,
+        "ActiveOpens": 830,
+        "PassiveOpens": 93,
+        "AttemptFails": 737,
+        "EstabResets": 170,
+        "CurrEstab": 8,
+        "InSegs": 6294,
+        "OutSegs": 6294,
+        "RetransSegs": 0,
+        "InErrs": 0,
+        "OutRsts": 822,
+        "InCsumErrors": 0
+      },
+      "user_cpu_seconds": 110.37,
+      "system_cpu_seconds": 6.95
+    },
+    "after": {
+      "clock_monotonic_ns": 809317274530,
+      "clock_realtime_ns": 1793596647572279179,
+      "minor_faults": 1287184,
+      "major_faults": 2455,
+      "voluntary_context_switches": 271575,
+      "involuntary_context_switches": 2001,
+      "vmstat": {
+        "nr_mlock": 0,
+        "nr_foll_pin_acquired": 91129,
+        "nr_foll_pin_released": 41984,
+        "pswpin": 0,
+        "pswpout": 0,
+        "pgfault": 12648041,
+        "pgmajfault": 4730
+      },
+      "processes": [
+        207,
+        244,
+        245
+      ],
+      "vm_locked_kib": 0,
+      "vm_pinned_kib": 0,
+      "tcp_snmp": {
+        "RtoAlgorithm": 1,
+        "RtoMin": 200,
+        "RtoMax": 120000,
+        "MaxConn": -1,
+        "ActiveOpens": 830,
+        "PassiveOpens": 93,
+        "AttemptFails": 737,
+        "EstabResets": 170,
+        "CurrEstab": 8,
+        "InSegs": 6338,
+        "OutSegs": 6338,
+        "RetransSegs": 0,
+        "InErrs": 0,
+        "OutRsts": 822,
+        "InCsumErrors": 0
+      },
+      "user_cpu_seconds": 110.53,
+      "system_cpu_seconds": 6.95
+    },
+    "requests": [
+      {
+        "due": 809.16402028,
+        "sent": 809.167632473,
+        "done": 809.276773518,
+        "client_dispatch_delay_seconds": 0.0036121929999808344,
+        "itl_seconds": [],
+        "stream_event_times": [
+          809.276688521
+        ],
+        "stream_event_token_counts": [
+          1
+        ],
+        "exact_single_token_events": true,
+        "output_tokens": 1,
+        "usage": {
+          "prompt_tokens": 4096,
+          "total_tokens": 4097,
+          "completion_tokens": 1
+        },
+        "error": null,
+        "output_ids": [
+          3045
+        ],
+        "client_json_encode_cpu_ns": 128695,
+        "client_sse_json_parse_cpu_ns": 190622,
+        "client_trace": {
+          "on_request_start": [
+            {
+              "monotonic": 809.167807191,
+              "chunk_bytes": null
+            }
+          ],
+          "on_connection_reuseconn": [
+            {
+              "monotonic": 809.167858864,
+              "chunk_bytes": null
+            }
+          ],
+          "on_request_headers_sent": [
+            {
+              "monotonic": 809.167879246,
+              "chunk_bytes": null
+            }
+          ],
+          "on_request_chunk_sent": [
+            {
+              "monotonic": 809.167894521,
+              "chunk_bytes": 25529
+            }
+          ]
+        },
+        "ttft_seconds": 0.10905604799995672,
+        "scheduled_arrival_to_first_token_seconds": 0.11266824099993755,
+        "metric_contract": "submission-ttft-half-open-arrivals-v2",
+        "slo_pass": true,
+        "slo_unobservable": false
+      },
+      {
+        "due": 809.16402028,
+        "sent": 809.167945853,
+        "done": 809.316741575,
+        "client_dispatch_delay_seconds": 0.00392557299994678,
+        "itl_seconds": [],
+        "stream_event_times": [
+          809.316665378
+        ],
+        "stream_event_token_counts": [
+          1
+        ],
+        "exact_single_token_events": true,
+        "output_tokens": 1,
+        "usage": {
+          "prompt_tokens": 4096,
+          "total_tokens": 4097,
+          "completion_tokens": 1
+        },
+        "error": null,
+        "output_ids": [
+          198
+        ],
+        "client_json_encode_cpu_ns": 137245,
+        "client_sse_json_parse_cpu_ns": 212330,
+        "client_trace": {
+          "on_request_start": [
+            {
+              "monotonic": 809.16810191,
+              "chunk_bytes": null
+            }
+          ],
+          "on_connection_reuseconn": [
+            {
+              "monotonic": 809.168125346,
+              "chunk_bytes": null
+            }
+          ],
+          "on_request_headers_sent": [
+            {
+              "monotonic": 809.168135101,
+              "chunk_bytes": null
+            }
+          ],
+          "on_request_chunk_sent": [
+            {
+              "monotonic": 809.168141173,
+              "chunk_bytes": 25499
+            }
+          ]
+        },
+        "ttft_seconds": 0.14871952500004681,
+        "scheduled_arrival_to_first_token_seconds": 0.1526450979999936,
+        "metric_contract": "submission-ttft-half-open-arrivals-v2",
+        "slo_pass": true,
+        "slo_unobservable": false
+      },
+      {
+        "due": 809.16402028,
+        "sent": 809.168162167,
+        "done": 809.316991571,
+        "client_dispatch_delay_seconds": 0.004141886999946109,
+        "itl_seconds": [],
+        "stream_event_times": [
+          809.316974488
+        ],
+        "stream_event_token_counts": [
+          1
+        ],
+        "exact_single_token_events": true,
+        "output_tokens": 1,
+        "usage": {
+          "prompt_tokens": 4096,
+          "total_tokens": 4097,
+          "completion_tokens": 1
+        },
+        "error": null,
+        "output_ids": [
+          198
+        ],
+        "client_json_encode_cpu_ns": 123280,
+        "client_sse_json_parse_cpu_ns": 138754,
+        "client_trace": {
+          "on_request_start": [
+            {
+              "monotonic": 809.168298381,
+              "chunk_bytes": null
+            }
+          ],
+          "on_connection_reuseconn": [
+            {
+              "monotonic": 809.168317212,
+              "chunk_bytes": null
+            }
+          ],
+          "on_request_headers_sent": [
+            {
+              "monotonic": 809.169686834,
+              "chunk_bytes": null
+            }
+          ],
+          "on_request_chunk_sent": [
+            {
+              "monotonic": 809.169706004,
+              "chunk_bytes": 25510
+            }
+          ]
+        },
+        "ttft_seconds": 0.14881232100003672,
+        "scheduled_arrival_to_first_token_seconds": 0.15295420799998283,
+        "metric_contract": "submission-ttft-half-open-arrivals-v2",
+        "slo_pass": true,
+        "slo_unobservable": false
+      },
+      {
+        "due": 809.16402028,
+        "sent": 809.169750008,
+        "done": 809.317217408,
+        "client_dispatch_delay_seconds": 0.005729728000005707,
+        "itl_seconds": [],
+        "stream_event_times": [
+          809.317202542
+        ],
+        "stream_event_token_counts": [
+          1
+        ],
+        "exact_single_token_events": true,
+        "output_tokens": 1,
+        "usage": {
+          "prompt_tokens": 4096,
+          "total_tokens": 4097,
+          "completion_tokens": 1
+        },
+        "error": null,
+        "output_ids": [
+          2061
+        ],
+        "client_json_encode_cpu_ns": 125850,
+        "client_sse_json_parse_cpu_ns": 131511,
+        "client_trace": {
+          "on_request_start": [
+            {
+              "monotonic": 809.169902946,
+              "chunk_bytes": null
+            }
+          ],
+          "on_connection_reuseconn": [
+            {
+              "monotonic": 809.16993662,
+              "chunk_bytes": null
+            }
+          ],
+          "on_request_headers_sent": [
+            {
+              "monotonic": 809.169949848,
+              "chunk_bytes": null
+            }
+          ],
+          "on_request_chunk_sent": [
+            {
+              "monotonic": 809.169955269,
+              "chunk_bytes": 25477
+            }
+          ]
+        },
+        "ttft_seconds": 0.14745253399996727,
+        "scheduled_arrival_to_first_token_seconds": 0.15318226199997298,
+        "metric_contract": "submission-ttft-half-open-arrivals-v2",
+        "slo_pass": true,
+        "slo_unobservable": false
+      }
+    ],
+    "stop_status": 200,
+    "stop_response": "",
+    "engine_metrics_before": null,
+    "engine_metrics_after": null,
+    "traces": [
+      "/tmp/modelos-perf/traces/20261102T050355Z-vllm-prefill-nvfp4/profile/(none)_207.async_llm.1793596647591057433.pt.trace.json.gz",
+      "/tmp/modelos-perf/traces/20261102T050355Z-vllm-prefill-nvfp4/profile/rank0.1793596647878494507.pt.trace.json.gz"
+    ]
+  }
+]

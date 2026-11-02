@@ -1,0 +1,148 @@
+{
+  "file": "/tmp/modelos-perf/resident-download/mixed/mixed/flash-mixed-00009-of-00009.gguf",
+  "file_bytes": 769785152,
+  "version": 3,
+  "data_offset": 832,
+  "tensors": [
+    {
+      "name": "blk.9.ffn_down_exps.weight",
+      "dims": [
+        640,
+        2560,
+        512
+      ],
+      "type": 42,
+      "offset": 0,
+      "file_offset": 832,
+      "padded_bytes": 235929600,
+      "category": "experts"
+    },
+    {
+      "name": "blk.9.ffn_gate_inp.weight",
+      "dims": [
+        2560,
+        512
+      ],
+      "type": 0,
+      "offset": 235929600,
+      "file_offset": 235930432,
+      "padded_bytes": 5242880,
+      "category": "main-other"
+    },
+    {
+      "name": "blk.9.ffn_down_shexp.weight",
+      "dims": [
+        640,
+        2560
+      ],
+      "type": 6,
+      "offset": 241172480,
+      "file_offset": 241173312,
+      "padded_bytes": 1126400,
+      "category": "main-other"
+    },
+    {
+      "name": "blk.9.ffn_gate_shexp.weight",
+      "dims": [
+        2560,
+        640
+      ],
+      "type": 12,
+      "offset": 242298880,
+      "file_offset": 242299712,
+      "padded_bytes": 921600,
+      "category": "main-other"
+    },
+    {
+      "name": "blk.9.ffn_up_shexp.weight",
+      "dims": [
+        2560,
+        640
+      ],
+      "type": 12,
+      "offset": 243220480,
+      "file_offset": 243221312,
+      "padded_bytes": 921600,
+      "category": "main-other"
+    },
+    {
+      "name": "blk.9.ffn_gate_inp_shexp.weight",
+      "dims": [
+        2560
+      ],
+      "type": 0,
+      "offset": 244142080,
+      "file_offset": 244142912,
+      "padded_bytes": 10240,
+      "category": "main-other"
+    },
+    {
+      "name": "blk.9.hc_ffn_inject.weight",
+      "dims": [
+        10240,
+        4
+      ],
+      "type": 12,
+      "offset": 244152320,
+      "file_offset": 244153152,
+      "padded_bytes": 23040,
+      "category": "main-other"
+    },
+    {
+      "name": "blk.9.hc_ffn_norm.weight",
+      "dims": [
+        10240
+      ],
+      "type": 0,
+      "offset": 244175360,
+      "file_offset": 244176192,
+      "padded_bytes": 40960,
+      "category": "main-other"
+    },
+    {
+      "name": "blk.9.hc_ffn_down.weight",
+      "dims": [
+        10240,
+        320
+      ],
+      "type": 12,
+      "offset": 244216320,
+      "file_offset": 244217152,
+      "padded_bytes": 1843200,
+      "category": "main-other"
+    },
+    {
+      "name": "blk.9.hc_ffn_up.weight",
+      "dims": [
+        320,
+        10240
+      ],
+      "type": 6,
+      "offset": 246059520,
+      "file_offset": 246060352,
+      "padded_bytes": 2252800,
+      "category": "main-other"
+    },
+    {
+      "name": "output.weight",
+      "dims": [
+        2560,
+        248320
+      ],
+      "type": 14,
+      "offset": 248312320,
+      "file_offset": 248313152,
+      "padded_bytes": 521472000,
+      "category": "main-other"
+    }
+  ],
+  "totals": {
+    "experts": 235929600,
+    "main-other": 533854720
+  },
+  "meta": {
+    "split.no": 8,
+    "split.count": 9,
+    "split.tensors.count": 1224
+  }
+}

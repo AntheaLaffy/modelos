@@ -1,0 +1,82 @@
+[
+  {
+    "shape": [
+      512,
+      1
+    ],
+    "batch": 1,
+    "started_status": 404,
+    "start_response": "{\"detail\":\"Not Found\"}",
+    "shape_warmup": "one full same-shape cohort, unique seed, outside measured profile cohort"
+  },
+  {
+    "shape": [
+      512,
+      1
+    ],
+    "batch": 4,
+    "started_status": 404,
+    "start_response": "{\"detail\":\"Not Found\"}",
+    "shape_warmup": "one full same-shape cohort, unique seed, outside measured profile cohort"
+  },
+  {
+    "shape": [
+      1024,
+      1
+    ],
+    "batch": 1,
+    "started_status": 404,
+    "start_response": "{\"detail\":\"Not Found\"}",
+    "shape_warmup": "one full same-shape cohort, unique seed, outside measured profile cohort"
+  },
+  {
+    "shape": [
+      1024,
+      1
+    ],
+    "batch": 4,
+    "started_status": 404,
+    "start_response": "{\"detail\":\"Not Found\"}",
+    "shape_warmup": "one full same-shape cohort, unique seed, outside measured profile cohort"
+  },
+  {
+    "shape": [
+      2048,
+      4
+    ],
+    "batch": 1,
+    "started_status": 404,
+    "start_response": "{\"detail\":\"Not Found\"}",
+    "shape_warmup": "one full same-shape cohort, unique seed, outside measured profile cohort"
+  },
+  {
+    "shape": [
+      2048,
+      4
+    ],
+    "batch": 4,
+    "started_status": 404,
+    "start_response": "{\"detail\":\"Not Found\"}",
+    "shape_warmup": "one full same-shape cohort, unique seed, outside measured profile cohort"
+  },
+  {
+    "shape": [
+      4096,
+      1
+    ],
+    "batch": 1,
+    "started_status": 404,
+    "start_response": "{\"detail\":\"Not Found\"}",
+    "shape_warmup": "one full same-shape cohort, unique seed, outside measured profile cohort"
+  },
+  {
+    "shape": [
+      4096,
+      1
+    ],
+    "batch": 4,
+    "started_status": 404,
+    "start_response": "{\"detail\":\"Not Found\"}",
+    "shape_warmup": "one full same-shape cohort, unique seed, outside measured profile cohort"
+  }
+]

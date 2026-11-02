@@ -1,0 +1,8 @@
+{
+  "machine": "g485 / modelos-vfio / RTX 5090 VFIO",
+  "date_utc": "20261102T033608Z",
+  "original_boundary_sha256": "b2b5ccdfdcfda7232f60b85591a286a79b9e194e588fa0f6ff264b24eaf23de8",
+  "actual_output_boundary": "Pretokenized input IDs, input tokenization excluded. TRT explicitly detokenize=false, token-ID streaming output. It differs from server text detokenization retained by vLLM/SGLang.",
+  "evidence": "frozen source/bench.py request body",
+  "numeric_results_changed": false
+}

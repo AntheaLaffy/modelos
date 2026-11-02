@@ -48,7 +48,7 @@ and efficient memory access are prerequisites.
 ## Normal execution and trace accounting
 
 The completed vLLM run
-[`20261101T191732Z-vllm`](results/20261101T191732Z-vllm/trace-summary.json)
+[`20261101T191732Z-vllm`](results/20261101T191732Z-vllm/trace-summary-v2.json)
 used vLLM 0.32.0, Torch 2.13.0+cu130, CUDA graphs and an 8192-token budget.
 Its post-matrix profile covers 32 forward steps (the initial request forward
 plus 31 decode), 128 prompt IDs and 32 output IDs. This early profile reused
@@ -68,7 +68,7 @@ Machine/date: **g485 RTX 5090 VFIO, 2026-11-01 UTC**, versions above.
 | GPU activity fraction | 16.89% | 71.99% |
 | Kernel calls / forward | 1823.66 | 353.44 |
 | CPU CUDA launch API sum / forward | 4.347 ms | 0.259 ms |
-| CUDA API interval union / forward | 4.517 ms | 0.328 ms |
+| CUDA API interval union / forward | 4.517 ms | 0.327 ms |
 | Framework CPU interval union / forward | 13.742 ms | 0.441 ms |
 | GPU memcpy sum / forward | 0.000605 ms | 0.001951 ms |
 
@@ -94,6 +94,10 @@ from Kineto. GPU busy fraction is the union of measured GPU intervals divided
 by first-to-last GPU activity span. Gaps are the complement. API launch time,
 framework CPU time and GPU time overlap and must never be added together.
 A CUDA graph launch is one CPU API call even when it executes many GPU kernels.
+CPU/API accounting now selects every intersecting interval and clips both
+ends to the GPU span. The [A09 correction](metric-corrections.md#a09-all-intersecting-cpuapi-trace-intervals)
+retains old summaries and reports the small CPU/API differences; all GPU
+unions/gaps and their ceiling arithmetic remain unchanged.
 
 Profiles run after the uninstrumented matrix. They cannot be used as the
 matrix's latency samples. Whole-generation profiles explicitly include prefill;
@@ -113,10 +117,10 @@ their bounded summaries and hashes are retained with the run.
 
 Machine/date/version: **g485 RTX 5090 VFIO, 2026-11-01 UTC, SGLang 0.5.23,
 Torch 2.14.1+cu130, Triton 3.8.0, BF16, attention=triton, chunked-prefill=8192**.
-The uninstrumented 128/128 B1 matrix delivers 757.31 output token/s, with
+The original uninstrumented 128/128 B1 matrix delivers 757.31 output token/s, with
 median ITL 1.2753 ms. This supersedes vLLM as the B1 reference for ceiling
 calculations. The dedicated
-[`20261101T200049Z-sglang`](results/20261101T200049Z-sglang/trace-summary.json)
+[`20261101T200049Z-sglang`](results/20261101T200049Z-sglang/trace-summary-v2.json)
 profile uses a fresh 128-token prompt and 32 outputs (one prefill plus 31 decode
 forwards), with native CUDA graphs and prefix cache retained. It is a diagnostic
 profile after warmup, not a throughput matrix.
@@ -130,7 +134,7 @@ profile after warmup, not a throughput matrix.
 | GPU kernel calls | 359.156 |
 | CPU launch API sum | 0.200152 ms |
 | CUDA API interval union | 0.449932 ms |
-| Framework CPU interval union | 0.304969 ms |
+| Framework CPU interval union | 0.305063 ms |
 | GPU memcpy sum | 0.002824 ms |
 
 Trace SHA256:

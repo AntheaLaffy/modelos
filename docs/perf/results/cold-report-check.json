@@ -1,0 +1,13 @@
+{
+  "machine": "g485 / modelos-vfio / RTX 5090 VFIO",
+  "analysis_date_utc": "2026-11-01T22:20:39Z",
+  "pass": true,
+  "runs": [
+    "20261101T205409Z-vllm",
+    "20261101T205739Z-sglang",
+    "20261101T210231Z-trtllm",
+    "20261101T210532Z-eager"
+  ],
+  "matched_grouped_cells": 57,
+  "scope": "isolated CPU-only report consolidation from copied immutable metrics/corrected rows, with every raw-request path unavailable; canonical reports untouched"
+}
