@@ -1,0 +1,17 @@
+{
+  "name": "chunk2-bounds2",
+  "parent": "chunk2",
+  "sched": "clc",
+  "sms": 170,
+  "threads": 320,
+  "generic": true,
+  "splits": 8,
+  "min_ctas": 2,
+  "profile": false,
+  "chunk_divisor": 2,
+  "ring": 65536,
+  "sstages": 1,
+  "cluster": 1,
+  "changed_axis": "min_ctas",
+  "source": "/workspaces/megakernel/optimization/sources/chunk2-bounds2"
+}

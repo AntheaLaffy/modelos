@@ -35,7 +35,7 @@ dirty work remain untouched. No subagents are used.
 
 ## Accepted launch configuration and rejected controls
 
-The running best is now **585.071 tok/s (1.1445x over 511.2)** with the
+The best launch-only setting is **585.071 tok/s (1.1445x over 511.2)** with the
 upstream `static` cooperative scheduler and all 170 resident CTAs. All
 320 short tokens and every 128-token warm/timed output match exactly.
 The extension binary hash is identical to the reference: this gain changes
@@ -107,7 +107,8 @@ It passes the same token gates, but its rate is excluded from optimization
 selection. Normal rates above use the uninstrumented binaries. Times to
 first token include all prompt processing and the first head; continuation
 covers the remaining 127 generated tokens. This is a warm GPU request,
-not TCP, tokenization or cold loading.
+not TCP, tokenization or cold loading. The API delivers the generated-ID array
+only at request completion; these device timestamps are not streaming TTFT.
 
 The CLC reference's three-repeat medians are 108.746 ms to first output,
 141.066 ms for the remaining 127 outputs, 0.000416 ms of kernel tail, and
@@ -115,5 +116,70 @@ The CLC reference's three-repeat medians are 108.746 ms to first output,
 43.5% is time to first output and 56.5% continuation. Removing host gaps
 cannot explain the scheduling gain; this residual is not a pure OS cost.
 
-Kernel tuning and its new native pair are still in progress. The 1.3x target
-has not yet been reached at this checkpoint.
+The final kernel result below reaches the target. Its new native OS pair is
+reported separately when that gate completes.
+
+The static scheduler's separate timestamp control passes the same numerical
+checks: 92.971 ms to the first generated ID, 125.688 ms for the remaining
+127 IDs, and 0.052262 ms host/copy/allocation/launch residual. Compared with
+the CLC control, both device phases improve; no OS change is involved.
+
+Further one-variable kernel controls: reducing attention splits from eight
+to one with static scheduling gives 564.533 tok/s; halving the weight-copy
+chunks while retaining two stages gives 448.674 tok/s; allowing two CTAs/SM
+for that smaller-chunk candidate gives 427.836 tok/s. All pass exact tokens
+and are rejected as slower. The first layer-major prefill draft hung and has no eligible rate. Mapped
+progress instrumentation localized the hang to reusing shared mbarriers
+when switching to continuation. The accepted patch invalidates these
+objects after all CTA roles join, before reinitialization. Instrumented
+diagnostic runs are never performance results.
+
+## Target reached: layer-major parallel prefill
+
+**740.884 tok/s, 1.4493x over 511.2.** Three warm measured rates are
+740.621, 741.550 and 740.884 tok/s (request times 172.828, 172.612 and
+172.767 ms). All five short streams match 320/320 CPU/FP32 tokens; the
+128-token warm output and all three timed outputs match exactly. Selection
+uses this uninstrumented build, not the timestamp control's faster number.
+[Complete outputs and timing](parallel-prefill-v3/result.json),
+[fixed-shape guest manifest](parallel-prefill-v3/manifest.json).
+
+The only new experiment axis relative to static 170 is `prefill_parallel`.
+The existing DPS QKV, norm, RoPE, attention, projections, MLP and head math
+is retained. Prompt positions have private activation/synchronization
+workspaces and share the model KV cache. Tickets traverse a layer across
+positions, so successive positions reuse the layer's weights in cache.
+Per-head readiness waits until every prompt position has published normalized
+K/V for that layer; causal attention still reads only its own prefix. The
+last prompt position alone executes the head. Then the same cooperative
+launch switches to the original sequential decode worker. All shared
+mbarriers are invalidated after every CTA role joins, before reuse.
+
+This path handles 2..128 prompt positions under static scheduling and retains
+the upstream sequential path otherwise. It adds position workspaces, not
+multi-request B4/B16 or a block-table KV implementation. Final configuration:
+170 physical SMs / 170 resident CTA slots, 320 threads (8 compute + 1 load +
+1 scheduler warp), 81,664 required shared bytes, two 32,768-byte weight
+stages, one scheduler stage, CLC **off**, static cooperative scheduler,
+cluster 1, FP16 weights/activation. Stock compilation uses 124 registers,
+no stack frame and no spills. The native-compatible wrapper uses 126
+registers and allocates 81,920 shared bytes; it is a different binary and
+its copy/barrier compatibility cost must be separated from the OS delta.
+
+The numerical-qualified timestamp control reports 41.604 ms to first output,
+130.339 ms for the remaining 127 IDs, 0.000928 ms tail and 0.052683 ms host
+residual. Versus the static timestamp control, prefill-to-first-output drops
+55.3%; continuation is 3.7% slower. The overall gain comes predominantly
+from prompt scheduling/cache reuse, not launch elimination or an OS change.
+These are device phase measurements, not externally streamed response times.
+
+The cumulative B1 result exceeds 664.56, so optimization **stops here as the
+operator requested**. No further cluster/register/tile or B4/B16 experiments
+are claimed. The requested native gate still follows. The established
+SGLang comparison is 757.3 tok/s; this 740.884 result remains about 2.2%
+below it and does not replace its measurement with a new benchmark.
+
+Apply [the static default patch](../../../serve/megakernel/dps-static-default.patch)
+and [the parallel-prefill patch](../../../serve/megakernel/dps-parallel-prefill.patch)
+to a separate checkout of the pinned upstream. Neither is applied to the
+retained reference checkout. [Patch/build details](../../../serve/megakernel/README.md).

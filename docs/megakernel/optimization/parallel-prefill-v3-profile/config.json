@@ -1,0 +1,18 @@
+{
+  "name": "parallel-prefill-v3-profile",
+  "parent": "parallel-prefill-v3",
+  "sched": "static",
+  "sms": 170,
+  "threads": 320,
+  "generic": false,
+  "splits": 8,
+  "min_ctas": 1,
+  "profile": true,
+  "chunk_divisor": 1,
+  "prefill_parallel": true,
+  "ring": 65536,
+  "sstages": 1,
+  "cluster": 1,
+  "changed_axis": "profile",
+  "source": "/workspaces/megakernel/optimization/sources/parallel-prefill-v3-profile"
+}

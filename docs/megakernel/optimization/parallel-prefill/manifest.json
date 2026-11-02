@@ -1,0 +1,121 @@
+{
+  "command": [
+    "qemu-system-x86_64",
+    "-machine",
+    "q35,accel=kvm",
+    "-cpu",
+    "host,host-phys-bits=on",
+    "-global",
+    "q35-pcihost.pci-hole64-size=128G",
+    "-smp",
+    "4",
+    "-m",
+    "24576",
+    "-nodefaults",
+    "-display",
+    "none",
+    "-serial",
+    "stdio",
+    "-no-reboot",
+    "-monitor",
+    "none",
+    "-net",
+    "none",
+    "-kernel",
+    "/boot/vmlinuz-6.12.113+deb13-amd64",
+    "-initrd",
+    "/workspaces/megakernel/init.cpio.gz",
+    "-append",
+    "console=ttyS0 panic=-1 efi=noruntime",
+    "-virtfs",
+    "local,path=/workspaces/build/perf/root,mount_tag=perfroot,security_model=none,readonly=on",
+    "-virtfs",
+    "local,path=/workspaces,mount_tag=workspace,security_model=none",
+    "-virtfs",
+    "local,path=/workspaces/megakernel,mount_tag=perflocal,security_model=none",
+    "-drive",
+    "if=pflash,format=raw,unit=0,file=/usr/share/OVMF/OVMF_CODE_4M.fd,readonly=on",
+    "-drive",
+    "if=pflash,format=raw,unit=1,file=/workspaces/megakernel/runs/20261102T053600Z/vars.fd",
+    "-device",
+    "vfio-pci,host=0000:02:00.0",
+    "-device",
+    "vfio-pci,host=0000:02:00.1",
+    "-device",
+    "vfio-pci,host=0000:00:0d.0",
+    "-device",
+    "vfio-pci,host=0000:00:0d.2"
+  ],
+  "before": {
+    "0000:02:00.0": {
+      "vendor": "0x10de",
+      "driver": "vfio-pci"
+    },
+    "0000:02:00.1": {
+      "vendor": "0x10de",
+      "driver": "vfio-pci"
+    },
+    "0000:00:0d.0": {
+      "vendor": "0x8086",
+      "driver": "vfio-pci"
+    },
+    "0000:00:0d.2": {
+      "vendor": "0x8086",
+      "driver": "vfio-pci"
+    }
+  },
+  "job": "set -eu\nexport PATH=/workspaces/venvs/perf-vllm/bin:/usr/bin:/bin\nexport CUDA_HOME=/workspaces/build/perf/cuda/nvidia/cu13\nexport PATH=$CUDA_HOME/bin:$PATH\nexport LD_LIBRARY_PATH=/workspaces/venvs/perf-vllm/lib/python3.12/site-packages/nvidia/cu13/lib:/workspaces/venvs/perf-vllm/lib/python3.12/site-packages/torch/lib:/usr/lib\nexport HOME=/workspaces/megakernel/home\nexport TORCH_EXTENSIONS_DIR=/workspaces/megakernel/torch-extensions\nexport HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 OMP_NUM_THREADS=4 MAX_JOBS=4\nexport PYTHONDONTWRITEBYTECODE=1 TORCH_CUDA_ARCH_LIST=12.0\ncd /workspaces/repository\nDPS_EXPERIMENT=/workspaces/megakernel/optimization/configs/parallel-prefill.json CUDA_CACHE_MAXSIZE=134217728 python serve/megakernel/optimize-dps.py\n",
+  "init_sha256": "aef876b59a4b0d6ca0edcb7a6ddb7e529eb715bd2df58fcf998f98c75e0746d6",
+  "job_sha256": "751bda1cdae32cd0dc99913d65929d647eb45e8aa3ec8ea56af8d06f60c8e0b0",
+  "boundary": "stock Linux 6.12.113, NVIDIA 615.78.08, 4 vCPU, 24 GiB; not ModelOS",
+  "repository_revision": "9483b042113e75e276a41d6a83329680269fa198",
+  "script_sha256": {
+    "normalize-l1.py": "66ca10f9d0e8dcae073788d6725f2502065b007507a5f9954d03d31134f65290",
+    "qwen-fp32.py": "7fd80125e4fe4ea488081e2e8c6ee248308567a07571e9ca3d639256b66d06b3",
+    "dps-phases.py": "5f8638d24d11bb508e16b9318c7f506d9f79dae2adec5870cb5d5a962e31e80f",
+    "dps-chunks.py": "ecf05e20173c1a06fe84e7fd297677fbabf96ca86f10d302ab5dcbd50e92ce16",
+    "prepare-dps-l1.py": "3a2b21143b287e884cf793fc86e606403f5739d7f44ee840504c96d8fc4f862d",
+    "stock-guest.py": "01c568ff04b27c7b7ec577a7b9f9ab91669527b27c1506e35428743b7873f2ba",
+    "patch-native.py": "5c25b72431f728bf1980772245bc52bdbcf26a8a1d38c7b3bb77e172a3e7ef13",
+    "dps-prefill.py": "f2a86bdfcb0da2c4db82b8d4c279d1e0afafac030e0fa48217f57b53209b12fc",
+    "source-audit.py": "74b0904b45f2b22572df5aa49af5ad18f72597119fa3b1208f6f5740a4273059",
+    "prepare-fp16.py": "c18e95c7a0b806a39e4f27a8cc0281c7a630b9e8a850916e15022b062d44b746",
+    "report-dps-experiments.py": "59dc3ba8f11d42abb8ca8355a221982af146d1b3e70666943d16f95be8d70d1c",
+    "qualify-amk.py": "5859abc2329d9b14b27a5e3710ee55da1f03aa330010d8bfee2062b4f80b4863",
+    "prepare-dps-experiment.py": "18bfabce0dbe026b4645f64ab4b34e350683c0c104680cb0fe17b469fbe00be2",
+    "probe-native.py": "66bcb9053642ab0faa9b28b1671296ff85367f4b76285455143225b09ee64c65",
+    "qualify-qwen.py": "f5651261ff2e380f204b5d86c64ff621edcead0135d73d9d5db9e195e60d56e4",
+    "optimize-dps.py": "33b79371d54d7e6cc4830fb2fab580c667274d70cf838e3bcc92a55bc2a6a116",
+    "dps-warps.py": "4009e974478041f86d1128f090d57942689a30d065258da9d2d73be1ad4309ec",
+    "qualify-dps.py": "8ac9d9121d18cf999627f4589e0f68e08184c4b6af21424f1e30faffacf298c9",
+    "qualify-mirage.py": "80068cda5835d780967f7b0620221239f881d6b4881d00f893ee420a254e6bda",
+    "record-l1.py": "43e4e453b64fb76805bba3010e8bdf3105bc014979d67ede5ec6f3c31684f675",
+    "analyze-native.py": "a3b04d5849d51fad6dbc42e73e41025df76f924c52f66e59b6c5477dfa347d15",
+    "prepare-record.py": "cda42a70180c8c4905c811b3b05b344a3f5fe56897a6455382a5b185a661b454",
+    "header-l1.py": "ee8129f904649ab5e42b5cde12c052f3439ada0d3db69cf28f1a663835eb934d"
+  },
+  "checkpoint_sha256": {
+    "model.safetensors": "f47f71177f32bcd101b7573ec9171e6a57f4f4d31148d38e382306f42996874b"
+  },
+  "qemu_exit": 0,
+  "after": {
+    "0000:02:00.0": {
+      "vendor": "0x10de",
+      "driver": "vfio-pci"
+    },
+    "0000:02:00.1": {
+      "vendor": "0x10de",
+      "driver": "vfio-pci"
+    },
+    "0000:00:0d.0": {
+      "vendor": "0x8086",
+      "driver": "vfio-pci"
+    },
+    "0000:00:0d.2": {
+      "vendor": "0x8086",
+      "driver": "vfio-pci"
+    }
+  },
+  "console_sha256": "85fb4396acd6a213c930a114e55132c30096bcd406f8e361ced0a47b3f800af7",
+  "pass": false
+}

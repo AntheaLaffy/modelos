@@ -13,8 +13,8 @@ public=repo/'docs/megakernel/optimization'
 short=json.loads((repo/'docs/minimal-serve/reference.json').read_text())['cases']
 shape=json.loads((repo/'docs/gpu-serve/l1-parallel-128-reference.json').read_text())['cases'][0]
 rows=[]
-defaults={'generic':False,'splits':8,'min_ctas':1,'profile':False,'chunk_divisor':1}
-axes=['sched','sms','threads','generic','splits','min_ctas','profile','chunk_divisor','ring','sstages','cluster']
+defaults={'generic':False,'splits':8,'min_ctas':1,'profile':False,'chunk_divisor':1,'prefill_parallel':False}
+axes=['sched','sms','threads','generic','splits','min_ctas','profile','chunk_divisor','prefill_parallel','ring','sstages','cluster']
 for config_file in sorted((base/'configs').glob('*.json')):
  cfg=json.loads(config_file.read_text());name=cfg['name']
  guest=base/f'guest-{name}.log'

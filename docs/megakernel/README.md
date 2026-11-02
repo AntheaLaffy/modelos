@@ -1,6 +1,14 @@
 # Megakernel qualification and native replay on RTX 5090
 
-**DPS is the fastest qualified candidate on stock Linux: 511.241 output
+Operator 49 optimization: **DPS now qualifies at 740.884 tok/s** with static
+scheduling and layer-major parallel prefill, **1.4493x** over 511.2. All
+320 short tokens and warm/three timed 128-token outputs match CPU/FP32.
+Tuning stops at the requested 1.3x threshold; B4/B16 is not implemented.
+[Accepted patches, full configuration and phase attribution](optimization/README.md).
+The following section retains the original qualification and historical OS
+pair; the optimized same-cubin pair is reported separately.
+
+**Before operator 49, DPS was the fastest qualified candidate on stock Linux: 511.241 output
 token/s at 128 input / 128 output, B1.** Its whole-request cubin now runs
 through recorded L1 bring-up in the kernel-only ModelOS guest. The
 port-compatible engine measures **357.607 on Linux and 360.061 on ModelOS**.
