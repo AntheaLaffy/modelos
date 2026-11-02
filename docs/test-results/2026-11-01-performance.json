@@ -2,9 +2,9 @@
   "suite": "performance",
   "status": "not_run",
   "pass": null,
-  "commit": "502f1f2fb6d69eb829e02164c335787572741f3b",
+  "commit": "cb52217e889964016515adbe793fc2079a3929aa",
   "reason": "Protocol only; qualified same-backend service, controlled hardware and frozen workload/tuning manifests are prerequisites",
-  "design_sha256": "e1cc2a071f65f058c3ba89fe6b8b069b40547512aff5d530ba49549e82d6f42e",
+  "design_sha256": "45256f75844bd02296405b61ddafbab2d858fb2b82339f1cedd48bb311fd435a",
   "design_source": "docs/design.md sections 0, 2 and 12; quotes 41/45 make performance and measured launch mechanisms primary, with C3 deferred. Sampling choices are test-lane proposals.",
   "claims": [
     "C1",
@@ -40,8 +40,8 @@
       "Linux qualified mature megakernel or standard fast-kernel Graph set (quote 48)"
     ],
     "engine_contract": {
-      "source": "Governing design section 0, quote 48",
-      "preference": "Qualified mature megakernel framework for the target architecture; otherwise qualified standard fast-kernel set under CUDA Graph, including flash-attention-style attention and cuBLASLt/Triton GEMMs",
+      "source": "Design section 0 and engine baseline; governing quotes 48/49",
+      "preference": "Qualified Qwen DPS sm_120a is the selected reference; optimize pinned upstream/fork/patch candidates with exact-token gates, then compare identical engine binaries across Linux and ModelOS. Standard optimized Graph kernels remain the documented fallback for unsupported cells",
       "equality": "Use the same engine, compiled kernels, math/precision and resource contract on Linux and ModelOS; freeze exact framework/version/compiler/cubin/layout identities",
       "admission": "Independent model/shape numerics and actual kernel-only execution must qualify the selected engine before primary performance sampling; missing support remains blocked/not_run",
       "handwritten": "Functional validation and smallest-size experiment only; legacy handwritten controls are not eligible primary-performance wins",
@@ -133,7 +133,9 @@
     "tokens_per_joule": "Useful generated/training tokens actually completed/received within the energy window divided by total machine energy in that identical window; gateway energy separate and consistent. Cohort-after-drain tokens require a separate drain-inclusive energy interval",
     "trace_interval_accounting": "For [a,b), select every event with start<b and end>a, clip to [max(start,a),min(end,b)), then union per resource; report CPU/API and GPU intervals separately",
     "uncertainty": "All five paired repetitions and paired effect distribution/95% bootstrap CI, seed 0, 10000 resamples; no single-run speedup",
-    "timing_boundary": "Steady state excludes model load/boot/tokenization; report load, recovery and kexec separately, never mix boundaries"
+    "timing_boundary": "Steady state excludes model load/boot/tokenization; report load, recovery and kexec separately, never mix boundaries",
+    "prefill_prompt_tps": "Useful prompt tokens for completed requests / full matched admission-to-first-token seconds; also report event-window prompt processing throughput, TTFT and separately bracketed GPU prefill duration. Include copies/scheduling/TCP in whole-path comparisons",
+    "single_output_ITL": "For one generated token ITL has no sample: report null/not_applicable, never zero. Goodput/capacity require the frozen TTFT SLO and success; ITL applies only to multi-output profiles"
   },
   "required_scene_extension": {
     "status": "not_run",
@@ -198,5 +200,62 @@
       "allocation/page faults"
     ],
     "os_win": "Only a benefit that tuned Linux with the same kernels and engine cannot match counts as OS effect; transplantable kernel improvements are reported separately"
+  },
+  "operator_49_53_extension": {
+    "status": "not_run",
+    "source": "Governing quotes 49-53; shapes/row expansion are test-lane proposals",
+    "rows": [
+      {
+        "platform": "RTX 5090",
+        "model": "Qwen3-0.6B",
+        "shape": "512 input / 1 output",
+        "precision": "Original frozen matrix precision"
+      },
+      {
+        "platform": "RTX 5090",
+        "model": "Llama-3.2-1B",
+        "shape": "512 input / 1 output",
+        "precision": "Original frozen matrix precision"
+      },
+      {
+        "platform": "RTX 5090",
+        "model": "Qwen3-8B",
+        "shape": "512 input / 1 output",
+        "precision": "Original frozen matrix precision"
+      },
+      {
+        "platform": "GB10",
+        "model": "Qwen3-30B-A3B",
+        "shape": "512 input / 1 output",
+        "precision": "Original frozen matrix precision"
+      },
+      {
+        "platform": "RTX 5090",
+        "model": "Qwen3.8 27B requested label; exact checkpoint unresolved",
+        "precision": "NVFP4",
+        "shape": "128/128"
+      },
+      {
+        "platform": "RTX 5090",
+        "model": "Qwen3-0.6B",
+        "precision": "NVFP4 candidate",
+        "shape": "128/128"
+      },
+      {
+        "platform": "32 GB host RAM + 32 GB GPU",
+        "model": "Qwen3.8-Flash-Next requested label; exact checkpoint unresolved",
+        "precision": "Freeze supported low precision, including 2-3 bit if selected",
+        "shape": "512/1",
+        "placement": "Rare weights such as N-gram embeddings/cold vocabulary on disk; experts in RAM/VRAM, attention/KV placement declared and counted"
+      }
+    ],
+    "inherited_axes": "Seven systems, two arrival timing profiles, two backgrounds, four offered rates, five paired repetitions; launch extension uses three same-engine systems and four mechanisms",
+    "primary_logical_cells": 3920,
+    "launch_logical_cells": 6720,
+    "count": "7 rows * 7 systems * 2 arrivals * 2 backgrounds * 4 rates * 5 repetitions; launch replaces seven systems with 3 * 4",
+    "blockers": "Freeze exact model/tokenizer/checkpoint, precision/quantizer/scales/reference, shaped token IDs, backend support and native context/resource bounds. CPU fixture max context 256 does not execute 512/1. Unsupported cells stay explicit not_run/unsupported",
+    "quantization_gate": "Independent declared-precision reference plus frozen quality tolerance and task-quality report; do not demand quantized output equal FP32 by assumption. Same quantized weights/math/layout and numerically qualified binaries for paired OS controls",
+    "offload_gate": "Prove resident experts plus all host/GPU buffers fit the separate 32 GB budgets; otherwise unsupported. Freeze disk/cache cold-warm state, NVMe throughput, moved/read bytes, staging/prefetch and allocations. No capacity/fit or speed is inferred from nominal bit width",
+    "scope": "Additional protocol cells only, not executed; do not add overlapping cells as unique runs without identical manifest checks"
   }
 }

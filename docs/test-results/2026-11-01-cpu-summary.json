@@ -1,11 +1,11 @@
 {
-  "run": "2026-11-01-022031Z-2705975",
-  "commit": "252bf5a8cc1349a6f40730bb45f3bbc37f684f51",
-  "overall": "pass",
+  "run": "2026-11-01-030716Z-2750891",
+  "commit": "6fc6ce12a9c788c8b613bca891d8ab203879e6e7",
+  "overall": "fail",
   "suites": [
     {
       "suite": "unit",
-      "started_utc": "2026-11-02T02:20:57.205893+00:00",
+      "started_utc": "2026-11-02T03:07:35.585479+00:00",
       "checks": {
         "fresh_reference_matches_pin": true,
         "layer_numerics": "numerics.json",
@@ -13,22 +13,22 @@
         "domain_lifecycle": "covered by integration on the real kernel; no standalone host domain unit API"
       },
       "status": "pass",
-      "seconds": 137.4691653251648,
-      "commit": "252bf5a8cc1349a6f40730bb45f3bbc37f684f51",
-      "run": "2026-11-01-022031Z-2705975",
-      "evidence": "2026-11-01-022031Z-2705975/evidence"
+      "seconds": 105.28305530548096,
+      "commit": "6fc6ce12a9c788c8b613bca891d8ab203879e6e7",
+      "run": "2026-11-01-030716Z-2750891",
+      "evidence": "2026-11-01-030716Z-2750891/evidence"
     },
     {
       "suite": "kernel",
-      "started_utc": "2026-11-02T02:23:14.675147+00:00",
+      "started_utc": "2026-11-02T03:09:20.868708+00:00",
       "checks": {
         "modelos-trim-cpu": {
           "bzImage_bytes": 644096,
           "bzImage_limit": 708608,
-          "image_sha256": "741838f1e2b61a4e2f3d9741f7d8e0461b4aeb666c998fe23b2b8531400e7fe3",
+          "image_sha256": "f2789c48c054050c78d675627a21b401ddf859708eb1e042b0d77dc434c4bf3e",
           "config_sha256": "d80307ffbc3d8a7986f76124cfeab64e1cd390c866c36f73e3003c2ddb84bc04",
-          "vmlinux_bytes": 10999720,
-          "vmlinux_sha256": "0581547647ecea1dbe2d80af517088d910e5c3d2e97d2943a480ba4285809c49",
+          "vmlinux_bytes": 10999496,
+          "vmlinux_sha256": "4259be19c5239e3368769a0c1dd5f7ef01e6068a60c273f54887d34560a907a9",
           "entry_audit_pass": true,
           "entry_audit": {
             "file": "/workspaces/build/modelos-trim-cpu/vmlinux",
@@ -43,10 +43,10 @@
             "definition": "Static final-ELF check, not a runtime transition counter or hardware proof. Kernel IRET remains for IRQ/NMI return."
           },
           "size_pass": true,
-          "trim_record_selector": "sysfs/modelos-trim-cpu/after",
+          "trim_record_selector": "route/modelos-trim-cpu/after",
           "trim_record_provenance": {
-            "record": "docs/kernel-trim/controls/summary.json",
-            "recorded_vmlinux_sha256": "5c6afc3f156d06e83d075e0ca27a77a70604476686eb2d53ca0d85ba4c9a179c",
+            "record": "docs/kernel-trim/dispatch/summary.json",
+            "recorded_vmlinux_sha256": "1dc06d5826d7db51fe63f0dd18bde4d12d10eb4f66bcaba3b21dfaa639d6ef07",
             "actual_matches": false,
             "acceptance": "Informational only: timestamps/compiler/build paths may change the hash"
           },
@@ -55,10 +55,10 @@
         "modelos-trim-cpu-rust": {
           "bzImage_bytes": 644096,
           "bzImage_limit": 708608,
-          "image_sha256": "81f6f84f16325539201abffa44338589a9399a851cd79f9a50c246c532cc34d6",
+          "image_sha256": "41ca28d55c414f3a47fa1240ab82696add238c26697465780f5c88d328a6488c",
           "config_sha256": "943d280a8fee0d23295eadb34bde7db4b3b26bac8c53b54409bab5b1cf5335d2",
-          "vmlinux_bytes": 11011048,
-          "vmlinux_sha256": "f6441d1dcf566947b88724569bb1189308d51037928c5458cfba71d8ba3c1df3",
+          "vmlinux_bytes": 11010800,
+          "vmlinux_sha256": "0ef82a782c4c68b9f23846b331f4ba55b73fa78082238065ae782866a90d47f4",
           "entry_audit_pass": true,
           "entry_audit": {
             "file": "/workspaces/build/modelos-trim-cpu-rust/vmlinux",
@@ -73,10 +73,10 @@
             "definition": "Static final-ELF check, not a runtime transition counter or hardware proof. Kernel IRET remains for IRQ/NMI return."
           },
           "size_pass": true,
-          "trim_record_selector": "sysfs/modelos-trim-cpu-rust/after",
+          "trim_record_selector": "route/modelos-trim-cpu-rust/after",
           "trim_record_provenance": {
-            "record": "docs/kernel-trim/controls/summary.json",
-            "recorded_vmlinux_sha256": "36f868b0713945885dbc90d0d86c139ac6cccefeeb28fc514bad409cd4279cd0",
+            "record": "docs/kernel-trim/dispatch/summary.json",
+            "recorded_vmlinux_sha256": "a202f00c651cc342ef68bb526dea083a195c696468ccefe0a5fbeafc937028a6",
             "actual_matches": false,
             "acceptance": "Informational only: timestamps/compiler/build paths may change the hash"
           },
@@ -84,104 +84,39 @@
         }
       },
       "status": "pass",
-      "seconds": 278.0173237323761,
-      "commit": "252bf5a8cc1349a6f40730bb45f3bbc37f684f51",
-      "run": "2026-11-01-022031Z-2705975",
-      "evidence": "2026-11-01-022031Z-2705975/evidence"
+      "seconds": 247.87598538398743,
+      "commit": "6fc6ce12a9c788c8b613bca891d8ab203879e6e7",
+      "run": "2026-11-01-030716Z-2750891",
+      "evidence": "2026-11-01-030716Z-2750891/evidence"
     },
     {
       "suite": "integration",
-      "started_utc": "2026-11-02T02:27:52.692565+00:00",
-      "checks": {
-        "bzImage_bytes": 1057792,
-        "bzImage_limit": 1510503,
-        "image_sha256": "2c1691a60716ed51645e236b11ce125b1f02313728c2a67810f40a6373bb024b",
-        "config_sha256": "781794a415fa16f6a3a88512425664aa99aac4ed0ded0fcdcac32511c4176c53",
-        "vmlinux_bytes": 11251976,
-        "vmlinux_sha256": "54c4b88a5044ce7edee304fe575a999e707309b03ce5f5c7831d2c2a6968bcc5",
-        "entry_audit_pass": true,
-        "entry_audit": {
-          "file": "/workspaces/build/serve/kernel/vmlinux",
-          "default_user_gdt": {
-            "4": "0x0",
-            "5": "0x0",
-            "6": "0x0"
-          },
-          "remaining_user_entry_symbols": [],
-          "cpu_syscall_return_instructions": [],
-          "kernel_iret_instructions": 6,
-          "definition": "Static final-ELF check, not a runtime transition counter or hardware proof. Kernel IRET remains for IRQ/NMI return."
-        },
-        "size_pass": true,
-        "static_status": "pass",
-        "acceptance": "integration-results.json"
-      },
-      "status": "pass",
-      "seconds": 268.6103687286377,
-      "commit": "252bf5a8cc1349a6f40730bb45f3bbc37f684f51",
-      "run": "2026-11-01-022031Z-2705975",
-      "evidence": "2026-11-01-022031Z-2705975/evidence"
+      "started_utc": "2026-11-02T03:13:28.744795+00:00",
+      "status": "fail",
+      "error": "integration-build.log: command exited 1; see evidence",
+      "traceback": "Traceback (most recent call last):\n  File \"/workspaces/repository/tests/run.py\", line 200, in inside\n    result['checks'] = globals()[name]()\n                       ~~~~~~~~~~~~~~~^^\n  File \"/workspaces/repository/tests/run.py\", line 140, in integration\n    command(['bash', 'serve/build.sh'], 'integration-build.log')\n    ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/workspaces/repository/tests/run.py\", line 28, in command\n    raise RuntimeError(f'{log}: command exited {result.returncode}; see evidence')\nRuntimeError: integration-build.log: command exited 1; see evidence\n",
+      "owning_lane": "serve/trim",
+      "triage": "Owner handoff: inspect the raw command and static/runtime evidence; test lane does not change product code.",
+      "seconds": 766.8204970359802,
+      "commit": "6fc6ce12a9c788c8b613bca891d8ab203879e6e7",
+      "run": "2026-11-01-030716Z-2750891",
+      "evidence": "2026-11-01-030716Z-2750891/evidence"
     }
   ],
   "integration_static": {
-    "bzImage_bytes": 1057792,
-    "bzImage_limit": 1510503,
-    "image_sha256": "2c1691a60716ed51645e236b11ce125b1f02313728c2a67810f40a6373bb024b",
-    "config_sha256": "781794a415fa16f6a3a88512425664aa99aac4ed0ded0fcdcac32511c4176c53",
-    "vmlinux_bytes": 11251976,
-    "vmlinux_sha256": "54c4b88a5044ce7edee304fe575a999e707309b03ce5f5c7831d2c2a6968bcc5",
-    "entry_audit_pass": true,
-    "entry_audit": {
-      "file": "/workspaces/build/serve/kernel/vmlinux",
-      "default_user_gdt": {
-        "4": "0x0",
-        "5": "0x0",
-        "6": "0x0"
-      },
-      "remaining_user_entry_symbols": [],
-      "cpu_syscall_return_instructions": [],
-      "kernel_iret_instructions": 6,
-      "definition": "Static final-ELF check, not a runtime transition counter or hardware proof. Kernel IRET remains for IRQ/NMI return."
-    },
-    "size_pass": true,
-    "static_status": "pass"
+    "static_status": "not_reached"
   },
-  "integration_runtime_pass": true,
+  "integration_runtime_pass": null,
   "claims": {
     "C1": "not_demonstrated",
-    "C2": "Owner demonstrates bounded single-request GPU KV/cursor continuity; full C2 unqualified, restore pause target missed, K2/equivalent/gateway and optimized recovery comparison pending",
+    "C2": "Owner live data-plane continuity demonstrated; full context/lifecycle and optimized whole-path recovery remain incomplete",
     "C3": "deferred_not_demonstrated"
   },
   "gpu": "not run by CPU lane",
-  "performance": "not_run: 2240/3840 decode logical cells and 7280/12480 scene-extension cells; independent owner baselines are separate",
+  "performance": "not_run: 2240/3840 decode cells; 7280/12480 prior scene cells; 3920/6720 quote49-53 scene cells",
   "isolation": "not_run",
-  "canonical_kernel": {
-    "producer_pin": "f152463669f2e3d20b6bdb814b33e6f65784d218",
-    "base": "2ff600d29ee478d0a8d46ef8a58afb5e038fe692",
-    "patches": 17,
-    "source_tree": "c6d8a9af6e76523735339efd992be87bfe0632bd",
-    "expected_tree": "c6d8a9af6e76523735339efd992be87bfe0632bd",
-    "expected_tree_record": "/workspaces/repository/docs/kernel-trim/controls/series-application.json",
-    "status": "pass"
-  },
-  "serving_source": {
-    "pin": "805e7ba2d809bc1d2993153850cbc5ce9868345b",
-    "clean": true
-  },
-  "cleanup": {
-    "qemu_pid": 2747882,
-    "pid_absent": true,
-    "qmp_socket_absent": true,
-    "console_exit_zero": true,
-    "collection_reserve_removed": true
-  },
-  "cpu_product_inputs_changed_since_run": [],
-  "comparison_commit": "252bf5a8cc1349a6f40730bb45f3bbc37f684f51",
-  "dirty_source_pins": "Only committed source pins used; foreign worktree edits excluded",
-  "hash_acceptance": "Image/ELF hashes against trim records are provenance only; source/build/static/size/KVM are acceptance gates",
-  "gpu_owner_reports": "2026-11-01-gpu-status.json",
-  "prior_passing_cpu_checkpoint": "2026-11-01-015157Z-2575733",
-  "source_record_parser_validation": "2026-11-01-010052Z-2404893/harness-record-validation.json",
-  "prior_infrastructure_failure": "2026-11-01-021024Z-2649627",
-  "earlier_infrastructure_failure": "2026-11-01-215247Z-1647057"
+  "source_provenance": "2026-11-01-030716Z-2750891/source-provenance.json",
+  "failure_owner": "serve/trim",
+  "failure_phase": "serve_source_consistency_before_build",
+  "previous_full_pass": "2026-11-01-022031Z-2705975"
 }

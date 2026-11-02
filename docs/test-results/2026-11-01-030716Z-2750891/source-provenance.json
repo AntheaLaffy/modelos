@@ -1,0 +1,28 @@
+{
+  "run": "2026-11-01-030716Z-2750891",
+  "project_commit": "6fc6ce12a9c788c8b613bca891d8ab203879e6e7",
+  "canonical_kernel": {
+    "producer_pin": "0fdc1ad915600d46ac95ccf32e3032fd7a702f59",
+    "patches": 20,
+    "source_tree": "04f4b18a9175a1e9537601cdadbbb0784f47dc1a",
+    "expected_tree_record": "/workspaces/repository/docs/kernel-trim/dispatch/series-application.json",
+    "status": "pass"
+  },
+  "serving_source": {
+    "pin": "9b1675cd48a9c64360caf24a5b00c76492ea1f51",
+    "checkout_head": "9b1675cd48a9c64360caf24a5b00c76492ea1f51",
+    "status": "source_consistency_preflight_fail",
+    "host_sha256": "7d98e8ec5ff6f9b15fa27ab3a9bade1c3d422eb4bd4aba143cbe43410be2add9",
+    "fork_sha256": "dc1dfe291702f1b67701c7d95d2649d4a45a4acf06d24a5f18b10d8b0356fcfb",
+    "diff": "evidence/serve-core-source-mismatch.diff"
+  },
+  "lifecycle": {
+    "serving_guest_never_created": true,
+    "vm_record_absent": true,
+    "qmp_absent": true,
+    "serving_ELF_not_built": true
+  },
+  "classification": "Product publication/source mismatch in unchanged serve/build.sh cmp gate; owner serve/trim. No harness bypass or product changes",
+  "serving_static_runtime": "not_reached; previous passing image results do not qualify this pin",
+  "image_hash_acceptance": "Kernel hash comparison provenance only"
+}

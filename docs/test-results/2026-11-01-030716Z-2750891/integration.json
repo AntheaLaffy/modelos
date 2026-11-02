@@ -1,0 +1,13 @@
+{
+  "suite": "integration",
+  "started_utc": "2026-11-02T03:13:28.744795+00:00",
+  "status": "fail",
+  "error": "integration-build.log: command exited 1; see evidence",
+  "traceback": "Traceback (most recent call last):\n  File \"/workspaces/repository/tests/run.py\", line 200, in inside\n    result['checks'] = globals()[name]()\n                       ~~~~~~~~~~~~~~~^^\n  File \"/workspaces/repository/tests/run.py\", line 140, in integration\n    command(['bash', 'serve/build.sh'], 'integration-build.log')\n    ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/workspaces/repository/tests/run.py\", line 28, in command\n    raise RuntimeError(f'{log}: command exited {result.returncode}; see evidence')\nRuntimeError: integration-build.log: command exited 1; see evidence\n",
+  "owning_lane": "serve/trim",
+  "triage": "Owner handoff: inspect the raw command and static/runtime evidence; test lane does not change product code.",
+  "seconds": 766.8204970359802,
+  "commit": "6fc6ce12a9c788c8b613bca891d8ab203879e6e7",
+  "run": "2026-11-01-030716Z-2750891",
+  "evidence": "2026-11-01-030716Z-2750891/evidence"
+}

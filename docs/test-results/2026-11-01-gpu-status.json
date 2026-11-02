@@ -470,6 +470,29 @@
       "L2_control": "watch-shutdown checked cubin/root release and shutdown NV_OK; 202/218 messages include extra cleanup. Internal root-Free return not propagated by old shutdown; standalone RM-free still pending",
       "L1": "Owner 448-token stock per-candidate body controls approach 5 ms versus FP32 PyTorch Graph 4.317 ms, differing brackets and one unlocked-clock pass; not whole-path/SLO/OS benefit. Large-shared native Xid13 fixed through typed QMD min/max/target; failed images retained",
       "executed_by_test_lane": false
+    },
+    "resident_queue_and_matched_recovery": {
+      "owner": "K lane",
+      "sources": {
+        "docs/gpu-serve/kexec.md": "854b73709f11745878399a0c0597b588e2f11346d60d49b6b005a470cb400646",
+        "serve/gpu-kexec/experiments/resident/README.md": "52e1fcedb2591f947c6851c682845a7df68ad3d80408f4889472505b07af84bc"
+      },
+      "resident": "Three independent owner guests, 24/24 new tokens, full pause median 3.715 s; no new RM/cubin launch. About 14.994 GiB of 16 GiB quarantined; resources only reclaimed at guest exit. Both NVIDIA state and PCI bus mastering retained",
+      "scope": "Live GPU data plane, not new RM/control-plane adoption, safe epoch/cancel/reclaim, bare-metal IOMMU or optimized DPS/Gateway qualification. Earlier fresh-RM WPR2 failure remains valid",
+      "matched_recovery": "15 positive owner samples, 120 resumed tokens; ModelOS 6.030 s vs smaller Linux median 8.167 s, ratio 1.354 includes different boot/driver paths, not steady-state OS win. All those reconstruction samples miss 5 s; later resident path has a distinct boundary",
+      "test_lane_executed": false
+    },
+    "DPS_native_and_L2_owner_refresh": {
+      "sources": {
+        "docs/megakernel/native.md": "a2e2c442d2cd99348e81735a34f3a9b85495a24db8c0c7cbf33e257742c98a69",
+        "docs/megakernel/paired-results.json": "809fedc72bf1f9aa21efd22914b409e492d7256090eff5eb237ed1e71482cb60",
+        "docs/gpu-serve/l2.md": "87978875dc870e0150fe92edc6e67ac865b1cdf909e355bcf87f646a40a4e26f"
+      },
+      "DPS": "Same port-compatible cubin, each OS 24 requests and 1792 token comparisons; CPL0/mm=none/no libcuda. B1/native context 256, no TCP/B16/training. Original TMA builtin unresolved; existing framework copy/scheduler compatibility selected, typed constant bank bound",
+      "timing": "Linux 357.607 vs ModelOS 360.061 output tokens/s; unlocked sequential boots, no causal OS win. Same-engine full matrix not_run",
+      "FP16": "Conversion not lossless: 98215 tiny values differ, max abs error 2.9802322387695312e-8; owner correction retained, actual output checks remain valid",
+      "L2": "watch-va-owner and watch-no-range check exact VA/group/root lifecycle; latter 101 CPU creations /21 classes,62 GSP allocations,200/216 messages. Earlier default-VAS 0x40 and wrong-group guard failures preserved; standalone RM-free still pending",
+      "test_lane_executed": false
     }
   },
   "l1_wrapper_followup": {

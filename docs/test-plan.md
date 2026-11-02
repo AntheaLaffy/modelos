@@ -212,12 +212,30 @@ variant composition boundary for this fixed fixture, while standalone
 RM-free initialization, Qwen execution, cross-GPU/power-cycle coverage and
 performance acceptance remain pending. This lane only reads committed reports.
 
+Latest owner publication: [DPS native replay](megakernel/native.md) now
+qualifies a port-compatible same-cubin B1 path on Linux and ModelOS, each
+24 requests / 1792 token comparisons, native context 256. Original TMA/CLC
+requires an unresolved device builtin; the accepted port selects upstream
+compatibility copy/scheduling paths and typed constant-bank resources.
+357.607 versus 360.061 output tokens/s is a bounded unlocked-clock observation,
+not a causal OS win. TCP, B16, training and the full matched matrix remain
+unqualified. This supersedes earlier native-DPS pending statements only for
+that exact port/configuration. FP16 checkpoint conversion is not lossless;
+the owner retains its correction and numerical evidence.
+
+L2 later replaces the watchdog range proxy with an explicit VAS owner and
+checks channel-group free, exact 4096-byte VA return, watchdog/workload root
+free. The accepted no-range variant has 101 CPU creations / 21 classes,
+62 GSP allocations and 200/216 messages. Earlier default-VAS and wrong-group
+failures remain negatives. Independent RM-free bootstrap is still pending;
+lookup census coverage is an observation, not removal acceptance.
+
 ## Claim-to-suite map and current status
 
 | Claim in governing design | Suite/evidence that would demonstrate it | Current status |
 | --- | --- | --- |
 | C1: model-aware ownership improves machine resource use at a fixed serving SLO | `performance`: same Core/backend ModelOS versus strongest tuned Linux, fixed serving SLO/load, background LoRA progress, P99/goodput and total machine costs; also test design section 0's 1.3x best-system goodput/step-time objective against the strongest supported engines | **Not demonstrated.** Protocol only, not run, including the added prefill/mixed/offload scenes and quote-48 engine qualification. CPU request scheduling and lane-recorded L1 token equality are prerequisites, not C1 benefit. |
-| C2: model state lifetime independent of runtime/kernel | `gpu-k1` checked resumed token with retained weight/code/prefix/KV integrity manifest, plus cold/reload controls and GB10 physical-memory/KV-capacity accounting. Report K1 reconstruction versus K2 live-context continuity independently; design decision D2 requires K2 or an equivalent mechanism before calling C2 complete. | **Request-data continuity now lane-demonstrated; full C2 unqualified.** Twelve positive K1 guests retain actual GPU-generated KV/cursor at 8/32 emitted tokens and check 8 resumed tokens each (96 total), with a zeroed new GPU VA. Corrupted state rejects before inference. Restore pause medians are 6.024/6.234 s; every restore misses 5 s and gateway reconnection is unmeasured. Serial prefix replay is not an optimized-Linux recovery baseline. K2 remains the WPR2 negative; multiple requests, Job state and full C2 completion remain unqualified. No GPU rerun by this lane. |
+| C2: model state lifetime independent of runtime/kernel | `gpu-k1` checked retained-state reconstruction plus cold/reload and matched Linux controls; resident queue continuation needs its separate owner protocol and lifecycle/ownership evidence. Distinguish data survival, live data plane and complete context/control-plane adoption. | **Partial owner evidence, full C2 unqualified.** K1 request KV/cursor resumes; matched Linux/ModelOS kernel-replacement controls retain actual KV (120 checked tokens) but boot/driver differences block OS attribution. Later resident continuation passes 24/24 new tokens across three guests, pause median 3.715 s, preserving a live GPU queue/VRAM without new RM. About 14.994 GiB of a 16 GiB guest remains quarantined until exit; epoch/cancel/reclaim, RM control-plane import, optimized backend and gateway/IOMMU lifecycle remain unqualified. Earlier fresh-RM WPR2 failure remains separate. No GPU run by test lane. |
 | C3: load-time protection in one privileged address space | Future `isolation` adversarial spatial/temporal ownership suite, then paired checks-on/off overhead; reject cross-request/stale-generation/late-DMA accesses and preserve victim golden outputs | **Deferred, not demonstrated.** Operator quote 41/design section 0 removes isolation from current requirements. The stub launches nothing and is not a CPU/performance acceptance gate. Normal token equality, arena balance and Rust compilation do not establish C3. |
 
 The November 1 lane reports record L1 5x64 equality, four overlapping GPU
@@ -227,19 +245,16 @@ not a fresh result of these new wrappers. Latest CPU statuses and any migration
 failure are in the dated summary under `docs/test-results/`; historical
 October 31 static failures remain immutable.
 
-The [November 1 consolidated CPU rerun](test-results/2026-11-01-summary.md),
-`2026-11-01-022031Z-2705975` at project `252bf5a8`, is **PASS**.
-It applies 17 official core patches from trim pin `f1524636` to
-fresh v6.18.57; actual tree `c6d8a9af6e76523735339efd992be87bfe0632bd` and the full ordered patch-hash list
-match the controls record during the run. Unit, both C/Rust build/static/KVM
-profiles and serving source `805e7ba2` pass. Forbidden entry symbols are
-absent; 5x64 equality, concurrency/cancel and 100-request balance pass.
-The preceding 015157Z/011621Z seventeen-patch, 010052Z/002819Z fifteen-patch and 001401Z thirteen-patch passes,
-earlier successes, ENOSPC attempt and static failures remain separate
-records. The new 021024Z ENOSPC attempt is an infrastructure FAIL before
-serving guest creation; the 022031Z full retry is a separate PASS. This is CPU functional acceptance, not the Rust/mature-GPU target
-or proof of C1/C2/C3. No GPU or full matched performance experiment was run
-by the test lane.
+The [latest consolidated CPU rerun](test-results/2026-11-01-summary.md),
+`2026-11-01-030716Z-2750891` at `6fc6ce12`, is **FAIL**. Unit and twenty-patch kernel
+build/static/KVM pass at trim pin `0fdc1ad9`; source tree
+`04f4b18a9175a1e9537601cdadbbb0784f47dc1a` matches the dispatch record. Integration fails
+before compilation because `serve/build.sh` finds host `serve_core.c` differs
+from serving pin `9b1675cd`. Serving static/runtime
+checks were not reached; do not substitute the earlier passing image.
+Serve/trim owns the source/pin synchronization. Prior 022031Z and 015157Z
+seventeen-patch full passes and all storage/static failures remain retained.
+No GPU suite or full matched performance experiment ran in this test lane.
 
 The separate [canonical source-only component run](test-results/2026-11-01-192422Z-canonical-kernel/summary.md)
 selected public fork pin `d2d392a2` only inside a disposable test snapshot and

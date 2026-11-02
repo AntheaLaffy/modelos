@@ -1,0 +1,10 @@
+{
+  "removed": [
+    "/workspaces/build/tests/2026-11-01-022031Z-2705975/workspaces/src/linux",
+    "/workspaces/build/tests/2026-11-01-022031Z-2705975/workspaces/src/linux-series",
+    "/workspaces/build/tests/2026-11-01-022031Z-2705975/workspaces/src/linux-serve",
+    "/workspaces/build/tests/2026-11-01-022031Z-2705975/workspaces/models/qwen3-0.6b",
+    "/workspaces/build/tests/2026-11-01-022031Z-2705975/workspaces/repository"
+  ],
+  "retained": "Every per-run evidence directory, raw log/receipt and final compiled image/config; only reproducible completed inputs removed"
+}
