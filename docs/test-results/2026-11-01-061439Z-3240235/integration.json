@@ -1,0 +1,33 @@
+{
+  "suite": "integration",
+  "started_utc": "2026-11-02T06:21:40.519560+00:00",
+  "checks": {
+    "bzImage_bytes": 1008640,
+    "bzImage_limit": 1510503,
+    "image_sha256": "7c7e8a5d339c2628cdc6acf919a78809ea43c6610375efd70ec7b1331ed388db",
+    "config_sha256": "b2297fa212a65fd3296761ff0023140f0ff93f32be53118d9bad8d8ff0912e8d",
+    "vmlinux_bytes": 11218296,
+    "vmlinux_sha256": "365ac5ccf9a4544c85b3a3d924b8c3b5bfeea4bd49a626d7a26ff4fb40ce5b17",
+    "entry_audit_pass": true,
+    "entry_audit": {
+      "file": "/workspaces/build/serve/kernel/vmlinux",
+      "default_user_gdt": {
+        "4": "0x0",
+        "5": "0x0",
+        "6": "0x0"
+      },
+      "remaining_user_entry_symbols": [],
+      "cpu_syscall_return_instructions": [],
+      "kernel_iret_instructions": 6,
+      "definition": "Static final-ELF check, not a runtime transition counter or hardware proof. Kernel IRET remains for IRQ/NMI return."
+    },
+    "size_pass": true,
+    "static_status": "pass",
+    "acceptance": "integration-results.json"
+  },
+  "status": "pass",
+  "seconds": 327.16559290885925,
+  "commit": "c8fdd469d358edd9795b063fd7cdc3b0136e2195",
+  "run": "2026-11-01-061439Z-3240235",
+  "evidence": "2026-11-01-061439Z-3240235/evidence"
+}

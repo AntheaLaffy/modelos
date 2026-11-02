@@ -11,7 +11,7 @@ Original artifact bytes and producer paths are unchanged. Full build logs and
 unbounded dumps are owner-reviewed externalization candidates, not new Git inputs.
 
 Start with the [current consolidated CPU result](2026-11-01-summary.md) and
-[owner handoff](2026-11-01-lane-handoff.md). The latest full CPU run `2026-11-01-055205Z-3165994` passes Unit, 23-patch C/Rust build/static/KVM,
+[owner handoff](2026-11-01-lane-handoff.md). The latest full CPU run `2026-11-01-061439Z-3240235` passes Unit, 23-patch C/Rust build/static/KVM,
 and serving source/static/runtime checks at its exact recorded pins. Older
 source/static/storage failures are historical and remain retained.
 The test lane did not run GPU acceptance; GPU-owner reports carry that
@@ -38,15 +38,21 @@ lexicographic filename order, establish the sequence and exact source commits.
 Latest committed CPU rerun: [2026-11-01 consolidated summary](2026-11-01-summary.md).
 Performance/isolation protocol files that say NOT RUN are not claim acceptance.
 
-Latest completed run: [2026-11-01-055205Z-3165994 PASS](2026-11-01-055205Z-3165994/summary.md),
-[exact source and runtime proof](2026-11-01-055205Z-3165994/source-provenance.json).
+Latest completed run: [2026-11-01-061439Z-3240235 PASS](2026-11-01-061439Z-3240235/summary.md),
+[exact source and runtime proof](2026-11-01-061439Z-3240235/source-provenance.json).
 Canonical 23-patch reconstruction matches the trim record; both kernel profiles
-pass. Serving pin `a2eec0ec` passes all four source
+pass. Serving pin `d6deb569` passes all four source
 comparisons, common static checks, 320 reference tokens, concurrency/cancel and
 115 balanced releases. The former source mismatch is resolved by 9483b04 for
 this tested image. Earlier source/static/storage failures retain their original
 verdicts. GPU owner failures and partial results remain separate; no GPU ran
 here, C1/performance remain not_run/unproved, full C2 unqualified, C3 deferred.
+A later standalone [unit setup attempt failed](2026-11-01-062722Z-3294813/run.json)
+on a full shared PVC before any suite ran. Its original FAIL remains; the
+[fresh same-source unit retry](2026-11-01-063132Z-3304086/summary.md) passes
+127.9s after test-owned completed inputs were reclaimed. This separate
+infrastructure event does not replace the full 061439Z CPU PASS above.
+
 The dated summary above is the mutable latest-run entrypoint; the hash table
 below is this immutable content inventory. The earlier
 [184337Z inventory](2026-11-01-184337Z-773664/evidence/README.md) is retained.

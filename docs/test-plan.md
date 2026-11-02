@@ -252,8 +252,8 @@ and the governing operator-file SHA256; it adds no matrix axis and executes
 no imported kernel. Actual native numerics, replay and drain/free must qualify
 each selected kernel before paired sampling. Code reuse alone does not prove C1. The subsequent
 [production-kernel source inventory](kernels/README.md) preserves SGLang
-revision/license identities; its capture and native model acceptance remain
-pending. This publication adds no fresh GPU or C1 acceptance.
+revision/license identities; the subsequent capture is source-bound separately below, while native model
+acceptance remains pending. This publication adds no fresh GPU or C1 acceptance.
 
 The K owner now [qualifies resident DPS/TMA instance continuity](../serve/gpu-kexec/experiments/dps/README.md):
 six guests check 21504 output tokens, including 10752 after kexec. Old Linux
@@ -315,13 +315,46 @@ A [final public-source GPU TCP run](gpu-serve/l1.md#final-clean-public-source-ve
 passes 302 releases / 13784 outputs on its tensor-prefill/SIMT decoder,
 separately from DPS. Four-stream 128/128 tail misses leave owner SLO-cohort
 rates below raw drain-inclusive throughput; no open-loop capacity or C1 win
-is established. The new scheduling candidate is not yet GPU-accepted. The
+is established. That scheduling candidate was not GPU-accepted at that checkpoint; the later
+d6 persistent-session receipt is qualified separately below. The
 accepted bzImage/config remain hash-bound, but the old full ELF is unavailable
 following outside cache cleanup: historical static-audit PASS does not imply
 a fresh audit of a missing binary. Audit A13 also remains open for exact ELF
 section versus section-family labels; A10's root README/protected-design
 status corrections stay with repo/Claude. These are owner receipts, not fresh
-test-lane GPU execution, and do not close the default CPU source/pin failure.
+test-lane GPU execution. The default CPU source fix is independently accepted
+by the fresh CPU result below.
+
+A later [production capture](kernels/EXTRACTION.md) records 51 actual loaded
+ELF modules / 191708784 bytes, 142 Triton launch classes and 153 replayed-template
+phase/geometry classes. Eight direct-call identities remain ambiguous. Driver
+ELF bytes and compiler-cache artifacts are distinct; graph instantiate arguments
+do not include DAG edges, device buffers or later exec updates. This is actual
+capture, separately from timing, not a complete portable native Qwen replay.
+[Attribution limits](kernels/BREAKDOWN.md) retain overlapping CPU/GPU intervals
+and unknown placement/allocation costs; no six-layer causal OS saving is measured.
+
+The newer [public persistent-session GPU TCP receipt](gpu-serve/l1.md#final-d6deb5692-public-image-and-tcp-acceptance)
+at d6deb569 checks 304 releases / 13852 output IDs and same-connection cancel/
+reuse. All observed warm closed-loop samples meet the declared TTFT/ITL limits;
+this updates the earlier a2 tail-miss status only for the tested policy and
+configuration. Startup connections/cold upload remain separate; sustainable
+open-loop capacity, energy and C1 are not established. Its ordinary SIMT/tensor
+engine is separate from the failed broader-input old DPS cubin. A newer
+[L2 client-min receipt](../serve/gpu-l2/results/client-controls.json) reduces
+named RM text to 2800670 bytes (15.63% below native0), retaining 178/194 messages,
+58 control opcodes and the same 101/21 and 62 object/class counters. RM lifecycle/
+bootstrap remains live; independent RM-free and fault recovery stay unqualified.
+All GPU results here are owner records; this test lane runs no GPU suite.
+
+Numerical contracts remain distinct: the unchanged BF16/FP16 candidates' FP32
+witnesses characterize conformance to the existing FP32 service gate. They do
+not by themselves diagnose a native-port fidelity bug or establish general
+model quality. A same-backend native-versus-Linux fidelity comparison keeps
+that backend's pinned precision/math/outputs fixed and reports FP32-quality
+controls separately. Freeze the intended acceptance contract before sampling;
+Claude owns any governing contract decision. Existing CPU 5x64 FP32 acceptance
+and all historical failed arrays remain unchanged.
 
 ## Claim-to-suite map and current status
 
@@ -339,10 +372,10 @@ failure are in the dated summary under `docs/test-results/`; historical
 October 31 static failures remain immutable.
 
 The [latest consolidated CPU rerun](test-results/2026-11-01-summary.md),
-`2026-11-01-055205Z-3165994` at `463281f5`, is **PASS**. Unit and 23-patch
+`2026-11-01-061439Z-3240235` at `c8fdd469`, is **PASS**. Unit and 23-patch
 C/Rust source/build/static/KVM checks pass at trim `c32c72bb`; source
 tree `fcc8d67ccfc56129a5450ea0df855c8b82915804` matches `docs/kernel-trim/genl/series-application.json`.
-Serving `a2eec0ec` now passes source equality,
+Serving `d6deb569` now passes source equality,
 common static audit, 5x64 greedy equality, 4 concurrent + 1 cancel and 100 extra
 requests, with 115 balanced releases and zero live domain resources. This
 fresh result tests source synchronization 9483b04; prior 052518Z and older

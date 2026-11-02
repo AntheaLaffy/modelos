@@ -1,0 +1,7 @@
+{"case": 0, "expected": 1, "actual": 1, "equal": true, "seconds": 0.2042543408460915, "first_mismatch": null}
+{"case": 1, "expected": 64, "actual": 64, "equal": true, "seconds": 13.77440295391716, "first_mismatch": null}
+{"case": 2, "expected": 64, "actual": 64, "equal": true, "seconds": 17.597585272975266, "first_mismatch": null}
+{"case": 3, "expected": 64, "actual": 64, "equal": true, "seconds": 10.867264364147559, "first_mismatch": null}
+{"case": 4, "expected": 64, "actual": 64, "equal": true, "seconds": 10.141242949990556, "first_mismatch": null}
+{"case": 5, "expected": 64, "actual": 64, "equal": true, "seconds": 10.270385742885992, "first_mismatch": null}
+C_REFERENCE_MATCHED

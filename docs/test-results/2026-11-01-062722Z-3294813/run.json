@@ -1,0 +1,20 @@
+{
+  "run": "2026-11-01-062722Z-3294813",
+  "commit": "c8fdd469d358edd9795b063fd7cdc3b0136e2195",
+  "suite": "unit",
+  "date_timezone": "America/Los_Angeles",
+  "workspace": "modelos-dev",
+  "hostname": "coder-21b4f7a2-4aca-4772-91b6-de8764c961b4-d7dcfd76f-5dvm6",
+  "source_worktree": " M docs/test-plan.md\n M docs/test-results/2026-11-01-all.json\n M docs/test-results/2026-11-01-all.md\n M docs/test-results/2026-11-01-cpu-summary.json\n M docs/test-results/2026-11-01-gpu-status.json\n M docs/test-results/2026-11-01-integration.json\n M docs/test-results/2026-11-01-kernel.json\n M docs/test-results/2026-11-01-summary.md\n M docs/test-results/2026-11-01-unit.json\n M kernel/measure.py\n M kernel/sources.env\n?? docs/test-results/2026-11-01-061439Z-3240235/\n",
+  "jobs": "4",
+  "guest_limits": {
+    "MiB": 4096,
+    "vcpus": 4
+  },
+  "sandbox": "/workspaces/build/tests/2026-11-01-062722Z-3294813/workspaces",
+  "status": "fail",
+  "error": "[Errno 28] No space left on device",
+  "traceback": "Traceback (most recent call last):\n  File \"/workspaces/repository/tests/run.py\", line 249, in outside\n    reserve.write_bytes(bytes(4*1024*1024))\n    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/lib/python3.13/pathlib/_abc.py\", line 642, in write_bytes\n    return f.write(view)\n           ~~~~~~~^^^^^^\nOSError: [Errno 28] No space left on device\n",
+  "exit_code": 1,
+  "suites": []
+}

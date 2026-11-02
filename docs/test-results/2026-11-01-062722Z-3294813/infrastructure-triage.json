@@ -1,0 +1,16 @@
+{
+  "classification": "test/infrastructure: shared PVC ENOSPC during4-MiB result-collection reserve creation, before source/model setup or any suite execution",
+  "original_run": "2026-11-01-062722Z-3294813",
+  "original_status": "fail; no functional unit verdict",
+  "origin": "Separate invocation observed in owned results; not a test-lane full-all execution, initiator not asserted",
+  "duration": "unknown; no suite started, not invented as0s",
+  "full_CPU_all_PASS": "2026-11-01-061439Z-3240235",
+  "same_commit": "c8fdd469d358edd9795b063fd7cdc3b0136e2195",
+  "recovery": "Completed test-owned reproducible inputs were reclaimed with final images/configs and raw evidence retained.14GiB free observed before retry.",
+  "retry": "2026-11-01-063132Z-3304086",
+  "retry_command": "JOBS=4 tests/run.sh unit",
+  "retry_status": "pass",
+  "retry_unit_seconds": 127.8547134399414,
+  "owner": "test/infrastructure",
+  "product_code_changed": false
+}

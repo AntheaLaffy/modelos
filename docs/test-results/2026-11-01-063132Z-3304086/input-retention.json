@@ -1,0 +1,10 @@
+{
+  "recorded_utc": "2026-11-02T06:37:28.150092+00:00",
+  "completed_run": "2026-11-01-063132Z-3304086",
+  "removed_reproducible_inputs": [
+    "/workspaces/build/tests/2026-11-01-063132Z-3304086/workspaces/src",
+    "/workspaces/build/tests/2026-11-01-063132Z-3304086/workspaces/models",
+    "/workspaces/build/tests/2026-11-01-063132Z-3304086/workspaces/repository"
+  ],
+  "scope": "Completed unit-only PASS; no guest started. Raw reference/numerics/host evidence and build outputs retained. No active sandbox process; no other-owner files touched."
+}

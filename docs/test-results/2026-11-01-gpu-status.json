@@ -844,5 +844,98 @@
       "C2": "partial_owner_evidence_full_lifecycle_unqualified",
       "C3": "deferred_not_demonstrated"
     }
+  },
+  "latest_persistent_capture_and_L2_followup": {
+    "scope": "Read-only committed owner receipts, no test-lane GPU access",
+    "recorded_utc": "2026-11-02T06:21:38.116650+00:00",
+    "project_snapshot": "c8fdd469d358edd9795b063fd7cdc3b0136e2195",
+    "sources": [
+      {
+        "path": "docs/kernels/EXTRACTION.md",
+        "sha256": "f403d2b606162530f439a2a937caacceb6639aacad693299b7e9fcd17cbe0a70"
+      },
+      {
+        "path": "docs/kernels/BREAKDOWN.md",
+        "sha256": "5f1d1a65648ec08715cd2126f92d7e34bff59e3b0ece0dfe4ec75a62e9b6427f"
+      },
+      {
+        "path": "docs/kernels/inventory.json",
+        "sha256": "0edffec1c3ec9d205c4bdd95fcc2cd66c9c675c0154ea2e8f4ba404b2d862e9e"
+      },
+      {
+        "path": "docs/gpu-serve/l1.md",
+        "sha256": "19f46e1dc3493421a80d54400514e8e6a6aa139efed691d4f9f84401a25c77b9"
+      },
+      {
+        "path": "docs/gpu-serve/l1-throughput-tcp-persistent-public-checked.json",
+        "sha256": "4d2d904784bded56e28e944b0879496e4e1fd67079ae7eae5806915032955ef5"
+      },
+      {
+        "path": "docs/gpu-serve/l1-throughput-tcp-persistent-public-result.json",
+        "sha256": "d84fcffd0e23468f476d0fcaa6a2534c50bbf2e41667711530f585cd67549477"
+      },
+      {
+        "path": "docs/gpu-serve/l2.md",
+        "sha256": "0c1055986aa5f6430e310caca3a1f08cb9b3d672daca341679ea5883e5aa5a6a"
+      },
+      {
+        "path": "serve/gpu-l2/results/client-controls.json",
+        "sha256": "4fbaf214ab675ea0dd09516dffc04306d57961c3d9c5e2617afaa5936a8ad073"
+      }
+    ],
+    "production_capture": {
+      "status": "executed_module_and_launch_capture_reported; native_full_Qwen_unqualified",
+      "modules": 51,
+      "loaded_ELF_bytes": 191708784,
+      "Triton_launch_classes": 142,
+      "replayed_template_phase_geometry_classes": 153,
+      "ambiguous_direct_call_identities": 8,
+      "boundary": "Capture is instrumented, not the throughput baseline. Driver-loaded ELF identity is separate from compiler cache. Instantiate-time graph arguments do not record DAG edges/buffer contents/exec updates and are not portable full-model replay. Native model numerical/serving acceptance pending."
+    },
+    "persistent_GPU_TCP": {
+      "pin": "d6deb5692e3ea5fe4d792997f3b6e262057b95a8",
+      "owner_bounded_functional_pass": true,
+      "requests_released": 304,
+      "checked_tokens": 13852,
+      "boundary": "Four persistent binary sessions, immediate same-connection cancel/reuse,100 arena cycles,192 host HTTP requests without replacement connection. Warm closed-loop boundary excludes startup connection handshakes/cold upload. All observed samples meet1sTTFT/50msITL, superseding a2 tail misses only for this tested policy/config; not sustainable open-loop/energy/C1 acceptance.",
+      "B4_output_and_owner_SLO_cohort_tps": [
+        331.91,
+        333.28,
+        328.4
+      ],
+      "model": "Tensor-prefill/SIMT decoder; no silent DPS substitution",
+      "CPU_owner_scope": "Separate owner inside-sandbox unit/integration PASS at d6; independent test-lane full outer run is in progress and will be recorded separately"
+    },
+    "L2_latest_fixed_fixture": {
+      "driver": "4a591af7ed263f8ed65ac9c7bf86f4ad1e0031d7",
+      "profile": "client-min",
+      "named_RM_text_bytes": 2800670,
+      "named_RM_reduction_percent": 15.63,
+      "RPC_messages": "178/194",
+      "control_opcodes": 58,
+      "resource_creations_classes": "101/21",
+      "function103_allocations": 62,
+      "boundary": "Fixed cubin/2D/VA/root cleanup passes, many exported controls and optional RATS crash buffer omitted. Live bootstrap/backing/page tables/channel/context/transport remain; RM-free bootstrap, fault recovery and other workloads unqualified. Code reachability reduction is not fewer live contexts or C1."
+    },
+    "claims": {
+      "C1": "not_demonstrated",
+      "C2": "partial_owner_evidence_full_lifecycle_unqualified",
+      "C3": "deferred_not_demonstrated"
+    }
+  },
+  "latest_CPU_publication_recheck": {
+    "run": "2026-11-01-061439Z-3240235",
+    "project_commit": "c8fdd469d358edd9795b063fd7cdc3b0136e2195",
+    "trim_pin": "c32c72bb350c2b291bf7e1928dfd46188e01a14e",
+    "serving_pin": "d6deb5692e3ea5fe4d792997f3b6e262057b95a8",
+    "status": "full_CPU_PASS",
+    "A02": "source equality +clean build/static/runtime pass after9483b04; earlier failure fields are historical snapshots",
+    "earlier_this_turn": [
+      "052518Z pre-fix FAIL",
+      "053758Z post-fix20-patch PASS",
+      "055205Z23-patch/a2 PASS"
+    ],
+    "claims": "No GPU execution or C1/fullC2/C3 acceptance implied",
+    "source_provenance": "2026-11-01-061439Z-3240235/source-provenance.json"
   }
 }
