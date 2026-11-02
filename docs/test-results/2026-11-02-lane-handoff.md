@@ -1,13 +1,13 @@
-# CPU test run 2026-11-02-082450Z-3537817
+# CPU test run 2026-11-02-084100Z-3580535
 
-Overall **PASS**, clean committed snapshot `4d29d15cb6a5a607f69e555b3b84de3a7a73e98a`.
+Overall **PASS**, clean committed snapshot `6d07b358763aa8e699fad8c2386b684bd028183d`.
 Command: `JOBS=4 tests/run.sh all`, `yunwei356/modelos-dev` on lab.
-unit PASS 107.6s; kernel PASS 271.9s; integration PASS 297.3s.
+unit PASS 148.8s; kernel PASS 273.2s; integration PASS 205.4s.
 
-The official 23-patch deletion export applies to pristine v6.18.57. All ordered
-patch hashes and tree `fcc8d67ccfc56129a5450ea0df855c8b82915804` match the trim record
-`docs/kernel-trim/genl/series-application.json`, producer `c32c72bb350c2b291bf7e1928dfd46188e01a14e`. C/Rust build/static/KVM checks pass;
-actual sizes are modelos-trim-cpu: 644096 B, modelos-trim-cpu-rust: 644096 B, within the 708608-byte budget. ELF hashes are
+The official 26-patch deletion export applies to pristine v6.18.57. All ordered
+patch hashes and tree `479c6e1a1294fcbd1d15973f4711e3e384d11bf9` match the trim record
+`docs/kernel-trim/notifications/series-application.json`, producer `93cac5643adfe623614d82bc511ed888fc7013ff`. C/Rust build/static/KVM checks pass;
+actual sizes are modelos-trim-cpu: 640000 B, modelos-trim-cpu-rust: 640000 B, within the 708608-byte budget. ELF hashes are
 compared with owner records as provenance only.
 
 The serving source/pin binding passes all four unchanged product comparisons
@@ -25,10 +25,10 @@ execute at CPL 0/mm=none, with zero sampled user address spaces. QEMU exits 0.
 These are domain counters and bounded functional tests, not a general kernel
 allocation-leak proof, production soak or performance advantage.
 
-[Exact source/hashes/counters](2026-11-02-082450Z-3537817/source-provenance.json),
-[static receipt](2026-11-02-082450Z-3537817/evidence/integration-static.json),
-[full token/runtime results](2026-11-02-082450Z-3537817/evidence/integration-results.json),
-[build output](2026-11-02-082450Z-3537817/evidence/integration-build.log), [suite receipts](2026-11-02-082450Z-3537817/run.json).
+[Exact source/hashes/counters](2026-11-02-084100Z-3580535/source-provenance.json),
+[static receipt](2026-11-02-084100Z-3580535/evidence/integration-static.json),
+[full token/runtime results](2026-11-02-084100Z-3580535/evidence/integration-results.json),
+[build output](2026-11-02-084100Z-3580535/evidence/integration-build.log), [suite receipts](2026-11-02-084100Z-3580535/run.json).
 The prior 052518Z source mismatch and older static/storage failures keep their
 literal verdicts; commit 9483b04's synchronization is now tested in this run.
 No GPU was accessed; performance remains not_run. C1 unproved, C2 partial
@@ -64,3 +64,17 @@ Owner handoffs (repository publication; consumption is not asserted):
 [Source-bound GPU-owner records](2026-11-02-gpu-status.json) are read-only
 publications, not test-lane GPU wrapper runs. Shared dated aliases may be
 replaced by standalone callers; exact per-run manifests remain authoritative.
+
+Latest read-only audit/L2 publication handoff:
+- Kernels owns A22: bind the actual complete compiled private tree, initialize
+  prerequisites and fix the clean native fixture recipe. Keep binary hashes and
+  small-copy PASS separate; no causal attention diagnosis or A02 reopening.
+- Claude/repo owns A10's mixed CLC/static phase percentages and erroneous
+  “beats SGLang” wording at740.884<757.306. Protected files remain untouched here.
+- L2's latest bar2-typed profile retains2724362B named RM text (82.07%) and
+  177/193 RPCs; live dynamic roots/queues/bootstrap remain. Restore/repoint
+  hash-bound joint2 input before claiming a fresh FIFO regeneration.
+- GPU/serve/test owns the logical paged-KV wrong-map/bypass negative; no new
+  GPU wrapper pass is inferred. Missing preload durations remain unknown.
+These later reports are read-only owner/audit evidence. The frozen audit's
+A02 closure and this newer26-cut full CPU execution have distinct source scope.

@@ -531,7 +531,7 @@
       "New typed/golden/watchdog successes remain scoped to retained RM"
     ]
   },
-  "source_read_utc": "2026-11-02T08:26:27.969361+00:00",
+  "source_read_utc": "2026-11-02T08:56:28.764727+00:00",
   "required_performance_scope": "Quote 46 prefill-heavy/small concurrent/mixed/CPU-offload scenes added to not_run protocol; same kernels/engine tuned-Linux control determines OS attribution",
   "k1_wrapper_followup": {
     "change": "Default K1 clears ambient KEXEC_* request/corruption/image/output/config overrides and uses published owner defaults at JOBS=4; explicit owner command remains available",
@@ -924,9 +924,9 @@
     }
   },
   "latest_CPU_publication_recheck": {
-    "run": "2026-11-02-082450Z-3537817",
-    "project_commit": "4d29d15cb6a5a607f69e555b3b84de3a7a73e98a",
-    "trim_pin": "c32c72bb350c2b291bf7e1928dfd46188e01a14e",
+    "run": "2026-11-02-084100Z-3580535",
+    "project_commit": "6d07b358763aa8e699fad8c2386b684bd028183d",
+    "trim_pin": "93cac5643adfe623614d82bc511ed888fc7013ff",
     "serving_pin": "d6deb5692e3ea5fe4d792997f3b6e262057b95a8",
     "status": "full_CPU_PASS",
     "A02": "source equality +clean build/static/runtime pass after9483b04; earlier failure fields are historical snapshots",
@@ -936,7 +936,7 @@
       "055205Z23-patch/a2 PASS"
     ],
     "claims": "No GPU execution or C1/fullC2/C3 acceptance implied",
-    "source_provenance": "2026-11-02-082450Z-3537817/source-provenance.json"
+    "source_provenance": "2026-11-02-084100Z-3580535/source-provenance.json"
   },
   "latest_native_and_request_continuation_followup": {
     "scope": "Committed GPU-owner reports read on CPU only; not a test-lane GPU execution or wrapper result",
@@ -1318,6 +1318,66 @@
     "claims": {
       "C1": "not_demonstrated",
       "C2": "bounded_external_TCP_request_recovery_full_lifecycle_unqualified",
+      "C3": "deferred_not_demonstrated"
+    }
+  },
+  "latest_audit_and_typed_BAR2_followup": {
+    "scope": "Committed owner/audit publications read on CPU only; no test-lane GPU execution or native recipe build",
+    "project_snapshot": "a5bae2f2c30d66016e86ea430a8e2bb1ade9fdaf",
+    "sources": [
+      {
+        "path": "docs/audit/2026-11-02-continuation-native.md",
+        "sha256": "7fb791f441c3e56d99e947d2d5c98c068f5f3d2dd971aa8b3eabf32412f5f9f0"
+      },
+      {
+        "path": "docs/audit/evidence/2026-11-02-continuation-native.json",
+        "sha256": "0ea3c0f6f1bbfbb38daa358f5010199ceba47468bcdcbd95b76db9f7853d1257"
+      },
+      {
+        "path": "docs/gpu-serve/l2.md",
+        "sha256": "2b326378998a4735626e6f4fa5715a5b2d2f42d12023fd53cbf54b6dd1b74c0d"
+      },
+      {
+        "path": "serve/gpu-l2/results/bar2-typed.json",
+        "sha256": "3baa810731d07252706aceade623cac71c3e07b3fc5b61911cc0cde18e5d7d93"
+      },
+      {
+        "path": "serve/gpu-l2/results/bar2-pinned-evidence.json",
+        "sha256": "42819a4b9316f04900bbdb27bab9a3d4887137e7f6aded4db40a3e29fe1b72e0"
+      }
+    ],
+    "A22": {
+      "owner": "kernels",
+      "status": "open medium; native fixture whole-tree provenance/clean recipe failure",
+      "evidence": "Audit private compiled copy samples match older a2 while field advertisesd6; fresh clean recipe hits missing driver link then undefined diagnostic symbols. Historical binary/hash/operator PASS remain bounded; do not attribute attention failure causally to provenance alone.",
+      "default_CPU": "Does not reopen A02 or change latest independently tested26-cut/default-serving acceptance."
+    },
+    "A10": {
+      "owner": "Claude/repo",
+      "required": "Correct protected design CLC/static phase-baseline mixing and740.884<757.306 wording; preserve raw measurements and same-cubin+0.755% observation. No test-lane protected-file edit."
+    },
+    "A12_A18": {
+      "owners": [
+        "L2/repo",
+        "GPU/serve/test"
+      ],
+      "required": "Keep missing joint2 raw tape and missing preload durations literal; retain logical paged-KV reference and failing semantically wrong-map/bypass control before claiming that gate. Delivered wrappers are not automatically qualified for these experiments."
+    },
+    "L2": {
+      "owner": "L2",
+      "profile": "bar2-typed",
+      "driver": "28a46b354c9d4dc84a93017029be57ea070d9be2",
+      "named_RM_text_bytes": 2724362,
+      "bzImage_bytes": 78394368,
+      "remaining_named_RM_percent": 82.07,
+      "RPC_messages": "177/193",
+      "control_opcodes": 57,
+      "boundary": "Typed BAR2 update built from live PDE/format; generic rpcUpdateBarPde implementation removed, but GSP update, queues/page-table ownership and bootstrap still use RM. Standalone RM-free replay unqualified."
+    },
+    "audit_scope": "Frozen3179 audit findings do not automatically accept later publications or this new26-cut run; its source/profiles/runtime proof is separate.",
+    "claims": {
+      "C1": "not_demonstrated",
+      "C2": "bounded_partial_full_lifecycle_unqualified",
       "C3": "deferred_not_demonstrated"
     }
   }

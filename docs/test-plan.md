@@ -373,8 +373,9 @@ owner evidence. These failures do not invalidate the narrower six-case gate,
 but no qualified serving rate or C1 follows. Serve/mega owns the failures.
 The copied production small-copy operator passes, but production attention
 fails natively with Xid 13/timeout despite a passing stock-CUDA control;
-kernels/L1 owns that failure. Latest L2 BIF replay replaces one query, retaining
-82.07% of named RM text and live bootstrap/context/memory services. It still
+kernels/L1 owns that failure. Latest L2 `bar2-typed` builds the BAR2 update from current live PDE/format,
+retaining82.07% of named RM text and177/193 RPC messages plus live
+bootstrap/context/memory services. It still
 does not pass standalone RM-free replay. These owner publications do not mark
 the delivered GPU wrappers as executed by this lane.
 
@@ -403,15 +404,15 @@ failure are in the dated summary under `docs/test-results/`; historical
 October 31 static failures remain immutable.
 
 The [latest consolidated CPU rerun](test-results/2026-11-02-summary.md),
-`2026-11-02-082450Z-3537817` at `4d29d15c`, is **PASS**. Unit and 23-patch
-C/Rust source/build/static/KVM checks pass at trim `c32c72bb`; source
-tree `fcc8d67ccfc56129a5450ea0df855c8b82915804` matches `docs/kernel-trim/genl/series-application.json`.
-Serving `d6deb569` now passes source equality,
-common static audit, 5x64 greedy equality, 4 concurrent + 1 cancel and 100 extra
-requests, with 115 balanced releases and zero live domain resources. This
-fresh result tests source synchronization 9483b04; prior 052518Z and older
-source/static/storage failures remain historical. No GPU or matched performance
-experiment was run by this test lane. Later source pins need their own receipts.
+`2026-11-02-084100Z-3580535` at `6d07b358`, is **PASS**. Unit and 26-patch
+C/Rust source/build/static/KVM checks pass at trim `93cac564`; source
+tree `479c6e1a1294fcbd1d15973f4711e3e384d11bf9` matches `docs/kernel-trim/notifications/series-application.json`.
+The independently pinned serving `d6deb569` passes
+all four source comparisons, common static audit, 5x64 reference equality,
+4 concurrent + 1 cancel and 100 extra requests: 115 balanced releases and zero
+live domain resources. Earlier 082450Z 23-patch PASS and older source/static/
+storage failures retain their exact verdicts and artifacts. No GPU or matched
+performance experiment ran in this test lane. Later pins need their own receipts.
 
 The separate [canonical source-only component run](test-results/2026-11-01-192422Z-canonical-kernel/summary.md)
 selected public fork pin `d2d392a2` only inside a disposable test snapshot and
@@ -731,9 +732,15 @@ tools, access or pinned inputs are prerequisite failures, not product
 acceptance. Do not silently skip failures. Review actual JSON and raw logs
 before declaring a milestone accepted.
 
-The committed trim pin advanced to `93cac5643adfe623614d82bc511ed888fc7013ff`
-after the November2 23-patch full PASS completed. That run retains its original
-verdict and source bindings; it does not qualify the newer26-patch tree.
-The harness now selects the matching notification record by complete ordered
-patch hashes and compares latest thermal-stage ELF hashes as provenance only.
-A fresh full CPU rerun is required for the new pin. Serving pin remains d6deb569.
+The trim pin advanced after the earlier 082450Z 23-patch PASS. This later
+26-patch full rerun now independently qualifies the new 93cac564 recorded recipe.
+Complete ordered patch hashes/tree match the notification record; thermal-stage
+ELF hash comparisons remain provenance only. The historical 23-patch run is
+retained separately, and serving's independent d6deb569 pin is not silently advanced.
+
+The latest read-only audit adds A22 for the copied production-kernel fixture's
+whole-tree source label and clean-build prerequisites/config. Kernels owns that
+failure; it does not reopen the separately tested default CPU/static recipe.
+Audit A10's protected design numerical/baseline wording remains with Claude.
+The paged-KV wrong-map negative and unavailable historical raw tapes remain
+explicit open owner boundaries, not new wrapper/CPU failures.

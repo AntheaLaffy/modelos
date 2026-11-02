@@ -1,0 +1,32 @@
+{
+  "run": "2026-11-02-084100Z-3580535",
+  "project_commit": "6d07b358763aa8e699fad8c2386b684bd028183d",
+  "checked_current_project_commit": "6d07b358763aa8e699fad8c2386b684bd028183d",
+  "CPU_input_paths_unchanged": [
+    "tests/run.sh",
+    "tests/run.py",
+    "tests/sandbox.sh",
+    "tests/numerics.py",
+    "tests/engine_probe.c",
+    "tests/kernel_series.py",
+    "kernel/build.sh",
+    "kernel/boot.sh",
+    "kernel/audit-entry.py",
+    "kernel/configs",
+    "kernel/sources.env",
+    "serve/build.sh",
+    "serve/boot.py",
+    "serve/client.py",
+    "serve/prepare_model.py",
+    "serve/check_host.py",
+    "serve/qwen.h",
+    "serve/qwen_fp.c",
+    "serve/serve_core.c",
+    "serve/Makefile.kernel",
+    "serve/kernel.config",
+    "serve/sources.env",
+    "docs/minimal-serve/reference.json"
+  ],
+  "status": "pass",
+  "note": "Later docs/GPU publications are not new CPU execution; foreign working-tree edits are excluded by the committed snapshot."
+}
