@@ -1,0 +1,2 @@
+W1102 00:47:02.332000 919510 torch/utils/cpp_extension.py:178] No CUDA runtime is found, using CUDA_HOME='/workspaces/build/perf/cuda/nvidia/cu13'
+QWEN_BUILD_PASS /workspaces/megakernel/qwen-padded

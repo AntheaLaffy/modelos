@@ -1,0 +1,38 @@
+--- a/csrc/kernel.cu
++++ b/csrc/kernel.cu
+@@ -1000,9 +1000,15 @@
+ 
+   s_max_vals[tid] = local_max;
+   s_max_idxs[tid] = local_idx;
++  int reduce_size = 1;
++  while (reduce_size < blockDim.x) reduce_size <<= 1;
++  if (tid + blockDim.x < reduce_size) {
++    s_max_vals[tid + blockDim.x] = -INFINITY;
++    s_max_idxs[tid + blockDim.x] = -1;
++  }
+   __syncthreads();
+ 
+-  for (int s = blockDim.x / 2; s > 0; s >>= 1) {
++  for (int s = reduce_size / 2; s > 0; s >>= 1) {
+     if (tid < s) {
+       if (s_max_vals[tid + s] > s_max_vals[tid]) {
+         s_max_vals[tid] = s_max_vals[tid + s];
+@@ -1164,9 +1170,15 @@
+ 
+     s_max_vals[tid] = local_max2;
+     s_max_idxs[tid] = local_idx2;
+-    __syncthreads();
+-
+-    for (int s = blockDim.x / 2; s > 0; s >>= 1) {
++    int reduce_size = 1;
++    while (reduce_size < blockDim.x) reduce_size <<= 1;
++    if (tid + blockDim.x < reduce_size) {
++      s_max_vals[tid + blockDim.x] = -INFINITY;
++      s_max_idxs[tid + blockDim.x] = -1;
++    }
++    __syncthreads();
++
++    for (int s = reduce_size / 2; s > 0; s >>= 1) {
+       if (tid < s) {
+         if (s_max_vals[tid + s] > s_max_vals[tid]) {
+           s_max_vals[tid] = s_max_vals[tid + s];

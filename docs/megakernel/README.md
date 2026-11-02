@@ -86,3 +86,33 @@ The existing 7.980 token/s ModelOS prototype versus SGLang's 757.306 token/s
 is a cross-kernel/engine comparison, not an OS ablation. Perfect removal of
 SGLang's measured decode gaps has only a 1.056x ceiling. This lane reports
 new source/build evidence separately and currently claims no OS speedup.
+
+## Step 2: reproducible builds and model-semantic gates
+
+[Build evidence](builds/manifest.json) retains hashes of the actual extensions
+and complete build logs. The `mocha` native runtime and Cython extension build
+without a source patch, and `import mirage` succeeds after installing the
+missing build/visualization Python dependencies in this lane's own target.
+AlpinDale's original, 256-thread control and padded-384 patch all build.
+The DPS extension builds unmodified for `compute_120a` / `sm_120a`.
+These are build results; locked GPU token checks remain queued.
+
+The actual AutoMegaKernel `from_hf` importer accepts the Qwen3 config/meta
+model but references **zero of its 56 trained Q/K norm weights**, both in
+the graph's weight registry and every node's inputs. The
+[import check](automegakernel-import.json) records the actual graph summary
+and missing keys. Thus a returned import is insufficient: this graph omits
+required Qwen3 operations and cannot qualify this checkpoint. No toy/Llama
+speed is substituted, and B1/B16 target-model rates are unavailable.
+
+Other maintained source checks (2026-11-02 UTC) are explicit exclusions:
+
+| Source | Revision | Target-model eligibility |
+|---|---|---|
+| [Luce](https://github.com/Luce-Org/lucebox/blob/89fddc3d0ccb0154908434618d08cab5c10b58e9/optimizations/megakernel/README.md) | `89fddc3d0ccb0154908434618d08cab5c10b58e9` | SM120/NVFP4 is advertised, but the single-model implementation is Qwen3.5-0.8B with 18 DeltaNet + 6 attention layers, B1 only. It cannot execute this Qwen3-0.6B checkpoint without a new model implementation. |
+| [Hazy Megakernels](https://github.com/HazyResearch/Megakernels/blob/7309cec801537b61fea3b50d7dfe454a6cde578e/README.md) | `7309cec801537b61fea3b50d7dfe454a6cde578e` | The shipped low-latency Llama build targets H100 or B200. No Qwen3-0.6B / SM120 qualification is advertised or measured here. |
+| [SGLang-NVIDIA-Mega](https://github.com/sgl-project/sgl-nvidia-mega/blob/b61745efcd99cbe9f5d350a2e07a926dfff0a33b/README.md) | `b61745efcd99cbe9f5d350a2e07a926dfff0a33b` | Published model table covers DeepSeek-V4.1-Flash, Qwen3.5-397B and Kimi K3 on SM103/TP4 or TP8. This is not the Qwen3-0.6B / single-SM120 configuration. |
+
+No builds, token passes or target-model speeds are invented for these
+out-of-model implementations. Their exclusions are source gates, with the
+separate build/run gates retained for the three plausible Qwen candidates.

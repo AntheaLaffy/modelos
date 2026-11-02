@@ -1,0 +1,35 @@
+{
+  "boundary": "CPU build, not GPU execution",
+  "files": [
+    {
+      "path": "/workspaces/megakernel/build.log",
+      "bytes": 404,
+      "sha256": "683715fe9a0a706c0f57940593471f9b7af017aaa6b467f3ea2626098c9eef3a"
+    },
+    {
+      "path": "/workspaces/megakernel/build-padded.log",
+      "bytes": 198,
+      "sha256": "d09a77dafb97184eb07f320a41715bec159e6505e3288d512b3c58e2194cdccb"
+    },
+    {
+      "path": "/workspaces/megakernel/build-dps.log",
+      "bytes": 3433,
+      "sha256": "542a4abf65a84135a2326fddcd40a8abf2ba3518b8909ca8feb11eebfd170f2d"
+    },
+    {
+      "path": "/workspaces/megakernel/build-mocha.log",
+      "bytes": 114762,
+      "sha256": "383e3f73fda7c3b784273519e2fe03f9a47dd2ce0109f8e645d5bf40e047c250"
+    },
+    {
+      "path": "/workspaces/megakernel/mirage-mocha/python/mirage/core.cpython-312-x86_64-linux-gnu.so",
+      "bytes": 9723616,
+      "sha256": "2476ebd5d905e1a3c1820b2ba44a413a501265edc661c2536d65539bab619b1c"
+    },
+    {
+      "path": "/workspaces/megakernel/qwen5090/megakernel_dynamic/cuda/qwen_dps_C.cpython-312-x86_64-linux-gnu.so",
+      "bytes": 12656136,
+      "sha256": "7d946f418394012dd1d0dd636f184afad1909aaaac2a2c74b62a33cbb40c2803"
+    }
+  ]
+}
