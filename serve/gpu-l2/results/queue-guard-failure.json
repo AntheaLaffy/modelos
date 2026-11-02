@@ -1,0 +1,54 @@
+{
+  "variant": "queue-owner",
+  "driver": "4871779dd426685e6ad8f618aa449bd33c5a8a1e",
+  "kernel": "2820acebabb89115c2552470a13231e9cfa5dba9",
+  "passed": false,
+  "boot_sha256": "d0869bab87a24006e193afc2764422855fd40cd6ce6bc40c0d2069e727e16f56",
+  "image": {
+    "bytes": 78390272,
+    "sha256": "38ffdd3b736dc91157d1c6507f1bd6fabcca6215061030d6dd133c9a1f76049c",
+    "sections": {
+      ".text": 78372864,
+      ".rodata": 0,
+      ".data": 1024,
+      ".bss": 0
+    }
+  },
+  "post_exit": {
+    "0000:02:00.0": {
+      "vendor": "0x10de",
+      "driver": "vfio-pci"
+    },
+    "0000:02:00.1": {
+      "vendor": "0x10de",
+      "driver": "vfio-pci"
+    },
+    "0000:00:0d.0": {
+      "vendor": "0x8086",
+      "driver": "vfio-pci"
+    },
+    "0000:00:0d.2": {
+      "vendor": "0x8086",
+      "driver": "vfio-pci"
+    }
+  },
+  "reason": "Incorrect local eligibility guard: this profile confComputeForceUnprotAlloc() always returns NV_TRUE (ordinary unprotected memory), which the candidate rejected before l2_queue_allocate.",
+  "evidence": [
+    "GspMsgQueueInit failed",
+    "kgspConstructEngine_IMPL: init RPC infrastructure failed",
+    "Oops: Oops: 0002",
+    "No L2_QUEUE_OWNER or L2_QUEUE_PAGE was emitted."
+  ],
+  "fault_instruction": "c686a49f060001",
+  "fault_matches": [
+    {
+      "link_address": "0xffffffff8135baac",
+      "symbols": [
+        "kgspInitRm_IMPL"
+      ]
+    }
+  ],
+  "interpretation": "No DMA allocation or cubin executed; not evidence against coherent queue allocation. Guest error-unwind fault is retained as an unqualified failure path; it is not counted as a passing removal.",
+  "correction_driver": "6c9282b5084ef833cbf6180c40b2e3e88bcbc60e",
+  "raw_archive": "/workspaces/traces/l2/native/queue-owner"
+}

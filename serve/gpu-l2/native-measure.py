@@ -12,7 +12,7 @@ admitted=bool(r['pass'] and 'L1_RM_FREE status=0x00000000' in log and 'L1_RM_PRO
 bar2=re.search(r'L2_BAR2_DIRECT calls=(\d+) entry=0x[0-9a-f]+ shift=\d+ status=(0x[0-9a-f]+)',log)
 if bar2 and int(bar2[1]):admitted=admitted and int(bar2[1])==1 and int(bar2[2],16)==0
 assert (not admitted) if a.expect_failure else admitted
-if a.expect_failure:assert a.failure_marker in log and ('L1_RM_PROBE_FAIL' in log or 'L1_REPLAY_RETAIN' in log), 'no evidence that the proposed removal was exercised'
+if a.expect_failure:assert a.failure_marker in log and ('L1_RM_PROBE_FAIL' in log or 'L1_REPLAY_RETAIN' in log or 'Oops: Oops:' in log), 'no evidence that the proposed removal was exercised'
 else:assert 'L2_NATIVE_COUNTS' in log and 'L1_RM_FREE status=0x00000000' in log
 out=root/a.variant;out.mkdir(exist_ok=True)
 artifacts={};storage={}

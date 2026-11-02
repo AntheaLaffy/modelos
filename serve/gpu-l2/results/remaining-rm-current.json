@@ -1,8 +1,8 @@
 {
-  "variant": "bar2-typed-pinned",
-  "driver": "28a46b354c9d4dc84a93017029be57ea070d9be2",
-  "core_sha256": "a11767c8e7a639fb681dc672d249102e70d059085ea6411d99d569d33c13637e",
-  "vmlinux_sha256": "a22bd67c11f4ed54c198863b24ecaaab11cf659e42db28e68b42619c7ec0ade6",
+  "variant": "queue-dma",
+  "driver": "6c9282b5084ef833cbf6180c40b2e3e88bcbc60e",
+  "core_sha256": "144db48b0e0eb40b6d96f2495afbed91d4b3771a2565acf9a8cfbfd166ce82f4",
+  "vmlinux_sha256": "b440f34487d7e004339791fcee64123c469033d09cc54641cb32e280188d06a1",
   "method": "Object symbol to unique source basename/group, then final linked RM-origin symbols; overlapping ranges counted once per group.",
   "caveat": "Lower-bound names only. Source basenames shared across groups are left ambiguous. Reused object-directory contents are not a count of retained objects. No baseline source attribution is claimed.",
   "rows": [
@@ -38,7 +38,7 @@
     },
     {
       "group": "gpu/gsp",
-      "text_bytes": 101122,
+      "text_bytes": 100734,
       "function_symbols": 198
     },
     {
@@ -542,7 +542,7 @@
       "function_symbols": 1
     }
   ],
-  "named_text_total": 2724362,
+  "named_text_total": 2723974,
   "objects_read": 1101,
   "resource_classes": [
     {

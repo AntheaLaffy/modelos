@@ -1,0 +1,212 @@
+{
+  "basis": "Coordinator notice and present-path checks. Citation hashes describe committed summary bytes, not missing raw files.",
+  "summary_commit": "844d37472b5cb24162e75a56581779129348ce0c",
+  "removed": [
+    {
+      "path": "/workspaces/traces/l2/mapped1",
+      "present": false,
+      "removal_reported_by": "coordinator",
+      "removal_date": "2026-11-02",
+      "committed_citations": []
+    },
+    {
+      "path": "/workspaces/traces/l2/mapped2",
+      "present": false,
+      "removal_reported_by": "coordinator",
+      "removal_date": "2026-11-02",
+      "committed_citations": []
+    },
+    {
+      "path": "/workspaces/traces/l2/mapped3",
+      "present": false,
+      "removal_reported_by": "coordinator",
+      "removal_date": "2026-11-02",
+      "committed_citations": []
+    },
+    {
+      "path": "/workspaces/traces/l2/mapped7",
+      "present": false,
+      "removal_reported_by": "coordinator",
+      "removal_date": "2026-11-02",
+      "committed_citations": [
+        {
+          "path": "docs/gpu-serve/l2.md",
+          "committed_content_sha256": "2b326378998a4735626e6f4fa5715a5b2d2f42d12023fd53cbf54b6dd1b74c0d"
+        }
+      ]
+    },
+    {
+      "path": "/workspaces/traces/l2/joint1",
+      "present": false,
+      "removal_reported_by": "coordinator",
+      "removal_date": "2026-11-02",
+      "committed_citations": [
+        {
+          "path": "docs/gpu-serve/l2.md",
+          "committed_content_sha256": "2b326378998a4735626e6f4fa5715a5b2d2f42d12023fd53cbf54b6dd1b74c0d"
+        }
+      ]
+    },
+    {
+      "path": "/workspaces/traces/l2/joint2",
+      "present": false,
+      "removal_reported_by": "coordinator",
+      "removal_date": "2026-11-02",
+      "committed_citations": [
+        {
+          "path": "docs/gpu-serve/l2.md",
+          "committed_content_sha256": "2b326378998a4735626e6f4fa5715a5b2d2f42d12023fd53cbf54b6dd1b74c0d"
+        },
+        {
+          "path": "serve/gpu-l2/results/README.md",
+          "committed_content_sha256": "00da39a865e641979087a51ebb98dde9f1115a27322eb9c8ac69244f0340b266"
+        },
+        {
+          "path": "serve/gpu-l2/results/continuation.json",
+          "committed_content_sha256": "f54e1a2886155338d4f32795aebb450ad064c10a569d867cf5714a8bf6043cfd"
+        },
+        {
+          "path": "serve/gpu-l2/results/control-classification.json",
+          "committed_content_sha256": "04b0b0011e6b5c9cdb8b6467dc1866761011ccf5134f1d5784bf7c8fa1235c9f"
+        },
+        {
+          "path": "serve/gpu-l2/results/fifo-capacity-observation.json",
+          "committed_content_sha256": "a48534004b35bc7e4b634dc62d4056da6c08225912084c00bd63b3ef3566023e"
+        },
+        {
+          "path": "serve/gpu-l2/results/fifo-capacity-wire.json",
+          "committed_content_sha256": "d5dedf90d396e86a54af495e8ed15f25e84311be84e89fc7cf36109f9620b165"
+        },
+        {
+          "path": "serve/gpu-l2/results/mmio-classification.json",
+          "committed_content_sha256": "92db731e416d4a169380f428f0a7089c04baa06317bd5d02dd78578794959319"
+        }
+      ]
+    },
+    {
+      "path": "/workspaces/traces/l2/native/fecs-map-only",
+      "present": false,
+      "removal_reported_by": "coordinator",
+      "removal_date": "2026-11-02",
+      "committed_citations": [
+        {
+          "path": "serve/gpu-l2/results/context-and-catalog.json",
+          "committed_content_sha256": "6ef1483ca501d444106a07f5938a05c654e3f7656cd647f596f2ab186a0d9652"
+        }
+      ]
+    },
+    {
+      "path": "/workspaces/traces/l2/native/golden-replay",
+      "present": false,
+      "removal_reported_by": "coordinator",
+      "removal_date": "2026-11-02",
+      "committed_citations": [
+        {
+          "path": "docs/gpu-serve/l2.md",
+          "committed_content_sha256": "2b326378998a4735626e6f4fa5715a5b2d2f42d12023fd53cbf54b6dd1b74c0d"
+        },
+        {
+          "path": "serve/gpu-l2/results/context-and-catalog.json",
+          "committed_content_sha256": "6ef1483ca501d444106a07f5938a05c654e3f7656cd647f596f2ab186a0d9652"
+        },
+        {
+          "path": "serve/gpu-l2/results/final-context-classification.json",
+          "committed_content_sha256": "f0d0f5563e4cb9af7d8e38dd0db0a000d5a37f9999b33f6dd67f851524df9295"
+        },
+        {
+          "path": "serve/gpu-l2/results/native-context-classification.json",
+          "committed_content_sha256": "461fb8f0775e0f53ef1865ce1c6f24f64d334bec2e1409cf0371bc340199c5ea"
+        }
+      ]
+    },
+    {
+      "path": "/workspaces/traces/l2/native/no-cec0-class",
+      "present": false,
+      "removal_reported_by": "coordinator",
+      "removal_date": "2026-11-02",
+      "committed_citations": [
+        {
+          "path": "serve/gpu-l2/results/context-and-catalog.json",
+          "committed_content_sha256": "6ef1483ca501d444106a07f5938a05c654e3f7656cd647f596f2ab186a0d9652"
+        }
+      ]
+    },
+    {
+      "path": "/workspaces/traces/l2/native/raw-promote",
+      "present": false,
+      "removal_reported_by": "coordinator",
+      "removal_date": "2026-11-02",
+      "committed_citations": [
+        {
+          "path": "serve/gpu-l2/results/context-and-catalog.json",
+          "committed_content_sha256": "6ef1483ca501d444106a07f5938a05c654e3f7656cd647f596f2ab186a0d9652"
+        }
+      ]
+    },
+    {
+      "path": "/workspaces/traces/l2/native/watch-direct",
+      "present": false,
+      "removal_reported_by": "coordinator",
+      "removal_date": "2026-11-02",
+      "committed_citations": [
+        {
+          "path": "docs/gpu-serve/l2.md",
+          "committed_content_sha256": "2b326378998a4735626e6f4fa5715a5b2d2f42d12023fd53cbf54b6dd1b74c0d"
+        },
+        {
+          "path": "serve/gpu-l2/results/context-and-catalog.json",
+          "committed_content_sha256": "6ef1483ca501d444106a07f5938a05c654e3f7656cd647f596f2ab186a0d9652"
+        },
+        {
+          "path": "serve/gpu-l2/results/watchdog-lifecycle.json",
+          "committed_content_sha256": "dd2e9e4b27ddf8706e7d44d3cf82173003f5dc99aa4d20cd6a82e36ad2fd0bba"
+        }
+      ]
+    },
+    {
+      "path": "/workspaces/traces/l2/native/watch-observe",
+      "present": false,
+      "removal_reported_by": "coordinator",
+      "removal_date": "2026-11-02",
+      "committed_citations": [
+        {
+          "path": "docs/gpu-serve/l2.md",
+          "committed_content_sha256": "2b326378998a4735626e6f4fa5715a5b2d2f42d12023fd53cbf54b6dd1b74c0d"
+        },
+        {
+          "path": "serve/gpu-l2/results/context-and-catalog.json",
+          "committed_content_sha256": "6ef1483ca501d444106a07f5938a05c654e3f7656cd647f596f2ab186a0d9652"
+        }
+      ]
+    },
+    {
+      "path": "/workspaces/traces/l2/native/watch-replay",
+      "present": false,
+      "removal_reported_by": "coordinator",
+      "removal_date": "2026-11-02",
+      "committed_citations": [
+        {
+          "path": "docs/gpu-serve/l2.md",
+          "committed_content_sha256": "2b326378998a4735626e6f4fa5715a5b2d2f42d12023fd53cbf54b6dd1b74c0d"
+        },
+        {
+          "path": "serve/gpu-l2/results/bootstrap-objects.json",
+          "committed_content_sha256": "b994e08b519f42c603ee847764c71ed5fec899a7e200c62af40748ff5ea71ae4"
+        },
+        {
+          "path": "serve/gpu-l2/results/final-context-classification.json",
+          "committed_content_sha256": "f0d0f5563e4cb9af7d8e38dd0db0a000d5a37f9999b33f6dd67f851524df9295"
+        },
+        {
+          "path": "serve/gpu-l2/results/native-context-classification.json",
+          "committed_content_sha256": "461fb8f0775e0f53ef1865ce1c6f24f64d334bec2e1409cf0371bc340199c5ea"
+        }
+      ]
+    }
+  ],
+  "current_qualification_inputs": [
+    "/workspaces/traces/l2/dma1",
+    "/workspaces/traces/l2/mapped8",
+    "/workspaces/traces/l2/native/queue-dma"
+  ]
+}
