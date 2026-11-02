@@ -1,0 +1,131 @@
+{
+  "mode": "continuous",
+  "corrupt": false,
+  "command": [
+    "qemu-system-x86_64",
+    "-machine",
+    "q35,accel=kvm",
+    "-cpu",
+    "host,host-phys-bits=on",
+    "-global",
+    "q35-pcihost.pci-hole64-size=128G",
+    "-m",
+    "16384",
+    "-smp",
+    "4",
+    "-nodefaults",
+    "-display",
+    "none",
+    "-serial",
+    "stdio",
+    "-no-reboot",
+    "-net",
+    "none",
+    "-monitor",
+    "none",
+    "-qmp",
+    "unix:/workspaces/kexec/resident/continuous-1/qmp.sock,server=on,wait=off",
+    "-drive",
+    "if=pflash,format=raw,unit=0,file=/usr/share/OVMF/OVMF_CODE_4M.fd,readonly=on",
+    "-drive",
+    "if=pflash,format=raw,unit=1,file=/workspaces/kexec/resident/continuous-1/vars.fd",
+    "-kernel",
+    "/workspaces/kexec/build-stock-live/arch/x86/boot/bzImage",
+    "-initrd",
+    "/workspaces/kexec/resident/init.cpio.gz",
+    "-drive",
+    "if=none,id=payload,format=raw,file=/workspaces/kexec/request-state/payload.ext4,readonly=on",
+    "-device",
+    "virtio-blk-pci,drive=payload",
+    "-drive",
+    "if=none,id=handoff,format=raw,file=/workspaces/kexec/resident/target.ext4,readonly=on",
+    "-device",
+    "virtio-blk-pci,drive=handoff",
+    "-device",
+    "vfio-pci,host=0000:02:00.0",
+    "-device",
+    "vfio-pci,host=0000:02:00.1",
+    "-device",
+    "vfio-pci,host=0000:00:0d.0",
+    "-device",
+    "vfio-pci,host=0000:00:0d.2",
+    "-append",
+    "console=ttyS0 earlyprintk=serial,ttyS0,115200 keep_bootcon printk.time=1 kho=on efi=noruntime panic=-1 nokaslr reserve_mem=1M:2M:modelos-live kho_scratch=512M,512M,0 live_gpu=1 firmware_class.path=/payload live_keep=1 live_probe=1 modelos_keep_gpu_master"
+  ],
+  "before_vendor": "0x10de",
+  "target_sha256": "dc0e6b71dd03a4d503b2413271c8f69d039f7e69e00686933b0a5db36f2eda20",
+  "initrd_sha256": "019a6aa3cd1acaaf14574418cc505250ea84d5cac9edcbffd0418d9571390a55",
+  "markers": {
+    "KEXEC_LIVE_QUIESCE_BEGIN": 49.52576886200404,
+    "KEXEC_LIVE_PARKED": 49.52576886200404,
+    "KEXEC_LIVE_PUBLISHED": 50.729960872005904,
+    "KEXEC_EXEC_BEGIN": 50.830326595008955,
+    "KEXEC_NVIDIA_SHUTDOWN": 50.830326595008955,
+    "KEXEC_LIVE_QUARANTINE": 52.03494253101235,
+    "KEXEC_LIVE_RAM": 52.13544179601013,
+    "KEXEC_LIVE_PCI": 52.13544179601013,
+    "KEXEC_LIVE_TOKEN": 53.24049729100079,
+    "KEXEC_LIVE_GPU_PASS": 60.67303847000585,
+    "MODELOS_READY": 60.67303847000585
+  },
+  "qemu_exit": 0,
+  "after_vendor": "0x10de",
+  "wall_seconds": 64.33960375501192,
+  "observed": [
+    [
+      8,
+      9756,
+      9756,
+      0
+    ],
+    [
+      9,
+      4280,
+      4280,
+      0
+    ],
+    [
+      10,
+      1119,
+      1119,
+      0
+    ],
+    [
+      11,
+      14473,
+      14473,
+      0
+    ],
+    [
+      12,
+      6973,
+      6973,
+      0
+    ],
+    [
+      13,
+      89492,
+      89492,
+      0
+    ],
+    [
+      14,
+      13,
+      13,
+      0
+    ],
+    [
+      15,
+      1096,
+      1096,
+      0
+    ]
+  ],
+  "ram_validated": true,
+  "gpu_continued": true,
+  "rejected": false,
+  "pass": true,
+  "kexec_first_token_seconds": 2.4101706959918374,
+  "pause_first_token_seconds": 3.71472842899675,
+  "timing": "host monotonic, 100ms polling; mechanism evidence, not steady-state or best-OS performance"
+}

@@ -1,0 +1,62 @@
+{
+  "receiver": {
+    "path": "/workspaces/kexec/resident/disk/target",
+    "bytes": 734208,
+    "sha256": "dc0e6b71dd03a4d503b2413271c8f69d039f7e69e00686933b0a5db36f2eda20"
+  },
+  "source": {
+    "path": "/workspaces/kexec/build-stock-live/arch/x86/boot/bzImage",
+    "bytes": 14423040,
+    "sha256": "0b68ef070b465bbb1993ffe93d7c0ebdb87c31eefee490550eb368f81739283a"
+  },
+  "source_original": {
+    "path": "/workspaces/kexec/build-stock/arch/x86/boot/bzImage",
+    "bytes": 14423040,
+    "sha256": "913485bd2387b1662122381aa9427e0b9398500f3ff84e7a8fee8ccc8ac94ed2"
+  },
+  "initrd": {
+    "path": "/workspaces/kexec/resident/init.cpio.gz",
+    "bytes": 169629020,
+    "sha256": "019a6aa3cd1acaaf14574418cc505250ea84d5cac9edcbffd0418d9571390a55"
+  },
+  "target_disk": {
+    "path": "/workspaces/kexec/resident/target.ext4",
+    "bytes": 33554432,
+    "sha256": "c32a7366dea1c3be449daad651a4ea943f2c0b1af557fedca91906b9063bf744"
+  },
+  "weights": {
+    "path": "/workspaces/kexec/disk-files/weights.bin",
+    "bytes": 1192235008,
+    "sha256": "15f274d4434191168c6f15fa249181aec8691cec378ae066e9e8843a9b171efb"
+  },
+  "cubin": {
+    "path": "/workspaces/kexec/disk-files/qwen.cubin",
+    "bytes": 94208,
+    "sha256": "bcab0f48252e3bf3750ce6b078da8cf7c741622f078490265d56d9e772e3fef4"
+  },
+  "nvidia_module": {
+    "path": "/workspaces/kexec/resident/root/nvidia.ko",
+    "bytes": 27969392,
+    "sha256": "d9f45d4c463854eed78f1a964a95be17e0b07161ac8aa7c3ba4737ef855fb51e"
+  },
+  "nvidia_uvm_module": {
+    "path": "/workspaces/kexec/resident/root/nvidia-uvm.ko",
+    "bytes": 3627072,
+    "sha256": "f149133d66487eb3f21e52545d4ec7848cf62213750a1b41c629f8ccea88adc6"
+  },
+  "publisher_module": {
+    "path": "/workspaces/kexec/resident/module/resident-publish.ko",
+    "bytes": 17808,
+    "sha256": "1c8d8ef78c75982d59cc24e67d4d8dcb5de34df0ffbd561bdd88f26e9462f8c2"
+  },
+  "cuda_producer": {
+    "path": "/workspaces/kexec/resident/root/resident-prepare",
+    "bytes": 17504,
+    "sha256": "05fe340104c96c57c729ffcd10ffca7180b992c57c29c1def63cd8c8629f9e0d"
+  },
+  "source_commits": {
+    "linux-modelos": "e2dd26345ad03688ea0c8c44f6fc52cff3b5cb83",
+    "linux-stock-live": "da5b2dac1d57cd45ca7e0f4f0d51e3f24edc359b",
+    "linux-stock": "2ff600d29ee478d0a8d46ef8a58afb5e038fe692"
+  }
+}

@@ -477,3 +477,40 @@ ModelOS 所有样本仍未达到 5 秒目标。下一步应在相同优化后端
 当前原话48优先成熟 megakernel 框架。本轮冻结的手写后端只用于恢复功能与启动路径
 对照，不作为高性能执行引擎。后续 K1 应接入 [megakernel lane 已选 DPS](../megakernel/README.md)
 的已验证布局；上面的常驻执行候选也应优先复用成熟框架或其执行图，仅增加薄队列适配。
+
+
+## Live GPU queue continuation (2026-11-02 UTC)
+
+The [resident handoff experiment](../../serve/gpu-kexec/experiments/resident/README.md)
+now demonstrates a narrower positive K2 result: an already running GPU kernel,
+its VRAM KV/weights and host command queue can continue across Linux → ModelOS
+kexec without starting a new RM or launching another cubin. Three independent
+guests produced 24/24 correct new reference tokens. Full pause median was
+3.715 s (range 3.525–3.815); kexec-marker-to-first-token median
+was 2.418 s, all with 100 ms marker polling. This is a functional C2
+mechanism, not complete context/control-plane adoption or an optimized C1 result.
+
+The matched controls identify a second shutdown requirement: skipping NVIDIA
+shutdown alone is insufficient because generic PCI shutdown clears bus mastering.
+After that clear, a correct pre-kexec idempotent source probe stops getting an ack,
+even if the bit is restored before the jump. Keeping both NVIDIA state and PCI
+bus mastering lets the probe and receiver continue. Normal NVIDIA teardown with
+master retained also fails before the jump. All seven GPU guests exited with
+vendor 0x10de; no own guest remains. The exact tested Linux pins, small opt-in
+fork commits, raw logs, configs, controls and reproduction tools are linked above.
+
+The 717 KiB receiver quarantines about 14.994 GiB of a 16 GiB guest, leaving
+1 GiB scratch. It imports no CPU process or old RM object pointers. This proves
+live data-plane continuity only: no safe epoch/cancel/reclaim protocol, new RM
+allocation or bare-metal IOMMU adoption is established. The previous fresh-RM
+K2 WPR2 guard result remains valid. The next step is the selected optimized
+backend plus explicit ownership and lifecycle import, followed by an equally
+tuned Linux comparison at the same external request boundary.
+
+本轮已跑通驻留 GPU 任务跨 kexec 接续：3 次独立 VM 的 24 个新 token 全匹配，完整暂停
+中位数 3.715 秒，kexec 标记到首 token 中位数 2.418 秒。关键是同时保留 NVIDIA
+状态与 PCI bus mastering；同镜像的两个对照都在旧内核跳转前失去 GPU 确认。接收内核
+约 717 KiB，仍为 CPL 0、mm=none、无 init、无 initramfs，但须隔离约 15 GiB 旧 RAM，
+资源只在 VM 退出时回收。它证明 GPU 数据通路能继续，不等于新 RM 已完整接管，也不能
+宣称优于优化 Linux。7 次 GPU guest 均已退出且 vendor 为 0x10de；下一步应把薄队列接到
+选定的优化后端，并补齐 epoch、取消、回收和 IOMMU/中断生命周期。

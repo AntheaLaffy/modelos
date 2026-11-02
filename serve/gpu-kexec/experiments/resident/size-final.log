@@ -1,0 +1,15 @@
+make: Entering directory '/workspaces/kexec/linux-modelos'
+make[1]: Entering directory '/workspaces/kexec/resident/control'
+  GEN     Makefile
+  DESCEND objtool
+  INSTALL libsubcmd_headers
+  CALL    /workspaces/kexec/linux-modelos/scripts/checksyscalls.sh
+Kernel: arch/x86/boot/bzImage is ready  (#1)
+make[1]: Leaving directory '/workspaces/kexec/resident/control'
+make: Leaving directory '/workspaces/kexec/linux-modelos'
+   text	   data	    bss	    dec	    hex	filename
+3295240	1414480	 884736	5594456	 555d58	/workspaces/kexec/resident/control/vmlinux
+3295306	1415060	 884736	5595102	 555fde	/workspaces/kexec/build-resident/vmlinux
+ 734208 /workspaces/kexec/resident/control/arch/x86/boot/bzImage
+ 734208 /workspaces/kexec/resident/disk/target
+1468416 total
