@@ -251,10 +251,11 @@ that exact publication patch. This is not DPS TCP qualification or a test-lane
 GPU rerun. Cold copies, GPU front-end startup and request timing stay separate
 in the [owner accounting](gpu-serve/l1.md#selected-public-image-and-complete-launchcopy-counters).
 
-Operator quote 54 adds production-kernel reuse to backend eligibility:
-prefer the applicable SGLang/vLLM/FlashInfer implementations, preserve their
-license headers/attribution, and freeze upstream revision, source paths, port
-patches and compiled binary identities. `performance` records this contract
+Corrected operator quote 54 asks about extracting the kernels SGLang actually
+executes and reusing them unmodified as far as possible, with license notices
+and attribution. Freeze upstream revision, actual source paths, necessary port
+patches and compiled binary identities; wider engine lists are derived choices,
+not words from that quote. `performance` records this contract
 and the governing operator-file SHA256; it adds no matrix axis and executes
 no imported kernel. Actual native numerics, replay and drain/free must qualify
 each selected kernel before paired sampling. Code reuse alone does not prove C1. The subsequent
@@ -409,7 +410,7 @@ failure are in the dated summary under `docs/test-results/`; historical
 October 31 static failures remain immutable.
 
 The [latest consolidated CPU rerun](test-results/2026-11-02-summary.md),
-`2026-11-02-084100Z-3580535` at `6d07b358`, is **PASS**. Unit and 26-patch
+`2026-11-02-092049Z-3668193` at `833e181c`, is **PASS**. Unit and 26-patch
 C/Rust source/build/static/KVM checks pass at trim `93cac564`; source
 tree `479c6e1a1294fcbd1d15973f4711e3e384d11bf9` matches `docs/kernel-trim/notifications/series-application.json`.
 The independently pinned serving `d6deb569` passes
@@ -746,8 +747,19 @@ retained separately, and serving's independent d6deb569 pin is not silently adva
 The latest read-only audit adds A22 for the copied production-kernel fixture's
 whole-tree source label and clean-build prerequisites/config. Kernels owns that
 failure; it does not reopen the separately tested default CPU/static recipe.
-Audit A10's protected design numerical/baseline wording remains with Claude.
+Coordinator commit cde4638 corrects A10's protected design numerical/baseline wording; its old finding remains historical.
 The paged-KV wrong-map negative and unavailable historical raw tapes remain
 explicit open owner boundaries, not new wrapper/CPU failures.
 
-Latest attempt `2026-11-02-090904Z-3621739` passed unit/kernel but exhausted the shared PVC during serving compilation/result writing. This is test/infrastructure failure, not a new serving static verdict. The source-retention harness change is awaiting a fresh complete rerun.
+The preceding attempt `2026-11-02-090904Z-3621739` passed unit/kernel but exhausted the shared PVC during serving compilation/result writing. This is test/infrastructure failure, not a new serving static verdict. The fresh 092049Z all-run passes and verifies the source-retention harness fix; the failed attempt keeps its original verdict.
+
+The corrected performance acceptance is at least 1.3x the strongest eligible
+same-hardware baseline, with engine, TCP boundary, batch, precision and token
+gate stated. 664.56 tok/s (1.3x 511.2) was a coordinator brief stop condition,
+not the operator target; 740.88 tok/s is not acceptance. C1 remains unproved.
+The [artifact continuity report](test-results/2026-11-02-artifact-continuity.json)
+records original raw paths removed by the coordinator on 2026-11-02. Their
+committed summaries and hashes remain historical evidence; this lane has not
+regenerated those GPU bytes. The latest CPU run uses separately retained originals.
+The [storage review](test-results/2026-11-02-storage-review.json) retains all
+48 cited trees and one small probe of unknown origin; no post-resume deletion.

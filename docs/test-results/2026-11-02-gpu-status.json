@@ -924,8 +924,8 @@
     }
   },
   "latest_CPU_publication_recheck": {
-    "run": "2026-11-02-084100Z-3580535",
-    "project_commit": "6d07b358763aa8e699fad8c2386b684bd028183d",
+    "run": "2026-11-02-092049Z-3668193",
+    "project_commit": "833e181c089bf1f837d8bfabb84f13ff81f462a4",
     "trim_pin": "93cac5643adfe623614d82bc511ed888fc7013ff",
     "serving_pin": "d6deb5692e3ea5fe4d792997f3b6e262057b95a8",
     "status": "full_CPU_PASS",
@@ -936,7 +936,7 @@
       "055205Z23-patch/a2 PASS"
     ],
     "claims": "No GPU execution or C1/fullC2/C3 acceptance implied",
-    "source_provenance": "2026-11-02-084100Z-3580535/source-provenance.json"
+    "source_provenance": "2026-11-02-092049Z-3668193/source-provenance.json"
   },
   "latest_native_and_request_continuation_followup": {
     "scope": "Committed GPU-owner reports read on CPU only; not a test-lane GPU execution or wrapper result",
@@ -1380,5 +1380,39 @@
       "C2": "bounded_partial_full_lifecycle_unqualified",
       "C3": "deferred_not_demonstrated"
     }
+  },
+  "OMP_receipt_linkage": {
+    "publication": "docs/omp/spot-check.md",
+    "source_commit": "8696ff22783ecd46ddc40e552d51f15a3e9cc2a5",
+    "checks": 13,
+    "pass": 11,
+    "fail": 2,
+    "owner": "L1/repo",
+    "failure": "Named l1-qwen-result.json lacks token/step counters; separate graph receipts contain 320/441",
+    "scope": "Read-only owner evidence; no GPU execution or numerical-failure verdict by test lane"
+  },
+  "coordinator_raw_artifact_removal": {
+    "date": "2026-11-02",
+    "report": "2026-11-02-artifact-continuity.json",
+    "regenerated_by_test_lane": false,
+    "scope": "Historical committed summaries/hashes remain; original raw bytes on the named removed paths unavailable. No fresh GPU acceptance inferred."
+  },
+  "performance_target_correction": {
+    "target": "At least 1.3x strongest eligible same-hardware baseline",
+    "brief_511_2_stop_condition": "Coordinator-derived; not operator target",
+    "740_88_acceptance": false,
+    "required_boundaries": [
+      "engine",
+      "TCP or none",
+      "batch",
+      "precision",
+      "token gate"
+    ]
+  },
+  "A10_protected_text_correction": {
+    "commit": "cde4638",
+    "owner": "Claude/repo",
+    "status": "Corrected design control attribution and below-SGLang wording read in current publication; earlier audit snapshot preserved",
+    "C1": "Still not demonstrated; engine rate is B1/no TCP with its own precision/token gate"
   }
 }

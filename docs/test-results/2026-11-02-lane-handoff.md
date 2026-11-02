@@ -1,8 +1,8 @@
-# CPU test run 2026-11-02-084100Z-3580535
+# CPU test run 2026-11-02-092049Z-3668193
 
-Overall **PASS**, clean committed snapshot `6d07b358763aa8e699fad8c2386b684bd028183d`.
+Overall **PASS**, clean committed snapshot `833e181c089bf1f837d8bfabb84f13ff81f462a4`.
 Command: `JOBS=4 tests/run.sh all`, `yunwei356/modelos-dev` on lab.
-unit PASS 148.8s; kernel PASS 273.2s; integration PASS 205.4s.
+unit PASS 116.0s; kernel PASS 289.5s; integration PASS 271.3s.
 
 The official 26-patch deletion export applies to pristine v6.18.57. All ordered
 patch hashes and tree `479c6e1a1294fcbd1d15973f4711e3e384d11bf9` match the trim record
@@ -25,12 +25,13 @@ execute at CPL 0/mm=none, with zero sampled user address spaces. QEMU exits 0.
 These are domain counters and bounded functional tests, not a general kernel
 allocation-leak proof, production soak or performance advantage.
 
-[Exact source/hashes/counters](2026-11-02-084100Z-3580535/source-provenance.json),
-[static receipt](2026-11-02-084100Z-3580535/evidence/integration-static.json),
-[full token/runtime results](2026-11-02-084100Z-3580535/evidence/integration-results.json),
-[build output](2026-11-02-084100Z-3580535/evidence/integration-build.log), [suite receipts](2026-11-02-084100Z-3580535/run.json).
+[Exact source/hashes/counters](2026-11-02-092049Z-3668193/source-provenance.json),
+[static receipt](2026-11-02-092049Z-3668193/evidence/integration-static.json),
+[full token/runtime results](2026-11-02-092049Z-3668193/evidence/integration-results.json),
+[build output](2026-11-02-092049Z-3668193/evidence/integration-build.log), [suite receipts](2026-11-02-092049Z-3668193/run.json).
 The prior 052518Z source mismatch and older static/storage failures keep their
 literal verdicts; commit 9483b04's synchronization is now tested in this run.
+The preceding 090904Z attempt passed unit/kernel but failed serving compilation/result writing with shared-PVC ENOSPC. Its failed receipts remain unchanged. This fresh all-run verifies the harness source-peak fix: the checked temporary kernel source was reclaimed before integration while eight final-artifact hashes remained unchanged.
 No GPU was accessed; performance remains not_run. C1 unproved, C2 partial
 owner evidence/full lifecycle unqualified, C3 deferred.
 
@@ -69,8 +70,7 @@ Latest read-only audit/L2 publication handoff:
 - Kernels owns A22: bind the actual complete compiled private tree, initialize
   prerequisites and fix the clean native fixture recipe. Keep binary hashes and
   small-copy PASS separate; no causal attention diagnosis or A02 reopening.
-- Claude/repo owns A10's mixed CLC/static phase percentages and erroneous
-  “beats SGLang” wording at740.884<757.306. Protected files remain untouched here.
+- Claude/repo: cde4638 corrects A10's phase-control attribution and below-SGLang wording. The earlier audit remains historical. The corrected no-TCP, B1, engine result still does not meet the strongest-baseline target; precision/token gates and transport boundaries must remain explicit. Protected files were not edited by this lane.
 - L2's latest bar2-typed profile retains2724362B named RM text (82.07%) and
   177/193 RPCs; live dynamic roots/queues/bootstrap remain. Restore/repoint
   hash-bound joint2 input before claiming a fresh FIFO regeneration.
@@ -78,3 +78,11 @@ Latest read-only audit/L2 publication handoff:
   GPU wrapper pass is inferred. Missing preload durations remain unknown.
 These later reports are read-only owner/audit evidence. The frozen audit's
 A02 closure and this newer26-cut full CPU execution have distinct source scope.
+
+OMP read-only spot-check (owner publication at 8696ff2): 11 of 13 arithmetic/source checks pass. The two failures identify absent token/step counters in `docs/gpu-serve/l1-qwen-result.json`; separate graph receipts carry 320/441. L1/repo owns the receipt/claim linkage. Missing fields do not prove incorrect GPU tokens or reopen this default CPU acceptance. No GPU was run here. [Exact source and output](../omp/spot-check.md).
+
+Resume verification, 2026-11-02: the retry finished normally during the control-channel outage. Actual token arrays, all 26 ordered patches/tree, eight source-reclamation artifact hashes and all twelve retained final images/configs/maps/ELFs were rechecked after reconnect. No rerun was launched. [Post-run readback](2026-11-02-092049Z-3668193/post-run-source-check.json).
+
+[Artifact continuity](2026-11-02-artifact-continuity.json): original raw paths removed by the coordinator on 2026-11-02 retain committed summary/hash evidence. No GPU raw file was regenerated here. [Storage review](2026-11-02-storage-review.json): 49 trees / 52544679936 allocated bytes reviewed; 48 have repository citations, and a small probe has unknown origin. Removed after resume: none. Cited originals remain.
+
+Performance target: at least 1.3x the strongest eligible same-hardware baseline, with engine, TCP boundary, batch, precision and token gate. The 1.3x-over-511.2 brief threshold was coordinator-derived; 740.88 tok/s has not met acceptance.

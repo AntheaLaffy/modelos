@@ -7,11 +7,11 @@ not necessarily the experiment's source revision. Inventory rows link immutable
 commit content, so later updates to dated aliases do not invalidate these
 snapshot hashes. See [the current owner report](2026-11-02-summary.md)
 for source pins, exact commands, environment, acceptance boundaries and cleanup.
-Original artifact bytes and producer paths are unchanged. Full build logs and
+Committed inventory blob bytes and recorded producer paths are unchanged. Full build logs and
 unbounded dumps are owner-reviewed externalization candidates, not new Git inputs.
 
 Start with the [current consolidated CPU result](2026-11-02-summary.md) and
-[owner handoff](2026-11-02-lane-handoff.md). The latest full CPU run `2026-11-02-084100Z-3580535` passes Unit, 26-patch C/Rust build/static/KVM,
+[owner handoff](2026-11-02-lane-handoff.md). The latest full CPU run `2026-11-02-092049Z-3668193` passes Unit, 26-patch C/Rust build/static/KVM,
 and serving source/static/runtime checks at its exact recorded pins. Older
 source/static/storage failures are historical and remain retained.
 The test lane did not run GPU acceptance; GPU-owner reports carry that
@@ -38,8 +38,8 @@ lexicographic filename order, establish the sequence and exact source commits.
 Latest committed CPU rerun: [2026-11-02 consolidated summary](2026-11-02-summary.md).
 Performance/isolation protocol files that say NOT RUN are not claim acceptance.
 
-Latest completed run: [2026-11-02-084100Z-3580535 PASS](2026-11-02-084100Z-3580535/summary.md),
-[exact source and runtime proof](2026-11-02-084100Z-3580535/source-provenance.json).
+Latest completed run: [2026-11-02-092049Z-3668193 PASS](2026-11-02-092049Z-3668193/summary.md),
+[exact source and runtime proof](2026-11-02-092049Z-3668193/source-provenance.json).
 Canonical 26-patch reconstruction matches the trim record; both kernel profiles
 pass. Serving pin `d6deb569` passes all four source
 comparisons, common static checks, 320 reference tokens, concurrency/cancel and
@@ -76,3 +76,5 @@ below is this immutable content inventory. The earlier
 The audit's A14 digest drift is closed for this test-owned index by the
 immutable links above. The separate minimal-serve index belongs to the serve/
 repo owners; this update does not modify it or claim its closure.
+
+The [092049Z retry](2026-11-02-092049Z-3668193/summary.md) completed during the connection outage and was read back after reconnect; the preceding ENOSPC attempt remains FAIL. The [artifact continuity report](2026-11-02-artifact-continuity.json) identifies external raw paths removed by the coordinator on 2026-11-02; committed summaries/hashes are preserved, without fabricated replacements. The [storage citation review](2026-11-02-storage-review.json) lists all retained trees and an empty removal list.

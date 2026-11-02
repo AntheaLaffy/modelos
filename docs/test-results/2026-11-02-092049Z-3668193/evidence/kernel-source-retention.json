@@ -1,0 +1,48 @@
+{
+  "removed": "/workspaces/src/linux-series",
+  "reconstructed_tree": "479c6e1a1294fcbd1d15973f4711e3e384d11bf9",
+  "reason": "Both kernel profiles passed; reclaim only disposable reconstructed source before serving build",
+  "retained_final_artifacts": [
+    {
+      "path": "/workspaces/build/modelos-trim-cpu/.config",
+      "bytes": 40360,
+      "sha256": "d80307ffbc3d8a7986f76124cfeab64e1cd390c866c36f73e3003c2ddb84bc04"
+    },
+    {
+      "path": "/workspaces/build/modelos-trim-cpu/System.map",
+      "bytes": 388190,
+      "sha256": "7ae6788b76a04d024f3dc153b2165e17c5bebb4b97b7ac023523779de50c5dca"
+    },
+    {
+      "path": "/workspaces/build/modelos-trim-cpu/vmlinux",
+      "bytes": 10995448,
+      "sha256": "52513809c6d51c029c23879b170e1b9d3324c450f04bb953c6e7bb844951b1c7"
+    },
+    {
+      "path": "/workspaces/build/modelos-trim-cpu/arch/x86/boot/bzImage",
+      "bytes": 640000,
+      "sha256": "8f1d1655a98683a7cc4de69ec5b7efcfacc09875d1ba66cb6bba876323e7d0f3"
+    },
+    {
+      "path": "/workspaces/build/modelos-trim-cpu-rust/.config",
+      "bytes": 40934,
+      "sha256": "943d280a8fee0d23295eadb34bde7db4b3b26bac8c53b54409bab5b1cf5335d2"
+    },
+    {
+      "path": "/workspaces/build/modelos-trim-cpu-rust/System.map",
+      "bytes": 398072,
+      "sha256": "44012efa4139cfe25e148cc369c37057e0592057da800653bb42ebc9461d0717"
+    },
+    {
+      "path": "/workspaces/build/modelos-trim-cpu-rust/vmlinux",
+      "bytes": 11006784,
+      "sha256": "6400206dc365ca3b0270921cfaf903619bd80793e4f90822ae5cb8a0422efa25"
+    },
+    {
+      "path": "/workspaces/build/modelos-trim-cpu-rust/arch/x86/boot/bzImage",
+      "bytes": 640000,
+      "sha256": "21b276ae4de36c0a6e06729d86247601285b7af2d0c19c606cc181b3cbaaeb1c"
+    }
+  ],
+  "retained": "Canonical patch export/hash/tree evidence, logs and all compiled kernel artifacts; base fork and serving source untouched"
+}
