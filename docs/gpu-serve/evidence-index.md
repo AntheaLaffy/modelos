@@ -1,6 +1,6 @@
 # GPU evidence inventory
 
-Inventory snapshot: `78288b42d358`. **86 files, 1,170,936 bytes**.
+Inventory snapshot: `258324ed9335`. **90 files, 1,606,258 bytes**.
 Sizes and SHA256 values describe committed Git blobs, not resident memory or
 PVC files. The content commit identifies the last change to each blob; it is
 not necessarily the experiment's source revision. See [the owner report](l1.md)
@@ -35,6 +35,13 @@ raw stock capture remains outside Git: reported 75,908,992 bytes, SHA256
 `/workspaces/traces/l1/20261101-225535`. This does not qualify TCP integration
 or a tuned-Linux advantage. The corrected published five-node fixture chain
 passes separately; its earlier timeout remains historical.
+
+The [same-arithmetic CUDA control](l1.md#throughput-recovery-whole-path-protocol-and-same-arithmetic-control)
+passes 448 outputs and reproduces the expensive GPU body on stock Linux.
+The shape-reference JSON is generated CPU-golden protocol input for 128/128,
+64/1 and 1024/16 shapes (16 inputs each), not a measured ModelOS TCP result.
+The old warm in-kernel loop and the forthcoming HTTP/SSE/drain boundary remain
+separate; no OS win is inferred from a one-pass, unlocked-clock comparison.
 
 | Artifact | Bytes | SHA256 | Content commit | Purpose |
 | --- | ---: | --- | --- | --- |
@@ -121,6 +128,10 @@ passes separately; its earlier timeout remains historical.
 | [l1-tcp-kernel.config](https://github.com/yunwei37/modelos/blob/454724da8793d33034c46a6edcdc27f9e78759ba/docs/gpu-serve/l1-tcp-kernel.config) | 56,143 | `e76382f8938ed59e205fbd8926346649cc60cc0147b162236b604ef40313fc36` | `454724d` | Run, version, source, audit or numerical record; preserve its literal boundary |
 | [l1-tcp-result.json](https://github.com/yunwei37/modelos/blob/454724da8793d33034c46a6edcdc27f9e78759ba/docs/gpu-serve/l1-tcp-result.json) | 2,900 | `fb55206f60f11c9220dc9462f4519bbc6d57a7d4ce88ecb4d0782f5683f5f3fc` | `454724d` | Run, version, source, audit or numerical record; preserve its literal boundary |
 | [l1-tcp.log](https://github.com/yunwei37/modelos/blob/454724da8793d33034c46a6edcdc27f9e78759ba/docs/gpu-serve/l1-tcp.log) | 65,647 | `60ef72105a0f981adaf9b0b6d6bbf470a55bc08a294c81af099eef6ce43bf47c` | `454724d` | Full console/build log; owner externalization candidate |
+| [l1-throughput-baseline-reference-boot.log](https://github.com/yunwei37/modelos/blob/d2834fa61fa9e0121b3696d24c3220d810e1ddba/docs/gpu-serve/l1-throughput-baseline-reference-boot.log) | 113,603 | `3e9762827f34aa259f3f0a132fa7d35931e97eea9e24eb8e77f4fab6ffe5a299` | `d2834fa` | Recorded source/input/measurement or exact-run check; preserve its scope |
+| [l1-throughput-baseline-reference-result.json](https://github.com/yunwei37/modelos/blob/d2834fa61fa9e0121b3696d24c3220d810e1ddba/docs/gpu-serve/l1-throughput-baseline-reference-result.json) | 2,615 | `51ef58221441a7cb9d084cc76402040805687b16b7231139a411ffb851930b46` | `d2834fa` | Recorded source/input/measurement or exact-run check; preserve its scope |
+| [l1-throughput-baseline.json](https://github.com/yunwei37/modelos/blob/d2834fa61fa9e0121b3696d24c3220d810e1ddba/docs/gpu-serve/l1-throughput-baseline.json) | 3,021 | `d1e9279e78e6028138513c04eae579eaf1503c5c42530b708f665ab844b41741` | `d2834fa` | Recorded source/input/measurement or exact-run check; preserve its scope |
+| [l1-throughput-reference.json](https://github.com/yunwei37/modelos/blob/d2834fa61fa9e0121b3696d24c3220d810e1ddba/docs/gpu-serve/l1-throughput-reference.json) | 316,083 | `f6bf1d8080a05e5ad4afa462bb0f9be0a13fa640c6ed702a40aa318dd80c3f37` | `d2834fa` | Recorded source/input/measurement or exact-run check; preserve its scope |
 | [l1-trace-format-check.json](https://github.com/yunwei37/modelos/blob/7e71dd5ebc9a4b8797af9ae0e4da14f63fe4d0ce/docs/gpu-serve/l1-trace-format-check.json) | 398 | `bb98050f8754a3348f7228d789842ccd31ed55ad953101e6e41221c7d8e9a2b8` | `7e71dd5` | Run, version, source, audit or numerical record; preserve its literal boundary |
 | [reference-boot.log](https://github.com/yunwei37/modelos/blob/1d9d9361530846dfb9c588921c7ad85f7ae56c85/docs/gpu-serve/reference-boot.log) | 3,951 | `65d601671aac2b45d0f5d8ec9d771c63837b6c9f9e2a5f564696f0bfcbc91689` | `1d9d936` | Full console/build log; owner externalization candidate |
 | [reference-result.json](https://github.com/yunwei37/modelos/blob/1d9d9361530846dfb9c588921c7ad85f7ae56c85/docs/gpu-serve/reference-result.json) | 2,217 | `8b8be43d9e3c8ccf9b368e29e0938dccfc511c81c56bd4ced0250caa8878fb5d` | `1d9d936` | Run, version, source, audit or numerical record; preserve its literal boundary |

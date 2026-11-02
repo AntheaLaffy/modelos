@@ -31,7 +31,7 @@ and future moves. Proposed paths are not completed results.
 
 - [Kexec/KHO GPU handover experiment](gpu-serve/kexec.md) — K1 weight/cubin plus real GPU KV/cursor continuation, full-pause controls and corruption rejection; K2 live-context adoption remains negative.
 
-- [L1: record and replay the RM API](gpu-serve/l1.md) — Kernel-only TCP/Qwen, published fixture chains and 896-token multi-CTA Graph/resident acceptance; measured selection, Linux performance gap and device-graph limits.
+- [L1: record and replay the RM API](gpu-serve/l1.md) — Kernel-only TCP/Qwen and multi-CTA acceptance, same-arithmetic CUDA control and unmeasured whole-path protocol; Linux gap and device-graph limits remain explicit.
 
 - [L2: GSP RPC and MMIO recording](gpu-serve/l2.md) — CPU graphics class removal, public-pin replay, independent direct-doorbell/explicit-FECS passes and control-stream classification; RM-free bootstrap remains open.
 
@@ -358,6 +358,14 @@ and future moves. Proposed paths are not completed results.
 - [performance: NOT RUN](test-results/2026-11-01-234152Z-performance/summary.md) — Protocol remains NOT RUN; no measured result or claim acceptance.
 
 - [Fresh CPU regression evidence](test-results/2026-11-01-233945Z-2061457/evidence-index.md) — Complete CPU PASS at project d2951a8, with source reconstruction, immutable evidence and cleanup.
+
+- [Multi-CTA execution and native RM audit — 2026-11-01](audit/2026-11-01-parallel-rm.md) — Independent multi-CTA/current CPU/RM reproduction and control reassembly review; exact-artifact/oracle/section-label findings remain open.
+
+- [Owning-lane handoff](test-results/2026-11-01-235622Z-2188959/owner-handoff.md) — Complete CPU PASS at project 10ba9b0, with source reconstruction, immutable evidence and cleanup.
+
+- [CPU test run 2026-11-01-235622Z-2188959](test-results/2026-11-01-235622Z-2188959/summary.md) — Complete CPU PASS at project 10ba9b0, with source reconstruction, immutable evidence and cleanup.
+
+- [Latest CPU regression evidence](test-results/2026-11-01-235622Z-2188959/evidence-index.md) — Complete CPU PASS at project 10ba9b0, with source reconstruction, immutable evidence and cleanup.
 
 Only Claude edits the governing operator record and design. Documents in
 `docs/proposals/` are proposals; lane reports and manifests establish observed
