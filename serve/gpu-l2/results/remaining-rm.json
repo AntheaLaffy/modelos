@@ -1,0 +1,544 @@
+{
+  "driver": "2d20cb7f8d79d0e1db750ccb6f830098330ed41c",
+  "method": "Object symbol to unique source basename/group, then final linked RM-origin symbols; overlapping ranges counted once per group.",
+  "caveat": "Lower-bound names only. Source basenames shared across groups are left ambiguous. Reused object-directory contents are not a count of retained objects. No baseline source attribution is claimed.",
+  "rows": [
+    {
+      "group": "generated NVOC",
+      "text_bytes": 384980,
+      "function_symbols": 4532
+    },
+    {
+      "group": "gpu/mem_mgr",
+      "text_bytes": 265665,
+      "function_symbols": 584
+    },
+    {
+      "group": "src/nvidia/arch/nvalloc",
+      "text_bytes": 151349,
+      "function_symbols": 864
+    },
+    {
+      "group": "kernel/mem_mgr",
+      "text_bytes": 138265,
+      "function_symbols": 312
+    },
+    {
+      "group": "gpu/fifo",
+      "text_bytes": 124861,
+      "function_symbols": 334
+    },
+    {
+      "group": "gpu/bus",
+      "text_bytes": 119678,
+      "function_symbols": 314
+    },
+    {
+      "group": "kernel/rmapi",
+      "text_bytes": 116400,
+      "function_symbols": 412
+    },
+    {
+      "group": "kernel/vgpu",
+      "text_bytes": 109694,
+      "function_symbols": 349
+    },
+    {
+      "group": "gpu/gsp",
+      "text_bytes": 103632,
+      "function_symbols": 202
+    },
+    {
+      "group": "gpu/mig_mgr",
+      "text_bytes": 88580,
+      "function_symbols": 177
+    },
+    {
+      "group": "kernel/platform",
+      "text_bytes": 84997,
+      "function_symbols": 216
+    },
+    {
+      "group": "gpu/nvlink",
+      "text_bytes": 82195,
+      "function_symbols": 201
+    },
+    {
+      "group": "gpu/mmu",
+      "text_bytes": 75331,
+      "function_symbols": 207
+    },
+    {
+      "group": "gpu/gr",
+      "text_bytes": 69691,
+      "function_symbols": 198
+    },
+    {
+      "group": "libraries/libspdm",
+      "text_bytes": 69565,
+      "function_symbols": 205
+    },
+    {
+      "group": "kernel/core",
+      "text_bytes": 53490,
+      "function_symbols": 623
+    },
+    {
+      "group": "kernel/diagnostics",
+      "text_bytes": 51844,
+      "function_symbols": 127
+    },
+    {
+      "group": "gpu/disp",
+      "text_bytes": 49914,
+      "function_symbols": 182
+    },
+    {
+      "group": "gpu/ce",
+      "text_bytes": 49195,
+      "function_symbols": 129
+    },
+    {
+      "group": "gpu/external_device",
+      "text_bytes": 47452,
+      "function_symbols": 170
+    },
+    {
+      "group": "libraries/resserv",
+      "text_bytes": 43965,
+      "function_symbols": 148
+    },
+    {
+      "group": "gpu/conf_compute",
+      "text_bytes": 40468,
+      "function_symbols": 89
+    },
+    {
+      "group": "gpu/bif",
+      "text_bytes": 37908,
+      "function_symbols": 169
+    },
+    {
+      "group": "gpu/gpu.c",
+      "text_bytes": 36419,
+      "function_symbols": 103
+    },
+    {
+      "group": "kernel/virtualization",
+      "text_bytes": 34912,
+      "function_symbols": 83
+    },
+    {
+      "group": "gpu/mem_sys",
+      "text_bytes": 31555,
+      "function_symbols": 107
+    },
+    {
+      "group": "gpu/arch",
+      "text_bytes": 30401,
+      "function_symbols": 155
+    },
+    {
+      "group": "kernel/gpu_mgr",
+      "text_bytes": 27648,
+      "function_symbols": 120
+    },
+    {
+      "group": "src/nvidia/interface/rmapi",
+      "text_bytes": 27429,
+      "function_symbols": 11
+    },
+    {
+      "group": "src/common/nvlink/kernel",
+      "text_bytes": 27161,
+      "function_symbols": 75
+    },
+    {
+      "group": "gpu/intr",
+      "text_bytes": 24885,
+      "function_symbols": 120
+    },
+    {
+      "group": "libraries/containers",
+      "text_bytes": 23235,
+      "function_symbols": 112
+    },
+    {
+      "group": "gpu/rc",
+      "text_bytes": 21327,
+      "function_symbols": 39
+    },
+    {
+      "group": "src/common/uproc/os",
+      "text_bytes": 21082,
+      "function_symbols": 35
+    },
+    {
+      "group": "libraries/mmu",
+      "text_bytes": 20716,
+      "function_symbols": 54
+    },
+    {
+      "group": "gpu/spdm",
+      "text_bytes": 16593,
+      "function_symbols": 46
+    },
+    {
+      "group": "gpu/fsp",
+      "text_bytes": 15928,
+      "function_symbols": 58
+    },
+    {
+      "group": "gpu/falcon",
+      "text_bytes": 14095,
+      "function_symbols": 84
+    },
+    {
+      "group": "libraries/crashcat",
+      "text_bytes": 13996,
+      "function_symbols": 50
+    },
+    {
+      "group": "gpu/sec2",
+      "text_bytes": 13793,
+      "function_symbols": 49
+    },
+    {
+      "group": "gpu/gpu_fabric_probe.c",
+      "text_bytes": 13667,
+      "function_symbols": 31
+    },
+    {
+      "group": "src/nvidia/src/lib",
+      "text_bytes": 13356,
+      "function_symbols": 35
+    },
+    {
+      "group": "gpu/timer",
+      "text_bytes": 10464,
+      "function_symbols": 82
+    },
+    {
+      "group": "libraries/nvport",
+      "text_bytes": 7773,
+      "function_symbols": 89
+    },
+    {
+      "group": "gpu/gpu_op_event_import.c",
+      "text_bytes": 7363,
+      "function_symbols": 11
+    },
+    {
+      "group": "gpu/subdevice",
+      "text_bytes": 7225,
+      "function_symbols": 32
+    },
+    {
+      "group": "libraries/nvoc",
+      "text_bytes": 6783,
+      "function_symbols": 41
+    },
+    {
+      "group": "libraries/cper",
+      "text_bytes": 6655,
+      "function_symbols": 21
+    },
+    {
+      "group": "gpu/gpu_rmapi.c",
+      "text_bytes": 6322,
+      "function_symbols": 12
+    },
+    {
+      "group": "gpu/gpu_access.c",
+      "text_bytes": 5915,
+      "function_symbols": 45
+    },
+    {
+      "group": "gpu/uvm",
+      "text_bytes": 5726,
+      "function_symbols": 36
+    },
+    {
+      "group": "gpu/dce_client",
+      "text_bytes": 5315,
+      "function_symbols": 16
+    },
+    {
+      "group": "kernel/compute",
+      "text_bytes": 5219,
+      "function_symbols": 24
+    },
+    {
+      "group": "gpu/hfrp",
+      "text_bytes": 5140,
+      "function_symbols": 21
+    },
+    {
+      "group": "kernel/os",
+      "text_bytes": 4997,
+      "function_symbols": 70
+    },
+    {
+      "group": "gpu/gpu_user_shared_data.c",
+      "text_bytes": 4583,
+      "function_symbols": 19
+    },
+    {
+      "group": "gpu/oob",
+      "text_bytes": 4532,
+      "function_symbols": 21
+    },
+    {
+      "group": "libraries/nvbitvector",
+      "text_bytes": 4060,
+      "function_symbols": 20
+    },
+    {
+      "group": "gpu/device.c",
+      "text_bytes": 4059,
+      "function_symbols": 11
+    },
+    {
+      "group": "gpu/ccu",
+      "text_bytes": 4021,
+      "function_symbols": 14
+    },
+    {
+      "group": "gpu/perf",
+      "text_bytes": 3894,
+      "function_symbols": 19
+    },
+    {
+      "group": "gpu/device_ctrl.c",
+      "text_bytes": 3487,
+      "function_symbols": 16
+    },
+    {
+      "group": "src/nvidia/interface/events",
+      "text_bytes": 3302,
+      "function_symbols": 33
+    },
+    {
+      "group": "kernel/power",
+      "text_bytes": 3044,
+      "function_symbols": 9
+    },
+    {
+      "group": "libraries/poolalloc",
+      "text_bytes": 2739,
+      "function_symbols": 12
+    },
+    {
+      "group": "gpu/gpu_timeout.c",
+      "text_bytes": 2612,
+      "function_symbols": 6
+    },
+    {
+      "group": "gpu/hwpm",
+      "text_bytes": 2553,
+      "function_symbols": 10
+    },
+    {
+      "group": "gpu/gpuvideo",
+      "text_bytes": 2449,
+      "function_symbols": 5
+    },
+    {
+      "group": "gpu/gpu_register_access_map.c",
+      "text_bytes": 2410,
+      "function_symbols": 5
+    },
+    {
+      "group": "gpu/gpu_resource.c",
+      "text_bytes": 2407,
+      "function_symbols": 16
+    },
+    {
+      "group": "gpu/gpu_registry.c",
+      "text_bytes": 2324,
+      "function_symbols": 2
+    },
+    {
+      "group": "libraries/tls",
+      "text_bytes": 2231,
+      "function_symbols": 12
+    },
+    {
+      "group": "gpu/gpu_vgpu.c",
+      "text_bytes": 2214,
+      "function_symbols": 12
+    },
+    {
+      "group": "gpu/gpu_resource_desc.c",
+      "text_bytes": 2142,
+      "function_symbols": 12
+    },
+    {
+      "group": "gpu/video",
+      "text_bytes": 2038,
+      "function_symbols": 8
+    },
+    {
+      "group": "libraries/mapping_reuse",
+      "text_bytes": 1915,
+      "function_symbols": 5
+    },
+    {
+      "group": "gpu/gpu_engine_type.c",
+      "text_bytes": 1848,
+      "function_symbols": 6
+    },
+    {
+      "group": "gpu/gpu_gspclient.c",
+      "text_bytes": 1717,
+      "function_symbols": 16
+    },
+    {
+      "group": "gpu/device_share.c",
+      "text_bytes": 1691,
+      "function_symbols": 6
+    },
+    {
+      "group": "gpu/gsplite",
+      "text_bytes": 1621,
+      "function_symbols": 8
+    },
+    {
+      "group": "libraries/msgq",
+      "text_bytes": 1552,
+      "function_symbols": 10
+    },
+    {
+      "group": "gpu/gpu_uuid.c",
+      "text_bytes": 1503,
+      "function_symbols": 7
+    },
+    {
+      "group": "gpu/keystore",
+      "text_bytes": 1476,
+      "function_symbols": 8
+    },
+    {
+      "group": "gpu/gpu_event_bus.c",
+      "text_bytes": 1357,
+      "function_symbols": 8
+    },
+    {
+      "group": "gpu/mc",
+      "text_bytes": 1273,
+      "function_symbols": 10
+    },
+    {
+      "group": "gpu/eng_state.c",
+      "text_bytes": 1187,
+      "function_symbols": 21
+    },
+    {
+      "group": "gpu/gpu_device_mapping.c",
+      "text_bytes": 1089,
+      "function_symbols": 2
+    },
+    {
+      "group": "ambiguous or unmapped",
+      "text_bytes": 1051,
+      "function_symbols": 7
+    },
+    {
+      "group": "libraries/nvkv",
+      "text_bytes": 1034,
+      "function_symbols": 1
+    },
+    {
+      "group": "libraries/eventbuffer",
+      "text_bytes": 788,
+      "function_symbols": 13
+    },
+    {
+      "group": "libraries/fnv_hash",
+      "text_bytes": 761,
+      "function_symbols": 4
+    },
+    {
+      "group": "gpu/gpu_op_event.c",
+      "text_bytes": 739,
+      "function_symbols": 7
+    },
+    {
+      "group": "gpu/gpu_protobuf.c",
+      "text_bytes": 723,
+      "function_symbols": 2
+    },
+    {
+      "group": "libraries/utils",
+      "text_bytes": 689,
+      "function_symbols": 7
+    },
+    {
+      "group": "gpu/kern_gpu_power.c",
+      "text_bytes": 671,
+      "function_symbols": 2
+    },
+    {
+      "group": "gpu/pmu",
+      "text_bytes": 648,
+      "function_symbols": 7
+    },
+    {
+      "group": "src/nvidia/interface/deprecated",
+      "text_bytes": 485,
+      "function_symbols": 2
+    },
+    {
+      "group": "gpu/timed_semaphore.c",
+      "text_bytes": 258,
+      "function_symbols": 1
+    },
+    {
+      "group": "kernel/disp",
+      "text_bytes": 220,
+      "function_symbols": 2
+    },
+    {
+      "group": "kernel/griddisplayless",
+      "text_bytes": 196,
+      "function_symbols": 4
+    },
+    {
+      "group": "gpu/nvdec",
+      "text_bytes": 194,
+      "function_symbols": 1
+    },
+    {
+      "group": "gpu/nvjpg",
+      "text_bytes": 194,
+      "function_symbols": 1
+    },
+    {
+      "group": "gpu/nvenc",
+      "text_bytes": 115,
+      "function_symbols": 1
+    },
+    {
+      "group": "gpu/gpu_t234d_kernel.c",
+      "text_bytes": 108,
+      "function_symbols": 2
+    },
+    {
+      "group": "gpu/gpu_arch.c",
+      "text_bytes": 32,
+      "function_symbols": 1
+    },
+    {
+      "group": "gpu/i2c",
+      "text_bytes": 12,
+      "function_symbols": 2
+    },
+    {
+      "group": "gpu/sw_eng.c",
+      "text_bytes": 7,
+      "function_symbols": 1
+    }
+  ],
+  "named_text_total": 2960469,
+  "objects_read": 1101
+}

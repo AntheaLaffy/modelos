@@ -7,6 +7,8 @@ mkdir -p "$base"
 exec 9>"$base/native.lock"; flock 9
 kernel_pin=6a108415b0178979ecf77b337cbe02581a78d65b
 driver_branch=modelos/l2-native-615.78.08
+extra_firmware=
+firmware_directory=${L2_FIRMWARE_DIR:-}
 case ${1:-nonames} in
  native0) pin=7beb63f49b443ef2c0c80af7d7b5c2bc48aa36b5;;
  nohistory) pin=a5a58010798456b7da015a923509c231398bf444;;
@@ -53,7 +55,8 @@ case ${1:-nonames} in
  watch-va-owner) pin=d379d3a4e7382ea9045e052db21cdd020127d29c; driver_branch=modelos/l2-watch-va-615.78.08; kernel_pin=2820acebabb89115c2552470a13231e9cfa5dba9;;
  watch-no-range) pin=b27fcd0c59fb0e0d1a3e35be5ed67d2427e49a0e; driver_branch=modelos/l2-watch-va-615.78.08; kernel_pin=2820acebabb89115c2552470a13231e9cfa5dba9;;
  subdevice-min) pin=8e9e0e6618d46c80c3242cc13dbda23007ec07db; driver_branch=modelos/l2-methods-615.78.08; kernel_pin=2820acebabb89115c2552470a13231e9cfa5dba9;;
- *) echo 'usage: build-native.sh native0|nohistory|nonames|unprepared|warmcompute|splitcompute|census-nonames|census-split|promotion-native|missing-fecs|fecs-context|no-cec0-class|fecs-map-only|raw-promote|golden-replay|catalog-lookup|no-boot-3d|catalog-min|no-compute-mmio|watch-observe|watch-direct|combined|watch-replay|all-contexts|no-gr-catalog|no-vgpu-gr|no-gr-rtti|direct-bar0|no-log-map|no-usermode-class|control-phase|direct-dma|flush-owner|no-virtual-proxy|sm-observe|sm-replay|replay-combined|single-frame|watch-shutdown|watch-direct-map|watch-gsp-range|watch-explicit-vas|watch-va-owner|watch-no-range|subdevice-min' >&2; exit 2;;
+ ga10x-fw) pin=2d20cb7f8d79d0e1db750ccb6f830098330ed41c; driver_branch=modelos/l2-firmware-615.78.08; kernel_pin=2820acebabb89115c2552470a13231e9cfa5dba9; extra_firmware="nvidia/615.78.08/gsp_ga10x.bin nvidia/615.78.08/ucodes_ga10x.bin"; firmware_directory=${L2_FIRMWARE_DIR:-/workspaces/l2/firmware};;
+ *) echo 'usage: build-native.sh native0|nohistory|nonames|unprepared|warmcompute|splitcompute|census-nonames|census-split|promotion-native|missing-fecs|fecs-context|no-cec0-class|fecs-map-only|raw-promote|golden-replay|catalog-lookup|no-boot-3d|catalog-min|no-compute-mmio|watch-observe|watch-direct|combined|watch-replay|all-contexts|no-gr-catalog|no-vgpu-gr|no-gr-rtti|direct-bar0|no-log-map|no-usermode-class|control-phase|direct-dma|flush-owner|no-virtual-proxy|sm-observe|sm-replay|replay-combined|single-frame|watch-shutdown|watch-direct-map|watch-gsp-range|watch-explicit-vas|watch-va-owner|watch-no-range|subdevice-min|ga10x-fw' >&2; exit 2;;
 esac
 src=$base/linux; nv=$base/nvidia; out=$base/build
 inputs_pin=5d306454ca2906e3ff6b3b1b084e657180d541ab
@@ -74,6 +77,22 @@ python3 "$base/inputs/image.py" header "$base/inputs/workload-image.json" "$out/
 if [ -e "$src/drivers/modelos-nvidia" ] && [ ! -L "$src/drivers/modelos-nvidia" ]; then echo 'driver link path is occupied' >&2; exit 1; fi
 ln -sfn "$nv/kernel-open" "$src/drivers/modelos-nvidia"
 cp "$repo/serve/gpu-l2/native.config" "$out/.config"
+if [ -n "$extra_firmware" ]; then "$src/scripts/config" --file "$out/.config" --set-str EXTRA_FIRMWARE "$extra_firmware"; fi
+if [ -n "$firmware_directory" ]; then "$src/scripts/config" --file "$out/.config" --set-str EXTRA_FIRMWARE_DIR "$firmware_directory"; fi
+# A cached .gen.o must not hide a missing source firmware prerequisite.
+python3 - "$out" "$src" <<'FW_INPUTS'
+import hashlib,json,sys
+from pathlib import Path
+out=Path(sys.argv[1]);cfg=dict(line.split('=',1) for line in (out/'.config').read_text().splitlines() if line.startswith('CONFIG_') and '=' in line)
+directory=Path(json.loads(cfg['CONFIG_EXTRA_FIRMWARE_DIR']))
+if not directory.is_absolute():directory=Path(sys.argv[2])/directory
+rows=[]
+for name in json.loads(cfg['CONFIG_EXTRA_FIRMWARE']).split():
+ p=directory/name
+ if not p.is_file():raise SystemExit(f'Missing firmware source {p}; supply L2_FIRMWARE_DIR with the published payload hashes.')
+ rows.append(dict(name=name,bytes=p.stat().st_size,sha256=hashlib.sha256(p.read_bytes()).hexdigest()))
+(out/'l2-firmware-inputs.json').write_text(json.dumps(dict(directory=str(directory),files=rows),indent=2)+'\n')
+FW_INPUTS
 make -C "$nv" -j4 kernel-open/nvidia/nv-kernel.o_binary
 make -C "$src" O="$out" LLVM=1 olddefconfig
 make -C "$src" O="$out" LLVM=1 -j4 prepare
@@ -84,6 +103,6 @@ make -C "$src" O="$out" LLVM=1 -j4 NV_CFLAGS_FROM_CONFTEST="$flags" bzImage vmli
 python3 - "$out" "$kernel_pin" "$pin" "$inputs_pin" <<'END'
 import json,sys,hashlib
 from pathlib import Path
-Path(sys.argv[1],'l2-build-inputs.json').write_text(json.dumps(dict(kernel=sys.argv[2],driver=sys.argv[3],workload=sys.argv[4],config_sha256=hashlib.sha256(Path(sys.argv[1],'.config').read_bytes()).hexdigest(),header_sha256=hashlib.sha256(Path(sys.argv[1],'init/modelos_l1/l1-image.h').read_bytes()).hexdigest()),indent=2)+'\n')
+Path(sys.argv[1],'l2-build-inputs.json').write_text(json.dumps(dict(kernel=sys.argv[2],driver=sys.argv[3],workload=sys.argv[4],firmware_inputs=json.loads(Path(sys.argv[1],'l2-firmware-inputs.json').read_text()),config_sha256=hashlib.sha256(Path(sys.argv[1],'.config').read_bytes()).hexdigest(),header_sha256=hashlib.sha256(Path(sys.argv[1],'init/modelos_l1/l1-image.h').read_bytes()).hexdigest()),indent=2)+'\n')
 END
 echo L2_NATIVE_READY
