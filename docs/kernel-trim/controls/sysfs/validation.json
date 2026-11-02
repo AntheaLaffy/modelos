@@ -1,0 +1,140 @@
+{
+  "cold": {
+    "modelos-trim-cpu": {
+      "busy_cpus_20s": [
+        0,
+        1,
+        2,
+        3
+      ],
+      "return_37": true,
+      "entry": {
+        "file": "/workspaces/build/modelos-trim-cpu/vmlinux",
+        "default_user_gdt": {
+          "4": "0x0",
+          "5": "0x0",
+          "6": "0x0"
+        },
+        "remaining_user_entry_symbols": [],
+        "cpu_syscall_return_instructions": [],
+        "kernel_iret_instructions": 6,
+        "definition": "Static final-ELF check, not a runtime transition counter or hardware proof. Kernel IRET remains for IRQ/NMI return."
+      },
+      "console_sha256": "dc472d1ca8ecf023752df934f85b12e5a45adc7f72c628325620e96e2cc7fba9"
+    },
+    "modelos-trim-cpu-rust": {
+      "busy_cpus_20s": [
+        0,
+        1,
+        2,
+        3
+      ],
+      "return_37": true,
+      "entry": {
+        "file": "/workspaces/build/modelos-trim-cpu-rust/vmlinux",
+        "default_user_gdt": {
+          "4": "0x0",
+          "5": "0x0",
+          "6": "0x0"
+        },
+        "remaining_user_entry_symbols": [],
+        "cpu_syscall_return_instructions": [],
+        "kernel_iret_instructions": 6,
+        "definition": "Static final-ELF check, not a runtime transition counter or hardware proof. Kernel IRET remains for IRQ/NMI return."
+      },
+      "console_sha256": "3132122eaf6cac01ce904a6c7b6b96b578d688a471042036972d8b59266bbfbc"
+    },
+    "modelos-trim-nvidia-gpu": {
+      "busy_cpus_20s": [
+        0,
+        1,
+        2,
+        3
+      ],
+      "return_37": true,
+      "entry": {
+        "file": "/workspaces/build/modelos-trim-nvidia-gpu/vmlinux",
+        "default_user_gdt": {
+          "4": "0x0",
+          "5": "0x0",
+          "6": "0x0"
+        },
+        "remaining_user_entry_symbols": [],
+        "cpu_syscall_return_instructions": [],
+        "kernel_iret_instructions": 6,
+        "definition": "Static final-ELF check, not a runtime transition counter or hardware proof. Kernel IRET remains for IRQ/NMI return."
+      },
+      "console_sha256": "7f2350cf8712e0bf709aee1a3e9dc3d3c4a66fb4f7812af73870577fcfadd197"
+    },
+    "modelos-kho-receiver": {
+      "busy_cpus_20s": [
+        0,
+        1,
+        2,
+        3
+      ],
+      "return_37": true,
+      "entry": {
+        "file": "/workspaces/build/modelos-kho-receiver/vmlinux",
+        "default_user_gdt": {
+          "4": "0x0",
+          "5": "0x0",
+          "6": "0x0"
+        },
+        "remaining_user_entry_symbols": [],
+        "cpu_syscall_return_instructions": [],
+        "kernel_iret_instructions": 6,
+        "definition": "Static final-ELF check, not a runtime transition counter or hardware proof. Kernel IRET remains for IRQ/NMI return."
+      },
+      "console_sha256": "b3b73316c56a62da349a711b41f6312d4614fb2460b1d226c0c68e2011bd0a85"
+    },
+    "modelos-kho-nvidia": {
+      "busy_cpus_20s": [
+        0,
+        1,
+        2,
+        3
+      ],
+      "return_37": true,
+      "entry": {
+        "file": "/workspaces/build/modelos-kho-nvidia/vmlinux",
+        "default_user_gdt": {
+          "4": "0x0",
+          "5": "0x0",
+          "6": "0x0"
+        },
+        "remaining_user_entry_symbols": [],
+        "cpu_syscall_return_instructions": [],
+        "kernel_iret_instructions": 6,
+        "definition": "Static final-ELF check, not a runtime transition counter or hardware proof. Kernel IRET remains for IRQ/NMI return."
+      },
+      "console_sha256": "938991f48ec0388ce8fc58dc61c380c1cc71061eb63ab3a0a866155209e6f815"
+    }
+  },
+  "serve_pass": true,
+  "warm_kho": {
+    "pass": true,
+    "qemu_exit": 0,
+    "checks": [
+      [
+        "0",
+        "0x000000013ba00000",
+        "0x0000000000200000",
+        "6f9c9dc5"
+      ],
+      [
+        "1",
+        "0x000000013ba00000",
+        "0x0000000000200000",
+        "6f9c9dc5"
+      ]
+    ],
+    "busy_cpus": [
+      0,
+      1,
+      2,
+      3
+    ]
+  },
+  "run_log_sha256": "d09ea2f45a1fd6972b9f26dd186b7aee3a7b014b34d933174157e3a1c41875bf"
+}

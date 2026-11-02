@@ -1,0 +1,34 @@
+{
+  "controller_first_service_preflight": {
+    "result": "rejected before VM creation",
+    "error": "AssertionError: forbidden linked symbols",
+    "tracked_next_stage_symbols": [
+      "bind_store",
+      "bus_attr_drivers_autoprobe",
+      "bus_attr_drivers_probe",
+      "bus_attr_show",
+      "bus_attr_store",
+      "bus_sysfs_ops",
+      "driver_attr_bind",
+      "driver_attr_unbind",
+      "driver_sysfs_ops",
+      "drivers_autoprobe_show",
+      "drivers_autoprobe_store",
+      "drivers_probe_store",
+      "drv_attr_show",
+      "drv_attr_store",
+      "unbind_store"
+    ],
+    "cause": "The next-stage sysfs accounting family was introduced before its source removal.",
+    "correction": "Keep that family out of forbidden-symbol measurement until its removal; preserve the rejected directory and use a new runtime directory. No kernel/source guard or runtime check was weakened."
+  },
+  "controller_resume_directory_collision": {
+    "result": "FileExistsError before VM creation",
+    "correction": "Retained failed directory as serve-preflight-rejected; reran in fresh serve-final."
+  },
+  "sysfs_edit_construction": {
+    "result": "Ambiguous exact-text assertion before source write",
+    "correction": "Anchor the unregister call by its preceding sysfs_remove_groups; verify tracked source remained clean before retry."
+  },
+  "acceptance": "Only completed six-profile, actual service and warm-KHO runs count. See each stage validation and client results."
+}

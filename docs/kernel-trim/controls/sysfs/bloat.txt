@@ -1,0 +1,101 @@
+PROFILE modelos-trim-cpu
+add/remove: 0/6 grow/shrink: 0/3 up/down: 0/-350 (-350)
+Function                                     old     new   delta
+driver_sysfs_ops                              16       -     -16
+bus_sysfs_ops                                 16       -     -16
+drv_attr_show                                 29       -     -29
+bus_attr_show                                 29       -     -29
+bus_add_driver                               316     285     -31
+drv_attr_store                                32       -     -32
+bus_attr_store                                32       -     -32
+bus_unregister                               134      75     -59
+bus_register                                 458     352    -106
+Total: Before=2618071, After=2617721, chg -0.01%
+
+PROFILE modelos-trim-cpu-rust
+add/remove: 0/6 grow/shrink: 0/3 up/down: 0/-350 (-350)
+Function                                     old     new   delta
+driver_sysfs_ops                              16       -     -16
+bus_sysfs_ops                                 16       -     -16
+drv_attr_show                                 29       -     -29
+bus_attr_show                                 29       -     -29
+bus_add_driver                               316     285     -31
+drv_attr_store                                32       -     -32
+bus_attr_store                                32       -     -32
+bus_unregister                               134      75     -59
+bus_register                                 458     352    -106
+Total: Before=2619100, After=2618750, chg -0.01%
+
+PROFILE modelos-serve-rebase-probe
+add/remove: 0/22 grow/shrink: 0/5 up/down: 0/-1236 (-1236)
+Function                                     old     new   delta
+driver_remove_file                             1       -      -1
+subsys_put                                    45      39      -6
+driver_create_file                            10       -     -10
+device_driver_detach                          11       -     -11
+driver_sysfs_ops                              16       -     -16
+bus_sysfs_ops                                 16       -     -16
+bus_remove_file                               19       -     -19
+device_match_name                             24       -     -24
+drivers_autoprobe_show                        28       -     -28
+drv_attr_show                                 32       -     -32
+driver_attr_unbind                            32       -     -32
+driver_attr_bind                              32       -     -32
+bus_attr_show                                 32       -     -32
+bus_attr_drivers_probe                        32       -     -32
+bus_attr_drivers_autoprobe                    32       -     -32
+drv_attr_store                                35       -     -35
+bus_attr_store                                35       -     -35
+bus_unregister                               107      71     -36
+bus_remove_driver                            134      98     -36
+drivers_autoprobe_store                       63       -     -63
+drivers_probe_store                           71       -     -71
+device_driver_attach                          73       -     -73
+bus_register                                 429     352     -77
+bus_add_driver                               389     301     -88
+bus_rescan_devices_helper                    102       -    -102
+unbind_store                                 134       -    -134
+bind_store                                   163       -    -163
+Total: Before=3353994, After=3352758, chg -0.04%
+
+PROFILE modelos-trim-nvidia-gpu
+add/remove: 0/6 grow/shrink: 0/3 up/down: 0/-350 (-350)
+Function                                     old     new   delta
+driver_sysfs_ops                              16       -     -16
+bus_sysfs_ops                                 16       -     -16
+drv_attr_show                                 29       -     -29
+bus_attr_show                                 29       -     -29
+bus_add_driver                               316     285     -31
+drv_attr_store                                32       -     -32
+bus_attr_store                                32       -     -32
+bus_unregister                               134      75     -59
+bus_register                                 458     352    -106
+Total: Before=15328348, After=15327998, chg -0.00%
+
+PROFILE modelos-kho-receiver
+add/remove: 0/6 grow/shrink: 0/3 up/down: 0/-350 (-350)
+Function                                     old     new   delta
+driver_sysfs_ops                              16       -     -16
+bus_sysfs_ops                                 16       -     -16
+drv_attr_show                                 29       -     -29
+bus_attr_show                                 29       -     -29
+bus_add_driver                               316     285     -31
+drv_attr_store                                32       -     -32
+bus_attr_store                                32       -     -32
+bus_unregister                               134      75     -59
+bus_register                                 458     352    -106
+Total: Before=2623689, After=2623339, chg -0.01%
+
+PROFILE modelos-kho-nvidia
+add/remove: 0/6 grow/shrink: 0/3 up/down: 0/-350 (-350)
+Function                                     old     new   delta
+driver_sysfs_ops                              16       -     -16
+bus_sysfs_ops                                 16       -     -16
+drv_attr_show                                 29       -     -29
+bus_attr_show                                 29       -     -29
+bus_add_driver                               316     285     -31
+drv_attr_store                                32       -     -32
+bus_attr_store                                32       -     -32
+bus_unregister                               134      75     -59
+bus_register                                 458     352    -106
+Total: Before=15333947, After=15333597, chg -0.00%

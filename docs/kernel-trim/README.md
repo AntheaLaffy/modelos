@@ -7,7 +7,39 @@ are kept separate: prior work motivates the method; only VM logs establish a
 working configuration. Linux and driver sources live outside this repository.
 
 
-## Current checkpoint: event input and thermal management removal
+## Current checkpoint: controller queries and bus/driver sysfs controls
+
+Linux rebuild pin:
+[`f152463669f2e3d20b6bdb814b33e6f65784d218`](https://github.com/yunwei37/linux/commit/f152463669f2e3d20b6bdb814b33e6f65784d218).
+NVIDIA remains tested `194190ef8111df5b95eee594b8750afa2646b03f`.
+The canonical export is **17 core patches / 18 with KHO**; both apply to
+v6.18.57. [Series proof](controls/series-application.json),
+[serving apply/rebase recipe](serving-rebase.md).
+
+Two source commits remove Generic Netlink family/policy query callbacks and
+bus/driver sysfs dispatch, bind/unbind and probe controls. Internal family
+registration, automatic hardware probing and release remain. CPU C is still
+**609 KiB**; real CPU Qwen TCP is **961 KiB**, with sized symbols
+**14876 -> 14834**, active main-source positions **312166 -> 311683** and
+full ELF **10310152 -> 10308384 bytes**.
+[Consumers, source cuts and full measurements](controls.md).
+
+Each step passes six builds, four-worker KVM cold boots, actual
+320-token/concurrency/lifetime service acceptance and exact 2-MiB warm KHO.
+The four historical serving symbols remain absent. KHO costs CPU
+**4 KiB compressed / 2288 ELF bytes** and RM **0 compressed / 2360 ELF bytes**;
+compression is not code size. [Data](controls/summary.json),
+[published-pin proof](controls/publication.json).
+
+The independent test lane has accepted the prior fifteen-patch checkpoint.
+Dedicated NVTEST hardware PASS still belongs to the serve-owner handoff;
+no GPU work was performed here. Rtnetlink/receive and other sysfs dispatch
+remain listed explicitly, without a complete interface-removal or performance
+claim.
+
+<a id="current-checkpoint-event-input-and-thermal-management-removal"></a>
+
+## Previous checkpoint: event input and thermal management removal
 
 Linux rebuild pin:
 [`4c53bcc1dbfc8f116e5aa8575247dc9e5b8ebac9`](https://github.com/yunwei37/linux/commit/4c53bcc1dbfc8f116e5aa8575247dc9e5b8ebac9).

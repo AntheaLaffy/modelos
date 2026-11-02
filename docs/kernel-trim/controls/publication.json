@@ -1,0 +1,83 @@
+{
+  "snapshot_utc": "2026-11-02T01:12:29.682537+00:00",
+  "linux_pin": "f152463669f2e3d20b6bdb814b33e6f65784d218",
+  "driver_tested_pin": "194190ef8111df5b95eee594b8750afa2646b03f",
+  "observed_fork_refs": {
+    "linux": {
+      "url": "https://github.com/yunwei37/linux.git",
+      "ref": "refs/heads/modelos/v6.18.57",
+      "observed_head": "f152463669f2e3d20b6bdb814b33e6f65784d218"
+    },
+    "nvidia": {
+      "url": "https://github.com/yunwei37/open-gpu-kernel-modules.git",
+      "ref": "refs/heads/modelos/615.78.08",
+      "observed_head": "84953c21eafc8daa24fa341caa9627a98789aaaf"
+    }
+  },
+  "source_commits": {
+    "controller": {
+      "tested_base": "4c53bcc1dbfc8f116e5aa8575247dc9e5b8ebac9",
+      "public_commit": "17b6f0490f95c622579352c2aca6db96bb34c1ae",
+      "tested_patch_id": "8bdbd04cc3514a2014adae42c0056f058825d964",
+      "public_patch_id": "8bdbd04cc3514a2014adae42c0056f058825d964",
+      "same_patch": true
+    },
+    "sysfs": {
+      "tested_base": "17b6f0490f95c622579352c2aca6db96bb34c1ae",
+      "public_commit": "020c20a403046e32e1bbe33a42ae748d69c8393c",
+      "tested_patch_id": "0b3c918406ccd35bfcc2759bdc61995dc773990a",
+      "public_patch_id": "0b3c918406ccd35bfcc2759bdc61995dc773990a",
+      "same_patch": true
+    }
+  },
+  "metadata_only_files_after_last_cut": [
+    "Documentation/modelos-trim-series.rst",
+    "tools/modelos/trim-series"
+  ],
+  "tracked_linux_source_clean": true,
+  "public_cpu": {
+    "candidate_sha256": "5c6afc3f156d06e83d075e0ca27a77a70604476686eb2d53ca0d85ba4c9a179c",
+    "public_sha256": "486c31a3b6e0e5c6e735b0d534b242b57428e94a38329fa9f00b080a22ee3e0d",
+    "byte_identical": false,
+    "equal_fields": [
+      "bzImage_bytes",
+      "vmlinux_bytes",
+      "defined_sized_symbols",
+      "text_symbols",
+      "config_sha256",
+      "sections"
+    ],
+    "candidate_version": "Linux version 6.18.57+ (root@coder-21b4f7a2-4aca-4772-91b6-de8764c961b4-d7dcfd76f-5dvm6) (Debian clang version 19.1.7 (3+b1), Debian LLD 19.1.7) #18 SMP Mon Nov  2 00:57:15 UTC 2026",
+    "public_version": "Linux version 6.18.57+ (root@coder-21b4f7a2-4aca-4772-91b6-de8764c961b4-d7dcfd76f-5dvm6) (Debian clang version 19.1.7 (3+b1), Debian LLD 19.1.7) #19 SMP Mon Nov  2 01:09:45 UTC 2026",
+    "interpretation": "This incremental public rebuild has a new build counter/time and different ELF hash. Equal size/sections/config/counts and source patch identity do not assert byte identity or a clean rebuild.",
+    "cold_busy_cpus_20s": [
+      0,
+      1,
+      2,
+      3
+    ],
+    "console_sha256": "89dfc31afccc32f73d36778675fbe5fa0debddea6fe0b71bd74dd32150e11d50",
+    "entry_audit": {
+      "file": "/workspaces/build/modelos-trim-cpu/vmlinux",
+      "default_user_gdt": {
+        "4": "0x0",
+        "5": "0x0",
+        "6": "0x0"
+      },
+      "remaining_user_entry_symbols": [],
+      "cpu_syscall_return_instructions": [],
+      "kernel_iret_instructions": 6,
+      "definition": "Static final-ELF check, not a runtime transition counter or hardware proof. Kernel IRET remains for IRQ/NMI return."
+    }
+  },
+  "gpu_hardware": {
+    "work_performed": false,
+    "dedicated_nvtest_pass_in_shared_reports": false,
+    "searched_paths": [
+      "docs/gpu-serve",
+      "serve"
+    ],
+    "handoff": "serve lane; README Exactly what the serve lane should run"
+  },
+  "shared_main_sync": "pull --rebase attempted; foreign unstaged test-lane files prevented it. fetch + merge --ff-only retained those edits. Only trim paths are committed."
+}

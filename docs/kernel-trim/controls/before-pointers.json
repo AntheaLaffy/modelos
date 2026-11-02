@@ -1,0 +1,163 @@
+{
+  "genl_ctrl": {
+    "bytes": 160,
+    "references": [
+      {
+        "owner_offset": 96,
+        "target": "genl_ctrl_ops",
+        "target_bytes": 120
+      }
+    ]
+  },
+  "genl_ctrl_ops": {
+    "bytes": 120,
+    "references": [
+      {
+        "owner_offset": 8,
+        "target": "ctrl_getfamily",
+        "target_bytes": 136
+      },
+      {
+        "owner_offset": 48,
+        "target": "ctrl_dumpfamily",
+        "target_bytes": 132
+      },
+      {
+        "owner_offset": 80,
+        "target": "ctrl_dumppolicy_start",
+        "target_bytes": 593
+      },
+      {
+        "owner_offset": 88,
+        "target": "ctrl_dumppolicy",
+        "target_bytes": 345
+      },
+      {
+        "owner_offset": 96,
+        "target": "ctrl_dumppolicy_done",
+        "target_bytes": 26
+      },
+      {
+        "owner_offset": 24,
+        "target": "ctrl_policy_family",
+        "target_bytes": 48
+      },
+      {
+        "owner_offset": 64,
+        "target": "ctrl_policy_family",
+        "target_bytes": 48
+      },
+      {
+        "owner_offset": 104,
+        "target": "ctrl_policy_policy",
+        "target_bytes": 176
+      }
+    ]
+  },
+  "driver_attr_bind": {
+    "bytes": 32,
+    "references": [
+      {
+        "owner_offset": 24,
+        "target": "bind_store",
+        "target_bytes": 163
+      }
+    ]
+  },
+  "driver_attr_unbind": {
+    "bytes": 32,
+    "references": [
+      {
+        "owner_offset": 24,
+        "target": "unbind_store",
+        "target_bytes": 134
+      }
+    ]
+  },
+  "bus_attr_drivers_probe": {
+    "bytes": 32,
+    "references": [
+      {
+        "owner_offset": 24,
+        "target": "drivers_probe_store",
+        "target_bytes": 71
+      }
+    ]
+  },
+  "bus_attr_drivers_autoprobe": {
+    "bytes": 32,
+    "references": [
+      {
+        "owner_offset": 24,
+        "target": "drivers_autoprobe_store",
+        "target_bytes": 63
+      },
+      {
+        "owner_offset": 16,
+        "target": "drivers_autoprobe_show",
+        "target_bytes": 28
+      }
+    ]
+  },
+  "driver_ktype": {
+    "bytes": 48,
+    "references": [
+      {
+        "owner_offset": 8,
+        "target": "driver_sysfs_ops",
+        "target_bytes": 16
+      },
+      {
+        "owner_offset": 0,
+        "target": "driver_release",
+        "target_bytes": 5
+      }
+    ]
+  },
+  "bus_ktype": {
+    "bytes": 48,
+    "references": [
+      {
+        "owner_offset": 8,
+        "target": "bus_sysfs_ops",
+        "target_bytes": 16
+      },
+      {
+        "owner_offset": 0,
+        "target": "bus_release",
+        "target_bytes": 9
+      }
+    ]
+  },
+  "driver_sysfs_ops": {
+    "bytes": 16,
+    "references": [
+      {
+        "owner_offset": 0,
+        "target": "drv_attr_show",
+        "target_bytes": 32
+      },
+      {
+        "owner_offset": 8,
+        "target": "drv_attr_store",
+        "target_bytes": 35
+      }
+    ]
+  },
+  "bus_sysfs_ops": {
+    "bytes": 16,
+    "references": [
+      {
+        "owner_offset": 0,
+        "target": "bus_attr_show",
+        "target_bytes": 32
+      },
+      {
+        "owner_offset": 8,
+        "target": "bus_attr_store",
+        "target_bytes": 35
+      }
+    ]
+  },
+  "elf_sha256": "d3c97c731a98356468653125b0df4cb56c768c8d1e43d7db96778019b1e8d543"
+}

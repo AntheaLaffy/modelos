@@ -1,0 +1,41 @@
+{
+  "profile": "modelos-trim-cpu",
+  "bzImage_bytes": 623616,
+  "vmlinux_bytes": 10986920,
+  "sha256": "486c31a3b6e0e5c6e735b0d534b242b57428e94a38329fa9f00b080a22ee3e0d",
+  "config_sha256": "d80307ffbc3d8a7986f76124cfeab64e1cd390c866c36f73e3003c2ddb84bc04",
+  "defined_sized_symbols": 8843,
+  "text_symbols": 5427,
+  "families": {
+    "user_only_helpers": [],
+    "user_fpu_syscall_inspection": [],
+    "user_identity_queues_helpers": [],
+    "user_copy": [],
+    "user_frame_and_groups": [],
+    "user_syscall_object": [],
+    "network_user_frontend": [],
+    "syscall_abi": [],
+    "exec": [],
+    "user_mm": [],
+    "user_signal_ptrace": [],
+    "user_return": [],
+    "user_vma_diagnostics": [],
+    "user_netlink_registration": [],
+    "generic_netlink_user_queries": [],
+    "bus_driver_sysfs_controls": [],
+    "thermal_user_netlink": [],
+    "user_netlink_socket_addressing": [],
+    "user_uevent_input": [],
+    "vfs_pointer_formatters": [],
+    "vfs": [],
+    "module_loader": [],
+    "nvidia_user": []
+  },
+  "sections": {
+    "text": 3168496,
+    "data": 1371840,
+    "bss": 888832
+  },
+  "selected_input_files": 593,
+  "selected_input_full_lines": 423511
+}

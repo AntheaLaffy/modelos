@@ -1,0 +1,43 @@
+{
+  "not_removed_yet": {
+    "rtnetlink_control": {
+      "rtnetlink_rcv": 12,
+      "rtnetlink_rcv_msg": 481,
+      "rtnl_dellink": 537,
+      "rtnl_getlink": 614,
+      "rtnl_newlink": 1823,
+      "rtnl_setlink": 302
+    },
+    "generic_receive": {
+      "genl_family_rcv_msg_attrs_parse.isra.0": 206,
+      "genl_family_rcv_msg_doit.constprop.0": 223,
+      "genl_family_rcv_msg_dumpit.constprop.0": 171,
+      "genl_rcv": 44,
+      "genl_rcv_msg": 684
+    },
+    "other_sysfs_dispatch": {
+      "class_attr_show": 26,
+      "class_attr_store": 26,
+      "class_sysfs_ops": 16,
+      "dev_attr_show": 56,
+      "dev_attr_store": 19,
+      "dev_sysfs_ops": 16,
+      "kobj_attr_show": 19,
+      "kobj_attr_store": 19,
+      "kobj_sysfs_ops": 16
+    }
+  },
+  "retained_internal_consumers": {
+    "__netlink_kernel_create": 1118,
+    "thermal_zone_device_update": 62,
+    "thermal_gov_step_wise": 64,
+    "pkg_temp_thermal_init": 190,
+    "sys_get_curr_temp": 52,
+    "genl_register_family": 1205,
+    "bus_probe_device": 138,
+    "driver_attach": 21,
+    "driver_detach": 114,
+    "driver_release": 5,
+    "bus_release": 9
+  }
+}

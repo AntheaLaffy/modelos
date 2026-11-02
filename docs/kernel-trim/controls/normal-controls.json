@@ -1,0 +1,31 @@
+{
+  "trim-genl": {
+    "normal_object_present": [
+      "ctrl_getfamily",
+      "ctrl_dumpfamily",
+      "ctrl_dumppolicy",
+      "ctrl_dumppolicy_start",
+      "ctrl_dumppolicy_done",
+      "genl_ctrl_ops"
+    ],
+    "config_before_sha256": "938d8c26b6151023ed74ac0f424286fd946745977a0ef4523ed2415aefdd4a20",
+    "config_after_sha256": "938d8c26b6151023ed74ac0f424286fd946745977a0ef4523ed2415aefdd4a20"
+  },
+  "trim-sysfs": {
+    "normal_object_present": [
+      "bind_store",
+      "unbind_store",
+      "drivers_probe_store",
+      "drivers_autoprobe_store",
+      "drivers_autoprobe_show",
+      "drv_attr_show",
+      "drv_attr_store",
+      "bus_attr_show",
+      "bus_attr_store",
+      "driver_sysfs_ops",
+      "bus_sysfs_ops"
+    ],
+    "config_before_sha256": "938d8c26b6151023ed74ac0f424286fd946745977a0ef4523ed2415aefdd4a20",
+    "config_after_sha256": "938d8c26b6151023ed74ac0f424286fd946745977a0ef4523ed2415aefdd4a20"
+  }
+}

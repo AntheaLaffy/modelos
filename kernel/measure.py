@@ -25,6 +25,8 @@ families={
  'user_return':r'^(?:swapgs_restore_regs_and_return_to_usermode|irqentry_exit_to_user_mode|exit_to_user_mode|syscall_exit_to_user_mode|exc_debug_user)',
  'user_vma_diagnostics':r'^(?:vmaflag_names|dump_vma)(?:[.]|$)',
  'user_netlink_registration':r'^(?:netlink_create|netlink_family_ops|netlink_add_usersock_entry)(?:[.]|$)',
+ 'generic_netlink_user_queries':r'^(?:ctrl_(?:getfamily|dumpfamily|dumppolicy(?:_start|_done|_prep|_put_op)?|policy_family|policy_policy)|genl_ctrl_ops)(?:[.]|$)',
+ 'bus_driver_sysfs_controls':r'^(?:bind_store|unbind_store|drivers_(?:probe_store|autoprobe_show|autoprobe_store)|(?:driver|bus)_attr_(?:bind|unbind|drivers_probe|drivers_autoprobe)|(?:drv|bus)_attr_(?:show|store)|(?:driver|bus)_sysfs_ops|add_bind_files|remove_bind_files|add_probe_files|remove_probe_files)(?:[.]|$)',
  'thermal_user_netlink':r'^(?:__thermal_genl_|thermal_genl_|thermal_netlink_)',
  'user_netlink_socket_addressing':r'^(?:netlink_(?:bind|connect|getname|autobind|allowed|realloc_groups|undo_bind|ioctl))(?:[.]|$)',
  'user_uevent_input':r'^(?:kobject_synth_uevent|kobject_action_type|kobject_action_args|action_arg_word_end|uevent_net_rcv|uevent_net_rcv_skb|uevent_net_broadcast|uevent_show|uevent_store|bus_uevent_store|(?:dev|driver|bus)_attr_uevent)(?:[.]|$)',

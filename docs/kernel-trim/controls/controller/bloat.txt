@@ -1,0 +1,56 @@
+PROFILE modelos-trim-cpu
+add/remove: 0/0 grow/shrink: 0/0 up/down: 0/0 (0)
+Function                                     old     new   delta
+Total: Before=2618071, After=2618071, chg +0.00%
+
+PROFILE modelos-trim-cpu-rust
+add/remove: 0/0 grow/shrink: 0/0 up/down: 0/0 (0)
+Function                                     old     new   delta
+Total: Before=2619100, After=2619100, chg +0.00%
+
+PROFILE modelos-serve-rebase-probe
+add/remove: 1/21 grow/shrink: 4/1 up/down: 1266/-4114 (-2848)
+Function                                     old     new   delta
+ctrl_fill_info.constprop                       -     715    +715
+genl_rcv_msg                                 390     684    +294
+genl_op_iter_next                            371     533    +162
+genl_register_family                        1148    1205     +57
+genl_ctrl_event.isra                         521     559     +38
+netlink_policy_dump_free                       5       -      -5
+genlmsg_cancel                                41      36      -5
+netlink_policy_dump_loop                      26       -     -26
+ctrl_dumppolicy_done                          26       -     -26
+ctrl_policy_family                            48       -     -48
+genl_family_find_byname                       75       -     -75
+genl_get_cmd_both                             81       -     -81
+ctrl_dumppolicy_prep                         108       -    -108
+ctrl_build_family_msg                        116       -    -116
+genl_ctrl_ops                                120       -    -120
+ctrl_dumpfamily                              132       -    -132
+ctrl_getfamily                               136       -    -136
+genl_cmd_full_to_split                       162       -    -162
+ctrl_policy_policy                           176       -    -176
+add_policy                                   196       -    -196
+genl_get_cmd                                 224       -    -224
+netlink_policy_dump_write                    245       -    -245
+netlink_policy_dump_add_policy               264       -    -264
+ctrl_dumppolicy_put_op                       320       -    -320
+ctrl_dumppolicy                              345       -    -345
+ctrl_dumppolicy_start                        593       -    -593
+ctrl_fill_info                               711       -    -711
+Total: Before=3356842, After=3353994, chg -0.08%
+
+PROFILE modelos-trim-nvidia-gpu
+add/remove: 0/0 grow/shrink: 0/0 up/down: 0/0 (0)
+Function                                     old     new   delta
+Total: Before=15328348, After=15328348, chg +0.00%
+
+PROFILE modelos-kho-receiver
+add/remove: 0/0 grow/shrink: 0/0 up/down: 0/0 (0)
+Function                                     old     new   delta
+Total: Before=2623689, After=2623689, chg +0.00%
+
+PROFILE modelos-kho-nvidia
+add/remove: 0/0 grow/shrink: 0/0 up/down: 0/0 (0)
+Function                                     old     new   delta
+Total: Before=15333947, After=15333947, chg +0.00%
