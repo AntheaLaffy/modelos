@@ -2,10 +2,12 @@
   "suite": "performance",
   "status": "not_run",
   "pass": null,
-  "commit": "cd07278dd05cd5da454cc319bed1eeeac880d85b",
+  "commit": "f196f6839b0e748aa2185df151227ba0cadb2dd2",
   "reason": "Protocol only; qualified same-backend service, controlled hardware and frozen workload/tuning manifests are prerequisites",
   "design_sha256": "45256f75844bd02296405b61ddafbab2d858fb2b82339f1cedd48bb311fd435a",
   "design_source": "docs/design.md sections 0, 2 and 12; quotes 41/45 make performance and measured launch mechanisms primary, with C3 deferred. Sampling choices are test-lane proposals.",
+  "operator_source": "docs/user-instruction.md",
+  "operator_source_sha256": "1331522b570402f49dea44be938fbb27b1af6749ef9425a4c344eb760c62dc12",
   "claims": [
     "C1",
     "C2 comparison controls",
@@ -45,7 +47,15 @@
       "equality": "Use the same engine, compiled kernels, math/precision and resource contract on Linux and ModelOS; freeze exact framework/version/compiler/cubin/layout identities",
       "admission": "Independent model/shape numerics and actual kernel-only execution must qualify the selected engine before primary performance sampling; missing support remains blocked/not_run",
       "handwritten": "Functional validation and smallest-size experiment only; legacy handwritten controls are not eligible primary-performance wins",
-      "cardinality": "An engine eligibility/selection rule, not an extra matrix axis; the seven system slots and logical counts are unchanged"
+      "cardinality": "An engine eligibility/selection rule, not an extra matrix axis; the seven system slots and logical counts are unchanged",
+      "production_kernel_reuse": {
+        "source": "Governing operator quote 54",
+        "preference": "Reuse production SGLang/vLLM/FlashInfer kernel implementations where eligible, retaining license headers and attribution; no new handwritten arithmetic is implied",
+        "provenance": "Freeze upstream project/revision, source paths, license/attribution, exact port patch, compiler flags and cubin/layout hashes",
+        "eligibility": "Independently qualify numerical outputs, shapes/resources, actual kernel-only replay and drain/free for each imported kernel; code copying or ordinary Linux success alone is not ModelOS acceptance",
+        "attribution": "Use identical qualified compiled math/precision and resource contracts for paired Linux/ModelOS controls; report kernel/precision changes separately from OS effects",
+        "matrix": "Backend selection/provenance requirement only; no extra model/load/mechanism axis and no executed cells"
+      }
     },
     "arrivals": [
       "fixed five reference prompt texts, 64 new tokens, evenly spaced",

@@ -1,0 +1,57 @@
+{
+  "run": "2026-11-01-041320Z-2905759",
+  "project_commit": "d37d84f787854a83fdb13ff8eda249ec67fd4540",
+  "canonical_kernel": {
+    "producer_pin": "0fdc1ad915600d46ac95ccf32e3032fd7a702f59",
+    "patches": 20,
+    "tree": "04f4b18a9175a1e9537601cdadbbb0784f47dc1a",
+    "status": "pass",
+    "expected_tree_record": "/workspaces/repository/docs/kernel-trim/dispatch/series-application.json"
+  },
+  "serving_source": {
+    "pin": "a2eec0eca9ca30319bf8529fca26d5925873c7e3",
+    "checkout_head": "a2eec0eca9ca30319bf8529fca26d5925873c7e3",
+    "comparisons": [
+      {
+        "host": "serve/qwen.h",
+        "fork": "init/modelos_serve/qwen.h",
+        "equal": true,
+        "host_sha256": "1fbd5475f1087e136416169b264bd513ddd9d56804f58dc29635832e7c52c858",
+        "fork_sha256": "1fbd5475f1087e136416169b264bd513ddd9d56804f58dc29635832e7c52c858"
+      },
+      {
+        "host": "serve/qwen_fp.c",
+        "fork": "init/modelos_serve/qwen_fp.c",
+        "equal": true,
+        "host_sha256": "f9f13afd649b752422ebfdca827af8abff19dab8c8a835836771780066ec09b9",
+        "fork_sha256": "f9f13afd649b752422ebfdca827af8abff19dab8c8a835836771780066ec09b9"
+      },
+      {
+        "host": "serve/serve_core.c",
+        "fork": "init/modelos_serve/serve_core.c",
+        "equal": false,
+        "host_sha256": "7d98e8ec5ff6f9b15fa27ab3a9bade1c3d422eb4bd4aba143cbe43410be2add9",
+        "fork_sha256": "dc1dfe291702f1b67701c7d95d2649d4a45a4acf06d24a5f18b10d8b0356fcfb",
+        "diff": "evidence/serve_core.c-source-mismatch.diff"
+      },
+      {
+        "host": "serve/Makefile.kernel",
+        "fork": "init/modelos_serve/Makefile",
+        "equal": true,
+        "host_sha256": "cae7f39f44a8aebf0c3591bafe732ea3aa763bca6ebc205c733e9148a553ef4d",
+        "fork_sha256": "cae7f39f44a8aebf0c3591bafe732ea3aa763bca6ebc205c733e9148a553ef4d"
+      }
+    ],
+    "status": "source_consistency_preflight_fail",
+    "literal_error": "/workspaces/repository/serve/serve_core.c /workspaces/src/linux-serve/init/modelos_serve/serve_core.c differ: char 775, line 31"
+  },
+  "lifecycle": {
+    "serving_ELF_not_built": true,
+    "serving_guest_never_created": true,
+    "vm_record_absent": true,
+    "qmp_absent": true
+  },
+  "classification": "Product source/pin publication mismatch; serve/trim owner; unchanged serve/build.sh cmp gate retained. Source acquisition completed.",
+  "serving_static_runtime": "not_reached",
+  "image_hash_acceptance": "Provenance only; mismatched ELF hashes are not failures"
+}

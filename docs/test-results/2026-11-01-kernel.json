@@ -1,14 +1,14 @@
 {
   "suite": "kernel",
-  "started_utc": "2026-11-02T03:44:58.144798+00:00",
+  "started_utc": "2026-11-02T04:15:36.469593+00:00",
   "checks": {
     "modelos-trim-cpu": {
       "bzImage_bytes": 644096,
       "bzImage_limit": 708608,
-      "image_sha256": "babee92159222f45c12276f12a2e0bad0b2b830262a3ee59a541f47c445c57ba",
+      "image_sha256": "a2380c24e147d549b3d641b87962ed8b4d1e111136ddab77d5a96959fde4d0b2",
       "config_sha256": "d80307ffbc3d8a7986f76124cfeab64e1cd390c866c36f73e3003c2ddb84bc04",
       "vmlinux_bytes": 10999496,
-      "vmlinux_sha256": "18ce8ca35cdc70efd57f3ebd8bdbd64502d6ca4e27bc51bbec507e42b8cfd67e",
+      "vmlinux_sha256": "e60d8703684d8fdf7e1f9a421c8c3bc9b15074b5cb8606250854a52804831ffb",
       "entry_audit_pass": true,
       "entry_audit": {
         "file": "/workspaces/build/modelos-trim-cpu/vmlinux",
@@ -35,10 +35,10 @@
     "modelos-trim-cpu-rust": {
       "bzImage_bytes": 644096,
       "bzImage_limit": 708608,
-      "image_sha256": "261743c60203d2e6d27a06a0de5d675ef155eae26e186f4923dacb23ac0591ca",
+      "image_sha256": "53039585b70a9f99d551cd7a84693222681875a1e2504f2f2fcba7e209d65e48",
       "config_sha256": "943d280a8fee0d23295eadb34bde7db4b3b26bac8c53b54409bab5b1cf5335d2",
       "vmlinux_bytes": 11010800,
-      "vmlinux_sha256": "4293ec2ca4ddeca59e54a6ccbeeabaaef3c1f3868cf049530192c14203487871",
+      "vmlinux_sha256": "5a1ef51ff232a2aefef8ec30c4892161f763670ceff0831d000379b8b987a919",
       "entry_audit_pass": true,
       "entry_audit": {
         "file": "/workspaces/build/modelos-trim-cpu-rust/vmlinux",
@@ -64,8 +64,8 @@
     }
   },
   "status": "pass",
-  "seconds": 274.42482447624207,
-  "commit": "cd07278dd05cd5da454cc319bed1eeeac880d85b",
-  "run": "2026-11-01-034256Z-2845124",
-  "evidence": "2026-11-01-034256Z-2845124/evidence"
+  "seconds": 301.18563961982727,
+  "commit": "d37d84f787854a83fdb13ff8eda249ec67fd4540",
+  "run": "2026-11-01-041320Z-2905759",
+  "evidence": "2026-11-01-041320Z-2905759/evidence"
 }
