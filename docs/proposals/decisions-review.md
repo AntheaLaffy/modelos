@@ -146,9 +146,106 @@ normal-engine baseline; earlier cold-start numbers use a different boundary.
 **Admission:** bounded request-data continuity now passes; full C2, K2/context
 adoption, multiple requests/generations, cancellation, training-state resume,
 gateway delivery and production recovery remain unqualified. Extend this ABI
-to the optimized backend and compare matched Linux checkpoint/reload at the
-same complete-pause boundary. Do not label reconstruction as live adoption or
+to the optimized backend and compare tuned Linux checkpoint/reload at the
+same complete-pause/service-delivery boundary. The matched functional-backend
+Linux control below is now published. Do not label reconstruction as live adoption or
 use a serial-recompute ratio as the paper's OS performance result.
+
+### D2 follow-up: Linux also retains request state across kernel replacement
+
+Read at [snapshot 502f1f2](https://github.com/yunwei37/modelos/tree/502f1f2fb6d69eb829e02164c335787572741f3b).
+The [matched handoff report](../../serve/gpu-kexec/experiments/linux-handoff/results.md)
+adds a Linux receiver that retains the same GPU-created KV/cursor and unchanged
+cubin, normally releases the old context, replaces the kernel and reconstructs
+execution without prefix replay. This closes the missing *compatible Linux
+reconstruction control* for this functional backend. It does not close the
+optimized-engine, tuned-baseline, gateway or live-context-adoption gaps.
+Data retention is therefore not a property that Linux lacks.
+
+The [plan and revision](../../serve/gpu-kexec/experiments/linux-handoff/plan.md)
+retain the initial two-receiver/two-checkpoint comparison, then add a stronger
+Linux root-packaging control at the earlier checkpoint. The
+[sample table](../../serve/gpu-kexec/experiments/linux-handoff/results/samples.csv),
+[run map](../../serve/gpu-kexec/experiments/linux-handoff/results/runs.json) and
+[source/config/image pins](../../serve/gpu-kexec/experiments/linux-handoff/results/artifacts.json)
+identify **15 positive guests**, three per row below. Both receivers use
+Qwen3-0.6B on RTX 5090 with four vCPUs/16 GiB, the frozen handwritten
+correctness cubin and FP32 state. Full Linux is 6.18.57 with NVIDIA 615.78.08,
+minimal BusyBox startup and no distro services. Linux userspace belongs to
+the control; ModelOS remains CPL 0, `mm=none`, without user init/initramfs
+([Q24]–[Q26], [Q35]). None is a DPS recovery result.
+
+| Receiver profile | Outputs before handoff | Full pause median [min,max], seconds |
+| --- | ---: | ---: |
+| Linux, full RAM root | 8 | 8.242 [8.147, 8.256] |
+| Linux, tiny bootstrap / read-only block root | 8 | 8.167 [7.463, 9.275] |
+| ModelOS | 8 | 6.030 [6.029, 6.143] |
+| Linux, full RAM root | 32 | 8.141 [8.140, 8.279] |
+| ModelOS | 32 | 6.138 [6.138, 6.234] |
+
+Values are independently recomputed from host marker differences and rounded
+to three decimals. All **120 successor token checks** match the frozen
+reference, along with producer prefixes, state/cursor identity and release.
+The separate damaged-state RAM-root Linux control rejects before receiver
+CUDA initialization; it contributes no positive timing. Each positive guest
+exits normally with the recorded vendor/VFIO ownership intact.
+
+**Timing/attribution.** Pause is host-monotonic `KEXEC_REQUEST_QUIESCE_BEGIN` through the
+first correct successor console token, including stop/export, context release,
+publication, shutdown/kexec, receiver kernel/driver/GSP, validation, allocation/
+copies and one new step. Immutable preparation and kexec loading precede the
+old request; gateway reconnection/delivery is excluded. Polling is **100 ms**.
+Using the lower observed Linux median at emitted 8 gives **1.354x**, calculated
+from unrounded medians, not the displayed rounded table. It is a ratio of
+medians of different guest runs, not a paired per-request ratio or uncertainty
+bound. The block-root Linux profile was not measured at emitted 32.
+**0/6 ModelOS samples meet the inherited proposed 5-s console-pause target.**
+That historical recovery target is separate from D5's binding service metric.
+
+The full-root versus tiny-bootstrap unpack intervals have medians **0.788 s**
+across six full-root Linux logs and **0.012 s** across three block-root logs
+(rounded to three decimals). Their complete-pause medians at emitted 8 differ
+by only **0.075 s**, below polling resolution, with overlapping ranges.
+Do not subtract unpack intervals from total pause or claim that moving the
+root improves total pause. Full Linux still differs in kernel/config,
+firmware/module and frontend initialization; boot/validation tuning remains
+possible. Shared-host scheduling changed as recorded in the plan; the added
+block-root guests ran later. These samples establish neither a pure process/
+VM-abstraction effect, P99 nor best-tuned Linux superiority ([Q41], [Q46]).
+
+**Independent readback and its boundary.** This review checks the committed
+JSON receipts and console excerpts, reference outputs, CSV arithmetic, shared
+producer/target receipt identities, analysis/bootstrap source and full-Linux
+config hashes, and the RAM-root rejection.
+The published excerpts omit the actual block-root mount line. A read-only
+inspection of the three already-retained full `boot.log` files confirms
+`EXT4-fs (vdb): mounted filesystem 8fe32499-6bc5-4896-9cb3-78e91748e0f5 ro`
+in every successor. Their raw directories are mapped by the linked `runs.json`;
+the full-log SHA256 values from that readback are:
+
+| Block-root repetition | Retained full `boot.log` SHA256 |
+| --- | --- |
+| 1 | `daa84e279e365681d1f9b8c44c7242299a890a137a3cd9d844a8acd53d82e482` |
+| 2 | `4fa1fd02e20ba4162d50d75ebff559481c7577b4dd5c3c2f7d1fa768575ec4bd` |
+| 3 | `fffb43f5a94dbd2d4f7a7ab5babee6ee05fa4001ab4a897fac8da38416ab09cd` |
+
+The colocated raw `result.json` hashes match the published receipts. This
+closes the profile-engagement readback gap without booting a guest. For an
+independently downloadable artifact, the owning lane should retain these
+mount lines with its public excerpts; access to large retained binaries/full
+logs is still a separate reproduction requirement ([Q42], [Q43]). No image,
+driver or kernel was rebuilt or executed by this review.
+
+**Proposed adoption.** D2's retained-data/reconstructed-execution route has a
+compatible Linux comparison and an observed shorter ModelOS pause in these
+profiles. Report that bounded result in C2/F7, with all samples and packaging
+controls. It is not C1's >=1.3x SLO-goodput/step-time acceptance: a recovery
+pause is a different metric, and combined boot/frontend choices remain.
+Next evidence that changes the design is accepted optimized-engine KV/cursor
+export/import on both sides, like-for-like tuned boot/recovery paths and
+complete service delivery. Multi-request/job state, repeated generations,
+cancellation and K2 remain open. Claude retains the decision; neither the
+pause ratio nor a passing token suite changes D5 or resumes C3 ([Q40], [Q41]).
 
 ## D1: a load-time execution set, with launch mechanism measured
 
@@ -589,7 +686,7 @@ use different builds and do not jointly qualify an untested combined image.
 | Recorded host-created graph, D1 | [Graph check](../gpu-serve/l1-launch-graph-checked.json): stock and ModelOS each pass **320 tokens / 441 steps**; normalized graph has **3 nodes**, edges `0->1->2`. [Owner report](../gpu-serve/l1.md#captured-cuda-graph-kernel-only-execution-passed): each node uses one 32-thread CTA; ModelOS rebinds code/cbuf0, QMDs and dependency addresses, submitting only the root. Its own entry audit passes, with no guest libcuda. | Typed straight-line kernel nodes with fixed argument addresses and mutable mapped request state. No malloc/free nodes, node-update API, device-side graph launch, persistent+graph, mature parallel backend or throughput advantage is established. A graph result is not a generic CUDA ABI or application checkpoint. |
 | Persistent GPU/TCP service | [Checked TCP record](../gpu-serve/l1-tcp-checked.json) and [report](../gpu-serve/l1.md#tcp-acceptance-and-remaining-work): **320/320** sequential tokens, four complete concurrent streams plus one cancelled prefix, **115** balanced request releases and no live GPU arena owners. | Separate four-CTA service image; not the graph image or an optimized multi-SM model. The resident **512-MiB** pool stays until drain: zero request-owned bytes is not early physical free. Broader numerics, fault/recovery, context length and performance remain open. |
 | L2 CPU compute-object replacement | [Owner continuation](../gpu-serve/l2.md#continuation-replacing-the-cpu-compute-object): checked cubin/root-free pass after FECS preparation is restored; runtime CPU resource creations **106->105**, observed classes **26->25**. Missing-FECS negative returns **0x57**. | Passing replacement still has **202 sends / 218 replies** and the GSP compute object; RM bootstrap/context mapping/transport remain. Linked text **6716320->6717824 bytes** grows. Object removal is not static-code saving or RM-free bring-up. Counts/sizes are local to the named native variants. |
-| C2 retained data / reconstruction, D2 | Checked weight/cubin/first-token K1 acceptance survives the corrected cache configuration. RAM retention and rebuilt execution are functional facts. | The earlier cache experiment reruns prefill. The later request-state experiment now restores real KV/cursor; multi-request/job continuity, matched Linux recovery benefit and K2/equivalent adoption remain unqualified. The WPR2 negative is tied to its earlier image, not generalized to every future RM. |
+| C2 retained data / reconstruction, D2 | Checked weight/cubin/first-token K1 acceptance survives the corrected cache configuration. RAM retention and rebuilt execution are functional facts. | The earlier cache experiment reruns prefill. The later request-state experiment now restores real KV/cursor; multi-request/job continuity, optimized/tuned Linux recovery benefit and K2/equivalent adoption remain unqualified. The matched-recovery follow-up supplies a bounded functional-backend compatibility/pause result. The WPR2 negative is tied to its earlier image, not generalized to every future RM. |
 
 ### Corrected recovery control
 
@@ -1003,7 +1100,7 @@ committed evidence, not another boot/build or hardware measurement.
 | Sections 5/13/16, substrate/artifact | Older text retains CPU VFS/MM and no-TCP limitations; public branch heads advance independently of measured pins. | Cite the reusable kernel-only TCP/source-series acceptance and artifact-specific tested pins; distinguish source-only export from the whole application fork and GPU images. |
 | Section 0, standard GPU optimizations | “Cubins and RM calls” can read as blanket replay support. | Record tensor-core/attention/concurrent-queue fixtures and paged output consistency with exact scopes; A18 leaves independent page-selection qualification pending. Keep optimized-model/library integration and performance separate. Native device graph and true hybrid remain pending ([Q45]). |
 | Section 7/D1, backend and launch-rate wording | Section 0 now admits a standard fast-kernel Graph engine under [Q48], while older paragraphs still read as megakernel-only; broad launch-cost removal also exceeds one persistent workload. | Cross-reference the adopted engine choice, the stock-qualified DPS integration candidate and its missing native export/service evidence; bound launch-cost evidence to the accepted workload. |
-| D2 and M3 status | Receiver-link failure and “GPU untested” are superseded. | Link RAM and bounded K1 first-token acceptance; label K2's pre-adoption failure precisely and keep full state continuity/recovery performance unqualified. |
+| D2 and M3 status | Receiver-link failure and “GPU untested” are superseded. | Link RAM, actual KV/cursor continuation and the matched functional-backend Linux recovery control; preserve full timing and packaging boundaries. Label K2's pre-adoption failure precisely; optimized recovery and full C2 remain unqualified. |
 | D4 and older requirements/milestones | Active C3 gates survive in older sections. | Mark isolation deferred consistently; retain the future contract and present resource correctness. |
 | D5 and Section 2 | Earlier targets coexist with the binding performance gate. | Record Section 0/current-task precedence explicitly and keep policy targets distinct from measurements. |
 | Sections 2/13, test status | The canonical serving-static-failure status is superseded by a newer full CPU rerun. | Link the latest pinned November 1 summary: functional and common static audits PASS. GPU TCP and graph have their own image-specific acceptances. |
