@@ -1,0 +1,30 @@
+{
+  "name": "paged-abi2",
+  "native_copy": false,
+  "paged": true,
+  "sm_count": 170,
+  "threads": 320,
+  "dynamic_shared_bytes": 81920,
+  "weight_stages": 2,
+  "stage_bytes": 32768,
+  "scheduler_stages": 1,
+  "clc": false,
+  "cluster": 1,
+  "source_sha256": "befaed8fb08bb44327f738808364d250681cb2509c4919fddd1e9f3bf1c934bf",
+  "cubin_sha256": "2a3dd9e61c86f3548c7e025d8a72e18aeeabb336c5b8287cfff2d6d1826c4096",
+  "command": [
+    "/workspaces/build/perf/cuda/nvidia/cu13/bin/nvcc",
+    "--cubin",
+    "-arch=sm_120a",
+    "-std=c++20",
+    "-O3",
+    "--expt-relaxed-constexpr",
+    "--ptxas-options=-v",
+    "-DDPS_RING_BYTES=65536",
+    "-DDPS_SSTAGES=1",
+    "-DDPS_TRACE=0",
+    "/workspaces/megakernel/batch/paged-abi2/parallel.cu",
+    "-o",
+    "/workspaces/megakernel/batch/paged-abi2/parallel.cubin"
+  ]
+}

@@ -1,0 +1,3703 @@
+[
+  {
+    "name": "dps-batch-paged-abi2",
+    "qualified": true,
+    "rate_eligible": true,
+    "token_comparisons": 40356,
+    "config": {
+      "name": "paged-abi2",
+      "native_copy": false,
+      "paged": true,
+      "sm_count": 170,
+      "threads": 320,
+      "dynamic_shared_bytes": 81920,
+      "weight_stages": 2,
+      "stage_bytes": 32768,
+      "scheduler_stages": 1,
+      "clc": false,
+      "cluster": 1,
+      "source_sha256": "befaed8fb08bb44327f738808364d250681cb2509c4919fddd1e9f3bf1c934bf",
+      "cubin_sha256": "2a3dd9e61c86f3548c7e025d8a72e18aeeabb336c5b8287cfff2d6d1826c4096",
+      "command": [
+        "/workspaces/build/perf/cuda/nvidia/cu13/bin/nvcc",
+        "--cubin",
+        "-arch=sm_120a",
+        "-std=c++20",
+        "-O3",
+        "--expt-relaxed-constexpr",
+        "--ptxas-options=-v",
+        "-DDPS_RING_BYTES=65536",
+        "-DDPS_SSTAGES=1",
+        "-DDPS_TRACE=0",
+        "/workspaces/megakernel/batch/paged-abi2/parallel.cu",
+        "-o",
+        "/workspaces/megakernel/batch/paged-abi2/parallel.cubin"
+      ]
+    },
+    "host_config": {
+      "policy": 0,
+      "max_batch": 16,
+      "shapes": 4,
+      "model": {
+        "source": "/workspaces/megakernel/qwen3-fp16.bin",
+        "target": "/workspaces/megakernel/batch/qwen3-fp16-2048.bin",
+        "bytes": 1193283584,
+        "sha256": "f59700611b352f33676bd37ec08a9a81a98d8ef96a246a16fc62ffce6dd9068f",
+        "change": "Only header max_seq/total/rope offsets and appended 2048-position FP16 RoPE; existing weight bytes unchanged"
+      },
+      "source_sha256": {
+        "reference.c": "496d524cf63869654fab1359e7ece382874043031445c7d615891f0007ec2784",
+        "batch-golden.h": "529cfe2981f8b55b656de1e015806411db5d673eba29ac0fae3e73ad6ce71a80",
+        "batch-host.h": "3e4d52ed9cf45ab2fb3f760370730a625fb62e36cf3281f0cc4e9690e1fe1a33",
+        "batch-protocol.h": "11b922bae914149399cf6c01a3d1de1f97f798f2f32afebd34967eabb47f2491"
+      },
+      "pool_pages": 32768
+    },
+    "cells": [
+      {
+        "batch": 1,
+        "shape": "128-128",
+        "median_output_tokens_per_second": 497.1594078680751,
+        "request_ns_median": 257462693,
+        "gpu_ns_median": 257455936,
+        "repeats": [
+          {
+            "run": 6,
+            "repeat": 1,
+            "batch": 1,
+            "case": 5,
+            "request_ns": 257421830,
+            "gpu_ns": 257418784,
+            "outputs": 128,
+            "rate": 497.23832667959823,
+            "signed_host_residual_ns": 3046
+          },
+          {
+            "run": 7,
+            "repeat": 2,
+            "batch": 1,
+            "case": 5,
+            "request_ns": 257462693,
+            "gpu_ns": 257455936,
+            "outputs": 128,
+            "rate": 497.1594078680751,
+            "signed_host_residual_ns": 6757
+          },
+          {
+            "run": 8,
+            "repeat": 3,
+            "batch": 1,
+            "case": 5,
+            "request_ns": 257593658,
+            "gpu_ns": 257590976,
+            "outputs": 128,
+            "rate": 496.90664356340636,
+            "signed_host_residual_ns": 2682
+          }
+        ]
+      },
+      {
+        "batch": 1,
+        "shape": "64-1",
+        "median_output_tokens_per_second": 41.36368799303965,
+        "request_ns_median": 24175794,
+        "gpu_ns_median": 24165504,
+        "repeats": [
+          {
+            "run": 10,
+            "repeat": 1,
+            "batch": 1,
+            "case": 6,
+            "request_ns": 24175794,
+            "gpu_ns": 24165504,
+            "outputs": 1,
+            "rate": 41.36368799303965,
+            "signed_host_residual_ns": 10290
+          },
+          {
+            "run": 11,
+            "repeat": 2,
+            "batch": 1,
+            "case": 6,
+            "request_ns": 23826966,
+            "gpu_ns": 23819072,
+            "outputs": 1,
+            "rate": 41.969254499292944,
+            "signed_host_residual_ns": 7894
+          },
+          {
+            "run": 12,
+            "repeat": 3,
+            "batch": 1,
+            "case": 6,
+            "request_ns": 24209616,
+            "gpu_ns": 24201152,
+            "outputs": 1,
+            "rate": 41.30590092796185,
+            "signed_host_residual_ns": 8464
+          }
+        ]
+      },
+      {
+        "batch": 1,
+        "shape": "512-128",
+        "median_output_tokens_per_second": 288.0728791976171,
+        "request_ns_median": 444332005,
+        "gpu_ns_median": 444333376,
+        "repeats": [
+          {
+            "run": 14,
+            "repeat": 1,
+            "batch": 1,
+            "case": 7,
+            "request_ns": 444332005,
+            "gpu_ns": 444333376,
+            "outputs": 128,
+            "rate": 288.0728791976171,
+            "signed_host_residual_ns": -1371
+          },
+          {
+            "run": 15,
+            "repeat": 2,
+            "batch": 1,
+            "case": 7,
+            "request_ns": 443754421,
+            "gpu_ns": 443756064,
+            "outputs": 128,
+            "rate": 288.4478304724315,
+            "signed_host_residual_ns": -1643
+          },
+          {
+            "run": 16,
+            "repeat": 3,
+            "batch": 1,
+            "case": 7,
+            "request_ns": 445154141,
+            "gpu_ns": 445156128,
+            "outputs": 128,
+            "rate": 287.54084981094223,
+            "signed_host_residual_ns": -1987
+          }
+        ]
+      },
+      {
+        "batch": 1,
+        "shape": "1024-128",
+        "median_output_tokens_per_second": 182.32842039196095,
+        "request_ns_median": 702029885,
+        "gpu_ns_median": 702037600,
+        "repeats": [
+          {
+            "run": 18,
+            "repeat": 1,
+            "batch": 1,
+            "case": 8,
+            "request_ns": 701768237,
+            "gpu_ns": 701775072,
+            "outputs": 128,
+            "rate": 182.39639991001758,
+            "signed_host_residual_ns": -6835
+          },
+          {
+            "run": 19,
+            "repeat": 2,
+            "batch": 1,
+            "case": 8,
+            "request_ns": 702767533,
+            "gpu_ns": 702775328,
+            "outputs": 128,
+            "rate": 182.13704246351404,
+            "signed_host_residual_ns": -7795
+          },
+          {
+            "run": 20,
+            "repeat": 3,
+            "batch": 1,
+            "case": 8,
+            "request_ns": 702029885,
+            "gpu_ns": 702037600,
+            "outputs": 128,
+            "rate": 182.32842039196095,
+            "signed_host_residual_ns": -7715
+          }
+        ]
+      },
+      {
+        "batch": 4,
+        "shape": "128-128",
+        "median_output_tokens_per_second": 1042.5637674201587,
+        "request_ns_median": 491097059,
+        "gpu_ns_median": 491098784,
+        "repeats": [
+          {
+            "run": 27,
+            "repeat": 1,
+            "batch": 4,
+            "case": 5,
+            "request_ns": 490731317,
+            "gpu_ns": 490733984,
+            "outputs": 512,
+            "rate": 1043.3407900886016,
+            "signed_host_residual_ns": -2667
+          },
+          {
+            "run": 28,
+            "repeat": 2,
+            "batch": 4,
+            "case": 5,
+            "request_ns": 491097059,
+            "gpu_ns": 491098784,
+            "outputs": 512,
+            "rate": 1042.5637674201587,
+            "signed_host_residual_ns": -1725
+          },
+          {
+            "run": 29,
+            "repeat": 3,
+            "batch": 4,
+            "case": 5,
+            "request_ns": 491461344,
+            "gpu_ns": 491463200,
+            "outputs": 512,
+            "rate": 1041.7909897711102,
+            "signed_host_residual_ns": -1856
+          }
+        ]
+      },
+      {
+        "batch": 4,
+        "shape": "64-1",
+        "median_output_tokens_per_second": 44.27837054400882,
+        "request_ns_median": 90337561,
+        "gpu_ns_median": 90329856,
+        "repeats": [
+          {
+            "run": 31,
+            "repeat": 1,
+            "batch": 4,
+            "case": 6,
+            "request_ns": 90337561,
+            "gpu_ns": 90329856,
+            "outputs": 4,
+            "rate": 44.27837054400882,
+            "signed_host_residual_ns": 7705
+          },
+          {
+            "run": 32,
+            "repeat": 2,
+            "batch": 4,
+            "case": 6,
+            "request_ns": 90185618,
+            "gpu_ns": 90179040,
+            "outputs": 4,
+            "rate": 44.352969893714096,
+            "signed_host_residual_ns": 6578
+          },
+          {
+            "run": 33,
+            "repeat": 3,
+            "batch": 4,
+            "case": 6,
+            "request_ns": 90429923,
+            "gpu_ns": 90423456,
+            "outputs": 4,
+            "rate": 44.233146145662424,
+            "signed_host_residual_ns": 6467
+          }
+        ]
+      },
+      {
+        "batch": 4,
+        "shape": "512-128",
+        "median_output_tokens_per_second": 436.0837353986336,
+        "request_ns_median": 1174086439,
+        "gpu_ns_median": 1174105728,
+        "repeats": [
+          {
+            "run": 35,
+            "repeat": 1,
+            "batch": 4,
+            "case": 7,
+            "request_ns": 1174086439,
+            "gpu_ns": 1174105728,
+            "outputs": 512,
+            "rate": 436.0837353986336,
+            "signed_host_residual_ns": -19289
+          },
+          {
+            "run": 36,
+            "repeat": 2,
+            "batch": 4,
+            "case": 7,
+            "request_ns": 1174353919,
+            "gpu_ns": 1174374144,
+            "outputs": 512,
+            "rate": 435.9844095687818,
+            "signed_host_residual_ns": -20225
+          },
+          {
+            "run": 37,
+            "repeat": 3,
+            "batch": 4,
+            "case": 7,
+            "request_ns": 1173722568,
+            "gpu_ns": 1173744032,
+            "outputs": 512,
+            "rate": 436.218927674227,
+            "signed_host_residual_ns": -21464
+          }
+        ]
+      },
+      {
+        "batch": 4,
+        "shape": "1024-128",
+        "median_output_tokens_per_second": 234.0765391614711,
+        "request_ns_median": 2187318737,
+        "gpu_ns_median": 2187367264,
+        "repeats": [
+          {
+            "run": 39,
+            "repeat": 1,
+            "batch": 4,
+            "case": 8,
+            "request_ns": 2184236225,
+            "gpu_ns": 2184285280,
+            "outputs": 512,
+            "rate": 234.40688060193673,
+            "signed_host_residual_ns": -49055
+          },
+          {
+            "run": 40,
+            "repeat": 2,
+            "batch": 4,
+            "case": 8,
+            "request_ns": 2187318737,
+            "gpu_ns": 2187367264,
+            "outputs": 512,
+            "rate": 234.0765391614711,
+            "signed_host_residual_ns": -48527
+          },
+          {
+            "run": 41,
+            "repeat": 3,
+            "batch": 4,
+            "case": 8,
+            "request_ns": 2188657372,
+            "gpu_ns": 2188705600,
+            "outputs": 512,
+            "rate": 233.93337237254877,
+            "signed_host_residual_ns": -48228
+          }
+        ]
+      },
+      {
+        "batch": 16,
+        "shape": "128-128",
+        "median_output_tokens_per_second": 1211.6934504838005,
+        "request_ns_median": 1690196476,
+        "gpu_ns_median": 1690221696,
+        "repeats": [
+          {
+            "run": 48,
+            "repeat": 1,
+            "batch": 16,
+            "case": 5,
+            "request_ns": 1691726398,
+            "gpu_ns": 1691750656,
+            "outputs": 2048,
+            "rate": 1210.5976488994884,
+            "signed_host_residual_ns": -24258
+          },
+          {
+            "run": 49,
+            "repeat": 2,
+            "batch": 16,
+            "case": 5,
+            "request_ns": 1690162107,
+            "gpu_ns": 1690189472,
+            "outputs": 2048,
+            "rate": 1211.7180899500547,
+            "signed_host_residual_ns": -27365
+          },
+          {
+            "run": 50,
+            "repeat": 3,
+            "batch": 16,
+            "case": 5,
+            "request_ns": 1690196476,
+            "gpu_ns": 1690221696,
+            "outputs": 2048,
+            "rate": 1211.6934504838005,
+            "signed_host_residual_ns": -25220
+          }
+        ]
+      },
+      {
+        "batch": 16,
+        "shape": "64-1",
+        "median_output_tokens_per_second": 45.046245263697,
+        "request_ns_median": 355190536,
+        "gpu_ns_median": 355187488,
+        "repeats": [
+          {
+            "run": 52,
+            "repeat": 1,
+            "batch": 16,
+            "case": 6,
+            "request_ns": 355190536,
+            "gpu_ns": 355187488,
+            "outputs": 16,
+            "rate": 45.046245263697,
+            "signed_host_residual_ns": 3048
+          },
+          {
+            "run": 53,
+            "repeat": 2,
+            "batch": 16,
+            "case": 6,
+            "request_ns": 354799189,
+            "gpu_ns": 354796672,
+            "outputs": 16,
+            "rate": 45.09593171589803,
+            "signed_host_residual_ns": 2517
+          },
+          {
+            "run": 54,
+            "repeat": 3,
+            "batch": 16,
+            "case": 6,
+            "request_ns": 355251633,
+            "gpu_ns": 355249376,
+            "outputs": 16,
+            "rate": 45.0384981059327,
+            "signed_host_residual_ns": 2257
+          }
+        ]
+      },
+      {
+        "batch": 16,
+        "shape": "512-128",
+        "median_output_tokens_per_second": 486.95144495604785,
+        "request_ns_median": 4205758133,
+        "gpu_ns_median": 4205844800,
+        "repeats": [
+          {
+            "run": 56,
+            "repeat": 1,
+            "batch": 16,
+            "case": 7,
+            "request_ns": 4205421864,
+            "gpu_ns": 4205503904,
+            "outputs": 2048,
+            "rate": 486.99038199512245,
+            "signed_host_residual_ns": -82040
+          },
+          {
+            "run": 57,
+            "repeat": 2,
+            "batch": 16,
+            "case": 7,
+            "request_ns": 4205758133,
+            "gpu_ns": 4205844800,
+            "outputs": 2048,
+            "rate": 486.95144495604785,
+            "signed_host_residual_ns": -86667
+          },
+          {
+            "run": 58,
+            "repeat": 3,
+            "batch": 16,
+            "case": 7,
+            "request_ns": 4208985105,
+            "gpu_ns": 4209073728,
+            "outputs": 2048,
+            "rate": 486.57810586383624,
+            "signed_host_residual_ns": -88623
+          }
+        ]
+      },
+      {
+        "batch": 16,
+        "shape": "1024-128",
+        "median_output_tokens_per_second": 250.87220828238316,
+        "request_ns_median": 8163518845,
+        "gpu_ns_median": 8163710816,
+        "repeats": [
+          {
+            "run": 60,
+            "repeat": 1,
+            "batch": 16,
+            "case": 8,
+            "request_ns": 8163518845,
+            "gpu_ns": 8163710816,
+            "outputs": 2048,
+            "rate": 250.87220828238316,
+            "signed_host_residual_ns": -191971
+          },
+          {
+            "run": 61,
+            "repeat": 2,
+            "batch": 16,
+            "case": 8,
+            "request_ns": 8154407893,
+            "gpu_ns": 8154604448,
+            "outputs": 2048,
+            "rate": 251.15250878706564,
+            "signed_host_residual_ns": -196555
+          },
+          {
+            "run": 62,
+            "repeat": 3,
+            "batch": 16,
+            "case": 8,
+            "request_ns": 8169864585,
+            "gpu_ns": 8170064736,
+            "outputs": 2048,
+            "rate": 250.67734950713384,
+            "signed_host_residual_ns": -200151
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "dps-batch-device-table",
+    "qualified": true,
+    "rate_eligible": true,
+    "token_comparisons": 40356,
+    "config": {
+      "name": "device-table",
+      "native_copy": false,
+      "paged": true,
+      "device_table": true,
+      "sm_count": 170,
+      "threads": 320,
+      "dynamic_shared_bytes": 81920,
+      "weight_stages": 2,
+      "stage_bytes": 32768,
+      "scheduler_stages": 1,
+      "clc": false,
+      "cluster": 1,
+      "source_sha256": "9c159a6a8662b780e0bd5c11a99e1fc32fd00b85b5e54e471e9c47497b1c5830",
+      "cubin_sha256": "ba4b66ee6046c3e7eb4bbbeaa8c02584a93c53782233822f7e372f7b46450cf2",
+      "command": [
+        "/workspaces/build/perf/cuda/nvidia/cu13/bin/nvcc",
+        "--cubin",
+        "-arch=sm_120a",
+        "-std=c++20",
+        "-O3",
+        "--expt-relaxed-constexpr",
+        "--ptxas-options=-v",
+        "-DDPS_RING_BYTES=65536",
+        "-DDPS_SSTAGES=1",
+        "-DDPS_TRACE=0",
+        "/workspaces/megakernel/batch/device-table/parallel.cu",
+        "-o",
+        "/workspaces/megakernel/batch/device-table/parallel.cubin"
+      ]
+    },
+    "host_config": {
+      "policy": 0,
+      "max_batch": 16,
+      "shapes": 4,
+      "pool_pages": 32768,
+      "scratch_bytes": 4026531840,
+      "model": {
+        "source": "/workspaces/megakernel/qwen3-fp16.bin",
+        "target": "/workspaces/megakernel/batch/qwen3-fp16-2048.bin",
+        "bytes": 1193283584,
+        "sha256": "f59700611b352f33676bd37ec08a9a81a98d8ef96a246a16fc62ffce6dd9068f",
+        "change": "Only header max_seq/total/rope offsets and appended 2048-position FP16 RoPE; existing weight bytes unchanged"
+      },
+      "source_sha256": {
+        "reference.c": "31a275ca9c6f63794526af1832915d61bf14e2b8439861c377ec1c5b56a0ecb9",
+        "batch-golden.h": "529cfe2981f8b55b656de1e015806411db5d673eba29ac0fae3e73ad6ce71a80",
+        "batch-host.h": "3bea46184cbc463a1f510bf805ab129d7d2f542bd8ce08cfcbdb8e5b80e472d9",
+        "batch-protocol.h": "11b922bae914149399cf6c01a3d1de1f97f798f2f32afebd34967eabb47f2491",
+        "batch-run.h": "c708ceb6656dcccdc89919cc1eaed17722e843bd59fa47a9de34664dcbca3ce7"
+      }
+    },
+    "cells": [
+      {
+        "batch": 1,
+        "shape": "128-128",
+        "median_output_tokens_per_second": 619.4171580701388,
+        "request_ns_median": 206645874,
+        "gpu_ns_median": 206641792,
+        "repeats": [
+          {
+            "run": 6,
+            "repeat": 1,
+            "batch": 1,
+            "case": 5,
+            "request_ns": 206490266,
+            "gpu_ns": 206485376,
+            "outputs": 128,
+            "rate": 619.8839416478838,
+            "signed_host_residual_ns": 4890
+          },
+          {
+            "run": 7,
+            "repeat": 2,
+            "batch": 1,
+            "case": 5,
+            "request_ns": 206912684,
+            "gpu_ns": 206908960,
+            "outputs": 128,
+            "rate": 618.6184313379262,
+            "signed_host_residual_ns": 3724
+          },
+          {
+            "run": 8,
+            "repeat": 3,
+            "batch": 1,
+            "case": 5,
+            "request_ns": 206645874,
+            "gpu_ns": 206641792,
+            "outputs": 128,
+            "rate": 619.4171580701388,
+            "signed_host_residual_ns": 4082
+          }
+        ]
+      },
+      {
+        "batch": 1,
+        "shape": "64-1",
+        "median_output_tokens_per_second": 43.39590487600293,
+        "request_ns_median": 23043649,
+        "gpu_ns_median": 23035456,
+        "repeats": [
+          {
+            "run": 10,
+            "repeat": 1,
+            "batch": 1,
+            "case": 6,
+            "request_ns": 23070716,
+            "gpu_ns": 23062432,
+            "outputs": 1,
+            "rate": 43.34499198030959,
+            "signed_host_residual_ns": 8284
+          },
+          {
+            "run": 11,
+            "repeat": 2,
+            "batch": 1,
+            "case": 6,
+            "request_ns": 22972185,
+            "gpu_ns": 22964864,
+            "outputs": 1,
+            "rate": 43.53090487474309,
+            "signed_host_residual_ns": 7321
+          },
+          {
+            "run": 12,
+            "repeat": 3,
+            "batch": 1,
+            "case": 6,
+            "request_ns": 23043649,
+            "gpu_ns": 23035456,
+            "outputs": 1,
+            "rate": 43.39590487600293,
+            "signed_host_residual_ns": 8193
+          }
+        ]
+      },
+      {
+        "batch": 1,
+        "shape": "512-128",
+        "median_output_tokens_per_second": 353.85466366803956,
+        "request_ns_median": 361730431,
+        "gpu_ns_median": 361728192,
+        "repeats": [
+          {
+            "run": 14,
+            "repeat": 1,
+            "batch": 1,
+            "case": 7,
+            "request_ns": 361727440,
+            "gpu_ns": 361726688,
+            "outputs": 128,
+            "rate": 353.85758957075524,
+            "signed_host_residual_ns": 752
+          },
+          {
+            "run": 15,
+            "repeat": 2,
+            "batch": 1,
+            "case": 7,
+            "request_ns": 361730431,
+            "gpu_ns": 361728192,
+            "outputs": 128,
+            "rate": 353.85466366803956,
+            "signed_host_residual_ns": 2239
+          },
+          {
+            "run": 16,
+            "repeat": 3,
+            "batch": 1,
+            "case": 7,
+            "request_ns": 361887406,
+            "gpu_ns": 361883456,
+            "outputs": 128,
+            "rate": 353.70117301070155,
+            "signed_host_residual_ns": 3950
+          }
+        ]
+      },
+      {
+        "batch": 1,
+        "shape": "1024-128",
+        "median_output_tokens_per_second": 219.6036537669639,
+        "request_ns_median": 582868262,
+        "gpu_ns_median": 582864352,
+        "repeats": [
+          {
+            "run": 18,
+            "repeat": 1,
+            "batch": 1,
+            "case": 8,
+            "request_ns": 582368757,
+            "gpu_ns": 582362560,
+            "outputs": 128,
+            "rate": 219.79201057999063,
+            "signed_host_residual_ns": 6197
+          },
+          {
+            "run": 19,
+            "repeat": 2,
+            "batch": 1,
+            "case": 8,
+            "request_ns": 582868262,
+            "gpu_ns": 582864352,
+            "outputs": 128,
+            "rate": 219.6036537669639,
+            "signed_host_residual_ns": 3910
+          },
+          {
+            "run": 20,
+            "repeat": 3,
+            "batch": 1,
+            "case": 8,
+            "request_ns": 583271564,
+            "gpu_ns": 583261344,
+            "outputs": 128,
+            "rate": 219.45180924335273,
+            "signed_host_residual_ns": 10220
+          }
+        ]
+      },
+      {
+        "batch": 4,
+        "shape": "128-128",
+        "median_output_tokens_per_second": 1149.5386360362158,
+        "request_ns_median": 445396078,
+        "gpu_ns_median": 445396768,
+        "repeats": [
+          {
+            "run": 27,
+            "repeat": 1,
+            "batch": 4,
+            "case": 5,
+            "request_ns": 444810313,
+            "gpu_ns": 444810368,
+            "outputs": 512,
+            "rate": 1151.0524487322307,
+            "signed_host_residual_ns": -55
+          },
+          {
+            "run": 28,
+            "repeat": 2,
+            "batch": 4,
+            "case": 5,
+            "request_ns": 445732155,
+            "gpu_ns": 445729376,
+            "outputs": 512,
+            "rate": 1148.6718969153123,
+            "signed_host_residual_ns": 2779
+          },
+          {
+            "run": 29,
+            "repeat": 3,
+            "batch": 4,
+            "case": 5,
+            "request_ns": 445396078,
+            "gpu_ns": 445396768,
+            "outputs": 512,
+            "rate": 1149.5386360362158,
+            "signed_host_residual_ns": -690
+          }
+        ]
+      },
+      {
+        "batch": 4,
+        "shape": "64-1",
+        "median_output_tokens_per_second": 45.75954896826002,
+        "request_ns_median": 87413449,
+        "gpu_ns_median": 87405600,
+        "repeats": [
+          {
+            "run": 31,
+            "repeat": 1,
+            "batch": 4,
+            "case": 6,
+            "request_ns": 87301095,
+            "gpu_ns": 87292032,
+            "outputs": 4,
+            "rate": 45.81844019253138,
+            "signed_host_residual_ns": 9063
+          },
+          {
+            "run": 32,
+            "repeat": 2,
+            "batch": 4,
+            "case": 6,
+            "request_ns": 87413449,
+            "gpu_ns": 87405600,
+            "outputs": 4,
+            "rate": 45.75954896826002,
+            "signed_host_residual_ns": 7849
+          },
+          {
+            "run": 33,
+            "repeat": 3,
+            "batch": 4,
+            "case": 6,
+            "request_ns": 87497008,
+            "gpu_ns": 87488480,
+            "outputs": 4,
+            "rate": 45.71584893508587,
+            "signed_host_residual_ns": 8528
+          }
+        ]
+      },
+      {
+        "batch": 4,
+        "shape": "512-128",
+        "median_output_tokens_per_second": 492.9185178829731,
+        "request_ns_median": 1038711230,
+        "gpu_ns_median": 1038724032,
+        "repeats": [
+          {
+            "run": 35,
+            "repeat": 1,
+            "batch": 4,
+            "case": 7,
+            "request_ns": 1039410057,
+            "gpu_ns": 1039424704,
+            "outputs": 512,
+            "rate": 492.5871137689021,
+            "signed_host_residual_ns": -14647
+          },
+          {
+            "run": 36,
+            "repeat": 2,
+            "batch": 4,
+            "case": 7,
+            "request_ns": 1038430917,
+            "gpu_ns": 1038442208,
+            "outputs": 512,
+            "rate": 493.05157581320356,
+            "signed_host_residual_ns": -11291
+          },
+          {
+            "run": 37,
+            "repeat": 3,
+            "batch": 4,
+            "case": 7,
+            "request_ns": 1038711230,
+            "gpu_ns": 1038724032,
+            "outputs": 512,
+            "rate": 492.9185178829731,
+            "signed_host_residual_ns": -12802
+          }
+        ]
+      },
+      {
+        "batch": 4,
+        "shape": "1024-128",
+        "median_output_tokens_per_second": 273.53897189363397,
+        "request_ns_median": 1871762537,
+        "gpu_ns_median": 1871798176,
+        "repeats": [
+          {
+            "run": 39,
+            "repeat": 1,
+            "batch": 4,
+            "case": 8,
+            "request_ns": 1868933144,
+            "gpu_ns": 1868970816,
+            "outputs": 512,
+            "rate": 273.9530847551816,
+            "signed_host_residual_ns": -37672
+          },
+          {
+            "run": 40,
+            "repeat": 2,
+            "batch": 4,
+            "case": 8,
+            "request_ns": 1871762537,
+            "gpu_ns": 1871798176,
+            "outputs": 512,
+            "rate": 273.53897189363397,
+            "signed_host_residual_ns": -35639
+          },
+          {
+            "run": 41,
+            "repeat": 3,
+            "batch": 4,
+            "case": 8,
+            "request_ns": 1877471515,
+            "gpu_ns": 1877509536,
+            "outputs": 512,
+            "rate": 272.70720003440374,
+            "signed_host_residual_ns": -38021
+          }
+        ]
+      },
+      {
+        "batch": 16,
+        "shape": "128-128",
+        "median_output_tokens_per_second": 1294.2244414666202,
+        "request_ns_median": 1582414869,
+        "gpu_ns_median": 1582434208,
+        "repeats": [
+          {
+            "run": 48,
+            "repeat": 1,
+            "batch": 16,
+            "case": 5,
+            "request_ns": 1582414869,
+            "gpu_ns": 1582434208,
+            "outputs": 2048,
+            "rate": 1294.2244414666202,
+            "signed_host_residual_ns": -19339
+          },
+          {
+            "run": 49,
+            "repeat": 2,
+            "batch": 16,
+            "case": 5,
+            "request_ns": 1583593362,
+            "gpu_ns": 1583607104,
+            "outputs": 2048,
+            "rate": 1293.2612936779915,
+            "signed_host_residual_ns": -13742
+          },
+          {
+            "run": 50,
+            "repeat": 3,
+            "batch": 16,
+            "case": 5,
+            "request_ns": 1578629074,
+            "gpu_ns": 1578649536,
+            "outputs": 2048,
+            "rate": 1297.3281904726912,
+            "signed_host_residual_ns": -20462
+          }
+        ]
+      },
+      {
+        "batch": 16,
+        "shape": "64-1",
+        "median_output_tokens_per_second": 46.41855209807518,
+        "request_ns_median": 344689769,
+        "gpu_ns_median": 344686976,
+        "repeats": [
+          {
+            "run": 52,
+            "repeat": 1,
+            "batch": 16,
+            "case": 6,
+            "request_ns": 344744672,
+            "gpu_ns": 344738656,
+            "outputs": 16,
+            "rate": 46.411159619023785,
+            "signed_host_residual_ns": 6016
+          },
+          {
+            "run": 53,
+            "repeat": 2,
+            "batch": 16,
+            "case": 6,
+            "request_ns": 343991486,
+            "gpu_ns": 343985344,
+            "outputs": 16,
+            "rate": 46.51277909825943,
+            "signed_host_residual_ns": 6142
+          },
+          {
+            "run": 54,
+            "repeat": 3,
+            "batch": 16,
+            "case": 6,
+            "request_ns": 344689769,
+            "gpu_ns": 344686976,
+            "outputs": 16,
+            "rate": 46.41855209807518,
+            "signed_host_residual_ns": 2793
+          }
+        ]
+      },
+      {
+        "batch": 16,
+        "shape": "512-128",
+        "median_output_tokens_per_second": 537.311647258245,
+        "request_ns_median": 3811568222,
+        "gpu_ns_median": 3811651968,
+        "repeats": [
+          {
+            "run": 56,
+            "repeat": 1,
+            "batch": 16,
+            "case": 7,
+            "request_ns": 3806457749,
+            "gpu_ns": 3806542912,
+            "outputs": 2048,
+            "rate": 538.03303098216,
+            "signed_host_residual_ns": -85163
+          },
+          {
+            "run": 57,
+            "repeat": 2,
+            "batch": 16,
+            "case": 7,
+            "request_ns": 3811568222,
+            "gpu_ns": 3811651968,
+            "outputs": 2048,
+            "rate": 537.311647258245,
+            "signed_host_residual_ns": -83746
+          },
+          {
+            "run": 58,
+            "repeat": 3,
+            "batch": 16,
+            "case": 7,
+            "request_ns": 3818581867,
+            "gpu_ns": 3818661504,
+            "outputs": 2048,
+            "rate": 536.3247591203208,
+            "signed_host_residual_ns": -79637
+          }
+        ]
+      },
+      {
+        "batch": 16,
+        "shape": "1024-128",
+        "median_output_tokens_per_second": 289.9174729160463,
+        "request_ns_median": 7064079234,
+        "gpu_ns_median": 7064240352,
+        "repeats": [
+          {
+            "run": 60,
+            "repeat": 1,
+            "batch": 16,
+            "case": 8,
+            "request_ns": 7064079234,
+            "gpu_ns": 7064240352,
+            "outputs": 2048,
+            "rate": 289.9174729160463,
+            "signed_host_residual_ns": -161118
+          },
+          {
+            "run": 61,
+            "repeat": 2,
+            "batch": 16,
+            "case": 8,
+            "request_ns": 7064323560,
+            "gpu_ns": 7064491552,
+            "outputs": 2048,
+            "rate": 289.90744585883607,
+            "signed_host_residual_ns": -167992
+          },
+          {
+            "run": 62,
+            "repeat": 3,
+            "batch": 16,
+            "case": 8,
+            "request_ns": 7054313280,
+            "gpu_ns": 7054485984,
+            "outputs": 2048,
+            "rate": 290.3188331324009,
+            "signed_host_residual_ns": -172704
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "dps-batch-qualified",
+    "qualified": true,
+    "rate_eligible": true,
+    "token_comparisons": 40356,
+    "config": {
+      "name": "batch-qualified",
+      "native_copy": false,
+      "paged": true,
+      "device_table": true,
+      "profile": false,
+      "sm_count": 170,
+      "threads": 320,
+      "dynamic_shared_bytes": 81920,
+      "weight_stages": 2,
+      "stage_bytes": 32768,
+      "scheduler_stages": 1,
+      "clc": false,
+      "cluster": 1,
+      "source_sha256": "c9640e964547927af7ba1fcb48ce0043e567fa474b49e84f64bed39b0629b519",
+      "cubin_sha256": "a47399ec6e8c07a134f95183aee9cae5310524721f73f707a2ab9195f133ba56",
+      "command": [
+        "/workspaces/build/perf/cuda/nvidia/cu13/bin/nvcc",
+        "--cubin",
+        "-arch=sm_120a",
+        "-std=c++20",
+        "-O3",
+        "--expt-relaxed-constexpr",
+        "--ptxas-options=-v",
+        "-DDPS_RING_BYTES=65536",
+        "-DDPS_SSTAGES=1",
+        "-DDPS_TRACE=0",
+        "/workspaces/megakernel/batch/batch-qualified/parallel.cu",
+        "-o",
+        "/workspaces/megakernel/batch/batch-qualified/parallel.cubin"
+      ]
+    },
+    "host_config": {
+      "policy": 0,
+      "max_batch": 16,
+      "shapes": 4,
+      "pool_pages": 32768,
+      "scratch_bytes": 4026531840,
+      "model": {
+        "source": "/workspaces/megakernel/qwen3-fp16.bin",
+        "target": "/workspaces/megakernel/batch/qwen3-fp16-2048.bin",
+        "bytes": 1193283584,
+        "sha256": "f59700611b352f33676bd37ec08a9a81a98d8ef96a246a16fc62ffce6dd9068f",
+        "change": "Only header max_seq/total/rope offsets and appended 2048-position FP16 RoPE; existing weight bytes unchanged"
+      },
+      "source_sha256": {
+        "reference.c": "1703165c24825b9e4077ef43981d738dd2ee60fb4fb9fc378bc478a1cc1e6cab",
+        "batch-golden.h": "529cfe2981f8b55b656de1e015806411db5d673eba29ac0fae3e73ad6ce71a80",
+        "batch-host.h": "415e68f1e4526a66e0406b97416ddf369092d24f679900c8726712f8f5272d89",
+        "batch-protocol.h": "11b922bae914149399cf6c01a3d1de1f97f798f2f32afebd34967eabb47f2491",
+        "batch-run.h": "c708ceb6656dcccdc89919cc1eaed17722e843bd59fa47a9de34664dcbca3ce7"
+      }
+    },
+    "cells": [
+      {
+        "batch": 1,
+        "shape": "128-128",
+        "median_output_tokens_per_second": 620.5247801335269,
+        "request_ns_median": 206277016,
+        "gpu_ns_median": 206272544,
+        "repeats": [
+          {
+            "run": 6,
+            "repeat": 1,
+            "batch": 1,
+            "case": 5,
+            "request_ns": 206032239,
+            "gpu_ns": 206025184,
+            "outputs": 128,
+            "rate": 621.2619957986284,
+            "signed_host_residual_ns": 7055
+          },
+          {
+            "run": 7,
+            "repeat": 2,
+            "batch": 1,
+            "case": 5,
+            "request_ns": 206277016,
+            "gpu_ns": 206272544,
+            "outputs": 128,
+            "rate": 620.5247801335269,
+            "signed_host_residual_ns": 4472
+          },
+          {
+            "run": 8,
+            "repeat": 3,
+            "batch": 1,
+            "case": 5,
+            "request_ns": 206423157,
+            "gpu_ns": 206415424,
+            "outputs": 128,
+            "rate": 620.0854684147671,
+            "signed_host_residual_ns": 7733
+          }
+        ]
+      },
+      {
+        "batch": 1,
+        "shape": "64-1",
+        "median_output_tokens_per_second": 43.258168948325995,
+        "request_ns_median": 23117021,
+        "gpu_ns_median": 23109856,
+        "repeats": [
+          {
+            "run": 10,
+            "repeat": 1,
+            "batch": 1,
+            "case": 6,
+            "request_ns": 23279649,
+            "gpu_ns": 23271968,
+            "outputs": 1,
+            "rate": 42.955974121431126,
+            "signed_host_residual_ns": 7681
+          },
+          {
+            "run": 11,
+            "repeat": 2,
+            "batch": 1,
+            "case": 6,
+            "request_ns": 23117021,
+            "gpu_ns": 23109856,
+            "outputs": 1,
+            "rate": 43.258168948325995,
+            "signed_host_residual_ns": 7165
+          },
+          {
+            "run": 12,
+            "repeat": 3,
+            "batch": 1,
+            "case": 6,
+            "request_ns": 23076254,
+            "gpu_ns": 23068096,
+            "outputs": 1,
+            "rate": 43.33458974753875,
+            "signed_host_residual_ns": 8158
+          }
+        ]
+      },
+      {
+        "batch": 1,
+        "shape": "512-128",
+        "median_output_tokens_per_second": 354.85083461207387,
+        "request_ns_median": 360714947,
+        "gpu_ns_median": 360714112,
+        "repeats": [
+          {
+            "run": 14,
+            "repeat": 1,
+            "batch": 1,
+            "case": 7,
+            "request_ns": 360714947,
+            "gpu_ns": 360714112,
+            "outputs": 128,
+            "rate": 354.85083461207387,
+            "signed_host_residual_ns": 835
+          },
+          {
+            "run": 15,
+            "repeat": 2,
+            "batch": 1,
+            "case": 7,
+            "request_ns": 361364802,
+            "gpu_ns": 361363936,
+            "outputs": 128,
+            "rate": 354.2126939081355,
+            "signed_host_residual_ns": 866
+          },
+          {
+            "run": 16,
+            "repeat": 3,
+            "batch": 1,
+            "case": 7,
+            "request_ns": 360698626,
+            "gpu_ns": 360697920,
+            "outputs": 128,
+            "rate": 354.866891009449,
+            "signed_host_residual_ns": 706
+          }
+        ]
+      },
+      {
+        "batch": 1,
+        "shape": "1024-128",
+        "median_output_tokens_per_second": 219.7314363076133,
+        "request_ns_median": 582529301,
+        "gpu_ns_median": 582534976,
+        "repeats": [
+          {
+            "run": 18,
+            "repeat": 1,
+            "batch": 1,
+            "case": 8,
+            "request_ns": 582529301,
+            "gpu_ns": 582534976,
+            "outputs": 128,
+            "rate": 219.7314363076133,
+            "signed_host_residual_ns": -5675
+          },
+          {
+            "run": 19,
+            "repeat": 2,
+            "batch": 1,
+            "case": 8,
+            "request_ns": 582671032,
+            "gpu_ns": 582676384,
+            "outputs": 128,
+            "rate": 219.67798804180126,
+            "signed_host_residual_ns": -5352
+          },
+          {
+            "run": 20,
+            "repeat": 3,
+            "batch": 1,
+            "case": 8,
+            "request_ns": 582039873,
+            "gpu_ns": 582045216,
+            "outputs": 128,
+            "rate": 219.91620495044674,
+            "signed_host_residual_ns": -5343
+          }
+        ]
+      },
+      {
+        "batch": 4,
+        "shape": "128-128",
+        "median_output_tokens_per_second": 1148.6746234355733,
+        "request_ns_median": 445731097,
+        "gpu_ns_median": 445732096,
+        "repeats": [
+          {
+            "run": 27,
+            "repeat": 1,
+            "batch": 4,
+            "case": 5,
+            "request_ns": 445388380,
+            "gpu_ns": 445389632,
+            "outputs": 512,
+            "rate": 1149.5585044225895,
+            "signed_host_residual_ns": -1252
+          },
+          {
+            "run": 28,
+            "repeat": 2,
+            "batch": 4,
+            "case": 5,
+            "request_ns": 446057231,
+            "gpu_ns": 446058336,
+            "outputs": 512,
+            "rate": 1147.834771901725,
+            "signed_host_residual_ns": -1105
+          },
+          {
+            "run": 29,
+            "repeat": 3,
+            "batch": 4,
+            "case": 5,
+            "request_ns": 445731097,
+            "gpu_ns": 445732096,
+            "outputs": 512,
+            "rate": 1148.6746234355733,
+            "signed_host_residual_ns": -999
+          }
+        ]
+      },
+      {
+        "batch": 4,
+        "shape": "64-1",
+        "median_output_tokens_per_second": 45.903096955718084,
+        "request_ns_median": 87140090,
+        "gpu_ns_median": 87131808,
+        "repeats": [
+          {
+            "run": 31,
+            "repeat": 1,
+            "batch": 4,
+            "case": 6,
+            "request_ns": 87110666,
+            "gpu_ns": 87102560,
+            "outputs": 4,
+            "rate": 45.91860197693816,
+            "signed_host_residual_ns": 8106
+          },
+          {
+            "run": 32,
+            "repeat": 2,
+            "batch": 4,
+            "case": 6,
+            "request_ns": 87140090,
+            "gpu_ns": 87131808,
+            "outputs": 4,
+            "rate": 45.903096955718084,
+            "signed_host_residual_ns": 8282
+          },
+          {
+            "run": 33,
+            "repeat": 3,
+            "batch": 4,
+            "case": 6,
+            "request_ns": 88001277,
+            "gpu_ns": 87992864,
+            "outputs": 4,
+            "rate": 45.4538858566791,
+            "signed_host_residual_ns": 8413
+          }
+        ]
+      },
+      {
+        "batch": 4,
+        "shape": "512-128",
+        "median_output_tokens_per_second": 498.6747343953419,
+        "request_ns_median": 1026721357,
+        "gpu_ns_median": 1026736000,
+        "repeats": [
+          {
+            "run": 35,
+            "repeat": 1,
+            "batch": 4,
+            "case": 7,
+            "request_ns": 1027581377,
+            "gpu_ns": 1027596064,
+            "outputs": 512,
+            "rate": 498.25737548375207,
+            "signed_host_residual_ns": -14687
+          },
+          {
+            "run": 36,
+            "repeat": 2,
+            "batch": 4,
+            "case": 7,
+            "request_ns": 1025732605,
+            "gpu_ns": 1025745920,
+            "outputs": 512,
+            "rate": 499.1554304740074,
+            "signed_host_residual_ns": -13315
+          },
+          {
+            "run": 37,
+            "repeat": 3,
+            "batch": 4,
+            "case": 7,
+            "request_ns": 1026721357,
+            "gpu_ns": 1026736000,
+            "outputs": 512,
+            "rate": 498.6747343953419,
+            "signed_host_residual_ns": -14643
+          }
+        ]
+      },
+      {
+        "batch": 4,
+        "shape": "1024-128",
+        "median_output_tokens_per_second": 275.9049889893998,
+        "request_ns_median": 1855711279,
+        "gpu_ns_median": 1855747264,
+        "repeats": [
+          {
+            "run": 39,
+            "repeat": 1,
+            "batch": 4,
+            "case": 8,
+            "request_ns": 1855711279,
+            "gpu_ns": 1855747264,
+            "outputs": 512,
+            "rate": 275.9049889893998,
+            "signed_host_residual_ns": -35985
+          },
+          {
+            "run": 40,
+            "repeat": 2,
+            "batch": 4,
+            "case": 8,
+            "request_ns": 1854187007,
+            "gpu_ns": 1854221280,
+            "outputs": 512,
+            "rate": 276.13180227618756,
+            "signed_host_residual_ns": -34273
+          },
+          {
+            "run": 41,
+            "repeat": 3,
+            "batch": 4,
+            "case": 8,
+            "request_ns": 1858020740,
+            "gpu_ns": 1858057152,
+            "outputs": 512,
+            "rate": 275.5620478165384,
+            "signed_host_residual_ns": -36412
+          }
+        ]
+      },
+      {
+        "batch": 16,
+        "shape": "128-128",
+        "median_output_tokens_per_second": 1295.110641077573,
+        "request_ns_median": 1581332077,
+        "gpu_ns_median": 1581327744,
+        "repeats": [
+          {
+            "run": 48,
+            "repeat": 1,
+            "batch": 16,
+            "case": 5,
+            "request_ns": 1581332077,
+            "gpu_ns": 1581327744,
+            "outputs": 2048,
+            "rate": 1295.110641077573,
+            "signed_host_residual_ns": 4333
+          },
+          {
+            "run": 49,
+            "repeat": 2,
+            "batch": 16,
+            "case": 5,
+            "request_ns": 1583155190,
+            "gpu_ns": 1583157760,
+            "outputs": 2048,
+            "rate": 1293.6192313528024,
+            "signed_host_residual_ns": -2570
+          },
+          {
+            "run": 50,
+            "repeat": 3,
+            "batch": 16,
+            "case": 5,
+            "request_ns": 1580814824,
+            "gpu_ns": 1580820032,
+            "outputs": 2048,
+            "rate": 1295.5344097911875,
+            "signed_host_residual_ns": -5208
+          }
+        ]
+      },
+      {
+        "batch": 16,
+        "shape": "64-1",
+        "median_output_tokens_per_second": 46.36255987768073,
+        "request_ns_median": 345106052,
+        "gpu_ns_median": 345102336,
+        "repeats": [
+          {
+            "run": 52,
+            "repeat": 1,
+            "batch": 16,
+            "case": 6,
+            "request_ns": 345347976,
+            "gpu_ns": 345344512,
+            "outputs": 16,
+            "rate": 46.330081865023004,
+            "signed_host_residual_ns": 3464
+          },
+          {
+            "run": 53,
+            "repeat": 2,
+            "batch": 16,
+            "case": 6,
+            "request_ns": 345106052,
+            "gpu_ns": 345102336,
+            "outputs": 16,
+            "rate": 46.36255987768073,
+            "signed_host_residual_ns": 3716
+          },
+          {
+            "run": 54,
+            "repeat": 3,
+            "batch": 16,
+            "case": 6,
+            "request_ns": 344191119,
+            "gpu_ns": 344187392,
+            "outputs": 16,
+            "rate": 46.48580139570655,
+            "signed_host_residual_ns": 3727
+          }
+        ]
+      },
+      {
+        "batch": 16,
+        "shape": "512-128",
+        "median_output_tokens_per_second": 537.072772442817,
+        "request_ns_median": 3813263500,
+        "gpu_ns_median": 3813325376,
+        "repeats": [
+          {
+            "run": 56,
+            "repeat": 1,
+            "batch": 16,
+            "case": 7,
+            "request_ns": 3813263500,
+            "gpu_ns": 3813325376,
+            "outputs": 2048,
+            "rate": 537.072772442817,
+            "signed_host_residual_ns": -61876
+          },
+          {
+            "run": 57,
+            "repeat": 2,
+            "batch": 16,
+            "case": 7,
+            "request_ns": 3807498278,
+            "gpu_ns": 3807562560,
+            "outputs": 2048,
+            "rate": 537.8859950727993,
+            "signed_host_residual_ns": -64282
+          },
+          {
+            "run": 58,
+            "repeat": 3,
+            "batch": 16,
+            "case": 7,
+            "request_ns": 3816754492,
+            "gpu_ns": 3816817312,
+            "outputs": 2048,
+            "rate": 536.5815391827408,
+            "signed_host_residual_ns": -62820
+          }
+        ]
+      },
+      {
+        "batch": 16,
+        "shape": "1024-128",
+        "median_output_tokens_per_second": 289.88306909783154,
+        "request_ns_median": 7064917611,
+        "gpu_ns_median": 7065071936,
+        "repeats": [
+          {
+            "run": 60,
+            "repeat": 1,
+            "batch": 16,
+            "case": 8,
+            "request_ns": 7054203479,
+            "gpu_ns": 7054355520,
+            "outputs": 2048,
+            "rate": 290.3233520406365,
+            "signed_host_residual_ns": -152041
+          },
+          {
+            "run": 61,
+            "repeat": 2,
+            "batch": 16,
+            "case": 8,
+            "request_ns": 7066745651,
+            "gpu_ns": 7066864992,
+            "outputs": 2048,
+            "rate": 289.80808156158724,
+            "signed_host_residual_ns": -119341
+          },
+          {
+            "run": 62,
+            "repeat": 3,
+            "batch": 16,
+            "case": 8,
+            "request_ns": 7064917611,
+            "gpu_ns": 7065071936,
+            "outputs": 2048,
+            "rate": 289.88306909783154,
+            "signed_host_residual_ns": -154325
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "dps-batch-request-qualified",
+    "qualified": true,
+    "rate_eligible": true,
+    "token_comparisons": 40356,
+    "config": {
+      "name": "batch-request-qualified",
+      "native_copy": false,
+      "paged": true,
+      "device_table": true,
+      "profile": false,
+      "sm_count": 170,
+      "threads": 320,
+      "dynamic_shared_bytes": 81920,
+      "weight_stages": 2,
+      "stage_bytes": 32768,
+      "scheduler_stages": 1,
+      "clc": false,
+      "cluster": 1,
+      "source_sha256": "c9640e964547927af7ba1fcb48ce0043e567fa474b49e84f64bed39b0629b519",
+      "cubin_sha256": "a47399ec6e8c07a134f95183aee9cae5310524721f73f707a2ab9195f133ba56",
+      "command": [
+        "/workspaces/build/perf/cuda/nvidia/cu13/bin/nvcc",
+        "--cubin",
+        "-arch=sm_120a",
+        "-std=c++20",
+        "-O3",
+        "--expt-relaxed-constexpr",
+        "--ptxas-options=-v",
+        "-DDPS_RING_BYTES=65536",
+        "-DDPS_SSTAGES=1",
+        "-DDPS_TRACE=0",
+        "/workspaces/megakernel/batch/batch-qualified/parallel.cu",
+        "-o",
+        "/workspaces/megakernel/batch/batch-qualified/parallel.cubin"
+      ],
+      "identical_cubin_parent": "batch-qualified"
+    },
+    "host_config": {
+      "policy": 0,
+      "max_batch": 16,
+      "shapes": 4,
+      "pool_pages": 32768,
+      "scratch_bytes": 4026531840,
+      "model": {
+        "source": "/workspaces/megakernel/qwen3-fp16.bin",
+        "target": "/workspaces/megakernel/batch/qwen3-fp16-2048.bin",
+        "bytes": 1193283584,
+        "sha256": "f59700611b352f33676bd37ec08a9a81a98d8ef96a246a16fc62ffce6dd9068f",
+        "change": "Only header max_seq/total/rope offsets and appended 2048-position FP16 RoPE; existing weight bytes unchanged"
+      },
+      "source_sha256": {
+        "reference.c": "1703165c24825b9e4077ef43981d738dd2ee60fb4fb9fc378bc478a1cc1e6cab",
+        "batch-golden.h": "529cfe2981f8b55b656de1e015806411db5d673eba29ac0fae3e73ad6ce71a80",
+        "batch-host.h": "6d4049fece37d831762034142f157b9eef588faf77f4b2cf859547c7d3aee001",
+        "batch-protocol.h": "11b922bae914149399cf6c01a3d1de1f97f798f2f32afebd34967eabb47f2491",
+        "batch-run.h": "c708ceb6656dcccdc89919cc1eaed17722e843bd59fa47a9de34664dcbca3ce7"
+      }
+    },
+    "cells": [
+      {
+        "batch": 1,
+        "shape": "128-128",
+        "median_output_tokens_per_second": 622.248936578998,
+        "request_ns_median": 205705454,
+        "gpu_ns_median": 205701536,
+        "repeats": [
+          {
+            "run": 6,
+            "repeat": 1,
+            "batch": 1,
+            "case": 5,
+            "request_ns": 205810300,
+            "gpu_ns": 205805152,
+            "outputs": 128,
+            "rate": 621.9319441252454,
+            "signed_host_residual_ns": 5148
+          },
+          {
+            "run": 7,
+            "repeat": 2,
+            "batch": 1,
+            "case": 5,
+            "request_ns": 205490530,
+            "gpu_ns": 205485920,
+            "outputs": 128,
+            "rate": 622.899751146683,
+            "signed_host_residual_ns": 4610
+          },
+          {
+            "run": 8,
+            "repeat": 3,
+            "batch": 1,
+            "case": 5,
+            "request_ns": 205705454,
+            "gpu_ns": 205701536,
+            "outputs": 128,
+            "rate": 622.248936578998,
+            "signed_host_residual_ns": 3918
+          }
+        ]
+      },
+      {
+        "batch": 1,
+        "shape": "64-1",
+        "median_output_tokens_per_second": 43.569178378969504,
+        "request_ns_median": 22952005,
+        "gpu_ns_median": 22944480,
+        "repeats": [
+          {
+            "run": 10,
+            "repeat": 1,
+            "batch": 1,
+            "case": 6,
+            "request_ns": 22952005,
+            "gpu_ns": 22944480,
+            "outputs": 1,
+            "rate": 43.569178378969504,
+            "signed_host_residual_ns": 7525
+          },
+          {
+            "run": 11,
+            "repeat": 2,
+            "batch": 1,
+            "case": 6,
+            "request_ns": 22926023,
+            "gpu_ns": 22917888,
+            "outputs": 1,
+            "rate": 43.618555211254915,
+            "signed_host_residual_ns": 8135
+          },
+          {
+            "run": 12,
+            "repeat": 3,
+            "batch": 1,
+            "case": 6,
+            "request_ns": 22959005,
+            "gpu_ns": 22950592,
+            "outputs": 1,
+            "rate": 43.55589451720578,
+            "signed_host_residual_ns": 8413
+          }
+        ]
+      },
+      {
+        "batch": 1,
+        "shape": "512-128",
+        "median_output_tokens_per_second": 355.09126386440664,
+        "request_ns_median": 360470710,
+        "gpu_ns_median": 360470208,
+        "repeats": [
+          {
+            "run": 14,
+            "repeat": 1,
+            "batch": 1,
+            "case": 7,
+            "request_ns": 360470710,
+            "gpu_ns": 360470208,
+            "outputs": 128,
+            "rate": 355.09126386440664,
+            "signed_host_residual_ns": 502
+          },
+          {
+            "run": 15,
+            "repeat": 2,
+            "batch": 1,
+            "case": 7,
+            "request_ns": 360977605,
+            "gpu_ns": 360975968,
+            "outputs": 128,
+            "rate": 354.5926346317246,
+            "signed_host_residual_ns": 1637
+          },
+          {
+            "run": 16,
+            "repeat": 3,
+            "batch": 1,
+            "case": 7,
+            "request_ns": 359957586,
+            "gpu_ns": 359957920,
+            "outputs": 128,
+            "rate": 355.5974508618913,
+            "signed_host_residual_ns": -334
+          }
+        ]
+      },
+      {
+        "batch": 1,
+        "shape": "1024-128",
+        "median_output_tokens_per_second": 220.5739793322526,
+        "request_ns_median": 580304170,
+        "gpu_ns_median": 580308384,
+        "repeats": [
+          {
+            "run": 18,
+            "repeat": 1,
+            "batch": 1,
+            "case": 8,
+            "request_ns": 580513903,
+            "gpu_ns": 580518848,
+            "outputs": 128,
+            "rate": 220.49428848907345,
+            "signed_host_residual_ns": -4945
+          },
+          {
+            "run": 19,
+            "repeat": 2,
+            "batch": 1,
+            "case": 8,
+            "request_ns": 579615943,
+            "gpu_ns": 579620320,
+            "outputs": 128,
+            "rate": 220.83588546148738,
+            "signed_host_residual_ns": -4377
+          },
+          {
+            "run": 20,
+            "repeat": 3,
+            "batch": 1,
+            "case": 8,
+            "request_ns": 580304170,
+            "gpu_ns": 580308384,
+            "outputs": 128,
+            "rate": 220.5739793322526,
+            "signed_host_residual_ns": -4214
+          }
+        ]
+      },
+      {
+        "batch": 4,
+        "shape": "128-128",
+        "median_output_tokens_per_second": 1160.2129890906465,
+        "request_ns_median": 441298283,
+        "gpu_ns_median": 441298880,
+        "repeats": [
+          {
+            "run": 27,
+            "repeat": 1,
+            "batch": 4,
+            "case": 5,
+            "request_ns": 440423567,
+            "gpu_ns": 440424000,
+            "outputs": 512,
+            "rate": 1162.5172637503297,
+            "signed_host_residual_ns": -433
+          },
+          {
+            "run": 28,
+            "repeat": 2,
+            "batch": 4,
+            "case": 5,
+            "request_ns": 441298283,
+            "gpu_ns": 441298880,
+            "outputs": 512,
+            "rate": 1160.2129890906465,
+            "signed_host_residual_ns": -597
+          },
+          {
+            "run": 29,
+            "repeat": 3,
+            "batch": 4,
+            "case": 5,
+            "request_ns": 441470460,
+            "gpu_ns": 441470528,
+            "outputs": 512,
+            "rate": 1159.760496772536,
+            "signed_host_residual_ns": -68
+          }
+        ]
+      },
+      {
+        "batch": 4,
+        "shape": "64-1",
+        "median_output_tokens_per_second": 46.03751060402123,
+        "request_ns_median": 86885671,
+        "gpu_ns_median": 86878272,
+        "repeats": [
+          {
+            "run": 31,
+            "repeat": 1,
+            "batch": 4,
+            "case": 6,
+            "request_ns": 86671723,
+            "gpu_ns": 86663264,
+            "outputs": 4,
+            "rate": 46.151153589043105,
+            "signed_host_residual_ns": 8459
+          },
+          {
+            "run": 32,
+            "repeat": 2,
+            "batch": 4,
+            "case": 6,
+            "request_ns": 86929374,
+            "gpu_ns": 86921408,
+            "outputs": 4,
+            "rate": 46.01436563893811,
+            "signed_host_residual_ns": 7966
+          },
+          {
+            "run": 33,
+            "repeat": 3,
+            "batch": 4,
+            "case": 6,
+            "request_ns": 86885671,
+            "gpu_ns": 86878272,
+            "outputs": 4,
+            "rate": 46.03751060402123,
+            "signed_host_residual_ns": 7399
+          }
+        ]
+      },
+      {
+        "batch": 4,
+        "shape": "512-128",
+        "median_output_tokens_per_second": 501.3614278625407,
+        "request_ns_median": 1021219367,
+        "gpu_ns_median": 1021234336,
+        "repeats": [
+          {
+            "run": 35,
+            "repeat": 1,
+            "batch": 4,
+            "case": 7,
+            "request_ns": 1020120622,
+            "gpu_ns": 1020136512,
+            "outputs": 512,
+            "rate": 501.9014310250852,
+            "signed_host_residual_ns": -15890
+          },
+          {
+            "run": 36,
+            "repeat": 2,
+            "batch": 4,
+            "case": 7,
+            "request_ns": 1021819641,
+            "gpu_ns": 1021832896,
+            "outputs": 512,
+            "rate": 501.06690012234753,
+            "signed_host_residual_ns": -13255
+          },
+          {
+            "run": 37,
+            "repeat": 3,
+            "batch": 4,
+            "case": 7,
+            "request_ns": 1021219367,
+            "gpu_ns": 1021234336,
+            "outputs": 512,
+            "rate": 501.3614278625407,
+            "signed_host_residual_ns": -14969
+          }
+        ]
+      },
+      {
+        "batch": 4,
+        "shape": "1024-128",
+        "median_output_tokens_per_second": 274.0279661253222,
+        "request_ns_median": 1868422436,
+        "gpu_ns_median": 1868460416,
+        "repeats": [
+          {
+            "run": 39,
+            "repeat": 1,
+            "batch": 4,
+            "case": 8,
+            "request_ns": 1868422436,
+            "gpu_ns": 1868460416,
+            "outputs": 512,
+            "rate": 274.0279661253222,
+            "signed_host_residual_ns": -37980
+          },
+          {
+            "run": 40,
+            "repeat": 2,
+            "batch": 4,
+            "case": 8,
+            "request_ns": 1868451813,
+            "gpu_ns": 1868488800,
+            "outputs": 512,
+            "rate": 274.02365768155886,
+            "signed_host_residual_ns": -36987
+          },
+          {
+            "run": 41,
+            "repeat": 3,
+            "batch": 4,
+            "case": 8,
+            "request_ns": 1866599746,
+            "gpu_ns": 1866636256,
+            "outputs": 512,
+            "rate": 274.29554787906847,
+            "signed_host_residual_ns": -36510
+          }
+        ]
+      },
+      {
+        "batch": 16,
+        "shape": "128-128",
+        "median_output_tokens_per_second": 1299.9785431178298,
+        "request_ns_median": 1575410618,
+        "gpu_ns_median": 1575413408,
+        "repeats": [
+          {
+            "run": 48,
+            "repeat": 1,
+            "batch": 16,
+            "case": 5,
+            "request_ns": 1575181687,
+            "gpu_ns": 1575183712,
+            "outputs": 2048,
+            "rate": 1300.167477124815,
+            "signed_host_residual_ns": -2025
+          },
+          {
+            "run": 49,
+            "repeat": 2,
+            "batch": 16,
+            "case": 5,
+            "request_ns": 1576166281,
+            "gpu_ns": 1576171616,
+            "outputs": 2048,
+            "rate": 1299.3552930853493,
+            "signed_host_residual_ns": -5335
+          },
+          {
+            "run": 50,
+            "repeat": 3,
+            "batch": 16,
+            "case": 5,
+            "request_ns": 1575410618,
+            "gpu_ns": 1575413408,
+            "outputs": 2048,
+            "rate": 1299.9785431178298,
+            "signed_host_residual_ns": -2790
+          }
+        ]
+      },
+      {
+        "batch": 16,
+        "shape": "64-1",
+        "median_output_tokens_per_second": 46.52768144487899,
+        "request_ns_median": 343881309,
+        "gpu_ns_median": 343877248,
+        "repeats": [
+          {
+            "run": 52,
+            "repeat": 1,
+            "batch": 16,
+            "case": 6,
+            "request_ns": 343067469,
+            "gpu_ns": 343060192,
+            "outputs": 16,
+            "rate": 46.6380564926137,
+            "signed_host_residual_ns": 7277
+          },
+          {
+            "run": 53,
+            "repeat": 2,
+            "batch": 16,
+            "case": 6,
+            "request_ns": 344667562,
+            "gpu_ns": 344661184,
+            "outputs": 16,
+            "rate": 46.42154285467688,
+            "signed_host_residual_ns": 6378
+          },
+          {
+            "run": 54,
+            "repeat": 3,
+            "batch": 16,
+            "case": 6,
+            "request_ns": 343881309,
+            "gpu_ns": 343877248,
+            "outputs": 16,
+            "rate": 46.52768144487899,
+            "signed_host_residual_ns": 4061
+          }
+        ]
+      },
+      {
+        "batch": 16,
+        "shape": "512-128",
+        "median_output_tokens_per_second": 538.6459966946467,
+        "request_ns_median": 3802126095,
+        "gpu_ns_median": 3802187264,
+        "repeats": [
+          {
+            "run": 56,
+            "repeat": 1,
+            "batch": 16,
+            "case": 7,
+            "request_ns": 3802126095,
+            "gpu_ns": 3802187264,
+            "outputs": 2048,
+            "rate": 538.6459966946467,
+            "signed_host_residual_ns": -61169
+          },
+          {
+            "run": 57,
+            "repeat": 2,
+            "batch": 16,
+            "case": 7,
+            "request_ns": 3810080892,
+            "gpu_ns": 3810136608,
+            "outputs": 2048,
+            "rate": 537.5213960155469,
+            "signed_host_residual_ns": -55716
+          },
+          {
+            "run": 58,
+            "repeat": 3,
+            "batch": 16,
+            "case": 7,
+            "request_ns": 3799411407,
+            "gpu_ns": 3799461248,
+            "outputs": 2048,
+            "rate": 539.0308604713836,
+            "signed_host_residual_ns": -49841
+          }
+        ]
+      },
+      {
+        "batch": 16,
+        "shape": "1024-128",
+        "median_output_tokens_per_second": 290.1158662862721,
+        "request_ns_median": 7059248521,
+        "gpu_ns_median": 7059386720,
+        "repeats": [
+          {
+            "run": 60,
+            "repeat": 1,
+            "batch": 16,
+            "case": 8,
+            "request_ns": 7059976989,
+            "gpu_ns": 7060117120,
+            "outputs": 2048,
+            "rate": 290.08593132682233,
+            "signed_host_residual_ns": -140131
+          },
+          {
+            "run": 61,
+            "repeat": 2,
+            "batch": 16,
+            "case": 8,
+            "request_ns": 7059072554,
+            "gpu_ns": 7059207296,
+            "outputs": 2048,
+            "rate": 290.1230982304478,
+            "signed_host_residual_ns": -134742
+          },
+          {
+            "run": 62,
+            "repeat": 3,
+            "batch": 16,
+            "case": 8,
+            "request_ns": 7059248521,
+            "gpu_ns": 7059386720,
+            "outputs": 2048,
+            "rate": 290.1158662862721,
+            "signed_host_residual_ns": -138199
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "dps-batch-serial-qualified",
+    "qualified": true,
+    "rate_eligible": true,
+    "token_comparisons": 39060,
+    "config": {
+      "name": "batch-serial-qualified",
+      "native_copy": false,
+      "paged": true,
+      "device_table": true,
+      "profile": false,
+      "sm_count": 170,
+      "threads": 320,
+      "dynamic_shared_bytes": 81920,
+      "weight_stages": 2,
+      "stage_bytes": 32768,
+      "scheduler_stages": 1,
+      "clc": false,
+      "cluster": 1,
+      "source_sha256": "c9640e964547927af7ba1fcb48ce0043e567fa474b49e84f64bed39b0629b519",
+      "cubin_sha256": "a47399ec6e8c07a134f95183aee9cae5310524721f73f707a2ab9195f133ba56",
+      "command": [
+        "/workspaces/build/perf/cuda/nvidia/cu13/bin/nvcc",
+        "--cubin",
+        "-arch=sm_120a",
+        "-std=c++20",
+        "-O3",
+        "--expt-relaxed-constexpr",
+        "--ptxas-options=-v",
+        "-DDPS_RING_BYTES=65536",
+        "-DDPS_SSTAGES=1",
+        "-DDPS_TRACE=0",
+        "/workspaces/megakernel/batch/batch-qualified/parallel.cu",
+        "-o",
+        "/workspaces/megakernel/batch/batch-qualified/parallel.cubin"
+      ],
+      "identical_cubin_parent": "batch-qualified"
+    },
+    "host_config": {
+      "policy": 1,
+      "max_batch": 16,
+      "shapes": 4,
+      "pool_pages": 32768,
+      "scratch_bytes": 4026531840,
+      "model": {
+        "source": "/workspaces/megakernel/qwen3-fp16.bin",
+        "target": "/workspaces/megakernel/batch/qwen3-fp16-2048.bin",
+        "bytes": 1193283584,
+        "sha256": "f59700611b352f33676bd37ec08a9a81a98d8ef96a246a16fc62ffce6dd9068f",
+        "change": "Only header max_seq/total/rope offsets and appended 2048-position FP16 RoPE; existing weight bytes unchanged"
+      },
+      "source_sha256": {
+        "reference.c": "dec2e5096c6fdf79556b7aa7c4a97819d0f774fdf3417c35f0ea1bf41088b203",
+        "batch-golden.h": "529cfe2981f8b55b656de1e015806411db5d673eba29ac0fae3e73ad6ce71a80",
+        "batch-host.h": "415e68f1e4526a66e0406b97416ddf369092d24f679900c8726712f8f5272d89",
+        "batch-protocol.h": "11b922bae914149399cf6c01a3d1de1f97f798f2f32afebd34967eabb47f2491",
+        "batch-run.h": "f1998d4d936355f1fc294499e7396ba53b7faeebf1a6f18db9b6993db4f8828e"
+      }
+    },
+    "cells": [
+      {
+        "batch": 1,
+        "shape": "128-128",
+        "median_output_tokens_per_second": 618.7782780766668,
+        "request_ns_median": 206859233,
+        "gpu_ns_median": 206854400,
+        "repeats": [
+          {
+            "run": 6,
+            "repeat": 1,
+            "batch": 1,
+            "case": 5,
+            "request_ns": 207183407,
+            "gpu_ns": 207178144,
+            "outputs": 128,
+            "rate": 617.8100932571303,
+            "signed_host_residual_ns": 5263
+          },
+          {
+            "run": 7,
+            "repeat": 2,
+            "batch": 1,
+            "case": 5,
+            "request_ns": 206859233,
+            "gpu_ns": 206854400,
+            "outputs": 128,
+            "rate": 618.7782780766668,
+            "signed_host_residual_ns": 4833
+          },
+          {
+            "run": 8,
+            "repeat": 3,
+            "batch": 1,
+            "case": 5,
+            "request_ns": 206399664,
+            "gpu_ns": 206395072,
+            "outputs": 128,
+            "rate": 620.1560483160476,
+            "signed_host_residual_ns": 4592
+          }
+        ]
+      },
+      {
+        "batch": 1,
+        "shape": "64-1",
+        "median_output_tokens_per_second": 43.329940598984436,
+        "request_ns_median": 23078730,
+        "gpu_ns_median": 23071040,
+        "repeats": [
+          {
+            "run": 10,
+            "repeat": 1,
+            "batch": 1,
+            "case": 6,
+            "request_ns": 23048271,
+            "gpu_ns": 23039200,
+            "outputs": 1,
+            "rate": 43.38720245002326,
+            "signed_host_residual_ns": 9071
+          },
+          {
+            "run": 11,
+            "repeat": 2,
+            "batch": 1,
+            "case": 6,
+            "request_ns": 23078730,
+            "gpu_ns": 23071040,
+            "outputs": 1,
+            "rate": 43.329940598984436,
+            "signed_host_residual_ns": 7690
+          },
+          {
+            "run": 12,
+            "repeat": 3,
+            "batch": 1,
+            "case": 6,
+            "request_ns": 23127326,
+            "gpu_ns": 23118784,
+            "outputs": 1,
+            "rate": 43.238894111666866,
+            "signed_host_residual_ns": 8542
+          }
+        ]
+      },
+      {
+        "batch": 1,
+        "shape": "512-128",
+        "median_output_tokens_per_second": 353.6065870409645,
+        "request_ns_median": 361984207,
+        "gpu_ns_median": 361981824,
+        "repeats": [
+          {
+            "run": 14,
+            "repeat": 1,
+            "batch": 1,
+            "case": 7,
+            "request_ns": 361984207,
+            "gpu_ns": 361981824,
+            "outputs": 128,
+            "rate": 353.6065870409645,
+            "signed_host_residual_ns": 2383
+          },
+          {
+            "run": 15,
+            "repeat": 2,
+            "batch": 1,
+            "case": 7,
+            "request_ns": 361931225,
+            "gpu_ns": 361929024,
+            "outputs": 128,
+            "rate": 353.65835042279093,
+            "signed_host_residual_ns": 2201
+          },
+          {
+            "run": 16,
+            "repeat": 3,
+            "batch": 1,
+            "case": 7,
+            "request_ns": 362794862,
+            "gpu_ns": 362793024,
+            "outputs": 128,
+            "rate": 352.81646298507945,
+            "signed_host_residual_ns": 1838
+          }
+        ]
+      },
+      {
+        "batch": 1,
+        "shape": "1024-128",
+        "median_output_tokens_per_second": 219.3102308760699,
+        "request_ns_median": 583648102,
+        "gpu_ns_median": 583651936,
+        "repeats": [
+          {
+            "run": 18,
+            "repeat": 1,
+            "batch": 1,
+            "case": 8,
+            "request_ns": 583133682,
+            "gpu_ns": 583136640,
+            "outputs": 128,
+            "rate": 219.50369863903694,
+            "signed_host_residual_ns": -2958
+          },
+          {
+            "run": 19,
+            "repeat": 2,
+            "batch": 1,
+            "case": 8,
+            "request_ns": 583829897,
+            "gpu_ns": 583833024,
+            "outputs": 128,
+            "rate": 219.2419412875665,
+            "signed_host_residual_ns": -3127
+          },
+          {
+            "run": 20,
+            "repeat": 3,
+            "batch": 1,
+            "case": 8,
+            "request_ns": 583648102,
+            "gpu_ns": 583651936,
+            "outputs": 128,
+            "rate": 219.3102308760699,
+            "signed_host_residual_ns": -3834
+          }
+        ]
+      },
+      {
+        "batch": 4,
+        "shape": "128-128",
+        "median_output_tokens_per_second": 618.9343317298566,
+        "request_ns_median": 827228308,
+        "gpu_ns_median": 827238144,
+        "repeats": [
+          {
+            "run": 27,
+            "repeat": 1,
+            "batch": 4,
+            "case": 5,
+            "request_ns": 827275949,
+            "gpu_ns": 827284864,
+            "outputs": 512,
+            "rate": 618.8986886647662,
+            "signed_host_residual_ns": -8915
+          },
+          {
+            "run": 28,
+            "repeat": 2,
+            "batch": 4,
+            "case": 5,
+            "request_ns": 826990756,
+            "gpu_ns": 827000832,
+            "outputs": 512,
+            "rate": 619.1121197973825,
+            "signed_host_residual_ns": -10076
+          },
+          {
+            "run": 29,
+            "repeat": 3,
+            "batch": 4,
+            "case": 5,
+            "request_ns": 827228308,
+            "gpu_ns": 827238144,
+            "outputs": 512,
+            "rate": 618.9343317298566,
+            "signed_host_residual_ns": -9836
+          }
+        ]
+      },
+      {
+        "batch": 4,
+        "shape": "64-1",
+        "median_output_tokens_per_second": 45.73437695675246,
+        "request_ns_median": 87461561,
+        "gpu_ns_median": 87453504,
+        "repeats": [
+          {
+            "run": 31,
+            "repeat": 1,
+            "batch": 4,
+            "case": 6,
+            "request_ns": 89018650,
+            "gpu_ns": 89007840,
+            "outputs": 4,
+            "rate": 44.93440419507598,
+            "signed_host_residual_ns": 10810
+          },
+          {
+            "run": 32,
+            "repeat": 2,
+            "batch": 4,
+            "case": 6,
+            "request_ns": 87340520,
+            "gpu_ns": 87331424,
+            "outputs": 4,
+            "rate": 45.797758016554056,
+            "signed_host_residual_ns": 9096
+          },
+          {
+            "run": 33,
+            "repeat": 3,
+            "batch": 4,
+            "case": 6,
+            "request_ns": 87461561,
+            "gpu_ns": 87453504,
+            "outputs": 4,
+            "rate": 45.73437695675246,
+            "signed_host_residual_ns": 8057
+          }
+        ]
+      },
+      {
+        "batch": 4,
+        "shape": "512-128",
+        "median_output_tokens_per_second": 352.6482219822753,
+        "request_ns_median": 1451871775,
+        "gpu_ns_median": 1451896224,
+        "repeats": [
+          {
+            "run": 35,
+            "repeat": 1,
+            "batch": 4,
+            "case": 7,
+            "request_ns": 1452368122,
+            "gpu_ns": 1452391840,
+            "outputs": 512,
+            "rate": 352.5277044052334,
+            "signed_host_residual_ns": -23718
+          },
+          {
+            "run": 36,
+            "repeat": 2,
+            "batch": 4,
+            "case": 7,
+            "request_ns": 1451871775,
+            "gpu_ns": 1451896224,
+            "outputs": 512,
+            "rate": 352.6482219822753,
+            "signed_host_residual_ns": -24449
+          },
+          {
+            "run": 37,
+            "repeat": 3,
+            "batch": 4,
+            "case": 7,
+            "request_ns": 1451264101,
+            "gpu_ns": 1451287936,
+            "outputs": 512,
+            "rate": 352.7958830148173,
+            "signed_host_residual_ns": -23835
+          }
+        ]
+      },
+      {
+        "batch": 4,
+        "shape": "1024-128",
+        "median_output_tokens_per_second": 226.96550646898615,
+        "request_ns_median": 2255849393,
+        "gpu_ns_median": 2255894368,
+        "repeats": [
+          {
+            "run": 39,
+            "repeat": 1,
+            "batch": 4,
+            "case": 8,
+            "request_ns": 2255849393,
+            "gpu_ns": 2255894368,
+            "outputs": 512,
+            "rate": 226.96550646898615,
+            "signed_host_residual_ns": -44975
+          },
+          {
+            "run": 40,
+            "repeat": 2,
+            "batch": 4,
+            "case": 8,
+            "request_ns": 2255083707,
+            "gpu_ns": 2255127968,
+            "outputs": 512,
+            "rate": 227.04256982155562,
+            "signed_host_residual_ns": -44261
+          },
+          {
+            "run": 41,
+            "repeat": 3,
+            "batch": 4,
+            "case": 8,
+            "request_ns": 2259717746,
+            "gpu_ns": 2259762528,
+            "outputs": 512,
+            "rate": 226.57697002482186,
+            "signed_host_residual_ns": -44782
+          }
+        ]
+      },
+      {
+        "batch": 16,
+        "shape": "128-128",
+        "median_output_tokens_per_second": 608.1505021595501,
+        "request_ns_median": 3367587452,
+        "gpu_ns_median": 3367636736,
+        "repeats": [
+          {
+            "run": 48,
+            "repeat": 1,
+            "batch": 16,
+            "case": 5,
+            "request_ns": 3367587452,
+            "gpu_ns": 3367636736,
+            "outputs": 2048,
+            "rate": 608.1505021595501,
+            "signed_host_residual_ns": -49284
+          },
+          {
+            "run": 49,
+            "repeat": 2,
+            "batch": 16,
+            "case": 5,
+            "request_ns": 3365858358,
+            "gpu_ns": 3365909408,
+            "outputs": 2048,
+            "rate": 608.4629185694332,
+            "signed_host_residual_ns": -51050
+          },
+          {
+            "run": 50,
+            "repeat": 3,
+            "batch": 16,
+            "case": 5,
+            "request_ns": 3368366423,
+            "gpu_ns": 3368410720,
+            "outputs": 2048,
+            "rate": 608.0098608084243,
+            "signed_host_residual_ns": -44297
+          }
+        ]
+      },
+      {
+        "batch": 16,
+        "shape": "64-1",
+        "median_output_tokens_per_second": 46.40920293101846,
+        "request_ns_median": 344759207,
+        "gpu_ns_median": 344754624,
+        "repeats": [
+          {
+            "run": 52,
+            "repeat": 1,
+            "batch": 16,
+            "case": 6,
+            "request_ns": 344482568,
+            "gpu_ns": 344476832,
+            "outputs": 16,
+            "rate": 46.44647214775756,
+            "signed_host_residual_ns": 5736
+          },
+          {
+            "run": 53,
+            "repeat": 2,
+            "batch": 16,
+            "case": 6,
+            "request_ns": 345159406,
+            "gpu_ns": 345154688,
+            "outputs": 16,
+            "rate": 46.35539325270481,
+            "signed_host_residual_ns": 4718
+          },
+          {
+            "run": 54,
+            "repeat": 3,
+            "batch": 16,
+            "case": 6,
+            "request_ns": 344759207,
+            "gpu_ns": 344754624,
+            "outputs": 16,
+            "rate": 46.40920293101846,
+            "signed_host_residual_ns": 4583
+          }
+        ]
+      },
+      {
+        "batch": 16,
+        "shape": "512-128",
+        "median_output_tokens_per_second": 354.015597968387,
+        "request_ns_median": 5785055833,
+        "gpu_ns_median": 5785168256,
+        "repeats": [
+          {
+            "run": 56,
+            "repeat": 1,
+            "batch": 16,
+            "case": 7,
+            "request_ns": 5786147262,
+            "gpu_ns": 5786256032,
+            "outputs": 2048,
+            "rate": 353.94882073777404,
+            "signed_host_residual_ns": -108770
+          },
+          {
+            "run": 57,
+            "repeat": 2,
+            "batch": 16,
+            "case": 7,
+            "request_ns": 5785055833,
+            "gpu_ns": 5785168256,
+            "outputs": 2048,
+            "rate": 354.015597968387,
+            "signed_host_residual_ns": -112423
+          },
+          {
+            "run": 58,
+            "repeat": 3,
+            "batch": 16,
+            "case": 7,
+            "request_ns": 5781950680,
+            "gpu_ns": 5782051328,
+            "outputs": 2048,
+            "rate": 354.2057193749705,
+            "signed_host_residual_ns": -100648
+          }
+        ]
+      },
+      {
+        "batch": 16,
+        "shape": "1024-128",
+        "median_output_tokens_per_second": 227.7193154480823,
+        "request_ns_median": 8993527826,
+        "gpu_ns_median": 8993726048,
+        "repeats": [
+          {
+            "run": 60,
+            "repeat": 1,
+            "batch": 16,
+            "case": 8,
+            "request_ns": 8990790773,
+            "gpu_ns": 8990986688,
+            "outputs": 2048,
+            "rate": 227.78863969900104,
+            "signed_host_residual_ns": -195915
+          },
+          {
+            "run": 61,
+            "repeat": 2,
+            "batch": 16,
+            "case": 8,
+            "request_ns": 8995532261,
+            "gpu_ns": 8995631392,
+            "outputs": 2048,
+            "rate": 227.66857375178057,
+            "signed_host_residual_ns": -99131
+          },
+          {
+            "run": 62,
+            "repeat": 3,
+            "batch": 16,
+            "case": 8,
+            "request_ns": 8993527826,
+            "gpu_ns": 8993726048,
+            "outputs": 2048,
+            "rate": 227.7193154480823,
+            "signed_host_residual_ns": -198222
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "dps-batch-compact-qualified",
+    "qualified": true,
+    "rate_eligible": true,
+    "token_comparisons": 18852,
+    "config": {
+      "name": "batch-compact-qualified",
+      "native_copy": false,
+      "paged": true,
+      "device_table": true,
+      "profile": false,
+      "sm_count": 170,
+      "threads": 320,
+      "dynamic_shared_bytes": 81920,
+      "weight_stages": 2,
+      "stage_bytes": 32768,
+      "scheduler_stages": 1,
+      "clc": false,
+      "cluster": 1,
+      "source_sha256": "c9640e964547927af7ba1fcb48ce0043e567fa474b49e84f64bed39b0629b519",
+      "cubin_sha256": "a47399ec6e8c07a134f95183aee9cae5310524721f73f707a2ab9195f133ba56",
+      "command": [
+        "/workspaces/build/perf/cuda/nvidia/cu13/bin/nvcc",
+        "--cubin",
+        "-arch=sm_120a",
+        "-std=c++20",
+        "-O3",
+        "--expt-relaxed-constexpr",
+        "--ptxas-options=-v",
+        "-DDPS_RING_BYTES=65536",
+        "-DDPS_SSTAGES=1",
+        "-DDPS_TRACE=0",
+        "/workspaces/megakernel/batch/batch-qualified/parallel.cu",
+        "-o",
+        "/workspaces/megakernel/batch/batch-qualified/parallel.cubin"
+      ],
+      "identical_cubin_parent": "batch-qualified"
+    },
+    "host_config": {
+      "policy": 0,
+      "max_batch": 16,
+      "shapes": 2,
+      "pool_pages": 4096,
+      "scratch_bytes": 738197504,
+      "model": {
+        "source": "/workspaces/megakernel/qwen3-fp16.bin",
+        "target": "/workspaces/megakernel/batch/qwen3-fp16-2048.bin",
+        "bytes": 1193283584,
+        "sha256": "f59700611b352f33676bd37ec08a9a81a98d8ef96a246a16fc62ffce6dd9068f",
+        "change": "Only header max_seq/total/rope offsets and appended 2048-position FP16 RoPE; existing weight bytes unchanged"
+      },
+      "source_sha256": {
+        "reference.c": "8a5dad1192454277608c07350c0db11e737af45e949aae17d9052033e2ec9566",
+        "batch-golden.h": "529cfe2981f8b55b656de1e015806411db5d673eba29ac0fae3e73ad6ce71a80",
+        "batch-host.h": "415e68f1e4526a66e0406b97416ddf369092d24f679900c8726712f8f5272d89",
+        "batch-protocol.h": "11b922bae914149399cf6c01a3d1de1f97f798f2f32afebd34967eabb47f2491",
+        "batch-run.h": "15cd8ac892cf0b04a2f86b92d43829953b26f2900537a0fbcc44d98073574f0e"
+      }
+    },
+    "cells": [
+      {
+        "batch": 1,
+        "shape": "128-128",
+        "median_output_tokens_per_second": 618.5056155357014,
+        "request_ns_median": 206950425,
+        "gpu_ns_median": 206928992,
+        "repeats": [
+          {
+            "run": 6,
+            "repeat": 1,
+            "batch": 1,
+            "case": 5,
+            "request_ns": 206950425,
+            "gpu_ns": 206928992,
+            "outputs": 128,
+            "rate": 618.5056155357014,
+            "signed_host_residual_ns": 21433
+          },
+          {
+            "run": 7,
+            "repeat": 2,
+            "batch": 1,
+            "case": 5,
+            "request_ns": 206979541,
+            "gpu_ns": 206957952,
+            "outputs": 128,
+            "rate": 618.4186097890708,
+            "signed_host_residual_ns": 21589
+          },
+          {
+            "run": 8,
+            "repeat": 3,
+            "batch": 1,
+            "case": 5,
+            "request_ns": 206666881,
+            "gpu_ns": 206646528,
+            "outputs": 128,
+            "rate": 619.3541963794382,
+            "signed_host_residual_ns": 20353
+          }
+        ]
+      },
+      {
+        "batch": 1,
+        "shape": "64-1",
+        "median_output_tokens_per_second": 43.29611224291959,
+        "request_ns_median": 23096762,
+        "gpu_ns_median": 23084448,
+        "repeats": [
+          {
+            "run": 10,
+            "repeat": 1,
+            "batch": 1,
+            "case": 6,
+            "request_ns": 23096762,
+            "gpu_ns": 23084448,
+            "outputs": 1,
+            "rate": 43.29611224291959,
+            "signed_host_residual_ns": 12314
+          },
+          {
+            "run": 11,
+            "repeat": 2,
+            "batch": 1,
+            "case": 6,
+            "request_ns": 23157885,
+            "gpu_ns": 23137856,
+            "outputs": 1,
+            "rate": 43.18183633781755,
+            "signed_host_residual_ns": 20029
+          },
+          {
+            "run": 12,
+            "repeat": 3,
+            "batch": 1,
+            "case": 6,
+            "request_ns": 23060388,
+            "gpu_ns": 23041088,
+            "outputs": 1,
+            "rate": 43.364404796658235,
+            "signed_host_residual_ns": 19300
+          }
+        ]
+      },
+      {
+        "batch": 4,
+        "shape": "128-128",
+        "median_output_tokens_per_second": 1148.6678535456742,
+        "request_ns_median": 445733724,
+        "gpu_ns_median": 445732448,
+        "repeats": [
+          {
+            "run": 19,
+            "repeat": 1,
+            "batch": 4,
+            "case": 5,
+            "request_ns": 446205025,
+            "gpu_ns": 446193056,
+            "outputs": 512,
+            "rate": 1147.4545809967067,
+            "signed_host_residual_ns": 11969
+          },
+          {
+            "run": 20,
+            "repeat": 2,
+            "batch": 4,
+            "case": 5,
+            "request_ns": 445733724,
+            "gpu_ns": 445732448,
+            "outputs": 512,
+            "rate": 1148.6678535456742,
+            "signed_host_residual_ns": 1276
+          },
+          {
+            "run": 21,
+            "repeat": 3,
+            "batch": 4,
+            "case": 5,
+            "request_ns": 445110274,
+            "gpu_ns": 445110880,
+            "outputs": 512,
+            "rate": 1150.2767514191326,
+            "signed_host_residual_ns": -606
+          }
+        ]
+      },
+      {
+        "batch": 4,
+        "shape": "64-1",
+        "median_output_tokens_per_second": 45.71439177167463,
+        "request_ns_median": 87499797,
+        "gpu_ns_median": 87491104,
+        "repeats": [
+          {
+            "run": 23,
+            "repeat": 1,
+            "batch": 4,
+            "case": 6,
+            "request_ns": 87663890,
+            "gpu_ns": 87656224,
+            "outputs": 4,
+            "rate": 45.62882162769642,
+            "signed_host_residual_ns": 7666
+          },
+          {
+            "run": 24,
+            "repeat": 2,
+            "batch": 4,
+            "case": 6,
+            "request_ns": 87494794,
+            "gpu_ns": 87487072,
+            "outputs": 4,
+            "rate": 45.71700574550756,
+            "signed_host_residual_ns": 7722
+          },
+          {
+            "run": 25,
+            "repeat": 3,
+            "batch": 4,
+            "case": 6,
+            "request_ns": 87499797,
+            "gpu_ns": 87491104,
+            "outputs": 4,
+            "rate": 45.71439177167463,
+            "signed_host_residual_ns": 8693
+          }
+        ]
+      },
+      {
+        "batch": 16,
+        "shape": "128-128",
+        "median_output_tokens_per_second": 1294.5203516076563,
+        "request_ns_median": 1582053150,
+        "gpu_ns_median": 1582059904,
+        "repeats": [
+          {
+            "run": 32,
+            "repeat": 1,
+            "batch": 16,
+            "case": 5,
+            "request_ns": 1582053150,
+            "gpu_ns": 1582059904,
+            "outputs": 2048,
+            "rate": 1294.5203516076563,
+            "signed_host_residual_ns": -6754
+          },
+          {
+            "run": 33,
+            "repeat": 2,
+            "batch": 16,
+            "case": 5,
+            "request_ns": 1581540437,
+            "gpu_ns": 1581543168,
+            "outputs": 2048,
+            "rate": 1294.94001676291,
+            "signed_host_residual_ns": -2731
+          },
+          {
+            "run": 34,
+            "repeat": 3,
+            "batch": 16,
+            "case": 5,
+            "request_ns": 1583970733,
+            "gpu_ns": 1583979200,
+            "outputs": 2048,
+            "rate": 1292.9531823616087,
+            "signed_host_residual_ns": -8467
+          }
+        ]
+      },
+      {
+        "batch": 16,
+        "shape": "64-1",
+        "median_output_tokens_per_second": 46.238380316700656,
+        "request_ns_median": 346032882,
+        "gpu_ns_median": 346013952,
+        "repeats": [
+          {
+            "run": 36,
+            "repeat": 1,
+            "batch": 16,
+            "case": 6,
+            "request_ns": 344445505,
+            "gpu_ns": 344417216,
+            "outputs": 16,
+            "rate": 46.45146987765162,
+            "signed_host_residual_ns": 28289
+          },
+          {
+            "run": 37,
+            "repeat": 2,
+            "batch": 16,
+            "case": 6,
+            "request_ns": 346211849,
+            "gpu_ns": 346186432,
+            "outputs": 16,
+            "rate": 46.21447834964193,
+            "signed_host_residual_ns": 25417
+          },
+          {
+            "run": 38,
+            "repeat": 3,
+            "batch": 16,
+            "case": 6,
+            "request_ns": 346032882,
+            "gpu_ns": 346013952,
+            "outputs": 16,
+            "rate": 46.238380316700656,
+            "signed_host_residual_ns": 18930
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "dps-batch-device-profile",
+    "qualified": true,
+    "rate_eligible": false,
+    "token_comparisons": 40356,
+    "config": {
+      "name": "device-profile",
+      "native_copy": false,
+      "paged": true,
+      "device_table": true,
+      "profile": true,
+      "sm_count": 170,
+      "threads": 320,
+      "dynamic_shared_bytes": 81920,
+      "weight_stages": 2,
+      "stage_bytes": 32768,
+      "scheduler_stages": 1,
+      "clc": false,
+      "cluster": 1,
+      "source_sha256": "81e3b05e25cbb2609d1a1f20ae3c012b246ecc72a997108ac7a254782d694a32",
+      "cubin_sha256": "1006a2320bd13e6bf7ea9dbe99f35970c1e328a3c6c8ddeb77d6e097be7ceeff",
+      "command": [
+        "/workspaces/build/perf/cuda/nvidia/cu13/bin/nvcc",
+        "--cubin",
+        "-arch=sm_120a",
+        "-std=c++20",
+        "-O3",
+        "--expt-relaxed-constexpr",
+        "--ptxas-options=-v",
+        "-DDPS_RING_BYTES=65536",
+        "-DDPS_SSTAGES=1",
+        "-DDPS_TRACE=0",
+        "/workspaces/megakernel/batch/device-profile/parallel.cu",
+        "-o",
+        "/workspaces/megakernel/batch/device-profile/parallel.cubin"
+      ]
+    },
+    "host_config": {
+      "policy": 0,
+      "max_batch": 16,
+      "shapes": 4,
+      "pool_pages": 32768,
+      "scratch_bytes": 4026531840,
+      "model": {
+        "source": "/workspaces/megakernel/qwen3-fp16.bin",
+        "target": "/workspaces/megakernel/batch/qwen3-fp16-2048.bin",
+        "bytes": 1193283584,
+        "sha256": "f59700611b352f33676bd37ec08a9a81a98d8ef96a246a16fc62ffce6dd9068f",
+        "change": "Only header max_seq/total/rope offsets and appended 2048-position FP16 RoPE; existing weight bytes unchanged"
+      },
+      "source_sha256": {
+        "reference.c": "1703165c24825b9e4077ef43981d738dd2ee60fb4fb9fc378bc478a1cc1e6cab",
+        "batch-golden.h": "529cfe2981f8b55b656de1e015806411db5d673eba29ac0fae3e73ad6ce71a80",
+        "batch-host.h": "415e68f1e4526a66e0406b97416ddf369092d24f679900c8726712f8f5272d89",
+        "batch-protocol.h": "11b922bae914149399cf6c01a3d1de1f97f798f2f32afebd34967eabb47f2491",
+        "batch-run.h": "c708ceb6656dcccdc89919cc1eaed17722e843bd59fa47a9de34664dcbca3ce7"
+      }
+    },
+    "cells": [
+      {
+        "batch": 1,
+        "shape": "128-128",
+        "median_output_tokens_per_second": 618.3638328733383,
+        "request_ns_median": 206997876,
+        "gpu_ns_median": 206983488,
+        "repeats": [
+          {
+            "run": 6,
+            "repeat": 1,
+            "batch": 1,
+            "case": 5,
+            "request_ns": 207103543,
+            "gpu_ns": 207100352,
+            "outputs": 128,
+            "rate": 618.048335368169,
+            "signed_host_residual_ns": 3191
+          },
+          {
+            "run": 7,
+            "repeat": 2,
+            "batch": 1,
+            "case": 5,
+            "request_ns": 206991261,
+            "gpu_ns": 206977792,
+            "outputs": 128,
+            "rate": 618.383594464889,
+            "signed_host_residual_ns": 13469
+          },
+          {
+            "run": 8,
+            "repeat": 3,
+            "batch": 1,
+            "case": 5,
+            "request_ns": 206997876,
+            "gpu_ns": 206983488,
+            "outputs": 128,
+            "rate": 618.3638328733383,
+            "signed_host_residual_ns": 14388
+          }
+        ]
+      },
+      {
+        "batch": 1,
+        "shape": "64-1",
+        "median_output_tokens_per_second": 43.28084002224289,
+        "request_ns_median": 23104912,
+        "gpu_ns_median": 23095904,
+        "repeats": [
+          {
+            "run": 10,
+            "repeat": 1,
+            "batch": 1,
+            "case": 6,
+            "request_ns": 23104912,
+            "gpu_ns": 23095904,
+            "outputs": 1,
+            "rate": 43.28084002224289,
+            "signed_host_residual_ns": 9008
+          },
+          {
+            "run": 11,
+            "repeat": 2,
+            "batch": 1,
+            "case": 6,
+            "request_ns": 23119059,
+            "gpu_ns": 23110720,
+            "outputs": 1,
+            "rate": 43.25435563791761,
+            "signed_host_residual_ns": 8339
+          },
+          {
+            "run": 12,
+            "repeat": 3,
+            "batch": 1,
+            "case": 6,
+            "request_ns": 22977685,
+            "gpu_ns": 22969024,
+            "outputs": 1,
+            "rate": 43.52048520118541,
+            "signed_host_residual_ns": 8661
+          }
+        ]
+      },
+      {
+        "batch": 1,
+        "shape": "512-128",
+        "median_output_tokens_per_second": 353.13131106692174,
+        "request_ns_median": 362471398,
+        "gpu_ns_median": 362470080,
+        "repeats": [
+          {
+            "run": 14,
+            "repeat": 1,
+            "batch": 1,
+            "case": 7,
+            "request_ns": 362471398,
+            "gpu_ns": 362470080,
+            "outputs": 128,
+            "rate": 353.13131106692174,
+            "signed_host_residual_ns": 1318
+          },
+          {
+            "run": 15,
+            "repeat": 2,
+            "batch": 1,
+            "case": 7,
+            "request_ns": 362716991,
+            "gpu_ns": 362715392,
+            "outputs": 128,
+            "rate": 352.8922084601215,
+            "signed_host_residual_ns": 1599
+          },
+          {
+            "run": 16,
+            "repeat": 3,
+            "batch": 1,
+            "case": 7,
+            "request_ns": 362353057,
+            "gpu_ns": 362351904,
+            "outputs": 128,
+            "rate": 353.24664033398784,
+            "signed_host_residual_ns": 1153
+          }
+        ]
+      },
+      {
+        "batch": 1,
+        "shape": "1024-128",
+        "median_output_tokens_per_second": 219.3926944546654,
+        "request_ns_median": 583428725,
+        "gpu_ns_median": 583434144,
+        "repeats": [
+          {
+            "run": 18,
+            "repeat": 1,
+            "batch": 1,
+            "case": 8,
+            "request_ns": 583149538,
+            "gpu_ns": 583154144,
+            "outputs": 128,
+            "rate": 219.49773027171634,
+            "signed_host_residual_ns": -4606
+          },
+          {
+            "run": 19,
+            "repeat": 2,
+            "batch": 1,
+            "case": 8,
+            "request_ns": 584623464,
+            "gpu_ns": 584628864,
+            "outputs": 128,
+            "rate": 218.94434261023775,
+            "signed_host_residual_ns": -5400
+          },
+          {
+            "run": 20,
+            "repeat": 3,
+            "batch": 1,
+            "case": 8,
+            "request_ns": 583428725,
+            "gpu_ns": 583434144,
+            "outputs": 128,
+            "rate": 219.3926944546654,
+            "signed_host_residual_ns": -5419
+          }
+        ]
+      },
+      {
+        "batch": 4,
+        "shape": "128-128",
+        "median_output_tokens_per_second": 1160.6507268094595,
+        "request_ns_median": 441131848,
+        "gpu_ns_median": 441130240,
+        "repeats": [
+          {
+            "run": 27,
+            "repeat": 1,
+            "batch": 4,
+            "case": 5,
+            "request_ns": 440553668,
+            "gpu_ns": 440550656,
+            "outputs": 512,
+            "rate": 1162.1739578842867,
+            "signed_host_residual_ns": 3012
+          },
+          {
+            "run": 28,
+            "repeat": 2,
+            "batch": 4,
+            "case": 5,
+            "request_ns": 441214026,
+            "gpu_ns": 441214944,
+            "outputs": 512,
+            "rate": 1160.4345506459488,
+            "signed_host_residual_ns": -918
+          },
+          {
+            "run": 29,
+            "repeat": 3,
+            "batch": 4,
+            "case": 5,
+            "request_ns": 441131848,
+            "gpu_ns": 441130240,
+            "outputs": 512,
+            "rate": 1160.6507268094595,
+            "signed_host_residual_ns": 1608
+          }
+        ]
+      },
+      {
+        "batch": 4,
+        "shape": "64-1",
+        "median_output_tokens_per_second": 45.9535065397584,
+        "request_ns_median": 87044500,
+        "gpu_ns_median": 87037760,
+        "repeats": [
+          {
+            "run": 31,
+            "repeat": 1,
+            "batch": 4,
+            "case": 6,
+            "request_ns": 86863381,
+            "gpu_ns": 86856160,
+            "outputs": 4,
+            "rate": 46.04932428315218,
+            "signed_host_residual_ns": 7221
+          },
+          {
+            "run": 32,
+            "repeat": 2,
+            "batch": 4,
+            "case": 6,
+            "request_ns": 87044500,
+            "gpu_ns": 87037760,
+            "outputs": 4,
+            "rate": 45.9535065397584,
+            "signed_host_residual_ns": 6740
+          },
+          {
+            "run": 33,
+            "repeat": 3,
+            "batch": 4,
+            "case": 6,
+            "request_ns": 87318929,
+            "gpu_ns": 87306240,
+            "outputs": 4,
+            "rate": 45.80908224378244,
+            "signed_host_residual_ns": 12689
+          }
+        ]
+      },
+      {
+        "batch": 4,
+        "shape": "512-128",
+        "median_output_tokens_per_second": 500.2587534663571,
+        "request_ns_median": 1023470347,
+        "gpu_ns_median": 1023483584,
+        "repeats": [
+          {
+            "run": 35,
+            "repeat": 1,
+            "batch": 4,
+            "case": 7,
+            "request_ns": 1023600187,
+            "gpu_ns": 1023611072,
+            "outputs": 512,
+            "rate": 500.19529744380554,
+            "signed_host_residual_ns": -10885
+          },
+          {
+            "run": 36,
+            "repeat": 2,
+            "batch": 4,
+            "case": 7,
+            "request_ns": 1023470347,
+            "gpu_ns": 1023483584,
+            "outputs": 512,
+            "rate": 500.2587534663571,
+            "signed_host_residual_ns": -13237
+          },
+          {
+            "run": 37,
+            "repeat": 3,
+            "batch": 4,
+            "case": 7,
+            "request_ns": 1021322396,
+            "gpu_ns": 1021335456,
+            "outputs": 512,
+            "rate": 501.3108515051108,
+            "signed_host_residual_ns": -13060
+          }
+        ]
+      },
+      {
+        "batch": 4,
+        "shape": "1024-128",
+        "median_output_tokens_per_second": 275.77913804796265,
+        "request_ns_median": 1856558127,
+        "gpu_ns_median": 1856597344,
+        "repeats": [
+          {
+            "run": 39,
+            "repeat": 1,
+            "batch": 4,
+            "case": 8,
+            "request_ns": 1858766283,
+            "gpu_ns": 1858805504,
+            "outputs": 512,
+            "rate": 275.4515210883024,
+            "signed_host_residual_ns": -39221
+          },
+          {
+            "run": 40,
+            "repeat": 2,
+            "batch": 4,
+            "case": 8,
+            "request_ns": 1856558127,
+            "gpu_ns": 1856597344,
+            "outputs": 512,
+            "rate": 275.77913804796265,
+            "signed_host_residual_ns": -39217
+          },
+          {
+            "run": 41,
+            "repeat": 3,
+            "batch": 4,
+            "case": 8,
+            "request_ns": 1855534977,
+            "gpu_ns": 1855574592,
+            "outputs": 512,
+            "rate": 275.93120385571694,
+            "signed_host_residual_ns": -39615
+          }
+        ]
+      },
+      {
+        "batch": 16,
+        "shape": "128-128",
+        "median_output_tokens_per_second": 1295.3470778766205,
+        "request_ns_median": 1581043440,
+        "gpu_ns_median": 1581048672,
+        "repeats": [
+          {
+            "run": 48,
+            "repeat": 1,
+            "batch": 16,
+            "case": 5,
+            "request_ns": 1581043440,
+            "gpu_ns": 1581048672,
+            "outputs": 2048,
+            "rate": 1295.3470778766205,
+            "signed_host_residual_ns": -5232
+          },
+          {
+            "run": 49,
+            "repeat": 2,
+            "batch": 16,
+            "case": 5,
+            "request_ns": 1579939204,
+            "gpu_ns": 1579943104,
+            "outputs": 2048,
+            "rate": 1296.252409469295,
+            "signed_host_residual_ns": -3900
+          },
+          {
+            "run": 50,
+            "repeat": 3,
+            "batch": 16,
+            "case": 5,
+            "request_ns": 1582113160,
+            "gpu_ns": 1582126144,
+            "outputs": 2048,
+            "rate": 1294.471250084286,
+            "signed_host_residual_ns": -12984
+          }
+        ]
+      },
+      {
+        "batch": 16,
+        "shape": "64-1",
+        "median_output_tokens_per_second": 46.440350743651514,
+        "request_ns_median": 344527975,
+        "gpu_ns_median": 344521696,
+        "repeats": [
+          {
+            "run": 52,
+            "repeat": 1,
+            "batch": 16,
+            "case": 6,
+            "request_ns": 344671667,
+            "gpu_ns": 344663552,
+            "outputs": 16,
+            "rate": 46.42098997942874,
+            "signed_host_residual_ns": 8115
+          },
+          {
+            "run": 53,
+            "repeat": 2,
+            "batch": 16,
+            "case": 6,
+            "request_ns": 343862782,
+            "gpu_ns": 343858976,
+            "outputs": 16,
+            "rate": 46.53018831215063,
+            "signed_host_residual_ns": 3806
+          },
+          {
+            "run": 54,
+            "repeat": 3,
+            "batch": 16,
+            "case": 6,
+            "request_ns": 344527975,
+            "gpu_ns": 344521696,
+            "outputs": 16,
+            "rate": 46.440350743651514,
+            "signed_host_residual_ns": 6279
+          }
+        ]
+      },
+      {
+        "batch": 16,
+        "shape": "512-128",
+        "median_output_tokens_per_second": 537.4189489302948,
+        "request_ns_median": 3810807200,
+        "gpu_ns_median": 3810864576,
+        "repeats": [
+          {
+            "run": 56,
+            "repeat": 1,
+            "batch": 16,
+            "case": 7,
+            "request_ns": 3805808928,
+            "gpu_ns": 3805870752,
+            "outputs": 2048,
+            "rate": 538.1247557996164,
+            "signed_host_residual_ns": -61824
+          },
+          {
+            "run": 57,
+            "repeat": 2,
+            "batch": 16,
+            "case": 7,
+            "request_ns": 3812806153,
+            "gpu_ns": 3812868928,
+            "outputs": 2048,
+            "rate": 537.1371944489201,
+            "signed_host_residual_ns": -62775
+          },
+          {
+            "run": 58,
+            "repeat": 3,
+            "batch": 16,
+            "case": 7,
+            "request_ns": 3810807200,
+            "gpu_ns": 3810864576,
+            "outputs": 2048,
+            "rate": 537.4189489302948,
+            "signed_host_residual_ns": -57376
+          }
+        ]
+      },
+      {
+        "batch": 16,
+        "shape": "1024-128",
+        "median_output_tokens_per_second": 290.2861069054494,
+        "request_ns_median": 7055108568,
+        "gpu_ns_median": 7055265280,
+        "repeats": [
+          {
+            "run": 60,
+            "repeat": 1,
+            "batch": 16,
+            "case": 8,
+            "request_ns": 7060380684,
+            "gpu_ns": 7060536480,
+            "outputs": 2048,
+            "rate": 290.06934493505565,
+            "signed_host_residual_ns": -155796
+          },
+          {
+            "run": 61,
+            "repeat": 2,
+            "batch": 16,
+            "case": 8,
+            "request_ns": 7055108568,
+            "gpu_ns": 7055265280,
+            "outputs": 2048,
+            "rate": 290.2861069054494,
+            "signed_host_residual_ns": -156712
+          },
+          {
+            "run": 62,
+            "repeat": 3,
+            "batch": 16,
+            "case": 8,
+            "request_ns": 7050195468,
+            "gpu_ns": 7050349344,
+            "outputs": 2048,
+            "rate": 290.4883998316967,
+            "signed_host_residual_ns": -153876
+          }
+        ]
+      }
+    ]
+  }
+]

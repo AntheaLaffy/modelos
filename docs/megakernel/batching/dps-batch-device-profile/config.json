@@ -1,0 +1,32 @@
+{
+  "name": "device-profile",
+  "native_copy": false,
+  "paged": true,
+  "device_table": true,
+  "profile": true,
+  "sm_count": 170,
+  "threads": 320,
+  "dynamic_shared_bytes": 81920,
+  "weight_stages": 2,
+  "stage_bytes": 32768,
+  "scheduler_stages": 1,
+  "clc": false,
+  "cluster": 1,
+  "source_sha256": "81e3b05e25cbb2609d1a1f20ae3c012b246ecc72a997108ac7a254782d694a32",
+  "cubin_sha256": "1006a2320bd13e6bf7ea9dbe99f35970c1e328a3c6c8ddeb77d6e097be7ceeff",
+  "command": [
+    "/workspaces/build/perf/cuda/nvidia/cu13/bin/nvcc",
+    "--cubin",
+    "-arch=sm_120a",
+    "-std=c++20",
+    "-O3",
+    "--expt-relaxed-constexpr",
+    "--ptxas-options=-v",
+    "-DDPS_RING_BYTES=65536",
+    "-DDPS_SSTAGES=1",
+    "-DDPS_TRACE=0",
+    "/workspaces/megakernel/batch/device-profile/parallel.cu",
+    "-o",
+    "/workspaces/megakernel/batch/device-profile/parallel.cubin"
+  ]
+}

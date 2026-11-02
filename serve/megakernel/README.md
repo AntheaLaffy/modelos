@@ -145,3 +145,41 @@ hung at the continuation boundary; diagnostic instrumentation localized the
 mbarrier lifetime error, fixed in the accepted patch. Diagnostic rates and
 timestamp-build rates are excluded. B4/B16 work stops because the operator's
 1.3x B1 threshold has been reached.
+
+## Operator 55: paged multi-sequence DPS
+
+The original upstream and specialized B1 path remain controls. The batch
+adapter is qualified at B1/B4/B16 on 128/128, 64/1, 512/128 and 1024/128,
+including live admission, cancellation acknowledgements and page reuse.
+[Results, rejected controls and full configuration](../../docs/megakernel/batching/README.md).
+
+`dps-batched.patch` is the exact AOT diff from the previously accepted
+parallel-prefill-v3 CUDA source to the new standalone batch entry. It keeps
+DPS arithmetic, adds block-table KV addressing and request worklists, and
+removes host/Torch exports. It is not a drop-in Torch-extension patch.
+`prepare-batch.py` checks the pinned clean upstream and accepted parent
+source hash before generating the same code. `dps-batch.cuh` contains the
+worklist; `batch-protocol.h` defines its four-pointer command ABI;
+`batch-host.h` supplies identical request/page ownership code to both OSes.
+The generic submit/cancel/reclaim API uses request IDs to protect slot reuse.
+
+On the established Workspace (model/reference prerequisite already present):
+
+```sh
+/workspaces/venvs/serve/bin/python serve/megakernel/batch-reference.py
+python3 serve/megakernel/prepare-batch.py --name batch-reproduce --device-table
+python3 serve/megakernel/prepare-batch-record.py batch-reproduce
+flock /workspaces/gpu.lock env MEGAKERNEL_NO_ROM=1 MEGAKERNEL_GUEST_MIB=24576 \
+  python3 serve/megakernel/record-l1.py --build /workspaces/megakernel/batch/batch-reproduce \
+  --reference-root /workspaces/megakernel/batch/batch-reproduce/root \
+  --name dps-batch-reproduce --workload parallel --timeout 300 --workspace-readonly \
+  --expect 'DPS_BATCH_PASS policy=0 max_batch=16 shapes=4'
+python3 serve/megakernel/report-batch.py dps-batch-reproduce batch-reproduce
+gcc -O2 -Iserve/megakernel -I/workspaces/megakernel/batch/batch-reproduce \
+  serve/megakernel/batch-host-check.c -o /workspaces/megakernel/batch/host-check
+/workspaces/megakernel/batch/host-check
+```
+
+Use `--policy 1` on `prepare-batch-record.py` for the same-cubin serial-ticket
+control. The native-copy option changes the compatibility copy/barrier path;
+it must get its own stock token gate and rates, not inherit TMA rates.

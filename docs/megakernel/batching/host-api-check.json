@@ -1,0 +1,8 @@
+{
+  "stale_request_cancel_rejected": true,
+  "stale_request_reclaim_rejected": true,
+  "scope": "CPU API/allocator tests; GPU terminal acknowledgements simulated here, separately checked in the numerical/lifecycle GPU suites",
+  "source_sha256": "b0c499ffa85610870947a3ef3070ba7b98110987642750b0b5371805f8693c0d",
+  "batch_host_sha256": "6d4049fece37d831762034142f157b9eef588faf77f4b2cf859547c7d3aee001",
+  "pass": true
+}

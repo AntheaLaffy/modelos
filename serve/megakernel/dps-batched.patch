@@ -1,0 +1,510 @@
+--- a/cuda/qwen_dps_megakernel.cu
++++ b/cuda/qwen_dps_megakernel.cu
+@@ -161,11 +161,20 @@
+     float attn_scale;
+     QwenDpsTraceRecord *trace;   // DPS_TRACE builds only
+     int   trace_first, trace_count;
++    const int *block_table;
++    int pool_pages, work_count, work_serial;
++    Params *work_params;
+     Params *prefill_params;
+     unsigned *prefill_ready;
+     unsigned char *prefill_ws;
+     int prefill_count;
+ };
++
++__device__ __forceinline__ half *kv_address(const Params &p, bool value,int layer,int h,int pos) {
++    half *pool=value?p.v_cache:p.k_cache;
++    if(!p.block_table)return pool+((size_t)layer*NKV+h)*p.max_seq*HD+(size_t)pos*HD;
++    return pool+((size_t)layer*p.pool_pages+p.block_table[pos])*NKV*HD+h*HD;
++}
+ 
+ // Shared memory that does not depend on the weight format.
+ struct alignas(16) SmemCommon {
+@@ -599,11 +608,11 @@
+                 float o[4];
+                 head_norm_rope(p.k+h*HD,static_cast<const half *>(lw.k_norm),
+                     p.cos_t+(size_t)pos*HD,p.sin_t+(size_t)pos*HD,o);
+-                half *kc=p.k_cache+((size_t)T.layer*NKV+h)*p.max_seq*HD+(size_t)pos*HD;
++                half *kc=kv_address(p,false,T.layer,h,pos);
+                 #pragma unroll
+                 for(int i=0;i<4;++i)kc[lane+32*i]=__float2half(o[i]);
+             }else if(warp==1){
+-                half *vc=p.v_cache+((size_t)T.layer*NKV+h)*p.max_seq*HD+(size_t)pos*HD;
++                half *vc=kv_address(p,true,T.layer,h,pos);
+                 reinterpret_cast<uint2 *>(vc)[lane]=__ldcg(reinterpret_cast<const uint2 *>(p.v+h*HD)+lane);
+             }
+             __threadfence();
+@@ -642,8 +651,7 @@
+     const int pos = p.start_pos + T.step, len = pos + 1;
+     const int t0 = c * ATTN_CHUNK, t1 = min(t0 + ATTN_CHUNK, len);
+     const QwenDpsLayerWeights &lw = p.layers[T.layer];
+-    half *kc = p.k_cache + ((size_t)T.layer * NKV + h) * p.max_seq * HD;
+-    half *vc = p.v_cache + ((size_t)T.layer * NKV + h) * p.max_seq * HD;
++
+     const half *cos_row = p.cos_t + (size_t)pos * HD, *sin_row = p.sin_t + (size_t)pos * HD;
+ 
+     if (t0 < len) {
+@@ -658,9 +666,9 @@
+             float o[4];
+             head_norm_rope(p.k + h * HD, static_cast<const half *>(lw.k_norm), cos_row, sin_row, o);
+             #pragma unroll
+-            for (int i = 0; i < 4; ++i) kc[(size_t)pos * HD + lane + 32 * i] = __float2half(o[i]);
++            for (int i = 0; i < 4; ++i) kv_address(p,false,T.layer,h,pos)[lane+32*i] = __float2half(o[i]);
+         } else if (!Prefill && warp == 3 && pos < t1) {
+-            reinterpret_cast<uint2 *>(vc + (size_t)pos * HD)[lane] =
++            reinterpret_cast<uint2 *>(kv_address(p,true,T.layer,h,pos))[lane] =
+                 __ldcg(reinterpret_cast<const uint2 *>(p.v + h * HD) + lane);
+         }
+         group_bar();
+@@ -678,8 +686,8 @@
+             for (int u = 0; u < U; ++u) {
+                 const int t = tb + u * COMPUTE_WARPS;
+                 if (t < t1) {
+-                    kr[u] = __ldcg(reinterpret_cast<const uint2 *>(kc + (size_t)t * HD) + lane);
+-                    vr[u] = __ldcg(reinterpret_cast<const uint2 *>(vc + (size_t)t * HD) + lane);
++                    kr[u] = __ldcg(reinterpret_cast<const uint2 *>(kv_address(p,false,T.layer,h,t)) + lane);
++                    vr[u] = __ldcg(reinterpret_cast<const uint2 *>(kv_address(p,true,T.layer,h,t)) + lane);
+                 }
+             }
+             #pragma unroll
+@@ -943,17 +951,18 @@
+         t_start = dps::globaltimer_ns();
+         if (threadIdx.x == 0) S.c.tr_prep = S.c.tr_wwait = 0u;
+ #endif
+-        const int slot=Prefill?work.tile_idx%root.prefill_count:0;
+-        const int ticket=Prefill?work.tile_idx/root.prefill_count:work.tile_idx;
+-        const Params &p=Prefill?root.prefill_params[slot]:root;
+-        if constexpr(Prefill)if(ticket>=p.total_tiles)continue;
++        const int unit=Prefill?T_STEP+T_LM:T_STEP+T_LM;
++        const int slot=root.work_serial?work.tile_idx/unit:work.tile_idx%root.work_count;
++        const int ticket=root.work_serial?work.tile_idx%unit:work.tile_idx/root.work_count;
++        const Params &p=root.work_params[slot];
++        if(ticket>=p.total_tiles)continue;
+         const Tile T=decode_tile(ticket,p);
+         if(threadIdx.x==0){
++            if(S.c.slot_tag!=slot){
++                S.c.slot_tag=slot;S.c.x_tag=-1;
++                for(int c=0;c<C_NUM;++c)S.c.dep_seen[c]=0;
++            }
+             if constexpr(Prefill){
+-                if(S.c.slot_tag!=slot){
+-                    S.c.slot_tag=slot;S.c.x_tag=-1;
+-                    for(int c=0;c<C_NUM;++c)S.c.dep_seen[c]=0;
+-                }
+                 if(T.phase==PH_ATTN){
+                     const unsigned target=(T.layer+1)*p.prefill_count;
+                     while(dps::ld_acquire(p.prefill_ready+(T.idx/ATTN_SPLITS)*CSTRIDE)<target){}
+@@ -985,10 +994,11 @@
+     for (;;) {
+         const dps::WorkTileInfo work = sched.get_current_work(cons);
+         if (!work.is_valid_tile) break;
+-        const int slot=Prefill?work.tile_idx%root.prefill_count:0;
+-        const int ticket=Prefill?work.tile_idx/root.prefill_count:work.tile_idx;
+-        const Params &p=Prefill?root.prefill_params[slot]:root;
+-        if constexpr(Prefill)if(ticket>=p.total_tiles)continue;
++        const int unit=Prefill?T_STEP+T_LM:T_STEP+T_LM;
++        const int slot=root.work_serial?work.tile_idx/unit:work.tile_idx%root.work_count;
++        const int ticket=root.work_serial?work.tile_idx%unit:work.tile_idx/root.work_count;
++        const Params &p=root.work_params[slot];
++        if(ticket>=p.total_tiles)continue;
+         const Tile T=decode_tile(ticket,p);
+         const int nc = num_chunks(T);
+         for (int c = 0; c < nc; ++c) {
+@@ -1055,7 +1065,7 @@
+     __syncthreads();
+ 
+     const dps::SchedulerParams sp{p.sync + C_TICKET * CSTRIDE, p.sync + C_EOS * CSTRIDE,
+-                                  (Prefill?p.prefill_count*(T_STEP+T_LM):p.total_tiles), p.sched_mode};
++                                  p.work_count*(T_STEP+T_LM), p.sched_mode};
+     Scheduler<F> sched(sp, &S.sched);
+ 
+     if (warp == SCHED_WARP) {
+@@ -1083,226 +1093,164 @@
+ }
+ 
+ 
+-__device__ void prefill_barrier(unsigned *state) {
+-    __threadfence();__syncthreads();
+-    if(threadIdx.x==0){
+-        const unsigned generation=atomicAdd(state+1,0);
+-        if(atomicAdd(state,1)==gridDim.x-1){
+-            atomicExch(state,0);__threadfence();atomicAdd(state+1,1);
+-        }else while(atomicAdd(state+1,0)==generation){}
+-    }
+-    __syncthreads();
+-}
+-
+-template <int F>
+-__global__ void __launch_bounds__(BLOCK_THREADS, 1) qwen_dps_kernel(const __grid_constant__ Params p) {
+-    if(!p.prefill_count){qwen_dps_worker<F,false>(p);return;}
+-    constexpr auto L=workspace_layout();
+-    const unsigned linear=blockIdx.x*blockDim.x+threadIdx.x,width=gridDim.x*blockDim.x;
+-    if(linear<(unsigned)p.prefill_count){
+-        Params local=p;
+-        unsigned char *ws=p.prefill_ws+(size_t)linear*L.base_bytes;
+-        local.sync=reinterpret_cast<unsigned *>(ws+L.sync);
+-        local.hidden=reinterpret_cast<half *>(ws+L.hidden);
+-        local.h1=reinterpret_cast<half *>(ws+L.h1);
+-        local.q=reinterpret_cast<half *>(ws+L.q);
+-        local.k=reinterpret_cast<half *>(ws+L.k);
+-        local.v=reinterpret_cast<half *>(ws+L.v);
+-        local.attn_out=reinterpret_cast<half *>(ws+L.attn_out);
+-        local.act=reinterpret_cast<half *>(ws+L.act);
+-        local.attn_part=reinterpret_cast<float *>(ws+L.attn_part);
+-        local.lm_part=reinterpret_cast<LmPart *>(ws+L.lm_part);
+-        local.n_pre=0;local.start_pos=p.start_pos+linear;local.tokens=p.tokens+linear;
+-        local.total_tiles=T_STEP+(linear==(unsigned)p.prefill_count-1?T_LM:0);
+-        local.trace=nullptr;local.trace_first=local.trace_count=0;
+-        p.prefill_params[linear]=local;
+-    }
+-    for(unsigned i=linear;i<(unsigned)p.prefill_count*C_NUM*CSTRIDE;i+=width){
+-        unsigned slot=i/(C_NUM*CSTRIDE),index=i%(C_NUM*CSTRIDE);
+-        reinterpret_cast<unsigned *>(p.prefill_ws+(size_t)slot*L.base_bytes)[index]=0;
+-    }
+-    unsigned *barrier=p.prefill_ready+NKV*CSTRIDE;
+-    prefill_barrier(barrier);
+-    qwen_dps_worker<F,true>(p);
+-    prefill_barrier(barrier);
+-    // PREFILL_COMPLETE
+-    if(!linear){
+-        Params local=p;
+-        const int outputs=(p.total_tiles-p.n_pre*T_STEP)/(T_STEP+T_LM);
+-        local.n_pre=0;local.prefill_count=0;
+-        local.total_tiles=(outputs-1)*(T_STEP+T_LM);
+-        local.start_pos=p.start_pos+p.prefill_count;
+-        local.tokens=p.tokens+p.prefill_count;local.output_log=p.output_log+1;
+-        if(p.eos_token>=0&&p.tokens[p.prefill_count]==p.eos_token)local.total_tiles=0;
+-        p.prefill_params[128]=local;
+-    }
+-    for(unsigned i=linear;i<C_NUM;i+=width)p.sync[i*CSTRIDE]=0;
+-    prefill_barrier(barrier);
+-    const Params &decode=p.prefill_params[128];
+-    if(decode.total_tiles)qwen_dps_worker<F,false>(decode);
+-}
+-
+-__global__ void qwen_dps_probe(int *out) {
+-    out[0] = DPS_HAS_CLC;
+-    out[1] = DPS_REAL_MBARRIER;
+-}
+-
+-struct DeviceCaps { int device = -1, num_sms = 0, cc_major = 0, clc = 0, real_mbar = 0, ctas_per_sm = 0, coop = 0; };
+-
+-template <int F>
+-static cudaError_t query_caps(DeviceCaps &caps) {
+-    int dev;
+-    cudaError_t err = cudaGetDevice(&dev);
+-    if (err != cudaSuccess) return err;
+-    static DeviceCaps cache[64];
+-    if (dev < 64 && cache[dev].device == dev) { caps = cache[dev]; return cudaSuccess; }
+-
+-    caps.device = dev;
+-    cudaDeviceGetAttribute(&caps.num_sms, cudaDevAttrMultiProcessorCount, dev);
+-    cudaDeviceGetAttribute(&caps.cc_major, cudaDevAttrComputeCapabilityMajor, dev);
+-    cudaDeviceGetAttribute(&caps.coop, cudaDevAttrCooperativeLaunch, dev);
+-    err = cudaFuncSetAttribute(qwen_dps_kernel<F>, cudaFuncAttributeMaxDynamicSharedMemorySize, (int)sizeof(Smem<F>));
+-    if (err != cudaSuccess) return err;
+-    err = cudaOccupancyMaxActiveBlocksPerMultiprocessor(&caps.ctas_per_sm, qwen_dps_kernel<F>, BLOCK_THREADS,
+-                                                        sizeof(Smem<F>));
+-    if (err != cudaSuccess) return err;
+-
+-    int *d_probe = nullptr, h_probe[2] = {0, 0};
+-    if ((err = cudaMalloc(&d_probe, sizeof(h_probe))) != cudaSuccess) return err;
+-    qwen_dps_probe<<<1, 1>>>(d_probe);
+-    err = cudaMemcpy(h_probe, d_probe, sizeof(h_probe), cudaMemcpyDeviceToHost);
+-    cudaFree(d_probe);
+-    if (err != cudaSuccess) return err;
+-    caps.clc = (caps.cc_major >= 10) && h_probe[0];
+-    caps.real_mbar = h_probe[1];
+-    if (dev < 64) cache[dev] = caps;
+-    return cudaSuccess;
+-}
+-
+-template <int F>
+-static cudaError_t info_impl(QwenDpsInfo *info) {
+-    DeviceCaps caps;
+-    cudaError_t err = query_caps<F>(caps);
+-    if (err != cudaSuccess) return err;
+-    info->num_sms           = caps.num_sms;
+-    info->clc_supported     = caps.clc;
+-    info->real_mbarrier     = caps.real_mbar;
+-    info->block_threads     = BLOCK_THREADS;
+-    info->smem_bytes        = (int)sizeof(Smem<F>);
+-    info->stage_bytes       = Smem<F>::SB;
+-    info->weight_stages     = Smem<F>::W;
+-    info->sched_stages      = Smem<F>::SST;
+-    info->ctas_per_sm       = caps.ctas_per_sm;
+-    info->tiles_per_step    = T_STEP;
+-    info->lm_tiles          = T_LM;
+-    info->max_seq_supported = ATTN_CHUNK * ATTN_SPLITS;
+-    info->trace_build       = DPS_TRACE;
+-    const int phase_tiles[5] = {T_QKV, T_ATTN, T_O, T_GU, T_D};
+-    for (int i = 0; i < 5; ++i) info->phase_tiles[i] = phase_tiles[i];
+-    return cudaSuccess;
+-}
+-
+-template <int F>
+-static cudaError_t launch_impl(const QwenDpsLaunch *a, cudaStream_t stream, int *used_mode, long long *grid_ctas) {
+-    if (a->n_prompt < 1 || a->max_new < 1) return cudaErrorInvalidValue;
+-    const int last_pos = a->start_pos + a->n_prompt + a->max_new - 2;   // position of the last fed token
+-    if (a->start_pos < 0 || last_pos >= a->max_seq || last_pos >= ATTN_CHUNK * ATTN_SPLITS)
+-        return cudaErrorInvalidValue;
+-
+-    DeviceCaps caps;
+-    cudaError_t err = query_caps<F>(caps);
+-    if (err != cudaSuccess) return err;
+-    if (caps.ctas_per_sm < 1) return cudaErrorInvalidConfiguration;
+-
+-    if (a->trace && (!DPS_TRACE || a->trace_first < 0 || a->trace_count < 0)) return cudaErrorInvalidValue;
+-
+-    int mode = a->sched_mode;
+-    if (mode == dps::kSchedAuto) mode = caps.clc ? dps::kSchedClc : dps::kSchedAtomic;
+-    if (mode == dps::kSchedClc && !caps.clc) return cudaErrorNotSupported;
+-    if (mode == dps::kSchedStatic && !caps.coop) return cudaErrorNotSupported;
+-
+-    const long long n_pre = a->n_prompt - 1;
+-    const long long total = n_pre * T_STEP + (long long)a->max_new * (T_STEP + T_LM);
+-    if (total > 0x7fffffffLL) return cudaErrorInvalidValue;
+-    // CLC (and oneshot): one CTA per tile, like a non-persistent launch; running CTAs
+-    // steal the rest. Atomic and static: one persistent CTA per SM slot.
+-    const bool persistent = mode == dps::kSchedAtomic || mode == dps::kSchedStatic;
+-    const long long grid = persistent ? (long long)caps.num_sms * caps.ctas_per_sm : total;
+-
+-    const WorkspaceLayout L = workspace_layout();
+-    uint8_t *ws = static_cast<uint8_t *>(a->workspace);
+-    Params p;
+-    p.embed      = static_cast<const half *>(a->embed);
+-    p.final_norm = static_cast<const half *>(a->final_norm);
+-    p.cos_t      = static_cast<const half *>(a->cos_table);
+-    p.sin_t      = static_cast<const half *>(a->sin_table);
+-    p.lm         = a->lm_head;
+-    p.layers     = a->layers;
+-    p.k_cache    = static_cast<half *>(a->k_cache);
+-    p.v_cache    = static_cast<half *>(a->v_cache);
+-    p.sync       = reinterpret_cast<unsigned *>(ws + L.sync);
+-    p.tokens     = a->tokens;
+-    p.output_log = a->output_log;
+-    p.hidden     = reinterpret_cast<half *>(ws + L.hidden);
+-    p.h1         = reinterpret_cast<half *>(ws + L.h1);
+-    p.q          = reinterpret_cast<half *>(ws + L.q);
+-    p.k          = reinterpret_cast<half *>(ws + L.k);
+-    p.v          = reinterpret_cast<half *>(ws + L.v);
+-    p.attn_out   = reinterpret_cast<half *>(ws + L.attn_out);
+-    p.act        = reinterpret_cast<half *>(ws + L.act);
+-    p.attn_part  = reinterpret_cast<float *>(ws + L.attn_part);
+-    p.lm_part    = reinterpret_cast<LmPart *>(ws + L.lm_part);
+-    p.n_pre       = (int)n_pre;
+-    p.total_tiles = (int)total;
+-    p.start_pos   = a->start_pos;
+-    p.max_seq     = a->max_seq;
+-    p.eos_token   = a->eos_token;
+-    p.sched_mode  = mode;
+-    p.attn_scale  = a->attn_scale;
+-    p.trace       = a->trace;
+-    p.trace_first = a->trace_first;
+-    p.trace_count = a->trace_count;
+-    p.prefill_count=(mode==dps::kSchedStatic&&a->n_prompt>1&&a->n_prompt<=128&&!DPS_TRACE)?a->n_prompt:0;
+-    p.prefill_params=p.prefill_count?reinterpret_cast<Params *>(ws+L.prefill_params):nullptr;
+-    p.prefill_ready=p.prefill_count?reinterpret_cast<unsigned *>(ws+L.prefill_ready):nullptr;
+-    p.prefill_ws=p.prefill_count?ws+L.prefill_ws:nullptr;
+-    if(p.prefill_count)
+-        if((err=cudaMemsetAsync(p.prefill_ready,0,512,stream))!=cudaSuccess)return err;
+-
+-    if ((err = cudaMemsetAsync(p.sync, 0, sizeof(unsigned) * C_NUM * CSTRIDE, stream)) != cudaSuccess) return err;
+-    if (mode == dps::kSchedStatic) {
+-        // Static tickets are only deadlock-free if every CTA is resident at once.
+-        void *args[] = {&p};
+-        err = cudaLaunchCooperativeKernel(reinterpret_cast<const void *>(qwen_dps_kernel<F>), dim3((unsigned)grid),
+-                                          dim3(BLOCK_THREADS), args, sizeof(Smem<F>), stream);
+-    } else {
+-        qwen_dps_kernel<F><<<(unsigned)grid, BLOCK_THREADS, sizeof(Smem<F>), stream>>>(p);
+-        err = cudaGetLastError();
+-    }
+-    if (used_mode) *used_mode = mode;
+-    if (grid_ctas) *grid_ctas = grid;
+-    return err;
+-}
+-
+-}  // namespace qwen
+-
+-extern "C" size_t qwen_dps_workspace_bytes() { return qwen::workspace_layout().total; }
+-
+-extern "C" cudaError_t qwen_dps_info(int weight_format, QwenDpsInfo *info) {
+-    switch (weight_format) {
+-    case QWEN_DPS_FP16: return qwen::info_impl<QWEN_DPS_FP16>(info);
+-    case QWEN_DPS_FP8:  return qwen::info_impl<QWEN_DPS_FP8>(info);
+-    case QWEN_DPS_FP4:  return qwen::info_impl<QWEN_DPS_FP4>(info);
+-    default:            return cudaErrorInvalidValue;
+-    }
+-}
+-
+-extern "C" cudaError_t qwen_dps_launch(const QwenDpsLaunch *a, cudaStream_t stream,
+-                                       int *used_mode, long long *grid_ctas) {
+-    switch (a->weight_format) {
+-    case QWEN_DPS_FP16: return qwen::launch_impl<QWEN_DPS_FP16>(a, stream, used_mode, grid_ctas);
+-    case QWEN_DPS_FP8:  return qwen::launch_impl<QWEN_DPS_FP8>(a, stream, used_mode, grid_ctas);
+-    case QWEN_DPS_FP4:  return qwen::launch_impl<QWEN_DPS_FP4>(a, stream, used_mode, grid_ctas);
+-    default:            return cudaErrorInvalidValue;
+-    }
+-}
++
++} // namespace qwen
++
++#define DB_PAGED 1
++#define DB_DEVICE_TABLE 1
++#define DB_PROFILE 0
++// SPDX-License-Identifier: MIT
++// DPS tile arithmetic is unchanged. This adds request ownership and worklists.
++#include "batch-protocol.h"
++#include "l1-model-format.h"
++namespace db {
++using namespace qwen;
++struct Meta { int active,progress,generated,inputs,budget,begin,chunk,admitted; };
++struct Control { Params root; Meta m[DB_SLOTS]; int stop,decode_ids[DB_SLOTS]; };
++constexpr size_t READY=0x18000, PARAMS=0x20000, PAGE_TABLE=0x180000, DECODE_WS=0x200000, PREFILL_WS=0x400000, POOL=0x10000000;
++constexpr auto L=workspace_layout();
++static_assert(sizeof(Control)<0x10000 && sizeof(Params)*DB_SLOTS<0x4000);
++static_assert(PARAMS+sizeof(Params)*DB_SLOTS*DB_CHUNK<DECODE_WS);
++static_assert(PARAMS+sizeof(Params)*DB_SLOTS*DB_CHUNK<PAGE_TABLE);
++static_assert(PREFILL_WS+L.base_bytes*DB_SLOTS*DB_CHUNK<POOL);
++__device__ unsigned acquire(const unsigned *p){unsigned v;asm volatile("ld.acquire.sys.global.u32 %0,[%1];":"=r"(v):"l"(p):"memory");return v;}
++__device__ void publish(unsigned *p,unsigned v){asm volatile("st.release.sys.global.u32 [%0],%1;"::"l"(p),"r"(v):"memory");}
++__device__ unsigned long long clock(){unsigned long long t;asm volatile("mov.u64 %0, %%globaltimer;":"=l"(t));return t;}
++__device__ void barrier(unsigned *state){
++ __threadfence_system();__syncthreads();
++ if(!threadIdx.x){
++  unsigned g=atomicAdd(state+1,0);
++  if(atomicAdd(state,1)==gridDim.x-1){atomicExch(state,0);__threadfence();atomicAdd(state+1,1);}
++  else while(atomicAdd(state+1,0)==g){}
++ }
++ __syncthreads();
++}
++__device__ Params bind(Params p,unsigned char *ws){
++ p.sync=(unsigned *)(ws+L.sync);p.hidden=(half *)(ws+L.hidden);p.h1=(half *)(ws+L.h1);
++ p.q=(half *)(ws+L.q);p.k=(half *)(ws+L.k);p.v=(half *)(ws+L.v);p.attn_out=(half *)(ws+L.attn_out);
++ p.act=(half *)(ws+L.act);p.attn_part=(float *)(ws+L.attn_part);p.lm_part=(LmPart *)(ws+L.lm_part);
++ return p;
++}
++}
++extern "C" __global__ __launch_bounds__(320,1)
++void qwen_dps_batch(unsigned *q,const unsigned char *weights,unsigned char *scratch,float *){
++ using namespace qwen;using namespace db;
++ const unsigned tid=blockIdx.x*blockDim.x+threadIdx.x,width=gridDim.x*blockDim.x;
++ auto &c=*(Control *)scratch;auto *bases=(Params *)(scratch+0x10000);
++ auto *table=(QwenDpsLayerWeights *)(scratch+0x14000);
++ auto *params=(Params *)(scratch+PARAMS);auto *ready=(unsigned *)(scratch+READY);
++ auto *bar=(unsigned *)(scratch+0x17000);
++ const auto *header=(const q_header *)weights;
++ if(tid<NL){const auto &w=header->layer[tid];table[tid]={weights+w.ln1,weights+w.qn,weights+w.kn,weights+w.ln2,
++  {weights+w.wq,nullptr,1.f,0},{weights+w.wk,nullptr,1.f,0},{weights+w.wv,nullptr,1.f,0},
++  {weights+w.wo,nullptr,1.f,0},{weights+w.wg,nullptr,1.f,0},{weights+w.wu,nullptr,1.f,0},{weights+w.wd,nullptr,1.f,0}};}
++ if(!tid){
++  c.root={};c.root.layers=table;c.root.embed=(const half *)(weights+header->embedding);
++  c.root.final_norm=(const half *)(weights+header->norm);c.root.cos_t=(const half *)(weights+header->rope_cos);c.root.sin_t=(const half *)(weights+header->rope_sin);
++  c.root.lm={weights+header->embedding,nullptr,1.f,0};c.root.max_seq=DB_CONTEXT;c.root.eos_token=-1;c.root.sched_mode=dps::kSchedStatic;c.root.attn_scale=0.08838834764831844f;
++  c.root.sync=(unsigned *)(scratch+0x16000);
++  c.root.k_cache=(half *)(scratch+POOL);c.root.v_cache=c.root.k_cache+(size_t)NL*q[3]*NKV*HD;
++  for(int i=0;i<DB_SLOTS;i++)c.m[i]={};
++  c.stop=0;q[1]=0;q[5]=1;q[6]=0;*(unsigned long long *)(q+16)=db::clock();
++#if DB_PROFILE
++  *(unsigned long long *)(q+20)=*(unsigned long long *)(q+22)=0;
++#endif
++ }
++ for(unsigned i=tid;i<C_NUM*CSTRIDE;i+=width)((unsigned *)(scratch+0x16000))[i]=0;
++ barrier(bar);
++ for(;;){
++  if(!tid){
++   int active=0;c.root.work_count=0;c.root.work_params=params;c.root.work_serial=0;
++   for(unsigned i=0;i<q[2];i++){
++    auto *d=q+DB_HEADER+i*DB_DESC;auto &m=c.m[i];
++    unsigned state=acquire(d+DB_STATE);m.admitted=0;
++    if(state==DB_NEW&&!m.active){
++     m={1,0,0,(int)d[DB_INPUTS],(int)d[DB_BUDGET],0,0,1};
++     Params b=c.root;b.tokens=(int *)(d+DB_TOKENS);b.output_log=(int *)(d+DB_IDS);
++     b.prefill_params=nullptr;b.prefill_count=0;b.work_count=0;b.work_params=nullptr;
++     b.prefill_ready=ready+i*NKV*CSTRIDE;
++#if DB_PAGED
++     b.block_table=DB_DEVICE_TABLE?(const int *)(scratch+PAGE_TABLE+i*DB_CONTEXT*4):(const int *)(d+DB_PAGES);b.pool_pages=q[3];
++#else
++     b.block_table=nullptr;b.k_cache+=(size_t)i*NL*DB_CONTEXT*NKV*HD;b.v_cache+=(size_t)i*NL*DB_CONTEXT*NKV*HD;
++#endif
++     bases[i]=bind(b,scratch+DECODE_WS+i*L.base_bytes);publish(d+DB_STATE,DB_RUNNING);
++    }
++    if(m.active&&(acquire(d+DB_CANCEL)||acquire(q))){m.active=0;publish(d+DB_STATE,DB_CANCELLED);}
++    if(m.active){
++     active++;m.chunk=min(DB_CHUNK,m.inputs-m.progress);m.begin=c.root.work_count;
++     c.root.work_count+=m.chunk;
++    }else m.chunk=0;
++   }
++   c.stop=acquire(q)||(!active&&q[4]);q[5]=2;
++  }
++  barrier(bar);if(c.stop)break;
++#if DB_PAGED && DB_DEVICE_TABLE
++  for(unsigned t=tid;t<q[2]*DB_CONTEXT;t+=width){unsigned seq=t/DB_CONTEXT,index=t%DB_CONTEXT;
++   if(c.m[seq].admitted&&c.m[seq].active&&index<(unsigned)(c.m[seq].inputs+c.m[seq].budget))
++    ((int *)(scratch+PAGE_TABLE))[t]=q[DB_HEADER+seq*DB_DESC+DB_PAGES+index];
++  }
++#endif
++  for(unsigned t=tid;t<(unsigned)c.root.work_count;t+=width){
++   int seq=0;for(;seq<(int)q[2];seq++)if(c.m[seq].chunk&&t>=(unsigned)c.m[seq].begin&&t<(unsigned)(c.m[seq].begin+c.m[seq].chunk))break;
++   const auto &m=c.m[seq];int pos=t-m.begin;
++   Params p=bind(bases[seq],scratch+PREFILL_WS+(size_t)t*L.base_bytes);
++   p.tokens+=m.progress+pos;p.start_pos=m.progress+pos;p.n_pre=0;p.prefill_count=m.chunk;
++   p.total_tiles=T_STEP+((pos==m.chunk-1&&m.progress+m.chunk==m.inputs)?T_LM:0);
++   params[t]=p;
++  }
++  for(unsigned t=tid;t<(unsigned)c.root.work_count*C_NUM*CSTRIDE;t+=width){
++   unsigned slot=t/(C_NUM*CSTRIDE),idx=t%(C_NUM*CSTRIDE);
++   ((unsigned *)(scratch+PREFILL_WS+(size_t)slot*L.base_bytes))[idx]=0;
++  }
++  for(unsigned t=tid;t<DB_SLOTS*NKV*CSTRIDE;t+=width)ready[t]=0;
++  barrier(bar);
++#if DB_PROFILE
++  if(!tid)*(unsigned long long *)(q+26)=db::clock();barrier(bar);
++#endif
++  if(c.root.work_count)qwen_dps_worker<QWEN_DPS_FP16,true>(c.root);
++  barrier(bar);
++#if DB_PROFILE
++  if(!tid)*(unsigned long long *)(q+20)+=db::clock()-*(unsigned long long *)(q+26);
++#endif
++  if(!tid){
++   for(unsigned i=0;i<q[2];i++){
++    auto &m=c.m[i];if(!m.active||!m.chunk)continue;
++    m.progress+=m.chunk;auto *d=q+DB_HEADER+i*DB_DESC;
++    publish(d+DB_PROGRESS,m.progress);
++    if(m.progress==m.inputs){m.generated=1;publish(d+DB_PRODUCED,1);}
++   }
++   c.root.work_count=0;c.root.work_serial=q[7];q[5]=3;
++   for(unsigned i=0;i<q[2];i++){
++    auto &m=c.m[i];if(!m.active||m.progress!=m.inputs)continue;
++    auto *d=q+DB_HEADER+i*DB_DESC;
++    if(m.generated==m.budget){m.active=0;publish(d+DB_STATE,DB_DONE);continue;}
++    int j=c.root.work_count++;Params p=bases[i];p.tokens+=m.inputs+m.generated-1;p.output_log+=m.generated;
++    p.start_pos=m.inputs+m.generated-1;p.n_pre=0;p.prefill_count=0;p.total_tiles=T_STEP+T_LM;
++    params[j]=p;c.decode_ids[j]=i;
++   }
++  }
++  barrier(bar);
++  for(unsigned t=tid;t<(unsigned)c.root.work_count*C_NUM*CSTRIDE;t+=width){unsigned seq=t/(C_NUM*CSTRIDE),idx=t%(C_NUM*CSTRIDE);params[seq].sync[idx]=0;}
++  barrier(bar);
++#if DB_PROFILE
++  if(!tid)*(unsigned long long *)(q+26)=db::clock();barrier(bar);
++#endif
++  if(c.root.work_count)qwen_dps_worker<QWEN_DPS_FP16,false>(c.root);
++  barrier(bar);
++#if DB_PROFILE
++  if(!tid)*(unsigned long long *)(q+22)+=db::clock()-*(unsigned long long *)(q+26);
++#endif
++  if(!tid){
++   for(int j=0;j<c.root.work_count;j++){
++    int i=c.decode_ids[j];auto &m=c.m[i];m.generated++;auto *d=q+DB_HEADER+i*DB_DESC;
++    publish(d+DB_PRODUCED,m.generated);
++    if(m.generated==m.budget){m.active=0;publish(d+DB_STATE,DB_DONE);}
++   }
++   q[6]++;
++  }
++  barrier(bar);
++ }
++ barrier(bar);
++ if(!tid){*(unsigned long long *)(q+18)=db::clock();publish(q+1,1);q[5]=4;}
++}
