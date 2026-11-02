@@ -37,7 +37,65 @@ field agreement:
 
 ## Result
 
-Pending step 2: run `python3 tests/omp/verify.py` in the Workspace; its output is pasted below by that step.
+Run in the Workspace at HEAD `0ceca1b`; script exit code `1`. Verbatim output:
+
+```
+# omp spot-check: recomputed headline numbers
+root=/workspaces/repository
+FAIL  L1 Qwen matched tokens == 320
+      source=docs/gpu-serve/l1-qwen-result.json recomputed=MISSING claimed=no token-count field (top-level keys: after, archive, before, classification, command, gate, image_sha256, kernel_ready, mode, needs_host_reboot, pass, probe_pass, qemu_exit, qwen_pass, replay_pass, resources_pass, wall_seconds)
+FAIL  L1 Qwen steps == 441
+      source=docs/gpu-serve/l1-qwen-result.json recomputed=MISSING claimed=no step-count field (booleans only: probe_pass=true qwen_pass=true resources_pass=true kernel_ready=true pass=true)
+      NOTE counters exist in docs/gpu-serve/l1-launch-graph-checked.json ($.stock.tokens=320, $.stock.steps=441)
+      NOTE counters exist in docs/gpu-serve/l1-graph-qwen-coverage.json ($.issued_launches=441, $.completed_launches=441)
+PASS  parallel-prefill-v3 three measured rates
+      source=docs/megakernel/optimization/parallel-prefill-v3/result.json recomputed=['740.621311', '741.549502', '740.884266'] claimed=740.621, 741.550, 740.884
+      repeat/ tokens/elapsed_s -> rate: 1: 128/0.172827865=740.621311 (recorded 740.621311); 2: 128/0.172611538=741.549502 (recorded 741.549502); 3: 128/0.172766525=740.884266 (recorded 740.884266)
+PASS  parallel-prefill-v3 median rate
+      source=docs/megakernel/optimization/parallel-prefill-v3/result.json recomputed=740.884266 claimed=740.884266
+      median of the three recomputed rates; file field median_output_tokens_per_second=740.884266
+PASS  parallel-prefill-v3 median / 511.2 ~ 1.449
+      source=docs/megakernel/optimization/parallel-prefill-v3/result.json recomputed=1.449304 claimed=1.449 (tol 5e-4)
+      740.884266 / 511.2 = 1.449304119; file field speedup_over_511_2=1.449304
+
+## 64/1 prefill means (stages receipt vs per-repeat checked rows)
+PASS  64/1 prefill means: qualified-public-base
+      source=docs/gpu-serve/l1-throughput-prefill-stages.json recomputed={'repeats': 3, 'cpu_prefill_ms': 35.01544485416667, 'gpu_prefill_ms': None} claimed=cpu=35.015445 gpu=null (unmeasured)
+      receipt rows=3 expose no positive gpu_prefill field, matching the null in docs/gpu-serve/l1-throughput-prefill-stages.json
+PASS  64/1 prefill means: tree64-batch-fixed
+      source=docs/gpu-serve/l1-throughput-prefill-stages.json recomputed=27.057224 claimed=27.057224
+      mean(gpu_prefill over 3 repeats) from docs/gpu-serve/l1-throughput-tcp-tree64-batch-fixed-checked.json; stages cpu_prefill_ms=27.083359
+PASS  64/1 prefill means: tree64-bf16-batch
+      source=docs/gpu-serve/l1-throughput-prefill-stages.json recomputed=15.185926 claimed=15.185926
+      mean(gpu_prefill over 3 repeats) from docs/gpu-serve/l1-throughput-tcp-tree64-bf16-batch-checked.json; stages cpu_prefill_ms=15.211986
+PASS  64/1 prefill means: tree64-bf16-pool
+      source=docs/gpu-serve/l1-throughput-prefill-stages.json recomputed=10.700391 claimed=10.700391
+      mean(gpu_prefill over 3 repeats) from docs/gpu-serve/l1-throughput-tcp-tree64-bf16-pool-checked.json; stages cpu_prefill_ms=10.723249
+PASS  64/1 prefill means: tree64-tensor-batch-fixed
+      source=docs/gpu-serve/l1-throughput-prefill-stages.json recomputed=21.765917 claimed=21.765917
+      mean(gpu_prefill over 3 repeats) from docs/gpu-serve/l1-throughput-tcp-tree64-tensor-batch-fixed-checked.json; stages cpu_prefill_ms=21.790468
+
+## selected condition is the smallest
+PASS  64/1 selected tree64-bf16-pool is smallest
+      source=docs/gpu-serve/l1-throughput-prefill-stages.json recomputed=10.700391 claimed=smallest of 4
+      tree64-bf16-pool=10.700391, tree64-bf16-batch=15.185926, tree64-tensor-batch-fixed=21.765917, tree64-batch-fixed=27.057224
+PASS  64/1 selected tree64-bf16-pool has smallest CPU prefill
+      source=docs/gpu-serve/l1-throughput-prefill-stages.json recomputed=10.723249 claimed=smallest of 5
+      tree64-bf16-pool=10.723249, tree64-bf16-batch=15.211986, tree64-tensor-batch-fixed=21.790468, tree64-batch-fixed=27.083359, qualified-public-base=35.015445
+PASS  SGLang 128/128 B1 output token/s 757.31
+      source=docs/perf/results/matrix.md recomputed=757.306114 claimed=757.31
+      median of 3 repeats (757.872, 757.306, 755.668) from docs/perf/results/20261101T194608Z-sglang/metrics.json; matrix.md cell=757.306 (757.31 is that median rounded to 2 dp)
+
+## summary
+checks=13 failures=2
+FAILED L1 Qwen matched tokens == 320
+FAILED L1 Qwen steps == 441
+```
+
+Two FAILs are the point of the check: `l1-qwen-result.json` publishes no
+token/step counters, so 320 and 441 cannot be recomputed from the file the task
+names (the NOTE lines give the receipts that do carry them). Everything else
+reproduces.
 
 ## Unit rerun
 
