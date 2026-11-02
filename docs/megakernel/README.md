@@ -1,0 +1,88 @@
+# Megakernel qualification on RTX 5090
+
+This lane tests Qwen3-0.6B checkpoint
+`c1899de289a04d12100db370d81485cdf75e47ca` on g485, in the existing
+`yunwei356/modelos-vfio` Workspace. Results below distinguish source/build,
+stock-driver execution, exact token qualification, and kernel-only replay.
+An unqualified engine's diagnostic throughput is never an eligible speedup.
+Work in progress: Linux token tests are queued behind the shared GPU lock;
+no new ModelOS result or OS speedup is established yet.
+
+## Step 1: live source eligibility, 2026-11-02 UTC
+
+`python3 serve/megakernel/source-audit.py` inspected all **90 current remote
+Mirage branch tips**. At 45 tips the MPK source path exists; missing paths are
+recorded as HTTP status, not assumed to be unsupported. The script executes
+the actual extracted linear and residual-linear Python methods with inert
+graph/tensor objects at capabilities 120 and 100, with both values of the
+CUTLASS configuration. This is a frontend dispatch test, not GPU execution.
+Full revisions, hashes, exact errors and immutable source URLs are in
+[the source audit](mirage-source-audit.json).
+
+The established exclusion still holds for `mpk` at
+`2edbcf4035d61b66fc16a1d36ffab41c4c401549` and `main` at
+`ffe38dff251017cdddeb1891cc808b43e7f51f25`: capability 120 raises
+`Unsupported compute capability: 120`, with or without CUTLASS.
+However, **the `mocha` branch is a genuine new candidate**:
+[`5b3acb6c11d986cedfa099c47f5f6e77b8183865`](https://github.com/mirage-project/mirage/blob/5b3acb6c11d986cedfa099c47f5f6e77b8183865/python/mirage/mpk/persistent_kernel.py)
+contains SM120a compiler flags and dispatches 120 to `linear` /
+`linear_with_residual` (the Ampere-style path). The dispatch tests return
+these task names. This does not establish that every Qwen operation compiles
+or runs; the branch is being built and must pass the actual model tests.
+No capability is spoofed to 100, and no SM100 cubin is submitted on SM120.
+
+## AlpinDale numerical investigation
+
+Upstream remains at
+[`5030e154d39ecd054df03eb4dd9c8aa8185414d1`](https://github.com/AlpinDale/qwen_megakernel/tree/5030e154d39ecd054df03eb4dd9c8aa8185414d1).
+The prior run failed all five BF16 streams. A newly identified independent
+correctness defect is the LM head's default **384-thread argmax reduction**.
+Its `s = blockDim.x / 2; s > 0; s >>= 1` algorithm assumes a power-of-two
+thread count. At active size 3 it drops the third remaining subgroup.
+Exhaustively putting a unique peak at each input thread shows that **128
+of 384 possible peak positions disappear**. Both 256 and 512 preserve all
+peaks; padding 384 to 512 also preserves all peaks.
+[Exhaustive CPU witness](qwen-reduction-check.json). This demonstrates a real
+selection defect, not that it explains every model mismatch.
+
+Both the unchanged default and an otherwise identical `LDG_LM_BLOCK_SIZE=256`
+configuration build with Torch 2.13 / CUDA 13.0 and C++20 in this Workspace.
+The checkpoint RoPE theta is 1,000,000, and is explicitly supplied in both
+runs (upstream hardcodes 10,000). Each configuration gets a separate locked
+stock-driver guest, complete five-by-64 comparison against the original
+CPU/FP32 tokens and an independent HF/BF16 comparison, followed by three
+128/128 B1 timing repeats after warmup. Upstream has a single-sequence ABI:
+**B16 is unsupported**, rather than an extrapolation from B1.
+
+## Additional candidates
+
+- [Qwen3-0.6B-megakernel-RTX-5090](https://github.com/emmanuelalo52/Qwen3-0.6B-megakernel-RTX-5090/tree/5bb05f54c1339a8d1ccc8968ca2278772f38b120),
+  revision `5bb05f54c1339a8d1ccc8968ca2278772f38b120`, has a newer dynamic
+  persistent scheduler, a documented `DPS_ARCH=120a` build, and fp16 rounding
+  intended to match HF. Its CUDA extension built successfully without source
+  edits. It fuses prefill, decode, head and token feedback into one request
+  launch. Exact tokens, actual SM120 execution and timings remain unverified.
+- [AutoMegaKernel](https://github.com/RightNow-AI/AutoMegaKernel/tree/884534c4d2dbed4381576f81a79ae97feca53c34),
+  revision `884534c4d2dbed4381576f81a79ae97feca53c34`, advertises consumer
+  Blackwell and Llama-family import. Its Qwen3 Q/K normalization semantics
+  require checking; Llama or toy correctness cannot qualify this checkpoint.
+
+## Acceptance and attribution
+
+Every GPU guest is protected by `/workspaces/gpu.lock`, limited to 24 GiB,
+and checks PCI identity before and after. Vendor `0xffff` or the existing
+shared stop marker prevents further GPU work. Stock guest artifacts stay
+under `/workspaces/megakernel/`; the runner uses its own initramfs, job,
+logs and caches without overwriting another lane's guest job.
+
+Only an engine with verified tokens can be selected for ModelOS. The next
+gate is its ordinary compiler cubin through recorded L1 bring-up into a
+CPL-0, `mm=none`, libcuda-free guest. Linux and ModelOS must run the same
+engine, weights, kernels, shape and token-selection semantics before an OS
+contribution is reported. If no megakernel qualifies, the alternative is a
+standard optimized kernel graph, and will be identified as such.
+
+The existing 7.980 token/s ModelOS prototype versus SGLang's 757.306 token/s
+is a cross-kernel/engine comparison, not an OS ablation. Perfect removal of
+SGLang's measured decode gaps has only a 1.056x ceiling. This lane reports
+new source/build evidence separately and currently claims no OS speedup.

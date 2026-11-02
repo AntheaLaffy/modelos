@@ -1,0 +1,3934 @@
+{
+  "source": "live remote branch tips, captured before tests",
+  "branches": [
+    {
+      "ref": "refs/heads/2sm",
+      "revision": "ced5879be835461dc57e63ed4aa4b53116c97acb",
+      "url": "https://raw.githubusercontent.com/mirage-project/mirage/ced5879be835461dc57e63ed4aa4b53116c97acb/python/mirage/mpk/persistent_kernel.py",
+      "source_status": 404
+    },
+    {
+      "ref": "refs/heads/add-chunk",
+      "revision": "1425c8e245255c8a652fc055184ef57784b93d5b",
+      "url": "https://raw.githubusercontent.com/mirage-project/mirage/1425c8e245255c8a652fc055184ef57784b93d5b/python/mirage/mpk/persistent_kernel.py",
+      "source_status": 404
+    },
+    {
+      "ref": "refs/heads/add_pow",
+      "revision": "8276a7450691dc8d22f6800da15aec9181df21c9",
+      "url": "https://raw.githubusercontent.com/mirage-project/mirage/8276a7450691dc8d22f6800da15aec9181df21c9/python/mirage/mpk/persistent_kernel.py",
+      "source_status": 404
+    },
+    {
+      "ref": "refs/heads/allgather_jjn",
+      "revision": "b5bc8ce2b2897b9152917d0c6ef697be915227ac",
+      "url": "https://raw.githubusercontent.com/mirage-project/mirage/b5bc8ce2b2897b9152917d0c6ef697be915227ac/python/mirage/mpk/persistent_kernel.py",
+      "source_status": 404
+    },
+    {
+      "ref": "refs/heads/auto_pip_install",
+      "revision": "73e85122f0e15dc430e0fb636037360b0b5fe4fe",
+      "url": "https://raw.githubusercontent.com/mirage-project/mirage/73e85122f0e15dc430e0fb636037360b0b5fe4fe/python/mirage/mpk/persistent_kernel.py",
+      "source_status": 404
+    },
+    {
+      "ref": "refs/heads/batch",
+      "revision": "d6105abca52d20892b5f010479d7f878a140e2f5",
+      "url": "https://raw.githubusercontent.com/mirage-project/mirage/d6105abca52d20892b5f010479d7f878a140e2f5/python/mirage/mpk/persistent_kernel.py",
+      "source_status": 404
+    },
+    {
+      "ref": "refs/heads/bd_wheel",
+      "revision": "985af3af62270f47a12d50d0b3cccec76b26791a",
+      "url": "https://raw.githubusercontent.com/mirage-project/mirage/985af3af62270f47a12d50d0b3cccec76b26791a/python/mirage/mpk/persistent_kernel.py",
+      "source_status": 404
+    },
+    {
+      "ref": "refs/heads/clang_format",
+      "revision": "bdab1914655822c31aaf04c567e0776c5cf539dc",
+      "url": "https://raw.githubusercontent.com/mirage-project/mirage/bdab1914655822c31aaf04c567e0776c5cf539dc/python/mirage/mpk/persistent_kernel.py",
+      "source_sha256": "dcb8868b9b9634820495ea9745ec15d988709bc4fcc11911eee1263c0a17616d",
+      "sm120_literal_lines": [],
+      "dispatch_tests": [
+        {
+          "method": "linear_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_sm100"
+          ],
+          "status": "returned"
+        },
+        {
+          "method": "linear_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_sm100"
+          ],
+          "status": "returned"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_with_residual_sm100"
+          ],
+          "status": "returned"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_with_residual_sm100"
+          ],
+          "status": "returned"
+        }
+      ]
+    },
+    {
+      "ref": "refs/heads/compile_fix",
+      "revision": "57804d0335a94986d5ef48357e0aa814fa9976be",
+      "url": "https://raw.githubusercontent.com/mirage-project/mirage/57804d0335a94986d5ef48357e0aa814fa9976be/python/mirage/mpk/persistent_kernel.py",
+      "source_status": 404
+    },
+    {
+      "ref": "refs/heads/constrained_decoding",
+      "revision": "c1fbb79208fe33b2a86a9f701e7f7cafcafdc9e2",
+      "url": "https://raw.githubusercontent.com/mirage-project/mirage/c1fbb79208fe33b2a86a9f701e7f7cafcafdc9e2/python/mirage/mpk/persistent_kernel.py",
+      "source_sha256": "a0411b004aa128bced3723590579e7b43c08306b11d8557e1f1edbc946e941ce",
+      "sm120_literal_lines": [],
+      "dispatch_tests": [
+        {
+          "method": "linear_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_sm100"
+          ],
+          "status": "returned"
+        },
+        {
+          "method": "linear_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_sm100"
+          ],
+          "status": "returned"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_with_residual_sm100"
+          ],
+          "status": "returned"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_with_residual_sm100"
+          ],
+          "status": "returned"
+        }
+      ]
+    },
+    {
+      "ref": "refs/heads/cute_linear",
+      "revision": "5f9ed7b043c84fee77ec73e615eddee6b9fde7e2",
+      "url": "https://raw.githubusercontent.com/mirage-project/mirage/5f9ed7b043c84fee77ec73e615eddee6b9fde7e2/python/mirage/mpk/persistent_kernel.py",
+      "source_status": 404
+    },
+    {
+      "ref": "refs/heads/defer_triton",
+      "revision": "7285fc55187289a57b9b27e9c86180cd940d910a",
+      "url": "https://raw.githubusercontent.com/mirage-project/mirage/7285fc55187289a57b9b27e9c86180cd940d910a/python/mirage/mpk/persistent_kernel.py",
+      "source_status": 404
+    },
+    {
+      "ref": "refs/heads/documentation",
+      "revision": "e41e66f54995cc71dd409536afcf379d7aff465a",
+      "url": "https://raw.githubusercontent.com/mirage-project/mirage/e41e66f54995cc71dd409536afcf379d7aff465a/python/mirage/mpk/persistent_kernel.py",
+      "source_status": 404
+    },
+    {
+      "ref": "refs/heads/dpskv4_c4_compressor_kernel",
+      "revision": "8f87d72358056f0a13bed73a4eea9dc9484e6de2",
+      "url": "https://raw.githubusercontent.com/mirage-project/mirage/8f87d72358056f0a13bed73a4eea9dc9484e6de2/python/mirage/mpk/persistent_kernel.py",
+      "source_sha256": "23e349de8bd08aa57787e22c1c4e50ce7b5e71beb66f7b858b1044d16a4837dd",
+      "sm120_literal_lines": [],
+      "dispatch_tests": [
+        {
+          "method": "linear_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_sm100"
+          ],
+          "status": "returned"
+        },
+        {
+          "method": "linear_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_sm100"
+          ],
+          "status": "returned"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_with_residual_sm100"
+          ],
+          "status": "returned"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_with_residual_sm100"
+          ],
+          "status": "returned"
+        }
+      ]
+    },
+    {
+      "ref": "refs/heads/evaluation",
+      "revision": "e8980e191473e20f067ad556cf966534f931ed75",
+      "url": "https://raw.githubusercontent.com/mirage-project/mirage/e8980e191473e20f067ad556cf966534f931ed75/python/mirage/mpk/persistent_kernel.py",
+      "source_status": 404
+    },
+    {
+      "ref": "refs/heads/feat-771-profiler-stamp-microbench",
+      "revision": "bd644e241f73778621c760b784fb05379b7ae6f4",
+      "url": "https://raw.githubusercontent.com/mirage-project/mirage/bd644e241f73778621c760b784fb05379b7ae6f4/python/mirage/mpk/persistent_kernel.py",
+      "source_sha256": "2290bbe066f4523da883578c7c853b12684eeba665db49cb4b052feaeac38959",
+      "sm120_literal_lines": [],
+      "dispatch_tests": [
+        {
+          "method": "linear_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_sm100"
+          ],
+          "status": "returned"
+        },
+        {
+          "method": "linear_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_sm100"
+          ],
+          "status": "returned"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_with_residual_sm100"
+          ],
+          "status": "returned"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_with_residual_sm100"
+          ],
+          "status": "returned"
+        }
+      ]
+    },
+    {
+      "ref": "refs/heads/feat/dpskv3",
+      "revision": "8af6f60025d9dbc7492c18664adff4a8efe28255",
+      "url": "https://raw.githubusercontent.com/mirage-project/mirage/8af6f60025d9dbc7492c18664adff4a8efe28255/python/mirage/mpk/persistent_kernel.py",
+      "source_sha256": "3202d6a0605b398093902e927f89c8795b74e4bda34cc28a64470c8bcce60155",
+      "sm120_literal_lines": [],
+      "dispatch_tests": [
+        {
+          "method": "linear_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_sm100"
+          ],
+          "status": "returned"
+        },
+        {
+          "method": "linear_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_sm100"
+          ],
+          "status": "returned"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_with_residual_sm100"
+          ],
+          "status": "returned"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_with_residual_sm100"
+          ],
+          "status": "returned"
+        }
+      ]
+    },
+    {
+      "ref": "refs/heads/feat/routed-mxfp4-moe-linear",
+      "revision": "651b95632aeefd9863ceccf6372a6cf783db5a71",
+      "url": "https://raw.githubusercontent.com/mirage-project/mirage/651b95632aeefd9863ceccf6372a6cf783db5a71/python/mirage/mpk/persistent_kernel.py",
+      "source_sha256": "c93e7a6ca8c9d364766d8d5f5495dfc4bdc5809867c9d0872dfd1df850b00310",
+      "sm120_literal_lines": [],
+      "dispatch_tests": [
+        {
+          "method": "linear_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_sm100"
+          ],
+          "status": "returned"
+        },
+        {
+          "method": "linear_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_sm100"
+          ],
+          "status": "returned"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_with_residual_sm100"
+          ],
+          "status": "returned"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_with_residual_sm100"
+          ],
+          "status": "returned"
+        }
+      ]
+    },
+    {
+      "ref": "refs/heads/feat/sm90-moe-expert-bias",
+      "revision": "365a1b434a3dbed89a74c1aafcf6b808bd1c54ee",
+      "url": "https://raw.githubusercontent.com/mirage-project/mirage/365a1b434a3dbed89a74c1aafcf6b808bd1c54ee/python/mirage/mpk/persistent_kernel.py",
+      "source_sha256": "e64ba6e7e5431b834fc413ee7b94315a371210bde7de7bf6a1c49fb9bc232250",
+      "sm120_literal_lines": [],
+      "dispatch_tests": [
+        {
+          "method": "linear_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_sm100"
+          ],
+          "status": "returned"
+        },
+        {
+          "method": "linear_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_sm100"
+          ],
+          "status": "returned"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_with_residual_sm100"
+          ],
+          "status": "returned"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_with_residual_sm100"
+          ],
+          "status": "returned"
+        }
+      ]
+    },
+    {
+      "ref": "refs/heads/fix-hopper-attention-codegen",
+      "revision": "aea3cd493c3ed4b31ccf473cb10a8992486ae29b",
+      "url": "https://raw.githubusercontent.com/mirage-project/mirage/aea3cd493c3ed4b31ccf473cb10a8992486ae29b/python/mirage/mpk/persistent_kernel.py",
+      "source_sha256": "0b35a0fe136f729ff5cc6efcd2a032b615a0234b2cef69c25e4ac663a0319a04",
+      "sm120_literal_lines": [],
+      "dispatch_tests": [
+        {
+          "method": "linear_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_sm100"
+          ],
+          "status": "returned"
+        },
+        {
+          "method": "linear_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_sm100"
+          ],
+          "status": "returned"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_with_residual_sm100"
+          ],
+          "status": "returned"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_with_residual_sm100"
+          ],
+          "status": "returned"
+        }
+      ]
+    },
+    {
+      "ref": "refs/heads/fix-hopper-printf-hang",
+      "revision": "eefbc29f141354fcfffdaa1d69543f5468223821",
+      "url": "https://raw.githubusercontent.com/mirage-project/mirage/eefbc29f141354fcfffdaa1d69543f5468223821/python/mirage/mpk/persistent_kernel.py",
+      "source_sha256": "3f34a4deb9013c58a360409aa889435cec8fa31e219ad06fb76bc7ad93decd78",
+      "sm120_literal_lines": [],
+      "dispatch_tests": [
+        {
+          "method": "linear_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_sm100"
+          ],
+          "status": "returned"
+        },
+        {
+          "method": "linear_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_sm100"
+          ],
+          "status": "returned"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_with_residual_sm100"
+          ],
+          "status": "returned"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_with_residual_sm100"
+          ],
+          "status": "returned"
+        }
+      ]
+    },
+    {
+      "ref": "refs/heads/fix_fingerprint",
+      "revision": "185199ba3b69098cd5b6cbc2b4fe04f3213e5d2d",
+      "url": "https://raw.githubusercontent.com/mirage-project/mirage/185199ba3b69098cd5b6cbc2b4fe04f3213e5d2d/python/mirage/mpk/persistent_kernel.py",
+      "source_status": 404
+    },
+    {
+      "ref": "refs/heads/format3",
+      "revision": "76e67509fa7b9f41e6c3f3d697803fad5d520706",
+      "url": "https://raw.githubusercontent.com/mirage-project/mirage/76e67509fa7b9f41e6c3f3d697803fad5d520706/python/mirage/mpk/persistent_kernel.py",
+      "source_status": 404
+    },
+    {
+      "ref": "refs/heads/fp8_sm100_kernel",
+      "revision": "646309a20fd5aee722e2866c51e3f7aa06dd6b95",
+      "url": "https://raw.githubusercontent.com/mirage-project/mirage/646309a20fd5aee722e2866c51e3f7aa06dd6b95/python/mirage/mpk/persistent_kernel.py",
+      "source_sha256": "2e4fcdff40bc8972352a7bf8648138f225a075c80e343e061e1b0e6240f0c35c",
+      "sm120_literal_lines": [],
+      "dispatch_tests": [
+        {
+          "method": "linear_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_sm100"
+          ],
+          "status": "returned"
+        },
+        {
+          "method": "linear_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_sm100"
+          ],
+          "status": "returned"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_with_residual_sm100"
+          ],
+          "status": "returned"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_with_residual_sm100"
+          ],
+          "status": "returned"
+        }
+      ]
+    },
+    {
+      "ref": "refs/heads/glm-sparse-attention",
+      "revision": "798e66401da5b817808549aa2f7c8eb0b71785fa",
+      "url": "https://raw.githubusercontent.com/mirage-project/mirage/798e66401da5b817808549aa2f7c8eb0b71785fa/python/mirage/mpk/persistent_kernel.py",
+      "source_sha256": "b9b76ac594d717e20ce77896fe7f512aba8071b4b9daf693a4ebbfaaefa0a68a",
+      "sm120_literal_lines": [],
+      "dispatch_tests": [
+        {
+          "method": "linear_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_sm100"
+          ],
+          "status": "returned"
+        },
+        {
+          "method": "linear_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_sm100"
+          ],
+          "status": "returned"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_with_residual_sm100"
+          ],
+          "status": "returned"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_with_residual_sm100"
+          ],
+          "status": "returned"
+        }
+      ]
+    },
+    {
+      "ref": "refs/heads/glm-sparse-mla",
+      "revision": "63308c6e31820f62c87d5cc685a9b20fc915ddd3",
+      "url": "https://raw.githubusercontent.com/mirage-project/mirage/63308c6e31820f62c87d5cc685a9b20fc915ddd3/python/mirage/mpk/persistent_kernel.py",
+      "source_sha256": "aaa2084841cec0429a65539b9c844dcf45b0901700b356f55540380b6685a25f",
+      "sm120_literal_lines": [],
+      "dispatch_tests": [
+        {
+          "method": "linear_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_sm100"
+          ],
+          "status": "returned"
+        },
+        {
+          "method": "linear_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_sm100"
+          ],
+          "status": "returned"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_with_residual_sm100"
+          ],
+          "status": "returned"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_with_residual_sm100"
+          ],
+          "status": "returned"
+        }
+      ]
+    },
+    {
+      "ref": "refs/heads/glm53-moe-static",
+      "revision": "67c84ddf6a30cb4bc9e404f0152357e098742069",
+      "url": "https://raw.githubusercontent.com/mirage-project/mirage/67c84ddf6a30cb4bc9e404f0152357e098742069/python/mirage/mpk/persistent_kernel.py",
+      "source_sha256": "b9b76ac594d717e20ce77896fe7f512aba8071b4b9daf693a4ebbfaaefa0a68a",
+      "sm120_literal_lines": [],
+      "dispatch_tests": [
+        {
+          "method": "linear_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_sm100"
+          ],
+          "status": "returned"
+        },
+        {
+          "method": "linear_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_sm100"
+          ],
+          "status": "returned"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_with_residual_sm100"
+          ],
+          "status": "returned"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_with_residual_sm100"
+          ],
+          "status": "returned"
+        }
+      ]
+    },
+    {
+      "ref": "refs/heads/glm53flash-all",
+      "revision": "bd397012a30d2664a6ab577bedac8d6cf000e385",
+      "url": "https://raw.githubusercontent.com/mirage-project/mirage/bd397012a30d2664a6ab577bedac8d6cf000e385/python/mirage/mpk/persistent_kernel.py",
+      "source_sha256": "87185291620f239b961e779ba7941cbd04b0735bd2a20c06e5afb5d08ae86197",
+      "sm120_literal_lines": [],
+      "dispatch_tests": [
+        {
+          "method": "linear_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_sm100"
+          ],
+          "status": "returned"
+        },
+        {
+          "method": "linear_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_sm100"
+          ],
+          "status": "returned"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_with_residual_sm100"
+          ],
+          "status": "returned"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_with_residual_sm100"
+          ],
+          "status": "returned"
+        }
+      ]
+    },
+    {
+      "ref": "refs/heads/glm53flash-dsa-pr",
+      "revision": "cd1e25546b163a1e90c3a04ae284cea0667b7d56",
+      "url": "https://raw.githubusercontent.com/mirage-project/mirage/cd1e25546b163a1e90c3a04ae284cea0667b7d56/python/mirage/mpk/persistent_kernel.py",
+      "source_sha256": "87185291620f239b961e779ba7941cbd04b0735bd2a20c06e5afb5d08ae86197",
+      "sm120_literal_lines": [],
+      "dispatch_tests": [
+        {
+          "method": "linear_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_sm100"
+          ],
+          "status": "returned"
+        },
+        {
+          "method": "linear_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_sm100"
+          ],
+          "status": "returned"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_with_residual_sm100"
+          ],
+          "status": "returned"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_with_residual_sm100"
+          ],
+          "status": "returned"
+        }
+      ]
+    },
+    {
+      "ref": "refs/heads/glm53flash-kda",
+      "revision": "2bfd95eadcec130641d561789d004c6843c1e995",
+      "url": "https://raw.githubusercontent.com/mirage-project/mirage/2bfd95eadcec130641d561789d004c6843c1e995/python/mirage/mpk/persistent_kernel.py",
+      "source_sha256": "87185291620f239b961e779ba7941cbd04b0735bd2a20c06e5afb5d08ae86197",
+      "sm120_literal_lines": [],
+      "dispatch_tests": [
+        {
+          "method": "linear_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_sm100"
+          ],
+          "status": "returned"
+        },
+        {
+          "method": "linear_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_sm100"
+          ],
+          "status": "returned"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_with_residual_sm100"
+          ],
+          "status": "returned"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_with_residual_sm100"
+          ],
+          "status": "returned"
+        }
+      ]
+    },
+    {
+      "ref": "refs/heads/glm53flash-mpk",
+      "revision": "0304002cdf188358bf5153d0519365b021f8245c",
+      "url": "https://raw.githubusercontent.com/mirage-project/mirage/0304002cdf188358bf5153d0519365b021f8245c/python/mirage/mpk/persistent_kernel.py",
+      "source_sha256": "b9b76ac594d717e20ce77896fe7f512aba8071b4b9daf693a4ebbfaaefa0a68a",
+      "sm120_literal_lines": [],
+      "dispatch_tests": [
+        {
+          "method": "linear_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_sm100"
+          ],
+          "status": "returned"
+        },
+        {
+          "method": "linear_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_sm100"
+          ],
+          "status": "returned"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_with_residual_sm100"
+          ],
+          "status": "returned"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_with_residual_sm100"
+          ],
+          "status": "returned"
+        }
+      ]
+    },
+    {
+      "ref": "refs/heads/gpt-oss-120b-mxfp4-sm100",
+      "revision": "ae220a843c28f51759bb1125bd573eefcd183349",
+      "url": "https://raw.githubusercontent.com/mirage-project/mirage/ae220a843c28f51759bb1125bd573eefcd183349/python/mirage/mpk/persistent_kernel.py",
+      "source_sha256": "b3dc9233c9e7ade885dfb7e89d404cc6a3477c95a98e81862e7cb84243bb2216",
+      "sm120_literal_lines": [],
+      "dispatch_tests": [
+        {
+          "method": "linear_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_sm100"
+          ],
+          "status": "returned"
+        },
+        {
+          "method": "linear_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_sm100"
+          ],
+          "status": "returned"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_with_residual_sm100"
+          ],
+          "status": "returned"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_with_residual_sm100"
+          ],
+          "status": "returned"
+        }
+      ]
+    },
+    {
+      "ref": "refs/heads/gpt-oss-hopper",
+      "revision": "934128b7fd267914eca823d4f6ad38a6f754065a",
+      "url": "https://raw.githubusercontent.com/mirage-project/mirage/934128b7fd267914eca823d4f6ad38a6f754065a/python/mirage/mpk/persistent_kernel.py",
+      "source_sha256": "e90deebc6d17344bd971893c4452df256c181a4f421a788a3e158c836bd0046a",
+      "sm120_literal_lines": [],
+      "dispatch_tests": [
+        {
+          "method": "linear_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_sm100"
+          ],
+          "status": "returned"
+        },
+        {
+          "method": "linear_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_sm100"
+          ],
+          "status": "returned"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_with_residual_sm100"
+          ],
+          "status": "returned"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_with_residual_sm100"
+          ],
+          "status": "returned"
+        }
+      ]
+    },
+    {
+      "ref": "refs/heads/hopper-template",
+      "revision": "13dc5f10ec992f5c1b7b7e079b24c22f3379afeb",
+      "url": "https://raw.githubusercontent.com/mirage-project/mirage/13dc5f10ec992f5c1b7b7e079b24c22f3379afeb/python/mirage/mpk/persistent_kernel.py",
+      "source_sha256": "f2fc24d7fb485ac6e509938f5c8a601fa64c69dc87e9e93850a9bc9252a332f8",
+      "sm120_literal_lines": [],
+      "dispatch_tests": [
+        {
+          "method": "linear_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_sm100"
+          ],
+          "status": "returned"
+        },
+        {
+          "method": "linear_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_sm100"
+          ],
+          "status": "returned"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_with_residual_sm100"
+          ],
+          "status": "returned"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_with_residual_sm100"
+          ],
+          "status": "returned"
+        }
+      ]
+    },
+    {
+      "ref": "refs/heads/hotfix-max-tensor-dims",
+      "revision": "dcd852e1120ea961d8fc71e2ac954270d45f8692",
+      "url": "https://raw.githubusercontent.com/mirage-project/mirage/dcd852e1120ea961d8fc71e2ac954270d45f8692/python/mirage/mpk/persistent_kernel.py",
+      "source_status": 404
+    },
+    {
+      "ref": "refs/heads/in-place-update",
+      "revision": "0ea9d86198a956a0bb3672b5407a0953fbe48e55",
+      "url": "https://raw.githubusercontent.com/mirage-project/mirage/0ea9d86198a956a0bb3672b5407a0953fbe48e55/python/mirage/mpk/persistent_kernel.py",
+      "source_status": 404
+    },
+    {
+      "ref": "refs/heads/kimi",
+      "revision": "2c494686d01ae5c9ab243067b0ced77f983c6062",
+      "url": "https://raw.githubusercontent.com/mirage-project/mirage/2c494686d01ae5c9ab243067b0ced77f983c6062/python/mirage/mpk/persistent_kernel.py",
+      "source_sha256": "7734e5cbb860bd5b20c4d2f5313b78855e50edf9d71a1d1136826537f9ae33da",
+      "sm120_literal_lines": [],
+      "dispatch_tests": [
+        {
+          "method": "linear_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_sm100"
+          ],
+          "status": "returned"
+        },
+        {
+          "method": "linear_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_sm100"
+          ],
+          "status": "returned"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_with_residual_sm100"
+          ],
+          "status": "returned"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_with_residual_sm100"
+          ],
+          "status": "returned"
+        }
+      ]
+    },
+    {
+      "ref": "refs/heads/linear_cuda",
+      "revision": "1cb6079e6024a13d427bb2f2809a49371f2d3d4a",
+      "url": "https://raw.githubusercontent.com/mirage-project/mirage/1cb6079e6024a13d427bb2f2809a49371f2d3d4a/python/mirage/mpk/persistent_kernel.py",
+      "source_sha256": "3b930fe2f46acdb6396e3930d57c733e1a45f49f3071151f0b1d8353f1ef815d",
+      "sm120_literal_lines": [],
+      "dispatch_tests": [
+        {
+          "method": "linear_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_sm100"
+          ],
+          "status": "returned"
+        },
+        {
+          "method": "linear_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_sm100"
+          ],
+          "status": "returned"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_with_residual_sm100"
+          ],
+          "status": "returned"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_with_residual_sm100"
+          ],
+          "status": "returned"
+        }
+      ]
+    },
+    {
+      "ref": "refs/heads/linear_cutlass",
+      "revision": "904808e81f8bb37ea726cddd69ca24bbca67a855",
+      "url": "https://raw.githubusercontent.com/mirage-project/mirage/904808e81f8bb37ea726cddd69ca24bbca67a855/python/mirage/mpk/persistent_kernel.py",
+      "source_status": 404
+    },
+    {
+      "ref": "refs/heads/linear_fix",
+      "revision": "4ebac152962662824d6e6485e03f4614db092bcd",
+      "url": "https://raw.githubusercontent.com/mirage-project/mirage/4ebac152962662824d6e6485e03f4614db092bcd/python/mirage/mpk/persistent_kernel.py",
+      "source_sha256": "906d37ca8941daded543894c332043acd379fa6ad53237d89d14b52ce8528f1e",
+      "sm120_literal_lines": [],
+      "dispatch_tests": [
+        {
+          "method": "linear_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_sm100"
+          ],
+          "status": "returned"
+        },
+        {
+          "method": "linear_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_sm100"
+          ],
+          "status": "returned"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_with_residual_sm100"
+          ],
+          "status": "returned"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_with_residual_sm100"
+          ],
+          "status": "returned"
+        }
+      ]
+    },
+    {
+      "ref": "refs/heads/linear_profiling",
+      "revision": "e6185981d4030664c30a8773a2ff7573e068d65c",
+      "url": "https://raw.githubusercontent.com/mirage-project/mirage/e6185981d4030664c30a8773a2ff7573e068d65c/python/mirage/mpk/persistent_kernel.py",
+      "source_status": 404
+    },
+    {
+      "ref": "refs/heads/lithos",
+      "revision": "1aa125e22e531219cb02710d1533912bc3f64669",
+      "url": "https://raw.githubusercontent.com/mirage-project/mirage/1aa125e22e531219cb02710d1533912bc3f64669/python/mirage/mpk/persistent_kernel.py",
+      "source_status": 404
+    },
+    {
+      "ref": "refs/heads/low_latency",
+      "revision": "0590798d15a3588b1072f04bdf2c9edf3c59e316",
+      "url": "https://raw.githubusercontent.com/mirage-project/mirage/0590798d15a3588b1072f04bdf2c9edf3c59e316/python/mirage/mpk/persistent_kernel.py",
+      "source_sha256": "685e86c7a21c66586713bf6cbf8349538e4f4613c1496f8672dfdb03888df8c5",
+      "sm120_literal_lines": [],
+      "dispatch_tests": [
+        {
+          "method": "linear_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_sm100"
+          ],
+          "status": "returned"
+        },
+        {
+          "method": "linear_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_sm100"
+          ],
+          "status": "returned"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_with_residual_sm100"
+          ],
+          "status": "returned"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_with_residual_sm100"
+          ],
+          "status": "returned"
+        }
+      ]
+    },
+    {
+      "ref": "refs/heads/mHC",
+      "revision": "9eb5c496a19468aef618746f20edc169df7b4fae",
+      "url": "https://raw.githubusercontent.com/mirage-project/mirage/9eb5c496a19468aef618746f20edc169df7b4fae/python/mirage/mpk/persistent_kernel.py",
+      "source_sha256": "ec5583fa01e49aec6987c64484f8e3aa02525fe9f33a724383adc816414e2b5d",
+      "sm120_literal_lines": [],
+      "dispatch_tests": [
+        {
+          "method": "linear_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_sm100"
+          ],
+          "status": "returned"
+        },
+        {
+          "method": "linear_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_sm100"
+          ],
+          "status": "returned"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_with_residual_sm100"
+          ],
+          "status": "returned"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_with_residual_sm100"
+          ],
+          "status": "returned"
+        }
+      ]
+    },
+    {
+      "ref": "refs/heads/main",
+      "revision": "ffe38dff251017cdddeb1891cc808b43e7f51f25",
+      "url": "https://raw.githubusercontent.com/mirage-project/mirage/ffe38dff251017cdddeb1891cc808b43e7f51f25/python/mirage/mpk/persistent_kernel.py",
+      "source_sha256": "21603261ff1f6b805f43f77e050a4ef4f529a4485a6334eacc580e27a1f3b068",
+      "sm120_literal_lines": [],
+      "dispatch_tests": [
+        {
+          "method": "linear_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_sm100"
+          ],
+          "status": "returned"
+        },
+        {
+          "method": "linear_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_sm100"
+          ],
+          "status": "returned"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_with_residual_sm100"
+          ],
+          "status": "returned"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_with_residual_sm100"
+          ],
+          "status": "returned"
+        }
+      ]
+    },
+    {
+      "ref": "refs/heads/main-to-evaluation",
+      "revision": "4ff95eb20798e34d7b7b43559f761c9b74890902",
+      "url": "https://raw.githubusercontent.com/mirage-project/mirage/4ff95eb20798e34d7b7b43559f761c9b74890902/python/mirage/mpk/persistent_kernel.py",
+      "source_status": 404
+    },
+    {
+      "ref": "refs/heads/mem-est",
+      "revision": "938d61bc15d49ea357e0a32d6308502bfd8a31d2",
+      "url": "https://raw.githubusercontent.com/mirage-project/mirage/938d61bc15d49ea357e0a32d6308502bfd8a31d2/python/mirage/mpk/persistent_kernel.py",
+      "source_status": 404
+    },
+    {
+      "ref": "refs/heads/mk-cost-prefetch",
+      "revision": "9f89eb963598368090d268d353fb550d4f4bd4a3",
+      "url": "https://raw.githubusercontent.com/mirage-project/mirage/9f89eb963598368090d268d353fb550d4f4bd4a3/python/mirage/mpk/persistent_kernel.py",
+      "source_sha256": "87185291620f239b961e779ba7941cbd04b0735bd2a20c06e5afb5d08ae86197",
+      "sm120_literal_lines": [],
+      "dispatch_tests": [
+        {
+          "method": "linear_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_sm100"
+          ],
+          "status": "returned"
+        },
+        {
+          "method": "linear_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_sm100"
+          ],
+          "status": "returned"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_with_residual_sm100"
+          ],
+          "status": "returned"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_with_residual_sm100"
+          ],
+          "status": "returned"
+        }
+      ]
+    },
+    {
+      "ref": "refs/heads/mk-k3-layers",
+      "revision": "e30dc2dd7fbc13a6da9bee0abb835fac57fc9784",
+      "url": "https://raw.githubusercontent.com/mirage-project/mirage/e30dc2dd7fbc13a6da9bee0abb835fac57fc9784/python/mirage/mpk/persistent_kernel.py",
+      "source_sha256": "b9b76ac594d717e20ce77896fe7f512aba8071b4b9daf693a4ebbfaaefa0a68a",
+      "sm120_literal_lines": [],
+      "dispatch_tests": [
+        {
+          "method": "linear_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_sm100"
+          ],
+          "status": "returned"
+        },
+        {
+          "method": "linear_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_sm100"
+          ],
+          "status": "returned"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_with_residual_sm100"
+          ],
+          "status": "returned"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_with_residual_sm100"
+          ],
+          "status": "returned"
+        }
+      ]
+    },
+    {
+      "ref": "refs/heads/mk-sched",
+      "revision": "56a1ca04c294d808b77d1cbec6af4da2eef4aec8",
+      "url": "https://raw.githubusercontent.com/mirage-project/mirage/56a1ca04c294d808b77d1cbec6af4da2eef4aec8/python/mirage/mpk/persistent_kernel.py",
+      "source_sha256": "87185291620f239b961e779ba7941cbd04b0735bd2a20c06e5afb5d08ae86197",
+      "sm120_literal_lines": [],
+      "dispatch_tests": [
+        {
+          "method": "linear_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_sm100"
+          ],
+          "status": "returned"
+        },
+        {
+          "method": "linear_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_sm100"
+          ],
+          "status": "returned"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_with_residual_sm100"
+          ],
+          "status": "returned"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_with_residual_sm100"
+          ],
+          "status": "returned"
+        }
+      ]
+    },
+    {
+      "ref": "refs/heads/mocha",
+      "revision": "5b3acb6c11d986cedfa099c47f5f6e77b8183865",
+      "url": "https://raw.githubusercontent.com/mirage-project/mirage/5b3acb6c11d986cedfa099c47f5f6e77b8183865/python/mirage/mpk/persistent_kernel.py",
+      "source_sha256": "0f574212cd928668b05e5bdfae83d24bc13ea5af10014e6b5f482bc58616ab2b",
+      "sm120_literal_lines": [
+        "elif target_cc == 120:",
+        "\"-arch=sm_120a\",",
+        "\"-gencode=arch=compute_120a,code=sm_120a\",",
+        "elif self.target_cc >= 80 and self.target_cc < 90 or self.target_cc == 120:",
+        "elif self.target_cc >= 80 and self.target_cc < 90 or self.target_cc == 120:"
+      ],
+      "dispatch_tests": [
+        {
+          "method": "linear_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear"
+          ],
+          "status": "returned"
+        },
+        {
+          "method": "linear_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear"
+          ],
+          "status": "returned"
+        },
+        {
+          "method": "linear_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_sm100"
+          ],
+          "status": "returned"
+        },
+        {
+          "method": "linear_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_sm100"
+          ],
+          "status": "returned"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_with_residual"
+          ],
+          "status": "returned"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_with_residual"
+          ],
+          "status": "returned"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_with_residual_sm100"
+          ],
+          "status": "returned"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_with_residual_sm100"
+          ],
+          "status": "returned"
+        }
+      ]
+    },
+    {
+      "ref": "refs/heads/more_workers",
+      "revision": "a9aec1b9980434f6753efcff8d4e25eb5a591c35",
+      "url": "https://raw.githubusercontent.com/mirage-project/mirage/a9aec1b9980434f6753efcff8d4e25eb5a591c35/python/mirage/mpk/persistent_kernel.py",
+      "source_status": 404
+    },
+    {
+      "ref": "refs/heads/mpk",
+      "revision": "2edbcf4035d61b66fc16a1d36ffab41c4c401549",
+      "url": "https://raw.githubusercontent.com/mirage-project/mirage/2edbcf4035d61b66fc16a1d36ffab41c4c401549/python/mirage/mpk/persistent_kernel.py",
+      "source_sha256": "b9b76ac594d717e20ce77896fe7f512aba8071b4b9daf693a4ebbfaaefa0a68a",
+      "sm120_literal_lines": [],
+      "dispatch_tests": [
+        {
+          "method": "linear_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_sm100"
+          ],
+          "status": "returned"
+        },
+        {
+          "method": "linear_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_sm100"
+          ],
+          "status": "returned"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_with_residual_sm100"
+          ],
+          "status": "returned"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_with_residual_sm100"
+          ],
+          "status": "returned"
+        }
+      ]
+    },
+    {
+      "ref": "refs/heads/mv_triton_rt",
+      "revision": "0a1551fc0c2692dc618fcb0068e082ae1128bd98",
+      "url": "https://raw.githubusercontent.com/mirage-project/mirage/0a1551fc0c2692dc618fcb0068e082ae1128bd98/python/mirage/mpk/persistent_kernel.py",
+      "source_status": 404
+    },
+    {
+      "ref": "refs/heads/ncu_profile",
+      "revision": "2c3a32624378e513a70e6835145bcbcd5956358b",
+      "url": "https://raw.githubusercontent.com/mirage-project/mirage/2c3a32624378e513a70e6835145bcbcd5956358b/python/mirage/mpk/persistent_kernel.py",
+      "source_status": 404
+    },
+    {
+      "ref": "refs/heads/nvfp4_linear",
+      "revision": "c6c3ff7306ce42ea01b1e2b9522169c71c6957ef",
+      "url": "https://raw.githubusercontent.com/mirage-project/mirage/c6c3ff7306ce42ea01b1e2b9522169c71c6957ef/python/mirage/mpk/persistent_kernel.py",
+      "source_sha256": "847a596af5f4a8a8e6c2998b4f8570c2f718f44ad111732ef581624a03c5cc2d",
+      "sm120_literal_lines": [],
+      "dispatch_tests": [
+        {
+          "method": "linear_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": ""
+        },
+        {
+          "method": "linear_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": ""
+        },
+        {
+          "method": "linear_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_sm100"
+          ],
+          "status": "returned"
+        },
+        {
+          "method": "linear_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_sm100"
+          ],
+          "status": "returned"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": ""
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": ""
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_with_residual_sm100"
+          ],
+          "status": "returned"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_with_residual_sm100"
+          ],
+          "status": "returned"
+        }
+      ]
+    },
+    {
+      "ref": "refs/heads/nvfp4_linear_cuda",
+      "revision": "f3710c8a5f7cda4dc171aff9f2869cf428b50476",
+      "url": "https://raw.githubusercontent.com/mirage-project/mirage/f3710c8a5f7cda4dc171aff9f2869cf428b50476/python/mirage/mpk/persistent_kernel.py",
+      "source_sha256": "bb5e6bd1e5bbb288da26ac680faacc011d7fb71e92385e8b767fde57862453af",
+      "sm120_literal_lines": [],
+      "dispatch_tests": [
+        {
+          "method": "linear_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_sm100"
+          ],
+          "status": "returned"
+        },
+        {
+          "method": "linear_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_sm100"
+          ],
+          "status": "returned"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_with_residual_sm100"
+          ],
+          "status": "returned"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_with_residual_sm100"
+          ],
+          "status": "returned"
+        }
+      ]
+    },
+    {
+      "ref": "refs/heads/online-serving-ci",
+      "revision": "f639a466e3b45c92ea079f4cbc79fabeb1b8f448",
+      "url": "https://raw.githubusercontent.com/mirage-project/mirage/f639a466e3b45c92ea079f4cbc79fabeb1b8f448/python/mirage/mpk/persistent_kernel.py",
+      "source_sha256": "04d361e00ac8e40b0ad5fc8f95c6fec2159d2f49b5d40b92a55a60d1776afe3a",
+      "sm120_literal_lines": [],
+      "dispatch_tests": [
+        {
+          "method": "linear_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_sm100"
+          ],
+          "status": "returned"
+        },
+        {
+          "method": "linear_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_sm100"
+          ],
+          "status": "returned"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_with_residual_sm100"
+          ],
+          "status": "returned"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_with_residual_sm100"
+          ],
+          "status": "returned"
+        }
+      ]
+    },
+    {
+      "ref": "refs/heads/path_fix",
+      "revision": "4d64e45320a672ea13a4463dffaadb7a402cab29",
+      "url": "https://raw.githubusercontent.com/mirage-project/mirage/4d64e45320a672ea13a4463dffaadb7a402cab29/python/mirage/mpk/persistent_kernel.py",
+      "source_status": 404
+    },
+    {
+      "ref": "refs/heads/perf/dpskv3",
+      "revision": "8e24a9d5f1cfb369e358f44137e2f1518bbe3121",
+      "url": "https://raw.githubusercontent.com/mirage-project/mirage/8e24a9d5f1cfb369e358f44137e2f1518bbe3121/python/mirage/mpk/persistent_kernel.py",
+      "source_sha256": "568c214947eb1f27028f4adfc492e93d01244c0237c5f915707963ffe48b6ced",
+      "sm120_literal_lines": [],
+      "dispatch_tests": [
+        {
+          "method": "linear_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_sm100"
+          ],
+          "status": "returned"
+        },
+        {
+          "method": "linear_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_sm100"
+          ],
+          "status": "returned"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_with_residual_sm100"
+          ],
+          "status": "returned"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_with_residual_sm100"
+          ],
+          "status": "returned"
+        }
+      ]
+    },
+    {
+      "ref": "refs/heads/pp-demo",
+      "revision": "ee5dedf0094703271be31af1a54d30fdea62ce02",
+      "url": "https://raw.githubusercontent.com/mirage-project/mirage/ee5dedf0094703271be31af1a54d30fdea62ce02/python/mirage/mpk/persistent_kernel.py",
+      "source_status": 404
+    },
+    {
+      "ref": "refs/heads/pp-refactor",
+      "revision": "d42f18b7df6247421ae0cf4aa004421895e02895",
+      "url": "https://raw.githubusercontent.com/mirage-project/mirage/d42f18b7df6247421ae0cf4aa004421895e02895/python/mirage/mpk/persistent_kernel.py",
+      "source_status": 404
+    },
+    {
+      "ref": "refs/heads/program_partitioning",
+      "revision": "87d07476ddc03205e0039f8e7cdba2b2087d86a6",
+      "url": "https://raw.githubusercontent.com/mirage-project/mirage/87d07476ddc03205e0039f8e7cdba2b2087d86a6/python/mirage/mpk/persistent_kernel.py",
+      "source_status": 404
+    },
+    {
+      "ref": "refs/heads/quant",
+      "revision": "355807e69e79687b9bb7e656ddd78cbc7ebf7ea2",
+      "url": "https://raw.githubusercontent.com/mirage-project/mirage/355807e69e79687b9bb7e656ddd78cbc7ebf7ea2/python/mirage/mpk/persistent_kernel.py",
+      "source_status": 404
+    },
+    {
+      "ref": "refs/heads/qwen_triton",
+      "revision": "dc10f665e4a4c846dc03c1771812561a1a2c8196",
+      "url": "https://raw.githubusercontent.com/mirage-project/mirage/dc10f665e4a4c846dc03c1771812561a1a2c8196/python/mirage/mpk/persistent_kernel.py",
+      "source_status": 404
+    },
+    {
+      "ref": "refs/heads/remove-fast-math",
+      "revision": "d5b819febafa99704d4c4679a073527ee9d6ffda",
+      "url": "https://raw.githubusercontent.com/mirage-project/mirage/d5b819febafa99704d4c4679a073527ee9d6ffda/python/mirage/mpk/persistent_kernel.py",
+      "source_status": 404
+    },
+    {
+      "ref": "refs/heads/revert-228-ci",
+      "revision": "223ae169ece1122772a2d34e5e156b62ce8b6783",
+      "url": "https://raw.githubusercontent.com/mirage-project/mirage/223ae169ece1122772a2d34e5e156b62ce8b6783/python/mirage/mpk/persistent_kernel.py",
+      "source_status": 404
+    },
+    {
+      "ref": "refs/heads/runtime_python",
+      "revision": "90f585ad872ddcfa98c0666627a95777ec86bd12",
+      "url": "https://raw.githubusercontent.com/mirage-project/mirage/90f585ad872ddcfa98c0666627a95777ec86bd12/python/mirage/mpk/persistent_kernel.py",
+      "source_status": 404
+    },
+    {
+      "ref": "refs/heads/runtime_refactor",
+      "revision": "0eadb3fd4100ec7a2bb8385e697fdb2da125d912",
+      "url": "https://raw.githubusercontent.com/mirage-project/mirage/0eadb3fd4100ec7a2bb8385e697fdb2da125d912/python/mirage/mpk/persistent_kernel.py",
+      "source_sha256": "65b7e68ec147275dbc775f04c954dfc0ba31bc50e8ab0673cdaf87183d623d4e",
+      "sm120_literal_lines": [],
+      "dispatch_tests": [
+        {
+          "method": "linear_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_sm100"
+          ],
+          "status": "returned"
+        },
+        {
+          "method": "linear_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_sm100"
+          ],
+          "status": "returned"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_with_residual_sm100"
+          ],
+          "status": "returned"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_with_residual_sm100"
+          ],
+          "status": "returned"
+        }
+      ]
+    },
+    {
+      "ref": "refs/heads/scratch_compiler",
+      "revision": "0e10998ed5108229d4ba8ba6313d1c988bc7c7b9",
+      "url": "https://raw.githubusercontent.com/mirage-project/mirage/0e10998ed5108229d4ba8ba6313d1c988bc7c7b9/python/mirage/mpk/persistent_kernel.py",
+      "source_sha256": "091a43fef8668c21c9f2f7aafb839babb6d31caa362d9639ec92726cebac61a8",
+      "sm120_literal_lines": [],
+      "dispatch_tests": [
+        {
+          "method": "linear_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_sm100"
+          ],
+          "status": "returned"
+        },
+        {
+          "method": "linear_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_sm100"
+          ],
+          "status": "returned"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_with_residual_sm100"
+          ],
+          "status": "returned"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_with_residual_sm100"
+          ],
+          "status": "returned"
+        }
+      ]
+    },
+    {
+      "ref": "refs/heads/search_local",
+      "revision": "66ce69d5947a90ccae9eb2d27b3d6d718c1b5adc",
+      "url": "https://raw.githubusercontent.com/mirage-project/mirage/66ce69d5947a90ccae9eb2d27b3d6d718c1b5adc/python/mirage/mpk/persistent_kernel.py",
+      "source_status": 404
+    },
+    {
+      "ref": "refs/heads/sharp-elion",
+      "revision": "bf32f8208c15fd72bf1729df21bc284b480d166e",
+      "url": "https://raw.githubusercontent.com/mirage-project/mirage/bf32f8208c15fd72bf1729df21bc284b480d166e/python/mirage/mpk/persistent_kernel.py",
+      "source_sha256": "1fdfbe140ad1ae932350a747a3d853add8f58e690985f812d0c1cff085f8da2a",
+      "sm120_literal_lines": [],
+      "dispatch_tests": [
+        {
+          "method": "linear_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_sm100"
+          ],
+          "status": "returned"
+        },
+        {
+          "method": "linear_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_sm100"
+          ],
+          "status": "returned"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_with_residual_sm100"
+          ],
+          "status": "returned"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_with_residual_sm100"
+          ],
+          "status": "returned"
+        }
+      ]
+    },
+    {
+      "ref": "refs/heads/split_kernel",
+      "revision": "a86a8734743f2eb372b155d4cc0543fefcc5467a",
+      "url": "https://raw.githubusercontent.com/mirage-project/mirage/a86a8734743f2eb372b155d4cc0543fefcc5467a/python/mirage/mpk/persistent_kernel.py",
+      "source_status": 404
+    },
+    {
+      "ref": "refs/heads/sqrt_square",
+      "revision": "dfa2e36aa93c548702bbe6e4d8b93c64455d7d31",
+      "url": "https://raw.githubusercontent.com/mirage-project/mirage/dfa2e36aa93c548702bbe6e4d8b93c64455d7d31/python/mirage/mpk/persistent_kernel.py",
+      "source_status": 404
+    },
+    {
+      "ref": "refs/heads/superoptimizer_ir",
+      "revision": "a20d78c7b741f0ff41b6a9b81b70057739100e40",
+      "url": "https://raw.githubusercontent.com/mirage-project/mirage/a20d78c7b741f0ff41b6a9b81b70057739100e40/python/mirage/mpk/persistent_kernel.py",
+      "source_sha256": "192d62f517f8adb45bd630013188887beb9a2598ebfcd83796323096b7783bdd",
+      "sm120_literal_lines": [],
+      "dispatch_tests": [
+        {
+          "method": "linear_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_sm100"
+          ],
+          "status": "returned"
+        },
+        {
+          "method": "linear_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_sm100"
+          ],
+          "status": "returned"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_with_residual_sm100"
+          ],
+          "status": "returned"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_with_residual_sm100"
+          ],
+          "status": "returned"
+        }
+      ]
+    },
+    {
+      "ref": "refs/heads/tgx-osdi26-ae",
+      "revision": "8b981a44959727b9a31873cd78cf8cd80ab97e65",
+      "url": "https://raw.githubusercontent.com/mirage-project/mirage/8b981a44959727b9a31873cd78cf8cd80ab97e65/python/mirage/mpk/persistent_kernel.py",
+      "source_sha256": "9c14f150831a70c511b1b85442d55121337168895e802d01cbceb5db19582e27",
+      "sm120_literal_lines": [],
+      "dispatch_tests": [
+        {
+          "method": "linear_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_sm100"
+          ],
+          "status": "returned"
+        },
+        {
+          "method": "linear_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_sm100"
+          ],
+          "status": "returned"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_with_residual_sm100"
+          ],
+          "status": "returned"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_with_residual_sm100"
+          ],
+          "status": "returned"
+        }
+      ]
+    },
+    {
+      "ref": "refs/heads/thread-limit",
+      "revision": "aad301b3a43b319c40d9e03b4b2264645d9149c1",
+      "url": "https://raw.githubusercontent.com/mirage-project/mirage/aad301b3a43b319c40d9e03b4b2264645d9149c1/python/mirage/mpk/persistent_kernel.py",
+      "source_status": 404
+    },
+    {
+      "ref": "refs/heads/threadblock-hash",
+      "revision": "19fc63f46d0d20d36eb8afca2a60a459234e9cad",
+      "url": "https://raw.githubusercontent.com/mirage-project/mirage/19fc63f46d0d20d36eb8afca2a60a459234e9cad/python/mirage/mpk/persistent_kernel.py",
+      "source_status": 404
+    },
+    {
+      "ref": "refs/heads/tmp/dpskv3-kernels",
+      "revision": "2ca0ae35d39f18c850e1b9a611ea5d95fd9dbc49",
+      "url": "https://raw.githubusercontent.com/mirage-project/mirage/2ca0ae35d39f18c850e1b9a611ea5d95fd9dbc49/python/mirage/mpk/persistent_kernel.py",
+      "source_sha256": "1b9eb257386eb605236a5a9a09734155f96554f56772560e25bf766b7e85dd67",
+      "sm120_literal_lines": [],
+      "dispatch_tests": [
+        {
+          "method": "linear_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_sm100"
+          ],
+          "status": "returned"
+        },
+        {
+          "method": "linear_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_sm100"
+          ],
+          "status": "returned"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_with_residual_sm100"
+          ],
+          "status": "returned"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_with_residual_sm100"
+          ],
+          "status": "returned"
+        }
+      ]
+    },
+    {
+      "ref": "refs/heads/tmp/dpskv4_tasks",
+      "revision": "2385431c89e69f0bcc7e2f92c33940c15aa8e001",
+      "url": "https://raw.githubusercontent.com/mirage-project/mirage/2385431c89e69f0bcc7e2f92c33940c15aa8e001/python/mirage/mpk/persistent_kernel.py",
+      "source_sha256": "e65c4bfbbba17411e15b50592de00a2fb251be71d17241dd74a5d01d522f47e1",
+      "sm120_literal_lines": [],
+      "dispatch_tests": [
+        {
+          "method": "linear_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_sm100"
+          ],
+          "status": "returned"
+        },
+        {
+          "method": "linear_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_sm100"
+          ],
+          "status": "returned"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_with_residual_sm100"
+          ],
+          "status": "returned"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_with_residual_sm100"
+          ],
+          "status": "returned"
+        }
+      ]
+    },
+    {
+      "ref": "refs/heads/topk_sigmoid_optimization",
+      "revision": "24a00f8a3089cc597191fa93a5409f1cffb470b4",
+      "url": "https://raw.githubusercontent.com/mirage-project/mirage/24a00f8a3089cc597191fa93a5409f1cffb470b4/python/mirage/mpk/persistent_kernel.py",
+      "source_sha256": "9c14f150831a70c511b1b85442d55121337168895e802d01cbceb5db19582e27",
+      "sm120_literal_lines": [],
+      "dispatch_tests": [
+        {
+          "method": "linear_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_sm100"
+          ],
+          "status": "returned"
+        },
+        {
+          "method": "linear_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_sm100"
+          ],
+          "status": "returned"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_with_residual_sm100"
+          ],
+          "status": "returned"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_with_residual_sm100"
+          ],
+          "status": "returned"
+        }
+      ]
+    },
+    {
+      "ref": "refs/heads/tpu",
+      "revision": "bbaf8b492dbb55956cf75ecd3c7b06267bd9644b",
+      "url": "https://raw.githubusercontent.com/mirage-project/mirage/bbaf8b492dbb55956cf75ecd3c7b06267bd9644b/python/mirage/mpk/persistent_kernel.py",
+      "source_sha256": "21603261ff1f6b805f43f77e050a4ef4f529a4485a6334eacc580e27a1f3b068",
+      "sm120_literal_lines": [],
+      "dispatch_tests": [
+        {
+          "method": "linear_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_sm100"
+          ],
+          "status": "returned"
+        },
+        {
+          "method": "linear_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_sm100"
+          ],
+          "status": "returned"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": "Unsupported compute capability: 120"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_with_residual_sm100"
+          ],
+          "status": "returned"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_with_residual_sm100"
+          ],
+          "status": "returned"
+        }
+      ]
+    },
+    {
+      "ref": "refs/heads/triton",
+      "revision": "5422d3f1491f8f62b78dc7490e2facd3e95a3b4c",
+      "url": "https://raw.githubusercontent.com/mirage-project/mirage/5422d3f1491f8f62b78dc7490e2facd3e95a3b4c/python/mirage/mpk/persistent_kernel.py",
+      "source_status": 404
+    },
+    {
+      "ref": "refs/heads/triton_ws_fix",
+      "revision": "4d9cd03b6a0db1114d1a08413d58f967d92b7cde",
+      "url": "https://raw.githubusercontent.com/mirage-project/mirage/4d9cd03b6a0db1114d1a08413d58f967d92b7cde/python/mirage/mpk/persistent_kernel.py",
+      "source_status": 404
+    },
+    {
+      "ref": "refs/heads/update_schedulers",
+      "revision": "ee182a200b9beeb316dcd8d69790dc71e15f6aca",
+      "url": "https://raw.githubusercontent.com/mirage-project/mirage/ee182a200b9beeb316dcd8d69790dc71e15f6aca/python/mirage/mpk/persistent_kernel.py",
+      "source_status": 404
+    },
+    {
+      "ref": "refs/heads/update_tests",
+      "revision": "a911a8f59f23ade2ccfaccbd5e9d56c8912e3c67",
+      "url": "https://raw.githubusercontent.com/mirage-project/mirage/a911a8f59f23ade2ccfaccbd5e9d56c8912e3c67/python/mirage/mpk/persistent_kernel.py",
+      "source_status": 404
+    },
+    {
+      "ref": "refs/heads/visualizer",
+      "revision": "cbdbf81e4f665e5ae733e4458e75effdd917c7a2",
+      "url": "https://raw.githubusercontent.com/mirage-project/mirage/cbdbf81e4f665e5ae733e4458e75effdd917c7a2/python/mirage/mpk/persistent_kernel.py",
+      "source_status": 404
+    },
+    {
+      "ref": "refs/heads/viz_debug",
+      "revision": "b94996a7e23b3d06a370cfb8e94c4e62a702696c",
+      "url": "https://raw.githubusercontent.com/mirage-project/mirage/b94996a7e23b3d06a370cfb8e94c4e62a702696c/python/mirage/mpk/persistent_kernel.py",
+      "source_status": 404
+    },
+    {
+      "ref": "refs/heads/wmdi-patch-1",
+      "revision": "4044e29d6c41bdbaea972bcfcbb83f469aef8e19",
+      "url": "https://raw.githubusercontent.com/mirage-project/mirage/4044e29d6c41bdbaea972bcfcbb83f469aef8e19/python/mirage/mpk/persistent_kernel.py",
+      "source_status": 404
+    },
+    {
+      "ref": "refs/heads/xinhaoc-dev",
+      "revision": "65ba753da6a8c44c135c20d5b9512431d290ab69",
+      "url": "https://raw.githubusercontent.com/mirage-project/mirage/65ba753da6a8c44c135c20d5b9512431d290ab69/python/mirage/mpk/persistent_kernel.py",
+      "source_sha256": "a83dc6877b3aac5bf85da9082a355fc1133f74f2250fd498687d0a4e8db80dfb",
+      "sm120_literal_lines": [],
+      "dispatch_tests": [
+        {
+          "method": "linear_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": ""
+        },
+        {
+          "method": "linear_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": ""
+        },
+        {
+          "method": "linear_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_sm100"
+          ],
+          "status": "returned"
+        },
+        {
+          "method": "linear_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_sm100"
+          ],
+          "status": "returned"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": ""
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 120,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "status": "AssertionError",
+          "error": ""
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": false,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_with_residual_sm100"
+          ],
+          "status": "returned"
+        },
+        {
+          "method": "linear_with_residual_layer",
+          "target_cc": 100,
+          "use_cutlass_kernel": true,
+          "boundary": "actual source function with inert graph/tensor objects; no GPU execution",
+          "tasks": [
+            "linear_with_residual_sm100"
+          ],
+          "status": "returned"
+        }
+      ]
+    }
+  ]
+}
