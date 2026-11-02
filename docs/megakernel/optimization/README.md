@@ -2,8 +2,11 @@
 
 Optimize the pinned qualified DPS engine in place. Upstream stays at
 `5bb05f54c1339a8d1ccc8968ca2278772f38b120`; no source or precision switch
-replaces the reference. The operator target is 1.3 times 511.2, or
-**664.56 output token/s** at 128 input / 128 output, B1.
+replaces the reference. The lane's stop condition was 1.3 times 511.2, or
+**664.56 output token/s** at 128 input / 128 output, B1. Claude wrote that number
+into the brief and wrongly labelled it the operator's target; the operator did
+not set it. The design's acceptance line is at least 1.3x the strongest
+same-hardware baseline, which this result does not meet.
 
 Each experiment changes one named parameter relative to its recorded parent.
 Every eligible result must independently pass all 320 short-reference tokens,
@@ -173,8 +176,9 @@ residual. Versus the static timestamp control, prefill-to-first-output drops
 from prompt scheduling/cache reuse, not launch elimination or an OS change.
 These are device phase measurements, not externally streamed response times.
 
-The cumulative B1 result exceeds 664.56, so optimization **stops here as the
-operator requested**. No further cluster/register/tile or B4/B16 experiments
+The cumulative B1 result exceeds 664.56, so this pass **stopped there under
+that brief condition**, not at the operator's request; Claude's next brief
+asks for batching. No further cluster/register/tile or B4/B16 experiments
 are claimed. The requested native gate also passes; see the matched comparison below. The established
 SGLang comparison is 757.3 tok/s; this 740.884 result remains about 2.2%
 below it and does not replace its measurement with a new benchmark.
