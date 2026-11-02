@@ -459,6 +459,14 @@
     "source": "docs/audit/2026-11-01-parallel-rm.md",
     "serve_A12": "Standalone parallel builder writes before creating output dir; complete ordered prepare/build recipe succeeds. Owner initializes output or documents prerequisite; no product fix by test lane.",
     "l2_A13": "Exact ELF section bytes and section-family sums still need distinct labels; preserve original measurements.",
-    "scope": "Audit build failures and their corrected retries are separate from current passing CPU all run"
+    "scope": "Audit build failures and their corrected retries are separate from current passing CPU all run",
+    "control_protocol_refresh": {
+      "source": "docs/audit/2026-11-01-control-repro.md",
+      "sha256": "d5514ddb79a75903eeb5de8359f3942520b423633923bd3108500dc7a2229727",
+      "scope": "Published audit readback only; no audit/GPU rerun by test lane",
+      "test_selector": "Closed: fifteen-patch record selector and prior 11/13 schemas independently checked",
+      "serve_perf_A12": "Archived-input frozen-protocol regeneration misses serve/perf/metrics.py; fresh baseline recipe writes output before mkdir. Owner correction; frozen client itself passes CPU metric witness",
+      "performance_A07_A08_A09": "Future frozen client corrects actual-send TTFT/open-loop window; historical perf source/results migration and interval clipping remain open"
+    }
   }
 }

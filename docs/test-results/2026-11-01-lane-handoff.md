@@ -24,3 +24,15 @@ norm weights; the default 384-thread AlpinDale reduction loses 128 peak
 positions in the CPU witness. Owner fixes/requalifies; no cause for all
 historical mismatches or eligible speedup is inferred. See
 [backend gate](../megakernel/README.md). No GPU was run by this lane.
+
+Latest audit follow-up ([control/provenance audit](../audit/2026-11-01-control-repro.md)):
+A12 remains with serve/perf: regenerating the frozen throughput client from
+archived committed inputs fails because `serve/perf/metrics.py` is absent;
+the frozen client itself passes the audit's CPU metric counterexample.
+The complete fresh throughput baseline recipe also writes `qwen-gpu.h`
+before creating its output directory. Owners publish exact generation inputs
+and executable fresh-stage prerequisites. A07/A08 are partially corrected
+in the future frozen client, while historical perf implementation/results
+and A09 interval accounting still need owner migration. These are independent
+audit findings, not failures of this fresh CPU suite or new GPU executions.
+The test-owned 15-patch selector/schema finding is independently closed.
