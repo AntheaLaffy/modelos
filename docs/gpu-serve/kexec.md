@@ -685,3 +685,53 @@ state, arbitrary crash recovery or native GB10 claim is added.
 剩余请求交付仅为2.560/2.860秒，且 ModelOS逐 token命令更慢，因此尚无整体性能
 优势或1.3倍目标的证据。下一步应分解并修复这项命令开销，再去掉诊断日志和重连
 策略的影响做公平性能比较；GPU资源生命周期仍未接管。
+
+
+## Correcting unmatched CPU proof load in the GPU serving profile
+
+The [completion-wait experiment](../../serve/gpu-kexec/experiments/state-cost/README.md)
+finds that the previous GPU-profile ModelOS path launched four continuously
+running integer CPU proof workers, while the Linux control did not. The original
+checksum hypothesis is contradicted: a real initial trace measures2.511us CRC
+against7.361ms completion wait,1.206ms inside the GPU bracket, and one positive
+cond_resched return per command. The unnecessary hot-state optimization was
+removed; checksum/ACK/recovery semantics remain unchanged.
+
+Unused GPU-profile workers now park interruptibly by default. The existing CPU
+serving path remains unchanged; an explicit modelos_kexec_busy_probe reproduces
+the former load for attribution. The final same-image busy/parked and full-Linux
+matrix has3 independent guests per condition. All4032 logical tokens/2304 new
+receiver outputs pass,18 wire replays deduplicate without extra compute, stale
+generations reject, and all final request checkpoints have identical valid bytes.
+Native QMP captures timing/checkpoint memory only after client completion.
+
+Median command time drops from7.807ms with proof load to4.653ms parked; full
+Linux is4.638ms. GPU brackets stay about1.21/1.19/1.19ms, while successful
+cond_resched returns fall from1 to0. Client HANDOFF→all-remaining-request
+completion improves2.523→1.750s (1.442x over the old internal load). Post-first-
+token drain is1.280s on parked ModelOS versus1.269s on Linux: approximately equal,
+not an intrinsic OS win. The shorter ModelOS boot/reconnect profile is still not
+a tuned-Linux startup comparison. This fixes an unfair artifact condition; it
+does not prove the target1.3x advantage over existing systems.
+
+Both corrected paths still wait about4.64ms for a1.19ms GPU timer bracket. The
+remaining gap includes dispatch/pre-post-bracket/coherence/completion and cannot
+be labelled pure CPU time. That common queue/streaming granularity is the next
+performance target. Per-token CRC+ACK costs only about1.3–1.5ms across all256
+commands; no integrity check should be removed on the earlier speculation.
+
+Measured source951e21910 and preliminary diagnosticb5f9fe759 are preserved in the
+public Linux fork via forwardports2c6ba33ca/06aab862a and merge7a3e06828. Newer
+integrated trim changes were not separately rebuilt here. All10 actual guests
+(nine final plus the preliminary) exit with vendor0x10de and release the GPU;
+no own VM remains. Preparation I/O/canceled own-build history and a shadowed-loop-
+variable checker TypeError are retained, with unchanged real outputs revalidated.
+Raw logs, client events, memory captures, configs, hashes and reproduction are in
+the linked report; protected design documents and other lanes remain untouched.
+
+本轮找到并修复了不公平的原型负载：GPU配置原先额外运行四个整数压力worker，而
+Linux对照没有。九个最终VM的4032个逻辑token全部正确；休眠无任务worker后，完整
+剩余请求交付从2.523秒降至1.750秒，相对旧配置快约1.44倍。公平比较下，ModelOS/
+Linux命令时间为4.653/4.638毫秒，几乎相同，不能当作OS固有优势。校验和仅约2.5
+微秒，最初猜测被否定，未删除完整性检查。下一步应优化两边共有的GPU队列与流式
+提交开销；资源生命周期和整体SOTA优势仍未证明。
