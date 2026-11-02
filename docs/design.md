@@ -22,8 +22,9 @@ training, with P50/P99 latency and tokens/J reported.
 Where the advantage can come from (each is a lane's experiment):
 
 Execution-engine choice (quote 48): the OS claim must not be carried by the
-quality of our own kernel. The reference execution engine is a mature
-megakernel framework where one is qualified for sm_120, and otherwise a
+quality of our own kernel. The reference execution engine is the **qualified Qwen DPS megakernel
+(sm_120a, 320/320 tokens, 511 token/s at 128/128 B1 on the RTX 5090)**,
+optimized in place through our own fork; otherwise a
 standard fast-kernel set (flash-attention-style attention, cuBLASLt/Triton
 GEMMs) under CUDA Graph, which is what the production engines use. A
 hand-written kernel is kept only as the functional path and as the
@@ -923,3 +924,20 @@ hardware. Ease of use is a deliverable, not an afterthought (quote 42).
 **Engineering rule.** Every lane's implementation is audited against this
 design; deviations are fixed or recorded as design changes. The audit lane
 owns that loop (quote 43).
+
+### Engine optimization baseline (quote 49, 2026-11-02)
+
+The qualified engine is Qwen DPS (`DPS_ARCH=120a`): 320/320 tokens against
+the CPU/FP32 reference, 5/5 streams, one launch per request, 511.2 token/s at
+128/128 B1 (medians of three warm repeats, stock Linux 615.78.08, 24 GiB
+guest). SGLang reaches 757.3 in the same shape. The gap is 1.48x, so the
+plan is: close it on DPS itself, then measure what the OS adds on top of the
+same DPS binaries.
+
+Optimization work is done on our fork `yunwei37/qwen_megakernel` (or
+`serve/megakernel/` patches when a fork is unnecessary), with upstream first
+as the reference, and every candidate gated by exact-token equality before
+its speed counts. Known candidate levers, to be validated rather than
+assumed: the measured configuration uses CLC with 170 SMs, 320 threads/block,
+81,664 B shared memory and two weight stages; B16 is unsupported, so batching
+is itself an optimization; per-token prefill is one launch per request.
