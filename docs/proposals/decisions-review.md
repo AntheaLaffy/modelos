@@ -95,8 +95,9 @@ duration and exact PCIe traffic are missing from this record. No OS-removal
 ceiling or end-to-end service speedup follows from that subtraction ([Q46]).
 
 **D1/D5 consequence:** keep finite Graph as this decoder's local default;
-prioritize optimized model arithmetic and batched prefill before reselecting
-launch mode. This control partially fills F4's identical-kernel diagnostic,
+prioritize the mature-framework or standard-kernel Graph integration adopted
+under [Q48], including efficient prefill, before reselecting launch mode.
+This control partially fills F4's identical-kernel diagnostic,
 not the matched request/core/placement/scheduling/transport comparison or the
 strongest-engine acceptance. Reconsider the diagnosis if matched repeated runs
 show critical-path host/transfer costs instead. The binding **>=1.3x target**
@@ -152,8 +153,10 @@ use a serial-recompute ratio as the paper's OS performance result.
 ## D1: a load-time execution set, with launch mechanism measured
 
 **Decision.** Several compiled kernels are permitted; a whole-model kernel is
-not mandatory. Use a mature backend and retain the no-runtime-JIT/no-libcuda
-ModelOS boundary ([Q14], [Q21], [Q26]). Under [Q45], compare persistent execution,
+not mandatory. Prefer a qualified mature megakernel framework; the current
+Section 0 also permits a standard fast-kernel set under CUDA Graph. Retain
+the no-runtime-JIT/no-libcuda ModelOS boundary ([Q14], [Q21], [Q26], [Q48]).
+Under [Q45], compare persistent execution,
 host-created CUDA Graph replay through RM, device-side graph launch, and their
 combination. The first working mechanism does not predetermine the winner.
 
@@ -175,7 +178,44 @@ backward kernels remain unqualified. The later ordinary-CUDA operator fixtures
 below add positive mechanism evidence, not a mature model backend or a
 service-level performance win.
 
-**Evidence that changes implementation selection.** A pinned mature backend
+### Q48: engine selection and evidence to admit a backend
+
+Read at [snapshot c4d70b0](https://github.com/yunwei37/modelos/tree/c4d70b0489c82d25ce757cd6e4a54d4faecfff7b).
+[Q48] calls the current kernel a functional prototype and prioritizes a mature
+megakernel framework. Claude's adopted [Section 0](../design.md#0-performance-focus-quote-41-2026-11-01)
+adds a standard fast-kernel CUDA Graph option when no mature framework is
+qualified for the target. Keep that option distinct from the operator's quote.
+The older Section 7/D1 mature-backend wording needs a targeted cross-reference
+to this decision; it must not silently block the newly adopted option.
+
+The [pinned survey](../research/feasibility.md#megakernel-backends-and-the-target-gpus)
+does not qualify a target-model port. The
+[same-cubin control](#same-cubin-control-body-diagnosis-not-service-level-os-attribution)
+reproduces the current decoder's expensive body on stock CUDA, supporting
+replacement of its performance role with an existing optimized engine.
+The [ordinary-CUDA fixtures](../gpu-serve/l1.md#ordinary-performance-kernels-quote-45-step-3)
+support pursuing replay of standard operators, but do not qualify a full
+library, model or training backend. No new engine has been accepted here.
+
+**Proposed evidence contract for the selected engine:**
+
+| Boundary | Evidence that admits the claimed scope | Current limit |
+| --- | --- | --- |
+| Candidate and model support | Pinned upstream source/license, target GPU/compiler, model/operators, precision, shapes and supported workload. Retain unsupported paths and port failures. | The survey supplies leads; a build target or datacenter-GPU result is not target-model acceptance. |
+| Builder to Model Image | Regenerable compiled kernels, graph dependencies, constants/relocations, tensor packing, workspace and launch metadata; enumerate host/device runtime dependencies and their replacements. Check bindings before resource use. | Existing replay qualifies bounded compiler/graph subsets. A library call recording alone is not this export. |
+| Stock to native correctness | The exported model work executes with fresh bindings, independent precision-appropriate numerics/quality, real request state and checked completion/release. Preserve inputs, outputs and source/config/image identities. | Operator fixtures and the strict decoder do not qualify changed optimized arithmetic. Device-runtime, page-selection and image-admission gaps retain their own scope. |
+| Same engine to service claim | Matched core/exported kernels, precision, work, memory and request boundary on tuned Linux and ModelOS; report repeated whole-path latency/goodput, CPU and energy, then compare strongest eligible engines. | The same-cubin body diagnostic fills only part of this comparison. The binding >=1.3x target remains unproved. |
+
+These are evidence obligations, not a prescribed porting sequence or new
+implementation limits. Serve/perf choose the integration route; Claude
+selects and records the engine from their results ([Q40], [Q41], [Q48]). Keep
+hand-written L1 as a functional/size control. Kernel counts and a framework's
+name do not decide acceptance. A qualified port, a compatibility failure or
+a reversal in matched performance supplies evidence for Claude to revise
+the selection. An unqualified candidate changes neither the default nor the
+paper's completed-contribution count.
+
+**Evidence that changes implementation selection.** A pinned selected engine
 must pass actual model operators and numerics on each supported GPU. Then
 compare the launch candidates using identical compiled work/math/layouts where
 possible, recording device activity, host work, memory traffic, synchronization,
@@ -783,7 +823,7 @@ not another boot/build or a new hardware measurement.
 | --- | --- | --- |
 | Sections 5/13/16, substrate/artifact | Older text retains CPU VFS/MM and no-TCP limitations; public branch heads advance independently of measured pins. | Cite the reusable kernel-only TCP/source-series acceptance and artifact-specific tested pins; distinguish source-only export from the whole application fork and GPU images. |
 | Section 0, standard GPU optimizations | “Cubins and RM calls” can read as blanket replay support. | Record tensor-core/attention/concurrent-queue fixtures and paged output consistency with exact scopes; A18 leaves independent page-selection qualification pending. Keep optimized-model/library integration and performance separate. Native device graph and true hybrid remain pending ([Q45]). |
-| D1, launch-rate dependence | Broad removal claim rests on one persistent workload. | Bound it to absence of per-token RM allocation/relaunch in the accepted L1 path. |
+| Section 7/D1, backend and launch-rate wording | Section 0 now admits a standard fast-kernel Graph engine under [Q48], while older paragraphs still read as megakernel-only; broad launch-cost removal also exceeds one persistent workload. | Cross-reference the adopted engine choice and require an explicit qualified export; bound launch-cost evidence to the accepted workload. |
 | D2 and M3 status | Receiver-link failure and “GPU untested” are superseded. | Link RAM and bounded K1 first-token acceptance; label K2's pre-adoption failure precisely and keep full state continuity/recovery performance unqualified. |
 | D4 and older requirements/milestones | Active C3 gates survive in older sections. | Mark isolation deferred consistently; retain the future contract and present resource correctness. |
 | D5 and Section 2 | Earlier targets coexist with the binding performance gate. | Record Section 0/current-task precedence explicitly and keep policy targets distinct from measurements. |
@@ -822,3 +862,4 @@ that have not been run.
 [Q30]: ../user-instruction.md
 [Q46]: ../user-instruction.md
 [Q47]: ../user-instruction.md
+[Q48]: ../user-instruction.md

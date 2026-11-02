@@ -47,7 +47,7 @@ replay. These establish bounded mechanisms; they do not establish production
 performance, job recovery or live GPU-context adoption. A later
 cache-state experiment repairs the cold recovery control and rejects the
 earlier startup-advantage interpretation. The
-evaluation compares tuned serving engines, mature GPU backends
+evaluation compares tuned serving engines, qualified existing GPU engines
 and a Linux control with the same execution core, separating backend gains from
 the OS contribution. The proposed attribution extension includes request-path,
 copy/placement and CPU-offload costs under [Q46]–[Q47]; those scenes remain
@@ -83,7 +83,16 @@ fused kernels alone does not establish that value.
 | Model state as an OS object, architectural C2 | Valid model state outlives runtime/kernel execution and can reconstruct useful work with a measured pause. | Actual retained weight/code/layout/KV or job-state manifest, checked continuation and matched cold/reload controls. Separate K1 reconstruction from K2 context adoption. | RAM and bounded K1 weight/cubin-to-first-token reconstruction pass. K2 fails at WPR2 bootstrap before adoption. Bounded GPU KV/cursor continuation now passes; multi-request/job recovery, K2 adoption and matched Linux recovery benefit remain unqualified. |
 
 The first contribution needs both a practically competitive result and causal
-attribution. The replay contribution must be distinguished from compiling a
+attribution. Under [Q48] and the adopted Section 0, use a qualified mature
+megakernel framework where available, otherwise a standard fast-kernel Graph
+engine. The hand-written decoder supplies functional and size controls. This
+is engine-selection policy; no replacement engine is qualified yet. The
+[admission contract](decisions-review.md#q48-engine-selection-and-evidence-to-admit-a-backend)
+requires a reproducible export and actual native model acceptance before the
+same-engine service experiment fills F3/F4. Kernel or compiler novelty is not
+claimed as a substitute for the OS contribution ([Q46]).
+
+The replay contribution must be distinguished from compiling a
 custom kernel or replaying a fixed pointer tape. The state contribution must
 show semantics after recovery, not merely the continued existence of bytes.
 Closest-work comparisons come from the [competitor matrix](../research/competitors.md)
@@ -351,6 +360,12 @@ service comparison.
   power limits, profiling overhead and coarse utilization/board-energy sampling
   can bias results. Retain the recorded state and repeated uninstrumented
   comparisons; report missing counters rather than estimating them as facts.
+- **Backend selection and numerical changes:** a library's target support,
+  successful compilation and operator fixtures do not qualify its whole-model
+  export. Record engine/source/layout identities and precision-appropriate
+  correctness/quality on both systems. A new math/packing choice on only one
+  side cannot establish an OS effect; training and native GB10 remain separate
+  qualifications ([Q48]).
 - **Generality:** L1 persistent/TCP and recorded kernel-node graph acceptances
   are bounded desktop-GPU artifacts; changed guest placement is not cross-
   architecture qualification. Larger models, long context, efficient multi-SM
@@ -418,3 +433,4 @@ remain explicit owner work.
 [Q45]: ../user-instruction.md
 [Q46]: ../user-instruction.md
 [Q47]: ../user-instruction.md
+[Q48]: ../user-instruction.md

@@ -66,6 +66,20 @@ controls to F2/F3/F4/F9. These are planned evidence, not newly accepted results
 or additions to the test lane's published cell counts. Older mechanism evidence
 below retains its original snapshot. No new operator decision is requested.
 
+## Current Q48 engine-selection follow-up
+
+At [snapshot c4d70b0](https://github.com/yunwei37/modelos/tree/c4d70b0489c82d25ce757cd6e4a54d4faecfff7b),
+[Q48] and the adopted Section 0 make the hand-written decoder a functional/size
+path and prefer a qualified mature megakernel framework. Claude additionally
+permits a standard fast-kernel set under CUDA Graph. The
+[engine-admission review](decisions-review.md#q48-engine-selection-and-evidence-to-admit-a-backend)
+maps the remaining question to candidate/model support, a reproducible image
+export, native model correctness and same-engine service evidence. No engine
+is newly qualified by this proposal. The draft now includes the adopted option
+and its compatibility metadata; Claude owns selection under [Q40]. Existing
+lab counts stay regression targets for their functional images, rather than
+numerical or performance qualification of a replacement engine.
+
 ## Current D1/D2 acceptance follow-up
 
 The [new admission review](decisions-review.md#current-d1d2-evidence-launch-choice-and-request-continuation)
@@ -127,7 +141,7 @@ measurement; implementation and claim acceptance still need the evidence below.
 
 | Original draft question | Current evidence | Evidence that would settle the technical part | Recorded decision, quotation and reversal |
 | --- | --- | --- | --- |
-| Ancillary prefill/backward/optimizer kernels alongside a mature megakernel? | L1 runs the full inference graph in one CTA, but its custom lowering is functional. No mature-backend training/target-platform qualification is published. | A pinned mature backend executes the actual inference and LoRA operators on the target, with code/resource manifests, numerical checks and explicit kernel boundaries. | **D1, decided by Claude under [Q40]:** several checked load-time kernels are allowed; no runtime JIT/libcuda, and the mature-backend requirement remains ([Q14], [Q21], [Q26]). Reversal: a mature whole-model inference/training backend with acceptable resource pressure. This does not adopt custom L1 as the final mature backend. |
+| Ancillary prefill/backward/optimizer kernels alongside a mature megakernel? | L1 runs the full inference graph in one CTA, but its custom lowering is functional. No mature-backend training/target-platform qualification is published. | A pinned selected engine executes its claimed inference or LoRA scope on the target, with code/resource manifests, independent numerical checks and explicit kernel boundaries; inference alone does not qualify LoRA. | **D1, decided by Claude under [Q40]:** several checked load-time kernels are allowed; no runtime JIT/libcuda. Current Section 0 prefers a qualified mature framework, otherwise a standard fast-kernel Graph engine ([Q14], [Q21], [Q26], [Q48]). Reversal: a mature whole-model inference/training backend with acceptable resource pressure. This does not adopt custom L1 as the final mature backend. |
 | May retained-data reconstruction be the first C2 delivery, with live context adoption separate? | K1 now validates transferred weights/cubin and produces a checked first token after context release. K2 has a precise pre-adoption bootstrap failure. | Extend the bounded request-state pass to the optimized backend, multiple requests/jobs, matched Linux recovery controls and complete ownership/lifetime accounting. K2 needs a driver-owned adoption ABI, not just old handles and skipped shutdown. | **D2 under [Q40]:** retained data/reconstruction remains first delivery, now with bounded GPU evidence. K2 is separate and full C2 remains unqualified ([Q32]–[Q35]). Reversal: working K2 with checked continuity and measured resume time. |
 | What later GB10 execution method is viable if passthrough is unsupported? | g485 passthrough and L1 SM120 work. The [platform evidence](../research/feasibility.md#gb10-passthrough-and-io) does not establish supported Spark passthrough. No GB10 ModelOS result is published. | Native arm64 kernel/driver bring-up, allocation/coherence behavior, checked execution, teardown and model comparison on the actual GB10 platform. Desktop success cannot supply it. | **D3 under [Q40]:** native-host ModelOS for GB10; g485 passthrough remains development first ([Q21], [Q22], [Q27]–[Q29]). Reversal: an accepted Spark passthrough method. This records the architecture and authorizes no host deployment or recovery action by this lane. |
 | Does production isolation admit only untrusted data with validated images, or hostile custom/native code? | No accepted adversarial GPU cancellation/DMA suite exists. [Q41] now removes isolation from current requirements. | No current C3 acceptance required. If resumed: generated-code access checks, initialized extents, generation/cancel/delayed-DMA/recovery tests and TCB review; hostile native code needs additional mechanisms. | **D4 relaxed by [Q41]:** current execution assumes one trusted tenant; the validated-image multi-tenant contract is deferred. Its earlier reversal condition was extended native-code verification with its own evidence. No current isolation claim follows from CPU accounting or L1 equality. |
@@ -342,3 +356,4 @@ additional unmeasured performance or recovery threshold.
 [Q45]: ../user-instruction.md
 [Q46]: ../user-instruction.md
 [Q47]: ../user-instruction.md
+[Q48]: ../user-instruction.md

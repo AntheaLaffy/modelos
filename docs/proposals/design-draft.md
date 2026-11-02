@@ -134,9 +134,10 @@ normal-engine reference. A later
 [same-cubin stock CUDA control](decisions-review.md#same-cubin-control-body-diagnosis-not-service-level-os-attribution)
 reproduces its slow GPU body with checked outputs. This supplies an identical-
 kernel diagnostic, while the matched service/core/scheduling/transport OS
-comparison remains missing. Favor optimized model arithmetic and batched
-prefill before reselecting the launch mechanism; neither body timings nor
-cross-clock residuals establish an OS gain ([Q40], [Q41], [Q45], [Q46]).
+comparison remains missing. Favor integration of the selected mature
+framework or standard fast kernels under CUDA Graph, including efficient
+prefill, before reselecting the launch mechanism ([Q48]); neither body timings
+nor cross-clock residuals establish an OS gain ([Q40], [Q41], [Q45], [Q46]).
 The optimized image has not replaced the four-stream TCP service. The actual
 five-node optimization chain also now passes; its earlier timeout is retained
 as historical evidence.
@@ -515,13 +516,24 @@ and rejected admissions.
 
 ## 7. Megakernel and load-time specialization
 
-The mature existing backend remains required; GPUOS remains excluded
-([Q14], [Q21]). Mirage MPK is a compiler candidate, Hazy provides narrower
-model-specific implementations, and other target demos are leads. The
-[backend audit](../research/feasibility.md#megakernel-backends-and-the-target-gpus)
-does not establish a mature, feature-complete compiler port for both sm_120
-and sm_121. The old design's “fallback certainly runs on both platforms” is
-not an accepted target-model qualification.
+[Q48] prioritizes a mature megakernel framework for performance work. The
+adopted [Section 0 engine choice](../design.md#0-performance-focus-quote-41-2026-11-01),
+read at [snapshot c4d70b0](https://github.com/yunwei37/modelos/tree/c4d70b0489c82d25ce757cd6e4a54d4faecfff7b),
+selects a qualified mature framework where available, otherwise a standard
+fast-kernel set under CUDA Graph. That fallback is Claude's recorded design
+choice; [Q48] itself does not select a library. The hand-written decoder
+remains the functional path and smallest-size experiment. Performance work
+should integrate the selected existing engine rather than continue building
+a competing hand-written model backend ([Q14], [Q21], [Q40], [Q48]). GPUOS
+remains excluded by [Q21].
+
+The pinned [backend survey](../research/feasibility.md#megakernel-backends-and-the-target-gpus)
+provides candidates and historical support limits, not current target-model
+qualification. Mirage MPK, narrower model implementations and standard
+library kernels each need their own model/precision/platform evidence. No
+sm_120 acceptance transfers automatically to sm_121; no fallback is already
+qualified on both. The [engine-admission review](decisions-review.md#q48-engine-selection-and-evidence-to-admit-a-backend)
+defines the missing evidence without declaring a framework selected or ported.
 
 L1 now establishes a functional SM120 implementation for the pinned Qwen3
 workload: its custom offline lowering runs the full graph on one persistent
@@ -553,12 +565,26 @@ loader or libcuda dependency ([Q14], [Q26]). Reset, recovery, image replacement
 or a deliberately drained reconfiguration can require a new launch. “One
 launch forever” is not a reliability contract.
 
-The design uses the checked load-time execution set from the mature backend.
-Canonical decision D1 permits separate prefill, decode, backward and optimizer
-kernels under [Q40], while preserving the mature-backend, no-runtime-JIT and
-no-libcuda requirements ([Q14], [Q21], [Q26]). This does not qualify the custom
-functional L1 lowering as the final mature backend or replace the requested
-execution model with a conventional serving engine.
+The selected engine emits a checked load-time execution set; D1 permits
+separate prefill, decode, backward and optimizer kernels. The newly adopted
+standard-kernel Graph option broadens the earlier mature-megakernel-only
+wording, while preserving no runtime JIT or libcuda in ModelOS ([Q14], [Q21],
+[Q26], [Q40], [Q48]). Library algorithm selection, compilation and graph
+preparation belong to the builder/recorder. The export must identify every
+runtime dependency, workspace, constant, relocation and launch ABI the node
+must reconstruct; unresolved requirements remain unsupported. This does not
+imply that recording a library API call captures a runnable kernel set.
+
+Extend Model Image metadata with the selected upstream engine revision,
+compiler/options, kernel and graph identities, shape/precision envelope,
+tensor packing and workspace layout. These proposed fields refine the
+existing compatibility manifest rather than create a second image format.
+Compare the same exported engine on Linux and ModelOS for OS attribution,
+with the same numerical acceptance, input work and resource budget ([Q46]).
+Optimized arithmetic needs a declared precision-appropriate independent
+reference; the strict functional decoder's bitwise token checks alone cannot
+qualify a changed backend's operators or model quality. Training requires
+separate backward/update qualification; an inference port cannot supply it.
 
 For every launch candidate, test the same compiled work, math, layouts and
 load where feasible; separately report a fully tuned backend comparison when
@@ -906,7 +932,7 @@ specific unmet dependency, not abandonment of the goal.
 | M0: public source/build pins | **Done** for the recorded rebuild profiles; advancing branch heads are separate observations. | [Publication](../kernel-trim/README.md#public-fork-publication-quote-30), [sources.env](../../kernel/sources.env). Publication and no-GPU rebuild are distinct from hardware execution ([Q30]). |
 | CPU serving functional checkpoint | **Done** for the pinned full CPU rerun and the separate reusable TCP trim acceptance, including source-deletion audits. | [Fresh summary](../test-results/2026-11-01-summary.md): reference, concurrency/cancel, accounting and common static audit pass; the older four-symbol failure is historical ([Q25], [Q26], [Q36]). |
 | GPU development platform | **Done** for deployed template, passthrough enumeration and reference computation. | [Read-only infrastructure record](https://github.com/agent-sight/server-manage/blob/main/docs/configuration-decisions/2026-10-31-vfio-dev-template-g485.md), [reference result](../gpu-serve/reference-result.json). Ordinary Linux, not ModelOS ([Q27]–[Q29]). |
-| M1: Rust core plus mature target GPU backend | **Blocked** on backend port/qualification and Rust core integration. | [Backend audit](../research/feasibility.md#megakernel-backends-and-the-target-gpus), [GPU report](../gpu-serve/README.md#l1-and-l2-recordreplay). A Rust boot hook and C CPU engine are not the Linux same-core/backend service milestone ([Q14], [Q21]). |
+| M1: Rust core plus qualified target GPU engine | **Blocked** on engine port/qualification and Rust core integration; the adopted standard-kernel Graph option is also eligible ([Q48]). | [Backend audit](../research/feasibility.md#megakernel-backends-and-the-target-gpus), [GPU report](../gpu-serve/README.md#l1-and-l2-recordreplay). A Rust boot hook and C CPU engine are not the Linux same-core/backend service milestone ([Q14], [Q21]). |
 | M2 prerequisite: L1 RM-level mechanism | **Done** for the pinned functional single-CTA workload. | [L1 report](../gpu-serve/l1.md#qwen-acceptance-results-pass), [independent token check](../gpu-serve/l1-qwen-checked.json): kernel-only replay, 320/320 output tokens, 441 persistent steps, release/free and guest teardown. No libcuda or CPU inference fallback ([Q26], [Q32]–[Q34]). |
 | L1 reusable replay follow-up | **Done** within the bounded resource-table/workload format. | [Follow-up report](../gpu-serve/l1.md#follow-up-1-reusable-resource-replay-and-two-guest-configurations), [matrix manifest](../gpu-serve/l1-replay-matrix.json): the same binary/resource trace matches 320/320 tokens in each guest configuration with changed memory placement. This expands binding evidence, not generic CUDA/graph coverage. |
 | M2: complete GPU service and launch selection | **Partial functional acceptance; performance selection in progress.** | [GPU/TCP acceptance](../gpu-serve/l1.md#tcp-acceptance-and-remaining-work) passes token/concurrency/cancel/reuse and its own static audit; [recorded graph](../gpu-serve/l1.md#captured-cuda-graph-kernel-only-execution-passed) passes the bounded model workload. These are separate images. Ordinary tensor-core/attention/concurrent-queue fixtures pass; paged output consistency passes but independent page-selection qualification remains limited by A18. Efficient parallel/mature-model-backend integration and matched service-level persistent/graph/device-graph/hybrid performance remain open under [Q45]. |
@@ -973,7 +999,7 @@ modifications with evidence and reversal conditions ([Q37], [Q44]).
 
 | Original question | Direction and research tension | Recorded decision / evidence still required |
 | --- | --- | --- |
-| Does load-time megakernel execution allow ancillary kernels? | [Q14], [Q21], [Q26]; no qualified whole-model inference/training backend yet. | D1 permits a checked load-time kernel set with separate stages; mature-backend qualification remains required. Reverse through Claude's recorded process if a qualified whole-model backend becomes available ([Q40]). |
+| Does load-time megakernel execution allow ancillary kernels? | [Q14], [Q21], [Q26]; no qualified whole-model inference/training backend yet. | D1 permits a checked load-time kernel set with separate stages. Current Section 0 prefers a qualified mature framework, otherwise standard fast kernels under CUDA Graph ([Q48]); qualify the selected engine's actual scope. Reverse through Claude's recorded process when new support or performance evidence changes the choice ([Q40]). |
 | Is retained data plus reconstructed execution the first C2 delivery? | [Q32]–[Q35]; no NVIDIA context-survival result. | D2 selects K1 retained data/reconstruction first and K2 context adoption separately. Full C2 is not complete from RAM retention alone. A working K2 with measured resume time is the recorded reversal condition. |
 | How does the later GB10 phase execute? | [Q21], [Q22], [Q27]–[Q29]; Spark passthrough is unsupported by the cited vendor evidence. | D3 selects native-host ModelOS for GB10, with a separate arm64/memory qualification; g485 passthrough remains the development path. An accepted Spark passthrough method could reverse that choice. This document authorizes no host change. |
 | What is the initial isolation threat model? | [Q9]–[Q11]; [Q41] removes isolation from current requirements. | The canonical Section 0 relaxes D4 to one trusted tenant; multi-tenant protection is deferred. D4's future validated-image contract and the unrun C3 evidence remain documented, not current gates. |
@@ -1065,3 +1091,4 @@ proposals and externally verified facts are labeled separately above.
 [Q45]: ../user-instruction.md
 [Q46]: ../user-instruction.md
 [Q47]: ../user-instruction.md
+[Q48]: ../user-instruction.md
