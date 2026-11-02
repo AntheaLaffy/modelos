@@ -356,6 +356,24 @@ same-policy/protocol service controls; retain negative results and the
 strongest eligible engine rather than changing corpus or quality after
 seeing outcomes ([Q41]–[Q43], [Q46], [Q49], [Q54]).
 
+### Actual-input alternative: evidence for F10 before F3/F4
+
+The [explicit FP32 AlpinDale review](decisions-review.md#q48q49-alternative-fp32-alpindale-passes-the-actual-input-gate)
+adds **53/53** distinct inputs and **2,640/2,640** exact output IDs (V) to
+F10's versioned backend-qualification panel. Show it beside the rejected DPS
+variants with precision, source/extension identity and tested input envelope;
+keep original BF16 failures visible. The new gate has `eligible_rate: null`.
+Its older producer timing does not fill F3's SLO curve or F4's OS ablation.
+
+D1 permits exporting the observed body/head execution set; source-level host
+coordination is not a whole-request persistent or native-Graph measurement.
+F4 remains empty for this engine until the same arithmetic, typed state and
+request protocol run on both OSes. Report FP32 KV's changed payload budget
+separately from measured VRAM occupancy; do not use a precision/launch change
+as an OS effect. Native lifecycle/streaming acceptance and strongest-service
+measurements can change the selected engine, through Claude's recorded
+process ([Q40], [Q41], [Q43], [Q45], [Q46], [Q48], [Q49], [Q55]).
+
 ### Production-kernel reuse: evidence for F4 and F10
 
 The [executed-capture and native-reuse review](decisions-review.md#q54-executed-capture-and-native-reuse-copy-passes-attention-abi-stays-open)
@@ -758,3 +776,5 @@ remain explicit owner work.
 [Q54]: ../user-instruction.md
 
 [Q35]: ../user-instruction.md
+[Q55]: ../user-instruction.md
+[Q40]: ../user-instruction.md

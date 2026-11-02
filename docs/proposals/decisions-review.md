@@ -1473,6 +1473,110 @@ settle their attribution if that becomes a paper claim. Do not relabel this
 handwritten regression closure as DPS acceptance or an OS advantage
 ([Q40]–[Q43], [Q46], [Q48], [Q49], [Q54]).
 
+### Q48/Q49 alternative: FP32 AlpinDale passes the actual-input gate
+
+Read at [snapshot 8696ff2](https://github.com/yunwei37/modelos/tree/8696ff22783ecd46ddc40e552d51f15a3e9cc2a5).
+The [lane report](../gpu-serve/l1.md#fp32-mature-backend-alternative-full-input-gate),
+[complete checked arrays](../gpu-serve/l1-throughput-alpin-fp32-inputs-checked.json)
+(`raw.cases`, `provenance`, `eligible_rate`),
+[original console](../gpu-serve/l1-throughput-alpin-fp32-inputs-boot.log)
+(`ALPIN_INPUT_RESULT`, `ALPIN_INPUT_DONE`) and
+[guest receipt](../gpu-serve/l1-throughput-alpin-fp32-inputs-result.json)
+now qualify an existing alternative on the **actual** frozen serving inputs.
+This advances its earlier short-suite-only acceptance. It does not repair or
+requalify a DPS binary ([Q43], [Q48], [Q49]).
+
+**V, independently recomputed from the console and independent references:**
+**53/53 distinct complete inputs and 2,640/2,640 generated IDs** agree exactly.
+The corpus is the unchanged [five short references](../minimal-serve/reference.json)
+plus [48 serving references](../gpu-serve/l1-throughput-reference.json),
+`cases`: **16** each at **128/128**, **64/1** and **1024/16**; the five
+short inputs each generate **64** IDs. These are sequential B1 cases, not
+concurrent clients. The earlier DPS witnesses also pass: zero-based
+`case:output-index` **11:10 -> 198**, **15:0 -> 288** and **20:30 -> 6169**
+(V, the corresponding `raw.cases[].actual` entries). These finite inputs do
+not establish arbitrary-context or model/task accuracy.
+
+The tested mode is AlpinDale's pinned upstream
+[`5030e154d39ecd054df03eb4dd9c8aa8185414d1`](https://github.com/AlpinDale/qwen_megakernel/tree/5030e154d39ecd054df03eb4dd9c8aa8185414d1)
+with the already-published [padded argmax](../../serve/megakernel/qwen-padded-argmax.patch)
+and [FP32 hidden/KV/barrier patches](../../serve/megakernel/qwen-fp32-activations.patch).
+It keeps BF16 weights and explicitly uses FP32 hidden state, KV and RoPE;
+the original BF16 execution mode remains unqualified. The
+[actual-input adapter](../../serve/gpu-l1/throughput/alpin-control.py), `guest`,
+imports the producer's existing extension directly, casts the buffers and
+supplies checkpoint-derived RoPE. It checks source/extension hashes before
+and after the run. The checked provenance identifies kernel source SHA256
+`7c9e21571cddec0416c1573d98e586640ec9ab1472338f244645c61cedafdaed`
+and extension SHA256
+`18988de4bad204bf5cef4d42458cfa1311038d0dc9dee1a770b9af4fc2ed3d3e`.
+A read-only review of the retained producer files independently matches all
+**seven** file hashes and all **five** harness-artifact hashes in the receipt
+(V, `provenance.files` and `artifacts`); the retained adapter and golden arrays
+also equal the frozen repository copies. No CUDA import, build or GPU run was
+performed by this review. Current hash equality is not a clean rebuild or
+independent observation of every runtime assertion.
+
+**Execution and memory consequences for D1.** The retained, hash-identified
+`qwen_megakernel/model.py`, `Decoder.step`, calls the extension once per token
+and returns `_out_token.item()`; `reset` resets the cursor and clears KV.
+`csrc/torch_bindings.cpp`, `decode`, selects `launch_ldg_decode_direct`.
+The corresponding `csrc/kernel.cu` entry launches the model-body grid, clears
+the head counter and launches the separate fused LM head. This is a
+source-derived control-flow observation, not a dynamic launch trace or a
+whole-request single-launch result. The numerical gate uses Python/ordinary
+CUDA to coordinate prompt and output steps; it does not validate native
+Graph, device-side Graph or a persistent whole-request loop ([Q45], [Q46]).
+D1 already permits several checked load-time kernels: no new runtime or
+megakernel definition is needed to admit this candidate for porting.
+
+The retained model's KV dimensions are **28 layers x 8 KV heads x 2,048
+positions x 128 elements**, and both K and V are cast to FP32 by the adapter
+(V, the hash-identified `model.py` constants/allocation and adapter `guest`).
+**Calculated payload, not measured allocation or usable capacity:**
+`2 * 28 * 8 * 2048 * 128 * 4 = 469762048 bytes = 448 MiB` for K+V,
+versus **224 MiB** at BF16 element width. This excludes weights, scratch,
+allocator reservations, temporary conversion buffers and driver state; it is
+not measured VRAM occupancy or a multi-request admission limit. Preserve typed
+buffer and capacity identity when comparing Linux with ModelOS; changing
+precision can change both arithmetic and the memory budget ([Q41], [Q46]).
+
+**What is not a performance result.** The new receipt is an ordinary Linux
+**6.12.113** guest with **8 GiB / four vCPUs**, initrd, read-only Workspace/root
+mounts and no network (V, `command`). Recording is false, trace size is zero,
+QEMU exits zero and the GPU vendor is `0x10de` before/after (V, receipt fields).
+Both `eligible_rate` fields are `null`. Per-case elapsed fields lack a
+warmup/repetition or service protocol and remain diagnostic. The producer's
+older **470.4911774615473 tokens/s** median (V, recomputed median of
+[three timing rows](../megakernel/results/qwen-fp32/metrics.json), `B1`) belongs
+to its **128/128**, **24-GiB/four-vCPU** warm direct-ID guest
+([producer receipt](../megakernel/results/20261102T013149Z/manifest.json)).
+It is not a new full-corpus rate, native result, streaming goodput or a floor
+for this port. No rate ratio against DPS, the handwritten TCP service or a
+production engine is admitted by joining these records.
+
+**Decision supported and reversal evidence.** Keep DPS selected under [Q49],
+retain its exact failed variants, and record this explicit FP32 candidate as
+stock actual-input-qualified and **native/performance pending**. It is an
+available evidence-backed alternative under [Q48], not proof that the
+selected DPS witnesses are inherent to all megakernels. Switching the
+execution engine is Claude's recorded decision under [Q40], [Q55], after its
+native numerical/lifecycle gate and matched end-to-end performance establish
+which eligible implementation is strongest ([Q41], [Q43], [Q46]).
+
+The next settling evidence is the same arithmetic loaded through L1 with
+explicit body/head dependencies, counter initialization, typed buffers,
+position/KV ownership and completion/readback; then the unchanged service
+protocol's streaming, cancellation/reuse and resource-release acceptance.
+Export fidelity and independent-reference quality must both pass. Follow
+with the same exported engine on Linux and ModelOS and the perf matrix's
+strongest eligible service control, under the [test plan](../test-plan.md).
+Do not add a throughput promise or call the binding **1.3x target** met from
+stock numerical correctness. Training, GB10 and concurrent B1 instances need
+their own evidence. A source/extension/ABI change reopens this qualification;
+a broad-quality failure would narrow the admitted input envelope rather than
+silently change its references.
+
 ### Late CPU closure: clean synchronized source and full acceptance
 
 While this review awaited the shared checkout's publication, test commit
