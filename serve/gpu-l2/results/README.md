@@ -66,12 +66,18 @@ control envelopes; changed-byte totals remain 1,496 requests/1,413 replies.
 The earlier 240,693-byte first-envelope result is historical, not a full-message
 classification. Missing, out-of-sequence and oversized continuations reject.
 
-Inventory snapshot: `e99dc7430248`. **34 files, 1,660,061 bytes**.
+Inventory snapshot: `463281f592aa`. **36 files, 1,700,264 bytes**.
 Sizes are logical Git blob bytes. SHA256 and content commits identify immutable
 records, not necessarily the experimental source pin. The owner report retains
 commands, source/config pins, literal verdicts and cleanup. Raw build products,
 models and trace archives remain outside Git; full logs and dense measurements
 are owner-reviewed externalization candidates. No artifact bytes were changed.
+
+The [metadata-only handler profile](../../../docs/gpu-serve/l2.md#actual-cpu-dispatch-census-dispatch-census)
+removes 47 CPU export wrappers while retaining their metadata. Fixed lifecycle
+checks pass; named RM text is 2,959,999 bytes (10.83% below native0). FIFO
+API observer replies cover 17 of 21 wire replies; that mismatch remains open,
+and no FIFO RPC is removed on this partial evidence.
 
 | Artifact | Bytes | SHA256 | Content commit | Purpose |
 | --- | ---: | --- | --- | --- |
@@ -109,3 +115,5 @@ are owner-reviewed externalization candidates. No artifact bytes were changed.
 | [rm-code-inventory.json](https://github.com/yunwei37/modelos/blob/36328b4c64461c31441a2ee6eba07908e8e34ea3/serve/gpu-l2/results/rm-code-inventory.json) | 3,741 | `a644a3f392f03799030e82cbbf812276aa3569fe9cc06d739515f9192c6c8546` | `36328b4` | Pinned input, configuration, observation or exact-run receipt; use the owner verdict |
 | [static-metadata-observation.json](https://github.com/yunwei37/modelos/blob/502f1f2fb6d69eb829e02164c335787572741f3b/serve/gpu-l2/results/static-metadata-observation.json) | 78,714 | `1a88dd94752adbf1b5a1619cf72883333d950a0e74caaa2998cff0fd9c407e8a` | `502f1f2` | Pinned input, configuration, observation or exact-run receipt; use the owner verdict |
 | [watchdog-lifecycle.json](https://github.com/yunwei37/modelos/blob/544b171536675d9a3788da01883412dd195db740/serve/gpu-l2/results/watchdog-lifecycle.json) | 124,797 | `dd2e9e4b27ddf8706e7d44d3cf82173003f5dc99aa4d20cd6a82e36ad2fd0bba` | `544b171` | Pinned input, configuration, observation or exact-run receipt; use the owner verdict |
+| [control-handlers.json](https://github.com/yunwei37/modelos/blob/8f4212548a68b654a3228bcfe7661315761d5886/serve/gpu-l2/results/control-handlers.json) | 34,557 | `f8f174cd08c8912f845b622a105cf907ea4e51e0dd4b6586087d22011797373f` | `8f42125` | Actual handler-removal or explicitly partial FIFO observer result |
+| [fifo-capacity-observation.json](https://github.com/yunwei37/modelos/blob/8f4212548a68b654a3228bcfe7661315761d5886/serve/gpu-l2/results/fifo-capacity-observation.json) | 5,646 | `a48534004b35bc7e4b634dc62d4056da6c08225912084c00bd63b3ef3566023e` | `8f42125` | Actual handler-removal or explicitly partial FIFO observer result |

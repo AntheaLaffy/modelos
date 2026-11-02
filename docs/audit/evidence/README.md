@@ -22,12 +22,18 @@ A18 oracle discrimination and A13 exact-section/family labeling remain open.
 The standalone parallel builder output-directory prerequisite is an A12
 reproduction detail; the ordered preparation recipe remains a separate scope.
 
-Inventory snapshot: `e99dc7430248`. **17 files, 750,535 bytes**.
+Inventory snapshot: `f41f08cc1349`. **18 files, 801,332 bytes**.
 Sizes are logical Git blob bytes. SHA256 and content commits identify immutable
 records, not necessarily the experimental source pin. The owner report retains
 commands, source/config pins, literal verdicts and cleanup. Raw build products,
 models and trace archives remain outside Git; full logs and dense measurements
 are owner-reviewed externalization candidates. No artifact bytes were changed.
+
+The [throughput/numerical audit](../2026-11-01-throughput-numerics.md)
+independently checks TCP arrays/SLO, DPS rejection and stock BF16 gates.
+It distinguishes 13,784 checked outputs from 13,684 individually retained IDs,
+records the missing final-public vmlinux, and adds A21 ambiguous function/module
+metadata binding. A later source synchronization is not fresh CPU acceptance.
 
 | Artifact | Bytes | SHA256 | Content commit | Purpose |
 | --- | ---: | --- | --- | --- |
@@ -48,3 +54,4 @@ are owner-reviewed externalization candidates. No artifact bytes were changed.
 | [2026-11-01-runtime.json](https://github.com/yunwei37/modelos/blob/c9d836f1e60172832bf9aa4267c0cb87ec1f7377/docs/audit/evidence/2026-11-01-runtime.json) | 11,310 | `61551c2164435d4878144fc82d30bef96d4b528b60fb97c51bf10bd472c7129f` | `c9d836f` | Pinned input, configuration, observation or exact-run receipt; use the owner verdict |
 | [2026-11-01-serve-entry.json](https://github.com/yunwei37/modelos/blob/c9d836f1e60172832bf9aa4267c0cb87ec1f7377/docs/audit/evidence/2026-11-01-serve-entry.json) | 550 | `94fb515617b3dbed40213e964099d26b3270b906ba0ba14e4ab19b3eeeb5a874` | `c9d836f` | Pinned input, configuration, observation or exact-run receipt; use the owner verdict |
 | [2026-11-01-serving-performance.json](https://github.com/yunwei37/modelos/blob/31f5671f734e0bc901e66e5262c4979c4d6143c4/docs/audit/evidence/2026-11-01-serving-performance.json) | 73,729 | `2e8b45243e29f5720a8c13fb66e4bb74e7ab50ee8c369fa455ccc3da6723bd69` | `31f5671` | Pinned input, configuration, observation or exact-run receipt; use the owner verdict |
+| [2026-11-01-throughput-numerics.json](https://github.com/yunwei37/modelos/blob/f41f08cc1349bc64bb5c545afdbb8960cb89c8bc/docs/audit/evidence/2026-11-01-throughput-numerics.json) | 50,797 | `f092670d3a52217d5d18d22f24d48b63da8282dad03bc401fa83759c692c0723` | `f41f08c` | Independent throughput/numerical/source-provenance checks and A21 witness |

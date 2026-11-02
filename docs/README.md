@@ -12,7 +12,7 @@ and future moves. Proposed paths are not completed results.
 - [Operator instructions](user-instruction.md) — governing verbatim operator record; lane briefs are excluded.
 - [Design](design.md) — coordinator-adopted goals, requirements, system model, architecture, claims and evidence-backed milestones.
 - [Repository layout](repo-layout.md) — current tree, committed-artifact audit and concrete per-owner residual moves.
-- [Kernel trimming](kernel-trim/README.md) — Fifteen-patch event/Netlink source cuts, profile reproduction and historical boot/size progression.
+- [Kernel trimming](kernel-trim/README.md) — Twenty-three-patch Generic Netlink/ACPI/socket-diagnostic cuts, source consumers and CPU validation.
 - [Kernel classification](kernel-trim/trim/classification.md) — removed and retained code, source call chains and current boundaries.
 - [Direct RM](kernel-trim/trim/direct-rm.md) — kernel NVIDIA interface, submission sequence and unperformed hardware acceptance.
 - [Minimal CPU serving](minimal-serve/README.md) — Qwen3-0.6B engine, protocol, token checks, cancellation, reclamation and lifecycle.
@@ -29,11 +29,11 @@ and future moves. Proposed paths are not completed results.
 
 - [GPU evidence inventory](gpu-serve/evidence-index.md) — Artifact byte sizes, SHA256, content commits and owner-report provenance.
 
-- [Kexec/KHO GPU handover experiment](gpu-serve/kexec.md) — K1 weight/cubin plus real GPU KV/cursor continuation, full-pause controls and corruption rejection; K2 live-context adoption remains negative.
+- [Kexec/KHO GPU handover experiment](gpu-serve/kexec.md) — Matched KV reconstruction and resident/DPS live data-plane continuity; quarantine and control-plane limits.
 
-- [L1: record and replay the RM API](gpu-serve/l1.md) — Kernel-only TCP/Qwen and multi-CTA acceptance, same-arithmetic CUDA control and unmeasured whole-path protocol; Linux gap and device-graph limits remain explicit.
+- [L1: record and replay the RM API](gpu-serve/l1.md) — Clean-public fast TCP/SLO and 13,784-output acceptance; broader-input DPS rejection and loader/lifecycle limits.
 
-- [L2: GSP RPC and MMIO recording](gpu-serve/l2.md) — CPU graphics class removal, public-pin replay, independent direct-doorbell/explicit-FECS passes and control-stream classification; RM-free bootstrap remains open.
+- [L2: GSP RPC and MMIO recording](gpu-serve/l2.md) — Composed ownership, firmware reduction and actual CPU dispatch census; live RM bootstrap remains.
 
 - [Kernel evidence navigation](kernel-trim/evidence-index.md) — Artifact byte sizes, SHA256, content commits and owner-report provenance.
 
@@ -213,7 +213,7 @@ and future moves. Proposed paths are not completed results.
 
 - [Full measured matrix](perf/results/matrix.md) — Measured Linux baselines, controls, diagnostics or reproduction; matched ModelOS advantage remains unqualified.
 
-- [Review of the adopted decisions](proposals/decisions-review.md) — Lane proposal or paper framing for coordinator review; not a new governing instruction.
+- [Review of the adopted decisions](proposals/decisions-review.md) — Coordinator-facing engine, numerical-contract and whole-service decisions; historical snapshots retain their own evidence.
 
 - [ModelOS paper outline](proposals/paper-outline.md) — Lane proposal or paper framing for coordinator review; not a new governing instruction.
 
@@ -544,6 +544,24 @@ and future moves. Proposed paths are not completed results.
 - [CPU run 2026-11-01-052518Z-3081974 evidence](test-results/2026-11-01-052518Z-3081974/evidence-index.md) — Immutable artifact sizes, SHA256 and source/content provenance; consult the owner verdict and retained limits.
 
 - [Test input and build retention receipts](test-results/retention-index.md) — Immutable artifact sizes, SHA256 and source/content provenance; consult the owner verdict and retained limits.
+
+- [Throughput, numerical gates and production-source audit](audit/2026-11-01-throughput-numerics.md) — Independent TCP/SLO arrays, DPS/BF16 numerical rejections, missing ELF retention and ambiguous capture metadata finding A21.
+
+- [CPU test run 2026-11-01-053758Z-3115222](test-results/2026-11-01-053758Z-3115222/owner-handoff.md) — Immutable official unit/integration source-sync records; no full kernel/CPU-suite acceptance is implied.
+
+- [CPU test run 2026-11-01-053758Z-3115222](test-results/2026-11-01-053758Z-3115222/summary.md) — Immutable official unit/integration source-sync records; no full kernel/CPU-suite acceptance is implied.
+
+- [Conservative RAM reuse while the selected DPS instance survives kexec](../serve/gpu-kexec/experiments/buddy/README.md) — Buddy-free RAM capacity, fail-closed controls and DPS continuity; ownership/reclamation and timing limits remain explicit.
+
+- [Preflight self-review](../serve/gpu-kexec/experiments/buddy/plan-review.md) — Buddy-free RAM capacity, fail-closed controls and DPS continuity; ownership/reclamation and timing limits remain explicit.
+
+- [C2 retained-memory cost: return source buddy-free pages](../serve/gpu-kexec/experiments/buddy/plan.md) — Buddy-free RAM capacity, fail-closed controls and DPS continuity; ownership/reclamation and timing limits remain explicit.
+
+- [Result self-review](../serve/gpu-kexec/experiments/buddy/result-review.md) — Buddy-free RAM capacity, fail-closed controls and DPS continuity; ownership/reclamation and timing limits remain explicit.
+
+- [Buddy-free RAM reuse evidence](../serve/gpu-kexec/experiments/buddy/evidence-index.md) — Buddy-free RAM capacity, fail-closed controls and DPS continuity; ownership/reclamation and timing limits remain explicit.
+
+- [Official unit/integration source-sync evidence](gpu-serve/l1-cpu-source-sync/README.md) — Immutable official unit/integration source-sync records; no full kernel/CPU-suite acceptance is implied.
 
 Only Claude edits the governing operator record and design. Documents in
 `docs/proposals/` are proposals; lane reports and manifests establish observed
