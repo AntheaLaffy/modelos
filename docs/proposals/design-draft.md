@@ -608,6 +608,19 @@ launch/completion rates exclude post-completion host readback and service
 delivery; older L1/TCP/C2 passes do not transfer to the DPS request launch
 automatically ([Q26], [Q43], [Q46], [Q49]).
 
+The [actual-input FP32 alternative review](decisions-review.md#q48q49-alternative-fp32-alpindale-passes-the-actual-input-gate)
+now qualifies the explicitly patched AlpinDale mode on all **53** distinct
+frozen service inputs and **2,640** output IDs (V, raw arrays linked there).
+This is a stock numerical pass, separate from DPS's failures; the earlier
+BF16 mode remains unqualified. Its source path uses separate model-body/head
+kernels and host token coordination, which D1 permits the builder to export
+without retaining Python/libcuda. Native loading, streaming/lifecycle and
+matched performance remain pending. Keep DPS selected under [Q49] until
+Claude records a change supported by those gates; do not relabel the older
+producer rate as a native or full-service result. Preserve FP32 KV/hidden/RoPE
+and the resulting memory budget in the export and Linux control ([Q40],
+[Q41], [Q43], [Q45], [Q46], [Q48], [Q55]).
+
 L1 now establishes a functional SM120 implementation for the pinned Qwen3
 workload: its custom offline lowering runs the full graph on one persistent
 CTA. This settles that workload's kernel-only GPU-execution feasibility; it
@@ -1254,3 +1267,4 @@ proposals and externally verified facts are labeled separately above.
 [Q53]: ../user-instruction.md
 
 [Q54]: ../user-instruction.md
+[Q55]: ../user-instruction.md

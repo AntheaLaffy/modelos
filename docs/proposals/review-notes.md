@@ -237,6 +237,27 @@ silently excluding that engine. Claude owns the decision under [Q40], [Q41],
 [Q54]; the test plan already records the failure. No operator question, invented
 tolerance or new hardware run is introduced by this review.
 
+## Current alternative-backend numerical gate
+
+The [FP32 alternative review](decisions-review.md#q48q49-alternative-fp32-alpindale-passes-the-actual-input-gate)
+independently reparses the console and compares the unchanged actual-input
+references: explicit FP32 AlpinDale passes **53/53** distinct inputs and
+**2,640/2,640** outputs (V). It also matches the retained source, extension,
+harness and reference hashes. This advances its earlier short-suite-only
+qualification; it neither repairs DPS nor establishes native performance.
+Both new eligible-rate fields remain `null`; the source uses separate
+body/head launches and ordinary host token coordination.
+
+**Target: regression of the demonstrated numerical gate**, preserving those
+same inputs/outputs, exact source/extension and BF16-weight/FP32-state mode.
+For native admission, preserve the typed ABI, body/head dependency and counter
+state, and qualify position/KV ownership, cancellation/reuse and completion
+on that engine. A passing native gate must then use the unchanged service
+protocol and matched Linux/production controls before its rate can be an
+OS or strongest-system claim. No producer throughput floor, B16, training,
+GB10 or recovery target is inferred from this result ([Q41], [Q43], [Q46],
+[Q48], [Q49]). Claude decides any engine switch under [Q40], [Q55].
+
 ## Current broader-input and clean-public service evidence
 
 The [coverage review](decisions-review.md#q49q54-broader-inputs-a-pinned-dps-rejection-and-a-separate-public-service-pass)
