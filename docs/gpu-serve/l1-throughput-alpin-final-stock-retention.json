@@ -1,0 +1,21 @@
+{
+  "run": "l1-throughput-alpin-final-stock",
+  "classification": "hash-identical retained copy of the newly built stock control from this resumed run; not reconstructed original pre-cleanup raw data",
+  "source": "/workspaces/build/gpu-serve/throughput/alpin-final-stock",
+  "retained": "/workspaces/artifacts/gpu-l1/5f587cf12-stock-control",
+  "files": {
+    "reference.c": "69fe243db9e8ba5affd4f0b1025f573ba3775d2c7473e1ddea2bfd98a971941f",
+    "reference": "983362b847f99275261168acf043210a9502120cbf2b64d398d39d1329b29a54",
+    "parallel.cubin": "5e540e312ed1214a05886736e00f04ec24d65673ef86f6af73da244e405aaf2b",
+    "header.bin": "35a7ea639e86b5b4946579249371afd51728aa72d7f5603487cc76a3a9c3bef3",
+    "rope.bin": "d08f8d400f2fc508e50064a011f00aae7b5a0d6d32eb9eba28156b3eeaf34702",
+    "golden.json": "a1d6b41451e6e236f91233bebfe53af8186470b133adef54a577eec3bbc5ce36",
+    "launch-golden.h": "c59897ff1d10d7c49447079ebef54a01533d5c58959cf0dd6ce962163eca5306",
+    "init.cpio.gz": "87dea5d203419c7762f8b547a1f6a206b4d728d04daa5e60cd8b15a1ad1744b8",
+    "prefill.cubin": "dc7a9463a543f1b5d8b668d409ad863ae32fc4c1af031427d22ce66830a69123",
+    "provenance.json": "3bbc3086666701a9562465ca8f2e2716abf2b4b12b2d13b2e53025b33201927a",
+    "SHA256SUMS": "55e04d8c1373bbd5d85ab4dd43a81a4e9269007d6444064a8c78a95f4af5851d"
+  },
+  "model": "immutable original flat model remains at the path/hash in provenance; no weight binary committed",
+  "timing": "original console/checked result in docs/gpu-serve; copied after execution, no measurement repeated"
+}
