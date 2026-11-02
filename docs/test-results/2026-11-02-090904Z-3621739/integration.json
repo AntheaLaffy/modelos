@@ -1,0 +1,11 @@
+{
+  "suite": "integration",
+  "status": "fail",
+  "seconds": null,
+  "phase": "result_collection",
+  "error": "integration result unreadable: Expecting value: line 1 column 1 (char 0)",
+  "owning_lane": "test/infrastructure",
+  "commit": "8696ff22783ecd46ddc40e552d51f15a3e9cc2a5",
+  "run": "2026-11-02-090904Z-3621739",
+  "evidence": "2026-11-02-090904Z-3621739/evidence"
+}

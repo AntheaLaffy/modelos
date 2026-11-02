@@ -1,0 +1,89 @@
+{
+  "run": "2026-11-02-090904Z-3621739",
+  "failure": "Shared PVC ENOSPC during serving compilation and inner result write; no serving static/runtime assertion reached",
+  "owner": "test/infrastructure",
+  "retained_kernel_final_artifacts": [
+    {
+      "path": "/workspaces/build/tests/2026-11-02-090904Z-3621739/workspaces/build/modelos-trim-cpu/.config",
+      "bytes": 40360,
+      "sha256": "d80307ffbc3d8a7986f76124cfeab64e1cd390c866c36f73e3003c2ddb84bc04"
+    },
+    {
+      "path": "/workspaces/build/tests/2026-11-02-090904Z-3621739/workspaces/build/modelos-trim-cpu/vmlinux",
+      "bytes": 10995448,
+      "sha256": "c10e290961d3abc3856ca3a1aed819011938358dc1b908e7349527261fabce3f"
+    },
+    {
+      "path": "/workspaces/build/tests/2026-11-02-090904Z-3621739/workspaces/build/modelos-trim-cpu/System.map",
+      "bytes": 388190,
+      "sha256": "7ae6788b76a04d024f3dc153b2165e17c5bebb4b97b7ac023523779de50c5dca"
+    },
+    {
+      "path": "/workspaces/build/tests/2026-11-02-090904Z-3621739/workspaces/build/modelos-trim-cpu/arch/x86/boot/bzImage",
+      "bytes": 640000,
+      "sha256": "6907cbbfcb7ed8dc1fbcaf44909285c05b32ea561688b7e35871fd095416e3ab"
+    },
+    {
+      "path": "/workspaces/build/tests/2026-11-02-090904Z-3621739/workspaces/build/modelos-trim-cpu-rust/.config",
+      "bytes": 40934,
+      "sha256": "943d280a8fee0d23295eadb34bde7db4b3b26bac8c53b54409bab5b1cf5335d2"
+    },
+    {
+      "path": "/workspaces/build/tests/2026-11-02-090904Z-3621739/workspaces/build/modelos-trim-cpu-rust/vmlinux",
+      "bytes": 11006784,
+      "sha256": "47352643c7529f1a66f227a6ef974ac4f9c807b643d20b9df099bf2f53863ab2"
+    },
+    {
+      "path": "/workspaces/build/tests/2026-11-02-090904Z-3621739/workspaces/build/modelos-trim-cpu-rust/System.map",
+      "bytes": 398072,
+      "sha256": "44012efa4139cfe25e148cc369c37057e0592057da800653bb42ebc9461d0717"
+    },
+    {
+      "path": "/workspaces/build/tests/2026-11-02-090904Z-3621739/workspaces/build/modelos-trim-cpu-rust/arch/x86/boot/bzImage",
+      "bytes": 640000,
+      "sha256": "91cf0e8e3915ff3810dacc3aa9106a1e67fd7cfbfe939faa90d5d3666ea76556"
+    }
+  ],
+  "serving_source_comparisons": [
+    {
+      "host": "qwen.h",
+      "fork": "qwen.h",
+      "equal": true,
+      "sha256": "1fbd5475f1087e136416169b264bd513ddd9d56804f58dc29635832e7c52c858"
+    },
+    {
+      "host": "qwen_fp.c",
+      "fork": "qwen_fp.c",
+      "equal": true,
+      "sha256": "f9f13afd649b752422ebfdca827af8abff19dab8c8a835836771780066ec09b9"
+    },
+    {
+      "host": "serve_core.c",
+      "fork": "serve_core.c",
+      "equal": true,
+      "sha256": "94ff299411adf21918de1a6b4d478a2d28ff3bb471ec29ff714ce4cb574dfb17"
+    },
+    {
+      "host": "Makefile.kernel",
+      "fork": "Makefile",
+      "equal": true,
+      "sha256": "cae7f39f44a8aebf0c3591bafe732ea3aa763bca6ebc205c733e9148a553ef4d"
+    }
+  ],
+  "serving_pin": {
+    "LINUX_URL": "https://github.com/yunwei37/linux.git",
+    "LINUX_BRANCH": "modelos/v6.18.57",
+    "LINUX_COMMIT": "d6deb5692e3ea5fe4d792997f3b6e262057b95a8",
+    "NVIDIA_URL": "https://github.com/yunwei37/open-gpu-kernel-modules.git",
+    "NVIDIA_BRANCH": "modelos/615.78.08",
+    "NVIDIA_COMMIT": "3751c47901dccc668830e38f8970c06788a4e314"
+  },
+  "removed_reproducible_private_inputs": [
+    "/workspaces/build/tests/2026-11-02-090904Z-3621739/workspaces/src",
+    "/workspaces/build/tests/2026-11-02-090904Z-3621739/workspaces/models",
+    "/workspaces/build/tests/2026-11-02-090904Z-3621739/workspaces/repository"
+  ],
+  "preserved": "All per-run raw logs, JSON and .partial receipts; all build outputs including partial serving build retained",
+  "no_active_sandbox_references": true,
+  "recorded_utc": "2026-11-02T09:19:46.275319+00:00"
+}

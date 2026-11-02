@@ -1,0 +1,22 @@
+{
+  "bzImage_bytes": 640000,
+  "bzImage_limit": 708608,
+  "image_sha256": "6907cbbfcb7ed8dc1fbcaf44909285c05b32ea561688b7e35871fd095416e3ab",
+  "config_sha256": "d80307ffbc3d8a7986f76124cfeab64e1cd390c866c36f73e3003c2ddb84bc04",
+  "vmlinux_bytes": 10995448,
+  "vmlinux_sha256": "c10e290961d3abc3856ca3a1aed819011938358dc1b908e7349527261fabce3f",
+  "entry_audit_pass": true,
+  "entry_audit": {
+    "file": "/workspaces/build/modelos-trim-cpu/vmlinux",
+    "default_user_gdt": {
+      "4": "0x0",
+      "5": "0x0",
+      "6": "0x0"
+    },
+    "remaining_user_entry_symbols": [],
+    "cpu_syscall_return_instructions": [],
+    "kernel_iret_instructions": 6,
+    "definition": "Static final-ELF check, not a runtime transition counter or hardware proof. Kernel IRET remains for IRQ/NMI return."
+  },
+  "size_pass": true
+}
