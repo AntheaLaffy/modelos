@@ -4,20 +4,23 @@ Updated **2026-11-01 (America/Los_Angeles)** by the local Codex audit lane.
 Governing direction: quote 43, [design](../design.md), [test plan](../test-plan.md)
 and [contribution rules](../../CONTRIBUTING.md).
 
-**Current independently audited snapshot2a77a1b, supplemental b7ec7c2.**
+**Current independently audited snapshot403a63e.**
 Findings: **1 high,12 medium,1 low open**. A02 still rejects the default
-a2eec0ec CPU source binding. New A20: optimization generator/runner/helper
-contents do not match the recorded revision bindings; measured arrays/rates
-verify. Stock static scheduling reaches585.071 tok/s; selected TMA instance
-continuity checks21504 tokens,10752 after kexec, with the27% compatibility gain
-present on both OSes. Full C1/C2 lifecycle remains unqualified; C3 deferred.
-Fresh AOT cubins are byte-identical; production capture tooling builds and15
-source/license identities verify. No audit GPU or guest was used.
+a2eec0ec CPU source binding. A13 persists in the new L2 section labels;
+A10 includes stale latest-PASS/size claims in the root README. The L2
+GA10x profile builds in233s, j4, with fresh kernel output and unchanged public
+pins; twelve retained L2 artifacts and the remaining-RM inventory verify.
+Firmware selection saves16674816 compressed bytes/17.51%; most RM remains.
+Latest formal043050Z unit/kernel PASS, integration FAIL. C1/full C2 lifecycle
+remain unqualified; C3 deferred. No audit GPU or guest was used.
 
 ## Audits and evidence
 
-- **[Latest DPS continuity/source audit](2026-11-01-dps-continuity.md)** — new A20 script-publication gap,20 optimization configs,21504 K tokens, exact two-cubin reproduction,15 production sources and latest CPU failure.
-- **[Latest bounded evidence](evidence/2026-11-01-dps-continuity.json)** — raw arithmetic/hashes, public receiver, script-binding counterexamples, CPU builds and supplement closures.
+- **[Latest L2 firmware/CPU audit](2026-11-01-l2-firmware.md)** — 403a63e;233s documented L2 build, four retained native archives, A13 exact/family evidence, stale root status and latest CPU failure.
+- **[Latest bounded evidence](evidence/2026-11-01-l2-firmware.json)** — twelve L2 binaries, config/environment differences, summary/inventory reruns and six formal CPU artifact hashes.
+
+- **[Previous DPS continuity/source audit](2026-11-01-dps-continuity.md)** — new A20 script-publication gap,20 optimization configs,21504 K tokens, exact two-cubin reproduction,15 production sources and latest CPU failure.
+- **[Previous DPS bounded evidence](evidence/2026-11-01-dps-continuity.json)** — raw arithmetic/hashes, public receiver, script-binding counterexamples, CPU builds and supplement closures.
 
 - **[Previous CPU publication audit](2026-11-01-cpu-publication.md)** — 964e7de; current a2eec0ec failure, formal unit/kernel PASS versus integration FAIL, independent 20-patch source reconstruction, six artifact hashes and navigation repair.
 - **[Previous bounded evidence](evidence/2026-11-01-cpu-publication.json)** — fresh 147 s default L1, literal default serve failure, formal readback, patch hashes/tree and cache-bounded census.
@@ -100,10 +103,10 @@ acceptance. Quote48/deferredC3/fullC2/nativeGB10 boundaries remain.
 | A07 | Medium, partial | perf published; `serve/perf/bench.py:98-136` | Frozen throughput client implements submission TTFT and separate arrival/dispatch fields; committed perf source/results still need publication and migration. |
 | A08 | Medium, partial | perf published; `serve/perf/bench.py:203-208,227-239` | Frozen throughput client passes the half-open offered-window check; committed perf source/results still need migration, with drain throughput separate. |
 | A09 | Medium | perf published; `serve/perf/trace.py:24-43` | Include intersecting CPU/API intervals and clip them to the declared measurement span before union accounting. |
-| A10 | Medium, partial | Claude; protected `docs/design.md` | Reconcile current test/KHO/K1 evidence, the resolved D1 clarification and deferred isolation. CPU functional completion now has independent support; preserve old failed snapshots. |
+| A10 | Medium, partial | repo + Claude; `README.md:47-48,58,173`, protected `docs/design.md` | Reconcile stale latest-PASS/size/patch claims with current CPU failure and current K/L2 evidence, the resolved D1 clarification and deferred isolation. Historical805 functional completion remains supported; current default CPU acceptance fails A02. Preserve old failed snapshots. |
 | A11 | Medium, **closed** | kexec + repo + Claude; `docs/gpu-serve/kexec.md`, caller links | Original six IDs/21 callers repaired by f7e21b8; new timing anchor regression repaired by ef6b8ba. Access guide supplies primary mirrors/private access requirements. Git inventory objects verify; anonymous access limits remain explicit. |
 | A12 | Low | serve/L1 + trim + test + repo; evidence/navigation/legacy patch paths | Five fragment defects closed by8f0d977. Test summary size/budget label and plan20/17 count fixed in87d4598. Four K preload ends remain missing/unknown. Fix throughput recipe stage ordering; identify committed inputs for frozen-protocol regeneration; test-reference selector/schema detail is closed by5529a4d/feb47fd and verified in the17-patch formal run. Preserve owner migration/provenance; older native ordered prepare.sh remains valid. |
-| A13 | Medium | l2; `serve/gpu-l2/results/continuation.json:180,281,382` and capsule production | Distinguish exact sections from families. Newcontrol-phase data=637056 versus family736032; four new vmlinux capsules each include98976percpu bytes under that label. Binary hashes/text/rodata savings already agree. |
+| A13 | Medium | l2; `serve/gpu-l2/results/continuation.json:180,281,382` and capsule production | Distinguish exact sections from families. Latestfirmware-profile.json:16,1284,2585 labels family735968 as data; four decoded vmlinux binaries have exact636992 plus98976percpu. Earlier control-phase637056/family736032 remains historical. Binary hashes/text/rodata savings already agree. |
 | A14 | Medium, **closed** | test/repo/serve; test/serve artifact inventories | Owners pinned immutable rows; all 19 first fixed rows and the later 650-row inventory verify through exact Git object bytes/digests. |
 | A15 | Medium, **closed** | serve/repo; `serve/gpu-l1/README.md:3,26` | New resource-trace row discrepancy found at f7c21d1; d9b3e77 pins the correct 7080-byte blob, digest and total. |
 | A16 | Medium, **closed** | serve; `launch/image.py`, public `init/modelos_l1/launch.c` | Original449-node pool/stack incompatibility reproduced CPU-only. Owner3f13fe7/1b59a988b moves metadata to heap and separates512-node command regions; static geometry/new clean build pass. |
@@ -121,23 +124,28 @@ HTTP200/1230 inaccessible, with exact-URL cache reuse. No JSON parse errors.
 Latest formal041320Z unit112.655s/kernel301.186s PASS, integration55.871s
 FAIL. Six image/ELF/config hashes,20 patches/tree and numerical receipts verify.
 
+At403a63e:1188 immutable inventories pass,1809 local links have no broken
+target,1526 external URLs are279 HTTP200/1247 inaccessible with exact-URL
+cache reuse. Latest043050Z unit124.901s/kernel286.734s PASS and integration
+45.699s FAIL; six final CPU artifact hashes and20-patch reconstruction verify.
+
 ## Destination gaps and verified progress
 
 | Owner | Present boundary / remaining design work |
 | --- | --- |
 | serve / perf | C CPU domains pass; complete Rust Image/Instance/Request/Job/Task semantics, mature optimized backend, real LoRA and same-backend/strong-engine performance qualification remain. The four-CTA persistent GPU TCP functional path is verified. Captured three-node CUDA Graph passes;120 fixed-position samples compare finite/graph/persistent/software-graph-aware modes. Ordinary WMMA/tiled-softmax/multi-stream fixtures now execute; A18 limits paged-addressing qualification. Native device-side CUDA Graph and a true persistent+CUDA Graph combination remain unqualified. The new multi-CTA896-token result and five-node chain now pass independent raw readback; Graph is favored only for this tested decoder, whose128/128 rate is7.980 versus normal-engine757.306 tokens/s at different arithmetic/request boundaries. Stock-DPS B1 numerics now qualify at declared FP16; native DPS warm B1 now passes same-cubin1792-token acceptance; its TCP/production/SLO and causal OS advantage remain unqualified. |
-| l2 | Named capture omissions are closed; native diagnostic reductions and a split host/GSP compute allocation execute correctly. A later checked native continuation removes the CPU compute object; RM context-buffer/FECS preparation, mappings, bootstrap and transport remain. Nineteen variants/57 archived binaries and named-RM text reduction247274bytes/7.45% now independently verify; the fresh no-gr-rtti build passes. The hybrid is not an RM-free backend or a CUDA Graph result. Three further UUID-bound SM/proxy branches and nine artifacts verify; observer and replay variants are distinct. Later composed/transport/watchdog results are owner publications pending separate raw verification. |
+| l2 | Named capture omissions are closed; native diagnostic reductions and a split host/GSP compute allocation execute correctly. A later checked native continuation removes the CPU compute object; RM context-buffer/FECS preparation, mappings, bootstrap and transport remain. Nineteen variants/57 archived binaries and named-RM text reduction247274bytes/7.45% now independently verify; the fresh no-gr-rtti build passes. The hybrid is not an RM-free backend or a CUDA Graph result. Three further UUID-bound SM/proxy branches and nine artifacts verify; observer and replay variants are distinct. Latest subdevice/cold-subdevice/GA10x/source-firmware checkpoints now independently verify12 retained binaries, fixed32-word/2D/cleanup logs,101 creations/21 classes,62 function103 allocations and200/216 messages. Named RM remains2960469 bytes; independent RM-free initialization is unimplemented. Other unreviewed publications keep their own boundaries. |
 | kexec / trim | Public K1 retains weights/cubin and reconstructs first token59039; PAT-controlled K1 median30.497s from pre-kexec,39.741s including preparation; repaired cold32.982s from QEMU spawn. The old30.428s snapshot remains historical; fresh-RM K2 fails at live-WPR2; newer resident data-plane continuation passes24 new tokens without new RM, with about15GiB old RAM quarantined and no reusable lifecycle. New K1 single-request actual KV/cursor restoration checks96 next tokens across12 positive runs; restore pause medians6.024/6.234s miss5s. New matched kernel replacement verifies120 continuations/15 positive guests plus corruption rejection; Linux also restores KV. Observed stronger-profile ratio1.354463x; ModelOS medians6.030/6.138s still miss5s. Later selected DPS/TMA instance continuity now checks21504 tokens/10752 after kexec; old mappings/helper stay live, without new RM. Multi-request/Job/optimizer, reusable context/control-plane lifecycle, gateway/fullC2 and interrupted-Request recovery with a matched optimized backend remain unqualified. |
 | serve / Claude | Native GB10/arm64 implementation and measured unique-physical-page accounting remain unqualified. RTX host/VRAM evidence is not a GB10 memory contract. |
 
 ## Fixes and delivery
 
-This increment adds A20, verifies static scheduling and selected DPS/TMA
-continuity, reproduces two cubins and production capture CPU tooling, and
-closes the test budget/count prose details. Four absent preload markers remain
-unknown under A12. Only audit paths change. Full logs/final artifacts remain;
-no GPU or guest was used. Prior native/direct-L1 and interrupted-Request
-experiments retain their original boundaries.
+This increment corrects this audit index's current snapshot, L2 qualification
+boundary and status references; it adds exact A13/A10 evidence without closing
+findings. New documented L2 build233s, retained L2/raw summary/inventory checks
+and latest formal CPU readback pass at their stated boundaries. A02 remains
+the actual integration failure. Only audit paths change. No GPU, guest or
+other agent was used, and all final logs/artifacts remain available.
 
 Precise messages are queued in the controller's `logs/` and owning Workspace
 `/workspaces/logs/` as `audit-handoff-20261101-<owner>.md`; `serve`, `perf`,

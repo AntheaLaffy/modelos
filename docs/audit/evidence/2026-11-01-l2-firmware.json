@@ -1,0 +1,960 @@
+{
+  "raw_root": "/workspaces/build/audit/20261101-firmware-review",
+  "vfio_raw_root": "/workspaces/logs/audit/20261101-firmware-review",
+  "GPU_used": false,
+  "guests_started": 0,
+  "other_agents_used": false,
+  "snapshot": "403a63e38fb2fdadb4e89d3a9781b5b6ce2d245e",
+  "previous_audit": "6d0a2d2ad39b35d3461ea71fd453831c0e1d85db",
+  "severity_open": {
+    "high": 1,
+    "medium": 12,
+    "low": 1
+  },
+  "formal": {
+    "run": "2026-11-01-043050Z-2950392",
+    "project_commit": "b5dc962a13200094eb69bc5c1f2b457549ceaf0d",
+    "status": "fail",
+    "suites": [
+      {
+        "suite": "unit",
+        "status": "pass",
+        "seconds": 124.90071535110474
+      },
+      {
+        "suite": "kernel",
+        "status": "pass",
+        "seconds": 286.73448944091797
+      },
+      {
+        "suite": "integration",
+        "status": "fail",
+        "seconds": 45.6992027759552
+      }
+    ],
+    "artifacts": [
+      {
+        "path": "/workspaces/build/tests/2026-11-01-043050Z-2950392/workspaces/build/modelos-trim-cpu/arch/x86/boot/bzImage",
+        "sha256": "0adf7e7f64bbf56915aa78e12b2123914d7792b6929ac5cc947c951f2233689d",
+        "bytes": 644096,
+        "pass": true
+      },
+      {
+        "path": "/workspaces/build/tests/2026-11-01-043050Z-2950392/workspaces/build/modelos-trim-cpu/vmlinux",
+        "sha256": "a5ab1c8e4eaae541dc9fd91f134683af9b5a6fe4b478052361764d0a2428ddb6",
+        "bytes": 10999496,
+        "pass": true
+      },
+      {
+        "path": "/workspaces/build/tests/2026-11-01-043050Z-2950392/workspaces/build/modelos-trim-cpu/.config",
+        "sha256": "d80307ffbc3d8a7986f76124cfeab64e1cd390c866c36f73e3003c2ddb84bc04",
+        "bytes": 40360,
+        "pass": true
+      },
+      {
+        "path": "/workspaces/build/tests/2026-11-01-043050Z-2950392/workspaces/build/modelos-trim-cpu-rust/arch/x86/boot/bzImage",
+        "sha256": "65f04af63e7480a682e8ef5af8ced6355c3a97a5fd3675315c4fc9e51e4f4ba7",
+        "bytes": 644096,
+        "pass": true
+      },
+      {
+        "path": "/workspaces/build/tests/2026-11-01-043050Z-2950392/workspaces/build/modelos-trim-cpu-rust/vmlinux",
+        "sha256": "7b9d9fa0af7aecb63bc504189dfbf0a7c7f71ce8fa047a2881017f00a5acbc20",
+        "bytes": 11010800,
+        "pass": true
+      },
+      {
+        "path": "/workspaces/build/tests/2026-11-01-043050Z-2950392/workspaces/build/modelos-trim-cpu-rust/.config",
+        "sha256": "943d280a8fee0d23295eadb34bde7db4b3b26bac8c53b54409bab5b1cf5335d2",
+        "bytes": 40934,
+        "pass": true
+      }
+    ],
+    "series": {
+      "patches": 20,
+      "ordered_hashes_equal_previous_independent_reconstruction": true,
+      "tree": "04f4b18a9175a1e9537601cdadbbb0784f47dc1a"
+    },
+    "numerics": {
+      "reference_arrays_equal": true,
+      "host_aggregate_checks_equal": true,
+      "layer_comparisons": 252
+    },
+    "integration_log": "Cloning into '/workspaces/src/linux-serve'...\nFrom https://github.com/yunwei37/linux\n * branch                a2eec0eca9ca30319bf8529fca26d5925873c7e3 -> FETCH_HEAD\nHEAD is now at a2eec0eca modelos: coalesce GPU request batches and measure launch and staging windows\n/workspaces/repository/serve/serve_core.c /workspaces/src/linux-serve/init/modelos_serve/serve_core.c differ: char 775, line 31\n"
+  },
+  "L2_retained_artifacts": {
+    "GPU_used": false,
+    "guests_started": 0,
+    "runs": [
+      {
+        "tag": "subdevice-min",
+        "artifacts": [
+          {
+            "name": "vmlinux",
+            "bytes": 144234984,
+            "sha256": "131a4b3ffb0422889d54d46623efdcc5332b1be1b3c25f8b0b5cd1e4ccbf60e1",
+            "pass": true
+          },
+          {
+            "name": "bzImage",
+            "bytes": 95216640,
+            "sha256": "2449d669fd6e3b2fc74d8c93b3653686347938f314b8dc9ecd5bbde36bd30bd0",
+            "pass": true
+          },
+          {
+            "name": "nvidia-core.o",
+            "bytes": 22298432,
+            "sha256": "6cf9eee649f5f8dce929bac2aa1254938c89ff413d68e25271392fd8412c4672",
+            "pass": true
+          }
+        ],
+        "summary_artifact_hashes_equal_measurement": true,
+        "sections": {
+          ".text": {
+            "exact": 6341568,
+            "family": 6341568,
+            "published": 6341568
+          },
+          ".rodata": {
+            "exact": 126943296,
+            "family": 126943296,
+            "published": 126943296
+          },
+          ".data": {
+            "exact": 636992,
+            "family": 735968,
+            "published": 735968
+          },
+          ".bss": {
+            "exact": 2863104,
+            "family": 2863104,
+            "published": 2863104
+          }
+        },
+        "guest_image_sha256": "2449d669fd6e3b2fc74d8c93b3653686347938f314b8dc9ecd5bbde36bd30bd0",
+        "guest_image_matches_measured": true,
+        "boot_sha256": "5fac1925c36bf4e1fc40bc59d415929f8d52589b29f0659935e882c1cd67aa3f",
+        "counts": {
+          "sends": 200,
+          "replies": 216,
+          "reads": 1235405,
+          "writes": 19491,
+          "overflow": 0
+        },
+        "cpu_created": 101,
+        "cpu_classes": 21,
+        "gpu_alloc_ok": 62,
+        "register_offsets": 17739,
+        "register_set_sha256": "9f833854a101f6fa0c6cbce051123ca0bdbbce5217e2e1f0239c56b175ef7355",
+        "firmware_used": [],
+        "guest_mib": 6144,
+        "qemu_exit": 0,
+        "after": {
+          "0000:02:00.0": {
+            "vendor": "0x10de",
+            "driver": "vfio-pci"
+          },
+          "0000:02:00.1": {
+            "vendor": "0x10de",
+            "driver": "vfio-pci"
+          },
+          "0000:00:0d.0": {
+            "vendor": "0x8086",
+            "driver": "vfio-pci"
+          },
+          "0000:00:0d.2": {
+            "vendor": "0x8086",
+            "driver": "vfio-pci"
+          }
+        },
+        "passed": true
+      },
+      {
+        "tag": "cold-subdevice-min",
+        "artifacts": [
+          {
+            "name": "vmlinux",
+            "bytes": 144234984,
+            "sha256": "cad54b34365de017d723908e221c0740771936849648d056cefcf269bcdbe52d",
+            "pass": true
+          },
+          {
+            "name": "bzImage",
+            "bytes": 95216640,
+            "sha256": "d3cabd7a30a2e63435a2d9c17902bade37927e147016f537251852b9a4c1e5f1",
+            "pass": true
+          },
+          {
+            "name": "nvidia-core.o",
+            "bytes": 22298432,
+            "sha256": "6cf9eee649f5f8dce929bac2aa1254938c89ff413d68e25271392fd8412c4672",
+            "pass": true
+          }
+        ],
+        "summary_artifact_hashes_equal_measurement": true,
+        "sections": {
+          ".text": {
+            "exact": 6341568,
+            "family": 6341568,
+            "published": 6341568
+          },
+          ".rodata": {
+            "exact": 126943296,
+            "family": 126943296,
+            "published": 126943296
+          },
+          ".data": {
+            "exact": 636992,
+            "family": 735968,
+            "published": 735968
+          },
+          ".bss": {
+            "exact": 2863104,
+            "family": 2863104,
+            "published": 2863104
+          }
+        },
+        "guest_image_sha256": "d3cabd7a30a2e63435a2d9c17902bade37927e147016f537251852b9a4c1e5f1",
+        "guest_image_matches_measured": true,
+        "boot_sha256": "4f30a57df5e949a1bfeda49d5c3f68fbe597db2f111261a631a96f4bd0890bf9",
+        "counts": {
+          "sends": 200,
+          "replies": 216,
+          "reads": 1227023,
+          "writes": 19515,
+          "overflow": 0
+        },
+        "cpu_created": 101,
+        "cpu_classes": 21,
+        "gpu_alloc_ok": 62,
+        "register_offsets": 17739,
+        "register_set_sha256": "9f833854a101f6fa0c6cbce051123ca0bdbbce5217e2e1f0239c56b175ef7355",
+        "firmware_used": [],
+        "guest_mib": 6144,
+        "qemu_exit": 0,
+        "after": {
+          "0000:02:00.0": {
+            "vendor": "0x10de",
+            "driver": "vfio-pci"
+          },
+          "0000:02:00.1": {
+            "vendor": "0x10de",
+            "driver": "vfio-pci"
+          },
+          "0000:00:0d.0": {
+            "vendor": "0x8086",
+            "driver": "vfio-pci"
+          },
+          "0000:00:0d.2": {
+            "vendor": "0x8086",
+            "driver": "vfio-pci"
+          }
+        },
+        "passed": true
+      },
+      {
+        "tag": "ga10x-fw",
+        "artifacts": [
+          {
+            "name": "vmlinux",
+            "bytes": 112777400,
+            "sha256": "ec61a3780b69afe1c2facb73477c08f7a2b2709afb3e2498191b7dd705c5a2cd",
+            "pass": true
+          },
+          {
+            "name": "bzImage",
+            "bytes": 78541824,
+            "sha256": "0a9d4ecc0b399e5476f7d58eb6393b4c7d7be931e30298d4eec9c780229d4422",
+            "pass": true
+          },
+          {
+            "name": "nvidia-core.o",
+            "bytes": 22298432,
+            "sha256": "6cf9eee649f5f8dce929bac2aa1254938c89ff413d68e25271392fd8412c4672",
+            "pass": true
+          }
+        ],
+        "summary_artifact_hashes_equal_measurement": true,
+        "sections": {
+          ".text": {
+            "exact": 6341696,
+            "family": 6341696,
+            "published": 6341696
+          },
+          ".rodata": {
+            "exact": 95204032,
+            "family": 95204032,
+            "published": 95204032
+          },
+          ".data": {
+            "exact": 636992,
+            "family": 735968,
+            "published": 735968
+          },
+          ".bss": {
+            "exact": 2863104,
+            "family": 2863104,
+            "published": 2863104
+          }
+        },
+        "guest_image_sha256": "0a9d4ecc0b399e5476f7d58eb6393b4c7d7be931e30298d4eec9c780229d4422",
+        "guest_image_matches_measured": true,
+        "boot_sha256": "f7da91fbdcde0da66cfa019ce53c499c002c49f2fe0c2af5e3c14dab123aac74",
+        "counts": {
+          "sends": 200,
+          "replies": 216,
+          "reads": 1143893,
+          "writes": 19533,
+          "overflow": 0
+        },
+        "cpu_created": 101,
+        "cpu_classes": 21,
+        "gpu_alloc_ok": 62,
+        "register_offsets": 17739,
+        "register_set_sha256": "9f833854a101f6fa0c6cbce051123ca0bdbbce5217e2e1f0239c56b175ef7355",
+        "firmware_used": [
+          {
+            "name": "nvidia/615.78.08/gsp_ga10x.bin",
+            "bytes": 27043992
+          },
+          {
+            "name": "nvidia/615.78.08/ucodes_ga10x.bin",
+            "bytes": 58215936
+          }
+        ],
+        "guest_mib": 6144,
+        "qemu_exit": 0,
+        "after": {
+          "0000:02:00.0": {
+            "vendor": "0x10de",
+            "driver": "vfio-pci"
+          },
+          "0000:02:00.1": {
+            "vendor": "0x10de",
+            "driver": "vfio-pci"
+          },
+          "0000:00:0d.0": {
+            "vendor": "0x8086",
+            "driver": "vfio-pci"
+          },
+          "0000:00:0d.2": {
+            "vendor": "0x8086",
+            "driver": "vfio-pci"
+          }
+        },
+        "passed": true
+      },
+      {
+        "tag": "ga10x-source-fw",
+        "artifacts": [
+          {
+            "name": "vmlinux",
+            "bytes": 112777400,
+            "sha256": "8fc6e3b3e52791c1089374fec6f82b732788ee489cad4f1df97550b80ec8a375",
+            "pass": true
+          },
+          {
+            "name": "bzImage",
+            "bytes": 78541824,
+            "sha256": "09c61c8c8f9e818370860c5724c6885ed1af0304a7a9c3ed259bca27baa7cef2",
+            "pass": true
+          },
+          {
+            "name": "nvidia-core.o",
+            "bytes": 22298432,
+            "sha256": "6cf9eee649f5f8dce929bac2aa1254938c89ff413d68e25271392fd8412c4672",
+            "pass": true
+          }
+        ],
+        "summary_artifact_hashes_equal_measurement": true,
+        "sections": {
+          ".text": {
+            "exact": 6341696,
+            "family": 6341696,
+            "published": 6341696
+          },
+          ".rodata": {
+            "exact": 95204032,
+            "family": 95204032,
+            "published": 95204032
+          },
+          ".data": {
+            "exact": 636992,
+            "family": 735968,
+            "published": 735968
+          },
+          ".bss": {
+            "exact": 2863104,
+            "family": 2863104,
+            "published": 2863104
+          }
+        },
+        "guest_image_sha256": "09c61c8c8f9e818370860c5724c6885ed1af0304a7a9c3ed259bca27baa7cef2",
+        "guest_image_matches_measured": true,
+        "boot_sha256": "5a066dba10e5b5f84278e43a7c915bb3172f0c70e9263cccd5f4ef04066befaa",
+        "counts": {
+          "sends": 200,
+          "replies": 216,
+          "reads": 1248022,
+          "writes": 19535,
+          "overflow": 0
+        },
+        "cpu_created": 101,
+        "cpu_classes": 21,
+        "gpu_alloc_ok": 62,
+        "register_offsets": 17739,
+        "register_set_sha256": "9f833854a101f6fa0c6cbce051123ca0bdbbce5217e2e1f0239c56b175ef7355",
+        "firmware_used": [
+          {
+            "name": "nvidia/615.78.08/gsp_ga10x.bin",
+            "bytes": 27043992
+          },
+          {
+            "name": "nvidia/615.78.08/ucodes_ga10x.bin",
+            "bytes": 58215936
+          }
+        ],
+        "guest_mib": 6144,
+        "qemu_exit": 0,
+        "after": {
+          "0000:02:00.0": {
+            "vendor": "0x10de",
+            "driver": "vfio-pci"
+          },
+          "0000:02:00.1": {
+            "vendor": "0x10de",
+            "driver": "vfio-pci"
+          },
+          "0000:00:0d.0": {
+            "vendor": "0x8086",
+            "driver": "vfio-pci"
+          },
+          "0000:00:0d.2": {
+            "vendor": "0x8086",
+            "driver": "vfio-pci"
+          }
+        },
+        "passed": true
+      }
+    ],
+    "object_inventory_exact_rerun": true,
+    "firmware": [
+      {
+        "name": "nvidia/615.78.08/gsp_ga10x.bin",
+        "bytes": 27043992,
+        "sha256": "a20100cafd5a85e22b3e13188339730c6ced94bd5f654984dd2ed274ed58d584"
+      },
+      {
+        "name": "nvidia/615.78.08/ucodes_ga10x.bin",
+        "bytes": 58215936,
+        "sha256": "eed53d76248582d71c629e8b6230aee48ce673c91d782301c94e98ac6a6db7aa"
+      },
+      {
+        "name": "nvidia/615.78.08/gsp_tu10x.bin",
+        "bytes": 22901632,
+        "sha256": "0c6124c11d59900a05ab5461e5fc7087fc6687a1badead49a7eeca6ed13eeb3b"
+      },
+      {
+        "name": "nvidia/615.78.08/ucodes_tu10x.bin",
+        "bytes": 8837632,
+        "sha256": "6027ab3736f733b5a06e6e61aaae957d1f990426a263849ebcfa8a49eeb4a5d0"
+      }
+    ]
+  },
+  "L2_summary_rerun": {
+    "subdevice-min": {
+      "all_preexisting_fields_equal": true,
+      "added_empty_firmware_field": true,
+      "rpc_counts": [
+        "L2_NATIVE_RPC id=4 sends=3 replies=3",
+        "L2_NATIVE_RPC id=10 sends=22 replies=22",
+        "L2_NATIVE_RPC id=70 sends=1 replies=1",
+        "L2_NATIVE_RPC id=76 sends=111 replies=111",
+        "L2_NATIVE_RPC id=103 sends=62 replies=62",
+        "L2_NATIVE_RPC id=228 sends=1 replies=1",
+        "L2_NATIVE_RPC id=4108 sends=0 replies=2",
+        "L2_NATIVE_RPC id=4124 sends=0 replies=14"
+      ],
+      "control_opcodes": 59,
+      "metadata_pairs": 66
+    },
+    "cold-subdevice-min": {
+      "all_preexisting_fields_equal": true,
+      "added_empty_firmware_field": true,
+      "rpc_counts": [
+        "L2_NATIVE_RPC id=4 sends=3 replies=3",
+        "L2_NATIVE_RPC id=10 sends=22 replies=22",
+        "L2_NATIVE_RPC id=70 sends=1 replies=1",
+        "L2_NATIVE_RPC id=76 sends=111 replies=111",
+        "L2_NATIVE_RPC id=103 sends=62 replies=62",
+        "L2_NATIVE_RPC id=228 sends=1 replies=1",
+        "L2_NATIVE_RPC id=4108 sends=0 replies=2",
+        "L2_NATIVE_RPC id=4124 sends=0 replies=14"
+      ],
+      "control_opcodes": 59,
+      "metadata_pairs": 66
+    },
+    "ga10x-fw": {
+      "all_preexisting_fields_equal": true,
+      "added_empty_firmware_field": false,
+      "rpc_counts": [
+        "L2_NATIVE_RPC id=4 sends=3 replies=3",
+        "L2_NATIVE_RPC id=10 sends=22 replies=22",
+        "L2_NATIVE_RPC id=70 sends=1 replies=1",
+        "L2_NATIVE_RPC id=76 sends=111 replies=111",
+        "L2_NATIVE_RPC id=103 sends=62 replies=62",
+        "L2_NATIVE_RPC id=228 sends=1 replies=1",
+        "L2_NATIVE_RPC id=4108 sends=0 replies=2",
+        "L2_NATIVE_RPC id=4124 sends=0 replies=14"
+      ],
+      "control_opcodes": 59,
+      "metadata_pairs": 66
+    },
+    "ga10x-source-fw": {
+      "all_preexisting_fields_equal": true,
+      "added_empty_firmware_field": false,
+      "rpc_counts": [
+        "L2_NATIVE_RPC id=4 sends=3 replies=3",
+        "L2_NATIVE_RPC id=10 sends=22 replies=22",
+        "L2_NATIVE_RPC id=70 sends=1 replies=1",
+        "L2_NATIVE_RPC id=76 sends=111 replies=111",
+        "L2_NATIVE_RPC id=103 sends=62 replies=62",
+        "L2_NATIVE_RPC id=228 sends=1 replies=1",
+        "L2_NATIVE_RPC id=4108 sends=0 replies=2",
+        "L2_NATIVE_RPC id=4124 sends=0 replies=14"
+      ],
+      "control_opcodes": 59,
+      "metadata_pairs": 66
+    }
+  },
+  "L2_named_text": [
+    {
+      "tag": "native0",
+      "core_names": 17745,
+      "linked_names": 16049,
+      "union_bytes": 3319550
+    },
+    {
+      "tag": "subdevice-min",
+      "core_names": 14651,
+      "linked_names": 12937,
+      "union_bytes": 2960469
+    },
+    {
+      "tag": "ga10x-source-fw",
+      "core_names": 14651,
+      "linked_names": 12937,
+      "union_bytes": 2960469
+    }
+  ],
+  "source_checks": {
+    "protected_and_default_build_inputs": [
+      {
+        "path": "AGENTS.md",
+        "unchanged_since_previous_audit": true,
+        "sha256": "99b6850c123a918566aea300c674b0162457c0f850f14a4b5ff8a5f45b7163df"
+      },
+      {
+        "path": "docs/user-instruction.md",
+        "unchanged_since_previous_audit": true,
+        "sha256": "1331522b570402f49dea44be938fbb27b1af6749ef9425a4c344eb760c62dc12"
+      },
+      {
+        "path": "docs/design.md",
+        "unchanged_since_previous_audit": true,
+        "sha256": "45256f75844bd02296405b61ddafbab2d858fb2b82339f1cedd48bb311fd435a"
+      },
+      {
+        "path": "CONTRIBUTING.md",
+        "unchanged_since_previous_audit": true,
+        "sha256": "d731a83f2b79c337c0e9c6fb49a987366be5b4a5d4956eb2e7c7a9b39f38ead0"
+      },
+      {
+        "path": "kernel/build.sh",
+        "unchanged_since_previous_audit": true,
+        "sha256": "389b534e253be2539976c3d755c256f973583612cf6a805179d7072d7e8b0855"
+      },
+      {
+        "path": "kernel/sources.env",
+        "unchanged_since_previous_audit": true,
+        "sha256": "b0ed27cf8baf2e559880085a12e1f8799a3a7c3e4c0e4056b872bf160fd8b0c8"
+      },
+      {
+        "path": "serve/build.sh",
+        "unchanged_since_previous_audit": true,
+        "sha256": "e19e674b152d5a8685ff6632835509458451217716d1a62b7d0e132a68c45083"
+      },
+      {
+        "path": "serve/sources.env",
+        "unchanged_since_previous_audit": true,
+        "sha256": "324d40d020a40a2a767c284837f43f9f2b4357cea015980c79e30b1ba3592a49"
+      },
+      {
+        "path": "serve/gpu-l1/build-modelos.sh",
+        "unchanged_since_previous_audit": true,
+        "sha256": "92a0ad90938be8a981d0ce1ea4ce00a80b8b7f85db67014d996f475af045a392"
+      },
+      {
+        "path": "tests/run.sh",
+        "unchanged_since_previous_audit": true,
+        "sha256": "af12026afc498ef5b5560eced6873d598766a03447891a293b128045646f4312"
+      },
+      {
+        "path": "tests/run.py",
+        "unchanged_since_previous_audit": true,
+        "sha256": "ba4c94b67343c4b5602e411183838ad6c5f6f6ab416731d17558d48244136364"
+      }
+    ],
+    "serving_sources": [
+      {
+        "path": "qwen.h",
+        "project_sha256": "1fbd5475f1087e136416169b264bd513ddd9d56804f58dc29635832e7c52c858",
+        "public_sha256": "1fbd5475f1087e136416169b264bd513ddd9d56804f58dc29635832e7c52c858",
+        "equal": true
+      },
+      {
+        "path": "qwen_fp.c",
+        "project_sha256": "f9f13afd649b752422ebfdca827af8abff19dab8c8a835836771780066ec09b9",
+        "public_sha256": "f9f13afd649b752422ebfdca827af8abff19dab8c8a835836771780066ec09b9",
+        "equal": true
+      },
+      {
+        "path": "serve_core.c",
+        "project_sha256": "7d98e8ec5ff6f9b15fa27ab3a9bade1c3d422eb4bd4aba143cbe43410be2add9",
+        "public_sha256": "dc1dfe291702f1b67701c7d95d2649d4a45a4acf06d24a5f18b10d8b0356fcfb",
+        "equal": false
+      },
+      {
+        "path": "Makefile.kernel",
+        "project_sha256": "cae7f39f44a8aebf0c3591bafe732ea3aa763bca6ebc205c733e9148a553ef4d",
+        "public_sha256": "cae7f39f44a8aebf0c3591bafe732ea3aa763bca6ebc205c733e9148a553ef4d",
+        "equal": true
+      }
+    ],
+    "new_tracked_compiled_binaries": [],
+    "deleted_other_lane_artifacts": false
+  },
+  "immutable_inventory": {
+    "rows": 1188,
+    "failures": []
+  },
+  "links": {
+    "local": 1809,
+    "broken": [],
+    "artifact_rows": 0,
+    "artifact_failures": [],
+    "external": 1526,
+    "external_status": {
+      "200": 279,
+      "inaccessible": 1247
+    },
+    "commit_candidates": 484,
+    "json_errors": []
+  },
+  "firmware_recovery": {
+    "files": [
+      {
+        "name": "nvidia/615.78.08/gsp_ga10x.bin",
+        "bytes": 27043992,
+        "sha256": "a20100cafd5a85e22b3e13188339730c6ced94bd5f654984dd2ed274ed58d584",
+        "source_object": "/workspaces/build/audit/20261101-follow-up/l1/l2-audit/build/drivers/base/firmware_loader/builtin/nvidia/615.78.08/gsp_ga10x.bin.gen.o",
+        "source_object_sha256": "0d7f1ecc8b6a57c26d016b3714156c864f024f79182b4a52b1529bc1985f24b1"
+      },
+      {
+        "name": "nvidia/615.78.08/ucodes_ga10x.bin",
+        "bytes": 58215936,
+        "sha256": "eed53d76248582d71c629e8b6230aee48ce673c91d782301c94e98ac6a6db7aa",
+        "source_object": "/workspaces/build/audit/20261101-follow-up/l1/l2-audit/build/drivers/base/firmware_loader/builtin/nvidia/615.78.08/ucodes_ga10x.bin.gen.o",
+        "source_object_sha256": "c4dfa936987a857e1242990d22f7e5b728df1b66537ebb3bcda46ee4f50c6d6a"
+      },
+      {
+        "name": "nvidia/615.78.08/gsp_tu10x.bin",
+        "bytes": 22901632,
+        "sha256": "0c6124c11d59900a05ab5461e5fc7087fc6687a1badead49a7eeca6ed13eeb3b",
+        "source_object": "/workspaces/build/audit/20261101-follow-up/l1/l2-audit/build/drivers/base/firmware_loader/builtin/nvidia/615.78.08/gsp_tu10x.bin.gen.o",
+        "source_object_sha256": "096dff7df749e6a59ac2005887bed30c5b52667a39a1d8a7a5cbbe6a63898d62"
+      },
+      {
+        "name": "nvidia/615.78.08/ucodes_tu10x.bin",
+        "bytes": 8837632,
+        "sha256": "6027ab3736f733b5a06e6e61aaae957d1f990426a263849ebcfa8a49eeb4a5d0",
+        "source_object": "/workspaces/build/audit/20261101-follow-up/l1/l2-audit/build/drivers/base/firmware_loader/builtin/nvidia/615.78.08/ucodes_tu10x.bin.gen.o",
+        "source_object_sha256": "bdfc1d694bf3a5b43648cd82e942d836a96e2024b3c1d3340dd6329fb3907438"
+      }
+    ],
+    "scope": "Exact cached .rodata bytes bounded by builtin start/end symbols; source objects unchanged. Not an independent upstream-package hash verification."
+  },
+  "network_source_attempt": {
+    "exit": 143,
+    "seconds": 511,
+    "classification": "Audit terminated only its own stalled public fetch after exact commit bundles became available; no product build verdict.",
+    "log": "/workspaces/build/audit/20261101-firmware-review/l2-source-network-attempt.log"
+  },
+  "L2_CPU_build": {
+    "command": "L2_NATIVE_BASE=<audit>/build-area L2_FIRMWARE_DIR=<audit>/firmware bash serve/gpu-l2/build-native.sh ga10x-fw",
+    "exit": 0,
+    "seconds": 233,
+    "jobs_max": 4,
+    "GPU_used": false,
+    "guests_started": 0,
+    "clean_tracked_sources": {
+      "linux": "2820acebabb89115c2552470a13231e9cfa5dba9",
+      "nvidia": "2d20cb7f8d79d0e1db750ccb6f830098330ed41c"
+    },
+    "fresh_kernel_output": true,
+    "driver_object_cache_reused": true,
+    "source_transport": "Exact Git bundles from existing pinned fork object stores; initial stalled network fetch retained separately.",
+    "artifacts": {
+      "arch/x86/boot/bzImage": {
+        "bytes": 78541824,
+        "sha256": "a82f38774b2610a46ce4011f401baedb2aafc07101f732feae8ec3a39420f8ee"
+      },
+      "vmlinux": {
+        "bytes": 112777192,
+        "sha256": "08502827a1a29b9f3cee33d15e746afc694531d576b0419f7a23f1a570810533"
+      },
+      ".config": {
+        "bytes": 45349,
+        "sha256": "310d1d6c0372a9ee9edccd048cc24b04de1f3859112d1a3abd17eeb23bdc7fd6"
+      },
+      "init/modelos_l1/l1-image.h": {
+        "bytes": 15276,
+        "sha256": "452d3555b591858767b8dd38da9786f91f7446427003857e2898964fa88e1c8c"
+      }
+    },
+    "exact_sections": {
+      ".text": 6341696,
+      ".rodata": 95204032,
+      ".data": 636992,
+      ".data..percpu": 98976,
+      ".bss": 2863104
+    },
+    "config_normalized_to_owner_firmware_directory_sha256": "fb01bef9c95d8feacb07202fdf579ca113eac6c0673f4ae1c8d3eec1efa9c5a4",
+    "normalized_config_matches": false,
+    "inputs": {
+      "kernel": "2820acebabb89115c2552470a13231e9cfa5dba9",
+      "driver": "2d20cb7f8d79d0e1db750ccb6f830098330ed41c",
+      "workload": "5d306454ca2906e3ff6b3b1b084e657180d541ab",
+      "firmware_inputs": {
+        "directory": "/workspaces/build/audit/20261101-firmware-review/firmware",
+        "files": [
+          {
+            "name": "nvidia/615.78.08/gsp_ga10x.bin",
+            "bytes": 27043992,
+            "sha256": "a20100cafd5a85e22b3e13188339730c6ced94bd5f654984dd2ed274ed58d584"
+          },
+          {
+            "name": "nvidia/615.78.08/ucodes_ga10x.bin",
+            "bytes": 58215936,
+            "sha256": "eed53d76248582d71c629e8b6230aee48ce673c91d782301c94e98ac6a6db7aa"
+          }
+        ]
+      },
+      "config_sha256": "310d1d6c0372a9ee9edccd048cc24b04de1f3859112d1a3abd17eeb23bdc7fd6",
+      "header_sha256": "452d3555b591858767b8dd38da9786f91f7446427003857e2898964fa88e1c8c"
+    },
+    "log_sha256": "bffd1166e46ccc1baa4d8f68a92873413dbd410528cde9c0b4320cfb37135223",
+    "new_tested_runtime": false,
+    "current_owner_config_sha256": "739f51601acef27bac2bf798eca2d70321704f5204430115dbf8043626ab482f",
+    "normalized_config_diff": [
+      "--- accepted.config\n",
+      "+++ audit-normalized.config\n",
+      "@@ -11,8 +11,9 @@\n",
+      " CONFIG_LD_VERSION=0",
+      " CONFIG_LD_IS_LLD=y",
+      " CONFIG_LLD_VERSION=190107",
+      "-CONFIG_RUSTC_VERSION=0",
+      "-CONFIG_RUSTC_LLVM_VERSION=0",
+      "+CONFIG_RUSTC_VERSION=109801",
+      "+CONFIG_RUST_IS_AVAILABLE=y",
+      "+CONFIG_RUSTC_LLVM_VERSION=220108",
+      " CONFIG_CC_CAN_LINK=y",
+      " CONFIG_CC_HAS_ASM_GOTO_OUTPUT=y",
+      " CONFIG_CC_HAS_ASM_GOTO_TIED_OUTPUT=y",
+      "@@ -20,7 +21,13 @@\n",
+      " CONFIG_CC_HAS_ASM_INLINE=y",
+      " CONFIG_CC_HAS_ASSUME=y",
+      " CONFIG_CC_HAS_NO_PROFILE_FN_ATTR=y",
+      "-CONFIG_PAHOLE_VERSION=130",
+      "+CONFIG_RUSTC_HAS_COERCE_POINTEE=y",
+      "+CONFIG_RUSTC_HAS_SPAN_FILE=y",
+      "+CONFIG_RUSTC_HAS_UNNECESSARY_TRANSMUTES=y",
+      "+CONFIG_RUSTC_HAS_FILE_WITH_NUL=y",
+      "+CONFIG_RUSTC_HAS_FILE_AS_C_STR=y",
+      "+CONFIG_RUSTC_HAS_SUSPICIOUS_RUNTIME_SYMBOL_DEFINITIONS=y",
+      "+CONFIG_PAHOLE_VERSION=0",
+      " CONFIG_IRQ_WORK=y",
+      " CONFIG_BUILDTIME_TABLE_SORT=y",
+      " CONFIG_THREAD_INFO_IN_TASK=y",
+      "@@ -201,6 +208,7 @@\n",
+      " # end of Kernel Performance Events And Counters",
+      " ",
+      " # CONFIG_PROFILING is not set",
+      "+# CONFIG_RUST is not set",
+      " ",
+      " #",
+      " # Kexec and crash features",
+      "@@ -262,6 +270,7 @@\n",
+      " # CONFIG_BHYVE_GUEST is not set",
+      " # CONFIG_INTEL_TDX_GUEST is not set",
+      " CONFIG_CC_HAS_MARCH_NATIVE=y",
+      "+CONFIG_RUSTC_HAS_APXF=y",
+      " # CONFIG_X86_NATIVE_CPU is not set",
+      " CONFIG_X86_INTERNODE_CACHE_SHIFT=6",
+      " CONFIG_X86_L1_CACHE_SHIFT=6",
+      "@@ -572,6 +581,7 @@\n",
+      " CONFIG_ARCH_SUPPORTS_CFI=y",
+      " # CONFIG_CFI is not set",
+      " CONFIG_HAVE_CFI_ICALL_NORMALIZE_INTEGERS=y",
+      "+CONFIG_HAVE_CFI_ICALL_NORMALIZE_INTEGERS_RUSTC=y",
+      " CONFIG_HAVE_ARCH_WITHIN_STACK_FRAMES=y",
+      " CONFIG_HAVE_CONTEXT_TRACKING_USER=y",
+      " CONFIG_HAVE_CONTEXT_TRACKING_USER_OFFSTACK=y"
+    ],
+    "accepted_config_sha256": "678ab15cade19bfc8b98e60ab0188af791944477c155003e21dd01a73f88d672",
+    "accepted_config_retained_from": "owner .config.old, copied and hash-checked into audit raw storage"
+  },
+  "scope": "Increment after 6d0a2d2; frozen 403a63e. Only changed L2 publication, latest formal CPU result and proposal delta accepted. Earlier audit findings carried with their original evidence.",
+  "A10_current_root_README": {
+    "path": "README.md",
+    "lines": [
+      47,
+      48,
+      58,
+      173
+    ],
+    "issue": "Calls historical 15-patch CPU PASS latest while current 20-patch integration fails at the public source equality gate.",
+    "owners": [
+      "repo",
+      "claude"
+    ]
+  },
+  "A13_current_witness": {
+    "path": "serve/gpu-l2/results/firmware-profile.json",
+    "lines": [
+      16,
+      1284,
+      2585
+    ],
+    "published_data": 735968,
+    "exact_data": 636992,
+    "data_percpu": 98976,
+    "classification": "section-family label, numerical family sum correct"
+  },
+  "handoff": {
+    "transport": "Existing controller/dev/VFIO supervisor file queues",
+    "consumption": "unverified",
+    "owners": [
+      "l2",
+      "serve",
+      "trim",
+      "test",
+      "repo",
+      "claude",
+      "design",
+      "perf",
+      "mega",
+      "kexec",
+      "kernels"
+    ]
+  },
+  "publication_parent": "57bb0cb5747562f8dd0f7a5c2b46e38c97f89066",
+  "later_paths_not_independently_accepted": [
+    "docs/gpu-serve/l1-throughput-cache-recovery.json",
+    "docs/gpu-serve/l1-throughput-dps-shape-control-boot.log",
+    "docs/gpu-serve/l1-throughput-dps-shape-control-result.json",
+    "docs/gpu-serve/l1-throughput-dps-shape-witness-boot.log",
+    "docs/gpu-serve/l1-throughput-dps-shape-witness-checked.json",
+    "docs/gpu-serve/l1-throughput-dps-shape-witness-result.json",
+    "docs/gpu-serve/l1-throughput-kernel-stages.json",
+    "docs/gpu-serve/l1-throughput-retained-probes.json",
+    "docs/gpu-serve/l1-throughput-selected-pool-reference-boot.log",
+    "docs/gpu-serve/l1-throughput-selected-pool-reference-result.json",
+    "docs/gpu-serve/l1-throughput-tcp-fast-final-public-acceptance.json",
+    "docs/gpu-serve/l1-throughput-tcp-fast-final-public-checked.json",
+    "docs/gpu-serve/l1-throughput-tcp-fast-final-public-client.log",
+    "docs/gpu-serve/l1-throughput-tcp-fast-final-public-result.json",
+    "docs/gpu-serve/l1-throughput-tcp-fast-final-public.log",
+    "docs/gpu-serve/l1-throughput-tcp-prefill-exact-checked.json",
+    "docs/gpu-serve/l1-throughput-tcp-prefill-exact-result.json",
+    "docs/gpu-serve/l1-throughput-tcp-prefill-exact.log",
+    "docs/gpu-serve/l1.md",
+    "docs/kernels/BASELINE.md",
+    "docs/kernels/PROVENANCE.md",
+    "docs/kernels/README.md",
+    "docs/kernels/dependencies.json",
+    "docs/kernels/results/20261102T045851Z-measure/evidence.json",
+    "docs/kernels/results/20261102T045851Z-measure/manifest.json",
+    "docs/kernels/results/20261102T045851Z-measure/metrics.json",
+    "docs/kernels/results/20261102T045851Z-measure/result.json",
+    "docs/kernels/results/20261102T045851Z-measure/server-command.json",
+    "docs/kernels/results/20261102T045851Z-measure/token-checks.json",
+    "docs/kernels/sources.json",
+    "docs/proposals/decisions-review.md",
+    "docs/proposals/design-draft.md",
+    "docs/proposals/paper-outline.md",
+    "docs/proposals/review-notes.md",
+    "docs/test-plan.md",
+    "docs/test-results/2026-11-01-043050Z-2950392/build-retention.json",
+    "docs/test-results/2026-11-01-045632Z-2998474/evidence/host-check.json",
+    "docs/test-results/2026-11-01-045632Z-2998474/evidence/integration-build.log",
+    "docs/test-results/2026-11-01-045632Z-2998474/evidence/kernel-profiles.json",
+    "docs/test-results/2026-11-01-045632Z-2998474/evidence/kernel-series.json",
+    "docs/test-results/2026-11-01-045632Z-2998474/evidence/kernel-series.log",
+    "docs/test-results/2026-11-01-045632Z-2998474/evidence/modelos-trim-cpu-boot.log",
+    "docs/test-results/2026-11-01-045632Z-2998474/evidence/modelos-trim-cpu-build.log",
+    "docs/test-results/2026-11-01-045632Z-2998474/evidence/modelos-trim-cpu-entry-audit.log",
+    "docs/test-results/2026-11-01-045632Z-2998474/evidence/modelos-trim-cpu-image.json",
+    "docs/test-results/2026-11-01-045632Z-2998474/evidence/modelos-trim-cpu-rust-boot.log",
+    "docs/test-results/2026-11-01-045632Z-2998474/evidence/modelos-trim-cpu-rust-build.log",
+    "docs/test-results/2026-11-01-045632Z-2998474/evidence/modelos-trim-cpu-rust-entry-audit.log",
+    "docs/test-results/2026-11-01-045632Z-2998474/evidence/modelos-trim-cpu-rust-image.json",
+    "docs/test-results/2026-11-01-045632Z-2998474/evidence/numerics.json",
+    "docs/test-results/2026-11-01-045632Z-2998474/evidence/reference.json",
+    "docs/test-results/2026-11-01-045632Z-2998474/evidence/serve_core.c-source-mismatch.diff",
+    "docs/test-results/2026-11-01-045632Z-2998474/evidence/unit-host.log",
+    "docs/test-results/2026-11-01-045632Z-2998474/evidence/unit-numerics.log",
+    "docs/test-results/2026-11-01-045632Z-2998474/evidence/unit-reference.log",
+    "docs/test-results/2026-11-01-045632Z-2998474/input-retention.json",
+    "docs/test-results/2026-11-01-045632Z-2998474/integration.json",
+    "docs/test-results/2026-11-01-045632Z-2998474/kernel.json",
+    "docs/test-results/2026-11-01-045632Z-2998474/owner-handoff.md",
+    "docs/test-results/2026-11-01-045632Z-2998474/run.json",
+    "docs/test-results/2026-11-01-045632Z-2998474/runner.log",
+    "docs/test-results/2026-11-01-045632Z-2998474/source-provenance.json",
+    "docs/test-results/2026-11-01-045632Z-2998474/summary.md",
+    "docs/test-results/2026-11-01-045632Z-2998474/unit.json",
+    "docs/test-results/2026-11-01-all.json",
+    "docs/test-results/2026-11-01-all.md",
+    "docs/test-results/2026-11-01-cpu-summary.json",
+    "docs/test-results/2026-11-01-gpu-status.json",
+    "docs/test-results/2026-11-01-integration.json",
+    "docs/test-results/2026-11-01-kernel.json",
+    "docs/test-results/2026-11-01-lane-handoff.md",
+    "docs/test-results/2026-11-01-summary.md",
+    "docs/test-results/2026-11-01-unit.json",
+    "docs/test-results/README.md",
+    "serve/gpu-l1/throughput/analyze-dps-control.py",
+    "serve/gpu-l1/throughput/prepare-dps-control.py",
+    "serve/kernels/capture-elf.h",
+    "serve/kernels/capture.c",
+    "serve/kernels/dependencies.py",
+    "serve/kernels/experiment.py",
+    "serve/kernels/guest.py",
+    "serve/kernels/installed-Reduce.cuh.patch",
+    "serve/kernels/installed-SharedReduceOps.h.patch",
+    "serve/kernels/inventory.py",
+    "serve/kernels/prepare.sh",
+    "serve/kernels/provenance.py",
+    "serve/kernels/sitecustomize.py",
+    "serve/kernels/upstream/LICENSE.flashinfer",
+    "serve/kernels/upstream/LICENSE.nvidia-cublas",
+    "serve/kernels/upstream/LICENSE.nvidia-cutlass-dsl",
+    "serve/kernels/upstream/LICENSE.torch",
+    "serve/kernels/upstream/LICENSE.triton",
+    "serve/kernels/upstream/flashinfer/norm/kernels/fused_add_rmsnorm.py",
+    "serve/kernels/upstream/flashinfer/norm/kernels/rmsnorm.py",
+    "serve/kernels/upstream/torch/include/ATen/native/SharedReduceOps.h",
+    "serve/kernels/upstream/torch/include/ATen/native/cuda/Reduce.cuh"
+  ]
+}
