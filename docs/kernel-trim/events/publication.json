@@ -1,0 +1,57 @@
+{
+  "checked_at_utc": "2026-11-02T00:12:42.389967+00:00",
+  "linux_pin": "4c53bcc1dbfc8f116e5aa8575247dc9e5b8ebac9",
+  "nvidia_pin": "194190ef8111df5b95eee594b8750afa2646b03f",
+  "linux_tracked_clean": true,
+  "nvidia_tracked_clean": true,
+  "source_steps": [
+    {
+      "source_commit": "5c3f6d8659aed34c694b266a93724f42cdb55e0d",
+      "tested_base": "eb321a69567c2e157e9da13af4b0cf80de6221fe",
+      "intervening_files": [
+        "init/modelos_l1/launch.c"
+      ],
+      "stable_patch_id": "81060063aab2f422186597125460c96fbfc7786a"
+    },
+    {
+      "source_commit": "99201c68e96fa6e3da7cc63fc3f785a05ab9c628",
+      "tested_base": "5c3f6d8659aed34c694b266a93724f42cdb55e0d",
+      "intervening_files": [],
+      "stable_patch_id": "add22c7bf98cfd1153b42eef7d15c32409ba34aa"
+    }
+  ],
+  "all_measured_profiles_L1_disabled": true,
+  "public_cpu_equal_candidate_elf_sha256": true,
+  "public_cpu_entry": {
+    "file": "/workspaces/build/modelos-trim-cpu/vmlinux",
+    "default_user_gdt": {
+      "4": "0x0",
+      "5": "0x0",
+      "6": "0x0"
+    },
+    "remaining_user_entry_symbols": [],
+    "cpu_syscall_return_instructions": [],
+    "kernel_iret_instructions": 6,
+    "definition": "Static final-ELF check, not a runtime transition counter or hardware proof. Kernel IRET remains for IRQ/NMI return."
+  },
+  "owned_guests_still_running": [],
+  "observed_remote_linux": "4c53bcc1dbfc8f116e5aa8575247dc9e5b8ebac9",
+  "observed_remote_nvidia": "84953c21eafc8daa24fa341caa9627a98789aaaf",
+  "compiler_versions": {
+    "/usr/bin/clang": "Debian clang version 19.1.7 (3+b1)",
+    "/usr/bin/rustc": "rustc 1.85.1 (4eb161250 2025-03-15) (built from a source tarball)",
+    "/usr/bin/gcc": "gcc (Debian 14.2.0-19) 14.2.0"
+  },
+  "last_service_build_source": {
+    "linux_commit": "5c3f6d8659aed34c694b266a93724f42cdb55e0d",
+    "working_diff_sha256": "2276a4190a144f651f822df84d8336030b9f355aa2a517f88b37df356a9bcabb",
+    "application_sha256": {
+      "qwen.h": "1fbd5475f1087e136416169b264bd513ddd9d56804f58dc29635832e7c52c858",
+      "qwen_fp.c": "f9f13afd649b752422ebfdca827af8abff19dab8c8a835836771780066ec09b9",
+      "serve_core.c": "7d98e8ec5ff6f9b15fa27ab3a9bade1c3d422eb4bd4aba143cbe43410be2add9",
+      "Makefile": "cae7f39f44a8aebf0c3591bafe732ea3aa763bca6ebc205c733e9148a553ef4d"
+    },
+    "build_script_sha256": "e721292de70e61a227b7c5a026a56a9cfaea2857787577036ba2e381524309ac"
+  },
+  "public_cpu_full_console_sha256": "9fb0b1612bd3eec0383fb6c668d79c897a74188932c25c3b7c91796ed06f2184"
+}

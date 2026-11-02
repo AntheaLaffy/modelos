@@ -1,0 +1,70 @@
+PROFILE modelos-trim-cpu
+add/remove: 0/0 grow/shrink: 0/3 up/down: 0/-124 (-124)
+Function                                     old     new   delta
+bus_unregister                               163     134     -29
+bus_add_driver                               350     316     -34
+bus_register                                 519     458     -61
+Total: Before=2618195, After=2618071, chg -0.00%
+
+PROFILE modelos-trim-cpu-rust
+add/remove: 0/0 grow/shrink: 0/3 up/down: 0/-124 (-124)
+Function                                     old     new   delta
+bus_unregister                               163     134     -29
+bus_add_driver                               350     316     -34
+bus_register                                 519     458     -61
+Total: Before=2619224, After=2619100, chg -0.00%
+
+PROFILE modelos-serve-rebase-probe
+add/remove: 0/17 grow/shrink: 3/6 up/down: 792/-3395 (-2603)
+Function                                     old     new   delta
+__netlink_kernel_create                      426     980    +554
+netlink_lookup.constprop                      47     180    +133
+__netlink_clear_multicast_users              117     222    +105
+sock_no_shutdown                               6       -      -6
+uevent_net_init                              224     215      -9
+uevent_net_rcv                                12       -     -12
+bus_unregister                               122     107     -15
+bus_remove_driver                            149     134     -15
+uevent_store                                  29       -     -29
+driver_attr_uevent                            32       -     -32
+bus_attr_uevent                               32       -     -32
+bus_add_driver                               430     389     -41
+bus_register                                 472     429     -43
+__msg                                      11615   11559     -56
+netlink_undo_bind                             68       -     -68
+bus_uevent_store                              74       -     -74
+netlink_getname                              101       -    -101
+netlink_update_subscriptions                 108       -    -108
+netlink_connect                              122       -    -122
+__netlink_lookup.constprop                   146       -    -146
+netlink_autobind.isra                        166       -    -166
+skb_copy_expand                              208       -    -208
+uevent_net_rcv_skb                           326       -    -326
+netlink_insert                               555       -    -555
+netlink_bind                                 577       -    -577
+kobject_synth_uevent                         654       -    -654
+Total: Before=3367574, After=3364971, chg -0.08%
+
+PROFILE modelos-trim-nvidia-gpu
+add/remove: 0/0 grow/shrink: 0/3 up/down: 0/-124 (-124)
+Function                                     old     new   delta
+bus_unregister                               163     134     -29
+bus_add_driver                               350     316     -34
+bus_register                                 519     458     -61
+Total: Before=15328472, After=15328348, chg -0.00%
+
+PROFILE modelos-kho-receiver
+add/remove: 0/0 grow/shrink: 0/3 up/down: 0/-124 (-124)
+Function                                     old     new   delta
+bus_unregister                               163     134     -29
+bus_add_driver                               350     316     -34
+bus_register                                 519     458     -61
+Total: Before=2623813, After=2623689, chg -0.00%
+
+PROFILE modelos-kho-nvidia
+add/remove: 0/0 grow/shrink: 0/3 up/down: 0/-124 (-124)
+Function                                     old     new   delta
+bus_unregister                               163     134     -29
+bus_add_driver                               350     316     -34
+bus_register                                 519     458     -61
+Total: Before=15334071, After=15333947, chg -0.00%

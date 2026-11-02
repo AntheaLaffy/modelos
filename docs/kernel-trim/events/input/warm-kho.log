@@ -1,0 +1,9 @@
+MODELOS_KHO_RAM_PASS kho_boot=0 phys=0x000000013ba00000 bytes=0x0000000000200000 fnv32=6f9c9dc5
+MODELOS_KHO_EXEC_BEGIN
+MODELOS_KHO_RAM_PASS kho_boot=1 phys=0x000000013ba00000 bytes=0x0000000000200000 fnv32=6f9c9dc5
+modelos: MODELOS_BUSY cpu=0 elapsed_s=20 iterations=11269898240 value=5507701181659676673 cpl=0 mm=none
+modelos: MODELOS_BUSY cpu=1 elapsed_s=20 iterations=10995957760 value=4391866536246837250 cpl=0 mm=none
+modelos: MODELOS_BUSY cpu=2 elapsed_s=20 iterations=11549868032 value=10992593967740813315 cpl=0 mm=none
+modelos: MODELOS_BUSY cpu=3 elapsed_s=20 iterations=10152902656 value=17007392109947453444 cpl=0 mm=none
+VM_QMP_QUIT
+{"pass": true, "qemu_exit": 0, "checks": [["0", "0x000000013ba00000", "0x0000000000200000", "6f9c9dc5"], ["1", "0x000000013ba00000", "0x0000000000200000", "6f9c9dc5"]], "busy_cpus": [0, 1, 2, 3]}

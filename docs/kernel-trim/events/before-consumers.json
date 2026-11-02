@@ -1,0 +1,71 @@
+{
+  "modelos-trim-cpu-before.elf": {
+    "symbols": [],
+    "incoming_calls": []
+  },
+  "modelos-trim-cpu-rust-before.elf": {
+    "symbols": [],
+    "incoming_calls": []
+  },
+  "modelos-kho-receiver-before.elf": {
+    "symbols": [],
+    "incoming_calls": []
+  },
+  "modelos-serve-rebase-probe-before.elf": {
+    "symbols": [
+      {
+        "name": "bus_attr_uevent",
+        "type": "d",
+        "bytes": 32
+      },
+      {
+        "name": "bus_uevent_store",
+        "type": "t",
+        "bytes": 74
+      },
+      {
+        "name": "driver_attr_uevent",
+        "type": "d",
+        "bytes": 32
+      },
+      {
+        "name": "kobject_synth_uevent",
+        "type": "T",
+        "bytes": 654
+      },
+      {
+        "name": "uevent_net_rcv",
+        "type": "t",
+        "bytes": 12
+      },
+      {
+        "name": "uevent_net_rcv_skb",
+        "type": "t",
+        "bytes": 326
+      },
+      {
+        "name": "uevent_store",
+        "type": "t",
+        "bytes": 29
+      }
+    ],
+    "incoming_calls": [
+      {
+        "caller": "uevent_store",
+        "instruction": "ffffffff812d6eeb:\te8 00 2a 09 00       \tcall   ffffffff813698f0 <kobject_synth_uevent>"
+      },
+      {
+        "caller": "bus_uevent_store",
+        "instruction": "ffffffff812d708b:\te8 60 28 09 00       \tcall   ffffffff813698f0 <kobject_synth_uevent>"
+      }
+    ]
+  },
+  "modelos-kho-nvidia-before.elf": {
+    "symbols": [],
+    "incoming_calls": []
+  },
+  "modelos-trim-nvidia-gpu-before.elf": {
+    "symbols": [],
+    "incoming_calls": []
+  }
+}

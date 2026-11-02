@@ -7,7 +7,38 @@ are kept separate: prior work motivates the method; only VM logs establish a
 working configuration. Linux and driver sources live outside this repository.
 
 
-## Current checkpoint: residual VFS/VMA formatting source cuts
+## Current checkpoint: event input and thermal management removal
+
+Linux rebuild pin:
+[`4c53bcc1dbfc8f116e5aa8575247dc9e5b8ebac9`](https://github.com/yunwei37/linux/commit/4c53bcc1dbfc8f116e5aa8575247dc9e5b8ebac9).
+NVIDIA stays at tested `194190ef8111df5b95eee594b8750afa2646b03f`.
+The export is **15 core patches / 16 with KHO**, both cleanly applied to
+v6.18.57. [Series proof](events/series-application.json),
+[serving recipe](serving-rebase.md).
+
+Two independently tested source commits remove synthetic-uevent sysfs input
+and parsing, uevent Netlink receive/forwarding, socket addressing/public creation, and
+Thermal Netlink management. Kernel Netlink creation and configured thermal
+core/governor/sensor code stay. C remains **609 KiB**; real CPU Qwen TCP is
+**961 KiB** (previously 965), sized symbols **14978 -> 14876**, active main-source
+positions **313397 -> 312166**. [Consumers and measurements](events.md).
+
+After each cut all six profiles build, four-worker cold boots, 320-token real
+service/concurrency/lifetime checks and exact 2-MiB warm RAM handover pass.
+The four historical serving symbols remain absent. Published-pin C is checked
+again under KVM with the same ELF hash as the candidate. KHO costs **4 KiB
+compressed** for CPU and RM; full ELF costs **2288 / 2360 bytes**, without
+migration/rmap/LRU/CMA/user loader. [Data](events/summary.json),
+[public-pin/source proof](events/publication.json).
+
+Independent NVTEST hardware acceptance remains the GPU owner's handoff;
+L1/RM hardware execution and the no-GPU fixture SKIP are distinguished.
+Unused rtnetlink/controller/sysfs callbacks remain explicitly listed for
+the next cuts. No complete user-interface closure or performance gain is claimed.
+
+<a id="current-checkpoint-residual-vfsvma-formatting-source-cuts"></a>
+
+## Previous checkpoint: residual VFS/VMA formatting source cuts
 
 Linux rebuild pin:
 [`eb321a69567c2e157e9da13af4b0cf80de6221fe`](https://github.com/yunwei37/linux/commit/eb321a69567c2e157e9da13af4b0cf80de6221fe).

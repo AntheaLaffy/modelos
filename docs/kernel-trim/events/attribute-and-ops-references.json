@@ -1,0 +1,112 @@
+{
+  "netlink_ops": {
+    "address": "0xffffffff81445c80",
+    "bytes": 216,
+    "references": [
+      {
+        "target": "netlink_bind",
+        "owner_offset": 24,
+        "target_address": "0xffffffff8131af50"
+      },
+      {
+        "target": "netlink_connect",
+        "owner_offset": 32,
+        "target_address": "0xffffffff8131aaf0"
+      },
+      {
+        "target": "netlink_getname",
+        "owner_offset": 56,
+        "target_address": "0xffffffff8131a250"
+      }
+    ]
+  },
+  "driver_attr_uevent": {
+    "address": "0xffffffff8168af80",
+    "bytes": 32,
+    "references": [
+      {
+        "target": "uevent_store",
+        "owner_offset": 24,
+        "target_address": "0xffffffff812d6ee0"
+      }
+    ]
+  },
+  "bus_attr_uevent": {
+    "address": "0xffffffff8168af60",
+    "bytes": 32,
+    "references": [
+      {
+        "target": "bus_uevent_store",
+        "owner_offset": 24,
+        "target_address": "0xffffffff812d7060"
+      }
+    ]
+  },
+  "thermal_genl_family": {
+    "address": "0xffffffff8145c720",
+    "bytes": 160,
+    "references": [
+      {
+        "target": "thermal_genl_ops",
+        "owner_offset": 88,
+        "target_address": "0xffffffff81441ac0"
+      },
+      {
+        "target": "thermal_genl_policy",
+        "owner_offset": 40,
+        "target_address": "0xffffffff81441ca0"
+      }
+    ]
+  },
+  "thermal_genl_ops": {
+    "address": "0xffffffff81441ac0",
+    "bytes": 216,
+    "references": [
+      {
+        "target": "thermal_genl_cmd_doit",
+        "owner_offset": 24,
+        "target_address": "0xffffffff812ea5f0"
+      },
+      {
+        "target": "thermal_genl_cmd_doit",
+        "owner_offset": 48,
+        "target_address": "0xffffffff812ea5f0"
+      },
+      {
+        "target": "thermal_genl_cmd_doit",
+        "owner_offset": 72,
+        "target_address": "0xffffffff812ea5f0"
+      },
+      {
+        "target": "thermal_genl_cmd_doit",
+        "owner_offset": 120,
+        "target_address": "0xffffffff812ea5f0"
+      },
+      {
+        "target": "thermal_genl_cmd_doit",
+        "owner_offset": 144,
+        "target_address": "0xffffffff812ea5f0"
+      },
+      {
+        "target": "thermal_genl_cmd_doit",
+        "owner_offset": 168,
+        "target_address": "0xffffffff812ea5f0"
+      },
+      {
+        "target": "thermal_genl_cmd_doit",
+        "owner_offset": 192,
+        "target_address": "0xffffffff812ea5f0"
+      },
+      {
+        "target": "thermal_genl_cmd_dumpit",
+        "owner_offset": 8,
+        "target_address": "0xffffffff812e9f40"
+      },
+      {
+        "target": "thermal_genl_cmd_dumpit",
+        "owner_offset": 104,
+        "target_address": "0xffffffff812e9f40"
+      }
+    ]
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "normal-netlink-symbols.txt": [
+    "netlink_create",
+    "netlink_family_ops",
+    "netlink_bind",
+    "netlink_connect",
+    "netlink_getname"
+  ],
+  "normal-thermal-symbols.txt": [
+    "thermal_genl_family",
+    "thermal_genl_cmd_doit",
+    "thermal_genl_cmd_dumpit"
+  ],
+  "config_before_sha256": "938d8c26b6151023ed74ac0f424286fd946745977a0ef4523ed2415aefdd4a20",
+  "config_after_sha256": "938d8c26b6151023ed74ac0f424286fd946745977a0ef4523ed2415aefdd4a20",
+  "config_unchanged": true
+}

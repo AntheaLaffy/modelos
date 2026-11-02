@@ -1,0 +1,126 @@
+PROFILE modelos-trim-cpu
+add/remove: 0/0 grow/shrink: 0/0 up/down: 0/0 (0)
+Function                                     old     new   delta
+Total: Before=2618071, After=2618071, chg +0.00%
+
+PROFILE modelos-trim-cpu-rust
+add/remove: 0/0 grow/shrink: 0/0 up/down: 0/0 (0)
+Function                                     old     new   delta
+Total: Before=2619100, After=2619100, chg +0.00%
+
+PROFILE modelos-serve-rebase-probe
+add/remove: 0/77 grow/shrink: 2/18 up/down: 214/-8343 (-8129)
+Function                                     old     new   delta
+__netlink_kernel_create                      980    1118    +138
+netlink_broadcast_filtered                   681     757     +76
+thermal_genl_event_threshold_flush             5       -      -5
+__thermal_thresholds_cmp                       7       -      -7
+thermal_zone_device_unregister               297     289      -8
+thermal_zone_device_register_with_trips     1808    1800      -8
+genlmsg_cancel                                50      41      -9
+thermal_netlink_init                          12       -     -12
+thermal_netlink_exit                          12       -     -12
+thermal_thresholds_handle                    199     186     -13
+thermal_zone_set_trip_hyst                    61      46     -15
+thermal_zone_device_set_policy               129     114     -15
+class_thermal_zone_get_by_id_destructor.isra      15       -     -15
+thermal_zone_device_set_mode                 113      97     -16
+thermal_init                                 300     284     -16
+__thermal_zone_device_update                 932     916     -16
+nlmsg_trim                                    61      44     -17
+thermal_trip_crossed                         164     142     -22
+nla_put_u32                                  198     176     -22
+netlink_family_ops                            24       -     -24
+class_thermal_zone_destructor.isra            75      50     -25
+thermal_genl_event_tz_enable                  27       -     -27
+thermal_genl_event_tz_disable                 27       -     -27
+thermal_genl_event_tz_delete                  27       -     -27
+thermal_genl_event_tz                         27       -     -27
+thermal_genl_event_cdev_delete                27       -     -27
+thermal_zone_set_trip_temp                   231     203     -28
+__thermal_cdev_update                        107      79     -28
+thermal_thresholds_flush                      31       -     -31
+thermal_genl_unbind                           33       -     -33
+thermal_genl_mcgrps                           34       -     -34
+nla_nest_start_noflag                        136     102     -34
+netlink_unlock_table                          34       -     -34
+netlink_lock_table                            34       -     -34
+thermal_genl_bind                             37       -     -37
+thermal_notify_tz_enable                      43       -     -43
+thermal_notify_tz_disable                     43       -     -43
+thermal_notify_tz_delete                      43       -     -43
+thermal_notify_threshold_flush                43       -     -43
+nla_put_string                               129      86     -43
+thermal_notify_cdev_state_update              47       -     -47
+thermal_notify_tz_gov_change                  48       -     -48
+thermal_genl_chain                            48       -     -48
+thermal_notify_tz_create                      52       -     -52
+thermal_notify_threshold_delete               52       -     -52
+thermal_notify_threshold_add                  52       -     -52
+thermal_genl_event_cdev_state_update          53       -     -53
+thermal_genl_event_tz_create                  54       -     -54
+thermal_genl_event_gov_change                 54       -     -54
+thermal_notify_threshold_up                   55       -     -55
+thermal_notify_threshold_down                 55       -     -55
+__thermal_genl_cmd_tz_get_id                  56       -     -56
+__thermal_genl_cmd_threshold_get              56       -     -56
+__thermal_genl_cmd_cdev_get                   58       -     -58
+thermal_notify_tz_trip_up                     67       -     -67
+thermal_notify_tz_trip_down                   67       -     -67
+thermal_genl_event_tz_trip_up                 74       -     -74
+thermal_genl_event_tz_trip_down               74       -     -74
+thermal_genl_event_threshold_up               74       -     -74
+thermal_genl_event_threshold_down             74       -     -74
+thermal_genl_event_threshold_delete           74       -     -74
+thermal_genl_event_threshold_add              74       -     -74
+thermal_genl_event_cdev_add                   75       -     -75
+thermal_genl_cmd_threshold_flush              78       -     -78
+thermal_notify_tz_trip_change                 80       -     -80
+cmd_cb                                        88       -     -88
+thermal_genl_cmd_tz_get_id                    97       -     -97
+thermal_genl_cmd_cdev_get                     97       -     -97
+merge                                        113       -    -113
+thermal_zone_get_by_id                       114       -    -114
+thermal_thresholds_for_each                  115       -    -115
+thermal_genl_event_tz_trip_change            116       -    -116
+thermal_genl_cmd_threshold_delete            124       -    -124
+thermal_genl_cmd_threshold_add               124       -    -124
+netlink_proto_init                           272     148    -124
+for_each_thermal_zone                        125       -    -125
+for_each_thermal_cooling_device              125       -    -125
+thermal_genl_cmd_threshold_get               134       -    -134
+thermal_genl_cmd_tz_get_gov                  138       -    -138
+__netlink_create                             145       -    -145
+thermal_genl_cmd_dumpit                      146       -    -146
+thermal_thresholds_delete                    149       -    -149
+thermal_genl_cmd_tz_get_temp                 150       -    -150
+thermal_genl_family                          160       -    -160
+event_cb                                     160       -    -160
+thermal_genl_event_cpu_capability_change     171       -    -171
+thermal_thresholds_add                       193       -    -193
+thermal_genl_ops                             216       -    -216
+__netlink_clear_multicast_users              222       -    -222
+netlink_create                               239       -    -239
+thermal_genl_cmd_doit                        250       -    -250
+thermal_genl_send_event                      270       -    -270
+thermal_genl_sampling_temp                   272       -    -272
+thermal_genl_cmd_tz_get_trip                 314       -    -314
+list_sort                                    340       -    -340
+genl_unregister_family                       393       -    -393
+thermal_genl_policy                          448       -    -448
+Total: Before=3364971, After=3356842, chg -0.24%
+
+PROFILE modelos-trim-nvidia-gpu
+add/remove: 0/0 grow/shrink: 0/0 up/down: 0/0 (0)
+Function                                     old     new   delta
+Total: Before=15328348, After=15328348, chg +0.00%
+
+PROFILE modelos-kho-receiver
+add/remove: 0/0 grow/shrink: 0/0 up/down: 0/0 (0)
+Function                                     old     new   delta
+Total: Before=2623689, After=2623689, chg +0.00%
+
+PROFILE modelos-kho-nvidia
+add/remove: 0/0 grow/shrink: 0/0 up/down: 0/0 (0)
+Function                                     old     new   delta
+Total: Before=15333947, After=15333947, chg +0.00%

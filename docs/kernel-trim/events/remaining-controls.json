@@ -1,0 +1,30 @@
+{
+  "not_removed_yet": {
+    "rtnetlink_control": {
+      "rtnetlink_rcv": 12,
+      "rtnetlink_rcv_msg": 481,
+      "rtnl_dellink": 537,
+      "rtnl_getlink": 614,
+      "rtnl_newlink": 1823,
+      "rtnl_setlink": 302
+    },
+    "generic_netlink_control": {
+      "ctrl_getfamily": 136
+    },
+    "legacy_sysfs_binding": {
+      "bind_store": 163,
+      "drivers_autoprobe_store": 63,
+      "drivers_probe_store": 71,
+      "unbind_store": 134
+    }
+  },
+  "retained_kernel_thermal_and_netlink": {
+    "__netlink_kernel_create": 1118,
+    "__thermal_zone_device_update": 916,
+    "thermal_zone_device_update": 62,
+    "thermal_gov_step_wise": 64,
+    "step_wise_manage": 621,
+    "pkg_temp_thermal_init": 190,
+    "sys_get_curr_temp": 52
+  }
+}
