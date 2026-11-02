@@ -26,7 +26,13 @@ d=dict(variant=a.variant,driver_commit=a.driver,kernel_commit=a.kernel,passed=m.
  lookup_classes=sum(c['info_lookups']>0 for c in classes),catalog_entries=[int(x) for x in re.findall(r'L2_RESOURCE_CATALOG entries=(\d+)',log)],register_offsets=len(regs),register_set_sha256=hashlib.sha256('\n'.join(regs).encode()).hexdigest(),
  core_compilation_products=len(m['core_compilation_objects']),boot_sha256=hashlib.sha256((root/'boot.log').read_bytes()).hexdigest(),
  witnesses=[x.split('] ',1)[-1] for x in log.splitlines() if any(k in x for k in ('L2_FIRMWARE','L2_SM','L2_FLUSH','L2_LAUNCH','L2_GOLDEN','L2_WATCHDOG','L2_CONTEXT','L2_DIRECT','L1_RM_FREE','L1_RM_PROBE_FAIL','L1_RM_PROBE_PASS','L1_REPLAY_PERSISTENT','L1_REPLAY_REQUEST','MODELOS_PRIVILEGE','pid1_mm=none'))])
+d['unsupported_handlers']=[x for x in log.splitlines() if 'L2_CPU_HANDLER_UNSUPPORTED' in x]
+assert not d['passed'] or not d['unsupported_handlers'], 'unsupported CPU handler masked by fallback'
 d['firmware_used']=[dict(name=x[0],bytes=int(x[1])) for x in re.findall(r'L2_FIRMWARE_USED name=(\S+) bytes=(\d+)',log)]
+d['method_executions']=[dict(site=int(x[0]),class_id=int(x[1],16),cmd=int(x[2],16),calls=int(x[3])) for x in re.findall(r'L2_NATIVE_EXEC site=(\d+) class=(0x[0-9a-f]+) cmd=(0x[0-9a-f]+) calls=(\d+)',log)]
+h=re.search(r'L2_NATIVE_EXEC_CENSUS enabled=1 sites=(\d+) dispatches=(\d+)',log)
+d['execution_census']=dict(sites=int(h[1]),dispatches=int(h[2])) if h else None
+if h:assert int(h[1])==3 and sum(x['calls'] for x in d['method_executions'])==int(h[2]),'incomplete execution census'
 if not classes:
  for field in ('cpu_created','cpu_classes','gpu_alloc_ok','gpu_alloc_failed','lookup_classes'):d[field]=None
 if not counts:
