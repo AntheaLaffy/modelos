@@ -127,7 +127,11 @@ Before the first source commit, upstream added default-off DPS/PCI/KHO payload
 paths; all six configs keep them disabled. [Inactive-upstream proof](genl/inactive-upstream.json).
 The source-only export intentionally excludes these application commits.
 Public-pin C is rebuilt and booted again; artifact identity is measured rather
-than inferred. The publication receipt records any transport fallback and both
+than inferred. The public C artifact is **not byte-identical**: its printed
+build counter/time is #25 at 05:31:36 UTC, versus candidate #24 at 05:03:19 UTC.
+Sizes, symbol counts, sections and config hash are equal. This is not a clean
+reproducible-build result or an exhaustive attribution of every binary difference.
+The publication receipt records any transport fallback and both
 fork heads, without rewriting public history.
 
 The four historical symbols `do_mmap`, `handle_mm_fault`, `start_thread` and

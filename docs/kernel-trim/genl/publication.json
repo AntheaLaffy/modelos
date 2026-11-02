@@ -113,7 +113,10 @@
       "kernel_iret_instructions": 6,
       "definition": "Static final-ELF check, not a runtime transition counter or hardware proof. Kernel IRET remains for IRQ/NMI return."
     },
-    "console_sha256": "7f94b4f29ab2789441b649a94c2d5b3a94d58bf2d0817da3d0d613e754877519"
+    "console_sha256": "7f94b4f29ab2789441b649a94c2d5b3a94d58bf2d0817da3d0d613e754877519",
+    "candidate_version": "Linux version 6.18.57+ (root@coder-21b4f7a2-4aca-4772-91b6-de8764c961b4-d7dcfd76f-5dvm6) (Debian clang version 19.1.7 (3+b1), Debian LLD 19.1.7) #24 SMP Mon Nov  2 05:03:19 UTC 2026",
+    "public_version": "Linux version 6.18.57+ (root@coder-21b4f7a2-4aca-4772-91b6-de8764c961b4-d7dcfd76f-5dvm6) (Debian clang version 19.1.7 (3+b1), Debian LLD 19.1.7) #25 SMP Mon Nov  2 05:31:36 UTC 2026",
+    "hash_difference_interpretation": "The public artifact is not byte-identical. Its printed build counter/time is #25 at 05:31:36 UTC versus candidate #24 at 05:03:19 UTC. ELF/bzImage sizes, symbol counts, sections and config SHA are equal, source tree equivalence and public boot are checked. No clean reproducibility or exhaustive binary-difference attribution is claimed."
   },
   "gpu_hardware": {
     "work_performed": false,
