@@ -2,9 +2,9 @@
   "suite": "performance",
   "status": "not_run",
   "pass": null,
-  "commit": "6273d5b3f6988af2c248a5cb2e1541e1aa9301b7",
+  "commit": "79a9c09d7c220a6409bde0eeafe1e72d29e103c8",
   "reason": "Protocol only; qualified same-backend service, controlled hardware and frozen workload/tuning manifests are prerequisites",
-  "design_sha256": "dc3ed0f8f41d3df368782f96b2a1f92b353ea1a8fd83d3f84a17382fe6a4cdad",
+  "design_sha256": "e1cc2a071f65f058c3ba89fe6b8b069b40547512aff5d530ba49549e82d6f42e",
   "design_source": "docs/design.md sections 0, 2 and 12; quotes 41/45 make performance and measured launch mechanisms primary, with C3 deferred. Sampling choices are test-lane proposals.",
   "claims": [
     "C1",
@@ -37,8 +37,16 @@
       "best-tuned vLLM",
       "best-tuned SGLang",
       "best-tuned TensorRT-LLM",
-      "Linux mature megakernel (MPK/chosen backend)"
+      "Linux qualified mature megakernel or standard fast-kernel Graph set (quote 48)"
     ],
+    "engine_contract": {
+      "source": "Governing design section 0, quote 48",
+      "preference": "Qualified mature megakernel framework for the target architecture; otherwise qualified standard fast-kernel set under CUDA Graph, including flash-attention-style attention and cuBLASLt/Triton GEMMs",
+      "equality": "Use the same engine, compiled kernels, math/precision and resource contract on Linux and ModelOS; freeze exact framework/version/compiler/cubin/layout identities",
+      "admission": "Independent model/shape numerics and actual kernel-only execution must qualify the selected engine before primary performance sampling; missing support remains blocked/not_run",
+      "handwritten": "Functional validation and smallest-size experiment only; legacy handwritten controls are not eligible primary-performance wins",
+      "cardinality": "An engine eligibility/selection rule, not an extra matrix axis; the seven system slots and logical counts are unchanged"
+    },
     "arrivals": [
       "fixed five reference prompt texts, 64 new tokens, evenly spaced",
       "first 10000 BurstGPT test-split arrivals, original relative timing rescaled to offered rate"
