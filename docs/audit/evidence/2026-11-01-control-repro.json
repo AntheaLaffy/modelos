@@ -1,0 +1,1503 @@
+{
+  "date": "2026-11-01 America/Los_Angeles",
+  "initial_baseline": "258324e",
+  "kernel_refresh": "4eddd01",
+  "kernel_linux_pin": "4c53bcc1dbfc8f116e5aa8575247dc9e5b8ebac9",
+  "serving_linux_pin": "805e7ba2d809bc1d2993153850cbc5ce9868345b",
+  "finding_counts": {
+    "high_open": 0,
+    "medium_open": 10,
+    "low_open": 1
+  },
+  "open_medium": [
+    "A03",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A13",
+    "A17",
+    "A18"
+  ],
+  "open_low": [
+    "A12"
+  ],
+  "closed": [
+    "A01",
+    "A02",
+    "A04",
+    "A11",
+    "A14",
+    "A15",
+    "A16"
+  ],
+  "GPU_used": false,
+  "audit_guests": {
+    "count": 1,
+    "RAM_MiB": 4096,
+    "vCPUs": 4,
+    "type": "CPU-only canonical network acceptance",
+    "cleanup_QMP_QEMU_exit_zero": true
+  },
+  "max_build_jobs": 4,
+  "new_actions": [
+    {
+      "action": "kernel-public",
+      "exit": 0,
+      "seconds": 62,
+      "scope": "documented build/runtime"
+    },
+    {
+      "action": "canonical-serve-profile",
+      "exit": 1,
+      "seconds": 0,
+      "scope": "audit incorrect profile invocation, not product failure"
+    },
+    {
+      "action": "documented-canonical-network-build",
+      "exit": 0,
+      "seconds": 228,
+      "scope": "documented build/runtime"
+    },
+    {
+      "action": "documented-canonical-network-runtime",
+      "exit": 0,
+      "seconds": 132,
+      "scope": "documented build/runtime"
+    }
+  ],
+  "kernel_entry": {
+    "file": "/workspaces/build/audit/20261101-continuity/kernel-public/modelos-trim-cpu/vmlinux",
+    "default_user_gdt": {
+      "4": "0x0",
+      "5": "0x0",
+      "6": "0x0"
+    },
+    "remaining_user_entry_symbols": [],
+    "cpu_syscall_return_instructions": [],
+    "kernel_iret_instructions": 6,
+    "definition": "Static final-ELF check, not a runtime transition counter or hardware proof. Kernel IRET remains for IRQ/NMI return."
+  },
+  "network_acceptance": {
+    "classification": "audit-owned documented canonical TCP build/runtime, not a formal all run",
+    "source_pin": "4c53bcc1dbfc8f116e5aa8575247dc9e5b8ebac9",
+    "result": {
+      "classification": "temporary CPU evaluation",
+      "workspace": "modelos-dev on lab",
+      "model": "Qwen3-0.6B",
+      "revision": "c1899de289a04d12100db370d81485cdf75e47ca",
+      "build": "/workspaces/build/audit/20261101-continuity/kernel-public/modelos-network",
+      "timeout_seconds": 2400,
+      "cpus": 4,
+      "ram_MiB": 4096,
+      "gpu": false,
+      "authentication": "custom protocol has no authentication; Pod loopback only",
+      "cleanup_owner": "trim lane test runner, finally block",
+      "stop_command": "SERVE_BUILD=/workspaces/build/audit/20261101-continuity/network-acceptance/vm /workspaces/venvs/serve/bin/python -B /workspaces/build/audit/20261101-continuity/network-acceptance/client.py --stop",
+      "sha256": {
+        "/workspaces/build/audit/20261101-continuity/repository/serve/boot.py": "c88407aec5bd1d564855dd1dac7ab2375c33a322417e582620b2bb22e9a2bf6a",
+        "/workspaces/build/audit/20261101-continuity/repository/serve/client.py": "85b00daec09fca73c0813e5b7d102173fa39a3a88b9d166f25436e259fc5e2a6",
+        "/workspaces/build/audit/20261101-continuity/repository/docs/minimal-serve/reference.json": "5c8d7a5deca23806ac6fd88007797f55a9ee49f7f14752ad2316dae845414c06",
+        "/workspaces/build/audit/20261101-continuity/kernel-public/modelos-network/.config": "d2eb9566eb919751bae5deccc209c23ec8af19f26329816d5a26fbe9c655ab11",
+        "/workspaces/build/audit/20261101-continuity/kernel-public/modelos-network/vmlinux": "650347aead3e3ff6e31b29309a79df5d4af6f8e301ae44c03dd33573cecd782a",
+        "/workspaces/build/audit/20261101-continuity/kernel-public/modelos-network/arch/x86/boot/bzImage": "82287046ebe2ec838a5eedee77aaddf5b77f421a9609a75e98db52e21c5bae2c",
+        "/workspaces/models/qwen3-0.6b/qwen3-bf16.bin": "15f274d4434191168c6f15fa249181aec8691cec378ae066e9e8843a9b171efb"
+      },
+      "client_exit": 0,
+      "qmp_stop_exit": 0,
+      "qemu_exit": 0,
+      "pass": true
+    },
+    "final": {
+      "active": 0,
+      "live": 0,
+      "arena_bytes": 0,
+      "admitted": 115,
+      "released": 115,
+      "peak_active": 5,
+      "userspace_tasks": 0,
+      "worker_steps": [
+        288,
+        468,
+        296,
+        311
+      ]
+    },
+    "all_golden_arrays_verified": true,
+    "entry_audit": {
+      "file": "/workspaces/build/audit/20261101-continuity/kernel-public/modelos-network/vmlinux",
+      "default_user_gdt": {
+        "4": "0x0",
+        "5": "0x0",
+        "6": "0x0"
+      },
+      "remaining_user_entry_symbols": [],
+      "cpu_syscall_return_instructions": [],
+      "kernel_iret_instructions": 5,
+      "definition": "Static final-ELF check, not a runtime transition counter or hardware proof. Kernel IRET remains for IRQ/NMI return."
+    },
+    "symbol_audit": {
+      "profile": "modelos-network",
+      "bzImage_bytes": 984064,
+      "vmlinux_bytes": 10310152,
+      "sha256": "650347aead3e3ff6e31b29309a79df5d4af6f8e301ae44c03dd33573cecd782a",
+      "config_sha256": "d2eb9566eb919751bae5deccc209c23ec8af19f26329816d5a26fbe9c655ab11",
+      "defined_sized_symbols": 14876,
+      "text_symbols": 10230,
+      "families": {
+        "user_only_helpers": [],
+        "user_fpu_syscall_inspection": [],
+        "user_identity_queues_helpers": [],
+        "user_copy": [],
+        "user_frame_and_groups": [],
+        "user_syscall_object": [],
+        "network_user_frontend": [],
+        "syscall_abi": [],
+        "exec": [],
+        "user_mm": [],
+        "user_signal_ptrace": [],
+        "user_return": [],
+        "user_vma_diagnostics": [],
+        "user_netlink_registration": [],
+        "thermal_user_netlink": [],
+        "user_netlink_socket_addressing": [],
+        "user_uevent_input": [],
+        "vfs_pointer_formatters": [],
+        "vfs": [],
+        "module_loader": [],
+        "nvidia_user": []
+      },
+      "sections": {
+        "text": 3856594,
+        "data": 1453964,
+        "bss": 892928
+      },
+      "selected_input_files": 760,
+      "selected_input_full_lines": 644588
+    },
+    "build_source": {
+      "linux_commit": "4c53bcc1dbfc8f116e5aa8575247dc9e5b8ebac9",
+      "working_diff_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "application_sha256": {
+        "qwen.h": "1fbd5475f1087e136416169b264bd513ddd9d56804f58dc29635832e7c52c858",
+        "qwen_fp.c": "f9f13afd649b752422ebfdca827af8abff19dab8c8a835836771780066ec09b9",
+        "serve_core.c": "7d98e8ec5ff6f9b15fa27ab3a9bade1c3d422eb4bd4aba143cbe43410be2add9",
+        "Makefile": "cae7f39f44a8aebf0c3591bafe732ea3aa763bca6ebc205c733e9148a553ef4d"
+      },
+      "build_script_sha256": "e721292de70e61a227b7c5a026a56a9cfaea2857787577036ba2e381524309ac"
+    },
+    "artifacts": {
+      "modelos-trim-cpu": {
+        "vmlinux": {
+          "bytes": 10987432,
+          "sha256": "fbbb329d20de5d71bef67bd8cb66bc0eb19e0052eb9a9835e8f3a21b2efba2ff"
+        },
+        ".config": {
+          "bytes": 40360,
+          "sha256": "d80307ffbc3d8a7986f76124cfeab64e1cd390c866c36f73e3003c2ddb84bc04"
+        },
+        "arch/x86/boot/bzImage": {
+          "bytes": 623616,
+          "sha256": "4c2526292e9ac61599346e494f8005d7cc9128ec53a29dcf2479c25c24e6da87"
+        }
+      },
+      "modelos-network": {
+        "vmlinux": {
+          "bytes": 10310152,
+          "sha256": "650347aead3e3ff6e31b29309a79df5d4af6f8e301ae44c03dd33573cecd782a"
+        },
+        ".config": {
+          "bytes": 53497,
+          "sha256": "d2eb9566eb919751bae5deccc209c23ec8af19f26329816d5a26fbe9c655ab11"
+        },
+        "arch/x86/boot/bzImage": {
+          "bytes": 984064,
+          "sha256": "82287046ebe2ec838a5eedee77aaddf5b77f421a9609a75e98db52e21c5bae2c"
+        }
+      }
+    },
+    "raw_hashes": {
+      "result.json": {
+        "bytes": 1843,
+        "sha256": "977993abe15696010a53ce1720088945d7ea22f7e794794bb6ef9e13730e7fab"
+      },
+      "results.json": {
+        "bytes": 11313,
+        "sha256": "e6064751e0dcabcb455ceb566c3b1b7ab1aee6df5c40e0d5558c5ddf4f435f0d"
+      },
+      "console/boot.log": {
+        "bytes": 36319,
+        "sha256": "03192bc825dc6bd2503ab559107da5cd697a4d123e2b81716925b03461f8d91f"
+      },
+      "manifest.json": {
+        "bytes": 1767,
+        "sha256": "b3705e4c318ef1c9a040eda0d2fca7f6a8921e0505a7ff39150e7f38c288c03e"
+      },
+      "client.log": {
+        "bytes": 1249,
+        "sha256": "85e612daf0bb7c6907bdec1bcdbcf90f1e03c57c0c9b049633fac4df508e9217"
+      },
+      "stop.log": {
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    },
+    "independent_event_input_symbol_absence": true,
+    "retained_internal_netlink_create": true
+  },
+  "source_series": {
+    "core": {
+      "patch_count": 15,
+      "patch_hashes": {
+        "0001-f7ffed0bbbae.patch": "133598516d50206133182818d0900d65472e652c38e5d9fe4bc3b0225abba3b0",
+        "0002-ae7ee0f9fb6a.patch": "71bdd9928081c27f8b0f6533166655ef75d552149016b2157443150d16972518",
+        "0003-915f1376af63.patch": "0f6b999126915aae8c3caa567fcacb3f85ce600ebad8d2735d4a2aea0597f18f",
+        "0004-73ae10c61799.patch": "b310d51d880a74b90d41b38ae634842bac084b919dbc564c1a53b06b0162bd8b",
+        "0005-5ad25cae0e4a.patch": "fc05113946f886745f4f85619d29a1a099cb551b30c55e057a99beef131d8f68",
+        "0006-53f3f30bdd96.patch": "4e30b4fb8e97e1a4099bb39f49655b8c28dd959ddc7ae79130bb3e28399c5ecd",
+        "0007-d0a6c9fd58ab.patch": "24752ca85f34ab364baf5b81b8dd89133c2ccb0e7dd65e63daae43f3fc384725",
+        "0008-b4a80d1a3e10.patch": "28db187c5508358395d2692b173e4432f9eb6c0f56a9fa58fbee2f188af793d7",
+        "0009-9ecd8efd56dc.patch": "82384cf98df5715ed6bfc1ed6e049c7c5273cd52b15fd70d15749b76d13d4273",
+        "0010-80f07dc95126.patch": "2898af77b27e393efa785eb176fc4219b00ac02d1962399635049adcd48c6912",
+        "0011-096922622e98.patch": "1a4be26f31f480c31c4f2475d77e77520bccea73963cee9500cdf0f077021e99",
+        "0012-0f92600c8f80.patch": "fd5759dc1487cb200abc20632cfef3c0c83ccf95ddbdfa9052ed27209194fe7c",
+        "0013-05ce6d169ec6.patch": "c11350e3ea899ad43a369ddc777914a29f09ced72c04531b6c358080b5b8b20f",
+        "0014-5c3f6d8659ae.patch": "84b29cac8b0e65463d7537e1109b431a1917e6d71f7ce8455a88e6dfea30c341",
+        "0015-99201c68e96f.patch": "c9ee4e79002e7eec0b853da970785a1200a69791f12d23358679e50851fb399f"
+      },
+      "actual_tree": "15fcec011bfbb3a6af5d99e28091decd41ad7ea1",
+      "expected_tree": "15fcec011bfbb3a6af5d99e28091decd41ad7ea1",
+      "source": "official public exporter; isolated Git index, no worktree modification",
+      "base": "2ff600d29ee478d0a8d46ef8a58afb5e038fe692"
+    },
+    "kho": {
+      "patch_count": 16,
+      "patch_hashes": {
+        "0001-f7ffed0bbbae.patch": "133598516d50206133182818d0900d65472e652c38e5d9fe4bc3b0225abba3b0",
+        "0002-ae7ee0f9fb6a.patch": "71bdd9928081c27f8b0f6533166655ef75d552149016b2157443150d16972518",
+        "0003-915f1376af63.patch": "0f6b999126915aae8c3caa567fcacb3f85ce600ebad8d2735d4a2aea0597f18f",
+        "0004-73ae10c61799.patch": "b310d51d880a74b90d41b38ae634842bac084b919dbc564c1a53b06b0162bd8b",
+        "0005-5ad25cae0e4a.patch": "fc05113946f886745f4f85619d29a1a099cb551b30c55e057a99beef131d8f68",
+        "0006-53f3f30bdd96.patch": "4e30b4fb8e97e1a4099bb39f49655b8c28dd959ddc7ae79130bb3e28399c5ecd",
+        "0007-d0a6c9fd58ab.patch": "24752ca85f34ab364baf5b81b8dd89133c2ccb0e7dd65e63daae43f3fc384725",
+        "0008-b4a80d1a3e10.patch": "28db187c5508358395d2692b173e4432f9eb6c0f56a9fa58fbee2f188af793d7",
+        "0009-9ecd8efd56dc.patch": "82384cf98df5715ed6bfc1ed6e049c7c5273cd52b15fd70d15749b76d13d4273",
+        "0010-80f07dc95126.patch": "2898af77b27e393efa785eb176fc4219b00ac02d1962399635049adcd48c6912",
+        "0011-096922622e98.patch": "1a4be26f31f480c31c4f2475d77e77520bccea73963cee9500cdf0f077021e99",
+        "0012-0f92600c8f80.patch": "fd5759dc1487cb200abc20632cfef3c0c83ccf95ddbdfa9052ed27209194fe7c",
+        "0013-05ce6d169ec6.patch": "c11350e3ea899ad43a369ddc777914a29f09ced72c04531b6c358080b5b8b20f",
+        "0014-5c3f6d8659ae.patch": "84b29cac8b0e65463d7537e1109b431a1917e6d71f7ce8455a88e6dfea30c341",
+        "0015-99201c68e96f.patch": "c9ee4e79002e7eec0b853da970785a1200a69791f12d23358679e50851fb399f",
+        "0016-ce804470d151.patch": "ad72ca71ad706e11a3fa044e6ff0d8f989d3ec50b522c53eca0d0ee31a2cd875"
+      },
+      "actual_tree": "6bb6e07b8fa34eca4099f8b45918474a8b880b7a",
+      "expected_tree": "6bb6e07b8fa34eca4099f8b45918474a8b880b7a",
+      "source": "official public exporter; isolated Git index, no worktree modification",
+      "base": "2ff600d29ee478d0a8d46ef8a58afb5e038fe692"
+    }
+  },
+  "committed_events_measurement_and_log_check": {
+    "classification": "independent committed measurement arithmetic and bounded CPU-log/token verification; no owner rerun",
+    "stages": {
+      "input": {
+        "profiles_arithmetic_checked": 6,
+        "cold_log_profiles_checked": 5,
+        "golden_tokens_checked": 320,
+        "concurrency_cancel_and_115_balance": true,
+        "warm_checks": [
+          [
+            "0",
+            "0x000000013ba00000",
+            "0x0000000000200000",
+            "6f9c9dc5"
+          ],
+          [
+            "1",
+            "0x000000013ba00000",
+            "0x0000000000200000",
+            "6f9c9dc5"
+          ]
+        ],
+        "summary_deltas": {
+          "modelos-trim-cpu": {
+            "bzImage_bytes": 0,
+            "vmlinux_bytes": -24,
+            "defined_sized_symbols": 0,
+            "text_symbols": 0,
+            "selected_input_files": 0,
+            "selected_input_full_lines": 33,
+            "active_main_source_lines": -213
+          },
+          "modelos-trim-cpu-rust": {
+            "bzImage_bytes": 0,
+            "vmlinux_bytes": 80,
+            "defined_sized_symbols": 0,
+            "text_symbols": 0,
+            "selected_input_files": 0,
+            "selected_input_full_lines": 33
+          },
+          "modelos-serve-rebase-probe": {
+            "bzImage_bytes": 0,
+            "vmlinux_bytes": -712,
+            "defined_sized_symbols": -19,
+            "text_symbols": -15,
+            "selected_input_files": 0,
+            "selected_input_full_lines": 38,
+            "active_main_source_lines": -464
+          },
+          "modelos-trim-nvidia-gpu": {
+            "bzImage_bytes": 0,
+            "vmlinux_bytes": -80,
+            "defined_sized_symbols": 0,
+            "text_symbols": 0,
+            "selected_input_files": 0,
+            "selected_input_full_lines": 33
+          },
+          "modelos-kho-receiver": {
+            "bzImage_bytes": 0,
+            "vmlinux_bytes": 48,
+            "defined_sized_symbols": 0,
+            "text_symbols": 0,
+            "selected_input_files": 0,
+            "selected_input_full_lines": 33
+          },
+          "modelos-kho-nvidia": {
+            "bzImage_bytes": 4096,
+            "vmlinux_bytes": 0,
+            "defined_sized_symbols": 0,
+            "text_symbols": 0,
+            "selected_input_files": 0,
+            "selected_input_full_lines": 33
+          }
+        },
+        "committed_bounded_log_hashes": {
+          "cold-boots.log": "2f03594052aba27d127ed2413df1514eef10a62643f0a584a40a31a0fd65a9d3",
+          "warm-kho.log": "2f3cf50dbf920212e57248edca0914291332142092c23ee34faba973a18728c4",
+          "serve-client.json": "7259383f56bb332b8a4ad7646ec8ba122a1f1588bd5798bbe6b503123f069d24"
+        }
+      },
+      "control": {
+        "profiles_arithmetic_checked": 6,
+        "cold_log_profiles_checked": 5,
+        "golden_tokens_checked": 320,
+        "concurrency_cancel_and_115_balance": true,
+        "warm_checks": [
+          [
+            "0",
+            "0x000000013ba00000",
+            "0x0000000000200000",
+            "6f9c9dc5"
+          ],
+          [
+            "1",
+            "0x000000013ba00000",
+            "0x0000000000200000",
+            "6f9c9dc5"
+          ]
+        ],
+        "summary_deltas": {
+          "modelos-trim-cpu": {
+            "bzImage_bytes": 0,
+            "vmlinux_bytes": 0,
+            "defined_sized_symbols": 0,
+            "text_symbols": 0,
+            "selected_input_files": 0,
+            "selected_input_full_lines": 0,
+            "active_main_source_lines": 0
+          },
+          "modelos-trim-cpu-rust": {
+            "bzImage_bytes": 0,
+            "vmlinux_bytes": 0,
+            "defined_sized_symbols": 0,
+            "text_symbols": 0,
+            "selected_input_files": 0,
+            "selected_input_full_lines": 0
+          },
+          "modelos-serve-rebase-probe": {
+            "bzImage_bytes": -4096,
+            "vmlinux_bytes": -3944,
+            "defined_sized_symbols": -83,
+            "text_symbols": -75,
+            "selected_input_files": -1,
+            "selected_input_full_lines": -929,
+            "active_main_source_lines": -767
+          },
+          "modelos-trim-nvidia-gpu": {
+            "bzImage_bytes": 0,
+            "vmlinux_bytes": 0,
+            "defined_sized_symbols": 0,
+            "text_symbols": 0,
+            "selected_input_files": 0,
+            "selected_input_full_lines": 0
+          },
+          "modelos-kho-receiver": {
+            "bzImage_bytes": 0,
+            "vmlinux_bytes": 0,
+            "defined_sized_symbols": 0,
+            "text_symbols": 0,
+            "selected_input_files": 0,
+            "selected_input_full_lines": 0
+          },
+          "modelos-kho-nvidia": {
+            "bzImage_bytes": 0,
+            "vmlinux_bytes": 0,
+            "defined_sized_symbols": 0,
+            "text_symbols": 0,
+            "selected_input_files": 0,
+            "selected_input_full_lines": 0
+          }
+        },
+        "committed_bounded_log_hashes": {
+          "cold-boots.log": "d8f0c894ee0e588bfc87d521b572741a1cc13b8575324313d1b30ed96a4bd835",
+          "warm-kho.log": "2e6baed55b61d8fac61162791c58cda0e663a77ff22b5824621bc0cbdace3255",
+          "serve-client.json": "d10e2b1aad8e691d57df5d6240ab459313f69caa3500153e2a61503884e3f457"
+        }
+      }
+    },
+    "full_original_consoles_rehashed": false,
+    "test_lookup_limitation": {
+      "lookup_mentions_events_record": false,
+      "new_reference_exists": true,
+      "latest_formal_run_still_13_patches": true,
+      "scope": "The currently committed lookup names format/net/continuation records; new events record is not a candidate. This is a future15-patch source-reference integration gap, not a failure of the existing13-patch run."
+    }
+  },
+  "same_arithmetic_control": {
+    "classification": "audit independent read-only same-arithmetic control verification; no GPU action",
+    "source": "d2834fa",
+    "tokens_checked": 448,
+    "steps_checked": 696,
+    "stock_timings": {
+      "five_prompt_decode": {
+        "steps": 315,
+        "gpu_ms": 31.369463974603175,
+        "host_cpu_ms": 31.381347666666667,
+        "median_host_submit_us": 9.434,
+        "gpu_total_ms": 9881.381152
+      },
+      "128_decode": {
+        "steps": 127,
+        "gpu_ms": 91.96328818897638,
+        "host_cpu_ms": 91.97535307874017,
+        "median_host_submit_us": 11.899,
+        "gpu_total_ms": 11679.3376
+      },
+      "128_prefill": {
+        "steps": 128,
+        "gpu_ms": 34.666075,
+        "host_cpu_ms": 34.6778334453125,
+        "median_host_submit_us": 9.2995,
+        "gpu_total_ms": 4437.2576
+      }
+    },
+    "old_native_decomposition": {
+      "request_ms": 16040.122385,
+      "prefill_to_first_output_ms": 4416.61658,
+      "decode_cpu_total_ms": 11623.478528,
+      "decode_gpu_total_ms": 11622.562016,
+      "loop_residual_ms": 0.0272770000010496,
+      "decode_gpu_fraction_of_cpu_wait": 0.9999211499382227,
+      "whole_output_tokens_per_second": 7.979988988095243,
+      "layers": {
+        "1_kernel_work": {
+          "decode_ms_per_step": 91.5162363464567,
+          "includes": "GPU weight/KV loads, arithmetic and in-kernel grid barriers"
+        },
+        "2_copies": {
+          "warm_weights_or_KV_PCIe_copies": 0,
+          "command_and_token_coherent_memory_traffic": "present, not an exact PCIe transaction counter",
+          "cold_model_upload": "excluded from previous warm request; not separately timed by old record"
+        },
+        "3_launch": {
+          "median_cpu_submit_us": 0.176,
+          "decode_cpu_minus_gpu_ms": 0.9165119999997842,
+          "note": "residual is overlapping clock/counter evidence, not an additive OS attribution"
+        },
+        "4_scheduling": {
+          "status": "old image single in-kernel benchmark stream; request-domain scheduling not measured"
+        },
+        "5_request_path": {
+          "status": "old 7.98 figure had no TCP, HTTP or gateway; new host protocol run pending"
+        },
+        "6_allocation_faults": {
+          "status": "GPU state allocated before warm benchmark; CPU sample buffers outside timing; no per-step GPU allocations; old record has no fault-duration counter"
+        }
+      }
+    },
+    "raw_trace": {
+      "bytes": 65571600,
+      "sha256": "95385d1e3bb7026573ba6aabfac07c42830e881af2d2a42b30862a40383275f4",
+      "paired_ioctls": 598,
+      "reported_capture_gaps": 0,
+      "counts": {
+        "1": 598,
+        "2": 598,
+        "5": 27,
+        "6": 1,
+        "7": 10,
+        "8": 15413,
+        "10": 1,
+        "11": 906,
+        "12": 906,
+        "14": 2104,
+        "16": 1,
+        "18": 225
+      },
+      "phases": [
+        "graph-context",
+        "graph-capture-before",
+        "graph-captured",
+        "graph-instantiated",
+        "graph-uploaded",
+        "graph-launch-1-issued",
+        "graph-launch-1-complete",
+        "graph-launch-2-issued",
+        "graph-launch-2-complete",
+        "released"
+      ],
+      "kind16_records": [
+        {
+          "bytes": 0,
+          "data_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      ]
+    },
+    "raw_console_sha256": "06846488598c5382725727b1db4bce6cf7123bcbf39d402b16fa647d2afb5054",
+    "export_console_sha256": "3e9762827f34aa259f3f0a132fa7d35931e97eea9e24eb8e77f4fab6ffe5a299",
+    "named_build_artifacts_current": [
+      {
+        "file": "/workspaces/build/gpu-serve/throughput/baseline/parallel.cubin",
+        "bytes": 238448,
+        "sha256": "a59ea7c8a7f503afc78ee1c891d0d339a55e0700ec2f815690364cb89eba312e"
+      },
+      {
+        "file": "/workspaces/build/gpu-serve/throughput/baseline/launch-reference",
+        "bytes": 30952,
+        "sha256": "ed91013bc602b9f1c24e5d8462ac411305631f7d7a039e27a82138a4e654ed33"
+      },
+      {
+        "file": "/workspaces/build/gpu-serve/throughput/baseline/init.cpio.gz",
+        "bytes": 192603505,
+        "sha256": "853691a330cd82841177668d143a516104b9b3c7d0e3e54f71558ea7352a1734"
+      }
+    ],
+    "reference_receipt_fields": [
+      "classification",
+      "before",
+      "command",
+      "raw_directory",
+      "artifacts",
+      "omit_controls",
+      "qemu_exit",
+      "wall_seconds",
+      "after",
+      "needs_host_reboot",
+      "expected_marker",
+      "persistent_pass",
+      "reference_pass",
+      "trace_bytes",
+      "trace_sha256"
+    ],
+    "reference_named_artifact_hash_fields": {
+      "artifacts": [
+        "a59ea7c8a7f503afc78ee1c891d0d339a55e0700ec2f815690364cb89eba312e  /workspaces/build/gpu-serve/throughput/baseline/parallel.cubin",
+        "ed91013bc602b9f1c24e5d8462ac411305631f7d7a039e27a82138a4e654ed33  /workspaces/build/gpu-serve/throughput/baseline/launch-reference",
+        "853691a330cd82841177668d143a516104b9b3c7d0e3e54f71558ea7352a1734  /workspaces/build/gpu-serve/throughput/baseline/init.cpio.gz"
+      ],
+      "trace_bytes": 65571600,
+      "trace_sha256": "95385d1e3bb7026573ba6aabfac07c42830e881af2d2a42b30862a40383275f4"
+    },
+    "limits": [
+      "full-stack Linux/CUDA control, not a ModelOS userspace component",
+      "one pass/unlocked clocks; native and stock request-path boundaries differ",
+      "checkpoints only at first two prefill steps; no universal output-buffer or instruction coverage inferred from zero reported gaps",
+      "named current build files are not automatically exact accepted bytes without run-bound identity"
+    ],
+    "accepted_named_artifact_hashes_match": true
+  },
+  "stock_compiler_reproduction": {
+    "classification": "CPU-only independent immutable-source transformation/header generation and documented gcc-subcommand reproduction; no GPU access",
+    "command": [
+      "gcc",
+      "-O2",
+      "-Wall",
+      "-Wextra",
+      "-I/workspaces/venvs/perf-sglang/lib/python3.12/site-packages/nvidia/cu13/include",
+      "-I/workspaces/logs/audit/20261101-continuity/compiler",
+      "/workspaces/logs/audit/20261101-continuity/compiler/reference.c",
+      "-ldl",
+      "-o",
+      "/workspaces/logs/audit/20261101-continuity/compiler/launch-reference"
+    ],
+    "exit": 0,
+    "seconds": 0.11523650000162888,
+    "gcc": "gcc (Debian 14.2.0-19) 14.2.0",
+    "source_sha256": "39082ca6500043817ef240e64a33b5b371c20549ae4d1f5e40c81505a5609795",
+    "source_matches_named_accepted_build": true,
+    "binary_bytes": 30952,
+    "binary_sha256": "ed91013bc602b9f1c24e5d8462ac411305631f7d7a039e27a82138a4e654ed33",
+    "binary_matches_accepted_receipt": true,
+    "scope": "Exact gcc subcommand with isolated source/include/output paths; full initramfs packaging and GPU execution not rerun."
+  },
+  "frozen_protocol_checks": {
+    "classification": "CPU-only independent frozen-client metric check and clean-input regeneration diagnostic; no requests/GPU",
+    "fixture_rows": [
+      {
+        "due": 0,
+        "sent": 0.3,
+        "done": 1.5,
+        "stream_event_times": [
+          0.8,
+          0.81
+        ],
+        "itl_seconds": [
+          0.01
+        ],
+        "output_tokens": 2,
+        "exact_single_token_events": true,
+        "error": null
+      },
+      {
+        "due": 0.5,
+        "sent": 0.9,
+        "done": 2.5,
+        "stream_event_times": [
+          1.1,
+          1.11
+        ],
+        "itl_seconds": [
+          0.01
+        ],
+        "output_tokens": 2,
+        "exact_single_token_events": true,
+        "error": null
+      }
+    ],
+    "recomputed_records": [
+      {
+        "due": 0,
+        "sent": 0.3,
+        "done": 1.5,
+        "stream_event_times": [
+          0.8,
+          0.81
+        ],
+        "itl_seconds": [
+          0.01
+        ],
+        "output_tokens": 2,
+        "exact_single_token_events": true,
+        "error": null,
+        "ttft_seconds": 0.5,
+        "scheduled_arrival_to_first_token_seconds": 0.8,
+        "client_dispatch_delay_seconds": 0.3,
+        "metric_contract": "submission-ttft-half-open-arrivals-v2",
+        "slo_pass": true,
+        "slo_unobservable": false
+      },
+      {
+        "due": 0.5,
+        "sent": 0.9,
+        "done": 2.5,
+        "stream_event_times": [
+          1.1,
+          1.11
+        ],
+        "itl_seconds": [
+          0.01
+        ],
+        "output_tokens": 2,
+        "exact_single_token_events": true,
+        "error": null,
+        "ttft_seconds": 0.20000000000000007,
+        "scheduled_arrival_to_first_token_seconds": 0.6000000000000001,
+        "client_dispatch_delay_seconds": 0.4,
+        "metric_contract": "submission-ttft-half-open-arrivals-v2",
+        "slo_pass": true,
+        "slo_unobservable": false
+      }
+    ],
+    "open_loop_metrics": {
+      "metric_contract": "submission-ttft-half-open-arrivals-v2",
+      "goodput_window_seconds": 1.0,
+      "goodput_boundary": "half-open scheduled arrival window [first_due, first_due+N/rate); responses drained afterwards",
+      "measurement_elapsed_seconds": 2.5,
+      "response_elapsed_seconds": 2.5,
+      "slo_passing_requests": 2,
+      "slo_unobservable_requests": 0,
+      "goodput_lower_bound_tokens_per_second": 4.0,
+      "goodput_upper_bound_tokens_per_second": 4.0,
+      "goodput_lower_bound_requests_per_second": 2.0,
+      "goodput_upper_bound_requests_per_second": 2.0,
+      "slo_goodput_tokens_per_second": 4.0,
+      "slo_goodput_requests_per_second": 2.0,
+      "ttft_p50_seconds": 0.20000000000000007,
+      "ttft_p99_seconds": 0.5,
+      "scheduled_arrival_to_first_token_p50_seconds": 0.6000000000000001,
+      "scheduled_arrival_to_first_token_p99_seconds": 0.8,
+      "client_dispatch_delay_p50_seconds": 0.3,
+      "client_dispatch_delay_p99_seconds": 0.4,
+      "arrival_window_begin": 0,
+      "arrival_window_end": 1.0,
+      "arrival_window_seconds": 1.0,
+      "first_to_last_arrival_seconds": 0.5,
+      "response_drain_seconds": 1.5
+    },
+    "drain_inclusive_requests_per_second": 0.8,
+    "committed_source_hashes": {
+      "serve/perf/bench.py": {
+        "committed": true,
+        "sha256": "64099cb1182f06147a951ca2b1a9b58089a56428054bdd423947358dc2c2f84c"
+      },
+      "serve/perf/trace.py": {
+        "committed": true,
+        "sha256": "26c8cc5409d5e402a7b99f9afca25e590cc727c6f5458a7514795489193e03af"
+      },
+      "serve/perf/metrics.py": {
+        "committed": false,
+        "sha256": null
+      },
+      "serve/gpu-l1/throughput/protocol.py": {
+        "committed": true,
+        "sha256": "026a87997ffafe83f390ae95bee0c7699ded4ffc519e488739d0d1a4e17614f7"
+      },
+      "serve/gpu-l1/throughput/protocol-source.json": {
+        "committed": true,
+        "sha256": "517bd454ba44692fd9cb5f07f2d715b5ce9396dc5c7f0845539553281bd44856"
+      }
+    },
+    "frozen_source_provenance": {
+      "sources_sha256": {
+        "serve/perf/metrics.py": "40a6ac3c107117388e9f74688d96d3bc7dbe1ffe430b9789722cbcab3a069f6b",
+        "serve/perf/bench.py": "5f7314b34625167625306d361aa40f67e7dc3149f16981e4685a2516621df00f"
+      },
+      "transformations": [
+        "configurable BASE_URL (only destination changes)",
+        "retain parsed token_ids in result for equality checking"
+      ],
+      "contract": "submission-ttft-half-open-arrivals-v2"
+    },
+    "clean_regeneration": {
+      "exit": 1,
+      "failure": "uncommitted serve/perf/metrics.py is absent",
+      "log_sha256": "74ea03f762e59e2283ade7b9c60a40d8d4406acdc926e146985609e693900f05"
+    },
+    "limits": "Frozen self-contained client works; missing original source affects regeneration/provenance, not an observed request failure. A07/A08 published perf metrics remain unclosed until owner code/data correction is committed and checked."
+  },
+  "fresh_throughput_stage": {
+    "classification": "documented throughput recipe first command, with valid compiler but fresh output stage",
+    "command": "python3 serve/gpu-l1/launch/parallel.py --out /workspaces/build/gpu-serve/throughput/baseline",
+    "isolated_paths": "--repo and --out point at audit clone/root; product source unchanged",
+    "exit": 1,
+    "log_sha256": "831f3d29ff1f9c2e9840dee357a68da72340f3d7e7846454828c3bcecad81518",
+    "failure": "stage directory does not exist; recipe creates it only in the next prepare-reference.py command",
+    "owner": "serve",
+    "finding": "A12 low reproducibility detail; native ordered prepare.sh recipe remains separately valid"
+  },
+  "immutable_inventories": {
+    "rows": 1188,
+    "failures": [],
+    "per_index": {
+      "serve/gpu-l1/README.md": 3,
+      "serve/gpu-l1/launch/README.md": 5,
+      "serve/gpu-l2/results/README.md": 23,
+      "serve/gpu-kexec/configs/README.md": 2,
+      "serve/gpu-kexec/results/README.md": 33,
+      "serve/gpu-kexec/experiments/request-state/results/evidence-index.md": 33,
+      "docs/references/README.md": 1,
+      "docs/test-results/README.md": 13,
+      "docs/gpu-serve/evidence-index.md": 90,
+      "docs/minimal-serve/evidence-index.md": 6,
+      "docs/kernel-trim/evidence-index.md": 6,
+      "docs/kernel-trim/events/README.md": 21,
+      "docs/kernel-trim/net/README.md": 51,
+      "docs/kernel-trim/format/README.md": 47,
+      "docs/kernel-trim/continuation/README.md": 24,
+      "docs/kernel-trim/kho/README.md": 8,
+      "docs/kernel-trim/forks/README.md": 8,
+      "docs/kernel-trim/trim/evidence-index.md": 55,
+      "docs/kernel-trim/logs/README.md": 8,
+      "docs/audit/evidence/README.md": 10,
+      "docs/perf/results/evidence-index.md": 3,
+      "docs/perf/results/20261101T185222Z-vllm/README.md": 5,
+      "docs/perf/results/20261101T190445Z-profile/README.md": 6,
+      "docs/perf/results/20261101T192431Z-sglang/README.md": 7,
+      "docs/perf/results/20261101T190642Z-vllm/README.md": 5,
+      "docs/perf/results/20261101T194359Z-vllm/README.md": 7,
+      "docs/perf/results/20261101T195307Z-vllm/README.md": 8,
+      "docs/perf/results/20261101T200049Z-sglang/README.md": 8,
+      "docs/perf/results/20261101T191019Z-megakernel/README.md": 4,
+      "docs/perf/results/20261101T203224Z-trtllm/README.md": 7,
+      "docs/perf/results/20261101T190054Z-vllm/README.md": 5,
+      "docs/perf/results/20261101T193353Z-sglang/README.md": 7,
+      "docs/perf/results/20261101T193025Z-vllm/README.md": 8,
+      "docs/perf/results/20261101T191043Z-vllm/README.md": 6,
+      "docs/perf/results/20261101T190532Z-sglang/README.md": 5,
+      "docs/perf/results/20261101T194959Z-sglang/README.md": 7,
+      "docs/perf/results/20261101T192856Z-eager/README.md": 6,
+      "docs/perf/results/20261101T200411Z-trtllm/README.md": 6,
+      "docs/perf/results/20261101T203728Z-trtllm/README.md": 7,
+      "docs/perf/results/20261101T201239Z-trtllm/README.md": 6,
+      "docs/perf/results/20261101T191359Z-megakernel/README.md": 6,
+      "docs/perf/results/20261101T201705Z-trtllm/README.md": 6,
+      "docs/perf/results/20261101T193826Z-sglang/README.md": 7,
+      "docs/perf/results/20261101T192119Z-vllm/README.md": 8,
+      "docs/perf/results/20261101T191213Z-sglang/README.md": 6,
+      "docs/perf/results/20261101T185548Z-l1/README.md": 5,
+      "docs/perf/results/20261101T193737Z-megakernel/README.md": 8,
+      "docs/perf/results/20261101T203503Z-trtllm/README.md": 7,
+      "docs/perf/results/20261101T191732Z-vllm/README.md": 9,
+      "docs/perf/results/20261101T185902Z-sglang/README.md": 5,
+      "docs/perf/results/20261101T185700Z-eager/README.md": 5,
+      "docs/perf/results/20261101T194608Z-sglang/README.md": 7,
+      "docs/gpu-serve/l1-integration-20261101/evidence/README.md": 7,
+      "docs/test-results/2026-11-01-001401Z-2255050/evidence-index.md": 34,
+      "docs/test-results/2026-11-01-215247Z-1647057/evidence-index.md": 28,
+      "docs/test-results/2026-11-01-233945Z-2061457/evidence-index.md": 32,
+      "docs/test-results/2026-11-01-230810Z-1933980/evidence-index.md": 32,
+      "docs/test-results/2026-11-01-235622Z-2188959/evidence-index.md": 32,
+      "docs/test-results/2026-11-01-002819Z-2312034/evidence-index.md": 32,
+      "docs/test-results/2026-11-01-232433Z-1978569/evidence-index.md": 32,
+      "docs/test-results/2026-11-01-221341Z-1754356/evidence-index.md": 34,
+      "docs/test-results/2026-11-01-225448Z-1873256/evidence-index.md": 32,
+      "docs/test-results/2026-11-01-200835Z-1265041/evidence/README.md": 26,
+      "docs/test-results/2026-11-01-183106Z-686884/evidence/README.md": 26,
+      "docs/test-results/2026-10-31-000518Z-578011/evidence/README.md": 7,
+      "docs/test-results/2026-11-01-193449Z-1049989/evidence/README.md": 26,
+      "docs/test-results/2026-11-01-192422Z-canonical-kernel/evidence/README.md": 11,
+      "docs/test-results/2026-11-01-202048Z-1348371/evidence/README.md": 26,
+      "docs/test-results/2026-10-31-0012-runtime/evidence/README.md": 9,
+      "docs/test-results/2026-11-01-204646Z-1420134/evidence/README.md": 26,
+      "docs/test-results/2026-11-01-190439Z-951996/evidence/README.md": 26,
+      "docs/test-results/2026-10-31-235652Z-532171/evidence/README.md": 9,
+      "docs/test-results/2026-11-01-184337Z-773664/evidence/README.md": 26,
+      "docs/test-results/2026-11-01-195649Z-1104926/evidence/README.md": 26
+    }
+  },
+  "links_initial": {
+    "local": 1433,
+    "broken": [],
+    "artifact_rows": 0,
+    "artifact_failures": [],
+    "external": 1367,
+    "external_status": {
+      "200": 255,
+      "inaccessible": 1112
+    },
+    "commit_candidates": 318,
+    "json_errors": []
+  },
+  "source_build_delta_at_initial_baseline": "No changes from ecd260a to258324e in prior four-component build inputs; new4eddd01 canonical pin was rebuilt separately. Default serving source remains805e7ba2.",
+  "formal_suite_scope": "Latest formal run235622 is13-core-patch eb321; new15/16 tree reconstruction and canonical build/runtime are separate results, not a combined all PASS.",
+  "raw_hashes": {
+    "kernel-public.log": {
+      "bytes": 61841,
+      "sha256": "a1be9551aa4070b3261755157643111339ec4cc7d2364426b26bce768f50e7d0"
+    },
+    "network-build.log": {
+      "bytes": 115038,
+      "sha256": "e82d9adddd500e9e9130b44bd614f56c6ea0f813e51bfba2862fd72d2f6ee307"
+    },
+    "network-runtime.log": {
+      "bytes": 1775,
+      "sha256": "00a4b8fb90490401db17b054244e11f1e2f7e680a9ba9dea0cc223db588653bc"
+    },
+    "protocol-regeneration.log": {
+      "bytes": 1025,
+      "sha256": "74ea03f762e59e2283ade7b9c60a40d8d4406acdc926e146985609e693900f05"
+    },
+    "fresh-stage.log": {
+      "bytes": 1331,
+      "sha256": "831f3d29ff1f9c2e9840dee357a68da72340f3d7e7846454828c3bcecad81518"
+    },
+    "export-core.log": {
+      "bytes": 110,
+      "sha256": "6b38796d26c13e20b1057e43fd6325368c9d6d129161cd291d690ae5b07ac6f9"
+    },
+    "export-core-retry.log": {
+      "bytes": 128,
+      "sha256": "5a2294e7a37b25526971df622bbffdf567ee4d1ab473c6822f8045c698fc1b76"
+    },
+    "export-kho.log": {
+      "bytes": 127,
+      "sha256": "0e7582431bea2d9efd0e6a731918fa92f107e3128f57d6eeb773d62eb1c4bd0f"
+    }
+  },
+  "delivery": {
+    "transport": "existing supervisor filesystem queues",
+    "agent_consumption": "unverified"
+  },
+  "pre_commit_main_snapshot": "a2224269d443ee2372fe2c73d57c7339acd786f4",
+  "post_review_delta": [
+    "README.md",
+    "docs/README.md",
+    "docs/design.md",
+    "docs/kernel-trim/events/README.md",
+    "docs/megakernel/README.md",
+    "docs/megakernel/mirage-source-audit.json",
+    "docs/megakernel/qwen-reduction-check.json",
+    "docs/proposals/decisions-review.md",
+    "docs/proposals/design-draft.md",
+    "docs/proposals/paper-outline.md",
+    "docs/proposals/review-notes.md",
+    "docs/repo-layout.md",
+    "docs/test-plan.md",
+    "docs/test-results/2026-11-01-001401Z-2255050/evidence-index.md",
+    "docs/test-results/2026-11-01-001401Z-2255050/evidence/host-check.json",
+    "docs/test-results/2026-11-01-001401Z-2255050/evidence/integration-boot.log",
+    "docs/test-results/2026-11-01-001401Z-2255050/evidence/integration-build.log",
+    "docs/test-results/2026-11-01-001401Z-2255050/evidence/integration-client.log",
+    "docs/test-results/2026-11-01-001401Z-2255050/evidence/integration-controller.log",
+    "docs/test-results/2026-11-01-001401Z-2255050/evidence/integration-results.json",
+    "docs/test-results/2026-11-01-001401Z-2255050/evidence/integration-static.json",
+    "docs/test-results/2026-11-01-001401Z-2255050/evidence/integration-stop.log",
+    "docs/test-results/2026-11-01-001401Z-2255050/evidence/kernel-entry-audit.log",
+    "docs/test-results/2026-11-01-001401Z-2255050/evidence/kernel-image.json",
+    "docs/test-results/2026-11-01-001401Z-2255050/evidence/kernel-profiles.json",
+    "docs/test-results/2026-11-01-001401Z-2255050/evidence/kernel-series.json",
+    "docs/test-results/2026-11-01-001401Z-2255050/evidence/kernel-series.log",
+    "docs/test-results/2026-11-01-001401Z-2255050/evidence/modelos-trim-cpu-boot.log",
+    "docs/test-results/2026-11-01-001401Z-2255050/evidence/modelos-trim-cpu-build.log",
+    "docs/test-results/2026-11-01-001401Z-2255050/evidence/modelos-trim-cpu-entry-audit.log",
+    "docs/test-results/2026-11-01-001401Z-2255050/evidence/modelos-trim-cpu-image.json",
+    "docs/test-results/2026-11-01-001401Z-2255050/evidence/modelos-trim-cpu-rust-boot.log",
+    "docs/test-results/2026-11-01-001401Z-2255050/evidence/modelos-trim-cpu-rust-build.log",
+    "docs/test-results/2026-11-01-001401Z-2255050/evidence/modelos-trim-cpu-rust-entry-audit.log",
+    "docs/test-results/2026-11-01-001401Z-2255050/evidence/modelos-trim-cpu-rust-image.json",
+    "docs/test-results/2026-11-01-001401Z-2255050/evidence/numerics.json",
+    "docs/test-results/2026-11-01-001401Z-2255050/evidence/reference.json",
+    "docs/test-results/2026-11-01-001401Z-2255050/evidence/unit-host.log",
+    "docs/test-results/2026-11-01-001401Z-2255050/evidence/unit-numerics.log",
+    "docs/test-results/2026-11-01-001401Z-2255050/evidence/unit-reference.log",
+    "docs/test-results/2026-11-01-001401Z-2255050/harness-record-validation.json",
+    "docs/test-results/2026-11-01-001401Z-2255050/input-retention.json",
+    "docs/test-results/2026-11-01-001401Z-2255050/integration.json",
+    "docs/test-results/2026-11-01-001401Z-2255050/kernel.json",
+    "docs/test-results/2026-11-01-001401Z-2255050/owner-handoff.md",
+    "docs/test-results/2026-11-01-001401Z-2255050/run.json",
+    "docs/test-results/2026-11-01-001401Z-2255050/runner.log",
+    "docs/test-results/2026-11-01-001401Z-2255050/source-provenance.json",
+    "docs/test-results/2026-11-01-001401Z-2255050/summary.md",
+    "docs/test-results/2026-11-01-001401Z-2255050/unit.json",
+    "docs/test-results/2026-11-01-002819Z-2312034/evidence-index.md",
+    "docs/test-results/2026-11-01-002819Z-2312034/evidence/host-check.json",
+    "docs/test-results/2026-11-01-002819Z-2312034/evidence/integration-boot.log",
+    "docs/test-results/2026-11-01-002819Z-2312034/evidence/integration-build.log",
+    "docs/test-results/2026-11-01-002819Z-2312034/evidence/integration-client.log",
+    "docs/test-results/2026-11-01-002819Z-2312034/evidence/integration-controller.log",
+    "docs/test-results/2026-11-01-002819Z-2312034/evidence/integration-results.json",
+    "docs/test-results/2026-11-01-002819Z-2312034/evidence/integration-static.json",
+    "docs/test-results/2026-11-01-002819Z-2312034/evidence/integration-stop.log",
+    "docs/test-results/2026-11-01-002819Z-2312034/evidence/kernel-entry-audit.log",
+    "docs/test-results/2026-11-01-002819Z-2312034/evidence/kernel-image.json",
+    "docs/test-results/2026-11-01-002819Z-2312034/evidence/kernel-profiles.json",
+    "docs/test-results/2026-11-01-002819Z-2312034/evidence/kernel-series.json",
+    "docs/test-results/2026-11-01-002819Z-2312034/evidence/kernel-series.log",
+    "docs/test-results/2026-11-01-002819Z-2312034/evidence/modelos-trim-cpu-boot.log",
+    "docs/test-results/2026-11-01-002819Z-2312034/evidence/modelos-trim-cpu-build.log",
+    "docs/test-results/2026-11-01-002819Z-2312034/evidence/modelos-trim-cpu-entry-audit.log",
+    "docs/test-results/2026-11-01-002819Z-2312034/evidence/modelos-trim-cpu-image.json",
+    "docs/test-results/2026-11-01-002819Z-2312034/evidence/modelos-trim-cpu-rust-boot.log",
+    "docs/test-results/2026-11-01-002819Z-2312034/evidence/modelos-trim-cpu-rust-build.log",
+    "docs/test-results/2026-11-01-002819Z-2312034/evidence/modelos-trim-cpu-rust-entry-audit.log",
+    "docs/test-results/2026-11-01-002819Z-2312034/evidence/modelos-trim-cpu-rust-image.json",
+    "docs/test-results/2026-11-01-002819Z-2312034/evidence/numerics.json",
+    "docs/test-results/2026-11-01-002819Z-2312034/evidence/reference.json",
+    "docs/test-results/2026-11-01-002819Z-2312034/evidence/unit-host.log",
+    "docs/test-results/2026-11-01-002819Z-2312034/evidence/unit-numerics.log",
+    "docs/test-results/2026-11-01-002819Z-2312034/evidence/unit-reference.log",
+    "docs/test-results/2026-11-01-002819Z-2312034/integration.json",
+    "docs/test-results/2026-11-01-002819Z-2312034/kernel.json",
+    "docs/test-results/2026-11-01-002819Z-2312034/owner-handoff.md",
+    "docs/test-results/2026-11-01-002819Z-2312034/run.json",
+    "docs/test-results/2026-11-01-002819Z-2312034/runner.log",
+    "docs/test-results/2026-11-01-002819Z-2312034/source-provenance.json",
+    "docs/test-results/2026-11-01-002819Z-2312034/summary.md",
+    "docs/test-results/2026-11-01-002819Z-2312034/unit.json",
+    "docs/test-results/2026-11-01-004308Z-performance/result.json",
+    "docs/test-results/2026-11-01-004308Z-performance/summary.md",
+    "docs/test-results/2026-11-01-all.json",
+    "docs/test-results/2026-11-01-all.md",
+    "docs/test-results/2026-11-01-cpu-summary.json",
+    "docs/test-results/2026-11-01-integration.json",
+    "docs/test-results/2026-11-01-kernel.json",
+    "docs/test-results/2026-11-01-lane-handoff.md",
+    "docs/test-results/2026-11-01-performance.json",
+    "docs/test-results/2026-11-01-summary.md",
+    "docs/test-results/2026-11-01-unit.json",
+    "docs/test-results/README.md",
+    "docs/user-instruction.md",
+    "serve/megakernel/source-audit.py",
+    "tests/kernel_series.py",
+    "tests/protocol.py",
+    "tests/run.py"
+  ],
+  "scope_note": "Independent claims name their original data/source snapshots; concurrent publications require separate review and may advance the eventual publication parent.",
+  "initial_formal_CPU_readback": {
+    "run": "2026-11-01-235622Z-2188959",
+    "project": "10ba9b0501d2e25ded85af72a3e719b19a480dab",
+    "suite_seconds": {
+      "unit": 99.00495791435242,
+      "kernel": 290.96116304397583,
+      "integration": 279.857439994812
+    },
+    "source_worktree": " M kernel/measure.py\n M kernel/sources.env\n?? docs/test-results/2026-11-01-192422Z-canonical-kernel/input-retention.json\n?? docs/test-results/2026-11-01-233945Z-2061457/input-retention.json\n",
+    "linux_pin": {
+      "LINUX_URL": "https://github.com/yunwei37/linux.git",
+      "LINUX_BRANCH": "modelos/v6.18.57",
+      "LINUX_COMMIT": "eb321a69567c2e157e9da13af4b0cf80de6221fe",
+      "NVIDIA_URL": "https://github.com/yunwei37/open-gpu-kernel-modules.git",
+      "NVIDIA_BRANCH": "modelos/615.78.08",
+      "NVIDIA_COMMIT": "194190ef8111df5b95eee594b8750afa2646b03f"
+    },
+    "serving_pin": {
+      "LINUX_URL": "https://github.com/yunwei37/linux.git",
+      "LINUX_BRANCH": "modelos/v6.18.57",
+      "LINUX_COMMIT": "805e7ba2d809bc1d2993153850cbc5ce9868345b",
+      "NVIDIA_URL": "https://github.com/yunwei37/open-gpu-kernel-modules.git",
+      "NVIDIA_BRANCH": "modelos/615.78.08",
+      "NVIDIA_COMMIT": "3751c47901dccc668830e38f8970c06788a4e314"
+    },
+    "final": {
+      "active": 0,
+      "live": 0,
+      "arena_bytes": 0,
+      "admitted": 115,
+      "released": 115,
+      "peak_active": 5,
+      "userspace_tasks": 0,
+      "worker_steps": [
+        309,
+        344,
+        317,
+        393
+      ]
+    },
+    "all_output_arrays_match": true,
+    "artifact_checks": [
+      {
+        "profile": "modelos-trim-cpu",
+        "name": "arch/x86/boot/bzImage",
+        "bytes": 644096,
+        "sha256": "27118b79fbbd96abae525434ad6e50c7174029b0e34051c1aea223e0c5e6b262"
+      },
+      {
+        "profile": "modelos-trim-cpu",
+        "name": "vmlinux",
+        "bytes": 10999928,
+        "sha256": "087888e56aaffbf43cd43c78f42868eb91a94fa3d1f8d5239bfe4b16f5836af7"
+      },
+      {
+        "profile": "modelos-trim-cpu",
+        "name": ".config",
+        "bytes": 40360,
+        "sha256": "d80307ffbc3d8a7986f76124cfeab64e1cd390c866c36f73e3003c2ddb84bc04"
+      },
+      {
+        "profile": "modelos-trim-cpu-rust",
+        "name": "arch/x86/boot/bzImage",
+        "bytes": 644096,
+        "sha256": "a6510f9e60208d84c443084d91e861a41120a0199dfeee2ea7392983c31e467d"
+      },
+      {
+        "profile": "modelos-trim-cpu-rust",
+        "name": "vmlinux",
+        "bytes": 11011088,
+        "sha256": "a64490452d78ff76712b9aadde017a50af00ba8dc2f5d823f24838ba6f1e2e94"
+      },
+      {
+        "profile": "modelos-trim-cpu-rust",
+        "name": ".config",
+        "bytes": 40934,
+        "sha256": "943d280a8fee0d23295eadb34bde7db4b3b26bac8c53b54409bab5b1cf5335d2"
+      },
+      {
+        "profile": "serve/kernel",
+        "name": "arch/x86/boot/bzImage",
+        "bytes": 1057792,
+        "sha256": "6042cb1948206bf4cb620bebffcfdc98bcc21361ad1e7b6ef7ece37166f6cda8"
+      },
+      {
+        "profile": "serve/kernel",
+        "name": "vmlinux",
+        "bytes": 11251976,
+        "sha256": "39e5d56edf3ac7fe847fcb3e8942fbae37654c20853c1b9784776602022eb086"
+      },
+      {
+        "profile": "serve/kernel",
+        "name": ".config",
+        "bytes": 54530,
+        "sha256": "781794a415fa16f6a3a88512425664aa99aac4ed0ded0fcdcac32511c4176c53"
+      }
+    ],
+    "raw_hashes": {
+      "run.json": {
+        "bytes": 6531,
+        "sha256": "b83ed5280dc3eb678e448abf902c2c9031bea0260e843315b74c26662994a60e"
+      },
+      "kernel.json": {
+        "bytes": 2892,
+        "sha256": "3863b5c20d326c69ab018ed7b2c336c43d6c03c04c970ee3c67feedd354c26af"
+      },
+      "integration.json": {
+        "bytes": 1227,
+        "sha256": "835b15191057290d1bc59537ad8eea7deb0a57f602a429f8d99e0d095bfa633a"
+      },
+      "evidence/integration-boot.log": {
+        "bytes": 36289,
+        "sha256": "e5ddcd68226c9a92aa6b4ad31013888283af4c39958b0dc60dee91928e15f7de"
+      },
+      "evidence/kernel-series.json": {
+        "bytes": 3980,
+        "sha256": "dcf9e28c7c103f3540416f4abec57cd9d017448ab77e0758cbf13fe03ccf9891"
+      }
+    },
+    "kernel_series": {
+      "base": "2ff600d29ee478d0a8d46ef8a58afb5e038fe692",
+      "fork": "https://github.com/yunwei37/linux.git",
+      "branch": "modelos/v6.18.57",
+      "target": "eb321a69567c2e157e9da13af4b0cf80de6221fe",
+      "reconstructed_tree": "6a5e4ea947a4b5b8c993081c1e9765d0dd9eb4a8",
+      "series": [
+        {
+          "commit": "f7ffed0bbbae90e435d224fcc5802161daef8ac4",
+          "subject": "kernel: add built-in privileged workers without user init",
+          "patch_sha256": "133598516d50206133182818d0900d65472e652c38e5d9fe4bc3b0225abba3b0"
+        },
+        {
+          "commit": "ae7ee0f9fb6a6d9da8f9982f0384990445d664bb",
+          "subject": "rust: enter ModelOS after initcalls",
+          "patch_sha256": "71bdd9928081c27f8b0f6533166655ef75d552149016b2157443150d16972518"
+        },
+        {
+          "commit": "915f1376af63310db031fd973ee81e56dc368394",
+          "subject": "x86: remove user syscall entry and return paths in kernel-only builds",
+          "patch_sha256": "0f6b999126915aae8c3caa567fcacb3f85ce600ebad8d2735d4a2aea0597f18f"
+        },
+        {
+          "commit": "73ae10c617992734732ab7da20f7688253cbd9cc",
+          "subject": "kernel: remove user address spaces and VFS roots",
+          "patch_sha256": "b310d51d880a74b90d41b38ae634842bac084b919dbc564c1a53b06b0162bd8b"
+        },
+        {
+          "commit": "5ad25cae0e4a81d605a8fad6749e2f2b5eafbd29",
+          "subject": "drivers: integrate built-in NVIDIA RM without filesystem firmware fallback",
+          "patch_sha256": "fc05113946f886745f4f85619d29a1a099cb551b30c55e057a99beef131d8f68"
+        },
+        {
+          "commit": "53f3f30bdd96f69c1f6990f9a1fcb97509d4543a",
+          "subject": "kernel: remove residual user copy and frame construction",
+          "patch_sha256": "4e30b4fb8e97e1a4099bb39f49655b8c28dd959ddc7ae79130bb3e28399c5ecd"
+        },
+        {
+          "commit": "d0a6c9fd58abcc22e5c15f0fe90a46d1d029e772",
+          "subject": "kernel: remove user identity caches, signal queues and process groups",
+          "patch_sha256": "24752ca85f34ab364baf5b81b8dd89133c2ccb0e7dd65e63daae43f3fc384725"
+        },
+        {
+          "commit": "b4a80d1a3e10cd1585888d2317306aca2ed2feba",
+          "subject": "fork: keep the native clone syscall when kernel-only specialization is off",
+          "patch_sha256": "28db187c5508358395d2692b173e4432f9eb6c0f56a9fa58fbee2f188af793d7"
+        },
+        {
+          "commit": "9ecd8efd56dc52aec84140c4af86d92f579d70e7",
+          "subject": "kernel: remove residual user-only FPU, prctl and fork helper bodies",
+          "patch_sha256": "82384cf98df5715ed6bfc1ed6e049c7c5273cd52b15fd70d15749b76d13d4273"
+        },
+        {
+          "commit": "80f07dc9512651d2f90b405e9acf6b19d57c56cf",
+          "subject": "net: specialize sockets and iterators for kernel-only execution",
+          "patch_sha256": "2898af77b27e393efa785eb176fc4219b00ac02d1962399635049adcd48c6912"
+        },
+        {
+          "commit": "096922622e9895141580fde8ab6a8b638d604b69",
+          "subject": "kernel: omit the unused system-call helper compilation unit",
+          "patch_sha256": "1a4be26f31f480c31c4f2475d77e77520bccea73963cee9500cdf0f077021e99"
+        },
+        {
+          "commit": "0f92600c8f802ed10daf259566f1f6ac0c274137",
+          "subject": "lib: exclude VFS pointer formatting from kernel-only images",
+          "patch_sha256": "fd5759dc1487cb200abc20632cfef3c0c83ccf95ddbdfa9052ed27209194fe7c"
+        },
+        {
+          "commit": "05ce6d169ec6cbbd124c3795912f008e6cdbe7dd",
+          "subject": "mm: exclude user VMA flag formatting from kernel-only builds",
+          "patch_sha256": "c11350e3ea899ad43a369ddc777914a29f09ced72c04531b6c358080b5b8b20f"
+        }
+      ],
+      "mode": "canonical source-only export",
+      "expected_tree": "6a5e4ea947a4b5b8c993081c1e9765d0dd9eb4a8",
+      "expected_tree_record": "/workspaces/repository/docs/kernel-trim/format/series-application.json",
+      "builder_reference_head": "eb321a69567c2e157e9da13af4b0cf80de6221fe",
+      "source_worktree_differs_from_full_fork": true,
+      "pass_criterion": "Canonical patches apply to pristine base; recorded source tree verified when available; build/static/KVM checks follow",
+      "source": "/workspaces/src/linux-series",
+      "pass": true
+    }
+  },
+  "latest_formal_CPU_readback": {
+    "run": "2026-11-01-002819Z-2312034",
+    "project": "5529a4dcd7149f2943918b264eb705181886d4fc",
+    "suite_seconds": {
+      "unit": 114.41891574859619,
+      "kernel": 272.2412819862366,
+      "integration": 261.74262833595276
+    },
+    "source_worktree": " M docs/test-results/2026-11-01-all.json\n M docs/test-results/2026-11-01-all.md\n M docs/test-results/2026-11-01-cpu-summary.json\n M docs/test-results/2026-11-01-integration.json\n M docs/test-results/2026-11-01-kernel.json\n M docs/test-results/2026-11-01-summary.md\n M docs/test-results/2026-11-01-unit.json\n?? docs/test-results/2026-11-01-001401Z-2255050/input-retention.json\n",
+    "linux_pin": {
+      "LINUX_URL": "https://github.com/yunwei37/linux.git",
+      "LINUX_BRANCH": "modelos/v6.18.57",
+      "LINUX_COMMIT": "4c53bcc1dbfc8f116e5aa8575247dc9e5b8ebac9",
+      "NVIDIA_URL": "https://github.com/yunwei37/open-gpu-kernel-modules.git",
+      "NVIDIA_BRANCH": "modelos/615.78.08",
+      "NVIDIA_COMMIT": "194190ef8111df5b95eee594b8750afa2646b03f"
+    },
+    "serving_pin": {
+      "LINUX_URL": "https://github.com/yunwei37/linux.git",
+      "LINUX_BRANCH": "modelos/v6.18.57",
+      "LINUX_COMMIT": "805e7ba2d809bc1d2993153850cbc5ce9868345b",
+      "NVIDIA_URL": "https://github.com/yunwei37/open-gpu-kernel-modules.git",
+      "NVIDIA_BRANCH": "modelos/615.78.08",
+      "NVIDIA_COMMIT": "3751c47901dccc668830e38f8970c06788a4e314"
+    },
+    "final": {
+      "active": 0,
+      "live": 0,
+      "arena_bytes": 0,
+      "admitted": 115,
+      "released": 115,
+      "peak_active": 5,
+      "userspace_tasks": 0,
+      "worker_steps": [
+        295,
+        488,
+        257,
+        323
+      ]
+    },
+    "all_output_arrays_match": true,
+    "artifact_checks": [
+      {
+        "profile": "modelos-trim-cpu",
+        "name": "arch/x86/boot/bzImage",
+        "bytes": 644096,
+        "sha256": "46d9b3cb8418c564abf13c929ced2d0ab4e272b07ca6f62ba4a54ad5cfb4bfe0"
+      },
+      {
+        "profile": "modelos-trim-cpu",
+        "name": "vmlinux",
+        "bytes": 10999960,
+        "sha256": "30278ae140d5aaf30aba7f1a58127e17d8d09c0db133108c31f55732e88facb4"
+      },
+      {
+        "profile": "modelos-trim-cpu",
+        "name": ".config",
+        "bytes": 40360,
+        "sha256": "d80307ffbc3d8a7986f76124cfeab64e1cd390c866c36f73e3003c2ddb84bc04"
+      },
+      {
+        "profile": "modelos-trim-cpu-rust",
+        "name": "arch/x86/boot/bzImage",
+        "bytes": 644096,
+        "sha256": "103c4067a7fcdd70b3d8207625bca6c6770f43e081fe133893c69cbad3d55551"
+      },
+      {
+        "profile": "modelos-trim-cpu-rust",
+        "name": "vmlinux",
+        "bytes": 11011288,
+        "sha256": "751b6f9e5c653cbf5667cf17ae07a60c3275993bb16acc52059911bfe5f9f396"
+      },
+      {
+        "profile": "modelos-trim-cpu-rust",
+        "name": ".config",
+        "bytes": 40934,
+        "sha256": "943d280a8fee0d23295eadb34bde7db4b3b26bac8c53b54409bab5b1cf5335d2"
+      },
+      {
+        "profile": "serve/kernel",
+        "name": "arch/x86/boot/bzImage",
+        "bytes": 1057792,
+        "sha256": "df6b20c7daad41ccb8664624efff30708891c5032d827019e38b67fa4ab7f819"
+      },
+      {
+        "profile": "serve/kernel",
+        "name": "vmlinux",
+        "bytes": 11251976,
+        "sha256": "ad722f7a3612a4d23878a076b5f6ca88218b13602f0dd3eb1b4b923aed5aaa1b"
+      },
+      {
+        "profile": "serve/kernel",
+        "name": ".config",
+        "bytes": 54530,
+        "sha256": "781794a415fa16f6a3a88512425664aa99aac4ed0ded0fcdcac32511c4176c53"
+      }
+    ],
+    "raw_hashes": {
+      "run.json": {
+        "bytes": 6846,
+        "sha256": "49678ec8a8229961c49db9093a1055c76a3badea4fb8d9d2f092d81fb4e6f2d0"
+      },
+      "kernel.json": {
+        "bytes": 3006,
+        "sha256": "eaddf8f5596a2ac927842f1c7cf0518b758e2e02e6e1707a1d39646001c349a0"
+      },
+      "integration.json": {
+        "bytes": 1229,
+        "sha256": "df1af668150eebad43f0667e2c9d5ac7f85b89527a06fa195d60959943ae0100"
+      },
+      "evidence/integration-boot.log": {
+        "bytes": 36293,
+        "sha256": "ea4736b6893e0df98e16fb4fd131b7d6f5c31b698efc49229c5119248dd06136"
+      },
+      "evidence/kernel-series.json": {
+        "bytes": 4472,
+        "sha256": "6465eb3491a2e19065d55f8000986143bbfb6d7f4ebc998e8a082c9f1ad2bb47"
+      }
+    },
+    "kernel_series": {
+      "base": "2ff600d29ee478d0a8d46ef8a58afb5e038fe692",
+      "fork": "https://github.com/yunwei37/linux.git",
+      "branch": "modelos/v6.18.57",
+      "target": "4c53bcc1dbfc8f116e5aa8575247dc9e5b8ebac9",
+      "reconstructed_tree": "15fcec011bfbb3a6af5d99e28091decd41ad7ea1",
+      "series": [
+        {
+          "commit": "f7ffed0bbbae90e435d224fcc5802161daef8ac4",
+          "subject": "kernel: add built-in privileged workers without user init",
+          "patch_sha256": "133598516d50206133182818d0900d65472e652c38e5d9fe4bc3b0225abba3b0"
+        },
+        {
+          "commit": "ae7ee0f9fb6a6d9da8f9982f0384990445d664bb",
+          "subject": "rust: enter ModelOS after initcalls",
+          "patch_sha256": "71bdd9928081c27f8b0f6533166655ef75d552149016b2157443150d16972518"
+        },
+        {
+          "commit": "915f1376af63310db031fd973ee81e56dc368394",
+          "subject": "x86: remove user syscall entry and return paths in kernel-only builds",
+          "patch_sha256": "0f6b999126915aae8c3caa567fcacb3f85ce600ebad8d2735d4a2aea0597f18f"
+        },
+        {
+          "commit": "73ae10c617992734732ab7da20f7688253cbd9cc",
+          "subject": "kernel: remove user address spaces and VFS roots",
+          "patch_sha256": "b310d51d880a74b90d41b38ae634842bac084b919dbc564c1a53b06b0162bd8b"
+        },
+        {
+          "commit": "5ad25cae0e4a81d605a8fad6749e2f2b5eafbd29",
+          "subject": "drivers: integrate built-in NVIDIA RM without filesystem firmware fallback",
+          "patch_sha256": "fc05113946f886745f4f85619d29a1a099cb551b30c55e057a99beef131d8f68"
+        },
+        {
+          "commit": "53f3f30bdd96f69c1f6990f9a1fcb97509d4543a",
+          "subject": "kernel: remove residual user copy and frame construction",
+          "patch_sha256": "4e30b4fb8e97e1a4099bb39f49655b8c28dd959ddc7ae79130bb3e28399c5ecd"
+        },
+        {
+          "commit": "d0a6c9fd58abcc22e5c15f0fe90a46d1d029e772",
+          "subject": "kernel: remove user identity caches, signal queues and process groups",
+          "patch_sha256": "24752ca85f34ab364baf5b81b8dd89133c2ccb0e7dd65e63daae43f3fc384725"
+        },
+        {
+          "commit": "b4a80d1a3e10cd1585888d2317306aca2ed2feba",
+          "subject": "fork: keep the native clone syscall when kernel-only specialization is off",
+          "patch_sha256": "28db187c5508358395d2692b173e4432f9eb6c0f56a9fa58fbee2f188af793d7"
+        },
+        {
+          "commit": "9ecd8efd56dc52aec84140c4af86d92f579d70e7",
+          "subject": "kernel: remove residual user-only FPU, prctl and fork helper bodies",
+          "patch_sha256": "82384cf98df5715ed6bfc1ed6e049c7c5273cd52b15fd70d15749b76d13d4273"
+        },
+        {
+          "commit": "80f07dc9512651d2f90b405e9acf6b19d57c56cf",
+          "subject": "net: specialize sockets and iterators for kernel-only execution",
+          "patch_sha256": "2898af77b27e393efa785eb176fc4219b00ac02d1962399635049adcd48c6912"
+        },
+        {
+          "commit": "096922622e9895141580fde8ab6a8b638d604b69",
+          "subject": "kernel: omit the unused system-call helper compilation unit",
+          "patch_sha256": "1a4be26f31f480c31c4f2475d77e77520bccea73963cee9500cdf0f077021e99"
+        },
+        {
+          "commit": "0f92600c8f802ed10daf259566f1f6ac0c274137",
+          "subject": "lib: exclude VFS pointer formatting from kernel-only images",
+          "patch_sha256": "fd5759dc1487cb200abc20632cfef3c0c83ccf95ddbdfa9052ed27209194fe7c"
+        },
+        {
+          "commit": "05ce6d169ec6cbbd124c3795912f008e6cdbe7dd",
+          "subject": "mm: exclude user VMA flag formatting from kernel-only builds",
+          "patch_sha256": "c11350e3ea899ad43a369ddc777914a29f09ced72c04531b6c358080b5b8b20f"
+        },
+        {
+          "commit": "5c3f6d8659aed34c694b266a93724f42cdb55e0d",
+          "subject": "modelos: remove user event input and Netlink socket addressing",
+          "patch_sha256": "84b29cac8b0e65463d7537e1109b431a1917e6d71f7ce8455a88e6dfea30c341"
+        },
+        {
+          "commit": "99201c68e96fa6e3da7cc63fc3f785a05ab9c628",
+          "subject": "modelos: exclude public Netlink registration and thermal control",
+          "patch_sha256": "c9ee4e79002e7eec0b853da970785a1200a69791f12d23358679e50851fb399f"
+        }
+      ],
+      "mode": "canonical source-only export",
+      "expected_tree": "15fcec011bfbb3a6af5d99e28091decd41ad7ea1",
+      "expected_tree_record": "/workspaces/repository/docs/kernel-trim/events/series-application.json",
+      "builder_reference_head": "4c53bcc1dbfc8f116e5aa8575247dc9e5b8ebac9",
+      "source_worktree_differs_from_full_fork": true,
+      "pass_criterion": "Canonical patches apply to pristine base; recorded source tree verified when available; build/static/KVM checks follow",
+      "source": "/workspaces/src/linux-series",
+      "pass": true
+    }
+  },
+  "late_owner_closure_and_policy": {
+    "test_reference_detail_closed_by": "5529a4d",
+    "new_15_expected_tree_matches_independent_reconstruction": true,
+    "earlier_11_13_schemas_still_match": true,
+    "latest_CPU_run": "2026-11-01-002819Z-2312034",
+    "latest_CPU_source_only_tree": "15fcec011bfbb3a6af5d99e28091decd41ad7ea1",
+    "reduction_CPU_counterexample": [
+      {
+        "threads": 256,
+        "missing_peaks": 0,
+        "padded_missing_peaks": 0
+      },
+      {
+        "threads": 384,
+        "missing_peaks": 128,
+        "padded_missing_peaks": 0
+      },
+      {
+        "threads": 512,
+        "missing_peaks": 0,
+        "padded_missing_peaks": 0
+      }
+    ],
+    "reduction_scope": "Independent mathematical reduction witness; not GPU model execution, not proof this defect explains every BF16 mismatch.",
+    "engine_policy": "operator quote48 and design section0: strict correctness kernels are functional/minimum-size controls, not eligible primary performance engines."
+  },
+  "supplemental_review": "a222426: test5529 reference integration and15-patch formal run; quote48 mature-engine policy;7c45 mathematical reduction witness independently checked, remote90-branch/GPU qualification not rerun",
+  "code_state_after_initial_A12_reference_observation": "The missing events selector/schema detail was present at4eddd01 and independently closed by5529a4d; not a current test fix request.",
+  "A17_availability_refresh": {
+    "classification": "read-only owner artifact availability; copy only matching accepted image into audit-owned archive; no GPU action",
+    "observed_build_image_sha256": "0b473de65dd2ae97b088ddad0156987040e88c8608002bad20024d0d906c0b35",
+    "matching_recorded_runs": [],
+    "recovered": [],
+    "limit": "No assertion about every possible backup location or unrecorded source/config identity."
+  },
+  "links_final": {
+    "local": 1472,
+    "broken": [],
+    "artifact_rows": 0,
+    "artifact_failures": [],
+    "external": 1459,
+    "external_status": {
+      "200": 259,
+      "inaccessible": 1200
+    },
+    "commit_candidates": 347,
+    "json_errors": [],
+    "raw_sha256": "f4541b8e67d4107c50f55516533896f068aca8ab2a4e2186b8e87dbfb7d118f9",
+    "scope": "througha222426 plus audit paths; same-audit cached responses reused for unchanged URLs and additions checked; HTTP status is not semantic citation validation"
+  },
+  "validation_summary": "Independent source/compiler/raw/numerical/VM checks passed at explicitly named scopes; full initramfs packaging, remote90-branch scan and new GPU engine execution were not repeated."
+}
