@@ -1,0 +1,180 @@
+{
+  "baseline": {
+    "variant": "native0",
+    "core_defined_function_names": 17745,
+    "linked_core_function_names": 16049,
+    "linked_named_rm_text_bytes": 3319550,
+    "caveat": "Core-defined symbol names matched in final vmlinux; overlapping ranges counted once. Excludes unnamed or transformed code, data and firmware."
+  },
+  "candidate": {
+    "variant": "no-usermode-class",
+    "core_defined_function_names": 15220,
+    "linked_core_function_names": 13520,
+    "linked_named_rm_text_bytes": 3070011,
+    "caveat": "Core-defined symbol names matched in final vmlinux; overlapping ranges counted once. Excludes unnamed or transformed code, data and firmware."
+  },
+  "removed_functions": [
+    {
+      "name": "memlistConstruct_IMPL",
+      "baseline_bytes": 5419
+    },
+    {
+      "name": "memoryfabricConstruct_IMPL",
+      "baseline_bytes": 3942
+    },
+    {
+      "name": "kvgpumgrSetSupportedPlacementIds",
+      "baseline_bytes": 2952
+    },
+    {
+      "name": "memoryexportCtrlExportMem_IMPL",
+      "baseline_bytes": 2948
+    },
+    {
+      "name": "hwresConstruct_IMPL",
+      "baseline_bytes": 2427
+    },
+    {
+      "name": "fabricvaspaceAllocNonContiguous_IMPL",
+      "baseline_bytes": 2340
+    },
+    {
+      "name": "lockStressObjCtrlCmdRecursiveGpuLockTestNoLock_IMPL",
+      "baseline_bytes": 2184
+    },
+    {
+      "name": "_allocateGfxpBuffer",
+      "baseline_bytes": 2093
+    },
+    {
+      "name": "_class5080DeferredApiV2",
+      "baseline_bytes": 1886
+    },
+    {
+      "name": "memoryexportCtrlImportMem_IMPL",
+      "baseline_bytes": 1874
+    },
+    {
+      "name": "_verifyGpuLockState",
+      "baseline_bytes": 1856
+    },
+    {
+      "name": "kvgpumgrGetCreatableVgpuTypes",
+      "baseline_bytes": 1811
+    },
+    {
+      "name": "knvlinkSetupNvleRemapTables_IMPL",
+      "baseline_bytes": 1794
+    },
+    {
+      "name": "profilerBaseCtrlCmdInternalAllocPmaStream_VF",
+      "baseline_bytes": 1734
+    },
+    {
+      "name": "khwpmStreamoutAllocPmaStream_IMPL",
+      "baseline_bytes": 1658
+    },
+    {
+      "name": "vgpuconfigapiCtrlCmdVgpuConfigGetVgpuTypeInfo_IMPL",
+      "baseline_bytes": 1568
+    },
+    {
+      "name": "vgpuconfigapiCtrlCmdVgpuConfigEnumerateVgpuPerPgpu_IMPL",
+      "baseline_bytes": 1493
+    },
+    {
+      "name": "_kvgpumgrSetHeterogeneousResources",
+      "baseline_bytes": 1301
+    },
+    {
+      "name": "kgrobjConstruct_IMPL",
+      "baseline_bytes": 1185
+    },
+    {
+      "name": "_kflcnPromoteContext",
+      "baseline_bytes": 1147
+    },
+    {
+      "name": "profilerBaseCtrlCmdAllocPmaStream_IMPL",
+      "baseline_bytes": 1087
+    },
+    {
+      "name": "nvencsessionConstruct_IMPL",
+      "baseline_bytes": 1086
+    },
+    {
+      "name": "_gpuNvEncSessionDataProcessing",
+      "baseline_bytes": 1078
+    },
+    {
+      "name": "memoryexportConstruct_IMPL",
+      "baseline_bytes": 1059
+    },
+    {
+      "name": "kflcnAllocContext_IMPL",
+      "baseline_bytes": 1043
+    },
+    {
+      "name": "kvgpuMgrGetPlacementResource",
+      "baseline_bytes": 1017
+    },
+    {
+      "name": "nvfbcsessionCtrlCmdNvFBCSwSessionUpdateInfo_IMPL",
+      "baseline_bytes": 1004
+    },
+    {
+      "name": "__nvoc_objCreate_KernelGraphicsObject",
+      "baseline_bytes": 974
+    },
+    {
+      "name": "memoryfabricCtrlAttachMem_IMPL",
+      "baseline_bytes": 974
+    },
+    {
+      "name": "vgpuMgrFillVgpuType",
+      "baseline_bytes": 955
+    }
+  ],
+  "added_functions": [
+    {
+      "name": "l2_prepare_context_locked",
+      "candidate_bytes": 1915
+    },
+    {
+      "name": "l2_watchdog_roundtrip",
+      "candidate_bytes": 603
+    },
+    {
+      "name": "l2_gsp_promote_context",
+      "candidate_bytes": 303
+    },
+    {
+      "name": "l2_gsp_alloc_locked",
+      "candidate_bytes": 292
+    },
+    {
+      "name": "l2_gsp_compute_alloc",
+      "candidate_bytes": 234
+    },
+    {
+      "name": "l2_replay_golden_object",
+      "candidate_bytes": 156
+    },
+    {
+      "name": "l2_prepare_compute_context",
+      "candidate_bytes": 135
+    },
+    {
+      "name": "l2_prepare_context_locked.cold",
+      "candidate_bytes": 10
+    },
+    {
+      "name": "modelos_rm_watchdog_probe",
+      "candidate_bytes": 9
+    }
+  ],
+  "retained_named_text_fraction": 0.9248274615535238,
+  "full_inventory_sha256": "19c18fe35258c93daca8e4fc0fbea3ebe90ea7b39ccfc6c2c77eabc18d20d57f",
+  "full_inventory_path": "/workspaces/traces/l2/native/no-usermode-class/rm-inventory.json",
+  "removed_function_count": 2538
+}

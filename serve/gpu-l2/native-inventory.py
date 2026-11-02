@@ -6,6 +6,7 @@ already have been archived by native-measure.py.
 """
 import argparse,json,subprocess
 from pathlib import Path
+from artifacts import materialize
 p=argparse.ArgumentParser();p.add_argument('baseline');p.add_argument('candidate');a=p.parse_args()
 root=Path('/workspaces/traces/l2/native')
 def functions(path):
@@ -21,8 +22,8 @@ def union_bytes(intervals):
     return total
 def inventory(tag):
     d=root/tag
-    core={n for n,_,_ in functions(d/'nvidia-core.o')}
-    linked=[(n,x,s) for n,x,s in functions(d/'vmlinux') if n in core]
+    with materialize(d/'nvidia-core.o') as path:core={n for n,_,_ in functions(path)}
+    with materialize(d/'vmlinux') as path:linked=[(n,x,s) for n,x,s in functions(path) if n in core]
     return dict(variant=tag,core_defined_function_names=len(core),linked_core_function_names=len({n for n,_,_ in linked}),
         linked_named_rm_text_bytes=union_bytes([(x,x+s) for _,x,s in linked]),
         caveat='Core-defined symbol names matched in final vmlinux; overlapping ranges counted once. Excludes unnamed or transformed code, data and firmware.'),linked
