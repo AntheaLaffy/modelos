@@ -38,6 +38,7 @@ if wire:
   assert req['client']==rep['client'] and req['object']==rep['object'] and req['runlist']==rep['runlist'] and req['channels']==0
   wire_replies.append([rep['runlist'],rep['channels']])
  assert wire_replies==runs[0]['replies'] and len(native_rows)==len(wire_replies)
+ assert log.count('L2_FIFO_API_ENTER')==len(wire_replies)
  coverage['wire_payloads_complete']=True
 else:coverage['wire_payloads_complete']=False
 values={};
