@@ -312,8 +312,9 @@ Original and native-compatible DPS rates remain no-network GPU-request
 measurements. Neither supplies the handwritten service's rate, lifecycle or
 checkpoint evidence. Figure F10 should show the instrumented GPU candidate's
 parent-plus-patch provenance separately from a clean public-pin rerun; the
-[latest CPU run](decisions-review.md#cpu-source-gate-follow-up-the-new-serving-pin-also-fails)
-still fails serving source consistency at that new pin. These additions fill
+[CPU source-gate failure](decisions-review.md#cpu-source-gate-follow-up-the-new-serving-pin-also-fails)
+is historical; the [later full run](decisions-review.md#late-cpu-closure-clean-synchronized-source-and-full-acceptance)
+passes after source synchronization. These additions fill
 bounded F2 diagnostics and artifact status, not C1 or a new OS speedup
 ([Q41]–[Q43], [Q46], [Q48]–[Q50]).
 
@@ -381,6 +382,26 @@ advance provenance only until actual graph/module/ABI coverage is published.
 These distinctions preserve [Q41]–[Q43], [Q46], [Q50] and [Q54] without changing
 numerical tolerances or D5's target.
 
+### Broader-input rejection and the public service tail gap
+
+The [new admission review](decisions-review.md#q49q54-broader-inputs-a-pinned-dps-rejection-and-a-separate-public-service-pass)
+adds a DPS counterexample to F10: exact cubin/input/first-difference identity,
+passed cases before the stop, planned-but-unrun cases and unsupported context.
+Preserve older accepted suites and keep static/TMA variants separate. F3/F4
+must not assign a service rate to the rejected port or borrow the handwritten
+service's correctness/lifecycle evidence for it. A qualified shape and several
+repeated prompt streams do not qualify all inputs of that shape.
+
+F10 can also mark the separate handwritten image's clean-public-pin owner
+acceptance, with the later missing full ELF recorded explicitly. F3 should
+show its output throughput beside SLO goodput and per-request misses. The
+B4 discrepancy arises even with a low pooled ITL P99: acceptance checks each
+request's maximum gap. F2/F4 may use a future matched same-cubin scheduling
+comparison to test that policy explanation. The compiled policy candidate is
+not an accepted result at this snapshot. Maintain closed-loop and client-path
+boundaries and keep strongest-service curves/mature-backend qualification
+pending ([Q41]–[Q43], [Q46], [Q49], [Q54]).
+
 ### Evaluation questions and decisive records
 
 | Question | Perf lane matrix / data | Test-plan mapping and conclusion rule |
@@ -425,7 +446,7 @@ No missing measurement should be replaced with a synthetic bar or curve.
 | F7: retained model-object recovery timeline | K1 reconstruction versus matched cold reload; K2 failure stage or adoption if later demonstrated. | Use the corrected PAT experiment to show original/fixed cold and K1 copy/target-boot/startup intervals with all samples, explicitly distinguishing host timing origins. Add actual request-state restore versus serial replay with complete pause, per-sample ranges, corruption rejection and missed target. Matched functional-backend Linux retention/reconstruction now passes, including a stronger block-root profile at the earlier checkpoint; show all samples and the separate unpack interval. Optimized-backend/tuned Linux resume, gateway delivery and multi-request/job continuation remain missing. Add the [independently checked resident DPS panel](#f7-admission-three-different-recovery-properties): new-request completion, polling resolution, matched TMA/emulated paths and RAM quarantine. Show fresh-RM K2's measured bootstrap negative separately; no inferred interrupted-DPS recovery. |
 | F8: mixed inference/training tradeoff | Useful training progress at the same inference contract. | Checked optimizer updates, inference goodput/tails, admission and machine costs across the shared load. No completed LoRA evidence at this snapshot. |
 | F9: platform memory and KV capacity | Discrete and unified memory have different physical accounting. | Unique physical model/KV/scratch/staging/reserved bytes, access-path measurements and maximum correct admitted work on RTX 5090 and native GB10. No inferred duplicate-weight or extra-KV percentage. |
-| F10: artifact/audit evidence map | What is reproducible and which design deviations remain. | Source/config/image/firmware hashes, independent command results, static audits and owner fixes. Historical CPU functionality/static passes remain; the latest full CPU run fails source consistency before serving build. Retain that current artifact blocker and separate native DPS image audit. Add DPS stock/native passing arrays, distinct original/compatible variants, constant-bank/FP16 image and source-patch identities, paired timer boundaries and unsupported B16; service/state qualification stays pending. |
+| F10: artifact/audit evidence map | What is reproducible and which design deviations remain. | Source/config/image/firmware hashes, independent command results, static audits and owner fixes. Historical CPU source/static failures remain; the [later synchronized-source full CPU run](decisions-review.md#late-cpu-closure-clean-synchronized-source-and-full-acceptance) passes its own static/functionality gates. Keep its pins separate from native DPS and public GPU service acceptance. Add DPS stock/native passing arrays, distinct original/compatible variants, constant-bank/FP16 image and source-patch identities, paired timer boundaries and unsupported B16; service/state qualification stays pending. |
 
 L1's **320/320 tokens and 441 steps** and the RAM **2097152-byte** result can
 already fill bounded correctness/mechanism annotations using the abstract's

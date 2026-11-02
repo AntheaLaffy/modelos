@@ -972,6 +972,106 @@ old pinned source, not these newer tools. Full graph dependency/binding
 closure and executed module coverage still need a published capture; the
 stock baseline does not supply them.
 
+### Q49/Q54 broader inputs: a pinned DPS rejection and a separate public service pass
+
+At [snapshot 097a2b3](https://github.com/yunwei37/modelos/tree/097a2b37fa925ae17666c143912f73c706892f5f),
+the [broader-input report](../gpu-serve/l1.md#mature-backend-substitution-new-input-rejection)
+adds a numerical rejection to the selected backend's qualification record.
+This review independently reconstructs the planned input list from the
+existing CPU references, reparses both committed guest logs and checks the
+[witness](../gpu-serve/l1-throughput-dps-shape-witness-checked.json). A past
+short-suite pass remains valid; it does not qualify a larger input envelope
+([Q9], [Q41], [Q43], [Q49], [Q54]).
+
+| Boundary | Independently checked evidence | Consequence |
+| --- | --- | --- |
+| Exact variant | Both [control receipt](../gpu-serve/l1-throughput-dps-shape-control-result.json) and [witness receipt](../gpu-serve/l1-throughput-dps-shape-witness-result.json) identify cubin `ceb6c01effa2562cea605c9e64b4b8fbffeddedc2e629d64fda8baef229c02fa`. Logs show **170 CTAs x 320 threads**, **81,920 shared bytes**, stock Linux **6.12.113 / NVIDIA 615.78.08**, **4 vCPU / 8 GiB**. | This is the older atomic/emulated-copy whole-request port, not the newer static scheduler or resident TMA queue. No failure is inferred for untested variants. |
+| Planned versus run | **37 cases / 2,384 expected output IDs** were planned: the original **five short** cases plus **16 x 128/128** and **16 x 64/1** cases. The reproduced log contains outputs for only **12 cases**. | The final **25 planned cases** were not run after rejection; **1024/16** is outside this wrapper's **256-token** context and was never in this plan. Missing execution is not zero throughput or another failure. |
+| Accepted prefix of the suite | The first **11 complete cases / 1,088 output IDs** match independently. | These are the original short cases and first six long-shape inputs, not the full broader suite. |
+| Reproduced counterexample | Combined zero-based case **11**, shape case **6**, seed **4700128**, at **zero-based output index 10**: actual **1**, CPU reference **198**. Both guest logs contain that same first mismatch; the reproduced log contains the full actual array. | One-based output position **11** fails. No serving rate is eligible for this failed variant/input suite. |
+| Exit versus acceptance | Both QEMU exits are **0**, but the reference program logs `L1_REFERENCE_EXIT=7` and receipts have `reference_pass: false`; post-exit vendor is **0x10de**. | A clean VM shutdown is not a numerical pass. No new hardware execution was performed by this review. |
+
+The [producer](../../serve/gpu-l1/throughput/prepare-dps-control.py) keeps the
+qualified cubin and expands only the golden requests; the
+[analyzer](../../serve/gpu-l1/throughput/analyze-dps-control.py) retains the
+mismatch rather than qualifying a rate. The checked record names FP16 image
+SHA256 `191b151da365da620a5e553dcf2ec8ea87bcd9e7af9c02505ec69cfd4cffbef0`
+as unchanged before/after. That historical model-digest assertion is owner
+recorded: this review did not recover the old before/after digest files at
+the recorded build path or rehash the live model. Committed arrays, variant
+identities and the two failure receipts are independently checked here.
+Precision, internal operator behavior and other possible causes remain
+unisolated; the result alone neither identifies a loader bug nor establishes
+that every DPS implementation fails the same input.
+
+**Proposed admission change.** Bind “qualified” to source/binary, numerical
+contract, actual input set, context, precision and scheduler/launch variant.
+Keep the existing DPS stock/native and resident-queue results inside their
+accepted suites. A replacement engine must satisfy the actual serving inputs
+before inheriting the service's numerical claim. The newer static/TMA variants
+need their own broader-input evidence; do not transfer either the old port's
+failure or its earlier success to them. Apply the same rule to the unresolved
+SGLang BF16 contract above. Claude decides backend/quality policy from this
+evidence; no reference edits or tolerance waiver are proposed ([Q40], [Q41],
+[Q43], [Q46], [Q49], [Q54]).
+
+The same publication also closes an older artifact boundary for the
+**separate handwritten service**. The
+[clean-public receipt](../gpu-serve/l1-throughput-tcp-fast-final-public-result.json)
+records Linux `a2eec0eca9ca30319bf8529fca26d5925873c7e3`, driver
+`3751c47901dccc668830e38f8970c06788a4e314`, `linux_dirty: false`, an empty
+source-patch hash, and image SHA256
+`7947fe09a1d9c75ebdf86892ecaf1106207e6014947652d075607784a7cb4d2c`.
+It is now an owner-run public-pin acceptance, superseding candidate-only
+status for this profile, not an independent clean rebuild by this review.
+The [report](../gpu-serve/l1.md#build-cache-recovery-and-pending-scheduling-check)
+explicitly records that the original full `vmlinux` later became unavailable;
+its historical audit/hash is not a new static inspection of a missing file.
+
+CPU-only parsing of the frozen [full acceptance record](../gpu-serve/l1-throughput-tcp-fast-final-public-acceptance.json),
+console and [checked counters](../gpu-serve/l1-throughput-tcp-fast-final-public-checked.json)
+reproduces **13,784 output comparisons**, **302 releases**, reference/cancel
+prefixes, zero final live arenas, all per-repeat output/goodput rates, TTFT
+tails and per-request counters. These results belong to that service, not DPS.
+The B4 **128/128** rows expose a concrete tail-latency loss:
+
+| Repeat | Output tokens/s | SLO goodput tokens/s | Passing requests | TTFT failures / maximum-ITL failures |
+| --- | ---: | ---: | ---: | --- |
+| 0 | **336.116** | **252.087** | **12/16** | **0 / 4** |
+| 1 | **311.162** | **272.267** | **14/16** | **1 / 1**, on different requests |
+| 2 | **339.062** | **233.105** | **11/16** | **0 / 5** |
+
+Rates above are rounded to **three decimals** from checked/acceptance rows;
+miss counts were recomputed from actual request events against **TTFT <= 1 s**
+and **every ITL <= 50 ms**. Pooled ITL P99 can stay below the limit while a
+request's maximum gap fails it. These are **16-request closed-loop repeats**,
+not an offered-load capacity curve or an OS advantage. The owner's prefill/
+decode turn-policy candidate is compiled/static-audited only at this snapshot;
+GPU/SLO acceptance is pending. A matched same-cubin policy experiment can
+test whether scheduling recovers this observed tail loss. Integration of mature
+backends and comparison with the strongest service remain separate requirements ([Q41], [Q43], [Q46], [Q48],
+[Q54]). No speedup or new target is inferred from that candidate's source.
+
+### Late CPU closure: clean synchronized source and full acceptance
+
+While this review awaited the shared checkout's publication, test commit
+[`463281f`](https://github.com/yunwei37/modelos/commit/463281f592aaa5434cec34c1db212a166a09a99e)
+published run `2026-11-01-053758Z-3115222`, tested at project
+`c2a01f56b22e5bb96a6da5b32eed688e48580590`. Its
+[CPU summary](https://github.com/yunwei37/modelos/blob/463281f592aaa5434cec34c1db212a166a09a99e/docs/test-results/2026-11-01-cpu-summary.json)
+records unit, kernel and integration **PASS**. The earlier source/pin mismatch
+is now closed for this tested configuration; old failed runs retain their
+verdicts. The [provenance record](https://github.com/yunwei37/modelos/blob/463281f592aaa5434cec34c1db212a166a09a99e/docs/test-results/2026-11-01-053758Z-3115222/source-provenance.json)
+records all **four** source comparisons passing at serving pin
+`a2eec0eca9ca30319bf8529fca26d5925873c7e3`, and the built serving image passes
+its own entry audit. This review reparses those immutable receipts and
+[runtime arrays](https://github.com/yunwei37/modelos/blob/463281f592aaa5434cec34c1db212a166a09a99e/docs/test-results/2026-11-01-053758Z-3115222/evidence/integration-results.json):
+**320/320** greedy tokens, **four** complete concurrent streams, a **four-token**
+cancellation prefix and **115/115** balanced releases, with zero final active/
+live/arena counters. It does not rebuild or run a guest. This closes the
+current CPU artifact blocker for the recorded image, not C1 performance,
+GPU qualification, training, soak or full C2 ([Q25], [Q26], [Q36], [Q42], [Q43]).
+
 ## D2: retained data first, reconstructed execution
 
 **Decision.** First deliver retained model data plus reconstructed execution

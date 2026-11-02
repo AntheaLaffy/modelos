@@ -159,10 +159,10 @@ not a cap on future changed kernels, scheduling or offload policies. Six-layer
 windows overlap and must not be plotted as additive exclusive time ([Q46], [Q50]).
 The [DPS target review](decisions-review.md#dps-optimization-target-is-separate-from-d5-acceptance)
 separates the unchanged stock reference and local optimization target from
-the strongest-baseline SLO gate. The current
-[CPU source-gate rerun](decisions-review.md#cpu-source-gate-follow-up-the-new-serving-pin-also-fails)
-still fails at the newer serving pin, before image/runtime checks. The actual
-five-node optimization chain also now passes; its earlier timeout is retained
+the strongest-baseline SLO gate. The [CPU source-gate failure](decisions-review.md#cpu-source-gate-follow-up-the-new-serving-pin-also-fails)
+is historical: the [later synchronized-source run](decisions-review.md#late-cpu-closure-clean-synchronized-source-and-full-acceptance)
+passes its own build, entry audit and functional acceptance. The actual
+five-node optimization chain also passes; its earlier timeout is retained
 as historical evidence.
 
 K1 now restores actual GPU KV/state and a request cursor into fresh resources
@@ -211,11 +211,11 @@ the intended ModelOS kernel, no guest user program runs ([Q25], [Q26]). Linux
 userspace used by the builder, recorder, external gateway or K preparation
 stage is outside that boundary. A [historical full CPU rerun](https://github.com/yunwei37/modelos/blob/7a3c131c5c9774fb0abb80ae7fd72f66e0062789/docs/test-results/2026-11-01-summary.md)
 passed functionality and the common source-deletion audit; the earlier
-four-symbol failure remains historical. The newer
-[source-gate rerun](decisions-review.md#cpu-source-gate-follow-up-the-new-serving-pin-also-fails)
-fails before serving build/runtime, so the historical PASS is not current
-acceptance of the latest CPU source pin. The separate GPU/TCP image
-also has its own passing entry audit and functional results. Execution and
+four-symbol failure remains historical. Subsequent source-gate failures are
+retained, and the [later synchronized-source run](decisions-review.md#late-cpu-closure-clean-synchronized-source-and-full-acceptance)
+now passes source binding, the serving image's own audit and runtime checks.
+The separate GPU/TCP image also has its own passing entry audit and functional
+results. Execution and
 complete source removal remain separate, image-specific acceptance conditions.
 
 Two active claims remain to establish: **C1**, model-aware ownership improves
@@ -614,6 +614,16 @@ multi-SM execution or training. The later four-CTA TCP service adds checked
 concurrency/cancellation, separately from the recorded three-node graph.
 Those distinctions preserve [Q14] and [Q21] without discarding
 the demonstrated mechanism.
+
+The [broader-input admission review](decisions-review.md#q49q54-broader-inputs-a-pinned-dps-rejection-and-a-separate-public-service-pass)
+now limits the older native-compatible DPS qualification: that exact cubin
+fails a newly checked serving input under stock CUDA. Its previous accepted
+suite remains valid, while broader service eligibility fails; newer static/TMA
+variants require their own evidence. Bind numerical acceptance to actual
+inputs and the exact scheduler/precision/launch variant. The separate clean
+public TCP image now passes its own numerical/lifecycle suite, but its B4
+requests still lose SLO goodput to individual tail gaps. Neither backend's
+results transfer to the other ([Q40], [Q41], [Q43], [Q46], [Q49], [Q54]).
 
 The builder emits architecture-specific cubins, immutable constants, tensor
 layouts, launch/resource metadata and the set of allowed memory operations.
@@ -1037,7 +1047,7 @@ specific unmet dependency, not abandonment of the goal.
 | M0: literature and baseline map | **Done** for the published survey; gaps remain explicit. | [Research index](../research/README.md), [competitors](../research/competitors.md), [numbers](../research/motivation-numbers.md). No target-specific OS residual fabricated. |
 | M0: source-trimmed kernel and Rust entry | **Done** for the tested no-GPU profiles. | [Trim current result](../kernel-trim/README.md#trim-checkpoint-before-the-runnable-gpu-test), [publication boot](../kernel-trim/forks/publication-boot.log). Four CPL-0/mm-none workers and actual source/ELF audits; not GPU operation. |
 | M0: public source/build pins | **Done** for the recorded rebuild profiles; advancing branch heads are separate observations. | [Publication](../kernel-trim/README.md#public-fork-publication-quote-30), [sources.env](../../kernel/sources.env). Publication and no-GPU rebuild are distinct from hardware execution ([Q30]). |
-| CPU serving functional checkpoint | **Historical PASS; latest source/pin pair blocked before serving build.** | The [earlier pinned summary](https://github.com/yunwei37/modelos/blob/7a3c131c5c9774fb0abb80ae7fd72f66e0062789/docs/test-results/2026-11-01-summary.md) retains its acceptance. The [late CPU report](https://github.com/yunwei37/modelos/blob/55b176c572ea3d8efb2cf8a4fd95b69ab24a2a31/docs/test-results/2026-11-01-summary.md) records unit/kernel PASS and integration source-consistency FAIL, with no serving image/guest produced. This does not erase earlier image-specific evidence ([Q25], [Q26], [Q36]). |
+| CPU serving functional checkpoint | **PASS for the synchronized-source full run; earlier failures retained.** | The [late CPU closure](decisions-review.md#late-cpu-closure-clean-synchronized-source-and-full-acceptance) records all CPU suites passing at their exact tested project/serving pins, with the serving image's own static and numerical/lifecycle acceptance. No GPU or performance result is inherited ([Q25], [Q26], [Q36]). |
 | GPU development platform | **Done** for deployed template, passthrough enumeration and reference computation. | [Read-only infrastructure record](https://github.com/agent-sight/server-manage/blob/main/docs/configuration-decisions/2026-10-31-vfio-dev-template-g485.md), [reference result](../gpu-serve/reference-result.json). Ordinary Linux, not ModelOS ([Q27]–[Q29]). |
 | M1: Rust core plus qualified target GPU engine | **In progress**: selected DPS has bounded native B1 model acceptance and a same-cubin Linux submission/completion control. Rust core and same-core service integration remain unmet; the standard-kernel Graph fallback remains eligible ([Q48], [Q49]). | [Backend audit](../research/feasibility.md#megakernel-backends-and-the-target-gpus), [GPU report](../gpu-serve/README.md#l1-and-l2-recordreplay). The [native qualification review](decisions-review.md#q49-selected-dps-now-runs-natively-with-a-bounded-same-cubin-control) records the accepted variant and remaining service/state boundaries. Neither this nor a Rust boot hook completes the same-core/backend service milestone ([Q14], [Q21]). |
 | M2 prerequisite: L1 RM-level mechanism | **Done** for the pinned functional single-CTA workload. | [L1 report](../gpu-serve/l1.md#qwen-acceptance-results-pass), [independent token check](../gpu-serve/l1-qwen-checked.json): kernel-only replay, 320/320 output tokens, 441 persistent steps, release/free and guest teardown. No libcuda or CPU inference fallback ([Q26], [Q32]–[Q34]). |

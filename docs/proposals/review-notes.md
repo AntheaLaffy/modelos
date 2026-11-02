@@ -158,12 +158,13 @@ for this documentation correction ([Q35], [Q40], [Q42], [Q43]).
 
 ## Late CPU artifact status
 
-The [late source-gate review](decisions-review.md#late-artifact-check-current-cpu-serving-source-gate-fails)
-replaces blanket latest-CPU-PASS status: the new full run passes unit/kernel
-checks but fails serving source consistency before an image or guest exists.
-Earlier token/rate anchors below remain observations from their own passing
-snapshots. Serve/trim own consistent publication and rerun; this does not
-change the separately accepted DPS image's numerical verdict ([Q42], [Q43]).
+The [source-gate review](decisions-review.md#late-artifact-check-current-cpu-serving-source-gate-fails)
+retains the earlier unit/kernel PASS plus integration publication failure.
+The [later synchronized-source run](decisions-review.md#late-cpu-closure-clean-synchronized-source-and-full-acceptance)
+now passes all CPU suites, source binding and the serving image's own static/
+functional checks. Its recorded input pins bound that closure; older failures
+and token/rate anchors retain their original scope. This does not change DPS
+numerics or establish a GPU/performance result ([Q42], [Q43]).
 
 ## Current D1/D2 acceptance follow-up
 
@@ -223,6 +224,24 @@ while eligibility is unresolved; do not obtain an easier denominator by
 silently excluding that engine. Claude owns the decision under [Q40], [Q41],
 [Q54]; the test plan already records the failure. No operator question, invented
 tolerance or new hardware run is introduced by this review.
+
+## Current broader-input and clean-public service evidence
+
+The [coverage review](decisions-review.md#q49q54-broader-inputs-a-pinned-dps-rejection-and-a-separate-public-service-pass)
+independently checks a repeated stock-CUDA numerical rejection of the older
+native-compatible DPS cubin on a new serving input. It does not revoke the
+previous bounded suite or establish the same failure in newer static/TMA
+variants. The settling evidence is actual serving-input qualification for each
+selected variant, followed by its own native/service/lifecycle acceptance.
+Precision versus implementation cause remains unresolved; no golden or
+tolerance change is proposed ([Q40], [Q43], [Q49], [Q54]).
+
+The separate handwritten service now has clean-public-pin owner acceptance
+and independently reparsed output/accounting records. Its B4 SLO misses remain
+visible beside throughput; the pending same-cubin scheduling candidate has no
+runtime/SLO acceptance yet. This closes the older candidate-only artifact
+boundary for that profile while leaving the strongest-service and OS-causal
+comparisons open. It supplies no DPS service result ([Q41], [Q42], [Q46]).
 
 ## Current C2 matched-recovery follow-up
 
