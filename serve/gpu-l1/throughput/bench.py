@@ -18,6 +18,26 @@ async def binary(port,ids,budget,rid,cancel=0):
    elif op==17:return {'id':rid,'output_ids':tokens,'reason':arg}
    else:raise RuntimeError((op,arg))
  finally:w.close();await w.wait_closed()
+async def persistent_reuse(port,gold):
+ r,w=await asyncio.open_connection('127.0.0.1',port);runs=[]
+ try:
+  w.write(HEADER.pack(MAGIC,5,0,0));await w.drain();assert HEADER.unpack(await r.readexactly(16))==(MAGIC,17,0,0)
+  for i,case in enumerate(gold[:2]):
+   rid=100400+i;ids=case['input_ids'];tokens=[]
+   w.write(HEADER.pack(MAGIC,1,rid,len(ids))+struct.pack('<I',64)+struct.pack('<%dI'%len(ids),*ids));await w.drain()
+   while True:
+    magic,op,reply,value=HEADER.unpack(await r.readexactly(16));assert magic==MAGIC and reply==rid
+    if op==16:
+     tokens.append(value)
+     if i==0 and len(tokens)==4:w.write(HEADER.pack(MAGIC,2,rid,0));await w.drain()
+    elif op==17:
+     assert value==(1 if i==0 else 0)
+     assert tokens==case['output_ids'][:len(tokens)]
+     assert (4<=len(tokens)<64) if i==0 else len(tokens)==64
+     runs.append({'id':rid,'output_ids':tokens,'reason':value});break
+    else:raise RuntimeError((op,value))
+  return runs
+ finally:w.close();await w.wait_closed()
 async def stats(port):
  r,w=await asyncio.open_connection('127.0.0.1',port);w.write(HEADER.pack(MAGIC,3,900000,0));await w.drain();h=HEADER.unpack(await r.readexactly(16));data=struct.unpack('<10Q',await r.readexactly(80));w.close();await w.wait_closed();return {'active':h[3],'live':data[0],'arena_bytes':data[1],'admitted':data[2],'released':data[3],'peak':data[4],'userspace_tasks':data[5],'workers':data[6:]}
 async def idle(port):
@@ -42,7 +62,8 @@ async def main(a):
   for i in range(100):
    case=gold[i%5];run=await binary(a.port,case['input_ids'],1,100200+i);assert run['reason']==0 and run['output_ids']==case['output_ids'][:1]
   out['after_100']=await idle(a.port);assert out['after_100']['userspace_tasks']==0
-  app=web.AppRunner(application('127.0.0.1',a.port));await app.setup();site=web.TCPSite(app,'127.0.0.1',0);await site.start();httpport=site._server.sockets[0].getsockname()[1];protocol.BASE_URL='http://127.0.0.1:'+str(httpport)
+  out['persistent_cancel_reuse']=await persistent_reuse(a.port,gold);out['after_persistent']=await idle(a.port)
+  api=application('127.0.0.1',a.port);app=web.AppRunner(api);await app.setup();site=web.TCPSite(app,'127.0.0.1',0);await site.start();httpport=site._server.sockets[0].getsockname()[1];protocol.BASE_URL='http://127.0.0.1:'+str(httpport)
   async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=1200)) as session:
    for shape,batch in [((128,128),1),((64,1),1),((1024,16),1),((128,128),4)]:
     cases=[c for c in ref['cases'] if tuple(c['shape'])==shape];assert len(cases)==16
@@ -57,7 +78,7 @@ async def main(a):
      for c,r in checks:assert not r['error'] and r['output_ids']==c['output_ids'],(shape,c['case'],r)
      row=protocol.contract_metrics(records,elapsed,shape[1]);row.update(shape=shape,batch=batch,repeat=repeat,requests=records,output_tokens=sum(r['output_tokens'] for r in records),tokens_per_second=sum(r['output_tokens'] for r in records)/elapsed)
      out['rows'].append(row);save();print('THROUGHPUT_TCP_ROW',shape,batch,repeat,row['tokens_per_second'],flush=True)
-  await app.cleanup();out['final']=await idle(a.port);assert out['final']['admitted']==out['final']['released'] and out['final']['userspace_tasks']==0
+  await app.cleanup();out['gateway_connect_records']=api['connect_records'];out['final']=await idle(a.port);assert out['final']['admitted']==out['final']['released'] and out['final']['userspace_tasks']==0
   r,w=await asyncio.open_connection('127.0.0.1',a.port);w.write(HEADER.pack(MAGIC,4,900001,0));await w.drain();h=HEADER.unpack(await r.readexactly(16));assert h==(MAGIC,17,900001,0);w.close();await w.wait_closed();out['pass']=True;save();print('THROUGHPUT_TCP_PASS golden=320 streams=4 cancel=1 reuse=100',flush=True)
  except BaseException as e:out['error']=repr(e);save();raise
 if __name__=='__main__':

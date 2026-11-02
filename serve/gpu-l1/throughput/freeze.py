@@ -2,7 +2,7 @@
 """Freeze an exact native candidate, its generated plans, sources and provenance."""
 import argparse,hashlib,json,shutil,subprocess
 from pathlib import Path
-p=argparse.ArgumentParser();p.add_argument('stage');p.add_argument('--build',type=Path,default=Path('/workspaces/build/gpu-serve/modelos-l1-efi'));p.add_argument('--name');a=p.parse_args();repo=Path('/workspaces/repository');src=Path('/workspaces/src/linux-serve');nv=Path('/workspaces/src/nvidia-modelos');variant=Path('/workspaces/build/gpu-serve/throughput')/a.stage;out=variant.parent/('native-tcp-'+(a.name or a.stage));out.mkdir(exist_ok=False);(out/'arch/x86/boot').mkdir(parents=True)
+p=argparse.ArgumentParser();p.add_argument('stage');p.add_argument('--build',type=Path,default=Path('/workspaces/build/gpu-serve/modelos-l1-efi'));p.add_argument('--name');p.add_argument('--destination',type=Path);a=p.parse_args();repo=Path('/workspaces/repository');src=Path('/workspaces/src/linux-serve');nv=Path('/workspaces/src/nvidia-modelos');variant=Path('/workspaces/build/gpu-serve/throughput')/a.stage;out=a.destination or variant.parent/('native-tcp-'+(a.name or a.stage));out.mkdir(parents=True,exist_ok=False);(out/'arch/x86/boot').mkdir(parents=True)
 assert (a.build/'vmlinux').stat().st_mtime>=(a.build/'init/modelos_l1/l1-launch.h').stat().st_mtime
 for name in ['vmlinux','.config']:shutil.copyfile(a.build/name,out/name)
 shutil.copyfile(a.build/'arch/x86/boot/bzImage',out/'arch/x86/boot/bzImage')
@@ -10,6 +10,13 @@ headers=out/'headers';headers.mkdir()
 for name in ['l1-plan.h','l1-launch.h','l1-image.h']:shutil.copyfile(a.build/'init/modelos_l1'/name,headers/name)
 for name in ['parallel.cu','qwen-gpu.h','parallel.cubin','parallel-compiler.json','graph.json']:shutil.copyfile(variant/name,out/name)
 shutil.copyfile(repo/'serve/gpu-l1/resource-trace.json',out/'resource-trace.json')
+model_file=Path('/workspaces/build/gpu-serve/throughput/long/model.json')
+if model_file.exists():
+ model=json.loads(model_file.read_text())
+ for overlay in model['overlays']+[model['gpu_header']]:
+  data=Path(overlay['file']);shutil.copyfile(data,out/data.name);overlay['file']=str(out/data.name)
+ (out/'model.json').write_text(json.dumps(model,indent=2)+'\n')
+
 patch=subprocess.check_output(['git','-C',str(src),'diff','--binary','HEAD','--']);(out/'source.patch').write_bytes(patch)
 def git(path,*args):return subprocess.check_output(['git','-C',str(path),*args],text=True).strip()
 def sha(p):

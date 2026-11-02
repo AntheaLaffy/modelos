@@ -19,14 +19,23 @@ for i,c in enumerate(client['concurrency_cancel']):
  assert c['output_ids']==gold[i]['output_ids'][:len(c['output_ids'])]
  assert c['reason']==(i==4)
  assert (4<=len(c['output_ids'])<64) if i==4 else len(c['output_ids'])==64
-for key in ['after_cancel','after_100','final']:
+for key in ['after_cancel','after_100','final']+(['after_persistent'] if 'after_persistent' in client else []):
  v=client[key];assert v['active']==v['live']==v['arena_bytes']==v['userspace_tasks']==0 and v['admitted']==v['released']
 accounts={}
 for line in re.findall(r'L1_TCP_ACCOUNT ([^\n]+)',log):
  v={k:int(x) for k,x in re.findall(r'(\w+)=(\d+)',line)};assert v['id'] not in accounts;assert v['canaries']==32;accounts[v['id']]=v
 assert len(accounts)==client['final']['admitted']
 assert len([v for k,v in accounts.items() if 100200<=k<100300 and v['output']==1])==100
-rows=[];rid=1;tokens=sum(len(c['output_ids']) for c in client['golden']+client['concurrency_cancel'])+100
+extra=client.get('persistent_cancel_reuse',[])
+if extra:
+ assert len(extra)==2
+ connects=client['gateway_connect_records'];assert len([v for v in connects if v['phase']=='startup'])==4
+ assert len([v for v in connects if v['phase']=='acquire'])==sum(len(r['requests']) for r in client['rows'])
+ assert not [v for v in connects if v['phase']=='replacement']
+for i,c in enumerate(extra):
+ assert c['output_ids']==gold[i]['output_ids'][:len(c['output_ids'])] and c['reason']==(i==0)
+ assert (4<=len(c['output_ids'])<64) if i==0 else len(c['output_ids'])==64
+rows=[];rid=1;tokens=sum(len(c['output_ids']) for c in client['golden']+client['concurrency_cancel']+extra)+100
 for row in client['rows']:
  shape=row['shape'];cases=[c for c in refs if c['shape']==shape];counts=len(row['requests']);assert counts in (row['batch'],16)
  for run,ref in zip(row['requests'],cases):

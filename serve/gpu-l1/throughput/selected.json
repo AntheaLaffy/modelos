@@ -10,6 +10,6 @@
   "block": 256,
   "source_sha256": "a557588693abaf395139b5ca8d666fba5a89e42fc34ca136ffc66144f086c48c",
   "cubin_sha256": "dc7a9463a543f1b5d8b668d409ad863ae32fc4c1af031427d22ce66830a69123",
-  "acceptance": "docs/gpu-serve/l1-throughput-tcp-tree64-bf16-pool-checked.json",
+  "acceptance": "docs/gpu-serve/l1-throughput-tcp-persistent-net-checked.json",
   "scope": "functional FP32-token-qualified engine, no OS advantage established"
 }

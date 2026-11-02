@@ -61,7 +61,9 @@ if GATE in ('qwen','tcp','graph-qwen','launch-bench','parallel'):
     args += ['-device',f'loader,file={weights},addr={PHYSICAL:#x},force-raw=on']
     args[args.index('-append')+1]+=f' memmap=1165316K${PHYSICAL:#x} l1_weights_phys={PHYSICAL:#x} l1_gpu_bias={GPU_BIAS:#x} l1_streams={STREAMS}'
 if TCP:
-    model=json.loads(Path('/workspaces/build/gpu-serve/throughput/long/model.json').read_text())
+    model_path=BUILD/'model.json'
+    if not model_path.exists():model_path=Path('/workspaces/build/gpu-serve/throughput/long/model.json')
+    model=json.loads(model_path.read_text())
     for overlay in model['overlays']:
         if overlay['offset']==0:continue # Native upload patches the GPU header; no overlapping ROM images.
         assert hashlib.sha256(Path(overlay['file']).read_bytes()).hexdigest()==overlay['sha256']
@@ -112,7 +114,7 @@ with boot.open('w',buffering=1) as log:
             python='/workspaces/venvs/perf-sglang/bin/python'
             result_path=REPORT/('l1-throughput-tcp-'+(TAG or 'quick')+'-acceptance.json')
             with (archive/'client.log').open('w') as output:
-                record['tcp_client_exit']=subprocess.run([python,str(client_snapshot/'bench.py'),*(['--full-matrix'] if os.environ.get('L1_FULL_MATRIX')=='1' else []),'--port',str(port),'--out',str(result_path)],stdout=output,stderr=subprocess.STDOUT,timeout=7000).returncode
+                record['tcp_client_exit']=subprocess.run([python,str(client_snapshot/'bench.py'),*(['--full-matrix'] if os.environ.get('L1_FULL_MATRIX')=='1' else []),'--port',str(port),'--out',str(result_path)],stdout=output,stderr=subprocess.STDOUT,timeout=int(os.environ.get('L1_TIMEOUT','7000'))).returncode
             record['tcp_drain_exit']=0 if record['tcp_client_exit']==0 else 1
             if result_path.exists():shutil.copyfile(result_path,archive/'acceptance.json')
             shutil.copyfile(archive/'client.log',REPORT/('l1-throughput-tcp-'+(TAG or 'quick')+'-client.log'))
