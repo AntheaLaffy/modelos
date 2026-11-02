@@ -542,7 +542,7 @@ qualification. Mirage MPK, narrower model implementations and standard
 library kernels each need their own model/precision/platform evidence. No
 sm_120 acceptance transfers automatically to sm_121; no fallback is already
 qualified on both. The [engine-admission review](decisions-review.md#q48-engine-selection-and-evidence-to-admit-a-backend)
-defines the missing evidence without declaring a framework selected or ported.
+defines the separate stock, export, native and service evidence boundaries.
 A later [branch-specific qualification review](decisions-review.md#branch-specific-source-eligibility-and-a-bounded-numerical-defect)
 admits Mirage `mocha` as a frontend candidate while retaining the inspected
 `mpk`/`main` exclusions. It also bounds a separate Qwen argmax defect and the
@@ -550,6 +550,18 @@ still-failed model checks. Select by pinned revision, effective build/model
 configuration and accepted workload, rather than project name. Neither
 frontend dispatch nor a local reduction repair qualifies the replacement
 engine's model numerics, native execution or performance ([Q43], [Q48]).
+
+The later [stock model review](decisions-review.md#stock-model-acceptance-dps-selection-is-now-evidence-backed-within-b1)
+supersedes queued-token status: DPS FP16 and an explicit AlpinDale FP32 mode
+both match the pinned short and timed-shape reference streams. The lane
+selects DPS for the native port within its tested single-sequence SM120
+envelope; this draft proposes adopting that integration priority under
+[Q40], [Q48]. It does not label DPS a production generic framework or an
+accepted ModelOS engine. Stock direct warm rates are engineering anchors,
+not service goodput or proof of the binding performance target. Native export,
+fresh-binding execution, cancellation/drain, streaming delivery and retained-
+state interfaces still need engine-specific acceptance. Older L1/TCP/C2 passes
+do not transfer to a full-request launch automatically ([Q26], [Q43], [Q46]).
 
 L1 now establishes a functional SM120 implementation for the pinned Qwen3
 workload: its custom offline lowering runs the full graph on one persistent
@@ -948,7 +960,7 @@ specific unmet dependency, not abandonment of the goal.
 | M0: public source/build pins | **Done** for the recorded rebuild profiles; advancing branch heads are separate observations. | [Publication](../kernel-trim/README.md#public-fork-publication-quote-30), [sources.env](../../kernel/sources.env). Publication and no-GPU rebuild are distinct from hardware execution ([Q30]). |
 | CPU serving functional checkpoint | **Done** for the pinned full CPU rerun and the separate reusable TCP trim acceptance, including source-deletion audits. | [Fresh summary](../test-results/2026-11-01-summary.md): reference, concurrency/cancel, accounting and common static audit pass; the older four-symbol failure is historical ([Q25], [Q26], [Q36]). |
 | GPU development platform | **Done** for deployed template, passthrough enumeration and reference computation. | [Read-only infrastructure record](https://github.com/agent-sight/server-manage/blob/main/docs/configuration-decisions/2026-10-31-vfio-dev-template-g485.md), [reference result](../gpu-serve/reference-result.json). Ordinary Linux, not ModelOS ([Q27]–[Q29]). |
-| M1: Rust core plus qualified target GPU engine | **Blocked** on engine port/qualification and Rust core integration; the adopted standard-kernel Graph option is also eligible ([Q48]). | [Backend audit](../research/feasibility.md#megakernel-backends-and-the-target-gpus), [GPU report](../gpu-serve/README.md#l1-and-l2-recordreplay). A Rust boot hook and C CPU engine are not the Linux same-core/backend service milestone ([Q14], [Q21]). |
+| M1: Rust core plus qualified target GPU engine | **In progress**: DPS has bounded stock B1 model acceptance and is selected by its lane for porting; native export/service qualification and Rust core integration remain unmet. The standard-kernel Graph option remains eligible ([Q48]). | [Backend audit](../research/feasibility.md#megakernel-backends-and-the-target-gpus), [GPU report](../gpu-serve/README.md#l1-and-l2-recordreplay). The [stock model review](decisions-review.md#stock-model-acceptance-dps-selection-is-now-evidence-backed-within-b1) records the new acceptance and native boundary. Neither this nor a Rust boot hook completes the same-core/backend service milestone ([Q14], [Q21]). |
 | M2 prerequisite: L1 RM-level mechanism | **Done** for the pinned functional single-CTA workload. | [L1 report](../gpu-serve/l1.md#qwen-acceptance-results-pass), [independent token check](../gpu-serve/l1-qwen-checked.json): kernel-only replay, 320/320 output tokens, 441 persistent steps, release/free and guest teardown. No libcuda or CPU inference fallback ([Q26], [Q32]–[Q34]). |
 | L1 reusable replay follow-up | **Done** within the bounded resource-table/workload format. | [Follow-up report](../gpu-serve/l1.md#follow-up-1-reusable-resource-replay-and-two-guest-configurations), [matrix manifest](../gpu-serve/l1-replay-matrix.json): the same binary/resource trace matches 320/320 tokens in each guest configuration with changed memory placement. This expands binding evidence, not generic CUDA/graph coverage. |
 | M2: complete GPU service and launch selection | **Partial functional acceptance; performance selection in progress.** | [GPU/TCP acceptance](../gpu-serve/l1.md#tcp-acceptance-and-remaining-work) passes token/concurrency/cancel/reuse and its own static audit; [recorded graph](../gpu-serve/l1.md#captured-cuda-graph-kernel-only-execution-passed) passes the bounded model workload. These are separate images. Ordinary tensor-core/attention/concurrent-queue fixtures pass; paged output consistency passes but independent page-selection qualification remains limited by A18. Efficient parallel/mature-model-backend integration and matched service-level persistent/graph/device-graph/hybrid performance remain open under [Q45]. |

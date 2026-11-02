@@ -86,7 +86,8 @@ The first contribution needs both a practically competitive result and causal
 attribution. Under [Q48] and the adopted Section 0, use a qualified mature
 megakernel framework where available, otherwise a standard fast-kernel Graph
 engine. The hand-written decoder supplies functional and size controls. This
-is engine-selection policy; no replacement engine is qualified yet. The
+is engine-selection policy; the later stock model gate below now passes,
+while native replacement-engine qualification remains missing. The
 [admission contract](decisions-review.md#q48-engine-selection-and-evidence-to-admit-a-backend)
 requires a reproducible export and actual native model acceptance before the
 same-engine service experiment fills F3/F4. Kernel or compiler novelty is not
@@ -107,6 +108,25 @@ tokens alongside the repair hypothesis. F3/F4 still require a correct engine;
 frontend success and a CPU selection witness do not admit diagnostic timing
 as a competitive result. Effective compiler tuning and checkpoint semantics
 must accompany every engine revision and numerical reference ([Q43], [Q48]).
+
+The [stock acceptance follow-up](decisions-review.md#stock-model-acceptance-dps-selection-is-now-evidence-backed-within-b1)
+adds a concrete F10 transition: failed original/reduction-only variants,
+passing DPS FP16 and passing explicitly patched FP32. The lane selects DPS
+for native integration; it remains a model-specific B1 candidate. Actual
+short-suite/timed-shape arrays and receipt/script/log hashes were checked,
+with direct warm rate arithmetic recomputed. These data fill a backend
+qualification record, not F3's SLO curve or F4's native OS ablation. Different
+precision modes and whole-request versus per-token host delivery also prevent
+attributing their rate difference to a scheduler alone. Keep unsupported
+B16 and the aborted padded-variant timing visible ([Q43], [Q46], [Q48]).
+
+For F3/F4, the next decisive records are the accepted native export and
+matched Linux/ModelOS whole-service runs of that same engine. The full-request
+launch still needs a checked cancellation/drain, streaming and retained-state
+contract before it can fill the existing TCP or F7 continuation cells. The
+old functional model engine's state handoff is not that evidence. This
+proposal does not count stock token qualification as another completed paper
+contribution or repeat hardware work owned by the integration lane.
 
 ## Proposed paper structure
 
@@ -287,7 +307,7 @@ No missing measurement should be replaced with a synthetic bar or curve.
 | F7: retained model-object recovery timeline | K1 reconstruction versus matched cold reload; K2 failure stage or adoption if later demonstrated. | Use the corrected PAT experiment to show original/fixed cold and K1 copy/target-boot/startup intervals with all samples, explicitly distinguishing host timing origins. Add actual request-state restore versus serial replay with complete pause, per-sample ranges, corruption rejection and missed target. Multi-request/job continuation and same-backend Linux resume/reload remain missing. Show K2's measured bootstrap negative separately. |
 | F8: mixed inference/training tradeoff | Useful training progress at the same inference contract. | Checked optimizer updates, inference goodput/tails, admission and machine costs across the shared load. No completed LoRA evidence at this snapshot. |
 | F9: platform memory and KV capacity | Discrete and unified memory have different physical accounting. | Unique physical model/KV/scratch/staging/reserved bytes, access-path measurements and maximum correct admitted work on RTX 5090 and native GB10. No inferred duplicate-weight or extra-KV percentage. |
-| F10: artifact/audit evidence map | What is reproducible and which design deviations remain. | Source/config/image/firmware hashes, independent command results, static audits and owner fixes. Latest pinned CPU functionality and common static deletion pass; retain historical failures and separate GPU image audits. |
+| F10: artifact/audit evidence map | What is reproducible and which design deviations remain. | Source/config/image/firmware hashes, independent command results, static audits and owner fixes. Latest pinned CPU functionality and common static deletion pass; retain historical failures and separate GPU image audits. Add the stock DPS/FP32 passing arrays, precision/patch identities, three direct timing rows and unsupported B16; native export/acceptance stays pending. |
 
 L1's **320/320 tokens and 441 steps** and the RAM **2097152-byte** result can
 already fill bounded correctness/mechanism annotations using the abstract's

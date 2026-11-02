@@ -195,7 +195,8 @@ reproduces the current decoder's expensive body on stock CUDA, supporting
 replacement of its performance role with an existing optimized engine.
 The [ordinary-CUDA fixtures](../gpu-serve/l1.md#ordinary-performance-kernels-quote-45-step-3)
 support pursuing replay of standard operators, but do not qualify a full
-library, model or training backend. No new engine has been accepted here.
+library, model or training backend. No new engine had been accepted at
+that reading; the later stock-only acceptance below advances this boundary.
 
 #### Branch-specific source eligibility and a bounded numerical defect
 
@@ -245,13 +246,96 @@ The earlier [whole-model check](../perf/results/20261101T193737Z-megakernel/corr
 fails all **five** streams against both FP32 golden and independent HF/BF16
 outputs. That failed artifact already records corrected checkpoint RoPE
 configuration. The reduction defect supplies a further repair hypothesis;
-the proposed block-size change still needs its own passing model result.
+the later block-size control below narrows the error but does not pass
+the full model. The separately declared FP32 mode subsequently passes.
 Preserve the failed tokens and keep its diagnostic timing out of eligible
 performance ratios. Acceptance
 still needs the selected configuration's full model numerics and lifecycle,
 then native replay and same-engine service evidence. Log effective build
 tuning and model configuration alongside source hashes: a source fallback
 alone does not identify the code that ran ([Q40], [Q43], [Q46], [Q48]).
+
+#### Stock model acceptance: DPS selection is now evidence-backed within B1
+
+Read at [snapshot 07610cd](https://github.com/yunwei37/modelos/tree/07610cdc6df2f1f060ce61cc481b0834704895dd).
+This supersedes the earlier queued-token status above, not its historical
+failures. The megakernel lane's [stock qualification](../megakernel/README.md#step-3-first-real-gpu-qualification)
+and [explicit FP32 follow-up](../megakernel/README.md#step-4-alpindale-numerical-failure-resolved-in-an-explicit-fp32-mode)
+now establish two bounded model-specific numerical passes. They do not
+establish a production generic compiler, native replay, training or C1.
+
+| Engine and effective configuration | Observed short-suite acceptance | Observed warm direct B1 output tokens/s | Remaining scope |
+| --- | --- | ---: | --- |
+| Qwen DPS, upstream `5bb05f54c1339a8d1ccc8968ca2278772f38b120`, FP16, auto/CLC | Five complete 64-token streams: 320/320 CPU/FP32 tokens; all five also match independent HF/FP16. | 511.241 median; 511.201–511.455 sample range | One sequence/request launch. B16 unsupported; decode-only timing unknown. Native L1 export/execution not accepted. |
+| AlpinDale `5030e154d39ecd054df03eb4dd9c8aa8185414d1`, padded argmax plus FP32 activation/KV/barrier patch | The same 320/320 CPU/FP32 tokens and all five HF/FP32 streams match. | 470.491 median; 470.312–470.523 sample range | Explicit new precision mode, not qualification of the old BF16 mode. B16 unsupported; native execution not accepted. |
+
+Sources: DPS [actual/expected/HF arrays](../megakernel/results/qwen-dps/correctness.json),
+[three timing rows](../megakernel/results/qwen-dps/metrics.json) and
+[guest receipt](../megakernel/results/20261102T011008Z/manifest.json);
+FP32 [arrays](../megakernel/results/qwen-fp32/correctness.json),
+[three timing rows](../megakernel/results/qwen-fp32/metrics.json) and
+[receipt](../megakernel/results/20261102T013149Z/manifest.json).
+Rates/ranges are rounded to three decimals, recomputed as `128 / elapsed_seconds`.
+Each rate includes prefill and generated-ID delivery for the pinned
+[128-input/128-output reference](../gpu-serve/l1-parallel-128-reference.json),
+with one warmup excluded and three retained repeats. Every timed output also
+matches all 128 reference tokens. These are repeated requests in each engine's
+single stock guest, not independent randomized guest trials or tail estimates.
+Both guests use RTX 5090, stock Linux 6.12.113, driver 615.78.08, four vCPUs
+and 24 GiB; `-net none` excludes TCP, HTTP and gateway costs. Loading/building
+is outside these warm timings. No energy, offered-load goodput or streaming
+TTFT/ITL result is supplied by these rates.
+
+This review independently checked actual arrays against both frozen reference
+files, rather than trusting `qualified` flags; checked all timing arithmetic;
+and matched guest job, console and executed adapter SHA256 values. The
+receipts record repository HEAD and per-file hashes; both are needed to
+identify executed working-tree content. Frozen published script bytes match
+those selected receipt hashes. The
+[build capsule](../megakernel/builds/manifest.json) additionally names extension
+hashes, but extension binaries and model tensors were not rebuilt/read here.
+Neither this verification nor the guest's healthy teardown is native acceptance.
+
+The [lane selects DPS for the native port](../megakernel/README.md#step-4-alpindale-numerical-failure-resolved-in-an-explicit-fp32-mode).
+**Proposed design adoption:** treat DPS as the selected integration candidate
+for this checkpoint/SM120/B1 envelope, with Claude retaining the final engine
+decision ([Q40], [Q41], [Q48]). Do not generalize this to a mature generic
+framework, sm_121, longer contexts, batching or backward/optimizer support.
+The comparison between these precision modes supports a port priority, not
+an isolated scheduler/precision effect or a strongest-baseline win. Keep the
+standard fast-kernel Graph option available if native compatibility or matched
+service performance rejects the candidate. No measured native DPS speedup or
+binding >=1.3x result exists in this snapshot.
+
+**What changed in the numerical diagnosis.** The original
+[BF16 variant](../megakernel/results/qwen-original/correctness.json) still
+fails all five streams; the [256-thread control](../megakernel/results/qwen-lm256/correctness.json)
+and [padded reduction](../megakernel/results/qwen-padded/correctness.json)
+each pass only three against CPU/FP32 and one against HF/BF16. On the forced
+common input, the original selects token **40864** while a full projection of
+its own final hidden state selects **14582**; the 256-thread control selects
+14582. This is a direct GPU witness for selection loss, separate from body
+drift. The padded guest's [aborted timing receipt](../megakernel/results/20261102T010153Z/manifest.json)
+remains a failure with no rate. The FP32 mode changes precision and initial
+barrier handling together: its successful run does not isolate which change
+removes the stall or prove universal race freedom. Its
+[patch and adapter contract](../../serve/megakernel/README.md#qualified-fp32-mode-for-alpindale)
+must accompany the precision/layout identity in a Model Image; a BF16/FP32
+label alone is insufficient. Mirage `mocha` separately stops at a model/
+Transformers compatibility error before graph compilation in this report;
+this does not reverse its frontend eligibility or qualify/reject SM120 execution.
+
+**Decisive evidence still missing.** A reproducible export of the selected
+compiled engine and all device-runtime, packing, workspace and launch
+dependencies; actual kernel-only numerical acceptance with fresh bindings and
+checked teardown; then the same-engine Linux/ModelOS whole-service comparison
+and strongest eligible serving controls. The DPS full-request launch does
+not yet provide the node's cancellation/drain, intermediate-token delivery or
+retained-KV/cursor checkpoint contract. Those interfaces need observed engine-
+specific evidence before inheriting the older TCP/C2 passes. This is a
+correctness/lifecycle boundary, not resumption of deferred C3. A native port
+failure or a matched performance reversal changes the selection; no new
+operator question or artificial throughput floor is introduced ([Q40], [Q46]).
 
 **Proposed evidence contract for the selected engine:**
 
@@ -918,7 +1002,7 @@ committed evidence, not another boot/build or hardware measurement.
 | --- | --- | --- |
 | Sections 5/13/16, substrate/artifact | Older text retains CPU VFS/MM and no-TCP limitations; public branch heads advance independently of measured pins. | Cite the reusable kernel-only TCP/source-series acceptance and artifact-specific tested pins; distinguish source-only export from the whole application fork and GPU images. |
 | Section 0, standard GPU optimizations | “Cubins and RM calls” can read as blanket replay support. | Record tensor-core/attention/concurrent-queue fixtures and paged output consistency with exact scopes; A18 leaves independent page-selection qualification pending. Keep optimized-model/library integration and performance separate. Native device graph and true hybrid remain pending ([Q45]). |
-| Section 7/D1, backend and launch-rate wording | Section 0 now admits a standard fast-kernel Graph engine under [Q48], while older paragraphs still read as megakernel-only; broad launch-cost removal also exceeds one persistent workload. | Cross-reference the adopted engine choice and require an explicit qualified export; bound launch-cost evidence to the accepted workload. |
+| Section 7/D1, backend and launch-rate wording | Section 0 now admits a standard fast-kernel Graph engine under [Q48], while older paragraphs still read as megakernel-only; broad launch-cost removal also exceeds one persistent workload. | Cross-reference the adopted engine choice, the stock-qualified DPS integration candidate and its missing native export/service evidence; bound launch-cost evidence to the accepted workload. |
 | D2 and M3 status | Receiver-link failure and “GPU untested” are superseded. | Link RAM and bounded K1 first-token acceptance; label K2's pre-adoption failure precisely and keep full state continuity/recovery performance unqualified. |
 | D4 and older requirements/milestones | Active C3 gates survive in older sections. | Mark isolation deferred consistently; retain the future contract and present resource correctness. |
 | D5 and Section 2 | Earlier targets coexist with the binding performance gate. | Record Section 0/current-task precedence explicitly and keep policy targets distinct from measurements. |
