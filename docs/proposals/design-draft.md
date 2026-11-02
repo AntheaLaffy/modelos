@@ -879,8 +879,8 @@ now checks the same retained state and cubin across both kernel-replacement
 paths, including a Linux root-packaging control. Linux also resumes without
 prefix replay. ModelOS has a shorter observed pause for these profiles;
 boot/config/frontend effects and the unoptimized engine bound that finding.
-It does not meet C1's service-performance gate. Optimized-engine/tuned recovery,
-gateway delivery and multi-request/job recovery remain open. [K2](../gpu-serve/kexec.md#2026-11-01-k2-precise-negative-result)
+It does not meet C1's service-performance gate. Other engine variants, tuned recovery and job recovery remain open;
+the external TCP follow-up below separately adds bounded Request delivery. [K2](../gpu-serve/kexec.md#2026-11-01-k2-precise-negative-result)
 now has a precise negative at the fresh RM bootstrap guard, not an untested
 adoption path or a returned old-handle control error. Full request/job recovery
 and a driver-owned live-context adoption ABI remain open.
@@ -904,6 +904,19 @@ free old in-use GPU allocations or implement their lifecycle. Charge remaining
 reservations explicitly and keep GPU resource release, interrupted Requests
 and service recovery separate ([Q35], [Q40], [Q42], [Q43]).
 
+The [external TCP recovery follow-up](decisions-review.md#c2-external-tcp-follow-up-retained-requests-duplicate-suppression-and-a-linux-control)
+now extends selected-engine continuity to six already-active Requests parked
+at checked token boundaries. The client reconnects, deduplicates cached
+sequence/token replay and receives correct newly generated suffixes; the
+same-core full-Linux receiver also passes. The receiver commits cursor/budget
+and output cache before sending, and tracks client ACK separately. This
+implements bounded volatile sequence recovery, not durable exactly-once,
+in-flight GPU-command recovery or driver/RM lifecycle adoption. Smaller
+observed pause and slower subsequent command walls do not establish a tuned
+service or OS advantage; retain full completion as well as first-new-token
+timing. The tested request generation/layout is not arbitrary Model Image
+upgrade compatibility ([Q35], [Q40]–[Q43], [Q46]).
+
 Controlled runtime reinitialization is not recovery from arbitrary corruption
 of the privileged kernel. After a panic or uncertain device writes, retained
 mutable state is accepted only with a validated consistency boundary;
@@ -916,7 +929,9 @@ Reconnection can retry work, but cannot claim exactly-once token delivery
 without a compatible durable/replicated acknowledgement protocol. The initial
 proposal uses sequence-based duplicate suppression and explicit failed/resumed
 states; it never silently presents a different model generation as a resumed
-Request. These are proposed reliability semantics motivated by [Q9], [Q12].
+Request. The TCP follow-up implements the bounded volatile subset; durable
+and generalized recovery remain proposed reliability semantics motivated by
+[Q9], [Q12].
 
 ## 10. Deferred C3 design: spatial and temporal ownership
 
@@ -1077,7 +1092,7 @@ specific unmet dependency, not abandonment of the goal.
 | L2: measured RM replacement | **CPU graphics-shadow/linkage replacement demonstrated; independent RM-free bootstrap open.** | [Current boundary review](decisions-review.md#current-l2-boundary-replacement-code-size-and-packet-stability): all three CPU graphics shadows and their linkage are replaced; separate doorbell/FECS variants pass checked cubin/2D/root-free gates. Named-text reduction has a bounded denominator; GSP allocations/bootstrap/mappings/transport remain. Packet equality is not RM removal or a steady-state speedup ([Q32]–[Q34]). |
 | Direct-RM hardware fixture | **In progress**: implementation, fixture parsing, no-GPU boot and public forks published; hardware acceptance pending. | [Trim handoff](../kernel-trim/README.md#runnable-direct-rm-test-and-serve-lane-handoff). The 1025-write ring-wrap test is expected, not observed; L1's separate 441-step result cannot pass it by substitution ([Q26], [Q30]). |
 | M3 prerequisite: KHO RAM continuity into a trimmed receiver | **Done** for stock control and ordinary-Linux-to-trimmed-receiver RAM tests. | [Trim integration](../kernel-trim/README.md#kho-receiver-integration-2026-11-01), [warm JSON](../kernel-trim/kho/warm-result.json), [entry audit](../kernel-trim/kho/receiver-entry.json). All 2097152 bytes checked; no model/GPU involved ([Q35]). |
-| M3: ModelOS GPU K1/K2 and C2 | **K1 and resident selected-engine continuity pass within separate scopes; fresh-RM K2 remains negative; full C2 is in progress.** | [K1](../gpu-serve/kexec.md#2026-11-01-k1-gpu-bring-up-and-checked-first-token) validates retained weights/cubin and checked first token after context release. [K2](../gpu-serve/kexec.md#2026-11-01-k2-precise-negative-result) fails at WPR2 bootstrap before adoption. Bounded KV/cursor continuation now passes in the [request-state experiment](../gpu-serve/kexec.md#actual-request-state-continuation-through-k1); the [matched Linux review](decisions-review.md#d2-follow-up-linux-also-retains-request-state-across-kernel-replacement) adds a functional-backend retention/pause control with root-packaging evidence; the [resident DPS review](decisions-review.md#independently-checked-resident-dps-continuity-cost-and-admission-limits) now adds selected-engine new-request continuity and its ownership/timing limits. Interrupted DPS Request recovery, tuned external-service comparison, gateway delivery and job/multi-request recovery remain unqualified ([Q35]). |
+| M3: ModelOS GPU K1/K2 and C2 | **K1 and resident selected-engine continuity pass within separate scopes; fresh-RM K2 remains negative; full C2 is in progress.** | [K1](../gpu-serve/kexec.md#2026-11-01-k1-gpu-bring-up-and-checked-first-token) validates retained weights/cubin and checked first token after context release. [K2](../gpu-serve/kexec.md#2026-11-01-k2-precise-negative-result) fails at WPR2 bootstrap before adoption. Bounded KV/cursor continuation now passes in the [request-state experiment](../gpu-serve/kexec.md#actual-request-state-continuation-through-k1); the [matched Linux review](decisions-review.md#d2-follow-up-linux-also-retains-request-state-across-kernel-replacement) adds a functional-backend retention/pause control with root-packaging evidence; the [resident DPS review](decisions-review.md#independently-checked-resident-dps-continuity-cost-and-admission-limits) now adds selected-engine new-request continuity and its ownership/timing limits. The [sequenced TCP review](decisions-review.md#c2-external-tcp-follow-up-retained-requests-duplicate-suppression-and-a-linux-control) now adds cooperative six-Request continuation and client delivery. Tuned service benefit, arbitrary crash/job recovery, repeated handoff and GPU resource release remain unqualified ([Q35]). |
 | M3: C3 spatial/temporal protection | **Deferred** by [Q41]; not a current performance milestone dependency. | [CPU domain scope](../minimal-serve/README.md#what-remains-for-the-gpu-path), [incident evidence](../research/motivation-numbers.md#cross-request-kv-exposure-primary-incident-and-advisories). Checked GPU code and asynchronous ownership evidence would be needed to resume the isolation claim. |
 | Unified CPU acceptance | **Latest full run FAIL at serving source consistency; unit/kernel PASS.** | [Late summary](https://github.com/yunwei37/modelos/blob/55b176c572ea3d8efb2cf8a4fd95b69ab24a2a31/docs/test-results/2026-11-01-summary.md), [source provenance](https://github.com/yunwei37/modelos/blob/55b176c572ea3d8efb2cf8a4fd95b69ab24a2a31/docs/test-results/2026-11-01-030716Z-2750891/source-provenance.json). Serving static/runtime checks were not reached; serve/trim own a matching source/pin publication and rerun. No GPU was accessed by that CPU test run ([Q36]). |
 | M4: real LoRA, mixed workloads, soak and failover | **Blocked** on GPU forward/backward, checkpoint and correct resource/recovery paths; isolation is not a current prerequisite ([Q41]). | Section 11 is a proposed first design; current [CPU report](../minimal-serve/README.md#what-remains-for-the-gpu-path) and [research gaps](../research/README.md#evidence-still-missing) contain no completed training/failover result. The four-Spark goal remains future work ([Q9]). |

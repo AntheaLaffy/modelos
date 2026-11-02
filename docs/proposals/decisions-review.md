@@ -1721,6 +1721,163 @@ control, external-service recovery and native GB10 require their own evidence;
 these remain correctness/lifecycle boundaries, not renewed tenant-isolation
 gates. Claude can adopt the bounded capacity result under [Q40], [Q42], [Q43].
 
+### C2 external TCP follow-up: retained Requests, duplicate suppression and a Linux control
+
+Read at [snapshot 6c6f608](https://github.com/yunwei37/modelos/tree/6c6f608ef502aebf7d0534ce579de22ff2de1b6d).
+This advances the earlier console/new-request-only evidence: a process-local
+external token-ID client reconnects after planned kernel replacement and
+finishes the same parked Requests. **V** denotes primary records read and
+CPU-only recomputation here; no new GPU run, build or network service was
+started. Both ModelOS and the full-Linux same-core control pass. Retained
+request continuity is consequently not exclusive to the trimmed substrate
+([Q35], [Q40]–[Q43], [Q46]).
+
+**Exact evidence and workload.** The [summary](https://github.com/yunwei37/modelos/blob/6c6f608ef502aebf7d0534ce579de22ff2de1b6d/serve/gpu-kexec/experiments/tcp/summary.json)
+links the full six-cell matrix: **three ModelOS and three Linux successors**,
+each with **six** parked Requests, **five 64-output** cases and **one
+128-output** case, paused after **32 outputs each** (V). These are **six
+pinned input sequences** repeated across guests, not a diverse production
+trace or **36** distinct inputs. All guests are **16 GiB / four vCPUs**
+(V, per-run `command`). The retained DPS/TMA continuation cubin is
+`f5f4e06fe26376d9931ceeac1608d27d0ce523e3fbec993c6716c4c0ca255988`;
+it is not the static/TMA optimization extension or native-compatible cubin
+from the separate rate experiments.
+
+This review verifies all **27** hashes in
+[raw-sha256.json](https://github.com/yunwei37/modelos/blob/6c6f608ef502aebf7d0534ce579de22ff2de1b6d/serve/gpu-kexec/experiments/tcp/raw-sha256.json),
+runs the frozen CPU-only [analyzer](../../serve/gpu-kexec/tcp/analyze.py) to
+reproduce the complete summary, and independently reconstructs logical
+outputs, duplicate flags, source/receiver phases and timing from each
+`matrix/<receiver>-<repeat>/client.json`. Every received ID is compared with
+the independent committed [short](../minimal-serve/reference.json) and
+[128/128](../gpu-serve/l1-parallel-128-reference.json) reference arrays.
+
+| Recomputed primary observation | Per guest | Whole measured matrix |
+| --- | ---: | ---: |
+| Exact logical outputs | **448** | **2,688** |
+| Newly generated receiver outputs | **256** | **1,536** |
+| Received token frames | **450** | **2,700** |
+| Identical intentionally repeated sequence/token receipts | **2** | **12** |
+| Receiver GPU commands | **256**, serials **51..306** | No extra commands from the retransmissions |
+
+All values above are V; matrix totals are sums here over the six raw clients.
+The only duplicate receipts are Request **1**, sequences **31** and **32**
+(zero-based). Each final logical sequence and ACK count matches its complete
+reference. A generation-**2** resume against retained generation **1** is
+rejected with `ESTALE` while the device serial is still **50**, before new
+GPU submission (V, each boot log). Every completed Request has
+`emitted=acked=total` and `budget=0`. Source probes **49/50** acknowledge the
+parked boundary, rather than generating extra output.
+
+**What the protocol guarantees in this test.** The
+[client](../../serve/gpu-kexec/tcp/client.py) deliberately leaves the first
+Request's prefix ACK one behind, then drops a receiver connection after
+seeing its first new token but before ACK. The pinned
+[receiver](https://github.com/yunwei37/linux/blob/bcf6a28cf9e805f116c5532382362c77d43af78a/init/modelos_kexec_tcp.c),
+`next_token`, first completes GPU work and caches the token while advancing
+cursor/budget; `connection` sends from that cache and advances ACK separately.
+On reconnect, an unacknowledged token is resent from the cache without
+advancing the GPU cursor again. Client-side suppression accepts only the
+identical already-seen sequence/token, never a conflicting value. This is
+bounded volatile duplicate suppression, not durable or multi-client
+exactly-once execution.
+
+The [versioned request record](https://github.com/yunwei37/linux/blob/bcf6a28cf9e805f116c5532382362c77d43af78a/include/linux/modelos_kexec_tcp_request.h)
+retains IDs/generations, slots, cursor/budget, ACK count and cached output.
+Its tested `MOSREQ02` layout validates source/receiver state, not arbitrary
+Model Image upgrade compatibility. This review compares its bytes and the
+wire header against the committed builder copies. The test uses a cooperative
+checked token boundary, with no in-flight token command at kexec; it does not
+checkpoint a partially executing GPU kernel or recover a crash between GPU
+completion and CPU cache/checksum update. TCP sockets and virtio-net state
+are recreated; application sequence state is retained. The receiver serially
+handles the parked requests, not a concurrent offered-load service.
+
+**Client-visible timing, with every limit retained.** Values below are V,
+rounded to **six decimals** from `summary` and independently recomputed raw
+client events. Each range has **three guests**. HANDOFF means receipt of the
+source discontinuity frame after prefixes are parked and their declared ACK
+counts are recorded; the endpoint is the first correct **new** sequence,
+excluding the cached duplicate and any kernel READY marker.
+
+| Profile | HANDOFF to first new client token, median [min, max] s | HANDOFF to all remaining Requests complete, median [min, max] s | Median per-guest GPU-command wall median, ms |
+| --- | --- | --- | ---: |
+| ModelOS | **0.475357 [0.472136, 0.476031]** | **2.560228 [2.547973, 2.563083]** | **7.377211** |
+| Full Linux, same core/protocol | **1.355082 [1.354329, 1.358565]** | **2.859812 [2.849746, 2.868729]** | **4.639583** |
+
+The [controller](../../serve/gpu-kexec/tcp/run.py) and client share a Workspace
+monotonic clock. Client timestamps are direct events; console kexec/listener
+markers are sampled every **10 ms** (V, controller), not device timestamps.
+The primary pause includes source publication/shutdown, receiver boot/free-RAM
+handoff, NIC/TCP recreation, retry/HELLO, stale-generation rejection, cached
+replay, new GPU work and client delivery. It excludes source/model/firmware
+preparation, target-image preloading, prefix generation/admission and a
+text HTTP/TLS/tokenization frontend. No actual socket survives the reboot.
+
+The full-Linux control uses the same built-in kernel-thread consumer,
+protocol/cubin/request data and modified KHO/DMA retention path, with idle
+BusyBox init and normal user-MM facilities retained. It is not unmodified
+stock Linux, a CUDA-context reload baseline or the strongest tuned service.
+Both targets share a source tree; their configurations and facilities differ.
+Verbose earlyprintk and full Linux's duplicate serial-console output are not
+equally minimized. Reconnection/IP readiness also amplifies boot differences.
+Consequently the shorter pause is a diagnostic-profile observation, not a
+causal removal-of-OS-overhead result or the best tuned Linux upgrade method.
+Avoiding kernel replacement for a routine application update remains a
+different availability option.
+
+The all-remaining-completion ratio is only **1.117015x**, calculated as the
+Linux median divided by the ModelOS median (six decimals). The measured
+command-wall ratio is **1.590059x in the slower ModelOS direction** (derived,
+six decimals). Those brackets include submission/executor/completion polling
+and diagnostics; there is no per-command GPU globaltimer, so neither CPU
+polling nor GPU arithmetic alone is identified as the cause. These ratios
+cannot fill C1's SLO-goodput or D5's **1.3x** strongest-service gate. No P99,
+energy, sustained offered-load or long-running availability result follows.
+
+**Preserved corrections and artifact scope.** The earlier ModelOS preflight
+passes logical outputs but has **3.045099 s** pause (V, six decimals,
+`preflight-slow-hello/client.json`). It retains the same target image and is
+not pooled with the final matrix. The common reconnect HELLO deadline was
+changed from **3 s to 100 ms** before both profiles' measured runs; steady
+receives remain **3 s** (V, source and experiment report). That policy change
+is explicit, not an OS improvement. The original Linux checker failures
+remain beside corrected receipts. Raw GPU tuples are each printed exactly
+twice by Linux, once by ModelOS; this review verifies that multiplicity per
+full tuple, plus exact distinct serials and completions, rather than counting
+duplicate printk as extra work. Interrupted init markers are observation
+failures, not failed client outputs or a reason to rerun until favorable.
+
+[Provenance](https://github.com/yunwei37/modelos/blob/6c6f608ef502aebf7d0534ce579de22ff2de1b6d/serve/gpu-kexec/experiments/tcp/provenance.json)
+binds measured receiver source `bcf6a28cf9e805f116c5532382362c77d43af78a`,
+source kernel `9d2e1a00ad851a756422c854b4ddda6708adaf3d`, and fixed receiver
+images. ModelOS image SHA256 is
+`fed3a27736c71f21fa6d096fc299e8c87761473b68d53c40df8693b6bd1b6d78`;
+Linux is `04d340cc0008ba30892087816363ea44a29179b07dee34fe4cc53faa65de94c9`.
+These are recorded artifact identities; this review validates raw-file hashes
+and metadata consistency, without a new binary rebuild or ELF inspection.
+Native ModelOS has no successor initramfs/userspace/libcuda; the C prototype
+is not the future Rust core. Old GPU allocations remain held until VM exit;
+completed Requests do not prove GPU resource reclamation. The earlier RAM
+arena stress is a separate capacity experiment, not repeated here.
+
+**Design consequence and settling evidence.** C2 now has bounded live
+DPS-Request continuation **and external sequence recovery** through planned
+handoff, beyond new-request and console-only demonstrations. Preserve that
+positive result and the same-core Linux success. Keep live data-plane
+continuity separate from driver/RM allocation/free/reset adoption and the
+older fresh-RM WPR2 negative. This is not arbitrary crash/job recovery,
+repeated handoff, generalized image generations or native GB10 acceptance.
+
+For stronger recovery-performance claims, the next evidence is the same
+external protocol with comparable console/boot/network tuning, CPU/device
+command timing that explains the slower successor path, and the selected
+production/quality workload with its own lifecycle/resource release. Retain
+all client failures/retries, cached replay and full-drain completion in the
+window. Existing performance targets are not replaced by the favorable
+first-token pause. Claude can adopt the bounded extension under [Q35],
+[Q40]–[Q43], [Q46], [Q55] without an operator question.
+
 ## D3: native GB10, passthrough development on RTX 5090
 
 **Decision.** Develop on the existing g485 passthrough environment; the later
@@ -1881,7 +2038,7 @@ use different builds and do not jointly qualify an untested combined image.
 | Recorded host-created graph, D1 | [Graph check](../gpu-serve/l1-launch-graph-checked.json): stock and ModelOS each pass **320 tokens / 441 steps**; normalized graph has **3 nodes**, edges `0->1->2`. [Owner report](../gpu-serve/l1.md#captured-cuda-graph-kernel-only-execution-passed): each node uses one 32-thread CTA; ModelOS rebinds code/cbuf0, QMDs and dependency addresses, submitting only the root. Its own entry audit passes, with no guest libcuda. | Typed straight-line kernel nodes with fixed argument addresses and mutable mapped request state. No malloc/free nodes, node-update API, device-side graph launch, persistent+graph, mature parallel backend or throughput advantage is established. A graph result is not a generic CUDA ABI or application checkpoint. |
 | Persistent GPU/TCP service | [Checked TCP record](../gpu-serve/l1-tcp-checked.json) and [report](../gpu-serve/l1.md#tcp-acceptance-and-remaining-work): **320/320** sequential tokens, four complete concurrent streams plus one cancelled prefix, **115** balanced request releases and no live GPU arena owners. | Separate four-CTA service image; not the graph image or an optimized multi-SM model. The resident **512-MiB** pool stays until drain: zero request-owned bytes is not early physical free. Broader numerics, fault/recovery, context length and performance remain open. |
 | L2 CPU compute-object replacement | [Owner continuation](../gpu-serve/l2.md#continuation-replacing-the-cpu-compute-object): checked cubin/root-free pass after FECS preparation is restored; runtime CPU resource creations **106->105**, observed classes **26->25**. Missing-FECS negative returns **0x57**. | Passing replacement still has **202 sends / 218 replies** and the GSP compute object; RM bootstrap/context mapping/transport remain. Linked text **6716320->6717824 bytes** grows. Object removal is not static-code saving or RM-free bring-up. Counts/sizes are local to the named native variants. |
-| C2 retained data / reconstruction, D2 | Checked weight/cubin/first-token K1 acceptance survives the corrected cache configuration. RAM retention and rebuilt execution are functional facts. | The earlier cache experiment reruns prefill. The later request-state experiment now restores real KV/cursor; multi-request/job continuity, optimized/tuned Linux recovery benefit and K2/equivalent adoption remain unqualified. The matched-recovery follow-up supplies a bounded functional-backend compatibility/pause result. The WPR2 negative is tied to its earlier image, not generalized to every future RM. |
+| C2 retained data / reconstruction, D2 | Checked weight/cubin/first-token K1 acceptance survives the corrected cache configuration. RAM retention and rebuilt execution are functional facts. | The earlier cache experiment reruns prefill. The later request-state experiment now restores real KV/cursor; the later sequenced-TCP follow-up adds bounded six-Request client recovery, while job/crash continuity, tuned Linux benefit and driver/RM lifecycle adoption remain unqualified. The matched-recovery follow-up supplies a bounded functional-backend compatibility/pause result. The WPR2 negative is tied to its earlier image, not generalized to every future RM. |
 
 ### Corrected recovery control
 
