@@ -19,13 +19,42 @@ def elf_sections(path):
     for i,h in enumerate(headers):
         name=strings[h[0]:].split(b'\0',1)[0].decode()
         result[name]={'bytes':h[5], 'registers':h[7]>>24 if name.startswith('.text.') else None,
-                     'data':blob[h[4]:h[4]+h[5]], 'header':h, 'index':i}
+                     'data':b'' if h[1]==8 else blob[h[4]:h[4]+h[5]], 'header':h, 'index':i}
     relocations=[{'section':name,'target':next((n for n,v in result.items() if v['index']==item['header'][7]),'unknown'),
                   'bytes':item['bytes']} for name,item in result.items() if item['header'][1] in (4,9) and item['bytes']]
     return result,relocations
 
+def entry_payload(sections,name):
+    selected={}
+    for key,value in sections.items():
+        relevant=key in ('.text.'+name,'.nv.info.'+name,'.nv.shared.'+name)
+        relevant|=key.startswith('.nv.global') or (key.startswith('.nv.constant') and (key.endswith('.'+name) or key.rsplit('.',1)[-1].startswith('constant')))
+        if relevant:
+            selected[key]={'bytes':value['bytes'],'type':value['header'][1],
+                           'sha256':hashlib.sha256(value['data']).hexdigest()}
+    return hashlib.sha256(json.dumps(selected,sort_keys=True).encode()).hexdigest()
+
+def parameter_layout(sections,name):
+    data=sections.get('.nv.info.'+name,{}).get('data',b'')
+    result=[];at=0
+    while at+4<=len(data):
+        form,kind,width=struct.unpack_from('<BBH',data,at)
+        size=width if form==4 else 0
+        if at+4+size>len(data):
+            break
+        if form==4 and kind==0x17 and size==12:
+            ordinal,offset,flags=struct.unpack_from('<HHI',data,at+8)
+            result.append((ordinal,offset,flags>>18))
+        at+=4+size
+    return sorted(result)
+
 def rows(path,pattern):
-    return [json.loads(line) for p in sorted(path.glob(pattern)) for line in p.read_text().splitlines() if line]
+    result=[]
+    for p in sorted(path.glob(pattern)):
+        for line in p.read_text().splitlines():
+            if line:
+                row=json.loads(line);row.setdefault('pid',int(p.stem.rsplit('-',1)[-1]));result.append(row)
+    return result
 
 def main():
     p=argparse.ArgumentParser()
@@ -33,6 +62,8 @@ def main():
     a=p.parse_args()
     modules={}
     names={}
+    payloads={}
+    layouts={}
     for path in sorted(a.run.glob('module-*.cubin')):
         sections,relocs=elf_sections(path)
         sha=hashlib.sha256(path.read_bytes()).hexdigest()
@@ -40,16 +71,58 @@ def main():
         for name in sections:
             if name.startswith('.text.'):
                 names.setdefault(name[6:],[]).append(path.name)
+                payloads[path.name,name[6:]]=entry_payload(sections,name[6:])
+                layouts[path.name,name[6:]]=parameter_layout(sections,name[6:])
     cupti=rows(a.run,'cupti-*.jsonl')
     triton=rows(a.run,'triton-*.jsonl')
-    launches=[]
-    for row in cupti:
+    graph_events=rows(a.run,'graphs-*.jsonl')
+    snapshots={};selected_graphs=[];graph_kernels=[]
+    def flatten(nodes):
+        for node in nodes:
+            if node['type']==0:yield node
+            yield from flatten(node.get('children',[]))
+    for event in graph_events:
+        key=(event['pid'],event.get('executable'))
+        if event['event']=='graph_nodes':snapshots[key]=event
+        elif event['event']=='graph_replay' and event['phase']!='startup':
+            snapshot=snapshots.get(key)
+            if snapshot is None:raise ValueError('Replay without a captured live template: '+str(key))
+            selected_graphs.append({'pid':event['pid'],'phase':event['phase'],'executable':event['executable'],
+                                    'kernel_nodes':len(list(flatten(snapshot['nodes'])))})
+            for node in flatten(snapshot['nodes']):
+                graph_kernels.append({**node,'event':'launch','pid':event['pid'],'phase':event['phase'],
+                                      'observation':'replayed graph template; parameters at instantiate time',
+                                      'executable':event['executable']})
+    functions={(r['pid'],r['function']):r for r in triton if r.get('function')}
+    launches=[];seen=set()
+    for row in [*cupti,*graph_kernels]:
         if row['event']!='launch':
             continue
+        key=(row['pid'],row['phase'],row['name'],tuple(row['grid']),tuple(row['block']),
+             row.get('dynamic_shared'),row.get('observation','driver call'),row.get('function'))
+        if key in seen:continue
+        seen.add(key)
         candidates=names.get(row['name'],[])
-        row['modules']=[{'path':str(a.run/name), **modules[name]} for name in candidates]
+        hint=functions.get((row['pid'],row.get('function')))
+        if hint is None:
+            options=[r for r in triton if r['pid']==row['pid'] and r['name']==row['name'] and
+                     r['phase']==row['phase'] and r['grid']==row['grid']]
+            if len({r.get('module_id') for r in options})==1 and options:hint=options[0]
+        if hint and hint.get('module_load_events')==1:
+            path='module-%d-%d.cubin'%(row['pid'],hint['module_id'])
+            assert path in candidates,(row['name'],path,candidates)
+            candidates=[path];row['module_identity_evidence']='single module-loaded callback during exact Triton function initialization'
+        row['observation']=row.get('observation','driver launch call')
+        row['name_candidate_hashes']=sorted(set(modules[name]['sha256'] for name in candidates))
+        if row['parameters']:
+            witness=[(p['index'],p['offset'],p['size']) for p in row['parameters']]
+            candidates=[name for name in candidates if layouts[name,row['name']]==witness]
+        row['modules']=[{'path':str(a.run/name),'entry_payload_sha256':payloads[name,row['name']], **modules[name]} for name in candidates]
         row['module_hashes']=sorted(set(modules[name]['sha256'] for name in candidates))
+        row['entry_payload_hashes']=sorted(set(payloads[name,row['name']] for name in candidates))
         row['identity']='exact module' if len(row['module_hashes'])==1 else 'unknown' if not candidates else 'ambiguous'
+        if len(row['module_hashes'])>1 and len(row['entry_payload_hashes'])==1:
+            row['identity']='identical entry payload; distinct containers'
         launches.append(row)
     output=Path(__file__).resolve().parents[2]/'docs/kernels'
     output.mkdir(parents=True,exist_ok=True)
@@ -58,16 +131,18 @@ def main():
              'module_bytes':sum(x['bytes'] for x in modules.values()),
              'module_dump_gaps':[x for x in cupti if x['event']=='module' and not x['saved']],
              'other_gaps':[x for x in cupti if x['event']=='gap'],
-             'unresolved_launches':sum(x['identity']!='exact module' for x in launches),
+             'unresolved_launches':sum(x['identity'] in ('unknown','ambiguous') for x in launches),
+             'graph_template_errors':[x for x in graph_events if x['event']=='graph_error'],
+             'replayed_graph_templates':selected_graphs,
+             'replayed_graph_kernel_classes':sum(x['observation'].startswith('replayed') for x in launches),
+             'graph_parameter_scope':'parameters are observed at instantiate; graph-exec update mutations and DAG edges are not captured',
              'graphs':[x for x in cupti if x['event']=='graph'],
              'graph_launches':[{'pid':pid,'phase':phase,'executable':executable,'count':count}
                  for (pid,phase,executable),count in Counter((x['pid'],x['phase'],x['executable']) for x in cupti if x['event']=='graph_launch').items()],
              'triton':triton,'launches':launches,'modules':modules}
     (output/'inventory.json').write_text(json.dumps(summary,indent=2)+'\n')
-    print(json.dumps({k:v for k,v in summary.items() if k not in ('triton','launches','modules','graphs','graph_launches')},indent=2))
-    for row in launches:
-        if row['phase'].startswith('128-128'):
-            print('LAUNCH',row['phase'],row['name'][:180],row['grid'],row['block'],row['registers'],row['dynamic_shared'],row['identity'])
+    print(json.dumps({k:v for k,v in summary.items() if k not in ('triton','launches','modules','graphs','graph_launches','replayed_graph_templates')},indent=2))
+    print('GRAPH_ERRORS',len(summary['graph_template_errors']))
 
 if __name__=='__main__':
     main()

@@ -1,0 +1,10 @@
+{
+  "suite": "integration",
+  "started_utc": "2026-11-02T06:01:55.703198+00:00",
+  "status": "fail",
+  "error": "integration-build.log: command exited 2; see evidence",
+  "traceback": "Traceback (most recent call last):\n  File \"/workspaces/repository/tests/run.py\", line 205, in inside\n    result['checks'] = globals()[name]()\n                       ~~~~~~~~~~~~~~~^^\n  File \"/workspaces/repository/tests/run.py\", line 145, in integration\n    command(['bash', 'serve/build.sh'], 'integration-build.log')\n    ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/workspaces/repository/tests/run.py\", line 28, in command\n    raise RuntimeError(f'{log}: command exited {result.returncode}; see evidence')\nRuntimeError: integration-build.log: command exited 2; see evidence\n",
+  "owning_lane": "serve/trim",
+  "triage": "Owner handoff: inspect the raw command and static/runtime evidence; test lane does not change product code.",
+  "seconds": 54.08696246147156
+}

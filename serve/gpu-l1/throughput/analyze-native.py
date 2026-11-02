@@ -14,6 +14,10 @@ assert 'L1_RM_CONTEXT cpl=0 mm=none' in log and 'no_libcuda=1' in log
 assert not re.search(r'Xid.*?:|Kernel panic',log)
 gold=json.loads((R/'docs/minimal-serve/reference.json').read_text())['cases']
 refs=json.loads((D/'l1-throughput-reference.json').read_text())['cases']
+assert len(client['golden'])==len(client['concurrency_cancel'])==len(gold)==5
+assert len(client['rows']) in (4,12)
+repeats=3 if len(client['rows'])==12 else 1
+assert [(r['shape'],r['batch'],r['repeat']) for r in client['rows']]==[(shape,batch,rep) for shape,batch in [([128,128],1),([64,1],1),([1024,16],1),([128,128],4)] for rep in range(repeats)]
 for c,g in zip(client['golden'],gold):assert c['output_ids']==g['output_ids']
 for i,c in enumerate(client['concurrency_cancel']):
  assert c['output_ids']==gold[i]['output_ids'][:len(c['output_ids'])]
@@ -41,6 +45,9 @@ for row in client['rows']:
  for run,ref in zip(row['requests'],cases):
   assert run['output_ids']==ref['output_ids'] and not run['error']
   assert run['exact_single_token_events'];tokens+=len(run['output_ids'])
+  assert run['slo_pass']==(run['ttft_seconds']<=1 and all(t<=.05 for t in run['itl_seconds']))
+ eligible=sum(r['output_tokens'] for r in row['requests'] if r['slo_pass'])/row['measurement_elapsed_seconds']
+ assert abs(row['slo_goodput_tokens_per_second']-eligible)<1e-6
  selected=[accounts[i] for i in range(rid,rid+counts)];rid+=counts
  assert all(v['input']==shape[0] and v['output']==shape[1] for v in selected)
  means={k:statistics.mean(v[k] for v in selected) for k in selected[0] if k.endswith('_ns')}

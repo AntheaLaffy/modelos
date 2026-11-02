@@ -27,6 +27,7 @@ async def main():
     env = os.environ.copy()
     if a.mode == 'capture':
         env.update(MODELOS_KERNEL_CAPTURE=str(a.out), TRITON_ALWAYS_COMPILE='1',
+                   MODELOS_GRAPH_CAPTURE='1',
                    TRITON_KERNEL_DUMP='1', TRITON_DUMP_DIR=str(a.out/'dump'),
                    PYTHONPATH=str(REPO/'serve/kernels'),
                    LD_PRELOAD='/workspaces/kernels/capture.so',

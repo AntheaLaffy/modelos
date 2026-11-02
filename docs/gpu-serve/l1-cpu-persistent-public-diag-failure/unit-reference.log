@@ -1,0 +1,8 @@
+Returning existing local_dir `/workspaces/models/qwen3-0.6b/hf` as remote repo cannot be accessed in `snapshot_download` (Cannot reach https://huggingface.co/api/models/Qwen/Qwen3-0.6B/revision/c1899de289a04d12100db370d81485cdf75e47ca: offline mode is enabled. To disable it, please unset the `HF_HUB_OFFLINE` environment variable.).
+EXPORTED /workspaces/models/qwen3-0.6b/qwen3-bf16.bin 1192235008
+REFERENCE 1 26 [59039, 7586, 979, 3015, 37652, 304, 279, 16566] 2.630405208998127
+REFERENCE 2 23 [334, 40248, 12712, 311, 279, 34242, 15072, 315] 2.6187202719884226
+REFERENCE 3 25 [95456, 0, 5692, 525, 3070, 93965, 14976, 10414] 2.64359325300029
+REFERENCE 4 26 [641, 279, 1042, 220, 17, 16, 19, 22] 2.659228363991133
+REFERENCE 5 26 [24973, 16002, 374, 264, 95178, 1882, 429, 17601] 3.6942618760076584
+S1_REFERENCE_READY c1899de289a04d12100db370d81485cdf75e47ca

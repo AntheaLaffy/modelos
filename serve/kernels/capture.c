@@ -16,6 +16,10 @@ static FILE *logfile;
 static unsigned long total;
 static char seen[8192][768];
 static unsigned nseen;
+static __thread unsigned load_events,last_loaded_module;
+void modelos_begin_module_load(void){load_events=0;}
+unsigned modelos_module_load_count(void){return load_events;}
+unsigned modelos_last_loaded_module(void){return last_loaded_module;}
 #include "capture-elf.h"
 static void phase_name(char phase[80]) {
  char path[1024];strcpy(phase,"startup");snprintf(path,sizeof(path),"%s/phase",root);
@@ -35,6 +39,7 @@ static void CUPTIAPI callback(void *unused, CUpti_CallbackDomain domain, CUpti_C
  if(domain==CUPTI_CB_DOMAIN_RESOURCE && id==CUPTI_CBID_RESOURCE_MODULE_LOADED) {
   const CUpti_ResourceData *r=data;
   const CUpti_ModuleResourceData *m=r->resourceDescriptor;
+  load_events++;last_loaded_module=m->moduleId;
   char path[1024]; snprintf(path,sizeof(path),"%s/module-%d-%u.cubin",root,getpid(),m->moduleId);
   int saved=0;
   if(m->cubinSize && total+m->cubinSize<2UL*1024*1024*1024) {

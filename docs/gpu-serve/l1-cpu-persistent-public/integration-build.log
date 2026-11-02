@@ -1,0 +1,109 @@
+make: Entering directory '/workspaces/src/linux-serve'
+make[1]: Entering directory '/workspaces/build/serve/kernel'
+  GEN     Makefile
+#
+# configuration written to .config
+#
+make[1]: Leaving directory '/workspaces/build/serve/kernel'
+make: Leaving directory '/workspaces/src/linux-serve'
+make: Entering directory '/workspaces/src/linux-serve'
+make[1]: Entering directory '/workspaces/build/serve/kernel'
+  SYNC    include/config/auto.conf
+  GEN     Makefile
+  GEN     Makefile
+  DESCEND objtool
+  CALL    /workspaces/src/linux-serve/scripts/checksyscalls.sh
+  INSTALL libsubcmd_headers
+  AR      net/ipv4/built-in.a
+  AR      net/built-in.a
+  AR      built-in.a
+  AR      vmlinux.a
+  GEN     .tmp_initcalls.lds
+  LD      vmlinux.o
+vmlinux.o: warning: objtool: fpu__init_system_xstate+0x256: unreachable instruction
+vmlinux.o: warning: objtool: ssb_apply_mitigation+0x53: unreachable instruction
+vmlinux.o: warning: objtool: phys_p4d_init+0x184: unreachable instruction
+vmlinux.o: warning: objtool: vmemmap_p4d_populate+0xbf: unreachable instruction
+vmlinux.o: warning: objtool: speculation_ctrl_update+0x13e: unreachable instruction
+vmlinux.o: warning: objtool: __switch_to_xtra+0x2dd: unreachable instruction
+vmlinux.o: warning: objtool: x86_match_cpu+0x9b: unreachable instruction
+vmlinux.o: warning: objtool: x86_virt_spec_ctrl+0x36: unreachable instruction
+  MODPOST vmlinux.symvers
+  UPD     include/generated/utsversion.h
+  CC      init/version-timestamp.o
+  LD      vmlinux.unstripped
+  NM      System.map
+  SORTTAB vmlinux.unstripped
+  OBJCOPY vmlinux
+  GEN     modules.builtin.modinfo
+  GEN     modules.builtin
+make[2]: Nothing to be done for 'vmlinux'.
+  CC      arch/x86/boot/a20.o
+  AS      arch/x86/boot/bioscall.o
+  CC      arch/x86/boot/cmdline.o
+  AS      arch/x86/boot/copy.o
+  HOSTCC  arch/x86/boot/mkcpustr
+  CC      arch/x86/boot/cpuflags.o
+  CC      arch/x86/boot/cpucheck.o
+  CC      arch/x86/boot/early_serial_console.o
+  CC      arch/x86/boot/edd.o
+  CC      arch/x86/boot/main.o
+  CC      arch/x86/boot/memory.o
+  CC      arch/x86/boot/pm.o
+  AS      arch/x86/boot/pmjump.o
+  CC      arch/x86/boot/printf.o
+  CC      arch/x86/boot/regs.o
+  CC      arch/x86/boot/string.o
+  LDS     arch/x86/boot/compressed/vmlinux.lds
+  CC      arch/x86/boot/tty.o
+  AS      arch/x86/boot/compressed/kernel_info.o
+  CC      arch/x86/boot/video.o
+  CC      arch/x86/boot/video-mode.o
+  CC      arch/x86/boot/version.o
+  AS      arch/x86/boot/compressed/head_64.o
+  VOFFSET arch/x86/boot/compressed/../voffset.h
+  CC      arch/x86/boot/compressed/string.o
+  CC      arch/x86/boot/video-vga.o
+  CC      arch/x86/boot/compressed/cmdline.o
+  CC      arch/x86/boot/compressed/error.o
+  CC      arch/x86/boot/video-vesa.o
+  OBJCOPY arch/x86/boot/compressed/vmlinux.bin
+  HOSTCC  arch/x86/boot/compressed/mkpiggy
+  CC      arch/x86/boot/compressed/cpuflags.o
+  CC      arch/x86/boot/compressed/early_serial_console.o
+  CC      arch/x86/boot/compressed/ident_map_64.o
+  CC      arch/x86/boot/video-bios.o
+  CPUSTR  arch/x86/boot/cpustr.h
+  CC      arch/x86/boot/compressed/idt_64.o
+  CC      arch/x86/boot/cpu.o
+  AS      arch/x86/boot/compressed/idt_handlers_64.o
+  CC      arch/x86/boot/compressed/pgtable_64.o
+  CC      arch/x86/boot/compressed/acpi.o
+  CC      arch/x86/boot/compressed/misc.o
+  XZKERN  arch/x86/boot/compressed/vmlinux.bin.xz
+  MKPIGGY arch/x86/boot/compressed/piggy.S
+  AS      arch/x86/boot/compressed/piggy.o
+  LD      arch/x86/boot/compressed/vmlinux
+  ZOFFSET arch/x86/boot/zoffset.h
+  OBJCOPY arch/x86/boot/vmlinux.bin
+  AS      arch/x86/boot/header.o
+  LD      arch/x86/boot/setup.elf
+  OBJCOPY arch/x86/boot/setup.bin
+  BUILD   arch/x86/boot/bzImage
+Kernel: arch/x86/boot/bzImage is ready  (#2)
+make[1]: Leaving directory '/workspaces/build/serve/kernel'
+make: Leaving directory '/workspaces/src/linux-serve'
+{
+  "file": "/workspaces/build/serve/kernel/vmlinux",
+  "default_user_gdt": {
+    "4": "0x0",
+    "5": "0x0",
+    "6": "0x0"
+  },
+  "remaining_user_entry_symbols": [],
+  "cpu_syscall_return_instructions": [],
+  "kernel_iret_instructions": 6,
+  "definition": "Static final-ELF check, not a runtime transition counter or hardware proof. Kernel IRET remains for IRQ/NMI return."
+}
+/workspaces/build/serve/kernel/arch/x86/boot/bzImage 1008640 bytes
+/workspaces/build/serve/kernel/vmlinux 11218280 bytes

@@ -1,0 +1,15 @@
+{
+  "commit": "34c0981aaa1d327051636aa08b62c7e7d837ef3f",
+  "linux_pin": "d6deb5692e3ea5fe4d792997f3b6e262057b95a8",
+  "command": "tests/run.py --inside integration via unchanged tests/sandbox.sh in a private mount namespace",
+  "official_checks": "unit and integration; outside wrapper kernel-clone prerequisite omitted because /workspaces/src/linux is absent in VFIO Workspace and no kernel suite requested",
+  "hf_inputs": "same immutable checkpoint mounted read-only; flat weights and reference regenerated in sandbox",
+  "jobs": 4,
+  "guest_limits": {
+    "MiB": 4096,
+    "vcpus": 4
+  },
+  "gpu": "not used; sequenced before public GPU run to avoid self-induced CPU contention",
+  "sandbox": "/workspaces/build/tests/l1-cpu-source-sync-d6deb/workspaces",
+  "exit_code": 0
+}

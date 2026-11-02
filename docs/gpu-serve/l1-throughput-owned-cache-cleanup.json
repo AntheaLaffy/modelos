@@ -1,0 +1,15 @@
+{
+  "reason": "PVC 125GiB full during new CPU suite model generation; remove only lane-owned reproducible copies",
+  "old_passed_run": "docs/gpu-serve/l1-cpu-source-sync/run.json",
+  "removed_model": {
+    "file": "/workspaces/build/tests/l1-cpu-source-sync-9483/workspaces/models/qwen3-0.6b/qwen3-bf16.bin",
+    "sha256": "15f274d4434191168c6f15fa249181aec8691cec378ae066e9e8843a9b171efb",
+    "bytes": 1192235008
+  },
+  "removed_clean_linux_clone": {
+    "path": "/workspaces/build/tests/l1-cpu-source-sync-9483/workspaces/src/linux-serve",
+    "pin": "a2eec0eca9ca30319bf8529fca26d5925873c7e3"
+  },
+  "removed_failed_model": "/workspaces/build/tests/l1-cpu-source-sync-d6deb/workspaces/models/qwen3-0.6b/qwen3-bf16.bin",
+  "retained": "all GPU artifacts, CPU image/ELF/config, boot/controller/build/client logs, reference weights and every other lane path"
+}

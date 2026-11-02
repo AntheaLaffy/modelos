@@ -1,0 +1,8 @@
+{
+  "pass": true,
+  "command": "nm vmlinux; reject every symbol beginning do_mmap, handle_mm_fault, start_thread, user_mode_thread",
+  "elf": "/workspaces/artifacts/gpu-l1/d6deb5692-clean-public/vmlinux",
+  "elf_sha256": "5e35c5e89ca23b19b35ea546624714684a8ae77c122782709c68bb1e9d3ef0b2",
+  "matches": [],
+  "linux_commit": "d6deb5692e3ea5fe4d792997f3b6e262057b95a8"
+}
