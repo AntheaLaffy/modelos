@@ -1,8 +1,8 @@
 {
-  "variant": "unqueried-controls-pinned",
-  "driver": "553943beb00af00d9f715810a9137ab70b7fb6d1",
-  "core_sha256": "56776bbd7f090164abf2c5eed7f7ad7659a907b512d40e027a28d692f2aa37d1",
-  "vmlinux_sha256": "fa24f5079aa2e0ade4332fc3682e1d899e4b589877b648d65c16a3f8d266b6a2",
+  "variant": "bif-replay-pinned",
+  "driver": "acaf783f19fce17588bbe02e0d2ea4bcbda7d2d0",
+  "core_sha256": "f861922272ca4f69f8bb152aba37873d4c404eda7b091d672220fea6c3435f51",
+  "vmlinux_sha256": "ffdd8b7cb693d59fc43d203937a0d4c9ed449c8b86683f8c6389f34e8a6b5795",
   "method": "Object symbol to unique source basename/group, then final linked RM-origin symbols; overlapping ranges counted once per group.",
   "caveat": "Lower-bound names only. Source basenames shared across groups are left ambiguous. Reused object-directory contents are not a count of retained objects. No baseline source attribution is claimed.",
   "rows": [
@@ -33,7 +33,7 @@
     },
     {
       "group": "kernel/vgpu",
-      "text_bytes": 109189,
+      "text_bytes": 109341,
       "function_symbols": 348
     },
     {
@@ -542,7 +542,7 @@
       "function_symbols": 1
     }
   ],
-  "named_text_total": 2724087,
+  "named_text_total": 2724239,
   "objects_read": 1101,
   "resource_classes": [
     {
