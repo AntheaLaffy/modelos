@@ -1,0 +1,57 @@
+{
+  "format": 1,
+  "regenerated": true,
+  "reason": "Coordinator deleted /workspaces/build/gpu-serve/throughput and modelos-l1-efi on 2026-11-02; these are new files, not original raw bytes",
+  "candidate": "/workspaces/artifacts/gpu-l1/alpin-fair-candidate",
+  "public_artifact": "/workspaces/artifacts/gpu-l1/5f587cf12-clean-public",
+  "public_linux": "5f587cf1281b1d30a411dd08c3420bcf2873414c",
+  "public_nvidia": "3751c47901dccc668830e38f8970c06788a4e314",
+  "linux_dirty": false,
+  "static_user_audit_pass": true,
+  "comparisons": {
+    "parallel.cubin": {
+      "retained_candidate_sha256": "5e540e312ed1214a05886736e00f04ec24d65673ef86f6af73da244e405aaf2b",
+      "regenerated_sha256": "5e540e312ed1214a05886736e00f04ec24d65673ef86f6af73da244e405aaf2b",
+      "identical": true
+    },
+    "prefill.cubin": {
+      "retained_candidate_sha256": "dc7a9463a543f1b5d8b668d409ad863ae32fc4c1af031427d22ce66830a69123",
+      "regenerated_sha256": "dc7a9463a543f1b5d8b668d409ad863ae32fc4c1af031427d22ce66830a69123",
+      "identical": true
+    },
+    "parallel.cu": {
+      "retained_candidate_sha256": "1b8e08145a5f87902eca3ea0030fc4c8fab2df560d96dced1ca65724aa08693e",
+      "regenerated_sha256": "1b8e08145a5f87902eca3ea0030fc4c8fab2df560d96dced1ca65724aa08693e",
+      "identical": true
+    },
+    "prefill.cu": {
+      "retained_candidate_sha256": "a557588693abaf395139b5ca8d666fba5a89e42fc34ca136ffc66144f086c48c",
+      "regenerated_sha256": "a557588693abaf395139b5ca8d666fba5a89e42fc34ca136ffc66144f086c48c",
+      "identical": true
+    },
+    "qwen-gpu.h": {
+      "retained_candidate_sha256": "58a945146596fc473adb6cae1d0c3711d3e7af48588d7e8a4ae7345b27abb4eb",
+      "regenerated_sha256": "58a945146596fc473adb6cae1d0c3711d3e7af48588d7e8a4ae7345b27abb4eb",
+      "identical": true
+    },
+    "rope.bin": {
+      "retained_candidate_sha256": "d08f8d400f2fc508e50064a011f00aae7b5a0d6d32eb9eba28156b3eeaf34702",
+      "regenerated_sha256": "d08f8d400f2fc508e50064a011f00aae7b5a0d6d32eb9eba28156b3eeaf34702",
+      "identical": true
+    },
+    "header.bin": {
+      "retained_candidate_sha256": "35a7ea639e86b5b4946579249371afd51728aa72d7f5603487cc76a3a9c3bef3",
+      "regenerated_sha256": "35a7ea639e86b5b4946579249371afd51728aa72d7f5603487cc76a3a9c3bef3",
+      "identical": true
+    },
+    "ALPIN-LICENSE": {
+      "retained_candidate_sha256": "11a0e2300d4f3df317b3e270a5594c075c2d3084b079d9ad15e4a666a8c0ff88",
+      "regenerated_sha256": "11a0e2300d4f3df317b3e270a5594c075c2d3084b079d9ad15e4a666a8c0ff88",
+      "identical": true
+    }
+  },
+  "image_sha256": "ce705bd82502db1341bb1030182406260584517a342f4b010e890a075681a272",
+  "vmlinux_sha256": "b1434732ae383f555d29084e16c02768fb01edfb7b8aa79cb01878174079f35e",
+  "build_log": "/workspaces/logs/gpu-serve/build-alpin-public.log",
+  "build_log_sha256": "b7c87dda242d9b5597dd0b5f4582d4caa6e4d45d9fa24e5c5247667375d8e733"
+}

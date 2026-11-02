@@ -1,0 +1,35 @@
+{
+  "controller_snapshot": "c69a8914d97b55e51ec3fdcf79bd592d30ed30cd",
+  "linux_pin": "5f587cf1281b1d30a411dd08c3420bcf2873414c",
+  "command": "unchanged tests/sandbox.sh integration in private mount namespace; unit and integration, no kernel suite",
+  "source_overlay": "source-overlay.patch (only tested public Linux pin)",
+  "hf_inputs": "same immutable checkpoint mounted read-only; weights/reference regenerated in fresh test sandbox",
+  "jobs": 4,
+  "guest_limits": {
+    "MiB": 4096,
+    "vcpus": 4
+  },
+  "gpu": "not used; sequenced after both GPU experiments",
+  "sandbox": "/workspaces/build/tests/l1-cpu-source-sync-5f587/workspaces",
+  "exit_code": 0,
+  "files": {
+    "integration.json": "d48722a30d26d0c7ca9d403d980045f188125dfff082bc5844ef7d565af12128",
+    "host-check.json": "aa889b1cc37b1d7f92f4366d7e962774bf8c4f2ccac0f24be942d02c1e288c02",
+    "unit-host.log": "828cdb644395ea484a7e401e75785d25fca22e2d0fd7e669e837a0a730b4c19e",
+    "integration-results.json": "6f7f53c52b2ada9b92b0633f4c57ad75f7b10c45bddf9d0fbe9604491cacba7b",
+    "unit.json": "a64a1ff5d08e7f3488c3802fe9c5fe1c17ad0f46d041e182e3a13afdecd147e4",
+    "numerics.json": "cac60b728cf8f134cd23780a41eafceba7df3e2d6babc4a63952166c3c2b9afb",
+    "kernel-entry-audit.log": "2a8c44d6eab245f0a203f40f4bc1ddd6c89911034fc5ba1232107d27b49e5dfc",
+    "reference.json": "fc5c542ffaf56bce54b69cb7443cfce817c089d499c7bebc72998ee54887adcc",
+    "unit-reference.log": "40a085740fea4ed72b5dfe85eebc74591e36471d75635b0c4df18efc1178ea62",
+    "integration-stop.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "integration-controller.log": "2f206745b5454b7fa6e6dd49e9a808761bab602fc4c17be39adfc82ac38874fd",
+    "integration-static.json": "9f3ebdc1885501165926aefe3487cb95f20f8f3cb730e8c549995d42c74e70bf",
+    "integration-client.log": "fb3bf2f23e4532ac1e1254f1df77bb850dbf769c6eef18f6b3604a0d39618b22",
+    "source-overlay.patch": "d4bb5e3d2cc97949c512506dd583d25aa8891c57c98469360e740fe1e12a074b",
+    "kernel-image.json": "d3c1d1d75b68e8d51792c07fa2cd7045a7655c30f4ff52b9222b6cf0471c8554",
+    "integration-build.log": "e606ffc7368a746151a63c3dad32b251057211603a920e6985df91f0db2e2039",
+    "unit-numerics.log": "da2a3fed93faea69e5f9c1d577d33ba4542549090635f74c0571a7fa0396eb7a",
+    "integration-boot.log": "a759e6305e23ce667c20341e261701a1a5564c777b1f7860518640d9ed1a18ce"
+  }
+}
