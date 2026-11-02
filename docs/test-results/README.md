@@ -1,6 +1,6 @@
 # Test results and evidence
 
-Inventory snapshot: `0739094f407a`. **13 files, 81,998 bytes**.
+Inventory snapshot: `cc4afe4b94b0`. **13 files, 84,866 bytes**.
 Sizes and SHA256 values describe committed Git blobs, not resident memory or
 PVC files. The content commit identifies the last change to each blob; it is
 not necessarily the experiment's source revision. Inventory rows link immutable
@@ -12,9 +12,9 @@ unbounded dumps are owner-reviewed externalization candidates, not new Git input
 
 Start with the [current consolidated CPU result](2026-11-01-summary.md) and
 [owner handoff](2026-11-01-lane-handoff.md). At this inventory snapshot, the
-latest full CPU run passes Unit, canonical C/Rust kernel build/static/KVM,
-and serving static/runtime acceptance. The four historical serving symbols
-are absent from the rebased image. Earlier failed run verdicts remain intact.
+latest full CPU run passes Unit and twenty-patch C/Rust build/static/KVM,
+but fails integration at the source consistency gate before compilation.
+The current serving image is unbuilt; prior static/runtime passes remain historical.
 The test lane did not run GPU acceptance; GPU-owner reports carry that
 separate evidence. The full matched performance protocol remains not_run;
 ordinary-Linux baseline measurements are separate. C1 is unproved, K1 single-request KV/cursor
@@ -39,23 +39,19 @@ lexicographic filename order, establish the sequence and exact source commits.
 Latest committed CPU rerun: [2026-11-01 consolidated summary](2026-11-01-summary.md).
 Performance/isolation protocol files that say NOT RUN are not claim acceptance.
 
-Latest completed run at this snapshot: [022031Z report](2026-11-01-022031Z-2705975/summary.md),
-[exact source pins and guest cleanup](2026-11-01-022031Z-2705975/source-provenance.json).
-The [021024Z ENOSPC attempt](2026-11-01-021024Z-2649627/summary.md) remains an infrastructure FAIL; this full retry is a separate PASS.
-This fresh all run passes at serving source `805e7ba2` and trim source `f1524636`;
-its 17-patch source-only tree is `c6d8a9af6e76523735339efd992be87bfe0632bd`.
-The [011621Z](2026-11-01-011621Z-2457003/summary.md) checkpoint preserves the
-preceding seventeen-patch PASS. [010052Z](2026-11-01-010052Z-2404893/summary.md)
-and [002819Z](2026-11-01-002819Z-2312034/summary.md) are fifteen-patch passes;
-[001401Z](2026-11-01-001401Z-2255050/summary.md) and
-[230810Z](2026-11-01-230810Z-1933980/summary.md) are thirteen-patch successes;
-[225448Z](2026-11-01-225448Z-1873256/summary.md) retains eleven-patch acceptance.
-Each run has its own source pins and actual trees.
-GPU-owner receipts now qualify DPS and an explicit patched FP32 AlpinDale
-mode for bounded stock numerics. [Array/reference readback](2026-11-01-015157Z-2575733/backend-readback.json)
-was CPU-only; native backend replay and matched OS/SLO acceptance remain pending.
-Lossless L2 ELF storage is verified independently, while A13 exact/family
-labels remain wrong in the latest audit. Earlier negatives remain unchanged.
+Latest completed run: [030716Z FAIL](2026-11-01-030716Z-2750891/summary.md),
+[exact source mismatch and no-guest proof](2026-11-01-030716Z-2750891/source-provenance.json).
+Unit and canonical 20-patch kernel pass at trim `0fdc1ad9`; tree
+`04f4b18a9175a1e9537601cdadbbb0784f47dc1a` matches the dispatch record.
+Integration fails because project `serve_core.c` differs from serving pin
+`9b1675cd` at the unchanged builder's cmp gate. No serving ELF/guest exists;
+static/runtime/greedy/concurrency/leak checks were not reached. Owner serve/trim.
+The [022031Z complete PASS](2026-11-01-022031Z-2705975/summary.md) remains the
+prior seventeen-patch/805e7ba2 checkpoint. [021024Z ENOSPC](2026-11-01-021024Z-2649627/summary.md)
+and earlier static/storage failures retain their original verdicts.
+GPU owner reports now include bounded same-cubin DPS native qualification and
+live queue handoff (partial C2); no GPU suite ran here. Full C1/SLO/performance
+matrix remains not_run, including new prefill/precision/disk-tier scenes.
 A18 page-selection qualification remains open: positive fixture outputs are
 permutation-invariant, so a semantic wrong-mapping control is required before
 that mechanism is admitted. This is not a new GPU miscompute or C3 gate.
@@ -70,14 +66,14 @@ below is this immutable content inventory. The earlier
 | [2026-10-31-integration.json](https://github.com/yunwei37/modelos/blob/96b3b39bd795b3d737c4c3edacc1a2038bbf0c3b/docs/test-results/2026-10-31-integration.json) | 4,141 | `177e66839e34c8bc53ba20d67bf6704722c0e404b9d549fbc530bc9e265a0bc0` | `96b3b39b` | Structured run/reference/numerical/protocol evidence; retain literal verdict |
 | [2026-10-31-kernel.json](https://github.com/yunwei37/modelos/blob/96b3b39bd795b3d737c4c3edacc1a2038bbf0c3b/docs/test-results/2026-10-31-kernel.json) | 1,208 | `e86404b9176d49b755267ce2b06359272bd71812a405854c9691e5e56f2d611b` | `96b3b39b` | Structured run/reference/numerical/protocol evidence; retain literal verdict |
 | [2026-10-31-unit.json](https://github.com/yunwei37/modelos/blob/96b3b39bd795b3d737c4c3edacc1a2038bbf0c3b/docs/test-results/2026-10-31-unit.json) | 515 | `adace50e2d120b39c69e8045be91d36abb8f9e99b9568a6ae0052d1d45cb9c5d` | `96b3b39b` | Structured run/reference/numerical/protocol evidence; retain literal verdict |
-| [2026-11-01-all.json](https://github.com/yunwei37/modelos/blob/ac07865794a8f0508cf31b469a307c8c6231c3f9/docs/test-results/2026-11-01-all.json) | 7,145 | `64b29abfff482a46da06571882e6396bddc97f69cc26407d624b369f77bf0eb8` | `ac078657` | Structured run/reference/numerical/protocol evidence; retain literal verdict |
-| [2026-11-01-cpu-summary.json](https://github.com/yunwei37/modelos/blob/ac07865794a8f0508cf31b469a307c8c6231c3f9/docs/test-results/2026-11-01-cpu-summary.json) | 8,166 | `78e02e2bd86392539c46632e48c3955f89967d8f9d93a2860e3230381d927aa7` | `ac078657` | Structured run/reference/numerical/protocol evidence; retain literal verdict |
-| [2026-11-01-gpu-status.json](https://github.com/yunwei37/modelos/blob/0739094f407a153beb034f4fcc43917f378da02b/docs/test-results/2026-11-01-gpu-status.json) | 34,108 | `dafbdf5fbd7e87126b0c3a019480b8d647ade7a137b8fceb8d4c36b5446496d8` | `0739094f` | Structured run/reference/numerical/protocol evidence; retain literal verdict |
-| [2026-11-01-integration.json](https://github.com/yunwei37/modelos/blob/ac07865794a8f0508cf31b469a307c8c6231c3f9/docs/test-results/2026-11-01-integration.json) | 1,228 | `3e3156a10814a4f46f7a411191629438b5a16769077450844c7476b904cccb35` | `ac078657` | Structured run/reference/numerical/protocol evidence; retain literal verdict |
+| [2026-11-01-all.json](https://github.com/yunwei37/modelos/blob/55b176c572ea3d8efb2cf8a4fd95b69ab24a2a31/docs/test-results/2026-11-01-all.json) | 6,364 | `e82e93dd9840b8d09632985c945ee34e7057677b3613cb5b3b4c2199f45913fd` | `55b176c5` | Structured run/reference/numerical/protocol evidence; retain literal verdict |
+| [2026-11-01-cpu-summary.json](https://github.com/yunwei37/modelos/blob/55b176c572ea3d8efb2cf8a4fd95b69ab24a2a31/docs/test-results/2026-11-01-cpu-summary.json) | 5,921 | `5da6f12dd7f988b477e34f4c579cf55b132bb36e28cac41bf691d17b7ec315bf` | `55b176c5` | Structured run/reference/numerical/protocol evidence; retain literal verdict |
+| [2026-11-01-gpu-status.json](https://github.com/yunwei37/modelos/blob/55b176c572ea3d8efb2cf8a4fd95b69ab24a2a31/docs/test-results/2026-11-01-gpu-status.json) | 36,494 | `b796e872cbf159469b3dd7b93add4f4ce651feadbe3f8cbc1debd1648fef5f19` | `55b176c5` | Structured run/reference/numerical/protocol evidence; retain literal verdict |
+| [2026-11-01-integration.json](https://github.com/yunwei37/modelos/blob/55b176c572ea3d8efb2cf8a4fd95b69ab24a2a31/docs/test-results/2026-11-01-integration.json) | 1,140 | `e86e68254aec08d115c229ed2f0ac26fc0a1b2f1a144d6b4dda28b630806a571` | `55b176c5` | Structured run/reference/numerical/protocol evidence; retain literal verdict |
 | [2026-11-01-isolation.json](https://github.com/yunwei37/modelos/blob/17e8dd5636fac92a704b266bb3ad45c74af290a8/docs/test-results/2026-11-01-isolation.json) | 1,857 | `e24707df33c5608c5306a791bfba970782a5a8cb4ffa2a565bf922ba3f71908a` | `17e8dd56` | Structured run/reference/numerical/protocol evidence; retain literal verdict |
-| [2026-11-01-kernel.json](https://github.com/yunwei37/modelos/blob/ac07865794a8f0508cf31b469a307c8c6231c3f9/docs/test-results/2026-11-01-kernel.json) | 3,006 | `5bd53b0e181dfe9f640b3d6dac98339702c7e0b8e6d56d3a39cad5eff2ecf75f` | `ac078657` | Structured run/reference/numerical/protocol evidence; retain literal verdict |
-| [2026-11-01-performance.json](https://github.com/yunwei37/modelos/blob/ac07865794a8f0508cf31b469a307c8c6231c3f9/docs/test-results/2026-11-01-performance.json) | 12,674 | `f1bada3553113c240fe8a7efbc4946e0f1bf3de206d2a78db65543ed495ffce8` | `ac078657` | Structured run/reference/numerical/protocol evidence; retain literal verdict |
-| [2026-11-01-unit.json](https://github.com/yunwei37/modelos/blob/ac07865794a8f0508cf31b469a307c8c6231c3f9/docs/test-results/2026-11-01-unit.json) | 516 | `f059494a3211423f051402c731a04616a24ed2fe71abc1fe3e55b9c1cf332044` | `ac078657` | Structured run/reference/numerical/protocol evidence; retain literal verdict |
+| [2026-11-01-kernel.json](https://github.com/yunwei37/modelos/blob/55b176c572ea3d8efb2cf8a4fd95b69ab24a2a31/docs/test-results/2026-11-01-kernel.json) | 3,007 | `f5c0f6a52ccfa527b1d84bed2280857453ad8c3979f4ae29d73e0a0865b99c46` | `55b176c5` | Structured run/reference/numerical/protocol evidence; retain literal verdict |
+| [2026-11-01-performance.json](https://github.com/yunwei37/modelos/blob/55b176c572ea3d8efb2cf8a4fd95b69ab24a2a31/docs/test-results/2026-11-01-performance.json) | 16,268 | `92aac36ab1bf1b66150a6e753f34736fc89b7ed1159fd5c328efdede8194194b` | `55b176c5` | Structured run/reference/numerical/protocol evidence; retain literal verdict |
+| [2026-11-01-unit.json](https://github.com/yunwei37/modelos/blob/55b176c572ea3d8efb2cf8a4fd95b69ab24a2a31/docs/test-results/2026-11-01-unit.json) | 517 | `2279448f541a98fd94a32f07f37252c8f4b553afee7bf6959ee29eb2f56dddc5` | `55b176c5` | Structured run/reference/numerical/protocol evidence; retain literal verdict |
 
 The audit's A14 digest drift is closed for this test-owned index by the
 immutable links above. The separate minimal-serve index belongs to the serve/
