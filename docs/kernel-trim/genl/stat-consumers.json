@@ -1,0 +1,27 @@
+{
+  "source_pin": "3b79ee48c80c48117221ad2deb5c2de917aa322e",
+  "readers": [
+    "net/core/netdev-genl.c:645:\tconst struct netdev_stat_ops *ops = netdev->stat_ops;",
+    "net/core/netdev-genl.c:693:\tconst struct netdev_stat_ops *ops = netdev->stat_ops;",
+    "net/core/netdev-genl.c:748:\tops = netdev->stat_ops;",
+    "net/core/netdev-genl.c:774:\tif (!netdev->stat_ops->get_base_stats)",
+    "net/core/netdev-genl.c:780:\tnetdev->stat_ops->get_base_stats(netdev, &rx_sum, &tx_sum);",
+    "net/core/netdev-genl.c:813:\tif (!netdev->stat_ops)",
+    "net/core/netdev-genl.c:852:\t\tif (netdev->stat_ops) {"
+  ],
+  "assignments": [
+    "drivers/net/ethernet/broadcom/bnxt/bnxt.c:16924:\tdev->stat_ops = &bnxt_stat_ops;",
+    "drivers/net/ethernet/cisco/enic/enic_main.c:2838:\tnetdev->stat_ops = &enic_netdev_stat_ops;",
+    "drivers/net/ethernet/google/gve/gve_main.c:2810:\tdev->stat_ops = &gve_stat_ops;",
+    "drivers/net/ethernet/mellanox/mlx4/en_netdev.c:3337:\tdev->stat_ops = &mlx4_stat_ops;",
+    "drivers/net/ethernet/mellanox/mlx5/core/en_main.c:5683:\tnetdev->stat_ops\t  = &mlx5e_stat_ops;",
+    "drivers/net/ethernet/meta/fbnic/fbnic_netdev.c:750:\tnetdev->stat_ops = &fbnic_stat_ops;",
+    "drivers/net/ethernet/sfc/efx.c:796:\tnet_dev->stat_ops = &efx_stat_ops;",
+    "drivers/net/ethernet/tehuti/tn40.c:1665:\tndev->stat_ops = &tn40_stat_ops;",
+    "drivers/net/netdevsim/netdev.c:1047:\tns->netdev->stat_ops = &nsim_stat_ops;",
+    "drivers/net/virtio_net.c:6870:\tdev->stat_ops = &virtnet_stat_ops;"
+  ],
+  "consumers": "All net_device.stat_ops reads are in netdev-genl.c; drivers assign their vtables. Virtio is the network driver in the six reference profiles. Other drivers are outside this runtime qualification.",
+  "action": "Exclude virtnet_stat_ops, its three callbacks and the assignment for MODELOS_KERNEL_ONLY. netdev_stat_queue_sum stays in the ordinary-Linux netdev-genl unit and is absent from the serving image. No helper relocation or compatibility API is retained.",
+  "page_pool": "Allocation, xarray/list/refcount and provider checks remain; only Netlink presentation and event calls are excluded. PAGE_POOL-on kernel-only object compile control is separate from runtime qualification."
+}

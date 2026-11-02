@@ -1,22 +1,24 @@
 # Applying the deletion series to the serving kernel
 
 The canonical public pin is Linux
-`0fdc1ad915600d46ac95ccf32e3032fd7a702f59`, branch `modelos/v6.18.57`;
+`c32c72bb350c2b291bf7e1928dfd46188e01a14e`, branch `modelos/v6.18.57`;
 NVIDIA is `194190ef8111df5b95eee594b8750afa2646b03f`.
 Kernel-only networking is the independent source commit `80f07dc95126`;
 `096922622e98` omits the unused syscall/UID-overflow compilation unit.
 The full fork also preserves the serve lane's CPU/GPU application and later
 L1/KHO updates. No history was force-pushed or rewritten after publication.
-[Actual measured-source/provenance equivalence](dispatch/publication.json).
+[Actual measured-source/provenance equivalence](genl/publication.json).
 
 The final CPU-serving image also excludes VFS/user-VMA printf dispatch and
 tables, synthetic event input, public Netlink socket addressing/creation and
 Thermal Netlink management, Generic Netlink controller queries and bus/driver
 sysfs bind/probe/dispatch callbacks, device/class sysfs dispatch, Generic Netlink
-receive/hooks and rtnetlink commands. Physical page/GFP diagnostics and kernel thermal
-control remain. It passes entry/user-MM audits and real 320-token/concurrency/
-lifetime acceptance. Its size is **951296 bytes**.
-[Final results and exact artifact hashes](dispatch/app-update/summary.json).
+receive/hooks and rtnetlink commands, netdev/TCP metrics presentation, ACPI
+userspace events, Generic Netlink/policy build units and raw request/dump/ACK
+and socket-diagnostic roots. TCP caches, socket destruction, page-pool lifecycle,
+physical page/GFP diagnostics and kernel thermal control remain. It passes entry/user-MM audits and real 320-token/concurrency/
+lifetime acceptance. Its size is **939008 bytes**.
+[Final results and exact artifact hashes](genl/summary.json).
 The older final-link failure was a consumer-port problem, not evidence
 that CPU user VMAs were necessary. [Historical missing-symbol list](continuation/serving-port-result.json).
 
@@ -45,13 +47,13 @@ that only happens not to call the retained user code.
 
 The public fork maintains **commit IDs**, not another set of edited patch files:
 
-- `tools/modelos/trim-series`: twenty ordered core commits on v6.18.57.
+- `tools/modelos/trim-series`: twenty-three ordered core commits on v6.18.57.
 - `tools/modelos/export-trim-series.sh OUT [--with-kho]`: generate mail patches;
-  `--with-kho` adds the independent receive-only KHO commit as patch twenty-one.
+  `--with-kho` adds the independent receive-only KHO commit as patch twenty-four.
 - `Documentation/modelos-trim-series.rst`: public application instructions.
 
 Both exports were applied to the upstream tag in isolated Git indexes, with
-no worktree changes and no conflicts. [Final resulting trees, patch hashes and counts](dispatch/series-application.json).
+no worktree changes and no conflicts. [Final resulting trees, patch hashes and counts](genl/series-application.json).
 L1 payload commits, unrelated documentation/defconfigs and later application
 changes are not pulled into this source-only series. The NVIDIA integration
 commit declares an optional built-in driver; CPU images need no driver tree.
@@ -65,7 +67,7 @@ checkouts/build outputs; do not reset them):
 # Fetch the pinned branch with enough ancestry, not a one-commit snapshot.
 git clone --depth=64 --single-branch --branch modelos/v6.18.57 \
   https://github.com/yunwei37/linux.git "$PORT"
-git -C "$PORT" checkout 0fdc1ad915600d46ac95ccf32e3032fd7a702f59
+git -C "$PORT" checkout c32c72bb350c2b291bf7e1928dfd46188e01a14e
 # OUTSIDE the source/repository; exporter refuses a nonempty destination.
 "$PORT/tools/modelos/export-trim-series.sh" "$SERIES"
 # Optional alternative: "$PORT/tools/modelos/export-trim-series.sh" "$SERIES" --with-kho
@@ -73,6 +75,10 @@ git -C "$PORT" checkout 0fdc1ad915600d46ac95ccf32e3032fd7a702f59
 git -C "$PORT" switch -c serve-source-only 2ff600d29ee478d0a8d46ef8a58afb5e038fe692
 git -C "$PORT" am --3way "$SERIES"/[0-9]*.patch
 ```
+
+[The shallow-ancestry receipt](genl/shallow-ancestry.json) checks every exported
+commit and parent by shortest parent-edge distance; depth 64 covers this exact
+pin (minimum 39), independently of the total number of merge commits.
 
 The fork's minimal configs are reference configs at the published pin; the
 source-only reconstruction intentionally does not copy them. Use the ModelOS
@@ -120,7 +126,7 @@ Its recorded functional rate samples are not a performance comparison.
 
 ## Applying only the source series to another application
 
-The export recipe above is independently checked: **15 core patches, or 16
+The export recipe above is independently checked: **23 core patches, or 24
 with receive-only KHO**, apply on the upstream tag. It includes the kernel-only
 TCP/socket/iterator specialization, not the L1/LLM application or the parallel
 architecture metadata-GC change. Adapt the application's own privileged entry
@@ -141,7 +147,8 @@ RCU without sockfs/files; kernel iterators/checksum-copy remain; user MM/GUP,
 file ioctls, poll/splice, user ancillary transport and signal/zero-copy branches
 are excluded. Virtio ethtool/RSS callbacks live outside the user ioctl unit.
 Static IP still consumes `devinet_ioctl` and `ip_rt_ioctl` with kernel objects.
-[Consumer relocations and source accounting](network.md).
+[Consumer relocations and source accounting](network.md),
+[latest Netlink/diagnostic cuts and source/config boundaries](genl.md).
 Never solve a new link failure by silently enabling user memory or exec again.
 
 Every new image must pass the common entry audit (including all four symbols),

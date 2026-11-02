@@ -1,0 +1,119 @@
+PROFILE modelos-trim-cpu
+add/remove: 0/0 grow/shrink: 0/0 up/down: 0/0 (0)
+Function                                     old     new   delta
+Total: Before=2617558, After=2617558, chg +0.00%
+
+PROFILE modelos-trim-cpu-rust
+add/remove: 0/0 grow/shrink: 0/0 up/down: 0/0 (0)
+Function                                     old     new   delta
+Total: Before=2618587, After=2618587, chg +0.00%
+
+PROFILE modelos-serve-rebase-probe
+add/remove: 1/79 grow/shrink: 3/7 up/down: 851/-13492 (-12641)
+Function                                     old     new   delta
+virtnet_get_hw_stats.constprop                 -     466    +466
+virtnet_get_ethtool_stats                    348     604    +256
+tcp_net_metrics_exit_batch                     7      92     +85
+virtnet_get_sset_count                        80     124     +44
+__netdev_nl_sock_priv_init                     5       -      -5
+__netdev_nl_sock_priv_destroy                  5       -      -5
+virtnet_probe                               4719    4708     -11
+netif_device_present                          28      14     -14
+netdev_stat_put                               14       -     -14
+kfree_skb                                    150     135     -15
+alloc_skb.constprop                           15       -     -15
+netdev_a_napi_defer_hard_irqs_range           16       -     -16
+dev_put                                       16       -     -16
+genlmsg_cancel                                36      18     -18
+netdev_get_by_index_lock_ops_compat           21       -     -21
+nla_put_u32                                  110      88     -22
+tcp_metrics_init                             159     136     -23
+virtnet_stat_ops                              24       -     -24
+netdev_genl_nb                                24       -     -24
+genlmsg_end                                   24       -     -24
+__genl_sk_priv_get                            25       -     -25
+netdev_get_by_index_lock                      27       -     -27
+genlmsg_iput                                  27       -     -27
+netdev_nl_sock_priv_init                      31       -     -31
+netdev_napi_get_dump_nl_policy                32       -     -32
+netdev_dev_get_nl_policy                      32       -     -32
+netdev_nl_mcgrps                              34       -     -34
+nla_put_uint                                  37       -     -37
+nla_get_uint                                  39       -     -39
+netdev_nl_stats_add                           39       -     -39
+tcp_metrics_nl_ops                            48       -     -48
+netdev_queue_get_dump_nl_policy               48       -     -48
+netdev_napi_get_do_nl_policy                  48       -     -48
+netdev_queue_get_dma_dev                      50       -     -50
+netdev_genl_init                              53       -     -53
+__msg                                       2281    2223     -58
+netdev_unlock_ops_compat                      62       -     -62
+netdev_queue_id_nl_policy                     64       -     -64
+netdev_queue_get_do_nl_policy                 64       -     -64
+netdev_bind_tx_nl_policy                      64       -     -64
+netdev_bind_rx_nl_policy                      64       -     -64
+__netdev_put_lock                             72       -     -72
+__task_pid_nr_ns                              75       -     -75
+netdev_qstats_get_nl_policy                   80       -     -80
+__netdev_put_lock_ops_compat.isra             80       -     -80
+netdev_xa_find_lock_ops_compat                87       -     -87
+netdev_xa_find_lock                           99       -     -99
+netdev_nl_dev_get_dumpit                     101       -    -101
+netdev_napi_by_id_lock                       106       -    -106
+unregister_netdevice_notifier                113       -    -113
+virtnet_get_queue_stats_rx                   114       -    -114
+netdev_nl_queue_dump_one                     116       -    -116
+virtnet_get_queue_stats_tx                   119       -    -119
+tcp_metrics_flush_all                        140       -    -140
+netdev_napi_set_nl_policy                    144       -    -144
+netdev_nl_napi_dump_one                      149       -    -149
+netdev_genl_netdevice_event                  154       -    -154
+tcp_metrics_nl_family                        160       -    -160
+netdev_nl_family                             160       -    -160
+netdev_nl_sock_priv_destroy                  162       -    -162
+__parse_nl_addr.isra                         164       -    -164
+netdev_nl_queue_get_dumpit                   194       -    -194
+netdev_genl_dev_notify                       200       -    -200
+netdev_nl_napi_get_dumpit                    201       -    -201
+netdev_nl_dev_get_doit                       204       -    -204
+genl_sk_priv_get                             210       -    -210
+netdev_stat_queue_sum                        214       -    -214
+netdev_nl_qstats_get_dump_one                222       -    -222
+tcp_metrics_nl_policy                        224       -    -224
+virtnet_get_base_stats                       230       -    -230
+netdev_nl_napi_get_doit                      254       -    -254
+netdev_nl_napi_set_doit                      261       -    -261
+tcp_metrics_nl_dump                          294       -    -294
+netdev_nl_bind_tx_doit                       308       -    -308
+netdev_nl_stats_by_netdev                    309       -    -309
+netdev_nl_stats_write_tx                     310       -    -310
+netdev_nl_queue_fill_one                     311       -    -311
+netdev_nl_qstats_get_dumpit                  320       -    -320
+netdev_nl_queue_get_doit                     334       -    -334
+netdev_nl_stats_write_rx                     335       -    -335
+tcp_metrics_nl_cmd_del                       354       -    -354
+netdev_nl_dev_fill                           355       -    -355
+netdev_nl_napi_fill_one                      356       -    -356
+netdev_nl_stats_queue                        382       -    -382
+virtnet_stats_ctx_init                       383       -    -383
+netdev_nl_ops                                400       -    -400
+tcp_metrics_nl_cmd_get                       449       -    -449
+virtnet_get_hw_stats                         520       -    -520
+tcp_metrics_fill_info                        745       -    -745
+netdev_nl_bind_rx_doit                      1005       -   -1005
+Total: Before=3268352, After=3255711, chg -0.39%
+
+PROFILE modelos-trim-nvidia-gpu
+add/remove: 0/0 grow/shrink: 0/0 up/down: 0/0 (0)
+Function                                     old     new   delta
+Total: Before=15327835, After=15327835, chg +0.00%
+
+PROFILE modelos-kho-receiver
+add/remove: 0/0 grow/shrink: 0/0 up/down: 0/0 (0)
+Function                                     old     new   delta
+Total: Before=2623176, After=2623176, chg +0.00%
+
+PROFILE modelos-kho-nvidia
+add/remove: 0/0 grow/shrink: 0/0 up/down: 0/0 (0)
+Function                                     old     new   delta
+Total: Before=15333434, After=15333434, chg +0.00%

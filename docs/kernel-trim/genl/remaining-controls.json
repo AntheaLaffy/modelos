@@ -1,0 +1,32 @@
+{
+  "not_removed_or_shared": {
+    "kobject_sysfs": {
+      "kobj_attr_show": 19,
+      "kobj_attr_store": 19,
+      "kobj_sysfs_ops": 16
+    },
+    "kernel_events": {
+      "__netlink_kernel_create": 1118,
+      "kobject_uevent_env": 1085,
+      "rtmsg_ifinfo": 24,
+      "rtmsg_ifinfo_build_skb": 3032,
+      "rtmsg_ifinfo_event": 91,
+      "rtmsg_ifinfo_send": 22,
+      "rtnl_notify": 41,
+      "thermal_zone_device_critical": 7
+    },
+    "tcp_cache_and_page_pool": {
+      "tcp_metrics_init": 136
+    },
+    "hardware_and_tcp": {
+      "fib_table_lookup": 760,
+      "ip_auto_config": 1945,
+      "ip_route_output_key_hash_rcu": 1212,
+      "tcp_recvmsg": 2282,
+      "tcp_sendmsg": 59,
+      "virtnet_poll": 1116,
+      "virtnet_probe": 4708
+    }
+  },
+  "interpretation": "Names are actual final sized symbols, not an assertion that all diagnostic/control interfaces are removed."
+}

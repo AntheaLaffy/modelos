@@ -1,0 +1,11 @@
+VM_COMMAND qemu-system-x86_64 -machine pc,accel=kvm -m 1024 -smp 4 -nodefaults -display none -serial stdio -monitor none -no-reboot -qmp unix:/workspaces/build/modelos-trim-cpu/qmp.sock,server=on,wait=off -kernel /workspaces/build/modelos-trim-cpu/arch/x86/boot/bzImage -cpu host -append console=ttyS0,115200 earlyprintk=serial,ttyS0,115200 printk.time=1 panic=-1 keep_bootcon 
+Linux version 6.18.57+ (root@coder-21b4f7a2-4aca-4772-91b6-de8764c961b4-d7dcfd76f-5dvm6) (Debian clang version 19.1.7 (3+b1), Debian LLD 19.1.7) #25 SMP Mon Nov  2 05:31:36 UTC 2026
+Hypervisor detected: KVM
+[    0.234794] modelos: MODELOS_KTHREAD_EXIT result=37 expected=37
+[    0.247350] modelos: MODELOS_READY workers=4 pid=1 pid1_mm=none uptime_ns=240183259
+[   20.237391] modelos: MODELOS_BUSY cpu=0 elapsed_s=20 iterations=12326010880 value=14563446179595550721 cpl=0 mm=none
+[   20.239645] modelos: MODELOS_BUSY cpu=1 elapsed_s=20 iterations=12527140864 value=5647138223084208130 cpl=0 mm=none
+[   20.242125] modelos: MODELOS_BUSY cpu=2 elapsed_s=20 iterations=12593528832 value=8152025153586200579 cpl=0 mm=none
+[   20.243848] modelos: MODELOS_BUSY cpu=3 elapsed_s=20 iterations=12575178752 value=9355489469782687748 cpl=0 mm=none
+VM_QMP_QUIT
+VM_BOOT_WALL_SECONDS=0.495302

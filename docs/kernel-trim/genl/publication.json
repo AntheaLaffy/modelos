@@ -1,0 +1,129 @@
+{
+  "snapshot_utc": "2026-11-02T05:34:30.551204+00:00",
+  "linux_pin": "c32c72bb350c2b291bf7e1928dfd46188e01a14e",
+  "driver_tested_pin": "194190ef8111df5b95eee594b8750afa2646b03f",
+  "observed_fork_refs": {
+    "linux": {
+      "url": "https://github.com/yunwei37/linux.git",
+      "ref": "refs/heads/modelos/v6.18.57",
+      "observed_head": "c32c72bb350c2b291bf7e1928dfd46188e01a14e"
+    },
+    "nvidia": {
+      "url": "https://github.com/yunwei37/open-gpu-kernel-modules.git",
+      "ref": "refs/heads/modelos/615.78.08",
+      "observed_head": "84953c21eafc8daa24fa341caa9627a98789aaaf"
+    }
+  },
+  "source_commits": {
+    "families": {
+      "tested_base": "208ee80f8861d13fdfea0a614651b22af4f34536",
+      "publication_parent": "ed1878f5c70df5f60dcb6ed60a21a5ab93b1db56",
+      "public_commit": "3b79ee48c80c48117221ad2deb5c2de917aa322e",
+      "tested_patch_id": "61dfdbce5e8be8e14f19ce0c246ad8c4ed5f56ff",
+      "public_patch_id": "61dfdbce5e8be8e14f19ce0c246ad8c4ed5f56ff",
+      "same_patch": true
+    },
+    "acpi": {
+      "tested_base": "3b79ee48c80c48117221ad2deb5c2de917aa322e",
+      "publication_parent": "3b79ee48c80c48117221ad2deb5c2de917aa322e",
+      "public_commit": "5998ade9354979965fb4d65640b5f3a255a1479c",
+      "tested_patch_id": "3117ffee0948af03cd145ec4bda2f4a07aaa0817",
+      "public_patch_id": "3117ffee0948af03cd145ec4bda2f4a07aaa0817",
+      "same_patch": true
+    },
+    "framework": {
+      "tested_base": "3b79ee48c80c48117221ad2deb5c2de917aa322e",
+      "publication_parent": "5998ade9354979965fb4d65640b5f3a255a1479c",
+      "public_commit": "6107b8db66a7ea84b9a9eaf6b03acd2d8ad8d756",
+      "tested_patch_id": "c9ef6559fc5bd6810f2012b7d27de93ba28f5487",
+      "public_patch_id": "c9ef6559fc5bd6810f2012b7d27de93ba28f5487",
+      "same_patch": true,
+      "tested_uncommitted_prerequisite": "5998ade9354979965fb4d65640b5f3a255a1479c"
+    }
+  },
+  "combined_service_source": {
+    "linux_commit": "3b79ee48c80c48117221ad2deb5c2de917aa322e",
+    "working_diff_sha256": "a03bea5e5c969960fbf9e33252ec22ce82790a414090eb92ff2cbe840109b5e7",
+    "application_sha256": {
+      "qwen.h": "1fbd5475f1087e136416169b264bd513ddd9d56804f58dc29635832e7c52c858",
+      "qwen_fp.c": "f9f13afd649b752422ebfdca827af8abff19dab8c8a835836771780066ec09b9",
+      "serve_core.c": "dc1dfe291702f1b67701c7d95d2649d4a45a4acf06d24a5f18b10d8b0356fcfb",
+      "Makefile": "cae7f39f44a8aebf0c3591bafe732ea3aa763bca6ebc205c733e9148a553ef4d"
+    },
+    "build_script_sha256": "e721292de70e61a227b7c5a026a56a9cfaea2857787577036ba2e381524309ac"
+  },
+  "combined_source_diff_matches_public": true,
+  "diff_abbreviation_at_test_capture": 10,
+  "tested_combined_tree": "524e23cecb94cf808641d10e6f4cc0f2c9026f45",
+  "public_combined_tree": "524e23cecb94cf808641d10e6f4cc0f2c9026f45",
+  "combined_tree_equal": true,
+  "metadata_only_files_after_last_cut": [
+    "Documentation/modelos-trim-series.rst",
+    "tools/modelos/trim-series"
+  ],
+  "tracked_linux_source_clean": true,
+  "sync_receipts": {
+    "acpi": {
+      "before": "3b79ee48c80c48117221ad2deb5c2de917aa322e",
+      "pull_exit": 0,
+      "stdout": "Already up to date.\n",
+      "stderr": "From https://github.com/yunwei37/linux\n * branch                modelos/v6.18.57 -> FETCH_HEAD\n"
+    },
+    "framework": {
+      "before": "5998ade9354979965fb4d65640b5f3a255a1479c",
+      "pull_exit": 0,
+      "stdout": "Already up to date.\n",
+      "stderr": "From https://github.com/yunwei37/linux\n * branch                modelos/v6.18.57 -> FETCH_HEAD\n"
+    },
+    "metadata": {
+      "before": "6107b8db66a7ea84b9a9eaf6b03acd2d8ad8d756",
+      "pull_exit": 0,
+      "stdout": "Already up to date.\n",
+      "stderr": "From https://github.com/yunwei37/linux\n * branch                modelos/v6.18.57 -> FETCH_HEAD\n"
+    }
+  },
+  "public_cpu": {
+    "candidate_sha256": "91657dae3e01a72c51cd31b23db8fc153adb55061aa081c43a0afc6ff7c8848a",
+    "public_sha256": "24443023a3132d3027d57b869371fa153c7efecfbf16a3c36cb4bdfc1c1ae243",
+    "byte_identical": false,
+    "equal_fields": [
+      "bzImage_bytes",
+      "vmlinux_bytes",
+      "defined_sized_symbols",
+      "text_symbols",
+      "config_sha256",
+      "sections"
+    ],
+    "interpretation": "Incremental public rebuild; identity is measured explicitly. Not a clean-build claim.",
+    "cold_busy_cpus_20s": [
+      0,
+      1,
+      2,
+      3
+    ],
+    "entry_audit": {
+      "file": "/workspaces/build/modelos-trim-cpu/vmlinux",
+      "default_user_gdt": {
+        "4": "0x0",
+        "5": "0x0",
+        "6": "0x0"
+      },
+      "remaining_user_entry_symbols": [],
+      "cpu_syscall_return_instructions": [],
+      "kernel_iret_instructions": 6,
+      "definition": "Static final-ELF check, not a runtime transition counter or hardware proof. Kernel IRET remains for IRQ/NMI return."
+    },
+    "console_sha256": "7f94b4f29ab2789441b649a94c2d5b3a94d58bf2d0817da3d0d613e754877519"
+  },
+  "gpu_hardware": {
+    "work_performed": false,
+    "dedicated_nvtest_pass_in_shared_reports": false,
+    "searched_paths": [
+      "docs/gpu-serve",
+      "docs/test-results",
+      "serve",
+      "tests"
+    ],
+    "handoff": "Serve owner runs the dedicated acceptance command in README; no GPU Workspace accessed."
+  }
+}

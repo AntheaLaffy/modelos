@@ -1,0 +1,99 @@
+PROFILE modelos-trim-cpu
+add/remove: 0/0 grow/shrink: 0/0 up/down: 0/0 (0)
+Function                                     old     new   delta
+Total: Before=2617532, After=2617532, chg +0.00%
+
+PROFILE modelos-trim-cpu-rust
+add/remove: 0/0 grow/shrink: 0/0 up/down: 0/0 (0)
+Function                                     old     new   delta
+Total: Before=2618561, After=2618561, chg +0.00%
+
+PROFILE modelos-serve-rebase-probe
+add/remove: 0/57 grow/shrink: 5/8 up/down: 345/-8910 (-8565)
+Function                                     old     new   delta
+netlink_unicast                              376     593    +217
+netlink_broadcast_filtered                   757     824     +67
+netlink_attachskb                            378     407     +29
+netlink_sendskb                               37      64     +27
+netlink_deliver_tap.constprop                424     429      +5
+genl_sk_destructing_cnt                        4       -      -4
+mc_groups_longs                                8       -      -8
+mc_groups                                      8       -      -8
+mc_group_start                                 8       -      -8
+inet_rcv_compat                                8       -      -8
+broadcast_wq                                   8       -      -8
+kzalloc_noprof.constprop                     135     125     -10
+alloc_skb                                     10       -     -10
+nlmsg_trim                                    22      11     -11
+sock_diag_rcv                                 12       -     -12
+genl_unlock                                   12       -     -12
+genl_lock                                     12       -     -12
+genl_split_op_check.isra                      14       -     -14
+netlink_policy_dump_write_attr                15       -     -15
+genl_ctrl_groups                              17       -     -17
+genlmsg_cancel                                18       -     -18
+skb_tailroom                                  63      42     -21
+CSWTCH                                       761     740     -21
+netlink_policy_dump_attr_size_estimate        23       -     -23
+sk_filter                                     24       -     -24
+genl_sk_destructing_waitq                     24       -     -24
+genl_fam_idr                                  24       -     -24
+sock_is_registered                            25       -     -25
+genl_pernet_exit                              27       -     -27
+diag_net_exit                                 27       -     -27
+genl_policy_reject_all                        32       -     -32
+genl_mutex                                    32       -     -32
+nla_nest_start_noflag                         68      34     -34
+cb_lock                                       40       -     -40
+nla_put_string                                86      43     -43
+netlink_policy_dump_get_policy_idx            43       -     -43
+nla_put_u32                                   88      44     -44
+sock_diag_init                                45       -     -45
+genl_pernet_init                              46       -     -46
+netlink_skb_set_owner_r                       47       -     -47
+genl_init                                     49       -     -49
+netlink_change_ngroups                        50       -     -50
+sock_load_diag_module                         54       -     -54
+__netlink_sendskb                             56       -     -56
+netlink_release                             1024     958     -66
+sock_diag_bind                                69       -     -69
+genl_pernet_ops                               72       -     -72
+diag_net_ops                                  72       -     -72
+diag_net_init                                 88       -     -88
+sock_diag_broadcast_destroy                   98       -     -98
+genlmsg_put                                   99       -     -99
+genl_sk_privs_free.part                      130       -    -130
+netlink_ack_tlv_len                          134       -    -134
+__sk_free                                    152       -    -152
+genl_ctrl                                    160       -    -160
+__netlink_change_ngroups                     165       -    -165
+netlink_rcv_skb                              167       -    -167
+netlink_lookup.constprop                     180       -    -180
+sock_diag_rcv_msg                            213       -    -213
+genlmsg_multicast_allns                      252       -    -252
+sock_diag_broadcast_destroy_work             253       -    -253
+netlink_ack_tlv_fill                         275       -    -275
+sock_diag_handlers                           368       -    -368
+genl_validate_ops                            480       -    -480
+netlink_ack                                  496       -    -496
+genl_ctrl_event.isra                         559       -    -559
+genl_op_iter_next                            681       -    -681
+ctrl_fill_info.constprop                     715       -    -715
+__netlink_policy_dump_write_attr             755       -    -755
+genl_register_family                        1205       -   -1205
+Total: Before=3255494, After=3246929, chg -0.26%
+
+PROFILE modelos-trim-nvidia-gpu
+add/remove: 0/0 grow/shrink: 0/0 up/down: 0/0 (0)
+Function                                     old     new   delta
+Total: Before=15327809, After=15327809, chg +0.00%
+
+PROFILE modelos-kho-receiver
+add/remove: 0/0 grow/shrink: 0/0 up/down: 0/0 (0)
+Function                                     old     new   delta
+Total: Before=2623150, After=2623150, chg +0.00%
+
+PROFILE modelos-kho-nvidia
+add/remove: 0/0 grow/shrink: 0/0 up/down: 0/0 (0)
+Function                                     old     new   delta
+Total: Before=15333408, After=15333408, chg +0.00%

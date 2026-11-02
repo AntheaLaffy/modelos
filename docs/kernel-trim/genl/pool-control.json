@@ -1,0 +1,12 @@
+{
+  "mode": "compile only, not a seventh boot image",
+  "PAGE_POOL": true,
+  "MODELOS_KERNEL_ONLY": true,
+  "config_sha256": "fceb60ff4861780d1039d2526dc412b864a9f252924a87fd0800837754268dda",
+  "undefined_genl_symbols": [],
+  "objects": [
+    "net/core/page_pool_user.o",
+    "net/core/page_pool.o"
+  ],
+  "selection": "GVE, ETHERNET, NET_VENDOR_GOOGLE and PCI_MSI select hidden PAGE_POOL; shipped virtio guest has PAGE_POOL off."
+}

@@ -1,0 +1,8 @@
+{
+  "head": "c32c72bb350c2b291bf7e1928dfd46188e01a14e",
+  "definition": "Shortest parent-edge distance from HEAD, not total rev-list count. A depth-N fetch retains commits at distances less than N. All exported commits and their parents are checked.",
+  "maximum_required_parent_distance": 38,
+  "minimum_depth_for_this_pin": 39,
+  "documented_depth": 64,
+  "all_required_within_documented_depth": true
+}

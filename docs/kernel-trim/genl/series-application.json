@@ -1,0 +1,216 @@
+{
+  "core": {
+    "base": "2ff600d29ee478d0a8d46ef8a58afb5e038fe692",
+    "patch_count": 23,
+    "result_tree": "fcc8d67ccfc56129a5450ea0df855c8b82915804",
+    "patches": [
+      {
+        "name": "0001-f7ffed0bbbae.patch",
+        "sha256": "133598516d50206133182818d0900d65472e652c38e5d9fe4bc3b0225abba3b0"
+      },
+      {
+        "name": "0002-ae7ee0f9fb6a.patch",
+        "sha256": "71bdd9928081c27f8b0f6533166655ef75d552149016b2157443150d16972518"
+      },
+      {
+        "name": "0003-915f1376af63.patch",
+        "sha256": "0f6b999126915aae8c3caa567fcacb3f85ce600ebad8d2735d4a2aea0597f18f"
+      },
+      {
+        "name": "0004-73ae10c61799.patch",
+        "sha256": "b310d51d880a74b90d41b38ae634842bac084b919dbc564c1a53b06b0162bd8b"
+      },
+      {
+        "name": "0005-5ad25cae0e4a.patch",
+        "sha256": "fc05113946f886745f4f85619d29a1a099cb551b30c55e057a99beef131d8f68"
+      },
+      {
+        "name": "0006-53f3f30bdd96.patch",
+        "sha256": "4e30b4fb8e97e1a4099bb39f49655b8c28dd959ddc7ae79130bb3e28399c5ecd"
+      },
+      {
+        "name": "0007-d0a6c9fd58ab.patch",
+        "sha256": "24752ca85f34ab364baf5b81b8dd89133c2ccb0e7dd65e63daae43f3fc384725"
+      },
+      {
+        "name": "0008-b4a80d1a3e10.patch",
+        "sha256": "28db187c5508358395d2692b173e4432f9eb6c0f56a9fa58fbee2f188af793d7"
+      },
+      {
+        "name": "0009-9ecd8efd56dc.patch",
+        "sha256": "82384cf98df5715ed6bfc1ed6e049c7c5273cd52b15fd70d15749b76d13d4273"
+      },
+      {
+        "name": "0010-80f07dc95126.patch",
+        "sha256": "2898af77b27e393efa785eb176fc4219b00ac02d1962399635049adcd48c6912"
+      },
+      {
+        "name": "0011-096922622e98.patch",
+        "sha256": "1a4be26f31f480c31c4f2475d77e77520bccea73963cee9500cdf0f077021e99"
+      },
+      {
+        "name": "0012-0f92600c8f80.patch",
+        "sha256": "fd5759dc1487cb200abc20632cfef3c0c83ccf95ddbdfa9052ed27209194fe7c"
+      },
+      {
+        "name": "0013-05ce6d169ec6.patch",
+        "sha256": "c11350e3ea899ad43a369ddc777914a29f09ced72c04531b6c358080b5b8b20f"
+      },
+      {
+        "name": "0014-5c3f6d8659ae.patch",
+        "sha256": "84b29cac8b0e65463d7537e1109b431a1917e6d71f7ce8455a88e6dfea30c341"
+      },
+      {
+        "name": "0015-99201c68e96f.patch",
+        "sha256": "c9ee4e79002e7eec0b853da970785a1200a69791f12d23358679e50851fb399f"
+      },
+      {
+        "name": "0016-17b6f0490f95.patch",
+        "sha256": "048567249964965cdd583ed85fa4415394a53966bb20269137517f32e12fd504"
+      },
+      {
+        "name": "0017-020c20a40304.patch",
+        "sha256": "1789ec5b23a4917c0bcc7bd809778389f00b09e0d14beadd1a4474c515796c89"
+      },
+      {
+        "name": "0018-1dcbc0e62af4.patch",
+        "sha256": "d5590c1955220fe4e67579c1247d58a086e99c695fe27acb354240109a2de9e7"
+      },
+      {
+        "name": "0019-9fe7bf88e01a.patch",
+        "sha256": "397407ee78615118a214af373c2760f5d42cfc2b64ba7a99fb784c1a111fcf4c"
+      },
+      {
+        "name": "0020-4e3a2f89e3c4.patch",
+        "sha256": "e202593da80bdb915883f6dc6050ee461b3c2ee85af37075e236fdd221cf8110"
+      },
+      {
+        "name": "0021-3b79ee48c80c.patch",
+        "sha256": "c340afb07fab7ac32cd2fc8c3b5d9d4a135e47ce82024abf99be46c31fc3a1c7"
+      },
+      {
+        "name": "0022-5998ade93549.patch",
+        "sha256": "048f5939b17a767ed7404d6cfdd9936da5496823c5f60395af6612b7914c1d65"
+      },
+      {
+        "name": "0023-6107b8db66a7.patch",
+        "sha256": "b9be59b1f770384d6f1db8f201a85eb60afe9035b8ce20e9c80c78aa5279b3ad"
+      }
+    ],
+    "warnings": [
+      {
+        "patch": "0004-73ae10c61799.patch",
+        "stderr": "/workspaces/logs/trim-genl-publication/export-core/0004-73ae10c61799.patch:2707: trailing whitespace.\n  \n/workspaces/logs/trim-genl-publication/export-core/0004-73ae10c61799.patch:2892: new blank line at EOF.\n+\nwarning: 2 lines add whitespace errors.\n"
+      }
+    ]
+  },
+  "with_kho": {
+    "base": "2ff600d29ee478d0a8d46ef8a58afb5e038fe692",
+    "patch_count": 24,
+    "result_tree": "d716c862759213c9b4459f8271c4aeb6ed88413f",
+    "patches": [
+      {
+        "name": "0001-f7ffed0bbbae.patch",
+        "sha256": "133598516d50206133182818d0900d65472e652c38e5d9fe4bc3b0225abba3b0"
+      },
+      {
+        "name": "0002-ae7ee0f9fb6a.patch",
+        "sha256": "71bdd9928081c27f8b0f6533166655ef75d552149016b2157443150d16972518"
+      },
+      {
+        "name": "0003-915f1376af63.patch",
+        "sha256": "0f6b999126915aae8c3caa567fcacb3f85ce600ebad8d2735d4a2aea0597f18f"
+      },
+      {
+        "name": "0004-73ae10c61799.patch",
+        "sha256": "b310d51d880a74b90d41b38ae634842bac084b919dbc564c1a53b06b0162bd8b"
+      },
+      {
+        "name": "0005-5ad25cae0e4a.patch",
+        "sha256": "fc05113946f886745f4f85619d29a1a099cb551b30c55e057a99beef131d8f68"
+      },
+      {
+        "name": "0006-53f3f30bdd96.patch",
+        "sha256": "4e30b4fb8e97e1a4099bb39f49655b8c28dd959ddc7ae79130bb3e28399c5ecd"
+      },
+      {
+        "name": "0007-d0a6c9fd58ab.patch",
+        "sha256": "24752ca85f34ab364baf5b81b8dd89133c2ccb0e7dd65e63daae43f3fc384725"
+      },
+      {
+        "name": "0008-b4a80d1a3e10.patch",
+        "sha256": "28db187c5508358395d2692b173e4432f9eb6c0f56a9fa58fbee2f188af793d7"
+      },
+      {
+        "name": "0009-9ecd8efd56dc.patch",
+        "sha256": "82384cf98df5715ed6bfc1ed6e049c7c5273cd52b15fd70d15749b76d13d4273"
+      },
+      {
+        "name": "0010-80f07dc95126.patch",
+        "sha256": "2898af77b27e393efa785eb176fc4219b00ac02d1962399635049adcd48c6912"
+      },
+      {
+        "name": "0011-096922622e98.patch",
+        "sha256": "1a4be26f31f480c31c4f2475d77e77520bccea73963cee9500cdf0f077021e99"
+      },
+      {
+        "name": "0012-0f92600c8f80.patch",
+        "sha256": "fd5759dc1487cb200abc20632cfef3c0c83ccf95ddbdfa9052ed27209194fe7c"
+      },
+      {
+        "name": "0013-05ce6d169ec6.patch",
+        "sha256": "c11350e3ea899ad43a369ddc777914a29f09ced72c04531b6c358080b5b8b20f"
+      },
+      {
+        "name": "0014-5c3f6d8659ae.patch",
+        "sha256": "84b29cac8b0e65463d7537e1109b431a1917e6d71f7ce8455a88e6dfea30c341"
+      },
+      {
+        "name": "0015-99201c68e96f.patch",
+        "sha256": "c9ee4e79002e7eec0b853da970785a1200a69791f12d23358679e50851fb399f"
+      },
+      {
+        "name": "0016-17b6f0490f95.patch",
+        "sha256": "048567249964965cdd583ed85fa4415394a53966bb20269137517f32e12fd504"
+      },
+      {
+        "name": "0017-020c20a40304.patch",
+        "sha256": "1789ec5b23a4917c0bcc7bd809778389f00b09e0d14beadd1a4474c515796c89"
+      },
+      {
+        "name": "0018-1dcbc0e62af4.patch",
+        "sha256": "d5590c1955220fe4e67579c1247d58a086e99c695fe27acb354240109a2de9e7"
+      },
+      {
+        "name": "0019-9fe7bf88e01a.patch",
+        "sha256": "397407ee78615118a214af373c2760f5d42cfc2b64ba7a99fb784c1a111fcf4c"
+      },
+      {
+        "name": "0020-4e3a2f89e3c4.patch",
+        "sha256": "e202593da80bdb915883f6dc6050ee461b3c2ee85af37075e236fdd221cf8110"
+      },
+      {
+        "name": "0021-3b79ee48c80c.patch",
+        "sha256": "c340afb07fab7ac32cd2fc8c3b5d9d4a135e47ce82024abf99be46c31fc3a1c7"
+      },
+      {
+        "name": "0022-5998ade93549.patch",
+        "sha256": "048f5939b17a767ed7404d6cfdd9936da5496823c5f60395af6612b7914c1d65"
+      },
+      {
+        "name": "0023-6107b8db66a7.patch",
+        "sha256": "b9be59b1f770384d6f1db8f201a85eb60afe9035b8ce20e9c80c78aa5279b3ad"
+      },
+      {
+        "name": "0024-ce804470d151.patch",
+        "sha256": "ad72ca71ad706e11a3fa044e6ff0d8f989d3ec50b522c53eca0d0ee31a2cd875"
+      }
+    ],
+    "warnings": [
+      {
+        "patch": "0004-73ae10c61799.patch",
+        "stderr": "/workspaces/logs/trim-genl-publication/export-with_kho/0004-73ae10c61799.patch:2707: trailing whitespace.\n  \n/workspaces/logs/trim-genl-publication/export-with_kho/0004-73ae10c61799.patch:2892: new blank line at EOF.\n+\nwarning: 2 lines add whitespace errors.\n"
+      }
+    ]
+  }
+}

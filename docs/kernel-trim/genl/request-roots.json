@@ -1,0 +1,138 @@
+{
+  "before_pin": "3b79ee48c80c48117221ad2deb5c2de917aa322e",
+  "source_references": {
+    "net/netlink/af_netlink.c": [
+      {
+        "line": 610,
+        "text": "\t\tatomic_inc(&genl_sk_destructing_cnt);"
+      },
+      {
+        "line": 751,
+        "text": "\t    atomic_dec_return(&genl_sk_destructing_cnt) == 0)"
+      },
+      {
+        "line": 752,
+        "text": "\t\twake_up(&genl_sk_destructing_waitq);"
+      },
+      {
+        "line": 2205,
+        "text": "\t\ttlvlen += netlink_policy_dump_attr_size_estimate(extack->policy);"
+      },
+      {
+        "line": 2237,
+        "text": "\t\tnetlink_policy_dump_write_attr(skb, extack->policy,"
+      }
+    ],
+    "net/core/sock_diag.c": [
+      {
+        "line": 23,
+        "text": "static struct workqueue_struct *broadcast_wq;"
+      },
+      {
+        "line": 27,
+        "text": "u64 __sock_gen_cookie(struct sock *sk)"
+      },
+      {
+        "line": 185,
+        "text": "\tqueue_work(broadcast_wq, &bsk->work);"
+      },
+      {
+        "line": 259,
+        "text": "static int sock_diag_rcv_msg(struct sk_buff *skb, struct nlmsghdr *nlh,"
+      },
+      {
+        "line": 291,
+        "text": "static void sock_diag_rcv(struct sk_buff *skb)"
+      },
+      {
+        "line": 293,
+        "text": "\tnetlink_rcv_skb(skb, &sock_diag_rcv_msg);"
+      },
+      {
+        "line": 296,
+        "text": "static int sock_diag_bind(struct net *net, int group)"
+      },
+      {
+        "line": 325,
+        "text": "static int __net_init diag_net_init(struct net *net)"
+      },
+      {
+        "line": 329,
+        "text": "\t\t.input\t= sock_diag_rcv,"
+      },
+      {
+        "line": 330,
+        "text": "\t\t.bind\t= sock_diag_bind,"
+      },
+      {
+        "line": 345,
+        "text": "\t.init = diag_net_init,"
+      },
+      {
+        "line": 349,
+        "text": "static int __init sock_diag_init(void)"
+      },
+      {
+        "line": 351,
+        "text": "\tbroadcast_wq = alloc_workqueue(\"sock_diag_events\", WQ_PERCPU, 0);"
+      },
+      {
+        "line": 352,
+        "text": "\tBUG_ON(!broadcast_wq);"
+      },
+      {
+        "line": 355,
+        "text": "device_initcall(sock_diag_init);"
+      }
+    ],
+    "net/core/sock.c": [
+      {
+        "line": 2343,
+        "text": "static void __sk_destruct(struct rcu_head *head)"
+      },
+      {
+        "line": 2349,
+        "text": "\tif (sk->sk_destruct)"
+      },
+      {
+        "line": 2350,
+        "text": "\t\tsk->sk_destruct(sk);"
+      },
+      {
+        "line": 2400,
+        "text": "void sk_destruct(struct sock *sk)"
+      },
+      {
+        "line": 2410,
+        "text": "\t\tcall_rcu(&sk->sk_rcu, __sk_destruct);"
+      },
+      {
+        "line": 2412,
+        "text": "\t\t__sk_destruct(&sk->sk_rcu);"
+      },
+      {
+        "line": 2420,
+        "text": "\tif (unlikely(sk->sk_net_refcnt && sock_diag_has_destroy_listeners(sk)))"
+      },
+      {
+        "line": 2421,
+        "text": "\t\tsock_diag_broadcast_destroy(sk);"
+      },
+      {
+        "line": 2423,
+        "text": "\t\tsk_destruct(sk);"
+      },
+      {
+        "line": 2596,
+        "text": "\tnewsk->sk_destruct = NULL;"
+      },
+      {
+        "line": 3691,
+        "text": "\tsk->sk_destruct\t\t=\tsock_def_destruct;"
+      }
+    ]
+  },
+  "decision": "GENL destructor and policy-dump references only serve removed protocol/input paths. sock_diag pernet init registers its input even with INET_DIAG off. Remove diagnostic dispatch/socket/event roots and the socket-free notification branch; preserve direct sk_destruct and shared cookie generation.",
+  "ordinary_linux_control": "The unchanged normal-Linux branches compile with the request/diag symbols present.",
+  "scope": "Actual six reference profiles; optional new Netlink/diagnostic consumers need a source port and new final-link/payload validation."
+}

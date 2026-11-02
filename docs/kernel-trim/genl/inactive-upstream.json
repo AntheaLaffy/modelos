@@ -1,0 +1,20 @@
+{
+  "tested_base": "208ee80f8861d13fdfea0a614651b22af4f34536",
+  "publication_base": "ed1878f5c70df5f60dcb6ed60a21a5ab93b1db56",
+  "changed_files": [
+    "init/Kconfig",
+    "init/Makefile",
+    "init/modelos_dps.c",
+    "init/modelos_dps_cases.h",
+    "init/modelos_dps_handoff.h",
+    "init/modelos_l1/launch.c",
+    "kernel/kexec_handover.c"
+  ],
+  "disabled_in_all_profiles": [
+    "MODELOS_L1",
+    "MODELOS_KEXEC_DPS",
+    "MODELOS_KEXEC_RESIDENT"
+  ],
+  "kho_change": "false RESIDENT condition becomes false RESIDENT-or-DPS; no active source path changes",
+  "active_cpu_service_changed": false
+}

@@ -1,0 +1,31 @@
+{
+  "trim-genl-families": {
+    "object_symbols_present": [
+      "netdev_stat_queue_sum",
+      "tcp_metrics_nl_family",
+      "virtnet_stat_ops"
+    ],
+    "config_sha256": "5ad9b38366dd6549eca6f28574089e716e59ea34ac80c42bd42103ea883e60e6"
+  },
+  "trim-acpi-netlink": {
+    "object_symbols_present": [
+      "acpi_bus_generate_netlink_event",
+      "acpi_thermal_zone_device_hot"
+    ],
+    "config_sha256": "59c91c7035ad2229fef5214cdc7fc460973ace9d5f2a0bcc85d13f51edf85a6b"
+  },
+  "trim-genl-framework": {
+    "object_symbols_present": [
+      "genl_register_family",
+      "genl_notify",
+      "netlink_policy_dump_add_policy",
+      "netlink_ack",
+      "netlink_rcv_skb",
+      "__netlink_dump_start",
+      "sock_diag_init",
+      "sock_diag_rcv",
+      "sock_diag_broadcast_destroy"
+    ],
+    "config_sha256": "59c91c7035ad2229fef5214cdc7fc460973ace9d5f2a0bcc85d13f51edf85a6b"
+  }
+}

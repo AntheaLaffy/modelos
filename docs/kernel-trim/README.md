@@ -7,7 +7,39 @@ are kept separate: prior work motivates the method; only VM logs establish a
 working configuration. Linux and driver sources live outside this repository.
 
 
-## Current checkpoint: device/class and Netlink command source deletion
+## Current checkpoint: Generic Netlink consumers, ACPI events and diagnostics
+
+Linux rebuild pin:
+[`c32c72bb350c2b291bf7e1928dfd46188e01a14e`](https://github.com/yunwei37/linux/commit/c32c72bb350c2b291bf7e1928dfd46188e01a14e).
+NVIDIA remains tested `194190ef8111df5b95eee594b8750afa2646b03f`.
+The export is **23 core patches / 24 with KHO**, both applied cleanly to
+v6.18.57. [Proof](genl/series-application.json), [serving recipe](serving-rebase.md).
+
+Three source commits remove netdev/TCP metrics presentation and the selected
+virtio statistics-query root, ACPI userspace events, then the consumerless Generic
+Netlink/policy units and remaining request/dump/ACK and socket-diagnostic roots.
+TCP caches, page-pool lifecycle, socket destruction, the ACPI notifier chain and
+critical thermal action remain. No panic, replacement stub or new option is added.
+[Consumer evidence and full measurements](genl.md).
+
+CPU C/Rust remain **609 KiB**; real CPU Qwen TCP falls
+**929 → 917 KiB**, sized symbols
+**14265 → 14112**.
+Each cut passes six builds, five four-worker KVM cold boots, actual 320-token/
+concurrency/lifetime acceptance and exact 2-MiB warm KHO. Normal-Linux object
+controls and a PAGE_POOL=y kernel-only object control also pass.
+[Three-stage data](genl/summary.json), [public-pin/source proof](genl/publication.json).
+
+KHO costs CPU **4096 compressed / 2272 ELF bytes**,
+RM **0 compressed / 2328 ELF bytes**.
+The four historical serving symbols remain absent. Raw outgoing Netlink and
+generic kobject sysfs are still explicitly inventoried; this is not a claim
+that every frontend has gone. Dedicated GPU NVTEST remains the serve-owner
+handoff, distinct from L1/DPS execution and the no-GPU fixture SKIP.
+
+<a id="current-checkpoint-deviceclass-and-netlink-command-source-deletion"></a>
+
+## Previous checkpoint: device/class and Netlink command source deletion
 
 Linux rebuild pin:
 [`0fdc1ad915600d46ac95ccf32e3032fd7a702f59`](https://github.com/yunwei37/linux/commit/0fdc1ad915600d46ac95ccf32e3032fd7a702f59).

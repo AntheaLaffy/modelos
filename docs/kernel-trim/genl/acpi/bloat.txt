@@ -1,0 +1,37 @@
+PROFILE modelos-trim-cpu
+add/remove: 0/1 grow/shrink: 0/0 up/down: 0/-26 (-26)
+Function                                     old     new   delta
+__initstub__kmod_acpi__424_183_acpi_event_init5      26       -     -26
+Total: Before=2617558, After=2617532, chg -0.00%
+
+PROFILE modelos-trim-cpu-rust
+add/remove: 0/1 grow/shrink: 0/0 up/down: 0/-26 (-26)
+Function                                     old     new   delta
+__initstub__kmod_acpi__424_183_acpi_event_init5      26       -     -26
+Total: Before=2618587, After=2618561, chg -0.00%
+
+PROFILE modelos-serve-rebase-probe
+add/remove: 0/3 grow/shrink: 0/0 up/down: 0/-217 (-217)
+Function                                     old     new   delta
+acpi_event_mcgrps                             17       -     -17
+acpi_event_init                               40       -     -40
+acpi_event_genl_family                       160       -    -160
+Total: Before=3255711, After=3255494, chg -0.01%
+
+PROFILE modelos-trim-nvidia-gpu
+add/remove: 0/1 grow/shrink: 0/0 up/down: 0/-26 (-26)
+Function                                     old     new   delta
+__initstub__kmod_acpi__424_183_acpi_event_init5      26       -     -26
+Total: Before=15327835, After=15327809, chg -0.00%
+
+PROFILE modelos-kho-receiver
+add/remove: 0/1 grow/shrink: 0/0 up/down: 0/-26 (-26)
+Function                                     old     new   delta
+__initstub__kmod_acpi__424_183_acpi_event_init5      26       -     -26
+Total: Before=2623176, After=2623150, chg -0.00%
+
+PROFILE modelos-kho-nvidia
+add/remove: 0/1 grow/shrink: 0/0 up/down: 0/-26 (-26)
+Function                                     old     new   delta
+__initstub__kmod_acpi__424_183_acpi_event_init5      26       -     -26
+Total: Before=15333434, After=15333408, chg -0.00%

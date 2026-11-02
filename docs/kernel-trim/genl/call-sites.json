@@ -1,0 +1,77 @@
+{
+  "drivers/acpi/ac.c": {
+    "excluded_calls": 1,
+    "hot_callback_excluded": false
+  },
+  "drivers/acpi/acpi_pad.c": {
+    "excluded_calls": 1,
+    "hot_callback_excluded": false
+  },
+  "drivers/acpi/battery.c": {
+    "excluded_calls": 1,
+    "hot_callback_excluded": false
+  },
+  "drivers/acpi/button.c": {
+    "excluded_calls": 1,
+    "hot_callback_excluded": false
+  },
+  "drivers/acpi/event.c": {
+    "removed": "GENL producer, stub variant, family init and initcall; kernel blocking notifier chain unchanged"
+  },
+  "drivers/acpi/processor_driver.c": {
+    "excluded_calls": 4,
+    "hot_callback_excluded": false
+  },
+  "drivers/acpi/thermal.c": {
+    "excluded_calls": 2,
+    "hot_callback_excluded": true
+  },
+  "drivers/hwmon/acpi_power_meter.c": {
+    "excluded_calls": 1,
+    "hot_callback_excluded": false
+  },
+  "drivers/pci/hotplug/acpiphp_ibm.c": {
+    "excluded_calls": 1,
+    "hot_callback_excluded": false
+  },
+  "drivers/platform/x86/asus-laptop.c": {
+    "excluded_calls": 1,
+    "hot_callback_excluded": false
+  },
+  "drivers/platform/x86/eeepc-laptop.c": {
+    "excluded_calls": 1,
+    "hot_callback_excluded": false
+  },
+  "drivers/platform/x86/lenovo/thinkpad_acpi.c": {
+    "excluded_calls": 2,
+    "hot_callback_excluded": false
+  },
+  "drivers/platform/x86/quickstart.c": {
+    "excluded_calls": 1,
+    "hot_callback_excluded": false
+  },
+  "drivers/platform/x86/samsung-galaxybook.c": {
+    "excluded_calls": 1,
+    "hot_callback_excluded": false
+  },
+  "drivers/platform/x86/sony-laptop.c": {
+    "excluded_calls": 1,
+    "hot_callback_excluded": false
+  },
+  "drivers/platform/x86/toshiba_acpi.c": {
+    "excluded_calls": 2,
+    "hot_callback_excluded": false
+  },
+  "drivers/platform/x86/toshiba_haps.c": {
+    "excluded_calls": 1,
+    "hot_callback_excluded": false
+  },
+  "drivers/platform/x86/wmi.c": {
+    "excluded_calls": 1,
+    "hot_callback_excluded": false
+  },
+  "drivers/power/reset/pwr-mlxbf.c": {
+    "unselected_in_reference_configs": true,
+    "reason": "BlueField power driver and its GPIO platform dependencies are absent from all shipped x86 reference configs; additional COMPILE_TEST selections need consumer validation."
+  }
+}
