@@ -432,8 +432,23 @@
       "scope": "Independent direct-dma and flush-owner cubin/watchdog/root-free passes. Three actual VA reservations reclaim to zero; separate 4096-byte flush page is PCI-device-owned through shutdown. Not a combined result, no PCI-removal gate and not RM-free",
       "control_boundary": "Owner launch interval observes zero instrumented RM sends/replies/MMIO reads/writes; direct consumer writes excluded, initialization/teardown remain 201/217 messages. Not OS performance evidence",
       "MMIO": "17478 written offset/width pairs lie in PRAMIN, 262 distinct observed offsets outside; variable timer/flush-DMA/FSP data require protocol and live ownership, not blind replay",
-      "A13": "Owner now publishes exact section families and lossless ELF materialization support; independent audit closure not inferred",
+      "A13": "Latest audit confirms family-summed .data is still mislabeled: e.g. direct-dma capsule 735968 = exact .data 636992 + .data..percpu 98976. Existing A13 remains open; lossless ELF storage is valid and separate from label correctness",
       "test_lane_executed": false
+    },
+    "patched_FP32_backend": {
+      "owner": "megakernel/backend lane",
+      "source": "docs/megakernel/README.md#step-4-alpindale-numerical-failure-resolved-in-an-explicit-fp32-mode",
+      "status": "owner_stock_GPU_numerical_pass_new_precision_mode",
+      "receipt_sha256": {
+        "docs/megakernel/results/qwen-fp32/correctness.json": "7076b87487bd0bf70c3ae9786eccbbdb920c5f3716308ce4aba8649a13a55183",
+        "docs/megakernel/results/qwen-fp32/metrics.json": "05e5923989ae01d75e7c88a722d7b6524c294b40e0fa55d78d5149d0bd408fbc"
+      },
+      "tokens_checked_against_pinned_FP32_reference": 320,
+      "B1_128_128_samples": 3,
+      "B1_median_output_tps": 470.4911774615473,
+      "B16": "unsupported",
+      "scope": "New patched activation/KV FP32 mode plus barrier change; all original BF16 and padded-timing negatives retained. Bounded run liveness only, not universal race proof. No native ModelOS/same-engine OS or SLO acceptance; DPS remains owner selected candidate",
+      "executed_by_test_lane": false
     }
   },
   "l1_wrapper_followup": {
@@ -502,6 +517,15 @@
       "test_selector": "Closed: fifteen-patch record selector and prior 11/13 schemas independently checked",
       "serve_perf_A12": "Archived-input frozen-protocol regeneration misses serve/perf/metrics.py; fresh baseline recipe writes output before mkdir. Owner correction; frozen client itself passes CPU metric witness",
       "performance_A07_A08_A09": "Future frozen client corrects actual-send TTFT/open-loop window; historical perf source/results migration and interval clipping remain open"
+    },
+    "controls_backend_refresh": {
+      "source": "docs/audit/2026-11-01-controls-backend.md",
+      "sha256": "2c7af97fbd06aecd121374e2206743a1d06334a4d8f20d1f68f1bce4499c2616",
+      "scope": "Published audit readback; no audit/GPU rerun by test lane",
+      "test_selector": "17-patch source/hash provenance and prior full CPU result independently checked; selector subdetail remains closed",
+      "L2_A13": "Open: exact vs family labels persist in four new variants; owner renames/regenerates with historical receipts retained",
+      "mature_backend": "Stock DPS and patched FP32 AlpinDale numerics pass within recorded precision/shapes; native replay/same-engine OS and SLO gates remain pending",
+      "protected_design": "A10 stale CPU/GPU/receiver/C2/isolation statuses remain coordinator-owned"
     }
   }
 }

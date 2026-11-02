@@ -1,0 +1,33 @@
+{
+  "status": "pass",
+  "scope": "CPU-only committed GPU-owner array readback, separate from executed CPU suites; no GPU execution or OS/performance acceptance",
+  "fresh_cpu_run": "2026-11-01-015157Z-2575733",
+  "fresh_reference_sha256": "4d6064a1426d9b06c9b6c3dff9d3f9f3acdc4d2832fabcd38eeff3232c0d6bd1",
+  "long_reference": "docs/gpu-serve/l1-parallel-128-reference.json",
+  "long_reference_sha256": "774d65f40cc191a4fef35c3f68c155b343fef151ab2a86f9505f8b2d76ceff8c",
+  "checks": [
+    {
+      "backend": "qwen-fp32",
+      "short_tokens": 320,
+      "timed_outputs": 3,
+      "tokens_per_timed_output": 128,
+      "actual_arrays_equal": true,
+      "published_receipt_sha256": {
+        "docs/megakernel/results/qwen-fp32/correctness.json": "7076b87487bd0bf70c3ae9786eccbbdb920c5f3716308ce4aba8649a13a55183",
+        "docs/megakernel/results/qwen-fp32/metrics.json": "05e5923989ae01d75e7c88a722d7b6524c294b40e0fa55d78d5149d0bd408fbc"
+      }
+    },
+    {
+      "backend": "qwen-dps",
+      "short_tokens": 320,
+      "timed_outputs": 3,
+      "tokens_per_timed_output": 128,
+      "actual_arrays_equal": true,
+      "published_receipt_sha256": {
+        "docs/megakernel/results/qwen-dps/correctness.json": "8a287350728f34fd6b5645f626eb63f92c4f86d85df6e9599683370467c22bf8",
+        "docs/megakernel/results/qwen-dps/metrics.json": "b52124bb921cc268be75071e76c6deada3ac8bfff77dd659ac0b5600ad215a0e"
+      }
+    }
+  ],
+  "auxiliary_readback_correction": "Initial readback assumed top-level output_ids and raised KeyError; corrected to actual cases[0].output_ids. CPU suites were unaffected; all array checks now pass"
+}

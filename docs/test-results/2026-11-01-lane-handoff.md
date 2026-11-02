@@ -1,6 +1,6 @@
 # Owning-lane handoff — 2026-11-01
 
-Fresh full run `2026-11-01-011621Z-2457003` at `feb47fd2a4c8ca6e3c2bad07149baf77f2cf73fa`: **PASS**. No GPU was accessed.
+Fresh full run `2026-11-01-015157Z-2575733` at `d9ee38507b2d35ad8b65e7214a43ce7a6d1db659`: **PASS**. No GPU was accessed.
 
 | Owner | Result and remaining boundary |
 | --- | --- |
@@ -13,8 +13,8 @@ Fresh full run `2026-11-01-011621Z-2457003` at `feb47fd2a4c8ca6e3c2bad07149baf77
 | performance / backend | Full matched protocol remains not_run. Quote 48 requires qualified mature megakernel or standard fast-kernel Graph engine selection and port qualification; handwritten paths are functional/size only. Stock CUDA same-arithmetic control checks 448 tokens but not the HTTP/TCP/gateway or SLO path; the native comparison is an earlier run and not OS benefit. Specialized megakernel correctness failures stay excluded from wins. A07/A08/A09: actual-send TTFT versus planned arrival, half-open N/rate goodput window excluding drain, intersect/clip trace intervals; owners recalculate owned measurements while preserving history. |
 | Claude / coordinator | Protected design still has stale receiver/test status and inconsistent warm-C2 completion wording versus D2 request-state/K2-equivalent requirements. Reconcile from exact current evidence; C1 unproved, C2 partial, C3 deferred. Test lane edits no protected files. |
 
-[Current summary](2026-11-01-summary.md), [raw static proof](2026-11-01-011621Z-2457003/evidence/kernel-image.json),
-[actual runtime](2026-11-01-011621Z-2457003/evidence/integration-results.json), [source/cleanup](2026-11-01-011621Z-2457003/source-provenance.json),
+[Current summary](2026-11-01-summary.md), [raw static proof](2026-11-01-015157Z-2575733/evidence/kernel-image.json),
+[actual runtime](2026-11-01-015157Z-2575733/evidence/integration-results.json), [source/cleanup](2026-11-01-015157Z-2575733/source-provenance.json),
 [GPU owner paths](2026-11-01-gpu-status.json), [ENOSPC attempt](2026-11-01-215247Z-1647057/run.json).
 
 Backend owner follow-up ([latest qualification](../megakernel/README.md)):
@@ -45,6 +45,20 @@ Direct-dma reclaims three live VA reservations to zero; a separate flush-owner
 variant keeps one required coherent page at PCI-device lifetime. These scoped
 passes are independent, not a combined RM-free result; PCI removal is untested.
 Launch counters cover instrumented RM accesses and exclude direct consumer
-writes; initialization/teardown still retain 201/217 messages. Exact section
-and lossless-ELF materialization fixes are now owner-published; A13 independent
-audit closure is not inferred here. Standalone RM-free L2 remains pending.
+writes; initialization/teardown still retain 201/217 messages. Lossless-ELF storage is independently verified; section labels still mix
+families and exact sections. The latest audit confirms A13 remains open: direct-
+dma `.data` 735968 includes exact `.data` 636992 and percpu 98976. Standalone RM-free L2 remains pending.
+
+Latest audit/backend refresh ([controls/backend audit](../audit/2026-11-01-controls-backend.md)):
+A13 remains with L2: rename exact/family fields and regenerate capsules,
+retaining historical evidence. Verified lossless ELF storage does not fix
+that label error. A03/A05/A06, A07/A08/A09, A10, A12, A17 and A18 retain their
+existing owners and boundaries; the test-owned selector subdetail stays closed.
+
+The later explicit AlpinDale FP32 activation/KV mode now passes stock-GPU
+320/320 short-reference and three 128-token outputs; DPS remains the selected
+native-port candidate. The new mode does not qualify old BF16 modes or
+retroactively remove the padded timing stall. Native replay, whole-path
+same-engine OS/SLO acceptance and C1 remain pending. This test lane checked
+the published arrays against the fresh CPU and versioned 128-input references:
+[readback receipt](2026-11-01-015157Z-2575733/backend-readback.json). No GPU ran.

@@ -216,13 +216,13 @@ failure are in the dated summary under `docs/test-results/`; historical
 October 31 static failures remain immutable.
 
 The [November 1 consolidated CPU rerun](test-results/2026-11-01-summary.md),
-`2026-11-01-011621Z-2457003` at project `feb47fd2`, is **PASS**.
+`2026-11-01-015157Z-2575733` at project `d9ee3850`, is **PASS**.
 It applies 17 official core patches from trim pin `f1524636` to
 fresh v6.18.57; actual tree `c6d8a9af6e76523735339efd992be87bfe0632bd` and the full ordered patch-hash list
 match the controls record during the run. Unit, both C/Rust build/static/KVM
 profiles and serving source `805e7ba2` pass. Forbidden entry symbols are
 absent; 5x64 equality, concurrency/cancel and 100-request balance pass.
-The preceding 010052Z/002819Z fifteen-patch and 001401Z thirteen-patch passes,
+The preceding 011621Z seventeen-patch, 010052Z/002819Z fifteen-patch and 001401Z thirteen-patch passes,
 earlier successes, ENOSPC attempt and static failures remain separate
 records. This is CPU functional acceptance, not the Rust/mature-GPU target
 or proof of C1/C2/C3. No GPU or full matched performance experiment was run
@@ -296,8 +296,13 @@ lane independently read the committed arrays against this fresh CPU
 reference without running a GPU. B16 remains unsupported; native replay and
 the same-engine Linux/ModelOS/SLO comparison remain pending, so C1 is still
 not demonstrated. Stock direct-ID delivery is not the HTTP/TCP serving path.
-AlpinDale's original and corrected-head variants still fail full five-stream
-qualification; its padded timing guest stalled, leaving timing unknown.
+AlpinDale's original BF16 and corrected-head BF16 variants still fail full
+five-stream qualification; its padded timing guest stalled, leaving timing
+unknown. A later explicitly patched FP32 activation/KV mode checks all
+320 short-reference tokens and three 128/128 timed outputs against FP32,
+with bounded liveness. It does not retroactively qualify BF16 or prove the
+barrier universally race-free. Both candidates still need native execution;
+DPS remains the owner's selected port candidate.
 Mirage's first guest failed before graph compilation on a Transformers
 compatibility issue, with an isolated-dependency retry pending. These
 failures belong to the backend owner. AutoMegaKernel's import still omits

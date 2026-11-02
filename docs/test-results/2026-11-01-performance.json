@@ -2,7 +2,7 @@
   "suite": "performance",
   "status": "not_run",
   "pass": null,
-  "commit": "feb47fd2a4c8ca6e3c2bad07149baf77f2cf73fa",
+  "commit": "d9ee38507b2d35ad8b65e7214a43ce7a6d1db659",
   "reason": "Protocol only; qualified same-backend service, controlled hardware and frozen workload/tuning manifests are prerequisites",
   "design_sha256": "e1cc2a071f65f058c3ba89fe6b8b069b40547512aff5d530ba49549e82d6f42e",
   "design_source": "docs/design.md sections 0, 2 and 12; quotes 41/45 make performance and measured launch mechanisms primary, with C3 deferred. Sampling choices are test-lane proposals.",
