@@ -1,0 +1,94 @@
+{
+  "snapshot_utc": "2026-11-02T02:29:06.821258+00:00",
+  "linux_pin": "0fdc1ad915600d46ac95ccf32e3032fd7a702f59",
+  "historical_route_test_base": "9fe7bf88e01a04ac7c83531162c0322899b553b6",
+  "combined_application_base": "0c7dafd4a4c6de250474f5d32f2b271dafd6ff8d",
+  "driver_tested_pin": "194190ef8111df5b95eee594b8750afa2646b03f",
+  "observed_fork_refs": {
+    "linux": {
+      "url": "https://github.com/yunwei37/linux.git",
+      "ref": "refs/heads/modelos/v6.18.57",
+      "observed_head": "0fdc1ad915600d46ac95ccf32e3032fd7a702f59"
+    },
+    "nvidia": {
+      "url": "https://github.com/yunwei37/open-gpu-kernel-modules.git",
+      "ref": "refs/heads/modelos/615.78.08",
+      "observed_head": "84953c21eafc8daa24fa341caa9627a98789aaaf"
+    }
+  },
+  "source_commits": {
+    "attributes": {
+      "tested_base": "f152463669f2e3d20b6bdb814b33e6f65784d218",
+      "public_commit": "1dcbc0e62af413efce27e2ada5473e95f48ce7de",
+      "tested_patch_id": "6de1a4c275213be60b9d7627aac4507b04ad65c6",
+      "public_patch_id": "6de1a4c275213be60b9d7627aac4507b04ad65c6",
+      "same_patch": true
+    },
+    "receive": {
+      "tested_base": "1dcbc0e62af413efce27e2ada5473e95f48ce7de",
+      "public_commit": "9fe7bf88e01a04ac7c83531162c0322899b553b6",
+      "tested_patch_id": "d8c09740211d812e3767baec93487b02ea85bc19",
+      "public_patch_id": "d8c09740211d812e3767baec93487b02ea85bc19",
+      "same_patch": true
+    },
+    "route": {
+      "tested_base": "0c7dafd4a4c6de250474f5d32f2b271dafd6ff8d",
+      "public_commit": "4e3a2f89e3c4c589c62b73e98a907fe2f21ad040",
+      "tested_patch_id": "8bef5af933dd2a3623de0e7a1ccbe47b24712808",
+      "public_patch_id": "8bef5af933dd2a3623de0e7a1ccbe47b24712808",
+      "same_patch": true
+    }
+  },
+  "metadata_only_files_after_last_cut": [
+    "Documentation/modelos-trim-series.rst",
+    "tools/modelos/trim-series"
+  ],
+  "tracked_linux_source_clean": true,
+  "public_cpu": {
+    "candidate_sha256": "1dc06d5826d7db51fe63f0dd18bde4d12d10eb4f66bcaba3b21dfaa639d6ef07",
+    "public_sha256": "1dc06d5826d7db51fe63f0dd18bde4d12d10eb4f66bcaba3b21dfaa639d6ef07",
+    "byte_identical": true,
+    "equal_fields": [
+      "bzImage_bytes",
+      "vmlinux_bytes",
+      "defined_sized_symbols",
+      "text_symbols",
+      "config_sha256",
+      "sections"
+    ],
+    "candidate_version": "Linux version 6.18.57+ (root@coder-21b4f7a2-4aca-4772-91b6-de8764c961b4-d7dcfd76f-5dvm6) (Debian clang version 19.1.7 (3+b1), Debian LLD 19.1.7) #21 SMP Mon Nov  2 01:36:17 UTC 2026",
+    "public_version": "Linux version 6.18.57+ (root@coder-21b4f7a2-4aca-4772-91b6-de8764c961b4-d7dcfd76f-5dvm6) (Debian clang version 19.1.7 (3+b1), Debian LLD 19.1.7) #21 SMP Mon Nov  2 01:36:17 UTC 2026",
+    "interpretation": "Incremental public rebuild; byte_identical is measured explicitly. Source patch identity, artifact metrics and boot results do not assert a clean build.",
+    "cold_busy_cpus_20s": [
+      0,
+      1,
+      2,
+      3
+    ],
+    "console_sha256": "179b2749d616064d414f5d0dadcdec31418cbae6e02d2c077f310c9f95911acd",
+    "entry_audit": {
+      "file": "/workspaces/build/modelos-trim-cpu/vmlinux",
+      "default_user_gdt": {
+        "4": "0x0",
+        "5": "0x0",
+        "6": "0x0"
+      },
+      "remaining_user_entry_symbols": [],
+      "cpu_syscall_return_instructions": [],
+      "kernel_iret_instructions": 6,
+      "definition": "Static final-ELF check, not a runtime transition counter or hardware proof. Kernel IRET remains for IRQ/NMI return."
+    }
+  },
+  "gpu_hardware": {
+    "work_performed": false,
+    "dedicated_nvtest_pass_in_shared_reports": false,
+    "searched_paths": [
+      "docs/gpu-serve",
+      "docs/test-results",
+      "serve",
+      "tests"
+    ],
+    "handoff": "serve lane; README Exactly what the serve lane should run"
+  },
+  "shared_main_sync": "Owned tracked changes were saved/restored alone. git pull --rebase origin main succeeded as a fast-forward to 526c2af; all foreign paths were preserved."
+}

@@ -1,0 +1,218 @@
+{
+  "modelos-trim-cpu": {
+    "profile": "modelos-trim-cpu",
+    "linux_archive_inputs": {
+      "arch/x86/boot": {
+        "objects": 2,
+        "object_file_bytes": 9736,
+        "main_source_full_lines": 0
+      },
+      "arch/x86/entry": {
+        "objects": 2,
+        "object_file_bytes": 36504,
+        "main_source_full_lines": 1675
+      },
+      "arch/x86/kernel": {
+        "objects": 98,
+        "object_file_bytes": 2312108,
+        "main_source_full_lines": 55458
+      },
+      "arch/x86/lib": {
+        "objects": 18,
+        "object_file_bytes": 100560,
+        "main_source_full_lines": 4434
+      },
+      "arch/x86/mm": {
+        "objects": 13,
+        "object_file_bytes": 361816,
+        "main_source_full_lines": 12757
+      },
+      "arch/x86/realmode": {
+        "objects": 2,
+        "object_file_bytes": 37784,
+        "main_source_full_lines": 242
+      },
+      "arch/x86/virt": {
+        "objects": 1,
+        "object_file_bytes": 9524,
+        "main_source_full_lines": 45
+      },
+      "drivers": {
+        "objects": 245,
+        "object_file_bytes": 3241448,
+        "main_source_full_lines": 135619
+      },
+      "init": {
+        "objects": 5,
+        "object_file_bytes": 86604,
+        "main_source_full_lines": 2366
+      },
+      "kernel": {
+        "objects": 95,
+        "object_file_bytes": 2437820,
+        "main_source_full_lines": 121156
+      },
+      "lib": {
+        "objects": 89,
+        "object_file_bytes": 1031628,
+        "main_source_full_lines": 40611
+      },
+      "mm": {
+        "objects": 26,
+        "object_file_bytes": 857532,
+        "main_source_full_lines": 49161
+      }
+    },
+    "nvidia_core_inputs": {},
+    "definition": "Pre-link input accounting, not resident machine-code size. ThinLTO object bytes include LLVM IR and metadata. NVIDIA core source lines include full selected C/generated inputs, not preprocessed/live LOC; final GC discards code. Archive parents are not double-counted."
+  },
+  "modelos-serve-rebase-probe": {
+    "profile": "modelos-serve-rebase-probe",
+    "linux_archive_inputs": {
+      "arch/x86/boot": {
+        "objects": 2,
+        "object_file_bytes": 5720,
+        "main_source_full_lines": 0
+      },
+      "arch/x86/entry": {
+        "objects": 2,
+        "object_file_bytes": 31368,
+        "main_source_full_lines": 1675
+      },
+      "arch/x86/kernel": {
+        "objects": 102,
+        "object_file_bytes": 1616968,
+        "main_source_full_lines": 57161
+      },
+      "arch/x86/lib": {
+        "objects": 20,
+        "object_file_bytes": 97176,
+        "main_source_full_lines": 4785
+      },
+      "arch/x86/mm": {
+        "objects": 13,
+        "object_file_bytes": 236984,
+        "main_source_full_lines": 12757
+      },
+      "arch/x86/realmode": {
+        "objects": 2,
+        "object_file_bytes": 26720,
+        "main_source_full_lines": 242
+      },
+      "arch/x86/virt": {
+        "objects": 1,
+        "object_file_bytes": 3032,
+        "main_source_full_lines": 45
+      },
+      "drivers": {
+        "objects": 286,
+        "object_file_bytes": 3307064,
+        "main_source_full_lines": 187004
+      },
+      "init": {
+        "objects": 7,
+        "object_file_bytes": 80408,
+        "main_source_full_lines": 3068
+      },
+      "kernel": {
+        "objects": 96,
+        "object_file_bytes": 2097512,
+        "main_source_full_lines": 124559
+      },
+      "lib": {
+        "objects": 101,
+        "object_file_bytes": 591368,
+        "main_source_full_lines": 47076
+      },
+      "mm": {
+        "objects": 26,
+        "object_file_bytes": 492896,
+        "main_source_full_lines": 49161
+      },
+      "net": {
+        "objects": 105,
+        "object_file_bytes": 2079304,
+        "main_source_full_lines": 157542
+      }
+    },
+    "nvidia_core_inputs": {},
+    "definition": "Pre-link input accounting, not resident machine-code size. ThinLTO object bytes include LLVM IR and metadata. NVIDIA core source lines include full selected C/generated inputs, not preprocessed/live LOC; final GC discards code. Archive parents are not double-counted."
+  },
+  "modelos-trim-nvidia-gpu": {
+    "profile": "modelos-trim-nvidia-gpu",
+    "linux_archive_inputs": {
+      "arch/x86/boot": {
+        "objects": 2,
+        "object_file_bytes": 9736,
+        "main_source_full_lines": 0
+      },
+      "arch/x86/entry": {
+        "objects": 2,
+        "object_file_bytes": 36504,
+        "main_source_full_lines": 1675
+      },
+      "arch/x86/kernel": {
+        "objects": 103,
+        "object_file_bytes": 2430868,
+        "main_source_full_lines": 57552
+      },
+      "arch/x86/lib": {
+        "objects": 18,
+        "object_file_bytes": 100560,
+        "main_source_full_lines": 4434
+      },
+      "arch/x86/mm": {
+        "objects": 13,
+        "object_file_bytes": 361824,
+        "main_source_full_lines": 12757
+      },
+      "arch/x86/realmode": {
+        "objects": 2,
+        "object_file_bytes": 37784,
+        "main_source_full_lines": 242
+      },
+      "arch/x86/virt": {
+        "objects": 1,
+        "object_file_bytes": 9524,
+        "main_source_full_lines": 45
+      },
+      "drivers": {
+        "objects": 279,
+        "object_file_bytes": 4375960,
+        "main_source_full_lines": 174054
+      },
+      "drivers/modelos-nvidia": {
+        "objects": 53,
+        "object_file_bytes": 25185792,
+        "main_source_full_lines": 32397
+      },
+      "init": {
+        "objects": 5,
+        "object_file_bytes": 86604,
+        "main_source_full_lines": 2366
+      },
+      "kernel": {
+        "objects": 96,
+        "object_file_bytes": 2471788,
+        "main_source_full_lines": 122933
+      },
+      "lib": {
+        "objects": 89,
+        "object_file_bytes": 1032740,
+        "main_source_full_lines": 40611
+      },
+      "mm": {
+        "objects": 26,
+        "object_file_bytes": 857540,
+        "main_source_full_lines": 49161
+      }
+    },
+    "nvidia_core_inputs": {
+      "main_source_files": 1101,
+      "main_source_full_lines": 854689,
+      "native_input_objects": 1101,
+      "native_input_object_file_bytes": 29958672
+    },
+    "definition": "Pre-link input accounting, not resident machine-code size. ThinLTO object bytes include LLVM IR and metadata. NVIDIA core source lines include full selected C/generated inputs, not preprocessed/live LOC; final GC discards code. Archive parents are not double-counted."
+  }
+}

@@ -1,0 +1,38 @@
+{
+  "not_removed_or_shared": {
+    "generic_kobject_sysfs": {
+      "kobj_attr_show": 19,
+      "kobj_attr_store": 19,
+      "kobj_sysfs_ops": 16
+    },
+    "registered_route_table_callbacks": {},
+    "socket_notify_helpers": {
+      "genl_register_family": 1205,
+      "rtmsg_ifinfo": 24,
+      "rtmsg_ifinfo_build_skb": 3032,
+      "rtmsg_ifinfo_event": 91,
+      "rtmsg_ifinfo_send": 22,
+      "rtnl_notify": 41
+    },
+    "kernel_tcp_and_static_ip": {
+      "devinet_ioctl": 1109,
+      "fib_table_lookup": 760,
+      "ip_auto_config": 1945,
+      "ip_route_output_key_hash_rcu": 1212,
+      "tcp_recvmsg": 2282,
+      "tcp_sendmsg": 59
+    }
+  },
+  "retained_internal_consumers": {
+    "__netlink_kernel_create": 1118,
+    "genl_register_family": 1205,
+    "bus_probe_device": 138,
+    "driver_attach": 21,
+    "driver_detach": 114,
+    "device_release": 104,
+    "device_namespace": 26,
+    "device_get_ownership": 24,
+    "class_release": 32,
+    "class_child_ns_type": 12
+  }
+}

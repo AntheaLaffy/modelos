@@ -1,0 +1,977 @@
+{
+  "construction_recovery": "Round 2 handled two debug/non-debug definitions of rtnl_net_cmp_locks. Some earlier files in that interrupted round had already been written; they are recorded as already guarded when the round resumed. No guest runtime was started on the intermediate source.",
+  "rounds": {
+    "guarded-round-1": 56,
+    "guarded-round-2": 53,
+    "guarded-round-3": 28,
+    "guarded-round-4": 17,
+    "guarded-round-5": 9,
+    "guarded-round-6": 4,
+    "guarded-round-7": 1
+  },
+  "definitions": [
+    {
+      "file": "net/core/neighbour.c",
+      "function": "neigh_add",
+      "unprocessed_body_lines": 179
+    },
+    {
+      "file": "net/core/neighbour.c",
+      "function": "neigh_delete",
+      "unprocessed_body_lines": 64
+    },
+    {
+      "file": "net/core/neighbour.c",
+      "function": "neigh_dump_info",
+      "unprocessed_body_lines": 48
+    },
+    {
+      "file": "net/core/neighbour.c",
+      "function": "neigh_get",
+      "unprocessed_body_lines": 87
+    },
+    {
+      "file": "net/core/neighbour.c",
+      "function": "neightbl_dump_info",
+      "unprocessed_body_lines": 72
+    },
+    {
+      "file": "net/core/neighbour.c",
+      "function": "neightbl_set",
+      "unprocessed_body_lines": 164
+    },
+    {
+      "file": "net/core/net_namespace.c",
+      "function": "rtnl_net_dumpid",
+      "unprocessed_body_lines": 32
+    },
+    {
+      "file": "net/core/net_namespace.c",
+      "function": "rtnl_net_getid",
+      "unprocessed_body_lines": 77
+    },
+    {
+      "file": "net/core/net_namespace.c",
+      "function": "rtnl_net_newid",
+      "unprocessed_body_lines": 60
+    },
+    {
+      "file": "net/core/rtnetlink.c",
+      "function": "__rtnl_newlink",
+      "unprocessed_body_lines": 61
+    },
+    {
+      "file": "net/core/rtnetlink.c",
+      "function": "rtnetlink_dump_start",
+      "unprocessed_body_lines": 13
+    },
+    {
+      "file": "net/core/rtnetlink.c",
+      "function": "rtnl_bridge_dellink",
+      "unprocessed_body_lines": 74
+    },
+    {
+      "file": "net/core/rtnetlink.c",
+      "function": "rtnl_bridge_getlink",
+      "unprocessed_body_lines": 59
+    },
+    {
+      "file": "net/core/rtnetlink.c",
+      "function": "rtnl_bridge_setlink",
+      "unprocessed_body_lines": 79
+    },
+    {
+      "file": "net/core/rtnetlink.c",
+      "function": "rtnl_calcit",
+      "unprocessed_body_lines": 39
+    },
+    {
+      "file": "net/core/rtnetlink.c",
+      "function": "rtnl_dellinkprop",
+      "unprocessed_body_lines": 5
+    },
+    {
+      "file": "net/core/rtnetlink.c",
+      "function": "rtnl_dump_all",
+      "unprocessed_body_lines": 46
+    },
+    {
+      "file": "net/core/rtnetlink.c",
+      "function": "rtnl_dump_ifinfo",
+      "unprocessed_body_lines": 91
+    },
+    {
+      "file": "net/core/rtnetlink.c",
+      "function": "rtnl_fdb_add",
+      "unprocessed_body_lines": 83
+    },
+    {
+      "file": "net/core/rtnetlink.c",
+      "function": "rtnl_fdb_del",
+      "unprocessed_body_lines": 106
+    },
+    {
+      "file": "net/core/rtnetlink.c",
+      "function": "rtnl_fdb_dump",
+      "unprocessed_body_lines": 78
+    },
+    {
+      "file": "net/core/rtnetlink.c",
+      "function": "rtnl_fdb_get",
+      "unprocessed_body_lines": 95
+    },
+    {
+      "file": "net/core/rtnetlink.c",
+      "function": "rtnl_get_link",
+      "unprocessed_body_lines": 13
+    },
+    {
+      "file": "net/core/rtnetlink.c",
+      "function": "rtnl_get_peer_net",
+      "unprocessed_body_lines": 37
+    },
+    {
+      "file": "net/core/rtnetlink.c",
+      "function": "rtnl_group_dellink",
+      "unprocessed_body_lines": 35
+    },
+    {
+      "file": "net/core/rtnetlink.c",
+      "function": "rtnl_link_get_net_capable",
+      "unprocessed_body_lines": 17
+    },
+    {
+      "file": "net/core/rtnetlink.c",
+      "function": "rtnl_mdb_add",
+      "unprocessed_body_lines": 38
+    },
+    {
+      "file": "net/core/rtnetlink.c",
+      "function": "rtnl_mdb_del",
+      "unprocessed_body_lines": 52
+    },
+    {
+      "file": "net/core/rtnetlink.c",
+      "function": "rtnl_mdb_dump",
+      "unprocessed_body_lines": 42
+    },
+    {
+      "file": "net/core/rtnetlink.c",
+      "function": "rtnl_mdb_get",
+      "unprocessed_body_lines": 39
+    },
+    {
+      "file": "net/core/rtnetlink.c",
+      "function": "rtnl_nets_add",
+      "unprocessed_body_lines": 19
+    },
+    {
+      "file": "net/core/rtnetlink.c",
+      "function": "rtnl_nets_destroy",
+      "unprocessed_body_lines": 11
+    },
+    {
+      "file": "net/core/rtnetlink.c",
+      "function": "rtnl_nets_init",
+      "unprocessed_body_lines": 4
+    },
+    {
+      "file": "net/core/rtnetlink.c",
+      "function": "rtnl_nets_lock",
+      "unprocessed_body_lines": 9
+    },
+    {
+      "file": "net/core/rtnetlink.c",
+      "function": "rtnl_nets_unlock",
+      "unprocessed_body_lines": 9
+    },
+    {
+      "file": "net/core/rtnetlink.c",
+      "function": "rtnl_newlinkprop",
+      "unprocessed_body_lines": 5
+    },
+    {
+      "file": "net/core/rtnetlink.c",
+      "function": "rtnl_stats_dump",
+      "unprocessed_body_lines": 53
+    },
+    {
+      "file": "net/core/rtnetlink.c",
+      "function": "rtnl_stats_get",
+      "unprocessed_body_lines": 51
+    },
+    {
+      "file": "net/core/rtnetlink.c",
+      "function": "rtnl_stats_set",
+      "unprocessed_body_lines": 65
+    },
+    {
+      "file": "net/core/rtnetlink.c",
+      "function": "rtnl_valid_getlink_req",
+      "unprocessed_body_lines": 47
+    },
+    {
+      "file": "net/ipv4/devinet.c",
+      "function": "inet_dump_ifaddr",
+      "unprocessed_body_lines": 4
+    },
+    {
+      "file": "net/ipv4/devinet.c",
+      "function": "inet_dump_ifmcaddr",
+      "unprocessed_body_lines": 4
+    },
+    {
+      "file": "net/ipv4/devinet.c",
+      "function": "inet_netconf_dump_devconf",
+      "unprocessed_body_lines": 68
+    },
+    {
+      "file": "net/ipv4/devinet.c",
+      "function": "inet_netconf_get_devconf",
+      "unprocessed_body_lines": 61
+    },
+    {
+      "file": "net/ipv4/devinet.c",
+      "function": "inet_rtm_deladdr",
+      "unprocessed_body_lines": 56
+    },
+    {
+      "file": "net/ipv4/devinet.c",
+      "function": "inet_rtm_newaddr",
+      "unprocessed_body_lines": 75
+    },
+    {
+      "file": "net/ipv4/fib_frontend.c",
+      "function": "inet_dump_fib",
+      "unprocessed_body_lines": 74
+    },
+    {
+      "file": "net/ipv4/fib_frontend.c",
+      "function": "inet_rtm_delroute",
+      "unprocessed_body_lines": 33
+    },
+    {
+      "file": "net/ipv4/fib_frontend.c",
+      "function": "inet_rtm_newroute",
+      "unprocessed_body_lines": 29
+    },
+    {
+      "file": "net/ipv4/nexthop.c",
+      "function": "rtm_del_nexthop",
+      "unprocessed_body_lines": 36
+    },
+    {
+      "file": "net/ipv4/nexthop.c",
+      "function": "rtm_dump_nexthop",
+      "unprocessed_body_lines": 19
+    },
+    {
+      "file": "net/ipv4/nexthop.c",
+      "function": "rtm_dump_nexthop_bucket",
+      "unprocessed_body_lines": 30
+    },
+    {
+      "file": "net/ipv4/nexthop.c",
+      "function": "rtm_get_nexthop",
+      "unprocessed_body_lines": 45
+    },
+    {
+      "file": "net/ipv4/nexthop.c",
+      "function": "rtm_get_nexthop_bucket",
+      "unprocessed_body_lines": 46
+    },
+    {
+      "file": "net/ipv4/nexthop.c",
+      "function": "rtm_new_nexthop",
+      "unprocessed_body_lines": 40
+    },
+    {
+      "file": "net/ipv4/route.c",
+      "function": "inet_rtm_getroute",
+      "unprocessed_body_lines": 169
+    },
+    {
+      "file": "net/core/neighbour.c",
+      "function": "neigh_dump_table",
+      "unprocessed_body_lines": 40,
+      "already_guarded_after_interrupted_round": true
+    },
+    {
+      "file": "net/core/neighbour.c",
+      "function": "neigh_find_table",
+      "unprocessed_body_lines": 15,
+      "already_guarded_after_interrupted_round": true
+    },
+    {
+      "file": "net/core/neighbour.c",
+      "function": "neigh_valid_dump_req",
+      "unprocessed_body_lines": 60,
+      "already_guarded_after_interrupted_round": true
+    },
+    {
+      "file": "net/core/neighbour.c",
+      "function": "neigh_valid_get_req",
+      "unprocessed_body_lines": 53,
+      "already_guarded_after_interrupted_round": true
+    },
+    {
+      "file": "net/core/neighbour.c",
+      "function": "neightbl_fill_info",
+      "unprocessed_body_lines": 83,
+      "already_guarded_after_interrupted_round": true
+    },
+    {
+      "file": "net/core/neighbour.c",
+      "function": "neightbl_fill_param_info",
+      "unprocessed_body_lines": 28,
+      "already_guarded_after_interrupted_round": true
+    },
+    {
+      "file": "net/core/neighbour.c",
+      "function": "neightbl_valid_dump_info",
+      "unprocessed_body_lines": 23,
+      "already_guarded_after_interrupted_round": true
+    },
+    {
+      "file": "net/core/neighbour.c",
+      "function": "pneigh_dump_table",
+      "unprocessed_body_lines": 39,
+      "already_guarded_after_interrupted_round": true
+    },
+    {
+      "file": "net/core/net_namespace.c",
+      "function": "rtnl_net_dumpid_one",
+      "unprocessed_body_lines": 19,
+      "already_guarded_after_interrupted_round": true
+    },
+    {
+      "file": "net/core/net_namespace.c",
+      "function": "rtnl_net_valid_getid_req",
+      "unprocessed_body_lines": 36,
+      "already_guarded_after_interrupted_round": true
+    },
+    {
+      "file": "net/core/net_namespace.c",
+      "function": "rtnl_valid_dump_net_req",
+      "unprocessed_body_lines": 41,
+      "already_guarded_after_interrupted_round": true
+    },
+    {
+      "file": "net/core/rtnetlink.c",
+      "function": "link_dump_filtered",
+      "unprocessed_body_lines": 10,
+      "already_guarded_after_interrupted_round": false
+    },
+    {
+      "file": "net/core/rtnetlink.c",
+      "function": "linkinfo_to_kind_ops",
+      "unprocessed_body_lines": 18,
+      "already_guarded_after_interrupted_round": false
+    },
+    {
+      "file": "net/core/rtnetlink.c",
+      "function": "rtnl_bridge_notify",
+      "unprocessed_body_lines": 35,
+      "already_guarded_after_interrupted_round": false
+    },
+    {
+      "file": "net/core/rtnetlink.c",
+      "function": "rtnl_changelink",
+      "unprocessed_body_lines": 64,
+      "already_guarded_after_interrupted_round": false
+    },
+    {
+      "file": "net/core/rtnetlink.c",
+      "function": "rtnl_dumpit",
+      "unprocessed_body_lines": 31,
+      "already_guarded_after_interrupted_round": false
+    },
+    {
+      "file": "net/core/rtnetlink.c",
+      "function": "rtnl_fdb_notify",
+      "unprocessed_body_lines": 23,
+      "already_guarded_after_interrupted_round": false
+    },
+    {
+      "file": "net/core/rtnetlink.c",
+      "function": "rtnl_group_changelink",
+      "unprocessed_body_lines": 19,
+      "already_guarded_after_interrupted_round": false
+    },
+    {
+      "file": "net/core/rtnetlink.c",
+      "function": "rtnl_link_get_net_by_nlattr",
+      "unprocessed_body_lines": 17,
+      "already_guarded_after_interrupted_round": false
+    },
+    {
+      "file": "net/core/rtnetlink.c",
+      "function": "rtnl_link_ops_put",
+      "unprocessed_body_lines": 4,
+      "already_guarded_after_interrupted_round": false
+    },
+    {
+      "file": "net/core/rtnetlink.c",
+      "function": "rtnl_linkprop",
+      "unprocessed_body_lines": 47,
+      "already_guarded_after_interrupted_round": false
+    },
+    {
+      "file": "net/core/rtnetlink.c",
+      "function": "rtnl_mdb_valid_dump_req",
+      "unprocessed_body_lines": 22,
+      "already_guarded_after_interrupted_round": false
+    },
+    {
+      "file": "net/core/rtnetlink.c",
+      "function": "rtnl_net_cmp_locks",
+      "unprocessed_body_lines": 5,
+      "already_guarded_after_interrupted_round": false
+    },
+    {
+      "file": "net/core/rtnetlink.c",
+      "function": "rtnl_net_cmp_locks",
+      "unprocessed_body_lines": 15,
+      "already_guarded_after_interrupted_round": false
+    },
+    {
+      "file": "net/core/rtnetlink.c",
+      "function": "rtnl_newlink_create",
+      "unprocessed_body_lines": 75,
+      "already_guarded_after_interrupted_round": false
+    },
+    {
+      "file": "net/core/rtnetlink.c",
+      "function": "rtnl_stats_get_parse",
+      "unprocessed_body_lines": 27,
+      "already_guarded_after_interrupted_round": false
+    },
+    {
+      "file": "net/core/rtnetlink.c",
+      "function": "rtnl_valid_dump_ifinfo_req",
+      "unprocessed_body_lines": 43,
+      "already_guarded_after_interrupted_round": false
+    },
+    {
+      "file": "net/core/rtnetlink.c",
+      "function": "rtnl_valid_stats_req",
+      "unprocessed_body_lines": 28,
+      "already_guarded_after_interrupted_round": false
+    },
+    {
+      "file": "net/core/rtnetlink.c",
+      "function": "valid_bridge_getlink_req",
+      "unprocessed_body_lines": 53,
+      "already_guarded_after_interrupted_round": false
+    },
+    {
+      "file": "net/core/rtnetlink.c",
+      "function": "valid_fdb_dump_legacy",
+      "unprocessed_body_lines": 34,
+      "already_guarded_after_interrupted_round": false
+    },
+    {
+      "file": "net/core/rtnetlink.c",
+      "function": "valid_fdb_dump_strict",
+      "unprocessed_body_lines": 53,
+      "already_guarded_after_interrupted_round": false
+    },
+    {
+      "file": "net/core/rtnetlink.c",
+      "function": "valid_fdb_get_strict",
+      "unprocessed_body_lines": 62,
+      "already_guarded_after_interrupted_round": false
+    },
+    {
+      "file": "net/ipv4/devinet.c",
+      "function": "find_matching_ifa",
+      "unprocessed_body_lines": 14,
+      "already_guarded_after_interrupted_round": false
+    },
+    {
+      "file": "net/ipv4/devinet.c",
+      "function": "inet_dump_addr",
+      "unprocessed_body_lines": 60,
+      "already_guarded_after_interrupted_round": false
+    },
+    {
+      "file": "net/ipv4/devinet.c",
+      "function": "inet_netconf_valid_get_req",
+      "unprocessed_body_lines": 38,
+      "already_guarded_after_interrupted_round": false
+    },
+    {
+      "file": "net/ipv4/devinet.c",
+      "function": "inet_rtm_to_ifa",
+      "unprocessed_body_lines": 62,
+      "already_guarded_after_interrupted_round": false
+    },
+    {
+      "file": "net/ipv4/devinet.c",
+      "function": "inet_validate_rtm",
+      "unprocessed_body_lines": 37,
+      "already_guarded_after_interrupted_round": false
+    },
+    {
+      "file": "net/ipv4/devinet.c",
+      "function": "ip_mc_autojoin_config",
+      "unprocessed_body_lines": 25,
+      "already_guarded_after_interrupted_round": false
+    },
+    {
+      "file": "net/ipv4/fib_frontend.c",
+      "function": "rtm_to_fib_config",
+      "unprocessed_body_lines": 141,
+      "already_guarded_after_interrupted_round": false
+    },
+    {
+      "file": "net/ipv4/nexthop.c",
+      "function": "nexthop_add",
+      "unprocessed_body_lines": 36,
+      "already_guarded_after_interrupted_round": false
+    },
+    {
+      "file": "net/ipv4/nexthop.c",
+      "function": "nexthop_find_group_resilient",
+      "unprocessed_body_lines": 24,
+      "already_guarded_after_interrupted_round": false
+    },
+    {
+      "file": "net/ipv4/nexthop.c",
+      "function": "nh_valid_dump_bucket_req",
+      "unprocessed_body_lines": 37,
+      "already_guarded_after_interrupted_round": false
+    },
+    {
+      "file": "net/ipv4/nexthop.c",
+      "function": "nh_valid_dump_req",
+      "unprocessed_body_lines": 17,
+      "already_guarded_after_interrupted_round": false
+    },
+    {
+      "file": "net/ipv4/nexthop.c",
+      "function": "nh_valid_get_bucket_req",
+      "unprocessed_body_lines": 29,
+      "already_guarded_after_interrupted_round": false
+    },
+    {
+      "file": "net/ipv4/nexthop.c",
+      "function": "rtm_dump_nexthop_bucket_cb",
+      "unprocessed_body_lines": 16,
+      "already_guarded_after_interrupted_round": false
+    },
+    {
+      "file": "net/ipv4/nexthop.c",
+      "function": "rtm_dump_nexthop_cb",
+      "unprocessed_body_lines": 13,
+      "already_guarded_after_interrupted_round": false
+    },
+    {
+      "file": "net/ipv4/nexthop.c",
+      "function": "rtm_dump_nh_ctx",
+      "unprocessed_body_lines": 8,
+      "already_guarded_after_interrupted_round": false
+    },
+    {
+      "file": "net/ipv4/nexthop.c",
+      "function": "rtm_dump_res_bucket_ctx",
+      "unprocessed_body_lines": 8,
+      "already_guarded_after_interrupted_round": false
+    },
+    {
+      "file": "net/ipv4/nexthop.c",
+      "function": "rtm_dump_walk_nexthops",
+      "unprocessed_body_lines": 59,
+      "already_guarded_after_interrupted_round": false
+    },
+    {
+      "file": "net/ipv4/nexthop.c",
+      "function": "rtm_to_nh_config",
+      "unprocessed_body_lines": 166,
+      "already_guarded_after_interrupted_round": false
+    },
+    {
+      "file": "net/ipv4/nexthop.c",
+      "function": "rtm_to_nh_config_rtnl",
+      "unprocessed_body_lines": 30,
+      "already_guarded_after_interrupted_round": false
+    },
+    {
+      "file": "net/ipv4/route.c",
+      "function": "inet_rtm_getroute_build_skb",
+      "unprocessed_body_lines": 60,
+      "already_guarded_after_interrupted_round": false
+    },
+    {
+      "file": "net/ipv4/route.c",
+      "function": "inet_rtm_valid_getroute_req",
+      "unprocessed_body_lines": 68,
+      "already_guarded_after_interrupted_round": false
+    },
+    {
+      "file": "net/core/neighbour.c",
+      "function": "neigh_ifindex_filtered",
+      "unprocessed_body_lines": 7,
+      "already_guarded_after_interrupted_round": false
+    },
+    {
+      "file": "net/core/neighbour.c",
+      "function": "neigh_master_filtered",
+      "unprocessed_body_lines": 20,
+      "already_guarded_after_interrupted_round": false
+    },
+    {
+      "file": "net/core/neighbour.c",
+      "function": "neightbl_fill_parms",
+      "unprocessed_body_lines": 49,
+      "already_guarded_after_interrupted_round": false
+    },
+    {
+      "file": "net/core/neighbour.c",
+      "function": "pneigh_fill_info",
+      "unprocessed_body_lines": 42,
+      "already_guarded_after_interrupted_round": false
+    },
+    {
+      "file": "net/core/rtnetlink.c",
+      "function": "do_setlink",
+      "unprocessed_body_lines": 380,
+      "already_guarded_after_interrupted_round": false
+    },
+    {
+      "file": "net/core/rtnetlink.c",
+      "function": "fdb_vid_parse",
+      "unprocessed_body_lines": 21,
+      "already_guarded_after_interrupted_round": false
+    },
+    {
+      "file": "net/core/rtnetlink.c",
+      "function": "link_kind_filtered",
+      "unprocessed_body_lines": 8,
+      "already_guarded_after_interrupted_round": false
+    },
+    {
+      "file": "net/core/rtnetlink.c",
+      "function": "link_master_filtered",
+      "unprocessed_body_lines": 20,
+      "already_guarded_after_interrupted_round": false
+    },
+    {
+      "file": "net/core/rtnetlink.c",
+      "function": "rtnl_alt_ifname",
+      "unprocessed_body_lines": 41,
+      "already_guarded_after_interrupted_round": false
+    },
+    {
+      "file": "net/core/rtnetlink.c",
+      "function": "rtnl_dev_get",
+      "unprocessed_body_lines": 14,
+      "already_guarded_after_interrupted_round": false
+    },
+    {
+      "file": "net/core/rtnetlink.c",
+      "function": "rtnl_ensure_unique_netns",
+      "unprocessed_body_lines": 28,
+      "already_guarded_after_interrupted_round": false
+    },
+    {
+      "file": "net/core/rtnetlink.c",
+      "function": "rtnl_link_ops_get",
+      "unprocessed_body_lines": 19,
+      "already_guarded_after_interrupted_round": false
+    },
+    {
+      "file": "net/core/rtnetlink.c",
+      "function": "rtnl_stats_get_parse_filters",
+      "unprocessed_body_lines": 25,
+      "already_guarded_after_interrupted_round": false
+    },
+    {
+      "file": "net/ipv4/devinet.c",
+      "function": "in_dev_dump_addr",
+      "unprocessed_body_lines": 14,
+      "already_guarded_after_interrupted_round": false
+    },
+    {
+      "file": "net/ipv4/devinet.c",
+      "function": "inet_base_seq",
+      "unprocessed_body_lines": 12,
+      "already_guarded_after_interrupted_round": false
+    },
+    {
+      "file": "net/ipv4/devinet.c",
+      "function": "inet_valid_dump_ifaddr_req",
+      "unprocessed_body_lines": 56,
+      "already_guarded_after_interrupted_round": false
+    },
+    {
+      "file": "net/ipv4/nexthop.c",
+      "function": "__nh_valid_dump_req",
+      "unprocessed_body_lines": 34,
+      "already_guarded_after_interrupted_round": false
+    },
+    {
+      "file": "net/ipv4/nexthop.c",
+      "function": "insert_nexthop",
+      "unprocessed_body_lines": 91,
+      "already_guarded_after_interrupted_round": false
+    },
+    {
+      "file": "net/ipv4/nexthop.c",
+      "function": "nexthop_create",
+      "unprocessed_body_lines": 55,
+      "already_guarded_after_interrupted_round": false
+    },
+    {
+      "file": "net/ipv4/nexthop.c",
+      "function": "nexthop_create_group",
+      "unprocessed_body_lines": 106,
+      "already_guarded_after_interrupted_round": false
+    },
+    {
+      "file": "net/ipv4/nexthop.c",
+      "function": "nh_check_attr_group",
+      "unprocessed_body_lines": 58,
+      "already_guarded_after_interrupted_round": false
+    },
+    {
+      "file": "net/ipv4/nexthop.c",
+      "function": "nh_check_attr_group_rtnl",
+      "unprocessed_body_lines": 36,
+      "already_guarded_after_interrupted_round": false
+    },
+    {
+      "file": "net/ipv4/nexthop.c",
+      "function": "nh_find_unused_id",
+      "unprocessed_body_lines": 14,
+      "already_guarded_after_interrupted_round": false
+    },
+    {
+      "file": "net/ipv4/nexthop.c",
+      "function": "nh_valid_dump_nhid",
+      "unprocessed_body_lines": 18,
+      "already_guarded_after_interrupted_round": false
+    },
+    {
+      "file": "net/ipv4/nexthop.c",
+      "function": "nh_valid_get_bucket_req_res_bucket",
+      "unprocessed_body_lines": 20,
+      "already_guarded_after_interrupted_round": false
+    },
+    {
+      "file": "net/ipv4/nexthop.c",
+      "function": "nh_valid_get_del_req",
+      "unprocessed_body_lines": 27,
+      "already_guarded_after_interrupted_round": false
+    },
+    {
+      "file": "net/ipv4/nexthop.c",
+      "function": "rtm_dump_nexthop_bucket_nh",
+      "unprocessed_body_lines": 42,
+      "already_guarded_after_interrupted_round": false
+    },
+    {
+      "file": "net/ipv4/nexthop.c",
+      "function": "rtm_to_nh_config_grp_res",
+      "unprocessed_body_lines": 38,
+      "already_guarded_after_interrupted_round": false
+    },
+    {
+      "file": "net/core/rtnetlink.c",
+      "function": "do_set_master",
+      "unprocessed_body_lines": 44,
+      "already_guarded_after_interrupted_round": false
+    },
+    {
+      "file": "net/core/rtnetlink.c",
+      "function": "do_set_proto_down",
+      "unprocessed_body_lines": 53,
+      "already_guarded_after_interrupted_round": false
+    },
+    {
+      "file": "net/core/rtnetlink.c",
+      "function": "do_setvfinfo",
+      "unprocessed_body_lines": 168,
+      "already_guarded_after_interrupted_round": false
+    },
+    {
+      "file": "net/ipv4/devinet.c",
+      "function": "in_dev_dump_ifaddr",
+      "unprocessed_body_lines": 27,
+      "already_guarded_after_interrupted_round": false
+    },
+    {
+      "file": "net/ipv4/devinet.c",
+      "function": "in_dev_dump_ifmcaddr",
+      "unprocessed_body_lines": 28,
+      "already_guarded_after_interrupted_round": false
+    },
+    {
+      "file": "net/ipv4/nexthop.c",
+      "function": "nexthop_alloc",
+      "unprocessed_body_lines": 14,
+      "already_guarded_after_interrupted_round": false
+    },
+    {
+      "file": "net/ipv4/nexthop.c",
+      "function": "nexthop_devhash_add",
+      "unprocessed_body_lines": 12,
+      "already_guarded_after_interrupted_round": false
+    },
+    {
+      "file": "net/ipv4/nexthop.c",
+      "function": "nexthop_grp_alloc",
+      "unprocessed_body_lines": 10,
+      "already_guarded_after_interrupted_round": false
+    },
+    {
+      "file": "net/ipv4/nexthop.c",
+      "function": "nexthop_replace_notify",
+      "unprocessed_body_lines": 10,
+      "already_guarded_after_interrupted_round": false
+    },
+    {
+      "file": "net/ipv4/nexthop.c",
+      "function": "nexthop_res_table_alloc",
+      "unprocessed_body_lines": 21,
+      "already_guarded_after_interrupted_round": false
+    },
+    {
+      "file": "net/ipv4/nexthop.c",
+      "function": "nh_check_attr_fdb_group",
+      "unprocessed_body_lines": 21,
+      "already_guarded_after_interrupted_round": false
+    },
+    {
+      "file": "net/ipv4/nexthop.c",
+      "function": "nh_create_ipv4",
+      "unprocessed_body_lines": 38,
+      "already_guarded_after_interrupted_round": false
+    },
+    {
+      "file": "net/ipv4/nexthop.c",
+      "function": "nh_create_ipv6",
+      "unprocessed_body_lines": 34,
+      "already_guarded_after_interrupted_round": false
+    },
+    {
+      "file": "net/ipv4/nexthop.c",
+      "function": "nh_dump_filtered",
+      "unprocessed_body_lines": 36,
+      "already_guarded_after_interrupted_round": false
+    },
+    {
+      "file": "net/ipv4/nexthop.c",
+      "function": "replace_nexthop",
+      "unprocessed_body_lines": 58,
+      "already_guarded_after_interrupted_round": false
+    },
+    {
+      "file": "net/ipv4/nexthop.c",
+      "function": "rtm_nh_get_timer",
+      "unprocessed_body_lines": 24,
+      "already_guarded_after_interrupted_round": false
+    },
+    {
+      "file": "net/ipv4/nexthop.c",
+      "function": "valid_group_nh",
+      "unprocessed_body_lines": 31,
+      "already_guarded_after_interrupted_round": false
+    },
+    {
+      "file": "net/core/rtnetlink.c",
+      "function": "handle_vf_guid",
+      "unprocessed_body_lines": 7,
+      "already_guarded_after_interrupted_round": false
+    },
+    {
+      "file": "net/core/rtnetlink.c",
+      "function": "rtnl_set_vf_rate",
+      "unprocessed_body_lines": 12,
+      "already_guarded_after_interrupted_round": false
+    },
+    {
+      "file": "net/ipv4/nexthop.c",
+      "function": "__nexthop_replace_notify",
+      "unprocessed_body_lines": 26,
+      "already_guarded_after_interrupted_round": false
+    },
+    {
+      "file": "net/ipv4/nexthop.c",
+      "function": "fib6_check_nh_list",
+      "unprocessed_body_lines": 22,
+      "already_guarded_after_interrupted_round": false
+    },
+    {
+      "file": "net/ipv4/nexthop.c",
+      "function": "fib_check_nh_list",
+      "unprocessed_body_lines": 14,
+      "already_guarded_after_interrupted_round": false
+    },
+    {
+      "file": "net/ipv4/nexthop.c",
+      "function": "nh_res_table_upkeep_dw",
+      "unprocessed_body_lines": 8,
+      "already_guarded_after_interrupted_round": false
+    },
+    {
+      "file": "net/ipv4/nexthop.c",
+      "function": "nh_rt_cache_flush",
+      "unprocessed_body_lines": 31,
+      "already_guarded_after_interrupted_round": false
+    },
+    {
+      "file": "net/ipv4/nexthop.c",
+      "function": "replace_nexthop_grp",
+      "unprocessed_body_lines": 86,
+      "already_guarded_after_interrupted_round": false
+    },
+    {
+      "file": "net/ipv4/nexthop.c",
+      "function": "replace_nexthop_single",
+      "unprocessed_body_lines": 85,
+      "already_guarded_after_interrupted_round": false
+    },
+    {
+      "file": "net/core/rtnetlink.c",
+      "function": "handle_infiniband_guid",
+      "unprocessed_body_lines": 7,
+      "already_guarded_after_interrupted_round": false
+    },
+    {
+      "file": "net/ipv4/nexthop.c",
+      "function": "call_nexthop_res_table_notifiers",
+      "unprocessed_body_lines": 34,
+      "already_guarded_after_interrupted_round": false
+    },
+    {
+      "file": "net/ipv4/nexthop.c",
+      "function": "nh_group_v4_update",
+      "unprocessed_body_lines": 16,
+      "already_guarded_after_interrupted_round": false
+    },
+    {
+      "file": "net/ipv4/nexthop.c",
+      "function": "replace_nexthop_single_notify",
+      "unprocessed_body_lines": 22,
+      "already_guarded_after_interrupted_round": false
+    },
+    {
+      "file": "net/ipv4/nexthop.c",
+      "function": "replace_nexthop_single_notify_res",
+      "unprocessed_body_lines": 41,
+      "already_guarded_after_interrupted_round": false
+    }
+  ],
+  "distinct_file_function_pairs": 167,
+  "unprocessed_body_lines": 7352,
+  "primary_entries_excluded_separately": [
+    "rtnl_newlink",
+    "rtnl_dellink",
+    "rtnl_getlink",
+    "rtnl_setlink",
+    "rtnetlink_rcv_msg",
+    "rtnetlink_rcv",
+    "rtnetlink_bind"
+  ]
+}

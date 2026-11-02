@@ -1,0 +1,84 @@
+{
+  "net/core/neighbour.c": {
+    "table": "neigh_rtnl_msg_handlers",
+    "callbacks": [
+      "neigh_add",
+      "neigh_delete",
+      "neigh_dump_info",
+      "neigh_get",
+      "neightbl_dump_info",
+      "neightbl_set"
+    ]
+  },
+  "net/core/net_namespace.c": {
+    "table": "net_ns_rtnl_msg_handlers",
+    "callbacks": [
+      "rtnl_net_dumpid",
+      "rtnl_net_getid",
+      "rtnl_net_newid"
+    ]
+  },
+  "net/core/rtnetlink.c": {
+    "table": "rtnetlink_rtnl_msg_handlers",
+    "callbacks": [
+      "rtnl_bridge_dellink",
+      "rtnl_bridge_getlink",
+      "rtnl_bridge_setlink",
+      "rtnl_dellink",
+      "rtnl_dellinkprop",
+      "rtnl_dump_all",
+      "rtnl_dump_ifinfo",
+      "rtnl_fdb_add",
+      "rtnl_fdb_del",
+      "rtnl_fdb_dump",
+      "rtnl_fdb_get",
+      "rtnl_getlink",
+      "rtnl_mdb_add",
+      "rtnl_mdb_del",
+      "rtnl_mdb_dump",
+      "rtnl_mdb_get",
+      "rtnl_newlink",
+      "rtnl_newlinkprop",
+      "rtnl_setlink",
+      "rtnl_stats_dump",
+      "rtnl_stats_get",
+      "rtnl_stats_set"
+    ]
+  },
+  "net/ipv4/devinet.c": {
+    "table": "devinet_rtnl_msg_handlers",
+    "callbacks": [
+      "inet_dump_ifaddr",
+      "inet_dump_ifmcaddr",
+      "inet_netconf_dump_devconf",
+      "inet_netconf_get_devconf",
+      "inet_rtm_deladdr",
+      "inet_rtm_newaddr"
+    ]
+  },
+  "net/ipv4/fib_frontend.c": {
+    "table": "fib_rtnl_msg_handlers",
+    "callbacks": [
+      "inet_dump_fib",
+      "inet_rtm_delroute",
+      "inet_rtm_newroute"
+    ]
+  },
+  "net/ipv4/nexthop.c": {
+    "table": "nexthop_rtnl_msg_handlers",
+    "callbacks": [
+      "rtm_del_nexthop",
+      "rtm_dump_nexthop",
+      "rtm_dump_nexthop_bucket",
+      "rtm_get_nexthop",
+      "rtm_get_nexthop_bucket",
+      "rtm_new_nexthop"
+    ]
+  },
+  "net/ipv4/route.c": {
+    "table": "ip_rt_rtnl_msg_handlers",
+    "callbacks": [
+      "inet_rtm_getroute"
+    ]
+  }
+}

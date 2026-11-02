@@ -1,0 +1,42 @@
+{
+  "modelos-trim-cpu": {
+    "CONFIG_NET": false,
+    "cold_test_elf_sha256_unchanged": true,
+    "selected_changed_net_sources": [],
+    "MODELOS_SERVE": false,
+    "MODELOS_L1": false,
+    "selected_upstream_changed_application_units": []
+  },
+  "modelos-trim-cpu-rust": {
+    "CONFIG_NET": false,
+    "cold_test_elf_sha256_unchanged": true,
+    "selected_changed_net_sources": [],
+    "MODELOS_SERVE": false,
+    "MODELOS_L1": false,
+    "selected_upstream_changed_application_units": []
+  },
+  "modelos-trim-nvidia-gpu": {
+    "CONFIG_NET": false,
+    "cold_test_elf_sha256_unchanged": true,
+    "selected_changed_net_sources": [],
+    "MODELOS_SERVE": false,
+    "MODELOS_L1": false,
+    "selected_upstream_changed_application_units": []
+  },
+  "modelos-kho-receiver": {
+    "CONFIG_NET": false,
+    "cold_test_elf_sha256_unchanged": true,
+    "selected_changed_net_sources": [],
+    "MODELOS_SERVE": false,
+    "MODELOS_L1": false,
+    "selected_upstream_changed_application_units": []
+  },
+  "modelos-kho-nvidia": {
+    "CONFIG_NET": false,
+    "cold_test_elf_sha256_unchanged": true,
+    "selected_changed_net_sources": [],
+    "MODELOS_SERVE": false,
+    "MODELOS_L1": false,
+    "selected_upstream_changed_application_units": []
+  }
+}

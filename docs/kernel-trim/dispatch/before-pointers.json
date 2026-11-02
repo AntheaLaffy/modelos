@@ -1,0 +1,78 @@
+{
+  "device_ktype": {
+    "bytes": 48,
+    "references": [
+      {
+        "owner_offset": 8,
+        "target": "dev_sysfs_ops",
+        "target_bytes": 16
+      },
+      {
+        "owner_offset": 0,
+        "target": "device_release",
+        "target_bytes": 104
+      },
+      {
+        "owner_offset": 32,
+        "target": "device_namespace",
+        "target_bytes": 26
+      },
+      {
+        "owner_offset": 40,
+        "target": "device_get_ownership",
+        "target_bytes": 24
+      }
+    ]
+  },
+  "class_ktype": {
+    "bytes": 48,
+    "references": [
+      {
+        "owner_offset": 8,
+        "target": "class_sysfs_ops",
+        "target_bytes": 16
+      },
+      {
+        "owner_offset": 0,
+        "target": "class_release",
+        "target_bytes": 32
+      },
+      {
+        "owner_offset": 24,
+        "target": "class_child_ns_type",
+        "target_bytes": 12
+      }
+    ]
+  },
+  "dev_sysfs_ops": {
+    "bytes": 16,
+    "references": [
+      {
+        "owner_offset": 0,
+        "target": "dev_attr_show",
+        "target_bytes": 56
+      },
+      {
+        "owner_offset": 8,
+        "target": "dev_attr_store",
+        "target_bytes": 19
+      }
+    ]
+  },
+  "class_sysfs_ops": {
+    "bytes": 16,
+    "references": [
+      {
+        "owner_offset": 0,
+        "target": "class_attr_show",
+        "target_bytes": 26
+      },
+      {
+        "owner_offset": 8,
+        "target": "class_attr_store",
+        "target_bytes": 26
+      }
+    ]
+  },
+  "elf_sha256": "094b65deac4a70789763c8a82615ff8a7529e6ab9ab6f5c5915ee966953c88ba"
+}

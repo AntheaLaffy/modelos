@@ -1,0 +1,65 @@
+PROFILE modelos-trim-cpu
+add/remove: 0/6 grow/shrink: 0/0 up/down: 0/-163 (-163)
+Function                                     old     new   delta
+dev_sysfs_ops                                 16       -     -16
+class_sysfs_ops                               16       -     -16
+dev_attr_store                                19       -     -19
+class_attr_store                              26       -     -26
+class_attr_show                               26       -     -26
+dev_attr_show                                 60       -     -60
+Total: Before=2617721, After=2617558, chg -0.01%
+
+PROFILE modelos-trim-cpu-rust
+add/remove: 0/6 grow/shrink: 0/0 up/down: 0/-163 (-163)
+Function                                     old     new   delta
+dev_sysfs_ops                                 16       -     -16
+class_sysfs_ops                               16       -     -16
+dev_attr_store                                19       -     -19
+class_attr_store                              26       -     -26
+class_attr_show                               26       -     -26
+dev_attr_show                                 60       -     -60
+Total: Before=2618750, After=2618587, chg -0.01%
+
+PROFILE modelos-serve-rebase-probe
+add/remove: 0/6 grow/shrink: 0/0 up/down: 0/-159 (-159)
+Function                                     old     new   delta
+dev_sysfs_ops                                 16       -     -16
+class_sysfs_ops                               16       -     -16
+dev_attr_store                                19       -     -19
+class_attr_store                              26       -     -26
+class_attr_show                               26       -     -26
+dev_attr_show                                 56       -     -56
+Total: Before=3352758, After=3352599, chg -0.00%
+
+PROFILE modelos-trim-nvidia-gpu
+add/remove: 0/6 grow/shrink: 0/0 up/down: 0/-163 (-163)
+Function                                     old     new   delta
+dev_sysfs_ops                                 16       -     -16
+class_sysfs_ops                               16       -     -16
+dev_attr_store                                19       -     -19
+class_attr_store                              26       -     -26
+class_attr_show                               26       -     -26
+dev_attr_show                                 60       -     -60
+Total: Before=15327998, After=15327835, chg -0.00%
+
+PROFILE modelos-kho-receiver
+add/remove: 0/6 grow/shrink: 0/0 up/down: 0/-163 (-163)
+Function                                     old     new   delta
+dev_sysfs_ops                                 16       -     -16
+class_sysfs_ops                               16       -     -16
+dev_attr_store                                19       -     -19
+class_attr_store                              26       -     -26
+class_attr_show                               26       -     -26
+dev_attr_show                                 60       -     -60
+Total: Before=2623339, After=2623176, chg -0.01%
+
+PROFILE modelos-kho-nvidia
+add/remove: 0/6 grow/shrink: 0/0 up/down: 0/-163 (-163)
+Function                                     old     new   delta
+dev_sysfs_ops                                 16       -     -16
+class_sysfs_ops                               16       -     -16
+dev_attr_store                                19       -     -19
+class_attr_store                              26       -     -26
+class_attr_show                               26       -     -26
+dev_attr_show                                 60       -     -60
+Total: Before=15333597, After=15333434, chg -0.00%

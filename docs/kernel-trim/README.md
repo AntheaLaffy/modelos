@@ -7,7 +7,36 @@ are kept separate: prior work motivates the method; only VM logs establish a
 working configuration. Linux and driver sources live outside this repository.
 
 
-## Current checkpoint: controller queries and bus/driver sysfs controls
+## Current checkpoint: device/class and Netlink command source deletion
+
+Linux rebuild pin:
+[`0fdc1ad915600d46ac95ccf32e3032fd7a702f59`](https://github.com/yunwei37/linux/commit/0fdc1ad915600d46ac95ccf32e3032fd7a702f59).
+NVIDIA stays at tested `194190ef8111df5b95eee594b8750afa2646b03f`.
+The export is **20 core patches / 21 with KHO**, both cleanly applied to
+v6.18.57. [Proof](dispatch/series-application.json), [serving recipe](serving-rebase.md).
+
+Three source commits exclude device/class sysfs dispatch, Generic Netlink
+receive/socket hooks, seven rtnetlink command tables and input entry bodies.
+Compiler-unused closure excludes 168 additional static definitions. CPU C/Rust
+remain **609 KiB**; real CPU Qwen TCP falls **961 -> 929 KiB**, with sized
+symbols **14834 -> 14265**. [Source consumers and measurements](dispatch.md).
+
+Each step passes builds, KVM workers, actual 320-token/concurrency/lifetime
+acceptance and exact 2-MiB warm KHO. A concurrent GPU/CPU application update was
+preserved and the combined CPU service tested again. Public-pin C boots with
+the candidate ELF hash unchanged. KHO costs CPU **4 KiB compressed / 2272 ELF
+bytes**, RM **0 compressed / 2360 ELF bytes**.
+[Canonical combined service](dispatch/app-update/summary.json),
+[three-step data](dispatch/summary.json), [source proof](dispatch/publication.json).
+
+The four historical serving symbols remain absent. Dedicated GPU NVTEST PASS
+is still the serve-owner handoff. Generic kobject sysfs and three remaining
+Netlink-family callers are listed for further cuts; no complete frontend
+removal or performance advantage is claimed.
+
+<a id="current-checkpoint-controller-queries-and-busdriver-sysfs-controls"></a>
+
+## Previous checkpoint: controller queries and bus/driver sysfs controls
 
 Linux rebuild pin:
 [`f152463669f2e3d20b6bdb814b33e6f65784d218`](https://github.com/yunwei37/linux/commit/f152463669f2e3d20b6bdb814b33e6f65784d218).

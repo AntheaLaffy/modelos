@@ -1,0 +1,51 @@
+PROFILE modelos-trim-cpu
+add/remove: 0/0 grow/shrink: 0/0 up/down: 0/0 (0)
+Function                                     old     new   delta
+Total: Before=2617558, After=2617558, chg +0.00%
+
+PROFILE modelos-trim-cpu-rust
+add/remove: 0/0 grow/shrink: 0/0 up/down: 0/0 (0)
+Function                                     old     new   delta
+Total: Before=2618587, After=2618587, chg +0.00%
+
+PROFILE modelos-serve-rebase-probe
+add/remove: 0/17 grow/shrink: 3/2 up/down: 186/-2552 (-2366)
+Function                                     old     new   delta
+genl_op_iter_next                            533     681    +148
+genl_sk_priv_get                             189     210     +21
+genl_sk_privs_free.part                      113     130     +17
+netlink_capable                                3       -      -3
+genl_op_unlock                                12       -     -12
+genl_op_lock                                  12       -     -12
+genl_sk_priv_free.isra                        26       -     -26
+genl_rcv                                      44       -     -44
+genl_pernet_init                             104      46     -58
+genl_dumpit                                   65       -     -65
+genl_op_from_full                             79       -     -79
+genl_done                                     84       -     -84
+__msg                                      11559   11456    -103
+genl_unbind                                  113       -    -113
+genl_bind                                    115       -    -115
+genl_release                                 128       -    -128
+genl_op_from_small                           131       -    -131
+genl_family_rcv_msg_dumpit.constprop         171       -    -171
+genl_family_rcv_msg_attrs_parse.isra         206       -    -206
+genl_family_rcv_msg_doit.constprop           223       -    -223
+genl_start                                   295       -    -295
+genl_rcv_msg                                 684       -    -684
+Total: Before=3352599, After=3350233, chg -0.07%
+
+PROFILE modelos-trim-nvidia-gpu
+add/remove: 0/0 grow/shrink: 0/0 up/down: 0/0 (0)
+Function                                     old     new   delta
+Total: Before=15327835, After=15327835, chg +0.00%
+
+PROFILE modelos-kho-receiver
+add/remove: 0/0 grow/shrink: 0/0 up/down: 0/0 (0)
+Function                                     old     new   delta
+Total: Before=2623176, After=2623176, chg +0.00%
+
+PROFILE modelos-kho-nvidia
+add/remove: 0/0 grow/shrink: 0/0 up/down: 0/0 (0)
+Function                                     old     new   delta
+Total: Before=15333434, After=15333434, chg +0.00%

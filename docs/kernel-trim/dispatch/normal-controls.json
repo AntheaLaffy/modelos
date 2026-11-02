@@ -1,0 +1,40 @@
+{
+  "trim-device-class": {
+    "normal_object_present": [
+      "dev_attr_show",
+      "dev_attr_store",
+      "dev_sysfs_ops",
+      "class_attr_show",
+      "class_attr_store",
+      "class_sysfs_ops"
+    ],
+    "config_before_sha256": "938d8c26b6151023ed74ac0f424286fd946745977a0ef4523ed2415aefdd4a20",
+    "config_after_sha256": "938d8c26b6151023ed74ac0f424286fd946745977a0ef4523ed2415aefdd4a20"
+  },
+  "trim-genl-receive": {
+    "normal_object_present": [
+      "genl_rcv",
+      "genl_rcv_msg",
+      "genl_bind",
+      "genl_unbind",
+      "genl_release"
+    ],
+    "config_before_sha256": "938d8c26b6151023ed74ac0f424286fd946745977a0ef4523ed2415aefdd4a20",
+    "config_after_sha256": "938d8c26b6151023ed74ac0f424286fd946745977a0ef4523ed2415aefdd4a20"
+  },
+  "trim-rtnetlink": {
+    "normal_object_present": [
+      "rtnetlink_rcv",
+      "rtnetlink_rcv_msg",
+      "rtnetlink_bind",
+      "rtnl_newlink",
+      "rtnl_dellink",
+      "rtnl_getlink",
+      "rtnl_setlink",
+      "inet_rtm_getroute",
+      "inet_rtm_newaddr"
+    ],
+    "config_before_sha256": "938d8c26b6151023ed74ac0f424286fd946745977a0ef4523ed2415aefdd4a20",
+    "config_after_sha256": "938d8c26b6151023ed74ac0f424286fd946745977a0ef4523ed2415aefdd4a20"
+  }
+}

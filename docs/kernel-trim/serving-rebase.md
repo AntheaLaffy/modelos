@@ -1,21 +1,22 @@
 # Applying the deletion series to the serving kernel
 
 The canonical public pin is Linux
-`f152463669f2e3d20b6bdb814b33e6f65784d218`, branch `modelos/v6.18.57`;
+`0fdc1ad915600d46ac95ccf32e3032fd7a702f59`, branch `modelos/v6.18.57`;
 NVIDIA is `194190ef8111df5b95eee594b8750afa2646b03f`.
 Kernel-only networking is the independent source commit `80f07dc95126`;
 `096922622e98` omits the unused syscall/UID-overflow compilation unit.
 The full fork also preserves the serve lane's CPU/GPU application and later
 L1/KHO updates. No history was force-pushed or rewritten after publication.
-[Actual measured-source/provenance equivalence](controls/publication.json).
+[Actual measured-source/provenance equivalence](dispatch/publication.json).
 
 The final CPU-serving image also excludes VFS/user-VMA printf dispatch and
 tables, synthetic event input, public Netlink socket addressing/creation and
 Thermal Netlink management, Generic Netlink controller queries and bus/driver
-sysfs bind/probe/dispatch callbacks. Physical page/GFP diagnostics and kernel thermal
+sysfs bind/probe/dispatch callbacks, device/class sysfs dispatch, Generic Netlink
+receive/hooks and rtnetlink commands. Physical page/GFP diagnostics and kernel thermal
 control remain. It passes entry/user-MM audits and real 320-token/concurrency/
-lifetime acceptance. Its size is **984064 bytes**.
-[Final results and exact artifact hashes](controls/summary.json).
+lifetime acceptance. Its size is **951296 bytes**.
+[Final results and exact artifact hashes](dispatch/app-update/summary.json).
 The older final-link failure was a consumer-port problem, not evidence
 that CPU user VMAs were necessary. [Historical missing-symbol list](continuation/serving-port-result.json).
 
@@ -44,13 +45,13 @@ that only happens not to call the retained user code.
 
 The public fork maintains **commit IDs**, not another set of edited patch files:
 
-- `tools/modelos/trim-series`: seventeen ordered core commits on v6.18.57.
+- `tools/modelos/trim-series`: twenty ordered core commits on v6.18.57.
 - `tools/modelos/export-trim-series.sh OUT [--with-kho]`: generate mail patches;
-  `--with-kho` adds the independent receive-only KHO commit as patch eighteen.
+  `--with-kho` adds the independent receive-only KHO commit as patch twenty-one.
 - `Documentation/modelos-trim-series.rst`: public application instructions.
 
 Both exports were applied to the upstream tag in isolated Git indexes, with
-no worktree changes and no conflicts. [Final resulting trees, patch hashes and counts](controls/series-application.json).
+no worktree changes and no conflicts. [Final resulting trees, patch hashes and counts](dispatch/series-application.json).
 L1 payload commits, unrelated documentation/defconfigs and later application
 changes are not pulled into this source-only series. The NVIDIA integration
 commit declares an optional built-in driver; CPU images need no driver tree.
@@ -64,7 +65,7 @@ checkouts/build outputs; do not reset them):
 # Fetch the pinned branch with enough ancestry, not a one-commit snapshot.
 git clone --depth=64 --single-branch --branch modelos/v6.18.57 \
   https://github.com/yunwei37/linux.git "$PORT"
-git -C "$PORT" checkout f152463669f2e3d20b6bdb814b33e6f65784d218
+git -C "$PORT" checkout 0fdc1ad915600d46ac95ccf32e3032fd7a702f59
 # OUTSIDE the source/repository; exporter refuses a nonempty destination.
 "$PORT/tools/modelos/export-trim-series.sh" "$SERIES"
 # Optional alternative: "$PORT/tools/modelos/export-trim-series.sh" "$SERIES" --with-kho
