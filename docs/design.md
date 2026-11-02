@@ -23,7 +23,9 @@ Where the advantage can come from (each is a lane's experiment):
 
 Execution-engine choice (quote 48): the OS claim must not be carried by the
 quality of our own kernel. The reference execution engine is the **qualified Qwen DPS megakernel
-(sm_120a, 320/320 tokens, 511 token/s at 128/128 B1 on the RTX 5090)**,
+(sm_120a, 320/320 tokens, 511 token/s at 128/128 B1 on the RTX 5090, 740.88
+after the optimization recorded below)**, a bounded, model-specific research
+implementation rather than a mature production framework, currently B1 only,
 optimized in place through our own fork; otherwise a
 standard fast-kernel set (flash-attention-style attention, cuBLASLt/Triton
 GEMMs) under CUDA Graph, which is what the production engines use. A
@@ -748,11 +750,11 @@ specific unmet dependency, not abandonment of the goal.
 | M1: minimal real CPU serving | **Done** for its documented configuration. | [CPU service acceptance](minimal-serve/README.md#kernel-specialization-and-evidence-s5), [results](minimal-serve/results.json). Five-by-64 token equality, concurrency/cancel and quiescent arena counters; no GPU or production claim. |
 | GPU development platform | **Done** for deployed template, passthrough enumeration and reference computation. | [Read-only infrastructure record](https://github.com/agent-sight/server-manage/blob/main/docs/configuration-decisions/2026-10-31-vfio-dev-template-g485.md), [reference result](gpu-serve/reference-result.json). Ordinary Linux, not ModelOS ([Q27]–[Q29]). |
 | M1: Rust core plus mature target GPU backend | **Blocked** on backend port/qualification and Rust core integration. | [Backend audit](research/feasibility.md#megakernel-backends-and-the-target-gpus), [GPU report](gpu-serve/README.md#l1-and-l2-recordreplay). A Rust boot hook and C CPU engine are not the Linux same-core/backend service milestone ([Q14], [Q21]). |
-| M2: L1/L2 bring-up and persistent model service | **In progress**: L1 replay demonstrated on the RTX 5090 (320/320 tokens); L2 recorder done and launch-mapping gaps closed, replay without RM still pending. | [GPU lane status](gpu-serve/README.md#l1-and-l2-recordreplay), [L2 report](gpu-serve/l2.md), [direct-RM component](kernel-trim/trim/direct-rm.md). Full-driver cubin recordings do not establish replay or GPU model serving ([Q26], [Q32]–[Q34]). |
+| M2: L1/L2 bring-up and persistent model service | **In progress**: L1 replay demonstrated on the RTX 5090 (320/320 tokens); the DPS whole-request cubin runs natively through recorded L1 bring-up (550.29 tok/s against 546.17 on Linux, same cubin, no TCP); the TCP service last published 192 tok/s at 128/128 B1, about 3.9x below SGLang. L2 recorder done and launch-mapping gaps closed; replay without RM still pending. | [GPU lane status](gpu-serve/README.md#l1-and-l2-recordreplay), [L2 report](gpu-serve/l2.md), [DPS optimization and OS pair](megakernel/optimization/README.md), [direct-RM component](kernel-trim/trim/direct-rm.md). Full-driver cubin recordings do not establish replay or GPU model serving ([Q26], [Q32]–[Q34]). |
 | M3 prerequisite: stock-kernel KHO RAM continuity | **Done** for the RAM-only test. | [K results](gpu-serve/kexec.md#results), [RAM JSON](../serve/gpu-kexec/results/ram-result.json). Warm KHO boot and byte validation pass; no model/GPU is involved ([Q35]). |
-| M3: ModelOS K1/K2 and C2 | **K1 passed 2026-11-01** (trim lane's KHO receiver: warm GPU reinitialization and a checked Qwen first token, `gpu-serve/kexec.md`); **K2 failed**: RM rejects adoption of a running GSP at the WPR2 bootstrap guard, recorded as a measured negative result. C2 is now data retention + reconstructed execution (D2), demonstrated in the warm case. | [K report](gpu-serve/kexec.md#required-trim-lane-integration-before-k1k2), [build result](../serve/gpu-kexec/results/modelos-build-result.json). GPU K1/K2 are not run; a link failure is not a measured GSP attach failure ([Q35]). |
+| M3: ModelOS K1/K2 and C2 | **K1 passed 2026-11-01** (trim lane's KHO receiver: warm GPU reinitialization and a checked Qwen first token, `gpu-serve/kexec.md`); **K2 failed**: RM rejects adoption of a running GSP at the WPR2 bootstrap guard, recorded as a measured negative result. C2 is now data retention + reconstructed execution (D2), demonstrated in the warm case; kernel replacement now has 15 positive guests with 120 exact continuation tokens plus a corrupted-state rejection, but ModelOS pause medians of 6.030/6.138 s miss the 5 s C2 target. | [K report](gpu-serve/kexec.md#required-trim-lane-integration-before-k1k2), [build result](../serve/gpu-kexec/results/modelos-build-result.json). K2 remains the source-bound live-WPR2 rejection, not a claim that context adoption is impossible ([Q35]). |
 | M3: C3 spatial/temporal protection | **Blocked** on checked GPU code and complete asynchronous ownership path. | [CPU domain scope](minimal-serve/README.md#what-remains-for-the-gpu-path), [incident evidence](research/motivation-numbers.md#cross-request-kv-exposure-primary-incident-and-advisories). CPU arena accounting is useful partial evidence ([Q10], [Q26]). |
-| Unified test entry point and reruns | **In progress**: `tests/run.sh all` reruns with the trim lane's canonical 9-patch deletion series pass the functional suites; the serving image still fails the static user-entry audit (four retained symbols, `docs/test-results/2026-10-31-summary.md`). | [Test plan](test-plan.md), [runner](../tests/run.sh). Existing [CPU tests log](minimal-serve/tests.log) and [kernel evidence](kernel-trim/README.md) are not a new consolidated run. GPU wrappers explicitly report pending without an owner acceptance command ([Q36]). |
+| Unified test entry point and reruns | **In progress**: clean snapshot `6d07b35` passes `tests/run.sh all` (26-patch deletion series; unit, kernel and integration; serving source/pin binding), and the earlier `do_mmap`, `handle_mm_fault`, `start_thread`, `user_mode_thread` static failure is resolved for that built image. A later all-run at `8696ff2` failed integration on ENOSPC on the shared PVC, with no product verdict; its retry is unread as of 2026-11-02 19:05 UTC. | [Test plan](test-plan.md), [runner](../tests/run.sh), [2026-11-02 summary](test-results/2026-11-02-summary.md). GPU performance status remains `not_run` in this entry point ([Q36]). |
 | M4: real LoRA, mixed workloads, soak and failover | **Blocked** on GPU forward/backward, checkpoint and isolation acceptance. | Section 11 is a proposed first design; current [CPU report](minimal-serve/README.md#what-remains-for-the-gpu-path) and [research gaps](research/README.md#evidence-still-missing) contain no completed training/failover result. The four-Spark goal in the current design remains future work ([Q9]). |
 
 As other lanes publish further L1/L2/K and test artifacts, Claude can update this table
@@ -934,25 +936,36 @@ guest). SGLang reaches 757.3 in the same shape. The gap is 1.48x, so the
 plan is: close it on DPS itself, then measure what the OS adds on top of the
 same DPS binaries.
 
-**Result (2026-11-02, same guest, stock Linux 615.78.08).** Launch
-configuration only (`static` cooperative scheduler, all 170 resident CTAs):
-585.07 tok/s (1.1445x). Adding a layer-major parallel prefill
-(`prefill_parallel`, 2..128 prompt positions, private per-position
-workspaces, shared KV, mbarriers invalidated before reuse):
-**740.88 tok/s, 1.4493x over 511.2**, with all five short streams at 320/320
-and every 128-token warm and timed output exact. Phase attribution: time to
-first output 108.7 -> 41.6 ms (-55.3%), continuation 141.1 -> 130.3 ms
-(+3.7% slower); the gain is prompt scheduling and weight-cache reuse, not
-launch elimination. Rejected controls that passed tokens but were slower are
-in the ledger (1/3 weight stages, 2 scheduler stages, 128/144/120 slots,
-256/384/512/576 threads, attention splits 1).
+**Result (2026-11-02, same guest shape, stock Linux 615.78.08, B1, warm GPU
+request without HTTP, TCP or tokenization).** Launch configuration only
+(`static` cooperative scheduler, all 170 resident CTAs): 585.07 tok/s. Adding a
+layer-major parallel prefill (`prefill_parallel`, 2..128 prompt positions,
+private per-position workspaces, shared KV, mbarriers invalidated before
+reuse): **740.88 tok/s**, with all five short streams at 320/320 and every
+128-token warm and timed output exact. Against the static timestamp control,
+time to first output goes 92.97 -> 41.60 ms (-55.3%) and the remaining 127
+outputs 125.69 -> 130.34 ms (+3.7%); the gain is prompt scheduling and
+weight-cache reuse, not launch elimination or an OS change. The ledger keeps
+controls that passed tokens but were slower (1 weight stage, 2 scheduler
+stages, 120/128/144 slots, 256/384/512 threads, attention splits 1) apart from
+those that were not eligible (3 weight stages rejected by the driver, 576
+threads at 246/320 tokens).
+
+**This is not yet the design's win.** 740.88 is about 2.2% below SGLang's 757.31
+at B1, and the boundaries differ: SGLang's number includes local HTTP, DPS's
+does not. The acceptance line stays at least 1.3x the strongest same-hardware
+baseline (above), about 984 tok/s at this shape, with batching still to come
+(SGLang B4 2339, B16 6965). The 664.56 tok/s (1.3x 511.2) figure in the lane's
+report was a stop condition Claude wrote into a brief; the operator did not set
+it. Precision also differs: the production BF16 SGLang path matches the strict
+CPU/FP32 reference on only 2 of 5 short streams, so its rate does not pass the
+exact-token gate DPS passes.
 
 **OS pair on the same binaries:** Linux 546.17 vs ModelOS 550.29 tok/s,
-1792/1792 tokens each, ModelOS at `CPL 0`, `mm=none`, no libcuda: +0.755%,
-not a causal OS speedup. The ~30% compatibility cost of the native replay
-wrapper appears on Linux too. So the engine now beats the SGLang B1 point on
-this model (740.88 vs 757.31 is still slightly behind; B4/B16 are not yet
-implemented) and the OS contribution remains small and unproven.
+1792/1792 tokens each, ModelOS at `CPL 0`, `mm=none`, no libcuda: +0.755% with
+clocks unlocked and boots sequential, not a causal OS speedup. Both sides run
+the native-compatible wrapper, which is about 26% below the 740.88 stock path
+on Linux as well, so that loss belongs to the wrapper rather than the OS.
 
 Optimization work is done on our fork `yunwei37/qwen_megakernel` (or
 `serve/megakernel/` patches when a fork is unnecessary), with upstream first
