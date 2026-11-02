@@ -102,6 +102,15 @@ The test lane now declares a separate required-scene extension; its counts
 and blocked inputs are [mapped in the paper outline](paper-outline.md#whole-path-attribution-and-offload-extension),
 with every extension cell still not_run.
 
+New directions [Q50]–[Q53] add prefill-only comparisons, NVFP4 candidates and
+the requested low-precision Flash-Next scene within **32 GB host RAM + 32 GB
+GPU** ([Q52]). In that scene, rare weights such as N-gram/cold-vocabulary data
+belong on disk while experts stay in RAM/VRAM; **2–3 bit** quantization is an
+allowed candidate ([Q53]). These are requested exploration constraints, not
+measured capacity or claims that a named checkpoint/engine already fits.
+Pin actual model/quantizer/operator support and measured tier occupancy before
+admitting a result. The DPS B1 result qualifies none of these new scenes.
+
 For CPU offload ([Q47]), a Model Instance owns its host/device weight tiles,
 KV and bounded staging pool. A transfer Task identifies source/destination
 extents, image/request generation, device epoch and completion fence; a CPU
@@ -138,7 +147,8 @@ comparison remains missing. Favor integration of the selected mature
 framework or standard fast kernels under CUDA Graph, including efficient
 prefill, before reselecting the launch mechanism ([Q48]); neither body timings
 nor cross-clock residuals establish an OS gain ([Q40], [Q41], [Q45], [Q46]).
-The optimized image has not replaced the four-stream TCP service. The actual
+That original multi-CTA image had no TCP. A later handwritten fast TCP
+profile is published separately; it is not the selected DPS service. The actual
 five-node optimization chain also now passes; its earlier timeout is retained
 as historical evidence.
 
@@ -179,7 +189,7 @@ guard. These are bounded mechanism results, not full C2 or controlled speedups.
 After entry into
 the intended ModelOS kernel, no guest user program runs ([Q25], [Q26]). Linux
 userspace used by the builder, recorder, external gateway or K preparation
-stage is outside that boundary. The [latest full CPU rerun](../test-results/2026-11-01-summary.md)
+stage is outside that boundary. The [latest full CPU rerun](https://github.com/yunwei37/modelos/blob/7a3c131c5c9774fb0abb80ae7fd72f66e0062789/docs/test-results/2026-11-01-summary.md)
 passes both functionality and the common static source-deletion audit; the
 earlier four-symbol failure remains historical. The separate GPU/TCP image
 also has its own passing entry audit and functional results. Execution and
@@ -206,14 +216,14 @@ records sources, attainment and missing measurements. The earlier speculative
 SLO, recovery-time, isolation-overhead and soak values are not independent
 acceptance promises here. The adopted 1.3x performance gate remains binding.
 The [test plan](../test-plan.md) owns executable protocols and result
-records ([Q36]); the latest [CPU summary](../test-results/2026-11-01-summary.md)
+records ([Q36]); the latest [CPU summary](https://github.com/yunwei37/modelos/blob/7a3c131c5c9774fb0abb80ae7fd72f66e0062789/docs/test-results/2026-11-01-summary.md)
 reports overall PASS for its pinned CPU source/image, superseding the earlier
 four-symbol serving-image failure.
 
 | Goal | Target and measurement boundary | Direction / status |
 | --- | --- | --- |
 | Kernel-only service | **Target:** zero guest user executables/user `mm` after entry, no libcuda, and zero forbidden user-entry/user-MM symbols under the common image audit. | [Q11], [Q15], [Q24]–[Q26]. CPU trim and latest CPU serving images pass their own common audit; L1 TCP/graph images have separate entry audits. No image inherits another image's acceptance. |
-| CPU numerical/service regression | **Target:** five prompts times 64 generated tokens, all 320 equal; four concurrent streams plus a fifth cancelled prefix; balanced ownership after the existing 100-request test. | Observed functional acceptance in [CPU summary](../test-results/2026-11-01-summary.md). Not production or GPU concurrency acceptance. |
+| CPU numerical/service regression | **Target:** five prompts times 64 generated tokens, all 320 equal; four concurrent streams plus a fifth cancelled prefix; balanced ownership after the existing 100-request test. | Observed functional acceptance in [CPU summary](https://github.com/yunwei37/modelos/blob/7a3c131c5c9774fb0abb80ae7fd72f66e0062789/docs/test-results/2026-11-01-summary.md). Not production or GPU concurrency acceptance. |
 | L1 mechanism regression | **Target:** 320/320 tokens over the pinned five-prompt workload, 441 complete GPU steps on one persistent launch; release acknowledged, RM free successful, normal guest exit and healthy post-exit device. | Observed in [L1](../gpu-serve/l1.md#qwen-acceptance-results-pass) and [token JSON](../gpu-serve/l1-qwen-checked.json); single CTA, sequential prompts, not a throughput promise. |
 | Direct RM ring wrap | **Target:** 1025 checked GPU writes/completions across the fixture's 1024-entry ring, one wrap, checked drain/cleanup, no libcuda. | [Trim fixture](../kernel-trim/README.md#runnable-direct-rm-test-and-serve-lane-handoff). Published contract; hardware run is still pending. Do not label 1025 as an observed pass. |
 | CPU functional-rate anchors | **Target:** measure/report the matched single-stream and four-stream rates using the existing protocol; investigate changes against reported 5.525 and 13.889 tokens/s anchors, retaining every fresh value. | [CPU report](../minimal-serve/README.md#kernel-specialization-and-evidence-s5). Fresh rerun rates differ; these are diagnostic anchors, not guaranteed floors or GPU SLOs. |
@@ -441,7 +451,7 @@ artifacts. The [reusable TCP specialization](../kernel-trim/network.md)
 now removes socket files/fds/sockfs and user iterators/GUP/frontends while
 retaining actual kernel TCP, buffer, wait/RCU and virtio consumers. Its
 [CPU serving result](../kernel-trim/net/final-serving-result.json) and
-[fresh test-lane acceptance](../test-results/2026-11-01-summary.md) pass
+[fresh test-lane acceptance](https://github.com/yunwei37/modelos/blob/7a3c131c5c9774fb0abb80ae7fd72f66e0062789/docs/test-results/2026-11-01-summary.md) pass
 functionality and their own final-image static audits.
 The earlier four-symbol failure is retained in historical runs rather than
 reported as current ([Q25], [Q26], [Q36]). Separately, the trim lane's complete direct-RM store fixture
@@ -527,10 +537,11 @@ and rejected admissions.
 
 [Q48] prioritizes a mature megakernel framework for performance work. The
 adopted [Section 0 engine choice](../design.md#0-performance-focus-quote-41-2026-11-01),
-read at [snapshot c4d70b0](https://github.com/yunwei37/modelos/tree/c4d70b0489c82d25ce757cd6e4a54d4faecfff7b),
-selects a qualified mature framework where available, otherwise a standard
-fast-kernel set under CUDA Graph. That fallback is Claude's recorded design
-choice; [Q48] itself does not select a library. The hand-written decoder
+now selects Qwen DPS under [Q49], with optimization on top of it. The
+[native qualification review](decisions-review.md#q49-selected-dps-now-runs-natively-with-a-bounded-same-cubin-control)
+records the accepted port-compatible variant separately from the faster
+original TMA/CLC stock reference. The standard fast-kernel Graph fallback is
+Claude's recorded design choice; [Q48] itself does not select a library. The hand-written decoder
 remains the functional path and smallest-size experiment. Performance work
 should integrate the selected existing engine rather than continue building
 a competing hand-written model backend ([Q14], [Q21], [Q40], [Q48]). GPUOS
@@ -553,15 +564,15 @@ engine's model numerics, native execution or performance ([Q43], [Q48]).
 
 The later [stock model review](decisions-review.md#stock-model-acceptance-dps-selection-is-now-evidence-backed-within-b1)
 supersedes queued-token status: DPS FP16 and an explicit AlpinDale FP32 mode
-both match the pinned short and timed-shape reference streams. The lane
-selects DPS for the native port within its tested single-sequence SM120
-envelope; this draft proposes adopting that integration priority under
-[Q40], [Q48]. It does not label DPS a production generic framework or an
-accepted ModelOS engine. Stock direct warm rates are engineering anchors,
-not service goodput or proof of the binding performance target. Native export,
-fresh-binding execution, cancellation/drain, streaming delivery and retained-
-state interfaces still need engine-specific acceptance. Older L1/TCP/C2 passes
-do not transfer to a full-request launch automatically ([Q26], [Q43], [Q46]).
+both match the pinned short and timed-shape reference streams. Q49 now
+records DPS as the selected reference engine. Its port-compatible cubin also
+has bounded native numerical acceptance and a same-cubin Linux comparison;
+this advances the old native-pending status without asserting production
+generic-framework maturity. Cancellation/drain, streaming, batching and
+retained-state interfaces still need engine-specific acceptance. The paired
+launch/completion rates exclude post-completion host readback and service
+delivery; older L1/TCP/C2 passes do not transfer to the DPS request launch
+automatically ([Q26], [Q43], [Q46], [Q49]).
 
 L1 now establishes a functional SM120 implementation for the pinned Qwen3
 workload: its custom offline lowering runs the full graph on one persistent
@@ -964,9 +975,9 @@ specific unmet dependency, not abandonment of the goal.
 | M0: literature and baseline map | **Done** for the published survey; gaps remain explicit. | [Research index](../research/README.md), [competitors](../research/competitors.md), [numbers](../research/motivation-numbers.md). No target-specific OS residual fabricated. |
 | M0: source-trimmed kernel and Rust entry | **Done** for the tested no-GPU profiles. | [Trim current result](../kernel-trim/README.md#trim-checkpoint-before-the-runnable-gpu-test), [publication boot](../kernel-trim/forks/publication-boot.log). Four CPL-0/mm-none workers and actual source/ELF audits; not GPU operation. |
 | M0: public source/build pins | **Done** for the recorded rebuild profiles; advancing branch heads are separate observations. | [Publication](../kernel-trim/README.md#public-fork-publication-quote-30), [sources.env](../../kernel/sources.env). Publication and no-GPU rebuild are distinct from hardware execution ([Q30]). |
-| CPU serving functional checkpoint | **Done** for the pinned full CPU rerun and the separate reusable TCP trim acceptance, including source-deletion audits. | [Fresh summary](../test-results/2026-11-01-summary.md): reference, concurrency/cancel, accounting and common static audit pass; the older four-symbol failure is historical ([Q25], [Q26], [Q36]). |
+| CPU serving functional checkpoint | **Historical PASS; latest source/pin pair blocked before serving build.** | The [earlier pinned summary](https://github.com/yunwei37/modelos/blob/7a3c131c5c9774fb0abb80ae7fd72f66e0062789/docs/test-results/2026-11-01-summary.md) retains its acceptance. The [late CPU report](https://github.com/yunwei37/modelos/blob/55b176c572ea3d8efb2cf8a4fd95b69ab24a2a31/docs/test-results/2026-11-01-summary.md) records unit/kernel PASS and integration source-consistency FAIL, with no serving image/guest produced. This does not erase earlier image-specific evidence ([Q25], [Q26], [Q36]). |
 | GPU development platform | **Done** for deployed template, passthrough enumeration and reference computation. | [Read-only infrastructure record](https://github.com/agent-sight/server-manage/blob/main/docs/configuration-decisions/2026-10-31-vfio-dev-template-g485.md), [reference result](../gpu-serve/reference-result.json). Ordinary Linux, not ModelOS ([Q27]–[Q29]). |
-| M1: Rust core plus qualified target GPU engine | **In progress**: DPS has bounded stock B1 model acceptance and is selected by its lane for porting; native export/service qualification and Rust core integration remain unmet. The standard-kernel Graph option remains eligible ([Q48]). | [Backend audit](../research/feasibility.md#megakernel-backends-and-the-target-gpus), [GPU report](../gpu-serve/README.md#l1-and-l2-recordreplay). The [stock model review](decisions-review.md#stock-model-acceptance-dps-selection-is-now-evidence-backed-within-b1) records the new acceptance and native boundary. Neither this nor a Rust boot hook completes the same-core/backend service milestone ([Q14], [Q21]). |
+| M1: Rust core plus qualified target GPU engine | **In progress**: selected DPS has bounded native B1 model acceptance and a same-cubin Linux submission/completion control. Rust core and same-core service integration remain unmet; the standard-kernel Graph fallback remains eligible ([Q48], [Q49]). | [Backend audit](../research/feasibility.md#megakernel-backends-and-the-target-gpus), [GPU report](../gpu-serve/README.md#l1-and-l2-recordreplay). The [native qualification review](decisions-review.md#q49-selected-dps-now-runs-natively-with-a-bounded-same-cubin-control) records the accepted variant and remaining service/state boundaries. Neither this nor a Rust boot hook completes the same-core/backend service milestone ([Q14], [Q21]). |
 | M2 prerequisite: L1 RM-level mechanism | **Done** for the pinned functional single-CTA workload. | [L1 report](../gpu-serve/l1.md#qwen-acceptance-results-pass), [independent token check](../gpu-serve/l1-qwen-checked.json): kernel-only replay, 320/320 output tokens, 441 persistent steps, release/free and guest teardown. No libcuda or CPU inference fallback ([Q26], [Q32]–[Q34]). |
 | L1 reusable replay follow-up | **Done** within the bounded resource-table/workload format. | [Follow-up report](../gpu-serve/l1.md#follow-up-1-reusable-resource-replay-and-two-guest-configurations), [matrix manifest](../gpu-serve/l1-replay-matrix.json): the same binary/resource trace matches 320/320 tokens in each guest configuration with changed memory placement. This expands binding evidence, not generic CUDA/graph coverage. |
 | M2: complete GPU service and launch selection | **Partial functional acceptance; performance selection in progress.** | [GPU/TCP acceptance](../gpu-serve/l1.md#tcp-acceptance-and-remaining-work) passes token/concurrency/cancel/reuse and its own static audit; [recorded graph](../gpu-serve/l1.md#captured-cuda-graph-kernel-only-execution-passed) passes the bounded model workload. These are separate images. Ordinary tensor-core/attention/concurrent-queue fixtures pass; paged output consistency passes but independent page-selection qualification remains limited by A18. Efficient parallel/mature-model-backend integration and matched service-level persistent/graph/device-graph/hybrid performance remain open under [Q45]. |
@@ -975,7 +986,7 @@ specific unmet dependency, not abandonment of the goal.
 | M3 prerequisite: KHO RAM continuity into a trimmed receiver | **Done** for stock control and ordinary-Linux-to-trimmed-receiver RAM tests. | [Trim integration](../kernel-trim/README.md#kho-receiver-integration-2026-11-01), [warm JSON](../kernel-trim/kho/warm-result.json), [entry audit](../kernel-trim/kho/receiver-entry.json). All 2097152 bytes checked; no model/GPU involved ([Q35]). |
 | M3: ModelOS GPU K1/K2 and C2 | **Partial K1 pass; K2 measured negative; full C2 in progress.** | [K1](../gpu-serve/kexec.md#2026-11-01-k1-gpu-bring-up-and-checked-first-token) validates retained weights/cubin and checked first token after context release. [K2](../gpu-serve/kexec.md#2026-11-01-k2-precise-negative-result) fails at WPR2 bootstrap before adoption. Bounded KV/cursor continuation now passes in the [request-state experiment](../gpu-serve/kexec.md#actual-request-state-continuation-through-k1); the [matched Linux review](decisions-review.md#d2-follow-up-linux-also-retains-request-state-across-kernel-replacement) adds a functional-backend retention/pause control with root-packaging evidence; optimized/tuned recovery, gateway delivery and job/multi-request continuity remain unqualified ([Q35]). |
 | M3: C3 spatial/temporal protection | **Deferred** by [Q41]; not a current performance milestone dependency. | [CPU domain scope](../minimal-serve/README.md#what-remains-for-the-gpu-path), [incident evidence](../research/motivation-numbers.md#cross-request-kv-exposure-primary-incident-and-advisories). Checked GPU code and asynchronous ownership evidence would be needed to resume the isolation claim. |
-| Unified CPU acceptance | **Run; overall PASS** for the latest pinned CPU rerun. | [Published summary](../test-results/2026-11-01-summary.md), [test plan](../test-plan.md): kernel C/Rust, serving numerics/runtime/accounting and common serving ELF audit pass. GPU was not run by the CPU test lane; earlier failures remain recorded ([Q36]). |
+| Unified CPU acceptance | **Latest full run FAIL at serving source consistency; unit/kernel PASS.** | [Late summary](https://github.com/yunwei37/modelos/blob/55b176c572ea3d8efb2cf8a4fd95b69ab24a2a31/docs/test-results/2026-11-01-summary.md), [source provenance](https://github.com/yunwei37/modelos/blob/55b176c572ea3d8efb2cf8a4fd95b69ab24a2a31/docs/test-results/2026-11-01-030716Z-2750891/source-provenance.json). Serving static/runtime checks were not reached; serve/trim own a matching source/pin publication and rerun. No GPU was accessed by that CPU test run ([Q36]). |
 | M4: real LoRA, mixed workloads, soak and failover | **Blocked** on GPU forward/backward, checkpoint and correct resource/recovery paths; isolation is not a current prerequisite ([Q41]). | Section 11 is a proposed first design; current [CPU report](../minimal-serve/README.md#what-remains-for-the-gpu-path) and [research gaps](../research/README.md#evidence-still-missing) contain no completed training/failover result. The four-Spark goal remains future work ([Q9]). |
 
 As other lanes publish further L1/L2/K and test artifacts, Claude can update this table
@@ -1128,3 +1139,8 @@ proposals and externally verified facts are labeled separately above.
 [Q46]: ../user-instruction.md
 [Q47]: ../user-instruction.md
 [Q48]: ../user-instruction.md
+[Q49]: ../user-instruction.md
+[Q50]: ../user-instruction.md
+[Q51]: ../user-instruction.md
+[Q52]: ../user-instruction.md
+[Q53]: ../user-instruction.md

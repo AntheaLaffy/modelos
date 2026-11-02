@@ -37,7 +37,10 @@ kernel. A prototype executes Qwen3-0.6B on an RTX 5090 and matches all **320**
 reference output tokens over **441** persistent GPU steps. A separate
 recorded three-node kernel graph reproduces the same token/step acceptance
 without libcuda. Separate ordinary-CUDA operator and concurrent-queue
-fixtures pass; optimized model-backend integration remains open. A separate
+fixtures pass. A later DPS port runs a selected existing framework in the
+kernel-only image and matches all six reference cases over four repetitions;
+its same-cubin Linux comparison measures submission through completion.
+Streaming service/state integration remains open. A separate
 ordinary-Linux-to-trimmed-kernel experiment preserves and checks **2097152
 bytes** of RAM across kexec. A later K1 experiment transfers checked model
 weights/cubin and reconstructs GPU execution to a reference first token after
@@ -67,7 +70,8 @@ Abstract evidence: [L1 acceptance](../gpu-serve/l1.md#qwen-acceptance-results-pa
 [trim warm handoff](../kernel-trim/kho/warm-result.json),
 [K1 first-token result](../gpu-serve/kexec.md#2026-11-01-k1-gpu-bring-up-and-checked-first-token),
 [request-state continuation](../gpu-serve/kexec.md#actual-request-state-continuation-through-k1),
-[matched Linux recovery](../../serve/gpu-kexec/experiments/linux-handoff/results.md);
+[matched Linux recovery](../../serve/gpu-kexec/experiments/linux-handoff/results.md),
+[native DPS and timing scope](decisions-review.md#q49-selected-dps-now-runs-natively-with-a-bounded-same-cubin-control);
 target source above.
 Before submission, replace planned-evaluation wording with actual results and
 their qualified scope. Do not fill a missing result with an estimated speedup.
@@ -82,8 +86,8 @@ fused kernels alone does not establish that value.
 
 | Contribution candidate from canonical Section 16 | Mechanism and falsifiable claim | Decisive experiment | Current evidence / rejection condition |
 | --- | --- | --- | --- |
-| Model-native OS boundary | One ownership/scheduling path for model instances, requests and jobs improves useful work at a fixed serving contract. | Best-tuned engine/backend comparison for the binding performance target, plus Linux/tuned Linux/ModelOS with the same core and compiled kernels; mix inference with real checked LoRA and measure total machine costs. | CPU ownership/functional tests exist; matched performance and training do not. If gains vanish with the same backend or stronger tuning, report that negative OS result. |
-| GPU bring-up by symbolic record/replay without libcuda | Reconstruct resources with fresh bindings and execute checked model work in the kernel-only image; compare retained-RM L1, reduced-control L2 and prepared-state K boundaries. | Fresh replay across the declared placement/configuration envelope, complete numerics and lifecycle; exercise graph/standard-kernel coverage; for L2, working RM-free output followed by matched linked-image/RM accounting. | L1 persistent, GPU/TCP service and a recorded kernel-node graph pass within separate scopes. L2 replaces three CPU graphics shadows/linkage and selected entry paths, with separate runtime/code/packet accounting; RM/GSP ownership services remain. General graph ABI, RM-free bootstrap and optimized production serving remain unqualified. |
+| Model-native OS boundary | One ownership/scheduling path for model instances, requests and jobs improves useful work at a fixed serving contract. | Best-tuned engine/backend comparison for the binding performance target, plus Linux/tuned Linux/ModelOS with the same core and compiled kernels; mix inference with real checked LoRA and measure total machine costs. | CPU ownership tests and a native DPS same-cubin submission/completion comparison exist; matched whole-service performance and training do not. If gains vanish with the same backend or stronger tuning, report that negative OS result. |
+| GPU bring-up by symbolic record/replay without libcuda | Reconstruct resources with fresh bindings and execute checked model work in the kernel-only image; compare retained-RM L1, reduced-control L2 and prepared-state K boundaries. | Fresh replay across the declared placement/configuration envelope, complete numerics and lifecycle; exercise graph/standard-kernel coverage; for L2, working RM-free output followed by matched linked-image/RM accounting. | L1 persistent, GPU/TCP service and a recorded kernel-node graph pass within separate scopes. L2 replaces three CPU graphics shadows/linkage and selected entry paths, with separate runtime/code/packet accounting; RM/GSP ownership services remain. Selected DPS framework replay now passes with typed constant resources and explicit copy/scheduler compatibility. General graph ABI, RM-free bootstrap and optimized production serving remain unqualified. |
 | Model state as an OS object, architectural C2 | Valid model state outlives runtime/kernel execution and can reconstruct useful work with a measured pause. | Actual retained weight/code/layout/KV or job-state manifest, checked continuation and matched cold/reload controls. Separate K1 reconstruction from K2 context adoption. | RAM and bounded K1 weight/cubin-to-first-token reconstruction pass. K2 fails at WPR2 bootstrap before adoption. Bounded GPU KV/cursor continuation now passes; a matched Linux retention/kernel-replacement control now passes with bounded pause evidence. Optimized/tuned recovery, multi-request/job recovery and K2 adoption remain unqualified. |
 
 The first contribution needs both a practically competitive result and causal
@@ -91,10 +95,12 @@ attribution. Under [Q48] and the adopted Section 0, use a qualified mature
 megakernel framework where available, otherwise a standard fast-kernel Graph
 engine. The hand-written decoder supplies functional and size controls. This
 is engine-selection policy; the later stock model gate below now passes,
-while native replacement-engine qualification remains missing. The
+and the later port-compatible DPS native gate now passes. Whole-service
+qualification remains missing. The
 [admission contract](decisions-review.md#q48-engine-selection-and-evidence-to-admit-a-backend)
 requires a reproducible export and actual native model acceptance before the
-same-engine service experiment fills F3/F4. Kernel or compiler novelty is not
+same-engine service experiment completes F3/F4; native DPS supplies an
+intermediate same-cubin submission/completion comparison. Kernel or compiler novelty is not
 claimed as a substitute for the OS contribution ([Q46]).
 
 The replay contribution must be distinguished from compiling a
@@ -124,13 +130,33 @@ precision modes and whole-request versus per-token host delivery also prevent
 attributing their rate difference to a scheduler alone. Keep unsupported
 B16 and the aborted padded-variant timing visible ([Q43], [Q46], [Q48]).
 
-For F3/F4, the next decisive records are the accepted native export and
-matched Linux/ModelOS whole-service runs of that same engine. The full-request
+For F3/F4, the next decisive records are matched Linux/ModelOS whole-service
+runs of the accepted native engine variant described below. The full-request
 launch still needs a checked cancellation/drain, streaming and retained-state
 contract before it can fill the existing TCP or F7 continuation cells. The
 old functional model engine's state handoff is not that evidence. This
 proposal does not count stock token qualification as another completed paper
 contribution or repeat hardware work owned by the integration lane.
+
+The [native DPS follow-up](decisions-review.md#q49-selected-dps-now-runs-natively-with-a-bounded-same-cubin-control)
+now fills the selected-framework part of the replay contribution and an
+intermediate F4 point. Report repeated token comparisons separately from
+distinct reference positions. Compare the same compatible cubin on both
+systems, and keep the faster original TMA/CLC Linux path visible. The
+submit/completion timers exclude host output copying/validation and client
+delivery; the capsule's delivery wording needs correction. An apparent
+cross-engine jump or a small unlocked-clock difference cannot establish C1.
+For F5, label the persistent request engine separately from host Graph/RM
+submission: this pair holds the engine fixed, rather than comparing those
+as mutually exclusive execution bodies.
+
+The next workload scenes follow [Q50]–[Q53]: prefill-only comparisons, NVFP4
+candidates, and low-precision Flash-Next within the requested host/GPU budget.
+Keep rare weights on disk and experts in RAM/VRAM for the corrected scene;
+do not substitute expert streaming from NVMe or infer capacity from active
+parameter count. Model/quantizer identity and measured physical tier use
+must precede F3/F9 performance claims. These are unqualified workloads,
+not extra executed cells or inherited DPS capabilities.
 
 ## Proposed paper structure
 
@@ -152,9 +178,13 @@ contribution or repeat hardware work owned by the integration lane.
 The committed [test plan](../test-plan.md#performance-protocol-exact-matrix-not-run)
 and [protocol JSON](../test-results/2026-11-01-performance.json) define the broad
 acceptance matrix. They explicitly say **NOT RUN**. The
-[CPU summary](../test-results/2026-11-01-summary.md) now reports functional and
-common static-audit PASS for its pinned full CPU rerun; the CPU test lane has
-not rerun a GPU.
+[earlier CPU summary](https://github.com/yunwei37/modelos/blob/7a3c131c5c9774fb0abb80ae7fd72f66e0062789/docs/test-results/2026-11-01-summary.md)
+retains its passing verdict. The [late full CPU report](https://github.com/yunwei37/modelos/blob/55b176c572ea3d8efb2cf8a4fd95b69ab24a2a31/docs/test-results/2026-11-01-summary.md)
+passes unit/kernel but fails the serving source/pin consistency gate before
+building an ELF or guest. Current serving static/runtime were not reached;
+the CPU lane accessed no GPU. Preserve that failure beside the accepted,
+separately pinned native DPS image; the release's clean-checkout serving gate
+needs owner repair and rerun.
 
 The perf lane now publishes its [baseline report](../perf/baselines.md),
 [measured matrix](../perf/results/matrix.md), [breakdown](../perf/breakdown.md),
@@ -305,13 +335,13 @@ No missing measurement should be replaced with a synthetic bar or curve.
 | F1: ownership and execution boundary | What moves from process/runtime policy into ModelOS; gateway, builder, model objects and device ownership. | Design and actual call-path/config/source inventory. Draw the proposed architecture with implemented versus pending paths marked; mark the implemented recorded kernel-node graph subset separately from unqualified graph operations and the future Rust core. |
 | F2: optimized baseline token critical path | Where small-model time remains after normal tuning. | Perf-owner uninstrumented token times plus separately captured CPU/CUDA/device intervals, launch gaps, memory transfers and transaction counters. The published breakdown supplies a profile-local diagnostic; full service correlation and same-core attribution remain missing. |
 | F3: strongest-baseline goodput/latency curves | Whether the binding performance target holds under offered load. | Per-request timestamps/token counts, errors/rejects, frozen SLO, tuning and repetition manifests for all eligible systems; **1.3x reference line is a target**, not a measured bar. |
-| F4: same-backend ablation | Separate model-kernel gains from OS effects. | Same-cubin stock/native body timings now provide a bounded diagnostic; plot all samples with their run/clock identities. Qualified whole-service same-core implementations, repeated goodput/latency, total CPU and energy remain missing. |
+| F4: same-backend ablation | Separate model-kernel gains from OS effects. | Custom-decoder body controls and the newer DPS same-cubin submission/completion pair provide bounded diagnostics. Plot samples with variant/run/clock identity, and label post-completion readback and network delivery as excluded. Qualified whole-service same-core implementations, repeated goodput/latency, total CPU and energy remain missing. |
 | F5: launch-mechanism comparison | Whether persistent, graph, device-graph or hybrid execution is better for each shape/load. | Correctness-qualified matched execution variants; activity intervals, kernel occupancy/resource use, host work and goodput. L1 has functional persistent/TCP and recorded graph points plus a 120-sample fixed-position native launch comparison. The later multi-CTA single-pass comparison favors finite Graph for that decoder, while service-level selection stays open; graph-aware persistent is a software interpreter. Native device-side CUDA Graph and true persistent+graph remain unqualified. |
 | F6: replay reconstruction and RM boundary | Supported symbolic bindings and the actual cost/reduction of each replay boundary. | L1 persistent/TCP/graph manifests and ordinary-CUDA operator/concurrent-queue fixtures, with the failed captured chain retained; L2 graphics-shadow/catalog/linkage and separate doorbell/FECS variants, with runtime-object and attributed-text/section accounting, firmware separate. Plot stock packet stability on its own denominator. Independent RM-free bootstrap remains unqualified; object reduction is not static-code reduction. |
 | F7: retained model-object recovery timeline | K1 reconstruction versus matched cold reload; K2 failure stage or adoption if later demonstrated. | Use the corrected PAT experiment to show original/fixed cold and K1 copy/target-boot/startup intervals with all samples, explicitly distinguishing host timing origins. Add actual request-state restore versus serial replay with complete pause, per-sample ranges, corruption rejection and missed target. Matched functional-backend Linux retention/reconstruction now passes, including a stronger block-root profile at the earlier checkpoint; show all samples and the separate unpack interval. Optimized-backend/tuned Linux resume, gateway delivery and multi-request/job continuation remain missing. Show K2's measured bootstrap negative separately. |
 | F8: mixed inference/training tradeoff | Useful training progress at the same inference contract. | Checked optimizer updates, inference goodput/tails, admission and machine costs across the shared load. No completed LoRA evidence at this snapshot. |
 | F9: platform memory and KV capacity | Discrete and unified memory have different physical accounting. | Unique physical model/KV/scratch/staging/reserved bytes, access-path measurements and maximum correct admitted work on RTX 5090 and native GB10. No inferred duplicate-weight or extra-KV percentage. |
-| F10: artifact/audit evidence map | What is reproducible and which design deviations remain. | Source/config/image/firmware hashes, independent command results, static audits and owner fixes. Latest pinned CPU functionality and common static deletion pass; retain historical failures and separate GPU image audits. Add the stock DPS/FP32 passing arrays, precision/patch identities, three direct timing rows and unsupported B16; native export/acceptance stays pending. |
+| F10: artifact/audit evidence map | What is reproducible and which design deviations remain. | Source/config/image/firmware hashes, independent command results, static audits and owner fixes. Historical CPU functionality/static passes remain; the latest full CPU run fails source consistency before serving build. Retain that current artifact blocker and separate native DPS image audit. Add DPS stock/native passing arrays, distinct original/compatible variants, constant-bank/FP16 image and source-patch identities, paired timer boundaries and unsupported B16; service/state qualification stays pending. |
 
 L1's **320/320 tokens and 441 steps** and the RAM **2097152-byte** result can
 already fill bounded correctness/mechanism annotations using the abstract's
@@ -486,3 +516,8 @@ remain explicit owner work.
 [Q46]: ../user-instruction.md
 [Q47]: ../user-instruction.md
 [Q48]: ../user-instruction.md
+[Q49]: ../user-instruction.md
+[Q50]: ../user-instruction.md
+[Q51]: ../user-instruction.md
+[Q52]: ../user-instruction.md
+[Q53]: ../user-instruction.md

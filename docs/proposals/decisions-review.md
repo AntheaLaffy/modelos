@@ -298,7 +298,7 @@ that reading; the later stock-only acceptance below advances this boundary.
 #### Branch-specific source eligibility and a bounded numerical defect
 
 Read at [snapshot a222426](https://github.com/yunwei37/modelos/tree/a2224269d443ee2372fe2c73d57c7339acd786f4).
-The [megakernel lane's source qualification](../megakernel/README.md#step-1-live-source-eligibility-2026-11-02-utc)
+The [megakernel lane's source qualification](https://github.com/yunwei37/modelos/blob/a2224269d443ee2372fe2c73d57c7339acd786f4/docs/megakernel/README.md#step-1-live-source-eligibility-2026-11-02-utc)
 and [pinned source/dispatch capsule](../megakernel/mirage-source-audit.json)
 change the candidate inventory, without qualifying a replacement engine.
 The older survey remains evidence for its inspected revisions; an exclusion
@@ -325,7 +325,7 @@ advances build eligibility; it does not show that a generated Qwen graph or
 an accepted token stream ran on stock CUDA or ModelOS. Token gates remain
 queued in that report; no model repair or performance result is admitted.
 
-Separately, the [AlpinDale investigation](../megakernel/README.md#alpindale-numerical-investigation)
+Separately, the [AlpinDale investigation](https://github.com/yunwei37/modelos/blob/a2224269d443ee2372fe2c73d57c7339acd786f4/docs/megakernel/README.md#alpindale-numerical-investigation)
 and [CPU witness](../megakernel/qwen-reduction-check.json) identify a selection
 defect at upstream `5030e154d39ecd054df03eb4dd9c8aa8185414d1`.
 Its [build tuning](https://github.com/AlpinDale/qwen_megakernel/blob/5030e154d39ecd054df03eb4dd9c8aa8185414d1/qwen_megakernel/build.py#L21)
@@ -355,9 +355,10 @@ alone does not identify the code that ran ([Q40], [Q43], [Q46], [Q48]).
 #### Stock model acceptance: DPS selection is now evidence-backed within B1
 
 Read at [snapshot 07610cd](https://github.com/yunwei37/modelos/tree/07610cdc6df2f1f060ce61cc481b0834704895dd).
-This supersedes the earlier queued-token status above, not its historical
-failures. The megakernel lane's [stock qualification](../megakernel/README.md#step-3-first-real-gpu-qualification)
-and [explicit FP32 follow-up](../megakernel/README.md#step-4-alpindale-numerical-failure-resolved-in-an-explicit-fp32-mode)
+This historical stock-gate snapshot superseded the earlier queued-token
+status. The later Q49/native review below supersedes its native-pending cells;
+failed historical variants remain failed. The megakernel lane's [stock qualification](https://github.com/yunwei37/modelos/blob/07610cdc6df2f1f060ce61cc481b0834704895dd/docs/megakernel/README.md#step-3-first-real-gpu-qualification)
+and [explicit FP32 follow-up](https://github.com/yunwei37/modelos/blob/07610cdc6df2f1f060ce61cc481b0834704895dd/docs/megakernel/README.md#step-4-alpindale-numerical-failure-resolved-in-an-explicit-fp32-mode)
 now establish two bounded model-specific numerical passes. They do not
 establish a production generic compiler, native replay, training or C1.
 
@@ -393,7 +394,7 @@ those selected receipt hashes. The
 hashes, but extension binaries and model tensors were not rebuilt/read here.
 Neither this verification nor the guest's healthy teardown is native acceptance.
 
-The [lane selects DPS for the native port](../megakernel/README.md#step-4-alpindale-numerical-failure-resolved-in-an-explicit-fp32-mode).
+The [lane selects DPS for the native port](https://github.com/yunwei37/modelos/blob/07610cdc6df2f1f060ce61cc481b0834704895dd/docs/megakernel/README.md#step-4-alpindale-numerical-failure-resolved-in-an-explicit-fp32-mode).
 **Proposed design adoption:** treat DPS as the selected integration candidate
 for this checkpoint/SM120/B1 envelope, with Claude retaining the final engine
 decision ([Q40], [Q41], [Q48]). Do not generalize this to a mature generic
@@ -433,6 +434,122 @@ specific evidence before inheriting the older TCP/C2 passes. This is a
 correctness/lifecycle boundary, not resumption of deferred C3. A native port
 failure or a matched performance reversal changes the selection; no new
 operator question or artificial throughput floor is introduced ([Q40], [Q46]).
+
+#### Q49: selected DPS now runs natively, with a bounded same-cubin control
+
+Read at [snapshot 7a3c131](https://github.com/yunwei37/modelos/tree/7a3c131c5c9774fb0abb80ae7fd72f66e0062789).
+Canonical [Section 0](../design.md#0-performance-focus-quote-41-2026-11-01)
+and the [engine optimization baseline](../design.md#engine-optimization-baseline-quote-49-2026-11-02)
+now select DPS and optimization on top of it under [Q49]. This replaces this
+draft's earlier *proposed integration candidate* status. The
+[native report](../megakernel/native.md) and [pairing capsule](../megakernel/paired-results.json)
+also supersede earlier stock-only/native-pending status for the accepted
+configuration. Production serving and generic framework maturity remain
+separate obligations; the accepted artifact is model-specific B1 inference.
+
+**Mechanism and accepted scope.** The selected upstream remains
+`5bb05f54c1339a8d1ccc8968ca2278772f38b120`. Original SM120 TMA depends on the
+unresolved bank-4 device builtin `__cuda_syscall_cp_async_bulk_unicast`.
+The [compatibility patch](../../serve/megakernel/dps-sm120-native-copy.patch)
+selects the upstream emulated-copy/barrier and atomic-scheduler paths instead
+of TMA/CLC, while compiling for SM120a. The wrapper retains whole-request
+prefill/decode/head/token-feedback fusion; it does not replace the framework's
+GEMM/attention with handwritten model arithmetic. A
+[typed loader patch](../../serve/megakernel/linux-constant2.patch) binds the
+entry's immutable bank-2 jump table using newly allocated memory. This
+qualifies this constant resource, not arbitrary device-runtime linking.
+The original unresolved TMA cubin was not submitted on ModelOS.
+The Linux host Graph and native one-node replay both launch the same
+whole-request persistent grid. This holds the device engine's lifetime fixed;
+it is not a Graph-versus-persistent-body ablation or device-side Graph result.
+The grid exits between requests rather than remaining resident for arrivals.
+
+The [compiler receipt](../megakernel/native/compiler.json),
+[one-node graph](../megakernel/native/graph.json) and
+[FP16 image manifest](../megakernel/native/fp16-image.json) identify the
+compiled engine and data. The model image has explicit FP16 identity;
+checkpoint conversion rounds values and must not be called lossless.
+The accepted wrapper has **256-token context capacity**, B1, no B16, and one
+whole-request launch. The stock run with recording, separate unrecorded
+Linux timing run and ModelOS run each check **24 requests / 1792 token
+comparisons**: six cases, four repetitions, including warmup. This is
+**448 distinct reference output positions repeated four times**, not a new
+long-context corpus or concurrent-request acceptance.
+
+| Configuration / measurement boundary | Warm 128/128 B1 tokens/s | What the comparison supports |
+| --- | ---: | --- |
+| Original Linux DPS auto/CLC + TMA, Python `generate_ids` return | 511.241 | Historical stock reference; different adapter/configuration and host bracket. |
+| Linux port-compatible cubin, Graph launch through stream synchronization | 357.607 | Unrecorded matched-cubin submission/completion control. |
+| ModelOS identical port-compatible cubin, RM submit through release acknowledgement | 360.061 | Kernel-only execution and matched-cubin submission/completion observation. |
+
+Rates are medians of the three retained 128/128 repetitions after warmup,
+rounded to three decimals. Sources: the pairing capsule, original
+[stock timing rows](../megakernel/results/qwen-dps/metrics.json),
+[unrecorded Linux receipt/log](../megakernel/dps-request-linux-timing-result.json),
+[native receipt](../megakernel/l1-parallel-dps-request-r0-result.json) and
+[native output/timer log](../megakernel/l1-parallel-dps-request-r0.log).
+The two port-compatible timing guests use RTX 5090, four vCPUs/8 GiB and
+identical cubin SHA256
+`ceb6c01effa2562cea605c9e64b4b8fbffeddedc2e629d64fda8baef229c02fa`.
+Native execution has no initrd, user process or libcuda; its
+[ELF audit](../megakernel/native/entry-audit.json) and observed CPL 0/`mm=none`
+support that boundary ([Q24]–[Q26]). The private Linux export and retained
+patch are distinct from a new public-fork integration or byte-identical rebuild.
+
+**A source-level timing correction for adoption.** The report calls these
+rates complete generated-ID delivery. In the retained
+[Linux C adapter](../megakernel/native/stock-reference.c), `end=ticks()` follows
+`cuStreamSynchronize` and precedes copying/validating `samples[].ids`. In the
+native loader patch, `sample->cpu` stops after `wait_counter`, before
+`READ_ONCE` copies and validation. Logging occurs later in both. Thus both
+paired brackets cover full prefill/decode and GPU output stores through
+completion acknowledgement, while host input population, post-completion ID
+copy/validation, API/event delivery and networking lie outside. They do not
+measure per-token streaming, TTFT/ITL or full service goodput. Use this narrower
+label in the design and F4; reserve delivery terminology for a measured
+consumer boundary ([Q43], [Q46]).
+
+The independently recomputed native/Linux median-rate ratio is **1.006862x**,
+or **+0.686%** (rounded to six and three decimals respectively). Unlocked
+clocks, sequential boots, shared-host effects and different submission paths
+prevent a causal OS speedup claim. Device globaltimer covers almost all of
+each measured request; subtracting CPU and device clocks does not isolate OS
+cost. Original-versus-compatible DPS also changes copy/barrier/scheduler,
+context/configuration and host timing boundaries. The observed lower rate is
+not an isolated cost of removing libcuda, nor can its components be apportioned
+without controls. Keep the original faster Linux configuration as a baseline.
+The separate handwritten fast TCP profile in [the L1 report](../gpu-serve/l1.md#fast-image-integrated-with-in-guest-tcp)
+does not supply DPS streaming/batching or the same-core service experiment.
+
+**Review and next evidence.** This lane independently parses all three logs'
+actual output arrays, checks the frozen references, receipt/log/cubin-manifest
+chain, timing arithmetic, final audit and source-level timing stops. It does
+not rebuild large binaries/model images or rerun GPU work. Contribution 2 can
+now include replay of the selected existing framework in this envelope.
+C1, the strongest-baseline >=1.3x gate, DPS cancellation/streaming/multi-request
+state, LoRA, GB10 and DPS KV/cursor recovery remain unqualified. Next decisive
+evidence is a competitive qualified engine variant and a repeated same-core,
+same-kernel whole-service comparison at a declared SLO, followed by optimized-
+engine recovery. A failed port is no longer the blocker for this accepted
+variant; unsupported TMA/runtime dependencies and service/state contracts are.
+
+
+#### Late artifact check: current CPU serving source gate fails
+
+The later [CPU report](https://github.com/yunwei37/modelos/blob/55b176c572ea3d8efb2cf8a4fd95b69ab24a2a31/docs/test-results/2026-11-01-summary.md),
+[machine result](https://github.com/yunwei37/modelos/blob/55b176c572ea3d8efb2cf8a4fd95b69ab24a2a31/docs/test-results/2026-11-01-cpu-summary.json) and
+[source provenance](https://github.com/yunwei37/modelos/blob/55b176c572ea3d8efb2cf8a4fd95b69ab24a2a31/docs/test-results/2026-11-01-030716Z-2750891/source-provenance.json)
+record a complete-run FAIL: unit checks and the twenty-patch C/Rust kernel
+checks pass, but the unchanged serving builder rejects a project/fork source
+mismatch at its pinned revision. No serving ELF or guest is produced;
+serving static/runtime, concurrency and lifecycle acceptance are not reached.
+This is not a new four-user-symbol failure or a network error. Earlier CPU
+passes and the separately pinned native DPS image retain their verdicts.
+The current clean-checkout artifact contract remains blocked until serve/trim
+publish a consistent source/pin pair and the full CPU gate is rerun ([Q42],
+[Q43]). This proposal records the failure without bypassing or changing the
+product's consistency gate. It does not reinterpret it as a DPS numerical
+regression or a new performance measurement.
 
 **Proposed evidence contract for the selected engine:**
 
@@ -562,7 +679,7 @@ claim. This scope choice follows the direction; it is not an experimental
 finding that isolation is unnecessary in other deployments.
 
 **Support and boundary.** The
-[current test summary](../test-results/2026-11-01-summary.md) reports C3 deferred
+[current test summary](https://github.com/yunwei37/modelos/blob/7a3c131c5c9774fb0abb80ae7fd72f66e0062789/docs/test-results/2026-11-01-summary.md) reports C3 deferred
 and not demonstrated. Ordinary CPU arena balance and correct GPU tokens do not
 prove containment of hostile native code. Rust does not itself establish GPU
 access safety; the [research record](../research/motivation-numbers.md#cross-request-kv-exposure-primary-incident-and-advisories)
@@ -1099,11 +1216,11 @@ committed evidence, not another boot/build or hardware measurement.
 | --- | --- | --- |
 | Sections 5/13/16, substrate/artifact | Older text retains CPU VFS/MM and no-TCP limitations; public branch heads advance independently of measured pins. | Cite the reusable kernel-only TCP/source-series acceptance and artifact-specific tested pins; distinguish source-only export from the whole application fork and GPU images. |
 | Section 0, standard GPU optimizations | “Cubins and RM calls” can read as blanket replay support. | Record tensor-core/attention/concurrent-queue fixtures and paged output consistency with exact scopes; A18 leaves independent page-selection qualification pending. Keep optimized-model/library integration and performance separate. Native device graph and true hybrid remain pending ([Q45]). |
-| Section 7/D1, backend and launch-rate wording | Section 0 now admits a standard fast-kernel Graph engine under [Q48], while older paragraphs still read as megakernel-only; broad launch-cost removal also exceeds one persistent workload. | Cross-reference the adopted engine choice, the stock-qualified DPS integration candidate and its missing native export/service evidence; bound launch-cost evidence to the accepted workload. |
+| Section 7/D1, backend and launch-rate wording | Section 0 now admits a standard fast-kernel Graph engine under [Q48], while older paragraphs still read as megakernel-only; broad launch-cost removal also exceeds one persistent workload. | Cross-reference Q49's selected DPS engine and its bounded native same-cubin acceptance. Distinguish original TMA/CLC from the port-compatible variant, and submission/completion timing from service delivery; bound launch-cost evidence to the accepted workload. |
 | D2 and M3 status | Receiver-link failure and “GPU untested” are superseded. | Link RAM, actual KV/cursor continuation and the matched functional-backend Linux recovery control; preserve full timing and packaging boundaries. Label K2's pre-adoption failure precisely; optimized recovery and full C2 remain unqualified. |
 | D4 and older requirements/milestones | Active C3 gates survive in older sections. | Mark isolation deferred consistently; retain the future contract and present resource correctness. |
 | D5 and Section 2 | Earlier targets coexist with the binding performance gate. | Record Section 0/current-task precedence explicitly and keep policy targets distinct from measurements. |
-| Sections 2/13, test status | The canonical serving-static-failure status is superseded by a newer full CPU rerun. | Link the latest pinned November 1 summary: functional and common static audits PASS. GPU TCP and graph have their own image-specific acceptances. |
+| Sections 2/13, test status | The old four-symbol failure was superseded by passing images; the latest full CPU run now stops at serving source consistency. | Link the [late report](https://github.com/yunwei37/modelos/blob/55b176c572ea3d8efb2cf8a4fd95b69ab24a2a31/docs/test-results/2026-11-01-summary.md), preserving historical PASS and current pre-build FAIL separately. No serving static/runtime verdict exists for the unbuilt image; native GPU artifacts retain their own audits. |
 | Section 16 contributions | Planned general RM replacement and recovery benefit can sound already established. | L1 persistent/TCP and recorded kernel-node graph work within separate declared scopes; L2 replaces the CPU compute object while retaining RM/GSP services. K1 reconstruction passes, K2 has a precise negative, and corrected cold control removes the prior startup-advantage interpretation. Full continuation and headline advantage remain unqualified. |
 
 These are proposals for evidence-linked sentence edits by Claude, not changes
@@ -1140,3 +1257,8 @@ that have not been run.
 [Q47]: ../user-instruction.md
 [Q48]: ../user-instruction.md
 [Q36]: ../user-instruction.md
+[Q49]: ../user-instruction.md
+[Q50]: ../user-instruction.md
+[Q51]: ../user-instruction.md
+[Q52]: ../user-instruction.md
+[Q53]: ../user-instruction.md
