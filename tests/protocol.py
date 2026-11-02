@@ -134,8 +134,8 @@ if suite == 'performance':
     common['metrics']['single_output_ITL'] = 'For one generated token ITL has no sample: report null/not_applicable, never zero. Goodput/capacity require the frozen TTFT SLO and success; ITL applies only to multi-output profiles'
 if suite == 'performance':
     common['matrix']['engine_contract']['production_kernel_reuse'] = dict(
-        source='Governing operator quote 54',
-        preference='Reuse production SGLang/vLLM/FlashInfer kernel implementations where eligible, retaining license headers and attribution; no new handwritten arithmetic is implied',
+        source='Corrected governing quote 54: operator asked about extracting the kernels SGLang actually executes; wider engine lists are coordinator-derived choices',
+        preference='Extract the kernels SGLang actually executes and reuse them unmodified as far as possible, preserving license notices and attribution; qualify each actual ModelOS path before timing',
         provenance='Freeze upstream project/revision, source paths, license/attribution, exact port patch, compiler flags and cubin/layout hashes',
         eligibility='Independently qualify numerical outputs, shapes/resources, actual kernel-only replay and drain/free for each imported kernel; code copying or ordinary Linux success alone is not ModelOS acceptance',
         attribution='Use identical qualified compiled math/precision and resource contracts for paired Linux/ModelOS controls; report kernel/precision changes separately from OS effects',
