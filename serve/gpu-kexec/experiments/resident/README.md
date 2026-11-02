@@ -198,3 +198,15 @@ reclamation across repeated handoffs. Only then compare against equally tuned
 Linux on the same backend and external request boundary. The older K1 data-only
 reconstruction remains the path with clean RM release; live continuity adds a
 different, constrained capability rather than replacing that result.
+
+## Shared-checkout publication provenance
+
+The complete measured kexec artifact set was staged only under this lane's paths.
+While its raw-serial whitespace check was still running, concurrent L2 commit
+`544b171` included that shared index alongside L2's changes. That commit is
+already published; its history was preserved. This lane's follow-up records
+the provenance rather than rewriting or splitting a published commit. Every
+archived log/config blob in `544b171` was checked against `raw-sha256.json`.
+The raw CRLF serial captures were kept byte-identical; source/document checks
+exclude `*.log`. The receiver/PCI changes are separately published in the Linux
+fork commits listed above. No protected design/operator files were changed.

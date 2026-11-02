@@ -514,3 +514,8 @@ tuned Linux comparison at the same external request boundary.
 资源只在 VM 退出时回收。它证明 GPU 数据通路能继续，不等于新 RM 已完整接管，也不能
 宣称优于优化 Linux。7 次 GPU guest 均已退出且 vendor 为 0x10de；下一步应把薄队列接到
 选定的优化后端，并补齐 epoch、取消、回收和 IOMMU/中断生命周期。
+
+
+发布记录：共享 checkout 的并发 L2 提交 `544b171` 收入了本 lane 已暂存的复现文件与
+原始证据；已逐项核对 Git blob 与 SHA256，保留已发布历史。本 lane 的后续提交仅补充
+这项归属与发布说明，未修改或重写其他 lane 的提交。
