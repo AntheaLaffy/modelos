@@ -14,8 +14,12 @@ base = Path('/workspaces/megakernel')
 upstream = base / 'qwen5090/megakernel_dynamic/cuda'
 parser = argparse.ArgumentParser()
 parser.add_argument('--native-copy', action='store_true')
+parser.add_argument('--engine-dir', type=Path, default=base/'qwen5090/megakernel_dynamic')
+parser.add_argument('--out', type=Path)
+parser.add_argument('--sched', choices=('atomic','static'), default='atomic')
 args = parser.parse_args()
-out = base / ('dps-l1-native' if args.native_copy else 'dps-l1')
+upstream=args.engine_dir/'cuda'
+out = args.out or base / ('dps-l1-native' if args.native_copy else 'dps-l1')
 out.mkdir(exist_ok=True)
 if args.native_copy:
     original = (upstream / 'dps_arch.cuh').read_text()
@@ -32,9 +36,10 @@ source = source[:source.index('struct DeviceCaps')] + '\n} // namespace qwen\n'
 old = '__global__ void __launch_bounds__(BLOCK_THREADS, 1) qwen_dps_kernel(const __grid_constant__ Params p)'
 assert source.count(old) == 1
 source = source.replace(old, '__device__ __forceinline__ void qwen_dps_kernel(const Params &p)')
+source += '\n#define DPS_PARALLEL_PREFILL '+str(int('Params *prefill_params' in source))+'\n#define DPS_BRIDGE_SCHED dps::kSched'+args.sched.capitalize()+'\n'
 source += (repo / 'serve/megakernel/dps-l1-wrapper.cuh').read_text()
 (out / 'parallel.cu').write_text(source)
-shutil.copyfile('/workspaces/build/gpu-serve/launch/qwen-gpu.h', out / 'qwen-gpu.h')
+shutil.copyfile(repo/'serve/megakernel/l1-model-format.h',out/'qwen-gpu.h')
 cuda = Path('/workspaces/build/perf/cuda/nvidia/cu13')
 cmd = [str(cuda / 'bin/nvcc'), '--cubin', '-arch=sm_120a', '-std=c++20', '-O3',
        '--expt-relaxed-constexpr', '--ptxas-options=-v', '-DDPS_RING_BYTES=65536',
@@ -53,8 +58,8 @@ result = {'command': cmd, 'source_sha256': hashlib.sha256((out / 'parallel.cu').
           'cubin_sha256': hashlib.sha256((out / 'parallel.cubin').read_bytes()).hexdigest(),
           'entries': [n[6:] for n in sections if n.startswith('.text.')], 'report': p.stdout + p.stderr,
           'text_relocations': 'none; all text sections accepted by existing L1 ELF loader',
-          'dynamic_shared_bytes': 81664, 'grid': [170, 1, 1], 'block': [320, 1, 1],
-          'adaptation': 'atomic scheduler, complete request per launch, FP16 image, context 256, B1',
+          'dynamic_shared_bytes': 81920, 'dynamic_shared_definition': 'allocated launch bytes; stock numerical gate checks the selected layout', 'grid': [170, 1, 1], 'block': [320, 1, 1],
+          'adaptation': args.sched+' scheduler, complete request per launch, FP16 image, context 256, B1',
           'copy_backend': 'upstream emulated copy/barriers; no libcuda device builtin' if args.native_copy else 'upstream TMA path; requires libcuda bulk-copy device builtin',
           'qualification': 'build only; stock recorded 1792 tokens must pass before native replay'}
 (out / 'compiler.json').write_text(json.dumps(result, indent=2) + '\n')

@@ -1,0 +1,37 @@
+{
+  "artifacts": {
+    "/workspaces/megakernel/dps-optimized-native/parallel.cubin": {
+      "bytes": 459344,
+      "sha256": "ad2d7c716c0ba0996066528a4cd6df8fdc47948a69ef5527375d828f0360a321"
+    },
+    "/workspaces/megakernel/dps-optimized-native/parallel.cu": {
+      "bytes": 55249,
+      "sha256": "5a79094d187cf8a1aa40cab4dd0ddd020a4ff2473ffb32f09a16ef184b76caaa"
+    },
+    "/workspaces/megakernel/dps-optimized-native/l1-core-image.h": {
+      "bytes": 406407,
+      "sha256": "1dfecebf3718b3dffb8e1a6bc9914dac6733f98a0fe4e9bee8110a1d4be01142"
+    },
+    "/workspaces/megakernel/dps-optimized-native/init.cpio.gz": {
+      "bytes": 192651791,
+      "sha256": "ca55b2e9b52453f9909e8a37e7709d3c4cb1f1b3cc96e70d4f1062fc2f75da2d"
+    },
+    "/workspaces/megakernel/native/arch/x86/boot/bzImage": {
+      "bytes": 95482880,
+      "sha256": "e3eefb11d541369e0862f1bd96bd5ec75b2451ae5b37b5bb66711ab1b76e76d0"
+    },
+    "/workspaces/megakernel/native/vmlinux": {
+      "bytes": 142395256,
+      "sha256": "d55a688bf2a45e01bb2b33600ff0aae9e027fb3168fdce837e8cfe5ee0f6376e"
+    },
+    "/workspaces/megakernel/native/entry-audit.json": {
+      "bytes": 377,
+      "sha256": "6a58e879595283d863a068ee51317053a3738baf3959a304fed32e6016ddea46"
+    }
+  },
+  "source_export": "805e7ba2d809bc1d2993153850cbc5ce9868345b",
+  "source_export_directory": "/workspaces/megakernel/linux",
+  "driver_source": "3751c47901dccc668830e38f8970c06788a4e314",
+  "frozen_unused_core_header": "Retained from the previous successful L1 build; required by the legacy image include, not the selected DPS launch. Header hash is retained above.",
+  "build_log": "/workspaces/megakernel/optimized-native-build.log"
+}

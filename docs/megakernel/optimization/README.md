@@ -159,7 +159,7 @@ This path handles 2..128 prompt positions under static scheduling and retains
 the upstream sequential path otherwise. It adds position workspaces, not
 multi-request B4/B16 or a block-table KV implementation. Final configuration:
 170 physical SMs / 170 resident CTA slots, 320 threads (8 compute + 1 load +
-1 scheduler warp), 81,664 required shared bytes, two 32,768-byte weight
+1 scheduler warp), 81,664 dynamic shared bytes, two 32,768-byte weight
 stages, one scheduler stage, CLC **off**, static cooperative scheduler,
 cluster 1, FP16 weights/activation. Stock compilation uses 124 registers,
 no stack frame and no spills. The native-compatible wrapper uses 126
@@ -175,7 +175,7 @@ These are device phase measurements, not externally streamed response times.
 
 The cumulative B1 result exceeds 664.56, so optimization **stops here as the
 operator requested**. No further cluster/register/tile or B4/B16 experiments
-are claimed. The requested native gate still follows. The established
+are claimed. The requested native gate also passes; see the matched comparison below. The established
 SGLang comparison is 757.3 tok/s; this 740.884 result remains about 2.2%
 below it and does not replace its measurement with a new benchmark.
 
@@ -183,3 +183,42 @@ Apply [the static default patch](../../../serve/megakernel/dps-static-default.pa
 and [the parallel-prefill patch](../../../serve/megakernel/dps-parallel-prefill.patch)
 to a separate checkout of the pinned upstream. Neither is applied to the
 retained reference checkout. [Patch/build details](../../../serve/megakernel/README.md).
+
+## Matched native OS gate
+
+The optimized cubin passes recorded L1 bring-up and all **1792/1792 tokens**
+in the kernel-only guest, with runtime markers `cpl=0 mm=none no_libcuda=1`.
+All stock/recorded/native runs use 4 vCPU and 24 GiB. The final ELF audit
+finds no user entry symbols, no CPU syscall/return instructions and zeroed
+default user GDT entries. Kernel IRET instructions remain for IRQ/NMI return;
+this static audit is not a hardware transition counter.
+
+| Identical native-compatible cubin, 128/128 B1 | Three-repeat median tok/s | Token checks |
+|---|---:|---:|
+| Linux 6.12.113, NVIDIA 615.78.08, recorder disabled | 546.170 | 1792/1792 |
+| ModelOS kernel-only, recorded L1 resource replay | 550.292 | 1792/1792 |
+
+The cubin SHA256 is
+`ad2d7c716c0ba0996066528a4cd6df8fdc47948a69ef5527375d828f0360a321`.
+Linux and ModelOS request medians are 234.359 and 232.604 ms; GPU spans
+are 234.357 and 232.594 ms. The observed ModelOS/Linux ratio is **1.00755**
+(+0.755%). Sequential boots, unlocked clocks and three samples do not
+establish a causal OS gain. This is the matched OS number, separate from
+the 1.4493x engine optimization on unchanged stock Linux.
+
+The 740.884-to-546.170 gap is **26.3%**. Both OSes execute the native adapter's
+same FP16 static engine and upstream emulated copy/barrier path; TMA's
+bank-4 device builtin remains unsupported by the native loader. That gap
+includes copy/barrier/ABI and context-layout differences, not an OS cost.
+The native compatible engine keeps the parallel-prefill math and scheduling
+change. It uses 126 registers, zero stack/spills, 81,920 allocated dynamic
+shared bytes, two 32-KiB weight stages, one scheduler stage, cluster 1,
+170x320 launch, CLC off, context capacity 256. Torch's TMA engine uses
+124 registers and 81,664 dynamic shared bytes (plus 1,024 compiler static
+shared bytes recorded in its resource dump); its binary is not substituted
+into the paired OS comparison.
+
+[Machine-checked pair and all request timings](native-paired-results.json),
+[compiler and graph evidence](native/), [reproduction](native.md).
+No networking, cold loading or multi-sequence batching is measured. All
+GPU locks were released; no `0xffff` event occurred in these experiments.

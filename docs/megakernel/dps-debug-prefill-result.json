@@ -1,0 +1,99 @@
+{
+  "classification": "temporary full-stack L1 recording reference",
+  "before": {
+    "0000:02:00.0": {
+      "vendor": "0x10de",
+      "driver": "vfio-pci"
+    },
+    "0000:02:00.1": {
+      "vendor": "0x10de",
+      "driver": "vfio-pci"
+    },
+    "0000:00:0d.0": {
+      "vendor": "0x8086",
+      "driver": "vfio-pci"
+    },
+    "0000:00:0d.2": {
+      "vendor": "0x8086",
+      "driver": "vfio-pci"
+    }
+  },
+  "command": [
+    "qemu-system-x86_64",
+    "-machine",
+    "q35,accel=kvm",
+    "-cpu",
+    "host,host-phys-bits=on",
+    "-global",
+    "q35-pcihost.pci-hole64-size=128G",
+    "-smp",
+    "4",
+    "-m",
+    "24576",
+    "-nographic",
+    "-no-reboot",
+    "-monitor",
+    "none",
+    "-net",
+    "none",
+    "-kernel",
+    "/boot/vmlinuz-6.12.113+deb13-amd64",
+    "-initrd",
+    "/workspaces/megakernel/dps-debug-prefill-tma/init.cpio.gz",
+    "-append",
+    "console=ttyS0 panic=-1 loglevel=6 l1_reference_no_record=1 l1_reference_tile=16 l1_reference_grid_multiplier=1 l1_reference_block=256 l1_reference_workload=parallel",
+    "-chardev",
+    "file,id=l1,path=/workspaces/megakernel/traces/20261102-061417/events.bin",
+    "-device",
+    "virtio-serial-pci",
+    "-device",
+    "virtserialport,chardev=l1,name=modelos.l1",
+    "-device",
+    "vfio-pci,host=0000:02:00.0",
+    "-device",
+    "vfio-pci,host=0000:02:00.1",
+    "-device",
+    "vfio-pci,host=0000:00:0d.0",
+    "-device",
+    "vfio-pci,host=0000:00:0d.2",
+    "-virtfs",
+    "local,path=/workspaces/megakernel/dps-debug-prefill-tma/root,mount_tag=reference,security_model=none,readonly=on",
+    "-virtfs",
+    "local,path=/workspaces,mount_tag=workspace,security_model=none,readonly=on"
+  ],
+  "raw_directory": "/workspaces/megakernel/traces/20261102-061417",
+  "artifacts": [
+    "fd41e16530228af40519c468519797ff0ec9a6758de5e6188fc87357c1b312ad  /workspaces/megakernel/dps-debug-prefill-tma/parallel.cubin",
+    "a6b1587e098cc41ece554e591679d03fb3144e44664228d7a16f54b379e0a488  /workspaces/megakernel/dps-debug-prefill-tma/root/launch-reference",
+    "a876ff6de478184f04b7509e724e802fdfaa0392793b2af9174d07ed11a5ed9b  /workspaces/megakernel/dps-debug-prefill-tma/root/recorder.so",
+    "0b2cab017984c40508a776bb79535b309c3d00161ed08536226eb39d93d42e36  /workspaces/megakernel/dps-debug-prefill-tma/init.cpio.gz"
+  ],
+  "omit_controls": [],
+  "recording": false,
+  "qemu_exit": "timeout; this runner terminated its own QEMU",
+  "wall_seconds": 120.69964029500261,
+  "after": {
+    "0000:02:00.0": {
+      "vendor": "0x10de",
+      "driver": "vfio-pci"
+    },
+    "0000:02:00.1": {
+      "vendor": "0x10de",
+      "driver": "vfio-pci"
+    },
+    "0000:00:0d.0": {
+      "vendor": "0x8086",
+      "driver": "vfio-pci"
+    },
+    "0000:00:0d.2": {
+      "vendor": "0x8086",
+      "driver": "vfio-pci"
+    }
+  },
+  "needs_host_reboot": false,
+  "expected_marker": "DPS_DEBUG_DONE",
+  "persistent_pass": false,
+  "reference_pass": false,
+  "trace_bytes": 0,
+  "trace_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+}

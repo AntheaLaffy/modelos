@@ -5,8 +5,12 @@ scheduling and layer-major parallel prefill, **1.4493x** over 511.2. All
 320 short tokens and warm/three timed 128-token outputs match CPU/FP32.
 Tuning stops at the requested 1.3x threshold; B4/B16 is not implemented.
 [Accepted patches, full configuration and phase attribution](optimization/README.md).
-The following section retains the original qualification and historical OS
-pair; the optimized same-cubin pair is reported separately.
+The optimized same-cubin native pair passes all 1792 tokens on each OS:
+**Linux 546.170, ModelOS 550.292 tok/s** at 4 vCPU / 24 GiB. The observed
++0.755% is not a proven OS gain. The 26.3% gap from the 740.884 TMA engine
+appears on Linux too and is a compatibility-path cost.
+[Matched optimized OS evidence](optimization/native-paired-results.json).
+The following section retains the original qualification and historical OS pair.
 
 **Before operator 49, DPS was the fastest qualified candidate on stock Linux: 511.241 output
 token/s at 128 input / 128 output, B1.** Its whole-request cubin now runs

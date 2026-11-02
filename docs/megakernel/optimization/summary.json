@@ -1,5 +1,5 @@
 {
-  "status": "target reached; native gate pending",
+  "status": "target reached; matched native gate passed",
   "baseline": 511.2,
   "target": 664.56,
   "best": "parallel-prefill-v3",

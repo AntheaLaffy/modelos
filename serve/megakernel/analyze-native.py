@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Check retained outputs against CPU goldens and compute the matched OS pair."""
 import hashlib
+import argparse
 import json
 from pathlib import Path
 import re
@@ -9,6 +10,14 @@ import statistics
 repo = Path(__file__).resolve().parents[2]
 report = repo / 'docs/megakernel'
 base = Path('/workspaces/megakernel')
+parser=argparse.ArgumentParser()
+parser.add_argument('--optimized',action='store_true')
+parser.add_argument('--native-build',type=Path,default=base/'native')
+parser.add_argument('--engine-result',type=Path,default=base/'optimization/target-reached.json')
+args=parser.parse_args()
+launch=base/('dps-optimized-native' if args.optimized else 'dps-l1-native')
+def name(value):
+    return value.replace('dps-request-','dps-optimized-') if args.optimized else value
 cases = json.loads((repo / 'docs/minimal-serve/reference.json').read_text())['cases']
 cases += json.loads((repo / 'docs/gpu-serve/l1-parallel-128-reference.json').read_text())['cases']
 
@@ -16,7 +25,7 @@ def sha(p):
     return hashlib.sha256(p.read_bytes()).hexdigest()
 
 def inspect(log_name, prefix):
-    log = report / log_name
+    log = report / name(log_name)
     text = log.read_text()
     actual = {}
     for repeat, case, ids in re.findall(prefix + r'_OUTPUT repeat=(\d+) case=(\d+) ids=([\d,]+)', text):
@@ -48,9 +57,9 @@ linux = inspect('dps-request-linux-timing-boot.log', 'DPS')
 native = inspect('l1-parallel-dps-request-r0.log', 'L1_DPS')
 # The recorded stock run must qualify separately from the uninstrumented timing.
 recorded = inspect('dps-request-native-reference-boot.log', 'DPS')
-a = json.loads((report / 'dps-request-linux-timing-result.json').read_text())
-b = json.loads((report / 'l1-parallel-dps-request-r0-result.json').read_text())
-c = json.loads((report / 'dps-request-native-reference-result.json').read_text())
+a = json.loads((report / name('dps-request-linux-timing-result.json')).read_text())
+b = json.loads((report / name('l1-parallel-dps-request-r0-result.json')).read_text())
+c = json.loads((report / name('dps-request-native-reference-result.json')).read_text())
 assert a['reference_pass'] and not a['recording']
 assert c['reference_pass'] and c['recording']
 assert b['pass'] and b['parallel_pass'] and b['resources_pass'] and b['kernel_ready']
@@ -58,24 +67,28 @@ for result in (a, b, c):
     assert result['before'] == result['after']
     assert not result['needs_host_reboot']
     assert result['after']['0000:02:00.0']['vendor'] == '0x10de'
-    assert result['command'][result['command'].index('-m') + 1] == '8192'
+    assert result['command'][result['command'].index('-m') + 1] == ('24576' if args.optimized else '8192')
 assert '-initrd' not in b['command']
 text = (report / native['log']).read_text()
 assert 'L1_RM_CONTEXT cpl=0 mm=none' in text
 assert 'L1_DPS_PASS cases=6 repeats=4 tokens=1792 requests=24 cpl=0 mm=none no_libcuda=1' in text
-audit = json.loads((base / 'native/entry-audit.json').read_text())
+audit = json.loads((args.native_build/'entry-audit.json').read_text())
 assert not audit['remaining_user_entry_symbols']
 assert not audit['cpu_syscall_return_instructions']
 assert all(value == '0x0' for value in audit['default_user_gdt'].values())
-graph = json.loads((base / 'dps-l1-native/graph.json').read_text())
-compiler = json.loads((base / 'dps-l1-native/compiler.json').read_text())
-assert compiler['cubin_sha256'] == graph['cubin_sha256'] == sha(base / 'dps-l1-native/parallel.cubin')
+graph = json.loads((launch/'graph.json').read_text())
+compiler = json.loads((launch/'compiler.json').read_text())
+assert compiler['cubin_sha256'] == graph['cubin_sha256'] == sha(launch/'parallel.cubin')
 assert any(compiler['cubin_sha256'] in s for s in a['artifacts'])
 assert any(compiler['cubin_sha256'] in s for s in c['artifacts'])
 assert len(graph['nodes']) == 1 and graph['raw_graph_launches'] == 24
 assert graph['nodes'][0]['grid'] == [170, 1, 1] and graph['nodes'][0]['block'] == [320, 1, 1]
-assert b['image_sha256'] == sha(base / 'native/arch/x86/boot/bzImage')
+assert b['image_sha256'] == sha(args.native_build/'arch/x86/boot/bzImage')
 original_rate = 511.2405072373373
+if args.optimized:
+    engine=json.loads(args.engine_result.read_text())
+    assert engine['qualified'] and engine['eligible_rate'] is not None
+    original_rate=engine['eligible_rate']
 ratio = native['b1_128_128_median_output_tokens_per_second'] / linux['b1_128_128_median_output_tokens_per_second']
 result = {
     'pass': True, 'boundary': 'warm request: complete prefill + 128 generated IDs, B1, 128 input, no networking/tokenization/startup',
@@ -99,5 +112,18 @@ result = {
                     '7.98 vs 360.06 is a cross-engine/precision comparison, not an OS speedup'],
     'static_entry_audit': audit,
 }
-(report / 'paired-results.json').write_text(json.dumps(result, indent=2) + '\n')
-print(json.dumps({k: result[k] for k in ('pass', 'same_cubin_modelos_over_linux', 'same_cubin_observed_percent_difference', 'modelos_over_original_linux')}, indent=2))
+if args.optimized:
+    result['optimized_linux_framework_b1_output_tokens_per_second']=result.pop('original_linux_auto_clc_b1_output_tokens_per_second')
+    result['compatible_linux_over_optimized_engine']=result.pop('compatible_linux_over_original_linux')
+    result['modelos_over_optimized_engine']=result.pop('modelos_over_original_linux')
+    result['original_reference_linux_b1_output_tokens_per_second']=511.2
+    result['engine_config']=engine['config']
+    result['engine_source_sha256']=engine['kernel_source_sha256']
+    result['engine_extension_sha256']=engine['extension_sha256']
+    result['attribution']=('Observed identical-cubin OS delta %.4f%%; sequential boots and unlocked GPU clocks do not establish causality. '
+        'The separate optimized Torch-engine to four-pointer native-compatible path gap includes copy/barrier/ABI differences and is not an OS cost.'
+        % ((ratio-1)*100))
+    result['limitations'][-1]='The change from the 7.98 prototype is a cross-engine/precision comparison, not an OS speedup'
+output=report/('optimization/native-paired-results.json' if args.optimized else 'paired-results.json')
+output.write_text(json.dumps(result,indent=2)+'\n')
+print(json.dumps({k: result[k] for k in ('pass', 'same_cubin_modelos_over_linux', 'same_cubin_observed_percent_difference')}, indent=2))

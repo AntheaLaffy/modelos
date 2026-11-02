@@ -6,24 +6,29 @@ base=/workspaces/megakernel
 src=$base/linux
 nv=/workspaces/src/nvidia-modelos
 out=$base/native
+launch=${MEGAKERNEL_L1_BUILD:-$base/dps-l1-native}
 test -f "$src/Makefile"
 test "$(git -C "$nv" rev-parse HEAD)" = 3751c47901dccc668830e38f8970c06788a4e314
 git -C "$nv" diff --quiet HEAD --
 test -f "$nv/kernel-open/nvidia/nv-kernel.o_binary"
-test -f "$base/dps-l1-native/graph.json"
+test -f "$launch/graph.json"
 python3 "$repo/serve/megakernel/patch-native.py"
 if [ ! -e "$src/drivers/modelos-nvidia" ]; then ln -s "$nv/kernel-open" "$src/drivers/modelos-nvidia"; fi
 mkdir -p "$out/init/modelos_l1"
 cp "$repo/serve/gpu-l1/modelos.config" "$out/.config"
 "$src/scripts/config" --file "$out/.config" --enable MODELOS_L1_LAUNCH --enable MODELOS_L1_QWEN
-python3 "$repo/serve/megakernel/header-l1.py" "$base/dps-l1-native/graph.json" "$out/init/modelos_l1/l1-launch.h"
+python3 "$repo/serve/megakernel/header-l1.py" "$launch/graph.json" "$out/init/modelos_l1/l1-launch.h"
 python3 "$repo/serve/gpu-l1/image.py" golden "$repo/docs/minimal-serve/reference.json" "$out/init/modelos_l1/l1-golden.h"
 python3 "$repo/serve/gpu-l1/image.py" golden "$repo/docs/gpu-serve/l1-parallel-128-reference.json" "$out/init/modelos_l1/l1-perf-golden.h"
 sed -i 's/l1_/l1_perf_/g' "$out/init/modelos_l1/l1-perf-golden.h"
 # Freeze the published plan; another lane's in-progress recorder output is unrelated.
-git -C "$repo" show ea1679f:serve/gpu-l1/resource-trace.json > "$base/dps-l1-native/resource-trace.json"
-python3 "$repo/serve/gpu-l1/image.py" header "$repo/serve/gpu-l1/workload-image.json" "$out/init/modelos_l1/l1-image.h" --qwen /workspaces/build/gpu-serve/qwen/image.json
-python3 "$repo/serve/gpu-l1/trace.py" header "$base/dps-l1-native/resource-trace.json" "$repo/serve/gpu-l1/workload-image.json" "$out/init/modelos_l1/l1-plan.h"
+git -C "$repo" show ea1679f:serve/gpu-l1/resource-trace.json > "$launch/resource-trace.json"
+if [ -f "$launch/l1-core-image.h" ]; then
+ cp "$launch/l1-core-image.h" "$out/init/modelos_l1/l1-image.h"
+else
+ python3 "$repo/serve/gpu-l1/image.py" header "$repo/serve/gpu-l1/workload-image.json" "$out/init/modelos_l1/l1-image.h" --qwen /workspaces/build/gpu-serve/qwen/image.json
+fi
+python3 "$repo/serve/gpu-l1/trace.py" header "$launch/resource-trace.json" "$repo/serve/gpu-l1/workload-image.json" "$out/init/modelos_l1/l1-plan.h"
 make -C "$src" O="$out" LLVM=1 olddefconfig
 make -C "$src" O="$out" LLVM=1 -j4 prepare
 probe_flags=$(sh "$nv/kernel-open/conftest.sh" clang x86_64 "$src" "$out" build_cflags)

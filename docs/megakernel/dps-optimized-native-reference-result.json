@@ -1,0 +1,99 @@
+{
+  "classification": "temporary full-stack L1 recording reference",
+  "before": {
+    "0000:02:00.0": {
+      "vendor": "0x10de",
+      "driver": "vfio-pci"
+    },
+    "0000:02:00.1": {
+      "vendor": "0x10de",
+      "driver": "vfio-pci"
+    },
+    "0000:00:0d.0": {
+      "vendor": "0x8086",
+      "driver": "vfio-pci"
+    },
+    "0000:00:0d.2": {
+      "vendor": "0x8086",
+      "driver": "vfio-pci"
+    }
+  },
+  "command": [
+    "qemu-system-x86_64",
+    "-machine",
+    "q35,accel=kvm",
+    "-cpu",
+    "host,host-phys-bits=on",
+    "-global",
+    "q35-pcihost.pci-hole64-size=128G",
+    "-smp",
+    "4",
+    "-m",
+    "24576",
+    "-nographic",
+    "-no-reboot",
+    "-monitor",
+    "none",
+    "-net",
+    "none",
+    "-kernel",
+    "/boot/vmlinuz-6.12.113+deb13-amd64",
+    "-initrd",
+    "/workspaces/megakernel/dps-optimized-native/init.cpio.gz",
+    "-append",
+    "console=ttyS0 panic=-1 loglevel=6 l1_reference_tile=16 l1_reference_grid_multiplier=1 l1_reference_block=256 l1_reference_workload=parallel",
+    "-chardev",
+    "file,id=l1,path=/workspaces/megakernel/traces/20261102-062505/events.bin",
+    "-device",
+    "virtio-serial-pci",
+    "-device",
+    "virtserialport,chardev=l1,name=modelos.l1",
+    "-device",
+    "vfio-pci,host=0000:02:00.0",
+    "-device",
+    "vfio-pci,host=0000:02:00.1",
+    "-device",
+    "vfio-pci,host=0000:00:0d.0",
+    "-device",
+    "vfio-pci,host=0000:00:0d.2",
+    "-virtfs",
+    "local,path=/workspaces/megakernel/dps-optimized-native/root,mount_tag=reference,security_model=none,readonly=on",
+    "-virtfs",
+    "local,path=/workspaces,mount_tag=workspace,security_model=none,readonly=on"
+  ],
+  "raw_directory": "/workspaces/megakernel/traces/20261102-062505",
+  "artifacts": [
+    "ad2d7c716c0ba0996066528a4cd6df8fdc47948a69ef5527375d828f0360a321  /workspaces/megakernel/dps-optimized-native/parallel.cubin",
+    "8fc3081e86ef2247467e17b094481f49417a69fa9db98674c08c374c380c47e4  /workspaces/megakernel/dps-optimized-native/root/launch-reference",
+    "a876ff6de478184f04b7509e724e802fdfaa0392793b2af9174d07ed11a5ed9b  /workspaces/megakernel/dps-optimized-native/root/recorder.so",
+    "ca55b2e9b52453f9909e8a37e7709d3c4cb1f1b3cc96e70d4f1062fc2f75da2d  /workspaces/megakernel/dps-optimized-native/init.cpio.gz"
+  ],
+  "omit_controls": [],
+  "recording": true,
+  "qemu_exit": 0,
+  "wall_seconds": 17.600062434998108,
+  "after": {
+    "0000:02:00.0": {
+      "vendor": "0x10de",
+      "driver": "vfio-pci"
+    },
+    "0000:02:00.1": {
+      "vendor": "0x10de",
+      "driver": "vfio-pci"
+    },
+    "0000:00:0d.0": {
+      "vendor": "0x8086",
+      "driver": "vfio-pci"
+    },
+    "0000:00:0d.2": {
+      "vendor": "0x8086",
+      "driver": "vfio-pci"
+    }
+  },
+  "needs_host_reboot": false,
+  "expected_marker": "DPS_REFERENCE_PASS cases=6 repeats=4 tokens=1792 requests=24",
+  "persistent_pass": true,
+  "reference_pass": true,
+  "trace_bytes": 65894568,
+  "trace_sha256": "399fc962fd38bfea7ea5eba784f3292add16850898298c2419fe7e0368e1f75f"
+}

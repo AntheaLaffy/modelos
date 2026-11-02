@@ -1,0 +1,758 @@
+{
+  "pass": true,
+  "boundary": "warm request: complete prefill + 128 generated IDs, B1, 128 input, no networking/tokenization/startup",
+  "upstream": "emmanuelalo52/Qwen3-0.6B-megakernel-RTX-5090@5bb05f54c1339a8d1ccc8968ca2278772f38b120",
+  "selected_precision": "FP16 weights/activation, exact CPU/FP32 token goldens on tested six cases",
+  "cubin_sha256": "ad2d7c716c0ba0996066528a4cd6df8fdc47948a69ef5527375d828f0360a321",
+  "model_image": {
+    "source": "/workspaces/models/qwen3-0.6b/qwen3-bf16.bin",
+    "source_sha256": "15f274d4434191168c6f15fa249181aec8691cec378ae066e9e8843a9b171efb",
+    "target": "/workspaces/megakernel/qwen3-fp16.bin",
+    "target_sha256": "191b151da365da620a5e553dcf2ec8ea87bcd9e7af9c02505ec69cfd4cffbef0",
+    "bytes": 1192235008,
+    "weight_storage": "BF16 checkpoint values converted with IEEE FP16 rounding, same as upstream DPS loader",
+    "rope_storage": "FP32 tables rounded and packed to FP16 at existing offsets",
+    "header_reserved": "0x46313631",
+    "changed_weight_values": 98215,
+    "max_weight_conversion_error": 2.9802322387695312e-08
+  },
+  "source_export": "linux source commit 805e7ba2d809bc1d2993153850cbc5ce9868345b",
+  "native_driver": "nvidia-modelos source commit 3751c47901dccc668830e38f8970c06788a4e314",
+  "native_image_sha256": "e3eefb11d541369e0862f1bd96bd5ec75b2451ae5b37b5bb66711ab1b76e76d0",
+  "resource_trace_sha256": "ebe7bbeffaec00a11841f811d8a693241212a531468c145e65f2e16aa7326f4f",
+  "linux_stock": {
+    "log": "dps-optimized-linux-timing-boot.log",
+    "log_sha256": "be405330e51175e21698be986263db623fa550d941b2ccd3d37ec9d73dd2e934",
+    "token_comparisons": 1792,
+    "cpu_fp32_equal": true,
+    "request_count": 24,
+    "all_request_timings": [
+      {
+        "repeat": 0,
+        "case": 0,
+        "input": 26,
+        "output": 64,
+        "request_ns": 95378756,
+        "gpu_ns": 95368736,
+        "output_tokens_per_second": 671.0089613666171
+      },
+      {
+        "repeat": 0,
+        "case": 1,
+        "input": 23,
+        "output": 64,
+        "request_ns": 92286073,
+        "gpu_ns": 92276352,
+        "output_tokens_per_second": 693.4957563965258
+      },
+      {
+        "repeat": 0,
+        "case": 2,
+        "input": 25,
+        "output": 64,
+        "request_ns": 95532743,
+        "gpu_ns": 95524864,
+        "output_tokens_per_second": 669.927377674061
+      },
+      {
+        "repeat": 0,
+        "case": 3,
+        "input": 26,
+        "output": 64,
+        "request_ns": 94950303,
+        "gpu_ns": 94942656,
+        "output_tokens_per_second": 674.0368169230592
+      },
+      {
+        "repeat": 0,
+        "case": 4,
+        "input": 26,
+        "output": 64,
+        "request_ns": 94983444,
+        "gpu_ns": 94975104,
+        "output_tokens_per_second": 673.8016364199218
+      },
+      {
+        "repeat": 0,
+        "case": 5,
+        "input": 128,
+        "output": 128,
+        "request_ns": 234424705,
+        "gpu_ns": 234421120,
+        "output_tokens_per_second": 546.0175368462125
+      },
+      {
+        "repeat": 1,
+        "case": 0,
+        "input": 26,
+        "output": 64,
+        "request_ns": 95044877,
+        "gpu_ns": 95036672,
+        "output_tokens_per_second": 673.3661194595475
+      },
+      {
+        "repeat": 1,
+        "case": 1,
+        "input": 23,
+        "output": 64,
+        "request_ns": 92433207,
+        "gpu_ns": 92423520,
+        "output_tokens_per_second": 692.3918586964098
+      },
+      {
+        "repeat": 1,
+        "case": 2,
+        "input": 25,
+        "output": 64,
+        "request_ns": 95590972,
+        "gpu_ns": 95582528,
+        "output_tokens_per_second": 669.5192930980971
+      },
+      {
+        "repeat": 1,
+        "case": 3,
+        "input": 26,
+        "output": 64,
+        "request_ns": 95022920,
+        "gpu_ns": 95014848,
+        "output_tokens_per_second": 673.5217145505527
+      },
+      {
+        "repeat": 1,
+        "case": 4,
+        "input": 26,
+        "output": 64,
+        "request_ns": 95058015,
+        "gpu_ns": 95050976,
+        "output_tokens_per_second": 673.2730533032907
+      },
+      {
+        "repeat": 1,
+        "case": 5,
+        "input": 128,
+        "output": 128,
+        "request_ns": 234341029,
+        "gpu_ns": 234338624,
+        "output_tokens_per_second": 546.212502975738
+      },
+      {
+        "repeat": 2,
+        "case": 0,
+        "input": 26,
+        "output": 64,
+        "request_ns": 95057847,
+        "gpu_ns": 95050400,
+        "output_tokens_per_second": 673.2742432089799
+      },
+      {
+        "repeat": 2,
+        "case": 1,
+        "input": 23,
+        "output": 64,
+        "request_ns": 92382902,
+        "gpu_ns": 92376128,
+        "output_tokens_per_second": 692.7688848743894
+      },
+      {
+        "repeat": 2,
+        "case": 2,
+        "input": 25,
+        "output": 64,
+        "request_ns": 95606658,
+        "gpu_ns": 95599520,
+        "output_tokens_per_second": 669.4094463588509
+      },
+      {
+        "repeat": 2,
+        "case": 3,
+        "input": 26,
+        "output": 64,
+        "request_ns": 95050838,
+        "gpu_ns": 95043040,
+        "output_tokens_per_second": 673.3238901060504
+      },
+      {
+        "repeat": 2,
+        "case": 4,
+        "input": 26,
+        "output": 64,
+        "request_ns": 95085441,
+        "gpu_ns": 95078752,
+        "output_tokens_per_second": 673.0788575718968
+      },
+      {
+        "repeat": 2,
+        "case": 5,
+        "input": 128,
+        "output": 128,
+        "request_ns": 234362389,
+        "gpu_ns": 234359744,
+        "output_tokens_per_second": 546.1627206744338
+      },
+      {
+        "repeat": 3,
+        "case": 0,
+        "input": 26,
+        "output": 64,
+        "request_ns": 95025083,
+        "gpu_ns": 95018368,
+        "output_tokens_per_second": 673.5063835724301
+      },
+      {
+        "repeat": 3,
+        "case": 1,
+        "input": 23,
+        "output": 64,
+        "request_ns": 92348853,
+        "gpu_ns": 92342112,
+        "output_tokens_per_second": 693.0243085964479
+      },
+      {
+        "repeat": 3,
+        "case": 2,
+        "input": 25,
+        "output": 64,
+        "request_ns": 95533990,
+        "gpu_ns": 95526688,
+        "output_tokens_per_second": 669.9186331482648
+      },
+      {
+        "repeat": 3,
+        "case": 3,
+        "input": 26,
+        "output": 64,
+        "request_ns": 95074389,
+        "gpu_ns": 95067360,
+        "output_tokens_per_second": 673.1571001734231
+      },
+      {
+        "repeat": 3,
+        "case": 4,
+        "input": 26,
+        "output": 64,
+        "request_ns": 95007176,
+        "gpu_ns": 94999936,
+        "output_tokens_per_second": 673.6333263921033
+      },
+      {
+        "repeat": 3,
+        "case": 5,
+        "input": 128,
+        "output": 128,
+        "request_ns": 234359383,
+        "gpu_ns": 234356544,
+        "output_tokens_per_second": 546.1697260058071
+      }
+    ],
+    "b1_128_128_median_output_tokens_per_second": 546.1697260058071,
+    "b1_128_128_request_ns_median": 234359383,
+    "b1_128_128_gpu_ns_median": 234356544,
+    "b16": "unsupported single-sequence framework ABI"
+  },
+  "modelos_kernel_only": {
+    "log": "l1-parallel-dps-optimized-r0.log",
+    "log_sha256": "224a954721e05a4abe638af38fb61e4f21ac25e01086e8864d6929ba7536a76a",
+    "token_comparisons": 1792,
+    "cpu_fp32_equal": true,
+    "request_count": 24,
+    "all_request_timings": [
+      {
+        "repeat": 0,
+        "case": 0,
+        "input": 26,
+        "output": 64,
+        "request_ns": 336950425,
+        "gpu_ns": 336265824,
+        "output_tokens_per_second": 189.93892054001714
+      },
+      {
+        "repeat": 0,
+        "case": 1,
+        "input": 23,
+        "output": 64,
+        "request_ns": 91236865,
+        "gpu_ns": 91223616,
+        "output_tokens_per_second": 701.4708363773788
+      },
+      {
+        "repeat": 0,
+        "case": 2,
+        "input": 25,
+        "output": 64,
+        "request_ns": 94338656,
+        "gpu_ns": 94325120,
+        "output_tokens_per_second": 678.4069512289851
+      },
+      {
+        "repeat": 0,
+        "case": 3,
+        "input": 26,
+        "output": 64,
+        "request_ns": 93877252,
+        "gpu_ns": 93863808,
+        "output_tokens_per_second": 681.7413019290339
+      },
+      {
+        "repeat": 0,
+        "case": 4,
+        "input": 26,
+        "output": 64,
+        "request_ns": 93796098,
+        "gpu_ns": 93782560,
+        "output_tokens_per_second": 682.3311562491651
+      },
+      {
+        "repeat": 0,
+        "case": 5,
+        "input": 128,
+        "output": 128,
+        "request_ns": 232644908,
+        "gpu_ns": 232634944,
+        "output_tokens_per_second": 550.1947199291377
+      },
+      {
+        "repeat": 1,
+        "case": 0,
+        "input": 26,
+        "output": 64,
+        "request_ns": 93831366,
+        "gpu_ns": 93817504,
+        "output_tokens_per_second": 682.0746913137767
+      },
+      {
+        "repeat": 1,
+        "case": 1,
+        "input": 23,
+        "output": 64,
+        "request_ns": 91231164,
+        "gpu_ns": 91217568,
+        "output_tokens_per_second": 701.5146710174606
+      },
+      {
+        "repeat": 1,
+        "case": 2,
+        "input": 25,
+        "output": 64,
+        "request_ns": 94384606,
+        "gpu_ns": 94371168,
+        "output_tokens_per_second": 678.0766770377788
+      },
+      {
+        "repeat": 1,
+        "case": 3,
+        "input": 26,
+        "output": 64,
+        "request_ns": 93843673,
+        "gpu_ns": 93829856,
+        "output_tokens_per_second": 681.9852415623161
+      },
+      {
+        "repeat": 1,
+        "case": 4,
+        "input": 26,
+        "output": 64,
+        "request_ns": 93875727,
+        "gpu_ns": 93861792,
+        "output_tokens_per_second": 681.7523767352556
+      },
+      {
+        "repeat": 1,
+        "case": 5,
+        "input": 128,
+        "output": 128,
+        "request_ns": 232595560,
+        "gpu_ns": 232586560,
+        "output_tokens_per_second": 550.3114504851253
+      },
+      {
+        "repeat": 2,
+        "case": 0,
+        "input": 26,
+        "output": 64,
+        "request_ns": 93872530,
+        "gpu_ns": 93858752,
+        "output_tokens_per_second": 681.775595054272
+      },
+      {
+        "repeat": 2,
+        "case": 1,
+        "input": 23,
+        "output": 64,
+        "request_ns": 91202903,
+        "gpu_ns": 91189184,
+        "output_tokens_per_second": 701.7320490335708
+      },
+      {
+        "repeat": 2,
+        "case": 2,
+        "input": 25,
+        "output": 64,
+        "request_ns": 94372888,
+        "gpu_ns": 94359360,
+        "output_tokens_per_second": 678.1608717961456
+      },
+      {
+        "repeat": 2,
+        "case": 3,
+        "input": 26,
+        "output": 64,
+        "request_ns": 93827340,
+        "gpu_ns": 93813472,
+        "output_tokens_per_second": 682.1039581853221
+      },
+      {
+        "repeat": 2,
+        "case": 4,
+        "input": 26,
+        "output": 64,
+        "request_ns": 93830568,
+        "gpu_ns": 93816960,
+        "output_tokens_per_second": 682.0804921483583
+      },
+      {
+        "repeat": 2,
+        "case": 5,
+        "input": 128,
+        "output": 128,
+        "request_ns": 232603956,
+        "gpu_ns": 232594464,
+        "output_tokens_per_second": 550.2915866142879
+      },
+      {
+        "repeat": 3,
+        "case": 0,
+        "input": 26,
+        "output": 64,
+        "request_ns": 93846012,
+        "gpu_ns": 93832736,
+        "output_tokens_per_second": 681.968243892985
+      },
+      {
+        "repeat": 3,
+        "case": 1,
+        "input": 23,
+        "output": 64,
+        "request_ns": 91309864,
+        "gpu_ns": 91295968,
+        "output_tokens_per_second": 700.9100353057146
+      },
+      {
+        "repeat": 3,
+        "case": 2,
+        "input": 25,
+        "output": 64,
+        "request_ns": 94407238,
+        "gpu_ns": 94393056,
+        "output_tokens_per_second": 677.9141234912518
+      },
+      {
+        "repeat": 3,
+        "case": 3,
+        "input": 26,
+        "output": 64,
+        "request_ns": 93900432,
+        "gpu_ns": 93886624,
+        "output_tokens_per_second": 681.5730091635787
+      },
+      {
+        "repeat": 3,
+        "case": 4,
+        "input": 26,
+        "output": 64,
+        "request_ns": 93892491,
+        "gpu_ns": 93878656,
+        "output_tokens_per_second": 681.6306535098744
+      },
+      {
+        "repeat": 3,
+        "case": 5,
+        "input": 128,
+        "output": 128,
+        "request_ns": 232617433,
+        "gpu_ns": 232607232,
+        "output_tokens_per_second": 550.259704740186
+      }
+    ],
+    "b1_128_128_median_output_tokens_per_second": 550.2915866142879,
+    "b1_128_128_request_ns_median": 232603956,
+    "b1_128_128_gpu_ns_median": 232594464,
+    "b16": "unsupported single-sequence framework ABI"
+  },
+  "stock_recorded_correctness": {
+    "log": "dps-optimized-native-reference-boot.log",
+    "log_sha256": "9fcb0bb12c0e3a9b59f22ca4ce5bf62fd18ed7f1b3d3bcc3b2f7f477370bb72c",
+    "token_comparisons": 1792,
+    "cpu_fp32_equal": true,
+    "request_count": 24,
+    "all_request_timings": [
+      {
+        "repeat": 0,
+        "case": 0,
+        "input": 26,
+        "output": 64,
+        "request_ns": 96116959,
+        "gpu_ns": 95001888,
+        "output_tokens_per_second": 665.8554397252623
+      },
+      {
+        "repeat": 0,
+        "case": 1,
+        "input": 23,
+        "output": 64,
+        "request_ns": 92600067,
+        "gpu_ns": 92302080,
+        "output_tokens_per_second": 691.1442083513828
+      },
+      {
+        "repeat": 0,
+        "case": 2,
+        "input": 25,
+        "output": 64,
+        "request_ns": 95630158,
+        "gpu_ns": 95499360,
+        "output_tokens_per_second": 669.2449467666884
+      },
+      {
+        "repeat": 0,
+        "case": 3,
+        "input": 26,
+        "output": 64,
+        "request_ns": 95248538,
+        "gpu_ns": 94951072,
+        "output_tokens_per_second": 671.9263239505052
+      },
+      {
+        "repeat": 0,
+        "case": 4,
+        "input": 26,
+        "output": 64,
+        "request_ns": 95110738,
+        "gpu_ns": 94890144,
+        "output_tokens_per_second": 672.8998359785621
+      },
+      {
+        "repeat": 0,
+        "case": 5,
+        "input": 128,
+        "output": 128,
+        "request_ns": 234244383,
+        "gpu_ns": 234109152,
+        "output_tokens_per_second": 546.4378627170753
+      },
+      {
+        "repeat": 1,
+        "case": 0,
+        "input": 26,
+        "output": 64,
+        "request_ns": 95037891,
+        "gpu_ns": 94903040,
+        "output_tokens_per_second": 673.4156169353548
+      },
+      {
+        "repeat": 1,
+        "case": 1,
+        "input": 23,
+        "output": 64,
+        "request_ns": 92414677,
+        "gpu_ns": 92290944,
+        "output_tokens_per_second": 692.5306896868773
+      },
+      {
+        "repeat": 1,
+        "case": 2,
+        "input": 25,
+        "output": 64,
+        "request_ns": 95544466,
+        "gpu_ns": 95416000,
+        "output_tokens_per_second": 669.8451797302421
+      },
+      {
+        "repeat": 1,
+        "case": 3,
+        "input": 26,
+        "output": 64,
+        "request_ns": 95039372,
+        "gpu_ns": 94915136,
+        "output_tokens_per_second": 673.4051230894077
+      },
+      {
+        "repeat": 1,
+        "case": 4,
+        "input": 26,
+        "output": 64,
+        "request_ns": 95188076,
+        "gpu_ns": 94894240,
+        "output_tokens_per_second": 672.3531212039626
+      },
+      {
+        "repeat": 1,
+        "case": 5,
+        "input": 128,
+        "output": 128,
+        "request_ns": 234369672,
+        "gpu_ns": 234071712,
+        "output_tokens_per_second": 546.1457487554106
+      },
+      {
+        "repeat": 2,
+        "case": 0,
+        "input": 26,
+        "output": 64,
+        "request_ns": 95194601,
+        "gpu_ns": 94901792,
+        "output_tokens_per_second": 672.3070355639181
+      },
+      {
+        "repeat": 2,
+        "case": 1,
+        "input": 23,
+        "output": 64,
+        "request_ns": 92356096,
+        "gpu_ns": 92233152,
+        "output_tokens_per_second": 692.969958366365
+      },
+      {
+        "repeat": 2,
+        "case": 2,
+        "input": 25,
+        "output": 64,
+        "request_ns": 95749658,
+        "gpu_ns": 95451552,
+        "output_tokens_per_second": 668.4096981317678
+      },
+      {
+        "repeat": 2,
+        "case": 3,
+        "input": 26,
+        "output": 64,
+        "request_ns": 96113988,
+        "gpu_ns": 94936352,
+        "output_tokens_per_second": 665.8760221248962
+      },
+      {
+        "repeat": 2,
+        "case": 4,
+        "input": 26,
+        "output": 64,
+        "request_ns": 95154494,
+        "gpu_ns": 94915136,
+        "output_tokens_per_second": 672.5904086043482
+      },
+      {
+        "repeat": 2,
+        "case": 5,
+        "input": 128,
+        "output": 128,
+        "request_ns": 234312107,
+        "gpu_ns": 234072000,
+        "output_tokens_per_second": 546.2799239819051
+      },
+      {
+        "repeat": 3,
+        "case": 0,
+        "input": 26,
+        "output": 64,
+        "request_ns": 96072380,
+        "gpu_ns": 94931040,
+        "output_tokens_per_second": 666.1644064610454
+      },
+      {
+        "repeat": 3,
+        "case": 1,
+        "input": 23,
+        "output": 64,
+        "request_ns": 94356245,
+        "gpu_ns": 92245664,
+        "output_tokens_per_second": 678.2804890126774
+      },
+      {
+        "repeat": 3,
+        "case": 2,
+        "input": 25,
+        "output": 64,
+        "request_ns": 97571436,
+        "gpu_ns": 95469088,
+        "output_tokens_per_second": 655.9296718765111
+      },
+      {
+        "repeat": 3,
+        "case": 3,
+        "input": 26,
+        "output": 64,
+        "request_ns": 95467338,
+        "gpu_ns": 94855072,
+        "output_tokens_per_second": 670.3863472133265
+      },
+      {
+        "repeat": 3,
+        "case": 4,
+        "input": 26,
+        "output": 64,
+        "request_ns": 95024932,
+        "gpu_ns": 94891456,
+        "output_tokens_per_second": 673.5074538122269
+      },
+      {
+        "repeat": 3,
+        "case": 5,
+        "input": 128,
+        "output": 128,
+        "request_ns": 234250258,
+        "gpu_ns": 234119872,
+        "output_tokens_per_second": 546.4241580472453
+      }
+    ],
+    "b1_128_128_median_output_tokens_per_second": 546.2799239819051,
+    "b1_128_128_request_ns_median": 234312107,
+    "b1_128_128_gpu_ns_median": 234072000,
+    "b16": "unsupported single-sequence framework ABI"
+  },
+  "same_cubin_modelos_over_linux": 1.0075468492891841,
+  "same_cubin_observed_percent_difference": 0.7546849289184143,
+  "attribution": "Observed identical-cubin OS delta 0.7547%; sequential boots and unlocked GPU clocks do not establish causality. The separate optimized Torch-engine to four-pointer native-compatible path gap includes copy/barrier/ABI differences and is not an OS cost.",
+  "limitations": [
+    "B16 unsupported",
+    "context 256 in native adapter",
+    "shape/model specific research framework",
+    "no TCP serving measurement",
+    "bank-4 TMA device builtin remains unsupported by native loader; upstream emulated copy path used",
+    "other engines have no same-engine ModelOS pair; OS contribution unknown",
+    "The change from the 7.98 prototype is a cross-engine/precision comparison, not an OS speedup"
+  ],
+  "static_entry_audit": {
+    "file": "/workspaces/megakernel/native/vmlinux",
+    "default_user_gdt": {
+      "4": "0x0",
+      "5": "0x0",
+      "6": "0x0"
+    },
+    "remaining_user_entry_symbols": [],
+    "cpu_syscall_return_instructions": [],
+    "kernel_iret_instructions": 6,
+    "definition": "Static final-ELF check, not a runtime transition counter or hardware proof. Kernel IRET remains for IRQ/NMI return."
+  },
+  "optimized_linux_framework_b1_output_tokens_per_second": 740.8842656295825,
+  "compatible_linux_over_optimized_engine": 0.7371862939236367,
+  "modelos_over_optimized_engine": 0.7427497277819305,
+  "original_reference_linux_b1_output_tokens_per_second": 511.2,
+  "engine_config": {
+    "name": "parallel-prefill-v3",
+    "parent": "static",
+    "sched": "static",
+    "sms": 170,
+    "threads": 320,
+    "generic": false,
+    "splits": 8,
+    "min_ctas": 1,
+    "profile": false,
+    "chunk_divisor": 1,
+    "prefill_parallel": true,
+    "ring": 65536,
+    "sstages": 1,
+    "cluster": 1,
+    "changed_axis": "prefill_parallel",
+    "source": "/workspaces/megakernel/optimization/sources/parallel-prefill-v3"
+  },
+  "engine_source_sha256": "dce361d17602f5ad31d37118eec08194dab9f4f8341e9f974714e3027d42ea0e",
+  "engine_extension_sha256": "4f8581b455f555bffad623ac3bd40f3b1c69f6682b3640f33235581994511b25"
+}

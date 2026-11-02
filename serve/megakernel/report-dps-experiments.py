@@ -76,7 +76,13 @@ for config_file in sorted((base/'configs').glob('*.json')):
  rows.append(row)
 eligible=[r for r in rows if r['eligible_rate'] is not None]
 best=max(eligible,key=lambda r:r['eligible_rate'])
-summary={'status':'target reached; native gate pending' if best['eligible_rate']>=664.56 else 'running',
+status='target reached; native gate pending' if best['eligible_rate']>=664.56 else 'running'
+pair=public/'native-paired-results.json'
+if pair.exists():
+ d=json.loads(pair.read_text())
+ if d['pass'] and d.get('engine_extension_sha256')==best['extension_sha256']:
+  status='target reached; matched native gate passed'
+summary={'status':status,
          'baseline':511.2,'target':664.56,'best':best['name'],'best_rate':best['eligible_rate'],
          'speedup':best['eligible_rate']/511.2,'experiments':rows}
 (public/'summary.json').write_text(json.dumps(summary,indent=2)+'\n')
