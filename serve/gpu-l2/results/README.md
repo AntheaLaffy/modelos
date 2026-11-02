@@ -81,7 +81,7 @@ without overflow. The old diagnostic cause remains unknown; no FIFO RPC
 is removed solely on these observations.
 
 
-Latest [unqueried-table checkpoint](../../../docs/gpu-serve/l2.md#unlinking-unqueried-tables-unqueried-controls-latest-accepted-boundary)
+Latest [unqueried-table checkpoint](../../../docs/gpu-serve/l2.md#unlinking-unqueried-tables-unqueried-controls-previous-checkpoint)
 removes 19 unqueried tables while preserving 9 nonempty tables / 65 metadata
 rows / 11 potential CPU handlers. Named RM text is 2,724,087 bytes (17.94%
 below native0), with 178/194 lifecycle messages. FIFO replay removes 21 pairs;
@@ -89,16 +89,35 @@ optional RATS removal removes one more pair and reduces crash diagnostics.
 Earlier paragraphs record historical intermediate profiles; these percentages
 are named text, not whole-driver removal. RM-free bootstrap remains unimplemented.
 
-Inventory snapshot: `f645cc7d2308`. **47 files, 2,271,859 bytes**.
 Sizes/SHA256 identify immutable Git blobs. Content commits identify the last
 blob change, not necessarily the experimental source pin. Owner reports retain
 commands, environment, source/config pins, literal verdicts and cleanup.
 Original bytes and producer paths are unchanged; full logs/dense generated
 measurements are owner-reviewed externalization candidates.
 
+
+The [BIF reply replay](../../../docs/gpu-serve/l2.md#bif-replay-accepted-replacement-of-one-query-dependency)
+is a bounded protocol replacement, reducing messages to 177/193 and control
+opcodes to 57. Guards add 152 named-text bytes: 2,724,239 remain (17.93% removed).
+The [BAR2 bridge observation](../../../docs/gpu-serve/l2.md#continuation-bar2-page-table-bridge-observation)
+removes no dependency; its PDE/root addresses are live GPU page-table state,
+not host IOVAs or semantic constants. Preserve the missing joint2 raw-directory
+limit and distinguish current dma1/mapped8 readback from historical derived data.
+RM initialization, live page-table ownership and recovery remain unqualified.
+
+Inventory snapshot: `4d29d15cb6a5`. **50 files, 2,337,489 bytes**.
+Logical sizes/SHA256 identify immutable blobs. Content commits identify the
+last blob change, not necessarily experimental source pins. Owner reports
+retain commands, actual source/config/environment, verdict and cleanup.
+Original bytes/paths remain unchanged; full logs and repeated numerical arrays
+are owner-reviewed externalization candidates.
+
 | Artifact | Bytes | SHA256 | Content commit | Purpose |
 | --- | ---: | --- | --- | --- |
 | [aux-controls.json](https://github.com/yunwei37/modelos/blob/bdc03d1ad83550950c74b51795e72921edfa20ab/serve/gpu-l2/results/aux-controls.json) | 151,705 | `420bae39de4a7ed749e24eb4db7820702bde1168887c3cff228e8c2ef6f418cf` | `bdc03d1` | Exact-run input, configuration, output, observation or retention receipt; use owner verdict |
+| [bar2-observation.json](https://github.com/yunwei37/modelos/blob/929f80aecf71fd41d08c25fa71f2fd3766da772c/serve/gpu-l2/results/bar2-observation.json) | 1,992 | `72703df9ff548401a25d4673eaa5687a48dc285e3747c444b572309822d41778` | `929f80a` | Exact input, observation, output or provenance; preserve the owner verdict |
+| [bif-observation.json](https://github.com/yunwei37/modelos/blob/bfc68a9428e7ecb77011b84fea28c073941e33c1/serve/gpu-l2/results/bif-observation.json) | 1,387 | `dab02593bda9c29fa712991629c373c63759dd4e010c1d555bff5d08b92e9b36` | `bfc68a9` | Exact input, observation, output or provenance; preserve the owner verdict |
+| [bif-replay.json](https://github.com/yunwei37/modelos/blob/6fa663e95940122160c03ea7c1b1a4d0d606a30b/serve/gpu-l2/results/bif-replay.json) | 62,259 | `2069d3f96cf76e23bbaee1037b572894d7a672e1366cee3d7018f608d4ba4078` | `6fa663e` | Exact input, observation, output or provenance; preserve the owner verdict |
 | [bloat-census-split.txt](https://github.com/yunwei37/modelos/blob/97a107ec7de2605f3635659d58825b5fa84e73b7/serve/gpu-l2/results/bloat-census-split.txt) | 430 | `3698483896ac274f0aa3909b528fb6ab9eaf478d9579ee2d5149298f7c1c4050` | `97a107e` | Pinned input, configuration, observation or exact-run receipt; use the owner verdict |
 | [bloat-native0-nonames.txt](https://github.com/yunwei37/modelos/blob/230c4bccd2106036d0e6c05b5e7ba5afc1d35002/serve/gpu-l2/results/bloat-native0-nonames.txt) | 759 | `39a96d55416394dd29f58489c931e4c44cb1ed3cba232e62bf1a1e0846b66fc0` | `230c4bc` | Pinned input, configuration, observation or exact-run receipt; use the owner verdict |
 | [bootstrap-objects.json](https://github.com/yunwei37/modelos/blob/36328b4c64461c31441a2ee6eba07908e8e34ea3/serve/gpu-l2/results/bootstrap-objects.json) | 58,983 | `b994e08b519f42c603ee847764c71ed5fec899a7e200c62af40748ff5ea71ae4` | `36328b4` | Pinned input, configuration, observation or exact-run receipt; use the owner verdict |
@@ -138,7 +157,7 @@ measurements are owner-reviewed externalization candidates.
 | [no-vgpu-gr-bloat.txt](https://github.com/yunwei37/modelos/blob/157738e1c56a9025cf9135c9d935e020c5437ff7/serve/gpu-l2/results/no-vgpu-gr-bloat.txt) | 954 | `f11d088eede5632e3a8edf35b4e4c5e314caeb6cf2b13b628a6217581c4648b9` | `157738e` | Pinned input, configuration, observation or exact-run receipt; use the owner verdict |
 | [observed-controls.json](https://github.com/yunwei37/modelos/blob/80b51f13eff83714a898566f20d009f078477d09/serve/gpu-l2/results/observed-controls.json) | 74,028 | `a160cd661f4451891fef24777bd8af54a603707a42eea114d7680e889f4dbbdc` | `80b51f1` | Exact-run input, configuration, output, observation or retention receipt; use owner verdict |
 | [register-offsets.txt](https://github.com/yunwei37/modelos/blob/97a107ec7de2605f3635659d58825b5fa84e73b7/serve/gpu-l2/results/register-offsets.txt) | 195,129 | `b441f940ad89dd4f9ad3da394de4ea7cfec8855f0c4df8a964f20ffaebc939c4` | `97a107e` | Pinned input, configuration, observation or exact-run receipt; use the owner verdict |
-| [remaining-rm-current.json](https://github.com/yunwei37/modelos/blob/f645cc7d230805ee3c4e2bb5e45e8044a08a9374/serve/gpu-l2/results/remaining-rm-current.json) | 21,807 | `ac36feec50620ec693ceae980a48af05c80d079364476b77a10b3913bf080836` | `f645cc7` | Exact-run input, configuration, output, observation or retention receipt; use owner verdict |
+| [remaining-rm-current.json](https://github.com/yunwei37/modelos/blob/6fa663e95940122160c03ea7c1b1a4d0d606a30b/serve/gpu-l2/results/remaining-rm-current.json) | 21,799 | `51fed5365313322a7bcef1764e9024ed56e59e459f5e75945ba48f33c900edfd` | `6fa663e` | Exact input, observation, output or provenance; preserve the owner verdict |
 | [remaining-rm.json](https://github.com/yunwei37/modelos/blob/403a63e38fb2fdadb4e89d3a9781b5b6ce2d245e/serve/gpu-l2/results/remaining-rm.json) | 11,368 | `4be10b2b640324a3c71026d67d24f56a35c209378b852136163c760ba04d75b5` | `403a63e` | Pinned input, configuration, observation or exact-run receipt; use the owner verdict |
 | [replay-checkpoint.json](https://github.com/yunwei37/modelos/blob/502f1f2fb6d69eb829e02164c335787572741f3b/serve/gpu-l2/results/replay-checkpoint.json) | 54,830 | `15c93604c3db47a3fbd8b082986706e2c400af8417c2c9758cd6ddaa9fd44be8` | `502f1f2` | Pinned input, configuration, observation or exact-run receipt; use the owner verdict |
 | [rm-code-inventory.json](https://github.com/yunwei37/modelos/blob/36328b4c64461c31441a2ee6eba07908e8e34ea3/serve/gpu-l2/results/rm-code-inventory.json) | 3,741 | `a644a3f392f03799030e82cbbf812276aa3569fe9cc06d739515f9192c6c8546` | `36328b4` | Pinned input, configuration, observation or exact-run receipt; use the owner verdict |

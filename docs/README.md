@@ -12,7 +12,7 @@ and future moves. Proposed paths are not completed results.
 - [Operator instructions](user-instruction.md) — governing verbatim operator record; lane briefs are excluded.
 - [Design](design.md) — coordinator-adopted goals, requirements, system model, architecture, claims and evidence-backed milestones.
 - [Repository layout](repo-layout.md) — current tree, committed-artifact audit and concrete per-owner residual moves.
-- [Kernel trimming](kernel-trim/README.md) — Twenty-three-patch Generic Netlink/ACPI/socket-diagnostic cuts, source consumers and CPU validation.
+- [Kernel trimming](kernel-trim/README.md) — Twenty-six-patch kobject/uevent/thermal-interface cuts, per-cut CPU checks and matched fake-sensor control; full-suite qualification pending.
 - [Kernel classification](kernel-trim/trim/classification.md) — removed and retained code, source call chains and current boundaries.
 - [Direct RM](kernel-trim/trim/direct-rm.md) — kernel NVIDIA interface, submission sequence and unperformed hardware acceptance.
 - [Minimal CPU serving](minimal-serve/README.md) — Qwen3-0.6B engine, protocol, token checks, cancellation, reclamation and lifecycle.
@@ -29,11 +29,11 @@ and future moves. Proposed paths are not completed results.
 
 - [GPU evidence inventory](gpu-serve/evidence-index.md) — Artifact byte sizes, SHA256, content commits and owner-report provenance.
 
-- [Kexec/KHO GPU handover experiment](gpu-serve/kexec.md) — Reconstruction, live DPS instance, conservative RAM reuse and selected-backend Request continuation; control-plane/network limits remain.
+- [Kexec/KHO GPU handover experiment](gpu-serve/kexec.md) — Reconstruction, live instance/RAM reuse, Request continuation and client-visible TCP recovery with a same-core Linux control.
 
-- [L1: record and replay the RM API](gpu-serve/l1.md) — Clean-public 304-request TCP/SLO acceptance and exact-input 7,920-token CUDA control; whole-service OS advantage remains unproved.
+- [L1: record and replay the RM API](gpu-serve/l1.md) — Public TCP/SLO acceptance, full serving-corpus DPS rejection and stock AlpinDale FP32 PASS; native mature-backend integration remains pending.
 
-- [L2: GSP RPC and MMIO recording](gpu-serve/l2.md) — Nineteen unqueried tables removed, 17.94% named-RM-text reduction and fixed lifecycle acceptance; independent RM-free bootstrap remains open.
+- [L2: GSP RPC and MMIO recording](gpu-serve/l2.md) — Guarded BIF replay leaves 177/193 messages; BAR2 observation retains live page-table dependency and RM-free bootstrap remains open.
 
 - [Kernel evidence navigation](kernel-trim/evidence-index.md) — Artifact byte sizes, SHA256, content commits and owner-report provenance.
 
@@ -121,7 +121,7 @@ and future moves. Proposed paths are not completed results.
 
 - [Clean reproduction audit — 2026-11-01](audit/2026-11-01-reproducibility.md) — Engineering audit snapshot, evidence and owner findings; historical failure states remain explicit.
 
-- [Engineering audit](audit/README.md) — Engineering audit snapshot, evidence and owner findings; historical failure states remain explicit.
+- [Engineering audit](audit/README.md) — Independent default CPU reproduction closes A02; remaining engineering findings retain frozen evidence and owner scope.
 
 - [Engineering audit evidence](audit/evidence/README.md) — Immutable artifact bytes, SHA256, content commits and owner-report provenance; preserve the actual verdict.
 
@@ -606,6 +606,46 @@ and future moves. Proposed paths are not completed results.
 - [CPU acceptance 2026-11-01-055205Z-3165994 evidence](test-results/2026-11-01-055205Z-3165994/evidence-index.md) — Immutable logical sizes, SHA256 and exact content/source provenance; preserve owner verdicts and limits.
 
 - [CPU acceptance 2026-11-01-061439Z-3240235 evidence](test-results/2026-11-01-061439Z-3240235/evidence-index.md) — Immutable logical sizes, SHA256 and exact content/source provenance; preserve owner verdicts and limits.
+
+- [Public CPU closure, buddy reclaim and L2 controls audit — 2026-11-01](audit/2026-11-01-reclaim-controls.md) — Independent 23-patch/default CPU reproduction closes A02; remaining provenance/lifecycle findings stay scoped.
+
+- [DPS multi-sequence work (operator quote 55)](megakernel/batching/README.md) — B1/B4/B16 and long-context reference inputs and implementation in progress; no final numerical/throughput gate implied.
+
+- [CPU test run 2026-11-01-065633Z-3417787](test-results/2026-11-01-065633Z-3417787/owner-handoff.md) — Full CPU acceptance, suite-only result or unrun protocol; retain exact scope, pin and literal verdict.
+
+- [CPU test run 2026-11-01-065633Z-3417787](test-results/2026-11-01-065633Z-3417787/summary.md) — Full CPU acceptance, suite-only result or unrun protocol; retain exact scope, pin and literal verdict.
+
+- [performance: NOT RUN](test-results/2026-11-01-065800Z-performance/summary.md) — Full CPU acceptance, suite-only result or unrun protocol; retain exact scope, pin and literal verdict.
+
+- [performance: NOT RUN](test-results/2026-11-01-071108Z-performance/summary.md) — Full CPU acceptance, suite-only result or unrun protocol; retain exact scope, pin and literal verdict.
+
+- [CPU test run 2026-11-01-072903Z-3482952](test-results/2026-11-01-072903Z-3482952/owner-handoff.md) — Full CPU acceptance, suite-only result or unrun protocol; retain exact scope, pin and literal verdict.
+
+- [CPU test run 2026-11-01-072903Z-3482952](test-results/2026-11-01-072903Z-3482952/summary.md) — Full CPU acceptance, suite-only result or unrun protocol; retain exact scope, pin and literal verdict.
+
+- [performance: NOT RUN](test-results/2026-11-01-073012Z-performance/summary.md) — Full CPU acceptance, suite-only result or unrun protocol; retain exact scope, pin and literal verdict.
+
+- [integration: PASS](test-results/2026-11-01-integration.md) — Full CPU acceptance, suite-only result or unrun protocol; retain exact scope, pin and literal verdict.
+
+- [kernel: PASS](test-results/2026-11-01-kernel.md) — Full CPU acceptance, suite-only result or unrun protocol; retain exact scope, pin and literal verdict.
+
+- [Client-visible retained-request recovery over TCP](../serve/gpu-kexec/experiments/tcp/README.md) — Client-visible planned recovery, retransmission/generation checks and same-core Linux control; full lifecycle remains open.
+
+- [Pre-execution self-review](../serve/gpu-kexec/experiments/tcp/plan-review.md) — Client-visible planned recovery, retransmission/generation checks and same-core Linux control; full lifecycle remains open.
+
+- [C2: client-observed reconnect and sequenced request continuation](../serve/gpu-kexec/experiments/tcp/plan.md) — Client-visible planned recovery, retransmission/generation checks and same-core Linux control; full lifecycle remains open.
+
+- [Result self-review](../serve/gpu-kexec/experiments/tcp/result-review.md) — Client-visible planned recovery, retransmission/generation checks and same-core Linux control; full lifecycle remains open.
+
+- [Client-visible retained-request TCP recovery evidence](../serve/gpu-kexec/experiments/tcp/evidence-index.md) — Immutable artifact sizes, SHA256 and source/content provenance; use the owner verdict and limits.
+
+- [CPU full-suite 2026-11-01-065633Z-3417787 evidence](test-results/2026-11-01-065633Z-3417787/evidence-index.md) — Immutable artifact sizes, SHA256 and source/content provenance; use the owner verdict and limits.
+
+- [CPU full-suite 2026-11-01-072903Z-3482952 evidence](test-results/2026-11-01-072903Z-3482952/evidence-index.md) — Immutable artifact sizes, SHA256 and source/content provenance; use the owner verdict and limits.
+
+- [Removing kobject and thermal userspace interface roots](kernel-trim/notifications.md) — 26-cut source/consumer and per-stage evidence; thermal core fixture and hardware/full-suite limits remain distinct.
+
+- [Kobject-event and thermal-interface source-cut evidence](kernel-trim/notifications/README.md) — 26-cut source/consumer and per-stage evidence; thermal core fixture and hardware/full-suite limits remain distinct.
 
 Only Claude edits the governing operator record and design. Documents in
 `docs/proposals/` are proposals; lane reports and manifests establish observed

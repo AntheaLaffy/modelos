@@ -1,18 +1,17 @@
 # Test input and build retention receipts
 
-The [test plan](../test-plan.md) and [result navigation](README.md) describe
-retention under PVC pressure. Metadata records reclaimed reproducible inputs,
-not compiled blobs. Preserve original failed and successful runs, source and
-artifact identities; cleanup is not evidence that a failed suite later passed.
-The later ENOSPC attempt and two unit-only retries are distinct from full
-CPU acceptance. Historical run indexes remain pinned to their snapshots.
+The [test plan](../test-plan.md) and [result navigation](README.md) distinguish
+complete PASS, storage failures and suite-only retries. These metadata receipts
+identify reclaimed reproducible inputs rather than containing compiled products.
+Keep immutable outputs/source hashes, cleanup and failure boundaries intact.
+Older per-run inventories retain their stated snapshots.
 
-Inventory snapshot: `f645cc7d2308`. **51 files, 5,452,269 bytes**.
-Sizes/SHA256 identify immutable Git blobs. Content commits identify the last
-blob change, not necessarily the experimental source pin. Owner reports retain
-commands, environment, source/config pins, literal verdicts and cleanup.
-Original bytes and producer paths are unchanged; full logs/dense generated
-measurements are owner-reviewed externalization candidates.
+Inventory snapshot: `4d29d15cb6a5`. **53 files, 5,459,381 bytes**.
+Logical sizes/SHA256 identify immutable blobs. Content commits identify the
+last blob change, not necessarily experimental source pins. Owner reports
+retain commands, actual source/config/environment, verdict and cleanup.
+Original bytes/paths remain unchanged; full logs and repeated numerical arrays
+are owner-reviewed externalization candidates.
 
 | Artifact | Bytes | SHA256 | Content commit | Purpose |
 | --- | ---: | --- | --- | --- |
@@ -40,6 +39,8 @@ measurements are owner-reviewed externalization candidates.
 | [2026-11-01-055205Z-3165994/input-retention.json](https://github.com/yunwei37/modelos/blob/f7d964af231230d3954d1f91fcedf2a7928aaf4a/docs/test-results/2026-11-01-055205Z-3165994/input-retention.json) | 2,672 | `583201276ff5d83b4edaf135202dad73a52fa48c43488fba45302d8008c23d18` | `f7d964a` | Exact-run input, configuration, output, observation or retention receipt; use owner verdict |
 | [2026-11-01-061439Z-3240235/input-retention.json](https://github.com/yunwei37/modelos/blob/94b1191537c36fec3f18360646fff9da1314c99d/docs/test-results/2026-11-01-061439Z-3240235/input-retention.json) | 2,714 | `bb09feccf7de0467316e7e3307f20626d6065bd86b00bc959a209917314bcd33` | `94b1191` | Exact-run input, configuration, output, observation or retention receipt; use owner verdict |
 | [2026-11-01-063132Z-3304086/input-retention.json](https://github.com/yunwei37/modelos/blob/94b1191537c36fec3f18360646fff9da1314c99d/docs/test-results/2026-11-01-063132Z-3304086/input-retention.json) | 554 | `dd82b5bd293a6cce59cc99e1d5c34ef329bb1cdbe791d88cb835741a25d68991` | `94b1191` | Exact-run input, configuration, output, observation or retention receipt; use owner verdict |
+| [2026-11-01-065633Z-3417787/input-retention.json](https://github.com/yunwei37/modelos/blob/3161eaecf7883d69c00cfeaed3d129f8a3856f36/docs/test-results/2026-11-01-065633Z-3417787/input-retention.json) | 3,556 | `812f5065cf22693efa9510fea096f92dc4fa939644132723b60514f93aaf9f8f` | `3161eae` | Exact input, observation, output or provenance; preserve the owner verdict |
+| [2026-11-01-072903Z-3482952/input-retention.json](https://github.com/yunwei37/modelos/blob/4d29d15cb6a5a607f69e555b3b84de3a7a73e98a/docs/test-results/2026-11-01-072903Z-3482952/input-retention.json) | 3,556 | `bc7ac3f5a30ca2d712cf95d78a2325760ea07c9d6a89840352b0583816662eeb` | `4d29d15` | Exact input, observation, output or provenance; preserve the owner verdict |
 | [2026-11-01-183106Z-686884/artifact-retention.json](https://github.com/yunwei37/modelos/blob/0ad58329b9dd494f8431a530c8c807ff431378e5/docs/test-results/2026-11-01-183106Z-686884/artifact-retention.json) | 760 | `05d3067e2c60e4a7ad34ba17fcec8f04ceb559a10cd5158ac325abd1be348135` | `0ad5832` | Pinned input, configuration, observation or exact-run receipt; use the owner verdict |
 | [2026-11-01-183106Z-686884/build-retention.json](https://github.com/yunwei37/modelos/blob/c2a01f56b22e5bb96a6da5b32eed688e48580590/docs/test-results/2026-11-01-183106Z-686884/build-retention.json) | 379,908 | `444312f4e7f37c7b6fbb25d1481e0f217922827d7ed6b65f8f40e9577160f32d` | `c2a01f5` | Pinned input, configuration, observation or exact-run receipt; use the owner verdict |
 | [2026-11-01-183106Z-686884/source-retention.json](https://github.com/yunwei37/modelos/blob/0ad58329b9dd494f8431a530c8c807ff431378e5/docs/test-results/2026-11-01-183106Z-686884/source-retention.json) | 1,104 | `fed8c42d4036afeaebf5210cf363a5fc77eedfa1f931c00c5a986007a3e1005a` | `0ad5832` | Pinned input, configuration, observation or exact-run receipt; use the owner verdict |
