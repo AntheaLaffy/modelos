@@ -1715,55 +1715,6 @@
       "removed_text_bytes": 247274
     }
   },
-  "L2_control_tape_readback": {
-    "classification": "read-only full-stock-tape numeric and byte-diff recomputation; no GPU action",
-    "tapes": {
-      "joint2": {
-        "records": 1504076,
-        "bytes": 161058538,
-        "sha256": "bd6de848e0f26360ff3633c8b110635f3ca4e3cab4fffb94e78da0e25f54c1c9",
-        "controls_per_direction": 211,
-        "distinct_opcodes": 93,
-        "unknown_names": [
-          "0x20808159",
-          "0x20808162",
-          "0x20810108"
-        ]
-      },
-      "mapped8": {
-        "records": 1495840,
-        "bytes": 160762150,
-        "sha256": "6637ce2e8de93c82729a8d0eb9524e3ae2014932c0c9e550f7f605710cd9527f",
-        "controls_per_direction": 211,
-        "distinct_opcodes": 93,
-        "unknown_names": [
-          "0x20808159",
-          "0x20808162",
-          "0x20810108"
-        ]
-      }
-    },
-    "observations": {
-      "requests": {
-        "records": 211,
-        "compared_bytes": 240693,
-        "equal_bytes": 239197,
-        "changed_or_unpaired_bytes": 1496,
-        "whole_equal_records": 198,
-        "changed_opcodes": 9,
-        "equal_fraction": 0.9937846135949113
-      },
-      "replies": {
-        "records": 211,
-        "compared_bytes": 240693,
-        "equal_bytes": 239280,
-        "changed_or_unpaired_bytes": 1413,
-        "whole_equal_records": 200,
-        "changed_opcodes": 7,
-        "equal_fraction": 0.9941294512096321
-      }
-    }
-  },
   "current_CPU_all_readback": {
     "run": "2026-11-01-232433Z-1978569",
     "project": "907c062a6595c3fd3df9f98df66a5d30df9a6b13",
@@ -2170,19 +2121,19 @@
     }
   },
   "links": {
-    "local": 1370,
+    "local": 1383,
     "broken": [],
     "artifact_rows": 0,
     "artifact_failures": [],
-    "external": 1327,
+    "external": 1328,
     "external_status": {
       "200": 254,
-      "inaccessible": 1073
+      "inaccessible": 1074
     },
-    "commit_candidates": 305,
+    "commit_candidates": 311,
     "json_errors": [],
-    "raw_sha256": "1a99151814e55b755294be861bedff021920a9c2bd479ad8b3d0938f535b4e7e",
-    "scope": "through10ba9b0 plus audit paths; unchanged URLs reuse same-audit responses and additions are checked; HTTP resolution is not semantic citation validation"
+    "raw_sha256": "b42775950454c4db24ac8c00712f55af098f42a207c5f7c74b3a86aba75dd553",
+    "scope": "publication snapshot through8c55f81/6997bda plus audit corrections; unchanged URLs reuse this audit responses, additions checked; HTTP is not semantic citation validation"
   },
   "raw_log_hashes": {
     "build-first.log": {
@@ -2509,5 +2460,102 @@
     "ef14f305a8edabbd1757eb576d9bda681db891e7",
     "a7e008ad7360e094c8f1cfee70790882f1f678e4"
   ],
-  "dependency_cache_scope": "Clean tracked source and fresh kernel output;3751 core reused prior audit compiled cache;90b core rebuilt affected units/relinked. Not a purge of every generated dependency cache."
+  "dependency_cache_scope": "Clean tracked source and fresh kernel output;3751 core reused prior audit compiled cache;90b core rebuilt affected units/relinked. Not a purge of every generated dependency cache.",
+  "L2_control_first_envelope_readback": {
+    "classification": "read-only full-stock-tape numeric and byte-diff recomputation; no GPU action",
+    "tapes": {
+      "joint2": {
+        "records": 1504076,
+        "bytes": 161058538,
+        "sha256": "bd6de848e0f26360ff3633c8b110635f3ca4e3cab4fffb94e78da0e25f54c1c9",
+        "controls_per_direction": 211,
+        "distinct_opcodes": 93,
+        "unknown_names": [
+          "0x20808159",
+          "0x20808162",
+          "0x20810108"
+        ]
+      },
+      "mapped8": {
+        "records": 1495840,
+        "bytes": 160762150,
+        "sha256": "6637ce2e8de93c82729a8d0eb9524e3ae2014932c0c9e550f7f605710cd9527f",
+        "controls_per_direction": 211,
+        "distinct_opcodes": 93,
+        "unknown_names": [
+          "0x20808159",
+          "0x20808162",
+          "0x20810108"
+        ]
+      }
+    },
+    "observations": {
+      "requests": {
+        "records": 211,
+        "compared_bytes": 240693,
+        "equal_bytes": 239197,
+        "changed_or_unpaired_bytes": 1496,
+        "whole_equal_records": 198,
+        "changed_opcodes": 9,
+        "equal_fraction": 0.9937846135949113
+      },
+      "replies": {
+        "records": 211,
+        "compared_bytes": 240693,
+        "equal_bytes": 239280,
+        "changed_or_unpaired_bytes": 1413,
+        "whole_equal_records": 200,
+        "changed_opcodes": 7,
+        "equal_fraction": 0.9941294512096321
+      }
+    },
+    "limit": "Historical first-envelope view at5ebedb3; superseded for complete logical controls by8c55f81. It excludes16512 continuation bytes per direction."
+  },
+  "L2_control_reassembled_readback": {
+    "classification": "independent read-only reassembly and byte comparison; supersedes the first-envelope view",
+    "source_commit": "8c55f81",
+    "tapes": {
+      "joint2": {
+        "sha256": "bd6de848e0f26360ff3633c8b110635f3ca4e3cab4fffb94e78da0e25f54c1c9",
+        "records": 1504076,
+        "bytes": 161058538,
+        "control_records_per_direction": 211,
+        "opcodes": 93,
+        "continuations_per_direction": 1,
+        "large_control_parameters": 81952,
+        "initial_parameter_bytes": 65440,
+        "continuation_parameter_bytes": 16512
+      },
+      "mapped8": {
+        "sha256": "6637ce2e8de93c82729a8d0eb9524e3ae2014932c0c9e550f7f605710cd9527f",
+        "records": 1495840,
+        "bytes": 160762150,
+        "control_records_per_direction": 211,
+        "opcodes": 93,
+        "continuations_per_direction": 1,
+        "large_control_parameters": 81952,
+        "initial_parameter_bytes": 65440,
+        "continuation_parameter_bytes": 16512
+      }
+    },
+    "observations": {
+      "requests": {
+        "records": 211,
+        "compared_bytes": 257205,
+        "equal_bytes": 255709,
+        "changed_or_unpaired_bytes": 1496,
+        "whole_equal_records": 198,
+        "equal_fraction": 0.9941836278454929
+      },
+      "replies": {
+        "records": 211,
+        "compared_bytes": 257205,
+        "equal_bytes": 255792,
+        "changed_or_unpaired_bytes": 1413,
+        "whole_equal_records": 200,
+        "equal_fraction": 0.9945063276374876
+      }
+    }
+  },
+  "supplemental_control_review_through": "8c55f81"
 }

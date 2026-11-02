@@ -2,7 +2,8 @@
 
 Local Codex audit lane, America/Los_Angeles. Baseline project `ecd260a`,
 following [f3219f5](2026-11-01-optim-cpu.md), with source/report refresh
-through `6badffb`, with supplemental CPU/L2 review through `10ba9b0`. [Bounded evidence](evidence/2026-11-01-parallel-rm.json)
+through `6badffb`, with supplemental CPU/L2 review through `10ba9b0` and control reassembly
+review through `8c55f81`. [Bounded evidence](evidence/2026-11-01-parallel-rm.json)
 contains independent raw checks, exact build pins/artifacts, failures,
 timings and remaining limits. Current findings remain **0 high, 10 medium,
 1 low open**. No product/protected document was edited and no agent was
@@ -153,15 +154,23 @@ remains the same defect. Prefix-family differences are recorded95 times
 across these artifacts; these are instances of A13, not85 new findings.
 Choose distinct exact/family labels and align producer, capsules and prose.
 
-The newer full-stack tapes `joint2`/`mapped8` independently match hashes,
-loss counters and all93 numeric control-opcode tallies. Each contains211
-requests and211 replies. In identical per-direction opcode order, each
-direction compares240693 bytes: requests239197 equal/1496 changed or
-unpaired,198 wholly equal records; replies239280/1413,200 wholly equal.
-Changed offsets independently match the capsule. Three unresolved SDK names
-remain explicitly numeric. The report correctly says99.38% byte stability
-is **not**99.38% of RM replaced; these are full-stock captures, not the
-native112-control stream. No new numerical deviation was found here.
+The full-stack tapes `joint2`/`mapped8` independently match hashes,
+loss counters and all93 numeric control-opcode tallies, with211 requests and
+211 replies each. The original5ebedb3 first-envelope comparison covered240693
+bytes per direction; its historical receipt is retained, not reused as the
+complete logical-message result. Owner8c55f81 reassembles one function71
+continuation per direction using consecutive RPC sequence and declared size:
+81952 parameter bytes =65440 initial +16512 continuation bytes.
+
+The audit independently reconstructs those complete messages and verifies
+all changed offsets. Each direction now compares257205 bytes: requests255709
+equal/1496 changed or unpaired (99.418363%),198 wholly equal records;
+replies255792/1413 (99.450633%),200 wholly equal. Tape hashes,211/93 counts
+and changed-byte totals stay unchanged. Three unresolved SDK names remain
+explicitly numeric. The corrected99.42% byte stability is not99.42% of RM
+replaced; these are full-stock captures, not the native112-control stream.
+The owner continuation fix is credited; no replay-semantic equivalence or
+new RM-removal fraction is inferred.
 
 Supplemental owner4896486 results now independently verify direct BAR0
 doorbell mapping (CPU creations102/classes22/C661 zero) and explicit FECS
@@ -201,8 +210,8 @@ historical witness (`gpu-kexec/configs/stock-producer.config` /`results/stock.co
 it is not proven dead duplication. Generated diagnostic logs/JSON remain
 owned evidence. No active patch, config or witness was deleted from Git.
 All1064 immutable inventory rows match exact Git bytes/digests. The final
-1370-local-link scan has zero broken targets or JSON parse errors. Of1327
-external URLs,254 return HTTP200 and1073 are inaccessible; unchanged URLs reuse
+1383-local-link scan has zero broken targets or JSON parse errors. Of1328
+external URLs,254 return HTTP200 and1074 are inaccessible; unchanged URLs reuse
 this audit’s cached responses and additions are checked. Access details remain
 in the bounded evidence;
 anonymous private-blob404 is not proof that its exact Git object is missing.

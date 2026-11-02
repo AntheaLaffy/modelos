@@ -15,7 +15,7 @@ remain unqualified; measured launch subsets pass and C3 is deferred.
 ## Audits and evidence
 
 - **[Latest multi-CTA/RM audit](2026-11-01-parallel-rm.md)** — baselineecd260a, review through6badffb, supplemental10ba9b0; four fresh component builds,896 native tokens,19 L2 variants/57 binaries, full control tapes and current805e7ba2 CPU acceptance.
-- **[Latest bounded evidence](evidence/2026-11-01-parallel-rm.json)** — exact pins/failures/builds/hashes, raw numerical recomputation, A13 section differences and remaining acceptance-artifact limits.
+- **[Latest bounded evidence](evidence/2026-11-01-parallel-rm.json)** — exact pins/failures/builds/hashes, raw numerical recomputation including sequenced control-continuation reassembly, A13 section differences and remaining acceptance-artifact limits.
 
 - **[Previous ordinary-kernel/CPU/request-state audit](2026-11-01-optim-cpu.md)** — baseline52b1e7b, review through43e3986, publication refresh907c062; clean optimized image161s, bit-identical CUDA compilation, three formal CPU all passes,12 K1 request samples and the new paged-KV negative control.
 - **[Previous bounded evidence](evidence/2026-11-01-optim-cpu.json)** — raw hashes, exact pins/artifacts, complete numerical-control reproducer and verification limits.
@@ -81,8 +81,8 @@ guest was launched by this audit.
 
 The first six findings' source/validation context remains in the original
 audit; current source line shifts and all closure evidence are in the follow-up.
-All1064 immutable inventory rows and1370 local links pass; JSON parses are
-clean. HTTP1327 URLs yield254 success/1073 inaccessible, with request/cache
+All1064 immutable inventory rows and1383 local links pass; JSON parses are
+clean. HTTP1328 URLs yield254 success/1074 inaccessible, with request/cache
 scope in the bounded evidence. Private anonymous HTTP failure is distinct from Git-object
 existence. A10/A12 status/navigation, A13 labels and A17/A18 remain open;
 documentation is not all green.
