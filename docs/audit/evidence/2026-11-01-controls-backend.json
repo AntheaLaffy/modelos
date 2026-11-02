@@ -1,0 +1,2712 @@
+{
+  "build_readback": {
+    "project_snapshot": "ea1679fd4697c4f88afbc5989c4d9ce82b4afa80",
+    "build_results": [
+      {
+        "name": "kernel",
+        "exit_code": 0,
+        "seconds": 87
+      },
+      {
+        "name": "boot",
+        "exit_code": 0,
+        "seconds": 30
+      },
+      {
+        "name": "l2-direct-dma",
+        "exit_code": 2,
+        "seconds": 167
+      },
+      {
+        "name": "l2-direct-dma-firmware-retry",
+        "exit_code": 0,
+        "seconds": 47
+      }
+    ],
+    "artifacts": {
+      "cpu": {
+        "arch/x86/boot/bzImage": {
+          "path": "/workspaces/build/audit/20261101-controls/build/modelos-trim-cpu/arch/x86/boot/bzImage",
+          "bytes": 623616,
+          "sha256": "7b79e95a0093d9e0d65cb3477dbecd821c0087a379db5312c87762007874f74c"
+        },
+        "vmlinux": {
+          "path": "/workspaces/build/audit/20261101-controls/build/modelos-trim-cpu/vmlinux",
+          "bytes": 10987200,
+          "sha256": "da143f741d4eff1909b2d14e7a47ac1a369fb447c59b76536edf284fc918ebbe"
+        },
+        ".config": {
+          "path": "/workspaces/build/audit/20261101-controls/build/modelos-trim-cpu/.config",
+          "bytes": 40360,
+          "sha256": "d80307ffbc3d8a7986f76124cfeab64e1cd390c866c36f73e3003c2ddb84bc04"
+        }
+      },
+      "l2": {
+        "arch/x86/boot/bzImage": {
+          "path": "/workspaces/build/audit/20261101-controls/l2/build/arch/x86/boot/bzImage",
+          "bytes": 95298560,
+          "sha256": "747530ecb63d1281b87943a3501b440b993fcf979e0fc77e8800d465c7ff88ae"
+        },
+        "vmlinux": {
+          "path": "/workspaces/build/audit/20261101-controls/l2/build/vmlinux",
+          "bytes": 144274792,
+          "sha256": "88b8f6471674006d889d0036d962c4cc8ec030389363a73ee087b71396fca868"
+        },
+        ".config": {
+          "path": "/workspaces/build/audit/20261101-controls/l2/build/.config",
+          "bytes": 45412,
+          "sha256": "5405987980c2cee1ad57c9f0f9674e2d7fcaa17b555389aba9743e81ed42aae8"
+        }
+      }
+    },
+    "logs": {
+      "kernel-build.log": {
+        "path": "/workspaces/build/audit/20261101-controls/kernel-build.log",
+        "bytes": 61421,
+        "sha256": "0c21d7498ce5ecb1bc44f281cc6ca8639916dd4c8eefce4b7dc8f6ada73e9e7a"
+      },
+      "cold-boot.log": {
+        "path": "/workspaces/build/audit/20261101-controls/cold-boot.log",
+        "bytes": 10816,
+        "sha256": "cb88ed2355c5ac5fdf0b7111a94796630bb6cbc55739938d6ceb4ac388784505"
+      },
+      "l2-build.log": {
+        "path": "/workspaces/build/audit/20261101-controls/l2-build.log",
+        "bytes": 101624,
+        "sha256": "e78b3e969b921d71e47cba9658668fa342d45cb2347caa9f3881947c976375f4"
+      },
+      "l2-build-retry.log": {
+        "path": "/workspaces/build/audit/20261101-controls/l2-build-retry.log",
+        "bytes": 11438,
+        "sha256": "f7fbe23b65b59c5a9589c31b9130c8cda47111ebb3f4fd445a4969710ad80aee"
+      },
+      "firmware-input.sha256": {
+        "path": "/workspaces/build/audit/20261101-controls/firmware-input.sha256",
+        "bytes": 189,
+        "sha256": "81a681f90e4ea6f728b8451f553d45c59aed85ce323fd4356e667eaed61ed82f"
+      },
+      "export.log": {
+        "path": "/workspaces/build/audit/20261101-controls/export.log",
+        "bytes": 251,
+        "sha256": "1fdeb56d67452e9c0bd68374434d7cbff8485a5524785e3755e7efab3ba6e246"
+      }
+    },
+    "entry_audits": {
+      "cpu": {
+        "file": "/workspaces/build/audit/20261101-controls/build/modelos-trim-cpu/vmlinux",
+        "default_user_gdt": {
+          "4": "0x0",
+          "5": "0x0",
+          "6": "0x0"
+        },
+        "remaining_user_entry_symbols": [],
+        "cpu_syscall_return_instructions": [],
+        "kernel_iret_instructions": 6,
+        "definition": "Static final-ELF check, not a runtime transition counter or hardware proof. Kernel IRET remains for IRQ/NMI return."
+      },
+      "l2": {
+        "file": "/workspaces/build/audit/20261101-controls/l2/build/vmlinux",
+        "default_user_gdt": {
+          "4": "0x0",
+          "5": "0x0",
+          "6": "0x0"
+        },
+        "remaining_user_entry_symbols": [],
+        "cpu_syscall_return_instructions": [],
+        "kernel_iret_instructions": 6,
+        "definition": "Static final-ELF check, not a runtime transition counter or hardware proof. Kernel IRET remains for IRQ/NMI return."
+      }
+    },
+    "resource_limits": {
+      "jobs": 4,
+      "gpu_used": false,
+      "guests": [
+        {
+          "MiB": 1024,
+          "vcpus": 4,
+          "CPU_only": true,
+          "stopped": true
+        }
+      ]
+    },
+    "cpu_runtime_marker_lines": [
+      {
+        "line": 141,
+        "text": "[    0.342567] modelos: MODELOS_PRIVILEGE cpl=0 cs=0x10 active_mm_init=1"
+      },
+      {
+        "line": 142,
+        "text": "[    0.345031] modelos: MODELOS_KTHREAD_EXIT result=37 expected=37"
+      },
+      {
+        "line": 147,
+        "text": "[    0.375865] modelos: MODELOS_READY workers=4 pid=1 pid1_mm=none uptime_ns=362713118"
+      },
+      {
+        "line": 152,
+        "text": "[   20.349572] modelos: MODELOS_BUSY cpu=0 elapsed_s=20 iterations=13837402112 value=2636197238658433025 cpl=0 mm=none"
+      },
+      {
+        "line": 153,
+        "text": "[   20.355386] modelos: MODELOS_BUSY cpu=1 elapsed_s=20 iterations=13800308736 value=5239868495074689026 cpl=0 mm=none"
+      },
+      {
+        "line": 154,
+        "text": "[   20.359779] modelos: MODELOS_BUSY cpu=2 elapsed_s=20 iterations=13561364480 value=1258754176777584643 cpl=0 mm=none"
+      },
+      {
+        "line": 155,
+        "text": "[   20.362081] modelos: MODELOS_BUSY cpu=3 elapsed_s=20 iterations=13757382656 value=16474655466723147780 cpl=0 mm=none"
+      },
+      {
+        "line": 156,
+        "text": "VM_QMP_QUIT"
+      }
+    ],
+    "l2_build_inputs": {
+      "kernel": "b0874bbeee4714d751a13dd002782960ab81403f",
+      "driver": "d936ba3ade3ff3097a26e94dabd56bdf695546c3",
+      "workload": "5d306454ca2906e3ff6b3b1b084e657180d541ab",
+      "config_sha256": "5405987980c2cee1ad57c9f0f9674e2d7fcaa17b555389aba9743e81ed42aae8",
+      "header_sha256": "452d3555b591858767b8dd38da9786f91f7446427003857e2898964fa88e1c8c"
+    },
+    "canonical_source_head": "f152463669f2e3d20b6bdb814b33e6f65784d218",
+    "l2_linux_head": "b0874bbeee4714d751a13dd002782960ab81403f",
+    "l2_nvidia_head": "d936ba3ade3ff3097a26e94dabd56bdf695546c3"
+  },
+  "series_readback": {
+    "core": {
+      "patch_count": 17,
+      "hashes": {
+        "0001-f7ffed0bbbae.patch": "133598516d50206133182818d0900d65472e652c38e5d9fe4bc3b0225abba3b0",
+        "0002-ae7ee0f9fb6a.patch": "71bdd9928081c27f8b0f6533166655ef75d552149016b2157443150d16972518",
+        "0003-915f1376af63.patch": "0f6b999126915aae8c3caa567fcacb3f85ce600ebad8d2735d4a2aea0597f18f",
+        "0004-73ae10c61799.patch": "b310d51d880a74b90d41b38ae634842bac084b919dbc564c1a53b06b0162bd8b",
+        "0005-5ad25cae0e4a.patch": "fc05113946f886745f4f85619d29a1a099cb551b30c55e057a99beef131d8f68",
+        "0006-53f3f30bdd96.patch": "4e30b4fb8e97e1a4099bb39f49655b8c28dd959ddc7ae79130bb3e28399c5ecd",
+        "0007-d0a6c9fd58ab.patch": "24752ca85f34ab364baf5b81b8dd89133c2ccb0e7dd65e63daae43f3fc384725",
+        "0008-b4a80d1a3e10.patch": "28db187c5508358395d2692b173e4432f9eb6c0f56a9fa58fbee2f188af793d7",
+        "0009-9ecd8efd56dc.patch": "82384cf98df5715ed6bfc1ed6e049c7c5273cd52b15fd70d15749b76d13d4273",
+        "0010-80f07dc95126.patch": "2898af77b27e393efa785eb176fc4219b00ac02d1962399635049adcd48c6912",
+        "0011-096922622e98.patch": "1a4be26f31f480c31c4f2475d77e77520bccea73963cee9500cdf0f077021e99",
+        "0012-0f92600c8f80.patch": "fd5759dc1487cb200abc20632cfef3c0c83ccf95ddbdfa9052ed27209194fe7c",
+        "0013-05ce6d169ec6.patch": "c11350e3ea899ad43a369ddc777914a29f09ced72c04531b6c358080b5b8b20f",
+        "0014-5c3f6d8659ae.patch": "84b29cac8b0e65463d7537e1109b431a1917e6d71f7ce8455a88e6dfea30c341",
+        "0015-99201c68e96f.patch": "c9ee4e79002e7eec0b853da970785a1200a69791f12d23358679e50851fb399f",
+        "0016-17b6f0490f95.patch": "048567249964965cdd583ed85fa4415394a53966bb20269137517f32e12fd504",
+        "0017-020c20a40304.patch": "1789ec5b23a4917c0bcc7bd809778389f00b09e0d14beadd1a4474c515796c89"
+      },
+      "actual_tree": "c6d8a9af6e76523735339efd992be87bfe0632bd",
+      "expected_tree": "c6d8a9af6e76523735339efd992be87bfe0632bd",
+      "base": "2ff600d29ee478d0a8d46ef8a58afb5e038fe692"
+    },
+    "kho": {
+      "patch_count": 18,
+      "hashes": {
+        "0001-f7ffed0bbbae.patch": "133598516d50206133182818d0900d65472e652c38e5d9fe4bc3b0225abba3b0",
+        "0002-ae7ee0f9fb6a.patch": "71bdd9928081c27f8b0f6533166655ef75d552149016b2157443150d16972518",
+        "0003-915f1376af63.patch": "0f6b999126915aae8c3caa567fcacb3f85ce600ebad8d2735d4a2aea0597f18f",
+        "0004-73ae10c61799.patch": "b310d51d880a74b90d41b38ae634842bac084b919dbc564c1a53b06b0162bd8b",
+        "0005-5ad25cae0e4a.patch": "fc05113946f886745f4f85619d29a1a099cb551b30c55e057a99beef131d8f68",
+        "0006-53f3f30bdd96.patch": "4e30b4fb8e97e1a4099bb39f49655b8c28dd959ddc7ae79130bb3e28399c5ecd",
+        "0007-d0a6c9fd58ab.patch": "24752ca85f34ab364baf5b81b8dd89133c2ccb0e7dd65e63daae43f3fc384725",
+        "0008-b4a80d1a3e10.patch": "28db187c5508358395d2692b173e4432f9eb6c0f56a9fa58fbee2f188af793d7",
+        "0009-9ecd8efd56dc.patch": "82384cf98df5715ed6bfc1ed6e049c7c5273cd52b15fd70d15749b76d13d4273",
+        "0010-80f07dc95126.patch": "2898af77b27e393efa785eb176fc4219b00ac02d1962399635049adcd48c6912",
+        "0011-096922622e98.patch": "1a4be26f31f480c31c4f2475d77e77520bccea73963cee9500cdf0f077021e99",
+        "0012-0f92600c8f80.patch": "fd5759dc1487cb200abc20632cfef3c0c83ccf95ddbdfa9052ed27209194fe7c",
+        "0013-05ce6d169ec6.patch": "c11350e3ea899ad43a369ddc777914a29f09ced72c04531b6c358080b5b8b20f",
+        "0014-5c3f6d8659ae.patch": "84b29cac8b0e65463d7537e1109b431a1917e6d71f7ce8455a88e6dfea30c341",
+        "0015-99201c68e96f.patch": "c9ee4e79002e7eec0b853da970785a1200a69791f12d23358679e50851fb399f",
+        "0016-17b6f0490f95.patch": "048567249964965cdd583ed85fa4415394a53966bb20269137517f32e12fd504",
+        "0017-020c20a40304.patch": "1789ec5b23a4917c0bcc7bd809778389f00b09e0d14beadd1a4474c515796c89",
+        "0018-ce804470d151.patch": "ad72ca71ad706e11a3fa044e6ff0d8f989d3ec50b522c53eca0d0ee31a2cd875"
+      },
+      "actual_tree": "67fe875841ddc23ab2b5f58cf23ca2d2d2cdf378",
+      "expected_tree": "67fe875841ddc23ab2b5f58cf23ca2d2d2cdf378",
+      "base": "2ff600d29ee478d0a8d46ef8a58afb5e038fe692"
+    }
+  },
+  "controls_readback": {
+    "arithmetic": [
+      {
+        "stage": "controller",
+        "profile": "modelos-trim-cpu",
+        "image_bytes": 623616,
+        "elf_bytes": 10987152,
+        "symbols": 8849,
+        "active_positions": 179911
+      },
+      {
+        "stage": "controller",
+        "profile": "modelos-trim-cpu-rust",
+        "image_bytes": 623616,
+        "elf_bytes": 10988496,
+        "symbols": 8858,
+        "active_positions": null
+      },
+      {
+        "stage": "controller",
+        "profile": "modelos-serve-rebase-probe",
+        "image_bytes": 984064,
+        "elf_bytes": 10309296,
+        "symbols": 14856,
+        "active_positions": 311866
+      },
+      {
+        "stage": "controller",
+        "profile": "modelos-trim-nvidia-gpu",
+        "image_bytes": 7398400,
+        "elf_bytes": 24931088,
+        "symbols": 32873,
+        "active_positions": null
+      },
+      {
+        "stage": "controller",
+        "profile": "modelos-kho-receiver",
+        "image_bytes": 627712,
+        "elf_bytes": 10989440,
+        "symbols": 8895,
+        "active_positions": null
+      },
+      {
+        "stage": "controller",
+        "profile": "modelos-kho-nvidia",
+        "image_bytes": 7402496,
+        "elf_bytes": 24933448,
+        "symbols": 32918,
+        "active_positions": null
+      },
+      {
+        "stage": "sysfs",
+        "profile": "modelos-trim-cpu",
+        "image_bytes": 623616,
+        "elf_bytes": 10986920,
+        "symbols": 8843,
+        "active_positions": 179729
+      },
+      {
+        "stage": "sysfs",
+        "profile": "modelos-trim-cpu-rust",
+        "image_bytes": 623616,
+        "elf_bytes": 10988264,
+        "symbols": 8852,
+        "active_positions": null
+      },
+      {
+        "stage": "sysfs",
+        "profile": "modelos-serve-rebase-probe",
+        "image_bytes": 984064,
+        "elf_bytes": 10308384,
+        "symbols": 14834,
+        "active_positions": 311683
+      },
+      {
+        "stage": "sysfs",
+        "profile": "modelos-trim-nvidia-gpu",
+        "image_bytes": 7398400,
+        "elf_bytes": 24930856,
+        "symbols": 32867,
+        "active_positions": null
+      },
+      {
+        "stage": "sysfs",
+        "profile": "modelos-kho-receiver",
+        "image_bytes": 627712,
+        "elf_bytes": 10989208,
+        "symbols": 8889,
+        "active_positions": null
+      },
+      {
+        "stage": "sysfs",
+        "profile": "modelos-kho-nvidia",
+        "image_bytes": 7398400,
+        "elf_bytes": 24933216,
+        "symbols": 32912,
+        "active_positions": null
+      }
+    ],
+    "validation_scope": "published bounded cold/warm logs and actual token arrays; original full-console hashes not independently rehashed"
+  },
+  "cpu_readback": {
+    "run": "2026-11-01-010052Z-2404893",
+    "project": "0ad927a51c2e6057e8e151f3a547f2314680f667",
+    "suite_seconds": {
+      "unit": 105.77373623847961,
+      "kernel": 299.42323756217957,
+      "integration": 251.94265961647034
+    },
+    "source_worktree": " M kernel/measure.py\n M kernel/sources.env\n?? docs/test-results/2026-11-01-002819Z-2312034/input-retention.json\n",
+    "linux_pin": {
+      "LINUX_URL": "https://github.com/yunwei37/linux.git",
+      "LINUX_BRANCH": "modelos/v6.18.57",
+      "LINUX_COMMIT": "4c53bcc1dbfc8f116e5aa8575247dc9e5b8ebac9",
+      "NVIDIA_URL": "https://github.com/yunwei37/open-gpu-kernel-modules.git",
+      "NVIDIA_BRANCH": "modelos/615.78.08",
+      "NVIDIA_COMMIT": "194190ef8111df5b95eee594b8750afa2646b03f"
+    },
+    "serving_pin": {
+      "LINUX_URL": "https://github.com/yunwei37/linux.git",
+      "LINUX_BRANCH": "modelos/v6.18.57",
+      "LINUX_COMMIT": "805e7ba2d809bc1d2993153850cbc5ce9868345b",
+      "NVIDIA_URL": "https://github.com/yunwei37/open-gpu-kernel-modules.git",
+      "NVIDIA_BRANCH": "modelos/615.78.08",
+      "NVIDIA_COMMIT": "3751c47901dccc668830e38f8970c06788a4e314"
+    },
+    "final": {
+      "active": 0,
+      "live": 0,
+      "arena_bytes": 0,
+      "admitted": 115,
+      "released": 115,
+      "peak_active": 5,
+      "userspace_tasks": 0,
+      "worker_steps": [
+        377,
+        305,
+        290,
+        391
+      ]
+    },
+    "all_output_arrays_match": true,
+    "artifact_checks": [
+      {
+        "profile": "modelos-trim-cpu",
+        "name": "arch/x86/boot/bzImage",
+        "bytes": 644096,
+        "sha256": "f4da26eab6cbd4530ed38b193f91bff40c9e10b7bca55051d61bb56148638852"
+      },
+      {
+        "profile": "modelos-trim-cpu",
+        "name": "vmlinux",
+        "bytes": 10999960,
+        "sha256": "74dfe2e3352ef0d477663138f3387b208951a4facbbb330a119db68527214141"
+      },
+      {
+        "profile": "modelos-trim-cpu",
+        "name": ".config",
+        "bytes": 40360,
+        "sha256": "d80307ffbc3d8a7986f76124cfeab64e1cd390c866c36f73e3003c2ddb84bc04"
+      },
+      {
+        "profile": "modelos-trim-cpu-rust",
+        "name": "arch/x86/boot/bzImage",
+        "bytes": 644096,
+        "sha256": "bad639556545a3e46c03958254aa311ed1b584850d1938cb458ec90bb2076b75"
+      },
+      {
+        "profile": "modelos-trim-cpu-rust",
+        "name": "vmlinux",
+        "bytes": 11011288,
+        "sha256": "8f50ac3c7203b5ad3e586dde193a83385cc381869854b8a751523d5587ad336b"
+      },
+      {
+        "profile": "modelos-trim-cpu-rust",
+        "name": ".config",
+        "bytes": 40934,
+        "sha256": "943d280a8fee0d23295eadb34bde7db4b3b26bac8c53b54409bab5b1cf5335d2"
+      },
+      {
+        "profile": "serve/kernel",
+        "name": "arch/x86/boot/bzImage",
+        "bytes": 1057792,
+        "sha256": "e1fcb3787f36880c59c00a61cfaaac5695a4bdb6667f7fbdc74c6c4948c4900e"
+      },
+      {
+        "profile": "serve/kernel",
+        "name": "vmlinux",
+        "bytes": 11251976,
+        "sha256": "e4ebaf906c8238f5a35e2ec842db8a4584c9b9b02d0aabe097269cea439f3f7e"
+      },
+      {
+        "profile": "serve/kernel",
+        "name": ".config",
+        "bytes": 54530,
+        "sha256": "781794a415fa16f6a3a88512425664aa99aac4ed0ded0fcdcac32511c4176c53"
+      }
+    ],
+    "raw_hashes": {
+      "run.json": {
+        "bytes": 6578,
+        "sha256": "68d542a12652ec0fded44993ec813621d3d10e47a413c7581db300dddcdcbaca"
+      },
+      "kernel.json": {
+        "bytes": 3007,
+        "sha256": "1f435fc51e8743f993b2d634cc00775c96872268149dee19cd31dc0ac4863278"
+      },
+      "integration.json": {
+        "bytes": 1229,
+        "sha256": "4d65fc8d0b54cd8debf8d431b1ef7a375f794258e7b825ab1c71ebdc83ed175f"
+      },
+      "evidence/integration-boot.log": {
+        "bytes": 36289,
+        "sha256": "04ee0849562d1c4f847b8eca239547c9c9829f06e6b878377e6c036300b563d4"
+      },
+      "evidence/kernel-series.json": {
+        "bytes": 4472,
+        "sha256": "6465eb3491a2e19065d55f8000986143bbfb6d7f4ebc998e8a082c9f1ad2bb47"
+      }
+    },
+    "kernel_series": {
+      "base": "2ff600d29ee478d0a8d46ef8a58afb5e038fe692",
+      "fork": "https://github.com/yunwei37/linux.git",
+      "branch": "modelos/v6.18.57",
+      "target": "4c53bcc1dbfc8f116e5aa8575247dc9e5b8ebac9",
+      "reconstructed_tree": "15fcec011bfbb3a6af5d99e28091decd41ad7ea1",
+      "series": [
+        {
+          "commit": "f7ffed0bbbae90e435d224fcc5802161daef8ac4",
+          "subject": "kernel: add built-in privileged workers without user init",
+          "patch_sha256": "133598516d50206133182818d0900d65472e652c38e5d9fe4bc3b0225abba3b0"
+        },
+        {
+          "commit": "ae7ee0f9fb6a6d9da8f9982f0384990445d664bb",
+          "subject": "rust: enter ModelOS after initcalls",
+          "patch_sha256": "71bdd9928081c27f8b0f6533166655ef75d552149016b2157443150d16972518"
+        },
+        {
+          "commit": "915f1376af63310db031fd973ee81e56dc368394",
+          "subject": "x86: remove user syscall entry and return paths in kernel-only builds",
+          "patch_sha256": "0f6b999126915aae8c3caa567fcacb3f85ce600ebad8d2735d4a2aea0597f18f"
+        },
+        {
+          "commit": "73ae10c617992734732ab7da20f7688253cbd9cc",
+          "subject": "kernel: remove user address spaces and VFS roots",
+          "patch_sha256": "b310d51d880a74b90d41b38ae634842bac084b919dbc564c1a53b06b0162bd8b"
+        },
+        {
+          "commit": "5ad25cae0e4a81d605a8fad6749e2f2b5eafbd29",
+          "subject": "drivers: integrate built-in NVIDIA RM without filesystem firmware fallback",
+          "patch_sha256": "fc05113946f886745f4f85619d29a1a099cb551b30c55e057a99beef131d8f68"
+        },
+        {
+          "commit": "53f3f30bdd96f69c1f6990f9a1fcb97509d4543a",
+          "subject": "kernel: remove residual user copy and frame construction",
+          "patch_sha256": "4e30b4fb8e97e1a4099bb39f49655b8c28dd959ddc7ae79130bb3e28399c5ecd"
+        },
+        {
+          "commit": "d0a6c9fd58abcc22e5c15f0fe90a46d1d029e772",
+          "subject": "kernel: remove user identity caches, signal queues and process groups",
+          "patch_sha256": "24752ca85f34ab364baf5b81b8dd89133c2ccb0e7dd65e63daae43f3fc384725"
+        },
+        {
+          "commit": "b4a80d1a3e10cd1585888d2317306aca2ed2feba",
+          "subject": "fork: keep the native clone syscall when kernel-only specialization is off",
+          "patch_sha256": "28db187c5508358395d2692b173e4432f9eb6c0f56a9fa58fbee2f188af793d7"
+        },
+        {
+          "commit": "9ecd8efd56dc52aec84140c4af86d92f579d70e7",
+          "subject": "kernel: remove residual user-only FPU, prctl and fork helper bodies",
+          "patch_sha256": "82384cf98df5715ed6bfc1ed6e049c7c5273cd52b15fd70d15749b76d13d4273"
+        },
+        {
+          "commit": "80f07dc9512651d2f90b405e9acf6b19d57c56cf",
+          "subject": "net: specialize sockets and iterators for kernel-only execution",
+          "patch_sha256": "2898af77b27e393efa785eb176fc4219b00ac02d1962399635049adcd48c6912"
+        },
+        {
+          "commit": "096922622e9895141580fde8ab6a8b638d604b69",
+          "subject": "kernel: omit the unused system-call helper compilation unit",
+          "patch_sha256": "1a4be26f31f480c31c4f2475d77e77520bccea73963cee9500cdf0f077021e99"
+        },
+        {
+          "commit": "0f92600c8f802ed10daf259566f1f6ac0c274137",
+          "subject": "lib: exclude VFS pointer formatting from kernel-only images",
+          "patch_sha256": "fd5759dc1487cb200abc20632cfef3c0c83ccf95ddbdfa9052ed27209194fe7c"
+        },
+        {
+          "commit": "05ce6d169ec6cbbd124c3795912f008e6cdbe7dd",
+          "subject": "mm: exclude user VMA flag formatting from kernel-only builds",
+          "patch_sha256": "c11350e3ea899ad43a369ddc777914a29f09ced72c04531b6c358080b5b8b20f"
+        },
+        {
+          "commit": "5c3f6d8659aed34c694b266a93724f42cdb55e0d",
+          "subject": "modelos: remove user event input and Netlink socket addressing",
+          "patch_sha256": "84b29cac8b0e65463d7537e1109b431a1917e6d71f7ce8455a88e6dfea30c341"
+        },
+        {
+          "commit": "99201c68e96fa6e3da7cc63fc3f785a05ab9c628",
+          "subject": "modelos: exclude public Netlink registration and thermal control",
+          "patch_sha256": "c9ee4e79002e7eec0b853da970785a1200a69791f12d23358679e50851fb399f"
+        }
+      ],
+      "mode": "canonical source-only export",
+      "expected_tree": "15fcec011bfbb3a6af5d99e28091decd41ad7ea1",
+      "expected_tree_record": "/workspaces/repository/docs/kernel-trim/events/series-application.json",
+      "builder_reference_head": "4c53bcc1dbfc8f116e5aa8575247dc9e5b8ebac9",
+      "source_worktree_differs_from_full_fork": true,
+      "pass_criterion": "Canonical patches apply to pristine base; recorded source tree verified when available; build/static/KVM checks follow",
+      "source": "/workspaces/src/linux-series",
+      "pass": true
+    }
+  },
+  "cpu_seventeen_readback": {
+    "run": "2026-11-01-011621Z-2457003",
+    "project": "feb47fd2a4c8ca6e3c2bad07149baf77f2cf73fa",
+    "suite_seconds": {
+      "unit": 118.60022187232971,
+      "kernel": 290.39624285697937,
+      "integration": 277.87199687957764
+    },
+    "source_worktree": "?? docs/test-results/2026-11-01-010052Z-2404893/harness-record-validation.json\n?? docs/test-results/2026-11-01-010052Z-2404893/input-retention.json\n",
+    "linux_pin": {
+      "LINUX_URL": "https://github.com/yunwei37/linux.git",
+      "LINUX_BRANCH": "modelos/v6.18.57",
+      "LINUX_COMMIT": "f152463669f2e3d20b6bdb814b33e6f65784d218",
+      "NVIDIA_URL": "https://github.com/yunwei37/open-gpu-kernel-modules.git",
+      "NVIDIA_BRANCH": "modelos/615.78.08",
+      "NVIDIA_COMMIT": "194190ef8111df5b95eee594b8750afa2646b03f"
+    },
+    "serving_pin": {
+      "LINUX_URL": "https://github.com/yunwei37/linux.git",
+      "LINUX_BRANCH": "modelos/v6.18.57",
+      "LINUX_COMMIT": "805e7ba2d809bc1d2993153850cbc5ce9868345b",
+      "NVIDIA_URL": "https://github.com/yunwei37/open-gpu-kernel-modules.git",
+      "NVIDIA_BRANCH": "modelos/615.78.08",
+      "NVIDIA_COMMIT": "3751c47901dccc668830e38f8970c06788a4e314"
+    },
+    "final": {
+      "active": 0,
+      "live": 0,
+      "arena_bytes": 0,
+      "admitted": 115,
+      "released": 115,
+      "peak_active": 5,
+      "userspace_tasks": 0,
+      "worker_steps": [
+        407,
+        341,
+        307,
+        308
+      ]
+    },
+    "all_output_arrays_match": true,
+    "artifact_checks": [
+      {
+        "profile": "modelos-trim-cpu",
+        "name": "arch/x86/boot/bzImage",
+        "bytes": 644096,
+        "sha256": "b6542fce3c1a4084afd3cd05d205a7aa25f9818c20116469205dca626a5ee780"
+      },
+      {
+        "profile": "modelos-trim-cpu",
+        "name": "vmlinux",
+        "bytes": 10999720,
+        "sha256": "c80ce9466a4884f2d73cf928a0548b19e694cb3b4e8da130ac7ddb86b2a9c847"
+      },
+      {
+        "profile": "modelos-trim-cpu",
+        "name": ".config",
+        "bytes": 40360,
+        "sha256": "d80307ffbc3d8a7986f76124cfeab64e1cd390c866c36f73e3003c2ddb84bc04"
+      },
+      {
+        "profile": "modelos-trim-cpu-rust",
+        "name": "arch/x86/boot/bzImage",
+        "bytes": 644096,
+        "sha256": "54b27ad40bd65b7f87e1a5b2587a68228341a6ced3c1e264ffed579518d0f21a"
+      },
+      {
+        "profile": "modelos-trim-cpu-rust",
+        "name": "vmlinux",
+        "bytes": 11011048,
+        "sha256": "d411cd7997ac20910eecc3d71a219aa6be5efc6f7e1ec4f3c16d5c2e8802bfef"
+      },
+      {
+        "profile": "modelos-trim-cpu-rust",
+        "name": ".config",
+        "bytes": 40934,
+        "sha256": "943d280a8fee0d23295eadb34bde7db4b3b26bac8c53b54409bab5b1cf5335d2"
+      },
+      {
+        "profile": "serve/kernel",
+        "name": "arch/x86/boot/bzImage",
+        "bytes": 1057792,
+        "sha256": "239c64b72e910b515e6b5fae05d4cbee13e84619f0aefdf4ccd223a0975be9b2"
+      },
+      {
+        "profile": "serve/kernel",
+        "name": "vmlinux",
+        "bytes": 11251976,
+        "sha256": "abec1b45fdf0e5a596f90bbbccbe21586b3c6f0fc2940594fb25f0a3b16329d0"
+      },
+      {
+        "profile": "serve/kernel",
+        "name": ".config",
+        "bytes": 54530,
+        "sha256": "781794a415fa16f6a3a88512425664aa99aac4ed0ded0fcdcac32511c4176c53"
+      }
+    ],
+    "raw_hashes": {
+      "run.json": {
+        "bytes": 6613,
+        "sha256": "ca8e5c2db88e37d8b99fff9f5ce17982f9fa266d8c6468289dff31b5fb729e04"
+      },
+      "kernel.json": {
+        "bytes": 3007,
+        "sha256": "6101fac9fcb64ada2df55c7fd2b7738565b6a98c8f78fae1d9b94680d6ea8b30"
+      },
+      "integration.json": {
+        "bytes": 1229,
+        "sha256": "33aa3dbea33b61e19f0b0f721201a56660e887f54712fd66813f29960cb5af35"
+      },
+      "evidence/integration-boot.log": {
+        "bytes": 36289,
+        "sha256": "faf30c8f8a847508ebee80995323a2cdd0590ef5151b8baebaf2a5eebed3678e"
+      },
+      "evidence/kernel-series.json": {
+        "bytes": 4948,
+        "sha256": "b5583af03c5f165e257d447470f4df51b3218db9d0545c43d2017cb9870b7803"
+      }
+    },
+    "kernel_series": {
+      "base": "2ff600d29ee478d0a8d46ef8a58afb5e038fe692",
+      "fork": "https://github.com/yunwei37/linux.git",
+      "branch": "modelos/v6.18.57",
+      "target": "f152463669f2e3d20b6bdb814b33e6f65784d218",
+      "reconstructed_tree": "c6d8a9af6e76523735339efd992be87bfe0632bd",
+      "series": [
+        {
+          "commit": "f7ffed0bbbae90e435d224fcc5802161daef8ac4",
+          "subject": "kernel: add built-in privileged workers without user init",
+          "patch_sha256": "133598516d50206133182818d0900d65472e652c38e5d9fe4bc3b0225abba3b0"
+        },
+        {
+          "commit": "ae7ee0f9fb6a6d9da8f9982f0384990445d664bb",
+          "subject": "rust: enter ModelOS after initcalls",
+          "patch_sha256": "71bdd9928081c27f8b0f6533166655ef75d552149016b2157443150d16972518"
+        },
+        {
+          "commit": "915f1376af63310db031fd973ee81e56dc368394",
+          "subject": "x86: remove user syscall entry and return paths in kernel-only builds",
+          "patch_sha256": "0f6b999126915aae8c3caa567fcacb3f85ce600ebad8d2735d4a2aea0597f18f"
+        },
+        {
+          "commit": "73ae10c617992734732ab7da20f7688253cbd9cc",
+          "subject": "kernel: remove user address spaces and VFS roots",
+          "patch_sha256": "b310d51d880a74b90d41b38ae634842bac084b919dbc564c1a53b06b0162bd8b"
+        },
+        {
+          "commit": "5ad25cae0e4a81d605a8fad6749e2f2b5eafbd29",
+          "subject": "drivers: integrate built-in NVIDIA RM without filesystem firmware fallback",
+          "patch_sha256": "fc05113946f886745f4f85619d29a1a099cb551b30c55e057a99beef131d8f68"
+        },
+        {
+          "commit": "53f3f30bdd96f69c1f6990f9a1fcb97509d4543a",
+          "subject": "kernel: remove residual user copy and frame construction",
+          "patch_sha256": "4e30b4fb8e97e1a4099bb39f49655b8c28dd959ddc7ae79130bb3e28399c5ecd"
+        },
+        {
+          "commit": "d0a6c9fd58abcc22e5c15f0fe90a46d1d029e772",
+          "subject": "kernel: remove user identity caches, signal queues and process groups",
+          "patch_sha256": "24752ca85f34ab364baf5b81b8dd89133c2ccb0e7dd65e63daae43f3fc384725"
+        },
+        {
+          "commit": "b4a80d1a3e10cd1585888d2317306aca2ed2feba",
+          "subject": "fork: keep the native clone syscall when kernel-only specialization is off",
+          "patch_sha256": "28db187c5508358395d2692b173e4432f9eb6c0f56a9fa58fbee2f188af793d7"
+        },
+        {
+          "commit": "9ecd8efd56dc52aec84140c4af86d92f579d70e7",
+          "subject": "kernel: remove residual user-only FPU, prctl and fork helper bodies",
+          "patch_sha256": "82384cf98df5715ed6bfc1ed6e049c7c5273cd52b15fd70d15749b76d13d4273"
+        },
+        {
+          "commit": "80f07dc9512651d2f90b405e9acf6b19d57c56cf",
+          "subject": "net: specialize sockets and iterators for kernel-only execution",
+          "patch_sha256": "2898af77b27e393efa785eb176fc4219b00ac02d1962399635049adcd48c6912"
+        },
+        {
+          "commit": "096922622e9895141580fde8ab6a8b638d604b69",
+          "subject": "kernel: omit the unused system-call helper compilation unit",
+          "patch_sha256": "1a4be26f31f480c31c4f2475d77e77520bccea73963cee9500cdf0f077021e99"
+        },
+        {
+          "commit": "0f92600c8f802ed10daf259566f1f6ac0c274137",
+          "subject": "lib: exclude VFS pointer formatting from kernel-only images",
+          "patch_sha256": "fd5759dc1487cb200abc20632cfef3c0c83ccf95ddbdfa9052ed27209194fe7c"
+        },
+        {
+          "commit": "05ce6d169ec6cbbd124c3795912f008e6cdbe7dd",
+          "subject": "mm: exclude user VMA flag formatting from kernel-only builds",
+          "patch_sha256": "c11350e3ea899ad43a369ddc777914a29f09ced72c04531b6c358080b5b8b20f"
+        },
+        {
+          "commit": "5c3f6d8659aed34c694b266a93724f42cdb55e0d",
+          "subject": "modelos: remove user event input and Netlink socket addressing",
+          "patch_sha256": "84b29cac8b0e65463d7537e1109b431a1917e6d71f7ce8455a88e6dfea30c341"
+        },
+        {
+          "commit": "99201c68e96fa6e3da7cc63fc3f785a05ab9c628",
+          "subject": "modelos: exclude public Netlink registration and thermal control",
+          "patch_sha256": "c9ee4e79002e7eec0b853da970785a1200a69791f12d23358679e50851fb399f"
+        },
+        {
+          "commit": "17b6f0490f95c622579352c2aca6db96bb34c1ae",
+          "subject": "modelos: omit Generic Netlink controller user queries",
+          "patch_sha256": "048567249964965cdd583ed85fa4415394a53966bb20269137517f32e12fd504"
+        },
+        {
+          "commit": "020c20a403046e32e1bbe33a42ae748d69c8393c",
+          "subject": "modelos: exclude bus and driver sysfs control callbacks",
+          "patch_sha256": "1789ec5b23a4917c0bcc7bd809778389f00b09e0d14beadd1a4474c515796c89"
+        }
+      ],
+      "mode": "canonical source-only export",
+      "expected_tree": "c6d8a9af6e76523735339efd992be87bfe0632bd",
+      "expected_tree_record": "/workspaces/repository/docs/kernel-trim/controls/series-application.json",
+      "builder_reference_head": "f152463669f2e3d20b6bdb814b33e6f65784d218",
+      "source_worktree_differs_from_full_fork": true,
+      "pass_criterion": "Canonical patches apply to pristine base; recorded source tree verified when available; build/static/KVM checks follow",
+      "source": "/workspaces/src/linux-series",
+      "pass": true
+    }
+  },
+  "selector_readback": {
+    "matches": [
+      {
+        "record": "/workspaces/build/audit/20261101-follow-up/repository/docs/kernel-trim/controls/series-application.json",
+        "patch_count": 17,
+        "actual_tree": "c6d8a9af6e76523735339efd992be87bfe0632bd"
+      },
+      {
+        "record": "/workspaces/build/audit/20261101-follow-up/repository/docs/kernel-trim/events/series-application.json",
+        "patch_count": 15,
+        "actual_tree": "15fcec011bfbb3a6af5d99e28091decd41ad7ea1"
+      },
+      {
+        "record": "/workspaces/build/audit/20261101-follow-up/repository/docs/kernel-trim/format/series-application.json",
+        "patch_count": 13,
+        "actual_tree": "6a5e4ea947a4b5b8c993081c1e9765d0dd9eb4a8"
+      },
+      {
+        "record": "/workspaces/build/audit/20261101-follow-up/repository/docs/kernel-trim/continuation/series-application.json",
+        "patch_count": 9,
+        "actual_tree": "c804a0db94feeb4261eccdf07d8fdd079fc6136d"
+      }
+    ],
+    "mismatch_rejected": true,
+    "snapshot": "d2bc24a98ac973f3510499052077e8c0a74a60e8"
+  },
+  "mega_readback": {
+    "snapshot": "ea1679f",
+    "boundary": "read-only existing artifacts; no GPU API, guest, lock or device action",
+    "files": {
+      "docs/megakernel/results/qwen-original/correctness.json": {
+        "bytes": 17681,
+        "sha256": "0b06492821da48fc2fadf6f0ca6dc7f961b87b7b3d376e93afd00fc7d262cd37"
+      },
+      "docs/megakernel/results/qwen-original/metrics.json": {
+        "bytes": 5726,
+        "sha256": "666340933896f3ca8f216f733c23667f5330154fbfb210c2c9866d158e9cd0f7"
+      },
+      "docs/megakernel/results/qwen-lm256/correctness.json": {
+        "bytes": 17678,
+        "sha256": "3985dd719f6facfe21fe719324075312ad2a8a61ef96936baeeaaa8043de3e4b"
+      },
+      "docs/megakernel/results/qwen-lm256/metrics.json": {
+        "bytes": 5727,
+        "sha256": "3a90ac9d4b8e31118c527a3cc54f46f2be9839bbb831dc229f480ff3d01e8af8"
+      },
+      "docs/megakernel/results/qwen-padded/correctness.json": {
+        "bytes": 17670,
+        "sha256": "100e3a335b3546bec1cf184d634714b2740acafd0ef22d7339cb15890ed1c4ea"
+      },
+      "docs/megakernel/results/qwen-dps/correctness.json": {
+        "bytes": 16773,
+        "sha256": "8a287350728f34fd6b5645f626eb63f92c4f86d85df6e9599683370467c22bf8"
+      },
+      "docs/megakernel/results/qwen-dps/metrics.json": {
+        "bytes": 5722,
+        "sha256": "b52124bb921cc268be75071e76c6deada3ac8bfff77dd659ac0b5600ad215a0e"
+      }
+    },
+    "candidates": {
+      "qwen-original": {
+        "cases": [
+          {
+            "case": 0,
+            "fp32_equal": false,
+            "same_precision_equal": false,
+            "fp32_matching_positions": 2,
+            "precision_matching_positions": 3
+          },
+          {
+            "case": 1,
+            "fp32_equal": false,
+            "same_precision_equal": false,
+            "fp32_matching_positions": 1,
+            "precision_matching_positions": 1
+          },
+          {
+            "case": 2,
+            "fp32_equal": false,
+            "same_precision_equal": false,
+            "fp32_matching_positions": 6,
+            "precision_matching_positions": 6
+          },
+          {
+            "case": 3,
+            "fp32_equal": false,
+            "same_precision_equal": false,
+            "fp32_matching_positions": 1,
+            "precision_matching_positions": 4
+          },
+          {
+            "case": 4,
+            "fp32_equal": false,
+            "same_precision_equal": false,
+            "fp32_matching_positions": 1,
+            "precision_matching_positions": 2
+          }
+        ],
+        "forced_input_trace": [
+          {
+            "layers": 1,
+            "input_id": 151644,
+            "hidden_max_abs_error_hf_bf16": 0.015625,
+            "hidden_relative_l2_error_hf_bf16": 0.004489216487854719,
+            "selected": 8,
+            "fp32_head_argmax_same_hidden": 8
+          },
+          {
+            "layers": 2,
+            "input_id": 151644,
+            "hidden_max_abs_error_hf_bf16": 0.03125,
+            "hidden_relative_l2_error_hf_bf16": 0.0059430645778775215,
+            "selected": 122988,
+            "fp32_head_argmax_same_hidden": 122988
+          },
+          {
+            "layers": 28,
+            "input_id": 151644,
+            "hidden_max_abs_error_hf_bf16": 80,
+            "hidden_relative_l2_error_hf_bf16": 0.029071887955069542,
+            "selected": 40864,
+            "fp32_head_argmax_same_hidden": 14582
+          }
+        ],
+        "all_equal_fp32_recomputed": false,
+        "all_equal_same_precision_recomputed": false,
+        "B1_rates": [
+          490.79161247717406,
+          490.7582100858006,
+          490.73311282982513
+        ],
+        "B1_median": 490.7582100858006,
+        "B16": "unsupported: upstream single-sequence ABI"
+      },
+      "qwen-lm256": {
+        "cases": [
+          {
+            "case": 0,
+            "fp32_equal": true,
+            "same_precision_equal": false,
+            "fp32_matching_positions": 64,
+            "precision_matching_positions": 8
+          },
+          {
+            "case": 1,
+            "fp32_equal": false,
+            "same_precision_equal": false,
+            "fp32_matching_positions": 45,
+            "precision_matching_positions": 45
+          },
+          {
+            "case": 2,
+            "fp32_equal": true,
+            "same_precision_equal": true,
+            "fp32_matching_positions": 64,
+            "precision_matching_positions": 64
+          },
+          {
+            "case": 3,
+            "fp32_equal": false,
+            "same_precision_equal": false,
+            "fp32_matching_positions": 17,
+            "precision_matching_positions": 36
+          },
+          {
+            "case": 4,
+            "fp32_equal": true,
+            "same_precision_equal": false,
+            "fp32_matching_positions": 64,
+            "precision_matching_positions": 5
+          }
+        ],
+        "forced_input_trace": [
+          {
+            "layers": 1,
+            "input_id": 151644,
+            "hidden_max_abs_error_hf_bf16": 0.015625,
+            "hidden_relative_l2_error_hf_bf16": 0.004489216487854719,
+            "selected": 8,
+            "fp32_head_argmax_same_hidden": 8
+          },
+          {
+            "layers": 2,
+            "input_id": 151644,
+            "hidden_max_abs_error_hf_bf16": 0.03125,
+            "hidden_relative_l2_error_hf_bf16": 0.0059430645778775215,
+            "selected": 122988,
+            "fp32_head_argmax_same_hidden": 122988
+          },
+          {
+            "layers": 28,
+            "input_id": 151644,
+            "hidden_max_abs_error_hf_bf16": 80,
+            "hidden_relative_l2_error_hf_bf16": 0.029071887955069542,
+            "selected": 14582,
+            "fp32_head_argmax_same_hidden": 14582
+          }
+        ],
+        "all_equal_fp32_recomputed": false,
+        "all_equal_same_precision_recomputed": false,
+        "B1_rates": [
+          488.8780137295648,
+          488.1351543123804,
+          488.25572192030756
+        ],
+        "B1_median": 488.25572192030756,
+        "B16": "unsupported: upstream single-sequence ABI"
+      },
+      "qwen-padded": {
+        "cases": [
+          {
+            "case": 0,
+            "fp32_equal": true,
+            "same_precision_equal": false,
+            "fp32_matching_positions": 64,
+            "precision_matching_positions": 8
+          },
+          {
+            "case": 1,
+            "fp32_equal": false,
+            "same_precision_equal": false,
+            "fp32_matching_positions": 45,
+            "precision_matching_positions": 45
+          },
+          {
+            "case": 2,
+            "fp32_equal": true,
+            "same_precision_equal": true,
+            "fp32_matching_positions": 64,
+            "precision_matching_positions": 64
+          },
+          {
+            "case": 3,
+            "fp32_equal": false,
+            "same_precision_equal": false,
+            "fp32_matching_positions": 17,
+            "precision_matching_positions": 36
+          },
+          {
+            "case": 4,
+            "fp32_equal": true,
+            "same_precision_equal": false,
+            "fp32_matching_positions": 64,
+            "precision_matching_positions": 5
+          }
+        ],
+        "forced_input_trace": [
+          {
+            "layers": 1,
+            "input_id": 151644,
+            "hidden_max_abs_error_hf_bf16": 0.015625,
+            "hidden_relative_l2_error_hf_bf16": 0.004489216487854719,
+            "selected": 8,
+            "fp32_head_argmax_same_hidden": 8
+          },
+          {
+            "layers": 2,
+            "input_id": 151644,
+            "hidden_max_abs_error_hf_bf16": 0.03125,
+            "hidden_relative_l2_error_hf_bf16": 0.0059430645778775215,
+            "selected": 122988,
+            "fp32_head_argmax_same_hidden": 122988
+          },
+          {
+            "layers": 28,
+            "input_id": 151644,
+            "hidden_max_abs_error_hf_bf16": 80,
+            "hidden_relative_l2_error_hf_bf16": 0.029071887955069542,
+            "selected": 14582,
+            "fp32_head_argmax_same_hidden": 14582
+          }
+        ],
+        "all_equal_fp32_recomputed": false,
+        "all_equal_same_precision_recomputed": false
+      },
+      "qwen-dps": {
+        "cases": [
+          {
+            "case": 0,
+            "fp32_equal": true,
+            "same_precision_equal": true,
+            "fp32_matching_positions": 64,
+            "precision_matching_positions": 64
+          },
+          {
+            "case": 1,
+            "fp32_equal": true,
+            "same_precision_equal": true,
+            "fp32_matching_positions": 64,
+            "precision_matching_positions": 64
+          },
+          {
+            "case": 2,
+            "fp32_equal": true,
+            "same_precision_equal": true,
+            "fp32_matching_positions": 64,
+            "precision_matching_positions": 64
+          },
+          {
+            "case": 3,
+            "fp32_equal": true,
+            "same_precision_equal": true,
+            "fp32_matching_positions": 64,
+            "precision_matching_positions": 64
+          },
+          {
+            "case": 4,
+            "fp32_equal": true,
+            "same_precision_equal": true,
+            "fp32_matching_positions": 64,
+            "precision_matching_positions": 64
+          }
+        ],
+        "forced_input_trace": null,
+        "all_equal_fp32_recomputed": true,
+        "all_equal_same_precision_recomputed": true,
+        "B1_rates": [
+          511.2405072373373,
+          511.20068048159175,
+          511.4554676843105
+        ],
+        "B1_median": 511.2405072373373,
+        "B16": "unsupported: one-sequence upstream request ABI"
+      }
+    },
+    "manifests": [
+      {
+        "tag": "20261102T005834Z",
+        "runner_pass": true,
+        "qemu_exit": 0,
+        "console_bytes": 34866,
+        "console_sha256": "f4e648cac43613eeb1c54df00ba97a1c6cebe4b1e08f77affd40b0bee0ddcdf7",
+        "job_sha256": "18d53a1121d08be4e6da528fcce3bc5a9cd2b331e2bb0c8287105fbae761e11c",
+        "console_has_qualification_records": false,
+        "repository_revision": null,
+        "script_hashes": null,
+        "checkpoint_hashes": null,
+        "raw_directory_exists": false
+      },
+      {
+        "tag": "20261102T005939Z",
+        "runner_pass": true,
+        "qemu_exit": 0,
+        "console_bytes": 34861,
+        "console_sha256": "4f657a46dc094fb2dbc316e1e96168f30293d5ee1a9785c2a1c1549671448a7d",
+        "job_sha256": "6fb4fff834b6a1c67e2597939facc5655eafdbb17df4520ea241030b9ad666ee",
+        "console_has_qualification_records": false,
+        "repository_revision": null,
+        "script_hashes": null,
+        "checkpoint_hashes": null,
+        "raw_directory_exists": false
+      },
+      {
+        "tag": "20261102T010153Z",
+        "runner_pass": false,
+        "qemu_exit": 0,
+        "console_bytes": 34735,
+        "console_sha256": "858e314bbde3d84f1be0f714cc291c69b9e74eec90dfe5c9003f5d6cdac3629d",
+        "job_sha256": "1bdeb28b8c2810fd3c4b37fa92ea0ece5155b693e7090753d5255f77ace63fa5",
+        "console_has_qualification_records": false,
+        "repository_revision": "0ad927a51c2e6057e8e151f3a547f2314680f667",
+        "script_hashes": {
+          "stock-guest.py": "01c568ff04b27c7b7ec577a7b9f9ab91669527b27c1506e35428743b7873f2ba",
+          "source-audit.py": "74b0904b45f2b22572df5aa49af5ad18f72597119fa3b1208f6f5740a4273059",
+          "qualify-amk.py": "5859abc2329d9b14b27a5e3710ee55da1f03aa330010d8bfee2062b4f80b4863",
+          "qualify-qwen.py": "8b244c626a60fcf9328d165f176302f17f0cffba57730be9f74e532f24de7810",
+          "qualify-dps.py": "5258d8c83b804d09f3c46080ce1dd1f8af1c9151dcf653dad78851ae42ff3012",
+          "qualify-mirage.py": "3fa774ca3c46488eb88abadce3768cb34eae96a22a850e8af32ff1a4f7422f58"
+        },
+        "checkpoint_hashes": {
+          "model.safetensors": "f47f71177f32bcd101b7573ec9171e6a57f4f4d31148d38e382306f42996874b"
+        },
+        "raw_directory_exists": false
+      },
+      {
+        "tag": "20261102T011008Z",
+        "runner_pass": true,
+        "qemu_exit": 0,
+        "console_bytes": 34836,
+        "console_sha256": "0c2debcc4da7968d8517ff0504c5efa1a145e91af68506ef11d7213f8aebb1af",
+        "job_sha256": "a32b97644e682f77a7095a77a536d5c08493a37aaf4e210b073196a35477bba1",
+        "console_has_qualification_records": false,
+        "repository_revision": "0ad927a51c2e6057e8e151f3a547f2314680f667",
+        "script_hashes": {
+          "qwen-fp32.py": "7fd80125e4fe4ea488081e2e8c6ee248308567a07571e9ca3d639256b66d06b3",
+          "stock-guest.py": "01c568ff04b27c7b7ec577a7b9f9ab91669527b27c1506e35428743b7873f2ba",
+          "source-audit.py": "74b0904b45f2b22572df5aa49af5ad18f72597119fa3b1208f6f5740a4273059",
+          "qualify-amk.py": "5859abc2329d9b14b27a5e3710ee55da1f03aa330010d8bfee2062b4f80b4863",
+          "prepare-l1.py": "ab1905f8a181fee755f98cf0f9029d0e5e9f832b2e7e54f1143445607aac5cee",
+          "qualify-qwen.py": "ed72389903a441fea581c4b99f02bb242bb7e1eef9d9dcb1b7ac80b977fb8952",
+          "qualify-dps.py": "5258d8c83b804d09f3c46080ce1dd1f8af1c9151dcf653dad78851ae42ff3012",
+          "qualify-mirage.py": "3fa774ca3c46488eb88abadce3768cb34eae96a22a850e8af32ff1a4f7422f58"
+        },
+        "checkpoint_hashes": {
+          "model.safetensors": "f47f71177f32bcd101b7573ec9171e6a57f4f4d31148d38e382306f42996874b"
+        },
+        "raw_directory_exists": false
+      }
+    ],
+    "build_artifacts": [
+      {
+        "path": "/workspaces/megakernel/build.log",
+        "bytes": 404,
+        "sha256": "683715fe9a0a706c0f57940593471f9b7af017aaa6b467f3ea2626098c9eef3a",
+        "available": true,
+        "matches": true
+      },
+      {
+        "path": "/workspaces/megakernel/build-padded.log",
+        "bytes": 198,
+        "sha256": "d09a77dafb97184eb07f320a41715bec159e6505e3288d512b3c58e2194cdccb",
+        "available": true,
+        "matches": true
+      },
+      {
+        "path": "/workspaces/megakernel/build-dps.log",
+        "bytes": 3433,
+        "sha256": "542a4abf65a84135a2326fddcd40a8abf2ba3518b8909ca8feb11eebfd170f2d",
+        "available": true,
+        "matches": true
+      },
+      {
+        "path": "/workspaces/megakernel/build-mocha.log",
+        "bytes": 114762,
+        "sha256": "383e3f73fda7c3b784273519e2fe03f9a47dd2ce0109f8e645d5bf40e047c250",
+        "available": true,
+        "matches": true
+      },
+      {
+        "path": "/workspaces/megakernel/mirage-mocha/python/mirage/core.cpython-312-x86_64-linux-gnu.so",
+        "bytes": 9723616,
+        "sha256": "2476ebd5d905e1a3c1820b2ba44a413a501265edc661c2536d65539bab619b1c",
+        "available": true,
+        "matches": true
+      },
+      {
+        "path": "/workspaces/megakernel/qwen5090/megakernel_dynamic/cuda/qwen_dps_C.cpython-312-x86_64-linux-gnu.so",
+        "bytes": 12656136,
+        "sha256": "7d946f418394012dd1d0dd636f184afad1909aaaac2a2c74b62a33cbb40c2803",
+        "available": true,
+        "matches": true
+      }
+    ]
+  },
+  "mega_shape_readback": {
+    "reference": "docs/gpu-serve/l1-parallel-128-reference.json",
+    "reference_sha256": "774d65f40cc191a4fef35c3f68c155b343fef151ab2a86f9505f8b2d76ceff8c",
+    "all_three_128_outputs_match": true,
+    "reference_input_ids": [
+      5792,
+      5457,
+      6515,
+      3002,
+      8717,
+      10309,
+      3967,
+      10663,
+      4012,
+      11003,
+      1060,
+      7545,
+      6155,
+      3705,
+      1765,
+      10586,
+      9395,
+      10104,
+      8537,
+      10919,
+      8973,
+      5264,
+      7938,
+      8661,
+      8537,
+      9022,
+      9439,
+      3539,
+      3332,
+      2109,
+      11601,
+      1632,
+      1478,
+      7201,
+      4291,
+      1602,
+      7420,
+      1528,
+      1083,
+      9631,
+      8663,
+      2203,
+      3410,
+      11650,
+      8804,
+      9725,
+      6799,
+      11304,
+      11644,
+      9748,
+      11702,
+      5575,
+      3011,
+      9849,
+      2825,
+      7271,
+      4721,
+      2240,
+      4765,
+      6092,
+      10820,
+      8956,
+      11438,
+      1155,
+      3973,
+      4497,
+      1601,
+      3406,
+      1851,
+      8994,
+      7327,
+      6933,
+      3852,
+      1623,
+      8758,
+      5586,
+      7446,
+      7695,
+      1376,
+      5600,
+      9307,
+      1570,
+      9497,
+      6206,
+      6023,
+      11377,
+      1591,
+      3753,
+      3770,
+      6987,
+      10384,
+      10280,
+      11640,
+      9580,
+      10807,
+      2551,
+      8635,
+      8958,
+      9850,
+      1436,
+      10807,
+      1933,
+      3612,
+      9308,
+      2058,
+      11535,
+      5729,
+      3446,
+      8924,
+      8595,
+      11568,
+      8173,
+      7328,
+      10026,
+      5223,
+      10458,
+      5454,
+      11178,
+      7791,
+      7318,
+      8254,
+      7823,
+      9198,
+      7880,
+      3068,
+      11777,
+      1271,
+      4461
+    ]
+  },
+  "l2_readback": {
+    "snapshot": "ea1679f",
+    "boundary": "read-only owned archives; CPU decoding/hash/section checks only",
+    "variants": {
+      "no-usermode-class": {
+        "boot_sha256": "d012bbb17b7aa5c68e9d8a06eb288cf4f5737b6681b7aff8b0f2f3af75340d11",
+        "artifacts": {
+          "vmlinux": {
+            "logical_bytes": 144274768,
+            "logical_sha256": "0509204d7930203bba9a47d93f88864ba6abaf594ce9880c44cf78e793827267",
+            "compressed": true,
+            "encoded_sha256": "c11db56cb762face46f0343b6c9f0595863db9d1ef326a8e47840859ccacf664",
+            "sections_family_match": true,
+            "data_exact": 636992,
+            "data_family": 735968
+          },
+          "bzImage": {
+            "logical_bytes": 95298560,
+            "logical_sha256": "658a1906fd1c57f19cbd3b1596933aa920ad03de82ebd21a1796de6997714060",
+            "compressed": false,
+            "encoded_sha256": "658a1906fd1c57f19cbd3b1596933aa920ad03de82ebd21a1796de6997714060",
+            "sections_family_match": true,
+            "data_exact": 1024,
+            "data_family": 1024
+          },
+          "nvidia-core.o": {
+            "logical_bytes": 22786280,
+            "logical_sha256": "2fa34c1b4deb2ff142022f5c687f733fa5552c6a84501769b5e723908d702b8a",
+            "compressed": true,
+            "encoded_sha256": "fba6f53c3b7b3d34dd0d0e62eeed36078c50e088811a18167c4b6f27031b3a73",
+            "sections_family_match": true,
+            "data_exact": 0,
+            "data_family": 55467
+          }
+        },
+        "witnesses": [
+          "L1_RM_PROBE_PASS gpu=0x00000001 classes=122 no_userspace=1",
+          "L1_RM_FREE status=0x00000000"
+        ],
+        "counts": {
+          "sends": 201,
+          "replies": 217,
+          "reads": 1242524,
+          "writes": 19442,
+          "overflow": 0
+        },
+        "register_regex_observations": 17739
+      },
+      "control-phase": {
+        "boot_sha256": "495230d0fe5d46cd5fbd1c07d4eb7d19b1a5a8eda09cd87404ea8028b4b99857",
+        "artifacts": {
+          "vmlinux": {
+            "logical_bytes": 144277432,
+            "logical_sha256": "480f082957955d6a2824784a3f8d69147f3e8ca0083285ace1bacca90b0e9753",
+            "compressed": true,
+            "encoded_sha256": "85df0f7b59ba172938632f02f6c8628081125f4e29d5302e5fdcceed6a8358a4",
+            "sections_family_match": true,
+            "data_exact": 637056,
+            "data_family": 736032
+          },
+          "bzImage": {
+            "logical_bytes": 95302656,
+            "logical_sha256": "2a2919af2adbdb5788700325d2e017238eecfcf5c8458efac9c137098767243e",
+            "compressed": false,
+            "encoded_sha256": "2a2919af2adbdb5788700325d2e017238eecfcf5c8458efac9c137098767243e",
+            "sections_family_match": true,
+            "data_exact": 1024,
+            "data_family": 1024
+          },
+          "nvidia-core.o": {
+            "logical_bytes": 22802800,
+            "logical_sha256": "ee258cd578488598e1411b8c773aa2ddc7895a7eb83f08fa31890944782d825b",
+            "compressed": true,
+            "encoded_sha256": "722025f1342828afdd8c76696eb264a777c2dd0627fbdbd452de3f52ac0eccb3",
+            "sections_family_match": true,
+            "data_exact": 0,
+            "data_family": 55531
+          }
+        },
+        "witnesses": [
+          "L1_RM_PROBE_PASS gpu=0x00000001 classes=122 no_userspace=1",
+          "L2_LAUNCH_DELTA sends=0 replies=0 rm_reads=0 rm_writes=0",
+          "L1_RM_FREE status=0x00000000"
+        ],
+        "counts": {
+          "sends": 201,
+          "replies": 217,
+          "reads": 1231920,
+          "writes": 19482,
+          "overflow": 0
+        },
+        "register_regex_observations": 17739,
+        "failed_controls": [
+          "0x20800a87"
+        ],
+        "large_controls": [
+          {
+            "cmd": "0x20800a22",
+            "bytes": 81952
+          }
+        ]
+      },
+      "direct-dma": {
+        "boot_sha256": "14339dddff46fb76a8715c8ce8b9208e6bcc3c5d2a241c5da6d32fd82d154ce6",
+        "artifacts": {
+          "vmlinux": {
+            "logical_bytes": 144275000,
+            "logical_sha256": "8f642349f89e52a5779d8d164e9c8ca659583e8856d72168962e3b4040c14d7c",
+            "compressed": true,
+            "encoded_sha256": "141969990ce0f084138c98d4cd8b1544cff5c3c32c88005dd562e6137a763e6e",
+            "sections_family_match": true,
+            "data_exact": 636992,
+            "data_family": 735968
+          },
+          "bzImage": {
+            "logical_bytes": 95298560,
+            "logical_sha256": "6f38ea0fb0608d28e1e9a38c50a44536c5e2470d822d71fc151035b7982f7c45",
+            "compressed": false,
+            "encoded_sha256": "6f38ea0fb0608d28e1e9a38c50a44536c5e2470d822d71fc151035b7982f7c45",
+            "sections_family_match": true,
+            "data_exact": 1024,
+            "data_family": 1024
+          },
+          "nvidia-core.o": {
+            "logical_bytes": 22788280,
+            "logical_sha256": "d52283e597123b350fa7c1efe75324e8822ab30c054a34314a8e75280c5dbc23",
+            "compressed": true,
+            "encoded_sha256": "a2a0240c4cf3ffae41d51dcc20ad56b9bf532655779419d9505e0212c8b8dae0",
+            "sections_family_match": true,
+            "data_exact": 0,
+            "data_family": 55467
+          }
+        },
+        "witnesses": [
+          "L1_RM_PROBE_PASS gpu=0x00000001 classes=122 no_userspace=1",
+          "L2_LAUNCH_DELTA sends=0 replies=0 rm_reads=0 rm_writes=0",
+          "L1_RM_FREE status=0x00000000"
+        ],
+        "counts": {
+          "sends": 201,
+          "replies": 217,
+          "reads": 1233508,
+          "writes": 19463,
+          "overflow": 0
+        },
+        "register_regex_observations": 17739,
+        "failed_controls": [
+          "0x20800a87"
+        ],
+        "large_controls": [
+          {
+            "cmd": "0x20800a22",
+            "bytes": 81952
+          }
+        ]
+      },
+      "flush-owner": {
+        "boot_sha256": "57c88b1e98e68f326c6aecb7a125f1a094c4fba613aca5fa2b2654d6b7ed87d8",
+        "artifacts": {
+          "vmlinux": {
+            "logical_bytes": 144277680,
+            "logical_sha256": "db22db845f9fc99419a9217f0a91823f52d08ceec915d19957868f2c95997e1e",
+            "compressed": true,
+            "encoded_sha256": "4680842d6a1d110a3e22cc799405c1f6fb9462aed2de1a984a7894fe2ca6d7e8",
+            "sections_family_match": true,
+            "data_exact": 637120,
+            "data_family": 736096
+          },
+          "bzImage": {
+            "logical_bytes": 95298560,
+            "logical_sha256": "b17fb94464ec99600b05ea2cbea83b5ad01c0f10d07abec020163e694754e2d2",
+            "compressed": false,
+            "encoded_sha256": "b17fb94464ec99600b05ea2cbea83b5ad01c0f10d07abec020163e694754e2d2",
+            "sections_family_match": true,
+            "data_exact": 1024,
+            "data_family": 1024
+          },
+          "nvidia-core.o": {
+            "logical_bytes": 22802616,
+            "logical_sha256": "cf4e74ca5cf5dabcc47222bb2626f0e0a6a5626372a6076619274936139e7425",
+            "compressed": true,
+            "encoded_sha256": "798ae1f55386eb8ad586f569e9e6783be3dd44a9934a9f8a120fb08bab147429",
+            "sections_family_match": true,
+            "data_exact": 0,
+            "data_family": 55531
+          }
+        },
+        "witnesses": [
+          "L2_FLUSH_PAGE cpu=ffff9090c22fa000 dma=0x00000001022fa000 phys=0x00000001022fa000 phys_valid=1 iommu=0 bytes=4096 all_zero=1 device_owned=1",
+          "NVRM: GPU0 kmemsysInitFlushSysmemBuffer_GA100: L2_FLUSH_OWNER rm_memdesc=0 dma=0x1022fa000",
+          "L1_RM_PROBE_PASS gpu=0x00000001 classes=122 no_userspace=1",
+          "L2_LAUNCH_DELTA sends=0 replies=0 rm_reads=0 rm_writes=0",
+          "L1_RM_FREE status=0x00000000"
+        ],
+        "counts": {
+          "sends": 201,
+          "replies": 217,
+          "reads": 1237558,
+          "writes": 19442,
+          "overflow": 0
+        },
+        "register_regex_observations": 17739,
+        "failed_controls": [
+          "0x20800a87"
+        ],
+        "large_controls": [
+          {
+            "cmd": "0x20800a22",
+            "bytes": 81952
+          }
+        ]
+      }
+    },
+    "section_label_differences": [
+      {
+        "variant": "no-usermode-class",
+        "artifact": "vmlinux",
+        "label": ".data",
+        "reported": 735968,
+        "exact": 636992,
+        "family": 735968
+      },
+      {
+        "variant": "no-usermode-class",
+        "artifact": "nvidia-core.o",
+        "label": ".text",
+        "reported": 3845036,
+        "exact": 0,
+        "family": 3845036
+      },
+      {
+        "variant": "no-usermode-class",
+        "artifact": "nvidia-core.o",
+        "label": ".rodata",
+        "reported": 10112712,
+        "exact": 157,
+        "family": 10112712
+      },
+      {
+        "variant": "no-usermode-class",
+        "artifact": "nvidia-core.o",
+        "label": ".data",
+        "reported": 55467,
+        "exact": 0,
+        "family": 55467
+      },
+      {
+        "variant": "no-usermode-class",
+        "artifact": "nvidia-core.o",
+        "label": ".bss",
+        "reported": 32646,
+        "exact": 0,
+        "family": 32646
+      },
+      {
+        "variant": "control-phase",
+        "artifact": "vmlinux",
+        "label": ".data",
+        "reported": 736032,
+        "exact": 637056,
+        "family": 736032
+      },
+      {
+        "variant": "control-phase",
+        "artifact": "nvidia-core.o",
+        "label": ".text",
+        "reported": 3846085,
+        "exact": 0,
+        "family": 3846085
+      },
+      {
+        "variant": "control-phase",
+        "artifact": "nvidia-core.o",
+        "label": ".rodata",
+        "reported": 10114090,
+        "exact": 157,
+        "family": 10114090
+      },
+      {
+        "variant": "control-phase",
+        "artifact": "nvidia-core.o",
+        "label": ".data",
+        "reported": 55531,
+        "exact": 0,
+        "family": 55531
+      },
+      {
+        "variant": "control-phase",
+        "artifact": "nvidia-core.o",
+        "label": ".bss",
+        "reported": 32646,
+        "exact": 0,
+        "family": 32646
+      },
+      {
+        "variant": "direct-dma",
+        "artifact": "vmlinux",
+        "label": ".data",
+        "reported": 735968,
+        "exact": 636992,
+        "family": 735968
+      },
+      {
+        "variant": "direct-dma",
+        "artifact": "nvidia-core.o",
+        "label": ".text",
+        "reported": 3845750,
+        "exact": 0,
+        "family": 3845750
+      },
+      {
+        "variant": "direct-dma",
+        "artifact": "nvidia-core.o",
+        "label": ".rodata",
+        "reported": 10112855,
+        "exact": 157,
+        "family": 10112855
+      },
+      {
+        "variant": "direct-dma",
+        "artifact": "nvidia-core.o",
+        "label": ".data",
+        "reported": 55467,
+        "exact": 0,
+        "family": 55467
+      },
+      {
+        "variant": "direct-dma",
+        "artifact": "nvidia-core.o",
+        "label": ".bss",
+        "reported": 32646,
+        "exact": 0,
+        "family": 32646
+      },
+      {
+        "variant": "flush-owner",
+        "artifact": "vmlinux",
+        "label": ".data",
+        "reported": 736096,
+        "exact": 637120,
+        "family": 736096
+      },
+      {
+        "variant": "flush-owner",
+        "artifact": "nvidia-core.o",
+        "label": ".text",
+        "reported": 3845958,
+        "exact": 0,
+        "family": 3845958
+      },
+      {
+        "variant": "flush-owner",
+        "artifact": "nvidia-core.o",
+        "label": ".rodata",
+        "reported": 10114087,
+        "exact": 157,
+        "family": 10114087
+      },
+      {
+        "variant": "flush-owner",
+        "artifact": "nvidia-core.o",
+        "label": ".data",
+        "reported": 55531,
+        "exact": 0,
+        "family": 55531
+      },
+      {
+        "variant": "flush-owner",
+        "artifact": "nvidia-core.o",
+        "label": ".bss",
+        "reported": 32646,
+        "exact": 0,
+        "family": 32646
+      }
+    ]
+  },
+  "mmio_readback": {
+    "left": {
+      "run": "joint2",
+      "sha256": "bd6de848e0f26360ff3633c8b110635f3ca4e3cab4fffb94e78da0e25f54c1c9",
+      "read_events": 1447546,
+      "read_offsets": 241,
+      "observed_offsets": 17740,
+      "non_pramin_observed_offsets": 262,
+      "write_events": 27310,
+      "write_offset_widths": 17521,
+      "pramin_write_offset_widths": 17478,
+      "pramin_read_offsets": 8
+    },
+    "right": {
+      "run": "mapped8",
+      "sha256": "6637ce2e8de93c82729a8d0eb9524e3ae2014932c0c9e550f7f605710cd9527f",
+      "read_events": 1439291,
+      "read_offsets": 241,
+      "observed_offsets": 17740,
+      "non_pramin_observed_offsets": 262,
+      "write_events": 27326,
+      "write_offset_widths": 17521,
+      "pramin_write_offset_widths": 17478,
+      "pramin_read_offsets": 8
+    },
+    "same_write_offset_order": false,
+    "common_write_offset_prefix": 18594,
+    "offset_width_classes": {
+      "same_single_observed_value": 17454,
+      "same_multiple_observed_values": 63,
+      "different_or_missing_values": 4
+    },
+    "caveat": "Observed value sets only. A repeated constant can still be an address or state-dependent command. Different write/poll counts and order need protocol rules, not replaying a fixed loop count. No reset or RM-free replay is qualified.",
+    "actual_changed_offsets": [
+      {
+        "offset": "0x118df4",
+        "width": 4,
+        "left_count": 1,
+        "right_count": 1,
+        "left_unique": 1,
+        "right_unique": 1,
+        "classification": "different_or_missing_values",
+        "counts_equal": false,
+        "left_values": [
+          {
+            "value": "0x1d2b8509",
+            "count": 1
+          }
+        ],
+        "right_values": [
+          {
+            "value": "0x103099b9",
+            "count": 1
+          }
+        ]
+      },
+      {
+        "offset": "0x8a1d58",
+        "width": 4,
+        "left_count": 2,
+        "right_count": 2,
+        "left_unique": 1,
+        "right_unique": 1,
+        "classification": "different_or_missing_values",
+        "counts_equal": false,
+        "left_values": [
+          {
+            "value": "0x4bceb000",
+            "count": 2
+          }
+        ],
+        "right_values": [
+          {
+            "value": "0x627b8000",
+            "count": 2
+          }
+        ]
+      },
+      {
+        "offset": "0x8a1d5c",
+        "width": 4,
+        "left_count": 2,
+        "right_count": 2,
+        "left_unique": 1,
+        "right_unique": 1,
+        "classification": "different_or_missing_values",
+        "counts_equal": false,
+        "left_values": [
+          {
+            "value": "0x2",
+            "count": 2
+          }
+        ],
+        "right_values": [
+          {
+            "value": "0x1",
+            "count": 2
+          }
+        ]
+      },
+      {
+        "offset": "0x8f2ac4",
+        "width": 4,
+        "left_count": 223,
+        "right_count": 223,
+        "left_unique": 74,
+        "right_unique": 73,
+        "classification": "different_or_missing_values",
+        "counts_equal": false,
+        "left_values": [
+          {
+            "value": "0x0",
+            "count": 147
+          },
+          {
+            "value": "0x1",
+            "count": 2
+          },
+          {
+            "value": "0x2",
+            "count": 1
+          },
+          {
+            "value": "0x4",
+            "count": 1
+          },
+          {
+            "value": "0x20",
+            "count": 1
+          },
+          {
+            "value": "0x100000",
+            "count": 1
+          },
+          {
+            "value": "0x19c0000",
+            "count": 1
+          },
+          {
+            "value": "0x1baab6b",
+            "count": 1
+          },
+          {
+            "value": "0x35c0002",
+            "count": 1
+          },
+          {
+            "value": "0x5970cac",
+            "count": 1
+          },
+          {
+            "value": "0xb04c7da",
+            "count": 1
+          },
+          {
+            "value": "0xf185798",
+            "count": 1
+          },
+          {
+            "value": "0xf9cebbb",
+            "count": 1
+          },
+          {
+            "value": "0x1410de7e",
+            "count": 1
+          },
+          {
+            "value": "0x1610de7e",
+            "count": 1
+          },
+          {
+            "value": "0x18f18b04",
+            "count": 1
+          },
+          {
+            "value": "0x1a3be8bb",
+            "count": 1
+          },
+          {
+            "value": "0x2010de7e",
+            "count": 1
+          },
+          {
+            "value": "0x21fe5f39",
+            "count": 1
+          },
+          {
+            "value": "0x265c784c",
+            "count": 1
+          },
+          {
+            "value": "0x268e4bd5",
+            "count": 1
+          },
+          {
+            "value": "0x2b124b23",
+            "count": 1
+          },
+          {
+            "value": "0x2e40378b",
+            "count": 1
+          },
+          {
+            "value": "0x2fc98383",
+            "count": 1
+          },
+          {
+            "value": "0x34291741",
+            "count": 1
+          },
+          {
+            "value": "0x47811cb0",
+            "count": 1
+          },
+          {
+            "value": "0x4af1c371",
+            "count": 1
+          },
+          {
+            "value": "0x4bc7e000",
+            "count": 1
+          },
+          {
+            "value": "0x4c3a3c3f",
+            "count": 1
+          },
+          {
+            "value": "0x52da0395",
+            "count": 1
+          },
+          {
+            "value": "0x59f640f7",
+            "count": 1
+          },
+          {
+            "value": "0x5cb39cab",
+            "count": 1
+          },
+          {
+            "value": "0x60e89556",
+            "count": 1
+          },
+          {
+            "value": "0x62eae4d1",
+            "count": 1
+          },
+          {
+            "value": "0x638e4e38",
+            "count": 1
+          },
+          {
+            "value": "0x66da722d",
+            "count": 1
+          },
+          {
+            "value": "0x68f07e66",
+            "count": 1
+          },
+          {
+            "value": "0x6b234f65",
+            "count": 1
+          },
+          {
+            "value": "0x756228cd",
+            "count": 1
+          },
+          {
+            "value": "0x75bfef31",
+            "count": 1
+          },
+          {
+            "value": "0x793aba67",
+            "count": 1
+          },
+          {
+            "value": "0x7cdf2ebf",
+            "count": 1
+          },
+          {
+            "value": "0x82000000",
+            "count": 1
+          },
+          {
+            "value": "0x862b9934",
+            "count": 1
+          },
+          {
+            "value": "0x87d8e96c",
+            "count": 1
+          },
+          {
+            "value": "0x89a99848",
+            "count": 1
+          },
+          {
+            "value": "0x90813ab7",
+            "count": 1
+          },
+          {
+            "value": "0x90dc7eda",
+            "count": 1
+          },
+          {
+            "value": "0x998ce80d",
+            "count": 1
+          },
+          {
+            "value": "0xa0e2a832",
+            "count": 1
+          },
+          {
+            "value": "0xa1f99daf",
+            "count": 1
+          },
+          {
+            "value": "0xa3287481",
+            "count": 1
+          },
+          {
+            "value": "0xa4d4a65e",
+            "count": 1
+          },
+          {
+            "value": "0xa5200b7e",
+            "count": 1
+          },
+          {
+            "value": "0xaadc7cb4",
+            "count": 1
+          },
+          {
+            "value": "0xaf234eb5",
+            "count": 1
+          },
+          {
+            "value": "0xb2c7f14f",
+            "count": 1
+          },
+          {
+            "value": "0xb46a8a00",
+            "count": 1
+          },
+          {
+            "value": "0xb96d4d0a",
+            "count": 1
+          },
+          {
+            "value": "0xb9e20c3d",
+            "count": 1
+          },
+          {
+            "value": "0xbbc07071",
+            "count": 1
+          },
+          {
+            "value": "0xbfba484a",
+            "count": 1
+          },
+          {
+            "value": "0xc0000001",
+            "count": 3
+          },
+          {
+            "value": "0xc2347620",
+            "count": 1
+          },
+          {
+            "value": "0xcae12d1c",
+            "count": 1
+          },
+          {
+            "value": "0xdd5d50ec",
+            "count": 1
+          },
+          {
+            "value": "0xdefea545",
+            "count": 1
+          },
+          {
+            "value": "0xe0080555",
+            "count": 1
+          },
+          {
+            "value": "0xe13340a0",
+            "count": 1
+          },
+          {
+            "value": "0xe148511c",
+            "count": 1
+          },
+          {
+            "value": "0xea972ef3",
+            "count": 1
+          },
+          {
+            "value": "0xefe20574",
+            "count": 1
+          },
+          {
+            "value": "0xf519731d",
+            "count": 1
+          },
+          {
+            "value": "0xf9ac2a5f",
+            "count": 1
+          }
+        ],
+        "right_values": [
+          {
+            "value": "0x0",
+            "count": 147
+          },
+          {
+            "value": "0x1",
+            "count": 3
+          },
+          {
+            "value": "0x4",
+            "count": 1
+          },
+          {
+            "value": "0x20",
+            "count": 1
+          },
+          {
+            "value": "0x100000",
+            "count": 1
+          },
+          {
+            "value": "0x19c0000",
+            "count": 1
+          },
+          {
+            "value": "0x1baab6b",
+            "count": 1
+          },
+          {
+            "value": "0x35c0002",
+            "count": 1
+          },
+          {
+            "value": "0x5970cac",
+            "count": 1
+          },
+          {
+            "value": "0xb04c7da",
+            "count": 1
+          },
+          {
+            "value": "0xf185798",
+            "count": 1
+          },
+          {
+            "value": "0xf9cebbb",
+            "count": 1
+          },
+          {
+            "value": "0x1410de7e",
+            "count": 1
+          },
+          {
+            "value": "0x1610de7e",
+            "count": 1
+          },
+          {
+            "value": "0x18f18b04",
+            "count": 1
+          },
+          {
+            "value": "0x1a3be8bb",
+            "count": 1
+          },
+          {
+            "value": "0x2010de7e",
+            "count": 1
+          },
+          {
+            "value": "0x21fe5f39",
+            "count": 1
+          },
+          {
+            "value": "0x265c784c",
+            "count": 1
+          },
+          {
+            "value": "0x268e4bd5",
+            "count": 1
+          },
+          {
+            "value": "0x2b124b23",
+            "count": 1
+          },
+          {
+            "value": "0x2e40378b",
+            "count": 1
+          },
+          {
+            "value": "0x2fc98383",
+            "count": 1
+          },
+          {
+            "value": "0x34291741",
+            "count": 1
+          },
+          {
+            "value": "0x47811cb0",
+            "count": 1
+          },
+          {
+            "value": "0x4af1c371",
+            "count": 1
+          },
+          {
+            "value": "0x4c3a3c3f",
+            "count": 1
+          },
+          {
+            "value": "0x52da0395",
+            "count": 1
+          },
+          {
+            "value": "0x59f640f7",
+            "count": 1
+          },
+          {
+            "value": "0x5cb39cab",
+            "count": 1
+          },
+          {
+            "value": "0x60e89556",
+            "count": 1
+          },
+          {
+            "value": "0x62eae4d1",
+            "count": 1
+          },
+          {
+            "value": "0x638e4e38",
+            "count": 1
+          },
+          {
+            "value": "0x66da722d",
+            "count": 1
+          },
+          {
+            "value": "0x68c28000",
+            "count": 1
+          },
+          {
+            "value": "0x68f07e66",
+            "count": 1
+          },
+          {
+            "value": "0x6b234f65",
+            "count": 1
+          },
+          {
+            "value": "0x756228cd",
+            "count": 1
+          },
+          {
+            "value": "0x75bfef31",
+            "count": 1
+          },
+          {
+            "value": "0x793aba67",
+            "count": 1
+          },
+          {
+            "value": "0x7cdf2ebf",
+            "count": 1
+          },
+          {
+            "value": "0x82e80000",
+            "count": 1
+          },
+          {
+            "value": "0x862b9934",
+            "count": 1
+          },
+          {
+            "value": "0x87d8e96c",
+            "count": 1
+          },
+          {
+            "value": "0x89a99848",
+            "count": 1
+          },
+          {
+            "value": "0x90813ab7",
+            "count": 1
+          },
+          {
+            "value": "0x90dc7eda",
+            "count": 1
+          },
+          {
+            "value": "0x998ce80d",
+            "count": 1
+          },
+          {
+            "value": "0xa0e2a832",
+            "count": 1
+          },
+          {
+            "value": "0xa1f99daf",
+            "count": 1
+          },
+          {
+            "value": "0xa3287481",
+            "count": 1
+          },
+          {
+            "value": "0xa4d4a65e",
+            "count": 1
+          },
+          {
+            "value": "0xa5200b7e",
+            "count": 1
+          },
+          {
+            "value": "0xaadc7cb4",
+            "count": 1
+          },
+          {
+            "value": "0xaf234eb5",
+            "count": 1
+          },
+          {
+            "value": "0xb2c7f14f",
+            "count": 1
+          },
+          {
+            "value": "0xb46a8a00",
+            "count": 1
+          },
+          {
+            "value": "0xb96d4d0a",
+            "count": 1
+          },
+          {
+            "value": "0xb9e20c3d",
+            "count": 1
+          },
+          {
+            "value": "0xbbc07071",
+            "count": 1
+          },
+          {
+            "value": "0xbfba484a",
+            "count": 1
+          },
+          {
+            "value": "0xc0000001",
+            "count": 3
+          },
+          {
+            "value": "0xc2347620",
+            "count": 1
+          },
+          {
+            "value": "0xcae12d1c",
+            "count": 1
+          },
+          {
+            "value": "0xdd5d50ec",
+            "count": 1
+          },
+          {
+            "value": "0xdefea545",
+            "count": 1
+          },
+          {
+            "value": "0xe0080555",
+            "count": 1
+          },
+          {
+            "value": "0xe13340a0",
+            "count": 1
+          },
+          {
+            "value": "0xe148511c",
+            "count": 1
+          },
+          {
+            "value": "0xea972ef3",
+            "count": 1
+          },
+          {
+            "value": "0xefe20574",
+            "count": 1
+          },
+          {
+            "value": "0xf519731d",
+            "count": 1
+          },
+          {
+            "value": "0xf9ac2a5f",
+            "count": 1
+          }
+        ]
+      }
+    ],
+    "raw_encoded_inventory_hash_matches": true,
+    "parser_source_sha256": "2fce57a453177aa49c2df0d8779d248ddd4df140d5b8c70bc9dae3595d0058f4",
+    "scope": "committed parser, output path redirected only; complete tape/counter digest checks repeated, no GPU"
+  },
+  "inventory_final": {
+    "rows": 1188,
+    "failures": [],
+    "per_index": {
+      "serve/gpu-l1/README.md": 3,
+      "serve/gpu-l1/launch/README.md": 5,
+      "serve/gpu-l2/results/README.md": 23,
+      "serve/gpu-kexec/configs/README.md": 2,
+      "serve/gpu-kexec/results/README.md": 33,
+      "serve/gpu-kexec/experiments/request-state/results/evidence-index.md": 33,
+      "docs/references/README.md": 1,
+      "docs/test-results/README.md": 13,
+      "docs/gpu-serve/evidence-index.md": 90,
+      "docs/minimal-serve/evidence-index.md": 6,
+      "docs/kernel-trim/evidence-index.md": 6,
+      "docs/kernel-trim/events/README.md": 21,
+      "docs/kernel-trim/net/README.md": 51,
+      "docs/kernel-trim/format/README.md": 47,
+      "docs/kernel-trim/continuation/README.md": 24,
+      "docs/kernel-trim/kho/README.md": 8,
+      "docs/kernel-trim/forks/README.md": 8,
+      "docs/kernel-trim/trim/evidence-index.md": 55,
+      "docs/kernel-trim/logs/README.md": 8,
+      "docs/audit/evidence/README.md": 10,
+      "docs/perf/results/evidence-index.md": 3,
+      "docs/perf/results/20261101T185222Z-vllm/README.md": 5,
+      "docs/perf/results/20261101T190445Z-profile/README.md": 6,
+      "docs/perf/results/20261101T192431Z-sglang/README.md": 7,
+      "docs/perf/results/20261101T190642Z-vllm/README.md": 5,
+      "docs/perf/results/20261101T194359Z-vllm/README.md": 7,
+      "docs/perf/results/20261101T195307Z-vllm/README.md": 8,
+      "docs/perf/results/20261101T200049Z-sglang/README.md": 8,
+      "docs/perf/results/20261101T191019Z-megakernel/README.md": 4,
+      "docs/perf/results/20261101T203224Z-trtllm/README.md": 7,
+      "docs/perf/results/20261101T190054Z-vllm/README.md": 5,
+      "docs/perf/results/20261101T193353Z-sglang/README.md": 7,
+      "docs/perf/results/20261101T193025Z-vllm/README.md": 8,
+      "docs/perf/results/20261101T191043Z-vllm/README.md": 6,
+      "docs/perf/results/20261101T190532Z-sglang/README.md": 5,
+      "docs/perf/results/20261101T194959Z-sglang/README.md": 7,
+      "docs/perf/results/20261101T192856Z-eager/README.md": 6,
+      "docs/perf/results/20261101T200411Z-trtllm/README.md": 6,
+      "docs/perf/results/20261101T203728Z-trtllm/README.md": 7,
+      "docs/perf/results/20261101T201239Z-trtllm/README.md": 6,
+      "docs/perf/results/20261101T191359Z-megakernel/README.md": 6,
+      "docs/perf/results/20261101T201705Z-trtllm/README.md": 6,
+      "docs/perf/results/20261101T193826Z-sglang/README.md": 7,
+      "docs/perf/results/20261101T192119Z-vllm/README.md": 8,
+      "docs/perf/results/20261101T191213Z-sglang/README.md": 6,
+      "docs/perf/results/20261101T185548Z-l1/README.md": 5,
+      "docs/perf/results/20261101T193737Z-megakernel/README.md": 8,
+      "docs/perf/results/20261101T203503Z-trtllm/README.md": 7,
+      "docs/perf/results/20261101T191732Z-vllm/README.md": 9,
+      "docs/perf/results/20261101T185902Z-sglang/README.md": 5,
+      "docs/perf/results/20261101T185700Z-eager/README.md": 5,
+      "docs/perf/results/20261101T194608Z-sglang/README.md": 7,
+      "docs/gpu-serve/l1-integration-20261101/evidence/README.md": 7,
+      "docs/test-results/2026-11-01-001401Z-2255050/evidence-index.md": 34,
+      "docs/test-results/2026-11-01-215247Z-1647057/evidence-index.md": 28,
+      "docs/test-results/2026-11-01-233945Z-2061457/evidence-index.md": 32,
+      "docs/test-results/2026-11-01-230810Z-1933980/evidence-index.md": 32,
+      "docs/test-results/2026-11-01-235622Z-2188959/evidence-index.md": 32,
+      "docs/test-results/2026-11-01-002819Z-2312034/evidence-index.md": 32,
+      "docs/test-results/2026-11-01-232433Z-1978569/evidence-index.md": 32,
+      "docs/test-results/2026-11-01-221341Z-1754356/evidence-index.md": 34,
+      "docs/test-results/2026-11-01-225448Z-1873256/evidence-index.md": 32,
+      "docs/test-results/2026-11-01-200835Z-1265041/evidence/README.md": 26,
+      "docs/test-results/2026-11-01-183106Z-686884/evidence/README.md": 26,
+      "docs/test-results/2026-10-31-000518Z-578011/evidence/README.md": 7,
+      "docs/test-results/2026-11-01-193449Z-1049989/evidence/README.md": 26,
+      "docs/test-results/2026-11-01-192422Z-canonical-kernel/evidence/README.md": 11,
+      "docs/test-results/2026-11-01-202048Z-1348371/evidence/README.md": 26,
+      "docs/test-results/2026-10-31-0012-runtime/evidence/README.md": 9,
+      "docs/test-results/2026-11-01-204646Z-1420134/evidence/README.md": 26,
+      "docs/test-results/2026-11-01-190439Z-951996/evidence/README.md": 26,
+      "docs/test-results/2026-10-31-235652Z-532171/evidence/README.md": 9,
+      "docs/test-results/2026-11-01-184337Z-773664/evidence/README.md": 26,
+      "docs/test-results/2026-11-01-195649Z-1104926/evidence/README.md": 26
+    }
+  },
+  "hygiene": {
+    "snapshot": "d2bc24a98ac973f3510499052077e8c0a74a60e8",
+    "tracked_generated_binary_candidates": [],
+    "identical_patch_config_groups": [
+      [
+        "serve/gpu-kexec/configs/stock-producer.config",
+        "serve/gpu-kexec/results/stock.config"
+      ]
+    ],
+    "product_and_protected_changes_since_last_audit": []
+  },
+  "intermediate_cleanup": {
+    "removed_count": 2373,
+    "removed_logical_bytes": 399745238,
+    "scope": "completed audit-owned build .o/.a only; source caches and owner paths preserved",
+    "retained_before_after_identical": true,
+    "artifacts": {
+      "cpu": {
+        "arch/x86/boot/bzImage": {
+          "path": "/workspaces/build/audit/20261101-controls/build/modelos-trim-cpu/arch/x86/boot/bzImage",
+          "bytes": 623616,
+          "sha256": "7b79e95a0093d9e0d65cb3477dbecd821c0087a379db5312c87762007874f74c"
+        },
+        "vmlinux": {
+          "path": "/workspaces/build/audit/20261101-controls/build/modelos-trim-cpu/vmlinux",
+          "bytes": 10987200,
+          "sha256": "da143f741d4eff1909b2d14e7a47ac1a369fb447c59b76536edf284fc918ebbe"
+        },
+        ".config": {
+          "path": "/workspaces/build/audit/20261101-controls/build/modelos-trim-cpu/.config",
+          "bytes": 40360,
+          "sha256": "d80307ffbc3d8a7986f76124cfeab64e1cd390c866c36f73e3003c2ddb84bc04"
+        }
+      },
+      "l2": {
+        "arch/x86/boot/bzImage": {
+          "path": "/workspaces/build/audit/20261101-controls/l2/build/arch/x86/boot/bzImage",
+          "bytes": 95298560,
+          "sha256": "747530ecb63d1281b87943a3501b440b993fcf979e0fc77e8800d465c7ff88ae"
+        },
+        "vmlinux": {
+          "path": "/workspaces/build/audit/20261101-controls/l2/build/vmlinux",
+          "bytes": 144274792,
+          "sha256": "88b8f6471674006d889d0036d962c4cc8ec030389363a73ee087b71396fca868"
+        },
+        ".config": {
+          "path": "/workspaces/build/audit/20261101-controls/l2/build/.config",
+          "bytes": 45412,
+          "sha256": "5405987980c2cee1ad57c9f0f9674e2d7fcaa17b555389aba9743e81ed42aae8"
+        }
+      }
+    }
+  },
+  "documentation": {
+    "snapshot": "d2bc24a98ac973f3510499052077e8c0a74a60e8",
+    "local_links": 1528,
+    "broken_links": [],
+    "external_urls": 1469,
+    "external_status": {
+      "200": 266,
+      "inaccessible": 1203
+    },
+    "json_errors": [],
+    "http_scope": "prior cache retained for unchanged URLs; additions checked; HTTP is not semantic validation or private Git existence"
+  },
+  "date": "2026-11-01",
+  "timezone": "America/Los_Angeles",
+  "prior_audit_commit": "30a6d1e196eb9945063fdc252c905dc06d819cec",
+  "implementation_snapshot": "ea1679fd4697c4f88afbc5989c4d9ce82b4afa80",
+  "supplemental_snapshot": "d2bc24a98ac973f3510499052077e8c0a74a60e8",
+  "publication_parent": "17acf5606e4a583aa42c865c1f38ef20b9fd0b11",
+  "scope_note": "Each result is bounded by its named snapshot. Concurrent publications in the publication parent do not imply independent acceptance.",
+  "finding_state": {
+    "high_open": 0,
+    "medium_open": [
+      "A03",
+      "A05",
+      "A06",
+      "A07",
+      "A08",
+      "A09",
+      "A10",
+      "A13",
+      "A17",
+      "A18"
+    ],
+    "low_open": [
+      "A12"
+    ],
+    "closed": [
+      "A01",
+      "A02",
+      "A04",
+      "A11",
+      "A14",
+      "A15",
+      "A16"
+    ],
+    "closed_subdetail": "A12 test-reference; new 17-record selector and formal run independently verify"
+  },
+  "raw_root": "/workspaces/build/audit/20261101-controls",
+  "gpu_workspace_raw_root": "/workspaces/logs/audit/20261101-controls",
+  "delivery": {
+    "owners": [
+      "serve",
+      "perf",
+      "test",
+      "trim",
+      "l2",
+      "kexec",
+      "repo",
+      "claude",
+      "mega"
+    ],
+    "mode": "existing filesystem queues; delivery checked after publication",
+    "agent_consumption": "unverified"
+  },
+  "mega_fp32_readback": {
+    "snapshot": "8b6bc405a4705b97bf461f8262e1c827251537f8",
+    "boundary": "CPU-only recomputation of committed actual vectors and console bytes; no GPU run or independent HF execution",
+    "cases": [
+      {
+        "golden_equal": true,
+        "hf_equal": true,
+        "tokens": 64
+      },
+      {
+        "golden_equal": true,
+        "hf_equal": true,
+        "tokens": 64
+      },
+      {
+        "golden_equal": true,
+        "hf_equal": true,
+        "tokens": 64
+      },
+      {
+        "golden_equal": true,
+        "hf_equal": true,
+        "tokens": 64
+      },
+      {
+        "golden_equal": true,
+        "hf_equal": true,
+        "tokens": 64
+      }
+    ],
+    "B1_rates": [
+      470.5225818251944,
+      470.4911774615473,
+      470.3121188531364
+    ],
+    "B1_median": 470.4911774615473,
+    "B16": "unsupported: upstream single-sequence ABI",
+    "forced_input_trace": [
+      {
+        "layers": 1,
+        "input_id": 151644,
+        "reference_dtype": "torch.float32",
+        "hidden_max_abs_error": 3.8743019104003906e-07,
+        "hidden_relative_l2_error": 2.5504081690996827e-07,
+        "selected": 8,
+        "fp32_head_argmax_same_hidden": 8
+      },
+      {
+        "layers": 2,
+        "input_id": 151644,
+        "reference_dtype": "torch.float32",
+        "hidden_max_abs_error": 8.344650268554688e-07,
+        "hidden_relative_l2_error": 3.7123419360796106e-07,
+        "selected": 122988,
+        "fp32_head_argmax_same_hidden": 122988
+      },
+      {
+        "layers": 28,
+        "input_id": 151644,
+        "reference_dtype": "torch.float32",
+        "hidden_max_abs_error": 0.001953125,
+        "hidden_relative_l2_error": 7.708832754360628e-07,
+        "selected": 14582,
+        "fp32_head_argmax_same_hidden": 14582
+      }
+    ],
+    "console_sha256": "3922c454578bd0f774dcecb1e5027189bbe3da582c6765879a8fcee080eca9b2",
+    "runner_pass": true,
+    "files": {
+      "docs/megakernel/results/qwen-fp32/correctness.json": {
+        "bytes": 17808,
+        "sha256": "7076b87487bd0bf70c3ae9786eccbbdb920c5f3716308ce4aba8649a13a55183"
+      },
+      "docs/megakernel/results/qwen-fp32/metrics.json": {
+        "bytes": 5818,
+        "sha256": "05e5923989ae01d75e7c88a722d7b6524c294b40e0fa55d78d5149d0bd408fbc"
+      },
+      "docs/megakernel/results/20261102T013149Z/manifest.json": {
+        "bytes": 4564,
+        "sha256": "5ec4984e68d7b04fa6798deacd7d5e619cb0aa3dc545d272b8556d65d2da3a83"
+      },
+      "serve/megakernel/qwen-fp32-activations.patch": {
+        "bytes": 17421,
+        "sha256": "a979866931b228b406c6ae3fc97e463294191352a2c67f28d080019b27a86a35"
+      }
+    }
+  },
+  "unreviewed_publication_delta_since_supplement": []
+}
