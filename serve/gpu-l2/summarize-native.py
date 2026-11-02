@@ -25,7 +25,7 @@ d=dict(variant=a.variant,driver_commit=a.driver,kernel_commit=a.kernel,passed=m.
  gpu_alloc_ok=sum(c['gpu_ok'] for c in classes),gpu_alloc_failed=sum(c['gpu_failed'] for c in classes),
  lookup_classes=sum(c['info_lookups']>0 for c in classes),catalog_entries=[int(x) for x in re.findall(r'L2_RESOURCE_CATALOG entries=(\d+)',log)],register_offsets=len(regs),register_set_sha256=hashlib.sha256('\n'.join(regs).encode()).hexdigest(),
  core_compilation_products=len(m['core_compilation_objects']),boot_sha256=hashlib.sha256((root/'boot.log').read_bytes()).hexdigest(),
- witnesses=[x.split('] ',1)[-1] for x in log.splitlines() if any(k in x for k in ('L2_BIF','L2_FIRMWARE','L2_SM','L2_FLUSH','L2_LAUNCH','L2_GOLDEN','L2_WATCHDOG','L2_CONTEXT','L2_DIRECT','L1_RM_FREE','L1_RM_PROBE_FAIL','L1_RM_PROBE_PASS','L1_REPLAY_PERSISTENT','L1_REPLAY_REQUEST','MODELOS_PRIVILEGE','pid1_mm=none'))])
+ witnesses=[x.split('] ',1)[-1] for x in log.splitlines() if any(k in x for k in ('L2_BAR2','L2_BIF','L2_FIRMWARE','L2_SM','L2_FLUSH','L2_LAUNCH','L2_GOLDEN','L2_WATCHDOG','L2_CONTEXT','L2_DIRECT','L1_RM_FREE','L1_RM_PROBE_FAIL','L1_RM_PROBE_PASS','L1_REPLAY_PERSISTENT','L1_REPLAY_REQUEST','MODELOS_PRIVILEGE','pid1_mm=none'))])
 d['unsupported_handlers']=[x for x in log.splitlines() if 'L2_CPU_HANDLER_UNSUPPORTED' in x]
 assert not d['passed'] or not d['unsupported_handlers'], 'unsupported CPU handler masked by fallback'
 d['firmware_used']=[dict(name=x[0],bytes=int(x[1])) for x in re.findall(r'L2_FIRMWARE_USED name=(\S+) bytes=(\d+)',log)]
