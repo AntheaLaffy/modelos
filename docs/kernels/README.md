@@ -41,3 +41,13 @@ is not extraction of every launched binary, and a native arithmetic fixture
 is not a qualified Qwen serving path. BF16 production output is compared to
 the independently recorded CPU/FP32 IDs before attributing a mismatch to the
 native loader. No ModelOS token count or throughput is claimed by this file.
+
+The [unmodified SGLang baseline](BASELINE.md) records 128/128 and 64/1
+B1/B4 measurements. The original BF16 engine already fails three of the
+five strict CPU/FP32 short streams. That numerical gate remains failed
+when judging an unchanged-cubin serving path.
+
+The observer reads parameter sizes and register counts from the loaded
+CUDA ELF, checked independently with `cuobjdump`; the Triton hook binds
+metadata to the exact function handle. It calls no CUDA API inside a CUPTI
+callback, following [NVIDIA's callback contract](https://docs.nvidia.com/cupti/main/main.html#cupti-callback-api).

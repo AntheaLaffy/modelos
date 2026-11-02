@@ -1,0 +1,65 @@
+{
+  "classification": "unmodified BF16 SGLang baseline; not ModelOS",
+  "raw": "/workspaces/kernels/20261102T045851Z-measure",
+  "short_streams_equal": 2,
+  "short_streams": 5,
+  "short_matching_prefix_tokens": 198,
+  "short_total_tokens_checked": 320,
+  "long_equal_tokens": 512,
+  "cpu_short_reference_sha256": "5c8d7a5deca23806ac6fd88007797f55a9ee49f7f14752ad2316dae845414c06",
+  "cpu_long_reference_sha256": "f6bf1d8080a05e5ad4afa462bb0f9be0a13fa640c6ed702a40aa318dd80c3f37",
+  "raw_files": {
+    "metrics.py": {
+      "bytes": 3204,
+      "sha256": "40a6ac3c107117388e9f74688d96d3bc7dbe1ffe430b9789722cbcab3a069f6b"
+    },
+    "bench.py": {
+      "bytes": 23025,
+      "sha256": "19f3690dd5e3116238883c3cb628555a127e593fe734d166bd20eb4df6476556"
+    },
+    "metrics.json": {
+      "bytes": 32935,
+      "sha256": "ee3f740fa1c0e52b0835e3095be93445ba73b670f462cab3bc1de15d3a940bfb"
+    },
+    "console.log": {
+      "bytes": 35277,
+      "sha256": "6bce432f77f80bc6958b8b0ada734036d81f8922cccd4e5d3749fd418cb3bb34"
+    },
+    "requests.jsonl": {
+      "bytes": 1363771,
+      "sha256": "23576a4f0ecd9ad85afbbcd0a5c58c7d094d72279058b98e0a9810eb1d291630"
+    },
+    "vars.fd": {
+      "bytes": 540672,
+      "sha256": "3bcf9bca346e715f6a72a37c5eb834b2a4f8ff39f0bc2098077cb13f421a5e9c"
+    },
+    "server-command.json": {
+      "bytes": 431,
+      "sha256": "fa0750084051712e898bc66a2899eac1dce36734763f39de891b3948185c502c"
+    },
+    "manifest.json": {
+      "bytes": 4636,
+      "sha256": "117cbac7bd2e30dc66e7156ae13f5e6f9cdf3c8bc4dee6923d5f5ed6e2995a92"
+    },
+    "result.json": {
+      "bytes": 118,
+      "sha256": "3e0ba2b1b262a7ecd647c134f71a9927909543c2b5bef7555afa1c43737513ca"
+    },
+    "server.log": {
+      "bytes": 194669,
+      "sha256": "3ce43598e78b2ed1b508cb95b1534f0c46b6638e9739cc069bf9eca847863796"
+    },
+    "phase": {
+      "bytes": 7,
+      "sha256": "5b86ff98e9caebb5b95650bb4146427bc76959677ad1f8626232e7f627e811c9"
+    },
+    "token-checks.json": {
+      "bytes": 99926,
+      "sha256": "cd8a748aa84a38487245542a14b4ab34bdbeef6e33fac8ad312fc0f913208de9"
+    },
+    "job.sh": {
+      "bytes": 797,
+      "sha256": "c47bd9971e8ca4fe8eb462a1b7efdb025b057b29c11f9caf2d50c3d6fd7eb6aa"
+    }
+  }
+}
