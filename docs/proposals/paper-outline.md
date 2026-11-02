@@ -569,6 +569,38 @@ OS effect; a ratio above the design's numeric target on a different metric
 does not pass that target. The functional backend and additional boot/frontend
 tuning remain explicit limits ([Q41]–[Q43], [Q46], [Q48]).
 
+### F7/F8 update: client-visible retained-Request recovery
+
+The [external TCP recovery review](decisions-review.md#c2-external-tcp-follow-up-retained-requests-duplicate-suppression-and-a-linux-control)
+adds a distinct F7 panel with client HANDOFF to first **new** token and to all
+remaining Requests complete, with all raw samples. V profile medians are
+**0.475357 / 1.355082 s** for first-new-token pause and **2.560228 /
+2.859812 s** for full remaining completion, ModelOS / same-core full Linux
+(six decimals). The calculated full-completion ratio is **1.117015x**;
+first-token pause is not D5's serving metric. V command-wall medians are
+**7.377211 / 4.639583 ms** in the same order. No device timer isolates their
+cause, and console/boot/network tuning is unmatched. Keep this negative
+steady-command observation alongside the shorter ModelOS handoff pause.
+
+F7's boundary diagram should include source publication, boot/reclaim,
+NIC/TCP recreation, HELLO/retry, stale-generation rejection, cached duplicate
+and first new GPU output. Preparation/preload, prefix generation and text
+HTTP/TLS/tokenization lie outside this profile. Put console-polled markers
+in a separate diagnostic layer; do not add independent component medians.
+The Linux control uses the same retained-request core and modified KHO/DMA
+path, not an ordinary strongest-engine reload. Avoiding kernel replacement
+for application-only upgrades is a separate availability alternative.
+
+F8 can show the two deliberate unacknowledged-token replays and stale-generation
+rejection as bounded connection-fault correctness. V counts are **448** logical
+outputs, **450** received frames and **256** fresh GPU commands per guest;
+all primary URLs and independently reconstructed sequence/event checks are
+in the review. This is cooperative token-boundary recovery with one trusted,
+volatile external client, not arbitrary crash durability, cancellation or
+multi-client exactly-once. F10 binds the fixed source/cubin/images and
+preserved slow-HELLO/original-checker records. F3/F4 and full C2 resource
+lifecycle remain unqualified by this result ([Q35], [Q41]–[Q43], [Q46]).
+
 ### F7 admission: three different recovery properties
 
 The [independent resident DPS review](decisions-review.md#independently-checked-resident-dps-continuity-cost-and-admission-limits)
