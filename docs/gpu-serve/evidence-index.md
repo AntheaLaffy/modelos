@@ -43,15 +43,20 @@ The old warm in-kernel loop remains historical. The [clean public TCP matrix](l1
 now passes 302 requests and 13,784 outputs with measured HTTP/SSE/drain and SLO
 tails. Broader-input DPS rejection and missing original vmlinux availability
 remain explicit in the owner report; no same-engine OS advantage is established.
-Ten full acceptance JSON blobs exceed 1 MB each. Owners should retain curated
+Twelve full acceptance JSON blobs exceed 1 MB each. Owners should retain curated
 metrics, vectors, hashes and durable raw provenance before externalizing them.
 
-Inventory snapshot: `e99dc7430248`. **183 files, 19,323,522 bytes**.
+Inventory snapshot: `0668eaa6cb20`. **193 files, 22,601,868 bytes**.
 Sizes are logical Git blob bytes. SHA256 and content commits identify immutable
 records, not necessarily the experimental source pin. The owner report retains
 commands, source/config pins, literal verdicts and cleanup. Raw build products,
 models and trace archives remain outside Git; full logs and dense measurements
 are owner-reviewed externalization candidates. No artifact bytes were changed.
+
+The [persistent-session candidate](l1.md#persistent-tcp-sessions-measured-candidate-and-public-source)
+checks 304 requests / 13,852 outputs and meets the declared SLO in every observed
+request. Its measured source patch is now published as d6deb5692; a clean-public
+rebuild and CPU equality rerun at that pin remain separate pending gates.
 
 | Artifact | Bytes | SHA256 | Content commit | Purpose |
 | --- | ---: | --- | --- | --- |
@@ -238,3 +243,13 @@ are owner-reviewed externalization candidates. No artifact bytes were changed.
 | [l1-trace-format-check.json](https://github.com/yunwei37/modelos/blob/7e71dd5ebc9a4b8797af9ae0e4da14f63fe4d0ce/docs/gpu-serve/l1-trace-format-check.json) | 398 | `bb98050f8754a3348f7228d789842ccd31ed55ad953101e6e41221c7d8e9a2b8` | `7e71dd5` | Pinned input, configuration, observation or exact-run receipt; use the owner verdict |
 | [reference-boot.log](https://github.com/yunwei37/modelos/blob/1d9d9361530846dfb9c588921c7ad85f7ae56c85/docs/gpu-serve/reference-boot.log) | 3,951 | `65d601671aac2b45d0f5d8ec9d771c63837b6c9f9e2a5f564696f0bfcbc91689` | `1d9d936` | Pinned input, configuration, observation or exact-run receipt; use the owner verdict |
 | [reference-result.json](https://github.com/yunwei37/modelos/blob/1d9d9361530846dfb9c588921c7ad85f7ae56c85/docs/gpu-serve/reference-result.json) | 2,217 | `8b8be43d9e3c8ccf9b368e29e0938dccfc511c81c56bd4ced0250caa8878fb5d` | `1d9d936` | Pinned input, configuration, observation or exact-run receipt; use the owner verdict |
+| [l1-throughput-tcp-fair-phases-acceptance.json](https://github.com/yunwei37/modelos/blob/0668eaa6cb200de9d4235dec669b638a1614c27c/docs/gpu-serve/l1-throughput-tcp-fair-phases-acceptance.json) | 1,470,179 | `cad92c268cee6a885f86d831aaca8fd4da6660993266c099363c2208847eee3f` | `0668eaa` | Fair-turn/persistent-session candidate result; public-clean rebuild remains separate |
+| [l1-throughput-tcp-fair-phases-checked.json](https://github.com/yunwei37/modelos/blob/0668eaa6cb200de9d4235dec669b638a1614c27c/docs/gpu-serve/l1-throughput-tcp-fair-phases-checked.json) | 13,414 | `c24b4b2ccdcac5640b120d61c81ddcca16badfd8fbeb7e4704b023f99ad178ea` | `0668eaa` | Fair-turn/persistent-session candidate result; public-clean rebuild remains separate |
+| [l1-throughput-tcp-fair-phases-client.log](https://github.com/yunwei37/modelos/blob/0668eaa6cb200de9d4235dec669b638a1614c27c/docs/gpu-serve/l1-throughput-tcp-fair-phases-client.log) | 678 | `268c3d9746fbf82c2cd75dfad1895445c7ce38ac4e10e82fa755ba1f2a43563d` | `0668eaa` | Fair-turn/persistent-session candidate result; public-clean rebuild remains separate |
+| [l1-throughput-tcp-fair-phases-result.json](https://github.com/yunwei37/modelos/blob/0668eaa6cb200de9d4235dec669b638a1614c27c/docs/gpu-serve/l1-throughput-tcp-fair-phases-result.json) | 5,750 | `ca32bb8d8c46b017191b87ddbd54d4c974a76626b2b085b563f8854e13b7e160` | `0668eaa` | Fair-turn/persistent-session candidate result; public-clean rebuild remains separate |
+| [l1-throughput-tcp-fair-phases.log](https://github.com/yunwei37/modelos/blob/0668eaa6cb200de9d4235dec669b638a1614c27c/docs/gpu-serve/l1-throughput-tcp-fair-phases.log) | 143,097 | `463f969969050979272344185c211e290b518318d3191e1a3a32275df0d77144` | `0668eaa` | Fair-turn/persistent-session candidate result; public-clean rebuild remains separate |
+| [l1-throughput-tcp-persistent-net-acceptance.json](https://github.com/yunwei37/modelos/blob/0668eaa6cb200de9d4235dec669b638a1614c27c/docs/gpu-serve/l1-throughput-tcp-persistent-net-acceptance.json) | 1,481,405 | `99c4f9168208d693c250fbb54f8a8a924041cd932e9eea35f540794215d51290` | `0668eaa` | Fair-turn/persistent-session candidate result; public-clean rebuild remains separate |
+| [l1-throughput-tcp-persistent-net-checked.json](https://github.com/yunwei37/modelos/blob/0668eaa6cb200de9d4235dec669b638a1614c27c/docs/gpu-serve/l1-throughput-tcp-persistent-net-checked.json) | 13,457 | `fe0362afe091aa018019535dcf8b6100ecf0f46eb9a4f7f41d88966853ff9edd` | `0668eaa` | Fair-turn/persistent-session candidate result; public-clean rebuild remains separate |
+| [l1-throughput-tcp-persistent-net-client.log](https://github.com/yunwei37/modelos/blob/0668eaa6cb200de9d4235dec669b638a1614c27c/docs/gpu-serve/l1-throughput-tcp-persistent-net-client.log) | 684 | `634ef2a8b8c9252bf0ac210cf4857fcea745eaa1acb14b388fb50595dd5fae02` | `0668eaa` | Fair-turn/persistent-session candidate result; public-clean rebuild remains separate |
+| [l1-throughput-tcp-persistent-net-result.json](https://github.com/yunwei37/modelos/blob/0668eaa6cb200de9d4235dec669b638a1614c27c/docs/gpu-serve/l1-throughput-tcp-persistent-net-result.json) | 5,762 | `9483b5b2999a91b4a2c44b9aac6ecbbfcddb8d8287e2813795eba8050011d59b` | `0668eaa` | Fair-turn/persistent-session candidate result; public-clean rebuild remains separate |
+| [l1-throughput-tcp-persistent-net.log](https://github.com/yunwei37/modelos/blob/0668eaa6cb200de9d4235dec669b638a1614c27c/docs/gpu-serve/l1-throughput-tcp-persistent-net.log) | 143,920 | `2b91277d68890ffbeb859c2ca02ba7d77a0beba3ad557abc1ad9ebab60819f53` | `0668eaa` | Fair-turn/persistent-session candidate result; public-clean rebuild remains separate |

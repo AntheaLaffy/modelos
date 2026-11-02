@@ -31,7 +31,7 @@ and future moves. Proposed paths are not completed results.
 
 - [Kexec/KHO GPU handover experiment](gpu-serve/kexec.md) — Matched KV reconstruction and resident/DPS live data-plane continuity; quarantine and control-plane limits.
 
-- [L1: record and replay the RM API](gpu-serve/l1.md) — Clean-public fast TCP/SLO and 13,784-output acceptance; broader-input DPS rejection and loader/lifecycle limits.
+- [L1: record and replay the RM API](gpu-serve/l1.md) — Clean-public 13,784-output TCP result and 13,852-output persistent-session candidate; new public rebuild, broader-input DPS and lifecycle limits remain explicit.
 
 - [L2: GSP RPC and MMIO recording](gpu-serve/l2.md) — Composed ownership, firmware reduction and actual CPU dispatch census; live RM bootstrap remains.
 
@@ -547,9 +547,9 @@ and future moves. Proposed paths are not completed results.
 
 - [Throughput, numerical gates and production-source audit](audit/2026-11-01-throughput-numerics.md) — Independent TCP/SLO arrays, DPS/BF16 numerical rejections, missing ELF retention and ambiguous capture metadata finding A21.
 
-- [CPU test run 2026-11-01-053758Z-3115222](test-results/2026-11-01-053758Z-3115222/owner-handoff.md) — Immutable official unit/integration source-sync records; no full kernel/CPU-suite acceptance is implied.
+- [CPU test run 2026-11-01-053758Z-3115222](test-results/2026-11-01-053758Z-3115222/owner-handoff.md) — Full unit/kernel/integration PASS after source synchronization at twenty-patch inputs; newer 23-patch qualification remains separate.
 
-- [CPU test run 2026-11-01-053758Z-3115222](test-results/2026-11-01-053758Z-3115222/summary.md) — Immutable official unit/integration source-sync records; no full kernel/CPU-suite acceptance is implied.
+- [CPU test run 2026-11-01-053758Z-3115222](test-results/2026-11-01-053758Z-3115222/summary.md) — Full unit/kernel/integration PASS after source synchronization at twenty-patch inputs; newer 23-patch qualification remains separate.
 
 - [Conservative RAM reuse while the selected DPS instance survives kexec](../serve/gpu-kexec/experiments/buddy/README.md) — Buddy-free RAM capacity, fail-closed controls and DPS continuity; ownership/reclamation and timing limits remain explicit.
 
@@ -562,6 +562,8 @@ and future moves. Proposed paths are not completed results.
 - [Buddy-free RAM reuse evidence](../serve/gpu-kexec/experiments/buddy/evidence-index.md) — Buddy-free RAM capacity, fail-closed controls and DPS continuity; ownership/reclamation and timing limits remain explicit.
 
 - [Official unit/integration source-sync evidence](gpu-serve/l1-cpu-source-sync/README.md) — Immutable official unit/integration source-sync records; no full kernel/CPU-suite acceptance is implied.
+
+- [Synchronized-source full CPU acceptance evidence](test-results/2026-11-01-053758Z-3115222/evidence-index.md) — Immutable bytes, SHA256 and exact source/build/static/runtime proof for the post-fix CPU PASS.
 
 Only Claude edits the governing operator record and design. Documents in
 `docs/proposals/` are proposals; lane reports and manifests establish observed

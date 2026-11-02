@@ -66,7 +66,7 @@ control envelopes; changed-byte totals remain 1,496 requests/1,413 replies.
 The earlier 240,693-byte first-envelope result is historical, not a full-message
 classification. Missing, out-of-sequence and oversized continuations reject.
 
-Inventory snapshot: `463281f592aa`. **36 files, 1,700,264 bytes**.
+Inventory snapshot: `c960d7b5c8f0`. **37 files, 1,717,785 bytes**.
 Sizes are logical Git blob bytes. SHA256 and content commits identify immutable
 records, not necessarily the experimental source pin. The owner report retains
 commands, source/config pins, literal verdicts and cleanup. Raw build products,
@@ -76,8 +76,10 @@ are owner-reviewed externalization candidates. No artifact bytes were changed.
 The [metadata-only handler profile](../../../docs/gpu-serve/l2.md#actual-cpu-dispatch-census-dispatch-census)
 removes 47 CPU export wrappers while retaining their metadata. Fixed lifecycle
 checks pass; named RM text is 2,959,999 bytes (10.83% below native0). FIFO
-API observer replies cover 17 of 21 wire replies; that mismatch remains open,
-and no FIFO RPC is removed on this partial evidence.
+API observer replies initially covered 17 of 21 wire replies. The later
+wire-boundary observer qualifies all 21 paired transactions and 42 messages
+without overflow. The old diagnostic cause remains unknown; no FIFO RPC
+is removed solely on these observations.
 
 | Artifact | Bytes | SHA256 | Content commit | Purpose |
 | --- | ---: | --- | --- | --- |
@@ -117,3 +119,4 @@ and no FIFO RPC is removed on this partial evidence.
 | [watchdog-lifecycle.json](https://github.com/yunwei37/modelos/blob/544b171536675d9a3788da01883412dd195db740/serve/gpu-l2/results/watchdog-lifecycle.json) | 124,797 | `dd2e9e4b27ddf8706e7d44d3cf82173003f5dc99aa4d20cd6a82e36ad2fd0bba` | `544b171` | Pinned input, configuration, observation or exact-run receipt; use the owner verdict |
 | [control-handlers.json](https://github.com/yunwei37/modelos/blob/8f4212548a68b654a3228bcfe7661315761d5886/serve/gpu-l2/results/control-handlers.json) | 34,557 | `f8f174cd08c8912f845b622a105cf907ea4e51e0dd4b6586087d22011797373f` | `8f42125` | Actual handler-removal or explicitly partial FIFO observer result |
 | [fifo-capacity-observation.json](https://github.com/yunwei37/modelos/blob/8f4212548a68b654a3228bcfe7661315761d5886/serve/gpu-l2/results/fifo-capacity-observation.json) | 5,646 | `a48534004b35bc7e4b634dc62d4056da6c08225912084c00bd63b3ef3566023e` | `8f42125` | Actual handler-removal or explicitly partial FIFO observer result |
+| [fifo-capacity-wire.json](https://github.com/yunwei37/modelos/blob/92220eb2ebd67645d37841de89ecb25ba039ec0b/serve/gpu-l2/results/fifo-capacity-wire.json) | 17,521 | `d5dedf90d396e86a54af495e8ed15f25e84311be84e89fc7cf36109f9620b165` | `92220eb` | Complete bounded wire qualification; old diagnostic cause unknown, no FIFO removal |
