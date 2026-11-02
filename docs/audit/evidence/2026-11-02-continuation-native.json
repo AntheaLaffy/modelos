@@ -1,0 +1,2081 @@
+{
+  "snapshot": "3179efb92dcddc9d4a615c75d0c9262da5c61b5e",
+  "previous_snapshot": "91236bd9419af648355bdf0ec0804e9501b7ae83",
+  "audit_completed_date": "2026-11-02",
+  "raw_root": "/workspaces/build/audit/20261101-continuation-native",
+  "VFIO_raw_root": "/workspaces/logs/audit/20261101-continuation-native",
+  "GPU_used": false,
+  "guests_started": 0,
+  "other_agents_used": false,
+  "severity_open": {
+    "high": 0,
+    "medium": 14,
+    "low": 1
+  },
+  "new_findings": [
+    "A22"
+  ],
+  "closed_findings": [],
+  "CPU": {
+    "unchanged_build_input_pathspecs": [
+      "kernel",
+      "tests",
+      "serve/build.sh",
+      "serve/sources.env",
+      "serve/serve_core.c",
+      "serve/qwen.h",
+      "serve/qwen_fp.c",
+      "serve/Makefile.kernel",
+      "serve/kernel.config",
+      "serve/gpu-l1/build-modelos.sh",
+      "serve/gpu-l1/modelos.config",
+      "serve/gpu-l1/image.py",
+      "serve/gpu-l1/trace.py"
+    ],
+    "changed_paths": [],
+    "reuse": "Prior independently executed774s fullCPU and204s defaultL1 results remain exact-input evidence, not freshly executed this turn.",
+    "prior_artifact_hashes_reread": [
+      {
+        "profile": "modelos-trim-cpu",
+        "path": "/workspaces/build/tests/2026-11-01-064743Z-3324810/workspaces/build/modelos-trim-cpu/vmlinux",
+        "bytes": 10999352,
+        "sha256": "f17b23413f7cb75e4dd5f097e319372be28dfba8916513e1deb516feea60efcf",
+        "pass": true
+      },
+      {
+        "profile": "modelos-trim-cpu",
+        "path": "/workspaces/build/tests/2026-11-01-064743Z-3324810/workspaces/build/modelos-trim-cpu/arch/x86/boot/bzImage",
+        "bytes": 644096,
+        "sha256": "97f54a942f38c7f9ba6cd01b6fde3fe1dd7cfc945a227f2de21a0e80cf22f65f",
+        "pass": true
+      },
+      {
+        "profile": "modelos-trim-cpu",
+        "path": "/workspaces/build/tests/2026-11-01-064743Z-3324810/workspaces/build/modelos-trim-cpu/.config",
+        "bytes": 40360,
+        "sha256": "d80307ffbc3d8a7986f76124cfeab64e1cd390c866c36f73e3003c2ddb84bc04",
+        "pass": true
+      },
+      {
+        "profile": "modelos-trim-cpu-rust",
+        "path": "/workspaces/build/tests/2026-11-01-064743Z-3324810/workspaces/build/modelos-trim-cpu-rust/vmlinux",
+        "bytes": 11010656,
+        "sha256": "441eb2cc54b1f219eec49aac803a42ade5f6342450923ad1024c03d2f58088fc",
+        "pass": true
+      },
+      {
+        "profile": "modelos-trim-cpu-rust",
+        "path": "/workspaces/build/tests/2026-11-01-064743Z-3324810/workspaces/build/modelos-trim-cpu-rust/arch/x86/boot/bzImage",
+        "bytes": 644096,
+        "sha256": "9f5aaf68fc89908400cafb6a75fff38f10b1ee2fa2176c1c9ec03a8bbf5e84b4",
+        "pass": true
+      },
+      {
+        "profile": "modelos-trim-cpu-rust",
+        "path": "/workspaces/build/tests/2026-11-01-064743Z-3324810/workspaces/build/modelos-trim-cpu-rust/.config",
+        "bytes": 40934,
+        "sha256": "943d280a8fee0d23295eadb34bde7db4b3b26bac8c53b54409bab5b1cf5335d2",
+        "pass": true
+      },
+      {
+        "profile": "serve/kernel",
+        "path": "/workspaces/build/tests/2026-11-01-064743Z-3324810/workspaces/build/serve/kernel/vmlinux",
+        "bytes": 11218296,
+        "sha256": "19b4c62e35a843fb4ce66e253c63745af97f3e1360e9dadb7899106f7943a0ef",
+        "pass": true
+      },
+      {
+        "profile": "serve/kernel",
+        "path": "/workspaces/build/tests/2026-11-01-064743Z-3324810/workspaces/build/serve/kernel/arch/x86/boot/bzImage",
+        "bytes": 1008640,
+        "sha256": "93ce0776d128d5cef26aeffcac489dab26a1bd6baf17aeb8be86563d17199e6f",
+        "pass": true
+      },
+      {
+        "profile": "serve/kernel",
+        "path": "/workspaces/build/tests/2026-11-01-064743Z-3324810/workspaces/build/serve/kernel/.config",
+        "bytes": 54376,
+        "sha256": "b2297fa212a65fd3296761ff0023140f0ff93f32be53118d9bad8d8ff0912e8d",
+        "pass": true
+      }
+    ],
+    "latest_owner_run": {
+      "run": "2026-11-01-065633Z-3417787",
+      "commit": "f645cc7d230805ee3c4e2bb5e45e8044a08a9374",
+      "status": "pass",
+      "suites": [
+        {
+          "suite": "unit",
+          "status": "pass",
+          "seconds": 124.06109118461609
+        },
+        {
+          "suite": "kernel",
+          "status": "pass",
+          "seconds": 318.78985142707825
+        },
+        {
+          "suite": "integration",
+          "status": "pass",
+          "seconds": 287.6452875137329
+        }
+      ]
+    }
+  },
+  "continuation": {
+    "exact_analyzer_equal": true,
+    "raw_hashes": 19,
+    "run_checks": [
+      {
+        "run": "cursor-corrupt",
+        "split": 8,
+        "corrupt_cursor": true,
+        "returned_bytes": 13756727296,
+        "source_comparisons": 2288,
+        "target_comparisons": 0,
+        "resumed_comparisons": 0
+      },
+      {
+        "run": "split32-1",
+        "split": 32,
+        "corrupt_cursor": false,
+        "returned_bytes": 13685702656,
+        "source_comparisons": 2432,
+        "target_comparisons": 454,
+        "resumed_comparisons": 256
+      },
+      {
+        "run": "split32-2",
+        "split": 32,
+        "corrupt_cursor": false,
+        "returned_bytes": 13756608512,
+        "source_comparisons": 2432,
+        "target_comparisons": 454,
+        "resumed_comparisons": 256
+      },
+      {
+        "run": "split32-3",
+        "split": 32,
+        "corrupt_cursor": false,
+        "returned_bytes": 13761372160,
+        "source_comparisons": 2432,
+        "target_comparisons": 454,
+        "resumed_comparisons": 256
+      },
+      {
+        "run": "split8-1",
+        "split": 8,
+        "corrupt_cursor": false,
+        "returned_bytes": 13775167488,
+        "source_comparisons": 2288,
+        "target_comparisons": 454,
+        "resumed_comparisons": 400
+      },
+      {
+        "run": "split8-2",
+        "split": 8,
+        "corrupt_cursor": false,
+        "returned_bytes": 13753585664,
+        "source_comparisons": 2288,
+        "target_comparisons": 454,
+        "resumed_comparisons": 400
+      },
+      {
+        "run": "split8-3",
+        "split": 8,
+        "corrupt_cursor": false,
+        "returned_bytes": 13765812224,
+        "source_comparisons": 2288,
+        "target_comparisons": 454,
+        "resumed_comparisons": 400
+      }
+    ],
+    "summary": [
+      {
+        "split": 8,
+        "kexec_first_valid_resumed_token_seconds": {
+          "n": 3,
+          "median": 0.40298857899324503,
+          "min": 0.4017905960063217,
+          "max": 0.5018679159984458
+        },
+        "pause_first_valid_resumed_token_seconds": {
+          "n": 3,
+          "median": 0.7043117959983647,
+          "min": 0.7030896009964636,
+          "max": 0.8031474219897063
+        },
+        "next_command_ns": {
+          "n": 18,
+          "median": 4548382.0,
+          "min": 4115388,
+          "max": 4971545
+        },
+        "recompute_command_ns": {
+          "n": 18,
+          "median": 37316315.0,
+          "min": 34456505,
+          "max": 139117133
+        }
+      },
+      {
+        "split": 32,
+        "kexec_first_valid_resumed_token_seconds": {
+          "n": 3,
+          "median": 0.4027649429917801,
+          "min": 0.4016938949935138,
+          "max": 0.4030243550078012
+        },
+        "pause_first_valid_resumed_token_seconds": {
+          "n": 3,
+          "median": 0.4030243550078012,
+          "min": 0.4027649429917801,
+          "max": 0.6024853139970219
+        },
+        "next_command_ns": {
+          "n": 18,
+          "median": 4503862.5,
+          "min": 4016337,
+          "max": 5184172
+        },
+        "recompute_command_ns": {
+          "n": 18,
+          "median": 65303014.5,
+          "min": 62321701,
+          "max": 168405368
+        }
+      }
+    ],
+    "total_comparisons": 19172,
+    "new_kernel_comparisons": 2724,
+    "actual_resumed_comparisons": 1968
+  },
+  "DPS": {
+    "experiments": [
+      {
+        "name": "atomic",
+        "qualified": true,
+        "eligible_rate": 508.96224863974703,
+        "median": 508.96224863974703,
+        "short_tokens": 320,
+        "timed_tokens": 384
+      },
+      {
+        "name": "atomic-sm120",
+        "qualified": true,
+        "eligible_rate": 524.4991396882364,
+        "median": 524.4991396882364,
+        "short_tokens": 320,
+        "timed_tokens": 384
+      },
+      {
+        "name": "atomic-sm144",
+        "qualified": true,
+        "eligible_rate": 520.1576553965239,
+        "median": 520.1576553965239,
+        "short_tokens": 320,
+        "timed_tokens": 384
+      },
+      {
+        "name": "chunk2",
+        "qualified": true,
+        "eligible_rate": 448.67428386606946,
+        "median": 448.67428386606946,
+        "short_tokens": 320,
+        "timed_tokens": 384
+      },
+      {
+        "name": "chunk2-bounds2",
+        "qualified": true,
+        "eligible_rate": 427.8355547597067,
+        "median": 427.8355547597067,
+        "short_tokens": 320,
+        "timed_tokens": 384
+      },
+      {
+        "name": "generic320",
+        "qualified": true,
+        "eligible_rate": 504.9298052304692,
+        "median": 504.9298052304692,
+        "short_tokens": 320,
+        "timed_tokens": 384
+      },
+      {
+        "name": "parallel-prefill-v3",
+        "qualified": true,
+        "eligible_rate": 740.8842656295825,
+        "median": 740.8842656295825,
+        "short_tokens": 320,
+        "timed_tokens": 384
+      },
+      {
+        "name": "parallel-prefill-v3-profile",
+        "qualified": true,
+        "eligible_rate": null,
+        "median": 744.2183940506692,
+        "short_tokens": 320,
+        "timed_tokens": 384
+      },
+      {
+        "name": "reference",
+        "qualified": true,
+        "eligible_rate": 511.89847415182265,
+        "median": 511.89847415182265,
+        "short_tokens": 320,
+        "timed_tokens": 384
+      },
+      {
+        "name": "reference-profile",
+        "qualified": true,
+        "eligible_rate": null,
+        "median": 512.2495044396238,
+        "short_tokens": 320,
+        "timed_tokens": 384
+      },
+      {
+        "name": "ring-one",
+        "qualified": true,
+        "eligible_rate": 453.12853481188995,
+        "median": 453.12853481188995,
+        "short_tokens": 320,
+        "timed_tokens": 384
+      },
+      {
+        "name": "ring-one-bounds2",
+        "qualified": true,
+        "eligible_rate": 428.8520595951849,
+        "median": 428.8520595951849,
+        "short_tokens": 320,
+        "timed_tokens": 384
+      },
+      {
+        "name": "scheduler-two",
+        "qualified": true,
+        "eligible_rate": 433.39412227640906,
+        "median": 433.39412227640906,
+        "short_tokens": 320,
+        "timed_tokens": 384
+      },
+      {
+        "name": "split-one",
+        "qualified": true,
+        "eligible_rate": 514.3631344336234,
+        "median": 514.3631344336234,
+        "short_tokens": 320,
+        "timed_tokens": 384
+      },
+      {
+        "name": "static",
+        "qualified": true,
+        "eligible_rate": 585.0708192116838,
+        "median": 585.0708192116838,
+        "short_tokens": 320,
+        "timed_tokens": 384
+      },
+      {
+        "name": "static-profile",
+        "qualified": true,
+        "eligible_rate": null,
+        "median": 585.3318597969597,
+        "short_tokens": 320,
+        "timed_tokens": 384
+      },
+      {
+        "name": "static-sm120",
+        "qualified": true,
+        "eligible_rate": 489.44641117778116,
+        "median": 489.44641117778116,
+        "short_tokens": 320,
+        "timed_tokens": 384
+      },
+      {
+        "name": "static-sm128",
+        "qualified": true,
+        "eligible_rate": 584.2250189398428,
+        "median": 584.2250189398428,
+        "short_tokens": 320,
+        "timed_tokens": 384
+      },
+      {
+        "name": "static-sm144",
+        "qualified": true,
+        "eligible_rate": 578.3385840678333,
+        "median": 578.3385840678333,
+        "short_tokens": 320,
+        "timed_tokens": 384
+      },
+      {
+        "name": "static-split1",
+        "qualified": true,
+        "eligible_rate": 564.5331169548464,
+        "median": 564.5331169548464,
+        "short_tokens": 320,
+        "timed_tokens": 384
+      },
+      {
+        "name": "threads256",
+        "qualified": true,
+        "eligible_rate": 453.52569814789535,
+        "median": 453.52569814789535,
+        "short_tokens": 320,
+        "timed_tokens": 384
+      },
+      {
+        "name": "threads384",
+        "qualified": true,
+        "eligible_rate": 496.3640114639442,
+        "median": 496.3640114639442,
+        "short_tokens": 320,
+        "timed_tokens": 384
+      },
+      {
+        "name": "threads512",
+        "qualified": true,
+        "eligible_rate": 498.6799882272547,
+        "median": 498.6799882272547,
+        "short_tokens": 320,
+        "timed_tokens": 384
+      },
+      {
+        "name": "threads576",
+        "qualified": false,
+        "eligible_rate": null,
+        "median": null,
+        "timed_rows": 0
+      }
+    ],
+    "phase_controls": [
+      {
+        "name": "parallel-prefill-v3-profile",
+        "medians": {
+          "prefill_to_first_output": 41604128,
+          "remaining_127_decode": 130339360,
+          "kernel_tail": 928,
+          "gpu_request": 171942208,
+          "host_copy_allocation_launch_residual": 52683
+        }
+      },
+      {
+        "name": "reference-profile",
+        "medians": {
+          "prefill_to_first_output": 108745728,
+          "remaining_127_decode": 141065952,
+          "kernel_tail": 416,
+          "gpu_request": 249833024,
+          "host_copy_allocation_launch_residual": 49406
+        }
+      },
+      {
+        "name": "static-profile",
+        "medians": {
+          "prefill_to_first_output": 92970880,
+          "remaining_127_decode": 125688192,
+          "kernel_tail": 384,
+          "gpu_request": 218627584,
+          "host_copy_allocation_launch_residual": 52262
+        }
+      }
+    ],
+    "independent_phase_ratios": [
+      {
+        "baseline": "reference-profile",
+        "phase_change_percent": {
+          "prefill_to_first_output": -61.74182768816445,
+          "remaining_127_decode": -7.603955347070568,
+          "kernel_tail": 123.07692307692308,
+          "gpu_request": -31.17714974302196,
+          "host_copy_allocation_launch_residual": 6.632797635914667
+        }
+      },
+      {
+        "baseline": "static-profile",
+        "phase_change_percent": {
+          "prefill_to_first_output": -55.25036656639154,
+          "remaining_127_decode": 3.7005608291350134,
+          "kernel_tail": 141.66666666666666,
+          "gpu_request": -21.353836119782578,
+          "host_copy_allocation_launch_residual": 0.8055566185756424
+        }
+      }
+    ]
+  },
+  "matched": {
+    "linux_stock": {
+      "arrays": 24,
+      "actual_ids": 1792,
+      "median": 546.1697260058071,
+      "rates": [
+        546.212502975738,
+        546.1627206744338,
+        546.1697260058071
+      ]
+    },
+    "modelos_kernel_only": {
+      "arrays": 24,
+      "actual_ids": 1792,
+      "median": 550.2915866142879,
+      "rates": [
+        550.3114504851253,
+        550.2915866142879,
+        550.259704740186
+      ]
+    },
+    "stock_recorded_correctness": {
+      "arrays": 24,
+      "actual_ids": 1792,
+      "median": 546.2799239819051,
+      "rates": [
+        546.1457487554106,
+        546.2799239819051,
+        546.4241580472453
+      ]
+    },
+    "selected_body": {
+      "cases": 53,
+      "actual_ids": 7920,
+      "requests": 159,
+      "scope": "identical selected cubin, weights, RoPE, all 53 TCP reference inputs, geometry and prefill tile. Sequential stock/body control; native B1 data includes TCP and scheduling. Body timing is comparable; stock has no TCP, no B4 batching, no OS or whole-path speedup claim; unlocked clocks/sequential boots limit causal attribution."
+    }
+  },
+  "TCP": {
+    "snapshot": "90197e53adedcfa04fa56183f94a1837eb599fa0",
+    "GPU_used": false,
+    "guests_started": 0,
+    "analyze-native.py": {
+      "exact_json_equal": true
+    },
+    "analyze-stages.py": {
+      "exact_json_equal": true
+    },
+    "native": {
+      "rows": [
+        {
+          "shape": [
+            128,
+            128
+          ],
+          "batch": 1,
+          "repeat": 0,
+          "requests": 16,
+          "tokens_per_second": 192.61072052025935,
+          "slo_goodput": 192.61072052025935,
+          "slo_passing": 16,
+          "ttft_p50_ms": 24.716910993447527,
+          "ttft_p99_ms": 25.416005999431945,
+          "itl_p99_ms": 5.998753011226654
+        },
+        {
+          "shape": [
+            128,
+            128
+          ],
+          "batch": 1,
+          "repeat": 1,
+          "requests": 16,
+          "tokens_per_second": 192.65878827357835,
+          "slo_goodput": 192.65878827357835,
+          "slo_passing": 16,
+          "ttft_p50_ms": 24.82230801251717,
+          "ttft_p99_ms": 25.50352699472569,
+          "itl_p99_ms": 5.9758229908766225
+        },
+        {
+          "shape": [
+            128,
+            128
+          ],
+          "batch": 1,
+          "repeat": 2,
+          "requests": 16,
+          "tokens_per_second": 192.74932055506218,
+          "slo_goodput": 192.74932055506218,
+          "slo_passing": 16,
+          "ttft_p50_ms": 24.614289999590255,
+          "ttft_p99_ms": 25.399698002729565,
+          "itl_p99_ms": 5.952146006166004
+        },
+        {
+          "shape": [
+            64,
+            1
+          ],
+          "batch": 1,
+          "repeat": 0,
+          "requests": 16,
+          "tokens_per_second": 87.09641752237214,
+          "slo_goodput": 87.09641752237214,
+          "slo_passing": 16,
+          "ttft_p50_ms": 11.320716002956033,
+          "ttft_p99_ms": 11.551115996553563,
+          "itl_p99_ms": null
+        },
+        {
+          "shape": [
+            64,
+            1
+          ],
+          "batch": 1,
+          "repeat": 1,
+          "requests": 16,
+          "tokens_per_second": 88.11005183965669,
+          "slo_goodput": 88.11005183965669,
+          "slo_passing": 16,
+          "ttft_p50_ms": 11.212536992388777,
+          "ttft_p99_ms": 11.591066009714268,
+          "itl_p99_ms": null
+        },
+        {
+          "shape": [
+            64,
+            1
+          ],
+          "batch": 1,
+          "repeat": 2,
+          "requests": 16,
+          "tokens_per_second": 87.06600108581519,
+          "slo_goodput": 87.06600108581519,
+          "slo_passing": 16,
+          "ttft_p50_ms": 11.379380986909382,
+          "ttft_p99_ms": 11.74233399797231,
+          "itl_p99_ms": null
+        },
+        {
+          "shape": [
+            1024,
+            16
+          ],
+          "batch": 1,
+          "repeat": 0,
+          "requests": 16,
+          "tokens_per_second": 19.537691444459035,
+          "slo_goodput": 19.537691444459035,
+          "slo_passing": 16,
+          "ttft_p50_ms": 573.1581870059017,
+          "ttft_p99_ms": 615.0666039902717,
+          "itl_p99_ms": 16.28378199529834
+        },
+        {
+          "shape": [
+            1024,
+            16
+          ],
+          "batch": 1,
+          "repeat": 1,
+          "requests": 16,
+          "tokens_per_second": 19.766312689472283,
+          "slo_goodput": 19.766312689472283,
+          "slo_passing": 16,
+          "ttft_p50_ms": 573.2570120017044,
+          "ttft_p99_ms": 574.6685769991018,
+          "itl_p99_ms": 16.19879499776289
+        },
+        {
+          "shape": [
+            1024,
+            16
+          ],
+          "batch": 1,
+          "repeat": 2,
+          "requests": 16,
+          "tokens_per_second": 19.7694626234531,
+          "slo_goodput": 19.7694626234531,
+          "slo_passing": 16,
+          "ttft_p50_ms": 573.2059639994986,
+          "ttft_p99_ms": 574.2108630074654,
+          "itl_p99_ms": 16.446416004328057
+        },
+        {
+          "shape": [
+            128,
+            128
+          ],
+          "batch": 4,
+          "repeat": 0,
+          "requests": 16,
+          "tokens_per_second": 331.9052270916286,
+          "slo_goodput": 331.9052270916286,
+          "slo_passing": 16,
+          "ttft_p50_ms": 87.09529800398741,
+          "ttft_p99_ms": 137.84361998841632,
+          "itl_p99_ms": 22.748279996449128
+        },
+        {
+          "shape": [
+            128,
+            128
+          ],
+          "batch": 4,
+          "repeat": 1,
+          "requests": 16,
+          "tokens_per_second": 333.2820703310294,
+          "slo_goodput": 333.2820703310294,
+          "slo_passing": 16,
+          "ttft_p50_ms": 82.47685300011653,
+          "ttft_p99_ms": 136.8596240063198,
+          "itl_p99_ms": 22.549472996615805
+        },
+        {
+          "shape": [
+            128,
+            128
+          ],
+          "batch": 4,
+          "repeat": 2,
+          "requests": 16,
+          "tokens_per_second": 328.3975139945711,
+          "slo_goodput": 328.3975139945711,
+          "slo_passing": 16,
+          "ttft_p50_ms": 82.58168600150384,
+          "ttft_p99_ms": 137.19577800657135,
+          "itl_p99_ms": 22.455746002378874
+        }
+      ],
+      "host_protocol_tokens_with_actual_arrays": 13104,
+      "golden_tokens": 320,
+      "concurrent_and_cancel_tokens": 260,
+      "reuse_one_token_requests": 100,
+      "reuse_vector_limit": "100 checked one-token outputs have source assertions and guest aggregate accounting, not individually retained client arrays.",
+      "checked_total": 13852,
+      "request_releases": 304,
+      "static_ELF_limit": "The new d6deb5692 clean-public full ELF/config/image/cubin are retained and verified separately; historical a2 final-public missing ELF remains an A17 historical limit.",
+      "cold_upload_ms": 154.914364
+    }
+  },
+  "VFIO": {
+    "GPU_used": false,
+    "guests_started": 0,
+    "continuation_artifacts": [
+      {
+        "name": "source_bzImage",
+        "path": "/workspaces/kexec/build-stock-buddy/arch/x86/boot/bzImage",
+        "sha256": "d1e61e14def582b944fe0b6737caf9405e4989194331d3f1c07844af23bf7447",
+        "bytes": 14431232,
+        "pass": true
+      },
+      {
+        "name": "receiver_bzImage",
+        "path": "/workspaces/kexec/continuation/target/target",
+        "sha256": "741b4934b34c924fc94ac5c3acffd68a521bad2bb82033b01a8bd3e5cd06f30d",
+        "bytes": 738304,
+        "pass": true
+      },
+      {
+        "name": "source_initramfs",
+        "path": "/workspaces/kexec/continuation/init.cpio.gz",
+        "sha256": "965ea12d7ecb3a641fbb032d792bc2bc59ef7a13901e67e2830216f2650fbbeb",
+        "bytes": 169648539,
+        "pass": true
+      },
+      {
+        "name": "publisher",
+        "path": "/workspaces/kexec/continuation/module/publish.ko",
+        "sha256": "318660e5d79e43760316a67697aa9f24d298513831b8ac5bfaf7552bc45d7731",
+        "bytes": 13760,
+        "pass": true
+      },
+      {
+        "name": "producer",
+        "path": "/workspaces/kexec/continuation/root/dps-producer",
+        "sha256": "17ee843b1e6a50a24a76a34eb0431de1edda9007d08da5311a9ebfeee1b36142",
+        "bytes": 29912,
+        "pass": true
+      },
+      {
+        "name": "nvidia_driver",
+        "path": "/workspaces/kexec/continuation/root/nvidia.ko",
+        "sha256": "d9f45d4c463854eed78f1a964a95be17e0b07161ac8aa7c3ba4737ef855fb51e",
+        "bytes": 27969392,
+        "pass": true
+      },
+      {
+        "name": "nvidia_uvm",
+        "path": "/workspaces/kexec/continuation/root/nvidia-uvm.ko",
+        "sha256": "f149133d66487eb3f21e52545d4ec7848cf62213750a1b41c629f8ccea88adc6",
+        "bytes": 3627072,
+        "pass": true
+      },
+      {
+        "name": "weights",
+        "path": "/workspaces/megakernel/qwen3-fp16.bin",
+        "sha256": "191b151da365da620a5e553dcf2ec8ea87bcd9e7af9c02505ec69cfd4cffbef0",
+        "bytes": 1192235008,
+        "pass": true
+      },
+      {
+        "name": "cubin",
+        "path": "/workspaces/kexec/continuation/continuation.cubin",
+        "sha256": "f5f4e06fe26376d9931ceeac1608d27d0ce523e3fbec993c6716c4c0ca255988",
+        "bytes": 152440,
+        "pass": true
+      },
+      {
+        "name": "derived_gpu_source",
+        "path": "/workspaces/kexec/continuation/continuation.cu",
+        "sha256": "14eff1c1e202cc5d2a33c4d0dca7a34e05888fb0b568201348007bde579f71c9",
+        "bytes": 48638,
+        "pass": true
+      }
+    ],
+    "native_attempts": [
+      {
+        "run": "/workspaces/kernels/20261102T053554Z-native-prefill",
+        "pass": false,
+        "entry": "_fwd_kernel",
+        "boot_hash_matches": true,
+        "xid13": false,
+        "copy_pass_lines": 0
+      },
+      {
+        "run": "/workspaces/kernels/20261102T054557Z-native-prefill",
+        "pass": false,
+        "entry": "_fwd_kernel",
+        "boot_hash_matches": true,
+        "xid13": true,
+        "copy_pass_lines": 0
+      },
+      {
+        "run": "/workspaces/kernels/20261102T060135Z-native-prefill",
+        "pass": false,
+        "entry": "_fwd_kernel",
+        "boot_hash_matches": true,
+        "xid13": true,
+        "copy_pass_lines": 0
+      },
+      {
+        "run": "/workspaces/kernels/20261102T061234Z-native-prefill",
+        "pass": false,
+        "entry": "_fwd_kernel",
+        "boot_hash_matches": true,
+        "xid13": true,
+        "copy_pass_lines": 0
+      },
+      {
+        "run": "/workspaces/kernels/20261102T061621Z-native-prefill",
+        "pass": false,
+        "entry": "_fwd_kernel",
+        "boot_hash_matches": true,
+        "xid13": true,
+        "copy_pass_lines": 0
+      },
+      {
+        "run": "/workspaces/kernels/20261102T062239Z-native-prefill",
+        "pass": true,
+        "entry": "_small_copy_kernel",
+        "boot_hash_matches": true,
+        "xid13": false,
+        "copy_pass_lines": 3
+      }
+    ],
+    "native_bindings": [
+      {
+        "name": "native-copy",
+        "driver_cubin_path": "/workspaces/kernels/20261102T061714Z-capture/module-229-60.cubin",
+        "driver_cubin_sha256": "e51b6b5828220e7a7bf8bda6211b92d9e985f909a4dab17076127bad71a4c65b",
+        "compiler_cubin_sha256": "e2831577dedf8ee5ac51c5ba116bfcac266cb8534ca31a70dd4f16dc472a370a",
+        "driver_equals_compiler": false
+      },
+      {
+        "name": "native-prefill",
+        "driver_cubin_path": "/workspaces/kernels/20261102T054631Z-capture/module-230-45.cubin",
+        "driver_cubin_sha256": "c609cd92cead2f539d3e2e4b380ccbfe6d05b754d89fd5db0d1fde6b2d367000",
+        "compiler_cubin_sha256": "f19de7d914e67fbcf34431281822b99a2dc4c859c96bb5ac1c7f6fdff284af0d",
+        "driver_equals_compiler": false
+      }
+    ],
+    "retained_logs": [
+      {
+        "path": "/workspaces/kernels/20261102T044640Z-capture/cublas.log.gz",
+        "logical_bytes": 9981,
+        "logical_sha256": "1e2d9200693b89e2d30c757ca234c3d64a06c366ef32c1694d1e93d007c0a430",
+        "pass": true
+      },
+      {
+        "path": "/workspaces/kernels/20261102T044640Z-capture/cublaslt.log.gz",
+        "logical_bytes": 3088,
+        "logical_sha256": "5da835d938d6f6e19d04be98d35814cc8e32acc7f6eb6f76a5fa76d762f4d86c",
+        "pass": true
+      },
+      {
+        "path": "/workspaces/kernels/20261102T051747Z-capture/cublas.log.gz",
+        "logical_bytes": 109736020,
+        "logical_sha256": "8f066862182e4d9fb52dda4fff1e03bd72391445c730dcba63b46c54cf9ea713",
+        "pass": true
+      },
+      {
+        "path": "/workspaces/kernels/20261102T051747Z-capture/cublaslt.log.gz",
+        "logical_bytes": 34858599,
+        "logical_sha256": "2e65cde11e0092a1cb91f5c33c87be1f26a2510ac10118c098075e6522ecb1b2",
+        "pass": true
+      },
+      {
+        "path": "/workspaces/kernels/20261102T054631Z-capture/cublas.log.gz",
+        "logical_bytes": 109748807,
+        "logical_sha256": "407b91743e18d3789667ca75ea6056a8d081f160ba17a4979114a0bb31364de5",
+        "pass": true
+      },
+      {
+        "path": "/workspaces/kernels/20261102T054631Z-capture/cublaslt.log.gz",
+        "logical_bytes": 34860067,
+        "logical_sha256": "1108060259feed192b0e9bae435386829fda437e1ded79362a4293dbd4ded8e2",
+        "pass": true
+      },
+      {
+        "path": "/workspaces/kernels/20261102T061714Z-capture/cublas.log.gz",
+        "logical_bytes": 109754299,
+        "logical_sha256": "be4011bf8fa10ab49765e8886bedbf0183e897237d8971f3591915c8b86aa229",
+        "pass": true
+      },
+      {
+        "path": "/workspaces/kernels/20261102T061714Z-capture/cublaslt.log.gz",
+        "logical_bytes": 34860067,
+        "logical_sha256": "cad266d98eb9ac2dfcc36127c827d8593b428e727a79269610554f8800b71871",
+        "pass": true
+      }
+    ]
+  },
+  "native_text": [
+    {
+      "name": "native-copy",
+      "text_bytes": 3968,
+      "text_sha256": "2bbf0beffe6f35a249ebbbe00d141adc56d79bc7c82c7e59e8b05dc016a30ce8",
+      "pass": true
+    },
+    {
+      "name": "native-prefill",
+      "text_bytes": 52608,
+      "text_sha256": "4b4ac7dab9c084f35e9fb4096c2cf78c50a185df19ae167a9e870b26b8ba2f04",
+      "pass": true
+    }
+  ],
+  "native_source_subset": {
+    "checked_a2_to_d6_changed_paths": 43,
+    "checked_existing_paths": [
+      {
+        "path": "Documentation/modelos-trim-series.rst",
+        "equal": false
+      },
+      {
+        "path": "arch/x86/kernel/machine_kexec_64.c",
+        "equal": false
+      },
+      {
+        "path": "drivers/acpi/ac.c",
+        "equal": false
+      },
+      {
+        "path": "drivers/acpi/acpi_pad.c",
+        "equal": false
+      },
+      {
+        "path": "drivers/acpi/battery.c",
+        "equal": false
+      },
+      {
+        "path": "drivers/acpi/button.c",
+        "equal": false
+      },
+      {
+        "path": "drivers/acpi/event.c",
+        "equal": false
+      },
+      {
+        "path": "drivers/acpi/processor_driver.c",
+        "equal": false
+      },
+      {
+        "path": "drivers/acpi/thermal.c",
+        "equal": false
+      },
+      {
+        "path": "drivers/hwmon/acpi_power_meter.c",
+        "equal": false
+      },
+      {
+        "path": "drivers/net/virtio_net.c",
+        "equal": false
+      },
+      {
+        "path": "drivers/pci/hotplug/acpiphp_ibm.c",
+        "equal": false
+      },
+      {
+        "path": "drivers/platform/x86/asus-laptop.c",
+        "equal": false
+      },
+      {
+        "path": "drivers/platform/x86/eeepc-laptop.c",
+        "equal": false
+      },
+      {
+        "path": "drivers/platform/x86/lenovo/thinkpad_acpi.c",
+        "equal": false
+      },
+      {
+        "path": "drivers/platform/x86/quickstart.c",
+        "equal": false
+      },
+      {
+        "path": "drivers/platform/x86/samsung-galaxybook.c",
+        "equal": false
+      },
+      {
+        "path": "drivers/platform/x86/sony-laptop.c",
+        "equal": false
+      },
+      {
+        "path": "drivers/platform/x86/toshiba_acpi.c",
+        "equal": false
+      },
+      {
+        "path": "drivers/platform/x86/toshiba_haps.c",
+        "equal": false
+      },
+      {
+        "path": "drivers/platform/x86/wmi.c",
+        "equal": false
+      },
+      {
+        "path": "init/Kconfig",
+        "equal": false
+      },
+      {
+        "path": "init/Makefile",
+        "equal": false
+      },
+      {
+        "path": "init/modelos_l1/launch.c",
+        "equal": false
+      },
+      {
+        "path": "init/modelos_serve/serve_core.c",
+        "equal": true
+      },
+      {
+        "path": "kernel/Kconfig.kexec",
+        "equal": false
+      },
+      {
+        "path": "kernel/Makefile",
+        "equal": false
+      },
+      {
+        "path": "kernel/kexec_handover.c",
+        "equal": false
+      },
+      {
+        "path": "net/core/Makefile",
+        "equal": false
+      },
+      {
+        "path": "net/core/page_pool_user.c",
+        "equal": false
+      },
+      {
+        "path": "net/core/sock.c",
+        "equal": false
+      },
+      {
+        "path": "net/core/sock_diag.c",
+        "equal": false
+      },
+      {
+        "path": "net/ipv4/tcp_metrics.c",
+        "equal": false
+      },
+      {
+        "path": "net/netlink/Makefile",
+        "equal": false
+      },
+      {
+        "path": "net/netlink/af_netlink.c",
+        "equal": false
+      },
+      {
+        "path": "tools/modelos/trim-series",
+        "equal": false
+      }
+    ],
+    "scope": "Diagnostic subset of tracked source, not complete tree equivalence; launch/replay intentionally patched."
+  },
+  "A22_actual_source": [
+    {
+      "path": "arch/x86/kernel/machine_kexec_64.c",
+      "overlay_sha256": "63a1df504a8f9a0fee64dc2393a3ccd666cfb992f492b85f25a951f28d9d4e2c",
+      "advertised_sha256": "a1150a89070d68eebb01a1a558ec3232af961c1bd4867496bd04d7ca4ca62832",
+      "advertised_equal": false,
+      "old_sha256": "63a1df504a8f9a0fee64dc2393a3ccd666cfb992f492b85f25a951f28d9d4e2c",
+      "old_equal": true
+    },
+    {
+      "path": "net/core/sock_diag.c",
+      "overlay_sha256": "d8cffa3cb5a77fc6fec176ae55c40652a8e0eddfc7c8fe9d4bad94397552d3aa",
+      "advertised_sha256": "4cf02e422812edc3cb4b20086dccde8f665a17d44b924cc5fd3e87213e4847d0",
+      "advertised_equal": false,
+      "old_sha256": "d8cffa3cb5a77fc6fec176ae55c40652a8e0eddfc7c8fe9d4bad94397552d3aa",
+      "old_equal": true
+    },
+    {
+      "path": "init/Makefile",
+      "overlay_sha256": "4cb5e142eb99c66e495ca0ae7a6542faaf42240810e9ebf1bfee9bd61f5c9f17",
+      "advertised_sha256": "fd53a3d0854e94640381dd935f72d83e69e40b4c91d2e9a93beaa81253d453e5",
+      "advertised_equal": false,
+      "old_sha256": "4cb5e142eb99c66e495ca0ae7a6542faaf42240810e9ebf1bfee9bd61f5c9f17",
+      "old_equal": true
+    }
+  ],
+  "L2": [
+    {
+      "capsule": "aux-controls",
+      "variant": "group-min",
+      "driver": "63a2392f8f0e53ebe52b60882b09762383070939",
+      "counts": {
+        "sends": 178,
+        "replies": 194,
+        "reads": 1237866,
+        "writes": 19447,
+        "overflow": 0
+      },
+      "artifacts": [
+        {
+          "name": "vmlinux",
+          "path": "/workspaces/traces/l2/native/group-min/vmlinux.gz",
+          "bytes": 110626856,
+          "sha256": "d932acb7e0236b640225e652add3998e3a8dee90939f116367a0ae367716850e",
+          "pass": true
+        },
+        {
+          "name": "bzImage",
+          "path": "/workspaces/traces/l2/native/group-min/bzImage",
+          "bytes": 78447616,
+          "sha256": "0781e558cd79c4781f7492c33f163548850b2d969c27bfef8afb19e8568f806b",
+          "pass": true
+        },
+        {
+          "name": "nvidia-core.o",
+          "path": "/workspaces/traces/l2/native/group-min/nvidia-core.o.gz",
+          "bytes": 21900392,
+          "sha256": "954ad75f18943a485b509b866c8fae0f1364282de6b8125167ba5cb969aba5c1",
+          "pass": true
+        }
+      ]
+    },
+    {
+      "capsule": "aux-controls",
+      "variant": "vaspace-min",
+      "driver": "c4eb54f0885eb2437712e11aa1c6c86a0222f834",
+      "counts": {
+        "sends": 178,
+        "replies": 194,
+        "reads": 1239994,
+        "writes": 19491,
+        "overflow": 0
+      },
+      "artifacts": [
+        {
+          "name": "vmlinux",
+          "path": "/workspaces/traces/l2/native/vaspace-min/vmlinux.gz",
+          "bytes": 110625936,
+          "sha256": "242c382725ba1f83514e6653e20d8392201630d42cf3c92f959508629b600d52",
+          "pass": true
+        },
+        {
+          "name": "bzImage",
+          "path": "/workspaces/traces/l2/native/vaspace-min/bzImage",
+          "bytes": 78443520,
+          "sha256": "8240db449a79723bfcda69952424e63f0a0040c99855ffcefcc915e773d336e4",
+          "pass": true
+        },
+        {
+          "name": "nvidia-core.o",
+          "path": "/workspaces/traces/l2/native/vaspace-min/nvidia-core.o.gz",
+          "bytes": 21887680,
+          "sha256": "28fa15e3d9d112a2b15cfcd970cf66916f01a388e49be267378ce4b7641183f1",
+          "pass": true
+        }
+      ]
+    },
+    {
+      "capsule": "aux-controls",
+      "variant": "event-min",
+      "driver": "c4a41b037e7517ca5683e44f36a0d60a3efaf92b",
+      "counts": {
+        "sends": 178,
+        "replies": 194,
+        "reads": 1235147,
+        "writes": 19447,
+        "overflow": 0
+      },
+      "artifacts": [
+        {
+          "name": "vmlinux",
+          "path": "/workspaces/traces/l2/native/event-min/vmlinux.gz",
+          "bytes": 110625008,
+          "sha256": "77d428143d0c54e2a507ff1a59d951dc42931e0afe6f2030245f6888c8111ed6",
+          "pass": true
+        },
+        {
+          "name": "bzImage",
+          "path": "/workspaces/traces/l2/native/event-min/bzImage",
+          "bytes": 78439424,
+          "sha256": "23a4b067c52337c677222dc0707bbc315f7c3c77df5d1298000e914f09c4e1f4",
+          "pass": true
+        },
+        {
+          "name": "nvidia-core.o",
+          "path": "/workspaces/traces/l2/native/event-min/nvidia-core.o.gz",
+          "bytes": 21877176,
+          "sha256": "cae89b5cb5f75f53208ded9ef68c5dea5dc01e846472e7efd9b99f2aa2c79909",
+          "pass": true
+        }
+      ]
+    },
+    {
+      "capsule": "aux-controls",
+      "variant": "i2c-min",
+      "driver": "bd0f8eaff44c475fd97c603828afc035cc6127ff",
+      "counts": {
+        "sends": 178,
+        "replies": 194,
+        "reads": 1246984,
+        "writes": 19453,
+        "overflow": 0
+      },
+      "artifacts": [
+        {
+          "name": "vmlinux",
+          "path": "/workspaces/traces/l2/native/i2c-min/vmlinux.gz",
+          "bytes": 110625008,
+          "sha256": "0e2b24a52ea6dab306eb9acc3eb56081e94b1324800e6eba8abc714a05a55d3e",
+          "pass": true
+        },
+        {
+          "name": "bzImage",
+          "path": "/workspaces/traces/l2/native/i2c-min/bzImage",
+          "bytes": 78439424,
+          "sha256": "6fc35c293bee2c90287e070ad5abae715ff30b7a8d08283c01010d123ee2aae7",
+          "pass": true
+        },
+        {
+          "name": "nvidia-core.o",
+          "path": "/workspaces/traces/l2/native/i2c-min/nvidia-core.o.gz",
+          "bytes": 21876712,
+          "sha256": "d0502135e7969bbc95ed908764d80e8810048b63bd0a5e6534987555f64fbd85",
+          "pass": true
+        }
+      ]
+    },
+    {
+      "capsule": "client-controls",
+      "variant": "client-min",
+      "driver": "4a591af7ed263f8ed65ac9c7bf86f4ad1e0031d7",
+      "counts": {
+        "sends": 178,
+        "replies": 194,
+        "reads": 1245566,
+        "writes": 19491,
+        "overflow": 0
+      },
+      "artifacts": [
+        {
+          "name": "vmlinux",
+          "path": "/workspaces/traces/l2/native/client-min/vmlinux.gz",
+          "bytes": 110628208,
+          "sha256": "43ae94b7dceb1891e1f99b118a0dc4c65db0f4d480a00d7b12a9ffb94584bb95",
+          "pass": true
+        },
+        {
+          "name": "bzImage",
+          "path": "/workspaces/traces/l2/native/client-min/bzImage",
+          "bytes": 78443520,
+          "sha256": "6573bac0be839846eeff6bb8b478d37e3ee59db7886158638164729f89a2f296",
+          "pass": true
+        },
+        {
+          "name": "nvidia-core.o",
+          "path": "/workspaces/traces/l2/native/client-min/nvidia-core.o.gz",
+          "bytes": 21916632,
+          "sha256": "785e9ebd0910cb2cf8f2cfc0724a669b1bc943595cda5ae213752e2a39bf0088",
+          "pass": true
+        }
+      ]
+    },
+    {
+      "capsule": "display-controls",
+      "variant": "display-min",
+      "driver": "fc1a954bffc7a31d3e462a334c05af2ff98fb3a3",
+      "counts": {
+        "sends": 178,
+        "replies": 194,
+        "reads": 1242587,
+        "writes": 19453,
+        "overflow": 0
+      },
+      "artifacts": [
+        {
+          "name": "vmlinux",
+          "path": "/workspaces/traces/l2/native/display-min/vmlinux.gz",
+          "bytes": 110649520,
+          "sha256": "df2f517b1fd472c5d8f292ad84ee0dca43cae3dbe512857711538951b54984db",
+          "pass": true
+        },
+        {
+          "name": "bzImage",
+          "path": "/workspaces/traces/l2/native/display-min/bzImage",
+          "bytes": 78480384,
+          "sha256": "c60dccf1866a6c21ae41d93d57eda8af13b440a1aaa955b6e89a97d67ff15274",
+          "pass": true
+        },
+        {
+          "name": "nvidia-core.o",
+          "path": "/workspaces/traces/l2/native/display-min/nvidia-core.o.gz",
+          "bytes": 22124168,
+          "sha256": "c17bef55acb334319cc0738d4e816256829ed77cc9ab52238a97149870c58fe2",
+          "pass": true
+        }
+      ]
+    },
+    {
+      "capsule": "unqueried-controls",
+      "variant": "unqueried-controls",
+      "driver": "553943beb00af00d9f715810a9137ab70b7fb6d1",
+      "counts": {
+        "sends": 178,
+        "replies": 194,
+        "reads": 1243034,
+        "writes": 19491,
+        "overflow": 0
+      },
+      "artifacts": [
+        {
+          "name": "vmlinux",
+          "path": "/workspaces/traces/l2/native/unqueried-controls/vmlinux.gz",
+          "bytes": 110604856,
+          "sha256": "55144bafcf43a96d77608afbd74cc6582ba02e88e338845cb1562f1f78bcc85b",
+          "pass": true
+        },
+        {
+          "name": "bzImage",
+          "path": "/workspaces/traces/l2/native/unqueried-controls/bzImage",
+          "bytes": 78390272,
+          "sha256": "f3811bc2a437e6211c828dffd981ccaaf68042da4f50c1def475ed2a8bfedd2d",
+          "pass": true
+        },
+        {
+          "name": "nvidia-core.o",
+          "path": "/workspaces/traces/l2/native/unqueried-controls/nvidia-core.o.gz",
+          "bytes": 21614872,
+          "sha256": "56776bbd7f090164abf2c5eed7f7ad7659a907b512d40e027a28d692f2aa37d1",
+          "pass": true
+        }
+      ]
+    },
+    {
+      "capsule": "unqueried-controls",
+      "variant": "unqueried-controls-pinned",
+      "driver": "553943beb00af00d9f715810a9137ab70b7fb6d1",
+      "counts": {
+        "sends": 178,
+        "replies": 194,
+        "reads": 1245962,
+        "writes": 19491,
+        "overflow": 0
+      },
+      "artifacts": [
+        {
+          "name": "vmlinux",
+          "path": "/workspaces/traces/l2/native/unqueried-controls-pinned/vmlinux.gz",
+          "bytes": 110604856,
+          "sha256": "fa24f5079aa2e0ade4332fc3682e1d899e4b589877b648d65c16a3f8d266b6a2",
+          "pass": true
+        },
+        {
+          "name": "bzImage",
+          "path": "/workspaces/traces/l2/native/unqueried-controls-pinned/bzImage",
+          "bytes": 78390272,
+          "sha256": "5ea0b0487b88e205e8e2f3ff625b067f5df7b97ee810a56ceeb5170550292e53",
+          "pass": true
+        },
+        {
+          "name": "nvidia-core.o",
+          "path": "/workspaces/traces/l2/native/unqueried-controls-pinned/nvidia-core.o.gz",
+          "bytes": 21614872,
+          "sha256": "56776bbd7f090164abf2c5eed7f7ad7659a907b512d40e027a28d692f2aa37d1",
+          "pass": true
+        }
+      ]
+    },
+    {
+      "capsule": "observed-controls",
+      "variant": "observed-controls",
+      "driver": "0e7692e7117be815119d22a6793b58204a7b9010",
+      "counts": {
+        "sends": 178,
+        "replies": 194,
+        "reads": 1229408,
+        "writes": 19453,
+        "overflow": 0
+      },
+      "artifacts": [
+        {
+          "name": "vmlinux",
+          "path": "/workspaces/traces/l2/native/observed-controls/vmlinux.gz",
+          "bytes": 110624280,
+          "sha256": "e6f776479dce3b3ceea58eae7df7a973f6fdb5346cea4cd7827405720c072b56",
+          "pass": true
+        },
+        {
+          "name": "bzImage",
+          "path": "/workspaces/traces/l2/native/observed-controls/bzImage",
+          "bytes": 78431232,
+          "sha256": "6f85a933b1a71431308d152293de8eb8b59fa3f6e152372c801978232425bd70",
+          "pass": true
+        },
+        {
+          "name": "nvidia-core.o",
+          "path": "/workspaces/traces/l2/native/observed-controls/nvidia-core.o.gz",
+          "bytes": 21866096,
+          "sha256": "b99827503d672875b965a782a05ec43a96e200297fa61f693f30e8d82c2f1b7e",
+          "pass": true
+        }
+      ]
+    },
+    {
+      "capsule": "observed-controls",
+      "variant": "observed-controls-pinned",
+      "driver": "0e7692e7117be815119d22a6793b58204a7b9010",
+      "counts": {
+        "sends": 178,
+        "replies": 194,
+        "reads": 1246005,
+        "writes": 19491,
+        "overflow": 0
+      },
+      "artifacts": [
+        {
+          "name": "vmlinux",
+          "path": "/workspaces/traces/l2/native/observed-controls-pinned/vmlinux.gz",
+          "bytes": 110624280,
+          "sha256": "98d72b56719c4dc533245f91205c05d86f91b6e129c4d74bdfd2bd328d83fa5c",
+          "pass": true
+        },
+        {
+          "name": "bzImage",
+          "path": "/workspaces/traces/l2/native/observed-controls-pinned/bzImage",
+          "bytes": 78431232,
+          "sha256": "a3dc5fdcd46993d80b85687d8ab83023b71602fb2756c4a9564147eefc777ed9",
+          "pass": true
+        },
+        {
+          "name": "nvidia-core.o",
+          "path": "/workspaces/traces/l2/native/observed-controls-pinned/nvidia-core.o.gz",
+          "bytes": 21866096,
+          "sha256": "b99827503d672875b965a782a05ec43a96e200297fa61f693f30e8d82c2f1b7e",
+          "pass": true
+        }
+      ]
+    },
+    {
+      "capsule": "bif-replay",
+      "variant": "bif-replay",
+      "driver": "acaf783f19fce17588bbe02e0d2ea4bcbda7d2d0",
+      "counts": {
+        "sends": 177,
+        "replies": 193,
+        "reads": 1241146,
+        "writes": 19445,
+        "overflow": 0
+      },
+      "artifacts": [
+        {
+          "name": "vmlinux",
+          "path": "/workspaces/traces/l2/native/bif-replay/vmlinux.gz",
+          "bytes": 110604920,
+          "sha256": "cad598d675a1b857f9eb7d78cbcf873d24e2a8d6570fb6f39aabca6acf27f131",
+          "pass": true
+        },
+        {
+          "name": "bzImage",
+          "path": "/workspaces/traces/l2/native/bif-replay/bzImage",
+          "bytes": 78390272,
+          "sha256": "b06b71f849bac9c8f677cb6f9aea34b9da4760a181e88733ab448a3336a0e46e",
+          "pass": true
+        },
+        {
+          "name": "nvidia-core.o",
+          "path": "/workspaces/traces/l2/native/bif-replay/nvidia-core.o.gz",
+          "bytes": 21615232,
+          "sha256": "f861922272ca4f69f8bb152aba37873d4c404eda7b091d672220fea6c3435f51",
+          "pass": true
+        }
+      ]
+    },
+    {
+      "capsule": "bif-replay",
+      "variant": "bif-replay-pinned",
+      "driver": "acaf783f19fce17588bbe02e0d2ea4bcbda7d2d0",
+      "counts": {
+        "sends": 177,
+        "replies": 193,
+        "reads": 1235504,
+        "writes": 19489,
+        "overflow": 0
+      },
+      "artifacts": [
+        {
+          "name": "vmlinux",
+          "path": "/workspaces/traces/l2/native/bif-replay-pinned/vmlinux.gz",
+          "bytes": 110604920,
+          "sha256": "ffdd8b7cb693d59fc43d203937a0d4c9ed449c8b86683f8c6389f34e8a6b5795",
+          "pass": true
+        },
+        {
+          "name": "bzImage",
+          "path": "/workspaces/traces/l2/native/bif-replay-pinned/bzImage",
+          "bytes": 78390272,
+          "sha256": "e7f3aeb63a6dad89c44c15073e94d6506259d7b1590ff903dd839bd2ae57fe72",
+          "pass": true
+        },
+        {
+          "name": "nvidia-core.o",
+          "path": "/workspaces/traces/l2/native/bif-replay-pinned/nvidia-core.o.gz",
+          "bytes": 21615232,
+          "sha256": "f861922272ca4f69f8bb152aba37873d4c404eda7b091d672220fea6c3435f51",
+          "pass": true
+        }
+      ]
+    }
+  ],
+  "L2_nm_TCP_artifacts": {
+    "nm": [
+      {
+        "variant": "client-min",
+        "named_rm_union_bytes": 2800670,
+        "removed_percent": 15.631034326941906
+      },
+      {
+        "variant": "display-min",
+        "named_rm_union_bytes": 2854409,
+        "removed_percent": 14.01217032429094
+      },
+      {
+        "variant": "unqueried-controls-pinned",
+        "named_rm_union_bytes": 2724087,
+        "removed_percent": 17.93806389420253
+      },
+      {
+        "variant": "observed-controls-pinned",
+        "named_rm_union_bytes": 2788142,
+        "removed_percent": 16.008434878221443
+      },
+      {
+        "variant": "bif-replay-pinned",
+        "named_rm_union_bytes": 2724239,
+        "removed_percent": 17.933484960310885
+      }
+    ],
+    "public_TCP_artifacts": [
+      {
+        "name": "vmlinux",
+        "path": "/workspaces/artifacts/gpu-l1/d6deb5692-clean-public/vmlinux",
+        "bytes": 142520024,
+        "sha256": "5e35c5e89ca23b19b35ea546624714684a8ae77c122782709c68bb1e9d3ef0b2",
+        "pass": true
+      },
+      {
+        "name": "arch/x86/boot/bzImage",
+        "path": "/workspaces/artifacts/gpu-l1/d6deb5692-clean-public/arch/x86/boot/bzImage",
+        "bytes": 95843328,
+        "sha256": "401f86032393bfc996bf0d2a9a303bb5172f4355d021f062ddba797f5f8ecd93",
+        "pass": true
+      },
+      {
+        "name": ".config",
+        "path": "/workspaces/artifacts/gpu-l1/d6deb5692-clean-public/.config",
+        "bytes": 55947,
+        "sha256": "8e7ec0ac1d03690a01b2074ffaa6082bdfc30d29dd020dc11391d443b0581c0a",
+        "pass": true
+      },
+      {
+        "name": "source.patch",
+        "path": "/workspaces/artifacts/gpu-l1/d6deb5692-clean-public/source.patch",
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "pass": true
+      },
+      {
+        "name": "parallel.cubin",
+        "path": "/workspaces/artifacts/gpu-l1/d6deb5692-clean-public/parallel.cubin",
+        "bytes": 458584,
+        "sha256": "dc7a9463a543f1b5d8b668d409ad863ae32fc4c1af031427d22ce66830a69123",
+        "pass": true
+      }
+    ]
+  },
+  "L2_regeneration": [
+    {
+      "variant": "group-min",
+      "all_common_fields_equal": true,
+      "capsule_only_fields": [],
+      "generator_only_fields": []
+    },
+    {
+      "variant": "vaspace-min",
+      "all_common_fields_equal": true,
+      "capsule_only_fields": [],
+      "generator_only_fields": []
+    },
+    {
+      "variant": "event-min",
+      "all_common_fields_equal": true,
+      "capsule_only_fields": [],
+      "generator_only_fields": []
+    },
+    {
+      "variant": "i2c-min",
+      "all_common_fields_equal": true,
+      "capsule_only_fields": [],
+      "generator_only_fields": []
+    },
+    {
+      "variant": "client-min",
+      "all_common_fields_equal": true,
+      "capsule_only_fields": [],
+      "generator_only_fields": []
+    },
+    {
+      "variant": "display-min",
+      "all_common_fields_equal": true,
+      "capsule_only_fields": [],
+      "generator_only_fields": []
+    },
+    {
+      "variant": "unqueried-controls",
+      "all_common_fields_equal": true,
+      "capsule_only_fields": [],
+      "generator_only_fields": [
+        "context"
+      ]
+    },
+    {
+      "variant": "unqueried-controls-pinned",
+      "all_common_fields_equal": true,
+      "capsule_only_fields": [],
+      "generator_only_fields": []
+    },
+    {
+      "variant": "observed-controls",
+      "all_common_fields_equal": true,
+      "capsule_only_fields": [],
+      "generator_only_fields": []
+    },
+    {
+      "variant": "observed-controls-pinned",
+      "all_common_fields_equal": true,
+      "capsule_only_fields": [],
+      "generator_only_fields": []
+    },
+    {
+      "variant": "bif-replay",
+      "all_common_fields_equal": true,
+      "capsule_only_fields": [],
+      "generator_only_fields": []
+    },
+    {
+      "variant": "bif-replay-pinned",
+      "all_common_fields_equal": true,
+      "capsule_only_fields": [],
+      "generator_only_fields": []
+    }
+  ],
+  "wire_regeneration": {
+    "bif": {
+      "exact_generator_equal": true
+    },
+    "fifo": {
+      "status": "prerequisite failure",
+      "error": "joint2/tape.bin unavailable at literal documented path; previous audited bytes remain historical"
+    }
+  },
+  "current_TCP_entry_audit": {
+    "file": "/workspaces/artifacts/gpu-l1/d6deb5692-clean-public/vmlinux",
+    "default_user_gdt": {
+      "4": "0x0",
+      "5": "0x0",
+      "6": "0x0"
+    },
+    "remaining_user_entry_symbols": [],
+    "cpu_syscall_return_instructions": [],
+    "kernel_iret_instructions": 6,
+    "definition": "Static final-ELF check, not a runtime transition counter or hardware proof. Kernel IRET remains for IRQ/NMI return."
+  },
+  "links": {
+    "local": 2316,
+    "broken": [
+      {
+        "file": "README.md",
+        "line": 63,
+        "target": "docs/gpu-serve/l2.md#unlinking-unqueried-tables-unqueried-controls-latest-accepted-boundary",
+        "status": "missing_anchor"
+      },
+      {
+        "file": "README.md",
+        "line": 63,
+        "target": "docs/gpu-serve/l2.md#reproduce-the-latest-checkpoint-and-the-remaining-replay-work",
+        "status": "missing_anchor"
+      },
+      {
+        "file": "docs/repo-layout.md",
+        "line": 126,
+        "target": "gpu-serve/l2.md#unlinking-unqueried-tables-unqueried-controls-latest-accepted-boundary",
+        "status": "missing_anchor"
+      },
+      {
+        "file": "serve/gpu-l2/results/README.md",
+        "line": 84,
+        "target": "../../../docs/gpu-serve/l2.md#unlinking-unqueried-tables-unqueried-controls-latest-accepted-boundary",
+        "status": "missing_anchor"
+      }
+    ],
+    "artifact_rows": 0,
+    "artifact_failures": [],
+    "external": 2688,
+    "external_status": {
+      "200": 289,
+      "inaccessible": 2399
+    },
+    "commit_candidates": 608,
+    "json_errors": []
+  },
+  "inventory": {
+    "rows": 2348,
+    "failures": []
+  },
+  "delta": {
+    "unchanged_open_finding_sources": [
+      {
+        "path": "AGENTS.md",
+        "unchanged": true,
+        "sha256": "99b6850c123a918566aea300c674b0162457c0f850f14a4b5ff8a5f45b7163df"
+      },
+      {
+        "path": "CONTRIBUTING.md",
+        "unchanged": true,
+        "sha256": "d731a83f2b79c337c0e9c6fb49a987366be5b4a5d4956eb2e7c7a9b39f38ead0"
+      },
+      {
+        "path": "serve/kernels/capture-elf.h",
+        "unchanged": true,
+        "sha256": "0a7a2c35c4d7832c613a1c6e3e4d15838d4ead6c58ff11302d97e15a527e3b4a"
+      },
+      {
+        "path": "serve/perf/bench.py",
+        "unchanged": true,
+        "sha256": "64099cb1182f06147a951ca2b1a9b58089a56428054bdd423947358dc2c2f84c"
+      },
+      {
+        "path": "serve/perf/trace.py",
+        "unchanged": true,
+        "sha256": "26c8cc5409d5e402a7b99f9afca25e590cc727c6f5458a7514795489193e03af"
+      },
+      {
+        "path": "serve/serve_core.c",
+        "unchanged": true,
+        "sha256": "94ff299411adf21918de1a6b4d478a2d28ff3bb471ec29ff714ce4cb574dfb17"
+      }
+    ],
+    "new_tracked_compiled_binaries": [],
+    "path_count": 402
+  },
+  "A22_CPU_reproducer": {
+    "executed": "unchanged first Python block extracted from build-native.sh at3179efb twice",
+    "source_after_checkout": "source-generation-2\n",
+    "reused_build_source": "source-generation-1\n",
+    "stale_copy_reproduced": true,
+    "GPU_used": false
+  },
+  "publication_scope": {
+    "publication_parent": "e4d048e3b619ff8abdcd829c06786088db8016bc",
+    "paths": [
+      "README.md",
+      "docs/README.md",
+      "docs/audit/evidence/README.md",
+      "docs/gpu-serve/evidence-index.md",
+      "docs/gpu-serve/kexec.md",
+      "docs/gpu-serve/l1-throughput-alpin-fp32-inputs-boot.log",
+      "docs/gpu-serve/l1-throughput-alpin-fp32-inputs-checked.json",
+      "docs/gpu-serve/l1-throughput-alpin-fp32-inputs-result.json",
+      "docs/gpu-serve/l1.md",
+      "docs/gpu-serve/l2.md",
+      "docs/kernel-trim/README.md",
+      "docs/kernel-trim/notifications.md",
+      "docs/kernel-trim/notifications/README.md",
+      "docs/kernel-trim/notifications/before-callers.json",
+      "docs/kernel-trim/notifications/before-pointers.json",
+      "docs/kernel-trim/notifications/callback-roots.json",
+      "docs/kernel-trim/notifications/consumer-decisions.json",
+      "docs/kernel-trim/notifications/dispatch-roots.json",
+      "docs/kernel-trim/notifications/dispatch/bloat.txt",
+      "docs/kernel-trim/notifications/dispatch/cold-boots.log",
+      "docs/kernel-trim/notifications/dispatch/serve-client.json",
+      "docs/kernel-trim/notifications/dispatch/serve-run.json",
+      "docs/kernel-trim/notifications/dispatch/validation.json",
+      "docs/kernel-trim/notifications/dispatch/warm-kho.log",
+      "docs/kernel-trim/notifications/inactive-upstream.json",
+      "docs/kernel-trim/notifications/inventory.json",
+      "docs/kernel-trim/notifications/main-sync.json",
+      "docs/kernel-trim/notifications/normal-controls.json",
+      "docs/kernel-trim/notifications/probe-expectation-correction.json",
+      "docs/kernel-trim/notifications/producer-decisions.json",
+      "docs/kernel-trim/notifications/producers/bloat.txt",
+      "docs/kernel-trim/notifications/producers/cold-boots.log",
+      "docs/kernel-trim/notifications/producers/serve-client.json",
+      "docs/kernel-trim/notifications/producers/serve-run.json",
+      "docs/kernel-trim/notifications/producers/validation.json",
+      "docs/kernel-trim/notifications/producers/warm-kho.log",
+      "docs/kernel-trim/notifications/public-cpu-boot.log",
+      "docs/kernel-trim/notifications/public-cpu.json",
+      "docs/kernel-trim/notifications/publication.json",
+      "docs/kernel-trim/notifications/remaining-controls.json",
+      "docs/kernel-trim/notifications/retired-cache-reclaim.json",
+      "docs/kernel-trim/notifications/selected-uevent-call-sites.json",
+      "docs/kernel-trim/notifications/series-application.json",
+      "docs/kernel-trim/notifications/shallow-ancestry.json",
+      "docs/kernel-trim/notifications/summary.json",
+      "docs/kernel-trim/notifications/thermal-probe-control.json",
+      "docs/kernel-trim/notifications/thermal-probe-control.log",
+      "docs/kernel-trim/notifications/thermal-probe-public.json",
+      "docs/kernel-trim/notifications/thermal-probe-public.log",
+      "docs/kernel-trim/notifications/thermal-probe.json",
+      "docs/kernel-trim/notifications/thermal-probe.log",
+      "docs/kernel-trim/notifications/thermal/bloat.txt",
+      "docs/kernel-trim/notifications/thermal/cold-boots.log",
+      "docs/kernel-trim/notifications/thermal/serve-client.json",
+      "docs/kernel-trim/notifications/thermal/serve-run.json",
+      "docs/kernel-trim/notifications/thermal/validation.json",
+      "docs/kernel-trim/notifications/thermal/warm-kho.log",
+      "docs/kernel-trim/serving-rebase.md",
+      "docs/megakernel/batching/README.md",
+      "docs/megakernel/batching/model.json",
+      "docs/megakernel/batching/reference.json",
+      "docs/proposals/decisions-review.md",
+      "docs/proposals/design-draft.md",
+      "docs/proposals/paper-outline.md",
+      "docs/proposals/review-notes.md",
+      "docs/repo-layout.md",
+      "docs/test-plan.md",
+      "docs/test-results/2026-11-01-065633Z-3417787/evidence-index.md",
+      "docs/test-results/2026-11-01-072903Z-3482952/evidence-index.md",
+      "docs/test-results/2026-11-01-072903Z-3482952/evidence/host-check.json",
+      "docs/test-results/2026-11-01-072903Z-3482952/evidence/integration-boot.log",
+      "docs/test-results/2026-11-01-072903Z-3482952/evidence/integration-build.log",
+      "docs/test-results/2026-11-01-072903Z-3482952/evidence/integration-client.log",
+      "docs/test-results/2026-11-01-072903Z-3482952/evidence/integration-controller.log",
+      "docs/test-results/2026-11-01-072903Z-3482952/evidence/integration-results.json",
+      "docs/test-results/2026-11-01-072903Z-3482952/evidence/integration-static.json",
+      "docs/test-results/2026-11-01-072903Z-3482952/evidence/integration-stop.log",
+      "docs/test-results/2026-11-01-072903Z-3482952/evidence/kernel-entry-audit.log",
+      "docs/test-results/2026-11-01-072903Z-3482952/evidence/kernel-image.json",
+      "docs/test-results/2026-11-01-072903Z-3482952/evidence/kernel-profiles.json",
+      "docs/test-results/2026-11-01-072903Z-3482952/evidence/kernel-series.json",
+      "docs/test-results/2026-11-01-072903Z-3482952/evidence/kernel-series.log",
+      "docs/test-results/2026-11-01-072903Z-3482952/evidence/modelos-trim-cpu-boot.log",
+      "docs/test-results/2026-11-01-072903Z-3482952/evidence/modelos-trim-cpu-build.log",
+      "docs/test-results/2026-11-01-072903Z-3482952/evidence/modelos-trim-cpu-entry-audit.log",
+      "docs/test-results/2026-11-01-072903Z-3482952/evidence/modelos-trim-cpu-image.json",
+      "docs/test-results/2026-11-01-072903Z-3482952/evidence/modelos-trim-cpu-rust-boot.log",
+      "docs/test-results/2026-11-01-072903Z-3482952/evidence/modelos-trim-cpu-rust-build.log",
+      "docs/test-results/2026-11-01-072903Z-3482952/evidence/modelos-trim-cpu-rust-entry-audit.log",
+      "docs/test-results/2026-11-01-072903Z-3482952/evidence/modelos-trim-cpu-rust-image.json",
+      "docs/test-results/2026-11-01-072903Z-3482952/evidence/numerics.json",
+      "docs/test-results/2026-11-01-072903Z-3482952/evidence/reference.json",
+      "docs/test-results/2026-11-01-072903Z-3482952/evidence/unit-host.log",
+      "docs/test-results/2026-11-01-072903Z-3482952/evidence/unit-numerics.log",
+      "docs/test-results/2026-11-01-072903Z-3482952/evidence/unit-reference.log",
+      "docs/test-results/2026-11-01-072903Z-3482952/input-retention.json",
+      "docs/test-results/2026-11-01-072903Z-3482952/integration.json",
+      "docs/test-results/2026-11-01-072903Z-3482952/kernel.json",
+      "docs/test-results/2026-11-01-072903Z-3482952/owner-handoff.md",
+      "docs/test-results/2026-11-01-072903Z-3482952/post-run-source-check.json",
+      "docs/test-results/2026-11-01-072903Z-3482952/run.json",
+      "docs/test-results/2026-11-01-072903Z-3482952/runner.log",
+      "docs/test-results/2026-11-01-072903Z-3482952/source-provenance.json",
+      "docs/test-results/2026-11-01-072903Z-3482952/summary.md",
+      "docs/test-results/2026-11-01-072903Z-3482952/unit.json",
+      "docs/test-results/2026-11-01-073012Z-performance/result.json",
+      "docs/test-results/2026-11-01-073012Z-performance/summary.md",
+      "docs/test-results/2026-11-01-all.json",
+      "docs/test-results/2026-11-01-all.md",
+      "docs/test-results/2026-11-01-cpu-summary.json",
+      "docs/test-results/2026-11-01-gpu-status.json",
+      "docs/test-results/2026-11-01-integration.json",
+      "docs/test-results/2026-11-01-integration.md",
+      "docs/test-results/2026-11-01-kernel.json",
+      "docs/test-results/2026-11-01-kernel.md",
+      "docs/test-results/2026-11-01-lane-handoff.md",
+      "docs/test-results/2026-11-01-performance.json",
+      "docs/test-results/2026-11-01-summary.md",
+      "docs/test-results/2026-11-01-unit.json",
+      "docs/test-results/2026-11-01-unit.md",
+      "docs/test-results/README.md",
+      "docs/test-results/retention-index.md",
+      "kernel/measure.py",
+      "kernel/patches/README.md",
+      "kernel/sources.env",
+      "kernel/test-thermal.py",
+      "kernel/thermal-probe.c",
+      "serve/gpu-kexec/experiments/tcp/README.md",
+      "serve/gpu-kexec/experiments/tcp/evidence-index.md",
+      "serve/gpu-kexec/experiments/tcp/image-audit.json",
+      "serve/gpu-kexec/experiments/tcp/linux.config",
+      "serve/gpu-kexec/experiments/tcp/matrix/linux-1/boot.log",
+      "serve/gpu-kexec/experiments/tcp/matrix/linux-1/client.json",
+      "serve/gpu-kexec/experiments/tcp/matrix/linux-1/result-original-checker.json",
+      "serve/gpu-kexec/experiments/tcp/matrix/linux-1/result.json",
+      "serve/gpu-kexec/experiments/tcp/matrix/linux-2/boot.log",
+      "serve/gpu-kexec/experiments/tcp/matrix/linux-2/client.json",
+      "serve/gpu-kexec/experiments/tcp/matrix/linux-2/result-original-checker.json",
+      "serve/gpu-kexec/experiments/tcp/matrix/linux-2/result.json",
+      "serve/gpu-kexec/experiments/tcp/matrix/linux-3/boot.log",
+      "serve/gpu-kexec/experiments/tcp/matrix/linux-3/client.json",
+      "serve/gpu-kexec/experiments/tcp/matrix/linux-3/result-original-checker.json",
+      "serve/gpu-kexec/experiments/tcp/matrix/linux-3/result.json",
+      "serve/gpu-kexec/experiments/tcp/matrix/modelos-1/boot.log",
+      "serve/gpu-kexec/experiments/tcp/matrix/modelos-1/client.json",
+      "serve/gpu-kexec/experiments/tcp/matrix/modelos-1/result.json",
+      "serve/gpu-kexec/experiments/tcp/matrix/modelos-2/boot.log",
+      "serve/gpu-kexec/experiments/tcp/matrix/modelos-2/client.json",
+      "serve/gpu-kexec/experiments/tcp/matrix/modelos-2/result.json",
+      "serve/gpu-kexec/experiments/tcp/matrix/modelos-3/boot.log",
+      "serve/gpu-kexec/experiments/tcp/matrix/modelos-3/client.json",
+      "serve/gpu-kexec/experiments/tcp/matrix/modelos-3/result.json",
+      "serve/gpu-kexec/experiments/tcp/modelos.config",
+      "serve/gpu-kexec/experiments/tcp/plan-review.md",
+      "serve/gpu-kexec/experiments/tcp/plan.md",
+      "serve/gpu-kexec/experiments/tcp/preflight-slow-hello/boot.log",
+      "serve/gpu-kexec/experiments/tcp/preflight-slow-hello/client.json",
+      "serve/gpu-kexec/experiments/tcp/preflight-slow-hello/result.json",
+      "serve/gpu-kexec/experiments/tcp/preparation/build-2.log",
+      "serve/gpu-kexec/experiments/tcp/preparation/build-3.log",
+      "serve/gpu-kexec/experiments/tcp/preparation/build.log",
+      "serve/gpu-kexec/experiments/tcp/provenance.json",
+      "serve/gpu-kexec/experiments/tcp/raw-sha256.json",
+      "serve/gpu-kexec/experiments/tcp/result-review.md",
+      "serve/gpu-kexec/experiments/tcp/summary.json",
+      "serve/gpu-kexec/tcp/analyze.py",
+      "serve/gpu-kexec/tcp/build.sh",
+      "serve/gpu-kexec/tcp/client.py",
+      "serve/gpu-kexec/tcp/network.config",
+      "serve/gpu-kexec/tcp/producer.c",
+      "serve/gpu-kexec/tcp/publish.c",
+      "serve/gpu-kexec/tcp/request.h",
+      "serve/gpu-kexec/tcp/run.py",
+      "serve/gpu-kexec/tcp/wire.h",
+      "serve/gpu-l1/throughput/alpin-control.py",
+      "serve/gpu-l2/bar2-evidence.py",
+      "serve/gpu-l2/build-native.sh",
+      "serve/gpu-l2/results/README.md",
+      "serve/gpu-l2/results/bar2-observation.json",
+      "serve/megakernel/batch-reference.py"
+    ],
+    "count": 180,
+    "acceptance": "Deferred; not independently accepted by frozen91236bd audit."
+  },
+  "CPU_reproduction": {
+    "capture_prepare": {
+      "command": "bash serve/kernels/prepare.sh; python3 serve/kernels/provenance.py",
+      "exit": 0,
+      "seconds": 12,
+      "scope": "isolated output/init tree; CUDA/CUPTI headers and unchanged installed source check; no GPU API execution"
+    },
+    "native_fresh": {
+      "public_linux": "d6deb5692e3ea5fe4d792997f3b6e262057b95a8",
+      "public_nvidia": "3751c47901dccc668830e38f8970c06788a4e314",
+      "command": "MODELOS_KERNEL_FIXTURE=copy bash serve/kernels/build-native.sh",
+      "missing_ignored_driver_link": {
+        "exit": 2,
+        "seconds": 6
+      },
+      "after_audit_only_driver_link": {
+        "exit": 2,
+        "seconds": 95,
+        "error": "undefined sock_diag_register, sock_diag_unregister, sock_diag_register_inet_compat, sock_diag_save_cookie, sock_diag_put_meminfo, __netlink_dump_start, sock_diag_check_cookie"
+      },
+      "manual_diag_retry": {
+        "exit": 143,
+        "seconds": 837,
+        "scope": "Audit scratch INET_DIAG disabled only; original script then stopped during observed storage I/O pressure, not a successful build. No product changes."
+      }
+    },
+    "audit_setup_failures": [
+      "An initial isolated bind-mount arrangement made os.link return EXDEV; corrected the audit mount layout, no product edit.",
+      "An incomplete audit archive lacked image.py; restored exact frozen inputs before the measured6s/95s failures."
+    ],
+    "optional_AOT_compile": "Frozen continuation source hash checked and compiler produced ptxas diagnostics; completed command receipt/bit-identity not yet available under storage pressure, not counted as a successful fresh cubin reproduction."
+  },
+  "infrastructure": {
+    "GPU_workspace_IO_PSI": {
+      "some_avg10": 92.93,
+      "full_avg10": 77.6,
+      "some_avg60": 91.13,
+      "full_avg60": 75.42
+    },
+    "memory_available_KiB": 52087036,
+    "own_optional_retry_SIGTERM_roots": [
+      1637068
+    ],
+    "own_signalled_processes": [
+      1637068,
+      1637073,
+      1637260,
+      1637263,
+      1637264,
+      1637571,
+      1637816
+    ],
+    "scope": "Only positively identified audit-owned optional build processes; uninterruptible I/O may defer signal delivery. No owner process/guest/GPU lock or storage cleanup touched."
+  },
+  "handoff": {
+    "owners": [
+      "serve",
+      "mega",
+      "kernels",
+      "perf",
+      "trim",
+      "test",
+      "repo",
+      "design",
+      "claude",
+      "kexec",
+      "l2"
+    ],
+    "transport": "Existing controller/dev/VFIO file queues",
+    "consumption": "unverified"
+  },
+  "source_provenance": {
+    "public_commits": [
+      {
+        "name": "measured_receiver",
+        "commit": "7da29421d7fc2e3fe168e517c47641e91131891d",
+        "exists": true
+      },
+      {
+        "name": "receiver_forwardport",
+        "commit": "f6cd885db6f743c57f5034b7c88b039aaa575d21",
+        "exists": true
+      },
+      {
+        "name": "integrated_kernel",
+        "commit": "75d460bb9b2f6c45036c75f008f5e94404ae80e5",
+        "exists": true
+      }
+    ],
+    "request_ABI_equal": true,
+    "request_ABI_sha256": "d0cd077b467574792b3b8770be5901f3f23f793535fd285cb4288a6e6b5fa984",
+    "capture_build_exit_seconds": [
+      0,
+      12
+    ],
+    "verified_copied_source_rows": 22,
+    "raw_file": "/workspaces/logs/audit/20261101-continuation-native/source-provenance.json"
+  }
+}
