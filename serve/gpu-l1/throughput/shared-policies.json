@@ -1,0 +1,18 @@
+{
+  "format": "SM120 QMD 5.0 shared-memory policy",
+  "small": {
+    "min": 3,
+    "max": 26,
+    "target": 5,
+    "source": "serve/gpu-l1/launch/graph-parallel.json"
+  },
+  "large": {
+    "min": 17,
+    "max": 26,
+    "target": 26,
+    "source_raw": "/workspaces/traces/l1/20261102-001827/events.bin",
+    "source": "CUDA graph qwen_parallel, 20584 compiler shared bytes plus 1024 ABI bytes",
+    "source_raw_sha256": "463e2e1c7dcfa96143dd52722abe2186644d90f8bf6fed89b8db5645564bc386"
+  },
+  "note": "Allocation size alone is insufficient. Large static-shared kernels also require the witnessed SM min/max/target configuration. Instruction bytes remain untouched."
+}

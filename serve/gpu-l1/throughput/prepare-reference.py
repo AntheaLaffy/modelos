@@ -16,6 +16,12 @@ new='''    uint64_t begin=now();int status=p_cuGraphLaunch(executable,stream);ui
     uint64_t gpu_ns=*(volatile uint64_t *)(q+14)-*(volatile uint64_t *)(q+12);
     printf("THROUGHPUT_CUDA_STEP case=%u position=%u inputs=%u output=%u cpu_ns=%llu submit_ns=%llu gpu_ns=%llu measured=%u\\n",c,position,inputs,outputs,(unsigned long long)(done-begin),(unsigned long long)(submitted-begin),(unsigned long long)gpu_ns,serial>2);'''
 assert old in source;source=source.replace(old,new)
+if a.stage in ('prefill','prefill-exact'):
+ source=source.replace('p_cuMemAlloc_v2(&state,64UL<<20)','p_cuMemAlloc_v2(&state,512UL<<20)').replace('state+0x3b10000','state+0x1d100000').replace('logits=state+0x3c00000','logits=state+0x1e000000')
+ old_submit='q[2]=position<inputs?input[position]:result;q[3]=position;q[0]=++serial;'
+ new_submit=old_submit+'q[7]=0;q[8]=0;if(position<inputs){unsigned batch=inputs-position;if(batch>16)batch=16;q[7]=batch;q[8]=position+batch==inputs;for(unsigned t=0;t<batch;t++)q[2048+t]=input[position+t];position+=batch-1;}'
+ assert old_submit in source;source=source.replace(old_submit,new_submit)
+
 source=source.replace('printf("GRAPH_QWEN_PASS cases=5 tokens=%u steps=%u\\n",matched,serial);','printf("GRAPH_QWEN_PASS cases=6 tokens=%u steps=%u\\n",matched,serial);')
 (out/'reference.c').write_text(source)
 subprocess.run(['python3',str(R/'serve/gpu-l1/image.py'),'golden',str(R/'docs/gpu-serve/l1-parallel-128-reference.json'),str(out/'perf-golden.h')],check=True)

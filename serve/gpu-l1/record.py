@@ -16,6 +16,14 @@ RAW.mkdir(parents=True,exist_ok=False)
 parser=argparse.ArgumentParser()
 parser.add_argument('--omit-control',type=lambda x:int(x,0),action='append',default=[])
 parser.add_argument('--build',type=Path)
+parser.add_argument('--reference-root',type=Path)
+parser.add_argument('--record-full',action='store_true')
+parser.add_argument('--prefill-tile',type=int,choices=[16,64],default=16)
+parser.add_argument('--variant',type=Path)
+parser.add_argument('--extended',action='store_true')
+parser.add_argument('--grid-multiplier',type=int,choices=[1,2,3],default=1)
+parser.add_argument('--block',type=int,choices=[128,256,512],default=256)
+parser.add_argument('--batch-prefill',action='store_true')
 parser.add_argument('--name')
 parser.add_argument('--expect',default='L1_PERSISTENT_PASS requests=1 words=32 first=7 last=100')
 parser.add_argument('--timeout',type=int,default=300)
@@ -44,6 +52,13 @@ args=['qemu-system-x86_64','-machine','q35,accel=kvm','-cpu','host,host-phys-bit
       '-chardev',f'file,id=l1,path={RAW}/events.bin',
       '-device','virtio-serial-pci','-device','virtserialport,chardev=l1,name=modelos.l1']
 for device in DEVICES:args+=['-device',f'vfio-pci,host={device}']
+if options.reference_root and not options.record_full:args[args.index('-append')+1]+=' l1_reference_no_record=1'
+args[args.index('-append')+1]+=' l1_reference_tile='+str(options.prefill_tile)
+if options.reference_root:args+=['-virtfs',f'local,path={options.reference_root},mount_tag=reference,security_model=none,readonly=on']
+if options.variant:args[args.index('-append')+1]+=' l1_reference_cubin='+str(options.variant)
+args[args.index('-append')+1]+=' l1_reference_grid_multiplier='+str(options.grid_multiplier)+' l1_reference_block='+str(options.block)
+if options.extended:args[args.index('-append')+1]+=' l1_reference_extended=1'
+if options.batch_prefill:args[args.index('-append')+1]+=' l1_reference_batch=1'
 if options.workspace_readonly:args+=['-virtfs','local,path=/workspaces,mount_tag=workspace,security_model=none,readonly=on']
 name='l1-record' if not options.omit_control else 'l1-ablate-'+'-'.join(f'{c:08x}' for c in sorted(options.omit_control))
 if options.name:name=options.name
@@ -54,6 +69,8 @@ record={'classification':'temporary full-stack L1 recording reference',
         'before':before,'command':args,'raw_directory':str(RAW),
         'artifacts':(BUILD/'SHA256SUMS').read_text().splitlines(),
         'omit_controls':[hex(c) for c in options.omit_control]}
+record['recording']=not options.reference_root or options.record_full
+if options.variant:record['variant_sha256']=hashlib.sha256(options.variant.read_bytes()).hexdigest()
 started=time.monotonic()
 with (RAW/'boot.log').open('w',buffering=1) as log:
     log.write('L1_REFERENCE_QEMU '+json.dumps(args)+'\n')

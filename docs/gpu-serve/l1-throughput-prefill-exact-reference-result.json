@@ -1,0 +1,95 @@
+{
+  "classification": "temporary full-stack L1 recording reference",
+  "before": {
+    "0000:02:00.0": {
+      "vendor": "0x10de",
+      "driver": "vfio-pci"
+    },
+    "0000:02:00.1": {
+      "vendor": "0x10de",
+      "driver": "vfio-pci"
+    },
+    "0000:00:0d.0": {
+      "vendor": "0x8086",
+      "driver": "vfio-pci"
+    },
+    "0000:00:0d.2": {
+      "vendor": "0x8086",
+      "driver": "vfio-pci"
+    }
+  },
+  "command": [
+    "qemu-system-x86_64",
+    "-machine",
+    "q35,accel=kvm",
+    "-cpu",
+    "host,host-phys-bits=on",
+    "-global",
+    "q35-pcihost.pci-hole64-size=128G",
+    "-smp",
+    "4",
+    "-m",
+    "8192",
+    "-nographic",
+    "-no-reboot",
+    "-monitor",
+    "none",
+    "-net",
+    "none",
+    "-kernel",
+    "/boot/vmlinuz-6.12.113+deb13-amd64",
+    "-initrd",
+    "/workspaces/build/gpu-serve/throughput/prefill-exact/init.cpio.gz",
+    "-append",
+    "console=ttyS0 panic=-1 loglevel=6 l1_reference_workload=parallel",
+    "-chardev",
+    "file,id=l1,path=/workspaces/traces/l1/20261102-003731/events.bin",
+    "-device",
+    "virtio-serial-pci",
+    "-device",
+    "virtserialport,chardev=l1,name=modelos.l1",
+    "-device",
+    "vfio-pci,host=0000:02:00.0",
+    "-device",
+    "vfio-pci,host=0000:02:00.1",
+    "-device",
+    "vfio-pci,host=0000:00:0d.0",
+    "-device",
+    "vfio-pci,host=0000:00:0d.2",
+    "-virtfs",
+    "local,path=/workspaces,mount_tag=workspace,security_model=none,readonly=on"
+  ],
+  "raw_directory": "/workspaces/traces/l1/20261102-003731",
+  "artifacts": [
+    "b2946b2e6a7e06ce33dbe59c042a171e4cc61d5998fd62aabc177619ae8fca4c  /workspaces/build/gpu-serve/throughput/prefill-exact/parallel.cubin",
+    "b2c33743a1ff77aca805746ab3eaba8869db7b50c064a360435d161225ad2b50  /workspaces/build/gpu-serve/throughput/prefill-exact/launch-reference",
+    "aab19f41c895f4b8f27e4a652a650ce2f2bf93cb3fc6bd7ec1d0c43f7c4d7736  /workspaces/build/gpu-serve/throughput/prefill-exact/init.cpio.gz"
+  ],
+  "omit_controls": [],
+  "qemu_exit": 0,
+  "wall_seconds": 12.895231429996784,
+  "after": {
+    "0000:02:00.0": {
+      "vendor": "0x10de",
+      "driver": "vfio-pci"
+    },
+    "0000:02:00.1": {
+      "vendor": "0x10de",
+      "driver": "vfio-pci"
+    },
+    "0000:00:0d.0": {
+      "vendor": "0x8086",
+      "driver": "vfio-pci"
+    },
+    "0000:00:0d.2": {
+      "vendor": "0x8086",
+      "driver": "vfio-pci"
+    }
+  },
+  "needs_host_reboot": false,
+  "expected_marker": "GRAPH_QWEN_PASS cases=6 tokens=448",
+  "persistent_pass": true,
+  "reference_pass": true,
+  "trace_bytes": 65501744,
+  "trace_sha256": "a52b84cc7562a067552785ce12f68fc1b6b168e6ca70f853b4665ea19816f9c5"
+}

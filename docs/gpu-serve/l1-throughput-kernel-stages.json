@@ -1,0 +1,339 @@
+{
+  "pass": true,
+  "conditions": "stock driver 615.78.08, RTX5090, 8GiB/4vCPU, exclusive flock; unlocked clocks; one checked pass per cubin; kernel globaltimer, no TCP; CUDA synchronize host window, logs outside window",
+  "stages": {
+    "baseline": {
+      "pass": true,
+      "golden_tokens": 448,
+      "measurements": {
+        "five_prompt_decode": {
+          "gpu_work_ms_mean": 31.369463974603175,
+          "gpu_work_ms_sum": 9881.381152,
+          "host_window_ms_mean": 31.381347666666667,
+          "samples": 315
+        },
+        "128_decode": {
+          "gpu_work_ms_mean": 91.96328818897638,
+          "gpu_work_ms_sum": 11679.3376,
+          "host_window_ms_mean": 91.97535307874017,
+          "samples": 127
+        },
+        "128_prefill": {
+          "gpu_work_ms_mean": 34.666075,
+          "gpu_work_ms_sum": 4437.2576,
+          "host_window_ms_mean": 34.6778334453125,
+          "samples": 128
+        }
+      },
+      "raw_directory": "/workspaces/traces/l1/20261101-235442",
+      "trace_sha256": "95385d1e3bb7026573ba6aabfac07c42830e881af2d2a42b30862a40383275f4",
+      "recording": true
+    },
+    "attention": {
+      "pass": true,
+      "golden_tokens": 448,
+      "measurements": {
+        "five_prompt_decode": {
+          "gpu_work_ms_mean": 6.951976533333333,
+          "gpu_work_ms_sum": 2189.872608,
+          "host_window_ms_mean": 6.962828628571429,
+          "samples": 315
+        },
+        "128_decode": {
+          "gpu_work_ms_mean": 8.457591937007875,
+          "gpu_work_ms_sum": 1074.114176,
+          "host_window_ms_mean": 8.468429929133858,
+          "samples": 127
+        },
+        "128_prefill": {
+          "gpu_work_ms_mean": 7.029103,
+          "gpu_work_ms_sum": 899.725184,
+          "host_window_ms_mean": 7.039979875,
+          "samples": 128
+        }
+      },
+      "raw_directory": "/workspaces/traces/l1/20261102-003145",
+      "trace_sha256": "b8cad84e2fe07d25d595ea54a0b68aea29fe4293a6b4a17a6be1fd2b8088d0f7",
+      "recording": true
+    },
+    "normfusion": {
+      "pass": true,
+      "golden_tokens": 448,
+      "measurements": {
+        "five_prompt_decode": {
+          "gpu_work_ms_mean": 3.569109536507937,
+          "gpu_work_ms_sum": 1124.269504,
+          "host_window_ms_mean": 3.5799442984126983,
+          "samples": 315
+        },
+        "128_decode": {
+          "gpu_work_ms_mean": 5.078107464566929,
+          "gpu_work_ms_sum": 644.919648,
+          "host_window_ms_mean": 5.088830393700788,
+          "samples": 127
+        },
+        "128_prefill": {
+          "gpu_work_ms_mean": 3.64775175,
+          "gpu_work_ms_sum": 466.912224,
+          "host_window_ms_mean": 3.6585944765625,
+          "samples": 128
+        }
+      },
+      "raw_directory": "/workspaces/traces/l1/20261102-004548",
+      "trace_sha256": "2f5632603bd2b9cebee6f817710c0a8d490494ece601163dc314ddfc2ef756ec",
+      "recording": true
+    },
+    "barrier": {
+      "pass": true,
+      "golden_tokens": 448,
+      "measurements": {
+        "five_prompt_decode": {
+          "gpu_work_ms_mean": 3.6243392,
+          "gpu_work_ms_sum": 1141.666848,
+          "host_window_ms_mean": 3.635369184126984,
+          "samples": 315
+        },
+        "128_decode": {
+          "gpu_work_ms_mean": 5.130462236220472,
+          "gpu_work_ms_sum": 651.568704,
+          "host_window_ms_mean": 5.141678527559055,
+          "samples": 127
+        },
+        "128_prefill": {
+          "gpu_work_ms_mean": 3.70294675,
+          "gpu_work_ms_sum": 473.977184,
+          "host_window_ms_mean": 3.71393284375,
+          "samples": 128
+        }
+      },
+      "raw_directory": "/workspaces/traces/l1/20261102-001350",
+      "trace_sha256": "6c4517d809d76a47e94f94bda8e9a84cb725f0ae14a2fb2c23041b2173049958",
+      "recording": true
+    },
+    "splitk": {
+      "pass": true,
+      "golden_tokens": 448,
+      "measurements": {
+        "five_prompt_decode": {
+          "gpu_work_ms_mean": 3.90292673015873,
+          "gpu_work_ms_sum": 1229.42192,
+          "host_window_ms_mean": 3.913777968253968,
+          "samples": 315
+        },
+        "128_decode": {
+          "gpu_work_ms_mean": 5.397807622047243,
+          "gpu_work_ms_sum": 685.521568,
+          "host_window_ms_mean": 5.408675645669292,
+          "samples": 127
+        },
+        "128_prefill": {
+          "gpu_work_ms_mean": 3.97798,
+          "gpu_work_ms_sum": 509.18144,
+          "host_window_ms_mean": 3.9889806484375,
+          "samples": 128
+        }
+      },
+      "raw_directory": "/workspaces/traces/l1/20261102-001428",
+      "trace_sha256": "31aeb111e620d96699261ed41c11dc7a4708c9229a71912bec27089c84bb051b",
+      "recording": true
+    },
+    "tensor": {
+      "pass": true,
+      "golden_tokens": 448,
+      "measurements": {
+        "five_prompt_decode": {
+          "gpu_work_ms_mean": 7.454098488888889,
+          "gpu_work_ms_sum": 2348.041024,
+          "host_window_ms_mean": 7.465838723809523,
+          "samples": 315
+        },
+        "128_decode": {
+          "gpu_work_ms_mean": 9.056397858267717,
+          "gpu_work_ms_sum": 1150.162528,
+          "host_window_ms_mean": 9.06932720472441,
+          "samples": 127
+        },
+        "128_prefill": {
+          "gpu_work_ms_mean": 7.53961075,
+          "gpu_work_ms_sum": 965.070176,
+          "host_window_ms_mean": 7.5515988984375,
+          "samples": 128
+        }
+      },
+      "raw_directory": "/workspaces/traces/l1/20261102-001827",
+      "trace_sha256": "463e2e1c7dcfa96143dd52722abe2186644d90f8bf6fed89b8db5645564bc386",
+      "recording": true
+    },
+    "prefill-exact": {
+      "pass": true,
+      "golden_tokens": 448,
+      "measurements": {
+        "five_prompt_decode": {
+          "gpu_work_ms_mean": 3.477247796825397,
+          "gpu_work_ms_sum": 1095.333056,
+          "host_window_ms_mean": 3.494330250793651,
+          "samples": 315
+        },
+        "128_decode": {
+          "gpu_work_ms_mean": 4.983809763779528,
+          "gpu_work_ms_sum": 632.94384,
+          "host_window_ms_mean": 5.000904228346457,
+          "samples": 127
+        },
+        "128_prefill": {
+          "gpu_work_ms_mean": 9.2507,
+          "gpu_work_ms_sum": 74.0056,
+          "host_window_ms_mean": 9.269808,
+          "samples": 8
+        }
+      },
+      "raw_directory": "/workspaces/traces/l1/20261102-003731",
+      "trace_sha256": "a52b84cc7562a067552785ce12f68fc1b6b168e6ca70f853b4665ea19816f9c5",
+      "recording": true
+    },
+    "cg": {
+      "pass": true,
+      "golden_tokens": 448,
+      "measurements": {
+        "five_prompt_decode": {
+          "gpu_work_ms_mean": 5.371838374603175,
+          "gpu_work_ms_sum": 1692.129088,
+          "host_window_ms_mean": 5.38032213968254,
+          "samples": 315
+        },
+        "128_decode": {
+          "gpu_work_ms_mean": 6.873112692913386,
+          "gpu_work_ms_sum": 872.885312,
+          "host_window_ms_mean": 6.881564779527559,
+          "samples": 127
+        },
+        "128_prefill": {
+          "gpu_work_ms_mean": 5.44471475,
+          "gpu_work_ms_sum": 696.923488,
+          "host_window_ms_mean": 5.4530723828125,
+          "samples": 128
+        }
+      },
+      "raw_directory": "/workspaces/traces/l1/20261102-013226",
+      "trace_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "recording": false
+    },
+    "cg64": {
+      "pass": true,
+      "golden_tokens": 448,
+      "measurements": {
+        "five_prompt_decode": {
+          "gpu_work_ms_mean": 4.555409574603175,
+          "gpu_work_ms_sum": 1434.954016,
+          "host_window_ms_mean": 4.570033914285715,
+          "samples": 315
+        },
+        "128_decode": {
+          "gpu_work_ms_mean": 6.144178897637795,
+          "gpu_work_ms_sum": 780.31072,
+          "host_window_ms_mean": 6.158778322834645,
+          "samples": 127
+        },
+        "128_prefill": {
+          "gpu_work_ms_mean": 29.81312,
+          "gpu_work_ms_sum": 59.62624,
+          "host_window_ms_mean": 29.829495,
+          "samples": 2
+        }
+      },
+      "raw_directory": "/workspaces/traces/l1/20261102-012930",
+      "trace_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "recording": false
+    },
+    "tree64": {
+      "pass": true,
+      "golden_tokens": 448,
+      "measurements": {
+        "five_prompt_decode": {
+          "gpu_work_ms_mean": 3.386098488888889,
+          "gpu_work_ms_sum": 1066.621024,
+          "host_window_ms_mean": 3.4013232095238095,
+          "samples": 315
+        },
+        "128_decode": {
+          "gpu_work_ms_mean": 4.906746456692914,
+          "gpu_work_ms_sum": 623.1568,
+          "host_window_ms_mean": 4.9219282677165355,
+          "samples": 127
+        },
+        "128_prefill": {
+          "gpu_work_ms_mean": 28.50528,
+          "gpu_work_ms_sum": 57.01056,
+          "host_window_ms_mean": 28.5212205,
+          "samples": 2
+        }
+      },
+      "raw_directory": "/workspaces/traces/l1/20261102-014028",
+      "trace_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "recording": false
+    },
+    "tree64-reduce": {
+      "pass": true,
+      "golden_tokens": 448,
+      "measurements": {
+        "five_prompt_decode": {
+          "gpu_work_ms_mean": 3.5309054984126984,
+          "gpu_work_ms_sum": 1112.235232,
+          "host_window_ms_mean": 3.546117361904762,
+          "samples": 315
+        },
+        "128_decode": {
+          "gpu_work_ms_mean": 5.113962330708661,
+          "gpu_work_ms_sum": 649.473216,
+          "host_window_ms_mean": 5.129622574803149,
+          "samples": 127
+        },
+        "128_prefill": {
+          "gpu_work_ms_mean": 28.8688,
+          "gpu_work_ms_sum": 57.7376,
+          "host_window_ms_mean": 28.88518,
+          "samples": 2
+        }
+      },
+      "raw_directory": "/workspaces/traces/l1/20261102-013501",
+      "trace_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "recording": false
+    }
+  },
+  "torch_control": {
+    "torch.float32/five_prompts": {
+      "mean_gpu_ms": 4.317398657117571,
+      "samples": 315,
+      "equal_cases": 5,
+      "cases": 5,
+      "correct_tokens": 320
+    },
+    "torch.float32/128": {
+      "mean_gpu_ms": 4.3168851784833775,
+      "samples": 127,
+      "equal_cases": 1,
+      "cases": 1,
+      "correct_tokens": 128
+    },
+    "torch.bfloat16/five_prompts": {
+      "mean_gpu_ms": 3.4161829577551948,
+      "samples": 315,
+      "equal_cases": 2,
+      "cases": 5,
+      "correct_tokens": 164
+    },
+    "torch.bfloat16/128": {
+      "mean_gpu_ms": 3.4076056649365762,
+      "samples": 127,
+      "equal_cases": 1,
+      "cases": 1,
+      "correct_tokens": 128
+    }
+  },
+  "torch_conditions": "HF eager model with StaticCache256, SDPA, decode captured in CUDA Graph, TF32 disabled; prefill/input-position-mask updates and token readback outside the per-step event window; cache lengths restored after warm-up/capture",
+  "limits": [
+    "GPU-work controls are not end-to-end serving throughput",
+    "FP32 is the accepted arithmetic; BF16 timing is contextual because some token sequences differ",
+    "faster kernels alone do not establish an OS advantage"
+  ]
+}
