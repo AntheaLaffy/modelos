@@ -1,5 +1,5 @@
 # integration: PASS
 
-Run `2026-11-01-065633Z-3417787`, source `f645cc7d230805ee3c4e2bb5e45e8044a08a9374`. Duration 287.6 s.
+Run `2026-11-01-072903Z-3482952`, source `3179efb92dcddc9d4a615c75d0c9262da5c61b5e`. Duration 211.3 s.
 
-[Per-run receipt](2026-11-01-065633Z-3417787/integration.json); [source/static/runtime proof](2026-11-01-065633Z-3417787/source-provenance.json).
+[Per-run receipt](2026-11-01-072903Z-3482952/integration.json); [source/static/runtime proof](2026-11-01-072903Z-3482952/source-provenance.json).

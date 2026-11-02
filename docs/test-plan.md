@@ -362,17 +362,35 @@ The latest read-only GPU-owner snapshot is in
 [test-results/2026-11-01-gpu-status.json](test-results/2026-11-01-gpu-status.json).
 The optimized DPS native gate checks 1792 tokens on each compatible-binary
 Linux/ModelOS path; observed B1 rates 546.170/550.292 tok/s are an unlocked-clock
-component comparison, not C1. The copied production small-copy operator passes,
-but production attention fails natively with Xid 13/timeout despite a passing
-stock-CUDA control. Kernels/L1 owns that failure. L2's latest fixed fixture
-removes 17.94% of named RM text while retaining 82.06%; it still does not pass
-standalone RM-free replay. These owner publications do not mark the delivered
-GPU wrappers as executed by this lane.
+component comparison. The newer 53-input serving-corpus check rejects both
+unchanged static and parallel-prefill extensions (51/53 full cases each);
+removing final-logit rounding also fails (50/53). The test lane independently
+recomputed the committed actual/expected arrays and checked the original five
+against the CPU reference; broader reference generation/GPU execution remain
+owner evidence. These failures do not invalidate the narrower six-case gate,
+but no qualified serving rate or C1 follows. Serve/mega owns the failures.
+The copied production small-copy operator passes, but production attention
+fails natively with Xid 13/timeout despite a passing stock-CUDA control;
+kernels/L1 owns that failure. Latest L2 BIF replay replaces one query, retaining
+82.07% of named RM text and live bootstrap/context/memory services. It still
+does not pass standalone RM-free replay. These owner publications do not mark
+the delivered GPU wrappers as executed by this lane.
+
+A newer [external TCP handoff](../serve/gpu-kexec/experiments/tcp/README.md)
+now delivers 2688 logical tokens/1536 new receiver tokens across three ModelOS
+and three same-core full-Linux successors. ACK/dedup and stale-generation
+rejection pass for a trusted six-request/single-client planned switch. Observed
+client pause medians are 0.475s/1.355s, with diagnostic boot/retry differences;
+this is supporting C2 data-plane/transport evidence, not C1 or production C2.
+RM ownership, request cancel/resource retirement, repeated handoff and durable
+multi-client delivery remain open. The explicit Alpin FP32 stock candidate
+also now passes 53/53 service inputs (2640 tokens); native execution and an
+eligible timing rate remain absent. This does not qualify original BF16.
 
 | Claim in governing design | Suite/evidence that would demonstrate it | Current status |
 | --- | --- | --- |
 | C1: model-aware ownership improves machine resource use at a fixed serving SLO | `performance`: same Core/backend ModelOS versus strongest tuned Linux, fixed serving SLO/load, background LoRA progress, P99/goodput and total machine costs; also test design section 0's 1.3x best-system goodput/step-time objective against the strongest supported engines | **Not demonstrated.** Protocol only, not run, including the added prefill/mixed/offload scenes and quote-48 engine qualification. CPU request scheduling and lane-recorded L1 token equality are prerequisites, not C1 benefit. |
-| C2: model state lifetime independent of runtime/kernel | `gpu-k1` checked retained-state reconstruction plus cold/reload and matched Linux controls; resident queue continuation needs its separate owner protocol and lifecycle/ownership evidence. Distinguish data survival, live data plane and complete context/control-plane adoption. | **Partial owner evidence, full C2 unqualified.** K1 request KV/cursor resumes; matched Linux/ModelOS kernel-replacement controls retain actual KV (120 checked tokens) but boot/driver differences block OS attribution. Later resident continuation passes 24/24 new tokens across three guests, pause median 3.715 s, preserving a live GPU queue/VRAM without new RM. About 14.994 GiB of a 16 GiB guest remains quarantined until exit; The earlier DPS/TMA whole-request matrix is now supplemented by the [K-owner token-boundary experiment](../serve/gpu-kexec/experiments/continuation/README.md): six positive guests at output splits 8/32 and one malformed-cursor rejection, 1968 actual resumed-token comparisons, kexec-to-first-valid-token medians about 0.403 s at 100-ms polling. This one-way data-plane result returns 12.746–12.829 GiB of source-free RAM while retaining 2.165–2.248 GiB outside scratch. It does not demonstrate external streaming delivery, restartable Request ledger/cancel/release or full context adoption. Epoch/cancel/reclaim, RM control-plane import and gateway/IOMMU lifecycle remain unqualified. Earlier fresh-RM WPR2 failure remains separate. No GPU run by test lane. |
+| C2: model state lifetime independent of runtime/kernel | `gpu-k1` checked retained-state reconstruction plus cold/reload and matched Linux controls; resident queue continuation needs its separate owner protocol and lifecycle/ownership evidence. Distinguish data survival, live data plane and complete context/control-plane adoption. | **Partial owner evidence, full C2 unqualified.** K1 request KV/cursor resumes; matched Linux/ModelOS kernel-replacement controls retain actual KV (120 checked tokens) but boot/driver differences block OS attribution. Later resident continuation passes 24/24 new tokens across three guests, pause median 3.715 s, preserving a live GPU queue/VRAM without new RM. About 14.994 GiB of a 16 GiB guest remains quarantined until exit; The earlier DPS/TMA whole-request matrix is now supplemented by the [K-owner token-boundary experiment](../serve/gpu-kexec/experiments/continuation/README.md): six positive guests at output splits 8/32 and one malformed-cursor rejection, 1968 actual resumed-token comparisons, kexec-to-first-valid-token medians about 0.403 s at 100-ms polling. This one-way data-plane result returns 12.746–12.829 GiB of source-free RAM while retaining 2.165–2.248 GiB outside scratch. That serial experiment does not demonstrate external delivery; the newer TCP owner protocol below separately qualifies bounded reconnect/ACK/dedup. Restartable cancel/resource retirement and full context adoption remain open. Epoch/cancel/reclaim, RM control-plane import and complete gateway/IOMMU lifecycle remain unqualified; the bounded TCP path above is separately positive. Earlier fresh-RM WPR2 failure remains separate. No GPU run by test lane. |
 | C3: load-time protection in one privileged address space | Future `isolation` adversarial spatial/temporal ownership suite, then paired checks-on/off overhead; reject cross-request/stale-generation/late-DMA accesses and preserve victim golden outputs | **Deferred, not demonstrated.** Operator quote 41/design section 0 removes isolation from current requirements. The stub launches nothing and is not a CPU/performance acceptance gate. Normal token equality, arena balance and Rust compilation do not establish C3. |
 
 The November 1 lane reports record L1 5x64 equality, four overlapping GPU
@@ -383,7 +401,7 @@ failure are in the dated summary under `docs/test-results/`; historical
 October 31 static failures remain immutable.
 
 The [latest consolidated CPU rerun](test-results/2026-11-01-summary.md),
-`2026-11-01-065633Z-3417787` at `f645cc7d`, is **PASS**. Unit and 23-patch
+`2026-11-01-072903Z-3482952` at `3179efb9`, is **PASS**. Unit and 23-patch
 C/Rust source/build/static/KVM checks pass at trim `c32c72bb`; source
 tree `fcc8d67ccfc56129a5450ea0df855c8b82915804` matches `docs/kernel-trim/genl/series-application.json`.
 Serving `d6deb569` now passes source equality,

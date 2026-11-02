@@ -1,0 +1,132 @@
+{
+  "base": "2ff600d29ee478d0a8d46ef8a58afb5e038fe692",
+  "fork": "https://github.com/yunwei37/linux.git",
+  "branch": "modelos/v6.18.57",
+  "target": "c32c72bb350c2b291bf7e1928dfd46188e01a14e",
+  "reconstructed_tree": "fcc8d67ccfc56129a5450ea0df855c8b82915804",
+  "series": [
+    {
+      "commit": "f7ffed0bbbae90e435d224fcc5802161daef8ac4",
+      "subject": "kernel: add built-in privileged workers without user init",
+      "patch_sha256": "133598516d50206133182818d0900d65472e652c38e5d9fe4bc3b0225abba3b0"
+    },
+    {
+      "commit": "ae7ee0f9fb6a6d9da8f9982f0384990445d664bb",
+      "subject": "rust: enter ModelOS after initcalls",
+      "patch_sha256": "71bdd9928081c27f8b0f6533166655ef75d552149016b2157443150d16972518"
+    },
+    {
+      "commit": "915f1376af63310db031fd973ee81e56dc368394",
+      "subject": "x86: remove user syscall entry and return paths in kernel-only builds",
+      "patch_sha256": "0f6b999126915aae8c3caa567fcacb3f85ce600ebad8d2735d4a2aea0597f18f"
+    },
+    {
+      "commit": "73ae10c617992734732ab7da20f7688253cbd9cc",
+      "subject": "kernel: remove user address spaces and VFS roots",
+      "patch_sha256": "b310d51d880a74b90d41b38ae634842bac084b919dbc564c1a53b06b0162bd8b"
+    },
+    {
+      "commit": "5ad25cae0e4a81d605a8fad6749e2f2b5eafbd29",
+      "subject": "drivers: integrate built-in NVIDIA RM without filesystem firmware fallback",
+      "patch_sha256": "fc05113946f886745f4f85619d29a1a099cb551b30c55e057a99beef131d8f68"
+    },
+    {
+      "commit": "53f3f30bdd96f69c1f6990f9a1fcb97509d4543a",
+      "subject": "kernel: remove residual user copy and frame construction",
+      "patch_sha256": "4e30b4fb8e97e1a4099bb39f49655b8c28dd959ddc7ae79130bb3e28399c5ecd"
+    },
+    {
+      "commit": "d0a6c9fd58abcc22e5c15f0fe90a46d1d029e772",
+      "subject": "kernel: remove user identity caches, signal queues and process groups",
+      "patch_sha256": "24752ca85f34ab364baf5b81b8dd89133c2ccb0e7dd65e63daae43f3fc384725"
+    },
+    {
+      "commit": "b4a80d1a3e10cd1585888d2317306aca2ed2feba",
+      "subject": "fork: keep the native clone syscall when kernel-only specialization is off",
+      "patch_sha256": "28db187c5508358395d2692b173e4432f9eb6c0f56a9fa58fbee2f188af793d7"
+    },
+    {
+      "commit": "9ecd8efd56dc52aec84140c4af86d92f579d70e7",
+      "subject": "kernel: remove residual user-only FPU, prctl and fork helper bodies",
+      "patch_sha256": "82384cf98df5715ed6bfc1ed6e049c7c5273cd52b15fd70d15749b76d13d4273"
+    },
+    {
+      "commit": "80f07dc9512651d2f90b405e9acf6b19d57c56cf",
+      "subject": "net: specialize sockets and iterators for kernel-only execution",
+      "patch_sha256": "2898af77b27e393efa785eb176fc4219b00ac02d1962399635049adcd48c6912"
+    },
+    {
+      "commit": "096922622e9895141580fde8ab6a8b638d604b69",
+      "subject": "kernel: omit the unused system-call helper compilation unit",
+      "patch_sha256": "1a4be26f31f480c31c4f2475d77e77520bccea73963cee9500cdf0f077021e99"
+    },
+    {
+      "commit": "0f92600c8f802ed10daf259566f1f6ac0c274137",
+      "subject": "lib: exclude VFS pointer formatting from kernel-only images",
+      "patch_sha256": "fd5759dc1487cb200abc20632cfef3c0c83ccf95ddbdfa9052ed27209194fe7c"
+    },
+    {
+      "commit": "05ce6d169ec6cbbd124c3795912f008e6cdbe7dd",
+      "subject": "mm: exclude user VMA flag formatting from kernel-only builds",
+      "patch_sha256": "c11350e3ea899ad43a369ddc777914a29f09ced72c04531b6c358080b5b8b20f"
+    },
+    {
+      "commit": "5c3f6d8659aed34c694b266a93724f42cdb55e0d",
+      "subject": "modelos: remove user event input and Netlink socket addressing",
+      "patch_sha256": "84b29cac8b0e65463d7537e1109b431a1917e6d71f7ce8455a88e6dfea30c341"
+    },
+    {
+      "commit": "99201c68e96fa6e3da7cc63fc3f785a05ab9c628",
+      "subject": "modelos: exclude public Netlink registration and thermal control",
+      "patch_sha256": "c9ee4e79002e7eec0b853da970785a1200a69791f12d23358679e50851fb399f"
+    },
+    {
+      "commit": "17b6f0490f95c622579352c2aca6db96bb34c1ae",
+      "subject": "modelos: omit Generic Netlink controller user queries",
+      "patch_sha256": "048567249964965cdd583ed85fa4415394a53966bb20269137517f32e12fd504"
+    },
+    {
+      "commit": "020c20a403046e32e1bbe33a42ae748d69c8393c",
+      "subject": "modelos: exclude bus and driver sysfs control callbacks",
+      "patch_sha256": "1789ec5b23a4917c0bcc7bd809778389f00b09e0d14beadd1a4474c515796c89"
+    },
+    {
+      "commit": "1dcbc0e62af413efce27e2ada5473e95f48ce7de",
+      "subject": "modelos: exclude device and class sysfs attribute dispatch",
+      "patch_sha256": "d5590c1955220fe4e67579c1247d58a086e99c695fe27acb354240109a2de9e7"
+    },
+    {
+      "commit": "9fe7bf88e01a04ac7c83531162c0322899b553b6",
+      "subject": "modelos: delete Generic Netlink user receive and socket hooks",
+      "patch_sha256": "397407ee78615118a214af373c2760f5d42cfc2b64ba7a99fb784c1a111fcf4c"
+    },
+    {
+      "commit": "4e3a2f89e3c4c589c62b73e98a907fe2f21ad040",
+      "subject": "modelos: exclude rtnetlink commands and unconsumed request machinery",
+      "patch_sha256": "e202593da80bdb915883f6dc6050ee461b3c2ee85af37075e236fdd221cf8110"
+    },
+    {
+      "commit": "3b79ee48c80c48117221ad2deb5c2de917aa322e",
+      "subject": "modelos: exclude netdev and TCP metrics Netlink frontends",
+      "patch_sha256": "c340afb07fab7ac32cd2fc8c3b5d9d4a135e47ce82024abf99be46c31fc3a1c7"
+    },
+    {
+      "commit": "5998ade9354979965fb4d65640b5f3a255a1479c",
+      "subject": "modelos: exclude ACPI user Netlink event producers",
+      "patch_sha256": "048f5939b17a767ed7404d6cfdd9936da5496823c5f60395af6612b7914c1d65"
+    },
+    {
+      "commit": "6107b8db66a7ea84b9a9eaf6b03acd2d8ad8d756",
+      "subject": "modelos: omit consumerless Generic Netlink and request dumps",
+      "patch_sha256": "b9be59b1f770384d6f1db8f201a85eb60afe9035b8ce20e9c80c78aa5279b3ad"
+    }
+  ],
+  "mode": "canonical source-only export",
+  "expected_tree": "fcc8d67ccfc56129a5450ea0df855c8b82915804",
+  "expected_tree_record": "/workspaces/repository/docs/kernel-trim/genl/series-application.json",
+  "builder_reference_head": "c32c72bb350c2b291bf7e1928dfd46188e01a14e",
+  "source_worktree_differs_from_full_fork": true,
+  "pass_criterion": "Canonical patches apply to pristine base; recorded source tree verified when available; build/static/KVM checks follow",
+  "source": "/workspaces/src/linux-series",
+  "pass": true
+}

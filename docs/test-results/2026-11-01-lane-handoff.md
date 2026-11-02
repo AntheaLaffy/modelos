@@ -1,8 +1,8 @@
-# CPU test run 2026-11-01-065633Z-3417787
+# CPU test run 2026-11-01-072903Z-3482952
 
-Overall **PASS**, clean committed snapshot `f645cc7d230805ee3c4e2bb5e45e8044a08a9374`.
+Overall **PASS**, clean committed snapshot `3179efb92dcddc9d4a615c75d0c9262da5c61b5e`.
 Command: `JOBS=4 tests/run.sh all`, `yunwei356/modelos-dev` on lab.
-unit PASS 124.1s; kernel PASS 318.8s; integration PASS 287.6s.
+unit PASS 106.1s; kernel PASS 263.6s; integration PASS 211.3s.
 
 The official 23-patch deletion export applies to pristine v6.18.57. All ordered
 patch hashes and tree `fcc8d67ccfc56129a5450ea0df855c8b82915804` match the trim record
@@ -25,10 +25,10 @@ execute at CPL 0/mm=none, with zero sampled user address spaces. QEMU exits 0.
 These are domain counters and bounded functional tests, not a general kernel
 allocation-leak proof, production soak or performance advantage.
 
-[Exact source/hashes/counters](2026-11-01-065633Z-3417787/source-provenance.json),
-[static receipt](2026-11-01-065633Z-3417787/evidence/integration-static.json),
-[full token/runtime results](2026-11-01-065633Z-3417787/evidence/integration-results.json),
-[build output](2026-11-01-065633Z-3417787/evidence/integration-build.log), [suite receipts](2026-11-01-065633Z-3417787/run.json).
+[Exact source/hashes/counters](2026-11-01-072903Z-3482952/source-provenance.json),
+[static receipt](2026-11-01-072903Z-3482952/evidence/integration-static.json),
+[full token/runtime results](2026-11-01-072903Z-3482952/evidence/integration-results.json),
+[build output](2026-11-01-072903Z-3482952/evidence/integration-build.log), [suite receipts](2026-11-01-072903Z-3482952/run.json).
 The prior 052518Z source mismatch and older static/storage failures keep their
 literal verdicts; commit 9483b04's synchronization is now tested in this run.
 No GPU was accessed; performance remains not_run. C1 unproved, C2 partial
@@ -43,12 +43,12 @@ Owner handoffs (repository publication; owner consumption is not asserted):
   separately; no composed copied-kernel Qwen service is qualified.
 - Mega/L1: optimized native DPS has a bounded six-case/1792-token compatible-
   binary qualification. Its observed +0.755% B1 component difference does not
-  establish C1. Keep old broader-input failure scoped to its exact old cubin.
+  establish C1. Both unchanged optimized extensions now fail the broader 53-case service corpus (51/53 each); the FP32-head candidate also fails (50/53). Resolve those gates before promoting their serving rates. Narrow six-case positives remain valid.
 - Kexec: new split8/split32 interrupted-request continuation is positive bounded
   data-plane evidence. Validate network delivery/acknowledgments, reusable
   request cancel/release, RM control-plane ownership and subsequent handoffs
   before claiming full C2. Historical whole-request-only evidence stays separate.
-- L2: latest named RM text removal is17.94%, with82.06% remaining. Actual standalone
+- L2: latest named RM text removal is 17.93%, with 82.07% remaining. Actual standalone
   RM-free replay is still unqualified and gpu-l2 stays pending.
 - Repo/Claude: source-bound current CPU PASS supersedes old failure summaries;
   only Claude edits protected design/operator files. C1 unproved, C2 partial,
@@ -58,9 +58,15 @@ Owner handoffs (repository publication; owner consumption is not asserted):
 GPU-owner results from test-lane execution. Per-run receipts are authoritative;
 shared dated aliases may be replaced by other standalone invocations.
 
-Protected design wording handoff to Claude: the new optimization paragraph
-says the engine beats the SGLang B1 point while its stated740.88 versus757.31
-numbers are still below it. Preserve the measured1.4493x engine improvement
-and1.007547 OS-pair ratio, and correct only that sentence. No test-lane edit
-to the protected design was made. The refreshed performance stub binds this
-new design hash and stays not_run; matrix and metric definitions are unchanged.
+Latest published-owner follow-up (read-only, no test-lane GPU execution):
+Kexec now qualifies bounded external token-ID reconnect/ACK/dedup across one
+planned switch: 2688 logical tokens, 1536 newly generated receiver tokens,
+0.475s ModelOS versus1.355s Linux median client pause. Both same-core OSes
+succeed. Previous network-transport pending statements are historical for
+this bounded path; cancellation/resource retirement, repeated switch, durable
+multi-client delivery and RM control-plane ownership remain open. Diagnostic
+boot/retry and higher ModelOS GPU-command wall time block a C1 speedup claim.
+Serve/mega's explicit FP32 Alpin stock path passes53/53; retain its positive
+separately from the failing DPS variants and original BF16. Native port and
+eligible timing remain pending. L2 BAR2 observation does not remove dynamic
+root/IOMMU ownership dependencies. Exact hashes are in the latest GPU status.

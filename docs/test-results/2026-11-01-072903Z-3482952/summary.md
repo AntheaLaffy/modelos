@@ -1,0 +1,37 @@
+# CPU test run 2026-11-01-072903Z-3482952
+
+Overall **PASS**, clean committed snapshot `3179efb92dcddc9d4a615c75d0c9262da5c61b5e`.
+Command: `JOBS=4 tests/run.sh all`, `yunwei356/modelos-dev` on lab.
+unit PASS 106.1s; kernel PASS 263.6s; integration PASS 211.3s.
+
+The official 23-patch deletion export applies to pristine v6.18.57. All ordered
+patch hashes and tree `fcc8d67ccfc56129a5450ea0df855c8b82915804` match the trim record
+`docs/kernel-trim/genl/series-application.json`, producer `c32c72bb350c2b291bf7e1928dfd46188e01a14e`. C/Rust build/static/KVM checks pass;
+actual sizes are modelos-trim-cpu: 644096 B, modelos-trim-cpu-rust: 644096 B, within the 708608-byte budget. ELF hashes are
+compared with owner records as provenance only.
+
+The serving source/pin binding passes all four unchanged product comparisons
+at `d6deb5692e3ea5fe4d792997f3b6e262057b95a8`. Its image is
+1008640 bytes within the 1510503-byte budget. Common entry
+checks find no forbidden user-entry symbols or syscall-return instructions.
+The earlier `do_mmap`, `handle_mm_fault`, `start_thread`, `user_mode_thread`
+static failure is resolved for this actual built/tested image.
+
+All 5x64 greedy tokens equal the freshly regenerated FP32 reference. Four
+concurrent full streams match; the fifth cancels after 4
+matching prefix tokens. After 100 extra requests, 110/110 are balanced; after
+all checks, 115/115 are balanced with active/live/arena bytes 0/0/0. All workers
+execute at CPL 0/mm=none, with zero sampled user address spaces. QEMU exits 0.
+These are domain counters and bounded functional tests, not a general kernel
+allocation-leak proof, production soak or performance advantage.
+
+[Exact source/hashes/counters](source-provenance.json),
+[static receipt](evidence/integration-static.json),
+[full token/runtime results](evidence/integration-results.json),
+[build output](evidence/integration-build.log), [suite receipts](run.json).
+The prior 052518Z source mismatch and older static/storage failures keep their
+literal verdicts; commit 9483b04's synchronization is now tested in this run.
+No GPU was accessed; performance remains not_run. C1 unproved, C2 partial
+owner evidence/full lifecycle unqualified, C3 deferred.
+
+[Retention receipt](input-retention.json): completed private source/model/repository inputs reclaimed; final built images, ELFs, configs/maps and all raw result evidence retained.

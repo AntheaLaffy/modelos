@@ -924,8 +924,8 @@
     }
   },
   "latest_CPU_publication_recheck": {
-    "run": "2026-11-01-065633Z-3417787",
-    "project_commit": "f645cc7d230805ee3c4e2bb5e45e8044a08a9374",
+    "run": "2026-11-01-072903Z-3482952",
+    "project_commit": "3179efb92dcddc9d4a615c75d0c9262da5c61b5e",
     "trim_pin": "c32c72bb350c2b291bf7e1928dfd46188e01a14e",
     "serving_pin": "d6deb5692e3ea5fe4d792997f3b6e262057b95a8",
     "status": "full_CPU_PASS",
@@ -936,7 +936,7 @@
       "055205Z23-patch/a2 PASS"
     ],
     "claims": "No GPU execution or C1/fullC2/C3 acceptance implied",
-    "source_provenance": "2026-11-01-065633Z-3417787/source-provenance.json"
+    "source_provenance": "2026-11-01-072903Z-3482952/source-provenance.json"
   },
   "latest_native_and_request_continuation_followup": {
     "scope": "Committed GPU-owner reports read on CPU only; not a test-lane GPU execution or wrapper result",
@@ -1031,6 +1031,237 @@
     "claims": {
       "C1": "not_demonstrated",
       "C2": "partial_owner_evidence_full_lifecycle_unqualified",
+      "C3": "deferred_not_demonstrated"
+    }
+  },
+  "latest_serving_corpus_and_BIF_followup": {
+    "scope": "CPU read-only committed evidence; no test-lane GPU execution",
+    "project_snapshot": "3179efb92dcddc9d4a615c75d0c9262da5c61b5e",
+    "read_utc": "2026-11-02T07:31:19.975048+00:00",
+    "sources": [
+      {
+        "path": "docs/gpu-serve/l1-throughput-dps-static-inputs-checked.json",
+        "sha256": "1c6d4f1138c0f00bc3d4f6999c3224fb87468533ed4fcbb2a8d5f29f2f3da8a7"
+      },
+      {
+        "path": "docs/gpu-serve/l1-throughput-dps-parallel-inputs-checked.json",
+        "sha256": "baf0076064e24887ac37a642af549255dbec4278dc7756fa4d2d7f8ac69ea5c6"
+      },
+      {
+        "path": "docs/gpu-serve/l1-throughput-dps-fp32-head-inputs-checked.json",
+        "sha256": "1b55f8bbaede7f2ed434d5628cdf115d0fcbc4c19f60f3659b4758fe6c544741"
+      },
+      {
+        "path": "docs/gpu-serve/l1.md",
+        "sha256": "a544d36d7e02dcf1cd86c911c3d7e38e197a531fc46ec5a7ad6b683a2171a6b0"
+      },
+      {
+        "path": "docs/gpu-serve/l1-throughput-dps-precision-checked.json",
+        "sha256": "41d8ab5c4df35b0b6bf05113341066a9374c1c72c6bcea24783131616322ec7c"
+      },
+      {
+        "path": "docs/gpu-serve/l2.md",
+        "sha256": "76d539b4f54a42c691e351084eea095cdddf263e891c3f02e5013aea44f14b07"
+      },
+      {
+        "path": "serve/gpu-l2/results/bif-replay.json",
+        "sha256": "2069d3f96cf76e23bbaee1037b572894d7a672e1366cee3d7018f608d4ba4078"
+      },
+      {
+        "path": "serve/gpu-l2/results/bif-observation.json",
+        "sha256": "dab02593bda9c29fa712991629c373c63759dd4e010c1d555bff5d08b92e9b36"
+      }
+    ],
+    "mature_DPS_eligibility": [
+      {
+        "variant": "static",
+        "cases": 53,
+        "complete_equal_cases": 51,
+        "matching_positions": 2534,
+        "expected_positions": 2640,
+        "qualified": false,
+        "eligible_rate": null,
+        "extension_sha256": "7d946f418394012dd1d0dd636f184afad1909aaaac2a2c74b62a33cbb40c2803",
+        "first_mismatches": [
+          {
+            "case": 11,
+            "shape": [
+              128,
+              128
+            ],
+            "first_index": 10,
+            "got": 1,
+            "expected": 198
+          },
+          {
+            "case": 15,
+            "shape": [
+              128,
+              128
+            ],
+            "first_index": 0,
+            "got": 69,
+            "expected": 288
+          }
+        ],
+        "test_lane_check": "Independently recomputed all committed owner actual/expected arrays; original five expected cases match pinned CPU reference. Broader HF reference generation and GPU execution are owner evidence."
+      },
+      {
+        "variant": "parallel",
+        "cases": 53,
+        "complete_equal_cases": 51,
+        "matching_positions": 2534,
+        "expected_positions": 2640,
+        "qualified": false,
+        "eligible_rate": null,
+        "extension_sha256": "4f8581b455f555bffad623ac3bd40f3b1c69f6682b3640f33235581994511b25",
+        "first_mismatches": [
+          {
+            "case": 11,
+            "shape": [
+              128,
+              128
+            ],
+            "first_index": 10,
+            "got": 1,
+            "expected": 198
+          },
+          {
+            "case": 15,
+            "shape": [
+              128,
+              128
+            ],
+            "first_index": 0,
+            "got": 69,
+            "expected": 288
+          }
+        ],
+        "test_lane_check": "Independently recomputed all committed owner actual/expected arrays; original five expected cases match pinned CPU reference. Broader HF reference generation and GPU execution are owner evidence."
+      },
+      {
+        "variant": "fp32-head",
+        "cases": 53,
+        "complete_equal_cases": 50,
+        "matching_positions": 2436,
+        "expected_positions": 2640,
+        "qualified": false,
+        "eligible_rate": null,
+        "extension_sha256": "a12d64521207c600424f695553adc510abd889d6bc4eaee85e1aa0e1868b0369",
+        "first_mismatches": [
+          {
+            "case": 11,
+            "shape": [
+              128,
+              128
+            ],
+            "first_index": 10,
+            "got": 1,
+            "expected": 198
+          },
+          {
+            "case": 15,
+            "shape": [
+              128,
+              128
+            ],
+            "first_index": 0,
+            "got": 69,
+            "expected": 288
+          },
+          {
+            "case": 20,
+            "shape": [
+              128,
+              128
+            ],
+            "first_index": 30,
+            "got": 9120,
+            "expected": 6169
+          }
+        ],
+        "test_lane_check": "Independently recomputed all committed owner actual/expected arrays; original five expected cases match pinned CPU reference. Broader HF reference generation and GPU execution are owner evidence."
+      }
+    ],
+    "precision_control": "Owner teacher-forced HF FP32/FP16/BF16 all choose198 and288 on cases11/15, so FP16 alone does not explain those two witnesses. Case20 precision sensitive; no causal attribution to final-head cast/build environment without internal tensor evidence. Same-backend fidelity and FP32 quality/conformance remain separate contracts.",
+    "L2": {
+      "owner": "L2",
+      "profile": "bif-replay",
+      "driver": "acaf783f19fce17588bbe02e0d2ea4bcbda7d2d0",
+      "named_RM_text_bytes": 2724239,
+      "reduction_percent": 17.93,
+      "remaining_percent": 82.07,
+      "RPC_messages": "177/193",
+      "control_opcodes": 57,
+      "boundary": "One query dependency replaced under UUID/non-MIG/firmware guard, adds152textbytes. Standalone RM-free bootstrap remains unimplemented; no speed/startup claim. Historical joint2 raw tape unavailable, extant dma1/mapped8/new native frames are separately identified, not substituted for joint2."
+    },
+    "handoff": {
+      "serve/mega": "Neither immutable optimized DPS binary passes full53 strict service corpus; preserve narrow six-case positives but exclude rates from qualified serving headline pending resolution. Final-FP32-head candidate also rejected.",
+      "L2": "Keep missing historical raw tape literal; require standalone no-RM GPU-written replay for gpu-l2 acceptance."
+    },
+    "claims": {
+      "C1": "not_demonstrated",
+      "C2": "partial_owner_evidence_full_lifecycle_unqualified",
+      "C3": "deferred_not_demonstrated"
+    }
+  },
+  "latest_external_TCP_and_Alpin_followup": {
+    "scope": "Read-only GPU-owner publications; no test-lane GPU execution; frozen at this project snapshot",
+    "project_snapshot": "b91ee2af4ae4aa7874196e88132677912c6f360f",
+    "read_utc": "2026-11-02T07:49:19.616720+00:00",
+    "sources": [
+      {
+        "path": "docs/gpu-serve/l1-throughput-alpin-fp32-inputs-checked.json",
+        "sha256": "18fe2a80bf58d109db93d6ecb05ad0767fccf211c53d1446ba8a0899f21dbb6a"
+      },
+      {
+        "path": "docs/gpu-serve/l1-throughput-alpin-fp32-inputs-result.json",
+        "sha256": "8935b775d5c4641d95e593fbb67129af020464feae61d8be9ddcb4021b235429"
+      },
+      {
+        "path": "serve/gpu-kexec/experiments/tcp/README.md",
+        "sha256": "e3a60f3569388681778327cfe4a392dcae87fbc9c38da8a88f16f6009f8df9d1"
+      },
+      {
+        "path": "serve/gpu-kexec/experiments/tcp/summary.json",
+        "sha256": "2397ff56b621c6bdb3f21998e9ab31c08622c26180cd96ee8ea831b09d58c18f"
+      },
+      {
+        "path": "serve/gpu-kexec/experiments/tcp/provenance.json",
+        "sha256": "0e32a4e8c1dbe1b534c01b41e476b7c550b380e161d68b5f0c6a9e5d308e0273"
+      },
+      {
+        "path": "serve/gpu-l2/results/bar2-observation.json",
+        "sha256": "72703df9ff548401a25d4673eaa5687a48dc285e3747c444b572309822d41778"
+      },
+      {
+        "path": "docs/megakernel/batching/README.md",
+        "sha256": "b756bb894d7e4e1f682d4a26b45c7d37592b8baebdf41f0f056216ffac996763"
+      }
+    ],
+    "Alpin_FP32": {
+      "owner": "serve/mega",
+      "status": "stock numerical gate PASS53/53,2640/2640",
+      "test_lane_readback": "Independently recomputed committed actual/expected equality and checked original five against CPU pin",
+      "eligible_rate": null,
+      "boundary": "Explicit FP32 candidate, not retroactive BF16 qualification or native port. Actual native same-backend service, latency and performance remain unqualified."
+    },
+    "TCP_request_handoff": {
+      "owner": "Kexec",
+      "positive_guests": 6,
+      "logical_tokens": 2688,
+      "new_receiver_tokens": 1536,
+      "duplicate_receipts": 12,
+      "ModelOS_client_pause_median_s": 0.475357191,
+      "Linux_client_pause_median_s": 1.355082257,
+      "test_lane_readback": "Checked committed six-row aggregate counts; raw GPU execution/token verification remain owner evidence",
+      "boundary": "Real external token-ID client reconnects, generation rejection and ACK/dedup with exactly256GPUcommands per guest. Both same-core fullLinux and ModelOS succeed. Trusted volatile singleclient/sixrequests/oneplannedhandoff, sourcepreparation/preload/HTTP/TLS excluded. Different diagnostic console and retry policy, higher ModelOS command interval; no C1/causal OS speedup, no durable or multi-client exactly-once, cancel/resource retirement, repeated handoff or RM control-plane adoption."
+    },
+    "BAR2": "Native CPU/GSP roots observed; current GPU page-table backing values are dynamic GPU FB addresses, not host-RAM IOMMU mappings. Observation does not qualify template-copying addresses or RM-free bootstrap.",
+    "batching": "New CPU reference/2048-position RoPE artifact and work in progress only; no B4/B16 native qualification or rate yet. Test lane did not run a new GPU suite.",
+    "claims": {
+      "C1": "not_demonstrated",
+      "C2": "partial_bounded_external_TCP_request_recovery_full_lifecycle_unqualified",
       "C3": "deferred_not_demonstrated"
     }
   }
