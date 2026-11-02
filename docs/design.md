@@ -750,7 +750,7 @@ specific unmet dependency, not abandonment of the goal.
 | M1: minimal real CPU serving | **Done** for its documented configuration. | [CPU service acceptance](minimal-serve/README.md#kernel-specialization-and-evidence-s5), [results](minimal-serve/results.json). Five-by-64 token equality, concurrency/cancel and quiescent arena counters; no GPU or production claim. |
 | GPU development platform | **Done** for deployed template, passthrough enumeration and reference computation. | [Read-only infrastructure record](https://github.com/agent-sight/server-manage/blob/main/docs/configuration-decisions/2026-10-31-vfio-dev-template-g485.md), [reference result](gpu-serve/reference-result.json). Ordinary Linux, not ModelOS ([Q27]–[Q29]). |
 | M1: Rust core plus mature target GPU backend | **Blocked** on backend port/qualification and Rust core integration. | [Backend audit](research/feasibility.md#megakernel-backends-and-the-target-gpus), [GPU report](gpu-serve/README.md#l1-and-l2-recordreplay). A Rust boot hook and C CPU engine are not the Linux same-core/backend service milestone ([Q14], [Q21]). |
-| M2: L1/L2 bring-up and persistent model service | **In progress**: L1 replay demonstrated on the RTX 5090 (320/320 tokens); the DPS whole-request cubin runs natively through recorded L1 bring-up (550.29 tok/s against 546.17 on Linux, same cubin, no TCP); the TCP service last published 192 tok/s at 128/128 B1, about 3.9x below SGLang. L2 recorder done and launch-mapping gaps closed; replay without RM still pending. | [GPU lane status](gpu-serve/README.md#l1-and-l2-recordreplay), [L2 report](gpu-serve/l2.md), [DPS optimization and OS pair](megakernel/optimization/README.md), [direct-RM component](kernel-trim/trim/direct-rm.md). Full-driver cubin recordings do not establish replay or GPU model serving ([Q26], [Q32]–[Q34]). |
+| M2: L1/L2 bring-up and persistent model service | **In progress**: L1 replay demonstrated on the RTX 5090 (320/320 tokens); the DPS whole-request cubin runs natively through recorded L1 bring-up (550.29 tok/s against 546.17 on Linux, same cubin, no TCP); the clean-public TCP image (Linux `5f587cf1281b`, mature AlpinDale FP32 decode with the retained tensor prefill) serves 755.41-759.80 tok/s at 128/128 B1, on par with SGLang, and 650.40-651.63 at four streams, about 3.6x below SGLang B4, because streams interleave instead of batching on the GPU. L2 recorder done and launch-mapping gaps closed; replay without RM still pending. | [GPU lane status](gpu-serve/README.md#l1-and-l2-recordreplay), [L2 report](gpu-serve/l2.md), [DPS optimization and OS pair](megakernel/optimization/README.md), [direct-RM component](kernel-trim/trim/direct-rm.md). Full-driver cubin recordings do not establish replay or GPU model serving ([Q26], [Q32]–[Q34]). |
 | M3 prerequisite: stock-kernel KHO RAM continuity | **Done** for the RAM-only test. | [K results](gpu-serve/kexec.md#results), [RAM JSON](../serve/gpu-kexec/results/ram-result.json). Warm KHO boot and byte validation pass; no model/GPU is involved ([Q35]). |
 | M3: ModelOS K1/K2 and C2 | **K1 passed 2026-11-01** (trim lane's KHO receiver: warm GPU reinitialization and a checked Qwen first token, `gpu-serve/kexec.md`); **K2 failed**: RM rejects adoption of a running GSP at the WPR2 bootstrap guard, recorded as a measured negative result. C2 is now data retention + reconstructed execution (D2), demonstrated in the warm case; kernel replacement now has 15 positive guests with 120 exact continuation tokens plus a corrupted-state rejection, but ModelOS pause medians of 6.030/6.138 s miss the 5 s C2 target. | [K report](gpu-serve/kexec.md#required-trim-lane-integration-before-k1k2), [build result](../serve/gpu-kexec/results/modelos-build-result.json). K2 remains the source-bound live-WPR2 rejection, not a claim that context adoption is impossible ([Q35]). |
 | M3: C3 spatial/temporal protection | **Blocked** on checked GPU code and complete asynchronous ownership path. | [CPU domain scope](minimal-serve/README.md#what-remains-for-the-gpu-path), [incident evidence](research/motivation-numbers.md#cross-request-kv-exposure-primary-incident-and-advisories). CPU arena accounting is useful partial evidence ([Q10], [Q26]). |
@@ -991,7 +991,7 @@ it is a loader limit rather than a result about OS structure.
 loopback HTTP, SGLang and vLLM reach about 66,000 prompt token/s at 512/1 (TTFT
 about 7.4 ms) and 89,000-97,000 at 4096/1 (TTFT 42-45 ms). The current ModelOS
 image does not accept a 4096-token input. SGLang's 64/1 is 179.5 output tok/s;
-ModelOS's last published TCP service is 85.8.
+the clean-public ModelOS TCP image is 85.6-86.5, about 2x slower.
 
 **Tiered offload (quotes 52-53, [report](perf/resident-experts.md)).** The
 NVFP4 Flash-Next repack is 73.08 GB experts, 10.08 GB other weights and a
@@ -1001,6 +1001,13 @@ demand runs on unchanged llama.cpp b12032: 2048/16 at concurrency 4 gives 7.62
 output tok/s and 5.07 s TTFT P50, warm table, 12 CPU threads. These gains are
 Linux memory-policy tuning, not an OS win, and the quality comparison against
 BF16 is still pending. This scene has not yet been run on ModelOS.
+
+**TCP service engine (2026-11-02, `2ad10dc`).** The strict TCP build now selects
+the qualified AlpinDale hybrid: 13,852/13,852 tokens, 304/304 releases, every
+timed request inside the SLO, `CPL 0`, `mm=none`, no libcuda, built-in RM adapter
+retained. B1 parity with SGLang is not a win: the acceptance line is unchanged,
+no OS attribution exists, and the reference-engine choice between this hybrid
+and DPS stays open until the same-boundary comparison in the mega lane's report.
 
 Optimization work is done on our fork `yunwei37/qwen_megakernel` (or
 `serve/megakernel/` patches when a fork is unnecessary), with upstream first
