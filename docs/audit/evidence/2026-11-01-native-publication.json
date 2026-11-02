@@ -1,0 +1,1762 @@
+{
+  "snapshot": "7a3c131c5c9774fb0abb80ae7fd72f66e0062789",
+  "builds": [
+    {
+      "component": "kernel",
+      "exit": 0,
+      "seconds": 81
+    },
+    {
+      "component": "serve",
+      "exit": 1,
+      "seconds": 0
+    },
+    {
+      "component": "l1-default",
+      "exit": 0,
+      "seconds": 153
+    }
+  ],
+  "artifacts": {
+    "kernel": {
+      "vmlinux": {
+        "path": "/workspaces/build/audit/20261101-native/build/modelos-trim-cpu/vmlinux",
+        "bytes": 10986952,
+        "sha256": "a91372ddb2801d1d1469e3bb50586f1ba52fb12b06cbea0d04cf22cc9f164445"
+      },
+      "arch/x86/boot/bzImage": {
+        "path": "/workspaces/build/audit/20261101-native/build/modelos-trim-cpu/arch/x86/boot/bzImage",
+        "bytes": 623616,
+        "sha256": "7eb5758a5a26ef9c8570f50352b3376433665fc1ce6b14ce1ddb05f26b496ecf"
+      },
+      ".config": {
+        "path": "/workspaces/build/audit/20261101-native/build/modelos-trim-cpu/.config",
+        "bytes": 40360,
+        "sha256": "d80307ffbc3d8a7986f76124cfeab64e1cd390c866c36f73e3003c2ddb84bc04"
+      }
+    },
+    "l1": {
+      "vmlinux": {
+        "path": "/workspaces/build/audit/20261101-native/l1-view/build/gpu-serve/modelos-l1-efi/vmlinux",
+        "bytes": 142393936,
+        "sha256": "639cf8f85dafb0407ad1a9b3cc06f1b34beab8f19be372437a142835ff1266d1"
+      },
+      "arch/x86/boot/bzImage": {
+        "path": "/workspaces/build/audit/20261101-native/l1-view/build/gpu-serve/modelos-l1-efi/arch/x86/boot/bzImage",
+        "bytes": 95417344,
+        "sha256": "37a45e648bb8c993160684fa5c39b8d6b2d2ce97782d1cbd1d184f41eb0d4c4f"
+      },
+      ".config": {
+        "path": "/workspaces/build/audit/20261101-native/l1-view/build/gpu-serve/modelos-l1-efi/.config",
+        "bytes": 45450,
+        "sha256": "a86df262e442b35964e881b0417b1242ea603266f63ef279a4bcc33c87a2dd2d"
+      }
+    }
+  },
+  "logs": {
+    "kernel-build.log": {
+      "path": "/workspaces/build/audit/20261101-native/kernel-build.log",
+      "bytes": 61337,
+      "sha256": "c0d2a261ea4291f829238651d5895d3e173cf01e73017ff8bc4c421692b2fdb9"
+    },
+    "serve-recheck.log": {
+      "path": "/workspaces/build/audit/20261101-native/serve-recheck.log",
+      "bytes": 128,
+      "sha256": "03947e0334b0c7d4522de80177820c39cfb0ce015d0a310f1d5d1c4f52529040"
+    },
+    "serve-source.diff": {
+      "path": "/workspaces/build/audit/20261101-native/serve-source.diff",
+      "bytes": 5235,
+      "sha256": "2ac847b17ef8f295053a3184f13321d9f3ce89cd2c2b6ef1703132cc9ebb14f6"
+    },
+    "l1-build.log": {
+      "path": "/workspaces/build/audit/20261101-native/l1-build.log",
+      "bytes": 87257,
+      "sha256": "a5a76837c24978e3089a9bdcd8df7cb720979ca8f40b20ef32d94352e8a4a627"
+    }
+  },
+  "publication": {
+    "source_mismatch": true,
+    "project_pin": "7a3c131c5c9774fb0abb80ae7fd72f66e0062789",
+    "serve_linux_pin": "9b1675cd48a9c64360caf24a5b00c76492ea1f51",
+    "native_publication": {
+      "accepted_base": "805e7ba2d809bc1d2993153850cbc5ce9868345b",
+      "accepted_recipe": "serve/megakernel/build-native.sh + patch-native.py/linux-constant2.patch",
+      "receiver_marker_in_public_9b": false,
+      "scope": "no exact public-fork revision is bound to accepted modified DPS receiver by published recipe; no assertion of global object absence"
+    }
+  },
+  "readback": {
+    "snapshot": "7a3c131",
+    "boundary": "CPU-only actual committed analyzers, private evidence copy; no GPU",
+    "native_pair": {
+      "pass": true,
+      "boundary": "warm request: complete prefill + 128 generated IDs, B1, 128 input, no networking/tokenization/startup",
+      "upstream": "emmanuelalo52/Qwen3-0.6B-megakernel-RTX-5090@5bb05f54c1339a8d1ccc8968ca2278772f38b120",
+      "selected_precision": "FP16 weights/activation, exact CPU/FP32 token goldens on tested six cases",
+      "cubin_sha256": "ceb6c01effa2562cea605c9e64b4b8fbffeddedc2e629d64fda8baef229c02fa",
+      "model_image": {
+        "source": "/workspaces/models/qwen3-0.6b/qwen3-bf16.bin",
+        "source_sha256": "15f274d4434191168c6f15fa249181aec8691cec378ae066e9e8843a9b171efb",
+        "target": "/workspaces/megakernel/qwen3-fp16.bin",
+        "target_sha256": "191b151da365da620a5e553dcf2ec8ea87bcd9e7af9c02505ec69cfd4cffbef0",
+        "bytes": 1192235008,
+        "weight_storage": "BF16 checkpoint values converted with IEEE FP16 rounding, same as upstream DPS loader",
+        "rope_storage": "FP32 tables rounded and packed to FP16 at existing offsets",
+        "header_reserved": "0x46313631",
+        "changed_weight_values": 98215,
+        "max_weight_conversion_error": 2.9802322387695312e-08
+      },
+      "source_export": "linux source commit 805e7ba2d809bc1d2993153850cbc5ce9868345b",
+      "native_driver": "nvidia-modelos source commit 3751c47901dccc668830e38f8970c06788a4e314",
+      "native_image_sha256": "5642d6a3ada275f19f4a2c393263599b75556f942c401edd329b79daad80ea11",
+      "resource_trace_sha256": "ebe7bbeffaec00a11841f811d8a693241212a531468c145e65f2e16aa7326f4f",
+      "linux_stock": {
+        "log": "dps-request-linux-timing-boot.log",
+        "log_sha256": "f07e97a8aeaf21d4d8f6f9a481b9b42134e720b1709ba0edb20b4f59d1009e87",
+        "token_comparisons": 1792,
+        "cpu_fp32_equal": true,
+        "request_count": 24,
+        "all_request_timings": [
+          {
+            "repeat": 0,
+            "case": 0,
+            "input": 26,
+            "output": 64,
+            "request_ns": 124048353,
+            "gpu_ns": 124040416,
+            "output_tokens_per_second": 515.9278495217103
+          },
+          {
+            "repeat": 0,
+            "case": 1,
+            "input": 23,
+            "output": 64,
+            "request_ns": 120002648,
+            "gpu_ns": 119993760,
+            "output_tokens_per_second": 533.3215647041388
+          },
+          {
+            "repeat": 0,
+            "case": 2,
+            "input": 25,
+            "output": 64,
+            "request_ns": 122639623,
+            "gpu_ns": 122631840,
+            "output_tokens_per_second": 521.8541808465931
+          },
+          {
+            "repeat": 0,
+            "case": 3,
+            "input": 26,
+            "output": 64,
+            "request_ns": 123245322,
+            "gpu_ns": 123237792,
+            "output_tokens_per_second": 519.2894867036008
+          },
+          {
+            "repeat": 0,
+            "case": 4,
+            "input": 26,
+            "output": 64,
+            "request_ns": 123057411,
+            "gpu_ns": 123050176,
+            "output_tokens_per_second": 520.0824515965154
+          },
+          {
+            "repeat": 0,
+            "case": 5,
+            "input": 128,
+            "output": 128,
+            "request_ns": 357951911,
+            "gpu_ns": 357951840,
+            "output_tokens_per_second": 357.5899333583946
+          },
+          {
+            "repeat": 1,
+            "case": 0,
+            "input": 26,
+            "output": 64,
+            "request_ns": 122858257,
+            "gpu_ns": 122850528,
+            "output_tokens_per_second": 520.9255084906504
+          },
+          {
+            "repeat": 1,
+            "case": 1,
+            "input": 23,
+            "output": 64,
+            "request_ns": 119705551,
+            "gpu_ns": 119698272,
+            "output_tokens_per_second": 534.6452145732155
+          },
+          {
+            "repeat": 1,
+            "case": 2,
+            "input": 25,
+            "output": 64,
+            "request_ns": 121958598,
+            "gpu_ns": 121950432,
+            "output_tokens_per_second": 524.7682496317316
+          },
+          {
+            "repeat": 1,
+            "case": 3,
+            "input": 26,
+            "output": 64,
+            "request_ns": 123482712,
+            "gpu_ns": 123476416,
+            "output_tokens_per_second": 518.2911758530214
+          },
+          {
+            "repeat": 1,
+            "case": 4,
+            "input": 26,
+            "output": 64,
+            "request_ns": 123284766,
+            "gpu_ns": 123278080,
+            "output_tokens_per_second": 519.1233440796732
+          },
+          {
+            "repeat": 1,
+            "case": 5,
+            "input": 128,
+            "output": 128,
+            "request_ns": 357946587,
+            "gpu_ns": 357946592,
+            "output_tokens_per_second": 357.59525205362553
+          },
+          {
+            "repeat": 2,
+            "case": 0,
+            "input": 26,
+            "output": 64,
+            "request_ns": 123050733,
+            "gpu_ns": 123042624,
+            "output_tokens_per_second": 520.1106766263636
+          },
+          {
+            "repeat": 2,
+            "case": 1,
+            "input": 23,
+            "output": 64,
+            "request_ns": 120054347,
+            "gpu_ns": 120047584,
+            "output_tokens_per_second": 533.0919004540502
+          },
+          {
+            "repeat": 2,
+            "case": 2,
+            "input": 25,
+            "output": 64,
+            "request_ns": 122376892,
+            "gpu_ns": 122370144,
+            "output_tokens_per_second": 522.9745498030788
+          },
+          {
+            "repeat": 2,
+            "case": 3,
+            "input": 26,
+            "output": 64,
+            "request_ns": 123239481,
+            "gpu_ns": 123233536,
+            "output_tokens_per_second": 519.31409870186
+          },
+          {
+            "repeat": 2,
+            "case": 4,
+            "input": 26,
+            "output": 64,
+            "request_ns": 123120857,
+            "gpu_ns": 123114528,
+            "output_tokens_per_second": 519.8144454111459
+          },
+          {
+            "repeat": 2,
+            "case": 5,
+            "input": 128,
+            "output": 128,
+            "request_ns": 357877440,
+            "gpu_ns": 357876960,
+            "output_tokens_per_second": 357.6643445309098
+          },
+          {
+            "repeat": 3,
+            "case": 0,
+            "input": 26,
+            "output": 64,
+            "request_ns": 123318689,
+            "gpu_ns": 123311808,
+            "output_tokens_per_second": 518.980541546302
+          },
+          {
+            "repeat": 3,
+            "case": 1,
+            "input": 23,
+            "output": 64,
+            "request_ns": 119659896,
+            "gpu_ns": 119653152,
+            "output_tokens_per_second": 534.8492029443181
+          },
+          {
+            "repeat": 3,
+            "case": 2,
+            "input": 25,
+            "output": 64,
+            "request_ns": 121964733,
+            "gpu_ns": 121957664,
+            "output_tokens_per_second": 524.7418530404195
+          },
+          {
+            "repeat": 3,
+            "case": 3,
+            "input": 26,
+            "output": 64,
+            "request_ns": 123290178,
+            "gpu_ns": 123283296,
+            "output_tokens_per_second": 519.1005564125311
+          },
+          {
+            "repeat": 3,
+            "case": 4,
+            "input": 26,
+            "output": 64,
+            "request_ns": 123632729,
+            "gpu_ns": 123626464,
+            "output_tokens_per_second": 517.6622769525698
+          },
+          {
+            "repeat": 3,
+            "case": 5,
+            "input": 128,
+            "output": 128,
+            "request_ns": 357934901,
+            "gpu_ns": 357935200,
+            "output_tokens_per_second": 357.6069269646326
+          }
+        ],
+        "b1_128_128_median_output_tokens_per_second": 357.6069269646326,
+        "b1_128_128_request_ns_median": 357934901,
+        "b1_128_128_gpu_ns_median": 357935200,
+        "b16": "unsupported single-sequence framework ABI"
+      },
+      "modelos_kernel_only": {
+        "log": "l1-parallel-dps-request-r0.log",
+        "log_sha256": "a834ad86999cb8dfefbe9aa9096aa6d242809f69f7ce6c98c1b1953bb24e1c3f",
+        "token_comparisons": 1792,
+        "cpu_fp32_equal": true,
+        "request_count": 24,
+        "all_request_timings": [
+          {
+            "repeat": 0,
+            "case": 0,
+            "input": 26,
+            "output": 64,
+            "request_ns": 255317467,
+            "gpu_ns": 254643232,
+            "output_tokens_per_second": 250.6683179651003
+          },
+          {
+            "repeat": 0,
+            "case": 1,
+            "input": 23,
+            "output": 64,
+            "request_ns": 119348714,
+            "gpu_ns": 119341248,
+            "output_tokens_per_second": 536.2437336358731
+          },
+          {
+            "repeat": 0,
+            "case": 2,
+            "input": 25,
+            "output": 64,
+            "request_ns": 122195077,
+            "gpu_ns": 122187872,
+            "output_tokens_per_second": 523.7526876798809
+          },
+          {
+            "repeat": 0,
+            "case": 3,
+            "input": 26,
+            "output": 64,
+            "request_ns": 123045889,
+            "gpu_ns": 123038624,
+            "output_tokens_per_second": 520.1311520452341
+          },
+          {
+            "repeat": 0,
+            "case": 4,
+            "input": 26,
+            "output": 64,
+            "request_ns": 123003648,
+            "gpu_ns": 122995840,
+            "output_tokens_per_second": 520.309771625635
+          },
+          {
+            "repeat": 0,
+            "case": 5,
+            "input": 128,
+            "output": 128,
+            "request_ns": 355116537,
+            "gpu_ns": 355115552,
+            "output_tokens_per_second": 360.44505581557866
+          },
+          {
+            "repeat": 1,
+            "case": 0,
+            "input": 26,
+            "output": 64,
+            "request_ns": 122960674,
+            "gpu_ns": 122952608,
+            "output_tokens_per_second": 520.4916166936431
+          },
+          {
+            "repeat": 1,
+            "case": 1,
+            "input": 23,
+            "output": 64,
+            "request_ns": 119293282,
+            "gpu_ns": 119285440,
+            "output_tokens_per_second": 536.4929099695656
+          },
+          {
+            "repeat": 1,
+            "case": 2,
+            "input": 25,
+            "output": 64,
+            "request_ns": 122169581,
+            "gpu_ns": 122161952,
+            "output_tokens_per_second": 523.8619914723289
+          },
+          {
+            "repeat": 1,
+            "case": 3,
+            "input": 26,
+            "output": 64,
+            "request_ns": 123039838,
+            "gpu_ns": 123032864,
+            "output_tokens_per_second": 520.1567316758008
+          },
+          {
+            "repeat": 1,
+            "case": 4,
+            "input": 26,
+            "output": 64,
+            "request_ns": 123007420,
+            "gpu_ns": 122999648,
+            "output_tokens_per_second": 520.2938164218061
+          },
+          {
+            "repeat": 1,
+            "case": 5,
+            "input": 128,
+            "output": 128,
+            "request_ns": 355396978,
+            "gpu_ns": 355396096,
+            "output_tokens_per_second": 360.16063141651136
+          },
+          {
+            "repeat": 2,
+            "case": 0,
+            "input": 26,
+            "output": 64,
+            "request_ns": 123134964,
+            "gpu_ns": 123127392,
+            "output_tokens_per_second": 519.7548926883188
+          },
+          {
+            "repeat": 2,
+            "case": 1,
+            "input": 23,
+            "output": 64,
+            "request_ns": 118979237,
+            "gpu_ns": 118972128,
+            "output_tokens_per_second": 537.9089798667981
+          },
+          {
+            "repeat": 2,
+            "case": 2,
+            "input": 25,
+            "output": 64,
+            "request_ns": 121821380,
+            "gpu_ns": 121813568,
+            "output_tokens_per_second": 525.3593416853429
+          },
+          {
+            "repeat": 2,
+            "case": 3,
+            "input": 26,
+            "output": 64,
+            "request_ns": 123207695,
+            "gpu_ns": 123200608,
+            "output_tokens_per_second": 519.4480750573249
+          },
+          {
+            "repeat": 2,
+            "case": 4,
+            "input": 26,
+            "output": 64,
+            "request_ns": 123138788,
+            "gpu_ns": 123131072,
+            "output_tokens_per_second": 519.7387520169518
+          },
+          {
+            "repeat": 2,
+            "case": 5,
+            "input": 128,
+            "output": 128,
+            "request_ns": 355495353,
+            "gpu_ns": 355494496,
+            "output_tokens_per_second": 360.0609654101442
+          },
+          {
+            "repeat": 3,
+            "case": 0,
+            "input": 26,
+            "output": 64,
+            "request_ns": 122927261,
+            "gpu_ns": 122920160,
+            "output_tokens_per_second": 520.633092117785
+          },
+          {
+            "repeat": 3,
+            "case": 1,
+            "input": 23,
+            "output": 64,
+            "request_ns": 119238342,
+            "gpu_ns": 119230240,
+            "output_tokens_per_second": 536.7401032798662
+          },
+          {
+            "repeat": 3,
+            "case": 2,
+            "input": 25,
+            "output": 64,
+            "request_ns": 121789825,
+            "gpu_ns": 121782240,
+            "output_tokens_per_second": 525.4954590828913
+          },
+          {
+            "repeat": 3,
+            "case": 3,
+            "input": 26,
+            "output": 64,
+            "request_ns": 123021196,
+            "gpu_ns": 123014048,
+            "output_tokens_per_second": 520.2355535545273
+          },
+          {
+            "repeat": 3,
+            "case": 4,
+            "input": 26,
+            "output": 64,
+            "request_ns": 123115884,
+            "gpu_ns": 123108192,
+            "output_tokens_per_second": 519.8354421920083
+          },
+          {
+            "repeat": 3,
+            "case": 5,
+            "input": 128,
+            "output": 128,
+            "request_ns": 355834913,
+            "gpu_ns": 355834112,
+            "output_tokens_per_second": 359.7173726457808
+          }
+        ],
+        "b1_128_128_median_output_tokens_per_second": 360.0609654101442,
+        "b1_128_128_request_ns_median": 355495353,
+        "b1_128_128_gpu_ns_median": 355494496,
+        "b16": "unsupported single-sequence framework ABI"
+      },
+      "stock_recorded_correctness": {
+        "log": "dps-request-native-reference-boot.log",
+        "log_sha256": "84ab84d329e3bc195fc9d9c87a04129533df70e58fe9bfd8247644c73d1bc581",
+        "token_comparisons": 1792,
+        "cpu_fp32_equal": true,
+        "request_count": 24,
+        "all_request_timings": [
+          {
+            "repeat": 0,
+            "case": 0,
+            "input": 26,
+            "output": 64,
+            "request_ns": 123663351,
+            "gpu_ns": 123340256,
+            "output_tokens_per_second": 517.5340914059493
+          },
+          {
+            "repeat": 0,
+            "case": 1,
+            "input": 23,
+            "output": 64,
+            "request_ns": 120022973,
+            "gpu_ns": 119720864,
+            "output_tokens_per_second": 533.2312506539894
+          },
+          {
+            "repeat": 0,
+            "case": 2,
+            "input": 25,
+            "output": 64,
+            "request_ns": 122155436,
+            "gpu_ns": 121820928,
+            "output_tokens_per_second": 523.9226521200416
+          },
+          {
+            "repeat": 0,
+            "case": 3,
+            "input": 26,
+            "output": 64,
+            "request_ns": 123182650,
+            "gpu_ns": 123063584,
+            "output_tokens_per_second": 519.5536871466883
+          },
+          {
+            "repeat": 0,
+            "case": 4,
+            "input": 26,
+            "output": 64,
+            "request_ns": 123446622,
+            "gpu_ns": 123316960,
+            "output_tokens_per_second": 518.4426998739585
+          },
+          {
+            "repeat": 0,
+            "case": 5,
+            "input": 128,
+            "output": 128,
+            "request_ns": 358244120,
+            "gpu_ns": 357909920,
+            "output_tokens_per_second": 357.2982579588466
+          },
+          {
+            "repeat": 1,
+            "case": 0,
+            "input": 26,
+            "output": 64,
+            "request_ns": 124225100,
+            "gpu_ns": 123933408,
+            "output_tokens_per_second": 515.1937893388695
+          },
+          {
+            "repeat": 1,
+            "case": 1,
+            "input": 23,
+            "output": 64,
+            "request_ns": 119912290,
+            "gpu_ns": 119605344,
+            "output_tokens_per_second": 533.7234406915254
+          },
+          {
+            "repeat": 1,
+            "case": 2,
+            "input": 25,
+            "output": 64,
+            "request_ns": 122330383,
+            "gpu_ns": 122023040,
+            "output_tokens_per_second": 523.1733804021525
+          },
+          {
+            "repeat": 1,
+            "case": 3,
+            "input": 26,
+            "output": 64,
+            "request_ns": 124149358,
+            "gpu_ns": 123744704,
+            "output_tokens_per_second": 515.5081027483042
+          },
+          {
+            "repeat": 1,
+            "case": 4,
+            "input": 26,
+            "output": 64,
+            "request_ns": 123522086,
+            "gpu_ns": 123190208,
+            "output_tokens_per_second": 518.1259649387722
+          },
+          {
+            "repeat": 1,
+            "case": 5,
+            "input": 128,
+            "output": 128,
+            "request_ns": 358340756,
+            "gpu_ns": 358036896,
+            "output_tokens_per_second": 357.20190309583427
+          },
+          {
+            "repeat": 2,
+            "case": 0,
+            "input": 26,
+            "output": 64,
+            "request_ns": 123310887,
+            "gpu_ns": 122985856,
+            "output_tokens_per_second": 519.0133779509671
+          },
+          {
+            "repeat": 2,
+            "case": 1,
+            "input": 23,
+            "output": 64,
+            "request_ns": 120298972,
+            "gpu_ns": 119971424,
+            "output_tokens_per_second": 532.0078711894562
+          },
+          {
+            "repeat": 2,
+            "case": 2,
+            "input": 25,
+            "output": 64,
+            "request_ns": 122635155,
+            "gpu_ns": 122325920,
+            "output_tokens_per_second": 521.8731937020832
+          },
+          {
+            "repeat": 2,
+            "case": 3,
+            "input": 26,
+            "output": 64,
+            "request_ns": 123766048,
+            "gpu_ns": 123452320,
+            "output_tokens_per_second": 517.1046586217248
+          },
+          {
+            "repeat": 2,
+            "case": 4,
+            "input": 26,
+            "output": 64,
+            "request_ns": 123754502,
+            "gpu_ns": 123433792,
+            "output_tokens_per_second": 517.1529032535722
+          },
+          {
+            "repeat": 2,
+            "case": 5,
+            "input": 128,
+            "output": 128,
+            "request_ns": 358389781,
+            "gpu_ns": 358069568,
+            "output_tokens_per_second": 357.15304058850944
+          },
+          {
+            "repeat": 3,
+            "case": 0,
+            "input": 26,
+            "output": 64,
+            "request_ns": 122976598,
+            "gpu_ns": 122851296,
+            "output_tokens_per_second": 520.4242192486086
+          },
+          {
+            "repeat": 3,
+            "case": 1,
+            "input": 23,
+            "output": 64,
+            "request_ns": 120449672,
+            "gpu_ns": 119670112,
+            "output_tokens_per_second": 531.3422522229865
+          },
+          {
+            "repeat": 3,
+            "case": 2,
+            "input": 25,
+            "output": 64,
+            "request_ns": 122023143,
+            "gpu_ns": 121676864,
+            "output_tokens_per_second": 524.4906697740116
+          },
+          {
+            "repeat": 3,
+            "case": 3,
+            "input": 26,
+            "output": 64,
+            "request_ns": 123522117,
+            "gpu_ns": 123180672,
+            "output_tokens_per_second": 518.1258349061488
+          },
+          {
+            "repeat": 3,
+            "case": 4,
+            "input": 26,
+            "output": 64,
+            "request_ns": 124436190,
+            "gpu_ns": 123289568,
+            "output_tokens_per_second": 514.3198293036777
+          },
+          {
+            "repeat": 3,
+            "case": 5,
+            "input": 128,
+            "output": 128,
+            "request_ns": 357739004,
+            "gpu_ns": 357440192,
+            "output_tokens_per_second": 357.8027516395724
+          }
+        ],
+        "b1_128_128_median_output_tokens_per_second": 357.20190309583427,
+        "b1_128_128_request_ns_median": 358340756,
+        "b1_128_128_gpu_ns_median": 358036896,
+        "b16": "unsupported single-sequence framework ABI"
+      },
+      "original_linux_auto_clc_b1_output_tokens_per_second": 511.2405072373373,
+      "same_cubin_modelos_over_linux": 1.0068623906878469,
+      "same_cubin_observed_percent_difference": 0.6862390687846887,
+      "compatible_linux_over_original_linux": 0.6994886396954024,
+      "modelos_over_original_linux": 0.7042888040227028,
+      "attribution": "Same-cubin observed difference is 0.69%, not a proven OS gain: sequential boots, unlocked GPU clocks, no randomized thermal control. GPU globaltimer spans nearly all measured request time. Approximately 30% loss from original Linux is the compatibility/ABI/configuration path, not the OS.",
+      "limitations": [
+        "B16 unsupported",
+        "context 256 in native adapter",
+        "shape/model specific research framework",
+        "no TCP serving measurement",
+        "bank-4 TMA device builtin remains unsupported by native loader; upstream emulated copy path used",
+        "other engines have no same-engine ModelOS pair; OS contribution unknown",
+        "7.98 vs 360.06 is a cross-engine/precision comparison, not an OS speedup"
+      ],
+      "static_entry_audit": {
+        "file": "/workspaces/megakernel/native/vmlinux",
+        "default_user_gdt": {
+          "4": "0x0",
+          "5": "0x0",
+          "6": "0x0"
+        },
+        "remaining_user_entry_symbols": [],
+        "cpu_syscall_return_instructions": [],
+        "kernel_iret_instructions": 6,
+        "definition": "Static final-ELF check, not a runtime transition counter or hardware proof. Kernel IRET remains for IRQ/NMI return."
+      }
+    },
+    "resident": {
+      "role": "C2 live data-plane continuity mechanism; not complete RM adoption or C1 best-OS comparison",
+      "samples": [
+        {
+          "name": "continuous-1",
+          "mode": "continuous",
+          "pass_": true,
+          "control_pass": false,
+          "ram_validated": true,
+          "gpu_continued": true,
+          "source_tokens_match": true,
+          "observed": [
+            [
+              8,
+              9756,
+              9756,
+              0
+            ],
+            [
+              9,
+              4280,
+              4280,
+              0
+            ],
+            [
+              10,
+              1119,
+              1119,
+              0
+            ],
+            [
+              11,
+              14473,
+              14473,
+              0
+            ],
+            [
+              12,
+              6973,
+              6973,
+              0
+            ],
+            [
+              13,
+              89492,
+              89492,
+              0
+            ],
+            [
+              14,
+              13,
+              13,
+              0
+            ],
+            [
+              15,
+              1096,
+              1096,
+              0
+            ]
+          ],
+          "target_sha256": "dc0e6b71dd03a4d503b2413271c8f69d039f7e69e00686933b0a5db36f2eda20",
+          "initrd_sha256": "019a6aa3cd1acaaf14574418cc505250ea84d5cac9edcbffd0418d9571390a55",
+          "quarantine_bytes": 16099483648,
+          "scratch_bytes": 1073741824,
+          "source_probe": [
+            1,
+            34,
+            34,
+            16566,
+            16566,
+            0
+          ],
+          "prejump_probe": [
+            1,
+            35,
+            35,
+            16566,
+            16566,
+            0
+          ],
+          "pci_master_kept": true,
+          "timeout": false,
+          "kexec_first_token_seconds": 2.4101706959918374,
+          "pause_first_token_seconds": 3.71472842899675,
+          "cpl0": true,
+          "mm_none": true,
+          "after_vendor": "0x10de",
+          "qemu_exit": 0,
+          "normalized_log_sha256": "d4c29e539e501a8c89a97ef6b3eea7e340a16066220127bf58e96679352616b8"
+        },
+        {
+          "name": "continuous-2",
+          "mode": "continuous",
+          "pass_": true,
+          "control_pass": false,
+          "ram_validated": true,
+          "gpu_continued": true,
+          "source_tokens_match": true,
+          "observed": [
+            [
+              8,
+              9756,
+              9756,
+              0
+            ],
+            [
+              9,
+              4280,
+              4280,
+              0
+            ],
+            [
+              10,
+              1119,
+              1119,
+              0
+            ],
+            [
+              11,
+              14473,
+              14473,
+              0
+            ],
+            [
+              12,
+              6973,
+              6973,
+              0
+            ],
+            [
+              13,
+              89492,
+              89492,
+              0
+            ],
+            [
+              14,
+              13,
+              13,
+              0
+            ],
+            [
+              15,
+              1096,
+              1096,
+              0
+            ]
+          ],
+          "target_sha256": "dc0e6b71dd03a4d503b2413271c8f69d039f7e69e00686933b0a5db36f2eda20",
+          "initrd_sha256": "019a6aa3cd1acaaf14574418cc505250ea84d5cac9edcbffd0418d9571390a55",
+          "quarantine_bytes": 16099483648,
+          "scratch_bytes": 1073741824,
+          "source_probe": [
+            1,
+            34,
+            34,
+            16566,
+            16566,
+            0
+          ],
+          "prejump_probe": [
+            1,
+            35,
+            35,
+            16566,
+            16566,
+            0
+          ],
+          "pci_master_kept": true,
+          "timeout": false,
+          "kexec_first_token_seconds": 2.417688161993283,
+          "pause_first_token_seconds": 3.5250284419889795,
+          "cpl0": true,
+          "mm_none": true,
+          "after_vendor": "0x10de",
+          "qemu_exit": 0,
+          "normalized_log_sha256": "f75dac98b4e3e943696ead4d3d9e53951025c140cbe08764876a17aedfdb082a"
+        },
+        {
+          "name": "continuous-3",
+          "mode": "continuous",
+          "pass_": true,
+          "control_pass": false,
+          "ram_validated": true,
+          "gpu_continued": true,
+          "source_tokens_match": true,
+          "observed": [
+            [
+              8,
+              9756,
+              9756,
+              0
+            ],
+            [
+              9,
+              4280,
+              4280,
+              0
+            ],
+            [
+              10,
+              1119,
+              1119,
+              0
+            ],
+            [
+              11,
+              14473,
+              14473,
+              0
+            ],
+            [
+              12,
+              6973,
+              6973,
+              0
+            ],
+            [
+              13,
+              89492,
+              89492,
+              0
+            ],
+            [
+              14,
+              13,
+              13,
+              0
+            ],
+            [
+              15,
+              1096,
+              1096,
+              0
+            ]
+          ],
+          "target_sha256": "dc0e6b71dd03a4d503b2413271c8f69d039f7e69e00686933b0a5db36f2eda20",
+          "initrd_sha256": "019a6aa3cd1acaaf14574418cc505250ea84d5cac9edcbffd0418d9571390a55",
+          "quarantine_bytes": 16099483648,
+          "scratch_bytes": 1073741824,
+          "source_probe": [
+            1,
+            34,
+            34,
+            16566,
+            16566,
+            0
+          ],
+          "prejump_probe": [
+            1,
+            35,
+            35,
+            16566,
+            16566,
+            0
+          ],
+          "pci_master_kept": true,
+          "timeout": false,
+          "kexec_first_token_seconds": 2.5102565530105494,
+          "pause_first_token_seconds": 3.8153702710114885,
+          "cpl0": true,
+          "mm_none": true,
+          "after_vendor": "0x10de",
+          "qemu_exit": 0,
+          "normalized_log_sha256": "32156663491cb8046d9269761277332d2aaeac6b779b25bd963641058825dc62"
+        },
+        {
+          "name": "cpu-1",
+          "mode": "cpu",
+          "pass_": true,
+          "control_pass": false,
+          "ram_validated": true,
+          "gpu_continued": false,
+          "source_tokens_match": false,
+          "observed": [],
+          "target_sha256": "c150bb87b14d07d0266fc688bf5ea3a4515944560689c09c0b831ed5a5f5213d",
+          "initrd_sha256": "d14cdf63061a6aeed92ca49cf5fa57a36f15aeb82cf82861f213b20d77cf4732",
+          "quarantine_bytes": 3009060864,
+          "scratch_bytes": 1279262720,
+          "source_probe": null,
+          "prejump_probe": null,
+          "pci_master_kept": false,
+          "timeout": false,
+          "kexec_first_token_seconds": null,
+          "pause_first_token_seconds": null,
+          "cpl0": true,
+          "mm_none": true,
+          "after_vendor": "0x10de",
+          "qemu_exit": 0,
+          "normalized_log_sha256": "eb1ed060caa9bcee8c275e6036e27cf107145a65bf9a99e4ccaf28cea4386a37"
+        },
+        {
+          "name": "cpu-corrupt",
+          "mode": "cpu",
+          "pass_": false,
+          "control_pass": true,
+          "ram_validated": false,
+          "gpu_continued": false,
+          "source_tokens_match": false,
+          "observed": [],
+          "target_sha256": "c150bb87b14d07d0266fc688bf5ea3a4515944560689c09c0b831ed5a5f5213d",
+          "initrd_sha256": "d14cdf63061a6aeed92ca49cf5fa57a36f15aeb82cf82861f213b20d77cf4732",
+          "quarantine_bytes": 3009060864,
+          "scratch_bytes": 1279262720,
+          "source_probe": null,
+          "prejump_probe": null,
+          "pci_master_kept": false,
+          "timeout": false,
+          "kexec_first_token_seconds": null,
+          "pause_first_token_seconds": null,
+          "cpl0": true,
+          "mm_none": true,
+          "after_vendor": "0x10de",
+          "qemu_exit": 0,
+          "normalized_log_sha256": "b50ad65a85e111a4d518f408d50134fe2d63296ba5d575f6b93ede9d1e99a715"
+        },
+        {
+          "name": "cpu-corrupt-final",
+          "mode": "cpu",
+          "pass_": false,
+          "control_pass": true,
+          "ram_validated": false,
+          "gpu_continued": false,
+          "source_tokens_match": false,
+          "observed": [],
+          "target_sha256": "dc0e6b71dd03a4d503b2413271c8f69d039f7e69e00686933b0a5db36f2eda20",
+          "initrd_sha256": "019a6aa3cd1acaaf14574418cc505250ea84d5cac9edcbffd0418d9571390a55",
+          "quarantine_bytes": 3751452672,
+          "scratch_bytes": 536870912,
+          "source_probe": null,
+          "prejump_probe": null,
+          "pci_master_kept": false,
+          "timeout": false,
+          "kexec_first_token_seconds": null,
+          "pause_first_token_seconds": null,
+          "cpl0": true,
+          "mm_none": true,
+          "after_vendor": "0x10de",
+          "qemu_exit": 0,
+          "normalized_log_sha256": "8e2795067cf97513a17fcce34472a4145063a2fa9a0b229b5c20f96e4a544697"
+        },
+        {
+          "name": "cpu-final",
+          "mode": "cpu",
+          "pass_": true,
+          "control_pass": false,
+          "ram_validated": true,
+          "gpu_continued": false,
+          "source_tokens_match": false,
+          "observed": [],
+          "target_sha256": "dc0e6b71dd03a4d503b2413271c8f69d039f7e69e00686933b0a5db36f2eda20",
+          "initrd_sha256": "019a6aa3cd1acaaf14574418cc505250ea84d5cac9edcbffd0418d9571390a55",
+          "quarantine_bytes": 3751452672,
+          "scratch_bytes": 536870912,
+          "source_probe": null,
+          "prejump_probe": null,
+          "pci_master_kept": false,
+          "timeout": false,
+          "kexec_first_token_seconds": null,
+          "pause_first_token_seconds": null,
+          "cpl0": true,
+          "mm_none": true,
+          "after_vendor": "0x10de",
+          "qemu_exit": 0,
+          "normalized_log_sha256": "f7a9fea3db5b472ffc9537acad8827efa4da04ad1d30fc699c1f8bb64ac0fe53"
+        },
+        {
+          "name": "cpu-v2",
+          "mode": "cpu",
+          "pass_": true,
+          "control_pass": false,
+          "ram_validated": true,
+          "gpu_continued": false,
+          "source_tokens_match": false,
+          "observed": [],
+          "target_sha256": "c6989be18b66d972e134639f60c6023bd0479919703bb7336a0dcde87f35d166",
+          "initrd_sha256": "55f8f0b1577c3f4be5d6379f6dac4474c9e39dc72a3de8536a5eb869d6e465ad",
+          "quarantine_bytes": 3009060864,
+          "scratch_bytes": 1279262720,
+          "source_probe": null,
+          "prejump_probe": null,
+          "pci_master_kept": false,
+          "timeout": false,
+          "kexec_first_token_seconds": null,
+          "pause_first_token_seconds": null,
+          "cpl0": true,
+          "mm_none": true,
+          "after_vendor": "0x10de",
+          "qemu_exit": 0,
+          "normalized_log_sha256": "1451807f86eb876f4dfaa329c89af7221ce0d60c1e7774ab4dd32622fbb923e1"
+        },
+        {
+          "name": "cpu-v3",
+          "mode": "cpu",
+          "pass_": true,
+          "control_pass": false,
+          "ram_validated": true,
+          "gpu_continued": false,
+          "source_tokens_match": false,
+          "observed": [],
+          "target_sha256": "dc0e6b71dd03a4d503b2413271c8f69d039f7e69e00686933b0a5db36f2eda20",
+          "initrd_sha256": "019a6aa3cd1acaaf14574418cc505250ea84d5cac9edcbffd0418d9571390a55",
+          "quarantine_bytes": 3009060864,
+          "scratch_bytes": 1279262720,
+          "source_probe": null,
+          "prejump_probe": null,
+          "pci_master_kept": false,
+          "timeout": false,
+          "kexec_first_token_seconds": null,
+          "pause_first_token_seconds": null,
+          "cpl0": true,
+          "mm_none": true,
+          "after_vendor": "0x10de",
+          "qemu_exit": 0,
+          "normalized_log_sha256": "df6f3545e370b026769b9a391b11aab7fdfd4a8eac312dd6dfeea74f9e294a18"
+        },
+        {
+          "name": "gap-control",
+          "mode": "gap",
+          "pass_": false,
+          "control_pass": false,
+          "ram_validated": true,
+          "gpu_continued": false,
+          "source_tokens_match": true,
+          "observed": [],
+          "target_sha256": "dc0e6b71dd03a4d503b2413271c8f69d039f7e69e00686933b0a5db36f2eda20",
+          "initrd_sha256": "019a6aa3cd1acaaf14574418cc505250ea84d5cac9edcbffd0418d9571390a55",
+          "quarantine_bytes": 16099483648,
+          "scratch_bytes": 1073741824,
+          "source_probe": [
+            1,
+            34,
+            34,
+            16566,
+            16566,
+            0
+          ],
+          "prejump_probe": [
+            2,
+            35,
+            34,
+            16566,
+            16566,
+            0
+          ],
+          "pci_master_kept": false,
+          "timeout": true,
+          "kexec_first_token_seconds": null,
+          "pause_first_token_seconds": null,
+          "cpl0": true,
+          "mm_none": true,
+          "after_vendor": "0x10de",
+          "qemu_exit": 0,
+          "normalized_log_sha256": "3f57e810d1e1b27a0a78d43a5097a9dde9cebc5e52f1d9372328d78a7b72fb7b"
+        },
+        {
+          "name": "keep-1",
+          "mode": "keep",
+          "pass_": false,
+          "control_pass": false,
+          "ram_validated": true,
+          "gpu_continued": false,
+          "source_tokens_match": true,
+          "observed": [],
+          "target_sha256": "c150bb87b14d07d0266fc688bf5ea3a4515944560689c09c0b831ed5a5f5213d",
+          "initrd_sha256": "d14cdf63061a6aeed92ca49cf5fa57a36f15aeb82cf82861f213b20d77cf4732",
+          "quarantine_bytes": 15048810496,
+          "scratch_bytes": 2124414976,
+          "source_probe": null,
+          "prejump_probe": null,
+          "pci_master_kept": false,
+          "timeout": true,
+          "kexec_first_token_seconds": null,
+          "pause_first_token_seconds": null,
+          "cpl0": true,
+          "mm_none": true,
+          "after_vendor": "0x10de",
+          "qemu_exit": 0,
+          "normalized_log_sha256": "45659e62d567c171a90bafbe49d72af741c5d2ff4ee1521805178c6ee79bf947"
+        },
+        {
+          "name": "probe-1",
+          "mode": "probe",
+          "pass_": false,
+          "control_pass": false,
+          "ram_validated": true,
+          "gpu_continued": false,
+          "source_tokens_match": true,
+          "observed": [],
+          "target_sha256": "c6989be18b66d972e134639f60c6023bd0479919703bb7336a0dcde87f35d166",
+          "initrd_sha256": "55f8f0b1577c3f4be5d6379f6dac4474c9e39dc72a3de8536a5eb869d6e465ad",
+          "quarantine_bytes": 15048810496,
+          "scratch_bytes": 2124414976,
+          "source_probe": null,
+          "prejump_probe": [
+            2,
+            34,
+            33,
+            16566,
+            16566,
+            0
+          ],
+          "pci_master_kept": false,
+          "timeout": true,
+          "kexec_first_token_seconds": null,
+          "pause_first_token_seconds": null,
+          "cpl0": true,
+          "mm_none": true,
+          "after_vendor": "0x10de",
+          "qemu_exit": 0,
+          "normalized_log_sha256": "006dead454829e3031e3d8d5382c855b3ae115c563426a45b2322c9bca171882"
+        },
+        {
+          "name": "teardown-control",
+          "mode": "teardown",
+          "pass_": false,
+          "control_pass": false,
+          "ram_validated": true,
+          "gpu_continued": false,
+          "source_tokens_match": true,
+          "observed": [],
+          "target_sha256": "dc0e6b71dd03a4d503b2413271c8f69d039f7e69e00686933b0a5db36f2eda20",
+          "initrd_sha256": "019a6aa3cd1acaaf14574418cc505250ea84d5cac9edcbffd0418d9571390a55",
+          "quarantine_bytes": 16099483648,
+          "scratch_bytes": 1073741824,
+          "source_probe": [
+            1,
+            34,
+            34,
+            16566,
+            16566,
+            0
+          ],
+          "prejump_probe": [
+            2,
+            35,
+            34,
+            16566,
+            16566,
+            0
+          ],
+          "pci_master_kept": true,
+          "timeout": true,
+          "kexec_first_token_seconds": null,
+          "pause_first_token_seconds": null,
+          "cpl0": true,
+          "mm_none": true,
+          "after_vendor": "0x10de",
+          "qemu_exit": 0,
+          "normalized_log_sha256": "93c65ac51882bdadc74ebb3797cf1fcf64b2a20928f96dcce7d6812ee91aa77e"
+        }
+      ],
+      "checks": {
+        "three_independent_continuations": true,
+        "same_final_inputs": true,
+        "positive_source_and_prejump_acks": true,
+        "cpl0_no_user_mm": true,
+        "all_guests_exited_vendor_ok": true,
+        "cpu_canaries_and_corrupt_reject": true,
+        "gap-control": true,
+        "teardown-control": true
+      },
+      "validation_pass": true,
+      "kexec_first_token_seconds": {
+        "median": 2.417688161993283,
+        "min": 2.4101706959918374,
+        "max": 2.5102565530105494,
+        "n": 3,
+        "resolution_seconds": 0.1
+      },
+      "pause_first_token_seconds": {
+        "median": 3.71472842899675,
+        "min": 3.5250284419889795,
+        "max": 3.8153702710114885,
+        "n": 3,
+        "resolution_seconds": 0.1
+      }
+    }
+  },
+  "inventory": {
+    "snapshot": "7a3c131c5c9774fb0abb80ae7fd72f66e0062789",
+    "rows": 1188,
+    "failures": [],
+    "per_index": {
+      "serve/gpu-l1/README.md": 3,
+      "serve/gpu-l1/launch/README.md": 5,
+      "serve/gpu-l2/results/README.md": 23,
+      "serve/gpu-kexec/configs/README.md": 2,
+      "serve/gpu-kexec/results/README.md": 33,
+      "serve/gpu-kexec/experiments/request-state/results/evidence-index.md": 33,
+      "docs/references/README.md": 1,
+      "docs/test-results/README.md": 13,
+      "docs/gpu-serve/evidence-index.md": 90,
+      "docs/minimal-serve/evidence-index.md": 6,
+      "docs/kernel-trim/evidence-index.md": 6,
+      "docs/kernel-trim/events/README.md": 21,
+      "docs/kernel-trim/net/README.md": 51,
+      "docs/kernel-trim/format/README.md": 47,
+      "docs/kernel-trim/continuation/README.md": 24,
+      "docs/kernel-trim/kho/README.md": 8,
+      "docs/kernel-trim/forks/README.md": 8,
+      "docs/kernel-trim/trim/evidence-index.md": 55,
+      "docs/kernel-trim/logs/README.md": 8,
+      "docs/audit/evidence/README.md": 10,
+      "docs/perf/results/evidence-index.md": 3,
+      "docs/perf/results/20261101T185222Z-vllm/README.md": 5,
+      "docs/perf/results/20261101T190445Z-profile/README.md": 6,
+      "docs/perf/results/20261101T192431Z-sglang/README.md": 7,
+      "docs/perf/results/20261101T190642Z-vllm/README.md": 5,
+      "docs/perf/results/20261101T194359Z-vllm/README.md": 7,
+      "docs/perf/results/20261101T195307Z-vllm/README.md": 8,
+      "docs/perf/results/20261101T200049Z-sglang/README.md": 8,
+      "docs/perf/results/20261101T191019Z-megakernel/README.md": 4,
+      "docs/perf/results/20261101T203224Z-trtllm/README.md": 7,
+      "docs/perf/results/20261101T190054Z-vllm/README.md": 5,
+      "docs/perf/results/20261101T193353Z-sglang/README.md": 7,
+      "docs/perf/results/20261101T193025Z-vllm/README.md": 8,
+      "docs/perf/results/20261101T191043Z-vllm/README.md": 6,
+      "docs/perf/results/20261101T190532Z-sglang/README.md": 5,
+      "docs/perf/results/20261101T194959Z-sglang/README.md": 7,
+      "docs/perf/results/20261101T192856Z-eager/README.md": 6,
+      "docs/perf/results/20261101T200411Z-trtllm/README.md": 6,
+      "docs/perf/results/20261101T203728Z-trtllm/README.md": 7,
+      "docs/perf/results/20261101T201239Z-trtllm/README.md": 6,
+      "docs/perf/results/20261101T191359Z-megakernel/README.md": 6,
+      "docs/perf/results/20261101T201705Z-trtllm/README.md": 6,
+      "docs/perf/results/20261101T193826Z-sglang/README.md": 7,
+      "docs/perf/results/20261101T192119Z-vllm/README.md": 8,
+      "docs/perf/results/20261101T191213Z-sglang/README.md": 6,
+      "docs/perf/results/20261101T185548Z-l1/README.md": 5,
+      "docs/perf/results/20261101T193737Z-megakernel/README.md": 8,
+      "docs/perf/results/20261101T203503Z-trtllm/README.md": 7,
+      "docs/perf/results/20261101T191732Z-vllm/README.md": 9,
+      "docs/perf/results/20261101T185902Z-sglang/README.md": 5,
+      "docs/perf/results/20261101T185700Z-eager/README.md": 5,
+      "docs/perf/results/20261101T194608Z-sglang/README.md": 7,
+      "docs/gpu-serve/l1-integration-20261101/evidence/README.md": 7,
+      "docs/test-results/2026-11-01-001401Z-2255050/evidence-index.md": 34,
+      "docs/test-results/2026-11-01-215247Z-1647057/evidence-index.md": 28,
+      "docs/test-results/2026-11-01-233945Z-2061457/evidence-index.md": 32,
+      "docs/test-results/2026-11-01-230810Z-1933980/evidence-index.md": 32,
+      "docs/test-results/2026-11-01-235622Z-2188959/evidence-index.md": 32,
+      "docs/test-results/2026-11-01-002819Z-2312034/evidence-index.md": 32,
+      "docs/test-results/2026-11-01-232433Z-1978569/evidence-index.md": 32,
+      "docs/test-results/2026-11-01-221341Z-1754356/evidence-index.md": 34,
+      "docs/test-results/2026-11-01-225448Z-1873256/evidence-index.md": 32,
+      "docs/test-results/2026-11-01-200835Z-1265041/evidence/README.md": 26,
+      "docs/test-results/2026-11-01-183106Z-686884/evidence/README.md": 26,
+      "docs/test-results/2026-10-31-000518Z-578011/evidence/README.md": 7,
+      "docs/test-results/2026-11-01-193449Z-1049989/evidence/README.md": 26,
+      "docs/test-results/2026-11-01-192422Z-canonical-kernel/evidence/README.md": 11,
+      "docs/test-results/2026-11-01-202048Z-1348371/evidence/README.md": 26,
+      "docs/test-results/2026-10-31-0012-runtime/evidence/README.md": 9,
+      "docs/test-results/2026-11-01-204646Z-1420134/evidence/README.md": 26,
+      "docs/test-results/2026-11-01-190439Z-951996/evidence/README.md": 26,
+      "docs/test-results/2026-10-31-235652Z-532171/evidence/README.md": 9,
+      "docs/test-results/2026-11-01-184337Z-773664/evidence/README.md": 26,
+      "docs/test-results/2026-11-01-195649Z-1104926/evidence/README.md": 26
+    }
+  },
+  "kernel_entry": {
+    "file": "/workspaces/build/audit/20261101-native/build/modelos-trim-cpu/vmlinux",
+    "default_user_gdt": {
+      "4": "0x0",
+      "5": "0x0",
+      "6": "0x0"
+    },
+    "remaining_user_entry_symbols": [],
+    "cpu_syscall_return_instructions": [],
+    "kernel_iret_instructions": 6,
+    "definition": "Static final-ELF check, not a runtime transition counter or hardware proof. Kernel IRET remains for IRQ/NMI return."
+  },
+  "l1_entry": {
+    "file": "/workspaces/build/audit/20261101-native/l1-view/build/gpu-serve/modelos-l1-efi/vmlinux",
+    "default_user_gdt": {
+      "4": "0x0",
+      "5": "0x0",
+      "6": "0x0"
+    },
+    "remaining_user_entry_symbols": [],
+    "cpu_syscall_return_instructions": [],
+    "kernel_iret_instructions": 6,
+    "definition": "Static final-ELF check, not a runtime transition counter or hardware proof. Kernel IRET remains for IRQ/NMI return."
+  },
+  "links": {
+    "local": 1685,
+    "broken": [
+      {
+        "file": "docs/proposals/decisions-review.md",
+        "line": 301,
+        "target": "../megakernel/README.md#step-1-live-source-eligibility-2026-11-02-utc",
+        "status": "missing_anchor"
+      },
+      {
+        "file": "docs/proposals/decisions-review.md",
+        "line": 328,
+        "target": "../megakernel/README.md#alpindale-numerical-investigation",
+        "status": "missing_anchor"
+      },
+      {
+        "file": "docs/proposals/decisions-review.md",
+        "line": 359,
+        "target": "../megakernel/README.md#step-3-first-real-gpu-qualification",
+        "status": "missing_anchor"
+      },
+      {
+        "file": "docs/proposals/decisions-review.md",
+        "line": 360,
+        "target": "../megakernel/README.md#step-4-alpindale-numerical-failure-resolved-in-an-explicit-fp32-mode",
+        "status": "missing_anchor"
+      },
+      {
+        "file": "docs/proposals/decisions-review.md",
+        "line": 396,
+        "target": "../megakernel/README.md#step-4-alpindale-numerical-failure-resolved-in-an-explicit-fp32-mode",
+        "status": "missing_anchor"
+      }
+    ],
+    "external": 1482,
+    "status": {
+      "200": 274,
+      "inaccessible": 1208
+    },
+    "json_errors": [],
+    "scope": "exact frozen project; prior exact-URL cache retained; HTTP access is not Git object or semantic validation"
+  },
+  "source_provisioning": {
+    "initial_local_origin": "/workspaces/build/audit/20261101-follow-up/l1/src/linux-serve",
+    "original_local_origin_missed_new_pins": true,
+    "network_fetch_interrupted_for_exact_local_cache": {
+      "pin": "0fdc1ad915600d46ac95ccf32e3032fd7a702f59",
+      "local_public_object_cache": "/workspaces/src/linux",
+      "own_fetch_interrupted": [
+        2754097
+      ],
+      "reason": "complete exact public commit already available locally; reuse objects rather than duplicate network pack",
+      "owner_sources_untouched": true
+    },
+    "canonical_local_cache": "/workspaces/src/linux",
+    "serve_url": "https://github.com/yunwei37/linux.git",
+    "note": "public9b fetched depth1 with explicit805 negotiation tip; these are audit source-cache orchestration steps, not product build verdicts"
+  },
+  "finding_state": {
+    "high_open": [
+      "A02"
+    ],
+    "medium_open": [
+      "A03",
+      "A05",
+      "A06",
+      "A07",
+      "A08",
+      "A09",
+      "A10",
+      "A13",
+      "A17",
+      "A18",
+      "A19"
+    ],
+    "low_open": [
+      "A12"
+    ],
+    "A19": "accepted modified DPS receiver lacks exact tested public-fork revision binding",
+    "A02": "reopened for new source-pin/application-copy mismatch"
+  },
+  "resources": {
+    "jobs": 4,
+    "GPU_used": false,
+    "guests_started": 0
+  },
+  "raw_root": "/workspaces/build/audit/20261101-native",
+  "cleanup": {
+    "owned_intermediates": 2370,
+    "logical_bytes": 402640404,
+    "final_artifacts_unchanged": true
+  },
+  "publication_parent": "10f14c6146b555fb2283d9f609e2db729eb0b98d",
+  "publication_delta": [
+    "docs/gpu-serve/l1-throughput-prefill-stages.json",
+    "docs/gpu-serve/l1-throughput-tcp-coalesce200-acceptance.json",
+    "docs/gpu-serve/l1-throughput-tcp-coalesce200-checked.json",
+    "docs/gpu-serve/l1-throughput-tcp-coalesce200-client.log",
+    "docs/gpu-serve/l1-throughput-tcp-coalesce200-result.json",
+    "docs/gpu-serve/l1-throughput-tcp-coalesce200.log",
+    "docs/gpu-serve/l1-throughput-tcp-qualified-public-base-checked.json",
+    "docs/gpu-serve/l1-throughput-tcp-tree64-bf16-pool-acceptance.json",
+    "docs/gpu-serve/l1-throughput-tcp-tree64-bf16-pool-checked.json",
+    "docs/gpu-serve/l1-throughput-tcp-tree64-bf16-pool-client.log",
+    "docs/gpu-serve/l1-throughput-tcp-tree64-bf16-pool-result.json",
+    "docs/gpu-serve/l1-throughput-tcp-tree64-bf16-pool.log",
+    "docs/gpu-serve/l1.md",
+    "docs/gpu-serve/l2.md",
+    "docs/megakernel/optimization/README.md",
+    "docs/megakernel/optimization/reference/config.json",
+    "docs/megakernel/optimization/reference/console.log",
+    "docs/megakernel/optimization/reference/manifest.json",
+    "docs/megakernel/optimization/reference/result.json",
+    "docs/test-plan.md",
+    "docs/test-results/2026-11-01-022031Z-2705975/input-retention.json",
+    "docs/test-results/2026-11-01-030716Z-2750891/evidence/host-check.json",
+    "docs/test-results/2026-11-01-030716Z-2750891/evidence/integration-build.log",
+    "docs/test-results/2026-11-01-030716Z-2750891/evidence/kernel-profiles.json",
+    "docs/test-results/2026-11-01-030716Z-2750891/evidence/kernel-series.json",
+    "docs/test-results/2026-11-01-030716Z-2750891/evidence/kernel-series.log",
+    "docs/test-results/2026-11-01-030716Z-2750891/evidence/modelos-trim-cpu-boot.log",
+    "docs/test-results/2026-11-01-030716Z-2750891/evidence/modelos-trim-cpu-build.log",
+    "docs/test-results/2026-11-01-030716Z-2750891/evidence/modelos-trim-cpu-entry-audit.log",
+    "docs/test-results/2026-11-01-030716Z-2750891/evidence/modelos-trim-cpu-image.json",
+    "docs/test-results/2026-11-01-030716Z-2750891/evidence/modelos-trim-cpu-rust-boot.log",
+    "docs/test-results/2026-11-01-030716Z-2750891/evidence/modelos-trim-cpu-rust-build.log",
+    "docs/test-results/2026-11-01-030716Z-2750891/evidence/modelos-trim-cpu-rust-entry-audit.log",
+    "docs/test-results/2026-11-01-030716Z-2750891/evidence/modelos-trim-cpu-rust-image.json",
+    "docs/test-results/2026-11-01-030716Z-2750891/evidence/numerics.json",
+    "docs/test-results/2026-11-01-030716Z-2750891/evidence/reference.json",
+    "docs/test-results/2026-11-01-030716Z-2750891/evidence/serve-core-source-mismatch.diff",
+    "docs/test-results/2026-11-01-030716Z-2750891/evidence/unit-host.log",
+    "docs/test-results/2026-11-01-030716Z-2750891/evidence/unit-numerics.log",
+    "docs/test-results/2026-11-01-030716Z-2750891/evidence/unit-reference.log",
+    "docs/test-results/2026-11-01-030716Z-2750891/integration.json",
+    "docs/test-results/2026-11-01-030716Z-2750891/kernel.json",
+    "docs/test-results/2026-11-01-030716Z-2750891/owner-handoff.md",
+    "docs/test-results/2026-11-01-030716Z-2750891/run.json",
+    "docs/test-results/2026-11-01-030716Z-2750891/runner.log",
+    "docs/test-results/2026-11-01-030716Z-2750891/source-provenance.json",
+    "docs/test-results/2026-11-01-030716Z-2750891/summary.md",
+    "docs/test-results/2026-11-01-030716Z-2750891/unit.json",
+    "docs/test-results/2026-11-01-030838Z-performance/result.json",
+    "docs/test-results/2026-11-01-030838Z-performance/summary.md",
+    "docs/test-results/2026-11-01-all.json",
+    "docs/test-results/2026-11-01-all.md",
+    "docs/test-results/2026-11-01-cpu-summary.json",
+    "docs/test-results/2026-11-01-gpu-status.json",
+    "docs/test-results/2026-11-01-integration.json",
+    "docs/test-results/2026-11-01-kernel.json",
+    "docs/test-results/2026-11-01-lane-handoff.md",
+    "docs/test-results/2026-11-01-performance.json",
+    "docs/test-results/2026-11-01-summary.md",
+    "docs/test-results/2026-11-01-unit.json",
+    "docs/test-results/README.md",
+    "serve/gpu-l2/build-native.sh",
+    "serve/gpu-l2/prune-methods.py",
+    "serve/gpu-l2/results/control-methods.json",
+    "serve/megakernel/optimize-dps.py",
+    "tests/kernel_series.py",
+    "tests/protocol.py",
+    "tests/run.py"
+  ],
+  "concurrent_publication_paths_after_frozen_review": [
+    "docs/gpu-serve/l1-throughput-prefill-stages.json",
+    "docs/gpu-serve/l1-throughput-tcp-coalesce200-acceptance.json",
+    "docs/gpu-serve/l1-throughput-tcp-coalesce200-checked.json",
+    "docs/gpu-serve/l1-throughput-tcp-coalesce200-client.log",
+    "docs/gpu-serve/l1-throughput-tcp-coalesce200-result.json",
+    "docs/gpu-serve/l1-throughput-tcp-coalesce200.log",
+    "docs/gpu-serve/l1-throughput-tcp-measured-public-candidate-acceptance.json",
+    "docs/gpu-serve/l1-throughput-tcp-measured-public-candidate-checked.json",
+    "docs/gpu-serve/l1-throughput-tcp-measured-public-candidate-client.log",
+    "docs/gpu-serve/l1-throughput-tcp-measured-public-candidate-result.json",
+    "docs/gpu-serve/l1-throughput-tcp-measured-public-candidate.log",
+    "docs/gpu-serve/l1-throughput-tcp-qualified-public-base-checked.json",
+    "docs/gpu-serve/l1-throughput-tcp-tree64-bf16-pool-acceptance.json",
+    "docs/gpu-serve/l1-throughput-tcp-tree64-bf16-pool-checked.json",
+    "docs/gpu-serve/l1-throughput-tcp-tree64-bf16-pool-client.log",
+    "docs/gpu-serve/l1-throughput-tcp-tree64-bf16-pool-result.json",
+    "docs/gpu-serve/l1-throughput-tcp-tree64-bf16-pool.log",
+    "docs/gpu-serve/l1.md",
+    "docs/gpu-serve/l2.md",
+    "docs/megakernel/optimization/README.md",
+    "docs/megakernel/optimization/reference/config.json",
+    "docs/megakernel/optimization/reference/console.log",
+    "docs/megakernel/optimization/reference/manifest.json",
+    "docs/megakernel/optimization/reference/result.json",
+    "docs/proposals/decisions-review.md",
+    "docs/proposals/design-draft.md",
+    "docs/proposals/paper-outline.md",
+    "docs/proposals/review-notes.md",
+    "docs/test-plan.md",
+    "docs/test-results/2026-11-01-022031Z-2705975/input-retention.json",
+    "docs/test-results/2026-11-01-030716Z-2750891/evidence/host-check.json",
+    "docs/test-results/2026-11-01-030716Z-2750891/evidence/integration-build.log",
+    "docs/test-results/2026-11-01-030716Z-2750891/evidence/kernel-profiles.json",
+    "docs/test-results/2026-11-01-030716Z-2750891/evidence/kernel-series.json",
+    "docs/test-results/2026-11-01-030716Z-2750891/evidence/kernel-series.log",
+    "docs/test-results/2026-11-01-030716Z-2750891/evidence/modelos-trim-cpu-boot.log",
+    "docs/test-results/2026-11-01-030716Z-2750891/evidence/modelos-trim-cpu-build.log",
+    "docs/test-results/2026-11-01-030716Z-2750891/evidence/modelos-trim-cpu-entry-audit.log",
+    "docs/test-results/2026-11-01-030716Z-2750891/evidence/modelos-trim-cpu-image.json",
+    "docs/test-results/2026-11-01-030716Z-2750891/evidence/modelos-trim-cpu-rust-boot.log",
+    "docs/test-results/2026-11-01-030716Z-2750891/evidence/modelos-trim-cpu-rust-build.log",
+    "docs/test-results/2026-11-01-030716Z-2750891/evidence/modelos-trim-cpu-rust-entry-audit.log",
+    "docs/test-results/2026-11-01-030716Z-2750891/evidence/modelos-trim-cpu-rust-image.json",
+    "docs/test-results/2026-11-01-030716Z-2750891/evidence/numerics.json",
+    "docs/test-results/2026-11-01-030716Z-2750891/evidence/reference.json",
+    "docs/test-results/2026-11-01-030716Z-2750891/evidence/serve-core-source-mismatch.diff",
+    "docs/test-results/2026-11-01-030716Z-2750891/evidence/unit-host.log",
+    "docs/test-results/2026-11-01-030716Z-2750891/evidence/unit-numerics.log",
+    "docs/test-results/2026-11-01-030716Z-2750891/evidence/unit-reference.log",
+    "docs/test-results/2026-11-01-030716Z-2750891/integration.json",
+    "docs/test-results/2026-11-01-030716Z-2750891/kernel.json",
+    "docs/test-results/2026-11-01-030716Z-2750891/owner-handoff.md",
+    "docs/test-results/2026-11-01-030716Z-2750891/run.json",
+    "docs/test-results/2026-11-01-030716Z-2750891/runner.log",
+    "docs/test-results/2026-11-01-030716Z-2750891/source-provenance.json",
+    "docs/test-results/2026-11-01-030716Z-2750891/summary.md",
+    "docs/test-results/2026-11-01-030716Z-2750891/unit.json",
+    "docs/test-results/2026-11-01-030838Z-performance/result.json",
+    "docs/test-results/2026-11-01-030838Z-performance/summary.md",
+    "docs/test-results/2026-11-01-all.json",
+    "docs/test-results/2026-11-01-all.md",
+    "docs/test-results/2026-11-01-cpu-summary.json",
+    "docs/test-results/2026-11-01-gpu-status.json",
+    "docs/test-results/2026-11-01-integration.json",
+    "docs/test-results/2026-11-01-kernel.json",
+    "docs/test-results/2026-11-01-lane-handoff.md",
+    "docs/test-results/2026-11-01-performance.json",
+    "docs/test-results/2026-11-01-summary.md",
+    "docs/test-results/2026-11-01-unit.json",
+    "docs/test-results/README.md",
+    "serve/gpu-l1/throughput/analyze-native.py",
+    "serve/gpu-l1/throughput/analyze-stages.py",
+    "serve/gpu-l1/throughput/bench.py",
+    "serve/gpu-l1/throughput/fast.py",
+    "serve/gpu-l1/throughput/selected.json",
+    "serve/gpu-l2/build-native.sh",
+    "serve/gpu-l2/prune-methods.py",
+    "serve/gpu-l2/results/control-methods.json",
+    "serve/megakernel/optimize-dps.py",
+    "serve/sources.env",
+    "tests/kernel_series.py",
+    "tests/protocol.py",
+    "tests/run.py"
+  ]
+}
