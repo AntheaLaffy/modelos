@@ -934,6 +934,26 @@ guest). SGLang reaches 757.3 in the same shape. The gap is 1.48x, so the
 plan is: close it on DPS itself, then measure what the OS adds on top of the
 same DPS binaries.
 
+**Result (2026-11-02, same guest, stock Linux 615.78.08).** Launch
+configuration only (`static` cooperative scheduler, all 170 resident CTAs):
+585.07 tok/s (1.1445x). Adding a layer-major parallel prefill
+(`prefill_parallel`, 2..128 prompt positions, private per-position
+workspaces, shared KV, mbarriers invalidated before reuse):
+**740.88 tok/s, 1.4493x over 511.2**, with all five short streams at 320/320
+and every 128-token warm and timed output exact. Phase attribution: time to
+first output 108.7 -> 41.6 ms (-55.3%), continuation 141.1 -> 130.3 ms
+(+3.7% slower); the gain is prompt scheduling and weight-cache reuse, not
+launch elimination. Rejected controls that passed tokens but were slower are
+in the ledger (1/3 weight stages, 2 scheduler stages, 128/144/120 slots,
+256/384/512/576 threads, attention splits 1).
+
+**OS pair on the same binaries:** Linux 546.17 vs ModelOS 550.29 tok/s,
+1792/1792 tokens each, ModelOS at `CPL 0`, `mm=none`, no libcuda: +0.755%,
+not a causal OS speedup. The ~30% compatibility cost of the native replay
+wrapper appears on Linux too. So the engine now beats the SGLang B1 point on
+this model (740.88 vs 757.31 is still slightly behind; B4/B16 are not yet
+implemented) and the OS contribution remains small and unproven.
+
 Optimization work is done on our fork `yunwei37/qwen_megakernel` (or
 `serve/megakernel/` patches when a fork is unnecessary), with upstream first
 as the reference, and every candidate gated by exact-token equality before
