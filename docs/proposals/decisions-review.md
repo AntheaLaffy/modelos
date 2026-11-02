@@ -53,11 +53,54 @@ tokens/s** from the pinned SGLang matrix versus **7.980** here. Arithmetic,
 prefill, prompts, RAM, repetitions and HTTP/internal boundaries differ: this
 is a visible engineering gap, not a matched OS ratio or achieved target. The
 Graph decode GPU interval is **91.516 ms** versus **91.523 ms** CPU submission-
-through-completion (capsule means, rounded to three decimals). GPU work and
-barriers dominate this particular decoder; these different clocks do not
-calibrate queue/transport latency. Prioritize actual optimized arithmetic and
-batched prefill, then rerun the launch/service comparison and same-core Linux
-control; host submission removal alone is not evidence of closing this gap.
+through-completion (capsule means, rounded to three decimals). These different
+clocks do not calibrate queue/transport latency. The later same-cubin control
+below tests whether the expensive device work also occurs on stock CUDA.
+
+#### Same-cubin control: body diagnosis, not service-level OS attribution
+
+Read at [snapshot 4113465](https://github.com/yunwei37/modelos/tree/41134650a2fcb727507a2d50a2547203ebf457ff).
+The [checked decomposition](../gpu-serve/l1-throughput-baseline.json),
+[stock step/token log](../gpu-serve/l1-throughput-baseline-reference-boot.log)
+and [guest receipt](../gpu-serve/l1-throughput-baseline-reference-result.json)
+add a narrower comparison than the required whole-service same-core test.
+The stock receipt's cubin SHA256 equals the
+[native graph manifest](../../serve/gpu-l1/launch/graph-parallel.json)'s
+`cubin_sha256`; it is the same compiled cooperative entry, not just the same
+model name. Stock CUDA matches **448/448** golden tokens over **696 steps**.
+RTX 5090, driver **615.78.08**, **8192 MiB / four vCPUs**, batch one and unlocked
+clocks bound this observation; the native values remain the earlier run.
+
+| Decode window | Stock GPU body mean, ms | Earlier native Graph GPU body mean, ms |
+| --- | ---: | ---: |
+| Original five prompts, 315 steps | 31.369 | 31.191 |
+| 128 input / 128 output, 127 decode steps | 91.963 | 91.516 |
+
+Means are rounded to three decimals from the linked capsule. Stock long-decode
+host submission median is **11.899 us**, with mean launch-through-synchronize
+window **91.975 ms** (same rounding). Per-step printing follows the stop time;
+recorder checkpoints occur only in the first two prefill steps, outside these
+decode windows. The reference is still an instrumented stock guest, with one
+acceptance pass and no randomized pairing or uncertainty. Similar slow body
+times reproduce on normal CUDA; their small difference is not an OS win.
+The body includes memory access and cooperative barriers, not arithmetic alone.
+
+The earlier native warm **128/128** request took **16040.122 ms**: prefill to
+first output **4416.617 ms**, remaining decode wait **11623.479 ms**, loop
+residual **0.027 ms**, independently rounded to three decimals. GPU body totals
+**11622.562 ms** overlap that wait; do not add them as another component or
+interpret the cross-clock residual as measured Linux/OS overhead. The image
+has no TCP, HTTP or gateway. Cold upload, request scheduling, allocation/fault
+duration and exact PCIe traffic are missing from this record. No OS-removal
+ceiling or end-to-end service speedup follows from that subtraction ([Q46]).
+
+**D1/D5 consequence:** keep finite Graph as this decoder's local default;
+prioritize optimized model arithmetic and batched prefill before reselecting
+launch mode. This control partially fills F4's identical-kernel diagnostic,
+not the matched request/core/placement/scheduling/transport comparison or the
+strongest-engine acceptance. Reconsider the diagnosis if matched repeated runs
+show critical-path host/transfer costs instead. The binding **>=1.3x target**
+is unchanged ([Q40], [Q41], [Q45], [Q46]).
 
 The [standard-operation follow-up](../gpu-serve/l1.md#ordinary-performance-kernels-quote-45-step-3)
 also passes the actual five-node optimization dependency chain after combined

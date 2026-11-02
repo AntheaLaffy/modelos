@@ -130,9 +130,16 @@ The [D1/D2 evidence review](decisions-review.md#current-d1d2-evidence-launch-cho
 updates the earlier mechanism snapshots: the multi-CTA decoder favors finite
 Graph in its single-pass measurements; the old persistent default is not
 universal ([Q40], [Q45]). This remains custom arithmetic and is far behind the
-normal-engine reference, without a matched OS comparison. The optimized image
-has not replaced the four-stream TCP service. The actual five-node optimization
-chain also now passes; its earlier timeout is retained as historical evidence.
+normal-engine reference. A later
+[same-cubin stock CUDA control](decisions-review.md#same-cubin-control-body-diagnosis-not-service-level-os-attribution)
+reproduces its slow GPU body with checked outputs. This supplies an identical-
+kernel diagnostic, while the matched service/core/scheduling/transport OS
+comparison remains missing. Favor optimized model arithmetic and batched
+prefill before reselecting the launch mechanism; neither body timings nor
+cross-clock residuals establish an OS gain ([Q40], [Q41], [Q45], [Q46]).
+The optimized image has not replaced the four-stream TCP service. The actual
+five-node optimization chain also now passes; its earlier timeout is retained
+as historical evidence.
 
 K1 now restores actual GPU KV/state and a request cursor into fresh resources
 and produces checked successor tokens without replaying the prefix ([Q35]).

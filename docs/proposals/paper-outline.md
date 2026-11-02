@@ -193,6 +193,38 @@ OS change wins. The test lane owns executable protocol updates and counts.
 This lane maintains the proposed contract and figure-data requirements;
 the test lane's separately published extension remains unexecuted.
 
+### New F2/F4 evidence and the next admission boundary
+
+At [snapshot 4113465](https://github.com/yunwei37/modelos/tree/41134650a2fcb727507a2d50a2547203ebf457ff),
+the [same-cubin review](decisions-review.md#same-cubin-control-body-diagnosis-not-service-level-os-attribution)
+admits the stock token/step log and guest receipt against the earlier native
+manifest. The result fills a device-body diagnostic in F4: the expensive
+compiled work is reproduced under stock CUDA. F2 can separately show the
+native request's token-by-token prefill and decode wait. This is bounded
+counterevidence to a host-launch-only explanation of this decoder's deficit,
+not a confidence interval, an additive six-layer breakdown, a new ModelOS
+speedup or a completed same-core serving experiment ([Q46]).
+
+The [owner's whole-path plan](../gpu-serve/l1.md#throughput-recovery-whole-path-protocol-and-same-arithmetic-control)
+now commits a [frozen HTTP/SSE client](../../serve/gpu-l1/throughput/protocol.py),
+[protocol fingerprints/adaptations](../../serve/gpu-l1/throughput/protocol-source.json)
+and [shape reference](../gpu-serve/l1-throughput-reference.json).
+These are inputs, not measured service results. For their future figure/data
+admission, retain checked output IDs and raw event/request records alongside
+the exact gateway, guest image, core/cubin, client and workload hashes. Report
+client-observed TTFT/ITL, request goodput and final-drain throughput on their
+declared windows. One-token outputs have no within-request ITL sample.
+
+The proposed ModelOS path includes external gateway and QEMU user networking;
+older Linux baselines used guest loopback. Keep those complete measured paths
+visible and add a matched transport/control for OS attribution rather than
+subtracting an estimated transport cost. Exact copied protocol bytes and
+fingerprints preserve an input; they do not certify metric correctness,
+origin-source availability or execution of the test-plan matrix. Optimized
+arithmetic/prefill and the service connection remain implementation work. F3's
+strongest-engine target and F4's same-core causal comparison stay pending;
+the abstract must retain that boundary ([Q41]–[Q43], [Q46]).
+
 ### Evaluation questions and decisive records
 
 | Question | Perf lane matrix / data | Test-plan mapping and conclusion rule |
@@ -231,7 +263,7 @@ No missing measurement should be replaced with a synthetic bar or curve.
 | F1: ownership and execution boundary | What moves from process/runtime policy into ModelOS; gateway, builder, model objects and device ownership. | Design and actual call-path/config/source inventory. Draw the proposed architecture with implemented versus pending paths marked; mark the implemented recorded kernel-node graph subset separately from unqualified graph operations and the future Rust core. |
 | F2: optimized baseline token critical path | Where small-model time remains after normal tuning. | Perf-owner uninstrumented token times plus separately captured CPU/CUDA/device intervals, launch gaps, memory transfers and transaction counters. The published breakdown supplies a profile-local diagnostic; full service correlation and same-core attribution remain missing. |
 | F3: strongest-baseline goodput/latency curves | Whether the binding performance target holds under offered load. | Per-request timestamps/token counts, errors/rejects, frozen SLO, tuning and repetition manifests for all eligible systems; **1.3x reference line is a target**, not a measured bar. |
-| F4: same-backend ablation | Separate model-kernel gains from OS effects. | Identical core/cubin/math and work on Linux, tuned Linux and ModelOS; goodput, latency, total CPU and energy. Missing qualified same-core implementations. |
+| F4: same-backend ablation | Separate model-kernel gains from OS effects. | Same-cubin stock/native body timings now provide a bounded diagnostic; plot all samples with their run/clock identities. Qualified whole-service same-core implementations, repeated goodput/latency, total CPU and energy remain missing. |
 | F5: launch-mechanism comparison | Whether persistent, graph, device-graph or hybrid execution is better for each shape/load. | Correctness-qualified matched execution variants; activity intervals, kernel occupancy/resource use, host work and goodput. L1 has functional persistent/TCP and recorded graph points plus a 120-sample fixed-position native launch comparison. The later multi-CTA single-pass comparison favors finite Graph for that decoder, while service-level selection stays open; graph-aware persistent is a software interpreter. Native device-side CUDA Graph and true persistent+graph remain unqualified. |
 | F6: replay reconstruction and RM boundary | Supported symbolic bindings and the actual cost/reduction of each replay boundary. | L1 persistent/TCP/graph manifests and ordinary-CUDA operator/concurrent-queue fixtures, with the failed captured chain retained; L2 graphics-shadow/catalog/linkage and separate doorbell/FECS variants, with runtime-object and attributed-text/section accounting, firmware separate. Plot stock packet stability on its own denominator. Independent RM-free bootstrap remains unqualified; object reduction is not static-code reduction. |
 | F7: retained model-object recovery timeline | K1 reconstruction versus matched cold reload; K2 failure stage or adoption if later demonstrated. | Use the corrected PAT experiment to show original/fixed cold and K1 copy/target-boot/startup intervals with all samples, explicitly distinguishing host timing origins. Add actual request-state restore versus serial replay with complete pause, per-sample ranges, corruption rejection and missed target. Multi-request/job continuation and same-backend Linux resume/reload remain missing. Show K2's measured bootstrap negative separately. |

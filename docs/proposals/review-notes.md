@@ -75,6 +75,16 @@ at the service level. K1 restores actual GPU KV/cursor and checks successor
 tokens without prefix replay; every restore sample still misses the proposed
 handoff target. K2 remains negative, and mature-backend/strong-engine/same-core
 performance, job/multi-request recovery and gateway delivery remain open.
+The later [same-cubin stock CUDA control](decisions-review.md#same-cubin-control-body-diagnosis-not-service-level-os-attribution)
+now supplies a checked identical-kernel diagnostic: similarly slow GPU body
+times support prioritizing optimized arithmetic/prefill, not an OS speedup.
+What would settle the remaining D1/D5 question is repeated, correctness-
+qualified whole-service comparison with the same core, kernels, resource and
+request boundaries, followed by the strongest eligible engine comparison.
+The frozen HTTP/SSE client and shape references in the
+[owner plan](../gpu-serve/l1.md#throughput-recovery-whole-path-protocol-and-same-arithmetic-control)
+prepare that measurement; they are not executed TCP/SLO results. No operator
+decision is requested; Claude chooses from the evidence ([Q40], [Q41], [Q46]).
 Historical experiments below retain their original scope and source snapshots.
 
 ## Current A18 qualification follow-up
