@@ -286,6 +286,17 @@ preload end marker: those durations stay unknown, while their valid
 quiescence/kexec intervals and token checks remain unchanged. These bounds
 apply to C1/C2 status and do not resume the deferred C3 gate.
 
+The subsequent [original-flags BF16 SGLang baseline](kernels/BASELINE.md)
+fails the strict short CPU/FP32 gate before native import: all 320 IDs were
+checked, but only 2/5 full streams match (prefix lengths sum to 198/320).
+Cases 0/1/3 first differ at positions 9/46/18. Four long 128-output cases
+match 512/512 IDs; that does not cancel the short-stream failure. Owner Linux
+closed-loop throughput remains an observation, not same-backend OS/SLO or
+native serving acceptance. Kernels/Claude own numerical-contract resolution;
+any precision/accumulation change requires new binary provenance and its own
+baseline. Preserve failed arrays and the reference; do not infer a native-loader
+fault from this ordinary-Linux mismatch. No GPU was run by this test lane.
+
 ## Claim-to-suite map and current status
 
 | Claim in governing design | Suite/evidence that would demonstrate it | Current status |

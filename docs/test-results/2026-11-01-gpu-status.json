@@ -720,5 +720,39 @@
       "C2": "partial_owner_evidence_full_lifecycle_unqualified",
       "C3": "deferred_not_demonstrated"
     }
+  },
+  "latest_production_baseline_followup": {
+    "scope": "Read-only owner ordinary-Linux GPU report, no GPU executed by test lane",
+    "project_snapshot": "9e3dc0071191b31ab1f850c1644607a4fe0e7bc8",
+    "recorded_utc": "2026-11-02T05:07:37.378597+00:00",
+    "sources": [
+      {
+        "path": "docs/kernels/BASELINE.md",
+        "sha256": "596605daa1dcb80a99873bb92f6b0749fb45e87186abf95e6e7de57496ea91b8"
+      },
+      {
+        "path": "docs/kernels/README.md",
+        "sha256": "5b81beb0f950f2b4d7987320bb49cfa36818de417253ca2ffd0e4dac941f5edf"
+      },
+      {
+        "path": "docs/kernels/results/20261102T045851Z-measure/token-checks.json",
+        "sha256": "cd8a748aa84a38487245542a14b4ab34bdbeef6e33fac8ad312fc0f913208de9"
+      },
+      {
+        "path": "docs/kernels/results/20261102T045851Z-measure/manifest.json",
+        "sha256": "117cbac7bd2e30dc66e7156ae13f5e6f9cdf3c8bc4dee6923d5f5ed6e2995a92"
+      }
+    ],
+    "owner_run": "20261102T045851Z-measure",
+    "backend": "Unmodified BF16 SGLang0.5.23/Triton, original flags",
+    "short_FP32_gate": "fail:2/5 complete64-token streams; all320 IDs checked, matching-prefix sum198/320. Cases0,1,3 first differ at one-based9,46,18 respectively. Prefix sum is not total token-position agreement.",
+    "long_gate": "Four128/128 requests match512/512 IDs; this does not cancel short-stream failure",
+    "timing_scope": "Drain-inclusive closed-loop ordinary-Linux client throughput, not native GPU body or same-backend OS/SLO qualification; no CUPTI/Triton observer hooks during measurement",
+    "handoff_owner": [
+      "kernels",
+      "Claude for numerical contract decisions"
+    ],
+    "required": "Resolve and record the intended numerical contract before unchanged BF16 cubins qualify for the strict FP32 serving gate; retain observed IDs/failures. A precision/accumulation change needs fresh compiled-kernel provenance and its own baseline. No oracle swap or presumed native-loader defect.",
+    "claims": "C1 unproved; no new ModelOS kernel-only serving acceptance; full C2 unqualified, C3 deferred"
   }
 }

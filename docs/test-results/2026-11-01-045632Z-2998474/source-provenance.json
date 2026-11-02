@@ -59,5 +59,50 @@
     "CPU_input_changes_since_run": [],
     "performance_protocol_commit": "f196f6839b0e748aa2185df151227ba0cadb2dd2",
     "performance_contract": "Unchanged protocol hashes/cardinalities verified; not_run. No new benchmark or GPU acceptance."
+  },
+  "publication_owner_baseline_followup": {
+    "checked_head": "9e3dc0071191b31ab1f850c1644607a4fe0e7bc8",
+    "CPU_inputs_unchanged": true,
+    "post_run_changes_outside_CPU_path": [
+      "serve/kernels/capture-elf.h",
+      "serve/kernels/capture.c",
+      "serve/kernels/dependencies.py",
+      "serve/kernels/experiment.py",
+      "serve/kernels/guest.py",
+      "serve/kernels/installed-Reduce.cuh.patch",
+      "serve/kernels/installed-SharedReduceOps.h.patch",
+      "serve/kernels/inventory.py",
+      "serve/kernels/prepare.sh",
+      "serve/kernels/provenance.py",
+      "serve/kernels/sitecustomize.py",
+      "serve/kernels/upstream/LICENSE.flashinfer",
+      "serve/kernels/upstream/LICENSE.nvidia-cublas",
+      "serve/kernels/upstream/LICENSE.nvidia-cutlass-dsl",
+      "serve/kernels/upstream/LICENSE.torch",
+      "serve/kernels/upstream/LICENSE.triton",
+      "serve/kernels/upstream/flashinfer/norm/kernels/fused_add_rmsnorm.py",
+      "serve/kernels/upstream/flashinfer/norm/kernels/rmsnorm.py",
+      "serve/kernels/upstream/torch/include/ATen/native/SharedReduceOps.h",
+      "serve/kernels/upstream/torch/include/ATen/native/cuda/Reduce.cuh"
+    ],
+    "owner_status": "Original BF16 SGLang baseline2/5 short streams vsFP32, source-bound owner follow-up only, no test-lane GPU execution",
+    "sources": [
+      {
+        "path": "docs/kernels/BASELINE.md",
+        "sha256": "596605daa1dcb80a99873bb92f6b0749fb45e87186abf95e6e7de57496ea91b8"
+      },
+      {
+        "path": "docs/kernels/README.md",
+        "sha256": "5b81beb0f950f2b4d7987320bb49cfa36818de417253ca2ffd0e4dac941f5edf"
+      },
+      {
+        "path": "docs/kernels/results/20261102T045851Z-measure/token-checks.json",
+        "sha256": "cd8a748aa84a38487245542a14b4ab34bdbeef6e33fac8ad312fc0f913208de9"
+      },
+      {
+        "path": "docs/kernels/results/20261102T045851Z-measure/manifest.json",
+        "sha256": "117cbac7bd2e30dc66e7156ae13f5e6f9cdf3c8bc4dee6923d5f5ed6e2995a92"
+      }
+    ]
   }
 }

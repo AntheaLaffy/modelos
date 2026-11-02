@@ -73,3 +73,12 @@ measured optimization runner/generator/helper source bindings must be published
 without replacing historical hashes. Kexec owns missing preload LOAD_END in
 four of six logs: durations stay unknown; valid recovery intervals are unchanged.
 Exact source hashes and scope are in the GPU status JSON. No GPU ran here.
+
+Production-kernels owner / numerical-contract decision by Claude: the new
+original-flags BF16 SGLang baseline fails the strict short FP32 gate (2/5
+complete streams; all 320 IDs checked; matching-prefix sum 198/320). Cases 0/1/3
+first differ at positions 9/46/18. The 512/512 long-case match does not close
+this gate. Preserve the arrays and reference; qualify any new precision/math
+with fresh provenance and its own baseline before unchanged-cubin serving
+acceptance. This ordinary-Linux result does not identify a native-loader
+defect. Sources/hashes and timing boundaries are in the GPU status JSON.
