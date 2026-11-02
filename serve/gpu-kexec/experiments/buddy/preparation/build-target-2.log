@@ -1,0 +1,276 @@
++ base=/workspaces/kexec
++ src=/workspaces/kexec/linux-modelos
++ out=/workspaces/kexec/build-buddy
++ mkdir -p /workspaces/kexec/build-buddy
++ cp /workspaces/kexec/build-dps/.config /workspaces/kexec/build-buddy/.config
++ make -C /workspaces/kexec/linux-modelos O=/workspaces/kexec/build-buddy olddefconfig
+make: Entering directory '/workspaces/kexec/linux-modelos'
+make[1]: Entering directory '/workspaces/kexec/build-buddy'
+  GEN     Makefile
+#
+# No change to .config
+#
+make[1]: Leaving directory '/workspaces/kexec/build-buddy'
+make: Leaving directory '/workspaces/kexec/linux-modelos'
++ make -C /workspaces/kexec/linux-modelos O=/workspaces/kexec/build-buddy -j4 bzImage
+make: Entering directory '/workspaces/kexec/linux-modelos'
+make[1]: Entering directory '/workspaces/kexec/build-buddy'
+  SYNC    include/config/auto.conf
+  GEN     Makefile
+  GEN     Makefile
+  DESCEND objtool
+  CALL    /workspaces/kexec/linux-modelos/scripts/checksyscalls.sh
+  INSTALL libsubcmd_headers
+  CC      init/modelos_dps.o
+  AR      fs/built-in.a
+  AR      ipc/built-in.a
+  AR      security/built-in.a
+  AR      crypto/built-in.a
+  CC      lib/argv_split.o
+  AS      arch/x86/lib/bhi.o
+  CC      kernel/kexec_handover.o
+/workspaces/kexec/linux-modelos/init/modelos_dps.c: In function 'consume':
+/workspaces/kexec/linux-modelos/init/modelos_dps.c:22:2: warning: this 'if' clause does not guard... [-Wmisleading-indentation]
+   22 |  if(!dev)goto reject;pci_read_config_word(dev,PCI_COMMAND,&command);pci_dev_put(dev);
+      |  ^~
+/workspaces/kexec/linux-modelos/init/modelos_dps.c:22:22: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the 'if'
+   22 |  if(!dev)goto reject;pci_read_config_word(dev,PCI_COMMAND,&command);pci_dev_put(dev);
+      |                      ^~~~~~~~~~~~~~~~~~~~
+/workspaces/kexec/linux-modelos/init/modelos_dps.c:36:3: warning: this 'for' clause does not guard... [-Wmisleading-indentation]
+   36 |   for(unsigned i=0;i<tc->outputs;i++)pr_cont("%s%u",i?",":"",ids[i]);pr_cont("\n");
+      |   ^~~
+In file included from /workspaces/kexec/linux-modelos/include/asm-generic/bug.h:22,
+                 from /workspaces/kexec/linux-modelos/arch/x86/include/asm/bug.h:108,
+                 from /workspaces/kexec/linux-modelos/include/linux/bug.h:5,
+                 from /workspaces/kexec/linux-modelos/include/linux/mmdebug.h:5,
+                 from /workspaces/kexec/linux-modelos/include/linux/mm.h:6,
+                 from /workspaces/kexec/linux-modelos/include/linux/memblock.h:12,
+                 from /workspaces/kexec/linux-modelos/init/modelos_dps.c:4:
+/workspaces/kexec/linux-modelos/include/linux/printk.h:482:9: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the 'for'
+  482 |         ({                                                              \
+      |         ^
+/workspaces/kexec/linux-modelos/include/linux/printk.h:512:26: note: in expansion of macro 'printk_index_wrap'
+  512 | #define printk(fmt, ...) printk_index_wrap(_printk, fmt, ##__VA_ARGS__)
+      |                          ^~~~~~~~~~~~~~~~~
+/workspaces/kexec/linux-modelos/include/linux/printk.h:597:9: note: in expansion of macro 'printk'
+  597 |         printk(KERN_CONT fmt, ##__VA_ARGS__)
+      |         ^~~~~~
+/workspaces/kexec/linux-modelos/init/modelos_dps.c:36:70: note: in expansion of macro 'pr_cont'
+   36 |   for(unsigned i=0;i<tc->outputs;i++)pr_cont("%s%u",i?",":"",ids[i]);pr_cont("\n");
+      |                                                                      ^~~~~~~
+  AS      arch/x86/lib/clear_page_64.o
+  CC      arch/x86/lib/cmdline.o
+  CC      init/modelos_buddy_arena.o
+  AS      arch/x86/lib/cmpxchg16b_emu.o
+  CC      arch/x86/lib/copy_mc.o
+  CC      lib/cmdline.o
+  CC      lib/cpumask.o
+/workspaces/kexec/linux-modelos/init/modelos_buddy_arena.c:17:13: warning: no previous prototype for 'modelos_buddy_arena_admit' [-Wmissing-prototypes]
+   17 | void __init modelos_buddy_arena_admit(void)
+      |             ^~~~~~~~~~~~~~~~~~~~~~~~~
+/workspaces/kexec/linux-modelos/init/modelos_buddy_arena.c: In function 'modelos_buddy_arena_admit':
+/workspaces/kexec/linux-modelos/init/modelos_buddy_arena.c:21:9: error: implicit declaration of function 'nr_free_pages'; did you mean 'free_pages'? [-Wimplicit-function-declaration]
+   21 |  before=nr_free_pages();
+      |         ^~~~~~~~~~~~~
+      |         free_pages
+In file included from /workspaces/kexec/linux-modelos/include/asm-generic/bug.h:22,
+                 from /workspaces/kexec/linux-modelos/arch/x86/include/asm/bug.h:108,
+                 from /workspaces/kexec/linux-modelos/include/linux/bug.h:5,
+                 from /workspaces/kexec/linux-modelos/include/linux/mmdebug.h:5,
+                 from /workspaces/kexec/linux-modelos/include/linux/mm.h:6,
+                 from /workspaces/kexec/linux-modelos/init/modelos_buddy_arena.c:4:
+/workspaces/kexec/linux-modelos/include/linux/kern_levels.h:5:25: warning: format '%lu' expects argument of type 'long unsigned int', but argument 6 has type 'int' [-Wformat=]
+    5 | #define KERN_SOH        "\001"          /* ASCII Start Of Header */
+      |                         ^~~~~~
+/workspaces/kexec/linux-modelos/include/linux/printk.h:484:25: note: in definition of macro 'printk_index_wrap'
+  484 |                 _p_func(_fmt, ##__VA_ARGS__);                           \
+      |                         ^~~~
+/workspaces/kexec/linux-modelos/include/linux/printk.h:585:9: note: in expansion of macro 'printk'
+  585 |         printk(KERN_INFO pr_fmt(fmt), ##__VA_ARGS__)
+      |         ^~~~~~
+/workspaces/kexec/linux-modelos/include/linux/kern_levels.h:14:25: note: in expansion of macro 'KERN_SOH'
+   14 | #define KERN_INFO       KERN_SOH "6"    /* informational */
+      |                         ^~~~~~~~
+/workspaces/kexec/linux-modelos/include/linux/printk.h:585:16: note: in expansion of macro 'KERN_INFO'
+  585 |         printk(KERN_INFO pr_fmt(fmt), ##__VA_ARGS__)
+      |                ^~~~~~~~~
+/workspaces/kexec/linux-modelos/init/modelos_buddy_arena.c:30:2: note: in expansion of macro 'pr_info'
+   30 |  pr_info("KEXEC_ARENA_ADMITTED bytes=%lu blocks=%u fill_ns=%llu free_before=%lu free_after=%lu\n",bytes,allocated,ktime_get_ns()-begin,before<<PAGE_SHIFT,nr_free_pages()<<PAGE_SHIFT);
+      |  ^~~~~~~
+/workspaces/kexec/linux-modelos/init/modelos_buddy_arena.c: At top level:
+/workspaces/kexec/linux-modelos/init/modelos_buddy_arena.c:32:12: warning: no previous prototype for 'modelos_buddy_arena_release' [-Wmissing-prototypes]
+   32 | int __init modelos_buddy_arena_release(void)
+      |            ^~~~~~~~~~~~~~~~~~~~~~~~~~~
+/workspaces/kexec/linux-modelos/init/modelos_buddy_arena.c: In function 'modelos_buddy_arena_release':
+/workspaces/kexec/linux-modelos/include/linux/kern_levels.h:5:25: warning: format '%lu' expects argument of type 'long unsigned int', but argument 6 has type 'int' [-Wformat=]
+    5 | #define KERN_SOH        "\001"          /* ASCII Start Of Header */
+      |                         ^~~~~~
+/workspaces/kexec/linux-modelos/include/linux/printk.h:484:25: note: in definition of macro 'printk_index_wrap'
+  484 |                 _p_func(_fmt, ##__VA_ARGS__);                           \
+      |                         ^~~~
+/workspaces/kexec/linux-modelos/include/linux/printk.h:585:9: note: in expansion of macro 'printk'
+  585 |         printk(KERN_INFO pr_fmt(fmt), ##__VA_ARGS__)
+      |         ^~~~~~
+/workspaces/kexec/linux-modelos/include/linux/kern_levels.h:14:25: note: in expansion of macro 'KERN_SOH'
+   14 | #define KERN_INFO       KERN_SOH "6"    /* informational */
+      |                         ^~~~~~~~
+/workspaces/kexec/linux-modelos/include/linux/printk.h:585:16: note: in expansion of macro 'KERN_INFO'
+  585 |         printk(KERN_INFO pr_fmt(fmt), ##__VA_ARGS__)
+      |                ^~~~~~~~~
+/workspaces/kexec/linux-modelos/init/modelos_buddy_arena.c:41:2: note: in expansion of macro 'pr_info'
+   41 |  pr_info("KEXEC_ARENA_RELEASE bytes=%lu bad_blocks=%u check_free_ns=%llu free_before=%lu free_after=%lu live_blocks=0\n",(unsigned long)count*PAGE_SIZE*(1UL<<ARENA_ORDER),bad,ktime_get_ns()-begin,before<<PAGE_SHIFT,nr_free_pages()<<PAGE_SHIFT);
+      |  ^~~~~~~
+make[4]: *** [/workspaces/kexec/linux-modelos/scripts/Makefile.build:287: init/modelos_buddy_arena.o] Error 1
+make[3]: *** [/workspaces/kexec/linux-modelos/scripts/Makefile.build:544: init] Error 2
+make[3]: *** Waiting for unfinished jobs....
+  CC      lib/ctype.o
+  CC      lib/dec_and_lock.o
+  AS      arch/x86/lib/copy_mc_64.o
+  AS      arch/x86/lib/copy_page_64.o
+  CC      arch/x86/lib/cpu.o
+  AR      kernel/built-in.a
+  CC      arch/x86/lib/csum-partial_64.o
+  CC      arch/x86/lib/delay.o
+  GEN     arch/x86/lib/inat-tables.c
+  CC      lib/decompress.o
+  CC      lib/dump_stack.o
+  CC      lib/earlycpio.o
+  CC      lib/extable.o
+  CC      arch/x86/lib/insn-eval.o
+  CC      lib/fdt.o
+  CC      lib/fdt_addresses.o
+  CC      lib/fdt_empty_tree.o
+  CC      lib/fdt_ro.o
+  CC      lib/fdt_rw.o
+  CC      arch/x86/lib/insn.o
+  CC      lib/fdt_strerror.o
+  CC      lib/fdt_sw.o
+  CC      lib/fdt_wip.o
+  CC      arch/x86/lib/kaslr.o
+  CC      lib/flex_proportions.o
+  CC      lib/idr.o
+  CC      lib/iomem_copy.o
+  AS      arch/x86/lib/memcpy_64.o
+  AS      arch/x86/lib/memmove_64.o
+  AS      arch/x86/lib/memset_64.o
+  CC      arch/x86/lib/misc.o
+  CC      lib/irq_regs.o
+  CC      arch/x86/lib/pc-conf-reg.o
+  CC      arch/x86/lib/msr-smp.o
+  CC      lib/is_single_threaded.o
+  CC      arch/x86/lib/cache-smp.o
+  CC      lib/klist.o
+  CC      arch/x86/lib/msr.o
+  CC      lib/kobject.o
+  CC      lib/kobject_uevent.o
+  CC      lib/logic_pio.o
+  AS      arch/x86/lib/msr-reg.o
+  CC      arch/x86/lib/msr-reg-export.o
+  CC      lib/maple_tree.o
+  AS      arch/x86/lib/hweight.o
+  CC      arch/x86/lib/iomem.o
+  CC      lib/memcat_p.o
+  CC      arch/x86/lib/inat.o
+  CC      lib/nmi_backtrace.o
+  CC      lib/objpool.o
+  AR      arch/x86/lib/built-in.a
+  AR      arch/x86/lib/lib.a
+  CC      lib/plist.o
+  CC      lib/radix-tree.o
+  CC      lib/ratelimit.o
+  CC      lib/rbtree.o
+  CC      lib/seq_buf.o
+  CC      lib/siphash.o
+  CC      lib/string.o
+  CC      lib/sys_info.o
+  CC      lib/timerqueue.o
+  CC      lib/vsprintf.o
+  CC      lib/win_minmax.o
+  CC      lib/xarray.o
+  CC      lib/lockref.o
+  CC      lib/bcd.o
+  CC      lib/sort.o
+  CC      lib/parser.o
+  CC      lib/debug_locks.o
+  CC      lib/random32.o
+  CC      lib/bust_spinlocks.o
+  CC      lib/kasprintf.o
+  CC      lib/bitmap.o
+  CC      lib/scatterlist.o
+  CC      lib/list_sort.o
+  CC      lib/uuid.o
+  CC      lib/clz_ctz.o
+  CC      lib/bsearch.o
+  CC      lib/find_bit.o
+/workspaces/kexec/linux-modelos/lib/scatterlist.c:1311:16: warning: 'extract_xarray_to_sg' defined but not used [-Wunused-function]
+ 1311 | static ssize_t extract_xarray_to_sg(struct iov_iter *iter,
+      |                ^~~~~~~~~~~~~~~~~~~~
+/workspaces/kexec/linux-modelos/lib/scatterlist.c:1250:16: warning: 'extract_folioq_to_sg' defined but not used [-Wunused-function]
+ 1250 | static ssize_t extract_folioq_to_sg(struct iov_iter *iter,
+      |                ^~~~~~~~~~~~~~~~~~~~
+/workspaces/kexec/linux-modelos/lib/scatterlist.c:1188:16: warning: 'extract_kvec_to_sg' defined but not used [-Wunused-function]
+ 1188 | static ssize_t extract_kvec_to_sg(struct iov_iter *iter,
+      |                ^~~~~~~~~~~~~~~~~~
+/workspaces/kexec/linux-modelos/lib/scatterlist.c:1142:16: warning: 'extract_bvec_to_sg' defined but not used [-Wunused-function]
+ 1142 | static ssize_t extract_bvec_to_sg(struct iov_iter *iter,
+      |                ^~~~~~~~~~~~~~~~~~
+/workspaces/kexec/linux-modelos/lib/scatterlist.c:1089:16: warning: 'extract_user_to_sg' defined but not used [-Wunused-function]
+ 1089 | static ssize_t extract_user_to_sg(struct iov_iter *iter,
+      |                ^~~~~~~~~~~~~~~~~~
+  CC      lib/llist.o
+  CC      lib/lwq.o
+  CC      lib/memweight.o
+  CC      lib/kfifo.o
+  CC      lib/percpu-refcount.o
+  CC      lib/rhashtable.o
+  CC      lib/base64.o
+  CC      lib/once.o
+  CC      lib/refcount.o
+  CC      lib/rcuref.o
+  CC      lib/errseq.o
+  CC      lib/bucket_locks.o
+  CC      lib/generic-radix-tree.o
+  CC      lib/bitmap-str.o
+  CC      lib/string_helpers.o
+  CC      lib/hexdump.o
+  CC      lib/kstrtox.o
+  AR      lib/kunit/built-in.a
+  CC      lib/math/div64.o
+  HOSTCC  lib/crc/gen_crc32table
+  CC      lib/math/gcd.o
+  AR      lib/crc/tests/built-in.a
+  GEN     lib/crc/crc32table.h
+  CC      lib/crc/crc32-main.o
+  CC      lib/math/lcm.o
+  CC      lib/math/int_log.o
+  CC      lib/crypto/blake2s.o
+  CC      lib/math/int_pow.o
+  AR      lib/tests/built-in.a
+  CC      lib/math/int_sqrt.o
+  AS      lib/crypto/x86/blake2s-core.o
+  CC      lib/crypto/chacha-block-generic.o
+  CC      lib/math/reciprocal_div.o
+  AR      lib/crc/built-in.a
+  AR      lib/math/tests/built-in.a
+  CC      lib/iomap.o
+  AR      lib/math/built-in.a
+  CC      lib/iomap_copy.o
+  CC      lib/devres.o
+  CC      lib/bitrev.o
+  AR      lib/crypto/built-in.a
+  CC      lib/xz/xz_dec_syms.o
+  CC      lib/percpu_counter.o
+  CC      lib/group_cpus.o
+  CC      lib/xz/xz_dec_stream.o
+  CC      lib/fw_table.o
+  CC      lib/modelos-ucs2.o
+  AR      lib/lib.a
+  CC      lib/xz/xz_dec_lzma2.o
+  CC      lib/xz/xz_dec_bcj.o
+  AR      lib/xz/built-in.a
+  AR      lib/built-in.a
+make[2]: *** [/workspaces/kexec/linux-modelos/Makefile:2050: .] Error 2
+make[1]: *** [/workspaces/kexec/linux-modelos/Makefile:248: __sub-make] Error 2
+make[1]: Leaving directory '/workspaces/kexec/build-buddy'
+make: *** [Makefile:248: __sub-make] Error 2
+make: Leaving directory '/workspaces/kexec/linux-modelos'

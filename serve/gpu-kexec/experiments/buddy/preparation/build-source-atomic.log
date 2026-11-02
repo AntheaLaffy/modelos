@@ -1,0 +1,72 @@
++ base=/workspaces/kexec
++ src=/workspaces/kexec/linux-stock-buddy
++ out=/workspaces/kexec/build-stock-buddy
++ mkdir -p /workspaces/kexec/build-stock-buddy
++ cp /workspaces/kexec/build-stock-live/.config /workspaces/kexec/build-stock-buddy/.config
++ /workspaces/kexec/linux-stock-buddy/scripts/config --file /workspaces/kexec/build-stock-buddy/.config -e MODELOS_KEXEC_FREE_SNAPSHOT
++ make -C /workspaces/kexec/linux-stock-buddy O=/workspaces/kexec/build-stock-buddy LOCALVERSION= olddefconfig
+make: Entering directory '/workspaces/kexec/linux-stock-buddy'
+make[1]: Entering directory '/workspaces/kexec/build-stock-buddy'
+  GEN     Makefile
+#
+# configuration written to .config
+#
+make[1]: Leaving directory '/workspaces/kexec/build-stock-buddy'
+make: Leaving directory '/workspaces/kexec/linux-stock-buddy'
++ make -C /workspaces/kexec/linux-stock-buddy O=/workspaces/kexec/build-stock-buddy LOCALVERSION= -j4 bzImage
+make: Entering directory '/workspaces/kexec/linux-stock-buddy'
+make[1]: Entering directory '/workspaces/kexec/build-stock-buddy'
+  SYNC    include/config/auto.conf
+  GEN     Makefile
+  GEN     Makefile
+  DESCEND objtool
+  CALL    /workspaces/kexec/linux-stock-buddy/scripts/checksyscalls.sh
+  INSTALL libsubcmd_headers
+  CC      arch/x86/kernel/machine_kexec_64.o
+  CC      kernel/kexec_free_snapshot.o
+  AR      kernel/built-in.a
+  AR      arch/x86/kernel/built-in.a
+  AR      arch/x86/built-in.a
+  AR      built-in.a
+  AR      vmlinux.a
+  LD      vmlinux.o
+  MODPOST vmlinux.symvers
+  UPD     include/generated/utsversion.h
+  CC      init/version-timestamp.o
+  KSYMS   .tmp_vmlinux0.kallsyms.S
+  AS      .tmp_vmlinux0.kallsyms.o
+  LD      .tmp_vmlinux1
+  NM      .tmp_vmlinux1.syms
+  KSYMS   .tmp_vmlinux1.kallsyms.S
+  AS      .tmp_vmlinux1.kallsyms.o
+  LD      .tmp_vmlinux2
+  NM      .tmp_vmlinux2.syms
+  KSYMS   .tmp_vmlinux2.kallsyms.S
+  AS      .tmp_vmlinux2.kallsyms.o
+  LD      vmlinux.unstripped
+  NM      System.map
+  SORTTAB vmlinux.unstripped
+  OBJCOPY vmlinux
+  GEN     modules.builtin.modinfo
+  GEN     modules.builtin
+  CC      arch/x86/boot/version.o
+  VOFFSET arch/x86/boot/compressed/../voffset.h
+  OBJCOPY arch/x86/boot/compressed/vmlinux.bin
+  RELOCS  arch/x86/boot/compressed/vmlinux.relocs
+  CC      arch/x86/boot/compressed/kaslr.o
+  GZIP    arch/x86/boot/compressed/vmlinux.bin.gz
+  CC      arch/x86/boot/compressed/misc.o
+  MKPIGGY arch/x86/boot/compressed/piggy.S
+  AS      arch/x86/boot/compressed/piggy.o
+  LD      arch/x86/boot/compressed/vmlinux
+  ZOFFSET arch/x86/boot/zoffset.h
+  OBJCOPY arch/x86/boot/vmlinux.bin
+  AS      arch/x86/boot/header.o
+  LD      arch/x86/boot/setup.elf
+  OBJCOPY arch/x86/boot/setup.bin
+  BUILD   arch/x86/boot/bzImage
+Kernel: arch/x86/boot/bzImage is ready  (#3)
+make[1]: Leaving directory '/workspaces/kexec/build-stock-buddy'
+make: Leaving directory '/workspaces/kexec/linux-stock-buddy'
+++ cat /workspaces/kexec/build-stock-buddy/include/config/kernel.release
++ test 6.18.57 = 6.18.57

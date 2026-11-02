@@ -1,0 +1,46 @@
+{
+  "source_commit": "9d2e1a00ad851a756422c854b4ddda6708adaf3d",
+  "receiver_commit": "fbdace04e7494d0081c8fb28b841cfa46a401b94",
+  "source_forwardport": "6c337db88",
+  "receiver_forwardport": "7fa5c218e",
+  "integrated_branch_tip": "c4fb402b9f042b88e90806e2d38abc5912d53e2e",
+  "integrated_tip_tested": false,
+  "frozen_dps_root_commit": "9df5feb5fc5fc26a0e490f25d6c93939818ade4f",
+  "artifacts": {
+    "source_bzImage": {
+      "path": "/workspaces/kexec/build-stock-buddy/arch/x86/boot/bzImage",
+      "bytes": 14431232,
+      "sha256": "d1e61e14def582b944fe0b6737caf9405e4989194331d3f1c07844af23bf7447"
+    },
+    "receiver_bzImage": {
+      "path": "/workspaces/kexec/buddy/target/target",
+      "bytes": 738304,
+      "sha256": "3928daee180f675a23504733475aece34626680f41927acbdf2bf76a82173324"
+    },
+    "initramfs_source_only": {
+      "path": "/workspaces/kexec/buddy/init.cpio.gz",
+      "bytes": 169651404,
+      "sha256": "48540a23cb8e3ce098d3d6267a1020436b4402abb8fdaddf952224e50e6fe3db"
+    },
+    "publisher_module": {
+      "path": "/workspaces/kexec/buddy/module/publish.ko",
+      "bytes": 20136,
+      "sha256": "035a2875879acdb6f5f330d5e258f64c379b8f3d4dc8a81e8312a083e5df8d26"
+    },
+    "producer": {
+      "path": "/workspaces/kexec/buddy/root/dps-producer",
+      "bytes": 25696,
+      "sha256": "54e20873a1c300ed475d4a5eb1bb3b8e4034d5353e37c90ca68d25163108363c"
+    },
+    "weights_fp16": {
+      "path": "/workspaces/megakernel/qwen3-fp16.bin",
+      "bytes": 1192235008,
+      "sha256": "191b151da365da620a5e553dcf2ec8ea87bcd9e7af9c02505ec69cfd4cffbef0"
+    },
+    "tma_cubin": {
+      "path": "/workspaces/kexec/dps/tma/resident.cubin",
+      "bytes": 152520,
+      "sha256": "ea02e753672298af991efe00d786f762876bdb1a673a9d2892b10ff75ce3fcb3"
+    }
+  }
+}

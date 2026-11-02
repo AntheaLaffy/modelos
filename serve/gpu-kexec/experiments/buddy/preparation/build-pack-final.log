@@ -1,0 +1,57 @@
+make: Entering directory '/workspaces/kexec/linux-modelos'
+make[1]: Entering directory '/workspaces/kexec/build-buddy'
+  GEN     Makefile
+#
+# No change to .config
+#
+make[1]: Leaving directory '/workspaces/kexec/build-buddy'
+make: Leaving directory '/workspaces/kexec/linux-modelos'
+make: Entering directory '/workspaces/kexec/linux-modelos'
+make[1]: Entering directory '/workspaces/kexec/build-buddy'
+  SYNC    include/config/auto.conf
+  GEN     Makefile
+  GEN     Makefile
+  DESCEND objtool
+  CALL    /workspaces/kexec/linux-modelos/scripts/checksyscalls.sh
+  INSTALL libsubcmd_headers
+  CC      kernel/kexec_handover.o
+  AR      kernel/built-in.a
+  AR      built-in.a
+  AR      vmlinux.a
+  LD      vmlinux.o
+  MODPOST vmlinux.symvers
+  UPD     include/generated/utsversion.h
+  CC      init/version-timestamp.o
+  LD      vmlinux.unstripped
+  NM      System.map
+  SORTTAB vmlinux.unstripped
+  OBJCOPY vmlinux
+  GEN     modules.builtin.modinfo
+  GEN     modules.builtin
+  CC      arch/x86/boot/version.o
+  VOFFSET arch/x86/boot/compressed/../voffset.h
+  OBJCOPY arch/x86/boot/compressed/vmlinux.bin
+  RELOCS  arch/x86/boot/compressed/vmlinux.relocs
+  CC      arch/x86/boot/compressed/kaslr.o
+  XZKERN  arch/x86/boot/compressed/vmlinux.bin.xz
+  CC      arch/x86/boot/compressed/misc.o
+  MKPIGGY arch/x86/boot/compressed/piggy.S
+  AS      arch/x86/boot/compressed/piggy.o
+  LD      arch/x86/boot/compressed/vmlinux
+  ZOFFSET arch/x86/boot/zoffset.h
+  OBJCOPY arch/x86/boot/vmlinux.bin
+  AS      arch/x86/boot/header.o
+  LD      arch/x86/boot/setup.elf
+  OBJCOPY arch/x86/boot/setup.bin
+  BUILD   arch/x86/boot/bzImage
+Kernel: arch/x86/boot/bzImage is ready  (#2)
+make[1]: Leaving directory '/workspaces/kexec/build-buddy'
+make: Leaving directory '/workspaces/kexec/linux-modelos'
+make: Entering directory '/workspaces/kexec/linux-stock'
+make[1]: Entering directory '/workspaces/kexec/buddy/module'
+  CC [M]  publish.o
+  MODPOST Module.symvers
+WARNING: modpost: missing MODULE_DESCRIPTION() in publish.o
+  LD [M]  publish.ko
+make[1]: Leaving directory '/workspaces/kexec/buddy/module'
+make: Leaving directory '/workspaces/kexec/linux-stock'

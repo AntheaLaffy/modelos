@@ -1,0 +1,29 @@
+make: Entering directory '/workspaces/kexec/linux-modelos'
+make[1]: Entering directory '/workspaces/kexec/build-buddy'
+  GEN     Makefile
+#
+# No change to .config
+#
+make[1]: Leaving directory '/workspaces/kexec/build-buddy'
+make: Leaving directory '/workspaces/kexec/linux-modelos'
+make: Entering directory '/workspaces/kexec/linux-modelos'
+make[1]: Entering directory '/workspaces/kexec/build-buddy'
+  SYNC    include/config/auto.conf
+  GEN     Makefile
+  GEN     Makefile
+  DESCEND objtool
+  CALL    /workspaces/kexec/linux-modelos/scripts/checksyscalls.sh
+  INSTALL libsubcmd_headers
+Kernel: arch/x86/boot/bzImage is ready  (#1)
+make[1]: Leaving directory '/workspaces/kexec/build-buddy'
+make: Leaving directory '/workspaces/kexec/linux-modelos'
+make: Entering directory '/workspaces/kexec/linux-stock'
+make[1]: Entering directory '/workspaces/kexec/buddy/module'
+  CC [M]  publish.o
+  MODPOST Module.symvers
+WARNING: modpost: missing MODULE_DESCRIPTION() in publish.o
+  CC [M]  publish.mod.o
+  CC [M]  .module-common.o
+  LD [M]  publish.ko
+make[1]: Leaving directory '/workspaces/kexec/buddy/module'
+make: Leaving directory '/workspaces/kexec/linux-stock'

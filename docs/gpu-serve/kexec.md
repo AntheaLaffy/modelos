@@ -554,3 +554,47 @@ reproduction commands are in the linked report.
 完整新请求交付中位数为 0.703 秒，完整暂停为 1.507 秒；这不是中断请求的续 token，
 仍需约 15GiB 内存隔离且没有 RM 生命周期接管。下一步应保留该已验证后端，量化并
 缩小真正 DMA 页面所需的保留范围，随后验证回收和相同外部边界上的性能。
+
+
+## Conservative free-page transfer and real capacity reuse
+
+The [five-guest RAM-reuse experiment](../../serve/gpu-kexec/experiments/buddy/README.md)
+now replaces whole non-scratch RAM quarantine with a conservative source buddy-free
+transfer. At the final stopped-CPU/IRQ-disabled source boundary, an allocation-free
+snapshot records actual free-list heads/orders. The receiver protects its own boot
+reservations and KHO scratch before releasing only validated source-free pages.
+All source non-scratch in-use pages remain retained; no GPU-only ownership minimum
+or RM allocation/free adoption is claimed.
+
+Three reclaim guests return 12.739–12.819 GiB of a 16 GiB guest, reducing remaining
+non-scratch reservation from 14.994 to median 2.182 GiB. Each fills and holds an
+ordinary 8 GiB allocation while completing 24 GPU requests, checks every byte and
+frees every test block with zero corruption. Policy-off and checksum-corrupt
+controls return zero pages and deny the same arena. All five guests pass 17,920
+token comparisons (8,960 after kexec); all captured bitmaps independently pass
+population/queue checks and the intentionally corrupted checksum is rejected.
+Same selected DPS/TMA math, cubin and FP16 weights are reused unchanged.
+
+Median arena fill is 0.625s and later full scan/free 0.554s. Median full pause to
+the first completed new 64-output request is 2.113s; from kexec it is 1.308s,
+including reclaim and filling 8 GiB. This is not streaming TTFT or interrupted
+Request continuation. Warm ModelOS throughput is 446.329 tok/s, approximately the
+same as Linux; there is no OS throughput advantage. The result establishes real
+capacity reuse, not the project's target best-system or external C2 acceptance.
+The 738,304-byte receiver is 4096 bytes larger than the prior qualified profile.
+
+Exact measured source `9d2e1a00a` and receiver `fbdace04e` are reachable in the
+public Linux fork; forwardports preserve newer trim work. Integrated tip
+`c4fb402b9` is recorded separately and not claimed tested. Raw logs, all token
+arrays, configs, losslessly compressed original bitmaps, hashes, build errors,
+analysis and reproduction scripts accompany the linked report. All GPU guests
+used the shared lock and exited with vendor `0x10de`; no own guest is retained.
+Old GPU-owned RAM/resources remain retained until VM exit. Next is explicit GPU
+lifecycle/ownership transfer and measurement at the real external service boundary.
+
+本轮把 kexec 后“保留几乎全部 RAM”推进到保守回收：三个 VM 归还 12.74–12.82 GiB，
+剩余隔离中位数从约 15 GiB 降至 2.18 GiB。每次在 GPU 继续解码时填充、持有并逐字节
+校验 8 GiB，最后全部释放；禁用回收和破坏校验和的对照都正确拒绝该分配。五个 VM
+共 17,920 个 token 比较全部一致。含填充 8 GiB 的 kexec 到首个完整新请求中位数
+1.308 秒；吞吐约 446 tok/s，与 Linux 相近，不能声称 OS 吞吐优势。GPU 自身占用
+的旧页和 RM 生命周期仍未接管，下一步应验证明确的资源所有权和真实服务恢复边界。

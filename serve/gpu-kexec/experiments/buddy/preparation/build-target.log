@@ -1,0 +1,684 @@
++ base=/workspaces/kexec
++ src=/workspaces/kexec/linux-modelos
++ out=/workspaces/kexec/build-buddy
++ mkdir -p /workspaces/kexec/build-buddy
++ cp /workspaces/kexec/build-dps/.config /workspaces/kexec/build-buddy/.config
++ make -C /workspaces/kexec/linux-modelos O=/workspaces/kexec/build-buddy olddefconfig
+make: Entering directory '/workspaces/kexec/linux-modelos'
+make[1]: Entering directory '/workspaces/kexec/build-buddy'
+  GEN     Makefile
+  HOSTCC  scripts/basic/fixdep
+  HOSTCC  scripts/kconfig/conf.o
+  HOSTCC  scripts/kconfig/confdata.o
+  HOSTCC  scripts/kconfig/expr.o
+  LEX     scripts/kconfig/lexer.lex.c
+  YACC    scripts/kconfig/parser.tab.[ch]
+  HOSTCC  scripts/kconfig/lexer.lex.o
+  HOSTCC  scripts/kconfig/menu.o
+  HOSTCC  scripts/kconfig/parser.tab.o
+  HOSTCC  scripts/kconfig/preprocess.o
+  HOSTCC  scripts/kconfig/symbol.o
+  HOSTCC  scripts/kconfig/util.o
+  HOSTLD  scripts/kconfig/conf
+#
+# No change to .config
+#
+make[1]: Leaving directory '/workspaces/kexec/build-buddy'
+make: Leaving directory '/workspaces/kexec/linux-modelos'
++ make -C /workspaces/kexec/linux-modelos O=/workspaces/kexec/build-buddy -j4 bzImage
+make: Entering directory '/workspaces/kexec/linux-modelos'
+make[1]: Entering directory '/workspaces/kexec/build-buddy'
+  GEN     Makefile
+  UPD     arch/x86/include/generated/asm/cpufeaturemasks.h
+  SYSHDR  arch/x86/include/generated/uapi/asm/unistd_32.h
+  SYSHDR  arch/x86/include/generated/uapi/asm/unistd_64.h
+  WRAP    arch/x86/include/generated/uapi/asm/bpf_perf_event.h
+  WRAP    arch/x86/include/generated/uapi/asm/errno.h
+  WRAP    arch/x86/include/generated/uapi/asm/fcntl.h
+  WRAP    arch/x86/include/generated/uapi/asm/ioctl.h
+  WRAP    arch/x86/include/generated/uapi/asm/ioctls.h
+  WRAP    arch/x86/include/generated/uapi/asm/ipcbuf.h
+  WRAP    arch/x86/include/generated/uapi/asm/param.h
+  WRAP    arch/x86/include/generated/uapi/asm/poll.h
+  WRAP    arch/x86/include/generated/uapi/asm/resource.h
+  WRAP    arch/x86/include/generated/uapi/asm/socket.h
+  SYSHDR  arch/x86/include/generated/uapi/asm/unistd_x32.h
+  WRAP    arch/x86/include/generated/uapi/asm/sockios.h
+  WRAP    arch/x86/include/generated/uapi/asm/termbits.h
+  UPD     include/config/kernel.release
+  UPD     include/generated/uapi/linux/version.h
+  WRAP    arch/x86/include/generated/uapi/asm/termios.h
+  WRAP    arch/x86/include/generated/uapi/asm/types.h
+  SYSTBL  arch/x86/include/generated/asm/syscalls_32.h
+  SYSHDR  arch/x86/include/generated/asm/unistd_32_ia32.h
+  SYSHDR  arch/x86/include/generated/asm/unistd_64_x32.h
+  UPD     include/generated/compile.h
+  SYSTBL  arch/x86/include/generated/asm/syscalls_64.h
+  HOSTCC  arch/x86/tools/relocs_32.o
+  WRAP    arch/x86/include/generated/asm/early_ioremap.h
+  HOSTCC  arch/x86/tools/relocs_64.o
+  WRAP    arch/x86/include/generated/asm/fprobe.h
+  WRAP    arch/x86/include/generated/asm/mcs_spinlock.h
+  WRAP    arch/x86/include/generated/asm/mmzone.h
+  WRAP    arch/x86/include/generated/asm/ring_buffer.h
+  WRAP    arch/x86/include/generated/asm/irq_regs.h
+  WRAP    arch/x86/include/generated/asm/kmap_size.h
+  WRAP    arch/x86/include/generated/asm/local64.h
+  WRAP    arch/x86/include/generated/asm/mmiowb.h
+  WRAP    arch/x86/include/generated/asm/module.lds.h
+  WRAP    arch/x86/include/generated/asm/rwonce.h
+  DESCEND objtool
+  UPD     include/generated/utsrelease.h
+  HOSTCC  arch/x86/tools/relocs_common.o
+  HOSTCC  scripts/sorttable
+  INSTALL /workspaces/kexec/build-buddy/tools/objtool/libsubcmd/include/subcmd/exec-cmd.h
+  INSTALL /workspaces/kexec/build-buddy/tools/objtool/libsubcmd/include/subcmd/help.h
+  INSTALL /workspaces/kexec/build-buddy/tools/objtool/libsubcmd/include/subcmd/pager.h
+  HOSTLD  arch/x86/tools/relocs
+  INSTALL /workspaces/kexec/build-buddy/tools/objtool/libsubcmd/include/subcmd/parse-options.h
+  INSTALL /workspaces/kexec/build-buddy/tools/objtool/libsubcmd/include/subcmd/run-command.h
+  INSTALL libsubcmd_headers
+  CC      /workspaces/kexec/build-buddy/tools/objtool/libsubcmd/exec-cmd.o
+  CC      /workspaces/kexec/build-buddy/tools/objtool/libsubcmd/help.o
+  CC      /workspaces/kexec/build-buddy/tools/objtool/libsubcmd/pager.o
+  CC      /workspaces/kexec/build-buddy/tools/objtool/libsubcmd/parse-options.o
+  CC      /workspaces/kexec/build-buddy/tools/objtool/libsubcmd/run-command.o
+  CC      /workspaces/kexec/build-buddy/tools/objtool/libsubcmd/sigchain.o
+  CC      scripts/mod/empty.o
+  HOSTCC  scripts/mod/mk_elfconfig
+  CC      /workspaces/kexec/build-buddy/tools/objtool/libsubcmd/subcmd-config.o
+  CC      scripts/mod/devicetable-offsets.s
+  MKELF   scripts/mod/elfconfig.h
+  HOSTCC  scripts/mod/modpost.o
+  HOSTCC  scripts/mod/sumversion.o
+  HOSTCC  scripts/mod/symsearch.o
+  UPD     scripts/mod/devicetable-offsets.h
+  HOSTCC  scripts/mod/file2alias.o
+  LD      /workspaces/kexec/build-buddy/tools/objtool/libsubcmd/libsubcmd-in.o
+  AR      /workspaces/kexec/build-buddy/tools/objtool/libsubcmd/libsubcmd.a
+  CC      /workspaces/kexec/build-buddy/tools/objtool/weak.o
+  MKDIR   /workspaces/kexec/build-buddy/tools/objtool/arch/x86/
+  CC      /workspaces/kexec/build-buddy/tools/objtool/arch/x86/special.o
+  MKDIR   /workspaces/kexec/build-buddy/tools/objtool/arch/x86/lib/
+  GEN     /workspaces/kexec/build-buddy/tools/objtool/arch/x86/lib/inat-tables.c
+  CC      /workspaces/kexec/build-buddy/tools/objtool/check.o
+  CC      /workspaces/kexec/build-buddy/tools/objtool/arch/x86/orc.o
+  CC      /workspaces/kexec/build-buddy/tools/objtool/arch/x86/decode.o
+  CC      /workspaces/kexec/build-buddy/tools/objtool/special.o
+  HOSTLD  scripts/mod/modpost
+  UPD     include/generated/timeconst.h
+  CC      kernel/bounds.s
+  CC      /workspaces/kexec/build-buddy/tools/objtool/builtin-check.o
+  CHKSHA1 /workspaces/kexec/linux-modelos/include/linux/atomic/atomic-arch-fallback.h
+  CHKSHA1 /workspaces/kexec/linux-modelos/include/linux/atomic/atomic-instrumented.h
+  CHKSHA1 /workspaces/kexec/linux-modelos/include/linux/atomic/atomic-long.h
+  UPD     include/generated/bounds.h
+  CC      arch/x86/kernel/asm-offsets.s
+  CC      /workspaces/kexec/build-buddy/tools/objtool/elf.o
+  LD      /workspaces/kexec/build-buddy/tools/objtool/arch/x86/objtool-in.o
+  CC      /workspaces/kexec/build-buddy/tools/objtool/objtool.o
+  CC      /workspaces/kexec/build-buddy/tools/objtool/orc_gen.o
+  UPD     include/generated/asm-offsets.h
+  CC      kernel/sched/rq-offsets.s
+  CC      /workspaces/kexec/build-buddy/tools/objtool/orc_dump.o
+  CC      /workspaces/kexec/build-buddy/tools/objtool/libstring.o
+  CC      /workspaces/kexec/build-buddy/tools/objtool/libctype.o
+  CC      /workspaces/kexec/build-buddy/tools/objtool/str_error_r.o
+  CC      /workspaces/kexec/build-buddy/tools/objtool/librbtree.o
+  UPD     include/generated/rq-offsets.h
+  CALL    /workspaces/kexec/linux-modelos/scripts/checksyscalls.sh
+  LD      /workspaces/kexec/build-buddy/tools/objtool/objtool-in.o
+  LINK    /workspaces/kexec/build-buddy/tools/objtool/objtool
+  CC      init/main.o
+  AR      usr/built-in.a
+  AS      arch/x86/boot/startup/la57toggle.o
+  AS      arch/x86/entry/entry.o
+  CC      kernel/fork.o
+  CC      arch/x86/boot/startup/gdt_idt.o
+  AS      arch/x86/entry/entry_64.o
+  AR      arch/x86/entry/built-in.a
+  CC      arch/x86/realmode/init.o
+  CC      arch/x86/boot/startup/map_kernel.o
+  AR      arch/x86/boot/startup/lib.a
+  AS      arch/x86/realmode/rm/header.o
+  OBJCOPY arch/x86/boot/startup/gdt_idt.pi.o
+  OBJCOPY arch/x86/boot/startup/map_kernel.pi.o
+  AR      arch/x86/boot/startup/built-in.a
+  AS      arch/x86/realmode/rm/trampoline_64.o
+/workspaces/kexec/linux-modelos/kernel/fork.c: In function 'copy_process':
+/workspaces/kexec/linux-modelos/kernel/fork.c:2566:1: warning: label 'bad_fork_free_pid' defined but not used [-Wunused-label]
+ 2566 | bad_fork_free_pid:
+      | ^~~~~~~~~~~~~~~~~
+  AS      arch/x86/realmode/rm/stack.o
+  UPD     init/utsversion-tmp.h
+  AS      arch/x86/realmode/rm/reboot.o
+  CC      kernel/exec_domain.o
+/workspaces/kexec/linux-modelos/kernel/fork.c: At top level:
+/workspaces/kexec/linux-modelos/kernel/fork.c:436:27: warning: 'mm_cachep' defined but not used [-Wunused-variable]
+  436 | static struct kmem_cache *mm_cachep;
+      |                           ^~~~~~~~~
+  PASYMS  arch/x86/realmode/rm/pasyms.h
+  LDS     arch/x86/realmode/rm/realmode.lds
+  LD      arch/x86/realmode/rm/realmode.elf
+  RELOCS  arch/x86/realmode/rm/realmode.relocs
+  OBJCOPY arch/x86/realmode/rm/realmode.bin
+  AS      arch/x86/realmode/rmpiggy.o
+init/main.o: warning: objtool: kernel_init(): unexpected end of section .ref.text
+  AR      arch/x86/realmode/built-in.a
+  CC      init/calibrate.o
+  AS      arch/x86/kernel/head_64.o
+  CC      arch/x86/kernel/head64.o
+  AR      certs/built-in.a
+  CC      mm/mempool.o
+  CC      init/init_task.o
+  CC      kernel/panic.o
+  CC      arch/x86/kernel/ebda.o
+  CC      mm/maccess.o
+  CC      init/modelos.o
+  CC      kernel/cpu.o
+  CC      arch/x86/kernel/platform-quirks.o
+/workspaces/kexec/linux-modelos/init/modelos.c:51:17: warning: no previous prototype for 'modelos_enter' [-Wmissing-prototypes]
+   51 | void __noreturn modelos_enter(void)
+      |                 ^~~~~~~~~~~~~
+  CC      init/modelos_dps.o
+  CC      mm/shrinker.o
+  CC      arch/x86/kernel/process_64.o
+/workspaces/kexec/linux-modelos/init/modelos_dps.c: In function 'consume':
+/workspaces/kexec/linux-modelos/init/modelos_dps.c:22:2: warning: this 'if' clause does not guard... [-Wmisleading-indentation]
+   22 |  if(!dev)goto reject;pci_read_config_word(dev,PCI_COMMAND,&command);pci_dev_put(dev);
+      |  ^~
+/workspaces/kexec/linux-modelos/init/modelos_dps.c:22:22: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the 'if'
+   22 |  if(!dev)goto reject;pci_read_config_word(dev,PCI_COMMAND,&command);pci_dev_put(dev);
+      |                      ^~~~~~~~~~~~~~~~~~~~
+/workspaces/kexec/linux-modelos/init/modelos_dps.c:36:3: warning: this 'for' clause does not guard... [-Wmisleading-indentation]
+   36 |   for(unsigned i=0;i<tc->outputs;i++)pr_cont("%s%u",i?",":"",ids[i]);pr_cont("\n");
+      |   ^~~
+In file included from /workspaces/kexec/linux-modelos/include/asm-generic/bug.h:22,
+                 from /workspaces/kexec/linux-modelos/arch/x86/include/asm/bug.h:108,
+                 from /workspaces/kexec/linux-modelos/include/linux/bug.h:5,
+                 from /workspaces/kexec/linux-modelos/include/linux/mmdebug.h:5,
+                 from /workspaces/kexec/linux-modelos/include/linux/mm.h:6,
+                 from /workspaces/kexec/linux-modelos/include/linux/memblock.h:12,
+                 from /workspaces/kexec/linux-modelos/init/modelos_dps.c:4:
+/workspaces/kexec/linux-modelos/include/linux/printk.h:482:9: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the 'for'
+  482 |         ({                                                              \
+      |         ^
+/workspaces/kexec/linux-modelos/include/linux/printk.h:512:26: note: in expansion of macro 'printk_index_wrap'
+  512 | #define printk(fmt, ...) printk_index_wrap(_printk, fmt, ##__VA_ARGS__)
+      |                          ^~~~~~~~~~~~~~~~~
+/workspaces/kexec/linux-modelos/include/linux/printk.h:597:9: note: in expansion of macro 'printk'
+  597 |         printk(KERN_CONT fmt, ##__VA_ARGS__)
+      |         ^~~~~~
+/workspaces/kexec/linux-modelos/init/modelos_dps.c:36:70: note: in expansion of macro 'pr_cont'
+   36 |   for(unsigned i=0;i<tc->outputs;i++)pr_cont("%s%u",i?",":"",ids[i]);pr_cont("\n");
+      |                                                                      ^~~~~~~
+  CC      init/modelos_buddy_arena.o
+  CC      mm/util.o
+  CC      kernel/exit.o
+/workspaces/kexec/linux-modelos/init/modelos_buddy_arena.c:17:13: warning: no previous prototype for 'modelos_buddy_arena_admit' [-Wmissing-prototypes]
+   17 | void __init modelos_buddy_arena_admit(void)
+      |             ^~~~~~~~~~~~~~~~~~~~~~~~~
+/workspaces/kexec/linux-modelos/init/modelos_buddy_arena.c: In function 'modelos_buddy_arena_admit':
+/workspaces/kexec/linux-modelos/init/modelos_buddy_arena.c:21:9: error: implicit declaration of function 'nr_free_pages'; did you mean 'free_pages'? [-Wimplicit-function-declaration]
+   21 |  before=nr_free_pages();
+      |         ^~~~~~~~~~~~~
+      |         free_pages
+In file included from /workspaces/kexec/linux-modelos/include/asm-generic/bug.h:22,
+                 from /workspaces/kexec/linux-modelos/arch/x86/include/asm/bug.h:108,
+                 from /workspaces/kexec/linux-modelos/include/linux/bug.h:5,
+                 from /workspaces/kexec/linux-modelos/include/linux/mmdebug.h:5,
+                 from /workspaces/kexec/linux-modelos/include/linux/mm.h:6,
+                 from /workspaces/kexec/linux-modelos/init/modelos_buddy_arena.c:4:
+/workspaces/kexec/linux-modelos/include/linux/kern_levels.h:5:25: warning: format '%lu' expects argument of type 'long unsigned int', but argument 6 has type 'int' [-Wformat=]
+    5 | #define KERN_SOH        "\001"          /* ASCII Start Of Header */
+      |                         ^~~~~~
+/workspaces/kexec/linux-modelos/include/linux/printk.h:484:25: note: in definition of macro 'printk_index_wrap'
+  484 |                 _p_func(_fmt, ##__VA_ARGS__);                           \
+      |                         ^~~~
+/workspaces/kexec/linux-modelos/include/linux/printk.h:585:9: note: in expansion of macro 'printk'
+  585 |         printk(KERN_INFO pr_fmt(fmt), ##__VA_ARGS__)
+      |         ^~~~~~
+/workspaces/kexec/linux-modelos/include/linux/kern_levels.h:14:25: note: in expansion of macro 'KERN_SOH'
+   14 | #define KERN_INFO       KERN_SOH "6"    /* informational */
+      |                         ^~~~~~~~
+/workspaces/kexec/linux-modelos/include/linux/printk.h:585:16: note: in expansion of macro 'KERN_INFO'
+  585 |         printk(KERN_INFO pr_fmt(fmt), ##__VA_ARGS__)
+      |                ^~~~~~~~~
+/workspaces/kexec/linux-modelos/init/modelos_buddy_arena.c:30:2: note: in expansion of macro 'pr_info'
+   30 |  pr_info("KEXEC_ARENA_ADMITTED bytes=%lu blocks=%u fill_ns=%llu free_before=%lu free_after=%lu\n",bytes,allocated,ktime_get_ns()-begin,before<<PAGE_SHIFT,nr_free_pages()<<PAGE_SHIFT);
+      |  ^~~~~~~
+/workspaces/kexec/linux-modelos/init/modelos_buddy_arena.c: At top level:
+/workspaces/kexec/linux-modelos/init/modelos_buddy_arena.c:32:12: warning: no previous prototype for 'modelos_buddy_arena_release' [-Wmissing-prototypes]
+   32 | int __init modelos_buddy_arena_release(void)
+      |            ^~~~~~~~~~~~~~~~~~~~~~~~~~~
+/workspaces/kexec/linux-modelos/init/modelos_buddy_arena.c: In function 'modelos_buddy_arena_release':
+/workspaces/kexec/linux-modelos/include/linux/kern_levels.h:5:25: warning: format '%lu' expects argument of type 'long unsigned int', but argument 6 has type 'int' [-Wformat=]
+    5 | #define KERN_SOH        "\001"          /* ASCII Start Of Header */
+      |                         ^~~~~~
+/workspaces/kexec/linux-modelos/include/linux/printk.h:484:25: note: in definition of macro 'printk_index_wrap'
+  484 |                 _p_func(_fmt, ##__VA_ARGS__);                           \
+      |                         ^~~~
+/workspaces/kexec/linux-modelos/include/linux/printk.h:585:9: note: in expansion of macro 'printk'
+  585 |         printk(KERN_INFO pr_fmt(fmt), ##__VA_ARGS__)
+      |         ^~~~~~
+/workspaces/kexec/linux-modelos/include/linux/kern_levels.h:14:25: note: in expansion of macro 'KERN_SOH'
+   14 | #define KERN_INFO       KERN_SOH "6"    /* informational */
+      |                         ^~~~~~~~
+/workspaces/kexec/linux-modelos/include/linux/printk.h:585:16: note: in expansion of macro 'KERN_INFO'
+  585 |         printk(KERN_INFO pr_fmt(fmt), ##__VA_ARGS__)
+      |                ^~~~~~~~~
+/workspaces/kexec/linux-modelos/init/modelos_buddy_arena.c:41:2: note: in expansion of macro 'pr_info'
+   41 |  pr_info("KEXEC_ARENA_RELEASE bytes=%lu bad_blocks=%u check_free_ns=%llu free_before=%lu free_after=%lu live_blocks=0\n",(unsigned long)count*PAGE_SIZE*(1UL<<ARENA_ORDER),bad,ktime_get_ns()-begin,before<<PAGE_SHIFT,nr_free_pages()<<PAGE_SHIFT);
+      |  ^~~~~~~
+  CC      arch/x86/kernel/traps.o
+make[4]: *** [/workspaces/kexec/linux-modelos/scripts/Makefile.build:287: init/modelos_buddy_arena.o] Error 1
+make[3]: *** [/workspaces/kexec/linux-modelos/scripts/Makefile.build:544: init] Error 2
+make[3]: *** Waiting for unfinished jobs....
+  CC      arch/x86/kernel/idt.o
+  CC      mm/mmzone.o
+  CC      arch/x86/kernel/irq.o
+  CC      kernel/softirq.o
+  CC      mm/vmstat.o
+  CC      mm/mm_init.o
+  CC      arch/x86/kernel/irq_64.o
+  CC      kernel/resource.o
+  CC      arch/x86/mm/init.o
+  CC      arch/x86/kernel/dumpstack_64.o
+  CC      mm/percpu.o
+  CC      kernel/sysctl.o
+  CC      arch/x86/kernel/time.o
+  CC      arch/x86/mm/init_64.o
+  CC      arch/x86/kernel/ioport.o
+  CC      kernel/user.o
+  CC      arch/x86/kernel/dumpstack.o
+  CC      kernel/signal.o
+  CC      mm/slab_common.o
+  CC      arch/x86/mm/fault.o
+  CC      arch/x86/kernel/nmi.o
+  CC      kernel/sys.o
+/workspaces/kexec/linux-modelos/arch/x86/mm/fault.c:908:1: warning: 'do_sigbus' defined but not used [-Wunused-function]
+  908 | do_sigbus(struct pt_regs *regs, unsigned long error_code, unsigned long address,
+      | ^~~~~~~~~
+/workspaces/kexec/linux-modelos/arch/x86/mm/fault.c:869:1: warning: 'bad_area_access_error' defined but not used [-Wunused-function]
+  869 | bad_area_access_error(struct pt_regs *regs, unsigned long error_code,
+      | ^~~~~~~~~~~~~~~~~~~~~
+/workspaces/kexec/linux-modelos/arch/x86/mm/fault.c:592:1: warning: 'pgtable_bad' defined but not used [-Wunused-function]
+  592 | pgtable_bad(struct pt_regs *regs, unsigned long error_code,
+      | ^~~~~~~~~~~
+/workspaces/kexec/linux-modelos/arch/x86/mm/fault.c:420:12: warning: 'is_errata93' defined but not used [-Wunused-function]
+  420 | static int is_errata93(struct pt_regs *regs, unsigned long address)
+      |            ^~~~~~~~~~~
+  CC      mm/compaction.o
+  CC      arch/x86/mm/ioremap.o
+/workspaces/kexec/linux-modelos/kernel/sys.c:2986:12: warning: 'do_sysinfo' defined but not used [-Wunused-function]
+ 2986 | static int do_sysinfo(struct sysinfo *info)
+      |            ^~~~~~~~~~
+/workspaces/kexec/linux-modelos/kernel/sys.c:2575:12: warning: 'prctl_set_thp_disable' defined but not used [-Wunused-function]
+ 2575 | static int prctl_set_thp_disable(bool thp_disable, unsigned long flags,
+      |            ^~~~~~~~~~~~~~~~~~~~~
+/workspaces/kexec/linux-modelos/kernel/sys.c:2559:12: warning: 'prctl_get_thp_disable' defined but not used [-Wunused-function]
+ 2559 | static int prctl_get_thp_disable(unsigned long arg2, unsigned long arg3,
+      |            ^~~~~~~~~~~~~~~~~~~~~
+/workspaces/kexec/linux-modelos/kernel/sys.c:2549:12: warning: 'prctl_get_auxv' defined but not used [-Wunused-function]
+ 2549 | static int prctl_get_auxv(void __user *addr, unsigned long len)
+      |            ^~~~~~~~~~~~~~
+/workspaces/kexec/linux-modelos/kernel/sys.c:2479:12: warning: 'prctl_set_vma' defined but not used [-Wunused-function]
+ 2479 | static int prctl_set_vma(unsigned long opt, unsigned long addr,
+      |            ^~~~~~~~~~~~~
+/workspaces/kexec/linux-modelos/kernel/sys.c:2433:12: warning: 'propagate_has_child_subreaper' defined but not used [-Wunused-function]
+ 2433 | static int propagate_has_child_subreaper(struct task_struct *p, void *data)
+      |            ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+/workspaces/kexec/linux-modelos/kernel/sys.c:2427:12: warning: 'prctl_get_tid_address' defined but not used [-Wunused-function]
+ 2427 | static int prctl_get_tid_address(struct task_struct *me, int __user * __user *tid_addr)
+      |            ^~~~~~~~~~~~~~~~~~~~~
+/workspaces/kexec/linux-modelos/kernel/sys.c:2284:12: warning: 'prctl_set_mm' defined but not used [-Wunused-function]
+ 2284 | static int prctl_set_mm(int opt, unsigned long addr,
+      |            ^~~~~~~~~~~~
+/workspaces/kexec/linux-modelos/kernel/sys.c:1914:13: warning: 'accumulate_thread_rusage' defined but not used [-Wunused-function]
+ 1914 | static void accumulate_thread_rusage(struct task_struct *t, struct rusage *r)
+      |             ^~~~~~~~~~~~~~~~~~~~~~~~
+/workspaces/kexec/linux-modelos/kernel/sys.c:1781:12: warning: 'check_prlimit_permission' defined but not used [-Wunused-function]
+ 1781 | static int check_prlimit_permission(struct task_struct *task,
+      |            ^~~~~~~~~~~~~~~~~~~~~~~~
+/workspaces/kexec/linux-modelos/kernel/sys.c:1768:13: warning: 'rlim64_to_rlim' defined but not used [-Wunused-function]
+ 1768 | static void rlim64_to_rlim(const struct rlimit64 *rlim64, struct rlimit *rlim)
+      |             ^~~~~~~~~~~~~~
+/workspaces/kexec/linux-modelos/kernel/sys.c:1756:13: warning: 'rlim_to_rlim64' defined but not used [-Wunused-function]
+ 1756 | static void rlim_to_rlim64(const struct rlimit *rlim, struct rlimit64 *rlim64)
+      |             ^~~~~~~~~~~~~~
+/workspaces/kexec/linux-modelos/kernel/sys.c:1564:12: warning: 'do_prlimit' defined but not used [-Wunused-function]
+ 1564 | static int do_prlimit(struct task_struct *tsk, unsigned int resource,
+      |            ^~~~~~~~~~
+/workspaces/kexec/linux-modelos/kernel/sys.c:1377:12: warning: 'override_release' defined but not used [-Wunused-function]
+ 1377 | static int override_release(char __user *release, size_t len)
+      |            ^~~~~~~~~~~~~~~~
+/workspaces/kexec/linux-modelos/kernel/sys.c:1231:12: warning: 'do_getpgid' defined but not used [-Wunused-function]
+ 1231 | static int do_getpgid(pid_t pid)
+      |            ^~~~~~~~~~
+/workspaces/kexec/linux-modelos/kernel/sys.c:1089:13: warning: 'do_sys_times' defined but not used [-Wunused-function]
+ 1089 | static void do_sys_times(struct tms *tms)
+      |             ^~~~~~~~~~~~
+/workspaces/kexec/linux-modelos/kernel/sys.c:235:12: warning: 'set_one_prio' defined but not used [-Wunused-function]
+  235 | static int set_one_prio(struct task_struct *p, int niceval, int error)
+      |            ^~~~~~~~~~~~
+  CC      arch/x86/kernel/setup.o
+  CC      kernel/workqueue.o
+  CC      mm/show_mem.o
+  CC      arch/x86/mm/extable.o
+  CC      mm/list_lru.o
+  CC      arch/x86/kernel/x86_init.o
+  CC      arch/x86/mm/pgtable.o
+  CC      arch/x86/kernel/i8259.o
+  CC      mm/debug.o
+  CC      arch/x86/mm/physaddr.o
+  CC      arch/x86/kernel/irqinit.o
+  CC      mm/highmem.o
+  CC      kernel/pid.o
+  CC      arch/x86/mm/tlb.o
+  CC      mm/pgtable-generic.o
+  CC      arch/x86/kernel/irq_work.o
+  CC      arch/x86/mm/cpu_entry_area.o
+  CC      kernel/task_work.o
+  CC      mm/vmalloc.o
+  CC      arch/x86/kernel/probe_roms.o
+  CC      arch/x86/mm/maccess.o
+  CC      kernel/extable.o
+/workspaces/kexec/linux-modelos/mm/vmalloc.c:1136:1: warning: 'find_vmap_area_exceed_addr_lock' defined but not used [-Wunused-function]
+ 1136 | find_vmap_area_exceed_addr_lock(unsigned long addr, struct vmap_area **va)
+      | ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+  CC      arch/x86/kernel/bootflag.o
+  CC      arch/x86/mm/pgprot.o
+  CC      arch/x86/kernel/e820.o
+  CC      arch/x86/mm/pat/set_memory.o
+  CC      kernel/params.o
+  CC      kernel/kthread.o
+  CC      mm/page_alloc.o
+  CC      arch/x86/kernel/pci-dma.o
+  CC      arch/x86/mm/pat/memtype.o
+  CC      arch/x86/kernel/quirks.o
+/workspaces/kexec/linux-modelos/mm/page_alloc.c:4492:13: warning: 'wake_all_kswapds' defined but not used [-Wunused-function]
+ 4492 | static void wake_all_kswapds(unsigned int order, gfp_t gfp_mask,
+      |             ^~~~~~~~~~~~~~~~
+/workspaces/kexec/linux-modelos/mm/page_alloc.c:4418:21: warning: 'check_retry_zonelist' defined but not used [-Wunused-function]
+ 4418 | static unsigned int check_retry_zonelist(unsigned int seq)
+      |                     ^~~~~~~~~~~~~~~~~~~~
+/workspaces/kexec/linux-modelos/mm/page_alloc.c:4410:21: warning: 'zonelist_iter_begin' defined but not used [-Wunused-function]
+ 4410 | static unsigned int zonelist_iter_begin(void)
+      |                     ^~~~~~~~~~~~~~~~~~~
+  CC      kernel/nsproxy.o
+  CC      arch/x86/mm/pat/memtype_interval.o
+  CC      arch/x86/kernel/kdebugfs.o
+  CC      kernel/nstree.o
+  AR      arch/x86/mm/pat/built-in.a
+  CC      arch/x86/mm/pkeys.o
+  CC      arch/x86/kernel/alternative.o
+  CC      kernel/nscommon.o
+  CC      mm/page_frag_cache.o
+  CC      arch/x86/mm/kaslr.o
+  CC      kernel/notifier.o
+  CC      mm/init-mm.o
+  AR      arch/x86/mm/built-in.a
+  AR      arch/x86/crypto/built-in.a
+  CC      kernel/ksysfs.o
+  CC      arch/x86/kernel/i8253.o
+  CC      kernel/cred.o
+  CC      mm/memblock.o
+  CC      arch/x86/kernel/tsc.o
+  CC      kernel/reboot.o
+/workspaces/kexec/linux-modelos/kernel/cred.c:36:27: warning: 'cred_jar' defined but not used [-Wunused-variable]
+   36 | static struct kmem_cache *cred_jar;
+      |                           ^~~~~~~~
+  CC      kernel/async.o
+  CC      arch/x86/kernel/tsc_msr.o
+  CC      kernel/range.o
+  CC      kernel/smpboot.o
+  CC      mm/slub.o
+  AR      arch/x86/platform/atom/built-in.a
+  AR      arch/x86/platform/ce4100/built-in.a
+  AR      arch/x86/platform/efi/built-in.a
+  AR      arch/x86/platform/geode/built-in.a
+  AR      arch/x86/platform/iris/built-in.a
+  AR      arch/x86/platform/intel/built-in.a
+  AR      arch/x86/platform/intel-mid/built-in.a
+  AR      arch/x86/platform/intel-quark/built-in.a
+  AR      arch/x86/platform/olpc/built-in.a
+  AR      arch/x86/platform/scx200/built-in.a
+  AR      arch/x86/platform/ts5500/built-in.a
+  AR      arch/x86/platform/uv/built-in.a
+  AR      arch/x86/platform/built-in.a
+  CC      mm/dmapool.o
+  CC      arch/x86/kernel/io_delay.o
+  CC      kernel/ucount.o
+  CC      arch/x86/kernel/rtc.o
+  CC      kernel/regset.o
+  CC      kernel/ksyms_common.o
+  CC      arch/x86/kernel/resource.o
+  CC      kernel/sched/core.o
+  AS      arch/x86/kernel/irqflags.o
+  CC      kernel/locking/mutex.o
+  CC      arch/x86/kernel/static_call.o
+  CC      arch/x86/kernel/process.o
+  CC      mm/sparse.o
+  CC      kernel/locking/semaphore.o
+  CC      mm/sparse-vmemmap.o
+  CC      kernel/locking/rwsem.o
+  CC      arch/x86/kernel/fpu/init.o
+  CC      arch/x86/kernel/fpu/bugs.o
+  CC      kernel/sched/fair.o
+  CC      arch/x86/kernel/fpu/core.o
+  CC      kernel/locking/percpu-rwsem.o
+  CC      mm/early_ioremap.o
+  CC      kernel/locking/spinlock.o
+  CC      arch/x86/kernel/fpu/xstate.o
+  CC      mm/modelos.o
+  CC      kernel/locking/osq_lock.o
+  CC      kernel/locking/qspinlock.o
+/workspaces/kexec/linux-modelos/mm/modelos.c: In function 'apply_to_pte_range':
+/workspaces/kexec/linux-modelos/mm/modelos.c:42:21: warning: unused variable 'ptl' [-Wunused-variable]
+   42 |         spinlock_t *ptl;
+      |                     ^~~
+/workspaces/kexec/linux-modelos/arch/x86/kernel/fpu/xstate.c:1729:12: warning: 'xstate_request_perm' defined but not used [-Wunused-function]
+ 1729 | static int xstate_request_perm(unsigned long idx, bool guest)
+      |            ^~~~~~~~~~~~~~~~~~~
+/workspaces/kexec/linux-modelos/arch/x86/kernel/fpu/xstate.c:1126:13: warning: 'copy_feature' defined but not used [-Wunused-function]
+ 1126 | static void copy_feature(bool from_xstate, struct membuf *to, void *xstate,
+      |             ^~~~~~~~~~~~
+/workspaces/kexec/linux-modelos/mm/modelos.c: At top level:
+/workspaces/kexec/linux-modelos/mm/modelos.c:392:19: warning: no previous prototype for 'modelos_kernel_mm_alloc' [-Wmissing-prototypes]
+  392 | struct mm_struct *modelos_kernel_mm_alloc(void)
+      |                   ^~~~~~~~~~~~~~~~~~~~~~~
+  CC      kernel/locking/qrwlock.o
+  AR      arch/x86/kernel/fpu/built-in.a
+  CC      arch/x86/kernel/i8237.o
+  AR      mm/built-in.a
+  CC      arch/x86/kernel/stacktrace.o
+  AR      kernel/locking/built-in.a
+  CC      kernel/sched/build_policy.o
+  CC      arch/x86/kernel/cpu/cacheinfo.o
+/workspaces/kexec/linux-modelos/arch/x86/kernel/stacktrace.c:88:1: warning: 'copy_stack_frame' defined but not used [-Wunused-function]
+   88 | copy_stack_frame(const struct stack_frame_user __user *fp,
+      | ^~~~~~~~~~~~~~~~
+  CC      arch/x86/kernel/acpi/boot.o
+  CC      arch/x86/kernel/acpi/madt_wakeup.o
+  CC      arch/x86/kernel/cpu/scattered.o
+In file included from /workspaces/kexec/linux-modelos/kernel/sched/build_policy.c:66:
+/workspaces/kexec/linux-modelos/kernel/sched/syscalls.c:1567:12: warning: 'sched_rr_get_interval' defined but not used [-Wunused-function]
+ 1567 | static int sched_rr_get_interval(pid_t pid, struct timespec64 *t)
+      |            ^~~~~~~~~~~~~~~~~~~~~
+/workspaces/kexec/linux-modelos/kernel/sched/syscalls.c:1284:12: warning: 'get_user_cpu_mask' defined but not used [-Wunused-function]
+ 1284 | static int get_user_cpu_mask(unsigned long __user *user_mask_ptr, unsigned len,
+      |            ^~~~~~~~~~~~~~~~~
+/workspaces/kexec/linux-modelos/kernel/sched/syscalls.c:947:13: warning: 'get_params' defined but not used [-Wunused-function]
+  947 | static void get_params(struct task_struct *p, struct sched_attr *attr)
+      |             ^~~~~~~~~~
+/workspaces/kexec/linux-modelos/kernel/sched/syscalls.c:905:12: warning: 'sched_copy_attr' defined but not used [-Wunused-function]
+  905 | static int sched_copy_attr(struct sched_attr __user *uattr, struct sched_attr *attr)
+      |            ^~~~~~~~~~~~~~~
+/workspaces/kexec/linux-modelos/kernel/sched/syscalls.c:886:1: warning: 'do_sched_setscheduler' defined but not used [-Wunused-function]
+  886 | do_sched_setscheduler(pid_t pid, int policy, struct sched_param __user *param)
+      | ^~~~~~~~~~~~~~~~~~~~~
+  CC      arch/x86/kernel/reboot.o
+  CC      arch/x86/kernel/cpu/topology_common.o
+  AS      arch/x86/kernel/acpi/madt_playdead.o
+  AR      arch/x86/kernel/acpi/built-in.a
+  CC      arch/x86/kernel/cpu/topology_ext.o
+  CC      arch/x86/kernel/cpu/topology_amd.o
+  CC      arch/x86/kernel/cpu/common.o
+  CC      arch/x86/kernel/early-quirks.o
+  CC      arch/x86/kernel/smp.o
+/workspaces/kexec/linux-modelos/arch/x86/kernel/cpu/common.c:2223:13: warning: 'wrmsrq_cstar' defined but not used [-Wunused-function]
+ 2223 | static void wrmsrq_cstar(unsigned long val)
+      |             ^~~~~~~~~~~~
+  CC      arch/x86/kernel/smpboot.o
+  CC      kernel/sched/build_utility.o
+  CC      arch/x86/kernel/tsc_sync.o
+  CC      arch/x86/kernel/cpu/rdrand.o
+  CC      arch/x86/kernel/cpu/match.o
+  CC      arch/x86/kernel/setup_percpu.o
+  CC      arch/x86/kernel/cpu/bugs.o
+  CC      arch/x86/kernel/mpparse.o
+  CC      arch/x86/kernel/cpu/aperfmperf.o
+  CC      arch/x86/kernel/cpu/cpuid-deps.o
+  CC      arch/x86/kernel/cpu/cpuid_0x2_table.o
+  CC      arch/x86/kernel/apic/apic.o
+  CC      arch/x86/kernel/trace_clock.o
+  AR      kernel/sched/built-in.a
+  CC      arch/x86/kernel/cpu/umwait.o
+  CC      kernel/power/qos.o
+  AR      arch/x86/kernel/kprobes/built-in.a
+  AR      arch/x86/net/built-in.a
+  CC      arch/x86/kernel/early_printk.o
+  MKCAP   arch/x86/kernel/cpu/capflags.c
+  AR      kernel/power/built-in.a
+  CC      kernel/printk/printk.o
+  CC      arch/x86/kernel/hpet.o
+  CC      arch/x86/kernel/apic/apic_common.o
+/workspaces/kexec/linux-modelos/kernel/printk/printk.c:1738:13: warning: 'syslog_clear' defined but not used [-Wunused-function]
+ 1738 | static void syslog_clear(void)
+      |             ^~~~~~~~~~~~
+/workspaces/kexec/linux-modelos/kernel/printk/printk.c:615:12: warning: 'check_syslog_permissions' defined but not used [-Wunused-function]
+  615 | static int check_syslog_permissions(int type, int source)
+      |            ^~~~~~~~~~~~~~~~~~~~~~~~
+/workspaces/kexec/linux-modelos/kernel/printk/printk.c:475:13: warning: 'syslog_time' defined but not used [-Wunused-variable]
+  475 | static bool syslog_time;
+      |             ^~~~~~~~~~~
+/workspaces/kexec/linux-modelos/kernel/printk/printk.c:474:15: warning: 'syslog_partial' defined but not used [-Wunused-variable]
+  474 | static size_t syslog_partial;
+      |               ^~~~~~~~~~~~~~
+  CC      arch/x86/kernel/apic/apic_noop.o
+  CC      arch/x86/kernel/apic/ipi.o
+  CC      arch/x86/kernel/amd_nb.o
+  CC      arch/x86/kernel/apic/vector.o
+  CC      kernel/printk/printk_safe.o
+  CC      arch/x86/kernel/amd_node.o
+  CC      kernel/printk/nbcon.o
+  CC      arch/x86/kernel/apic/init.o
+  CC      kernel/printk/printk_ringbuffer.o
+  CC      arch/x86/kernel/apic/hw_nmi.o
+  CC      arch/x86/kernel/apic/io_apic.o
+  AR      kernel/printk/built-in.a
+  CC      kernel/irq/irqdesc.o
+  CC      arch/x86/kernel/apic/x2apic_phys.o
+  CC      kernel/irq/handle.o
+  CC      kernel/irq/manage.o
+  CC      arch/x86/kernel/kvm.o
+  CC      arch/x86/kernel/apic/x2apic_cluster.o
+  CC      arch/x86/kernel/cpu/powerflags.o
+  CC      arch/x86/kernel/apic/apic_flat_64.o
+  CC      arch/x86/kernel/cpu/topology.o
+  CC      kernel/irq/spurious.o
+  CC      arch/x86/kernel/cpu/feat_ctl.o
+  CC      arch/x86/kernel/apic/probe_64.o
+  CC      arch/x86/kernel/kvmclock.o
+  CC      kernel/irq/resend.o
+  AR      arch/x86/kernel/apic/built-in.a
+  CC      arch/x86/kernel/cpu/intel.o
+  CC      arch/x86/kernel/cpu/tsx.o
+  CC      kernel/irq/chip.o
+  CC      arch/x86/kernel/cpu/amd.o
+  CC      kernel/irq/dummychip.o
+  CC      kernel/irq/devres.o
+  CC      arch/x86/kernel/paravirt.o
+  CC      arch/x86/kernel/cpu/hygon.o
+  CC      kernel/irq/kexec.o
+  CC      kernel/irq/autoprobe.o
+  CC      arch/x86/kernel/cpu/centaur.o
+  CC      kernel/irq/irqdomain.o
+  CC      arch/x86/kernel/pvclock.o
+  CC      arch/x86/kernel/unwind_guess.o
+  CC      arch/x86/kernel/cpu/zhaoxin.o
+  CC      arch/x86/kernel/mmconf-fam10h_64.o
+  CC      arch/x86/kernel/cpu/mtrr/mtrr.o
+  CC      arch/x86/kernel/cpu/mtrr/if.o
+  CC      kernel/irq/migration.o
+  CC      arch/x86/kernel/cpu/mtrr/generic.o
+  CC      kernel/irq/cpuhotplug.o
+  CC      kernel/irq/affinity.o
+  CC      arch/x86/kernel/cpu/mtrr/cleanup.o
+  CC      kernel/rcu/update.o
+  CC      kernel/irq/matrix.o
+  CC      kernel/rcu/sync.o
+  AR      arch/x86/kernel/cpu/mtrr/built-in.a
+  CC      arch/x86/kernel/cpu/perfctr-watchdog.o
+  CC      arch/x86/kernel/cpu/vmware.o
+  CC      kernel/rcu/srcutree.o
+  AR      kernel/irq/built-in.a
+  CC      kernel/rcu/tree.o
+  CC      arch/x86/kernel/cpu/hypervisor.o
+  CC      arch/x86/kernel/vsmp_64.o
+  CC      arch/x86/kernel/cpu/mshyperv.o
+  CC      kernel/rcu/rcu_segcblist.o
+  CC      arch/x86/kernel/cpu/capflags.o
+  AR      kernel/livepatch/built-in.a
+  CC      kernel/dma/mapping.o
+  CC      kernel/dma/direct.o
+  AR      arch/x86/kernel/cpu/built-in.a
+  LDS     arch/x86/kernel/vmlinux.lds
+  AR      arch/x86/kernel/built-in.a
+  CC      arch/x86/virt/svm/cmdline.o
+  CC      kernel/dma/swiotlb.o
+  AR      arch/x86/virt/svm/built-in.a
+  AR      arch/x86/virt/vmx/built-in.a
+  AR      arch/x86/virt/built-in.a
+  AR      arch/x86/built-in.a
+  CC      kernel/entry/common.o
+  AR      kernel/unwind/built-in.a
+  CC      kernel/dma/remap.o
+  AR      kernel/entry/built-in.a
+  AR      kernel/rcu/built-in.a
+  CC      kernel/dma.o
+  CC      kernel/time/time.o
+  CC      kernel/time/timer.o
+  AR      kernel/dma/built-in.a
+  CC      kernel/smp.o
+  CC      kernel/kexec_handover.o
+  CC      kernel/time/hrtimer.o
+  CC      kernel/stop_machine.o
+  CC      kernel/time/sleep_timeout.o
+  CC      kernel/irq_work.o
+  CC      kernel/time/timekeeping.o
+  CC      kernel/time/ntp.o
+  CC      kernel/time/clocksource.o
+  CC      kernel/static_call.o
+  CC      kernel/static_call_inline.o
+  CC      kernel/time/jiffies.o
+  CC      kernel/time/timer_list.o
+  CC      kernel/time/timeconv.o
+  CC      kernel/time/timecounter.o
+  CC      kernel/time/alarmtimer.o
+  CC      kernel/time/posix-stubs.o
+  CC      kernel/time/clockevents.o
+  CC      kernel/context_tracking.o
+  CC      kernel/time/tick-common.o
+/workspaces/kexec/linux-modelos/kernel/time/posix-stubs.c:41:12: warning: 'do_clock_gettime' defined but not used [-Wunused-function]
+   41 | static int do_clock_gettime(clockid_t which_clock, struct timespec64 *tp)
+      |            ^~~~~~~~~~~~~~~~
+  CC      kernel/time/tick-broadcast.o
+  CC      kernel/iomem.o
+  AR      kernel/time/built-in.a
+  AR      kernel/built-in.a
+make[2]: *** [/workspaces/kexec/linux-modelos/Makefile:2050: .] Error 2
+make[1]: *** [/workspaces/kexec/linux-modelos/Makefile:248: __sub-make] Error 2
+make[1]: Leaving directory '/workspaces/kexec/build-buddy'
+make: *** [Makefile:248: __sub-make] Error 2
+make: Leaving directory '/workspaces/kexec/linux-modelos'
