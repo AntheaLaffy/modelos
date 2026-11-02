@@ -106,8 +106,8 @@ earlier records use a count plus a hash map. The harness distinguishes those
 field types, and compares the complete ordered hash list before accepting
 a reference tree. `dispatch/series-application.json` (20 core patches) takes precedence over
 `controls/series-application.json`, which takes precedence over the event and
-older matching records. Its 17-patch ordered list uses the same schema as
-the event checkpoint. A reference tree is selected only if every patch hash
+older matching records. Its current 20-patch ordered list and the prior 17-patch record use the same
+schema as the event checkpoint. A reference tree is selected only if every patch hash
 matches; an older tree must never be compared against a newer series.
 The existing builder requires HEAD at the producer pin but permits tracked
 source changes: the test updates only its disposable detached HEAD reference,
@@ -214,8 +214,8 @@ performance acceptance remain pending. This lane only reads committed reports.
 
 Latest owner publication: [DPS native replay](megakernel/native.md) now
 qualifies a port-compatible same-cubin B1 path on Linux and ModelOS, each
-24 requests / 1792 token comparisons, native context 256. Original TMA/CLC
-requires an unresolved device builtin; the accepted port selects upstream
+24 requests / 1792 token comparisons, native context 256. That direct native L1 TMA build
+has an unresolved device builtin; the accepted emulated-copy port selects upstream
 compatibility copy/scheduling paths and typed constant-bank resources.
 357.607 versus 360.061 output tokens/s is a bounded unlocked-clock observation,
 not a causal OS win. TCP, B16, training and the full matched matrix remain
@@ -242,12 +242,32 @@ that exact publication patch. This is not DPS TCP qualification or a test-lane
 GPU rerun. Cold copies, GPU front-end startup and request timing stay separate
 in the [owner accounting](gpu-serve/l1.md#selected-public-image-and-complete-launchcopy-counters).
 
+Operator quote 54 adds production-kernel reuse to backend eligibility:
+prefer the applicable SGLang/vLLM/FlashInfer implementations, preserve their
+license headers/attribution, and freeze upstream revision, source paths, port
+patches and compiled binary identities. `performance` records this contract
+and the governing operator-file SHA256; it adds no matrix axis and executes
+no imported kernel. Actual native numerics, replay and drain/free must qualify
+each selected kernel before paired sampling. Code reuse alone does not prove C1.
+
+The K owner now [qualifies resident DPS/TMA instance continuity](../serve/gpu-kexec/experiments/dps/README.md):
+six guests check 21504 output tokens, including 10752 after kexec. Old Linux
+libcuda resolves the real TMA helper before handoff; the driver-free kernel-only
+receiver reuses live GPU code/mappings and submits new whole requests. TMA
+Linux/ModelOS rates are 447.042/447.036 tokens/s; the approximately 27% gain
+over emulated copies appears on both OSes. This is not an OS speedup. The
+1.507-s median quiescence-to-first-completed-new-request time excludes initial
+preparation/loading and is neither streaming TTFT nor interrupted-request
+resume. About 14.994 GiB remains quarantined; full ownership/reclaim/control
+plane and gateway recovery remain unqualified. Earlier direct native L1 helper
+resolution failures and fresh-RM WPR2 negatives remain separate.
+
 ## Claim-to-suite map and current status
 
 | Claim in governing design | Suite/evidence that would demonstrate it | Current status |
 | --- | --- | --- |
 | C1: model-aware ownership improves machine resource use at a fixed serving SLO | `performance`: same Core/backend ModelOS versus strongest tuned Linux, fixed serving SLO/load, background LoRA progress, P99/goodput and total machine costs; also test design section 0's 1.3x best-system goodput/step-time objective against the strongest supported engines | **Not demonstrated.** Protocol only, not run, including the added prefill/mixed/offload scenes and quote-48 engine qualification. CPU request scheduling and lane-recorded L1 token equality are prerequisites, not C1 benefit. |
-| C2: model state lifetime independent of runtime/kernel | `gpu-k1` checked retained-state reconstruction plus cold/reload and matched Linux controls; resident queue continuation needs its separate owner protocol and lifecycle/ownership evidence. Distinguish data survival, live data plane and complete context/control-plane adoption. | **Partial owner evidence, full C2 unqualified.** K1 request KV/cursor resumes; matched Linux/ModelOS kernel-replacement controls retain actual KV (120 checked tokens) but boot/driver differences block OS attribution. Later resident continuation passes 24/24 new tokens across three guests, pause median 3.715 s, preserving a live GPU queue/VRAM without new RM. About 14.994 GiB of a 16 GiB guest remains quarantined until exit; epoch/cancel/reclaim, RM control-plane import, optimized backend and gateway/IOMMU lifecycle remain unqualified. Earlier fresh-RM WPR2 failure remains separate. No GPU run by test lane. |
+| C2: model state lifetime independent of runtime/kernel | `gpu-k1` checked retained-state reconstruction plus cold/reload and matched Linux controls; resident queue continuation needs its separate owner protocol and lifecycle/ownership evidence. Distinguish data survival, live data plane and complete context/control-plane adoption. | **Partial owner evidence, full C2 unqualified.** K1 request KV/cursor resumes; matched Linux/ModelOS kernel-replacement controls retain actual KV (120 checked tokens) but boot/driver differences block OS attribution. Later resident continuation passes 24/24 new tokens across three guests, pause median 3.715 s, preserving a live GPU queue/VRAM without new RM. About 14.994 GiB of a 16 GiB guest remains quarantined until exit; Later resident DPS/TMA qualifies bounded B1 new whole requests after kexec (10752 post-handoff tokens), without interrupted-Request continuation. Epoch/cancel/reclaim, RM control-plane import and gateway/IOMMU lifecycle remain unqualified. Earlier fresh-RM WPR2 failure remains separate. No GPU run by test lane. |
 | C3: load-time protection in one privileged address space | Future `isolation` adversarial spatial/temporal ownership suite, then paired checks-on/off overhead; reject cross-request/stale-generation/late-DMA accesses and preserve victim golden outputs | **Deferred, not demonstrated.** Operator quote 41/design section 0 removes isolation from current requirements. The stub launches nothing and is not a CPU/performance acceptance gate. Normal token equality, arena balance and Rust compilation do not establish C3. |
 
 The November 1 lane reports record L1 5x64 equality, four overlapping GPU

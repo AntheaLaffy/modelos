@@ -16,6 +16,8 @@ common = dict(suite=suite, status='not_run', **{'pass': None},
     reason='Protocol only; qualified same-backend service, controlled hardware and frozen workload/tuning manifests are prerequisites',
     design_sha256=hashlib.sha256((root/'docs/design.md').read_bytes()).hexdigest(),
     design_source='docs/design.md sections 0, 2 and 12; quotes 41/45 make performance and measured launch mechanisms primary, with C3 deferred. Sampling choices are test-lane proposals.')
+common['operator_source'] = 'docs/user-instruction.md'
+common['operator_source_sha256'] = hashlib.sha256((root/'docs/user-instruction.md').read_bytes()).hexdigest()
 if suite == 'performance':
     common.update(claims=['C1', 'C2 comparison controls', 'C3 overhead control'], matrix=dict(
         platform_model_rows=[['RTX 5090', 'Qwen3-0.6B'], ['RTX 5090', 'Llama-3.2-1B'],
@@ -130,6 +132,14 @@ if suite == 'performance':
         scope='Additional protocol cells only, not executed; do not add overlapping cells as unique runs without identical manifest checks')
     common['metrics']['prefill_prompt_tps'] = 'Useful prompt tokens for completed requests / full matched admission-to-first-token seconds; also report event-window prompt processing throughput, TTFT and separately bracketed GPU prefill duration. Include copies/scheduling/TCP in whole-path comparisons'
     common['metrics']['single_output_ITL'] = 'For one generated token ITL has no sample: report null/not_applicable, never zero. Goodput/capacity require the frozen TTFT SLO and success; ITL applies only to multi-output profiles'
+if suite == 'performance':
+    common['matrix']['engine_contract']['production_kernel_reuse'] = dict(
+        source='Governing operator quote 54',
+        preference='Reuse production SGLang/vLLM/FlashInfer kernel implementations where eligible, retaining license headers and attribution; no new handwritten arithmetic is implied',
+        provenance='Freeze upstream project/revision, source paths, license/attribution, exact port patch, compiler flags and cubin/layout hashes',
+        eligibility='Independently qualify numerical outputs, shapes/resources, actual kernel-only replay and drain/free for each imported kernel; code copying or ordinary Linux success alone is not ModelOS acceptance',
+        attribution='Use identical qualified compiled math/precision and resource contracts for paired Linux/ModelOS controls; report kernel/precision changes separately from OS effects',
+        matrix='Backend selection/provenance requirement only; no extra model/load/mechanism axis and no executed cells')
 date = dt.datetime.now(ZoneInfo('America/Los_Angeles')).strftime('%Y-%m-%d')
 run = date+'-'+dt.datetime.now(dt.timezone.utc).strftime('%H%M%SZ')+'-'+suite
 store = root/'docs/test-results'

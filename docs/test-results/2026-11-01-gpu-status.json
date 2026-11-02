@@ -619,5 +619,48 @@
     "C2": "partial owner data-plane/reconstruction evidence; full lifecycle remains unqualified",
     "C3": "deferred_not_demonstrated",
     "project_snapshot": "cd07278dd05cd5da454cc319bed1eeeac880d85b"
+  },
+  "latest_optimization_and_K_followup": {
+    "scope": "Read-only published owner receipts; no GPU run by test lane",
+    "project_snapshot": "d37d84f787854a83fdb13ff8eda249ec67fd4540",
+    "sources": [
+      {
+        "path": "docs/megakernel/optimization/README.md",
+        "sha256": "20f11d5c1f4a73df3fcb2470ff918be9ef440d4254fed9f3b1c95e065f0decb4"
+      },
+      {
+        "path": "docs/megakernel/optimization/summary.json",
+        "sha256": "766daccf0120a46c23ee67be42eb14570e168869a85b4940f7b36315f6e43b99"
+      },
+      {
+        "path": "serve/gpu-kexec/experiments/dps/README.md",
+        "sha256": "6d25bb4a50c03320f2e037c468bc880d22385d0310ffe0f17ded02e8266eb1c8"
+      },
+      {
+        "path": "serve/gpu-kexec/experiments/dps/summary.json",
+        "sha256": "3b6d701f008c7a12bd81a4233ef703f03b9f88af2f7d3fb5547975c45d93fb51"
+      },
+      {
+        "path": "docs/audit/2026-11-01-cpu-publication.md",
+        "sha256": "93630ff99dcf6422546a7c50ec0df66a660b950002dc729575d9c6f56090d5f2"
+      }
+    ],
+    "dps_configuration": "Owner static cooperative scheduling 170 CTAs: 585.071 output tok/s, exact numerical gates; 1.1445x vs511.2, same extension binary. Device scheduling/configuration gain on Linux, no new native OS pair or full C1. Driver shared-memory rejection and576-thread 246/320 numerical failure remain excluded controls.",
+    "K_DPS": {
+      "guests": 6,
+      "token_comparisons": 21504,
+      "post_handoff_token_comparisons": 10752,
+      "timing": "TMA447.042 Linux /447.036 ModelOS tok/s; emulated351.767/352.050. Approximately27% TMA path gain on both OSes, no causal OS advantage. Full warm B1 new-request boundary; not TCP.",
+      "pause": "TMA median1.507s quiescence to first completed new64-output request, not interrupted-request resume or streaming TTFT; initial preparation/loading excluded;100ms host polling",
+      "qualified": "Whole new B1/context256 requests on retained Model Instance using actual pre-resolved TMA helper; no userspace/libcuda after entry",
+      "unqualified": "Full C2 service/epoch/cancel/reclaim/RM-control-plane/gateway/IOMMU adoption;14.994GiB quarantine until exit",
+      "source": "Exact tested receiverf8f3a768102d7026a9cea1c0c4983bae60e095b2; newer integrated ancestry not separately measured"
+    },
+    "audit_A12": "Corrected test-owned644096 actual-size vs708608 budget label and current20-patch schema count; no raw verdict or threshold changed",
+    "claims": {
+      "C1": "not_demonstrated",
+      "C2": "bounded instance continuity/reconstruction; full lifecycle unqualified",
+      "C3": "deferred_not_demonstrated"
+    }
   }
 }

@@ -9,7 +9,7 @@ Unit **PASS** (100.4s); kernel **PASS**
 The official 20-patch deletion export applies to pristine v6.18.57. All ordered
 patch hashes and source tree `04f4b18a9175a1e9537601cdadbbb0784f47dc1a` match the trim
 record at producer `0fdc1ad915600d46ac95ccf32e3032fd7a702f59`. Both C/Rust builds, static audits,
-644096-byte image budgets and four-vCPU/1-GiB KVM checks pass. Image hash
+644096-byte actual images within the 708608-byte budget and four-vCPU/1-GiB KVM checks pass. Image hash
 comparisons with the trim record remain provenance only.
 
 Serving pin advanced to `a2eec0eca9ca30319bf8529fca26d5925873c7e3`. The product's
@@ -36,3 +36,6 @@ full PASS remain separate retained runs. Neither substitutes for this result.
 No GPU was accessed. GPU wrappers remain owner-run only; performance protocol
 is **not_run**. C1 unproved; C2 partial owner evidence/full lifecycle
 unqualified; C3 deferred.
+
+Prose correction (A12): 644096 is the measured image size; 708608 is the
+acceptance budget. Raw receipts and the passing kernel verdict are unchanged.
