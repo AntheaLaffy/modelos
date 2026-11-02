@@ -384,7 +384,6 @@
       "scope": "Quiet stock CUDA uses the same arithmetic; similar slow GPU body times localize the prior gap to kernel implementation. Native value is the earlier recorded run; HTTP/SSE/TCP/gateway, same-Core request scheduling and full SLO matrix remain unmeasured. No GPU run by test lane."
     },
     "mature_backend_qualification": {
-      "status": "source_and_build_evidence_only_target_model_GPU_gate_pending",
       "owner": "megakernel/backend lane",
       "read_utc": "2026-11-02T01:02:54.872443+00:00",
       "project_commit": "1de16365ea25182435cac0751639fbeff72da593",
@@ -394,11 +393,47 @@
         "docs/megakernel/automegakernel-import.json": "c31acf45eff14b5f2ea0ebf1b6f4fdf0a1c3b334be11426df17d4bf0bdec5e14",
         "docs/megakernel/qwen-reduction-check.json": "5d966fcb0bde1bf8fcd9952ac79528e9f3ce61f87ca7a0ee454323cc31e38a66"
       },
-      "candidate_builds": "Mirage mocha SM120, DPS and AlpinDale variants build in owner receipts; build/import is not five-by-64 target-model qualification or native execution",
+      "candidate_builds": "DPS stock GPU numerical gate now passes. Mirage environment retry pending; AlpinDale original and 256/padded head variants still do not match all five model streams",
       "known_source_defects": "AutoMegaKernel actual Qwen3 import references none of 56 trained Q/K norm weights; default 384-thread AlpinDale reduction drops 128 unique-peak positions in the exhaustive CPU witness. These defects do not prove the cause of every prior token mismatch",
       "acceptance": "Exact independent target-model/shape numerics on stock GPU, then actual kernel-only execution; same engine/math/resource identities on Linux and ModelOS before performance sampling",
       "test_lane_scope": "Read committed published receipts in modelos-dev only; no GPU/guest execution and no product changes",
-      "C1": "not_demonstrated"
+      "C1": "not_demonstrated_native_backend_port_and_matched_OS_protocol_pending",
+      "boundary_at_previous_snapshot": "source_and_build_evidence_only_target_model_GPU_gate_pending",
+      "status": "DPS_stock_GPU_tokens_pass_native_replay_and_same_engine_OS_comparison_pending",
+      "latest_source": "docs/megakernel/README.md",
+      "latest_receipt_sha256": {
+        "docs/megakernel/results/qwen-dps/correctness.json": "8a287350728f34fd6b5645f626eb63f92c4f86d85df6e9599683370467c22bf8",
+        "docs/megakernel/results/qwen-dps/metrics.json": "b52124bb921cc268be75071e76c6deada3ac8bfff77dd659ac0b5600ad215a0e",
+        "docs/megakernel/results/20261102T011008Z/manifest.json": "93da4b58c30048c80aab0eeb6380bdfac0cc3b28ce7067f31304324a388dfe90"
+      },
+      "stock_DPS": {
+        "all_five_streams_equal_fresh_cpu_reference": true,
+        "tokens": 320,
+        "all_equal_owner_HF_FP16": true,
+        "B1_128_128_repetitions": 3,
+        "B1_median_output_tps": 511.2405072373373,
+        "scope": "Owner stock-Linux direct-ID delivery, includes prefill; B16 unsupported. Not native execution, HTTP/TCP/SLO or OS speedup. Test lane only read committed receipts"
+      }
+    },
+    "backend_new_failures": {
+      "owner": "megakernel/backend lane",
+      "source": "docs/megakernel/README.md#step-3-first-real-gpu-qualification",
+      "AlpinDale": "Original 0/5 FP32 streams; 256/padded variants 3/5 FP32 and 1/5 HF BF16; no full qualification. Padded timing guest stalled and was terminated; timing unknown, not invented",
+      "Mirage": "First guest Transformers-5 pad_token_id compatibility failure before graph compilation; dependency-isolated retry pending. Not SM120 rejection",
+      "test_lane_executed": false
+    },
+    "l2_explicit_owners": {
+      "owner": "L2 lane",
+      "receipt_sha256": {
+        "serve/gpu-l2/results/memory-ownership.json": "25b4d534c89c7f1e85899eb8dbc23e2cf8ba33f3f05396ec7246eb381f617515",
+        "serve/gpu-l2/results/control-phase.json": "1c340c9eaf417d1fbac544569278eea4038d1f044a4aed1bc4a888c39dcc2646",
+        "serve/gpu-l2/results/mmio-classification.json": "92db731e416d4a169380f428f0a7089c04baa06317bd5d02dd78578794959319"
+      },
+      "scope": "Independent direct-dma and flush-owner cubin/watchdog/root-free passes. Three actual VA reservations reclaim to zero; separate 4096-byte flush page is PCI-device-owned through shutdown. Not a combined result, no PCI-removal gate and not RM-free",
+      "control_boundary": "Owner launch interval observes zero instrumented RM sends/replies/MMIO reads/writes; direct consumer writes excluded, initialization/teardown remain 201/217 messages. Not OS performance evidence",
+      "MMIO": "17478 written offset/width pairs lie in PRAMIN, 262 distinct observed offsets outside; variable timer/flush-DMA/FSP data require protocol and live ownership, not blind replay",
+      "A13": "Owner now publishes exact section families and lossless ELF materialization support; independent audit closure not inferred",
+      "test_lane_executed": false
     }
   },
   "l1_wrapper_followup": {

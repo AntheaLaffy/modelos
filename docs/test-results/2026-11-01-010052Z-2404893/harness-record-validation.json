@@ -1,0 +1,33 @@
+{
+  "scope": "Metadata-only compatibility validation of actual 17/15/13/11 owner records; no hardware or product test",
+  "checks": [
+    {
+      "record": "docs/kernel-trim/controls/series-application.json",
+      "patches": 17,
+      "selected_tree": "c6d8a9af6e76523735339efd992be87bfe0632bd",
+      "exact_match": true,
+      "mismatch_declined": true
+    },
+    {
+      "record": "docs/kernel-trim/events/series-application.json",
+      "patches": 15,
+      "selected_tree": "15fcec011bfbb3a6af5d99e28091decd41ad7ea1",
+      "exact_match": true,
+      "mismatch_declined": true
+    },
+    {
+      "record": "docs/kernel-trim/format/series-application.json",
+      "patches": 13,
+      "selected_tree": "6a5e4ea947a4b5b8c993081c1e9765d0dd9eb4a8",
+      "exact_match": true,
+      "mismatch_declined": true
+    },
+    {
+      "record": "docs/kernel-trim/net/final-series-application.json",
+      "patches": 11,
+      "selected_tree": "40629c9ccec06beba6c92598b4ad7cc8b7ec5d62",
+      "exact_match": true,
+      "mismatch_declined": true
+    }
+  ]
+}

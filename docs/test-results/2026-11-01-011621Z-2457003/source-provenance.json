@@ -1,0 +1,28 @@
+{
+  "run": "2026-11-01-011621Z-2457003",
+  "project_commit": "feb47fd2a4c8ca6e3c2bad07149baf77f2cf73fa",
+  "canonical_kernel": {
+    "producer_pin": "f152463669f2e3d20b6bdb814b33e6f65784d218",
+    "base": "2ff600d29ee478d0a8d46ef8a58afb5e038fe692",
+    "patches": 17,
+    "source_tree": "c6d8a9af6e76523735339efd992be87bfe0632bd",
+    "expected_tree": "c6d8a9af6e76523735339efd992be87bfe0632bd",
+    "expected_tree_record": "/workspaces/repository/docs/kernel-trim/controls/series-application.json",
+    "status": "pass"
+  },
+  "serving_source": {
+    "pin": "805e7ba2d809bc1d2993153850cbc5ce9868345b",
+    "clean": true
+  },
+  "cleanup": {
+    "qemu_pid": 2511623,
+    "pid_absent": true,
+    "qmp_socket_absent": true,
+    "console_exit_zero": true,
+    "collection_reserve_removed": true
+  },
+  "cpu_product_inputs_changed_since_run": [],
+  "comparison_commit": "feb47fd2a4c8ca6e3c2bad07149baf77f2cf73fa",
+  "dirty_source_pins": "Only committed source pins used; foreign worktree edits excluded",
+  "hash_acceptance": "Image/ELF hashes against trim records are provenance only; source/build/static/size/KVM are acceptance gates"
+}
