@@ -1,0 +1,11 @@
+
+Relocation section '.rela.debug_frame' at offset 0x1ae0 contains 4 entries:
+    Offset             Info             Type               Symbol's Value  Symbol's Name + Addend
+000000000000012c  0000000e00000002 unrecognized: 2       0000000000000000 qwen_dps_resident + 19e80
+00000000000000ac  0000000e00000002 unrecognized: 2       0000000000000000 qwen_dps_resident + 0
+0000000000000108  0000000e00000002 unrecognized: 2       0000000000000000 qwen_dps_resident + 0
+0000000000000044  0000000d00000002 unrecognized: 2       0000000000000000 _ZN4qwen14qwen_dps_probeEPi + 0
+
+Relocation section '.rela.nv.constant4' at offset 0x1b40 contains 1 entry:
+    Offset             Info             Type               Symbol's Value  Symbol's Name + Addend
+0000000000000000  0000000f00000002 unrecognized: 2       0000000000000000 __cuda_syscall_cp_async_bulk_unicast + 0

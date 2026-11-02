@@ -1,0 +1,17 @@
+make: Entering directory '/workspaces/kexec/linux-stock'
+make[1]: Entering directory '/workspaces/kexec/dps/module'
+  CC [M]  publish.o
+publish.c: In function 'publish':
+publish.c:46:2: error: this 'if' clause does not guard... [-Werror=misleading-indentation]
+   46 |  if(!gpu)return -ENODEV;probe("SOURCE");if(h->probe_status!=1)return -ETIMEDOUT;
+      |  ^~
+publish.c:46:25: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the 'if'
+   46 |  if(!gpu)return -ENODEV;probe("SOURCE");if(h->probe_status!=1)return -ETIMEDOUT;
+      |                         ^~~~~
+cc1: all warnings being treated as errors
+make[3]: *** [/workspaces/kexec/linux-stock/scripts/Makefile.build:287: publish.o] Error 1
+make[2]: *** [/workspaces/kexec/linux-stock/Makefile:2050: .] Error 2
+make[1]: *** [/workspaces/kexec/linux-stock/Makefile:248: __sub-make] Error 2
+make[1]: Leaving directory '/workspaces/kexec/dps/module'
+make: *** [Makefile:248: __sub-make] Error 2
+make: Leaving directory '/workspaces/kexec/linux-stock'

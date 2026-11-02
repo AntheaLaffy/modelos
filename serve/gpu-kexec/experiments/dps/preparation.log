@@ -1,0 +1,38 @@
+Using /workspaces/kexec/build-dps/.config as base
+Merging /workspaces/repository/serve/gpu-kexec/dps/receiver.config
+Value of CONFIG_MODELOS_KEXEC_RESIDENT is redefined by fragment /workspaces/repository/serve/gpu-kexec/dps/receiver.config:
+Previous value: CONFIG_MODELOS_KEXEC_RESIDENT=y
+New value: # CONFIG_MODELOS_KEXEC_RESIDENT is not set
+
+#
+# merged configuration written to /workspaces/kexec/build-dps/.config (needs make)
+#
+make[1]: Entering directory '/workspaces/kexec/build-dps'
+  GEN     Makefile
+#
+# configuration written to .config
+#
+make[1]: Leaving directory '/workspaces/kexec/build-dps'
+make[1]: Entering directory '/workspaces/kexec/build-dps'
+  SYNC    include/config/auto.conf
+  GEN     Makefile
+  GEN     Makefile
+  DESCEND objtool
+  INSTALL libsubcmd_headers
+  CALL    /workspaces/kexec/linux-modelos/scripts/checksyscalls.sh
+Kernel: arch/x86/boot/bzImage is ready  (#1)
+make[1]: Leaving directory '/workspaces/kexec/build-dps'
+make: Entering directory '/workspaces/kexec/linux-stock'
+make[1]: Entering directory '/workspaces/kexec/dps/module'
+  CC [M]  publish.o
+  MODPOST Module.symvers
+WARNING: modpost: missing MODULE_DESCRIPTION() in publish.o
+  CC [M]  publish.mod.o
+  CC [M]  .module-common.o
+  LD [M]  publish.ko
+make[1]: Leaving directory '/workspaces/kexec/dps/module'
+make: Leaving directory '/workspaces/kexec/linux-stock'
+In file included from /workspaces/repository/serve/gpu-kexec/dps/producer.c:3:
+/workspaces/repository/serve/gpu-kexec/dps/../request-cuda.h:40:12: warning: 'step' defined but not used [-Wunused-function]
+   40 | static int step(volatile uint32_t *q,unsigned *serial,unsigned token,unsigned position,unsigned *result)
+      |            ^~~~

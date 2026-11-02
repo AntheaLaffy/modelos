@@ -519,3 +519,38 @@ tuned Linux comparison at the same external request boundary.
 发布记录：共享 checkout 的并发 L2 提交 `544b171` 收入了本 lane 已暂存的复现文件与
 原始证据；已逐项核对 Git blob 与 SHA256，保留已发布历史。本 lane 的后续提交仅补充
 这项归属与发布说明，未修改或重写其他 lane 的提交。
+
+
+## Qualified DPS/TMA instance continuity (2026-11-02 UTC)
+
+The [paired DPS handoff experiment](../../serve/gpu-kexec/experiments/dps/README.md)
+now runs the selected framework's TMA/mbarrier execution path in the kernel-only
+receiver. Old Linux resolves the real CUDA device-helper relocation once; its
+GPU code/mappings survive kexec, while ModelOS executes no libcuda or new RM.
+Six independent guests pass 21,504 token comparisons (10,752 after kexec), covering
+all five 64-output cases plus 128/128 in four rounds on each OS. Both shutdown
+probes pass. This preserves a Model Instance and starts new whole requests; it
+does not continue an interrupted Request or adopt RM allocation/free lifecycles.
+
+With matched atomic scheduling and identical cubins on both OSes, TMA measures
+447.042 tok/s on Linux and 447.036 on ModelOS; emulated copy/barriers measure
+351.767 and 352.050. TMA gains 1.269807x on ModelOS and 1.270847x on Linux.
+That gain belongs to the compatibility execution path, not the OS. The same-TMA
+OS ratio is 0.999986x; there is no measured best-OS advantage. Original auto/CLC
+DPS and SGLang remain different configurations and are not surpassed here.
+
+TMA full pause to the first completed new 64-output request is median 1.507s
+(range 1.406–1.808s); from the kexec marker it is 0.703s. Polling resolution is
+100ms. These include source publication/probes and exclude initial preparation,
+image preloading and gateway reconnect. They are not streaming TTFT, interrupted
+request recovery, or full C2 service acceptance. The receiver still quarantines
+about 15GiB of its 16GiB RAM. All six guests exited with vendor 0x10de, with no own
+guest retained. Public source pins, raw arrays/logs, configs, analysis, limits and
+reproduction commands are in the linked report.
+
+本轮把选定 DPS 的原生 TMA 路径带过 kexec：6 个 VM、21,504 个 token 比较全通过，
+其中 10,752 个在 ModelOS 内完成。ModelOS TMA 为 447.036 tok/s，emulated 路径为
+352.050，约快 27%；Linux 同样获得这项收益，因此不能归为 OS 优势。切换后的首个
+完整新请求交付中位数为 0.703 秒，完整暂停为 1.507 秒；这不是中断请求的续 token，
+仍需约 15GiB 内存隔离且没有 RM 生命周期接管。下一步应保留该已验证后端，量化并
+缩小真正 DMA 页面所需的保留范围，随后验证回收和相同外部边界上的性能。

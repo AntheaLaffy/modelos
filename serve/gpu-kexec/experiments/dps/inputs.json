@@ -1,0 +1,74 @@
+{
+  "source_kernel": {
+    "path": "/workspaces/kexec/build-stock-live/arch/x86/boot/bzImage",
+    "sha256": "0b68ef070b465bbb1993ffe93d7c0ebdb87c31eefee490550eb368f81739283a",
+    "bytes": 14423040
+  },
+  "target_kernel": {
+    "path": "/workspaces/kexec/dps/target/target",
+    "sha256": "7f50b89bc0299a69b6b1e39151d7552688dab99e22124b954945a92a6b700d1b",
+    "bytes": 734208
+  },
+  "initrd": {
+    "path": "/workspaces/kexec/dps/init.cpio.gz",
+    "sha256": "948f56feb2dfe6b96120498e717e5f1b36bca2fd6100b3d4fbcad84ce602c7a3",
+    "bytes": 169651214
+  },
+  "weights": {
+    "path": "/workspaces/kexec/dps/data/weights.bin",
+    "sha256": "191b151da365da620a5e553dcf2ec8ea87bcd9e7af9c02505ec69cfd4cffbef0",
+    "bytes": 1192235008
+  },
+  "tma_cubin": {
+    "path": "/workspaces/kexec/dps/tma/resident.cubin",
+    "sha256": "ea02e753672298af991efe00d786f762876bdb1a673a9d2892b10ff75ce3fcb3",
+    "bytes": 152520
+  },
+  "emulated_cubin": {
+    "path": "/workspaces/kexec/dps/emulated/resident.cubin",
+    "sha256": "b14089ea80ff12532e630cec65a56103be7ac9f88b37994ccdf443a54d77bcca",
+    "bytes": 159032
+  },
+  "nvidia_module": {
+    "path": "/workspaces/kexec/dps/root/nvidia.ko",
+    "sha256": "d9f45d4c463854eed78f1a964a95be17e0b07161ac8aa7c3ba4737ef855fb51e",
+    "bytes": 27969392
+  },
+  "uvm_module": {
+    "path": "/workspaces/kexec/dps/root/nvidia-uvm.ko",
+    "sha256": "f149133d66487eb3f21e52545d4ec7848cf62213750a1b41c629f8ccea88adc6",
+    "bytes": 3627072
+  },
+  "publisher": {
+    "path": "/workspaces/kexec/dps/root/publish.ko",
+    "sha256": "be584928b2b802ec25ab100133f262c60c11a6d8539b45b66ea2ab23f62cc845",
+    "bytes": 19848
+  },
+  "producer": {
+    "path": "/workspaces/kexec/dps/root/dps-producer",
+    "sha256": "54e20873a1c300ed475d4a5eb1bb3b8e4034d5353e37c90ca68d25163108363c",
+    "bytes": 25696
+  },
+  "short_oracle": {
+    "path": "/workspaces/repository/docs/minimal-serve/reference.json",
+    "sha256": "5c8d7a5deca23806ac6fd88007797f55a9ee49f7f14752ad2316dae845414c06",
+    "bytes": 10051
+  },
+  "long_oracle": {
+    "path": "/workspaces/repository/docs/gpu-serve/l1-parallel-128-reference.json",
+    "sha256": "774d65f40cc191a4fef35c3f68c155b343fef151ab2a86f9505f8b2d76ceff8c",
+    "bytes": 3869
+  },
+  "golden_header": {
+    "path": "/workspaces/repository/serve/gpu-kexec/dps/cases.h",
+    "sha256": "6f211ff3e8492efd71dedb010d8d65010e39166a930b0dced835e165551345e2",
+    "bytes": 3497
+  },
+  "source_pins": {
+    "linux_receiver": "f8f3a768102d7026a9cea1c0c4983bae60e095b2",
+    "linux_preparer": "da5b2dac1d57cd45ca7e0f4f0d51e3f24edc359b",
+    "nvidia_shutdown_instrumentation": "84953c21eafc8daa24fa341caa9627a98789aaaf",
+    "dps_upstream": "5bb05f54c1339a8d1ccc8968ca2278772f38b120",
+    "dps_wrapper_repository": "f6c17b61a0afd60097dbff1b121c9bb0e530bbb9"
+  }
+}
