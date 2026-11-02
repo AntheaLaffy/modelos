@@ -1,0 +1,165 @@
+{
+  "classification": "kernel-only in-guest TCP requests served by replayed persistent Qwen GPU CTAs",
+  "client_source_sha256": {
+    "bench.py": "53a70c61b6d21bafe4a20d4649dadaccc834e1d01ae816c0481be96c87f6f16e",
+    "gateway.py": "0a4254aab27823d3ea063e81b9feabadc933a82ac4e9d58a6e51a944cd0d004a",
+    "protocol.py": "026a87997ffafe83f390ae95bee0c7699ded4ffc519e488739d0d1a4e17614f7",
+    "protocol-source.json": "517bd454ba44692fd9cb5f07f2d715b5ce9396dc5c7f0845539553281bd44856"
+  },
+  "mode": "uefi",
+  "guest_mib": 8192,
+  "vcpus": 4,
+  "streams": 1,
+  "weights_physical": 4294967296,
+  "gpu_bias": 0,
+  "archive": "/workspaces/traces/l1/kernel-uefi-20261102-090321",
+  "before": {
+    "0000:02:00.0": {
+      "vendor": "0x10de",
+      "driver": "vfio-pci"
+    },
+    "0000:02:00.1": {
+      "vendor": "0x10de",
+      "driver": "vfio-pci"
+    },
+    "0000:00:0d.0": {
+      "vendor": "0x8086",
+      "driver": "vfio-pci"
+    },
+    "0000:00:0d.2": {
+      "vendor": "0x8086",
+      "driver": "vfio-pci"
+    }
+  },
+  "command": [
+    "qemu-system-x86_64",
+    "-machine",
+    "q35,accel=kvm",
+    "-cpu",
+    "host,host-phys-bits=on",
+    "-global",
+    "q35-pcihost.pci-hole64-size=128G",
+    "-smp",
+    "4",
+    "-m",
+    "8192",
+    "-nodefaults",
+    "-display",
+    "none",
+    "-serial",
+    "stdio",
+    "-no-reboot",
+    "-monitor",
+    "none",
+    "-qmp",
+    "unix:/workspaces/artifacts/gpu-l1/alpin-fair-candidate/probe-qmp.sock,server=on,wait=off",
+    "-kernel",
+    "/workspaces/artifacts/gpu-l1/alpin-fair-candidate/arch/x86/boot/bzImage",
+    "-append",
+    "console=ttyS0,115200 earlyprintk=serial,ttyS0,115200 printk.time=1 panic=-1 keep_bootcon memmap=1165316K$0x100000000 l1_weights_phys=0x100000000 l1_gpu_bias=0x0 l1_streams=1 ip=10.0.2.15::10.0.2.2:255.255.255.0:modelos:eth0:off efi=noruntime",
+    "-device",
+    "loader,file=/workspaces/models/qwen3-0.6b/qwen3-bf16.bin,addr=0x100000000,force-raw=on",
+    "-device",
+    "loader,file=/workspaces/artifacts/gpu-l1/alpin-fair-candidate/rope.bin,addr=0x147101000,force-raw=on",
+    "-netdev",
+    "user,id=n0,restrict=on,hostfwd=tcp:127.0.0.1:54209-:7373",
+    "-device",
+    "virtio-net-pci,netdev=n0",
+    "-device",
+    "vfio-pci,host=0000:02:00.0",
+    "-device",
+    "vfio-pci,host=0000:02:00.1",
+    "-device",
+    "vfio-pci,host=0000:00:0d.0",
+    "-device",
+    "vfio-pci,host=0000:00:0d.2",
+    "-drive",
+    "if=pflash,format=raw,unit=0,file=/usr/share/OVMF/OVMF_CODE_4M.fd,readonly=on",
+    "-drive",
+    "if=pflash,format=raw,unit=1,file=/workspaces/artifacts/gpu-l1/alpin-fair-candidate/probe-vars.fd"
+  ],
+  "image_sha256": "df3643418ba7fdf00305875c10e2bdda959e7ba229c707b1cc6bc95d1536381b",
+  "controller_script_sha256": "8eea4d91d2c0d8ceb167676db66758fc3b9532f698dfaaebd551cf7790d0cfdf",
+  "linux_pressure_before": {
+    "io": "some avg10=4.23 avg60=1.95 avg300=8.45 total=4166906048\nfull avg10=3.62 avg60=1.61 avg300=6.86 total=3426763177\n",
+    "cpu": "some avg10=6.80 avg60=6.86 avg300=6.84 total=13990853116\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=0\n",
+    "memory": "some avg10=0.00 avg60=0.05 avg300=0.60 total=100430648\nfull avg10=0.00 avg60=0.05 avg300=0.52 total=86537507\n"
+  },
+  "tcp_client_exit": 0,
+  "tcp_drain_exit": 0,
+  "qemu_exit": 0,
+  "wall_seconds": 60.70302224298939,
+  "linux_pressure_after": {
+    "io": "some avg10=0.01 avg60=0.76 avg300=6.85 total=4166961232\nfull avg10=0.00 avg60=0.63 avg300=5.57 total=3426810366\n",
+    "cpu": "some avg10=6.29 avg60=6.83 avg300=6.87 total=13995393077\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=0\n",
+    "memory": "some avg10=0.00 avg60=0.16 avg300=0.54 total=100712242\nfull avg10=0.00 avg60=0.16 avg300=0.48 total=86818993\n"
+  },
+  "after": {
+    "0000:02:00.0": {
+      "vendor": "0x10de",
+      "driver": "vfio-pci"
+    },
+    "0000:02:00.1": {
+      "vendor": "0x10de",
+      "driver": "vfio-pci"
+    },
+    "0000:00:0d.0": {
+      "vendor": "0x8086",
+      "driver": "vfio-pci"
+    },
+    "0000:00:0d.2": {
+      "vendor": "0x8086",
+      "driver": "vfio-pci"
+    }
+  },
+  "needs_host_reboot": false,
+  "probe_pass": true,
+  "qwen_pass": false,
+  "parallel_pass": false,
+  "optim_pass": false,
+  "launch_bench_pass": false,
+  "graph_qwen_pass": false,
+  "graph_pass": false,
+  "tcp_pass": true,
+  "gate": "tcp",
+  "resources_pass": true,
+  "replay_pass": false,
+  "kernel_ready": true,
+  "pass": true,
+  "controller_resource_trace_sha256": "98822300518f5ebc356c148ca156a1e844ff635496c95f70c7b0b0f43f0c22d1",
+  "build_resource_trace_sha256": "98822300518f5ebc356c148ca156a1e844ff635496c95f70c7b0b0f43f0c22d1",
+  "build_metadata": {
+    "stage": "alpin-hybrid",
+    "source_linux": "d6deb5692e3ea5fe4d792997f3b6e262057b95a8",
+    "linux_patch_sha256": "47b4cb077d7cdcb131bb0fd17857950fb3a86b77dd421720e3f1ef7ccd54be7b",
+    "linux_dirty": true,
+    "source_nvidia": "3751c47901dccc668830e38f8970c06788a4e314",
+    "controller_git": "a9b88d4993f1b102d88dd009ad9750bd34b7da72",
+    "files": {
+      "parallel.cu": "1b8e08145a5f87902eca3ea0030fc4c8fab2df560d96dced1ca65724aa08693e",
+      "rope.bin": "d08f8d400f2fc508e50064a011f00aae7b5a0d6d32eb9eba28156b3eeaf34702",
+      "qwen-gpu.h": "58a945146596fc473adb6cae1d0c3711d3e7af48588d7e8a4ae7345b27abb4eb",
+      "graph.json": "a1a9707d48f071334486fb1dfe8f9e7854d3208fe57825ed275284a14f919e43",
+      "alpin-l1.cuh": "3d456cd17e9a198a545376b6f080ca9215f0e857433de5d9a0492b8f1414f1cf",
+      "upstream-kernel.cu": "7c9e21571cddec0416c1573d98e586640ec9ab1472338f244645c61cedafdaed",
+      "parallel-compiler.json": "632d0b46987e860219b835adeffce9e66a7555e532cba7889643932180dd24c8",
+      "resource-trace.json": "98822300518f5ebc356c148ca156a1e844ff635496c95f70c7b0b0f43f0c22d1",
+      "entry.json": "baaac5ab4f26805ab64c9c87269ef8da72f9504bc31698375b8343dfd86f6c80",
+      "source.patch": "47b4cb077d7cdcb131bb0fd17857950fb3a86b77dd421720e3f1ef7ccd54be7b",
+      "header.bin": "35a7ea639e86b5b4946579249371afd51728aa72d7f5603487cc76a3a9c3bef3",
+      ".config": "8e7ec0ac1d03690a01b2074ffaa6082bdfc30d29dd020dc11391d443b0581c0a",
+      "ALPIN-LICENSE": "11a0e2300d4f3df317b3e270a5594c075c2d3084b079d9ad15e4a666a8c0ff88",
+      "prefill.cu": "a557588693abaf395139b5ca8d666fba5a89e42fc34ca136ffc66144f086c48c",
+      "prefill.cubin": "dc7a9463a543f1b5d8b668d409ad863ae32fc4c1af031427d22ce66830a69123",
+      "model.json": "dd1e3329a178ca8e25b6ffe976a6559a530bc7b8a6bb56e23bb856bd64ec5b94",
+      "vmlinux": "e603881d36b5646b6b44594e32fd056247f8afecfb0f804866d600524d530e61",
+      "parallel.cubin": "5e540e312ed1214a05886736e00f04ec24d65673ef86f6af73da244e405aaf2b",
+      "headers/l1-launch.h": "50e49d748e17ebfe3fe718969358a67a0c370ff8885c007bc82eb251845399d0",
+      "headers/l1-plan.h": "fae9e19ca0bb5b6ddfec94cf491f6b9238850d54e20d374b2cc0e5d31100e623",
+      "headers/l1-image.h": "1dfecebf3718b3dffb8e1a6bc9914dac6733f98a0fe4e9bee8110a1d4be01142",
+      "arch/x86/boot/bzImage": "df3643418ba7fdf00305875c10e2bdda959e7ba229c707b1cc6bc95d1536381b"
+    },
+    "static_user_audit_pass": true,
+    "conditions": "kernel-only Qwen; guest RAM 8 GiB, 4 vCPUs; no initrd; exclusive GPU flock required"
+  }
+}

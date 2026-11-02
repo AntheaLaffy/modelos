@@ -98,6 +98,8 @@ assert gate in ('probe','resources','replay','qwen','tcp','graph','graph-qwen','
 record={'classification':'kernel-only GPU/RM initialization prerequisite; no cubin replay',
         'client_source_sha256':client_hashes,'mode':mode,'guest_mib':MEMORY,'vcpus':VCPUS,'streams':STREAMS,'weights_physical':PHYSICAL,'gpu_bias':GPU_BIAS,'archive':str(archive),'before':before,'command':args,'image_sha256':hashlib.sha256(image.read_bytes()).hexdigest()}
 boot=LOG/'modelos-l1-probe.log'
+record['controller_script_sha256']=hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
+record['linux_pressure_before']={p.name:p.read_text() for p in Path('/proc/pressure').glob('*')}
 started=time.monotonic()
 with boot.open('w',buffering=1) as log:
     log.write('L1_KERNEL_QEMU '+json.dumps(args)+'\n')
@@ -130,6 +132,7 @@ with boot.open('w',buffering=1) as log:
         if process.poll() is None:process.kill()
         record['qemu_exit']=process.wait(timeout=15)
 record['wall_seconds']=time.monotonic()-started
+record['linux_pressure_after']={p.name:p.read_text() for p in Path('/proc/pressure').glob('*')}
 qmp.unlink(missing_ok=True)
 time.sleep(3);record['after']=devices()
 record['needs_host_reboot']=record['after'][DEVICES[0]]['vendor']=='0xffff'

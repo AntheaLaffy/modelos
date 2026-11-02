@@ -2,13 +2,16 @@
 """Freeze an exact native candidate, its generated plans, sources and provenance."""
 import argparse,hashlib,json,shutil,subprocess
 from pathlib import Path
-p=argparse.ArgumentParser();p.add_argument('stage');p.add_argument('--build',type=Path,default=Path('/workspaces/build/gpu-serve/modelos-l1-efi'));p.add_argument('--name');p.add_argument('--destination',type=Path);a=p.parse_args();repo=Path('/workspaces/repository');src=Path('/workspaces/src/linux-serve');nv=Path('/workspaces/src/nvidia-modelos');variant=Path('/workspaces/build/gpu-serve/throughput')/a.stage;out=a.destination or variant.parent/('native-tcp-'+(a.name or a.stage));out.mkdir(parents=True,exist_ok=False);(out/'arch/x86/boot').mkdir(parents=True)
+p=argparse.ArgumentParser();p.add_argument('stage');p.add_argument('--build',type=Path,default=Path('/workspaces/build/gpu-serve/modelos-l1-efi'));p.add_argument('--name');p.add_argument('--destination',type=Path);a=p.parse_args();repo=Path('/workspaces/repository');src=Path('/workspaces/src/linux-serve');nv=Path('/workspaces/src/nvidia-modelos');variant=Path('/workspaces/build/gpu-serve/throughput')/(json.loads((Path('/workspaces/repository')/'serve/gpu-l1/throughput/selected.json').read_text()).get('backend','fast') if a.stage=='fast' else a.stage);out=a.destination or variant.parent/('native-tcp-'+(a.name or a.stage));out.mkdir(parents=True,exist_ok=False);(out/'arch/x86/boot').mkdir(parents=True)
 assert (a.build/'vmlinux').stat().st_mtime>=(a.build/'init/modelos_l1/l1-launch.h').stat().st_mtime
 for name in ['vmlinux','.config']:shutil.copyfile(a.build/name,out/name)
 shutil.copyfile(a.build/'arch/x86/boot/bzImage',out/'arch/x86/boot/bzImage')
 headers=out/'headers';headers.mkdir()
 for name in ['l1-plan.h','l1-launch.h','l1-image.h']:shutil.copyfile(a.build/'init/modelos_l1'/name,headers/name)
 for name in ['parallel.cu','qwen-gpu.h','parallel.cubin','parallel-compiler.json','graph.json']:shutil.copyfile(variant/name,out/name)
+for name,expected in json.loads((variant/'parallel-compiler.json').read_text()).get('dependencies',{}).items():
+ assert Path(name).name==name and hashlib.sha256((variant/name).read_bytes()).hexdigest()==expected
+ shutil.copyfile(variant/name,out/name)
 shutil.copyfile(repo/'serve/gpu-l1/resource-trace.json',out/'resource-trace.json')
 model_file=Path('/workspaces/build/gpu-serve/throughput/long/model.json')
 if model_file.exists():

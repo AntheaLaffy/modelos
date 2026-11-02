@@ -28,6 +28,12 @@ for key in ['after_cancel','after_100','final']+(['after_persistent'] if 'after_
 accounts={}
 for line in re.findall(r'L1_TCP_ACCOUNT ([^\n]+)',log):
  v={k:int(x) for k,x in re.findall(r'(\w+)=(\d+)',line)};assert v['id'] not in accounts;assert v['canaries']==32;accounts[v['id']]=v
+components={}
+for line in re.findall(r'L1_TCP_COMPONENTS ([^\n]+)',log):
+ v={k:int(x) for k,x in re.findall(r'(\w+)=(\d+)',line)};ident=v['id'];assert ident not in components;assert v['timing_valid_steps']==accounts[ident]['steps'];assert v['gpu_math_ns']+v['gpu_layout_ns']+v['gpu_gap_ns']==accounts[ident]['gpu_ns'];assert v['layout_transitions']<=1
+ if accounts[ident]['output']>1:assert v['layout_transitions']==1
+ components[ident]=v;accounts[ident].update({k:x for k,x in v.items() if k!='id'})
+if components:assert len(components)==len(accounts)
 assert len(accounts)==client['final']['admitted']
 assert len([v for k,v in accounts.items() if 100200<=k<100300 and v['output']==1])==100
 extra=client.get('persistent_cancel_reuse',[])
@@ -56,5 +62,7 @@ for row in client['rows']:
 copy=re.search(r'L1_MODEL_COPY ([^\n]+)',log)
 upload=re.search(r'L1_GRAPH_QWEN_WEIGHTS [^\n]*upload_ns=(\d+)',log)
 metadata=receipt['build_metadata']; result={'pass':True,'profile':a.name,'checked_output_tokens':tokens,'requests':client['final']['admitted'],'rows':rows,'final':client['final'],'static_user_audit_pass':True,'linux_commit':metadata['source_linux'],'linux_patch_sha256':metadata['linux_patch_sha256'],'linux_dirty':metadata['linux_dirty'],'image_sha256':metadata['files']['arch/x86/boot/bzImage'],'build_resource_trace_sha256':receipt.get('build_resource_trace_sha256'),'cold_copy_record':copy[1] if copy else None,'cold_upload_ms':int(upload[1])/1e6 if upload else None,'batch_histogram':re.findall(r'L1_GPU_BATCH_HIST [^\n]+',log),'accounting_limits':['GPU body includes device memory accesses, barriers and arithmetic; no independent DRAM stall attribution','prefill/decode CPU windows include submission and GPU-lock waits; do not add these overlapping fields','batched GPU work is divided among members and charged exactly once; GPU sum is work, not per-request latency','request-path residual includes gateway, transport, client drain and uninstrumented CPU bookkeeping; not TCP-only time','allocation/release windows include waiting for arena mutex; fault entries count all guest CPUs, not fault nanoseconds','warm weights and KV stay in VRAM; input metadata and result/control traffic still cross PCIe','cold weight upload is reported separately and is outside warm protocol throughput','no energy meter is read by this harness; tokens/J unknown']}
+if 'L1_GPU_SCHEDULER fair_rounds=1 gpu_microbatch=0' in log:
+ result['scheduling_round_histogram']=result.pop('batch_histogram');result['gpu_microbatch']=False
 Path(str(stem)+'-checked.json').write_text(json.dumps(result,indent=2)+'\n')
 print(json.dumps({'pass':True,'profile':a.name,'requests':result['requests'],'checked_tokens':tokens,'rows':[{k:r[k] for k in ['shape','batch','tokens_per_second','ttft_p50_ms']} for r in rows]},indent=2))

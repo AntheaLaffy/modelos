@@ -77,7 +77,7 @@ def from_manifest(manifest,output):
  data=json.loads(Path(manifest).read_text());assert data['format']=='modelos-l1-launch' and data['version']==1
  nodes=data['nodes'];assert 1<=len(nodes)<=512
  assert data.get('prefill_tile',16) in (16,64)
- lines=['/* Address-free CUDA graph lowered to typed nodes. */', '#define L1_LAUNCH_MAX_BATCH '+str(data.get('max_batch',1)), '#define L1_LAUNCH_PREFILL_TILE '+str(data.get('prefill_tile',16)), '#define L1_LAUNCH_FUSED_QKV '+str(int(data.get('fused_qkv',False))), '#define L1_LAUNCH_IS_QWEN '+str(int('Qwen' in data['kind'])), '#define L1_LAUNCH_IS_OPTIM '+str(int('optimization' in data['kind'])), '#define L1_LAUNCH_IS_PARALLEL '+str(int('parallel' in data['kind']))]
+ lines=['/* Address-free CUDA graph lowered to typed nodes. */', '#define L1_LAUNCH_PREFILL_ROOT '+str(data.get('prefill_root',0)), '#define L1_LAUNCH_IS_ALPIN '+str(int('AlpinDale' in data['kind'])), '#define L1_LAUNCH_MAX_BATCH '+str(data.get('max_batch',1)), '#define L1_LAUNCH_PREFILL_TILE '+str(data.get('prefill_tile',16)), '#define L1_LAUNCH_FUSED_QKV '+str(int(data.get('fused_qkv',False))), '#define L1_LAUNCH_IS_QWEN '+str(int('Qwen' in data['kind'])), '#define L1_LAUNCH_IS_OPTIM '+str(int('optimization' in data['kind'])), '#define L1_LAUNCH_IS_PARALLEL '+str(int('parallel' in data['kind']))]
  for i,n in enumerate(nodes):
   assert n['next']==-1 or i<n['next']<len(nodes),'forward dependencies required'
   assert len(bytes.fromhex(n['qmd_template']))==384
