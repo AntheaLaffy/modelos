@@ -18,13 +18,18 @@ sides of teardown. It refuses the shared GPU stop marker.
   built with `DPS_ARCH=120a`, compare CPU/FP32 and HF/FP16, and measure B1.
 - `qualify-mirage.py`: execute mocha's original Qwen demo, replacing only
   tokenizer output with pinned token IDs and choosing the exact output budget.
-  Its retained adapter copy makes this substitution reviewable.
+  Its retained adapter copy makes this substitution reviewable. The newer
+  branch also requires clamping workers to its runtime's 128-worker limit.
+  Use --tokens-per-batch 8 for the upstream default; one token per batch is
+  numerically wrong, and eight still fails four of five full streams.
+  The script fails its exit status on numerical mismatch and does not
+  benchmark stale internal scheduler state.
 
 The AlpinDale and DPS ABIs support one sequence; B16 is reported unsupported.
 The Mirage adapter can request B1 or B16, and must pass actual compilation,
 execution and token checks before either is a performance result.
 
-## AlpinDale patch under investigation
+## AlpinDale argmax patch and its qualification limit
 
 `qwen-padded-argmax.patch` applies to upstream
 `5030e154d39ecd054df03eb4dd9c8aa8185414d1` with `git apply`.
@@ -33,7 +38,8 @@ It changes exactly the final cross-thread argmax in `ldg_lm_head_phase2` and
 negative infinity, and reduce the padded width. This fixes the demonstrated
 384-thread loss without changing arithmetic, RoPE, projections or attention.
 It builds at the original default 384-thread configuration. GPU qualification
-is pending; it is **not yet a fix for every observed token mismatch**.
+shows 3/5 CPU/FP32 streams and 1/5 HF/BF16 streams after this patch alone;
+it is **not a fix for every observed token mismatch**.
 
 The adapters also select C++20 for current Torch headers and use the
 checkpoint's RoPE theta 1,000,000 instead of upstream's hardcoded 10,000.
@@ -69,3 +75,35 @@ original CPU/FP32 reference; same-input relative hidden error versus HF FP32
 is below 8e-7 through all 28 layers. Full evidence and the 470.49 tok/s rate
 are in `docs/megakernel/`. The faster qualified DPS engine is selected for
 L1 integration, so this remains a published alternative and numerical fix.
+
+
+## Qualified DPS native replay
+
+The full request remains fused: prefill, decode, argmax and token feedback
+execute in one request grid. The native adapter supports B1 and context 256.
+These tools change the ABI/resource path, retaining upstream device math:
+
+- `prepare-fp16.py`: tagged FP16 image and exact conversion-error manifest.
+- `prepare-dps-l1.py --native-copy`: ordinary nvcc AOT build, selecting the
+  upstream emulated copy/barrier and atomic scheduler paths; no unresolved
+  libcuda TMA builtin is submitted natively.
+- `prepare-record.py --native-copy` and `record-l1.py`: stock-driver recorded
+  launch and a separate uninstrumented Linux timing guest.
+- `normalize-l1.py` / `header-l1.py`: checked L1 graph/geometry plus typed
+  immutable per-entry constant bank 2.
+- `patch-native.py` / `build-native.sh`: private pinned source export only,
+  bounded constant-bank-2 allocation/binding and a DPS kernel-context consumer.
+- `probe-native.py`: the existing L1 kernel-only guest probe with this lane's
+  image, report paths and exact DPS numerical marker.
+- `analyze-native.py`: independently recompare all retained generated-ID
+  arrays to CPU goldens, check paired cubin/manifest identities, compute rates.
+
+The TMA/CLC original is 511.241 tok/s on Linux. The identical compatible cubin
+runs at 357.607 on Linux and 360.061 on ModelOS, both 1792/1792 equal. This
+0.686% observed difference is not an established causal OS speedup; the
+approximately 30% original-to-compatible loss is visible on Linux as well.
+
+See [the native report](../../docs/megakernel/native.md) for exact revisions,
+patch semantics, artifact hashes, commands and limits. All guest invocations
+must be wrapped in `flock /workspaces/gpu.lock`. Do not overwrite another
+lane's root, source, initramfs, job, resource trace or logs.

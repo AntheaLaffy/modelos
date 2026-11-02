@@ -17,7 +17,7 @@ weights, tokenizer, hf = load_weights(model_path)
 decoder = DpsDecoder(weights, tokenizer, sched='auto')
 golden = json.loads(Path('/workspaces/repository/docs/minimal-serve/reference.json').read_text())
 result = {'gpu': torch.cuda.get_device_name(), 'capability': list(torch.cuda.get_device_capability()),
-          'info': decoder.info(), 'weight_storage': 'checkpoint BF16 values converted exactly to FP16',
+          'info': decoder.info(), 'weight_storage': 'checkpoint BF16 values converted to FP16 using the upstream loader',
           'activation_precision': 'upstream FP16', 'cases': []}
 with torch.inference_mode():
     for case in golden['cases']:

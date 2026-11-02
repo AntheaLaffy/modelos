@@ -1,0 +1,54 @@
+{
+  "qualification": false,
+  "b1_tokens8_cases": [
+    {
+      "case": 0,
+      "equal_cpu_fp32": false,
+      "matching_cpu_fp32_positions": 0,
+      "equal_hf_bf16": false,
+      "matching_hf_bf16_positions": 1
+    },
+    {
+      "case": 1,
+      "equal_cpu_fp32": false,
+      "matching_cpu_fp32_positions": 0,
+      "equal_hf_bf16": false,
+      "matching_hf_bf16_positions": 0
+    },
+    {
+      "case": 2,
+      "equal_cpu_fp32": true,
+      "matching_cpu_fp32_positions": 64,
+      "equal_hf_bf16": true,
+      "matching_hf_bf16_positions": 64
+    },
+    {
+      "case": 3,
+      "equal_cpu_fp32": false,
+      "matching_cpu_fp32_positions": 0,
+      "equal_hf_bf16": false,
+      "matching_hf_bf16_positions": 0
+    },
+    {
+      "case": 4,
+      "equal_cpu_fp32": false,
+      "matching_cpu_fp32_positions": 0,
+      "equal_hf_bf16": false,
+      "matching_hf_bf16_positions": 0
+    }
+  ],
+  "full_cpu_fp32_streams": 1,
+  "full_hf_bf16_streams": 1,
+  "required_streams": 5,
+  "b1_128_128_single_run": {
+    "all_128_equal_cpu_fp32": true,
+    "diagnostic_gpu_output_tokens_per_second": 565.7104506149261,
+    "qualified_throughput": null
+  },
+  "b16": "nvcc compile static assertion failed in multitoken_paged_attention_32_64.cuh:203; MAX_TOKENS=16 exceeds runtime shared-memory limit",
+  "invalid_repeat_notice": "The older tokens1 result includes no-op scheduler replays with zero outputs and approximately 90k tok/s. They are invalid and excluded. Only reinitializing public tensors does not reset MPK internal scheduler.",
+  "configuration": "sm120a, no CUTLASS, max_workers clamped to framework MAX_NUM_WORKERS=128, num_schedulers=168, pages16 x4096, max_seq=prompt+output, tokens8 for B1",
+  "b1_short_guest": "20261102T024300Z",
+  "b1_128_guest": "20261102T023738Z",
+  "raw_logs_retained": "/workspaces/megakernel/runs/"
+}
