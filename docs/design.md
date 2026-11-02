@@ -967,6 +967,41 @@ clocks unlocked and boots sequential, not a causal OS speedup. Both sides run
 the native-compatible wrapper, which is about 26% below the 740.88 stock path
 on Linux as well, so that loss belongs to the wrapper rather than the OS.
 
+**Batching (2026-11-02, `844d374`, `44ef113`).** Paged DPS with continuous
+admission and cancellation matches 40,356/40,356 tokens. Warm stock Linux
+output tok/s including prefill, without HTTP or TCP, three-repeat medians:
+
+| Input/output | B1 | B4 | B16 |
+| --- | ---: | ---: | ---: |
+| 128/128 | 622.2 | 1160.2 | 1300.0 |
+| 64/1 | 43.6 | 46.0 | 46.5 |
+| 512/128 | 355.1 | 501.4 | 538.6 |
+| 1024/128 | 220.6 | 274.0 | 290.1 |
+
+For comparison, SGLang at 128/128 with local HTTP is 757/2339/6965. The batched
+B1 regresses from the retained 740.88 sequential control. On one
+native-compatible cubin, Linux to ModelOS is 656.7 -> 662.1 at B4 and 703.1 ->
+705.4 at B16 (128/128), and all eight paired cells differ by under 1%. More
+sequences in flight therefore did not expose an OS cost in this engine. That
+path is also about 45% below stock DPS at 128/128 B4 and B16 on Linux itself,
+the largest known gap between what ModelOS can run and what the GPU can do, and
+it is a loader limit rather than a result about OS structure.
+
+**Prefill-only (quote 50, [matrix](perf/prefill-matrix.md)).** At B1 with
+loopback HTTP, SGLang and vLLM reach about 66,000 prompt token/s at 512/1 (TTFT
+about 7.4 ms) and 89,000-97,000 at 4096/1 (TTFT 42-45 ms). The current ModelOS
+image does not accept a 4096-token input. SGLang's 64/1 is 179.5 output tok/s;
+ModelOS's last published TCP service is 85.8.
+
+**Tiered offload (quotes 52-53, [report](perf/resident-experts.md)).** The
+NVFP4 Flash-Next repack is 73.08 GB experts, 10.08 GB other weights and a
+51.20 GB N-gram table, so its experts alone exceed 32 GiB RAM + 32 GiB VRAM. An
+IQ2_XS build (35.45 GB experts) with experts resident and N-gram rows read on
+demand runs on unchanged llama.cpp b12032: 2048/16 at concurrency 4 gives 7.62
+output tok/s and 5.07 s TTFT P50, warm table, 12 CPU threads. These gains are
+Linux memory-policy tuning, not an OS win, and the quality comparison against
+BF16 is still pending. This scene has not yet been run on ModelOS.
+
 Optimization work is done on our fork `yunwei37/qwen_megakernel` (or
 `serve/megakernel/` patches when a fork is unnecessary), with upstream first
 as the reference, and every candidate gated by exact-token equality before
