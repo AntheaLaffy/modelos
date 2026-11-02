@@ -358,14 +358,26 @@ seeing outcomes ([Q41]–[Q43], [Q46], [Q49], [Q54]).
 
 ### Production-kernel reuse: evidence for F4 and F10
 
-The [Q54 source/capture audit](decisions-review.md#q54-source-and-capture-audit-production-reuse-is-not-yet-native-acceptance)
-adds verified source identity to F10, not a performance point to F4. Show source
-retention, witnessed launches, exported dependency closure, native model
-correctness and whole-service acceptance as separate states. At the audited
-snapshot, published source/tools exist; production launch inventory and native
-model/measurement results remain pending. A tool's unique-name `exact module`
-label does not by itself prove a launch-to-binary binding, and launch-class
-counts do not measure dynamic execution or time.
+The [executed-capture and native-reuse review](decisions-review.md#q54-executed-capture-and-native-reuse-copy-passes-attention-abi-stays-open)
+now supplies reproducible loaded-module and replayed-template identity to
+F10, with each binding method and remaining graph/ABI fields explicit. Its
+V counts of **51** loaded modules and **153** replayed graph kernel classes
+are extraction coverage, not dynamic execution frequency, memory footprint
+or performance. The unchanged copy fixture passes native runtime checks;
+attention fails against a successful stock control. Show those separate
+verdicts before composed model/export-fidelity, independent quality and
+whole-service acceptance. No native copied-kernel Qwen throughput point is
+available for F3/F4.
+
+F1/F10 should expose loaded ELF/text versus compiler-cache identity, parameter
+and buffer ownership, graph updates/dependencies, constants/relocations and
+local/stack/TLS backing. The review independently regenerates the capture
+inventory and hashes retained modules plus stock instruction readback;
+native output words remain owner runtime assertions, not retained tensors
+reparsed by this review. Copy elapsed windows include output verification;
+plotting them as a serving-rate or exclusive GPU-body result would be wrong.
+The stock-success/native-failure attention pair is a decisive ABI boundary,
+not an OS-performance loss or proof that arithmetic must be rewritten.
 
 F10 needs the pinned source/license ledger, executed module hashes bound to
 functions and graphs, explicit missing capture fields, reconstructed argument/

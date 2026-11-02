@@ -1131,6 +1131,146 @@ old pinned source, not these newer tools. Full graph dependency/binding
 closure and executed module coverage still need a published capture; the
 stock baseline does not supply them.
 
+### Q54 executed capture and native reuse: copy passes, attention ABI stays open
+
+Read at [snapshot 929f80a](https://github.com/yunwei37/modelos/tree/929f80aecf71fd41d08c25fa71f2fd3766da772c).
+This supersedes the earlier **published capture pending** and `nodes: null`
+status for the new capture tools/results. **V** means read in the primary
+records; the independent checks below are CPU-only reads of retained files.
+No GPU guest, CUDA call, compilation or new experiment was run by this review.
+The unchanged production copy operator now has native fixture acceptance;
+production attention and a composed model service do not. That distinction
+matters before treating the standard-kernel option as a performance backend
+([Q26], [Q41]–[Q43], [Q45], [Q46], [Q54]).
+
+**Executed identity, not a cache inventory.** Capture
+`20261102T061714Z-capture` uses the stock SGLang BF16 Triton-attention path.
+This review reruns the frozen [inventory logic](../../serve/kernels/inventory.py)
+against existing raw module/CUPTI/Triton/graph files in the retained
+`modelos-vfio` Workspace, replacing only its report write with an in-memory
+capture. The generated JSON is byte-identical to the committed
+[inventory](https://github.com/yunwei37/modelos/blob/929f80aecf71fd41d08c25fa71f2fd3766da772c/docs/kernels/inventory.json):
+SHA256 `ea0271c4228b2d7fb6aee83a45a1322891047c52b4da68584394849b87dbc707`.
+Every retained loaded module's hash and byte length is independently read.
+This is reproducibility of the recorded capture analysis, not a second
+independent observation of GPU execution.
+
+| Primary inventory field / evidence | V result | Interpretation |
+| --- | ---: | --- |
+| `module_count`, `module_bytes` | **51 modules / 191,708,784 bytes** | Loaded ELF containers, not live GPU memory, an OS footprint or all executed text bytes. |
+| `triton_launch_classes` | **142** | Phase/specialization/geometry observations; not per-request dynamic kernel counts. |
+| `cuda_launch_classes` | **1066** | Retained launch classes across startup/direct calls and graph templates. |
+| `replayed_graph_kernel_classes` | **153** | Classes from graph templates actually replayed outside startup; not a full request DAG or a throughput measure. |
+| `module_dump_gaps`, `other_gaps`, `graph_template_errors`, `unresolved_launches` | Empty / **0** | No reported gap or unresolved candidate within this observer's recorded scope; not proof of a complete export ABI. |
+
+The [Triton hook](../../serve/kernels/sitecustomize.py) binds the function
+handle to a single module-load callback during initialization; **all 142**
+retained Triton rows report that single-load observation (V). ELF entry and
+parameter-layout checks strengthen the binding. Other CUDA entries are
+selected by symbol and parameter ABI among loaded containers; their unique
+candidate hashes are not an independent direct function-to-module query.
+The inventory marks all retained launch classes `exact module` under those
+rules. Keep the identification method visible instead of treating that label
+as a stronger universal capture guarantee.
+
+The [graph hook](../../serve/kernels/graph-capture.py) inspects live templates
+after instantiation and links later replay to them. Parameter bytes are
+observed at instantiation; DAG edges, graph-exec updates and device-buffer
+contents remain uncaptured, as `graph_parameter_scope` explicitly states.
+Non-kernel node types are not complete serialized operation payloads. Thus
+this advances executed-node identity without providing a portable whole-model
+replay recipe or qualifying device-side graph launch/persistent-plus-graph.
+The observer's CUDA queries run outside CUPTI callbacks; builder use of
+libcuda does not introduce libcuda into ModelOS ([Q26], [Q45]).
+
+The [family ledger](https://github.com/yunwei37/modelos/blob/929f80aecf71fd41d08c25fa71f2fd3766da772c/docs/kernels/families.json)
+and [extraction report](../kernels/EXTRACTION.md) now identify the actual
+operator mix: SGLang Triton extend/decode attention; cuBLAS/cuBLASLt GEMM/GEMV;
+FlashInfer norm/fused-add-norm; SGLang RoPE, QK norm, activation and KV-store;
+and PyTorch argmax. No Triton GEMM path is established by this capture. Reuse
+must preserve that actual dependency set, not substitute a generic list of
+fast kernels. The source/license and installed-wheel differences remain
+separate in [provenance](../kernels/PROVENANCE.md); a SGLang source license
+is not provenance for every loaded library binary ([Q42], [Q43], [Q54]).
+
+**Native copy passes with runtime assertions, not model tokens.** The
+[copy binding](https://github.com/yunwei37/modelos/blob/929f80aecf71fd41d08c25fa71f2fd3766da772c/docs/kernels/native-copy-binding.json)
+uses the exact loaded `_small_copy_kernel` cubin
+`e51b6b5828220e7a7bf8bda6211b92d9e985f909a4dab17076127bad71a4c65b`,
+text SHA256 `2bbf0beffe6f35a249ebbbe00d141adc56d79bc7c82c7e59e8b05dc016a30ce8`.
+This review rehashes both retained driver and compiler binaries and extracts
+the loaded text independently; driver/compiler container identities differ
+and must not be silently exchanged. `kernel_patch: none` names unchanged
+operator instructions, not unchanged loader/resource handling.
+
+The [boot log](https://github.com/yunwei37/modelos/blob/929f80aecf71fd41d08c25fa71f2fd3766da772c/docs/kernels/native-copy-boot.log)
+and [receipt](../kernels/native-copy-result.json) report **three**
+`L1_PRODUCTION_COPY_PASS` rounds, each checking **96 int64 words**: **three
+32-element vectors**, with expected value `3*i+7` (V). That is **288 reported
+word comparisons**, calculated across repeated identical fixture inputs,
+not distinct model cases or independently reparsed output arrays; the words
+are checked in the native code and not dumped in the log. The
+[generator](../../serve/kernels/bind-native.py) confirms the verification loop.
+Its elapsed fields are **190,166 / 8,858 / 8,760 ns** (V); the logging timer
+covers submission, completion wait **and the output checks**. These are not
+GPU-only timings, independent boots, Qwen throughput or a matched OS result.
+
+This fixture uses **four vCPUs / 8 GiB** (V, receipt command), no initrd,
+`cpl=0 mm=none no_libcuda=1` markers and its own passing static entry audit.
+QEMU exits normally and before/after device ownership stays healthy. This
+review verifies the receipt/log hashes and runtime markers, not a new ELF
+inspection. The original binary is reused with fresh argument buffers and
+fixture values; a single-operator export does not execute a captured model.
+
+**Attention is a specific, still-unresolved negative.** The
+[attention binding](https://github.com/yunwei37/modelos/blob/929f80aecf71fd41d08c25fa71f2fd3766da772c/docs/kernels/native-prefill-binding.json)
+uses unchanged `_fwd_kernel` cubin
+`c609cd92cead2f539d3e2e4b380ccbfe6d05b754d89fd5db0d1fde6b2d367000`.
+The [native log](../kernels/native-prefill-boot.log) records **Xid 13** and
+completion status **`0x65`**, with no successful attention-output marker (V).
+Normal QEMU exit and a passing static audit in its
+[receipt](../kernels/native-prefill-result.json) do not change `pass: false`.
+
+The separate [stock control](https://github.com/yunwei37/modelos/blob/929f80aecf71fd41d08c25fa71f2fd3766da772c/docs/kernels/results/20261102T062124Z-fixture/result.json)
+reports **262,144 BF16 words** equal to one, zero bad words (V), for
+`Q=K=0`, `V=1`, a causal **128-token** fixture. This is an owner runtime
+assertion, not a retained output tensor independently re-compared here.
+Its [runtime ABI/readback record](https://github.com/yunwei37/modelos/blob/929f80aecf71fd41d08c25fa71f2fd3766da772c/docs/kernels/results/20261102T062124Z-fixture/runtime-abi.json)
+records **52,608** instruction bytes matching loaded ELF text, with zero
+differences (V). Here the raw retained GPU readback file is available: this
+review rehashes it and verifies byte-for-byte equality to that loaded entry.
+It excludes a hidden stock text rewrite for **this entry and run**, not every
+possible CUDA loader transformation.
+
+The [native report](../kernels/NATIVE.md#what-was-fixed-and-what-remains-unresolved)
+records a **24-byte** attention stack frame, production QMD/local-memory
+settings, a moved nonoverlapping host arena and **512 MiB** local backing (V).
+The copy fixture passes but these adaptations do not make attention pass.
+Local-memory/stack/resource ABI remains a hypothesis, not an established sole
+root cause or evidence that production attention cannot run without libcuda.
+The existing [loader/resource diffs](../../serve/kernels/native-launch.patch)
+are distinct from rewriting the imported operator's arithmetic.
+
+**Proposed design/evaluation consequence.** Tighten the existing Model Image
+resource manifest to name loaded container and executable text identity,
+constant-bank/relocation requirements, typed scalar/pointer bindings,
+register/shared/local/stack/TLS requirements and the submission template.
+Required resources left unknown must block that operator's admission rather
+than inherit smoke-kernel zeros. A node's name, cubin presence and geometry
+do not establish that ABI. Keep buffer ownership and graph mutations explicit;
+this refines the existing export contract without another runtime abstraction
+([Q26], [Q43], [Q45], [Q54]).
+
+The evidence that would change admission is a native attention/operator result
+matching its stock binary/input/resource control, followed by a composed
+model's export-fidelity and independent quality checks, then native streaming/
+lifecycle and same-engine client-level performance. The unchanged BF16
+engine's existing strict CPU-reference failure remains a separate numerical
+boundary. Neither the copy fixture, capture completion, nor loaded-module
+byte count fills D5, C1 or the missing native SGLang model/throughput row.
+Preserve the stock success and native failure together. Claude can adopt
+these targeted corrections under [Q40], [Q55]; no operator answer is pending.
+
 ### Q49/Q54 broader inputs: a pinned DPS rejection and a separate public service pass
 
 At [snapshot 097a2b3](https://github.com/yunwei37/modelos/tree/097a2b37fa925ae17666c143912f73c706892f5f),

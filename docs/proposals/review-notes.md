@@ -271,6 +271,34 @@ separate connection-setup/cold-upload timing and warm whole-request accounting.
 Sustainable offered-load capacity, energy and strongest-baseline advantage
 remain missing; this review adds no fabricated rate target ([Q43], [Q46]).
 
+## Current Q54 capture and production-operator admission
+
+The [executed-capture review](decisions-review.md#q54-executed-capture-and-native-reuse-copy-passes-attention-abi-stays-open)
+closes the older published-inventory gap. CPU-only analysis of retained raw
+files reproduces the committed inventory byte-for-byte, including **51**
+loaded modules and **153** replayed graph kernel classes (V); neither is a
+throughput or GPU-memory figure. Function/module/ABI binding is stronger,
+while DAG edges, graph-exec updates and buffer contents remain uncaptured.
+
+One unchanged SGLang copy kernel passes **three rounds of 96-word** native
+runtime assertions (V), using repeated fixture data. The output arrays are
+not retained; this review verifies boot/receipt/binary identities, not those
+words independently. Its timing includes submission, wait and verification.
+Production attention still reports **Xid 13 / `0x65`** (V), despite a passing
+stock arithmetic control and byte-identical stock instruction readback.
+Static-audit success and normal guest exit do not turn that native failure
+into a pass. The resource/stack ABI cause is not yet established.
+
+Settling evidence: admit the attention/operator ABI with a matching stock
+control, compose and qualify the model under explicit export-fidelity and
+independent numerical/quality contracts, then preserve streaming/lifecycle
+semantics in matched service measurements. Proposed manifest refinements
+name loaded text/container identity, constant banks/relocations, typed
+arguments and local/stack/TLS resources; unknown requirements cannot inherit
+a smoke fixture's defaults. The existing strict BF16 CPU-reference failure,
+strongest-service performance gap and same-engine OS claim remain open
+([Q26], [Q40]–[Q43], [Q45], [Q46], [Q54], [Q55]).
+
 ## Current C2 matched-recovery follow-up
 
 The [matched recovery review](decisions-review.md#d2-follow-up-linux-also-retains-request-state-across-kernel-replacement)

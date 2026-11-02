@@ -664,15 +664,18 @@ runtime dependency, workspace, constant, relocation and launch ABI the node
 must reconstruct; unresolved requirements remain unsupported. This does not
 imply that recording a library API call captures a runnable kernel set.
 
-The [production-source and capture audit](decisions-review.md#q54-source-and-capture-audit-production-reuse-is-not-yet-native-acceptance)
-now admits byte-verified upstream source retention under [Q54]. Production
-execution and native import remain pending at that snapshot. The builder
-contract must preserve actual module/function identity, graph dependencies and
-node bindings, required launch attributes and pointer/workspace ownership;
-unique-name cubin matching or a node list alone is insufficient. Treat recorded
-launch classes and tool completion separately from completed GPU work and
-model numerical acceptance. These refine the existing export contract; no
-new runtime or replacement operator is proposed ([Q26], [Q43], [Q45]).
+The [executed-capture and native-reuse review](decisions-review.md#q54-executed-capture-and-native-reuse-copy-passes-attention-abi-stays-open)
+now advances [Q54] beyond source retention: actual graph-template/node and
+loaded-binary identity is published, and one unchanged production copy
+operator passes its native fixture. Attention still fails; native model
+serving remains unqualified. The builder contract must preserve actual
+module/text identity, graph dependencies and updates, typed argument/buffer
+bindings, constant banks/relocations and register/shared/local/stack/TLS
+requirements. Unknown required resources block operator admission; smoke
+kernel defaults are not a generic production ABI. Launch classes and tool
+completion remain separate from completed GPU work and model numerical
+acceptance. This refines the existing export contract; no new runtime or
+replacement operator is proposed ([Q26], [Q43], [Q45]).
 
 The [BF16 baseline follow-up](decisions-review.md#q54-bf16-baseline-follow-up-numerical-contract-before-native-attribution)
 now provides stock production measurements and a strict CPU-reference failure
