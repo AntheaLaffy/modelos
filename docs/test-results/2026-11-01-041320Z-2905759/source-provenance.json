@@ -53,5 +53,51 @@
   },
   "classification": "Product source/pin publication mismatch; serve/trim owner; unchanged serve/build.sh cmp gate retained. Source acquisition completed.",
   "serving_static_runtime": "not_reached",
-  "image_hash_acceptance": "Provenance only; mismatched ELF hashes are not failures"
+  "image_hash_acceptance": "Provenance only; mismatched ELF hashes are not failures",
+  "publication_freshness": {
+    "checked_head": "f7e544b0a2de0cbfb291042232019fa617352ac0",
+    "CPU_kernel_serve_harness_inputs_unchanged": true,
+    "post_run_changes": [
+      "serve/kernels/capture.c",
+      "serve/kernels/experiment.py",
+      "serve/kernels/guest.py",
+      "serve/kernels/inventory.py",
+      "serve/kernels/prepare.sh",
+      "serve/kernels/provenance.py",
+      "serve/kernels/sitecustomize.py",
+      "serve/kernels/upstream/LICENSE.sglang",
+      "serve/kernels/upstream/sglang/kernels/jit/csrc/elementwise/activation.cuh",
+      "serve/kernels/upstream/sglang/kernels/jit/csrc/elementwise/fused_add_rmsnorm.cuh",
+      "serve/kernels/upstream/sglang/kernels/jit/csrc/elementwise/kvcache.cuh",
+      "serve/kernels/upstream/sglang/kernels/jit/csrc/elementwise/qknorm.cuh",
+      "serve/kernels/upstream/sglang/kernels/jit/csrc/elementwise/rmsnorm.cuh",
+      "serve/kernels/upstream/sglang/kernels/jit/csrc/elementwise/rope.cuh",
+      "serve/kernels/upstream/sglang/kernels/jit/include/sgl_kernel/impl/norm.cuh",
+      "serve/kernels/upstream/sglang/kernels/jit/include/sgl_kernel/runtime.cuh",
+      "serve/kernels/upstream/sglang/kernels/ops/attention/decode_attention.py",
+      "serve/kernels/upstream/sglang/kernels/ops/attention/extend_attention.py",
+      "serve/kernels/upstream/sglang/kernels/ops/attention/metadata.py",
+      "serve/kernels/upstream/sglang/kernels/ops/attention/score_mod.py",
+      "serve/kernels/upstream/sglang/srt/layers/linear.py",
+      "serve/kernels/upstream/sglang/srt/layers/quantization/unquant.py",
+      "serve/kernels/upstream/sglang/srt/layers/sampler.py",
+      "tests/protocol.py"
+    ],
+    "scope": "Protocol-only research stub update emitted separately; new standalone serve/kernels GPU capture/source inventory is outside CPU all path and was not executed. CPU verdict applies to unchanged committed inputs.",
+    "production_kernel_status": "Owner inventory preserves SGLang source identities/licenses; capture/native model acceptance is pending",
+    "owner_sources": [
+      {
+        "path": "docs/kernels/README.md",
+        "sha256": "48cbd00afad121fa343f27af1979d7011db619368df8810f4baef81bb8399500"
+      },
+      {
+        "path": "docs/kernels/PROVENANCE.md",
+        "sha256": "10ed408026ef6985f33a1586874abbfe7cd24784bf83d2092b2bcd028a5dd845"
+      },
+      {
+        "path": "docs/kernels/sources.json",
+        "sha256": "144c936c7c62bc0bba1e41d4bbfeaec9643e507079e3fefb0357b55f3931f3a4"
+      }
+    ]
+  }
 }

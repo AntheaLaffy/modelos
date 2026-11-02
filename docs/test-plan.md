@@ -248,7 +248,10 @@ license headers/attribution, and freeze upstream revision, source paths, port
 patches and compiled binary identities. `performance` records this contract
 and the governing operator-file SHA256; it adds no matrix axis and executes
 no imported kernel. Actual native numerics, replay and drain/free must qualify
-each selected kernel before paired sampling. Code reuse alone does not prove C1.
+each selected kernel before paired sampling. Code reuse alone does not prove C1. The subsequent
+[production-kernel source inventory](kernels/README.md) preserves SGLang
+revision/license identities; its capture and native model acceptance remain
+pending. This publication adds no fresh GPU or C1 acceptance.
 
 The K owner now [qualifies resident DPS/TMA instance continuity](../serve/gpu-kexec/experiments/dps/README.md):
 six guests check 21504 output tokens, including 10752 after kexec. Old Linux

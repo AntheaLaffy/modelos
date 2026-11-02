@@ -59,3 +59,8 @@ GPU owner handoffs (read-only publications, no test-lane GPU execution):
 
 Exact owner source hashes and scopes: [GPU status](2026-11-01-gpu-status.json).
 No GPU wrapper or matched performance matrix was executed in this lane.
+
+Publication follow-up: the production-kernel owner has published source/license
+provenance under docs/kernels/. Capture/native acceptance remains pending.
+These standalone GPU tools do not alter the tested CPU inputs and were not
+executed here. See the per-run source-provenance.json freshness record.
