@@ -1,0 +1,17 @@
+{
+  "name": "chunk2",
+  "parent": "generic320",
+  "sched": "clc",
+  "sms": 170,
+  "threads": 320,
+  "generic": true,
+  "splits": 8,
+  "min_ctas": 1,
+  "profile": false,
+  "chunk_divisor": 2,
+  "ring": 65536,
+  "sstages": 1,
+  "cluster": 1,
+  "changed_axis": "chunk_divisor",
+  "source": "/workspaces/megakernel/optimization/sources/chunk2"
+}

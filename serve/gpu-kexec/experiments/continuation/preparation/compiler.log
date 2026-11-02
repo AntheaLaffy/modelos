@@ -1,0 +1,17 @@
+/workspaces/kexec/continuation/continuation.cu(55): warning #177-D: variable "qwen::BLOCK_THREADS" was declared but never referenced
+  constexpr int BLOCK_THREADS = 320;
+                ^
+
+Remark: The warnings can be suppressed with "-diag-suppress <warning-number>"
+
+ptxas info    : 0 bytes gmem
+ptxas info    : Compiling entry function '_ZN4qwen14qwen_dps_probeEPi' for 'sm_120a'
+ptxas info    : Function properties for _ZN4qwen14qwen_dps_probeEPi
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 8 registers, used 0 barriers
+ptxas info    : Compile time = 1.392 ms
+ptxas info    : Compiling entry function 'qwen_dps_resident' for 'sm_120a'
+ptxas info    : Function properties for qwen_dps_resident
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 142 registers, used 2 barriers
+ptxas info    : Compile time = 165.764 ms

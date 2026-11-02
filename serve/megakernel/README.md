@@ -107,3 +107,41 @@ See [the native report](../../docs/megakernel/native.md) for exact revisions,
 patch semantics, artifact hashes, commands and limits. All guest invocations
 must be wrapped in `flock /workspaces/gpu.lock`. Do not overwrite another
 lane's root, source, initramfs, job, resource trace or logs.
+
+
+## Operator 49: accepted DPS patches
+
+Reference remains upstream commit `5bb05f54c1339a8d1ccc8968ca2278772f38b120`.
+Use a separate checkout; do not modify the retained reference tree. Apply
+`dps-static-default.patch` and then `dps-parallel-prefill.patch` at that
+checkout's root (`git apply --check` first). Build in `megakernel_dynamic/cuda`
+with CUDA 13, `DPS_ARCH=120a DPS_RING_BYTES=65536 DPS_SSTAGES=1 MAX_JOBS=4`
+and `python setup.py build_ext --inplace`. Select `sched="static"` explicitly
+when constructing `DpsDecoder`; the Python default patch does not override
+an explicit CLI `auto` argument.
+
+The first patch only changes the constructor scheduler default. The second
+adds layer-major prompt-position scheduling for static-mode prompts of
+length 2..128, private activation/counter workspaces, per-layer head KV
+publication, and safe shared-barrier teardown/reinitialization before the
+same launch returns to the original decode worker. It reuses the original
+tile arithmetic, weights and FP16 mode. It does not add multi-sequence KV
+paging or batching. Longer/single-position/non-static prompts keep the
+upstream sequential path. The normal workspace API reports the larger
+allocation; callers must query it rather than hardcode the old size.
+
+Accepted steps, each with complete exact-token gates and a three-repeat
+median at 4 vCPU / 24 GiB / driver 615.78.08:
+
+- Atomic 120 resident slots: 524.499 tok/s (superseded, alternative setting).
+- Static 170 resident slots: 585.071 tok/s (same CUDA binary as reference).
+- Static plus parallel prefill: **740.884 tok/s**, 1.4493x over 511.2.
+
+Every accepted result passes all 320 short-stream tokens, a warm 128-token
+output and all three timed 128-token outputs. See
+`docs/megakernel/optimization/` for full configurations, all IDs, manifests,
+rejected controls, patches and phase attribution. The first prefill draft
+hung at the continuation boundary; diagnostic instrumentation localized the
+mbarrier lifetime error, fixed in the accepted patch. Diagnostic rates and
+timestamp-build rates are excluded. B4/B16 work stops because the operator's
+1.3x B1 threshold has been reached.

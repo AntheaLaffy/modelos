@@ -48,6 +48,10 @@ if os.getenv('MODELOS_KERNEL_CAPTURE'):
                     if hasattr(value, 'data_ptr'):
                         return {'pointer': value.data_ptr(), 'shape': list(value.shape),
                                 'stride': list(value.stride()), 'dtype': str(value.dtype)}
+                    if isinstance(value,(tuple,list)):
+                        return [describe(item) for item in value]
+                    if isinstance(value,dict):
+                        return {str(k):describe(v) for k,v in value.items()}
                     if isinstance(value, (int, float, bool, str)) or value is None:
                         return value
                     return repr(value)

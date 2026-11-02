@@ -1,0 +1,50 @@
+[
+  {
+    "path": "/workspaces/kernels/20261102T044640Z-capture/cublas.log",
+    "sha256_uncompressed": "1e2d9200693b89e2d30c757ca234c3d64a06c366ef32c1694d1e93d007c0a430",
+    "bytes": 9981,
+    "gzip_bytes": 945
+  },
+  {
+    "path": "/workspaces/kernels/20261102T044640Z-capture/cublaslt.log",
+    "sha256_uncompressed": "5da835d938d6f6e19d04be98d35814cc8e32acc7f6eb6f76a5fa76d762f4d86c",
+    "bytes": 3088,
+    "gzip_bytes": 720
+  },
+  {
+    "path": "/workspaces/kernels/20261102T051747Z-capture/cublas.log",
+    "sha256_uncompressed": "8f066862182e4d9fb52dda4fff1e03bd72391445c730dcba63b46c54cf9ea713",
+    "bytes": 109736020,
+    "gzip_bytes": 878109
+  },
+  {
+    "path": "/workspaces/kernels/20261102T051747Z-capture/cublaslt.log",
+    "sha256_uncompressed": "2e65cde11e0092a1cb91f5c33c87be1f26a2510ac10118c098075e6522ecb1b2",
+    "bytes": 34858599,
+    "gzip_bytes": 404484
+  },
+  {
+    "path": "/workspaces/kernels/20261102T054631Z-capture/cublas.log",
+    "sha256_uncompressed": "407b91743e18d3789667ca75ea6056a8d081f160ba17a4979114a0bb31364de5",
+    "bytes": 109748807,
+    "gzip_bytes": 876625
+  },
+  {
+    "path": "/workspaces/kernels/20261102T054631Z-capture/cublaslt.log",
+    "sha256_uncompressed": "1108060259feed192b0e9bae435386829fda437e1ded79362a4293dbd4ded8e2",
+    "bytes": 34860067,
+    "gzip_bytes": 404164
+  },
+  {
+    "path": "/workspaces/kernels/20261102T061714Z-capture/cublas.log",
+    "sha256_uncompressed": "be4011bf8fa10ab49765e8886bedbf0183e897237d8971f3591915c8b86aa229",
+    "bytes": 109754299,
+    "gzip_bytes": 876326
+  },
+  {
+    "path": "/workspaces/kernels/20261102T061714Z-capture/cublaslt.log",
+    "sha256_uncompressed": "cad266d98eb9ac2dfcc36127c827d8593b428e727a79269610554f8800b71871",
+    "bytes": 34860067,
+    "gzip_bytes": 403764
+  }
+]

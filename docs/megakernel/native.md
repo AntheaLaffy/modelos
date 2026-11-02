@@ -1,5 +1,10 @@
 # DPS whole-request native replay
 
+This page retains the original engine's historical 8-GiB OS pair. Operator 49's
+optimized 24-GiB matched pair is [reported separately](optimization/native.md):
+Linux 546.170, ModelOS 550.292 tok/s; exact 1792/1792 tokens on both.
+
+
 This is a qualified L1 port of the faster of the fully qualified engines at
 the time of integration. Framework qualification is in [README.md](README.md);
 the pairing checker and complete timings are in [paired-results.json](paired-results.json).
@@ -124,7 +129,7 @@ python3 serve/megakernel/prepare-record.py --native-copy
 flock /workspaces/gpu.lock python3 serve/megakernel/record-l1.py \
   --build /workspaces/megakernel/dps-l1-native \
   --reference-root /workspaces/megakernel/dps-l1-native/root \
-  --name dps-request-native-reference --workload parallel --timeout 900 \
+  --name dps-request-native-reference --workload parallel --timeout 900 --record-full \
   --expect 'DPS_REFERENCE_PASS cases=6 repeats=4 tokens=1792 requests=24' \
   --workspace-readonly
 # Set raw to the recorder's reported raw_directory.

@@ -1,0 +1,10 @@
+{
+  "result.json": {
+    "bytes": 13539,
+    "sha256": "1e912b8a651f37b9117818680b078502fb9b254479ab8f0d4783f366461ac132"
+  },
+  "boot.log": {
+    "bytes": 21977,
+    "sha256": "561f074b4b9c4850dffdab76d474ed62de8353ce1e56db686017ff284a245032"
+  }
+}

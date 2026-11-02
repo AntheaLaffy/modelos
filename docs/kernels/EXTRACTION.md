@@ -1,10 +1,10 @@
 # Executed production kernels
 
-Capture: `20261102T054631Z-capture`. SGLang 0.5.23 BF16, `--attention-backend triton`, CUDA graphs enabled. All four VFIO devices were healthy and unchanged at exit. This capture is instrumented and is not the throughput baseline.
+Capture: `20261102T061714Z-capture`. SGLang 0.5.23 BF16, `--attention-backend triton`, CUDA graphs enabled. All four VFIO devices were healthy and unchanged at exit. This capture is instrumented and is not the throughput baseline.
 
-The observer retained 51 loaded CUDA ELF modules (191,708,784 bytes), 142 distinct Triton launch classes, and 153 phase/geometry classes from templates actually replayed after startup. There are no module-dump gaps or graph-hook errors. 8 direct-call identities remain ambiguous (small-copy/metadata helpers); they are marked explicitly in [inventory.json](inventory.json).
+The observer retained 51 loaded CUDA ELF modules (191,708,784 bytes), 142 distinct Triton launch classes, and 153 phase/geometry classes from templates actually replayed after startup. There are no module-dump gaps or graph-hook errors. 0 direct-call identities remain ambiguous (small-copy/metadata helpers); they are marked explicitly in [inventory.json](inventory.json).
 
-The raw binaries/PTX remain under `/workspaces/kernels/20261102T054631Z-capture/`. Compiler PTX/cubins are in `triton/<compiler-key>/`; the actual driver-reported loaded ELF is `module-<pid>-<module-id>.cubin`. These are different identities: for 128-token prefill the compiler and driver text hashes differ. The exact loaded binary, rather than a similarly named compiler-cache entry, is bound by the native fixture. No NVIDIA proprietary binary is added to Git.
+The raw binaries/PTX remain under `/workspaces/kernels/20261102T061714Z-capture/`. Compiler PTX/cubins are in `triton/<compiler-key>/`; the actual driver-reported loaded ELF is `module-<pid>-<module-id>.cubin`. These are different identities: for 128-token prefill the compiler and driver text hashes differ. The exact loaded binary, rather than a similarly named compiler-cache entry, is bound by the native fixture. No NVIDIA proprietary binary is added to Git.
 
 Triton module identity is linked by exactly one module-load callback during initialization of the corresponding function handle, plus ELF entry/parameter checks. Other CUDA entries are matched by symbol and parameter ABI; full-container ambiguity is retained even when entry payloads are identical. No CUDA API runs inside the CUPTI callback.
 

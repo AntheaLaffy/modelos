@@ -1,0 +1,41 @@
+{
+  "command": [
+    "/workspaces/build/perf/cuda/nvidia/cu13/bin/nvcc",
+    "--cubin",
+    "-arch=sm_120a",
+    "-std=c++20",
+    "-O3",
+    "--expt-relaxed-constexpr",
+    "--ptxas-options=-v",
+    "-DDPS_RING_BYTES=65536",
+    "-DDPS_SSTAGES=1",
+    "-DDPS_TRACE=0",
+    "-I/workspaces/megakernel/optimization/sources/parallel-prefill-v3/cuda",
+    "/workspaces/megakernel/dps-optimized-native/parallel.cu",
+    "-o",
+    "/workspaces/megakernel/dps-optimized-native/parallel.cubin"
+  ],
+  "source_sha256": "5a79094d187cf8a1aa40cab4dd0ddd020a4ff2473ffb32f09a16ef184b76caaa",
+  "cubin_sha256": "ad2d7c716c0ba0996066528a4cd6df8fdc47948a69ef5527375d828f0360a321",
+  "entries": [
+    "_ZN4qwen14qwen_dps_probeEPi",
+    "qwen_dps_request"
+  ],
+  "report": "/workspaces/megakernel/dps-optimized-native/parallel.cu(55): warning #177-D: variable \"qwen::BLOCK_THREADS\" was declared but never referenced\n  constexpr int BLOCK_THREADS = 320;\n                ^\n\nRemark: The warnings can be suppressed with \"-diag-suppress <warning-number>\"\n\nptxas info    : 0 bytes gmem\nptxas info    : Compiling entry function '_ZN4qwen14qwen_dps_probeEPi' for 'sm_120a'\nptxas info    : Function properties for _ZN4qwen14qwen_dps_probeEPi\n    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads\nptxas info    : Used 6 registers, used 0 barriers\nptxas info    : Compile time = 1.186 ms\nptxas info    : Compiling entry function 'qwen_dps_request' for 'sm_120a'\nptxas info    : Function properties for qwen_dps_request\n    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads\nptxas info    : Used 126 registers, used 2 barriers\nptxas info    : Compile time = 880.863 ms\n",
+  "text_relocations": "none; all text sections accepted by existing L1 ELF loader",
+  "dynamic_shared_bytes": 81920,
+  "dynamic_shared_definition": "allocated launch bytes; stock numerical gate checks the selected layout",
+  "grid": [
+    170,
+    1,
+    1
+  ],
+  "block": [
+    320,
+    1,
+    1
+  ],
+  "adaptation": "static scheduler, complete request per launch, FP16 image, context 256, B1",
+  "copy_backend": "upstream emulated copy/barriers; no libcuda device builtin",
+  "qualification": "build only; stock recorded 1792 tokens must pass before native replay"
+}

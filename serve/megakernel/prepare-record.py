@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -10,17 +11,22 @@ import subprocess
 repo = Path(__file__).resolve().parents[2]
 parser = argparse.ArgumentParser()
 parser.add_argument('--native-copy', action='store_true')
+parser.add_argument('--build',type=Path)
 args = parser.parse_args()
-base = Path('/workspaces/megakernel') / ('dps-l1-native' if args.native_copy else 'dps-l1')
+base = args.build or Path('/workspaces/megakernel') / ('dps-l1-native' if args.native_copy else 'dps-l1')
 cuda = Path('/workspaces/build/perf/cuda/nvidia/cu13')
 root = base / 'root'
 if not root.exists():
-    shutil.copytree('/workspaces/build/gpu-serve/launch/root', root, symlinks=True)
+    def copy_input(src,dst):
+        if Path(src).name in ('init','parallel.cubin','launch-reference'):return shutil.copyfile(src,dst)
+        os.link(src,dst)
+        return dst
+    shutil.copytree('/workspaces/megakernel/dps-l1-native/root',root,symlinks=True,copy_function=copy_input)
 golden = json.loads((repo / 'docs/minimal-serve/reference.json').read_text())
 golden['cases'] += json.loads((repo / 'docs/gpu-serve/l1-parallel-128-reference.json').read_text())['cases']
 (base / 'golden.json').write_text(json.dumps(golden, indent=2) + '\n')
 subprocess.run(['python3', str(repo / 'serve/gpu-l1/image.py'), 'golden', str(base / 'golden.json'), str(base / 'launch-golden.h')], check=True)
-source = (repo / 'serve/gpu-l1/launch/reference.c').read_text()
+source = subprocess.check_output(['git','-C',str(repo),'show','43f1df1:serve/gpu-l1/launch/reference.c'],text=True)
 source = source.replace('#include <unistd.h>', '''#include <unistd.h>
 #include <time.h>
 static int timing;
@@ -70,7 +76,7 @@ source = source[:start] + r'''
 subprocess.run(['gcc', '-O2', '-Wall', '-Wextra', '-I' + str(cuda / 'include'), '-I' + str(base),
                 str(base / 'reference.c'), '-ldl', '-o', str(root / 'launch-reference')], check=True)
 shutil.copyfile(base / 'parallel.cubin', root / 'parallel.cubin')
-init = (repo / 'serve/gpu-l1/launch/init.sh').read_text()
+init = subprocess.check_output(['git','-C',str(repo),'show','43f1df1:serve/gpu-l1/launch/init.sh'],text=True)
 old = 'L1_TRACE_DEVICE=/dev/vport0p1 L1_TRACE_DELTA=1 LD_PRELOAD=/recorder.so /launch-reference'
 assert init.count(old) == 1
 init = init.replace(old, '''case " $(cat /proc/cmdline) " in

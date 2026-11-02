@@ -55,3 +55,7 @@ callback, following [NVIDIA's callback contract](https://docs.nvidia.com/cupti/m
 The [executed-kernel inventory](EXTRACTION.md) distinguishes replayed graphs
 from startup probes and links actual driver module identities. The [six-layer
 attribution](BREAKDOWN.md) keeps the unmatched native measurements unknown.
+
+[Native reuse evidence](NATIVE.md): the unchanged SGLang small-copy kernel
+passes three CPL 0 repetitions. Production attention fails; a copied-kernel
+Qwen serving path and native token/throughput gates remain incomplete.

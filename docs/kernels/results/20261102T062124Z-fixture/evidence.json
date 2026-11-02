@@ -1,0 +1,42 @@
+{
+  "runtime-text.bin": {
+    "bytes": 52608,
+    "sha256": "4b4ac7dab9c084f35e9fb4096c2cf78c50a185df19ae167a9e870b26b8ba2f04"
+  },
+  "metrics.py": {
+    "bytes": 3204,
+    "sha256": "40a6ac3c107117388e9f74688d96d3bc7dbe1ffe430b9789722cbcab3a069f6b"
+  },
+  "bench.py": {
+    "bytes": 23025,
+    "sha256": "19f3690dd5e3116238883c3cb628555a127e593fe734d166bd20eb4df6476556"
+  },
+  "events.bin": {
+    "bytes": 62628017,
+    "sha256": "06c8a6e95a95c1e65377844ac5c6caadd5ed1a76769447e9c1ffa3bef45367de"
+  },
+  "console.log": {
+    "bytes": 34752,
+    "sha256": "3b8f3bd13891965cc21bb4cb8db7ab366d4f53719e6edd422bbeaa05fdcf2fdc"
+  },
+  "manifest.json": {
+    "bytes": 5445,
+    "sha256": "137c8b06701aed98de17becc41b56988542d9985fc89c889eafa1908d1a9408c"
+  },
+  "result.json": {
+    "bytes": 205,
+    "sha256": "9f75feb20080be9019ab24c39aa2fb2010ff5a8da2217f381e23db080dd0f915"
+  },
+  "job.sh": {
+    "bytes": 931,
+    "sha256": "9f0131c24a48fc3fa618d9c275d78aa643650ac3789f0d4e6649767e56bb4b42"
+  },
+  "runtime-abi.json": {
+    "bytes": 1201,
+    "sha256": "74c2c9402693fc149388ce7fb86d754128b5b3b2cd3d959539f41de13d57cfc3"
+  },
+  "runtime-cbuf.bin": {
+    "bytes": 2048,
+    "sha256": "85519adc9f84680ddfa5c0d1017c8824b03c718cc48c77dc747fada5606767b7"
+  }
+}

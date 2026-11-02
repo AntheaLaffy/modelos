@@ -7,6 +7,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include <stdint.h>
 
 static CUpti_SubscriberHandle subscriber;
 static pthread_mutex_t lock=PTHREAD_MUTEX_INITIALIZER;
@@ -81,7 +82,7 @@ static void CUPTIAPI callback(void *unused, CUpti_CallbackDomain domain, CUpti_C
   strcpy(seen[nseen++],key);
   int regs=info?info->registers:-1,shared=info?info->shared:-1;
   fprintf(logfile,"{\"event\":\"launch\",\"pid\":%d,\"phase\":",getpid());quoted(phase);
-  fprintf(logfile,",\"name\":");quoted(name);
+  fprintf(logfile,",\"function\":%llu,\"name\":",(unsigned long long)(uintptr_t)fn);quoted(name);
   fprintf(logfile,",\"grid\":[%u,%u,%u],\"block\":[%u,%u,%u],\"dynamic_shared\":%u,\"static_shared\":%d,\"registers\":%d,\"extra\":%s,\"attributes\":[",gx,gy,gz,bx,by,bz,sm,shared,regs,extra?"true":"false");
   if(config)for(unsigned i=0;i<config->numAttrs;i++) {
    const CUlaunchAttribute *a=config->attrs+i;if(i)fputc(',',logfile);

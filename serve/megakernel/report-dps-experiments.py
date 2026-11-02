@@ -13,8 +13,8 @@ public=repo/'docs/megakernel/optimization'
 short=json.loads((repo/'docs/minimal-serve/reference.json').read_text())['cases']
 shape=json.loads((repo/'docs/gpu-serve/l1-parallel-128-reference.json').read_text())['cases'][0]
 rows=[]
-defaults={'generic':False,'splits':8,'min_ctas':1,'profile':False,'chunk_divisor':1}
-axes=['sched','sms','threads','generic','splits','min_ctas','profile','chunk_divisor','ring','sstages','cluster']
+defaults={'generic':False,'splits':8,'min_ctas':1,'profile':False,'chunk_divisor':1,'prefill_parallel':False}
+axes=['sched','sms','threads','generic','splits','min_ctas','profile','chunk_divisor','prefill_parallel','ring','sstages','cluster']
 for config_file in sorted((base/'configs').glob('*.json')):
  cfg=json.loads(config_file.read_text());name=cfg['name']
  guest=base/f'guest-{name}.log'
@@ -76,7 +76,13 @@ for config_file in sorted((base/'configs').glob('*.json')):
  rows.append(row)
 eligible=[r for r in rows if r['eligible_rate'] is not None]
 best=max(eligible,key=lambda r:r['eligible_rate'])
-summary={'status':'target reached; native gate pending' if best['eligible_rate']>=664.56 else 'running',
+status='target reached; native gate pending' if best['eligible_rate']>=664.56 else 'running'
+pair=public/'native-paired-results.json'
+if pair.exists():
+ d=json.loads(pair.read_text())
+ if d['pass'] and d.get('engine_extension_sha256')==best['extension_sha256']:
+  status='target reached; matched native gate passed'
+summary={'status':status,
          'baseline':511.2,'target':664.56,'best':best['name'],'best_rate':best['eligible_rate'],
          'speedup':best['eligible_rate']/511.2,'experiments':rows}
 (public/'summary.json').write_text(json.dumps(summary,indent=2)+'\n')
