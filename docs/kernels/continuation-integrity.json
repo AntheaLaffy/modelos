@@ -1,0 +1,11 @@
+{
+  "timestamp_utc": "2026-11-02T07:51:56Z",
+  "capture": "/workspaces/kernels/20261102T061714Z-capture",
+  "pass": true,
+  "driver_module_hashes_checked": 51,
+  "unique_triton_cubins_checked": 20,
+  "triton_launch_classes_checked": 142,
+  "source_copies_checked": 22,
+  "module_dump_gaps": [],
+  "boundary": "artifact integrity only; no ModelOS inference or OS attribution claim"
+}

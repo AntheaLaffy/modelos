@@ -2,6 +2,8 @@
   {
     "run": "/workspaces/kernels/20261102T053554Z-native-prefill",
     "entry": "_fwd_kernel",
+    "query_tokens": 128,
+    "effective_dynamic_shared": 65536,
     "pass": false,
     "image_sha256": "96ef327d78293571539cd821eee55007a2021f95a34961c27ce0edde8b302675",
     "boot_sha256": "4ff3778f0aab4e7c4a23bcb064429677b1d88171361d3e0247a0a99d6cfa778f",
@@ -47,6 +49,8 @@
   {
     "run": "/workspaces/kernels/20261102T054557Z-native-prefill",
     "entry": "_fwd_kernel",
+    "query_tokens": 128,
+    "effective_dynamic_shared": 65536,
     "pass": false,
     "image_sha256": "d884842b1a0e033185f6c1e5d5f0a98a5cf02ca5d27cad62df8594dbb822f390",
     "boot_sha256": "63fd4840635959c9c7695f25f3baa7e1b775f6cf9a2e047496b7d29d5ae35e0e",
@@ -92,6 +96,8 @@
   {
     "run": "/workspaces/kernels/20261102T060135Z-native-prefill",
     "entry": "_fwd_kernel",
+    "query_tokens": 128,
+    "effective_dynamic_shared": 65536,
     "pass": false,
     "image_sha256": "9016ae498671a34001c22d70796111d02e5ab4ca93dfb5570abc1ea64d644277",
     "boot_sha256": "d8d87085747b6e8f3693930e2688cea119bbe806cc829b96fe6350fa00a53b01",
@@ -137,6 +143,8 @@
   {
     "run": "/workspaces/kernels/20261102T061234Z-native-prefill",
     "entry": "_fwd_kernel",
+    "query_tokens": 128,
+    "effective_dynamic_shared": 65536,
     "pass": false,
     "image_sha256": "a05ea8cb6ef9d4a6686f84ec10a4a837130cad5eda12ea77f45d4a09dc23ff77",
     "boot_sha256": "a567f8d1ce1a3ee850d6c267d3891faddc6e67ab1f4d25ac43ac6d555e8b1adb",
@@ -182,6 +190,8 @@
   {
     "run": "/workspaces/kernels/20261102T061621Z-native-prefill",
     "entry": "_fwd_kernel",
+    "query_tokens": 128,
+    "effective_dynamic_shared": 65536,
     "pass": false,
     "image_sha256": "07a03071a65969b0916d290d5f9ea77fe879c0710b493b00baeb57bb6d31a0ee",
     "boot_sha256": "f51deaa1372d0314cb1d84a4530d26f0db9a2d4f4fba06fc92e6b518cd8ffd81",
@@ -227,6 +237,8 @@
   {
     "run": "/workspaces/kernels/20261102T062239Z-native-prefill",
     "entry": "_small_copy_kernel",
+    "query_tokens": 128,
+    "effective_dynamic_shared": 0,
     "pass": true,
     "image_sha256": "00f57433cc1c15577600bba505bd9626891fd040cb2363cd927921e9086feee8",
     "boot_sha256": "561f074b4b9c4850dffdab76d474ed62de8353ce1e56db686017ff284a245032",
@@ -268,5 +280,663 @@
       }
     },
     "binding_sha256": "e51b6b5828220e7a7bf8bda6211b92d9e985f909a4dab17076127bad71a4c65b"
+  },
+  {
+    "run": "/workspaces/kernels/20261102T064633Z-native-prefill",
+    "entry": "_fwd_kernel",
+    "query_tokens": 128,
+    "effective_dynamic_shared": 65536,
+    "pass": false,
+    "image_sha256": "9cbe9630b9d98b1a76e0af0b27131d6caa8b12aa70dc3b6af207f9eb393256d5",
+    "boot_sha256": "0929ec92bd00ae59e7ed90b91df2f5c94923c4108d2d45f44a95d54be757dd74",
+    "wall_seconds": 26.661272839002777,
+    "before": {
+      "0000:02:00.0": {
+        "vendor": "0x10de",
+        "driver": "vfio-pci"
+      },
+      "0000:02:00.1": {
+        "vendor": "0x10de",
+        "driver": "vfio-pci"
+      },
+      "0000:00:0d.0": {
+        "vendor": "0x8086",
+        "driver": "vfio-pci"
+      },
+      "0000:00:0d.2": {
+        "vendor": "0x8086",
+        "driver": "vfio-pci"
+      }
+    },
+    "after": {
+      "0000:02:00.0": {
+        "vendor": "0x10de",
+        "driver": "vfio-pci"
+      },
+      "0000:02:00.1": {
+        "vendor": "0x10de",
+        "driver": "vfio-pci"
+      },
+      "0000:00:0d.0": {
+        "vendor": "0x8086",
+        "driver": "vfio-pci"
+      },
+      "0000:00:0d.2": {
+        "vendor": "0x8086",
+        "driver": "vfio-pci"
+      }
+    },
+    "binding_sha256": "c609cd92cead2f539d3e2e4b380ccbfe6d05b754d89fd5db0d1fde6b2d367000"
+  },
+  {
+    "run": "/workspaces/kernels/20261102T065117Z-native-prefill-q0",
+    "entry": "_fwd_kernel",
+    "query_tokens": 0,
+    "effective_dynamic_shared": 65536,
+    "pass": false,
+    "image_sha256": "faeec6aea48b2d3b521d906a9c766d2c63c7fb862ffac48ee6c0fc1adc5f3899",
+    "boot_sha256": "66737cea2f062defdfb673dae0faba8afb63c5bc816e8b688458ad239da52dff",
+    "wall_seconds": 27.846622717013815,
+    "before": {
+      "0000:02:00.0": {
+        "vendor": "0x10de",
+        "driver": "vfio-pci"
+      },
+      "0000:02:00.1": {
+        "vendor": "0x10de",
+        "driver": "vfio-pci"
+      },
+      "0000:00:0d.0": {
+        "vendor": "0x8086",
+        "driver": "vfio-pci"
+      },
+      "0000:00:0d.2": {
+        "vendor": "0x8086",
+        "driver": "vfio-pci"
+      }
+    },
+    "after": {
+      "0000:02:00.0": {
+        "vendor": "0x10de",
+        "driver": "vfio-pci"
+      },
+      "0000:02:00.1": {
+        "vendor": "0x10de",
+        "driver": "vfio-pci"
+      },
+      "0000:00:0d.0": {
+        "vendor": "0x8086",
+        "driver": "vfio-pci"
+      },
+      "0000:00:0d.2": {
+        "vendor": "0x8086",
+        "driver": "vfio-pci"
+      }
+    },
+    "binding_sha256": "c609cd92cead2f539d3e2e4b380ccbfe6d05b754d89fd5db0d1fde6b2d367000"
+  },
+  {
+    "run": "/workspaces/kernels/20261102T065806Z-native-prefill-q0",
+    "entry": "_fwd_kernel",
+    "query_tokens": 0,
+    "effective_dynamic_shared": 65536,
+    "pass": false,
+    "image_sha256": "09f9c340d10fddea981d5b530828b3be55632d2cdf5981c9080048fc49daef4f",
+    "boot_sha256": "78121f0e3280c3ececc85efd2bf79ab7e8202043d32d48fd838491ce502754f8",
+    "wall_seconds": 26.46185048800544,
+    "before": {
+      "0000:02:00.0": {
+        "vendor": "0x10de",
+        "driver": "vfio-pci"
+      },
+      "0000:02:00.1": {
+        "vendor": "0x10de",
+        "driver": "vfio-pci"
+      },
+      "0000:00:0d.0": {
+        "vendor": "0x8086",
+        "driver": "vfio-pci"
+      },
+      "0000:00:0d.2": {
+        "vendor": "0x8086",
+        "driver": "vfio-pci"
+      }
+    },
+    "after": {
+      "0000:02:00.0": {
+        "vendor": "0x10de",
+        "driver": "vfio-pci"
+      },
+      "0000:02:00.1": {
+        "vendor": "0x10de",
+        "driver": "vfio-pci"
+      },
+      "0000:00:0d.0": {
+        "vendor": "0x8086",
+        "driver": "vfio-pci"
+      },
+      "0000:00:0d.2": {
+        "vendor": "0x8086",
+        "driver": "vfio-pci"
+      }
+    },
+    "binding_sha256": "c609cd92cead2f539d3e2e4b380ccbfe6d05b754d89fd5db0d1fde6b2d367000"
+  },
+  {
+    "run": "/workspaces/kernels/20261102T070146Z-native-prefill-q0",
+    "entry": "_fwd_kernel",
+    "query_tokens": 0,
+    "effective_dynamic_shared": 65536,
+    "pass": false,
+    "image_sha256": "2003436bca59e7ed08ba4fff7cbfefcbfe84ed038a555e2024f2a3e0fbfd4f4c",
+    "boot_sha256": "f3cac20ed42f06a88be2b6729491355a570fcc76f935afbadd602d2a8f668eec",
+    "wall_seconds": 26.408753950992832,
+    "before": {
+      "0000:02:00.0": {
+        "vendor": "0x10de",
+        "driver": "vfio-pci"
+      },
+      "0000:02:00.1": {
+        "vendor": "0x10de",
+        "driver": "vfio-pci"
+      },
+      "0000:00:0d.0": {
+        "vendor": "0x8086",
+        "driver": "vfio-pci"
+      },
+      "0000:00:0d.2": {
+        "vendor": "0x8086",
+        "driver": "vfio-pci"
+      }
+    },
+    "after": {
+      "0000:02:00.0": {
+        "vendor": "0x10de",
+        "driver": "vfio-pci"
+      },
+      "0000:02:00.1": {
+        "vendor": "0x10de",
+        "driver": "vfio-pci"
+      },
+      "0000:00:0d.0": {
+        "vendor": "0x8086",
+        "driver": "vfio-pci"
+      },
+      "0000:00:0d.2": {
+        "vendor": "0x8086",
+        "driver": "vfio-pci"
+      }
+    },
+    "binding_sha256": "c609cd92cead2f539d3e2e4b380ccbfe6d05b754d89fd5db0d1fde6b2d367000"
+  },
+  {
+    "run": "/workspaces/kernels/20261102T070604Z-native-prefill-q0",
+    "entry": "_fwd_kernel",
+    "query_tokens": 0,
+    "effective_dynamic_shared": 65536,
+    "pass": false,
+    "image_sha256": "7dc3f7666229f553a3f364fe47cb0b622ade7cf8c453a4bd2f3ef8f21be250b3",
+    "boot_sha256": "811e06bcd24b985e0e91d636c674d7ab84eed7b8553821dac6a52a1400381740",
+    "wall_seconds": 26.512012090010103,
+    "before": {
+      "0000:02:00.0": {
+        "vendor": "0x10de",
+        "driver": "vfio-pci"
+      },
+      "0000:02:00.1": {
+        "vendor": "0x10de",
+        "driver": "vfio-pci"
+      },
+      "0000:00:0d.0": {
+        "vendor": "0x8086",
+        "driver": "vfio-pci"
+      },
+      "0000:00:0d.2": {
+        "vendor": "0x8086",
+        "driver": "vfio-pci"
+      }
+    },
+    "after": {
+      "0000:02:00.0": {
+        "vendor": "0x10de",
+        "driver": "vfio-pci"
+      },
+      "0000:02:00.1": {
+        "vendor": "0x10de",
+        "driver": "vfio-pci"
+      },
+      "0000:00:0d.0": {
+        "vendor": "0x8086",
+        "driver": "vfio-pci"
+      },
+      "0000:00:0d.2": {
+        "vendor": "0x8086",
+        "driver": "vfio-pci"
+      }
+    },
+    "binding_sha256": "c609cd92cead2f539d3e2e4b380ccbfe6d05b754d89fd5db0d1fde6b2d367000"
+  },
+  {
+    "run": "/workspaces/kernels/20261102T071207Z-native-prefill-q0",
+    "entry": "_fwd_kernel",
+    "query_tokens": 0,
+    "effective_dynamic_shared": 65536,
+    "pass": false,
+    "image_sha256": "b8ed737b5455cb27568eb00180f286da7d8676283d5d8b8a25d50622a067c8b7",
+    "boot_sha256": "8fe3f72fbfbd885365df11afedbafc88f610aba23467dbf47fdcc8292c8e6151",
+    "wall_seconds": 26.46126468500006,
+    "before": {
+      "0000:02:00.0": {
+        "vendor": "0x10de",
+        "driver": "vfio-pci"
+      },
+      "0000:02:00.1": {
+        "vendor": "0x10de",
+        "driver": "vfio-pci"
+      },
+      "0000:00:0d.0": {
+        "vendor": "0x8086",
+        "driver": "vfio-pci"
+      },
+      "0000:00:0d.2": {
+        "vendor": "0x8086",
+        "driver": "vfio-pci"
+      }
+    },
+    "after": {
+      "0000:02:00.0": {
+        "vendor": "0x10de",
+        "driver": "vfio-pci"
+      },
+      "0000:02:00.1": {
+        "vendor": "0x10de",
+        "driver": "vfio-pci"
+      },
+      "0000:00:0d.0": {
+        "vendor": "0x8086",
+        "driver": "vfio-pci"
+      },
+      "0000:00:0d.2": {
+        "vendor": "0x8086",
+        "driver": "vfio-pci"
+      }
+    },
+    "binding_sha256": "c609cd92cead2f539d3e2e4b380ccbfe6d05b754d89fd5db0d1fde6b2d367000"
+  },
+  {
+    "run": "/workspaces/kernels/20261102T071817Z-native-prefill-q0",
+    "entry": "_fwd_kernel",
+    "query_tokens": 0,
+    "effective_dynamic_shared": 65536,
+    "pass": false,
+    "image_sha256": "e6fec3b48c1659be9429b1aed80543e2483cb68f64a8954bea652ac30848fb76",
+    "boot_sha256": "29ab7f2c49f82244e22d57052d7842532646b1663473dbaf5320c5ffecc9de76",
+    "wall_seconds": 26.46129057498183,
+    "before": {
+      "0000:02:00.0": {
+        "vendor": "0x10de",
+        "driver": "vfio-pci"
+      },
+      "0000:02:00.1": {
+        "vendor": "0x10de",
+        "driver": "vfio-pci"
+      },
+      "0000:00:0d.0": {
+        "vendor": "0x8086",
+        "driver": "vfio-pci"
+      },
+      "0000:00:0d.2": {
+        "vendor": "0x8086",
+        "driver": "vfio-pci"
+      }
+    },
+    "after": {
+      "0000:02:00.0": {
+        "vendor": "0x10de",
+        "driver": "vfio-pci"
+      },
+      "0000:02:00.1": {
+        "vendor": "0x10de",
+        "driver": "vfio-pci"
+      },
+      "0000:00:0d.0": {
+        "vendor": "0x8086",
+        "driver": "vfio-pci"
+      },
+      "0000:00:0d.2": {
+        "vendor": "0x8086",
+        "driver": "vfio-pci"
+      }
+    },
+    "binding_sha256": "c609cd92cead2f539d3e2e4b380ccbfe6d05b754d89fd5db0d1fde6b2d367000"
+  },
+  {
+    "run": "/workspaces/kernels/20261102T072023Z-native-prefill-q0",
+    "entry": "_fwd_kernel",
+    "query_tokens": 0,
+    "effective_dynamic_shared": 65536,
+    "pass": false,
+    "image_sha256": "e65735e83d3d8ea77c58b50745f899e03ce6c0a7ab0521a32697cc047ce21661",
+    "boot_sha256": "4d22301fd1be2b7ed2a47d32aa99c5fe821d6bad22828827261b6fa638718194",
+    "wall_seconds": 26.414791424002033,
+    "before": {
+      "0000:02:00.0": {
+        "vendor": "0x10de",
+        "driver": "vfio-pci"
+      },
+      "0000:02:00.1": {
+        "vendor": "0x10de",
+        "driver": "vfio-pci"
+      },
+      "0000:00:0d.0": {
+        "vendor": "0x8086",
+        "driver": "vfio-pci"
+      },
+      "0000:00:0d.2": {
+        "vendor": "0x8086",
+        "driver": "vfio-pci"
+      }
+    },
+    "after": {
+      "0000:02:00.0": {
+        "vendor": "0x10de",
+        "driver": "vfio-pci"
+      },
+      "0000:02:00.1": {
+        "vendor": "0x10de",
+        "driver": "vfio-pci"
+      },
+      "0000:00:0d.0": {
+        "vendor": "0x8086",
+        "driver": "vfio-pci"
+      },
+      "0000:00:0d.2": {
+        "vendor": "0x8086",
+        "driver": "vfio-pci"
+      }
+    },
+    "binding_sha256": "c609cd92cead2f539d3e2e4b380ccbfe6d05b754d89fd5db0d1fde6b2d367000"
+  },
+  {
+    "run": "/workspaces/kernels/20261102T072319Z-native-prefill-q0",
+    "entry": "_fwd_kernel",
+    "query_tokens": 0,
+    "effective_dynamic_shared": 0,
+    "pass": true,
+    "image_sha256": "c80cb863b32944381409520b1cf095a02904a5f5d5f52cc7b103c0902e118771",
+    "boot_sha256": "0931de5de7d1204e5486529b3bdebd9b3b3ff5ac25d04357da91330eeac632a1",
+    "wall_seconds": 6.386486959992908,
+    "before": {
+      "0000:02:00.0": {
+        "vendor": "0x10de",
+        "driver": "vfio-pci"
+      },
+      "0000:02:00.1": {
+        "vendor": "0x10de",
+        "driver": "vfio-pci"
+      },
+      "0000:00:0d.0": {
+        "vendor": "0x8086",
+        "driver": "vfio-pci"
+      },
+      "0000:00:0d.2": {
+        "vendor": "0x8086",
+        "driver": "vfio-pci"
+      }
+    },
+    "after": {
+      "0000:02:00.0": {
+        "vendor": "0x10de",
+        "driver": "vfio-pci"
+      },
+      "0000:02:00.1": {
+        "vendor": "0x10de",
+        "driver": "vfio-pci"
+      },
+      "0000:00:0d.0": {
+        "vendor": "0x8086",
+        "driver": "vfio-pci"
+      },
+      "0000:00:0d.2": {
+        "vendor": "0x8086",
+        "driver": "vfio-pci"
+      }
+    },
+    "binding_sha256": "c609cd92cead2f539d3e2e4b380ccbfe6d05b754d89fd5db0d1fde6b2d367000"
+  },
+  {
+    "run": "/workspaces/kernels/20261102T072635Z-native-prefill-q0",
+    "entry": "_fwd_kernel",
+    "query_tokens": 0,
+    "effective_dynamic_shared": 65536,
+    "pass": false,
+    "image_sha256": "786ef81ea79b56138741f22c92ae37aae11a29003fa48f009d286366d57a271f",
+    "boot_sha256": "3ec10616d3f59d2ac0f3f73894ed1ba9fa0290e62851a348cdb66773c662f8c1",
+    "wall_seconds": 27.108392270019976,
+    "before": {
+      "0000:02:00.0": {
+        "vendor": "0x10de",
+        "driver": "vfio-pci"
+      },
+      "0000:02:00.1": {
+        "vendor": "0x10de",
+        "driver": "vfio-pci"
+      },
+      "0000:00:0d.0": {
+        "vendor": "0x8086",
+        "driver": "vfio-pci"
+      },
+      "0000:00:0d.2": {
+        "vendor": "0x8086",
+        "driver": "vfio-pci"
+      }
+    },
+    "after": {
+      "0000:02:00.0": {
+        "vendor": "0x10de",
+        "driver": "vfio-pci"
+      },
+      "0000:02:00.1": {
+        "vendor": "0x10de",
+        "driver": "vfio-pci"
+      },
+      "0000:00:0d.0": {
+        "vendor": "0x8086",
+        "driver": "vfio-pci"
+      },
+      "0000:00:0d.2": {
+        "vendor": "0x8086",
+        "driver": "vfio-pci"
+      }
+    },
+    "binding_sha256": "c609cd92cead2f539d3e2e4b380ccbfe6d05b754d89fd5db0d1fde6b2d367000"
+  },
+  {
+    "run": "/workspaces/kernels/20261102T073402Z-native-prefill-q0",
+    "entry": "_fwd_kernel",
+    "query_tokens": 0,
+    "effective_dynamic_shared": 65536,
+    "pass": false,
+    "image_sha256": "f7c6da33b2e533a7c63e3e6a5f0925d4400ec314307f0e739030e5efb13bd09a",
+    "boot_sha256": "adaac9edbdb1443b32b4d613fe325c9d49cf5e8c455b23256ff9228f14c003e8",
+    "wall_seconds": 26.46887705998961,
+    "before": {
+      "0000:02:00.0": {
+        "vendor": "0x10de",
+        "driver": "vfio-pci"
+      },
+      "0000:02:00.1": {
+        "vendor": "0x10de",
+        "driver": "vfio-pci"
+      },
+      "0000:00:0d.0": {
+        "vendor": "0x8086",
+        "driver": "vfio-pci"
+      },
+      "0000:00:0d.2": {
+        "vendor": "0x8086",
+        "driver": "vfio-pci"
+      }
+    },
+    "after": {
+      "0000:02:00.0": {
+        "vendor": "0x10de",
+        "driver": "vfio-pci"
+      },
+      "0000:02:00.1": {
+        "vendor": "0x10de",
+        "driver": "vfio-pci"
+      },
+      "0000:00:0d.0": {
+        "vendor": "0x8086",
+        "driver": "vfio-pci"
+      },
+      "0000:00:0d.2": {
+        "vendor": "0x8086",
+        "driver": "vfio-pci"
+      }
+    },
+    "binding_sha256": "c609cd92cead2f539d3e2e4b380ccbfe6d05b754d89fd5db0d1fde6b2d367000"
+  },
+  {
+    "run": "/workspaces/kernels/20261102T074950Z-native-prefill-q0",
+    "entry": "_fwd_kernel",
+    "query_tokens": 0,
+    "effective_dynamic_shared": 65536,
+    "pass": true,
+    "image_sha256": "20585f307fd70c10244da4d758348b0dde1a1651e3dcb8ddb2af2c49aa9602b7",
+    "boot_sha256": "136511bfdffbca067730d0b33ece9c46a51714273b5516ef8c227fd987faeffe",
+    "wall_seconds": 6.441931120993104,
+    "before": {
+      "0000:02:00.0": {
+        "vendor": "0x10de",
+        "driver": "vfio-pci"
+      },
+      "0000:02:00.1": {
+        "vendor": "0x10de",
+        "driver": "vfio-pci"
+      },
+      "0000:00:0d.0": {
+        "vendor": "0x8086",
+        "driver": "vfio-pci"
+      },
+      "0000:00:0d.2": {
+        "vendor": "0x8086",
+        "driver": "vfio-pci"
+      }
+    },
+    "after": {
+      "0000:02:00.0": {
+        "vendor": "0x10de",
+        "driver": "vfio-pci"
+      },
+      "0000:02:00.1": {
+        "vendor": "0x10de",
+        "driver": "vfio-pci"
+      },
+      "0000:00:0d.0": {
+        "vendor": "0x8086",
+        "driver": "vfio-pci"
+      },
+      "0000:00:0d.2": {
+        "vendor": "0x8086",
+        "driver": "vfio-pci"
+      }
+    },
+    "binding_sha256": "c609cd92cead2f539d3e2e4b380ccbfe6d05b754d89fd5db0d1fde6b2d367000"
+  },
+  {
+    "run": "/workspaces/kernels/20261102T083215Z-native-prefill",
+    "entry": "_fwd_kernel",
+    "query_tokens": 128,
+    "effective_dynamic_shared": 65536,
+    "pass": true,
+    "image_sha256": "8f38c384b731227c5d2efffd33ca0d611c5d3c9e4385644c27c4e89a77630f63",
+    "boot_sha256": "f77cbae0453d5c1a573e5df09d5b358de3c7f5495bf65a959bddca663bba35c2",
+    "wall_seconds": 205.26314091001404,
+    "before": {
+      "0000:02:00.0": {
+        "vendor": "0x10de",
+        "driver": "vfio-pci"
+      },
+      "0000:02:00.1": {
+        "vendor": "0x10de",
+        "driver": "vfio-pci"
+      },
+      "0000:00:0d.0": {
+        "vendor": "0x8086",
+        "driver": "vfio-pci"
+      },
+      "0000:00:0d.2": {
+        "vendor": "0x8086",
+        "driver": "vfio-pci"
+      }
+    },
+    "after": {
+      "0000:02:00.0": {
+        "vendor": "0x10de",
+        "driver": "vfio-pci"
+      },
+      "0000:02:00.1": {
+        "vendor": "0x10de",
+        "driver": "vfio-pci"
+      },
+      "0000:00:0d.0": {
+        "vendor": "0x8086",
+        "driver": "vfio-pci"
+      },
+      "0000:00:0d.2": {
+        "vendor": "0x8086",
+        "driver": "vfio-pci"
+      }
+    },
+    "binding_sha256": "c609cd92cead2f539d3e2e4b380ccbfe6d05b754d89fd5db0d1fde6b2d367000"
+  },
+  {
+    "run": "/workspaces/kernels/20261102T085243Z-native-prefill",
+    "entry": "_fwd_kernel",
+    "query_tokens": 128,
+    "effective_dynamic_shared": 65536,
+    "pass": true,
+    "image_sha256": "d77508e003e4e287f3c506db9fd711581d7930699a2d3212c3ed1ec392f6df6f",
+    "boot_sha256": "c3b2fc3e0900652b1d94d2ef79de9bdc8b24b31b799f92ad71367fd307b3f159",
+    "wall_seconds": 6.382519103994127,
+    "before": {
+      "0000:02:00.0": {
+        "vendor": "0x10de",
+        "driver": "vfio-pci"
+      },
+      "0000:02:00.1": {
+        "vendor": "0x10de",
+        "driver": "vfio-pci"
+      },
+      "0000:00:0d.0": {
+        "vendor": "0x8086",
+        "driver": "vfio-pci"
+      },
+      "0000:00:0d.2": {
+        "vendor": "0x8086",
+        "driver": "vfio-pci"
+      }
+    },
+    "after": {
+      "0000:02:00.0": {
+        "vendor": "0x10de",
+        "driver": "vfio-pci"
+      },
+      "0000:02:00.1": {
+        "vendor": "0x10de",
+        "driver": "vfio-pci"
+      },
+      "0000:00:0d.0": {
+        "vendor": "0x8086",
+        "driver": "vfio-pci"
+      },
+      "0000:00:0d.2": {
+        "vendor": "0x8086",
+        "driver": "vfio-pci"
+      }
+    },
+    "binding_sha256": "c609cd92cead2f539d3e2e4b380ccbfe6d05b754d89fd5db0d1fde6b2d367000"
   }
 ]

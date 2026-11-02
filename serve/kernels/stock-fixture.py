@@ -80,12 +80,14 @@ call('cuMemcpyDtoH_v2',[ptr,u64,c.c_size_t],c.cast(cb,ptr),base.value+0x80000,le
 code_gpu=(bits(qmd,1055,1024)<<4)|(bits(qmd,1076,1056)<<36)
 from inventory import elf_sections
 text=elf_sections(Path(binding['cubin']))[0]['.text.'+binding['entry']]['data']
-observe_internal(code_gpu,base.value+0x80000,len(text))
-code=(c.c_ubyte*len(text))()
-call('cuMemcpyDtoH_v2',[ptr,u64,c.c_size_t],c.cast(code,ptr),base.value+0x80000,len(code))
+observe_internal(code_gpu-128,base.value+0x80000,len(text)+128)
+code_with_prefix=(c.c_ubyte*(len(text)+128))()
+call('cuMemcpyDtoH_v2',[ptr,u64,c.c_size_t],c.cast(code_with_prefix,ptr),base.value+0x80000,len(code_with_prefix))
+prefix=bytes(code_with_prefix)[:128];code=bytes(code_with_prefix)[128:]
+(run/'runtime-code-prefix.bin').write_bytes(prefix)
 (run/'runtime-text.bin').write_bytes(bytes(code))
 import hashlib
-runtime_text={'gpu_address':code_gpu,'bytes':len(code),'cubin_text_sha256':hashlib.sha256(text).hexdigest(),
+runtime_text={'prefix_hex':prefix.hex(),'gpu_address':code_gpu,'bytes':len(code),'cubin_text_sha256':hashlib.sha256(text).hexdigest(),
               'gpu_text_sha256':hashlib.sha256(bytes(code)).hexdigest(),'equal':bytes(code)==text,
               'different_byte_count':sum(a!=b for a,b in zip(bytes(code),text))}
 (run/'runtime-abi.json').write_text(json.dumps({'runtime_text':runtime_text,'cbuf_gpu':cb_gpu,'qmd_hex':qmd.hex(),'fixture_base':base.value,'uniform_descriptor_0x358':struct.unpack_from('<Q',bytes(cb),0x358)[0]},indent=2)+'\n')

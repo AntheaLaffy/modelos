@@ -25,8 +25,17 @@ make -C "$src" O="$out" LLVM=1 olddefconfig
 make -C "$src" O="$out" LLVM=1 -j4 prepare
 probe_flags=$(sh "$nv/kernel-open/conftest.sh" clang x86_64 "$src" "$out" build_cflags)
 probe_flags+=" -I$out/drivers/modelos-nvidia -I$nv/kernel-open"
-make -C "$src" O="$out" LLVM=1 -j4 NV_CFLAGS_FROM_CONFTEST="$probe_flags" drivers/modelos-nvidia/
-make -C "$src" O="$out" LLVM=1 -j4 NV_CFLAGS_FROM_CONFTEST="$probe_flags" bzImage vmlinux
+python3 - <<'COMPILERPY'
+from pathlib import Path
+import re,subprocess
+text=Path('/workspaces/kernels/native/include/generated/compile.h').read_text()
+kernel=re.search(r'clang version (\d+\.\d+\.\d+)',text)[1]
+actual=subprocess.check_output(['clang','-dumpversion'],text=True).strip()
+assert kernel==actual,(kernel,actual)
+print('KERNEL_COMPILER_MATCH',kernel)
+COMPILERPY
+make -C "$src" O="$out" LLVM=1 -j4 IGNORE_CC_MISMATCH=1 NV_CFLAGS_FROM_CONFTEST="$probe_flags" drivers/modelos-nvidia/
+make -C "$src" O="$out" LLVM=1 -j4 IGNORE_CC_MISMATCH=1 NV_CFLAGS_FROM_CONFTEST="$probe_flags" bzImage vmlinux
 python3 kernel/audit-entry.py "$out/vmlinux" > /workspaces/kernels/native-entry-audit.json
 cp /workspaces/kernels/launch.c.patch serve/kernels/native-launch.patch
 cp /workspaces/kernels/replay.c.patch serve/kernels/native-memory.patch

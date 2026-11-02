@@ -1,455 +1,872 @@
 {
-  "entry": "_small_copy_kernel",
+  "entry": "_fwd_kernel",
+  "query_tokens": 128,
+  "effective_dynamic_shared": 65536,
   "source_launch": {
-    "name": "_small_copy_kernel",
-    "hash": "66f56bd1f5853a91e2842cc0f91bf6cb96121b34dc5f3b7639e7c80fed410a04",
-    "phase": "startup",
-    "function": 1675241568,
-    "module_id": 60,
+    "name": "_fwd_kernel",
+    "hash": "3afca24739b5f3f0be853db20a7a8512d3db05a4cebff11e49571914c35b075e",
+    "phase": "128-128-b1",
+    "function": 1324476272,
+    "module_id": 45,
     "module_load_events": 1,
-    "source": "/workspaces/venvs/perf-sglang/lib/python3.12/site-packages/sglang/kernels/ops/memory/small_copy.py",
-    "line": 6,
+    "source": "/workspaces/venvs/perf-sglang/lib/python3.12/site-packages/sglang/kernels/ops/attention/extend_attention.py",
+    "line": 374,
     "grid": [
-      3,
       1,
-      1
+      16,
+      2
     ],
     "block": [
-      128,
+      256,
       1,
       1
     ],
-    "registers": 24,
-    "shared": 0,
-    "cubin_sha256": "e2831577dedf8ee5ac51c5ba116bfcac266cb8534ca31a70dd4f16dc472a370a",
+    "registers": 255,
+    "shared": 65536,
+    "cubin_sha256": "f19de7d914e67fbcf34431281822b99a2dc4c859c96bb5ac1c7f6fdff284af0d",
     "signature": {
-      "sources": [
-        "*i64",
-        "*i64",
-        "*i64"
-      ],
-      "destinations": [
-        "*i64",
-        "*i64",
-        "*i64"
-      ],
-      "sizes": [
-        "i32",
-        "i32",
-        "i32"
-      ],
-      "cols": [
-        "i32",
-        "i32",
-        "i32"
-      ],
-      "source_strides": [
-        [
-          "i32",
-          "constexpr"
-        ],
-        [
-          "i32",
-          "constexpr"
-        ],
-        [
-          "i32",
-          "constexpr"
-        ]
-      ],
-      "dest_strides": [
-        [
-          "i32",
-          "constexpr"
-        ],
-        [
-          "i32",
-          "constexpr"
-        ],
-        [
-          "i32",
-          "constexpr"
-        ]
-      ],
-      "BIT_WIDTHS": "constexpr",
-      "BLOCK": "constexpr"
+      "Q_Extend": "*bf16",
+      "K_Extend": "*bf16",
+      "V_Extend": "*bf16",
+      "O_Extend": "*bf16",
+      "LSE_Extend": "constexpr",
+      "K_Buffer": "*bf16",
+      "V_Buffer": "*bf16",
+      "qo_indptr": "*i64",
+      "kv_indptr": "*i32",
+      "kv_indices": "*i64",
+      "mask_ptr": "constexpr",
+      "mask_indptr": "constexpr",
+      "sink_ptr": "constexpr",
+      "window_kv_offset_ptr": "constexpr",
+      "sm_scale": "fp32",
+      "k_scale": "fp32",
+      "v_scale": "fp32",
+      "kv_group_num": "i32",
+      "stride_qbs": "i32",
+      "stride_qh": "i32",
+      "stride_kbs": "i32",
+      "stride_kh": "i32",
+      "stride_vbs": "i32",
+      "stride_vh": "i32",
+      "stride_obs": "i32",
+      "stride_oh": "i32",
+      "stride_lse_bs": "i32",
+      "stride_lse_h": "i32",
+      "stride_buf_kbs": "i32",
+      "stride_buf_kh": "i32",
+      "stride_buf_vbs": "i32",
+      "stride_buf_vh": "i32",
+      "stride_buf_kpage": "i32",
+      "stride_buf_ktok": "i32",
+      "stride_buf_vpage": "i32",
+      "stride_buf_vtok": "i32",
+      "compact_batch_size": "constexpr",
+      "SLIDING_WINDOW_SIZE": "constexpr",
+      "logit_cap": "constexpr",
+      "xai_temperature_len": "constexpr",
+      "Lq": "constexpr",
+      "Lv": "constexpr",
+      "BLOCK_DMODEL": "constexpr",
+      "BLOCK_DPE": "constexpr",
+      "BLOCK_DV": "constexpr",
+      "BLOCK_M": "constexpr",
+      "BLOCK_N": "constexpr",
+      "BLOCK_N_PREFIX": "constexpr",
+      "USE_CUSTOM_MASK": "constexpr",
+      "IS_CAUSAL": "constexpr",
+      "SKIP_PREFIX_CUSTOM_MASK": "constexpr",
+      "STORE_LSE": "constexpr",
+      "SKIP_PREFIX": "constexpr",
+      "SKIP_EXTEND": "constexpr",
+      "STORE_TRANSPOSE": "constexpr",
+      "HAS_SINK": "constexpr",
+      "USE_COMPACT_TILE_GRID": "constexpr",
+      "USE_EXP2": "constexpr",
+      "USE_FP8_PREFIX": "constexpr",
+      "USE_FP8_EXTEND": "constexpr",
+      "FP8_MAX": "constexpr",
+      "IS_GFX1250": "constexpr",
+      "PAGE_SIZE": "constexpr",
+      "IDENTITY_KV_INDICES": "constexpr",
+      "SCORE_MOD": "constexpr",
+      "Aux0": "constexpr",
+      "aux0_stride_t": "i32",
+      "aux0_stride_h": "i32",
+      "aux0_len": "i32"
     },
     "constants": {
-      "(4, 0, 1)": 1,
-      "(4, 1, 1)": 1,
-      "(4, 2, 1)": 1,
-      "(5, 0, 1)": 1,
-      "(5, 1, 1)": 1,
-      "(5, 2, 1)": 1,
-      "(6,)": [
-        64,
-        64,
-        64
-      ],
-      "(7,)": 256
+      "(4,)": null,
+      "(10,)": null,
+      "(11,)": null,
+      "(12,)": null,
+      "(13,)": null,
+      "(36,)": 1,
+      "(37,)": -1,
+      "(38,)": 0.0,
+      "(39,)": -1,
+      "(40,)": 128,
+      "(41,)": 128,
+      "(42,)": 128,
+      "(43,)": 0,
+      "(44,)": 128,
+      "(45,)": 64,
+      "(46,)": 128,
+      "(47,)": 128,
+      "(48,)": false,
+      "(49,)": true,
+      "(50,)": true,
+      "(51,)": false,
+      "(52,)": false,
+      "(53,)": false,
+      "(54,)": false,
+      "(55,)": false,
+      "(56,)": false,
+      "(57,)": false,
+      "(58,)": false,
+      "(59,)": false,
+      "(60,)": 1.0,
+      "(61,)": false,
+      "(62,)": 1,
+      "(63,)": false,
+      "(64,)": null,
+      "(65,)": null
     },
     "arguments": {
-      "sources": [
-        {
-          "pointer": 140531864698880,
-          "shape": [
-            6
-          ],
-          "stride": [
-            1
-          ],
-          "dtype": "torch.int64"
-        },
-        {
-          "pointer": 140531864700416,
-          "shape": [
-            6
-          ],
-          "stride": [
-            1
-          ],
-          "dtype": "torch.int64"
-        },
-        {
-          "pointer": 140559297708032,
-          "shape": [
-            6
-          ],
-          "stride": [
-            1
-          ],
-          "dtype": "torch.int64"
-        }
-      ],
-      "destinations": [
-        {
-          "pointer": 140564733518848,
-          "shape": [
-            6
-          ],
-          "stride": [
-            1
-          ],
-          "dtype": "torch.int64"
-        },
-        {
-          "pointer": 140564733650432,
-          "shape": [
-            6
-          ],
-          "stride": [
-            1
-          ],
-          "dtype": "torch.int64"
-        },
-        {
-          "pointer": 140564733584384,
-          "shape": [
-            6
-          ],
-          "stride": [
-            1
-          ],
-          "dtype": "torch.int64"
-        }
-      ],
-      "sizes": [
-        6,
-        6,
-        6
-      ],
-      "cols": [
-        6,
-        6,
-        6
-      ],
-      "source_strides": [
-        [
-          0,
+      "Q_Extend": {
+        "pointer": 140535956766720,
+        "shape": [
+          128,
+          16,
+          128
+        ],
+        "stride": [
+          4096,
+          128,
           1
         ],
-        [
-          0,
+        "dtype": "torch.bfloat16"
+      },
+      "K_Extend": {
+        "pointer": 140531864702976,
+        "shape": [
+          128,
+          8,
+          128
+        ],
+        "stride": [
+          1024,
+          128,
           1
         ],
-        [
-          0,
-          1
-        ]
-      ],
-      "dest_strides": [
-        [
-          0,
+        "dtype": "torch.bfloat16"
+      },
+      "V_Extend": {
+        "pointer": 140531864965120,
+        "shape": [
+          128,
+          8,
+          128
+        ],
+        "stride": [
+          1024,
+          128,
           1
         ],
-        [
-          0,
+        "dtype": "torch.bfloat16"
+      },
+      "O_Extend": {
+        "pointer": 140535957815296,
+        "shape": [
+          128,
+          16,
+          128
+        ],
+        "stride": [
+          2048,
+          128,
           1
         ],
-        [
-          0,
+        "dtype": "torch.bfloat16"
+      },
+      "LSE_Extend": null,
+      "K_Buffer": {
+        "pointer": 140558341242880,
+        "shape": [
+          233512,
+          8,
+          128
+        ],
+        "stride": [
+          1024,
+          128,
           1
-        ]
-      ],
-      "BIT_WIDTHS": [
-        64,
-        64,
-        64
-      ],
-      "BLOCK": 256
+        ],
+        "dtype": "torch.bfloat16"
+      },
+      "V_Buffer": {
+        "pointer": 140558819475456,
+        "shape": [
+          233512,
+          8,
+          128
+        ],
+        "stride": [
+          1024,
+          128,
+          1
+        ],
+        "dtype": "torch.bfloat16"
+      },
+      "qo_indptr": {
+        "pointer": 140564733512704,
+        "shape": [
+          2
+        ],
+        "stride": [
+          1
+        ],
+        "dtype": "torch.int64"
+      },
+      "kv_indptr": {
+        "pointer": 140564733511680,
+        "shape": [
+          2
+        ],
+        "stride": [
+          1
+        ],
+        "dtype": "torch.int32"
+      },
+      "kv_indices": {
+        "pointer": 0,
+        "shape": [
+          0
+        ],
+        "stride": [
+          1
+        ],
+        "dtype": "torch.int64"
+      },
+      "mask_ptr": null,
+      "mask_indptr": null,
+      "sink_ptr": null,
+      "window_kv_offset_ptr": null,
+      "sm_scale": 0.08838834764831845,
+      "k_scale": 1.0,
+      "v_scale": 1.0,
+      "kv_group_num": 2,
+      "stride_qbs": 4096,
+      "stride_qh": 128,
+      "stride_kbs": 1024,
+      "stride_kh": 128,
+      "stride_vbs": 1024,
+      "stride_vh": 128,
+      "stride_obs": 2048,
+      "stride_oh": 128,
+      "stride_lse_bs": 0,
+      "stride_lse_h": 0,
+      "stride_buf_kbs": 1024,
+      "stride_buf_kh": 128,
+      "stride_buf_vbs": 1024,
+      "stride_buf_vh": 128,
+      "stride_buf_kpage": 1024,
+      "stride_buf_ktok": 1024,
+      "stride_buf_vpage": 1024,
+      "stride_buf_vtok": 1024,
+      "compact_batch_size": 1,
+      "SLIDING_WINDOW_SIZE": -1,
+      "logit_cap": 0.0,
+      "xai_temperature_len": -1,
+      "Lq": 128,
+      "Lv": 128,
+      "BLOCK_DMODEL": 128,
+      "BLOCK_DPE": 0,
+      "BLOCK_DV": 128,
+      "BLOCK_M": 64,
+      "BLOCK_N": 128,
+      "BLOCK_N_PREFIX": 128,
+      "USE_CUSTOM_MASK": false,
+      "IS_CAUSAL": true,
+      "SKIP_PREFIX_CUSTOM_MASK": true,
+      "STORE_LSE": false,
+      "SKIP_PREFIX": false,
+      "SKIP_EXTEND": false,
+      "STORE_TRANSPOSE": false,
+      "HAS_SINK": false,
+      "USE_COMPACT_TILE_GRID": false,
+      "USE_EXP2": false,
+      "USE_FP8_PREFIX": false,
+      "USE_FP8_EXTEND": false,
+      "FP8_MAX": 1.0,
+      "IS_GFX1250": false,
+      "PAGE_SIZE": 1,
+      "IDENTITY_KV_INDICES": false,
+      "SCORE_MOD": null,
+      "Aux0": null,
+      "aux0_stride_t": 0,
+      "aux0_stride_h": 0,
+      "aux0_len": 0
     },
     "pid": 229
   },
   "fixture_launch": {
-    "name": "_small_copy_kernel",
-    "hash": "66f56bd1f5853a91e2842cc0f91bf6cb96121b34dc5f3b7639e7c80fed410a04",
-    "phase": "startup",
-    "function": 1675241568,
-    "module_id": 60,
+    "name": "_fwd_kernel",
+    "hash": "3afca24739b5f3f0be853db20a7a8512d3db05a4cebff11e49571914c35b075e",
+    "phase": "128-128-b1",
+    "function": 1324476272,
+    "module_id": 45,
     "module_load_events": 1,
-    "source": "/workspaces/venvs/perf-sglang/lib/python3.12/site-packages/sglang/kernels/ops/memory/small_copy.py",
-    "line": 6,
+    "source": "/workspaces/venvs/perf-sglang/lib/python3.12/site-packages/sglang/kernels/ops/attention/extend_attention.py",
+    "line": 374,
     "grid": [
-      3,
       1,
-      1
+      16,
+      2
     ],
     "block": [
-      128,
+      256,
       1,
       1
     ],
-    "registers": 24,
-    "shared": 0,
-    "cubin_sha256": "e2831577dedf8ee5ac51c5ba116bfcac266cb8534ca31a70dd4f16dc472a370a",
+    "registers": 255,
+    "shared": 65536,
+    "cubin_sha256": "f19de7d914e67fbcf34431281822b99a2dc4c859c96bb5ac1c7f6fdff284af0d",
     "signature": {
-      "source0": "*i64",
-      "source1": "*i64",
-      "source2": "*i64",
-      "dest0": "*i64",
-      "dest1": "*i64",
-      "dest2": "*i64",
-      "size0": "i32",
-      "size1": "i32",
-      "size2": "i32",
-      "cols0": "i32",
-      "cols1": "i32",
-      "cols2": "i32",
-      "stride0": "i32",
-      "stride1": "i32",
-      "stride2": "i32",
-      "stride3": "i32",
-      "stride4": "i32",
-      "stride5": "i32"
+      "Q_Extend": "*bf16",
+      "K_Extend": "*bf16",
+      "V_Extend": "*bf16",
+      "O_Extend": "*bf16",
+      "LSE_Extend": "constexpr",
+      "K_Buffer": "*bf16",
+      "V_Buffer": "*bf16",
+      "qo_indptr": "*i64",
+      "kv_indptr": "*i32",
+      "kv_indices": "*i64",
+      "mask_ptr": "constexpr",
+      "mask_indptr": "constexpr",
+      "sink_ptr": "constexpr",
+      "window_kv_offset_ptr": "constexpr",
+      "sm_scale": "fp32",
+      "k_scale": "fp32",
+      "v_scale": "fp32",
+      "kv_group_num": "i32",
+      "stride_qbs": "i32",
+      "stride_qh": "i32",
+      "stride_kbs": "i32",
+      "stride_kh": "i32",
+      "stride_vbs": "i32",
+      "stride_vh": "i32",
+      "stride_obs": "i32",
+      "stride_oh": "i32",
+      "stride_lse_bs": "i32",
+      "stride_lse_h": "i32",
+      "stride_buf_kbs": "i32",
+      "stride_buf_kh": "i32",
+      "stride_buf_vbs": "i32",
+      "stride_buf_vh": "i32",
+      "stride_buf_kpage": "i32",
+      "stride_buf_ktok": "i32",
+      "stride_buf_vpage": "i32",
+      "stride_buf_vtok": "i32",
+      "compact_batch_size": "constexpr",
+      "SLIDING_WINDOW_SIZE": "constexpr",
+      "logit_cap": "constexpr",
+      "xai_temperature_len": "constexpr",
+      "Lq": "constexpr",
+      "Lv": "constexpr",
+      "BLOCK_DMODEL": "constexpr",
+      "BLOCK_DPE": "constexpr",
+      "BLOCK_DV": "constexpr",
+      "BLOCK_M": "constexpr",
+      "BLOCK_N": "constexpr",
+      "BLOCK_N_PREFIX": "constexpr",
+      "USE_CUSTOM_MASK": "constexpr",
+      "IS_CAUSAL": "constexpr",
+      "SKIP_PREFIX_CUSTOM_MASK": "constexpr",
+      "STORE_LSE": "constexpr",
+      "SKIP_PREFIX": "constexpr",
+      "SKIP_EXTEND": "constexpr",
+      "STORE_TRANSPOSE": "constexpr",
+      "HAS_SINK": "constexpr",
+      "USE_COMPACT_TILE_GRID": "constexpr",
+      "USE_EXP2": "constexpr",
+      "USE_FP8_PREFIX": "constexpr",
+      "USE_FP8_EXTEND": "constexpr",
+      "FP8_MAX": "constexpr",
+      "IS_GFX1250": "constexpr",
+      "PAGE_SIZE": "constexpr",
+      "IDENTITY_KV_INDICES": "constexpr",
+      "SCORE_MOD": "constexpr",
+      "Aux0": "constexpr",
+      "aux0_stride_t": "i32",
+      "aux0_stride_h": "i32",
+      "aux0_len": "i32"
     },
-    "constants": {},
+    "constants": {
+      "(4,)": null,
+      "(10,)": null,
+      "(11,)": null,
+      "(12,)": null,
+      "(13,)": null,
+      "(36,)": 1,
+      "(37,)": -1,
+      "(38,)": 0.0,
+      "(39,)": -1,
+      "(40,)": 128,
+      "(41,)": 128,
+      "(42,)": 128,
+      "(43,)": 0,
+      "(44,)": 128,
+      "(45,)": 64,
+      "(46,)": 128,
+      "(47,)": 128,
+      "(48,)": false,
+      "(49,)": true,
+      "(50,)": true,
+      "(51,)": false,
+      "(52,)": false,
+      "(53,)": false,
+      "(54,)": false,
+      "(55,)": false,
+      "(56,)": false,
+      "(57,)": false,
+      "(58,)": false,
+      "(59,)": false,
+      "(60,)": 1.0,
+      "(61,)": false,
+      "(62,)": 1,
+      "(63,)": false,
+      "(64,)": null,
+      "(65,)": null
+    },
     "arguments": {
-      "source0": {
+      "Q_Extend": {
+        "pointer": 140535956766720,
         "shape": [
-          32
+          128,
+          16,
+          128
+        ],
+        "stride": [
+          4096,
+          128,
+          1
+        ],
+        "dtype": "torch.bfloat16"
+      },
+      "K_Extend": {
+        "pointer": 140531864702976,
+        "shape": [
+          128,
+          8,
+          128
+        ],
+        "stride": [
+          1024,
+          128,
+          1
+        ],
+        "dtype": "torch.bfloat16"
+      },
+      "V_Extend": {
+        "pointer": 140531864965120,
+        "shape": [
+          128,
+          8,
+          128
+        ],
+        "stride": [
+          1024,
+          128,
+          1
+        ],
+        "dtype": "torch.bfloat16"
+      },
+      "O_Extend": {
+        "pointer": 140535957815296,
+        "shape": [
+          128,
+          16,
+          128
+        ],
+        "stride": [
+          2048,
+          128,
+          1
+        ],
+        "dtype": "torch.bfloat16"
+      },
+      "LSE_Extend": null,
+      "K_Buffer": {
+        "pointer": 140558341242880,
+        "shape": [
+          233512,
+          8,
+          128
+        ],
+        "stride": [
+          1024,
+          128,
+          1
+        ],
+        "dtype": "torch.bfloat16"
+      },
+      "V_Buffer": {
+        "pointer": 140558819475456,
+        "shape": [
+          233512,
+          8,
+          128
+        ],
+        "stride": [
+          1024,
+          128,
+          1
+        ],
+        "dtype": "torch.bfloat16"
+      },
+      "qo_indptr": {
+        "pointer": 140564733512704,
+        "shape": [
+          2
         ],
         "stride": [
           1
         ],
         "dtype": "torch.int64"
       },
-      "source1": {
+      "kv_indptr": {
+        "pointer": 140564733511680,
         "shape": [
-          32
+          2
+        ],
+        "stride": [
+          1
+        ],
+        "dtype": "torch.int32"
+      },
+      "kv_indices": {
+        "pointer": 0,
+        "shape": [
+          0
         ],
         "stride": [
           1
         ],
         "dtype": "torch.int64"
       },
-      "source2": {
-        "shape": [
-          32
-        ],
-        "stride": [
-          1
-        ],
-        "dtype": "torch.int64"
-      },
-      "dest0": {
-        "shape": [
-          32
-        ],
-        "stride": [
-          1
-        ],
-        "dtype": "torch.int64"
-      },
-      "dest1": {
-        "shape": [
-          32
-        ],
-        "stride": [
-          1
-        ],
-        "dtype": "torch.int64"
-      },
-      "dest2": {
-        "shape": [
-          32
-        ],
-        "stride": [
-          1
-        ],
-        "dtype": "torch.int64"
-      },
-      "size0": 32,
-      "size1": 32,
-      "size2": 32,
-      "cols0": 32,
-      "cols1": 32,
-      "cols2": 32,
-      "stride0": 0,
-      "stride1": 0,
-      "stride2": 0,
-      "stride3": 0,
-      "stride4": 0,
-      "stride5": 0
+      "mask_ptr": null,
+      "mask_indptr": null,
+      "sink_ptr": null,
+      "window_kv_offset_ptr": null,
+      "sm_scale": 0.08838834764831845,
+      "k_scale": 1.0,
+      "v_scale": 1.0,
+      "kv_group_num": 2,
+      "stride_qbs": 4096,
+      "stride_qh": 128,
+      "stride_kbs": 1024,
+      "stride_kh": 128,
+      "stride_vbs": 1024,
+      "stride_vh": 128,
+      "stride_obs": 2048,
+      "stride_oh": 128,
+      "stride_lse_bs": 0,
+      "stride_lse_h": 0,
+      "stride_buf_kbs": 1024,
+      "stride_buf_kh": 128,
+      "stride_buf_vbs": 1024,
+      "stride_buf_vh": 128,
+      "stride_buf_kpage": 1024,
+      "stride_buf_ktok": 1024,
+      "stride_buf_vpage": 1024,
+      "stride_buf_vtok": 1024,
+      "compact_batch_size": 1,
+      "SLIDING_WINDOW_SIZE": -1,
+      "logit_cap": 0.0,
+      "xai_temperature_len": -1,
+      "Lq": 128,
+      "Lv": 128,
+      "BLOCK_DMODEL": 128,
+      "BLOCK_DPE": 0,
+      "BLOCK_DV": 128,
+      "BLOCK_M": 64,
+      "BLOCK_N": 128,
+      "BLOCK_N_PREFIX": 128,
+      "USE_CUSTOM_MASK": false,
+      "IS_CAUSAL": true,
+      "SKIP_PREFIX_CUSTOM_MASK": true,
+      "STORE_LSE": false,
+      "SKIP_PREFIX": false,
+      "SKIP_EXTEND": false,
+      "STORE_TRANSPOSE": false,
+      "HAS_SINK": false,
+      "USE_COMPACT_TILE_GRID": false,
+      "USE_EXP2": false,
+      "USE_FP8_PREFIX": false,
+      "USE_FP8_EXTEND": false,
+      "FP8_MAX": 1.0,
+      "IS_GFX1250": false,
+      "PAGE_SIZE": 1,
+      "IDENTITY_KV_INDICES": false,
+      "SCORE_MOD": null,
+      "Aux0": null,
+      "aux0_stride_t": 0,
+      "aux0_stride_h": 0,
+      "aux0_len": 0
     },
     "pid": 229
   },
-  "fixture_marker": "L1_PRODUCTION_COPY_PASS",
+  "fixture_marker": "L1_PRODUCTION_PREFILL_PASS",
   "bindings": [
     [
       0,
       8,
       1048576,
       true,
-      "source0"
+      "Q_Extend"
     ],
     [
       8,
       8,
-      1048832,
+      2093056,
       true,
-      "source1"
+      "K_Extend"
     ],
     [
       16,
       8,
-      1049088,
+      2355200,
       true,
-      "source2"
+      "V_Extend"
     ],
     [
       24,
       8,
-      1049344,
+      2617344,
       true,
-      "dest0"
+      "O_Extend"
     ],
     [
       32,
       8,
-      1049600,
+      3141632,
       true,
-      "dest1"
+      "K_Buffer"
     ],
     [
       40,
       8,
-      1049856,
+      3141888,
       true,
-      "dest2"
+      "V_Buffer"
     ],
     [
       48,
-      4,
-      32,
-      false,
-      "size0"
-    ],
-    [
-      52,
-      4,
-      32,
-      false,
-      "size1"
+      8,
+      3142144,
+      true,
+      "qo_indptr"
     ],
     [
       56,
-      4,
-      32,
-      false,
-      "size2"
-    ],
-    [
-      60,
-      4,
-      32,
-      false,
-      "cols0"
+      8,
+      3142400,
+      true,
+      "kv_indptr"
     ],
     [
       64,
-      4,
-      32,
-      false,
-      "cols1"
-    ],
-    [
-      68,
-      4,
-      32,
-      false,
-      "cols2"
+      8,
+      3142656,
+      true,
+      "kv_indices"
     ],
     [
       72,
       4,
-      0,
+      1035273459,
       false,
-      "stride0"
+      "sm_scale"
     ],
     [
       76,
       4,
-      0,
+      1065353216,
       false,
-      "stride1"
+      "k_scale"
     ],
     [
       80,
       4,
-      0,
+      1065353216,
       false,
-      "stride2"
+      "v_scale"
     ],
     [
       84,
       4,
-      0,
+      2,
       false,
-      "stride3"
+      "kv_group_num"
     ],
     [
       88,
       4,
-      0,
+      4096,
       false,
-      "stride4"
+      "stride_qbs"
     ],
     [
       92,
       4,
-      0,
+      128,
       false,
-      "stride5"
+      "stride_qh"
     ],
     [
       96,
+      4,
+      1024,
+      false,
+      "stride_kbs"
+    ],
+    [
+      100,
+      4,
+      128,
+      false,
+      "stride_kh"
+    ],
+    [
+      104,
+      4,
+      1024,
+      false,
+      "stride_vbs"
+    ],
+    [
+      108,
+      4,
+      128,
+      false,
+      "stride_vh"
+    ],
+    [
+      112,
+      4,
+      2048,
+      false,
+      "stride_obs"
+    ],
+    [
+      116,
+      4,
+      128,
+      false,
+      "stride_oh"
+    ],
+    [
+      120,
+      4,
+      0,
+      false,
+      "stride_lse_bs"
+    ],
+    [
+      124,
+      4,
+      0,
+      false,
+      "stride_lse_h"
+    ],
+    [
+      128,
+      4,
+      1024,
+      false,
+      "stride_buf_kbs"
+    ],
+    [
+      132,
+      4,
+      128,
+      false,
+      "stride_buf_kh"
+    ],
+    [
+      136,
+      4,
+      1024,
+      false,
+      "stride_buf_vbs"
+    ],
+    [
+      140,
+      4,
+      128,
+      false,
+      "stride_buf_vh"
+    ],
+    [
+      144,
+      4,
+      1024,
+      false,
+      "stride_buf_kpage"
+    ],
+    [
+      148,
+      4,
+      1024,
+      false,
+      "stride_buf_ktok"
+    ],
+    [
+      152,
+      4,
+      1024,
+      false,
+      "stride_buf_vpage"
+    ],
+    [
+      156,
+      4,
+      1024,
+      false,
+      "stride_buf_vtok"
+    ],
+    [
+      160,
+      4,
+      0,
+      false,
+      "aux0_stride_t"
+    ],
+    [
+      164,
+      4,
+      0,
+      false,
+      "aux0_stride_h"
+    ],
+    [
+      168,
+      4,
+      0,
+      false,
+      "aux0_len"
+    ],
+    [
+      176,
       8,
       0,
       false,
       "__global_scratch"
     ],
     [
-      104,
+      184,
       8,
       0,
       false,
@@ -457,72 +874,141 @@
     ]
   ],
   "buffers": {
-    "source0": {
+    "Q_Extend": {
       "offset": 1048576,
+      "bytes": 1044480,
+      "fill_bf16": 0,
+      "pointer": 140535956766720,
+      "shape": [
+        128,
+        16,
+        128
+      ],
+      "stride": [
+        4096,
+        128,
+        1
+      ],
+      "dtype": "torch.bfloat16"
+    },
+    "K_Extend": {
+      "offset": 2093056,
+      "bytes": 262144,
+      "fill_bf16": 0,
+      "pointer": 140531864702976,
+      "shape": [
+        128,
+        8,
+        128
+      ],
+      "stride": [
+        1024,
+        128,
+        1
+      ],
+      "dtype": "torch.bfloat16"
+    },
+    "V_Extend": {
+      "offset": 2355200,
+      "bytes": 262144,
+      "fill_bf16": 16256,
+      "pointer": 140531864965120,
+      "shape": [
+        128,
+        8,
+        128
+      ],
+      "stride": [
+        1024,
+        128,
+        1
+      ],
+      "dtype": "torch.bfloat16"
+    },
+    "O_Extend": {
+      "offset": 2617344,
+      "bytes": 524288,
+      "fill_bf16": 32705,
+      "pointer": 140535957815296,
+      "shape": [
+        128,
+        16,
+        128
+      ],
+      "stride": [
+        2048,
+        128,
+        1
+      ],
+      "dtype": "torch.bfloat16"
+    },
+    "K_Buffer": {
+      "offset": 3141632,
       "bytes": 256,
       "fill_bf16": 0,
+      "pointer": 140558341242880,
       "shape": [
-        32
+        233512,
+        8,
+        128
+      ],
+      "stride": [
+        1024,
+        128,
+        1
+      ],
+      "dtype": "torch.bfloat16"
+    },
+    "V_Buffer": {
+      "offset": 3141888,
+      "bytes": 256,
+      "fill_bf16": 0,
+      "pointer": 140558819475456,
+      "shape": [
+        233512,
+        8,
+        128
+      ],
+      "stride": [
+        1024,
+        128,
+        1
+      ],
+      "dtype": "torch.bfloat16"
+    },
+    "qo_indptr": {
+      "offset": 3142144,
+      "bytes": 256,
+      "fill_bf16": 0,
+      "pointer": 140564733512704,
+      "shape": [
+        2
       ],
       "stride": [
         1
       ],
       "dtype": "torch.int64"
     },
-    "source1": {
-      "offset": 1048832,
+    "kv_indptr": {
+      "offset": 3142400,
       "bytes": 256,
       "fill_bf16": 0,
+      "pointer": 140564733511680,
       "shape": [
-        32
+        2
       ],
       "stride": [
         1
       ],
-      "dtype": "torch.int64"
+      "dtype": "torch.int32"
     },
-    "source2": {
-      "offset": 1049088,
+    "kv_indices": {
+      "offset": 3142656,
       "bytes": 256,
       "fill_bf16": 0,
+      "pointer": 0,
       "shape": [
-        32
-      ],
-      "stride": [
-        1
-      ],
-      "dtype": "torch.int64"
-    },
-    "dest0": {
-      "offset": 1049344,
-      "bytes": 256,
-      "fill_bf16": 0,
-      "shape": [
-        32
-      ],
-      "stride": [
-        1
-      ],
-      "dtype": "torch.int64"
-    },
-    "dest1": {
-      "offset": 1049600,
-      "bytes": 256,
-      "fill_bf16": 0,
-      "shape": [
-        32
-      ],
-      "stride": [
-        1
-      ],
-      "dtype": "torch.int64"
-    },
-    "dest2": {
-      "offset": 1049856,
-      "bytes": 256,
-      "fill_bf16": 0,
-      "shape": [
-        32
+        0
       ],
       "stride": [
         1
@@ -530,14 +1016,30 @@
       "dtype": "torch.int64"
     }
   },
-  "cubin": "/workspaces/kernels/20261102T061714Z-capture/module-229-60.cubin",
-  "cubin_sha256": "e51b6b5828220e7a7bf8bda6211b92d9e985f909a4dab17076127bad71a4c65b",
-  "compiler_cubin": "/workspaces/kernels/20261102T061714Z-capture/triton/66f56bd1f5853a91e2842cc0f91bf6cb96121b34dc5f3b7639e7c80fed410a04/_small_copy_kernel.cubin",
-  "compiler_cubin_sha256": "e2831577dedf8ee5ac51c5ba116bfcac266cb8534ca31a70dd4f16dc472a370a",
+  "cubin": "/workspaces/kernels/20261102T061714Z-capture/module-229-45.cubin",
+  "cubin_sha256": "c609cd92cead2f539d3e2e4b380ccbfe6d05b754d89fd5db0d1fde6b2d367000",
+  "compiler_cubin": "/workspaces/kernels/20261102T061714Z-capture/triton/3afca24739b5f3f0be853db20a7a8512d3db05a4cebff11e49571914c35b075e/_fwd_kernel.cubin",
+  "compiler_cubin_sha256": "f19de7d914e67fbcf34431281822b99a2dc4c859c96bb5ac1c7f6fdff284af0d",
   "driver_containers": [
-    "e51b6b5828220e7a7bf8bda6211b92d9e985f909a4dab17076127bad71a4c65b"
+    "c609cd92cead2f539d3e2e4b380ccbfe6d05b754d89fd5db0d1fde6b2d367000"
   ],
-  "entry_payload_sha256": "abd47d5a1df8de29f97c1d6389c2489a05f94c650d80c58c1078b0a5f440e591",
+  "entry_payload_sha256": "95fe7c51045c5965fd6c79196cb78ae600dd8509f530bc6ed38d1ca0d9e70f7c",
+  "compute_spa_version": {
+    "method": 784,
+    "value": 2564,
+    "source": "20261102T055747Z-fixture/events.bin, CPU mapping 0x200600020"
+  },
+  "address_windows": {
+    "shared": [
+      0,
+      32610
+    ],
+    "local": [
+      150994944,
+      32609
+    ],
+    "source": "stock cbuf0 at 0x2f0"
+  },
   "local_memory": {
     "high_shift4": 100,
     "non_throttled_c": 85,
@@ -547,13 +1049,17 @@
     "tls_offset": 2097152,
     "evidence": "stock control events.bin, actual QMD and methods 0x790/0x2e4; no kernel edit"
   },
-  "host_bytes": 2097152,
+  "host_bytes": 4194304,
   "host_gpu_base": 67108864,
   "address_plan_change": "host arena moved from 0x1000000; growing it in place overlaps recorded error memory at 0x1100000",
-  "text_sha256": "2bbf0beffe6f35a249ebbbe00d141adc56d79bc7c82c7e59e8b05dc016a30ce8",
+  "text_sha256": "4b4ac7dab9c084f35e9fb4096c2cf78c50a185df19ae167a9e870b26b8ba2f04",
   "kernel_patch": "none",
-  "fixture": "3 x 32 int64 copy, input[i]=3*i+7; compare every output",
+  "fixture": "Q=K=0,V=1,prefix length=0,causal 128-token B1; all outputs exactly BF16 1",
   "scope": "arithmetic/loader fixture, not a Qwen serving path or token gate",
-  "qmd_resource_template": "recorded stock production prefill QMD; native runtime rebuilds addresses, dependencies and release controls",
+  "qmd_resource_template": "exact stock production dispatch/resource profile; native addresses, completion edges and CB0 invalidate",
+  "base_source_sha256": {
+    "launch.c": "b2542aa2b975397ef4e46df6278a152583b2538e26a54f7662882f660398b44b",
+    "replay.c": "f9666c0ea16984ed910e3a299ccf9c643b58a4d0f38b9f6cbfe9c0471e4c3dc2"
+  },
   "kernel_only_source_revision": "d6deb5692e3ea5fe4d792997f3b6e262057b95a8"
 }

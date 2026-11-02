@@ -57,5 +57,7 @@ from startup probes and links actual driver module identities. The [six-layer
 attribution](BREAKDOWN.md) keeps the unmatched native measurements unknown.
 
 [Native reuse evidence](NATIVE.md): the unchanged SGLang small-copy kernel
-passes three CPL 0 repetitions. Production attention fails; a copied-kernel
-Qwen serving path and native token/throughput gates remain incomplete.
+passes three CPL 0 repetitions. The unchanged 128-token production attention
+binary now also passes three repetitions with the complete stock QMD resource
+profile; copied-kernel Qwen serving and native token/throughput gates remain
+incomplete.

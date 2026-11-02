@@ -28,6 +28,7 @@ def main():
     assert all(x['driver']=='vfio-pci' for x in before.values()),before
     binding=json.loads((REPO/'docs/kernels/native-binding.json').read_text())
     case='copy' if binding['entry']=='_small_copy_kernel' else 'prefill'
+    if case=='prefill' and binding.get('query_tokens',128)!=128:case+='-q%d'%binding['query_tokens']
     run=BASE/(time.strftime('%Y%m%dT%H%M%SZ',time.gmtime())+'-native-'+case)
     run.mkdir(parents=True,exist_ok=False)
     shutil.copyfile('/usr/share/OVMF/OVMF_VARS_4M.fd',run/'vars.fd')

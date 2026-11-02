@@ -1,17 +1,31 @@
 --- a/init/modelos_l1/launch.c
 +++ b/init/modelos_l1/launch.c
-@@ -65 +65 @@
+@@ -56 +56 @@
+-static NvU64 cb_address(struct executor *c,unsigned i){return command_gpu(c)+0x60000+i*0x400;}
++static NvU64 cb_address(struct executor *c,unsigned i){return command_gpu(c)+0x60000+i*0x800;}
+@@ -71 +71 @@
 -  const struct l1_launch_node *node=&graph_nodes[i];NvU32 cb[256]={0},*q=c->nodes[i].qmd;NvU64 ca=cb_address(c,i);
 +  const struct l1_launch_node *node=&graph_nodes[i];NvU32 cb[512]={0},*q=c->nodes[i].qmd;NvU64 ca=cb_address(c,i);
-@@ -89 +89 @@
+@@ -84 +84 @@
+-  cb[188]=0;cb[189]=0x7294;cb[190]=0;cb[191]=0x7293;cb[223]=0xfffdc0;store(c,ca-command_gpu(c),cb,sizeof(cb));
++  cb[188]=0;cb[189]=32610;cb[190]=150994944;cb[191]=32609;cb[223]=0xfffdc0;store(c,ca-command_gpu(c),cb,sizeof(cb));
+@@ -95 +95 @@
 -  field(q,1199,1184,0);field(q,1215,1200,0);
 +  field(q,1199,1184,0);field(q,1215,1200,100);
-@@ -109,0 +110,3 @@
+@@ -100 +100 @@
+-   field(q,1407+j*64,1395+j*64,j?0:sizeof(cb)/16);field(q,1856+j*4+3,1856+j*4,j?0:1);
++   field(q,1407+j*64,1395+j*64,j?0:sizeof(cb)/16);field(q,1856+j*4+3,1856+j*4,j?0:9);
+@@ -116,2 +116,6 @@
+- push[words++]=0x20022000|(0x7b0/4);push[words++]=0x7293;push[words++]=0;
+- push[words++]=0x20022000|(0x2a0/4);push[words++]=0x7294;push[words++]=0;
++ push[words++]=0x20012000|(0x310/4);push[words++]=0xa04;
 + NvU64 tls=c->r->local.gpu+0x200000;
 + push[words++]=0x20022000|(0x790/4);push[words++]=tls>>32;push[words++]=(NvU32)tls;
 + push[words++]=0x20032000|(0x2e4/4);push[words++]=0;push[words++]=0x4b0000;push[words++]=0x55;
-@@ -136,0 +140 @@
++ push[words++]=0x20022000|(0x7b0/4);push[words++]=32609;push[words++]=150994944;
++ push[words++]=0x20022000|(0x2a0/4);push[words++]=32610;push[words++]=0;
+@@ -142,0 +147 @@
 +#include "l1-production-fixture.h"
-@@ -498 +502 @@
+@@ -534 +539 @@
 - s=smoke(c,0,3);if(s==NV_OK)pr_info("L1_GRAPH_PASS launches=3 nodes=3 words=96 cpl=0 mm=none no_libcuda=1\n");
 + s=production_fixture(c);
