@@ -94,6 +94,10 @@ def graph_completions(image):
 
 def compile_streams(run):
     image = json.loads((run / 'image.json').read_text())
+    labels=image.get('checkpoint_labels')
+    def checkpoint_label(data,seq):
+        label=data.decode()
+        return labels.get(label,'ignored-%d-before'%seq) if labels is not None else label
     contracts=graph_completions(image)
     observed_addresses=sorted({c['va'] for contract in contracts for c in contract['observations']})
     views = {int(k): v for k, v in image['cpu_mappings'].items()}
@@ -239,11 +243,11 @@ def compile_streams(run):
                 if phase != 'setup':streams.append(launch)
                 last_put[handle] = put
             elif kind == 7:
-                label = data.decode()
+                label = checkpoint_label(data,seq)
                 if label.endswith(('-after','-sampled')):
                     phase = 'checkpoint'
             elif kind == 27:
-                label = data.decode()
+                label = checkpoint_label(data,seq)
                 pending_writes.clear()
                 # Snapshot DMA uses auxiliary channels, so resync their recorded queue cursors.
                 for handle, channel in channels.items():

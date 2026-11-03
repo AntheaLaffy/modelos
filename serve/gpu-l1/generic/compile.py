@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Link captured opaque programs that already share one stock address space.
 
-Only record labels/CPU file offsets are normalized. The generic kernels-lane
+Only checkpoint labels are normalized; raw bytes and file offsets stay unchanged. The generic kernels-lane
 compiler owns RM resources, QMDs, code, parameter bytes and dependencies.
 """
 import argparse,importlib.util,json,os,struct,sys,tempfile
@@ -14,21 +14,18 @@ def load(name):
     spec=importlib.util.spec_from_file_location('family_'+name,TOOLS/(name+'.py'))
     module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module);return module
 
-def view(raw,dest,captures):
+def view(image,dest,captures):
+    # A family shares one immutable recording and its checkpoint page indices.
+    # Relabel metadata instead of copying every opaque GPU byte per program.
     labels={}
     for phase,c in zip(['prompt-a','prompt-b'],captures):
         for suffix in ['before','after','sampled']:
             labels[c['label']+'-'+suffix]=phase+('-sampled'if suffix=='sampled'else'-g0-'+suffix)
-    offsets={}
-    with raw.open('rb')as source,(dest/'events-1.bin').open('wb')as output:
-        while header:=source.read(56):
-            fields=list(struct.unpack('<IIQQQQqII',header));kind,size=fields[1],fields[-1]
-            original=source.tell();data=source.read(size);assert len(data)==size
-            if kind in (7,27):
-                label=data.decode();data=labels.get(label,'ignored-'+str(fields[2])+'-before').encode();fields[-1]=len(data)
-            if kind==23:offsets[output.tell()+56]=original
-            output.write(struct.pack('<IIQQQQqII',*fields));output.write(data)
-    return offsets
+    selected=dict(image,checkpoint_labels=labels)
+    selected['checkpoints']=[dict(s,label=labels[s['label']])for s in image['checkpoints']if s['label']in labels]
+    assert len(selected['checkpoints'])==6,'Incomplete paired program checkpoints'
+    (dest/'image.json').write_text(json.dumps(selected))
+    return selected
 
 def main():
     p=argparse.ArgumentParser();p.add_argument('capture',type=Path);p.add_argument('root',type=Path);a=p.parse_args()
@@ -51,14 +48,8 @@ def main():
     for key,program in ordered:
         captures=program['captures'];assert len(captures)==2 and all('output'in c for c in captures),(key,captures)
         with tempfile.TemporaryDirectory(prefix='view-',dir=root)as temporary:
-            dest=Path(temporary);offsets=view(raw,dest,captures)
-            v=state_reader.compile_state(dest)
-            v['checkpoints']=[s for s in v['checkpoints']if s['label'].startswith('prompt-')]
-            (dest/'image.json').write_text(json.dumps(v))
+            dest=Path(temporary);v=view(image,dest,captures)
             streams=stream_reader.compile_streams(dest)
-            for collection in ['launches','setup_updates','mixed_setup','setup']:
-                for launch in streams[collection]:
-                    for w in launch['writes']:w['source']=offsets[w['source']]
             current=[s for s in streams['launches']if s['phase'].startswith('prompt-a-')]
             assert current,(key,'no submissions')
             if merged is None:merged=streams

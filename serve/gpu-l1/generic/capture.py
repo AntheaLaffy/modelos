@@ -14,7 +14,7 @@ async def main():
         i=command.index('--cuda-graph-bs-decode');j=i+1
         while j<len(command)and not command[j].startswith('--'):j+=1
         command[i+1:j]=list(map(str,sorted({1,len(fixture['warmup']['input_ids']),*map(int,command[i+1:j])})))
-    command+=['--disable-chunked-prefix-cache','--skip-server-warmup','--max-total-tokens','65536']
+    command+=['--disable-chunked-prefix-cache','--skip-server-warmup','--max-total-tokens',str(fixture.get('family_max_total_tokens',65536))]
     hooks=run/'hooks';hooks.mkdir()
     (hooks/'sitecustomize.py').write_text('import importlib.machinery,importlib.util,sys,runpy\n'+
       's=importlib.machinery.PathFinder.find_spec("sitecustomize",[p for p in sys.path if p!=%r])\n'%str(hooks)+

@@ -3,9 +3,17 @@ set -euo pipefail
 export TMPDIR=${MODELOS_SERVE_TMP:-/workspaces/serve/tmp}
 export CARGO_HOME=${CARGO_HOME:-/workspaces/serve/cargo-home}
 mkdir -p "$TMPDIR" "$CARGO_HOME"
+if [ -d /workspaces/serve/toolchain/usr/bin ];then
+ export PATH=/workspaces/serve/toolchain/usr/bin:$PATH
+fi
 if ! command -v clang >/dev/null && [ -x /workspaces/serve/toolchain/usr/lib/llvm-19/bin/clang ];then
  export PATH=/workspaces/serve/toolchain/usr/lib/llvm-19/bin:$PATH
  export LD_LIBRARY_PATH=/workspaces/serve/toolchain/usr/lib/x86_64-linux-gnu${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}
+fi
+if [ -f /workspaces/serve/toolchain/usr/include/gelf.h ];then
+ export C_INCLUDE_PATH=/workspaces/serve/toolchain/usr/include:/workspaces/serve/toolchain/usr/include/x86_64-linux-gnu${C_INCLUDE_PATH:+:$C_INCLUDE_PATH}
+ export LIBRARY_PATH=/workspaces/serve/toolchain/usr/lib/x86_64-linux-gnu${LIBRARY_PATH:+:$LIBRARY_PATH}
+ export PKG_CONFIG_PATH=/workspaces/serve/toolchain/usr/lib/x86_64-linux-gnu/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}
 fi
 repo=$(cd "$(dirname "$0")/../../.." && pwd)
 root=$1;capture=$2

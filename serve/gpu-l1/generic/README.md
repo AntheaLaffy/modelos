@@ -3,7 +3,7 @@
 Qwen3-0.6B BF16 uses the accepted SGLang 0.5.23 kernels and mega tuning from
 `serve/kernels`. Linux SGLang is the comparison, not a second service engine.
 This adapter retains prefill and decode programs in one captured GPU address
-space. It consumes the generic image compiler and restore runtime unchanged;
+space. It uses the generic image compiler and restore runtime;
 GPU instructions, QMDs, parameter blocks and dependencies remain opaque.
 Only named integer input/attention tensors and sampled output slots are typed.
 
@@ -32,7 +32,15 @@ SGLang HTTP/SSE client talks through the external framing gateway and the
 in-guest TCP service; every timed output is checked. Image restoration is a
 cold cost and is excluded from warm request throughput.
 
-`--batch` on image run selects a captured reference batch. `--gate-shape` on the
+`--batch` on image run selects a captured reference batch. `--batches 1 4`
+measures several batches in one guest. Building with `--benchmark-batches 1 4`
+keeps capture, binding and the first TCP measurements under one GPU reservation.
+`--shape ledger` measures 128/128 plus 64/1, 512/1 and 1024/1 at B1; larger
+batches use 128/128. The image must contain those captured input shapes. `--gate-shape` on the
 low-level production runner scopes qualification to exactly the requested shape;
 its reported token count must not be described as the full image gate. Prefix
 cache and chunked prefill are not yet implemented by this image adapter.
+
+The composed provider is control-only (`production/run.py --composed-control`).
+The native build tree is a shared cache; image run uses the image's frozen
+`bzImage` and `memory.bin`.
