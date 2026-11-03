@@ -10,10 +10,17 @@ if [ ! -d "$root/native" ];then
  rm -f "$root/native/Makefile" "$root/native/source"
 fi
 cp /workspaces/kernels/linux/init/modelos_l1/{launch,replay}.c "$root/linux/init/modelos_l1/"
-cp "$bundle/native/.config" "$root/native/.config"
+# A new capture is qualified by run.py after binding; existing bundles retain
+# their module-identity check. Both start from a fresh symbolic resource plan.
+if [ -f "$bundle/schedule.json" ];then
+ cp /workspaces/kernels/bundles/20261103T042109Z-native-compose/native/.config "$root/native/.config"
+else
+ cp "$bundle/native/.config" "$root/native/.config"
+fi
 python3 "$repo/serve/gpu-l1/image.py" header "$repo/serve/gpu-l1/workload-image.json" "$root/native/init/modelos_l1/l1-image.h"
 python3 "$repo/serve/gpu-l1/trace.py" header "$repo/serve/gpu-l1/resource-trace.json" "$repo/serve/gpu-l1/workload-image.json" "$root/native/init/modelos_l1/l1-plan.h"
 python3 "$repo/serve/gpu-l1/production/install.py" "$root" "$bundle"
+python3 "$repo/serve/gpu-l1/production/optimize.py" "$root"
 src=$root/linux;out=$root/native;nv=/workspaces/src/nvidia-modelos
 "$src/scripts/config" --file "$out/.config" -e MODELOS_SERVE -e MODELOS_L1_TCP
 make -C "$src" O="$out" LLVM=1 olddefconfig

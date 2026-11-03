@@ -1,0 +1,40 @@
+#!/usr/bin/env python3
+"""Bounded stock-driver CUDA Graph control. Caller holds gpu.lock."""
+import argparse,importlib.util,json,shutil,subprocess,sys,time
+from pathlib import Path
+parser=argparse.ArgumentParser();parser.add_argument('--capture-prefill',action='store_true');parser.add_argument('--compare-resources',action='store_true');args=parser.parse_args()
+repo=Path(__file__).resolve().parents[3];spec=importlib.util.spec_from_file_location('kernel_guest',repo/'serve/kernels/guest.py');g=importlib.util.module_from_spec(spec);spec.loader.exec_module(g)
+base=Path('/workspaces/serve/launch-stock');base.mkdir(exist_ok=True);before=g.devices();assert not g.STOP.exists() and before[g.DEVICES[0]]['vendor']=='0x10de'
+root=base/'init-root'
+if not root.exists():shutil.copytree('/workspaces/kernels/init-root',root,symlinks=True)
+script=(root/'init').read_text().replace('/workspaces/kernels/job.sh',str(base/'job.sh'));(root/'init').write_text(script)
+subprocess.run(['bash','-c','cd "$1";find . -print0 | cpio --null -o -H newc 2>/dev/null | gzip -n -1 > "$2"','bash',str(root),str(base/'init.cpio.gz')],check=True)
+run=base/time.strftime('%Y%m%dT%H%M%SZ',time.gmtime());run.mkdir()
+cu=Path('/workspaces/venvs/perf-sglang/lib/python3.12/site-packages/nvidia/cu13')
+job=f'set -e\nexport LD_LIBRARY_PATH={cu}/lib:/workspaces/venvs/perf-sglang/lib/python3.12/site-packages/torch/lib:/usr/lib\n'
+if args.capture_prefill:
+ (run/'phase').write_text('startup')
+ job+=f'export MODELOS_KERNEL_CAPTURE={run} LD_PRELOAD=/workspaces/kernels/capture.so\nexport PATH=/workspaces/build/perf/cuda/nvidia/cu13/bin:/workspaces/venvs/perf-sglang/bin:/usr/bin:/bin\nexport CUDA_HOME=/workspaces/build/perf/cuda/nvidia/cu13 OMP_NUM_THREADS=4 TOKENIZERS_PARALLELISM=false HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 PYTHONDONTWRITEBYTECODE=1 MAX_JOBS=4\nexport HOME=/workspaces/build/perf/home-sglang\nexec /workspaces/venvs/perf-sglang/bin/python {Path(__file__).with_name("capture-prefill.py")} {run}\n'
+elif args.compare_resources:
+ for batch,root in [(1,Path('/workspaces/serve/production64')),(4,Path('/workspaces/serve/launch-b4-copy'))]:
+  for policy in ['', '32']:
+   dest=run/f'b{batch}-{policy or "default"}'
+   job+=f'/workspaces/venvs/perf-sglang/bin/python {Path(__file__).with_name("stock-graph.py")} {dest} {root} {policy}\n'
+ job+=f"/workspaces/venvs/perf-sglang/bin/python - <<'PYTHON'\nfrom pathlib import Path\nimport json\np=Path({str(run)!r});rows=[json.loads(f.read_text()) for f in p.glob('b*/result.json')];assert len(rows)==4 and all(r['pass_'] for r in rows);(p/'result.json').write_text(json.dumps(dict(pass_=True,controls=rows),indent=2))\nPYTHON\n"
+else:
+ job+=f'exec /workspaces/venvs/perf-sglang/bin/python {Path(__file__).with_name("stock-graph.py")} {run} /workspaces/kernels/bundles/20261103T042109Z-native-compose\n'
+(base/'job.sh').write_text(job)
+
+shutil.copyfile('/usr/share/OVMF/OVMF_VARS_4M.fd',run/'vars.fd')
+cmd=['qemu-system-x86_64','-machine','q35,accel=kvm','-cpu','host,host-phys-bits=on','-global','q35-pcihost.pci-hole64-size=128G','-smp','4','-m','24576','-nodefaults','-display','none','-serial','stdio','-no-reboot','-monitor','none','-net','none','-kernel','/boot/vmlinuz-6.12.113+deb13-amd64','-initrd',str(base/'init.cpio.gz'),'-append','console=ttyS0 panic=-1 efi=noruntime','-virtfs','local,path=/workspaces/build/perf/root,mount_tag=perfroot,security_model=none,readonly=on','-virtfs','local,path=/workspaces,mount_tag=workspace,security_model=none','-virtfs',f'local,path={base},mount_tag=perflocal,security_model=none','-drive','if=pflash,format=raw,unit=0,file=/usr/share/OVMF/OVMF_CODE_4M.fd,readonly=on','-drive',f'if=pflash,format=raw,unit=1,file={run}/vars.fd']
+for d in g.DEVICES:cmd+=['-device','vfio-pci,host='+d]
+try:
+ with (run/'boot.log').open('wb') as log:p=subprocess.run(cmd,stdin=subprocess.DEVNULL,stdout=log,stderr=subprocess.STDOUT,timeout=1800 if args.capture_prefill else 600)
+finally:
+ after=g.devices()
+ if after[g.DEVICES[0]]['vendor']=='0xffff':g.STOP.write_text('GPU vendor 0xffff after stock graph; stop GPU work.\n')
+print('STOCK_GRAPH_GUEST',run,'healthy',before==after,flush=True)
+
+passed=((run/'sglang-64.json').exists() if args.capture_prefill else (run/'result.json').exists() and json.loads((run/'result.json').read_text()).get('pass_',False)) and before==after and 'PERF_JOB_EXIT=0' in (run/'boot.log').read_text(errors='replace')
+print('PRODUCTION_PREFILL_PASS' if args.capture_prefill else 'STOCK_GRAPH_PASS',passed,flush=True)
+raise SystemExit(0 if passed else 1)

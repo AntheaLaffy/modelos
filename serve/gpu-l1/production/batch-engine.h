@@ -11,6 +11,9 @@ static bool cohort_active;
 bool mos_engine_ready(void){unsigned owners=0;for(unsigned i=0;i<PRODUCTION_BATCH;i++)owners+=READ_ONCE(production_owner[i])!=0;return READ_ONCE(cohort_active)||owners==PRODUCTION_BATCH;}
 static unsigned char decode_metadata[PRODUCTION_METADATA_BYTES],prefill_metadata[PRODUCTION_PREFILL_BYTES];
 static u64 prefill_ns,decode_ns,submit_ns,steps,batch_hist[PRODUCTION_BATCH+1];
+static struct {u64 prefill,decode,submit,forwards;} cohorts[32];
+static unsigned cohort_count;
+static u64 cohort_prefill,cohort_decode,cohort_submit,cohort_steps;
 bool modelos_l1_serving(void){return production_service!=NULL;}
 static void put64(unsigned char *p,unsigned offset,NvU64 value){memcpy(p+offset,&value,8);}
 static void put32(unsigned char *p,unsigned offset,NvU32 value){memcpy(p+offset,&value,4);}
@@ -53,11 +56,12 @@ int mos_engine_batch(u32 phase,u32 count,const struct mos_work *work,u32 *out)
   }
  }
  unsigned root;
- if(phase){put32(decode_metadata,PRODUCTION_META_INDPTR+PRODUCTION_BATCH*4,cursor);memcpy((char *)c->r->host.cpu+0xf00000,decode_metadata,sizeof(decode_metadata));root=0;}
+ if(phase){put32(decode_metadata,PRODUCTION_META_INDPTR+PRODUCTION_BATCH*4,cursor);memcpy((char *)c->r->host.cpu+0xf00000,decode_metadata,PRODUCTION_META_INDICES+cursor*8);root=0;}
  else{
   for(unsigned row=0;row<=PRODUCTION_BATCH;row++)put64(prefill_metadata,PRODUCTION_PREFILL_QO+row*8,row*128);
   memcpy((char *)c->r->host.cpu+0xf80000,prefill_metadata,sizeof(prefill_metadata));root=PRODUCTION_PREFILL_ROOT;
  }
+ if(!phase){cohort_prefill=prefill_ns;cohort_decode=decode_ns;cohort_submit=submit_ns;cohort_steps=steps;}
  wmb();u64 begin=ktime_get_ns();NvU32 completion=submit(c,root,true);u64 submitted=ktime_get_ns();
  NV_STATUS status=wait_counter(release_ptr(c),completion);u64 duration=ktime_get_ns()-begin;
  submit_ns+=submitted-begin;if(phase)decode_ns+=duration;else prefill_ns+=duration;steps++;batch_hist[count]++;
@@ -69,12 +73,13 @@ int mos_engine_batch(u32 phase,u32 count,const struct mos_work *work,u32 *out)
 int mos_engine_release(const struct mos_work *w)
 {
  unsigned slot=w->handle.slot;if(slot>=PRODUCTION_BATCH||production_owner[slot]!=w->request)return -EINVAL;
- production_owner[slot]=0;bool any=false;for(unsigned i=0;i<PRODUCTION_BATCH;i++)any|=production_owner[i]!=0;if(!any)cohort_active=false;return 0;
+ production_owner[slot]=0;bool any=false;for(unsigned i=0;i<PRODUCTION_BATCH;i++)any|=production_owner[i]!=0;if(!any){cohort_active=false;if(cohort_count<ARRAY_SIZE(cohorts))cohorts[cohort_count++]=(typeof(cohorts[0])){prefill_ns-cohort_prefill,decode_ns-cohort_decode,submit_ns-cohort_submit,steps-cohort_steps};}return 0;
 }
 int mos_engine_prefix(u32 op,const struct mos_work *w){return -EOPNOTSUPP;}
 int mos_engine_unload(void)
 {
  for(unsigned i=0;i<PRODUCTION_BATCH;i++)if(production_owner[i])return -EBUSY;
+ for(unsigned i=0;i<cohort_count;i++)pr_info("PRODUCTION_COHORT index=%u forwards=%llu prefill_ns=%llu decode_ns=%llu submit_ns=%llu\n",i,cohorts[i].forwards,cohorts[i].prefill,cohorts[i].decode,cohorts[i].submit);
  struct executor *c=production_service;production_service=NULL;kvfree(c);
  pr_info("PRODUCTION_ACCOUNT steps=%llu prefill_ns=%llu decode_ns=%llu submit_ns=%llu no_libcuda=1\n",steps,prefill_ns,decode_ns,submit_ns);
  for(unsigned i=1;i<=PRODUCTION_BATCH;i++)pr_info("PRODUCTION_BATCH size=%u steps=%llu\n",i,batch_hist[i]);

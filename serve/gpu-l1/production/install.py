@@ -9,11 +9,17 @@ from pathlib import Path
 p=argparse.ArgumentParser();p.add_argument('root',type=Path);p.add_argument('bundle',type=Path);a=p.parse_args()
 repo=Path(__file__).resolve().parents[3];root=a.root.resolve();src=root/'linux';out=root/'native'
 kconfig=src/'init/Kconfig';text=kconfig.read_text();text=text.replace('depends on MODELOS_L1_QWEN && MODELOS_SERVE','depends on MODELOS_L1 && MODELOS_SERVE');kconfig.write_text(text)
-binding=json.loads((a.bundle/'binding.json').read_text());batch=binding['batch_size'];assert batch in (1,4)
+if (a.bundle/'schedule.json').exists():
+    captured=json.loads((a.bundle/'schedule.json').read_text())
+    binding={'snapshot':str(a.bundle.resolve()),'batch_size':captured.get('batch_size',1)}
+else:binding=json.loads((a.bundle/'binding.json').read_text())
+batch=binding['batch_size'];assert batch in (1,4)
 sys.path.insert(0,str(repo/'serve/kernels'))
 spec=importlib.util.spec_from_file_location('bind_compose',repo/'serve/kernels/bind-compose.py');m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
 m.ROOT=root;sys.argv=[str(repo/'serve/kernels/bind-compose.py'),binding['snapshot']];m.main()
-new=json.loads((root/'binding.json').read_text());assert new['modules_sha256']==binding['modules_sha256']
+new=json.loads((root/'binding.json').read_text())
+if 'modules_sha256' in binding:assert new['modules_sha256']==binding['modules_sha256']
+binding=new
 launch=src/'init/modelos_l1/launch.c';text=launch.read_text()
 begin=text.index('#ifdef CONFIG_MODELOS_L1_TCP\n  if(n>16)');end=text.index('#endif',begin)+len('#endif')
 text=text[:begin]+text[end:]
