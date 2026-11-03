@@ -31,10 +31,12 @@ The .6486ms HTTP boundary difference includes prefill, occupancy, host work and
 harness/layout differences; none is credited to the OS. These are conditional
 budgets at the measured bandwidth and read volume, not a universal hardware ceiling.
 
-Existing Inductor ATEN/TRITON exhaustive search, M32/M64, FP32 accumulation,
-TF32 off and persistent TMA off: gates **11840/14336** and **23680/28672**;
-rejected before timing. Existing QK/RoPE fusion at M32 is14336/14336 exact but
-**14152 vs stock14461tok/s**; M64 is24896/28672, rejected. No new tuning promoted.
+Existing Inductor ATEN/TRITON exhaustive search, FP32 accumulation, TF32 off,
+persistent TMA off: M32 gate **11840/14336**, rejected before timing. Existing
+QK/RoPE fusion at M32 is14336/14336 exact but **14152 vs stock14461tok/s**.
+Initial single-M64 candidates used a cold prefix cache, while the combined
+M32->M64 stock oracle had a warm prefix: those mismatch counts cannot establish
+numerical failure. A matched single-M64 stock control is required. No new tuning promoted.
 Accepted low-batch kernels remain the capture-restore image's serving configuration;
 new Linux token-qualified rates alone cannot qualify a change for that image.
 

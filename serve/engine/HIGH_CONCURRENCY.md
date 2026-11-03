@@ -34,7 +34,8 @@ High preset: `triton-b16-exhaustive-kv8`, row-warp/warp-b4-o/qk-stock-fma/qkv-wa
 prefill-gate off, graph max128/default buckets; other settings as README.
 Stock and tuned max128 each match the same-shape stock oracle 43008/43008.
 Rejected: B16 KV2/prefill-gate carried to B32 fails; B32 padded64 matches only
-11648/14336; disabling overlap at B64 matches 24896/28672, so no rate counts.
+11648/14336. The single-B64 no-overlap gate used incompatible prefix-cache
+states; its initial numerical rejection is withdrawn pending a matched control.
 Existing B4 **2808** / B16 **9211** remain. No inference kernel was added.
 
 Information only: STANDALONE BF16 target / FP8 draft, window5: **3287 tok/s**

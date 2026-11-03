@@ -4,6 +4,11 @@ import argparse,json,os,shutil,subprocess,time
 from pathlib import Path
 p=argparse.ArgumentParser();p.add_argument('name');p.add_argument('job',type=Path);a=p.parse_args()
 base=Path('/workspaces/engine');run=base/'runs'/a.name;run.mkdir(parents=True,exist_ok=False)
+assets=Path('/workspaces/serve/toolchain')
+kernel=assets/'boot/vmlinuz-6.12.113+deb13-amd64'
+if not kernel.exists():kernel=Path('/boot/vmlinuz-6.12.113+deb13-amd64')
+firmware=assets/'usr/share/OVMF'
+if not(firmware/'OVMF_CODE_4M.fd').exists():firmware=Path('/usr/share/OVMF')
 devs=('0000:02:00.0','0000:02:00.1','0000:00:0d.0','0000:00:0d.2')
 def devices():
  return {d:((Path('/sys/bus/pci/devices')/d/'vendor').read_text().strip(),(Path('/sys/bus/pci/devices')/d/'driver').resolve().name)for d in devs}
@@ -18,8 +23,8 @@ init=(root/'init').read_text();assert init.count('/workspaces/build/perf/job.sh'
 (root/'init').unlink();(root/'init').write_text(init.replace('/workspaces/build/perf/job.sh',str(run/'job.sh')));(root/'init').chmod(0o755)
 shutil.copyfile(a.job,run/'job.sh')
 subprocess.run(['bash','-c','find . -print0 | cpio --null -o -H newc 2>/dev/null | gzip -n -1 > ../init.cpio.gz'],cwd=root,check=True)
-local=base/'local';local.mkdir(exist_ok=True);shutil.copyfile('/usr/share/OVMF/OVMF_VARS_4M.fd',run/'vars.fd')
-cmd=['qemu-system-x86_64','-machine','q35,accel=kvm','-cpu','host,host-phys-bits=on','-global','q35-pcihost.pci-hole64-size=128G','-smp','4','-m','24576','-nodefaults','-display','none','-serial','stdio','-no-reboot','-monitor','none','-net','none','-kernel','/boot/vmlinuz-6.12.113+deb13-amd64','-initrd',str(run/'init.cpio.gz'),'-append','console=ttyS0 panic=-1 efi=noruntime','-virtfs','local,path=/workspaces/build/perf/root,mount_tag=perfroot,security_model=none,readonly=on','-virtfs','local,path=/workspaces,mount_tag=workspace,security_model=none','-virtfs',f'local,path={local},mount_tag=perflocal,security_model=none','-drive','if=pflash,format=raw,unit=0,file=/usr/share/OVMF/OVMF_CODE_4M.fd,readonly=on','-drive',f'if=pflash,format=raw,unit=1,file={run}/vars.fd']
+local=base/'local';local.mkdir(exist_ok=True);shutil.copyfile(firmware/'OVMF_VARS_4M.fd',run/'vars.fd')
+cmd=['qemu-system-x86_64','-machine','q35,accel=kvm','-cpu','host,host-phys-bits=on','-global','q35-pcihost.pci-hole64-size=128G','-smp','4','-m','24576','-nodefaults','-display','none','-serial','stdio','-no-reboot','-monitor','none','-net','none','-kernel',str(kernel),'-initrd',str(run/'init.cpio.gz'),'-append','console=ttyS0 panic=-1 efi=noruntime','-virtfs','local,path=/workspaces/build/perf/root,mount_tag=perfroot,security_model=none,readonly=on','-virtfs','local,path=/workspaces,mount_tag=workspace,security_model=none','-virtfs',f'local,path={local},mount_tag=perflocal,security_model=none','-drive',f'if=pflash,format=raw,unit=0,file={firmware}/OVMF_CODE_4M.fd,readonly=on','-drive',f'if=pflash,format=raw,unit=1,file={run}/vars.fd']
 for d in devs:cmd+=['-device','vfio-pci,host='+d]
 start=time.monotonic();status=-1
 try:
