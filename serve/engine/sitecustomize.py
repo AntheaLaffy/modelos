@@ -21,6 +21,29 @@ if os.environ.get('ENGINE_MM') in ('triton-b16','triton-b16-kv2','triton-autotun
   import traceback
   traceback.print_exc()
   os._exit(86)
+if os.environ.get('ENGINE_PREFILL_GATE')=='1':
+ try:
+  import torch
+  import torch.nn.functional as F
+  from sglang.srt.layers.quantization import unquant as u
+  def prefill_linear(x,w,b=None):
+   torch._dynamo.mark_static(x,1)
+   torch._dynamo.mark_static(w,0)
+   torch._dynamo.mark_static(w,1)
+   return F.linear(x,w,b)
+  compiled_prefill=torch.compile(prefill_linear,fullgraph=True,dynamic=True,options={
+   'max_autotune':True,'max_autotune_gemm_backends':'ATEN,TRITON',
+   'triton.enable_persistent_tma_matmul':False,'triton.cudagraphs':False})
+  original_prefill=u.UnquantizedLinearMethod.apply
+  def apply_prefill(self,layer,x,bias=None):
+   if x.is_cuda and x.ndim==2 and x.shape[0]>=128 and x.dtype==torch.bfloat16 and layer.weight.dtype==torch.bfloat16 and layer.weight.shape[0]==6*layer.weight.shape[1]:
+    return compiled_prefill(x,layer.weight,bias)
+   return original_prefill(self,layer,x,bias)
+  u.UnquantizedLinearMethod.apply=apply_prefill
+ except BaseException:
+  import traceback
+  traceback.print_exc()
+  os._exit(86)
 if os.environ.get('ENGINE_ROW_WARP')=='1':
  try:
   import torch
