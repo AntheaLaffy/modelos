@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+# Bounded stock-Linux experiment. Reuses the installed SGLang 0.5.23 guest.
+set -euo pipefail
+cd /workspaces/repository
+name=${1:?run name}; variant=${2:?baseline or triton-b16}; reference=${3:-}
+base=/workspaces/engine
+mkdir -p "$base/jobs" "$base/launch" "$base/data" "$base/home"
+if ! test -s "$base/data/ShareGPT.json"; then
+ HF_HOME="$base/home/.cache/huggingface" HF_HUB_OFFLINE=0 /workspaces/venvs/perf-sglang/bin/python - <<'PY'
+from huggingface_hub import hf_hub_download
+from pathlib import Path
+import shutil
+p=hf_hub_download(repo_id='anon8231489123/ShareGPT_Vicuna_unfiltered',filename='ShareGPT_V3_unfiltered_cleaned_split.json',repo_type='dataset')
+shutil.copyfile(p,'/workspaces/engine/data/ShareGPT.json')
+PY
+fi
+python3 - "$name" "$variant" "$reference" <<'PY'
+import shlex,sys
+from pathlib import Path
+name,variant,reference=sys.argv[1:]
+assert name and '/' not in name and name not in ('.','..')
+args=['/workspaces/venvs/perf-sglang/bin/python','/workspaces/repository/serve/engine/bench.py','--variant',variant,'--out','/workspaces/engine/runs/'+name,'--profile']
+if reference:args+=['--reference',reference]
+job='''set -euo pipefail
+export PATH=/workspaces/venvs/perf-sglang/bin:/usr/bin:/bin
+export LD_LIBRARY_PATH=/workspaces/venvs/perf-sglang/lib/python3.12/site-packages/nvidia/cu13/lib:/workspaces/venvs/perf-sglang/lib/python3.12/site-packages/torch/lib:/usr/lib
+export HOME=/workspaces/engine/home HF_HOME=/workspaces/engine/home/.cache/huggingface TMPDIR=/tmp OMP_NUM_THREADS=4 TOKENIZERS_PARALLELISM=false PYTHONUNBUFFERED=1
+export HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 PYTHONDONTWRITEBYTECODE=1 MAX_JOBS=4
+export CUDA_HOME=/workspaces/build/perf/cuda/nvidia/cu13
+export PATH=$CUDA_HOME/bin:$PATH
+'''+shlex.join(args)+'\n'
+Path('/workspaces/engine/jobs/'+name+'.sh').write_text(job)
+PY
+flock /workspaces/gpu.lock python3 serve/engine/guest.py "$name" "$base/jobs/$name.sh"
