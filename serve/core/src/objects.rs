@@ -456,13 +456,27 @@ impl<E: Engine> Instance<E> {
         } else {
             None
         };
+        let prefix_hit = prefix.is_some()
+            && self
+                .prefix
+                .as_ref()
+                .is_some_and(|c| c.enabled && c.key == prefix);
+        let start = if prefix_hit {
+            self.prefix.as_ref().unwrap().tokens
+        } else {
+            0
+        };
         let r = Request {
             prefix,
             admission: a,
             handle,
-            state: RequestState::Admitted,
+            state: if prefix_hit {
+                RequestState::Prefill
+            } else {
+                RequestState::Admitted
+            },
             prompt: n,
-            position: 0,
+            position: start,
             token: 0,
             sequence: 0,
             deadline: a.first_deadline,
@@ -475,12 +489,7 @@ impl<E: Engine> Instance<E> {
         self.accounting.peak = self.accounting.peak.max(self.accounting.live);
         self.accounting.host = host;
         self.accounting.device = device;
-        if prefix.is_some()
-            && self
-                .prefix
-                .as_ref()
-                .is_some_and(|c| c.enabled && c.key == prefix)
-        {
+        if prefix_hit {
             if self.engine.prefix(PrefixOp::Restore, r.work()).is_err() {
                 self.requests[slot].as_mut().unwrap().state = RequestState::Quarantined;
                 self.state = InstanceState::Failed;

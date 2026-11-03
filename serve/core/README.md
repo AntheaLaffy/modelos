@@ -197,7 +197,8 @@ This is a bounded cache entry, not a general multi-entry radix tree.
 CPU milestone: 10 contracts pass, including 16-way refill while an older Request
 decodes and in-place cache invalidation by an uncacheable full prefill. These
 checks establish ownership behavior, not GPU correctness or throughput parity.
-Native production and restored Alpin cache smoke runs must pass before service
+The B4 image builds and passes the final static user-entry audit. Native
+production and restored Alpin cache smoke runs must pass before service
 qualification. See the short results table in `docs/osdi/abstractions.md`.
 
 Cold startup: one ModelOS VM reached its first correct token in **7.846 s**
@@ -206,3 +207,20 @@ outputs across 128/128 plus five streams. The first stock control failed because
 the guest explicitly mounted workspace read-only. The harness now mounts only
 its workspace writable; the reference root stays read-only. Remaining cold
 controls are requeued, yielding to serve and kernels. No comparative gain yet.
+
+
+Feature gate commands (one short guest per lock, yielding to serve/kernels):
+
+```sh
+bash serve/core/run-short.sh production --root PRIVATE_B4_ROOT --mode continuous
+bash serve/core/run-short.sh production --root PRIVATE_B1_ROOT --mode prefix
+```
+
+The continuous gate joins five short-output 128-token prompts while an older
+128/128 Request is decoding, includes cancellation, checks every emitted token
+against the qualified production snapshot and requires all reservations retired.
+It cannot qualify the missing variable-length B4 prefill shapes. The B1 gate
+checks 128/128 plus the five original short profiles, then overwrites the cached
+pool with full prefill and requires a miss/rebuild. The three-token suffix plan
+is selected in Rust before Engine reserve, so captured p3-only profiles can be
+admitted without the backend making a cache/admission decision.

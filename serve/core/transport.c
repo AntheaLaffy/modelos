@@ -190,7 +190,7 @@ int modelos_serve_network(void *unused) {
  pr_info("SERVE_READY port=7373 workers=1 max_domains=8 no_userspace=1 objects=1\n");
  for(;;){struct socket *sock;struct task_struct *task;ret=kernel_accept(listener,&sock,0);
   if(ret){msleep(20);continue;}
-  if(atomic_inc_return(&sockets)>16){atomic_dec(&sockets);sock_release(sock);continue;}
+  if(atomic_inc_return(&sockets)>32){atomic_dec(&sockets);sock_release(sock);continue;}
   sock->sk->sk_sndtimeo=10*HZ;tcp_sock_set_nodelay(sock->sk);
   task=kthread_run(connection_main,sock,"modelos/transport");
   if(IS_ERR(task)){atomic_dec(&sockets);sock_release(sock);}

@@ -25,6 +25,7 @@ scope/token keys, publication, invalidation and lifetime; GPU qualification is p
 
 | New candidate | Boundary / control | Result |
 | --- | --- | --- |
+| Service parity | Continuous admission / exact prefix ownership in Rust; no OS claim. | 10 CPU contracts pass; B4 image builds; GPU gate queued behind serve/kernels. |
 | Cold Model Image | VM spawn to first correct token; reserved RAM versus cached stock-user-space weights. Include same-cubin C loader and tuned SGLang. | **7.846 s ModelOS**, 576/576 correct tokens; stock control failed on guest read-only mount, fixed and requeued. No speedup yet. |
 | Warm service restart | Full process/context recreation, page/compiler cache retained. TCP reconnect does not count. | Stock harness ready; ModelOS restart operation absent. |
 | Launch maintenance | Same cubins; one QMD/pushbuffer change; decode ms/step and actual memory clock. | Unmeasured. |
