@@ -25,6 +25,7 @@ static NvU32 submit(struct executor *c,unsigned root,bool timestamp)
  NvU32 *push=compose_push,completion=launch_mode==3?1:++c->completion;NvU64 entry;unsigned words=0,slot=c->put&1023,end=compose_ends[root];
  bool is_chain=launch_mode==1||launch_mode==3,cached=launch_mode==3;
  BUG_ON(copy_metadata&&(!cached||c->system));
+ BUG_ON(PRODUCTION_HOST_SPLITS&&(!copy_metadata||!cached||c->system));
  unsigned push_offset=0x240000+(cached?root*128:0);
  WRITE_ONCE(*release_ptr(c),0);WRITE_ONCE(*(NvU64 *)((char *)c->r->host.cpu+0x1008),0);
  WRITE_ONCE(*(NvU64 *)((char *)c->r->host.cpu+0x1108),0);
@@ -46,7 +47,8 @@ static NvU32 submit(struct executor *c,unsigned root,bool timestamp)
   field(q,511,480,(NvU32)release);field(q,536,512,release>>32);
   field(q,575,544,last?completion:node+1);field(q,607,576,0);
   field(q,336,336,is_chain&&!last);field(q,339,337,cached?1:3);field(q,340,340,is_chain&&!last);
-  field(q,415,384,last?0:qmd_address(c,node+1)>>8);field(q,350,350,is_chain);
+  unsigned next=node+1;if(PRODUCTION_HOST_SPLITS&&root==0&&next==PRODUCTION_SPLIT_NODE)next++;
+  field(q,415,384,last?0:qmd_address(c,next)>>8);field(q,350,350,is_chain);
   store(c,qmd_address(c,node)-command_gpu(c),q,sizeof(c->nodes[node].qmd));
  }
  /* This channel is private to the fenced Instance; context registers do
@@ -63,6 +65,7 @@ static NvU32 submit(struct executor *c,unsigned root,bool timestamp)
  }
  if(timestamp&&(launch_mode!=3||launch_timestamps))gpu_stamp(push,&words,c->r->host.gpu+0x1100,!is_chain);
  for(unsigned node=root;node<(is_chain?root+1:end);node++){
+  if(PRODUCTION_HOST_SPLITS&&root==0&&node==PRODUCTION_SPLIT_NODE)continue;
   if(launch_mode==2)gpu_stamp(push,&words,c->r->host.gpu+NODE_TIMES+node*32,true);
   push[words++]=0x20012000|(0x2b4/4);push[words++]=(is_chain&&copy_metadata?metadata_copy_root(c,node):qmd_address(c,node))>>8;
   push[words++]=0x20012000|(0x2c0/4);push[words++]=9;

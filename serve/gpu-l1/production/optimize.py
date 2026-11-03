@@ -44,6 +44,25 @@ static NvU64 metadata_token(struct executor *c,unsigned row){
 '''
 copy_node=next(i for i,n in enumerate(snapshot['nodes']) if n['label']=='sampling/reset')
 decode_bytes=min(regions[0][2],snapshot['metadata_layout']['indices']+batch*256*8) if batch>1 else regions[0][2]
+# Mixed sequence lengths change SGLang's collective split heuristic. Preserve
+# each Request's qualified uniform-bucket partition instead of its neighbours'.
+host_splits=batch==16 and binding.get('admission')=='continuous'
+split_node=0;split_offset=0;split_device=0;split_table=[]
+if host_splits:
+ from split_plan import uniform
+ split_node,node=next((i,n)for i,n in enumerate(snapshot['nodes'])if n['label']=='kv_splits')
+ scalar=lambda i:int.from_bytes(bytes.fromhex(node['parameters'][i]['hex']),'little')
+ assert [scalar(i)for i in [2,3,4]]==[batch,16,8]
+ gpu=scalar(0);allocation=next(a for a in snapshot['allocations']if a['gpu']<=gpu and gpu+batch*4<=a['gpu']+a['bytes'])
+ split_device=0x40000000+allocation['blob_offset']+gpu-allocation['gpu']
+ split_offset=decode_bytes;decode_bytes+=batch*4
+ assert decode_bytes<=regions[0][2]
+ split_table=[uniform(length,batch,scalar(6),scalar(5))for length in range(257)]
+prefix+='#define PRODUCTION_SPLIT_WORDS %d\n'%(batch//2)
+prefix+='#define PRODUCTION_HOST_SPLITS %d\n#define PRODUCTION_SPLIT_NODE %d\n#define PRODUCTION_SPLIT_OFFSET %d\n#define PRODUCTION_SPLIT_DEVICE %dULL\n'%(host_splits,split_node,split_offset,split_device)
+if host_splits:prefix+='static const unsigned char request_kv_splits[]={'+','.join(map(str,split_table))+'};\n'
+
+prefix+='#define PRODUCTION_FRAME_COUNT %d\n'%len(binding['frames'])
 prefix+='#define COMMAND_OFFSET %dULL\n#define METADATA_COPY_NODE %d\n#define METADATA_DECODE_BYTES %d\n#define PRODUCTION_SM_PREFERENCE %dU\n'%(offset,copy_node,decode_bytes,9 if batch==1 else 26)+(here/'metadata-copy.h').read_text()
 replace(p,prefix+s)
 fixes=[];header=(root/'native/init/modelos_l1/l1-launch.h').read_text()
@@ -55,7 +74,13 @@ for m in re.finditer(r'static const unsigned char arguments_(\d+)\[\]=\{([^}]*)\
         for host,device,size in regions:
             if 0x4000000+host<=value<0x4000000+host+size:
                 fixes.append(' {NvU64 address=c->r->local.gpu+%dULL;store(c,0x%x,&address,8);}'%(device+value-0x4000000-host,0x400000+node*0x800+0x380+at))
-p=src/'production-engine.h';s=p.read_text();prefix='static void production_metadata_bind(struct executor *c){if(!device_metadata)return;\n'+'\n'.join(fixes)+'\nwmb();}\n'
+p=src/'production-engine.h';s=p.read_text()
+if host_splits:
+ needle='put32(decode_metadata,PRODUCTION_META_LENGTHS+row*4,length);'
+ assert needle in s
+ s=s.replace(needle,needle+'\n   BUG_ON(length>=ARRAY_SIZE(request_kv_splits));put32(decode_metadata,PRODUCTION_SPLIT_OFFSET+row*4,request_kv_splits[length]);')
+ s=s.replace('PRODUCTION_META_INDICES+cursor*8);root=0;', 'METADATA_DECODE_BYTES);root=0;')
+prefix='static void production_metadata_bind(struct executor *c){if(!device_metadata)return;\n'+'\n'.join(fixes)+'\nwmb();}\n'
 s=re.sub(r'memcpy\(\(char \*\)(c|production_service)->r->host.cpu\+(0xf00000|0xf01000|0xf80000),([^;]+)\);',r'metadata_store(\1,\2,\3);',s)
 s=s.replace('READ_ONCE(*(NvU64 *)((char *)c->r->host.cpu+0xf00000))','metadata_token(c,0)')
 s=s.replace('READ_ONCE(*(NvU64 *)((char *)c->r->host.cpu+0xf00000+PRODUCTION_META_IDS+row*8))','metadata_token(c,row)')

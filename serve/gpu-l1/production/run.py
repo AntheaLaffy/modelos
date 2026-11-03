@@ -64,14 +64,14 @@ async def benchmark():
       start_completed=len(api['completed'])
       measured=await asyncio.to_thread(harness.run_one_case,url=protocol.BASE_URL,batch_size=batch,input_len=bench_input,output_len=bench_output,temperature=0,ignore_eos=True,return_logprob=False,stream_interval=1,input_len_step_percentage=0,run_name='modelos-production',result_filename=str(run/'harness.jsonl'),tokenizer=None,dataset_name='random-ids')
       done=api['completed'][start_completed:];assert len(done)==batch,('HTTP completions',len(done),batch)
-      for r in done:assert r['output_ids']==group[r['index']]['output_ids'],('HTTP tokens',repeat,r['index'])
+      for r in done:assert r['output_ids']==group[r['index']]['output_ids'],('HTTP tokens',repeat,r['index'],[(j,t,group[r['index']]['output_ids'][j])for j,t in enumerate(r['output_ids'])if t!=group[r['index']]['output_ids'][j]][:8])
       row=vars(measured).copy();row.update(repeat=repeat,whole_request_tokens_per_second=bench_output*batch/measured.latency)
       rows.append(row)
    finally:harness.get_dataset=original_dataset
    result['rows']=rows
    if batch>1 and b.get('admission')=='continuous':
     from continuous import check
-    result['continuous_http']=await check(application,'127.0.0.1',port,cases,batch)
+    result['continuous_http']=await check(application,'127.0.0.1',port,cases,batch,base_url=protocol.BASE_URL)
    if batch>1:
     from bench import binary
     cancelled=await asyncio.gather(*(binary(port,c['input_ids'],128,90000+i,4 if i==0 else 0) for i,c in enumerate(cases)))

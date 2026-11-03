@@ -4,10 +4,13 @@ import asyncio,json,time
 import aiohttp
 from aiohttp import web
 
-async def check(application,host,port,cases,capacity):
-    app=web.AppRunner(application(host,port,capacity,continuous=True))
-    await app.setup();site=web.TCPSite(app,'127.0.0.1',0);await site.start()
-    url='http://127.0.0.1:'+str(site._server.sockets[0].getsockname()[1])+'/generate'
+async def check(application,host,port,cases,capacity,base_url=None):
+    app=None
+    if base_url is None:
+        app=web.AppRunner(application(host,port,capacity,continuous=True))
+        await app.setup();site=web.TCPSite(app,'127.0.0.1',0);await site.start()
+        base_url='http://127.0.0.1:'+str(site._server.sockets[0].getsockname()[1])
+    url=base_url+'/generate'
     arrived=asyncio.Event()
     try:
         async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=60)) as session:
@@ -29,4 +32,5 @@ async def check(application,host,port,cases,capacity):
         old=rows[0]
         assert all(old['first']<r['start']<r['first']<old['done']for r in rows[1:]),('new HTTP streams did not join live decode',rows)
         return dict(pass_=True,requests=len(rows),tokens=sum(r['tokens']for r in rows),rows=rows)
-    finally:await app.cleanup()
+    finally:
+        if app is not None:await app.cleanup()
