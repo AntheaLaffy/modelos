@@ -15,7 +15,7 @@ installer=repo/'serve/gpu-l1/production/install.py'
 arguments=sys.argv[1:]
 source=installer.read_text().replace('assert batch in (1,4)', 'assert batch in (1,4,16)')
 exec(compile(source,str(installer),'exec'),{'__file__':str(installer),'__name__':'__main__'})
-root=Path(arguments[0]);batch=json.loads((Path(arguments[1])/'binding.json').read_text())['batch_size']
+root=Path(arguments[0]);batch=json.loads((root/'binding.json').read_text())['batch_size']
 engine=root/'linux/init/modelos_l1/production-engine.h';s=engine.read_text()
 transport=root/'linux/init/modelos_serve/core_transport.c'
 t=transport.read_text().replace('events[8]','events[16]').replace('i<8;i++','i<16;i++')

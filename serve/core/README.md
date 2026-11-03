@@ -233,3 +233,32 @@ batching can be claimed. The current bounded prefix entries also do not replace
 SGLang's multi-entry radix cache; additional captured prefix/suffix shapes and
 backend storage are required for broader coverage. No launch optimization or
 kernel change is included in this core patch.
+
+
+## f022653 integration and acceptance correction
+
+The core builder now calls serve's pushed `optimize.py`: cached QMD/CB0 plans
+in VRAM, one root submission, no WFI, and its existing metadata-copy kernels.
+Prefill output rows stay tied to object owners and use the same device-metadata
+accessor as decode. Core does not maintain a separate submitter.
+
+The original continuous gate failed: a new Request's one-second TTFT deadline
+never outranked an older decoder's rolling 50-ms deadline. Rust now alternates
+eligible prefill/decode phases at fenced boundaries for batched engines, retaining
+deadline/round-robin ordering within each phase. The corrected B4 TCP gate passes
+196 exact emitted tokens, including cancellation; 6/6 Requests retire, peak live
+4, zero final Request arenas/user tasks. Five newcomers start while the original
+128/128 Request is decoding, with observed TTFT 6.4--11.1 ms. This is service
+parity, not an OS performance claim. The first prefix gate never ran because
+the old driver stopped on the failed continuous gate; the replacement controller
+runs the acceptances independently and queues only one GPU guest at a time.
+
+Cold control correction: QEMU's host-forward TCP handshake can succeed before
+the guest service starts. Readiness now requires a complete object-stats reply.
+The first successful Linux observation (16.784 s VM-to-token, 0.421 s restart)
+included a Python measurement parent, so it is not the tuned no-Python control.
+`cold-launch.c` replaces that parent for the C server, locks and mincore-checks
+the raw image, starts two fresh CPU-pinned processes/contexts and records both
+timed boundaries. Its CUDA VMM capability query runs only after both timed
+tokens. SGLang's measurement parent no longer scans package metadata before
+launch. Raw logs remain outside Git; the qualified cold comparison is pending.

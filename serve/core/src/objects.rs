@@ -240,6 +240,7 @@ pub struct Instance<E: Engine> {
     requests: [Option<Request>; SLOTS],
     generations: [u32; SLOTS],
     cursor: usize,
+    last_phase: Option<Phase>,
     admission_cursor: usize,
     request_slots: usize,
     accounting: Accounting,
@@ -279,6 +280,7 @@ impl<E: Engine> Instance<E> {
             requests: [None; SLOTS],
             generations: [0; SLOTS],
             cursor: 0,
+            last_phase: None,
             admission_cursor: 0,
             request_slots,
             accounting,
@@ -598,6 +600,35 @@ impl<E: Engine> Instance<E> {
                 }
             }
         }
+        // A token deadline alone can starve new prefill until the old Request
+        // ends. At a fenced boundary alternate ready phases for batched engines;
+        // deadline/round-robin still orders Requests within the chosen phase.
+        if self.image.bounds.max_batch > 1 {
+            if let Some(previous) = self.last_phase {
+                let mut alternate: Option<usize> = None;
+                for offset in 0..SLOTS {
+                    let i = (self.cursor + offset) % SLOTS;
+                    if let Some(r) = self.requests[i].filter(eligible) {
+                        let phase = if r.position < r.prompt {
+                            Phase::Prefill
+                        } else {
+                            Phase::Decode
+                        };
+                        if phase != previous
+                            && (alternate.is_none()
+                                || (self.policy == Policy::Deadline
+                                    && r.deadline
+                                        < self.requests[alternate.unwrap()].unwrap().deadline))
+                        {
+                            alternate = Some(i);
+                        }
+                    }
+                }
+                if alternate.is_some() {
+                    first = alternate;
+                }
+            }
+        }
         let Some(first) = first else {
             return Ok(0);
         };
@@ -712,6 +743,7 @@ impl<E: Engine> Instance<E> {
             });
             emitted += 1;
         }
+        self.last_phase = Some(phase);
         self.cursor = (first + 1) % SLOTS;
         self.accounting.steps += n as u64;
         Ok(emitted)

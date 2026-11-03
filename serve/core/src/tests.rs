@@ -245,6 +245,8 @@ fn continuous_batch_refills_while_an_older_request_decodes() {
     let mut events = [None; SLOTS];
     assert_eq!(c.advance(&mut events), Ok(1));
     c.acknowledge(1, h, 1).unwrap();
+    assert_eq!(c.advance(&mut events), Ok(1));
+    c.acknowledge(1, h, 2).unwrap();
     for id in 2..=16 {
         c.admit(admission(id, 1), &[2; 4]).unwrap();
     }
@@ -257,7 +259,7 @@ fn continuous_batch_refills_while_an_older_request_decodes() {
     assert!(events
         .iter()
         .flatten()
-        .any(|e| e.handle == h && e.sequence == 2));
+        .any(|e| e.handle == h && e.sequence == 3));
     for e in events.iter().flatten() {
         c.acknowledge(e.session, e.handle, 3).unwrap();
         if e.terminal {

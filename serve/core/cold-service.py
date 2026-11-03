@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Guest-side stock SGLang start/restart; no patched kernels or sitecustomize."""
-import argparse,ctypes,importlib.metadata,json,mmap,os,platform,signal,subprocess,sys,time
+import argparse,ctypes,json,mmap,os,platform,signal,subprocess,sys,time
 from pathlib import Path
 p=argparse.ArgumentParser();p.add_argument('control',type=Path);p.add_argument('--system',choices=['sglang','linux-core'],default='sglang');p.add_argument('--profile',choices=['eager','graph-b1'],default='eager');a=p.parse_args()
 cache=Path('/workspaces/build/core-cold/cache');cache.mkdir(parents=True,exist_ok=True)
@@ -25,7 +25,7 @@ def residency(path):
   address=ctypes.addressof(ctypes.c_char.from_buffer(mapping))
   if ctypes.CDLL(None,use_errno=True).mincore(ctypes.c_void_p(address),ctypes.c_size_t(len(mapping)),vec):raise OSError(ctypes.get_errno(),'mincore')
   return dict(file=str(path),pages=pages,resident=sum(v&1 for v in vec))
-metadata={'kernel':platform.release(),'driver':Path('/proc/driver/nvidia/version').read_text(),'sglang':importlib.metadata.version('sglang'),'torch':importlib.metadata.version('torch')}
+metadata={'kernel':platform.release(),'driver':Path('/proc/driver/nvidia/version').read_text()}
 (a.control/'environment.json').write_text(json.dumps(metadata,indent=2)+'\n')
 # Cached files and compiler caches remain; each stage creates a fresh process
 # group/context. Drained one-token requests allow immediate planned termination.

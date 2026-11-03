@@ -26,6 +26,10 @@ status=$?
 echo COLD_JOB_EXIT=$status
 poweroff -f
 '''
+if a.system=='linux-core':
+ launcher=base/'cold-launch'
+ subprocess.run(['gcc','-O2','-Wall','-Wextra','-I/workspaces/build/perf/cuda/nvidia/cu13/include',str(repo/'serve/core/cold-launch.c'),'-ldl','-o',str(launcher)],check=True)
+ init=init.replace(f'/workspaces/venvs/perf-sglang/bin/python {repo}/serve/core/cold-service.py {run} --profile {a.profile} --system {a.system}',f'{launcher} {run}')
 (bootroot/'init').write_text(init)
 subprocess.run(['bash','-c','cd "$1"; find . -print0 | cpio --null -o -H newc 2>/dev/null | gzip -n -1 > "$2"','bash',str(bootroot),str(run/'init.cpio.gz')],check=True)
 ns={};os.environ.update(L1_GATE='tcp',L1_KERNEL_BUILD='/workspaces/build/core-kernel',L1_UEFI='1',L1_GUEST_MIB='24576')
@@ -37,7 +41,7 @@ while i<len(args):
 args=filtered;args[args.index('-kernel')+1]='/boot/vmlinuz-6.12.113+deb13-amd64'
 args[args.index('-append')+1]='console=ttyS0 panic=-1 efi=noruntime'
 args+=['-initrd',str(run/'init.cpio.gz'),'-virtfs','local,path=/workspaces/build/perf/root,mount_tag=reference,security_model=none,readonly=on','-virtfs','local,path=/workspaces,mount_tag=workspace,security_model=none']
-port=ns['port'];events=[];firsts=[];record={'host_files':host_files,'system':a.system,'profile':a.profile,'command':args,'boundary':'Popen start to host-observed first correct token; host weights cached; guest prefetch included. Warm process restart starts at host acknowledgement, includes termination/recreation; retained page/compiler cache, fresh CUDA context.'}
+port=ns['port'];events=[];firsts=[];record={'host_files':host_files,'system':a.system,'profile':a.profile,'measurement_parent':'C, locked raw image' if a.system=='linux-core' else 'Python, no package scan','command':args,'boundary':'Popen start to host-observed first correct token; host weights cached; guest prefetch included. Warm process restart starts at host acknowledgement, includes termination/recreation; retained page/compiler cache, fresh CUDA context.'}
 case=next(c for c in json.loads((repo/'docs/gpu-serve/l1-throughput-reference.json').read_text())['cases']if len(c['input_ids'])==128 and len(c['output_ids'])==128)
 body=json.dumps(dict(input_ids=case['input_ids'],sampling_params=dict(temperature=0,max_new_tokens=1,ignore_eos=True),stream=True,return_logprob=True,logprob_start_len=-1)).encode()
 vm_start=time.monotonic();vm=subprocess.Popen(args,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,stdin=subprocess.DEVNULL,text=True,bufsize=1)
@@ -60,7 +64,15 @@ try:
    if vm.poll()is not None:raise RuntimeError('guest exited before health')
    try:
     if a.system=='linux-core':
-     with socket.create_connection(('127.0.0.1',port),timeout=1):break
+     with socket.create_connection(('127.0.0.1',port),timeout=1)as probe:
+      probe.sendall(struct.pack('<IIII',0x31534f4d,3,8888,0))
+      reply=b''
+      while len(reply)<96:
+       chunk=probe.recv(96-len(reply))
+       if not chunk:raise ConnectionError('service not ready')
+       reply+=chunk
+      if struct.unpack('<IIII',reply[:16])[:3]!=(0x31534f4d,18,8888):raise ConnectionError('invalid health frame')
+      break
     with urllib.request.urlopen(f'http://127.0.0.1:{port}/health',timeout=1)as response:
      if response.status==200:break
    except (OSError,urllib.error.URLError):pass

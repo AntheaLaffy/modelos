@@ -6,7 +6,7 @@ p=argparse.ArgumentParser();p.add_argument('--root',type=Path,required=True);p.a
 repo=Path(__file__).resolve().parents[2]
 # Serve owns the VM launch/device contract. Reuse its command construction only.
 runner=repo/'serve/gpu-l1/production/run.py'
-saved=sys.argv;sys.argv=[str(runner),'--root',str(a.root),'--repeats','1'];ns={'__file__':str(runner),'__name__':'core_command'}
+saved=sys.argv;sys.argv=[str(runner),'--root',str(a.root),'--repeats','1','--launch','cached','--command-memory','vram','--metadata','copy'];ns={'__file__':str(runner),'__name__':'core_command'}
 exec(compile(runner.read_text().split("result={'boundary'")[0],str(runner),'exec'),ns);sys.argv=saved
 cmd,run,port,qmp=ns['cmd'],ns['run'],ns['port'],ns['qmp']
 batch=ns['b']['batch_size'];cases=json.loads((Path(ns['b']['snapshot'])/'result.json').read_text())['cases']
@@ -75,11 +75,13 @@ with (run/'boot.log').open('w')as log:
        cancel_at=3 if i==2 else None,done=finished[i]if i<2 else None))
     record['rows']=[j.result()for j in jobs]
    old=record['rows'][0]
-   assert all(old['first']<r['start']<old['done']for r in record['rows'][1:]),'not continuous admission'
+   record['continuous']=all(old['first']<r['start']<old['done']for r in record['rows'][1:])
   record['stats']=control(3)
   assert record['stats']['live']==record['stats']['arena_bytes']==record['stats']['user_tasks']==0,record['stats']
   assert record['stats']['admitted']==record['stats']['released']==len(record['rows'])
-  if a.mode=='continuous':assert record['stats']['peak']>=3
+  if a.mode=='continuous':
+   assert record['continuous'],'not continuous admission'
+   assert record['stats']['peak']>=3
   else:assert record['stats']['prefix_hits']==4 and record['stats']['prefix_skipped']==12
   control(4);record['pass']=True
  except BaseException as e:record['error']=repr(e)
