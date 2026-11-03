@@ -41,6 +41,18 @@ def install():
         sys.setprofile(observe)
 
     def tensors(value, name, depth, seen, result):
+        scalar_fields={'device_core_count','static_kv_splits','max_kv_splits','num_head','num_kv_head',
+                       'page_size','enable_deterministic','split_tile_size','dcp_size','sliding_window_size'}
+        if name.rsplit('.',1)[-1] in scalar_fields and (value is None or isinstance(value,(int,bool,float))):
+            result[name]=dict(device='cpu',dtype='scalar',shape=[],values=value)
+            return
+        if name.endswith('.origin_input_ids') and isinstance(value,list) and all(isinstance(v,int) for v in value):
+            result[name]=dict(device='cpu',dtype='integer_list',shape=[len(value)],values=value)
+            return
+        if hasattr(value,'__dict__'):
+            original=vars(value).get('origin_input_ids')
+            if isinstance(original,list) and all(isinstance(v,int) for v in original):
+                result[name+'.origin_input_ids']=dict(device='cpu',dtype='integer_list',shape=[len(original)],values=original)
         if id(value) in seen:
             return
         seen.add(id(value))

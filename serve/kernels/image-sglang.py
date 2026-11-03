@@ -3,6 +3,37 @@ import importlib.util
 import json
 from pathlib import Path
 import struct
+import re
+import os
+import subprocess
+
+
+def batch_order(run,phase,reference,initial=None,sampled=None):
+    inputs=reference['input_ids']
+    if not inputs or not isinstance(inputs[0],list):return [0]
+    size=len(inputs);groups={}
+    slots=json.loads(sorted(run.glob('slots-*-'+phase+'-*.json'))[0].read_text())
+    for name,value in slots.items():
+        match=re.match(r'(.*\.reqs)\.(\d+)\.origin_input_ids$',name)
+        if match:groups.setdefault(match[1],{})[int(match[2])]=value['values']
+    preferred=sorted(groups,key=lambda p:(not p.startswith('forward_batch_generation.batch.'),not p.startswith('run_batch.batch.'),p))
+    for name in preferred:
+        rows=groups[name]
+        if set(rows)!=set(range(size)):continue
+        unused=list(range(size));order=[]
+        for i in range(size):
+            matches=[j for j in unused if inputs[j]==rows[i]]
+            if not matches:break
+            j=matches[0];order.append(j);unused.remove(j)
+        if len(order)==size:return order
+    if initial is not None and sampled is not None:
+        unused=list(range(size));order=[]
+        for a,b in zip(initial,sampled):
+            matches=[j for j in unused if reference['output_ids'][j][:2]==[a,b]]
+            assert matches and (len(matches)==1 or len({tuple(reference['output_ids'][j]) for j in matches})==1), 'Missing unambiguous named CPU request order'
+            j=matches[0];order.append(j);unused.remove(j)
+        if len(order)==size:return order
+    raise ValueError('No mechanically named batch request ordering')
 
 
 def contract(run, image, state, mappings):
@@ -18,36 +49,83 @@ def contract(run, image, state, mappings):
         assert values and len({v['va'] for v in values})==1, ('Ambiguous SGLang input',suffix)
         return max(values,key=lambda v:v['bytes'])
 
-    def value(tensor, fmt):
-        return struct.unpack(fmt,reader.gpu_bytes(image,state,tensor['va'],struct.calcsize(fmt)))[0]
+    def values(tensor, code, count=None, offset=0):
+        count=tensor['bytes']//struct.calcsize(code) if count is None else count
+        data=reader.gpu_bytes(image,state,tensor['va']+offset,count*struct.calcsize(code))
+        return list(struct.unpack('<'+code*count,data))
+
+    def scalar(name):
+        items=[v['values'] for k,v in slots.items() if k.endswith('.attn_backend.'+name)]
+        assert items and all(v==items[0] for v in items), ('Missing backend metadata',name)
+        return items[0]
 
     names=('.buffers.input_ids','.buffers.positions','.buffers.seq_lens','.buffers.out_cache_loc',
            '.attn_backend.kv_indptr','.attn_backend.cuda_graph_kv_indices',
-           '.req_to_token_pool.req_to_token','.token_to_kv_pool_allocator.free_pages')
-    tensors=[tensor(n) for n in names]
-    assert all(v['shape']==[1] and v['dtype']=='torch.int64' for v in tensors[:4]), 'The first request adapter supports B1'
-    initial=value(tensors[0],'<q');position=value(tensors[1],'<q');seq=value(tensors[2],'<q');cache=value(tensors[3],'<q')
-    request=value(tensor('.buffers.req_pool_indices'),'<q')
+           '.req_to_token_pool.req_to_token','.token_to_kv_pool_allocator.free_pages',
+           '.attn_backend.cuda_graph_num_kv_splits')
+    tensors=[tensor(n) for n in names];batch=tensors[0]['shape'][0]
+    assert all(v['shape']==[batch] and v['dtype']=='torch.int64' for v in tensors[:4]), 'Need decode input slots'
+    initial=values(tensors[0],'q');positions=values(tensors[1],'q');sequences=values(tensors[2],'q');caches=values(tensors[3],'q')
+    assert len(set(positions))==1 and all(s==positions[0]+1 for s in sequences), 'Need an uneven-length input adapter'
+    position=positions[0];seq=sequences[0];requests=values(tensor('.buffers.req_pool_indices'),'q')
     table=tensors[6];free=tensors[7]
-    assert table['dtype']=='torch.int32' and table['stride'][1]==1
-    assert free['dtype']=='torch.int64' and value(free,'<q')==cache+1, 'Need an adapter for this paged KV layout'
+    assert table['dtype']=='torch.int32' and table['stride'][1]==1 and free['dtype']=='torch.int64'
     assert tensors[4]['dtype']=='torch.int32' and tensors[5]['dtype']=='torch.int64'
     reference=json.loads((run/'reference.json').read_text())[0]
-    assert initial==reference['output_ids'][0] and position==len(reference['input_ids']) and seq==position+1
-    outputs=reference['output_ids']
-    assert position+len(outputs)<=tensors[5]['shape'][0] and len(outputs)<=free['shape'][0]
-    assert 0<=request<table['shape'][0] and position+len(outputs)<table['shape'][1]
-    splits=value(tensor('.attn_backend.cuda_graph_num_kv_splits'),'<i')
-    logits=tensor('.attn_backend.cuda_graph_attn_logits')
-    # Upstream get_num_kv_splits_triton remains saturated for this B1 interval:
-    # its core-count cap is monotone and ceil(L/ceil(L/S)) == S for L>S*(S-1).
-    assert splits==logits['shape'][2] and seq>splits*(splits-1), 'Need the captured adaptive-split metadata sequence'
-    lines=['#define STATE_HAS_REQUEST 1',f'#define STATE_REQUEST_OUTPUTS {len(outputs)}U',
-           f'#define STATE_INITIAL_TOKEN {initial}ULL',f'#define STATE_INITIAL_POSITION {position}ULL',
-           f'#define STATE_INITIAL_CACHE {cache}ULL',f'#define STATE_REQUEST_ROW {request}ULL',
-           f'#define STATE_REQUEST_STRIDE {table["stride"][0]}ULL','static const struct state_input state_inputs[]={']
+    if not isinstance(reference['output_ids'][0],list):
+        order=[0];rows=[reference['output_ids']];inputs=[reference['input_ids']]
+    else:
+        order=next(g['order'] for g in image['sampled_output_gate'] if g['phase']=='prompt-a');rows=[reference['output_ids'][i] for i in order];inputs=[reference['input_ids'][i] for i in order]
+    outputs=len(rows[0]);assert len(rows)==batch and all(len(r)==outputs for r in rows)
+    assert initial==[r[0] for r in rows] and all(position==len(p) for p in inputs)
+    assert batch*(position+outputs)<=tensors[5]['shape'][0] and batch*outputs<=free['shape'][0]
+    assert all(0<=r<table['shape'][0] for r in requests) and position+outputs<table['shape'][1]
+    current_splits=values(tensors[8],'i');max_splits=tensor('.attn_backend.cuda_graph_attn_logits')['shape'][2]
+    if batch==1 and current_splits==[max_splits] and seq>max_splits*(max_splits-1):
+        split_rows=[current_splits]*(outputs-1)
+        if not any(k.endswith('.attn_backend.page_size') for k in slots):
+            assert values(free,'q',1)[0]==caches[0]+1, 'Need a paged KV layout adapter'
+    else:
+        assert scalar('page_size')==1 and not scalar('enable_deterministic'), 'Need the engine metadata adapter for this mode'
+        if scalar('static_kv_splits'):
+            split_rows=[current_splits]*(outputs-1)
+        else:
+            # Execute the installed production metadata kernel in Triton's CPU
+            # interpreter; no replacement arithmetic or GPU kernel is authored.
+            python=json.loads((run/'engine.json').read_text())['python'] if (run/'engine.json').exists() else '/workspaces/venvs/perf-sglang/bin/python'
+            arguments=dict(batch=batch,seq=seq,steps=outputs-1,heads=scalar('num_head'),kv_heads=scalar('num_kv_head'),
+                           splits=scalar('max_kv_splits'),cores=scalar('device_core_count'))
+            script="""import importlib.util,importlib.metadata,json,sys,torch
+p=json.load(sys.stdin)
+f=importlib.metadata.distribution('sglang').locate_file('sglang/kernels/ops/attention/metadata.py')
+s=importlib.util.spec_from_file_location('production_metadata',f);m=importlib.util.module_from_spec(s);s.loader.exec_module(m)
+r=[]
+for step in range(p['steps']):
+ out=torch.empty((p['batch'],),dtype=torch.int32);seq=torch.full((p['batch'],),p['seq']+step,dtype=torch.int64)
+ m.get_num_kv_splits_triton[(1,)](out,seq,p['batch'],1,p['heads'],p['kv_heads'],p['splits'],p['cores'],MAX_NUM_SEQ=max(256,1<<(p['batch']-1).bit_length()))
+ r.append(out.tolist())
+print(json.dumps(r))
+"""
+            result=subprocess.run([python,'-c',script],input=json.dumps(arguments),text=True,capture_output=True,
+                                  env=dict(os.environ,TRITON_INTERPRET='1'),check=True)
+            split_rows=json.loads(result.stdout)
+    assert split_rows[0]==current_splits, ('Production metadata does not match the captured slot',split_rows[0],current_splits)
+    indptr=values(tensors[4],'i',batch+1);assert indptr==[i*seq for i in range(batch+1)]
+    prefix=values(tensors[5],'q',batch*seq)
+    for b,row in enumerate(requests):
+        source=values(table,'i',seq,4*row*table['stride'][0])
+        assert prefix[b*seq:(b+1)*seq]==source and source[-1]==caches[b], 'Need a different KV translator'
+    free_slots=values(free,'q',batch*(outputs-1))
+    lines=['#define STATE_HAS_REQUEST 1',f'#define STATE_REQUEST_BATCH {batch}U',f'#define STATE_REQUEST_OUTPUTS {outputs}U',
+           f'#define STATE_INITIAL_POSITION {position}ULL',f'#define STATE_REQUEST_STRIDE {table["stride"][0]}ULL',
+           'static const struct state_input state_inputs[]={']
     for v in tensors:
         m=next(m for m in mappings if m['va']<=v['va'] and v['va']+v['bytes']<=m['va']+m['bytes'])
         lines.append('{%d,%dULL},'%(m['allocation'],m['offset']+v['va']-m['va']))
-    lines += ['};','static const NvU64 state_reference[]={'+','.join(str(t)+'ULL' for t in outputs)+'};']
+    lines+=['};']
+    for name,data,ctype in [('state_initial_tokens',initial,'NvU64'),('state_initial_caches',caches,'NvU64'),
+                            ('state_request_rows',requests,'NvU64'),('state_free_slots',free_slots,'NvU64'),
+                            ('state_initial_kv',prefix,'NvU64'),('state_splits',sum(split_rows,[]),'NvU32'),
+                            ('state_reference',[rows[b][step] for step in range(outputs) for b in range(batch)],'NvU64')]:
+        lines.append('static const %s %s[]={%s};'%(ctype,name,','.join(str(v)+'ULL' for v in data)))
     return lines

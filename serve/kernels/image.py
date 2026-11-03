@@ -41,6 +41,7 @@ async def capture(run, config):
     import aiohttp
     command = json.loads((config / 'command.json').read_text())
     requests = json.loads((config / 'requests.json').read_text())
+    (run/'engine.json').write_text(json.dumps(dict(python=command[0]))+'\n')
     hooks = run / 'hooks'
     hooks.mkdir()
     shutil.copyfile(BASE / 'image-build/recorder.so', run / 'recorder.so')
@@ -85,7 +86,8 @@ async def capture(run, config):
             async def request(case):
                 body = dict(model='perf', prompt=case['input_ids'], max_tokens=case['outputs'], temperature=0,
                             stream=True, return_token_ids=True, ignore_eos=True)
-                tokens = []
+                batched=bool(case['input_ids']) and isinstance(case['input_ids'][0],list)
+                sequences=[[] for _ in range(len(case['input_ids']) if batched else 1)]
                 async with client.post('http://127.0.0.1:8000/v1/completions', json=body) as response:
                     assert response.status == 200, response.status
                     async for line in response.content:
@@ -95,9 +97,10 @@ async def capture(run, config):
                         if payload == b'[DONE]':
                             break
                         for choice in json.loads(payload).get('choices', []):
-                            tokens.extend(choice.get('token_ids') or [])
-                assert len(tokens) == case['outputs'], len(tokens)
-                return tokens
+                            index=choice['index'];assert 0<=index<len(sequences)
+                            sequences[index].extend(choice.get('token_ids') or [])
+                assert all(len(t)==case['outputs'] for t in sequences), [len(t) for t in sequences]
+                return sequences if batched else sequences[0]
 
             for _ in range(2):
                 await request(requests['warmup'])
