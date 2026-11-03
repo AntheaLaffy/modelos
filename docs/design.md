@@ -124,6 +124,19 @@ kernel selection. Today the production path launches 342 nodes with wait-for-idl
 (2.941 ms per decode step, 342 tok/s at B1, against SGLang's 1.27 ms and 755 tok/s), uses
 fixed cohorts and has no prefix cache. Parity comes first, then the 2x table.
 
+**Migration by capture and restore (quote 61).** Kernels are not ported one by one. The
+unmodified production engine runs once on Linux as the compiler, and the build captures,
+below libcuda, its GPU VA layout, memory contents including GPU code, the setup method
+stream and the exact submission for each graph and eager sequence per batch bucket and
+chunk size. ModelOS restores this at the same GPU virtual addresses and its hot path fills
+input slots and rings the doorbell. Bytes are copied, never reconstructed; the input and
+output contract comes from diffing two captures, with a thin per-engine adapter for layout
+such as the KV block table. This is what a Model Image is. Every production optimization
+then arrives by recapture, and the same stream can run on both Linux and ModelOS for the OS
+control. The stream is also one whole program the OS can optimize, which libcuda hides. The
+hand composition in `serve/kernels/` stays as the fallback. Unproven at this scale: fixed-VA
+restore, prefill buckets without padding cost, and hidden host writes in the stream.
+
 ## 1. Summary
 
 ModelOS is a model-specialized operating system constructed from Linux source.
