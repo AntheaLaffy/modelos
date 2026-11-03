@@ -114,7 +114,9 @@ VRAM and the rest on the file tier: 156.6 serial and 128.0 parallel aggregate to
 on g485 ([runbook](https://github.com/agent-sight/server-manage/blob/main/docs/runbooks/strata-nvfp4-rtx5090.md)).
 It has not yet been measured at 32 GiB RAM. llama.cpp (7.66 tok/s at 2048/16, concurrency 4) is only
 a control. Open: dynamic expert routing does not fit a static captured stream directly, expert
-compute on the CPU in a kernel-only OS, and a disk path without the page cache.
+compute is not blocked by the lack of user mode, because ModelOS's CPU service already runs
+Qwen in ring 0 with AVX2 inside `kernel_fpu_begin()` sections, so the question is how Strata's CPU
+workers and placement logic move there; and a disk path without the page cache.
 
 ### OSDI-level work (quote 57)
 
