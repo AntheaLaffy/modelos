@@ -251,22 +251,22 @@ def compile_streams(run):
                     except AssertionError:pass
                 phase = label if label.endswith(('-before','-after')) else 'setup'
                 if label.endswith('-sampled'):break
+    counter_resets=[]
     for contract in contracts:
         for c in contract['observations']:
             matching=[s for s in streams if s['phase']==c['phase']]
-            produced=[(launch,g) for launch in matching for g in launch['gpu_completions'] if g['va']==c['va']]
-            # Preserve already-validated eager producers. For a graph root,
-            # an inline release payload can be a reduction operand rather than
-            # the final completion value: use the observed stock result.
-            if produced and produced[-1][1]['value']==c['value']:continue
-            if matching:
-                completion={k:v for k,v in c.items() if k!='phase'}
-                completion['before']=matching[-1]['observed_completion_before'][str(c['va'])]
-                if produced and produced[-1][0] is matching[-1]:
-                    produced[-1][1].update(completion)
-                else:matching[-1]['gpu_completions'].append(completion)
+            if not matching:continue
+            initial=matching[0]['observed_completion_before'][str(c['va'])]
+            if struct.unpack('<Q',bytes.fromhex(initial))[0]==c['value']:continue
+            # A graph-wide counter can be written by several publications.
+            # Initialize it once at the program boundary; never reset completed
+            # work when a later submission merely observes its final value.
+            counter_resets.append(dict(va=c['va'],before=initial))
+            for launch in matching:
+                launch['gpu_completions']=[g for g in launch['gpu_completions'] if g['va']!=c['va']]
+            matching[-1]['gpu_completions'].append(dict(va=c['va'],before=initial,value=c['value'],reset=False))
     print('IMAGE_GRAPH_COMPLETIONS',len(contracts),flush=True)
-    output = dict(format='modelos-submissions-v1', publication='GP_PUT' if publication_mode else 'doorbell',source=image['raw'],graph_completions=contracts, resources=resources, controls=controls,
+    output = dict(format='modelos-submissions-v1', publication='GP_PUT' if publication_mode else 'doorbell',source=image['raw'],graph_completions=contracts,counter_resets=counter_resets, resources=resources, controls=controls,
                   channels=list(channels.values()), tokens=tokens, setup=list(first.values()), setup_updates=setup_updates,mixed_setup=mixed_setup,launches=streams)
     (run/'streams.json').write_text(json.dumps(output,indent=2)+'\n')
     used={s['channel'] for s in streams}

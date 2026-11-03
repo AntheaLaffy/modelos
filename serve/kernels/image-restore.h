@@ -6,7 +6,7 @@ struct state_chunk {NvU32 allocation;NvU64 offset,source,bytes;};
 struct state_channel {NvU32 old_handle,fifo_allocation,userd_allocation;NvU64 fifo_offset,userd_offset;NvU32 entries;};
 struct state_submission {NvU32 channel,first,chunks;NvU64 entries_source;NvU32 entries,completion_allocation;NvU64 completion_offset,completion_source;NvU32 completion_value,setup,gpu_first,gpu_count;};
 struct state_input {NvU32 allocation;NvU64 offset;};
-struct state_gpu_completion {NvU32 allocation;NvU64 offset,source,value;};
+struct state_gpu_completion {NvU32 allocation;NvU64 offset,source,value;NvU32 reset;};
 struct state_resource {NvU32 old_handle,parent,cls,size;unsigned char params[376];};
 struct state_control {NvU32 object,command,size;unsigned char params[8];};
 #include "state-data.h"
@@ -114,6 +114,28 @@ static NV_STATUS state_restore_channels(struct l1_context *c)
 #endif
 #if STATE_HAS_SUBMISSIONS
 static NvU32 state_put[ARRAY_SIZE(state_channels)];
+static void state_prepare_counters(void *source)
+{
+ for(unsigned i=0;i<ARRAY_SIZE(state_counter_resets);i++){
+  const struct state_chunk *p=&state_counter_resets[i];
+  memcpy_toio((char __iomem *)state_memory[p->allocation].cpu+p->offset,(char *)source+p->source,p->bytes);
+ }
+ wmb();
+}
+/* Recorded CPU-visible pages also contain GPU-written progress fields.
+ * Those fields keep live ownership until the next program boundary. */
+static void state_copy_host_chunk(void *source,const struct state_chunk *p)
+{
+ NvU64 begin=p->offset,end=p->offset+p->bytes;
+ for(unsigned i=0;i<ARRAY_SIZE(state_counter_resets);i++){
+  const struct state_chunk *counter=&state_counter_resets[i];
+  if(counter->allocation!=p->allocation || counter->offset>=end || counter->offset+counter->bytes<=begin)continue;
+  NvU64 stop=max(begin,min(end,counter->offset));
+  if(stop>begin)memcpy_toio((char __iomem *)state_memory[p->allocation].cpu+begin,(char *)source+p->source+begin-p->offset,stop-begin);
+  begin=max(begin,min(end,counter->offset+counter->bytes));
+ }
+ if(end>begin)memcpy_toio((char __iomem *)state_memory[p->allocation].cpu+begin,(char *)source+p->source+begin-p->offset,end-begin);
+}
 static NV_STATUS state_replay_submission(struct l1_context *c,void *source,const struct state_submission *s)
 {
  unsigned channel;NvU32 token=0;
@@ -126,12 +148,12 @@ static NV_STATUS state_replay_submission(struct l1_context *c,void *source,const
   const struct state_chunk *p=&state_stream_chunks[s->first+i];
   if(state_queue_allocation(p->allocation))continue;
   if(p->offset+p->bytes>state_memory[p->allocation].bytes)return NV_ERR_INVALID_ARGUMENT;
-  memcpy_toio((char __iomem *)state_memory[p->allocation].cpu+p->offset,(char *)source+p->source,p->bytes);
+  state_copy_host_chunk(source,p);
  }
  void __iomem *completion=(char __iomem *)state_memory[s->completion_allocation].cpu+s->completion_offset;
  for(unsigned i=0;i<s->gpu_count;i++){
   const struct state_gpu_completion *g=&state_gpu_completions[s->gpu_first+i];
-  memcpy_toio((char __iomem *)state_memory[g->allocation].cpu+g->offset,(char *)source+g->source,8);
+  if(g->reset)memcpy_toio((char __iomem *)state_memory[g->allocation].cpu+g->offset,(char *)source+g->source,8);
  }
  /* Restore the observed pre-publication GPU-written counter bytes. */
  memcpy_toio(completion,(char *)source+s->completion_source,16);
@@ -202,6 +224,7 @@ static NV_STATUS state_replay_request(struct l1_context *c,void *source,unsigned
  for(unsigned batch=0;batch<STATE_REQUEST_BATCH;batch++)memcpy(state_request_kv[batch],state_initial_kv+batch*(STATE_INITIAL_POSITION+1),8*(STATE_INITIAL_POSITION+1));
 #endif
  for(unsigned step=0;step+1<STATE_REQUEST_OUTPUTS;step++){
+  state_prepare_counters(source);
   state_request_inputs(source,step,tokens);
   for(unsigned i=0;i<ARRAY_SIZE(state_submissions);i++)if(!state_submissions[i].setup){
    NV_STATUS status=state_replay_submission(c,source,&state_submissions[i]);if(status!=NV_OK)return status;
@@ -250,6 +273,7 @@ static NV_STATUS state_replay_streams(struct l1_context *c,void *source)
 #else
  for(unsigned repeat=0;repeat<STATE_PLAN_REPEATS;repeat++){
   NvU64 start=ktime_get_ns(),graph_ns=0;
+  state_prepare_counters(source);
   for(unsigned i=first;i<ARRAY_SIZE(state_submissions);i++){
    status=state_replay_submission(c,source,&state_submissions[i]);if(status!=NV_OK)return status;
    if(!graph_ns)graph_ns=ktime_get_ns()-start;

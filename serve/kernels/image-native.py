@@ -73,7 +73,7 @@ def submission_data(run,image,state,selected,mappings):
             allocation,offset=gpu(c['fifo'],c['entries']*8)
             lines.append('{%d,%d,%d,%dULL,%dULL,%d},'%(c['handle'],allocation,identities[c['userd_memory']],offset,c['userd_offset'],c['entries']))
     lines+=['};']
-    chunks,rows,gpu_completions=[],[],[]
+    chunks,rows,gpu_completions=[],[],[];counter_resets=[]
     with (ROOT/'memory.bin').open('ab') as payload, Path(image['raw']).open('rb') as raw:
         def write(allocation,offset,data):
             start=payload.tell();payload.write(data)
@@ -103,8 +103,10 @@ def submission_data(run,image,state,selected,mappings):
                 before=bytes.fromhex(completion['before'])
                 assert len(before)==8 and struct.unpack('<Q',before)[0]!=completion['value']
                 cs=payload.tell();payload.write(before)
-                gpu_completions.append((ca,co,cs,completion['value']))
+                gpu_completions.append((ca,co,cs,completion['value'],int(completion.get('reset',True))))
             rows.append((s['channel'],first,len(chunks)-first,entry_source,len(s['entries']),a,o,completion_source,value,i<len(setup),gpu_first,len(gpu_completions)-gpu_first))
+        for reset in stream.get('counter_resets',[]):
+            ca,co=gpu(reset['va'],8);cs=payload.tell();payload.write(bytes.fromhex(reset['before']));counter_resets.append((ca,co,cs))
         total=payload.tell()
     output=json.loads(next(run.glob('output-*-prompt-a.json')).read_text())['output']
     a,o=gpu(output['va'],output['bytes'])
@@ -125,7 +127,9 @@ def submission_data(run,image,state,selected,mappings):
     lines += ['};','static const struct state_submission state_submissions[]={']
     lines += ['{%d,%d,%d,%dULL,%d,%d,%dULL,%dULL,%d,%d,%d,%d},'%r for r in rows]
     lines += ['};','static const struct state_gpu_completion state_gpu_completions[]={']
-    lines += ['{%d,%dULL,%dULL,%dULL},'%r for r in gpu_completions]
+    lines += ['{%d,%dULL,%dULL,%dULL,%d},'%r for r in gpu_completions]
+    lines += ['};','static const struct state_chunk state_counter_resets[]={']
+    lines += ['{%d,%dULL,%dULL,8ULL},'%r for r in sorted(counter_resets)]
     lines += ['};']
     return lines
 

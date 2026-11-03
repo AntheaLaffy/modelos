@@ -226,7 +226,15 @@ def install():
                         torch.cuda.synchronize();observer.l1_checkpoint((label+'-before').encode())
                         original(graph)
                     torch.cuda.synchronize();observer.l1_checkpoint((label+'-after').encode())
-                    arm_output(phase)
+                    output_path=os.environ.get('MODELOS_IMAGE_RETURN_TENSOR','')
+                    if output_path:
+                        output=value
+                        for key in output_path.split('.'):
+                            output=output[key] if isinstance(output,dict) else getattr(output,key)
+                        names={};tensors(output,'output',3,set(),names)
+                        observer.l1_checkpoint((phase+'-sampled').encode())
+                        (root/('output-%d-%s.json'%(os.getpid(),phase))).write_text(json.dumps(names,indent=2)+'\n')
+                    else:arm_output(phase)
                     print('MODELOS_IMAGE_EAGER_CAPTURE',os.getpid(),phase,flush=True)
             if previous:previous(frame,event,value)
 
