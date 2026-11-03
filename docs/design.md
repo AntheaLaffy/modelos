@@ -148,8 +148,10 @@ control. The stream is also one whole program the OS can optimize, which libcuda
 memory objects restored at all 167 original GPU VAs and 57 RM objects recreated, then copied
 setup, GPFIFO, pushbuffer and parameter bytes give 508 native B1 tokens equal to SGLang at
 1.2870 ms per decode step, without TCP and using a stock prefill snapshot. The hand
-composition in `serve/kernels/` stays as the fallback. Unproven: B4, B16, and prefill buckets
-without padding cost.
+composition in `serve/kernels/` stays as the fallback. The generic image now also gives
+2470 tok/s at B4 (1.619 ms per step, 2032/2032 tokens) and 7607 at B16 (2.103 ms, 8128/8128)
+without TCP, plus the 64-token production prefill at 1.741 ms (`234703e`, `acccfad`). Unproven:
+longer prefill buckets and running behind TCP.
 
 ## 1. Summary
 
@@ -1092,8 +1094,10 @@ unchanged, even running GEMM and attention at the measured bandwidth peak gives 
 about 11,681 tok/s, so exact BF16 on this path does not reach 2x at B16, and B1 is above its
 ceiling. An exact head without a full scan works but is slower (517 against 760 tok/s at B1),
 and STANDALONE fails the exact gate. This is a conditional budget, not a proof for all
-designs. The next shapes are those where SGLang itself is the limit: B64, where it falls to
-6956 tok/s while vLLM reaches 20,974, and SLO goodput under real arrivals. Every OS pair so
+designs. SGLang's B64 is not the limit it appeared to be: with explicit graph buckets 1/4/16/64, stock
+SGLang measures 14,070 at B32 and 21,289 at B64, so the earlier 6956 was a configuration
+result and must not be used as the 2x denominator until explained. SLO goodput under real
+arrivals is still unmeasured. Every OS pair so
 far differs by under 1%, so any 2x reached today would be a kernel or application-stack gain,
 not an OS gain, and is reported as such (quote 46).
 
