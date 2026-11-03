@@ -9,7 +9,7 @@ cmd=[python,'-m','sglang.launch_server','--model-path',model,'--host','127.0.0.1
 if a.variant in ('triton-b16-kv2','triton-b16-exhaustive'):cmd+=['--triton-attention-num-kv-splits','2']
 env=os.environ.copy();env['ENGINE_MM']=a.variant;env['PYTHONPATH']=str(Path(__file__).parent);env['TORCHINDUCTOR_CACHE_DIR']='/workspaces/engine/cache/inductor';env['TRITON_CACHE_DIR']='/workspaces/engine/cache/triton'
 async def main():
- gate={};result={'variant':a.variant,'boundary':'SGLang own HTTP benchmark, BF16, CUDA Graph; stock Linux 4 vCPU/24 GiB','qualified':False,'cache_policy':'flush after upstream warmup','rates':[]}
+ gate={};result={'variant':a.variant,'server_command':cmd,'boundary':'SGLang own HTTP benchmark, BF16, CUDA Graph; stock Linux 4 vCPU/24 GiB','qualified':False,'cache_policy':'flush after upstream warmup','rates':[]}
  with (a.out/'server.log').open('w')as log:
   server=subprocess.Popen(cmd,stdout=log,stderr=subprocess.STDOUT,env=env,start_new_session=True)
   try:
