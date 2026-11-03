@@ -247,7 +247,15 @@ def inside(suite):
 
 
 def clone(source, dest, revision):
-    sp.run(['git', 'clone', '--quiet', '--local', '--no-checkout', str(source), str(dest)], check=True)
+    # A worktree's common object store may live on another filesystem.
+    common = Path(sp.check_output(['git', '-C', str(source), 'rev-parse',
+                                 '--git-common-dir'], text=True).strip())
+    if not common.is_absolute():
+        common = Path(source)/common
+    args = ['git', 'clone', '--quiet', '--local', '--no-checkout']
+    if (common/'objects').stat().st_dev != Path(dest).parent.stat().st_dev:
+        args.append('--no-hardlinks')
+    sp.run([*args, str(source), str(dest)], check=True)
     sp.run(['git', '-C', str(dest), 'checkout', '--quiet', '--detach', revision], check=True)
 
 
