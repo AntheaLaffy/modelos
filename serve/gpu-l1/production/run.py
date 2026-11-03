@@ -33,7 +33,7 @@ async def benchmark():
  if batch>1:
   c=cases[0];cases=[dict(case=i,input_ids=c['input_ids'][i*128:(i+1)*128],output_ids=c['output_ids'][i*128:(i+1)*128]) for i in range(batch)]
  long=next(c for c in cases if len(c['input_ids'])==input_len and len(c['output_ids'])==output_len)
- api=application('127.0.0.1',port,batch);app=web.AppRunner(api);await app.setup();site=web.TCPSite(app,'127.0.0.1',0);await site.start();protocol.BASE_URL='http://127.0.0.1:'+str(site._server.sockets[0].getsockname()[1])
+ api=application('127.0.0.1',port,batch,continuous=b.get('admission')=='continuous');app=web.AppRunner(api);await app.setup();site=web.TCPSite(app,'127.0.0.1',0);await site.start();protocol.BASE_URL='http://127.0.0.1:'+str(site._server.sockets[0].getsockname()[1])
  try:
   from sglang.benchmark import one_batch_server as harness
   from types import SimpleNamespace
@@ -69,6 +69,9 @@ async def benchmark():
       rows.append(row)
    finally:harness.get_dataset=original_dataset
    result['rows']=rows
+   if batch>1 and b.get('admission')=='continuous':
+    from continuous import check
+    result['continuous_http']=await check(application,'127.0.0.1',port,cases,batch)
    if batch>1:
     from bench import binary
     cancelled=await asyncio.gather(*(binary(port,c['input_ids'],128,90000+i,4 if i==0 else 0) for i,c in enumerate(cases)))

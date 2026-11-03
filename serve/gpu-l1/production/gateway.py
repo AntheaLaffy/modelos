@@ -6,7 +6,7 @@ Only translates framing. The existing in-guest TCP path owns all model work.
 import asyncio,itertools,json,struct
 from aiohttp import web
 MAGIC=0x31534f4d;HEADER=struct.Struct('<4I')
-def application(host,port,capacity):
+def application(host,port,capacity,continuous=False):
  pool=asyncio.Queue(maxsize=capacity);serial=itertools.count(1);completed=[]
  async def connect():
   r,w=await asyncio.open_connection(host,port);w.write(HEADER.pack(MAGIC,5,0,0));await w.drain()
@@ -21,7 +21,7 @@ def application(host,port,capacity):
  async def generate(request):
   body=await request.json();prompts=body['input_ids'];params=body['sampling_params'];budget=params['max_new_tokens']
   if prompts and isinstance(prompts[0],int):prompts=[prompts]
-  if len(prompts)!=capacity or not body.get('stream') or params.get('temperature',0)!=0:raise web.HTTPBadRequest()
+  if (not 1<=len(prompts)<=capacity or (not continuous and len(prompts)!=capacity)) or not body.get('stream') or params.get('temperature',0)!=0:raise web.HTTPBadRequest()
   response=web.StreamResponse(headers={'Content-Type':'text/event-stream'});await response.prepare(request);lock=asyncio.Lock()
   async def send(data):
    async with lock:await response.write(('data: '+json.dumps(data)+'\n\n').encode())

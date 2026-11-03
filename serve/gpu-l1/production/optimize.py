@@ -59,6 +59,7 @@ p=src/'production-engine.h';s=p.read_text();prefix='static void production_metad
 s=re.sub(r'memcpy\(\(char \*\)(c|production_service)->r->host.cpu\+(0xf00000|0xf01000|0xf80000),([^;]+)\);',r'metadata_store(\1,\2,\3);',s)
 s=s.replace('READ_ONCE(*(NvU64 *)((char *)c->r->host.cpu+0xf00000))','metadata_token(c,0)')
 s=s.replace('READ_ONCE(*(NvU64 *)((char *)c->r->host.cpu+0xf00000+PRODUCTION_META_IDS+row*8))','metadata_token(c,row)')
+s=s.replace('READ_ONCE(*(NvU64 *)((char *)c->r->host.cpu+0xf00000+PRODUCTION_META_IDS+(phase?row:work[row].handle.slot)*8))','metadata_token(c,phase?row:work[row].handle.slot)')
 s=s.replace(' launch_report(production_service);',' pr_info("METADATA_IO device=%u ns=%llu\\n",device_metadata,metadata_io_ns);\n launch_report(production_service);')
 replace(p,prefix+s)
 p=src/'launch.c';s=p.read_text().replace('production_arguments(c);','production_arguments(c);production_metadata_bind(c);');replace(p,s)

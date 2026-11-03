@@ -25,9 +25,13 @@ CPL 0, mm=none, no init/initramfs/libcuda. B1/B4 retain 449/449 and 512/512 gate
 Unchanged cubins, immutable VRAM QMD/CB0 plans, one root PCAS, no WFI. B16 prefill
 is 12.46 ms; decode is near stock identical-cubin CUDA Graph (2.1647 ms, no TCP).
 B16 is **1.024x SGLang**, below 2x; no OS-only gain is established.
-Next: core continuous admission, longer production prefill, accepted GEMM providers,
-and the stock-Linux C/TCP 64/1 control. Current batches still wait for full cohorts.
+Accepted: core continuous admission reaches TCP and independent HTTP arrivals at
+B4: **404/404 tokens**, 12/12 Requests reclaimed, peak 4, zero arenas/user tasks.
+Five late HTTP streams emit before the old 231.2-ms stream ends (TTFT 7.1–45.1 ms).
+Keep fixed-capacity bucket graphs; refill conservatively recomputes resident
+immutable prefixes. Adaptive bucket switching and B16 continuous remain unqualified.
+Next: longer production prefill, accepted GEMM providers, stock-Linux C/TCP 64/1.
 
-[Reproduce](../../serve/gpu-l1/production): `build.sh ROOT BUNDLE`, then
+[Reproduce](../../serve/gpu-l1/production): `build.sh ROOT BUNDLE [cohort|continuous]`, then
 `flock /workspaces/gpu.lock python run.py --root ROOT --launch cached --command-memory vram --metadata copy`.
 Providers: [kernels](../kernels/RESULTS.md); targets: [ledger](../perf/2x-ledger.md).

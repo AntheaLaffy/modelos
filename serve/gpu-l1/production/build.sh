@@ -3,6 +3,8 @@ set -euo pipefail
 repo=$(cd "$(dirname "$0")/../../.." && pwd)
 root=${1:-/workspaces/serve/production}
 bundle=${2:-/workspaces/kernels/bundles/20261103T042109Z-native-compose}
+mode=${3:-cohort}
+case "$mode" in cohort|continuous) ;; *) echo "expected cohort or continuous" >&2; exit 2;; esac
 mkdir -p "$root"
 if [ ! -d "$root/linux" ];then cp -a --reflink=auto /workspaces/kernels/linux "$root/linux";fi
 if [ ! -d "$root/native" ];then
@@ -19,7 +21,16 @@ else
 fi
 python3 "$repo/serve/gpu-l1/image.py" header "$repo/serve/gpu-l1/workload-image.json" "$root/native/init/modelos_l1/l1-image.h"
 python3 "$repo/serve/gpu-l1/trace.py" header "$repo/serve/gpu-l1/resource-trace.json" "$repo/serve/gpu-l1/workload-image.json" "$root/native/init/modelos_l1/l1-plan.h"
-python3 "$repo/serve/gpu-l1/production/install.py" "$root" "$bundle"
+if [ "$mode" = continuous ];then
+ python3 "$repo/serve/core/production-install.py" "$root" "$bundle"
+ python3 - "$root" <<'PYCONT'
+import json,sys
+from pathlib import Path
+p=Path(sys.argv[1])/'binding.json';b=json.loads(p.read_text());b['admission']='continuous';p.write_text(json.dumps(b,indent=2)+'\n')
+PYCONT
+else
+ python3 "$repo/serve/gpu-l1/production/install.py" "$root" "$bundle"
+fi
 python3 "$repo/serve/gpu-l1/production/optimize.py" "$root"
 # Copied Cargo dep-info can retain the previous tree's absolute source paths.
 # Retain build-std, but invalidate this small crate before binding a new Image.
