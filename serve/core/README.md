@@ -88,7 +88,8 @@ Publication happens after the first 64-token prefill quantum and before decode
 can transpose the KV. The cache owns 14 MiB of valid prefix data inside one
 512-MiB arena reservation. Hits skip exactly one prefill quantum. Uncertain
 copies quarantine ownership; a scope/token mismatch cannot hit. CPU contracts
-cover these cases. Native GPU qualification is pending the kernels-first lock.
+cover these cases. Q59 stopped this direction before a GPU pair ran. The prototype remains
+disabled by default and unqualified; prefix reuse is available in user space.
 
 The native path rebinds the **existing** `modelos_upload` cubin into 56 chained
 copy nodes; no GPU instruction bytes change. KV begins at 8 modulo 16 bytes;
@@ -133,3 +134,32 @@ lifetimes already exist in the Linux server. The Linux control must receive
 the same plan API. No OS-only information or inability of a process server
 has been established for this candidate. Native execution and the transfer
 handoff are the blocker, not evidence of a placement gain.
+
+
+## Startup boundaries (Q59)
+
+Run `CORE_GUEST_MIB=24576 bash serve/core/run-short.sh` for ModelOS cold
+VM-to-first-correct-token, and `bash serve/core/run-short.sh cold --system linux-core`
+for the minimal same-cubin C process on stock Linux/driver/libcuda. For SGLang,
+`bash serve/core/run-short.sh cold --profile eager` and `--profile graph-b1`
+compare a tokenizer-free eager start with B1-only CUDA Graph capture. Both
+skip optional server warmup; the first real request is still timed and checked. The parser
+and flags are checked against the installed unmodified SGLang. Inputs are token
+IDs; HTTP/TCP tokenization and TLS are outside the boundary.
+
+All use four vCPUs and 24 GiB. Host model files are read before VM start; stock
+guests explicitly prefetch weights before process launch. Guest prefetch is
+included in VM-to-token, separately reported, and excluded from process-to-token.
+SGLang uses local weights, offline mode, persistent compiler caches, eight active
+Requests and 16,384 KV tokens. The fastest measured eligible profile is the
+control, not an assertion that all possible tuning has been exhausted.
+
+The stock guest starts a fresh process/context twice. Warm restart includes
+termination/recreation after the first completed one-token request, with page
+and compiler cache retained. ModelOS has no qualified service-restart operation:
+`mos_stop` retires the sole Instance; socket reuse does not recreate the service.
+Do not compare its reconnect latency to a full SGLang process restart. The cold
+SGLang/model-image comparison has different arithmetic/initialization stacks;
+the minimal C same-cubin control is needed before attributing the gap to the OS.
+Logs and host-clock event timestamps go only to `/workspaces/logs/core-cold/`
+and `/workspaces/logs/core/`. Kernels retain GPU priority, one guest per lock.

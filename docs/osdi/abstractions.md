@@ -1,50 +1,43 @@
 # Model objects as the OS boundary
 
-**Testable contribution:** one resource owner from model admission through
-fenced execution and reclamation. The Rust core replaces the GPU TCP harness's
-domain scheduler. The transport gets session-bound `(slot, generation)` handles;
-only the Instance-private Engine touches arenas and device queues. Existing
-AlpinDale B1 graphs and 64-token prefill quanta are unchanged.
+**Three baselines (Q59):** target stock SGLang 0.5.23 BF16; kernel starting
+point its production kernels; OS control stock Linux/NVIDIA 615.78.08/libcuda,
+same engine/cubins, strongest measured user-space tuning. Alpin is the interim
+same-cubin control, not the production-kernel starting point.
 
-| Object | OS decision | What a process-based system cannot reproduce / evidence |
+| Object | OS decision / candidate | Hard user-space substitute | What ordinary stock libcuda cannot expose |
+| --- | --- | --- | --- |
+| Model Image | Reserved image; recorded activation. | Cached raw image, mmap/mlock/hugepages; minimal C loader. | Import arbitrary recorded RM/queue resources. |
+| Instance | QMD/pushbuffer maintenance and lifetime. | CUDA Graphs/streams; persistent user-space worker. | Raw invalidation/wait fields; context reconstruction internals. |
+| Request | GPU PTE/physical placement. | CUDA VMM-supported granularities; pinned memory. | Arbitrary physical frames/PTE flags. VMM controls must be tried first. |
+| Job | Memory beyond VRAM; eventual training. | Expert prefetch, O_DIRECT/io_uring, pinned staging, cuFile where supported. | Private queue/DMA operations are candidates, not proven necessities. No native Flash/training Engine exists. |
+| Task | Fences and kernel-change state. | Drain/checkpoint/reload; persistent process/RPC worker. | A normal CUDA context surviving kernel replacement through a stock API. C2 remains separately scoped. |
+
+## Results and current measurement boundary
+
+Prior deadline/round-robin SLO goodput: ModelOS **917.0/853.3**, Linux
+**926.1/860.6 tok/s**. All five streams pass TTFT <=1 s / ITL <=50 ms.
+The approximately 7.5% gain on both is **not C1**
+([full prior table](https://github.com/yunwei37/modelos/blob/d90ddd8/docs/osdi/abstractions.md)).
+KV/prefix work is stopped: SGLang radix caching already provides the policy.
+The prefix prototype is disabled/unqualified; no GPU result is credited.
+
+| New candidate | Boundary / control | Result |
 | --- | --- | --- |
-| Model Image | Bind immutable weight/code/layout/platform/adapter identity and shape/resource bounds. | No exclusive capability established: Linux can validate the same manifest. Wrong identity is rejected in CPU tests; performance **unmeasured**. |
-| Instance | Own the Engine and reservations; quiesce, drain, retire; quarantine uncertain device users. | No exclusive lifecycle capability established. Four GPU smoke guests each reclaim **7/7 Requests**; retain/restore and unique physical accounting remain **unmeasured**. |
-| Request | Reserve its full envelope; choose prefill/decode by deadline; retain KV until completion and transport retirement; reject stale or foreign-session handles. | Linux runs the same core. Deadline scheduling improves this cohort on **both** systems; it is not an OS-exclusive result. |
-| Job | Spend inference slack on checked training state and optimizer progress. | **Not implemented/measured**: this binding has no training engine. |
-| Task | Bound CPU/GPU/I/O work with owner, buffer generations, fence and device epoch. | Current inference phases fence synchronously. A reusable asynchronous Task/reset interface is **not implemented/measured**; Linux also supports fences. |
+| Cold Model Image | VM spawn to first correct token; reserved RAM versus cached stock-user-space weights. Include same-cubin C loader and tuned SGLang. | Pending kernels-first GPU access. |
+| Warm service restart | Full process/context recreation, page/compiler cache retained. TCP reconnect does not count. | Stock harness ready; ModelOS restart operation absent. |
+| Launch maintenance | Same cubins; one QMD/pushbuffer change; decode ms/step and actual memory clock. | Unmeasured. |
+| GPU mappings | Same stream/decode, direct PTE change versus supported CUDA VMM controls. | Unmeasured. |
+| Beyond VRAM | Tuned Linux first; direct-DMA/prefetch bound before implementation. | Native Flash Engine absent; given idle-fill ceiling 1.263x is not an OS result. |
 
-## Identical-engine result: negative for C1 in this cohort
+Startup uses four vCPUs/24 GiB and token IDs, without tokenization/TLS.
+Host files are cached; guest prefetch is included in VM-to-token, excluded from
+process-to-token, and checked with mincore. Different SGLang/Alpin stacks mean
+Python startup cost is not automatically an OS benefit. No new C1/C2/C3 result.
 
-Qwen3-0.6B, same weights/cubins/geometry, four vCPUs, 8 GiB, eight arena
-reservations, one execution owner. Fresh TCP connections are established before
-scheduled sends; observed five-request arrival skew is **0.07–0.28 ms**.
-SLO: TTFT <=1 s and every ITL <=50 ms. Each guest checks **576/576 tokens**:
-one excluded 128/128 warmup, one timed 128/128, five simultaneous 64-output
-streams. All reach peak ownership five, release seven and drain successfully.
-
-| System / policy | 128/128 tok/s | Mixed SLO goodput tok/s | SLO pass | Max TTFT / ITL ms |
-| --- | ---: | ---: | ---: | ---: |
-| ModelOS / deadline | 765.7 | 917.0 | 5/5 | 285.9 / 1.33 |
-| ModelOS / round-robin | 766.1 | 853.3 | 5/5 | 36.7 / 29.89 |
-| Linux / deadline | 763.0 | 926.1 | 5/5 | 283.7 / 1.45 |
-| Linux / round-robin | 764.5 | 860.6 | 5/5 | 36.5 / 30.07 |
-
-Deadline policy trades later first tokens for tighter inter-token gaps:
-**+7.5% ModelOS / +7.6% Linux** goodput. ModelOS is **1.0% below** same-policy
-Linux. No C1 advantage is demonstrated. One cohort per cell, sequential boots,
-unlocked clocks and these short shapes do not certify P99 capacity or the paper
-target. Earlier Linux boot failures and a handshake-skewed cohort are excluded,
-retained outside Git. Five CPU contract tests and final-ELF user-entry checks pass;
-the Rust object alone is 4,995 text + 856 data bytes, not a performance benefit.
-
-**Next interfaces:** checked KV extents for prefix sharing; immutable expert/tier
-extents plus copy fences for Flash-Next; a real training engine for Job/Task.
-The current Engine exposes none, so their gains are **unmeasured**. The reported
-Flash copy-only **2.996/8.605 s** motivates placement, not a core result
-([scene](../perf/resident-experts.md)). No C2 or C3 acceptance is claimed.
-Existing L1 bootstrap preallocates the fixed GPU bundle, short of design §4.1's
-rejection *before acquiring live device resources*. Move image-specific loading
-into `Engine::load`, or have Claude decide the design exception. Standard-builder
-pin/Makefile integration belongs to the service lane. Pins, commands, comparison
-boundaries and handoffs: [core](../../serve/core/README.md).
+**Linux-patch obligation:** identify kernel/RM resource import and closed-libcuda
+submission changes, GSP-RM PTE controls, or kernel handoff/device-epoch adoption.
+Show why process/context lifetime must change. A matching persistent worker,
+raw-image loader, direct-RM substitute or CUDA API rejects OS necessity. None
+of these new claims is established. Raw logs stay outside Git.
+[Commands, pins and limits](../../serve/core/README.md).

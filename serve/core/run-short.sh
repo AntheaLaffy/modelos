@@ -2,13 +2,15 @@
 # One short guest at a time; never queue ahead of kernels (operator quote 58).
 set -u
 repo=$(cd "$(dirname "$0")/../.." && pwd)
+entry=smoke.py
+if [ "${1:-}" = cold ];then entry=cold-start.py;shift;fi
 while :; do
- if pgrep -f 'python3 .*serve/kernels/.*(guest|run)' >/dev/null;then sleep 5;continue;fi
+ if pgrep -f 'python3 .*serve/kernels/.*' >/dev/null;then sleep 5;continue;fi
  (
   exec 9>/workspaces/gpu.lock
-  flock -n 9 || exit 75
-  if pgrep -f 'python3 .*serve/kernels/.*(guest|run)' >/dev/null;then exit 75;fi
-  python3 "$repo/serve/core/smoke.py" "$@"
+  flock 9 || exit 75
+  if pgrep -f 'python3 .*serve/kernels/.*' >/dev/null;then exit 75;fi
+  python3 "$repo/serve/core/$entry" "$@"
  )
  status=$?
  if [ "$status" != 75 ];then exit "$status";fi
