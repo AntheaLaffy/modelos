@@ -76,3 +76,37 @@ if os.environ.get('ENGINE_ROW_WARP')=='1':
   import traceback
   traceback.print_exc()
   os._exit(86)
+
+if os.environ.get('ENGINE_QK_STOCK_FMA')=='1':
+ try:
+  import torch
+  from sglang.srt.models.qwen3 import Qwen3Attention
+  from sglang.srt.layers.rotary_embedding import RotaryEmbedding
+  from sglang.kernels.ops.diffusion.rope import qknorm_rope_jit as qkr
+  if os.environ.get('ENGINE_QK_STOCK_FMA')=='1':
+   original_qkr_load=qkr.load_jit
+   def stock_fma_load(name,*args,**kwargs):
+    assert kwargs['cuda_files']==['diffusion/qknorm_rope.cuh']
+    kwargs['cuda_files']=[os.environ['ENGINE_QK_HEADER']]
+    return original_qkr_load('engine_stock_fma_'+name,*args,**kwargs)
+   qkr.load_jit=stock_fma_load
+
+  original_prepare=Qwen3Attention.forward_prepare_native
+  def prepare_stock_fma(self,positions,hidden_states):
+   if hidden_states.shape[0] not in (1,4,16) or type(self.rotary_emb)is not RotaryEmbedding:
+    return original_prepare(self,positions,hidden_states)
+   qkv,_=self.qkv_proj(hidden_states)
+   q,k,v=qkv.split([self.q_size,self.kv_size,self.kv_size],dim=-1)
+   qo=torch.empty_like(q);ko=torch.empty_like(k)
+   qkr.fused_qknorm_rope_out_of_place(
+    q.view(-1,self.num_heads,self.head_dim),k.view(-1,self.num_kv_heads,self.head_dim),
+    qo.view(-1,self.num_heads,self.head_dim),ko.view(-1,self.num_kv_heads,self.head_dim),
+    self.q_norm.weight,self.k_norm.weight,self.rotary_emb.cos_sin_cache,positions,
+    is_neox=self.rotary_emb.is_neox_style,eps=self.q_norm.variance_epsilon,
+    head_dim=self.head_dim,rope_dim=self.rotary_emb.rotary_dim,round_norm_before_rope=True)
+   return qo,ko,v
+  Qwen3Attention.forward_prepare_native=prepare_stock_fma
+ except BaseException:
+  import traceback
+  traceback.print_exc()
+  os._exit(86)

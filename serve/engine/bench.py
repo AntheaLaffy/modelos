@@ -3,13 +3,22 @@
 import argparse,asyncio,json,os,signal,statistics,subprocess,sys,time
 from pathlib import Path
 import aiohttp
-p=argparse.ArgumentParser();p.add_argument('--variant',choices=['baseline','triton-b16','triton-b16-kv2','triton-autotune','triton-b16-exhaustive','triton-b16-exhaustive-kv8'],required=True);p.add_argument('--out',type=Path,required=True);p.add_argument('--reference',type=Path);p.add_argument('--batches',default='16');p.add_argument('--shapes',default='128/128');p.add_argument('--profile',action='store_true');p.add_argument('--row-warp',action='store_true');p.add_argument('--prefill-gate',action='store_true');p.add_argument('--warp-b4',choices=['none','o'],default='none');a=p.parse_args();assert a.warp_b4=='none' or a.row_warp;a.out.mkdir(parents=True,exist_ok=True)
+p=argparse.ArgumentParser();p.add_argument('--variant',choices=['baseline','triton-b16','triton-b16-kv2','triton-autotune','triton-b16-exhaustive','triton-b16-exhaustive-kv8'],required=True);p.add_argument('--out',type=Path,required=True);p.add_argument('--reference',type=Path);p.add_argument('--batches',default='16');p.add_argument('--shapes',default='128/128');p.add_argument('--profile',action='store_true');p.add_argument('--row-warp',action='store_true');p.add_argument('--prefill-gate',action='store_true');p.add_argument('--warp-b4',choices=['none','o'],default='none');p.add_argument('--qk-stock-fma',action='store_true');a=p.parse_args();assert a.warp_b4=='none' or a.row_warp;a.out.mkdir(parents=True,exist_ok=True)
 R=Path('/workspaces/repository');model='/workspaces/models/qwen3-0.6b/hf';python=sys.executable
 cmd=[python,'-m','sglang.launch_server','--model-path',model,'--host','127.0.0.1','--port','8000','--dtype','bfloat16','--context-length','8192','--mem-fraction-static','0.85','--max-running-requests','128','--chunked-prefill-size','8192','--attention-backend','triton','--cuda-graph-bs-decode','1','4','16','64']
 if a.variant in ('triton-b16-kv2','triton-b16-exhaustive'):cmd+=['--triton-attention-num-kv-splits','2']
-env=os.environ.copy();env['ENGINE_MM']=a.variant;env['ENGINE_ROW_WARP']='1' if a.row_warp else '';env['ENGINE_PREFILL_GATE']='1' if a.prefill_gate else '';env['ENGINE_WARP_B4']=a.warp_b4;env['PYTHONPATH']=str(Path(__file__).parent)+(':/workspaces/engine/vendor/cutedsl' if a.row_warp else '');env['TORCHINDUCTOR_CACHE_DIR']='/workspaces/engine/cache/inductor';env['TRITON_CACHE_DIR']='/workspaces/engine/cache/triton'
+env=os.environ.copy();env['ENGINE_MM']=a.variant;env['ENGINE_ROW_WARP']='1' if a.row_warp else '';env['ENGINE_PREFILL_GATE']='1' if a.prefill_gate else '';env['ENGINE_WARP_B4']=a.warp_b4;env['ENGINE_QK_STOCK_FMA']='1' if a.qk_stock_fma else '';env['PYTHONPATH']=str(Path(__file__).parent)+(':/workspaces/engine/vendor/cutedsl' if a.row_warp else '');env['TORCHINDUCTOR_CACHE_DIR']='/workspaces/engine/cache/inductor';env['TRITON_CACHE_DIR']='/workspaces/engine/cache/triton'
+if a.qk_stock_fma:
+ source=Path(sys.prefix)/'lib/python3.12/site-packages/sglang/kernels/jit/csrc/diffusion/qknorm_rope.cuh'
+ text=source.read_text()
+ add='  const float lhs = __fmul_rn(x_fp32, cos);\n  const float rhs = __fmul_rn(y_fp32, sin);\n  return device::cast<T>(__fadd_rn(lhs, rhs));'
+ sub='  const float lhs = __fmul_rn(x_fp32, cos);\n  const float rhs = __fmul_rn(-y_fp32, sin);\n  return device::cast<T>(__fadd_rn(lhs, rhs));'
+ assert text.count(add)==text.count(sub)==1
+ text=text.replace(add,'  return device::cast<T>(y_fp32 * sin + x_fp32 * cos);').replace(sub,'  return device::cast<T>(x_fp32 * cos - y_fp32 * sin);')
+ header=a.out/'qknorm_rope_stock_fma.cuh';header.write_text(text)
+ env['ENGINE_QK_HEADER']=str(header)
 async def main():
- gate={};result={'variant':a.variant,'server_command':cmd,'row_warp':a.row_warp,'prefill_gate':a.prefill_gate,'warp_b4':a.warp_b4,'boundary':'SGLang own HTTP benchmark, BF16, CUDA Graph; stock Linux 4 vCPU/24 GiB','qualified':False,'cache_policy':'flush after upstream warmup','rates':[]}
+ gate={};result={'variant':a.variant,'server_command':cmd,'row_warp':a.row_warp,'prefill_gate':a.prefill_gate,'warp_b4':a.warp_b4,'qk_stock_fma':a.qk_stock_fma,'boundary':'SGLang own HTTP benchmark, BF16, CUDA Graph; stock Linux 4 vCPU/24 GiB','qualified':False,'cache_policy':'flush after upstream warmup','rates':[]}
  with (a.out/'server.log').open('w')as log:
   server=subprocess.Popen(cmd,stdout=log,stderr=subprocess.STDOUT,env=env,start_new_session=True)
   try:
