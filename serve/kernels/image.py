@@ -54,6 +54,9 @@ async def capture(run, config):
                        LD_PRELOAD=str(run / 'recorder.so'), PYTHONPATH=str(hooks))
     environment['MODELOS_IMAGE_OUTPUT_METHOD'] = requests.get('output_method',
         'sglang.srt.layers.sampler.Sampler.forward' if 'sglang.launch_server' in command else '')
+    environment['MODELOS_IMAGE_INPUT_METHOD'] = requests.get('input_method', '')
+    environment['MODELOS_IMAGE_INPUT_MODE'] = requests.get('input_mode', '')
+    environment['MODELOS_IMAGE_COMPILE_INPUT'] = str(int(requests.get('compile_input', False)))
     command += ['--api-key', key]
     server = await asyncio.create_subprocess_exec(*command, env=environment, stdout=asyncio.subprocess.PIPE,
                                                    stderr=asyncio.subprocess.STDOUT, start_new_session=True)
@@ -102,16 +105,24 @@ async def capture(run, config):
                 assert all(len(t)==case['outputs'] for t in sequences), [len(t) for t in sequences]
                 return sequences if batched else sequences[0]
 
+            warmups=[]
             for _ in range(2):
-                await request(requests['warmup'])
+                warmups.append(await request(requests['warmup']))
             rows = []
             for phase, case in zip(('prompt-a', 'prompt-b'), requests['capture']):
+                if requests.get('flush_before_capture'):
+                    async with client.post('http://127.0.0.1:8000/flush_cache?timeout=30') as response:
+                        assert response.status == 200, (response.status, await response.text())
                 (run / 'phase').write_text(phase)
                 tokens = await request(case)
                 rows.append(dict(phase=phase, input_ids=case['input_ids'], output_ids=tokens))
                 (run / 'phase').write_text('idle')
                 print('IMAGE_CAPTURE_REQUEST', phase, len(tokens), flush=True)
             (run / 'reference.json').write_text(json.dumps(rows, indent=2) + '\n')
+            if requests.get('compile_input'):
+                assert requests['warmup']==requests['capture'][0], 'Need an unmodified engine reference for this compiled shape'
+                (run/'unmodified-reference.json').write_text(json.dumps(warmups[0])+'\n')
+                assert rows[0]['output_ids']==warmups[0], 'Compiled engine call differs from its unmodified cold reference'
     finally:
         if server.returncode is None:
             os.killpg(server.pid, signal.SIGTERM)
@@ -122,7 +133,7 @@ async def capture(run, config):
                 await server.wait()
         await logger
     slots = list(run.glob('slots-*-prompt-a-*.json'))
-    assert slots, 'No stock Torch CUDA Graph was observed'
+    assert slots, 'No stock engine program was observed'
     print('IMAGE_CAPTURE_COMPLETE', run, slots[0].name, flush=True)
     sys.path.insert(0, str(REPO / 'serve/gpu-l1'))
     spec = importlib.util.spec_from_file_location('image_state', Path(__file__).with_name('image-state.py'))
@@ -144,7 +155,7 @@ def main():
     inspect.add_argument('run', type=Path)
     streams = commands.add_parser('streams', help='compile exact recorded GPFIFO entries, pushbuffers and host writes')
     streams.add_argument('run', type=Path)
-    restore = commands.add_parser('restore', help='restore the captured GPU state and replay a decode step natively')
+    restore = commands.add_parser('restore', help='restore the captured GPU state and run its recorded program natively')
     restore.add_argument('run', type=Path)
     native = commands.add_parser('native')
     native.add_argument('root', type=Path)

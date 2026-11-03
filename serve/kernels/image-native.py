@@ -108,13 +108,17 @@ def submission_data(run,image,state,selected,mappings):
         total=payload.tell()
     output=json.loads(next(run.glob('output-*-prompt-a.json')).read_text())['output']
     a,o=gpu(output['va'],output['bytes'])
+    gate=next(g for g in image['sampled_output_gate'] if g['phase']=='prompt-a')
+    index=gate.get('reference_index',1)
     reference_case=json.loads((run/'reference.json').read_text())[0]
     if isinstance(reference_case['output_ids'][0],list):
         spec=importlib.util.spec_from_file_location('engine_order',Path(__file__).with_name('image-sglang.py'))
         adapter=importlib.util.module_from_spec(spec);spec.loader.exec_module(adapter)
         order=next(g['order'] for g in image['sampled_output_gate'] if g['phase']=='prompt-a')
-        reference=reference_case['output_ids'][order[0]][1]
-    else:reference=reference_case['output_ids'][1]
+        reference=reference_case['output_ids'][order[0]][index]
+    else:reference=reference_case['output_ids'][index]
+    lines += [f'#define STATE_PLAN_REPEATS {4 if index==0 else 1}U',
+              'static const NvU64 state_plan_reference[]={%s};'%','.join(str(t)+'ULL' for t in gate['tokens'])]
     lines += [f'#define STATE_IMAGE_BYTES {total}ULL',f'#define STATE_OUTPUT_ALLOCATION {a}U',f'#define STATE_OUTPUT_OFFSET {o}ULL',f'#define STATE_OUTPUT_EXPECTED {reference}ULL',
               'static const struct state_chunk state_stream_chunks[]={']
     lines += ['{%d,%dULL,%dULL,%dULL},'%(c['allocation'],c['offset'],c['source'],c['bytes']) for c in chunks]
@@ -226,7 +230,7 @@ def compile_image(run, root=None):
     request_outputs=(len(reference_rows[0]) if isinstance(reference_rows[0],list) else len(reference_rows)) if '#define STATE_HAS_REQUEST 1' in request_contract else 0
     size=(ROOT/'memory.bin').stat().st_size
     (ROOT / 'state-data.h').write_text('\n'.join(lines)+'\n')
-    (ROOT / 'state.json').write_text(json.dumps(dict(source=str(run),checkpoint=state['label'],payload_bytes=size,allocations=len(selected),mappings=len(mappings),chunks=len(chunks),submissions=len(json.loads((run/'streams.json').read_text())['launches']) if (run/'streams.json').exists() else 0,request_outputs=request_outputs,request_batch=request_batch,bindings=[dict(memory=a['old_memory'],allocation=i) for i,a in enumerate(selected)],scope=('stock-prefill snapshot plus consecutive native decode; one warmup and three repeats' if request_outputs else 'opaque setup plus one captured decode and sampler; 1 generated token' if (run/'streams.json').exists() else 'memory restore only; stream replay pending')),indent=2)+'\n')
+    (ROOT / 'state.json').write_text(json.dumps(dict(source=str(run),checkpoint=state['label'],payload_bytes=size,allocations=len(selected),mappings=len(mappings),chunks=len(chunks),submissions=len(json.loads((run/'streams.json').read_text())['launches']) if (run/'streams.json').exists() else 0,request_outputs=request_outputs,request_batch=request_batch,plan_repeats=4 if image.get('sampled_output_gate',[{}])[0].get('reference_index')==0 else 1,bindings=[dict(memory=a['old_memory'],allocation=i) for i,a in enumerate(selected)],scope=('stock-prefill snapshot plus consecutive native decode; one warmup and three repeats' if request_outputs else 'opaque setup plus captured engine submission stream and sampler; warmup and three repeats' if (run/'streams.json').exists() else 'memory restore only; stream replay pending')),indent=2)+'\n')
     print('IMAGE_NATIVE_MEMORY_COMPILED', len(selected), len(mappings), size, flush=True)
     return ROOT
 
@@ -290,9 +294,9 @@ def run_native(root):
             manifest['requests']=[dict(zip(('repeat','native_tokens','stock_prefill_tokens','elapsed_ns'),map(int,row))) for row in rows]
             manifest['pass']=manifest['pass'] and len(rows)==4 and all(r['repeat']==i and r['native_tokens']==state.get('request_batch',1)*(state['request_outputs']-1) and r['stock_prefill_tokens']==state.get('request_batch',1) for i,r in enumerate(manifest['requests'])) and 'IMAGE_REQUEST_PASS' in text
         elif state.get('submissions'):
-            match=re.search(r'IMAGE_DECODE_REPLAY token=(\d+) expected=(\d+) exact=(\d+) graph_ns=(\d+) graph_and_sampler_ns=(\d+) tokens=(\d+)',text)
-            if match:manifest['decode']=dict(zip(('token','expected','exact','graph_ns','step_ns','tokens'),map(int,match.groups())))
-            manifest['pass']=manifest['pass'] and bool(match) and manifest.get('decode',{}).get('exact')==1
+            rows=re.findall(r'IMAGE_PLAN_REPLAY repeat=(\d+) native_tokens=(\d+) exact=1 graph_ns=(\d+) elapsed_ns=(\d+)',text)
+            manifest['plans']=[dict(zip(('repeat','native_tokens','graph_ns','elapsed_ns'),map(int,row))) for row in rows]
+            manifest['pass']=manifest['pass'] and len(rows)==state.get('plan_repeats',1) and all(r['repeat']==i and r['native_tokens']==state.get('request_batch',1) for i,r in enumerate(manifest['plans']))
         (output/'result.json').write_text(json.dumps(manifest,indent=2)+'\n')
         print('IMAGE_NATIVE_END',output,manifest['pass'],flush=True)
     raise SystemExit(0 if manifest['pass'] else 1)

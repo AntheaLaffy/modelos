@@ -30,13 +30,17 @@ def batch_order(run,phase,reference,initial=None,sampled=None):
         unused=list(range(size));order=[]
         for a,b in zip(initial,sampled):
             matches=[j for j in unused if reference['output_ids'][j][:2]==[a,b]]
-            assert matches and (len(matches)==1 or len({tuple(reference['output_ids'][j]) for j in matches})==1), 'Missing unambiguous named CPU request order'
+            # This is a prefix multiset, not an asserted request identity.
+            # Native validation resolves complete streams without feeding reference tokens.
+            assert matches, 'Captured input/output prefixes do not match the reference multiset'
             j=matches[0];order.append(j);unused.remove(j)
         if len(order)==size:return order
     raise ValueError('No mechanically named batch request ordering')
 
 
 def contract(run, image, state, mappings):
+    if image.get('sampled_output_gate',[{}])[0].get('reference_index')==0:
+        return ['#define STATE_HAS_REQUEST 0']
     paths=sorted(run.glob('slots-*-prompt-a-*.json'))
     if not paths:return ['#define STATE_HAS_REQUEST 0']
     slots=json.loads(paths[0].read_text())
@@ -59,7 +63,9 @@ def contract(run, image, state, mappings):
         assert items and all(v==items[0] for v in items), ('Missing backend metadata',name)
         return items[0]
 
-    names=('.buffers.input_ids','.buffers.positions','.buffers.seq_lens','.buffers.out_cache_loc',
+    engine_entry='capture.entry_method' in slots
+    prefix='.forward_batch.' if engine_entry else '.buffers.'
+    names=(prefix+'input_ids',prefix+'positions',prefix+'seq_lens',prefix+'out_cache_loc',
            '.attn_backend.kv_indptr','.attn_backend.cuda_graph_kv_indices',
            '.req_to_token_pool.req_to_token','.token_to_kv_pool_allocator.free_pages',
            '.attn_backend.cuda_graph_num_kv_splits')
@@ -67,7 +73,7 @@ def contract(run, image, state, mappings):
     assert all(v['shape']==[batch] and v['dtype']=='torch.int64' for v in tensors[:4]), 'Need decode input slots'
     initial=values(tensors[0],'q');positions=values(tensors[1],'q');sequences=values(tensors[2],'q');caches=values(tensors[3],'q')
     assert len(set(positions))==1 and all(s==positions[0]+1 for s in sequences), 'Need an uneven-length input adapter'
-    position=positions[0];seq=sequences[0];requests=values(tensor('.buffers.req_pool_indices'),'q')
+    position=positions[0];seq=sequences[0];requests=values(tensor(prefix+'req_pool_indices'),'q')
     table=tensors[6];free=tensors[7]
     assert table['dtype']=='torch.int32' and table['stride'][1]==1 and free['dtype']=='torch.int64'
     assert tensors[4]['dtype']=='torch.int32' and tensors[5]['dtype']=='torch.int64'
@@ -81,7 +87,9 @@ def contract(run, image, state, mappings):
     assert batch*(position+outputs)<=tensors[5]['shape'][0] and batch*outputs<=free['shape'][0]
     assert all(0<=r<table['shape'][0] for r in requests) and position+outputs<table['shape'][1]
     current_splits=values(tensors[8],'i');max_splits=tensor('.attn_backend.cuda_graph_attn_logits')['shape'][2]
-    if batch==1 and current_splits==[max_splits] and seq>max_splits*(max_splits-1):
+    if engine_entry:
+        split_rows=[[0]*batch]*(outputs-1)
+    elif batch==1 and current_splits==[max_splits] and seq>max_splits*(max_splits-1):
         split_rows=[current_splits]*(outputs-1)
         if not any(k.endswith('.attn_backend.page_size') for k in slots):
             assert values(free,'q',1)[0]==caches[0]+1, 'Need a paged KV layout adapter'
@@ -109,14 +117,18 @@ print(json.dumps(r))
             result=subprocess.run([python,'-c',script],input=json.dumps(arguments),text=True,capture_output=True,
                                   env=dict(os.environ,TRITON_INTERPRET='1'),check=True)
             split_rows=json.loads(result.stdout)
-    assert split_rows[0]==current_splits, ('Production metadata does not match the captured slot',split_rows[0],current_splits)
-    indptr=values(tensors[4],'i',batch+1);assert indptr==[i*seq for i in range(batch+1)]
-    prefix=values(tensors[5],'q',batch*seq)
+    assert engine_entry or split_rows[0]==current_splits, ('Production metadata does not match the captured slot',split_rows[0],current_splits)
+    if engine_entry:
+        prefix=[]
+        for row in requests:prefix.extend(values(table,'i',seq,4*row*table['stride'][0]))
+    else:
+        indptr=values(tensors[4],'i',batch+1);assert indptr==[i*seq for i in range(batch+1)]
+        prefix=values(tensors[5],'q',batch*seq)
     for b,row in enumerate(requests):
         source=values(table,'i',seq,4*row*table['stride'][0])
         assert prefix[b*seq:(b+1)*seq]==source and source[-1]==caches[b], 'Need a different KV translator'
     free_slots=values(free,'q',batch*(outputs-1))
-    lines=['#define STATE_HAS_REQUEST 1',f'#define STATE_REQUEST_BATCH {batch}U',f'#define STATE_REQUEST_OUTPUTS {outputs}U',
+    lines=['#define STATE_HAS_REQUEST 1',f'#define STATE_METADATA_IN_IMAGE {int(engine_entry)}',f'#define STATE_REQUEST_BATCH {batch}U',f'#define STATE_REQUEST_OUTPUTS {outputs}U',
            f'#define STATE_INITIAL_POSITION {position}ULL',f'#define STATE_REQUEST_STRIDE {table["stride"][0]}ULL',
            'static const struct state_input state_inputs[]={']
     for v in tensors:

@@ -247,6 +247,11 @@ def compile_streams(run):
     for contract in contracts:
         for c in contract['observations']:
             matching=[s for s in streams if s['phase']==c['phase']]
+            produced=[g for launch in matching for g in launch['gpu_completions'] if g['va']==c['va']]
+            # Eager QMDs already expose their actual producer fence. Reattaching
+            # an earlier producer to the final submission would reset its completed
+            # counter after the work, destroying the copied stream's state.
+            if produced and produced[-1]['value']==c['value']:continue
             if matching:matching[-1]['gpu_completions'].append({k:v for k,v in c.items() if k!='phase'})
     print('IMAGE_GRAPH_COMPLETIONS',len(contracts),flush=True)
     output = dict(format='modelos-submissions-v1', publication='GP_PUT' if publication_mode else 'doorbell',source=image['raw'],graph_completions=contracts, resources=resources, controls=controls,

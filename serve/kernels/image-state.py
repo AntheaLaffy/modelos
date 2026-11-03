@@ -166,20 +166,25 @@ def compile_state(run):
             value=gpu_bytes(result,state,output['va'],output['bytes'])
             fmt={'torch.int64':'q','torch.int32':'i'}[output['dtype']]
             tokens=list(struct.unpack('<'+fmt*(len(value)//struct.calcsize(fmt)),value))
-            # The first graph replay follows the prefill-produced first token.
+            names=json.loads(sorted(run.glob('slots-*-'+phase+'-*.json'))[0].read_text())
+            modes={v['values'] for k,v in names.items() if k.endswith('.forward_mode') and v.get('dtype')=='enum'}
+            rows=reference['output_ids']
+            count=len(rows[0]) if isinstance(rows[0],list) else len(rows)
+            index=0 if count==1 or modes.intersection({'EXTEND','PREFILL'}) else 1
             if reference['output_ids'] and isinstance(reference['output_ids'][0],list):
                 spec=spec_from_file_location('engine_layout',Path(__file__).with_name('image-sglang.py'))
                 adapter=module_from_spec(spec);spec.loader.exec_module(adapter)
                 names=json.loads(sorted(run.glob('slots-*-'+phase+'-*.json'))[0].read_text())
-                source=next(v for k,v in names.items() if k.endswith('.buffers.input_ids'))
+                suffix='.forward_batch.input_ids' if 'capture.entry_method' in names else '.buffers.input_ids'
+                source=next(v for k,v in names.items() if k.endswith(suffix))
                 start=next(t for t in snapshots if t['label'].startswith(phase+'-') and t['label'].endswith('-before'))
                 initial=list(struct.unpack('<'+'q'*len(tokens),gpu_bytes(result,start,source['va'],8*len(tokens))))
                 order=adapter.batch_order(run,phase,reference,initial=initial,sampled=tokens)
-                expected=[reference['output_ids'][i][1] for i in order]
+                expected=[reference['output_ids'][i][index] for i in order]
             else:
-                order=[0];expected=reference['output_ids'][1:1+len(tokens)]
+                order=[0];expected=reference['output_ids'][index:index+len(tokens)]
             assert tokens==expected, (phase,tokens,expected)
-            result['sampled_output_gate'].append(dict(phase=phase,tokens=tokens,order=order,exact=True))
+            result['sampled_output_gate'].append(dict(phase=phase,tokens=tokens,order=order,reference_index=index,exact=True))
     (run / 'image.json').write_text(json.dumps(result, indent=2) + '\n')
     print('IMAGE_STATE', len(allocations), 'allocations', len(gpu_maps), 'GPU mappings', len(snapshots), 'checkpoints', dict(gaps), flush=True)
     return result

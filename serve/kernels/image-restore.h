@@ -160,7 +160,9 @@ static NvU64 state_request_kv[STATE_REQUEST_BATCH][STATE_INITIAL_POSITION+STATE_
 static void state_request_inputs(unsigned step,const NvU64 *tokens)
 {
  NvU64 position=STATE_INITIAL_POSITION+step,length=position+1;
+#if !STATE_METADATA_IN_IMAGE
  writel(0,state_input(4));
+#endif
  for(unsigned batch=0;batch<STATE_REQUEST_BATCH;batch++){
   NvU64 cache=step?state_free_slots[(step-1)*STATE_REQUEST_BATCH+batch]:state_initial_caches[batch];
   state_request_kv[batch][position]=cache;
@@ -168,17 +170,21 @@ static void state_request_inputs(unsigned step,const NvU64 *tokens)
   writeq(position,(char __iomem *)state_input(1)+8ULL*batch);
   writeq(length,(char __iomem *)state_input(2)+8ULL*batch);
   writeq(cache,(char __iomem *)state_input(3)+8ULL*batch);
+#if !STATE_METADATA_IN_IMAGE
   writel((batch+1)*length,(char __iomem *)state_input(4)+4ULL*(batch+1));
   memcpy_toio((char __iomem *)state_input(5)+8ULL*batch*length,state_request_kv[batch],8*length);
-  writel(cache,(char __iomem *)state_input(6)+4*(state_request_rows[batch]*STATE_REQUEST_STRIDE+position));
   writel(state_splits[step*STATE_REQUEST_BATCH+batch],(char __iomem *)state_input(8)+4ULL*batch);
+#endif
+  writel(cache,(char __iomem *)state_input(6)+4*(state_request_rows[batch]*STATE_REQUEST_STRIDE+position));
  }
  wmb();
 }
 static NV_STATUS state_replay_request(struct l1_context *c,void *source,unsigned repeat)
 {
  NvU64 tokens[STATE_REQUEST_BATCH],start=ktime_get_ns();
+ bool candidates[STATE_REQUEST_BATCH][STATE_REQUEST_BATCH];
  memcpy(tokens,state_initial_tokens,sizeof(tokens));
+ for(unsigned b=0;b<STATE_REQUEST_BATCH;b++)for(unsigned r=0;r<STATE_REQUEST_BATCH;r++)candidates[b][r]=tokens[b]==state_reference[r];
  for(unsigned batch=0;batch<STATE_REQUEST_BATCH;batch++)memcpy(state_request_kv[batch],state_initial_kv+batch*(STATE_INITIAL_POSITION+1),8*(STATE_INITIAL_POSITION+1));
  for(unsigned step=0;step+1<STATE_REQUEST_OUTPUTS;step++){
   state_request_inputs(step,tokens);
@@ -187,39 +193,63 @@ static NV_STATUS state_replay_request(struct l1_context *c,void *source,unsigned
   }
   for(unsigned batch=0;batch<STATE_REQUEST_BATCH;batch++){
    tokens[batch]=readq((char __iomem *)state_memory[STATE_OUTPUT_ALLOCATION].cpu+STATE_OUTPUT_OFFSET+8ULL*batch);
-   NvU64 expected=state_reference[(step+1)*STATE_REQUEST_BATCH+batch];
-   if(tokens[batch]!=expected){
-    pr_err("IMAGE_REQUEST_MISMATCH repeat=%u step=%u batch=%u position=%llu token=%llu expected=%llu\n",repeat,step,batch,STATE_INITIAL_POSITION+step,tokens[batch],expected);return NV_ERR_INVALID_DATA;
+   bool any=false;
+   for(unsigned r=0;r<STATE_REQUEST_BATCH;r++){
+    candidates[batch][r] &= tokens[batch]==state_reference[(step+1)*STATE_REQUEST_BATCH+r];
+    any |= candidates[batch][r];
+   }
+   if(!any){
+    pr_err("IMAGE_REQUEST_MISMATCH repeat=%u step=%u batch=%u position=%llu token=%llu\n",repeat,step,batch,STATE_INITIAL_POSITION+step,tokens[batch]);return NV_ERR_INVALID_DATA;
    }
   }
  }
  NvU64 elapsed=ktime_get_ns()-start;
+ /* Preserve reference multiplicities even when different requests share a prefix.
+  * References are only a gate; every next GPU input came from native output. */
+ for(unsigned r=0;r<STATE_REQUEST_BATCH;r++){
+  unsigned observed=0,expected=0;
+  for(unsigned b=0;b<STATE_REQUEST_BATCH;b++){
+   bool same=true;
+   observed+=candidates[b][r];
+   for(unsigned t=0;t<STATE_REQUEST_OUTPUTS;t++)if(state_reference[t*STATE_REQUEST_BATCH+b]!=state_reference[t*STATE_REQUEST_BATCH+r]){same=false;break;}
+   expected+=same;
+  }
+  if(observed!=expected){pr_err("IMAGE_REQUEST_MULTIPLICITY reference=%u observed=%u expected=%u\n",r,observed,expected);return NV_ERR_INVALID_DATA;}
+ }
  pr_info("IMAGE_REQUEST_REPLAY repeat=%u native_tokens=%u stock_prefill_tokens=%u exact=1 elapsed_ns=%llu cpl=0 mm=none\n",repeat,STATE_REQUEST_BATCH*(STATE_REQUEST_OUTPUTS-1),STATE_REQUEST_BATCH,elapsed);
  return NV_OK;
 }
 #endif
 static NV_STATUS state_replay_streams(struct l1_context *c,void *source)
 {
- bool prepared=false;NvU64 start=0,graph_ns=0;
- for(unsigned i=0;i<ARRAY_SIZE(state_submissions);i++){
-  const struct state_submission *s=&state_submissions[i];
-  if(!s->setup && !prepared){
-   NV_STATUS status=state_copy_snapshot(source,true);if(status!=NV_OK)return status;
-#if STATE_HAS_REQUEST
-   for(unsigned repeat=0;repeat<4;repeat++){
-    status=state_replay_request(c,source,repeat);if(status!=NV_OK)return status;
-   }
-   pr_info("IMAGE_REQUEST_PASS native_tokens=%u references=%u warm_repeats=3 cpl=0 mm=none\n",4*STATE_REQUEST_BATCH*(STATE_REQUEST_OUTPUTS-1),STATE_REQUEST_BATCH*STATE_REQUEST_OUTPUTS);
-   return NV_OK;
-#endif
-   prepared=true;start=ktime_get_ns();
-  }
-  NV_STATUS status=state_replay_submission(c,source,s);if(status!=NV_OK)return status;
-  if(prepared && !graph_ns)graph_ns=ktime_get_ns()-start;
+ unsigned first=0;
+ while(first<ARRAY_SIZE(state_submissions) && state_submissions[first].setup){
+  NV_STATUS status=state_replay_submission(c,source,&state_submissions[first++]);if(status!=NV_OK)return status;
  }
- NvU64 token=readq((char __iomem *)state_memory[STATE_OUTPUT_ALLOCATION].cpu+STATE_OUTPUT_OFFSET);
- pr_info("IMAGE_DECODE_REPLAY token=%llu expected=%llu exact=%u graph_ns=%llu graph_and_sampler_ns=%llu tokens=1 cpl=0 mm=none\n",token,(NvU64)STATE_OUTPUT_EXPECTED,token==(NvU64)STATE_OUTPUT_EXPECTED,graph_ns,ktime_get_ns()-start);
- return token==(NvU64)STATE_OUTPUT_EXPECTED?NV_OK:NV_ERR_INVALID_DATA;
+ NV_STATUS status=state_copy_snapshot(source,true);if(status!=NV_OK)return status;
+#if STATE_HAS_REQUEST
+ for(unsigned repeat=0;repeat<4;repeat++){
+  status=state_replay_request(c,source,repeat);if(status!=NV_OK)return status;
+ }
+ pr_info("IMAGE_REQUEST_PASS native_tokens=%u references=%u warm_repeats=3 cpl=0 mm=none\n",4*STATE_REQUEST_BATCH*(STATE_REQUEST_OUTPUTS-1),STATE_REQUEST_BATCH*STATE_REQUEST_OUTPUTS);
+#else
+ for(unsigned repeat=0;repeat<STATE_PLAN_REPEATS;repeat++){
+  NvU64 start=ktime_get_ns(),graph_ns=0;
+  for(unsigned i=first;i<ARRAY_SIZE(state_submissions);i++){
+   status=state_replay_submission(c,source,&state_submissions[i]);if(status!=NV_OK)return status;
+   if(!graph_ns)graph_ns=ktime_get_ns()-start;
+  }
+  NvU64 elapsed=ktime_get_ns()-start;
+  for(unsigned b=0;b<ARRAY_SIZE(state_plan_reference);b++){
+   NvU64 token=readq((char __iomem *)state_memory[STATE_OUTPUT_ALLOCATION].cpu+STATE_OUTPUT_OFFSET+8ULL*b);
+   if(token!=state_plan_reference[b]){
+    pr_err("IMAGE_PLAN_MISMATCH repeat=%u batch=%u token=%llu expected=%llu\n",repeat,b,token,state_plan_reference[b]);return NV_ERR_INVALID_DATA;
+   }
+  }
+  pr_info("IMAGE_PLAN_REPLAY repeat=%u native_tokens=%zu exact=1 graph_ns=%llu elapsed_ns=%llu cpl=0 mm=none\n",repeat,ARRAY_SIZE(state_plan_reference),graph_ns,elapsed);
+ }
+#endif
+ return NV_OK;
 }
 #endif
 static NV_STATUS state_image_restore(struct l1_context *c)
