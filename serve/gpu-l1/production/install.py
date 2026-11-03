@@ -16,6 +16,7 @@ if (a.bundle/'schedule.json').exists():
     binding={'snapshot':str(a.bundle.resolve()),'batch_size':captured.get('batch_size',1)}
 else:binding=json.loads((a.bundle/'binding.json').read_text())
 batch=binding['batch_size'];assert batch in (1,4,16)
+schedule=json.loads((Path(binding['snapshot'])/'schedule.json').read_text());shared=schedule.get('shared_kv',False)
 sys.path.insert(0,str(repo/'serve/kernels'))
 spec=importlib.util.spec_from_file_location('bind_compose',repo/'serve/kernels/bind-compose.py');m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
 m.ROOT=root;sys.argv=[str(repo/'serve/kernels/bind-compose.py'),binding['snapshot']]
@@ -24,6 +25,9 @@ m.main()
 new=json.loads((root/'binding.json').read_text())
 if 'modules_sha256' in binding:assert new['modules_sha256']==binding['modules_sha256']
 binding=new
+if shared:
+ binding['admission']='continuous';binding['shared_kv']=True
+ (root/'binding.json').write_text(json.dumps(binding,indent=2)+'\n')
 launch=src/'init/modelos_l1/launch.c';text=launch.read_text()
 begin=text.index('#ifdef CONFIG_MODELOS_L1_TCP\n  if(n>16)');end=text.index('#endif',begin)+len('#endif')
 text=text[:begin]+text[end:]
@@ -46,7 +50,7 @@ engine='static void production_arguments(struct executor *c){\n'+'\n'.join(copie
 engine+='static int production_prefill_root(unsigned count,unsigned prefix){' + ''.join(frames)+'return -1;}\n'
 if batch>1:
     engine+='\n'.join(line.replace('COMPOSE_','PRODUCTION_') for line in fixture.splitlines() if line.startswith('#define COMPOSE_'))+'\n'
-engine+=(repo/'serve/gpu-l1/production'/('engine.h' if batch==1 else 'batch-engine.h')).read_text()
+engine+=(repo/'serve/gpu-l1/production'/('shared-engine.h' if shared else 'engine.h' if batch==1 else 'batch-engine.h')).read_text()
 schedule=json.loads((Path(binding['snapshot'])/'schedule.json').read_text())
 maximum=schedule.get('max_prompt',128)
 if batch==1 and maximum>128:

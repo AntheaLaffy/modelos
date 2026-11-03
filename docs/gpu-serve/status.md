@@ -9,7 +9,7 @@ Warm engine; tokenization/cold binding excluded; unchanged production cubins.
 | 128/128 B1 | 784.74 / 771.53 | 754.9 decode | 1514.6 |
 | 128/128 B4 cohort | 2344.06 / 2271.53 | 2393.6 decode | 4787.1 |
 | 128/128 B16 cohort | 7334.50 / 6974.87 | 7159.6 decode | 14319.1 |
-| **128/128 B16 continuous** | **7354.44 / 6100.72** | 7159.6 decode | 14319.1 |
+| **128/128 B16 continuous** | **7375.37 / 6219.56** | 7159.6 decode | 14319.1 |
 | **64/1 B1 ModelOS** | — / **423.61** | 145.0 full | 359.0 |
 | **64/1 B1 Linux C** | — / **409.19** | 145.0 full | 359.0 |
 | **512/1 B1 (prompt)** | **94306 / 91651** | 57924.8 prompt | 115849.6 |
@@ -30,9 +30,12 @@ Rust prefix lifetime records 4 hits / 12 skipped tokens. Native prefill medians:
 4096 + 128 outputs, and cache eligibility follows the captured suffix frames.
 All gates: zero arenas/user tasks; CPL 0, mm=none, no init/initramfs/libcuda.
 
-One root PCAS, VRAM plans, no WFI. Continuous refill recomputes resident prefixes,
-reducing full throughput. Bucket capacities remain fixed per Image; adaptive
-switching is pending. Latest accepted Linux GEMMs reach B4 2808 / B16 9211;
+One root PCAS, VRAM plans, no WFI. Accepted shared per-Request KV: newcomer
+prefill never reads/recomputes resident rows; 28-layer KV stays byte-identical.
+Full continuous throughput rises **6100.72 -> 6219.56**; all timed tokens,
+208 late tokens and 118/118 releases pass. Existing CUTLASS grids are cropped
+to newcomers while retaining the accepted BF16 reduction; no new GPU kernel.
+Prefill buckets 1/16 still pad intermediate arrivals; adaptive buckets are next. Latest accepted Linux GEMMs reach B4 2808 / B16 9211;
 the corresponding qualified native providers are not published yet.
 
 Accepted: stock Linux **C** server, CUDA Driver API/Graph, no Python in the guest
@@ -49,3 +52,6 @@ Long shapes: `stock-guest.py --prefill-lengths`, bind that capture, then
 [Providers](../kernels/RESULTS.md) · [Targets](../perf/2x-ledger.md).
 
 Linux control: `flock /workspaces/gpu.lock python stock-c-guest.py --image /workspaces/serve/production64`; requires the existing stock-driver reference root.
+
+Shared KV: `stock-guest.py --shared-buckets 16`, then bind that capture with
+`build.sh ROOT CAPTURE continuous` and run the TCP command above.

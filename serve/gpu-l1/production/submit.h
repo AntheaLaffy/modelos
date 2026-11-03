@@ -47,7 +47,7 @@ static NvU32 submit(struct executor *c,unsigned root,bool timestamp)
   field(q,511,480,(NvU32)release);field(q,536,512,release>>32);
   field(q,575,544,last?completion:node+1);field(q,607,576,0);
   field(q,336,336,is_chain&&!last);field(q,339,337,cached?1:3);field(q,340,340,is_chain&&!last);
-  unsigned next=node+1;if(PRODUCTION_HOST_SPLITS&&root==0&&next==PRODUCTION_SPLIT_NODE)next++;
+  unsigned next=node+1;if(PRODUCTION_HOST_SPLITS&&production_is_decode(root)&&next==production_split_node(root))next++;
   field(q,415,384,last?0:qmd_address(c,next)>>8);field(q,350,350,is_chain);
   store(c,qmd_address(c,node)-command_gpu(c),q,sizeof(c->nodes[node].qmd));
  }
@@ -65,7 +65,7 @@ static NvU32 submit(struct executor *c,unsigned root,bool timestamp)
  }
  if(timestamp&&(launch_mode!=3||launch_timestamps))gpu_stamp(push,&words,c->r->host.gpu+0x1100,!is_chain);
  for(unsigned node=root;node<(is_chain?root+1:end);node++){
-  if(PRODUCTION_HOST_SPLITS&&root==0&&node==PRODUCTION_SPLIT_NODE)continue;
+  if(PRODUCTION_HOST_SPLITS&&production_is_decode(root)&&node==production_split_node(root))continue;
   if(launch_mode==2)gpu_stamp(push,&words,c->r->host.gpu+NODE_TIMES+node*32,true);
   push[words++]=0x20012000|(0x2b4/4);push[words++]=(is_chain&&copy_metadata?metadata_copy_root(c,node):qmd_address(c,node))>>8;
   push[words++]=0x20012000|(0x2c0/4);push[words++]=9;
@@ -80,7 +80,7 @@ static NvU32 submit(struct executor *c,unsigned root,bool timestamp)
  return completion;
 }
 static void launch_account(struct executor *c,unsigned root,u64 begin,u64 submitted,u64 done){
- if(root)return;
+ if(!production_is_decode(root))return;
  u64 start=READ_ONCE(*(NvU64 *)((char *)c->r->host.cpu+0x1108));
  u64 finish=READ_ONCE(*(NvU64 *)((char *)c->r->host.cpu+0x1008));
  if(!start||finish<=start)return;

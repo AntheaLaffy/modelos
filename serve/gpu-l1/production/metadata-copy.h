@@ -10,7 +10,7 @@ static NvU64 metadata_copy_root(struct executor *c,unsigned root)
  NvU64 qa=command_gpu(c)+0x200000+index*0x200;
  if(index<metadata_copy_count)return qa;
  BUG_ON(index==ARRAY_SIZE(metadata_copy_roots));metadata_copy_roots[metadata_copy_count++]=root;
- unsigned region=root?1:0,bytes=region?metadata_regions[region].bytes:METADATA_DECODE_BYTES;
+ unsigned region=production_is_decode(root)?0:1,bytes=region?metadata_regions[region].bytes:METADATA_DECODE_BYTES;
  NvU64 ca=command_gpu(c)+0xe00000+index*0x800;
  NvU32 q[96],cb[512];
  memcpy(q,c->nodes[METADATA_COPY_NODE].qmd,sizeof(q));

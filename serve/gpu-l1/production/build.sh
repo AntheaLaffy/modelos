@@ -21,7 +21,14 @@ else
 fi
 python3 "$repo/serve/gpu-l1/image.py" header "$repo/serve/gpu-l1/workload-image.json" "$root/native/init/modelos_l1/l1-image.h"
 python3 "$repo/serve/gpu-l1/trace.py" header "$repo/serve/gpu-l1/resource-trace.json" "$repo/serve/gpu-l1/workload-image.json" "$root/native/init/modelos_l1/l1-plan.h"
-if [ "$mode" = continuous ];then
+shared=$(python3 - "$bundle" <<'PYSHARED'
+import json,sys
+from pathlib import Path
+p=Path(sys.argv[1]);p=p if (p/'schedule.json').exists() else Path(json.loads((p/'binding.json').read_text())['snapshot'])
+print(int(json.loads((p/'schedule.json').read_text()).get('shared_kv',False)))
+PYSHARED
+)
+if [ "$mode" = continuous ] && [ "$shared" = 0 ];then
  python3 "$repo/serve/core/production-install.py" "$root" "$bundle"
  python3 - "$root" <<'PYCONT'
 import json,sys
