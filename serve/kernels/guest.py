@@ -24,14 +24,14 @@ def sha(p):
 
 def main():
     p=argparse.ArgumentParser()
-    p.add_argument('mode',choices=['capture','measure','fixture'])
+    p.add_argument('mode',choices=['capture','measure','fixture','compose'])
     a=p.parse_args()
     before=devices()
     assert not STOP.exists() and before[DEVICES[0]]['vendor']=='0x10de',before
     assert all(x['driver']=='vfio-pci' for x in before.values()),before
     run=BASE/(time.strftime('%Y%m%dT%H%M%SZ',time.gmtime())+'-'+a.mode)
     run.mkdir(parents=True,exist_ok=False)
-    for name in ('bench.py','metrics.py'):
+    for name in (() if a.mode in ('compose') else ('bench.py','metrics.py')):
         shutil.copyfile(REPO/'serve/perf'/name,run/name)
     venv=Path('/workspaces/venvs/perf-sglang')
     cuda=venv/'lib/python3.12/site-packages/nvidia/cu13'
@@ -49,6 +49,9 @@ export MODELOS_BENCH_SOURCE={run}
 cd {REPO}
 exec {venv}/bin/python serve/kernels/experiment.py {a.mode} {run}
 '''
+    if a.mode in ('compose'):
+        job=job[:job.index('exec ')] + f'export MODELOS_KERNEL_CAPTURE={run} LD_PRELOAD={BASE}/capture.so\nexec {venv}/bin/python serve/kernels/compose.py {run}\n'
+        (run/'phase').write_text('startup')
     if a.mode=='fixture':
         job=job[:job.index('exec ')] + f'export L1_TRACE_DEVICE={run}/events.bin L1_TRACE_DELTA=1 LD_PRELOAD={BASE}/recorder.so\nexec {venv}/bin/python serve/kernels/stock-fixture.py {run}\n'
         (run/'events.bin').touch()
@@ -68,8 +71,8 @@ exec {venv}/bin/python serve/kernels/experiment.py {a.mode} {run}
     for d in DEVICES:
         cmd+=['-device','vfio-pci,host='+d]
     manifest={'command':cmd,'before':before,'job':job,'init_sha256':sha(BASE/'init.cpio.gz'),
-              'capture_library_sha256':sha(BASE/'capture.so') if a.mode=='capture' else None,
-              'benchmark_source_sha256':{name:sha(run/name) for name in ('bench.py','metrics.py')},
+              'capture_library_sha256':sha(BASE/'capture.so') if a.mode in ('capture','compose') else None,
+              'benchmark_source_sha256':{name:sha(run/name) for name in (() if a.mode in ('compose') else ('bench.py','metrics.py'))},
               'checkpoint_sha256':{p.name:sha(p) for p in Path('/workspaces/models/qwen3-0.6b/hf').glob('*.safetensors')},
               'revision':subprocess.check_output(['git','rev-parse','HEAD'],cwd=REPO,text=True).strip(),
               'source_sha256':{x.name:sha(x) for x in (REPO/'serve/kernels').glob('*') if x.is_file()},
