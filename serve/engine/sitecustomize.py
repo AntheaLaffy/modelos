@@ -3,7 +3,7 @@ import os
 if os.environ.get('ENGINE_CERTIFIED_HEAD') == '1':
  import head_hook
  head_hook.install()
-if os.environ.get('ENGINE_MM') in ('triton-b16','triton-b16-kv2','triton-autotune','triton-b16-exhaustive','triton-b16-exhaustive-kv8'):
+if os.environ.get('ENGINE_MM') in ('triton-b16','triton-b16-kv2','triton-autotune','triton-b16-exhaustive','triton-b16-exhaustive-kv8','triton-high-exhaustive'):
  try:
   import torch
   import torch.nn.functional as F
@@ -11,10 +11,10 @@ if os.environ.get('ENGINE_MM') in ('triton-b16','triton-b16-kv2','triton-autotun
   def linear(x,w,b=None):
    return F.linear(x,w,b)
   compiled=torch.compile(linear,fullgraph=True,dynamic=False,options={
-   'max_autotune':True,'max_autotune_gemm_search_space':('EXHAUSTIVE' if os.environ['ENGINE_MM'].startswith('triton-b16-exhaustive') else 'DEFAULT'),'max_autotune_gemm_backends':('ATEN,TRITON' if os.environ['ENGINE_MM']=='triton-autotune' else 'TRITON'),'triton.cudagraphs':False})
+   'max_autotune':True,'max_autotune_gemm_search_space':('EXHAUSTIVE' if 'exhaustive' in os.environ['ENGINE_MM'] else 'DEFAULT'),'max_autotune_gemm_backends':('ATEN,TRITON' if os.environ['ENGINE_MM'] in ('triton-autotune','triton-high-exhaustive') else 'TRITON'),'triton.cudagraphs':False,**({'triton.enable_persistent_tma_matmul':False}if os.environ['ENGINE_MM']=='triton-high-exhaustive'else{})})
   original=u.UnquantizedLinearMethod.apply
   def apply(self,layer,x,bias=None):
-   if x.is_cuda and x.ndim==2 and x.shape[0] in ((4,16) if os.environ['ENGINE_MM']=='triton-autotune' else (16,)) and x.dtype==torch.bfloat16 and layer.weight.dtype==torch.bfloat16:
+   if x.is_cuda and x.ndim==2 and x.shape[0] in ((32,64) if os.environ['ENGINE_MM']=='triton-high-exhaustive' else (4,16) if os.environ['ENGINE_MM']=='triton-autotune' else (16,)) and x.dtype==torch.bfloat16 and layer.weight.dtype==torch.bfloat16:
     return compiled(x,layer.weight,bias)
    return original(self,layer,x,bias)
   u.UnquantizedLinearMethod.apply=apply
@@ -108,7 +108,7 @@ if os.environ.get('ENGINE_QK_STOCK_FMA')=='1':
 
   original_prepare=Qwen3Attention.forward_prepare_native
   def prepare_stock_fma(self,positions,hidden_states):
-   if hidden_states.shape[0] not in (1,4,16) or type(self.rotary_emb)is not RotaryEmbedding:
+   if hidden_states.shape[0] not in tuple(map(int,os.environ.get('ENGINE_QK_BATCHES','1,4,16').split(','))) or type(self.rotary_emb)is not RotaryEmbedding:
     return original_prepare(self,positions,hidden_states)
    qkv,_=self.qkv_proj(hidden_states)
    q,k,v=qkv.split([self.q_size,self.kv_size,self.kv_size],dim=-1)

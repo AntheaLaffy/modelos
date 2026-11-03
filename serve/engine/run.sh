@@ -49,7 +49,7 @@ if 'standalone-fp8' in features:
  window=int(os.environ.get('ENGINE_SPEC_TOKENS','5'));assert window>=2
  job+='export ENGINE_STANDALONE_FP8=1 ENGINE_SPEC_TOKENS='+str(window)+'\n'
  if os.environ.get('ENGINE_SPEC_DETERMINISTIC')=='1':job+='export ENGINE_SPEC_DETERMINISTIC=1\n'
-for key in ['ENGINE_GRAPH_BUCKETS','ENGINE_GRAPH_MAX','ENGINE_NATIVE_COMPARE','ENGINE_SKIP_THROUGHPUT','ENGINE_ARRIVAL_RATES','ENGINE_INFORMATIONAL_ONLY','ENGINE_DISABLE_OVERLAP']:
+for key in ['ENGINE_GRAPH_BUCKETS','ENGINE_GRAPH_MAX','ENGINE_NATIVE_COMPARE','ENGINE_SKIP_THROUGHPUT','ENGINE_ARRIVAL_RATES','ENGINE_INFORMATIONAL_ONLY','ENGINE_DISABLE_OVERLAP','ENGINE_QK_BATCHES']:
  if key in os.environ:job+='export '+key+'='+shlex.quote(os.environ[key])+'\n'
 job+=shlex.join(args)+'\n'
 Path('/workspaces/engine/jobs/'+name+'.sh').write_text(job)

@@ -101,3 +101,9 @@ native batched HTTP and individual token-ID HTTP on the same ShareGPT IDs.
 `ENGINE_DISABLE_OVERLAP=1` is an independent scheduler control.
 `ENGINE_INFORMATIONAL_ONLY=1` permits STANDALONE measurement after a failed gate,
 always labels it unqualified, and never changes the strict default gate.
+
+[B64 final-round accounting](B64_ACCOUNTING.md): attention/KV1.410GB is the largest
+class; total2.613GB, conditional major-read budget25314tok/s. M32/M64 exhaustive
+GEMM selection and high-batch QK fusion produced no accepted improvement.
+Only tuning picked up unchanged by the existing capture-restore tool counts;
+`qualified` in Linux benchmark output means token parity, not image promotion.
