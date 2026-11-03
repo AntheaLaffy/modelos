@@ -1,0 +1,302 @@
+{
+  "dry_run_sha256": "7cd845cb121505dc591594bff0c50caca86718d3268a6402ad58ac16c2f513c6",
+  "refs_at_deletion": [
+    "9792f98c9bd77cdb6a428630261266462544817a",
+    "833e181c089bf1f837d8bfabb84f13ff81f462a4",
+    "82a14075899aacf3fb0d42e2143fcd79739b7d8b",
+    "f5dff743024fd5b3fe07fc0cabf13b656daba3dd"
+  ],
+  "literal_checks": [
+    {
+      "command": [
+        "git",
+        "-c",
+        "grep.threads=4",
+        "-C",
+        "/tmp/modelos-test-prune-publish-20261102",
+        "grep",
+        "-a",
+        "-i",
+        "-q",
+        "-F",
+        "-f",
+        "/tmp/modelos-test-prune-20261102/delete-patterns.txt",
+        "9792f98c9bd77cdb6a428630261266462544817a",
+        "833e181c089bf1f837d8bfabb84f13ff81f462a4",
+        "82a14075899aacf3fb0d42e2143fcd79739b7d8b",
+        "f5dff743024fd5b3fe07fc0cabf13b656daba3dd",
+        "--"
+      ],
+      "exit": 1,
+      "meaning": "No deletion basename or SHA256 appears in this entire tracked snapshot/working tree"
+    },
+    {
+      "command": [
+        "git",
+        "-c",
+        "grep.threads=4",
+        "-C",
+        "/workspaces/repository",
+        "grep",
+        "-a",
+        "-i",
+        "-q",
+        "-F",
+        "-f",
+        "/tmp/modelos-test-prune-20261102/delete-patterns.txt",
+        "--"
+      ],
+      "exit": 1,
+      "meaning": "No deletion basename or SHA256 appears in this entire tracked snapshot/working tree"
+    }
+  ],
+  "compressed_text_checks": [],
+  "local_reader_literal_matches": [],
+  "spot_checks": [
+    {
+      "tree": "2026-11-01-064743Z-3324810",
+      "subdirectories": [
+        {
+          "path": "/workspaces/build/tests/2026-11-01-064743Z-3324810/workspaces/src",
+          "allocated_bytes": 6248292352
+        },
+        {
+          "path": "/workspaces/build/tests/2026-11-01-064743Z-3324810/workspaces/models",
+          "allocated_bytes": 2711519232
+        },
+        {
+          "path": "/workspaces/build/tests/2026-11-01-064743Z-3324810/workspaces/build",
+          "allocated_bytes": 449662976
+        },
+        {
+          "path": "/workspaces/build/tests/2026-11-01-064743Z-3324810/workspaces/repository",
+          "allocated_bytes": 90411008
+        }
+      ],
+      "observation": "Most retained bytes are source/model inputs or protected final/measurement artifacts. Fresh acceptance uses a new run directory, not these intermediates."
+    },
+    {
+      "tree": "2026-11-02-092049Z-3668193",
+      "subdirectories": [
+        {
+          "path": "/workspaces/build/tests/2026-11-02-092049Z-3668193/workspaces/src",
+          "allocated_bytes": 4166664192
+        },
+        {
+          "path": "/workspaces/build/tests/2026-11-02-092049Z-3668193/workspaces/models",
+          "allocated_bytes": 2711609344
+        },
+        {
+          "path": "/workspaces/build/tests/2026-11-02-092049Z-3668193/workspaces/build",
+          "allocated_bytes": 449114112
+        },
+        {
+          "path": "/workspaces/build/tests/2026-11-02-092049Z-3668193/workspaces/repository",
+          "allocated_bytes": 121860096
+        }
+      ],
+      "observation": "Most retained bytes are source/model inputs or protected final/measurement artifacts. Fresh acceptance uses a new run directory, not these intermediates."
+    },
+    {
+      "tree": "2026-10-31-000518Z-578011",
+      "subdirectories": [
+        {
+          "path": "/workspaces/build/tests/2026-10-31-000518Z-578011/workspaces/src",
+          "allocated_bytes": 4211400704
+        },
+        {
+          "path": "/workspaces/build/tests/2026-10-31-000518Z-578011/workspaces/models",
+          "allocated_bytes": 2711519232
+        },
+        {
+          "path": "/workspaces/build/tests/2026-10-31-000518Z-578011/workspaces/build",
+          "allocated_bytes": 147333120
+        },
+        {
+          "path": "/workspaces/build/tests/2026-10-31-000518Z-578011/workspaces/repository",
+          "allocated_bytes": 9117696
+        }
+      ],
+      "observation": "Most retained bytes are source/model inputs or protected final/measurement artifacts. Fresh acceptance uses a new run directory, not these intermediates."
+    }
+  ],
+  "protected_final_artifacts": [
+    {
+      "path": "/workspaces/build/tests/2026-11-01-064743Z-3324810/workspaces/build/modelos-trim-cpu/.config",
+      "bytes": 40360,
+      "sha256": "d80307ffbc3d8a7986f76124cfeab64e1cd390c866c36f73e3003c2ddb84bc04"
+    },
+    {
+      "path": "/workspaces/build/tests/2026-11-01-064743Z-3324810/workspaces/build/modelos-trim-cpu/System.map",
+      "bytes": 391598,
+      "sha256": "e1ebdece7e2cf0773428a8c97ad4f18359bed2fa07cb9733d94712bb2c64e707"
+    },
+    {
+      "path": "/workspaces/build/tests/2026-11-01-064743Z-3324810/workspaces/build/modelos-trim-cpu/vmlinux",
+      "bytes": 10999352,
+      "sha256": "f17b23413f7cb75e4dd5f097e319372be28dfba8916513e1deb516feea60efcf"
+    },
+    {
+      "path": "/workspaces/build/tests/2026-11-01-064743Z-3324810/workspaces/build/modelos-trim-cpu/arch/x86/boot/bzImage",
+      "bytes": 644096,
+      "sha256": "97f54a942f38c7f9ba6cd01b6fde3fe1dd7cfc945a227f2de21a0e80cf22f65f"
+    },
+    {
+      "path": "/workspaces/build/tests/2026-11-01-064743Z-3324810/workspaces/build/modelos-trim-cpu-rust/.config",
+      "bytes": 40934,
+      "sha256": "943d280a8fee0d23295eadb34bde7db4b3b26bac8c53b54409bab5b1cf5335d2"
+    },
+    {
+      "path": "/workspaces/build/tests/2026-11-01-064743Z-3324810/workspaces/build/modelos-trim-cpu-rust/System.map",
+      "bytes": 401453,
+      "sha256": "43a8f92ad2546aa9dd67d6fac160f2df4b3ab98b0eb3c2748042955b4567b539"
+    },
+    {
+      "path": "/workspaces/build/tests/2026-11-01-064743Z-3324810/workspaces/build/modelos-trim-cpu-rust/vmlinux",
+      "bytes": 11010656,
+      "sha256": "441eb2cc54b1f219eec49aac803a42ade5f6342450923ad1024c03d2f58088fc"
+    },
+    {
+      "path": "/workspaces/build/tests/2026-11-01-064743Z-3324810/workspaces/build/modelos-trim-cpu-rust/arch/x86/boot/bzImage",
+      "bytes": 644096,
+      "sha256": "9f5aaf68fc89908400cafb6a75fff38f10b1ee2fa2176c1c9ec03a8bbf5e84b4"
+    },
+    {
+      "path": "/workspaces/build/tests/2026-11-01-064743Z-3324810/workspaces/build/serve/kernel/.config",
+      "bytes": 54376,
+      "sha256": "b2297fa212a65fd3296761ff0023140f0ff93f32be53118d9bad8d8ff0912e8d"
+    },
+    {
+      "path": "/workspaces/build/tests/2026-11-01-064743Z-3324810/workspaces/build/serve/kernel/System.map",
+      "bytes": 584556,
+      "sha256": "0ad2a3b63c032582f43fed12285e5b0f20dedb4731aca48ec95100865a014ef1"
+    },
+    {
+      "path": "/workspaces/build/tests/2026-11-01-064743Z-3324810/workspaces/build/serve/kernel/vmlinux",
+      "bytes": 11218296,
+      "sha256": "19b4c62e35a843fb4ce66e253c63745af97f3e1360e9dadb7899106f7943a0ef"
+    },
+    {
+      "path": "/workspaces/build/tests/2026-11-01-064743Z-3324810/workspaces/build/serve/kernel/arch/x86/boot/bzImage",
+      "bytes": 1008640,
+      "sha256": "93ce0776d128d5cef26aeffcac489dab26a1bd6baf17aeb8be86563d17199e6f"
+    },
+    {
+      "path": "/workspaces/build/tests/2026-11-02-092049Z-3668193/workspaces/build/modelos-trim-cpu/.config",
+      "bytes": 40360,
+      "sha256": "d80307ffbc3d8a7986f76124cfeab64e1cd390c866c36f73e3003c2ddb84bc04"
+    },
+    {
+      "path": "/workspaces/build/tests/2026-11-02-092049Z-3668193/workspaces/build/modelos-trim-cpu/System.map",
+      "bytes": 388190,
+      "sha256": "7ae6788b76a04d024f3dc153b2165e17c5bebb4b97b7ac023523779de50c5dca"
+    },
+    {
+      "path": "/workspaces/build/tests/2026-11-02-092049Z-3668193/workspaces/build/modelos-trim-cpu/vmlinux",
+      "bytes": 10995448,
+      "sha256": "52513809c6d51c029c23879b170e1b9d3324c450f04bb953c6e7bb844951b1c7"
+    },
+    {
+      "path": "/workspaces/build/tests/2026-11-02-092049Z-3668193/workspaces/build/modelos-trim-cpu/arch/x86/boot/bzImage",
+      "bytes": 640000,
+      "sha256": "8f1d1655a98683a7cc4de69ec5b7efcfacc09875d1ba66cb6bba876323e7d0f3"
+    },
+    {
+      "path": "/workspaces/build/tests/2026-11-02-092049Z-3668193/workspaces/build/modelos-trim-cpu-rust/.config",
+      "bytes": 40934,
+      "sha256": "943d280a8fee0d23295eadb34bde7db4b3b26bac8c53b54409bab5b1cf5335d2"
+    },
+    {
+      "path": "/workspaces/build/tests/2026-11-02-092049Z-3668193/workspaces/build/modelos-trim-cpu-rust/System.map",
+      "bytes": 398072,
+      "sha256": "44012efa4139cfe25e148cc369c37057e0592057da800653bb42ebc9461d0717"
+    },
+    {
+      "path": "/workspaces/build/tests/2026-11-02-092049Z-3668193/workspaces/build/modelos-trim-cpu-rust/vmlinux",
+      "bytes": 11006784,
+      "sha256": "6400206dc365ca3b0270921cfaf903619bd80793e4f90822ae5cb8a0422efa25"
+    },
+    {
+      "path": "/workspaces/build/tests/2026-11-02-092049Z-3668193/workspaces/build/modelos-trim-cpu-rust/arch/x86/boot/bzImage",
+      "bytes": 640000,
+      "sha256": "21b276ae4de36c0a6e06729d86247601285b7af2d0c19c606cc181b3cbaaeb1c"
+    },
+    {
+      "path": "/workspaces/build/tests/2026-11-02-092049Z-3668193/workspaces/build/serve/kernel/.config",
+      "bytes": 54376,
+      "sha256": "b2297fa212a65fd3296761ff0023140f0ff93f32be53118d9bad8d8ff0912e8d"
+    },
+    {
+      "path": "/workspaces/build/tests/2026-11-02-092049Z-3668193/workspaces/build/serve/kernel/System.map",
+      "bytes": 584556,
+      "sha256": "0ad2a3b63c032582f43fed12285e5b0f20dedb4731aca48ec95100865a014ef1"
+    },
+    {
+      "path": "/workspaces/build/tests/2026-11-02-092049Z-3668193/workspaces/build/serve/kernel/vmlinux",
+      "bytes": 11218296,
+      "sha256": "d18fd68a66d92fcfdf893c761ff6d2997d03305b47f976964ec11177ab4bb4d8"
+    },
+    {
+      "path": "/workspaces/build/tests/2026-11-02-092049Z-3668193/workspaces/build/serve/kernel/arch/x86/boot/bzImage",
+      "bytes": 1008640,
+      "sha256": "ff8d15fb428e9d4bf532815dccb5bc57bf2d3b3ffb197ab735c9b54f50515a08"
+    },
+    {
+      "path": "/workspaces/build/tests/2026-10-31-000518Z-578011/workspaces/build/serve/kernel/.config",
+      "bytes": 55605,
+      "sha256": "0b69595dc4a03e672398565f60ec3bd90c348e7af0f960ae9f3dc7c9469e750d"
+    },
+    {
+      "path": "/workspaces/build/tests/2026-10-31-000518Z-578011/workspaces/build/serve/kernel/System.map",
+      "bytes": 826021,
+      "sha256": "f6565df7688345e6b7b55eab8d2502fa5fa9b14be69f7120c37c951710fd6424"
+    },
+    {
+      "path": "/workspaces/build/tests/2026-10-31-000518Z-578011/workspaces/build/serve/kernel/vmlinux",
+      "bytes": 12769280,
+      "sha256": "802c0c848d5289d387de02d4f6226f5402198209b6f855ae9c166ad1ab6a9c43"
+    },
+    {
+      "path": "/workspaces/build/tests/2026-10-31-000518Z-578011/workspaces/build/serve/kernel/arch/x86/boot/bzImage",
+      "bytes": 1373184,
+      "sha256": "38dfc8b88d041551b792dab376add0672304818f6093d890597405f4a670da53"
+    }
+  ],
+  "authorized_paths": [
+    "/workspaces/build/tests/2026-11-01-195649Z-1104926/workspaces/build/serve/kernel/arch/x86/entry/vdso/.vdso64.so.cmd",
+    "/workspaces/build/tests/2026-11-01-195649Z-1104926/workspaces/build/serve/kernel/arch/x86/entry/vdso/.vdso-image-64.c.cmd",
+    "/workspaces/build/tests/2026-11-01-195649Z-1104926/workspaces/build/serve/kernel/arch/x86/entry/vdso/.vdso.lds.cmd",
+    "/workspaces/build/tests/2026-11-01-195649Z-1104926/workspaces/build/serve/kernel/arch/x86/entry/vdso/.vdso64.so.dbg.cmd",
+    "/workspaces/build/tests/2026-11-01-195649Z-1104926/workspaces/build/serve/kernel/arch/x86/entry/vdso/.vdso2c.cmd",
+    "/workspaces/build/tests/2026-11-01-184337Z-773664/workspaces/build/serve/kernel/arch/x86/entry/vdso/.vdso64.so.cmd",
+    "/workspaces/build/tests/2026-11-01-184337Z-773664/workspaces/build/serve/kernel/arch/x86/entry/vdso/.vdso-image-64.c.cmd",
+    "/workspaces/build/tests/2026-11-01-184337Z-773664/workspaces/build/serve/kernel/arch/x86/entry/vdso/.vdso.lds.cmd",
+    "/workspaces/build/tests/2026-11-01-184337Z-773664/workspaces/build/serve/kernel/arch/x86/entry/vdso/.vdso64.so.dbg.cmd",
+    "/workspaces/build/tests/2026-11-01-184337Z-773664/workspaces/build/serve/kernel/arch/x86/entry/vdso/.vdso2c.cmd",
+    "/workspaces/build/tests/2026-10-31-235652Z-532171/workspaces/build/serve/kernel/arch/x86/entry/vdso/.vdso64.so.cmd",
+    "/workspaces/build/tests/2026-10-31-235652Z-532171/workspaces/build/serve/kernel/arch/x86/entry/vdso/.vdso-image-64.c.cmd",
+    "/workspaces/build/tests/2026-10-31-235652Z-532171/workspaces/build/serve/kernel/arch/x86/entry/vdso/.vdso.lds.cmd",
+    "/workspaces/build/tests/2026-10-31-235652Z-532171/workspaces/build/serve/kernel/arch/x86/entry/vdso/.vdso64.so.dbg.cmd",
+    "/workspaces/build/tests/2026-10-31-235652Z-532171/workspaces/build/serve/kernel/arch/x86/entry/vdso/.vdso2c.cmd",
+    "/workspaces/build/tests/2026-11-01-190439Z-951996/workspaces/build/serve/kernel/arch/x86/entry/vdso/.vdso64.so.cmd",
+    "/workspaces/build/tests/2026-11-01-190439Z-951996/workspaces/build/serve/kernel/arch/x86/entry/vdso/.vdso-image-64.c.cmd",
+    "/workspaces/build/tests/2026-11-01-190439Z-951996/workspaces/build/serve/kernel/arch/x86/entry/vdso/.vdso.lds.cmd",
+    "/workspaces/build/tests/2026-11-01-190439Z-951996/workspaces/build/serve/kernel/arch/x86/entry/vdso/.vdso64.so.dbg.cmd",
+    "/workspaces/build/tests/2026-11-01-190439Z-951996/workspaces/build/serve/kernel/arch/x86/entry/vdso/.vdso2c.cmd",
+    "/workspaces/build/tests/2026-11-01-193449Z-1049989/workspaces/build/serve/kernel/arch/x86/entry/vdso/.vdso64.so.cmd",
+    "/workspaces/build/tests/2026-11-01-193449Z-1049989/workspaces/build/serve/kernel/arch/x86/entry/vdso/.vdso-image-64.c.cmd",
+    "/workspaces/build/tests/2026-11-01-193449Z-1049989/workspaces/build/serve/kernel/arch/x86/entry/vdso/.vdso.lds.cmd",
+    "/workspaces/build/tests/2026-11-01-193449Z-1049989/workspaces/build/serve/kernel/arch/x86/entry/vdso/.vdso64.so.dbg.cmd",
+    "/workspaces/build/tests/2026-11-01-193449Z-1049989/workspaces/build/serve/kernel/arch/x86/entry/vdso/.vdso2c.cmd",
+    "/workspaces/build/tests/2026-10-31-000518Z-578011/workspaces/build/serve/kernel/arch/x86/entry/vdso/.vdso64.so.cmd",
+    "/workspaces/build/tests/2026-10-31-000518Z-578011/workspaces/build/serve/kernel/arch/x86/entry/vdso/.vdso-image-64.c.cmd",
+    "/workspaces/build/tests/2026-10-31-000518Z-578011/workspaces/build/serve/kernel/arch/x86/entry/vdso/.vdso.lds.cmd",
+    "/workspaces/build/tests/2026-10-31-000518Z-578011/workspaces/build/serve/kernel/arch/x86/entry/vdso/.vdso64.so.dbg.cmd",
+    "/workspaces/build/tests/2026-10-31-000518Z-578011/workspaces/build/serve/kernel/arch/x86/entry/vdso/.vdso2c.cmd",
+    "/workspaces/build/tests/2026-11-01-183106Z-686884/workspaces/build/serve/kernel/arch/x86/entry/vdso/.vdso64.so.cmd",
+    "/workspaces/build/tests/2026-11-01-183106Z-686884/workspaces/build/serve/kernel/arch/x86/entry/vdso/.vdso-image-64.c.cmd",
+    "/workspaces/build/tests/2026-11-01-183106Z-686884/workspaces/build/serve/kernel/arch/x86/entry/vdso/.vdso.lds.cmd",
+    "/workspaces/build/tests/2026-11-01-183106Z-686884/workspaces/build/serve/kernel/arch/x86/entry/vdso/.vdso64.so.dbg.cmd",
+    "/workspaces/build/tests/2026-11-01-183106Z-686884/workspaces/build/serve/kernel/arch/x86/entry/vdso/.vdso2c.cmd"
+  ]
+}

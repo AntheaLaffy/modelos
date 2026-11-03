@@ -64,7 +64,17 @@ are evidence/debug artifacts, not additional Coder Workspaces or services.
 Under PVC pressure, completed test sandboxes may lose reproducible source
 checkouts or duplicate flat weights; exact removals and retained hashes are
 recorded in per-run `source-retention.json` / `artifact-retention.json`.
-Per-run result directories, raw evidence and compiled images remain.
+Per-run result directories, raw evidence and compiled images remain. Existing retained sandboxes now require
+file-level pruning: preserve any bare filename or SHA256 cited anywhere in
+tracked repository content/pathnames, plus files read by analysis scripts and
+all final images/ELFs/configs/logs/JSON/hash records. Historical removal receipts
+are not permission to delete a currently cited file. The
+[2026-11-02 intermediate report](test-results/2026-11-02-intermediate-prune/summary.md)
+records the dry run, preserved archive/object-command readers and exact removals.
+Cross-filesystem snapshot clones copy Git objects; same-device clones retain
+hardlink behavior. A fresh unit check exercised the copy path with all older
+test intermediates hidden in a private mount namespace.
+
 During `all`, after both kernel profiles pass, the harness records and checks
 the reconstructed tree and eight final-artifact hashes, then removes only its
 disposable `linux-series` source directory before building serving. Canonical

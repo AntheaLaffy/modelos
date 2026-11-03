@@ -78,3 +78,5 @@ immutable links above. The separate minimal-serve index belongs to the serve/
 repo owners; this update does not modify it or claim its closure.
 
 The [092049Z retry](2026-11-02-092049Z-3668193/summary.md) completed during the connection outage and was read back after reconnect; the preceding ENOSPC attempt remains FAIL. The [artifact continuity report](2026-11-02-artifact-continuity.json) identifies external raw paths removed by the coordinator on 2026-11-02; committed summaries/hashes are preserved, without fabricated replacements. The [storage citation review](2026-11-02-storage-review.json) lists all retained trees and an empty removal list.
+
+The [2026-11-02 file-level intermediate cleanup](2026-11-02-intermediate-prune/summary.md) removed 35 uncited vDSO command files (172,032 allocated bytes), retained cited/reader-required artifacts, and passed a fresh unit-only check with old intermediates hidden. The combined 40-GiB target remains unmet under the stated protection rules.

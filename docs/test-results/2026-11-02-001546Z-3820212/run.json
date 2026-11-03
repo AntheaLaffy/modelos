@@ -1,0 +1,20 @@
+{
+  "run": "2026-11-02-001546Z-3820212",
+  "commit": "9792f98c9bd77cdb6a428630261266462544817a",
+  "suite": "unit",
+  "date_timezone": "America/Los_Angeles",
+  "workspace": "modelos-dev",
+  "hostname": "coder-21b4f7a2-4aca-4772-91b6-de8764c961b4-d7dcfd76f-5dvm6",
+  "source_worktree": "",
+  "jobs": "4",
+  "guest_limits": {
+    "MiB": 4096,
+    "vcpus": 4
+  },
+  "sandbox": "/workspaces/build/tests/2026-11-02-001546Z-3820212/workspaces",
+  "status": "fail",
+  "error": "Command '['git', 'clone', '--quiet', '--local', '--no-checkout', '/tmp/modelos-test-prune-publish-20261102', '/workspaces/build/tests/2026-11-02-001546Z-3820212/workspaces/repository']' returned non-zero exit status 128.",
+  "traceback": "Traceback (most recent call last):\n  File \"/tmp/modelos-test-prune-publish-20261102/tests/run.py\", line 281, in outside\n    clone(REPO, sandbox/'repository', revision)\n    ~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/tmp/modelos-test-prune-publish-20261102/tests/run.py\", line 250, in clone\n    sp.run(['git', 'clone', '--quiet', '--local', '--no-checkout', str(source), str(dest)], check=True)\n    ~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/lib/python3.13/subprocess.py\", line 577, in run\n    raise CalledProcessError(retcode, process.args,\n                             output=stdout, stderr=stderr)\nsubprocess.CalledProcessError: Command '['git', 'clone', '--quiet', '--local', '--no-checkout', '/tmp/modelos-test-prune-publish-20261102', '/workspaces/build/tests/2026-11-02-001546Z-3820212/workspaces/repository']' returned non-zero exit status 128.\n",
+  "exit_code": 1,
+  "suites": []
+}

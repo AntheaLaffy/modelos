@@ -1,0 +1,212 @@
+{
+  "mode": "dry-run",
+  "recorded_utc": "2026-11-03T00:11:02.874385+00:00",
+  "root": "/workspaces/build/tests",
+  "scope": "test tree only; audit and all other owners excluded",
+  "refs": [
+    "9792f98c9bd77cdb6a428630261266462544817a",
+    "833e181c089bf1f837d8bfabb84f13ff81f462a4",
+    "82a14075899aacf3fb0d42e2143fcd79739b7d8b"
+  ],
+  "git_grep_commands": [
+    [
+      "git",
+      "-c",
+      "grep.threads=4",
+      "-C",
+      "/tmp/modelos-test-prune-publish-20261102",
+      "grep",
+      "-a",
+      "-h",
+      "-o",
+      "-E",
+      "([-A-Za-z0-9_.+]*[.](o|a|cmd|d|mod|s|bc|ll|su|gcno|gcda)[-A-Za-z0-9_.+]*|[a-fA-F0-9]{64,}|[.]config|llvmcache-[-A-Za-z0-9_.+]+|[.]tmp_[-A-Za-z0-9_.+]+|[-A-Za-z0-9_.+]*[.](rmeta|rlib|dwo|dwp|nm-sort|symtypes|symversions|S|c|h|rs|lds)[-A-Za-z0-9_.+]*)",
+      "9792f98c9bd77cdb6a428630261266462544817a",
+      "833e181c089bf1f837d8bfabb84f13ff81f462a4",
+      "82a14075899aacf3fb0d42e2143fcd79739b7d8b",
+      "--"
+    ],
+    [
+      "git",
+      "-c",
+      "grep.threads=4",
+      "-C",
+      "/workspaces/repository",
+      "grep",
+      "-a",
+      "-h",
+      "-o",
+      "-E",
+      "([-A-Za-z0-9_.+]*[.](o|a|cmd|d|mod|s|bc|ll|su|gcno|gcda)[-A-Za-z0-9_.+]*|[a-fA-F0-9]{64,}|[.]config|llvmcache-[-A-Za-z0-9_.+]+|[.]tmp_[-A-Za-z0-9_.+]+|[-A-Za-z0-9_.+]*[.](rmeta|rlib|dwo|dwp|nm-sort|symtypes|symversions|S|c|h|rs|lds)[-A-Za-z0-9_.+]*)",
+      "--"
+    ]
+  ],
+  "git_grep_flags": "-a all tracked binary/text blobs; -E extracts maximal ASCII tokens containing every candidate suffix or 64+ hex digits; substring closure handles embedded/overlapping bare names; every overlapping 64-digit window handles SHA case-insensitively; direct -F positive controls validate extraction",
+  "tracked_tree_sha256": "6f0c5e394ca1de914bbfa1c5acc50ec9ae742a27329b74331dba90355d6480fd",
+  "positive_controls": [
+    ".config",
+    "built-in.a",
+    "vmlinux.o",
+    "ff8d15fb428e9d4bf532815dccb5bc57bf2d3b3ffb197ab735c9b54f50515a08"
+  ],
+  "negative_control": "MODELOS_PRUNE_NEGATIVE_3f1b8ad3fe124c269076e0c554413e82.o",
+  "controls_pass": true,
+  "inventory": {
+    "objects": {
+      "files": 32143,
+      "logical_bytes": 1021570968,
+      "allocated_bytes": 1087684608
+    },
+    "archives": {
+      "files": 17976,
+      "logical_bytes": 31236654,
+      "allocated_bytes": 102547456
+    },
+    "commands": {
+      "files": 53699,
+      "logical_bytes": 1801235406,
+      "allocated_bytes": 1947353088
+    },
+    "dependencies": {
+      "files": 41,
+      "logical_bytes": 47546,
+      "allocated_bytes": 167936
+    },
+    "modules": {
+      "files": 0,
+      "logical_bytes": 0,
+      "allocated_bytes": 0
+    },
+    "assembly": {
+      "files": 164,
+      "logical_bytes": 1581960,
+      "allocated_bytes": 2023424
+    },
+    "other_compiler_output": {
+      "files": 12,
+      "logical_bytes": 37116,
+      "allocated_bytes": 49152
+    },
+    "rust_debug_metadata": {
+      "files": 96,
+      "logical_bytes": 1095532977,
+      "allocated_bytes": 1095913472
+    },
+    "lto_cache": {
+      "files": 0,
+      "logical_bytes": 0,
+      "allocated_bytes": 0
+    },
+    "symbol_temporary": {
+      "files": 40,
+      "logical_bytes": 29496317,
+      "allocated_bytes": 29560832
+    },
+    "generated_source_preserved": {
+      "files": 2953,
+      "logical_bytes": 98340435,
+      "allocated_bytes": 107495424
+    },
+    "config_command_preserved": {
+      "files": 41,
+      "logical_bytes": 2309207,
+      "allocated_bytes": 2351104
+    },
+    "linker_temporary": {
+      "files": 0,
+      "logical_bytes": 0,
+      "allocated_bytes": 0
+    }
+  },
+  "eligible": {
+    "objects": {
+      "files": 0,
+      "logical_bytes": 0,
+      "allocated_bytes": 0
+    },
+    "archives": {
+      "files": 0,
+      "logical_bytes": 0,
+      "allocated_bytes": 0
+    },
+    "commands": {
+      "files": 35,
+      "logical_bytes": 58485,
+      "allocated_bytes": 172032
+    },
+    "dependencies": {
+      "files": 0,
+      "logical_bytes": 0,
+      "allocated_bytes": 0
+    },
+    "modules": {
+      "files": 0,
+      "logical_bytes": 0,
+      "allocated_bytes": 0
+    },
+    "assembly": {
+      "files": 0,
+      "logical_bytes": 0,
+      "allocated_bytes": 0
+    },
+    "other_compiler_output": {
+      "files": 0,
+      "logical_bytes": 0,
+      "allocated_bytes": 0
+    },
+    "rust_debug_metadata": {
+      "files": 0,
+      "logical_bytes": 0,
+      "allocated_bytes": 0
+    },
+    "lto_cache": {
+      "files": 0,
+      "logical_bytes": 0,
+      "allocated_bytes": 0
+    },
+    "symbol_temporary": {
+      "files": 0,
+      "logical_bytes": 0,
+      "allocated_bytes": 0
+    },
+    "generated_source_preserved": {
+      "files": 0,
+      "logical_bytes": 0,
+      "allocated_bytes": 0
+    },
+    "config_command_preserved": {
+      "files": 0,
+      "logical_bytes": 0,
+      "allocated_bytes": 0
+    },
+    "linker_temporary": {
+      "files": 0,
+      "logical_bytes": 0,
+      "allocated_bytes": 0
+    }
+  },
+  "keep_reason_counts": {
+    "bare_name_in_tracked_repository": 102904,
+    "kernel_inventory_measure_dynamic_reader": 83143,
+    "ELF_preserved": 11143,
+    "sha256_in_tracked_repository": 123,
+    "source_or_config_preserved": 2994,
+    "assembly_not_proven_generated": 82,
+    "outside_known_build_output_directory": 12
+  },
+  "reader_evidence": {
+    "files": [
+      "kernel/measure.py",
+      "kernel/inventory.py",
+      "kernel/inventory-groups.py"
+    ],
+    "rule": "Preserve archives and objects plus .o.cmd command files: inventory/measurement scripts enumerate archive members and read object sizes and source/compiler commands dynamically",
+    "acceptance": "tests/run.py outside creates unique clean detached snapshot and fresh build directories; tests/sandbox.sh private namespace; all/unit/kernel/integration never read an older test run intermediate"
+  },
+  "full_inventory": {
+    "files": 107165,
+    "sha256": "7cd845cb121505dc591594bff0c50caca86718d3268a6402ad58ac16c2f513c6",
+    "retained_path": "/tmp/modelos-test-prune-20261102/dry-run.json",
+    "note": "Full hashed inventory retained outside Git; this summary and the complete removed-file list are committed. Large unchanged file inventories are not duplicated into the repo."
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "logical_sandbox": "/workspaces/build/tests/2026-11-02-001546Z-3820212/workspaces",
+  "actual_retained_host_sandbox": "/tmp/modelos-test-unit-prune-20261102/build-tests/2026-11-02-001546Z-3820212/workspaces",
+  "phase": "clone setup; no unit assertion reached",
+  "failure": "Git --local attempted a cross-filesystem hardlink from the worktree common object store",
+  "owner": "test/harness",
+  "fixed_by": "b2ecccf0b2ed04a8d9f1879d3195018a8f23fa43",
+  "retry": "2026-11-02-001757Z-3820852"
+}

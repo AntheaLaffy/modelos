@@ -1,0 +1,22 @@
+{
+  "run": "2026-11-02-001757Z-3820852",
+  "logical_sandbox": "/workspaces/build/tests/2026-11-02-001757Z-3820852/workspaces",
+  "actual_retained_host_sandbox": "/tmp/modelos-test-unit-prune-20261102/build-tests/2026-11-02-001757Z-3820852/workspaces",
+  "mapping": "A private outer mount namespace bound empty /tmp/modelos-test-unit-prune-20261102/build-tests onto /workspaces/build/tests before executing tests/run.sh unit. Shared mounts and older test trees were untouched and hidden from the test.",
+  "outer_command": "unshare --mount --propagation private bash /tmp/modelos-test-unit-prune-20261102/run-unit.sh",
+  "old_intermediates_visible": false,
+  "PVC_build_data_written": false,
+  "limits": {
+    "jobs": 4,
+    "GPU": false
+  },
+  "source_commit": "b2ecccf0b2ed04a8d9f1879d3195018a8f23fa43",
+  "harness_change": "Cross-device clone selects --no-hardlinks; same-device clones preserve existing behavior. No product code changed.",
+  "retention": "All original generated JSON/logs and private scratch inputs retained. /tmp storage is ephemeral to this Pod; authoritative suite evidence is published in Git.",
+  "clone_device_check": {
+    "source_object_device": 2144,
+    "scratch_device": 3145906,
+    "different": true,
+    "copy_path_exercised": true
+  }
+}

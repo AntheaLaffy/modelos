@@ -1,0 +1,23 @@
+{
+  "recorded_utc": "2026-11-03T00:21:43.874202+00:00",
+  "owner": "test",
+  "scope": "/workspaces/build/tests only",
+  "dry_run_files": 107165,
+  "candidate_allocated_bytes": 4375146496,
+  "removed_files": 35,
+  "removed_logical_bytes": 58485,
+  "removed_allocated_bytes": 172032,
+  "post_check": {
+    "run": "2026-11-02-001757Z-3820852",
+    "status": "pass",
+    "seconds": 107.5508484840393,
+    "commit": "b2ecccf0b2ed04a8d9f1879d3195018a8f23fa43",
+    "old_intermediates_hidden": true,
+    "cross_device_copy_path_tested": true
+  },
+  "shared_free_bytes_observed": 6894288896,
+  "combined_target_bytes": 42949672960,
+  "combined_target_met": false,
+  "target_status": "All permitted test intermediates exhausted; name/hash citations, measurement readers and protected ELF/source/config files prevent material reclamation. No audit-tree deletion or volume expansion performed.",
+  "attribution": "172032 allocated bytes unlinked from test files. Shared free-space changes also include other owners and publication overhead; no larger net recovery is attributed to this lane."
+}

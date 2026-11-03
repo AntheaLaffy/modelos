@@ -1,0 +1,32 @@
+[
+  {
+    "tree": "2026-11-01-064743Z-3324810",
+    "reader": "kernel/measure.py archive member -> .o.cmd; kernel/inventory.py; kernel/inventory-groups.py",
+    "archive": "/workspaces/build/tests/2026-11-01-064743Z-3324810/workspaces/build/serve/kernel/lib/built-in.a",
+    "archive_member": "/workspaces/build/tests/2026-11-01-064743Z-3324810/workspaces/build/serve/kernel/lib/modelos-net.o",
+    "command_file": "/workspaces/build/tests/2026-11-01-064743Z-3324810/workspaces/build/serve/kernel/lib/.modelos-net.o.cmd",
+    "command_source_field": [
+      "source_lib/modelos-net.o := /workspaces/src/linux-serve/lib/modelos-net.c"
+    ]
+  },
+  {
+    "tree": "2026-11-02-092049Z-3668193",
+    "reader": "kernel/measure.py archive member -> .o.cmd; kernel/inventory.py; kernel/inventory-groups.py",
+    "archive": "/workspaces/build/tests/2026-11-02-092049Z-3668193/workspaces/build/serve/kernel/lib/built-in.a",
+    "archive_member": "/workspaces/build/tests/2026-11-02-092049Z-3668193/workspaces/build/serve/kernel/lib/modelos-net.o",
+    "command_file": "/workspaces/build/tests/2026-11-02-092049Z-3668193/workspaces/build/serve/kernel/lib/.modelos-net.o.cmd",
+    "command_source_field": [
+      "source_lib/modelos-net.o := /workspaces/src/linux-serve/lib/modelos-net.c"
+    ]
+  },
+  {
+    "tree": "2026-10-31-000518Z-578011",
+    "reader": "kernel/measure.py archive member -> .o.cmd; kernel/inventory.py; kernel/inventory-groups.py",
+    "archive": "/workspaces/build/tests/2026-10-31-000518Z-578011/workspaces/build/serve/kernel/lib/lib.a",
+    "archive_member": "/workspaces/build/tests/2026-10-31-000518Z-578011/workspaces/build/serve/kernel/lib/vsprintf.o",
+    "command_file": "/workspaces/build/tests/2026-10-31-000518Z-578011/workspaces/build/serve/kernel/lib/.vsprintf.o.cmd",
+    "command_source_field": [
+      "source_lib/vsprintf.o := /workspaces/src/linux-serve/lib/vsprintf.c"
+    ]
+  }
+]
