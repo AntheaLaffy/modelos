@@ -116,6 +116,14 @@ space server can adopt do not count. Since "Linux could be patched too" is the e
 objection, each result also states what such a patch would change across the kernel, the
 closed libcuda and GSP-RM, and why it does not fit the process model.
 
+**Optimization parity (quote 60).** The ModelOS service must have every optimization the
+production stack uses, whether or not it is an OS result: CUDA Graph's hardware behaviour,
+obtained by recording what stock CUDA submits; graphs per batch-size bucket; continuous
+batching; the prefix cache; batched and chunked prefill at all lengths; and the accepted
+kernel selection. Today the production path launches 342 nodes with wait-for-idle ordering
+(2.941 ms per decode step, 342 tok/s at B1, against SGLang's 1.27 ms and 755 tok/s), uses
+fixed cohorts and has no prefix cache. Parity comes first, then the 2x table.
+
 ## 1. Summary
 
 ModelOS is a model-specialized operating system constructed from Linux source.
