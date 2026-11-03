@@ -24,15 +24,15 @@ training, with P50/P99 latency and tokens/J reported.
 Where the advantage can come from (each is a lane's experiment):
 
 Execution-engine choice (quote 48): the OS claim must not be carried by the
-quality of our own kernel. The reference execution engine is the **qualified Qwen DPS megakernel
-(sm_120a, 320/320 tokens, 511 token/s at 128/128 B1 on the RTX 5090, 740.88
-after the optimization recorded below)**, a bounded, model-specific research
-implementation rather than a mature production framework, currently B1 only,
-optimized in place through our own fork; otherwise a
-standard fast-kernel set (flash-attention-style attention, cuBLASLt/Triton
-GEMMs) under CUDA Graph, which is what the production engines use. A
-hand-written kernel is kept only as the functional path and as the
-smallest-size experiment. Every comparison reports which engine ran, and
+quality of our own kernel. The optimization baseline is **SGLang 0.5.23's production
+kernels** (Triton attention, cuBLAS GEMM/GEMV and its fused helpers under CUDA
+Graph; quote 57): they reach 757/2339/6965 tok/s at 128/128 B1/B4/B16, while
+hand-extended DPS reaches 622/1160/1300 and our hand-written tensor prefill takes
+572 ms at 1024 tokens against SGLang's 11.7 ms first token. Optimization happens on
+stock Linux at SGLang's HTTP boundary and ports to ModelOS only after it wins. The
+public AlpinDale FP32 body (1.12 ms/step) stays as the B1 decode candidate, and DPS
+as a control. No kernel is written from scratch. cuBLAS is closed source, so it is
+extracted at build time on the user's machine and never committed. Every comparison reports which engine ran, and
 the OS contribution is measured with the same engine on both sides.
 
 - **Execution:** load-time specialization, fewer and longer-lived kernels,
@@ -93,6 +93,17 @@ Anything that costs measurable performance for isolation, portability or
 elegance is suspect under this focus and must be justified by a measured
 benefit. The perf lane produces the measurement matrix; Claude decides which
 mechanism each lane implements.
+
+### OSDI-level work (quote 57)
+
+The kernel target above is one half of the project. The other half is the OS
+contribution: Model Image, Instance and Request as the real resource boundary
+(section 4, milestone M1), and the decisions the OS can make because of them, such as
+joint prefill/decode scheduling, KV placement and prefix sharing, and weight tiering
+under memory pressure. These are measured with identical kernels against a tuned
+Linux control (C1), and a negative result is reported as one. Since every OS pair so
+far differs by under 1%, the value has to come from these decisions, not from removing
+overhead. Verification runs at milestones, not per experiment.
 
 ## 1. Summary
 
