@@ -1,0 +1,30 @@
+{
+  "role": "setup-only native marker validation; no GPU or KHO experiment",
+  "command": [
+    "qemu-system-x86_64",
+    "-machine",
+    "q35,accel=kvm",
+    "-cpu",
+    "host",
+    "-m",
+    "512",
+    "-smp",
+    "2",
+    "-nodefaults",
+    "-display",
+    "none",
+    "-serial",
+    "stdio",
+    "-no-reboot",
+    "-monitor",
+    "none",
+    "-kernel",
+    "/workspaces/kexec/queue-poll/target/linux",
+    "-initrd",
+    "/workspaces/kexec/queue-poll/target/linux.cpio.gz",
+    "-append",
+    "console=ttyS0 earlyprintk=serial,ttyS0,115200 keep_bootcon printk.time=1 panic=-1"
+  ],
+  "marker_present": true,
+  "exit": 0
+}

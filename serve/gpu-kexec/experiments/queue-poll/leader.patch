@@ -1,0 +1,33 @@
+--- continuation.cu
++++ leader.cu
+@@ -1102,12 +1102,18 @@
+ extern "C" __global__ __launch_bounds__(320, 1)
+ void qwen_dps_resident(unsigned *command, const unsigned char *weights,
+                    unsigned char *scratch, float *unused_logits) {
++  __shared__ unsigned accepted_serial;
+   unsigned previous = 0;
+   for (;;) {
+-    unsigned serial;
+-    do {
+-      asm volatile("ld.acquire.sys.global.u32 %0,[%1];" : "=r"(serial) : "l"(command) : "memory");
+-    } while (serial == previous);
++    if (!threadIdx.x) {
++      unsigned serial;
++      do {
++        asm volatile("ld.acquire.sys.global.u32 %0,[%1];" : "=r"(serial) : "l"(command) : "memory");
++      } while (serial == previous);
++      accepted_serial = serial;
++    }
++    __syncthreads();
++    unsigned serial = accepted_serial;
+     if (serial == 0xffffffffU) return;
+     if (command[6] == 1) {
+       dps_bridge_barrier(reinterpret_cast<unsigned *>(scratch + 0x3b10000));
+@@ -1120,5 +1126,7 @@
+       dps_bridge_step(command, weights, scratch + (unsigned long long)command[7] * (64ULL << 20));
+     }
+     previous = serial;
++    // All lanes finish consuming this serial before the leader can reuse it.
++    __syncthreads();
+   }
+ }

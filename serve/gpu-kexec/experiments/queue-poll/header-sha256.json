@@ -1,0 +1,6 @@
+{
+  "/workspaces/kexec/queue-poll/dps_arch.cuh": "4fbe573e59e2ee8ed04ec40fd2094ff3f1645cead64eeee63fb34f17e7b4d7c1",
+  "/workspaces/kexec/queue-poll/dps_scheduler.cuh": "955c76d2c06dad8df1653f14e308fbe5a619e0884b368b34916a25d10721c9ef",
+  "/workspaces/kexec/queue-poll/qwen-gpu.h": "e411153896fe4235b90f1e3b9a6ece5a01329b2424e6d35671004aab4b3993cb",
+  "/workspaces/megakernel/qwen5090/megakernel_dynamic/cuda/qwen_dps.h": "751271adc19343f0cacd9e049befe97a0509e6815af64a7f779158a7cfd0c4a6"
+}

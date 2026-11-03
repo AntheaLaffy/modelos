@@ -735,3 +735,42 @@ Linux对照没有。九个最终VM的4032个逻辑token全部正确；休眠无�
 Linux命令时间为4.653/4.638毫秒，几乎相同，不能当作OS固有优势。校验和仅约2.5
 微秒，最初猜测被否定，未删除完整性检查。下一步应优化两边共有的GPU队列与流式
 提交开销；资源生命周期和整体SOTA优势仍未证明。
+
+
+## CTA-leader polling for the retained GPU command queue
+
+The [complete queue-polling experiment](../../serve/gpu-kexec/experiments/queue-poll/README.md)
+changes only the resident DPS outer command adapter: one leader per CTA polls
+the mapped host command, then broadcasts the serial with block barriers. Math,
+weights, receiver kernels, TCP/request/KV/ACK/checksum behavior stay unchanged.
+The original all-thread adapter is the component ablation; full Linux receives
+the same candidate as the strongest runnable same-engine OS control.
+
+Twelve final GPU guests pass5376 logical reference IDs and3072 new receiver
+outputs,24 intentional replays with no extra GPU commands, stale-generation
+rejection, and identical independently checked final physical request snapshots.
+ModelOS command median changes 4.604→1.577ms
+(2.920x); full Linux changes 4.610→1.565ms
+(2.946x). ModelOS HANDOFF→all-request completion is
+1.736→0.936s.
+The matched Linux improvement attributes the win to the common GPU adapter,
+not an intrinsic OS advantage. The refreshed design also requires >=2x SGLang
+(quote56), which this experiment does not establish. GPU timer brackets remain separately reported;
+wall-minus-bracket is not all CPU cost, and coalescing prevents treating thread
+counts as PCIe transaction counts. This does not meet the design's >=1.3x
+advantage over the strongest same-hardware baseline.
+
+A pre-repair Linux guest passed the actual client but failed the unchanged idle-
+init marker check. All three pre-repair guests are preserved. Redirecting that
+same diagnostic to native/dev/kmsg fixes observation; a separate no-GPU setup
+guest validates it, then the complete12-cell matrix is rerun. No pre/post-repair
+timing is pooled, no token criterion is relaxed, and the rebuilt target Linux
+initramfs is explicitly distinguished from the original hash. No kernel/driver
+source change or GPU arithmetic optimization is hidden here. All15 actual GPU
+guests exit with vendor0x10de; resources remain retained until VM exit.
+
+本轮把常驻GPU队列从所有线程轮询改为每个CTA一个线程轮询、块内广播。十二次
+最终客体的5376个逻辑token全部正确，ModelOS单命令从
+4.604降至1.577毫秒；Linux也获得类似收益，因此是共有队列实现优化，
+不是OS固有优势。原控制台观察失败和三次前期客体全部保留，修复日志输出后重跑
+完整矩阵。SGLang两倍及强基线1.3倍、生产SLO及RM控制面接管仍未完成。
