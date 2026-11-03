@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+set -euo pipefail
+repo=$(cd "$(dirname "$0")/../../.." && pwd)
+root=${1:-/workspaces/serve/production}
+bundle=${2:-/workspaces/kernels/bundles/20261103T042109Z-native-compose}
+mkdir -p "$root"
+if [ ! -d "$root/linux" ];then cp -a --reflink=auto /workspaces/kernels/linux "$root/linux";fi
+if [ ! -d "$root/native" ];then
+ cp -a --reflink=auto /workspaces/kernels/native "$root/native"
+ rm -f "$root/native/Makefile" "$root/native/source"
+fi
+cp /workspaces/kernels/linux/init/modelos_l1/{launch,replay}.c "$root/linux/init/modelos_l1/"
+cp "$bundle/native/.config" "$root/native/.config"
+python3 "$repo/serve/gpu-l1/image.py" header "$repo/serve/gpu-l1/workload-image.json" "$root/native/init/modelos_l1/l1-image.h"
+python3 "$repo/serve/gpu-l1/trace.py" header "$repo/serve/gpu-l1/resource-trace.json" "$repo/serve/gpu-l1/workload-image.json" "$root/native/init/modelos_l1/l1-plan.h"
+python3 "$repo/serve/gpu-l1/production/install.py" "$root" "$bundle"
+src=$root/linux;out=$root/native;nv=/workspaces/src/nvidia-modelos
+"$src/scripts/config" --file "$out/.config" -e MODELOS_SERVE -e MODELOS_L1_TCP
+make -C "$src" O="$out" LLVM=1 olddefconfig
+make -C "$src" O="$out" LLVM=1 -j4 prepare
+flags=$(sh "$nv/kernel-open/conftest.sh" clang x86_64 "$src" "$out" build_cflags)
+flags+=" -I$out/drivers/modelos-nvidia -I$nv/kernel-open"
+make -C "$src" O="$out" LLVM=1 -j4 IGNORE_CC_MISMATCH=1 NV_CFLAGS_FROM_CONFTEST="$flags" bzImage vmlinux

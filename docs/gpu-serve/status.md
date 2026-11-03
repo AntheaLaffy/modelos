@@ -1,39 +1,40 @@
-# Serve: current image and production-batching handoff
+# Production Qwen over Rust objects and TCP
 
-The working service remains AlpinDale FP32 decode plus the existing tensor
-prefill, through in-guest TCP and the HTTP/SSE gateway. Four requests are
-serial B1 GPU graphs with fair CPU interleaving; this is **not GPU batching**.
-The rates below are the previously accepted warm full-path measurements,
-not new experiments. BF16 weights/FP32 activations differ from SGLang BF16,
-so this table shows the remaining target, not a precision-matched 2x claim.
+RTX 5090 VFIO, Qwen3-0.6B BF16, 4 vCPU / 24 GiB; five warm repetitions,
+median. Both columns use SGLang's upstream `one_batch_server.run_one_case`
+HTTP/SSE client/recorder. ModelOS includes the external token-ID gateway and
+in-guest TCP; tokenization is excluded. Cubins stay workspace-only.
 
-| Shape | Current HTTP/TCP | 2x SGLang target | Remaining work |
-|---|---:|---:|---|
-| 128/128 B1 | 755?760 output tok/s | 1,515 | Production baseline / matched precision |
-| 128/128 B4 | 650?652 output tok/s | 4,678 | Genuine production GPU batching |
-| 128/128 B16 | not implemented | 13,930 | Qualified native production backend |
-| 128/128 B64 | not implemented | 12,411; 27,267 against vLLM | Backend and batch capacity |
-| 64/1 B1 | 85.6?86.5 requests/s | 359 | Replace slow prefill with production kernels |
-| 4096/1 B1 | not implemented | 178,442 prompt tok/s | Production long-context prefill |
+| Shape | ModelOS decode / full-request tok/s | SGLang decode | Ledger target | Token gate |
+|---|---:|---:|---:|---|
+| 128/128 B1 | **342.06 / 336.55** | 754.9 | 1,514.6 | 448/448: long + five short streams |
+| 128/128 B4 | **762.13 / 751.03** | 2,393.6 | 4,787.1 | 512/512; cancellation/isolation pass |
+| 128/128 B16 | pending native provider | 7,159.6 | 14,319.1 | not qualified |
+| 64/1 B1 | pending production prefill plan | 145.0 | 359.0 | not qualified |
 
-**Accepted changes this pass:** none to the service image. DPS integration
-and its pending test work are stopped; no new raw evidence is committed.
-The existing 13,852-token CPU/FP32 milestone remains historical acceptance.
-Future iteration gates use 128/128 and the five short streams against stock
-SGLang at the same precision; strict CPU/FP32 is a milestone, not every run.
+Decode uses the upstream `128*B/(latency-last_ttft)`; full request uses
+`128*B/latency`, including prefill, copies, submission, scheduling and TCP drain.
+**754.9 is a decode-window baseline.** B1 reaches 45.3% of it; B4 reaches 31.8%
+of its baseline. Neither performance target is met; no OS gain is established.
 
-**Polling:** kexec's 4.604?1.577 ms gain concerns the resident DPS outer
-command adapter. The current finite-Graph service has no such command loop;
-Alpin's CTA synchronization already polls only on `threadIdx.x == 0`.
-Preserve that leader/broadcast pattern in the production backend; do not
-credit the DPS timing gain to this service.
+B1 full latency is 380.33 ms: native prefill averages 5.27 ms, decode 373.44 ms
+(**2.941 ms/forward**), remaining path about 1.62 ms. CPU submission is 3.59 ms
+per request, included in those phases. Decode includes GPU execution, the 342
+production nodes' WFI ordering and polling; pure kernel work is not separated.
 
-**Next:** consume kernels lane's passing full-Qwen B1 path, including
-production prefill, then its B4/B16 variants. TCP admission must form one
-backend batch over request-owned KV/budgets and pass that view once to the
-production executor; grouping CPU waiters and running B1 graphs serially
-does not qualify. Cancellation releases a domain only after its GPU work
-is quiescent. Native production Qwen is currently unqualified, so no new
-GPU-batched service rate is reported. No second inference engine is built.
-Kernel gain and OS gain remain separate; this pass measures neither. The
->=2x best-tuned SGLang and >=1.3x strongest-alternative lines remain open.
+Accepted: production prefill/decode now runs through Rust **Image / Instance /
+Request**, replacing the C domain scheduler. The short-stream profiles preserve
+the witnessed three-token prefix; measured 128-token requests run full prefill.
+CPL 0, `mm=none`, no initramfs/libcuda and static entry audit pass. This path
+uses no handwritten prefill; the old image remains a control.
+
+Accepted: B4 executes one real GPU batch per forward, with Request-owned KV
+indices and fenced cancellation; 28/28 Requests retire with zero live arenas or
+user tasks. It is a **fixed full cohort** (four HTTP prompts): new cohorts wait for the old one to
+drain, without continuous batching. The B1 image admits one active Request.
+
+Build: `bash serve/gpu-l1/production/build.sh [private-root] [qualified-kernels-bundle]`.
+Run: `flock /workspaces/gpu.lock /workspaces/venvs/perf-sglang/bin/python serve/gpu-l1/production/run.py --root private-root`.
+Defaults select B1; pass the qualified B4 bundle for B4. Raw files stay in
+`/workspaces/serve/`. Next: a passing native B16 provider (current fixture: zero
+tokens), object/transport capacity for 16, and a witnessed 64-token prefill plan.

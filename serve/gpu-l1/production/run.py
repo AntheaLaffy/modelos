@@ -1,0 +1,107 @@
+#!/usr/bin/env python3
+"""Production Qwen over Rust object TCP service; caller holds gpu.lock.
+
+Milestone only: the 448-token SGLang gate, then warm HTTP/SSE B1 measurements.
+Raw results stay in /workspaces/serve. No generated evidence enters the repo.
+"""
+import argparse,asyncio,importlib.util,json,re,shutil,socket,struct,subprocess,sys,time
+from pathlib import Path
+import aiohttp
+from aiohttp import web
+p=argparse.ArgumentParser();p.add_argument('--root',type=Path,default=Path('/workspaces/serve/production'));p.add_argument('--repeats',type=int,default=5);a=p.parse_args()
+repo=Path(__file__).resolve().parents[3]
+sys.path.insert(0,str(repo/'serve/kernels'));from guest import DEVICES,STOP,devices
+sys.path.insert(0,str(repo/'serve/gpu-l1/throughput'));import protocol
+gateway_spec=importlib.util.spec_from_file_location('production_gateway',Path(__file__).with_name('gateway.py'));gateway=importlib.util.module_from_spec(gateway_spec);gateway_spec.loader.exec_module(gateway)
+application,HEADER,MAGIC=gateway.application,gateway.HEADER,gateway.MAGIC
+spec=importlib.util.spec_from_file_location('native_guest',repo/'serve/kernels/native-guest.py');helper=importlib.util.module_from_spec(spec);spec.loader.exec_module(helper)
+b=json.loads((a.root/'binding.json').read_text());before=devices();assert not STOP.exists() and before[DEVICES[0]]['vendor']=='0x10de';assert all(d['driver']=='vfio-pci' for d in before.values())
+run=a.root/('run-'+time.strftime('%Y%m%dT%H%M%SZ',time.gmtime()));run.mkdir();shutil.copyfile('/usr/share/OVMF/OVMF_VARS_4M.fd',run/'vars.fd')
+with socket.socket() as s:s.bind(('127.0.0.1',0));port=s.getsockname()[1]
+qmp=run/'qmp.sock';cmd=['qemu-system-x86_64','-machine','q35,accel=kvm','-cpu','host,host-phys-bits=on','-global','q35-pcihost.pci-hole64-size=128G','-smp','4','-m','24576','-nodefaults','-display','none','-serial','stdio','-no-reboot','-monitor','none','-qmp',f'unix:{qmp},server=on,wait=off','-kernel',str(a.root/'native/arch/x86/boot/bzImage'),'-append','console=ttyS0,115200 earlyprintk=serial,ttyS0,115200 keep_bootcon printk.time=1 panic=-1 efi=noruntime ip=10.0.2.15::10.0.2.2:255.255.255.0:modelos:eth0:off '+f'memmap={b["reserved_bytes"]//1024}K$0x100000000','-drive','if=pflash,format=raw,unit=0,file=/usr/share/OVMF/OVMF_CODE_4M.fd,readonly=on','-drive',f'if=pflash,format=raw,unit=1,file={run}/vars.fd','-device',f'loader,file={b["snapshot"]}/memory.bin,addr={b["data_phys"]},force-raw=on','-device',f'loader,file={a.root}/modules.bin,addr={b["modules_phys"]},force-raw=on','-netdev',f'user,id=n,hostfwd=tcp:127.0.0.1:{port}-:7373','-device','virtio-net-pci,netdev=n']
+for d in DEVICES:cmd+=['-device','vfio-pci,host='+d]
+result={'boundary':'SGLang one_batch_server HTTP/SSE client -> external token gateway -> QEMU TCP -> in-guest Rust Image/Instance/Request -> copied SGLang production kernels; tokenizer excluded','command':cmd,'pass':False}
+async def control(op):
+ r,w=await asyncio.open_connection('127.0.0.1',port);w.write(HEADER.pack(MAGIC,op,99999,0));await w.drain();h=HEADER.unpack(await r.readexactly(16))
+ if op==3:out=dict(zip(['live','arena_bytes','admitted','released','peak','user_tasks','steps','prefix_hits','prefix_publishes','prefix_skipped'],struct.unpack('<10Q',await r.readexactly(80))))
+ else:assert h==(MAGIC,17,99999,0),h;out={}
+ w.close();await w.wait_closed();return out
+async def benchmark():
+ cases=json.loads((Path(b['snapshot'])/'result.json').read_text())['cases'];batch=b['batch_size'];checks=[]
+ if batch>1:
+  c=cases[0];cases=[dict(case=i,input_ids=c['input_ids'][i*128:(i+1)*128],output_ids=c['output_ids'][i*128:(i+1)*128]) for i in range(batch)]
+ long=next(c for c in cases if len(c['input_ids'])==128)
+ api=application('127.0.0.1',port,batch);app=web.AppRunner(api);await app.setup();site=web.TCPSite(app,'127.0.0.1',0);await site.start();protocol.BASE_URL='http://127.0.0.1:'+str(site._server.sockets[0].getsockname()[1])
+ try:
+  from sglang.benchmark import one_batch_server as harness
+  from types import SimpleNamespace
+  async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=300)) as session:
+   async def checked_native(group):
+    payload={'input_ids':[c['input_ids'] for c in group],'sampling_params':{'temperature':0,'max_new_tokens':len(group[0]['output_ids']),'ignore_eos':True,'stream_interval':1},'stream':True}
+    got=[[] for _ in group]
+    async with session.post(protocol.BASE_URL+'/generate',json=payload) as response:
+     response.raise_for_status()
+     async for line in response.content:
+      if not line.startswith(b'data: ') or line[6:].strip()==b'[DONE]':continue
+      d=json.loads(line[6:]);assert 'error' not in d,d;got[d['index']]=d['output_ids']
+    for c,tokens in zip(group,got):assert tokens==c['output_ids'],('gate',c['case'],tokens)
+    return sum(map(len,got))
+   if batch==1:
+    for c in cases:checks.append(await checked_native([c]))
+   else:checks.append(await checked_native(cases))
+   result['gate_tokens']=sum(checks);assert result['gate_tokens']==(448 if batch==1 else batch*128)
+   rows=[];group=[long] if batch==1 else cases
+   # Retain the upstream HTTP client, stream recorder and metric formulas.
+   # Supply the already SGLang-gated token-ID corpus instead of random IDs.
+   original_dataset=harness.get_dataset
+   harness.get_dataset=lambda *args,**kw:[SimpleNamespace(prompt=c['input_ids']) for c in group]
+   try:
+    for repeat in range(a.repeats):
+     start_completed=len(api['completed'])
+     measured=await asyncio.to_thread(harness.run_one_case,url=protocol.BASE_URL,batch_size=batch,input_len=128,output_len=128,temperature=0,ignore_eos=True,return_logprob=False,stream_interval=1,input_len_step_percentage=0,run_name='modelos-production',result_filename=str(run/'harness.jsonl'),tokenizer=None,dataset_name='random-ids')
+     done=api['completed'][start_completed:];assert len(done)==batch
+     for r in done:assert r['output_ids']==group[r['index']]['output_ids']
+     row=vars(measured).copy();row.update(repeat=repeat,whole_request_tokens_per_second=128*batch/measured.latency)
+     rows.append(row)
+   finally:harness.get_dataset=original_dataset
+   if batch>1:
+    from bench import binary
+    cancelled=await asyncio.gather(*(binary(port,c['input_ids'],128,90000+i,4 if i==0 else 0) for i,c in enumerate(cases)))
+    for i,r in enumerate(cancelled):
+     assert r['output_ids']==cases[i]['output_ids'][:len(r['output_ids'])]
+     assert r['reason']==(1 if i==0 else 0)
+     assert (4<=len(r['output_ids'])<128) if i==0 else len(r['output_ids'])==128
+    result['cancellation']=cancelled
+   result.update(rows=rows,stats=await control(3));assert result['stats']['live']==result['stats']['user_tasks']==0;assert result['stats']['admitted']==result['stats']['released']
+  await control(4)
+ finally:await app.cleanup()
+boot=run/'boot.log'
+try:
+ with boot.open('wb') as f:
+  vm=subprocess.Popen(cmd,stdin=subprocess.DEVNULL,stdout=f,stderr=subprocess.STDOUT)
+  try:
+   deadline=time.monotonic()+300
+   while time.monotonic()<deadline and vm.poll() is None:
+    text=boot.read_text(errors='replace')
+    if 'SERVE_READY port=7373' in text:break
+    if 'Kernel panic' in text:raise RuntimeError('kernel panic')
+    time.sleep(.2)
+   assert 'SERVE_READY port=7373' in text and 'MODEL_OBJECTS ready=1 rust=1' in text,'service not ready'
+   asyncio.run(benchmark());result['pass']=True
+  finally:
+   if vm.poll() is None:
+    try:helper.quit_guest(qmp)
+    except Exception:vm.kill()
+   result['qemu_exit']=vm.wait(timeout=20)
+except BaseException as e:result['error']=repr(e)
+finally:
+ result['after']=devices()
+ if result['after'][DEVICES[0]]['vendor']=='0xffff':STOP.write_text('GPU vendor 0xffff after production TCP; stop GPU work.\n')
+ text=boot.read_text(errors='replace')
+ result['kernel_gates']={'cpl0_mm_none':'L1_RM_CONTEXT cpl=0 mm=none' in text,'rust_objects':'MODEL_OBJECTS ready=1 rust=1' in text,'no_initramfs':'SERVE_USER_ENTRY compiled_out=1 no_initramfs=1' in text and '-initrd' not in cmd,'no_libcuda':'no_libcuda=1' in text}
+ result['pass']=result['pass'] and before==result['after'] and result.get('qemu_exit')==0 and all(result['kernel_gates'].values())
+ result['requests']=re.findall(r'PRODUCTION_REQUEST[^\n]+',boot.read_text(errors='replace'))
+ result['accounts']=re.findall(r'PRODUCTION_ACCOUNT[^\n]+',boot.read_text(errors='replace'))
+ (run/'result.json').write_text(json.dumps(result,indent=2)+'\n');print('PRODUCTION_TCP_RESULT',run,json.dumps({k:v for k,v in result.items() if k in ('pass','error','gate_tokens','accounts','stats','after')}),flush=True)
+ if result['pass']:print('PRODUCTION_TCP_RATES',[round(r['output_throughput'],3) for r in result['rows']],flush=True)
+raise SystemExit(0 if result['pass'] else 1)

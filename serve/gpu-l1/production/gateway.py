@@ -1,0 +1,60 @@
+#!/usr/bin/env python3
+"""SGLang-native HTTP/SSE envelope; tokenization and inference stay separate.
+
+Only translates framing. The existing in-guest TCP path owns all model work.
+"""
+import asyncio,itertools,json,struct
+from aiohttp import web
+MAGIC=0x31534f4d;HEADER=struct.Struct('<4I')
+def application(host,port,capacity):
+ pool=asyncio.Queue(maxsize=capacity);serial=itertools.count(1);completed=[]
+ async def connect():
+  r,w=await asyncio.open_connection(host,port);w.write(HEADER.pack(MAGIC,5,0,0));await w.drain()
+  assert HEADER.unpack(await r.readexactly(16))==(MAGIC,17,0,0)
+  return r,w
+ async def startup(app):
+  for _ in range(capacity):pool.put_nowait(await connect())
+ async def cleanup(app):
+  while not pool.empty():
+   item=pool.get_nowait()
+   if item:item[1].close();await item[1].wait_closed()
+ async def generate(request):
+  body=await request.json();prompts=body['input_ids'];params=body['sampling_params'];budget=params['max_new_tokens']
+  if prompts and isinstance(prompts[0],int):prompts=[prompts]
+  if len(prompts)!=capacity or not body.get('stream') or params.get('temperature',0)!=0:raise web.HTTPBadRequest()
+  response=web.StreamResponse(headers={'Content-Type':'text/event-stream'});await response.prepare(request);lock=asyncio.Lock()
+  async def send(data):
+   async with lock:await response.write(('data: '+json.dumps(data)+'\n\n').encode())
+  async def row(index,ids):
+   entry=await pool.get();success=False;rid=next(serial)
+   try:
+    if entry is None:entry=await connect()
+    r,w=entry;tokens=[];w.write(HEADER.pack(MAGIC,1,rid,len(ids))+struct.pack('<I',budget)+struct.pack('<%dI'%len(ids),*ids));await w.drain()
+    while True:
+     magic,op,reply,value=HEADER.unpack(await r.readexactly(16));assert magic==MAGIC and reply==rid
+     if op==16:
+      tokens.append(value);await send({'index':index,'output_ids':tokens,'meta_info':{'completion_tokens':len(tokens),'finish_reason':None}})
+     elif op==17:
+      if value:raise RuntimeError(('request ended',value))
+      await send({'index':index,'output_ids':tokens,'meta_info':{'completion_tokens':len(tokens),'finish_reason':{'type':'length','length':len(tokens)}}})
+      completed.append(dict(id=rid,index=index,input_ids=ids,output_ids=tokens));success=True;break
+     else:raise RuntimeError(('binary error',op,value))
+   finally:
+    pool.put_nowait(entry if success else None)
+    if not success and entry:entry[1].close();await entry[1].wait_closed()
+  try:
+   await asyncio.gather(*(row(i,ids) for i,ids in enumerate(prompts)));await response.write(b'data: [DONE]\n\n')
+  except Exception as e:
+   await send({'error':str(e)});raise
+  return response
+ async def flush(request):
+  # The measured 128-token profile always executes full prefill: there is
+  # no eligible 128-token prefix plan. The separate three-token prefix is
+  # used only by the five-short-stream qualification profiles.
+  if pool.qsize()!=capacity:raise web.HTTPConflict()
+  return web.json_response({'measured_128_prefix_reuse':'disabled'})
+ async def info(request):return web.json_response({'internal_states':[]})
+ async def metrics(request):return web.Response(text='')
+ app=web.Application();app['completed']=completed
+ app.router.add_post('/generate',generate);app.router.add_route('*','/flush_cache',flush);app.router.add_get('/server_info',info);app.router.add_get('/metrics',metrics)
+ app.on_startup.append(startup);app.on_cleanup.append(cleanup);return app
