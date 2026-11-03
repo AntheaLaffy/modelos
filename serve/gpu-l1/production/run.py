@@ -8,8 +8,8 @@ import argparse,asyncio,importlib.util,json,re,shutil,socket,struct,subprocess,s
 from pathlib import Path
 import aiohttp
 from aiohttp import web
-p=argparse.ArgumentParser();p.add_argument('--root',type=Path,default=Path('/workspaces/serve/production'));p.add_argument('--launch',choices=['wfi','profile','chain','cached'],default='wfi');p.add_argument('--command-memory',choices=['system','vram'],default='system');p.add_argument('--metadata',choices=['system','vram','copy'],default='system');p.add_argument('--gpu-timestamps',action='store_true');p.add_argument('--shape',choices=['128/128','64/1','both'],default='128/128');p.add_argument('--repeats',type=int,default=5);a=p.parse_args()
-input_len,output_len=map(int,('128/128' if a.shape=='both' else a.shape).split('/'))
+p=argparse.ArgumentParser();p.add_argument('--root',type=Path,default=Path('/workspaces/serve/production'));p.add_argument('--launch',choices=['wfi','profile','chain','cached'],default='wfi');p.add_argument('--command-memory',choices=['system','vram'],default='system');p.add_argument('--metadata',choices=['system','vram','copy'],default='system');p.add_argument('--gpu-timestamps',action='store_true');p.add_argument('--shape',choices=['128/128','64/1','512/1','1024/1','4096/1','both','prefill'],default='128/128');p.add_argument('--repeats',type=int,default=5);a=p.parse_args()
+input_len,output_len=map(int,('128/128' if a.shape in ('both','prefill') else a.shape).split('/'))
 repo=Path(__file__).resolve().parents[3]
 sys.path.insert(0,str(repo/'serve/kernels'));from guest import DEVICES,STOP,devices
 sys.path.insert(0,str(repo/'serve/gpu-l1/throughput'));import protocol
@@ -58,7 +58,7 @@ async def benchmark():
    original_dataset=harness.get_dataset
    harness.get_dataset=lambda *args,**kw:[SimpleNamespace(prompt=c['input_ids']) for c in group]
    try:
-    for bench_input,bench_output in ([(128,128),(64,1)] if a.shape=='both' else [(input_len,output_len)]):
+    for bench_input,bench_output in ([(128,128),(64,1)] if a.shape=='both' else [(512,1),(1024,1),(4096,1)] if a.shape=='prefill' else [(input_len,output_len)]):
      if batch==1:group=[next(c for c in cases if len(c['input_ids'])==bench_input and len(c['output_ids'])==bench_output)]
      for repeat in range(a.repeats):
       start_completed=len(api['completed'])

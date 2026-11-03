@@ -2,9 +2,11 @@
 """Bounded stock-driver CUDA Graph control. Caller holds gpu.lock."""
 import argparse,importlib.util,json,shutil,subprocess,sys,time
 from pathlib import Path
-parser=argparse.ArgumentParser();parser.add_argument('--capture-prefill',action='store_true');parser.add_argument('--compare-resources',action='store_true');parser.add_argument('--split-table',action='store_true');args=parser.parse_args()
+parser=argparse.ArgumentParser();parser.add_argument('--capture-prefill',action='store_true');parser.add_argument('--prefill-lengths',action='store_true');parser.add_argument('--compare-resources',action='store_true');parser.add_argument('--split-table',action='store_true');parser.add_argument('--resume-prefill',type=Path);args=parser.parse_args()
+if args.resume_prefill:args.prefill_lengths=True
+if args.prefill_lengths:args.capture_prefill=True
 repo=Path(__file__).resolve().parents[3];spec=importlib.util.spec_from_file_location('kernel_guest',repo/'serve/kernels/guest.py');g=importlib.util.module_from_spec(spec);spec.loader.exec_module(g)
-base=Path('/workspaces/serve/split-stock' if args.split_table else '/workspaces/serve/launch-stock');base.mkdir(exist_ok=True);before=g.devices();assert not g.STOP.exists() and before[g.DEVICES[0]]['vendor']=='0x10de'
+base=Path('/workspaces/serve/split-stock' if args.split_table else '/workspaces/serve/length-stock' if args.prefill_lengths else '/workspaces/serve/launch-stock');base.mkdir(exist_ok=True);before=g.devices();assert not g.STOP.exists() and before[g.DEVICES[0]]['vendor']=='0x10de'
 root=base/'init-root'
 if not root.exists():shutil.copytree('/workspaces/kernels/init-root',root,symlinks=True)
 script=(root/'init').read_text().replace('/workspaces/kernels/job.sh',str(base/'job.sh'));(root/'init').write_text(script)
@@ -18,7 +20,8 @@ if args.split_table:
  job+=f'exec /workspaces/venvs/perf-sglang/bin/python {Path(__file__).with_name("split_plan.py")} {run}\n'
 elif args.capture_prefill:
  (run/'phase').write_text('startup')
- job+=f'export MODELOS_KERNEL_CAPTURE={run} LD_PRELOAD=/workspaces/kernels/capture.so\nexport PATH=/workspaces/build/perf/cuda/nvidia/cu13/bin:/workspaces/venvs/perf-sglang/bin:/usr/bin:/bin\nexport CUDA_HOME=/workspaces/build/perf/cuda/nvidia/cu13 OMP_NUM_THREADS=4 TOKENIZERS_PARALLELISM=false HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 PYTHONDONTWRITEBYTECODE=1 MAX_JOBS=4\nexport HOME=/workspaces/build/perf/home-sglang\nexec /workspaces/venvs/perf-sglang/bin/python {Path(__file__).with_name("capture-prefill.py")} {run}\n'
+ job+=('' if args.resume_prefill else f'export MODELOS_KERNEL_CAPTURE={run} LD_PRELOAD=/workspaces/kernels/capture.so\n')
+ job+=f'export PATH=/workspaces/build/perf/cuda/nvidia/cu13/bin:/workspaces/venvs/perf-sglang/bin:/usr/bin:/bin\nexport CUDA_HOME=/workspaces/build/perf/cuda/nvidia/cu13 OMP_NUM_THREADS=4 TOKENIZERS_PARALLELISM=false HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 PYTHONDONTWRITEBYTECODE=1 MAX_JOBS=4\nexport HOME=/workspaces/build/perf/home-sglang\nexec /workspaces/venvs/perf-sglang/bin/python {Path(__file__).with_name("prefill-lengths.py" if args.prefill_lengths else "capture-prefill.py")} {run}{" --resume "+str(args.resume_prefill) if args.resume_prefill else ""}\n'
 elif args.compare_resources:
  for batch,root in [(1,Path('/workspaces/serve/production64')),(4,Path('/workspaces/serve/launch-b4-copy'))]:
   for policy in ['', '32']:
@@ -39,6 +42,6 @@ finally:
  if after[g.DEVICES[0]]['vendor']=='0xffff':g.STOP.write_text('GPU vendor 0xffff after stock graph; stop GPU work.\n')
 print('STOCK_GRAPH_GUEST',run,'healthy',before==after,flush=True)
 
-passed=((run/'sglang-64.json').exists() if args.capture_prefill else (run/'result.json').exists() and json.loads((run/'result.json').read_text()).get('pass_',False)) and before==after and 'PERF_JOB_EXIT=0' in (run/'boot.log').read_text(errors='replace')
+passed=((all((run/('sglang-%d.json'%n)).exists()for n in [512,1024,4096]) if args.prefill_lengths else (run/'sglang-64.json').exists()) if args.capture_prefill else (run/'result.json').exists() and json.loads((run/'result.json').read_text()).get('pass_',False)) and before==after and 'PERF_JOB_EXIT=0' in (run/'boot.log').read_text(errors='replace')
 print('PRODUCTION_PREFILL_PASS' if args.capture_prefill else 'STOCK_GRAPH_PASS',passed,flush=True)
 raise SystemExit(0 if passed else 1)

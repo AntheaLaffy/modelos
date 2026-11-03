@@ -11,6 +11,8 @@ repo=Path(__file__).resolve().parents[3];root=a.root.resolve();src=root/'linux';
 kconfig=src/'init/Kconfig';text=kconfig.read_text();text=text.replace('depends on MODELOS_L1_QWEN && MODELOS_SERVE','depends on MODELOS_L1 && MODELOS_SERVE');kconfig.write_text(text)
 if (a.bundle/'schedule.json').exists():
     captured=json.loads((a.bundle/'schedule.json').read_text())
+    qualification=json.loads((a.bundle/'result.json').read_text())
+    assert qualification['cases'] and all(c.get('exact')for c in qualification['cases']),'Raw capture must pass its SGLang gate before binding'
     binding={'snapshot':str(a.bundle.resolve()),'batch_size':captured.get('batch_size',1)}
 else:binding=json.loads((a.bundle/'binding.json').read_text())
 batch=binding['batch_size'];assert batch in (1,4,16)
@@ -45,6 +47,13 @@ engine+='static int production_prefill_root(unsigned count,unsigned prefix){' + 
 if batch>1:
     engine+='\n'.join(line.replace('COMPOSE_','PRODUCTION_') for line in fixture.splitlines() if line.startswith('#define COMPOSE_'))+'\n'
 engine+=(repo/'serve/gpu-l1/production'/('engine.h' if batch==1 else 'batch-engine.h')).read_text()
+schedule=json.loads((Path(binding['snapshot'])/'schedule.json').read_text())
+maximum=schedule.get('max_prompt',128)
+if batch==1 and maximum>128:
+    layout=schedule['prefill_layout'];size=schedule['prefill_metadata_bytes']//8
+    engine=engine.replace('prompt_ids[128]','prompt_ids[%d]'%maximum)
+    engine=engine.replace('NvU64 metadata[512]={0};','static NvU64 metadata[%d];memset(metadata,0,sizeof(metadata));'%size)
+    for old,new in [('metadata[128+p]','metadata[%d+p]'%(layout['position']//8)),('metadata[256+p]','metadata[%d+p]'%(layout['slot']//8)),('metadata[385]','metadata[%d]'%(layout['qo']//8+1)),('metadata[386]','metadata[%d]'%(layout['kv']//8))]:engine=engine.replace(old,new)
 (src/'init/modelos_l1/production-engine.h').write_text(engine)
 # Keep the accepted trace allocation addresses. The snapshot owns scratch/KV;
 # no legacy eight-arena Alpin pool or legacy model upload is needed.
@@ -59,6 +68,7 @@ if batch>1:
     begin=text.index('int modelos_serve_worker(');end=text.index('static int connection_main',begin)
     text=text[:begin]+(repo/'serve/gpu-l1/production/batch-worker.c').read_text()+'\n'+text[end:]
     text='#define PRODUCTION_BATCH %d\n'%batch+text.replace('max_batch=1','max_batch=%d'%batch)
+text=text.replace('#define MAX_PROMPT 1024','#define MAX_PROMPT %d'%max(1024,maximum))
 transport.write_text(text)
 (core/'Makefile').write_text('include $(src)/core/Makefile.kernel\n')
 weights=list(bytes.fromhex(binding['memory_sha256']));code=list(bytes.fromhex(binding['modules_sha256']))
@@ -73,5 +83,5 @@ if batch>1:
     header=core/'core.h';text=header.read_text().replace('mos_engine_batch(u32 phase,const', 'mos_engine_batch(u32 phase,u32 count,const');header.write_text(text)
 weights_bound=max(3 if batch==1 else 4,(binding['local_bytes']+(1<<30)-1)//(1<<30));limit=weights_bound+batch
 (core/'core/image.rs').write_text(f'const IMAGE_ID:Identity=Identity{{weights:{weights},code:{code},layout:2,platform:120,adapter:1}};\n'+
- f'const IMAGE_BOUNDS:Envelope=Envelope{{host:{limit}<<30,device:{limit}<<30,weights_host:{weights_bound}<<30,weights_device:{weights_bound}<<30,request_host:1<<30,request_device:1<<30,max_prompt:128,max_output:128,max_sequence:256,vocab:151936,max_batch:{batch},prefill_quantum:128}};\n')
+ f'const IMAGE_BOUNDS:Envelope=Envelope{{host:{limit}<<30,device:{limit}<<30,weights_host:{weights_bound}<<30,weights_device:{weights_bound}<<30,request_host:1<<30,request_device:1<<30,max_prompt:{maximum},max_output:128,max_sequence:{max(256,maximum+128)},vocab:151936,max_batch:{batch},prefill_quantum:{maximum}}};\n')
 print('PRODUCTION_TCP_INSTALLED',root)

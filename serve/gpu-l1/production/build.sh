@@ -27,6 +27,12 @@ if [ "$mode" = continuous ];then
 import json,sys
 from pathlib import Path
 p=Path(sys.argv[1])/'binding.json';b=json.loads(p.read_text());b['admission']='continuous';p.write_text(json.dumps(b,indent=2)+'\n')
+if b['batch_size']==1:
+ import re
+ eligible=[int(m[1])for name in b['frames']if (m:=re.fullmatch(r'prefill_(\d+)_p3',name))]
+ maximum=max(eligible,default=3)
+ p=Path(sys.argv[1])/'linux/init/modelos_serve/core_transport.c'
+ s=p.read_text().replace(',3,127,0,0)',',3,%d,0,0)'%maximum);p.write_text(s)
 PYCONT
 else
  python3 "$repo/serve/gpu-l1/production/install.py" "$root" "$bundle"
