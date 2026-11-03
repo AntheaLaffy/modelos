@@ -262,3 +262,34 @@ the raw image, starts two fresh CPU-pinned processes/contexts and records both
 timed boundaries. Its CUDA VMM capability query runs only after both timed
 tokens. SGLang's measurement parent no longer scans package metadata before
 launch. Raw logs remain outside Git; the qualified cold comparison is pending.
+
+
+Accepted f022653 feature results: B4 continuous TCP emits **196/196** correct
+tokens including a fenced cancellation, releases **6/6** Requests, peak live
+4. B1 prefix gate emits **640/640**, releases **8/8**, records **4 hits / 12
+skipped tokens** and two publications (the second follows full-prefill
+invalidation). Thus **836/836** emitted tokens and **14/14** retirements pass
+through the objects on serve's cached VRAM launch path. The service still has
+the documented prefix/shape coverage limits and HTTP gateway handoff.
+
+The eligible no-Python C-parent cold control reaches the first correct token
+in **10.918 s**, versus prior ModelOS **7.846 s** (1.39x, one observation each).
+Linux fresh-context warm restart takes **0.405 s**; its process-spawn intervals
+are 0.985/0.319 s. The parent verifies **291073/291073** raw-weight pages resident
+before each launch and mlocks them across both contexts. Both guest types now
+use the C measurement parent; SGLang alone runs its required Python server.
+Only the service children are CPU-pinned for the minimal C control. SGLang
+retains all four vCPUs. CUDA VMM diagnostics occur after both timed tokens:
+stock driver reports support with minimum/recommended allocation granularity
+**2097152/2097152 B**. Allocation granularity does not prove hardware PTE size.
+The earlier Python-parent 16.784/0.421-s numbers are superseded.
+
+Q59 follow-up boundaries: l2's 129 live PTEs describe its Linux-DMA-owned GSP
+queue buffer, not a demonstrated weights/KV SM MMU mapping API. A page-size
+claim still needs that ownership handoff and a same-engine stock CUDA VMM
+control. The best existing Flash Linux mode already pins H2D sources and has
+zero warm disk reads; NVMe-only bypass cannot remove those RAM-to-GPU copies
+(1.000x warm-scene bound, not a new throughput trial). Expert-aware prefetch
+remains bounded by the supplied 1.263x idle-fill ceiling and is available as a
+user-space policy. No exclusive OS information or process-model impossibility
+has been established there; do not port a Flash engine solely for this bound.

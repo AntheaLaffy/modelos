@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Caller holds gpu.lock. VM start to an exact first token, plus process restart."""
-import argparse,hashlib,json,os,shutil,socket,struct,subprocess,threading,time,urllib.error,urllib.request
+import argparse,hashlib,json,os,shutil,socket,struct,subprocess,shlex,threading,time,urllib.error,urllib.request
 from pathlib import Path
 p=argparse.ArgumentParser();p.add_argument('--system',choices=['sglang','linux-core'],default='sglang');p.add_argument('--profile',choices=['eager','graph-b1'],default='eager');a=p.parse_args()
 repo=Path(__file__).resolve().parents[2];base=Path('/workspaces/build/core-cold');base.mkdir(exist_ok=True)
@@ -26,10 +26,18 @@ status=$?
 echo COLD_JOB_EXIT=$status
 poweroff -f
 '''
-if a.system=='linux-core':
- launcher=base/'cold-launch'
- subprocess.run(['gcc','-O2','-Wall','-Wextra','-I/workspaces/build/perf/cuda/nvidia/cu13/include',str(repo/'serve/core/cold-launch.c'),'-ldl','-o',str(launcher)],check=True)
- init=init.replace(f'/workspaces/venvs/perf-sglang/bin/python {repo}/serve/core/cold-service.py {run} --profile {a.profile} --system {a.system}',f'{launcher} {run}')
+launcher=base/'cold-launch'
+subprocess.run(['gcc','-O2','-Wall','-Wextra','-I/workspaces/build/perf/cuda/nvidia/cu13/include',str(repo/'serve/core/cold-launch.c'),'-ldl','-o',str(launcher)],check=True)
+original=f'/workspaces/venvs/perf-sglang/bin/python {repo}/serve/core/cold-service.py {run} --profile {a.profile} --system {a.system}'
+command=[str(launcher),str(run)]
+if a.system=='sglang':
+ assert len(files)==1,'C launch parent requires this single-shard checkpoint'
+ cache=base/'cache'
+ for name in ['home','hf','triton','inductor']:(cache/name).mkdir(parents=True,exist_ok=True)
+ environment=dict(PATH='/workspaces/venvs/perf-sglang/bin:/workspaces/build/perf/cuda/nvidia/cu13/bin:/usr/bin:/bin',CUDA_HOME='/workspaces/build/perf/cuda/nvidia/cu13',MAX_JOBS='4',HOME=str(cache/'home'),HF_HOME=str(cache/'hf'),HF_HUB_OFFLINE='1',TRANSFORMERS_OFFLINE='1',PYTHONDONTWRITEBYTECODE='1',TOKENIZERS_PARALLELISM='false',OMP_NUM_THREADS='4',TORCHINDUCTOR_CACHE_DIR=str(cache/'inductor'),TRITON_CACHE_DIR=str(cache/'triton'))
+ command=['/usr/bin/env','-u','PYTHONPATH','-u','ENGINE_MM','-u','LD_PRELOAD',*[key+'='+value for key,value in environment.items()],*command,str(files[0]),'/workspaces/venvs/perf-sglang/bin/python','-m','sglang.launch_server','--model-path','/workspaces/models/qwen3-0.6b/hf','--host','0.0.0.0','--port','7373','--dtype','bfloat16','--context-length','2048','--mem-fraction-static','0.35','--max-running-requests','8','--max-total-tokens','16384','--chunked-prefill-size','2048','--attention-backend','triton','--skip-tokenizer-init','--skip-server-warmup']
+ command+=['--disable-cuda-graph'] if a.profile=='eager' else ['--cuda-graph-bs-decode','1','--disable-prefill-cuda-graph']
+init=init.replace(original,shlex.join(command))
 (bootroot/'init').write_text(init)
 subprocess.run(['bash','-c','cd "$1"; find . -print0 | cpio --null -o -H newc 2>/dev/null | gzip -n -1 > "$2"','bash',str(bootroot),str(run/'init.cpio.gz')],check=True)
 ns={};os.environ.update(L1_GATE='tcp',L1_KERNEL_BUILD='/workspaces/build/core-kernel',L1_UEFI='1',L1_GUEST_MIB='24576')
@@ -41,7 +49,7 @@ while i<len(args):
 args=filtered;args[args.index('-kernel')+1]='/boot/vmlinuz-6.12.113+deb13-amd64'
 args[args.index('-append')+1]='console=ttyS0 panic=-1 efi=noruntime'
 args+=['-initrd',str(run/'init.cpio.gz'),'-virtfs','local,path=/workspaces/build/perf/root,mount_tag=reference,security_model=none,readonly=on','-virtfs','local,path=/workspaces,mount_tag=workspace,security_model=none']
-port=ns['port'];events=[];firsts=[];record={'host_files':host_files,'system':a.system,'profile':a.profile,'measurement_parent':'C, locked raw image' if a.system=='linux-core' else 'Python, no package scan','command':args,'boundary':'Popen start to host-observed first correct token; host weights cached; guest prefetch included. Warm process restart starts at host acknowledgement, includes termination/recreation; retained page/compiler cache, fresh CUDA context.'}
+port=ns['port'];events=[];firsts=[];record={'host_files':host_files,'system':a.system,'profile':a.profile,'measurement_parent':'C, mlocked page-cached checkpoint; no Python collector','command':args,'boundary':'Popen start to host-observed first correct token; host weights cached; guest prefetch included. Warm process restart starts at host acknowledgement, includes termination/recreation; retained page/compiler cache, fresh CUDA context.'}
 case=next(c for c in json.loads((repo/'docs/gpu-serve/l1-throughput-reference.json').read_text())['cases']if len(c['input_ids'])==128 and len(c['output_ids'])==128)
 body=json.dumps(dict(input_ids=case['input_ids'],sampling_params=dict(temperature=0,max_new_tokens=1,ignore_eos=True),stream=True,return_logprob=True,logprob_start_len=-1)).encode()
 vm_start=time.monotonic();vm=subprocess.Popen(args,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,stdin=subprocess.DEVNULL,text=True,bufsize=1)

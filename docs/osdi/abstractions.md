@@ -25,21 +25,21 @@ scope/token keys, publication, invalidation and lifetime; GPU qualification is p
 
 | New candidate | Boundary / control | Result |
 | --- | --- | --- |
-| Service parity | Continuous admission / exact prefix ownership in Rust; no OS claim. | B4 TCP: 196 exact tokens, 6/6 retired, peak live 4; prefix pending. Not C1. |
-| Cold Model Image | VM spawn to first correct token; reserved RAM versus cached stock-user-space weights. Include same-cubin C loader and tuned SGLang. | **7.846 s ModelOS**, 576/576 correct tokens; tuned no-Python C-parent stock control pending. Python-parent 16.784 s is excluded. No speedup yet. |
-| Warm service restart | Full process/context recreation, page/compiler cache retained. TCP reconnect does not count. | Stock harness ready; ModelOS restart operation absent. |
+| Service parity | Continuous admission / exact prefix ownership in Rust; no OS claim. | Cached production TCP: 196 continuous + 640 prefix tokens exact; 14/14 Requests retired; 4 prefix hits. Not C1. |
+| Cold Model Image | VM spawn to first correct token; reserved RAM versus cached stock-user-space weights. Include same-cubin C loader and tuned SGLang. | **7.846 s ModelOS / 10.918 s Linux C**, 1.39x; cached/mlocked weights, no Python collector. One observation each; SGLang pending. No speedup yet. |
+| Warm service restart | Full process/context recreation, page/compiler cache retained. TCP reconnect does not count. | **0.405 s Linux C**; ModelOS restart operation absent. |
 | Launch maintenance | Same cubins; one QMD/pushbuffer change; decode ms/step and actual memory clock. | Unmeasured. |
-| GPU mappings | Same stream/decode, direct PTE change versus supported CUDA VMM controls. | Unmeasured. |
-| Beyond VRAM | Tuned Linux first; direct-DMA/prefetch bound before implementation. | Native Flash Engine absent; given idle-fill ceiling 1.263x is not an OS result. |
+| GPU mappings | Same stream/decode, direct PTE change versus CUDA VMM. | Stock VMM min/recommended allocation granularity: **2 MiB**. Actual weight/KV PTE experiment blocked: l2 owns GSP queue DMA tables, not the demonstrated SM MMU root. |
+| Beyond VRAM | Tuned Linux first; direct-DMA/prefetch bound before implementation. | Best prior Linux uses pinned H2D; warm disk reads **0**. NVMe-only bypass bound **1.000x** for that warm scene; expert-prefetch idle-fill bound 1.263x. Native Flash Engine absent. |
 
 Startup uses four vCPUs/24 GiB and token IDs, without tokenization/TLS.
 Host files are cached; guest prefetch is included in VM-to-token, excluded from
 process-to-token, and checked with mincore. Different SGLang/Alpin stacks mean
-Python startup cost is not automatically an OS benefit. No new C1/C2/C3 result.
+Python startup cost is not automatically an OS benefit. Cold timing alone does not establish C1/C2/C3 or a process-model impossibility.
 
 **Linux-patch obligation:** identify kernel/RM resource import and closed-libcuda
 submission changes, GSP-RM PTE controls, or kernel handoff/device-epoch adoption.
 Show why process/context lifetime must change. A matching persistent worker,
-raw-image loader, direct-RM substitute or CUDA API rejects OS necessity. None
-of these new claims is established. Raw logs stay outside Git.
+raw-image loader, direct-RM substitute or CUDA API rejects OS necessity. A custom user-mode RM/QMD implementation may reproduce cold activation without
+a kernel/GSP change; such necessity is not established for this result. Raw logs stay outside Git.
 [Commands, pins and limits](../../serve/core/README.md).

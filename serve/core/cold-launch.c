@@ -20,9 +20,10 @@
 static double now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC,&t); return t.tv_sec+t.tv_nsec*1e-9; }
 static void fail(const char *what) { perror(what); exit(1); }
 int main(int argc,char **argv) {
- if(argc!=2)return 2;
+ if(argc!=2&&argc<4)return 2;
  setbuf(stdout,NULL);
- int fd=open("/workspaces/models/qwen3-0.6b/qwen3-bf16.bin",O_RDONLY);
+ const char *image=argc==2?"/workspaces/models/qwen3-0.6b/qwen3-bf16.bin":argv[2];
+ int fd=open(image,O_RDONLY);
  struct stat st;if(fd<0||fstat(fd,&st))fail("weights");
  double start=now();
  struct rlimit limit={RLIM_INFINITY,RLIM_INFINITY};if(setrlimit(RLIMIT_MEMLOCK,&limit))fail("memlock limit");
@@ -41,9 +42,11 @@ int main(int argc,char **argv) {
   pid_t pid=fork();if(pid<0)fail("fork");
   if(!pid) {
    if(setsid()<0)fail("setsid");
-   cpu_set_t cpus;CPU_ZERO(&cpus);CPU_SET(0,&cpus);if(sched_setaffinity(0,sizeof(cpus),&cpus))fail("affinity");
+   if(argc==2){cpu_set_t cpus;CPU_ZERO(&cpus);CPU_SET(0,&cpus);if(sched_setaffinity(0,sizeof(cpus),&cpus))fail("affinity");}
    int out=open(log,O_WRONLY|O_CREAT|O_TRUNC,0644);if(out<0||dup2(out,1)<0||dup2(out,2)<0)fail("server log");
-   execl("/workspaces/build/core-linux-control/server","server",(char *)NULL);fail("exec server");
+   if(argc>3)execv(argv[3],argv+3);
+   else execl("/workspaces/build/core-linux-control/server","server",(char *)NULL);
+   fail("exec server");
   }
   printf("COLD_SPAWN {\"stage\":%u,\"pid\":%d,\"guest_time\":%.9f}\n",stage,pid,now());
   int status;
