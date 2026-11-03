@@ -84,3 +84,20 @@ The head composes upstream Marlin, BF16/FP32-safe bounds and original-row librar
 verification with full fallback; sampling/logprobs keep complete logits.
 `head_component.py` uses retained real hidden states under /workspaces/engine.
 Defaults retain the accepted engine. See [accounting and rejected controls](ACCOUNTING.md).
+
+
+[High concurrency and open-loop goodput](HIGH_CONCURRENCY.md): graph coverage alone
+raises stock B64 HTTP 6688 -> 21289 tok/s, all28672 tokens exact; this fixes the
+installed automatic max48 eager fallback and is also available to stock SGLang.
+Existing B4/B16 accepted kernel presets and the table above are unchanged.
+For fine graph buckets set `ENGINE_GRAPH_BUCKETS=default ENGINE_GRAPH_MAX=128`;
+for fixed buckets use `ENGINE_GRAPH_BUCKETS=1,4,16,64`. High tuned preset uses
+`triton-b16-exhaustive-kv8` with `row-warp,warp-b4-o,qk-stock-fma,qkv-warp`.
+Set `ENGINE_ARRIVAL_RATES=48,96,160,192` for matched seeded Poisson arrivals;
+`ENGINE_SKIP_THROUGHPUT=1` selects arrival-only runs. `traffic.py` reuses the
+existing perf request observer and SLO contract; `high_trace.py` analyzes Kineto,
+and `high_report.py` summarizes private runs. `ENGINE_NATIVE_COMPARE=1` compares
+native batched HTTP and individual token-ID HTTP on the same ShareGPT IDs.
+`ENGINE_DISABLE_OVERLAP=1` is an independent scheduler control.
+`ENGINE_INFORMATIONAL_ONLY=1` permits STANDALONE measurement after a failed gate,
+always labels it unqualified, and never changes the strict default gate.

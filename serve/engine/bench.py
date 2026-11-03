@@ -10,6 +10,11 @@ standalone_fp8=os.environ.get('ENGINE_STANDALONE_FP8')=='1'
 if certified_head or standalone_fp8:assert a.reference is not None,'Experimental engine requires stock token oracle'
 cmd=[python,'-m','sglang.launch_server','--model-path',model,'--host','127.0.0.1','--port','8000','--dtype','bfloat16','--context-length','8192','--mem-fraction-static','0.85','--max-running-requests','128','--chunked-prefill-size','8192','--attention-backend','triton','--cuda-graph-bs-decode','1','4','16','64']
 if a.variant in ('triton-b16-kv2','triton-b16-exhaustive'):cmd+=['--triton-attention-num-kv-splits','2']
+if os.environ.get('ENGINE_GRAPH_BUCKETS'):
+ i=cmd.index('--cuda-graph-bs-decode');buckets=os.environ['ENGINE_GRAPH_BUCKETS']
+ cmd=cmd[:i]+([]if buckets=='default'else['--cuda-graph-bs-decode']+buckets.split(','))+cmd[i+5:]
+if os.environ.get('ENGINE_GRAPH_MAX'):cmd+=['--cuda-graph-max-bs-decode',os.environ['ENGINE_GRAPH_MAX']]
+if os.environ.get('ENGINE_DISABLE_OVERLAP')=='1':cmd+=['--disable-overlap-schedule']
 if os.environ.get('ENGINE_STANDALONE_FP8')=='1':
  window=int(os.environ.get('ENGINE_SPEC_TOKENS','5'));assert window>=2
  cmd+=['--speculative-algorithm','STANDALONE','--speculative-draft-model-path',model,
@@ -57,16 +62,23 @@ async def main():
       gate[f'{batch}/{case}']=ids
     (a.out/'gate.json').write_text(json.dumps(gate)+'\n')
     if a.reference:
-     expected=json.loads(a.reference.read_text());assert gate==expected,'Exact-token gate rejected candidate'
+     expected={k:v for k,v in json.loads(a.reference.read_text()).items()if k.split('/')[0]in a.batches.split(',')}
+     equal=gate==expected
+     info_only=os.environ.get('ENGINE_INFORMATIONAL_ONLY')=='1'
+     assert not info_only or standalone_fp8
+     if not info_only:assert equal,'Exact-token gate rejected candidate'
+     result['stock_token_equality']=equal
+     result['matched_tokens']=sum(x==y for k in gate for row,ref in zip(gate[k],expected[k])for x,y in zip(row,ref))
     if certified_head:
      head_stats=json.loads((a.out/'head-stats.json').read_text());assert head_stats['certified_calls']>0,head_stats
      result['certified_head_gate_stats']=head_stats
-    result['qualified']=True;result['checked_tokens']=sum(len(ids)for rows in gate.values()for ids in rows)
-    print('ENGINE_TOKEN_GATE',a.variant,result['checked_tokens'],'exact',flush=True)
+    result['informational_only']=os.environ.get('ENGINE_INFORMATIONAL_ONLY')=='1'
+    result['qualified']=not result['informational_only'];result['checked_tokens']=sum(len(ids)for rows in gate.values()for ids in rows)
+    print('ENGINE_TOKEN_GATE',a.variant,result['checked_tokens'],'exact'if result.get('stock_token_equality',True)else'mismatch; information only',flush=True)
    # The installed SGLang CLI owns request generation, HTTP timing and throughput.
    help_text=subprocess.check_output([python,'-m','sglang.bench_serving','--help'],text=True)
    backend='sglang-oai'if 'sglang-oai'in help_text else 'sglang'
-   for batch in map(int,a.batches.split(',')):
+   for batch in ([] if os.environ.get('ENGINE_SKIP_THROUGHPUT')=='1' else map(int,a.batches.split(','))):
     for shape in a.shapes.split(','):
      n,out=map(int,shape.split('/'));rows=[]
      for repeat in range(4):
@@ -80,13 +92,21 @@ async def main():
      # Keep the upstream metric name in raw output; print only the accepted median.
      rate=statistics.median(r['output_throughput']for r in rows)
      result['rates'].append({'batch':batch,'input':n,'output':out,'tok_s':rate,'prompt_tok_s':statistics.median(r['input_throughput']for r in rows),'repeats':rows,'http_backend':backend})
-     print('ENGINE_RATE',a.variant,batch,shape,rate,flush=True)
+     print('ENGINE_INFO_RATE'if result['informational_only']else'ENGINE_RATE',a.variant,batch,shape,rate,flush=True)
+   if os.environ.get('ENGINE_ARRIVAL_RATES'):
+    subprocess.run([python,str(Path(__file__).parent/'traffic.py'),'--out',str(a.out/'arrivals'),
+      '--rates',os.environ['ENGINE_ARRIVAL_RATES']],check=True)
+   if os.environ.get('ENGINE_NATIVE_COMPARE')=='1':
+    subprocess.run([python,str(Path(__file__).parent/'traffic.py'),'--out',str(a.out/'matched-traffic'),
+      '--closed','--batches',a.batches,'--server-pid',str(server.pid)],check=True)
    if a.profile:
-    async with aiohttp.ClientSession()as session:
-     async with session.post('http://127.0.0.1:8000/start_profile',json={'output_dir':str(a.out/'profile'),'activities':['CPU','GPU'],'with_stack':False})as r:assert r.status==200,await r.text()
-     body={'input_ids':[timed['input_ids']for _ in range(max(map(int,a.batches.split(','))))],'sampling_params':{'temperature':0,'max_new_tokens':32,'ignore_eos':True}}
-     async with session.post('http://127.0.0.1:8000/generate',json=body)as r:assert r.status==200,await r.text();await r.read()
-     async with session.post('http://127.0.0.1:8000/stop_profile')as r:await r.read()
+    for profile_batch in map(int,a.batches.split(',')):
+     async with aiohttp.ClientSession()as session:
+      profile_dir=a.out/('profile'if ','not in a.batches else f'profile-b{profile_batch}')
+      async with session.post('http://127.0.0.1:8000/start_profile',json={'output_dir':str(profile_dir),'activities':['CPU','GPU'],'with_stack':False})as r:assert r.status==200,await r.text()
+      body={'input_ids':[timed['input_ids']for _ in range(profile_batch)],'sampling_params':{'temperature':0,'max_new_tokens':32,'ignore_eos':True}}
+      async with session.post('http://127.0.0.1:8000/generate',json=body)as r:assert r.status==200,await r.text();await r.read()
+      async with session.post('http://127.0.0.1:8000/stop_profile')as r:await r.read()
   finally:
    (a.out/'result.json').write_text(json.dumps(result,indent=2)+'\n')
    if server.poll()is None:

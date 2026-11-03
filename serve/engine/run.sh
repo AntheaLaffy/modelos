@@ -21,7 +21,7 @@ name,variant,reference,batches,shapes,features_csv=sys.argv[1:]
 assert name and '/' not in name and name not in ('.','..')
 code=Path('/workspaces/engine/jobs')/name
 code.mkdir(exist_ok=False)
-for filename in ('bench.py','sitecustomize.py','certified_head.py','head_hook.py'):shutil.copyfile(Path('serve/engine')/filename,code/filename)
+for filename in ('bench.py','sitecustomize.py','certified_head.py','head_hook.py','traffic.py'):shutil.copyfile(Path('serve/engine')/filename,code/filename)
 args=['/workspaces/venvs/perf-sglang/bin/python',str(code/'bench.py'),'--variant',variant,'--out','/workspaces/engine/runs/'+name,'--profile','--batches',batches,'--shapes',shapes]
 if reference:args+=['--reference',reference]
 features=set(features_csv.split(','))-{''}
@@ -49,6 +49,8 @@ if 'standalone-fp8' in features:
  window=int(os.environ.get('ENGINE_SPEC_TOKENS','5'));assert window>=2
  job+='export ENGINE_STANDALONE_FP8=1 ENGINE_SPEC_TOKENS='+str(window)+'\n'
  if os.environ.get('ENGINE_SPEC_DETERMINISTIC')=='1':job+='export ENGINE_SPEC_DETERMINISTIC=1\n'
+for key in ['ENGINE_GRAPH_BUCKETS','ENGINE_GRAPH_MAX','ENGINE_NATIVE_COMPARE','ENGINE_SKIP_THROUGHPUT','ENGINE_ARRIVAL_RATES','ENGINE_INFORMATIONAL_ONLY','ENGINE_DISABLE_OVERLAP']:
+ if key in os.environ:job+='export '+key+'='+shlex.quote(os.environ[key])+'\n'
 job+=shlex.join(args)+'\n'
 Path('/workspaces/engine/jobs/'+name+'.sh').write_text(job)
 PY
