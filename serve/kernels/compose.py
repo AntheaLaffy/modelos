@@ -111,8 +111,13 @@ class Runtime:
             args[arg][offset:offset + len(data)] = data
         self.launch(label, row, [bytes(b) for b in args], grid)
 
-    def triton(self, label, name, values):
-        metadata = next(r for r in INV['triton'] if r['name'] == name and r['grid'][0] == 1)
+    def triton(self, label, name, values, grid=None):
+        # Compiler metadata belongs to the first compilation, whereas launch
+        # witnesses also cover later cache hits at the requested workload.
+        grids = {tuple(r['grid']) for r in INV['launches'] if r['name'] == name
+                 and r['phase'] == '128-128-b1'}
+        metadata = next(r for r in INV['triton'] if r['name'] == name and r['grid'][0] == 1
+                        and tuple(r['grid']) in grids)
         row = self.select(name, lambda r: r['name'] == name and r['grid'] == metadata['grid']
                           and r['phase'] == '128-128-b1')
         constants = {ast.literal_eval(k)[0] for k in metadata['constants']}
@@ -131,20 +136,23 @@ class Runtime:
                 args.append(int(v).to_bytes(p['size'], 'little', signed=v < 0))
         args += [bytes.fromhex(p['hex']) for p in row['parameters'][len(names):]]
         assert all(not int.from_bytes(b, 'little') for b in args[len(names):])
-        self.launch(label, row, args)
+        self.launch(label, row, args, grid)
 
-    def observed(self, phase):
+    def observed(self, phase, prefix=False):
         """Resolve ordinary framework launches after their lazy modules are loaded."""
         from inventory import elf_sections, parameter_layout, entry_payload
-        modules = {}
+        if not hasattr(self, '_observed_modules'):
+            self._observed_modules = {}
+        modules = self._observed_modules
         for path in sorted(self.run.glob('module-*.cubin')):
-            sections, relocs = elf_sections(path)
-            modules[path] = (sections, relocs)
+            if path not in modules:
+                modules[path] = elf_sections(path)
         result = []
         for path in self.run.glob('cupti-*.jsonl'):
             for text in path.read_text().splitlines():
                 row = json.loads(text)
-                if row.get('event') != 'launch' or row.get('phase') != phase or not row.get('parameters'):
+                matches_phase = row.get('phase', '').startswith(phase) if prefix else row.get('phase') == phase
+                if row.get('event') != 'launch' or not matches_phase or not row.get('parameters'):
                     continue
                 matches = []
                 layout = [(p['index'], p['offset'], p['size']) for p in row['parameters']]
@@ -178,10 +186,11 @@ class Runtime:
             ranges[base.value] = size.value
         for tensor in self.buffers.values():
             allocation(tensor.data_ptr(), True)
-        for node in self.schedule:
+        nodes = [*self.schedule, *[node for frame in getattr(self, 'frames', {}).values() for node in frame]]
+        for node in nodes:
             for param in node['parameters']:
                 data = bytes.fromhex(param['hex'])
-                for offset in range(0, len(data) - 7, 8):
+                for offset in range(0, len(data) - 7, 4):
                     pointer = struct.unpack_from('<Q', data, offset)[0]
                     if 0x100000000 <= pointer < (1 << 49):
                         allocation(pointer)
@@ -246,9 +255,11 @@ class Qwen:
         self.b['indices'] = r.tensor('indices', torch.arange(1, 2049, dtype=torch.int64, device='cuda'))
         self.b['splits'].fill_(8)
         self.kv = [r.tensor('kv.' + str(i), torch.zeros((2, 2049, 8, 128), dtype=torch.bfloat16, device='cuda')) for i in range(28)]
-        # Use the installed upstream cache implementation, unchanged, on CPU.
+        # SGLang constructs this cache under its CUDA default-device context.
+        # CPU sin/cos introduces a different BF16 inference trajectory.
         from sglang.srt.layers.rotary_embedding.base import RotaryEmbedding
-        rope = RotaryEmbedding(128, 128, 2048, 1000000, True, torch.bfloat16)
+        with torch.device('cuda'):
+            rope = RotaryEmbedding(128, 128, 2048, 1000000, True, torch.bfloat16)
         self.b['rope'] = r.tensor('rope', rope.cos_sin_cache.cuda())
         self.rows = {}
         for key in ['indexSelectSmallIndex', 'gemvx', 'fused_qknorm_half_warp',
@@ -258,6 +269,27 @@ class Qwen:
         for key in ['rmsnormRMSNormKernel', 'fused_add_rmsnormFusedAddRMSNormKernel']:
             self.rows[key] = r.select(key, lambda a: a['grid'][0] == 1
                                       and int.from_bytes(bytes.fromhex(a['parameters'][3]['hex']), 'little') == 1)
+        # The compact inventory deduplicates launch geometry, so the down and
+        # attention-output projections share one row there. Read each complete
+        # production parameter template from the original graph extraction.
+        self.linears = {}
+        def flatten(nodes):
+            for node in nodes:
+                yield node
+                yield from flatten(node.get('children', []))
+        for path in Path(INV['run']).glob('graphs-*.jsonl'):
+            for line in path.open():
+                event = json.loads(line)
+                if event['event'] != 'graph_nodes':
+                    continue
+                for node in flatten(event['nodes']):
+                    if node.get('name') != self.rows['gemvx']['name'] or not node.get('parameters'):
+                        continue
+                    dimensions = struct.unpack_from('<III', bytes.fromhex(node['parameters'][0]['hex']), 64)
+                    if dimensions not in self.linears:
+                        self.linears[dimensions] = dict(node, modules=self.rows['gemvx']['modules'])
+        head = r.select('gemvx', lambda a: a['phase'] == '128-128-b1' and a['grid'][0] == 18992)
+        self.linears[(1024, 151936, 1024)] = head
         # PyTorch loads its CUDA modules lazily during the first driver launch.
         # Warm the exact sampling shape so its ELF ABI exists before observation.
         r.phase.write_text('warmup_sampling')
@@ -277,15 +309,10 @@ class Qwen:
         self.copy_row = r.select('_small_copy_kernel', lambda a: self.copy_binding['cubin_sha256'] in a['module_hashes'])
 
     def linear(self, label, x, weight, out):
-        row = self.rows['gemvx']
         n, k = weight.shape
-        block = [8, 8, 1] if n == 151936 else [16, 4, 1]
-        row = copy.deepcopy(row)
-        row['block'] = block
-        row['dynamic_shared'] = 288 if n == 151936 else 272
+        row = self.linears[(k, n, k)]
         self.rt.packed(label, row, [(0, 0, u64(weight)), (0, 16, u64(x)), (0, 32, u64(out)),
-                                   (0, 48, u64(out)), (0, 64, struct.pack('<III', k, n, k)),
-                                   (0, 144, struct.pack('<I', block[0]))], [n // (8 if n == 151936 else 4), 1, 1])
+                                   (0, 48, u64(out))])
 
     def norm(self, label, x, weight, out=None, residual=None):
         key = 'rmsnormRMSNormKernel' if residual is None else 'fused_add_rmsnormFusedAddRMSNormKernel'
@@ -334,6 +361,15 @@ class Qwen:
             self.linear(label + 'down', b['act'], self.w[p + 'mlp.down_proj.weight'], b['hidden'])
         self.norm('final_norm', b['hidden'], self.w['model.norm.weight'], residual=b['residual'])
         self.linear('lm_head', b['hidden'], self.w.get('lm_head.weight', self.w['model.embed_tokens.weight']), b['logits'])
+        result = self.sample()
+        if r.record:
+            r.export()
+            r.phase.write_text('execute')
+            r.record = False
+        return result
+
+    def sample(self):
+        r, b = self.rt, self.b
         copy_args = []
         for _, size, _, _, name in self.copy_binding['bindings']:
             if name == 'source0':
@@ -349,10 +385,6 @@ class Qwen:
         r.packed('sampling/cast', self.cast, [])
         r.packed('sampling/argmax', self.argmax, [(0, 1040, u64(b['sampling_counter']))])
         result = b['ids'].item()
-        if r.record:
-            r.export()
-            r.phase.write_text('execute')
-            r.record = False
         return result
 
     def store(self, label, i):

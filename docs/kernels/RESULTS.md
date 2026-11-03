@@ -1,10 +1,16 @@
 # Copied production path
 
-| Path | Precision / boundary | Generated | Token comparison | tok/s |
-|---|---|---:|---|---:|
-| ModelOS B1, tokenwise prefill | BF16; CPL0, mm=none, no libcuda, no TCP | 320 | 320/320 equal to the same-cubin stock CUDA composition | pending production prefill |
-| SGLang 0.5.23, 128/128 B1/B4/B16 | BF16; HTTP, CUDA Graph | baseline | stock SGLang reference | 757 / 2339 / 6965 |
+| Path | Precision / boundary | Token gate | tok/s |
+|---|---|---|---:|
+| ModelOS B1, tokenwise prefill | BF16; CPL0, mm=none, no libcuda, no TCP | 320/320 equal to same-cubin CUDA control | pending production prefill |
+| Stock production composition, B1 | BF16; no TCP; production GEMM/prefill | 448/448 equal to SGLang: five short streams + 128/128 | pending graph measurement |
+| Stock production composition, B4 | BF16; no TCP; production GEMM/prefill | 512/512 equal to SGLang HTTP at 128/128 B4 | pending graph measurement |
+| SGLang 0.5.23, 128/128 B1/B4/B16 | BF16; HTTP, CUDA Graph | baseline | 757 / 2339 / 6965 |
 
-Accepted: compose all 28 Qwen layers from extracted production kernels, including cuBLAS GEMV, Triton attention, fused helpers and PyTorch greedy sampling. Include the argmax static shared allocation in the SM120 QMD size; retain the original instruction bytes. cuBLAS binaries remain workspace-only and are extracted locally at build time.
+Accepted: run all 28 Qwen layers from extracted kernels at CPL0; include argmax static shared memory in its SM120 QMD allocation.
+Accepted: use production GEMM/attention prefill, CUDA-built upstream RoPE tables, full CuTe dimensions and the original graph GEMV parameters; B1 matches SGLang for all 448 tokens.
+Accepted: unchanged upstream attention/metadata entry points and cuBLAS support B4, matching all 512 SGLang HTTP tokens. The reference server is guest-loopback-only, authenticated, and terminated after the benchmark.
 
-Next: production GEMM/attention prefill and exact stock-SGLang tokens, then B4/B16. The current tokenwise prefill control does not establish SGLang parity, an OS speedup, or the project 2x target.
+KV layout: upstream page size 1, token-major separate K/V, slot zero reserved. Preserve the three-token radix prefix for subsequent short streams. No upstream arithmetic is rewritten; cuBLAS binaries stay workspace-only.
+
+Next: finish native prefill workspace mapping, then native B4/B16 and matched graph measurements. These rows establish no OS speedup or project 2x claim.
