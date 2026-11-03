@@ -2,6 +2,89 @@
 import json
 from pathlib import Path
 import struct
+from array import array
+from bisect import bisect_right
+
+
+def method_packets(data):
+    """Walk NVIDIA method-packet framing; payloads including QMDs stay opaque."""
+    words=struct.unpack('<%dI'%(len(data)//4),data);at=0
+    while at<len(words):
+        header=words[at];opcode=header>>29;method=(header&0x1fff)*4;subchannel=(header>>13)&7
+        if header==0:at+=1;continue
+        if opcode==4:
+            yield subchannel,method,(header>>16)&0x1fff
+            at+=1;continue
+        assert opcode in (1,3,5), ('Unsupported method packet',at,hex(header))
+        count=(header>>16)&0x1fff
+        assert at+1+count<=len(words), ('Truncated method packet',at,count,len(words))
+        for i,value in enumerate(words[at+1:at+1+count]):
+            address=method+4*(i if opcode==1 else min(i,1) if opcode==5 else 0)
+            yield subchannel,address,value
+        at+=1+count
+
+
+def graph_completions(image):
+    """Observe GPU completion fields in copied QMDs, never rebuild their links.
+
+    Match a GPU-written host counter across both captured prompts, excluding
+    timestamps and queue-front-end counters. The expected value is observed,
+    including reduction releases; it is not synthesized from a dependency DAG.
+    """
+    import importlib.util
+    spec=importlib.util.spec_from_file_location('image_state',Path(__file__).with_name('image-state.py'))
+    state_reader=importlib.util.module_from_spec(spec);spec.loader.exec_module(state_reader)
+    before=next(s for s in image['checkpoints'] if s['label'].endswith('-before'))
+    graph=before['label'].split('-g',1)[1].rsplit('-',1)[0]
+    pairs=[]
+    for s in image['checkpoints']:
+        if s['label'].endswith('-g'+graph+'-before'):
+            end=next(t for t in image['checkpoints'] if t['label']==s['label'][:-6]+'after')
+            sampled=next(t for t in image['checkpoints'] if t['label']==s['label'].split('-g',1)[0]+'-sampled')
+            pairs.append((s,end,sampled))
+    host={a['memory'] for a in before['allocations'] if a['cls']==0x3e}
+    host.update(a['memory'] for a in before['imports'])
+    targets=[(m['va'],m['va']+m['bytes']) for m in before['gpu_mappings'] if m['memory'] in host]
+    targets += [(m['va'],m['va']+m['bytes']) for m in before['semaphore_pools']]
+    targets.sort();starts=[a for a,b in targets]
+    views={int(k):v for k,v in image['cpu_mappings'].items()};coverage={c['mapping']:c for c in before['coverage']}
+    found,seen,scanned=[],set(),set()
+    with Path(image['raw']).open('rb') as raw:
+        for mapping in before['gpu_mappings']:
+            if mapping['memory'] in scanned:continue
+            scanned.add(mapping['memory'])
+            ids=[i for i,v in views.items() if v.get('memory')==mapping['memory'] and i in coverage and v['bytes']>=mapping['offset']+mapping['bytes']]
+            assert ids, ('No QMD search image',mapping)
+            index=array('Q');index.frombytes(Path(coverage[ids[-1]]['index']).read_bytes())
+            for offset in range(0,mapping['bytes'],4096):
+                page=(mapping['offset']+offset)//4096;position=index[page]
+                if not position:continue
+                raw.seek(position);data=raw.read(4096)
+                if page+1<len(index) and index[page+1]:raw.seek(index[page+1]);data+=raw.read(256)
+                else:data+=bytes(256)
+                for at in range(0,min(4096,mapping['bytes']-offset),128):
+                    if offset+at+384>mapping['bytes']:break
+                    # The same QMD-v5 release fields used by the existing L1 VM.
+                    if data[at+58]>>4!=5 or not data[at+232]&1:continue
+                    tx,ty,tz=struct.unpack_from('<HHB',data,at+136)
+                    if not tx or not ty or not tz or tx*ty*tz>1024:continue
+                    lo,hi,payload=struct.unpack_from('<IIQ',data,at+60)
+                    address=lo|((hi&0x1ffffff)<<32)
+                    if not address or address in seen:continue
+                    target=bisect_right(starts,address)-1
+                    if target<0 or address+8>targets[target][1]:continue
+                    observations=[]
+                    for a,b,c in pairs:
+                        initial=state_reader.gpu_bytes(image,a,address,8)
+                        value=state_reader.gpu_bytes(image,b,address,8)
+                        final=state_reader.gpu_bytes(image,c,address,8)
+                        old,new=struct.unpack('<Q',initial)[0],struct.unpack('<Q',value)[0]
+                        if old==new or old>=2**32 or new>=2**32 or final!=value:break
+                        observations.append(dict(phase=a['label'],va=address,before=initial.hex(),value=new))
+                    if len(observations)==len(pairs):
+                        found.append(dict(qmd=mapping['va']+offset+at,payload=payload,observations=observations));seen.add(address)
+    assert found, 'No mechanically observed GPU graph-completion contract'
+    return found
 
 
 def compile_streams(run):
@@ -16,7 +99,9 @@ def compile_streams(run):
     pages, calls, channels, tokens, last_put = {}, {}, {}, {}, {}
     resources, controls, streams, first = [], [], [], {}
     pending_writes = []
+    setup_updates, mixed_setup, bound = [], [], {}
     auxiliary, phase = False, 'setup'
+    publication_mode=False
     # Decode only the CPU's MMIO store, never GPU program/QMD/parameter bytes.
     import importlib.util, sys
     sys.path.insert(0,str(Path(__file__).resolve().parents[1] / 'gpu-l1'))
@@ -83,15 +168,26 @@ def compile_streams(run):
                     controls.append(dict(seq=seq, client=client, object=obj, command=command, params=params.hex(), output=output.hex()))
                     if command == 0xc36f0108 and len(output) == 4:
                         tokens[struct.unpack('<I',output)[0]] = obj
+            elif kind == 42:
+                publication_mode=True
             elif kind == 39:
                 auxiliary = bool(a)
             elif kind == 14:
-                width, value = decoder.store_value(data)
                 if auxiliary: continue
-                assert width == 4 and a-views[b]['cpu'] == 0x90, ('Unknown MMIO operation',seq,width,hex(a),hex(value))
-                assert value in tokens, ('Unknown work token',seq,hex(value))
-                handle = tokens[value];channel = channels[handle]
-                put = channel_put(channel)
+                offset=a-views[b]['cpu']
+                publication=next((c for c in channels.values() if c['userd_memory']==views[b].get('memory') and c['userd_offset']+0x8c==offset),None)
+                if publication_mode:
+                    if not publication:continue
+                    width,put=decoder.store_value(data)
+                    assert width==4, ('Unsupported GP_PUT width',seq,width)
+                    channel=publication;handle=channel['handle']
+                    value=next(token for token,obj in tokens.items() if obj==handle)
+                else:
+                    width,value=decoder.store_value(data)
+                    assert width==4 and offset==0x90, ('Unknown MMIO operation',seq,width,hex(a),hex(value))
+                    assert value in tokens, ('Unknown work token',seq,hex(value))
+                    handle=tokens[value];channel=channels[handle]
+                    put=channel_put(channel)
                 previous = last_put[handle]
                 count = (put-previous) % channel['entries']
                 if not count:
@@ -107,6 +203,30 @@ def compile_streams(run):
                 launch = dict(seq=seq, record_offset=start, phase=phase, channel=handle, token=value,
                               previous=previous, put=put, entries=entries, writes=list(pending_writes))
                 pending_writes.clear()
+                trailer=bytes.fromhex(entries[-1]['bytes'])[-20:]
+                if len(trailer)==20:
+                    header,hi,lo,expected,flags=struct.unpack('<5I',trailer)
+                    if header==0x200426c0 and not flags&11:
+                        address=((hi&0x1ffffff)<<32)|lo
+                        launch['completion']=dict(va=address,expected=expected,flags=flags,
+                                                  before=gpu_bytes(address,16).hex())
+                launch['gpu_completions']=[]
+                for e in entries:
+                    for _,qmd,_ in decoder.find_qmd(bytes.fromhex(e['bytes']),any_geometry=True):
+                        def bits(hi,lo):return (int.from_bytes(qmd,'little')>>lo)&((1<<(hi-lo+1))-1)
+                        address=bits(511,480)|(bits(536,512)<<32)
+                        if bits(1856,1856) and address:
+                            launch['gpu_completions'].append(dict(va=address,value=bits(607,544),before=gpu_bytes(address,8).hex()))
+                configuration=False;work=False
+                bindings=bound.setdefault(handle,{})
+                for e in entries:
+                    for subchannel,method,value in method_packets(bytes.fromhex(e['bytes'])):
+                        if method==0:bindings[subchannel]=value
+                        if bindings.get(subchannel)==0xcec0:
+                            if method in (0x2a0,0x2a4,0x2e4,0x2e8,0x2ec,0x790,0x794,0x7b0,0x7b4,0x25f8,0x25fc):configuration=True
+                            if method in (0x2b4,0x2c0,0x318):work=True
+                if phase=='setup' and configuration:
+                    (mixed_setup if work else setup_updates).append(launch)
                 if handle not in first:first[handle] = launch
                 if phase != 'setup':streams.append(launch)
                 last_put[handle] = put
@@ -123,8 +243,16 @@ def compile_streams(run):
                     except AssertionError:pass
                 phase = label if label.endswith(('-before','-after')) else 'setup'
                 if label.endswith('-sampled'):break
-    output = dict(format='modelos-submissions-v1', source=image['raw'], resources=resources, controls=controls,
-                  channels=list(channels.values()), tokens=tokens, setup=list(first.values()), launches=streams)
+    contracts=graph_completions(image)
+    for contract in contracts:
+        for c in contract['observations']:
+            matching=[s for s in streams if s['phase']==c['phase']]
+            if matching:matching[-1]['gpu_completions'].append({k:v for k,v in c.items() if k!='phase'})
+    print('IMAGE_GRAPH_COMPLETIONS',len(contracts),flush=True)
+    output = dict(format='modelos-submissions-v1', publication='GP_PUT' if publication_mode else 'doorbell',source=image['raw'],graph_completions=contracts, resources=resources, controls=controls,
+                  channels=list(channels.values()), tokens=tokens, setup=list(first.values()), setup_updates=setup_updates,mixed_setup=mixed_setup,launches=streams)
     (run/'streams.json').write_text(json.dumps(output,indent=2)+'\n')
+    used={s['channel'] for s in streams}
+    print('IMAGE_SETUP_UPDATES',[(s['seq'],s['channel']) for s in setup_updates if s['channel'] in used],'mixed',[(s['seq'],s['channel']) for s in mixed_setup if s['channel'] in used],flush=True)
     print('IMAGE_STREAMS',len(channels),'channels',len(streams),'launches',sum(len(x['entries']) for x in streams),'GPFIFO entries',flush=True)
     return output

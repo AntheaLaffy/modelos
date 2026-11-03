@@ -66,6 +66,7 @@ def compile_state(run):
     imports, semaphore_pools = {}, {}
     active = None
     auxiliary = False
+    publications, userds = [], {}
     for r in records(raw):
         kind, data = r['kind'], r['data']
         if kind in (5, 34) and r['result'] == 0:
@@ -118,9 +119,14 @@ def compile_state(run):
                 maps[r['c']]['memory'] = r['a']
             elif r['b'] in maps:
                 maps[r['b']]['memory'] = r['a']
+        elif kind == 42:
+            userds[(r['b'],r['a']+0x8c)] = r['c']
         elif kind == 14:
+            offset=r['a']-maps[r['b']]['cpu']
+            publication=userds.get((r['b'],r['a']))
+            if not publication and not (maps[r['b']]['prot']==2 and offset==0x90):continue
             width, value = module.store_value(data)
-            stores.append(dict(seq=r['seq'], mapping=r['b'], offset=r['a']-maps[r['b']]['cpu'], width=width, value=value, auxiliary=auxiliary))
+            (publications if publication else stores).append(dict(seq=r['seq'], mapping=r['b'], offset=offset, width=width, value=value, auxiliary=auxiliary,channel=publication))
         elif kind == 39:
             auxiliary = bool(r['a'])
         elif kind == 9:
@@ -148,7 +154,7 @@ def compile_state(run):
                   gpu_mappings=snapshots[0]['gpu_mappings'] if snapshots else [],
                   imports=snapshots[0]['imports'] if snapshots else [],
                   semaphore_pools=snapshots[0]['semaphore_pools'] if snapshots else [],
-                  cpu_mappings=maps, checkpoints=snapshots, doorbells=stores,
+                  cpu_mappings=maps, checkpoints=snapshots, doorbells=stores,publications=publications,
                   gaps=dict(gaps), slots=[str(p) for p in sorted(run.glob('slots-*.json'))],
                   boundary='captured stock bytes; native restore and token/latency gate are separate')
     if (run / 'reference.json').exists():

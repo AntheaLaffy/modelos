@@ -141,8 +141,18 @@ def main():
     inspect.add_argument('run', type=Path)
     streams = commands.add_parser('streams', help='compile exact recorded GPFIFO entries, pushbuffers and host writes')
     streams.add_argument('run', type=Path)
+    restore = commands.add_parser('restore', help='restore the captured GPU state and replay a decode step natively')
+    restore.add_argument('run', type=Path)
+    native = commands.add_parser('native')
+    native.add_argument('root', type=Path)
     args = parser.parse_args()
-    if args.action == 'streams':
+    if args.action in ('restore','native'):
+        spec = importlib.util.spec_from_file_location('image_native', Path(__file__).with_name('image-native.py'))
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        if args.action=='restore':module.restore(args.run)
+        else:module.run_native(args.root)
+    elif args.action == 'streams':
         spec = importlib.util.spec_from_file_location('image_stream', Path(__file__).with_name('image-stream.py'))
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)

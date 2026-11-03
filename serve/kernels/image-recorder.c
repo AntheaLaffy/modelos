@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-/* Appended to the existing RM recorder at image-build time. No CUDA API calls. */
+/* Appended to the existing RM recorder at image-build time. */
 #include "nv-unix-nvos-params-wrappers.h"
 
 static unsigned char image_log_buffer[1024*1024];
@@ -76,6 +76,38 @@ static unsigned char image_host_maps[8193];
 static unsigned char *image_host_previous[8193];
 static struct {NvHandle client,memory;uint64_t view;} image_imports[8192];
 static unsigned image_import_count;
+
+/* A running GPFIFO can consume work as soon as GP_PUT is published, before
+ * its later MMIO doorbell. Stop the producer before that store, not after it. */
+static NvHandle image_map_memory[8193];
+static struct {NvHandle channel,memory;NvU64 offset;unsigned active;} image_userds[512];
+static unsigned image_userd_count;
+static struct {uint64_t map,page,put;NvHandle channel;unsigned active;} image_userd_views[512];
+static unsigned image_userd_view_count;
+static int image_is_userd(uint64_t address,uint64_t id)
+{
+ for(unsigned i=0;i<image_userd_view_count;i++)if(image_userd_views[i].active && image_userd_views[i].map==id &&
+    address>=image_userd_views[i].page && address<image_userd_views[i].page+4096)return 1;
+ return 0;
+}
+static void image_protect_userds(void)
+{
+ for(unsigned i=0;i<image_userd_count;i++)if(image_userds[i].active){
+  for(unsigned j=0;j<8192;j++)if(maps[j].p && (maps[j].prot&PROT_WRITE) && maps[j].id<8193 &&
+    image_map_memory[maps[j].id]==image_userds[i].memory && image_userds[i].offset+4096<=maps[j].size){
+   uint64_t page=(uintptr_t)maps[j].p+image_userds[i].offset;
+   unsigned found=0;for(unsigned k=0;k<image_userd_view_count;k++)if(image_userd_views[k].active &&
+       image_userd_views[k].map==maps[j].id && image_userd_views[k].page==page){found=1;break;}
+   if(found)continue;
+   if(image_userd_view_count==512){event(9,next_seq(),page,4096,maps[j].id,-1,ENOSPC,NULL,0);continue;}
+   if(syscall(SYS_mprotect,(void *)(uintptr_t)page,4096,PROT_READ)){
+    event(9,next_seq(),page,4096,maps[j].id,-1,errno,NULL,0);continue;
+   }
+   image_userd_views[image_userd_view_count++]=(typeof(image_userd_views[0])){maps[j].id,page,page+0x8c,image_userds[i].channel,1};
+   event(42,next_seq(),page,maps[j].id,image_userds[i].channel,0,0,&image_userds[i].offset,8);
+  }
+ }
+}
 
 /* Registered host pages and UVM semaphore pools need not have a NVIDIA mmap.
  * This event is a CPU-view observation, deliberately distinct from mmap(5). */
@@ -175,6 +207,15 @@ static void image_observe_ioctl(int fd,unsigned long request,unsigned cmd,void *
     if(cmd==NV_ESC_RM_ALLOC && bytes==sizeof(NVOS64_PARAMETERS)){
         NVOS64_PARAMETERS *p=arg;
         if(p->status!=NV_OK || !p->pAllocParms)return;
+        if(p->hClass==0xc96f){
+            const NV_CHANNELGPFIFO_ALLOCATION_PARAMETERS *fifo=(const void *)(uintptr_t)p->pAllocParms;
+            for(unsigned i=0;i<sizeof(fifo->hUserdMemory)/sizeof(fifo->hUserdMemory[0]);i++)if(fifo->hUserdMemory[i]){
+                if(image_userd_count==512){event(9,next_seq(),0,0,0,-1,ENOSPC,NULL,0);break;}
+                image_userds[image_userd_count++]=(typeof(image_userds[0])){p->hObjectNew,fifo->hUserdMemory[i],fifo->userdOffset[i],1};
+            }
+            image_protect_userds();
+            return;
+        }
         if(p->hClass!=0x40 && p->hClass!=0x3e && p->hClass!=0x50a0)return;
         if(image_allocation_count==8192){event(9,next_seq(),0,0,0,-1,ENOSPC,NULL,0);return;}
         struct image_allocation *a=&image_allocations[image_allocation_count++];
@@ -187,6 +228,10 @@ static void image_observe_ioctl(int fd,unsigned long request,unsigned cmd,void *
         NVOS00_PARAMETERS *p=arg;
         if(p->status==NV_OK){
             event(25,next_seq(),p->hRoot,p->hObjectOld,0,0,0,NULL,0);
+            for(unsigned i=0;i<image_userd_count;i++)if(image_userds[i].channel==p->hObjectOld)image_userds[i].active=0;
+            for(unsigned i=0;i<image_userd_view_count;i++)if(image_userd_views[i].active && image_userd_views[i].channel==p->hObjectOld){
+                syscall(SYS_mprotect,(void *)(uintptr_t)image_userd_views[i].page,4096,PROT_READ|PROT_WRITE);image_userd_views[i].active=0;
+            }
             for(unsigned i=0;i<image_gpu_map_count;i++)if(image_gpu_maps[i].client==p->hRoot && image_gpu_maps[i].memory==p->hObjectOld)image_gpu_maps[i].kind=0;
             for(unsigned j=0;j<image_import_count;j++)if(image_imports[j].client==p->hRoot && image_imports[j].memory==p->hObjectOld){
                 uint64_t id=image_imports[j].view;
@@ -209,6 +254,7 @@ static void image_observe_mmap(int fd,uint64_t id,void *cpu,size_t size)
     for(unsigned i=image_pending_count;i;i--)if(image_pending_maps[i-1].fd==fd){memory=image_pending_maps[i-1].memory;break;}
     if(!memory)return;
     event(24,next_seq(),memory,id,(uintptr_t)cpu,0,0,&size,sizeof(size));
+    if(id<8193)image_map_memory[id]=memory;
     for(unsigned i=0;i<image_allocation_count;i++)if(image_allocations[i].memory==memory){
         struct image_allocation *a=&image_allocations[i];
         unsigned prot=0;
@@ -219,6 +265,7 @@ static void image_observe_mmap(int fd,uint64_t id,void *cpu,size_t size)
             image_host_maps[id]=1;image_host_previous[id]=calloc(size,1);
         }
     }
+    image_protect_userds();
 }
 
 /* Preserve host command-buffer bytes before every observed doorbell, including
@@ -354,4 +401,15 @@ static void image_dma_checkpoint(uint64_t seq)
     /* DMA may create driver staging allocations. Capture their final CPU state
      * after all auxiliary copies, before the engine's next real submission. */
     image_map_allocations(seq);
+}
+
+static void image_before_submission(uint64_t address,uint64_t id)
+{
+ if(image_is_userd(address,id)){
+  for(unsigned i=0;i<image_userd_view_count;i++)if(image_userd_views[i].active &&
+      image_userd_views[i].map==id && image_userd_views[i].put==address){image_before_doorbell();return;}
+  return;
+ }
+ /* Contexts without a mapped USERD retain the original MMIO observation. */
+ if(!image_userd_count)image_before_doorbell();
 }

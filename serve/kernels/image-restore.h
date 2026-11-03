@@ -1,0 +1,215 @@
+/* SPDX-License-Identifier: MIT */
+/* Generic memory half of state-image restore. All GPU contents stay opaque. */
+struct state_allocation {NvU32 cls,client,device,old_memory;unsigned char params[128];};
+struct state_mapping {NvU32 allocation;NvU64 va,bytes,offset;};
+struct state_chunk {NvU32 allocation;NvU64 offset,source,bytes;};
+struct state_channel {NvU32 old_handle,fifo_allocation,userd_allocation;NvU64 fifo_offset,userd_offset;NvU32 entries;};
+struct state_submission {NvU32 channel,first,chunks;NvU64 entries_source;NvU32 entries,completion_allocation;NvU64 completion_offset,completion_source;NvU32 completion_value,setup,gpu_first,gpu_count;};
+struct state_gpu_completion {NvU32 allocation;NvU64 offset,source,value;};
+struct state_resource {NvU32 old_handle,parent,cls,size;unsigned char params[376];};
+struct state_control {NvU32 object,command,size;unsigned char params[8];};
+#include "state-data.h"
+#ifndef STATE_IMAGE_BYTES
+#define STATE_IMAGE_BYTES STATE_PAYLOAD_BYTES
+#endif
+static struct {NvHandle handle;void *cpu;NvU64 bytes;} state_memory[ARRAY_SIZE(state_allocations)];
+static bool state_queue_allocation(unsigned allocation)
+{
+#if STATE_HAS_CHANNELS
+ NvHandle h=state_allocations[allocation].old_memory;
+ for(unsigned i=0;i<ARRAY_SIZE(state_resources);i++)if(state_resources[i].cls==0xc96f){
+  const NV_CHANNELGPFIFO_ALLOCATION_PARAMETERS *p=(const void *)state_resources[i].params;
+  if(h && p->hObjectBuffer==h)return true;
+  for(unsigned n=0;n<ARRAY_SIZE(p->hUserdMemory);n++)if(h && p->hUserdMemory[n]==h)return true;
+ }
+#endif
+ return false;
+}
+static NV_STATUS state_copy_snapshot(void *source,bool keep_queues)
+{
+ for(unsigned i=0;i<ARRAY_SIZE(state_allocations);i++){
+  if(keep_queues && state_queue_allocation(i))continue;
+  for(NvU64 off=0;off<state_memory[i].bytes;off+=0x10000){
+   memset_io((char __iomem *)state_memory[i].cpu+off,0,min_t(NvU64,0x10000,state_memory[i].bytes-off));cond_resched();
+  }
+  pr_info("IMAGE_ZERO_DONE allocation=%u\n",i);
+ }
+ for(unsigned i=0;i<ARRAY_SIZE(state_chunks);i++){
+  const struct state_chunk *p=&state_chunks[i];
+  if(keep_queues && state_queue_allocation(p->allocation))continue;
+  if(p->offset+p->bytes>state_memory[p->allocation].bytes)return NV_ERR_INVALID_ARGUMENT;
+  for(NvU64 n=0;n<p->bytes;n+=0x10000){
+   memcpy_toio((char __iomem *)state_memory[p->allocation].cpu+p->offset+n,(char *)source+p->source+n,min_t(NvU64,0x10000,p->bytes-n));cond_resched();
+  }
+ }
+ wmb();return NV_OK;
+}
+#if STATE_HAS_CHANNELS
+static NvHandle state_handles[ARRAY_SIZE(state_resources)];
+static NvU32 state_tokens[ARRAY_SIZE(state_resources)];
+static NvHandle state_binding(struct l1_context *c,NvHandle old)
+{
+ if(!old)return 0;
+ if(old==STATE_OLD_CLIENT)return c->client;
+ if(old==STATE_OLD_DEVICE)return c->device;
+ if(old==STATE_OLD_SUB)return c->sub;
+ if(old==STATE_OLD_VA)return c->resources[L1_VA].value;
+ for(unsigned i=0;i<ARRAY_SIZE(state_allocations);i++)if(state_allocations[i].old_memory==old)return state_memory[i].handle;
+ for(unsigned i=0;i<ARRAY_SIZE(state_resources);i++)if(state_resources[i].old_handle==old && state_handles[i])return state_handles[i];
+ pr_err("IMAGE_HANDLE_UNBOUND old=%x\n",old);return 0;
+}
+static NV_STATUS state_bind(struct l1_context *c,NvHandle *field)
+{
+ NvHandle old=*field;if(!old)return NV_OK;
+ *field=state_binding(c,old);return *field?NV_OK:NV_ERR_INVALID_OBJECT_HANDLE;
+}
+static NV_STATUS state_restore_channels(struct l1_context *c)
+{
+ /* Fresh hardware queue cursors are typed GPU-written fields, not captured work. */
+ for(unsigned i=0;i<ARRAY_SIZE(state_allocations);i++)if(state_queue_allocation(i))memset_io((void __iomem *)state_memory[i].cpu,0,state_memory[i].bytes);
+ wmb();
+ for(unsigned i=0;i<ARRAY_SIZE(state_resources);i++){
+  const struct state_resource *r=&state_resources[i];unsigned char data[376] __aligned(8);
+  NV_STATUS status;NvHandle parent=state_binding(c,r->parent);
+  if(!parent)return NV_ERR_INVALID_OBJECT_HANDLE;
+  memcpy(data,r->params,r->size);
+#define BIND(field) do {status=state_bind(c,&(field));if(status!=NV_OK)return status;} while(0)
+  switch(r->cls){
+  case 0xa06c:{NV_CHANNEL_GROUP_ALLOCATION_PARAMETERS *p=(void *)data;
+   if(r->size!=sizeof(*p))return NV_ERR_INVALID_ARGUMENT;
+   BIND(p->hObjectError);BIND(p->hObjectEccError);BIND(p->hVASpace);break;}
+  case 0x9067:{NV_CTXSHARE_ALLOCATION_PARAMETERS *p=(void *)data;
+   if(r->size!=sizeof(*p))return NV_ERR_INVALID_ARGUMENT;BIND(p->hVASpace);break;}
+  case 0xc96f:{NV_CHANNELGPFIFO_ALLOCATION_PARAMETERS *p=(void *)data;
+   if(r->size!=sizeof(*p))return NV_ERR_INVALID_ARGUMENT;
+   BIND(p->hObjectError);BIND(p->hObjectBuffer);BIND(p->hContextShare);
+   BIND(p->hVASpace);BIND(p->hHandleVASpace);
+   for(unsigned n=0;n<ARRAY_SIZE(p->hUserdMemory);n++)BIND(p->hUserdMemory[n]);break;}
+  case 0xc661:case 0xcec0:case 0xcab5:break;
+  default:return NV_ERR_NOT_SUPPORTED;
+  }
+#undef BIND
+  status=l1_alloc(c,parent,&state_handles[i],r->cls,data,r->size);
+  pr_info("IMAGE_RESOURCE old=%x new=%x class=%x status=%x\n",r->old_handle,state_handles[i],r->cls,status);
+  if(status!=NV_OK)return status;
+  if(r->cls==0xc96f){
+   NVC36F_CTRL_CMD_GPFIFO_GET_WORK_SUBMIT_TOKEN_PARAMS token={0};
+   status=modelos_rm_control(c->stack,c->client,state_handles[i],NVC36F_CTRL_CMD_GPFIFO_GET_WORK_SUBMIT_TOKEN,&token,sizeof(token));
+   if(status!=NV_OK)return status;state_tokens[i]=token.workSubmitToken;
+  }
+ }
+ for(unsigned i=0;i<ARRAY_SIZE(state_controls);i++){
+  const struct state_control *p=&state_controls[i];unsigned char data[8];memcpy(data,p->params,p->size);
+  NV_STATUS status=modelos_rm_control(c->stack,c->client,state_binding(c,p->object),p->command,data,p->size);
+  if(status!=NV_OK)return status;
+ }
+ NV_STATUS status=modelos_rm_map_cpu(c->stack,c->client,c->sub,state_binding(c,STATE_DOORBELL_HANDLE),0,0x10000,&c->doorbell,NVOS33_FLAGS_ACCESS_WRITE_ONLY);
+ pr_info("IMAGE_CHANNELS_RESTORED objects=%zu doorbell_status=%x no_submission=1\n",ARRAY_SIZE(state_resources),status);
+ return status;
+}
+#endif
+#if STATE_HAS_SUBMISSIONS
+static NvU32 state_put[ARRAY_SIZE(state_channels)];
+static NV_STATUS state_replay_submission(struct l1_context *c,void *source,const struct state_submission *s)
+{
+ unsigned channel;NvU32 token=0;
+ for(channel=0;channel<ARRAY_SIZE(state_channels);channel++)if(state_channels[channel].old_handle==s->channel)break;
+ if(channel==ARRAY_SIZE(state_channels))return NV_ERR_INVALID_OBJECT_HANDLE;
+ const struct state_channel *q=&state_channels[channel];
+ for(unsigned i=0;i<ARRAY_SIZE(state_resources);i++)if(state_resources[i].old_handle==s->channel)token=state_tokens[i];
+ if(!token)return NV_ERR_INVALID_DATA;
+ for(unsigned i=0;i<s->chunks;i++){
+  const struct state_chunk *p=&state_stream_chunks[s->first+i];
+  if(state_queue_allocation(p->allocation))continue;
+  if(p->offset+p->bytes>state_memory[p->allocation].bytes)return NV_ERR_INVALID_ARGUMENT;
+  memcpy_toio((char __iomem *)state_memory[p->allocation].cpu+p->offset,(char *)source+p->source,p->bytes);
+ }
+ void __iomem *completion=(char __iomem *)state_memory[s->completion_allocation].cpu+s->completion_offset;
+ for(unsigned i=0;i<s->gpu_count;i++){
+  const struct state_gpu_completion *g=&state_gpu_completions[s->gpu_first+i];
+  memcpy_toio((char __iomem *)state_memory[g->allocation].cpu+g->offset,(char *)source+g->source,8);
+ }
+ /* Restore the observed pre-publication GPU-written counter bytes. */
+ memcpy_toio(completion,(char *)source+s->completion_source,16);
+ for(unsigned i=0;i<s->entries;i++){
+  NvU32 slot=state_put[channel]++%q->entries;
+  memcpy_toio((char __iomem *)state_memory[q->fifo_allocation].cpu+q->fifo_offset+8ULL*slot,(char *)source+s->entries_source+8ULL*i,8);
+ }
+ wmb();writel(state_put[channel]%q->entries,(char __iomem *)state_memory[q->userd_allocation].cpu+q->userd_offset+0x8c);wmb();
+ writel(token,(char __iomem *)c->doorbell+0x90);
+ NvU64 deadline=ktime_get_ns()+5ULL*NSEC_PER_SEC;
+ while(readl(completion)!=s->completion_value && ktime_get_ns()<deadline){cpu_relax();cond_resched();}
+ dma_rmb();NvU32 got=readl(completion);
+ if(got!=s->completion_value || s->setup)pr_info("IMAGE_SUBMISSION channel=%x entries=%u completion=%u expected=%u setup=%u gpget=%u\n",s->channel,s->entries,got,s->completion_value,s->setup,readl((char __iomem *)state_memory[q->userd_allocation].cpu+q->userd_offset+0x88));
+ if(got!=s->completion_value)return NV_ERR_TIMEOUT;
+ for(unsigned i=0;i<s->gpu_count;i++){
+  const struct state_gpu_completion *g=&state_gpu_completions[s->gpu_first+i];
+  void __iomem *counter=(char __iomem *)state_memory[g->allocation].cpu+g->offset;
+  deadline=ktime_get_ns()+5ULL*NSEC_PER_SEC;
+  while(readq(counter)!=g->value && ktime_get_ns()<deadline){cpu_relax();cond_resched();}
+  dma_rmb();NvU64 done=readq(counter);
+  if(done!=g->value){pr_err("IMAGE_GPU_COMPLETION allocation=%u offset=%llx got=%llu expected=%llu\n",g->allocation,g->offset,done,g->value);return NV_ERR_TIMEOUT;}
+ }
+ return NV_OK;
+}
+static NV_STATUS state_replay_streams(struct l1_context *c,void *source)
+{
+ bool prepared=false;NvU64 start=0,graph_ns=0;
+ for(unsigned i=0;i<ARRAY_SIZE(state_submissions);i++){
+  const struct state_submission *s=&state_submissions[i];
+  if(!s->setup && !prepared){
+   NV_STATUS status=state_copy_snapshot(source,true);if(status!=NV_OK)return status;
+   prepared=true;start=ktime_get_ns();
+  }
+  NV_STATUS status=state_replay_submission(c,source,s);if(status!=NV_OK)return status;
+  if(prepared && !graph_ns)graph_ns=ktime_get_ns()-start;
+ }
+ NvU64 token=readq((char __iomem *)state_memory[STATE_OUTPUT_ALLOCATION].cpu+STATE_OUTPUT_OFFSET);
+ pr_info("IMAGE_DECODE_REPLAY token=%llu expected=%llu exact=%u graph_ns=%llu graph_and_sampler_ns=%llu tokens=1 cpl=0 mm=none\n",token,(NvU64)STATE_OUTPUT_EXPECTED,token==(NvU64)STATE_OUTPUT_EXPECTED,graph_ns,ktime_get_ns()-start);
+ return token==(NvU64)STATE_OUTPUT_EXPECTED?NV_OK:NV_ERR_INVALID_DATA;
+}
+#endif
+static NV_STATUS state_image_restore(struct l1_context *c)
+{
+ static_assert(sizeof(NV_MEMORY_ALLOCATION_PARAMS)==128);
+ for(unsigned i=0;i<ARRAY_SIZE(state_allocations);i++){
+  const struct state_allocation *a=&state_allocations[i];NV_MEMORY_ALLOCATION_PARAMS p;
+  memcpy(&p,a->params,sizeof(p));
+  /* Reuse L1's CPU mapping policy: RM allocation and WC alias must agree.
+   * GPU contents, virtual addresses, page kind and shader parameters are opaque. */
+  if(a->cls==0x40)p.attr=(p.attr&~(7U<<29))|(NVOS32_ATTR_COHERENCY_WRITE_COMBINE<<29);
+  if(p.owner==a->client)p.owner=c->client;
+  else if(p.owner==a->device)p.owner=c->device;
+  else if(p.owner){pr_err("IMAGE_OWNER_UNBOUND allocation=%u owner=%x\n",i,p.owner);return NV_ERR_NOT_SUPPORTED;}
+  if(p.hVASpace){pr_err("IMAGE_VAS_UNBOUND allocation=%u vas=%x\n",i,p.hVASpace);return NV_ERR_NOT_SUPPORTED;}
+  NV_STATUS status=l1_alloc(c,c->device,&state_memory[i].handle,a->cls,&p,sizeof(p));
+  pr_info("IMAGE_ALLOC allocation=%u class=%x bytes=%llu status=%x\n",i,a->cls,p.size,status);
+  if(status!=NV_OK)return status;state_memory[i].bytes=p.size;
+ }
+ for(unsigned i=0;i<ARRAY_SIZE(state_mappings);i++){
+  const struct state_mapping *m=&state_mappings[i];NVOS46_PARAMETERS p={0};
+  p.hClient=c->client;p.hDevice=c->device;p.hDma=c->virt;p.hMemory=state_memory[m->allocation].handle;
+  p.offset=m->offset;p.length=m->bytes;p.dmaOffset=m->va;p.flags=1U<<15;
+  NV_STATUS status=modelos_rm_map_dma(c->stack,&p);
+  pr_info("IMAGE_FIXED_VA allocation=%u requested=%llx returned=%llx bytes=%llu offset=%llu status=%x\n",m->allocation,m->va,p.dmaOffset,m->bytes,m->offset,status);
+  if(status!=NV_OK)return status;if(p.dmaOffset!=m->va)return NV_ERR_INVALID_ADDRESS;
+ }
+ for(unsigned i=0;i<ARRAY_SIZE(state_allocations);i++){
+  NvU32 cache=state_allocations[i].cls==0x40?NVOS33_FLAGS_CACHING_TYPE_WRITECOMBINED:NVOS33_FLAGS_CACHING_TYPE_DEFAULT;
+  NV_STATUS status=modelos_rm_map_cpu(c->stack,c->client,c->sub,state_memory[i].handle,0,state_memory[i].bytes,&state_memory[i].cpu,cache<<23);
+  pr_info("IMAGE_CPU_MAP allocation=%u bytes=%llu cache=%u status=%x\n",i,state_memory[i].bytes,cache,status);
+  if(status!=NV_OK){pr_err("IMAGE_CPU_MAP allocation=%u status=%x\n",i,status);return status;}
+ }
+ void *source=memremap(0x100000000ULL,STATE_IMAGE_BYTES,MEMREMAP_WB);
+ if(!source)return NV_ERR_NO_MEMORY;
+ NV_STATUS status=state_copy_snapshot(source,false);
+#if STATE_HAS_CHANNELS
+ if(status==NV_OK)status=state_restore_channels(c);
+#endif
+#if STATE_HAS_SUBMISSIONS
+ if(status==NV_OK)status=state_replay_streams(c,source);
+#endif
+ memunmap(source);if(status!=NV_OK)return status;
+ pr_info("IMAGE_STATE_RESTORED allocations=%zu mappings=%zu bytes=%llu submitted=%u cpl=0 mm=none\n",ARRAY_SIZE(state_allocations),ARRAY_SIZE(state_mappings),(NvU64)STATE_IMAGE_BYTES,STATE_HAS_SUBMISSIONS);
+ return NV_OK;
+}
