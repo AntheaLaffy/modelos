@@ -38,6 +38,8 @@ if a.system=='sglang':
  command=['/usr/bin/env','-u','PYTHONPATH','-u','ENGINE_MM','-u','LD_PRELOAD',*[key+'='+value for key,value in environment.items()],*command,str(files[0]),'/workspaces/venvs/perf-sglang/bin/python','-m','sglang.launch_server','--model-path','/workspaces/models/qwen3-0.6b/hf','--host','0.0.0.0','--port','7373','--dtype','bfloat16','--context-length','2048','--mem-fraction-static','0.35','--max-running-requests','8','--max-total-tokens','16384','--chunked-prefill-size','2048','--attention-backend','triton','--skip-tokenizer-init','--skip-server-warmup']
  command+=['--disable-cuda-graph'] if a.profile=='eager' else ['--cuda-graph-bs-decode','1','--disable-prefill-cuda-graph']
 init=init.replace(original,shlex.join(command))
+init=init.replace('/bin/busybox ip link set eth0 up','/bin/busybox ip link set lo up\n/bin/busybox ip link set eth0 up')
+assert 'ip link set lo up' in init
 (bootroot/'init').write_text(init)
 subprocess.run(['bash','-c','cd "$1"; find . -print0 | cpio --null -o -H newc 2>/dev/null | gzip -n -1 > "$2"','bash',str(bootroot),str(run/'init.cpio.gz')],check=True)
 ns={};os.environ.update(L1_GATE='tcp',L1_KERNEL_BUILD='/workspaces/build/core-kernel',L1_UEFI='1',L1_GUEST_MIB='24576')

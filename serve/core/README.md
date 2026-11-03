@@ -318,3 +318,8 @@ measurement blocker. Subsequent timed Requests do not query RM. The generated
 native C objects/link compile; only actual GPU completion can qualify the knob
 and clock samples. A positive result still needs the same engine's tuned
 stock CUDA Graph control at the same timing boundary and clock state.
+
+The first SGLang cold guest could not form its internal TCPStore because the
+minimal init brought up eth0 but left loopback down. That failed startup has no
+eligible timing. Cold init now brings up lo, matching the existing stock perf
+guest; both SGLang profiles are requeued through the same single-job controller.
