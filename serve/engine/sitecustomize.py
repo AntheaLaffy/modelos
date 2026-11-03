@@ -21,3 +21,35 @@ if os.environ.get('ENGINE_MM') in ('triton-b16','triton-b16-kv2','triton-autotun
   import traceback
   traceback.print_exc()
   os._exit(86)
+if os.environ.get('ENGINE_ROW_WARP')=='1':
+ try:
+  import torch
+  from sglang.srt.layers.quantization import unquant as u
+  original_warp=u.UnquantizedLinearMethod.apply
+  warp_kernel=None
+  warp_tactics={}
+  def apply_warp(self,layer,x,bias=None):
+   global warp_kernel
+   if x.is_cuda and x.ndim==2 and x.shape[0]==16 and x.dtype==torch.bfloat16 and layer.weight.dtype==torch.bfloat16 and x.stride()==(x.shape[1],1) and layer.weight.shape[0]<layer.weight.shape[1]:
+    if warp_kernel is None:
+     assert not torch.cuda.is_current_stream_capturing()
+     assert torch.cuda.get_device_capability()==(12,0)
+     from sglang.kernels.ops.gemm import dense_bf16_gemm_warp_splitk as kernel
+     kernel._COMPUTE_WARPS=1
+     props=torch.cuda.get_device_properties(x.device)
+     kernel._SMEM_CAPACITY=props.shared_memory_per_block_optin
+     kernel._SM_SMEM_BYTES=props.shared_memory_per_multiprocessor
+     warp_kernel=kernel
+    m,k=x.shape;n=layer.weight.shape[0]
+    key=(m,n,k)
+    if key not in warp_tactics:
+     warp_tactics[key]=warp_kernel.default_tactic(m,n,k)
+     print('ENGINE_WARP_TACTIC',key,warp_tactics[key],'threads',(2+warp_tactics[key].b_loader_warps+1)*32,'smem',warp_kernel._smem_bytes(warp_tactics[key]),flush=True)
+    out=torch.empty((m,n),dtype=x.dtype,device=x.device)
+    return warp_kernel.run_warp_splitk_dense(x,layer.weight.T,out,False,warp_tactics[key],bias=bias)
+   return original_warp(self,layer,x,bias)
+  u.UnquantizedLinearMethod.apply=apply_warp
+ except BaseException:
+  import traceback
+  traceback.print_exc()
+  os._exit(86)

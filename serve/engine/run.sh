@@ -2,7 +2,7 @@
 # Bounded stock-Linux experiment. Reuses the installed SGLang 0.5.23 guest.
 set -euo pipefail
 cd /workspaces/repository
-name=${1:?run name}; variant=${2:?baseline or triton-b16}; reference=${3:-}; batches=${4:-16}; shapes=${5:-128/128}
+name=${1:?run name}; variant=${2:?baseline or triton-b16}; reference=${3:-}; batches=${4:-16}; shapes=${5:-128/128}; features_csv=${6:-}
 base=/workspaces/engine
 mkdir -p "$base/jobs" "$base/launch" "$base/data" "$base/home"
 if ! test -s "$base/data/ShareGPT.json"; then
@@ -14,13 +14,19 @@ p=hf_hub_download(repo_id='anon8231489123/ShareGPT_Vicuna_unfiltered',filename='
 shutil.copyfile(p,'/workspaces/engine/data/ShareGPT.json')
 PY
 fi
-python3 - "$name" "$variant" "$reference" "$batches" "$shapes" <<'PY'
-import shlex,sys
+python3 - "$name" "$variant" "$reference" "$batches" "$shapes" "$features_csv" <<'PY'
+import shlex,sys,shutil
 from pathlib import Path
-name,variant,reference,batches,shapes=sys.argv[1:]
+name,variant,reference,batches,shapes,features_csv=sys.argv[1:]
 assert name and '/' not in name and name not in ('.','..')
-args=['/workspaces/venvs/perf-sglang/bin/python','/workspaces/repository/serve/engine/bench.py','--variant',variant,'--out','/workspaces/engine/runs/'+name,'--profile','--batches',batches,'--shapes',shapes]
+code=Path('/workspaces/engine/jobs')/name
+code.mkdir(exist_ok=False)
+for filename in ('bench.py','sitecustomize.py'):shutil.copyfile(Path('serve/engine')/filename,code/filename)
+args=['/workspaces/venvs/perf-sglang/bin/python',str(code/'bench.py'),'--variant',variant,'--out','/workspaces/engine/runs/'+name,'--profile','--batches',batches,'--shapes',shapes]
 if reference:args+=['--reference',reference]
+features=set(features_csv.split(','))-{''}
+assert features <= {'row-warp'}, features
+if 'row-warp' in features:args+=['--row-warp']
 job='''set -euo pipefail
 export PATH=/workspaces/venvs/perf-sglang/bin:/usr/bin:/bin
 export LD_LIBRARY_PATH=/workspaces/venvs/perf-sglang/lib/python3.12/site-packages/nvidia/cu13/lib:/workspaces/venvs/perf-sglang/lib/python3.12/site-packages/torch/lib:/usr/lib
