@@ -5,6 +5,7 @@ struct state_mapping {NvU32 allocation;NvU64 va,bytes,offset;};
 struct state_chunk {NvU32 allocation;NvU64 offset,source,bytes;};
 struct state_channel {NvU32 old_handle,fifo_allocation,userd_allocation;NvU64 fifo_offset,userd_offset;NvU32 entries;};
 struct state_submission {NvU32 channel,first,chunks;NvU64 entries_source;NvU32 entries,completion_allocation;NvU64 completion_offset,completion_source;NvU32 completion_value,setup,gpu_first,gpu_count;};
+struct state_input {NvU32 allocation;NvU64 offset;};
 struct state_gpu_completion {NvU32 allocation;NvU64 offset,source,value;};
 struct state_resource {NvU32 old_handle,parent,cls,size;unsigned char params[376];};
 struct state_control {NvU32 object,command,size;unsigned char params[8];};
@@ -152,6 +153,36 @@ static NV_STATUS state_replay_submission(struct l1_context *c,void *source,const
  }
  return NV_OK;
 }
+#if STATE_HAS_REQUEST
+/* The engine adapter supplies only tensor/KV layout, never per-kernel data. */
+static void __iomem *state_input(unsigned i){return (char __iomem *)state_memory[state_inputs[i].allocation].cpu+state_inputs[i].offset;}
+static void state_request_inputs(unsigned step,NvU64 token)
+{
+ NvU64 position=STATE_INITIAL_POSITION+step;
+ NvU64 cache=step?readq((char __iomem *)state_input(7)+8ULL*(step-1)):STATE_INITIAL_CACHE;
+ writeq(token,state_input(0));writeq(position,state_input(1));writeq(position+1,state_input(2));writeq(cache,state_input(3));
+ writel(position+1,(char __iomem *)state_input(4)+4);
+ writeq(cache,(char __iomem *)state_input(5)+8*position);
+ writel(cache,(char __iomem *)state_input(6)+4*(STATE_REQUEST_ROW*STATE_REQUEST_STRIDE+position));wmb();
+}
+static NV_STATUS state_replay_request(struct l1_context *c,void *source,unsigned repeat)
+{
+ NvU64 token=STATE_INITIAL_TOKEN,start=ktime_get_ns();
+ for(unsigned step=0;step+1<STATE_REQUEST_OUTPUTS;step++){
+  state_request_inputs(step,token);
+  for(unsigned i=0;i<ARRAY_SIZE(state_submissions);i++)if(!state_submissions[i].setup){
+   NV_STATUS status=state_replay_submission(c,source,&state_submissions[i]);if(status!=NV_OK)return status;
+  }
+  token=readq((char __iomem *)state_memory[STATE_OUTPUT_ALLOCATION].cpu+STATE_OUTPUT_OFFSET);
+  if(token!=state_reference[step+1]){
+   pr_err("IMAGE_REQUEST_MISMATCH repeat=%u step=%u position=%llu token=%llu expected=%llu\n",repeat,step,STATE_INITIAL_POSITION+step,token,state_reference[step+1]);return NV_ERR_INVALID_DATA;
+  }
+ }
+ NvU64 elapsed=ktime_get_ns()-start;
+ pr_info("IMAGE_REQUEST_REPLAY repeat=%u native_tokens=%u stock_prefill_tokens=1 exact=1 elapsed_ns=%llu cpl=0 mm=none\n",repeat,STATE_REQUEST_OUTPUTS-1,elapsed);
+ return NV_OK;
+}
+#endif
 static NV_STATUS state_replay_streams(struct l1_context *c,void *source)
 {
  bool prepared=false;NvU64 start=0,graph_ns=0;
@@ -159,6 +190,13 @@ static NV_STATUS state_replay_streams(struct l1_context *c,void *source)
   const struct state_submission *s=&state_submissions[i];
   if(!s->setup && !prepared){
    NV_STATUS status=state_copy_snapshot(source,true);if(status!=NV_OK)return status;
+#if STATE_HAS_REQUEST
+   for(unsigned repeat=0;repeat<4;repeat++){
+    status=state_replay_request(c,source,repeat);if(status!=NV_OK)return status;
+   }
+   pr_info("IMAGE_REQUEST_PASS native_tokens=%u references=%u warm_repeats=3 cpl=0 mm=none\n",4*(STATE_REQUEST_OUTPUTS-1),STATE_REQUEST_OUTPUTS);
+   return NV_OK;
+#endif
    prepared=true;start=ktime_get_ns();
   }
   NV_STATUS status=state_replay_submission(c,source,s);if(status!=NV_OK)return status;

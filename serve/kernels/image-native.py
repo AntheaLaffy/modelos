@@ -211,9 +211,14 @@ def compile_image(run, root=None):
     lines += ['};']
     lines += resource_data(run,image)
     lines += submission_data(run,image,state,selected,mappings)
+    spec=importlib.util.spec_from_file_location('engine_layout',Path(__file__).with_name('image-sglang.py'))
+    adapter=importlib.util.module_from_spec(spec);spec.loader.exec_module(adapter)
+    request_contract=adapter.contract(run,image,state,mappings)
+    lines += request_contract
+    request_outputs=len(json.loads((run/'reference.json').read_text())[0]['output_ids']) if '#define STATE_HAS_REQUEST 1' in request_contract else 0
     size=(ROOT/'memory.bin').stat().st_size
     (ROOT / 'state-data.h').write_text('\n'.join(lines)+'\n')
-    (ROOT / 'state.json').write_text(json.dumps(dict(source=str(run),checkpoint=state['label'],payload_bytes=size,allocations=len(selected),mappings=len(mappings),chunks=len(chunks),submissions=len(json.loads((run/'streams.json').read_text())['launches']) if (run/'streams.json').exists() else 0,bindings=[dict(memory=a['old_memory'],allocation=i) for i,a in enumerate(selected)],scope=('opaque setup plus one captured decode and sampler; 1 generated token' if (run/'streams.json').exists() else 'memory restore only; stream replay pending')),indent=2)+'\n')
+    (ROOT / 'state.json').write_text(json.dumps(dict(source=str(run),checkpoint=state['label'],payload_bytes=size,allocations=len(selected),mappings=len(mappings),chunks=len(chunks),submissions=len(json.loads((run/'streams.json').read_text())['launches']) if (run/'streams.json').exists() else 0,request_outputs=request_outputs,bindings=[dict(memory=a['old_memory'],allocation=i) for i,a in enumerate(selected)],scope=('stock-prefill snapshot plus consecutive native decode; one warmup and three repeats' if request_outputs else 'opaque setup plus one captured decode and sampler; 1 generated token' if (run/'streams.json').exists() else 'memory restore only; stream replay pending')),indent=2)+'\n')
     print('IMAGE_NATIVE_MEMORY_COMPILED', len(selected), len(mappings), size, flush=True)
     return ROOT
 
@@ -272,7 +277,11 @@ def run_native(root):
         if manifest['after'][DEVICES[0]]['vendor']=='0xffff':STOP.write_text('GPU vendor0xffff after state restore; stop GPU work.\n')
         text=(output/'boot.log').read_text(errors='replace')
         manifest['pass']=('IMAGE_STATE_RESTORED' in text and 'L1_RM_CONTEXT cpl=0 mm=none' in text and 'MODELOS_READY' in text and manifest.get('qemu_exit')==0 and before==manifest['after'])
-        if state.get('submissions'):
+        if state.get('request_outputs'):
+            rows=re.findall(r'IMAGE_REQUEST_REPLAY repeat=(\d+) native_tokens=(\d+) stock_prefill_tokens=1 exact=1 elapsed_ns=(\d+)',text)
+            manifest['requests']=[dict(zip(('repeat','native_tokens','elapsed_ns'),map(int,row))) for row in rows]
+            manifest['pass']=manifest['pass'] and len(rows)==4 and all(r['repeat']==i and r['native_tokens']==state['request_outputs']-1 for i,r in enumerate(manifest['requests'])) and 'IMAGE_REQUEST_PASS' in text
+        elif state.get('submissions'):
             match=re.search(r'IMAGE_DECODE_REPLAY token=(\d+) expected=(\d+) exact=(\d+) graph_ns=(\d+) graph_and_sampler_ns=(\d+) tokens=(\d+)',text)
             if match:manifest['decode']=dict(zip(('token','expected','exact','graph_ns','step_ns','tokens'),map(int,match.groups())))
             manifest['pass']=manifest['pass'] and bool(match) and manifest.get('decode',{}).get('exact')==1
