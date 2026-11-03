@@ -94,6 +94,16 @@ elegance is suspect under this focus and must be justified by a measured
 benefit. The perf lane produces the measurement matrix; Claude decides which
 mechanism each lane implements.
 
+### The one serving configuration (quote 63)
+
+Model: Qwen3-0.6B at BF16. Kernels: SGLang 0.5.23's production kernels with the accepted
+tuning from the engine work. Delivery: the capture-restore image from `modelos image build`,
+restored at the original GPU VAs. OS: ModelOS, CPL 0, `mm=none`, no libcuda. "ModelOS" and
+"tuned" are not alternatives: one names the OS, the other the kernels. Stock SGLang on stock
+Linux is the comparison baseline, and stock Linux is where kernels are developed. The
+hand-composed provider, the AlpinDale hybrid and DPS are controls. Running this image behind
+TCP is the current first priority; until then its numbers exclude prefill and TCP.
+
 ### OSDI-level work (quote 57)
 
 The kernel target above is one half of the project. The other half is the OS
