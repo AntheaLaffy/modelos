@@ -8,7 +8,7 @@ R=Path(__file__).resolve().parents[2];model='/workspaces/models/qwen3-0.6b/hf';p
 cmd=[python,'-m','sglang.launch_server','--model-path',model,'--host','127.0.0.1','--port','8000','--dtype','bfloat16','--context-length','8192','--mem-fraction-static','0.85','--max-running-requests','128','--chunked-prefill-size','8192','--attention-backend','triton','--cuda-graph-bs-decode','1','4','16','64']
 env=os.environ.copy();env['ENGINE_MM']=a.variant;env['PYTHONPATH']=str(Path(__file__).parent);env['TORCHINDUCTOR_CACHE_DIR']='/workspaces/engine/cache/inductor';env['TRITON_CACHE_DIR']='/workspaces/engine/cache/triton'
 async def main():
- gate={};result={'variant':a.variant,'boundary':'SGLang own HTTP benchmark, BF16, CUDA Graph; stock Linux 4 vCPU/24 GiB','qualified':False,'rates':[]}
+ gate={};result={'variant':a.variant,'boundary':'SGLang own HTTP benchmark, BF16, CUDA Graph; stock Linux 4 vCPU/24 GiB','qualified':False,'cache_policy':'flush after upstream warmup','rates':[]}
  with (a.out/'server.log').open('w')as log:
   server=subprocess.Popen(cmd,stdout=log,stderr=subprocess.STDOUT,env=env,start_new_session=True)
   try:
@@ -46,7 +46,7 @@ async def main():
      n,out=map(int,shape.split('/'));rows=[]
      for repeat in range(4):
       path=a.out/f'bench-{batch}-{n}-{out}-{repeat}.jsonl'
-      args=[python,'-m','sglang.bench_serving','--backend',backend,'--host','127.0.0.1','--port','8000','--model',model,'--dataset-name','random','--dataset-path','/workspaces/engine/data/ShareGPT.json','--random-input-len',str(n),'--random-output-len',str(out),'--random-range-ratio','1','--num-prompts',str(max(32,batch*2)),'--max-concurrency',str(batch),'--seed',str(57+repeat),'--output-file',str(path)]
+      args=[python,'-m','sglang.bench_serving','--backend',backend,'--host','127.0.0.1','--port','8000','--model',model,'--dataset-name','random','--dataset-path','/workspaces/engine/data/ShareGPT.json','--random-input-len',str(n),'--random-output-len',str(out),'--random-range-ratio','1','--num-prompts',str(max(32,batch*2)),'--max-concurrency',str(batch),'--seed',str(57+repeat),'--flush-cache','--output-file',str(path)]
       if '--disable-tqdm'in help_text:args+=['--disable-tqdm']
       with path.with_suffix('.log').open('w')as f:subprocess.run(args,stdout=f,stderr=subprocess.STDOUT,check=True)
       data=[json.loads(s)for s in path.read_text().splitlines()if s.strip()][-1]
@@ -59,7 +59,7 @@ async def main():
    if a.profile:
     async with aiohttp.ClientSession()as session:
      async with session.post('http://127.0.0.1:8000/start_profile',json={'output_dir':str(a.out/'profile'),'activities':['CPU','GPU'],'with_stack':False})as r:assert r.status==200,await r.text()
-     body={'input_ids':[timed['input_ids']for _ in range(16)],'sampling_params':{'temperature':0,'max_new_tokens':32,'ignore_eos':True}}
+     body={'input_ids':[timed['input_ids']for _ in range(max(map(int,a.batches.split(','))))],'sampling_params':{'temperature':0,'max_new_tokens':32,'ignore_eos':True}}
      async with session.post('http://127.0.0.1:8000/generate',json=body)as r:assert r.status==200,await r.text();await r.read()
      async with session.post('http://127.0.0.1:8000/stop_profile')as r:await r.read()
   finally:

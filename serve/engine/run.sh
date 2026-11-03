@@ -2,7 +2,7 @@
 # Bounded stock-Linux experiment. Reuses the installed SGLang 0.5.23 guest.
 set -euo pipefail
 cd /workspaces/repository
-name=${1:?run name}; variant=${2:?baseline or triton-b16}; reference=${3:-}
+name=${1:?run name}; variant=${2:?baseline or triton-b16}; reference=${3:-}; batches=${4:-16}; shapes=${5:-128/128}
 base=/workspaces/engine
 mkdir -p "$base/jobs" "$base/launch" "$base/data" "$base/home"
 if ! test -s "$base/data/ShareGPT.json"; then
@@ -14,12 +14,12 @@ p=hf_hub_download(repo_id='anon8231489123/ShareGPT_Vicuna_unfiltered',filename='
 shutil.copyfile(p,'/workspaces/engine/data/ShareGPT.json')
 PY
 fi
-python3 - "$name" "$variant" "$reference" <<'PY'
+python3 - "$name" "$variant" "$reference" "$batches" "$shapes" <<'PY'
 import shlex,sys
 from pathlib import Path
-name,variant,reference=sys.argv[1:]
+name,variant,reference,batches,shapes=sys.argv[1:]
 assert name and '/' not in name and name not in ('.','..')
-args=['/workspaces/venvs/perf-sglang/bin/python','/workspaces/repository/serve/engine/bench.py','--variant',variant,'--out','/workspaces/engine/runs/'+name,'--profile']
+args=['/workspaces/venvs/perf-sglang/bin/python','/workspaces/repository/serve/engine/bench.py','--variant',variant,'--out','/workspaces/engine/runs/'+name,'--profile','--batches',batches,'--shapes',shapes]
 if reference:args+=['--reference',reference]
 job='''set -euo pipefail
 export PATH=/workspaces/venvs/perf-sglang/bin:/usr/bin:/bin

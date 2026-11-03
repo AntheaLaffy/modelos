@@ -23,10 +23,13 @@ from 1.335 to .853 ms/forward; matrix call count stays 113.
 
 Run from the Workspace: `bash serve/engine/run.sh NAME baseline`, then
 `bash serve/engine/run.sh NAME2 triton-b16 /workspaces/engine/runs/NAME/gate.json`.
+Optional arguments after the reference are batch CSV and shape CSV.
 Requires the existing perf guest root/initrd/venv and Qwen model. Raw results,
 compiler cache and profiles stay under `/workspaces/engine`; no service persists.
 Server: context/chunk 8192, memory fraction .85, max running 128, Triton attention,
-decode graph buckets 1/4/16/64. No launch or clock overrides.
+decode graph buckets 1/4/16/64. No launch or clock overrides. New comparisons use upstream `--flush-cache` after
+warmup, so prefill rows cannot reuse a previous shape's prefix. The accepted
+8396 result above predates this cache-policy correction; it remains historical.
 
 Next: compare the B16 kernel profile, test production fusion, then extend a winning
 configuration to B4/B1 and prefill shapes. B1/B4/B64 and 64/1, 4096/1 are unmeasured
