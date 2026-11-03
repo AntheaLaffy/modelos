@@ -29,7 +29,7 @@ struct connection {
 };
 static DEFINE_MUTEX(core_lock);
 static DECLARE_WAIT_QUEUE_HEAD(work_wait);
-static struct connection *connections[8];
+static struct connection *connections[16];
 static atomic_t sockets=ATOMIC_INIT(0),pending=ATOMIC_INIT(0);
 static u64 next_session;
 static bool rr;
@@ -102,22 +102,25 @@ int modelos_serve_worker(unsigned int cpu) {
  if((cs&3)||current->mm||current->active_mm!=&init_mm||cpu>=4)return -EINVAL;
  pr_info("SERVE_WORKER cpu=%u cpl=%u mm=none object_owner=%u\n",cpu,cs&3,cpu==0);
  while(!kthread_should_stop()) {
-  struct mos_event e;struct connection *c;int ret;
+  struct mos_event events[16];struct connection *c;int ret,n;
   wait_event_interruptible(work_wait,(cpu==0&&atomic_read(&pending))||kthread_should_stop());
   if(cpu||kthread_should_stop())continue;
-  mutex_lock(&core_lock);ret=mos_advance(&e);
-  c=ret==1?connections[e.handle.slot]:NULL;mutex_unlock(&core_lock);
-  if(ret<0){pr_err("Instance failed; arenas quarantined\n");
-   for(unsigned i=0;i<8;i++){mutex_lock(&core_lock);c=connections[i];connections[i]=NULL;mutex_unlock(&core_lock);
+  mutex_lock(&core_lock);n=mos_advance(events);mutex_unlock(&core_lock);
+  if(n<0){pr_err("Instance failed; arenas quarantined\n");
+   for(unsigned i=0;i<16;i++){mutex_lock(&core_lock);c=connections[i];connections[i]=NULL;mutex_unlock(&core_lock);
     if(c){frame(c->sock,19,c->id,EIO);frame(c->sock,17,c->id,2);kernel_sock_shutdown(c->sock,SHUT_RD);complete(&c->finished);}}
    atomic_set(&pending,0);continue;}
-  if(!c){cond_resched();continue;}
+  for(int i=0;i<n;i++){
+  struct mos_event e=events[i];
+  mutex_lock(&core_lock);c=connections[e.handle.slot];mutex_unlock(&core_lock);
+  if(!c)continue;
   if(e.cancelled){finished(c,1);continue;}
   ret=frame(c->sock,16,c->id,e.token);
   mutex_lock(&core_lock);
   if(ret)mos_cancel(c->session,c->handle);else ret=mos_ack(c->session,c->handle,ktime_get_ns());
   mutex_unlock(&core_lock);
   if(!ret&&e.terminal)finished(c,0);
+  }
   cond_resched();
  }
  return 0;

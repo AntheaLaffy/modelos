@@ -10,7 +10,7 @@ extern "C" {
     fn mos_engine_reserve(w: *const Work, prompt: *const u32) -> i32;
     fn mos_engine_batch(phase: u32, w: *const Work, out: *mut u32) -> i32;
     fn mos_engine_release(w: *const Work) -> i32;
-    fn mos_engine_prefix(op:u32,w:*const Work)->i32;
+    fn mos_engine_prefix(op: u32, w: *const Work) -> i32;
     fn mos_engine_unload() -> i32;
     fn mos_panic() -> !;
 }
@@ -39,7 +39,9 @@ impl Engine for Gpu {
     fn release(&mut self, w: Work) -> Result<()> {
         checked(unsafe { mos_engine_release(&w) })
     }
-    fn prefix(&mut self,op:PrefixOp,w:Work)->Result<()> {checked(unsafe{mos_engine_prefix(op as u32,&w)})}
+    fn prefix(&mut self, op: PrefixOp, w: Work) -> Result<()> {
+        checked(unsafe { mos_engine_prefix(op as u32, &w) })
+    }
     fn unload(&mut self) -> Result<()> {
         checked(unsafe { mos_engine_unload() })
     }
@@ -100,7 +102,7 @@ pub unsafe extern "C" fn mos_admit(
     match service().admit(
         Admission {
             session,
-            sharing_scope:1, // one explicitly trusted service-wide sharing domain
+            sharing_scope: 1, // one explicitly trusted service-wide sharing domain
             request: id,
             output: budget,
             first_deadline: now.saturating_add(1_000_000_000),
@@ -124,7 +126,12 @@ pub unsafe extern "C" fn mos_advance(out: *mut Event) -> i32 {
             out.write(events[0].unwrap());
             1
         }
-        Ok(_) => -22,
+        Ok(n) => {
+            for (i, event) in events[..n].iter().enumerate() {
+                out.add(i).write(event.unwrap());
+            }
+            n as i32
+        }
         Err(e) => errno::<()>(Err(e)),
     }
 }
@@ -152,9 +159,23 @@ pub unsafe extern "C" fn mos_stop() -> i32 {
     errno(s.retire())
 }
 #[no_mangle]
-pub unsafe extern "C" fn mos_prefix_configure(enabled:u32)->i32 {errno(service().configure_prefix(enabled!=0))}
+pub unsafe extern "C" fn mos_prefix_configure(enabled: u32) -> i32 {
+    errno(service().configure_prefix(enabled != 0))
+}
 #[no_mangle]
-pub unsafe extern "C" fn mos_prefix_stats(out:*mut PrefixStats){out.write(service().prefix_stats());}
+pub unsafe extern "C" fn mos_prefix_layout(
+    enabled: u32,
+    tokens: u32,
+    max_prompt: u32,
+    host: u64,
+    device: u64,
+) -> i32 {
+    errno(service().configure_prefix_layout(enabled != 0, tokens, max_prompt, host, device))
+}
+#[no_mangle]
+pub unsafe extern "C" fn mos_prefix_stats(out: *mut PrefixStats) {
+    out.write(service().prefix_stats());
+}
 #[panic_handler]
 fn panic(_: &core::panic::PanicInfo<'_>) -> ! {
     unsafe { mos_panic() }

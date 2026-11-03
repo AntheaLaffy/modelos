@@ -88,8 +88,8 @@ Publication happens after the first 64-token prefill quantum and before decode
 can transpose the KV. The cache owns 14 MiB of valid prefix data inside one
 512-MiB arena reservation. Hits skip exactly one prefill quantum. Uncertain
 copies quarantine ownership; a scope/token mismatch cannot hit. CPU contracts
-cover these cases. Q59 stopped this direction before a GPU pair ran. The prototype remains
-disabled by default and unqualified; prefix reuse is available in user space.
+cover these cases. Q60 restores this as a service feature; it is not an OS
+performance result. The default Alpin mode remains explicit until GPU qualification.
 
 The native path rebinds the **existing** `modelos_upload` cubin into 56 chained
 copy nodes; no GPU instruction bytes change. KV begins at 8 modulo 16 bytes;
@@ -163,3 +163,46 @@ SGLang/model-image comparison has different arithmetic/initialization stacks;
 the minimal C same-cubin control is needed before attributing the gap to the OS.
 Logs and host-clock event timestamps go only to `/workspaces/logs/core-cold/`
 and `/workspaces/logs/core/`. Kernels retain GPU priority, one guest per lock.
+
+
+## Production admission and prefix parity (Q60)
+
+`bash serve/core/production-build.sh PRIVATE_ROOT QUALIFIED_BUNDLE` reuses
+serve's pushed production installer and unchanged submit/fence path. Core's
+adapter edits only generated private sources, never serve/kernels tracked code.
+The Rust table/event ABI supports up to 16 Requests; the admitted Image's
+host/device budget and backend batch size cap actual arena IDs. Slots rotate
+on retirement. A transport must allocate space for 16 `mos_event` entries.
+
+For B4/B16, Rust selects new prefill work between fenced decode steps; no
+transport or Engine cohort-ready wait controls admission. The existing captured
+prefill still processes full physical rows. The adapter keeps each owner's
+prompt at a stable row, recomputes the immutable prompt KV of still-live
+Requests and preserves their separate decode suffix slots. Padded rows own
+separate scratch slots. This conservative refill adds prefill work; it does
+not pretend the captured kernels support arbitrary ragged prefill. Current
+batched capture accepts only 128-token prompts. B16 integration is not yet GPU
+qualified. Serve owns launch optimization; kernels owns additional prefill shapes.
+
+For B1, `mos_prefix_layout(enabled, 3, 127, 0, 0)` moves the previously
+engine-local three-token cache key and reuse decision into Rust. Zero extra
+bytes denotes an already charged in-place Image pool with one mutable suffix;
+core rejects this mode with concurrent writers. The backend receives only
+Publish/Restore operations and the Request's resumed position. Full 128-token
+prefill has no captured p3 frame and invalidates that cached key before it can
+overwrite prefix KV. Scope/token mismatches cannot reuse it. The Alpin 64-token
+private-copy feature from `2ec6f9c` remains available, without placement experiments.
+This is a bounded cache entry, not a general multi-entry radix tree.
+
+CPU milestone: 10 contracts pass, including 16-way refill while an older Request
+decodes and in-place cache invalidation by an uncacheable full prefill. These
+checks establish ownership behavior, not GPU correctness or throughput parity.
+Native production and restored Alpin cache smoke runs must pass before service
+qualification. See the short results table in `docs/osdi/abstractions.md`.
+
+Cold startup: one ModelOS VM reached its first correct token in **7.846 s**
+(VM spawn through host token arrival, four vCPUs/24 GiB), with 576/576 exact
+outputs across 128/128 plus five streams. The first stock control failed because
+the guest explicitly mounted workspace read-only. The harness now mounts only
+its workspace writable; the reference root stays read-only. Remaining cold
+controls are requeued, yielding to serve and kernels. No comparative gain yet.

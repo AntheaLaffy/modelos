@@ -45,8 +45,8 @@ fn instance(policy: Policy, batch: usize) -> Instance<Cpu> {
     let mut image = Image::candidate(
         id,
         Envelope {
-            host: 100,
-            device: 100,
+            host: 20 + 10 * batch.max(8) as u64,
+            device: 20 + 10 * batch.max(8) as u64,
             weights_host: 20,
             weights_device: 20,
             request_host: 10,
@@ -232,4 +232,62 @@ fn disabled_prefix_control_reserves_identical_capacity() {
     }
     assert_eq!(c.admit(admission(8, 1), &[1]), Err(Error::Capacity));
     assert_eq!(c.accounting().host, 100);
+}
+
+#[test]
+fn continuous_batch_refills_while_an_older_request_decodes() {
+    let mut c = instance(Policy::Deadline, 16);
+    c.image.bounds.host = 180;
+    c.image.bounds.device = 180;
+    let mut first = admission(1, 100);
+    first.output = 4;
+    let h = c.admit(first, &[1; 4]).unwrap();
+    let mut events = [None; SLOTS];
+    assert_eq!(c.advance(&mut events), Ok(1));
+    c.acknowledge(1, h, 1).unwrap();
+    for id in 2..=16 {
+        c.admit(admission(id, 1), &[2; 4]).unwrap();
+    }
+    assert_eq!(c.accounting().live, 16);
+    assert_eq!(c.advance(&mut events), Ok(15)); // admit into the running service
+    for e in events.iter().flatten() {
+        c.acknowledge(e.session, e.handle, 2).unwrap();
+    }
+    assert_eq!(c.advance(&mut events), Ok(16)); // newcomers join the older decoder
+    assert!(events
+        .iter()
+        .flatten()
+        .any(|e| e.handle == h && e.sequence == 2));
+    for e in events.iter().flatten() {
+        c.acknowledge(e.session, e.handle, 3).unwrap();
+        if e.terminal {
+            c.acknowledge(e.session, e.handle, 3).unwrap();
+        }
+    }
+    let newcomer = c.admit(admission(17, 1), &[3; 4]).unwrap();
+    assert_ne!(newcomer, h);
+    assert_eq!(c.accounting().released, 15);
+    assert_eq!(c.advance(&mut events), Ok(1));
+    assert_eq!(events[0].unwrap().handle, newcomer);
+}
+
+#[test]
+fn captured_in_place_prefix_is_owned_and_invalidated_by_full_prefill() {
+    let mut c = instance(Policy::Deadline, 1);
+    c.image.bounds.host = 30;
+    c.image.bounds.device = 30;
+    c.configure_prefix_layout(true, 3, 8, 0, 0).unwrap();
+    let h = c.admit(admission(1, 1), &[1; 8]).unwrap();
+    finish(&mut c, h);
+    let h = c.admit(admission(2, 1), &[1; 8]).unwrap();
+    assert_eq!(c.requests[h.slot as usize].unwrap().position, 3);
+    finish(&mut c, h);
+    assert_eq!(c.prefix_stats().skipped_tokens, 3);
+    // A full-length graph has no captured p3 suffix and overwrites prefix KV.
+    let h = c.admit(admission(3, 1), &[2; 16]).unwrap();
+    finish(&mut c, h);
+    let h = c.admit(admission(4, 1), &[1; 8]).unwrap();
+    assert_eq!(c.requests[h.slot as usize].unwrap().position, 0);
+    finish(&mut c, h);
+    assert_eq!(c.prefix_stats().hits, 1);
 }

@@ -19,7 +19,7 @@ for f in files:
    digest.update(block)
  host_files.append(dict(file=str(f),sha256=digest.hexdigest()))
 bootroot=run/'init-root';shutil.copytree('/workspaces/build/core-linux-control/root',bootroot,symlinks=True)
-init=(bootroot/'init').read_text();start=init.index('chroot /sysroot /usr/bin/taskset')
+init=(bootroot/'init').read_text().replace('cache=loose,ro workspace', 'cache=loose workspace');start=init.index('chroot /sysroot /usr/bin/taskset')
 init=init[:start]+f'''export LD_LIBRARY_PATH=/workspaces/venvs/perf-sglang/lib/python3.12/site-packages/nvidia/cu13/lib:/workspaces/venvs/perf-sglang/lib/python3.12/site-packages/torch/lib:/usr/lib
 chroot /sysroot /workspaces/venvs/perf-sglang/bin/python {repo}/serve/core/cold-service.py {run} --profile {a.profile} --system {a.system}
 status=$?

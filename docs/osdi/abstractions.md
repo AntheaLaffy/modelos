@@ -19,12 +19,13 @@ Prior deadline/round-robin SLO goodput: ModelOS **917.0/853.3**, Linux
 **926.1/860.6 tok/s**. All five streams pass TTFT <=1 s / ITL <=50 ms.
 The approximately 7.5% gain on both is **not C1**
 ([full prior table](https://github.com/yunwei37/modelos/blob/d90ddd8/docs/osdi/abstractions.md)).
-KV/prefix work is stopped: SGLang radix caching already provides the policy.
-The prefix prototype is disabled/unqualified; no GPU result is credited.
+Continuous admission and prefix caching are required service features (Q60),
+not C1: stock SGLang already provides both. The Rust core owns admission, exact
+scope/token keys, publication, invalidation and lifetime; GPU qualification is pending.
 
 | New candidate | Boundary / control | Result |
 | --- | --- | --- |
-| Cold Model Image | VM spawn to first correct token; reserved RAM versus cached stock-user-space weights. Include same-cubin C loader and tuned SGLang. | Pending kernels-first GPU access. |
+| Cold Model Image | VM spawn to first correct token; reserved RAM versus cached stock-user-space weights. Include same-cubin C loader and tuned SGLang. | **7.846 s ModelOS**, 576/576 correct tokens; stock control failed on guest read-only mount, fixed and requeued. No speedup yet. |
 | Warm service restart | Full process/context recreation, page/compiler cache retained. TCP reconnect does not count. | Stock harness ready; ModelOS restart operation absent. |
 | Launch maintenance | Same cubins; one QMD/pushbuffer change; decode ms/step and actual memory clock. | Unmeasured. |
 | GPU mappings | Same stream/decode, direct PTE change versus supported CUDA VMM controls. | Unmeasured. |

@@ -26,6 +26,7 @@ int modelos_serve_network(void *unused);
 #endif
 struct mos_prefix_stats {u64 hits,publishes,skipped_tokens;};
 int mos_prefix_configure(u32 enabled);
+int mos_prefix_layout(u32 enabled,u32 tokens,u32 max_prompt,u64 host,u64 device);
 void mos_prefix_stats(struct mos_prefix_stats *out);
 int mos_engine_prefix(u32 op,const struct mos_work *w);
 int mos_init(u32 round_robin);

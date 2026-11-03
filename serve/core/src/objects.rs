@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! Allocation-free model ownership; the caller serializes core entry.
-pub const SLOTS: usize = 8;
+pub const SLOTS: usize = 16;
 pub const PREFIX_TOKENS: usize = 64;
 #[derive(Clone, Copy, Debug)]
 #[repr(u32)]
@@ -17,6 +17,10 @@ struct PrefixKey {
 }
 struct PrefixCache {
     enabled: bool,
+    tokens: u32,
+    max_prompt: u32,
+    host: u64,
+    device: u64,
     key: Option<PrefixKey>,
     hits: u64,
     publishes: u64,
@@ -236,6 +240,8 @@ pub struct Instance<E: Engine> {
     requests: [Option<Request>; SLOTS],
     generations: [u32; SLOTS],
     cursor: usize,
+    admission_cursor: usize,
+    request_slots: usize,
     accounting: Accounting,
     prefix: Option<PrefixCache>,
 }
@@ -251,6 +257,20 @@ impl<E: Engine> Instance<E> {
             device: image.bounds.weights_device,
             ..Accounting::default()
         };
+        let b = image.bounds;
+        let host_slots = if b.request_host == 0 {
+            SLOTS as u64
+        } else {
+            (b.host - b.weights_host) / b.request_host
+        };
+        let device_slots = if b.request_device == 0 {
+            SLOTS as u64
+        } else {
+            (b.device - b.weights_device) / b.request_device
+        };
+        let request_slots = (host_slots.min(device_slots) as usize)
+            .min(b.max_batch.max(8))
+            .min(SLOTS);
         Ok(Self {
             image,
             engine,
@@ -259,55 +279,94 @@ impl<E: Engine> Instance<E> {
             requests: [None; SLOTS],
             generations: [0; SLOTS],
             cursor: 0,
+            admission_cursor: 0,
+            request_slots,
             accounting,
             prefix: None,
         })
     }
-    /// A reserved cache slot is charged even for the disabled-policy control.
-    /// This keeps the admission/capacity envelope identical in the ablation.
+    /// Compatibility layout: one private arena, one immutable 64-token entry.
     pub fn configure_prefix(&mut self, enabled: bool) -> Result<()> {
+        let b = self.image.bounds;
+        self.configure_prefix_layout(
+            enabled,
+            PREFIX_TOKENS as u32,
+            b.max_prompt,
+            b.request_host,
+            b.request_device,
+        )
+    }
+    /// Engine-declared cache storage. A captured in-place immutable prefix may
+    /// charge zero extra bytes when its storage is already in the Image pool.
+    /// max_prompt excludes lengths for which the engine has no suffix frame.
+    pub fn configure_prefix_layout(
+        &mut self,
+        enabled: bool,
+        tokens: u32,
+        max_prompt: u32,
+        host_bytes: u64,
+        device_bytes: u64,
+    ) -> Result<()> {
         if self.state != InstanceState::Ready
             || self.accounting.live != 0
             || self.prefix.is_some()
-            || self.image.bounds.prefill_quantum != PREFIX_TOKENS as u32
+            || self.request_slots == 0
+            || tokens == 0
+            || tokens as usize > PREFIX_TOKENS
+            || (enabled && max_prompt <= tokens)
+            || max_prompt > self.image.bounds.max_prompt
         {
             return Err(Error::State);
         }
         let b = self.image.bounds;
+        // In-place storage has one mutable suffix; sharing its prefix across
+        // overlapping writers would violate cache ownership.
+        if host_bytes == 0
+            && device_bytes == 0
+            && b.request_host <= b.host.saturating_sub(b.weights_host) / 2
+            && b.request_device <= b.device.saturating_sub(b.weights_device) / 2
+        {
+            return Err(Error::Invalid);
+        }
         let host = self
             .accounting
             .host
-            .checked_add(b.request_host)
+            .checked_add(host_bytes)
             .ok_or(Error::Capacity)?;
         let device = self
             .accounting
             .device
-            .checked_add(b.request_device)
+            .checked_add(device_bytes)
             .ok_or(Error::Capacity)?;
         if host > b.host || device > b.device {
             return Err(Error::Capacity);
         }
-        self.engine.prefix(PrefixOp::Reserve, Self::cache_work())?;
+        self.engine
+            .prefix(PrefixOp::Reserve, self.cache_work(tokens))?;
         self.accounting.host = host;
         self.accounting.device = device;
         self.prefix = Some(PrefixCache {
             enabled,
+            tokens,
+            max_prompt,
+            host: host_bytes,
+            device: device_bytes,
             key: None,
             hits: 0,
             publishes: 0,
         });
         Ok(())
     }
-    fn cache_work() -> Work {
+    fn cache_work(&self, tokens: u32) -> Work {
         Work {
             handle: Handle {
-                slot: (SLOTS - 1) as u32,
+                slot: (self.request_slots - 1) as u32,
                 generation: 1,
             },
             request: u32::MAX,
             position: 0,
             token: 0,
-            count: PREFIX_TOKENS as u32,
+            count: tokens,
         }
     }
     pub fn prefix_stats(&self) -> PrefixStats {
@@ -315,7 +374,7 @@ impl<E: Engine> Instance<E> {
             Some(c) => PrefixStats {
                 hits: c.hits,
                 publishes: c.publishes,
-                skipped_tokens: c.hits * PREFIX_TOKENS as u64,
+                skipped_tokens: c.hits * c.tokens as u64,
             },
             None => PrefixStats::default(),
         }
@@ -366,11 +425,14 @@ impl<E: Engine> Instance<E> {
         if host > b.host || device > b.device {
             return Err(Error::Capacity);
         }
-        let slot = (0..if self.prefix.is_some() {
-            SLOTS - 1
-        } else {
-            SLOTS
-        })
+        let limit = self.request_slots
+            - usize::from(
+                self.prefix
+                    .as_ref()
+                    .is_some_and(|c| c.host != 0 || c.device != 0),
+            );
+        let slot = (0..limit)
+            .map(|offset| (self.admission_cursor + offset) % limit)
             .find(|i| self.requests[*i].is_none() && self.generations[*i] < u32::MAX)
             .ok_or(Error::Capacity)?;
         self.generations[slot] += 1; // never wrap a stale capability back into validity
@@ -378,9 +440,15 @@ impl<E: Engine> Instance<E> {
             slot: slot as u32,
             generation: self.generations[slot],
         };
-        let prefix = if a.sharing_scope != 0 && prompt.len() > PREFIX_TOKENS {
+        let prefix = if a.sharing_scope != 0
+            && self
+                .prefix
+                .as_ref()
+                .is_some_and(|c| n > c.tokens && n <= c.max_prompt)
+        {
             let mut tokens = [0; PREFIX_TOKENS];
-            tokens.copy_from_slice(&prompt[..PREFIX_TOKENS]);
+            let count = self.prefix.as_ref().unwrap().tokens as usize;
+            tokens[..count].copy_from_slice(&prompt[..count]);
             Some(PrefixKey {
                 scope: a.sharing_scope,
                 tokens,
@@ -401,6 +469,7 @@ impl<E: Engine> Instance<E> {
         };
         self.engine.reserve(r.work(), prompt, a.output)?;
         self.requests[slot] = Some(r);
+        self.admission_cursor = (slot + 1) % limit;
         self.accounting.live += 1;
         self.accounting.admitted += 1;
         self.accounting.peak = self.accounting.peak.max(self.accounting.live);
@@ -418,7 +487,7 @@ impl<E: Engine> Instance<E> {
                 return Err(Error::Quarantined);
             }
             let r = self.requests[slot].as_mut().unwrap();
-            r.position = PREFIX_TOKENS as u32;
+            r.position = self.prefix.as_ref().unwrap().tokens;
             r.state = RequestState::Prefill;
             self.prefix.as_mut().unwrap().hits += 1;
         }
@@ -560,6 +629,16 @@ impl<E: Engine> Instance<E> {
                 }
             }
         }
+        if phase == Phase::Prefill {
+            if let Some(cache) = self.prefix.as_mut() {
+                if cache.host == 0
+                    && cache.device == 0
+                    && batch[..n].iter().any(|w| w.position < cache.tokens)
+                {
+                    cache.key = None; // even uncacheable prompts overwrite this pool
+                }
+            }
+        }
         let mut output = [u32::MAX; SLOTS];
         if self
             .engine
@@ -587,8 +666,10 @@ impl<E: Engine> Instance<E> {
                 r.position + 1
             };
             if phase == Phase::Prefill
-                && r.position == PREFIX_TOKENS as u32
-                && r.position < r.prompt
+                && self
+                    .prefix
+                    .as_ref()
+                    .is_some_and(|c| w.position < c.tokens && r.position >= c.tokens)
                 && r.prefix.is_some()
                 && self.prefix.as_ref().is_some_and(|c| c.enabled)
             {
@@ -644,15 +725,18 @@ impl<E: Engine> Instance<E> {
         if self.prefix.is_some() {
             if self
                 .engine
-                .prefix(PrefixOp::Release, Self::cache_work())
+                .prefix(
+                    PrefixOp::Release,
+                    self.cache_work(self.prefix.as_ref().unwrap().tokens),
+                )
                 .is_err()
             {
                 self.state = InstanceState::Failed;
                 return Err(Error::Quarantined);
             }
-            self.prefix = None;
-            self.accounting.host -= self.image.bounds.request_host;
-            self.accounting.device -= self.image.bounds.request_device;
+            let cache = self.prefix.take().unwrap();
+            self.accounting.host -= cache.host;
+            self.accounting.device -= cache.device;
         }
         if self.engine.unload().is_err() {
             self.state = InstanceState::Failed;
