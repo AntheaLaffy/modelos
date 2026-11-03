@@ -71,4 +71,8 @@ Optional warp dependency:
 Run bash serve/engine/run.sh NAME VARIANT REFERENCE_GATE BATCH_CSV SHAPE_CSV FEATURES.
 First run baseline for the stock oracle. Each job freezes its Python source;
 the wrapper holds /workspaces/gpu.lock and checks the GPU before/after the guest.
-Next: B4 non-attention GEMMs; keep at most one GPU job queued.
+Next: exact greedy head screening and fewer weight passes; stop GEMM-selection swaps.
+Keep at most one GPU job queued.
+
+B16 [decode accounting](ACCOUNTING.md): 1.522 ms GPU, 1.548 GB read at context 193;
+body / attention / head .768 / .317 / .188 ms. HTTP equivalent remains 1.737 ms.
