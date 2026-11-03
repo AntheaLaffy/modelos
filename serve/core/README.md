@@ -293,3 +293,28 @@ zero warm disk reads; NVMe-only bypass cannot remove those RAM-to-GPU copies
 remains bounded by the supplied 1.263x idle-fill ceiling and is available as a
 user-space policy. No exclusive OS information or process-model impossibility
 has been established there; do not port a Flash engine solely for this bound.
+
+
+Below-Graph diagnostic (no new kernels):
+
+```sh
+bash serve/core/production-build.sh PRIVATE_ROOT QUALIFIED_BUNDLE launch-control
+bash serve/core/run-short.sh launch --root PRIVATE_ROOT --skip-invalidate 0
+bash serve/core/run-short.sh launch --root PRIVATE_ROOT --skip-invalidate 472
+```
+
+The control uses serve's unchanged cached VRAM plans and its HTTP/TCP token
+gate/timers. The ablation clears only QMD v05 bit 472 (texture-header invalidate)
+on dependent decode nodes; the root remains unchanged. Kernel bytes and graph
+edges are identical. These GPU trials are pending, not a below-Graph result.
+Serve's existing constant-cache trials already showed no useful improvement,
+so this controller does not queue a duplicate. Every job releases gpu.lock;
+the single controller queues one guest at a time and yields to serve/kernels.
+
+The first decode Request also brackets a retained-RM PMUMON clock query
+(SDK control 0x20801037). It records timestamped programmed DRAM/GPC kHz during
+decode, not an effective-clock counter; unsupported/empty samples remain a
+measurement blocker. Subsequent timed Requests do not query RM. The generated
+native C objects/link compile; only actual GPU completion can qualify the knob
+and clock samples. A positive result still needs the same engine's tuned
+stock CUDA Graph control at the same timing boundary and clock state.

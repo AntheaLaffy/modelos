@@ -30,6 +30,7 @@ p=Path(sys.argv[1])/'linux/init/modelos_l1/production-engine.h'
 s=p.read_text().replace('READ_ONCE(*(NvU64 *)((char *)c->r->host.cpu+0xf00000+PRODUCTION_META_IDS+(phase?row:work[row].handle.slot)*8))', 'metadata_token(c,phase?row:work[row].handle.slot)')
 p.write_text(s)
 PYCODE
+if [ "${3:-}" = launch-control ];then python3 "$repo/serve/core/launch-control.py" "$root";fi
 src=$root/linux;out=$root/native;nv=/workspaces/src/nvidia-modelos
 "$src/scripts/config" --file "$out/.config" -e MODELOS_SERVE -e MODELOS_L1_TCP
 make -C "$src" O="$out" LLVM=1 olddefconfig

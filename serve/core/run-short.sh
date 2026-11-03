@@ -6,6 +6,7 @@ entry=smoke.py
 python=python3
 if [ "${1:-}" = cold ];then entry=cold-start.py;shift;fi
 if [ "${1:-}" = production ];then entry=production-smoke.py;python=/workspaces/venvs/perf-sglang/bin/python;shift;fi
+if [ "${1:-}" = launch ];then entry=launch-smoke.py;python=/workspaces/venvs/perf-sglang/bin/python;shift;fi
 while :; do
  if pgrep -f 'python[0-9.]* .*serve/(kernels|gpu-l1/production)/.*' >/dev/null;then sleep 5;continue;fi
  (
