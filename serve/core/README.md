@@ -224,3 +224,12 @@ checks 128/128 plus the five original short profiles, then overwrites the cached
 pool with full prefill and requires a miss/rebuild. The three-token suffix plan
 is selected in Rust before Engine reserve, so captured p3-only profiles can be
 admitted without the backend making a cache/admission decision.
+
+Serve handoff: the pushed HTTP gateway still requires
+`len(prompts) == capacity`. Core's continuous gate deliberately uses the existing
+TCP object interface, where independent arrivals are admitted. Serve must allow
+individual HTTP arrivals and consume this object adapter before HTTP continuous
+batching can be claimed. The current bounded prefix entries also do not replace
+SGLang's multi-entry radix cache; additional captured prefix/suffix shapes and
+backend storage are required for broader coverage. No launch optimization or
+kernel change is included in this core patch.
