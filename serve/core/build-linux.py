@@ -36,8 +36,8 @@ for name in ['dev','proc','sys','sysroot']:(init/name).mkdir(exist_ok=True)
 script=(repo/'serve/gpu-l1/throughput/thin-init.sh').read_text()
 for module in ['drm','nvidia','nvidia-uvm']:script=script.replace('/sysroot/'+module+'.ko','/'+module+'.ko')
 start=script.index('if [ "${L1_NO_RECORD:-0}"')
-script=script[:start]+'for m in failover net_failover virtio_net;do insmod /$m.ko || poweroff -f;done\n/bin/busybox ip link set eth0 up\n/bin/busybox ip addr add 10.0.2.15/24 dev eth0\n'+f'chroot /sysroot /usr/bin/taskset -c 0 {b}/server "$CORE_POLICY"\nstatus=$?\necho CORE_LINUX_EXIT=$status\npoweroff -f\n'
-script=script.replace('for arg in $(cat /proc/cmdline);do case "$arg" in','for arg in $(cat /proc/cmdline);do case "$arg" in\n modelos_core_policy=*) export CORE_POLICY=${arg#*=};;')
+script=script[:start]+'for m in failover net_failover virtio_net;do insmod /$m.ko || poweroff -f;done\n/bin/busybox ip link set eth0 up\n/bin/busybox ip addr add 10.0.2.15/24 dev eth0\n'+f'chroot /sysroot /usr/bin/taskset -c 0 {b}/server "$CORE_POLICY" "${{CORE_PREFIX:-none}}"\nstatus=$?\necho CORE_LINUX_EXIT=$status\npoweroff -f\n'
+script=script.replace('for arg in $(cat /proc/cmdline);do case "$arg" in','for arg in $(cat /proc/cmdline);do case "$arg" in\n modelos_core_prefix=*) export CORE_PREFIX=${arg#*=};;\n modelos_core_policy=*) export CORE_POLICY=${arg#*=};;')
 (init/'init').write_text(script);(init/'init').chmod(0o755)
 subprocess.run(['bash','-c','cd "$1"; find . -print0 | cpio --null -o -H newc 2>/dev/null | gzip -n -1 > "$2"','bash',str(init),str(b/'init.cpio.gz')],check=True)
 manifest={'server':hashlib.file_digest((b/'server').open('rb'),'sha256').hexdigest(),'objects':hashlib.file_digest((src/'src/objects.rs').open('rb'),'sha256').hexdigest(),'bridge':hashlib.file_digest((src/'kernel.rs').open('rb'),'sha256').hexdigest(),'linux_source':hashlib.file_digest((root/'linux.c').open('rb'),'sha256').hexdigest(),'modules':graph['modules'],'model':model['original_sha256']}

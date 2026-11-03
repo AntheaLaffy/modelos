@@ -2,7 +2,7 @@
 """Caller holds /workspaces/gpu.lock. Only short checked streams; logs outside Git."""
 import argparse,concurrent.futures,hashlib,json,os,socket,struct,subprocess,time
 from pathlib import Path
-p=argparse.ArgumentParser();p.add_argument('--policy',choices=['deadline','round-robin'],default='deadline');p.add_argument('--linux',action='store_true');a=p.parse_args()
+p=argparse.ArgumentParser();p.add_argument('--policy',choices=['deadline','round-robin'],default='deadline');p.add_argument('--linux',action='store_true');p.add_argument('--prefix',choices=['none','off','device'],default='none');a=p.parse_args()
 repo=Path(__file__).resolve().parents[2];build=Path('/workspaces/build/core-kernel')
 os.environ.update(L1_GATE='tcp',L1_KERNEL_BUILD=str(build),L1_UEFI='1',L1_GUEST_MIB='8192')
 # Reuse the device/firmware/weight placement contract, not its long test matrix
@@ -21,7 +21,8 @@ if a.linux:
     args+=['-initrd','/workspaces/build/core-linux-control/init.cpio.gz',
         '-virtfs','local,path=/workspaces/build/perf/root,mount_tag=reference,security_model=none,readonly=on',
         '-virtfs','local,path=/workspaces,mount_tag=workspace,security_model=none,readonly=on']
-out=Path('/workspaces/logs/core')/(time.strftime('%Y%m%dT%H%M%SZ',time.gmtime())+'-'+('linux-' if a.linux else 'modelos-')+a.policy);out.mkdir(parents=True)
+if a.prefix!='none':args[args.index('-append')+1]+=' modelos_core_prefix='+a.prefix
+out=Path('/workspaces/logs/core')/(time.strftime('%Y%m%dT%H%M%SZ',time.gmtime())+'-'+('linux-' if a.linux else 'modelos-')+a.policy+'-prefix-'+a.prefix);out.mkdir(parents=True)
 port=ns['port'];qmp=ns['qmp'];boot=out/'boot.log'
 MAGIC=0x31534f4d
 
@@ -52,10 +53,10 @@ def request(case,request_id,due=None,connected=None):
 def control(op):
     with socket.create_connection(('127.0.0.1',port),timeout=20) as s:
         s.sendall(struct.pack('<IIII',MAGIC,op,999,0));h=struct.unpack('<IIII',exact(s,16))
-        if op==3:return dict(zip(['live','arena_bytes','admitted','released','peak','user_tasks','steps','unused1','unused2','unused3'],struct.unpack('<10Q',exact(s,80))))
+        if op==3:return dict(zip(['live','arena_bytes','admitted','released','peak','user_tasks','steps','prefix_hits','prefix_publishes','prefix_skipped'],struct.unpack('<10Q',exact(s,80))))
         assert h==(MAGIC,17,999,0),h
 
-record={'policy':a.policy,'system':'linux' if a.linux else 'modelos','command':args,'image_sha256':hashlib.sha256(Path(args[args.index('-kernel')+1]).read_bytes()).hexdigest()}
+record={'policy':a.policy,'prefix':a.prefix,'system':'linux' if a.linux else 'modelos','command':args,'image_sha256':hashlib.sha256(Path(args[args.index('-kernel')+1]).read_bytes()).hexdigest()}
 record['controller_sha256']=hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
 record['modules']={n:hashlib.sha256((Path('/workspaces/build/gpu-serve/throughput/alpin-hybrid')/n).read_bytes()).hexdigest() for n in ['parallel.cubin','prefill.cubin']}
 if a.linux:
@@ -84,6 +85,8 @@ with boot.open('w') as log:
         record['arrival_skew_seconds']=max(r['start'] for r in record['mixed'])-min(r['start'] for r in record['mixed'])
         record['stats']=control(3);assert record['stats']['live']==0 and record['stats']['admitted']==record['stats']['released']==7
         assert record['stats']['peak']==5,'mixed cohort was not concurrently admitted'
+        assert record['stats']['prefix_hits']==(1 if a.prefix=='device' else 0)
+        assert record['stats']['prefix_skipped']==(64 if a.prefix=='device' else 0)
         control(4)
         record['pass']=True
     except BaseException as e:

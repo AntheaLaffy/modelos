@@ -1,6 +1,7 @@
 use super::*;
 struct Cpu {
     fail: bool,
+    copies: [u32; 4],
 }
 impl Engine for Cpu {
     fn load(&mut self, _: &Image) -> Result<()> {
@@ -20,6 +21,14 @@ impl Engine for Cpu {
     }
     fn release(&mut self, _: Work) -> Result<()> {
         Ok(())
+    }
+    fn prefix(&mut self, op: PrefixOp, _: Work) -> Result<()> {
+        self.copies[op as usize] += 1;
+        if self.fail {
+            Err(Error::Engine)
+        } else {
+            Ok(())
+        }
     }
     fn unload(&mut self) -> Result<()> {
         Ok(())
@@ -51,11 +60,20 @@ fn instance(policy: Policy, batch: usize) -> Instance<Cpu> {
         },
     );
     image.validate(id).unwrap();
-    Instance::load(image, Cpu { fail: false }, policy).unwrap()
+    Instance::load(
+        image,
+        Cpu {
+            fail: false,
+            copies: [0; 4],
+        },
+        policy,
+    )
+    .unwrap()
 }
 fn admission(request: u32, deadline: u64) -> Admission {
     Admission {
         session: 1,
+        sharing_scope: 1,
         request,
         output: 2,
         first_deadline: deadline,
@@ -148,4 +166,70 @@ fn prefill_chunks_yield_to_admitted_decode_deadlines() {
     assert_eq!(c.advance(&mut events), Ok(1));
     assert_eq!(events[0].unwrap().handle, long);
     assert_eq!(c.accounting().steps, 6);
+}
+
+fn prefix_instance() -> Instance<Cpu> {
+    let mut c = instance(Policy::Deadline, 1);
+    c.image.bounds.max_prompt = 128;
+    c.image.bounds.max_sequence = 256;
+    c.configure_prefix(true).unwrap();
+    c
+}
+fn finish(c: &mut Instance<Cpu>, h: Handle) {
+    let mut e = [None; SLOTS];
+    while c.request_state(1, h).unwrap() != RequestState::Done {
+        c.advance(&mut e).unwrap();
+        if e[0].is_some() {
+            c.acknowledge(1, h, 1).unwrap();
+        }
+    }
+    c.acknowledge(1, h, 1).unwrap();
+}
+#[test]
+fn immutable_prefix_hits_are_scope_and_token_bound() {
+    let mut c = prefix_instance();
+    let prompt = [1; 128];
+    let h = c.admit(admission(1, 1), &prompt).unwrap();
+    finish(&mut c, h);
+    assert_eq!(c.prefix_stats().publishes, 1);
+    let h = c.admit(admission(2, 1), &prompt).unwrap();
+    assert_eq!(c.requests[h.slot as usize].unwrap().position, 64);
+    finish(&mut c, h);
+    assert_eq!(c.prefix_stats().hits, 1);
+    assert_eq!(c.prefix_stats().skipped_tokens, 64);
+    let mut a = admission(3, 1);
+    a.sharing_scope = 2;
+    let h = c.admit(a, &prompt).unwrap();
+    assert_eq!(c.requests[h.slot as usize].unwrap().position, 0);
+    finish(&mut c, h);
+    let mut other = prompt;
+    other[0] = 2;
+    let h = c.admit(admission(4, 1), &other).unwrap();
+    assert_eq!(c.requests[h.slot as usize].unwrap().position, 0);
+    finish(&mut c, h);
+    c.quiesce().unwrap();
+    c.retire().unwrap();
+    assert_eq!(c.engine.copies, [1, 3, 1, 1]);
+}
+#[test]
+fn failed_prefix_copy_keeps_both_owners_reserved() {
+    let mut c = prefix_instance();
+    let prompt = [1; 128];
+    let h = c.admit(admission(1, 1), &prompt).unwrap();
+    finish(&mut c, h);
+    c.engine.fail = true;
+    assert_eq!(c.admit(admission(2, 1), &prompt), Err(Error::Quarantined));
+    assert_eq!(c.accounting().live, 1);
+    assert_eq!(c.accounting().host, 40);
+    assert_eq!(c.state(), InstanceState::Failed);
+}
+#[test]
+fn disabled_prefix_control_reserves_identical_capacity() {
+    let mut c = instance(Policy::Deadline, 1);
+    c.configure_prefix(false).unwrap();
+    for i in 1..=7 {
+        c.admit(admission(i, 1), &[1]).unwrap();
+    }
+    assert_eq!(c.admit(admission(8, 1), &[1]), Err(Error::Capacity));
+    assert_eq!(c.accounting().host, 100);
 }

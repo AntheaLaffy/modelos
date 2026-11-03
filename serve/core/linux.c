@@ -18,11 +18,13 @@
 #include <time.h>
 #include <unistd.h>
 #include "core.h"
+#include "../qwen.h"
+#include <stddef.h>
 #include "linux-image.h"
 extern CUresult cuCtxCreate_v2(CUcontext *,unsigned,CUdevice);
 #define API(n) static __typeof__(&n) p_##n
 API(cuInit);API(cuDeviceGet);API(cuCtxCreate_v2);API(cuCtxDestroy_v2);
-API(cuModuleLoad);API(cuModuleGetFunction);API(cuMemHostAlloc);API(cuMemHostGetDevicePointer_v2);
+API(cuMemcpyDtoDAsync_v2);API(cuModuleLoad);API(cuModuleGetFunction);API(cuMemHostAlloc);API(cuMemHostGetDevicePointer_v2);
 API(cuMemAlloc_v2);API(cuMemcpyHtoD_v2);API(cuMemsetD32_v2);
 API(cuStreamCreate);API(cuStreamBeginCapture_v2);API(cuStreamEndCapture);
 API(cuLaunchKernel);API(cuGraphInstantiateWithFlags);API(cuGraphUpload);API(cuStreamSynchronize);API(cuGraphLaunch);
@@ -31,6 +33,7 @@ API(cuLaunchKernel);API(cuGraphInstantiateWithFlags);API(cuGraphUpload);API(cuSt
 static CUcontext ctx;static CUdeviceptr weights,state;
 static CUstream stream;static CUgraphExec graphs[8][2];static volatile u32 *queues[8];
 static u32 prompts[8][1024],serial;
+static CUgraphExec prefix_graphs[7][2];
 static u64 now(void){struct timespec t;clock_gettime(CLOCK_MONOTONIC,&t);return t.tv_sec*1000000000ULL+t.tv_nsec;}
 static int upload(const char *path,u64 offset,u64 bytes){
  int fd=open(path,O_RDONLY);if(fd<0)return -1;struct stat st;if(fstat(fd,&st)||st.st_size<(off_t)bytes){close(fd);return -1;}
@@ -40,7 +43,7 @@ static int upload(const char *path,u64 offset,u64 bytes){
 int mos_engine_load(void){
  void *lib=dlopen("libcuda.so.1",RTLD_NOW);if(!lib)return -1;
  LOAD(cuInit);LOAD(cuDeviceGet);LOAD(cuCtxCreate_v2);LOAD(cuCtxDestroy_v2);
- LOAD(cuModuleLoad);LOAD(cuModuleGetFunction);LOAD(cuMemHostAlloc);LOAD(cuMemHostGetDevicePointer_v2);
+ LOAD(cuMemcpyDtoDAsync_v2);LOAD(cuModuleLoad);LOAD(cuModuleGetFunction);LOAD(cuMemHostAlloc);LOAD(cuMemHostGetDevicePointer_v2);
  LOAD(cuMemAlloc_v2);LOAD(cuMemcpyHtoD_v2);LOAD(cuMemsetD32_v2);
  LOAD(cuStreamCreate);LOAD(cuStreamBeginCapture_v2);LOAD(cuStreamEndCapture);LOAD(cuLaunchKernel);
  LOAD(cuGraphInstantiateWithFlags);LOAD(cuGraphUpload);LOAD(cuStreamSynchronize);LOAD(cuGraphLaunch);
@@ -78,6 +81,22 @@ int mos_engine_batch(u32 phase,const struct mos_work *w,u32 *out){
  *out=n&&!q[8]?0:q[4];return 0;
 }
 int mos_engine_release(const struct mos_work *w){(void)w;return 0;}
+int mos_engine_prefix(u32 op,const struct mos_work *w){
+ const u64 stride=2048UL*1024*4,bytes=64UL*1024*4;
+ const u64 offset=offsetof(struct q_state,kv)+(2048-Q_MAX_SEQ)*4;
+ if(op==0){
+  // D2D Graph is Linux's tuned copy control. No model arithmetic changes.
+  for(unsigned a=0;a<7;a++)for(unsigned direction=0;direction<2;direction++){
+   CUgraph graph;GPU(p_cuStreamBeginCapture_v2(stream,CU_STREAM_CAPTURE_MODE_THREAD_LOCAL));
+   unsigned src=direction?7:a,dst=direction?a:7;
+   for(unsigned plane=0;plane<56;plane++)GPU(p_cuMemcpyDtoDAsync_v2(state+dst*(512UL<<20)+offset+plane*stride,state+src*(512UL<<20)+offset+plane*stride,bytes,stream));
+   GPU(p_cuStreamEndCapture(stream,&graph));GPU(p_cuGraphInstantiateWithFlags(&prefix_graphs[a][direction],graph,0));GPU(p_cuGraphUpload(prefix_graphs[a][direction],stream));
+  }GPU(p_cuStreamSynchronize(stream));return 0;
+ }
+ if(op==3)return 0;
+ if(w->handle.slot>=7)return -1;
+ GPU(p_cuGraphLaunch(prefix_graphs[w->handle.slot][op==2],stream));GPU(p_cuStreamSynchronize(stream));return 0;
+}
 int mos_engine_unload(void){GPU(p_cuCtxDestroy_v2(ctx));return 0;}
 void mos_panic(void){abort();}
 struct header {u32 magic,op,id,arg;};
@@ -94,13 +113,14 @@ int main(int argc,char **argv){
  signal(SIGPIPE,SIG_IGN);setbuf(stdout,NULL);
  for(unsigned i=0;i<16;i++)clients[i].fd=-1;
  if(mos_init(argc>1&&!strcmp(argv[1],"round-robin")))return 1;
+ if(argc>2&&strcmp(argv[2],"none")&&mos_prefix_configure(!strcmp(argv[2],"device")))return 1;
  int listener=socket(AF_INET,SOCK_STREAM|SOCK_NONBLOCK,0),one=1;
  setsockopt(listener,SOL_SOCKET,SO_REUSEADDR,&one,4);
  struct sockaddr_in addr={.sin_family=AF_INET,.sin_port=htons(7373),.sin_addr.s_addr=htonl(INADDR_ANY)};
  if(bind(listener,(void *)&addr,sizeof(addr))||listen(listener,16))return 2;
  puts("MODEL_OBJECTS ready=1 rust=1 linux_control=1");puts("SERVE_READY port=7373");u64 session=0;bool stop=false;
  while(!stop){
-  struct mos_accounting stats;mos_stats(&stats);struct pollfd polls[17]={{listener,POLLIN,0}};
+  struct mos_prefix_stats prefix;struct mos_accounting stats;mos_stats(&stats);struct pollfd polls[17]={{listener,POLLIN,0}};
   for(unsigned i=0;i<16;i++)polls[i+1]=(struct pollfd){clients[i].fd,POLLIN,0};
   if(poll(polls,17,stats.live?0:-1)<0&&errno!=EINTR)return 3;
   if(polls[0].revents&POLLIN){int fd=accept4(listener,NULL,NULL,SOCK_NONBLOCK);if(fd>=0){
@@ -114,7 +134,7 @@ int main(int argc,char **argv){
    c->have+=n;if(c->have<c->need)continue;struct header *h=(void *)c->input;
    if(h->magic!=0x31534f4d){if(c->active)mos_cancel(c->session,c->h);else closeclient(c);continue;}
    if(c->active){if(h->op==2&&h->id==c->id)mos_cancel(c->session,c->h);c->have=0;c->need=16;continue;}
-   if(h->op==3){mos_stats(&stats);u64 data[]={stats.live,stats.live*(512UL<<20),stats.admitted,stats.released,stats.peak,UINT64_MAX,stats.steps,0,0,0};frame(c->fd,18,h->id,stats.live);writeall(c->fd,data,80);closeclient(c);continue;}
+   if(h->op==3){mos_stats(&stats);mos_prefix_stats(&prefix);u64 data[]={stats.live,stats.live*(512UL<<20),stats.admitted,stats.released,stats.peak,UINT64_MAX,stats.steps,prefix.hits,prefix.publishes,prefix.skipped_tokens};frame(c->fd,18,h->id,stats.live);writeall(c->fd,data,80);closeclient(c);continue;}
    if(h->op==4){int ret=mos_stop();frame(c->fd,ret?19:17,h->id,ret?-ret:0);if(!ret)stop=true;closeclient(c);continue;}
    if(h->op!=1||!h->arg||h->arg>1024){frame(c->fd,19,h->id,EINVAL);closeclient(c);continue;}
    if(c->need==16){c->need=20+h->arg*4;continue;}

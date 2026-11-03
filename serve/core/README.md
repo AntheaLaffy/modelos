@@ -16,14 +16,14 @@ CARGO_TARGET_DIR=/tmp/modelos-core cargo test --manifest-path serve/core/Cargo.t
 ```
 
 The CPU engine is a deterministic contract fixture, not a model or performance
-baseline. Retain/restore, prefix sharing, training Jobs/Tasks, device-reset
+baseline. Retain/restore, training Jobs/Tasks, device-reset
 recovery and adversarial isolation are not implemented. No C1/C2 acceptance
 follows from these tests. The first engine binding targets existing AlpinDale
 prefill/decode without changing its kernels.
 
 ## Kernel and Linux bindings
 
-The GPU TCP service in Linux fork commit `c93a9e117` selects the object core
+The GPU TCP service in Linux fork commit `c26a1cf80f8a` selects the object core
 instead of `serve_core.c`. Its transport holds sockets and object handles;
 only the Instance-private Engine acquires arenas or submits device work.
 `modelos_gpu_run_phase` executes one fenced, unchanged AlpinDale decode or
@@ -72,3 +72,38 @@ shared builder selects the core. Engine/production-kernel handoff should export
 `max_batch=1`. Prefix-sharing and tier-placement experiments need an engine that
 exports checked KV/weight extents; training needs real Job/Task execution. No
 unsupported sharing, tier transfer or optimizer progress is simulated as a result.
+
+
+## Immutable KV prefix interface
+
+`Instance::configure_prefix(enabled)` reserves the eighth arena for an immutable
+64-token prefix and limits both enabled and disabled controls to seven Request
+slots. A key includes the exact token IDs and trusted sharing scope, within the
+pinned image/layout/adapter identity. The current node is one trusted service
+sharing domain; the network cannot choose its scope. No authenticated multi-tenant
+sharing is implied. Requests receive private KV copies, not shared mutable pages.
+
+`Engine::prefix(Reserve | Publish | Restore | Release, typed_work)` is fenced.
+Publication happens after the first 64-token prefill quantum and before decode
+can transpose the KV. The cache owns 14 MiB of valid prefix data inside one
+512-MiB arena reservation. Hits skip exactly one prefill quantum. Uncertain
+copies quarantine ownership; a scope/token mismatch cannot hit. CPU contracts
+cover these cases. Native GPU qualification is pending the kernels-first lock.
+
+The native path rebinds the **existing** `modelos_upload` cubin into 56 chained
+copy nodes; no GPU instruction bytes change. Linux uses the same Rust policy
+with a tuned CUDA D2D Graph. Copy mechanisms differ, so a positive OS claim would
+need a matched-copy ablation too. A Linux match already rejects OS exclusivity.
+Neither side shares physical prefix pages. `--prefix off` reserves identical
+capacity while disabling reuse; `--prefix device` enables the policy:
+
+```sh
+bash serve/core/run-short.sh --linux --prefix off
+bash serve/core/run-short.sh --linux --prefix device
+bash serve/core/run-short.sh --prefix off
+bash serve/core/run-short.sh --prefix device
+```
+
+The launcher never queues ahead of a kernels guest, releases gpu.lock after
+one short guest and retains raw logs outside Git. Stats append prefix hits,
+publications and skipped prompt tokens in the three formerly unused words.
