@@ -1022,25 +1022,24 @@ retained. B1 parity with SGLang is not a win: the acceptance line is unchanged,
 no OS attribution exists, and the reference-engine choice between this hybrid
 and DPS stays open until the same-boundary comparison in the mega lane's report.
 
-**2x target (quote 56).** Arithmetic from measured inputs, to be replaced by the
-perf lane's measured ledger. One B1 step physically reads 1,192,013,312 B of DRAM,
-and cuBLAS GEMV is 74.3% of SGLang's decode (113 calls, 0.997 ms per step), already
-about 67% of the 1792 GB/s public bandwidth spec, which is not yet measured here.
+**2x target (quote 56, [measured ledger](perf/2x-ledger.md)).** Measured streaming
+read peak on this GPU is 1704.9 GB/s. At BF16, HTTP boundary, best eligible SGLang
+setting:
 
-| 128/128 | SGLang tok/s | 2x tok/s | SGLang step ms | 2x step ms | Spec bandwidth one weight pass needs |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| B1 | 757 | 1515 | 1.275 | 0.637 | 104% |
-| B4 | 2339 | 4678 | 1.617 | 0.808 | 82% |
-| B16 | 6965 | 13,930 | 2.093 | 1.046 | 64% |
+| 128/128 | SGLang tok/s | 2x tok/s | DRAM read per step | Read-only ceiling tok/s |
+| --- | ---: | ---: | ---: | ---: |
+| B1 | 754.9 | 1515 | 1.143 GB | 1491 |
+| B4 | 2393.6 | 4787 | 1.253 GB | 5445 |
+| B16 | 7159.6 | 14,319 | 1.431 GB | 19,084 |
 
-So at matched BF16 precision, 2x at B1 cannot be reached while every step scans
-every weight byte. It would need fewer bytes per step, for example an exact argmax
-that avoids scanning the whole tied 311 MB head (26% of the image), which is an
-untested idea and applies to greedy decoding only. B16 is the first shape where 2x is
-arithmetically open, by reading each weight once per step for the whole batch. Lower
-precision counts only against SGLang at the same precision. Every OS pair so far
-differs by under 1%, so any 2x reached today would be a kernel gain, not an OS gain,
-and is reported as such (quote 46).
+So 2x at B1 is above the ceiling while every step reads all weights. It would need
+fewer bytes per step, for example an exact argmax that avoids scanning the whole tied
+311 MB head, which is untested and applies to greedy decoding only. Lower precision
+counts only against SGLang at the same precision. First result on the production
+baseline: replacing the transformer's cuBLAS GEMM with the existing Triton
+implementation gives 8396 tok/s at B16 against a matched control of 6847, 7168/7168
+tokens exact. Every OS pair so far differs by under 1%, so any 2x reached today would be
+a kernel gain, not an OS gain, and is reported as such (quote 46).
 
 Optimization work is done on our fork `yunwei37/qwen_megakernel` (or
 `serve/megakernel/` patches when a fork is unnecessary), with upstream first
