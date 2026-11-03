@@ -13,10 +13,12 @@ if (a.bundle/'schedule.json').exists():
     captured=json.loads((a.bundle/'schedule.json').read_text())
     binding={'snapshot':str(a.bundle.resolve()),'batch_size':captured.get('batch_size',1)}
 else:binding=json.loads((a.bundle/'binding.json').read_text())
-batch=binding['batch_size'];assert batch in (1,4)
+batch=binding['batch_size'];assert batch in (1,4,16)
 sys.path.insert(0,str(repo/'serve/kernels'))
 spec=importlib.util.spec_from_file_location('bind_compose',repo/'serve/kernels/bind-compose.py');m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
-m.ROOT=root;sys.argv=[str(repo/'serve/kernels/bind-compose.py'),binding['snapshot']];m.main()
+m.ROOT=root;sys.argv=[str(repo/'serve/kernels/bind-compose.py'),binding['snapshot']]
+if binding.get('sglang_reference'):sys.argv.append(binding['sglang_reference'])
+m.main()
 new=json.loads((root/'binding.json').read_text())
 if 'modules_sha256' in binding:assert new['modules_sha256']==binding['modules_sha256']
 binding=new
@@ -69,7 +71,7 @@ if batch>1:
     text=text[:begin]+'        Ok(n) => { for i in 0..n {out.add(i).write(events[i].unwrap());} n as i32 },\n'+text[end:]
     bridge.write_text(text)
     header=core/'core.h';text=header.read_text().replace('mos_engine_batch(u32 phase,const', 'mos_engine_batch(u32 phase,u32 count,const');header.write_text(text)
-weights_bound=3 if batch==1 else 4;limit=weights_bound+batch
+weights_bound=max(3 if batch==1 else 4,(binding['local_bytes']+(1<<30)-1)//(1<<30));limit=weights_bound+batch
 (core/'core/image.rs').write_text(f'const IMAGE_ID:Identity=Identity{{weights:{weights},code:{code},layout:2,platform:120,adapter:1}};\n'+
  f'const IMAGE_BOUNDS:Envelope=Envelope{{host:{limit}<<30,device:{limit}<<30,weights_host:{weights_bound}<<30,weights_device:{weights_bound}<<30,request_host:1<<30,request_device:1<<30,max_prompt:128,max_output:128,max_sequence:256,vocab:151936,max_batch:{batch},prefill_quantum:128}};\n')
 print('PRODUCTION_TCP_INSTALLED',root)

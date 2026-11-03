@@ -21,6 +21,11 @@ python3 "$repo/serve/gpu-l1/image.py" header "$repo/serve/gpu-l1/workload-image.
 python3 "$repo/serve/gpu-l1/trace.py" header "$repo/serve/gpu-l1/resource-trace.json" "$repo/serve/gpu-l1/workload-image.json" "$root/native/init/modelos_l1/l1-plan.h"
 python3 "$repo/serve/gpu-l1/production/install.py" "$root" "$bundle"
 python3 "$repo/serve/gpu-l1/production/optimize.py" "$root"
+# Copied Cargo dep-info can retain the previous tree's absolute source paths.
+# Retain build-std, but invalidate this small crate before binding a new Image.
+cargo clean --manifest-path "$root/linux/init/modelos_serve/core/freestanding/Cargo.toml" \
+ --target-dir "$root/native/init/modelos_serve/core-target" --target x86_64-unknown-none \
+ --release -p modelos-kernel-core
 src=$root/linux;out=$root/native;nv=/workspaces/src/nvidia-modelos
 "$src/scripts/config" --file "$out/.config" -e MODELOS_SERVE -e MODELOS_L1_TCP
 make -C "$src" O="$out" LLVM=1 olddefconfig

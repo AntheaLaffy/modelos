@@ -1,44 +1,33 @@
-# Production launch path
+# Production TCP service
 
-Qwen3-0.6B BF16, RTX 5090 VFIO, 4 vCPU / 24 GiB. Upstream SGLang HTTP/SSE
-client ? token gateway ? guest TCP ? Rust Image/Instance/Request. Warm engine,
-full 128/64 prefill; tokenization/cold bind excluded. Rates: five-run medians.
+Qwen3-0.6B BF16, RTX 5090 VFIO, 4 vCPU / 24 GiB. SGLang native
+HTTP/SSE harness -> token gateway -> guest TCP -> Rust Image/Instance/Request.
+Warm engine; tokenization/cold binding excluded. Five-run medians.
 
-| Shape | TCP decode / full tok/s | SGLang | Ledger target | Native decode ms/step |
+| Shape | TCP decode / full tok/s | SGLang matched metric | Target | Native decode ms |
 |---|---:|---:|---:|---:|
-| 128/128 B1 | **784.74 / 771.53** | 754.9 decode | 1514.6 | **1.2767** |
-| 128/128 B4 | **2344.06 / 2271.53** | 2393.6 decode | 4787.1 | **1.7098** |
-| 64/1 B1 | ? / **388.53** | 145.0 full | 359.0 | ? |
+| 128/128 B1 | 784.74 / 771.53 | 754.9 decode | 1514.6 | 1.2767 |
+| 128/128 B4 | 2344.06 / 2271.53 | 2393.6 decode | 4787.1 | 1.7098 |
+| **128/128 B16** | **7334.50 / 6974.87** | **7159.6 decode** | **14319.1** | **2.1663** |
+| 64/1 B1 | — / 388.53 | 145.0 full | 359.0 | — |
 
 Decode = `128*B/(latency-TTFT)`; full = output tokens/latency, including copies,
-scheduling and TCP. Native step is mean CPU submit-to-final-completion time.
+scheduling and TCP. Native time is CPU submission through final GPU completion.
 
-Accepted: immutable VRAM QMD/CB0 plans, one root PCAS, full-grid dependent
-execution, **no WFI**, final system completion. Existing SGLang copy cubins stage
-metadata (B4 ?8328 useful decode bytes); Rust owns Request lifetime. B1 prefers
-32-KiB shared memory; B4 retains 100 KiB (32 KiB reduced it to 1653 tok/s).
-Encoding follows [tinygrad's NV runtime](https://github.com/tinygrad/tinygrad/blob/master/tinygrad/runtime/ops_nv.py).
+Accepted: qualified native B16 provider over TCP, 2048/2048 exact SGLang tokens;
+all timed cohorts checked. Cancellation/isolation pass, 112/112 Requests retire,
+zero live arenas/user tasks. Bind the bundle's atomic SGLang reference; size the
+Rust Image envelope from the arena. Clear copied Cargo crate dep-info so a new
+Image cannot link the previous tree's Rust object. Keep cancelled padding at the
+live sequence length: length-one padding changed attention splitting and tokens.
+CPL 0, mm=none, no init/initramfs/libcuda. B1/B4 retain 449/449 and 512/512 gates.
 
-Matched B1 ablation, ms: system cached plans **2.849** ? VRAM plans **1.501** ?
-VRAM operand metadata **1.363** ? dependent prefetch **1.280**. Old intrusive
-profile: GPU span 3.090 ms, CPU submit 64.5 ?s, non-overlap wait 4.9 ?s,
-between-node gaps 86.4 ?s. Final diagnostic medians: GPU **1.2707 ms**, submit
-**0.051 ?s**, residual **3.48 ?s**. Polling overlaps GPU execution; FE brackets
-include dispatch/sync/SM stalls and perturb timing, not an exact SM decomposition.
+Unchanged cubins, immutable VRAM QMD/CB0 plans, one root PCAS, no WFI. B16 prefill
+is 12.46 ms; decode is near stock identical-cubin CUDA Graph (2.1647 ms, no TCP).
+B16 is **1.024x SGLang**, below 2x; no OS-only gain is established.
+Next: core continuous admission, longer production prefill, accepted GEMM providers,
+and the stock-Linux C/TCP 64/1 control. Current batches still wait for full cohorts.
 
-Stock CUDA Graph, **no TCP**, same cubins: device-event medians 1.2565 / 1.5692 ms
-at B1/B4; CUPTI kernel-activity samples total 1.2536 / 1.5936 ms. B4's sampled
-non-attention kernels alone take **1.4066 ms**. Native SM-only time is unmeasured.
-**1.270 ms and both decode-rate targets remain open; no OS-only gain is established.**
-64/1 passes its line: 2.574 ms full, 1.641 ms native prefill, ?0.933 ms surrounding path.
-
-449/449 B1 and 512/512 B4 SGLang-token gates; cancel/isolation pass. 17/17 and
-28/28 Requests retire with zero arenas/user tasks. CPL 0, mm=none, no init/
-initramfs/libcuda; four forbidden user-entry symbols absent. B4 is fixed full cohorts.
-
-[Tools](../../serve/gpu-l1/production): `build.sh ROOT BUNDLE_OR_CAPTURE`, then
-`run.py --root ROOT --launch cached --command-memory vram --metadata copy`
-(B1: add `--shape both`). Use perf-sglang's Python and GPU flock. Stock controls:
-`stock-guest.py --compare-resources`; 64-frame capture: `--capture-prefill`.
-[Producer prerequisites](../kernels/RESULTS.md); raw files/CUBINs stay in `/workspaces/`.
-Arithmetic is unchanged. The remaining exact opaque-graph provider awaits native replay.
+[Reproduce](../../serve/gpu-l1/production): `build.sh ROOT BUNDLE`, then
+`flock /workspaces/gpu.lock python run.py --root ROOT --launch cached --command-memory vram --metadata copy`.
+Providers: [kernels](../kernels/RESULTS.md); targets: [ledger](../perf/2x-ledger.md).

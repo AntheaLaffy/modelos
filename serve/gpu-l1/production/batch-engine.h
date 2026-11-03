@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: MIT */
-/* Unchanged B4 production kernels; one actual matrix/attention pass per batch.
+/* Unchanged batched production kernels; one actual matrix/attention pass per batch.
  * Production prefill reads a contiguous K/V view: admit a complete cohort
  * before prefill, then permit per-Request cancellation and retirement. New
  * cohorts start after all old Requests drain. Decode padding uses unused KV. */
@@ -31,9 +31,9 @@ int mos_engine_batch(u32 phase,u32 count,const struct mos_work *work,u32 *out)
  for(unsigned row=0;row<PRODUCTION_BATCH;row++){
   bool active=row<count;const struct mos_work *w=active?&work[row]:NULL;
   if(active&&(w->handle.slot>=PRODUCTION_BATCH||production_owner[w->handle.slot]!=w->request))return -EINVAL;
-  unsigned owner=active?w->handle.slot:0,position=active?w->position:0;
+  unsigned owner=active?w->handle.slot:0,position=active?w->position:work[0].position;
   /* Private slots occupy only positions 1..256 in each 2048-slot region. */
-  unsigned slot=active?512+owner*128+(position-128)+1:PRODUCTION_BATCH*2048-512+row*128;
+  unsigned slot=active?PRODUCTION_BATCH*128+owner*128+(position-128)+1:PRODUCTION_BATCH*2048-PRODUCTION_BATCH+row+1;
   if(!phase){
    if(count!=PRODUCTION_BATCH)return -EINVAL;
    prefix_base[owner]=row*128;
@@ -45,13 +45,15 @@ int mos_engine_batch(u32 phase,u32 count,const struct mos_work *work,u32 *out)
     put64(prefill_metadata,PRODUCTION_PREFILL_SLOT+i*8,row*128+p+1);
    }
   }else{
-   unsigned length=active?position+1:1;
+   /* Preserve the cohort split heuristic after cancellation; inactive rows
+    * read only their private padding slot at the same sequence length. */
+   unsigned length=position+1;
    put64(decode_metadata,PRODUCTION_META_IDS+row*8,active?w->token:0);
    put64(decode_metadata,PRODUCTION_META_POSITION+row*8,position);
    put64(decode_metadata,PRODUCTION_META_SLOT+row*8,slot);
    put32(decode_metadata,PRODUCTION_META_LENGTHS+row*4,length);
    put32(decode_metadata,PRODUCTION_META_INDPTR+row*4,cursor);
-   for(unsigned p=0;p<length;p++)put64(decode_metadata,PRODUCTION_META_INDICES+(cursor+p)*8,active?(p<128?prefix_base[owner]+p+1:512+owner*128+(p-128)+1):slot);
+   for(unsigned p=0;p<length;p++)put64(decode_metadata,PRODUCTION_META_INDICES+(cursor+p)*8,active?(p<128?prefix_base[owner]+p+1:PRODUCTION_BATCH*128+owner*128+(p-128)+1):slot);
    cursor+=length;
   }
  }
