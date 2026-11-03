@@ -33,3 +33,11 @@ Accepted prefill extension: the same tool captures the original generation-worke
 Build on the user's machine: `python3 serve/kernels/image.py build CONFIG`, then `restore IMAGE`. The thin adapter names engine tensors; `compile_input` captures existing worker code and checks it against the unmodified warmup. Closed cuBLAS code and all image binaries remain workspace-only.
 
 Artifacts under `/workspaces/kernels/`: stock `{20261103T064604Z,20261103T064939Z,20261103T065250Z}-measure-graph`; accepted native decode `{20261103T120025Z,20261103T124840Z,20261103T152419Z}-native-state`. Prefill source/replay: 64: `20261103T154915Z-image` / `20261103T160746Z-native-state`; 512: `20261103T161012Z-image` / `20261103T162440Z-native-state`; 1024: `20261103T162635Z-image` / `20261103T164139Z-native-state`.
+
+Reuse milestone: mega's accepted tuned SGLang, BF16, 128/128, no TCP. The same capture/restore tool copies its production programs unchanged.
+
+| Tuned image | Native decode ms/step | Native decode tok/s | Matching native outputs |
+|---|---:|---:|---:|
+| B4 | 1.3292 | 3009.22 | 2032/2032 |
+
+One warmup and three warm repeats, 127 native feedback steps per request from a stock-prefill snapshot. B4 improves 21.8% over the stock SGLang image's 2470.09 tok/s at the same boundary; mega's 2808 Linux HTTP rate includes a different boundary. Required tool change: retain configured engine environment and chain its existing `sitecustomize` before capture instrumentation, instead of replacing the engine's startup hook. No kernel, QMD or parameter change. Source/native: `/workspaces/kernels/20261103T165105Z-image`, `/workspaces/kernels/20261103T171617Z-native-state`.
