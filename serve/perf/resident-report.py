@@ -10,6 +10,7 @@ parser.add_argument('--normal', type=Path, required=True)
 parser.add_argument('--profile', type=Path, required=True)
 parser.add_argument('--reference', type=Path)
 parser.add_argument('--q2', type=Path)
+parser.add_argument('--candidate', type=Path, help='Separate quality-only candidate; not a residency result')
 args = parser.parse_args()
 repo = Path(__file__).resolve().parents[2]
 out = repo / 'docs/perf/resident-matrix.md'
@@ -65,6 +66,22 @@ lines = ['# Resident experts / rare-table disk baseline', '',
          'Native decode rate describes each sequence over generated-token gaps, '
          'not aggregate end-to-end throughput. GB/MB are decimal.', '']
 lines += table(args.normal)
+lines += ['## Request boundary and fault counters', '',
+          '**Same machine, date, engine, precision, shape and concurrency as the normal matrix above.** '
+          'Client timers are CPU work, not exclusive wall-time fractions. TTFT minus the native '
+          'prompt timer also contains queueing/sampling/transport; it is not a pure TCP timer.', '',
+          '| Input/output | C | Cache | Client JSON / SSE CPU us per request | Max TTFT minus native prompt ms | Minor / major faults | Physical QEMU CPU ms/output token |',
+          '|---|---:|---|---:|---:|---:|---:|']
+for path in sorted(args.normal.glob('*-16-b*-*.json')):
+    row=load(path);rs=row['records'];n=len(rs)
+    encode=sum(r['json_encode_cpu_ns'] for r in rs)/n/1000
+    parse=sum(r['sse_parse_cpu_ns'] for r in rs)/n/1000
+    residual=max(r['ttft_seconds']*1000-r['final']['timings']['prompt_ms'] for r in rs)
+    faults=row['faults'];cpu=row.get('host_qemu_cpu_seconds_per_output_token')
+    lines.append(f'| {row["shape"][0]}/16 | {row["batch"]} | {row["cache"]} | {encode:.3f}/{parse:.3f} | {residual:.3f} | {faults["minor_faults"]}/{faults["major_faults"]} | {cpu*1000:.3f} |')
+lines += ['', 'Tokenization is outside this token-ID request boundary. Server-side allocator and '
+          'network CPU not resolved by sampling remain unassigned; zero CUDA allocation API time '
+          'does not prove zero host allocation. Fault counts cover server threads across the cohort.', '']
 if args.q2:
     if any(args.q2.glob('*-16-b*-*.json')):
         lines += ['## All-resident low-bit trial', ''] + table(args.q2)
@@ -78,8 +95,8 @@ if profile.exists():
     lines += ['## Same-path profiler observations', '',
               f'**g485 / modelos-vfio / RTX 5090; {data["date_utc"]} UTC; llama.cpp b12032; '
               'IQ2_XS mixed main / IQ4_NL table; shapes and concurrency below; profiled runs.**', '',
-              '| Input/output | C | Cache | Window s | GPU kernel union ms | GPU copy union ms | Launch API union ms | Allocation API union ms | H2D/DtoH observed GB | GPU attribution qualified | All-GPU-kernel deletion ceiling | Named elementwise deletion ceiling |',
-              '|---|---:|---|---:|---:|---:|---:|---:|---:|---|---:|---:|']
+              '| Input/output | C | Cache | Window s | GPU kernel union ms | GPU copy union ms | Launch API union ms | Memcpy API while GPU inactive ms | Allocation API union ms | H2D/DtoH observed GB | GPU attribution qualified | All-GPU-kernel deletion ceiling | Named elementwise deletion ceiling |',
+              '|---|---:|---|---:|---:|---:|---:|---:|---:|---:|---|---:|---:|']
     for row in data['cohorts']:
         durations = row['layer_observed_union_ns']
         copies = row['copies']
@@ -89,6 +106,7 @@ if profile.exists():
         lines.append(f'| {row["shape"][0]}/16 | {row["batch"]} | {row["cache"]} | '
                      f'{row["client_window_ns"]/1e9:.3f} | {durations["kernel"]/1e6:.3f} | '
                      f'{durations["copy"]/1e6:.3f} | {durations["launch"]/1e6:.3f} | '
+                     f'{row.get("copy_api_while_gpu_inactive_ns",0)/1e6:.3f} | '
                      f'{durations["allocation"]/1e6:.3f} | '
                      f'{copies.get("1",{}).get("bytes",0)/1e9:.3f}/'
                      f'{copies.get("2",{}).get("bytes",0)/1e9:.3f} | {qualified} | {ceiling} | {element} |')
@@ -116,7 +134,7 @@ if cpu.exists():
               'A zero category means no admitted sample, not proven zero work.', '']
 if args.reference:
     lines += ['## Fixed public quality controls', '',
-              '**g485 / modelos-vfio / RTX 5090; 2026-11-02 UTC; llama.cpp b12032; '
+              '**g485 / modelos-vfio / RTX 5090; UTC dates are in the run identifiers below; llama.cpp b12032; '
               'batch 1; variable public prompts; eight greedy QA tokens / sixteen general tokens. '
               'Warm engine, mixed file-cache state; quality runs are not cold-cache performance points.**', '',
               '| Variant | Integer QA correct | Delta against BF16, percentage points | General sequences exactly equal /12 | General equal positions /192 |',
@@ -124,24 +142,29 @@ if args.reference:
     reference_qa = load(args.reference / 'quality.json')['records']
     reference_gen = load(args.reference / 'generation-quality.json')['records']
     assert len(reference_qa) == len(reference_gen) == 12
+    assert all(len(r['result']['tokens']) == 16 for r in reference_gen)
     ref_score = sum(r['correct'] for r in reference_qa)
     quality_run = args.normal if (args.normal/'generation-quality.json').exists() else args.profile
-    for run in [quality_run, args.q2]:
+    for run in [quality_run, args.candidate or args.q2]:
         if run is None or not (run/'generation-quality.json').exists():
             continue
         qa = load(run/'quality.json')['records']
         gen = load(run/'generation-quality.json')['records']
         assert len(qa) == len(gen) == 12
+        assert all(len(r['result']['tokens']) == 16 for r in gen)
         assert all(a['input_ids'] == b['input_ids'] for a,b in zip(qa,reference_qa)), 'QA input mismatch'
         assert all(a['input_ids'] == b['input_ids'] for a,b in zip(gen,reference_gen)), 'General input mismatch'
         score = sum(r['correct'] for r in qa)
         same = sum(a['result']['tokens'] == b['result']['tokens'] for a,b in zip(gen,reference_gen))
         positions = sum(x == y for a,b in zip(gen,reference_gen) for x,y in zip(a['result']['tokens'],b['result']['tokens']))
         lines.append(f'| {run.name} | {score}/12 | {(score-ref_score)/12*100:+.1f} | {same}/12 | {positions}/192 |')
-    lines += [f'| BF16 reference | {ref_score}/12 | 0.0 | 12/12 | 192/192 |', '',
+    lines += [f'| BF16 reference: {args.reference.name} | {ref_score}/12 | 0.0 | 12/12 | 192/192 |', '',
               f'Reference outputs: {link(args.reference,"quality.json")}, {link(args.reference,"generation-quality.json")}. '
               'These twelve easy QA items do not establish general quality parity. '
-              'Free-generation equality measures perturbation; contexts differ after the first divergence.', '']
+              'Free-generation equality measures perturbation; contexts differ after the first divergence. '
+              'The mixed candidate quality-only run keeps its PLE table disk-backed; '
+              'it is not evidence that the all-resident configuration fits. '
+              'BF16 is a disk-streamed correctness reference, not a matched throughput baseline.', '']
 else:
     lines += ['BF16 quality comparison is **pending**, not inferred from model-card scores.', '']
 out.write_text('\n'.join(lines) + '\n')

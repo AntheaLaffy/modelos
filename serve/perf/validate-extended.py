@@ -7,7 +7,7 @@ from pathlib import Path
 ROOT=Path(__file__).resolve().parents[2]/'docs/perf/results'
 def load(p):return json.loads(p.read_text())
 counts={'successful_guests':0,'failed_guests_retained':0,'prefill_rows':0,'prefill_requests':0,'flash_cohorts':0,'flash_requests':0,'quality_comparisons':0,'frozen_source_files':0}
-for p in sorted(ROOT.glob('20261102T*/manifest.json')):
+for p in sorted(ROOT.glob('20*T*/manifest.json')):
     if p.parent.name<'20261102T030000Z':continue
     m=load(p);run=p.parent
     if not m.get('pass'):
@@ -43,6 +43,20 @@ for p in sorted(ROOT.glob('20261102T*/manifest.json')):
             assert r['requests']==r['batch'] and r['errors']==0
             assert all(not x['error'] and x['output_tokens']==32 and x['usage']['prompt_tokens']==128 for x in g['requests'])
         counts['nvfp4_decode_rows']=len(rows);counts['nvfp4_decode_requests']=sum(r['requests'] for r in rows)
+    if m.get('backend')=='resident':
+        command=m['command'];assert command[command.index('-m')+1]=='32768'
+        assert any('cache=none' in x and 'resident-' in x for x in command)
+        boundary=load(run/'boundary.json');assert len(boundary['no_swap'].strip().splitlines())==1
+        for path in run.glob('*-16-b*-*.json'):
+            row=load(path);records=row['records'];assert len(records)==row['batch']
+            assert all(len(x['tokens'])==16 and x['final']['timings']['cache_n']==0 for x in records)
+            assert all(x['final']['timings']['prompt_n']==row['shape'][0] for x in records)
+            assert all(x['done']>=x['sent'] and 0<x['ttft_seconds']<=x['done']-x['sent'] for x in records)
+            assert abs(row['output_tokens_per_second']-16*row['batch']/row['elapsed_seconds'])<1e-9
+            assert abs(row['prompt_tokens_per_second']-row['shape'][0]*row['batch']/row['elapsed_seconds'])<1e-9
+            assert row['before']['disk_stat'][6]==row['after']['disk_stat'][6]
+            counts['resident_cohorts']=counts.get('resident_cohorts',0)+1
+        continue
     if m.get('suite')=='flash':
         command=m['command'];assert command[command.index('-m')+1]=='30000'
         assert any('cache=none' in x and 'flashnext.raw' in x for x in command)

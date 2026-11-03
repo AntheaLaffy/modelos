@@ -1,0 +1,57 @@
+{
+  "machine": "g485/modelos-vfio/RTX5090",
+  "date_utc": "2026-11-02",
+  "engine": "llama.cpp b12032 dde879bc4",
+  "precision": "GSQ-RCO IQ2_XS main / IQ4_NL PLE",
+  "shape": [
+    2048,
+    16
+  ],
+  "concurrency": 4,
+  "cache": "warm table, no KV reuse",
+  "rows": [
+    {
+      "run": "20261102T075013Z-resident-flash-nsys-iq2",
+      "window_ns": 16846612216,
+      "kernel_ns": 3825190566,
+      "copy_ns": 3597411200,
+      "memcpy_api_sum_ns": 12496357117,
+      "h2d_memory_kinds": [
+        {
+          "src_kind": 0,
+          "dst_kind": 2,
+          "calls": 272563,
+          "bytes": 128334786784
+        },
+        {
+          "src_kind": 1,
+          "dst_kind": 2,
+          "calls": 1717,
+          "bytes": 373804836
+        }
+      ]
+    },
+    {
+      "run": "20261102T233746Z-resident-flash-nsys-iq2-mlock",
+      "window_ns": 8604740956,
+      "kernel_ns": 3817523054,
+      "copy_ns": 2995552587,
+      "memcpy_api_sum_ns": 1734348562,
+      "h2d_memory_kinds": [
+        {
+          "src_kind": 0,
+          "dst_kind": 2,
+          "calls": 805,
+          "bytes": 4757216
+        },
+        {
+          "src_kind": 1,
+          "dst_kind": 2,
+          "calls": 273475,
+          "bytes": 128703834404
+        }
+      ]
+    }
+  ],
+  "limits": "Host API sums overlap GPU and other calls; fully contained copy payloads only. Memory kind 0=Pageable, 1=Pinned, 2=Device from the profiler enum."
+}

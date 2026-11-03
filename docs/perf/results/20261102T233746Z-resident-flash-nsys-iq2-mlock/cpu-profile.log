@@ -1,0 +1,2 @@
+[ perf record: Woken up 192 times to write data ]
+[ perf record: Captured and wrote 50.608 MB /tmp/modelos-perf/traces/20261102T233746Z-resident-flash-nsys-iq2-mlock/cpu.data (6145 samples) ]

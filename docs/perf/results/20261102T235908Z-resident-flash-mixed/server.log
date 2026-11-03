@@ -1,0 +1,14 @@
+0.00.394.444 W Setting 'enable_thinking' via --chat-template-kwargs is deprecated. Use --reasoning on / --reasoning off instead.
+0.00.431.317 I srv  llama_server: initializing ...
+0.00.431.329 I cmn  common_param: common_params_print_info: verbosity = 3 (adjust with the `-lv N` CLI arg)
+0.00.431.506 I srv  init_listene: The UI is disabled
+0.00.431.506 I srv  init_listene: Use --ui/--no-ui (or deprecated --webui/--no-webui) to enable/disable
+0.00.431.554 W srv  server_setup: security: no API key is set and CORS allows all origins (see https://github.com/ggml-org/llama.cpp/pull/25655)
+0.00.433.267 I srv    load_model: loading model '/tmp/offload/mixed/flash-mixed-00001-of-00009.gguf'
+0.25.467.699 I cmn          init: llama threadpool init, n_threads = 12
+0.27.327.757 I srv    load_model: initializing, n_slots = 1, n_ctx_slot = 4096, kv_unified = 'false'
+0.44.870.277 W srv          init: chat template supports preserving reasoning, it is enabled by default (may use more tokens, disable via --no-reasoning-preserve)
+0.44.870.367 I srv  server_run_i: model loaded
+0.44.870.371 I srv  server_on_li: listening on http://127.0.0.1:8091
+0.48.113.831 I slot get_availabl: id  0 | task -1 | selected slot by LRU, n_tokens = 0, t_last = -1
+0.48.114.867 I slot launch_slot_: id  0 | task 0 | processing task, is_child = 0

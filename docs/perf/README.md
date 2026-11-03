@@ -17,10 +17,15 @@ RAM/VRAM; only cold N-gram rows use disk**. The
 [resident-expert account](resident-experts.md) records the capacity arithmetic,
 native llama.cpp trials, tuning and BF16 quality controls. The earlier NVFP4
 disk-expert runs below are retained controls; they do not meet that placement.
-The quote-53 work is **incomplete**: best-mode profiling, BF16-relative quality,
-the new full-resident candidate and final cleanup await restored Workspace
-access. See the dated recovery point in that account. New raw results remain
-on the Workspace and have not yet been copied into this local checkpoint.
+The [completed resident matrix](resident-matrix.md) records a native Linux
+resident-expert / cold-table baseline: 7.663 output tok/s at 2048/16,
+concurrency 4, warm guest cache, IQ2_XS, fresh TCP and no KV reuse. Its best-mode
+profile and BF16 quality controls completed. IQ2_XS matches 12/12 narrow QA
+answers but only 2/12 general token streams. A new 64.294-GB mixed quantization
+scored 11/12 QA; tested all-resident configurations failed before a completed
+request. These failures are retained, not called a fit. Cited assets are kept;
+[artifact availability](artifact-availability.md) records coordinator deletions.
+Final evidence extends through **2026-11-03 UTC**.
 
 Operator quotes 50-52 add the [prefill/NVFP4 account](prefill-nvfp4.md),
 [512-4096 prompt matrix](prefill-matrix.md), and the actually executed
