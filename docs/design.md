@@ -105,6 +105,17 @@ Linux control (C1), and a negative result is reported as one. Since every OS pai
 far differs by under 1%, the value has to come from these decisions, not from removing
 overhead. Verification runs at milestones, not per experiment.
 
+**Three baselines (quote 59).** Target: stock SGLang 0.5.23 at BF16 on stock Linux and
+the NVIDIA 615.78.08 driver, same RTX 5090, HTTP boundary (754.9/2393.6/7159.6 tok/s at
+128/128 B1/B4/B16). Kernel starting point: SGLang's production kernels. OS control: the
+same kernels on stock Linux, the stock driver and libcuda, tuned as hard as user space
+allows. An OS result is a gain that control cannot reach, because it needs the GPU page
+tables and physical placement, QMD and pushbuffer contents, the RM and GSP paths, DMA and
+NVMe queues without the page cache, or state surviving a kernel change. Policies a user
+space server can adopt do not count. Since "Linux could be patched too" is the expected
+objection, each result also states what such a patch would change across the kernel, the
+closed libcuda and GSP-RM, and why it does not fit the process model.
+
 ## 1. Summary
 
 ModelOS is a model-specialized operating system constructed from Linux source.
