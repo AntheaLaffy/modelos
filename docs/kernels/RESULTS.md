@@ -41,6 +41,7 @@ Reuse milestone: mega's accepted tuned SGLang, BF16, 128/128, no TCP. The same c
 | B4 | 1.3292 | 3009.22 | 2032/2032 |
 | B16 | 1.5163 | 10551.75 | 8128/8128 |
 | B32 | 1.8567 | 17235.33 | 16256/16256 |
+| B64 | 2.3642 | 27070.57 | 32512/32512 |
 
 One warmup and three warm repeats, 127 native feedback steps per request from a stock-prefill snapshot. B4 improves 21.8% over the stock SGLang image's 2470.09 tok/s at the same boundary; mega's 2808 Linux HTTP rate includes a different boundary. Required tool change: retain configured engine environment and chain its existing `sitecustomize` before capture instrumentation, instead of replacing the engine's startup hook. No kernel, QMD or parameter change. Source/native: `/workspaces/kernels/20261103T165105Z-image`, `/workspaces/kernels/20261103T171617Z-native-state`.
 
@@ -51,3 +52,5 @@ One-command build, on the stock-side workspace with the installed engine venv/mo
 Serve consumption: `modelos image run IMAGE` boots the standalone native consumer. The image contains paired `memory.bin`, `state-data.h`, `state.json`, named tensor slots and `bzImage`. Keep the original GPU VAs and GPU counter ownership when consuming the copied setup/submission stream; fill the named input slots and feed back GPU outputs. TCP and Rust objects remain serve-owned. Proprietary image/code bytes stay on the user's machine. Generic tool extensions add configured tensor paths and int32/int64 input/output contracts; no per-kernel adapter was added.
 
 Accepted B32 reuse: configuration-only batch/graph-bucket extension, through the same build/run commands; 127 native feedback steps per request, one warmup plus three warm repeats. Image: `/workspaces/kernels/modelos-mega-b32`; source/native: `20261103T174259Z-image` / `20261103T175757Z-native-state`. The 14070 tok/s stock SGLang Linux HTTP reference has a different execution boundary.
+
+Accepted B64 reuse: configuration-only batch/graph-bucket extension; the same tool passes all four native requests. Image: `/workspaces/kernels/modelos-mega-b64`; source/native: `20261103T175914Z-image` / `20261103T181714Z-native-state`. The 21289 tok/s stock SGLang Linux HTTP reference has a different execution boundary. B4/B16/B32/B64 reuse is complete; vLLM remains the next gate.
