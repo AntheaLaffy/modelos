@@ -1,0 +1,7 @@
+{
+  "head": "43bb13fd35c3e68d3c088dcc34b60584c10ed4da",
+  "minimum_depth_for_this_pin": 55,
+  "documented_depth": 64,
+  "all_required_within_documented_depth": true,
+  "definition": "Shortest parent-edge distance to every source commit and parent, not total rev-list count."
+}

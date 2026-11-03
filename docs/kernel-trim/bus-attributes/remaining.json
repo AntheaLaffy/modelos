@@ -1,0 +1,416 @@
+{
+  "next_attribute_roots": [
+    {
+      "name": "acpi_data_node_attr_show",
+      "address": 18446744071581492496,
+      "size": 32,
+      "type": "t"
+    },
+    {
+      "name": "acpi_data_show",
+      "address": 18446744071581540272,
+      "size": 115,
+      "type": "t"
+    },
+    {
+      "name": "dev_attr_adr",
+      "address": 18446744071585694592,
+      "size": 32,
+      "type": "d"
+    },
+    {
+      "name": "dev_attr_allocation_policy",
+      "address": 18446744071585707296,
+      "size": 32,
+      "type": "d"
+    },
+    {
+      "name": "dev_attr_auto_remove_on",
+      "address": 18446744071585705120,
+      "size": 32,
+      "type": "d"
+    },
+    {
+      "name": "dev_attr_coherency_line_size",
+      "address": 18446744071585707424,
+      "size": 32,
+      "type": "d"
+    },
+    {
+      "name": "dev_attr_coredump",
+      "address": 18446744071585705760,
+      "size": 32,
+      "type": "d"
+    },
+    {
+      "name": "dev_attr_cpu_capacity",
+      "address": 18446744071585706944,
+      "size": 32,
+      "type": "d"
+    },
+    {
+      "name": "dev_attr_description",
+      "address": 18446744071585694528,
+      "size": 32,
+      "type": "d"
+    },
+    {
+      "name": "dev_attr_device",
+      "address": 18446744071585704192,
+      "size": 32,
+      "type": "d"
+    },
+    {
+      "name": "dev_attr_eject",
+      "address": 18446744071585694688,
+      "size": 32,
+      "type": "d"
+    },
+    {
+      "name": "dev_attr_enabled",
+      "address": 18446744071585706720,
+      "size": 32,
+      "type": "d"
+    },
+    {
+      "name": "dev_attr_features",
+      "address": 18446744071585704064,
+      "size": 32,
+      "type": "d"
+    },
+    {
+      "name": "dev_attr_hid",
+      "address": 18446744071585694656,
+      "size": 32,
+      "type": "d"
+    },
+    {
+      "name": "dev_attr_hrv",
+      "address": 18446744071585694464,
+      "size": 32,
+      "type": "d"
+    },
+    {
+      "name": "dev_attr_id",
+      "address": 18446744071585702720,
+      "size": 32,
+      "type": "d"
+    },
+    {
+      "name": "dev_attr_id",
+      "address": 18446744071585707520,
+      "size": 32,
+      "type": "d"
+    },
+    {
+      "name": "dev_attr_isolated",
+      "address": 18446744071585706688,
+      "size": 32,
+      "type": "d"
+    },
+    {
+      "name": "dev_attr_kernel_max",
+      "address": 18446744071585706784,
+      "size": 32,
+      "type": "d"
+    },
+    {
+      "name": "dev_attr_level",
+      "address": 18446744071585707488,
+      "size": 32,
+      "type": "d"
+    },
+    {
+      "name": "dev_attr_modalias",
+      "address": 18446744071585694784,
+      "size": 32,
+      "type": "d"
+    },
+    {
+      "name": "dev_attr_modalias",
+      "address": 18446744071585704096,
+      "size": 32,
+      "type": "d"
+    },
+    {
+      "name": "dev_attr_modalias",
+      "address": 18446744071585706656,
+      "size": 32,
+      "type": "d"
+    },
+    {
+      "name": "dev_attr_number_of_sets",
+      "address": 18446744071585707360,
+      "size": 32,
+      "type": "d"
+    },
+    {
+      "name": "dev_attr_offline",
+      "address": 18446744071585706752,
+      "size": 32,
+      "type": "d"
+    },
+    {
+      "name": "dev_attr_options",
+      "address": 18446744071585702784,
+      "size": 32,
+      "type": "d"
+    },
+    {
+      "name": "dev_attr_path",
+      "address": 18446744071585694560,
+      "size": 32,
+      "type": "d"
+    },
+    {
+      "name": "dev_attr_physical_line_partition",
+      "address": 18446744071585707168,
+      "size": 32,
+      "type": "d"
+    },
+    {
+      "name": "dev_attr_power_state",
+      "address": 18446744071585694720,
+      "size": 32,
+      "type": "d"
+    },
+    {
+      "name": "dev_attr_real_power_state",
+      "address": 18446744071585694752,
+      "size": 32,
+      "type": "d"
+    },
+    {
+      "name": "dev_attr_resource_in_use",
+      "address": 18446744071585697824,
+      "size": 32,
+      "type": "d"
+    },
+    {
+      "name": "dev_attr_resources",
+      "address": 18446744071585702752,
+      "size": 32,
+      "type": "d"
+    },
+    {
+      "name": "dev_attr_runtime_pm",
+      "address": 18446744071585705088,
+      "size": 32,
+      "type": "d"
+    },
+    {
+      "name": "dev_attr_shared_cpu_list",
+      "address": 18446744071585707200,
+      "size": 32,
+      "type": "d"
+    },
+    {
+      "name": "dev_attr_shared_cpu_map",
+      "address": 18446744071585707232,
+      "size": 32,
+      "type": "d"
+    },
+    {
+      "name": "dev_attr_size",
+      "address": 18446744071585707328,
+      "size": 32,
+      "type": "d"
+    },
+    {
+      "name": "dev_attr_state_synced",
+      "address": 18446744071585705696,
+      "size": 32,
+      "type": "d"
+    },
+    {
+      "name": "dev_attr_status",
+      "address": 18446744071585705152,
+      "size": 32,
+      "type": "d"
+    },
+    {
+      "name": "dev_attr_status",
+      "address": 18446744071585694432,
+      "size": 32,
+      "type": "d"
+    },
+    {
+      "name": "dev_attr_status",
+      "address": 18446744071585704128,
+      "size": 32,
+      "type": "d"
+    },
+    {
+      "name": "dev_attr_sun",
+      "address": 18446744071585694496,
+      "size": 32,
+      "type": "d"
+    },
+    {
+      "name": "dev_attr_sync_state_only",
+      "address": 18446744071585705056,
+      "size": 32,
+      "type": "d"
+    },
+    {
+      "name": "dev_attr_type",
+      "address": 18446744071585707456,
+      "size": 32,
+      "type": "d"
+    },
+    {
+      "name": "dev_attr_uid",
+      "address": 18446744071585694624,
+      "size": 32,
+      "type": "d"
+    },
+    {
+      "name": "dev_attr_vendor",
+      "address": 18446744071585704160,
+      "size": 32,
+      "type": "d"
+    },
+    {
+      "name": "dev_attr_ways_of_associativity",
+      "address": 18446744071585707392,
+      "size": 32,
+      "type": "d"
+    },
+    {
+      "name": "dev_attr_write_policy",
+      "address": 18446744071585707264,
+      "size": 32,
+      "type": "d"
+    },
+    {
+      "name": "pnp_dev_groups",
+      "address": 18446744071585702656,
+      "size": 16,
+      "type": "D"
+    },
+    {
+      "name": "virtio_dev_groups",
+      "address": 18446744071585703984,
+      "size": 16,
+      "type": "d"
+    }
+  ],
+  "raw_outgoing_route_netlink": [
+    {
+      "name": "__netlink_kernel_create",
+      "address": 18446744071582035888,
+      "size": 1118,
+      "type": "T"
+    },
+    {
+      "name": "netlink_unicast",
+      "address": 18446744071582034176,
+      "size": 593,
+      "type": "T"
+    },
+    {
+      "name": "nlmsg_notify",
+      "address": 18446744071582037104,
+      "size": 151,
+      "type": "T"
+    },
+    {
+      "name": "rtmsg_ifinfo",
+      "address": 18446744071582005344,
+      "size": 24,
+      "type": "T"
+    },
+    {
+      "name": "rtmsg_ifinfo_build_skb",
+      "address": 18446744071582002080,
+      "size": 3032,
+      "type": "T"
+    },
+    {
+      "name": "rtmsg_ifinfo_event",
+      "address": 18446744071582005152,
+      "size": 91,
+      "type": "t"
+    },
+    {
+      "name": "rtmsg_ifinfo_send",
+      "address": 18446744071582005120,
+      "size": 22,
+      "type": "T"
+    },
+    {
+      "name": "rtnl_notify",
+      "address": 18446744071582001728,
+      "size": 41,
+      "type": "T"
+    },
+    {
+      "name": "rtnl_set_sk_err",
+      "address": 18446744071582001776,
+      "size": 18,
+      "type": "T"
+    }
+  ],
+  "preserved_kernel_lifecycle": [
+    {
+      "name": "bus_probe_device",
+      "address": 18446744071581819744,
+      "size": 138,
+      "type": "T"
+    },
+    {
+      "name": "device_release_driver",
+      "address": 18446744071581825616,
+      "size": 9,
+      "type": "T"
+    },
+    {
+      "name": "driver_attach",
+      "address": 18446744071581825360,
+      "size": 21,
+      "type": "T"
+    },
+    {
+      "name": "pci_bus_match",
+      "address": 18446744071581445424,
+      "size": 63,
+      "type": "t"
+    },
+    {
+      "name": "pci_device_probe",
+      "address": 18446744071581445808,
+      "size": 232,
+      "type": "t"
+    },
+    {
+      "name": "platform_match",
+      "address": 18446744071581827648,
+      "size": 189,
+      "type": "t"
+    },
+    {
+      "name": "tcp_recvmsg",
+      "address": 18446744071582099728,
+      "size": 2282,
+      "type": "T"
+    },
+    {
+      "name": "tcp_sendmsg",
+      "address": 18446744071582105024,
+      "size": 59,
+      "type": "T"
+    },
+    {
+      "name": "thermal_zone_device_critical",
+      "address": 18446744071580960192,
+      "size": 7,
+      "type": "T"
+    },
+    {
+      "name": "virtnet_probe",
+      "address": 18446744071581860528,
+      "size": 4708,
+      "type": "t"
+    }
+  ]
+}

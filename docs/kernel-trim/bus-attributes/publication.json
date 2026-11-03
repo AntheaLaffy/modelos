@@ -1,0 +1,235 @@
+{
+  "utc": "2026-11-02T23:57:59.949128+00:00",
+  "linux_pin": "43bb13fd35c3e68d3c088dcc34b60584c10ed4da",
+  "source_cut": "8ca56117140a596ef7050376c37563d590b472cf",
+  "source_parent": "5f587cf1281b1d30a411dd08c3420bcf2873414c",
+  "original_tested_base": "93cac5643adfe623614d82bc511ed888fc7013ff",
+  "stable_patch_id": "0694d02129f09611fa78fe4757962cbfbf01a5cf",
+  "same_tested_patch": true,
+  "source_cut_tree_from_parent_plus_tested_patch": "3a06bd308c77409c08c8e112d25849dacf5bac88",
+  "tree_equal": true,
+  "metadata_only_files": [
+    "Documentation/modelos-trim-series.rst",
+    "tools/modelos/trim-series"
+  ],
+  "combined_validation": {
+    "publication_base": "5f587cf1281b1d30a411dd08c3420bcf2873414c",
+    "cold": {
+      "modelos-trim-cpu": {
+        "busy_cpus_20s": [
+          0,
+          1,
+          2,
+          3
+        ],
+        "kthread_return37": true,
+        "entry": {
+          "file": "/workspaces/build/trim-bus-attributes/modelos-trim-cpu/vmlinux",
+          "default_user_gdt": {
+            "4": "0x0",
+            "5": "0x0",
+            "6": "0x0"
+          },
+          "remaining_user_entry_symbols": [],
+          "cpu_syscall_return_instructions": [],
+          "kernel_iret_instructions": 6,
+          "definition": "Static final-ELF check, not a runtime transition counter or hardware proof. Kernel IRET remains for IRQ/NMI return."
+        },
+        "console_sha256": "880cc809aad1f4ee764ee586bd4fea7703345b6c1c82d614b2c25e6a6a693f5c"
+      },
+      "modelos-trim-cpu-rust": {
+        "busy_cpus_20s": [
+          0,
+          1,
+          2,
+          3
+        ],
+        "kthread_return37": true,
+        "entry": {
+          "file": "/workspaces/build/trim-bus-attributes/modelos-trim-cpu-rust/vmlinux",
+          "default_user_gdt": {
+            "4": "0x0",
+            "5": "0x0",
+            "6": "0x0"
+          },
+          "remaining_user_entry_symbols": [],
+          "cpu_syscall_return_instructions": [],
+          "kernel_iret_instructions": 6,
+          "definition": "Static final-ELF check, not a runtime transition counter or hardware proof. Kernel IRET remains for IRQ/NMI return."
+        },
+        "console_sha256": "01465cd9b2c8ff2a42f351cd4fa12544eeae8b10b2932662ba18776ed2c4e239"
+      },
+      "modelos-trim-nvidia-gpu": {
+        "busy_cpus_20s": [
+          0,
+          1,
+          2,
+          3
+        ],
+        "kthread_return37": true,
+        "entry": {
+          "file": "/workspaces/build/trim-bus-attributes/modelos-trim-nvidia-gpu/vmlinux",
+          "default_user_gdt": {
+            "4": "0x0",
+            "5": "0x0",
+            "6": "0x0"
+          },
+          "remaining_user_entry_symbols": [],
+          "cpu_syscall_return_instructions": [],
+          "kernel_iret_instructions": 6,
+          "definition": "Static final-ELF check, not a runtime transition counter or hardware proof. Kernel IRET remains for IRQ/NMI return."
+        },
+        "console_sha256": "adb50c7748082b12e22bda71945c15db66cc44e8228af4cd2ab504f98490708a"
+      },
+      "modelos-kho-receiver": {
+        "busy_cpus_20s": [
+          0,
+          1,
+          2,
+          3
+        ],
+        "kthread_return37": true,
+        "entry": {
+          "file": "/workspaces/build/trim-bus-attributes/modelos-kho-receiver/vmlinux",
+          "default_user_gdt": {
+            "4": "0x0",
+            "5": "0x0",
+            "6": "0x0"
+          },
+          "remaining_user_entry_symbols": [],
+          "cpu_syscall_return_instructions": [],
+          "kernel_iret_instructions": 6,
+          "definition": "Static final-ELF check, not a runtime transition counter or hardware proof. Kernel IRET remains for IRQ/NMI return."
+        },
+        "console_sha256": "6cc37bbe344d48598149576d810a07f6c4887ad8e1f58679913764379003378f"
+      },
+      "modelos-kho-nvidia": {
+        "busy_cpus_20s": [
+          0,
+          1,
+          2,
+          3
+        ],
+        "kthread_return37": true,
+        "entry": {
+          "file": "/workspaces/build/trim-bus-attributes/modelos-kho-nvidia/vmlinux",
+          "default_user_gdt": {
+            "4": "0x0",
+            "5": "0x0",
+            "6": "0x0"
+          },
+          "remaining_user_entry_symbols": [],
+          "cpu_syscall_return_instructions": [],
+          "kernel_iret_instructions": 6,
+          "definition": "Static final-ELF check, not a runtime transition counter or hardware proof. Kernel IRET remains for IRQ/NMI return."
+        },
+        "console_sha256": "02e1dd600d86a709e7c88079d5585aea81be523285f3094a098a95638b0f0f5d"
+      }
+    },
+    "warm_kho": {
+      "pass": true,
+      "qemu_exit": 0,
+      "checks": [
+        [
+          "0",
+          "0x000000013ba00000",
+          "0x0000000000200000",
+          "6f9c9dc5"
+        ],
+        [
+          "1",
+          "0x000000013ba00000",
+          "0x0000000000200000",
+          "6f9c9dc5"
+        ]
+      ],
+      "busy_cpus": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "serve_pass": true,
+    "combined_log_sha256": "01135025bd7016bba6b484abbcd6c1a88539c6df88ffb0d0fe9d303747b2d9cb"
+  },
+  "service_source": {
+    "linux_commit": "5f587cf1281b1d30a411dd08c3420bcf2873414c",
+    "working_diff_sha256": "6024a25640747afb7f512ea8ec793c19c87302b55bff8578b28fe4a63a5b1d04",
+    "application_sha256": {
+      "qwen.h": "1fbd5475f1087e136416169b264bd513ddd9d56804f58dc29635832e7c52c858",
+      "qwen_fp.c": "f9f13afd649b752422ebfdca827af8abff19dab8c8a835836771780066ec09b9",
+      "serve_core.c": "94ff299411adf21918de1a6b4d478a2d28ff3bb471ec29ff714ce4cb574dfb17",
+      "Makefile": "cae7f39f44a8aebf0c3591bafe732ea3aa763bca6ebc205c733e9148a553ef4d"
+    },
+    "build_script_sha256": "e721292de70e61a227b7c5a026a56a9cfaea2857787577036ba2e381524309ac"
+  },
+  "service_diff_abbreviation": 9,
+  "application_matches_public_pin": true,
+  "public_cpu": {
+    "candidate_sha256": "e076a572efef234d42d591c776fcd1417652d14ae63c875fa8221f1ebb61caec",
+    "public_sha256": "a06c6a3f5e6bbb46f158a4d3bdb2307766ab32bf3dbb44576e0184105271a0dd",
+    "byte_identical": false,
+    "candidate_build_stamp": "Linux version 6.18.57+ (root@coder-21b4f7a2-4aca-4772-91b6-de8764c961b4-d7dcfd76f-5dvm6) (Debian clang version 19.1.7 (3+b1), Debian LLD 19.1.7) #33 SMP Mon Nov  2 23:37:06 UTC 2026",
+    "public_build_stamp": "Linux version 6.18.57+ (root@coder-21b4f7a2-4aca-4772-91b6-de8764c961b4-d7dcfd76f-5dvm6) (Debian clang version 19.1.7 (3+b1), Debian LLD 19.1.7) #34 SMP Mon Nov  2 23:49:33 UTC 2026",
+    "candidate_bzImage_bytes": 623616,
+    "public_bzImage_bytes": 623616,
+    "equal_fields": [
+      "vmlinux_bytes",
+      "defined_sized_symbols",
+      "text_symbols",
+      "sections",
+      "config_sha256"
+    ],
+    "busy_cpus_20s": [
+      0,
+      1,
+      2,
+      3
+    ],
+    "entry": {
+      "file": "/workspaces/build/trim-bus-attributes/modelos-trim-cpu/vmlinux",
+      "default_user_gdt": {
+        "4": "0x0",
+        "5": "0x0",
+        "6": "0x0"
+      },
+      "remaining_user_entry_symbols": [],
+      "cpu_syscall_return_instructions": [],
+      "kernel_iret_instructions": 6,
+      "definition": "Static final-ELF check, not a runtime transition counter or hardware proof. Kernel IRET remains for IRQ/NMI return."
+    },
+    "meaning": "Incremental public rebuild; changed build stamps and artifact hashes are measured, not a clean reproducibility claim."
+  },
+  "forks": {
+    "linux": {
+      "url": "https://github.com/yunwei37/linux.git",
+      "ref": "refs/heads/modelos/v6.18.57",
+      "observed_head": "43bb13fd35c3e68d3c088dcc34b60584c10ed4da"
+    },
+    "nvidia": {
+      "url": "https://github.com/yunwei37/open-gpu-kernel-modules.git",
+      "ref": "refs/heads/modelos/615.78.08",
+      "observed_head": "84953c21eafc8daa24fa341caa9627a98789aaaf"
+    }
+  },
+  "driver_tested_pin": "194190ef8111df5b95eee594b8750afa2646b03f",
+  "gpu": {
+    "work_performed": false,
+    "dedicated_nvtest_found_in_owner_reports": false,
+    "searched_paths": [
+      "docs/gpu-serve",
+      "docs/test-results",
+      "serve",
+      "tests"
+    ]
+  },
+  "modelos_validation_worktree_initial_commit": "c08b9f8c5d49cbd0c1637d55c8195466c6cdccfe",
+  "harness_sha256_matching_publication_repository": {
+    "serve/boot.py": "c88407aec5bd1d564855dd1dac7ab2375c33a322417e582620b2bb22e9a2bf6a",
+    "serve/client.py": "85b00daec09fca73c0813e5b7d102173fa39a3a88b9d166f25436e259fc5e2a6",
+    "docs/minimal-serve/reference.json": "5c8d7a5deca23806ac6fd88007797f55a9ee49f7f14752ad2316dae845414c06",
+    "kernel/build-network.sh": "e721292de70e61a227b7c5a026a56a9cfaea2857787577036ba2e381524309ac",
+    "kernel/test-network.py": "9a3b18fdd4bea046a110b9f696a49f7547e5b0ec9b3e77e2bffc623a95ae35dc"
+  }
+}

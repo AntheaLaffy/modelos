@@ -1,0 +1,240 @@
+{
+  "elf_sha256": "dda9cf8326e9e4099360a43938938b641d44fd842789c4e86c6411610970e9e2",
+  "roots": {
+    "new_id_store": {
+      "symbol": {
+        "name": "new_id_store",
+        "address": 18446744071581445712,
+        "size": 253,
+        "type": "t"
+      },
+      "data_pointers": [
+        {
+          "holder": "driver_attr_new_id",
+          "address": 18446744071585694016,
+          "offset": 24
+        }
+      ]
+    },
+    "remove_id_store": {
+      "symbol": {
+        "name": "remove_id_store",
+        "address": 18446744071581445968,
+        "size": 290,
+        "type": "t"
+      },
+      "data_pointers": [
+        {
+          "holder": "driver_attr_remove_id",
+          "address": 18446744071585693984,
+          "offset": 24
+        }
+      ]
+    },
+    "driver_attr_new_id": {
+      "symbol": {
+        "name": "driver_attr_new_id",
+        "address": 18446744071585694016,
+        "size": 32,
+        "type": "d"
+      },
+      "data_pointers": [
+        {
+          "holder": "pci_drv_attrs",
+          "address": 18446744071585693936,
+          "offset": 0
+        }
+      ]
+    },
+    "driver_attr_remove_id": {
+      "symbol": {
+        "name": "driver_attr_remove_id",
+        "address": 18446744071585693984,
+        "size": 32,
+        "type": "d"
+      },
+      "data_pointers": [
+        {
+          "holder": "pci_drv_attrs",
+          "address": 18446744071585693936,
+          "offset": 8
+        }
+      ]
+    },
+    "pci_drv_attrs": {
+      "symbol": {
+        "name": "pci_drv_attrs",
+        "address": 18446744071585693936,
+        "size": 24,
+        "type": "d"
+      },
+      "data_pointers": [
+        {
+          "holder": "pci_drv_group",
+          "address": 18446744071583234368,
+          "offset": 32
+        }
+      ]
+    },
+    "pci_drv_group": {
+      "symbol": {
+        "name": "pci_drv_group",
+        "address": 18446744071583234368,
+        "size": 48,
+        "type": "d"
+      },
+      "data_pointers": [
+        {
+          "holder": "pci_drv_groups",
+          "address": 18446744071585693920,
+          "offset": 0
+        }
+      ]
+    },
+    "pci_drv_groups": {
+      "symbol": {
+        "name": "pci_drv_groups",
+        "address": 18446744071585693920,
+        "size": 16,
+        "type": "d"
+      },
+      "data_pointers": [
+        {
+          "holder": "pci_bus_type",
+          "address": 18446744071583234176,
+          "offset": 32
+        }
+      ]
+    },
+    "driver_override_show": {
+      "symbol": {
+        "name": "driver_override_show",
+        "address": 18446744071581819776,
+        "size": 42,
+        "type": "t"
+      },
+      "data_pointers": [
+        {
+          "holder": "dev_attr_driver_override",
+          "address": 18446744071585705856,
+          "offset": 16
+        }
+      ]
+    },
+    "driver_override_store": {
+      "symbol": {
+        "name": "driver_override_store",
+        "address": 18446744071581819680,
+        "size": 28,
+        "type": "t"
+      },
+      "data_pointers": [
+        {
+          "holder": "dev_attr_driver_override",
+          "address": 18446744071585705856,
+          "offset": 24
+        }
+      ]
+    },
+    "dev_attr_driver_override": {
+      "symbol": {
+        "name": "dev_attr_driver_override",
+        "address": 18446744071585705856,
+        "size": 32,
+        "type": "d"
+      },
+      "data_pointers": [
+        {
+          "holder": "driver_override_dev_attrs",
+          "address": 18446744071585705824,
+          "offset": 0
+        }
+      ]
+    },
+    "driver_override_dev_attrs": {
+      "symbol": {
+        "name": "driver_override_dev_attrs",
+        "address": 18446744071585705824,
+        "size": 16,
+        "type": "d"
+      },
+      "data_pointers": [
+        {
+          "holder": "driver_override_dev_group",
+          "address": 18446744071583296416,
+          "offset": 32
+        }
+      ]
+    },
+    "driver_override_dev_group": {
+      "symbol": {
+        "name": "driver_override_dev_group",
+        "address": 18446744071583296416,
+        "size": 48,
+        "type": "d"
+      },
+      "data_pointers": []
+    },
+    "platform_dev_attrs_visible": {
+      "symbol": {
+        "name": "platform_dev_attrs_visible",
+        "address": 18446744071581828672,
+        "size": 15,
+        "type": "t"
+      },
+      "data_pointers": [
+        {
+          "holder": "platform_dev_group",
+          "address": 18446744071583297152,
+          "offset": 8
+        }
+      ]
+    },
+    "platform_dev_attrs": {
+      "symbol": {
+        "name": "platform_dev_attrs",
+        "address": 18446744071585706240,
+        "size": 24,
+        "type": "d"
+      },
+      "data_pointers": [
+        {
+          "holder": "platform_dev_group",
+          "address": 18446744071583297152,
+          "offset": 32
+        }
+      ]
+    },
+    "platform_dev_group": {
+      "symbol": {
+        "name": "platform_dev_group",
+        "address": 18446744071583297152,
+        "size": 48,
+        "type": "d"
+      },
+      "data_pointers": [
+        {
+          "holder": "platform_dev_groups",
+          "address": 18446744071585706224,
+          "offset": 0
+        }
+      ]
+    },
+    "platform_dev_groups": {
+      "symbol": {
+        "name": "platform_dev_groups",
+        "address": 18446744071585706224,
+        "size": 16,
+        "type": "d"
+      },
+      "data_pointers": [
+        {
+          "holder": "platform_bus_type",
+          "address": 18446744071583296768,
+          "offset": 24
+        }
+      ]
+    }
+  },
+  "meaning": "Exact aligned little-endian pointer bytes in sized defined data objects; direct instruction references and source registrations are separate evidence."
+}

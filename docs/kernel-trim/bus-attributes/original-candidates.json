@@ -1,0 +1,104 @@
+{
+  "modelos-trim-cpu": {
+    "elf": {
+      "path": "/workspaces/logs/trim-bus-attributes/modelos-trim-cpu-original-after.elf",
+      "sha256": "3e384a9f7e2e984798f307782e094f3de70b03a5e5cb4702b9577ed98de816a2",
+      "bytes": 10984776
+    },
+    "bzImage": {
+      "path": "/workspaces/logs/trim-bus-attributes/modelos-trim-cpu-original-after.bzImage",
+      "sha256": "f203a379bded21ceb1e6280391bdf1a74c36a1842e9f3dea7f1acd86a6e38a5b",
+      "bytes": 623616
+    },
+    "config": {
+      "path": "/workspaces/logs/trim-bus-attributes/modelos-trim-cpu-original-after.config",
+      "sha256": "d80307ffbc3d8a7986f76124cfeab64e1cd390c866c36f73e3003c2ddb84bc04",
+      "bytes": 40360
+    }
+  },
+  "modelos-trim-cpu-rust": {
+    "elf": {
+      "path": "/workspaces/logs/trim-bus-attributes/modelos-trim-cpu-rust-original-after.elf",
+      "sha256": "b177cd9806d67378dc370e2a9912f6d0fd32e5a200971185f9891d52445b27bc",
+      "bytes": 10986136
+    },
+    "bzImage": {
+      "path": "/workspaces/logs/trim-bus-attributes/modelos-trim-cpu-rust-original-after.bzImage",
+      "sha256": "dc5dac33aa92b430b223f00e4a8b1bd5beb3418a669c7822aa94e1629f240607",
+      "bytes": 623616
+    },
+    "config": {
+      "path": "/workspaces/logs/trim-bus-attributes/modelos-trim-cpu-rust-original-after.config",
+      "sha256": "943d280a8fee0d23295eadb34bde7db4b3b26bac8c53b54409bab5b1cf5335d2",
+      "bytes": 40934
+    }
+  },
+  "modelos-trim-nvidia-gpu": {
+    "elf": {
+      "path": "/workspaces/logs/trim-bus-attributes/modelos-trim-nvidia-gpu-original-after.elf",
+      "sha256": "c6e35ab948de5eb575fdba839b8819e7eee63d81ef8a9309fbcd2be7d3f76c9b",
+      "bytes": 24928344
+    },
+    "bzImage": {
+      "path": "/workspaces/logs/trim-bus-attributes/modelos-trim-nvidia-gpu-original-after.bzImage",
+      "sha256": "2a14ca05c8de465ff44c5f07370df56fbbd738013767ffc104b14992a484194e",
+      "bytes": 7394304
+    },
+    "config": {
+      "path": "/workspaces/logs/trim-bus-attributes/modelos-trim-nvidia-gpu-original-after.config",
+      "sha256": "17a852178b30cd41e7332cb89d1e575f68449a5cfc567ee47495bffc2c5925e2",
+      "bytes": 43448
+    }
+  },
+  "modelos-kho-receiver": {
+    "elf": {
+      "path": "/workspaces/logs/trim-bus-attributes/modelos-kho-receiver-original-after.elf",
+      "sha256": "d6c3c33480405e81f34b3afe7035720417f52c20ca32f9c0c194d0359e056b55",
+      "bytes": 10987064
+    },
+    "bzImage": {
+      "path": "/workspaces/logs/trim-bus-attributes/modelos-kho-receiver-original-after.bzImage",
+      "sha256": "7c4e899886413667784de9fa3f2b443718ab7d7e1e9143ef771a7663896ed0bb",
+      "bytes": 623616
+    },
+    "config": {
+      "path": "/workspaces/logs/trim-bus-attributes/modelos-kho-receiver-original-after.config",
+      "sha256": "f21791163a705072e82beea620f2262ff350feef896ab2930509dcd87fe7dd35",
+      "bytes": 40491
+    }
+  },
+  "modelos-kho-nvidia": {
+    "elf": {
+      "path": "/workspaces/logs/trim-bus-attributes/modelos-kho-nvidia-original-after.elf",
+      "sha256": "7c7ea9734cc007214e17e1fd1365cdc228cb19482aa247f37f7e6cfd81cc9235",
+      "bytes": 24930672
+    },
+    "bzImage": {
+      "path": "/workspaces/logs/trim-bus-attributes/modelos-kho-nvidia-original-after.bzImage",
+      "sha256": "eb23991f6f923802ec888bbde537cd2205c5ae92f796666c91db4b6341183698",
+      "bytes": 7398400
+    },
+    "config": {
+      "path": "/workspaces/logs/trim-bus-attributes/modelos-kho-nvidia-original-after.config",
+      "sha256": "00b3cba80e4d5ea52927c21f84eb691435ed4ee1ad64f1f27b98a9cd56f63049",
+      "bytes": 43660
+    }
+  },
+  "modelos-serve-rebase-probe": {
+    "elf": {
+      "path": "/workspaces/logs/trim-bus-attributes/modelos-serve-rebase-probe-original-after.elf",
+      "sha256": "98d61fef424a9b2896240e7337b37d0c118fdf6739b83f2318e3566149c6f7de",
+      "bytes": 10271920
+    },
+    "bzImage": {
+      "path": "/workspaces/logs/trim-bus-attributes/modelos-serve-rebase-probe-original-after.bzImage",
+      "sha256": "3a9402576597754411d0f269c17ca7653360177f9ab482f11bdb84d48bcaa996",
+      "bytes": 934912
+    },
+    "config": {
+      "path": "/workspaces/logs/trim-bus-attributes/modelos-serve-rebase-probe-original-after.config",
+      "sha256": "d2eb9566eb919751bae5deccc209c23ec8af19f26329816d5a26fbe9c655ab11",
+      "bytes": 53497
+    }
+  }
+}

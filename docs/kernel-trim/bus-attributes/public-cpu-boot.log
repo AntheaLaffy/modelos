@@ -1,0 +1,10 @@
+VM_COMMAND qemu-system-x86_64 -machine pc,accel=kvm -m 1024 -smp 4 -nodefaults -display none -serial stdio -monitor none -no-reboot -qmp unix:/workspaces/build/trim-bus-attributes/modelos-trim-cpu/qmp.sock,server=on,wait=off -kernel /workspaces/build/trim-bus-attributes/modelos-trim-cpu/arch/x86/boot/bzImage -cpu host -append console=ttyS0,115200 earlyprintk=serial,ttyS0,115200 printk.time=1 panic=-1 keep_bootcon 
+Hypervisor detected: KVM
+[    0.111799] modelos: MODELOS_KTHREAD_EXIT result=37 expected=37
+[    0.121640] modelos: MODELOS_READY workers=4 pid=1 pid1_mm=none uptime_ns=117153749
+[   20.113181] modelos: MODELOS_BUSY cpu=0 elapsed_s=20 iterations=16573923328 value=1014239437069877249 cpl=0 mm=none
+[   20.114162] modelos: MODELOS_BUSY cpu=1 elapsed_s=20 iterations=16549085184 value=5899241876191772674 cpl=0 mm=none
+[   20.119588] modelos: MODELOS_BUSY cpu=2 elapsed_s=20 iterations=16564879360 value=8457462706615091203 cpl=0 mm=none
+[   20.120927] modelos: MODELOS_BUSY cpu=3 elapsed_s=20 iterations=16554196992 value=9674746172727033860 cpl=0 mm=none
+VM_QMP_QUIT
+VM_BOOT_WALL_SECONDS=0.246711
