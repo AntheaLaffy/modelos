@@ -3,10 +3,10 @@
 import argparse,asyncio,json,os,signal,statistics,subprocess,sys,time
 from pathlib import Path
 import aiohttp
-p=argparse.ArgumentParser();p.add_argument('--variant',choices=['baseline','triton-b16','triton-b16-kv2','triton-autotune'],required=True);p.add_argument('--out',type=Path,required=True);p.add_argument('--reference',type=Path);p.add_argument('--batches',default='16');p.add_argument('--shapes',default='128/128');p.add_argument('--profile',action='store_true');a=p.parse_args();a.out.mkdir(parents=True,exist_ok=True)
+p=argparse.ArgumentParser();p.add_argument('--variant',choices=['baseline','triton-b16','triton-b16-kv2','triton-autotune','triton-b16-exhaustive','triton-b16-exhaustive-kv8'],required=True);p.add_argument('--out',type=Path,required=True);p.add_argument('--reference',type=Path);p.add_argument('--batches',default='16');p.add_argument('--shapes',default='128/128');p.add_argument('--profile',action='store_true');a=p.parse_args();a.out.mkdir(parents=True,exist_ok=True)
 R=Path(__file__).resolve().parents[2];model='/workspaces/models/qwen3-0.6b/hf';python=sys.executable
 cmd=[python,'-m','sglang.launch_server','--model-path',model,'--host','127.0.0.1','--port','8000','--dtype','bfloat16','--context-length','8192','--mem-fraction-static','0.85','--max-running-requests','128','--chunked-prefill-size','8192','--attention-backend','triton','--cuda-graph-bs-decode','1','4','16','64']
-if a.variant=='triton-b16-kv2':cmd+=['--triton-attention-num-kv-splits','2']
+if a.variant in ('triton-b16-kv2','triton-b16-exhaustive'):cmd+=['--triton-attention-num-kv-splits','2']
 env=os.environ.copy();env['ENGINE_MM']=a.variant;env['PYTHONPATH']=str(Path(__file__).parent);env['TORCHINDUCTOR_CACHE_DIR']='/workspaces/engine/cache/inductor';env['TRITON_CACHE_DIR']='/workspaces/engine/cache/triton'
 async def main():
  gate={};result={'variant':a.variant,'boundary':'SGLang own HTTP benchmark, BF16, CUDA Graph; stock Linux 4 vCPU/24 GiB','qualified':False,'cache_policy':'flush after upstream warmup','rates':[]}
