@@ -101,7 +101,10 @@ contribution: Model Image, Instance and Request as the real resource boundary
 (section 4, milestone M1), and the decisions the OS can make because of them, such as
 joint prefill/decode scheduling, KV placement and prefix sharing, and weight tiering
 under memory pressure. These are measured with identical kernels against a tuned
-Linux control (C1), and a negative result is reported as one. Since every OS pair so
+Linux control (C1), and a negative result is reported as one. Results so far: cold start
+to first token 7.846 s against 10.918 s for a same-cubin C loader on Linux (one sample), and
+Linux's warm restart is 0.405 s; a mixed-SLO policy gains equally on both; in the best warm
+Flash-Next placement disk reads are zero, so faster NVMe alone adds nothing there. Since every OS pair so
 far differs by under 1%, the value has to come from these decisions, not from removing
 overhead. Verification runs at milestones, not per experiment.
 
@@ -121,15 +124,16 @@ production stack uses, whether or not it is an OS result: CUDA Graph's hardware 
 obtained by recording what stock CUDA submits; graphs per batch-size bucket; continuous
 batching; the prefix cache; batched and chunked prefill at all lengths; and the accepted
 kernel selection. The production path over TCP now reaches 784.74 tok/s at 128/128 B1 (SGLang 754.9),
-2344 at B4 (2393.6) and 388.53 at 64/1 (145.0 in the ledger, up to 179.5 in other runs),
+2344 at B4 (2393.6), 7334.50 at B16 (7159.6, `7d1971c`) and 388.53 at 64/1 (145.0 in the
+ledger, up to 179.5 in other runs),
 with the full SGLang client, BF16 and exact SGLang tokens (`f022653`). At B1 the decode step
 went from 2.849 to 1.280 ms mostly by moving launch plans and operand metadata into VRAM,
 then a single root submission with dependent execution and no wait-for-idle; stock CUDA
 Graph takes 1.2565 ms. The 64/1 lead is 2.57 ms against SGLang's roughly 6 ms, of which only
 1.64 ms is prefill, so it is mainly SGLang's surrounding path. A minimal C server on stock
-Linux may recover much of it, so it is not an OS result until that control is run. Still
-missing: B16 over TCP, continuous batching, other prefill lengths and the prefix cache beyond
-3-token frames. Parity comes first, then the 2x table.
+Linux may recover much of it, so it is not an OS result until that control is run. Continuous
+batching over HTTP works at B4 by recomputing residents' immutable prefixes (`5ea6c2d`).
+Still missing: other prefill lengths and the prefix cache beyond 3-token frames. Parity comes first, then the 2x table.
 
 **Migration by capture and restore (quote 61).** Kernels are not ported one by one. The
 unmodified production engine runs once on Linux as the compiler, and the build captures,
@@ -140,9 +144,12 @@ input slots and rings the doorbell. Bytes are copied, never reconstructed; the i
 output contract comes from diffing two captures, with a thin per-engine adapter for layout
 such as the KV block table. This is what a Model Image is. Every production optimization
 then arrives by recapture, and the same stream can run on both Linux and ModelOS for the OS
-control. The stream is also one whole program the OS can optimize, which libcuda hides. The
-hand composition in `serve/kernels/` stays as the fallback. Unproven at this scale: fixed-VA
-restore, prefill buckets without padding cost, and hidden host writes in the stream.
+control. The stream is also one whole program the OS can optimize, which libcuda hides. First result (`9bb4b0a`, `72c4677`): 191
+memory objects restored at all 167 original GPU VAs and 57 RM objects recreated, then copied
+setup, GPFIFO, pushbuffer and parameter bytes give 508 native B1 tokens equal to SGLang at
+1.2870 ms per decode step, without TCP and using a stock prefill snapshot. The hand
+composition in `serve/kernels/` stays as the fallback. Unproven: B4, B16, and prefill buckets
+without padding cost.
 
 ## 1. Summary
 
