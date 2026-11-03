@@ -119,7 +119,7 @@ def submission_data(run,image,state,selected,mappings):
     else:reference=reference_case['output_ids'][index]
     lines += [f'#define STATE_PLAN_REPEATS {4 if index==0 else 1}U',
               'static const NvU64 state_plan_reference[]={%s};'%','.join(str(t)+'ULL' for t in gate['tokens'])]
-    lines += [f'#define STATE_IMAGE_BYTES {total}ULL',f'#define STATE_OUTPUT_ALLOCATION {a}U',f'#define STATE_OUTPUT_OFFSET {o}ULL',f'#define STATE_OUTPUT_EXPECTED {reference}ULL',
+    lines += [f'#define STATE_OUTPUT_ALLOCATION {a}U',f'#define STATE_OUTPUT_OFFSET {o}ULL',f'#define STATE_OUTPUT_EXPECTED {reference}ULL',
               'static const struct state_chunk state_stream_chunks[]={']
     lines += ['{%d,%dULL,%dULL,%dULL},'%(c['allocation'],c['offset'],c['source'],c['bytes']) for c in chunks]
     lines += ['};','static const struct state_submission state_submissions[]={']
@@ -135,6 +135,8 @@ def compile_image(run, root=None):
     if root is not None:ROOT=Path(root)
     image = json.loads((run / 'image.json').read_text())
     state = next(s for s in image['checkpoints'] if s['label'].endswith('-before'))
+    if (run/'unmodified-reference.json').exists():
+        state=next(s for s in image['checkpoints'] if s['label']==state['label'][:-6]+'after')
     clients = {m['client'] for m in state['gpu_mappings']}
     if len(clients) != 1:
         raise ValueError('Need separate native address spaces for these recorded RM clients: %r' % clients)
@@ -223,12 +225,13 @@ def compile_image(run, root=None):
     lines += submission_data(run,image,state,selected,mappings)
     spec=importlib.util.spec_from_file_location('engine_layout',Path(__file__).with_name('image-sglang.py'))
     adapter=importlib.util.module_from_spec(spec);spec.loader.exec_module(adapter)
-    request_contract=adapter.contract(run,image,state,mappings)
+    request_contract=adapter.contract(run,image,state,mappings,ROOT/'memory.bin')
     lines += request_contract
     reference_rows=json.loads((run/'reference.json').read_text())[0]['output_ids']
     request_batch=len(reference_rows) if isinstance(reference_rows[0],list) else 1
     request_outputs=(len(reference_rows[0]) if isinstance(reference_rows[0],list) else len(reference_rows)) if '#define STATE_HAS_REQUEST 1' in request_contract else 0
     size=(ROOT/'memory.bin').stat().st_size
+    lines += [f'#define STATE_IMAGE_BYTES {size}ULL']
     (ROOT / 'state-data.h').write_text('\n'.join(lines)+'\n')
     (ROOT / 'state.json').write_text(json.dumps(dict(source=str(run),checkpoint=state['label'],payload_bytes=size,allocations=len(selected),mappings=len(mappings),chunks=len(chunks),submissions=len(json.loads((run/'streams.json').read_text())['launches']) if (run/'streams.json').exists() else 0,request_outputs=request_outputs,request_batch=request_batch,plan_repeats=4 if image.get('sampled_output_gate',[{}])[0].get('reference_index')==0 else 1,bindings=[dict(memory=a['old_memory'],allocation=i) for i,a in enumerate(selected)],scope=('stock-prefill snapshot plus consecutive native decode; one warmup and three repeats' if request_outputs else 'opaque setup plus captured engine submission stream and sampler; warmup and three repeats' if (run/'streams.json').exists() else 'memory restore only; stream replay pending')),indent=2)+'\n')
     print('IMAGE_NATIVE_MEMORY_COMPILED', len(selected), len(mappings), size, flush=True)

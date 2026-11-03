@@ -14,11 +14,15 @@ Stock: one warmup + three repeats, medians include upload, replay, synchronizati
 |---|---:|---:|---|
 | B1: 128-token stock-prefill snapshot + 127 native steps | **1.2870** | **776.98** | **508/508**, warmup + three repeats |
 | B4: same scope | **1.6194** | **2470.09** | **2032/2032**, warmup + three repeats |
-| B16: same scope | — | — | Blocked: fourth decode step differs from SGLang |
+| B16: same scope | **2.1034** | **7606.72** | **8128/8128**, warmup + three repeats |
 | Production eager prefill 64/1 | **3.9554**, one cold replay | — | **1/1** token; second replay fails with dependence-counter underflow |
 
 Accepted: same-VA opaque memory/setup/submission restore; unchanged QMDs, parameter blocks and dependency bytes. Each decode input comes from the previous native output. B4 adaptive split metadata calls the installed production SGLang function through Triton CPU interpretation; KV retains upstream page size 1 and separate token-major K/V. Native decode rates exclude stock prefill.
 
-New result: capture the existing engine method and its eager submissions without per-kernel plans. Full 64-token prefill runs once natively; repeated execution is **not accepted**. Stock Triton Full-prefill configuration rejects `ForwardMode.EXTEND`; resetting copied QMD pages did not fix the eager replay boundary and that attempted reset was removed. Next: capture stock GPU metadata with B16, and let CUDA compile the warmed engine call into a closed graph for prefill.
+Accepted B16 change: export the production input-buffer/attention-metadata integer tensors as 127 small byte-patch sets (4.3 MiB). Native execution copies those exact bytes and fills token IDs only from its own previous output; no floating-point activations, KV values or logits are imported after the initial snapshot. Warm runs: 267.0867 / 267.2387 / 267.1321 ms per 127 steps.
+
+Prefill: capture the existing engine method and its eager submissions without per-kernel plans. Full 64-token prefill runs once natively; repeated execution is **not accepted**. Stock Triton Full-prefill configuration rejects `ForwardMode.EXTEND`; resetting copied QMD pages did not fix the eager replay boundary and that attempted reset was removed. CUDA compilation preserves the unmodified cold prefill token, but native repeat 2 still fails. Observer DMA now uses a dedicated nonblocking stream; its new capture is pending. Next: repeated production prefill 64, then 512/1024.
 
 Tool: `python3 serve/kernels/image.py build CONFIG`, then `restore IMAGE`. Optional `input_method`/`input_mode` observe an engine call; experimental `compile_input` captures that existing call with CUDA Graph and checks its output against the unmodified cold warmup. Closed code/images stay workspace-only. Raw stock: `/workspaces/kernels/{20261103T064604Z,20261103T064939Z,20261103T065250Z}-measure-graph`; native B1/B4: `20261103T120025Z-native-state`, `20261103T124840Z-native-state`; prefill source/replay: `20261103T133456Z-image`, `20261103T134848Z-native-state` (all under `/workspaces/kernels/`).
+
+B16 source/native: `/workspaces/kernels/20261103T150555Z-image`, `/workspaces/kernels/20261103T152419Z-native-state`. These are decode-only measurements; the stock composed graph and HTTP numbers above are different execution boundaries.

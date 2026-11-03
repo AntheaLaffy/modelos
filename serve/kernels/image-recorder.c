@@ -340,14 +340,28 @@ static void image_map_allocations(uint64_t seq)
 static void image_dma_checkpoint(uint64_t seq)
 {
     typedef int (*range_fn)(uint64_t *,size_t *,uint64_t);
-    typedef int (*copy_fn)(void *,uint64_t,size_t);
+    typedef int (*copy_fn)(void *,uint64_t,size_t,void *);
+    typedef int (*stream_create_fn)(void **,unsigned);
+    typedef int (*stream_sync_fn)(void *);
+    typedef int (*host_allocate_fn)(void **,size_t);
     typedef int (*attribute_fn)(void *,int,uint64_t);
     static range_fn get_range;static copy_fn copy;static attribute_fn attribute;static unsigned char *staging;
+    static stream_create_fn create_stream;static stream_sync_fn synchronize_stream;
+    static host_allocate_fn allocate_host;static void *stream;
     if(!get_range){void *lib=dlopen("libcuda.so.1",RTLD_NOW|RTLD_LOCAL);if(!lib)return;
-        get_range=dlsym(lib,"cuMemGetAddressRange_v2");copy=dlsym(lib,"cuMemcpyDtoH_v2");attribute=dlsym(lib,"cuPointerGetAttribute");}
-    if(!get_range || !copy)return;
-    if(!staging)staging=malloc(8*1024*1024);
-    if(!staging)return;
+        get_range=dlsym(lib,"cuMemGetAddressRange_v2");copy=dlsym(lib,"cuMemcpyDtoHAsync_v2");attribute=dlsym(lib,"cuPointerGetAttribute");
+        create_stream=dlsym(lib,"cuStreamCreate");synchronize_stream=dlsym(lib,"cuStreamSynchronize");allocate_host=dlsym(lib,"cuMemAllocHost_v2");}
+    if(!get_range || !copy || !create_stream || !synchronize_stream || !allocate_host)return;
+    if(!staging){
+        /* Observer DMA must never append a tail to an engine/default stream. */
+        image_auxiliary=1;event(39,next_seq(),1,0,0,0,0,NULL,0);
+        pthread_mutex_unlock(&lock);inside=0;
+        int status=create_stream(&stream,1); /* CU_STREAM_NON_BLOCKING */
+        if(!status)status=allocate_host((void **)&staging,8*1024*1024);
+        inside=1;pthread_mutex_lock(&lock);
+        flush_stores();event(39,next_seq(),0,0,0,0,0,NULL,0);image_auxiliary=0;
+        if(status){event(37,seq,0,0,0,status,0,NULL,0);return;}
+    }
     memset(image_dma_bytes,0,sizeof(image_dma_bytes));
     uint64_t total=0,physical=0,allocations=0;
     for(unsigned i=0;i<image_allocation_count;i++){
@@ -381,7 +395,8 @@ static void image_dma_checkpoint(uint64_t seq)
             size_t count=readable-offset<8*1024*1024?readable-offset:8*1024*1024;
             image_auxiliary=1;event(39,next_seq(),1,0,0,0,0,NULL,0);
             pthread_mutex_unlock(&lock);inside=0;
-            status=copy(staging,address+offset,count);
+            status=copy(staging,address+offset,count,stream);
+            if(!status)status=synchronize_stream(stream);
             inside=1;pthread_mutex_lock(&lock);
             flush_stores();event(39,next_seq(),0,0,0,0,0,NULL,0);image_auxiliary=0;
             if(status){event(37,seq,address+offset,count,a->mirror,status,0,NULL,0);break;}

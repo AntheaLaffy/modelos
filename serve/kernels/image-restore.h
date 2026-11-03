@@ -10,6 +10,9 @@ struct state_gpu_completion {NvU32 allocation;NvU64 offset,source,value;};
 struct state_resource {NvU32 old_handle,parent,cls,size;unsigned char params[376];};
 struct state_control {NvU32 object,command,size;unsigned char params[8];};
 #include "state-data.h"
+#ifndef STATE_INPUT_RECORDS
+#define STATE_INPUT_RECORDS 0
+#endif
 #ifndef STATE_IMAGE_BYTES
 #define STATE_IMAGE_BYTES STATE_PAYLOAD_BYTES
 #endif
@@ -156,9 +159,18 @@ static NV_STATUS state_replay_submission(struct l1_context *c,void *source,const
 #if STATE_HAS_REQUEST
 /* The engine adapter supplies only tensor/KV layout, never per-kernel data. */
 static void __iomem *state_input(unsigned i){return (char __iomem *)state_memory[state_inputs[i].allocation].cpu+state_inputs[i].offset;}
+#if !STATE_INPUT_RECORDS
 static NvU64 state_request_kv[STATE_REQUEST_BATCH][STATE_INITIAL_POSITION+STATE_REQUEST_OUTPUTS];
-static void state_request_inputs(unsigned step,const NvU64 *tokens)
+#endif
+static void state_request_inputs(void *source,unsigned step,const NvU64 *tokens)
 {
+#if STATE_INPUT_RECORDS
+ for(unsigned n=0;n<state_input_steps[step][1];n++){
+  const struct state_chunk *p=&state_input_chunks[state_input_steps[step][0]+n];
+  memcpy_toio((char __iomem *)state_memory[p->allocation].cpu+p->offset,(char *)source+p->source,p->bytes);
+ }
+ for(unsigned b=0;b<STATE_REQUEST_BATCH;b++)writeq(tokens[b],(char __iomem *)state_input(0)+8ULL*b);
+#else
  NvU64 position=STATE_INITIAL_POSITION+step,length=position+1;
 #if !STATE_METADATA_IN_IMAGE
  writel(0,state_input(4));
@@ -177,6 +189,7 @@ static void state_request_inputs(unsigned step,const NvU64 *tokens)
 #endif
   writel(cache,(char __iomem *)state_input(6)+4*(state_request_rows[batch]*STATE_REQUEST_STRIDE+position));
  }
+#endif
  wmb();
 }
 static NV_STATUS state_replay_request(struct l1_context *c,void *source,unsigned repeat)
@@ -185,9 +198,11 @@ static NV_STATUS state_replay_request(struct l1_context *c,void *source,unsigned
  bool candidates[STATE_REQUEST_BATCH][STATE_REQUEST_BATCH];
  memcpy(tokens,state_initial_tokens,sizeof(tokens));
  for(unsigned b=0;b<STATE_REQUEST_BATCH;b++)for(unsigned r=0;r<STATE_REQUEST_BATCH;r++)candidates[b][r]=tokens[b]==state_reference[r];
+#if !STATE_INPUT_RECORDS
  for(unsigned batch=0;batch<STATE_REQUEST_BATCH;batch++)memcpy(state_request_kv[batch],state_initial_kv+batch*(STATE_INITIAL_POSITION+1),8*(STATE_INITIAL_POSITION+1));
+#endif
  for(unsigned step=0;step+1<STATE_REQUEST_OUTPUTS;step++){
-  state_request_inputs(step,tokens);
+  state_request_inputs(source,step,tokens);
   for(unsigned i=0;i<ARRAY_SIZE(state_submissions);i++)if(!state_submissions[i].setup){
    NV_STATUS status=state_replay_submission(c,source,&state_submissions[i]);if(status!=NV_OK)return status;
   }

@@ -42,15 +42,18 @@ def graph_completions(image):
             end=next(t for t in image['checkpoints'] if t['label']==s['label'][:-6]+'after')
             sampled=next(t for t in image['checkpoints'] if t['label']==s['label'].split('-g',1)[0]+'-sampled')
             pairs.append((s,end,sampled))
-    host={a['memory'] for a in before['allocations'] if a['cls']==0x3e}
-    host.update(a['memory'] for a in before['imports'])
-    targets=[(m['va'],m['va']+m['bytes']) for m in before['gpu_mappings'] if m['memory'] in host]
-    targets += [(m['va'],m['va']+m['bytes']) for m in before['semaphore_pools']]
+    # First CUDA replay may lazily upload opaque graph descriptors. The
+    # recorded post-execution image contains those exact bytes as well.
+    program=next(s for s in image['checkpoints'] if s['label']==before['label'][:-6]+'after')
+    host={a['memory'] for a in program['allocations'] if a['cls']==0x3e}
+    host.update(a['memory'] for a in program['imports'])
+    targets=[(m['va'],m['va']+m['bytes']) for m in program['gpu_mappings'] if m['memory'] in host]
+    targets += [(m['va'],m['va']+m['bytes']) for m in program['semaphore_pools']]
     targets.sort();starts=[a for a,b in targets]
-    views={int(k):v for k,v in image['cpu_mappings'].items()};coverage={c['mapping']:c for c in before['coverage']}
+    views={int(k):v for k,v in image['cpu_mappings'].items()};coverage={c['mapping']:c for c in program['coverage']}
     found,seen,scanned=[],set(),set()
     with Path(image['raw']).open('rb') as raw:
-        for mapping in before['gpu_mappings']:
+        for mapping in program['gpu_mappings']:
             if mapping['memory'] in scanned:continue
             scanned.add(mapping['memory'])
             ids=[i for i,v in views.items() if v.get('memory')==mapping['memory'] and i in coverage and v['bytes']>=mapping['offset']+mapping['bytes']]
@@ -75,12 +78,14 @@ def graph_completions(image):
                     if target<0 or address+8>targets[target][1]:continue
                     observations=[]
                     for a,b,c in pairs:
-                        initial=state_reader.gpu_bytes(image,a,address,8)
+                        try:initial=state_reader.gpu_bytes(image,a,address,8)
+                        except (AssertionError,StopIteration):initial=None
                         value=state_reader.gpu_bytes(image,b,address,8)
                         final=state_reader.gpu_bytes(image,c,address,8)
-                        old,new=struct.unpack('<Q',initial)[0],struct.unpack('<Q',value)[0]
-                        if old==new or old>=2**32 or new>=2**32 or final!=value:break
-                        observations.append(dict(phase=a['label'],va=address,before=initial.hex(),value=new))
+                        old=struct.unpack('<Q',initial)[0] if initial is not None else None
+                        new=struct.unpack('<Q',value)[0]
+                        if old==new or (old is not None and old>=2**32) or new>=2**32 or final!=value:break
+                        observations.append(dict(phase=a['label'],va=address,before=initial.hex() if initial is not None else None,value=new))
                     if len(observations)==len(pairs):
                         found.append(dict(qmd=mapping['va']+offset+at,payload=payload,observations=observations));seen.add(address)
     assert found, 'No mechanically observed GPU graph-completion contract'
@@ -89,6 +94,8 @@ def graph_completions(image):
 
 def compile_streams(run):
     image = json.loads((run / 'image.json').read_text())
+    contracts=graph_completions(image)
+    observed_addresses=sorted({c['va'] for contract in contracts for c in contract['observations']})
     views = {int(k): v for k, v in image['cpu_mappings'].items()}
     state = image['checkpoints'][0]
     host_memory = {a['memory'] for a in state['allocations']
@@ -211,6 +218,7 @@ def compile_streams(run):
                         launch['completion']=dict(va=address,expected=expected,flags=flags,
                                                   before=gpu_bytes(address,16).hex())
                 launch['gpu_completions']=[]
+                launch['observed_completion_before']={str(address):gpu_bytes(address,8).hex() for address in observed_addresses} if phase.startswith('prompt-') else {}
                 for e in entries:
                     for _,qmd,_ in decoder.find_qmd(bytes.fromhex(e['bytes']),any_geometry=True):
                         def bits(hi,lo):return (int.from_bytes(qmd,'little')>>lo)&((1<<(hi-lo+1))-1)
@@ -243,16 +251,20 @@ def compile_streams(run):
                     except AssertionError:pass
                 phase = label if label.endswith(('-before','-after')) else 'setup'
                 if label.endswith('-sampled'):break
-    contracts=graph_completions(image)
     for contract in contracts:
         for c in contract['observations']:
             matching=[s for s in streams if s['phase']==c['phase']]
-            produced=[g for launch in matching for g in launch['gpu_completions'] if g['va']==c['va']]
-            # Eager QMDs already expose their actual producer fence. Reattaching
-            # an earlier producer to the final submission would reset its completed
-            # counter after the work, destroying the copied stream's state.
-            if produced and produced[-1]['value']==c['value']:continue
-            if matching:matching[-1]['gpu_completions'].append({k:v for k,v in c.items() if k!='phase'})
+            produced=[(launch,g) for launch in matching for g in launch['gpu_completions'] if g['va']==c['va']]
+            # Preserve already-validated eager producers. For a graph root,
+            # an inline release payload can be a reduction operand rather than
+            # the final completion value: use the observed stock result.
+            if produced and produced[-1][1]['value']==c['value']:continue
+            if matching:
+                completion={k:v for k,v in c.items() if k!='phase'}
+                completion['before']=matching[-1]['observed_completion_before'][str(c['va'])]
+                if produced and produced[-1][0] is matching[-1]:
+                    produced[-1][1].update(completion)
+                else:matching[-1]['gpu_completions'].append(completion)
     print('IMAGE_GRAPH_COMPLETIONS',len(contracts),flush=True)
     output = dict(format='modelos-submissions-v1', publication='GP_PUT' if publication_mode else 'doorbell',source=image['raw'],graph_completions=contracts, resources=resources, controls=controls,
                   channels=list(channels.values()), tokens=tokens, setup=list(first.values()), setup_updates=setup_updates,mixed_setup=mixed_setup,launches=streams)

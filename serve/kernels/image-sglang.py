@@ -38,9 +38,55 @@ def batch_order(run,phase,reference,initial=None,sampled=None):
     raise ValueError('No mechanically named batch request ordering')
 
 
-def contract(run, image, state, mappings):
+def recorded_contract(run,image,state,mappings,payload,path):
+    records=json.loads(path.read_text());frames=records['frames']
+    reference=json.loads((run/'reference.json').read_text())[0]
+    rows=reference['output_ids']
+    inputs=reference['input_ids']
+    if not isinstance(rows[0],list):rows=[rows];inputs=[inputs]
+    batch=len(rows);outputs=len(rows[0])
+    assert len(frames)==outputs-1 and records['input_ids_bytes']==8*batch
+    # Recorded IDs establish the source contract, but are never copied into
+    # the native input stream: native feedback supplies every generated ID.
+    observed=sorted(tuple(frame['input_ids'][b] for frame in frames) for b in range(batch))
+    assert observed==sorted(tuple(row[:-1]) for row in rows), 'Source input stream differs from its HTTP output'
+    def binding(va,size):
+        m=next(m for m in mappings if m['va']<=va and va+size<=m['va']+m['bytes'])
+        return m['allocation'],m['offset']+va-m['va']
+    spec=importlib.util.spec_from_file_location('recorded_reader',Path(__file__).with_name('image-state.py'))
+    reader=importlib.util.module_from_spec(spec);spec.loader.exec_module(reader)
+    initial=list(struct.unpack('<'+'q'*batch,reader.gpu_bytes(image,state,records['input_ids_va'],8*batch)))
+    assert initial==frames[0]['input_ids']
+    lines=['#define STATE_HAS_REQUEST 1','#define STATE_INPUT_RECORDS 1',f'#define STATE_REQUEST_BATCH {batch}U',
+           f'#define STATE_REQUEST_OUTPUTS {outputs}U',f'#define STATE_INITIAL_POSITION {len(inputs[0])}ULL',
+           'static const struct state_input state_inputs[]={{%d,%dULL}};'%binding(records['input_ids_va'],8*batch)]
+    chunks=[];steps=[]
+    with Path(payload).open('ab') as output,Path(records['data']).open('rb') as source:
+        for frame in frames:
+            first=len(chunks)
+            for update in frame['updates']:
+                va,size=update['va'],update['bytes']
+                assert va+size<=records['input_ids_va'] or va>=records['input_ids_va']+8*batch, 'Recorded metadata overlaps native token feedback'
+                a,o=binding(va,size);source.seek(update['source']);data=source.read(size);assert len(data)==size
+                chunks.append((a,o,output.tell(),size));output.write(data)
+            steps.append((first,len(chunks)-first))
+    lines+=['static const struct state_chunk state_input_chunks[]={']
+    lines+=['{%d,%dULL,%dULL,%dULL},'%c for c in chunks]
+    lines+=['};','static const unsigned state_input_steps[][2]={']
+    lines+=['{%d,%d},'%step for step in steps]
+    lines+=['};']
+    for name,data in [('state_initial_tokens',initial),('state_reference',[rows[b][t] for t in range(outputs) for b in range(batch)])]:
+        lines.append('static const NvU64 %s[]={%s};'%(name,','.join(str(v)+'ULL' for v in data)))
+    return lines
+
+
+def contract(run, image, state, mappings, payload=None):
     if image.get('sampled_output_gate',[{}])[0].get('reference_index')==0:
         return ['#define STATE_HAS_REQUEST 0']
+    record_paths=list(run.glob('input-slots-*-'+state['label'].rsplit('-',1)[0]+'.json'))
+    if record_paths:
+        assert len(record_paths)==1 and payload is not None
+        return recorded_contract(run,image,state,mappings,payload,record_paths[0])
     paths=sorted(run.glob('slots-*-prompt-a-*.json'))
     if not paths:return ['#define STATE_HAS_REQUEST 0']
     slots=json.loads(paths[0].read_text())

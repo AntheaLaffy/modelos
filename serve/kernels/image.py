@@ -57,6 +57,7 @@ async def capture(run, config):
     environment['MODELOS_IMAGE_INPUT_METHOD'] = requests.get('input_method', '')
     environment['MODELOS_IMAGE_INPUT_MODE'] = requests.get('input_mode', '')
     environment['MODELOS_IMAGE_COMPILE_INPUT'] = str(int(requests.get('compile_input', False)))
+    environment['MODELOS_IMAGE_RECORD_INPUTS'] = str(int(requests.get('record_inputs', False)))
     command += ['--api-key', key]
     server = await asyncio.create_subprocess_exec(*command, env=environment, stdout=asyncio.subprocess.PIPE,
                                                    stderr=asyncio.subprocess.STDOUT, start_new_session=True)
