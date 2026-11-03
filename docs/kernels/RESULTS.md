@@ -12,6 +12,8 @@ Accepted: composed B1 CUDA Graph, 128/128, no TCP, one warmup plus three warm re
 
 Accepted: the same CUDA Graph/no-TCP gate passes B4 and B16 across all three warm repeats: **2458.13 / 7128.70 tok/s**, decode **1.6095 / 2.1647 ms/step**, prefill **3.8809 / 12.3675 ms** (medians). Throughput ranges 2455.76–2458.86 and 7124.61–7146.39 tok/s. Raw runs: `/workspaces/kernels/{20261103T064939Z,20261103T065250Z}-measure-graph`. Reproduce with `flock /workspaces/gpu.lock python3 serve/kernels/guest.py measure-graph BATCH BUNDLE`.
 
+Accepted: the generic GPU-state builder captures two stock SGLang 128/128 B1 streams, six completed checkpoints and 224 memory views per checkpoint with zero missing pages. Both named sampled-output slots equal the HTTP reference token. Raw image: `/workspaces/kernels/20261103T090628Z-image`; 77 opaque ioctl-pointee notices remain recorded. Native same-VA restoration and stream replay are separate pending gates. Build locally with `python3 serve/kernels/image.py build CONFIG` (`command.json`, `requests.json`); closed library/code bytes never enter Git.
+
 Accepted: unchanged production Triton attention, cuBLAS GEMM/GEMV, RMSNorm/QK-norm/RoPE/SiLU/KV-store and PyTorch argmax run natively.
 Accepted: CUDA-built upstream RoPE tables, full runtime dimensions, original GEMV parameters, prefill workspaces and packed pointer bindings match SGLang.
 Accepted: native B4 matches all 512 tokens; fixed B16 matches all 2048. B16 uses one atomic batched HTTP reference; the earlier concurrent reference's two tail-token differences remain preserved separately.
