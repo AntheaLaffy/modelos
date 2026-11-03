@@ -6,11 +6,12 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import sys
 import time
 
 from guest import BASE, DEVICES, STOP, devices, sha
 
-ROOT = BASE / 'composed'
+ROOT = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else BASE / 'composed'
 
 
 def main():
@@ -27,7 +28,7 @@ def main():
     image = ROOT / 'native/arch/x86/boot/bzImage'
     qmp = run / 'qmp.sock'
     cmd = ['qemu-system-x86_64', '-machine', 'q35,accel=kvm', '-cpu', 'host,host-phys-bits=on',
-           '-global', 'q35-pcihost.pci-hole64-size=128G', '-smp', '4', '-m', '8192',
+           '-global', 'q35-pcihost.pci-hole64-size=128G', '-smp', '4', '-m', '24576',
            '-nodefaults', '-display', 'none', '-serial', 'stdio', '-no-reboot', '-monitor', 'none', '-net', 'none',
            '-qmp', f'unix:{qmp},server=on,wait=off', '-kernel', str(image),
            '-append', 'console=ttyS0,115200 earlyprintk=serial,ttyS0,115200 printk.time=1 panic=-1 '
@@ -67,7 +68,8 @@ def main():
         rows = [tuple(map(int, m)) for m in re.findall(r'L1_COMPOSE_TOKEN request=(\d+) index=(\d+) id=(\d+) stock=(\d+) fp32=(\d+)', text)]
         manifest.update(generated=len(rows), stock_matched=sum(x[2] == x[3] for x in rows),
                         fp32_matched=sum(x[2] == x[4] for x in rows))
-        manifest['pass'] = (len(rows) == 320 and manifest['stock_matched'] == 320 and
+        expected = binding.get('expected_tokens', 320)
+        manifest['pass'] = (len(rows) == expected and manifest['stock_matched'] == expected and
                             'L1_RM_CONTEXT cpl=0 mm=none' in text and 'MODELOS_READY' in text and
                             manifest.get('qemu_exit') == 0 and before == manifest['after'])
         (run / 'result.json').write_text(json.dumps(manifest, indent=2) + '\n')
