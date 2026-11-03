@@ -9,6 +9,149 @@ unchanged existing llama.cpp engine, not new inference/offload plumbing.
 The [prefill matrix](prefill-matrix.md) and [small-model NVFP4 account](prefill-nvfp4.md)
 are still valid; this experiment changes the Flash-Next capacity/placement scene.
 
+## Final resume results (2026-11-03 UTC)
+
+The connection boundary below is historical and resolved. Publication of the
+previous checkpoint completed in `cd80a5a`. BF16 comparison, best-mode normal
+and qualified profiler runs, actual mixed quantization and all-resident trials
+are now complete. The generated [resident matrix](resident-matrix.md) contains
+all twelve cold/warm cells, request counters, GPU/CPU attribution and quality.
+Raw results were fetched locally with archive SHA256
+`7c4c565cc5a04c25b664dd42486a5ffc17c5ae68d1eaaaf04b6d3639b15a1fb7`.
+
+**g485 / modelos-vfio / RTX 5090; 2026-11-02 UTC; llama.cpp b12032;
+GSQ-RCO IQ2_XS mixed main / IQ4_NL PLE; 32768-MiB guest; fresh loopback TCP,
+token-ID input, no KV reuse; output 16 tokens.** Selected normal observations
+from `20261102T234140Z-resident-flash-iq2-mlock`:
+
+| Prompt | Concurrency | Guest cache | Output tok/s | TTFT P50 / P99 ms | RSS peak GB | VRAM peak GB |
+|---|---:|---|---:|---:|---:|---:|
+| 64 | 1 | warm | 61.237 | 137.332 / 137.332 | 10.504 | 33.765 |
+| 2048 | 1 | cold | 6.854 | 2184.078 / 2184.078 | 13.693 | 33.790 |
+| 2048 | 1 | warm | 7.681 | 1949.757 / 1949.757 | 13.696 | 33.790 |
+| 2048 | 4 | cold | 7.470 | 6242.444 / 8323.524 | 14.256 | 33.790 |
+| 2048 | 4 | warm | 7.663 | 6057.359 / 8116.273 | 15.111 | 33.797 |
+
+These are one cohort per cell, not a tail-SLO certification. The C4 warm
+cohort records 2166.561 board joules (NVML first-to-last sample), or about
+0.0295 output tokens/J including its prefill; this is not wall-plug energy. The best rule is
+`-lm mlock --lazy-mode on --n-cpu-moe 12 --moe-cache-mib 1024`, default
+repacking, `-t 12 -tb 12 -b 512 -ub 128 -c 16384 -np 4 -fa on`.
+Routed experts in `blk.0` through `blk.11` stay in allocated CPU buffers;
+remaining expert layers and ordinary GPU weights stay on CUDA; the input
+embedding uses CPU; `per_layer_token_embd.weight` alone is lazy disk-backed.
+The 1-GiB expert cache duplicates selected CPU weights on GPU. Main expert
+capacity is counted once, not once per cache copy. Memlock is unlimited in
+the isolated guest; this does not prove every Linux mlock buffer is CUDA-pinned.
+
+The matched **233746 profiler run**, same engine/precision, 2048/16 C4 warm,
+lasts **8.604741 s**, versus **8.351757 s** normal (3.03% perturbation).
+CUPTI intervals clipped to the actual request cohort yield this exclusive
+wall partition: before GPU 0.069946 s; GPU kernels 3.817523 s; GPU copies
+without kernels 2.995553 s; gaps inside GPU span 1.720659 s; after GPU
+0.001061 s. GPU activity is **79.178%**. This run has no incomplete-CUDA
+warning. Layers 1/2 are therefore observed directly; layer 3 has 1.479550 s
+launch-API union and 1.746605 s copy-API union, overlapping device work.
+Copies include 128.709 GB H2D (about 2.011 GB/output token over this mixed
+prefill/decode cohort), 1.668 GB D2H and 51.583 GB D2D; this is payload,
+not physical PCIe bus transaction volume and not a decode-only weight budget.
+
+For layers 4/5/6, native perf CPU-clock samples identify 0.111111 core-s in
+server protocol/scheduler, 0.151515 in kernel scheduling, 0.050505 in user
+allocation and 0.020202 in allocation/fault symbols. CPU-expert operator
+stacks account for 0.191919 core-s, unresolved dot arithmetic 0.070707 and
+OpenMP 0.181818; 3.797980 core-s remain other/unresolved. CPU attribution
+is not a wall partition. The normal C4 warm client spends 58.587 us JSON
+encode and 353.875 us SSE parse per request. Its maximum TTFT-minus-native-
+prompt residual is 5519.766 ms, including queueing and sampling as well as
+transport; it cannot be assigned to TCP alone. Tokenization is outside the
+performance request boundary. CUDA allocation API union is zero in this
+cohort, while normal server threads record 10583 minor / 0 major faults.
+Unknown server allocator/protocol time remains unknown, not zero.
+
+Cold C1 2048/16 reads **137.359 MB**, with 0.132 s block-device busy time;
+warm reads zero. Cold C4 reads 136.344 MB with 0.192 s busy time. Cold means
+targeted PLE pageout plus guest cache drop and fresh IDs, not an empty host
+or SSD-controller cache; residual table residency is recorded. No global host
+cache drop was used. Workspace image `/tmp/modelos-perf/disks/resident-iq2.raw`
+is on the root NVMe-backed filesystem, not the PVC; inside the guest the file
+is `/tmp/offload/IQ2_XS/Qwen3.8-Flash-Next-GSQ-RCO-IQ2_XS-00002-of-00002.gguf`.
+Readonly fio 3.39, 4-KiB direct random reads over a 4-GiB region for 15 s,
+measures **14612.626 IOPS QD1** and **393401.240 IOPS QD32**. These are the
+observed virtual-disk path, not a claim of uncached physical NAND speed.
+The retained physical inventory identifies PCIe 5.0 x16 capability (32 GT/s);
+VFIO guest emulation can report a lower link and does not prove a continuously
+negotiated physical speed. See the [link-boundary account](flash-offload.md).
+
+The [native loading-policy comparison](results/resident-memory-policy-comparison.json)
+confirms the earlier mmap mode's 128.335 GB pageable H2D becomes 128.704 GB
+pinned H2D in the best mode. Summed `cudaMemcpyAsync` API envelopes fall from
+12.496357 to 1.734349 s, while kernel time barely changes. The observed
+roughly 1.9x improvement is available in Linux today, not an OS contribution.
+The summed API time is not an exclusive wall fraction.
+
+### BF16 quality and full-residency outcome
+
+BF16 reference `20261102T192953Z-resident-flash-bf16` completed with twelve
+QA and twelve general prompts. All input-token sequences match each candidate.
+IQ2_XS and BF16 each score **12/12** on this easy integer QA set; only **2/12**
+general sequences and **109/192 positions** agree. The newly quantized mixed
+candidate scores **11/12**, a **-8.33 percentage-point** QA delta, and matches
+**1/12 sequences, 57/192 positions**. This was reproduced in
+`20261103T000719Z-resident-flash-mixed-quality-only`. BF16 streams weights
+from disk only to provide a correctness reference. The mixed quality control
+also keeps its PLE disk-backed; neither is an all-resident performance result.
+The mixed control's sampled lifetime VRAM peak is **29.556343 GB**, including
+loading and quality, and loaded RSS is **9.028448 GB**; this is not peak request
+RSS. Equality is a sensitivity measurement, not a broad quality certification.
+
+The mixed quantizer actually completed, rather than merely predicting size:
+**64293640608 file bytes**, comprising 32.086426 GB experts, 3.396052 GB
+other main tensors and 28.800138 GB PLE, plus headers. It uses BF16-derived
+IQ2_XXS gate/up experts, Q2_0 down experts, IQ4_NL PLE and native Q4_K_M
+elsewhere, using the pinned publisher imatrix. Full-residency attempts used
+lazy mode off and locked CPU weights. All failed to admit a throughput cell.
+
+**Same g485/RTX 5090, llama.cpp b12032, 32-GiB RAM; 2026-11-02 UTC;
+Q2_0 or mixed precision as labelled; cold load, no completed request.**
+
+| Run suffix | Precision / placement | Result |
+|---|---|---|
+| 084149 | published Q2_0; 6 CPU expert layers | Guest OOM while loading |
+| 085811 | published Q2_0; 17 CPU expert matrices, input embedding CUDA | 33.602-GB CUDA weight allocation failed |
+| 234021 / 234357 | new mixed; 5 CPU expert layers; input embedding CPU / CUDA | Guest OOM while loading |
+| 234742 | new mixed; 4 full CPU expert layers plus 2 expert matrices | Guest OOM while loading |
+| 235220 | new mixed; 4 CPU expert layers, C4 context | Weights loaded; 472154112-byte recurrent-state CUDA allocation failed |
+| 235908 | new mixed; 4 CPU expert layers, C1 context | Model/context loaded; guest OOM on first 64-token warmup |
+
+Thus **only the rare-table-on-disk, resident-expert scene succeeded**. The
+64.294-GB low-bit file set did not complete an all-resident inference in these
+configurations. No zero-throughput row or claim of impossibility for every
+engine is inferred. Two preboot exit -9 attempts (`194122`, `194150`) had
+empty guest consoles and remain invalid launch attempts, not model OOMs.
+Every completed check retained a healthy PCI vendor; no `0xffff` was observed.
+Temporary servers/guests terminated and released the GPU lock. Cited weights,
+private disks and raw traces remain under the coordinator's preserve-cited-assets
+rule; see [artifact availability](artifact-availability.md).
+
+The strongest matched Linux baseline is still the acceptance reference.
+No 1.3x ModelOS advantage is established. Remaining technical work belongs to
+a matched Linux/ModelOS kernel-and-engine comparison and broader quality/
+capacity qualification, not another unverified claim of fit.
+
+### Review and verification
+
+The 2026-11-03 validation checked 41 successful guests and retained 17 failed
+attempts, 1141 frozen source hashes, 168 prefill cells / 2688 requests,
+120 resident-bank cohorts, throughput arithmetic, request timing and readonly
+model-disk counters. See [validation receipt](results/extended-validation.json).
+Python syntax and `bash -n serve/perf/run.sh` passed. Quality rendering asserts
+all twelve BF16/candidate input sequences and sixteen general output positions
+per prompt before calculating equality. The self-review kept profiler versus
+normal observations separate, clipped intervals at both cohort boundaries,
+retained unresolved attribution, and checked ceiling arithmetic. No source
+hashes or original trace records were rewritten to match new code.
+
 ## Capacity before execution
 
 Metadata observations, **g485 / modelos-vfio / RTX 5090, 2026-11-02 UTC**;
@@ -30,8 +173,9 @@ Per-token traffic is the routed experts plus attention/table rows, not all
 
 The new guests expose **32768 MiB (32 GiB)** RAM. This differs explicitly from
 the earlier 30000-MiB streaming control. The card previously reported 32607 MiB
-usable framebuffer, about 34.190 GB; guest RAM plus that framebuffer is about
-68.550 GB before runtime memory. A 68.026-GB IQ2_XS file set leaves only about
+usable framebuffer, about 34.190 GB. The nominal guest configuration gives
+68.550 GB combined; measured guest MemTotal reduces this to **67.839 GB**
+before runtime memory. The following nominal margins are optimistic. A 68.026-GB IQ2_XS file set leaves only about
 0.524 GB for everything else if every table row must also stay resident.
 Q2_0's 66.424-GB set leaves about 2.126 GB, so an all-resident trial is worth
 executing but is not an established fit.
@@ -77,7 +221,7 @@ Each shape gets a real same-shape warmup before cold/warm measurement.
 `cache_prompt=false` avoids intentionally reusing prior request KV; native
 timings/cache counters remain in each response.
 
-## Measured progress and incomplete work
+## Earlier measured progress (historical checkpoint)
 
 All observations in this section are **g485 / modelos-vfio / RTX 5090,
 2026-11-02 UTC, llama.cpp b12032, GSQ-RCO IQ2_XS mixed main / IQ4_NL PLE,
@@ -178,7 +322,7 @@ The actual output inventory, hardware fit and quality must be checked before
 calling it an all-resident result. The calibration corpus was supplied by
 the publisher; its contents were not independently audited here.
 
-### Current external blocker and recovery point
+### Historical external blocker and recovery point
 
 **Resume, 2026-11-02 19:30 UTC coordinator handoff:** the unchanged `ws.sh`
 now supplies its Cloudflare/lab fallback. Access is restored; no local network
@@ -197,13 +341,13 @@ rebind/netmap-refresh attempts did not restore connectivity. This is an
 access failure, not evidence of a GPU fault. The best-mode profile launch did
 not reach the Workspace. No design/operator-instruction document was edited.
 
-Remote raw results were not yet copied into this local mirror. The BF16 image
+At that interruption, remote raw results were not yet copied into this local mirror. The BF16 image
 builder and mixed quantizer were started; their completion and cleanup are
 **unverified** after access loss. The last verified best run is the normal
-`090714` run above. Required remaining work is: sync the latest local harness,
+`090714` run above. The then-required remaining work was: sync the latest local harness,
 inspect both preparation receipts, profile the best native configuration,
 run BF16 quality controls and the mixed all-resident candidate, render the
-complete matrix, review it, and clean the owned large assets. Publication is
+complete matrix, review it, and clean temporary runtime resources. Publication was
 also pending; no force-push or foreign-path staging was performed.
 
 ## Measurement boundaries and reproduction
@@ -217,7 +361,8 @@ PERF_SUITE=flash PERF_RESIDENT_VARIANT=iq2 serve/perf/run.sh resident
 PERF_SUITE=flash PERF_RESIDENT_VARIANT=iq2 PERF_TOOL=nsys serve/perf/run.sh resident
 # Better measured Linux loading policy:
 PERF_SUITE=flash PERF_RESIDENT_VARIANT=iq2 PERF_RESIDENT_LOAD_MODE=mlock serve/perf/run.sh resident
-# Once CPU preparations complete and there is no competing preparation I/O:
+PERF_SUITE=flash PERF_RESIDENT_VARIANT=iq2 PERF_RESIDENT_LOAD_MODE=mlock PERF_TOOL=nsys serve/perf/run.sh resident
+# CPU-only preparation; avoid competing preparation I/O during measurements:
 /workspaces/venvs/perf-vllm/bin/python serve/perf/prepare-lowbit.py
 PERF_SUITE=flash PERF_RESIDENT_VARIANT=bf16 serve/perf/run.sh resident
 PERF_SUITE=flash PERF_RESIDENT_VARIANT=mixed serve/perf/run.sh resident
@@ -225,7 +370,7 @@ PERF_SUITE=flash PERF_RESIDENT_VARIANT=mixed serve/perf/run.sh resident
 
 Preparation is CPU/disk-only on `/tmp/modelos-perf`, never the scarce PVC.
 The stock guest mounts its private ext4 image through virtio-blk with QEMU
-`cache=none,aio=threads`. Cold means **guest** `drop_caches=3`; no host cache
+`cache=none,aio=threads`. Cold means targeted lazy-table pageout, fresh IDs and **guest** `drop_caches=3`; no host cache
 drop occurs. CPU expert pages locked by the engine should remain resident;
 `mincore` checks their file ranges without faulting them in. smaps records
 locked ranges and RSS. Q2_0 uses locked heap allocations instead of file-page

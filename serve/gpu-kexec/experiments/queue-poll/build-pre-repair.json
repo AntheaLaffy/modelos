@@ -1,0 +1,61 @@
+{
+  "command": [
+    "/workspaces/build/perf/cuda/nvidia/cu13/bin/nvcc",
+    "--cubin",
+    "-arch=sm_120a",
+    "-std=c++20",
+    "-O3",
+    "--expt-relaxed-constexpr",
+    "--ptxas-options=-v",
+    "-DDPS_RING_BYTES=65536",
+    "-DDPS_SSTAGES=1",
+    "-DDPS_TRACE=0",
+    "-I/workspaces/kexec/queue-poll",
+    "-I/workspaces/megakernel/qwen5090/megakernel_dynamic/cuda",
+    "/workspaces/kexec/queue-poll/leader.cu",
+    "-o",
+    "/workspaces/kexec/queue-poll/leader.cubin"
+  ],
+  "original_source_sha256": "14eff1c1e202cc5d2a33c4d0dca7a34e05888fb0b568201348007bde579f71c9",
+  "leader_source_sha256": "9a14ae8955ba6bcefbe845ba1268a99e3ffd02b6c383b8ceac2ce235c99b5e00",
+  "original_cubin_sha256": "f5f4e06fe26376d9931ceeac1608d27d0ce523e3fbec993c6716c4c0ca255988",
+  "leader_cubin_sha256": "654e9e32e65d3023e086291ed2177d4b68231d95daef2bfbaf1675eb8f1549e7",
+  "receiver_kernel": "951e219108bc4933be0697efffa40c8f44ffe164",
+  "unchanged_inputs": {
+    "source_bzImage": {
+      "path": "/workspaces/kexec/build-stock-buddy/arch/x86/boot/bzImage",
+      "bytes": 14431232,
+      "sha256": "d1e61e14def582b944fe0b6737caf9405e4989194331d3f1c07844af23bf7447"
+    },
+    "modelos_bzImage": {
+      "path": "/workspaces/kexec/state-cost/target/modelos",
+      "bytes": 984064,
+      "sha256": "e243ee3d2d70cf724fa04808cf9ed0e25ff0309a6b74a8513f7bb1d5f9d8a32b"
+    },
+    "linux_bzImage": {
+      "path": "/workspaces/kexec/state-cost/target/linux",
+      "bytes": 13964288,
+      "sha256": "2a767f7430edf93102917e6ac8c461f51f6fe6ae40f882c09b369bf2ea227893"
+    },
+    "source_initramfs": {
+      "path": "/workspaces/kexec/state-cost/init.cpio.gz",
+      "bytes": 169650642,
+      "sha256": "1e9684464756225cbcd6d92066e001ef7ff416128cb5d25c42f304259d3c964b"
+    },
+    "linux_target_initramfs": {
+      "path": "/workspaces/kexec/state-cost/target/linux.cpio.gz",
+      "bytes": 1130207,
+      "sha256": "429b37b38cb6057b14ca9ff76713fc1f576fed0d98119b53a741af21627be487"
+    },
+    "cubin": {
+      "path": "/workspaces/kexec/continuation/continuation.cubin",
+      "bytes": 152440,
+      "sha256": "f5f4e06fe26376d9931ceeac1608d27d0ce523e3fbec993c6716c4c0ca255988"
+    },
+    "weights": {
+      "path": "/workspaces/megakernel/qwen3-fp16.bin",
+      "bytes": 1192235008,
+      "sha256": "191b151da365da620a5e553dcf2ec8ea87bcd9e7af9c02505ec69cfd4cffbef0"
+    }
+  }
+}

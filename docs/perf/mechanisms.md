@@ -207,7 +207,7 @@ equal-quality OS headline automatically.
 Evidence: **g485 / modelos-vfio / RTX 5090, 2026-11-02 UTC, llama.cpp
 b12032, GSQ-RCO IQ2_XS main / IQ4_NL PLE, 2048/16, concurrency 4,
 32768-MiB guest RAM**. The [resident-bank account](resident-experts.md)
-retains the complete run identities and incomplete work.
+retains the complete run identities and final resume results.
 
 A real native Linux tuning chain raised whole-cohort output throughput from
 2.230458 to 3.264068 to 4.032970 to **7.617887 tok/s**: twelve batch threads,
@@ -226,15 +226,14 @@ For Claude's decision, the scene changes the priorities:
 2. **Copy batching, overlap and placement of the complete bank.** An earlier
    qualified mmap control spends 12.496 s of summed host memcpy API envelopes
    in a 16.847-s cohort. These overlap GPU work; they are not a 74% exclusive
-   overhead. The best loading mode needs a new profile before estimating its
-   residual copy/submission ceiling. A practical experiment uses the same
+   overhead. The best-mode profile is now complete (see the arithmetic below). A practical experiment uses the same
    engine/checkpoint and counts API calls, memory kinds, fully contained
    copy bytes, GPU overlap and end-to-end latency.
 3. **Fusion per shape class.** The earlier qualified control's complete
    GPU-kernel deletion ceiling is only 1.293761x; named elementwise deletion
    is 1.006780x. Those kernels alone cannot credibly provide 1.3x there.
-   Do not reuse that bound for the faster loading mode. Copy/compute overlap
-   and large GEMM improvements need separate arithmetic after its trace.
+   That historical bound does not apply to the faster loading mode. Its
+   complete trace and revised arithmetic follow below.
 4. **Model-object batching and KV/prefix placement.** The measured matrix
    disables KV reuse to isolate table/weight caching. Native prefix caching
    must be enabled in both systems when evaluating a reused-prefix workload.
@@ -254,3 +253,50 @@ no GPU expert cache), disk busy time is 0.176 s in about 5.43 s: deleting
 that entire envelope has an optimistic ceiling of about **1.034x**.
 Cold-row placement alone cannot provide 1.3x in that cell. This conclusion
 applies to that measured scene, not every sparse-table access pattern.
+### Best-mode ceiling after the complete profile
+
+**g485 / modelos-vfio / RTX 5090; 2026-11-02 UTC; llama.cpp b12032;
+IQ2_XS mixed main / IQ4_NL PLE; 2048/16, C4, warm; fresh TCP, input IDs,
+no KV reuse.** Source: `20261102T233746Z-resident-flash-nsys-iq2-mlock`,
+[full matrix](resident-matrix.md) and
+[qualified clipped intervals](results/20261102T233746Z-resident-flash-nsys-iq2-mlock/nsys-decomposition.json).
+The trace takes R=8.604741 s, kernel union K=3.817523 s, copy union
+C=2.995553 s and GPU activity fraction g=0.791782. Normal matched latency
+is 8.351757 s (profile perturbation +3.03%). These upper bounds allow perfect
+removal without changing any other work; real effects need paired trials.
+
+- **All host-idle removal:** 1/g = **1.263x**. Persistence, launch removal,
+  request-path simplification and host scheduling together cannot supply
+  1.3x merely by filling every observed GPU-idle interval in this cell.
+- **Named elementwise fusion:** 0.113685 s removed yields
+  R/(R-0.113685) = **1.01339x**. This alone is implausible for 1.3x.
+- **Any GPU work fusion:** deleting every kernel yields **1.79744x**, an
+  intentionally impossible upper bound. Reaching 1.3x from kernel changes
+  alone requires R*(1-1/1.3)/K = **52.02% of kernel time** removed. This is
+  substantially beyond ordinary pointwise fusion; measure expert GEMM and
+  attention improvements against exactly the same Linux kernels.
+- **Copies/overlap:** deleting every GPU copy envelope yields **1.53404x**.
+  A 1.3x gain needs about **1.986 s**, or **66.29%** of current copy time
+  removed or newly overlapped. Do not claim that all CPU-expert transfers
+  are redundant. Test larger transfer granularity, routing-aware reuse and
+  async double buffering while checking equal outputs and complete residency.
+- **Cold-row disk placement:** best normal C1 cold 2048/16 has 0.132 s disk
+  busy in 2.334 s. Even deleting that busy envelope gives only **1.060x**;
+  disk/CPU/GPU overlap makes this an optimistic budget, not an achieved gain.
+
+For the original 0.6B decode trace, the **18.80%** required kernel reduction
+still follows from its separate measured decode fraction 0.94732: after
+perfect gap removal, 1.3x requires 1-1/(1.3*0.94732)=18.80% less GPU work.
+It must not be transferred to prefill or Flash-Next. The prefill shapes have
+individual measured ceilings in the [prefill profile matrix](prefill-matrix.md).
+
+The revised effort order is: (1) retain production kernels and the measured
+Linux pinned-storage policy as controls; (2) test expert-transfer batching,
+reuse and copy/compute overlap; (3) optimize measured large kernels per shape,
+with the 52% kernel-reduction requirement explicit; (4) evaluate model-object
+batching/prefix placement against native Linux caching; (5) persistence,
+request-path removal and pointwise fusion as bounded complementary changes;
+(6) background LoRA only after a memory budget and foreground-SLO test.
+Linux's observed roughly 1.9x pinning gain is already part of the baseline,
+not evidence for an OS win. The tested fully resident low-bit configurations
+failed; no mechanism estimate assumes their capacity succeeded.

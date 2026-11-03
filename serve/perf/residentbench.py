@@ -145,14 +145,15 @@ async def run(args):
     iq2 = variant == 'iq2'
     q2 = variant == 'q2'
     mixed = variant == 'mixed'
+    quality_only = os.getenv('PERF_RESIDENT_QUALITY_ONLY') == '1'
     quant = iq2 or q2 or mixed
-    cpu_moe = 12 if iq2 else 6 if q2 else 5 if mixed else 44
+    cpu_moe = 12 if iq2 or (mixed and quality_only) else 6 if q2 else 4 if mixed else 44
     load_mode = os.getenv('PERF_RESIDENT_LOAD_MODE', 'mmap+mlock') if iq2 else 'mlock' if q2 or mixed else 'mmap'
     assert load_mode in ('mmap+mlock', 'mlock', 'mmap')
     root = Path('/tmp/offload')
     directory = 'IQ2_XS' if iq2 else 'Q2_0' if q2 else 'mixed' if mixed else 'Qwen3.8-Flash-Next-bf16'
     model = next(root.glob(directory + '/*00001*.gguf'))
-    if quant and os.getenv('PERF_TOOL') != 'nsys':
+    if quant and not quality_only and os.getenv('PERF_TOOL') != 'nsys':
         fio_root = BASE / 'fio-root'
         fio_env = dict(os.environ)
         fio_env['LD_LIBRARY_PATH'] = str(fio_root / 'usr/lib/x86_64-linux-gnu') + ':' + str(fio_root / 'usr/lib/x86_64-linux-gnu/ceph')
@@ -170,15 +171,15 @@ async def run(args):
     binary = BASE / 'llama/llama-b12032/llama-server'
     env = dict(os.environ)
     env['LD_LIBRARY_PATH'] = str(binary.parent) + ':' + str(BASE / 'llama/cudart-llama-b12032-bin-ubuntu-cuda-12.8-x64') + ':' + env.get('LD_LIBRARY_PATH', '')
-    if q2 or mixed:
+    if q2 or (mixed and not quality_only):
         env['GGML_CUDA_DISABLE_GRAPHS'] = '1'
     before_limit = resource.getrlimit(resource.RLIMIT_MEMLOCK)
     if quant:
         resource.setrlimit(resource.RLIMIT_MEMLOCK, (resource.RLIM_INFINITY, resource.RLIM_INFINITY))
     cmd = [str(binary), '-m', str(model), '-lm', load_mode,
-           '--lazy-mode', 'off' if q2 or mixed else 'on', '-ngl', '99', '--n-cpu-moe', str(cpu_moe),
-           '--no-repack', '--fit', 'off', '-c', '16384' if iq2 else '1024' if q2 else '8448' if mixed else '2048',
-           '-np', '4' if iq2 or mixed else '1', '-b', '64' if q2 else '256' if mixed else '512', '-ub', '16' if q2 else '32' if mixed else '128',
+           '--lazy-mode', 'off' if q2 or (mixed and not quality_only) else 'on', '-ngl', '99', '--n-cpu-moe', str(cpu_moe),
+           '--no-repack', '--fit', 'off', '-c', '16384' if iq2 else '1024' if q2 else '4096' if mixed else '2048',
+           '-np', '4' if iq2 else '1', '-b', '64' if q2 else '128' if mixed else '512', '-ub', '16' if q2 else '8' if mixed else '128',
            '-t', '12', '-tb', '12' if iq2 or mixed else '24', '-fa', 'on', '--host', '127.0.0.1',
            '--port', '8091', '--no-webui', '--metrics', '--no-warmup',
            '--jinja', '--chat-template-kwargs', '{"enable_thinking":false}']
@@ -186,7 +187,11 @@ async def run(args):
         index = cmd.index('--n-cpu-moe')
         del cmd[index:index+2]
         cmd += ['--override-tensor', r'blk\.[0-4]\.ffn_(gate|up|down)_exps\.weight=CPU,blk\.5\.ffn_(gate|down)_exps\.weight=CPU,^token_embd\.weight$=CUDA0', '--threads-http', '4']
-    if iq2:
+    if mixed and not quality_only:
+        # Four CPU expert layers + PLE = 31.474 GB; CUDA holds 32.809 GB.
+        # Short contexts leave room for runtime allocations on both devices.
+        cmd += ['--override-tensor', r'^token_embd\.weight$=CUDA0', '--threads-http', '4']
+    if iq2 or (mixed and quality_only):
         if os.getenv('PERF_RESIDENT_REPACK', '1') == '1':
             cmd.remove('--no-repack')
         cache_mib = int(os.getenv('PERF_RESIDENT_CACHE_MIB', '1024'))
@@ -214,7 +219,7 @@ async def run(args):
          prompt_boundary='Native /completion raw token IDs; client tokenization outside request; no chat template',
          quality_boundary='Fixed public arithmetic QA, native /apply-template with thinking disabled, eight greedy tokens; first integer exact match is narrow task accuracy',
          cache_boundary='drop_caches in guest only; private ext4 QEMU cache=none; mlocked CPU experts and GPU weights retained'))
-    with (args.out / 'server.log').open('w') as log:
+    with (args.out / 'server.log').open('w') as log, Meter() as lifetime_meter:
         proc = subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT, env=env, start_new_session=True)
         perf = None
         try:
@@ -246,7 +251,7 @@ async def run(args):
                     perf = subprocess.Popen(perf_cmd, stdout=perf_log, stderr=subprocess.STDOUT, env=perf_env)
                 inventory = BASE / 'q53-research/iq2-shard1-tensors.json'
                 ranges = []
-                if quant:
+                if quant and not quality_only:
                     if iq2:
                         rows = json.loads(inventory.read_text())['tensors']
                         ranges = [(r['file_offset'], r['padded_bytes']) for r in rows
@@ -257,7 +262,7 @@ async def run(args):
                         encoded = await post(session, '/tokenize', {'content': 'Memory placement determines which weights move. ' * (length // 4 + 8), 'add_special': False})
                         ids = encoded['tokens'][:length]
                         assert len(ids) == length
-                        for batch in ((1, 4) if iq2 or mixed else (1,)):
+                        for batch in ((1, 4) if iq2 else (1,)):
                             warmup = await asyncio.gather(*(request(session, ids, 2) for _ in range(batch)))
                             save(args.out / f'warmup-{length}-b{batch}.json', warmup)
                             rng = random.Random(20261102 + length * 10 + batch)
@@ -350,6 +355,7 @@ async def run(args):
                 except subprocess.TimeoutExpired:
                     os.killpg(proc.pid, signal.SIGKILL)
                     proc.wait()
+    save(args.out / 'lifetime-nvml.json', dict(boundary='NVML sampled from before engine launch through engine cleanup; peak includes load and quality, not a request-only energy interval', metrics=lifetime_meter.summary()))
 
 
 if __name__ == '__main__':

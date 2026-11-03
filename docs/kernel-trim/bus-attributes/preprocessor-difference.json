@@ -1,0 +1,14 @@
+{
+  "profile": "modelos-trim-cpu",
+  "method": "Same temporary translation-unit path and -iquote init directory; #line fixes original source identity. No tracked source or build output is changed. This diagnostic is separate from the failed exact preprocessor comparison.",
+  "normalized_before_sha256": "0df795b34cf8e56fd6a6a1bdee343c8ff5e7378fc28be1f6074d1d6a263babbb",
+  "normalized_after_sha256": "cf3cdea3a66b593a1a7e968f451f01da99b04a3b12e32937a6d760fd5b129a47",
+  "unified_diff": [
+    "--- before-preprocessed\n",
+    "+++ after-preprocessed\n",
+    "@@ -22457 +22457 @@\n",
+    "-({ __might_resched(\"init/modelos.c\", 45, 0); _cond_resched(); });",
+    "+({ __might_resched(\"init/modelos.c\", 64, 0); _cond_resched(); });"
+  ],
+  "full_combined_acceptance_still_required": true
+}

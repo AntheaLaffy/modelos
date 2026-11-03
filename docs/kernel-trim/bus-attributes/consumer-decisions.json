@@ -1,0 +1,20 @@
+{
+  "source_files": [
+    "drivers/pci/pci-driver.c",
+    "drivers/base/platform.c",
+    "drivers/base/bus.c"
+  ],
+  "roots": {
+    "pci_bus_type.drv_groups": "pci_drv_groups -> pci_drv_group -> pci_drv_attrs -> driver_attr_new_id/remove_id -> new_id_store/remove_id_store",
+    "platform_bus_type.dev_groups": "platform_dev_groups -> platform_dev_group -> platform_dev_attrs -> dev_attr_modalias/numa_node and platform_dev_attrs_visible",
+    "bus_add_device/bus_remove_device": "driver_override_dev_group -> driver_override_dev_attrs -> dev_attr_driver_override -> driver_override_show/store"
+  },
+  "preserved": [
+    "pci_add_dynid and do_pci_add_dynid kernel API",
+    "PCI dynamic/static match and override matching",
+    "__device_set_driver_override kernel API and override allocation/free/locking",
+    "platform_match and builtin enumeration/binding",
+    "bus device/driver lists, reference counts, probing, removal, DMA, PCI recovery"
+  ],
+  "scope": "Source-exclude these three user attribute roots and associated functions in MODELOS_KERNEL_ONLY; preserve normal Linux and other independently inventoried bus/device groups. No replacement stub or new option."
+}

@@ -7,7 +7,30 @@ are kept separate: prior work motivates the method; only VM logs establish a
 working configuration. Linux and driver sources live outside this repository.
 
 
-## Current checkpoint: kobject events and thermal user interfaces
+## Current checkpoint: PCI, platform and bus user attributes
+
+Linux pin [`43bb13fd35c3e68d3c088dcc34b60584c10ed4da`](https://github.com/yunwei37/linux/commit/43bb13fd35c3e68d3c088dcc34b60584c10ed4da); NVIDIA
+stays qualified at `194190ef8111df5b95eee594b8750afa2646b03f`.
+The source manifest is **27 core / 28 with KHO**, both applied independently to
+v6.18.57. [Series proof](bus-attributes/series-application.json), [serving recipe](serving-rebase.md).
+
+The cut excludes PCI dynamic-ID sysfs parsers/groups, platform modalias/NUMA
+attributes and the bus driver-override attribute group/registration. PCI/driver
+matching, kernel APIs and actual device lifetimes are unmodified. C/Rust stay
+**609 KiB**, CPU service **913 KiB**; the matched cut removes **23 sized symbols,
+952 ELF bytes and 151 active CPU-service source positions**. Six builds, cold
+four-worker entry checks, actual 320-token/concurrency/cancel/lifetime service,
+warm KHO and normal-Linux object controls pass. Newer fork integration is
+qualified separately; an initial preprocessor equivalence failure is retained.
+[Source roots, measurements, acceptance and limits](bus-attributes.md).
+
+Dedicated GPU NVTEST is still a serve-owner acceptance item. No GPU was accessed.
+Other route/attribute roots remain inventoried. Cited raw artifacts are preserved;
+publication uses a private worktree while other lanes have dirty files.
+
+<a id="current-checkpoint-kobject-events-and-thermal-user-interfaces"></a>
+
+## Previous checkpoint: kobject events and thermal user interfaces
 
 Linux pin [`93cac5643adfe623614d82bc511ed888fc7013ff`](https://github.com/yunwei37/linux/commit/93cac5643adfe623614d82bc511ed888fc7013ff); NVIDIA
 remains tested `194190ef8111df5b95eee594b8750afa2646b03f`.

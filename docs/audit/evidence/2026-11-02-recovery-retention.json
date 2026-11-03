@@ -1,0 +1,2131 @@
+{
+  "scope": "Targeted recovery/retention reconciliation after audit c9a58d2, not a new full implementation audit of later lane changes.",
+  "report_base": "82a14075899aacf3fb0d42e2143fcd79739b7d8b",
+  "last_full_audit_snapshot": "3179efb92dcddc9d4a615c75d0c9262da5c61b5e",
+  "coordinator_instruction": "2026-11-02 19:30 UTC note; use unchanged ws.sh fallback, do not reconfigure Tailscale/network/proxy, keep cited data and only prune own superseded outputs.",
+  "GPU_used": false,
+  "guests_started": 0,
+  "other_agents_used": false,
+  "network_reconfigured": false,
+  "prior_pending_compile": {
+    "receipt": {
+      "command": [
+        "/workspaces/build/perf/cuda/nvidia/cu13/bin/nvcc",
+        "--cubin",
+        "-arch=sm_120a",
+        "-std=c++20",
+        "-O3",
+        "--expt-relaxed-constexpr",
+        "--ptxas-options=-v",
+        "-DDPS_RING_BYTES=65536",
+        "-DDPS_SSTAGES=1",
+        "-DDPS_TRACE=0",
+        "-I/workspaces/kexec/continuation",
+        "-I/workspaces/megakernel/qwen5090/megakernel_dynamic/cuda",
+        "/workspaces/kexec/continuation/continuation.cu",
+        "-o",
+        "/workspaces/logs/audit/20261101-continuation-native/continuation-rebuild.cubin"
+      ],
+      "exit": 0,
+      "seconds": 189.89755314099602,
+      "source_sha256": "14eff1c1e202cc5d2a33c4d0dca7a34e05888fb0b568201348007bde579f71c9",
+      "cubin_sha256": "f5f4e06fe26376d9931ceeac1608d27d0ce523e3fbec993c6716c4c0ca255988",
+      "bit_identical": true,
+      "GPU_used": false
+    },
+    "readback": [
+      {
+        "label": "regenerated",
+        "path": "/workspaces/logs/audit/20261101-continuation-native/continuation-rebuild.cubin",
+        "bytes": 152440,
+        "sha256": "f5f4e06fe26376d9931ceeac1608d27d0ce523e3fbec993c6716c4c0ca255988",
+        "matches": true
+      },
+      {
+        "label": "original",
+        "path": "/workspaces/kexec/continuation/continuation.cubin",
+        "bytes": 152440,
+        "sha256": "f5f4e06fe26376d9931ceeac1608d27d0ce523e3fbec993c6716c4c0ca255988",
+        "matches": true
+      },
+      {
+        "label": "source",
+        "path": "/workspaces/kexec/continuation/continuation.cu",
+        "bytes": 48638,
+        "sha256": "14eff1c1e202cc5d2a33c4d0dca7a34e05888fb0b568201348007bde579f71c9",
+        "matches": true
+      }
+    ]
+  },
+  "published_commits": {
+    "833e181": {
+      "commit": "833e181c089bf1f837d8bfabb84f13ff81f462a4",
+      "in_report_base": true
+    },
+    "a9b88d4": {
+      "commit": "a9b88d4993f1b102d88dd009ad9750bd34b7da72",
+      "in_report_base": true
+    },
+    "c9a58d2": {
+      "commit": "c9a58d254f886d149b6e657836854ea6f86e4f02",
+      "in_report_base": true
+    }
+  },
+  "source_guard": {
+    "original_prefix_equal": true,
+    "original_prefix_sha256": "d5f06f68c2bdbc0d1329181cc4cfa73b9ad1393cb792505fcacdc629385f33b8",
+    "scope": "The copy-if-missing prefix is unchanged; this is not a new native GPU build or whole-tree certification."
+  },
+  "coordinator_deleted_original_paths": {
+    "authority": "Coordinator note2026-11-02 19:30UTC: coordinator deleted original paths without checking citations. Current existence never establishes original identity.",
+    "paths": [
+      {
+        "path": "/workspaces/build/gpu-serve/l1",
+        "currently_exists": false
+      },
+      {
+        "path": "/workspaces/build/gpu-serve/l1-tcp-reproduce",
+        "currently_exists": false
+      },
+      {
+        "path": "/workspaces/build/gpu-serve/launch",
+        "currently_exists": false
+      },
+      {
+        "path": "/workspaces/build/gpu-serve/modelos-l1",
+        "currently_exists": false
+      },
+      {
+        "path": "/workspaces/build/gpu-serve/modelos-l1-efi",
+        "currently_exists": true
+      },
+      {
+        "path": "/workspaces/build/gpu-serve/reference",
+        "currently_exists": true
+      },
+      {
+        "path": "/workspaces/build/gpu-serve/throughput",
+        "currently_exists": true
+      },
+      {
+        "path": "/workspaces/traces/l2/mapped1",
+        "currently_exists": false
+      },
+      {
+        "path": "/workspaces/traces/l2/mapped2",
+        "currently_exists": false
+      },
+      {
+        "path": "/workspaces/traces/l2/mapped3",
+        "currently_exists": false
+      },
+      {
+        "path": "/workspaces/traces/l2/mapped7",
+        "currently_exists": false
+      },
+      {
+        "path": "/workspaces/traces/l2/joint1",
+        "currently_exists": false
+      },
+      {
+        "path": "/workspaces/traces/l2/joint2",
+        "currently_exists": false
+      },
+      {
+        "path": "/workspaces/traces/l2/native/fecs-map-only",
+        "currently_exists": false
+      },
+      {
+        "path": "/workspaces/traces/l2/native/golden-replay",
+        "currently_exists": false
+      },
+      {
+        "path": "/workspaces/traces/l2/native/no-cec0-class",
+        "currently_exists": false
+      },
+      {
+        "path": "/workspaces/traces/l2/native/raw-promote",
+        "currently_exists": false
+      },
+      {
+        "path": "/workspaces/traces/l2/native/watch-direct",
+        "currently_exists": false
+      },
+      {
+        "path": "/workspaces/traces/l2/native/watch-observe",
+        "currently_exists": false
+      },
+      {
+        "path": "/workspaces/traces/l2/native/watch-replay",
+        "currently_exists": false
+      },
+      {
+        "path": "/workspaces/build/perf/ncu",
+        "currently_exists": false
+      },
+      {
+        "path": "/workspaces/build/perf/uv-cache",
+        "currently_exists": false
+      },
+      {
+        "path": "/workspaces/megakernel/dps-debug-prefill-tma",
+        "currently_exists": false
+      },
+      {
+        "path": "/workspaces/build/tests/l1-cpu-source-sync-9483",
+        "currently_exists": false,
+        "workspace": "modelos-dev"
+      }
+    ],
+    "kept": [
+      {
+        "path": "/workspaces/build/gpu-serve/kept-l1-tcp-reproduce-bzImage",
+        "bytes": 95867904,
+        "sha256": "e022b290c34cea1277ba01fdd85981c9540b761419835fbde237a9abdf1aca1e",
+        "committed_hash_matches": [
+          {
+            "file": "docs/gpu-serve/l1-final-checks-20261101-203616.json",
+            "line": 930
+          }
+        ],
+        "comparison": "matches recorded hash"
+      },
+      {
+        "path": "/workspaces/build/gpu-serve/kept-l1-tcp-reproduce.config",
+        "bytes": 56143,
+        "sha256": "e76382f8938ed59e205fbd8926346649cc60cc0147b162236b604ef40313fc36",
+        "committed_hash_matches": [
+          {
+            "file": "docs/audit/evidence/2026-11-01-serving-performance.json",
+            "line": 374
+          },
+          {
+            "file": "docs/gpu-serve/evidence-index.md",
+            "line": 173
+          },
+          {
+            "file": "docs/gpu-serve/l1-final-checks-20261101-203616.json",
+            "line": 931
+          },
+          {
+            "file": "docs/gpu-serve/l1-tcp-acceptance.json",
+            "line": 736
+          },
+          {
+            "file": "docs/gpu-serve/l1-tcp-checked.json",
+            "line": 36
+          }
+        ],
+        "comparison": "matches recorded hash"
+      },
+      {
+        "path": "/workspaces/build/gpu-serve/kept-modelos-l1-bzImage",
+        "bytes": 81404928,
+        "sha256": "755299c40cd05238219de62ec787036e26d82d8bc039b10dca64c77a427db061",
+        "committed_hash_matches": [],
+        "comparison": "no matching committed hash found; original identity not asserted"
+      },
+      {
+        "path": "/workspaces/build/gpu-serve/kept-modelos-l1-efi-bzImage",
+        "bytes": 95863808,
+        "sha256": "7947fe09a1d9c75ebdf86892ecaf1106207e6014947652d075607784a7cb4d2c",
+        "committed_hash_matches": [
+          {
+            "file": "docs/audit/2026-11-01-throughput-numerics.md",
+            "line": 72
+          },
+          {
+            "file": "docs/audit/evidence/2026-11-01-throughput-numerics.json",
+            "line": 603
+          },
+          {
+            "file": "docs/gpu-serve/l1-throughput-cache-recovery.json",
+            "line": 5
+          },
+          {
+            "file": "docs/gpu-serve/l1-throughput-tcp-fast-final-public-checked.json",
+            "line": 423
+          },
+          {
+            "file": "docs/gpu-serve/l1-throughput-tcp-fast-final-public-result.json",
+            "line": 81
+          },
+          {
+            "file": "docs/gpu-serve/l1-throughput-tcp-fast-final-public-result.json",
+            "line": 141
+          },
+          {
+            "file": "docs/proposals/decisions-review.md",
+            "line": 1323
+          }
+        ],
+        "comparison": "matches recorded hash"
+      },
+      {
+        "path": "/workspaces/build/gpu-serve/kept-modelos-l1-efi.config",
+        "bytes": 56065,
+        "sha256": "0a44a500725363e54258e2e8042de7c28c1a61db9e4a421a589e671cd98defe0",
+        "committed_hash_matches": [
+          {
+            "file": "docs/audit/2026-11-01-throughput-numerics.md",
+            "line": 74
+          },
+          {
+            "file": "docs/audit/evidence/2026-11-01-throughput-numerics.json",
+            "line": 608
+          },
+          {
+            "file": "docs/gpu-serve/l1-throughput-cache-recovery.json",
+            "line": 6
+          },
+          {
+            "file": "docs/gpu-serve/l1-throughput-tcp-coalesce200-result.json",
+            "line": 135
+          },
+          {
+            "file": "docs/gpu-serve/l1-throughput-tcp-fair-phases-result.json",
+            "line": 137
+          },
+          {
+            "file": "docs/gpu-serve/l1-throughput-tcp-fast-final-public-result.json",
+            "line": 135
+          },
+          {
+            "file": "docs/gpu-serve/l1-throughput-tcp-fast-pinned20-result.json",
+            "line": 135
+          },
+          {
+            "file": "docs/gpu-serve/l1-throughput-tcp-measured-public-candidate-result.json",
+            "line": 135
+          },
+          {
+            "file": "docs/gpu-serve/l1-throughput-tcp-persistent-net-result.json",
+            "line": 137
+          },
+          {
+            "file": "docs/gpu-serve/l1-throughput-tcp-qualified-public-base-result.json",
+            "line": 135
+          },
+          {
+            "file": "docs/gpu-serve/l1-throughput-tcp-tree64-batch-fixed-result.json",
+            "line": 135
+          },
+          {
+            "file": "docs/gpu-serve/l1-throughput-tcp-tree64-bf16-all-result.json",
+            "line": 135
+          },
+          {
+            "file": "docs/gpu-serve/l1-throughput-tcp-tree64-bf16-batch-result.json",
+            "line": 135
+          },
+          {
+            "file": "docs/gpu-serve/l1-throughput-tcp-tree64-bf16-pool-result.json",
+            "line": 135
+          },
+          {
+            "file": "docs/gpu-serve/l1-throughput-tcp-tree64-tensor-batch-fixed-result.json",
+            "line": 135
+          },
+          {
+            "file": "docs/perf/results/20261102T015306Z-native-current-64-1-b1/manifest.json",
+            "line": 100
+          },
+          {
+            "file": "docs/perf/results/20261102T015314Z-native-current-64-1-b16/manifest.json",
+            "line": 100
+          },
+          {
+            "file": "docs/perf/results/20261102T015323Z-native-current-128-128-b1/manifest.json",
+            "line": 100
+          },
+          {
+            "file": "docs/perf/results/20261102T015403Z-native-current-128-128-b16/manifest.json",
+            "line": 100
+          },
+          {
+            "file": "docs/perf/results/20261102T015416Z-native-current-512-8-b1/manifest.json",
+            "line": 100
+          },
+          {
+            "file": "docs/perf/results/20261102T015425Z-native-current-512-8-b16/manifest.json",
+            "line": 100
+          },
+          {
+            "file": "docs/perf/results/20261102T015436Z-native-current-1024-16-b1/manifest.json",
+            "line": 100
+          },
+          {
+            "file": "docs/perf/results/20261102T015445Z-native-current-1024-16-b16/manifest.json",
+            "line": 100
+          },
+          {
+            "file": "docs/perf/results/20261102T015504Z-native-current-2048-32-b1/manifest.json",
+            "line": 100
+          },
+          {
+            "file": "docs/perf/results/20261102T015511Z-native-current-2048-32-b16/manifest.json",
+            "line": 100
+          },
+          {
+            "file": "docs/perf/results/20261102T015831Z-native-current-64-1-b16/manifest.json",
+            "line": 100
+          },
+          {
+            "file": "docs/perf/results/20261102T015842Z-native-current-64-1-b16/manifest.json",
+            "line": 100
+          },
+          {
+            "file": "docs/perf/results/20261102T032800Z-native-current-512-1-b1/manifest.json",
+            "line": 100
+          },
+          {
+            "file": "docs/perf/results/20261102T033236Z-native-current-512-1-b4/manifest.json",
+            "line": 100
+          },
+          {
+            "file": "docs/perf/results/20261102T033620Z-native-current-1024-1-b1/manifest.json",
+            "line": 100
+          },
+          {
+            "file": "docs/perf/results/20261102T033735Z-native-current-1024-1-b4/manifest.json",
+            "line": 100
+          },
+          {
+            "file": "docs/perf/results/20261102T033951Z-native-current-2048-4-b1/manifest.json",
+            "line": 100
+          },
+          {
+            "file": "docs/perf/results/20261102T034018Z-native-current-2048-4-b4/manifest.json",
+            "line": 100
+          },
+          {
+            "file": "docs/perf/results/20261102T034025Z-native-current-4096-1-b1/manifest.json",
+            "line": 100
+          },
+          {
+            "file": "docs/perf/results/20261102T034033Z-native-current-4096-1-b4/manifest.json",
+            "line": 100
+          },
+          {
+            "file": "docs/perf/results/native-current-inputs/source.json",
+            "line": 19
+          },
+          {
+            "file": "docs/perf/results/native-current-inputs/upstream-result.json",
+            "line": 135
+          }
+        ],
+        "comparison": "matches recorded hash"
+      },
+      {
+        "path": "/workspaces/build/gpu-serve/kept-modelos-l1.config",
+        "bytes": 44136,
+        "sha256": "b6f93da77e62f3aa1c599e1c6d0ff45a2df1dc95a32894a743e6654e3011ee87",
+        "committed_hash_matches": [],
+        "comparison": "no matching committed hash found; original identity not asserted"
+      }
+    ]
+  },
+  "cleanup": {
+    "completed_utc": "2026-11-02T23:52:23Z",
+    "counts": {
+      ".cmd": 41527,
+      "temporary_link_or_compression": 93,
+      ".o": 10811
+    },
+    "roots": {
+      "/workspaces/build/audit/20261101-verdict/l1-view/build/gpu-serve/modelos-l1-efi": 1270,
+      "/workspaces/build/audit/20261101-optim/build/optim-clean": 1271,
+      "/workspaces/build/audit/20261101-follow-up/integration/build/tests/2026-11-01-200507Z-1230241/workspaces/build/serve/kernel": 1518,
+      "/workspaces/build/audit/20261101-follow-up/build/serve/kernel": 1518,
+      "/workspaces/build/audit/20261101-follow-up/l1/build/gpu-serve/modelos-l1-updated": 2077,
+      "/workspaces/build/audit/20261101-follow-up/l1/build/gpu-serve/modelos-l1-efi": 2078,
+      "/workspaces/build/audit/20261101-follow-up/l1/build/gpu-serve/modelos-l1-four-streams": 2077,
+      "/workspaces/build/audit/20261101-follow-up/l1/l2-audit/build": 2078,
+      "/workspaces/build/audit/20261101-follow-up/test/build/tests/2026-11-01-195712Z-1105683/workspaces/build/serve/kernel": 1853,
+      "/workspaces/build/audit/20261101-graph-pat/kexec/build-gpu": 1287,
+      "/workspaces/build/audit/20261101-graph-pat/cpu/build/tests/2026-11-01-220301Z-1717158/workspaces/build/serve/kernel": 1453,
+      "/workspaces/build/audit/20261101-graph-pat/build/launch-bench": 1271,
+      "/workspaces/build/audit/20261101-graph-pat/build/graph-qwen": 1272,
+      "/workspaces/build/audit/20261101-graph-pat/build/serve/kernel": 1452,
+      "/workspaces/build/audit/20261101-graph-pat/kernel-current/modelos-trim-cpu": 1828,
+      "/workspaces/build/audit/20261101-firmware-review/build-area/build": 1272,
+      "/workspaces/build/audit/20261101-controls/l2/build": 1272,
+      "/workspaces/build/audit/20261101-continuity/kernel-public/modelos-trim-cpu": 1828,
+      "/workspaces/build/audit/20261101-continuity/kernel-public/modelos-network": 2297,
+      "/workspaces/build/audit/20261101-delta/cpu/build/tests/2026-11-01-210002Z-1530820/workspaces/build/serve/kernel": 1518,
+      "/workspaces/build/audit/20261101-delta/l1/build/gpu-serve/modelos-l1-tcp-clean": 2502,
+      "/workspaces/build/audit/20261101-receive/build/serve/kernel": 1452,
+      "/workspaces/build/audit/20261101-receive/l2/build": 1272,
+      "/workspaces/build/audit/20261101-engineering/tests/build/tests/2026-11-01-184226Z-763846/workspaces/build/serve/kernel": 1853,
+      "/workspaces/build/audit/20261101-engineering/l1/build/gpu-serve/modelos-l1-current": 2078,
+      "/workspaces/build/audit/20261101-engineering/l1/build/gpu-serve/modelos-l1-efi": 2078,
+      "/workspaces/build/audit/20261101-native/l1-view/build/gpu-serve/modelos-l1-efi": 1270,
+      "/workspaces/build/audit/20261101-parallel/build/kernel-public/modelos-trim-cpu": 1828,
+      "/workspaces/build/audit/20261101-parallel/build/parallel-clean": 2078,
+      "/workspaces/build/audit/20261101-parallel/build/serve/kernel": 1452,
+      "/workspaces/build/audit/20261101-parallel/l2/build": 2078
+    },
+    "removed_files": 52431,
+    "removed_logical_bytes": 6103474031,
+    "removed_allocated_bytes": 6222766080,
+    "free_before": 877273088,
+    "free_after": 7100039168,
+    "free_space_caveat": "Shared volume: concurrent writers/cleanup contribute to the observed difference. Per-file logical/allocated sizes and actual removed names are recorded separately.",
+    "manifest_sha256": "fc766711921b29125703f510b7db4a32aeb649fa4bfad5fee24dbc5b684e8644",
+    "manifest_bytes": 1196470,
+    "protected_final_files": 198,
+    "protected_final_bytes": 7593499770,
+    "protected_final_hashes_unchanged": true,
+    "extra_conservative_retention": [
+      {
+        "path": "/workspaces/build/audit/20261101-verdict/l1-view/build/gpu-serve/modelos-l1-efi/vmlinux.unstripped",
+        "reason": "conservative_named_temporary_retention"
+      },
+      {
+        "path": "/workspaces/build/audit/20261101-verdict/l1-view/build/gpu-serve/modelos-l1-efi/.vmlinux.unstripped.cmd",
+        "reason": "conservative_named_temporary_retention"
+      },
+      {
+        "path": "/workspaces/build/audit/20261101-optim/build/optim-clean/.vmlinux.unstripped.cmd",
+        "reason": "conservative_named_temporary_retention"
+      },
+      {
+        "path": "/workspaces/build/audit/20261101-follow-up/integration/build/tests/2026-11-01-200507Z-1230241/workspaces/build/serve/kernel/vmlinux.unstripped",
+        "reason": "conservative_named_temporary_retention"
+      },
+      {
+        "path": "/workspaces/build/audit/20261101-follow-up/integration/build/tests/2026-11-01-200507Z-1230241/workspaces/build/serve/kernel/.vmlinux.unstripped.cmd",
+        "reason": "conservative_named_temporary_retention"
+      },
+      {
+        "path": "/workspaces/build/audit/20261101-follow-up/build/modelos-trim-cpu/.tmp_vmlinux.nm-sort",
+        "reason": "explicit_temporary_citation"
+      },
+      {
+        "path": "/workspaces/build/audit/20261101-follow-up/build/modelos-trim-cpu/arch/x86/boot/compressed/vmlinux.bin",
+        "reason": "explicit_temporary_citation"
+      },
+      {
+        "path": "/workspaces/build/audit/20261101-follow-up/build/modelos-trim-cpu/arch/x86/boot/compressed/vmlinux.bin.xz",
+        "reason": "explicit_temporary_citation"
+      },
+      {
+        "path": "/workspaces/build/audit/20261101-follow-up/build/serve/kernel/vmlinux.unstripped",
+        "reason": "conservative_named_temporary_retention"
+      },
+      {
+        "path": "/workspaces/build/audit/20261101-follow-up/build/serve/kernel/.vmlinux.unstripped.cmd",
+        "reason": "conservative_named_temporary_retention"
+      },
+      {
+        "path": "/workspaces/build/audit/20261101-follow-up/l1/build/gpu-serve/modelos-l1-updated/vmlinux.unstripped",
+        "reason": "conservative_named_temporary_retention"
+      },
+      {
+        "path": "/workspaces/build/audit/20261101-follow-up/l1/build/gpu-serve/modelos-l1-updated/.vmlinux.unstripped.cmd",
+        "reason": "conservative_named_temporary_retention"
+      },
+      {
+        "path": "/workspaces/build/audit/20261101-follow-up/l1/build/gpu-serve/modelos-l1-efi/vmlinux.unstripped",
+        "reason": "conservative_named_temporary_retention"
+      },
+      {
+        "path": "/workspaces/build/audit/20261101-follow-up/l1/build/gpu-serve/modelos-l1-efi/.vmlinux.unstripped.cmd",
+        "reason": "conservative_named_temporary_retention"
+      },
+      {
+        "path": "/workspaces/build/audit/20261101-follow-up/l1/build/gpu-serve/modelos-l1-four-streams/vmlinux.unstripped",
+        "reason": "conservative_named_temporary_retention"
+      },
+      {
+        "path": "/workspaces/build/audit/20261101-follow-up/l1/build/gpu-serve/modelos-l1-four-streams/.vmlinux.unstripped.cmd",
+        "reason": "conservative_named_temporary_retention"
+      },
+      {
+        "path": "/workspaces/build/audit/20261101-follow-up/l1/l2-audit/build/vmlinux.unstripped",
+        "reason": "conservative_named_temporary_retention"
+      },
+      {
+        "path": "/workspaces/build/audit/20261101-follow-up/l1/l2-audit/build/.vmlinux.unstripped.cmd",
+        "reason": "conservative_named_temporary_retention"
+      },
+      {
+        "path": "/workspaces/build/audit/20261101-follow-up/test/build/tests/2026-11-01-195712Z-1105683/workspaces/build/modelos-trim-cpu/vmlinux.unstripped",
+        "reason": "conservative_named_temporary_retention"
+      },
+      {
+        "path": "/workspaces/build/audit/20261101-follow-up/test/build/tests/2026-11-01-195712Z-1105683/workspaces/build/modelos-trim-cpu/.tmp_vmlinux.nm-sort",
+        "reason": "explicit_temporary_citation"
+      },
+      {
+        "path": "/workspaces/build/audit/20261101-follow-up/test/build/tests/2026-11-01-195712Z-1105683/workspaces/build/modelos-trim-cpu/arch/x86/boot/compressed/vmlinux.bin",
+        "reason": "explicit_temporary_citation"
+      },
+      {
+        "path": "/workspaces/build/audit/20261101-follow-up/test/build/tests/2026-11-01-195712Z-1105683/workspaces/build/modelos-trim-cpu/arch/x86/boot/compressed/vmlinux.bin.xz",
+        "reason": "explicit_temporary_citation"
+      },
+      {
+        "path": "/workspaces/build/audit/20261101-follow-up/test/build/tests/2026-11-01-195712Z-1105683/workspaces/build/serve/kernel/vmlinux.unstripped",
+        "reason": "conservative_named_temporary_retention"
+      },
+      {
+        "path": "/workspaces/build/audit/20261101-follow-up/test/build/tests/2026-11-01-195712Z-1105683/workspaces/build/serve/kernel/.vmlinux.unstripped.cmd",
+        "reason": "conservative_named_temporary_retention"
+      },
+      {
+        "path": "/workspaces/build/audit/20261101-follow-up/test/build/tests/2026-11-01-195712Z-1105683/workspaces/build/modelos-trim-cpu-rust/vmlinux.unstripped",
+        "reason": "conservative_named_temporary_retention"
+      },
+      {
+        "path": "/workspaces/build/audit/20261101-follow-up/test/build/tests/2026-11-01-195712Z-1105683/workspaces/build/modelos-trim-cpu-rust/.tmp_vmlinux.nm-sort",
+        "reason": "explicit_temporary_citation"
+      },
+      {
+        "path": "/workspaces/build/audit/20261101-follow-up/test/build/tests/2026-11-01-195712Z-1105683/workspaces/build/modelos-trim-cpu-rust/arch/x86/boot/compressed/vmlinux.bin",
+        "reason": "explicit_temporary_citation"
+      },
+      {
+        "path": "/workspaces/build/audit/20261101-follow-up/test/build/tests/2026-11-01-195712Z-1105683/workspaces/build/modelos-trim-cpu-rust/arch/x86/boot/compressed/vmlinux.bin.xz",
+        "reason": "explicit_temporary_citation"
+      },
+      {
+        "path": "/workspaces/build/audit/20261101-graph-pat/kexec/build-gpu/.vmlinux.unstripped.cmd",
+        "reason": "conservative_named_temporary_retention"
+      },
+      {
+        "path": "/workspaces/build/audit/20261101-graph-pat/cpu/build/tests/2026-11-01-220301Z-1717158/workspaces/build/serve/kernel/vmlinux.unstripped",
+        "reason": "conservative_named_temporary_retention"
+      },
+      {
+        "path": "/workspaces/build/audit/20261101-graph-pat/cpu/build/tests/2026-11-01-220301Z-1717158/workspaces/build/serve/kernel/.vmlinux.unstripped.cmd",
+        "reason": "conservative_named_temporary_retention"
+      },
+      {
+        "path": "/workspaces/build/audit/20261101-graph-pat/build/launch-bench/.vmlinux.unstripped.cmd",
+        "reason": "conservative_named_temporary_retention"
+      },
+      {
+        "path": "/workspaces/build/audit/20261101-graph-pat/build/graph-qwen/.vmlinux.unstripped.cmd",
+        "reason": "conservative_named_temporary_retention"
+      },
+      {
+        "path": "/workspaces/build/audit/20261101-graph-pat/build/serve/kernel/vmlinux.unstripped",
+        "reason": "conservative_named_temporary_retention"
+      },
+      {
+        "path": "/workspaces/build/audit/20261101-graph-pat/build/serve/kernel/.vmlinux.unstripped.cmd",
+        "reason": "conservative_named_temporary_retention"
+      },
+      {
+        "path": "/workspaces/build/audit/20261101-graph-pat/kernel-current/modelos-trim-cpu/vmlinux.unstripped",
+        "reason": "conservative_named_temporary_retention"
+      },
+      {
+        "path": "/workspaces/build/audit/20261101-graph-pat/kernel-current/modelos-trim-cpu/.vmlinux.unstripped.cmd",
+        "reason": "conservative_named_temporary_retention"
+      },
+      {
+        "path": "/workspaces/build/audit/20261101-firmware-review/build-area/build/vmlinux.unstripped",
+        "reason": "conservative_named_temporary_retention"
+      },
+      {
+        "path": "/workspaces/build/audit/20261101-firmware-review/build-area/build/.vmlinux.unstripped.cmd",
+        "reason": "conservative_named_temporary_retention"
+      },
+      {
+        "path": "/workspaces/build/audit/20261101-controls/build/modelos-trim-cpu/vmlinux.unstripped",
+        "reason": "conservative_named_temporary_retention"
+      },
+      {
+        "path": "/workspaces/build/audit/20261101-controls/build/modelos-trim-cpu/.tmp_vmlinux.nm-sort",
+        "reason": "explicit_temporary_citation"
+      },
+      {
+        "path": "/workspaces/build/audit/20261101-controls/build/modelos-trim-cpu/arch/x86/boot/compressed/vmlinux.bin",
+        "reason": "explicit_temporary_citation"
+      },
+      {
+        "path": "/workspaces/build/audit/20261101-controls/build/modelos-trim-cpu/arch/x86/boot/compressed/vmlinux.bin.xz",
+        "reason": "explicit_temporary_citation"
+      },
+      {
+        "path": "/workspaces/build/audit/20261101-controls/l2/build/vmlinux.unstripped",
+        "reason": "conservative_named_temporary_retention"
+      },
+      {
+        "path": "/workspaces/build/audit/20261101-controls/l2/build/.vmlinux.unstripped.cmd",
+        "reason": "conservative_named_temporary_retention"
+      },
+      {
+        "path": "/workspaces/build/audit/20261101-continuity/kernel-public/modelos-trim-cpu/vmlinux.unstripped",
+        "reason": "conservative_named_temporary_retention"
+      },
+      {
+        "path": "/workspaces/build/audit/20261101-continuity/kernel-public/modelos-trim-cpu/.vmlinux.unstripped.cmd",
+        "reason": "conservative_named_temporary_retention"
+      },
+      {
+        "path": "/workspaces/build/audit/20261101-continuity/kernel-public/modelos-network/vmlinux.unstripped",
+        "reason": "conservative_named_temporary_retention"
+      },
+      {
+        "path": "/workspaces/build/audit/20261101-continuity/kernel-public/modelos-network/.vmlinux.unstripped.cmd",
+        "reason": "conservative_named_temporary_retention"
+      },
+      {
+        "path": "/workspaces/build/audit/20261101-delta/cpu/build/tests/2026-11-01-210002Z-1530820/workspaces/build/serve/kernel/vmlinux.unstripped",
+        "reason": "conservative_named_temporary_retention"
+      },
+      {
+        "path": "/workspaces/build/audit/20261101-delta/cpu/build/tests/2026-11-01-210002Z-1530820/workspaces/build/serve/kernel/.vmlinux.unstripped.cmd",
+        "reason": "conservative_named_temporary_retention"
+      },
+      {
+        "path": "/workspaces/build/audit/20261101-delta/l1/build/gpu-serve/modelos-l1-tcp-clean/vmlinux.unstripped",
+        "reason": "conservative_named_temporary_retention"
+      },
+      {
+        "path": "/workspaces/build/audit/20261101-delta/l1/build/gpu-serve/modelos-l1-tcp-clean/.vmlinux.unstripped.cmd",
+        "reason": "conservative_named_temporary_retention"
+      },
+      {
+        "path": "/workspaces/build/audit/20261101-receive/build/serve/kernel/vmlinux.unstripped",
+        "reason": "conservative_named_temporary_retention"
+      },
+      {
+        "path": "/workspaces/build/audit/20261101-receive/build/serve/kernel/.vmlinux.unstripped.cmd",
+        "reason": "conservative_named_temporary_retention"
+      },
+      {
+        "path": "/workspaces/build/audit/20261101-receive/l2/build/vmlinux.unstripped",
+        "reason": "conservative_named_temporary_retention"
+      },
+      {
+        "path": "/workspaces/build/audit/20261101-receive/l2/build/.vmlinux.unstripped.cmd",
+        "reason": "conservative_named_temporary_retention"
+      },
+      {
+        "path": "/workspaces/build/audit/20261101-engineering/tests/build/tests/2026-11-01-184226Z-763846/workspaces/build/modelos-trim-cpu/vmlinux.unstripped",
+        "reason": "conservative_named_temporary_retention"
+      },
+      {
+        "path": "/workspaces/build/audit/20261101-engineering/tests/build/tests/2026-11-01-184226Z-763846/workspaces/build/modelos-trim-cpu/.tmp_vmlinux.nm-sort",
+        "reason": "explicit_temporary_citation"
+      },
+      {
+        "path": "/workspaces/build/audit/20261101-engineering/tests/build/tests/2026-11-01-184226Z-763846/workspaces/build/modelos-trim-cpu/arch/x86/boot/compressed/vmlinux.bin",
+        "reason": "explicit_temporary_citation"
+      },
+      {
+        "path": "/workspaces/build/audit/20261101-engineering/tests/build/tests/2026-11-01-184226Z-763846/workspaces/build/modelos-trim-cpu/arch/x86/boot/compressed/vmlinux.bin.xz",
+        "reason": "explicit_temporary_citation"
+      },
+      {
+        "path": "/workspaces/build/audit/20261101-engineering/tests/build/tests/2026-11-01-184226Z-763846/workspaces/build/serve/kernel/vmlinux.unstripped",
+        "reason": "conservative_named_temporary_retention"
+      },
+      {
+        "path": "/workspaces/build/audit/20261101-engineering/tests/build/tests/2026-11-01-184226Z-763846/workspaces/build/serve/kernel/.vmlinux.unstripped.cmd",
+        "reason": "conservative_named_temporary_retention"
+      },
+      {
+        "path": "/workspaces/build/audit/20261101-engineering/tests/build/tests/2026-11-01-184226Z-763846/workspaces/build/modelos-trim-cpu-rust/vmlinux.unstripped",
+        "reason": "conservative_named_temporary_retention"
+      },
+      {
+        "path": "/workspaces/build/audit/20261101-engineering/tests/build/tests/2026-11-01-184226Z-763846/workspaces/build/modelos-trim-cpu-rust/.tmp_vmlinux.nm-sort",
+        "reason": "explicit_temporary_citation"
+      },
+      {
+        "path": "/workspaces/build/audit/20261101-engineering/tests/build/tests/2026-11-01-184226Z-763846/workspaces/build/modelos-trim-cpu-rust/arch/x86/boot/compressed/vmlinux.bin",
+        "reason": "explicit_temporary_citation"
+      },
+      {
+        "path": "/workspaces/build/audit/20261101-engineering/tests/build/tests/2026-11-01-184226Z-763846/workspaces/build/modelos-trim-cpu-rust/arch/x86/boot/compressed/vmlinux.bin.xz",
+        "reason": "explicit_temporary_citation"
+      },
+      {
+        "path": "/workspaces/build/audit/20261101-engineering/build/modelos-trim-cpu/.tmp_vmlinux.nm-sort",
+        "reason": "explicit_temporary_citation"
+      },
+      {
+        "path": "/workspaces/build/audit/20261101-engineering/build/modelos-trim-cpu/arch/x86/boot/compressed/vmlinux.bin",
+        "reason": "explicit_temporary_citation"
+      },
+      {
+        "path": "/workspaces/build/audit/20261101-engineering/build/modelos-trim-cpu/arch/x86/boot/compressed/vmlinux.bin.xz",
+        "reason": "explicit_temporary_citation"
+      },
+      {
+        "path": "/workspaces/build/audit/20261101-engineering/l1/build/gpu-serve/modelos-l1-current/vmlinux.unstripped",
+        "reason": "conservative_named_temporary_retention"
+      },
+      {
+        "path": "/workspaces/build/audit/20261101-engineering/l1/build/gpu-serve/modelos-l1-current/.vmlinux.unstripped.cmd",
+        "reason": "conservative_named_temporary_retention"
+      },
+      {
+        "path": "/workspaces/build/audit/20261101-engineering/l1/build/gpu-serve/modelos-l1-efi/vmlinux.unstripped",
+        "reason": "conservative_named_temporary_retention"
+      },
+      {
+        "path": "/workspaces/build/audit/20261101-engineering/l1/build/gpu-serve/modelos-l1-efi/.vmlinux.unstripped.cmd",
+        "reason": "conservative_named_temporary_retention"
+      },
+      {
+        "path": "/workspaces/build/audit/20261101-native/build/modelos-trim-cpu/vmlinux.unstripped",
+        "reason": "conservative_named_temporary_retention"
+      },
+      {
+        "path": "/workspaces/build/audit/20261101-native/build/modelos-trim-cpu/.tmp_vmlinux.nm-sort",
+        "reason": "explicit_temporary_citation"
+      },
+      {
+        "path": "/workspaces/build/audit/20261101-native/build/modelos-trim-cpu/arch/x86/boot/compressed/vmlinux.bin",
+        "reason": "explicit_temporary_citation"
+      },
+      {
+        "path": "/workspaces/build/audit/20261101-native/build/modelos-trim-cpu/arch/x86/boot/compressed/vmlinux.bin.xz",
+        "reason": "explicit_temporary_citation"
+      },
+      {
+        "path": "/workspaces/build/audit/20261101-native/l1-view/build/gpu-serve/modelos-l1-efi/vmlinux.unstripped",
+        "reason": "conservative_named_temporary_retention"
+      },
+      {
+        "path": "/workspaces/build/audit/20261101-native/l1-view/build/gpu-serve/modelos-l1-efi/.vmlinux.unstripped.cmd",
+        "reason": "conservative_named_temporary_retention"
+      },
+      {
+        "path": "/workspaces/build/audit/20261101-parallel/build/kernel-public/modelos-trim-cpu/vmlinux.unstripped",
+        "reason": "conservative_named_temporary_retention"
+      },
+      {
+        "path": "/workspaces/build/audit/20261101-parallel/build/kernel-public/modelos-trim-cpu/.vmlinux.unstripped.cmd",
+        "reason": "conservative_named_temporary_retention"
+      },
+      {
+        "path": "/workspaces/build/audit/20261101-parallel/build/parallel-clean/vmlinux.unstripped",
+        "reason": "conservative_named_temporary_retention"
+      },
+      {
+        "path": "/workspaces/build/audit/20261101-parallel/build/parallel-clean/.vmlinux.unstripped.cmd",
+        "reason": "conservative_named_temporary_retention"
+      },
+      {
+        "path": "/workspaces/build/audit/20261101-parallel/build/serve/kernel/vmlinux.unstripped",
+        "reason": "conservative_named_temporary_retention"
+      },
+      {
+        "path": "/workspaces/build/audit/20261101-parallel/build/serve/kernel/.vmlinux.unstripped.cmd",
+        "reason": "conservative_named_temporary_retention"
+      },
+      {
+        "path": "/workspaces/build/audit/20261101-parallel/l2/build/vmlinux.unstripped",
+        "reason": "conservative_named_temporary_retention"
+      },
+      {
+        "path": "/workspaces/build/audit/20261101-parallel/l2/build/.vmlinux.unstripped.cmd",
+        "reason": "conservative_named_temporary_retention"
+      }
+    ],
+    "race_skips": [],
+    "active_references": [],
+    "deleted_source_or_git_or_models_or_firmware": false,
+    "touched_build_tests_root": false
+  },
+  "citation_census": {
+    "scope": "Only generated single-link .o/.cmd and named temporary link/compression outputs within recognized superseded kernel output trees under /workspaces/build/audit. Never source/Git/model/venv trees. Quoted measurement/command inputs and exact cited paths (including canonical build aliases), firmware, final images/ELFs/configs and active roots kept.",
+    "repository_scanned_files": 3546,
+    "controller_scanned_files": 3972,
+    "literal_citation_paths": 1553,
+    "quoted_input_names": 1638,
+    "active_references": [],
+    "counts": {
+      "remove_.cmd": 41558,
+      "remove_link_or_compression_temporary": 150,
+      "keep_retained_firmware_or_measurement_input": 1765,
+      "keep_quoted_object_or_command_input": 19047,
+      "remove_.o": 10811
+    },
+    "logical_bytes": {
+      "remove_.cmd": 1485458613,
+      "remove_link_or_compression_temporary": 6761119409,
+      "keep_retained_firmware_or_measurement_input": 2461772014,
+      "keep_quoted_object_or_command_input": 523763140,
+      "remove_.o": 207416592
+    },
+    "proposed_files": 52519,
+    "proposed_logical_bytes": 8453994614,
+    "proposed_allocated_bytes": 8382447616,
+    "retained_final_files": 198
+  },
+  "controller_scan_limit": {
+    "attempted": 3972,
+    "locked_brief_files_not_read": [
+      "b-mega4.md",
+      "b-resume-1102.md",
+      "continue-next.md"
+    ],
+    "repository_docs_tests_scripts_inventory_complete": true
+  },
+  "protected_final_hashes": [
+    {
+      "path": "/workspaces/build/audit/20261101-verdict/l1-view/build/gpu-serve/modelos-l1-efi/.config",
+      "bytes": 45450,
+      "sha256": "a86df262e442b35964e881b0417b1242ea603266f63ef279a4bcc33c87a2dd2d"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-verdict/l1-view/build/gpu-serve/modelos-l1-efi/vmlinux",
+      "bytes": 142393944,
+      "sha256": "63a2efced972bbb88b3cfd9f1df71b6d0737fd87ad6ad99023890bfe49cd8fa5"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-verdict/l1-view/build/gpu-serve/modelos-l1-efi/arch/x86/boot/bzImage",
+      "bytes": 95417344,
+      "sha256": "c7d31e58c3e861c9bb04d1e7c5d14bd77cc4a895937b693fbbe30aef0581dfbb"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-verdict/l1-view/build/gpu-serve/modelos-l1-efi/arch/x86/boot/compressed/vmlinux",
+      "bytes": 95416352,
+      "sha256": "55f55af4a036099365d7dd18b6af8e4b2aeebc686737be2bf87a3d2815f990d2"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-optim/build/optim-clean/.config",
+      "bytes": 45439,
+      "sha256": "d71fa1345de4a8dd4e378d800dd555b11819c2974cb610ccf2c87f63fb2f1ecf"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-optim/build/optim-clean/vmlinux",
+      "bytes": 142397152,
+      "sha256": "2eb8f875605d946a83beefb48c884bbe2c828d0525bce283cace75159c1ac352"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-optim/build/optim-clean/arch/x86/boot/bzImage",
+      "bytes": 95425536,
+      "sha256": "fd47ea20c0ca09c00bcf4e8a5b5a632ee4575129bc21b600a5b6b5a0de4d21cc"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-optim/build/optim-clean/arch/x86/boot/compressed/vmlinux",
+      "bytes": 95424544,
+      "sha256": "a4c0db91f8208b17d1a94e4ec28c6a0fdae614bff9b22f0bb357acfb8d371b63"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-reclaim-controls/l1-final/.config",
+      "bytes": 45450,
+      "sha256": "a86df262e442b35964e881b0417b1242ea603266f63ef279a4bcc33c87a2dd2d"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-reclaim-controls/l1-final/vmlinux",
+      "bytes": 142393800,
+      "sha256": "d49168a191ff817cb3f068e54d106214b7d5b81bf6d2caa50e5d1a790a722460"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-reclaim-controls/l1-final/bzImage",
+      "bytes": 95417344,
+      "sha256": "bc4e1b4227c6e6448a714985adb1eead4d69b8d67de2de9197a29a1bae23dc7c"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-follow-up/integration/build/tests/2026-11-01-200507Z-1230241/workspaces/build/serve/kernel/.config",
+      "bytes": 54610,
+      "sha256": "08c24ae0d8f7ca681415bc716c13d43c7671626400065e0ff3f64ab0931bb232"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-follow-up/integration/build/tests/2026-11-01-200507Z-1230241/workspaces/build/serve/kernel/vmlinux",
+      "bytes": 11272928,
+      "sha256": "4c329395c6862c00906511315c99bfba59b71d5e051db5d1f99844c25fdcab95"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-follow-up/integration/build/tests/2026-11-01-200507Z-1230241/workspaces/build/serve/kernel/arch/x86/boot/bzImage",
+      "bytes": 1070080,
+      "sha256": "f2a8ccc3f7d7c2d908921c3ebf39e7a1f301374992ea7c9bb4618a3f87cc2d0e"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-follow-up/integration/build/tests/2026-11-01-200507Z-1230241/workspaces/build/serve/kernel/arch/x86/boot/compressed/vmlinux",
+      "bytes": 1064848,
+      "sha256": "8306ce593e363ae80082b1696ce86994208a876cb028de23cf636ea5ccf6c273"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-follow-up/build/modelos-trim-cpu/.config",
+      "bytes": 40360,
+      "sha256": "d80307ffbc3d8a7986f76124cfeab64e1cd390c866c36f73e3003c2ddb84bc04"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-follow-up/build/modelos-trim-cpu/vmlinux",
+      "bytes": 11002080,
+      "sha256": "8f84c69f47453fc7c65794c516846b352503f06e4bb7c8a71cf5e3858693d3da"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-follow-up/build/modelos-trim-cpu/arch/x86/boot/bzImage",
+      "bytes": 644096,
+      "sha256": "7a799bfd5fc3f96ab231638104f62394da6ceab8a3995ffe275ad4807fc84482"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-follow-up/build/modelos-trim-cpu/arch/x86/boot/compressed/vmlinux",
+      "bytes": 638864,
+      "sha256": "7b2b5cae60302402a2932cc3a828d6f7857e1a375bb72ccb447047985c883f73"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-follow-up/build/serve/kernel/.config",
+      "bytes": 54610,
+      "sha256": "08c24ae0d8f7ca681415bc716c13d43c7671626400065e0ff3f64ab0931bb232"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-follow-up/build/serve/kernel/vmlinux",
+      "bytes": 11272928,
+      "sha256": "bad71ed23a730ccd497687295a5a03a94c50a5c0d85e6dad945e68a908b7752a"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-follow-up/build/serve/kernel/arch/x86/boot/bzImage",
+      "bytes": 1070080,
+      "sha256": "114debf43072a48b9bf4df56f6fa985f8637e1137e01aa80e9dbe1e2e762908c"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-follow-up/build/serve/kernel/arch/x86/boot/compressed/vmlinux",
+      "bytes": 1064848,
+      "sha256": "6f81bfa1035db6d0efbcda2a26294aeb2d62a214fc43a4878863cdd371997bb9"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-follow-up/l1/build/gpu-serve/modelos-l1-updated/.config",
+      "bytes": 45401,
+      "sha256": "23d6b73123dde95f119c39a488c5cd4fcccde09eb1162dd968b76b613d109be4"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-follow-up/l1/build/gpu-serve/modelos-l1-updated/vmlinux",
+      "bytes": 142396560,
+      "sha256": "c19b31eb06406f07f6cc85c6d468873120e2c6056b8620d767c75c6afaf2e8e8"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-follow-up/l1/build/gpu-serve/modelos-l1-updated/drivers/base/firmware_loader/builtin/nvidia/615.78.08/ucodes_ga10x.bin.gen.o",
+      "bytes": 58216928,
+      "sha256": "c4dfa936987a857e1242990d22f7e5b728df1b66537ebb3bcda46ee4f50c6d6a"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-follow-up/l1/build/gpu-serve/modelos-l1-updated/drivers/base/firmware_loader/builtin/nvidia/615.78.08/gsp_ga10x.bin.gen.o",
+      "bytes": 27044968,
+      "sha256": "0d7f1ecc8b6a57c26d016b3714156c864f024f79182b4a52b1529bc1985f24b1"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-follow-up/l1/build/gpu-serve/modelos-l1-updated/drivers/base/firmware_loader/builtin/nvidia/615.78.08/gsp_tu10x.bin.gen.o",
+      "bytes": 22902608,
+      "sha256": "096dff7df749e6a59ac2005887bed30c5b52667a39a1d8a7a5cbbe6a63898d62"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-follow-up/l1/build/gpu-serve/modelos-l1-updated/drivers/base/firmware_loader/builtin/nvidia/615.78.08/ucodes_tu10x.bin.gen.o",
+      "bytes": 8838624,
+      "sha256": "bdfc1d694bf3a5b43648cd82e942d836a96e2024b3c1d3340dd6329fb3907438"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-follow-up/l1/build/gpu-serve/modelos-l1-updated/arch/x86/boot/bzImage",
+      "bytes": 95429632,
+      "sha256": "f87f24861cf8e5f0e0782c327fe2584820b5f78e004a8ec9c6a04cc4132f10b2"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-follow-up/l1/build/gpu-serve/modelos-l1-updated/arch/x86/boot/compressed/vmlinux",
+      "bytes": 95428640,
+      "sha256": "fed5751b8aeefefbe3b1129ebf12a4ead58ad486a4a07e425c8be474b792a97b"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-follow-up/l1/build/gpu-serve/modelos-l1-efi/.config",
+      "bytes": 45401,
+      "sha256": "23d6b73123dde95f119c39a488c5cd4fcccde09eb1162dd968b76b613d109be4"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-follow-up/l1/build/gpu-serve/modelos-l1-efi/vmlinux",
+      "bytes": 142409296,
+      "sha256": "102dc19560be2b8f0d5f0f63f7506c2a1698e05a72f7020e83642684684c5be4"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-follow-up/l1/build/gpu-serve/modelos-l1-efi/drivers/base/firmware_loader/builtin/nvidia/615.78.08/ucodes_ga10x.bin.gen.o",
+      "bytes": 58216928,
+      "sha256": "c4dfa936987a857e1242990d22f7e5b728df1b66537ebb3bcda46ee4f50c6d6a"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-follow-up/l1/build/gpu-serve/modelos-l1-efi/drivers/base/firmware_loader/builtin/nvidia/615.78.08/gsp_ga10x.bin.gen.o",
+      "bytes": 27044968,
+      "sha256": "0d7f1ecc8b6a57c26d016b3714156c864f024f79182b4a52b1529bc1985f24b1"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-follow-up/l1/build/gpu-serve/modelos-l1-efi/drivers/base/firmware_loader/builtin/nvidia/615.78.08/gsp_tu10x.bin.gen.o",
+      "bytes": 22902608,
+      "sha256": "096dff7df749e6a59ac2005887bed30c5b52667a39a1d8a7a5cbbe6a63898d62"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-follow-up/l1/build/gpu-serve/modelos-l1-efi/drivers/base/firmware_loader/builtin/nvidia/615.78.08/ucodes_tu10x.bin.gen.o",
+      "bytes": 8838624,
+      "sha256": "bdfc1d694bf3a5b43648cd82e942d836a96e2024b3c1d3340dd6329fb3907438"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-follow-up/l1/build/gpu-serve/modelos-l1-efi/arch/x86/boot/bzImage",
+      "bytes": 95458304,
+      "sha256": "ac00ef54a8e4ae9a81a7aafd6500784c95fd66bc641cfa9d12836f191714dd80"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-follow-up/l1/build/gpu-serve/modelos-l1-efi/arch/x86/boot/compressed/vmlinux",
+      "bytes": 95457312,
+      "sha256": "cfb39cfc202e48710e4e46e0c19511a4a9927f90787ddd883d87c1ac8ad84608"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-follow-up/l1/build/gpu-serve/modelos-l1-four-streams/.config",
+      "bytes": 45401,
+      "sha256": "23d6b73123dde95f119c39a488c5cd4fcccde09eb1162dd968b76b613d109be4"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-follow-up/l1/build/gpu-serve/modelos-l1-four-streams/vmlinux",
+      "bytes": 142396792,
+      "sha256": "1437b647b739642c0cebf3c58657e8ffbf8955ff55773f03f482ea3fa4624374"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-follow-up/l1/build/gpu-serve/modelos-l1-four-streams/drivers/base/firmware_loader/builtin/nvidia/615.78.08/ucodes_ga10x.bin.gen.o",
+      "bytes": 58216928,
+      "sha256": "c4dfa936987a857e1242990d22f7e5b728df1b66537ebb3bcda46ee4f50c6d6a"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-follow-up/l1/build/gpu-serve/modelos-l1-four-streams/drivers/base/firmware_loader/builtin/nvidia/615.78.08/gsp_ga10x.bin.gen.o",
+      "bytes": 27044968,
+      "sha256": "0d7f1ecc8b6a57c26d016b3714156c864f024f79182b4a52b1529bc1985f24b1"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-follow-up/l1/build/gpu-serve/modelos-l1-four-streams/drivers/base/firmware_loader/builtin/nvidia/615.78.08/gsp_tu10x.bin.gen.o",
+      "bytes": 22902608,
+      "sha256": "096dff7df749e6a59ac2005887bed30c5b52667a39a1d8a7a5cbbe6a63898d62"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-follow-up/l1/build/gpu-serve/modelos-l1-four-streams/drivers/base/firmware_loader/builtin/nvidia/615.78.08/ucodes_tu10x.bin.gen.o",
+      "bytes": 8838624,
+      "sha256": "bdfc1d694bf3a5b43648cd82e942d836a96e2024b3c1d3340dd6329fb3907438"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-follow-up/l1/build/gpu-serve/modelos-l1-four-streams/arch/x86/boot/bzImage",
+      "bytes": 95437824,
+      "sha256": "9cddde9665b7f9393faebb6b1c71b6e9e4facd4379fcf610052a0902ff005596"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-follow-up/l1/build/gpu-serve/modelos-l1-four-streams/arch/x86/boot/compressed/vmlinux",
+      "bytes": 95436832,
+      "sha256": "30c8ff813a77606b05520a1e12b4f3c063409d820684c8886b84cf9fcc5215d5"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-follow-up/l1/l2-audit/build/.config",
+      "bytes": 45412,
+      "sha256": "5405987980c2cee1ad57c9f0f9674e2d7fcaa17b555389aba9743e81ed42aae8"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-follow-up/l1/l2-audit/build/vmlinux",
+      "bytes": 144505280,
+      "sha256": "46d2b155da40da14a17f2becea2d836daa000d18e8cab15ff8d027422f8df4e2"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-follow-up/l1/l2-audit/build/drivers/base/firmware_loader/builtin/nvidia/615.78.08/ucodes_ga10x.bin.gen.o",
+      "bytes": 58216928,
+      "sha256": "c4dfa936987a857e1242990d22f7e5b728df1b66537ebb3bcda46ee4f50c6d6a"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-follow-up/l1/l2-audit/build/drivers/base/firmware_loader/builtin/nvidia/615.78.08/gsp_ga10x.bin.gen.o",
+      "bytes": 27044968,
+      "sha256": "0d7f1ecc8b6a57c26d016b3714156c864f024f79182b4a52b1529bc1985f24b1"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-follow-up/l1/l2-audit/build/drivers/base/firmware_loader/builtin/nvidia/615.78.08/gsp_tu10x.bin.gen.o",
+      "bytes": 22902608,
+      "sha256": "096dff7df749e6a59ac2005887bed30c5b52667a39a1d8a7a5cbbe6a63898d62"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-follow-up/l1/l2-audit/build/drivers/base/firmware_loader/builtin/nvidia/615.78.08/ucodes_tu10x.bin.gen.o",
+      "bytes": 8838624,
+      "sha256": "bdfc1d694bf3a5b43648cd82e942d836a96e2024b3c1d3340dd6329fb3907438"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-follow-up/l1/l2-audit/build/arch/x86/boot/bzImage",
+      "bytes": 95446016,
+      "sha256": "c9fd8a301e38bac840c00aa77cbbf6d1c486371849375ecb4c81975a60d1ed5c"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-follow-up/l1/l2-audit/build/arch/x86/boot/compressed/vmlinux",
+      "bytes": 95445024,
+      "sha256": "a050946eaf030454395867333951386ea24ea2c2993433e23ee78acd47832728"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-follow-up/test/build/tests/2026-11-01-195712Z-1105683/workspaces/build/modelos-trim-cpu/.config",
+      "bytes": 40360,
+      "sha256": "d80307ffbc3d8a7986f76124cfeab64e1cd390c866c36f73e3003c2ddb84bc04"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-follow-up/test/build/tests/2026-11-01-195712Z-1105683/workspaces/build/modelos-trim-cpu/vmlinux",
+      "bytes": 11001864,
+      "sha256": "b1af48469a27794353563fa0845d17ff7799883b309fc9cfe0f6a51f9fa43ad4"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-follow-up/test/build/tests/2026-11-01-195712Z-1105683/workspaces/build/modelos-trim-cpu/arch/x86/boot/bzImage",
+      "bytes": 644096,
+      "sha256": "2b0dd589a1de0360cf9f43bbe6dde85703422c1b6195273afa6982b7b4e2fa3c"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-follow-up/test/build/tests/2026-11-01-195712Z-1105683/workspaces/build/modelos-trim-cpu/arch/x86/boot/compressed/vmlinux",
+      "bytes": 638864,
+      "sha256": "4808883ebd97f400b1aeb155851cb85a1177cf9edc3ee869730ea4cf140e7964"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-follow-up/test/build/tests/2026-11-01-195712Z-1105683/workspaces/build/serve/kernel/.config",
+      "bytes": 55605,
+      "sha256": "0b69595dc4a03e672398565f60ec3bd90c348e7af0f960ae9f3dc7c9469e750d"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-follow-up/test/build/tests/2026-11-01-195712Z-1105683/workspaces/build/serve/kernel/vmlinux",
+      "bytes": 12769280,
+      "sha256": "5d31decd7e55ae3d1a36abc38c5e65d6419aebcfc93eb187feaaa59be05c6810"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-follow-up/test/build/tests/2026-11-01-195712Z-1105683/workspaces/build/serve/kernel/arch/x86/boot/bzImage",
+      "bytes": 1373184,
+      "sha256": "43f97957dfb2cde646b5d339221b3a75d3511d94df112549609211c856b0c9f2"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-follow-up/test/build/tests/2026-11-01-195712Z-1105683/workspaces/build/serve/kernel/arch/x86/boot/compressed/vmlinux",
+      "bytes": 1367752,
+      "sha256": "c8517d6c75fe2f7ad212fba7868ac2ab08dae67ee31b88acb2a87ff7196c9b2f"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-follow-up/test/build/tests/2026-11-01-195712Z-1105683/workspaces/build/modelos-trim-cpu-rust/.config",
+      "bytes": 40934,
+      "sha256": "943d280a8fee0d23295eadb34bde7db4b3b26bac8c53b54409bab5b1cf5335d2"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-follow-up/test/build/tests/2026-11-01-195712Z-1105683/workspaces/build/modelos-trim-cpu-rust/vmlinux",
+      "bytes": 11013096,
+      "sha256": "a0895deed36ee81f281f15566b0c16cf1d75de745d00df3f7e56521c887e5d51"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-follow-up/test/build/tests/2026-11-01-195712Z-1105683/workspaces/build/modelos-trim-cpu-rust/arch/x86/boot/bzImage",
+      "bytes": 644096,
+      "sha256": "c9af37200b792af068127c71ae01b06af40ae88c43faf942d06b14be8e9f47a8"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-follow-up/test/build/tests/2026-11-01-195712Z-1105683/workspaces/build/modelos-trim-cpu-rust/arch/x86/boot/compressed/vmlinux",
+      "bytes": 638864,
+      "sha256": "0d54e5509b3011eccbb6245007c67122ada2131a96b1ab3c45908df8d721730d"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-graph-pat/kexec/build-gpu/.config",
+      "bytes": 45538,
+      "sha256": "97b1a39515adefc64f2045424726cd74a136946d60049aa14dcdd4c3740a6e34"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-graph-pat/kexec/build-gpu/vmlinux",
+      "bytes": 142415264,
+      "sha256": "add184088478c3899cb358e5426b4b9b7b5500b7e611c91844a4f96619c6a090"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-graph-pat/kexec/build-gpu/arch/x86/boot/bzImage",
+      "bytes": 95470592,
+      "sha256": "203dfb621d9c1d30473de9c6b215de909bc8c8918510881d640687d945ac151e"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-graph-pat/kexec/build-gpu/arch/x86/boot/compressed/vmlinux",
+      "bytes": 95469600,
+      "sha256": "05d27e0d6d90a2178cbfb4a75561977d020708e5cd07ec8b894824cdb3328672"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-graph-pat/cpu/build/tests/2026-11-01-220301Z-1717158/workspaces/build/serve/kernel/.config",
+      "bytes": 54530,
+      "sha256": "781794a415fa16f6a3a88512425664aa99aac4ed0ded0fcdcac32511c4176c53"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-graph-pat/cpu/build/tests/2026-11-01-220301Z-1717158/workspaces/build/serve/kernel/vmlinux",
+      "bytes": 11253912,
+      "sha256": "f33ba4fa031bcd1ffd741d1a68261ac38443b7b0f21384d6aad91dae65ac8858"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-graph-pat/cpu/build/tests/2026-11-01-220301Z-1717158/workspaces/build/serve/kernel/arch/x86/boot/bzImage",
+      "bytes": 1057792,
+      "sha256": "4bf1f2c1ac8b8a91e35a4bfeed525edfb916b9e7593f3c15dd0fd6f67fb48262"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-graph-pat/cpu/build/tests/2026-11-01-220301Z-1717158/workspaces/build/serve/kernel/arch/x86/boot/compressed/vmlinux",
+      "bytes": 1052560,
+      "sha256": "6544cabb59b03c4138cb4c1fef142f0f2d295f8318775b413c9ae53ba4b6e8b3"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-graph-pat/build/launch-bench/.config",
+      "bytes": 45428,
+      "sha256": "6d4930b6581bc461ecea3d785e2fd791a97dd5544308ce4d45077f203ec1d3d4"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-graph-pat/build/launch-bench/vmlinux",
+      "bytes": 142397808,
+      "sha256": "8c1a15d5a0afd9428043ddb988a58b560b82d6223736327f699adb335eeea02f"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-graph-pat/build/launch-bench/arch/x86/boot/bzImage",
+      "bytes": 95478784,
+      "sha256": "30152256d014fa18af3007d3e8baaf5b3b94c925c13f57c6a1b66dadabdd5e44"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-graph-pat/build/launch-bench/arch/x86/boot/compressed/vmlinux",
+      "bytes": 95477792,
+      "sha256": "089df721cde3c244c4ab49cedb8ee70bf4b21e95a56e625e71cd1d44cd2fe55c"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-graph-pat/build/graph-qwen/.config",
+      "bytes": 45428,
+      "sha256": "6d4930b6581bc461ecea3d785e2fd791a97dd5544308ce4d45077f203ec1d3d4"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-graph-pat/build/graph-qwen/vmlinux",
+      "bytes": 142397032,
+      "sha256": "6c5b7e8db79d282f20972675ab90c537f18ffa14a3a6b0c05f9a96e0bff80350"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-graph-pat/build/graph-qwen/arch/x86/boot/bzImage",
+      "bytes": 95433728,
+      "sha256": "10f0b7347a286c0848905d094d363cceff2cb34e42aac1e6d054333b3c39cb06"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-graph-pat/build/graph-qwen/arch/x86/boot/compressed/vmlinux",
+      "bytes": 95432736,
+      "sha256": "c30b6a7256ed1a4f54851bcf2a261fbe2cbcb6b04b15d4fd0ec7c75efe0349a3"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-graph-pat/build/serve/kernel/.config",
+      "bytes": 54530,
+      "sha256": "781794a415fa16f6a3a88512425664aa99aac4ed0ded0fcdcac32511c4176c53"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-graph-pat/build/serve/kernel/vmlinux",
+      "bytes": 11253736,
+      "sha256": "80ebdfe748882e304e97b5f81ec3488f0cffdfc0bff5668e29894ae495d3d84d"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-graph-pat/build/serve/kernel/arch/x86/boot/bzImage",
+      "bytes": 1061888,
+      "sha256": "099ce8e7f3b5cfa628f75de9a2378c5479fef775d5da12c3a09fb71bed1a8927"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-graph-pat/build/serve/kernel/arch/x86/boot/compressed/vmlinux",
+      "bytes": 1056656,
+      "sha256": "24d8a20d522ccb88578a23ba9cbdc811d76e5474a8a72be4973365dd55e59be8"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-graph-pat/kernel-current/modelos-trim-cpu/.config",
+      "bytes": 40360,
+      "sha256": "d80307ffbc3d8a7986f76124cfeab64e1cd390c866c36f73e3003c2ddb84bc04"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-graph-pat/kernel-current/modelos-trim-cpu/vmlinux",
+      "bytes": 10989200,
+      "sha256": "e3ace520b75810f1020f29521198adf174ffd45125879d0d6e57654b4f987561"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-graph-pat/kernel-current/modelos-trim-cpu/arch/x86/boot/bzImage",
+      "bytes": 623616,
+      "sha256": "fbe9d034d0ab1962815426c5d6bdb45d001d2b6edc7871eb78de4b761ebce9a6"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-graph-pat/kernel-current/modelos-trim-cpu/arch/x86/boot/compressed/vmlinux",
+      "bytes": 618384,
+      "sha256": "79e27ce96da429c90933988644c888d4c2bf70bb63fb7f903d02f2e5a1407ce1"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-continuation-native/reuse-witness/view/kernels/native/.config",
+      "bytes": 15,
+      "sha256": "0026ab15b63efac9fe1189a05bc003de6583256ac00bab9fe54c11b76d60596f"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-firmware-review/build-area/build/.config",
+      "bytes": 45349,
+      "sha256": "310d1d6c0372a9ee9edccd048cc24b04de1f3859112d1a3abd17eeb23bdc7fd6"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-firmware-review/build-area/build/vmlinux",
+      "bytes": 112777192,
+      "sha256": "08502827a1a29b9f3cee33d15e746afc694531d576b0419f7a23f1a570810533"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-firmware-review/build-area/build/drivers/base/firmware_loader/builtin/nvidia/615.78.08/ucodes_ga10x.bin.gen.o",
+      "bytes": 58216928,
+      "sha256": "c4dfa936987a857e1242990d22f7e5b728df1b66537ebb3bcda46ee4f50c6d6a"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-firmware-review/build-area/build/drivers/base/firmware_loader/builtin/nvidia/615.78.08/gsp_ga10x.bin.gen.o",
+      "bytes": 27044968,
+      "sha256": "0d7f1ecc8b6a57c26d016b3714156c864f024f79182b4a52b1529bc1985f24b1"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-firmware-review/build-area/build/arch/x86/boot/bzImage",
+      "bytes": 78541824,
+      "sha256": "a82f38774b2610a46ce4011f401baedb2aafc07101f732feae8ec3a39420f8ee"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-firmware-review/build-area/build/arch/x86/boot/compressed/vmlinux",
+      "bytes": 78540832,
+      "sha256": "db976910d343165285aa83d9417a87c3f0c755130265ee49df0c5061e0ad8553"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-controls/build/modelos-trim-cpu/.config",
+      "bytes": 40360,
+      "sha256": "d80307ffbc3d8a7986f76124cfeab64e1cd390c866c36f73e3003c2ddb84bc04"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-controls/build/modelos-trim-cpu/vmlinux",
+      "bytes": 10987200,
+      "sha256": "da143f741d4eff1909b2d14e7a47ac1a369fb447c59b76536edf284fc918ebbe"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-controls/build/modelos-trim-cpu/arch/x86/boot/bzImage",
+      "bytes": 623616,
+      "sha256": "7b79e95a0093d9e0d65cb3477dbecd821c0087a379db5312c87762007874f74c"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-controls/build/modelos-trim-cpu/arch/x86/boot/compressed/vmlinux",
+      "bytes": 618384,
+      "sha256": "d38f4f464c3cea9787ce9da55e5b8b7486bb9cfa6fa7a01f7e605c3e94b7b692"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-controls/l2/build/.config",
+      "bytes": 45412,
+      "sha256": "5405987980c2cee1ad57c9f0f9674e2d7fcaa17b555389aba9743e81ed42aae8"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-controls/l2/build/vmlinux",
+      "bytes": 144274792,
+      "sha256": "88b8f6471674006d889d0036d962c4cc8ec030389363a73ee087b71396fca868"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-controls/l2/build/arch/x86/boot/bzImage",
+      "bytes": 95298560,
+      "sha256": "747530ecb63d1281b87943a3501b440b993fcf979e0fc77e8800d465c7ff88ae"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-controls/l2/build/arch/x86/boot/compressed/vmlinux",
+      "bytes": 95297568,
+      "sha256": "4e7788310c4b4ece5c28ec392223770a57b391dca613e2ac364eea6c899e5d2e"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-continuity/kernel-public/modelos-trim-cpu/.config",
+      "bytes": 40360,
+      "sha256": "d80307ffbc3d8a7986f76124cfeab64e1cd390c866c36f73e3003c2ddb84bc04"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-continuity/kernel-public/modelos-trim-cpu/vmlinux",
+      "bytes": 10987432,
+      "sha256": "fbbb329d20de5d71bef67bd8cb66bc0eb19e0052eb9a9835e8f3a21b2efba2ff"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-continuity/kernel-public/modelos-trim-cpu/arch/x86/boot/bzImage",
+      "bytes": 623616,
+      "sha256": "4c2526292e9ac61599346e494f8005d7cc9128ec53a29dcf2479c25c24e6da87"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-continuity/kernel-public/modelos-trim-cpu/arch/x86/boot/compressed/vmlinux",
+      "bytes": 618384,
+      "sha256": "23ff74d2e2b5440fd37b49f6244eaa9999bf5777a1586feec13d88a5695236c8"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-continuity/kernel-public/modelos-network/.config",
+      "bytes": 53497,
+      "sha256": "d2eb9566eb919751bae5deccc209c23ec8af19f26329816d5a26fbe9c655ab11"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-continuity/kernel-public/modelos-network/vmlinux",
+      "bytes": 10310152,
+      "sha256": "650347aead3e3ff6e31b29309a79df5d4af6f8e301ae44c03dd33573cecd782a"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-continuity/kernel-public/modelos-network/arch/x86/boot/bzImage",
+      "bytes": 984064,
+      "sha256": "82287046ebe2ec838a5eedee77aaddf5b77f421a9609a75e98db52e21c5bae2c"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-continuity/kernel-public/modelos-network/arch/x86/boot/compressed/vmlinux",
+      "bytes": 978832,
+      "sha256": "29e023e3f565a9e84fef4f4b7f7b7f03d64eb650aac48e2b0f1835161a74da16"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-delta/cpu/build/tests/2026-11-01-210002Z-1530820/workspaces/build/serve/kernel/.config",
+      "bytes": 54610,
+      "sha256": "08c24ae0d8f7ca681415bc716c13d43c7671626400065e0ff3f64ab0931bb232"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-delta/cpu/build/tests/2026-11-01-210002Z-1530820/workspaces/build/serve/kernel/vmlinux",
+      "bytes": 11272928,
+      "sha256": "9abbb27778bcadeac096023bb3fe3bff114153481edcbd6b784b15c2f13d3411"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-delta/cpu/build/tests/2026-11-01-210002Z-1530820/workspaces/build/serve/kernel/arch/x86/boot/bzImage",
+      "bytes": 1070080,
+      "sha256": "a6ef0cd6860a01f06779d4307059482687e86ff5bcfa5853acde79580ea2bf66"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-delta/cpu/build/tests/2026-11-01-210002Z-1530820/workspaces/build/serve/kernel/arch/x86/boot/compressed/vmlinux",
+      "bytes": 1064848,
+      "sha256": "59bd07c584aa7deb05a25d1eff887a459435c8b1fff13c98a3c98cf21ca5b2d6"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-delta/l1/build/gpu-serve/modelos-l1-tcp-clean/.config",
+      "bytes": 56193,
+      "sha256": "2565c48138f83ec1318135f0850c3c792df57448c42a33945bd4772ba7fd4d8f"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-delta/l1/build/gpu-serve/modelos-l1-tcp-clean/vmlinux",
+      "bytes": 142577000,
+      "sha256": "830e224980944969097a9d31e33de897d5f611ba9d7fcc278b9b672d3d2be613"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-delta/l1/build/gpu-serve/modelos-l1-tcp-clean/drivers/base/firmware_loader/builtin/nvidia/615.78.08/ucodes_ga10x.bin.gen.o",
+      "bytes": 58216928,
+      "sha256": "c4dfa936987a857e1242990d22f7e5b728df1b66537ebb3bcda46ee4f50c6d6a"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-delta/l1/build/gpu-serve/modelos-l1-tcp-clean/drivers/base/firmware_loader/builtin/nvidia/615.78.08/gsp_ga10x.bin.gen.o",
+      "bytes": 27044968,
+      "sha256": "0d7f1ecc8b6a57c26d016b3714156c864f024f79182b4a52b1529bc1985f24b1"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-delta/l1/build/gpu-serve/modelos-l1-tcp-clean/drivers/base/firmware_loader/builtin/nvidia/615.78.08/gsp_tu10x.bin.gen.o",
+      "bytes": 22902608,
+      "sha256": "096dff7df749e6a59ac2005887bed30c5b52667a39a1d8a7a5cbbe6a63898d62"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-delta/l1/build/gpu-serve/modelos-l1-tcp-clean/drivers/base/firmware_loader/builtin/nvidia/615.78.08/ucodes_tu10x.bin.gen.o",
+      "bytes": 8838624,
+      "sha256": "bdfc1d694bf3a5b43648cd82e942d836a96e2024b3c1d3340dd6329fb3907438"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-delta/l1/build/gpu-serve/modelos-l1-tcp-clean/arch/x86/boot/bzImage",
+      "bytes": 95867904,
+      "sha256": "fbe4a55f592246687ced9e6477fa40c05a9ed830a74da25cbb8459c5ed4509f0"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-delta/l1/build/gpu-serve/modelos-l1-tcp-clean/arch/x86/boot/compressed/vmlinux",
+      "bytes": 95866912,
+      "sha256": "da4d8106d405ee68978adcc26ed0a6949bd4325e8f53bc0ba051fd2a83ac6f72"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-receive/build/serve/kernel/.config",
+      "bytes": 54530,
+      "sha256": "781794a415fa16f6a3a88512425664aa99aac4ed0ded0fcdcac32511c4176c53"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-receive/build/serve/kernel/vmlinux",
+      "bytes": 11251976,
+      "sha256": "fb14f627cc9b93ff9447f245186f6cab427d0b6aff26618f326aad8b26fed834"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-receive/build/serve/kernel/arch/x86/boot/bzImage",
+      "bytes": 1057792,
+      "sha256": "0088910404ef9dafefa475355824663f659c734c4dd2d1f51f82acaa1c7e9f3b"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-receive/build/serve/kernel/arch/x86/boot/compressed/vmlinux",
+      "bytes": 1052560,
+      "sha256": "b38a5a4d0f4815614a71e2ec91f82e88293d51458240976986f8d798e89fa2ca"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-receive/l2/build/.config",
+      "bytes": 45412,
+      "sha256": "5405987980c2cee1ad57c9f0f9674e2d7fcaa17b555389aba9743e81ed42aae8"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-receive/l2/build/vmlinux",
+      "bytes": 144277736,
+      "sha256": "a9032e27f6eef9c16bffaee40475931a7177e70b88c635fcdd5485b68b8f032c"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-receive/l2/build/arch/x86/boot/bzImage",
+      "bytes": 95298560,
+      "sha256": "9e1675f759d0fc0c1351c0122f851361a9c480a13ea281cfe9072e4846daed59"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-receive/l2/build/arch/x86/boot/compressed/vmlinux",
+      "bytes": 95297568,
+      "sha256": "7fa994e75493bf6b0760d8390cccc6682edff3f488dab358932e638727e61e01"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-engineering/tests/build/tests/2026-11-01-184226Z-763846/workspaces/build/modelos-trim-cpu/.config",
+      "bytes": 40360,
+      "sha256": "d80307ffbc3d8a7986f76124cfeab64e1cd390c866c36f73e3003c2ddb84bc04"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-engineering/tests/build/tests/2026-11-01-184226Z-763846/workspaces/build/modelos-trim-cpu/vmlinux",
+      "bytes": 11002280,
+      "sha256": "993753332355e782a6f99645b48bf2589b6cca558b7cfdaff0efc1cdf8cc839b"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-engineering/tests/build/tests/2026-11-01-184226Z-763846/workspaces/build/modelos-trim-cpu/arch/x86/boot/bzImage",
+      "bytes": 644096,
+      "sha256": "c4f065ffb94e926b9289e5cdbdee40f66ad1e72efeee9008118826fc880e43fd"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-engineering/tests/build/tests/2026-11-01-184226Z-763846/workspaces/build/modelos-trim-cpu/arch/x86/boot/compressed/vmlinux",
+      "bytes": 638864,
+      "sha256": "3f851ce0108e96942f3a7717ecbef088fec74f82e5f3825648d43ba988991f27"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-engineering/tests/build/tests/2026-11-01-184226Z-763846/workspaces/build/serve/kernel/.config",
+      "bytes": 55605,
+      "sha256": "0b69595dc4a03e672398565f60ec3bd90c348e7af0f960ae9f3dc7c9469e750d"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-engineering/tests/build/tests/2026-11-01-184226Z-763846/workspaces/build/serve/kernel/vmlinux",
+      "bytes": 12769280,
+      "sha256": "f613353b08f63b351f9bf494a1c96d7fc5ecb33fb92df416d7dc3014c56fc849"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-engineering/tests/build/tests/2026-11-01-184226Z-763846/workspaces/build/serve/kernel/arch/x86/boot/bzImage",
+      "bytes": 1373184,
+      "sha256": "ee8e22245959ff7c1c9f3c77b5b3c6341a127f0a7bd3c840fc62766af3a2213a"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-engineering/tests/build/tests/2026-11-01-184226Z-763846/workspaces/build/serve/kernel/arch/x86/boot/compressed/vmlinux",
+      "bytes": 1367752,
+      "sha256": "6bc4f9a82c27e5cb8c6402cf5401009e1cb15eee69df775bffeb832d58ca72ab"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-engineering/tests/build/tests/2026-11-01-184226Z-763846/workspaces/build/modelos-trim-cpu-rust/.config",
+      "bytes": 40934,
+      "sha256": "943d280a8fee0d23295eadb34bde7db4b3b26bac8c53b54409bab5b1cf5335d2"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-engineering/tests/build/tests/2026-11-01-184226Z-763846/workspaces/build/modelos-trim-cpu-rust/vmlinux",
+      "bytes": 11013504,
+      "sha256": "9f73f42790d82d2f8cf012d390632e4f9192396317ff0ea6cf3ce47cc2db065d"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-engineering/tests/build/tests/2026-11-01-184226Z-763846/workspaces/build/modelos-trim-cpu-rust/arch/x86/boot/bzImage",
+      "bytes": 644096,
+      "sha256": "e9518aa0aeb8d0f77b9bfe99a519f78e83ba7af355fe778e34afbb68885f5fd7"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-engineering/tests/build/tests/2026-11-01-184226Z-763846/workspaces/build/modelos-trim-cpu-rust/arch/x86/boot/compressed/vmlinux",
+      "bytes": 638864,
+      "sha256": "2ae30fedc97459b7d7e0eb45b1833861cd4442cbb8f4e3437d6aacaa2897ec83"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-engineering/build/modelos-trim-cpu/.config",
+      "bytes": 40360,
+      "sha256": "d80307ffbc3d8a7986f76124cfeab64e1cd390c866c36f73e3003c2ddb84bc04"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-engineering/build/modelos-trim-cpu/vmlinux",
+      "bytes": 11002528,
+      "sha256": "b2a371f1ffe9174126c5ab8ff23ba7d162ee052f65246be9174c991465aa6350"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-engineering/build/modelos-trim-cpu/arch/x86/boot/bzImage",
+      "bytes": 644096,
+      "sha256": "0c8c45df9bdaac14dc1db3eca7f6777b4684740f0c7d53bec848e0d6b8892135"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-engineering/build/modelos-trim-cpu/arch/x86/boot/compressed/vmlinux",
+      "bytes": 638864,
+      "sha256": "7b86f606f84807c85d1ba7766a9193930de393fbbdba574a8ca6a2a4bd98d1dd"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-engineering/l1/build/gpu-serve/modelos-l1-current/.config",
+      "bytes": 45401,
+      "sha256": "23d6b73123dde95f119c39a488c5cd4fcccde09eb1162dd968b76b613d109be4"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-engineering/l1/build/gpu-serve/modelos-l1-current/vmlinux",
+      "bytes": 142409296,
+      "sha256": "c833d5e18bc976311f302d7ccc89e8f6782ef561efb35a73c1d76cd47aee94ef"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-engineering/l1/build/gpu-serve/modelos-l1-current/drivers/base/firmware_loader/builtin/nvidia/615.78.08/ucodes_ga10x.bin.gen.o",
+      "bytes": 58216928,
+      "sha256": "c4dfa936987a857e1242990d22f7e5b728df1b66537ebb3bcda46ee4f50c6d6a"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-engineering/l1/build/gpu-serve/modelos-l1-current/drivers/base/firmware_loader/builtin/nvidia/615.78.08/gsp_ga10x.bin.gen.o",
+      "bytes": 27044968,
+      "sha256": "0d7f1ecc8b6a57c26d016b3714156c864f024f79182b4a52b1529bc1985f24b1"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-engineering/l1/build/gpu-serve/modelos-l1-current/drivers/base/firmware_loader/builtin/nvidia/615.78.08/gsp_tu10x.bin.gen.o",
+      "bytes": 22902608,
+      "sha256": "096dff7df749e6a59ac2005887bed30c5b52667a39a1d8a7a5cbbe6a63898d62"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-engineering/l1/build/gpu-serve/modelos-l1-current/drivers/base/firmware_loader/builtin/nvidia/615.78.08/ucodes_tu10x.bin.gen.o",
+      "bytes": 8838624,
+      "sha256": "bdfc1d694bf3a5b43648cd82e942d836a96e2024b3c1d3340dd6329fb3907438"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-engineering/l1/build/gpu-serve/modelos-l1-current/arch/x86/boot/bzImage",
+      "bytes": 95458304,
+      "sha256": "8c1591ce94ce62d12c7f3d82c26bea23d82d3f06829fadd0bb11b1e416b8c7b3"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-engineering/l1/build/gpu-serve/modelos-l1-current/arch/x86/boot/compressed/vmlinux",
+      "bytes": 95457312,
+      "sha256": "4131ca44d148cbca97eccfe973d203855ceece1821176dd2b57c87fe7735dadf"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-engineering/l1/build/gpu-serve/modelos-l1-efi/.config",
+      "bytes": 45401,
+      "sha256": "23d6b73123dde95f119c39a488c5cd4fcccde09eb1162dd968b76b613d109be4"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-engineering/l1/build/gpu-serve/modelos-l1-efi/vmlinux",
+      "bytes": 142408456,
+      "sha256": "b571486b7d9d5d8f2012e7b312bcd2cf0d07ff4caf7ed0f517d9c6cb49df2005"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-engineering/l1/build/gpu-serve/modelos-l1-efi/drivers/base/firmware_loader/builtin/nvidia/615.78.08/ucodes_ga10x.bin.gen.o",
+      "bytes": 58216928,
+      "sha256": "c4dfa936987a857e1242990d22f7e5b728df1b66537ebb3bcda46ee4f50c6d6a"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-engineering/l1/build/gpu-serve/modelos-l1-efi/drivers/base/firmware_loader/builtin/nvidia/615.78.08/gsp_ga10x.bin.gen.o",
+      "bytes": 27044968,
+      "sha256": "0d7f1ecc8b6a57c26d016b3714156c864f024f79182b4a52b1529bc1985f24b1"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-engineering/l1/build/gpu-serve/modelos-l1-efi/drivers/base/firmware_loader/builtin/nvidia/615.78.08/gsp_tu10x.bin.gen.o",
+      "bytes": 22902608,
+      "sha256": "096dff7df749e6a59ac2005887bed30c5b52667a39a1d8a7a5cbbe6a63898d62"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-engineering/l1/build/gpu-serve/modelos-l1-efi/drivers/base/firmware_loader/builtin/nvidia/615.78.08/ucodes_tu10x.bin.gen.o",
+      "bytes": 8838624,
+      "sha256": "bdfc1d694bf3a5b43648cd82e942d836a96e2024b3c1d3340dd6329fb3907438"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-engineering/l1/build/gpu-serve/modelos-l1-efi/arch/x86/boot/bzImage",
+      "bytes": 95462400,
+      "sha256": "0e0019bf02da02a7d9dc7227da778aac602d7bbd8f111a1dfcbe945289b14de6"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-engineering/l1/build/gpu-serve/modelos-l1-efi/arch/x86/boot/compressed/vmlinux",
+      "bytes": 95461408,
+      "sha256": "36fabc18ae74b4f4b216bfc18d5802f5049631daa81b97ff63d1de1dc319aca6"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-native/build/modelos-trim-cpu/.config",
+      "bytes": 40360,
+      "sha256": "d80307ffbc3d8a7986f76124cfeab64e1cd390c866c36f73e3003c2ddb84bc04"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-native/build/modelos-trim-cpu/vmlinux",
+      "bytes": 10986952,
+      "sha256": "a91372ddb2801d1d1469e3bb50586f1ba52fb12b06cbea0d04cf22cc9f164445"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-native/build/modelos-trim-cpu/arch/x86/boot/bzImage",
+      "bytes": 623616,
+      "sha256": "7eb5758a5a26ef9c8570f50352b3376433665fc1ce6b14ce1ddb05f26b496ecf"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-native/build/modelos-trim-cpu/arch/x86/boot/compressed/vmlinux",
+      "bytes": 618384,
+      "sha256": "70c34d9d58b5c416d12ef72cd2924cf4469895ef3c546285352bbf194c7674a4"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-native/l1-view/build/gpu-serve/modelos-l1-efi/.config",
+      "bytes": 45450,
+      "sha256": "a86df262e442b35964e881b0417b1242ea603266f63ef279a4bcc33c87a2dd2d"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-native/l1-view/build/gpu-serve/modelos-l1-efi/vmlinux",
+      "bytes": 142393936,
+      "sha256": "639cf8f85dafb0407ad1a9b3cc06f1b34beab8f19be372437a142835ff1266d1"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-native/l1-view/build/gpu-serve/modelos-l1-efi/arch/x86/boot/bzImage",
+      "bytes": 95417344,
+      "sha256": "37a45e648bb8c993160684fa5c39b8d6b2d2ce97782d1cbd1d184f41eb0d4c4f"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-native/l1-view/build/gpu-serve/modelos-l1-efi/arch/x86/boot/compressed/vmlinux",
+      "bytes": 95416352,
+      "sha256": "146ecb56ea01e6781f17ed5c9e5e118202753e506ce78a89f512fd4a7048dfb1"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-parallel/build/kernel-public/modelos-trim-cpu/.config",
+      "bytes": 40360,
+      "sha256": "d80307ffbc3d8a7986f76124cfeab64e1cd390c866c36f73e3003c2ddb84bc04"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-parallel/build/kernel-public/modelos-trim-cpu/vmlinux",
+      "bytes": 10987360,
+      "sha256": "4732584c82db0953944bbc298f2a6677c35e48d88657ed17ca7d3e6b38f36244"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-parallel/build/kernel-public/modelos-trim-cpu/arch/x86/boot/bzImage",
+      "bytes": 623616,
+      "sha256": "465fda8e0ad64c013352388ec92eb11b6f792fce1a89179ee6710292d4bcb6ec"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-parallel/build/kernel-public/modelos-trim-cpu/arch/x86/boot/compressed/vmlinux",
+      "bytes": 618384,
+      "sha256": "0d69759240ced7b625ebdf304c81cb4f38f8fcb3805e2b09e3bfddf9fcb6863c"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-parallel/build/parallel-clean/.config",
+      "bytes": 45428,
+      "sha256": "6d4930b6581bc461ecea3d785e2fd791a97dd5544308ce4d45077f203ec1d3d4"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-parallel/build/parallel-clean/vmlinux",
+      "bytes": 142395504,
+      "sha256": "d666daa880f099e6885414c001f62da2c0861f94636f3d278b7ce4886c8fb3f5"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-parallel/build/parallel-clean/drivers/base/firmware_loader/builtin/nvidia/615.78.08/ucodes_ga10x.bin.gen.o",
+      "bytes": 58216928,
+      "sha256": "c4dfa936987a857e1242990d22f7e5b728df1b66537ebb3bcda46ee4f50c6d6a"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-parallel/build/parallel-clean/drivers/base/firmware_loader/builtin/nvidia/615.78.08/gsp_ga10x.bin.gen.o",
+      "bytes": 27044968,
+      "sha256": "0d7f1ecc8b6a57c26d016b3714156c864f024f79182b4a52b1529bc1985f24b1"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-parallel/build/parallel-clean/drivers/base/firmware_loader/builtin/nvidia/615.78.08/gsp_tu10x.bin.gen.o",
+      "bytes": 22902608,
+      "sha256": "096dff7df749e6a59ac2005887bed30c5b52667a39a1d8a7a5cbbe6a63898d62"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-parallel/build/parallel-clean/drivers/base/firmware_loader/builtin/nvidia/615.78.08/ucodes_tu10x.bin.gen.o",
+      "bytes": 8838624,
+      "sha256": "bdfc1d694bf3a5b43648cd82e942d836a96e2024b3c1d3340dd6329fb3907438"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-parallel/build/parallel-clean/arch/x86/boot/bzImage",
+      "bytes": 95454208,
+      "sha256": "c3b125a9cd8063c4f999bfed10b29f4c85d88de359ffed53c09395085157642e"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-parallel/build/parallel-clean/arch/x86/boot/compressed/vmlinux",
+      "bytes": 95453216,
+      "sha256": "f969803918b74da8452b1629800383b6c77e19d9359195b7a5f1035e8b8811a0"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-parallel/build/serve/kernel/.config",
+      "bytes": 54530,
+      "sha256": "781794a415fa16f6a3a88512425664aa99aac4ed0ded0fcdcac32511c4176c53"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-parallel/build/serve/kernel/vmlinux",
+      "bytes": 11251976,
+      "sha256": "c1db644f7a5707965bbdcc3ea38667b992e41a2731ab6cb97677ec715378c5cf"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-parallel/build/serve/kernel/arch/x86/boot/bzImage",
+      "bytes": 1057792,
+      "sha256": "52f40af79c3ef0386f80b48b27c25bdc66c4e4bab2eb365f83990f2bd8094331"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-parallel/build/serve/kernel/arch/x86/boot/compressed/vmlinux",
+      "bytes": 1052560,
+      "sha256": "dcf03b784f7d2932fc608a3e4f7170f9339e2fa8d49ccaa9c606ecde2657f708"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-parallel/l2/build/.config",
+      "bytes": 45412,
+      "sha256": "5405987980c2cee1ad57c9f0f9674e2d7fcaa17b555389aba9743e81ed42aae8"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-parallel/l2/build/vmlinux",
+      "bytes": 144277456,
+      "sha256": "3d6bac7e5cba1ac1cf8b0ddefe26e8854640eda169592cc0e4f71fb3a21a89f4"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-parallel/l2/build/drivers/base/firmware_loader/builtin/nvidia/615.78.08/ucodes_ga10x.bin.gen.o",
+      "bytes": 58216928,
+      "sha256": "c4dfa936987a857e1242990d22f7e5b728df1b66537ebb3bcda46ee4f50c6d6a"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-parallel/l2/build/drivers/base/firmware_loader/builtin/nvidia/615.78.08/gsp_ga10x.bin.gen.o",
+      "bytes": 27044968,
+      "sha256": "0d7f1ecc8b6a57c26d016b3714156c864f024f79182b4a52b1529bc1985f24b1"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-parallel/l2/build/drivers/base/firmware_loader/builtin/nvidia/615.78.08/gsp_tu10x.bin.gen.o",
+      "bytes": 22902608,
+      "sha256": "096dff7df749e6a59ac2005887bed30c5b52667a39a1d8a7a5cbbe6a63898d62"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-parallel/l2/build/drivers/base/firmware_loader/builtin/nvidia/615.78.08/ucodes_tu10x.bin.gen.o",
+      "bytes": 8838624,
+      "sha256": "bdfc1d694bf3a5b43648cd82e942d836a96e2024b3c1d3340dd6329fb3907438"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-parallel/l2/build/arch/x86/boot/bzImage",
+      "bytes": 95298560,
+      "sha256": "57d090278e09180501cb3f369fc87a918d451d1701218a09a3a4d231258ce13a"
+    },
+    {
+      "path": "/workspaces/build/audit/20261101-parallel/l2/build/arch/x86/boot/compressed/vmlinux",
+      "bytes": 95297568,
+      "sha256": "65a3105e8881be5ea3ceb765cb348522c707f89b482ecb653472e63c126667fc"
+    }
+  ],
+  "full_removed_manifest": {
+    "path": "docs/audit/evidence/2026-11-02-recovery-retention-removed.jsonl.gz",
+    "format": "gzip-compressed JSONL; one exact removed path per row, with logical/allocated sizes, inode/device/mtime and owning build root.",
+    "rows": 52431,
+    "sha256": "fc766711921b29125703f510b7db4a32aeb649fa4bfad5fee24dbc5b684e8644",
+    "bytes": 1196470
+  },
+  "stale_reader": {
+    "pid": 1581207,
+    "command": [
+      "tail",
+      "-n",
+      "15",
+      "/workspaces/logs/audit/20261101-continuation-native/native-clean-build.log"
+    ],
+    "action": "SIGTERM only after exact argv match; no build/guest/owner process signalled this recovery"
+  },
+  "latest_owner_CPU_run": {
+    "run": "2026-11-02-092049Z-3668193",
+    "commit": "833e181c089bf1f837d8bfabb84f13ff81f462a4",
+    "status": "pass",
+    "jobs": "4",
+    "guest_limits": {
+      "MiB": 4096,
+      "vcpus": 4
+    },
+    "suites": [
+      {
+        "suite": "unit",
+        "started_utc": "2026-11-02T09:21:14.047992+00:00",
+        "checks": {
+          "fresh_reference_matches_pin": true,
+          "layer_numerics": "numerics.json",
+          "host_greedy": "host-check.json",
+          "domain_lifecycle": "covered by integration on the real kernel; no standalone host domain unit API"
+        },
+        "status": "pass",
+        "seconds": 115.99982953071594,
+        "commit": "833e181c089bf1f837d8bfabb84f13ff81f462a4",
+        "run": "2026-11-02-092049Z-3668193",
+        "evidence": "2026-11-02-092049Z-3668193/evidence"
+      },
+      {
+        "suite": "kernel",
+        "started_utc": "2026-11-02T09:23:10.047986+00:00",
+        "checks": {
+          "modelos-trim-cpu": {
+            "bzImage_bytes": 640000,
+            "bzImage_limit": 708608,
+            "image_sha256": "8f1d1655a98683a7cc4de69ec5b7efcfacc09875d1ba66cb6bba876323e7d0f3",
+            "config_sha256": "d80307ffbc3d8a7986f76124cfeab64e1cd390c866c36f73e3003c2ddb84bc04",
+            "vmlinux_bytes": 10995448,
+            "vmlinux_sha256": "52513809c6d51c029c23879b170e1b9d3324c450f04bb953c6e7bb844951b1c7",
+            "entry_audit_pass": true,
+            "entry_audit": {
+              "file": "/workspaces/build/modelos-trim-cpu/vmlinux",
+              "default_user_gdt": {
+                "4": "0x0",
+                "5": "0x0",
+                "6": "0x0"
+              },
+              "remaining_user_entry_symbols": [],
+              "cpu_syscall_return_instructions": [],
+              "kernel_iret_instructions": 6,
+              "definition": "Static final-ELF check, not a runtime transition counter or hardware proof. Kernel IRET remains for IRQ/NMI return."
+            },
+            "size_pass": true,
+            "trim_record_selector": "thermal/modelos-trim-cpu/after",
+            "trim_record_provenance": {
+              "record": "docs/kernel-trim/notifications/summary.json",
+              "recorded_vmlinux_sha256": "f7da5a0f62c3cf127d020b89bfc6438837e641eca4e0e61fb68dde093a1b27ba",
+              "actual_matches": false,
+              "acceptance": "Informational only: timestamps/compiler/build paths may change the hash"
+            },
+            "status": "pass"
+          },
+          "modelos-trim-cpu-rust": {
+            "bzImage_bytes": 640000,
+            "bzImage_limit": 708608,
+            "image_sha256": "21b276ae4de36c0a6e06729d86247601285b7af2d0c19c606cc181b3cbaaeb1c",
+            "config_sha256": "943d280a8fee0d23295eadb34bde7db4b3b26bac8c53b54409bab5b1cf5335d2",
+            "vmlinux_bytes": 11006784,
+            "vmlinux_sha256": "6400206dc365ca3b0270921cfaf903619bd80793e4f90822ae5cb8a0422efa25",
+            "entry_audit_pass": true,
+            "entry_audit": {
+              "file": "/workspaces/build/modelos-trim-cpu-rust/vmlinux",
+              "default_user_gdt": {
+                "4": "0x0",
+                "5": "0x0",
+                "6": "0x0"
+              },
+              "remaining_user_entry_symbols": [],
+              "cpu_syscall_return_instructions": [],
+              "kernel_iret_instructions": 6,
+              "definition": "Static final-ELF check, not a runtime transition counter or hardware proof. Kernel IRET remains for IRQ/NMI return."
+            },
+            "size_pass": true,
+            "trim_record_selector": "thermal/modelos-trim-cpu-rust/after",
+            "trim_record_provenance": {
+              "record": "docs/kernel-trim/notifications/summary.json",
+              "recorded_vmlinux_sha256": "a3676429be9ac8dde2a2784432ebe2e33cb1501bbf9e56d431fb3d7f60fccb78",
+              "actual_matches": false,
+              "acceptance": "Informational only: timestamps/compiler/build paths may change the hash"
+            },
+            "status": "pass"
+          }
+        },
+        "status": "pass",
+        "seconds": 289.5256259441376,
+        "commit": "833e181c089bf1f837d8bfabb84f13ff81f462a4",
+        "run": "2026-11-02-092049Z-3668193",
+        "evidence": "2026-11-02-092049Z-3668193/evidence"
+      },
+      {
+        "suite": "integration",
+        "started_utc": "2026-11-02T09:28:01.319755+00:00",
+        "checks": {
+          "bzImage_bytes": 1008640,
+          "bzImage_limit": 1510503,
+          "image_sha256": "ff8d15fb428e9d4bf532815dccb5bc57bf2d3b3ffb197ab735c9b54f50515a08",
+          "config_sha256": "b2297fa212a65fd3296761ff0023140f0ff93f32be53118d9bad8d8ff0912e8d",
+          "vmlinux_bytes": 11218296,
+          "vmlinux_sha256": "d18fd68a66d92fcfdf893c761ff6d2997d03305b47f976964ec11177ab4bb4d8",
+          "entry_audit_pass": true,
+          "entry_audit": {
+            "file": "/workspaces/build/serve/kernel/vmlinux",
+            "default_user_gdt": {
+              "4": "0x0",
+              "5": "0x0",
+              "6": "0x0"
+            },
+            "remaining_user_entry_symbols": [],
+            "cpu_syscall_return_instructions": [],
+            "kernel_iret_instructions": 6,
+            "definition": "Static final-ELF check, not a runtime transition counter or hardware proof. Kernel IRET remains for IRQ/NMI return."
+          },
+          "size_pass": true,
+          "static_status": "pass",
+          "acceptance": "integration-results.json"
+        },
+        "status": "pass",
+        "seconds": 271.32983112335205,
+        "commit": "833e181c089bf1f837d8bfabb84f13ff81f462a4",
+        "run": "2026-11-02-092049Z-3668193",
+        "evidence": "2026-11-02-092049Z-3668193/evidence"
+      }
+    ]
+  },
+  "inherited_registry": {
+    "high": 0,
+    "medium": 14,
+    "low": 1
+  },
+  "closures": "Pending compile receipt closed; A10 phase/target corrections acknowledged, other A10 wording still stale. No whole finding recertified/closed.",
+  "handoff_consumption": "unverified",
+  "precommit_upstream": {
+    "commit": "a0d971e44072af34f93c3b1de9607e0db84998fb",
+    "later_paths_since_recovery_base": [
+      "docs/gpu-serve/kexec.md",
+      "serve/gpu-kexec/experiments/queue-poll/README.md",
+      "serve/gpu-kexec/experiments/queue-poll/artifacts/leader.cubin",
+      "serve/gpu-kexec/experiments/queue-poll/artifacts/original.cubin",
+      "serve/gpu-kexec/experiments/queue-poll/build-kmsg.log",
+      "serve/gpu-kexec/experiments/queue-poll/build-pre-repair.json",
+      "serve/gpu-kexec/experiments/queue-poll/build.json",
+      "serve/gpu-kexec/experiments/queue-poll/build.log",
+      "serve/gpu-kexec/experiments/queue-poll/compiler.log",
+      "serve/gpu-kexec/experiments/queue-poll/header-sha256.json",
+      "serve/gpu-kexec/experiments/queue-poll/input-recheck.json",
+      "serve/gpu-kexec/experiments/queue-poll/leader.patch",
+      "serve/gpu-kexec/experiments/queue-poll/matrix-pre-repair.log",
+      "serve/gpu-kexec/experiments/queue-poll/matrix.log",
+      "serve/gpu-kexec/experiments/queue-poll/matrix/linux-leader-1/boot.log",
+      "serve/gpu-kexec/experiments/queue-poll/matrix/linux-leader-1/client.json",
+      "serve/gpu-kexec/experiments/queue-poll/matrix/linux-leader-1/requests.bin",
+      "serve/gpu-kexec/experiments/queue-poll/matrix/linux-leader-1/result.json",
+      "serve/gpu-kexec/experiments/queue-poll/matrix/linux-leader-1/timing.bin",
+      "serve/gpu-kexec/experiments/queue-poll/matrix/linux-leader-2/boot.log",
+      "serve/gpu-kexec/experiments/queue-poll/matrix/linux-leader-2/client.json",
+      "serve/gpu-kexec/experiments/queue-poll/matrix/linux-leader-2/requests.bin",
+      "serve/gpu-kexec/experiments/queue-poll/matrix/linux-leader-2/result.json",
+      "serve/gpu-kexec/experiments/queue-poll/matrix/linux-leader-2/timing.bin",
+      "serve/gpu-kexec/experiments/queue-poll/matrix/linux-leader-3/boot.log",
+      "serve/gpu-kexec/experiments/queue-poll/matrix/linux-leader-3/client.json",
+      "serve/gpu-kexec/experiments/queue-poll/matrix/linux-leader-3/requests.bin",
+      "serve/gpu-kexec/experiments/queue-poll/matrix/linux-leader-3/result.json",
+      "serve/gpu-kexec/experiments/queue-poll/matrix/linux-leader-3/timing.bin",
+      "serve/gpu-kexec/experiments/queue-poll/matrix/linux-original-1/boot.log",
+      "serve/gpu-kexec/experiments/queue-poll/matrix/linux-original-1/client.json",
+      "serve/gpu-kexec/experiments/queue-poll/matrix/linux-original-1/requests.bin",
+      "serve/gpu-kexec/experiments/queue-poll/matrix/linux-original-1/result.json",
+      "serve/gpu-kexec/experiments/queue-poll/matrix/linux-original-1/timing.bin",
+      "serve/gpu-kexec/experiments/queue-poll/matrix/linux-original-2/boot.log",
+      "serve/gpu-kexec/experiments/queue-poll/matrix/linux-original-2/client.json",
+      "serve/gpu-kexec/experiments/queue-poll/matrix/linux-original-2/requests.bin",
+      "serve/gpu-kexec/experiments/queue-poll/matrix/linux-original-2/result.json",
+      "serve/gpu-kexec/experiments/queue-poll/matrix/linux-original-2/timing.bin",
+      "serve/gpu-kexec/experiments/queue-poll/matrix/linux-original-3/boot.log",
+      "serve/gpu-kexec/experiments/queue-poll/matrix/linux-original-3/client.json",
+      "serve/gpu-kexec/experiments/queue-poll/matrix/linux-original-3/requests.bin",
+      "serve/gpu-kexec/experiments/queue-poll/matrix/linux-original-3/result.json",
+      "serve/gpu-kexec/experiments/queue-poll/matrix/linux-original-3/timing.bin",
+      "serve/gpu-kexec/experiments/queue-poll/matrix/modelos-leader-1/boot.log",
+      "serve/gpu-kexec/experiments/queue-poll/matrix/modelos-leader-1/client.json",
+      "serve/gpu-kexec/experiments/queue-poll/matrix/modelos-leader-1/requests.bin",
+      "serve/gpu-kexec/experiments/queue-poll/matrix/modelos-leader-1/result.json",
+      "serve/gpu-kexec/experiments/queue-poll/matrix/modelos-leader-1/timing.bin",
+      "serve/gpu-kexec/experiments/queue-poll/matrix/modelos-leader-2/boot.log",
+      "serve/gpu-kexec/experiments/queue-poll/matrix/modelos-leader-2/client.json",
+      "serve/gpu-kexec/experiments/queue-poll/matrix/modelos-leader-2/requests.bin",
+      "serve/gpu-kexec/experiments/queue-poll/matrix/modelos-leader-2/result.json",
+      "serve/gpu-kexec/experiments/queue-poll/matrix/modelos-leader-2/timing.bin",
+      "serve/gpu-kexec/experiments/queue-poll/matrix/modelos-leader-3/boot.log",
+      "serve/gpu-kexec/experiments/queue-poll/matrix/modelos-leader-3/client.json",
+      "serve/gpu-kexec/experiments/queue-poll/matrix/modelos-leader-3/requests.bin",
+      "serve/gpu-kexec/experiments/queue-poll/matrix/modelos-leader-3/result.json",
+      "serve/gpu-kexec/experiments/queue-poll/matrix/modelos-leader-3/timing.bin",
+      "serve/gpu-kexec/experiments/queue-poll/matrix/modelos-original-1/boot.log",
+      "serve/gpu-kexec/experiments/queue-poll/matrix/modelos-original-1/client.json",
+      "serve/gpu-kexec/experiments/queue-poll/matrix/modelos-original-1/requests.bin",
+      "serve/gpu-kexec/experiments/queue-poll/matrix/modelos-original-1/result.json",
+      "serve/gpu-kexec/experiments/queue-poll/matrix/modelos-original-1/timing.bin",
+      "serve/gpu-kexec/experiments/queue-poll/matrix/modelos-original-2/boot.log",
+      "serve/gpu-kexec/experiments/queue-poll/matrix/modelos-original-2/client.json",
+      "serve/gpu-kexec/experiments/queue-poll/matrix/modelos-original-2/requests.bin",
+      "serve/gpu-kexec/experiments/queue-poll/matrix/modelos-original-2/result.json",
+      "serve/gpu-kexec/experiments/queue-poll/matrix/modelos-original-2/timing.bin",
+      "serve/gpu-kexec/experiments/queue-poll/matrix/modelos-original-3/boot.log",
+      "serve/gpu-kexec/experiments/queue-poll/matrix/modelos-original-3/client.json",
+      "serve/gpu-kexec/experiments/queue-poll/matrix/modelos-original-3/requests.bin",
+      "serve/gpu-kexec/experiments/queue-poll/matrix/modelos-original-3/result.json",
+      "serve/gpu-kexec/experiments/queue-poll/matrix/modelos-original-3/timing.bin",
+      "serve/gpu-kexec/experiments/queue-poll/observer-no-gpu.json",
+      "serve/gpu-kexec/experiments/queue-poll/observer-no-gpu.log",
+      "serve/gpu-kexec/experiments/queue-poll/plan-review.md",
+      "serve/gpu-kexec/experiments/queue-poll/plan.md",
+      "serve/gpu-kexec/experiments/queue-poll/pre-repair-matrix/linux-original-3/boot.log",
+      "serve/gpu-kexec/experiments/queue-poll/pre-repair-matrix/linux-original-3/client.json",
+      "serve/gpu-kexec/experiments/queue-poll/pre-repair-matrix/linux-original-3/requests.bin",
+      "serve/gpu-kexec/experiments/queue-poll/pre-repair-matrix/linux-original-3/result.json",
+      "serve/gpu-kexec/experiments/queue-poll/pre-repair-matrix/linux-original-3/timing.bin",
+      "serve/gpu-kexec/experiments/queue-poll/pre-repair-matrix/modelos-leader-1/boot.log",
+      "serve/gpu-kexec/experiments/queue-poll/pre-repair-matrix/modelos-leader-1/client.json",
+      "serve/gpu-kexec/experiments/queue-poll/pre-repair-matrix/modelos-leader-1/requests.bin",
+      "serve/gpu-kexec/experiments/queue-poll/pre-repair-matrix/modelos-leader-1/result.json",
+      "serve/gpu-kexec/experiments/queue-poll/pre-repair-matrix/modelos-leader-1/timing.bin",
+      "serve/gpu-kexec/experiments/queue-poll/pre-repair-matrix/modelos-leader-3/boot.log",
+      "serve/gpu-kexec/experiments/queue-poll/pre-repair-matrix/modelos-leader-3/client.json",
+      "serve/gpu-kexec/experiments/queue-poll/pre-repair-matrix/modelos-leader-3/requests.bin",
+      "serve/gpu-kexec/experiments/queue-poll/pre-repair-matrix/modelos-leader-3/result.json",
+      "serve/gpu-kexec/experiments/queue-poll/pre-repair-matrix/modelos-leader-3/timing.bin",
+      "serve/gpu-kexec/experiments/queue-poll/raw-sha256.json",
+      "serve/gpu-kexec/experiments/queue-poll/result-review.md",
+      "serve/gpu-kexec/experiments/queue-poll/run-order.json",
+      "serve/gpu-kexec/experiments/queue-poll/summary.json",
+      "serve/gpu-kexec/experiments/queue-poll/toolchain.txt",
+      "serve/gpu-kexec/queue-poll/analyze.py",
+      "serve/gpu-kexec/queue-poll/build.py",
+      "serve/gpu-kexec/queue-poll/export.py",
+      "serve/gpu-kexec/queue-poll/matrix.py",
+      "serve/gpu-kexec/queue-poll/run.py"
+    ],
+    "count": 103,
+    "acceptance": "Not independently audited by this recovery; later changes and subsequent publication changes are not silently accepted."
+  }
+}

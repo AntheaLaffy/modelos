@@ -1,0 +1,104 @@
+{
+  "reason": "Observed another existing test process building linux-series into the canonical Rust profile. Suspended and terminated only our own orchestrator; did not signal the other writer. Restarted baseline and candidate builds in a private output root, copying caches as ordinary files, not hard links. Partial shared-output results do not qualify.",
+  "observed_foreign_command": "make -C /workspaces/src/linux-series O=/workspaces/build/modelos-trim-cpu-rust -j4 bzImage vmlinux",
+  "old_run_pid": 3622068,
+  "baseline_rebuilt": true,
+  "new_build_root": "/workspaces/build/trim-bus-attributes",
+  "utc": "2026-11-02T09:17:34.317413+00:00",
+  "resource_retry": {
+    "observed_available_bytes": 3883008,
+    "removed_only_incomplete_private_output_bytes": 828185093,
+    "available_after_removal": "9.3 GiB",
+    "reason_for_unrelated_space_change": "unknown; not investigated outside lane scope",
+    "historical_images_and_other_lane_files_untouched": true
+  },
+  "all_pass_observed_after_connection_restored": true,
+  "archive_input_checks": {
+    "modelos-trim-cpu": {
+      "archive_members": 593,
+      "external_inputs": [],
+      "linux_archive_objects_inside_private_profile": true,
+      "feature_options": {
+        "MODELOS_KEXEC_TCP": "absent",
+        "MODELOS_KEXEC_DPS_REQUEST": "absent",
+        "MODELOS_KEXEC_DPS": "absent",
+        "MODELOS_L1_REPLAY": "absent",
+        "MODELOS_RUST": "absent"
+      }
+    },
+    "modelos-trim-cpu-rust": {
+      "archive_members": 603,
+      "external_inputs": [],
+      "linux_archive_objects_inside_private_profile": true,
+      "feature_options": {
+        "MODELOS_KEXEC_TCP": "absent",
+        "MODELOS_KEXEC_DPS_REQUEST": "absent",
+        "MODELOS_KEXEC_DPS": "absent",
+        "MODELOS_L1_REPLAY": "absent",
+        "MODELOS_RUST": "CONFIG_MODELOS_RUST=y"
+      }
+    },
+    "modelos-trim-nvidia-gpu": {
+      "archive_members": 686,
+      "external_inputs": [
+        {
+          "path": "/workspaces/src/open-gpu-kernel-modules/src/nvidia/_out/Linux_x86_64/nv-kernel.o",
+          "sha256": "fb975ef4a10fc2872a2d5ecdb4c8cf69275c80ec58309fece4af93d613481347",
+          "bytes": 24545464,
+          "role": "NVIDIA prebuilt RM core; intentionally external to Linux output, not a canonical Linux build-directory input"
+        }
+      ],
+      "linux_archive_objects_inside_private_profile": true,
+      "feature_options": {
+        "MODELOS_KEXEC_TCP": "absent",
+        "MODELOS_KEXEC_DPS_REQUEST": "absent",
+        "MODELOS_KEXEC_DPS": "absent",
+        "MODELOS_L1_REPLAY": "absent",
+        "MODELOS_RUST": "absent"
+      }
+    },
+    "modelos-kho-receiver": {
+      "archive_members": 602,
+      "external_inputs": [],
+      "linux_archive_objects_inside_private_profile": true,
+      "feature_options": {
+        "MODELOS_KEXEC_TCP": "absent",
+        "MODELOS_KEXEC_DPS_REQUEST": "absent",
+        "MODELOS_KEXEC_DPS": "absent",
+        "MODELOS_L1_REPLAY": "absent",
+        "MODELOS_RUST": "absent"
+      }
+    },
+    "modelos-kho-nvidia": {
+      "archive_members": 695,
+      "external_inputs": [
+        {
+          "path": "/workspaces/src/open-gpu-kernel-modules/src/nvidia/_out/Linux_x86_64/nv-kernel.o",
+          "sha256": "fb975ef4a10fc2872a2d5ecdb4c8cf69275c80ec58309fece4af93d613481347",
+          "bytes": 24545464,
+          "role": "NVIDIA prebuilt RM core; intentionally external to Linux output, not a canonical Linux build-directory input"
+        }
+      ],
+      "linux_archive_objects_inside_private_profile": true,
+      "feature_options": {
+        "MODELOS_KEXEC_TCP": "absent",
+        "MODELOS_KEXEC_DPS_REQUEST": "absent",
+        "MODELOS_KEXEC_DPS": "# CONFIG_MODELOS_KEXEC_DPS is not set",
+        "MODELOS_L1_REPLAY": "absent",
+        "MODELOS_RUST": "absent"
+      }
+    },
+    "modelos-serve-rebase-probe": {
+      "archive_members": 756,
+      "external_inputs": [],
+      "linux_archive_objects_inside_private_profile": true,
+      "feature_options": {
+        "MODELOS_KEXEC_TCP": "absent",
+        "MODELOS_KEXEC_DPS_REQUEST": "absent",
+        "MODELOS_KEXEC_DPS": "absent",
+        "MODELOS_L1_REPLAY": "absent",
+        "MODELOS_RUST": "absent"
+      }
+    }
+  }
+}

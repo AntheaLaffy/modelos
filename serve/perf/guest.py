@@ -52,6 +52,7 @@ if resident: run += '-' + resident_variant
 if resident and 'PERF_RESIDENT_CACHE_MIB' in os.environ: run += '-cache' + str(int(os.environ['PERF_RESIDENT_CACHE_MIB']))
 if resident and os.getenv('PERF_RESIDENT_REPACK') == '0': run += '-nopack'
 if resident and os.getenv('PERF_RESIDENT_LOAD_MODE') == 'mlock': run += '-mlock'
+if resident and os.getenv('PERF_RESIDENT_QUALITY_ONLY') == '1': run += '-quality-only'
 out = REPO / 'docs/perf/results' / run
 out.mkdir(parents=True, exist_ok=False)
 source = out/'source'
@@ -92,6 +93,7 @@ export PERF_RESIDENT_VARIANT={resident_variant}
 export PERF_RESIDENT_CACHE_MIB={int(os.getenv('PERF_RESIDENT_CACHE_MIB', '1024'))}
 export PERF_RESIDENT_REPACK={'0' if os.getenv('PERF_RESIDENT_REPACK') == '0' else '1'}
 export PERF_RESIDENT_LOAD_MODE={os.getenv('PERF_RESIDENT_LOAD_MODE', 'mmap+mlock') if os.getenv('PERF_RESIDENT_LOAD_MODE', 'mmap+mlock') in ('mmap+mlock','mlock') else 'mmap+mlock'}
+export PERF_RESIDENT_QUALITY_ONLY={'1' if os.getenv('PERF_RESIDENT_QUALITY_ONLY') == '1' else '0'}
 export PERF_MODEL={'/tmp/offload' if flash else '/tmp/modelos-perf/models/qwen3-0.6b-nvfp4' if precision=='nvfp4' else '/tmp/modelos-perf/models/qwen3-8b' if suite == 'offload' else '/workspaces/models/qwen3-0.6b/hf'}
 if [ {backend} = trtllm ]; then
  export LD_LIBRARY_PATH=/workspaces/build/perf/mpi/usr/lib/x86_64-linux-gnu:{venv}/lib/python3.12/site-packages/tensorrt_libs:{venv}/lib/python3.12/site-packages/tensorrt_llm/libs:{venv}/lib/python3.12/site-packages/nvidia/nccl/lib:{venv}/lib/python3.12/site-packages/nvidia/nvshmem/lib:$LD_LIBRARY_PATH

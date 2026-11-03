@@ -1,0 +1,124 @@
+PROFILE modelos-trim-cpu
+add/remove: 1/7 grow/shrink: 0/2 up/down: 648/-858 (-210)
+Function                                     old     new   delta
+__acpi_device_modalias                         -     648    +648
+numa_node_show                                 3       -      -3
+platform_dev_groups.llvm                      16       -     -16
+platform_dev_attrs_visible                    17       -     -17
+platform_dev_attrs                            24       -     -24
+dev_attr_numa_node                            32       -     -32
+dev_attr_modalias                             96      64     -32
+modalias_show                                 61      23     -38
+platform_dev_group                            48       -     -48
+__acpi_device_modalias.llvm                  648       -    -648
+Total: Before=2614594, After=2614384, chg -0.01%
+
+PROFILE modelos-trim-cpu-rust
+add/remove: 1/7 grow/shrink: 0/2 up/down: 648/-858 (-210)
+Function                                     old     new   delta
+__acpi_device_modalias                         -     648    +648
+numa_node_show                                 3       -      -3
+platform_dev_groups.llvm                      16       -     -16
+platform_dev_attrs_visible                    17       -     -17
+platform_dev_attrs                            24       -     -24
+dev_attr_numa_node                            32       -     -32
+dev_attr_modalias                             96      64     -32
+modalias_show                                 61      23     -38
+platform_dev_group                            48       -     -48
+__acpi_device_modalias.llvm                  648       -    -648
+Total: Before=2615623, After=2615413, chg -0.01%
+
+PROFILE modelos-trim-nvidia-gpu
+add/remove: 2/16 grow/shrink: 0/2 up/down: 660/-1887 (-1227)
+Function                                     old     new   delta
+__acpi_device_modalias                         -     648    +648
+__initstub__kmod_pci_driver__422_1816_pci_driver_init2       -      12     +12
+numa_node_show                                 3       -      -3
+__initstub__kmod_pci_driver__422_1812_pci_driver_init2      12       -     -12
+platform_dev_groups.llvm                      16       -     -16
+pci_drv_groups.llvm                           16       -     -16
+platform_dev_attrs_visible                    17       -     -17
+platform_dev_attrs                            24       -     -24
+pci_drv_attrs                                 24       -     -24
+driver_attr_remove_id                         32       -     -32
+driver_attr_new_id                            32       -     -32
+dev_attr_numa_node                            32       -     -32
+dev_attr_modalias                             96      64     -32
+modalias_show                                 61      23     -38
+platform_dev_group                            48       -     -48
+pci_drv_group                                 48       -     -48
+new_id_store                                 242       -    -242
+remove_id_store                              296       -    -296
+do_pci_add_dynid                             327       -    -327
+__acpi_device_modalias.llvm                  648       -    -648
+Total: Before=15324629, After=15323402, chg -0.01%
+
+PROFILE modelos-kho-receiver
+add/remove: 1/7 grow/shrink: 0/2 up/down: 648/-858 (-210)
+Function                                     old     new   delta
+__acpi_device_modalias                         -     648    +648
+numa_node_show                                 3       -      -3
+platform_dev_groups.llvm                      16       -     -16
+platform_dev_attrs_visible                    17       -     -17
+platform_dev_attrs                            24       -     -24
+dev_attr_numa_node                            32       -     -32
+dev_attr_modalias                             96      64     -32
+modalias_show                                 61      23     -38
+platform_dev_group                            48       -     -48
+__acpi_device_modalias.llvm                  648       -    -648
+Total: Before=2620212, After=2620002, chg -0.01%
+
+PROFILE modelos-kho-nvidia
+add/remove: 2/16 grow/shrink: 0/2 up/down: 660/-1887 (-1227)
+Function                                     old     new   delta
+__acpi_device_modalias                         -     648    +648
+__initstub__kmod_pci_driver__422_1816_pci_driver_init2       -      12     +12
+numa_node_show                                 3       -      -3
+__initstub__kmod_pci_driver__422_1812_pci_driver_init2      12       -     -12
+platform_dev_groups.llvm                      16       -     -16
+pci_drv_groups.llvm                           16       -     -16
+platform_dev_attrs_visible                    17       -     -17
+platform_dev_attrs                            24       -     -24
+pci_drv_attrs                                 24       -     -24
+driver_attr_remove_id                         32       -     -32
+driver_attr_new_id                            32       -     -32
+dev_attr_numa_node                            32       -     -32
+dev_attr_modalias                             96      64     -32
+modalias_show                                 61      23     -38
+platform_dev_group                            48       -     -48
+pci_drv_group                                 48       -     -48
+new_id_store                                 242       -    -242
+remove_id_store                              296       -    -296
+do_pci_add_dynid                             327       -    -327
+__acpi_device_modalias.llvm                  648       -    -648
+Total: Before=15330228, After=15329001, chg -0.01%
+
+PROFILE modelos-serve-rebase-probe
+add/remove: 0/21 grow/shrink: 0/4 up/down: 0/-1676 (-1676)
+Function                                     old     new   delta
+numa_node_show                                 3       -      -3
+platform_dev_attrs_visible                    15       -     -15
+platform_dev_groups                           16       -     -16
+pci_drv_groups                                16       -     -16
+driver_override_dev_attrs                     16       -     -16
+modalias_show                                 49      26     -23
+platform_dev_attrs                            24       -     -24
+pci_drv_attrs                                 24       -     -24
+driver_override_store                         28       -     -28
+driver_attr_remove_id                         32       -     -32
+driver_attr_new_id                            32       -     -32
+dev_attr_numa_node                            32       -     -32
+dev_attr_modalias                            128      96     -32
+dev_attr_driver_override                      32       -     -32
+acpi_device_modalias                          39       -     -39
+driver_override_show                          42       -     -42
+platform_dev_group                            48       -     -48
+pci_drv_group                                 48       -     -48
+driver_override_dev_group                     48       -     -48
+bus_remove_device                            240     189     -51
+bus_add_device                               218     141     -77
+do_pci_add_dynid                             213       -    -213
+__device_set_driver_override                 242       -    -242
+new_id_store                                 253       -    -253
+remove_id_store                              290       -    -290
+Total: Before=3238361, After=3236685, chg -0.05%

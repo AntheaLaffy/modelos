@@ -14,8 +14,10 @@ What is being measured. Comparison systems are the strongest realistic
 alternatives on the same hardware and workload: vLLM/SGLang/TensorRT-LLM with
 their own best tuning; a megakernel backend on Linux (Mirage MPK or the chosen
 mature backend); and, for the OS-level claim, Linux plus the same ModelOS core
-and the same compiled kernels. A "significant advantage" means at least 1.3x
-on the primary metric with a clear explanation of where the time went; the
+and the same compiled kernels. The performance target is at least 2x SGLang on the
+same hardware and workload (quote 56), and a "significant advantage" still means at
+least 1.3x the strongest alternative at that shape, because vLLM already reaches
+3.38x SGLang at B64. Each needs a clear explanation of where the time went; the
 primary metric is SLO-constrained goodput for serving and step time for
 training, with P50/P99 latency and tokens/J reported.
 
@@ -953,9 +955,8 @@ threads at 246/320 tokens).
 
 **This is not yet the design's win.** 740.88 is about 2.2% below SGLang's 757.31
 at B1, and the boundaries differ: SGLang's number includes local HTTP, DPS's
-does not. The acceptance line stays at least 1.3x the strongest same-hardware
-baseline (above), about 984 tok/s at this shape, with batching still to come
-(SGLang B4 2339, B16 6965). The 664.56 tok/s (1.3x 511.2) figure in the lane's
+does not. The target is at least 2x SGLang (quote 56), about 1515 tok/s at this
+shape, with batching still to come (SGLang B4 2339, B16 6965). The 664.56 tok/s (1.3x 511.2) figure in the lane's
 report was a stop condition Claude wrote into a brief; the operator did not set
 it. Precision also differs: the production BF16 SGLang path matches the strict
 CPU/FP32 reference on only 2 of 5 short streams, so its rate does not pass the
@@ -1008,6 +1009,26 @@ timed request inside the SLO, `CPL 0`, `mm=none`, no libcuda, built-in RM adapte
 retained. B1 parity with SGLang is not a win: the acceptance line is unchanged,
 no OS attribution exists, and the reference-engine choice between this hybrid
 and DPS stays open until the same-boundary comparison in the mega lane's report.
+
+**2x target (quote 56).** Arithmetic from measured inputs, to be replaced by the
+perf lane's measured ledger. One B1 step physically reads 1,192,013,312 B of DRAM,
+and cuBLAS GEMV is 74.3% of SGLang's decode (113 calls, 0.997 ms per step), already
+about 67% of the 1792 GB/s public bandwidth spec, which is not yet measured here.
+
+| 128/128 | SGLang tok/s | 2x tok/s | SGLang step ms | 2x step ms | Spec bandwidth one weight pass needs |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| B1 | 757 | 1515 | 1.275 | 0.637 | 104% |
+| B4 | 2339 | 4678 | 1.617 | 0.808 | 82% |
+| B16 | 6965 | 13,930 | 2.093 | 1.046 | 64% |
+
+So at matched BF16 precision, 2x at B1 cannot be reached while every step scans
+every weight byte. It would need fewer bytes per step, for example an exact argmax
+that avoids scanning the whole tied 311 MB head (26% of the image), which is an
+untested idea and applies to greedy decoding only. B16 is the first shape where 2x is
+arithmetically open, by reading each weight once per step for the whole batch. Lower
+precision counts only against SGLang at the same precision. Every OS pair so far
+differs by under 1%, so any 2x reached today would be a kernel gain, not an OS gain,
+and is reported as such (quote 46).
 
 Optimization work is done on our fork `yunwei37/qwen_megakernel` (or
 `serve/megakernel/` patches when a fork is unnecessary), with upstream first

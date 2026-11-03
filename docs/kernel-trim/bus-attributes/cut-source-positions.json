@@ -1,0 +1,116 @@
+{
+  "method": "Matched preprocessor line positions in the three changed main files, every selected profile. A temporary translation unit has the same original #line identity and explicit quote-include directory; no tracked source or output is changed. Not full resident-code LOC.",
+  "profiles": {
+    "modelos-trim-cpu": {
+      "drivers/base/bus.c": {
+        "before": 686,
+        "after": 652,
+        "selected": true,
+        "delta": -34
+      },
+      "drivers/base/platform.c": {
+        "before": 750,
+        "after": 710,
+        "selected": true,
+        "delta": -40
+      },
+      "drivers/pci/pci-driver.c": {
+        "selected": false
+      }
+    },
+    "modelos-trim-cpu-rust": {
+      "drivers/base/bus.c": {
+        "before": 686,
+        "after": 652,
+        "selected": true,
+        "delta": -34
+      },
+      "drivers/base/platform.c": {
+        "before": 750,
+        "after": 710,
+        "selected": true,
+        "delta": -40
+      },
+      "drivers/pci/pci-driver.c": {
+        "selected": false
+      }
+    },
+    "modelos-trim-nvidia-gpu": {
+      "drivers/base/bus.c": {
+        "before": 686,
+        "after": 652,
+        "selected": true,
+        "delta": -34
+      },
+      "drivers/base/platform.c": {
+        "before": 750,
+        "after": 710,
+        "selected": true,
+        "delta": -40
+      },
+      "drivers/pci/pci-driver.c": {
+        "before": 434,
+        "after": 357,
+        "selected": true,
+        "delta": -77
+      }
+    },
+    "modelos-kho-receiver": {
+      "drivers/base/bus.c": {
+        "before": 686,
+        "after": 652,
+        "selected": true,
+        "delta": -34
+      },
+      "drivers/base/platform.c": {
+        "before": 750,
+        "after": 710,
+        "selected": true,
+        "delta": -40
+      },
+      "drivers/pci/pci-driver.c": {
+        "selected": false
+      }
+    },
+    "modelos-kho-nvidia": {
+      "drivers/base/bus.c": {
+        "before": 686,
+        "after": 652,
+        "selected": true,
+        "delta": -34
+      },
+      "drivers/base/platform.c": {
+        "before": 750,
+        "after": 710,
+        "selected": true,
+        "delta": -40
+      },
+      "drivers/pci/pci-driver.c": {
+        "before": 434,
+        "after": 357,
+        "selected": true,
+        "delta": -77
+      }
+    },
+    "modelos-serve-rebase-probe": {
+      "drivers/base/bus.c": {
+        "before": 690,
+        "after": 656,
+        "selected": true,
+        "delta": -34
+      },
+      "drivers/base/platform.c": {
+        "before": 756,
+        "after": 716,
+        "selected": true,
+        "delta": -40
+      },
+      "drivers/pci/pci-driver.c": {
+        "before": 436,
+        "after": 359,
+        "selected": true,
+        "delta": -77
+      }
+    }
+  }
+}

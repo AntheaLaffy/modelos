@@ -14,8 +14,12 @@ the separate serve lane and are unaffected.
 
 The fork also carries an application-independent deletion series at
 `tools/modelos/trim-series` and `tools/modelos/export-trim-series.sh`.
-Run the exporter into an empty directory: twenty-six core commits, or twenty-seven with
+Run the exporter into an empty directory: twenty-seven core commits, or twenty-eight with
 `--with-kho`, on v6.18.57. Generated mail patches are build/rebase artifacts;
 keep them outside this repository. The immutable commit manifest remains
 canonical. See [the serving rebase recipe](../../docs/kernel-trim/serving-rebase.md)
 for the historical three-patch prefix and the application merge points.
+
+The PCI/platform/bus attribute cut and the separately qualified current fork pin
+are documented in `docs/kernel-trim/bus-attributes.md`; source remains only in
+the public fork/export manifest.

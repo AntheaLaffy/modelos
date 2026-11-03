@@ -1,0 +1,109 @@
+{
+  "tested_base": "93cac5643adfe623614d82bc511ed888fc7013ff",
+  "publication_base": "5f587cf1281b1d30a411dd08c3420bcf2873414c",
+  "upstream_changed_files": [
+    "init/modelos.c",
+    "init/modelos_kexec_tcp.c",
+    "init/modelos_l1/launch.c"
+  ],
+  "preprocessor_equivalence_pass": false,
+  "differences": {
+    "modelos-trim-cpu": {
+      "init/modelos.c": {
+        "before": {
+          "selected": true,
+          "active_main_source_positions": 70,
+          "preprocessed_nonblank_sha256": "0df795b34cf8e56fd6a6a1bdee343c8ff5e7378fc28be1f6074d1d6a263babbb",
+          "command_sha256": "a5139f5074e7f23e5bda45579d023d3cae2684a1aeade86c163c8d2b0a4d4aa3"
+        },
+        "after": {
+          "selected": true,
+          "active_main_source_positions": 70,
+          "preprocessed_nonblank_sha256": "cf3cdea3a66b593a1a7e968f451f01da99b04a3b12e32937a6d760fd5b129a47",
+          "command_sha256": "a5139f5074e7f23e5bda45579d023d3cae2684a1aeade86c163c8d2b0a4d4aa3"
+        }
+      }
+    },
+    "modelos-trim-cpu-rust": {
+      "init/modelos.c": {
+        "before": {
+          "selected": true,
+          "active_main_source_positions": 70,
+          "preprocessed_nonblank_sha256": "0df795b34cf8e56fd6a6a1bdee343c8ff5e7378fc28be1f6074d1d6a263babbb",
+          "command_sha256": "a5139f5074e7f23e5bda45579d023d3cae2684a1aeade86c163c8d2b0a4d4aa3"
+        },
+        "after": {
+          "selected": true,
+          "active_main_source_positions": 70,
+          "preprocessed_nonblank_sha256": "cf3cdea3a66b593a1a7e968f451f01da99b04a3b12e32937a6d760fd5b129a47",
+          "command_sha256": "a5139f5074e7f23e5bda45579d023d3cae2684a1aeade86c163c8d2b0a4d4aa3"
+        }
+      }
+    },
+    "modelos-trim-nvidia-gpu": {
+      "init/modelos.c": {
+        "before": {
+          "selected": true,
+          "active_main_source_positions": 70,
+          "preprocessed_nonblank_sha256": "4c833caff9f11614f4e10f0aeab852f9a1a5449cd10893dbe2e78b091f83ceb4",
+          "command_sha256": "a5139f5074e7f23e5bda45579d023d3cae2684a1aeade86c163c8d2b0a4d4aa3"
+        },
+        "after": {
+          "selected": true,
+          "active_main_source_positions": 70,
+          "preprocessed_nonblank_sha256": "1c7a21c09841d5ee2ff1b3c4e3408a068325b264aaf418d507ed8e28acc3f8a8",
+          "command_sha256": "a5139f5074e7f23e5bda45579d023d3cae2684a1aeade86c163c8d2b0a4d4aa3"
+        }
+      }
+    },
+    "modelos-kho-receiver": {
+      "init/modelos.c": {
+        "before": {
+          "selected": true,
+          "active_main_source_positions": 70,
+          "preprocessed_nonblank_sha256": "0df795b34cf8e56fd6a6a1bdee343c8ff5e7378fc28be1f6074d1d6a263babbb",
+          "command_sha256": "a5139f5074e7f23e5bda45579d023d3cae2684a1aeade86c163c8d2b0a4d4aa3"
+        },
+        "after": {
+          "selected": true,
+          "active_main_source_positions": 70,
+          "preprocessed_nonblank_sha256": "cf3cdea3a66b593a1a7e968f451f01da99b04a3b12e32937a6d760fd5b129a47",
+          "command_sha256": "a5139f5074e7f23e5bda45579d023d3cae2684a1aeade86c163c8d2b0a4d4aa3"
+        }
+      }
+    },
+    "modelos-kho-nvidia": {
+      "init/modelos.c": {
+        "before": {
+          "selected": true,
+          "active_main_source_positions": 70,
+          "preprocessed_nonblank_sha256": "4c833caff9f11614f4e10f0aeab852f9a1a5449cd10893dbe2e78b091f83ceb4",
+          "command_sha256": "a5139f5074e7f23e5bda45579d023d3cae2684a1aeade86c163c8d2b0a4d4aa3"
+        },
+        "after": {
+          "selected": true,
+          "active_main_source_positions": 70,
+          "preprocessed_nonblank_sha256": "1c7a21c09841d5ee2ff1b3c4e3408a068325b264aaf418d507ed8e28acc3f8a8",
+          "command_sha256": "a5139f5074e7f23e5bda45579d023d3cae2684a1aeade86c163c8d2b0a4d4aa3"
+        }
+      }
+    },
+    "modelos-serve-rebase-probe": {
+      "init/modelos.c": {
+        "before": {
+          "selected": true,
+          "active_main_source_positions": 85,
+          "preprocessed_nonblank_sha256": "0c3584418b37c4d18582a73355cc38ea87a8cd3168855ff9019f40cbe1b14d18",
+          "command_sha256": "d1e7ac5689bd8daaaa52ff45d21f01ec70ad6164a146f3584110b0af3016f43e"
+        },
+        "after": {
+          "selected": true,
+          "active_main_source_positions": 85,
+          "preprocessed_nonblank_sha256": "fba32e5da93a5240984e6cd04c676dff9393927c99ef2248d4c52da51ff28e23",
+          "command_sha256": "d1e7ac5689bd8daaaa52ff45d21f01ec70ad6164a146f3584110b0af3016f43e"
+        }
+      }
+    }
+  },
+  "required_followup": "Fresh combined-parent builds, static/cold/service/warm acceptance; no inference of binary equivalence from disabled options."
+}
