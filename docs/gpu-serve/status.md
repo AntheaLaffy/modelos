@@ -10,7 +10,8 @@ Warm engine; tokenization/cold binding excluded; unchanged production cubins.
 | 128/128 B4 cohort | 2344.06 / 2271.53 | 2393.6 decode | 4787.1 |
 | 128/128 B16 cohort | 7334.50 / 6974.87 | 7159.6 decode | 14319.1 |
 | **128/128 B16 continuous** | **7354.44 / 6100.72** | 7159.6 decode | 14319.1 |
-| 64/1 B1 | — / 388.53 | 145.0 full | 359.0 |
+| **64/1 B1 ModelOS** | — / **423.61** | 145.0 full | 359.0 |
+| **64/1 B1 Linux C** | — / **409.19** | 145.0 full | 359.0 |
 | **512/1 B1 (prompt)** | **94306 / 91651** | 57924.8 prompt | 115849.6 |
 | **1024/1 B1 (prompt)** | **111264 / 110446** | 79252.8 prompt | 158505.6 |
 | **4096/1 B1 (prompt)** | **101113 / 100592** | 92833.9 prompt | 185667.8 |
@@ -31,10 +32,20 @@ All gates: zero arenas/user tasks; CPL 0, mm=none, no init/initramfs/libcuda.
 
 One root PCAS, VRAM plans, no WFI. Continuous refill recomputes resident prefixes,
 reducing full throughput. Bucket capacities remain fixed per Image; adaptive
-switching and accepted GEMM providers are pending. Linux C/TCP 64/1 is next.
+switching is pending. Latest accepted Linux GEMMs reach B4 2808 / B16 9211;
+the corresponding qualified native providers are not published yet.
+
+Accepted: stock Linux **C** server, CUDA Driver API/Graph, no Python in the guest
+request path; same captured cubins/operands, 449/449, 12/12 retired. Adjacent
+64/1 medians: ModelOS **2.361 ms**, Linux C **2.444 ms**. The 1.035x system-path
+ratio has overlapping run ranges (379.9–437.0 vs 331.8–434.0 tok/s).
+Kernel-selection gain is 1x here (identical binaries); **no OS-only advantage**
+is established. Both remove most of SGLang's surrounding-path cost.
 
 [Reproduce](../../serve/gpu-l1/production): `build.sh ROOT BUNDLE [cohort|continuous]`,
 then `flock /workspaces/gpu.lock python run.py --root ROOT --launch cached --command-memory vram --metadata copy`.
 Long shapes: `stock-guest.py --prefill-lengths`, bind that capture, then
 `run.py --root ROOT --shape prefill --launch cached --command-memory vram --metadata copy`.
 [Providers](../kernels/RESULTS.md) · [Targets](../perf/2x-ledger.md).
+
+Linux control: `flock /workspaces/gpu.lock python stock-c-guest.py --image /workspaces/serve/production64`; requires the existing stock-driver reference root.
