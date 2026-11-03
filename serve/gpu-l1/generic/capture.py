@@ -1,0 +1,94 @@
+#!/usr/bin/env python3
+"""Reference-guest capture of coupled production programs in one address space."""
+import argparse,asyncio,importlib.util,json,os,secrets,signal,sys
+from pathlib import Path
+
+async def main():
+    import aiohttp
+    run=Path(sys.argv[1]);repo=Path(__file__).resolve().parents[3]
+    config=Path(os.environ['MODELOS_FAMILY_CONFIG'])
+    fixture=json.loads((config/'requests.json').read_text())
+    command=json.loads((config/'command.json').read_text())
+
+    if isinstance(fixture['warmup']['input_ids'][0],list):
+        i=command.index('--cuda-graph-bs-decode');j=i+1
+        while j<len(command)and not command[j].startswith('--'):j+=1
+        command[i+1:j]=list(map(str,sorted({1,len(fixture['warmup']['input_ids']),*map(int,command[i+1:j])})))
+    command+=['--disable-chunked-prefix-cache','--skip-server-warmup','--max-total-tokens','65536']
+    hooks=run/'hooks';hooks.mkdir()
+    (hooks/'sitecustomize.py').write_text('import importlib.machinery,importlib.util,sys,runpy\n'+
+      's=importlib.machinery.PathFinder.find_spec("sitecustomize",[p for p in sys.path if p!=%r])\n'%str(hooks)+
+      'if s is not None:\n m=importlib.util.module_from_spec(s)\n s.loader.exec_module(m)\n'+
+      'runpy.run_path(%r)\n'%str(Path(__file__).with_name('family-hook.py')))
+    (run/'phase').write_text('warmup');key=secrets.token_hex(32)
+    environment=dict(os.environ,**fixture.get('environment',{}))
+    pythonpath=environment.get('PYTHONPATH','')
+    environment.update(MODELOS_FAMILY_CAPTURE=str(run),MODELOS_IMAGE_CAPTURE=str(run),L1_TRACE_DELTA='1',LD_PRELOAD='/workspaces/kernels/image-build/recorder.so',PYTHONPATH=str(hooks)+(os.pathsep+pythonpath if pythonpath else''))
+    process=await asyncio.create_subprocess_exec(*command,'--api-key',key,env=environment,stdout=asyncio.subprocess.PIPE,stderr=asyncio.subprocess.STDOUT,start_new_session=True)
+    async def logging():
+        with (run/'server.log').open('w')as log:
+            async for line in process.stdout:log.write(line.decode(errors='replace').replace(key,'[temporary credential]'));log.flush()
+    logger=asyncio.create_task(logging())
+    try:
+        async with aiohttp.ClientSession(headers={'Authorization':'Bearer '+key},timeout=aiohttp.ClientTimeout(total=1200))as client:
+            for _ in range(1200):
+                if process.returncode is not None:raise RuntimeError('Engine exited; inspect server.log')
+                try:
+                    async with client.get('http://127.0.0.1:8000/model_info',timeout=aiohttp.ClientTimeout(total=2))as r:
+                        if r.status==200:break
+                except (aiohttp.ClientError,asyncio.TimeoutError):pass
+                await asyncio.sleep(1)
+            extra=fixture.get('family_cases',[])
+            cases=[fixture['warmup'],*fixture['capture'],*extra]
+            qualified=json.loads(Path(os.environ['MODELOS_FAMILY_REFERENCE']).read_text())
+            async def request(case,budget):
+                body=dict(model='perf',prompt=case['input_ids'],max_tokens=budget,temperature=0,stream=True,return_token_ids=True,ignore_eos=True)
+                batched=isinstance(case['input_ids'][0],list)
+                tokens=[[]for _ in range(len(case['input_ids'])if batched else 1)]
+                async with client.post('http://127.0.0.1:8000/v1/completions',json=body)as r:
+                    assert r.status==200,(r.status,await r.text())
+                    async for line in r.content:
+                        if not line.startswith(b'data: ')or line[6:].strip()==b'[DONE]':continue
+                        for choice in json.loads(line[6:]).get('choices',[]):tokens[choice['index']].extend(choice.get('token_ids')or[])
+                assert all(len(t)==budget for t in tokens)
+                return tokens if batched else tokens[0]
+            # Generate the gate with the original worker call, before compiling
+            # prefill. Legacy composed-provider corpora need not have identical
+            # BF16 reduction semantics and cannot qualify this engine image.
+            unmodified={json.dumps(r['input_ids']):r['output_ids']for r in qualified}
+            for i,case in enumerate(cases):
+                signature=json.dumps(case['input_ids'])
+                if signature in unmodified:continue
+                async with client.post('http://127.0.0.1:8000/flush_cache?timeout=30')as r:assert r.status==200
+                budget=3 if i==0 else case.get('outputs',len(case.get('output_ids',[])) or 128)
+                unmodified[signature]=await request(case,budget)
+            for case in fixture['capture']:
+                expected=next(r['output_ids']for r in qualified if r['input_ids']==case['input_ids'])
+                assert unmodified[json.dumps(case['input_ids'])]==expected,'Original engine differs from its qualified reference'
+            (run/'unmodified-reference.json').write_text(json.dumps(unmodified))
+            rows=[]
+            for i,case in enumerate(cases):
+                async with client.post('http://127.0.0.1:8000/flush_cache?timeout=30')as r:assert r.status==200
+                (run/'phase').write_text('warmup'if i==0 else'case-%d'%i)
+                batched=isinstance(case['input_ids'][0],list)
+                budget=min(3,case.get('outputs',128))
+                tokens=await request(case,budget)
+                expected=unmodified[json.dumps(case['input_ids'])]
+                if i:
+                    assert tokens==([t[:budget]for t in expected]if batched else expected[:budget]),('stock token gate',i,tokens)
+                rows.append(dict(case,phase='warmup'if i==0 else'case-%d'%i,input_ids=case['input_ids'],output_ids=expected if i else tokens))
+                print('FAMILY_REFERENCE',i,len(tokens),flush=True)
+            (run/'reference.json').write_text(json.dumps(rows))
+    finally:
+        if process.returncode is None:
+            os.killpg(process.pid,signal.SIGTERM)
+            try:await asyncio.wait_for(process.wait(),30)
+            except asyncio.TimeoutError:os.killpg(process.pid,signal.SIGKILL);await process.wait()
+        await logger
+    programs=list(run.glob('programs-*.json'));assert len(programs)==1,programs
+    pid=programs[0].stem.split('-')[-1];trace=run/('events-'+pid+'.bin')
+    assert trace.is_file() and trace.stat().st_size>0,'No recorder payload'
+    keys=json.loads(programs[0].read_text());assert any(k.startswith('prefill-')for k in keys)and any(k.startswith('decode-')for k in keys)
+    (run/'result.json').write_text(json.dumps(dict(family_capture=True)))
+
+if __name__=='__main__':asyncio.run(main())

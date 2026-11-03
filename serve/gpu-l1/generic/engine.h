@@ -1,0 +1,148 @@
+/* SPDX-License-Identifier: MIT */
+/* Opaque production programs; Rust owns admission, lifetime and scheduling. */
+#include "../modelos_serve/core.h"
+#include "family-data.h"
+static struct l1_context generic_context;
+static void *generic_payload;
+static bool generic_ready;
+static unsigned generic_first;
+static u32 generic_owner[GENERIC_SLOTS],generic_prompts[GENERIC_SLOTS][GENERIC_MAX_PROMPT];
+static NvU64 generic_values[GENERIC_MAX_TOKENS],generic_positions[GENERIC_MAX_TOKENS],generic_caches[GENERIC_MAX_TOKENS];
+static NvU64 generic_lengths[GENERIC_SLOTS],generic_rows[GENERIC_SLOTS],generic_offsets[GENERIC_SLOTS+1],generic_indices[GENERIC_SLOTS*GENERIC_SEQUENCE];
+static NvU32 generic_i32[GENERIC_SLOTS*GENERIC_SEQUENCE];
+static unsigned char generic_u8[GENERIC_SLOTS];
+static u64 generic_prefill_ns,generic_decode_ns,generic_calls[2][GENERIC_SLOTS+1];
+
+bool modelos_l1_serving(void){return smp_load_acquire(&generic_ready);}
+bool mos_engine_ready(void){return modelos_l1_serving();}
+static void __iomem *generic_pointer(const struct generic_slot *s)
+{return (char __iomem *)state_memory[s->allocation].cpu+s->offset;}
+static int generic_write(const struct generic_slot *s,const NvU64 *values,unsigned count)
+{
+ if(!s->width)return 0;
+ if(count>s->elements)return -EINVAL;
+ if(s->width==8)memcpy_toio(generic_pointer(s),values,count*8);
+ else if(s->width==4){for(unsigned i=0;i<count;i++)generic_i32[i]=values[i];memcpy_toio(generic_pointer(s),generic_i32,count*4);}
+ else if(s->width==1){if(count>ARRAY_SIZE(generic_u8))return -EINVAL;for(unsigned i=0;i<count;i++)generic_u8[i]=values[i];memcpy_toio(generic_pointer(s),generic_u8,count);}
+ else return -EINVAL;
+ return 0;
+}
+static const struct generic_program *generic_choose(unsigned phase,unsigned count,unsigned length)
+{
+ const struct generic_program *best=NULL;
+ for(unsigned i=0;i<ARRAY_SIZE(generic_programs);i++){
+  const struct generic_program *p=&generic_programs[i];
+  if(p->phase!=phase||p->batch<count||(!phase&&p->tokens!=p->batch*length))continue;
+  if(!best||p->batch<best->batch)best=p;
+ }
+ return best;
+}
+static int generic_execute(unsigned phase,unsigned count,const struct mos_work *work,u32 *out)
+{
+ unsigned length=phase?0:work[0].count,cursor=0;
+ const struct generic_program *p=generic_choose(phase,count,length);
+ if(!p)return -EINVAL;
+ for(unsigned row=0;row<p->batch;row++){
+  bool live=row<count;unsigned owner=live?work[row].handle.slot:0;
+  if(live&&(owner>=GENERIC_SLOTS||generic_owner[owner]!=work[row].request))return -EINVAL;
+  unsigned position=live?work[row].position:0,seq=phase?position+1:length;
+  if(seq>GENERIC_SEQUENCE||(!phase&&live&&(position||work[row].count!=length)))return -EINVAL;
+  generic_lengths[row]=seq;generic_rows[row]=live?owner+1:0;
+  if(phase){
+   generic_values[row]=live?work[row].token:0;generic_positions[row]=position;
+   generic_caches[row]=live?owner*GENERIC_SEQUENCE+position+1:0;
+   generic_offsets[row]=cursor;
+   for(unsigned t=0;t<seq;t++)generic_indices[cursor++]=live?owner*GENERIC_SEQUENCE+t+1:0;
+   if(live)writel(generic_caches[row],generic_pointer(&generic_table)+4ULL*((owner+1)*GENERIC_TABLE_STRIDE+position));
+  }else{
+   for(unsigned t=0;t<length;t++){
+    unsigned at=row*length+t;generic_values[at]=live?generic_prompts[owner][t]:0;
+    generic_positions[at]=t;generic_caches[at]=live?owner*GENERIC_SEQUENCE+t+1:0;
+    if(live)generic_i32[t]=generic_caches[at];
+   }
+   if(live)memcpy_toio(generic_pointer(&generic_table)+4ULL*(owner+1)*GENERIC_TABLE_STRIDE,generic_i32,length*4);
+   generic_offsets[row]=row*length;
+  }
+ }
+ generic_offsets[p->batch]=phase?cursor:p->tokens;
+ unsigned n=phase?p->batch:p->tokens;
+#define WRITE(role,data,amount) do{if(generic_write(&p->inputs[role],data,amount))return -EINVAL;}while(0)
+ WRITE(GENERIC_IDS,generic_values,n);WRITE(GENERIC_POSITIONS,generic_positions,n);
+ WRITE(GENERIC_CACHES,generic_caches,n);WRITE(GENERIC_LENGTHS,generic_lengths,p->batch);
+ WRITE(GENERIC_REQUESTS,generic_rows,p->batch);
+ if(phase){
+  WRITE(GENERIC_INDPTR,generic_offsets,p->batch+1);WRITE(GENERIC_INDICES,generic_indices,cursor);
+  unsigned minimum=UINT_MAX,maximum=0;
+  for(unsigned row=0;row<p->batch;row++){minimum=min(minimum,(unsigned)generic_lengths[row]);maximum=max(maximum,(unsigned)generic_lengths[row]);}
+  if(maximum*8<minimum*10)minimum=maximum;
+  unsigned chunk1=DIV_ROUND_UP(maximum,min(DIV_ROUND_UP(maximum,minimum),GENERIC_MAX_SPLITS));
+  unsigned chunk2=DIV_ROUND_UP(maximum,generic_uniform[p->batch][maximum]);
+  for(unsigned row=0;row<p->batch;row++)generic_values[row]=GENERIC_STATIC_SPLITS?GENERIC_MAX_SPLITS:max(DIV_ROUND_UP(generic_lengths[row],chunk1),DIV_ROUND_UP(generic_lengths[row],chunk2));
+  WRITE(GENERIC_SPLITS,generic_values,p->batch);generic_values[0]=minimum<maximum;WRITE(GENERIC_UNEVEN,generic_values,1);
+ }else{
+  WRITE(GENERIC_EXTEND_LENGTHS,generic_lengths,p->batch);WRITE(GENERIC_EXTEND_OFFSETS,generic_offsets,p->batch);
+  WRITE(GENERIC_QO,generic_offsets,p->batch+1);
+  memset(generic_values,0,(p->batch+1)*8);WRITE(GENERIC_PREFIX_LENGTHS,generic_values,p->batch);WRITE(GENERIC_INDPTR,generic_values,p->batch+1);
+ }
+#undef WRITE
+ wmb();u64 start=ktime_get_ns();
+ for(unsigned r=0;r<p->resets;r++){
+  const struct generic_reset *reset=&generic_resets[p->reset_first+r];
+  for(unsigned m=0;m<ARRAY_SIZE(state_mappings);m++)if(state_mappings[m].va<=reset->va&&reset->va+8<=state_mappings[m].va+state_mappings[m].bytes){
+   memcpy_toio((char __iomem *)state_memory[state_mappings[m].allocation].cpu+state_mappings[m].offset+reset->va-state_mappings[m].va,reset->before,8);break;
+  }
+ }
+ wmb();
+ for(unsigned i=0;i<p->count;i++){
+  NV_STATUS s=state_replay_submission(&generic_context,generic_payload,&state_submissions[generic_first+p->first+i]);
+  if(s!=NV_OK){pr_err("GENERIC_PROGRAM_FAIL phase=%u batch=%u submission=%u status=%x\n",phase,p->batch,i,s);return -EIO;}
+ }
+ u64 elapsed=ktime_get_ns()-start;generic_calls[phase][p->batch]++;
+ if(phase)generic_decode_ns+=elapsed;else generic_prefill_ns+=elapsed;
+ for(unsigned row=0;row<count;row++){
+  out[row]=p->output.width==8?readq(generic_pointer(&p->output)+8*row):readl(generic_pointer(&p->output)+4*row);
+  if(out[row]>=151936)return -EIO;
+ }
+ return 0;
+}
+int mos_engine_load(void){return modelos_l1_serving()&&!current->mm?0:-ENODEV;}
+int mos_engine_reserve(const struct mos_work *w,const u32 *prompt)
+{
+ unsigned owner=w->handle.slot;
+ if(owner>=GENERIC_SLOTS||generic_owner[owner]||w->count>GENERIC_MAX_PROMPT||!generic_choose(0,1,w->count))return -EINVAL;
+ memcpy(generic_prompts[owner],prompt,w->count*4);generic_owner[owner]=w->request;return 0;
+}
+int mos_engine_batch(u32 phase,u32 count,const struct mos_work *work,u32 *out)
+{
+ if(!count||count>GENERIC_BATCH||phase>1)return -EINVAL;
+ if(phase)return generic_execute(phase,count,work,out);
+ /* Different prompt shapes use their production programs, never resident prefill. */
+ unsigned done=0;
+ while(done<count){
+  unsigned n=1;while(done+n<count&&work[done+n].count==work[done].count)n++;
+  while(n&&!generic_choose(0,n,work[done].count))n--;
+  if(!n)return -EINVAL;int s=generic_execute(0,n,work+done,out+done);if(s)return s;done+=n;
+ }
+ return 0;
+}
+int mos_engine_release(const struct mos_work *w)
+{unsigned owner=w->handle.slot;if(owner>=GENERIC_SLOTS||generic_owner[owner]!=w->request)return -EINVAL;generic_owner[owner]=0;return 0;}
+int mos_engine_prefix(u32 op,const struct mos_work *w){return -EOPNOTSUPP;}
+int mos_engine_unload(void)
+{
+ for(unsigned i=0;i<GENERIC_SLOTS;i++)if(generic_owner[i])return -EBUSY;
+ smp_store_release(&generic_ready,false);memunmap(generic_payload);generic_payload=NULL;
+ pr_info("GENERIC_ACCOUNT prefill_ns=%llu decode_ns=%llu no_libcuda=1\n",generic_prefill_ns,generic_decode_ns);
+ for(unsigned phase=0;phase<2;phase++)for(unsigned b=1;b<=GENERIC_SLOTS;b++)if(generic_calls[phase][b])pr_info("GENERIC_BUCKET phase=%u batch=%u calls=%llu\n",phase,b,generic_calls[phase][b]);
+ return modelos_l1_release_held();
+}
+static NV_STATUS generic_attach(struct l1_context *c,void *source)
+{
+ for(unsigned i=0;i<ARRAY_SIZE(state_submissions);i++)if(state_submissions[i].setup){NV_STATUS s=state_replay_submission(c,source,&state_submissions[i]);if(s!=NV_OK)return s;}
+ NV_STATUS s=state_copy_snapshot(source,true);if(s!=NV_OK)return s;
+ while(generic_first<ARRAY_SIZE(state_submissions)&&state_submissions[generic_first].setup)generic_first++;
+ generic_context=*c;generic_payload=memremap(0x100000000ULL,STATE_IMAGE_BYTES,MEMREMAP_WB);
+ if(!generic_payload)return NV_ERR_NO_MEMORY;
+ memset_io(generic_pointer(&generic_table),0,GENERIC_TABLE_STRIDE*4);wmb();
+ smp_store_release(&generic_ready,true);pr_info("GENERIC_PROVIDER_READY programs=%zu shared_kv=1 no_libcuda=1\n",ARRAY_SIZE(generic_programs));return NV_OK;
+}

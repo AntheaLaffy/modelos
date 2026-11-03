@@ -1,0 +1,107 @@
+#!/usr/bin/env python3
+"""Link captured opaque programs that already share one stock address space.
+
+Only record labels/CPU file offsets are normalized. The generic kernels-lane
+compiler owns RM resources, QMDs, code, parameter bytes and dependencies.
+"""
+import argparse,importlib.util,json,os,struct,sys,tempfile
+from pathlib import Path
+
+HERE=Path(__file__).resolve().parent;REPO=HERE.parents[2];TOOLS=REPO/'serve/kernels'
+sys.path.insert(0,str(TOOLS));sys.path.insert(0,str(REPO/'serve/gpu-l1'))
+
+def load(name):
+    spec=importlib.util.spec_from_file_location('family_'+name,TOOLS/(name+'.py'))
+    module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module);return module
+
+def view(raw,dest,captures):
+    labels={}
+    for phase,c in zip(['prompt-a','prompt-b'],captures):
+        for suffix in ['before','after','sampled']:
+            labels[c['label']+'-'+suffix]=phase+('-sampled'if suffix=='sampled'else'-g0-'+suffix)
+    offsets={}
+    with raw.open('rb')as source,(dest/'events-1.bin').open('wb')as output:
+        while header:=source.read(56):
+            fields=list(struct.unpack('<IIQQQQqII',header));kind,size=fields[1],fields[-1]
+            original=source.tell();data=source.read(size);assert len(data)==size
+            if kind in (7,27):
+                label=data.decode();data=labels.get(label,'ignored-'+str(fields[2])+'-before').encode();fields[-1]=len(data)
+            if kind==23:offsets[output.tell()+56]=original
+            output.write(struct.pack('<IIQQQQqII',*fields));output.write(data)
+    return offsets
+
+def main():
+    p=argparse.ArgumentParser();p.add_argument('capture',type=Path);p.add_argument('root',type=Path);a=p.parse_args()
+    run=a.capture.resolve();root=a.root.resolve();root.mkdir(parents=True,exist_ok=True)
+    files=list(run.glob('programs-*.json'));assert len(files)==1,files
+    programs=json.loads(files[0].read_text());pid=files[0].stem.split('-')[-1];raw=run/('events-'+pid+'.bin')
+    state_reader=load('image-state');stream_reader=load('image-stream');native=load('image-native')
+    base=root/'capture';base.mkdir(exist_ok=True)
+    assert raw.is_file(),('No recorder payload',raw)
+    link=base/'events-1.bin'
+    if link.is_symlink()and link.resolve()!=raw:link.unlink()
+    if not link.is_symlink():os.symlink(raw,link)
+    (base/'reference.json').unlink(missing_ok=True)
+    image=state_reader.compile_state(base);last=image['checkpoints'][-1]
+    # Select the real final checkpoint, which contains every retained graph.
+    image['source_checkpoint']=last['label'];image['checkpoints'].insert(0,dict(last,label='family-before'))
+    merged=None;family=[];launches=[];resets={};setup={};reference=json.loads((run/'reference.json').read_text())[1:]
+    first_output=None;first_gate=None
+    ordered=sorted(programs.items(),key=lambda p:(p[1]['kind']!='prefill',p[1]['tokens'],p[1]['batch']))
+    for key,program in ordered:
+        captures=program['captures'];assert len(captures)==2 and all('output'in c for c in captures),(key,captures)
+        with tempfile.TemporaryDirectory(prefix='view-',dir=root)as temporary:
+            dest=Path(temporary);offsets=view(raw,dest,captures)
+            v=state_reader.compile_state(dest)
+            v['checkpoints']=[s for s in v['checkpoints']if s['label'].startswith('prompt-')]
+            (dest/'image.json').write_text(json.dumps(v))
+            streams=stream_reader.compile_streams(dest)
+            for collection in ['launches','setup_updates','mixed_setup','setup']:
+                for launch in streams[collection]:
+                    for w in launch['writes']:w['source']=offsets[w['source']]
+            current=[s for s in streams['launches']if s['phase'].startswith('prompt-a-')]
+            assert current,(key,'no submissions')
+            if merged is None:merged=streams
+            else:
+                assert streams['channels']==merged['channels'],'Program channels differ; need a channel union'
+                merged['resources']=max((merged['resources'],streams['resources']),key=len)
+            for s in streams['setup_updates']:setup[s['seq']]=s
+            for reset in streams['counter_resets']:resets[reset['va']]=reset
+            gates=[]
+            for n,capture in enumerate(captures):
+                out=capture['output'];state=next(s for s in v['checkpoints']if s['label']=='prompt-'+('a'if n==0 else'b')+'-sampled')
+                data=state_reader.gpu_bytes(v,state,out['va'],out['bytes']);fmt='q'if out['dtype']=='torch.int64'else'i'
+                tokens=list(struct.unpack('<'+fmt*(len(data)//struct.calcsize(fmt)),data));rows=next(row for row in reference if row['phase']==capture['phase'])['output_ids']
+                assert len(tokens)==program['batch'],(key,'Sampler rows do not match the captured bucket',len(tokens),program['batch'])
+                rows=rows if isinstance(rows[0],list)else[rows];index=0 if program['kind']=='prefill'else 1
+                expected=[r[index]for r in rows]
+                if len(rows)>1:
+                    before=next(s for s in v['checkpoints']if s['label']=='prompt-'+('a'if n==0 else'b')+'-g0-before')
+                    name='batch.input_ids'if index==0 else'buffers.input_ids'
+                    slot=program['slots'][name];data=state_reader.gpu_bytes(v,before,slot['va'],slot['bytes'])
+                    dtype='q'if slot['dtype']=='torch.int64'else'i';values=list(struct.unpack('<'+dtype*(len(data)//struct.calcsize(dtype)),data))
+                    record=next(row for row in reference if row['phase']==capture['phase']);unused=list(range(len(rows)));order=[]
+                    for i in range(len(rows)):
+                        length=program['tokens']//len(rows)
+                        matches=[r for r in unused if(record['input_ids'][r]==values[i*length:(i+1)*length]if index==0 else rows[r][:2]==[values[i],tokens[i]])]
+                        assert matches,(key,'No stock request ordering',i)
+                        order.append(matches[0]);unused.remove(matches[0])
+                    expected=[rows[i][index]for i in order]
+                assert tokens==expected,(key,n,tokens,expected)
+                gates.append(tokens)
+            first=len(launches);launches+=current
+            family.append(dict(program,key=key,first=first,count=len(current),output=captures[0]['output'],gate=gates,resets=streams['counter_resets']))
+            if first_output is None:first_output=captures[0]['output'];first_gate=gates[0]
+            print('FAMILY_PROGRAM',key,'submissions',len(current),'gate',gates,flush=True)
+    merged.update(launches=launches,setup_updates=sorted(setup.values(),key=lambda s:s['seq']),counter_resets=sorted(resets.values(),key=lambda r:r['va']))
+    # The generic compiler's standalone gate is unused by the serving adapter.
+    # Its descriptor is nevertheless an actual observed prefill output.
+    image['sampled_output_gate']=[dict(phase='prompt-a',tokens=first_gate,order=list(range(len(first_gate))),reference_index=0,exact=True)]
+    (base/'image.json').write_text(json.dumps(image));(base/'streams.json').write_text(json.dumps(merged))
+    (base/'output-1-prompt-a.json').write_text(json.dumps({'output':first_output}))
+    (base/'reference.json').write_text(json.dumps([dict(reference[0],phase='prompt-a')]))
+    native.compile_image(base,root)
+    manifest=json.loads((root/'state.json').read_text());manifest.update(format='modelos-serving-family-v1',capture=str(run),programs=family,batch_size=max(p['batch']for p in family),reference=str(run/'reference.json'))
+    (root/'family.json').write_text(json.dumps(manifest,indent=2)+'\n')
+
+if __name__=='__main__':main()

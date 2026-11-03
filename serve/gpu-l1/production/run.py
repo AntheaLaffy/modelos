@@ -8,19 +8,20 @@ import argparse,asyncio,importlib.util,json,re,shutil,socket,struct,subprocess,s
 from pathlib import Path
 import aiohttp
 from aiohttp import web
-p=argparse.ArgumentParser();p.add_argument('--root',type=Path,default=Path('/workspaces/serve/production'));p.add_argument('--launch',choices=['wfi','profile','chain','cached'],default='wfi');p.add_argument('--command-memory',choices=['system','vram'],default='system');p.add_argument('--metadata',choices=['system','vram','copy'],default='system');p.add_argument('--gpu-timestamps',action='store_true');p.add_argument('--shape',choices=['128/128','64/1','512/1','1024/1','4096/1','both','prefill'],default='128/128');p.add_argument('--repeats',type=int,default=5);a=p.parse_args()
-input_len,output_len=map(int,('128/128' if a.shape in ('both','prefill') else a.shape).split('/'))
+p=argparse.ArgumentParser();p.add_argument('--root',type=Path,default=Path('/workspaces/serve/production'));p.add_argument('--launch',choices=['wfi','profile','chain','cached'],default='wfi');p.add_argument('--command-memory',choices=['system','vram'],default='system');p.add_argument('--metadata',choices=['system','vram','copy'],default='system');p.add_argument('--gpu-timestamps',action='store_true');p.add_argument('--shape',choices=['128/128','64/1','512/1','1024/1','4096/1','both','prefill','ledger'],default='128/128');p.add_argument('--batch',type=int,choices=[1,4,16,32,64]);p.add_argument('--repeats',type=int,default=5);p.add_argument('--gate-shape',action='store_true',help='Qualify only the requested input/output shape; report the scoped token count');a=p.parse_args()
+input_len,output_len=map(int,('128/128' if a.shape in ('both','prefill','ledger') else a.shape).split('/'))
 repo=Path(__file__).resolve().parents[3]
 sys.path.insert(0,str(repo/'serve/kernels'));from guest import DEVICES,STOP,devices
+from image_platform import OVMF_CODE,OVMF_VARS
 sys.path.insert(0,str(repo/'serve/gpu-l1/throughput'));import protocol
 gateway_spec=importlib.util.spec_from_file_location('production_gateway',Path(__file__).with_name('gateway.py'));gateway=importlib.util.module_from_spec(gateway_spec);gateway_spec.loader.exec_module(gateway)
 application,HEADER,MAGIC=gateway.application,gateway.HEADER,gateway.MAGIC
 spec=importlib.util.spec_from_file_location('native_guest',repo/'serve/kernels/native-guest.py');helper=importlib.util.module_from_spec(spec);spec.loader.exec_module(helper)
-b=json.loads((a.root/'binding.json').read_text());before=devices();assert not STOP.exists() and before[DEVICES[0]]['vendor']=='0x10de';assert all(d['driver']=='vfio-pci' for d in before.values())
-run=a.root/('run-'+time.strftime('%Y%m%dT%H%M%SZ',time.gmtime()));run.mkdir();shutil.copyfile('/usr/share/OVMF/OVMF_VARS_4M.fd',run/'vars.fd')
+b=json.loads((a.root/'binding.json').read_text());generic=b.get('provider')=='generic-restore';before=devices();assert not STOP.exists() and before[DEVICES[0]]['vendor']=='0x10de';assert all(d['driver']=='vfio-pci' for d in before.values())
+run=a.root/('run-'+time.strftime('%Y%m%dT%H%M%SZ',time.gmtime()));run.mkdir();shutil.copyfile(OVMF_VARS,run/'vars.fd')
 with socket.socket() as s:s.bind(('127.0.0.1',0));port=s.getsockname()[1]
-qmp=run/'qmp.sock';cmd=['qemu-system-x86_64','-machine','q35,accel=kvm','-cpu','host,host-phys-bits=on','-global','q35-pcihost.pci-hole64-size=128G','-smp','4','-m','24576','-nodefaults','-display','none','-serial','stdio','-no-reboot','-monitor','none','-qmp',f'unix:{qmp},server=on,wait=off','-kernel',str(a.root/'native/arch/x86/boot/bzImage'),'-append','console=ttyS0,115200 earlyprintk=serial,ttyS0,115200 keep_bootcon printk.time=1 panic=-1 efi=noruntime ip=10.0.2.15::10.0.2.2:255.255.255.0:modelos:eth0:off '+f'memmap={b["reserved_bytes"]//1024}K$0x100000000','-drive','if=pflash,format=raw,unit=0,file=/usr/share/OVMF/OVMF_CODE_4M.fd,readonly=on','-drive',f'if=pflash,format=raw,unit=1,file={run}/vars.fd','-device',f'loader,file={b["snapshot"]}/memory.bin,addr={b["data_phys"]},force-raw=on','-device',f'loader,file={a.root}/modules.bin,addr={b["modules_phys"]},force-raw=on','-netdev',f'user,id=n,hostfwd=tcp:127.0.0.1:{port}-:7373','-device','virtio-net-pci,netdev=n']
-cmd[cmd.index('-append')+1]+=' modelos_launch='+a.launch+' l1_launch_memory='+a.command_memory+' modelos_metadata='+a.metadata+' modelos_launch_timestamps='+str(int(a.gpu_timestamps))
+qmp=run/'qmp.sock';cmd=['qemu-system-x86_64','-machine','q35,accel=kvm','-cpu','host,host-phys-bits=on','-global','q35-pcihost.pci-hole64-size=128G','-smp','4','-m','24576','-nodefaults','-display','none','-serial','stdio','-no-reboot','-monitor','none','-qmp',f'unix:{qmp},server=on,wait=off','-kernel',str(a.root/'bzImage' if generic and (a.root/'bzImage').exists() else a.root/'native/arch/x86/boot/bzImage'),'-append','console=ttyS0,115200 earlyprintk=serial,ttyS0,115200 keep_bootcon printk.time=1 panic=-1 efi=noruntime ip=10.0.2.15::10.0.2.2:255.255.255.0:modelos:eth0:off '+f'memmap={b["reserved_bytes"]//1024}K$0x100000000','-drive',f'if=pflash,format=raw,unit=0,file={OVMF_CODE},readonly=on','-drive',f'if=pflash,format=raw,unit=1,file={run}/vars.fd','-device',f'loader,file={b["snapshot"]}/memory.bin,addr={b["data_phys"]},force-raw=on',*(['-device',f'loader,file={a.root}/modules.bin,addr={b["modules_phys"]},force-raw=on']if not generic else[]),'-netdev',f'user,id=n,hostfwd=tcp:127.0.0.1:{port}-:7373','-device','virtio-net-pci,netdev=n']
+if not generic:cmd[cmd.index('-append')+1]+=' modelos_launch='+a.launch+' l1_launch_memory='+a.command_memory+' modelos_metadata='+a.metadata+' modelos_launch_timestamps='+str(int(a.gpu_timestamps))
 for d in DEVICES:cmd+=['-device','vfio-pci,host='+d]
 result={'boundary':'SGLang one_batch_server HTTP/SSE client -> external token gateway -> QEMU TCP -> in-guest Rust Image/Instance/Request -> copied SGLang production kernels; tokenizer excluded','command':cmd,'pass':False}
 async def control(op):
@@ -29,9 +30,17 @@ async def control(op):
  else:assert h==(MAGIC,17,99999,0),h;out={}
  w.close();await w.wait_closed();return out
 async def benchmark():
- cases=json.loads((Path(b['snapshot'])/'result.json').read_text())['cases'];batch=b['batch_size'];checks=[]
- if batch>1:
+ batch=a.batch or b['batch_size'];assert batch<=b['batch_size'];checks=[]
+ if generic:
+  references=json.loads(Path(b['reference']).read_text())[1:];cases=[]
+  for row in references:
+   inputs=row['input_ids'];outputs=row['output_ids'];size=len(inputs)if isinstance(inputs[0],list)else 1
+   if size!=batch:continue
+   for ids,tokens in zip(inputs if size>1 else[inputs],outputs if size>1 else[outputs]):cases.append(dict(case=len(cases),input_ids=ids,output_ids=tokens))
+ else:cases=json.loads((Path(b['snapshot'])/'result.json').read_text())['cases']
+ if batch>1 and not generic:
   c=cases[0];cases=[dict(case=i,input_ids=c['input_ids'][i*128:(i+1)*128],output_ids=c['output_ids'][i*128:(i+1)*128]) for i in range(batch)]
+ if a.gate_shape:cases=[c for c in cases if len(c['input_ids'])==input_len and len(c['output_ids'])==output_len]
  long=next(c for c in cases if len(c['input_ids'])==input_len and len(c['output_ids'])==output_len)
  api=application('127.0.0.1',port,batch,continuous=b.get('admission')=='continuous');app=web.AppRunner(api);await app.setup();site=web.TCPSite(app,'127.0.0.1',0);await site.start();protocol.BASE_URL='http://127.0.0.1:'+str(site._server.sockets[0].getsockname()[1])
  try:
@@ -50,15 +59,16 @@ async def benchmark():
     return sum(map(len,got))
    if batch==1:
     for c in cases:checks.append(await checked_native([c]))
-   else:checks.append(await checked_native(cases))
-   result['gate_tokens']=sum(checks);assert result['gate_tokens']==sum(len(c['output_ids']) for c in cases) and result['gate_tokens']>=(448 if batch==1 else batch*128)
-   rows=[];group=[long] if batch==1 else cases
+   else:
+    for first in range(0,len(cases),batch):checks.append(await checked_native(cases[first:first+batch]))
+   result['gate_scope']=a.shape if a.gate_shape else 'all image references';result['gate_tokens']=sum(checks);assert result['gate_tokens']==sum(len(c['output_ids']) for c in cases) and result['gate_tokens']>=(2*batch*output_len if a.gate_shape else 448 if batch==1 else batch*128)
+   rows=[];group=[long] if batch==1 else cases[:batch]
    # Retain the upstream HTTP client, stream recorder and metric formulas.
    # Supply the already SGLang-gated token-ID corpus instead of random IDs.
    original_dataset=harness.get_dataset
    harness.get_dataset=lambda *args,**kw:[SimpleNamespace(prompt=c['input_ids']) for c in group]
    try:
-    for bench_input,bench_output in ([(128,128),(64,1)] if a.shape=='both' else [(512,1),(1024,1),(4096,1)] if a.shape=='prefill' else [(input_len,output_len)]):
+    for bench_input,bench_output in ([(128,128),(64,1),(512,1),(1024,1)] if a.shape=='ledger' else [(128,128),(64,1)] if a.shape=='both' else [(512,1),(1024,1),(4096,1)] if a.shape=='prefill' else [(input_len,output_len)]):
      if batch==1:group=[next(c for c in cases if len(c['input_ids'])==bench_input and len(c['output_ids'])==bench_output)]
      for repeat in range(a.repeats):
       start_completed=len(api['completed'])
@@ -66,7 +76,10 @@ async def benchmark():
       done=api['completed'][start_completed:];assert len(done)==batch,('HTTP completions',len(done),batch)
       for r in done:assert r['output_ids']==group[r['index']]['output_ids'],('HTTP tokens',repeat,r['index'],[(j,t,group[r['index']]['output_ids'][j])for j,t in enumerate(r['output_ids'])if t!=group[r['index']]['output_ids'][j]][:8])
       row=vars(measured).copy();row.update(repeat=repeat,whole_request_tokens_per_second=bench_output*batch/measured.latency)
+      prompt_rate=bench_output==1 and bench_input>=512
+      row.update(rate_unit='prompt tok/s' if prompt_rate else 'output tok/s',matched_tokens_per_second=row['input_throughput'] if prompt_rate else row['output_throughput'] if bench_output>1 else row['whole_request_tokens_per_second'],full_tokens_per_second=(bench_input if prompt_rate else bench_output)*batch/measured.latency)
       rows.append(row)
+      print('PRODUCTION_TCP_SAMPLE',json.dumps(dict(shape=f'{bench_input}/{bench_output}',batch=batch,precision='BF16',provider=b.get('provider','composed-control'),gate_scope=result['gate_scope'],gate_tokens=result['gate_tokens'],repeat=repeat,rate_unit=row['rate_unit'],matched_tokens_per_second=row['matched_tokens_per_second'],full_tokens_per_second=row['full_tokens_per_second'])),flush=True)
    finally:harness.get_dataset=original_dataset
    result['rows']=rows
    if batch>1 and b.get('admission')=='continuous':
@@ -74,7 +87,7 @@ async def benchmark():
     result['continuous_http']=await check(application,'127.0.0.1',port,cases,batch,base_url=protocol.BASE_URL)
    if batch>1:
     from bench import binary
-    cancelled=await asyncio.gather(*(binary(port,c['input_ids'],128,90000+i,4 if i==0 else 0) for i,c in enumerate(cases)))
+    cancelled=await asyncio.gather(*(binary(port,c['input_ids'],128,90000+i,4 if i==0 else 0) for i,c in enumerate(cases[:batch])))
     result['cancellation']=cancelled
     for i,r in enumerate(cancelled):
      assert r['output_ids']==cases[i]['output_ids'][:len(r['output_ids'])],('cancel-isolation',i,[(j,x,cases[i]['output_ids'][j])for j,x in enumerate(r['output_ids'])if x!=cases[i]['output_ids'][j]][:8])
