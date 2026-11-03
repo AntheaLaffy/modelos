@@ -23,7 +23,7 @@ prefill/decode without changing its kernels.
 
 ## Kernel and Linux bindings
 
-The GPU TCP service in Linux fork commit `c26a1cf80f8a` selects the object core
+The GPU TCP service in Linux fork commit `379284c9b752` selects the object core
 instead of `serve_core.c`. Its transport holds sockets and object handles;
 only the Instance-private Engine acquires arenas or submits device work.
 `modelos_gpu_run_phase` executes one fenced, unchanged AlpinDale decode or
@@ -91,7 +91,10 @@ copies quarantine ownership; a scope/token mismatch cannot hit. CPU contracts
 cover these cases. Native GPU qualification is pending the kernels-first lock.
 
 The native path rebinds the **existing** `modelos_upload` cubin into 56 chained
-copy nodes; no GPU instruction bytes change. Linux uses the same Rust policy
+copy nodes; no GPU instruction bytes change. KV begins at 8 modulo 16 bytes;
+the aligned interior uses that vector-copy cubin and the two 8-byte edges per
+plane use BAR reads/writes. This copies exactly the valid prefix, including
+896 edge bytes, without pulling stale scratch/padding into another Request. Linux uses the same Rust policy
 with a tuned CUDA D2D Graph. Copy mechanisms differ, so a positive OS claim would
 need a matched-copy ablation too. A Linux match already rejects OS exclusivity.
 Neither side shares physical prefix pages. `--prefix off` reserves identical
@@ -107,3 +110,26 @@ bash serve/core/run-short.sh --prefix device
 The launcher never queues ahead of a kernels guest, releases gpu.lock after
 one short guest and retains raw logs outside Git. Stats append prefix hits,
 publications and skipped prompt tokens in the three formerly unused words.
+
+
+## Flash-Next transfer handoff
+
+The existing resident scene enters `/tmp/modelos-perf/llama/llama-b12032/llama-server`
+through `serve/perf/residentbench.py`. Its GPU library links libcuda, libcudart
+and cuBLAS. There is no native GGUF/routed-expert Engine in the current core or
+production-engine lane; the current image/layout ABI is Qwen3-0.6B. Consequently
+there is no identical Flash-Next Engine on the ModelOS side to time. Do not
+substitute a Qwen copy microbenchmark or CPU plan count for this experiment.
+
+The required handoff is an admitted Flash engine plus immutable extent
+capabilities (image/generation, tensor/expert ID, source/destination tier,
+offset/length/alignment), completion fences and an invalidation/reset epoch.
+Core can then merge copies only when both physical runs are contiguous and
+have compatible owners/generations/fences, and share a pending immutable copy
+among its referencing Requests. The engine must expose this metadata before
+copying, rather than asking core to infer tensor identity from opaque CUDA
+pointers. Those identities, resident layers, expert-cache policy and buffer
+lifetimes already exist in the Linux server. The Linux control must receive
+the same plan API. No OS-only information or inability of a process server
+has been established for this candidate. Native execution and the transfer
+handoff are the blocker, not evidence of a placement gain.

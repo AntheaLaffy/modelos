@@ -76,7 +76,7 @@ with boot.open('w') as log:
         short=json.loads((repo/'docs/minimal-serve/reference.json').read_text())['cases'];assert len(short)==5
         cases=json.loads((repo/'docs/gpu-serve/l1-throughput-reference.json').read_text())['cases']
         shape=next(c for c in cases if len(c['input_ids'])==128 and len(c['output_ids'])==128)
-        request(shape,1) # warmup, excluded from timed row
+        record["warmup"]=request(shape,1) # excluded from timed row; includes publication cost
         record['b1']=request(shape,2)
         connected=[socket.create_connection(('127.0.0.1',port),timeout=20) for _ in short]
         due=time.monotonic()+.2
