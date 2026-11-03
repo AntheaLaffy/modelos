@@ -24,3 +24,5 @@ KV uses upstream page size 1, separate token-major K/V and reserved slot zero. S
 Bundles: `/workspaces/kernels/bundles/{20261103T042109Z,20261103T044107Z,20261103T055405Z}-native-compose`. Each contains its image, binding, module data and runner; original snapshots remain in workspace. Replay with `flock /workspaces/gpu.lock python3 BUNDLE/compose-native.py BUNDLE`.
 
 Generation parity is established for these shapes. BF16 parity is the accepted gate; CPU/FP32 differences are not a blocker. Throughput parity, the matched Linux/ModelOS performance comparison and the 2x target remain unmeasured.
+
+Accepted: capture CPU-written VRAM command/USERD pages before doorbells; the stock B1 decode and sampler window yields 3 unchanged GPFIFO entries with their pushbuffers and host writes (`image.py streams IMAGE`). Both 128-token references and sampled-output gates pass; all six memory checkpoints have zero missing pages. Native mapping has also accepted all 167 fixed VAs; native stream replay remains pending.

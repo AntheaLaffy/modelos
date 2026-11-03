@@ -139,8 +139,15 @@ def main():
     commands.add_parser('prepare')
     inspect = commands.add_parser('inspect')
     inspect.add_argument('run', type=Path)
+    streams = commands.add_parser('streams', help='compile exact recorded GPFIFO entries, pushbuffers and host writes')
+    streams.add_argument('run', type=Path)
     args = parser.parse_args()
-    if args.action == 'inspect':
+    if args.action == 'streams':
+        spec = importlib.util.spec_from_file_location('image_stream', Path(__file__).with_name('image-stream.py'))
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        module.compile_streams(args.run)
+    elif args.action == 'inspect':
         sys.path.insert(0, str(REPO / 'serve/gpu-l1'))
         spec = importlib.util.spec_from_file_location('image_state', Path(__file__).with_name('image-state.py'))
         module = importlib.util.module_from_spec(spec)

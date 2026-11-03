@@ -211,7 +211,11 @@ static void image_observe_mmap(int fd,uint64_t id,void *cpu,size_t size)
     event(24,next_seq(),memory,id,(uintptr_t)cpu,0,0,&size,sizeof(size));
     for(unsigned i=0;i<image_allocation_count;i++)if(image_allocations[i].memory==memory){
         struct image_allocation *a=&image_allocations[i];
-        if(id<sizeof(image_host_maps) && (a->cls==0x3e || a->params.type==13)){
+        unsigned prot=0;
+        for(unsigned j=0;j<8192;j++)if(maps[j].p && maps[j].id==id){prot=maps[j].prot;break;}
+        /* CUDA also writes GPFIFO/USERD and pushbuffers through VRAM BAR maps. */
+        if(id<sizeof(image_host_maps) && (prot&PROT_WRITE) &&
+           (a->cls==0x40 || a->cls==0x3e || a->params.type==13)){
             image_host_maps[id]=1;image_host_previous[id]=calloc(size,1);
         }
     }
