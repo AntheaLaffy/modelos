@@ -52,6 +52,7 @@ prefix+='struct production_frame {unsigned root,bucket,decode;};\nstatic const s
 prefix+="""static bool production_is_decode(unsigned root){for(unsigned i=0;i<ARRAY_SIZE(production_frames);i++)if(production_frames[i].root==root)return production_frames[i].decode;return false;}
 static const struct production_frame *production_choose(unsigned phase,unsigned count){const struct production_frame *best=NULL;for(unsigned i=0;i<ARRAY_SIZE(production_frames);i++){const struct production_frame *p=&production_frames[i];if(p->decode==phase&&p->bucket>=count&&(!best||p->bucket<best->bucket))best=p;}return best;}
 """
+prefix+='static unsigned production_preference(unsigned root){'+('for(unsigned i=0;i<ARRAY_SIZE(production_frames);i++)if(production_frames[i].root==root&&production_frames[i].decode&&production_frames[i].bucket==1)return 9;' if shared else '')+'return %d;}\n'%(9 if batch==1 else 26)
 prefix+='static unsigned production_split_node(unsigned root){return '+('~0U;' if shared else 'root==0?1:~0U;')+'}\n'
 copy_node=next(i for i,n in enumerate(snapshot['nodes']) if n['label']=='sampling/reset')
 decode_bytes=min(regions[0][2],snapshot['metadata_layout']['indices']+batch*256*8) if batch>1 else regions[0][2]

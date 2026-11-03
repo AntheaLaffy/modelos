@@ -35,7 +35,7 @@ static NvU32 submit(struct executor *c,unsigned root,bool timestamp)
   * Encoding follows tinygrad/runtime/ops_nv.py: KiB/4 + 1. */
  unsigned shared128=0;
  for(unsigned node=root;node<end;node++)shared128=max(shared128,c->nodes[node].qmd[36]&2047U);
- unsigned sm_config=max(shared128<=256?9U:shared128<=512?17U:26U,PRODUCTION_SM_PREFERENCE);
+ unsigned sm_config=max(shared128<=256?9U:shared128<=512?17U:26U,production_preference(root));
  for(unsigned node=root;node<end;node++){
   NvU32 *q=c->nodes[node].qmd;bool last=node+1==end;
   NvU64 release=c->r->host.gpu+(last?0x1000:launch_mode==2?NODE_TIMES+node*32+16:0x1010);

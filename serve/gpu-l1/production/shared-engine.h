@@ -25,7 +25,7 @@ int mos_engine_batch(u32 phase,u32 count,const struct mos_work *work,u32 *out)
  const struct production_frame *plan=production_choose(phase,count);
  if(!plan)return -EINVAL;
  unsigned root=plan->root,bucket=plan->bucket,cursor=0;
- memset(decode_metadata,0,METADATA_DECODE_BYTES);memset(prefill_metadata,0,sizeof(prefill_metadata));
+ if(phase)memset(decode_metadata,0,METADATA_DECODE_BYTES);else memset(prefill_metadata,0,sizeof(prefill_metadata));
  for(unsigned row=0;row<bucket;row++){
   bool live=row<count;const struct mos_work *w=live?&work[row]:NULL;
   if(live&&(w->handle.slot>=PRODUCTION_BATCH||production_owner[w->handle.slot]!=w->request))return -EINVAL;
@@ -63,7 +63,7 @@ int mos_engine_batch(u32 phase,u32 count,const struct mos_work *work,u32 *out)
  NV_STATUS status=wait_counter(release_ptr(c),completion);u64 duration=ktime_get_ns()-begin;
  submit_ns+=submitted-begin;if(phase)decode_ns+=duration;else prefill_ns+=duration;
  steps++;bucket_calls[phase][bucket]++;
- if(status!=NV_OK)return -EIO;
+ if(status!=NV_OK){pr_err("PRODUCTION_FAILURE phase=%u root=%u bucket=%u count=%u status=0x%x\n",phase,root,bucket,count,status);return -EIO;}
  for(unsigned row=0;row<count;row++){out[row]=metadata_token(c,row);if(out[row]>=151936)return -EIO;}
  return 0;
 }
