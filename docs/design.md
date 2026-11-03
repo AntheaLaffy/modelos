@@ -1084,8 +1084,18 @@ fewer bytes per step, for example an exact argmax that avoids scanning the whole
 counts only against SGLang at the same precision. First result on the production
 baseline: replacing the transformer's cuBLAS GEMM with the existing Triton
 implementation gives 8396 tok/s at B16 against a matched control of 6847, 7168/7168
-tokens exact. Every OS pair so far differs by under 1%, so any 2x reached today would be
-a kernel gain, not an OS gain, and is reported as such (quote 46).
+tokens exact. Further existing-kernel work reached 760/2808/9211
+tok/s at B1/B4/B16 (`4a73ccb`). The B16 step is 1.522 ms and reads 1.548 GB: main GEMM 0.768
+ms with 0.881 GB, attention 0.317 ms with 0.352 GB, head 0.189 ms with 0.311 GB, node gaps
+0.037 ms. The main GEMM already reads the weights about once per step. With other costs
+unchanged, even running GEMM and attention at the measured bandwidth peak gives a budget of
+about 11,681 tok/s, so exact BF16 on this path does not reach 2x at B16, and B1 is above its
+ceiling. An exact head without a full scan works but is slower (517 against 760 tok/s at B1),
+and STANDALONE fails the exact gate. This is a conditional budget, not a proof for all
+designs. The next shapes are those where SGLang itself is the limit: B64, where it falls to
+6956 tok/s while vLLM reaches 20,974, and SLO goodput under real arrivals. Every OS pair so
+far differs by under 1%, so any 2x reached today would be a kernel or application-stack gain,
+not an OS gain, and is reported as such (quote 46).
 
 Optimization work is done on our fork `yunwei37/qwen_megakernel` (or
 `serve/megakernel/` patches when a fork is unnecessary), with upstream first
