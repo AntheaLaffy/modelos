@@ -104,6 +104,15 @@ Linux is the comparison baseline, and stock Linux is where kernels are developed
 hand-composed provider, the AlpinDale hybrid and DPS are controls. Running this image behind
 TCP is the current first priority; until then its numbers exclude prefill and TCP.
 
+The second scene (quote 64) is a large MoE, Qwen3.8-Flash-Next, with VRAM, RAM and disk tiers
+inside 32 GiB RAM and 32 GiB VRAM, on ModelOS. Capacity is the limit there, so it is where the
+OS's knowledge of model objects has the best chance to matter: the Image holds the tier map and
+the Instance owns residency, routing-driven prefetch and eviction. SGLang cannot run this within
+the limit, so its baseline is the best Linux user-space engine (llama.cpp today: 7.66 tok/s, 5.07 s
+TTFT at 2048/16, concurrency 4). Open: dynamic expert routing does not fit a static captured
+stream directly, expert compute on the CPU in a kernel-only OS, and a disk path without the page
+cache.
+
 ### OSDI-level work (quote 57)
 
 The kernel target above is one half of the project. The other half is the OS
