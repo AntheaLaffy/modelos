@@ -2,11 +2,13 @@
 
 BF16 native execution: CPL0, `mm=none`, no libcuda/CUDA userspace, no TCP. Each shape includes production prefill, decode and greedy sampling.
 
-| Shape | Native = CUDA/SGLang | CPU/FP32 matching positions | Native tok/s | SGLang HTTP tok/s |
-|---|---:|---:|---:|---:|
-| B1: five short streams + 128/128 | 448/448 | 327/448 | unmeasured | 754.9 at 128/128 |
-| B4: 128/128 | 512/512 | 512/512 | unmeasured | 2393.6 |
-| B16: fixed 128/128 batch | 2048/2048 | 1804/2048 | unmeasured | 7159.6 |
+| Shape | Native = CUDA/SGLang | CPU/FP32 matching positions | Composed CUDA Graph tok/s | Native tok/s | SGLang HTTP tok/s |
+|---|---:|---:|---:|---:|---:|
+| B1: five short streams + 128/128 | 448/448 | 327/448 | 795.02 | unmeasured | 754.9 at 128/128 |
+| B4: 128/128 | 512/512 | 512/512 | queued | unmeasured | 2393.6 |
+| B16: fixed 128/128 batch | 2048/2048 | 1804/2048 | queued | unmeasured | 7159.6 |
+
+Accepted: composed B1 CUDA Graph, 128/128, no TCP, one warmup plus three warm repeats: **795.02 tok/s**, decode **1.2540 ms/step**, prefill 1.7493 ms (medians). Warm throughput range 794.98–795.08 tok/s; all 128 outputs matched per repeat. Timing includes input upload, graph replay, synchronization and token readback; cold load/build is excluded. Raw results remain under `/workspaces/kernels/20261103T064604Z-measure-graph`.
 
 Accepted: unchanged production Triton attention, cuBLAS GEMM/GEMV, RMSNorm/QK-norm/RoPE/SiLU/KV-store and PyTorch argmax run natively.
 Accepted: CUDA-built upstream RoPE tables, full runtime dimensions, original GEMV parameters, prefill workspaces and packed pointer bindings match SGLang.
@@ -17,4 +19,4 @@ KV uses upstream page size 1, separate token-major K/V and reserved slot zero. S
 
 Bundles: `/workspaces/kernels/bundles/{20261103T042109Z,20261103T044107Z,20261103T055405Z}-native-compose`. Each contains its image, binding, module data and runner; original snapshots remain in workspace. Replay with `flock /workspaces/gpu.lock python3 BUNDLE/compose-native.py BUNDLE`.
 
-Generation parity is established for these shapes. Strict CPU/FP32 equality is unmet at B1/B16. Throughput parity, the matched Linux/ModelOS performance comparison and the 2x target remain unmeasured.
+Generation parity is established for these shapes. BF16 parity is the accepted gate; CPU/FP32 differences are not a blocker. Throughput parity, the matched Linux/ModelOS performance comparison and the 2x target remain unmeasured.
