@@ -42,12 +42,13 @@ def main():
     manifest = {'command': cmd, 'before': before, 'image_sha256': sha(image), 'snapshot': binding['snapshot']}
     boot = run / 'boot.log'
     begin = time.monotonic()
+    budget = max(300, binding['data_bytes'] // (16 * 1024 * 1024) + 180)
     print('COMPOSE_NATIVE_START', run, flush=True)
     try:
         with boot.open('wb') as log:
             process = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT)
             try:
-                while process.poll() is None and time.monotonic() - begin < 300:
+                while process.poll() is None and time.monotonic() - begin < budget:
                     text = boot.read_text(errors='replace')
                     if 'MODELOS_READY' in text or 'Kernel panic' in text or 'L1_COMPOSE_SUBMIT_FAIL' in text:
                         break

@@ -13,12 +13,11 @@ import time
 import aiohttp
 
 REPO = Path(__file__).resolve().parents[2]
-sys.path.insert(0, '/workspaces/kernels/20261102T045851Z-measure')
-from bench import request
 
 
 async def main():
     run = Path(sys.argv[1])
+    output = Path(sys.argv[2]) if len(sys.argv) > 2 else run
     composed = json.loads((run / 'result.json').read_text())['cases'][0]
     batch = composed['batch_size']
     inputs = composed['input_ids']
@@ -53,15 +52,32 @@ async def main():
                 except (aiohttp.ClientError, asyncio.TimeoutError):
                     pass
                 await asyncio.sleep(1)
-            due = time.monotonic()
-            outputs = await asyncio.gather(*(request(client, ids, 128, 'sglang', due) for ids in inputs))
-            assert all(not r['error'] for r in outputs), [r['error'] for r in outputs]
-            ids = sum([r['output_ids'] for r in outputs], [])
+            # Deliver the entire fixed batch together. Independent HTTP streams
+            # can enter at different steps and shrink the final decode batch.
+            body = {'model': 'perf', 'prompt': inputs, 'max_tokens': 128, 'temperature': 0,
+                    'stream': True, 'return_token_ids': True, 'ignore_eos': True,
+                    'stream_options': {'include_usage': True}}
+            sequences = [[] for _ in inputs]
+            async with client.post('http://127.0.0.1:8000/v1/completions', json=body) as response:
+                if response.status != 200:
+                    raise RuntimeError('HTTP %d: %s' % (response.status, (await response.text())[:1000]))
+                async for line in response.content:
+                    if not line.startswith(b'data: '):
+                        continue
+                    payload = line[6:].strip()
+                    if payload == b'[DONE]':
+                        break
+                    for choice in json.loads(payload).get('choices', []):
+                        tokens = choice.get('token_ids') or (choice.get('logprobs') or {}).get('tokens') or []
+                        sequences[choice['index']].extend(tokens)
+            assert all(len(s) == 128 for s in sequences), [len(s) for s in sequences]
+            ids = sum(sequences, [])
             assert len(ids) == batch * 128
-            result = {'batch_size': batch, 'precision': 'BF16', 'boundary': 'SGLang 0.5.23 HTTP loopback in stock guest',
+            result = {'batch_size': batch, 'precision': 'BF16', 'boundary': 'SGLang 0.5.23 atomic batched HTTP loopback in stock guest',
+                      'source_run': str(run),
                       'output_ids': ids, 'composed_equal': ids == composed['output_ids'],
                       'matching_tokens': sum(a == b for a, b in zip(ids, composed['output_ids']))}
-            (run / 'sglang-reference.json').write_text(json.dumps(result, indent=2) + '\n')
+            (output / 'sglang-reference.json').write_text(json.dumps(result, indent=2) + '\n')
             print('SGLANG_BATCH_TOKEN_GATE', batch, result['composed_equal'], result['matching_tokens'], len(ids), flush=True)
             if not result['composed_equal']:
                 raise RuntimeError('Production composition differs from SGLang at this batch')

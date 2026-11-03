@@ -163,12 +163,20 @@ class ModuleImage:
 
 
 def main():
+    global LOCAL
     run = Path(sys.argv[1]).resolve()
     snapshot = json.loads((run / 'schedule.json').read_text())
     stock = json.loads((run / 'result.json').read_text())
     assert snapshot['complete'] and stock['cases']
+    # Keep the large B16 user arena away from RM-managed low-address ranges.
+    # The recorded VAS is 47-bit; kernel pointers and QMD program addresses
+    # already use its full width.
+    if snapshot.get('batch_size', 1) == 16:
+        LOCAL = 0x1000000000
     if snapshot.get('batch_size', 1) > 1:
-        reference = json.loads((run / 'sglang-reference.json').read_text())
+        reference_path = Path(sys.argv[2]) if len(sys.argv) > 2 else run / 'sglang-reference.json'
+        reference = json.loads(reference_path.read_text())
+        assert reference.get('source_run', str(run)) == str(run), 'Reference belongs to another snapshot'
         assert reference['composed_equal'], 'Only port a production path that passed its SGLang HTTP token gate'
     with (run / 'memory.bin').open('rb') as f:
         assert hashlib.file_digest(f, 'sha256').hexdigest() == snapshot['memory_sha256']
@@ -265,9 +273,19 @@ def main():
     old = '.size={.slot=-1,.add=536870912ULL}'
     assert plan.count(old) == 1
     (out / 'l1-plan.h').write_text(plan.replace(old, '.size={.slot=-1,.add=%dULL}' % local_bytes))
+    if LOCAL != 0x10000000:
+        plan = (out / 'l1-plan.h').read_text()
+        lines = plan.splitlines(True)
+        matches = [i for i, line in enumerate(lines) if '.out=L1_LOCAL,' in line]
+        assert len(matches) == 1
+        i = matches[0]
+        before = '.gpu={.slot=L1_GPU_BIAS,.field=0,.add=268435456ULL}'
+        assert before in lines[i]
+        lines[i] = lines[i].replace(before, '.gpu={.slot=L1_GPU_BIAS,.field=0,.add=%dULL}' % LOCAL)
+        (out / 'l1-plan.h').write_text(''.join(lines))
     upload = '''static NV_STATUS compose_upload(struct executor *c) {
- if(c->r->local.gpu!=0x10000000ULL||c->r->host.gpu!=0x4000000ULL)return NV_ERR_INVALID_ARGUMENT;
-'''
+ if(c->r->local.gpu!=%dULL||c->r->host.gpu!=0x4000000ULL)return NV_ERR_INVALID_ARGUMENT;
+''' % LOCAL
     for label, physical, offset, size in [('data', PHYS, DATA, data_bytes), ('modules', module_phys, CODE, len(image.data))]:
         upload += ''' {void *source=memremap(%dULL,%dULL,MEMREMAP_WB);if(!source)return NV_ERR_NO_MEMORY;
  for(NvU64 off=0;off<%dULL;off+=0x10000){memcpy_toio((char __iomem *)c->r->local.cpu+%dULL+off,(char *)source+off,min_t(NvU64,0x10000,%dULL-off));cond_resched();}
@@ -351,8 +369,10 @@ def main():
                 'modules_sha256': hashlib.sha256(image.data).hexdigest(), 'module_bytes': len(image.data),
                 'data_phys': PHYS, 'modules_phys': module_phys, 'reserved_bytes': align(data_bytes, 0x200000) + align(len(image.data), 4096),
                 'local_bytes': local_bytes, 'modules': image.records, 'bindings': bindings,
+                'local_gpu': LOCAL,
                 'node_count': len(nodes), 'expected_tokens': expected_tokens, 'frames': roots,
                 'batch_size': snapshot.get('batch_size', 1),
+                'sglang_reference': str(reference_path) if snapshot.get('batch_size', 1) > 1 else None,
                 'launch': 'one GPFIFO entry per prefill or token step; WFI between unchanged production kernels',
                 'scope': 'batch one, compiled request queue; not TCP or a generic CUDA runtime'}
     (ROOT / 'binding.json').write_text(json.dumps(manifest, indent=2) + '\n')
