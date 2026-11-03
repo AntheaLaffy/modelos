@@ -33,7 +33,10 @@ def install():
             if event == 'return' and method == output_method:
                 sys.setprofile(previous)
                 names = {}
-                tensors(value, 'output', 3, set(), names)
+                output=value
+                for key in os.environ.get('MODELOS_IMAGE_RETURN_TENSOR', '').split('.'):
+                    if key:output=output[key] if isinstance(output,dict) else getattr(output,key)
+                tensors(output, 'output', 3, set(), names)
                 torch.cuda.synchronize()
                 observer.l1_checkpoint((phase + '-sampled').encode())
                 (root / ('output-%d-%s.json' % (os.getpid(), phase))).write_text(json.dumps(names, indent=2) + '\n')
@@ -88,40 +91,60 @@ def install():
     def record_input_slots(graph,phase):
         nonlocal observer_stream
         if phase!='prompt-a' or os.environ.get('MODELOS_IMAGE_RECORD_INPUTS')!='1':return
-        frame=inspect.currentframe().f_back; runner=None
+        selection=json.loads(os.environ.get('MODELOS_IMAGE_INPUT_SLOTS','{}'))
+        def resolve(value,path):
+            for key in path.split('.'):
+                value=value[key] if isinstance(value,dict) else getattr(value,key)
+            return value
+        frame=inspect.currentframe().f_back; runner=None; ids_tensor=None; selected=[]
         for _ in range(7):
             if frame is None:break
-            owner=frame.f_locals.get('self')
-            candidate=getattr(owner,'_cuda_graph_runner',None)
-            if candidate is not None and hasattr(candidate,'buffers'):
-                runner=candidate;break
+            if selection:
+                try:
+                    candidate_ids=resolve(frame.f_locals,selection['input_ids'])
+                    candidate_slots=[(path,resolve(frame.f_locals,path)) for path in selection['metadata']]
+                    ids_tensor=candidate_ids;selected=candidate_slots;break
+                except (KeyError,AttributeError):pass
+            else:
+                owner=frame.f_locals.get('self')
+                candidate=getattr(owner,'_cuda_graph_runner',None)
+                if candidate is not None and hasattr(candidate,'buffers'):
+                    runner=candidate;ids_tensor=runner.buffers.input_ids;break
             frame=frame.f_back
         del frame
-        assert runner is not None, 'No production input-buffer owner was named'
+        assert ids_tensor is not None, 'No production input-buffer owner was named'
         label=phase+'-g%x'%id(graph)
         if label not in input_records:
             path=root/('input-slots-%d-%s'%(os.getpid(),label))
-            input_records[label]=dict(previous={},document=dict(input_ids_va=runner.buffers.input_ids.data_ptr(),
-                input_ids_bytes=runner.buffers.input_ids.numel()*runner.buffers.input_ids.element_size(),
+            input_records[label]=dict(previous={},document=dict(input_ids_va=ids_tensor.data_ptr(),
+                input_ids_bytes=ids_tensor.numel()*ids_tensor.element_size(),
                 data=str(path.with_suffix('.bin')),frames=[]),path=path)
         state=input_records[label];pending={}
         integer_types=(torch.int8,torch.uint8,torch.int16,torch.int32,torch.int64,torch.bool)
         def add(name,value):
             if not isinstance(value,torch.Tensor) or value.device.type!='cuda' or value.dtype not in integer_types:return
-            if name=='buffers.input_ids':return
+            if value.data_ptr()==ids_tensor.data_ptr():return
             assert value.is_contiguous(), ('Noncontiguous input slot',name)
             va=value.data_ptr();size=value.numel()*value.element_size()
             if va and size and (va not in pending or pending[va][1].numel()*pending[va][1].element_size()<size):pending[va]=(name,value)
-        for name,value in vars(runner.buffers).items():add('buffers.'+name,value)
-        backend=runner.model_runner.attn_backend
-        for name,value in vars(backend).items():add('metadata.'+name,value)
-        metadata=getattr(backend,'forward_metadata',None)
-        if metadata is not None:
-            for name,value in vars(metadata).items():add('forward_metadata.'+name,value)
+        if selection:
+            def collect(name,value,depth):
+                if isinstance(value,torch.Tensor):add(name,value);return
+                if depth<=0:return
+                fields=(value.items() if isinstance(value,dict) else enumerate(value) if isinstance(value,(tuple,list)) else vars(value).items() if hasattr(value,'__dict__') else ())
+                for key,child in fields:collect(name+'.'+str(key),child,depth-1)
+            for name,value in selected:collect(name,value,4)
+        else:
+            for name,value in vars(runner.buffers).items():add('buffers.'+name,value)
+            backend=runner.model_runner.attn_backend
+            for name,value in vars(backend).items():add('metadata.'+name,value)
+            metadata=getattr(backend,'forward_metadata',None)
+            if metadata is not None:
+                for name,value in vars(metadata).items():add('forward_metadata.'+name,value)
         torch.cuda.synchronize()
         if observer_stream is None:observer_stream=torch.cuda.Stream()
         observer_context=torch.cuda.stream(observer_stream);observer_context.__enter__()
-        ids=runner.buffers.input_ids.detach().cpu().tolist()
+        ids=ids_tensor.detach().cpu().tolist()
         row=dict(input_ids=ids,updates=[])
         with Path(state['document']['data']).open('ab') as output:
             for va,(name,value) in sorted(pending.items()):

@@ -113,6 +113,12 @@ static NV_STATUS state_restore_channels(struct l1_context *c)
 }
 #endif
 #if STATE_HAS_SUBMISSIONS
+static NvU64 state_output_token(unsigned batch)
+{
+ void __iomem *p=(char __iomem *)state_memory[STATE_OUTPUT_ALLOCATION].cpu+STATE_OUTPUT_OFFSET+(NvU64)STATE_OUTPUT_BYTES*batch;
+ return STATE_OUTPUT_BYTES==4?readl(p):readq(p);
+}
+
 static NvU32 state_put[ARRAY_SIZE(state_channels)];
 static void state_prepare_counters(void *source)
 {
@@ -191,7 +197,10 @@ static void state_request_inputs(void *source,unsigned step,const NvU64 *tokens)
   const struct state_chunk *p=&state_input_chunks[state_input_steps[step][0]+n];
   memcpy_toio((char __iomem *)state_memory[p->allocation].cpu+p->offset,(char *)source+p->source,p->bytes);
  }
- for(unsigned b=0;b<STATE_REQUEST_BATCH;b++)writeq(tokens[b],(char __iomem *)state_input(0)+8ULL*b);
+ for(unsigned b=0;b<STATE_REQUEST_BATCH;b++){
+  void __iomem *p=(char __iomem *)state_input(0)+(NvU64)STATE_INPUT_TOKEN_BYTES*b;
+  if(STATE_INPUT_TOKEN_BYTES==4)writel(tokens[b],p);else writeq(tokens[b],p);
+ }
 #else
  NvU64 position=STATE_INITIAL_POSITION+step,length=position+1;
 #if !STATE_METADATA_IN_IMAGE
@@ -230,7 +239,7 @@ static NV_STATUS state_replay_request(struct l1_context *c,void *source,unsigned
    NV_STATUS status=state_replay_submission(c,source,&state_submissions[i]);if(status!=NV_OK)return status;
   }
   for(unsigned batch=0;batch<STATE_REQUEST_BATCH;batch++){
-   tokens[batch]=readq((char __iomem *)state_memory[STATE_OUTPUT_ALLOCATION].cpu+STATE_OUTPUT_OFFSET+8ULL*batch);
+   tokens[batch]=state_output_token(batch);
    bool any=false;
    for(unsigned r=0;r<STATE_REQUEST_BATCH;r++){
     candidates[batch][r] &= tokens[batch]==state_reference[(step+1)*STATE_REQUEST_BATCH+r];
@@ -280,7 +289,7 @@ static NV_STATUS state_replay_streams(struct l1_context *c,void *source)
   }
   NvU64 elapsed=ktime_get_ns()-start;
   for(unsigned b=0;b<ARRAY_SIZE(state_plan_reference);b++){
-   NvU64 token=readq((char __iomem *)state_memory[STATE_OUTPUT_ALLOCATION].cpu+STATE_OUTPUT_OFFSET+8ULL*b);
+   NvU64 token=state_output_token(b);
    if(token!=state_plan_reference[b]){
     pr_err("IMAGE_PLAN_MISMATCH repeat=%u batch=%u token=%llu expected=%llu\n",repeat,b,token,state_plan_reference[b]);return NV_ERR_INVALID_DATA;
    }

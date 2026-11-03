@@ -121,7 +121,8 @@ def submission_data(run,image,state,selected,mappings):
     else:reference=reference_case['output_ids'][index]
     lines += [f'#define STATE_PLAN_REPEATS {4 if index==0 else 1}U',
               'static const NvU64 state_plan_reference[]={%s};'%','.join(str(t)+'ULL' for t in gate['tokens'])]
-    lines += [f'#define STATE_OUTPUT_ALLOCATION {a}U',f'#define STATE_OUTPUT_OFFSET {o}ULL',f'#define STATE_OUTPUT_EXPECTED {reference}ULL',
+    output_bytes={'torch.int64':8,'torch.int32':4}[output['dtype']]
+    lines += [f'#define STATE_OUTPUT_ALLOCATION {a}U',f'#define STATE_OUTPUT_OFFSET {o}ULL',f'#define STATE_OUTPUT_BYTES {output_bytes}U',f'#define STATE_OUTPUT_EXPECTED {reference}ULL',
               'static const struct state_chunk state_stream_chunks[]={']
     lines += ['{%d,%dULL,%dULL,%dULL},'%(c['allocation'],c['offset'],c['source'],c['bytes']) for c in chunks]
     lines += ['};','static const struct state_submission state_submissions[]={']
@@ -264,7 +265,7 @@ def run_native(root):
     state=json.loads((root/'state.json').read_text())
     output=BASE/(time.strftime('%Y%m%dT%H%M%SZ',time.gmtime())+'-native-state')
     output.mkdir();shutil.copyfile('/usr/share/OVMF/OVMF_VARS_4M.fd',output/'vars.fd')
-    shutil.copyfile(root/'native/arch/x86/boot/bzImage',output/'bzImage')
+    shutil.copyfile(root/'bzImage' if (root/'bzImage').exists() else root/'native/arch/x86/boot/bzImage',output/'bzImage')
     reserved=(state['payload_bytes']+4095)//4096*4096
     qmp=output/'qmp.sock'
     command=['qemu-system-x86_64','-machine','q35,accel=kvm','-cpu','host,host-phys-bits=on',

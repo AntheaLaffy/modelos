@@ -45,7 +45,8 @@ def recorded_contract(run,image,state,mappings,payload,path):
     inputs=reference['input_ids']
     if not isinstance(rows[0],list):rows=[rows];inputs=[inputs]
     batch=len(rows);outputs=len(rows[0])
-    assert len(frames)==outputs-1 and records['input_ids_bytes']==8*batch
+    input_bytes=records['input_ids_bytes']//batch
+    assert len(frames)==outputs-1 and records['input_ids_bytes']==input_bytes*batch and input_bytes in (4,8)
     # Recorded IDs establish the source contract, but are never copied into
     # the native input stream: native feedback supplies every generated ID.
     observed=sorted(tuple(frame['input_ids'][b] for frame in frames) for b in range(batch))
@@ -55,18 +56,18 @@ def recorded_contract(run,image,state,mappings,payload,path):
         return m['allocation'],m['offset']+va-m['va']
     spec=importlib.util.spec_from_file_location('recorded_reader',Path(__file__).with_name('image-state.py'))
     reader=importlib.util.module_from_spec(spec);spec.loader.exec_module(reader)
-    initial=list(struct.unpack('<'+'q'*batch,reader.gpu_bytes(image,state,records['input_ids_va'],8*batch)))
+    initial=list(struct.unpack('<'+('i' if input_bytes==4 else 'q')*batch,reader.gpu_bytes(image,state,records['input_ids_va'],input_bytes*batch)))
     assert initial==frames[0]['input_ids']
-    lines=['#define STATE_HAS_REQUEST 1','#define STATE_INPUT_RECORDS 1',f'#define STATE_REQUEST_BATCH {batch}U',
+    lines=['#define STATE_HAS_REQUEST 1','#define STATE_INPUT_RECORDS 1',f'#define STATE_REQUEST_BATCH {batch}U',f'#define STATE_INPUT_TOKEN_BYTES {input_bytes}U',
            f'#define STATE_REQUEST_OUTPUTS {outputs}U',f'#define STATE_INITIAL_POSITION {len(inputs[0])}ULL',
-           'static const struct state_input state_inputs[]={{%d,%dULL}};'%binding(records['input_ids_va'],8*batch)]
+           'static const struct state_input state_inputs[]={{%d,%dULL}};'%binding(records['input_ids_va'],input_bytes*batch)]
     chunks=[];steps=[]
     with Path(payload).open('ab') as output,Path(records['data']).open('rb') as source:
         for frame in frames:
             first=len(chunks)
             for update in frame['updates']:
                 va,size=update['va'],update['bytes']
-                assert va+size<=records['input_ids_va'] or va>=records['input_ids_va']+8*batch, 'Recorded metadata overlaps native token feedback'
+                assert va+size<=records['input_ids_va'] or va>=records['input_ids_va']+input_bytes*batch, 'Recorded metadata overlaps native token feedback'
                 a,o=binding(va,size);source.seek(update['source']);data=source.read(size);assert len(data)==size
                 chunks.append((a,o,output.tell(),size));output.write(data)
             steps.append((first,len(chunks)-first))

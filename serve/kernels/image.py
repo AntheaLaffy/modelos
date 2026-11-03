@@ -46,18 +46,24 @@ async def capture(run, config):
     hooks.mkdir()
     shutil.copyfile(BASE / 'image-build/recorder.so', run / 'recorder.so')
     shutil.copyfile(Path(__file__).with_name('image-hook.py'), hooks / 'image-hook.py')
-    (hooks / 'sitecustomize.py').write_text('import importlib.util\n' +
+    (hooks / 'sitecustomize.py').write_text('import importlib.machinery, importlib.util, sys\n' +
+        's=importlib.machinery.PathFinder.find_spec("sitecustomize",[p for p in sys.path if p!=%r])\n' % str(hooks) +
+        'if s is not None:\n m=importlib.util.module_from_spec(s)\n s.loader.exec_module(m)\n' +
         's=importlib.util.spec_from_file_location("image_hook",%r)\nm=importlib.util.module_from_spec(s)\ns.loader.exec_module(m)\nm.install()\n' % str(hooks / 'image-hook.py'))
     (run / 'phase').write_text('warmup')
     key = secrets.token_hex(32)
-    environment = dict(os.environ, MODELOS_IMAGE_CAPTURE=str(run), L1_TRACE_DELTA='1',
-                       LD_PRELOAD=str(run / 'recorder.so'), PYTHONPATH=str(hooks))
+    environment = dict(os.environ, **requests.get('environment', {}))
+    pythonpath = environment.get('PYTHONPATH', '')
+    environment.update(MODELOS_IMAGE_CAPTURE=str(run), L1_TRACE_DELTA='1',
+                       LD_PRELOAD=str(run / 'recorder.so'),
+                       PYTHONPATH=str(hooks) + (os.pathsep + pythonpath if pythonpath else ''))
     environment['MODELOS_IMAGE_OUTPUT_METHOD'] = requests.get('output_method',
         'sglang.srt.layers.sampler.Sampler.forward' if 'sglang.launch_server' in command else '')
     environment['MODELOS_IMAGE_INPUT_METHOD'] = requests.get('input_method', '')
     environment['MODELOS_IMAGE_INPUT_MODE'] = requests.get('input_mode', '')
     environment['MODELOS_IMAGE_COMPILE_INPUT'] = str(int(requests.get('compile_input', False)))
     environment['MODELOS_IMAGE_RECORD_INPUTS'] = str(int(requests.get('record_inputs', False)))
+    environment['MODELOS_IMAGE_INPUT_SLOTS'] = json.dumps(requests.get('input_slots', {}))
     environment['MODELOS_IMAGE_RETURN_TENSOR'] = requests.get('return_tensor', '')
     command += ['--api-key', key]
     server = await asyncio.create_subprocess_exec(*command, env=environment, stdout=asyncio.subprocess.PIPE,
