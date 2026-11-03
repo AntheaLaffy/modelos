@@ -1,5 +1,9 @@
 # ModelOS performance lane
 
+The primary target is **at least 2x SGLang at each matched shape** (quote 56);
+the [quote-56 ledger](2x-ledger.md) records native tuning, exact-token gates and
+measured DRAM ceilings. The independent strongest-alternative line still applies.
+
 Acceptance compares **at least 1.3x the strongest baseline on the same hardware
 and matched boundary**, not 1.3x 511.2 tok/s. The 664.56 tok/s stop condition
 was coordinator-authored and was not an operator target; 740.88 tok/s has not

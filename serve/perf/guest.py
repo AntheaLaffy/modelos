@@ -37,7 +37,7 @@ if STOP.exists() or before[DEVICES[0]]['vendor'] != '0x10de':
     raise SystemExit('GPU stop condition; external operator recovery required')
 assert all(v['driver'] == 'vfio-pci' for v in before.values()), before
 suite = os.getenv('PERF_SUITE', 'baseline')
-assert suite in ('baseline', 'path', 'offload', 'prefill', 'quality', 'flash')
+assert suite in ('baseline', 'path', 'offload', 'prefill', 'quality', 'flash', 'ceiling')
 flash=suite=='flash'
 resource.setrlimit(resource.RLIMIT_CORE,(0,0))
 precision=os.getenv('PERF_PRECISION','bf16');assert precision in ('bf16','nvfp4')
@@ -53,7 +53,7 @@ if resident and 'PERF_RESIDENT_CACHE_MIB' in os.environ: run += '-cache' + str(i
 if resident and os.getenv('PERF_RESIDENT_REPACK') == '0': run += '-nopack'
 if resident and os.getenv('PERF_RESIDENT_LOAD_MODE') == 'mlock': run += '-mlock'
 if resident and os.getenv('PERF_RESIDENT_QUALITY_ONLY') == '1': run += '-quality-only'
-out = REPO / 'docs/perf/results' / run
+out = (Path('/workspaces/perf/q56') if suite == 'ceiling' else REPO / 'docs/perf/results') / run
 out.mkdir(parents=True, exist_ok=False)
 source = out/'source'
 if suite != 'baseline':
@@ -61,7 +61,7 @@ if suite != 'baseline':
     for p in Path(__file__).parent.iterdir():
         if p.suffix in ('.py','.sh'):shutil.copyfile(p,source/p.name)
 local = Path('/tmp/modelos-perf'); local.mkdir(exist_ok=True)
-raw = (Path('/workspaces/traces/perf') if suite == 'baseline' else local/'traces') / run
+raw = (Path('/workspaces/perf/q56-traces') if suite == 'ceiling' else Path('/workspaces/traces/perf') if suite == 'baseline' else local/'traces') / run
 raw.mkdir(parents=True, exist_ok=False)
 home = local/'homes'/backend if suite in ('prefill','quality') or resident else BASE/('home-'+backend)
 home.mkdir(parents=True,exist_ok=True)
@@ -93,6 +93,9 @@ export PERF_RESIDENT_VARIANT={resident_variant}
 export PERF_RESIDENT_CACHE_MIB={int(os.getenv('PERF_RESIDENT_CACHE_MIB', '1024'))}
 export PERF_RESIDENT_REPACK={'0' if os.getenv('PERF_RESIDENT_REPACK') == '0' else '1'}
 export PERF_RESIDENT_LOAD_MODE={os.getenv('PERF_RESIDENT_LOAD_MODE', 'mmap+mlock') if os.getenv('PERF_RESIDENT_LOAD_MODE', 'mmap+mlock') in ('mmap+mlock','mlock') else 'mmap+mlock'}
+export PERF_2X_API={os.getenv('PERF_2X_API','openai') if os.getenv('PERF_2X_API','openai') in ('openai','native') else 'openai'}
+export PERF_2X_MODE={os.getenv('PERF_2X_MODE','stream') if os.getenv('PERF_2X_MODE','stream') in ('stream','tune','ncu') else 'stream'}
+export PERF_2X_CONFIG={os.getenv('PERF_2X_CONFIG','triton') if os.getenv('PERF_2X_CONFIG','triton') in ('triton','auto','flashinfer','xqa','compile','no_overlap') else 'triton'}
 export PERF_RESIDENT_QUALITY_ONLY={'1' if os.getenv('PERF_RESIDENT_QUALITY_ONLY') == '1' else '0'}
 export PERF_MODEL={'/tmp/offload' if flash else '/tmp/modelos-perf/models/qwen3-0.6b-nvfp4' if precision=='nvfp4' else '/tmp/modelos-perf/models/qwen3-8b' if suite == 'offload' else '/workspaces/models/qwen3-0.6b/hf'}
 if [ {backend} = trtllm ]; then
@@ -112,10 +115,13 @@ cd {REPO}
 '''
 if flash:
     job=job.replace(str(source/'bench.py'),str(source/('residentbench.py' if resident else 'flashbench.py')))
-if backend == 'ncu':
+if backend == 'ncu' and suite != 'ceiling':
     job = job[:job.rindex(f'{venv}/bin/python')] + f'''/workspaces/build/perf/ncu/opt/nvidia/nsight-compute/2026.3.1/ncu --replay-mode range --clock-control none --cache-control none --metrics dram__bytes_op_read.sum,dram__bytes_op_write.sum,gpu__time_duration.sum --csv --log-file {out}/ncu.csv {venv}/bin/python serve/perf/profile-step.py
 {venv}/bin/python serve/perf/ncu.py {out}/ncu.csv
 '''
+if suite == 'ceiling':
+    script = '2x-stream.py' if os.getenv('PERF_2X_MODE','stream') == 'stream' else '2x-bench.py'
+    job = job[:job.rindex(f'{venv}/bin/python')] + f'{venv}/bin/python {source/script} --out {out}\n'
 (BASE / 'job.sh').write_text(job)
 shutil.copyfile('/usr/share/OVMF/OVMF_VARS_4M.fd', raw / 'vars.fd')
 cmd = ['qemu-system-x86_64', '-machine', 'q35,accel=kvm', '-cpu', 'host,host-phys-bits=on',
@@ -141,6 +147,8 @@ manifest = {'date_utc': run[:16], 'machine': 'g485 / modelos-vfio / RTX 5090 VFI
             'revision': subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=REPO, text=True).strip(),
             'script_sha256': {p.name: sha(p) for p in Path(__file__).parent.iterdir() if p.is_file()},
             'image_sha256': (BASE / 'image-sha256.txt').read_text()}
+if suite == 'ceiling':
+    manifest['profile_tool'] = {'stream':'CUDA events and Nsight Compute range replay','tune':'HTTP client timers','ncu':'Nsight Compute application-range replay'}.get(os.getenv('PERF_2X_MODE','stream'),'unknown')
 if resident:
     assert flash, 'resident GGUF requires PERF_SUITE=flash'
     manifest['precision'] = ('BF16-derived IQ2_XXS routed gate/up, Q2_0 routed down, native Q4_K_M remainder, IQ4_NL PLE' if resident_variant == 'mixed' else 'GSQ-RCO mixed ' + resident_variant + ' / IQ4_NL PLE' if resident_variant != 'bf16' else 'BF16 reference')
