@@ -104,6 +104,35 @@ always labels it unqualified, and never changes the strict default gate.
 
 [B64 final-round accounting](B64_ACCOUNTING.md): attention/KV1.410GB is the largest
 class; total2.613GB, conditional major-read budget25314tok/s. M32 offers no
-accepted improvement; M64 needs a stock oracle with the same prefix-cache state.
+accepted improvement; matched cold-prefix M64 controls also show no meaningful gain.
 Only tuning picked up unchanged by the existing capture-restore tool counts;
 `qualified` in Linux benchmark output means token parity, not image promotion.
+
+## Final high-batch round
+
+128/128, BF16 greedy, Linux OpenAI per-request HTTP including tokenization;
+one excluded warm repeat, then median3. Low batches use32 requests; high
+batches128. Each cell compares the same workload, precision and cache lifecycle.
+
+| Batch | Stock tok/s | Selected exact tok/s | Factor |
+|---|---:|---:|---:|
+| 1 | 756 | 760 | 1.005x |
+| 4 | 2339 | 2808 | 1.200x |
+| 16 | 6943 | 9211 | 1.327x |
+| 32 | 14461 | 14461 | 1.000x |
+| 64 | 21289 | 21289 | 1.000x |
+
+B1/B4/B16 retain the accepted capture-restore serving kernels (9408/9408 exact);
+B32/B64 select stock (43008/43008 exact), not the slower extended QK preset.
+Graph buckets: low1/4/16/64; B32 control1/4/16/32/64/128; best B64 control
+1/4/16/64. The new cold-B64 six-bucket pair is21228 ->21240 (28672/28672),
+not a meaningful gain. No new tuning is promoted without unchanged capture pickup;
+this round promotes none and claims no new native rate or OS comparison.
+
+No tested matched shape reaches2x. The largest matched HTTP median gain is
+**1.327x at B16**; using ledger's stronger native-HTTP7159.6 denominator gives
+1.286x, with a different boundary. These are measured BF16 greedy results for
+this model/workload/cache policy, not a proof that every algorithm is below2x.
+See [B64 class times, bytes and rejected controls](B64_ACCOUNTING.md): conditional
+read-only floor1.5324ms/41764tok/s, versus1.5031ms/42578 target; keeping other
+costs fixed gives25314tok/s, below the retained27267 external line. This lane stops.

@@ -34,12 +34,21 @@ budgets at the measured bandwidth and read volume, not a universal hardware ceil
 Existing Inductor ATEN/TRITON exhaustive search, FP32 accumulation, TF32 off,
 persistent TMA off: M32 gate **11840/14336**, rejected before timing. Existing
 QK/RoPE fusion at M32 is14336/14336 exact but **14152 vs stock14461tok/s**.
-Initial single-M64 candidates used a cold prefix cache, while the combined
-M32->M64 stock oracle had a warm prefix: those mismatch counts cannot establish
-numerical failure. A matched single-M64 stock control is required. No new tuning promoted.
+Matched cold-prefix M64 control: **21228tok/s**. Exhaustive search matches
+27456/28672: rejected before timing. Extended QK is28672/28672 exact,
+**21240tok/s** (+0.06%, no meaningful gain); disabling overlap is28672/28672
+exact, **17130tok/s**: slower. No new tuning promoted. Earlier single-M64
+mismatches against a combined M32->M64 warm-prefix oracle are withdrawn;
+the corrected comparisons use identical cold-cache lifecycles.
 Accepted low-batch kernels remain the capture-restore image's serving configuration;
 new Linux token-qualified rates alone cannot qualify a change for that image.
 
 Reproduce counters/timing: `bash serve/engine/account.sh UNIQUE_NAME 64 stock`;
 `account_table.py --batch 64` joins them. `triton-high-exhaustive` and
-`ENGINE_QK_BATCHES=32,64` are rejected experiment controls, not serving defaults.
+`ENGINE_QK_BATCHES=32,64` are experiment controls, not serving defaults.
+
+The remeasured vLLM0.32.0/Torch2.13 BF16 control captures FULL graphs at
+1/4/16/32/64/128: **20142tok/s** (one warm, median3). Its own repeated gate
+matches26366/28672; informational only, not admitted to the exact-token table.
+The external27267 line is retained. No new capture or OS speedup is claimed.
+Final matched-boundary choices and the operator conclusion are in [README](README.md).
