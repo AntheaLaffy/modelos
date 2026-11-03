@@ -489,9 +489,9 @@ A response from GSP or successful PCI enumeration is not launch acceptance.
 | Path | Preparation and ModelOS action | Required retained state / acceptance | Current evidence |
 | --- | --- | --- | --- |
 | L1: RM API | Record context/resource creation, mappings, cubin setup and submission memory on the full stack. Replay symbolically through the built-in direct-RM bridge; retain RM, omit libcuda and user frontends. | Fresh-boot resource creation; validated QMD/GPFIFO/USERD and memory visibility; checked execution and drain/free; then persistent request work. | Demonstrated 2026-11-01: a fresh kernel-only guest (no user space, no libcuda) replayed the recorded bring-up through the built-in RM, ran one persistent kernel for 441 steps and decoded Qwen3-0.6B with 320/320 tokens matching the CPU/FP32 reference ([L1 report](gpu-serve/l1.md)). Single CTA, one recorded trace; general replay and concurrency pending. |
-| L2: GSP RPC/MMIO | Record RM-to-GSP messages, replies, register accesses and the memory/DMA structures they reference. Replay the necessary state machine with matching firmware and a smaller control layer. | Dynamic replies, timers/IRQs, DMA addresses and reset/firmware state reconstructed safely. Any retained RM portion must be accounted for. | [Recorder and classification report](gpu-serve/l2.md): checked cubin runs on an instrumented full driver and exported traces; capture gaps remain, RM removal is zero, replay not implemented. |
-| K1: Linux preparation, normal kexec shutdown | Prepare compatible image/state under Linux; quiesce devices, preserve selected RAM, enter ModelOS, reinitialize through its own device path. | Validate retained data; reconstruct driver objects, mappings and GPU contents as needed. Record actual shutdown/reset branches and include their cost in recovery time. | [K report](gpu-serve/kexec.md): stock-to-stock KHO RAM continuity passes; ModelOS receiver fails final link. GPU K1 not run. |
-| K2: Linux preparation, live device-context adoption | Preserve compatible device/firmware context while changing kernels, with explicit old/new ownership transfer. | Retain all DMA-visible memory and translation dependencies; stop old owners; prove new RM/replayer adoption, stale-work exclusion and rollback behavior. | Same receiver-link prerequisite; no GPU adoption experiment or measured attach failure yet. |
+| L2: GSP RPC/MMIO | Record RM-to-GSP messages, replies, register accesses and the memory/DMA structures they reference. Replay the necessary state machine with matching firmware and a smaller control layer. | Dynamic replies, timers/IRQs, DMA addresses and reset/firmware state reconstructed safely. Any retained RM portion must be accounted for. | [Recorder and classification report](gpu-serve/l2.md): the three reported capture gaps are closed; a kernel-only guest runs the checked cubin with built-in RM, and GSP queue RAM with its 129 live PTEs is Linux-DMA-owned. Named RM text is 17.94% below native0 (82.06% remains); independent RM-free bootstrap is not qualified. |
+| K1: Linux preparation, normal kexec shutdown | Prepare compatible image/state under Linux; quiesce devices, preserve selected RAM, enter ModelOS, reinitialize through its own device path. | Validate retained data; reconstruct driver objects, mappings and GPU contents as needed. Record actual shutdown/reset branches and include their cost in recovery time. | [K report](gpu-serve/kexec.md): stock-to-stock KHO RAM continuity passes; the ModelOS receiver links, and GPU K1 passed 2026-11-01 (warm reinitialization, checked first token). |
+| K2: Linux preparation, live device-context adoption | Preserve compatible device/firmware context while changing kernels, with explicit old/new ownership transfer. | Retain all DMA-visible memory and translation dependencies; stop old owners; prove new RM/replayer adoption, stale-work exclusion and rollback behavior. | Measured negative: the new RM stops at its WPR2 guard with `NV_ERR_INVALID_STATE` (`0x40`) because WPR2 is already up. This is a source-bound rejection, not a claim that adoption is impossible. |
 
 For L1/L2, fresh guest boot and compatible reset state are the initial replay
 boundary. K is a separate experiment and must not inherit that fresh-reset
@@ -586,12 +586,11 @@ NVIDIA device adoption; the general source evidence is in
 [feasibility](research/feasibility.md#kexec-handover-and-live-update-orchestrator).
 The version-specific [K report](gpu-serve/kexec.md#versions-and-mechanism)
 confirms KHO in Linux 6.18.57, with a different API from newer documentation.
-Its stock-to-stock named-region RAM test passes. The current ModelOS receiver
-does not link when KHO pulls in removed debugfs/VFS and migration/rmap/LRU
-dependencies. A receiver-only integration preserving the kernel-only contract
-is still required; restoring user VM services is not the proposed fix
-([Q24], [Q26], [Q35]). No working ModelOS KHO/LUO or GPU handoff is inferred
-from the stock-kernel result.
+Its stock-to-stock named-region RAM test passes. The first ModelOS receiver did
+not link when KHO pulled in removed debugfs/VFS and migration/rmap/LRU
+dependencies; a receiver-only integration that keeps the kernel-only contract now
+links and passes GPU K1, without restoring user VM services ([Q24], [Q26], [Q35]).
+That is warm reinitialization with retained data, not live GPU-context adoption.
 
 Controlled runtime reinitialization is not recovery from arbitrary corruption
 of the privileged kernel. After a panic or uncertain device writes, retained
@@ -824,9 +823,11 @@ reconstructed execution (K1: weights, cubins, layouts and request state
 preserved; device resources rebuilt). Live **device-context adoption** (K2) is
 a separate claim; C2 is not called complete until K2 or an equivalent
 mechanism is demonstrated. Reported results always name which property they
-show. *Evidence:* KHO RAM handoff passes between two 6.18.57 kernels; no
-source shows NVIDIA GPU state surviving kexec, and the current ModelOS
-receiver does not even link yet (`gpu-serve/kexec.md`). *Reversal:* a working
+show. *Evidence:* KHO RAM handoff passes between two 6.18.57 kernels; K1
+passes on the ModelOS receiver, and retained-request kernel replacement has 15
+positive guests with 120 exact continuation tokens; live adoption (K2) is rejected at
+the WPR2 guard, and no source shows NVIDIA GPU state surviving kexec
+(`gpu-serve/kexec.md`). *Reversal:* a working
 K2 with measured resume time.
 
 **D3. GB10 execution.** The Spark/GB10 target runs ModelOS **natively on the
