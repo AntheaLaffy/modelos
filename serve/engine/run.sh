@@ -25,9 +25,12 @@ for filename in ('bench.py','sitecustomize.py'):shutil.copyfile(Path('serve/engi
 args=['/workspaces/venvs/perf-sglang/bin/python',str(code/'bench.py'),'--variant',variant,'--out','/workspaces/engine/runs/'+name,'--profile','--batches',batches,'--shapes',shapes]
 if reference:args+=['--reference',reference]
 features=set(features_csv.split(','))-{''}
-assert features <= {'row-warp','prefill-gate'}, features
+assert features <= {'row-warp','prefill-gate','warp-b4-o'}, features
 if 'row-warp' in features:args+=['--row-warp']
 if 'prefill-gate' in features:args+=['--prefill-gate']
+if 'warp-b4-o' in features:
+ assert 'row-warp' in features
+ args+=['--warp-b4','o']
 job='''set -euo pipefail
 export PATH=/workspaces/venvs/perf-sglang/bin:/usr/bin:/bin
 export LD_LIBRARY_PATH=/workspaces/venvs/perf-sglang/lib/python3.12/site-packages/nvidia/cu13/lib:/workspaces/venvs/perf-sglang/lib/python3.12/site-packages/torch/lib:/usr/lib
