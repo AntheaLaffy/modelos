@@ -104,14 +104,17 @@ Linux is the comparison baseline, and stock Linux is where kernels are developed
 hand-composed provider, the AlpinDale hybrid and DPS are controls. Running this image behind
 TCP is the current first priority; until then its numbers exclude prefill and TCP.
 
-The second scene (quote 64) is a large MoE, Qwen3.8-Flash-Next, with VRAM, RAM and disk tiers
-inside 32 GiB RAM and 32 GiB VRAM, on ModelOS. Capacity is the limit there, so it is where the
-OS's knowledge of model objects has the best chance to matter: the Image holds the tier map and
-the Instance owns residency, routing-driven prefetch and eviction. SGLang cannot run this within
-the limit, so its baseline is the best Linux user-space engine (llama.cpp today: 7.66 tok/s, 5.07 s
-TTFT at 2048/16, concurrency 4). Open: dynamic expert routing does not fit a static captured
-stream directly, expert compute on the CPU in a kernel-only OS, and a disk path without the page
-cache.
+The second scene (quotes 64-65) is a large MoE, Qwen3.8-Flash-Next (`qwen4_exp`, 48 layers, 512
+experts, top-10 routing, 125B main parameters, 6B active, about 51 GB of FP8 n-gram tables), with
+VRAM, RAM and disk tiers inside 32 GiB RAM and 32 GiB VRAM, on ModelOS. Capacity is the limit there,
+so it is where the OS's knowledge of model objects has the best chance to matter: the Image holds
+the tier map and the Instance owns residency, routing-driven prefetch and eviction. The baseline
+is Strata, the fleet's existing `local-small` engine, which already keeps hot experts in RAM and
+VRAM and the rest on the file tier: 156.6 serial and 128.0 parallel aggregate tok/s at 60.9 GiB RAM
+on g485 ([runbook](https://github.com/agent-sight/server-manage/blob/main/docs/runbooks/strata-nvfp4-rtx5090.md)).
+It has not yet been measured at 32 GiB RAM. llama.cpp (7.66 tok/s at 2048/16, concurrency 4) is only
+a control. Open: dynamic expert routing does not fit a static captured stream directly, expert
+compute on the CPU in a kernel-only OS, and a disk path without the page cache.
 
 ### OSDI-level work (quote 57)
 
