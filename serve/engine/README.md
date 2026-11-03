@@ -61,7 +61,8 @@ Rejected controls:
 | No clear gain | TMA selector, MLP fusion, KN packing |
 | B4 follow-ups | Gate warp 2778; gate exhaustive 2760; Lt down 2795 selects the original split-K16 cubin; split-K8 has no matching heuristic |
 | Unqualified | Broad prefill GEMM / FlashInfer GEMM token failures; persistent TMA prefill fault |
-| Head bounds | Norm/low-rank bounds retain at least 97.5% of vocabulary; no accelerated head adopted |
+| Head bounds | Norm/low-rank retain at least 97.5%; certified W8 screening passes B1 448/448 but HTTP 517 vs 760; B16 component .262 vs .199 ms. Rejected. |
+| Weight reuse | STANDALONE BF16 target / FP8 draft, windows5/4: 6864/7168; window4 + determinism: 5968/7168. No rate counts. |
 
 Optional warp dependency:
 
@@ -71,8 +72,15 @@ Optional warp dependency:
 Run bash serve/engine/run.sh NAME VARIANT REFERENCE_GATE BATCH_CSV SHAPE_CSV FEATURES.
 First run baseline for the stock oracle. Each job freezes its Python source;
 the wrapper holds /workspaces/gpu.lock and checks the GPU before/after the guest.
-Next: exact greedy head screening and fewer weight passes; stop GEMM-selection swaps.
+Blockers: host decisions in certified screening lose overlap; existing speculative verification fails the stock BF16 token oracle. No further GEMM-selection swaps.
 Keep at most one GPU job queued.
 
 B16 [decode accounting](ACCOUNTING.md): 1.522 ms GPU, 1.548 GB read at context 193;
 body / attention / head .768 / .317 / .188 ms. HTTP equivalent remains 1.737 ms.
+
+Rejected opt-in experiments are reproducible through `run.sh` features `certified-head`
+and `standalone-fp8` (`ENGINE_SPEC_TOKENS=4/5`, optional `ENGINE_SPEC_DETERMINISTIC=1`).
+The head composes upstream Marlin, BF16/FP32-safe bounds and original-row library
+verification with full fallback; sampling/logprobs keep complete logits.
+`head_component.py` uses retained real hidden states under /workspaces/engine.
+Defaults retain the accepted engine. See [accounting and rejected controls](ACCOUNTING.md).

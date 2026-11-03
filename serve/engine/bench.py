@@ -5,8 +5,17 @@ from pathlib import Path
 import aiohttp
 p=argparse.ArgumentParser();p.add_argument('--variant',choices=['baseline','triton-b16','triton-b16-kv2','triton-autotune','triton-b16-exhaustive','triton-b16-exhaustive-kv8'],required=True);p.add_argument('--out',type=Path,required=True);p.add_argument('--reference',type=Path);p.add_argument('--batches',default='16');p.add_argument('--shapes',default='128/128');p.add_argument('--profile',action='store_true');p.add_argument('--row-warp',action='store_true');p.add_argument('--prefill-gate',action='store_true');p.add_argument('--warp-b4',choices=['none','o'],default='none');p.add_argument('--qk-stock-fma',action='store_true');p.add_argument('--qkv-warp',action='store_true');a=p.parse_args();assert not a.qkv_warp or a.row_warp;assert a.warp_b4=='none' or a.row_warp;a.out.mkdir(parents=True,exist_ok=True)
 R=Path('/workspaces/repository');model='/workspaces/models/qwen3-0.6b/hf';python=sys.executable
+certified_head=os.environ.get('ENGINE_CERTIFIED_HEAD')=='1'
+standalone_fp8=os.environ.get('ENGINE_STANDALONE_FP8')=='1'
+if certified_head or standalone_fp8:assert a.reference is not None,'Experimental engine requires stock token oracle'
 cmd=[python,'-m','sglang.launch_server','--model-path',model,'--host','127.0.0.1','--port','8000','--dtype','bfloat16','--context-length','8192','--mem-fraction-static','0.85','--max-running-requests','128','--chunked-prefill-size','8192','--attention-backend','triton','--cuda-graph-bs-decode','1','4','16','64']
 if a.variant in ('triton-b16-kv2','triton-b16-exhaustive'):cmd+=['--triton-attention-num-kv-splits','2']
+if os.environ.get('ENGINE_STANDALONE_FP8')=='1':
+ window=int(os.environ.get('ENGINE_SPEC_TOKENS','5'));assert window>=2
+ cmd+=['--speculative-algorithm','STANDALONE','--speculative-draft-model-path',model,
+       '--speculative-draft-model-quantization','fp8','--speculative-num-steps',str(window-1),
+       '--speculative-eagle-topk','1','--speculative-num-draft-tokens',str(window)]
+ if os.environ.get('ENGINE_SPEC_DETERMINISTIC')=='1':cmd+=['--enable-deterministic-inference']
 env=os.environ.copy();env['ENGINE_MM']=a.variant;env['ENGINE_ROW_WARP']='1' if a.row_warp else '';env['ENGINE_PREFILL_GATE']='1' if a.prefill_gate else '';env['ENGINE_WARP_B4']=a.warp_b4;env['ENGINE_QKV_WARP']='1' if a.qkv_warp else '';env['ENGINE_QK_STOCK_FMA']='1' if a.qk_stock_fma else '';env['PYTHONPATH']=str(Path(__file__).parent)+(':/workspaces/engine/vendor/cutedsl' if a.row_warp else '');env['TORCHINDUCTOR_CACHE_DIR']='/workspaces/engine/cache/inductor';env['TRITON_CACHE_DIR']='/workspaces/engine/cache/triton'
 if a.qk_stock_fma:
  source=Path(sys.prefix)/'lib/python3.12/site-packages/sglang/kernels/jit/csrc/diffusion/qknorm_rope.cuh'
@@ -17,8 +26,11 @@ if a.qk_stock_fma:
  text=text.replace(add,'  return device::cast<T>(y_fp32 * sin + x_fp32 * cos);').replace(sub,'  return device::cast<T>(x_fp32 * cos - y_fp32 * sin);')
  header=a.out/'qknorm_rope_stock_fma.cuh';header.write_text(text)
  env['ENGINE_QK_HEADER']=str(header)
+if certified_head:env['ENGINE_HEAD_STATS']=str(a.out/'head-stats.json')
 async def main():
  gate={};result={'variant':a.variant,'server_command':cmd,'row_warp':a.row_warp,'prefill_gate':a.prefill_gate,'warp_b4':a.warp_b4,'qkv_warp':a.qkv_warp,'qk_stock_fma':a.qk_stock_fma,'boundary':'SGLang own HTTP benchmark, BF16, CUDA Graph; stock Linux 4 vCPU/24 GiB','qualified':False,'cache_policy':'flush after upstream warmup','rates':[]}
+ result['certified_head']=certified_head
+ result['standalone_fp8']=standalone_fp8
  with (a.out/'server.log').open('w')as log:
   server=subprocess.Popen(cmd,stdout=log,stderr=subprocess.STDOUT,env=env,start_new_session=True)
   try:
@@ -37,15 +49,18 @@ async def main():
     for batch in map(int,a.batches.split(',')):
      for case,c in enumerate(short+[timed]):
       output=64 if case<5 else 128
-      body={'input_ids':[c['input_ids']for _ in range(batch)],'sampling_params':{'temperature':0,'max_new_tokens':output,'ignore_eos':True},'return_logprob':True,'logprob_start_len':-1,'stream':False}
+      body={'input_ids':[c['input_ids']for _ in range(batch)],'sampling_params':{'temperature':0,'max_new_tokens':output,'ignore_eos':True},'return_logprob':not certified_head,'logprob_start_len':-1,'stream':False}
       async with session.post('http://127.0.0.1:8000/generate',json=body)as response:
        data=await response.json();assert response.status==200,data
       assert isinstance(data,list)and len(data)==batch
-      ids=[[int(v[1])for v in row['meta_info']['output_token_logprobs']]for row in data];assert all(len(row)==output for row in ids)
+      ids=([row['output_ids']for row in data]if certified_head else [[int(v[1])for v in row['meta_info']['output_token_logprobs']]for row in data]);assert all(len(row)==output for row in ids)
       gate[f'{batch}/{case}']=ids
     (a.out/'gate.json').write_text(json.dumps(gate)+'\n')
     if a.reference:
      expected=json.loads(a.reference.read_text());assert gate==expected,'Exact-token gate rejected candidate'
+    if certified_head:
+     head_stats=json.loads((a.out/'head-stats.json').read_text());assert head_stats['certified_calls']>0,head_stats
+     result['certified_head_gate_stats']=head_stats
     result['qualified']=True;result['checked_tokens']=sum(len(ids)for rows in gate.values()for ids in rows)
     print('ENGINE_TOKEN_GATE',a.variant,result['checked_tokens'],'exact',flush=True)
    # The installed SGLang CLI owns request generation, HTTP timing and throughput.

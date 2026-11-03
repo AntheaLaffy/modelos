@@ -1,5 +1,8 @@
 """Opt-in SGLang BF16 kernel selection with the stock path available."""
 import os
+if os.environ.get('ENGINE_CERTIFIED_HEAD') == '1':
+ import head_hook
+ head_hook.install()
 if os.environ.get('ENGINE_MM') in ('triton-b16','triton-b16-kv2','triton-autotune','triton-b16-exhaustive','triton-b16-exhaustive-kv8'):
  try:
   import torch

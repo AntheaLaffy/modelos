@@ -15,17 +15,18 @@ shutil.copyfile(p,'/workspaces/engine/data/ShareGPT.json')
 PY
 fi
 python3 - "$name" "$variant" "$reference" "$batches" "$shapes" "$features_csv" <<'PY'
-import shlex,sys,shutil
+import os,shlex,sys,shutil
 from pathlib import Path
 name,variant,reference,batches,shapes,features_csv=sys.argv[1:]
 assert name and '/' not in name and name not in ('.','..')
 code=Path('/workspaces/engine/jobs')/name
 code.mkdir(exist_ok=False)
-for filename in ('bench.py','sitecustomize.py'):shutil.copyfile(Path('serve/engine')/filename,code/filename)
+for filename in ('bench.py','sitecustomize.py','certified_head.py','head_hook.py'):shutil.copyfile(Path('serve/engine')/filename,code/filename)
 args=['/workspaces/venvs/perf-sglang/bin/python',str(code/'bench.py'),'--variant',variant,'--out','/workspaces/engine/runs/'+name,'--profile','--batches',batches,'--shapes',shapes]
 if reference:args+=['--reference',reference]
 features=set(features_csv.split(','))-{''}
-assert features <= {'row-warp','prefill-gate','warp-b4-o','qk-stock-fma','qkv-warp'}, features
+assert features <= {'row-warp','prefill-gate','warp-b4-o','qk-stock-fma','qkv-warp','certified-head','standalone-fp8'}, features
+assert not {'certified-head','standalone-fp8'} <= features, 'head hook supports a single model'
 if 'row-warp' in features:args+=['--row-warp']
 if 'prefill-gate' in features:args+=['--prefill-gate']
 if 'qkv-warp' in features:
@@ -42,7 +43,13 @@ export HOME=/workspaces/engine/home HF_HOME=/workspaces/engine/home/.cache/huggi
 export HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 PYTHONDONTWRITEBYTECODE=1 MAX_JOBS=4
 export CUDA_HOME=/workspaces/build/perf/cuda/nvidia/cu13
 export PATH=$CUDA_HOME/bin:$PATH
-'''+shlex.join(args)+'\n'
+'''
+if 'certified-head' in features:job+='export ENGINE_CERTIFIED_HEAD=1\n'
+if 'standalone-fp8' in features:
+ window=int(os.environ.get('ENGINE_SPEC_TOKENS','5'));assert window>=2
+ job+='export ENGINE_STANDALONE_FP8=1 ENGINE_SPEC_TOKENS='+str(window)+'\n'
+ if os.environ.get('ENGINE_SPEC_DETERMINISTIC')=='1':job+='export ENGINE_SPEC_DETERMINISTIC=1\n'
+job+=shlex.join(args)+'\n'
 Path('/workspaces/engine/jobs/'+name+'.sh').write_text(job)
 PY
 flock /workspaces/gpu.lock python3 serve/engine/guest.py "$name" "$base/jobs/$name.sh"
