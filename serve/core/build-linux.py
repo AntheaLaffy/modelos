@@ -28,15 +28,18 @@ shutil.copyfile(base/'bin/busybox',init/'bin/busybox');(init/'bin/busybox').chmo
 for name in ['sh','mount','insmod','mknod','awk','cat','poweroff','chroot','mkdir','env']:
     f=init/'bin'/name
     if not f.exists():f.symlink_to('busybox')
-for name in ['netfs','9pnet','9pnet_virtio','9p']:shutil.copyfile(base/(name+'.ko'),init/(name+'.ko'))
+for name in ['netfs','9pnet','9pnet_virtio','9p','drm','nvidia','nvidia-uvm']:shutil.copyfile(base/(name+'.ko'),init/(name+'.ko'))
 for path in Path('/workspaces/build/perf/root/usr/lib/modules/6.12.113+deb13-amd64/kernel').rglob('*.ko.xz'):
     if path.name in ['failover.ko.xz','net_failover.ko.xz','virtio_net.ko.xz']:
         (init/path.stem).write_bytes(lzma.decompress(path.read_bytes()))
 for name in ['dev','proc','sys','sysroot']:(init/name).mkdir(exist_ok=True)
 script=(repo/'serve/gpu-l1/throughput/thin-init.sh').read_text()
+for module in ['drm','nvidia','nvidia-uvm']:script=script.replace('/sysroot/'+module+'.ko','/'+module+'.ko')
 start=script.index('if [ "${L1_NO_RECORD:-0}"')
 script=script[:start]+'for m in failover net_failover virtio_net;do insmod /$m.ko || poweroff -f;done\n/bin/busybox ip link set eth0 up\n/bin/busybox ip addr add 10.0.2.15/24 dev eth0\n'+f'chroot /sysroot /usr/bin/taskset -c 0 {b}/server "$CORE_POLICY"\nstatus=$?\necho CORE_LINUX_EXIT=$status\npoweroff -f\n'
 script=script.replace('for arg in $(cat /proc/cmdline);do case "$arg" in','for arg in $(cat /proc/cmdline);do case "$arg" in\n modelos_core_policy=*) export CORE_POLICY=${arg#*=};;')
 (init/'init').write_text(script);(init/'init').chmod(0o755)
 subprocess.run(['bash','-c','cd "$1"; find . -print0 | cpio --null -o -H newc 2>/dev/null | gzip -n -1 > "$2"','bash',str(init),str(b/'init.cpio.gz')],check=True)
+manifest={'server':hashlib.file_digest((b/'server').open('rb'),'sha256').hexdigest(),'objects':hashlib.file_digest((src/'src/objects.rs').open('rb'),'sha256').hexdigest(),'bridge':hashlib.file_digest((src/'kernel.rs').open('rb'),'sha256').hexdigest(),'linux_source':hashlib.file_digest((root/'linux.c').open('rb'),'sha256').hexdigest(),'modules':graph['modules'],'model':model['original_sha256']}
+(b/'build.json').write_text(json.dumps(manifest,indent=2)+'\n')
 print('LINUX_CONTROL_BUILT',b)

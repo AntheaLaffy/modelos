@@ -49,7 +49,8 @@ flock /workspaces/gpu.lock python3 serve/core/smoke.py --linux --policy deadline
 
 Repeat the last two commands with `--policy round-robin` for the policy ablation.
 The smoke warms 128/128 once, checks a timed 128/128 request, then checks five
-short streams arriving together. Logs go to `/workspaces/logs/core/`, never Git.
+short streams arriving together on connections established before their scheduled
+sends. Logs go to `/workspaces/logs/core/`, never Git.
 This small cohort can reject a mechanism or catch regressions; it cannot certify
 P99 capacity, energy or the paper performance target.
 

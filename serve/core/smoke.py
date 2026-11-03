@@ -19,7 +19,7 @@ if a.linux:
     args[args.index('-kernel')+1]='/boot/vmlinuz-6.12.113+deb13-amd64'
     args[args.index('-append')+1]='console=ttyS0 panic=-1 efi=noruntime modelos_core_policy='+a.policy
     args+=['-initrd','/workspaces/build/core-linux-control/init.cpio.gz',
-        '-virtfs','local,path=/workspaces/build/gpu-serve/reference/root,mount_tag=reference,security_model=none,readonly=on',
+        '-virtfs','local,path=/workspaces/build/perf/root,mount_tag=reference,security_model=none,readonly=on',
         '-virtfs','local,path=/workspaces,mount_tag=workspace,security_model=none,readonly=on']
 out=Path('/workspaces/logs/core')/(time.strftime('%Y%m%dT%H%M%SZ',time.gmtime())+'-'+('linux-' if a.linux else 'modelos-')+a.policy);out.mkdir(parents=True)
 port=ns['port'];qmp=ns['qmp'];boot=out/'boot.log'
@@ -33,10 +33,10 @@ def exact(s,n):
         b+=v
     return b
 
-def request(case,request_id,due=None):
-    if due:time.sleep(max(0,due-time.monotonic()))
-    with socket.create_connection(('127.0.0.1',port),timeout=20) as s:
+def request(case,request_id,due=None,connected=None):
+    with (connected or socket.create_connection(('127.0.0.1',port),timeout=20)) as s:
         s.setsockopt(socket.IPPROTO_TCP,socket.TCP_NODELAY,1)
+        if due:time.sleep(max(0,due-time.monotonic()))
         ids=case['input_ids'];expected=case['output_ids'];times=[];got=[]
         start=time.monotonic();s.sendall(struct.pack('<IIIII',MAGIC,1,request_id,len(ids),len(expected))+struct.pack('<'+'I'*len(ids),*ids))
         while True:
@@ -56,12 +56,18 @@ def control(op):
         assert h==(MAGIC,17,999,0),h
 
 record={'policy':a.policy,'system':'linux' if a.linux else 'modelos','command':args,'image_sha256':hashlib.sha256(Path(args[args.index('-kernel')+1]).read_bytes()).hexdigest()}
+record['controller_sha256']=hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
+record['modules']={n:hashlib.sha256((Path('/workspaces/build/gpu-serve/throughput/alpin-hybrid')/n).read_bytes()).hexdigest() for n in ['parallel.cubin','prefill.cubin']}
+if a.linux:
+    record['control_build']=json.loads(Path('/workspaces/build/core-linux-control/build.json').read_text())
+    assert record['control_build']['server']==hashlib.sha256(Path('/workspaces/build/core-linux-control/server').read_bytes()).hexdigest()
 with boot.open('w') as log:
     vm=subprocess.Popen(args,stdin=subprocess.DEVNULL,stdout=log,stderr=subprocess.STDOUT)
     try:
         deadline=time.monotonic()+300
         while time.monotonic()<deadline and vm.poll() is None:
             text=boot.read_text(errors='replace')
+            if vm.poll() is not None:raise RuntimeError('guest exited before service readiness')
             if 'SERVE_READY port=7373' in text:break
             if 'Kernel panic' in text:raise RuntimeError('kernel panic')
             time.sleep(.2)
@@ -71,10 +77,13 @@ with boot.open('w') as log:
         shape=next(c for c in cases if len(c['input_ids'])==128 and len(c['output_ids'])==128)
         request(shape,1) # warmup, excluded from timed row
         record['b1']=request(shape,2)
-        due=time.monotonic()+.1
+        connected=[socket.create_connection(('127.0.0.1',port),timeout=20) for _ in short]
+        due=time.monotonic()+.2
         with concurrent.futures.ThreadPoolExecutor(max_workers=5) as pool:
-            record['mixed'] = list(pool.map(lambda x:request(x[1],10+x[0],due),enumerate(short)))
+            record['mixed'] = list(pool.map(lambda x:request(x[1],10+x[0],due,connected[x[0]]),enumerate(short)))
+        record['arrival_skew_seconds']=max(r['start'] for r in record['mixed'])-min(r['start'] for r in record['mixed'])
         record['stats']=control(3);assert record['stats']['live']==0 and record['stats']['admitted']==record['stats']['released']==7
+        assert record['stats']['peak']==5,'mixed cohort was not concurrently admitted'
         control(4)
         record['pass']=True
     except BaseException as e:
