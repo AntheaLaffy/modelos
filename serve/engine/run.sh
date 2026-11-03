@@ -25,9 +25,12 @@ for filename in ('bench.py','sitecustomize.py'):shutil.copyfile(Path('serve/engi
 args=['/workspaces/venvs/perf-sglang/bin/python',str(code/'bench.py'),'--variant',variant,'--out','/workspaces/engine/runs/'+name,'--profile','--batches',batches,'--shapes',shapes]
 if reference:args+=['--reference',reference]
 features=set(features_csv.split(','))-{''}
-assert features <= {'row-warp','prefill-gate','warp-b4-o','qk-stock-fma'}, features
+assert features <= {'row-warp','prefill-gate','warp-b4-o','qk-stock-fma','qkv-warp'}, features
 if 'row-warp' in features:args+=['--row-warp']
 if 'prefill-gate' in features:args+=['--prefill-gate']
+if 'qkv-warp' in features:
+ assert 'row-warp' in features
+ args+=['--qkv-warp']
 if 'qk-stock-fma' in features:args+=['--qk-stock-fma']
 if 'warp-b4-o' in features:
  assert 'row-warp' in features

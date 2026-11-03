@@ -1,4 +1,4 @@
-"""Opt-in experiment: existing Inductor/Triton GEMM for B16 BF16 linears."""
+"""Opt-in SGLang BF16 kernel selection with the stock path available."""
 import os
 if os.environ.get('ENGINE_MM') in ('triton-b16','triton-b16-kv2','triton-autotune','triton-b16-exhaustive','triton-b16-exhaustive-kv8'):
  try:
@@ -53,7 +53,19 @@ if os.environ.get('ENGINE_ROW_WARP')=='1':
   warp_tactics={}
   def apply_warp(self,layer,x,bias=None):
    global warp_kernel
-   if x.is_cuda and x.ndim==2 and (x.shape[0]==16 or (x.shape[0]==4 and os.environ.get('ENGINE_WARP_B4')=='o' and layer.weight.shape[1]==2048)) and x.dtype==torch.bfloat16 and layer.weight.dtype==torch.bfloat16 and x.stride()==(x.shape[1],1) and layer.weight.shape[0]<layer.weight.shape[1]:
+   if (
+    x.is_cuda and x.ndim==2 and x.dtype==torch.bfloat16
+    and layer.weight.dtype==torch.bfloat16 and x.stride()==(x.shape[1],1)
+    and (
+     (x.shape[0]==16 and layer.weight.shape[0]<layer.weight.shape[1])
+     or (x.shape[0]==4 and (
+      (os.environ.get('ENGINE_WARP_B4')=='o' and layer.weight.shape[1]==2048
+       and layer.weight.shape[0]<layer.weight.shape[1])
+      or (os.environ.get('ENGINE_QKV_WARP')=='1'
+          and layer.weight.shape[0]==4*layer.weight.shape[1])
+     ))
+    )
+   ):
     if warp_kernel is None:
      assert not torch.cuda.is_current_stream_capturing()
      assert torch.cuda.get_device_capability()==(12,0)
