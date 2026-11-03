@@ -47,6 +47,7 @@ fn instance(policy: Policy, batch: usize) -> Instance<Cpu> {
             max_sequence: 32,
             vocab: 100,
             max_batch: batch,
+            prefill_quantum: 64,
         },
     );
     image.validate(id).unwrap();
@@ -126,4 +127,25 @@ fn reject_before_live_allocation() {
     wrong.layout += 1;
     assert_eq!(image.validate(wrong), Err(Error::Invalid));
     assert_eq!(image.state(), ImageState::Rejected);
+}
+
+#[test]
+fn prefill_chunks_yield_to_admitted_decode_deadlines() {
+    let mut c = instance(Policy::Deadline, 1);
+    c.image.bounds.prefill_quantum = 4;
+    let mut events = [None; SLOTS];
+    let short = c.admit(admission(1, 1), &[1; 4]).unwrap();
+    let long = c.admit(admission(2, 1000), &[1; 16]).unwrap();
+    assert_eq!(c.advance(&mut events), Ok(1));
+    c.acknowledge(1, short, 1).unwrap();
+    assert_eq!(c.advance(&mut events), Ok(1));
+    assert_eq!(events[0].unwrap().handle, short);
+    c.acknowledge(1, short, 2).unwrap();
+    c.acknowledge(1, short, 2).unwrap();
+    for _ in 0..3 {
+        assert_eq!(c.advance(&mut events), Ok(0));
+    }
+    assert_eq!(c.advance(&mut events), Ok(1));
+    assert_eq!(events[0].unwrap().handle, long);
+    assert_eq!(c.accounting().steps, 6);
 }

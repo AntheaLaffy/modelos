@@ -71,6 +71,7 @@ pub struct Envelope {
     pub max_sequence: u32,
     pub vocab: u32,
     pub max_batch: usize,
+    pub prefill_quantum: u32,
 }
 pub struct Image {
     identity: Identity,
@@ -95,6 +96,7 @@ impl Image {
             || b.max_prompt == 0
             || b.max_output == 0
             || b.max_sequence < b.max_prompt
+            || b.prefill_quantum == 0
             || b.max_batch == 0
             || b.max_batch > SLOTS
             || b.weights_host > b.host
@@ -140,6 +142,7 @@ pub struct Work {
     pub count: u32,
 }
 #[derive(Clone, Copy, Debug)]
+#[repr(C)]
 pub struct Event {
     pub handle: Handle,
     pub request: u32,
@@ -182,6 +185,7 @@ impl Request {
     }
 }
 #[derive(Clone, Copy, Debug, Default)]
+#[repr(C)]
 pub struct Accounting {
     pub live: u64,
     pub host: u64,
@@ -397,7 +401,8 @@ impl<E: Engine> Instance<E> {
         let Some(first) = first else {
             return Ok(0);
         };
-        let phase = if self.requests[first].unwrap().position == 0 {
+        let phase = if self.requests[first].unwrap().position < self.requests[first].unwrap().prompt
+        {
             Phase::Prefill
         } else {
             Phase::Decode
@@ -417,7 +422,7 @@ impl<E: Engine> Instance<E> {
         for offset in 0..SLOTS {
             let i = (first + offset) % SLOTS;
             if let Some(r) = self.requests[i].filter(eligible) {
-                let p = if r.position == 0 {
+                let p = if r.position < r.prompt {
                     Phase::Prefill
                 } else {
                     Phase::Decode
@@ -449,17 +454,24 @@ impl<E: Engine> Instance<E> {
             self.state = InstanceState::Failed;
             return Err(Error::Quarantined);
         }
+        let mut emitted = 0;
         for (j, w) in batch[..n].iter().enumerate() {
             let r = self.requests[w.handle.slot as usize].as_mut().unwrap();
             r.position = if phase == Phase::Prefill {
-                r.prompt
+                r.position
+                    .saturating_add(self.image.bounds.prefill_quantum)
+                    .min(r.prompt)
             } else {
                 r.position + 1
             };
+            if r.position < r.prompt {
+                r.state = RequestState::Prefill;
+                continue;
+            }
             r.sequence += 1;
             r.token = output[j];
             r.state = RequestState::Completing;
-            events[j] = Some(Event {
+            events[emitted] = Some(Event {
                 handle: r.handle,
                 request: r.admission.request,
                 session: r.admission.session,
@@ -468,10 +480,11 @@ impl<E: Engine> Instance<E> {
                 terminal: r.sequence == r.admission.output,
                 cancelled: false,
             });
+            emitted += 1;
         }
         self.cursor = (first + 1) % SLOTS;
         self.accounting.steps += n as u64;
-        Ok(n)
+        Ok(emitted)
     }
     pub fn quiesce(&mut self) -> Result<()> {
         if self.state != InstanceState::Ready {
