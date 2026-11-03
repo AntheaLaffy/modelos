@@ -1,0 +1,1847 @@
+{
+  "profile": "dps-optimized",
+  "question": "Does the previously smoke-qualified RM projection support the qualified optimized DPS model without restoring pruned RM methods?",
+  "result": "Four fresh guests pass 7168 comparisons of the same 448 reference output positions; retained named RM text and GSP class/RM-RPC counts stay unchanged.",
+  "comparisons_per_guest": 1792,
+  "total_comparisons": 7168,
+  "unique_reference_positions": 448,
+  "prompts": 6,
+  "expected_output_ids_sha256": "db077980302ed4c7410f235ff629c531ff3d0d02621aaa7bbe7b45b4b29d215c",
+  "input_manifest": {
+    "format": "modelos-l2-dps-inputs",
+    "version": 1,
+    "project": "ac570cec6b884bf897366ed808d79fd8a2828c4c",
+    "smoke_project": "5d306454ca2906e3ff6b3b1b084e657180d541ab",
+    "engine_cubin_sha256": "ad2d7c716c0ba0996066528a4cd6df8fdc47948a69ef5527375d828f0360a321",
+    "engine_source_sha256": "5a79094d187cf8a1aa40cab4dd0ddd020a4ff2473ffb32f09a16ef184b76caaa",
+    "weights_sha256": "191b151da365da620a5e553dcf2ec8ea87bcd9e7af9c02505ec69cfd4cffbef0",
+    "weights_bytes": 1192235008,
+    "input_files": {
+      "compiler.json": "5b74bb2d76c46c8ec06ea5bd23e251d7b3d4f4e2d245d00494b004375be2c10d",
+      "decode.py": "034ab53780bbba0aa89d4a097b338184330b73c8cf5f1cda726ead4a4971c27e",
+      "dps_arch.cuh": "a03c91c922244ad30db8e9070aab7f8ae737654d76f9e10bc243dfbb7511b8f6",
+      "dps_scheduler.cuh": "955c76d2c06dad8df1653f14e308fbe5a619e0884b368b34916a25d10721c9ef",
+      "engine-artifacts.json": "3b9565fa9f8868c78d86ccc9bc8bcbb58af8af8209f1e7bc0e8e8d816811a746",
+      "graph.json": "dabebc0675a6834f2805c947c122788a05f34ce066f2aa1b840eb9947891cf2c",
+      "image.py": "210f7c7bf88c031a7f851f61f9fe0c02c3a08aff5198093546f1d0a6078005c3",
+      "launch-image.py": "0495d73299d6addeb9561abd0f44d16937e21254db3ef9c40f45c922e3e644b9",
+      "normalize.py": "69c7499a09d2b5fca2370d9b8e360e0eb42b5577ef3ce9041276ac3a1e918ec8",
+      "parallel.cu": "5a79094d187cf8a1aa40cab4dd0ddd020a4ff2473ffb32f09a16ef184b76caaa",
+      "parallel.cubin": "ad2d7c716c0ba0996066528a4cd6df8fdc47948a69ef5527375d828f0360a321",
+      "qwen-gpu.h": "e411153896fe4235b90f1e3b9a6ece5a01329b2424e6d35671004aab4b3993cb",
+      "reference-128.json": "774d65f40cc191a4fef35c3f68c155b343fef151ab2a86f9505f8b2d76ceff8c",
+      "reference.json": "5c8d7a5deca23806ac6fd88007797f55a9ee49f7f14752ad2316dae845414c06",
+      "smoke/decode.py": "034ab53780bbba0aa89d4a097b338184330b73c8cf5f1cda726ead4a4971c27e",
+      "smoke/image.py": "67b230aa08090aa2f46f7ceef94c3ac747a43c2a66deb0d0266fd7a9422e1e3b",
+      "smoke/normalize.py": "e0c0e68ec3f5b53ac09a6b04de141a347c070396052d864772eb089c44e17847",
+      "smoke/workload.json": "76e6ca31305e75ba05803177a932cd8d708cdee6982b9c56fd0f2efa64e667e2"
+    },
+    "engine": "Qwen DPS optimized FP16 B1; 170 CTAs, 320 threads; unmodified producer cubin",
+    "numerical_gate": "Five 64-output prompts and one 128/128 case, four repeats, 1792 token comparisons",
+    "producer": "/workspaces/megakernel/dps-optimized-native",
+    "weights_source": "/workspaces/megakernel/qwen3-fp16.bin",
+    "engine_section_proof": [
+      {
+        "entry": "qwen_dps_request",
+        "code_bytes": 349440,
+        "code_sha256": "7db8bf0d400fe46144dcf57ac02f5882d10bb85228c2af0dcf1c95d5d27b7706",
+        "constant2_bytes": 156,
+        "constant2_sha256": "f6aaa29b8e70dd74cf0d668de0b23db8d76232e0ffc011d8e533a9ebd7cf0601"
+      }
+    ],
+    "provenance": "Existing producer artifacts copied with hashes. No stock trace or removed raw directory regenerated."
+  },
+  "runs": {
+    "dps-initial": {
+      "driver": "985e1d865779601cc3414ff2091159530bda653f",
+      "kernel": "cac0b3390f26aecce2c75d5ccd521e2e6768e2aa",
+      "passed": true,
+      "cpu_created": 103,
+      "cpu_classes": 21,
+      "gsp_class_allocations": 62,
+      "gsp_alloc_failed": 0,
+      "counts": {
+        "sends": 177,
+        "replies": 193,
+        "reads": 1242570,
+        "writes": 20045,
+        "overflow": 0
+      },
+      "gmc_counts": null,
+      "control_windows": null,
+      "register_offsets": 17739,
+      "register_set_sha256": "9f833854a101f6fa0c6cbce051123ca0bdbbce5217e2e1f0239c56b175ef7355",
+      "control_opcodes": 57,
+      "core_compilation_products": 1101,
+      "named_rm_inventory": {
+        "variant": "dps-initial",
+        "core_defined_function_names": 13811,
+        "linked_core_function_names": 11679,
+        "linked_named_rm_text_bytes": 2723974,
+        "caveat": "Core-defined symbol names matched in final vmlinux; overlapping ranges counted once. Excludes unnamed or transformed code, data and firmware."
+      },
+      "artifacts": {
+        "vmlinux": {
+          "bytes": 110606216,
+          "sha256": "e0b9f8db7d2f10e0e63d2f199f39e360170615c166ee7302408d3e0afd78bf59",
+          "sections": {
+            ".text": 6101792,
+            ".rodata": 95472896,
+            ".data": 731040,
+            ".bss": 2867200
+          }
+        },
+        "bzImage": {
+          "bytes": 78472192,
+          "sha256": "ecab47fc20c546968983e723746870e8feee7e37abaec9c3d301d8b7f35e8e88",
+          "sections": {
+            ".text": 78454784,
+            ".rodata": 0,
+            ".data": 1024,
+            ".bss": 0
+          }
+        },
+        "nvidia-core.o": {
+          "bytes": 21613560,
+          "sha256": "144db48b0e0eb40b6d96f2495afbed91d4b3771a2565acf9a8cfbfd166ce82f4",
+          "sections": {
+            ".text": 3574503,
+            ".rodata": 9955718,
+            ".data": 54615,
+            ".bss": 32606
+          }
+        }
+      },
+      "host_after": {
+        "0000:02:00.0": {
+          "vendor": "0x10de",
+          "driver": "vfio-pci"
+        },
+        "0000:02:00.1": {
+          "vendor": "0x10de",
+          "driver": "vfio-pci"
+        },
+        "0000:00:0d.0": {
+          "vendor": "0x8086",
+          "driver": "vfio-pci"
+        },
+        "0000:00:0d.2": {
+          "vendor": "0x8086",
+          "driver": "vfio-pci"
+        }
+      },
+      "numerical": {
+        "variant": "dps-initial",
+        "driver": "985e1d865779601cc3414ff2091159530bda653f",
+        "kernel": "cac0b3390f26aecce2c75d5ccd521e2e6768e2aa",
+        "boot_sha256": "c7ba887cba639e3ca4b8adb1a21f823f1202fe0129dd38abeeef10612feac9bc",
+        "input_manifest": {
+          "format": "modelos-l2-dps-inputs",
+          "version": 1,
+          "project": "ac570cec6b884bf897366ed808d79fd8a2828c4c",
+          "smoke_project": "5d306454ca2906e3ff6b3b1b084e657180d541ab",
+          "engine_cubin_sha256": "ad2d7c716c0ba0996066528a4cd6df8fdc47948a69ef5527375d828f0360a321",
+          "engine_source_sha256": "5a79094d187cf8a1aa40cab4dd0ddd020a4ff2473ffb32f09a16ef184b76caaa",
+          "weights_sha256": "191b151da365da620a5e553dcf2ec8ea87bcd9e7af9c02505ec69cfd4cffbef0",
+          "weights_bytes": 1192235008,
+          "input_files": {
+            "compiler.json": "5b74bb2d76c46c8ec06ea5bd23e251d7b3d4f4e2d245d00494b004375be2c10d",
+            "decode.py": "034ab53780bbba0aa89d4a097b338184330b73c8cf5f1cda726ead4a4971c27e",
+            "dps_arch.cuh": "a03c91c922244ad30db8e9070aab7f8ae737654d76f9e10bc243dfbb7511b8f6",
+            "dps_scheduler.cuh": "955c76d2c06dad8df1653f14e308fbe5a619e0884b368b34916a25d10721c9ef",
+            "engine-artifacts.json": "3b9565fa9f8868c78d86ccc9bc8bcbb58af8af8209f1e7bc0e8e8d816811a746",
+            "graph.json": "dabebc0675a6834f2805c947c122788a05f34ce066f2aa1b840eb9947891cf2c",
+            "image.py": "210f7c7bf88c031a7f851f61f9fe0c02c3a08aff5198093546f1d0a6078005c3",
+            "launch-image.py": "0495d73299d6addeb9561abd0f44d16937e21254db3ef9c40f45c922e3e644b9",
+            "normalize.py": "69c7499a09d2b5fca2370d9b8e360e0eb42b5577ef3ce9041276ac3a1e918ec8",
+            "parallel.cu": "5a79094d187cf8a1aa40cab4dd0ddd020a4ff2473ffb32f09a16ef184b76caaa",
+            "parallel.cubin": "ad2d7c716c0ba0996066528a4cd6df8fdc47948a69ef5527375d828f0360a321",
+            "qwen-gpu.h": "e411153896fe4235b90f1e3b9a6ece5a01329b2424e6d35671004aab4b3993cb",
+            "reference-128.json": "774d65f40cc191a4fef35c3f68c155b343fef151ab2a86f9505f8b2d76ceff8c",
+            "reference.json": "5c8d7a5deca23806ac6fd88007797f55a9ee49f7f14752ad2316dae845414c06",
+            "smoke/decode.py": "034ab53780bbba0aa89d4a097b338184330b73c8cf5f1cda726ead4a4971c27e",
+            "smoke/image.py": "67b230aa08090aa2f46f7ceef94c3ac747a43c2a66deb0d0266fd7a9422e1e3b",
+            "smoke/normalize.py": "e0c0e68ec3f5b53ac09a6b04de141a347c070396052d864772eb089c44e17847",
+            "smoke/workload.json": "76e6ca31305e75ba05803177a932cd8d708cdee6982b9c56fd0f2efa64e667e2"
+          },
+          "engine": "Qwen DPS optimized FP16 B1; 170 CTAs, 320 threads; unmodified producer cubin",
+          "numerical_gate": "Five 64-output prompts and one 128/128 case, four repeats, 1792 token comparisons",
+          "producer": "/workspaces/megakernel/dps-optimized-native",
+          "weights_source": "/workspaces/megakernel/qwen3-fp16.bin",
+          "provenance": "Existing producer artifacts copied with hashes. No stock trace or removed raw directory regenerated."
+        },
+        "entry_audit": {
+          "file": "/tmp/modelos-l2-elf-pqc43vka/vmlinux",
+          "default_user_gdt": {
+            "4": "0x0",
+            "5": "0x0",
+            "6": "0x0"
+          },
+          "remaining_user_entry_symbols": [],
+          "cpu_syscall_return_instructions": [],
+          "kernel_iret_instructions": 6,
+          "definition": "Static final-ELF check, not a runtime transition counter or hardware proof. Kernel IRET remains for IRQ/NMI return."
+        },
+        "entry_audit_elf_sha256": "e0b9f8db7d2f10e0e63d2f199f39e360170615c166ee7302408d3e0afd78bf59",
+        "cpu_fp32_equal": true,
+        "token_comparisons": 1792,
+        "requests": 24,
+        "prompts": 6,
+        "repeats": 4,
+        "all_request_timings": [
+          {
+            "repeat": 0,
+            "case": 0,
+            "input": 26,
+            "output": 64,
+            "request_ns": 248736829,
+            "gpu_ns": 248079872,
+            "output_tokens_per_second": 257.30005587552137
+          },
+          {
+            "repeat": 0,
+            "case": 1,
+            "input": 23,
+            "output": 64,
+            "request_ns": 90957188,
+            "gpu_ns": 90945344,
+            "output_tokens_per_second": 703.6277330825135
+          },
+          {
+            "repeat": 0,
+            "case": 2,
+            "input": 25,
+            "output": 64,
+            "request_ns": 94215980,
+            "gpu_ns": 94202176,
+            "output_tokens_per_second": 679.2902860003154
+          },
+          {
+            "repeat": 0,
+            "case": 3,
+            "input": 26,
+            "output": 64,
+            "request_ns": 93693391,
+            "gpu_ns": 93679968,
+            "output_tokens_per_second": 683.0791298822774
+          },
+          {
+            "repeat": 0,
+            "case": 4,
+            "input": 26,
+            "output": 64,
+            "request_ns": 93636329,
+            "gpu_ns": 93622944,
+            "output_tokens_per_second": 683.4953984580067
+          },
+          {
+            "repeat": 0,
+            "case": 5,
+            "input": 128,
+            "output": 128,
+            "request_ns": 231746073,
+            "gpu_ns": 231737440,
+            "output_tokens_per_second": 552.3286688012184
+          },
+          {
+            "repeat": 1,
+            "case": 0,
+            "input": 26,
+            "output": 64,
+            "request_ns": 93785893,
+            "gpu_ns": 93772320,
+            "output_tokens_per_second": 682.4054018443904
+          },
+          {
+            "repeat": 1,
+            "case": 1,
+            "input": 23,
+            "output": 64,
+            "request_ns": 91132265,
+            "gpu_ns": 91119584,
+            "output_tokens_per_second": 702.2759721817514
+          },
+          {
+            "repeat": 1,
+            "case": 2,
+            "input": 25,
+            "output": 64,
+            "request_ns": 94301310,
+            "gpu_ns": 94288352,
+            "output_tokens_per_second": 678.6756196706069
+          },
+          {
+            "repeat": 1,
+            "case": 3,
+            "input": 26,
+            "output": 64,
+            "request_ns": 93731054,
+            "gpu_ns": 93718464,
+            "output_tokens_per_second": 682.8046551146219
+          },
+          {
+            "repeat": 1,
+            "case": 4,
+            "input": 26,
+            "output": 64,
+            "request_ns": 93789854,
+            "gpu_ns": 93776640,
+            "output_tokens_per_second": 682.3765820128049
+          },
+          {
+            "repeat": 1,
+            "case": 5,
+            "input": 128,
+            "output": 128,
+            "request_ns": 231900258,
+            "gpu_ns": 231890880,
+            "output_tokens_per_second": 551.9614385250059
+          },
+          {
+            "repeat": 2,
+            "case": 0,
+            "input": 26,
+            "output": 64,
+            "request_ns": 93679872,
+            "gpu_ns": 93666496,
+            "output_tokens_per_second": 683.1777054520313
+          },
+          {
+            "repeat": 2,
+            "case": 1,
+            "input": 23,
+            "output": 64,
+            "request_ns": 91093510,
+            "gpu_ns": 91080288,
+            "output_tokens_per_second": 702.5747498367338
+          },
+          {
+            "repeat": 2,
+            "case": 2,
+            "input": 25,
+            "output": 64,
+            "request_ns": 94324117,
+            "gpu_ns": 94311104,
+            "output_tokens_per_second": 678.5115200177278
+          },
+          {
+            "repeat": 2,
+            "case": 3,
+            "input": 26,
+            "output": 64,
+            "request_ns": 93797390,
+            "gpu_ns": 93783872,
+            "output_tokens_per_second": 682.3217575670283
+          },
+          {
+            "repeat": 2,
+            "case": 4,
+            "input": 26,
+            "output": 64,
+            "request_ns": 93720081,
+            "gpu_ns": 93706784,
+            "output_tokens_per_second": 682.8845997262849
+          },
+          {
+            "repeat": 2,
+            "case": 5,
+            "input": 128,
+            "output": 128,
+            "request_ns": 231959695,
+            "gpu_ns": 231951200,
+            "output_tokens_per_second": 551.8200047641898
+          },
+          {
+            "repeat": 3,
+            "case": 0,
+            "input": 26,
+            "output": 64,
+            "request_ns": 93736276,
+            "gpu_ns": 93723104,
+            "output_tokens_per_second": 682.7666164164661
+          },
+          {
+            "repeat": 3,
+            "case": 1,
+            "input": 23,
+            "output": 64,
+            "request_ns": 91090817,
+            "gpu_ns": 91078112,
+            "output_tokens_per_second": 702.5955206878867
+          },
+          {
+            "repeat": 3,
+            "case": 2,
+            "input": 25,
+            "output": 64,
+            "request_ns": 94257742,
+            "gpu_ns": 94244576,
+            "output_tokens_per_second": 678.9893184583183
+          },
+          {
+            "repeat": 3,
+            "case": 3,
+            "input": 26,
+            "output": 64,
+            "request_ns": 93748499,
+            "gpu_ns": 93735264,
+            "output_tokens_per_second": 682.6775967901096
+          },
+          {
+            "repeat": 3,
+            "case": 4,
+            "input": 26,
+            "output": 64,
+            "request_ns": 93806655,
+            "gpu_ns": 93793376,
+            "output_tokens_per_second": 682.2543667077779
+          },
+          {
+            "repeat": 3,
+            "case": 5,
+            "input": 128,
+            "output": 128,
+            "request_ns": 231966653,
+            "gpu_ns": 231957472,
+            "output_tokens_per_second": 551.8034525419479
+          }
+        ],
+        "functional_b1_128_128_median_output_tokens_per_second": 551.8200047641898,
+        "functional_b1_128_128_median_request_ns": 231959695,
+        "functional_b1_128_128_median_gpu_ns": 231951200,
+        "conditions": "Optimized Qwen DPS; FP16 weights; B1; 170 CTAs/320 threads; no TCP; 6-GiB/two-vCPU KVM guest; 24 serial requests. First repetition excluded from the three-repeat 128/128 timing median.",
+        "timing_limit": "Functional observation on a shared host. No matched current Linux/full-RM timing control, SLO, energy, or OS causal-speedup claim. Request duration includes submission/completion, excludes setup/weight upload.",
+        "cleanup": "Group destroyed before five explicit GPU VA unmaps; checked root free and watchdog completion. Device-owned GSP queue persists.",
+        "counts": {
+          "sends": 177,
+          "replies": 193,
+          "reads": 1242570,
+          "writes": 20045,
+          "overflow": 0
+        },
+        "cpu_created": 103,
+        "cpu_classes": 21,
+        "gsp_alloc_ok": 62,
+        "gsp_alloc_failed": 0,
+        "register_offsets": 17739,
+        "host_after": {
+          "0000:02:00.0": {
+            "vendor": "0x10de",
+            "driver": "vfio-pci"
+          },
+          "0000:02:00.1": {
+            "vendor": "0x10de",
+            "driver": "vfio-pci"
+          },
+          "0000:00:0d.0": {
+            "vendor": "0x8086",
+            "driver": "vfio-pci"
+          },
+          "0000:00:0d.2": {
+            "vendor": "0x8086",
+            "driver": "vfio-pci"
+          }
+        }
+      },
+      "actual_output_ids_sha256": "db077980302ed4c7410f235ff629c531ff3d0d02621aaa7bbe7b45b4b29d215c",
+      "archive": "/workspaces/traces/l2/native/dps-initial",
+      "evidence_hashes": {
+        "boot.log": "c7ba887cba639e3ca4b8adb1a21f823f1202fe0129dd38abeeef10612feac9bc",
+        "measurement.json": "1d466e5dc13fe76f892998565af43acbac68b0ec4df2ba2dac3f0ca5cd8c4f79",
+        "summary.json": "f4f42b394bb1a266352299b4f7f093a6505034f523780308cd84df9fefcb57cf",
+        "dps-evidence.json": "51da2ecc66ff2489d2e09cf4bdccbfa43e29889c80ae1ff79e83cca076820fa6",
+        "object-inventory.json": "a754ab0b83380eb84d767d125d849419f763da101e3c0230ca697b99748aea39",
+        "queue-evidence.json": "3618907a8d2abfe327662ae8f7fbf958294e7c6afd3e0d96b98e28d0f13d52a9"
+      }
+    },
+    "dps-pinned": {
+      "driver": "985e1d865779601cc3414ff2091159530bda653f",
+      "kernel": "cac0b3390f26aecce2c75d5ccd521e2e6768e2aa",
+      "passed": true,
+      "cpu_created": 103,
+      "cpu_classes": 21,
+      "gsp_class_allocations": 62,
+      "gsp_alloc_failed": 0,
+      "counts": {
+        "sends": 177,
+        "replies": 193,
+        "reads": 1243651,
+        "writes": 20089,
+        "overflow": 0
+      },
+      "gmc_counts": null,
+      "control_windows": null,
+      "register_offsets": 17739,
+      "register_set_sha256": "9f833854a101f6fa0c6cbce051123ca0bdbbce5217e2e1f0239c56b175ef7355",
+      "control_opcodes": 57,
+      "core_compilation_products": 1101,
+      "named_rm_inventory": {
+        "variant": "dps-pinned",
+        "core_defined_function_names": 13811,
+        "linked_core_function_names": 11679,
+        "linked_named_rm_text_bytes": 2723974,
+        "caveat": "Core-defined symbol names matched in final vmlinux; overlapping ranges counted once. Excludes unnamed or transformed code, data and firmware."
+      },
+      "artifacts": {
+        "vmlinux": {
+          "bytes": 110606216,
+          "sha256": "0992c6579963198a4b9a7d01af99f45ea01a2f753716ca550fd055bef774b05f",
+          "sections": {
+            ".text": 6101792,
+            ".rodata": 95472896,
+            ".data": 731040,
+            ".bss": 2867200
+          }
+        },
+        "bzImage": {
+          "bytes": 78472192,
+          "sha256": "6bbec202cc2bed41f4a426058c11f15f322c8c6bd2b8d31551af439c31325ca9",
+          "sections": {
+            ".text": 78454784,
+            ".rodata": 0,
+            ".data": 1024,
+            ".bss": 0
+          }
+        },
+        "nvidia-core.o": {
+          "bytes": 21613560,
+          "sha256": "144db48b0e0eb40b6d96f2495afbed91d4b3771a2565acf9a8cfbfd166ce82f4",
+          "sections": {
+            ".text": 3574503,
+            ".rodata": 9955718,
+            ".data": 54615,
+            ".bss": 32606
+          }
+        }
+      },
+      "host_after": {
+        "0000:02:00.0": {
+          "vendor": "0x10de",
+          "driver": "vfio-pci"
+        },
+        "0000:02:00.1": {
+          "vendor": "0x10de",
+          "driver": "vfio-pci"
+        },
+        "0000:00:0d.0": {
+          "vendor": "0x8086",
+          "driver": "vfio-pci"
+        },
+        "0000:00:0d.2": {
+          "vendor": "0x8086",
+          "driver": "vfio-pci"
+        }
+      },
+      "numerical": {
+        "variant": "dps-pinned",
+        "driver": "985e1d865779601cc3414ff2091159530bda653f",
+        "kernel": "cac0b3390f26aecce2c75d5ccd521e2e6768e2aa",
+        "boot_sha256": "ef10081430b49999cda7d1a2ef87427bc8717720014c2cb9dd6583a20fecd1a6",
+        "input_manifest": {
+          "format": "modelos-l2-dps-inputs",
+          "version": 1,
+          "project": "ac570cec6b884bf897366ed808d79fd8a2828c4c",
+          "smoke_project": "5d306454ca2906e3ff6b3b1b084e657180d541ab",
+          "engine_cubin_sha256": "ad2d7c716c0ba0996066528a4cd6df8fdc47948a69ef5527375d828f0360a321",
+          "engine_source_sha256": "5a79094d187cf8a1aa40cab4dd0ddd020a4ff2473ffb32f09a16ef184b76caaa",
+          "weights_sha256": "191b151da365da620a5e553dcf2ec8ea87bcd9e7af9c02505ec69cfd4cffbef0",
+          "weights_bytes": 1192235008,
+          "input_files": {
+            "compiler.json": "5b74bb2d76c46c8ec06ea5bd23e251d7b3d4f4e2d245d00494b004375be2c10d",
+            "decode.py": "034ab53780bbba0aa89d4a097b338184330b73c8cf5f1cda726ead4a4971c27e",
+            "dps_arch.cuh": "a03c91c922244ad30db8e9070aab7f8ae737654d76f9e10bc243dfbb7511b8f6",
+            "dps_scheduler.cuh": "955c76d2c06dad8df1653f14e308fbe5a619e0884b368b34916a25d10721c9ef",
+            "engine-artifacts.json": "3b9565fa9f8868c78d86ccc9bc8bcbb58af8af8209f1e7bc0e8e8d816811a746",
+            "graph.json": "dabebc0675a6834f2805c947c122788a05f34ce066f2aa1b840eb9947891cf2c",
+            "image.py": "210f7c7bf88c031a7f851f61f9fe0c02c3a08aff5198093546f1d0a6078005c3",
+            "launch-image.py": "0495d73299d6addeb9561abd0f44d16937e21254db3ef9c40f45c922e3e644b9",
+            "normalize.py": "69c7499a09d2b5fca2370d9b8e360e0eb42b5577ef3ce9041276ac3a1e918ec8",
+            "parallel.cu": "5a79094d187cf8a1aa40cab4dd0ddd020a4ff2473ffb32f09a16ef184b76caaa",
+            "parallel.cubin": "ad2d7c716c0ba0996066528a4cd6df8fdc47948a69ef5527375d828f0360a321",
+            "qwen-gpu.h": "e411153896fe4235b90f1e3b9a6ece5a01329b2424e6d35671004aab4b3993cb",
+            "reference-128.json": "774d65f40cc191a4fef35c3f68c155b343fef151ab2a86f9505f8b2d76ceff8c",
+            "reference.json": "5c8d7a5deca23806ac6fd88007797f55a9ee49f7f14752ad2316dae845414c06",
+            "smoke/decode.py": "034ab53780bbba0aa89d4a097b338184330b73c8cf5f1cda726ead4a4971c27e",
+            "smoke/image.py": "67b230aa08090aa2f46f7ceef94c3ac747a43c2a66deb0d0266fd7a9422e1e3b",
+            "smoke/normalize.py": "e0c0e68ec3f5b53ac09a6b04de141a347c070396052d864772eb089c44e17847",
+            "smoke/workload.json": "76e6ca31305e75ba05803177a932cd8d708cdee6982b9c56fd0f2efa64e667e2"
+          },
+          "engine": "Qwen DPS optimized FP16 B1; 170 CTAs, 320 threads; unmodified producer cubin",
+          "numerical_gate": "Five 64-output prompts and one 128/128 case, four repeats, 1792 token comparisons",
+          "producer": "/workspaces/megakernel/dps-optimized-native",
+          "weights_source": "/workspaces/megakernel/qwen3-fp16.bin",
+          "provenance": "Existing producer artifacts copied with hashes. No stock trace or removed raw directory regenerated."
+        },
+        "entry_audit": {
+          "file": "/tmp/modelos-l2-elf-8jzese5k/vmlinux",
+          "default_user_gdt": {
+            "4": "0x0",
+            "5": "0x0",
+            "6": "0x0"
+          },
+          "remaining_user_entry_symbols": [],
+          "cpu_syscall_return_instructions": [],
+          "kernel_iret_instructions": 6,
+          "definition": "Static final-ELF check, not a runtime transition counter or hardware proof. Kernel IRET remains for IRQ/NMI return."
+        },
+        "entry_audit_elf_sha256": "0992c6579963198a4b9a7d01af99f45ea01a2f753716ca550fd055bef774b05f",
+        "cpu_fp32_equal": true,
+        "token_comparisons": 1792,
+        "requests": 24,
+        "prompts": 6,
+        "repeats": 4,
+        "all_request_timings": [
+          {
+            "repeat": 0,
+            "case": 0,
+            "input": 26,
+            "output": 64,
+            "request_ns": 295869053,
+            "gpu_ns": 295236192,
+            "output_tokens_per_second": 216.31191012058974
+          },
+          {
+            "repeat": 0,
+            "case": 1,
+            "input": 23,
+            "output": 64,
+            "request_ns": 91038299,
+            "gpu_ns": 91029920,
+            "output_tokens_per_second": 703.0008326495644
+          },
+          {
+            "repeat": 0,
+            "case": 2,
+            "input": 25,
+            "output": 64,
+            "request_ns": 94244361,
+            "gpu_ns": 94235648,
+            "output_tokens_per_second": 679.0857226991013
+          },
+          {
+            "repeat": 0,
+            "case": 3,
+            "input": 26,
+            "output": 64,
+            "request_ns": 93732325,
+            "gpu_ns": 93723520,
+            "output_tokens_per_second": 682.7953963587269
+          },
+          {
+            "repeat": 0,
+            "case": 4,
+            "input": 26,
+            "output": 64,
+            "request_ns": 93738560,
+            "gpu_ns": 93729728,
+            "output_tokens_per_second": 682.749980370938
+          },
+          {
+            "repeat": 0,
+            "case": 5,
+            "input": 128,
+            "output": 128,
+            "request_ns": 231546991,
+            "gpu_ns": 231542368,
+            "output_tokens_per_second": 552.8035559745192
+          },
+          {
+            "repeat": 1,
+            "case": 0,
+            "input": 26,
+            "output": 64,
+            "request_ns": 93767969,
+            "gpu_ns": 93759040,
+            "output_tokens_per_second": 682.5358454761881
+          },
+          {
+            "repeat": 1,
+            "case": 1,
+            "input": 23,
+            "output": 64,
+            "request_ns": 91092120,
+            "gpu_ns": 91083232,
+            "output_tokens_per_second": 702.5854706202907
+          },
+          {
+            "repeat": 1,
+            "case": 2,
+            "input": 25,
+            "output": 64,
+            "request_ns": 94255324,
+            "gpu_ns": 94246560,
+            "output_tokens_per_second": 679.0067370624072
+          },
+          {
+            "repeat": 1,
+            "case": 3,
+            "input": 26,
+            "output": 64,
+            "request_ns": 93710390,
+            "gpu_ns": 93701536,
+            "output_tokens_per_second": 682.955219800067
+          },
+          {
+            "repeat": 1,
+            "case": 4,
+            "input": 26,
+            "output": 64,
+            "request_ns": 93752795,
+            "gpu_ns": 93744096,
+            "output_tokens_per_second": 682.6463147045376
+          },
+          {
+            "repeat": 1,
+            "case": 5,
+            "input": 128,
+            "output": 128,
+            "request_ns": 231587906,
+            "gpu_ns": 231582816,
+            "output_tokens_per_second": 552.7058912998677
+          },
+          {
+            "repeat": 2,
+            "case": 0,
+            "input": 26,
+            "output": 64,
+            "request_ns": 93749381,
+            "gpu_ns": 93739712,
+            "output_tokens_per_second": 682.6711741168723
+          },
+          {
+            "repeat": 2,
+            "case": 1,
+            "input": 23,
+            "output": 64,
+            "request_ns": 91113380,
+            "gpu_ns": 91104608,
+            "output_tokens_per_second": 702.4215323808644
+          },
+          {
+            "repeat": 2,
+            "case": 2,
+            "input": 25,
+            "output": 64,
+            "request_ns": 94273755,
+            "gpu_ns": 94264864,
+            "output_tokens_per_second": 678.8739877816472
+          },
+          {
+            "repeat": 2,
+            "case": 3,
+            "input": 26,
+            "output": 64,
+            "request_ns": 93690081,
+            "gpu_ns": 93681184,
+            "output_tokens_per_second": 683.1032625534821
+          },
+          {
+            "repeat": 2,
+            "case": 4,
+            "input": 26,
+            "output": 64,
+            "request_ns": 93724682,
+            "gpu_ns": 93715776,
+            "output_tokens_per_second": 682.851076517923
+          },
+          {
+            "repeat": 2,
+            "case": 5,
+            "input": 128,
+            "output": 128,
+            "request_ns": 231758596,
+            "gpu_ns": 231753952,
+            "output_tokens_per_second": 552.2988239020916
+          },
+          {
+            "repeat": 3,
+            "case": 0,
+            "input": 26,
+            "output": 64,
+            "request_ns": 93888753,
+            "gpu_ns": 93880096,
+            "output_tokens_per_second": 681.6577913224601
+          },
+          {
+            "repeat": 3,
+            "case": 1,
+            "input": 23,
+            "output": 64,
+            "request_ns": 91194024,
+            "gpu_ns": 91185184,
+            "output_tokens_per_second": 701.8003723577326
+          },
+          {
+            "repeat": 3,
+            "case": 2,
+            "input": 25,
+            "output": 64,
+            "request_ns": 94409908,
+            "gpu_ns": 94401056,
+            "output_tokens_per_second": 677.8949514493754
+          },
+          {
+            "repeat": 3,
+            "case": 3,
+            "input": 26,
+            "output": 64,
+            "request_ns": 93898824,
+            "gpu_ns": 93889504,
+            "output_tokens_per_second": 681.5846809753443
+          },
+          {
+            "repeat": 3,
+            "case": 4,
+            "input": 26,
+            "output": 64,
+            "request_ns": 93873477,
+            "gpu_ns": 93864192,
+            "output_tokens_per_second": 681.7687172703745
+          },
+          {
+            "repeat": 3,
+            "case": 5,
+            "input": 128,
+            "output": 128,
+            "request_ns": 231873899,
+            "gpu_ns": 231868832,
+            "output_tokens_per_second": 552.0241844900361
+          }
+        ],
+        "functional_b1_128_128_median_output_tokens_per_second": 552.2988239020916,
+        "functional_b1_128_128_median_request_ns": 231758596,
+        "functional_b1_128_128_median_gpu_ns": 231753952,
+        "conditions": "Optimized Qwen DPS; FP16 weights; B1; 170 CTAs/320 threads; no TCP; 6-GiB/two-vCPU KVM guest; 24 serial requests. First repetition excluded from the three-repeat 128/128 timing median.",
+        "timing_limit": "Functional observation on a shared host. No matched current Linux/full-RM timing control, SLO, energy, or OS causal-speedup claim. Request duration includes submission/completion, excludes setup/weight upload.",
+        "cleanup": "Group destroyed before five explicit GPU VA unmaps; checked root free and watchdog completion. Device-owned GSP queue persists.",
+        "counts": {
+          "sends": 177,
+          "replies": 193,
+          "reads": 1243651,
+          "writes": 20089,
+          "overflow": 0
+        },
+        "cpu_created": 103,
+        "cpu_classes": 21,
+        "gsp_alloc_ok": 62,
+        "gsp_alloc_failed": 0,
+        "register_offsets": 17739,
+        "host_after": {
+          "0000:02:00.0": {
+            "vendor": "0x10de",
+            "driver": "vfio-pci"
+          },
+          "0000:02:00.1": {
+            "vendor": "0x10de",
+            "driver": "vfio-pci"
+          },
+          "0000:00:0d.0": {
+            "vendor": "0x8086",
+            "driver": "vfio-pci"
+          },
+          "0000:00:0d.2": {
+            "vendor": "0x8086",
+            "driver": "vfio-pci"
+          }
+        }
+      },
+      "actual_output_ids_sha256": "db077980302ed4c7410f235ff629c531ff3d0d02621aaa7bbe7b45b4b29d215c",
+      "archive": "/workspaces/traces/l2/native/dps-pinned",
+      "evidence_hashes": {
+        "boot.log": "ef10081430b49999cda7d1a2ef87427bc8717720014c2cb9dd6583a20fecd1a6",
+        "measurement.json": "6dfdb7e514fb2d83b217a2d734a332ba98a184c82385ef6123254e486220025d",
+        "summary.json": "9ec3505e2876cdacf001a9a66a528eebe0bd896e439b001b6900ccde9af9be63",
+        "dps-evidence.json": "ff22207225b014acabe00055cd6285c60ad3b121dd432aec0138cc77ab63f0f0",
+        "object-inventory.json": "1c007579c3faf661b5918a221a38de2f2521f850d281a1fe9a8ae3ffba4c9d0e",
+        "queue-evidence.json": "ff6c3f838eeb40c158d3dfa990550b19555b0eb37ede229f57be9a1e5c4be862"
+      }
+    },
+    "dps-windows": {
+      "driver": "0691323205c8f87f94aecf5ca4cc88d7d02f4674",
+      "kernel": "4a74818cd2084ca8fa0ee85a60348ca2f86dbca6",
+      "passed": true,
+      "cpu_created": 103,
+      "cpu_classes": 21,
+      "gsp_class_allocations": 62,
+      "gsp_alloc_failed": 0,
+      "counts": {
+        "sends": 177,
+        "replies": 193,
+        "reads": 1236639,
+        "writes": 20098,
+        "overflow": 0
+      },
+      "gmc_counts": null,
+      "control_windows": [
+        {
+          "name": "prepare",
+          "sends": 0,
+          "replies": 0,
+          "rm_reads": 0,
+          "rm_writes": 0,
+          "elapsed_ns": 16476687
+        },
+        {
+          "name": "upload",
+          "sends": 0,
+          "replies": 0,
+          "rm_reads": 51,
+          "rm_writes": 459,
+          "elapsed_ns": 51764586313
+        },
+        {
+          "name": "requests",
+          "sends": 0,
+          "replies": 0,
+          "rm_reads": 2,
+          "rm_writes": 18,
+          "elapsed_ns": 2925151702
+        }
+      ],
+      "register_offsets": 17739,
+      "register_set_sha256": "9f833854a101f6fa0c6cbce051123ca0bdbbce5217e2e1f0239c56b175ef7355",
+      "control_opcodes": 57,
+      "core_compilation_products": 1101,
+      "named_rm_inventory": {
+        "variant": "dps-windows",
+        "core_defined_function_names": 13811,
+        "linked_core_function_names": 11679,
+        "linked_named_rm_text_bytes": 2723974,
+        "caveat": "Core-defined symbol names matched in final vmlinux; overlapping ranges counted once. Excludes unnamed or transformed code, data and firmware."
+      },
+      "artifacts": {
+        "vmlinux": {
+          "bytes": 110606304,
+          "sha256": "c6d106f14bf7f0c8f3a8cd0b7d24035763036787ce71e14b99ea73a76f45446c",
+          "sections": {
+            ".text": 6102208,
+            ".rodata": 95473024,
+            ".data": 731040,
+            ".bss": 2867200
+          }
+        },
+        "bzImage": {
+          "bytes": 78472192,
+          "sha256": "bfcc846412428e2f33e689665bb3a97d7618271394b2915627ed5c516c0073a6",
+          "sections": {
+            ".text": 78454784,
+            ".rodata": 0,
+            ".data": 1024,
+            ".bss": 0
+          }
+        },
+        "nvidia-core.o": {
+          "bytes": 21613560,
+          "sha256": "144db48b0e0eb40b6d96f2495afbed91d4b3771a2565acf9a8cfbfd166ce82f4",
+          "sections": {
+            ".text": 3574503,
+            ".rodata": 9955718,
+            ".data": 54615,
+            ".bss": 32606
+          }
+        }
+      },
+      "host_after": {
+        "0000:02:00.0": {
+          "vendor": "0x10de",
+          "driver": "vfio-pci"
+        },
+        "0000:02:00.1": {
+          "vendor": "0x10de",
+          "driver": "vfio-pci"
+        },
+        "0000:00:0d.0": {
+          "vendor": "0x8086",
+          "driver": "vfio-pci"
+        },
+        "0000:00:0d.2": {
+          "vendor": "0x8086",
+          "driver": "vfio-pci"
+        }
+      },
+      "numerical": {
+        "variant": "dps-windows",
+        "driver": "0691323205c8f87f94aecf5ca4cc88d7d02f4674",
+        "kernel": "4a74818cd2084ca8fa0ee85a60348ca2f86dbca6",
+        "boot_sha256": "f40e2941768024dfc12dd150777ce386013160300263166e93a2e1042574a254",
+        "input_manifest": {
+          "format": "modelos-l2-dps-inputs",
+          "version": 1,
+          "project": "ac570cec6b884bf897366ed808d79fd8a2828c4c",
+          "smoke_project": "5d306454ca2906e3ff6b3b1b084e657180d541ab",
+          "engine_cubin_sha256": "ad2d7c716c0ba0996066528a4cd6df8fdc47948a69ef5527375d828f0360a321",
+          "engine_source_sha256": "5a79094d187cf8a1aa40cab4dd0ddd020a4ff2473ffb32f09a16ef184b76caaa",
+          "weights_sha256": "191b151da365da620a5e553dcf2ec8ea87bcd9e7af9c02505ec69cfd4cffbef0",
+          "weights_bytes": 1192235008,
+          "input_files": {
+            "compiler.json": "5b74bb2d76c46c8ec06ea5bd23e251d7b3d4f4e2d245d00494b004375be2c10d",
+            "decode.py": "034ab53780bbba0aa89d4a097b338184330b73c8cf5f1cda726ead4a4971c27e",
+            "dps_arch.cuh": "a03c91c922244ad30db8e9070aab7f8ae737654d76f9e10bc243dfbb7511b8f6",
+            "dps_scheduler.cuh": "955c76d2c06dad8df1653f14e308fbe5a619e0884b368b34916a25d10721c9ef",
+            "engine-artifacts.json": "3b9565fa9f8868c78d86ccc9bc8bcbb58af8af8209f1e7bc0e8e8d816811a746",
+            "graph.json": "dabebc0675a6834f2805c947c122788a05f34ce066f2aa1b840eb9947891cf2c",
+            "image.py": "210f7c7bf88c031a7f851f61f9fe0c02c3a08aff5198093546f1d0a6078005c3",
+            "launch-image.py": "0495d73299d6addeb9561abd0f44d16937e21254db3ef9c40f45c922e3e644b9",
+            "normalize.py": "69c7499a09d2b5fca2370d9b8e360e0eb42b5577ef3ce9041276ac3a1e918ec8",
+            "parallel.cu": "5a79094d187cf8a1aa40cab4dd0ddd020a4ff2473ffb32f09a16ef184b76caaa",
+            "parallel.cubin": "ad2d7c716c0ba0996066528a4cd6df8fdc47948a69ef5527375d828f0360a321",
+            "qwen-gpu.h": "e411153896fe4235b90f1e3b9a6ece5a01329b2424e6d35671004aab4b3993cb",
+            "reference-128.json": "774d65f40cc191a4fef35c3f68c155b343fef151ab2a86f9505f8b2d76ceff8c",
+            "reference.json": "5c8d7a5deca23806ac6fd88007797f55a9ee49f7f14752ad2316dae845414c06",
+            "smoke/decode.py": "034ab53780bbba0aa89d4a097b338184330b73c8cf5f1cda726ead4a4971c27e",
+            "smoke/image.py": "67b230aa08090aa2f46f7ceef94c3ac747a43c2a66deb0d0266fd7a9422e1e3b",
+            "smoke/normalize.py": "e0c0e68ec3f5b53ac09a6b04de141a347c070396052d864772eb089c44e17847",
+            "smoke/workload.json": "76e6ca31305e75ba05803177a932cd8d708cdee6982b9c56fd0f2efa64e667e2"
+          },
+          "engine": "Qwen DPS optimized FP16 B1; 170 CTAs, 320 threads; unmodified producer cubin",
+          "numerical_gate": "Five 64-output prompts and one 128/128 case, four repeats, 1792 token comparisons",
+          "producer": "/workspaces/megakernel/dps-optimized-native",
+          "weights_source": "/workspaces/megakernel/qwen3-fp16.bin",
+          "engine_section_proof": [
+            {
+              "entry": "qwen_dps_request",
+              "code_bytes": 349440,
+              "code_sha256": "7db8bf0d400fe46144dcf57ac02f5882d10bb85228c2af0dcf1c95d5d27b7706",
+              "constant2_bytes": 156,
+              "constant2_sha256": "f6aaa29b8e70dd74cf0d668de0b23db8d76232e0ffc011d8e533a9ebd7cf0601"
+            }
+          ],
+          "provenance": "Existing producer artifacts copied with hashes. No stock trace or removed raw directory regenerated."
+        },
+        "entry_audit": {
+          "file": "/tmp/modelos-l2-elf-hk0g6lx3/vmlinux",
+          "default_user_gdt": {
+            "4": "0x0",
+            "5": "0x0",
+            "6": "0x0"
+          },
+          "remaining_user_entry_symbols": [],
+          "cpu_syscall_return_instructions": [],
+          "kernel_iret_instructions": 6,
+          "definition": "Static final-ELF check, not a runtime transition counter or hardware proof. Kernel IRET remains for IRQ/NMI return."
+        },
+        "entry_audit_elf_sha256": "c6d106f14bf7f0c8f3a8cd0b7d24035763036787ce71e14b99ea73a76f45446c",
+        "cpu_fp32_equal": true,
+        "token_comparisons": 1792,
+        "requests": 24,
+        "prompts": 6,
+        "repeats": 4,
+        "all_request_timings": [
+          {
+            "repeat": 0,
+            "case": 0,
+            "input": 26,
+            "output": 64,
+            "request_ns": 229394204,
+            "gpu_ns": 228743936,
+            "output_tokens_per_second": 278.9957151663692
+          },
+          {
+            "repeat": 0,
+            "case": 1,
+            "input": 23,
+            "output": 64,
+            "request_ns": 90899237,
+            "gpu_ns": 90891040,
+            "output_tokens_per_second": 704.0763169442225
+          },
+          {
+            "repeat": 0,
+            "case": 2,
+            "input": 25,
+            "output": 64,
+            "request_ns": 94075644,
+            "gpu_ns": 94066496,
+            "output_tokens_per_second": 680.3036075947564
+          },
+          {
+            "repeat": 0,
+            "case": 3,
+            "input": 26,
+            "output": 64,
+            "request_ns": 93525041,
+            "gpu_ns": 93516032,
+            "output_tokens_per_second": 684.3087082955676
+          },
+          {
+            "repeat": 0,
+            "case": 4,
+            "input": 26,
+            "output": 64,
+            "request_ns": 93489379,
+            "gpu_ns": 93479936,
+            "output_tokens_per_second": 684.5697413392809
+          },
+          {
+            "repeat": 0,
+            "case": 5,
+            "input": 128,
+            "output": 128,
+            "request_ns": 231845993,
+            "gpu_ns": 231841088,
+            "output_tokens_per_second": 552.0906285406451
+          },
+          {
+            "repeat": 1,
+            "case": 0,
+            "input": 26,
+            "output": 64,
+            "request_ns": 93537133,
+            "gpu_ns": 93527968,
+            "output_tokens_per_second": 684.220244381448
+          },
+          {
+            "repeat": 1,
+            "case": 1,
+            "input": 23,
+            "output": 64,
+            "request_ns": 90940068,
+            "gpu_ns": 90931200,
+            "output_tokens_per_second": 703.7601951210329
+          },
+          {
+            "repeat": 1,
+            "case": 2,
+            "input": 25,
+            "output": 64,
+            "request_ns": 94054904,
+            "gpu_ns": 94046112,
+            "output_tokens_per_second": 680.4536210041744
+          },
+          {
+            "repeat": 1,
+            "case": 3,
+            "input": 26,
+            "output": 64,
+            "request_ns": 93490272,
+            "gpu_ns": 93481472,
+            "output_tokens_per_second": 684.5632024688088
+          },
+          {
+            "repeat": 1,
+            "case": 4,
+            "input": 26,
+            "output": 64,
+            "request_ns": 93538588,
+            "gpu_ns": 93529632,
+            "output_tokens_per_second": 684.209601282414
+          },
+          {
+            "repeat": 1,
+            "case": 5,
+            "input": 128,
+            "output": 128,
+            "request_ns": 231817838,
+            "gpu_ns": 231813120,
+            "output_tokens_per_second": 552.1576816707263
+          },
+          {
+            "repeat": 2,
+            "case": 0,
+            "input": 26,
+            "output": 64,
+            "request_ns": 93521415,
+            "gpu_ns": 93512352,
+            "output_tokens_per_second": 684.3352402227874
+          },
+          {
+            "repeat": 2,
+            "case": 1,
+            "input": 23,
+            "output": 64,
+            "request_ns": 90893796,
+            "gpu_ns": 90884672,
+            "output_tokens_per_second": 704.1184637068079
+          },
+          {
+            "repeat": 2,
+            "case": 2,
+            "input": 25,
+            "output": 64,
+            "request_ns": 94063222,
+            "gpu_ns": 94054464,
+            "output_tokens_per_second": 680.393448568028
+          },
+          {
+            "repeat": 2,
+            "case": 3,
+            "input": 26,
+            "output": 64,
+            "request_ns": 93486204,
+            "gpu_ns": 93477024,
+            "output_tokens_per_second": 684.5929908545651
+          },
+          {
+            "repeat": 2,
+            "case": 4,
+            "input": 26,
+            "output": 64,
+            "request_ns": 93515448,
+            "gpu_ns": 93506528,
+            "output_tokens_per_second": 684.3789060391391
+          },
+          {
+            "repeat": 2,
+            "case": 5,
+            "input": 128,
+            "output": 128,
+            "request_ns": 231801160,
+            "gpu_ns": 231796064,
+            "output_tokens_per_second": 552.1974091932931
+          },
+          {
+            "repeat": 3,
+            "case": 0,
+            "input": 26,
+            "output": 64,
+            "request_ns": 93472894,
+            "gpu_ns": 93464192,
+            "output_tokens_per_second": 684.6904729407437
+          },
+          {
+            "repeat": 3,
+            "case": 1,
+            "input": 23,
+            "output": 64,
+            "request_ns": 90886909,
+            "gpu_ns": 90877856,
+            "output_tokens_per_second": 704.171818627917
+          },
+          {
+            "repeat": 3,
+            "case": 2,
+            "input": 25,
+            "output": 64,
+            "request_ns": 94054876,
+            "gpu_ns": 94045952,
+            "output_tokens_per_second": 680.4538235742292
+          },
+          {
+            "repeat": 3,
+            "case": 3,
+            "input": 26,
+            "output": 64,
+            "request_ns": 93565533,
+            "gpu_ns": 93556384,
+            "output_tokens_per_second": 684.0125626174759
+          },
+          {
+            "repeat": 3,
+            "case": 4,
+            "input": 26,
+            "output": 64,
+            "request_ns": 93527741,
+            "gpu_ns": 93518912,
+            "output_tokens_per_second": 684.28895337053
+          },
+          {
+            "repeat": 3,
+            "case": 5,
+            "input": 128,
+            "output": 128,
+            "request_ns": 231747254,
+            "gpu_ns": 231741920,
+            "output_tokens_per_second": 552.3258540962044
+          }
+        ],
+        "functional_b1_128_128_median_output_tokens_per_second": 552.1974091932931,
+        "functional_b1_128_128_median_request_ns": 231801160,
+        "functional_b1_128_128_median_gpu_ns": 231796064,
+        "conditions": "Optimized Qwen DPS; FP16 weights; B1; 170 CTAs/320 threads; no TCP; 6-GiB/two-vCPU KVM guest; 24 serial requests. First repetition excluded from the three-repeat 128/128 timing median.",
+        "timing_limit": "Functional observation on a shared host. No matched current Linux/full-RM timing control, SLO, energy, or OS causal-speedup claim. Request duration includes submission/completion, excludes setup/weight upload.",
+        "cleanup": "Group destroyed before five explicit GPU VA unmaps; checked root free and watchdog completion. Device-owned GSP queue persists.",
+        "control_windows": [
+          {
+            "name": "prepare",
+            "sends": 0,
+            "replies": 0,
+            "rm_reads": 0,
+            "rm_writes": 0,
+            "elapsed_ns": 16476687
+          },
+          {
+            "name": "upload",
+            "sends": 0,
+            "replies": 0,
+            "rm_reads": 51,
+            "rm_writes": 459,
+            "elapsed_ns": 51764586313
+          },
+          {
+            "name": "requests",
+            "sends": 0,
+            "replies": 0,
+            "rm_reads": 2,
+            "rm_writes": 18,
+            "elapsed_ns": 2925151702
+          }
+        ],
+        "outer_launch_window": [
+          {
+            "sends": 0,
+            "replies": 0,
+            "rm_reads": 53,
+            "rm_writes": 477
+          }
+        ],
+        "window_limit": "Aggregate existing RM hooks across all CPUs/IRQs. Prepare covers upload of code/constant/QMD metadata; upload covers the model copy; requests excludes later token-log printing. Adjacent snapshots are not a CPU instruction/cycle trace or proof of no direct MMIO.",
+        "counts": {
+          "sends": 177,
+          "replies": 193,
+          "reads": 1236639,
+          "writes": 20098,
+          "overflow": 0
+        },
+        "cpu_created": 103,
+        "cpu_classes": 21,
+        "gsp_alloc_ok": 62,
+        "gsp_alloc_failed": 0,
+        "register_offsets": 17739,
+        "host_after": {
+          "0000:02:00.0": {
+            "vendor": "0x10de",
+            "driver": "vfio-pci"
+          },
+          "0000:02:00.1": {
+            "vendor": "0x10de",
+            "driver": "vfio-pci"
+          },
+          "0000:00:0d.0": {
+            "vendor": "0x8086",
+            "driver": "vfio-pci"
+          },
+          "0000:00:0d.2": {
+            "vendor": "0x8086",
+            "driver": "vfio-pci"
+          }
+        }
+      },
+      "actual_output_ids_sha256": "db077980302ed4c7410f235ff629c531ff3d0d02621aaa7bbe7b45b4b29d215c",
+      "archive": "/workspaces/traces/l2/native/dps-windows",
+      "evidence_hashes": {
+        "boot.log": "f40e2941768024dfc12dd150777ce386013160300263166e93a2e1042574a254",
+        "measurement.json": "e3e27ae1121ee2802b90a206d087b8037e64313a35b447ef6f071bcbf67f75b2",
+        "summary.json": "f05eef4f1ffb381a43c8e7d529fc6f1af9f5fb9267bf59173ea4904637ebae0f",
+        "dps-evidence.json": "5ffa4fc6bf1a850c33b3fc6750958aa278555340902d7c632c990207f949d6e7",
+        "object-inventory.json": "8c7d7b4f0f3655f0180ea3e6921bf507e4eec30053e80f2c6367fc547e56d2e4",
+        "queue-evidence.json": "3c8b7f9515047c9a76ed596d1712119e0c0ebd6d437f0e23846fd0aacd0ed426"
+      }
+    },
+    "dps-protocol": {
+      "driver": "12ed68d72f890316f4a211d7235f670d3ede3640",
+      "kernel": "d4b5060d62cdf472faa0c687c661828461904b31",
+      "passed": true,
+      "cpu_created": 103,
+      "cpu_classes": 21,
+      "gsp_class_allocations": 62,
+      "gsp_alloc_failed": 0,
+      "counts": {
+        "sends": 177,
+        "replies": 193,
+        "reads": 1244735,
+        "writes": 20089,
+        "overflow": 0
+      },
+      "gmc_counts": {
+        "sends": 1,
+        "replies": 1
+      },
+      "control_windows": [
+        {
+          "name": "prepare",
+          "sends": 0,
+          "replies": 0,
+          "rm_reads": 0,
+          "rm_writes": 0,
+          "gmc_sends": 0,
+          "gmc_replies": 0,
+          "elapsed_ns": 16139910
+        },
+        {
+          "name": "upload",
+          "sends": 0,
+          "replies": 0,
+          "rm_reads": 50,
+          "rm_writes": 450,
+          "gmc_sends": 0,
+          "gmc_replies": 0,
+          "elapsed_ns": 50815230916
+        },
+        {
+          "name": "requests",
+          "sends": 0,
+          "replies": 0,
+          "rm_reads": 2,
+          "rm_writes": 18,
+          "gmc_sends": 0,
+          "gmc_replies": 0,
+          "elapsed_ns": 2903527865
+        }
+      ],
+      "register_offsets": 17739,
+      "register_set_sha256": "9f833854a101f6fa0c6cbce051123ca0bdbbce5217e2e1f0239c56b175ef7355",
+      "control_opcodes": 57,
+      "core_compilation_products": 1101,
+      "named_rm_inventory": {
+        "variant": "dps-protocol",
+        "core_defined_function_names": 13811,
+        "linked_core_function_names": 11679,
+        "linked_named_rm_text_bytes": 2723974,
+        "caveat": "Core-defined symbol names matched in final vmlinux; overlapping ranges counted once. Excludes unnamed or transformed code, data and firmware."
+      },
+      "artifacts": {
+        "vmlinux": {
+          "bytes": 110606320,
+          "sha256": "2c2c1f99aa272bd8f7652c5509d738ea19d10802c51ac74acc0d3099a009aa42",
+          "sections": {
+            ".text": 6102336,
+            ".rodata": 95473088,
+            ".data": 731040,
+            ".bss": 2867200
+          }
+        },
+        "bzImage": {
+          "bytes": 78472192,
+          "sha256": "c941ea97cace8e940aea49c4a663a92408cee3b4a5c181ccbfed4e4c5cb9c83a",
+          "sections": {
+            ".text": 78454784,
+            ".rodata": 0,
+            ".data": 1024,
+            ".bss": 0
+          }
+        },
+        "nvidia-core.o": {
+          "bytes": 21613560,
+          "sha256": "144db48b0e0eb40b6d96f2495afbed91d4b3771a2565acf9a8cfbfd166ce82f4",
+          "sections": {
+            ".text": 3574503,
+            ".rodata": 9955718,
+            ".data": 54615,
+            ".bss": 32606
+          }
+        }
+      },
+      "host_after": {
+        "0000:02:00.0": {
+          "vendor": "0x10de",
+          "driver": "vfio-pci"
+        },
+        "0000:02:00.1": {
+          "vendor": "0x10de",
+          "driver": "vfio-pci"
+        },
+        "0000:00:0d.0": {
+          "vendor": "0x8086",
+          "driver": "vfio-pci"
+        },
+        "0000:00:0d.2": {
+          "vendor": "0x8086",
+          "driver": "vfio-pci"
+        }
+      },
+      "numerical": {
+        "variant": "dps-protocol",
+        "driver": "12ed68d72f890316f4a211d7235f670d3ede3640",
+        "kernel": "d4b5060d62cdf472faa0c687c661828461904b31",
+        "boot_sha256": "4bf7d978b6a0a20b97d84cbcc0021b7a7a9a0adf189954db24c5732a439a92d3",
+        "input_manifest": {
+          "format": "modelos-l2-dps-inputs",
+          "version": 1,
+          "project": "ac570cec6b884bf897366ed808d79fd8a2828c4c",
+          "smoke_project": "5d306454ca2906e3ff6b3b1b084e657180d541ab",
+          "engine_cubin_sha256": "ad2d7c716c0ba0996066528a4cd6df8fdc47948a69ef5527375d828f0360a321",
+          "engine_source_sha256": "5a79094d187cf8a1aa40cab4dd0ddd020a4ff2473ffb32f09a16ef184b76caaa",
+          "weights_sha256": "191b151da365da620a5e553dcf2ec8ea87bcd9e7af9c02505ec69cfd4cffbef0",
+          "weights_bytes": 1192235008,
+          "input_files": {
+            "compiler.json": "5b74bb2d76c46c8ec06ea5bd23e251d7b3d4f4e2d245d00494b004375be2c10d",
+            "decode.py": "034ab53780bbba0aa89d4a097b338184330b73c8cf5f1cda726ead4a4971c27e",
+            "dps_arch.cuh": "a03c91c922244ad30db8e9070aab7f8ae737654d76f9e10bc243dfbb7511b8f6",
+            "dps_scheduler.cuh": "955c76d2c06dad8df1653f14e308fbe5a619e0884b368b34916a25d10721c9ef",
+            "engine-artifacts.json": "3b9565fa9f8868c78d86ccc9bc8bcbb58af8af8209f1e7bc0e8e8d816811a746",
+            "graph.json": "dabebc0675a6834f2805c947c122788a05f34ce066f2aa1b840eb9947891cf2c",
+            "image.py": "210f7c7bf88c031a7f851f61f9fe0c02c3a08aff5198093546f1d0a6078005c3",
+            "launch-image.py": "0495d73299d6addeb9561abd0f44d16937e21254db3ef9c40f45c922e3e644b9",
+            "normalize.py": "69c7499a09d2b5fca2370d9b8e360e0eb42b5577ef3ce9041276ac3a1e918ec8",
+            "parallel.cu": "5a79094d187cf8a1aa40cab4dd0ddd020a4ff2473ffb32f09a16ef184b76caaa",
+            "parallel.cubin": "ad2d7c716c0ba0996066528a4cd6df8fdc47948a69ef5527375d828f0360a321",
+            "qwen-gpu.h": "e411153896fe4235b90f1e3b9a6ece5a01329b2424e6d35671004aab4b3993cb",
+            "reference-128.json": "774d65f40cc191a4fef35c3f68c155b343fef151ab2a86f9505f8b2d76ceff8c",
+            "reference.json": "5c8d7a5deca23806ac6fd88007797f55a9ee49f7f14752ad2316dae845414c06",
+            "smoke/decode.py": "034ab53780bbba0aa89d4a097b338184330b73c8cf5f1cda726ead4a4971c27e",
+            "smoke/image.py": "67b230aa08090aa2f46f7ceef94c3ac747a43c2a66deb0d0266fd7a9422e1e3b",
+            "smoke/normalize.py": "e0c0e68ec3f5b53ac09a6b04de141a347c070396052d864772eb089c44e17847",
+            "smoke/workload.json": "76e6ca31305e75ba05803177a932cd8d708cdee6982b9c56fd0f2efa64e667e2"
+          },
+          "engine": "Qwen DPS optimized FP16 B1; 170 CTAs, 320 threads; unmodified producer cubin",
+          "numerical_gate": "Five 64-output prompts and one 128/128 case, four repeats, 1792 token comparisons",
+          "producer": "/workspaces/megakernel/dps-optimized-native",
+          "weights_source": "/workspaces/megakernel/qwen3-fp16.bin",
+          "engine_section_proof": [
+            {
+              "entry": "qwen_dps_request",
+              "code_bytes": 349440,
+              "code_sha256": "7db8bf0d400fe46144dcf57ac02f5882d10bb85228c2af0dcf1c95d5d27b7706",
+              "constant2_bytes": 156,
+              "constant2_sha256": "f6aaa29b8e70dd74cf0d668de0b23db8d76232e0ffc011d8e533a9ebd7cf0601"
+            }
+          ],
+          "provenance": "Existing producer artifacts copied with hashes. No stock trace or removed raw directory regenerated."
+        },
+        "entry_audit": {
+          "file": "/tmp/modelos-l2-elf-75do6auf/vmlinux",
+          "default_user_gdt": {
+            "4": "0x0",
+            "5": "0x0",
+            "6": "0x0"
+          },
+          "remaining_user_entry_symbols": [],
+          "cpu_syscall_return_instructions": [],
+          "kernel_iret_instructions": 6,
+          "definition": "Static final-ELF check, not a runtime transition counter or hardware proof. Kernel IRET remains for IRQ/NMI return."
+        },
+        "entry_audit_elf_sha256": "2c2c1f99aa272bd8f7652c5509d738ea19d10802c51ac74acc0d3099a009aa42",
+        "cpu_fp32_equal": true,
+        "token_comparisons": 1792,
+        "requests": 24,
+        "prompts": 6,
+        "repeats": 4,
+        "all_request_timings": [
+          {
+            "repeat": 0,
+            "case": 0,
+            "input": 26,
+            "output": 64,
+            "request_ns": 204412307,
+            "gpu_ns": 203755968,
+            "output_tokens_per_second": 313.09269456070473
+          },
+          {
+            "repeat": 0,
+            "case": 1,
+            "input": 23,
+            "output": 64,
+            "request_ns": 91069702,
+            "gpu_ns": 91061024,
+            "output_tokens_per_second": 702.7584212365161
+          },
+          {
+            "repeat": 0,
+            "case": 2,
+            "input": 25,
+            "output": 64,
+            "request_ns": 94266619,
+            "gpu_ns": 94257504,
+            "output_tokens_per_second": 678.9253786645303
+          },
+          {
+            "repeat": 0,
+            "case": 3,
+            "input": 26,
+            "output": 64,
+            "request_ns": 93739052,
+            "gpu_ns": 93730048,
+            "output_tokens_per_second": 682.7463968805658
+          },
+          {
+            "repeat": 0,
+            "case": 4,
+            "input": 26,
+            "output": 64,
+            "request_ns": 93618722,
+            "gpu_ns": 93610080,
+            "output_tokens_per_second": 683.6239443644616
+          },
+          {
+            "repeat": 0,
+            "case": 5,
+            "input": 128,
+            "output": 128,
+            "request_ns": 231987201,
+            "gpu_ns": 231982432,
+            "output_tokens_per_second": 551.7545771846267
+          },
+          {
+            "repeat": 1,
+            "case": 0,
+            "input": 26,
+            "output": 64,
+            "request_ns": 93703813,
+            "gpu_ns": 93695200,
+            "output_tokens_per_second": 683.0031559121292
+          },
+          {
+            "repeat": 1,
+            "case": 1,
+            "input": 23,
+            "output": 64,
+            "request_ns": 91004482,
+            "gpu_ns": 90995584,
+            "output_tokens_per_second": 703.2620657079285
+          },
+          {
+            "repeat": 1,
+            "case": 2,
+            "input": 25,
+            "output": 64,
+            "request_ns": 94222501,
+            "gpu_ns": 94213664,
+            "output_tokens_per_second": 679.2432733238529
+          },
+          {
+            "repeat": 1,
+            "case": 3,
+            "input": 26,
+            "output": 64,
+            "request_ns": 93669193,
+            "gpu_ns": 93660128,
+            "output_tokens_per_second": 683.2555929034213
+          },
+          {
+            "repeat": 1,
+            "case": 4,
+            "input": 26,
+            "output": 64,
+            "request_ns": 93695325,
+            "gpu_ns": 93686464,
+            "output_tokens_per_second": 683.0650301922748
+          },
+          {
+            "repeat": 1,
+            "case": 5,
+            "input": 128,
+            "output": 128,
+            "request_ns": 231893681,
+            "gpu_ns": 231888960,
+            "output_tokens_per_second": 551.9770933301111
+          },
+          {
+            "repeat": 2,
+            "case": 0,
+            "input": 26,
+            "output": 64,
+            "request_ns": 93677288,
+            "gpu_ns": 93668512,
+            "output_tokens_per_second": 683.196550267339
+          },
+          {
+            "repeat": 2,
+            "case": 1,
+            "input": 23,
+            "output": 64,
+            "request_ns": 91074141,
+            "gpu_ns": 91065312,
+            "output_tokens_per_second": 702.7241684332768
+          },
+          {
+            "repeat": 2,
+            "case": 2,
+            "input": 25,
+            "output": 64,
+            "request_ns": 94175725,
+            "gpu_ns": 94167040,
+            "output_tokens_per_second": 679.5806456493964
+          },
+          {
+            "repeat": 2,
+            "case": 3,
+            "input": 26,
+            "output": 64,
+            "request_ns": 93676984,
+            "gpu_ns": 93668128,
+            "output_tokens_per_second": 683.1987673727839
+          },
+          {
+            "repeat": 2,
+            "case": 4,
+            "input": 26,
+            "output": 64,
+            "request_ns": 93637716,
+            "gpu_ns": 93628864,
+            "output_tokens_per_second": 683.4852742456897
+          },
+          {
+            "repeat": 2,
+            "case": 5,
+            "input": 128,
+            "output": 128,
+            "request_ns": 231855480,
+            "gpu_ns": 231850784,
+            "output_tokens_per_second": 552.0680382452034
+          },
+          {
+            "repeat": 3,
+            "case": 0,
+            "input": 26,
+            "output": 64,
+            "request_ns": 93657804,
+            "gpu_ns": 93649152,
+            "output_tokens_per_second": 683.3386783230578
+          },
+          {
+            "repeat": 3,
+            "case": 1,
+            "input": 23,
+            "output": 64,
+            "request_ns": 91035533,
+            "gpu_ns": 91026752,
+            "output_tokens_per_second": 703.0221924443503
+          },
+          {
+            "repeat": 3,
+            "case": 2,
+            "input": 25,
+            "output": 64,
+            "request_ns": 94163633,
+            "gpu_ns": 94154592,
+            "output_tokens_per_second": 679.667913832509
+          },
+          {
+            "repeat": 3,
+            "case": 3,
+            "input": 26,
+            "output": 64,
+            "request_ns": 93659927,
+            "gpu_ns": 93650592,
+            "output_tokens_per_second": 683.3231890091052
+          },
+          {
+            "repeat": 3,
+            "case": 4,
+            "input": 26,
+            "output": 64,
+            "request_ns": 93719331,
+            "gpu_ns": 93709952,
+            "output_tokens_per_second": 682.8900645908367
+          },
+          {
+            "repeat": 3,
+            "case": 5,
+            "input": 128,
+            "output": 128,
+            "request_ns": 231905141,
+            "gpu_ns": 231900032,
+            "output_tokens_per_second": 551.94981641222
+          }
+        ],
+        "functional_b1_128_128_median_output_tokens_per_second": 551.9770933301111,
+        "functional_b1_128_128_median_request_ns": 231893681,
+        "functional_b1_128_128_median_gpu_ns": 231888960,
+        "conditions": "Optimized Qwen DPS; FP16 weights; B1; 170 CTAs/320 threads; no TCP; 6-GiB/two-vCPU KVM guest; 24 serial requests. First repetition excluded from the three-repeat 128/128 timing median.",
+        "timing_limit": "Functional observation on a shared host. No matched current Linux/full-RM timing control, SLO, energy, or OS causal-speedup claim. Request duration includes submission/completion, excludes setup/weight upload.",
+        "cleanup": "Group destroyed before five explicit GPU VA unmaps; checked root free and watchdog completion. Device-owned GSP queue persists.",
+        "control_windows": [
+          {
+            "name": "prepare",
+            "sends": 0,
+            "replies": 0,
+            "rm_reads": 0,
+            "rm_writes": 0,
+            "gmc_sends": 0,
+            "gmc_replies": 0,
+            "elapsed_ns": 16139910
+          },
+          {
+            "name": "upload",
+            "sends": 0,
+            "replies": 0,
+            "rm_reads": 50,
+            "rm_writes": 450,
+            "gmc_sends": 0,
+            "gmc_replies": 0,
+            "elapsed_ns": 50815230916
+          },
+          {
+            "name": "requests",
+            "sends": 0,
+            "replies": 0,
+            "rm_reads": 2,
+            "rm_writes": 18,
+            "gmc_sends": 0,
+            "gmc_replies": 0,
+            "elapsed_ns": 2903527865
+          }
+        ],
+        "gmc_counts": {
+          "sends": 1,
+          "replies": 1
+        },
+        "outer_launch_window": [
+          {
+            "sends": 0,
+            "replies": 0,
+            "rm_reads": 52,
+            "rm_writes": 468
+          }
+        ],
+        "window_limit": "Aggregate existing RM hooks across all CPUs/IRQs. Prepare covers upload of code/constant/QMD metadata; upload covers the model copy; requests excludes later token-log printing. Adjacent snapshots are not a CPU instruction/cycle trace or proof of no direct MMIO.",
+        "counts": {
+          "sends": 177,
+          "replies": 193,
+          "reads": 1244735,
+          "writes": 20089,
+          "overflow": 0
+        },
+        "cpu_created": 103,
+        "cpu_classes": 21,
+        "gsp_alloc_ok": 62,
+        "gsp_alloc_failed": 0,
+        "register_offsets": 17739,
+        "host_after": {
+          "0000:02:00.0": {
+            "vendor": "0x10de",
+            "driver": "vfio-pci"
+          },
+          "0000:02:00.1": {
+            "vendor": "0x10de",
+            "driver": "vfio-pci"
+          },
+          "0000:00:0d.0": {
+            "vendor": "0x8086",
+            "driver": "vfio-pci"
+          },
+          "0000:00:0d.2": {
+            "vendor": "0x8086",
+            "driver": "vfio-pci"
+          }
+        }
+      },
+      "actual_output_ids_sha256": "db077980302ed4c7410f235ff629c531ff3d0d02621aaa7bbe7b45b4b29d215c",
+      "archive": "/workspaces/traces/l2/native/dps-protocol",
+      "evidence_hashes": {
+        "boot.log": "4bf7d978b6a0a20b97d84cbcc0021b7a7a9a0adf189954db24c5732a439a92d3",
+        "measurement.json": "c927e2e869ac8772809eac73dbb64ebfef8a540bff3a1f7fe2c6a2981d0151c3",
+        "summary.json": "88bf17b1c7cde1a384e9f849d42714c4ad69056403084b147c1e4390781ed7cf",
+        "dps-evidence.json": "e22767e432fb91c4434c7cd3860871ee43657c0bfd4c6141b1475ee4bbf16896",
+        "object-inventory.json": "0b038e7395859e0cb5b45e32815dda9b48f1df7b4f3d23ac1d0a7b7d8fa6fc0d",
+        "queue-evidence.json": "c26f031eaa8781dbbd7923c59abe0d88e934fbe6916d94fa846a43737bf749c4"
+      }
+    }
+  },
+  "header_provenance": {
+    "initial_header_sha256": "dc7b75fc9901b7f726bdbc5309d698141bda6402b0519fe27c313671bb5b8749",
+    "public_regenerated_header_sha256": "452d3555b591858767b8dd38da9786f91f7446427003857e2898964fa88e1c8c",
+    "identical_shared_arrays": [
+      "l1_code",
+      "l1_constant0",
+      "l1_ctxshare",
+      "l1_error_memory",
+      "l1_fifo",
+      "l1_group",
+      "l1_local_memory",
+      "l1_qmd",
+      "l1_system_memory",
+      "l1_vaspace"
+    ],
+    "extra_initial_array": "l1_doorbell",
+    "extra_initial_array_value": "0x01,0x00,",
+    "qualification": "The preserved initial header has one unused two-byte doorbell declaration, absent from regenerated public inputs. Every shared array is text-identical and no source uses the extra declaration. No byte-identical-header claim is made."
+  },
+  "footprint_boundary": "The 17.94% figure uses the historical native0 smoke artifact as denominator. No new same-model full-RM baseline or causal speedup comparison is claimed. Named core text excludes Linux adapters, unnamed/transformed code, data and firmware.",
+  "protocol_boundary": "177/193 counts RM-format messages; the last guest additionally reports GMC=1/1 through freeze. Earlier native GMC counts are unknown, not zero. Phase counters cover common RM/GMC queue hooks and common RM MMIO macros, not all CPU instructions or raw BAR operations.",
+  "open": [
+    "Independent RM-free bootstrap and GPU page-table/root ownership.",
+    "Matched current Linux/full-RM performance baseline with identical protocol, precision, batch, capacity and GPU kernels.",
+    "TCP, concurrent/cancel/reuse, larger contexts, fault/recovery, queue destruction/PCI removal and soak coverage."
+  ]
+}

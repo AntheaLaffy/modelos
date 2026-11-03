@@ -1,6 +1,7 @@
 #!/bin/bash
 # Rebuild public fixed-consumer ablations without editing another lane's tree.
 set -euo pipefail
+if [ "${1:-}" = dps-optimized ]; then exec bash "$(dirname "$0")/dps/build.sh"; fi
 repo=$(cd "$(dirname "$0")/../.." && pwd)
 base=${L2_NATIVE_BASE:-/workspaces/l2/reproduce}
 mkdir -p "$base"
@@ -77,7 +78,7 @@ case ${1:-nonames} in
  bar2-typed) pin=28a46b354c9d4dc84a93017029be57ea070d9be2; driver_branch=modelos/l2-dispatch-615.78.08; kernel_pin=2820acebabb89115c2552470a13231e9cfa5dba9; extra_firmware="nvidia/615.78.08/gsp_ga10x.bin nvidia/615.78.08/ucodes_ga10x.bin"; firmware_directory=${L2_FIRMWARE_DIR:-/workspaces/l2/firmware};;
  queue-dma) pin=6c9282b5084ef833cbf6180c40b2e3e88bcbc60e; driver_branch=modelos/l2-dispatch-615.78.08; kernel_pin=2820acebabb89115c2552470a13231e9cfa5dba9; extra_firmware="nvidia/615.78.08/gsp_ga10x.bin nvidia/615.78.08/ucodes_ga10x.bin"; firmware_directory=${L2_FIRMWARE_DIR:-/workspaces/l2/firmware};;
  queue-offset) pin=985e1d865779601cc3414ff2091159530bda653f; driver_branch=modelos/l2-dispatch-615.78.08; kernel_pin=2820acebabb89115c2552470a13231e9cfa5dba9; extra_firmware="nvidia/615.78.08/gsp_ga10x.bin nvidia/615.78.08/ucodes_ga10x.bin"; firmware_directory=${L2_FIRMWARE_DIR:-/workspaces/l2/firmware};;
- *) echo 'usage: build-native.sh native0|nohistory|nonames|unprepared|warmcompute|splitcompute|census-nonames|census-split|promotion-native|missing-fecs|fecs-context|no-cec0-class|fecs-map-only|raw-promote|golden-replay|catalog-lookup|no-boot-3d|catalog-min|no-compute-mmio|watch-observe|watch-direct|combined|watch-replay|all-contexts|no-gr-catalog|no-vgpu-gr|no-gr-rtti|direct-bar0|no-log-map|no-usermode-class|control-phase|direct-dma|flush-owner|no-virtual-proxy|sm-observe|sm-replay|replay-combined|single-frame|watch-shutdown|watch-direct-map|watch-gsp-range|watch-explicit-vas|watch-va-owner|watch-no-range|subdevice-min|ga10x-fw|dispatch-census|metadata-handlers|fifo-wire|fifo-replay|no-rats|device-min|channel-min|display-min|client-min|group-min|vaspace-min|event-min|i2c-min|observed-controls|unqueried-controls|bif-observe|bif-replay|bar2-observe|bar2-typed|queue-dma|queue-offset' >&2; exit 2;;
+ *) echo 'usage: build-native.sh native0|nohistory|nonames|unprepared|warmcompute|splitcompute|census-nonames|census-split|promotion-native|missing-fecs|fecs-context|no-cec0-class|fecs-map-only|raw-promote|golden-replay|catalog-lookup|no-boot-3d|catalog-min|no-compute-mmio|watch-observe|watch-direct|combined|watch-replay|all-contexts|no-gr-catalog|no-vgpu-gr|no-gr-rtti|direct-bar0|no-log-map|no-usermode-class|control-phase|direct-dma|flush-owner|no-virtual-proxy|sm-observe|sm-replay|replay-combined|single-frame|watch-shutdown|watch-direct-map|watch-gsp-range|watch-explicit-vas|watch-va-owner|watch-no-range|subdevice-min|ga10x-fw|dispatch-census|metadata-handlers|fifo-wire|fifo-replay|no-rats|device-min|channel-min|display-min|client-min|group-min|vaspace-min|event-min|i2c-min|observed-controls|unqueried-controls|bif-observe|bif-replay|bar2-observe|bar2-typed|queue-dma|queue-offset|dps-optimized' >&2; exit 2;;
 esac
 src=$base/linux; nv=$base/nvidia; out=$base/build
 inputs_pin=5d306454ca2906e3ff6b3b1b084e657180d541ab

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run the fixed-consumer cubin gate. Invoke via run-native.sh for GPU locking."""
+"""Run the fixed cubin or Qwen DPS gate. Invoke via run-native.sh for GPU locking."""
 import hashlib
 import os
 import json
@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import time
 
+GATE=os.environ.get('L2_GATE','replay');assert GATE in ('replay','dps')
 BASE=Path(os.environ.get('L2_NATIVE_BASE','/workspaces/l2/reproduce'))
 BUILD=BASE/'build'
 MEMORY=int(os.environ.get('L1_GUEST_MIB','8192'))
@@ -42,7 +43,8 @@ def quit_guest(path):
                 if 'return' in reply:break
 
 assert TAG, 'unique run tag required'
-assert not (REPORT/f'l1-replay-{TAG}-result.json').exists(), 'run tag already used'
+assert not any((REPORT/f'l1-{kind}-{TAG}-result.json').exists() for kind in ('replay','dps')), 'run tag already used'
+assert not (REPORT/TAG/'measurement.json').exists(), 'archive tag already used'
 before=devices()
 assert all(x['driver']=='vfio-pci' for x in before.values()),before
 assert before[DEVICES[0]]['vendor']=='0x10de',before
@@ -54,7 +56,15 @@ args=['qemu-system-x86_64','-machine','q35,accel=kvm','-cpu','host,host-phys-bit
       '-nodefaults','-display','none','-serial','stdio','-no-reboot','-monitor','none','-net','none',
       '-qmp',f'unix:{qmp},server=on,wait=off','-kernel',str(image),
       '-append','console=ttyS0,115200 earlyprintk=serial,ttyS0,115200 printk.time=1 panic=-1 keep_bootcon']
-if os.environ.get('L1_GATE')=='qwen':
+if GATE=='dps':
+    assert PHYSICAL==0x100000000 and GPU_BIAS==0, 'DPS qualification uses its fixed reserved input range and live GPU mappings'
+    dps=Path(os.environ.get('L2_DPS_BASE','/workspaces/l2/dps'));weights=dps/'qwen3-fp16.bin'
+    manifest=json.loads((dps/'inputs/manifest.json').read_text())
+    with weights.open('rb') as stream:assert hashlib.file_digest(stream,'sha256').hexdigest()==manifest['weights_sha256']
+    assert weights.stat().st_size==1192235008
+    args += ['-device',f'loader,file={weights},addr={PHYSICAL:#x},force-raw=on']
+    args[args.index('-append')+1]+=f' memmap=1164292K${PHYSICAL:#x}'
+elif os.environ.get('L1_GATE')=='qwen':
     weights=Path('/workspaces/models/qwen3-0.6b/qwen3-bf16.bin')
     assert hashlib.sha256(weights.read_bytes()).hexdigest()=='15f274d4434191168c6f15fa249181aec8691cec378ae066e9e8843a9b171efb'
     args += ['-device',f'loader,file={weights},addr={PHYSICAL:#x},force-raw=on']
@@ -72,8 +82,8 @@ if mode=='uefi':
     args[args.index('-append')+1]+=' efi=noruntime'
 archive=Path('/workspaces/traces/l2/native')/('kernel-'+mode+'-'+time.strftime('%Y%m%d-%H%M%S',time.gmtime()))
 archive.mkdir(parents=True,exist_ok=False)
-gate='replay'
-assert gate in ('probe','resources','replay','qwen')
+gate=GATE
+assert gate in ('probe','resources','replay','qwen','dps')
 record={'classification':'kernel-only GPU/RM initialization prerequisite; no cubin replay',
         'mode':mode,'guest_mib':MEMORY,'vcpus':VCPUS,'weights_physical':PHYSICAL,'gpu_bias':GPU_BIAS,'archive':str(archive),'before':before,'command':args,'image_sha256':hashlib.sha256(image.read_bytes()).hexdigest()}
 boot=LOG/'modelos-l1-probe.log'
@@ -100,15 +110,16 @@ if record['needs_host_reboot']:(LOG/'GPU_NEEDS_HOST_REBOOT').write_text('GPU ven
 text=boot.read_text(errors='replace')
 record['probe_pass']='L1_RM_PROBE_PASS' in text and 'L1_RM_CONTEXT cpl=0 mm=none' in text
 record['qwen_pass']='L1_QWEN_PASS cases=5 tokens=320 cpl=0 mm=none' in text
+record['dps_pass']='L1_DPS_PASS cases=6 repeats=4 tokens=1792 requests=24 cpl=0 mm=none no_libcuda=1' in text and 'L1_DPS_BAD' not in text
 record['gate']=gate
 record['resources_pass']='L1_REPLAY_RESOURCES_PASS' in text
 record['replay_pass']='L1_REPLAY_PERSISTENT_PASS' in text
 record['kernel_ready']='MODELOS_READY' in text
-record['pass']=record[{'probe':'probe_pass','resources':'resources_pass','replay':'replay_pass','qwen':'qwen_pass'}[gate]] and record['kernel_ready'] and record['qemu_exit']==0
+record['pass']=record[{'probe':'probe_pass','resources':'resources_pass','replay':'replay_pass','qwen':'qwen_pass','dps':'dps_pass'}[gate]] and record['kernel_ready'] and record['qemu_exit']==0
 record['cleanup_pass']='L1_RM_FREE status=0x00000000' in text and 'L1_RM_PROBE_FAIL' not in text and 'L1_REPLAY_RETAIN' not in text
 record['watchdog_pass']=True if 'L2_WATCHDOG_GPU_COMPLETE' in text else False if 'L2_WATCHDOG_TIMEOUT' in text else None
 record['pass']=record['pass'] and record['cleanup_pass'] and record['watchdog_pass'] is not False and not record['needs_host_reboot'] and record['after'][DEVICES[0]]['vendor']=='0x10de' and all(x['driver']=='vfio-pci' for x in record['after'].values())
-record['classification']={'probe':'kernel-only GPU/RM initialization prerequisite; no cubin replay','resources':'kernel-only direct RM resource mapping/channel validation; no cubin launch','replay':'kernel-only persistent cubin launch and checked request','qwen':'kernel-only persistent Qwen3-0.6B GPU decode versus CPU reference'}[gate]
+record['classification']={'probe':'kernel-only GPU/RM initialization prerequisite; no cubin replay','resources':'kernel-only direct RM resource mapping/channel validation; no cubin launch','replay':'kernel-only persistent cubin launch and checked request','qwen':'kernel-only persistent Qwen3-0.6B GPU decode versus CPU reference','dps':'kernel-only reduced-RM optimized Qwen DPS FP16 B1 numerical and cleanup qualification; no TCP or causal performance claim'}[gate]
 base='l1-modelos-probe' if gate=='probe' else 'l1-'+gate
 if TAG:base+='-'+TAG
 record['build_inputs']=json.loads((BUILD/'l2-build-inputs.json').read_text())

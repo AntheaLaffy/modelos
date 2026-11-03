@@ -1,8 +1,8 @@
 {
-  "variant": "queue-offset-pinned",
-  "driver": "985e1d865779601cc3414ff2091159530bda653f",
+  "variant": "dps-protocol",
+  "driver": "12ed68d72f890316f4a211d7235f670d3ede3640",
   "core_sha256": "144db48b0e0eb40b6d96f2495afbed91d4b3771a2565acf9a8cfbfd166ce82f4",
-  "vmlinux_sha256": "4903da6f811296dcac9b5d192fd70f454c84029610c765aece126582849d3665",
+  "vmlinux_sha256": "2c2c1f99aa272bd8f7652c5509d738ea19d10802c51ac74acc0d3099a009aa42",
   "method": "Object symbol to unique source basename/group, then final linked RM-origin symbols; overlapping ranges counted once per group.",
   "caveat": "Lower-bound names only. Source basenames shared across groups are left ambiguous. Reused object-directory contents are not a count of retained objects. No baseline source attribution is claimed.",
   "rows": [
@@ -697,11 +697,11 @@
     },
     {
       "id": "0x40",
-      "cpu_created": 5,
+      "cpu_created": 7,
       "alloc_rpc": 0,
       "gpu_ok": 0,
       "gpu_failed": 0,
-      "info_lookups": 35,
+      "info_lookups": 49,
       "info_misses": 0,
       "catalog_names": [
         {
