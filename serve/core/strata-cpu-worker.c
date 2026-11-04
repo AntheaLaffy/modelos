@@ -49,7 +49,7 @@ static int mos_strata_cpu_thread(void *data)
 			job->result = mos_strata_expert_nvfp4(job->format, job->blob,
 				job->activation, job->tokens, job->output, job->workspace);
 		else
-			job->result = mos_strata_expert_iq4nl(job->format, job->blob,
+			job->result = mos_strata_expert_iq(job->format, job->blob,
 				job->activation, job->tokens, job->output, job->workspace);
 		kernel_fpu_end();
 		job->compute_ns = ktime_get_ns()-start;

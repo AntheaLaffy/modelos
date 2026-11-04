@@ -97,13 +97,21 @@ CPU neighbor on the same page still rejects capture.
 Native migration has component gates for journaled host-bank capture and
 concurrent read-only virtio-blk, captured immutable bank references, file-offset
 Image extents and pinned ring-0
-production NVFP4 expert computation. The low-bit bridge now reuses production
-IQ AVX2 gate/up and IQ4_NL down for the supported mixed-format subset; the
-complete low-bit Engine and worker pool remain unported. That subset's real
-first-layer expert passes the ring-0 CRC gate against Linux linking the same
-production object (one synthetic activation, no GPU/TCP/LLM token gate).
-CPU arithmetic matches Linux linking the same object on a real expert with a
-synthetic activation; it is not an LLM token gate. Real-engine segmented capture now passes three complete checkpoints and the
+production NVFP4 expert computation. The low-bit bridge links unchanged IQ
+AVX2 gate/up, IQ4_NL down and Q2_0 down/ActQ production code, covering the
+accepted pack's seven format pairs (including nine Q2_0-down layers and the
+IQ4_XS gate/up layer). Scratch is reserved and aligned before the FPU section.
+
+| CPU component boundary | Same-object Linux/ring-0 CRC gate |
+| --- | --- |
+| Seven actual format pairs, one real expert per pair, synthetic activation widths 1/8; no GPU/TCP/LLM tokens | 14/14 pass |
+
+This fixes the AVX2/no-gather/no-VNNI policy on both sides. Singleton gate/up
+uses production exact rows where supported, and the production multi-token
+entry for IQ4_XS. It does not reproduce every packaged-engine ISA/dispatch
+choice or certify complete-model parity. Expert bytes are read from the
+existing local image through immutable extents; no second model fixture is
+kept. The complete low-bit Engine and placement/worker binding remain unported. Real-engine segmented capture now passes three complete checkpoints and the
 actual 16-ID gate for each of a warmup and a measured 64/16 C1 request: source
 Strata IQ3_S at 32768 MiB, four 8K slots, native token-ID pipe without TCP;
 recording size 4.33 GiB. This is capture correctness, not serving performance.

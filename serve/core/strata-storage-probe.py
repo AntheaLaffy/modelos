@@ -18,10 +18,12 @@ p.add_argument('--locked', action='store_true', help='caller already owns cpu-bu
 p.add_argument('--bytes', type=int, default=4096)
 p.add_argument('--parallel', type=int, choices=(1,4), default=1)
 p.add_argument('--cpu', action='store_true', help='production CPU expert component CRC gate')
+p.add_argument('--mixed',action='store_true',help='all accepted mixed-format CPU pairs at widths 1/8')
 a = p.parse_args()
 assert a.state.resolve().is_relative_to('/workspaces')
 fixture=a.disk.resolve()==a.state/'cpu-production/probe-iq.raw'
-assert (fixture and a.cpu) or (a.disk.resolve() == Path('/var/tmp/modelos-disk-tier/pack-9b70ad3f.raw') and a.disk.with_name('READY').exists())
+mixed=a.mixed and a.cpu and a.disk.resolve()==Path('/var/tmp/modelos-disk-tier/pack-iq3_s-ed59f920.raw') and a.disk.with_name('READY').read_text().split()==['ISTA-DASLab/Qwen3.8-Flash-Next-GSQ-RCO-GGUF','ed59f92082b1e93c0e96d60a8b11aab089b52f09','IQ3_S']
+assert (fixture and a.cpu) or mixed or (a.disk.resolve() == Path('/var/tmp/modelos-disk-tier/pack-9b70ad3f.raw') and a.disk.with_name('READY').exists())
 lock = (a.state/'cpu-build.lock').open('a')
 if not a.locked:
     fcntl.flock(lock, fcntl.LOCK_EX)
@@ -29,7 +31,7 @@ env = os.environ.copy()
 env['LD_LIBRARY_PATH'] = ':'.join(str(x) for x in (
     a.state/'tools/usr/lib/x86_64-linux-gnu', Path('/workspaces/build/perf/root/usr/lib/x86_64-linux-gnu')))
 debugfs = a.state/'tools/usr/sbin/debugfs'
-if fixture:
+if fixture or mixed:
     offset=0
 else:
     stat = subprocess.check_output([str(debugfs), '-R', 'stat /pack/experts.bin', str(a.disk)],
@@ -67,14 +69,26 @@ with (run/'boot.log').open('w') as log:
 text = (run/'boot.log').read_text()
 tag = 'STRATA_CPU result=' if a.cpu else 'STRATA_STORAGE result='
 line = next((x for x in text.splitlines() if tag in x), '')
-expected_crc = json.loads((a.state/'cpu-production/component.json').read_text())['expected_crc'] if a.cpu else crc
+expected_crc = (None if mixed else json.loads((a.state/'cpu-production/component.json').read_text())['expected_crc']) if a.cpu else crc
 observed = re.search(r'crc=([0-9a-fA-F]+)', line)
 passed = (result.returncode == 0 and bool(re.search(r'result=0 cpl=0 mm=none ', line))
           and observed is not None and int(observed[1], 16) == expected_crc)
+if mixed:
+    cases=json.loads((a.state/'cpu-production/mixed-component.json').read_text())['cases']
+    lines=[x for x in text.splitlines() if 'STRATA_CPU result=' in x]
+    passed=result.returncode==0 and len(lines)==2*len(cases)
+    for i,l in enumerate(lines):
+        match=re.search(r'result=0 cpl=0 mm=none cpu=\d+ case=(\d+) activation_rows=(\d+) gu=(\d+) down=(\d+).*?crc=([0-9a-fA-F]+)',l)
+        ci,wi=divmod(i,2)
+        passed=passed and match is not None and ci<len(cases)
+        if match and ci<len(cases):
+            passed=passed and tuple(map(int,match.groups()[:4]))==(ci,(1,8)[wi],cases[ci]['format'][2],cases[ci]['format'][3]) and int(match[5],16)==cases[ci]['expected'][wi]
+    line=next((x for x in text.splitlines() if 'STRATA_CPU_MIXED result=' in x),'')
+    passed=passed and f'STRATA_CPU_MIXED result=0 cases={2*len(cases)} ' in line
 if a.parallel > 1 and not a.cpu:
     peak = re.search(r'peak_inflight=(\d+)', line)
     passed = passed and peak is not None and int(peak[1]) > 1
-(run/'result.json').write_text(json.dumps(dict(passed=passed, qemu_exit=result.returncode, boundary=('one real NVFP4 expert, one synthetic f32 activation, CRC against identical production object on Linux; '
+(run/'result.json').write_text(json.dumps(dict(passed=passed, qemu_exit=result.returncode, boundary=('real expert(s), fixed synthetic f32 activation(s), CRC against identical production object on Linux; '
     if a.cpu else f'{a.bytes} immutable expert bytes × {a.parallel} readers, CRC gate; ')+'ring-0 pinned kernel thread, direct virtqueue, '+('PVC component fixture' if fixture else 'g485 local virtio image')+', no GPU/TCP/LLM token gate',
     sector=offset//512, expected_crc=expected_crc, line=line, command=args), indent=2)+'\n')
 print('STRATA_STORAGE_PROBE', 'PASS' if passed else 'FAIL', line, run, flush=True)

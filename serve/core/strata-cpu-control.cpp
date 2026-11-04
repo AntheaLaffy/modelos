@@ -31,8 +31,17 @@ static void *allocate(size_t bytes) {
 }
 
 int main(int argc,char **argv) {
+    #ifdef MOS_PROBE_CASES
+    if(argc!=5)return 2;
+    unsigned ci=(unsigned)std::strtoul(argv[3],nullptr,10);
+    unsigned nt=(unsigned)std::strtoul(argv[4],nullptr,10);
+    if(ci>=MOS_PROBE_CASES || (nt!=1 && nt!=8))return 2;
+    const auto &f=mos_probe_formats[ci];
+#else
     if(argc!=3)return 2;
+    unsigned nt=1;
     const auto &f=mos_probe_format;
+#endif
     void *blob=allocate(f.blob_bytes);
     int fd=open(argv[1],O_RDONLY);
     if(fd<0)return 3;
@@ -45,16 +54,17 @@ int main(int argc,char **argv) {
     close(fd);
     float *input=(float *)allocate(sizeof(mos_probe_input));
     std::memcpy(input,mos_probe_input,sizeof(mos_probe_input));
-    float *output=(float *)allocate(f.n_embd*sizeof(float));
-    mos_strata_expert_workspace w={allocate(f.act_bytes),allocate(f.hidden_bytes),
-        (float *)allocate(f.n_ff*sizeof(float)),f.act_bytes,f.hidden_bytes,f.n_ff*sizeof(float)};
+    float *output=(float *)allocate(nt*f.n_embd*sizeof(float));
+    size_t astride=(f.act_bytes+63)&~63ULL, hstride=(f.hidden_bytes+63)&~63ULL;
+    mos_strata_expert_workspace w={allocate(nt*astride),allocate(nt*hstride),
+        (float *)allocate(nt*f.n_ff*sizeof(float)),astride,hstride,f.n_ff*sizeof(float)};
     _mm_setcsr(0x1f80);
     int ret=(f.gu_type==40 && f.down_type==40) ?
-        mos_strata_expert_nvfp4(&f,blob,input,1,output,&w) :
-        mos_strata_expert_iq4nl(&f,blob,input,1,output,&w);
+        mos_strata_expert_nvfp4(&f,blob,input,nt,output,&w) :
+        mos_strata_expert_iq(&f,blob,input,nt,output,&w);
     if(ret)return 5;
     FILE *result=std::fopen(argv[2],"wb");
     if(!result)return 6;
-    if(std::fwrite(output,sizeof(float),f.n_embd,result)!=f.n_embd)return 7;
+    if(std::fwrite(output,sizeof(float),nt*f.n_embd,result)!=nt*f.n_embd)return 7;
     return std::fclose(result)?8:0;
 }

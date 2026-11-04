@@ -42,6 +42,7 @@ with (state/'cpu-build.lock').open('a') as lock:
     compile(repo/'serve/core/strata-cpu.cpp', 'bridge', True)
     compile(source/'src/kernels/cpu/nvfp4_avx2.cpp', 'strata-nvfp4', True)
     compile(source/'src/kernels/cpu/iq_avx2.cpp', 'strata-iq', True, ('-DSTRATA_AVXVNNI=0',))
+    compile(source/'src/kernels/cpu/q2_avx2.cpp', 'strata-q2', True, ('-DSTRATA_AVXVNNI=0',))
     compile(ggml/'src/ggml-cpu/arch/x86/quants.c', 'ggml-x86')
     math_out = out/'musl'
     math_out.mkdir(exist_ok=True)
@@ -57,7 +58,7 @@ with (state/'cpu-build.lock').open('a') as lock:
     objects.extend(math_out/name for name in targets)
     linked = out/'production.o'
     subprocess.run(['/workspaces/serve/toolchain/usr/lib/llvm-19/bin/ld.lld', '-r',
-        '--gc-sections', '-u', 'mos_strata_expert_nvfp4', '-u', 'mos_strata_expert_iq4nl',
+        '--gc-sections', '-u', 'mos_strata_expert_nvfp4', '-u', 'mos_strata_expert_iq', '-u', 'mos_strata_iq_hidden_bytes',
         *(str(x) for x in objects),
         '-o', str(linked)], check=True, env=env)
     names = ['getenv', 'atoi', 'strtol', '__cxa_guard_acquire', '__cxa_guard_release', '__cxa_guard_abort',

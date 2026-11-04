@@ -20,9 +20,9 @@
 static bool run;
 module_param(run, bool, 0400);
 
-static int mos_strata_cpu_probe_thread(void *unused)
+static int mos_strata_cpu_case(const struct mos_strata_expert_format *f,
+    unsigned int ci, unsigned int nt, u32 expected)
 {
-	const struct mos_strata_expert_format *f = &mos_probe_format;
 	struct mos_strata_disk *disk = NULL;
 	struct mos_strata_cpu_worker *worker = NULL;
 	struct mos_strata_expert_workspace workspace = {};
@@ -36,18 +36,18 @@ static int mos_strata_cpu_probe_thread(void *unused)
 #endif
 	void *blob = vzalloc(storage_bytes);
 	float *input = kmemdup(mos_probe_input, sizeof(mos_probe_input), GFP_KERNEL);
-	float *output = kvzalloc(f->n_embd*sizeof(float), GFP_KERNEL);
+	float *output = kvzalloc(nt*f->n_embd*sizeof(float), GFP_KERNEL);
 	u32 crc = 0;
 	u64 io_ns = 0;
 	int ret = -ENOMEM, attempt;
 
 	reader.scratch = vzalloc(1U<<20);
 	reader.capacity = 1U<<20;
-	workspace.activation_q8 = kvzalloc(f->act_bytes, GFP_KERNEL);
-	workspace.hidden_q8 = kvzalloc(f->hidden_bytes, GFP_KERNEL);
-	workspace.hidden_f32 = kvzalloc(f->n_ff*sizeof(float), GFP_KERNEL);
-	workspace.activation_stride = f->act_bytes;
-	workspace.hidden_q8_stride = f->hidden_bytes;
+	workspace.activation_stride = ALIGN(f->act_bytes,64);
+	workspace.hidden_q8_stride = ALIGN(f->hidden_bytes,64);
+	workspace.activation_q8 = kvzalloc(nt*workspace.activation_stride, GFP_KERNEL);
+	workspace.hidden_q8 = kvzalloc(nt*workspace.hidden_q8_stride, GFP_KERNEL);
+	workspace.hidden_f32 = kvzalloc(nt*f->n_ff*sizeof(float), GFP_KERNEL);
 	workspace.hidden_f32_stride = f->n_ff*sizeof(float);
 	if (!blob || !input || !output || !reader.scratch || !workspace.activation_q8 ||
 	    !workspace.hidden_q8 || !workspace.hidden_f32)
@@ -64,6 +64,16 @@ static int mos_strata_cpu_probe_thread(void *unused)
 	#ifdef MOS_PROBE_BANK_BYTES
 	ret = mos_strata_bank_restore(&reader,mos_probe_registry,ARRAY_SIZE(mos_probe_registry),
 		mos_probe_refs,ARRAY_SIZE(mos_probe_refs),blob,storage_bytes);
+#elif defined(MOS_PROBE_CASES)
+	ret = mos_strata_file_validate(&mos_mixed_file);
+	if (!ret) {
+		unsigned int i;
+		for (i=0; i<3 && !ret; i++) {
+			const struct mos_probe_segment *seg=&mos_probe_segments[ci][i];
+			ret=mos_strata_file_read(&reader,&mos_mixed_file,seg->file_offset,
+				(char *)blob+seg->blob_offset,seg->bytes);
+		}
+	}
 #else
 	ret = mos_strata_file_validate(&mos_probe_file);
 	if (!ret) ret = mos_strata_file_read(&reader, &mos_probe_file, 0, blob, f->blob_bytes);
@@ -74,25 +84,43 @@ static int mos_strata_cpu_probe_thread(void *unused)
 	ret = mos_strata_cpu_start(cpumask_last(cpu_online_mask), &worker);
 	if (ret) goto out;
 	job.format = f; job.blob = blob; job.activation = input;
-	job.output = output; job.tokens = 1; job.workspace = &workspace;
+	job.output = output; job.tokens = nt; job.workspace = &workspace;
 	ret = mos_strata_cpu_submit(worker, &job);
 	if (ret) goto out;
 	wait_for_completion(&job.done);
 	ret = job.result;
 	if (!ret) {
-		crc = crc32_le(~0U, output, f->n_embd*sizeof(float)) ^ ~0U;
-		if (crc != MOS_PROBE_OUTPUT_CRC) ret = -EILSEQ;
+		crc = crc32_le(~0U, output, nt*f->n_embd*sizeof(float)) ^ ~0U;
+		if (crc != expected) ret = -EILSEQ;
 	}
 out:
-	pr_info("STRATA_CPU result=%d cpl=%u mm=%s cpu=%u activation_rows=1 n_embd=%u n_ff=%u crc=%08x expected=%08x compute_ns=%llu io_ns=%llu io_bytes=%llu expert_bytes=%llu bank_bytes=%zu disk_requests=%llu\n",
-		ret, job.cpl, job.user_mm ? "present" : "none", job.cpu, f->n_embd, f->n_ff,
-		crc, MOS_PROBE_OUTPUT_CRC, job.compute_ns, io_ns, after.read_bytes-before.read_bytes,
+	pr_info("STRATA_CPU result=%d cpl=%u mm=%s cpu=%u case=%u activation_rows=%u gu=%u down=%u n_embd=%u n_ff=%u crc=%08x expected=%08x compute_ns=%llu io_ns=%llu io_bytes=%llu expert_bytes=%llu bank_bytes=%zu disk_requests=%llu\n",
+		ret, job.cpl, job.user_mm ? "present" : "none", job.cpu, ci, nt, f->gu_type, f->down_type, f->n_embd, f->n_ff,
+		crc, expected, job.compute_ns, io_ns, after.read_bytes-before.read_bytes,
 		f->blob_bytes, storage_bytes, after.read_requests-before.read_requests);
 	mos_strata_cpu_stop(worker);
 	mos_strata_disk_close(disk);
 	vfree(reader.scratch);
 	vfree(blob); kfree(input); kvfree(output);
 	kvfree(workspace.activation_q8); kvfree(workspace.hidden_q8); kvfree(workspace.hidden_f32);
+	return ret;
+}
+
+static int mos_strata_cpu_probe_thread(void *unused)
+{
+	int ret=0;
+#ifdef MOS_PROBE_CASES
+	unsigned int ci, width, passed=0;
+	for (ci=0; ci<MOS_PROBE_CASES && !ret; ci++)
+		for (width=0; width<2 && !ret; width++) {
+			ret=mos_strata_cpu_case(&mos_probe_formats[ci],ci,width ? 8 : 1,
+				mos_probe_expected[ci][width]);
+			if (!ret) passed++;
+		}
+	pr_info("STRATA_CPU_MIXED result=%d cases=%u cpl=0 mm=none no_gpu=1 no_tcp=1 no_token_gate=1\n",ret,passed);
+#else
+	ret=mos_strata_cpu_case(&mos_probe_format,0,1,MOS_PROBE_OUTPUT_CRC);
+#endif
 	kernel_power_off();
 	return ret;
 }

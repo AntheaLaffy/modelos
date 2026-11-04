@@ -44,9 +44,11 @@ The accepted placement keeps routed experts in VRAM/RAM and only cold n-gram
 rows on disk; policy alone is not an OS result.
 Its existing pre/post graphs split at each routing doorbell: GPU-segment capture
 plus a thin dispatch/CPU/I/O port is plausible; whole-token static replay is not.
-The segmented recorder now uses host-bank journals; real-engine capture and
-alias restore remain unqualified. A thin kernel-only virtio-blk reader and
-pinned production NVFP4 CPU expert pass component gates. The complete Strata
+The segmented recorder passes real-engine checkpoints and exact output-ID
+counts. Native memory/alias/channel restoration and a thin kernel-only
+virtio-blk reader pass component gates, without native GPU computation.
+Pinned production CPU experts cover the accepted IQ3_S pack's format pairs;
+the fixed AVX2 component CRC matches Linux linking the same object. The complete Strata
 placement/worker binding and HTTP Engine remain absent. The Linux baseline
 uses the production chat HTTP/SSE server including tokenization, with the same
 SGLang client on both systems; token-pipe figures are internal controls only.
