@@ -19,7 +19,19 @@ def run(job):
     save(job/'running.json',result)
     try:
         command=[PYTHON,str(HERE/'stock-http.py'),'--corpus',config['corpus'],'--config',str(job/'config'),'--reference-cache',config['reference_cache'],'--text-reference',config['text_reference'],'--linux-image',str(job/'image'),'--output',str(job/'record')]
-        subprocess.run(command,check=True)
+        if config.get('reuse_capture'):
+            result['stage']='CPU rebuild from retained recording';save(job/'running.json',result)
+            capture=Path(config['reuse_capture'])
+            cached=json.loads((capture/'record/reference-cache.json').read_text())
+            expected=json.loads(Path(config['reference_cache']).read_text())
+            assert cached['profile']==expected['profile'],'Retained capture changed the kernel/reference profile'
+            env=dict(os.environ,MODELOS_STATE_CACHE=str(capture/'image/capture/image.json'))
+            subprocess.run(['bash',str(HERE/'build.sh'),str(job/'image'),str(capture/'record')],env=env,check=True)
+            reference=job/'image/text-reference.json';shutil.copyfile(config['text_reference'],reference)
+            binding=job/'image/binding.json';data=json.loads(binding.read_text());data['text_reference']=str(reference);save(binding,data)
+            result['stage']='native launch TCP milestone; existing Linux control reused';save(job/'running.json',result)
+            subprocess.run(['flock','/workspaces/gpu.lock',PYTHON,str(HERE.parent/'production/run.py'),'--root',str(job/'image'),'--batches','1','4','16','32','64','--shape','ledger','--gate-shape','--repeats','3'],check=True)
+        else:subprocess.run(command,check=True)
         if not config.get('launch_only'):
             result['stage']='native BAR-read control on the same DMA image'
             save(job/'running.json',result)
@@ -33,11 +45,11 @@ def run(job):
                 key=f"{row['input_len']}/{row['output_len']} B{row['batch_size']}"
                 groups.setdefault(key,[]).append(row['full_tokens_per_second'])
             return data,{key:statistics.median(values)for key,values in groups.items()}
-        linux,lr=rates(next((job/'image').glob('linux-run-*/result.json')))
+        linux,lr=rates(Path(config['linux_control'])if config.get('reuse_capture')else next((job/'image').glob('linux-run-*/result.json')))
         native=[rates(p)for p in sorted((job/'image').glob('run-*/result.json'))]
         dma,dr=next((d,r)for d,r in native if not d.get('bar_output_control'))
         bar,br=(None,None)if config.get('launch_only')else next((d,r)for d,r in native if d.get('bar_output_control'))
-        result.update(pass_=True,stage='complete',boundary=dma['boundary'],precision='BF16',pairs={key:dict(modelos=dr[key],linux=lr[key],**({}if br is None else dict(modelos_bar_control=br[key])))for key in dr},gates=dict(modelos=dma['gate_tokens'],linux=linux['gate_tokens'],**({}if bar is None else dict(bar_control=bar['gate_tokens']))),common_gpu_clock=all(len(engine.get('accounting',[]))==5 for engine in [dma,linux])and all(row['version']==3 and row['gpu_valid_calls']==row['prefill_calls']+row['decode_calls']for engine in [dma,linux]for row in engine['accounting']))
+        result.update(linux_control_reused=bool(config.get('reuse_capture')),pass_=True,stage='complete',boundary=dma['boundary'],precision='BF16',pairs={key:dict(modelos=dr[key],linux=lr[key],**({}if br is None else dict(modelos_bar_control=br[key])))for key in dr},gates=dict(modelos=dma['gate_tokens'],linux=linux['gate_tokens'],**({}if bar is None else dict(bar_control=bar['gate_tokens']))),common_gpu_clock=all(len(engine.get('accounting',[]))==5 for engine in [dma,linux])and all(row['version']==3 and row['gpu_valid_calls']==row['prefill_calls']+row['decode_calls']for engine in [dma,linux]for row in engine['accounting']))
     except BaseException as error:result['error']=repr(error)
     finally:
         result['end']=stamp();save(job/'done.json',result)
@@ -56,6 +68,10 @@ def submit(args):
         fixture=json.loads((args.config/'requests.json').read_text());fixture['family_output_dma']=not args.launch_only;fixture['family_joined_graph']=args.launch_only;save(config/'requests.json',fixture)
         data=dict(queued=stamp(),launch_only=args.launch_only,corpus=str(args.corpus.resolve()),reference_cache=str(args.reference_cache.resolve()),text_reference=str(args.text_reference.resolve()))
         for key in ['corpus','reference_cache','text_reference']:assert Path(data[key]).is_file(),key
+        if args.reuse_capture:
+            assert args.launch_only and args.linux_control,'Rebuild mode requires a launch-only image and qualified Linux control'
+            data.update(reuse_capture=str(args.reuse_capture.resolve()),linux_control=str(args.linux_control.resolve()))
+            assert Path(data['linux_control']).is_file()
         save(job/'job.json',data)
         env=dict(os.environ,TMPDIR=str(job/'tmp'),HOME=str(job/'home'),CARGO_HOME=str(WORKSPACE/'cargo-home'),PYTHONDONTWRITEBYTECODE='1')
         for name in ['tmp','home']:(job/name).mkdir()
@@ -70,7 +86,7 @@ def submit(args):
             save(job/'done.json',dict(pass_=False,stage='startup imports',error=repr(error),end=stamp()))
             raise
         with (job/'job.log').open('wb')as log:
-            child=subprocess.Popen(['flock','/workspaces/gpu.lock',PYTHON,str(source/'serve/gpu-l1/generic/enqueue.py'),'run',str(job)],env=env,stdin=subprocess.DEVNULL,stdout=log,stderr=subprocess.STDOUT,cwd=source,start_new_session=True,pass_fds=(guard.fileno(),))
+            child=subprocess.Popen(([]if args.reuse_capture else['flock','/workspaces/gpu.lock'])+[PYTHON,str(source/'serve/gpu-l1/generic/enqueue.py'),'run',str(job)],env=env,stdin=subprocess.DEVNULL,stdout=log,stderr=subprocess.STDOUT,cwd=source,start_new_session=True,pass_fds=(guard.fileno(),))
         save(job/'queued.json',dict(data,pid=child.pid,marker=str(job/'done.json')))
         print(json.dumps(dict(pid=child.pid,marker=str(job/'done.json'))),flush=True)
 
@@ -78,6 +94,8 @@ if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__);s=p.add_subparsers(dest='action',required=True)
     q=s.add_parser('submit');q.add_argument('--output',type=Path,required=True);q.add_argument('--config',type=Path,required=True);q.add_argument('--corpus',type=Path,required=True);q.add_argument('--reference-cache',type=Path,required=True);q.add_argument('--text-reference',type=Path,required=True)
     q.add_argument('--launch-only',action='store_true',help='Capture one whole model/sampler graph and resident plans, keeping the original output-copy boundary')
+    q.add_argument('--reuse-capture',type=Path,help='CPU-rebuild a retained completed recording; acquire the GPU only for the native run')
+    q.add_argument('--linux-control',type=Path,help='Qualified same-kernel Linux result, explicitly reported as reused')
     r=s.add_parser('run');r.add_argument('job',type=Path)
     a=p.parse_args()
     if a.action=='run':raise SystemExit(run(a.job))

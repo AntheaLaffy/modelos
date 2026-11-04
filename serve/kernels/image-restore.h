@@ -207,6 +207,54 @@ static NV_STATUS state_replay_prepared(struct l1_context *c,void *source,const s
  }
  return NV_OK;
 }
+/* CUDA's recorded, same-channel entries, with compatible resident command
+ * versions. Only GP_PUT publication is grouped; every GPU packet is unchanged. */
+static NV_STATUS state_replay_group(struct l1_context *c,void *source,const struct state_submission *s,unsigned count)
+{
+ if(!count)return NV_ERR_INVALID_ARGUMENT;
+ u64 start=state_profile.enabled?ktime_get_ns():0;unsigned channel;NvU32 token=0,total=0;
+ for(channel=0;channel<ARRAY_SIZE(state_channels);channel++)if(state_channels[channel].old_handle==s[0].channel)break;
+ if(channel==ARRAY_SIZE(state_channels))return NV_ERR_INVALID_OBJECT_HANDLE;
+ const struct state_channel *q=&state_channels[channel];
+ for(unsigned i=0;i<ARRAY_SIZE(state_resources);i++)if(state_resources[i].old_handle==s[0].channel)token=state_tokens[i];
+ if(!token)return NV_ERR_INVALID_DATA;
+ for(unsigned i=0;i<count;i++){if(s[i].channel!=s[0].channel)return NV_ERR_INVALID_ARGUMENT;total+=s[i].entries;}
+ if(total>=q->entries)return NV_ERR_INVALID_ARGUMENT;
+ for(unsigned n=0;n<count;n++){
+  const struct state_submission *part=&s[n];
+  for(unsigned i=0;i<part->gpu_count;i++){
+   const struct state_gpu_completion *g=&state_gpu_completions[part->gpu_first+i];
+   if(g->reset)memcpy_toio((char __iomem *)state_memory[g->allocation].cpu+g->offset,(char *)source+g->source,8);
+  }
+  memcpy_toio((char __iomem *)state_memory[part->completion_allocation].cpu+part->completion_offset,(char *)source+part->completion_source,16);
+  for(unsigned i=0;i<part->entries;i++){
+   NvU32 slot=state_put[channel]++%q->entries;
+   memcpy_toio((char __iomem *)state_memory[q->fifo_allocation].cpu+q->fifo_offset+8ULL*slot,(char *)source+part->entries_source+8ULL*i,8);
+  }
+ }
+ wmb();writel(state_put[channel]%q->entries,(char __iomem *)state_memory[q->userd_allocation].cpu+q->userd_offset+0x8c);wmb();writel(token,(char __iomem *)c->doorbell+0x90);
+ if(start)state_profile.launch_ns+=ktime_get_ns()-start;
+ for(unsigned n=0;n<count;n++){
+  const struct state_submission *part=&s[n];bool later=false;
+  for(unsigned j=n+1;j<count;j++)if(s[j].completion_allocation==part->completion_allocation&&s[j].completion_offset==part->completion_offset)later=true;
+  if(!later){
+   void __iomem *address=(char __iomem *)state_memory[part->completion_allocation].cpu+part->completion_offset;u64 deadline=ktime_get_ns()+5ULL*NSEC_PER_SEC;
+   while(readl(address)!=part->completion_value&&ktime_get_ns()<deadline){cpu_relax();cond_resched();}
+   dma_rmb();if(readl(address)!=part->completion_value)return NV_ERR_TIMEOUT;
+  }
+  for(unsigned i=0;i<part->gpu_count;i++){
+   const struct state_gpu_completion *g=&state_gpu_completions[part->gpu_first+i];later=false;
+   for(unsigned j=n;j<count;j++)for(unsigned k=j==n?i+1:0;k<s[j].gpu_count;k++){
+    const struct state_gpu_completion *next=&state_gpu_completions[s[j].gpu_first+k];if(next->allocation==g->allocation&&next->offset==g->offset)later=true;
+   }
+   if(later)continue;
+   void __iomem *address=(char __iomem *)state_memory[g->allocation].cpu+g->offset;u64 deadline=ktime_get_ns()+5ULL*NSEC_PER_SEC;
+   while(readq(address)!=g->value&&ktime_get_ns()<deadline){cpu_relax();cond_resched();}
+   dma_rmb();if(readq(address)!=g->value)return NV_ERR_TIMEOUT;
+  }
+ }
+ return NV_OK;
+}
 static NV_STATUS state_replay_submission(struct l1_context *c,void *source,const struct state_submission *s)
 {return state_replay_prepared(c,source,s,true);}
 #if STATE_HAS_REQUEST

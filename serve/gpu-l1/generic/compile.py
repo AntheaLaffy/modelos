@@ -39,7 +39,13 @@ def main():
     if link.is_symlink()and link.resolve()!=raw:link.unlink()
     if not link.is_symlink():os.symlink(raw,link)
     (base/'reference.json').unlink(missing_ok=True)
-    image=state_reader.compile_state(base);last=image['checkpoints'][-1]
+    cache=os.environ.get('MODELOS_STATE_CACHE')
+    if cache:
+        image=json.loads(Path(cache).read_text())
+        assert Path(image['raw']).resolve()==raw.resolve(),'State cache is from another recording'
+        image['checkpoints']=[s for s in image['checkpoints']if s['label']!='family-before']
+    else:image=state_reader.compile_state(base)
+    last=image['checkpoints'][-1]
     # Select the real final checkpoint, which contains every retained graph.
     image['source_checkpoint']=last['label'];image['checkpoints'].insert(0,dict(last,label='family-before'))
     merged=None;family=[];launches=[];resets={};setup={};reference=json.loads((run/'reference.json').read_text())[1:]
@@ -84,13 +90,14 @@ def main():
                     expected=[rows[i][index]for i in order]
                 assert tokens==expected,(key,n,tokens,expected)
                 gates.append(tokens)
-            resident=[]
+            resident=[];grouped=False;group_reason='original separate graphs'
             if program.get('joined_graph'):
-                assert len(current)==1,('CUDA whole graph still uses multiple publications',key,len(current))
-                from resident import updates
-                resident=updates(image,current[0],captures)
+                from resident import updates,coalescible
+                resident=updates(image,current,captures)
+                grouped,group_reason=coalescible(image,streams,current)
+                print('RESIDENT_PLAN',key,'publications',len(current),'grouped',grouped,group_reason,flush=True)
             first=len(launches);launches+=current
-            family.append(dict(program,key=key,first=first,count=len(current),output=captures[0]['output'],gate=gates,resets=streams['counter_resets'],resident_updates=resident))
+            family.append(dict(program,key=key,first=first,count=len(current),output=captures[0]['output'],gate=gates,resets=streams['counter_resets'],resident_updates=resident,grouped=grouped,group_reason=group_reason))
             if first_output is None:first_output=captures[0]['output'];first_gate=gates[0]
             print('FAMILY_PROGRAM',key,'submissions',len(current),'gate',gates,flush=True)
     merged.update(launches=launches,setup_updates=sorted(setup.values(),key=lambda s:s['seq']),counter_resets=sorted(resets.values(),key=lambda r:r['va']))

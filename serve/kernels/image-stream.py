@@ -177,10 +177,20 @@ def compile_streams(run):
             if needed: data = raw.read(size)
             else: raw.seek(size, 1);data = b''
             if kind in (8, 19, 23) and b in host_views:
+                previous=pages.get(b,{}).get(c//4096)
                 pages.setdefault(b, {})[c//4096] = bytes(result) if kind == 19 else data
                 if kind == 23 and not auxiliary and views[b].get('memory')not in observer_memory:
+                    # Keep the complete activation image, and separately note
+                    # changes since the preceding recorded page. Observer DMA
+                    # changes otherwise become a spurious per-step reset plan.
+                    active=[];begin=None
+                    for at in range(0,size,8):
+                        changed=previous is None or previous[at:at+8]!=data[at:at+8]
+                        if changed and begin is None:begin=at
+                        if begin is not None and(not changed or at+8>=size):
+                            end=min(at+8,size)if changed else at;active.append([begin,end]);begin=None
                     pending_writes.append(dict(mapping=b, memory=views[b].get('memory'), offset=c,
-                                               source=start+56, bytes=size))
+                                               source=start+56, bytes=size,active=active))
             elif kind == 1:
                 calls[seq] = dict(command=b&255, input={}, output={})
             elif kind in (11, 12):

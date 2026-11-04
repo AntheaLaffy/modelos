@@ -16,24 +16,34 @@ static u64 generic_prepare(const struct generic_program *p)
 {
  if(!p->resident)return 0;
  u64 start=state_profile.enabled?ktime_get_ns():0;
- const struct state_submission *submission=&state_submissions[generic_first+p->first];
  if(generic_resident_program!=p){
-  for(unsigned i=0;i<submission->chunks;i++){
-   const struct state_chunk *chunk=&state_stream_chunks[submission->first+i];
-   if(!state_queue_allocation(chunk->allocation))state_copy_host_chunk(generic_payload,chunk);
+  for(unsigned n=0;n<p->count;n++){
+   const struct state_submission *submission=&state_submissions[generic_first+p->first+n];
+   for(unsigned i=0;i<submission->chunks;i++){
+    const struct state_chunk *chunk=&state_stream_chunks[submission->first+i];
+    if(!state_queue_allocation(chunk->allocation))state_copy_host_chunk(generic_payload,chunk);
+   }
   }
   generic_resident_program=p;
  }
+ if(!start)return 0;
+ u64 elapsed=ktime_get_ns()-start;state_profile.launch_ns+=elapsed;return elapsed;
+}
+static void generic_update(const struct generic_program *p,unsigned n)
+{
+ if(!p->resident)return;
+ u64 start=state_profile.enabled?ktime_get_ns():0;
+ const struct state_submission *submission=&state_submissions[generic_first+p->first+n];
  for(unsigned i=0;i<p->patches;i++){
-  const struct generic_patch *patch=&generic_patches[p->patch_first+i];
+  const struct generic_patch *patch=&generic_patches[p->patch_first+i];if(patch->submission!=n)continue;
   const struct state_chunk *original=&state_stream_chunks[submission->first+patch->write];
   if(state_queue_allocation(original->allocation))continue;
   struct state_chunk chunk=*original;chunk.offset+=patch->offset;chunk.source+=patch->offset;chunk.bytes=patch->bytes;
   state_copy_host_chunk(generic_payload,&chunk);
  }
- if(!start)return 0;
- u64 elapsed=ktime_get_ns()-start;state_profile.launch_ns+=elapsed;return elapsed;
+ if(start)state_profile.launch_ns+=ktime_get_ns()-start;
 }
+
 static u32 generic_owner[GENERIC_SLOTS],generic_prompts[GENERIC_SLOTS][GENERIC_MAX_PROMPT];
 static NvU64 generic_values[GENERIC_MAX_TOKENS],generic_positions[GENERIC_MAX_TOKENS],generic_caches[GENERIC_MAX_TOKENS];
 static NvU64 generic_lengths[GENERIC_SLOTS],generic_rows[GENERIC_SLOTS],generic_offsets[GENERIC_SLOTS+1],generic_indices[GENERIC_SLOTS*GENERIC_SEQUENCE];
@@ -135,7 +145,12 @@ static int generic_execute(unsigned phase,unsigned count,const struct mos_work *
   }
  }
  wmb();
- for(unsigned i=0;i<p->count;i++){
+ if(p->grouped){
+  for(unsigned i=0;i<p->count;i++)generic_update(p,i);
+  NV_STATUS s=state_replay_group(&generic_context,generic_payload,&state_submissions[generic_first+p->first],p->count);
+  if(s!=NV_OK)return -EIO;
+ }else for(unsigned i=0;i<p->count;i++){
+  generic_update(p,i);
   NV_STATUS s=state_replay_prepared(&generic_context,generic_payload,&state_submissions[generic_first+p->first+i],!p->resident);
   if(s!=NV_OK){pr_err("GENERIC_PROGRAM_FAIL phase=%u batch=%u submission=%u status=%x\n",phase,p->batch,i,s);return -EIO;}
  }

@@ -201,3 +201,25 @@ semaphore: SET_SEMAPHORE_A/B/PAYLOAD followed by LAUNCH_DMA with system flush.
 It reads the NVIDIA class-header fields and retains the actual command bytes;
 unknown formats still stop compilation. This repairs the DMA compiler boundary,
 not a kernel. Runtime qualification of the DMA path is still pending.
+
+CUDA can publish several ordered entries for one whole graph. The resident
+compiler now supports those actual boundaries instead of requiring exactly one
+publication. Reset patches retain publication-specific versions. It groups
+GP_PUT only when the recorded entries use one channel, command bytes survive
+final materialization unchanged, counter initial states agree, and all remaining
+write conflicts belong to known queue/counter/command ranges. Otherwise it
+keeps CUDA's original publications and reports why grouping was rejected.
+Original packets and their GPU dependencies are never rewritten.
+
+Complete recorded pages remain the activation image. Producer-time byte-change
+masks distinguish newly changed bytes from stale observer DMA bookkeeping;
+publication-version conflicts and unknown snapshot coverage remain mutable.
+This avoids turning checkpoint side effects into per-token reset work.
+
+A retained capture can be rebuilt without recording another weight snapshot:
+`enqueue.py submit --launch-only --reuse-capture CAPTURE_JOB --linux-control
+QUALIFIED_LINUX_RESULT ...`. It reuses the exact recording and page indices,
+builds on CPU before taking `gpu.lock`, then runs the full native text TCP gate.
+The end marker explicitly says `linux_control_reused: true`; this is a comparison
+with the existing qualified Linux measurements, not a fresh concurrent pair.
+A new OS gain must still be confirmed against a fresh matched Linux control.
