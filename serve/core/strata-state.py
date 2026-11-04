@@ -1,0 +1,91 @@
+#!/usr/bin/env python3
+"""Adapt segmented Strata references to the existing same-VA image compiler.
+
+Indices name original recording payloads, zero pages, or immutable file
+references. No model bytes are copied into a second memory image. This builds
+metadata only; native alias restore and live CPU execution have separate gates.
+"""
+import argparse
+import atexit
+import importlib.util
+import json
+from pathlib import Path
+import struct
+import sys
+
+FILE_REFERENCE = 1 << 63
+p = argparse.ArgumentParser(description=__doc__)
+p.add_argument('--run', type=Path, required=True)
+p.add_argument('--end-marker', type=Path)
+a = p.parse_args()
+state = Path('/workspaces/build/core-strata')
+assert a.run.resolve().is_relative_to(state/'runs')
+ok = False
+if a.end_marker:
+    assert a.end_marker.resolve().is_relative_to(state/'jobs') and not a.end_marker.exists()
+    def finish():
+        tmp = a.end_marker.with_suffix('.new')
+        tmp.write_text(json.dumps(dict(returncode=0 if ok else 1, run=str(a.run)))+'\n')
+        tmp.replace(a.end_marker)
+    atexit.register(finish)
+gate = json.loads((a.run/'capture-gate.json').read_text())
+assert gate['records'].get('9', 0) == 0
+capture = a.run/'capture'
+assert not (capture/'image.json').exists(), 'keep the accepted metadata; do not overwrite it'
+root = Path(__file__).resolve().parents[2]
+sys.path.insert(0,str(root/'serve/gpu-l1'))
+spec = importlib.util.spec_from_file_location('image_state', root/'serve/kernels/image-state.py')
+compiler = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(compiler)
+original_records = compiler.records
+files, roles, graphs = {}, [], []
+checkpoint_number = 0
+active_label = None
+
+def adapted_records(path):
+    global checkpoint_number, active_label
+    assert path.stat().st_size == gate['bytes']
+    for record in original_records(path):
+        kind = record['kind']
+        if kind == 46:
+            assert record['a'] not in files
+            files[record['a']] = dict(path=record['data'].decode(), bytes=record['b'])
+        elif kind in (47, 48):
+            assert record['result'] in files and not record['error'] and len(record['data']) == 16
+            offset, page_hash = struct.unpack('<QQ', record['data'])
+            assert offset <= files[record['result']]['bytes']-4096 and record['c'] % 4096 == 0
+            # The original frame retains file ID, file offset and the hash
+            # checked against the real CPU/GPU bytes. Its payload is the index
+            # target, distinguished from a raw-byte payload by the top bit.
+            record = dict(record, kind=8, payload=FILE_REFERENCE | record['payload'])
+        elif kind == 49:
+            assert record['c'] in (1, 2, 3)
+            roles.append(dict(seq=record['seq'], cpu=record['a'], bytes=record['b'],
+                              role=record['c'], name=record['data'].decode()))
+        elif kind in (43, 44):
+            graphs.append(dict(kind=kind, seq=record['seq'], graph=record['a'],
+                               key_a=record['b'], key_b=record['c'], payload=record['payload'],
+                               bytes=len(record['data'])))
+        elif kind == 42 and len(record['data']) != 8:
+            # The base recorder uses 42 for USERD binding; the Strata adapter
+            # also records graph-launch boundaries with an empty payload.
+            continue
+        if kind == 7:
+            checkpoint_number += 1
+            active_label = record['data'].decode() + '-' + str(checkpoint_number)
+            record = dict(record, data=active_label.encode())
+        elif kind == 27:
+            assert active_label and active_label.rsplit('-', 1)[0] == record['data'].decode()
+            record = dict(record, data=active_label.encode())
+        yield record
+
+compiler.records = adapted_records
+image = compiler.compile_state(capture)
+assert len(image['checkpoints']) == 3 and not image['gaps']
+image.update(format='modelos-strata-state-v1', file_reference_tag=FILE_REFERENCE,
+             files=files, host_roles=roles, production_graphs=graphs,
+             boundary=gate['boundary']+'; same-VA metadata only, no native replay claim')
+(capture/'image.json').write_text(json.dumps(image, indent=2)+'\n')
+print('STRATA_STATE', len(files), 'file identities,', len(roles), 'host roles;',
+      len(image['checkpoints']), 'checkpoints; original payloads retained', flush=True)
+ok = True

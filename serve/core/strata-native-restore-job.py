@@ -1,0 +1,69 @@
+#!/usr/bin/env python3
+"""Build and run one reference-backed native restore; always emit an end marker."""
+import argparse,fcntl,importlib.util,json,os,resource,shutil,signal,subprocess,time,sys
+from pathlib import Path
+p=argparse.ArgumentParser(description=__doc__);p.add_argument('--run',type=Path,required=True);p.add_argument('--end-marker',type=Path,required=True)
+a=p.parse_args();state=Path('/workspaces/build/core-strata');code=Path(__file__).resolve().parent
+assert a.end_marker.resolve().is_relative_to(state/'jobs') and not a.end_marker.exists()
+active=None;stage='build';ok=False;run=None;error=None
+def interrupted(signum,frame):
+ if active is not None and active.poll() is None:active.terminate()
+ raise SystemExit(128+signum)
+signal.signal(signal.SIGTERM,interrupted)
+try:
+ sys.path.insert(0,str(code.parent/'kernels'))
+ spec=importlib.util.spec_from_file_location('strata_guest',code/'strata-guest.py');guest=importlib.util.module_from_spec(spec);spec.loader.exec_module(guest)
+ spec=importlib.util.spec_from_file_location('native_guest',code.parent/'kernels/native-guest.py');native=importlib.util.module_from_spec(spec);spec.loader.exec_module(native)
+ active=subprocess.Popen(['python3',str(code/'strata-native-build.py'),'--run',str(a.run)])
+ result=active.wait();active=None
+ if result:raise RuntimeError(f'native restore build failed: {result}')
+ root=state/'native-restore';manifest=json.loads((root/'restore.json').read_text())
+ stage='native-restore'
+ with open('/workspaces/gpu.lock','a') as lock:
+  print('STRATA_NATIVE_WAIT gpu.lock',flush=True);fcntl.flock(lock,fcntl.LOCK_EX)
+  before=guest.vendor()
+  if before=='0xffff' and not guest.STOP.exists():guest.STOP.write_text('Strata native restore: PCI vendor 0xffff before start; no guest started\n')
+  assert before=='0x10de' and not guest.STOP.exists(),'GPU stop condition'
+  assert all((Path('/sys/bus/pci/devices')/d/'driver').resolve().name=='vfio-pci' for d in guest.DEVICES)
+  resource.setrlimit(resource.RLIMIT_CORE,(0,0))
+  run=state/'native-runs'/time.strftime('%Y%m%dT%H%M%SZ',time.gmtime());run.mkdir(parents=True)
+  firmware=Path('/workspaces/build/perf/root/usr/share/OVMF');shutil.copyfile(firmware/'OVMF_VARS_4M.fd',run/'vars.fd')
+  raw=Path(manifest['raw']);indices=Path(manifest['indices']);qmp=run/'qmp.sock'
+  reserve=lambda path:((path.stat().st_size+4095)//4096)*4
+  command=['qemu-system-x86_64','-machine','q35,accel=kvm','-cpu','host,host-phys-bits=on',
+   '-global','q35-pcihost.pci-hole64-size=128G','-smp','4','-m','32768','-nodefaults','-display','none',
+   '-serial','stdio','-no-reboot','-monitor','none','-net','none','-qmp',f'unix:{qmp},server=on,wait=off',
+   '-kernel',str(root/'native/arch/x86/boot/bzImage'),'-append',
+   f'console=ttyS0,115200 earlyprintk=serial,ttyS0,115200 keep_bootcon panic=-1 efi=noruntime memmap={reserve(raw)}K$0x100000000 memmap={reserve(indices)}K$0x300000000',
+   '-drive',f'if=pflash,format=raw,unit=0,file={firmware}/OVMF_CODE_4M.fd,readonly=on',
+   '-drive',f'if=pflash,format=raw,unit=1,file={run}/vars.fd',
+   '-device',f'loader,file={raw},addr=4294967296,force-raw=on',
+   '-device',f'loader,file={indices},addr=12884901888,force-raw=on',
+   '-drive','if=none,id=model,format=raw,cache=none,aio=threads,readonly=on,file=/var/tmp/modelos-disk-tier/pack-iq3_s-ed59f920.raw',
+   '-device','virtio-blk-pci,drive=model']
+  for device in guest.DEVICES:command+=['-device','vfio-pci,host='+device]
+  (run/'guest.json').write_text(json.dumps(dict(command=command,source=str(a.run),boundary=manifest['boundary']),indent=2)+'\n')
+  try:
+   with (run/'boot.log').open('w') as log:
+    active=subprocess.Popen(command,stdin=subprocess.DEVNULL,stdout=log,stderr=subprocess.STDOUT)
+    deadline=time.monotonic()+300
+    while active.poll() is None and time.monotonic()<deadline:
+     text=(run/'boot.log').read_text(errors='replace')
+     if 'MODELOS_READY' in text or 'Kernel panic' in text:break
+     time.sleep(.2)
+    if active.poll() is None:native.quit_guest(qmp)
+    result=active.wait(timeout=15);active=None
+   text=(run/'boot.log').read_text(errors='replace')
+   ok=result==0 and 'STRATA_REFERENCE_RESTORE result=0 ' in text and 'IMAGE_STATE_RESTORED' in text and 'MODELOS_READY' in text
+  finally:
+   if active is not None:guest.end_guest(active);active=None
+   after=guest.vendor();(run/'vendor-after.txt').write_text(after+'\n')
+   if after=='0xffff':guest.STOP.write_text(f'Strata native restore: PCI vendor 0xffff after {run}; reference-backed RM allocation/VA restore, no channel or GPU-kernel submission; stop GPU work\n')
+   ok=ok and after=='0x10de'
+except BaseException as exc:
+ error=repr(exc);raise
+finally:
+ if active is not None:guest.end_guest(active)
+ out=dict(returncode=0 if ok else 1,stage=stage,run=str(run) if run else None,error=error)
+ tmp=a.end_marker.with_suffix('.new');tmp.write_text(json.dumps(out)+'\n');tmp.replace(a.end_marker)
+raise SystemExit(0 if ok else 1)

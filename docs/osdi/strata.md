@@ -23,9 +23,18 @@ observations, not uncertainty estimates. All performance rows have four slots.
 | 52; resident; 8K/8K | 128/128; 1 | 83.853 | 287.19 / 83.85 | 0.458 | 0.005361664 | 0.089361 | same initial allocation |
 | 52; resident; 8K/8K | 128/128; 4 | 127.175 | 324.63 / 127.17 | 1.096 | 0.000156672 | 0.005222 | same initial allocation |
 | 32; UD-Q3_K_XL resident rejected; 8K/8K | startup, no tokens | — | — | — | — | — | 22.59 / needs 29.40, available 27.69 / forbidden |
-| 32; IQ3_S resident; 8K/8K | 2048/16; 4 | 8.789 | 1179.66 / 1124.95 | 5.049 | 0.000292864 | 0.004307 | 23.38 / 23.89 / 0 |
-| 32; IQ3_S resident; 8K/8K | 128/128; 1 | 120.789 | 532.22 / 120.79 | 0.252 | 0.009121792 | 0.099150 | same initial allocation |
-| 32; IQ3_S resident; 8K/8K | 128/128; 4 | 179.085 | 579.71 / 179.08 | 0.650 | 0.000143360 | 0.006516 | same initial allocation |
+| 32; pre-reboot IQ3_S resident; 8K/8K | 2048/16; 4 | 8.789 | 1179.66 / 1124.95 | 5.049 | 0.000292864 | 0.004307 | 23.38 / 23.89 / 0 |
+| 32; pre-reboot IQ3_S resident; 8K/8K | 128/128; 1 | 120.789 | 532.22 / 120.79 | 0.252 | 0.009121792 | 0.099150 | same initial allocation |
+| 32; pre-reboot IQ3_S resident; 8K/8K | 128/128; 4 | 179.085 | 579.71 / 179.08 | 0.650 | 0.000143360 | 0.006516 | same initial allocation |
+| 32; post-reboot IQ3_S resident; 8K/8K | 2048/16; 4 | 7.404 | 984.64 / 947.77 | 6.410 | 0.000307200 | 0.006400 | 23.38 / 23.89 / 0 |
+| 32; post-reboot IQ3_S resident; 8K/8K | 128/128; 1 | 122.739 | 554.59 / 122.74 | 0.242 | 0.011882496 | 0.135028 | same initial allocation |
+| 32; post-reboot IQ3_S resident; 8K/8K | 128/128; 4 | 192.069 | 564.56 / 192.07 | 0.607 | 0.000141312 | 0.007437 | same initial allocation |
+
+The post-reboot IQ3_S rows refresh the unchanged packaged engine after the
+host's repeated failed NVIDIA probes were masked. Shapes, precision and placement
+match the earlier IQ3_S rows; all expert-file deltas remain zero. Long-prompt
+throughput decreased while short-prompt throughput increased. These individual
+observations do not isolate the probe loop's causal effect or establish an OS gain.
 
 The disk tier is the approved g485-local image through virtio-blk,
 `cache=none`; all model components use it. Disk bytes are guest block sectors,
@@ -94,7 +103,10 @@ complete low-bit Engine and worker pool remain unported. That subset's real
 first-layer expert passes the ring-0 CRC gate against Linux linking the same
 production object (one synthetic activation, no GPU/TCP/LLM token gate).
 CPU arithmetic matches Linux linking the same object on a real expert with a
-synthetic activation; it is not an LLM token gate. Real-engine segmented
-capture qualification, alias restore, production placement/pool binding and full ModelOS
-HTTP serving remain unqualified. Direct physical NVMe-to-GPU DMA would need
+synthetic activation; it is not an LLM token gate. Real-engine segmented capture now passes three complete checkpoints and the
+actual 16-ID gate for each of a warmup and a measured 64/16 C1 request: source
+Strata IQ3_S at 32768 MiB, four 8K slots, native token-ID pipe without TCP;
+recording size 4.33 GiB. This is capture correctness, not serving performance.
+Alias restore, production placement/pool binding and full ModelOS HTTP serving
+remain unqualified. Direct physical NVMe-to-GPU DMA would need
 another passthrough device: g485's root NVMe stays behind virtio.

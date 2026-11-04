@@ -1,0 +1,73 @@
+#!/usr/bin/env python3
+"""Build the existing native RM bootstrap with reference-backed restore."""
+import argparse,fcntl,json,os,shutil,subprocess
+from pathlib import Path
+p=argparse.ArgumentParser(description=__doc__);p.add_argument('--run',type=Path,required=True);a=p.parse_args()
+repo=Path(__file__).resolve().parents[2];state=Path('/workspaces/build/core-strata');root=state/'native-restore'
+assert a.run.resolve().is_relative_to(state/'runs');root.mkdir(exist_ok=True)
+plan=json.loads((a.run/'capture/native-plan.json').read_text());raw=Path(plan['raw'])
+assert plan['host_bank_bytes']+raw.stat().st_size+(256<<20)<32768<<20,'restore metadata exceeds the RAM budget before kernel admission'
+with (state/'cpu-build.lock').open('a') as lock:
+ fcntl.flock(lock,fcntl.LOCK_EX)
+ lines=[f'#define STATE_PAYLOAD_BYTES {raw.stat().st_size}ULL','#define STATE_HAS_CHANNELS 0',
+        '#define STATE_HAS_SUBMISSIONS 0','#define STATE_HAS_REQUEST 0',
+        'static const struct state_allocation state_allocations[]={']
+ for item in plan['allocations']:
+  data=bytes.fromhex(item['params']);assert len(data)==128
+  lines.append('{%d,%d,%d,%d,{%s}},'%(item['cls'],item['client'],item['device'],item['old_memory'],','.join(map(str,data))))
+ lines+=['};','static const struct state_mapping state_mappings[]={']
+ for m in plan['mappings']:lines.append('{%d,%dULL,%dULL,%dULL},'%(m['allocation'],m['va'],m['bytes'],m['offset']))
+ lines+=['};','static const struct state_chunk state_chunks[]={};']
+ (root/'state-data.h').write_text('\n'.join(lines)+'\n')
+ files=json.loads(Path(plan['file_extents']).read_text())['files'];extra=[]
+ for key,info in sorted(plan['files'].items(),key=lambda x:int(x[0])):
+  ext=files['/'+info['path'][len('/model/'):]]
+  extra+=['static const struct mos_strata_extent strata_extents_'+key+'[]={']
+  for e in ext['extents']:extra.append('{%dULL,%dULL,%dULL},'%(e['offset'],e['sector'],e['bytes']))
+  extra+=['};']
+ extra+=['static const struct mos_strata_file strata_files[]={']
+ assert sorted(map(int,plan['files']))==list(range(1,len(plan['files'])+1))
+ for key,info in sorted(plan['files'].items(),key=lambda x:int(x[0])):
+  extra.append('{%dULL,strata_extents_%s,ARRAY_SIZE(strata_extents_%s)},'%(info['bytes'],key,key))
+ extra+=['};','struct strata_page_image {u64 offset,pages;};','static const struct strata_page_image strata_page_images[]={']
+ offsets={}
+ with (root/'page-indices.bin').open('wb') as bundle:
+  for item in plan['allocations']:
+   path=Path(item['index'])
+   if str(path) not in offsets:
+    offsets[str(path)]=bundle.tell()
+    with path.open('rb') as source:shutil.copyfileobj(source,bundle,1<<20)
+   assert path.stat().st_size==((item['size']+4095)//4096)*8
+   extra.append('{%dULL,%dULL},'%(offsets[str(path)],(item['size']+4095)//4096))
+ extra+=['};','#define STRATA_INDEX_PHYS 0x300000000ULL',f'#define STRATA_INDEX_BYTES {(root/"page-indices.bin").stat().st_size}ULL']
+ (root/'strata-files-data.h').write_text('\n'.join(extra)+'\n')
+ # Preserve the existing RM allocation/mapping code and substitute only its
+ # payload consumer. There is no channel restore or GPU work submission here.
+ text=(repo/'serve/kernels/image-restore.h').read_text();begin=text.index('static NV_STATUS state_copy_snapshot(');end=text.index('\n#if STATE_HAS_CHANNELS',begin)
+ text=text[:begin]+'#include "strata-pages.h"\n'+text[end:]
+ (root/'strata-restore.h').write_text(text)
+ src=root/'linux';out=root/'native'
+ if not src.exists():subprocess.run(['cp','-al','/workspaces/kernels/linux',str(src)],check=True)
+ if not out.exists():
+  subprocess.run(['cp','-a','--reflink=auto','/workspaces/kernels/native',str(out)],check=True)
+  for name in ['Makefile','source']:(out/name).unlink(missing_ok=True)
+ subprocess.run(['python3',str(repo/'serve/core/strata-storage-install.py'),str(src)],check=True)
+ target=out/'init/modelos_l1';target.mkdir(parents=True,exist_ok=True)
+ for name in ['strata-pages.h']:shutil.copyfile(repo/'serve/core'/name,target/name)
+ shutil.copyfile(root/'strata-files-data.h',target/'strata-files-data.h')
+ for name in ['strata-image.h','strata-storage.h','strata-recorded-hash.h']:shutil.copyfile(src/'init/modelos_strata'/name,target/name)
+ subprocess.run([str(src/'scripts/config'),'--file',str(out/'.config'),'-d','BLOCK','-d','BLK_DEV','-e','VIRTIO','-e','VIRTIO_PCI','-d','VIRTIO_BLK','-e','MODELOS_STRATA_STORAGE','-d','MODELOS_STRATA_CPU'],check=True)
+ script=(repo/'serve/kernels/build-state-image.sh').read_text()
+ script=script.replace('cd "$(dirname "$0")/../.."','cd '+str(repo))
+ old='cp serve/kernels/image-restore.h "$root/state-data.h" "$out/init/modelos_l1/"'
+ assert old in script
+ script=script.replace(old,'cp "$root/strata-restore.h" "$out/init/modelos_l1/image-restore.h"\ncp "$root/state-data.h" "$out/init/modelos_l1/state-data.h"')
+ (root/'build.sh').write_text(script)
+ env=dict(os.environ,TMPDIR=str(state/'tmp'),PATH='/workspaces/serve/toolchain/usr/lib/llvm-19/bin:'+str(state/'root/usr/bin')+':'+os.environ['PATH'],
+          LD_LIBRARY_PATH='/workspaces/serve/toolchain/usr/lib/x86_64-linux-gnu:'+str(state/'root/usr/lib/x86_64-linux-gnu'),
+          BISON_PKGDATADIR=str(state/'root/usr/share/bison'),
+          HOSTCFLAGS='-I/workspaces/serve/toolchain/usr/include',HOSTLDFLAGS='-L/workspaces/serve/toolchain/usr/lib/x86_64-linux-gnu')
+ subprocess.run(['bash',str(root/'build.sh'),str(root)],env=env,check=True)
+ (root/'restore.json').write_text(json.dumps(dict(raw=str(raw),indices=str(root/'page-indices.bin'),memory_mib=32768,
+   boundary='native RM fixed-VA memory restore with virtio file references; no channel submission, TCP or token gate'))+'\n')
+ print('STRATA_NATIVE_RESTORE_BUILT',root,flush=True)
