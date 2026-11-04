@@ -243,21 +243,20 @@ HTTP component. Existing counters also attempt the same USERMODE backend clock
 on both, with read-only protection for the Linux timer mapping. No additional
 BAR-read matrix or verification suite is introduced.
 
-The post-reboot B16/B64 pair passes the scoped **20480/20480** reference tokens
+The post-reboot B16/B64 pair passes **20480/20480** scoped reference tokens
 on each engine, every timed token/text, continuous admission and cancellation.
 At **Qwen3-0.6B BF16, 128/128, warm HTTP/SSE TCP text including server
 tokenization/detokenization, cold restore excluded**, three-run medians are:
 
 | Batch | ModelOS output tok/s | Fresh same-profile Rust/Linux output tok/s | Common USERMODE backend ms/step, M / L | Each engine's token gate |
 |---|---:|---:|---:|---:|
-| B16 | 9796.53 | 9031.68 | 1.5894 / 1.7279 | 4096/4096 |
-| B64 | 23198.35 | 21817.06 | 2.6451 / 2.8121 | 16384/16384 |
+| B16 | 9781.98 | 9803.08 | 1.5913 / 1.5917 | 4096/4096 |
+| B64 | 23136.12 | 23124.88 | 2.6465 / 2.6493 | 16384/16384 |
 
-Both clocks return all 128/128 backend intervals. Compared with the earlier DMA
-rows, native throughput changes by +0.21% / +0.49%; Linux changes by -7.83% /
--5.43%. This rerun also changed Linux preparation: it retained live production
-graphs and BAR aliases without the recorder's auxiliary snapshot DMA. The
-kernel/corpus profile and frozen native image are retained, but the preparation
-change is not isolated from the reboot/noise removal. These rows establish no
-OS gain or noise-removal effect. The next preparation ablation retains the
-original auxiliary CUDA DMA setup and calls while omitting snapshot bytes.
+Both clocks return all 128/128 backend intervals. Relative to the earlier DMA
+rows, native changes by +0.06% / +0.22%, Linux by +0.04% / +0.24%. The previously
+slower Linux result is superseded by this fresh qualified pair. Preparation
+retains the original auxiliary CUDA DMA setup/calls without storing another
+GPU snapshot. This does not establish an isolated noise-removal effect; neither
+shape establishes an OS advantage. The next pair uses the identical production
+CPU text/HTTP component on Linux and ModelOS ring 0, with the full shape matrix.
