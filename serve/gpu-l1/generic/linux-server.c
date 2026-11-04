@@ -102,7 +102,8 @@ struct wire {u32 magic,op,id,arg;};
 struct client {int fd;unsigned have,need;u64 session;bool active,persistent;struct mos_handle handle;u32 id;
  unsigned count,live;struct mos_handle handles[GENERIC_SLOTS];u32 ids[GENERIC_SLOTS];bool alive[GENERIC_SLOTS];
  unsigned char input[GENERIC_BATCH*(12+GENERIC_MAX_PROMPT*4)+16];};
-static struct client clients[GENERIC_SLOTS*2+8];
+/* Idle persistent transports and closing peers do not consume Request slots. */
+static struct client clients[GENERIC_SLOTS*4+16];
 static int writeall(int fd,const void *data,size_t bytes){
  while(bytes){u64 start=account_enabled?cpu_time():0;ssize_t n=send(fd,data,bytes,MSG_NOSIGNAL);if(start)tcp_ns+=cpu_time()-start;if(n<0&&(errno==EAGAIN||errno==EINTR)){__asm__ volatile("pause");continue;}if(n<=0)return -EPIPE;data=(const char *)data+n;bytes-=n;}return 0;
 }
@@ -143,7 +144,7 @@ int modelos_linux_serve(void *context){
  for(unsigned i=0;i<ARRAY_SIZE(clients);i++)clients[i].fd=-1;
  int listener=socket(AF_INET,SOCK_STREAM|SOCK_NONBLOCK,0),one=1;setsockopt(listener,SOL_SOCKET,SO_REUSEADDR,&one,sizeof(one));
  struct sockaddr_in address={.sin_family=AF_INET,.sin_port=htons(7373),.sin_addr.s_addr=htonl(INADDR_ANY)};
- if(bind(listener,(void *)&address,sizeof(address))||listen(listener,GENERIC_SLOTS))return -errno;
+ if(bind(listener,(void *)&address,sizeof(address))||listen(listener,ARRAY_SIZE(clients)))return -errno;
 #ifdef MODELOS_NATIVE_TEXT
  if((ret=modelos_linux_text_start("/workspaces/models/qwen3-0.6b/hf/tokenizer.json")))return ret;
 #endif
@@ -153,9 +154,14 @@ int modelos_linux_serve(void *context){
   struct pollfd polls[ARRAY_SIZE(clients)+1]={{listener,POLLIN,0}};
   for(unsigned i=0;i<ARRAY_SIZE(clients);i++)polls[i+1]=(struct pollfd){clients[i].fd,POLLIN,0};
   if(poll(polls,ARRAY_SIZE(polls),0)<0&&errno!=EINTR)return -errno;
-  if(polls[0].revents&POLLIN){
-   int fd=accept4(listener,NULL,NULL,SOCK_NONBLOCK);if(fd>=0){unsigned i=0;while(i<ARRAY_SIZE(clients)&&clients[i].fd>=0)i++;
-    if(i==ARRAY_SIZE(clients))close(fd);else{int busy=50;setsockopt(fd,IPPROTO_TCP,TCP_NODELAY,&one,sizeof(one));setsockopt(fd,SOL_SOCKET,SO_BUSY_POLL,&busy,sizeof(busy));clients[i]=(struct client){.fd=fd,.need=16,.session=++session};}}
+  /* Drain a burst before advancing the GPU. One accept per GPU step made
+   * connection admission depend on graph latency, even with free Requests. */
+  if(polls[0].revents&POLLIN)for(;;){
+   int fd=accept4(listener,NULL,NULL,SOCK_NONBLOCK);
+   if(fd<0){if(errno==EINTR)continue;if(errno!=EAGAIN&&errno!=EWOULDBLOCK)fprintf(stderr,"LINUX_TCP_ACCEPT errno=%d\n",errno);break;}
+   unsigned i=0;while(i<ARRAY_SIZE(clients)&&clients[i].fd>=0)i++;
+   if(i==ARRAY_SIZE(clients)){fprintf(stderr,"LINUX_TCP_FULL clients=%zu\n",ARRAY_SIZE(clients));close(fd);}
+   else{int busy=50;setsockopt(fd,IPPROTO_TCP,TCP_NODELAY,&one,sizeof(one));setsockopt(fd,SOL_SOCKET,SO_BUSY_POLL,&busy,sizeof(busy));clients[i]=(struct client){.fd=fd,.need=16,.session=++session};}
   }
   for(unsigned i=0;i<ARRAY_SIZE(clients);i++){
    struct client *c=clients+i;if(c->fd<0||!(polls[i+1].revents&(POLLIN|POLLHUP|POLLERR)))continue;

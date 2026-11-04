@@ -53,6 +53,7 @@ def run(job):
         benchmark=['--batches',*map(str,config.get('benchmark_batches',[1,4,16,32,64])),'--shape',config.get('benchmark_shape','ledger'),'--gate-shape','--repeats','3']
         command=[PYTHON,str(HERE/'stock-http.py'),'--corpus',config['corpus'],'--config',str(job/'config'),'--reference-cache',config['reference_cache'],'--text-reference',config['text_reference'],'--linux-image',str(job/'image'),'--output',str(job/'record')]
         command+=['--benchmark-batches',*map(str,config.get('benchmark_batches',[1,4,16,32,64])),'--benchmark-shape',config.get('benchmark_shape','ledger')]
+        if config.get('reuse_native_image'):command+=['--reuse-native-image']
         if config.get('launch_ablation'):
             result['stage']='CPU-only rebuild of the retained GPU image';save(job/'running.json',result)
             subprocess.run(['bash',str(HERE/'rebuild-runtime.sh'),str(job/'image'),config['reuse_built_image']],check=True)
@@ -93,9 +94,11 @@ def run(job):
                 key=f"{row['input_len']}/{row['output_len']} B{row['batch_size']}"
                 groups.setdefault(key,[]).append(row['full_tokens_per_second'])
             return data,{key:statistics.median(values)for key,values in groups.items()}
-        linux,lr=rates(Path(config['linux_control'])if config.get('reuse_capture')else next((job/'image').glob('linux-run-*/result.json')))
-        native=[rates(p)for p in sorted((job/'image').glob('run-*/result.json'))]
-        dma,dr=next((d,r)for d,r in native if not d.get('bar_output_control'))
+        linux,lr=rates(Path(config['linux_control'])if config.get('reuse_capture')else max((job/'image').glob('linux-run-*/result.json'),key=lambda p:p.parent.name))
+        native_paths=sorted((job/'image').glob('run-*/result.json'))
+        if config.get('reuse_native_image'):native_paths=native_paths[-1:]
+        native=[rates(p)for p in native_paths]
+        dma,dr=next((d,r)for d,r in reversed(native)if not d.get('bar_output_control'))
         bar,br=(None,None)if config.get('launch_only')or config.get('text_runtime')or config.get('pair_only')else next((d,r)for d,r in native if d.get('bar_output_control'))
         result.update(linux_control_reused=bool(config.get('reuse_capture')),pass_=True,stage='complete',boundary=dma['boundary'],precision='BF16',pairs={key:dict(modelos=dr[key],linux=lr[key],**({}if br is None else dict(modelos_bar_control=br[key])))for key in dr},gates=dict(modelos=dma['gate_tokens'],linux=linux['gate_tokens'],**({}if bar is None else dict(bar_control=bar['gate_tokens']))),common_gpu_clock=all(len(engine.get('accounting',[]))==sum(batch in(1,4,16,64)for batch in config.get('benchmark_batches',[1,4,16,32,64]))+int(config.get('benchmark_shape','ledger')=='ledger'and 1 in config.get('benchmark_batches',[1,4,16,32,64]))for engine in [dma,linux])and all(row['version']==3 and row['gpu_valid_calls']==row['prefill_calls']+row['decode_calls']for engine in [dma,linux]for row in engine['accounting']))
     except BaseException as error:result['error']=repr(error)
@@ -130,6 +133,11 @@ def submit(args):
             if args.restore_policies:
                 assert args.linux_control and args.linux_control.is_file()
                 data['linux_control']=str(args.linux_control.resolve())
+        if args.reuse_native_image:
+            assert args.pair_only and args.reuse_built_image and not(args.reuse_capture or args.frozen_policy or args.launch_ablation or args.restore_policies or args.bar_readback_control)
+            assert(args.reuse_built_image/'bzImage').is_file()
+            (job/'image').symlink_to(args.reuse_built_image.resolve(),target_is_directory=True)
+            data['reuse_native_image']=True
         if args.reuse_capture:
             assert args.linux_control,'Rebuild mode requires a qualified Linux control'
             data.update(reuse_capture=str(args.reuse_capture.resolve()),linux_control=str(args.linux_control.resolve()))
@@ -164,6 +172,7 @@ if __name__=='__main__':
     q.add_argument('--bar-readback-control',action='store_true',help='B1 text gate of a retained DMA image, reading its device slot; no rebuild or recording')
     q.add_argument('--restore-policies',action='store_true',help='One existing TCP milestone per RM policy, sharing the retained image payload')
     q.add_argument('--frozen-policy',choices=['original','largest-pages','reverse','pitch','compress','single-tenant'],help='Retry one existing policy on a frozen runtime, without recording or rebuilding')
+    q.add_argument('--reuse-native-image',action='store_true',help='Fresh Linux control and frozen native image, retaining BAR aliases and the common clock without another GPU snapshot')
     q.add_argument('--pair-only',action='store_true',help='Only the fresh Linux/native pair; omit the previously qualified BAR ablation')
     q.add_argument('--benchmark-batches',nargs='+',type=int,choices=[1,4,16,32,64],default=[1,4,16,32,64])
     q.add_argument('--benchmark-shape',choices=['128/128','ledger'],default='ledger')

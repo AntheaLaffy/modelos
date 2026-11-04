@@ -68,7 +68,7 @@ def restore_observer_tags(image):
             item['observer_owned']=imports[(item['client'],item['memory'],item['mapping'])]
 
 
-def compile_state(run):
+def compile_state(run, metadata_only=False):
     from importlib.util import module_from_spec, spec_from_file_location
     # Reuse the existing instruction decoder only for the recorded CPU store.
     spec = spec_from_file_location('normalizer', Path(__file__).resolve().parents[1] / 'gpu-l1/normalize.py')
@@ -89,12 +89,13 @@ def compile_state(run):
         kind, data = r['kind'], r['data']
         if kind in (5, 34) and r['result'] == 0:
             maps[r['c']] = dict(cpu=r['a'], bytes=r['b'], prot=struct.unpack_from('<I', data)[0], source='mmap' if kind==5 else 'registered CPU view')
-            indices[r['c']] = array('Q', [MISSING]) * ((r['b'] + 4095)//4096)
+            indices[r['c']] = None if metadata_only else array('Q', [MISSING]) * ((r['b'] + 4095)//4096)
         elif kind == 6:
             indices.pop(r['c'], None)
         elif kind == 36:
             indices.pop(r['a'], None)
         elif kind in (8, 23, 19):
+            assert not metadata_only, 'A live-metadata recording must not contain GPU snapshots'
             assert r['b'] in indices
             indices[r['b']][r['c']//4096] = 0 if kind == 19 else r['payload']
         elif kind == 20:
@@ -153,7 +154,7 @@ def compile_state(run):
             active = data.decode()
         elif kind == 27:
             label = data.decode()
-            if active == label:
+            if active == label and not metadata_only:
                 directory = run / ('state-' + active)
                 directory.mkdir(exist_ok=True)
                 coverage = []
@@ -167,7 +168,7 @@ def compile_state(run):
                 snapshots.append(dict(label=active, seq=r['seq'], coverage=coverage,
                                       allocations=list(allocations.values()), gpu_mappings=list(gpu_maps.values()),
                                       imports=list(imports.values()), semaphore_pools=list(semaphore_pools.values())))
-    result = dict(format='modelos-gpu-state-v1', raw=str(raw),
+    result = dict(format='modelos-live-metadata-v1' if metadata_only else 'modelos-gpu-state-v1', raw=str(raw),
                   allocations=snapshots[0]['allocations'] if snapshots else [],
                   gpu_mappings=snapshots[0]['gpu_mappings'] if snapshots else [],
                   imports=snapshots[0]['imports'] if snapshots else [],
@@ -176,7 +177,7 @@ def compile_state(run):
                   checkpoints=snapshots, doorbells=stores,publications=publications,
                   gaps=dict(gaps), slots=[str(p) for p in sorted(run.glob('slots-*.json'))],
                   boundary='captured stock bytes; native restore and token/latency gate are separate')
-    if (run / 'reference.json').exists():
+    if not metadata_only and (run / 'reference.json').exists():
         result['sampled_output_gate'] = []
         for reference in json.loads((run / 'reference.json').read_text()):
             phase=reference['phase']

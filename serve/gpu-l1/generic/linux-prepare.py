@@ -1,22 +1,43 @@
 #!/usr/bin/env python3
 """Bind retained stock-CUDA graphs to the exact image's Rust core and inputs."""
-import argparse,importlib.util,json,os,shutil,subprocess
+import argparse,importlib.util,json,os,shutil,struct,subprocess
 from pathlib import Path
 
 HERE=Path(__file__).resolve().parent;REPO=HERE.parents[2]
 
-def prepare(image,worker,out):
+def live_metadata(worker):
+    """Read the production recorder's live aliases without copying GPU bytes."""
+    spec=importlib.util.spec_from_file_location('live_image_state',REPO/'serve/kernels/image-state.py')
+    reader=importlib.util.module_from_spec(spec);spec.loader.exec_module(reader)
+    recorded=reader.compile_state(worker,metadata_only=True)
+    resources=[];calls={}
+    for r in reader.records(Path(recorded['raw'])):
+        if r['kind']==1:calls[r['seq']]=dict(command=r['b']&255,input={},output={})
+        elif r['kind']in(11,12):calls[r['seq']]['input'if r['kind']==11 else'output'][r['c']]=r['data']
+        elif r['kind']==2:
+            call=calls.pop(r['seq'],None)
+            if not call:continue
+            top=call['output'].get(0,b'')
+            if call['command']==0x2b and len(top)==48 and struct.unpack_from('<I',top,40)[0]==0:
+                client,parent,handle,cls=struct.unpack_from('<4I',top)
+                resources.append(dict(client=client,parent=parent,handle=handle,cls=cls,params=call['input'].get(1,b'').hex()))
+    return recorded,resources
+
+def prepare(image,worker,out,metadata_only=False):
     spec=importlib.util.spec_from_file_location('family_install',HERE/'install.py');layout=importlib.util.module_from_spec(spec);spec.loader.exec_module(layout)
     programs=json.loads(next(worker.glob('programs-*.json')).read_text());programs=sorted(programs.values(),key=lambda p:(p['kind']!='prefill',p['tokens'],p['batch']))
     assert all('linux_model_graph'in p and'linux_sampler_graph'in p for p in programs)
     maximum=max(p['tokens']//p['batch']for p in programs if p['kind']=='prefill');batch=max(p['batch']for p in programs);slots=max(16,batch);sequence=maximum+128
     table=layout.slot_find(programs[0]['slots'],['req_to_token'],['runner.req_to_token_pool','batch.req_to_token_pool'],True)
-    recorded=json.loads((image/'capture/image.json').read_text())
+    if metadata_only:recorded,resources=live_metadata(worker)
+    else:
+        recorded=json.loads((image/'capture/image.json').read_text())
+        resources=json.loads((image/'capture/streams.json').read_text())['resources']
     cpu_maps=list(recorded.get('final_cpu_mappings',recorded['cpu_mappings']).values())
-    gpu_maps=recorded.get('final_gpu_mappings',recorded['checkpoints'][-1]['gpu_mappings'])
-    resources=json.loads((image/'capture/streams.json').read_text())['resources']
+    gpu_maps=recorded['final_gpu_mappings']if'final_gpu_mappings'in recorded else recorded['checkpoints'][-1]['gpu_mappings']
     timers={r['handle']for r in resources if r['cls']==0xc661 and not any(bytes.fromhex(r['params']))}
     timer=next((m['cpu']for m in cpu_maps if m.get('memory')in timers and m['bytes']>=0x88),0)
+    if metadata_only:assert timer, 'Fresh Linux control is missing the common USERMODE GPU clock'
     # The recorder already owns ordinary stock-driver CPU BAR aliases. Linux
     # can use those too: API-copy overhead alone must not become an OS result.
     bar=[]

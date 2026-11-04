@@ -206,9 +206,11 @@ async def benchmark(batch):
     from continuous import stable_cases
     vectors=stable_cases(b['reference']);functional=[vectors[i%len(vectors)]for i in range(batch)]
     batch_result['functional_vectors']=[dict(distinct_inputs=len(vectors),reference_buckets=v['reference_buckets'])for v in vectors]
+   result['qualification_stage']='continuous HTTP B'+str(batch)
    if batch>1 and b.get('admission')=='continuous':
     from continuous import check
     batch_result['continuous_http']=await check(application,'127.0.0.1',port,functional,batch,base_url=protocol.BASE_URL)
+   result['qualification_stage']='cancellation B'+str(batch)
    if batch>1:
     from bench import binary
     cancelled=await asyncio.gather(*(binary(port,c['input_ids'],128,90000+i,4 if i==0 else 0) for i,c in enumerate(functional[:batch])))
@@ -257,7 +259,9 @@ try:
      try:helper.quit_guest(qmp)
      except Exception:vm.kill()
     result['qemu_exit']=vm.wait(timeout=20)
-except BaseException as e:result['error']=repr(e)
+except BaseException as e:
+ import traceback
+ result['error']=repr(e);result['traceback']=traceback.format_exc()
 finally:
  result['after']=devices()
  if result['after'][DEVICES[0]]['vendor']=='0xffff':stop_gpu(run,'ModelOS text TCP; policy '+a.restore_policy+'; gateway '+result['gateway_placement'])

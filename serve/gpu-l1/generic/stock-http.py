@@ -12,7 +12,10 @@ from boundary import measure
 
 def main():
     p=argparse.ArgumentParser();p.add_argument('--corpus',type=Path,required=True);p.add_argument('--output',type=Path,required=True)
-    p.add_argument('--linux-image',type=Path,help='Build a new native image from the very same live graphs used by the Linux control');p.add_argument('--config',type=Path);p.add_argument('--reference-cache',type=Path);p.add_argument('--text-reference',type=Path);p.add_argument('--account-reference',type=Path,help='One accounting request per required profile, using qualified stock text references');p.add_argument('--benchmark-batches',nargs='+',type=int,choices=[1,4,16,32,64],default=[1,4,16,32,64]);p.add_argument('--benchmark-shape',choices=['128/128','ledger'],default='ledger');a=p.parse_args()
+    p.add_argument('--linux-image',type=Path,help='Build a new native image from the very same live graphs used by the Linux control');p.add_argument('--config',type=Path);p.add_argument('--reference-cache',type=Path);p.add_argument('--text-reference',type=Path);p.add_argument('--account-reference',type=Path,help='One accounting request per required profile, using qualified stock text references');p.add_argument('--benchmark-batches',nargs='+',type=int,choices=[1,4,16,32,64],default=[1,4,16,32,64]);p.add_argument('--benchmark-shape',choices=['128/128','ledger'],default='ledger')
+    p.add_argument('--reuse-native-image',action='store_true',help='Fresh live Linux graphs from the same profile; reuse an immutable native image and omit GPU snapshots')
+    a=p.parse_args()
+    if a.reuse_native_image:assert a.linux_image and (a.linux_image/'bzImage').is_file() and a.reference_cache
     before=devices();assert not STOP.exists()and before[DEVICES[0]]['vendor']=='0x10de'
     run=a.output.resolve();run.mkdir(exist_ok=False);root=run/'init-root'
     shutil.copytree('/workspaces/serve/generic-stock/init-root',root,symlinks=True,copy_function=os.link)
@@ -49,8 +52,10 @@ def main():
         command+=['--enable-metrics']
     if a.linux_image:
         assert a.config,'The Linux control requires the image capture configuration'
-        assert not a.linux_image.exists(),'Use a new image output; existing qualified images are immutable'
+        assert a.reuse_native_image or not a.linux_image.exists(),'Use a new image output; existing qualified images are immutable'
         spec=importlib.util.spec_from_file_location('family_image',REPO/'serve/kernels/image.py');compiler=importlib.util.module_from_spec(spec);spec.loader.exec_module(compiler);compiler.prepare()
+        shutil.copyfile('/workspaces/kernels/image-build/recorder.so',run/'recorder.so');env['MODELOS_IMAGE_RECORDER']=str(run/'recorder.so')
+        if a.reuse_native_image:env['MODELOS_IMAGE_METADATA_ONLY']='1'
         config=run/'capture-config';config.mkdir();shutil.copyfile(a.config/'command.json',config/'command.json')
         fixture=json.loads((a.config/'requests.json').read_text());fixture['linux_service']=True;fixture['reference_policy']='current-worker';(config/'requests.json').write_text(json.dumps(fixture)+'\n')
         env['MODELOS_FAMILY_CONFIG']=str(config)
@@ -86,13 +91,18 @@ def main():
                 assert time.monotonic()<deadline,'Stock SGLang readiness timeout'
                 time.sleep(1)
             if a.linux_image:
-                subprocess.run(['bash',str(HERE/'build.sh'),str(a.linux_image.resolve()),str(run)],check=True)
-                if a.text_reference:
+                if a.reuse_native_image:
+                    expected=json.loads(a.reference_cache.read_text());observed=json.loads((run/'reference-cache.json').read_text())
+                    assert expected['profile']==observed['profile'],'Fresh Linux control changed the frozen kernel/corpus profile'
+                    original=Path(json.loads((a.linux_image/'binding.json').read_text())['reference']).parent/'reference-cache.json'
+                    assert json.loads(original.read_text())['profile']==observed['profile'],'Native image belongs to another kernel/corpus profile'
+                else:subprocess.run(['bash',str(HERE/'build.sh'),str(a.linux_image.resolve()),str(run)],check=True)
+                if a.text_reference and not a.reuse_native_image:
                     reference=a.linux_image.resolve()/'text-reference.json';shutil.copyfile(a.text_reference,reference)
                     binding_path=a.linux_image.resolve()/'binding.json';binding=json.loads(binding_path.read_text());binding['text_reference']=str(reference);binding_path.write_text(json.dumps(binding,indent=2)+'\n')
                 spec=importlib.util.spec_from_file_location('linux_prepare',HERE/'linux-prepare.py');builder=importlib.util.module_from_spec(spec);spec.loader.exec_module(builder)
                 mark_guest(run,'same-kernel Rust/Linux text TCP; batches '+str(a.benchmark_batches)+'; shape '+a.benchmark_shape)
-                library=builder.prepare(a.linux_image.resolve(),run,run/'control')
+                library=builder.prepare(a.linux_image.resolve(),run,run/'control',metadata_only=a.reuse_native_image)
                 (run/'linux-start.json').write_text(json.dumps(dict(library=str(library))))
                 deadline=time.monotonic()+300
                 while 'SERVE_READY port=7373'not in(run/'server.log').read_text():

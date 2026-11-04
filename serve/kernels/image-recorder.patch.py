@@ -35,6 +35,14 @@ def source(repo, output):
     text = text.replace('        uintptr_t address=(uintptr_t)info->si_addr;', '        uintptr_t address=(uintptr_t)info->si_addr;\n        if(image_host_write_fault(address))return;')
     text = text.replace('    event(2,seq,fd,request,(uintptr_t)arg,result,error,NULL,0);', '    image_check_handlers(seq);\n    event(2,seq,fd,request,(uintptr_t)arg,result,error,NULL,0);')
     text = text.replace('    install_handlers();\n    for(unsigned i=0;i<8192;', '    install_handlers();\n    image_map_allocations(seq);\n    image_dma_checkpoint(seq);\n    for(unsigned i=0;i<8192;')
+    # A fresh Linux control needs live graph handles and ordinary CPU aliases,
+    # not another GPU-memory snapshot of an already frozen native image.
+    text = text.replace('    image_dma_checkpoint(seq);', '''    if(getenv("MODELOS_IMAGE_METADATA_ONLY")) {
+        event(27,seq,0,0,0,0,0,label,strlen(label));image_flush();
+        pthread_mutex_unlock(&lock);inside=0;return;
+    }
+    image_dma_checkpoint(seq);''')
+
     text = text.replace('for(size_t offset=0;offset<m->size;offset+=4096)', 'for(size_t offset=m->id<8193?image_dma_bytes[m->id]:0;offset<m->size;offset+=4096)')
     text = text.replace('        if(prot==PROT_WRITE) {', '        image_observe_mmap(fd,id,p,n);\n        if(prot==PROT_WRITE) {')
     text = text.replace('maps[i].prot==PROT_WRITE &&', '(maps[i].prot==PROT_WRITE || image_is_userd(address,maps[i].id)) &&')
