@@ -214,6 +214,10 @@ def main():
         args += ['--ram-budget', str(a.ram_budget)]
     if a.resident_required:
         args += ['--no-low-ram', '--resident-experts']
+    if a.capture:
+        # Recorder overhead is not PCIe bandwidth. Preserve the unobserved
+        # production baseline's planner fraction instead of profiling a probe.
+        args += ['--pcie-frac', '0.55']
     # Quality's BF16 reference ignores EOS. Keep all other production settings;
     # disabling the stop gate changes no arithmetic or kernel.
     if a.mode != 'upstream':

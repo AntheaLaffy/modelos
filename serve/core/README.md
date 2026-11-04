@@ -230,7 +230,12 @@ file bytes and the ordinary production GPU checkpoint hash agree. Plain startup
 staging and CUDA 13 batch copies are covered; unaligned edges, unknown writes
 and changed GPU pages fall back to raw data. Capture has an 8-GiB aggregate
 write budget and rejects write failures. Rejected recordings are removed after
-the guest exits. Actual Strata capture and restoring host/device aliases remain
+the guest exits. Host ownership is resolved from the successful CUDA API's
+returned range, at whole-page granularity; unrelated driver semaphore pools
+stay bounded private state. Only owned pages require source journals. The
+capture pins the production planner's unobserved PCIe fraction (0.55), since
+recording a bandwidth probe measures recorder overhead. This is a capture
+setting, not a latency result. Actual Strata capture and restoring host/device aliases remain
 unqualified until the real-engine gate completes.
 No GPU instructions are written by this lane.
 
