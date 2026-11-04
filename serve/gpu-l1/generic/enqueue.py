@@ -78,7 +78,7 @@ def run(job):
             result['stage']='native TCP milestone; existing Linux control reused';save(job/'running.json',result)
             subprocess.run(['flock','/workspaces/gpu.lock',PYTHON,str(HERE.parent/'production/run.py'),'--root',str(job/'image'),'--batches','1','4','16','32','64','--shape','ledger','--gate-shape','--repeats','3'],check=True)
         else:subprocess.run(command,check=True)
-        if not config.get('launch_only'):
+        if not config.get('launch_only')and not config.get('text_runtime'):
             result['stage']='native BAR-read control on the same DMA image'
             save(job/'running.json',result)
             subprocess.run((['flock','/workspaces/gpu.lock']if config.get('reuse_capture')else[])+[PYTHON,str(HERE.parent/'production/run.py'),'--root',str(job/'image'),'--batches','1','4','16','32','64','--shape','ledger','--gate-shape','--repeats','3','--bar-output-control'],check=True)
@@ -94,7 +94,7 @@ def run(job):
         linux,lr=rates(Path(config['linux_control'])if config.get('reuse_capture')else next((job/'image').glob('linux-run-*/result.json')))
         native=[rates(p)for p in sorted((job/'image').glob('run-*/result.json'))]
         dma,dr=next((d,r)for d,r in native if not d.get('bar_output_control'))
-        bar,br=(None,None)if config.get('launch_only')else next((d,r)for d,r in native if d.get('bar_output_control'))
+        bar,br=(None,None)if config.get('launch_only')or config.get('text_runtime')else next((d,r)for d,r in native if d.get('bar_output_control'))
         result.update(linux_control_reused=bool(config.get('reuse_capture')),pass_=True,stage='complete',boundary=dma['boundary'],precision='BF16',pairs={key:dict(modelos=dr[key],linux=lr[key],**({}if br is None else dict(modelos_bar_control=br[key])))for key in dr},gates=dict(modelos=dma['gate_tokens'],linux=linux['gate_tokens'],**({}if bar is None else dict(bar_control=bar['gate_tokens']))),common_gpu_clock=all(len(engine.get('accounting',[]))==5 for engine in [dma,linux])and all(row['version']==3 and row['gpu_valid_calls']==row['prefill_calls']+row['decode_calls']for engine in [dma,linux]for row in engine['accounting']))
     except BaseException as error:result['error']=repr(error)
     finally:
@@ -114,6 +114,14 @@ def submit(args):
         fixture=json.loads((args.config/'requests.json').read_text());fixture['family_output_dma']=not args.launch_only;fixture['family_joined_graph']=args.launch_only;save(config/'requests.json',fixture)
         data=dict(queued=stamp(),launch_only=args.launch_only,corpus=str(args.corpus.resolve()),reference_cache=str(args.reference_cache.resolve()),text_reference=str(args.text_reference.resolve()))
         for key in ['corpus','reference_cache','text_reference']:assert Path(data[key]).is_file(),key
+        if args.text_runtime:
+            # Freeze CPU code too: a later tokenizer build must not alter a
+            # queued image or its same-component Linux control.
+            runtime=job/'text-runtime';runtime.mkdir()
+            for name in ['text-aot.o','libmodelos-text.so']:
+                assert(args.text_runtime/name).is_file()
+                shutil.copyfile(args.text_runtime/name,runtime/name)
+            data['text_runtime']=str(runtime)
         if args.launch_ablation or args.bar_readback_control or args.restore_policies or args.frozen_policy:
             assert args.reuse_built_image and (args.reuse_built_image/'family.json').is_file()
             data.update(launch_ablation=args.launch_ablation,bar_readback_control=args.bar_readback_control,restore_policies=args.restore_policies,frozen_policy=args.frozen_policy,reuse_built_image=str(args.reuse_built_image.resolve()))
@@ -126,6 +134,7 @@ def submit(args):
             assert Path(data['linux_control']).is_file()
         save(job/'job.json',data)
         env=dict(os.environ,TMPDIR=str(job/'tmp'),HOME=str(job/'home'),CARGO_HOME=str(WORKSPACE/'cargo-home'),PYTHONDONTWRITEBYTECODE='1')
+        if data.get('text_runtime'):env['MODELOS_TEXT_RUNTIME']=data['text_runtime']
         for name in ['tmp','home']:(job/name).mkdir()
         toolchain=WORKSPACE/'toolchain';lib=toolchain/'usr/lib/x86_64-linux-gnu'
         env.update(PATH=f'{toolchain}/usr/lib/llvm-19/bin:{toolchain}/usr/bin:/usr/local/cargo/bin:/usr/bin:/bin',LD_LIBRARY_PATH=str(lib),C_INCLUDE_PATH=f'{toolchain}/usr/include:{toolchain}/usr/include/x86_64-linux-gnu',LIBRARY_PATH=str(lib),PKG_CONFIG_PATH=str(lib/'pkgconfig'))
@@ -153,6 +162,7 @@ if __name__=='__main__':
     q.add_argument('--bar-readback-control',action='store_true',help='B1 text gate of a retained DMA image, reading its device slot; no rebuild or recording')
     q.add_argument('--restore-policies',action='store_true',help='One existing TCP milestone per RM policy, sharing the retained image payload')
     q.add_argument('--frozen-policy',choices=['original','largest-pages','reverse','pitch','compress','single-tenant'],help='Retry one existing policy on a frozen runtime, without recording or rebuilding')
+    q.add_argument('--text-runtime',type=Path,help='Freeze the qualified CPU text objects and capture a fresh direct-HTTP Linux/native pair')
     r=s.add_parser('run');r.add_argument('job',type=Path)
     a=p.parse_args()
     if a.action=='run':raise SystemExit(run(a.job))

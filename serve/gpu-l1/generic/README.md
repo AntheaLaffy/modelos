@@ -272,3 +272,11 @@ passes, it runs the full ledger matrix with `--launch-control resident`, retaini
 all original publication boundaries. The ordinary lifetime/cancellation checks
 remain in the milestone; this adds no new verification suite. Both success and
 failure write the end marker. No serving image is promoted by this job.
+
+
+For the direct text pair, add `--text-runtime QUALIFIED_CPU_RUNTIME` to the
+existing queue command. The job snapshots its CPU object/shared library, builds
+one fresh DMA image from the retained production kernels, and runs both systems
+through the same text HTTP/SSE client. Native port 8000 and the compiler's Linux
+port 8001 are explicitly forwarded; both preserve the Rust loopback TCP service.
+The already-qualified BAR ablation is not repeated for this CPU-component pair.

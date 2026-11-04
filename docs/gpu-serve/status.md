@@ -218,3 +218,27 @@ the component with dedicated FPU/stack context and preallocated memory; actual
 GPU-backed text TCP qualification is pending. Timed requests bypass the host
 Python gateway. Both wrappers retain a loopback TCP hop to the same Rust objects;
 this is not a copy-free or receive-to-doorbell claim.
+
+The first direct ring-0 HTTP/SSE milestone passes **29958/29958** reference
+tokens, all timed IDs/final text, continuous admission and cancellation; it
+retires **826/826** requests with zero userspace tasks. Three-run medians below
+use Qwen3-0.6B BF16, warm text TCP with tokenization/detokenization, excluding
+cold restore. The new same-component Linux control is pending; the older
+Python-gateway Linux result cannot isolate the OS effect of this CPU change.
+
+| Shape | Native direct text HTTP tok/s | Token gate |
+|---|---:|---:|
+| 128/128 B1 | 747.49 | 256/256 |
+| 128/128 B4 | 2816.25 | 1024/1024 |
+| 128/128 B16 | 9784.62 | 4096/4096 |
+| 128/128 B32 | 15300.25 | 8192/8192 |
+| 128/128 B64 | 22867.09 | 16384/16384 |
+| 64/1 B1 | 424.88 | 2/2 |
+| 512/1 B1 (prompt) | 91806.63 | 2/2 |
+| 1024/1 B1 (prompt) | 109274.22 | 2/2 |
+
+Units are output tok/s except the marked prompt rows. The next queued image
+records a fresh same-kernel Linux/native pair with this identical CPU text and
+HTTP component. Existing counters also attempt the same USERMODE backend clock
+on both, with read-only protection for the Linux timer mapping. No additional
+BAR-read matrix or verification suite is introduced.
