@@ -12,7 +12,7 @@ the backend's actual ABI.
 CPU contract checks (no GPU):
 
 ```sh
-CARGO_TARGET_DIR=/tmp/modelos-core cargo test --manifest-path serve/core/Cargo.toml
+CARGO_TARGET_DIR=/workspaces/core-build/tests cargo test --manifest-path serve/core/Cargo.toml
 ```
 
 The CPU engine is a deterministic contract fixture, not a model or performance
@@ -113,27 +113,113 @@ one short guest and retains raw logs outside Git. Stats append prefix hits,
 publications and skipped prompt tokens in the three formerly unused words.
 
 
-## Flash-Next transfer handoff
+## Strata Flash-Next baseline and native transfer
 
-The existing resident scene enters `/tmp/modelos-perf/llama/llama-b12032/llama-server`
-through `serve/perf/residentbench.py`. Its GPU library links libcuda, libcudart
-and cuBLAS. There is no native GGUF/routed-expert Engine in the current core or
-production-engine lane; the current image/layout ABI is Qwen3-0.6B. Consequently
-there is no identical Flash-Next Engine on the ModelOS side to time. Do not
-substitute a Qwen copy microbenchmark or CPU plan count for this experiment.
+The baseline is the packaged, unchanged Strata 0.1.45.3 (`586dc5e`), GPTQ
+NVFP4 pack `9b70ad3f`, stock Linux/NVIDIA 615.78.08, 32768 MiB, 24 vCPUs,
+32-GB RTX 5090. The model is `qwen4_exp`, 48 layers, 512 experts, top-10,
+125B main parameters, 6B active, plus the FP8 n-gram table. llama.cpp IQ2_XS
+uses different weights/kernels and remains a separate control.
 
-The required handoff is an admitted Flash engine plus immutable extent
-capabilities (image/generation, tensor/expert ID, source/destination tier,
-offset/length/alignment), completion fences and an invalidation/reset epoch.
-Core can then merge copies only when both physical runs are contiguous and
-have compatible owners/generations/fences, and share a pending immutable copy
-among its referencing Requests. The engine must expose this metadata before
-copying, rather than asking core to infer tensor identity from opaque CUDA
-pointers. Those identities, resident layers, expert-cache policy and buffer
-lifetimes already exist in the Linux server. The Linux control must receive
-the same plan API. No OS-only information or inability of a process server
-has been established for this candidate. Native execution and the transfer
-handoff are the blocker, not evidence of a placement gain.
+`run-suite.py` selects RAM/slot settings one variable at a time on 2048/16 C4,
+then completes 64/16 and 2048/16 at C1/C4. Each cohort gets a fresh guest and
+one 64/16 warmup. It queues one guest on blocking `gpu.lock`, releases it
+between runs, and stops on vendor `0xffff`. It never pauses a lock owner.
+Its own CPU build lock prevents compilation from interfering with measurement.
+
+The primary boundary is `python -m serve.server --engine strata`, production
+`/v1/chat/completions` HTTP/SSE over TCP, including production chat rendering
+and tokenization. `strata-http-client.py` uses SGLang's chat request function
+with one explicit SSE parser correction: ignore comment lines. Apply that
+same client to every compared server. Timings and request construction remain
+upstream; the original function hash is retained outside Git. Shapes count
+full rendered input IDs. The shared chat prefix is retained and recorded;
+actual engine outputs must contain exactly 16 IDs. The native token-ID pipe
+runs the same input IDs as a separately labelled engine-internal control.
+`tools/strata_bench.py` remains an additional, differently shaped upstream run.
+
+```sh
+python3 serve/core/strata-prepare.py
+disk=/var/tmp/modelos-disk-tier/pack-9b70ad3f.raw
+python3 serve/core/run-suite.py --disk "$disk"
+# Separate instrumented account, after selecting a profile:
+python3 serve/core/strata-guest.py --disk "$disk" --mode http --activity \
+  --length 2048 --clients 4
+python3 serve/core/strata-account.py /workspaces/build/core-strata/runs/RUN-http
+```
+
+The one approved local image includes experts, PLE, dense/embedding and MTP,
+so all serving model reads use g485's local disk through virtio-blk,
+`cache=none`. Require its `READY` marker. Everything else stays under
+`/workspaces`; no other file is placed in `/var/tmp/modelos-disk-tier/`.
+The PVC pack image is the authorized restart backup, not the timed disk tier.
+No results crossing the coordinator's 00:00–00:40 cleanup or using the earlier
+network-backed disk qualify as this baseline. Raw runs never enter Git.
+Preparation downloads into a mounted image, unmounting before `DISK_READY`;
+optional complete file SHA checking is `STRATA_VERIFY_DOWNLOAD_SHA=1`.
+
+Quality uses the preserved BF16 reference's exact rendered IDs and hard EOG
+bans: 12 integer QA cases with eight outputs, 12 general generations with 16.
+Production Strata permits those hard biases only with batching disabled.
+Thus quality is HTTP C1, zero batch slots; it does not certify C4 parity.
+Both narrow QA accuracy and exact generation agreement must be reported.
+
+The separate CUPTI account unions overlapping activity intervals in the actual
+HTTP client window. It separates existing GPU doorbell waits from compute,
+DMA and mapped-copy kernels. It rejects dropped activities and uncalibrated
+clocks. Outside-GPU time is an opportunity bound, not an OS speedup. Guest
+block-sector bytes and busy time cover slightly wider observer brackets;
+C4 per-request/token values are cohort means. Socket-write API time includes
+Python/kernel work and is not pure TCP latency. DMA bytes omit mapped host
+loads and custom mapped-copy bytes. RSS/board VRAM are not disjoint expert
+placement. Source annotations count logical VRAM/RAM/file routes in both
+prefill and decode; file routes may hit Linux's page cache, so physical block
+reads remain separate. Unobserved device-only routing is explicitly marked.
+No combined tier/GPU account has yet qualified on the real engine.
+
+Strata already captures `pre[layer]` and `post[layer]` graphs around each
+routing doorbell. Its CPU workers/placement decide expert pointers and counts
+between them. Therefore native migration needs GPU segments plus dispatch,
+CPU and I/O glue; a fixed whole-token recording cannot represent routing.
+`strata-engine-build.py` creates a private annotated overlay. GPU and CPU
+arithmetic sources are unchanged. Host memcpy/read publications and graph
+identities call weak recorder hooks. Source-built controls remain separate
+from the packaged baseline, and need their own token/quality qualification.
+
+`strata-recorder-build.py` specializes the existing production recorder.
+Explicit CUDA host banks/staging buffers use page hashes and a write journal,
+without a same-sized shadow or per-doorbell full-bank scan. Full checkpoints
+validate journal coverage; an omitted write fails capture. Small private
+command buffers retain a bounded shadow. CPU qualification covers the journal;
+actual Strata capture and restoring host/device aliases remain unqualified.
+No GPU instructions are written by this lane.
+
+`strata-storage-install.py` installs a thin read-only virtio-blk adapter into
+a private trimmed kernel. It reuses Linux virtio PCI, vring, DMA scatterlists
+and completion code with CONFIG_BLOCK off, no filesystem/page cache or user
+helper. Its initial path is one outstanding 128-KiB chunk; it is functional,
+not a tuned disk-throughput result. g485's only NVMe is the host root device:
+this path cannot establish direct physical NVMe-to-GPU DMA. That experiment
+requires a separate device available for passthrough.
+
+`strata-cpu-build.py` links Strata's existing NVFP4 AVX2 expert, pinned ggml
+Q8_0 quantizer and production musl expf into a kernel ABI object. Dedicated
+pinned kernel threads run it inside `kernel_fpu_begin/end`; allocations and
+block reads stay outside. The CPU component uses one real expert and a
+synthetic activation, checking its 10240 output bytes against Linux linking
+the identical object. It is not a generated LLM token or a full engine port.
+`strata-storage-build.sh` installs/builds these components; the final kernel
+passes the existing user-entry audit. `strata-storage-probe.py --cpu` is the
+CPU-only milestone gate. All source/dependency/build output stays on the PVC.
+
+The Image owns immutable file extents/tier identity; the Instance must own
+mutable residency, pinned buffers and their generations/fences. Production
+adaptive placement and the complete CPU pool still need native binding.
+There is no native Strata Engine or ModelOS HTTP number yet. Linux already
+supports pinned threads, O_DIRECT/threaded pread and adaptive expert placement;
+none alone establishes OS value. A positive result must beat the strongest
+same-kernel Linux substitute and identify required PTE/QMD, driver/RM or
+kernel-lifetime control, including what a Linux patch would have to change.
 
 
 ## Startup boundaries (Q59)

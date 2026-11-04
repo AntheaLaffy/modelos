@@ -1,0 +1,36 @@
+/* SPDX-License-Identifier: MIT */
+#ifndef MODELOS_STRATA_CPU_H
+#define MODELOS_STRATA_CPU_H
+#ifdef __KERNEL__
+#include <linux/types.h>
+typedef u32 mos_u32;
+typedef u64 mos_u64;
+#else
+#include <stdint.h>
+typedef uint32_t mos_u32;
+typedef uint64_t mos_u64;
+#endif
+struct mos_strata_expert_format {
+	mos_u32 n_embd, n_ff, gu_type, down_type;
+	mos_u64 gu_row, down_row, up_offset, down_offset, tail_offset, blob_bytes;
+	mos_u64 act_bytes, hidden_bytes;
+	mos_u32 hadamard, reserved;
+};
+struct mos_strata_expert_workspace {
+	void *activation_q8;
+	void *hidden_q8;
+	float *hidden_f32;
+	mos_u64 activation_stride, hidden_q8_stride, hidden_f32_stride;
+};
+#ifdef __cplusplus
+extern "C" {
+#endif
+/* All workspace exists before entering the kernel FPU section. Returns
+ * unweighted per-expert outputs; Strata's recorded GPU combine applies routing. */
+int mos_strata_expert_nvfp4(const struct mos_strata_expert_format *format,
+	const void *blob, const float *activation, unsigned tokens, float *output,
+	struct mos_strata_expert_workspace *workspace);
+#ifdef __cplusplus
+}
+#endif
+#endif

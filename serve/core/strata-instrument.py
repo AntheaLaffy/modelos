@@ -1,0 +1,164 @@
+#!/usr/bin/env python3
+"""Annotate host memory copies in a private Strata source overlay.
+
+GPU/CPU compute source files stay unmodified. The weak callbacks are inert
+without the recorder and describe writes, opaque graphs and existing phases.
+"""
+import argparse
+from pathlib import Path
+
+p = argparse.ArgumentParser(description=__doc__)
+p.add_argument('source', type=Path, help='private generated source overlay')
+a = p.parse_args()
+assert a.source.resolve().is_relative_to('/workspaces')
+assert a.source.resolve() != Path('/workspaces/build/core-strata/source')
+header = '''// SPDX-License-Identifier: MIT
+#pragma once
+#include <cstddef>
+#include <cstring>
+extern "C" void modelos_strata_host_written(void *,size_t) __attribute__((weak));
+extern "C" void modelos_strata_graph_identity(void *,int,int,const char *) __attribute__((weak));
+static inline void *mos_strata_memcpy(void *dst,const void *src,size_t n) {
+    void *result=std::memcpy(dst,src,n);
+    if(modelos_strata_host_written)modelos_strata_host_written(dst,n);
+    return result;
+}
+static inline void *mos_strata_memmove(void *dst,const void *src,size_t n) {
+    void *result=std::memmove(dst,src,n);
+    if(modelos_strata_host_written)modelos_strata_host_written(dst,n);
+    return result;
+}
+static inline void *mos_strata_memset(void *dst,int value,size_t n) {
+    void *result=std::memset(dst,value,n);
+    if(modelos_strata_host_written)modelos_strata_host_written(dst,n);
+    return result;
+}
+'''
+target = a.source/'include/modelos-strata-host.hpp'
+temp = target.with_suffix('.strata-new')
+temp.write_text(header)
+temp.replace(target)
+for relative in ('src/core/expert_source.cpp', 'src/core/pinned.cu', 'src/platform/direct_file.cpp', 'src/core/session.cpp'):
+    path = a.source/relative
+    text = path.read_text()
+    if 'modelos-strata-host.hpp' in text:
+        continue
+    for name in ('memcpy', 'memmove', 'memset'):
+        text = text.replace('std::'+name+'(', 'mos_strata_'+name+'(')
+    if relative == 'src/core/session.cpp':
+        old='            cudaGraphDestroy(graph);\n            return true;'
+        assert text.count(old) == 1
+        text=text.replace(old, '''            if(modelos_strata_graph_identity)
+                modelos_strata_graph_identity((void *)*out,(int)l,1,what);
+'''+old)
+    temp = path.with_name(path.name+'.strata-new')
+    temp.write_text('#include "modelos-strata-host.hpp"\n'+text)
+    temp.replace(path)  # Break overlay hardlinks; preserve the pinned original.
+print('STRATA_HOST_ANNOTATIONS', a.source)
+
+# A separate source-observed run can account for the same placement decisions.
+# File-tier routes are logical placements, not proof of a physical disk miss:
+# Linux's file cache is accounted separately by guest block-sector deltas.
+account_header = '''
+#include <cstdint>
+#include <chrono>
+extern "C" void modelos_strata_routes(int,int64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t)
+    __attribute__((weak));
+extern "C" void modelos_strata_work(const char *,uint64_t,uint64_t,uint64_t)
+    __attribute__((weak));
+template<class Source> static inline void mos_strata_observe_routes(
+    int phase,int64_t layer,const int32_t *ids,const int32_t *kinds,int64_t n,
+    Source *source,const int32_t *resident=nullptr,bool cache=false) {
+    if(!modelos_strata_routes)return;
+    uint64_t gpu=0,ram=0,file=0,skip=0,peer=0;
+    for(int64_t i=0;i<n;i++) {
+        if(ids[i]<0){++skip;continue;}
+        int kind=kinds?kinds[i]:(cache && resident && resident[ids[i]]>=0?0:-1);
+        if(kind==0)++gpu;
+        else if(kind==2)++peer;
+        else if(kind==-2)++skip;
+        else if(source && source->modelos_file_tier(layer,ids[i]))++file;
+        else ++ram;
+    }
+    modelos_strata_routes(phase,layer,gpu,ram,file,skip,peer);
+}
+struct mos_strata_work_scope {
+    const char *name;
+    uint64_t count,start;
+    static uint64_t now() {
+        return (uint64_t)std::chrono::duration_cast<std::chrono::nanoseconds>(
+            std::chrono::steady_clock::now().time_since_epoch()).count();
+    }
+    mos_strata_work_scope(const char *label,uint64_t n):name(label),count(n),
+        start(modelos_strata_work?now():0){}
+    ~mos_strata_work_scope(){if(modelos_strata_work)modelos_strata_work(name,start,now(),count);}
+};
+'''
+path=a.source/'include/modelos-strata-host.hpp'
+path.write_text(header+account_header)
+
+# transient() is a compute/staging policy query: mmap file-cache mode may
+# return false even for file-backed experts. Observe the same resident/override
+# test blob() actually uses, without reading a blob or changing placement.
+path=a.source/'include/strata/core/expert_source.hpp'
+text=path.read_text()
+if 'modelos_file_tier' not in text:
+    old='    virtual bool transient(int64_t layer, int64_t expert) const { (void) layer; (void) expert; return false; }'
+    assert text.count(old)==1
+    text=text.replace(old,old+'''
+    virtual bool modelos_file_tier(int64_t layer,int64_t expert) const { return transient(layer,expert); }
+''')
+    old='    bool transient(int64_t layer, int64_t expert) const override;'
+    assert text.count(old)==1
+    text=text.replace(old,old+'''
+    bool modelos_file_tier(int64_t layer,int64_t expert) const override {
+        if(layer<0 || expert<0 || layer>=n_layers_ || expert>=n_expert_)return false;
+        const size_t i=(size_t)layer*(size_t)n_expert_+(size_t)expert;
+        return !(complement_ready_ && (resident_blob(i)!=nullptr ||
+            (!override_.empty() && override_[i]!=nullptr)));
+    }
+''')
+    temp=path.with_name(path.name+'.strata-new')
+    temp.write_text(text)
+    temp.replace(path)
+
+def replace_once(text, old, new):
+    assert text.count(old)==1, old
+    return text.replace(old,new)
+
+for relative in ('src/core/expert_source.cpp','src/prefill/prefill.cpp'):
+    path=a.source/relative
+    text=path.read_text()
+    if '// ModelOS placement observation' in text:
+        continue
+    if relative.endswith('expert_source.cpp'):
+        old='    const auto c1 = std::chrono::steady_clock::now();\n    if (any_cpu) {'
+        text=replace_once(text,old,'''    mos_strata_observe_routes(0,d.layers,ids,kind,n,d.src);
+'''+old)
+        old='void FileExpertSource::prefetch(int64_t layer, const int64_t* experts, int64_t n) {'
+        text=replace_once(text,old,old+'''
+    mos_strata_work_scope mos_scope("prefetch",n>0?(uint64_t)n:0);
+''')
+        # These are the two successful VRAM/RAM exchange commit paths.
+        assert text.count('    exchanges_ += n;')==2
+        text=text.replace('    exchanges_ += n;', '''    exchanges_ += n;
+    if(modelos_strata_work)modelos_strata_work("exchange",0,0,(uint64_t)n);
+''')
+    else:
+        old='                        if (on_routes) on_routes(l, ids_h, T * K);'
+        assert text.count(old)==1
+        text=text.replace(old,'''                        mos_strata_observe_routes(1,l,ids_h,(const int32_t *)nullptr,T*K,m.src,
+                            m.host_res?m.host_res+(size_t)l*m.g->n_expert:nullptr,m.cache!=nullptr);
+'''+old)
+        # The all-expert stream keeps route IDs on the GPU. Mark this uncovered
+        # path instead of manufacturing a hit count or adding a device readback.
+        old='                    const bool defer_shared = !stream_all && stream_ahead_enabled();'
+        text=replace_once(text,old,'''                    if(stream_all && modelos_strata_work)
+                        modelos_strata_work("unobserved-prefill-routes",0,0,(uint64_t)T*K);
+'''+old)
+        for name in ('memcpy','memmove','memset'):
+            text=text.replace('std::'+name+'(', 'mos_strata_'+name+'(')
+        text='#include "modelos-strata-host.hpp"\n'+text
+    temp=path.with_name(path.name+'.strata-new')
+    temp.write_text('// ModelOS placement observation\n'+text)
+    temp.replace(path)

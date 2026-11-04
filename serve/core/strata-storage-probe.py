@@ -1,0 +1,71 @@
+#!/usr/bin/env python3
+"""Read one real model window through the ring-0 block path; no GPU involved."""
+import argparse
+import fcntl
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import time
+import zlib
+
+p = argparse.ArgumentParser(description=__doc__)
+p.add_argument('--state', type=Path, default=Path('/workspaces/build/core-strata'))
+p.add_argument('--disk', type=Path, default=Path('/var/tmp/modelos-disk-tier/pack-9b70ad3f.raw'))
+p.add_argument('--locked', action='store_true', help='caller already owns cpu-build.lock')
+p.add_argument('--cpu', action='store_true', help='production CPU expert component CRC gate')
+a = p.parse_args()
+assert a.state.resolve().is_relative_to('/workspaces')
+assert a.disk.resolve() == Path('/var/tmp/modelos-disk-tier/pack-9b70ad3f.raw') and a.disk.with_name('READY').exists()
+lock = (a.state/'cpu-build.lock').open('a')
+if not a.locked:
+    fcntl.flock(lock, fcntl.LOCK_EX)
+env = os.environ.copy()
+env['LD_LIBRARY_PATH'] = ':'.join(str(x) for x in (
+    a.state/'tools/usr/lib/x86_64-linux-gnu', Path('/workspaces/build/perf/root/usr/lib/x86_64-linux-gnu')))
+debugfs = a.state/'tools/usr/sbin/debugfs'
+stat = subprocess.check_output([str(debugfs), '-R', 'stat /pack/experts.bin', str(a.disk)],
+                               env=env, stderr=subprocess.STDOUT, text=True)
+blocksize = subprocess.check_output([str(debugfs), '-R', 'stats', str(a.disk)],
+                                    env=env, stderr=subprocess.STDOUT, text=True)
+block = int(re.search(r'Block size:\s+(\d+)', blocksize)[1])
+physical = int(re.search(r'\(0(?:-\d+)?\):(\d+)', stat)[1])
+offset = physical*block
+assert block == 4096 and offset % 512 == 0
+with a.disk.open('rb', buffering=0) as stream:
+    stream.seek(offset)
+    window = stream.read(4096)
+assert len(window) == 4096
+crc = zlib.crc32(window)
+assert crc
+run = a.state/'storage-probes'/time.strftime('%Y%m%dT%H%M%SZ', time.gmtime())
+run.mkdir(parents=True)
+firmware = Path('/workspaces/build/perf/root/usr/share/OVMF')
+shutil.copyfile(firmware/'OVMF_VARS_4M.fd', run/'vars.fd')
+args = ['qemu-system-x86_64', '-machine', 'q35,accel=kvm', '-cpu', 'host,host-phys-bits=on',
+        '-smp', '2', '-m', '1024', '-nodefaults', '-display', 'none',
+        '-serial', 'stdio', '-no-reboot', '-monitor', 'none', '-net', 'none',
+        '-drive', f'if=pflash,format=raw,unit=0,file={firmware}/OVMF_CODE_4M.fd,readonly=on',
+        '-drive', f'if=pflash,format=raw,unit=1,file={run}/vars.fd',
+        '-kernel', str(a.state/'storage-native/arch/x86/boot/bzImage'),
+        '-append', 'console=ttyS0,115200 earlyprintk=serial,ttyS0,115200 keep_bootcon panic=-1 '+
+                   ('strata_cpu_probe.run=1' if a.cpu else f'modelos_strata.probe_sector={offset//512} '
+                    f'modelos_strata.probe_crc={crc} modelos_strata.probe_only=1'),
+        '-drive', f'if=none,id=model,format=raw,cache=none,aio=threads,readonly=on,file={a.disk}',
+        '-device', 'virtio-blk-pci,drive=model']
+with (run/'boot.log').open('w') as log:
+    result = subprocess.run(args, stdout=log, stderr=subprocess.STDOUT, timeout=60)
+text = (run/'boot.log').read_text()
+tag = 'STRATA_CPU result=' if a.cpu else 'STRATA_STORAGE result='
+line = next((x for x in text.splitlines() if tag in x), '')
+expected_crc = json.loads((a.state/'cpu-production/component.json').read_text())['expected_crc'] if a.cpu else crc
+observed = re.search(r'crc=([0-9a-fA-F]+)', line)
+passed = (result.returncode == 0 and bool(re.search(r'result=0 cpl=0 mm=none ', line))
+          and observed is not None and int(observed[1], 16) == expected_crc)
+(run/'result.json').write_text(json.dumps(dict(passed=passed, qemu_exit=result.returncode, boundary=('one real NVFP4 expert, one synthetic f32 activation, CRC against identical production object on Linux; '
+    if a.cpu else '4096 immutable expert bytes; ')+'ring-0 pinned kernel thread, direct virtqueue, g485 local virtio image, no GPU/TCP/LLM token gate',
+    sector=offset//512, expected_crc=expected_crc, line=line, command=args), indent=2)+'\n')
+print('STRATA_STORAGE_PROBE', 'PASS' if passed else 'FAIL', line, run, flush=True)
+raise SystemExit(0 if passed else 1)

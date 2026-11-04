@@ -1,0 +1,149 @@
+#!/usr/bin/env python3
+"""Use SGLang's OpenAI streaming request function with SSE-comment support against Strata."""
+import argparse
+import asyncio
+from dataclasses import asdict
+import json
+import inspect
+import hashlib
+import os
+import re
+from pathlib import Path
+import statistics
+import time
+from types import SimpleNamespace
+import urllib.request
+
+from sglang.benchmark import serving as upstream
+
+# Apply this transport parser fix to every compared endpoint. The upstream
+# reader iterates SSE lines and otherwise tries to JSON-decode comment lines.
+# Keep its request construction, TTFT timing and content decoding unchanged.
+original_client = inspect.getsource(upstream.async_request_openai_chat_completions)
+needle = "                            if not chunk_bytes:\n"
+assert original_client.count(needle) == 1
+compatible_client = original_client.replace(needle,
+    "                            if not chunk_bytes or chunk_bytes.startswith(b':'):\n")
+exec(compile(compatible_client, '<sglang-chat-sse-comments>', 'exec'), upstream.__dict__)
+client_identity = dict(upstream_sha256=hashlib.sha256(original_client.encode()).hexdigest(),
+    adjustment='ignore SSE comment lines; used for every compared server')
+
+p = argparse.ArgumentParser(description=__doc__)
+p.add_argument('--out', type=Path, required=True)
+p.add_argument('--url', default='http://127.0.0.1:18095')
+a = p.parse_args()
+os.environ['OPENAI_API_KEY'] = 'modelos-local-benchmark'
+upstream.args = SimpleNamespace(disable_stream=False, disable_ignore_eos=False,
+    return_logprob=False, top_logprobs_num=0, cache_report=False, header=None)
+
+
+def observe(op, **kwargs):
+    request = urllib.request.Request(a.url+'/__modelos_observe',
+        data=json.dumps(dict(op=op, **kwargs)).encode(), headers={'Content-Type': 'application/json'})
+    sent = time.monotonic_ns()
+    with urllib.request.urlopen(request, timeout=60) as response:
+        value = json.load(response)
+    value['_host_send_ns'] = sent
+    value['_host_recv_ns'] = time.monotonic_ns()
+    return value
+
+
+async def cohort(inputs):
+    async def one(item):
+        request = upstream.RequestFuncInput(prompt=item['text'], api_url=a.url+'/v1/chat/completions',
+            prompt_len=len(item['input_ids']), output_len=item.get('output_tokens', 16), model='qwen3.8-flash-next',
+            lora_name='', image_data=None, extra_request_body={'temperature': 0, 'seed': 42,
+                'presence_penalty': 0, 'frequency_penalty': 0, 'repetition_penalty': 1,
+                'reasoning_effort': 'none', 'chat_template_kwargs': {'enable_thinking': False},
+                'stream_options': {'include_usage': True}, **item.get('sampling', {})})
+        return await upstream.async_request_openai_chat_completions(request)
+    bracket = observe('begin')
+    cpu = time.process_time()
+    results = await asyncio.gather(*(one(item) for item in inputs))
+    cpu = time.process_time()-cpu
+    account = observe('end', requests=len(inputs))
+    account['begin_clock_bracket'] = bracket
+    assert all(r.success and r.ttft > 0 for r in results), [asdict(r) for r in results]
+    native = {tuple(x['input_ids']): x for row in account['records'] for x in row['engine']}
+    records = []
+    for item, result in zip(inputs, results):
+        engine = native[tuple(item['input_ids'])]
+        assert len(engine['output_ids']) == item.get('output_tokens', 16), engine
+        # The upstream client can retain its requested-length default if a
+        # final usage frame is empty. Count actual native output IDs as well.
+        records.append({'input_ids': item['input_ids'], 'output_ids': engine['output_ids'],
+            'ttft_s': result.ttft, 'elapsed_s': result.latency, 'started': result.start_time,
+            'ended': result.start_time+result.latency, 'native': engine['native'],
+            'sglang_client': asdict(result)})
+    elapsed = max(x['ended'] for x in records)-min(x['started'] for x in records)
+    delta = account['counters_delta']
+    size, busy = delta['disk_read_bytes'], delta['disk_busy_ms']
+    return {'prompt_tokens': len(inputs[0]['input_ids']), 'output_tokens_each': inputs[0].get('output_tokens', 16),
+        'clients': len(inputs), 'cache': 'warm fresh user text; production chat-prefix reuse retained',
+        'client': client_identity,
+        'boundary': 'production Strata OpenAI HTTP/SSE over TCP; text input, server tokenization; common SGLang SSE-comment-compatible client',
+        'output_tok_s': sum(len(x['output_ids']) for x in records)/elapsed, 'cohort_elapsed_s': elapsed,
+        'ttft_p50_s': statistics.median(x['ttft_s'] for x in records),
+        'ttft_max_s': max(x['ttft_s'] for x in records), 'cohort_disk_read_bytes': size,
+        'mean_disk_read_bytes_per_request': size/len(inputs), 'cohort_disk_busy_ms': busy,
+        'disk_busy_read_MB_s': size/(busy*1000) if busy else None,
+        'disk_wall_read_MB_s': size/elapsed/1e6, 'client_cpu_seconds': cpu,
+        'disk_scope': 'whole guest virtio disk; C4 attribution is a cohort mean, not individual I/O',
+        'read_rate_boundary': 'guest virtio bytes / busy time, decimal MB/s; wall rate includes compute',
+        'token_gate': 'requested actual native output ID count per HTTP request; production native reuse counters retained; upstream HTTP success',
+        **account['resources'], 'account': account, 'requests': records}
+
+
+async def main():
+    deadline = time.monotonic()+1200
+    while True:
+        try:
+            request = urllib.request.Request(a.url+'/health', headers={'Authorization': 'Bearer modelos-local-benchmark'})
+            with urllib.request.urlopen(request, timeout=2) as response:
+                if response.status == 200:
+                    break
+        except OSError:
+            pass
+        if time.monotonic() > deadline:
+            raise TimeoutError('production Strata HTTP readiness')
+        await asyncio.sleep(1)
+    manifest = json.loads((a.out/'http-prompts.json').read_text())
+    if manifest['warmup']:
+        warm = await cohort(manifest['warmup'])
+        (a.out/'http-warmup.json').write_text(json.dumps(warm)+'\n')
+    rows = []
+    quality_rows = {}
+    for cell in manifest['cells']:
+        row = await cohort(cell)
+        if manifest['kind'] == 'quality':
+            item = cell[0]
+            result = row['requests'][0]
+            match = re.search(r'-?\d+', result['sglang_client']['generated_text'])
+            selected_rows = quality_rows.setdefault(item['file'], [])
+            selected_rows.append({'input_ids': item['input_ids'], 'result': result, 'expected': item['expected'],
+                'correct': bool(match and match[0] == item['expected']),
+                'exact': result['output_ids'] == item['reference_output_ids'],
+                'reference_output_ids': item['reference_output_ids']})
+            (a.out/item['file']).write_text(json.dumps({'records': selected_rows,
+                'boundary': 'production HTTP chat/SSE, SGLang client; C1, batch slots disabled for hard EOG bans',
+                'limits': 'Same BF16 input IDs and EOG bans; narrow integer accuracy and full-generation sensitivity'}, indent=2)+'\n')
+            continue
+        rows.append(row)
+        target = a.out/'http-matrix.json'
+        temp = target.with_suffix('.new')
+        temp.write_text(json.dumps(rows, indent=2)+'\n')
+        temp.replace(target)
+        print('STRATA_HTTP_CELL', row['prompt_tokens'], row['clients'],
+              row['output_tok_s'], row['ttft_p50_s'], flush=True)
+
+
+try:
+    asyncio.run(main())
+except BaseException:
+    try:
+        observe('done', success=False)
+    except OSError:
+        pass
+    raise
+else:
+    observe('done', success=True)

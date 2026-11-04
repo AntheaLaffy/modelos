@@ -1,0 +1,66 @@
+#!/usr/bin/env python3
+"""Install into a private generated kernel source; replace hardlinks atomically."""
+import argparse
+from pathlib import Path
+
+p = argparse.ArgumentParser(description=__doc__)
+p.add_argument('kernel', type=Path)
+a = p.parse_args()
+root = a.kernel.resolve()
+assert root.is_relative_to('/workspaces') and root != Path('/workspaces/src/linux-serve')
+source = Path(__file__).resolve().parent
+
+
+def write(path, text):
+    temp = path.with_name(path.name+'.strata-new')
+    temp.write_text(text)
+    temp.replace(path)
+
+
+target = root/'init/modelos_strata'
+target.mkdir(exist_ok=True)
+write(target/'modelos_strata.c', (source/'strata-storage.c').read_text())
+write(target/'strata-storage.h', (source/'strata-storage.h').read_text())
+write(target/'Makefile', 'obj-y += modelos_strata.o\n')
+cpu = Path('/workspaces/build/core-strata/cpu-production')
+if (cpu/'cpu-probe-data.h').exists():
+    for name in ('strata-cpu.h', 'strata-cpu-worker.h', 'strata-cpu-worker.c', 'strata-cpu-compat.c', 'strata-cpu-probe.c'):
+        write(target/name.replace('-', '_') if name.endswith('.c') else target/name, (source/name).read_text())
+    write(target/'cpu-probe-data.h', (cpu/'cpu-probe-data.h').read_text())
+    path = target/'strata_cpu_math.o_shipped'
+    temp = path.with_suffix('.new')
+    temp.write_bytes((cpu/'production.o').read_bytes())
+    temp.replace(path)
+    write(target/'Makefile', '''obj-y += modelos_strata.o
+obj-$(CONFIG_MODELOS_STRATA_CPU) += strata_cpu_math.o strata_cpu_worker.o strata_cpu_compat.o strata_cpu_probe.o
+''')
+path = root/'init/Makefile'
+text = path.read_text()
+if 'CONFIG_MODELOS_STRATA_STORAGE' not in text:
+    write(path, text+'\nobj-$(CONFIG_MODELOS_STRATA_STORAGE) += modelos_strata/\n')
+path = root/'init/Kconfig'
+text = path.read_text()
+if 'config MODELOS_STRATA_STORAGE' not in text:
+    write(path, text+'''\nconfig MODELOS_STRATA_STORAGE
+	bool "Model Image direct block reads"
+	depends on MODELOS_KERNEL_ONLY && VIRTIO_PCI
+	help
+	  Instance-owned kernel buffers and existing block/virtio drivers. No
+	  userspace helper, filesystem, page cache or replacement compute kernel.
+''')
+print('STRATA_STORAGE_INSTALLED', root)
+
+path = root/'init/Kconfig'
+text = path.read_text()
+if 'config MODELOS_STRATA_CPU' not in text:
+    write(path, text+'''\nconfig MODELOS_STRATA_CPU
+	bool "Pinned Strata production CPU expert workers"
+	depends on MODELOS_STRATA_STORAGE && X86_64
+	help
+	  Existing NVFP4 AVX2/ggml/libm object, executed on pinned kernel
+	  threads in allocation-free FPU sections. No user entry or runtime.
+''')
+
+path=root/'init/Kconfig'
+text=path.read_text()
+write(path,text.replace('depends on MODELOS_KERNEL_ONLY && BLOCK && VIRTIO_BLK','depends on MODELOS_KERNEL_ONLY && VIRTIO_PCI'))
