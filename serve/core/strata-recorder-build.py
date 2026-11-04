@@ -67,6 +67,8 @@ replace('event(16,next_seq(),store_count,stores_flushed,0,0,0,NULL,0);image_flus
         'event(16,next_seq(),store_count,stores_flushed,0,0,0,NULL,0);image_flush();\n    pthread_mutex_unlock(&lock);mos_output_finish();\n}')
 replace('static void image_before_doorbell(void)\n{','static void image_before_doorbell(void)\n{\n    MOS_TIMER(1);')
 replace('    inside = 1;\n    unsigned cmd = _IOC_NR(request);','    MOS_TIMER(0);\n    inside = 1;\n    unsigned cmd = _IOC_NR(request);')
+replace('    else event(10,next_seq(),1,0,0,0,0,"modelos-l1-v1",13);',
+        '    else {event(10,next_seq(),1,0,0,0,0,"modelos-l1-v1",13);image_flush();fprintf(stderr,"STRATA_CAPTURE_OUTPUT async-32MiB-v1\\n");}')
 replace('static void image_before_doorbell(void);', 'static void image_before_doorbell(void);'+declarations)
 replace('image_host_maps[id]=1;image_host_previous[id]=calloc(bytes,1);',
         'image_host_maps[id]=1;if(!mos_segment_attach(id,address,bytes))image_host_previous[id]=calloc(bytes,1);')

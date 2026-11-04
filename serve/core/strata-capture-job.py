@@ -19,7 +19,7 @@ try:
   active=subprocess.Popen(['python3',str(code/'strata-guest.py'),'--disk',str(disk),'--model-config',str(model),
    '--memory-mib','32768','--resident-required','--headroom-gib','0.5','--prefill','512',
    '--slots','4','--slot-context','8192','--context','8192','--engine-path',str(state/'annotated-build/strata'),
-   '--capture','--mode','matrix','--length','64','--clients','1','--timeout','300'],start_new_session=True)
+   '--capture','--mode','matrix','--length','64','--clients','1','--timeout','600'],start_new_session=True)
   result=active.wait();active=None
   if result!=75:break
   time.sleep(30)
@@ -53,7 +53,11 @@ finally:
   # Rejected recordings are not retained as another large data copy. Keep
   # only this job's small diagnostics after all guest descriptors are closed.
   if result and target is not None:
+   rejected=[]
    for path in (target/'capture').glob('events-*.bin'):
-    assert path.resolve().is_relative_to(state/'runs');path.unlink()
+    assert path.resolve().is_relative_to(state/'runs')
+    rejected.append(dict(name=path.name,bytes=path.stat().st_size))
+    path.unlink()
+   summary['rejected_recordings']=rejected
   out=dict(stage=stage,returncode=result,error=error,run=str(target) if target else None,summary=summary)
   tmp=a.end_marker.with_suffix('.new');tmp.write_text(json.dumps(out)+'\n');os.replace(tmp,a.end_marker)
