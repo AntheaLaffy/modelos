@@ -100,6 +100,17 @@ fd = os.open(a.disk, os.O_RDONLY)
 source = libc.mmap(None, file_size, mmap.PROT_READ, mmap.MAP_PRIVATE, fd, 0)
 assert source != c.c_void_p(-1).value, c.get_errno()
 try:
+    library.modelos_strata_test_transfer_begin.argtypes=[c.c_void_p,c.c_size_t]
+    library.modelos_strata_test_transfer_begin.restype=c.c_void_p
+    library.modelos_strata_test_transfer_page.argtypes=[c.c_uint64,c.c_uint64,c.c_uint64,c.c_void_p]
+    library.modelos_strata_test_transfer_end.argtypes=[c.c_void_p]
+    transfer=library.modelos_strata_test_transfer_begin(source+32,8192)
+    assert transfer
+    library.modelos_strata_test_transfer_page(0xdead,0x100000,0,source+32)
+    library.modelos_strata_test_transfer_page(0xdead,0x101000,4096,source+4128)
+    mismatch=c.create_string_buffer(c.string_at(source+32,4096));mismatch[0]=bytes([mismatch[0][0]^1])
+    library.modelos_strata_test_transfer_page(0xdead,0x102000,8192,c.addressof(mismatch))
+    library.modelos_strata_test_transfer_end(transfer)
     c.memmove(file_address, source, file_size)
     library.modelos_strata_host_copied(file_address, source, file_size)
     library.modelos_strata_test_checkpoint(file_id)
@@ -146,7 +157,7 @@ assert list(reference_stats) == [file_size//4096, file_size, previous_payload], 
 # Consume the actual records and reconstruct every page from the existing
 # immutable disk file, proving offsets/identity rather than just counter totals.
 frame = struct.Struct('<IIQQQQqII')
-paths, restored, gpu_refs = {}, 0, []
+paths, restored, gpu_refs, staging_refs, staging_raw = {}, 0, [], [], 0
 library.modelos_strata_test_flush()
 trace = Path(os.environ['MODELOS_IMAGE_CAPTURE'])/f'events-{os.getpid()}.bin'
 with trace.open('rb') as stream:
@@ -167,10 +178,19 @@ with trace.open('rb') as stream:
                 page = source_file.read(4096)
             assert page == file_bank[offset:offset+4096]
             restored += len(page)
+        if record_identity==0xdead:
+            if kind==47:
+                file_offset,page_hash=struct.unpack('<QQ',payload)
+                staging_refs.append((offset,file_offset))
+            elif kind==23:
+                assert payload==mismatch.raw[:4096]
+                staging_raw+=1
+            else:raise AssertionError(kind)
         if kind == 48:
             file_offset,page_hash=struct.unpack('<QQ',payload)
             assert paths[result]==str(a.disk) and record_identity==4096 and offset==record_address-gpu and not error
             gpu_refs.append((record_address-gpu,file_offset))
+assert staging_refs==[(0,32),(4096,4128)] and staging_raw==1,(staging_refs,staging_raw)
 assert restored == file_size
 assert gpu_refs==[(0,0),(4096,4096),(8192,8192),(12288,12288),(0,0),(8192,8192),(4096,12288),(4096,4032),(65536,0),(69632,4096),(131072,16384)],gpu_refs
 child = subprocess.run([sys.executable, __file__, '--child', '--missing-annotation-child',
@@ -180,5 +200,5 @@ print(json.dumps(dict(passed=True, bank_bytes=size, staging_bytes=staging_size, 
     fence_pages_read=stats[2], initial_checkpoint_pages=stats[3],
     immutable_file_reference_bytes=reference_stats[1], file_copy_payload_bytes=reference_stats[2]-previous_payload,
     reconstructed_file_bytes=restored,
-    gpu_reference_records=len(gpu_refs),
+    gpu_reference_records=len(gpu_refs), staging_reference_records=len(staging_refs), staging_unknown_raw_pages=staging_raw,
     missing_annotation_exit=206, boundary='CPU-only recorder; no engine/TCP/batch/precision/token gate')), flush=True)

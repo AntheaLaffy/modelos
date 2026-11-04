@@ -45,6 +45,7 @@ static void mos_output_commit(void)
 static void *mos_output_worker(void *unused)
 {
     (void)unused;inside=1;pthread_mutex_lock(&mos_output_lock);
+    uint64_t reported=mos_now();
     for(;;){
         while(!mos_output_ready && !mos_output_closing){
             struct timespec until;clock_gettime(CLOCK_REALTIME,&until);until.tv_sec+=10;
@@ -63,6 +64,7 @@ static void *mos_output_worker(void *unused)
         }
         pthread_mutex_lock(&mos_output_lock);
         mos_output_bytes+=done;mos_output_writes+=writes;
+        if(mos_now()-reported>=10000000000ULL){mos_output_report();reported=mos_now();}
         mos_output[head].used=0;mos_output[head].ready=0;
         mos_output_head=(head+1)%MOS_OUTPUT_SLOTS;mos_output_ready--;
         pthread_cond_broadcast(&mos_output_cond);

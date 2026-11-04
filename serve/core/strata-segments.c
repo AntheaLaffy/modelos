@@ -44,6 +44,10 @@ static void mos_file_source(int,void *,size_t,uint64_t);
 static void mos_host_claim(void *,size_t,uint64_t,int);
 static void mos_host_release(void *);
 static int mos_host_destination(const void *,size_t);
+struct mos_transfer;
+static struct mos_transfer *mos_transfer_begin(const void *,size_t,int);
+static void mos_transfer_end(struct mos_transfer *);
+
 static int mos_model_path(const char *path)
 {
     size_t n=strlen(path);
@@ -361,7 +365,9 @@ int cudaMemcpyAsync(void *dst,const void *src,size_t bytes,int kind,void *stream
     fn real=(fn)dlsym(RTLD_NEXT,"cudaMemcpyAsync");
     if (!real) return 999;
     if (kind==2) mos_segment_mark(dst,bytes,1);
+    struct mos_transfer *transfer=mos_transfer_begin(src,bytes,kind);
     int ret=real(dst,src,bytes,kind,stream);
+    mos_transfer_end(transfer);
     if (!ret && kind==0) mos_segment_mark(dst,bytes,0);
     if (!ret && !inside && (kind==1 || kind==3 || kind==4))mos_gpu_upload(dst,src,bytes,kind==1);
     return ret;
@@ -665,7 +671,9 @@ int cudaMemcpy(void *dst,const void *src,size_t bytes,int kind)
 {
     typedef int (*fn)(void *,const void *,size_t,int);
     fn real=(fn)dlsym(RTLD_NEXT,"cudaMemcpy");if(!real)return 999;
+    struct mos_transfer *transfer=mos_transfer_begin(src,bytes,kind);
     int ret=real(dst,src,bytes,kind);
+    mos_transfer_end(transfer);
     if(!ret && !inside && (kind==1 || kind==3 || kind==4))mos_gpu_upload(dst,src,bytes,kind==1);
     if(!ret && !inside && (kind==0 || kind==2))mos_segment_mark(dst,bytes,kind==2);
     return ret;
@@ -713,6 +721,8 @@ int cudaMemcpyBatchAsync(void *const *dst,const void *const *src,const size_t *s
 }
 static void mos_capture_stats(void)
 {
+    fprintf(stderr,"STRATA_CAPTURE_STAGING refs=%llu bytes=%llu\n",(unsigned long long)mos_staging_refs,(unsigned long long)mos_staging_bytes);
+    for(unsigned k=0;k<64;k++)if(mos_record_count[k])fprintf(stderr,"STRATA_CAPTURE_RECORD kind=%u count=%llu bytes=%llu\n",k,(unsigned long long)mos_record_count[k],(unsigned long long)mos_record_bytes[k]);
     fprintf(stderr,"STRATA_CAPTURE_GPU uploads_bytes=%llu source_file_pages=%llu references=%llu unknown_pages=%llu changed_pages=%llu\n",
         (unsigned long long)mos_gpu_uploaded,(unsigned long long)mos_gpu_known,
         (unsigned long long)mos_gpu_refs,(unsigned long long)mos_gpu_miss,(unsigned long long)mos_gpu_changed);
