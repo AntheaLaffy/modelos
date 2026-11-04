@@ -52,3 +52,19 @@ All 24 first-token gates passed. Three-run cold/hot-file medians were
 and 38.703 / 37.691 s for the fresh Rust/Linux control (warm process: 25.010 s,
 six samples). Mapping did not reduce startup latency and remains opt-in.
 The mapping trial is closed. The public checkpoint control in [CHECKPOINT.md](CHECKPOINT.md) restores the same running Linux control in 22.026 s [21.661–22.457], with three exact first-token gates; startup representation still differs. The remaining ModelOS boot interval is being split before another change.
+
+A three-guest native accounting run (same BF16 B1 128/1 text TCP boundary,
+3/3 exact first-token gates) measured 9.996 s [9.918–10.856] to first token.
+QMP starts vCPUs only after device/image initialization. Median components:
+QEMU initialization 3.944 s; cont to the first Linux-version serial line
+0.903 s; kernel entry to public readiness 5.122 s. The second interval includes
+kernel decompression and early serial printing, so it is an upper bound on
+firmware, not a pure firmware timer. Inside the guest, existing printk markers
+measure RM 2.724 s and image restore 1.907 s; remaining kernel/service boot is
+0.487 s. Separately computed medians need not sum. The QMP pause is included
+in the total; these are accounting samples, not an uninstrumented improvement.
+
+RM contains a 250 ms TSC-frequency calibration fallback when CPU_FREQ is absent.
+An opt-in private source overlay instead uses the kernel's already-calibrated
+`tsc_khz`, retaining the original fallback when that value is zero. The trial
+changes no GPU firmware or commands; its cold-start result is pending.

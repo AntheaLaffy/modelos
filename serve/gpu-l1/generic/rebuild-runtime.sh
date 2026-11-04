@@ -16,7 +16,15 @@ for name,target in [('memory.bin',original/'memory.bin'),('capture',original/'ca
  (root/name).symlink_to(target.resolve())
 PY
 python3 "$repo/serve/gpu-l1/generic/install.py" "$root"
-src=$(readlink -f "$root/linux");out=$(readlink -f "$root/native");nv=/workspaces/src/nvidia-modelos
+src=$(readlink -f "$root/linux");out=$(readlink -f "$root/native");nv=${MODELOS_NVIDIA_SOURCE:-/workspaces/src/nvidia-modelos}
+# The serve build cache is protected by build.lock above. Scope an optional
+# private RM source overlay to this build, leaving the shared vendor tree intact.
+driver=$src/drivers/modelos-nvidia
+previous_driver=$(readlink "$driver")
+if [ "$(readlink -f "$driver")" != "$(readlink -f "$nv/kernel-open")" ];then
+ trap 'ln -sfn "$previous_driver" "$driver"' EXIT
+ ln -sfn "$nv/kernel-open" "$driver"
+fi
 flags=$(sh "$nv/kernel-open/conftest.sh" clang x86_64 "$src" "$out" build_cflags)
 flags+=" -I$out/drivers/modelos-nvidia -I$nv/kernel-open"
 make -C "$src" O="$out" LLVM=1 -j4 IGNORE_CC_MISMATCH=1 NV_CFLAGS_FROM_CONFTEST="$flags" bzImage vmlinux
