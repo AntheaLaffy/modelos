@@ -8,16 +8,23 @@ import protocol
 from gateway import application,HEADER,MAGIC
 ROOT=Path('/workspaces/repository')
 async def binary(port,ids,budget,rid,cancel=0):
- r,w=await asyncio.open_connection('127.0.0.1',port);w.write(HEADER.pack(MAGIC,1,rid,len(ids))+struct.pack('<I',budget)+struct.pack('<%dI'%len(ids),*ids));await w.drain();tokens=[]
+ r,w=await asyncio.open_connection('127.0.0.1',port);w.write(HEADER.pack(MAGIC,1,rid,len(ids))+struct.pack('<I',budget)+struct.pack('<%dI'%len(ids),*ids));await w.drain();tokens=[];terminal=False
  try:
   while True:
    magic,op,reply,arg=HEADER.unpack(await r.readexactly(16));assert magic==MAGIC and reply==rid
    if op==16:
     tokens.append(arg)
     if cancel and len(tokens)==cancel:w.write(HEADER.pack(MAGIC,2,rid,0));await w.drain()
-   elif op==17:return {'id':rid,'output_ids':tokens,'reason':arg}
+   elif op==17:
+    terminal=True;return {'id':rid,'output_ids':tokens,'reason':arg}
    else:raise RuntimeError((op,arg))
- finally:w.close();await w.wait_closed()
+ finally:
+  w.close()
+  try:await w.wait_closed()
+  except ConnectionResetError:
+   # The response is framed by op 17. A subsequent TCP teardown reset must
+   # not discard it; resets before the terminal frame still fail the gate.
+   if not terminal:raise
 async def persistent_reuse(port,gold):
  r,w=await asyncio.open_connection('127.0.0.1',port);runs=[]
  try:
