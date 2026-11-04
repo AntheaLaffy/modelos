@@ -111,6 +111,13 @@ Against the same kernels and Rust service on stock Linux it is 1.00x, 0.93x, 0.9
 Linux keeps it. ModelOS has no OS advantage yet and loses a little on decode. No matched shape reaches 2x
 on decode. The next step is ModelOS at least level with this control, then changes Linux cannot make.
 
+GPU time is equal on both, and the launch CPU difference matches the whole deficit (0.119, 0.128 and
+0.136 ms/step at B4, B16 and B64; rows overlap, so this is a strong match and not a proof). Removing every
+CPU cost from the Linux step gives at most 1.015x, 1.019x, 1.033x and 1.050x at B1, B4, B16 and B64, so
+a real OS result has to reduce GPU time: page size and VA layout, physical placement, PTE kind, and
+preemption and segment serialization (quote 74). The opening is the gap between about 1108 GB/s read at
+B64 and 1704.9 GB/s measured streaming.
+
 The earlier decode-only and ID-boundary numbers are superseded for comparison.
 
 The second scene (quotes 64-65) is a large MoE, Qwen3.8-Flash-Next (`qwen4_exp`, 48 layers, 512
