@@ -25,7 +25,14 @@ LOCAL_DISK = Path('/var/tmp/modelos-disk-tier/pack-9b70ad3f.raw')
 
 
 def vendor():
-    return (Path('/sys/bus/pci/devices')/DEVICES[0]/'vendor').read_text().strip()
+    # sysfs vendor is cached; it remained 0x10de after the live PCI config
+    # became all ones on 2026-11-04. Check the device before each guest and
+    # after teardown without treating the cached ID as a recovery signal.
+    with (Path('/sys/bus/pci/devices')/DEVICES[0]/'config').open('rb', buffering=0) as config:
+        raw = config.read(2)
+    if len(raw) != 2:
+        raise RuntimeError('GPU PCI vendor unreadable')
+    return f'0x{int.from_bytes(raw, "little"):04x}'
 
 
 def end_guest(process):
@@ -110,7 +117,11 @@ def main():
         except BlockingIOError:
             print('STRATA_YIELD: core CPU build active; no GPU job queued', flush=True)
             return 75
-        if STOP.exists() or vendor() != '0x10de':
+        before_vendor = vendor()
+        if before_vendor == '0xffff' and not STOP.exists():
+            STOP.parent.mkdir(parents=True, exist_ok=True)
+            STOP.write_text(f'Strata: PCI vendor 0xffff before guest start; mode={a.mode}, capture={a.capture}; no reset attempted\n')
+        if STOP.exists() or before_vendor != '0x10de':
             raise SystemExit('GPU stop condition; do not start a guest')
         if a.memory_mib > 32768:
             available=int(next(x.split()[1] for x in Path('/proc/meminfo').read_text().splitlines()
@@ -221,7 +232,7 @@ def main():
             (run/'vendor-after.txt').write_text(after+'\n')
             if after == '0xffff':
                 STOP.parent.mkdir(parents=True, exist_ok=True)
-                STOP.write_text('Strata guest: GPU vendor 0xffff; stop GPU work\n')
+                STOP.write_text(f'Strata guest: PCI vendor 0xffff after {run}; mode={a.mode}, capture={a.capture}, engine={a.engine_path or "packaged Strata"}; inspect guest.json/config.json for shape and precision; stop GPU work\n')
                 raise RuntimeError('GPU vendor 0xffff; stop and report')
             if after != '0x10de':
                 raise RuntimeError(f'unexpected GPU vendor {after}')
