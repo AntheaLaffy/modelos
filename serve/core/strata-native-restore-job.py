@@ -2,10 +2,10 @@
 """Build and run one reference-backed native restore; always emit an end marker."""
 import argparse,fcntl,importlib.util,json,os,resource,shutil,signal,subprocess,time,sys
 from pathlib import Path
-p=argparse.ArgumentParser(description=__doc__);p.add_argument('--run',type=Path,required=True);p.add_argument('--end-marker',type=Path,required=True);p.add_argument('--channels',action='store_true');p.add_argument('--cpu-banks',action='store_true');p.add_argument('--dispatch-cpu',action='store_true');p.add_argument('--dispatch-plan',action='store_true');p.add_argument('--graph-window',action='store_true');p.add_argument('--prepared',action='store_true',help='use the matching build just completed by this lane')
+p=argparse.ArgumentParser(description=__doc__);p.add_argument('--run',type=Path,required=True);p.add_argument('--end-marker',type=Path,required=True);p.add_argument('--channels',action='store_true');p.add_argument('--cpu-banks',action='store_true');p.add_argument('--dispatch-cpu',action='store_true');p.add_argument('--dispatch-plan',action='store_true');p.add_argument('--graph-window',action='store_true');p.add_argument('--prepared',action='store_true',help='use the matching build just completed by this lane');p.add_argument('--health-first',action='store_true')
 a=p.parse_args();a.channels=a.channels or a.graph_window;a.dispatch_cpu=a.dispatch_cpu or a.dispatch_plan or a.graph_window;state=Path('/workspaces/build/core-strata');code=Path(__file__).resolve().parent
 assert a.end_marker.resolve().is_relative_to(state/'jobs') and not a.end_marker.exists()
-active=None;stage='build';ok=False;run=None;error=None
+active=None;stage='build';ok=False;run=None;error=None;faults=[];health_after=None
 def interrupted(signum,frame):
  if active is not None and active.poll() is None:active.terminate()
  raise SystemExit(128+signum)
@@ -14,6 +14,7 @@ try:
  sys.path.insert(0,str(code.parent/'kernels'))
  spec=importlib.util.spec_from_file_location('strata_guest',code/'strata-guest.py');guest=importlib.util.module_from_spec(spec);spec.loader.exec_module(guest)
  spec=importlib.util.spec_from_file_location('native_guest',code.parent/'kernels/native-guest.py');native=importlib.util.module_from_spec(spec);spec.loader.exec_module(native)
+ spec=importlib.util.spec_from_file_location('stock_health',code/'strata-health.py');health=importlib.util.module_from_spec(spec);spec.loader.exec_module(health)
  if not a.prepared:
   active=subprocess.Popen(['python3',str(code/'strata-native-build.py'),'--run',str(a.run)]+(['--channels'] if a.channels else [])+(['--cpu-banks'] if a.cpu_banks else [])+(['--dispatch-cpu'] if a.dispatch_cpu else [])+(['--dispatch-plan'] if a.dispatch_plan else [])+(['--graph-window'] if a.graph_window else []))
   result=active.wait();active=None
@@ -28,6 +29,15 @@ try:
   if before=='0xffff' and not guest.STOP.exists():guest.STOP.write_text('Strata native restore: PCI vendor 0xffff before start; no guest started\n')
   assert before=='0x10de' and not guest.STOP.exists(),'GPU stop condition'
   assert all((Path('/sys/bus/pci/devices')/d/'driver').resolve().name=='vfio-pci' for d in guest.DEVICES)
+  if a.health_first:
+   stage='stock-health-before'
+   if not health.run(guest,state):raise RuntimeError('stock CUDA health guest failed; see health-runs')
+   fcntl.flock(lock,fcntl.LOCK_UN)
+   print('STRATA_NATIVE_WAIT gpu.lock after healthy stock guest',flush=True);fcntl.flock(lock,fcntl.LOCK_EX)
+   before=guest.vendor()
+   if before=='0xffff':guest.STOP.write_text('Strata: PCI vendor 0xffff after health guest lock release\n')
+   assert before=='0x10de' and not guest.STOP.exists(),'GPU stop after reacquiring lock'
+   stage='native-restore'
   resource.setrlimit(resource.RLIMIT_CORE,(0,0))
   run=state/'native-runs'/time.strftime('%Y%m%dT%H%M%SZ',time.gmtime());run.mkdir(parents=True)
   firmware=Path('/workspaces/build/perf/root/usr/share/OVMF');shutil.copyfile(firmware/'OVMF_VARS_4M.fd',run/'vars.fd')
@@ -59,18 +69,24 @@ try:
      except (OSError,TimeoutError):guest.end_guest(active)
     result=active.wait(timeout=15);active=None
    text=(run/'boot.log').read_text(errors='replace')
+   faults=[line for line in text.splitlines() if 'Xid (' in line or 'Graphics Exception:' in line or 'STRATA_WINDOW_UNDRAINED' in line]
+   (run/'faults.json').write_text(json.dumps(dict(serial=str(run/'boot.log'),faults=faults),indent=2)+'\n')
    if 'Kernel panic' in text:error=next(line for line in reversed(text.splitlines()) if 'Kernel panic' in line)
    ok=result==0 and 'STRATA_REFERENCE_RESTORE result=0 ' in text and 'IMAGE_STATE_RESTORED' in text and 'MODELOS_READY' in text and (not a.channels or 'IMAGE_CHANNELS_RESTORED' in text) and (not a.cpu_banks or a.dispatch_cpu or 'STRATA_NATIVE_CPU result=0 checked_jobs=14 ' in text) and (not a.dispatch_cpu or a.graph_window or 'STRATA_NATIVE_DISPATCH result=0 ' in text) and (not a.dispatch_plan or 'gpu_plan=1 no_gpu_submission=1' in text) and (not a.graph_window or 'STRATA_NATIVE_WINDOW result=0 layers=48 verify_ids=8/8 graph_drained=1 ' in text)
   finally:
    if active is not None:guest.end_guest(active);active=None
    after=guest.vendor();(run/'vendor-after.txt').write_text(after+'\n')
    if after=='0xffff':guest.STOP.write_text(f'Strata native restore: PCI vendor 0xffff after {run}; RM allocation/VA, channels, production CPU coordinator (dispatch={a.dispatch_cpu}); copied verify GPU graph={a.graph_window}; stop GPU work\n')
-   if a.graph_window and 'STRATA_WINDOW_UNDRAINED' in text:guest.STOP.write_text(f'Strata graph did not drain: {run}; stop GPU work\n')
+   if after=='0x10de' and ('Xid (' in text or 'STRATA_WINDOW_UNDRAINED' in text):
+    fcntl.flock(lock,fcntl.LOCK_UN)
+    print('STRATA_STOCK_HEALTH_WAIT gpu.lock',flush=True);fcntl.flock(lock,fcntl.LOCK_EX)
+    stage='stock-health-after';health_after=health.run(guest,state)
+    if not health_after:error=(error or '')+'; post-fault stock CUDA health failed'
    ok=ok and after=='0x10de'
 except BaseException as exc:
  error=repr(exc);raise
 finally:
  if active is not None:guest.end_guest(active)
- out=dict(returncode=0 if ok else 1,stage=stage,run=str(run) if run else None,error=error)
+ out=dict(returncode=0 if ok else 1,stage=stage,run=str(run) if run else None,error=error,faults=faults,health_after=health_after)
  tmp=a.end_marker.with_suffix('.new');tmp.write_text(json.dumps(out)+'\n');tmp.replace(a.end_marker)
 raise SystemExit(0 if ok else 1)

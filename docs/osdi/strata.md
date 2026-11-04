@@ -178,6 +178,11 @@ dispatcher and publishes its plan and CPU-completion flags on pinned kernel
 threads. Recorded model-buffer writes are excluded. The first live attempt
 omitted context setup published on other streams sharing the CUDA context,
 including its final shader-local-memory backing and size. The shared-context
-selection and per-channel queue replay are corrected and compile, but have not
-been rerun: the undrained graph stop remains active. This is not a native
-serving or performance result.
+selection and per-channel queue replay are corrected and compile. A stock
+Linux 6.12.113/NVIDIA 615.78.08 guest passes an exact FP32 32x32 ATen/cuBLAS
+matmul gate (8192 MiB, four vCPUs, no TCP/LLM tokens); native replay is queued.
+Guest serial output retains Xid channel/method diagnostics. After a guest fault,
+VFIO teardown precedes real PCI-vendor checking and a separate stock CUDA
+health guest, with the GPU lock released between guests. A guest Xid alone
+does not create a shared stop; vendor 0xffff or failed CUDA health does.
+This is not a native serving or performance result.
