@@ -86,7 +86,7 @@ def guest(job,config,system,repeat,warm):
  kernel=Path(config['image'])/'bzImage'if system=='modelos'else REFERENCE_KERNEL
  command=['qemu-system-x86_64','-machine','q35,accel=kvm','-cpu','host,host-phys-bits=on','-global','q35-pcihost.pci-hole64-size=128G','-smp','4','-m','24576','-nodefaults','-display','none','-serial','stdio','-no-reboot','-monitor','none','-qmp',f'unix:{monitor},server=on,wait=off','-kernel',str(kernel),'-drive',f'if=pflash,format=raw,unit=0,file={OVMF_CODE},readonly=on','-drive',f'if=pflash,format=raw,unit=1,file={run}/vars.fd']
  if system=='modelos':
-  command+=['-append',f'console=ttyS0,115200 printk.time=1 panic=-1 efi=noruntime ip=10.0.2.15::10.0.2.2:255.255.255.0:modelos:eth0:off memmap={binding["reserved_bytes"]//1024}K$0x100000000 memmap={(binding["text_asset_bytes"]+4095)//4096*4}K$0x{binding["text_asset_phys"]:x}','-device',f'loader,file={tier}/memory.bin,addr={binding["data_phys"]},force-raw=on','-device',f'loader,file={tier}/hf/tokenizer.json,addr={binding["text_asset_phys"]},force-raw=on','-netdev',f'user,id=n,hostfwd=tcp:127.0.0.1:{port}-:8000,hostfwd=tcp:127.0.0.1:{control}-:7373','-device','virtio-net-pci,netdev=n']
+  command+=['-append',f'console=ttyS0,115200 earlyprintk=serial,ttyS0,115200 keep_bootcon printk.time=1 panic=-1 efi=noruntime ip=10.0.2.15::10.0.2.2:255.255.255.0:modelos:eth0:off memmap={binding["reserved_bytes"]//1024}K$0x100000000 memmap={(binding["text_asset_bytes"]+4095)//4096*4}K$0x{binding["text_asset_phys"]:x}','-device',f'loader,file={tier}/memory.bin,addr={binding["data_phys"]},force-raw=on','-device',f'loader,file={tier}/hf/tokenizer.json,addr={binding["text_asset_phys"]},force-raw=on','-netdev',f'user,id=n,hostfwd=tcp:127.0.0.1:{port}-:8000,hostfwd=tcp:127.0.0.1:{control}-:7373','-device','virtio-net-pci,netdev=n']
  else:
   command+=['-append','console=ttyS0 panic=-1 efi=noruntime','-initrd',str(job/'init.cpio.gz'),'-netdev',f'user,id=n,hostfwd=tcp:127.0.0.1:{port}-:{8001 if system=="linux"else 8000}','-device','virtio-net-pci,netdev=n','-virtfs','local,path=/workspaces/build/perf/root,mount_tag=perfroot,security_model=none,readonly=on','-virtfs','local,path=/workspaces,mount_tag=workspace,security_model=none','-virtfs',f'local,path={tier},mount_tag=disk-tier,security_model=none,readonly=on']
  for pci in DEVICES:command+=['-device','vfio-pci,host='+pci]
@@ -103,7 +103,7 @@ def guest(job,config,system,repeat,warm):
     if line.startswith('COLD_'):events.append((t,line.strip()))
   thread=threading.Thread(target=read,daemon=True);thread.start()
   for stage in range(1 if system=='modelos'else 2):
-   deadline=time.monotonic()+600
+   deadline=time.monotonic()+(45 if system=='modelos'else 600)
    while True:
     assert machine.poll()is None,'Cold guest exited before public HTTP readiness'
     if system=='modelos':ready=any('SERVE_READY port=7373'in line for _,line in lines)and any('TEXT_GATEWAY_READY port=8000'in line for _,line in lines)
@@ -149,14 +149,15 @@ def submit(args):
  job=args.output.resolve();assert job.is_relative_to('/workspaces/serve');job.mkdir(exist_ok=False,parents=True)
  with Path('/workspaces/serve/queue.lock').open('a')as guard:
   fcntl.flock(guard,fcntl.LOCK_EX|fcntl.LOCK_NB)
-  source=job/'source';source.mkdir();archive=subprocess.Popen(['git','archive','HEAD','serve'],cwd=REPO,stdout=subprocess.PIPE);subprocess.run(['tar','-xf','-','-C',str(source)],stdin=archive.stdout,check=True);archive.stdout.close();assert archive.wait()==0
+  revision=subprocess.check_output(['git','rev-parse','HEAD'],cwd=REPO,text=True).strip()
+  source=job/'source';source.mkdir();archive=subprocess.Popen(['git','archive',revision,'serve'],cwd=REPO,stdout=subprocess.PIPE);subprocess.run(['tar','-xf','-','-C',str(source)],stdin=archive.stdout,check=True);archive.stdout.close();assert archive.wait()==0
   tier=Path('/var/tmp/modelos-disk-tier/serve-qwen3');tier.mkdir(exist_ok=True,parents=True);(tier/'hf').mkdir(exist_ok=True)
   for original,target in [(args.image/'memory.bin',tier/'memory.bin'),*[(p,tier/'hf'/p.name)for p in Path('/workspaces/models/qwen3-0.6b/hf').iterdir()if p.is_file()]]:
    if not target.exists()or target.stat().st_size!=original.stat().st_size:
     shutil.copyfile(original,target)
     with target.open('rb')as f:os.fsync(f.fileno())
   case=json.loads(args.text_reference.read_text())[0]
-  config=dict(source_commit=subprocess.check_output(['git','rev-parse','HEAD'],cwd=REPO,text=True).strip(),image=str(args.image.resolve()),tier=str(tier),reference_cache=str(args.reference_cache.resolve()),case=dict(text=case['text'],output_ids=case['output_ids'],output_text=case['output_text']))
+  config=dict(source_commit=revision,image=str(args.image.resolve()),tier=str(tier),reference_cache=str(args.reference_cache.resolve()),case=dict(text=case['text'],output_ids=case['output_ids'],output_text=case['output_text']))
   for name in ['cache/triton','cache/inductor','config','tmp']:(job/name).mkdir(parents=True)
   shutil.copyfile(args.config/'command.json',job/'config/command.json');fixture=json.loads((args.config/'requests.json').read_text());fixture.update(cold_control=True,linux_service=True,reference_policy='current-worker',family_output_dma=True,family_joined_graph=False);save(job/'config/requests.json',fixture);save(job/'job.json',config)
   os.environ['MODELOS_TEXT_RUNTIME']=str(args.runtime.resolve())
