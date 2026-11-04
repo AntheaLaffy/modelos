@@ -168,7 +168,7 @@ def prepare_init(job,source,entry='cold-guest.py'):
  script=script.replace('__COLD_RUN__','$(cat /sysroot'+str(job)+'/current-run)').replace('__COLD_SYSTEM__','$(cat /sysroot'+str(job)+'/current-system)')
  if entry=='checkpoint-guest.py':
   # CRIU requires the task root to be the mount namespace root. A chroot
-  # retains /sysroot as the namespace root and cannot meet that contract.
+  # leaves the task rooted at /sysroot inside the old namespace.
   script=script.replace('chroot /sysroot '+PYTHON,'cp /bin/busybox /sysroot/run/busybox\nexec /bin/busybox switch_root /sysroot '+PYTHON)
  (root/'init').unlink();(root/'init').write_text(script);(root/'init').chmod(0o755)
  subprocess.run(['bash','-c','cd "$1";find . -print0 | cpio --null -o -H newc 2>/dev/null | gzip -n -1 > "$2"','bash',str(root),str(job/'init.cpio.gz')],check=True)

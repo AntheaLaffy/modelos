@@ -37,7 +37,7 @@ try:
   factory.pop('PYTHONPATH',None);factory.pop('LD_PRELOAD',None)
   def unpin():os.sched_setaffinity(0,{0,1,2,3})
   with(root/'launcher.log').open('w')as log:
-   process=subprocess.Popen(['unshare','--mount','--pid','--fork','--mount-proc',str(checkpoint),'--launch-job',python,str(source/'gpu-l1/generic/capture.py'),str(root)],env=factory,stdout=log,stderr=subprocess.STDOUT,preexec_fn=unpin)
+   process=subprocess.Popen(['unshare','--mount','--pid','--fork','--mount-proc','setsid','--',str(checkpoint),'--launch-job',python,str(source/'gpu-l1/generic/capture.py'),str(root)],env=factory,stdout=log,stderr=subprocess.STDOUT,preexec_fn=unpin)
    deadline=time.monotonic()+360
    while True:
     assert process.poll()is None,'Factory exited: '+(root/'launcher.log').read_text(errors='replace')[-1500:]
