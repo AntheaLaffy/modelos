@@ -341,7 +341,7 @@ static void image_observe_mmap(int fd,uint64_t id,void *cpu,size_t size)
  * observations retain the method stream; no QMD is decoded or regenerated. */
 static void image_before_doorbell(void)
 {
-    if(image_auxiliary)return;
+    if(image_auxiliary || getenv("MODELOS_IMAGE_METADATA_ONLY"))return;
     pthread_mutex_lock(&lock);
     flush_stores();
     uint64_t seq=next_seq();

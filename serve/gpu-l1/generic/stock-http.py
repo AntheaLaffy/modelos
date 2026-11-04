@@ -156,7 +156,9 @@ def main():
                         result['rows'].append(row);(run/'result.json').write_text(json.dumps(result,indent=2)+'\n')
                         print('STOCK_TEXT_SAMPLE',json.dumps(row),flush=True)
                 result['pass_']=True
-    except BaseException as error:result['error']=repr(error)
+    except BaseException as error:
+        import traceback
+        result['error']=repr(error);result['traceback']=traceback.format_exc()
     finally:
         if vm is not None:
             if vm.poll()is None:

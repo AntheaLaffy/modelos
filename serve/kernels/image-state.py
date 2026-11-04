@@ -71,9 +71,10 @@ def restore_observer_tags(image):
 def compile_state(run, metadata_only=False):
     from importlib.util import module_from_spec, spec_from_file_location
     # Reuse the existing instruction decoder only for the recorded CPU store.
-    spec = spec_from_file_location('normalizer', Path(__file__).resolve().parents[1] / 'gpu-l1/normalize.py')
-    module = module_from_spec(spec)
-    spec.loader.exec_module(module)
+    if not metadata_only:
+        spec = spec_from_file_location('normalizer', Path(__file__).resolve().parents[1] / 'gpu-l1/normalize.py')
+        module = module_from_spec(spec)
+        spec.loader.exec_module(module)
     slot_files = sorted(run.glob('slots-*-prompt-a-*.json'))
     pid = (slot_files[0].name.split('-')[1] if slot_files else
            max(run.glob('events-*.bin'), key=lambda p: p.stat().st_size).stem.split('-')[1])
@@ -95,7 +96,9 @@ def compile_state(run, metadata_only=False):
         elif kind == 36:
             indices.pop(r['a'], None)
         elif kind in (8, 23, 19):
-            assert not metadata_only, 'A live-metadata recording must not contain GPU snapshots'
+            if metadata_only:
+                assert kind==23, 'A live-metadata recording must not contain GPU snapshots'
+                continue
             assert r['b'] in indices
             indices[r['b']][r['c']//4096] = 0 if kind == 19 else r['payload']
         elif kind == 20:
@@ -140,7 +143,7 @@ def compile_state(run, metadata_only=False):
                 maps[r['b']]['memory'] = r['a']
         elif kind == 42:
             userds[(r['b'],r['a']+0x8c)] = r['c']
-        elif kind == 14:
+        elif kind == 14 and not metadata_only:
             offset=r['a']-maps[r['b']]['cpu']
             publication=userds.get((r['b'],r['a']))
             if not publication and not (maps[r['b']]['prot']==2 and offset==0x90):continue
