@@ -24,6 +24,8 @@ async def main():
     environment=dict(os.environ,**fixture.get('environment',{}))
     pythonpath=environment.get('PYTHONPATH','')
     environment.update(MODELOS_FAMILY_CAPTURE=str(run),MODELOS_IMAGE_CAPTURE=str(run),L1_TRACE_DELTA='1',LD_PRELOAD='/workspaces/kernels/image-build/recorder.so',PYTHONPATH=str(hooks)+(os.pathsep+pythonpath if pythonpath else''))
+    linux_service=fixture.get('linux_service',False)
+    if linux_service:environment.update(MODELOS_LINUX_SERVICE='1',MODELOS_IMAGE_DIRTY_HOST='1')
     process=await asyncio.create_subprocess_exec(*command,'--api-key',key,env=environment,stdout=asyncio.subprocess.PIPE,stderr=asyncio.subprocess.STDOUT,start_new_session=True)
     async def logging():
         with (run/'server.log').open('w')as log:
@@ -110,6 +112,16 @@ async def main():
                 rows.append(dict(case,phase='warmup'if i==0 else'case-%d'%i,input_ids=case['input_ids'],output_ids=complete if i else tokens))
                 print('FAMILY_REFERENCE',i,len(tokens),flush=True)
             (run/'reference.json').write_text(json.dumps(rows))
+            if linux_service:
+                (run/'phase').write_text('linux-idle')
+                while not(run/'linux-detached.json').exists():
+                    if(run/'linux-stopped.json').exists():raise RuntimeError((run/'linux-stopped.json').read_text())
+                    await asyncio.sleep(.1)
+                (run/'linux-ready.json').write_text(json.dumps(dict(programs=list(run.glob('programs-*.json'))),default=str))
+                while not(run/'linux-stopped.json').exists():
+                    assert process.returncode is None,'Linux control worker exited'
+                    await asyncio.sleep(.1)
+                stopped=json.loads((run/'linux-stopped.json').read_text());assert stopped.get('status')==0,stopped
     finally:
         if process.returncode is None:
             os.killpg(process.pid,signal.SIGTERM)
@@ -117,6 +129,9 @@ async def main():
             except asyncio.TimeoutError:os.killpg(process.pid,signal.SIGKILL);await process.wait()
         await logger
     programs=list(run.glob('programs-*.json'));assert len(programs)==1,programs
+    if linux_service:
+        (run/'result.json').write_text(json.dumps(dict(linux_service=True,pass_=True)))
+        return
     pid=programs[0].stem.split('-')[-1];trace=run/('events-'+pid+'.bin')
     assert trace.is_file() and trace.stat().st_size>0,'No recorder payload'
     keys=json.loads(programs[0].read_text());assert any(k.startswith('prefill-')for k in keys)and any(k.startswith('decode-')for k in keys)

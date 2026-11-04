@@ -49,7 +49,8 @@ impl Engine for Gpu {
 static mut SERVICE: core::mem::MaybeUninit<Instance<Gpu>> = core::mem::MaybeUninit::uninit();
 static mut SERVICE_READY: bool = false;
 unsafe fn service() -> &'static mut Instance<Gpu> {
-    // SAFETY: this module is private; all C entrypoints require the same mutex.
+    // SAFETY: C entrypoints are serialized by the Instance owner: a mutex in
+    // the threaded transport, or the single-owner TCP event loop.
     assert!(*core::ptr::addr_of!(SERVICE_READY));
     &mut *core::ptr::addr_of_mut!(SERVICE).cast::<Instance<Gpu>>()
 }

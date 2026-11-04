@@ -49,3 +49,72 @@ cache and chunked prefill are not yet implemented by this image adapter.
 The composed provider is control-only (`production/run.py --composed-control`).
 The native build tree is a shared cache; image run uses the image's frozen
 `bzImage` and `memory.bin`.
+
+## Shared text HTTP boundary and Linux control
+
+`text-corpus.py` samples the production ShareGPT dataset into text prompts whose actual tokenizer output has exactly
+the requested length. `stock-http.py --corpus CORPUS --output STOCK_RUN` measures
+stock SGLang and writes its full token/text references. Its caller holds
+`flock /workspaces/gpu.lock`. Use the same corpus with `--config CONFIG` for
+the captured engine's independent original-worker oracle (`TUNED_RUN`). BF16
+kernel choices can change tokens; each engine must pass its own oracle, with
+the same texts and lengths. The production runner's `--text-reference
+TUNED_RUN/reference.json` sends those texts through a loaded tokenizer and
+SGLang's production incremental batch detokenizer in the gateway. Both systems
+use `one_batch_server`; the shared client adapter changes only its outgoing ID
+envelope to text after its latency timer starts. Timed token IDs and final text
+are checked after that timer stops. Tokenizer initialization and cold restore
+are outside the warm request boundary.
+
+For the OS control, add `--linux-image NEW_IMAGE --config CONFIG
+--reference-cache CACHE --text-reference TUNED_RUN/reference.json` to
+`stock-http.py`. The compiler retains clones of the original CUDA model graphs
+and captures the existing production sampler. CUDA joins these child graphs;
+no GPU kernel or argument ABI is written by hand. The same live recording builds
+`NEW_IMAGE`, so the native image and Linux control share their kernel code and
+the generated Rust Image/Instance/Request core. Linux uses one CUDA graph launch
+per forward, a pinned CPU and busy polling. It also reuses stock-driver BAR aliases
+retained by the recorder. It measures pinned CUDA copies, BAR inputs with CUDA
+output copies, and BAR inputs and outputs, keeping the fastest qualified mode
+per shape. These mappings work in Linux userspace; removing CUDA copy calls is
+not itself an OS result.
+The original Python scheduler sleeps throughout its measured TCP service.
+
+Before that control starts, the recorder closes its trace, restores original
+mapping protections and signal handlers, and bypasses observation. Its optional
+dirty-page mode accelerates compiler observations of CPU-written BAR pages;
+full checkpoints still record GPU memory. The Linux server is a build-time
+shared library inside the compiler worker so the original GPU allocations and
+graphs stay alive. Python does not execute requests on the control's hot path.
+Run `NEW_IMAGE` separately with the same `--text-reference`, batches and shapes
+to obtain the OS pair; neither the stock comparison nor a decode-only image
+number substitutes for that pair.
+
+Build with `modelos image build --serve --text-reference TUNED_RUN/reference.json`
+to bind that oracle and make the shared text boundary the image-run default.
+Rebuilding the CPU runtime preserves this binding.
+
+New images collect one accounting request after each required throughput profile;
+it does not enter the three-run throughput median. CPU counters cover copies,
+submission, the Rust calls, guest TCP and the complete gateway event-loop thread.
+Tokenizer and production detokenizer CPU time are reported separately. Native
+GPU spans use the existing USERMODE timer and observed completion timestamp;
+incompatible timestamps remain unavailable. Linux uses CUDA events around its
+joined production graph. NET_RX/NET_TX time uses one optional counter at existing
+softirq boundaries on ModelOS and the stock tracepoint timestamps on Linux.
+Components can overlap: do not sum them as a serial request-latency partition.
+
+`stock-http.py --account-reference STOCK_RUN/reference.json --corpus CORPUS
+--output ACCOUNT_RUN` collects the stock service components. CUDA events on SGLang's existing forward stream measure GPU spans; thread CPU
+timers cover active scheduler/admission calls. Optional CUPTI counters time
+CPU driver launch/copy/synchronization APIs and collect scalar DMA intervals;
+missing activity timestamps remain unavailable. No activity trace is written. The same five
+text profiles and strict token/text gates apply. Counter files, traces and
+compiler caches stay under `/workspaces`; none belongs in Git.
+
+`modelos image run IMAGE --owner-tcp` selects the experimental CPL-0 TCP owner:
+accept/receive, Rust admission, recorded graph submission and response send run
+on the same core, without a receiver-kthread handoff. It drains pending accepts
+before GPU progress and shuts down the read side before retiring a socket.
+The threaded transport remains the default; this switch changes no GPU payload
+or graph, and must be measured against the same-kernel Linux control.

@@ -11,6 +11,7 @@
 #include <linux/net.h>
 #include <linux/rcupdate.h>
 #include <linux/sched/signal.h>
+#include <linux/sched/cputime.h>
 #include <linux/slab.h>
 #include <linux/wait.h>
 #include <linux/vmalloc.h>
@@ -34,6 +35,27 @@ static struct connection *connections[16];
 static atomic_t sockets=ATOMIC_INIT(0),pending=ATOMIC_INIT(0);
 static u64 next_session;
 static bool rr;
+#ifdef MODELOS_CORE_OWNER_TCP
+static bool owner_tcp;
+static int __init owner_tcp_arg(char *s){owner_tcp=!strcmp(s,"1");return 1;}
+__setup("modelos_core_owner_tcp=",owner_tcp_arg);
+static int owner_tcp_loop(void);
+#endif
+extern int mos_engine_profile(u32 op,u64 *out) __weak;
+static bool profile_enabled;
+static atomic64_t profile_core_ns=ATOMIC64_INIT(0),profile_tcp_ns=ATOMIC64_INIT(0);
+static atomic64_t profile_net_ns=ATOMIC64_INIT(0);
+static bool profile_net_available;
+u64 modelos_serve_net_start(void){WRITE_ONCE(profile_net_available,true);return READ_ONCE(profile_enabled)?ktime_get_ns():0;}
+void modelos_serve_net_end(u64 start){atomic64_add(ktime_get_ns()-start,&profile_net_ns);}
+#define ACCOUNT_CORE(name,...) ({u64 before_=READ_ONCE(profile_enabled)?ktime_get_ns():0;int result_=(name)(__VA_ARGS__);if(before_)atomic64_add(ktime_get_ns()-before_,&profile_core_ns);result_;})
+#define mos_admit(...) ACCOUNT_CORE(mos_admit,__VA_ARGS__)
+#define mos_admit_batch(...) ACCOUNT_CORE(mos_admit_batch,__VA_ARGS__)
+#define mos_advance(...) ACCOUNT_CORE(mos_advance,__VA_ARGS__)
+#define mos_ack(...) ACCOUNT_CORE(mos_ack,__VA_ARGS__)
+#define mos_cancel(...) ACCOUNT_CORE(mos_cancel,__VA_ARGS__)
+static u64 profile_tcp_start(void){return READ_ONCE(profile_enabled)?task_sched_runtime(current):0;}
+static void profile_tcp_end(u64 start){if(start)atomic64_add(task_sched_runtime(current)-start,&profile_tcp_ns);}
 static int prefix_mode=-1;
 static int __init prefix_arg(char *s){prefix_mode=!strcmp(s,"device");return 1;}
 __setup("modelos_core_prefix=",prefix_arg);
@@ -60,11 +82,11 @@ void __noreturn mos_panic(void) {panic("model object core invariant");}
 
 static int send_bytes(struct socket *sock,const void *data,size_t bytes) {
  while(bytes){struct msghdr msg={.msg_flags=MSG_NOSIGNAL};struct kvec vec={.iov_base=(void *)data,.iov_len=bytes};
-  int n=kernel_sendmsg(sock,&msg,&vec,1,bytes);if(n<=0)return n?n:-EPIPE;data=(const u8 *)data+n;bytes-=n;}return 0;
+  u64 start=profile_tcp_start();int n=kernel_sendmsg(sock,&msg,&vec,1,bytes);profile_tcp_end(start);if(n<=0)return n?n:-EPIPE;data=(const u8 *)data+n;bytes-=n;}return 0;
 }
 static int recv_bytes(struct socket *sock,void *data,size_t bytes) {
  while(bytes){struct msghdr msg={};struct kvec vec={.iov_base=data,.iov_len=bytes};
-  int n=kernel_recvmsg(sock,&msg,&vec,1,bytes,0);if(n<=0)return n?n:-ECONNRESET;data=(u8 *)data+n;bytes-=n;}return 0;
+  u64 start=profile_tcp_start();int n=kernel_recvmsg(sock,&msg,&vec,1,bytes,0);profile_tcp_end(start);if(n<=0)return n?n:-ECONNRESET;data=(u8 *)data+n;bytes-=n;}return 0;
 }
 static int frame(struct socket *sock,u32 op,u32 id,u32 arg) {
  struct wire_header h={cpu_to_le32(MAGIC),cpu_to_le32(op),cpu_to_le32(id),cpu_to_le32(arg)};
@@ -102,6 +124,9 @@ int modelos_serve_worker(unsigned int cpu) {
  unsigned short cs;asm volatile("mov %%cs,%0":"=r"(cs));
  if((cs&3)||current->mm||current->active_mm!=&init_mm||cpu>=4)return -EINVAL;
  pr_info("SERVE_WORKER cpu=%u cpl=%u mm=none object_owner=%u\n",cpu,cs&3,cpu==0);
+#ifdef MODELOS_CORE_OWNER_TCP
+ if(owner_tcp&&cpu==0)return owner_tcp_loop();
+#endif
  while(!kthread_should_stop()) {
   struct mos_event events[16];struct connection *c;int ret,n;
   wait_event_interruptible(work_wait,(cpu==0&&atomic_read(&pending))||kthread_should_stop());
@@ -161,7 +186,7 @@ static int connection_batch(struct socket *sock,struct wire_header *header,size_
  wake_up_all(&work_wait);*buffered=0;
  while(!batch_done(group,count)){
   struct msghdr msg={};struct kvec vec={.iov_base=(char *)header+*buffered,.iov_len=sizeof(*header)-*buffered};
-  int got=kernel_recvmsg(sock,&msg,&vec,1,vec.iov_len,MSG_DONTWAIT);
+  u64 tcp_start=profile_tcp_start();int got=kernel_recvmsg(sock,&msg,&vec,1,vec.iov_len,MSG_DONTWAIT);profile_tcp_end(tcp_start);
   if(got>0){*buffered+=got;if(*buffered<sizeof(*header))continue;
    if(le32_to_cpu(header->magic)!=MAGIC){lost=true;break;}
    if(le32_to_cpu(header->op)==1||le32_to_cpu(header->op)==9)break;
@@ -190,6 +215,17 @@ next:
  if(le32_to_cpu(h.op)==5){if(persistent||id||le32_to_cpu(h.arg))goto bad;
   persistent=true;if(frame(sock,17,0,0))goto out;goto next;}
  if(le32_to_cpu(h.op)==3){send_stats(sock,id);goto out;}
+ if(le32_to_cpu(h.op)==7||le32_to_cpu(h.op)==8){
+  u64 data[16]={};u32 op=le32_to_cpu(h.op),enabled=le32_to_cpu(h.arg);
+  if(!mos_engine_profile||enabled>1)goto bad;
+  mutex_lock(&core_lock);
+  if(op==8){profile_enabled=false;error=mos_engine_profile(enabled,NULL);if(!error&&enabled){atomic64_set(&profile_core_ns,0);atomic64_set(&profile_tcp_ns,0);atomic64_set(&profile_net_ns,0);profile_enabled=true;}}
+  else {error=mos_engine_profile(2,data);data[10]=atomic64_read(&profile_core_ns);data[11]=atomic64_read(&profile_tcp_ns);data[12]=atomic64_read(&profile_net_ns);data[13]=READ_ONCE(profile_net_available);}
+  mutex_unlock(&core_lock);
+  if(error){error=-error;goto bad;}
+  if(op==8)frame(sock,17,id,0);else {for(unsigned i=0;i<ARRAY_SIZE(data);i++)data[i]=cpu_to_le64(data[i]);if(!frame(sock,18,id,ARRAY_SIZE(data)))send_bytes(sock,data,sizeof(data));}
+  goto out;
+ }
  if(le32_to_cpu(h.op)==4){mutex_lock(&core_lock);error=mos_stop();mutex_unlock(&core_lock);
   frame(sock,error?19:17,id,error?-error:0);goto out;}
  if(le32_to_cpu(h.op)==9){if(!persistent)goto bad;if(connection_batch(sock,&h,&buffered))goto out;goto next;}
@@ -213,7 +249,7 @@ next:
  if(persistent){
   while(!completion_done(&c->finished)){
    struct msghdr msg={};struct kvec vec={.iov_base=(char *)&h+buffered,.iov_len=sizeof(h)-buffered};
-   int got=kernel_recvmsg(sock,&msg,&vec,1,vec.iov_len,MSG_DONTWAIT);
+   u64 tcp_start=profile_tcp_start();int got=kernel_recvmsg(sock,&msg,&vec,1,vec.iov_len,MSG_DONTWAIT);profile_tcp_end(tcp_start);
    if(got>0){buffered+=got;if(buffered<sizeof(h))continue;
     if(le32_to_cpu(h.magic)==MAGIC&&le32_to_cpu(h.id)==id&&le32_to_cpu(h.op)==2){
      buffered=0;mutex_lock(&core_lock);mos_cancel(c->session,c->handle);mutex_unlock(&core_lock);wake_up_all(&work_wait);
@@ -239,6 +275,9 @@ out:
  sock_release(sock);atomic_dec(&sockets);return 0;
 }
 int modelos_serve_network(void *unused) {
+#ifdef MODELOS_CORE_OWNER_TCP
+ if(owner_tcp)return 0;
+#endif
  struct sockaddr_in address={.sin_family=AF_INET,.sin_port=htons(7373),.sin_addr.s_addr=htonl(INADDR_ANY)};
  struct socket *listener;int ret=sock_create_kern(&init_net,AF_INET,SOCK_STREAM,IPPROTO_TCP,&listener);
  if(ret)return ret;ret=kernel_bind(listener,(struct sockaddr_unsized *)&address,sizeof(address));
@@ -252,3 +291,6 @@ int modelos_serve_network(void *unused) {
   if(IS_ERR(task)){atomic_dec(&sockets);sock_release(sock);}
  }
 }
+#ifdef MODELOS_CORE_OWNER_TCP
+#include "owner-transport.h"
+#endif

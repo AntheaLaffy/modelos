@@ -7,6 +7,18 @@ struct state_channel {NvU32 old_handle,fifo_allocation,userd_allocation;NvU64 fi
 struct state_submission {NvU32 channel,first,chunks;NvU64 entries_source;NvU32 entries,completion_allocation;NvU64 completion_offset,completion_source;NvU32 completion_value,setup,gpu_first,gpu_count;};
 struct state_input {NvU32 allocation;NvU64 offset;};
 struct state_gpu_completion {NvU32 allocation;NvU64 offset,source,value;NvU32 reset;};
+/* Optional service accounting. Submission bytes and ordering are unchanged. */
+static struct {
+ bool enabled,valid;u64 launch_ns,first_gpu,last_gpu;
+ void *timer;
+} state_profile;
+static u64 state_gpu_time(struct l1_context *c)
+{
+ if(!state_profile.timer)return 0;
+ u32 high,low,again;
+ do {high=readl((char __iomem *)state_profile.timer+0x84);low=readl((char __iomem *)state_profile.timer+0x80);again=readl((char __iomem *)state_profile.timer+0x84);}while(high!=again);
+ return ((u64)(high&0x1fffffff)<<32)|(low&0xffffffe0);
+}
 struct state_resource {NvU32 old_handle,parent,cls,size;unsigned char params[376];};
 struct state_control {NvU32 object,command,size;unsigned char params[8];};
 #include "state-data.h"
@@ -93,7 +105,7 @@ static NV_STATUS state_restore_channels(struct l1_context *c)
   default:return NV_ERR_NOT_SUPPORTED;
   }
 #undef BIND
-  status=l1_alloc(c,parent,&state_handles[i],r->cls,data,r->size);
+  status=l1_alloc(c,parent,&state_handles[i],r->cls,r->size?data:NULL,r->size);
   pr_info("IMAGE_RESOURCE old=%x new=%x class=%x status=%x\n",r->old_handle,state_handles[i],r->cls,status);
   if(status!=NV_OK)return status;
   if(r->cls==0xc96f){
@@ -108,6 +120,13 @@ static NV_STATUS state_restore_channels(struct l1_context *c)
   if(status!=NV_OK)return status;
  }
  NV_STATUS status=modelos_rm_map_cpu(c->stack,c->client,c->sub,state_binding(c,STATE_DOORBELL_HANDLE),0,0x10000,&c->doorbell,NVOS33_FLAGS_ACCESS_WRITE_ONLY);
+ /* CUDA's BAR1 doorbell alias does not expose the timer. Its retained BAR0
+  * USERMODE object supplies the ordinary read-only hardware timer mapping. */
+ for(unsigned i=0;i<ARRAY_SIZE(state_resources);i++)if(state_resources[i].cls==0xc661&&(!state_resources[i].size||!state_resources[i].params[0])){
+  NV_STATUS timer=modelos_rm_map_cpu(c->stack,c->client,c->sub,state_handles[i],0,0x10000,&state_profile.timer,NVOS33_FLAGS_ACCESS_READ_ONLY);
+  if(timer!=NV_OK)state_profile.timer=NULL;
+  pr_info("IMAGE_PROFILE_TIMER bar0=1 status=%x available=%u\n",timer,!!state_profile.timer);break;
+ }
  pr_info("IMAGE_CHANNELS_RESTORED objects=%zu doorbell_status=%x no_submission=1\n",ARRAY_SIZE(state_resources),status);
  return status;
 }
@@ -144,6 +163,7 @@ static void state_copy_host_chunk(void *source,const struct state_chunk *p)
 }
 static NV_STATUS state_replay_submission(struct l1_context *c,void *source,const struct state_submission *s)
 {
+ u64 profile_start=state_profile.enabled?ktime_get_ns():0,gpu_start=0;
  unsigned channel;NvU32 token=0;
  for(channel=0;channel<ARRAY_SIZE(state_channels);channel++)if(state_channels[channel].old_handle==s->channel)break;
  if(channel==ARRAY_SIZE(state_channels))return NV_ERR_INVALID_OBJECT_HANDLE;
@@ -167,13 +187,16 @@ static NV_STATUS state_replay_submission(struct l1_context *c,void *source,const
   NvU32 slot=state_put[channel]++%q->entries;
   memcpy_toio((char __iomem *)state_memory[q->fifo_allocation].cpu+q->fifo_offset+8ULL*slot,(char *)source+s->entries_source+8ULL*i,8);
  }
+ if(state_profile.enabled){gpu_start=state_gpu_time(c);if(!state_profile.first_gpu)state_profile.first_gpu=gpu_start;}
  wmb();writel(state_put[channel]%q->entries,(char __iomem *)state_memory[q->userd_allocation].cpu+q->userd_offset+0x8c);wmb();
  writel(token,(char __iomem *)c->doorbell+0x90);
+ if(state_profile.enabled)state_profile.launch_ns+=ktime_get_ns()-profile_start;
  NvU64 deadline=ktime_get_ns()+5ULL*NSEC_PER_SEC;
  while(readl(completion)!=s->completion_value && ktime_get_ns()<deadline){cpu_relax();cond_resched();}
  dma_rmb();NvU32 got=readl(completion);
  if(got!=s->completion_value || s->setup)pr_info("IMAGE_SUBMISSION channel=%x entries=%u completion=%u expected=%u setup=%u gpget=%u\n",s->channel,s->entries,got,s->completion_value,s->setup,readl((char __iomem *)state_memory[q->userd_allocation].cpu+q->userd_offset+0x88));
  if(got!=s->completion_value)return NV_ERR_TIMEOUT;
+ if(state_profile.enabled){u64 timestamp=readq((char __iomem *)completion+8);state_profile.last_gpu=timestamp;if(timestamp<gpu_start||timestamp-gpu_start>5ULL*NSEC_PER_SEC)state_profile.valid=false;}
  for(unsigned i=0;i<s->gpu_count;i++){
   const struct state_gpu_completion *g=&state_gpu_completions[s->gpu_first+i];
   void __iomem *counter=(char __iomem *)state_memory[g->allocation].cpu+g->offset;

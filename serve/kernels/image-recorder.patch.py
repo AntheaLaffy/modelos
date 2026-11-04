@@ -25,6 +25,14 @@ def source(repo, output):
     text = text.replace('static void flush_stores(void);', 'static void flush_stores(void);\nstatic void image_record(const struct record *,const void *);\nstatic void image_flush(void);\nstatic void image_dma_checkpoint(uint64_t);\nstatic uint64_t image_dma_bytes[8193];\nstatic uint64_t image_hash(const unsigned char *,unsigned);\nstatic int image_sigaction_real(int,const struct sigaction *,struct sigaction *);\nstatic void image_check_handlers(uint64_t);\nstatic void image_observe_ioctl(int,unsigned long,unsigned,void *,size_t,int);\nstatic void image_map_allocations(uint64_t);\nstatic void image_observe_mmap(int,uint64_t,void *,size_t);\nstatic void image_before_doorbell(void);\nstatic int image_is_userd(uint64_t,uint64_t);\nstatic void image_before_submission(uint64_t,uint64_t);')
     text = text.replace('    write_all(&r, sizeof(r)); if (size) write_all(data, size);', '    image_record(&r,data);')
     text = text.replace('    nested(12,seq,cmd,payload,payload_size);', '    nested(12,seq,cmd,payload,payload_size);\n    image_observe_ioctl(fd,request,cmd,payload,payload_size,result);')
+    # The same live CUDA graphs can become the Linux control after capture.
+    # Detachment restores original protections and bypasses all observation.
+    text = text.replace('static int sink = -1;', 'static int sink = -1;\nstatic volatile sig_atomic_t image_detached;')
+    text = text.replace('if (inside || !is_nv(fd))', 'if (inside || image_detached || !is_nv(fd))')
+    text = text.replace('if(!inside){inside=1;mapped(', 'if(!inside && !image_detached){inside=1;mapped(')
+    text = text.replace('    if(!inside) {', '    if(!inside && !image_detached) {')
+    text = text.replace('static void flush_stores(void);', 'static int image_host_write_fault(uint64_t);\nstatic void flush_stores(void);')
+    text = text.replace('        uintptr_t address=(uintptr_t)info->si_addr;', '        uintptr_t address=(uintptr_t)info->si_addr;\n        if(image_host_write_fault(address))return;')
     text = text.replace('    event(2,seq,fd,request,(uintptr_t)arg,result,error,NULL,0);', '    image_check_handlers(seq);\n    event(2,seq,fd,request,(uintptr_t)arg,result,error,NULL,0);')
     text = text.replace('    install_handlers();\n    for(unsigned i=0;i<8192;', '    install_handlers();\n    image_map_allocations(seq);\n    image_dma_checkpoint(seq);\n    for(unsigned i=0;i<8192;')
     text = text.replace('for(size_t offset=0;offset<m->size;offset+=4096)', 'for(size_t offset=m->id<8193?image_dma_bytes[m->id]:0;offset<m->size;offset+=4096)')

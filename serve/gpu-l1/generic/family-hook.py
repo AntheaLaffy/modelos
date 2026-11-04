@@ -3,14 +3,48 @@
 The stock CUDA stack compiles the existing eager prefill call. Decode uses the
 engine's existing graphs. No GPU instruction, QMD or parameter is rewritten.
 """
-import builtins,ctypes,functools,json,os,sys
+import builtins,ctypes,functools,json,os,sys,threading,time
 from pathlib import Path
 import torch
 
-root=Path(os.environ['MODELOS_FAMILY_CAPTURE']);observer=ctypes.CDLL(None)
+root=Path(os.environ['MODELOS_FAMILY_CAPTURE']);linux_service=os.environ.get('MODELOS_LINUX_SERVICE')=='1';observer=ctypes.CDLL(None)
+linux_models={}
+if linux_service:
+    def retain_model(graph):
+        # Clone before PyTorch destroys its template. Leave the production
+        # graph's ordinary instantiation and replay behaviour unchanged.
+        driver=ctypes.CDLL('libcuda.so.1');clone=ctypes.c_void_p()
+        driver.cuGraphClone.argtypes=[ctypes.POINTER(ctypes.c_void_p),ctypes.c_void_p]
+        assert driver.cuGraphClone(ctypes.byref(clone),graph.raw_cuda_graph())==0
+        linux_models[id(graph)]=clone.value
+    torch.cuda.graphs.register_graph_capture_end_hook(retain_model)
 observer.l1_checkpoint.argtypes=[ctypes.c_char_p]
 original_replay=torch.cuda.CUDAGraph.replay
 active=None;pending=None;cache={};programs={};seen=set();patched=set()
+linux_samplers={};linux_started=False
+linux_done=threading.Event()
+
+def linux_wait(context):
+    try:
+        while(root/'phase').read_text().strip()!='linux-idle':time.sleep(.1)
+        driver=ctypes.CDLL('libcuda.so.1');assert driver.cuCtxSetCurrent(context)==0
+        torch.cuda.synchronize();assert observer.l1_image_detach()==0
+        (root/'linux-detached.json').write_text(json.dumps(dict(recorder_detached=True)))
+        while not(root/'linux-start.json').exists():time.sleep(.1)
+        command=json.loads((root/'linux-start.json').read_text())
+        library=ctypes.CDLL(command['library']);library.modelos_linux_serve.argtypes=[ctypes.c_void_p]
+        status=library.modelos_linux_serve(context)
+        (root/'linux-stopped.json').write_text(json.dumps(dict(status=status)))
+    except BaseException as error:(root/'linux-stopped.json').write_text(json.dumps(dict(error=repr(error))))
+    finally:linux_done.set()
+
+def patch_scheduler(cls):
+    original=cls.ingest_requests
+    @functools.wraps(original)
+    def ingest(self,*args,**kwargs):
+        if(root/'phase').read_text().strip()=='linux-idle':linux_done.wait()
+        return original(self,*args,**kwargs)
+    cls.ingest_requests=ingest
 
 def tensors(value,name,depth,seen=None,result=None):
     seen=set()if seen is None else seen;result={}if result is None else result
@@ -58,6 +92,7 @@ def replay(graph):
     torch.cuda.synchronize();observer.l1_checkpoint((label+'-after').encode())
     pending=(phase,key,label)
     p=programs.setdefault(key,dict(kind=kind,batch=bucket,tokens=batch.input_ids.numel(),graph=id(graph),slots=names,captures=[]))
+    if linux_service:p['linux_model_graph']=linux_models[id(graph)]
     backend=runner.attn_backend
     p['attention_config']=dict(max_splits=backend.max_kv_splits,static_splits=backend.static_kv_splits,
       cores=backend.device_core_count,heads=backend.num_head,kv_heads=backend.num_kv_head)
@@ -85,6 +120,10 @@ def patch_runner(cls):
                     original(self,batch,*args,**kwargs);torch.cuda.synchronize()
                     with torch.cuda.graph(graph,stream=stream):result=original(self,batch,*args,**kwargs)
                 torch.cuda.synchronize()
+                # Graph instantiation can defer descriptor upload until its
+                # first replay. That is compiler/cold work, not a warm prefill
+                # program to replay for every Request.
+                original_replay(graph);torch.cuda.synchronize()
                 cache[key]=(batch,graph,result,integer_refs(batch,'batch',2))
             old,graph,result,refs=cache[key]
             if old is not batch:
@@ -100,13 +139,31 @@ def patch_sampler(cls):
     original=cls.forward
     @functools.wraps(original)
     def sample(self,*args,**kwargs):
-        global pending
+        global pending,linux_started
         result=original(self,*args,**kwargs)
         if pending is not None:
             phase,key,label=pending;pending=None
             torch.cuda.synchronize();observer.l1_checkpoint((label+'-sampled').encode())
             output=tensors(result,'output',2)
             assert 'output'in output,output.keys()
+            if linux_service and key not in linux_samplers:
+                # Capture the existing production sampler. CUDA joins this
+                # child to the retained original model graph in the control;
+                # Python and SGLang's scheduler are outside its request path.
+                graph=torch.cuda.CUDAGraph(keep_graph=True);stream=torch.cuda.Stream()
+                with torch.cuda.stream(stream):
+                    with torch.cuda.graph(graph,stream=stream):sampled=original(self,*args,**kwargs)
+                torch.cuda.synchronize();graph.replay();torch.cuda.synchronize()
+                assert torch.equal(sampled,result),'Captured production sampler differs'
+                linux_samplers[key]=(graph,sampled)
+                programs[key]['linux_sampler_graph']=graph.raw_cuda_graph()
+                programs[key]['linux_output']=tensors(sampled,'output',2)['output']
+                if not linux_started:
+                    context=ctypes.c_void_p();driver=ctypes.CDLL('libcuda.so.1')
+                    assert driver.cuCtxGetCurrent(ctypes.byref(context))==0
+                    assert context.value,'Production worker has no current CUDA context'
+                    (root/'linux-context.json').write_text(json.dumps(dict(context=context.value)))
+                    threading.Thread(target=linux_wait,args=(context,),daemon=True).start();linux_started=True
             programs[key]['captures'][-1]['output']=output['output'];save()
         return result
     cls.forward=sample
@@ -114,10 +171,12 @@ def patch_sampler(cls):
 original_import=builtins.__import__
 def importing(name,*args,**kwargs):
     result=original_import(name,*args,**kwargs)
-    for module_name,class_name,patch in [('sglang.srt.model_executor.model_runner','ModelRunner',patch_runner),('sglang.srt.layers.sampler','Sampler',patch_sampler)]:
+    targets=[('sglang.srt.model_executor.model_runner','ModelRunner',patch_runner),('sglang.srt.layers.sampler','Sampler',patch_sampler)]
+    if linux_service:targets.append(('sglang.srt.managers.scheduler','Scheduler',patch_scheduler))
+    for module_name,class_name,patch in targets:
         if class_name in patched:continue
         module=sys.modules.get(module_name)
         if module is not None and hasattr(module,class_name):patched.add(class_name);patch(getattr(module,class_name))
-    if len(patched)==2:builtins.__import__=original_import
+    if len(patched)==len(targets):builtins.__import__=original_import
     return result
 builtins.__import__=importing

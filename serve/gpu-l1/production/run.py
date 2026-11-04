@@ -4,11 +4,11 @@
 Milestone only: the 448-token SGLang gate, then warm HTTP/SSE B1 measurements.
 Raw results stay in /workspaces/serve. No generated evidence enters the repo.
 """
-import argparse,asyncio,importlib.util,json,os,re,shutil,socket,struct,subprocess,sys,time
+import argparse,asyncio,importlib.util,itertools,json,os,re,shutil,socket,statistics,struct,subprocess,sys,threading,time
 from pathlib import Path
 import aiohttp
 from aiohttp import web
-p=argparse.ArgumentParser();p.add_argument('--root',type=Path,default=Path('/workspaces/serve/current-image'));p.add_argument('--launch',choices=['wfi','profile','chain','cached'],default='wfi');p.add_argument('--command-memory',choices=['system','vram'],default='system');p.add_argument('--metadata',choices=['system','vram','copy'],default='system');p.add_argument('--gpu-timestamps',action='store_true');p.add_argument('--shape',choices=['128/128','64/1','512/1','1024/1','4096/1','both','prefill','ledger'],default='128/128');p.add_argument('--batch',type=int,choices=[1,4,16,32,64]);p.add_argument('--batches',nargs='+',type=int,choices=[1,4,16,32,64]);p.add_argument('--repeats',type=int,default=5);p.add_argument('--composed-control',action='store_true',help='Explicitly select the retired composed provider as a control');p.add_argument('--gate-shape',action='store_true',help='Qualify only the requested input/output shape; report the scoped token count');p.add_argument('--linux-endpoint',type=int,help='Already running same-Rust Linux control TCP port; caller owns its guest');p.add_argument('--text-reference',type=Path,help='Worker references containing exact-length text prompts; include server tokenization/detokenization');a=p.parse_args()
+p=argparse.ArgumentParser();p.add_argument('--root',type=Path,default=Path('/workspaces/serve/current-image'));p.add_argument('--launch',choices=['wfi','profile','chain','cached'],default='wfi');p.add_argument('--command-memory',choices=['system','vram'],default='system');p.add_argument('--metadata',choices=['system','vram','copy'],default='system');p.add_argument('--gpu-timestamps',action='store_true');p.add_argument('--shape',choices=['128/128','64/1','512/1','1024/1','4096/1','both','prefill','ledger'],default='128/128');p.add_argument('--batch',type=int,choices=[1,4,16,32,64]);p.add_argument('--batches',nargs='+',type=int,choices=[1,4,16,32,64]);p.add_argument('--repeats',type=int,default=5);p.add_argument('--composed-control',action='store_true',help='Explicitly select the retired composed provider as a control');p.add_argument('--gate-shape',action='store_true',help='Qualify only the requested input/output shape; report the scoped token count');p.add_argument('--linux-endpoint',type=int,help='Already running same-Rust Linux control TCP port; caller owns its guest');p.add_argument('--text-reference',type=Path,help='Worker references containing exact-length text prompts; include server tokenization/detokenization');p.add_argument('--accounting',action='store_true',help='One timed accounting request after throughput; supported image only');p.add_argument('--owner-tcp',action='store_true',help='ModelOS TCP and Rust scheduling on the same CPL-0 owner');a=p.parse_args()
 input_len,output_len=map(int,('128/128' if a.shape in ('both','prefill','ledger') else a.shape).split('/'))
 repo=Path(__file__).resolve().parents[3]
 sys.path.insert(0,str(repo/'serve/kernels'));from guest import DEVICES,STOP,devices
@@ -18,6 +18,9 @@ gateway_spec=importlib.util.spec_from_file_location('production_gateway',Path(__
 application,HEADER,MAGIC=gateway.application,gateway.HEADER,gateway.MAGIC
 spec=importlib.util.spec_from_file_location('native_guest',repo/'serve/kernels/native-guest.py');helper=importlib.util.module_from_spec(spec);spec.loader.exec_module(helper)
 b=json.loads((a.root/'binding.json').read_text());generic=b.get('provider')=='generic-restore'
+a.accounting=a.accounting or b.get('accounting',False)
+a.owner_tcp=a.owner_tcp or b.get('owner_tcp',False)
+if a.owner_tcp and a.linux_endpoint:p.error('--owner-tcp requires the ModelOS guest')
 if a.text_reference is None and b.get('text_reference'):
  a.text_reference=Path(b['text_reference']);a.gate_shape=True
 tokenizer=None
@@ -30,9 +33,11 @@ before=devices();assert not STOP.exists() and before[DEVICES[0]]['vendor']=='0x1
 run=a.root/(('linux-run-'if a.linux_endpoint else'run-')+time.strftime('%Y%m%dT%H%M%SZ',time.gmtime()));run.mkdir();shutil.copyfile(OVMF_VARS,run/'vars.fd')
 with socket.socket() as s:s.bind(('127.0.0.1',0));port=a.linux_endpoint or s.getsockname()[1]
 qmp=run/'qmp.sock';cmd=['qemu-system-x86_64','-machine','q35,accel=kvm','-cpu','host,host-phys-bits=on','-global','q35-pcihost.pci-hole64-size=128G','-smp','4','-m','24576','-nodefaults','-display','none','-serial','stdio','-no-reboot','-monitor','none','-qmp',f'unix:{qmp},server=on,wait=off','-kernel',str(a.root/'bzImage' if generic and (a.root/'bzImage').exists() else a.root/'native/arch/x86/boot/bzImage'),'-append','console=ttyS0,115200 earlyprintk=serial,ttyS0,115200 keep_bootcon printk.time=1 panic=-1 efi=noruntime ip=10.0.2.15::10.0.2.2:255.255.255.0:modelos:eth0:off '+f'memmap={b["reserved_bytes"]//1024}K$0x100000000','-drive',f'if=pflash,format=raw,unit=0,file={OVMF_CODE},readonly=on','-drive',f'if=pflash,format=raw,unit=1,file={run}/vars.fd','-device',f'loader,file={b["snapshot"]}/memory.bin,addr={b["data_phys"]},force-raw=on',*(['-device',f'loader,file={a.root}/modules.bin,addr={b["modules_phys"]},force-raw=on']if not generic else[]),'-netdev',f'user,id=n,hostfwd=tcp:127.0.0.1:{port}-:7373','-device','virtio-net-pci,netdev=n']
+if a.owner_tcp:cmd[cmd.index('-append')+1]+=' modelos_core_owner_tcp=1'
 if not generic:cmd[cmd.index('-append')+1]+=' modelos_launch='+a.launch+' l1_launch_memory='+a.command_memory+' modelos_metadata='+a.metadata+' modelos_launch_timestamps='+str(int(a.gpu_timestamps))
 for d in DEVICES:cmd+=['-device','vfio-pci,host='+d]
 result={'tokenization_included':bool(a.text_reference),'linux_control':bool(a.linux_endpoint),'boundary':'SGLang one_batch_server HTTP/SSE client -> external token gateway -> QEMU TCP -> in-guest Rust Image/Instance/Request -> copied SGLang production kernels; tokenizer excluded','command':cmd,'pass':False}
+result['owner_tcp']=a.owner_tcp
 result['engine']='stock Linux, libcuda, same Rust objects and captured tuned graphs'if a.linux_endpoint else'ModelOS capture-restore production SGLang kernels'
 if a.linux_endpoint:result['command']=None;result['linux_endpoint']=port
 if a.text_reference:result['boundary']='SGLang one_batch_server HTTP/SSE TCP client with text -> gateway tokenizer/detokenizer -> guest TCP -> Rust Image/Instance/Request -> captured tuned SGLang kernels; warm engine; cold image restore excluded'
@@ -41,6 +46,17 @@ async def control(op):
  if op==3:out=dict(zip(['live','arena_bytes','admitted','released','peak','user_tasks','steps','prefix_hits','prefix_publishes','prefix_skipped'],struct.unpack('<10Q',await r.readexactly(80))))
  else:assert h==(MAGIC,17,99999,0),h;out={}
  w.close();await w.wait_closed();return out
+async def profile_control(op,arg=0):
+ r,w=await asyncio.open_connection('127.0.0.1',port);w.write(HEADER.pack(MAGIC,op,99998,arg));await w.drain();h=HEADER.unpack(await r.readexactly(16))
+ if op==7:
+  assert h==(MAGIC,18,99998,16),h
+  keys=['version','prefill_calls','decode_calls','prefill_ns','decode_ns','input_copy_ns','output_copy_ns','launch_ns','gpu_span_ns','gpu_valid_calls','core_ns','tcp_ns','nic_ns','nic_available','prefill_gpu_ns','decode_gpu_ns']
+  out=dict(zip(keys,struct.unpack('<16Q',await r.readexactly(128))))
+ else:assert h==(MAGIC,17,99998,0),h;out={}
+ w.close();await w.wait_closed();return out
+async def linux_io_mode(mode):
+ r,w=await asyncio.open_connection('127.0.0.1',port);w.write(HEADER.pack(MAGIC,10,99997,mode));await w.drain();h=HEADER.unpack(await r.readexactly(16));assert h[:3]==(MAGIC,17,99997),h
+ w.close();await w.wait_closed();return h[3]
 async def benchmark(batch):
  batch_result={};assert batch<=b['batch_size'];checks=[]
  if generic:
@@ -89,26 +105,61 @@ async def benchmark(batch):
    try:
     for bench_input,bench_output in ([(128,128),(64,1),(512,1),(1024,1)] if a.shape=='ledger' and batch==1 else [(128,128)] if a.shape=='ledger' else [(128,128),(64,1)] if a.shape=='both' else [(512,1),(1024,1),(4096,1)] if a.shape=='prefill' else [(input_len,output_len)]):
      if batch==1:group=[next(c for c in cases if len(c['input_ids'])==bench_input and len(c['output_ids'])==bench_output)]
-     for repeat in range(a.repeats):
+     modes=[0,1,3]if a.linux_endpoint and await linux_io_mode(3)else[None]
+     shape_rows=[];failed_modes=set()
+     for mode,repeat in itertools.product(modes,range(a.repeats)):
+      if mode in failed_modes:continue
+      if mode is not None and repeat==0:await linux_io_mode(mode)
       start_completed=len(api['completed'])
-      gateway_before=dict(api['accounting'])
-      if a.text_reference:
-       from boundary import measure
-       measured_row,_=await asyncio.to_thread(measure,protocol.BASE_URL,group,bench_input,bench_output,run/'harness.jsonl','modelos-production-text')
-       measured=SimpleNamespace(**measured_row)
-      else:
-       measured=await asyncio.to_thread(harness.run_one_case,url=protocol.BASE_URL,batch_size=batch,input_len=bench_input,output_len=bench_output,temperature=0,ignore_eos=True,return_logprob=False,stream_interval=1,input_len_step_percentage=0,run_name='modelos-production',result_filename=str(run/'harness.jsonl'),tokenizer=None,dataset_name='random-ids')
+      gateway_before=dict(api['accounting']);gateway_cpu_start=time.thread_time_ns()
+      try:
+       if a.text_reference:
+        from boundary import measure
+        measured_row,_=await asyncio.to_thread(measure,protocol.BASE_URL,group,bench_input,bench_output,run/'harness.jsonl','modelos-production-text')
+        measured=SimpleNamespace(**measured_row)
+       else:
+        measured=await asyncio.to_thread(harness.run_one_case,url=protocol.BASE_URL,batch_size=batch,input_len=bench_input,output_len=bench_output,temperature=0,ignore_eos=True,return_logprob=False,stream_interval=1,input_len_step_percentage=0,run_name='modelos-production',result_filename=str(run/'harness.jsonl'),tokenizer=None,dataset_name='random-ids')
+      except AssertionError as error:
+       if not(a.linux_endpoint and mode):raise
+       assert (await control(3))['live']==0,'Failed I/O tuning retained Requests'
+       failed_modes.add(mode);await linux_io_mode(0)
+       result.setdefault('linux_tuning_rejections',[]).append(dict(batch=batch,input_len=bench_input,output_len=bench_output,mode=mode,error=repr(error)))
+       continue
+      gateway_cpu_elapsed=time.thread_time_ns()-gateway_cpu_start
       done=api['completed'][start_completed:];assert len(done)==batch,('HTTP completions',len(done),batch)
       if any(r['output_ids']!=group[r['index']]['output_ids']for r in done):result['failed_http']=done
       for r in done:assert r['output_ids']==group[r['index']]['output_ids'],('HTTP tokens',repeat,r['index'],[(j,t,group[r['index']]['output_ids'][j])for j,t in enumerate(r['output_ids'])if t!=group[r['index']]['output_ids'][j]][:8])
       row=vars(measured).copy();row.update(repeat=repeat,whole_request_tokens_per_second=bench_output*batch/measured.latency)
       prompt_rate=bench_output==1 and bench_input>=512
       row.update(rate_unit='prompt tok/s' if prompt_rate else 'output tok/s',matched_tokens_per_second=row['input_throughput'] if prompt_rate else row['output_throughput'] if bench_output>1 else row['whole_request_tokens_per_second'],full_tokens_per_second=(bench_input if prompt_rate else bench_output)*batch/measured.latency)
-      row['gateway_accounting']={key:api['accounting'][key]-gateway_before[key]for key in gateway_before}
-      rows.append(row)
-      result.setdefault('samples',[]).append(dict(row,gate_tokens=batch_result['gate_tokens'],gate_scope=batch_result['gate_scope']))
+      row['gateway_accounting']={key:api['accounting'][key]-gateway_before[key]for key in gateway_before};row['gateway_accounting']['total_cpu_ns']=gateway_cpu_elapsed
+      row['linux_io_mode']=mode;shape_rows.append(row)
+      result.setdefault('linux_tuning_samples'if a.linux_endpoint else'samples',[]).append(dict(row,gate_tokens=batch_result['gate_tokens'],gate_scope=batch_result['gate_scope']))
       (run/'result.json').write_text(json.dumps(result,indent=2)+'\n')
-      print('PRODUCTION_TCP_SAMPLE',json.dumps(dict(shape=f'{bench_input}/{bench_output}',batch=batch,precision='BF16',provider='linux-cuda-graph'if a.linux_endpoint else b.get('provider','composed-control'),gate_scope=batch_result['gate_scope'],gate_tokens=batch_result['gate_tokens'],repeat=repeat,rate_unit=row['rate_unit'],matched_tokens_per_second=row['matched_tokens_per_second'],full_tokens_per_second=row['full_tokens_per_second'])),flush=True)
+      print('PRODUCTION_TCP_SAMPLE',json.dumps(dict(shape=f'{bench_input}/{bench_output}',batch=batch,precision='BF16',linux_io_mode=mode,provider='linux-cuda-graph'if a.linux_endpoint else b.get('provider','composed-control'),gate_scope=batch_result['gate_scope'],gate_tokens=batch_result['gate_tokens'],repeat=repeat,rate_unit=row['rate_unit'],matched_tokens_per_second=row['matched_tokens_per_second'],full_tokens_per_second=row['full_tokens_per_second'])),flush=True)
+     selected=max([m for m in modes if m not in failed_modes],key=lambda m:statistics.median(row['full_tokens_per_second']for row in shape_rows if row['linux_io_mode']==m))
+     chosen=[row for row in shape_rows if row['linux_io_mode']==selected];rows.extend(chosen)
+     if a.linux_endpoint:
+      result.setdefault('samples',[]).extend(dict(row,gate_tokens=batch_result['gate_tokens'],gate_scope=batch_result['gate_scope'])for row in chosen)
+      if selected is not None:await linux_io_mode(selected)
+      print('LINUX_IO_SELECTION',json.dumps(dict(batch=batch,input_len=bench_input,output_len=bench_output,mode=selected,median_full=statistics.median(row['full_tokens_per_second']for row in chosen))),flush=True)
+     if a.accounting and a.text_reference and ((bench_input,bench_output)==(128,128)and batch in(1,4,16,64)or(batch,bench_input,bench_output)==(1,512,1)):
+      from boundary import measure
+      clock=time.pthread_getcpuclockid(threading.get_ident());accounting={}
+      def account_begin():
+       asyncio.run(profile_control(8,1));return dict(gateway=dict(api['accounting']),cpu=time.clock_gettime_ns(clock))
+      def account_end():
+       cpu=time.clock_gettime_ns(clock)-accounting['before']['cpu'];counters=asyncio.run(profile_control(7));asyncio.run(profile_control(8,0))
+       counters['gateway']={key:api['accounting'][key]-accounting['before']['gateway'][key]for key in api['accounting']};counters['gateway']['total_cpu_ns']=cpu;return counters
+      accounting.update(begin=account_begin,end=account_end)
+      try:
+       accounting_row,_=await asyncio.to_thread(measure,protocol.BASE_URL,group,bench_input,bench_output,run/'accounting-harness.jsonl','service-accounting',accounting)
+       counters=accounting['after']
+      finally:await profile_control(8,0)
+      counters.update(batch=batch,input_len=bench_input,output_len=bench_output,gate_tokens=batch_result['gate_tokens'],latency_ns=round(accounting_row['latency']*1e9))
+      result.setdefault('accounting',[]).append(counters)
+      (run/'result.json').write_text(json.dumps(result,indent=2)+'\n')
+      print('SERVICE_ACCOUNTING',json.dumps(counters),flush=True)
    finally:harness.get_dataset=original_dataset
    batch_result['rows']=rows
    functional=cases

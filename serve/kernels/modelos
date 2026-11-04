@@ -35,6 +35,7 @@ def main():
     build.add_argument('--serve',action='store_true',help='Capture coupled prefill/decode programs and build the Rust TCP service')
     build.add_argument('--reference',type=Path,help='Qualified engine reference.json for the serving token gate')
     build.add_argument('--fresh-reference',action='store_true',help='Generate an independent unmodified-worker reference for this exact serving profile')
+    build.add_argument('--text-reference',type=Path,help='Qualified original-worker text oracle; make the text HTTP boundary the serving default')
     build.add_argument('--benchmark-batches',nargs='+',type=int,help='Build and measure these TCP batches under one GPU reservation')
     build.add_argument('--benchmark-shape',default='128/128')
     build.add_argument('--benchmark-gate-shape',action='store_true')
@@ -46,6 +47,7 @@ def main():
     run.add_argument('--batches',nargs='+',type=int)
     run.add_argument('--repeats',type=int,default=5)
     run.add_argument('--text-reference',type=Path)
+    run.add_argument('--owner-tcp',action='store_true')
     run.add_argument('--gate-shape',action='store_true')
     args=parser.parse_args()
     if args.action=='run':
@@ -55,6 +57,7 @@ def main():
             if args.batch:command+=['--batch',str(args.batch)]
             if args.batches:command+=['--batches',*map(str,args.batches)]
             if args.text_reference:command+=['--text-reference',str(args.text_reference.resolve())]
+            if args.owner_tcp:command+=['--owner-tcp']
             if args.gate_shape:command+=['--gate-shape']
             subprocess.run(command,check=True);return
         subprocess.run(['flock','/workspaces/gpu.lock',sys.executable,str(HERE/'image.py'),'native',str(args.image.resolve())],check=True);return
@@ -111,6 +114,9 @@ def main():
         assert child.wait()==0 and source is not None,'Coupled program capture failed; see the workspace run'
         subprocess.run(['bash',str(HERE.parent/'gpu-l1/generic/build.sh'),str(out),str(source)],check=True)
         shutil.copyfile(out/'native/arch/x86/boot/bzImage',out/'bzImage')
+        if args.text_reference:
+            reference=out/'text-reference.json';shutil.copyfile(args.text_reference.resolve(),reference)
+            binding_path=out/'binding.json';binding=json.loads(binding_path.read_text());binding['text_reference']=str(reference);binding_path.write_text(json.dumps(binding,indent=2)+'\n')
         print('MODELOS_SERVING_IMAGE_BUILT',out,flush=True)
         if guard:
             command=[python,str(HERE.parent/'gpu-l1/production/run.py'),'--root',str(out),'--batches',*map(str,args.benchmark_batches),'--shape',args.benchmark_shape,'--repeats','3']

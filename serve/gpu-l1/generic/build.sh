@@ -45,6 +45,7 @@ fi
 python3 "$repo/serve/gpu-l1/image.py" header "$repo/serve/gpu-l1/workload-image.json" "$root/native/init/modelos_l1/l1-image.h"
 python3 "$repo/serve/gpu-l1/trace.py" header "$repo/serve/gpu-l1/resource-trace.json" "$repo/serve/gpu-l1/workload-image.json" "$root/native/init/modelos_l1/l1-plan.h"
 python3 "$repo/serve/gpu-l1/generic/install.py" "$root"
+python3 "$repo/serve/gpu-l1/generic/account-net.py" "$root/linux"
 "$root/linux/scripts/config" --file "$root/native/.config" -d MODELOS_L1_QWEN -d MODELOS_L1_LAUNCH -e MODELOS_L1_TCP -e MODELOS_SERVE -e MTRR -e X86_PAT
 cargo clean --manifest-path "$root/linux/init/modelos_serve/core/freestanding/Cargo.toml" --target-dir "$root/native/init/modelos_serve/core-target" --target x86_64-unknown-none --release -p modelos-kernel-core
 src=$(readlink -f "$root/linux");out=$(readlink -f "$root/native");nv=/workspaces/src/nvidia-modelos

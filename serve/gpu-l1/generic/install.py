@@ -24,6 +24,14 @@ def slot_find(slots,suffixes,prefixes,required=False):
 def install(root):
     manifest=json.loads((root/'family.json').read_text());batch=manifest['batch_size'];slots=max(16,batch)
     image=json.loads((root/'capture/image.json').read_text());state=image['checkpoints'][0]
+    # Rebind typed RM resources when rebuilding the CPU runtime. Opaque GPU
+    # payloads and their offsets stay immutable, including existing images.
+    import importlib.util
+    spec=importlib.util.spec_from_file_location('family_native_bindings',REPO/'serve/kernels/image-native.py');native_bindings=importlib.util.module_from_spec(spec);spec.loader.exec_module(native_bindings)
+    header=root/'state-data.h';old=header.read_text();start=old.index('#define STATE_HAS_CHANNELS');end=old.index('#define STATE_HAS_SUBMISSIONS',start)
+    updated=old[:start]+'\n'.join(native_bindings.resource_data(root/'capture',image))+'\n'+old[end:]
+    if updated!=old:
+        temporary=header.with_suffix('.h.rebind');temporary.write_text(updated);temporary.replace(header)
     identities={b['memory']:b['allocation']for b in manifest['bindings']if b['memory']}
     def bind(value):
         if value is None:return '{0}'
@@ -82,11 +90,15 @@ def install(root):
     (out/'init/modelos_serve').mkdir(exist_ok=True);shutil.copyfile(header,out/'init/modelos_serve/core.h')
     transport=core/'core_transport.c';text=transport.read_text();start=text.index('/* Instance-private AlpinDale binding');end=text.index('void __noreturn mos_panic',start);text=text[:start]+text[end:];text=text.replace('connections[16]',f'connections[{slots}]').replace('events[16]',f'events[{slots}]').replace('i<16;i++',f'i<{slots};i++').replace('#define MAX_PROMPT 1024',f'#define MAX_PROMPT {maximum}');text=text.replace('image=alpin-hybrid max_batch=1','image=generic-sglang max_batch=%d'%batch).replace('kernel_listen(listener,8)',f'kernel_listen(listener,{max(8,slots)})').replace('>32)',f'>{max(32,2*slots+8)})');transport.write_text(text)
     (core/'Makefile').write_text('include $(src)/core/Makefile.kernel\n')
+    shutil.copyfile(REPO/'serve/core/owner-transport.h',core/'owner-transport.h')
+    transport.write_text('#define MODELOS_CORE_OWNER_TCP 1\n'+transport.read_text())
     def digest(path):
         with path.open('rb')as f:return list(hashlib.file_digest(f,'sha256').digest())
     weights=digest(root/'memory.bin');code=digest(root/'state-data.h')
     (core/'core/image.rs').write_text(f'const IMAGE_ID:Identity=Identity{{weights:{weights},code:{code},layout:3,platform:120,adapter:2}};\n'+f'const IMAGE_BOUNDS:Envelope=Envelope{{host:24<<30,device:30<<30,weights_host:12<<30,weights_device:12<<30,request_host:1<<20,request_device:1<<27,max_prompt:{maximum},max_output:128,max_sequence:{sequence},vocab:151936,max_batch:{batch},prefill_quantum:{maximum}}};\n')
-    manifest.update(provider='generic-restore',admission='continuous',atomic_batch_admission=True,reserved_bytes=(manifest['payload_bytes']+4095)//4096*4096,data_phys=0x100000000,snapshot=str(root),source=str(root/'capture'),memory_sha256=bytes(weights).hex(),modules_sha256=bytes(code).hex())
+    manifest.update(provider='generic-restore',admission='continuous',atomic_batch_admission=True,accounting=True,reserved_bytes=(manifest['payload_bytes']+4095)//4096*4096,data_phys=0x100000000,snapshot=str(root),source=str(root/'capture'),memory_sha256=bytes(weights).hex(),modules_sha256=bytes(code).hex())
+    # Rebuilding the CPU runtime must retain the image's text service boundary.
+    if (root/'text-reference.json').exists():manifest['text_reference']=str(root/'text-reference.json')
     (root/'binding.json').write_text(json.dumps(manifest,indent=2)+'\n')
     print('GENERIC_SERVICE_INSTALLED',root,'batch',batch,'programs',len(programs),flush=True)
 

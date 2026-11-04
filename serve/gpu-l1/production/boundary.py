@@ -28,7 +28,7 @@ class Detokenizer:
         return await future
     def flush(self):
         import time
-        pending,self.pending=self.pending,[];start=time.perf_counter_ns()
+        pending,self.pending=self.pending,[];start=time.thread_time_ns()
         batch=SimpleNamespace(rids=[r[0]for r in pending],decode_ids=[r[1]for r in pending],read_offsets=[r[2]for r in pending],finished_reasons=[{'type':'length'}if r[3]else None for r in pending],decoded_texts=['']*len(pending),skip_special_tokens=[True]*len(pending),spaces_between_special_tokens=[True]*len(pending),no_stop_trim=[False]*len(pending))
         try:
             texts=self.manager._decode_batch_token_id_output(batch)
@@ -37,9 +37,9 @@ class Detokenizer:
         except BaseException as error:
             for row in pending:
                 if not row[4].done():row[4].set_exception(error)
-        finally:self.accounting['detokenize_ns']+=time.perf_counter_ns()-start
+        finally:self.accounting['detokenize_ns']+=time.thread_time_ns()-start
 
-def measure(url,cases,input_len,output_len,result_filename,run_name):
+def measure(url,cases,input_len,output_len,result_filename,run_name,accounting=None):
     import requests
     from sglang.benchmark import one_batch_server as harness
     original_dataset=harness.get_dataset;original_post=requests.post;received=[]
@@ -49,12 +49,16 @@ def measure(url,cases,input_len,output_len,result_filename,run_name):
         payload=kwargs.get('json')
         if endpoint.endswith('/generate')and payload and 'input_ids'in payload:
             payload=dict(payload);payload['text']=[texts[tuple(ids)]for ids in payload.pop('input_ids')];kwargs['json']=payload
+        if endpoint.endswith('/generate')and accounting is not None:accounting['before']=accounting['begin']()
         response=original_post(endpoint,*args,**kwargs)
         if endpoint.endswith('/generate'):
             original_lines=response.iter_lines
             def lines(*a,**kw):
-                for line in original_lines(*a,**kw):
-                    received.append(line);yield line
+                try:
+                    for line in original_lines(*a,**kw):
+                        received.append(line);yield line
+                finally:
+                    if accounting is not None:accounting['after']=accounting['end']()
             response.iter_lines=lines
         return response
     requests.post=post

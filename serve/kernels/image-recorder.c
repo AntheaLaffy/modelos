@@ -10,6 +10,7 @@ static void image_flush(void)
 }
 static void image_record(const struct record *record,const void *data)
 {
+    if(image_detached)return;
     size_t bytes=sizeof(*record)+record->size;
     if(bytes>sizeof(image_log_buffer)){image_flush();write_all(record,sizeof(*record));if(record->size)write_all(data,record->size);return;}
     if(image_log_bytes+bytes>sizeof(image_log_buffer))image_flush();
@@ -29,6 +30,7 @@ static int image_sigaction_real(int sig,const struct sigaction *action,struct si
  * otherwise a normal doorbell store becomes an application-fatal SIGSEGV. */
 int sigaction(int sig,const struct sigaction *action,struct sigaction *previous)
 {
+    if(image_detached)return image_sigaction_real(sig,action,previous);
     struct sigaction current,*downstream=NULL;
     if(sig==SIGSEGV)downstream=&saved_segv;
     else if(sig==SIGBUS)downstream=&saved_bus;
@@ -42,6 +44,29 @@ int sigaction(int sig,const struct sigaction *action,struct sigaction *previous)
         }
     }
     return image_sigaction_real(sig,action,previous);
+}
+
+/* Called once with the compiler worker quiescent, before its Linux TCP control.
+ * Keep the original CUDA objects alive, but remove traps and logging entirely. */
+int l1_image_detach(void)
+{
+    inside=1;pthread_mutex_lock(&lock);
+    flush_stores();image_flush();
+    for(unsigned i=0;i<8192;i++)if(maps[i].p && (maps[i].prot&PROT_WRITE)){
+        if(syscall(SYS_mprotect,maps[i].p,maps[i].size,maps[i].prot)){
+            pthread_mutex_unlock(&lock);inside=0;return -errno;
+        }
+    }
+    struct sigaction current;
+    image_sigaction_real(SIGSEGV,NULL,&current);
+    if(current.sa_sigaction==fault)image_sigaction_real(SIGSEGV,&saved_segv,NULL);
+    image_sigaction_real(SIGBUS,NULL,&current);
+    if(current.sa_sigaction==fault)image_sigaction_real(SIGBUS,&saved_bus,NULL);
+    image_sigaction_real(SIGTRAP,NULL,&current);
+    if(current.sa_sigaction==trap)image_sigaction_real(SIGTRAP,&saved_trap,NULL);
+    image_detached=1;
+    if(sink>=0){syscall(SYS_close,sink);sink=-1;}
+    pthread_mutex_unlock(&lock);inside=0;return 0;
 }
 
 typedef void (*image_signal_handler)(int);
@@ -74,6 +99,7 @@ static struct {int fd;NvHandle memory;} image_pending_maps[8192];
 static unsigned image_pending_count;
 static unsigned char image_host_maps[8193];
 static unsigned char *image_host_previous[8193];
+static unsigned char *image_host_dirty[8193];
 static struct {NvHandle client,memory;uint64_t view;} image_imports[8192];
 static unsigned image_import_count;
 
@@ -90,8 +116,36 @@ static int image_is_userd(uint64_t address,uint64_t id)
     address>=image_userd_views[i].page && address<image_userd_views[i].page+4096)return 1;
  return 0;
 }
+/* Optional compiler acceleration: ordinary CPU-written pages are observed on
+ * first write, rather than rereading every unchanged VRAM BAR page at every
+ * publication. USERD/doorbell stores retain their original instruction trap.
+ * GPU-written bytes remain in full checkpoints, not CPU-write records. */
+static void image_host_begin(uint64_t id,void *address,size_t bytes,int prot)
+{
+ const char *enabled=getenv("MODELOS_IMAGE_DIRTY_HOST");
+ if(!enabled || strcmp(enabled,"1") || id>=8193 || ((uintptr_t)address&4095) || (bytes&4095) || prot!=(PROT_READ|PROT_WRITE))return;
+ unsigned char *dirty=malloc(bytes/4096);if(!dirty)return;memset(dirty,1,bytes/4096);
+ image_host_dirty[id]=dirty;install_handlers();
+ if(syscall(SYS_mprotect,address,bytes,PROT_READ)){image_host_dirty[id]=NULL;free(dirty);}
+}
+static int image_host_write_fault(uint64_t address)
+{
+ if(image_detached)return 0;
+ /* A CPU alias of USERD must still pass through the publication observer. */
+ for(unsigned i=0;i<8192;i++)if(maps[i].p && address>=(uintptr_t)maps[i].p && address-(uintptr_t)maps[i].p<maps[i].size && image_is_userd(address,maps[i].id))return 0;
+ unsigned found=0;
+ for(unsigned i=0;i<8192;i++){
+  struct mapping *m=&maps[i];
+  if(m->p && m->id<8193 && image_host_dirty[m->id] && address>=(uintptr_t)m->p && address-(uintptr_t)m->p<m->size){
+   __atomic_store_n(image_host_dirty[m->id]+(address-(uintptr_t)m->p)/4096,1,__ATOMIC_RELEASE);found=1;
+  }
+ }
+ if(found && syscall(SYS_mprotect,(void *)(uintptr_t)(address&~4095ULL),4096,PROT_READ|PROT_WRITE))_exit(125);
+ return found;
+}
 static void image_protect_userds(void)
 {
+ if(image_detached)return;
  for(unsigned i=0;i<image_userd_count;i++)if(image_userds[i].active){
   for(unsigned j=0;j<8192;j++)if(maps[j].p && (maps[j].prot&PROT_WRITE) && maps[j].id<8193 &&
     image_map_memory[maps[j].id]==image_userds[i].memory && image_userds[i].offset+4096<=maps[j].size){
@@ -137,6 +191,7 @@ static uint64_t image_hash(const unsigned char *data,unsigned bytes)
 
 static void image_check_handlers(uint64_t seq)
 {
+    if(image_detached)return;
     struct sigaction current;
     image_sigaction_real(SIGSEGV,NULL,&current);
     if(current.sa_sigaction!=fault){
@@ -147,7 +202,7 @@ static void image_check_handlers(uint64_t seq)
 
 static void image_observe_ioctl(int fd,unsigned long request,unsigned cmd,void *arg,size_t bytes,int result)
 {
-    if(result)return;
+    if(result || image_detached)return;
     if(request==UVM_ALLOC_SEMAPHORE_POOL && bytes==sizeof(UVM_ALLOC_SEMAPHORE_POOL_PARAMS)){
         UVM_ALLOC_SEMAPHORE_POOL_PARAMS *p=arg;
         if(p->rmStatus==NV_OK){
@@ -237,7 +292,7 @@ static void image_observe_ioctl(int fd,unsigned long request,unsigned cmd,void *
                 uint64_t id=image_imports[j].view;
                 for(unsigned i=0;i<8192;i++)if(maps[i].p && maps[i].id==id){
                     free(maps[i].hashes);maps[i].hashes=NULL;maps[i].p=NULL;
-                    if(id<sizeof(image_host_maps)){image_host_maps[id]=0;free(image_host_previous[id]);image_host_previous[id]=NULL;}
+                    if(id<sizeof(image_host_maps)){image_host_maps[id]=0;free(image_host_previous[id]);image_host_previous[id]=NULL;free(image_host_dirty[id]);image_host_dirty[id]=NULL;}
                     event(36,next_seq(),id,0,0,0,0,NULL,0);
                 }
             }
@@ -263,6 +318,7 @@ static void image_observe_mmap(int fd,uint64_t id,void *cpu,size_t size)
         if(id<sizeof(image_host_maps) && (prot&PROT_WRITE) &&
            (a->cls==0x40 || a->cls==0x3e || a->params.type==13)){
             image_host_maps[id]=1;image_host_previous[id]=calloc(size,1);
+            image_host_begin(id,cpu,size,prot);
         }
     }
     image_protect_userds();
@@ -281,6 +337,12 @@ static void image_before_doorbell(void)
         struct mapping *m=&maps[i];
         if(!(m->prot&PROT_READ))continue;
         for(size_t offset=0;offset<m->size;offset+=4096){
+            unsigned char *dirty=image_host_dirty[m->id];
+            if(dirty && !__atomic_load_n(dirty+offset/4096,__ATOMIC_ACQUIRE))continue;
+            if(dirty){
+                __atomic_store_n(dirty+offset/4096,0,__ATOMIC_RELEASE);
+                if(syscall(SYS_mprotect,(char *)m->p+offset,4096,PROT_READ))_exit(126);
+            }
             unsigned n=m->size-offset<4096?m->size-offset:4096;unsigned char page[4096];
             /* The RM registration pins these readable host mappings. The lock
              * also excludes the recorder's munmap/free retirement path. */

@@ -29,13 +29,13 @@ def application(host,port,capacity,continuous=False,tokenizer=None,atomic_batch=
   if 'text' in body:
    if tokenizer is None:raise web.HTTPBadRequest(reason='Text tokenizer is not loaded')
    texts=body['text'];texts=[texts]if isinstance(texts,str)else texts
-   start=time.perf_counter_ns();prompts=tokenizer(texts)['input_ids'];accounting['tokenize_ns']+=time.perf_counter_ns()-start
+   start=time.thread_time_ns();prompts=tokenizer(texts)['input_ids'];accounting['tokenize_ns']+=time.thread_time_ns()-start
   else:prompts=body['input_ids']
   if prompts and isinstance(prompts[0],int):prompts=[prompts]
   if (not 1<=len(prompts)<=capacity or (not continuous and len(prompts)!=capacity)) or not body.get('stream') or params.get('temperature',0)!=0:raise web.HTTPBadRequest()
   response=web.StreamResponse(headers={'Content-Type':'text/event-stream'});await response.prepare(request);lock=asyncio.Lock()
   async def send(data):
-   start=time.perf_counter_ns();encoded=('data: '+json.dumps(data)+'\n\n').encode();accounting['envelope_ns']+=time.perf_counter_ns()-start
+   start=time.thread_time_ns();encoded=('data: '+json.dumps(data)+'\n\n').encode();accounting['envelope_ns']+=time.thread_time_ns()-start
    async with lock:await response.write(encoded)
   def output(index,tokens,finished,text):
    data={'index':index,'output_ids':tokens,'meta_info':{'completion_tokens':len(tokens),'finish_reason':{'type':'length','length':len(tokens)}if finished else None}}

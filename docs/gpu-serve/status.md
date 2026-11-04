@@ -1,43 +1,103 @@
 # Production image TCP service
 
-Qwen3-0.6B BF16, SGLang 0.5.23 production kernels with mega's accepted tuning,
-capture-restore at the original GPU VAs; ModelOS CPL 0, `mm=none`, no libcuda.
-RTX 5090, 4 vCPU / 24 GiB. Three-run medians, SGLang `one_batch_server`
-HTTP/SSE client through the external gateway, guest TCP and Rust objects.
-Warm engine; cold restore and tokenization/detokenization excluded. These ID
-boundary results cannot be divided by the text-boundary SGLang ledger.
+One serving configuration: Qwen3-0.6B BF16, SGLang 0.5.23 production kernels
+with mega's accepted tuning, capture-restore at the original GPU VAs; ModelOS
+CPL 0, `mm=none`, no libcuda. RTX 5090, 4 vCPU / 24 GiB.
 
-| Shape | Full-request tok/s | Decode tok/s | Worker-reference token gate |
-|---|---:|---:|---:|
-| 128/128 B1 | 747.77 | 763.30 | 256/256 |
-| 128/128 B4 | 2821.60 | 2904.14 | 1024/1024 |
-| 128/128 B16 | 9797.72 | 10563.96 | 4096/4096 |
-| 128/128 B32 | 15392.42 | 17091.50 | 8192/8192 |
-| 128/128 B64 | 23333.42 | 26899.74 | 16384/16384 |
-| 64/1 B1 | 349.03 | — | 2/2 |
-| 512/1 B1 (prompt) | 92045.13 | — | 2/2 |
-| 1024/1 B1 (prompt) | 114517.28 | — | 2/2 |
+The table uses the same SGLang `one_batch_server` HTTP/SSE TCP text client,
+including server tokenization, detokenization, prefill and final SSE reception.
+Warm engine; cold image restore excluded. Three complete-request runs per row,
+median tokens / complete request latency; the last two rows count prompt tokens.
+Stock SGLang is the production comparison. The Linux Rust control uses the same
+captured tuned model/sampler kernels and Rust Image/Instance/Request objects as
+ModelOS, on the stock driver/libcuda, pinned CPU and busy polling. It selects the
+fastest qualified existing pinned-copy/BAR mode per shape; BAR mappings also work
+in Linux userspace. ModelOS is slower on the decode rows; no OS gain is claimed.
 
-Full request = output tokens / complete latency; the two prompt rows use input
-tokens / complete latency. Decode removes TTFT. All timed outputs also pass.
-The original worker supplies both full-length corpora per shape before capture;
-the combined gate is 29958/29958. One logical HTTP batch enters the Rust Instance
-atomically; each Request retains its own handle, KV and cancellation. Independent
-HTTP arrivals still join running batches with adaptive B1/2/4/8/16/32/64 buckets.
-Continuous admission (208 output tokens) and cancellation pass at B4/B16/B32/B64;
-these functional checks use two worker prompts whose outputs are stable across
-all captured buckets. Throughput gates retain every original corpus row.
-740/740 requests retire, zero live arenas and user tasks. Large Instances are
-initialized in persistent storage without a batch-sized kernel-stack temporary.
+| Shape | ModelOS tok/s | Stock SGLang tok/s | Same-kernel Rust/Linux tok/s | Each engine's token gate |
+|---|---:|---:|---:|---:|
+| 128/128 B1 | 749.38 | 719.35 | 750.89 | 256/256 |
+| 128/128 B4 | 2622.18 | 2315.99 | 2833.20 | 1024/1024 |
+| 128/128 B16 | 9103.40 | 7059.44 | 9799.42 | 4096/4096 |
+| 128/128 B32 | 14454.19 | 14866.53 | 15319.17 | 8192/8192 |
+| 128/128 B64 | 21988.33 | 22098.03 | 23069.51 | 16384/16384 |
+| 64/1 B1 | 318.92 | 72.26 | 337.89 | 2/2 |
+| 512/1 B1 (prompt) | 86502.65 | 35441.29 | 85792.22 | 2/2 |
+| 1024/1 B1 (prompt) | 103850.12 | 69423.63 | 102729.25 | 2/2 |
 
-The composed provider is retired from the service path (`--composed-control` only).
-The default TCP runner uses `/workspaces/serve/current-image`.
-[Build/run](../../serve/gpu-l1/generic/README.md): `modelos image build --serve
---fresh-reference`; `modelos image run IMAGE --batches 1 4 16 32 64 --shape ledger
---gate-shape --repeats 3`, under one `flock /workspaces/gpu.lock` reservation.
-The image compiler shares immutable recordings; GPU payload bytes are unchanged.
-The Rust milestone tests pass (10 tests). No same-kernel Linux TCP control is
-qualified, so no OS gain is claimed. Prefix cache and chunked prefill remain
-unsupported by this adapter. Next: the shared text HTTP boundary including
-server tokenization/detokenization, stock SGLang and the same-kernel Linux control,
-then accounting and an OS-specific change against that control.
+Every engine passes both exact-length ShareGPT text corpora per shape:
+29958/29958 tokens, plus every timed token ID and final decoded text. BF16 kernel
+choices can change output tokens: stock and tuned kernels each use their own
+independent original-worker oracle, with identical input texts and lengths.
+These results supersede the earlier ID-only table, which excluded tokenization
+and detokenization. Decode-only rates and that ID table are different boundaries.
+
+One logical HTTP batch enters the Rust Instance atomically; each Request owns
+its handle, KV and cancellation. Independent HTTP arrivals join live batches
+with adaptive B1/2/4/8/16/32/64 buckets. The continuous-admission and cancellation
+milestone passes on both Rust services; its two prompts are worker-qualified
+across all buckets. Performance gates retain every original corpus row. The accounting-enabled native milestone
+retires 826/826 requests; Linux retires 1546/1546, with zero live arenas; native has
+zero userspace tasks. The latter count includes Linux's three I/O tuning modes.
+
+Accounting uses one additional strictly checked text request per profile,
+excluded from the throughput median. Each cell is **ModelOS / stock SGLang**, in
+**ms per output step**: request totals divided by 128, or by 1 for 512/1 B1.
+It uses the same warm HTTP/SSE TCP boundary and BF16 model. The ModelOS GPU
+clock is valid for all 128/128 steps in every decode profile, and 1/1 in prefill.
+
+| Component, ms/step (M / S) | 128/128 B1 | B4 | B16 | B64 | 512/1 B1 |
+|---|---:|---:|---:|---:|---:|
+| GPU + graph gaps | 1.3119 / 1.4202 | 1.3915 / 1.7345 | 1.5780 / 2.2262 | 2.6239 / 2.7014 | 4.1548 / 10.6075 |
+| Launch/doorbell CPU | 0.0186 / 0.1434 | 0.1234 / 0.1481 | 0.1314 / 0.1541 | 0.1395 / 0.1724 | 0.1963 / 0.9538 |
+| Prefill GPU share (in GPU row) | 0.0146 / 0.0823 | 0.0290 / 0.0778 | 0.0915 / 0.1093 | 0.3270 / 0.3435 | 4.1548 / 10.6075 |
+| CPU↔GPU copy host/API CPU | 0.0013 / 0.0176 | 0.0032 / 0.0184 | 0.0115 / 0.0214 | 0.0448 / 0.0275 | 0.0030 / 0.1664 |
+| Scheduling/admission, backend excluded | 0.0005 / 0.7820 | 0.0012 / 0.8336 | 0.0027 / 0.9382 | 0.0091 / 1.2344 | 0.0056 / 15.4882 |
+| Guest TCP CPU | 0.0031 / 0.0075 | 0.0040 / 0.0211 | 0.0052 / 0.0650 | 0.0097 / 0.2287 | 0.0124 / 0.0887 |
+| NET_RX/TX elapsed | 0.0048 / 0.0073 | 0.0149 / 0.0155 | 0.0136 / 0.0378 | 0.0230 / 0.1541 | 0.0530 / 0.1640 |
+| Gateway/event-loop CPU, token processing excluded | 0.0723 / 0.1081 | 0.1485 / 0.2073 | 0.2692 / 0.5366 | 1.0093 / 1.6896 | 0.3421 / 0.7954 |
+| Tokenizer CPU | 0.0026 / 0.0023 | 0.0063 / 0.0056 | 0.0155 / 0.0201 | 0.0564 / 0.0705 | 0.6596 / 0.9311 |
+| Detokenizer CPU | 0.0307 / 0.0164 | 0.0444 / 0.0291 | 0.0724 / 0.0774 | 0.2590 / 0.2242 | 0.0428 / 0.0770 |
+
+GPU spans include gaps from first submission to final completion (native
+USERMODE/completion timestamps; stock CUDA events on the forward stream).
+Prefill is already part of that span. Host copy time means native BAR memory
+copies or stock CUDA copy API CPU time; the stock service returned no timestamped
+CUPTI DMA records even after successful flush. Its separate DMA duration is
+**unavailable**, not zero; asynchronous DMA is not a complete separate column.
+Launch CPU contains command publication and doorbell work, not a separately
+observable hardware doorbell interval. Scheduling excludes measured backend
+calls/copies; stock also subtracts measured CUDA synchronization CPU time.
+Gateway is the residual active event-loop CPU; detokenization is separately
+measured in its actual execution context. NET time covers existing softirq
+boundaries. GPU time and CPU time overlap; rows are not an additive latency
+partition. Optional probes perturb these accounting requests, so their full
+latencies are not throughput measurements.
+
+The native adapter replays observed graph submissions and completion ordering;
+Linux joins the retained model and production-sampler child graphs through CUDA.
+The same-kernel control does not establish identical graph-launch overhead.
+Native launch/publication remains an optimization target. The largest measured
+native host CPU component at B64 is the shared gateway, outside the guest;
+changing it cannot establish a ModelOS-specific advantage. Linux userspace can
+already replace slow BAR output reads with pinned CUDA copies.
+
+The optional single CPL-0 TCP owner removes the receiver-kthread handoff.
+Its complete text milestone passes 29958/29958 tokens and final text, continuous
+admission and B64 cancellation, with 826/826 requests retired. Its 128/128 B64
+three-run median is 21808.27 output tok/s at the same text HTTP/SSE TCP boundary,
+versus 23069.51 for the same-kernel Linux control. It establishes no OS gain and
+remains experimental (`--owner-tcp`); the threaded service remains the default.
+Storage stalls affected this trial's prefill measurements, so they do not
+replace the qualified table. No additional verification suite was introduced.
+
+The composed provider is retired (`--composed-control` only). The default TCP
+runner uses `/workspaces/serve/current-image`; bound text references make the
+text boundary the default and survive CPU-runtime rebuilding.
+[Build/run and accounting](../../serve/gpu-l1/generic/README.md):
+`modelos image build --serve --fresh-reference --text-reference ORACLE`; then
+`modelos image run IMAGE --batches 1 4 16 32 64 --shape ledger --gate-shape
+--repeats 3`. The CLI holds `flock /workspaces/gpu.lock`; low-level runners
+require the caller to hold it. All recordings, cache files and counter data
+stay under `/workspaces`, outside Git. Prefix cache and chunked prefill remain
+unsupported by this adapter.
