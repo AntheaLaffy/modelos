@@ -29,7 +29,7 @@ try:
  # rather than mistaking a missing diagnostic module for unsupported CUDA.
  with(run/'modules.log').open('w')as log:
   for name in ['unix_diag','tcp_diag','udp_diag','netlink_diag','af_packet_diag','ip_tables','iptable_filter','iptable_raw','xt_tcpudp','nf_tables','nft_compat']:
-   subprocess.run(['modprobe',name],stdout=log,stderr=log,timeout=20)
+   subprocess.run([str(tools/'root/usr/bin/modprobe'),name],env=env,stdout=log,stderr=log,timeout=20)
  common=[criu,'-L',plugins,'-D',images,'-W',run,'-v4','--shell-job','--tcp-established','--manage-cgroups','ignore','--external','mnt[]:sm','--ghost-limit',str(64<<20)]
  if mode=='capture':
   result['stage']='production graph factory';root=run/'stage-0';root.mkdir();(root/'home').mkdir();(root/'tmp').mkdir()
