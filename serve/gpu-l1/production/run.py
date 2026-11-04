@@ -8,7 +8,9 @@ import argparse,asyncio,importlib.util,itertools,json,os,re,shutil,socket,statis
 from pathlib import Path
 import aiohttp
 from aiohttp import web
-p=argparse.ArgumentParser();p.add_argument('--root',type=Path,default=Path('/workspaces/serve/current-image'));p.add_argument('--launch',choices=['wfi','profile','chain','cached'],default='wfi');p.add_argument('--command-memory',choices=['system','vram'],default='system');p.add_argument('--metadata',choices=['system','vram','copy'],default='system');p.add_argument('--gpu-timestamps',action='store_true');p.add_argument('--shape',choices=['128/128','64/1','512/1','1024/1','4096/1','both','prefill','ledger'],default='128/128');p.add_argument('--batch',type=int,choices=[1,4,16,32,64]);p.add_argument('--batches',nargs='+',type=int,choices=[1,4,16,32,64]);p.add_argument('--repeats',type=int,default=5);p.add_argument('--composed-control',action='store_true',help='Explicitly select the retired composed provider as a control');p.add_argument('--gate-shape',action='store_true',help='Qualify only the requested input/output shape; report the scoped token count');p.add_argument('--linux-endpoint',type=int,help='Already running same-Rust Linux control TCP port; caller owns its guest');p.add_argument('--text-reference',type=Path,help='Worker references containing exact-length text prompts; include server tokenization/detokenization');p.add_argument('--accounting',action='store_true',help='One timed accounting request after throughput; supported image only');p.add_argument('--owner-tcp',action='store_true',help='ModelOS TCP and Rust scheduling on the same CPL-0 owner');p.add_argument('--bar-output-control',action='store_true',help='Control only: read the sampled GPU slot instead of captured pinned-host DMA');p.add_argument('--launch-control',choices=['original','resident','grouped'],help='Control only: compare replay/reset/publication policies with identical GPU bytes');a=p.parse_args()
+p=argparse.ArgumentParser();p.add_argument('--root',type=Path,default=Path('/workspaces/serve/current-image'));p.add_argument('--launch',choices=['wfi','profile','chain','cached'],default='wfi');p.add_argument('--command-memory',choices=['system','vram'],default='system');p.add_argument('--metadata',choices=['system','vram','copy'],default='system');p.add_argument('--gpu-timestamps',action='store_true');p.add_argument('--shape',choices=['128/128','64/1','512/1','1024/1','4096/1','both','prefill','ledger'],default='128/128');p.add_argument('--batch',type=int,choices=[1,4,16,32,64]);p.add_argument('--batches',nargs='+',type=int,choices=[1,4,16,32,64]);p.add_argument('--repeats',type=int,default=5);p.add_argument('--composed-control',action='store_true',help='Explicitly select the retired composed provider as a control');p.add_argument('--gate-shape',action='store_true',help='Qualify only the requested input/output shape; report the scoped token count');p.add_argument('--linux-endpoint',type=int,help='Already running same-Rust Linux control TCP port; caller owns its guest');p.add_argument('--text-reference',type=Path,help='Worker references containing exact-length text prompts; include server tokenization/detokenization');p.add_argument('--accounting',action='store_true',help='One timed accounting request after throughput; supported image only');p.add_argument('--owner-tcp',action='store_true',help='ModelOS TCP and Rust scheduling on the same CPL-0 owner');p.add_argument('--bar-output-control',action='store_true',help='Control only: read the sampled GPU slot instead of captured pinned-host DMA');p.add_argument('--launch-control',choices=['original','resident','grouped'],help='Control only: compare replay/reset/publication policies with identical GPU bytes')
+p.add_argument('--restore-policy',choices=['original','largest-pages','reverse','pitch','compress','single-tenant'],default='original',help='Control only: change one RM restoration policy, retaining captured GPU bytes and VAs')
+a=p.parse_args()
 input_len,output_len=map(int,('128/128' if a.shape in ('both','prefill','ledger') else a.shape).split('/'))
 repo=Path(__file__).resolve().parents[3]
 sys.path.insert(0,str(repo/'serve/kernels'));from guest import DEVICES,STOP,devices
@@ -37,6 +39,9 @@ if a.owner_tcp:cmd[cmd.index('-append')+1]+=' modelos_core_owner_tcp=1'
 if a.launch_control:
  if not generic or a.linux_endpoint:p.error('--launch-control requires a native image')
  cmd[cmd.index('-append')+1]+=' modelos_generic_launch='+a.launch_control
+if a.restore_policy!='original':
+ if not generic or a.linux_endpoint:p.error('--restore-policy requires a native image')
+ cmd[cmd.index('-append')+1]+=' modelos_image_policy='+a.restore_policy
 if a.bar_output_control:
  if not generic or a.linux_endpoint:p.error('--bar-output-control requires a native image')
  cmd[cmd.index('-append')+1]+=' modelos_generic_bar_output=1'
@@ -44,7 +49,8 @@ if not generic:cmd[cmd.index('-append')+1]+=' modelos_launch='+a.launch+' l1_lau
 for d in DEVICES:cmd+=['-device','vfio-pci,host='+d]
 result={'tokenization_included':bool(a.text_reference),'linux_control':bool(a.linux_endpoint),'boundary':'SGLang one_batch_server HTTP/SSE client -> external token gateway -> QEMU TCP -> in-guest Rust Image/Instance/Request -> copied SGLang production kernels; tokenizer excluded','command':cmd,'pass':False}
 result['owner_tcp']=a.owner_tcp
-result['launch_control']=a.launch_control or 'original'
+result['launch_control']=a.launch_control or 'resident'
+result['restore_policy']=a.restore_policy
 result['bar_output_control']=a.bar_output_control
 result['engine']='stock Linux, libcuda, same Rust objects and captured tuned graphs'if a.linux_endpoint else'ModelOS capture-restore production SGLang kernels'
 if a.linux_endpoint:result['command']=None;result['linux_endpoint']=port
@@ -214,6 +220,8 @@ try:
      text=boot.read_text(errors='replace')
      if 'SERVE_READY port=7373' in text:break
      if 'Kernel panic' in text:raise RuntimeError('kernel panic')
+     rejected=re.search(r'L1_RM_CALL replay-resources status=(0x[0-9a-fA-F]+)',text)
+     if rejected and int(rejected[1],16):raise RuntimeError(('image restore rejected',a.restore_policy,rejected[1]))
      time.sleep(.2)
     assert 'SERVE_READY port=7373' in text and 'MODEL_OBJECTS ready=1 rust=1' in text,'service not ready'
     asyncio.run(suite());result['pass']=True

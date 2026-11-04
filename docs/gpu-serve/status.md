@@ -139,7 +139,7 @@ DMA output is the next item. Native version-3 USERMODE spans and the reused
 Linux version-2 CUDA-event spans still have different endpoints, so they do
 not establish a GPU execution-time difference.
 
-The DMA image's B1 gate fails when reading its pinned-host slot. Reading the
+Before the producer-wait fix, the DMA image's B1 gate failed when reading its pinned-host slot. Reading the
 device slot on the identical frozen image passes all 256 scoped reference
 tokens and timed IDs/text, isolating the failure to readback/dependency order.
 This is a diagnostic control, not a qualified DMA service. Its three-run median
@@ -149,3 +149,32 @@ tokenization/detokenization, excluding cold restore); Linux is the reused contro
 | 128/128 B1, output tok/s | ModelOS DMA image, device read | Same-kernel Linux | Gate |
 |---|---:|---:|---:|
 | Readback control | 750.83 | 750.89 | 256/256 |
+
+Waiting for the observed inline producer before publishing the copy-engine
+dependency state fixes DMA readback. The following **Qwen3-0.6B BF16, warm text
+HTTP/SSE TCP** medians include server tokenization/detokenization and exclude
+cold restore. DMA and BAR are measured on the same image; BAR still executes
+the captured DMA graph, then reads the device slot. Linux is the reused qualified
+same-kernel Rust control. All three pass 29958/29958 reference tokens; both new
+native modes also check every timed token/text and retire 826/826 requests.
+There is no OS-gain claim, and prefill is still below Linux in this DMA run.
+
+| Shape | ModelOS DMA | Same-image BAR read | Same-kernel Linux | Token gate |
+|---|---:|---:|---:|---:|
+| 128/128 B1 | 747.43 | 743.87 | 750.89 | 256/256 |
+| 128/128 B4 | 2815.33 | 2809.88 | 2833.20 | 1024/1024 |
+| 128/128 B16 | 9776.37 | 9712.88 | 9799.42 | 4096/4096 |
+| 128/128 B32 | 15315.47 | 15188.89 | 15319.17 | 8192/8192 |
+| 128/128 B64 | 23086.30 | 22659.18 | 23069.51 | 16384/16384 |
+| 64/1 B1 | 273.02 | 370.40 | 337.89 | 2/2 |
+| 512/1 B1 (prompt) | 78891.07 | 84166.91 | 85792.22 | 2/2 |
+| 1024/1 B1 (prompt) | 96140.95 | 102495.08 | 102729.25 | 2/2 |
+
+Units are output tok/s except the marked prompt rows. B64 output-read CPU drops
+from 0.0393 to 0.0002 ms/step; total input/output copy CPU is 0.0441 versus
+0.0053 ms/step (BAR versus DMA), measured by the existing accounting request.
+Its native GPU spans use version 3; reused Linux spans are version 2, so a
+common-clock M/L GPU comparison remains unavailable. The next trials change RM
+page requests, allocation order, PTE kind/compression and single-tenant scheduling
+while sharing this immutable payload. All are opt-in controls; defaults stay
+unchanged until their token gates and matched measurements pass.

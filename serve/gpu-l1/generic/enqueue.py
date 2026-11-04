@@ -18,6 +18,26 @@ def run(job):
     if config.get('launch_only'):result['stage']='paired resident launch capture/control'
     save(job/'running.json',result)
     try:
+        if config.get('restore_policies'):
+            import statistics
+            result['stage']='CPU-only RM policy runtime build';save(job/'running.json',result)
+            subprocess.run(['bash',str(HERE/'rebuild-runtime.sh'),str(job/'image'),config['reuse_built_image']],check=True)
+            linux=json.loads(Path(config['linux_control']).read_text());assert linux['pass']
+            def rates(data):
+                groups={}
+                for row in data.get('samples',[]):groups.setdefault(f"{row['input_len']}/{row['output_len']} B{row['batch_size']}",[]).append(row['full_tokens_per_second'])
+                return {key:statistics.median(values)for key,values in groups.items()}
+            result.update(variants=[],linux_control_reused=True,linux=rates(linux),precision='BF16')
+            for policy in ['original','largest-pages','reverse','pitch','compress','single-tenant']:
+                result['stage']='RM restoration policy: '+policy;save(job/'running.json',result)
+                completed=subprocess.run(['flock','/workspaces/gpu.lock',PYTHON,str(HERE.parent/'production/run.py'),'--root',str(job/'image'),'--batches','1','4','16','32','64','--shape','ledger','--gate-shape','--repeats','3','--restore-policy',policy])
+                latest=max((job/'image').glob('run-*/result.json'),key=lambda p:p.parent.name)
+                data=json.loads(latest.read_text());qualified=completed.returncode==0 and data['pass']
+                result['variants'].append(dict(policy=policy,qualified=qualified,gate_tokens=data.get('gate_tokens'),rates=rates(data)if qualified else{},accounting=data.get('accounting',[]),error=data.get('error'),result=str(latest)))
+                assert all(v['vendor']!='0xffff'for v in data.get('after',{}).values()),'GPU vendor 0xffff; stop policy trials'
+                if policy=='original':assert qualified,'Original restore policy did not pass'
+            result.update(pass_=True,stage='RM policy trials complete; failed candidates rejected, defaults unchanged',boundary=data['boundary'])
+            return 0
         if config.get('bar_readback_control'):
             # Isolate readback using identical frozen GPU/CPU code, without
             # another recording, payload copy or CPU-runtime rebuild.
@@ -92,9 +112,12 @@ def submit(args):
         fixture=json.loads((args.config/'requests.json').read_text());fixture['family_output_dma']=not args.launch_only;fixture['family_joined_graph']=args.launch_only;save(config/'requests.json',fixture)
         data=dict(queued=stamp(),launch_only=args.launch_only,corpus=str(args.corpus.resolve()),reference_cache=str(args.reference_cache.resolve()),text_reference=str(args.text_reference.resolve()))
         for key in ['corpus','reference_cache','text_reference']:assert Path(data[key]).is_file(),key
-        if args.launch_ablation or args.bar_readback_control:
+        if args.launch_ablation or args.bar_readback_control or args.restore_policies:
             assert args.reuse_built_image and (args.reuse_built_image/'family.json').is_file()
-            data.update(launch_ablation=args.launch_ablation,bar_readback_control=args.bar_readback_control,reuse_built_image=str(args.reuse_built_image.resolve()))
+            data.update(launch_ablation=args.launch_ablation,bar_readback_control=args.bar_readback_control,restore_policies=args.restore_policies,reuse_built_image=str(args.reuse_built_image.resolve()))
+            if args.restore_policies:
+                assert args.linux_control and args.linux_control.is_file()
+                data['linux_control']=str(args.linux_control.resolve())
         if args.reuse_capture:
             assert args.linux_control,'Rebuild mode requires a qualified Linux control'
             data.update(reuse_capture=str(args.reuse_capture.resolve()),linux_control=str(args.linux_control.resolve()))
@@ -113,7 +136,7 @@ def submit(args):
             save(job/'done.json',dict(pass_=False,stage='startup imports',error=repr(error),end=stamp()))
             raise
         with (job/'job.log').open('wb')as log:
-            child=subprocess.Popen(([]if args.reuse_capture or args.launch_ablation or args.bar_readback_control else['flock','/workspaces/gpu.lock'])+[PYTHON,str(source/'serve/gpu-l1/generic/enqueue.py'),'run',str(job)],env=env,stdin=subprocess.DEVNULL,stdout=log,stderr=subprocess.STDOUT,cwd=source,start_new_session=True,pass_fds=(guard.fileno(),))
+            child=subprocess.Popen(([]if args.reuse_capture or args.launch_ablation or args.bar_readback_control or args.restore_policies else['flock','/workspaces/gpu.lock'])+[PYTHON,str(source/'serve/gpu-l1/generic/enqueue.py'),'run',str(job)],env=env,stdin=subprocess.DEVNULL,stdout=log,stderr=subprocess.STDOUT,cwd=source,start_new_session=True,pass_fds=(guard.fileno(),))
         save(job/'queued.json',dict(data,pid=child.pid,marker=str(job/'done.json')))
         print(json.dumps(dict(pid=child.pid,marker=str(job/'done.json'))),flush=True)
 
@@ -126,6 +149,7 @@ if __name__=='__main__':
     q.add_argument('--launch-ablation',action='store_true',help='B1 existing text gate: original publication/reset control then resident resets, grouping disabled')
     q.add_argument('--reuse-built-image',type=Path,help='Share this completed image payload and rebuild only CPU code')
     q.add_argument('--bar-readback-control',action='store_true',help='B1 text gate of a retained DMA image, reading its device slot; no rebuild or recording')
+    q.add_argument('--restore-policies',action='store_true',help='One existing TCP milestone per RM policy, sharing the retained image payload')
     r=s.add_parser('run');r.add_argument('job',type=Path)
     a=p.parse_args()
     if a.action=='run':raise SystemExit(run(a.job))

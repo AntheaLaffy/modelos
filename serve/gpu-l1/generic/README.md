@@ -137,7 +137,9 @@ Linux service uses the very same sampler/readback graph and host slot. Builder
 warmup publications are preserved in the raw recording and excluded from the
 replay program. Unsupported copy-engine completion/setup formats must fail in
 the generic tool rather than fall back to hand-built packets or BAR output.
-This path is experimental until its complete text TCP milestone succeeds.
+The separate-publication DMA path passes the complete 29958-token text TCP
+milestone. Its B64 output-read CPU is 0.0002 versus BAR's 0.0393 ms/step;
+the service table records all shapes, including its slower prefill rows.
 If its output gate fails, `enqueue.py submit --bar-readback-control
 --reuse-built-image IMAGE` scopes the existing text TCP gate to 128/128 B1,
 reading the sampled device slot on the exact same frozen image. It takes no
@@ -157,6 +159,20 @@ Retained DMA recordings can also use `enqueue.py submit --reuse-capture CAPTURE
 --linux-control RESULT` without `--launch-only`: the compiler rebuilds on CPU,
 then the native DMA and BAR-read controls each acquire the shared GPU lock.
 The marker explicitly distinguishes the reused Linux control from a fresh pair.
+
+`enqueue.py submit --restore-policies --reuse-built-image IMAGE
+--linux-control RESULT` rebuilds only CPU code and shares the payload and page
+indices. Each existing full text TCP milestone holds `gpu.lock` separately.
+The original restore is the native control. The opt-in policies request the
+largest fully aligned legal GPU page (512 MiB or 2 MiB), reverse backing-object
+allocation order, override VIDMEM PTE kind to pitch 0, request RM compression for
+large (at least 64 MiB) backings, or use WFI preemption and a 100 ms TSG timeslice.
+Original VAs and all captured GPU programs/packets remain unchanged. RM returns
+and physical backing offsets are logged outside Git; returned attributes are
+not hardware PTE readback. A rejected allocation or token gate rejects that
+candidate and the job proceeds; vendor `0xffff` stops the job. These settings
+are experiments, not OS wins or default service choices. Stock RM also exposes
+several of these controls; a win still needs a Linux control tuned equivalently.
 
 Queue it without waiting for the shared GPU:
 
