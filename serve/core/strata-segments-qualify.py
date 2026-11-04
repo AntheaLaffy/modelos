@@ -14,13 +14,14 @@ import time
 p = argparse.ArgumentParser(description=__doc__)
 p.add_argument('--library', type=Path, default=Path('/workspaces/build/core-strata/segmented-recorder/recorder.so'))
 p.add_argument('--child', action='store_true')
+p.add_argument('--disk',type=Path,default=Path('/var/tmp/modelos-disk-tier/pack-iq3_s-ed59f920.raw'))
 a = p.parse_args()
 if not a.child:
     root = Path('/workspaces/build/core-strata/segment-probes')/time.strftime('%Y%m%dT%H%M%SZ', time.gmtime())
     root.mkdir(parents=True)
     env = dict(os.environ, MODELOS_IMAGE_CAPTURE=str(root), PYTHONDONTWRITEBYTECODE='1')
     with (root/'qualification.log').open('w') as log:
-        run = subprocess.run([sys.executable, __file__, '--child', '--library', str(a.library)],
+        run = subprocess.run([sys.executable, __file__, '--child', '--library', str(a.library),'--disk',str(a.disk)],
                              env=env, stdout=log, stderr=subprocess.STDOUT, timeout=60)
     print((root/'qualification.log').read_text(), end='')
     print('STRATA_SEGMENT_QUALIFICATION', root)
@@ -59,10 +60,17 @@ library.modelos_strata_test_fence(staging_id)
 library.modelos_strata_test_fence(staging_id)
 library.modelos_strata_segment_stats(stats)
 assert list(stats) == [size+staging_size, 0, 2, (size+staging_size)//4096], list(stats)
+library.modelos_strata_test_private.argtypes=[c.c_void_p,c.c_size_t]
+library.modelos_strata_test_private.restype=c.c_uint64
+private=mmap.mmap(-1,8<<20);private_address=c.addressof(c.c_char.from_buffer(private))
+private_id=library.modelos_strata_test_private(private_address,8<<20)
+library.modelos_strata_test_checkpoint(private_id)
+private[12288:12292]=b'priv'
+library.modelos_strata_test_checkpoint(private_id)  # driver data has no source journal
 reference_stats = (c.c_uint64*3)()
 library.modelos_strata_reference_stats(reference_stats)
 previous_payload = reference_stats[2]
-# Real model bytes, not a second file copy. The only local-image exception
+# Real model-image bytes, not a second file copy. The only local-image exception
 # remains the coordinator's read-only disk tier; scratch/capture stay on PVC.
 file_size = 8 << 20
 file_bank = mmap.mmap(-1, file_size)
@@ -72,13 +80,48 @@ libc = c.CDLL(None, use_errno=True)
 libc.mmap.argtypes = [c.c_void_p, c.c_size_t, c.c_int, c.c_int, c.c_int, c.c_longlong]
 libc.mmap.restype = c.c_void_p
 libc.munmap.argtypes = [c.c_void_p, c.c_size_t]
-fd = os.open('/var/tmp/modelos-disk-tier/pack-9b70ad3f.raw', os.O_RDONLY)
-source = libc.mmap(None, file_size, mmap.PROT_READ, mmap.MAP_PRIVATE, fd, 622592*512)
+fd = os.open(a.disk, os.O_RDONLY)
+source = libc.mmap(None, file_size, mmap.PROT_READ, mmap.MAP_PRIVATE, fd, 0)
 assert source != c.c_void_p(-1).value, c.get_errno()
 try:
     c.memmove(file_address, source, file_size)
     library.modelos_strata_host_copied(file_address, source, file_size)
     library.modelos_strata_test_checkpoint(file_id)
+    library.modelos_strata_test_gpu_upload.argtypes=[c.c_void_p,c.c_void_p,c.c_size_t,c.c_int]
+    library.modelos_strata_test_gpu_reference.argtypes=[c.c_uint64,c.c_void_p]
+    gpu=0x400000000
+    library.modelos_strata_test_gpu_upload(gpu,source,16384,1)
+    assert all(library.modelos_strata_test_gpu_reference(gpu+i,source+i)==1 for i in range(0,16384,4096))
+    # An unknown write invalidates just its touched page, preserving neighbors.
+    library.modelos_strata_test_gpu_upload(gpu+4097,None,1,0)
+    assert library.modelos_strata_test_gpu_reference(gpu+4096,source+4096)==0
+    assert library.modelos_strata_test_gpu_reference(gpu,source)==1
+    assert library.modelos_strata_test_gpu_reference(gpu+8192,source+8192)==1
+    library.modelos_strata_test_gpu_upload(gpu+4096,source+12288,4096,1)
+    assert library.modelos_strata_test_gpu_reference(gpu+4096,source+12288)==1
+    wrong=c.create_string_buffer(c.string_at(source,4096));wrong[0]=bytes([wrong[0][0]^1])
+    assert library.modelos_strata_test_gpu_reference(gpu,c.addressof(wrong))==0
+    # Unaligned uploads preserve whole-page provenance and invalidate edges.
+    library.modelos_strata_test_gpu_upload(gpu+64,source,8192,1)
+    assert library.modelos_strata_test_gpu_reference(gpu,source)==0
+    assert library.modelos_strata_test_gpu_reference(gpu+4096,source+4032)==1
+    assert library.modelos_strata_test_gpu_reference(gpu+8192,source+8192)==0
+    # Plain startup staging is not a registered CUDA bank. Revalidate its
+    # file bytes, including a heap mutation that bypasses the write journal.
+    plain=mmap.mmap(-1,128<<10);plain_address=c.addressof(c.c_char.from_buffer(plain))
+    c.memmove(plain_address,source,128<<10)
+    library.modelos_strata_host_copied(plain_address,source,128<<10)
+    library.modelos_strata_test_gpu_upload(gpu+65536,plain_address,8192,1)
+    assert library.modelos_strata_test_gpu_reference(gpu+65536,source)==1
+    plain[0:1]=bytes([plain[0]^1])
+    library.modelos_strata_test_gpu_upload(gpu+65536,plain_address,8192,1)
+    assert library.modelos_strata_test_gpu_reference(gpu+65536,plain_address)==0
+    assert library.modelos_strata_test_gpu_reference(gpu+65536+4096,source+4096)==1
+    library.pread.argtypes=[c.c_int,c.c_void_p,c.c_size_t,c.c_longlong]
+    library.pread.restype=c.c_longlong
+    assert library.pread(fd,plain_address,8192,16384)==8192
+    library.modelos_strata_test_gpu_upload(gpu+131072,plain_address,8192,1)
+    assert library.modelos_strata_test_gpu_reference(gpu+131072,source+16384)==1
 finally:
     assert libc.munmap(source, file_size) == 0
     os.close(fd)
@@ -87,7 +130,7 @@ assert list(reference_stats) == [file_size//4096, file_size, previous_payload], 
 # Consume the actual records and reconstruct every page from the existing
 # immutable disk file, proving offsets/identity rather than just counter totals.
 frame = struct.Struct('<IIQQQQqII')
-paths, restored = {}, 0
+paths, restored, gpu_refs = {}, 0, []
 trace = Path(os.environ['MODELOS_IMAGE_CAPTURE'])/f'events-{os.getpid()}.bin'
 with trace.open('rb') as stream:
     while raw := stream.read(frame.size):
@@ -100,14 +143,19 @@ with trace.open('rb') as stream:
         if kind == 47 and record_identity == file_id:
             file_offset, page_hash = struct.unpack('<QQ', payload)
             assert record_address == file_address+offset and error == 0
-            assert paths[result] == '/var/tmp/modelos-disk-tier/pack-9b70ad3f.raw'
-            assert file_offset == 622592*512+offset
+            assert paths[result] == str(a.disk)
+            assert file_offset == offset
             with open(paths[result], 'rb', buffering=0) as source_file:
                 source_file.seek(file_offset)
                 page = source_file.read(4096)
             assert page == file_bank[offset:offset+4096]
             restored += len(page)
+        if kind == 48:
+            file_offset,page_hash=struct.unpack('<QQ',payload)
+            assert paths[result]==str(a.disk) and record_identity==4096 and offset==record_address-gpu and not error
+            gpu_refs.append((record_address-gpu,file_offset))
 assert restored == file_size
+assert gpu_refs==[(0,0),(4096,4096),(8192,8192),(12288,12288),(0,0),(8192,8192),(4096,12288),(4096,4032),(65536,0),(69632,4096),(131072,16384)],gpu_refs
 child = os.fork()
 if child == 0:
     bank[16384:16388] = b'lost'
@@ -119,4 +167,5 @@ print(json.dumps(dict(passed=True, bank_bytes=size, staging_bytes=staging_size, 
     fence_pages_read=stats[2], initial_checkpoint_pages=stats[3],
     immutable_file_reference_bytes=reference_stats[1], file_copy_payload_bytes=reference_stats[2]-previous_payload,
     reconstructed_file_bytes=restored,
+    gpu_reference_records=len(gpu_refs),
     missing_annotation_exit=206, boundary='CPU-only recorder; no engine/TCP/batch/precision/token gate')), flush=True)

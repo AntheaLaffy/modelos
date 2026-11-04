@@ -29,7 +29,26 @@ declarations = '''
 static int mos_segment_attach(uint64_t,uintptr_t,size_t);
 static void mos_segment_retire(uint64_t);
 static int mos_segment_flush(uint64_t,uint64_t,int);
+static int mos_gpu_reference(uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,unsigned);
+static void mos_capture_stats(void);
 '''
+# Aggregate recorder writes are bounded even when several threads flush.
+# A partial/capped trace must fail capture, never become a Model Image.
+replace('static void write_all(const void *p, size_t n)\n{', '''static uint64_t mos_capture_bytes;
+static void write_all(const void *p, size_t n)
+{
+    const uint64_t limit=8ULL<<30;
+    uint64_t previous=__atomic_fetch_add(&mos_capture_bytes,n,__ATOMIC_RELAXED);
+    if(n>limit || previous>limit-n){
+        const char message[]="STRATA_CAPTURE_LIMIT: 8 GiB recorder budget exhausted\\n";
+        syscall(SYS_write,2,message,sizeof(message)-1);
+        mos_capture_stats();
+        _exit(209);
+    }''')
+replace('        if (got <= 0) { sink = -1; break; }',
+        '        if (got <= 0) { _exit(210); }')
+replace('__attribute__((destructor)) static void finalize(void)\n{',
+        '__attribute__((destructor)) static void finalize(void)\n{\n    mos_capture_stats();')
 replace('static void image_before_doorbell(void);', 'static void image_before_doorbell(void);'+declarations)
 replace('image_host_maps[id]=1;image_host_previous[id]=calloc(bytes,1);',
         'image_host_maps[id]=1;if(!mos_segment_attach(id,address,bytes))image_host_previous[id]=calloc(bytes,1);')
@@ -43,11 +62,14 @@ replace('event(6,next_seq(),(uintptr_t)p,n,maps[i].id,0,0,NULL,0);',
         'mos_segment_retire(maps[i].id);event(6,next_seq(),(uintptr_t)p,n,maps[i].id,0,0,NULL,0);')
 replace('image_host_maps[id]=0;free(image_host_previous[id]);',
         'mos_segment_retire(id);image_host_maps[id]=0;free(image_host_previous[id]);')
+replace('                if(nonzero)event(8,seq,(uintptr_t)mirror->p+offset+at,a->mirror,offset+at,0,0,page,n);',
+        '                if(nonzero){if(!mos_gpu_reference(seq,address+offset+at,a->mirror,offset+at,hash,n))event(8,seq,(uintptr_t)mirror->p+offset+at,a->mirror,offset+at,0,0,page,n);}')
 text += '\n'+(ROOT/'serve/core/strata-segments.c').read_text()
 out.write_text(text)
 nv = Path('/workspaces/src/nvidia-stock')
 subprocess.run(['gcc', '-shared', '-fPIC', '-O2', '-Wall', '-Wextra', '-pthread', str(out), '-ldl',
     '-I/workspaces/kernels', '-I'+str(nv/'src/common/sdk/nvidia/inc'),
     '-I'+str(nv/'kernel-open/common/inc'), '-I'+str(nv/'kernel-open/nvidia-uvm'),
-    '-I'+str(nv/'src/nvidia/arch/nvalloc/unix/include'), '-o', str(a.out/'recorder.so')], check=True)
+    '-I'+str(nv/'src/nvidia/arch/nvalloc/unix/include'), '-o', str(a.out/'recorder.new.so')], check=True)
+(a.out/'recorder.new.so').replace(a.out/'recorder.so')
 print('STRATA_SEGMENTED_RECORDER', a.out/'recorder.so')

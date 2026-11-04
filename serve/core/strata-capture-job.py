@@ -1,0 +1,59 @@
+#!/usr/bin/env python3
+"""One bounded real-engine segmented capture, not a native serving result."""
+import argparse,collections,json,os
+from pathlib import Path
+import signal,struct,subprocess,time
+p=argparse.ArgumentParser(description=__doc__);p.add_argument('--end-marker',type=Path,required=True)
+a=p.parse_args();state=Path('/workspaces/build/core-strata');code=Path(__file__).resolve().parent
+assert a.end_marker.resolve().is_relative_to(state/'jobs') and not a.end_marker.exists()
+a.end_marker.parent.mkdir(parents=True,exist_ok=True)
+model=Path('/workspaces/models/strata-resident/iq3_s/model-config.json');meta=json.loads(model.read_text())
+disk=Path('/var/tmp/modelos-disk-tier')/Path(meta['disk']).name
+active=None;result=1;error=None;target=None;summary={};stage='capture';before=set((state/'runs').iterdir())
+def stopped(signum,frame):
+ if active is not None and active.poll() is None:os.killpg(active.pid,signal.SIGTERM)
+ raise SystemExit(128+signum)
+signal.signal(signal.SIGTERM,stopped)
+try:
+ while True:
+  active=subprocess.Popen(['python3',str(code/'strata-guest.py'),'--disk',str(disk),'--model-config',str(model),
+   '--memory-mib','32768','--resident-required','--headroom-gib','0.5','--prefill','512',
+   '--slots','4','--slot-context','8192','--context','8192','--engine-path',str(state/'annotated-build/strata'),
+   '--capture','--mode','matrix','--length','64','--clients','1','--timeout','300'],start_new_session=True)
+  result=active.wait();active=None
+  if result!=75:break
+  time.sleep(30)
+ added=set((state/'runs').iterdir())-before
+ assert len(added)==1,added
+ target=added.pop()
+ if result:raise RuntimeError(f'capture failed: {result}')
+ stage='capture-metadata-gate';frame=struct.Struct('<IIQQQQqII');counts=collections.Counter();total=0;checkpoints=0
+ for path in (target/'capture').glob('events-*.bin'):
+  total+=path.stat().st_size
+  with path.open('rb') as stream:
+   while raw:=stream.read(frame.size):
+    assert len(raw)==frame.size
+    magic,kind,seq,address,identity,offset,status,error,n=frame.unpack(raw)
+    assert magic==0x31544c4d and n<=64<<20
+    payload=stream.read(n);assert len(payload)==n
+    counts[kind]+=1
+    if kind==27 and payload in (b'strata-ready',b'strata-done'):checkpoints+=1
+    assert kind!=9,'recorder omitted state; incomplete capture'
+ assert total<=8<<30 and checkpoints>=3 and counts[43]+counts[44]>0 and all(counts[k]>0 for k in (45,46,47,48)),counts
+ summary=dict(bytes=total,records=dict(counts),boundary='source Strata IQ3_S, 32768 MiB; native token-ID pipe, no TCP; four slots, 64/16 C1 plus 64/16 warmup; actual ID count; capture only, no native replay claim')
+ (target/'capture-gate.json').write_text(json.dumps(summary,indent=2)+'\n')
+ result=0
+except BaseException as exc:
+ error=repr(exc);result=result or 1;raise
+finally:
+ try:
+  if active is not None and active.poll() is None:
+   os.killpg(active.pid,signal.SIGTERM);active.wait(timeout=60)
+ finally:
+  # Rejected recordings are not retained as another large data copy. Keep
+  # only this job's small diagnostics after all guest descriptors are closed.
+  if result and target is not None:
+   for path in (target/'capture').glob('events-*.bin'):
+    assert path.resolve().is_relative_to(state/'runs');path.unlink()
+  out=dict(stage=stage,returncode=result,error=error,run=str(target) if target else None,summary=summary)
+  tmp=a.end_marker.with_suffix('.new');tmp.write_text(json.dumps(out)+'\n');os.replace(tmp,a.end_marker)

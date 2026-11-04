@@ -317,9 +317,13 @@ def main():
     engine = StrataEngine(str(executable), args, cwd=str(a.out),
                           log=str(a.out/'engine.log'), env=env)
     try:
+        if a.resident_required:
+            assert not re.search(r'(?:whole )?resident RAM mode does not fit',
+                (a.out/'engine.log').read_text(errors='replace')), 'resident-only target did not fit'
         save(a.out/'loaded.json', {'info': engine.info, 'counters': counters(), 'slots': engine.batch})
         if a.mode == 'matrix':
-            assert engine.batch == a.slots, (engine.batch, a.slots)
+            # Production Strata treats --batch 1 as the solo, batch-disabled path.
+            assert engine.batch == (a.slots if a.slots>1 else 0), (engine.batch, a.slots)
             warm_ids = text_prompts(tok, 64, 1, 0, preparer)[0]['input_ids']
             save(a.out/'warmup.json', request(engine, warm_ids, 16))
             rows = []
@@ -345,6 +349,9 @@ def main():
                             with concurrent.futures.ThreadPoolExecutor(max_workers=clients) as ex:
                                 records = list(ex.map(lambda ids: request(engine, ids, 16, barrier), inputs))
                         after = counters()
+                        if a.resident_required:
+                            assert all(r['native'].get('file_blobs')==0 and r['native'].get('file_mb')==0
+                                       for r in records), 'expert file reads violate resident placement'
                         elapsed = max(x['ended'] for x in records) - min(x['started'] for x in records)
                         disk_bytes = after['disk_read_bytes']-before['disk_read_bytes']
                         disk_busy_ms = after['disk_busy_ms']-before['disk_busy_ms']

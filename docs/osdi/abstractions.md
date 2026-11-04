@@ -21,7 +21,7 @@ strong user-space tuning. Alpin is the interim same-cubin cold control.
 | Warm process/context restart | **0.405 s Linux C**; ModelOS restart API absent. Reconnect does not count. |
 | Below CUDA Graph | Serve's VRAM/root/no-WFI path reaches **1.28 ms**. Further invalidation and memory-clock measurements pending. |
 | GPU mappings | Stock VMM minimum/recommended allocation granularity **2 MiB**. Actual weights/KV PTE control unmeasured; l2's GSP queue DMA table is a different boundary. |
-| Beyond VRAM | Resident NVFP4: 52 GiB, HTTP 2048/16 C4, 8.558 output tok/s, TTFT P50 5.165 s, zero expert-file bytes; 32-GiB low-bit pending. No native Strata Engine. |
+| Beyond VRAM | Strata IQ3_S, 32 GiB, HTTP 128/128 C4: 179.085 output tok/s, TTFT P50 0.650 s; expert-file reads zero. No native Engine. No native Strata Engine. |
 
 Cold controls use four vCPUs/24 GiB, cached weights, no Python collector;
 Linux verifies and locks every weight page. VM timing includes guest prefetch;

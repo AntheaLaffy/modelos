@@ -202,8 +202,9 @@ prefill and decode; file routes may hit Linux's page cache, so physical block
 reads remain separate. Unobserved device-only routing is explicitly marked.
 For stream-all prefill, only the separate source observer reuses the production
 D2H helper and stream synchronization to count device-only routes. Its byte/time
-overhead is reported explicitly; baseline latency is untouched. No combined
-tier/GPU account has yet qualified on the real engine.
+overhead is reported explicitly; baseline latency is untouched. The source-built resident IQ3_S account qualifies prefill/decode route coverage
+and the same HTTP token gates; numerical rows are in docs/osdi/strata.md.
+Mapped-load/custom-copy bytes and isolated TCP time remain unmeasured.
 
 Strata already captures `pre[layer]` and `post[layer]` graphs around each
 routing doorbell. Its CPU workers/placement decide expert pointers and counts
@@ -224,8 +225,21 @@ weight payloads. CPU qualification reconstructs real model bytes from those
 records without a second weight file. Full checkpoints
 validate journal coverage; an omitted write fails capture. Small private
 command buffers retain a bounded shadow. CPU qualification covers the journal;
-actual Strata capture and restoring host/device aliases remain unqualified.
+GPU upload pages now retain immutable file references only when both source
+file bytes and the ordinary production GPU checkpoint hash agree. Plain startup
+staging and CUDA 13 batch copies are covered; unaligned edges, unknown writes
+and changed GPU pages fall back to raw data. Capture has an 8-GiB aggregate
+write budget and rejects write failures. Rejected recordings are removed after
+the guest exits. Actual Strata capture and restoring host/device aliases remain
+unqualified until the real-engine gate completes.
 No GPU instructions are written by this lane.
+
+`strata-activity-build.py` builds the host observer. `strata-native-job.py`
+qualifies source quality and runs/joins the separate CUPTI HTTP account;
+`strata-capture-job.py` queues one bounded 64/16 C1 capture with four slots.
+Both write an end marker on failure or success for the lane waker. Capture
+completion is not native replay or an LLM serving result.
+
 
 `strata-storage-install.py` installs a thin read-only virtio-blk adapter into
 a private trimmed kernel. It reuses Linux virtio PCI, vring, DMA scatterlists

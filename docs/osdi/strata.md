@@ -1,8 +1,10 @@
 # Strata baseline — resident-expert target
 
 Completed HTTP rows use packaged Strata 0.1.45.3 (`586dc5e`), stock Linux
-6.12.113/NVIDIA 615.78.08, RTX 5090, 24 vCPUs; GPTQ NVFP4 experts,
-native dense, FP8 PLE, INT8 KV. The boundary is production chat HTTP/SSE
+6.12.113/NVIDIA 615.78.08, RTX 5090, 24 vCPUs. NVFP4 rows use GPTQ
+NVFP4 experts/native dense/FP8 PLE; IQ3_S rows use public mixed IQ3_S
+experts/dense, Q4_0 PLE, production Q2_0 MTP with the CJK draft subset.
+All use INT8 KV and top-10 routing. The boundary is production chat HTTP/SSE
 over host TCP/QEMU user networking, including tokenization, with the common
 SGLang SSE-comment-compatible client. Inputs include chat-template IDs;
 every request passed its actual requested-output-ID gate. Output throughput
@@ -21,6 +23,9 @@ observations, not uncertainty estimates. All performance rows have four slots.
 | 52; resident; 8K/8K | 128/128; 1 | 83.853 | 287.19 / 83.85 | 0.458 | 0.005361664 | 0.089361 | same initial allocation |
 | 52; resident; 8K/8K | 128/128; 4 | 127.175 | 324.63 / 127.17 | 1.096 | 0.000156672 | 0.005222 | same initial allocation |
 | 32; UD-Q3_K_XL resident rejected; 8K/8K | startup, no tokens | — | — | — | — | — | 22.59 / needs 29.40, available 27.69 / forbidden |
+| 32; IQ3_S resident; 8K/8K | 2048/16; 4 | 8.789 | 1179.66 / 1124.95 | 5.049 | 0.000292864 | 0.004307 | 23.38 / 23.89 / 0 |
+| 32; IQ3_S resident; 8K/8K | 128/128; 1 | 120.789 | 532.22 / 120.79 | 0.252 | 0.009121792 | 0.099150 | same initial allocation |
+| 32; IQ3_S resident; 8K/8K | 128/128; 4 | 179.085 | 579.71 / 179.08 | 0.650 | 0.000143360 | 0.006516 | same initial allocation |
 
 The disk tier is the approved g485-local image through virtio-blk,
 `cache=none`; all model components use it. Disk bytes are guest block sectors,
@@ -58,7 +63,22 @@ the shipped CJK subset, INT8 KV; four 8K slots, max-context 8K, prefill 512,
 32768 MiB, no swap. The whole complement does not fit; the resident gate
 rejects its soft disk-expert fallback before any request, so no throughput or
 quality follows. Continue with public IQ3_S at the same resident-only gate.
-The 32-GiB low-bit resident speed/quality and outside-GPU account remain pending.
+IQ3_S fits at 32768 MiB with prefill 512: all 225 lendable slots are backed
+in RAM, and every measured expert-file delta is zero. Its HTTP C1/B0 quality
+passes the same 8/16-output gates: QA 12/12, full-token agreement 1/12 for QA
+and 7/12 for general generations. This is a complete-pack comparison, including
+the changed dense/PLE formats, not an isolated expert-bit-width experiment.
+
+A separate source-built CUPTI run passes the actual HTTP output gates and
+complete prefill/decode route coverage; the source quality control also scores
+12/12 QA. Outside the union of CUPTI-visible GPU activities is 26.95% at
+2048/16 C4 and 14.20% / 20.99% at 128/128 C1/C4. These include observer effects
+and are not packaged-baseline latency or an OS gain. Known GPU waits remain
+inside that union and are reported separately. The account normalizes to each
+request/committed output token; CPU/scheduler, tokenizer, socket writes, DMA,
+block bytes and prefetch/exchange counters overlap. Logical expert file routes
+are zero. DMA bytes omit mapped host loads/custom-copy traffic; socket API time
+does not isolate TCP. These limits prevent an additive tier-time or OS-win claim.
 
 Native migration has component gates for journaled host-bank capture and
 concurrent read-only virtio-blk, captured immutable bank references, file-offset
@@ -70,6 +90,6 @@ first-layer expert passes the ring-0 CRC gate against Linux linking the same
 production object (one synthetic activation, no GPU/TCP/LLM token gate).
 CPU arithmetic matches Linux linking the same object on a real expert with a
 synthetic activation; it is not an LLM token gate. Real-engine segmented
-capture, alias restore, production placement/pool binding and full ModelOS
+capture qualification, alias restore, production placement/pool binding and full ModelOS
 HTTP serving remain unqualified. Direct physical NVMe-to-GPU DMA would need
 another passthrough device: g485's root NVMe stays behind virtio.

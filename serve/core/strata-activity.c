@@ -70,7 +70,7 @@ static void CUPTIAPI allocated(uint8_t **buffer, size_t *size, size_t *records)
 static void CUPTIAPI completed(CUcontext context, uint32_t stream, uint8_t *buffer,
                               size_t size, size_t valid)
 {
-    CUpti_Activity *record;
+    CUpti_Activity *record = NULL;
     CUptiResult status;
     pthread_mutex_lock(&output_lock);
     while ((status = cuptiActivityGetNextRecord(buffer, valid, &record)) == CUPTI_SUCCESS) {
