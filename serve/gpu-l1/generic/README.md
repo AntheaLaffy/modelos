@@ -223,3 +223,17 @@ builds on CPU before taking `gpu.lock`, then runs the full native text TCP gate.
 The end marker explicitly says `linux_control_reused: true`; this is a comparison
 with the existing qualified Linux measurements, not a fresh concurrent pair.
 A new OS gain must still be confirmed against a fresh matched Linux control.
+
+The first grouped whole-graph TCP trial failed its first 128-token B1 vector
+(Qwen3-0.6B BF16, text HTTP/SSE with tokenizer/detokenizer); no throughput was
+qualified. Grouping is therefore opt-in (`--launch-control grouped`), and the
+original per-publication reset/fence path is the default. Byte compatibility
+alone did not establish the required execution/completion ordering.
+
+`enqueue.py submit --launch-only --launch-ablation --reuse-built-image IMAGE ...`
+shares the immutable GPU payload and rebuilds only CPU code. It first runs the
+existing B1 128/128 token/text gate with `--launch-control original`. If that
+passes, it runs the full ledger matrix with `--launch-control resident`, retaining
+all original publication boundaries. The ordinary lifetime/cancellation checks
+remain in the milestone; this adds no new verification suite. Both success and
+failure write the end marker. No serving image is promoted by this job.

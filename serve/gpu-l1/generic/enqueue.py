@@ -19,6 +19,20 @@ def run(job):
     save(job/'running.json',result)
     try:
         command=[PYTHON,str(HERE/'stock-http.py'),'--corpus',config['corpus'],'--config',str(job/'config'),'--reference-cache',config['reference_cache'],'--text-reference',config['text_reference'],'--linux-image',str(job/'image'),'--output',str(job/'record')]
+        if config.get('launch_ablation'):
+            result['stage']='CPU-only rebuild of the retained GPU image';save(job/'running.json',result)
+            subprocess.run(['bash',str(HERE/'rebuild-runtime.sh'),str(job/'image'),config['reuse_built_image']],check=True)
+            result['ablations']=[]
+            for mode in ['original','resident']:
+                result['stage']='B1 text TCP launch control: '+mode;save(job/'running.json',result)
+                command=['flock','/workspaces/gpu.lock',PYTHON,str(HERE.parent/'production/run.py'),'--root',str(job/'image'),'--gate-shape','--repeats','3','--launch-control',mode]
+                command+=['--batch','1','--shape','128/128']if mode=='original'else['--batches','1','4','16','32','64','--shape','ledger']
+                completed=subprocess.run(command)
+                latest=max((job/'image').glob('run-*/result.json'),key=lambda p:p.parent.name)
+                data=json.loads(latest.read_text());result['ablations'].append(dict(mode=mode,pass_=data['pass'],gate_tokens=data.get('gate_tokens'),samples=[{k:r[k]for k in ['batch_size','input_len','output_len','full_tokens_per_second']}for r in data.get('samples',[])],error=data.get('error'),result=str(latest)))
+                if completed.returncode and mode=='original':break
+            result.update(stage='launch ablation complete',pass_=all(row['pass_']for row in result['ablations']),boundary='Qwen3-0.6B BF16, original replay B1 128/128 then resident replay full ledger matrix; warm text HTTP/SSE TCP including tokenizer/detokenizer; cold restore excluded')
+            return 0 if result['pass_']else 1
         if config.get('reuse_capture'):
             result['stage']='CPU rebuild from retained recording';save(job/'running.json',result)
             capture=Path(config['reuse_capture'])
@@ -68,6 +82,9 @@ def submit(args):
         fixture=json.loads((args.config/'requests.json').read_text());fixture['family_output_dma']=not args.launch_only;fixture['family_joined_graph']=args.launch_only;save(config/'requests.json',fixture)
         data=dict(queued=stamp(),launch_only=args.launch_only,corpus=str(args.corpus.resolve()),reference_cache=str(args.reference_cache.resolve()),text_reference=str(args.text_reference.resolve()))
         for key in ['corpus','reference_cache','text_reference']:assert Path(data[key]).is_file(),key
+        if args.launch_ablation:
+            assert args.reuse_built_image and (args.reuse_built_image/'family.json').is_file()
+            data.update(launch_ablation=True,reuse_built_image=str(args.reuse_built_image.resolve()))
         if args.reuse_capture:
             assert args.launch_only and args.linux_control,'Rebuild mode requires a launch-only image and qualified Linux control'
             data.update(reuse_capture=str(args.reuse_capture.resolve()),linux_control=str(args.linux_control.resolve()))
@@ -86,7 +103,7 @@ def submit(args):
             save(job/'done.json',dict(pass_=False,stage='startup imports',error=repr(error),end=stamp()))
             raise
         with (job/'job.log').open('wb')as log:
-            child=subprocess.Popen(([]if args.reuse_capture else['flock','/workspaces/gpu.lock'])+[PYTHON,str(source/'serve/gpu-l1/generic/enqueue.py'),'run',str(job)],env=env,stdin=subprocess.DEVNULL,stdout=log,stderr=subprocess.STDOUT,cwd=source,start_new_session=True,pass_fds=(guard.fileno(),))
+            child=subprocess.Popen(([]if args.reuse_capture or args.launch_ablation else['flock','/workspaces/gpu.lock'])+[PYTHON,str(source/'serve/gpu-l1/generic/enqueue.py'),'run',str(job)],env=env,stdin=subprocess.DEVNULL,stdout=log,stderr=subprocess.STDOUT,cwd=source,start_new_session=True,pass_fds=(guard.fileno(),))
         save(job/'queued.json',dict(data,pid=child.pid,marker=str(job/'done.json')))
         print(json.dumps(dict(pid=child.pid,marker=str(job/'done.json'))),flush=True)
 
@@ -96,6 +113,8 @@ if __name__=='__main__':
     q.add_argument('--launch-only',action='store_true',help='Capture one whole model/sampler graph and resident plans, keeping the original output-copy boundary')
     q.add_argument('--reuse-capture',type=Path,help='CPU-rebuild a retained completed recording; acquire the GPU only for the native run')
     q.add_argument('--linux-control',type=Path,help='Qualified same-kernel Linux result, explicitly reported as reused')
+    q.add_argument('--launch-ablation',action='store_true',help='B1 existing text gate: original publication/reset control then resident resets, grouping disabled')
+    q.add_argument('--reuse-built-image',type=Path,help='Share this completed image payload and rebuild only CPU code')
     r=s.add_parser('run');r.add_argument('job',type=Path)
     a=p.parse_args()
     if a.action=='run':raise SystemExit(run(a.job))
