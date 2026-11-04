@@ -81,6 +81,32 @@ static NV_STATUS state_copy_snapshot(void *source,bool keep_queues)
   }
   pr_info("STRATA_REFERENCE_ALLOCATION allocation=%u bytes=%llu complete=1\n",a,state_memory[a].bytes);
  }
+ /* Reset exact model-owned byte ranges from the initialized checkpoint.
+  * Closed-driver graph/QMD/code heaps retain their selected-window image. */
+ {
+  struct strata_initial_chunk {u64 allocation,offset,bytes,position,inside;};
+  const struct strata_initial_chunk *chunks=(const void *)((const char *)indices+STRATA_INITIAL_OFFSET);
+  u64 restored=0;
+  if(STRATA_INITIAL_OFFSET>STRATA_INDEX_BYTES || STRATA_INITIAL_CHUNKS>(STRATA_INDEX_BYTES-STRATA_INITIAL_OFFSET)/sizeof(*chunks)){ret=-EINVAL;goto out;}
+  for(u64 n=0;n<STRATA_INITIAL_CHUNKS;n++){
+   const struct strata_initial_chunk *c=&chunks[n];
+   if(c->allocation>=ARRAY_SIZE(state_memory) || c->offset>state_memory[c->allocation].bytes || c->bytes>state_memory[c->allocation].bytes-c->offset || c->inside>=4096 || !c->bytes || c->bytes>4096-c->inside || c->position==~0ULL){ret=-EINVAL;goto out;}
+   void __iomem *target=(char __iomem *)state_memory[c->allocation].cpu+c->offset;
+   if(c->position&(1ULL<<63)){
+    u32 file;u64 start,hash;
+    ret=strata_reference(source,c->position,&file,&start,&hash);if(ret)goto out;
+    ret=mos_strata_file_read(&reader,&strata_files[file-1],start,buffer,4096);if(ret)goto out;
+    if(mos_strata_recorded_hash(buffer,4096)!=hash){ret=-EILSEQ;goto out;}
+    memcpy_toio(target,buffer+c->inside,c->bytes);
+   }else if(!c->position)memset_io(target,0,c->bytes);
+   else{
+    if(c->position>STATE_IMAGE_BYTES || c->inside>STATE_IMAGE_BYTES-c->position || c->bytes>STATE_IMAGE_BYTES-c->position-c->inside){ret=-EINVAL;goto out;}
+    memcpy_toio(target,(char *)source+c->position+c->inside,c->bytes);
+   }
+   restored+=c->bytes;cond_resched();
+  }
+  if(STRATA_INITIAL_CHUNKS)pr_info("STRATA_INITIAL_RESTORE result=0 chunks=%llu bytes=%llu driver_heaps_preserved=1 cpl=0 mm=none no_TCP=1\n",(u64)STRATA_INITIAL_CHUNKS,restored);
+ }
  wmb();ret=0;
 out:
  pr_info("STRATA_REFERENCE_RESTORE result=%d file_bytes=%llu raw_bytes=%llu zero_bytes=%llu sampled_pages=%llu cpl=0 mm=%s no_submission=1\n",

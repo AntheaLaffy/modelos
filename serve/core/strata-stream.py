@@ -26,6 +26,21 @@ phase='setup';auxiliary=False;frame=struct.Struct('<IIQQQQqII')
 roles=[]
 for r in image['host_roles']:
  if r['seq']<=post['seq']:roles.append((r['cpu'],r['cpu']+r['bytes']))
+# Exact public engine allocation ownership also covers GPU model buffers with
+# CPU-visible RM aliases. These bytes are initialized by the Image and then
+# owned by live compute, never injected from a later driver journal.
+for obj in image.get('model_memory',{}).get(pre['label'],[]):
+ if obj['host']:
+  roles.append((obj['address'],obj['address']+obj['bytes']))
+ else:
+  lo=obj['address'];end=lo+obj['bytes']
+  for m in pre['gpu_mappings']:
+   start=max(lo,m['va']);stop=min(end,m['va']+m['bytes'])
+   if start>=stop:continue
+   offset=m['offset']+start-m['va']
+   for v in views.values():
+    if v.get('memory')==m['memory'] and offset+stop-start<=v['bytes']:
+     roles.append((v['cpu']+offset,v['cpu']+offset+stop-start))
 merged=[]
 for lo,hi in sorted(roles):
  if merged and lo<=merged[-1][1]:merged[-1]=(merged[-1][0],max(hi,merged[-1][1]))

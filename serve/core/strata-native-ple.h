@@ -38,7 +38,7 @@ static int strata_ple_open(struct strata_ple_instance *p)
  ret=mos_strata_disk_open("vda",&p->disk);if(ret)return ret;p->reader.disk=p->disk;
  p->previous[0]=strata_ple_initial_history[0];p->previous[1]=strata_ple_initial_history[1];
  /* Poison captured PLE bytes: only real disk reads may replace this buffer. */
- return strata_ple_prepare(p);
+ return STATE_HAS_FULL_PROMPT?0:strata_ple_prepare(p);
 }
 static int strata_ple_gather(struct strata_ple_instance *p)
 {

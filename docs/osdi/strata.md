@@ -115,6 +115,7 @@ IQ4_XS gate/up layer). Scratch is reserved and aligned before the FPU section.
 | Production PLE hash/IQ4_NL decoder and host staging, same Linux objects, captured eight-row/one-row inputs and actual history; no native GPU/TCP/request-token gate | PLE bytes match source at 81,920/10,240 bytes; active one-token position/step fields match source |
 | Native graph with cold IQ4_NL PLE, IQ3_S experts, 32768 MiB, eight fixed input-token rows, no separate prefill/TCP/request-token gate | 128 rows regenerate all 81,920 PLE bytes exactly; guest virtio reads 77,824 B in 128 requests during this graph; verify IDs 8/8 and GPU drain pass |
 | Native greedy continuation, IQ3_S experts/IQ4_NL PLE, 32768 MiB, four vCPUs/two CPU workers, C1; imported 56-token prefix, eight prompt tokens remain; MTP off, frozen placement, no TCP/full native prefill | 16/16 output IDs match Linux source; 23 live self-commit windows, cold PLE per window, GPU drain and RM release pass |
+| Initialized source capture, IQ3_S/IQ4_NL, 32768 MiB, four slots, 64/16 C1 plus warmup, token-ID pipe without TCP; observer only | 32/32 actual output IDs; six complete snapshots; typed initial model ownership and resident expert-map gates pass |
 
 This fixes the AVX2/no-gather/no-VNNI policy on both sides. Singleton gate/up
 uses production exact rows where supported, and the production multi-token
@@ -235,4 +236,15 @@ CUDA allocation calls and its existing elastic VMM map/unmap operations. A
 separate optional initialized checkpoint follows production one-token graph
 creation, before prompt execution. This separates model data from closed-driver
 graph/QMD/program heaps; it does not reset those heaps by GPU-address heuristics.
-The initialized model overlay and full native prompt gate remain pending.
+The overlay compiler now keeps exact changed subranges of those initial model
+allocations and reuses their original page/file references. It preserves
+partial-page neighbors and rejects object-lifetime or expert-placement changes;
+later scratch objects retain the selected snapshot, with no invented zero
+initializer. Driver journals exclude model-owned ranges, including their RM
+CPU aliases. The full-prompt mode starts at position zero with empty n-gram
+history and consumes the complete prompt through the existing one-token graph,
+then feeds back live GPU predictions. Its first cold-PLE CRC is derived with
+the production Linux hash/decoder; request reference IDs remain comparison-only.
+The full native prompt/output gate is queued. This serial functional path still
+lacks chunked prefill, MTP, adaptive placement, reader/CPU optimization parity
+and HTTP; it supplies no throughput or OS advantage.

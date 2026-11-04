@@ -2,7 +2,7 @@
 """Build the existing native RM bootstrap with reference-backed restore."""
 import argparse,fcntl,json,os,shutil,subprocess
 from pathlib import Path
-p=argparse.ArgumentParser(description=__doc__);p.add_argument('--run',type=Path,required=True);p.add_argument('--channels',action='store_true');p.add_argument('--cpu-banks',action='store_true');p.add_argument('--dispatch-cpu',action='store_true');p.add_argument('--dispatch-plan',action='store_true');p.add_argument('--graph-window',action='store_true');p.add_argument('--ple-disk',action='store_true');p.add_argument('--decode-loop',action='store_true');a=p.parse_args();a.ple_disk=a.ple_disk or a.decode_loop;a.graph_window=a.graph_window or a.ple_disk;a.channels=a.channels or a.graph_window;a.dispatch_cpu=a.dispatch_cpu or a.dispatch_plan or a.graph_window;a.cpu_banks=a.cpu_banks or a.dispatch_cpu
+p=argparse.ArgumentParser(description=__doc__);p.add_argument('--run',type=Path,required=True);p.add_argument('--channels',action='store_true');p.add_argument('--cpu-banks',action='store_true');p.add_argument('--dispatch-cpu',action='store_true');p.add_argument('--dispatch-plan',action='store_true');p.add_argument('--graph-window',action='store_true');p.add_argument('--ple-disk',action='store_true');p.add_argument('--decode-loop',action='store_true');p.add_argument('--full-prompt',action='store_true');a=p.parse_args();a.decode_loop=a.decode_loop or a.full_prompt;a.ple_disk=a.ple_disk or a.decode_loop;a.graph_window=a.graph_window or a.ple_disk;a.channels=a.channels or a.graph_window;a.dispatch_cpu=a.dispatch_cpu or a.dispatch_plan or a.graph_window;a.cpu_banks=a.cpu_banks or a.dispatch_cpu
 repo=Path(__file__).resolve().parents[2];state=Path('/workspaces/build/core-strata');root=state/'native-restore'
 assert a.run.resolve().is_relative_to(state/'runs');root.mkdir(exist_ok=True)
 plan=json.loads((a.run/'capture/native-plan.json').read_text());raw=Path(plan['raw'])
@@ -20,9 +20,10 @@ with (state/'cpu-build.lock').open('a') as lock:
  fcntl.flock(lock,fcntl.LOCK_EX)
  if a.cpu_banks:
   subprocess.run(['python3',str(repo/'serve/core/strata-tier-build.py'),'--run',str(a.run),'--out',str(root)],check=True)
-  if a.graph_window:subprocess.run(['python3',str(repo/'serve/core/strata-window-build.py'),'--run',str(a.run),'--out',str(root)]+(['--ple-disk'] if a.ple_disk else [])+(['--decode-loop'] if a.decode_loop else []),check=True)
+  if a.graph_window:subprocess.run(['python3',str(repo/'serve/core/strata-window-build.py'),'--run',str(a.run),'--out',str(root)]+(['--ple-disk'] if a.ple_disk else [])+(['--decode-loop'] if a.decode_loop else [])+(['--full-prompt'] if a.full_prompt else []),check=True)
   else:subprocess.run(['python3',str(repo/'serve/core'/('strata-dispatch-prepare.py' if a.dispatch_cpu else 'strata-native-cpu-prepare.py')),'--run',str(a.run),'--out',str(root)]+(['--plan'] if a.dispatch_plan else []),check=True)
- if a.ple_disk:subprocess.run(['python3',str(repo/'serve/core/strata-ple-prepare.py'),'--run',str(a.run),'--out',str(root)],check=True)
+ if a.ple_disk:subprocess.run(['python3',str(repo/'serve/core/strata-ple-prepare.py'),'--run',str(a.run),'--out',str(root)]+(['--full-prompt'] if a.full_prompt else []),check=True)
+ if a.full_prompt:subprocess.run(['python3',str(repo/'serve/core/strata-initial-build.py'),'--run',str(a.run),'--out',str(root)],check=True)
  if a.channels:
   subprocess.run(['python3',str(repo/'serve/core/strata-resources.py'),'--run',str(a.run),'--out',str(root/'channels')],check=True)
  lines=[f'#define STATE_PAYLOAD_BYTES {raw.stat().st_size}ULL',*(((root/'channels/channels-data.h').read_text().splitlines()) if a.channels else ['#define STATE_HAS_CHANNELS 0']),
@@ -55,7 +56,11 @@ with (state/'cpu-build.lock').open('a') as lock:
     with path.open('rb') as source:shutil.copyfileobj(source,bundle,1<<20)
    assert path.stat().st_size==((item['size']+4095)//4096)*8
    extra.append('{%dULL,%dULL},'%(offsets[str(path)],(item['size']+4095)//4096))
- extra+=['};','#define STRATA_INDEX_PHYS 0x300000000ULL',f'#define STRATA_INDEX_BYTES {(root/"page-indices.bin").stat().st_size}ULL']
+ initial_offset=(root/'page-indices.bin').stat().st_size
+ if a.full_prompt:
+  with (root/'page-indices.bin').open('ab') as bundle,(root/'initial-overlay.bin').open('rb') as source:shutil.copyfileobj(source,bundle,1<<20)
+ initial_count=(root/'initial-overlay.bin').stat().st_size//40 if a.full_prompt else 0
+ extra+=['};',f'#define STRATA_INITIAL_OFFSET {initial_offset}ULL',f'#define STRATA_INITIAL_CHUNKS {initial_count}ULL','#define STRATA_INDEX_PHYS 0x300000000ULL',f'#define STRATA_INDEX_BYTES {(root/"page-indices.bin").stat().st_size}ULL']
  (root/'strata-files-data.h').write_text('\n'.join(extra)+'\n')
  # Preserve the existing RM allocation/mapping code and substitute only its
  # payload consumer; channels and CPU-bank jobs are explicit options.
@@ -93,5 +98,5 @@ with (state/'cpu-build.lock').open('a') as lock:
           HOSTCFLAGS='-I/workspaces/serve/toolchain/usr/include',HOSTLDFLAGS='-L/workspaces/serve/toolchain/usr/lib/x86_64-linux-gnu')
  subprocess.run(['bash',str(root/'build.sh'),str(root)],env=env,check=True)
  (root/'restore.json').write_text(json.dumps(dict(raw=str(raw),indices=str(root/'page-indices.bin'),memory_mib=32768,
-   channels=a.channels,cpu_banks=a.cpu_banks,dispatch_cpu=a.dispatch_cpu,dispatch_plan=a.dispatch_plan,graph_window=a.graph_window,ple_disk=a.ple_disk,decode_loop=a.decode_loop,boundary=('copied source Strata IQ3_S verify graph, 32768 MiB, captured graph-input rows, live ring-0 CPU routing/plan; PLE adapter selected explicitly, no prefill/TCP/request-token gate' if a.graph_window else 'native RM fixed-VA memory, optional production channels and Image-bound production CPU jobs/plan publication; no GPU compute submission, TCP or LLM token gate')))+'\n')
+   channels=a.channels,cpu_banks=a.cpu_banks,dispatch_cpu=a.dispatch_cpu,dispatch_plan=a.dispatch_plan,graph_window=a.graph_window,ple_disk=a.ple_disk,decode_loop=a.decode_loop,full_prompt=a.full_prompt,boundary=('copied source Strata IQ3_S verify graph, 32768 MiB, captured graph-input rows, live ring-0 CPU routing/plan; PLE adapter selected explicitly, no prefill/TCP/request-token gate' if a.graph_window else 'native RM fixed-VA memory, optional production channels and Image-bound production CPU jobs/plan publication; no GPU compute submission, TCP or LLM token gate')))+'\n')
  print('STRATA_NATIVE_RESTORE_BUILT',root,flush=True)
