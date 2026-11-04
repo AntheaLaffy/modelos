@@ -112,7 +112,7 @@ IQ4_XS gate/up layer). Scratch is reserved and aligned before the FPU section.
 | Production coordinator/math on Linux and ring 0, captured layer 47, eight rows, top-10, IQ3_S, 32768 MiB, graph copy plan; no GPU compute submission/TCP/LLM tokens | Meaningful plan fields match source capture; CPU CRC matches across Linux/ring 0; A/B publication passes |
 | Native copied verify graph, IQ3_S, 32768 MiB, eight fixed graph-input rows, fixed PLE, no prefill/TCP/request-token gate | Blocked: local-memory context check failed before the first CPU ring; graph did not drain; no qualified native outputs |
 | Corrected native verify graph, IQ3_S experts/IQ4_NL PLE, 32768 MiB, eight fixed input rows, fixed PLE, no separate prefill/TCP/request-token gate | 48 live GPU route/production CPU dispatch steps; verify IDs 8/8 match source; independent GPU completion and RM release pass |
-| Production PLE hash and IQ4_NL decoder, same Linux object, initial eight input-token rows; no GPU/TCP/request-token gate | All 81,920 decoded bytes match captured PLE inputs |
+| Production PLE hash/IQ4_NL decoder and host staging, same Linux objects, captured eight-row/one-row inputs and actual history; no native GPU/TCP/request-token gate | PLE bytes match source at 81,920/10,240 bytes; active one-token position/step fields match source |
 | Native graph with cold IQ4_NL PLE, IQ3_S experts, 32768 MiB, eight fixed input-token rows, no separate prefill/TCP/request-token gate | 128 rows regenerate all 81,920 PLE bytes exactly; guest virtio reads 77,824 B in 128 requests during this graph; verify IDs 8/8 and GPU drain pass |
 
 This fixes the AVX2/no-gather/no-VNNI policy on both sides. Singleton gate/up
@@ -213,3 +213,18 @@ the engine's predecessor history, QSA geometry and actual self-commit policy.
 This supplies the typed state needed to port the existing input-staging and
 commit path. GPU kernels and placement policy remain production code; this
 capture does not itself qualify continuous native generation.
+
+The one-token source capture passes 32/32 actual request-output IDs at 64/16
+C1 plus warmup, four slots, IQ3_S/IQ4_NL, 32768 MiB, token-ID pipe without TCP.
+Its selected graph starts at position 56, inside prompt prefill, and includes
+the engine's one-token state commit. It is not itself a generated-token gate.
+
+The continuation adapter compiles the production QSA step function verbatim,
+stages positions with the existing host layout, and uses the copied self-commit
+graph. It imports the first 56 tokens' state, then consumes the remaining prompt
+IDs and feeds back only live GPU predictions. Each window regenerates cold PLE
+rows using Instance history. Reference IDs are read only for final comparison.
+The queued gate asks for 16 live output IDs after this imported prefix; it does
+not qualify full native prefill or TCP. MTP and adaptive placement are absent,
+and CPU/reader optimization parity remains incomplete; no throughput or OS
+advantage follows from this functional continuation.

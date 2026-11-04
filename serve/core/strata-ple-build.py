@@ -9,8 +9,16 @@ with (base/'cpu-build.lock').open('a') as lock:
  # Including the production TU makes its existing anonymous-namespace format
  # adapter available. No dequantizer or hash body is generated here.
  bridge=out/'bridge.cpp'
+ qsa=(source/'src/kernels/cuda/qsa.cu').read_text();start=qsa.index('void qsa_step_fill(');begin=qsa.index('{',start);end=begin+1;depth=1
+ while depth:depth+=(qsa[end]=='{')-(qsa[end]=='}');end+=1
+ step=qsa[start:end]
  bridge.write_text('''#include "strata-ple.h"
 #include "src/kernels/ngram.cpp"
+#include "strata/kernels/qsa.hpp"
+namespace strata::kernels {
+static void fail(const char *){__builtin_trap();}
+'''+step+'''
+}
 extern "C" int mos_strata_ple_rows(const int *tokens,int *prev,mos_u32 count,mos_u32 *rows){
  if(!tokens || !prev || !rows || !count || count>8)return -22;
  const auto c=strata::kernels::ple_artifact_consts();
@@ -24,6 +32,21 @@ extern "C" int mos_strata_ple_rows(const int *tokens,int *prev,mos_u32 count,mos
 extern "C" void mos_strata_ple_decode_iq4(const unsigned char *row,float *out){
  strata::kernels::iq4nl_dequant_row(row,out);
 }
+extern "C" int mos_strata_token_stage(int *tokens,int *steps,int *positions,mos_u32 max_t,int token,mos_u64 pos,const mos_u64 *shape){
+ if(!tokens || !steps || !positions || !shape || !max_t || max_t>8 || token<0 || pos>2147483646ULL || !shape[6])return -22;
+ strata::kernels::QsaShapes s;
+ s.n_head=shape[0];s.n_head_kv=shape[1];s.head_dim=shape[2];s.n_rot=shape[3];s.idx_n_head=shape[4];s.idx_dim=shape[5];s.idx_block=shape[6];s.idx_top_k=shape[7];s.page_size=shape[8];
+ tokens[0]=token;
+ strata::kernels::qsa_step_fill(steps,pos,s);
+ // Verifier::stage_inputs' token-major host position arrays. Offsets use the
+ // allocation's max_t, even when this graph consumes a single token.
+ int *pk=positions+(size_t)max_t*s.n_head;
+ int *pi=pk+(size_t)max_t*s.n_head_kv;
+ for(int64_t h=0;h<s.n_head;h++)positions[h]=(int)pos;
+ for(int64_t h=0;h<s.n_head_kv;h++)pk[h]=(int)pos;
+ for(int64_t h=0;h<s.idx_n_head;h++)pi[h]=(int)pos;
+ return 0;
+}
 ''')
  flags=['-std=c++20','-O3','-DNDEBUG','-mavx2','-mfma','-mf16c','-mbmi2','-mno-red-zone','-mcmodel=kernel','-fno-pic','-fno-pie','-fno-rtti','-fno-stack-protector','-fno-asynchronous-unwind-tables','-fno-unwind-tables','-ffunction-sections','-fdata-sections']
  obj=out/'bridge.o';linked=out/'ple.o'
@@ -32,7 +55,7 @@ extern "C" void mos_strata_ple_decode_iq4(const unsigned char *row,float *out){
  # Removing its initializer reference lets section GC discard it and all
  # process-only file/thread/table methods. IQ4_NL has no runtime initializer.
  subprocess.run(['objcopy','--remove-section=.init_array','--remove-section=.init_array.*',str(obj)],check=True)
- subprocess.run(['/workspaces/serve/toolchain/usr/lib/llvm-19/bin/ld.lld','-r','--gc-sections','-u','mos_strata_ple_rows','-u','mos_strata_ple_decode_iq4',str(obj),'-o',str(linked)],check=True)
+ subprocess.run(['/workspaces/serve/toolchain/usr/lib/llvm-19/bin/ld.lld','-r','--gc-sections','-u','mos_strata_ple_rows','-u','mos_strata_ple_decode_iq4','-u','mos_strata_token_stage',str(obj),'-o',str(linked)],check=True)
  undefined=subprocess.check_output(['nm','-u',str(linked)],text=True)
  assert {line.split()[-1] for line in undefined.splitlines()}<={'memcpy','memset'},undefined
  sections=subprocess.check_output(['readelf','-SW',str(linked)],text=True)

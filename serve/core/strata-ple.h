@@ -9,6 +9,8 @@ extern "C" {
  * FPU section: even host integer helpers may use vector registers for copies. */
 int mos_strata_ple_rows(const int *,int *,mos_u32,mos_u32 *);
 void mos_strata_ple_decode_iq4(const unsigned char *,float *);
+/* Existing production QSA step function plus Verifier's host position staging. */
+int mos_strata_token_stage(int *,int *,int *,mos_u32,int,mos_u64,const mos_u64 *);
 #ifdef __cplusplus
 }
 #endif
