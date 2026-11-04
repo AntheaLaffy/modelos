@@ -93,6 +93,7 @@ def guest(job,config,system,repeat,warm,variant='loader'):
   loader=next(i for i,v in enumerate(command)if v.startswith('loader,file=')and'/memory.bin,'in v)
   del command[loader-1:loader+1]
   command+=snapshot_ram_arguments(tier/'memory.bin',binding['payload_bytes'])
+ if config.get('boot_accounting'):command+=['-S']
  for pci in DEVICES:command+=['-device','vfio-pci,host='+pci]
  if not warm:
   for file in ([tier/'memory.bin',tier/'hf/tokenizer.json']if system=='modelos'else list((tier/'hf').glob('*.safetensors'))):
@@ -106,6 +107,16 @@ def guest(job,config,system,repeat,warm,variant='loader'):
     t=time.monotonic();lines.append((t,line))
     if line.startswith('COLD_'):events.append((t,line.strip()))
   thread=threading.Thread(target=read,daemon=True);thread.start()
+  boot={}
+  if config.get('boot_accounting'):
+   deadline=time.monotonic()+45
+   while True:
+    assert machine.poll()is None,'QEMU exited before paused monitor readiness'
+    try:qmp(monitor,'query-status');break
+    except (FileNotFoundError,ConnectionRefusedError):
+     assert time.monotonic()<deadline,'Paused QMP readiness timeout';time.sleep(.005)
+   boot['qemu_initialized_s']=time.monotonic()-started
+   boot['resume_begin_s']=time.monotonic()-started;qmp(monitor,'cont');boot['resume_end_s']=time.monotonic()-started
   for stage in range(1 if system=='modelos'or config.get('checkpoint')else 2):
    deadline=time.monotonic()+(45 if system=='modelos'else 600)
    while True:
@@ -118,6 +129,10 @@ def guest(job,config,system,repeat,warm,variant='loader'):
    observed_ready=time.monotonic();request=first_token(port,config['case']);origin=started if stage==0 else restart
    row=dict(system=system,variant=variant,repeat=repeat,kind=('warm-process'if stage else'warm-guest'if warm else'cold-guest'),seconds=request['first']-origin,request=request,ready_to_first_s=request['first']-observed_ready,token_gate='1/1',boundary='guest Popen to first exact HTTP/SSE token; text tokenizer/detokenizer included'if stage==0 else'parent ACK through SIGKILL/new process/fresh CUDA context to first exact HTTP/SSE token; driver and file/compiler caches retained')
    if stage==0 and not config.get('checkpoint'):row['phases']=phases(system,run,lines,events,row['seconds'],request)
+   if config.get('boot_accounting')and stage==0:
+    entry=next(t for t,line in lines if 'Linux version 'in line)
+    boot.update(kernel_entry_s=entry-started,qemu_initialization_s=boot['resume_begin_s'],firmware_and_kernel_decompression_s=entry-started-boot['resume_begin_s'],kernel_entry_to_ready_s=observed_ready-entry,ready_to_first_s=request['first']-observed_ready,boundary='QMP -S startup before cont; first Linux-version serial line; firmware includes kernel decompression and early entry printing, not an isolated firmware clock')
+    row['boot_accounting']=boot
    rows.append(row);save(run/'progress.json',dict(rows=rows));print('COLD_HTTP_ROW',json.dumps(row),flush=True)
    if system!='modelos':restart=time.monotonic();(run/f'done-{stage}').touch()
   if system!='modelos':machine.wait(timeout=600 if config.get('checkpoint')else 30)

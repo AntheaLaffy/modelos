@@ -51,4 +51,4 @@ All 24 first-token gates passed. Three-run cold/hot-file medians were
 10.056 / 9.599 s for the original loader, 10.095 / 9.758 s for the mapping,
 and 38.703 / 37.691 s for the fresh Rust/Linux control (warm process: 25.010 s,
 six samples). Mapping did not reduce startup latency and remains opt-in.
-The cold-start trial is closed; proceed to the bounded ring-0 HTTP-path trial.
+The mapping trial is closed. The public checkpoint control in [CHECKPOINT.md](CHECKPOINT.md) restores the same running Linux control in 22.026 s [21.661–22.457], with three exact first-token gates; startup representation still differs. The remaining ModelOS boot interval is being split before another change.
