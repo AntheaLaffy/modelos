@@ -51,7 +51,7 @@ class Client:
         if self.old_args is not None:self.upstream.args=self.old_args
     async def request(self,url,case,due):
         await asyncio.sleep(max(0,due-time.perf_counter()))
-        r=dict(due=due,dispatched=time.perf_counter(),event_times=[],event_counts=[],output_ids=[],text='',terminal=False,shape=case['shape'])
+        r=dict(case=case.get('case',-1),due=due,dispatched=time.perf_counter(),event_times=[],event_counts=[],output_ids=[],text='',terminal=False,shape=case['shape'])
         token=_active.set(r)
         try:
             request=self.upstream.RequestFuncInput(prompt=case['text'],api_url=url+'/generate',prompt_len=len(case['input_ids']),output_len=len(case['output_ids']),model='perf',lora_name=None,image_data=None,extra_request_body={'stream_interval':1})

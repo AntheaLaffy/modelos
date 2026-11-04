@@ -54,6 +54,7 @@ async def main():
             qualified=supplied['rows']if compatible else []if current else supplied
             async def request(case,budget):
                 body=dict(model='perf',prompt=case['input_ids'],max_tokens=budget,temperature=0,stream=True,return_token_ids=True,ignore_eos=True)
+                if case.get('cache_salt'):body['cache_salt']=case['cache_salt']
                 batched=isinstance(case['input_ids'][0],list)
                 tokens=[[]for _ in range(len(case['input_ids'])if batched else 1)]
                 async with client.post('http://127.0.0.1:8000/v1/completions',json=body)as r:

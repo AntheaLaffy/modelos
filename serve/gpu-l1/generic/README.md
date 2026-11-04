@@ -297,8 +297,10 @@ serve/gpu-l1/production/tail-config.json --pair-only --reuse-native-image
 --reuse-built-image IMAGE --text-runtime RUNTIME --preserve-observer-dma` with
 the usual immutable capture configuration and text-reference arguments. This
 mode skips the closed-loop throughput matrix. The original SGLang worker first
-qualifies ShareGPT vectors at every captured bucket, excluding BF16 vectors
-whose output depends on that bucket. Both services use the resulting same
+qualifies ShareGPT vectors at every captured bucket and under staggered arrivals
+with unique production cache salts. This excludes BF16 vectors whose full stream
+depends on batch size or uneven KV sequence lengths. Corpus selection uses only
+the original worker, before either Rust service is timed. Both services use the resulting same
 text subset and unmodified SGLang native async streaming client. A cheap SSE
 parse observer retains token IDs, individual receive timestamps and final text;
 all completed replies must pass their independent worker oracle.
