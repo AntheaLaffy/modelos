@@ -101,8 +101,17 @@ tuning from the engine work. Delivery: the capture-restore image from `modelos i
 restored at the original GPU VAs. OS: ModelOS, CPL 0, `mm=none`, no libcuda. "ModelOS" and
 "tuned" are not alternatives: one names the OS, the other the kernels. Stock SGLang on stock
 Linux is the comparison baseline, and stock Linux is where kernels are developed. The
-hand-composed provider, the AlpinDale hybrid and DPS are controls. Running this image behind
-TCP is the current first priority; until then its numbers exclude prefill and TCP.
+hand-composed provider, the AlpinDale hybrid and DPS are controls. It now runs behind TCP.
+
+At one boundary (the same client over HTTP/SSE on TCP, tokenization included,
+[table](gpu-serve/status.md), `70810eb`), ModelOS against stock SGLang is 1.04x, 1.13x, 1.29x, 0.97x
+and 0.995x at 128/128 B1, B4, B16, B32 and B64, and 4.41x, 2.44x and 1.50x at 64/1, 512/1 and 1024/1.
+Against the same kernels and Rust service on stock Linux it is 1.00x, 0.93x, 0.93x, 0.94x and 0.95x, and
+0.94x, 1.01x and 1.01x. So what is gained over stock SGLang comes from the kernels and the service, and
+Linux keeps it. ModelOS has no OS advantage yet and loses a little on decode. No matched shape reaches 2x
+on decode. The next step is ModelOS at least level with this control, then changes Linux cannot make.
+
+The earlier decode-only and ID-boundary numbers are superseded for comparison.
 
 The second scene (quotes 64-65) is a large MoE, Qwen3.8-Flash-Next (`qwen4_exp`, 48 layers, 512
 experts, top-10 routing, 125B main parameters, 6B active, about 51 GB of FP8 n-gram tables), with
