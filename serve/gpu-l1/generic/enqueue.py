@@ -54,6 +54,7 @@ def run(job):
         command=[PYTHON,str(HERE/'stock-http.py'),'--corpus',config['corpus'],'--config',str(job/'config'),'--reference-cache',config['reference_cache'],'--text-reference',config['text_reference'],'--linux-image',str(job/'image'),'--output',str(job/'record')]
         command+=['--benchmark-batches',*map(str,config.get('benchmark_batches',[1,4,16,32,64])),'--benchmark-shape',config.get('benchmark_shape','ledger')]
         if config.get('reuse_native_image'):command+=['--reuse-native-image']
+        if config.get('preserve_observer_dma'):command+=['--preserve-observer-dma']
         if config.get('launch_ablation'):
             result['stage']='CPU-only rebuild of the retained GPU image';save(job/'running.json',result)
             subprocess.run(['bash',str(HERE/'rebuild-runtime.sh'),str(job/'image'),config['reuse_built_image']],check=True)
@@ -133,6 +134,9 @@ def submit(args):
             if args.restore_policies:
                 assert args.linux_control and args.linux_control.is_file()
                 data['linux_control']=str(args.linux_control.resolve())
+        if args.preserve_observer_dma:
+            assert args.reuse_native_image
+            data['preserve_observer_dma']=True
         if args.reuse_native_image:
             assert args.pair_only and args.reuse_built_image and not(args.reuse_capture or args.frozen_policy or args.launch_ablation or args.restore_policies or args.bar_readback_control)
             assert(args.reuse_built_image/'bzImage').is_file()
@@ -172,6 +176,7 @@ if __name__=='__main__':
     q.add_argument('--bar-readback-control',action='store_true',help='B1 text gate of a retained DMA image, reading its device slot; no rebuild or recording')
     q.add_argument('--restore-policies',action='store_true',help='One existing TCP milestone per RM policy, sharing the retained image payload')
     q.add_argument('--frozen-policy',choices=['original','largest-pages','reverse','pitch','compress','single-tenant'],help='Retry one existing policy on a frozen runtime, without recording or rebuilding')
+    q.add_argument('--preserve-observer-dma',action='store_true',help='Retain the original capture observer DMA setup and calls in a fresh live Linux control')
     q.add_argument('--reuse-native-image',action='store_true',help='Fresh Linux control and frozen native image, retaining BAR aliases and the common clock without another GPU snapshot')
     q.add_argument('--pair-only',action='store_true',help='Only the fresh Linux/native pair; omit the previously qualified BAR ablation')
     q.add_argument('--benchmark-batches',nargs='+',type=int,choices=[1,4,16,32,64],default=[1,4,16,32,64])

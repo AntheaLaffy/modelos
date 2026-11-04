@@ -474,7 +474,9 @@ static void image_dma_checkpoint(uint64_t seq)
             inside=1;pthread_mutex_lock(&lock);
             flush_stores();event(39,next_seq(),0,0,0,0,0,NULL,0);image_auxiliary=0;
             if(status){event(37,seq,address+offset,count,a->mirror,status,0,NULL,0);break;}
-            for(size_t at=0;at<count;at+=4096){
+            /* A control can retain the original CUDA allocation/copy setup
+             * without emitting a second checkpoint of immutable GPU state. */
+            if(!getenv("MODELOS_IMAGE_METADATA_ONLY"))for(size_t at=0;at<count;at+=4096){
                 unsigned n=count-at<4096?count-at:4096;unsigned char *page=staging+at;
                 uint64_t hash=image_hash(page,n),index=(offset+at)/4096;
                 if(mirror->hashes && mirror->hashes[index]==hash)continue;

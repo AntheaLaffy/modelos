@@ -14,7 +14,9 @@ def main():
     p=argparse.ArgumentParser();p.add_argument('--corpus',type=Path,required=True);p.add_argument('--output',type=Path,required=True)
     p.add_argument('--linux-image',type=Path,help='Build a new native image from the very same live graphs used by the Linux control');p.add_argument('--config',type=Path);p.add_argument('--reference-cache',type=Path);p.add_argument('--text-reference',type=Path);p.add_argument('--account-reference',type=Path,help='One accounting request per required profile, using qualified stock text references');p.add_argument('--benchmark-batches',nargs='+',type=int,choices=[1,4,16,32,64],default=[1,4,16,32,64]);p.add_argument('--benchmark-shape',choices=['128/128','ledger'],default='ledger')
     p.add_argument('--reuse-native-image',action='store_true',help='Fresh live Linux graphs from the same profile; reuse an immutable native image and omit GPU snapshots')
+    p.add_argument('--preserve-observer-dma',action='store_true',help='Ablate control preparation: retain original recorder CUDA DMA setup and calls, omitting snapshot bytes')
     a=p.parse_args()
+    if a.preserve_observer_dma:assert a.reuse_native_image
     if a.reuse_native_image:assert a.linux_image and (a.linux_image/'bzImage').is_file() and a.reference_cache
     before=devices();assert not STOP.exists()and before[DEVICES[0]]['vendor']=='0x10de'
     run=a.output.resolve();run.mkdir(exist_ok=False);root=run/'init-root'
@@ -55,7 +57,7 @@ def main():
         assert a.reuse_native_image or not a.linux_image.exists(),'Use a new image output; existing qualified images are immutable'
         spec=importlib.util.spec_from_file_location('family_image',REPO/'serve/kernels/image.py');compiler=importlib.util.module_from_spec(spec);spec.loader.exec_module(compiler);compiler.prepare()
         shutil.copyfile('/workspaces/kernels/image-build/recorder.so',run/'recorder.so');env['MODELOS_IMAGE_RECORDER']=str(run/'recorder.so')
-        if a.reuse_native_image:env['MODELOS_IMAGE_METADATA_ONLY']='1'
+        if a.reuse_native_image:env['MODELOS_IMAGE_METADATA_ONLY']='dma'if a.preserve_observer_dma else'1'
         config=run/'capture-config';config.mkdir();shutil.copyfile(a.config/'command.json',config/'command.json')
         fixture=json.loads((a.config/'requests.json').read_text());fixture['linux_service']=True;fixture['reference_policy']='current-worker';(config/'requests.json').write_text(json.dumps(fixture)+'\n')
         env['MODELOS_FAMILY_CONFIG']=str(config)

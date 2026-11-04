@@ -38,6 +38,7 @@ def source(repo, output):
     # A fresh Linux control needs live graph handles and ordinary CPU aliases,
     # not another GPU-memory snapshot of an already frozen native image.
     text = text.replace('    image_dma_checkpoint(seq);', '''    if(getenv("MODELOS_IMAGE_METADATA_ONLY")) {
+        if(!strcmp(getenv("MODELOS_IMAGE_METADATA_ONLY"),"dma"))image_dma_checkpoint(seq);
         event(27,seq,0,0,0,0,0,label,strlen(label));image_flush();
         pthread_mutex_unlock(&lock);inside=0;return;
     }
