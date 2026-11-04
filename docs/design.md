@@ -112,8 +112,13 @@ the tier map and the Instance owns residency, routing-driven prefetch and evicti
 is Strata, the fleet's existing `local-small` engine, which already keeps hot experts in RAM and
 VRAM and the rest on the file tier: 156.6 serial and 128.0 parallel aggregate tok/s at 60.9 GiB RAM
 on g485 ([runbook](https://github.com/agent-sight/server-manage/blob/main/docs/runbooks/strata-nvfp4-rtx5090.md)).
-It has not yet been measured at 32 GiB RAM. llama.cpp (7.66 tok/s at 2048/16, concurrency 4) is only
-a control. Open: dynamic expert routing does not fit a static captured stream directly, expert
+At 32 GiB RAM its default placement leaves 23.6 to 28 GiB of its roughly 63 GiB of NVFP4 experts on the
+file tier and reads 30 to 34 GB per request: 1.14 to 1.40 aggregate tok/s and 27.7 to 34.9 s TTFT at
+2048/16, concurrency 4, over HTTP/SSE with tokenization. That records the default and is not the target.
+The target placement (quotes 53 and 73) keeps routed experts in VRAM and RAM and leaves disk to cold
+n-gram rows. NVFP4 does not fit that in 32 + 32 GiB, so it needs lower-bit experts, 3-bit and then 2-bit.
+llama.cpp at IQ2_XS already runs this placement at 7.66 tok/s and 6.06 s TTFT at the same shape, with
+token-ID input, so it is a control and not yet a matched comparison. Open: dynamic expert routing does not fit a static captured stream directly, expert
 compute is not blocked by the lack of user mode, because ModelOS's CPU service already runs
 Qwen in ring 0 with AVX2 inside `kernel_fpu_begin()` sections, so the question is how Strata's CPU
 workers and placement logic move there; and a disk path without the page cache.
