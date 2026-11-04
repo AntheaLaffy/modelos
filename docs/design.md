@@ -104,15 +104,16 @@ Linux is the comparison baseline, and stock Linux is where kernels are developed
 hand-composed provider, the AlpinDale hybrid and DPS are controls. It now runs behind TCP.
 
 At one boundary (the same client over HTTP/SSE on TCP, tokenization included,
-[table](gpu-serve/status.md), `70810eb`), ModelOS against stock SGLang is 1.04x, 1.13x, 1.29x, 0.97x
-and 0.995x at 128/128 B1, B4, B16, B32 and B64, and 4.41x, 2.44x and 1.50x at 64/1, 512/1 and 1024/1.
-Against the same kernels and Rust service on stock Linux it is 1.00x, 0.93x, 0.93x, 0.94x and 0.95x, and
-0.94x, 1.01x and 1.01x. So what is gained over stock SGLang comes from the kernels and the service, and
-Linux keeps it. ModelOS has no OS advantage yet and loses a little on decode. No matched shape reaches 2x
-on decode. The next step is ModelOS at least level with this control, then changes Linux cannot make.
+[table](gpu-serve/status.md)), with resident launch plans (`5c1c1b6`), ModelOS against stock SGLang is
+1.05x, 1.23x, 1.39x, 1.03x and 1.04x at 128/128 B1, B4, B16, B32 and B64, and 5.01x, 2.41x and 1.49x at
+64/1, 512/1 and 1024/1. Against the same kernels and Rust service on stock Linux it is 1.00x, 1.00x, 1.00x,
+1.00x and 0.99x, and 1.07x, 0.99x and 1.01x, with the Linux column reused and not freshly measured. So what
+is gained over stock SGLang comes from the kernels and the service, and Linux keeps it. ModelOS is now level
+with this control and has no OS advantage yet. No matched shape reaches 2x on decode. The next step is
+changes Linux cannot make.
 
-GPU time is equal on both, and the launch CPU difference matches the whole deficit (0.119, 0.128 and
-0.136 ms/step at B4, B16 and B64; rows overlap, so this is a strong match and not a proof). Removing every
+The earlier launch deficit of 0.119, 0.128 and 0.136 ms/step at B4, B16 and B64 is gone: resident plans
+cost 0.0037, 0.0037 and 0.0070 ms/step, and throughput came up to the control with it. Removing every
 CPU cost from the Linux step gives at most 1.015x, 1.019x, 1.033x and 1.050x at B1, B4, B16 and B64, so
 a real OS result has to reduce GPU time: page size and VA layout, physical placement, PTE kind, and
 preemption and segment serialization (quote 74). The opening is the gap between about 1108 GB/s read at
@@ -133,8 +134,12 @@ file tier and reads 30 to 34 GB per request: 1.14 to 1.40 aggregate tok/s and 27
 2048/16, concurrency 4, over HTTP/SSE with tokenization. That records the default and is not the target.
 The target placement (quotes 53 and 73) keeps routed experts in VRAM and RAM and leaves disk to cold
 n-gram rows. NVFP4 does not fit that in 32 + 32 GiB, so it needs lower-bit experts, 3-bit and then 2-bit.
-llama.cpp at IQ2_XS already runs this placement at 7.66 tok/s and 6.06 s TTFT at the same shape, with
-token-ID input, so it is a control and not yet a matched comparison. Open: dynamic expert routing does not fit a static captured stream directly, expert
+On stock Linux at that boundary, public mixed IQ3_S meets this inside 32 GiB RAM (`56eb59a`), with
+23.38 GiB of experts in VRAM, 23.89 GiB in RAM and none on file: 8.79 tok/s and 5.05 s TTFT at 2048/16,
+concurrency 4, and 120.8 and 179.1 tok/s with 0.25 and 0.65 s TTFT at 128/128, concurrency 1 and 4. Integer
+QA scores 12/12 like BF16 on an easy set. Resident NVFP4 at 52 GiB is slower, 83.9 and 127.2 tok/s at
+128/128, though the two packs differ in dense and PLE formats too. IQ3_S at 32 GiB is the baseline ModelOS
+has to beat in this scene. Open: dynamic expert routing does not fit a static captured stream directly, expert
 compute is not blocked by the lack of user mode, because ModelOS's CPU service already runs
 Qwen in ring 0 with AVX2 inside `kernel_fpu_begin()` sections, so the question is how Strata's CPU
 workers and placement logic move there; and a disk path without the page cache.
