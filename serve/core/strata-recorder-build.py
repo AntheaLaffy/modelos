@@ -33,6 +33,8 @@ static int mos_gpu_reference(uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,unsign
 static void mos_capture_stats(void);
 static uint64_t mos_record_count[64],mos_record_bytes[64],mos_staging_refs,mos_staging_bytes;
 static int mos_staging_reference(const struct record *,const void *);
+static uint64_t mos_role_cpu_hash(uint64_t,size_t,const unsigned char *,unsigned,uint64_t);
+static void mos_role_retire(void *);
 static int mos_private_fault(uintptr_t);
 static int mos_private_trap(void *);
 static void mos_private_step(uintptr_t,void *);
@@ -101,6 +103,7 @@ replace('image_host_maps[id]=0;free(image_host_previous[id]);',
 replace('                if(nonzero)event(8,seq,(uintptr_t)mirror->p+offset+at,a->mirror,offset+at,0,0,page,n);',
         '                if(nonzero){if(!mos_gpu_reference(seq,address+offset+at,a->mirror,offset+at,hash,n))event(8,seq,(uintptr_t)mirror->p+offset+at,a->mirror,offset+at,0,0,page,n);}')
 text += '\n'+(ROOT/'serve/core/strata-segments.c').read_text()
+text += '\n'+(ROOT/'serve/core/strata-roles.c').read_text()
 text += '\n'+(ROOT/'serve/core/strata-staging.c').read_text()
 text += '\n'+(ROOT/'serve/core/strata-output.c').read_text()
 out.write_text(text)

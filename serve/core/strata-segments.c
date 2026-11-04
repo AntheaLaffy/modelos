@@ -11,9 +11,9 @@
 struct mos_host_segment {
     uintptr_t address;
     size_t bytes, pages, pending;
-    uint64_t *hash;
+    uint64_t *hash,*cpu_hash;
     uint32_t *queue;
-    unsigned char *dirty, *known, *gpu_output;
+    unsigned char *dirty, *known, *gpu_output,*device_roles;
     uint32_t *file;
     uint64_t *file_offset;
     uint16_t *owned;
@@ -46,6 +46,7 @@ static void mos_file_source(int,void *,size_t,uint64_t);
 static void mos_host_claim(void *,size_t,uint64_t,int);
 static void mos_host_release(void *);
 static int mos_host_destination(const void *,size_t);
+void modelos_strata_publish_cpu(void);
 struct mos_transfer;
 static struct mos_transfer *mos_transfer_begin(const void *,size_t,int);
 static void mos_transfer_end(struct mos_transfer *);
@@ -82,6 +83,7 @@ static int mos_segment_attach(uint64_t id, uintptr_t address, size_t bytes)
     struct mos_host_segment *s = &mos_segments[id];
     s->address=address;s->bytes=bytes;s->pages=(bytes+4095)/4096;
     s->hash=calloc(s->pages,sizeof(*s->hash));
+    s->cpu_hash=calloc(s->pages,sizeof(*s->cpu_hash));s->device_roles=calloc(s->pages,1);
     s->queue=calloc(s->pages,sizeof(*s->queue));
     s->dirty=calloc(s->pages,1);s->known=calloc(s->pages,1);
     s->gpu_output=calloc(s->pages,1);
@@ -91,7 +93,7 @@ static int mos_segment_attach(uint64_t id, uintptr_t address, size_t bytes)
     s->private_pages=calloc(s->pages,sizeof(*s->private_pages));
     s->private_slot=calloc(s->pages,sizeof(*s->private_slot));
     s->write_watch=calloc(s->pages,1);s->write_dirty=calloc(s->pages,1);
-    if (!s->hash||!s->queue||!s->dirty||!s->known||!s->gpu_output||!s->file||!s->file_offset||!s->owned||!s->private_pages||!s->private_slot||!s->write_watch||!s->write_dirty) _exit(203);
+    if (!s->cpu_hash||!s->device_roles||!s->hash||!s->queue||!s->dirty||!s->known||!s->gpu_output||!s->file||!s->file_offset||!s->owned||!s->private_pages||!s->private_slot||!s->write_watch||!s->write_dirty) _exit(203);
     s->pending_scope=explicit_host?mos_host_scope_epoch:0;
     /* A CUDA host allocation can initialize unrelated driver semaphore pools.
      * Only the actual returned range, not its surrounding call, is owned. */
@@ -249,6 +251,7 @@ static void mos_segment_retire(uint64_t id)
     mos_segment_bank_bytes-=s->owned_pages*4096;
     mos_private_disarm(s);
     free(s->write_watch);free(s->write_dirty);
+    free(s->cpu_hash);free(s->device_roles);
     free(s->hash);free(s->queue);free(s->dirty);free(s->known);free(s->gpu_output);
     free(s->file);free(s->file_offset);
     free(s->owned);free(s->private_pages);
@@ -404,11 +407,13 @@ static void mos_segment_page(uint64_t id,size_t page,uint64_t seq,int full)
         mos_capture_stats();event(9,seq,s->address+offset,n,id,-1,signal,NULL,0);image_flush();_exit(205);
     }
     uint64_t hash=image_hash(data,n);
+    uint64_t cpu_hash=mos_role_cpu_hash(id,page,data,n,hash);
     if (s->known[page] && s->hash[page]==hash) {
+        s->cpu_hash[page]=cpu_hash;
         if(previous){memcpy(previous,data,n);s->private_valid[slot-1]=1;}
         return;
     }
-    if (full && s->known[page] && !s->dirty[page] && !s->gpu_output[page] && s->owned[page]) {
+    if (full && s->known[page] && s->cpu_hash[page]!=cpu_hash && !s->dirty[page] && !s->gpu_output[page] && s->owned[page]) {
         event(9,seq,s->address+offset,n,id,-1,ENODATA,NULL,0);
         fprintf(stderr,"STRATA_CAPTURE_UNJOURNALED bank=%llu address=%llx offset=%zu bytes=%u file=%u old=%llx new=%llx\n",
             (unsigned long long)id,(unsigned long long)s->address,offset,n,s->file[page],
@@ -425,7 +430,7 @@ static void mos_segment_page(uint64_t id,size_t page,uint64_t seq,int full)
         if (nonzero) {event(8,seq,s->address+offset,id,offset,0,0,data,n);mos_segment_payload_bytes+=n;}
         else event(19,seq,s->address+offset,id,offset,n,0,NULL,0);
     } else {event(23,seq,s->address+offset,id,offset,0,0,data,n);mos_segment_payload_bytes+=n;}
-    s->known[page]=1;s->hash[page]=hash;
+    s->known[page]=1;s->hash[page]=hash;s->cpu_hash[page]=cpu_hash;
     if(previous){memcpy(previous,data,n);s->private_valid[slot-1]=1;}
 }
 
@@ -576,6 +581,7 @@ void modelos_strata_dispatch(int phase,int64_t layer,const float *input,const in
                             float *output,int64_t tokens,int64_t top,int64_t width)
 {
     const uint64_t binding[4]={(uintptr_t)input,(uintptr_t)ids,(uintptr_t)output,(uint64_t)width};
+    if(phase==1)modelos_strata_publish_cpu();
     int previous=inside;inside=1;pthread_mutex_lock(&lock);
     event(45,next_seq(),(uint64_t)layer,(uint64_t)tokens,(uint64_t)top,phase,0,binding,sizeof(binding));
     image_flush();pthread_mutex_unlock(&lock);inside=previous;
@@ -1032,6 +1038,7 @@ static void mos_host_claim(void *pointer,size_t bytes,uint64_t epoch,int success
 static void mos_host_release(void *pointer)
 {
     int previous=inside;inside=1;pthread_mutex_lock(&lock);
+    mos_role_retire(pointer);
     for(unsigned i=0;i<8192;i++)if(mos_host_owners[i].active && mos_host_owners[i].address==(uintptr_t)pointer){
         mos_host_change(mos_host_owners[i].address,mos_host_owners[i].bytes,0);
         mos_host_owners[i].active=0;break;

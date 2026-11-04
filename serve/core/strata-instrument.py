@@ -5,6 +5,7 @@ GPU/CPU compute source files stay unmodified. The weak callbacks are inert
 without the recorder and describe writes, opaque graphs and existing phases.
 """
 import argparse
+import re
 from pathlib import Path
 
 p = argparse.ArgumentParser(description=__doc__)
@@ -17,6 +18,8 @@ header = '''// SPDX-License-Identifier: MIT
 #include <cstddef>
 #include <cstring>
 extern "C" void modelos_strata_host_written(void *,size_t) __attribute__((weak));
+extern "C" void modelos_strata_host_role(void *,size_t,unsigned,const char *) __attribute__((weak));
+extern "C" void modelos_strata_publish_cpu(void) __attribute__((weak));
 extern "C" void modelos_strata_host_copied(void *,const void *,size_t) __attribute__((weak));
 extern "C" void modelos_strata_graph_identity(void *,int,int,const char *) __attribute__((weak));
 static inline void *mos_strata_memcpy(void *dst,const void *src,size_t n) {
@@ -262,3 +265,61 @@ if '// ModelOS asynchronous tier work' not in text:
     temp=path.with_name(path.name+'.strata-new')
     temp.write_text('// ModelOS asynchronous tier work\n'+text)
     temp.replace(path)
+
+# Production mapped-buffer roles, with exact allocation extents. This observes
+# the existing graph/CPU handshake without changing any computation kernel.
+for relative in ('src/core/verify.cpp','src/core/mtp.cpp'):
+    path=a.source/relative
+    text=path.read_text()
+    marker='// ModelOS named mapped-buffer roles'
+    if marker in text:continue
+    roles = ({
+        'h_out_':2,'h_nf_':2,'h_x_':2,'h_ids_':2,'h_w_':2,'h_seq_':2,
+        'h_flag_':1,'h_flagA_':3,'h_flagB_':3,'h_plan_err_':2,'h_bal_':2,
+        'hdrop_h_':2,'herr_h_':2,'trace_h_':2,
+    } if relative.endswith('verify.cpp') else {'h_out_':2,'h_prob_':2,'h_q_':2})
+    pattern=r'\bmapped\(([^;]*?),\s*\(void\*\*\)\s*&(\w+),\s*\(void\*\*\)\s*&(\w+)\)'
+    count=[0]
+    def named(match):
+        size,host,device=match.groups();count[0]+=1
+        role=roles.get(host,1)
+        return f'mos_mapped_role({size}, (void**) &{host}, (void**) &{device}, {role}, "{relative}:{host}")'
+    text=re.sub(pattern,named,text)
+    assert count[0]>=10,(relative,count)
+    helper="""
+static bool mos_mapped_role(size_t bytes,void **host,void **device,unsigned role,const char *name) {
+    if(!mapped(bytes,host,device))return false;
+    if(modelos_strata_host_role)modelos_strata_host_role(*host,bytes,role,name);
+    return true;
+}
+"""
+    # Both files define their existing mapped() helper before shapes_of().
+    anchor='strata::kernels::QsaShapes shapes_of('
+    assert text.count(anchor)==1
+    text=text.replace(anchor,helper+'\n'+anchor)
+    if 'modelos-strata-host.hpp' not in text:text='#include "modelos-strata-host.hpp"\n'+text
+    for name in ('memcpy','memmove','memset'):
+        text=text.replace('std::'+name+'(', 'mos_strata_'+name+'(')
+    # Host setup is complete before the real graph launch. Observe named CPU
+    # staging only; model banks are never swept or blanket-marked as outputs.
+    text=re.sub(r'(?m)^(\s*)(?=(?:const cudaError_t|cudaError_t) le = cudaGraphLaunch\()',
+        r'\1if(modelos_strata_publish_cpu)modelos_strata_publish_cpu();\n',text)
+    temp=path.with_name(path.name+'.strata-new');temp.write_text(marker+'\n'+text);temp.replace(path)
+
+path=a.source/'src/core/layer.cpp'
+text=path.read_text()
+if '// ModelOS named token buffers' not in text:
+    old='std::memset(*h, 0, n);        bytes += n;'
+    assert text.count(old)==1
+    text=text.replace(old,old.replace('        bytes += n;',
+        '        if(modelos_strata_host_role)modelos_strata_host_role(*h,n,!std::strcmp(what,"flag")?1:2,what);        bytes += n;'))
+    old='    st.host_step[strata::kernels::kStepCount] = 0;'
+    assert text.count(old)==1
+    text=text.replace(old,old+"""
+    if(modelos_strata_host_role){
+        modelos_strata_host_role(st.host_step,strata::kernels::qsa_step_bytes()+sizeof(int32_t),1,"qsa:host_step");
+        modelos_strata_host_role(st.host_pos,(size_t)s.n_head*4,1,"qsa:host_pos");
+    }
+""")
+    temp=path.with_name(path.name+'.strata-new')
+    temp.write_text('// ModelOS named token buffers\n#include "modelos-strata-host.hpp"\n'+text);temp.replace(path)

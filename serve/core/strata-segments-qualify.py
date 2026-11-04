@@ -15,6 +15,7 @@ p = argparse.ArgumentParser(description=__doc__)
 p.add_argument('--library', type=Path, default=Path('/workspaces/build/core-strata/segmented-recorder/recorder.so'))
 p.add_argument('--child', action='store_true')
 p.add_argument('--missing-annotation-child', action='store_true')
+p.add_argument('--missing-role-neighbor-child', action='store_true')
 p.add_argument('--disk',type=Path,default=Path('/var/tmp/modelos-disk-tier/pack-iq3_s-ed59f920.raw'))
 a = p.parse_args()
 if not a.child:
@@ -32,6 +33,7 @@ library = c.CDLL(str(a.library))
 library.modelos_strata_test_bank.argtypes = [c.c_void_p, c.c_size_t]
 library.modelos_strata_test_bank.restype = c.c_uint64
 library.modelos_strata_host_written.argtypes = [c.c_void_p, c.c_size_t]
+library.modelos_strata_host_role.argtypes=[c.c_void_p,c.c_size_t,c.c_uint,c.c_char_p]
 for name in ('modelos_strata_test_checkpoint', 'modelos_strata_test_fence'):
     getattr(library, name).argtypes = [c.c_uint64]
 library.modelos_strata_segment_stats.argtypes = [c.POINTER(c.c_uint64)]
@@ -43,6 +45,14 @@ address = c.addressof(c.c_char.from_buffer(bank))
 identity = library.modelos_strata_test_bank(address, size)
 assert identity
 library.modelos_strata_test_checkpoint(identity)
+if a.missing_role_neighbor_child:
+    library.modelos_strata_host_role(address+4096,32,2,b'fixture:gpu-exact')
+    library.modelos_strata_test_fence(identity)
+    bank[4096:4100]=b'GPU!'
+    library.modelos_strata_test_checkpoint(identity)  # declared GPU output accepted
+    bank[4160:4164]=b'CPU!'
+    library.modelos_strata_test_checkpoint(identity)  # neighboring CPU byte must fail
+    os._exit(99)
 if a.missing_annotation_child:
     bank[16384:16388] = b'lost'
     library.modelos_strata_test_checkpoint(identity)
@@ -65,6 +75,12 @@ library.modelos_strata_test_fence(staging_id)
 library.modelos_strata_test_fence(staging_id)
 library.modelos_strata_segment_stats(stats)
 assert list(stats) == [size+staging_size, 0, 2, (size+staging_size)//4096], list(stats)
+library.modelos_strata_host_role(address+32768,4,1,b'fixture:cpu-input')
+library.modelos_strata_test_fence(identity)
+bank[32768:32772]=b'args'
+library.modelos_strata_publish_cpu()
+library.modelos_strata_test_fence(identity)
+library.modelos_strata_test_checkpoint(identity)
 library.modelos_strata_test_private.argtypes=[c.c_void_p,c.c_size_t]
 library.modelos_strata_test_private.restype=c.c_uint64
 private=mmap.mmap(-1,8<<20);private_address=c.addressof(c.c_char.from_buffer(private))
@@ -239,9 +255,12 @@ assert gpu_refs==[(0,0),(4096,4096),(8192,8192),(12288,12288),(0,0),(8192,8192),
 child = subprocess.run([sys.executable, __file__, '--child', '--missing-annotation-child',
     '--library', str(a.library), '--disk', str(a.disk)], env=os.environ, timeout=30)
 assert child.returncode == 206, child.returncode
+neighbor = subprocess.run([sys.executable, __file__, '--child', '--missing-role-neighbor-child',
+    '--library', str(a.library), '--disk', str(a.disk)], env=os.environ, timeout=30)
+assert neighbor.returncode==206,neighbor.returncode
 print(json.dumps(dict(passed=True, bank_bytes=size, staging_bytes=staging_size, shadow_bytes=stats[1],
     fence_pages_read=stats[2], initial_checkpoint_pages=stats[3],
     immutable_file_reference_bytes=reference_stats[1], file_copy_payload_bytes=reference_stats[2]-previous_payload,
     reconstructed_file_bytes=restored,
     gpu_reference_records=len(gpu_refs), staging_reference_records=len(staging_refs), staging_unknown_raw_pages=staging_raw, private_write_faults=2, private_changed_pages=2, whole_vma_store_faults=pool_faults, userd_repeated_fence_pages=userd_fence_extra_pages,
-    missing_annotation_exit=206, boundary='CPU-only recorder; no engine/TCP/batch/precision/token gate')), flush=True)
+    missing_annotation_exit=206, unmarked_gpu_neighbor_exit=206, named_cpu_publication=True, boundary='CPU-only recorder; no engine/TCP/batch/precision/token gate')), flush=True)

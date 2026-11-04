@@ -80,6 +80,11 @@ block bytes and prefetch/exchange counters overlap. Logical expert file routes
 are zero. DMA bytes omit mapped host loads/custom-copy traffic; socket API time
 does not isolate TCP. These limits prevent an additive tier-time or OS-win claim.
 
+Mapped staging roles come from the existing production allocations. Named CPU
+publications feed the journal; exact device-output spans are excluded only from
+the CPU-write check, while full snapshots retain their actual bytes. An unmarked
+CPU neighbor on the same page still rejects capture.
+
 Native migration has component gates for journaled host-bank capture and
 concurrent read-only virtio-blk, captured immutable bank references, file-offset
 Image extents and pinned ring-0

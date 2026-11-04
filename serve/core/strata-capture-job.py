@@ -4,7 +4,7 @@ import argparse,collections,json,os
 from pathlib import Path
 import signal,struct,subprocess,time
 p=argparse.ArgumentParser(description=__doc__);p.add_argument('--end-marker',type=Path,required=True)
-p.add_argument('--restore-local',action='store_true');a=p.parse_args();state=Path('/workspaces/build/core-strata');code=Path(__file__).resolve().parent
+p.add_argument('--build-engine',action='store_true');p.add_argument('--restore-local',action='store_true');a=p.parse_args();state=Path('/workspaces/build/core-strata');code=Path(__file__).resolve().parent
 assert a.end_marker.resolve().is_relative_to(state/'jobs') and not a.end_marker.exists()
 a.end_marker.parent.mkdir(parents=True,exist_ok=True)
 model=Path('/workspaces/models/strata-resident/iq3_s/model-config.json');meta=json.loads(model.read_text())
@@ -20,6 +20,11 @@ try:
   active=subprocess.Popen(['python3',str(code/'strata-resident-next.py'),'--model-config',str(model),'--restore-only'],start_new_session=True)
   result=active.wait();active=None
   if result:raise RuntimeError(f'local image restore failed: {result}')
+ if a.build_engine:
+  stage='build-engine'
+  active=subprocess.Popen(['python3',str(code/'strata-engine-build.py')],start_new_session=True)
+  result=active.wait();active=None
+  if result:raise RuntimeError(f'annotated engine build failed: {result}')
  stage='capture'
  while True:
   active=subprocess.Popen(['python3',str(code/'strata-guest.py'),'--disk',str(disk),'--model-config',str(model),
