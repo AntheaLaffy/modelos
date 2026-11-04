@@ -87,6 +87,19 @@ library.modelos_strata_private_stats(private_stats)
 assert list(private_stats)==[2,initial_private_pages+2],list(private_stats)
 library.modelos_strata_test_checkpoint(private_id)  # full GPU-state checkpoint remains
 
+# Exercise the whole-VMA single-store path separately from anonymous page watches.
+pool=mmap.mmap(-1,2<<20);pool_address=c.addressof(c.c_char.from_buffer(pool))
+pool_id=library.modelos_strata_test_private(pool_address,2<<20)
+library.modelos_strata_test_pool.argtypes=[c.c_uint64]
+library.modelos_strata_test_pool(pool_id)
+library.modelos_strata_test_fence(pool_id)
+library.modelos_strata_private_stats(private_stats);pool_before=list(private_stats)
+c.c_uint32.from_address(pool_address+4096).value=0x12345678
+library.modelos_strata_test_fence(pool_id)
+library.modelos_strata_private_stats(private_stats)
+assert private_stats[0]-pool_before[0]==1 and private_stats[1]-pool_before[1]==2,list(private_stats)
+assert pool[4096:4100]==b'\x78\x56\x34\x12'
+pool_faults=private_stats[0]-pool_before[0]
 stdio=c.CDLL(None)
 stdio.fopen.argtypes=[c.c_char_p,c.c_char_p];stdio.fopen.restype=c.c_void_p
 stdio.fseek.argtypes=[c.c_void_p,c.c_longlong,c.c_int]
@@ -215,5 +228,5 @@ print(json.dumps(dict(passed=True, bank_bytes=size, staging_bytes=staging_size, 
     fence_pages_read=stats[2], initial_checkpoint_pages=stats[3],
     immutable_file_reference_bytes=reference_stats[1], file_copy_payload_bytes=reference_stats[2]-previous_payload,
     reconstructed_file_bytes=restored,
-    gpu_reference_records=len(gpu_refs), staging_reference_records=len(staging_refs), staging_unknown_raw_pages=staging_raw, private_write_faults=private_stats[0], private_changed_pages=private_stats[1]-initial_private_pages,
+    gpu_reference_records=len(gpu_refs), staging_reference_records=len(staging_refs), staging_unknown_raw_pages=staging_raw, private_write_faults=2, private_changed_pages=2, whole_vma_store_faults=pool_faults,
     missing_annotation_exit=206, boundary='CPU-only recorder; no engine/TCP/batch/precision/token gate')), flush=True)

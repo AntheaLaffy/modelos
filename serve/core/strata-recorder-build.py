@@ -34,6 +34,9 @@ static void mos_capture_stats(void);
 static uint64_t mos_record_count[64],mos_record_bytes[64],mos_staging_refs,mos_staging_bytes;
 static int mos_staging_reference(const struct record *,const void *);
 static int mos_private_fault(uintptr_t);
+static int mos_private_trap(void *);
+static void mos_private_step(uintptr_t,void *);
+static void mos_uvm_pool(uint64_t);
 static void mos_capture_progress(void);
 static uint64_t mos_now(void);
 static void mos_output_append(const void *,size_t);
@@ -77,7 +80,11 @@ replace('    else event(10,next_seq(),1,0,0,0,0,"modelos-l1-v1",13);',
 replace('    size_t bytes=sizeof(*record)+record->size;',
         '    if(mos_staging_reference(record,data))return;\n    if(record->kind<64){mos_record_count[record->kind]++;mos_record_bytes[record->kind]+=sizeof(*record)+record->size;}\n    size_t bytes=sizeof(*record)+record->size;')
 replace('        uintptr_t address=(uintptr_t)info->si_addr;',
-        '        uintptr_t address=(uintptr_t)info->si_addr;\n        if(mos_private_fault(address))return;')
+        '        uintptr_t address=(uintptr_t)info->si_addr;\n        int mos_fault=mos_private_fault(address);if(mos_fault){if(mos_fault==2)mos_private_step(address,context);return;}')
+replace('static void trap(int sig,siginfo_t *info,void *context)\n{',
+        'static void trap(int sig,siginfo_t *info,void *context)\n{\n    if(mos_private_trap(context))return;')
+replace('            uint64_t id=image_cpu_view(p->base,p->length);',
+        '            uint64_t id=image_cpu_view(p->base,p->length);mos_uvm_pool(id);')
 replace('static void image_before_doorbell(void);', 'static void image_before_doorbell(void);'+declarations)
 replace('image_host_maps[id]=1;image_host_previous[id]=calloc(bytes,1);',
         'image_host_maps[id]=1;if(!mos_segment_attach(id,address,bytes))image_host_previous[id]=calloc(bytes,1);')

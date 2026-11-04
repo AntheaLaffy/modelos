@@ -24,7 +24,7 @@ struct mos_host_segment {
     size_t owned_pages, private_count, watch_pages;
     uint64_t flush_ns, flush_calls, fence_pages;
     uint64_t pending_scope;
-    int bank;
+    int bank,uvm_pool,watch_policy;
 };
 static struct mos_host_segment mos_segments[8193];
 static size_t mos_small_segments[8193];
@@ -116,16 +116,59 @@ static int mos_segment_attach(uint64_t id, uintptr_t address, size_t bytes)
     return 1;
 }
 
+/* Semaphore-pool VMAs disable both halves if split (uvm_vm_open_semaphore_pool).
+ * Ordinary anonymous pages may be protected individually. NVIDIA VMAs require
+ * a whole-VMA store trap, and only the explicit semaphore pool is eligible. */
+static int mos_private_policy(struct mos_host_segment *s)
+{
+    if(s->watch_policy)return s->watch_policy;
+    FILE *file=fopen("/proc/self/maps","r");if(!file)return 3;
+    char line[2048],permissions[5];int policy=3;
+    while(fgets(line,sizeof(line),file)){
+        unsigned long long lo,hi;
+        if(sscanf(line,"%llx-%llx %4s",&lo,&hi,permissions)!=3)continue;
+        if(s->address<lo || s->address>=hi || s->bytes>hi-s->address)continue;
+        if(permissions[0]=='r' && permissions[1]=='w'){
+            if(strstr(line,"/dev/nvidia"))policy=s->uvm_pool && s->address==lo && s->bytes==hi-lo?2:3;
+            else policy=1;
+        }
+        break;
+    }
+    fclose(file);s->watch_policy=policy;return policy;
+}
 static void mos_private_disarm(struct mos_host_segment *s)
 {
+    if(s->watch_policy==2 && s->watch_pages){
+        syscall(SYS_mprotect,(void *)s->address,s->bytes,PROT_READ|PROT_WRITE);
+        memset(s->write_watch,0,s->pages);memset(s->write_dirty,0,s->pages);s->watch_pages=0;
+        return;
+    }
     for(size_t page=0;page<s->pages;page++)if(s->write_watch[page]){
         syscall(SYS_mprotect,(void *)(s->address+page*4096),4096,PROT_READ|PROT_WRITE);
         s->write_watch[page]=0;s->write_dirty[page]=0;s->watch_pages--;
     }
 }
-/* CPU-write observations are separate from GPU state. A GPU DMA write cannot
- * trigger this handler; complete checkpoints still read all private pages.
- * Keep USERD/GP_PUT under the production recorder's single-store trap. */
+static __thread struct mos_host_segment *mos_private_stepping;
+/* Accepted stores have one contiguous destination of at most 64 bytes.
+ * TF interrupts REP string operations after each iteration. Unknown/XSAVE/
+ * scatter instructions reject the capture rather than guessing a write set. */
+static int mos_private_store(const unsigned char *code)
+{
+    unsigned at=0;
+    while(at<8 && (code[at]==0x66 || code[at]==0x67 || code[at]==0xf0 ||
+          code[at]==0xf2 || code[at]==0xf3 || (code[at]>=0x40 && code[at]<=0x4f)))at++;
+    unsigned op=code[at++];
+    if(op==0xc5){at++;op=code[at++];return op==0x11 || op==0x13 || op==0x17 || op==0x29 || op==0x7e || op==0x7f || op==0xd6 || op==0xe7;}
+    if(op==0xc4){if((code[at]&31)!=1)return 0;at+=2;op=code[at++];return op==0x11 || op==0x13 || op==0x17 || op==0x29 || op==0x7e || op==0x7f || op==0xd6 || op==0xe7;}
+    if(op==0x0f){op=code[at];return op==0x11 || op==0x13 || op==0x17 || op==0x29 || op==0x7e || op==0x7f || op==0xb0 || op==0xb1 || op==0xc0 || op==0xc1 || op==0xd6 || op==0xe7;}
+    return op==0x88 || op==0x89 || op==0xc6 || op==0xc7 || op==0x86 || op==0x87 ||
+        op==0xa4 || op==0xa5 || op==0xaa || op==0xab ||
+        op==0x80 || op==0x81 || op==0x83 || op==0xc0 || op==0xc1 || op==0xd0 || op==0xd1 ||
+        ((op==0xfe || op==0xff) && ((code[at]>>3)&7)<2) ||
+        (op<=0x31 && (op&7)<=1);
+}
+/* CPU writes and GPU DMA state are distinct observations. GPU writes cannot
+ * trigger this handler; complete checkpoints still read all private pages. */
 static int mos_private_fault(uintptr_t address)
 {
     for(unsigned id=1;id<8193;id++){
@@ -135,20 +178,65 @@ static int mos_private_fault(uintptr_t address)
         if(!__atomic_load_n(&s->write_watch[page],__ATOMIC_ACQUIRE) || image_is_userd(address,id))continue;
         __atomic_store_n(&s->write_dirty[page],1,__ATOMIC_RELEASE);
         __atomic_fetch_add(&mos_private_faults,1,__ATOMIC_RELAXED);
+        if(s->watch_policy==2){
+            /* The context is supplied by the existing SIGSEGV hook below. */
+            return 2;
+        }
         if(syscall(SYS_mprotect,(void *)(s->address+page*4096),4096,PROT_READ|PROT_WRITE))_exit(215);
         return 1;
     }
     return 0;
 }
+static void mos_private_step(uintptr_t address,void *context)
+{
+    ucontext_t *uc=context;
+    for(unsigned id=1;id<8193;id++){
+        struct mos_host_segment *s=&mos_segments[id];
+        if(s->watch_policy!=2 || address<s->address || address-s->address>=s->bytes)continue;
+        const unsigned char *code=(void *)uc->uc_mcontext.gregs[REG_RIP];
+        if(mos_private_stepping || stepping || !mos_private_store(code)){
+            fprintf(stderr,"STRATA_CAPTURE_STORE_UNSUPPORTED rip=%llx bytes=%02x%02x%02x%02x\n",
+                (unsigned long long)uc->uc_mcontext.gregs[REG_RIP],code[0],code[1],code[2],code[3]);_exit(216);
+        }
+        size_t page=(address-s->address)/4096;
+        if(page+1<s->pages)__atomic_store_n(&s->write_dirty[page+1],1,__ATOMIC_RELEASE);
+        mos_private_stepping=s;
+        if(syscall(SYS_mprotect,(void *)s->address,s->bytes,PROT_READ|PROT_WRITE))_exit(215);
+        uc->uc_mcontext.gregs[REG_EFL]|=0x100;return;
+    }
+    _exit(216);
+}
+static int mos_private_trap(void *context)
+{
+    struct mos_host_segment *s=mos_private_stepping;if(!s)return 0;
+    ucontext_t *uc=context;uc->uc_mcontext.gregs[REG_EFL]&=~0x100;
+    if(syscall(SYS_mprotect,(void *)s->address,s->bytes,PROT_READ))_exit(215);
+    mos_private_stepping=NULL;return 1;
+}
 static int mos_private_arm(struct mos_host_segment *s,size_t page,uint64_t id)
 {
     uintptr_t address=s->address+page*4096;
-    if(address%4096 || page*4096+4096>s->bytes || image_is_userd(address,id))return 0;
+    if(mos_private_policy(s)!=1 || address%4096 || page*4096+4096>s->bytes || image_is_userd(address,id))return 0;
     install_handlers();
     if(!s->write_watch[page])s->watch_pages++;
     __atomic_store_n(&s->write_watch[page],1,__ATOMIC_RELEASE);
     if(syscall(SYS_mprotect,(void *)address,4096,PROT_READ))_exit(215);
     return 1;
+}
+static void mos_private_arm_pool(struct mos_host_segment *s)
+{
+    if(s->watch_pages || s->owned_pages || s->pending_scope || mos_private_policy(s)!=2)return;
+    install_handlers();
+    for(size_t page=0;page<s->pages;page++)__atomic_store_n(&s->write_watch[page],1,__ATOMIC_RELEASE);
+    s->watch_pages=s->pages;
+    if(syscall(SYS_mprotect,(void *)s->address,s->bytes,PROT_READ))_exit(215);
+}
+static void mos_uvm_pool(uint64_t id)
+{
+    if(!id || id>=8193)return;
+    /* This explicit UVM object is private even when first CUDA context
+     * initialization happens inside the application's first cudaHostAlloc. */
+    mos_segments[id].uvm_pool=1;mos_segments[id].pending_scope=0;
 }
 
 static void mos_segment_retire(uint64_t id)
@@ -364,6 +452,7 @@ static int mos_segment_flush(uint64_t id,uint64_t seq,int full)
             mos_segment_journal_pages++;
         }
     }
+    mos_private_arm_pool(s);
     for(size_t i=0;i<s->pending;i++)s->dirty[s->queue[i]]=0;
     s->pending=0;
     s->flush_calls++;s->flush_ns+=mos_now()-mos_t.start;
@@ -982,4 +1071,11 @@ void modelos_strata_test_flush(void)
 {
     int previous=inside;inside=1;pthread_mutex_lock(&lock);image_flush();pthread_mutex_unlock(&lock);
     mos_output_sync();inside=previous;
+}
+
+void modelos_strata_test_pool(uint64_t id)
+{
+    if(!id || id>=8193 || mos_segments[id].owned_pages)_exit(216);
+    mos_private_disarm(&mos_segments[id]);mos_uvm_pool(id);
+    mos_segments[id].watch_policy=2; /* CPU fixture has no NVIDIA VMA. */
 }
