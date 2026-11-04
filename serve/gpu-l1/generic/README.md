@@ -27,6 +27,11 @@ its tuning environment. Optional `family_cases` in requests.json adds input shap
 gets full references from the original worker before compiling prefill. The family
 records paired prefill/decode programs;
 it must not concatenate independent snapshots with different VA/KV layouts.
+Use `--fresh-reference` when changing the bucket or KV configuration: it warms
+each shape and obtains full outputs from the unmodified worker before capture.
+The resulting `reference-cache.json` can be supplied with `--reference` while
+keeping `--fresh-reference` on a retry of that same profile. A cache from
+another profile is regenerated before it can qualify the image.
 Images and traces remain in `/workspaces/serve`, never in Git. The existing
 SGLang HTTP/SSE client talks through the external framing gateway and the
 in-guest TCP service; every timed output is checked. Image restoration is a

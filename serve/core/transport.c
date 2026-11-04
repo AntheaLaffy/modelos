@@ -13,6 +13,7 @@
 #include <linux/sched/signal.h>
 #include <linux/slab.h>
 #include <linux/wait.h>
+#include <linux/vmalloc.h>
 #include <net/net_namespace.h>
 #include <net/sock.h>
 #include <net/tcp.h>
@@ -125,6 +126,60 @@ int modelos_serve_worker(unsigned int cpu) {
  }
  return 0;
 }
+static bool batch_done(struct connection **group,unsigned count) {
+ for(unsigned i=0;i<count;i++)if(!completion_done(&group[i]->finished))return false;
+ return true;
+}
+/* One HTTP batch is one admission transaction, not staggered independent
+ * prefill calls. Requests still own separate handles, KV and cancellation. */
+static int connection_batch(struct socket *sock,struct wire_header *header,size_t *buffered) {
+ unsigned count=le32_to_cpu(header->arg),bytes=le32_to_cpu(header->id),at=0;
+ struct connection **group=NULL;struct mos_submission *items=NULL;struct mos_handle *handles=NULL;
+ __le32 *body=NULL;bool lost=false;int error=EINVAL;u64 session;
+ if(!count||count>ARRAY_SIZE(connections)||bytes<count*16||bytes>count*(12+MAX_PROMPT*4)||(bytes&3))goto bad;
+ group=kcalloc(count,sizeof(*group),GFP_KERNEL);items=kcalloc(count,sizeof(*items),GFP_KERNEL);
+ handles=kcalloc(count,sizeof(*handles),GFP_KERNEL);body=kvmalloc(bytes,GFP_KERNEL);
+ if(!group||!items||!handles||!body){error=ENOMEM;goto bad;}
+ if(recv_bytes(sock,body,bytes)){error=ECONNRESET;goto bad;}
+ for(unsigned i=0;i<count;i++){
+  if(at+3>bytes/4)goto bad;
+  unsigned id=le32_to_cpu(body[at++]),tokens=le32_to_cpu(body[at++]),budget=le32_to_cpu(body[at++]);
+  if(!id||!tokens||tokens>MAX_PROMPT||tokens>bytes/4-at)goto bad;
+  for(unsigned t=0;t<tokens;t++)((u32 *)body)[at+t]=le32_to_cpu(body[at+t]);
+  items[i]=(struct mos_submission){.prompt=(u32 *)body+at,.id=id,.count=tokens,.budget=budget};at+=tokens;
+  group[i]=kzalloc(sizeof(**group),GFP_KERNEL);if(!group[i]){error=ENOMEM;goto bad;}
+  group[i]->sock=sock;group[i]->id=id;group[i]->persistent=true;init_completion(&group[i]->finished);
+ }
+ if(at!=bytes/4)goto bad;
+ mutex_lock(&core_lock);
+ if(next_session==U64_MAX)error=-EOVERFLOW;
+ else {session=++next_session;error=mos_admit_batch(session,count,items,ktime_get_ns(),handles);}
+ if(!error){for(unsigned i=0;i<count;i++){group[i]->session=session;group[i]->handle=handles[i];connections[handles[i].slot]=group[i];}atomic_add(count,&pending);}
+ mutex_unlock(&core_lock);
+ if(error){error=-error;goto bad;}
+ kfree(items);items=NULL;kfree(handles);handles=NULL;kvfree(body);body=NULL;
+ wake_up_all(&work_wait);*buffered=0;
+ while(!batch_done(group,count)){
+  struct msghdr msg={};struct kvec vec={.iov_base=(char *)header+*buffered,.iov_len=sizeof(*header)-*buffered};
+  int got=kernel_recvmsg(sock,&msg,&vec,1,vec.iov_len,MSG_DONTWAIT);
+  if(got>0){*buffered+=got;if(*buffered<sizeof(*header))continue;
+   if(le32_to_cpu(header->magic)!=MAGIC){lost=true;break;}
+   if(le32_to_cpu(header->op)==1||le32_to_cpu(header->op)==9)break;
+   if(le32_to_cpu(header->op)!=2){lost=true;break;}
+   mutex_lock(&core_lock);for(unsigned i=0;i<count;i++)if(group[i]->id==le32_to_cpu(header->id)&&!completion_done(&group[i]->finished))mos_cancel(group[i]->session,group[i]->handle);mutex_unlock(&core_lock);
+   *buffered=0;wake_up_all(&work_wait);
+  }else if(got==-EAGAIN||got==-EWOULDBLOCK){
+   wait_event_interruptible(*sk_sleep(sock->sk),batch_done(group,count)||!skb_queue_empty_lockless(&sock->sk->sk_receive_queue)||(READ_ONCE(sock->sk->sk_shutdown)&RCV_SHUTDOWN));
+  }else{lost=true;break;}
+ }
+ if(lost){mutex_lock(&core_lock);for(unsigned i=0;i<count;i++)if(!completion_done(&group[i]->finished))mos_cancel(group[i]->session,group[i]->handle);mutex_unlock(&core_lock);wake_up_all(&work_wait);}
+ for(unsigned i=0;i<count;i++){wait_for_completion(&group[i]->finished);kfree(group[i]);}
+ kfree(group);return lost?-ECONNRESET:0;
+bad:
+ frame(sock,19,le32_to_cpu(header->id),error);
+ if(group)for(unsigned i=0;i<count;i++)kfree(group[i]);
+ kfree(group);kfree(items);kfree(handles);kvfree(body);return -error;
+}
 static int connection_main(void *arg) {
  struct socket *sock=arg;struct connection *c=NULL;struct wire_header h;__le32 budget;
  u32 *prompt=NULL,id,count;bool persistent=false,lost=false;size_t buffered=0;int error=EINVAL;
@@ -137,6 +192,7 @@ next:
  if(le32_to_cpu(h.op)==3){send_stats(sock,id);goto out;}
  if(le32_to_cpu(h.op)==4){mutex_lock(&core_lock);error=mos_stop();mutex_unlock(&core_lock);
   frame(sock,error?19:17,id,error?-error:0);goto out;}
+ if(le32_to_cpu(h.op)==9){if(!persistent)goto bad;if(connection_batch(sock,&h,&buffered))goto out;goto next;}
  count=le32_to_cpu(h.arg);
  if(le32_to_cpu(h.op)!=1||!id||!count||count>MAX_PROMPT||recv_bytes(sock,&budget,4))goto bad;
  c=kzalloc(sizeof(*c),GFP_KERNEL);prompt=kmalloc_array(count,sizeof(u32),GFP_KERNEL);

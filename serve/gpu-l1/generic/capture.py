@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Reference-guest capture of coupled production programs in one address space."""
-import argparse,asyncio,importlib.util,json,os,secrets,signal,sys
+import argparse,asyncio,hashlib,importlib.util,json,os,secrets,signal,sys
 from pathlib import Path
 
 async def main():
@@ -40,7 +40,14 @@ async def main():
                 await asyncio.sleep(1)
             extra=fixture.get('family_cases',[])
             cases=[fixture['warmup'],*fixture['capture'],*extra]
-            qualified=json.loads(Path(os.environ['MODELOS_FAMILY_REFERENCE']).read_text())
+            reference_path=os.environ.get('MODELOS_FAMILY_REFERENCE')
+            supplied=json.loads(Path(reference_path).read_text())if reference_path else []
+            current=fixture.get('reference_policy')=='current-worker'
+            profile=hashlib.sha256(json.dumps(dict(version=1,command=command,environment=fixture.get('environment',{}),cases=[dict(input_ids=c['input_ids'],outputs=c.get('outputs',128))for c in cases]),sort_keys=True).encode()).hexdigest()
+            compatible=isinstance(supplied,dict)and supplied.get('profile')==profile
+            if isinstance(supplied,dict)and not compatible and not current:
+                raise ValueError('Reference cache belongs to a different serving profile; use --fresh-reference')
+            qualified=supplied['rows']if compatible else []if current else supplied
             async def request(case,budget):
                 body=dict(model='perf',prompt=case['input_ids'],max_tokens=budget,temperature=0,stream=True,return_token_ids=True,ignore_eos=True)
                 batched=isinstance(case['input_ids'][0],list)
@@ -55,28 +62,52 @@ async def main():
             # Generate the gate with the original worker call, before compiling
             # prefill. Legacy composed-provider corpora need not have identical
             # BF16 reduction semantics and cannot qualify this engine image.
+            if current:
+                # Stabilize the production compiler's shape choices before
+                # obtaining an independent oracle or replaying a cached one.
+                warmed=set()
+                for case in cases:
+                    ids=case['input_ids'];batched=isinstance(ids[0],list)
+                    shape=(len(ids),len(ids[0]))if batched else(1,len(ids))
+                    if shape in warmed:continue
+                    warmed.add(shape)
+                    async with client.post('http://127.0.0.1:8000/flush_cache?timeout=30')as r:assert r.status==200
+                    await request(case,min(3,case.get('outputs',128)))
             unmodified={json.dumps(r['input_ids']):r['output_ids']for r in qualified}
+            budgets={}
+            for i,case in enumerate(cases):
+                signature=json.dumps(case['input_ids']);budget=3 if i==0 else case.get('outputs',len(case.get('output_ids',[]))or 128)
+                budgets[signature]=max(budgets.get(signature,0),budget)
             for i,case in enumerate(cases):
                 signature=json.dumps(case['input_ids'])
-                if signature in unmodified:continue
+                cached=unmodified.get(signature);batched=isinstance(case['input_ids'][0],list)
+                if cached and len(cached[0]if batched else cached)>=budgets[signature]:continue
                 async with client.post('http://127.0.0.1:8000/flush_cache?timeout=30')as r:assert r.status==200
-                budget=3 if i==0 else case.get('outputs',len(case.get('output_ids',[])) or 128)
-                unmodified[signature]=await request(case,budget)
-            for case in fixture['capture']:
-                expected=next(r['output_ids']for r in qualified if r['input_ids']==case['input_ids'])
-                assert unmodified[json.dumps(case['input_ids'])]==expected,'Original engine differs from its qualified reference'
+                unmodified[signature]=await request(case,budgets[signature])
+            if not current:
+                for case in fixture['capture']:
+                    expected=next(r['output_ids']for r in qualified if r['input_ids']==case['input_ids'])
+                    assert unmodified[json.dumps(case['input_ids'])]==expected,'Original engine differs from its qualified reference'
             (run/'unmodified-reference.json').write_text(json.dumps(unmodified))
+            (run/'reference-cache.json').write_text(json.dumps(dict(format='modelos-family-reference-v1',profile=profile,rows=[dict(input_ids=json.loads(k),output_ids=v)for k,v in unmodified.items()])))
             rows=[]
             for i,case in enumerate(cases):
                 async with client.post('http://127.0.0.1:8000/flush_cache?timeout=30')as r:assert r.status==200
-                (run/'phase').write_text('warmup'if i==0 else'case-%d'%i)
                 batched=isinstance(case['input_ids'][0],list)
                 budget=min(3,case.get('outputs',128))
+                if i==1 and fixture.get('verify_initial_prefix'):
+                    (run/'phase').write_text('warmup')
+                    eager=await request(case,budget);expected=unmodified[json.dumps(case['input_ids'])]
+                    assert eager==([t[:budget]for t in expected]if batched else expected[:budget]),('unmodified token gate',i,eager)
+                    async with client.post('http://127.0.0.1:8000/flush_cache?timeout=30')as r:assert r.status==200
+                (run/'phase').write_text('warmup'if i==0 else'case-%d'%i)
                 tokens=await request(case,budget)
                 expected=unmodified[json.dumps(case['input_ids'])]
                 if i:
                     assert tokens==([t[:budget]for t in expected]if batched else expected[:budget]),('stock token gate',i,tokens)
-                rows.append(dict(case,phase='warmup'if i==0 else'case-%d'%i,input_ids=case['input_ids'],output_ids=expected if i else tokens))
+                full_budget=case.get('outputs',128)
+                complete=[t[:full_budget]for t in expected]if batched else expected[:full_budget]
+                rows.append(dict(case,phase='warmup'if i==0 else'case-%d'%i,input_ids=case['input_ids'],output_ids=complete if i else tokens))
                 print('FAMILY_REFERENCE',i,len(tokens),flush=True)
             (run/'reference.json').write_text(json.dumps(rows))
     finally:

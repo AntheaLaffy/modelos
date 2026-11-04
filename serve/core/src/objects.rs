@@ -247,7 +247,26 @@ pub struct Instance<E: Engine> {
     prefix: Option<PrefixCache>,
 }
 impl<E: Engine> Instance<E> {
-    pub fn load(mut image: Image, mut engine: E, policy: Policy) -> Result<Self> {
+    pub fn load(image: Image, engine: E, policy: Policy) -> Result<Self> {
+        let mut storage = core::mem::MaybeUninit::<Self>::uninit();
+        // SAFETY: storage is aligned, writable and uninitialized; load_into
+        // initializes every field before returning success.
+        unsafe {
+            Self::load_into(storage.as_mut_ptr(), image, engine, policy)?;
+            Ok(storage.assume_init())
+        }
+    }
+    /// Initialize persistent Instance storage without a batch-sized stack copy.
+    ///
+    /// # Safety
+    /// `storage` must point to aligned, writable, uninitialized Self storage.
+    /// The caller must exclude readers until this function returns success.
+    pub unsafe fn load_into(
+        storage: *mut Self,
+        mut image: Image,
+        mut engine: E,
+        policy: Policy,
+    ) -> Result<()> {
         if image.state != ImageState::Validated {
             return Err(Error::State);
         }
@@ -272,20 +291,23 @@ impl<E: Engine> Instance<E> {
         let request_slots = (host_slots.min(device_slots) as usize)
             .min(b.max_batch.max(8))
             .min(SLOTS);
-        Ok(Self {
-            image,
-            engine,
-            state: InstanceState::Ready,
-            policy,
-            requests: [None; SLOTS],
-            generations: [0; SLOTS],
-            cursor: 0,
-            last_phase: None,
-            admission_cursor: 0,
-            request_slots,
-            accounting,
-            prefix: None,
-        })
+        core::ptr::addr_of_mut!((*storage).image).write(image);
+        core::ptr::addr_of_mut!((*storage).engine).write(engine);
+        core::ptr::addr_of_mut!((*storage).state).write(InstanceState::Ready);
+        core::ptr::addr_of_mut!((*storage).policy).write(policy);
+        let requests = core::ptr::addr_of_mut!((*storage).requests).cast::<Option<Request>>();
+        let generations = core::ptr::addr_of_mut!((*storage).generations).cast::<u32>();
+        for index in 0..SLOTS {
+            requests.add(index).write(None);
+            generations.add(index).write(0);
+        }
+        core::ptr::addr_of_mut!((*storage).cursor).write(0);
+        core::ptr::addr_of_mut!((*storage).last_phase).write(None);
+        core::ptr::addr_of_mut!((*storage).admission_cursor).write(0);
+        core::ptr::addr_of_mut!((*storage).request_slots).write(request_slots);
+        core::ptr::addr_of_mut!((*storage).accounting).write(accounting);
+        core::ptr::addr_of_mut!((*storage).prefix).write(None);
+        Ok(())
     }
     /// Compatibility layout: one private arena, one immutable 64-token entry.
     pub fn configure_prefix(&mut self, enabled: bool) -> Result<()> {
@@ -528,6 +550,18 @@ impl<E: Engine> Instance<E> {
         }
         self.requests[h.slot as usize].as_mut().unwrap().state = RequestState::Cancelling;
         Ok(())
+    }
+    /// Roll back a serialized admission transaction before any advance/output.
+    pub(crate) fn withdraw_admission(&mut self, session: u64, h: Handle) -> Result<()> {
+        let r = self.request(session, h)?;
+        if r.sequence != 0
+            || !matches!(r.state, RequestState::Admitted | RequestState::Prefill)
+        {
+            return Err(Error::State);
+        }
+        // reserve/prefix restoration is fenced; no transport output exists.
+        self.requests[h.slot as usize].as_mut().unwrap().state = RequestState::Cancelled;
+        self.acknowledge(session, h, 0)
     }
     /// First acknowledge each output; after the last, separately retire the
     /// transport reference. No descriptor/arena reuse while a frame is pending.

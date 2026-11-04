@@ -72,8 +72,8 @@ def main():
                     slot=program['slots'][name];data=state_reader.gpu_bytes(v,before,slot['va'],slot['bytes'])
                     dtype='q'if slot['dtype']=='torch.int64'else'i';values=list(struct.unpack('<'+dtype*(len(data)//struct.calcsize(dtype)),data))
                     record=next(row for row in reference if row['phase']==capture['phase']);unused=list(range(len(rows)));order=[]
-                    for i in range(len(rows)):
-                        length=program['tokens']//len(rows)
+                    for i in range(program['batch']):
+                        length=program['tokens']//program['batch']
                         matches=[r for r in unused if(record['input_ids'][r]==values[i*length:(i+1)*length]if index==0 else rows[r][:2]==[values[i],tokens[i]])]
                         assert matches,(key,'No stock request ordering',i)
                         order.append(matches[0]);unused.remove(matches[0])

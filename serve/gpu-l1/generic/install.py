@@ -86,7 +86,7 @@ def install(root):
         with path.open('rb')as f:return list(hashlib.file_digest(f,'sha256').digest())
     weights=digest(root/'memory.bin');code=digest(root/'state-data.h')
     (core/'core/image.rs').write_text(f'const IMAGE_ID:Identity=Identity{{weights:{weights},code:{code},layout:3,platform:120,adapter:2}};\n'+f'const IMAGE_BOUNDS:Envelope=Envelope{{host:24<<30,device:30<<30,weights_host:12<<30,weights_device:12<<30,request_host:1<<20,request_device:1<<27,max_prompt:{maximum},max_output:128,max_sequence:{sequence},vocab:151936,max_batch:{batch},prefill_quantum:{maximum}}};\n')
-    manifest.update(provider='generic-restore',admission='continuous',reserved_bytes=(manifest['payload_bytes']+4095)//4096*4096,data_phys=0x100000000,snapshot=str(root),source=str(root/'capture'),memory_sha256=bytes(weights).hex(),modules_sha256=bytes(code).hex())
+    manifest.update(provider='generic-restore',admission='continuous',atomic_batch_admission=True,reserved_bytes=(manifest['payload_bytes']+4095)//4096*4096,data_phys=0x100000000,snapshot=str(root),source=str(root/'capture'),memory_sha256=bytes(weights).hex(),modules_sha256=bytes(code).hex())
     (root/'binding.json').write_text(json.dumps(manifest,indent=2)+'\n')
     print('GENERIC_SERVICE_INSTALLED',root,'batch',batch,'programs',len(programs),flush=True)
 

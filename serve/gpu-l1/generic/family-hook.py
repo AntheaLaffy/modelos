@@ -47,6 +47,7 @@ def replay(graph):
     names.update(tensors(runner,'runner',3))
     if kind=='decode':
         cg=runner.decode_cuda_graph_runner;bucket=cg.bs
+        if bucket!=batch.batch_size:return original_replay(graph)
         names.update(tensors(cg.buffers,'buffers',2))
         names.update(tensors(runner.attn_backend,'attention',2))
     key=('%s-%d'%(kind,bucket))+('-%d'%batch.input_ids.numel()if kind=='prefill'else'')
