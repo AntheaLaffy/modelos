@@ -42,6 +42,15 @@ API(cuGraphCreate);API(cuGraphAddChildGraphNode);API(cuGraphInstantiateWithFlags
 API(cuGraphUpload);API(cuGraphLaunch);API(cuEventCreate);API(cuEventRecord);API(cuEventElapsedTime);
 #define LOAD(n) do{*(void **)(&p_##n)=dlsym(library,#n);if(!p_##n)return -ENOSYS;}while(0)
 #define CUDA(call) do{CUresult mos_cuda_result_=(call);if(mos_cuda_result_!=CUDA_SUCCESS){fprintf(stderr,"LINUX_CUDA_FAIL %s status=%d\n",#call,mos_cuda_result_);abort();}}while(0)
+#ifdef MODELOS_LINUX_RUNTIME_BINDINGS
+int modelos_linux_bind(const void *programs,size_t count,size_t element_bytes,const void *table,const void *graph_handles,const void *host_outputs){
+ if(count!=ARRAY_SIZE(generic_programs)||element_bytes!=sizeof(generic_programs[0]))return -EINVAL;
+ const struct generic_program *live=programs;
+ for(size_t i=0;i<count;i++)if(live[i].phase!=generic_programs[i].phase||live[i].batch!=generic_programs[i].batch||live[i].tokens!=generic_programs[i].tokens)return -EINVAL;
+ memcpy(generic_programs,programs,sizeof(generic_programs));memcpy(&generic_table,table,sizeof(generic_table));
+ memcpy(linux_graphs,graph_handles,sizeof(linux_graphs));memcpy(linux_host_outputs,host_outputs,sizeof(linux_host_outputs));return 0;
+}
+#endif
 static CUstream stream;
 static CUgraphExec graphs[ARRAY_SIZE(generic_programs)];
 static CUgraphExec sampler_graphs[ARRAY_SIZE(generic_programs)];

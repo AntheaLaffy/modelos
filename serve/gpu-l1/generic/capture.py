@@ -19,6 +19,7 @@ async def main():
     (hooks/'sitecustomize.py').write_text('import importlib.machinery,importlib.util,sys,runpy\n'+
       's=importlib.machinery.PathFinder.find_spec("sitecustomize",[p for p in sys.path if p!=%r])\n'%str(hooks)+
       'if s is not None:\n m=importlib.util.module_from_spec(s)\n s.loader.exec_module(m)\n'+
+      ('runpy.run_path(%r)\n'%os.environ['MODELOS_COLD_HOOK']if os.environ.get('MODELOS_COLD_HOOK')else'')+
       'runpy.run_path(%r)\n'%str(Path(__file__).with_name('family-hook.py')))
     (run/'phase').write_text('warmup');key=secrets.token_hex(32)
     environment=dict(os.environ,**fixture.get('environment',{}))
@@ -64,6 +65,13 @@ async def main():
                         for choice in json.loads(line[6:]).get('choices',[]):tokens[choice['index']].extend(choice.get('token_ids')or[])
                 assert all(len(t)==budget for t in tokens)
                 return tokens if batched else tokens[0]
+            if fixture.get('cold_control'):
+                assert compatible,'Cold control needs the prebuilt independent worker reference'
+                selected=[];shapes=set()
+                for case in cases[1:]:
+                    ids=case['input_ids'];shape=(len(ids),len(ids[0]))if isinstance(ids[0],list)else(1,len(ids))
+                    if shape not in shapes:selected.append(case);shapes.add(shape)
+                cases=[cases[0],*selected]
             # Generate the gate with the original worker call, before compiling
             # prefill. Legacy composed-provider corpora need not have identical
             # BF16 reduction semantics and cannot qualify this engine image.

@@ -38,6 +38,10 @@ def linux_wait(context):
         while not(root/'linux-start.json').exists():time.sleep(.1)
         command=json.loads((root/'linux-start.json').read_text())
         library=ctypes.CDLL(command['library']);library.modelos_linux_serve.argtypes=[ctypes.c_void_p]
+        if command.get('bind_live'):
+            import importlib.util
+            spec=importlib.util.spec_from_file_location('cold_linux_bind',Path(__file__).with_name('linux-prepare.py'));binding=importlib.util.module_from_spec(spec);spec.loader.exec_module(binding)
+            binding.bind_live(library,root)
         status=library.modelos_linux_serve(context)
         (root/'linux-stopped.json').write_text(json.dumps(dict(status=status)))
     except BaseException as error:(root/'linux-stopped.json').write_text(json.dumps(dict(error=repr(error))))
