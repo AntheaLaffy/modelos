@@ -1,0 +1,49 @@
+# Cold start and restart over text TCP
+
+Qwen3-0.6B BF16; B1, 128 input tokens and one generated token. The same
+text HTTP/SSE client includes server tokenization and detokenization. Every
+first token matches the independently recorded stock-worker ID, and its text
+matches the reference prefix: **30/30 first-token gates**. This does not gate
+a complete 128-token generation. Artifacts are on the explicitly authorized
+local disk tier; CPU service components are compiled before timing.
+
+Seconds below are medians [min–max], three fresh guests per cell. A warm
+process cell has six samples, one fresh process/context restart within each
+cold/hot-file guest; native has no user-space service process to restart.
+
+| Boundary or cold-guest component, seconds | ModelOS | Same-kernel Rust/Linux | Stock SGLang |
+|---|---:|---:|---:|
+| Cold artifact pages, fresh guest | 10.133 [9.986–10.827] | 37.751 [37.676–42.902] | 64.057 [63.226–64.911] |
+| Hot artifact pages, fresh guest | 9.635 [9.581–9.732] | 37.750 [37.704–38.769] | 63.375 [62.474–63.396] |
+| Guest retained, fresh process and CUDA context | N/A | 25.013 [25.008–25.039] | 50.638 [50.068–50.977] |
+| Driver / RM interval (approximate) | 2.724 | 2.778 | 2.765 |
+| Weight load / image-state restore | 1.951 | 1.021 | 4.432 |
+| Decode graph factory | restore only | 4.144 | 22.277 |
+| First HTTP request → first token | 0.008 | 0.005 | 0.448 |
+| Boot, host staging and remaining service setup | 5.453 | 29.758 | 33.929 |
+
+Guest timing starts immediately before QEMU Popen and ends at the first SSE
+token: VFIO reset, QEMU staging and firmware are included. Cold advises only
+this lane’s local image/weight pages DONTNEED; executable, firmware and kernel
+caches are retained. This is not a whole-host power-cycle result. Warm guest
+retains file pages but recreates driver/context. Warm process starts at the
+parent’s restart acknowledgement and includes teardown, imports and a new
+CUDA context, while retaining the guest driver and caches.
+
+The Linux Rust control uses the same production SGLang kernels, retained
+graphs, input/KV adapter and Rust Image/Instance/Request core as the native
+image. It rebuilds live production graphs through the existing SGLang factory;
+native restores an ahead-of-time capture. This is an artifact/startup comparison,
+not an isolated OS speedup. The historical 0.405 s process restart used the
+Alpin hybrid control and is not this configuration.
+
+Native driver/restore phases use existing NVRM and IMAGE printk intervals.
+Linux uses the stock module-load interval and cheap ModelRunner method wall
+timers. Decode-graph durations are read from the completed worker log after
+the forwarding pipe drains; readiness can precede that drain. Residuals include
+QEMU/firmware, Python imports, tokenizer, prefill graph factory and adapter setup.
+The phases are approximate, and separately computed medians need not sum.
+
+The largest native residual is 5.453 s, ahead of RM (2.724 s) and state restore
+(1.951 s). The next trial removes the QEMU loader’s redundant snapshot copy
+using a read-only file-backed snapshot at its original physical address.

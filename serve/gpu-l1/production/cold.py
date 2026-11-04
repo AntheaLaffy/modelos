@@ -22,7 +22,7 @@ import requests
 HERE=Path(__file__).resolve().parent;REPO=HERE.parents[2];PYTHON='/workspaces/venvs/perf-sglang/bin/python'
 sys.path.insert(0,str(REPO/'serve/kernels'))
 from guest import DEVICES,STOP,devices,mark_guest,stop_gpu
-from image_platform import OVMF_CODE,OVMF_VARS,REFERENCE_KERNEL
+from image_platform import OVMF_CODE,OVMF_VARS,REFERENCE_KERNEL,snapshot_ram_arguments
 from qemu_net import qemu_environment
 
 def module(name,path):
@@ -77,9 +77,9 @@ def phases(system,run,lines,events,total,request):
   weights=elapsed('load_model');graph=elapsed('init_cuda_graphs')
  return dict(driver_or_rm_s=driver,weight_or_image_restore_s=weights,decode_graph_factory_s=graph,first_request_s=request['ttft_s'],boot_and_service_residual_s=None if driver is None or weights is None else total-driver-weights-request['ttft_s']-(graph or 0),phase_boundary='existing NVRM/IMAGE printk intervals on native; stock module interval plus ModelRunner method timers on Linux; residual includes VM/image staging, tokenizer and other factory work')
 
-def guest(job,config,system,repeat,warm):
+def guest(job,config,system,repeat,warm,variant='loader'):
  assert not STOP.exists() and devices()[DEVICES[0]]['vendor']=='0x10de','GPU unavailable before cold guest'
- run=job/f'{system}-{repeat}-{"warm" if warm else "cold"}'
+ run=job/f'{system}-{repeat}-{"warm" if warm else "cold"}-{variant}'
  (job/'current-run').write_text(str(run)+'\n');(job/'current-system').write_text(system+'\n')
  run.mkdir();binding=json.loads(Path(config['image'],'binding.json').read_text());tier=Path(config['tier']);port=free_port();control=free_port()
  shutil.copyfile(OVMF_VARS,run/'vars.fd');monitor=run/'qmp.sock'
@@ -89,6 +89,10 @@ def guest(job,config,system,repeat,warm):
   command+=['-append',f'console=ttyS0,115200 earlyprintk=serial,ttyS0,115200 keep_bootcon printk.time=1 panic=-1 efi=noruntime ip=10.0.2.15::10.0.2.2:255.255.255.0:modelos:eth0:off memmap={binding["reserved_bytes"]//1024}K$0x100000000 memmap={(binding["text_asset_bytes"]+4095)//4096*4}K$0x{binding["text_asset_phys"]:x}','-device',f'loader,file={tier}/memory.bin,addr={binding["data_phys"]},force-raw=on','-device',f'loader,file={tier}/hf/tokenizer.json,addr={binding["text_asset_phys"]},force-raw=on','-netdev',f'user,id=n,hostfwd=tcp:127.0.0.1:{port}-:8000,hostfwd=tcp:127.0.0.1:{control}-:7373','-device','virtio-net-pci,netdev=n']
  else:
   command+=['-append','console=ttyS0 panic=-1 efi=noruntime','-initrd',str(job/'init.cpio.gz'),'-netdev',f'user,id=n,hostfwd=tcp:127.0.0.1:{port}-:{8001 if system=="linux"else 8000}','-device','virtio-net-pci,netdev=n','-virtfs','local,path=/workspaces/build/perf/root,mount_tag=perfroot,security_model=none,readonly=on','-virtfs','local,path=/workspaces,mount_tag=workspace,security_model=none','-virtfs',f'local,path={tier},mount_tag=disk-tier,security_model=none,readonly=on']
+ if system=='modelos' and variant=='mapped':
+  loader=next(i for i,v in enumerate(command)if v.startswith('loader,file=')and'/memory.bin,'in v)
+  del command[loader-1:loader+1]
+  command+=snapshot_ram_arguments(tier/'memory.bin',binding['payload_bytes'])
  for pci in DEVICES:command+=['-device','vfio-pci,host='+pci]
  if not warm:
   for file in ([tier/'memory.bin',tier/'hf/tokenizer.json']if system=='modelos'else list((tier/'hf').glob('*.safetensors'))):
@@ -112,7 +116,7 @@ def guest(job,config,system,repeat,warm):
     if time.monotonic()-started>30 and devices()[DEVICES[0]]['vendor']=='0xffff':stop_gpu(run,'cold HTTP readiness');raise RuntimeError('GPU vendor 0xffff')
     assert time.monotonic()<deadline,'Cold public HTTP readiness timeout';time.sleep(.01)
    observed_ready=time.monotonic();request=first_token(port,config['case']);origin=started if stage==0 else restart
-   row=dict(system=system,repeat=repeat,kind=('warm-process'if stage else'warm-guest'if warm else'cold-guest'),seconds=request['first']-origin,request=request,ready_to_first_s=request['first']-observed_ready,token_gate='1/1',boundary='guest Popen to first exact HTTP/SSE token; text tokenizer/detokenizer included'if stage==0 else'parent ACK through SIGKILL/new process/fresh CUDA context to first exact HTTP/SSE token; driver and file/compiler caches retained')
+   row=dict(system=system,variant=variant,repeat=repeat,kind=('warm-process'if stage else'warm-guest'if warm else'cold-guest'),seconds=request['first']-origin,request=request,ready_to_first_s=request['first']-observed_ready,token_gate='1/1',boundary='guest Popen to first exact HTTP/SSE token; text tokenizer/detokenizer included'if stage==0 else'parent ACK through SIGKILL/new process/fresh CUDA context to first exact HTTP/SSE token; driver and file/compiler caches retained')
    if stage==0:row['phases']=phases(system,run,lines,events,row['seconds'],request)
    rows.append(row);save(run/'progress.json',dict(rows=rows));print('COLD_HTTP_ROW',json.dumps(row),flush=True)
    if system!='modelos':restart=time.monotonic();(run/f'done-{stage}').touch()
@@ -128,6 +132,10 @@ def guest(job,config,system,repeat,warm):
   if after[DEVICES[0]]['vendor']=='0xffff':stop_gpu(run,'after cold HTTP guest');raise RuntimeError('GPU vendor 0xffff')
  if system=='modelos':
   text=''.join(line for _,line in lines);assert 'L1_RM_CONTEXT cpl=0 mm=none'in text,'native CPL/mm gate absent'
+ # The capture worker forwards Python output asynchronously. Finalize method
+ # timers after shutdown has drained its pipe, rather than at HTTP readiness.
+ rows[0]['phases']=phases(system,run,lines,events,rows[0]['seconds'],rows[0]['request'])
+ save(run/'progress.json',dict(rows=rows))
  return rows
 
 def execute(job):
@@ -135,9 +143,10 @@ def execute(job):
  try:
   assert not STOP.exists()and devices()[DEVICES[0]]['vendor']=='0x10de'
   for repeat in range(3):
-   for system in ['modelos','linux','sglang']:
+   for system in (['modelos','linux']if config.get('mapped_snapshot_trial')else['modelos','linux','sglang']):
     for warm in [False,True]:
-     result['rows']+=guest(job,config,system,repeat,warm);save(job/'progress.json',result)
+     for variant in (['loader','mapped']if system=='modelos'and config.get('mapped_snapshot_trial')else['loader']):
+      result['rows']+=guest(job,config,system,repeat,warm,variant);save(job/'progress.json',result)
   result['pass_']=True
  except BaseException as error:
   import traceback
@@ -157,7 +166,7 @@ def submit(args):
     shutil.copyfile(original,target)
     with target.open('rb')as f:os.fsync(f.fileno())
   case=json.loads(args.text_reference.read_text())[0]
-  config=dict(source_commit=revision,image=str(args.image.resolve()),tier=str(tier),reference_cache=str(args.reference_cache.resolve()),case=dict(text=case['text'],output_ids=case['output_ids'],output_text=case['output_text']))
+  config=dict(mapped_snapshot_trial=args.mapped_snapshot_trial,source_commit=revision,image=str(args.image.resolve()),tier=str(tier),reference_cache=str(args.reference_cache.resolve()),case=dict(text=case['text'],output_ids=case['output_ids'],output_text=case['output_text']))
   for name in ['cache/triton','cache/inductor','config','tmp']:(job/name).mkdir(parents=True)
   shutil.copyfile(args.config/'command.json',job/'config/command.json');fixture=json.loads((args.config/'requests.json').read_text());fixture.update(cold_control=True,linux_service=True,reference_policy='current-worker',family_output_dma=True,family_joined_graph=False);save(job/'config/requests.json',fixture);save(job/'job.json',config)
   os.environ['MODELOS_TEXT_RUNTIME']=str(args.runtime.resolve())
@@ -179,7 +188,7 @@ def submit(args):
 
 if __name__=='__main__':
  p=argparse.ArgumentParser(description=__doc__);s=p.add_subparsers(dest='action',required=True)
- q=s.add_parser('submit');q.add_argument('--image',type=Path,required=True);q.add_argument('--runtime',type=Path,required=True);q.add_argument('--template-worker',type=Path,required=True);q.add_argument('--config',type=Path,required=True);q.add_argument('--reference-cache',type=Path,required=True);q.add_argument('--text-reference',type=Path,required=True);q.add_argument('--output',type=Path,required=True)
+ q=s.add_parser('submit');q.add_argument('--mapped-snapshot-trial',action='store_true');q.add_argument('--image',type=Path,required=True);q.add_argument('--runtime',type=Path,required=True);q.add_argument('--template-worker',type=Path,required=True);q.add_argument('--config',type=Path,required=True);q.add_argument('--reference-cache',type=Path,required=True);q.add_argument('--text-reference',type=Path,required=True);q.add_argument('--output',type=Path,required=True)
  q=s.add_parser('run');q.add_argument('job',type=Path)
  a=p.parse_args()
  if a.action=='run':raise SystemExit(execute(a.job))

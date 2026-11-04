@@ -288,3 +288,8 @@ with three runs per condition and a frozen worker-qualified ShareGPT subset.
 Exact mismatches remain zero-goodput failures; the experiment is numerically
 unqualified, and client-dispatch outliers prevent attributing P99.9 to the guest
 OS. Cold start and restart are the next axis.
+
+The first [cold/restart text TCP table](COLD.md) is complete with 30/30 first-token
+gates. Linux rebuilds live production graphs while native restores a capture;
+that startup/artifact difference is not an isolated OS result. Next, remove
+native snapshot staging from the largest remaining startup interval.
