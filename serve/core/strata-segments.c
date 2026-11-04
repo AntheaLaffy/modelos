@@ -18,6 +18,9 @@ struct mos_host_segment {
     uint64_t *file_offset;
     uint16_t *owned;
     uint32_t *private_pages;
+    uint32_t *private_slot;
+    unsigned char *private_previous,*private_valid;
+    size_t private_shadow_bytes;
     size_t owned_pages, private_count;
     uint64_t pending_scope;
     int bank;
@@ -30,6 +33,7 @@ static __thread uint64_t mos_host_scope_epoch;
 static uint64_t mos_host_next_epoch;
 static uint64_t mos_segment_shadow_bytes, mos_segment_bank_bytes;
 static uint64_t mos_segment_shadow_peak;
+static uint64_t mos_private_shadow_bytes;
 static uint64_t mos_segment_journal_pages, mos_segment_checkpoint_pages;
 static uint64_t mos_segment_reference_pages, mos_segment_reference_bytes, mos_segment_payload_bytes;
 static struct { char path[1024]; uint64_t bytes; } mos_files[128];
@@ -56,14 +60,15 @@ static int mos_segment_attach(uint64_t id, uintptr_t address, size_t bytes)
      * also need journals: aggregate full shadows/scans would recreate the
      * original problem even though each buffer is below the bank threshold. */
     if (bytes < MOS_BANK_MIN && !(explicit_host && bytes >= (1ULL<<20))) {
-        if (mos_segment_shadow_bytes + bytes > MOS_MUTABLE_LIMIT) {
+        if (mos_segment_shadow_bytes + mos_private_shadow_bytes + bytes > MOS_MUTABLE_LIMIT) {
             event(9,next_seq(),address,bytes,id,-1,E2BIG,NULL,0);
             _exit(201);
         }
         mos_segment_shadow_bytes += bytes;
         if (id>=8193) _exit(202);
         mos_small_segments[id]=bytes;
-        if(mos_segment_shadow_bytes>mos_segment_shadow_peak)mos_segment_shadow_peak=mos_segment_shadow_bytes;
+        if(mos_segment_shadow_bytes+mos_private_shadow_bytes>mos_segment_shadow_peak)
+            mos_segment_shadow_peak=mos_segment_shadow_bytes+mos_private_shadow_bytes;
         return 0;
     }
     if (id >= 8193) _exit(202);
@@ -77,7 +82,8 @@ static int mos_segment_attach(uint64_t id, uintptr_t address, size_t bytes)
     s->file_offset=calloc(s->pages,sizeof(*s->file_offset));
     s->owned=calloc(s->pages,sizeof(*s->owned));
     s->private_pages=calloc(s->pages,sizeof(*s->private_pages));
-    if (!s->hash||!s->queue||!s->dirty||!s->known||!s->gpu_output||!s->file||!s->file_offset||!s->owned||!s->private_pages) _exit(203);
+    s->private_slot=calloc(s->pages,sizeof(*s->private_slot));
+    if (!s->hash||!s->queue||!s->dirty||!s->known||!s->gpu_output||!s->file||!s->file_offset||!s->owned||!s->private_pages||!s->private_slot) _exit(203);
     s->pending_scope=explicit_host?mos_host_scope_epoch:0;
     /* A CUDA host allocation can initialize unrelated driver semaphore pools.
      * Only the actual returned range, not its surrounding call, is owned. */
@@ -87,6 +93,17 @@ static int mos_segment_attach(uint64_t id, uintptr_t address, size_t bytes)
     if (!s->pending_scope && bytes>MOS_MUTABLE_LIMIT) {
         event(9,next_seq(),address,bytes,id,-1,ENOTSUP,NULL,0);
         _exit(204);
+    }
+    if(!s->pending_scope && s->private_count){
+        s->private_shadow_bytes=s->private_count*4096;
+        if(mos_segment_shadow_bytes+mos_private_shadow_bytes+s->private_shadow_bytes>MOS_MUTABLE_LIMIT)_exit(204);
+        s->private_previous=malloc(s->private_shadow_bytes);
+        s->private_valid=calloc(s->private_count,1);
+        if(!s->private_previous || !s->private_valid)_exit(203);
+        for(size_t p=0;p<s->private_count;p++)s->private_slot[s->private_pages[p]]=(uint32_t)p+1;
+        mos_private_shadow_bytes+=s->private_shadow_bytes;
+        uint64_t total=mos_segment_shadow_bytes+mos_private_shadow_bytes;
+        if(total>mos_segment_shadow_peak)mos_segment_shadow_peak=total;
     }
     return 1;
 }
@@ -100,6 +117,8 @@ static void mos_segment_retire(uint64_t id)
     free(s->hash);free(s->queue);free(s->dirty);free(s->known);free(s->gpu_output);
     free(s->file);free(s->file_offset);
     free(s->owned);free(s->private_pages);
+    mos_private_shadow_bytes-=s->private_shadow_bytes;
+    free(s->private_slot);free(s->private_previous);free(s->private_valid);
     memset(s,0,sizeof(*s));
 }
 
@@ -225,11 +244,21 @@ static void mos_segment_page(uint64_t id,size_t page,uint64_t seq,int full)
     struct mos_host_segment *s=&mos_segments[id];
     size_t offset=page*4096;
     unsigned n=s->bytes-offset<4096?s->bytes-offset:4096;
+    unsigned slot=s->private_slot[page];
+    unsigned char *previous=slot && s->private_previous?s->private_previous+(size_t)(slot-1)*4096:NULL;
+    /* Like the production recorder's bounded private shadow, compare pinned
+     * driver pages directly. Application banks never have this byte shadow.
+     * The recorder lock excludes their munmap/retirement path. */
+    if(previous && s->private_valid[slot-1] && s->known[page] &&
+       !memcmp(previous,(void *)(s->address+offset),n))return;
     unsigned char data[4096];
     int signal=probe_page(data,(void *)(s->address+offset),n);
     if (signal) {probing=0;event(9,seq,s->address+offset,n,id,-1,signal,NULL,0);_exit(205);}
     uint64_t hash=image_hash(data,n);
-    if (s->known[page] && s->hash[page]==hash) return;
+    if (s->known[page] && s->hash[page]==hash) {
+        if(previous){memcpy(previous,data,n);s->private_valid[slot-1]=1;}
+        return;
+    }
     if (full && s->known[page] && !s->dirty[page] && !s->gpu_output[page] && s->owned[page]) {
         event(9,seq,s->address+offset,n,id,-1,ENODATA,NULL,0);
         fprintf(stderr,"STRATA_CAPTURE_UNJOURNALED bank=%llu address=%llx offset=%zu bytes=%u file=%u old=%llx new=%llx\n",
@@ -248,6 +277,7 @@ static void mos_segment_page(uint64_t id,size_t page,uint64_t seq,int full)
         else event(19,seq,s->address+offset,id,offset,n,0,NULL,0);
     } else {event(23,seq,s->address+offset,id,offset,0,0,data,n);mos_segment_payload_bytes+=n;}
     s->known[page]=1;s->hash[page]=hash;
+    if(previous){memcpy(previous,data,n);s->private_valid[slot-1]=1;}
 }
 
 static int mos_segment_flush(uint64_t id,uint64_t seq,int full)
@@ -724,17 +754,35 @@ static void mos_host_reindex(uint64_t epoch)
         if(!s->bytes)continue;
         if(mos_host_refresh[id] || (epoch && s->pending_scope==epoch)){
             s->private_count=0;
-            for(size_t p=0;p<s->pages;p++)
-                if(!s->owned[p])s->private_pages[s->private_count++]=(uint32_t)p;
+            for(size_t p=0;p<s->pages;p++){
+                s->private_slot[p]=0;
+                if(!s->owned[p]){
+                    s->private_pages[s->private_count++]=(uint32_t)p;
+                    s->private_slot[p]=(uint32_t)s->private_count;
+                }
+            }
             s->bank=s->owned_pages!=0;
             if(s->pending_scope==epoch)s->pending_scope=0;
-            mos_host_refresh[id]=0;
+            mos_host_refresh[id]=2;
         }
         if(!s->pending_scope)private_bytes+=s->private_count*4096;
     }
     if(private_bytes>MOS_MUTABLE_LIMIT){
         fprintf(stderr,"STRATA_CAPTURE_PRIVATE_LIMIT bytes=%llu\n",(unsigned long long)private_bytes);
         _exit(204);
+    }
+    for(unsigned id=1;id<8193;id++)if(mos_host_refresh[id]==2){
+        struct mos_host_segment *s=&mos_segments[id];
+        mos_private_shadow_bytes-=s->private_shadow_bytes;
+        free(s->private_previous);free(s->private_valid);
+        s->private_shadow_bytes=s->pending_scope?0:s->private_count*4096;
+        s->private_previous=s->private_shadow_bytes?malloc(s->private_shadow_bytes):NULL;
+        s->private_valid=s->private_shadow_bytes?calloc(s->private_count,1):NULL;
+        if(s->private_shadow_bytes && (!s->private_previous || !s->private_valid))_exit(203);
+        mos_private_shadow_bytes+=s->private_shadow_bytes;
+        uint64_t total=mos_segment_shadow_bytes+mos_private_shadow_bytes;
+        if(total>mos_segment_shadow_peak)mos_segment_shadow_peak=total;
+        mos_host_refresh[id]=0;
     }
 }
 static void mos_host_change(uintptr_t address,size_t bytes,int add)
