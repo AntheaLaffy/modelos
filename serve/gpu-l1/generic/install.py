@@ -53,9 +53,10 @@ def install(root):
       'enum {'+','.join('GENERIC_'+r for r in ROLES)+',GENERIC_ROLES};',
       'struct generic_slot {unsigned allocation,width;NvU64 offset;unsigned elements;};',
       'struct generic_reset {NvU64 va;unsigned char before[8];};',
-      'struct generic_program {unsigned phase,batch,tokens,first,count,reset_first,resets;struct generic_slot output,device_output,inputs[GENERIC_ROLES];};',
+      'struct generic_program {unsigned phase,batch,tokens,first,count,reset_first,resets,patch_first,patches,resident;struct generic_slot output,device_output,inputs[GENERIC_ROLES];};',
+      'struct generic_patch {unsigned write,offset,bytes;};',
       'static const struct generic_slot generic_table='+bind(table)+';']
-    resets=[];programs=[]
+    resets=[];programs=[];patches=[]
     for p in manifest['programs']:
         inputs=[]
         for role,suffixes in ROLES.items():
@@ -63,8 +64,10 @@ def install(root):
             value=slot_find(p['slots'],suffixes,prefixes,role in ['IDS','POSITIONS','CACHES','LENGTHS','REQUESTS']or(p['kind']=='decode'and role in ['INDPTR','INDICES','SPLITS']))
             inputs.append(bind(value))
         first=len(resets);resets+=p['resets']
-        programs.append('{%d,%d,%d,%d,%d,%d,%d,%s,%s,{%s}}'%(p['kind']=='decode',p['batch'],p['tokens'],p['first'],p['count'],first,len(p['resets']),bind(p['output']),bind(p.get('device_output',p['output'])),','.join(inputs)))
+        patch_first=len(patches);patches+=p.get('resident_updates',[])
+        programs.append('{%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%s,%s,{%s}}'%(p['kind']=='decode',p['batch'],p['tokens'],p['first'],p['count'],first,len(p['resets']),patch_first,len(patches)-patch_first,bool(p.get('joined_graph')),bind(p['output']),bind(p.get('device_output',p['output'])),','.join(inputs)))
     lines+=['static const struct generic_reset generic_resets[]={'+','.join('{%dULL,{%s}}'%(r['va'],','.join(map(str,bytes.fromhex(r['before']))))for r in resets)+'};',
+            'static const struct generic_patch generic_patches[]={'+','.join('{%d,%d,%d}'%(p['write'],p['offset'],p['bytes'])for p in patches)+'};',
             'static const struct generic_program generic_programs[]={'+','.join(programs)+'};']
     sys.path.insert(0,str(REPO/'serve/gpu-l1/production'));from split_plan import uniform
     lines+=['static const unsigned char generic_uniform[GENERIC_SLOTS+1][GENERIC_SEQUENCE+1]={'+','.join('{'+','.join(str(max(1,uniform(n,b,config['cores'],config['max_splits'],config['heads'],config['kv_heads'])))for n in range(sequence+1))+'}'for b in range(1,slots+1))+'};']

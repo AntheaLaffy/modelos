@@ -9,6 +9,31 @@ static bool generic_bar_output;
 static int __init generic_bar_arg(char *s){generic_bar_output=!strcmp(s,"1");return 1;}
 __setup("modelos_generic_bar_output=",generic_bar_arg);
 static unsigned generic_first;
+static const struct generic_program *generic_resident_program;
+/* One recorded CUDA whole-graph publication. Its immutable bytes stay at the
+ * captured VAs; only bytes observed changing after execution are reset. */
+static u64 generic_prepare(const struct generic_program *p)
+{
+ if(!p->resident)return 0;
+ u64 start=state_profile.enabled?ktime_get_ns():0;
+ const struct state_submission *submission=&state_submissions[generic_first+p->first];
+ if(generic_resident_program!=p){
+  for(unsigned i=0;i<submission->chunks;i++){
+   const struct state_chunk *chunk=&state_stream_chunks[submission->first+i];
+   if(!state_queue_allocation(chunk->allocation))state_copy_host_chunk(generic_payload,chunk);
+  }
+  generic_resident_program=p;
+ }
+ for(unsigned i=0;i<p->patches;i++){
+  const struct generic_patch *patch=&generic_patches[p->patch_first+i];
+  const struct state_chunk *original=&state_stream_chunks[submission->first+patch->write];
+  if(state_queue_allocation(original->allocation))continue;
+  struct state_chunk chunk=*original;chunk.offset+=patch->offset;chunk.source+=patch->offset;chunk.bytes=patch->bytes;
+  state_copy_host_chunk(generic_payload,&chunk);
+ }
+ if(!start)return 0;
+ u64 elapsed=ktime_get_ns()-start;state_profile.launch_ns+=elapsed;return elapsed;
+}
 static u32 generic_owner[GENERIC_SLOTS],generic_prompts[GENERIC_SLOTS][GENERIC_MAX_PROMPT];
 static NvU64 generic_values[GENERIC_MAX_TOKENS],generic_positions[GENERIC_MAX_TOKENS],generic_caches[GENERIC_MAX_TOKENS];
 static NvU64 generic_lengths[GENERIC_SLOTS],generic_rows[GENERIC_SLOTS],generic_offsets[GENERIC_SLOTS+1],generic_indices[GENERIC_SLOTS*GENERIC_SEQUENCE];
@@ -56,6 +81,7 @@ static int generic_execute(unsigned phase,unsigned count,const struct mos_work *
  unsigned length=phase?0:work[0].count,cursor=0;
  const struct generic_program *p=generic_choose(phase,count,length);
  if(!p)return -EINVAL;
+ u64 prepared=generic_prepare(p);
  for(unsigned row=0;row<p->batch;row++){
   bool live=row<count;unsigned owner=live?work[row].handle.slot:0;
   if(live&&(owner>=GENERIC_SLOTS||generic_owner[owner]!=work[row].request))return -EINVAL;
@@ -110,10 +136,10 @@ static int generic_execute(unsigned phase,unsigned count,const struct mos_work *
  }
  wmb();
  for(unsigned i=0;i<p->count;i++){
-  NV_STATUS s=state_replay_submission(&generic_context,generic_payload,&state_submissions[generic_first+p->first+i]);
+  NV_STATUS s=state_replay_prepared(&generic_context,generic_payload,&state_submissions[generic_first+p->first+i],!p->resident);
   if(s!=NV_OK){pr_err("GENERIC_PROGRAM_FAIL phase=%u batch=%u submission=%u status=%x\n",phase,p->batch,i,s);return -EIO;}
  }
- u64 elapsed=ktime_get_ns()-start;generic_calls[phase][p->batch]++;
+ u64 elapsed=ktime_get_ns()-start+prepared;generic_calls[phase][p->batch]++;
  if(phase)generic_decode_ns+=elapsed;else generic_prefill_ns+=elapsed;
  if(generic_accounting){u64 gpu_end=state_gpu_time(&generic_context);generic_account[1+phase]++;if(gpu_start&&gpu_end>=gpu_start&&gpu_end-gpu_start<5ULL*NSEC_PER_SEC){generic_account[8]+=gpu_end-gpu_start;generic_account[14+phase]+=gpu_end-gpu_start;generic_account[9]++;}}
  if(generic_accounting&&generic_account[1]+generic_account[2]==1&&!generic_account[9])pr_info("IMAGE_PROFILE_TIMER_INVALID first=%llu last=%llu mapped=%u\n",state_profile.first_gpu,state_profile.last_gpu,!!state_profile.timer);
@@ -123,7 +149,7 @@ static int generic_execute(unsigned phase,unsigned count,const struct mos_work *
   out[row]=output->width==8?readq(generic_pointer(output)+8*row):readl(generic_pointer(output)+4*row);
   if(out[row]>=151936)return -EIO;
  }
- if(generic_accounting){generic_account[6]+=ktime_get_ns()-output_start;generic_account[3+phase]+=ktime_get_ns()-start;}
+ if(generic_accounting){generic_account[6]+=ktime_get_ns()-output_start;generic_account[3+phase]+=ktime_get_ns()-start+prepared;}
  return 0;
 }
 int mos_engine_load(void){return modelos_l1_serving()&&!current->mm?0:-ENODEV;}

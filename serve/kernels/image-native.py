@@ -53,6 +53,8 @@ def submission_data(run,image,state,selected,mappings):
     path=run/'streams.json'
     if not path.exists():return ['#define STATE_HAS_SUBMISSIONS 0']
     stream=json.loads(path.read_text())
+    spec=importlib.util.spec_from_file_location('native_completion_reader',Path(__file__).with_name('image-stream.py'))
+    completion_reader=importlib.util.module_from_spec(spec);spec.loader.exec_module(completion_reader)
     used={s['channel'] for s in stream['launches']}
     contexts={r['handle']:struct.unpack_from('<I',bytes.fromhex(r['params']),24)[0]
               for r in stream['resources'] if r['cls']==0xc96f}
@@ -88,12 +90,11 @@ def submission_data(run,image,state,selected,mappings):
                 data=bytes.fromhex(e['bytes']);a,o=gpu(e['address'],len(data));write(a,o,data)
             entry_source=payload.tell()
             payload.write(b''.join(bytes.fromhex(e['entry']) for e in s['entries']))
-            last=bytes.fromhex(s['entries'][-1]['bytes'])
-            # Observe the copied compute SET_REPORT_SEMAPHORE A-D (SDK clcdc0.h).
-            # This reads its completion contract; no packet/QMD is regenerated.
-            header,hi,lo,value,flags=struct.unpack('<5I',last[-20:])
-            assert header==0x200426c0 and not flags&11, ('Unsupported completion packet',hex(header),hex(flags))
-            a,o=gpu(((hi&0x1ffffff)<<32)|lo,16)
+            copy_engine=any(r['parent']==s['channel']and r['cls']==0xcab5 for r in stream['resources'])
+            completion=completion_reader.completion_packet(s['entries'],copy_engine)
+            assert completion is not None,('Unsupported completion packet',s['seq'],s['channel'])
+            assert 'completion'in s,('Missing pre-publication completion observation',s['seq'])
+            value=completion['expected'];a,o=gpu(completion['va'],16)
             previous=bytes.fromhex(s['completion']['before'])
             assert len(previous)==16 and struct.unpack_from('<I',previous)[0]!=value, ('Ambiguous original completion',s['seq'])
             completion_source=payload.tell();payload.write(previous)

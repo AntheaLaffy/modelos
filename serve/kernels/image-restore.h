@@ -161,7 +161,7 @@ static void state_copy_host_chunk(void *source,const struct state_chunk *p)
  }
  if(end>begin)memcpy_toio((char __iomem *)state_memory[p->allocation].cpu+begin,(char *)source+p->source+begin-p->offset,end-begin);
 }
-static NV_STATUS state_replay_submission(struct l1_context *c,void *source,const struct state_submission *s)
+static NV_STATUS state_replay_prepared(struct l1_context *c,void *source,const struct state_submission *s,bool copy_payload)
 {
  u64 profile_start=state_profile.enabled?ktime_get_ns():0,gpu_start=0;
  unsigned channel;NvU32 token=0;
@@ -170,7 +170,7 @@ static NV_STATUS state_replay_submission(struct l1_context *c,void *source,const
  const struct state_channel *q=&state_channels[channel];
  for(unsigned i=0;i<ARRAY_SIZE(state_resources);i++)if(state_resources[i].old_handle==s->channel)token=state_tokens[i];
  if(!token)return NV_ERR_INVALID_DATA;
- for(unsigned i=0;i<s->chunks;i++){
+ for(unsigned i=0;copy_payload&&i<s->chunks;i++){
   const struct state_chunk *p=&state_stream_chunks[s->first+i];
   if(state_queue_allocation(p->allocation))continue;
   if(p->offset+p->bytes>state_memory[p->allocation].bytes)return NV_ERR_INVALID_ARGUMENT;
@@ -207,6 +207,8 @@ static NV_STATUS state_replay_submission(struct l1_context *c,void *source,const
  }
  return NV_OK;
 }
+static NV_STATUS state_replay_submission(struct l1_context *c,void *source,const struct state_submission *s)
+{return state_replay_prepared(c,source,s,true);}
 #if STATE_HAS_REQUEST
 /* The engine adapter supplies only tensor/KV layout, never per-kernel data. */
 static void __iomem *state_input(unsigned i){return (char __iomem *)state_memory[state_inputs[i].allocation].cpu+state_inputs[i].offset;}

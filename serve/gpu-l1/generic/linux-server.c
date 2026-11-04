@@ -122,6 +122,7 @@ static int prepare(CUcontext context){
  if(LINUX_GPU_TIMER&&!mprotect((void *)(uintptr_t)LINUX_GPU_TIMER,0x10000,PROT_READ|PROT_WRITE)){gpu_timer=(void *)(uintptr_t)LINUX_GPU_TIMER;if(!gpu_time())gpu_timer=NULL;}
  printf("LINUX_GPU_CLOCK usermode=%u common_backend_interval=%u\n",!!gpu_timer,!!gpu_timer);
  for(unsigned i=0;i<ARRAY_SIZE(generic_programs);i++){
+  if(!linux_graphs[i][1]){CUDA(p_cuGraphInstantiateWithFlags(&graphs[i],(CUgraph)(uintptr_t)linux_graphs[i][0],0));CUDA(p_cuGraphUpload(graphs[i],stream));continue;}
   CUgraph graph;CUgraphNode model,sampler;CUDA(p_cuGraphCreate(&graph,0));
   CUresult joined=p_cuGraphAddChildGraphNode(&model,graph,NULL,0,(CUgraph)(uintptr_t)linux_graphs[i][0]);
   if(joined==CUDA_SUCCESS)joined=p_cuGraphAddChildGraphNode(&sampler,graph,&model,1,(CUgraph)(uintptr_t)linux_graphs[i][1]);

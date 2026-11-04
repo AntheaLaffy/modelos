@@ -15,13 +15,15 @@ def stamp():return datetime.datetime.now(datetime.timezone.utc).isoformat()
 
 def run(job):
     config=json.loads((job/'job.json').read_text());result=dict(start=stamp(),pass_=False,stage='paired DMA capture/control')
+    if config.get('launch_only'):result['stage']='paired resident launch capture/control'
     save(job/'running.json',result)
     try:
         command=[PYTHON,str(HERE/'stock-http.py'),'--corpus',config['corpus'],'--config',str(job/'config'),'--reference-cache',config['reference_cache'],'--text-reference',config['text_reference'],'--linux-image',str(job/'image'),'--output',str(job/'record')]
         subprocess.run(command,check=True)
-        result['stage']='native BAR-read control on the same DMA image'
-        save(job/'running.json',result)
-        subprocess.run([PYTHON,str(HERE.parent/'production/run.py'),'--root',str(job/'image'),'--batches','1','4','16','32','64','--shape','ledger','--gate-shape','--repeats','3','--bar-output-control'],check=True)
+        if not config.get('launch_only'):
+            result['stage']='native BAR-read control on the same DMA image'
+            save(job/'running.json',result)
+            subprocess.run([PYTHON,str(HERE.parent/'production/run.py'),'--root',str(job/'image'),'--batches','1','4','16','32','64','--shape','ledger','--gate-shape','--repeats','3','--bar-output-control'],check=True)
         # Only scalar summaries go to the marker; raw requests stay in job/.
         import statistics
         def rates(path):
@@ -34,8 +36,8 @@ def run(job):
         linux,lr=rates(next((job/'image').glob('linux-run-*/result.json')))
         native=[rates(p)for p in sorted((job/'image').glob('run-*/result.json'))]
         dma,dr=next((d,r)for d,r in native if not d.get('bar_output_control'))
-        bar,br=next((d,r)for d,r in native if d.get('bar_output_control'))
-        result.update(pass_=True,stage='complete',boundary=dma['boundary'],precision='BF16',pairs={key:dict(modelos_dma=dr[key],linux=lr[key],modelos_bar_control=br[key])for key in dr},gates=dict(modelos_dma=dma['gate_tokens'],linux=linux['gate_tokens'],bar_control=bar['gate_tokens']),common_gpu_clock=all(len(engine.get('accounting',[]))==5 for engine in [dma,linux])and all(row['version']==3 and row['gpu_valid_calls']==row['prefill_calls']+row['decode_calls']for engine in [dma,linux]for row in engine['accounting']))
+        bar,br=(None,None)if config.get('launch_only')else next((d,r)for d,r in native if d.get('bar_output_control'))
+        result.update(pass_=True,stage='complete',boundary=dma['boundary'],precision='BF16',pairs={key:dict(modelos=dr[key],linux=lr[key],**({}if br is None else dict(modelos_bar_control=br[key])))for key in dr},gates=dict(modelos=dma['gate_tokens'],linux=linux['gate_tokens'],**({}if bar is None else dict(bar_control=bar['gate_tokens']))),common_gpu_clock=all(len(engine.get('accounting',[]))==5 for engine in [dma,linux])and all(row['version']==3 and row['gpu_valid_calls']==row['prefill_calls']+row['decode_calls']for engine in [dma,linux]for row in engine['accounting']))
     except BaseException as error:result['error']=repr(error)
     finally:
         result['end']=stamp();save(job/'done.json',result)
@@ -51,8 +53,8 @@ def submit(args):
         archive=subprocess.Popen(['git','archive','HEAD','serve'],cwd=REPO,stdout=subprocess.PIPE)
         subprocess.run(['tar','-xf','-','-C',str(source)],stdin=archive.stdout,check=True);archive.stdout.close();assert archive.wait()==0
         config=job/'config';config.mkdir();shutil.copyfile(args.config/'command.json',config/'command.json')
-        fixture=json.loads((args.config/'requests.json').read_text());fixture['family_output_dma']=True;save(config/'requests.json',fixture)
-        data=dict(queued=stamp(),corpus=str(args.corpus.resolve()),reference_cache=str(args.reference_cache.resolve()),text_reference=str(args.text_reference.resolve()))
+        fixture=json.loads((args.config/'requests.json').read_text());fixture['family_output_dma']=not args.launch_only;fixture['family_joined_graph']=args.launch_only;save(config/'requests.json',fixture)
+        data=dict(queued=stamp(),launch_only=args.launch_only,corpus=str(args.corpus.resolve()),reference_cache=str(args.reference_cache.resolve()),text_reference=str(args.text_reference.resolve()))
         for key in ['corpus','reference_cache','text_reference']:assert Path(data[key]).is_file(),key
         save(job/'job.json',data)
         env=dict(os.environ,TMPDIR=str(job/'tmp'),HOME=str(job/'home'),CARGO_HOME=str(WORKSPACE/'cargo-home'),PYTHONDONTWRITEBYTECODE='1')
@@ -75,6 +77,7 @@ def submit(args):
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__);s=p.add_subparsers(dest='action',required=True)
     q=s.add_parser('submit');q.add_argument('--output',type=Path,required=True);q.add_argument('--config',type=Path,required=True);q.add_argument('--corpus',type=Path,required=True);q.add_argument('--reference-cache',type=Path,required=True);q.add_argument('--text-reference',type=Path,required=True)
+    q.add_argument('--launch-only',action='store_true',help='Capture one whole model/sampler graph and resident plans, keeping the original output-copy boundary')
     r=s.add_parser('run');r.add_argument('job',type=Path)
     a=p.parse_args()
     if a.action=='run':raise SystemExit(run(a.job))
