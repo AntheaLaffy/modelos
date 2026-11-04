@@ -294,3 +294,8 @@ gates. Linux rebuilds live production graphs while native restores a capture;
 that startup/artifact difference is not an isolated OS result. The subsequent
 read-only snapshot mapping trial passed its gates but did not improve cold or
 hot-file restart latency; it remains opt-in. Cold-start trials are closed.
+
+The first [bounded ring-0 HTTP trial](RING0.md) passes both scoped gates with
+resident workers and workspaces on both systems. Native 512/1 remains 3.7%
+behind the fresh Rust/Linux control, so the default is not switched. One final
+shared HTTP/SSE write-coalescing trial remains within the two-job budget.
