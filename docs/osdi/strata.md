@@ -109,7 +109,8 @@ IQ4_XS gate/up layer). Scratch is reserved and aligned before the FPU section.
 | Instance tier lookup of Image RAM experts and captured verify activations, seven format pairs at widths 1/8, 32768-MiB native guest; no GPU compute submission/TCP/LLM tokens | 14/14 pass |
 | Production coordinator, captured layer 47, six activation rows, top-10; IQ3_S, 32768 MiB, GPU plan off, no GPU compute submission/TCP/LLM tokens | Full CPU-contribution CRC matches same-object Linux control |
 | Closed source-engine verify capture, IQ3_S, 32768 MiB, four slots, 64/16 C1 plus warmup, no TCP | 32/32 actual output IDs; one 8-token graph with pre/post state and 48 plan bindings, no file-tier experts |
-| Same production coordinator/math objects on Linux, captured layer 47, eight rows, top-10, graph copy mode; no GPU submission/TCP/LLM tokens | All meaningful plan fields match source capture; CPU-contribution CRC retained for the native gate |
+| Production coordinator/math on Linux and ring 0, captured layer 47, eight rows, top-10, IQ3_S, 32768 MiB, graph copy plan; no GPU compute submission/TCP/LLM tokens | Meaningful plan fields match source capture; CPU CRC matches across Linux/ring 0; A/B publication passes |
+| Native copied verify graph, IQ3_S, 32768 MiB, eight fixed graph-input rows, fixed PLE, no prefill/TCP/request-token gate | Blocked: local-memory context check failed before the first CPU ring; graph did not drain; no qualified native outputs |
 
 This fixes the AVX2/no-gather/no-VNNI policy on both sides. Singleton gate/up
 uses production exact rows where supported, and the production multi-token
@@ -166,4 +167,17 @@ watchdog allowance covers observer snapshots only; GPU layer waits stay active.
 The Image admits mapped RAM GPU aliases, and the production dispatcher exposes
 its existing mode-1/2 plan buffers and publish/fetch-complete hooks. External
 DMA mode is rejected pending its adapter. No GPU result is substituted for live
-execution. Native plan publication is queued and is not yet a completed gate.
+execution. Native plan publication passes with the same-object Linux CPU CRC and captured
+plan fields. The GPU is not submitted by that component; live graph execution
+remains a separate gate.
+
+The live-window adapter copies original commands and follows only their QMD
+dependencies to observe a separate GPU completion word. The Instance services
+GPU-produced activation/routing buffers with the existing production CPU
+dispatcher and publishes its plan and CPU-completion flags on pinned kernel
+threads. Recorded model-buffer writes are excluded. The first live attempt
+omitted context setup published on other streams sharing the CUDA context,
+including its final shader-local-memory backing and size. The shared-context
+selection and per-channel queue replay are corrected and compile, but have not
+been rerun: the undrained graph stop remains active. This is not a native
+serving or performance result.

@@ -2,10 +2,16 @@
 """Build the existing native RM bootstrap with reference-backed restore."""
 import argparse,fcntl,json,os,shutil,subprocess
 from pathlib import Path
-p=argparse.ArgumentParser(description=__doc__);p.add_argument('--run',type=Path,required=True);p.add_argument('--channels',action='store_true');p.add_argument('--cpu-banks',action='store_true');p.add_argument('--dispatch-cpu',action='store_true');p.add_argument('--dispatch-plan',action='store_true');a=p.parse_args();a.dispatch_cpu=a.dispatch_cpu or a.dispatch_plan;a.cpu_banks=a.cpu_banks or a.dispatch_cpu
+p=argparse.ArgumentParser(description=__doc__);p.add_argument('--run',type=Path,required=True);p.add_argument('--channels',action='store_true');p.add_argument('--cpu-banks',action='store_true');p.add_argument('--dispatch-cpu',action='store_true');p.add_argument('--dispatch-plan',action='store_true');p.add_argument('--graph-window',action='store_true');a=p.parse_args();a.channels=a.channels or a.graph_window;a.dispatch_cpu=a.dispatch_cpu or a.dispatch_plan or a.graph_window;a.cpu_banks=a.cpu_banks or a.dispatch_cpu
 repo=Path(__file__).resolve().parents[2];state=Path('/workspaces/build/core-strata');root=state/'native-restore'
 assert a.run.resolve().is_relative_to(state/'runs');root.mkdir(exist_ok=True)
 plan=json.loads((a.run/'capture/native-plan.json').read_text());raw=Path(plan['raw'])
+if a.graph_window:
+ image=json.loads((a.run/'capture/image.json').read_text());window=image['windows'][0]
+ before=next(c for c in image['checkpoints'] if c['label']==window['checkpoint']);coverage={c['mapping']:c for c in before['coverage']}
+ for allocation in plan['allocations']:
+  assert allocation['mapping'] in coverage and not coverage[allocation['mapping']]['missing']
+  allocation['index']=coverage[allocation['mapping']]['index']
 assert plan['host_bank_bytes']+raw.stat().st_size+(256<<20)<32768<<20,'restore metadata exceeds the RAM budget before kernel admission'
 if a.cpu_banks:
  subprocess.run(['python3',str(repo/'serve/core'/('strata-dispatch-build.py' if a.dispatch_cpu else 'strata-cpu-build.py'))],check=True)
@@ -13,7 +19,8 @@ with (state/'cpu-build.lock').open('a') as lock:
  fcntl.flock(lock,fcntl.LOCK_EX)
  if a.cpu_banks:
   subprocess.run(['python3',str(repo/'serve/core/strata-tier-build.py'),'--run',str(a.run),'--out',str(root)],check=True)
-  subprocess.run(['python3',str(repo/'serve/core'/('strata-dispatch-prepare.py' if a.dispatch_cpu else 'strata-native-cpu-prepare.py')),'--run',str(a.run),'--out',str(root)]+(['--plan'] if a.dispatch_plan else []),check=True)
+  if a.graph_window:subprocess.run(['python3',str(repo/'serve/core/strata-window-build.py'),'--run',str(a.run),'--out',str(root)],check=True)
+  else:subprocess.run(['python3',str(repo/'serve/core'/('strata-dispatch-prepare.py' if a.dispatch_cpu else 'strata-native-cpu-prepare.py')),'--run',str(a.run),'--out',str(root)]+(['--plan'] if a.dispatch_plan else []),check=True)
  if a.channels:
   subprocess.run(['python3',str(repo/'serve/core/strata-resources.py'),'--run',str(a.run),'--out',str(root/'channels')],check=True)
  lines=[f'#define STATE_PAYLOAD_BYTES {raw.stat().st_size}ULL',*(((root/'channels/channels-data.h').read_text().splitlines()) if a.channels else ['#define STATE_HAS_CHANNELS 0']),
@@ -52,7 +59,7 @@ with (state/'cpu-build.lock').open('a') as lock:
  # payload consumer; channels and CPU-bank jobs are explicit options.
  text=(repo/'serve/kernels/image-restore.h').read_text();begin=text.index('static NV_STATUS state_copy_snapshot(');end=text.index('\n#if STATE_HAS_CHANNELS',begin)
  text=text[:begin]+'#include "strata-pages.h"\n'+text[end:]
- if a.cpu_banks:text+='\n#include "strata-native-tiers.h"\n#include "'+('strata-native-dispatch.h' if a.dispatch_cpu else 'strata-native-cpu.h')+'"\n'
+ if a.cpu_banks:text+='\n#include "strata-native-tiers.h"\n#include "'+('strata-native-window.h' if a.graph_window else 'strata-native-dispatch.h' if a.dispatch_cpu else 'strata-native-cpu.h')+'"\n'
  (root/'strata-restore.h').write_text(text)
  src=root/'linux';out=root/'native'
  if not src.exists():subprocess.run(['cp','-al','/workspaces/kernels/linux',str(src)],check=True)
@@ -61,9 +68,9 @@ with (state/'cpu-build.lock').open('a') as lock:
   for name in ['Makefile','source']:(out/name).unlink(missing_ok=True)
  subprocess.run(['python3',str(repo/'serve/core/strata-storage-install.py'),str(src)],check=True)
  target=out/'init/modelos_l1';target.mkdir(parents=True,exist_ok=True)
- for name in ['strata-pages.h']+(['strata-native-cpu.h','strata-native-tiers.h','strata-tier.h','strata-cpu.h','strata-cpu-worker.h','strata-cpu-pool.h'] if a.cpu_banks else [])+(['strata-native-dispatch.h','strata-dispatch-native.h','strata-dispatch.h'] if a.dispatch_cpu else []):shutil.copyfile(repo/'serve/core'/name,target/name)
+ for name in ['strata-pages.h']+(['strata-native-cpu.h','strata-native-tiers.h','strata-tier.h','strata-cpu.h','strata-cpu-worker.h','strata-cpu-pool.h'] if a.cpu_banks else [])+([('strata-native-window.h' if a.graph_window else 'strata-native-dispatch.h'),'strata-dispatch-native.h','strata-dispatch.h'] if a.dispatch_cpu else []):shutil.copyfile(repo/'serve/core'/name,target/name)
  if a.cpu_banks:
-  for name in ['strata-dispatch-data.h' if a.dispatch_cpu else 'strata-native-cpu-data.h','strata-tier-data.h']:shutil.copyfile(root/name,target/name)
+  for name in [('strata-window-data.h' if a.graph_window else 'strata-dispatch-data.h' if a.dispatch_cpu else 'strata-native-cpu-data.h'),'strata-tier-data.h']:shutil.copyfile(root/name,target/name)
  shutil.copyfile(root/'strata-files-data.h',target/'strata-files-data.h')
  for name in ['strata-image.h','strata-storage.h','strata-recorded-hash.h']:shutil.copyfile(src/'init/modelos_strata'/name,target/name)
  subprocess.run([str(src/'scripts/config'),'--file',str(out/'.config'),'-d','BLOCK','-d','BLK_DEV','-e','VIRTIO','-e','VIRTIO_PCI','-d','VIRTIO_BLK','-e','MODELOS_STRATA_STORAGE','-e' if a.cpu_banks else '-d','MODELOS_STRATA_CPU','-e' if a.dispatch_cpu else '-d','MODELOS_STRATA_DISPATCH'],check=True)
@@ -75,7 +82,7 @@ with (state/'cpu-build.lock').open('a') as lock:
  if a.cpu_banks:
   old_return='return state_image_restore(&c);'
   assert script.count(old_return)==1
-  script=script.replace(old_return,'NV_STATUS strata_status=state_image_restore(&c); if(strata_status!=NV_OK)return strata_status; return '+('strata_native_dispatch' if a.dispatch_cpu else 'strata_native_cpu')+'();')
+  script=script.replace(old_return,'NV_STATUS strata_status=state_image_restore(&c); if(strata_status!=NV_OK)return strata_status; return '+('strata_native_window(&c)' if a.graph_window else 'strata_native_dispatch()' if a.dispatch_cpu else 'strata_native_cpu()')+';' )
  (root/'build.sh').write_text(script)
  env=dict(os.environ,TMPDIR=str(state/'tmp'),PATH='/workspaces/serve/toolchain/usr/lib/llvm-19/bin:'+str(state/'root/usr/bin')+':'+os.environ['PATH'],
           LD_LIBRARY_PATH='/workspaces/serve/toolchain/usr/lib/x86_64-linux-gnu:'+str(state/'root/usr/lib/x86_64-linux-gnu'),
@@ -83,5 +90,5 @@ with (state/'cpu-build.lock').open('a') as lock:
           HOSTCFLAGS='-I/workspaces/serve/toolchain/usr/include',HOSTLDFLAGS='-L/workspaces/serve/toolchain/usr/lib/x86_64-linux-gnu')
  subprocess.run(['bash',str(root/'build.sh'),str(root)],env=env,check=True)
  (root/'restore.json').write_text(json.dumps(dict(raw=str(raw),indices=str(root/'page-indices.bin'),memory_mib=32768,
-   channels=a.channels,cpu_banks=a.cpu_banks,dispatch_cpu=a.dispatch_cpu,dispatch_plan=a.dispatch_plan,boundary='native RM fixed-VA memory, optional production channels and Image-bound production CPU jobs/plan publication; no GPU compute submission, TCP or LLM token gate'))+'\n')
+   channels=a.channels,cpu_banks=a.cpu_banks,dispatch_cpu=a.dispatch_cpu,dispatch_plan=a.dispatch_plan,graph_window=a.graph_window,boundary=('copied source Strata IQ3_S verify graph, 32768 MiB, eight fixed graph-input rows, live ring-0 CPU routing/plan; fixed PLE, no prefill/TCP/request-token gate' if a.graph_window else 'native RM fixed-VA memory, optional production channels and Image-bound production CPU jobs/plan publication; no GPU compute submission, TCP or LLM token gate')))+'\n')
  print('STRATA_NATIVE_RESTORE_BUILT',root,flush=True)

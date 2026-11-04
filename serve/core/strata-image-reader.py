@@ -4,9 +4,16 @@ import bisect,json,mmap,os,struct
 from contextlib import ExitStack
 from pathlib import Path
 class ImageReader:
- def __init__(self,run):
+ def __init__(self,run,checkpoint=None):
   self.run=Path(run);assert self.run.resolve().is_relative_to('/workspaces/build/core-strata/runs')
   self.plan=json.loads((self.run/'capture/native-plan.json').read_text());self.stack=ExitStack();self.indices={}
+  if checkpoint:
+   image=json.loads((self.run/'capture/image.json').read_text());state=next(c for c in image['checkpoints'] if c['label']==checkpoint)
+   coverage={c['mapping']:c for c in state['coverage']}
+   for a in self.plan['allocations']:
+    assert a['mapping'] in coverage and not coverage[a['mapping']]['missing']
+    a['index']=coverage[a['mapping']]['index']
+   self.plan['checkpoint']=checkpoint
   self.raw=self.mapping(Path(self.plan['raw']))
   catalog=json.loads(Path(self.plan['file_extents']).read_text());self.disk=self.stack.enter_context(Path(catalog['disk']).open('rb',buffering=0))
   self.files={int(k):catalog['files']['/'+v['path'][len('/model/'):]] for k,v in self.plan['files'].items()}
@@ -41,6 +48,10 @@ class ImageReader:
   assert len(matches)==1,('CPU span outside one WB Image allocation',hex(address),size)
   return matches[0]
  def cpu(self,address,size):return self.read(*self.binding(address,size),size)
+ def gpu_binding(self,address,size):
+  m=next(m for m in self.plan['mappings'] if m['va']<=address and address+size<=m['va']+m['bytes'])
+  return m['allocation'],m['offset']+address-m['va']
+ def gpu(self,address,size):return self.read(*self.gpu_binding(address,size),size)
  def last_dispatch(self):
   image=json.loads((self.run/'capture/image.json').read_text());checkpoint=next(c for c in image['checkpoints'] if c['label']==self.plan['checkpoint'])
   marker=struct.pack('<II',0x31544c4d,45);frame=struct.Struct('<IIQQQQqII');at=0;latest=None
