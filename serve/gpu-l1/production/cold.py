@@ -88,7 +88,7 @@ def guest(job,config,system,repeat,warm,variant='loader'):
  if system=='modelos':
   command+=['-append',f'console=ttyS0,115200 earlyprintk=serial,ttyS0,115200 keep_bootcon printk.time=1 panic=-1 efi=noruntime ip=10.0.2.15::10.0.2.2:255.255.255.0:modelos:eth0:off memmap={binding["reserved_bytes"]//1024}K$0x100000000 memmap={(binding["text_asset_bytes"]+4095)//4096*4}K$0x{binding["text_asset_phys"]:x}','-device',f'loader,file={tier}/memory.bin,addr={binding["data_phys"]},force-raw=on','-device',f'loader,file={tier}/hf/tokenizer.json,addr={binding["text_asset_phys"]},force-raw=on','-netdev',f'user,id=n,hostfwd=tcp:127.0.0.1:{port}-:8000,hostfwd=tcp:127.0.0.1:{control}-:7373','-device','virtio-net-pci,netdev=n']
  else:
-  command+=['-append','console=ttyS0 panic=-1 efi=noruntime','-initrd',str(job/'init.cpio.gz'),'-netdev',f'user,id=n,hostfwd=tcp:127.0.0.1:{port}-:{8001 if system=="linux"else 8000}','-device','virtio-net-pci,netdev=n','-virtfs','local,path=/workspaces/build/perf/root,mount_tag=perfroot,security_model=none,readonly=on','-virtfs','local,path=/workspaces,mount_tag=workspace,security_model=none','-virtfs',f'local,path={tier},mount_tag=disk-tier,security_model=none,readonly=on']
+  command+=['-append','console=ttyS0 panic=-1 efi=noruntime','-initrd',str(job/'init.cpio.gz'),'-netdev',f'user,id=n,hostfwd=tcp:127.0.0.1:{port}-:{8001 if system=="linux"else 8000}','-device','virtio-net-pci,netdev=n','-virtfs','local,path=/workspaces/build/perf/root,mount_tag=perfroot,security_model=none,readonly=on','-virtfs','local,path=/workspaces,mount_tag=workspace,security_model=none','-virtfs',f'local,path={tier},mount_tag=disk-tier,security_model=none,readonly={"off"if config.get("checkpoint")else"on"}']
  if system=='modelos' and variant=='mapped':
   loader=next(i for i,v in enumerate(command)if v.startswith('loader,file=')and'/memory.bin,'in v)
   del command[loader-1:loader+1]
@@ -99,14 +99,14 @@ def guest(job,config,system,repeat,warm,variant='loader'):
    with file.open('rb')as f:os.posix_fadvise(f.fileno(),0,0,os.POSIX_FADV_DONTNEED)
  env=qemu_environment(run);lines=[];events=[];machine=None;started=time.monotonic();rows=[]
  try:
-  mark_guest(run,f'cold HTTP B1 128/1 BF16; {system}; '+('warm guest restart'if warm else'cold guest, artifact pages advised away'))
+  mark_guest(run,config.get('checkpoint_activity')or f'cold HTTP B1 128/1 BF16; {system}; '+('warm guest restart'if warm else'cold guest, artifact pages advised away'))
   machine=subprocess.Popen(command,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,bufsize=1,env=env,stdin=subprocess.DEVNULL)
   def read():
    for line in machine.stdout:
     t=time.monotonic();lines.append((t,line))
     if line.startswith('COLD_'):events.append((t,line.strip()))
   thread=threading.Thread(target=read,daemon=True);thread.start()
-  for stage in range(1 if system=='modelos'else 2):
+  for stage in range(1 if system=='modelos'or config.get('checkpoint')else 2):
    deadline=time.monotonic()+(45 if system=='modelos'else 600)
    while True:
     assert machine.poll()is None,'Cold guest exited before public HTTP readiness'
@@ -117,10 +117,10 @@ def guest(job,config,system,repeat,warm,variant='loader'):
     assert time.monotonic()<deadline,'Cold public HTTP readiness timeout';time.sleep(.01)
    observed_ready=time.monotonic();request=first_token(port,config['case']);origin=started if stage==0 else restart
    row=dict(system=system,variant=variant,repeat=repeat,kind=('warm-process'if stage else'warm-guest'if warm else'cold-guest'),seconds=request['first']-origin,request=request,ready_to_first_s=request['first']-observed_ready,token_gate='1/1',boundary='guest Popen to first exact HTTP/SSE token; text tokenizer/detokenizer included'if stage==0 else'parent ACK through SIGKILL/new process/fresh CUDA context to first exact HTTP/SSE token; driver and file/compiler caches retained')
-   if stage==0:row['phases']=phases(system,run,lines,events,row['seconds'],request)
+   if stage==0 and not config.get('checkpoint'):row['phases']=phases(system,run,lines,events,row['seconds'],request)
    rows.append(row);save(run/'progress.json',dict(rows=rows));print('COLD_HTTP_ROW',json.dumps(row),flush=True)
    if system!='modelos':restart=time.monotonic();(run/f'done-{stage}').touch()
-  if system!='modelos':machine.wait(timeout=30)
+  if system!='modelos':machine.wait(timeout=600 if config.get('checkpoint')else 30)
  finally:
   if machine is not None:
    if machine.poll()is None:
@@ -134,7 +134,10 @@ def guest(job,config,system,repeat,warm,variant='loader'):
   text=''.join(line for _,line in lines);assert 'L1_RM_CONTEXT cpl=0 mm=none'in text,'native CPL/mm gate absent'
  # The capture worker forwards Python output asynchronously. Finalize method
  # timers after shutdown has drained its pipe, rather than at HTTP readiness.
- rows[0]['phases']=phases(system,run,lines,events,rows[0]['seconds'],rows[0]['request'])
+ if config.get('checkpoint'):
+  outcome=json.loads((run/'checkpoint-result.json').read_text());rows[0]['checkpoint']=outcome
+  assert outcome['pass_'],outcome
+ else:rows[0]['phases']=phases(system,run,lines,events,rows[0]['seconds'],rows[0]['request'])
  save(run/'progress.json',dict(rows=rows))
  return rows
 
@@ -154,6 +157,18 @@ def execute(job):
  finally:save(job/'done.json',result)
  return 0 if result['pass_']else 1
 
+def prepare_init(job,source,entry='cold-guest.py'):
+ root=job/'init-root';shutil.copytree('/workspaces/serve/generic-stock/init-root',root,symlinks=True,copy_function=os.link)
+ for name in ['failover','net_failover','virtio_net']:(root/(name+'.ko')).write_bytes(lzma.decompress(next(Path('/workspaces/build/perf/root/usr/lib/modules').rglob(name+'.ko.xz')).read_bytes()))
+ script=(root/'init').read_text();script=script.replace('mount -t tmpfs tmpfs /sysroot/run','mount -t tmpfs tmpfs /sysroot/run\nmkdir -p /sysroot/run/modelos-tier\nmount -t 9p -o trans=virtio,version=9p2000.L,msize=512000,cache=loose disk-tier /sysroot/run/modelos-tier\nmount --bind /sysroot/run/modelos-tier/hf /sysroot/workspaces/models/qwen3-0.6b/hf')
+ script=script.replace('mkdir -p /sysroot/workspaces/serve/guest-local','true # no per-run filesystem mount').replace('mount -t 9p -o trans=virtio,version=9p2000.L,msize=512000,cache=loose perflocal /sysroot/workspaces/serve/guest-local || poweroff -f','true')
+ script=script.replace('ip link set lo up','ip link set lo up\ninsmod /failover.ko\ninsmod /net_failover.ko\ninsmod /virtio_net.ko\nip addr add 10.0.2.15/24 dev eth0\nip link set eth0 up\nip route add default via 10.0.2.2\necho COLD_DRIVER_BEGIN')
+ script=script.replace('chroot /sysroot /bin/bash /workspaces/serve/generic-stock/job.sh','chroot /sysroot '+PYTHON+' '+str(source/'serve/gpu-l1/production'/entry)+' '+str(job)+' __COLD_RUN__ __COLD_SYSTEM__')
+ # Guest command is supplied through the common initrd cmdline placeholder script.
+ script=script.replace('__COLD_RUN__','$(cat /sysroot'+str(job)+'/current-run)').replace('__COLD_SYSTEM__','$(cat /sysroot'+str(job)+'/current-system)')
+ (root/'init').unlink();(root/'init').write_text(script);(root/'init').chmod(0o755)
+ subprocess.run(['bash','-c','cd "$1";find . -print0 | cpio --null -o -H newc 2>/dev/null | gzip -n -1 > "$2"','bash',str(root),str(job/'init.cpio.gz')],check=True)
+
 def submit(args):
  job=args.output.resolve();assert job.is_relative_to('/workspaces/serve');job.mkdir(exist_ok=False,parents=True)
  with Path('/workspaces/serve/queue.lock').open('a')as guard:
@@ -172,16 +187,7 @@ def submit(args):
   os.environ['MODELOS_TEXT_RUNTIME']=str(args.runtime.resolve())
   builder=module('cold_control_prepare',REPO/'serve/gpu-l1/generic/linux-prepare.py');builder.prepare(args.image.resolve(),args.template_worker.resolve(),job/'library',runtime_bindings=True)
   subprocess.run(['cc','-shared','-fPIC',str(HERE/'cold-observer.c'),'-o',str(job/'cold-observer.so')],check=True)
-  root=job/'init-root';shutil.copytree('/workspaces/serve/generic-stock/init-root',root,symlinks=True,copy_function=os.link)
-  for name in ['failover','net_failover','virtio_net']:(root/(name+'.ko')).write_bytes(lzma.decompress(next(Path('/workspaces/build/perf/root/usr/lib/modules').rglob(name+'.ko.xz')).read_bytes()))
-  script=(root/'init').read_text();script=script.replace('mount -t tmpfs tmpfs /sysroot/run','mount -t tmpfs tmpfs /sysroot/run\nmkdir -p /sysroot/run/modelos-tier\nmount -t 9p -o trans=virtio,version=9p2000.L,msize=512000,cache=loose disk-tier /sysroot/run/modelos-tier\nmount --bind /sysroot/run/modelos-tier/hf /sysroot/workspaces/models/qwen3-0.6b/hf')
-  script=script.replace('mkdir -p /sysroot/workspaces/serve/guest-local','true # no per-run filesystem mount').replace('mount -t 9p -o trans=virtio,version=9p2000.L,msize=512000,cache=loose perflocal /sysroot/workspaces/serve/guest-local || poweroff -f','true')
-  script=script.replace('ip link set lo up','ip link set lo up\ninsmod /failover.ko\ninsmod /net_failover.ko\ninsmod /virtio_net.ko\nip addr add 10.0.2.15/24 dev eth0\nip link set eth0 up\nip route add default via 10.0.2.2\necho COLD_DRIVER_BEGIN')
-  script=script.replace('chroot /sysroot /bin/bash /workspaces/serve/generic-stock/job.sh','chroot /sysroot '+PYTHON+' '+str(source/'serve/gpu-l1/production/cold-guest.py')+' '+str(job)+' __COLD_RUN__ __COLD_SYSTEM__')
-  # Guest command is supplied through the common initrd cmdline placeholder script.
-  script=script.replace('__COLD_RUN__','$(cat /sysroot'+str(job)+'/current-run)').replace('__COLD_SYSTEM__','$(cat /sysroot'+str(job)+'/current-system)')
-  (root/'init').unlink();(root/'init').write_text(script);(root/'init').chmod(0o755)
-  subprocess.run(['bash','-c','cd "$1";find . -print0 | cpio --null -o -H newc 2>/dev/null | gzip -n -1 > "$2"','bash',str(root),str(job/'init.cpio.gz')],check=True)
+  prepare_init(job,source)
   with(job/'job.log').open('w')as log:
    child=subprocess.Popen(['flock','/workspaces/gpu.lock',PYTHON,str(source/'serve/gpu-l1/production/cold.py'),'run',str(job)],stdin=subprocess.DEVNULL,stdout=log,stderr=subprocess.STDOUT,start_new_session=True,pass_fds=(guard.fileno(),))
   save(job/'queued.json',dict(pid=child.pid,marker=str(job/'done.json')));print(job/'done.json')
