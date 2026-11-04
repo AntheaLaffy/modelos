@@ -42,3 +42,13 @@ After five seconds idle, the first 128/128 B1 request has TTFT median [range]
 not a defensible estimate of an idle P99.9 tail. GPU/CPU power and link states
 are uncontrolled parts of this idle-to-busy boundary; no device query is issued
 during the idle interval. No OS advantage is established; proceed to cold start.
+
+Mismatch diagnosis: all 100 ModelOS failures and 104 of 105 Linux failures
+start at the same small set of generation positions in four 128/128 texts;
+the remaining Linux failure is a 1024/1 first token. This is a shared symptom,
+not yet proof of BF16 variation or an adapter bug. None of these texts is
+excluded on that observation. The independent original-worker oracle now
+also covers 32 req/s and mixed lengths in three repeated traces, before either
+Rust service is measured. Only original-worker variability may exclude a
+corpus entry. Idle-to-busy sampling is expanded to twenty five-second idles
+per engine; the current table remains unqualified until the rerun finishes.

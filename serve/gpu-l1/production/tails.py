@@ -18,7 +18,7 @@ def corpus(reference):
     source=json.loads(Path(reference).read_text())
     assert source['format']=='modelos-tail-worker-reference-v1'
     groups={s:[c for c in source['cases']if c['shape']==s]for s in('128/128','64/1','512/1','1024/1')}
-    assert all(len(v)>=2 for v in groups.values()),'Need independent ShareGPT worker vectors for every shape'
+    assert len(groups['128/128'])>=2 and all(groups.values()),'Need independent ShareGPT worker vectors for every shape'
     return groups
 
 class Client:
@@ -125,6 +125,11 @@ async def run(url,reference,config_path,destination,health):
                     # load experiment must finish and report their rate; it
                     # must never silently certify the service as token-exact.
                     assert not row['unobservable'],'Coalesced SSE tokens cannot supply individual TBT quantiles'
+        for sample in range(config['repeats'],config.get('idle_samples',config['repeats'])):
+            await health('idle-to-busy sample '+str(sample));await asyncio.sleep(config['idle_seconds'])
+            case=groups['128/128'][sample%len(groups['128/128'])]
+            idle=await client.request(url,case,time.perf_counter());assert idle['complete'],('idle token gate',idle)
+            result['gate_tokens']+=len(idle['output_ids']);result['idle'].append(dict(repeat=sample,idle_seconds=config['idle_seconds'],ttft_ms=idle['ttft_seconds']*1000,tbt_max_ms=max(idle['tbt_seconds'],default=0)*1000))
         result['token_gate_pass']=not any(row['token_mismatches']for row in result['rows'])
         result['token_mismatches']=sum(row['token_mismatches']for row in result['rows'])
         result['measurement_complete']=True

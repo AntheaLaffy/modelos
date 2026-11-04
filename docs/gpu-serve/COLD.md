@@ -67,4 +67,15 @@ in the total; these are accounting samples, not an uninstrumented improvement.
 RM contains a 250 ms TSC-frequency calibration fallback when CPU_FREQ is absent.
 An opt-in private source overlay instead uses the kernel's already-calibrated
 `tsc_khz`, retaining the original fallback when that value is zero. The trial
-changes no GPU firmware or commands; its cold-start result is pending.
+changes no GPU firmware or commands. Three interleaved cold guests per variant,
+same BF16 B1 128/1 text HTTP/SSE TCP boundary, pass all 6/6 first-token gates:
+
+| RM frequency source | Total seconds, median [min–max] | RM seconds, median |
+|---|---:|---:|
+| Original 250 ms TSC probe | 10.137 [10.076–10.360] | 2.728 |
+| Existing kernel calibration | 9.875 [9.713–10.650] | 2.486 |
+
+The calibration change is retained in the qualified cold-start image. The
+recent public CUDA/CRIU Linux control is 22.026 s [21.661–22.457], reused here;
+it was not repeated in this RM-only trial. This before/after reduction does
+not isolate an OS advantage over a Linux kernel using the same calibration.

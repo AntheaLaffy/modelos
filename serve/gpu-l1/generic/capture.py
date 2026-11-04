@@ -135,11 +135,12 @@ async def main():
                     await asyncio.sleep(.1)
                 async def flush_tail_reference():
                     async with client.post('http://127.0.0.1:8000/flush_cache?timeout=30')as response:assert response.status==200
-                if os.environ.get('MODELOS_TAIL_REFERENCE_CACHE'):
+                oracle_config=json.loads(Path(os.environ['MODELOS_TAIL_REFERENCE_CONFIG']).read_text())if os.environ.get('MODELOS_TAIL_REFERENCE_CONFIG')else{}
+                if os.environ.get('MODELOS_TAIL_REFERENCE_CACHE')and not oracle_config.get('requalify_reference'):
                     reference=json.loads(Path(os.environ['MODELOS_TAIL_REFERENCE_CACHE']).read_text())
                     assert reference['kernel_profile']==profile,'Frozen tail corpus changed kernel profile'
                     (run/'tail-reference.json').write_text(json.dumps(reference)+'\n')
-                else:await qualify(os.environ['MODELOS_TAIL_TEXT_REFERENCE'],run/'tail-reference.json',request,flush_tail_reference)
+                else:await qualify(os.environ['MODELOS_TAIL_TEXT_REFERENCE'],run/'tail-reference.json',request,flush_tail_reference,oracle_config)
             if linux_service:
                 (run/'phase').write_text('linux-idle')
                 while not(run/'linux-detached.json').exists():
