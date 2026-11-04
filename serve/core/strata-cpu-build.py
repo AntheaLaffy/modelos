@@ -76,7 +76,7 @@ with (state/'cpu-build.lock').open('a') as lock:
     objects.extend(math_out/name for name in targets)
     linked = out/'production.o'
     subprocess.run(['/workspaces/serve/toolchain/usr/lib/llvm-19/bin/ld.lld', '-r',
-        '--gc-sections', '-u', 'mos_strata_expert_nvfp4', '-u', 'mos_strata_expert_iq', '-u', 'mos_strata_iq_hidden_bytes', '-u', 'mos_strata_pool_claim', '-u', 'mos_strata_pool_publish',
+        '--gc-sections', '-u', 'mos_strata_expert_nvfp4', '-u', 'mos_strata_expert_iq', '-u', 'mos_strata_expert_iq_quantized', '-u', 'mos_strata_iq_hidden_bytes', '-u', 'mos_strata_pool_claim', '-u', 'mos_strata_pool_publish',
         *(str(x) for x in objects),
         '-o', str(linked)], check=True, env=env)
     names = ['getenv', 'atoi', 'strtol', '__cxa_guard_acquire', '__cxa_guard_release', '__cxa_guard_abort',

@@ -36,6 +36,11 @@ mos_u64 mos_strata_iq_hidden_bytes(mos_u32 down_type, mos_u32 n_ff);
 int mos_strata_expert_iq(const struct mos_strata_expert_format *format,
 	const void *blob, const float *activation, unsigned tokens, float *output,
 	struct mos_strata_expert_workspace *workspace);
+/* Production dispatcher quantizes each token once and shares it across experts.
+ * Each output row may be noncontiguous; the math is the same production object. */
+int mos_strata_expert_iq_quantized(const struct mos_strata_expert_format *,
+	const void *,const void *const *,unsigned,float *const *,
+	struct mos_strata_expert_workspace *);
 #ifdef __cplusplus
 }
 #endif

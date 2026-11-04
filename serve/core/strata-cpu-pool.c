@@ -91,8 +91,8 @@ int mos_strata_cpu_pool_run(struct mos_strata_cpu_pool *pool,
 	mutex_lock(&pool->lock);
 	if (pool->stopping) {ret=-ESHUTDOWN;goto out;}
 	for (i=0;i<count;i++) {
-		if (!jobs[i].format || !jobs[i].blob || !jobs[i].activation || !jobs[i].output ||
-		    !jobs[i].workspace) {ret=-EINVAL;goto out;}
+		if (!jobs[i].format || !jobs[i].blob || !jobs[i].workspace ||
+		    (!jobs[i].quantized && (!jobs[i].activation || !jobs[i].output))) {ret=-EINVAL;goto out;}
 	}
 	for (i=0;i<count;i++) init_completion(&jobs[i].done);
 	reinit_completion(&pool->drained);pool->jobs=jobs;

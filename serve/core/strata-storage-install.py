@@ -43,6 +43,14 @@ if (cpu/'cpu-probe-data.h').exists():
     write(target/'Makefile', '''obj-y += modelos_strata.o strata_image.o strata_bank.o strata_tier.o
 obj-$(CONFIG_MODELOS_STRATA_CPU) += strata_cpu_math.o strata_cpu_worker.o strata_cpu_compat.o strata_cpu_probe.o strata_cpu_pool.o strata_cpu_pool_probe.o
 ''')
+dispatch=Path('/workspaces/build/core-strata/cpu-dispatch/dispatch.o')
+if dispatch.exists():
+    for name in ('strata-dispatch-native.c','strata-dispatch-native.h','strata-dispatch.h'):
+        write(target/name.replace('-','_') if name.endswith('.c') else target/name,(source/name).read_text())
+    path=target/'strata_dispatch_math.o_shipped';temp=path.with_suffix('.new')
+    temp.write_bytes(dispatch.read_bytes());temp.replace(path)
+    makefile=target/'Makefile'
+    write(makefile,makefile.read_text()+'obj-$(CONFIG_MODELOS_STRATA_DISPATCH) += strata_dispatch_math.o strata_dispatch_native.o\n')
 path = root/'init/Makefile'
 text = path.read_text()
 if 'CONFIG_MODELOS_STRATA_STORAGE' not in text:
@@ -73,3 +81,8 @@ if 'config MODELOS_STRATA_CPU' not in text:
 path=root/'init/Kconfig'
 text=path.read_text()
 write(path,text.replace('depends on MODELOS_KERNEL_ONLY && BLOCK && VIRTIO_BLK','depends on MODELOS_KERNEL_ONLY && VIRTIO_PCI'))
+
+path=root/'init/Kconfig'
+text=path.read_text()
+if 'config MODELOS_STRATA_DISPATCH' not in text:
+    write(path,text+"\nconfig MODELOS_STRATA_DISPATCH\n\tbool \"Strata production host coordinator\"\n\tdepends on MODELOS_STRATA_CPU && X86_64\n")

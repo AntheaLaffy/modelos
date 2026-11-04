@@ -10,6 +10,9 @@ struct mos_strata_cpu_job {
 	const struct mos_strata_expert_format *format;
 	const void *blob;
 	const float *activation;
+	const void *activation_q8[8];
+	float *row_output[8];
+	bool quantized;
 	float *output;
 	unsigned int tokens;
 	struct mos_strata_expert_workspace *workspace;

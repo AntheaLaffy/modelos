@@ -107,6 +107,7 @@ IQ4_XS gate/up layer). Scratch is reserved and aligned before the FPU section.
 | Seven actual format pairs, one real expert per pair, synthetic activation widths 1/8; no GPU/TCP/LLM tokens | 14/14 pass |
 | Same jobs through two pinned kernel workers, two batch epochs (14 then 3 jobs), 1-GiB guest; no GPU/TCP/LLM tokens | 17/17 pass |
 | Instance tier lookup of Image RAM experts and captured verify activations, seven format pairs at widths 1/8, 32768-MiB native guest; no GPU compute submission/TCP/LLM tokens | 14/14 pass |
+| Production coordinator, captured layer 47, six activation rows, top-10; IQ3_S, 32768 MiB, GPU plan off, no GPU compute submission/TCP/LLM tokens | Full CPU-contribution CRC matches same-object Linux control |
 
 This fixes the AVX2/no-gather/no-VNNI policy on both sides. Singleton gate/up
 uses production exact rows where supported, and the production multi-token
@@ -116,8 +117,14 @@ existing local image through immutable extents; no second model fixture is
 kept. The kernel pool compiles Strata's packed-head and epoch-CAS claim methods
 verbatim; kernel waits and pinned threads replace its process thread adapters.
 The batch fence drains every worker before buffers can be reused. This covers
-whole-expert jobs, not Strata's row-partition planner. The complete low-bit
-Engine, placement and live CPU/GPU handoff remain unported. Real-engine segmented capture now passes three complete checkpoints and the
+whole-expert jobs, not Strata's row-partition planner. The production routing
+and expert-grouping function now runs on a pinned ring-0 coordinator. TLS
+containers belong to its Instance; allocator and worker-wait callbacks leave
+and re-enter the FPU section. The CPU component preserves zero GPU-resident
+rows with the GPU plan disabled. It uses fixed AVX2/no-gather/no-VNNI expert
+kernels and fails closed on unported optional peer/file helpers; this is not
+packaged-engine optimization parity. Live GPU-plan publication, graph handoff
+and the complete low-bit HTTP Engine remain unported. Real-engine segmented capture now passes three complete checkpoints and the
 actual 16-ID gate for each of a warmup and a measured 64/16 C1 request: source
 Strata IQ3_S at 32768 MiB, four 8K slots, native token-ID pipe without TCP;
 recording size 4.33 GiB. This is capture correctness, not serving performance.

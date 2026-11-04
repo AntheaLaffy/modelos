@@ -74,12 +74,10 @@ extern "C" mos_u64 mos_strata_iq_hidden_bytes(mos_u32 down_type, mos_u32 n_ff)
     return 0;
 }
 
-extern "C" int mos_strata_expert_iq(const mos_strata_expert_format *f,
-    const void *blob, const float *activation, unsigned nt, float *output,
-    mos_strata_expert_workspace *w)
+static int mos_strata_iq_valid(const mos_strata_expert_format *f,const void *blob,unsigned nt,mos_strata_expert_workspace *w)
 {
     using namespace strata::kernels::cpu;
-    if (!f || !blob || !activation || !output || !w || !w->activation_q8 ||
+    if (!f || !blob || !w ||
         !w->hidden_q8 || !w->hidden_f32 || nt<1 || nt>8 || f->hadamard ||
         !mos_strata_iq_hidden_bytes(f->down_type,f->n_ff) || !f->n_embd || !f->n_ff ||
         f->n_embd>4096 || f->n_ff>4096 || f->n_embd%QK_K || f->n_ff%QK4_NL)
@@ -99,7 +97,7 @@ extern "C" int mos_strata_expert_iq(const mos_strata_expert_format *f,
                        (f->n_ff/QK)*sizeof(block_q2_0)) ||
         f->act_bytes!=(f->n_embd/QK_K)*sizeof(block_q8_K) ||
         f->hidden_bytes!=mos_strata_iq_hidden_bytes(f->down_type,f->n_ff) ||
-        w->activation_stride<f->act_bytes || w->hidden_q8_stride<f->hidden_bytes ||
+        w->hidden_q8_stride<f->hidden_bytes ||
         w->hidden_f32_stride<(mos_u64)f->n_ff*sizeof(float) ||
         f->up_offset!=f->gu_row*f->n_ff || f->down_offset!=2*f->up_offset ||
         f->tail_offset || f->blob_bytes!=f->down_offset+f->down_row*f->n_embd)
@@ -108,15 +106,21 @@ extern "C" int mos_strata_expert_iq(const mos_strata_expert_format *f,
     // entering the FPU section; no placement/new or allocation on this path.
     if (f->down_type==42 && (((mos_u64)w->hidden_q8&63) || (w->hidden_q8_stride&63)))
         return -22;
-    const void *act[8], *hidden[8];
-    float *ff[8], *result[8];
+    return 0;
+}
+
+extern "C" int mos_strata_expert_iq_quantized(const mos_strata_expert_format *f,
+    const void *blob,const void *const *act,unsigned nt,float *const *result,
+    mos_strata_expert_workspace *w)
+{
+    using namespace strata::kernels::cpu;
+    int valid=mos_strata_iq_valid(f,blob,nt,w);
+    if (valid || !act || !result) return valid?valid:-22;
+    const void *hidden[8];float *ff[8];
     for (unsigned t=0;t<nt;t++) {
-        void *q=(char *)w->activation_q8+t*w->activation_stride;
-        q8k_quant_avx2(activation+(mos_u64)t*f->n_embd,q,f->n_embd);
-        act[t]=q;
+        if (!act[t] || !result[t]) return -22;
         ff[t]=(float *)((char *)w->hidden_f32+t*w->hidden_f32_stride);
         hidden[t]=(char *)w->hidden_q8+t*w->hidden_q8_stride;
-        result[t]=output+(mos_u64)t*f->n_embd;
     }
     // Reuse the production exact singleton entry only for its supported types;
     // IQ4_XS has only the production multi-token entry (also accepts nt=1).
@@ -143,4 +147,21 @@ extern "C" int mos_strata_expert_iq(const mos_strata_expert_format *f,
                              (int)f->n_ff,hidden,(int)nt,result,0,(int)f->n_embd);
     }
     return 0;
+}
+
+extern "C" int mos_strata_expert_iq(const mos_strata_expert_format *f,
+    const void *blob,const float *activation,unsigned nt,float *output,
+    mos_strata_expert_workspace *w)
+{
+    using namespace strata::kernels::cpu;
+    int valid=mos_strata_iq_valid(f,blob,nt,w);
+    if (valid || !activation || !output || !w->activation_q8 || w->activation_stride<f->act_bytes)
+        return valid?valid:-22;
+    const void *act[8];float *result[8];
+    for (unsigned t=0;t<nt;t++) {
+        void *q=(char *)w->activation_q8+t*w->activation_stride;
+        q8k_quant_avx2(activation+(mos_u64)t*f->n_embd,q,f->n_embd);
+        act[t]=q;result[t]=output+(mos_u64)t*f->n_embd;
+    }
+    return mos_strata_expert_iq_quantized(f,blob,act,nt,result,w);
 }

@@ -2,7 +2,7 @@
 """Build and run one reference-backed native restore; always emit an end marker."""
 import argparse,fcntl,importlib.util,json,os,resource,shutil,signal,subprocess,time,sys
 from pathlib import Path
-p=argparse.ArgumentParser(description=__doc__);p.add_argument('--run',type=Path,required=True);p.add_argument('--end-marker',type=Path,required=True);p.add_argument('--channels',action='store_true');p.add_argument('--cpu-banks',action='store_true')
+p=argparse.ArgumentParser(description=__doc__);p.add_argument('--run',type=Path,required=True);p.add_argument('--end-marker',type=Path,required=True);p.add_argument('--channels',action='store_true');p.add_argument('--cpu-banks',action='store_true');p.add_argument('--dispatch-cpu',action='store_true')
 a=p.parse_args();state=Path('/workspaces/build/core-strata');code=Path(__file__).resolve().parent
 assert a.end_marker.resolve().is_relative_to(state/'jobs') and not a.end_marker.exists()
 active=None;stage='build';ok=False;run=None;error=None
@@ -14,7 +14,7 @@ try:
  sys.path.insert(0,str(code.parent/'kernels'))
  spec=importlib.util.spec_from_file_location('strata_guest',code/'strata-guest.py');guest=importlib.util.module_from_spec(spec);spec.loader.exec_module(guest)
  spec=importlib.util.spec_from_file_location('native_guest',code.parent/'kernels/native-guest.py');native=importlib.util.module_from_spec(spec);spec.loader.exec_module(native)
- active=subprocess.Popen(['python3',str(code/'strata-native-build.py'),'--run',str(a.run)]+(['--channels'] if a.channels else [])+(['--cpu-banks'] if a.cpu_banks else []))
+ active=subprocess.Popen(['python3',str(code/'strata-native-build.py'),'--run',str(a.run)]+(['--channels'] if a.channels else [])+(['--cpu-banks'] if a.cpu_banks else [])+(['--dispatch-cpu'] if a.dispatch_cpu else []))
  result=active.wait();active=None
  if result:raise RuntimeError(f'native restore build failed: {result}')
  root=state/'native-restore';manifest=json.loads((root/'restore.json').read_text())
@@ -54,11 +54,11 @@ try:
     if active.poll() is None:native.quit_guest(qmp)
     result=active.wait(timeout=15);active=None
    text=(run/'boot.log').read_text(errors='replace')
-   ok=result==0 and 'STRATA_REFERENCE_RESTORE result=0 ' in text and 'IMAGE_STATE_RESTORED' in text and 'MODELOS_READY' in text and (not a.channels or 'IMAGE_CHANNELS_RESTORED' in text) and (not a.cpu_banks or 'STRATA_NATIVE_CPU result=0 checked_jobs=14 ' in text)
+   ok=result==0 and 'STRATA_REFERENCE_RESTORE result=0 ' in text and 'IMAGE_STATE_RESTORED' in text and 'MODELOS_READY' in text and (not a.channels or 'IMAGE_CHANNELS_RESTORED' in text) and (not a.cpu_banks or a.dispatch_cpu or 'STRATA_NATIVE_CPU result=0 checked_jobs=14 ' in text) and (not a.dispatch_cpu or 'STRATA_NATIVE_DISPATCH result=0 ' in text)
   finally:
    if active is not None:guest.end_guest(active);active=None
    after=guest.vendor();(run/'vendor-after.txt').write_text(after+'\n')
-   if after=='0xffff':guest.STOP.write_text(f'Strata native restore: PCI vendor 0xffff after {run}; reference-backed RM allocation/VA and optional channel reconstruction, no GPU-kernel submission; stop GPU work\n')
+   if after=='0xffff':guest.STOP.write_text(f'Strata native restore: PCI vendor 0xffff after {run}; reference-backed RM allocation/VA, channels and optional production CPU coordinator (dispatch={a.dispatch_cpu}), no GPU-kernel submission; stop GPU work\n')
    ok=ok and after=='0x10de'
 except BaseException as exc:
  error=repr(exc);raise

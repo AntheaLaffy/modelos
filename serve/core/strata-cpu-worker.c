@@ -29,7 +29,10 @@ void mos_strata_cpu_execute(struct mos_strata_cpu_job *job)
 	/* Allocation, block reads and waits happen before this section. */
 	start = ktime_get_ns();
 	kernel_fpu_begin();
-	if (job->format->gu_type == 40 && job->format->down_type == 40)
+	if (job->quantized)
+		job->result=mos_strata_expert_iq_quantized(job->format,job->blob,
+			job->activation_q8,job->tokens,job->row_output,job->workspace);
+	else if (job->format->gu_type == 40 && job->format->down_type == 40)
 		job->result = mos_strata_expert_nvfp4(job->format, job->blob,
 			job->activation, job->tokens, job->output, job->workspace);
 	else

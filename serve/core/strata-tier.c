@@ -1,7 +1,12 @@
 // SPDX-License-Identifier: MIT
 /* Model-object binding only: production CPU/GPU kernels remain unchanged. */
+#ifdef __KERNEL__
 #include <linux/errno.h>
 #include <linux/string.h>
+#else
+#include <errno.h>
+#include <string.h>
+#endif
 #include "strata-tier.h"
 int mos_strata_tier_bind(struct mos_strata_tier_instance *instance,
 	const struct mos_strata_tier_image *image,struct mos_strata_residency *residency,

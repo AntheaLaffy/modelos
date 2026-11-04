@@ -1,0 +1,38 @@
+/* SPDX-License-Identifier: MIT */
+#ifndef MODELOS_STRATA_DISPATCH_H
+#define MODELOS_STRATA_DISPATCH_H
+#include "strata-tier.h"
+struct mos_strata_dispatch_job {
+	struct mos_strata_expert_format format;
+	const void *blob;
+	mos_u32 tokens;
+	const void *activation[8];
+	float *output[8];
+};
+/* Callbacks belong to the Instance's pinned coordinator. Kernel adapters leave
+ * FPU sections before allocation, release or pool waits and re-enter afterward.
+ * Entry is serialized; this first adapter supports resident experts, one GPU.
+ */
+struct mos_strata_dispatch_ops {
+	void *owner;
+	void *(*allocate)(void *,mos_u64,mos_u64);
+	void (*release)(void *,void *);
+	mos_u64 (*now_ns)(void *);
+	void (*fatal)(void *,const char *);
+	int (*cpu_batch)(void *,const struct mos_strata_dispatch_job *,mos_u32);
+};
+struct mos_strata_dispatch;
+#ifdef __cplusplus
+extern "C" {
+#endif
+struct mos_strata_dispatch *mos_strata_dispatch_create(
+	struct mos_strata_tier_instance *,const struct mos_strata_dispatch_ops *);
+/* CPU contributions only; resident GPU rows are zero, like the production
+ * coordinator before the GPU combine. No graph/TCP/token serving in this API. */
+int mos_strata_dispatch_cpu(struct mos_strata_dispatch *,mos_u32,const float *,
+	const int *,mos_u32,mos_u32,float *);
+void mos_strata_dispatch_destroy(struct mos_strata_dispatch *);
+#ifdef __cplusplus
+}
+#endif
+#endif
