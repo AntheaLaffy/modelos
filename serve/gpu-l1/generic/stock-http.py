@@ -17,6 +17,7 @@ def main():
     p.add_argument('--reuse-native-image',action='store_true',help='Fresh live Linux graphs from the same profile; reuse an immutable native image and omit GPU snapshots')
     p.add_argument('--preserve-observer-dma',action='store_true',help='Ablate control preparation: retain original recorder CUDA DMA setup and calls, omitting snapshot bytes')
     p.add_argument('--tail-config',type=Path,help='Open-loop SGLang-client tail experiment instead of closed-loop throughput')
+    p.add_argument('--tail-reference-cache',type=Path,help='Frozen independent-worker corpus from the same kernel profile')
     a=p.parse_args()
     if a.preserve_observer_dma:assert a.reuse_native_image
     if a.reuse_native_image:assert a.linux_image and (a.linux_image/'bzImage').is_file() and a.reference_cache
@@ -64,6 +65,7 @@ def main():
         fixture=json.loads((a.config/'requests.json').read_text());fixture['linux_service']=True;fixture['reference_policy']='current-worker';(config/'requests.json').write_text(json.dumps(fixture)+'\n')
         env['MODELOS_FAMILY_CONFIG']=str(config)
         if a.tail_config:env['MODELOS_TAIL_TEXT_REFERENCE']=str(a.text_reference.resolve())
+        if a.tail_reference_cache:env['MODELOS_TAIL_REFERENCE_CACHE']=str(a.tail_reference_cache.resolve())
         if a.reference_cache:env['MODELOS_FAMILY_REFERENCE']=str(a.reference_cache.resolve())
         command=['/workspaces/venvs/perf-sglang/bin/python',str(HERE/'capture.py'),str(run)]
     (run/'home').mkdir();(run/'job.sh').write_text('set -e\nunset PYTHONPATH\n'+''.join('export '+k+'='+shlex.quote(v)+'\n'for k,v in env.items())+'exec '+shlex.join(command)+'\n')

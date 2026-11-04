@@ -237,7 +237,7 @@ async def suite():
     stop_gpu(run,'open-loop text tails');raise RuntimeError('GPU config vendor 0xffff during tails')
   try:
    result['tails']=await tail_run('http://127.0.0.1:'+str(text_port),a.tail_reference,a.tail_config,run,health)
-   result['gate_tokens']=result['tails']['gate_tokens']
+   result['gate_tokens']=result['tails']['gate_tokens'];result['tail_token_gate_pass']=result['tails']['token_gate_pass']
   finally:
    for _ in range(100):
     final_stats=await control(3)
@@ -295,6 +295,6 @@ finally:
  result['requests']=re.findall(r'PRODUCTION_REQUEST[^\n]+',text)
  result['cohorts']=re.findall(r'PRODUCTION_COHORT[^\n]+',text)
  result['accounts']=re.findall(r'PRODUCTION_ACCOUNT[^\n]+',text)
- (run/'result.json').write_text(json.dumps(result,indent=2)+'\n');print('PRODUCTION_TCP_RESULT',run,json.dumps({k:v for k,v in result.items() if k in ('pass','error','gate_tokens','accounts','stats','after')}),flush=True)
+ (run/'result.json').write_text(json.dumps(result,indent=2)+'\n');print('PRODUCTION_TCP_RESULT',run,json.dumps({k:v for k,v in result.items() if k in ('pass','error','gate_tokens','accounts','stats','after','tail_token_gate_pass')}),flush=True)
  if result['pass']:print('PRODUCTION_TCP_RATES',[round(r['matched_tokens_per_second'],3) for r in result['rows']],flush=True)
 raise SystemExit(0 if result['pass'] else 1)

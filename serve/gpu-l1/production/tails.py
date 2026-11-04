@@ -121,7 +121,12 @@ async def run(url,reference,config_path,destination,health):
                     with(destination/f'tail-{shape.replace("/","-")}-{rate}-{repeat}.jsonl').open('w')as f:
                         for record in records:f.write(json.dumps(record,separators=(',',':'))+'\n')
                     (destination/'tail-progress.json').write_text(json.dumps(result,indent=2)+'\n');print('TAIL_ROW',json.dumps(row),flush=True)
-                    assert not row['token_mismatches'],'Loaded response differs from its independent worker token/text oracle'
+                    # Incorrect responses remain errors with zero goodput. A
+                    # load experiment must finish and report their rate; it
+                    # must never silently certify the service as token-exact.
                     assert not row['unobservable'],'Coalesced SSE tokens cannot supply individual TBT quantiles'
+        result['token_gate_pass']=not any(row['token_mismatches']for row in result['rows'])
+        result['token_mismatches']=sum(row['token_mismatches']for row in result['rows'])
+        result['measurement_complete']=True
         return result
     finally:client.close()

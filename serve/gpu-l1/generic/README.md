@@ -316,3 +316,12 @@ observed individual token SSE gaps, never averaged coalesced events. Each run
 also sends the first strictly checked request after five seconds idle. P99.9
 at this sample size has only a few tail observations per run; repetitions are
 reported separately. Raw responses and errors stay on the PVC.
+
+An independent corpus can be frozen with `--tail-reference-cache` pointing to a
+previous worker-produced `tail-reference.json`; its captured kernel profile must
+match. Do not remove more texts based on measured Rust-service failures. Every
+mismatched stream still fails the exact token/text gate and contributes zero
+goodput. The experiment completes to report all three repetitions and the
+mismatch/error counts on both systems. Its end marker distinguishes measurement
+completion (`pass_`) from numerical qualification (`qualified`); a completed
+experiment with `qualified=false` is not an OS-performance or correctness claim.
