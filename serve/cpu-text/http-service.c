@@ -10,6 +10,22 @@
 #define WIRE_BYTES (1U<<20)
 #define EVENT_BYTES (64U<<10)
 #define MAGIC 0x31534f4dU
+/* Request capacity is bounded by the model's 64 slots. Retain the largest
+ * framing buffer across HTTP requests on both platforms, excluding allocator
+ * and mapping work from the request path without changing the wire format. */
+#define WIRE_SLOTS 64
+static struct {unsigned busy,padding[15];unsigned char data[WIRE_BYTES];}
+ wire_slots[WIRE_SLOTS] __attribute__((aligned(64)));
+static uint32_t *wire_acquire(unsigned *slot)
+{
+ for(unsigned i=0;i<WIRE_SLOTS;i++){
+  unsigned free=0;
+  if(__atomic_compare_exchange_n(&wire_slots[i].busy,&free,1,0,__ATOMIC_ACQUIRE,__ATOMIC_RELAXED)){
+   *slot=i;return(void *)wire_slots[i].data;
+  }
+ }
+ return NULL;
+}
 static int read_all(void *sock,void *buffer,size_t bytes,const struct mos_http_ops *ops)
 {while(bytes){int n=ops->read(sock,buffer,bytes);if(n<=0)return -1;buffer=(char *)buffer+n;bytes-=n;}return 0;}
 static int write_all(void *sock,const void *buffer,size_t bytes,const struct mos_http_ops *ops)
@@ -21,7 +37,7 @@ static int json_response(void *sock,const char *json,const struct mos_http_ops *
 int mos_http_serve(void *client,const struct mos_http_ops *ops)
 {
  char *head=ops->allocate(HEADER_BYTES+1),*body=NULL,*event=NULL;uint32_t *wire=NULL;
- unsigned ids[64]={0},count=0,ended=0;void *backend=NULL;int result=-1;unsigned long long begin=0;
+ unsigned ids[64]={0},count=0,ended=0,wire_slot=0;void *backend=NULL;int result=-1;unsigned long long begin=0;
  if(!head)return -1;
  size_t have=0,header_bytes=0,length=0;
  while(have<HEADER_BYTES){int n=ops->read(client,head+have,HEADER_BYTES-have);if(n<=0)goto out;have+=n;head[have]=0;char *end=strstr(head,"\r\n\r\n");if(end){header_bytes=end-head+4;break;}}
@@ -45,7 +61,7 @@ int mos_http_serve(void *client,const struct mos_http_ops *ops)
   if(end==line)break;line=end;
  }
  if(!length||length>BODY_BYTES||have-header_bytes>length)goto out;
- body=ops->allocate(length);wire=ops->allocate(WIRE_BYTES);event=ops->allocate(EVENT_BYTES);
+ body=ops->allocate(length);wire=wire_acquire(&wire_slot);event=ops->allocate(EVENT_BYTES);
  if(!body||!wire||!event)goto out;
  memcpy(body,head+header_bytes,have-header_bytes);
  if(read_all(client,body+have-header_bytes,length-(have-header_bytes),ops))goto out;
@@ -76,6 +92,6 @@ out:
  if(begin)ops->complete(begin);
  if(backend)ops->close(backend);
  for(unsigned i=0;i<count;i++)if(ids[i])ops->drop_text(ids[i]);
- if(event)ops->release(event);if(wire)ops->release(wire);if(body)ops->release(body);ops->release(head);
+ if(event)ops->release(event);if(wire)__atomic_store_n(&wire_slots[wire_slot].busy,0,__ATOMIC_RELEASE);if(body)ops->release(body);ops->release(head);
  return result;
 }

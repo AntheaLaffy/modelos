@@ -214,34 +214,40 @@ The direct guest HTTP/SSE adapter and same-component Linux control now build
 with the production HF tokenizer/stream decoder and JSON codec. The CPU-only
 AOT codec milestone checks 240 prompts, all SSE token-ID prefixes and final text
 for 29958 output tokens, without TCP or GPU timing. The native kernel links
-the component with dedicated FPU/stack context and preallocated memory; actual
-GPU-backed text TCP qualification is pending. Timed requests bypass the host
+the component with dedicated FPU/stack context and preallocated memory; both
+GPU-backed adapters now pass the full text TCP milestone. Timed requests bypass the host
 Python gateway. Both wrappers retain a loopback TCP hop to the same Rust objects;
 this is not a copy-free or receive-to-doorbell claim.
 
-The first direct ring-0 HTTP/SSE milestone passes **29958/29958** reference
-tokens, all timed IDs/final text, continuous admission and cancellation; it
-retires **826/826** requests with zero userspace tasks. Three-run medians below
-use Qwen3-0.6B BF16, warm text TCP with tokenization/detokenization, excluding
-cold restore. The new same-component Linux control is pending; the older
-Python-gateway Linux result cannot isolate the OS effect of this CPU change.
+The direct ring-0 HTTP/SSE and fresh same-component Linux pair passes
+**29958/29958** reference tokens on each, every timed ID/final text, continuous
+admission and cancellation. ModelOS retires 826/826 requests with zero userspace
+tasks; Linux retires 1546/1546 including all three I/O modes. The same production
+HF tokenizer, stream decoder, JSON codec and C HTTP/SSE frontend run on both.
 
-| Shape | Native direct text HTTP tok/s | Token gate |
-|---|---:|---:|
-| 128/128 B1 | 747.49 | 256/256 |
-| 128/128 B4 | 2816.25 | 1024/1024 |
-| 128/128 B16 | 9784.62 | 4096/4096 |
-| 128/128 B32 | 15300.25 | 8192/8192 |
-| 128/128 B64 | 22867.09 | 16384/16384 |
-| 64/1 B1 | 424.88 | 2/2 |
-| 512/1 B1 (prompt) | 91806.63 | 2/2 |
-| 1024/1 B1 (prompt) | 109274.22 | 2/2 |
+Three-run medians use **Qwen3-0.6B BF16, warm text HTTP/SSE TCP with server
+tokenization/detokenization, cold restore excluded**. Stock SGLang is the reused
+same-boundary production comparison, not a fresh post-reboot measurement.
 
-Units are output tok/s except the marked prompt rows. The next queued image
-records a fresh same-kernel Linux/native pair with this identical CPU text and
-HTTP component. Existing counters also attempt the same USERMODE backend clock
-on both, with read-only protection for the Linux timer mapping. No additional
-BAR-read matrix or verification suite is introduced.
+| Shape | ModelOS ring-0 text | Same-component Rust/Linux | Stock SGLang (reused) | Each engine's token gate |
+|---|---:|---:|---:|---:|
+| 128/128 B1 | 748.60 | 751.34 | 719.35 | 256/256 |
+| 128/128 B4 | 2813.84 | 2835.79 | 2315.99 | 1024/1024 |
+| 128/128 B16 | 9782.84 | 9769.93 | 7059.44 | 4096/4096 |
+| 128/128 B32 | 15302.01 | 15241.58 | 14866.53 | 8192/8192 |
+| 128/128 B64 | 22851.09 | 22562.08 | 22098.03 | 16384/16384 |
+| 64/1 B1 | 420.01 | 464.25 | 72.26 | 2/2 |
+| 512/1 B1 (prompt) | 91848.63 | 98973.59 | 35441.29 | 2/2 |
+| 1024/1 B1 (prompt) | 108594.27 | 114557.03 | 69423.63 | 2/2 |
+
+Units are output tok/s except the marked prompt rows. Existing accounting returns
+all five required profiles using the common version-3 USERMODE backend clock on
+both systems. B64 backend spans are 2.6485 / 2.6489 ms/step (M / L). The CPU
+migration passes but does not meet Linux at every shape: short requests and
+prefill remain slower, while B64 is slightly faster. This establishes no broad
+OS advantage. Both still use a loopback TCP hop to the Rust objects. The direct
+adapter remains opt-in; the next change reuses bounded resident wire buffers
+on both platforms rather than allocating/freeing a 1 MiB buffer per HTTP request.
 
 The post-reboot B16/B64 pair passes **20480/20480** scoped reference tokens
 on each engine, every timed token/text, continuous admission and cancellation.
@@ -258,5 +264,5 @@ rows, native changes by +0.06% / +0.22%, Linux by +0.04% / +0.24%. The previousl
 slower Linux result is superseded by this fresh qualified pair. Preparation
 retains the original auxiliary CUDA DMA setup/calls without storing another
 GPU snapshot. This does not establish an isolated noise-removal effect; neither
-shape establishes an OS advantage. The next pair uses the identical production
-CPU text/HTTP component on Linux and ModelOS ring 0, with the full shape matrix.
+shape establishes an OS advantage. The full direct CPU-component pair above
+uses the identical production text/HTTP code on Linux and ModelOS ring 0.
