@@ -14,6 +14,7 @@ import time
 p = argparse.ArgumentParser(description=__doc__)
 p.add_argument('--library', type=Path, default=Path('/workspaces/build/core-strata/segmented-recorder/recorder.so'))
 p.add_argument('--child', action='store_true')
+p.add_argument('--control-only',action='store_true')
 p.add_argument('--missing-annotation-child', action='store_true')
 p.add_argument('--missing-role-neighbor-child', action='store_true')
 p.add_argument('--disk',type=Path,default=Path('/var/tmp/modelos-disk-tier/pack-iq3_s-ed59f920.raw'))
@@ -23,13 +24,26 @@ if not a.child:
     root.mkdir(parents=True)
     env = dict(os.environ, MODELOS_IMAGE_CAPTURE=str(root), PYTHONDONTWRITEBYTECODE='1')
     with (root/'qualification.log').open('w') as log:
-        run = subprocess.run([sys.executable, __file__, '--child', '--library', str(a.library),'--disk',str(a.disk)],
+        run = subprocess.run([sys.executable, __file__, '--child', '--library', str(a.library),'--disk',str(a.disk)]+(['--control-only'] if a.control_only else []),
                              env=env, stdout=log, stderr=subprocess.STDOUT, timeout=60)
     print((root/'qualification.log').read_text(), end='')
     print('STRATA_SEGMENT_QUALIFICATION', root)
     raise SystemExit(run.returncode)
 
 library = c.CDLL(str(a.library))
+if a.control_only:
+    library.modelos_strata_test_control_result.argtypes=[c.c_uint]
+    library.modelos_strata_test_control_result.restype=c.c_uint64
+    rejected=library.modelos_strata_test_control_result(0x56)
+    successful=library.modelos_strata_test_control_result(0)
+    library.modelos_strata_test_control_inline.argtypes=[c.c_uint]
+    library.modelos_strata_test_control_inline.restype=c.c_uint64
+    inline=library.modelos_strata_test_control_inline(0)
+    active_pointer=library.modelos_strata_test_control_inline(1)
+    assert rejected==0 and successful==4 and inline==0 and active_pointer==2,(rejected,successful,inline,active_pointer)
+    print(json.dumps(dict(passed=True,failed_call_omissions=rejected,successful_unknown_omissions=successful,inline_padding_omissions=inline,inline_active_pointer_omissions=active_pointer,
+        boundary='CPU-only actual recorder control parser; no ioctl/GPU/engine/TCP/token gate')),flush=True)
+    raise SystemExit(0)
 library.modelos_strata_test_bank.argtypes = [c.c_void_p, c.c_size_t]
 library.modelos_strata_test_bank.restype = c.c_uint64
 library.modelos_strata_host_written.argtypes = [c.c_void_p, c.c_size_t]

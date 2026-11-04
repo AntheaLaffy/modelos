@@ -32,6 +32,11 @@ static int mos_segment_flush(uint64_t,uint64_t,int);
 static int mos_gpu_reference(uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,unsigned);
 static void mos_capture_stats(void);
 static uint64_t mos_record_count[64],mos_record_bytes[64],mos_staging_refs,mos_staging_bytes;
+struct mos_control_candidate {uint64_t address,command,field;};
+static __thread struct mos_control_candidate mos_control_pending[64];
+static __thread unsigned mos_control_pending_count;
+static void mos_control_result(uint64_t,unsigned,void *,size_t,int);
+static int mos_control_inline_known(unsigned,uint64_t,unsigned,const void *,size_t);
 static int mos_staging_reference(const struct record *,const void *);
 static uint64_t mos_role_cpu_hash(uint64_t,size_t,const unsigned char *,unsigned,uint64_t);
 static void mos_role_retire(void *);
@@ -102,6 +107,37 @@ replace('image_host_maps[id]=0;free(image_host_previous[id]);',
         'mos_segment_retire(id);image_host_maps[id]=0;free(image_host_previous[id]);')
 replace('                if(nonzero)event(8,seq,(uintptr_t)mirror->p+offset+at,a->mirror,offset+at,0,0,page,n);',
         '                if(nonzero){if(!mos_gpu_reference(seq,address+offset+at,a->mirror,offset+at,hash,n))event(8,seq,(uintptr_t)mirror->p+offset+at,a->mirror,offset+at,0,0,page,n);}')
+replace('    struct record r = {0x31544c4d, kind, seq, a, b, c, result, error, size};',
+        '    if(kind==9)fprintf(stderr,"STRATA_CAPTURE_OMISSION seq=%llu a=%llx b=%llx c=%llx result=%lld error=%u bytes=%u\\n",(unsigned long long)seq,(unsigned long long)a,(unsigned long long)b,(unsigned long long)c,(long long)result,error,size);\n    struct record r = {0x31544c4d, kind, seq, a, b, c, result, error, size};')
+# The pinned libcuda marshaler copies a scalar header and inline entries into
+# this exact 532-byte envelope. Verify its size, header-copy and ioctl sites;
+# active entries are inline; header padding and inactive tail are not pointers.
+driver=Path('/workspaces/build/perf/root/usr/lib/libcuda.so.615.78.08')
+with driver.open('rb') as library:
+    for offset,expected in (
+        (0x4c63fd,'bf14020000418b5b10'),
+        (0x4c6419,'c1e304'),
+        (0x4c6428,'81fb00020000'),
+        (0x4c6453,'498d4714'),
+        (0x4c6462,'498b7318'),
+        (0x4c653d,'498b4b18'),
+        (0x4c6434,'418b03418907410fb6430441884704418b430841894708418b431041894710'),
+        (0x4c64e6,'c78528ffffff26a080204c89bd30ffffffc78538ffffff14020000')):
+        library.seek(offset)
+        assert library.read(len(expected)//2)==bytes.fromhex(expected),'libcuda inline-control ABI changed'
+replace('    } else {\n        for(size_t i=0;i+8<=bytes;i+=8) {','    } else if(mos_control_inline_known(kind,seq,cmd,arg,bytes)) {\n        /* Entire inline payload is already captured by buffer(). */\n    } else {\n        for(size_t i=0;i+8<=bytes;i+=8) {')
+replace('''            if(p>=0x700000000000ULL && p<0x800000000000ULL)
+                event(9,seq,p,cmd,0x2000+i,-1,ENOTSUP,NULL,0);''','''            if(p>=0x700000000000ULL && p<0x800000000000ULL){
+                if(kind==11){
+                    if(mos_control_pending_count==64){event(9,seq,p,cmd,0x2000+i,-1,ENOSPC,NULL,0);continue;}
+                    mos_control_pending[mos_control_pending_count++]=(struct mos_control_candidate){p,cmd,0x2000+i};
+                }else event(9,seq,p,cmd,0x2000+i,-1,ENOTSUP,NULL,0);
+            }''')
+replace('    nested(11,seq,cmd,payload,payload_size);','    mos_control_pending_count=0;\n    nested(11,seq,cmd,payload,payload_size);')
+replace('    nested(12,seq,cmd,payload,payload_size);','    mos_control_result(seq,cmd,payload,payload_size,result);\n    nested(12,seq,cmd,payload,payload_size);')
+replace('        control_pointees(kind,seq,p.cmd,p.params,p.paramsSize);',
+        '        if(kind==11 || p.status==NV_OK)control_pointees(kind,seq,p.cmd,p.params,p.paramsSize);')
+text += '\n'+(ROOT/'serve/core/strata-control.c').read_text()
 text += '\n'+(ROOT/'serve/core/strata-segments.c').read_text()
 text += '\n'+(ROOT/'serve/core/strata-roles.c').read_text()
 text += '\n'+(ROOT/'serve/core/strata-staging.c').read_text()

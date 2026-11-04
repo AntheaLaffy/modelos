@@ -38,7 +38,7 @@ spec = importlib.util.spec_from_file_location('image_state', root/'serve/kernels
 compiler = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(compiler)
 original_records = compiler.records
-files, roles, graphs = {}, [], []
+files, roles, graphs, tiers = {}, [], [], []
 checkpoint_number = 0
 active_label = None
 
@@ -62,6 +62,12 @@ def adapted_records(path):
             assert record['c'] in (1, 2, 3)
             roles.append(dict(seq=record['seq'], cpu=record['a'], bytes=record['b'],
                               role=record['c'], name=record['data'].decode()))
+        elif kind == 50:
+            assert record['a']<48 and record['b']==512 and record['c']==20
+            assert len(record['data'])==(20+512*3)*8 and not record['result'] and not record['error']
+            words=struct.unpack('<'+str(20+512*3)+'Q',record['data'])
+            tiers.append(dict(seq=record['seq'],layer=record['a'],shape=list(words[:20]),
+                experts=[dict(ram=words[20+3*i],gpu=words[21+3*i],slot=struct.unpack('<q',struct.pack('<Q',words[22+3*i]))[0]) for i in range(512)]))
         elif kind in (43, 44):
             graphs.append(dict(kind=kind, seq=record['seq'], graph=record['a'],
                                key_a=record['b'], key_b=record['c'], payload=record['payload'],
@@ -83,7 +89,7 @@ compiler.records = adapted_records
 image = compiler.compile_state(capture)
 assert len(image['checkpoints']) == 3 and not image['gaps']
 image.update(format='modelos-strata-state-v1', file_reference_tag=FILE_REFERENCE,
-             files=files, host_roles=roles, production_graphs=graphs,
+             files=files, host_roles=roles, production_graphs=graphs, tier_maps=tiers,
              boundary=gate['boundary']+'; same-VA metadata only, no native replay claim')
 (capture/'image.json').write_text(json.dumps(image, indent=2)+'\n')
 print('STRATA_STATE', len(files), 'file identities,', len(roles), 'host roles;',

@@ -121,6 +121,15 @@ Engine, placement and live CPU/GPU handoff remain unported. Real-engine segmente
 actual 16-ID gate for each of a warmup and a measured 64/16 C1 request: source
 Strata IQ3_S at 32768 MiB, four 8K slots, native token-ID pipe without TCP;
 recording size 4.33 GiB. This is capture correctness, not serving performance.
+
+| Captured main-expert placement; source IQ3_S, 32768 MiB, four slots, 64/16 C1 + warmup, no TCP | Result |
+| --- | --- |
+| Actual output-ID gate; complete checkpoint/tier-map admission | 32/32 IDs; 48 layers × 512 experts; RAM 12484, VRAM 12317, including 225 mirrors; disk/unknown 0 |
+
+The production source exports resident addresses, slots and per-layer layouts
+without requesting blobs, prefetches or admissions. Image compilation binds each
+RAM/GPU span to a recorded allocation; Instance residency may change later.
+This is main-model metadata admission, not native routing or serving.
 | Native component boundary | Allocations / GPU mappings / channel objects | Result |
 | --- | --- | --- |
 | 32768 MiB, IQ3_S image, no TCP/compute submission/token gate | 573 / 557 / 41 | restore and doorbell lookup pass |

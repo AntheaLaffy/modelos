@@ -13,18 +13,18 @@ p.add_argument('--run',type=Path,required=True)
 p.add_argument('--disk',type=Path,required=True)
 p.add_argument('--model-config',type=Path,required=True)
 p.add_argument('--end-marker',type=Path,required=True)
-a=p.parse_args();base=Path('/workspaces/build/core-strata');ok=False
-assert a.run.resolve().is_relative_to(base/'runs')
-assert a.end_marker.resolve().is_relative_to(base/'jobs') and not a.end_marker.exists()
+args=p.parse_args();base=Path('/workspaces/build/core-strata');ok=False
+assert args.run.resolve().is_relative_to(base/'runs')
+assert args.end_marker.resolve().is_relative_to(base/'jobs') and not args.end_marker.exists()
 def finish():
- tmp=a.end_marker.with_suffix('.new');tmp.write_text(json.dumps(dict(returncode=0 if ok else 1,run=str(a.run)))+'\n');tmp.replace(a.end_marker)
+ tmp=args.end_marker.with_suffix('.new');tmp.write_text(json.dumps(dict(returncode=0 if ok else 1,run=str(args.run)))+'\n');tmp.replace(args.end_marker)
 atexit.register(finish)
-root=a.run/'capture';image=json.loads((root/'image.json').read_text())
+root=args.run/'capture';image=json.loads((root/'image.json').read_text())
 assert image['format']=='modelos-strata-state-v1' and not image['gaps']
 snapshot=next(s for s in image['checkpoints'] if s['label']=='strata-done-2')
 files=image['files'];extents=root/'file-extents.json'
-command=['python3',str(Path(__file__).with_name('strata-extents.py')),'--disk',str(a.disk),
-         '--model-config',str(a.model_config),'--out',str(extents)]
+command=['python3',str(Path(__file__).with_name('strata-extents.py')),'--disk',str(args.disk),
+         '--model-config',str(args.model_config),'--out',str(extents)]
 for f in files.values():
  assert f['path'].startswith('/model/')
  command+=['--file','/'+f['path'][len('/model/'):]]
@@ -88,6 +88,34 @@ plan=dict(format='modelos-strata-restore-plan-v1',checkpoint=snapshot['label'],r
           gpu_allocation_bytes=sum(x['size'] for x in selected if x['cls']!=0x3e),
           capture_bytes=Path(image['raw']).stat().st_size,
           boundary='reference-backed Image metadata, shared host-bank alias admission; no GPU mapping, native replay, TCP or token result')
+# Keep the engine's authoritative resident identity. Image stores initial
+# bindings; a live Instance owns any later admission/eviction table changes.
+latest={t['layer']:t for t in image.get('tier_maps',[]) if t['seq']<snapshot['seq']}
+if latest:
+ assert sorted(latest)==list(range(48)),'missing production layer placement'
+ tier_map=[]
+ for layer in range(48):
+  record=latest[layer];shape=record['shape'];size=shape[11]
+  assert len(shape)==20 and shape[:2]==[2560,640] and size>0
+  experts=[]
+  for expert,row in enumerate(record['experts']):
+   entry=dict(slot=row['slot'],gpu_va=row['gpu'],ram=None,gpu=None)
+   if row['ram']:
+    matches=[(i,a) for i,a in enumerate(selected) if a['cls']==0x3e and a['cpu']<=row['ram'] and row['ram']+size<=a['cpu']+a['size']]
+    assert len(matches)==1,('RAM expert backing absent or ambiguous',layer,expert,hex(row['ram']))
+    i,backing_item=matches[0];entry['ram']=dict(allocation=i,offset=row['ram']-backing_item['cpu'])
+   if row['gpu']:
+    matches=[m for m in mappings if m['va']<=row['gpu'] and row['gpu']+size<=m['va']+m['bytes']]
+    assert len(matches)==1,('GPU expert backing absent or ambiguous',layer,expert,hex(row['gpu']))
+    m=matches[0];entry['gpu']=dict(allocation=m['allocation'],offset=m['offset']+row['gpu']-m['va'])
+   assert entry['ram'] or entry['gpu'],('disk/unknown expert rejected',layer,expert)
+   assert (entry['gpu'] is not None)==(row['slot']>=0),('slot/VA mismatch',layer,expert)
+   experts.append(entry)
+  tier_map.append(dict(layer=layer,shape=shape,experts=experts))
+ plan['tier_map']=tier_map
+ plan['tier_account']=dict(ram=sum(e['ram'] is not None for l in tier_map for e in l['experts']),
+   gpu=sum(e['gpu'] is not None for l in tier_map for e in l['experts']),
+   mirrors=sum(e['ram'] is not None and e['gpu'] is not None for l in tier_map for e in l['experts']),disk=0)
 (root/'native-plan.json').write_text(json.dumps(plan,indent=2)+'\n')
 print('STRATA_RESTORE_PLAN',len(selected),'objects,',len(mappings),'GPU aliases,',len(banks),'shared host banks; metadata only',flush=True)
 ok=True

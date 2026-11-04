@@ -47,13 +47,16 @@ def end_guest(process):
         process.wait(timeout=15)
 
 
-def execute_guest(command, log, timeout):
+def execute_guest(command, log, timeout, abort_log=None):
     """Return only after the guest exits, including yield and exception paths."""
     process = None
     try:
         process = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT)
         deadline = time.monotonic()+timeout
         while process.poll() is None:
+            if abort_log is not None and abort_log.exists() and 'STRATA_CAPTURE_OMISSION ' in abort_log.read_text(errors='replace'):
+                print('STRATA_CAPTURE_ABORT: recorder omitted state; ending guest and releasing gpu.lock',flush=True)
+                return 1
             left = deadline-time.monotonic()
             if left <= 0:
                 raise subprocess.TimeoutExpired(command, timeout)
@@ -217,7 +220,7 @@ def main():
                         env=dict(os.environ, PYTHONDONTWRITEBYTECODE='1',
                                  TMPDIR=str(a.state/'tmp'), HOME=str(a.state/'home')))
             with (run/'console.log').open('wb') as log:
-                result = execute_guest(qemu, log, a.timeout)
+                result = execute_guest(qemu, log, a.timeout, (run/'engine.log') if a.capture else None)
             if result:
                 return result
             if not (run/'COMPLETE').exists():

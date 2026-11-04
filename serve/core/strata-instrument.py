@@ -323,3 +323,67 @@ if '// ModelOS named token buffers' not in text:
 """)
     temp=path.with_name(path.name+'.strata-new')
     temp.write_text('// ModelOS named token buffers\n#include "modelos-strata-host.hpp"\n'+text);temp.replace(path)
+
+# Placement is host control state, not inferable from command buffers alone.
+# Export authoritative resident pointers/slots without calling blob()/prefetch
+# or changing the production placement policy. The recorder deduplicates rows.
+path=a.source/'include/modelos-strata-host.hpp'
+text=path.read_text()
+text+='''
+extern "C" void modelos_strata_tier_map(int64_t,int64_t,const uint64_t *,size_t,const uint64_t *)
+    __attribute__((weak));
+'''
+path.write_text(text)
+path=a.source/'include/strata/core/expert_source.hpp'
+text=path.read_text()
+if 'modelos_resident_pointer' not in text:
+    old='    virtual bool transient(int64_t layer, int64_t expert) const { (void) layer; (void) expert; return false; }'
+    text=replace_once(text,old,old+'''
+    virtual const uint8_t *modelos_resident_pointer(int64_t layer,int64_t expert) const {
+        (void)layer;(void)expert;return nullptr;
+    }
+''')
+    old='    const uint8_t* resident_blob(int64_t layer, int64_t expert) const;'
+    text=replace_once(text,old,old+'''
+    const uint8_t *modelos_resident_pointer(int64_t layer,int64_t expert) const override {
+        const uint8_t *p=resident_blob(layer,expert);
+        if(p)return p;
+        if(layer<0 || expert<0 || layer>=n_layers_ || expert>=n_expert_)return nullptr;
+        const size_t i=(size_t)layer*(size_t)n_expert_+(size_t)expert;
+        return i<override_.size()?override_[i]:nullptr;
+    }
+''')
+    temp=path.with_name(path.name+'.strata-new');temp.write_text(text);temp.replace(path)
+path=a.source/'src/core/expert_source.cpp'
+text=path.read_text()
+if '// ModelOS resident tier identity' not in text:
+    old='    const bool native = lay.native;'
+    assert text.count(old)==1
+    text=text.replace(old,old+'''
+    // ModelOS resident tier identity: addresses/geometry only; never request
+    // a new blob or run a cache admission from this observer.
+    auto mos_publish_tier=[&] {
+        if(!modelos_strata_tier_map || !native || lay.n_layers!=48)return;
+        if(d.layers<0 || (size_t)d.layers>=lay.fmt.size() || d.n_expert!=512)return;
+        const NativeFmt &f=lay.fmt[(size_t)d.layers];
+        const uint64_t shape[20]={
+            (uint64_t)f.n_embd,(uint64_t)f.n_ff,(uint64_t)f.gu_type,(uint64_t)f.d_type,
+            (uint64_t)f.gu_act,(uint64_t)f.d_act,f.gu_row,f.d_row,f.up_off,f.down_off,
+            f.tail_off,f.bytes,f.act_bytes,f.h_bytes,(uint64_t)f.had_block,
+            (uint64_t)f.had_gu,(uint64_t)f.had_d,(uintptr_t)f.gu_signs,(uintptr_t)f.d_signs,
+            (uint64_t)d.pcie_num};
+        uint64_t tiers[512*3];
+        for(int64_t e=0;e<512;e++) {
+            const int32_t slot=d.host_res?d.host_res[(size_t)d.layers*512+(size_t)e]:-1;
+            tiers[3*e]=(uintptr_t)(d.src?d.src->modelos_resident_pointer(d.layers,e):nullptr);
+            tiers[3*e+1]=slot>=0 && d.cache_base?(uintptr_t)(d.cache_base+
+                (d.cache_slot_off?(size_t)d.cache_slot_off[slot]:(size_t)slot*(size_t)d.cache_blob)):0;
+            tiers[3*e+2]=(uint64_t)(int64_t)slot;
+        }
+        modelos_strata_tier_map(d.layers,512,shape,20,tiers);
+    };
+    mos_publish_tier();
+''')
+    old='    d.multi_misses += njobs;\n    ++d.layers;'
+    text=replace_once(text,old,'    mos_publish_tier();\n'+old)
+    temp=path.with_name(path.name+'.strata-new');temp.write_text(text);temp.replace(path)

@@ -587,6 +587,22 @@ void modelos_strata_dispatch(int phase,int64_t layer,const float *input,const in
     image_flush();pthread_mutex_unlock(&lock);inside=previous;
 }
 
+/* Only placement metadata is retained: no weight-bank shadow. */
+static uint64_t mos_tier_last[48][20+512*3];
+static unsigned char mos_tier_valid[48];
+void modelos_strata_tier_map(int64_t layer,int64_t count,const uint64_t *shape,
+                            size_t words,const uint64_t *tiers)
+{
+    if(layer<0 || layer>=48 || count!=512 || words!=20)_exit(218);
+    int previous=inside;inside=1;pthread_mutex_lock(&lock);
+    uint64_t *last=mos_tier_last[layer];
+    if(!mos_tier_valid[layer] || memcmp(last,shape,20*8) || memcmp(last+20,tiers,512*3*8)){
+        memcpy(last,shape,20*8);memcpy(last+20,tiers,512*3*8);mos_tier_valid[layer]=1;
+        event(50,next_seq(),(uint64_t)layer,(uint64_t)count,words,0,0,last,sizeof(mos_tier_last[0]));
+    }
+    pthread_mutex_unlock(&lock);inside=previous;
+}
+
 /* CPU-only qualification uses the identical bank and journal implementation. */
 uint64_t modelos_strata_test_bank(void *pointer,size_t bytes)
 {
