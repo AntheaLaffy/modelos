@@ -21,7 +21,8 @@ struct mos_host_segment {
     uint32_t *private_slot;
     unsigned char *private_previous,*private_valid,*write_watch,*write_dirty;
     size_t private_shadow_bytes;
-    size_t owned_pages, private_count;
+    size_t owned_pages, private_count, watch_pages;
+    uint64_t flush_ns, flush_calls, fence_pages;
     uint64_t pending_scope;
     int bank;
 };
@@ -119,7 +120,7 @@ static void mos_private_disarm(struct mos_host_segment *s)
 {
     for(size_t page=0;page<s->pages;page++)if(s->write_watch[page]){
         syscall(SYS_mprotect,(void *)(s->address+page*4096),4096,PROT_READ|PROT_WRITE);
-        s->write_watch[page]=0;s->write_dirty[page]=0;
+        s->write_watch[page]=0;s->write_dirty[page]=0;s->watch_pages--;
     }
 }
 /* CPU-write observations are separate from GPU state. A GPU DMA write cannot
@@ -144,6 +145,7 @@ static int mos_private_arm(struct mos_host_segment *s,size_t page,uint64_t id)
     uintptr_t address=s->address+page*4096;
     if(address%4096 || page*4096+4096>s->bytes || image_is_userd(address,id))return 0;
     install_handlers();
+    if(!s->write_watch[page])s->watch_pages++;
     __atomic_store_n(&s->write_watch[page],1,__ATOMIC_RELEASE);
     if(syscall(SYS_mprotect,(void *)address,4096,PROT_READ))_exit(215);
     return 1;
@@ -304,7 +306,13 @@ static void mos_segment_page(uint64_t id,size_t page,uint64_t seq,int full)
        !memcmp(previous,(void *)(s->address+offset),n))return;
     unsigned char data[4096];
     int signal=probe_page(data,(void *)(s->address+offset),n);
-    if (signal) {probing=0;event(9,seq,s->address+offset,n,id,-1,signal,NULL,0);_exit(205);}
+    if (signal) {
+        probing=0;
+        fprintf(stderr,"STRATA_CAPTURE_READ_FAULT bank=%llu address=%llx offset=%zu bytes=%u signal=%d full=%d watched=%u dirty=%u owned=%u pending_scope=%llu\n",
+            (unsigned long long)id,(unsigned long long)s->address,offset,n,signal,full,
+            s->write_watch[page],s->write_dirty[page],s->owned[page],(unsigned long long)s->pending_scope);
+        mos_capture_stats();event(9,seq,s->address+offset,n,id,-1,signal,NULL,0);image_flush();_exit(205);
+    }
     uint64_t hash=image_hash(data,n);
     if (s->known[page] && s->hash[page]==hash) {
         if(previous){memcpy(previous,data,n);s->private_valid[slot-1]=1;}
@@ -348,7 +356,7 @@ static int mos_segment_flush(uint64_t id,uint64_t seq,int full)
                 if(!__atomic_exchange_n(&s->write_dirty[page],0,__ATOMIC_ACQ_REL))continue;
                 mos_private_arm(s,page,id);
             }
-            mos_segment_page(id,page,seq,0);mos_private_fence_pages++;
+            mos_segment_page(id,page,seq,0);mos_private_fence_pages++;s->fence_pages++;
             if(!s->pending_scope && !s->write_watch[page])mos_private_arm(s,page,id);
         }
         for (size_t i=0;i<s->pending;i++) {
@@ -358,6 +366,7 @@ static int mos_segment_flush(uint64_t id,uint64_t seq,int full)
     }
     for(size_t i=0;i<s->pending;i++)s->dirty[s->queue[i]]=0;
     s->pending=0;
+    s->flush_calls++;s->flush_ns+=mos_now()-mos_t.start;
     return 1;
 }
 
@@ -767,6 +776,23 @@ int cudaMemcpyBatchAsync(void *const *dst,const void *const *src,const size_t *s
         }
     }
     return ret;
+}
+static void mos_capture_progress(void)
+{
+    unsigned chosen[5]={0};
+    for(unsigned k=0;k<5;k++){
+        unsigned best=0;
+        for(unsigned id=1;id<8193;id++){
+            int used=0;for(unsigned n=0;n<k;n++)used|=chosen[n]==id;
+            if(!used && mos_segments[id].flush_ns>mos_segments[best].flush_ns)best=id;
+        }
+        if(!best)break;chosen[k]=best;
+        struct mos_host_segment *s=&mos_segments[best];
+        fprintf(stderr,"STRATA_CAPTURE_BANK id=%u address=%llx bytes=%zu calls=%llu ns=%llu private_pages=%zu watched_pages=%zu fence_pages=%llu owned_pages=%zu pending_scope=%llu\n",
+            best,(unsigned long long)s->address,s->bytes,(unsigned long long)s->flush_calls,(unsigned long long)s->flush_ns,
+            s->private_count,s->watch_pages,(unsigned long long)s->fence_pages,s->owned_pages,(unsigned long long)s->pending_scope);
+    }
+    fprintf(stderr,"STRATA_CAPTURE_WATCH faults=%llu fence_pages=%llu\n",(unsigned long long)mos_private_faults,(unsigned long long)mos_private_fence_pages);
 }
 static void mos_capture_stats(void)
 {

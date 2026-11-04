@@ -34,6 +34,8 @@ static void mos_capture_stats(void);
 static uint64_t mos_record_count[64],mos_record_bytes[64],mos_staging_refs,mos_staging_bytes;
 static int mos_staging_reference(const struct record *,const void *);
 static int mos_private_fault(uintptr_t);
+static void mos_capture_progress(void);
+static uint64_t mos_now(void);
 static void mos_output_append(const void *,size_t);
 static void mos_output_finish(void);
 static void mos_output_sync(void);

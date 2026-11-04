@@ -33,7 +33,7 @@ static void mos_output_report(void)
     for(unsigned i=0;i<6;i++)fprintf(stderr," %s_calls=%llu %s_ns=%llu",names[i],
         (unsigned long long)__atomic_load_n(&mos_timing[i].calls,__ATOMIC_RELAXED),names[i],
         (unsigned long long)__atomic_load_n(&mos_timing[i].ns,__ATOMIC_RELAXED));
-    fputc('\n',stderr);fflush(stderr);
+    fputc('\n',stderr);mos_capture_progress();fflush(stderr);
 }
 static void mos_output_commit(void)
 {
