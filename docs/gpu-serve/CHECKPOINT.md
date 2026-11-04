@@ -10,7 +10,7 @@ with one image for three fresh restore guests. Image creation is untimed.
 | Linux configuration | Checkpoint finding |
 |---|---|
 | Original libuv I/O configuration | CRIU rejects `anon_inode:[io_uring]` while collecting memory mappings; no restore-to-token number exists. The pre-checkpoint HTTP first token passes 1/1. |
-| Guest `kernel.io_uring_disabled=2`, before starting the same service | Pending; production libuv uses its existing fallback. No custom serializer or replacement GPU path. |
+| Guest `kernel.io_uring_disabled=2`, public semaphore link-remap and file-lock support | Public CUDA/CRIU dump succeeds. Restore currently fails in the default mount engine (`mount.c:48`); its public mount compatibility mode is being tried on the same saved image. No restored-token time yet. |
 
 The [CRIU io_uring issue](https://github.com/checkpoint-restore/criu/issues/2131)
 and the documented [Linux setting](https://docs.kernel.org/admin-guide/sysctl/kernel.html#io-uring-disabled)

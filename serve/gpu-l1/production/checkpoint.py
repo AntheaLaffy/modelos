@@ -15,7 +15,12 @@ spec=importlib.util.spec_from_file_location('cold_control',HERE/'cold.py');cold=
 def execute(job):
  config=json.loads((job/'job.json').read_text());config['checkpoint_activity']='official CUDA/CRIU capture of the running Rust/Linux control';result=dict(pass_=False,stage='checkpoint creation',rows=[],boundary='Qwen3-0.6B BF16, same Rust/Linux control and tuned production kernels; B1 128/1 text HTTP/SSE TCP including tokenizer/detokenizer; fresh guest to first exact token; public CRIU/CUDA restore; local disk tier')
  try:
-  (job/'checkpoint-mode').write_text('capture\n');cold.guest(job,config,'linux',-1,False)
+  if config.get('checkpoint_source'):
+   origin=Path(config['checkpoint_source'])/'linux--1-cold-loader/checkpoint-result.json'
+   capture=json.loads(origin.read_text());assert capture['pass_'],'Only a completed public dump can be reused'
+   result['checkpoint_bytes']=capture['image_bytes']
+  else:
+   (job/'checkpoint-mode').write_text('capture\n');cold.guest(job,config,'linux',-1,False)
   result['stage']='three fresh restore guests';cold.save(job/'progress.json',result)
   for repeat in range(3):
    (job/'checkpoint-mode').write_text('restore\n');config['checkpoint_activity']='official CUDA/CRIU restore in fresh guest '+str(repeat)
@@ -40,7 +45,11 @@ def submit(args):
   revision=subprocess.check_output(['git','rev-parse','HEAD'],cwd=REPO,text=True).strip();source=job/'source';source.mkdir()
   archive=subprocess.Popen(['git','archive',revision,'serve'],cwd=REPO,stdout=subprocess.PIPE);subprocess.run(['tar','-xf','-','-C',str(source)],stdin=archive.stdout,check=True);archive.stdout.close();assert archive.wait()==0
   config=json.loads((base/'job.json').read_text());config.update(source_commit=revision,checkpoint=True,mapped_snapshot_trial=False)
-  assert not(Path(config['tier'])/'checkpoint').exists(),'Keep only one checkpoint; remove an owned rejected one before retry'
+  if args.reuse_checkpoint:
+   origin=args.reuse_checkpoint.resolve();capture=json.loads((origin/'linux--1-cold-loader/checkpoint-result.json').read_text())
+   assert capture['pass_']and(Path(config['tier'])/'checkpoint/inventory.img').is_file()
+   config['checkpoint_source']=str(origin)
+  else:assert not(Path(config['tier'])/'checkpoint').exists(),'Keep only one checkpoint; remove an owned rejected one before retry'
   for name in ['tmp','home']:(job/name).mkdir()
   shutil.copytree(base/'config',job/'config');shutil.copyfile(base/'cold-observer.so',job/'cold-observer.so');(job/'library').symlink_to(base/'library',target_is_directory=True);cold.save(job/'job.json',config)
   cold.prepare_init(job,source,'checkpoint-guest.py')
@@ -50,7 +59,7 @@ def submit(args):
 
 if __name__=='__main__':
  p=argparse.ArgumentParser(description=__doc__);s=p.add_subparsers(dest='action',required=True)
- q=s.add_parser('submit');q.add_argument('--control',type=Path,default=Path('/workspaces/serve/cold-http-r2'));q.add_argument('--output',type=Path,required=True)
+ q=s.add_parser('submit');q.add_argument('--reuse-checkpoint',type=Path,help='Reuse a completed public dump, without another image copy');q.add_argument('--control',type=Path,default=Path('/workspaces/serve/cold-http-r2'));q.add_argument('--output',type=Path,required=True)
  q=s.add_parser('run');q.add_argument('job',type=Path);a=p.parse_args()
  if a.action=='run':raise SystemExit(execute(a.job))
  try:submit(a)
