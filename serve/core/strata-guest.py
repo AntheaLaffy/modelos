@@ -85,6 +85,7 @@ def main():
     p.add_argument('--activity', action='store_true')
     p.add_argument('--engine-path', type=Path)
     p.add_argument('--capture', action='store_true')
+    p.add_argument('--capture-window', action='store_true')
     p.add_argument('--ssd-gbps', type=float)
     p.add_argument('--unbuffered', type=int, choices=(0, 1))
     p.add_argument('--prefill', type=int)
@@ -98,6 +99,7 @@ def main():
     p.add_argument('--reference-dir', type=Path)
     p.add_argument('--quality-kind', choices=('both', 'qa', 'generation'), default='both')
     a = p.parse_args()
+    assert not a.capture_window or a.capture
     def interrupted(signum, frame):
         raise SystemExit(128+signum)
     signal.signal(signal.SIGTERM, interrupted)
@@ -158,6 +160,8 @@ def main():
             cmd += ['--engine-path', str(a.engine_path)]
         if a.capture:
             cmd += ['--capture']
+        if a.capture_window:
+            cmd += ['--capture-window']
         if a.ssd_gbps is not None:
             cmd += ['--ssd-gbps', str(a.ssd_gbps)]
         if a.unbuffered is not None:

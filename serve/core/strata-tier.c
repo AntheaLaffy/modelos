@@ -40,6 +40,7 @@ int mos_strata_tier_expert(const struct mos_strata_tier_instance *instance,
 		ret=instance->ram(instance->backing,entry->ram_allocation,entry->ram_offset,
 			view->format->blob_bytes,&view->ram);
 		if (ret) return ret;
+		view->ram_gpu_va=entry->ram_gpu_va;
 	}
 	if (entry->flags&MOS_STRATA_GPU) {
 		if (!entry->gpu_va || entry->slot<0) return -EINVAL;

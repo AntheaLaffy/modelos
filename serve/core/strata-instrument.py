@@ -387,3 +387,93 @@ if '// ModelOS resident tier identity' not in text:
     old='    d.multi_misses += njobs;\n    ++d.layers;'
     text=replace_once(text,old,'    mos_publish_tier();\n'+old)
     temp=path.with_name(path.name+'.strata-new');temp.write_text(text);temp.replace(path)
+
+# A closed production window needs its pre-execution recurrent state. The
+# first selected solo window is already graph-uploaded/synchronized by capture().
+# For this capture component only, materialize the existing PLE gather before
+# the pre-image; native replay will receive those fixed CPU-produced inputs.
+path=a.source/'include/modelos-strata-host.hpp'
+text=path.read_text()+'''
+extern "C" void modelos_strata_export_tiers(void *);
+extern "C" int modelos_strata_window_select(void *) __attribute__((weak));
+extern "C" void modelos_strata_window_boundary(unsigned,void *,void *,const uint64_t *,size_t)
+    __attribute__((weak));
+extern "C" void modelos_strata_plan_binding(int64_t,int64_t,int64_t,const uint64_t *,size_t)
+    __attribute__((weak));
+'''
+path.write_text(text)
+path=a.source/'src/core/expert_source.cpp';text=path.read_text()
+if '// ModelOS pre-window tier export' not in text:
+    start=text.index('    auto mos_publish_tier=[&] {')
+    end=text.index('    };\n    mos_publish_tier();',start)+len('    };')
+    body=text[start+len('    auto mos_publish_tier=[&] {'):end-len('    };')]
+    body=body.replace('d.layers','layer')
+    helper='''// ModelOS pre-window tier export
+static void mos_capture_tier(ExpertDispatch &d,int64_t layer) {
+    using namespace strata::kernels::cpu;
+    const auto &lay=expert_layout();const bool native=lay.native;
+'''+body+'''\n}
+extern "C" void modelos_strata_export_tiers(void *user) {
+    if(!user)return;
+    auto &d=*(ExpertDispatch *)user;
+    for(int64_t layer=0;layer<48;layer++)mos_capture_tier(d,layer);
+}
+'''
+    text=text[:start]+'    auto mos_publish_tier=[&] {mos_capture_tier(d,d.layers);};'+text[end:]
+    anchor='void expert_pool_dispatch_multi(ExpertDispatch& d,'
+    text=replace_once(text,anchor,helper+'\n'+anchor)
+    old='    mos_strata_dispatch_scope mos_dispatch(d.layers,x_f,ids,out,n_tok,k,H);'
+    extra='''
+    if(modelos_strata_plan_binding && d.plan) {
+        const auto &p=*d.plan;
+        const uint64_t info[20]={(uintptr_t)x_f,(uintptr_t)ids,(uintptr_t)out,(uint64_t)H,
+            (uintptr_t)p.counts,(uintptr_t)p.start,(uintptr_t)p.dst,(uintptr_t)p.tok,
+            (uintptr_t)p.ptr,(uintptr_t)p.ptr2,(uintptr_t)p.start2,(uintptr_t)p.dst2,
+            p.staging,(uint64_t)p.staging_cap,(uint64_t)p.cap,(uint64_t)p.pcie_mode,
+            (uintptr_t)p.ctx,(uintptr_t)d.cache_base,(uint64_t)d.cache_blob,(uint64_t)d.pcie_num};
+        modelos_strata_plan_binding(d.layers,n_tok,k,info,20);
+    }
+'''
+    text=replace_once(text,old,old+extra)
+    temp=path.with_name(path.name+'.strata-new');temp.write_text(text);temp.replace(path)
+path=a.source/'src/core/verify.cpp';text=path.read_text()
+if '// ModelOS closed solo window' not in text:
+    old='''#if !defined(STRATA_USE_HIP) && !defined(STRATA_HIP_GFX906)
+    std::optional<HostGraphLaunch> launch_o;'''
+    insert='''    // ModelOS closed solo window: no observation hook when unrequested.
+    const bool mos_window = !pre && !chain && !ar_on() && lb_==0 && le_==g.n_layers &&
+        modelos_strata_window_select && modelos_strata_window_boundary &&
+        modelos_strata_window_select(this);
+    auto mos_window_boundary=[&](unsigned phase) {
+        const uint64_t info[28]={1,(uint64_t)T,(uint64_t)(groups_[T]>0?groups_[T]:1),
+            (uint64_t)lb_,(uint64_t)le_,(uint64_t)pos0,(uintptr_t)h_seq_,(uintptr_t)h_flag_,
+            (uintptr_t)h_flagA_,(uintptr_t)h_flagB_,(uintptr_t)h_x_,(uintptr_t)h_ids_,
+            (uintptr_t)h_ymiss_,(uintptr_t)h_plan_,(uintptr_t)h_out_,(uintptr_t)h_ple_,
+            (uintptr_t)h_tok_,(uintptr_t)h_step_,(uintptr_t)h_pos_,(uint64_t)max_t_,
+            (uint64_t)plan_i32_,(uint64_t)sink_.pcie_mode,(uint64_t)sink_.cap,
+            (uint64_t)sink_.staging_cap,sink_.staging,(uint64_t)head_sampling_,
+            (uint64_t)sampling_.greedy,(uint64_t)do_ple};
+        modelos_strata_window_boundary(phase,this,(void *)(ar_off_?exec_nr_[T]:exec_[T]),info,28);
+    };
+    if(mos_window) {
+        if(do_ple && !ss.ple.table->gather_batch(ple_rows,(size_t)T,h_ple_,err))return false;
+        modelos_strata_export_tiers(user);
+        mos_window_boundary(0);
+    }
+'''
+    text=replace_once(text,old,insert+old)
+    old='    if (prof_on_ && G == 1) collect_profile();   // the window\'s GPU stage stamps'
+    text=replace_once(text,old,old+'\n    if(mos_window){modelos_strata_export_tiers(user);mos_window_boundary(1);}')
+    temp=path.with_name(path.name+'.strata-new');temp.write_text(text);temp.replace(path)
+
+# A full observer snapshot is a bounded blocking operation. Use the engine's
+# existing allowance instead of disabling its GPU-wait watchdog globally.
+path=a.source/'src/core/verify.cpp';text=path.read_text()
+if '// ModelOS bounded snapshot allowance' not in text:
+    old='        modelos_strata_window_boundary(phase,this,(void *)(ar_off_?exec_nr_[T]:exec_[T]),info,28);'
+    text=replace_once(text,old,'''        // ModelOS bounded snapshot allowance; no change to GPU layer waits.
+        progress_at("ModelOS observer: closed window snapshot",phase);
+        progress_allow(180);
+'''+old+'''
+        progress_allow(0);''')
+    temp=path.with_name(path.name+'.strata-new');temp.write_text(text);temp.replace(path)

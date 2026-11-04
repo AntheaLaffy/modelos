@@ -40,7 +40,7 @@ try:
   for path,name in ((generated,'production-dispatch'),(code/'strata-dispatch.cpp','dispatch-runtime')):
    obj=out/(name+'.o');subprocess.run(['g++',*flags,*('-I'+str(x) for x in includes),'-c',str(path),'-o',str(obj)],check=True);objects.append(obj)
   linked=out/'dispatch.o'
-  subprocess.run(['/workspaces/serve/toolchain/usr/lib/llvm-19/bin/ld.lld','-r','--gc-sections','-u','mos_strata_dispatch_create','-u','mos_strata_dispatch_cpu','-u','mos_strata_dispatch_destroy',*(str(o) for o in objects),'-o',str(linked)],check=True)
+  subprocess.run(['/workspaces/serve/toolchain/usr/lib/llvm-19/bin/ld.lld','-r','--gc-sections','-u','mos_strata_dispatch_create','-u','mos_strata_dispatch_cpu','-u','mos_strata_dispatch_run','-u','mos_strata_dispatch_destroy',*(str(o) for o in objects),'-o',str(linked)],check=True)
   # Namespace process ABI adapters so this object never overrides another
   # engine's C++ runtime, either in the Linux control or in a native Image.
   symbols={line.split()[0] for line in subprocess.check_output(['nm','-P',str(linked)],text=True).splitlines() if line.split()}

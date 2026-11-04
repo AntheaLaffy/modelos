@@ -17,7 +17,7 @@ lines+=['};','static const mos_u32 strata_image_pcie_num[]={'+','.join(str(l['sh
 for layer in layers:
  for e in layer['experts']:
   ram,gpu=e['ram'],e['gpu'];flags=int(bool(ram))+2*bool(gpu);assert flags
-  fields=[flags,ram['allocation'] if ram else 0,gpu['allocation'] if gpu else 0,e['slot'],ram['offset'] if ram else 0,gpu['offset'] if gpu else 0,e['gpu_va']]
+  fields=[flags,ram['allocation'] if ram else 0,gpu['allocation'] if gpu else 0,e['slot'],ram['offset'] if ram else 0,gpu['offset'] if gpu else 0,e['gpu_va'],e.get('ram_gpu_va',0)]
   lines.append('{'+','.join(str(x)+('LL' if x<0 else 'ULL') for x in fields)+'},')
 lines+=['};','static const struct mos_strata_tier_image strata_tier_image={48,512,strata_image_formats,strata_image_pcie_num,strata_image_initial};']
 (args.out/'strata-tier-data.h').write_text('\n'.join(lines)+'\n')

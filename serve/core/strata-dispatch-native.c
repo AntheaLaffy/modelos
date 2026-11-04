@@ -28,6 +28,7 @@ struct mos_strata_dispatch_kernel {
 	struct mos_strata_tier_instance *instance;
 	struct mos_strata_dispatch_ops ops;
 	struct mos_strata_dispatch *runtime;
+	struct mos_strata_dispatch_plan *plan;
 	struct mos_strata_cpu_pool *pool;
 	struct mos_strata_cpu_job *jobs;
 	struct mos_strata_expert_workspace *workspaces;
@@ -110,8 +111,8 @@ static int mos_dispatch_thread(void *opaque)
 			owner->runtime=mos_strata_dispatch_create(owner->instance,&owner->ops);
 			owner->result=owner->runtime?0:-ENOMEM;
 		} else if (operation==2) {
-			owner->result=mos_strata_dispatch_cpu(owner->runtime,owner->layer,
-				owner->activation,owner->ids,owner->tokens,owner->top,owner->output);
+			owner->result=mos_strata_dispatch_run(owner->runtime,owner->layer,
+				owner->activation,owner->ids,owner->tokens,owner->top,owner->output,owner->plan);
 		} else {
 			mos_strata_dispatch_destroy(owner->runtime);owner->runtime=NULL;owner->result=0;
 		}
@@ -164,11 +165,18 @@ fail:
 int mos_strata_dispatch_kernel_run(struct mos_strata_dispatch_kernel *owner,mos_u32 layer,
 	const float *activation,const int *ids,mos_u32 tokens,mos_u32 top,float *output)
 {
+	return mos_strata_dispatch_kernel_plan(owner,layer,activation,ids,tokens,top,output,NULL);
+}
+int mos_strata_dispatch_kernel_plan(struct mos_strata_dispatch_kernel *owner,mos_u32 layer,
+	const float *activation,const int *ids,mos_u32 tokens,mos_u32 top,float *output,
+	struct mos_strata_dispatch_plan *plan)
+{
 	int ret;
 	if (!owner || current->mm) return -EINVAL;
 	mutex_lock(&owner->lock);owner->layer=layer;owner->activation=activation;
 	owner->ids=ids;owner->tokens=tokens;owner->top=top;owner->output=output;
-	ret=mos_dispatch_command(owner,2);mutex_unlock(&owner->lock);return ret;
+	owner->plan=plan;ret=mos_dispatch_command(owner,2);owner->plan=NULL;
+	mutex_unlock(&owner->lock);return ret;
 }
 void mos_strata_dispatch_kernel_stop(struct mos_strata_dispatch_kernel *owner)
 {

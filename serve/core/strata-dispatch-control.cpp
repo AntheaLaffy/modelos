@@ -44,6 +44,7 @@ static int ram(void *owner,mos_u32 allocation,mos_u64 offset,mos_u64 bytes,const
             *result=(const char *)owner+f.fixture_offset+offset-f.offset;return 0;}
     return -61;
 }
+static void published(void *owner){(*(unsigned *)owner)++;}
 int main(int argc,char **argv){
     if(argc!=3)return 2;
     FILE *f=std::fopen(argv[1],"rb");if(!f)return 3;
@@ -58,7 +59,18 @@ int main(int argc,char **argv){
     mos_strata_dispatch_ops ops{nullptr,allocate,release,now,fatal,batch};
     _mm_setcsr(0x1f80);
     auto *runtime=mos_strata_dispatch_create(&instance,&ops);if(!runtime)return 6;
-    int ret=mos_strata_dispatch_cpu(runtime,MOS_DISPATCH_LAYER,input,mos_dispatch_ids,MOS_DISPATCH_TOKENS,10,output);
+    int ret;
+#if MOS_DISPATCH_HAS_PLAN
+    void *plan_bytes=std::calloc(1,MOS_DISPATCH_PLAN_BYTES);if(!plan_bytes)return 9;
+    unsigned publications=0;mos_strata_dispatch_plan plan{};
+    mos_dispatch_plan_bind(&plan,plan_bytes);plan.owner=&publications;
+    plan.publish=published;plan.fetch_complete=published;
+    ret=mos_strata_dispatch_run(runtime,MOS_DISPATCH_LAYER,input,mos_dispatch_ids,MOS_DISPATCH_TOKENS,10,output,&plan);
+    if(!mos_dispatch_plan_matches(plan_bytes) || publications!=2){std::fprintf(stderr,"captured production plan mismatch\n");return 10;}
+    std::free(plan_bytes);
+#else
+    ret=mos_strata_dispatch_cpu(runtime,MOS_DISPATCH_LAYER,input,mos_dispatch_ids,MOS_DISPATCH_TOKENS,10,output);
+#endif
     mos_strata_dispatch_destroy(runtime);if(ret)return 7;
     f=std::fopen(argv[2],"wb");if(!f || std::fwrite(output,1,MOS_DISPATCH_OUTPUT_BYTES,f)!=MOS_DISPATCH_OUTPUT_BYTES)return 8;
     std::fclose(f);mos_strata_tier_unbind(&instance);std::free(residency);std::free(input);std::free(output);std::free(weights);return 0;

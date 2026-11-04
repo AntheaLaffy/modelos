@@ -38,7 +38,7 @@ spec = importlib.util.spec_from_file_location('image_state', root/'serve/kernels
 compiler = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(compiler)
 original_records = compiler.records
-files, roles, graphs, tiers = {}, [], [], []
+files, roles, graphs, tiers, windows, plan_bindings = {}, [], [], [], [], []
 checkpoint_number = 0
 active_label = None
 
@@ -68,6 +68,14 @@ def adapted_records(path):
             words=struct.unpack('<'+str(20+512*3)+'Q',record['data'])
             tiers.append(dict(seq=record['seq'],layer=record['a'],shape=list(words[:20]),
                 experts=[dict(ram=words[20+3*i],gpu=words[21+3*i],slot=struct.unpack('<q',struct.pack('<Q',words[22+3*i]))[0]) for i in range(512)]))
+        elif kind == 54:
+            assert len(record['data'])==28*8 and record['c'] in (0,1) and not record['result'] and not record['error']
+            windows.append(dict(seq=record['seq'],owner=record['a'],graph=record['b'],phase=record['c'],
+                                info=list(struct.unpack('<28Q',record['data']))))
+        elif kind == 55:
+            assert len(record['data'])==20*8 and not record['error']
+            plan_bindings.append(dict(seq=record['seq'],layer=record['a'],tokens=record['b'],top=record['c'],
+                                      step=record['result'],info=list(struct.unpack('<20Q',record['data']))))
         elif kind in (43, 44):
             graphs.append(dict(kind=kind, seq=record['seq'], graph=record['a'],
                                key_a=record['b'], key_b=record['c'], payload=record['payload'],
@@ -87,9 +95,19 @@ def adapted_records(path):
 
 compiler.records = adapted_records
 image = compiler.compile_state(capture)
-assert len(image['checkpoints']) == 3 and not image['gaps']
+expected=5 if gate.get('window') else 3
+assert len(image['checkpoints']) == expected and not image['gaps']
+if windows:
+    assert len(windows)==2 and [w['phase'] for w in windows]==[0,1]
+    snapshots=[s for s in image['checkpoints'] if s['label'].startswith('strata-window-')]
+    assert len(snapshots)==2
+    for w,s in zip(windows,snapshots):
+        assert w['seq']<s['seq']
+        w['checkpoint']=s['label']
+    assert len(plan_bindings)==gate['window_steps']
 image.update(format='modelos-strata-state-v1', file_reference_tag=FILE_REFERENCE,
              files=files, host_roles=roles, production_graphs=graphs, tier_maps=tiers,
+             windows=windows, plan_bindings=plan_bindings,
              boundary=gate['boundary']+'; same-VA metadata only, no native replay claim')
 (capture/'image.json').write_text(json.dumps(image, indent=2)+'\n')
 print('STRATA_STATE', len(files), 'file identities,', len(roles), 'host roles;',

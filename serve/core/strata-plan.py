@@ -13,6 +13,7 @@ p.add_argument('--run',type=Path,required=True)
 p.add_argument('--disk',type=Path,required=True)
 p.add_argument('--model-config',type=Path,required=True)
 p.add_argument('--end-marker',type=Path,required=True)
+p.add_argument('--checkpoint',help='explicit closed-window state; default is the first completed request')
 args=p.parse_args();base=Path('/workspaces/build/core-strata');ok=False
 assert args.run.resolve().is_relative_to(base/'runs')
 assert args.end_marker.resolve().is_relative_to(base/'jobs') and not args.end_marker.exists()
@@ -21,7 +22,7 @@ def finish():
 atexit.register(finish)
 root=args.run/'capture';image=json.loads((root/'image.json').read_text())
 assert image['format']=='modelos-strata-state-v1' and not image['gaps']
-snapshot=next(s for s in image['checkpoints'] if s['label']=='strata-done-2')
+snapshot=next(s for s in image['checkpoints'] if (s['label']==args.checkpoint if args.checkpoint else s['label'].startswith('strata-done-')))
 files=image['files'];extents=root/'file-extents.json'
 command=['python3',str(Path(__file__).with_name('strata-extents.py')),'--disk',str(args.disk),
          '--model-config',str(args.model_config),'--out',str(extents)]
@@ -99,11 +100,17 @@ if latest:
   assert len(shape)==20 and shape[:2]==[2560,640] and size>0
   experts=[]
   for expert,row in enumerate(record['experts']):
-   entry=dict(slot=row['slot'],gpu_va=row['gpu'],ram=None,gpu=None)
+   entry=dict(slot=row['slot'],gpu_va=row['gpu'],ram=None,gpu=None,ram_gpu_va=0)
    if row['ram']:
     matches=[(i,a) for i,a in enumerate(selected) if a['cls']==0x3e and a['cpu']<=row['ram'] and row['ram']+size<=a['cpu']+a['size']]
     assert len(matches)==1,('RAM expert backing absent or ambiguous',layer,expert,hex(row['ram']))
     i,backing_item=matches[0];entry['ram']=dict(allocation=i,offset=row['ram']-backing_item['cpu'])
+    off=entry['ram']['offset']
+    aliases={m['va']+off-m['offset'] for m in mappings if m['allocation']==i and m['offset']<=off and off+size<=m['offset']+m['bytes']}
+    if row['ram'] in aliases:entry['ram_gpu_va']=row['ram']
+    elif aliases:
+     assert len(aliases)==1,('ambiguous pinned host GPU alias',layer,expert,aliases)
+     entry['ram_gpu_va']=aliases.pop()
    if row['gpu']:
     matches=[m for m in mappings if m['va']<=row['gpu'] and row['gpu']+size<=m['va']+m['bytes']]
     assert len(matches)==1,('GPU expert backing absent or ambiguous',layer,expert,hex(row['gpu']))

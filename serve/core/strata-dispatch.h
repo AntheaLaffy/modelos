@@ -22,6 +22,18 @@ struct mos_strata_dispatch_ops {
 	int (*cpu_batch)(void *,const struct mos_strata_dispatch_job *,mos_u32);
 };
 struct mos_strata_dispatch;
+/* Borrowed mapped plan arrays, validated by Image admission. Modes 1/2 keep
+ * existing direct/copy kernels inside the captured graph; mode 0 needs a DMA
+ * adapter and is rejected here. Callbacks publish A/B, never GPU arithmetic. */
+struct mos_strata_dispatch_plan {
+	int *counts,*start,*dst,*tok,*start2;
+	mos_u64 *ptr,*ptr2,*dst2;
+	mos_u64 staging,cache_base,cache_blob;
+	mos_u32 staging_cap,cap,pcie_mode,pcie_num;
+	void *owner;
+	void (*publish)(void *);
+	void (*fetch_complete)(void *);
+};
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -31,6 +43,8 @@ struct mos_strata_dispatch *mos_strata_dispatch_create(
  * coordinator before the GPU combine. No graph/TCP/token serving in this API. */
 int mos_strata_dispatch_cpu(struct mos_strata_dispatch *,mos_u32,const float *,
 	const int *,mos_u32,mos_u32,float *);
+int mos_strata_dispatch_run(struct mos_strata_dispatch *,mos_u32,const float *,
+	const int *,mos_u32,mos_u32,float *,struct mos_strata_dispatch_plan *);
 void mos_strata_dispatch_destroy(struct mos_strata_dispatch *);
 #ifdef __cplusplus
 }

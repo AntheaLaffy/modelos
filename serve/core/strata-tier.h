@@ -7,7 +7,7 @@
 struct mos_strata_residency {
 	mos_u32 flags,ram_allocation,gpu_allocation;
 	int slot;
-	mos_u64 ram_offset,gpu_offset,gpu_va;
+	mos_u64 ram_offset,gpu_offset,gpu_va,ram_gpu_va;
 };
 /* Immutable Image identity and initial tier map, compiled from production state. */
 struct mos_strata_tier_image {
@@ -27,7 +27,7 @@ struct mos_strata_tier_instance {
 struct mos_strata_expert_view {
 	const struct mos_strata_expert_format *format;
 	const void *ram;
-	mos_u64 gpu_va;
+	mos_u64 gpu_va,ram_gpu_va;
 	mos_u32 flags,pcie_num;
 	int slot;
 };

@@ -153,6 +153,7 @@ def main():
     p.add_argument('--activity', action='store_true', help='separate instrumented CUPTI account, not baseline latency')
     p.add_argument('--engine-path', type=Path, help='separate source-built control/capture; never the packaged baseline')
     p.add_argument('--capture', action='store_true', help='segmented recorder, not a performance run')
+    p.add_argument('--capture-window', action='store_true', help='pre/post image of one solo verify graph')
     p.add_argument('--ssd-gbps', type=float, help='production planner override after measuring the local disk')
     p.add_argument('--unbuffered', type=int, choices=(0, 1), help='production STRATA_UNBUFFERED_LOAD override')
     p.add_argument('--prefill', type=int, help='production prompt chunk, one-variable control for the measured shape')
@@ -165,6 +166,7 @@ def main():
     p.add_argument('--reference-dir', type=Path)
     p.add_argument('--quality-kind', choices=('both', 'qa', 'generation'), default='both')
     a = p.parse_args()
+    assert not a.capture_window or a.capture
     if a.activity:
         schedstats = Path('/proc/sys/kernel/sched_schedstats')
         assert schedstats.exists(), 'scheduler accounting unavailable in this stock kernel'
@@ -319,6 +321,8 @@ def main():
         capture.mkdir()
         env.update(LD_PRELOAD=str(a.state/'segmented-recorder/recorder.so'), MODELOS_IMAGE_CAPTURE=str(capture),
                    L1_TRACE_DELTA='1')
+        if a.capture_window:
+            env['MODELOS_STRATA_CAPTURE_WINDOW'] = '1'
     engine = StrataEngine(str(executable), args, cwd=str(a.out),
                           log=str(a.out/'engine.log'), env=env)
     try:

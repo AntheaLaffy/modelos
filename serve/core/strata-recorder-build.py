@@ -142,6 +142,7 @@ text += '\n'+(ROOT/'serve/core/strata-segments.c').read_text()
 text += '\n'+(ROOT/'serve/core/strata-roles.c').read_text()
 text += '\n'+(ROOT/'serve/core/strata-staging.c').read_text()
 text += '\n'+(ROOT/'serve/core/strata-output.c').read_text()
+text += '\n'+(ROOT/'serve/core/strata-window.c').read_text()
 out.write_text(text)
 nv = Path('/workspaces/src/nvidia-stock')
 subprocess.run(['gcc', '-shared', '-fPIC', '-O2', '-Wall', '-Wextra', '-pthread', str(out), '-ldl',

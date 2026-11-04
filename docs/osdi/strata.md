@@ -108,6 +108,8 @@ IQ4_XS gate/up layer). Scratch is reserved and aligned before the FPU section.
 | Same jobs through two pinned kernel workers, two batch epochs (14 then 3 jobs), 1-GiB guest; no GPU/TCP/LLM tokens | 17/17 pass |
 | Instance tier lookup of Image RAM experts and captured verify activations, seven format pairs at widths 1/8, 32768-MiB native guest; no GPU compute submission/TCP/LLM tokens | 14/14 pass |
 | Production coordinator, captured layer 47, six activation rows, top-10; IQ3_S, 32768 MiB, GPU plan off, no GPU compute submission/TCP/LLM tokens | Full CPU-contribution CRC matches same-object Linux control |
+| Closed source-engine verify capture, IQ3_S, 32768 MiB, four slots, 64/16 C1 plus warmup, no TCP | 32/32 actual output IDs; one 8-token graph with pre/post state and 48 plan bindings, no file-tier experts |
+| Same production coordinator/math objects on Linux, captured layer 47, eight rows, top-10, graph copy mode; no GPU submission/TCP/LLM tokens | All meaningful plan fields match source capture; CPU-contribution CRC retained for the native gate |
 
 This fixes the AVX2/no-gather/no-VNNI policy on both sides. Singleton gate/up
 uses production exact rows where supported, and the production multi-token
@@ -156,3 +158,12 @@ image, ring 0 without user mode, no TCP, GPU compute submission or LLM token
 gate. Persistent serving lifetime, production placement and live CPU/GPU handoff
 remain unqualified. Direct physical NVMe-to-GPU DMA would need
 another passthrough device: g485's root NVMe stays behind virtio.
+
+The closed capture includes fixed inputs from Strata's existing CPU PLE gather,
+materialized before the pre-image. Native PLE I/O, recurrent-state execution,
+GPU launches and HTTP remain outside this component. The bounded production
+watchdog allowance covers observer snapshots only; GPU layer waits stay active.
+The Image admits mapped RAM GPU aliases, and the production dispatcher exposes
+its existing mode-1/2 plan buffers and publish/fetch-complete hooks. External
+DMA mode is rejected pending its adapter. No GPU result is substituted for live
+execution. Native plan publication is queued and is not yet a completed gate.
