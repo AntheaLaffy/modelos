@@ -289,17 +289,44 @@ def compile_streams(run):
                     except AssertionError:pass
                 phase = label if label.endswith(('-before','-after')) else 'setup'
                 if label.endswith('-sampled'):break
+    # Inline QMD release payloads can be reduction operands, not the resulting
+    # counter value. In particular the production sampler's four reductions
+    # publish operand 1 while the observed counter changes from 6 to 10.
+    # Qualify those releases across both actual checkpoint pairs as well.
+    known={(c['phase'],c['va'])for contract in contracts for c in contract['observations']}
+    from importlib.util import module_from_spec,spec_from_file_location
+    spec=spec_from_file_location('completion_state',Path(__file__).with_name('image-state.py'))
+    state_reader=module_from_spec(spec);spec.loader.exec_module(state_reader)
+    for phase in dict.fromkeys(s['phase']for s in streams if s['phase'].startswith('prompt-')):
+        releases={g['va']for s in streams if s['phase']==phase for g in s['gpu_completions']}
+        for address in sorted(releases):
+            if(phase,address)in known:continue
+            suffix='-g'+phase.split('-g',1)[1]
+            observations=[]
+            for before in image['checkpoints']:
+                if not before['label'].endswith(suffix):continue
+                label=before['label']
+                end=label[:-6]+'after'if label.endswith('-before')else label.split('-g',1)[0]+'-sampled'
+                after=next(s for s in image['checkpoints']if s['label']==end)
+                initial=state_reader.gpu_bytes(image,before,address,8)
+                final=state_reader.gpu_bytes(image,after,address,8)
+                old,new=struct.unpack('<Q',initial)[0],struct.unpack('<Q',final)[0]
+                assert old!=new and old<2**32 and new<2**32,('Unqualified inline QMD release',phase,hex(address),old,new)
+                observations.append(dict(phase=label,va=address,before=initial.hex(),value=new))
+            assert len(observations)==2,('Need paired inline completion observations',phase,hex(address))
+            contracts.append(dict(source='inline QMD with observed checkpoint endpoints',observations=observations))
+            known.update((c['phase'],c['va'])for c in observations)
     counter_resets=[]
     for contract in contracts:
         for c in contract['observations']:
             matching=[s for s in streams if s['phase']==c['phase']]
             if not matching:continue
-            initial=matching[0]['observed_completion_before'][str(c['va'])]
+            initial=matching[0]['observed_completion_before'].get(str(c['va']),c['before'])
             if struct.unpack('<Q',bytes.fromhex(initial))[0]==c['value']:continue
             # A graph-wide counter can be written by several publications.
             # Initialize it once at the program boundary; never reset completed
             # work when a later submission merely observes its final value.
-            counter_resets.append(dict(va=c['va'],before=initial))
+            if not any(r['va']==c['va']for r in counter_resets):counter_resets.append(dict(va=c['va'],before=initial))
             for launch in matching:
                 launch['gpu_completions']=[g for g in launch['gpu_completions'] if g['va']!=c['va']]
             matching[-1]['gpu_completions'].append(dict(va=c['va'],before=initial,value=c['value'],reset=False))

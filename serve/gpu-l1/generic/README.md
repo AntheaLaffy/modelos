@@ -138,6 +138,12 @@ warmup publications are preserved in the raw recording and excluded from the
 replay program. Unsupported copy-engine completion/setup formats must fail in
 the generic tool rather than fall back to hand-built packets or BAR output.
 This path is experimental until its complete text TCP milestone succeeds.
+Inline QMD reduction releases also use paired checkpoint observations: their
+payload is an operand, not necessarily the final GPU-written counter value.
+The generic compiler preserves those packets, resets each counter once at the
+program boundary and waits for its observed value after the phase's final
+publication. The first DMA TCP attempt exposed this missing sampler contract
+before any token gate or throughput measurement completed.
 
 The separate-publication resident path passes the full 29958-token text gate
 and is the default for joined-graph images. `--launch-control original` retains
