@@ -33,6 +33,7 @@ static int mos_gpu_reference(uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,unsign
 static void mos_capture_stats(void);
 static uint64_t mos_record_count[64],mos_record_bytes[64],mos_staging_refs,mos_staging_bytes;
 static int mos_staging_reference(const struct record *,const void *);
+static int mos_private_fault(uintptr_t);
 static void mos_output_append(const void *,size_t);
 static void mos_output_finish(void);
 static void mos_output_sync(void);
@@ -73,6 +74,8 @@ replace('    else event(10,next_seq(),1,0,0,0,0,"modelos-l1-v1",13);',
         '    else {event(10,next_seq(),1,0,0,0,0,"modelos-l1-v1",13);image_flush();fprintf(stderr,"STRATA_CAPTURE_OUTPUT async-32MiB-v1\\n");}')
 replace('    size_t bytes=sizeof(*record)+record->size;',
         '    if(mos_staging_reference(record,data))return;\n    if(record->kind<64){mos_record_count[record->kind]++;mos_record_bytes[record->kind]+=sizeof(*record)+record->size;}\n    size_t bytes=sizeof(*record)+record->size;')
+replace('        uintptr_t address=(uintptr_t)info->si_addr;',
+        '        uintptr_t address=(uintptr_t)info->si_addr;\n        if(mos_private_fault(address))return;')
 replace('static void image_before_doorbell(void);', 'static void image_before_doorbell(void);'+declarations)
 replace('image_host_maps[id]=1;image_host_previous[id]=calloc(bytes,1);',
         'image_host_maps[id]=1;if(!mos_segment_attach(id,address,bytes))image_host_previous[id]=calloc(bytes,1);')

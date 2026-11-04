@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT
  * Appended to the existing production recorder, not a replacement GPU tracer.
  * Large explicit CUDA host buffers use a source write journal and page hashes.
- * Closed-driver command buffers retain the old bounded scan. Full checkpoints
+ * Closed-driver private pages use CPU write faults at submission fences. Full checkpoints
  * validate journal coverage; an unjournaled change fails capture, never silently
  * omits state. No arithmetic or GPU instruction is introduced here.
  */
@@ -19,7 +19,7 @@ struct mos_host_segment {
     uint16_t *owned;
     uint32_t *private_pages;
     uint32_t *private_slot;
-    unsigned char *private_previous,*private_valid;
+    unsigned char *private_previous,*private_valid,*write_watch,*write_dirty;
     size_t private_shadow_bytes;
     size_t owned_pages, private_count;
     uint64_t pending_scope;
@@ -35,6 +35,7 @@ static uint64_t mos_segment_shadow_bytes, mos_segment_bank_bytes;
 static uint64_t mos_segment_shadow_peak;
 static uint64_t mos_private_shadow_bytes;
 static uint64_t mos_segment_journal_pages, mos_segment_checkpoint_pages;
+static uint64_t mos_private_faults,mos_private_fence_pages;
 static uint64_t mos_segment_reference_pages, mos_segment_reference_bytes, mos_segment_payload_bytes;
 static struct { char path[1024]; uint64_t bytes; } mos_files[128];
 static unsigned mos_file_count;
@@ -88,7 +89,8 @@ static int mos_segment_attach(uint64_t id, uintptr_t address, size_t bytes)
     s->owned=calloc(s->pages,sizeof(*s->owned));
     s->private_pages=calloc(s->pages,sizeof(*s->private_pages));
     s->private_slot=calloc(s->pages,sizeof(*s->private_slot));
-    if (!s->hash||!s->queue||!s->dirty||!s->known||!s->gpu_output||!s->file||!s->file_offset||!s->owned||!s->private_pages||!s->private_slot) _exit(203);
+    s->write_watch=calloc(s->pages,1);s->write_dirty=calloc(s->pages,1);
+    if (!s->hash||!s->queue||!s->dirty||!s->known||!s->gpu_output||!s->file||!s->file_offset||!s->owned||!s->private_pages||!s->private_slot||!s->write_watch||!s->write_dirty) _exit(203);
     s->pending_scope=explicit_host?mos_host_scope_epoch:0;
     /* A CUDA host allocation can initialize unrelated driver semaphore pools.
      * Only the actual returned range, not its surrounding call, is owned. */
@@ -113,12 +115,48 @@ static int mos_segment_attach(uint64_t id, uintptr_t address, size_t bytes)
     return 1;
 }
 
+static void mos_private_disarm(struct mos_host_segment *s)
+{
+    for(size_t page=0;page<s->pages;page++)if(s->write_watch[page]){
+        syscall(SYS_mprotect,(void *)(s->address+page*4096),4096,PROT_READ|PROT_WRITE);
+        s->write_watch[page]=0;s->write_dirty[page]=0;
+    }
+}
+/* CPU-write observations are separate from GPU state. A GPU DMA write cannot
+ * trigger this handler; complete checkpoints still read all private pages.
+ * Keep USERD/GP_PUT under the production recorder's single-store trap. */
+static int mos_private_fault(uintptr_t address)
+{
+    for(unsigned id=1;id<8193;id++){
+        struct mos_host_segment *s=&mos_segments[id];
+        if(address<s->address || address-s->address>=s->bytes)continue;
+        size_t page=(address-s->address)/4096;
+        if(!__atomic_load_n(&s->write_watch[page],__ATOMIC_ACQUIRE) || image_is_userd(address,id))continue;
+        __atomic_store_n(&s->write_dirty[page],1,__ATOMIC_RELEASE);
+        __atomic_fetch_add(&mos_private_faults,1,__ATOMIC_RELAXED);
+        if(syscall(SYS_mprotect,(void *)(s->address+page*4096),4096,PROT_READ|PROT_WRITE))_exit(215);
+        return 1;
+    }
+    return 0;
+}
+static int mos_private_arm(struct mos_host_segment *s,size_t page,uint64_t id)
+{
+    uintptr_t address=s->address+page*4096;
+    if(address%4096 || page*4096+4096>s->bytes || image_is_userd(address,id))return 0;
+    install_handlers();
+    __atomic_store_n(&s->write_watch[page],1,__ATOMIC_RELEASE);
+    if(syscall(SYS_mprotect,(void *)address,4096,PROT_READ))_exit(215);
+    return 1;
+}
+
 static void mos_segment_retire(uint64_t id)
 {
     if (id>=8193) return;
     struct mos_host_segment *s=&mos_segments[id];
     mos_segment_shadow_bytes-=mos_small_segments[id];mos_small_segments[id]=0;
     mos_segment_bank_bytes-=s->owned_pages*4096;
+    mos_private_disarm(s);
+    free(s->write_watch);free(s->write_dirty);
     free(s->hash);free(s->queue);free(s->dirty);free(s->known);free(s->gpu_output);
     free(s->file);free(s->file_offset);
     free(s->owned);free(s->private_pages);
@@ -304,7 +342,15 @@ static int mos_segment_flush(uint64_t id,uint64_t seq,int full)
             mos_segment_checkpoint_pages++;
         }
     } else {
-        for(size_t i=0;i<s->private_count;i++)mos_segment_page(id,s->private_pages[i],seq,0);
+        for(size_t i=0;i<s->private_count;i++){
+            size_t page=s->private_pages[i];
+            if(!s->pending_scope && s->write_watch[page]){
+                if(!__atomic_exchange_n(&s->write_dirty[page],0,__ATOMIC_ACQ_REL))continue;
+                mos_private_arm(s,page,id);
+            }
+            mos_segment_page(id,page,seq,0);mos_private_fence_pages++;
+            if(!s->pending_scope && !s->write_watch[page])mos_private_arm(s,page,id);
+        }
         for (size_t i=0;i<s->pending;i++) {
             mos_segment_page(id,s->queue[i],seq,0);
             mos_segment_journal_pages++;
@@ -463,6 +509,9 @@ void modelos_strata_segment_stats(uint64_t *values)
     values[0]=mos_segment_bank_bytes;values[1]=mos_segment_shadow_peak;
     values[2]=mos_segment_journal_pages;values[3]=mos_segment_checkpoint_pages;
 }
+
+void modelos_strata_private_stats(uint64_t *values)
+{ values[0]=mos_private_faults;values[1]=mos_private_fence_pages; }
 
 void modelos_strata_reference_stats(uint64_t *values)
 {
@@ -721,6 +770,7 @@ int cudaMemcpyBatchAsync(void *const *dst,const void *const *src,const size_t *s
 }
 static void mos_capture_stats(void)
 {
+    fprintf(stderr,"STRATA_CAPTURE_PRIVATE faults=%llu fence_pages=%llu\n",(unsigned long long)mos_private_faults,(unsigned long long)mos_private_fence_pages);
     fprintf(stderr,"STRATA_CAPTURE_STAGING refs=%llu bytes=%llu\n",(unsigned long long)mos_staging_refs,(unsigned long long)mos_staging_bytes);
     for(unsigned k=0;k<64;k++)if(mos_record_count[k])fprintf(stderr,"STRATA_CAPTURE_RECORD kind=%u count=%llu bytes=%llu\n",k,(unsigned long long)mos_record_count[k],(unsigned long long)mos_record_bytes[k]);
     fprintf(stderr,"STRATA_CAPTURE_GPU uploads_bytes=%llu source_file_pages=%llu references=%llu unknown_pages=%llu changed_pages=%llu\n",
@@ -776,6 +826,7 @@ static void mos_host_reindex(uint64_t epoch)
         struct mos_host_segment *s=&mos_segments[id];
         if(!s->bytes)continue;
         if(mos_host_refresh[id] || (epoch && s->pending_scope==epoch)){
+            mos_private_disarm(s);
             s->private_count=0;
             for(size_t p=0;p<s->pages;p++){
                 s->private_slot[p]=0;

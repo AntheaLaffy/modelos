@@ -72,6 +72,21 @@ private_id=library.modelos_strata_test_private(private_address,8<<20)
 library.modelos_strata_test_checkpoint(private_id)
 private[12288:12292]=b'priv'
 library.modelos_strata_test_checkpoint(private_id)  # driver data has no source journal
+library.modelos_strata_private_stats.argtypes=[c.POINTER(c.c_uint64)]
+library.modelos_strata_test_fence(private_id)  # initialize and protect driver pages
+private_stats=(c.c_uint64*2)();library.modelos_strata_private_stats(private_stats)
+initial_private_pages=private_stats[1]
+assert initial_private_pages==2048,list(private_stats)
+library.modelos_strata_test_fence(private_id)
+private[16384:16388]=b'cpu1'
+library.modelos_strata_test_fence(private_id)
+private[16384:16388]=b'cpu2'
+library.modelos_strata_test_fence(private_id)
+library.modelos_strata_test_fence(private_id)
+library.modelos_strata_private_stats(private_stats)
+assert list(private_stats)==[2,initial_private_pages+2],list(private_stats)
+library.modelos_strata_test_checkpoint(private_id)  # full GPU-state checkpoint remains
+
 stdio=c.CDLL(None)
 stdio.fopen.argtypes=[c.c_char_p,c.c_char_p];stdio.fopen.restype=c.c_void_p
 stdio.fseek.argtypes=[c.c_void_p,c.c_longlong,c.c_int]
@@ -200,5 +215,5 @@ print(json.dumps(dict(passed=True, bank_bytes=size, staging_bytes=staging_size, 
     fence_pages_read=stats[2], initial_checkpoint_pages=stats[3],
     immutable_file_reference_bytes=reference_stats[1], file_copy_payload_bytes=reference_stats[2]-previous_payload,
     reconstructed_file_bytes=restored,
-    gpu_reference_records=len(gpu_refs), staging_reference_records=len(staging_refs), staging_unknown_raw_pages=staging_raw,
+    gpu_reference_records=len(gpu_refs), staging_reference_records=len(staging_refs), staging_unknown_raw_pages=staging_raw, private_write_faults=private_stats[0], private_changed_pages=private_stats[1]-initial_private_pages,
     missing_annotation_exit=206, boundary='CPU-only recorder; no engine/TCP/batch/precision/token gate')), flush=True)
