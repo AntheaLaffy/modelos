@@ -52,6 +52,7 @@ def main():
         assert all(e['size'] > 0 and e.get('lfs',{}).get('sha256') for e in entries)
         env = dict(os.environ, HOME=str(STATE/'home'), TMPDIR=str(STATE/'tmp'),
             PYTHONDONTWRITEBYTECODE='1',
+            STRATA_GGUF_PY=str(STATE/'dependencies/llama.cpp-3cf03257f219afbe7334045ff7c6a06ac68c627d/gguf-py'),
             LD_LIBRARY_PATH=f'{STATE}/tools/usr/lib/x86_64-linux-gnu:/workspaces/build/perf/root/usr/lib/x86_64-linux-gnu',
             MKE2FS_CONFIG=str(STATE/'tools/etc/mke2fs.conf'))
         if not disk.exists():

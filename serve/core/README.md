@@ -156,8 +156,10 @@ python3 serve/core/run-suite.py --disk "$disk"
 python3 serve/core/strata-lowbit-prepare.py --quant UD-Q3_K_XL
 # Wait for the NVFP4 control and preparation, then replace its unused local
 # image and run the same HTTP/quality suite at 32768 MiB:
-python3 serve/core/strata-resident-next.py --model-config \
-  /workspaces/models/strata-resident/ud-q3_k_xl/model-config.json
+python3 serve/core/strata-resident-job.py --quant UD-Q3_K_XL \
+  --end-marker /workspaces/build/core-strata/jobs/UNIQUE-ud-q3-k-xl.done
+# Write that exact marker path into /workspaces/.agent-state/lanes/core.wait.
+# Preparation, activation or guest failure also creates the end marker.
 # Separate instrumented account, after selecting a resident profile:
 python3 serve/core/strata-guest.py --disk "$disk" --mode http --activity \
   --length 2048 --clients 4

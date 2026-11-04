@@ -28,6 +28,28 @@ with (state/'resident-next.lock').open('a') as lock:
  model=json.loads(a.model_config.read_text());source=Path(model['disk'])
  assert source.resolve().is_relative_to('/workspaces/models/strata-resident') and source.exists()
  assert not os.path.ismount(source.parent/'prepare-mount')
+ # Match setup.py's shipped CJK draft-vocabulary default. The public MTP
+ # conversion writes a full head; the production subset saves VRAM without
+ # changing the main model. Retain only its runtime copy of converted data.
+ root=source.parent/'prepare-mount'
+ assert not list(root.iterdir()), 'refuse to hide files at the preparation mount'
+ subprocess.run(['mount','-t','ext4','-o','loop',str(source),str(root)],check=True)
+ try:
+  subprocess.run([str(state/'image/opt/strata/terminal/python/bin/python3'),'-c',
+   'import sys; from pathlib import Path; sys.path.insert(0,sys.argv[1]); import setup; setup.refresh_draft_vocab(Path(sys.argv[2]),"cjk")',
+   str(state/'source'),str(root/'mtp/rt')],check=True,
+   env=dict(os.environ,PYTHONDONTWRITEBYTECODE='1',HOME=str(state/'home'),TMPDIR=str(state/'tmp')))
+  assert (root/'mtp/rt/experts.bin').is_file() and (root/'mtp/rt/dense.bin').is_file()
+  for path in (root/'mtp/tensors').glob('*.bin'):path.unlink()
+  (root/'mtp/mtp-q2_0.gguf').unlink(missing_ok=True)
+  model['draft_vocab']='cjk'
+  if 'CJK draft subset' not in model['precision']:model['precision']+='; CJK draft subset'
+  (root/'model-config.json').write_text(json.dumps(model,indent=2)+'\n')
+  a.model_config.write_text(json.dumps(model,indent=2)+'\n')
+  subprocess.run(['sync','-f',str(root)],check=True)
+  subprocess.run(['fstrim','--quiet-unsupported',str(root)],check=True)
+ finally:
+  subprocess.run(['umount',str(root)],check=True)
  local=Path('/var/tmp/modelos-disk-tier');destination=local/source.name
  images=list(local.glob('*.raw'))
  assert len(images)<=1, 'only one local model image is authorized'
