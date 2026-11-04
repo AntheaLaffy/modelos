@@ -66,6 +66,23 @@ extern "C" void modelos_strata_routes(int,int64_t,uint64_t,uint64_t,uint64_t,uin
     __attribute__((weak));
 extern "C" void modelos_strata_work(const char *,uint64_t,uint64_t,uint64_t)
     __attribute__((weak));
+extern "C" void modelos_strata_dispatch(int,int64_t,const float *,const int32_t *,float *,int64_t,int64_t,int64_t)
+    __attribute__((weak));
+extern "C" void modelos_strata_graph_key(void *,const int *,size_t,const char *) __attribute__((weak));
+struct mos_strata_dispatch_scope {
+    int64_t layer,nt,k,h;
+    const float *input;
+    const int32_t *ids;
+    float *output;
+    mos_strata_dispatch_scope(int64_t l,const float *x,const int32_t *i,float *y,int64_t n,int64_t top,int64_t width)
+        :layer(l),nt(n),k(top),h(width),input(x),ids(i),output(y) {
+        if(modelos_strata_dispatch)modelos_strata_dispatch(0,layer,input,ids,output,nt,k,h);
+    }
+    ~mos_strata_dispatch_scope(){
+        if(modelos_strata_host_written)modelos_strata_host_written(output,(size_t)nt*k*h*sizeof(float));
+        if(modelos_strata_dispatch)modelos_strata_dispatch(1,layer,input,ids,output,nt,k,h);
+    }
+};
 template<class Source> static inline void mos_strata_observe_routes(
     int phase,int64_t layer,const int32_t *ids,const int32_t *kinds,int64_t n,
     Source *source,const int32_t *resident=nullptr,bool cache=false) {
@@ -125,6 +142,41 @@ if 'modelos_file_tier' not in text:
 def replace_once(text, old, new):
     assert text.count(old)==1, old
     return text.replace(old,new)
+
+# The actual MTP path is a persistent verify graph with CPU doorbells inside
+# it, not just SessionGraphs' single-token pre/post pair. Export bindings to
+# existing buffers and graph keys; never replay sampled CPU outputs as results.
+path=a.source/'src/core/expert_source.cpp'
+text=path.read_text()
+if '// ModelOS live dispatch binding' not in text:
+    old='    const int64_t n = n_tok * k;\n    int32_t kind[kMaxWindowEntries];'
+    text=replace_once(text,old,'''    mos_strata_dispatch_scope mos_dispatch(d.layers,x_f,ids,out,n_tok,k,H);
+'''+old)
+    temp=path.with_name(path.name+'.strata-new')
+    temp.write_text('// ModelOS live dispatch binding\n'+text)
+    temp.replace(path)
+
+path=a.source/'src/core/verify.cpp'
+text=path.read_text()
+if '// ModelOS graph window binding' not in text:
+    old='        if (e != cudaSuccess) ex = nullptr;\n        return e;'
+    text=replace_once(text,old,'''        if(e==cudaSuccess && modelos_strata_graph_key)
+            modelos_strata_graph_key((void *)ex,key.data(),key.size(),what);
+'''+old)
+    temp=path.with_name(path.name+'.strata-new')
+    temp.write_text('// ModelOS graph window binding\n#include "modelos-strata-host.hpp"\n'+text)
+    temp.replace(path)
+
+text=path.read_text()
+if '// ModelOS solo window shape' not in text:
+    old='    const bool made = instantiate_evicting(exec_t, graph, {}, "verify: instantiate: ", err);'
+    text=replace_once(text,old,old+'''
+    if(made && modelos_strata_graph_identity)
+        modelos_strata_graph_identity((void *)exec_t,(int)lb_,T,ar_off_?"verify-noresident":"verify");
+''')
+    temp=path.with_name(path.name+'.strata-new')
+    temp.write_text('// ModelOS solo window shape\n'+text)
+    temp.replace(path)
 
 for relative in ('src/core/expert_source.cpp','src/prefill/prefill.cpp'):
     path=a.source/relative

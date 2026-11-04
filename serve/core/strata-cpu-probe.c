@@ -27,6 +27,8 @@ static int mos_strata_cpu_probe_thread(void *unused)
 	struct mos_strata_cpu_worker *worker = NULL;
 	struct mos_strata_expert_workspace workspace = {};
 	struct mos_strata_cpu_job job = {};
+	struct mos_strata_reader reader = {};
+	struct mos_strata_io_stats before = {}, after = {};
 	size_t storage_bytes = PAGE_ALIGN(f->blob_bytes);
 	void *blob = vzalloc(storage_bytes);
 	float *input = kmemdup(mos_probe_input, sizeof(mos_probe_input), GFP_KERNEL);
@@ -35,13 +37,15 @@ static int mos_strata_cpu_probe_thread(void *unused)
 	u64 io_ns = 0;
 	int ret = -ENOMEM, attempt;
 
+	reader.scratch = vzalloc(1U<<20);
+	reader.capacity = 1U<<20;
 	workspace.activation_q8 = kvzalloc(f->act_bytes, GFP_KERNEL);
 	workspace.hidden_q8 = kvzalloc(f->hidden_bytes, GFP_KERNEL);
 	workspace.hidden_f32 = kvzalloc(f->n_ff*sizeof(float), GFP_KERNEL);
 	workspace.activation_stride = f->act_bytes;
 	workspace.hidden_q8_stride = f->hidden_bytes;
 	workspace.hidden_f32_stride = f->n_ff*sizeof(float);
-	if (!blob || !input || !output || !workspace.activation_q8 ||
+	if (!blob || !input || !output || !reader.scratch || !workspace.activation_q8 ||
 	    !workspace.hidden_q8 || !workspace.hidden_f32)
 		goto out;
 	ret = -ENODEV;
@@ -50,9 +54,13 @@ static int mos_strata_cpu_probe_thread(void *unused)
 		if (ret) msleep(10);
 	}
 	if (ret) goto out;
+	mos_strata_disk_stats(disk, &before);
 	io_ns = ktime_get_ns();
-	ret = mos_strata_disk_read(disk, MOS_PROBE_SECTOR, blob, storage_bytes);
+	reader.disk = disk;
+	ret = mos_strata_file_validate(&mos_probe_file);
+	if (!ret) ret = mos_strata_file_read(&reader, &mos_probe_file, 0, blob, f->blob_bytes);
 	io_ns = ktime_get_ns()-io_ns;
+	mos_strata_disk_stats(disk, &after);
 	if (ret) goto out;
 	ret = mos_strata_cpu_start(cpumask_last(cpu_online_mask), &worker);
 	if (ret) goto out;
@@ -67,11 +75,13 @@ static int mos_strata_cpu_probe_thread(void *unused)
 		if (crc != MOS_PROBE_OUTPUT_CRC) ret = -EILSEQ;
 	}
 out:
-	pr_info("STRATA_CPU result=%d cpl=%u mm=%s cpu=%u tokens=1 n_embd=%u n_ff=%u crc=%08x expected=%08x compute_ns=%llu io_ns=%llu io_bytes=%zu\n",
+	pr_info("STRATA_CPU result=%d cpl=%u mm=%s cpu=%u activation_rows=1 n_embd=%u n_ff=%u crc=%08x expected=%08x compute_ns=%llu io_ns=%llu io_bytes=%llu file_bytes=%llu disk_requests=%llu\n",
 		ret, job.cpl, job.user_mm ? "present" : "none", job.cpu, f->n_embd, f->n_ff,
-		crc, MOS_PROBE_OUTPUT_CRC, job.compute_ns, io_ns, storage_bytes);
+		crc, MOS_PROBE_OUTPUT_CRC, job.compute_ns, io_ns, after.read_bytes-before.read_bytes,
+		f->blob_bytes, after.read_requests-before.read_requests);
 	mos_strata_cpu_stop(worker);
 	mos_strata_disk_close(disk);
+	vfree(reader.scratch);
 	vfree(blob); kfree(input); kvfree(output);
 	kvfree(workspace.activation_q8); kvfree(workspace.hidden_q8); kvfree(workspace.hidden_f32);
 	kernel_power_off();

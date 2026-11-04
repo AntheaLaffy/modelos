@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Prepare a component CRC gate, never a serving/token or OS speed result."""
 import fcntl
+import importlib.util
 import json
 import math
 import os
@@ -39,6 +40,14 @@ with (state/'cpu-build.lock').open('a') as lock:
     header='#define MOS_PROBE_SECTOR '+str(sector)+'ULL\n'
     header+='static const struct mos_strata_expert_format mos_probe_format = {'+','.join(map(str,fields))+'};\n'
     header+='static const mos_u32 mos_probe_input[] __attribute__((aligned(64))) = {'+','.join(hex(x) for x in bits)+'};\n'
+    spec=importlib.util.spec_from_file_location('strata_extents',repo/'serve/core/strata-extents.py')
+    module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
+    image=module.file_extents(stat,4096)
+    header+='#ifdef __KERNEL__\n#include "strata-image.h"\n'
+    header+='static const struct mos_strata_extent mos_probe_extents[] = {\n'
+    for e in image['extents']:
+        header+='{'+','.join(str(e[k])+'ULL' for k in ('offset','sector','bytes'))+'},\n'
+    header+='};\nstatic const struct mos_strata_file mos_probe_file = {'+str(image['bytes'])+'ULL,mos_probe_extents,'+str(len(image['extents']))+'};\n#endif\n'
     path=out/'cpu-probe-data.h';path.write_text(header)
     subprocess.run(['g++','-std=c++20','-O2','-no-pie','-I'+str(repo/'serve/core'),'-I'+str(out),
         str(repo/'serve/core/strata-cpu-control.cpp'),str(out/'production.o'),'-o',str(out/'control')],check=True)

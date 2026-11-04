@@ -15,6 +15,8 @@ p = argparse.ArgumentParser(description=__doc__)
 p.add_argument('--state', type=Path, default=Path('/workspaces/build/core-strata'))
 p.add_argument('--disk', type=Path, default=Path('/var/tmp/modelos-disk-tier/pack-9b70ad3f.raw'))
 p.add_argument('--locked', action='store_true', help='caller already owns cpu-build.lock')
+p.add_argument('--bytes', type=int, default=4096)
+p.add_argument('--parallel', type=int, choices=(1,4), default=1)
 p.add_argument('--cpu', action='store_true', help='production CPU expert component CRC gate')
 a = p.parse_args()
 assert a.state.resolve().is_relative_to('/workspaces')
@@ -36,8 +38,8 @@ offset = physical*block
 assert block == 4096 and offset % 512 == 0
 with a.disk.open('rb', buffering=0) as stream:
     stream.seek(offset)
-    window = stream.read(4096)
-assert len(window) == 4096
+    window = stream.read(a.bytes)
+assert len(window) == a.bytes and a.bytes % 512 == 0
 crc = zlib.crc32(window)
 assert crc
 run = a.state/'storage-probes'/time.strftime('%Y%m%dT%H%M%SZ', time.gmtime())
@@ -52,7 +54,8 @@ args = ['qemu-system-x86_64', '-machine', 'q35,accel=kvm', '-cpu', 'host,host-ph
         '-kernel', str(a.state/'storage-native/arch/x86/boot/bzImage'),
         '-append', 'console=ttyS0,115200 earlyprintk=serial,ttyS0,115200 keep_bootcon panic=-1 '+
                    ('strata_cpu_probe.run=1' if a.cpu else f'modelos_strata.probe_sector={offset//512} '
-                    f'modelos_strata.probe_crc={crc} modelos_strata.probe_only=1'),
+                    f'modelos_strata.probe_crc={crc} modelos_strata.probe_only=1 '
+                    f'modelos_strata.probe_bytes={a.bytes} modelos_strata.probe_parallel={a.parallel}'),
         '-drive', f'if=none,id=model,format=raw,cache=none,aio=threads,readonly=on,file={a.disk}',
         '-device', 'virtio-blk-pci,drive=model']
 with (run/'boot.log').open('w') as log:
@@ -64,8 +67,11 @@ expected_crc = json.loads((a.state/'cpu-production/component.json').read_text())
 observed = re.search(r'crc=([0-9a-fA-F]+)', line)
 passed = (result.returncode == 0 and bool(re.search(r'result=0 cpl=0 mm=none ', line))
           and observed is not None and int(observed[1], 16) == expected_crc)
+if a.parallel > 1 and not a.cpu:
+    peak = re.search(r'peak_inflight=(\d+)', line)
+    passed = passed and peak is not None and int(peak[1]) > 1
 (run/'result.json').write_text(json.dumps(dict(passed=passed, qemu_exit=result.returncode, boundary=('one real NVFP4 expert, one synthetic f32 activation, CRC against identical production object on Linux; '
-    if a.cpu else '4096 immutable expert bytes; ')+'ring-0 pinned kernel thread, direct virtqueue, g485 local virtio image, no GPU/TCP/LLM token gate',
+    if a.cpu else f'{a.bytes} immutable expert bytes × {a.parallel} readers, CRC gate; ')+'ring-0 pinned kernel thread, direct virtqueue, g485 local virtio image, no GPU/TCP/LLM token gate',
     sector=offset//512, expected_crc=expected_crc, line=line, command=args), indent=2)+'\n')
 print('STRATA_STORAGE_PROBE', 'PASS' if passed else 'FAIL', line, run, flush=True)
 raise SystemExit(0 if passed else 1)

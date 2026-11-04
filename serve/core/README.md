@@ -165,7 +165,8 @@ Thus quality is HTTP C1, zero batch slots; it does not certify C4 parity.
 Both narrow QA accuracy and exact generation agreement must be reported.
 
 The separate CUPTI account unions overlapping activity intervals in the actual
-HTTP client window. It separates existing GPU doorbell waits from compute,
+HTTP client window. It separates existing GPU doorbell/flag/handoff waits from compute,
+with fused wait/copy kernels labelled separately,
 DMA and mapped-copy kernels. It rejects dropped activities and uncalibrated
 clocks. Outside-GPU time is an opportunity bound, not an OS speedup. Guest
 block-sector bytes and busy time cover slightly wider observer brackets;
@@ -179,7 +180,9 @@ No combined tier/GPU account has yet qualified on the real engine.
 
 Strata already captures `pre[layer]` and `post[layer]` graphs around each
 routing doorbell. Its CPU workers/placement decide expert pointers and counts
-between them. Therefore native migration needs GPU segments plus dispatch,
+between them. The active MTP verifier also captures whole windows with GPU
+wait kernels and live CPU doorbells; window/slot keys and dispatch-buffer
+bindings must survive the transfer. Therefore native migration needs GPU segments plus dispatch,
 CPU and I/O glue; a fixed whole-token recording cannot represent routing.
 `strata-engine-build.py` creates a private annotated overlay. GPU and CPU
 arithmetic sources are unchanged. Host memcpy/read publications and graph
@@ -197,10 +200,18 @@ No GPU instructions are written by this lane.
 `strata-storage-install.py` installs a thin read-only virtio-blk adapter into
 a private trimmed kernel. It reuses Linux virtio PCI, vring, DMA scatterlists
 and completion code with CONFIG_BLOCK off, no filesystem/page cache or user
-helper. Its initial path is one outstanding 128-KiB chunk; it is functional,
-not a tuned disk-throughput result. g485's only NVMe is the host root device:
+helper. Requests own their descriptors/completions, support concurrent I/O and
+use the negotiated scatter/gather limit. A four-reader component gate reaches
+four outstanding requests and checks every buffer's CRC; this is not a tuned
+disk-throughput result. g485's only NVMe is the host root device:
 this path cannot establish direct physical NVMe-to-GPU DMA. That experiment
 requires a separate device available for passthrough.
+
+`strata-extents.py` compiles file offsets to immutable disk extents without
+copying model bytes. `strata-image.c` reads those extents through an
+Instance-private staging buffer, including sector-edge alignment; the CPU
+expert component consumes this path and records actual completed block bytes.
+The complete Image/Instance Engine binding remains pending.
 
 `strata-cpu-build.py` links Strata's existing NVFP4 AVX2 expert, pinned ggml
 Q8_0 quantizer and production musl expf into a kernel ABI object. Dedicated

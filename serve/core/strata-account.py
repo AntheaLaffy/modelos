@@ -62,7 +62,7 @@ def account_run(run):
         start = round(min(r['started'] for r in requests)*1e9)+offset
         end = round(max(r['ended'] for r in requests)*1e9)+offset
         assert first[1] <= start < end <= last[1], 'profile must cover client interval'
-        spans = {kind: [] for kind in 'KWPM SA'.replace(' ', '')}
+        spans = {kind: [] for kind in 'KWVPMSA'}
         byte_counts = {'dma_h2d': 0, 'dma_d2h': 0, 'dma_other': 0}
         crossing_bytes = 0
         with (run/'activity.csv').open() as stream:
@@ -81,7 +81,7 @@ def account_run(run):
                     byte_counts['dma_h2d' if detail == 1 else 'dma_d2h' if detail == 2 else 'dma_other'] += size
                     if a < start or b > end:
                         crossing_bytes += size
-        gpu = [span for k in 'KW PMS'.replace(' ', '') for span in spans[k]]
+        gpu = [span for k in 'KWVPMS' for span in spans[k]]
         useful = [span for k in 'KPMS' for span in spans[k]]
         assert gpu, 'no GPU activity: do not report a zero GPU time'
         wall = end-start
@@ -135,6 +135,7 @@ def account_run(run):
             client=row.get('client'), wall_ns=wall, gpu_active_union_ns=active,
             outside_gpu_fraction=1-active/wall,
             useful_gpu_union_ns=union_ns(useful), gpu_busy_wait_union_ns=measured['W'],
+            gpu_mixed_wait_copy_union_ns=measured['V'],
             activities_union_ns=measured, totals=totals,
             logical_route_counts_by_phase=route_totals, host_work=work,
             route_coverage_qualified=routes_covered,
@@ -145,7 +146,8 @@ def account_run(run):
             clock_uncertainty_ns=uncertainty+max(c[2] for c in calibration),
             cupti_clock_slope=slope, dma_boundary_crossing_bytes=crossing_bytes,
             incomplete_thread_account=len(set(before)^set(after)),
-            limits=['Times overlap and are not additive. Outside-GPU time is an upper bound, not an OS gain.',
+            limits=['Times overlap and are not additive. Outside-GPU means outside CUPTI-visible activities, not an OS gain.',
+                'Known waits are separate; fused wait/copy duration cannot be split into compute and wait here.',
                 'DMA byte counts omit mapped host loads and custom mapped-copy kernel bytes.',
                 'Disk/scheduler counters cover observer brackets, slightly wider than client timing.',
                 'C4 normalization is a cohort mean; not causal per-request attribution.',

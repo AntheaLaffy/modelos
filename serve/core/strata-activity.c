@@ -77,7 +77,9 @@ static void CUPTIAPI completed(CUcontext context, uint32_t stream, uint8_t *buff
         if (record->kind == CUPTI_ACTIVITY_KIND_CONCURRENT_KERNEL) {
             CUpti_ActivityKernel10 *k = (void *)record;
             const char *name = k->name ? k->name : "";
-            char kind = strstr(name, "doorbell_wait") ? 'W' :
+            char kind = strstr(name, "wait_copy_i32_kernel") ? 'V' :
+                        (strstr(name, "doorbell_wait") || strstr(name, "wait_flag_ge") ||
+                         strstr(name, "wait_handoff_kernel")) ? 'W' :
                         strstr(name, "copy_from_mapped") ? 'P' : 'K';
             fprintf(output, "%c,%llu,%llu,0,0,%u\n", kind,
                 (unsigned long long)k->start, (unsigned long long)k->end, k->correlationId);

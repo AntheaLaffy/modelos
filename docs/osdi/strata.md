@@ -27,7 +27,8 @@ cells, the engine's own benchmark and fixed-prompt BF16 quality remain pending.
 No ModelOS performance result or comparison with llama.cpp follows.
 
 Native migration has component gates for journaled host-bank capture and
-read-only virtio-blk plus pinned ring-0 production NVFP4 expert computation.
+concurrent read-only virtio-blk, file-offset Image extents and pinned ring-0
+production NVFP4 expert computation.
 CPU arithmetic matches Linux linking the same object on a real expert with a
 synthetic activation; it is not an LLM token gate. Real-engine segmented
 capture, alias restore, production placement/pool binding and full ModelOS

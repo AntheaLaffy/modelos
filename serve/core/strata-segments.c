@@ -244,6 +244,27 @@ void modelos_strata_graph_identity(void *graph,int layer,int tokens,const char *
     pthread_mutex_unlock(&lock);inside=previous;
 }
 
+void modelos_strata_graph_key(void *graph,const int *key,size_t count,const char *phase)
+{
+    unsigned char bytes[2304];
+    size_t name=strlen(phase);
+    if(count>512 || name>256 || count*sizeof(int)+name>sizeof(bytes))_exit(210);
+    memcpy(bytes,key,count*sizeof(int));
+    memcpy(bytes+count*sizeof(int),phase,name);
+    int previous=inside;inside=1;pthread_mutex_lock(&lock);
+    event(44,next_seq(),(uintptr_t)graph,count,name,0,0,bytes,count*sizeof(int)+name);
+    pthread_mutex_unlock(&lock);inside=previous;
+}
+
+void modelos_strata_dispatch(int phase,int64_t layer,const float *input,const int32_t *ids,
+                            float *output,int64_t tokens,int64_t top,int64_t width)
+{
+    const uint64_t binding[4]={(uintptr_t)input,(uintptr_t)ids,(uintptr_t)output,(uint64_t)width};
+    int previous=inside;inside=1;pthread_mutex_lock(&lock);
+    event(45,next_seq(),(uint64_t)layer,(uint64_t)tokens,(uint64_t)top,phase,0,binding,sizeof(binding));
+    image_flush();pthread_mutex_unlock(&lock);inside=previous;
+}
+
 /* CPU-only qualification uses the identical bank and journal implementation. */
 uint64_t modelos_strata_test_bank(void *pointer,size_t bytes)
 {

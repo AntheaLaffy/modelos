@@ -21,7 +21,9 @@ target = root/'init/modelos_strata'
 target.mkdir(exist_ok=True)
 write(target/'modelos_strata.c', (source/'strata-storage.c').read_text())
 write(target/'strata-storage.h', (source/'strata-storage.h').read_text())
-write(target/'Makefile', 'obj-y += modelos_strata.o\n')
+for name in ('strata-image.c','strata-image.h'):
+    write(target/name.replace('-', '_') if name.endswith('.c') else target/name, (source/name).read_text())
+write(target/'Makefile', 'obj-y += modelos_strata.o strata_image.o\n')
 cpu = Path('/workspaces/build/core-strata/cpu-production')
 if (cpu/'cpu-probe-data.h').exists():
     for name in ('strata-cpu.h', 'strata-cpu-worker.h', 'strata-cpu-worker.c', 'strata-cpu-compat.c', 'strata-cpu-probe.c'):
@@ -31,7 +33,7 @@ if (cpu/'cpu-probe-data.h').exists():
     temp = path.with_suffix('.new')
     temp.write_bytes((cpu/'production.o').read_bytes())
     temp.replace(path)
-    write(target/'Makefile', '''obj-y += modelos_strata.o
+    write(target/'Makefile', '''obj-y += modelos_strata.o strata_image.o
 obj-$(CONFIG_MODELOS_STRATA_CPU) += strata_cpu_math.o strata_cpu_worker.o strata_cpu_compat.o strata_cpu_probe.o
 ''')
 path = root/'init/Makefile'
