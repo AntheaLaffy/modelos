@@ -12,6 +12,7 @@ if a.cpu_banks:
 with (state/'cpu-build.lock').open('a') as lock:
  fcntl.flock(lock,fcntl.LOCK_EX)
  if a.cpu_banks:
+  subprocess.run(['python3',str(repo/'serve/core/strata-tier-build.py'),'--run',str(a.run),'--out',str(root)],check=True)
   subprocess.run(['python3',str(repo/'serve/core/strata-native-cpu-prepare.py'),'--run',str(a.run),'--out',str(root)],check=True)
  if a.channels:
   subprocess.run(['python3',str(repo/'serve/core/strata-resources.py'),'--run',str(a.run),'--out',str(root/'channels')],check=True)
@@ -51,7 +52,7 @@ with (state/'cpu-build.lock').open('a') as lock:
  # payload consumer; channels and CPU-bank jobs are explicit options.
  text=(repo/'serve/kernels/image-restore.h').read_text();begin=text.index('static NV_STATUS state_copy_snapshot(');end=text.index('\n#if STATE_HAS_CHANNELS',begin)
  text=text[:begin]+'#include "strata-pages.h"\n'+text[end:]
- if a.cpu_banks:text+='\n#include "strata-native-cpu.h"\n'
+ if a.cpu_banks:text+='\n#include "strata-native-tiers.h"\n#include "strata-native-cpu.h"\n'
  (root/'strata-restore.h').write_text(text)
  src=root/'linux';out=root/'native'
  if not src.exists():subprocess.run(['cp','-al','/workspaces/kernels/linux',str(src)],check=True)
@@ -60,8 +61,9 @@ with (state/'cpu-build.lock').open('a') as lock:
   for name in ['Makefile','source']:(out/name).unlink(missing_ok=True)
  subprocess.run(['python3',str(repo/'serve/core/strata-storage-install.py'),str(src)],check=True)
  target=out/'init/modelos_l1';target.mkdir(parents=True,exist_ok=True)
- for name in ['strata-pages.h']+(['strata-native-cpu.h','strata-cpu.h','strata-cpu-worker.h','strata-cpu-pool.h'] if a.cpu_banks else []):shutil.copyfile(repo/'serve/core'/name,target/name)
- if a.cpu_banks:shutil.copyfile(root/'strata-native-cpu-data.h',target/'strata-native-cpu-data.h')
+ for name in ['strata-pages.h']+(['strata-native-cpu.h','strata-native-tiers.h','strata-tier.h','strata-cpu.h','strata-cpu-worker.h','strata-cpu-pool.h'] if a.cpu_banks else []):shutil.copyfile(repo/'serve/core'/name,target/name)
+ if a.cpu_banks:
+  for name in ['strata-native-cpu-data.h','strata-tier-data.h']:shutil.copyfile(root/name,target/name)
  shutil.copyfile(root/'strata-files-data.h',target/'strata-files-data.h')
  for name in ['strata-image.h','strata-storage.h','strata-recorded-hash.h']:shutil.copyfile(src/'init/modelos_strata'/name,target/name)
  subprocess.run([str(src/'scripts/config'),'--file',str(out/'.config'),'-d','BLOCK','-d','BLK_DEV','-e','VIRTIO','-e','VIRTIO_PCI','-d','VIRTIO_BLK','-e','MODELOS_STRATA_STORAGE','-e' if a.cpu_banks else '-d','MODELOS_STRATA_CPU'],check=True)

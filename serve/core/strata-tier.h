@@ -1,0 +1,46 @@
+/* SPDX-License-Identifier: MIT */
+#ifndef MODELOS_STRATA_TIER_H
+#define MODELOS_STRATA_TIER_H
+#include "strata-cpu.h"
+#define MOS_STRATA_RAM 1U
+#define MOS_STRATA_GPU 2U
+struct mos_strata_residency {
+	mos_u32 flags,ram_allocation,gpu_allocation;
+	int slot;
+	mos_u64 ram_offset,gpu_offset,gpu_va;
+};
+/* Immutable Image identity and initial tier map, compiled from production state. */
+struct mos_strata_tier_image {
+	mos_u32 layers,experts;
+	const struct mos_strata_expert_format *formats;
+	const mos_u32 *pcie_num;
+	const struct mos_strata_residency *initial;
+};
+/* Each Instance owns its mutable residency and all associated backing/fences.
+ * The owner drains workers/GPU before unbinding or releasing RM allocations. */
+struct mos_strata_tier_instance {
+	const struct mos_strata_tier_image *image;
+	struct mos_strata_residency *residency;
+	void *backing;
+	int (*ram)(void *,mos_u32,mos_u64,mos_u64,const void **);
+};
+struct mos_strata_expert_view {
+	const struct mos_strata_expert_format *format;
+	const void *ram;
+	mos_u64 gpu_va;
+	mos_u32 flags,pcie_num;
+	int slot;
+};
+#ifdef __cplusplus
+extern "C" {
+#endif
+int mos_strata_tier_bind(struct mos_strata_tier_instance *,
+	const struct mos_strata_tier_image *,struct mos_strata_residency *,mos_u64,
+	void *,int (*)(void *,mos_u32,mos_u64,mos_u64,const void **));
+int mos_strata_tier_expert(const struct mos_strata_tier_instance *,mos_u32,
+	mos_u32,struct mos_strata_expert_view *);
+void mos_strata_tier_unbind(struct mos_strata_tier_instance *);
+#ifdef __cplusplus
+}
+#endif
+#endif

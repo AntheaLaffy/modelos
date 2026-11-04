@@ -106,7 +106,7 @@ IQ4_XS gate/up layer). Scratch is reserved and aligned before the FPU section.
 | --- | --- |
 | Seven actual format pairs, one real expert per pair, synthetic activation widths 1/8; no GPU/TCP/LLM tokens | 14/14 pass |
 | Same jobs through two pinned kernel workers, two batch epochs (14 then 3 jobs), 1-GiB guest; no GPU/TCP/LLM tokens | 17/17 pass |
-| Image-bound RAM experts and captured verify activations, seven format pairs at widths 1/8, 32768-MiB native guest; no GPU compute submission/TCP/LLM tokens | 14/14 pass |
+| Instance tier lookup of Image RAM experts and captured verify activations, seven format pairs at widths 1/8, 32768-MiB native guest; no GPU compute submission/TCP/LLM tokens | 14/14 pass |
 
 This fixes the AVX2/no-gather/no-VNNI policy on both sides. Singleton gate/up
 uses production exact rows where supported, and the production multi-token
@@ -128,7 +128,10 @@ recording size 4.33 GiB. This is capture correctness, not serving performance.
 
 The production source exports resident addresses, slots and per-layer layouts
 without requesting blobs, prefetches or admissions. Image compilation binds each
-RAM/GPU span to a recorded allocation; Instance residency may change later.
+RAM/GPU span to a recorded allocation. Instance creation copies the immutable
+initial map into caller-owned mutable residency; layer/expert lookup borrows a
+WB RAM alias through the live backing owner. The pool fence precedes unbinding
+and RM release; live admissions and evictions are not implemented yet.
 This is main-model metadata admission, not native routing or serving.
 | Native component boundary | Allocations / GPU mappings / channel objects | Result |
 | --- | --- | --- |

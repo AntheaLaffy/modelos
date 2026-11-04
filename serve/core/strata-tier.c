@@ -1,0 +1,48 @@
+// SPDX-License-Identifier: MIT
+/* Model-object binding only: production CPU/GPU kernels remain unchanged. */
+#include <linux/errno.h>
+#include <linux/string.h>
+#include "strata-tier.h"
+int mos_strata_tier_bind(struct mos_strata_tier_instance *instance,
+	const struct mos_strata_tier_image *image,struct mos_strata_residency *residency,
+	mos_u64 capacity,void *backing,
+	int (*ram)(void *,mos_u32,mos_u64,mos_u64,const void **))
+{
+	mos_u64 count;
+	if (!instance || !image || !residency || !ram || !image->layers ||
+	    !image->experts || !image->formats || !image->pcie_num || !image->initial)
+		return -EINVAL;
+	count=(mos_u64)image->layers*image->experts;
+	if (count>capacity/sizeof(*residency)) return -ENOSPC;
+	memcpy(residency,image->initial,count*sizeof(*residency));
+	instance->image=image;instance->residency=residency;
+	instance->backing=backing;instance->ram=ram;
+	return 0;
+}
+int mos_strata_tier_expert(const struct mos_strata_tier_instance *instance,
+	mos_u32 layer,mos_u32 expert,struct mos_strata_expert_view *view)
+{
+	const struct mos_strata_tier_image *image;
+	const struct mos_strata_residency *entry;
+	int ret;
+	if (!instance || !view || !(image=instance->image) || !instance->residency ||
+	    !instance->ram || layer>=image->layers || expert>=image->experts) return -EINVAL;
+	entry=&instance->residency[(mos_u64)layer*image->experts+expert];
+	memset(view,0,sizeof(*view));view->format=&image->formats[layer];
+	view->flags=entry->flags;view->slot=entry->slot;view->pcie_num=image->pcie_num[layer];
+	if (!entry->flags || entry->flags&~(MOS_STRATA_RAM|MOS_STRATA_GPU)) return -ENODATA;
+	if (entry->flags&MOS_STRATA_RAM) {
+		ret=instance->ram(instance->backing,entry->ram_allocation,entry->ram_offset,
+			view->format->blob_bytes,&view->ram);
+		if (ret) return ret;
+	}
+	if (entry->flags&MOS_STRATA_GPU) {
+		if (!entry->gpu_va || entry->slot<0) return -EINVAL;
+		view->gpu_va=entry->gpu_va;
+	} else if (entry->slot>=0) return -EINVAL;
+	return 0;
+}
+void mos_strata_tier_unbind(struct mos_strata_tier_instance *instance)
+{
+	if (instance) memset(instance,0,sizeof(*instance));
+}

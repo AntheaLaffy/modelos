@@ -5,7 +5,7 @@ Admit one RAM-resident expert for each actual format pair. Reconstruct only
 these bounded spans for the same-object Linux CRC control; native jobs use
 live RM mappings and the Image's captured activation, not generated inputs.
 """
-import argparse,bisect,json,math,mmap,os,struct,subprocess,sys,zlib
+import argparse,json,math,mmap,os,struct,subprocess,sys,zlib
 from pathlib import Path
 p=argparse.ArgumentParser(description=__doc__);p.add_argument('--run',type=Path,required=True);p.add_argument('--out',type=Path,required=True);a=p.parse_args()
 base=Path('/workspaces/build/core-strata');code=Path(__file__).resolve().parent
@@ -57,28 +57,16 @@ try:
    else:data=bytes(part)
    assert len(data)==part;result.extend(data);off+=part;n-=part
   return bytes(result)
- # Search immutable-reference metadata only, not the multi-GiB host bank.
- ordered=sorted((c['starts'][0],i) for i,c in enumerate(cases));starts=[s for s,_ in ordered];selected={};tried=set()
- for ai,item in enumerate(plan['allocations']):
-  if item['cls']!=0x3e or item['size']<1<<28:continue
-  for page,(pos,) in enumerate(struct.iter_unpack('<Q',index(ai))):
-   if not(pos>>63) or pos==(1<<64)-1:continue
-   fid,off=reference(pos)
-   if fid!=file_id:continue
-   at=bisect.bisect_right(starts,off)-1
-   if at<0:continue
-   ci=ordered[at][1];c=cases[ci];gu=c['sizes'][0]
-   if ci in selected or off>=c['starts'][0]+512*gu:continue
-   eid=(off-c['starts'][0])//gu
-   if (ci,eid) in tried:continue
-   tried.add((ci,eid));bank_offset=page*4096-(off-c['starts'][0]-eid*gu)
-   if bank_offset<0 or bank_offset+sum(c['sizes'])>item['size']:continue
-   expected=b''.join(file_read(fid,start+eid*n,n) for start,n in zip(c['starts'],c['sizes']))
-   if restored(ai,bank_offset,len(expected))!=expected:continue
-   selected[ci]=dict(allocation=ai,offset=bank_offset,expert=eid)
-   if len(selected)==len(cases):break
-  if len(selected)==len(cases):break
- assert len(selected)==len(cases),('missing contiguous resident format pair',sorted(set(range(len(cases)))-selected.keys()))
+ # The authoritative production map replaces address inference from weights.
+ selected={}
+ for ci,c in enumerate(cases):
+  layer=plan['tier_map'][c['layer']]
+  eligible=[(eid,row['ram']) for eid,row in enumerate(layer['experts']) if row['ram']]
+  assert eligible,('no RAM expert for format-pair component',c['layer'])
+  eid,binding=eligible[0];ai=binding['allocation'];offset=binding['offset']
+  expected=b''.join(file_read(file_id,start+eid*n,n) for start,n in zip(c['starts'],c['sizes']))
+  assert restored(ai,offset,len(expected))==expected,('tier-map/file expert identity mismatch',c['layer'],eid)
+  selected[ci]=dict(allocation=ai,offset=offset,expert=eid)
  role=next(r for r in plan['host_roles'] if r['name']=='src/core/verify.cpp:h_x_')
  candidates=[(i,v) for i,v in enumerate(plan['allocations']) if v['cls']==0x3e and v['cpu']<=role['cpu'] and role['cpu']+role['bytes']<=v['cpu']+v['size']]
  assert len(candidates)==1 and role['bytes']==8*2560*4
@@ -102,9 +90,9 @@ try:
     assert len(data)==nt*2560*4 and all(math.isfinite(x) for x in values) and any(x!=0 for x in values)
     c['expected'].append(zlib.crc32(data))
  finally:temporary.unlink(missing_ok=True);output.unlink(missing_ok=True)
- lines=['struct strata_cpu_binding {struct mos_strata_expert_format format;u32 allocation;u64 offset;u32 expected[2];};',
+ lines=['struct strata_cpu_binding {u32 layer,expert,expected[2];};',
  'static const struct strata_cpu_binding strata_cpu_bindings[]={']
- for c in cases:lines.append('{{%s},%d,%dULL,{%dU,%dU}},'%(','.join(map(str,c['format'])),c['allocation'],c['offset'],*c['expected']))
+ for c in cases:lines.append('{%d,%d,{%dU,%dU}},'%(c['layer'],c['expert'],*c['expected']))
  lines+=['};',f'#define STRATA_ACTIVATION_ALLOCATION {input_binding["allocation"]}',f'#define STRATA_ACTIVATION_OFFSET {input_binding["offset"]}ULL',f'#define STRATA_ACTIVATION_BYTES {input_binding["bytes"]}ULL']
  (a.out/'strata-native-cpu-data.h').write_text('\n'.join(lines)+'\n')
  (a.out/'native-cpu.json').write_text(json.dumps(dict(cases=cases,activation=input_binding,boundary='Image RAM expert and captured activation bindings, same-production-object Linux CRC; no native GPU submission/TCP/LLM tokens'))+'\n')
