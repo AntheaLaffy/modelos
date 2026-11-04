@@ -18,8 +18,10 @@ p.add_argument('--locked', action='store_true', help='caller already owns cpu-bu
 p.add_argument('--bytes', type=int, default=4096)
 p.add_argument('--parallel', type=int, choices=(1,4), default=1)
 p.add_argument('--cpu', action='store_true', help='production CPU expert component CRC gate')
+p.add_argument('--pool',action='store_true',help='epoch-tagged pinned CPU pool integration gate')
 p.add_argument('--mixed',action='store_true',help='all accepted mixed-format CPU pairs at widths 1/8')
 a = p.parse_args()
+assert not a.pool or (a.cpu and a.mixed)
 assert a.state.resolve().is_relative_to('/workspaces')
 fixture=a.disk.resolve()==a.state/'cpu-production/probe-iq.raw'
 mixed=a.mixed and a.cpu and a.disk.resolve()==Path('/var/tmp/modelos-disk-tier/pack-iq3_s-ed59f920.raw') and a.disk.with_name('READY').read_text().split()==['ISTA-DASLab/Qwen3.8-Flash-Next-GSQ-RCO-GGUF','ed59f92082b1e93c0e96d60a8b11aab089b52f09','IQ3_S']
@@ -59,7 +61,7 @@ args = ['qemu-system-x86_64', '-machine', 'q35,accel=kvm', '-cpu', 'host,host-ph
         '-drive', f'if=pflash,format=raw,unit=1,file={run}/vars.fd',
         '-kernel', str(a.state/'storage-native/arch/x86/boot/bzImage'),
         '-append', 'console=ttyS0,115200 earlyprintk=serial,ttyS0,115200 keep_bootcon panic=-1 '+
-                   ('strata_cpu_probe.run=1' if a.cpu else f'modelos_strata.probe_sector={offset//512} '
+                   (('strata_cpu_pool_probe.run=1' if a.pool else 'strata_cpu_probe.run=1') if a.cpu else f'modelos_strata.probe_sector={offset//512} '
                     f'modelos_strata.probe_crc={crc} modelos_strata.probe_only=1 '
                     f'modelos_strata.probe_bytes={a.bytes} modelos_strata.probe_parallel={a.parallel}'),
         '-drive', f'if=none,id=model,format=raw,cache=none,aio=threads,readonly=on,file={a.disk}',
@@ -85,6 +87,9 @@ if mixed:
             passed=passed and tuple(map(int,match.groups()[:4]))==(ci,(1,8)[wi],cases[ci]['format'][2],cases[ci]['format'][3]) and int(match[5],16)==cases[ci]['expected'][wi]
     line=next((x for x in text.splitlines() if 'STRATA_CPU_MIXED result=' in x),'')
     passed=passed and f'STRATA_CPU_MIXED result=0 cases={2*len(cases)} ' in line
+if a.pool:
+    line=next((x for x in text.splitlines() if 'STRATA_CPU_POOL result=' in x),'')
+    passed=result.returncode==0 and f'STRATA_CPU_POOL result=0 workers=2 epochs=2 checked_jobs={2*len(cases)+3} cpl=0 mm=none ' in line
 if a.parallel > 1 and not a.cpu:
     peak = re.search(r'peak_inflight=(\d+)', line)
     passed = passed and peak is not None and int(peak[1]) > 1

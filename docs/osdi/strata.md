@@ -105,13 +105,18 @@ IQ4_XS gate/up layer). Scratch is reserved and aligned before the FPU section.
 | CPU component boundary | Same-object Linux/ring-0 CRC gate |
 | --- | --- |
 | Seven actual format pairs, one real expert per pair, synthetic activation widths 1/8; no GPU/TCP/LLM tokens | 14/14 pass |
+| Same jobs through two pinned kernel workers, two batch epochs (14 then 3 jobs), 1-GiB guest; no GPU/TCP/LLM tokens | 17/17 pass |
 
 This fixes the AVX2/no-gather/no-VNNI policy on both sides. Singleton gate/up
 uses production exact rows where supported, and the production multi-token
 entry for IQ4_XS. It does not reproduce every packaged-engine ISA/dispatch
 choice or certify complete-model parity. Expert bytes are read from the
 existing local image through immutable extents; no second model fixture is
-kept. The complete low-bit Engine and placement/worker binding remain unported. Real-engine segmented capture now passes three complete checkpoints and the
+kept. The kernel pool compiles Strata's packed-head and epoch-CAS claim methods
+verbatim; kernel waits and pinned threads replace its process thread adapters.
+The batch fence drains every worker before buffers can be reused. This covers
+whole-expert jobs, not Strata's row-partition planner. The complete low-bit
+Engine, placement and live CPU/GPU handoff remain unported. Real-engine segmented capture now passes three complete checkpoints and the
 actual 16-ID gate for each of a warmup and a measured 64/16 C1 request: source
 Strata IQ3_S at 32768 MiB, four 8K slots, native token-ID pipe without TCP;
 recording size 4.33 GiB. This is capture correctness, not serving performance.

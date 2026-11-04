@@ -33,7 +33,7 @@ write(target/'strata-recorded-hash.h',body+'\n')
 write(target/'Makefile', 'obj-y += modelos_strata.o strata_image.o strata_bank.o\n')
 cpu = Path('/workspaces/build/core-strata/cpu-production')
 if (cpu/'cpu-probe-data.h').exists():
-    for name in ('strata-cpu.h', 'strata-cpu-worker.h', 'strata-cpu-worker.c', 'strata-cpu-compat.c', 'strata-cpu-probe.c'):
+    for name in ('strata-cpu.h', 'strata-cpu-worker.h', 'strata-cpu-worker.c', 'strata-cpu-compat.c', 'strata-cpu-probe.c','strata-cpu-pool.c','strata-cpu-pool.h','strata-cpu-pool-probe.c'):
         write(target/name.replace('-', '_') if name.endswith('.c') else target/name, (source/name).read_text())
     write(target/'cpu-probe-data.h', (cpu/'cpu-probe-data.h').read_text())
     path = target/'strata_cpu_math.o_shipped'
@@ -41,7 +41,7 @@ if (cpu/'cpu-probe-data.h').exists():
     temp.write_bytes((cpu/'production.o').read_bytes())
     temp.replace(path)
     write(target/'Makefile', '''obj-y += modelos_strata.o strata_image.o strata_bank.o
-obj-$(CONFIG_MODELOS_STRATA_CPU) += strata_cpu_math.o strata_cpu_worker.o strata_cpu_compat.o strata_cpu_probe.o
+obj-$(CONFIG_MODELOS_STRATA_CPU) += strata_cpu_math.o strata_cpu_worker.o strata_cpu_compat.o strata_cpu_probe.o strata_cpu_pool.o strata_cpu_pool_probe.o
 ''')
 path = root/'init/Makefile'
 text = path.read_text()

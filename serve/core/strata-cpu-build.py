@@ -39,6 +39,24 @@ with (state/'cpu-build.lock').open('a') as lock:
     fcntl.flock(lock, fcntl.LOCK_EX)
     assert subprocess.check_output(['git', '-C', str(source), 'rev-parse', 'HEAD'], text=True).strip() == \
         '586dc5e4611bee21b695098921807b71bb4785b3'
+    # Compile the production packed-head and epoch-CAS methods verbatim with
+    # an atomic_ref adapter; kernel threads replace std::thread/condition_variable.
+    pool_source=(source/'src/kernels/cpu/pool.cpp').read_text()
+    def function(signature):
+        start=pool_source.index(signature);begin=pool_source.index('{',start)
+        depth=1;end=begin+1
+        while depth:
+            depth+=(pool_source[end]=='{')-(pool_source[end]=='}');end+=1
+        return pool_source[start:end]
+    pool=out/'pool-claim.cpp'
+    pool.write_text('#include <atomic>\n#include <cstdint>\n'+
+        function('constexpr uint64_t pack_head(')+'\n'+
+        'class ExpertPool { public: std::atomic_ref<uint64_t> head_; '+
+        'explicit ExpertPool(uint64_t &head):head_(head){} int claim(uint32_t epoch); };\n'+
+        function('int ExpertPool::claim(')+'\n'+
+        'extern "C" int mos_strata_pool_claim(uint64_t *head,uint32_t epoch) { return ExpertPool(*head).claim(epoch); }\n'+
+        'extern "C" void mos_strata_pool_publish(uint64_t *head,uint32_t epoch,uint32_t count) { std::atomic_ref<uint64_t>(*head).store(pack_head(epoch,count,0),std::memory_order_release); }\n')
+    compile(pool,'strata-pool',True)
     compile(repo/'serve/core/strata-cpu.cpp', 'bridge', True)
     compile(source/'src/kernels/cpu/nvfp4_avx2.cpp', 'strata-nvfp4', True)
     compile(source/'src/kernels/cpu/iq_avx2.cpp', 'strata-iq', True, ('-DSTRATA_AVXVNNI=0',))
@@ -58,7 +76,7 @@ with (state/'cpu-build.lock').open('a') as lock:
     objects.extend(math_out/name for name in targets)
     linked = out/'production.o'
     subprocess.run(['/workspaces/serve/toolchain/usr/lib/llvm-19/bin/ld.lld', '-r',
-        '--gc-sections', '-u', 'mos_strata_expert_nvfp4', '-u', 'mos_strata_expert_iq', '-u', 'mos_strata_iq_hidden_bytes',
+        '--gc-sections', '-u', 'mos_strata_expert_nvfp4', '-u', 'mos_strata_expert_iq', '-u', 'mos_strata_iq_hidden_bytes', '-u', 'mos_strata_pool_claim', '-u', 'mos_strata_pool_publish',
         *(str(x) for x in objects),
         '-o', str(linked)], check=True, env=env)
     names = ['getenv', 'atoi', 'strtol', '__cxa_guard_acquire', '__cxa_guard_release', '__cxa_guard_abort',

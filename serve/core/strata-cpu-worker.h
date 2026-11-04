@@ -19,6 +19,8 @@ struct mos_strata_cpu_job {
 	unsigned int cpu, cpl;
 	bool user_mm;
 };
+/* Pool adapter calls this only on a pinned, ISA-qualified kernel thread. */
+void mos_strata_cpu_execute(struct mos_strata_cpu_job *job);
 int mos_strata_cpu_start(unsigned int cpu, struct mos_strata_cpu_worker **result);
 int mos_strata_cpu_submit(struct mos_strata_cpu_worker *worker, struct mos_strata_cpu_job *job);
 void mos_strata_cpu_stop(struct mos_strata_cpu_worker *worker);

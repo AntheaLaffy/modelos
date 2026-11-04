@@ -21,6 +21,28 @@ struct mos_strata_cpu_worker {
 	bool stopping;
 };
 
+void mos_strata_cpu_execute(struct mos_strata_cpu_job *job)
+{
+	u64 start;
+	unsigned short cs;
+
+	/* Allocation, block reads and waits happen before this section. */
+	start = ktime_get_ns();
+	kernel_fpu_begin();
+	if (job->format->gu_type == 40 && job->format->down_type == 40)
+		job->result = mos_strata_expert_nvfp4(job->format, job->blob,
+			job->activation, job->tokens, job->output, job->workspace);
+	else
+		job->result = mos_strata_expert_iq(job->format, job->blob,
+			job->activation, job->tokens, job->output, job->workspace);
+	kernel_fpu_end();
+	job->compute_ns = ktime_get_ns()-start;
+	asm volatile("mov %%cs,%0" : "=r"(cs));
+	job->cpu = raw_smp_processor_id();
+	job->cpl = cs & 3;
+	job->user_mm = current->mm != NULL;
+}
+
 static int mos_strata_cpu_thread(void *data)
 {
 	struct mos_strata_cpu_worker *worker = data;
@@ -29,8 +51,6 @@ static int mos_strata_cpu_thread(void *data)
 		return -EINVAL;
 	for (;;) {
 		struct mos_strata_cpu_job *job;
-		u64 start;
-		unsigned short cs;
 
 		wait_event(worker->wait, READ_ONCE(worker->job) || kthread_should_stop());
 		mutex_lock(&worker->lock);
@@ -42,21 +62,7 @@ static int mos_strata_cpu_thread(void *data)
 			continue;
 		}
 		mutex_unlock(&worker->lock);
-		/* Allocation, block reads and waits happen before this section. */
-		start = ktime_get_ns();
-		kernel_fpu_begin();
-		if (job->format->gu_type == 40 && job->format->down_type == 40)
-			job->result = mos_strata_expert_nvfp4(job->format, job->blob,
-				job->activation, job->tokens, job->output, job->workspace);
-		else
-			job->result = mos_strata_expert_iq(job->format, job->blob,
-				job->activation, job->tokens, job->output, job->workspace);
-		kernel_fpu_end();
-		job->compute_ns = ktime_get_ns()-start;
-		asm volatile("mov %%cs,%0" : "=r"(cs));
-		job->cpu = raw_smp_processor_id();
-		job->cpl = cs & 3;
-		job->user_mm = current->mm != NULL;
+		mos_strata_cpu_execute(job);
 		mutex_lock(&worker->lock);
 		worker->job = NULL;
 		/* Publish under the mutex: an Instance may free the job at this fence. */

@@ -7,6 +7,7 @@ per pair, synthetic activations at widths 1/8; no GPU, TCP or LLM token gate.
 import argparse,fcntl,json,math,os,random,struct,subprocess,sys,zlib
 from pathlib import Path
 p=argparse.ArgumentParser(description=__doc__)
+p.add_argument('--pool',action='store_true',help='run the pinned epoch-pool integration milestone')
 p.add_argument('--run',type=Path,required=True)
 p.add_argument('--end-marker',type=Path,required=True)
 a=p.parse_args();state=Path('/workspaces/build/core-strata');code=Path(__file__).resolve().parent
@@ -82,7 +83,7 @@ try:
    temporary.unlink(missing_ok=True);output.unlink(missing_ok=True)
   render();(out/'mixed-component.json').write_text(json.dumps(dict(cases=cases,boundary='same production object, one real expert per format pair, synthetic activations 1/8; no GPU/TCP/LLM token gate'))+'\n')
  subprocess.run(['bash',str(code/'strata-storage-build.sh')],check=True)
- subprocess.run(['python3',str(code/'strata-storage-probe.py'),'--cpu','--mixed','--disk',str(disk)],check=True)
+ subprocess.run(['python3',str(code/'strata-storage-probe.py'),'--cpu','--mixed','--disk',str(disk)]+(['--pool'] if a.pool else []),check=True)
  ok=True
 except BaseException as exc:
  error=repr(exc);raise
