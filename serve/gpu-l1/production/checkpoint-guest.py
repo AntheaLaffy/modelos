@@ -36,7 +36,7 @@ try:
  with(run/'modules.log').open('w')as log:
   for name in ['unix_diag','tcp_diag','udp_diag','netlink_diag','af_packet_diag','ip_tables','iptable_filter','iptable_raw','xt_tcpudp','nf_tables','nft_compat']:
    subprocess.run([str(tools/'root/usr/bin/modprobe'),name],env=env,stdout=log,stderr=log,timeout=20)
- common=['-L',plugins,'-D',images,'-W',run,'-v4','--shell-job','--tcp-established','--manage-cgroups=ignore','--external','mnt[]:sm','--ghost-limit',str(64<<20)]
+ common=['-L',plugins,'-D',images,'-W',run,'-v4','--shell-job','--tcp-established','--link-remap','--file-locks','--manage-cgroups=ignore','--external','mnt[]:sm','--ghost-limit',str(64<<20)]
  if mode=='capture':
   result['stage']='production graph factory';root=run/'stage-0';root.mkdir();(root/'home').mkdir();(root/'tmp').mkdir()
   factory=dict(env,TMPDIR=str(root/'tmp'),HOME=str(root/'home'),HF_HUB_OFFLINE='1',TRANSFORMERS_OFFLINE='1',TOKENIZERS_PARALLELISM='false',OMP_NUM_THREADS='4',MAX_JOBS='4',CUDA_HOME='/workspaces/build/perf/cuda/nvidia/cu13',PATH=f'{tools}/root/usr/bin:/workspaces/build/perf/cuda/nvidia/cu13/bin:/workspaces/venvs/perf-sglang/bin:/usr/sbin:/usr/bin:/bin',LD_LIBRARY_PATH=f'{tools}/root/usr/lib/x86_64-linux-gnu:/workspaces/venvs/perf-sglang/lib/python3.12/site-packages/nvidia/cu13/lib:/workspaces/venvs/perf-sglang/lib/python3.12/site-packages/torch/lib:/usr/lib',MODELOS_FAMILY_CONFIG=str(job/'config'),MODELOS_FAMILY_REFERENCE=config['reference_cache'],MODELOS_IMAGE_RECORDER=str(job/'cold-observer.so'),MODELOS_COLD_HOOK=str(source/'gpu-l1/production/cold-hook.py'))
