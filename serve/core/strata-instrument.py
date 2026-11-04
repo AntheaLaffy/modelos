@@ -244,3 +244,21 @@ if '// ModelOS observed stream routes' not in text:
     temp=path.with_name(path.name+'.strata-new')
     temp.write_text('// ModelOS observed stream routes\n'+text)
     temp.replace(path)
+
+path=a.source/'src/core/expert_source.cpp'
+text=path.read_text()
+if '// ModelOS asynchronous tier work' not in text:
+    scopes=[
+      ('bool FileExpertSource::read_direct(const Fill* fills, size_t n) const {','file-read-attempt-blobs','n'),
+      ('void FileExpertSource::warm_scored(int64_t layer, const int64_t* experts, const float* conf, int64_t n, int ahead) {','prefetch-scored','n>0?(uint64_t)n:0'),
+      ('void FileExpertSource::warm(int64_t layer, const int64_t* experts, int64_t n) {','prefetch-warm','n>0?(uint64_t)n:0'),
+      ('int64_t FileExpertSource::prefetch_begin(int64_t layer, const int64_t* experts, int64_t n, uint8_t* pending) {','prefetch-begin','n>0?(uint64_t)n:0'),
+      ('void FileExpertSource::prefetch_end() {','prefetch-join','0'),
+      ('void FileExpertSource::prefetch_pairs(const std::pair<int32_t, int32_t>* pairs, int64_t n) {','prefetch-pairs','n>0?(uint64_t)n:0')]
+    for signature,label,count in scopes:
+        text=replace_once(text,signature,signature+'\n    mos_strata_work_scope mos_observed("'+label+'",'+count+');')
+    text=replace_once(text,'                ++d.fetch_admitted;',
+        '                ++d.fetch_admitted;\n                if(modelos_strata_work)modelos_strata_work("vram-fetch-evict",0,0,1);')
+    temp=path.with_name(path.name+'.strata-new')
+    temp.write_text('// ModelOS asynchronous tier work\n'+text)
+    temp.replace(path)

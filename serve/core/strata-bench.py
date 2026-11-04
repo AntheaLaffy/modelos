@@ -34,16 +34,22 @@ def text_prompts(tok, length, clients, cell, preparer):
                    'reasoning_effort': 'none', 'chat_template_kwargs': {'enable_thinking': False}}
         messages, tools, kwargs = openai_to_messages(request)
         return preparer.encode_prompt(messages, tools, kwargs, store=False)
-    overhead = len(encoded('x'))-len(tok.encode('x'))
     sequence = tok.encode('Memory placement determines which weights move. '*(length+8))
+    # The production HTTP frontend stops at its EOG IDs even when the native
+    # engine's stop gate is disabled. Ask for enough real text to reach the
+    # output gate, instead of patching the server or counting requested tokens.
+    task = '\nTask: Write the integers from 1 to 1000 in order, one per line. Start at 1 now and continue without explanation.'
     result, used = [], set()
     for index in range(clients):
         for first in range(1000+cell*64+index*8, 1000+cell*64+index*8+64):
             if first in used:
                 continue
-            for adjustment in range(-4, 5):
+            prefix = f'Request {first}. Context:\n'
+            overhead = len(encoded(prefix+task))
+            for adjustment in range(-8, 9):
                 count = length-overhead+adjustment
-                text = tok.decode(([first]+sequence)[:count])
+                assert count > 0
+                text = prefix+tok.decode(sequence[:count])+task
                 if not text.isascii():
                     continue
                 ids = encoded(text)
@@ -89,7 +95,10 @@ class Meter:
                 m = Memory()
                 assert self.nv.nvmlDeviceGetMemoryInfo(self.handle, ctypes.byref(m)) == 0
                 status = Path(f'/proc/{self.pid}/status').read_text()
-                rss = int(re.search(r'^VmRSS:\s+(\d+)', status, re.M)[1]) * 1024
+                match = re.search(r'^VmRSS:\s+(\d+)', status, re.M)
+                if match is None:  # exited or OOM-killed between the proc reads
+                    break
+                rss = int(match[1]) * 1024
                 self.samples.append({'time': time.monotonic(), 'rss_bytes': rss,
                                      'vram_used_bytes': m.used, **counters()})
             except (FileNotFoundError, AssertionError):
@@ -134,6 +143,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--state', type=Path, default=Path('/workspaces/build/core-strata'))
     p.add_argument('--model', type=Path, default=Path('/model'))
+    p.add_argument('--model-config', type=Path, help='prepared public GGUF paths and precision, no engine changes')
     p.add_argument('--out', type=Path, required=True)
     p.add_argument('--mode', choices=('http', 'http-quality', 'matrix', 'quality', 'upstream'), default='matrix')
     p.add_argument('--ram-budget', type=float)
@@ -146,12 +156,20 @@ def main():
     p.add_argument('--ssd-gbps', type=float, help='production planner override after measuring the local disk')
     p.add_argument('--unbuffered', type=int, choices=(0, 1), help='production STRATA_UNBUFFERED_LOAD override')
     p.add_argument('--prefill', type=int, help='production prompt chunk, one-variable control for the measured shape')
+    p.add_argument('--resident-required', action='store_true', help='reject runtime expert-file reads')
+    p.add_argument('--headroom-gib', type=float)
+    p.add_argument('--shape', action='append', help='HTTP input:output:concurrency; shapes in one resident-control guest')
     p.add_argument('--length', type=int, choices=(64, 2048), action='append')
     p.add_argument('--clients', type=int, choices=(1, 4), action='append')
     p.add_argument('--cache-mode', choices=('warm', 'both'), default='warm')
     p.add_argument('--reference-dir', type=Path)
     p.add_argument('--quality-kind', choices=('both', 'qa', 'generation'), default='both')
     a = p.parse_args()
+    if a.activity:
+        schedstats = Path('/proc/sys/kernel/sched_schedstats')
+        assert schedstats.exists(), 'scheduler accounting unavailable in this stock kernel'
+        schedstats.write_text('1\n')
+        assert schedstats.read_text().strip() == '1'
     a.out.mkdir(parents=True, exist_ok=True)
     source = a.state / 'source'
     sys.path[:0] = [str(source), str(source / 'tools')]
@@ -164,10 +182,26 @@ def main():
     assert executable.resolve().is_relative_to('/workspaces') and executable.is_file()
     if a.capture:
         assert a.engine_path and a.mode == 'matrix' and not a.activity
-    paths = dict(pack=a.model/'pack', dense=a.model/'qwen-nvfp4-gptq-dense.gguf',
-                 ple=a.model/'ple-fp8.gguf', embd=a.model/'token-embd-bf16.gguf',
-                 mtp=a.model/'mtp', profile=source/'data/expert-profile.bin')
-    args = setup.nvfp4_args(paths, a.context, 'int8', 'none')
+    precision = 'GPTQ NVFP4 experts, native dense, FP8 PLE; INT8 KV'
+    if a.model_config:
+        model_config = json.loads(a.model_config.read_text())
+        assert model_config['kind'] == 'native-gguf'
+        paths = {k:a.model/v for k,v in model_config['paths'].items()}
+        assert all(v.resolve().is_relative_to(a.model) for v in paths.values())
+        args = ['--pack', str(paths['pack']), '--native', str(paths['native']),
+                '--expert-profile', str(source/'data/expert-profile.bin'), '--expert-cache', 'auto',
+                '--prefill', 'auto', '--spec', '6', '--spec-min-p', '0.7', '--mtp', str(paths['mtp']),
+                '--max-context', str(a.context), '--kv', 'int8']
+        # Match setup.py: for multi-shard Unsloth models the engine discovers
+        # the PLE tensor's shard itself from shard 1.
+        if 'ple' in paths:
+            args += ['--ple-gguf', str(paths['ple'])]
+        precision = model_config['precision']
+    else:
+        paths = dict(pack=a.model/'pack', dense=a.model/'qwen-nvfp4-gptq-dense.gguf',
+                     ple=a.model/'ple-fp8.gguf', embd=a.model/'token-embd-bf16.gguf',
+                     mtp=a.model/'mtp', profile=source/'data/expert-profile.bin')
+        args = setup.nvfp4_args(paths, a.context, 'int8', 'none')
     if a.prefill is not None:
         assert a.prefill > 0
         args[args.index('--prefill')+1] = str(a.prefill)
@@ -178,6 +212,8 @@ def main():
         args += ['--batch', str(a.slots), '--batch-max-context', str(a.slot_context), '--batch-mtp']
     if a.ram_budget is not None:
         args += ['--ram-budget', str(a.ram_budget)]
+    if a.resident_required:
+        args += ['--no-low-ram', '--resident-experts']
     # Quality's BF16 reference ignores EOS. Keep all other production settings;
     # disabling the stop gate changes no arithmetic or kernel.
     if a.mode != 'upstream':
@@ -188,6 +224,11 @@ def main():
                PYTHONDONTWRITEBYTECODE='1', STRATA_OFFLINE='1',
                STRATA_SLOT_COPY_DIRECT='1', STRATA_SLOT_COPY_BATCHSYNC='1',
                STRATA_SLOT_CKPT_MOVE='1', STRATA_QSA_SLOTS='1')
+    if a.model_config:
+        # GGUF's optional route-tail approximation must not drop top-10 work.
+        env['STRATA_ROUTE_TAIL_SKIP'] = '0'
+    if a.headroom_gib is not None:
+        env['STRATA_RESIDENT_HEADROOM_GIB'] = str(a.headroom_gib)
     if a.ssd_gbps is not None:
         assert a.ssd_gbps > 0
         env['STRATA_SSD_GBPS'] = str(a.ssd_gbps)
@@ -196,10 +237,12 @@ def main():
     save(a.out/'config.json', {'args': args, 'mode': a.mode, 'activity': a.activity,
          'boundary': 'production OpenAI HTTP/SSE with server tokenization' if a.mode.startswith('http') else
                      'loopback HTTP' if a.mode == 'upstream' else 'native token-ID pipe, no TCP',
-         'precision': 'GPTQ NVFP4 experts, native dense, FP8 PLE; INT8 KV',
+         'precision': precision,
          'before_load': counters(), 'engine_modified': bool(a.engine_path),
          'executable': str(executable), 'capture': a.capture,
          'planner_ssd_gbps': a.ssd_gbps, 'unbuffered_load': a.unbuffered,
+         'scheduler_stats_enabled': a.activity,
+         'resident_required': a.resident_required, 'headroom_gib': a.headroom_gib,
          'fleet_options': {k: env[k] for k in ('STRATA_SLOT_COPY_DIRECT', 'STRATA_SLOT_COPY_BATCHSYNC',
                                               'STRATA_SLOT_CKPT_MOVE', 'STRATA_QSA_SLOTS')}})
     vocab = json.loads((paths['pack']/'tokenizer/vocab.json').read_text())
@@ -214,10 +257,13 @@ def main():
     if a.mode in ('http', 'http-quality'):
         cells = []
         if a.mode == 'http':
-            for length in (a.length or (64, 2048)):
-                for clients in (a.clients or (1, 4)):
-                    cell = 1+int(length == 2048)*2+int(clients == 4)
-                    cells.append(text_prompts(tok, length, clients, cell, preparer))
+            shapes = [tuple(map(int,s.split(':'))) for s in a.shape] if a.shape else [
+                (length,16,clients) for length in (a.length or (64,2048)) for clients in (a.clients or (1,4))]
+            for cell,(length,output,clients) in enumerate(shapes,1):
+                assert length>0 and output>0 and clients in (1,4) and length+output<=a.context
+                items=text_prompts(tok,length,clients,cell,preparer)
+                for item in items:item['output_tokens']=output
+                cells.append(items)
             manifest = {'kind': 'matrix', 'warmup': text_prompts(tok, 64, 1, 0, preparer), 'cells': cells}
         else:
             from serve.server import openai_to_messages

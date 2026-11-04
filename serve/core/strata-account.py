@@ -31,6 +31,7 @@ def clock_offset(account):
 def account_run(run):
     config = json.loads((run/'config.json').read_text())
     assert config.get('activity'), 'use a separate --activity run; never relabel baseline latency'
+    assert config.get('scheduler_stats_enabled'), 'zero runqueue counters without schedstats are not a measurement'
     rows = json.loads((run/'http-matrix.json').read_text())
     assert (run/'COMPLETE').exists(), 'incomplete profile'
     calibration = []

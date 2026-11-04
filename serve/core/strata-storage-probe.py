@@ -20,7 +20,8 @@ p.add_argument('--parallel', type=int, choices=(1,4), default=1)
 p.add_argument('--cpu', action='store_true', help='production CPU expert component CRC gate')
 a = p.parse_args()
 assert a.state.resolve().is_relative_to('/workspaces')
-assert a.disk.resolve() == Path('/var/tmp/modelos-disk-tier/pack-9b70ad3f.raw') and a.disk.with_name('READY').exists()
+fixture=a.disk.resolve()==a.state/'cpu-production/probe-iq.raw'
+assert (fixture and a.cpu) or (a.disk.resolve() == Path('/var/tmp/modelos-disk-tier/pack-9b70ad3f.raw') and a.disk.with_name('READY').exists())
 lock = (a.state/'cpu-build.lock').open('a')
 if not a.locked:
     fcntl.flock(lock, fcntl.LOCK_EX)
@@ -28,14 +29,17 @@ env = os.environ.copy()
 env['LD_LIBRARY_PATH'] = ':'.join(str(x) for x in (
     a.state/'tools/usr/lib/x86_64-linux-gnu', Path('/workspaces/build/perf/root/usr/lib/x86_64-linux-gnu')))
 debugfs = a.state/'tools/usr/sbin/debugfs'
-stat = subprocess.check_output([str(debugfs), '-R', 'stat /pack/experts.bin', str(a.disk)],
+if fixture:
+    offset=0
+else:
+    stat = subprocess.check_output([str(debugfs), '-R', 'stat /pack/experts.bin', str(a.disk)],
                                env=env, stderr=subprocess.STDOUT, text=True)
-blocksize = subprocess.check_output([str(debugfs), '-R', 'stats', str(a.disk)],
+    blocksize = subprocess.check_output([str(debugfs), '-R', 'stats', str(a.disk)],
                                     env=env, stderr=subprocess.STDOUT, text=True)
-block = int(re.search(r'Block size:\s+(\d+)', blocksize)[1])
-physical = int(re.search(r'\(0(?:-\d+)?\):(\d+)', stat)[1])
-offset = physical*block
-assert block == 4096 and offset % 512 == 0
+    block = int(re.search(r'Block size:\s+(\d+)', blocksize)[1])
+    physical = int(re.search(r'\(0(?:-\d+)?\):(\d+)', stat)[1])
+    offset = physical*block
+    assert block == 4096 and offset % 512 == 0
 with a.disk.open('rb', buffering=0) as stream:
     stream.seek(offset)
     window = stream.read(a.bytes)
@@ -71,7 +75,7 @@ if a.parallel > 1 and not a.cpu:
     peak = re.search(r'peak_inflight=(\d+)', line)
     passed = passed and peak is not None and int(peak[1]) > 1
 (run/'result.json').write_text(json.dumps(dict(passed=passed, qemu_exit=result.returncode, boundary=('one real NVFP4 expert, one synthetic f32 activation, CRC against identical production object on Linux; '
-    if a.cpu else f'{a.bytes} immutable expert bytes × {a.parallel} readers, CRC gate; ')+'ring-0 pinned kernel thread, direct virtqueue, g485 local virtio image, no GPU/TCP/LLM token gate',
+    if a.cpu else f'{a.bytes} immutable expert bytes × {a.parallel} readers, CRC gate; ')+'ring-0 pinned kernel thread, direct virtqueue, '+('PVC component fixture' if fixture else 'g485 local virtio image')+', no GPU/TCP/LLM token gate',
     sector=offset//512, expected_crc=expected_crc, line=line, command=args), indent=2)+'\n')
 print('STRATA_STORAGE_PROBE', 'PASS' if passed else 'FAIL', line, run, flush=True)
 raise SystemExit(0 if passed else 1)

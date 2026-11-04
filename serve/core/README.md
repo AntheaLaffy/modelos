@@ -116,16 +116,23 @@ publications and skipped prompt tokens in the three formerly unused words.
 ## Strata Flash-Next baseline and native transfer
 
 The baseline is the packaged, unchanged Strata 0.1.45.3 (`586dc5e`), GPTQ
-NVFP4 pack `9b70ad3f`, stock Linux/NVIDIA 615.78.08, 32768 MiB, 24 vCPUs,
+NVFP4 pack `9b70ad3f`, stock Linux/NVIDIA 615.78.08, 24 vCPUs,
 32-GB RTX 5090. The model is `qwen4_exp`, 48 layers, 512 experts, top-10,
 125B main parameters, 6B active, plus the FP8 n-gram table. llama.cpp IQ2_XS
 uses different weights/kernels and remains a separate control.
 
-`run-suite.py` selects RAM/slot settings one variable at a time on 2048/16 C4,
-then completes 64/16 and 2048/16 at C1/C4. Each cohort gets a fresh guest and
-one 64/16 warmup. It queues one guest on blocking `gpu.lock`, releases it
-between runs, and stops on vendor `0xffff`. It never pauses a lock owner.
-Its own CPU build lock prevents compilation from interfering with measurement.
+The target is resident routed experts in VRAM/RAM, with only cold n-gram rows
+on disk (Q53/Q73). The older 32768-MiB NVFP4 disk-expert rows are retained as
+rejected-placement observations; that tuning is stopped. `run-suite.py` first
+runs an NVFP4 resident control with more RAM, then fixed BF16 quality. Its HTTP
+shapes are 2048/16 C4 and 128/128 C1/C4. A public low-bit resident candidate
+uses 32768 MiB. Every accepted cell requires zero runtime expert-file bytes;
+resident fallback and incomplete token gates fail the run. The largest selected public
+3-bit candidate is tried before smaller 3-bit and 2-bit formats.
+
+Each guest queues on blocking `gpu.lock`, releases it on exit, and stops on
+vendor `0xffff`. No priority polling or paused lock owner is used. The CPU
+build lock prevents our conversion/compilation from overlapping measurement.
 
 The primary boundary is `python -m serve.server --engine strata`, production
 `/v1/chat/completions` HTTP/SSE over TCP, including production chat rendering
@@ -134,7 +141,10 @@ with one explicit SSE parser correction: ignore comment lines. Apply that
 same client to every compared server. Timings and request construction remain
 upstream; the original function hash is retained outside Git. Shapes count
 full rendered input IDs. The shared chat prefix is retained and recorded;
-actual engine outputs must contain exactly 16 IDs. The native token-ID pipe
+actual engine outputs must contain the requested 16 or 128 IDs. HTTP prompts
+ask for a long numbered sequence because the unchanged frontend stops on EOG
+even when the engine stop gate is disabled. Earlier placement rows used their
+original repeated-context prompts and are not a matched disk-cost pair. The native token-ID pipe
 runs the same input IDs as a separately labelled engine-internal control.
 `tools/strata_bench.py` remains an additional, differently shaped upstream run.
 
@@ -142,7 +152,13 @@ runs the same input IDs as a separately labelled engine-internal control.
 python3 serve/core/strata-prepare.py
 disk=/var/tmp/modelos-disk-tier/pack-9b70ad3f.raw
 python3 serve/core/run-suite.py --disk "$disk"
-# Separate instrumented account, after selecting a profile:
+# Public low-bit GGUF, existing Strata pack/MTP tools; all writes on the PVC:
+python3 serve/core/strata-lowbit-prepare.py --quant UD-Q3_K_XL
+# Wait for the NVFP4 control and preparation, then replace its unused local
+# image and run the same HTTP/quality suite at 32768 MiB:
+python3 serve/core/strata-resident-next.py --model-config \
+  /workspaces/models/strata-resident/ud-q3_k_xl/model-config.json
+# Separate instrumented account, after selecting a resident profile:
 python3 serve/core/strata-guest.py --disk "$disk" --mode http --activity \
   --length 2048 --clients 4
 python3 serve/core/strata-account.py /workspaces/build/core-strata/runs/RUN-http
@@ -163,6 +179,12 @@ bans: 12 integer QA cases with eight outputs, 12 general generations with 16.
 Production Strata permits those hard biases only with batching disabled.
 Thus quality is HTTP C1, zero batch slots; it does not certify C4 parity.
 Both narrow QA accuracy and exact generation agreement must be reported.
+Exact-token agreement measures numerical sensitivity, not a quality failure rate.
+Public low-bit GGUF also changes dense/PLE precision (the selected PLE is
+Q4_0) and uses the production Q2_0 MTP pack. Quality therefore compares complete
+packs, not expert quantization alone.
+Input wall throughput and engine prefill throughput are separate fields; the
+latter excludes reused IDs and sums production prompt_ms across requests.
 
 The separate CUPTI account unions overlapping activity intervals in the actual
 HTTP client window. It separates existing GPU doorbell/flag/handoff waits from compute,
@@ -235,6 +257,13 @@ CPU-only milestone gate. All source/dependency/build output stays on the PVC.
 The Image owns immutable file extents/tier identity; the Instance must own
 mutable residency, pinned buffers and their generations/fences. Production
 adaptive placement and the complete CPU pool still need native binding.
+The CPU bridge also links the unmodified production IQ AVX2 implementation
+for IQ gate/up with IQ4_NL down, including the public IQ3_S first layer.
+`strata-iq-prepare.py` fetches only one real expert's existing byte ranges for
+the component milestone. The fixed AVX2/no-gather configuration is identical
+in the Linux control. Other mixed-format layers and the full production pool
+still need binding; this subset is not a low-bit model Engine.
+
 There is no native Strata Engine or ModelOS HTTP number yet. Linux already
 supports pinned threads, O_DIRECT/threaded pread and adaptive expert placement;
 none alone establishes OS value. A positive result must beat the strongest

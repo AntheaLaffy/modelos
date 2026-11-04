@@ -45,8 +45,12 @@ static int mos_strata_cpu_thread(void *data)
 		/* Allocation, block reads and waits happen before this section. */
 		start = ktime_get_ns();
 		kernel_fpu_begin();
-		job->result = mos_strata_expert_nvfp4(job->format, job->blob,
-			job->activation, job->tokens, job->output, job->workspace);
+		if (job->format->gu_type == 40 && job->format->down_type == 40)
+			job->result = mos_strata_expert_nvfp4(job->format, job->blob,
+				job->activation, job->tokens, job->output, job->workspace);
+		else
+			job->result = mos_strata_expert_iq4nl(job->format, job->blob,
+				job->activation, job->tokens, job->output, job->workspace);
 		kernel_fpu_end();
 		job->compute_ns = ktime_get_ns()-start;
 		asm volatile("mov %%cs,%0" : "=r"(cs));
@@ -91,7 +95,7 @@ int mos_strata_cpu_submit(struct mos_strata_cpu_worker *worker, struct mos_strat
 {
 	int ret = 0;
 
-	if (!worker || !job || current->mm)
+	if (!worker || !job || !job->format || current->mm)
 		return -EINVAL;
 	mutex_lock(&worker->lock);
 	if (worker->stopping)

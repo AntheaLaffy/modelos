@@ -1,7 +1,8 @@
 # Model objects as the OS boundary
 
 **Baselines:** Qwen3-0.6B: stock SGLang 0.5.23 BF16 and its production kernels;
-Flash-Next: unchanged Strata 0.1.45.3, GPTQ NVFP4, 32-GiB guest;
+Flash-Next: unchanged Strata 0.1.45.3; resident NVFP4 with enough RAM,
+then resident low-bit experts at 32 GiB, with cold n-gram rows on disk;
 OS control stock Linux/NVIDIA 615.78.08/libcuda, identical engine/cubins and
 strong user-space tuning. Alpin is the interim same-cubin cold control.
 
@@ -20,7 +21,7 @@ strong user-space tuning. Alpin is the interim same-cubin cold control.
 | Warm process/context restart | **0.405 s Linux C**; ModelOS restart API absent. Reconnect does not count. |
 | Below CUDA Graph | Serve's VRAM/root/no-WFI path reaches **1.28 ms**. Further invalidation and memory-clock measurements pending. |
 | GPU mappings | Stock VMM minimum/recommended allocation granularity **2 MiB**. Actual weights/KV PTE control unmeasured; l2's GSP queue DMA table is a different boundary. |
-| Beyond VRAM | Strata 32-GiB baseline pending; earlier IQ2_XS zero-read warm scene does not bound Strata. No native Strata Engine. |
+| Beyond VRAM | Resident-expert Strata baseline pending; old NVFP4 disk-expert rows do not meet Q53/Q73. No native Strata Engine. |
 
 Cold controls use four vCPUs/24 GiB, cached weights, no Python collector;
 Linux verifies and locks every weight page. VM timing includes guest prefetch;
@@ -39,6 +40,8 @@ necessity is not established. Allocation granularity is not hardware PTE size.
 Raw logs stay outside Git. [Interface and limits](../../serve/core/README.md).
 
 Strata already has three tiers, O_DIRECT, pinned workers and adaptive placement.
+The accepted placement keeps routed experts in VRAM/RAM and only cold n-gram
+rows on disk; policy alone is not an OS result.
 Its existing pre/post graphs split at each routing doorbell: GPU-segment capture
 plus a thin dispatch/CPU/I/O port is plausible; whole-token static replay is not.
 The segmented recorder now uses host-bank journals; real-engine capture and

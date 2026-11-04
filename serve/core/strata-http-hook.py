@@ -7,6 +7,7 @@ import atexit
 import functools
 import json
 import os
+import re
 from pathlib import Path
 import signal
 import sys
@@ -18,6 +19,12 @@ LOCK = threading.Lock()
 TLS = threading.local()
 HISTORY = []
 STATE = {}
+
+
+def expert_file_counter():
+    text=(OUT/'engine.log').read_text(errors='replace')
+    values=re.findall(r'since the start RAM \d+ blobs, files \d+ blobs ([\d.]+) MB read',text)
+    return (float(values[-1]) if values else None,len(values))
 
 
 def save(name, value):
@@ -45,6 +52,10 @@ def install(g):
     @functools.wraps(original_init)
     def initialized(self, *args, **kwargs):
         original_init(self, *args, **kwargs)
+        config=json.loads((OUT/'config.json').read_text())
+        if config.get('resident_required'):
+            log=(OUT/'engine.log').read_text(errors='replace')
+            assert not re.search(r'(?:whole )?resident RAM mode does not fit',log), 'resident-only target did not fit; no disk-expert benchmark accepted'
         STATE['engine'] = self
         save('loaded.json', {'info': self.info, 'counters': counters(), 'slots': self.batch})
     engine_class.__init__ = initialized
@@ -127,6 +138,7 @@ def install(g):
                     with LOCK:
                         STATE['index'] = len(HISTORY)
                     STATE['before'] = counters()
+                    STATE['expert_file_before'],STATE['expert_file_records'] = expert_file_counter()
                     STATE['tasks'] = tasks(STATE['engine'].proc.pid)
                     STATE['meter'] = Meter(STATE['engine'].proc.pid).__enter__()
                     STATE['begin_ns'] = time.monotonic_ns()
@@ -136,7 +148,9 @@ def install(g):
                     while True:
                         with LOCK:
                             records = list(HISTORY[STATE['index']:])
-                        if len(records) >= command['requests'] or time.monotonic() > deadline:
+                        tier_value,tier_records=expert_file_counter()
+                        if (len(records) >= command['requests'] and
+                            tier_records >= STATE['expert_file_records']+command['requests']) or time.monotonic() > deadline:
                             break
                         time.sleep(.01)
                     meter = STATE.pop('meter')
@@ -144,6 +158,9 @@ def install(g):
                     after = counters()
                     delta = {k: after[k]-STATE['before'][k] for k in ('disk_read_bytes', 'disk_busy_ms')}
                     self._json(200, {'records': records, 'counters_delta': delta,
+                        'expert_file_MB_before':STATE['expert_file_before'],
+                        'expert_file_MB_after':tier_value,
+                        'expert_file_records_observed':tier_records-STATE['expert_file_records'],
                         'resources': meter.result(), 'guest_begin_ns': STATE['begin_ns'],
                         'guest_end_ns': time.monotonic_ns(), 'tasks_before': STATE['tasks'],
                         'tasks_after': tasks(STATE['engine'].proc.pid)})

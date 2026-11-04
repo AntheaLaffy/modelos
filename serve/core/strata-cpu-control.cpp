@@ -49,7 +49,9 @@ int main(int argc,char **argv) {
     mos_strata_expert_workspace w={allocate(f.act_bytes),allocate(f.hidden_bytes),
         (float *)allocate(f.n_ff*sizeof(float)),f.act_bytes,f.hidden_bytes,f.n_ff*sizeof(float)};
     _mm_setcsr(0x1f80);
-    int ret=mos_strata_expert_nvfp4(&f,blob,input,1,output,&w);
+    int ret=(f.gu_type==40 && f.down_type==40) ?
+        mos_strata_expert_nvfp4(&f,blob,input,1,output,&w) :
+        mos_strata_expert_iq4nl(&f,blob,input,1,output,&w);
     if(ret)return 5;
     FILE *result=std::fopen(argv[2],"wb");
     if(!result)return 6;

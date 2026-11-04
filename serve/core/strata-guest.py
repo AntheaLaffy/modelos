@@ -64,6 +64,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--state', type=Path, default=Path('/workspaces/build/core-strata'))
     p.add_argument('--disk', type=Path, default=Path('/workspaces/models/strata-nvfp4/pack-9b70ad3f.raw'))
+    p.add_argument('--model-config', type=Path)
     p.add_argument('--root', type=Path, default=Path('/workspaces/build/perf/root'))
     p.add_argument('--timeout', type=int, default=900)
     p.add_argument('--mode', choices=('http', 'matrix', 'quality', 'upstream'), default='matrix')
@@ -77,6 +78,10 @@ def main():
     p.add_argument('--ssd-gbps', type=float)
     p.add_argument('--unbuffered', type=int, choices=(0, 1))
     p.add_argument('--prefill', type=int)
+    p.add_argument('--memory-mib', type=int, default=32768)
+    p.add_argument('--resident-required', action='store_true')
+    p.add_argument('--headroom-gib', type=float)
+    p.add_argument('--shape', action='append')
     p.add_argument('--length', type=int, choices=(64, 2048), action='append')
     p.add_argument('--clients', type=int, choices=(1, 4), action='append')
     p.add_argument('--cache-mode', choices=('warm', 'both'), default='warm')
@@ -88,7 +93,8 @@ def main():
     signal.signal(signal.SIGTERM, interrupted)
     for path in (a.state, a.root):
         assert path.resolve().is_relative_to('/workspaces'), f'PVC path required: {path}'
-    if a.disk.resolve() == LOCAL_DISK:
+    local_disk = a.disk.resolve().parent == LOCAL_DISK.parent and a.disk.name.startswith('pack-') and a.disk.suffix == '.raw'
+    if local_disk:
         assert LOCAL_DISK.with_name('READY').exists(), 'local disk copy is not READY'
     else:
         assert a.disk.resolve().is_relative_to('/workspaces'), f'unapproved disk path: {a.disk}'
@@ -106,6 +112,12 @@ def main():
             return 75
         if STOP.exists() or vendor() != '0x10de':
             raise SystemExit('GPU stop condition; do not start a guest')
+        if a.memory_mib > 32768:
+            available=int(next(x.split()[1] for x in Path('/proc/meminfo').read_text().splitlines()
+                               if x.startswith('MemAvailable:')))*1024
+            if available < (a.memory_mib+1024)*1024*1024:
+                print('STRATA_BLOCKED: host available RAM below guest + 1 GiB; no host swap control accepted',flush=True)
+                return 76
         for dev in DEVICES:
             assert (Path('/sys/bus/pci/devices')/dev/'driver').resolve().name == 'vfio-pci'
         resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
@@ -138,6 +150,16 @@ def main():
             cmd += ['--unbuffered', str(a.unbuffered)]
         if a.prefill is not None:
             cmd += ['--prefill', str(a.prefill)]
+        if a.model_config:
+            assert a.model_config.resolve().is_relative_to('/workspaces')
+            shutil.copyfile(a.model_config, run/'model-config.json')
+            cmd += ['--model-config', str(run/'model-config.json')]
+        if a.resident_required:
+            cmd += ['--resident-required']
+        if a.headroom_gib is not None:
+            cmd += ['--headroom-gib', str(a.headroom_gib)]
+        for shape in a.shape or ():
+            cmd += ['--shape',shape]
         if a.reference_dir:
             cmd += ['--reference-dir', str(a.reference_dir)]
         for length in a.length or ():
@@ -151,7 +173,7 @@ def main():
         shutil.copyfile(firmware/'OVMF_VARS_4M.fd', run/'vars.fd')
         qemu = ['qemu-system-x86_64', '-machine', 'q35,accel=kvm', '-cpu', 'host,host-phys-bits=on',
                 '-global', 'q35-pcihost.pci-hole64-size=128G', '-smp', '24,sockets=1,cores=24,threads=1',
-                '-m', '32768', '-nodefaults', '-display', 'none', '-serial', 'stdio', '-no-reboot',
+                '-m', str(a.memory_mib), '-nodefaults', '-display', 'none', '-serial', 'stdio', '-no-reboot',
                 '-monitor', 'none', '-net', 'none', '-kernel', str(a.state/'tools/boot/vmlinuz-6.12.113+deb13-amd64'),
                 '-initrd', str(a.state/'init.cpio.gz'), '-append', 'console=ttyS0 panic=-1 efi=noruntime',
                 '-virtfs', f'local,path={a.root},mount_tag=perfroot,security_model=none,readonly=on',
@@ -168,9 +190,10 @@ def main():
             qemu += ['-netdev', 'user,id=http,hostfwd=tcp:127.0.0.1:18095-:8095',
                      '-device', 'virtio-net-pci,netdev=http']
         (run/'guest.json').write_text(json.dumps({'qemu': qemu, 'bench': cmd,
-            'boundary': 'stock Linux 6.12.113, NVIDIA 615.78.08; 24 vCPUs, 32768 MiB; no swap',
+            'boundary': f'stock Linux 6.12.113, NVIDIA 615.78.08; 24 vCPUs, {a.memory_mib} MiB; no guest swap; VFIO DMA pins guest RAM',
+            'memory_mib':a.memory_mib,'resident_required':a.resident_required,
             'disk_backing': str(a.disk.resolve()),
-            'disk_location': 'g485 local container disk' if a.disk.resolve() == LOCAL_DISK else 'Longhorn network PVC',
+            'disk_location': 'g485 local container disk' if local_disk else 'Longhorn network PVC',
             'vendor_before': vendor()}, indent=2)+'\n')
         print('STRATA_RUN', run, flush=True)
         client = None

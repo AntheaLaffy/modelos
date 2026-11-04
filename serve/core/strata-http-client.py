@@ -48,7 +48,7 @@ def observe(op, **kwargs):
     return value
 
 
-async def cohort(inputs):
+async def cohort(inputs, require_counter=True):
     async def one(item):
         request = upstream.RequestFuncInput(prompt=item['text'], api_url=a.url+'/v1/chat/completions',
             prompt_len=len(item['input_ids']), output_len=item.get('output_tokens', 16), model='qwen3.8-flash-next',
@@ -68,21 +68,43 @@ async def cohort(inputs):
     records = []
     for item, result in zip(inputs, results):
         engine = native[tuple(item['input_ids'])]
-        assert len(engine['output_ids']) == item.get('output_tokens', 16), engine
+        assert len(engine['output_ids']) == item.get('output_tokens', 16), {
+            'requested':item.get('output_tokens',16), 'actual':len(engine['output_ids']),
+            'output_ids':engine['output_ids'], 'native':engine['native']}
         # The upstream client can retain its requested-length default if a
         # final usage frame is empty. Count actual native output IDs as well.
         records.append({'input_ids': item['input_ids'], 'output_ids': engine['output_ids'],
+            'engine_token_ns':engine['token_ns'],
             'ttft_s': result.ttft, 'elapsed_s': result.latency, 'started': result.start_time,
             'ended': result.start_time+result.latency, 'native': engine['native'],
             'sglang_client': asdict(result)})
     elapsed = max(x['ended'] for x in records)-min(x['started'] for x in records)
+    first=min(x['engine_token_ns'][0] for x in records)
+    last=max(x['engine_token_ns'][-1] for x in records)
+    decode_tokens=sum(max(0,len(x['output_ids'])-1) for x in records)
     delta = account['counters_delta']
+    config=json.loads((a.out/'config.json').read_text())
+    expert_before,expert_after=account['expert_file_MB_before'],account['expert_file_MB_after']
+    if config.get('resident_required'):
+        assert account['expert_file_records_observed']>=len(inputs),'expert-file accounting incomplete'
+        if require_counter:assert expert_before is not None,'resident expert counter baseline missing'
+        if expert_before is not None:
+            assert expert_after is not None and expert_after==expert_before, 'routed experts were read from files; resident-only target failed'
+    native_stats=[x['native'] for x in records]
+    prefill_seconds=sum(x.get('prompt_ms',0) for x in native_stats)/1000
+    uncached_inputs=sum(max(0,len(r['input_ids'])-r['native'].get('reused',0)) for r in records)
     size, busy = delta['disk_read_bytes'], delta['disk_busy_ms']
     return {'prompt_tokens': len(inputs[0]['input_ids']), 'output_tokens_each': inputs[0].get('output_tokens', 16),
         'clients': len(inputs), 'cache': 'warm fresh user text; production chat-prefix reuse retained',
         'client': client_identity,
         'boundary': 'production Strata OpenAI HTTP/SSE over TCP; text input, server tokenization; common SGLang SSE-comment-compatible client',
         'output_tok_s': sum(len(x['output_ids']) for x in records)/elapsed, 'cohort_elapsed_s': elapsed,
+        'decode_cohort_output_tok_s':decode_tokens*1e9/(last-first) if last>first else None,
+        'decode_rate_boundary':'actual outputs after each request first ID / earliest first ID to latest last ID; includes scheduling and overlapping admissions; guest production pipe timestamps, no TCP',
+        'http_input_tok_s':sum(len(x['input_ids']) for x in records)/elapsed,
+        'prefill_input_tok_s':uncached_inputs/prefill_seconds if prefill_seconds else None,
+        'prefill_rate_boundary':'engine-reported prompt_ms summed over requests; reused input IDs excluded; distinct from HTTP wall throughput',
+        'expert_file_read_MB_delta':expert_after-expert_before if expert_before is not None and expert_after is not None else None,
         'ttft_p50_s': statistics.median(x['ttft_s'] for x in records),
         'ttft_max_s': max(x['ttft_s'] for x in records), 'cohort_disk_read_bytes': size,
         'mean_disk_read_bytes_per_request': size/len(inputs), 'cohort_disk_busy_ms': busy,
@@ -109,12 +131,12 @@ async def main():
         await asyncio.sleep(1)
     manifest = json.loads((a.out/'http-prompts.json').read_text())
     if manifest['warmup']:
-        warm = await cohort(manifest['warmup'])
+        warm = await cohort(manifest['warmup'],require_counter=False)
         (a.out/'http-warmup.json').write_text(json.dumps(warm)+'\n')
     rows = []
     quality_rows = {}
     for cell in manifest['cells']:
-        row = await cohort(cell)
+        row = await cohort(cell,require_counter=manifest['kind']!='quality')
         if manifest['kind'] == 'quality':
             item = cell[0]
             result = row['requests'][0]

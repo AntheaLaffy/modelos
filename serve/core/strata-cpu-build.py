@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Link unmodified Strata AVX2, ggml quantization and musl expf for ring 0.
+"""Link unmodified Strata NVFP4/IQ AVX2, ggml and musl expf for ring 0.
 
 No compute source is generated or edited. The same relocatable object is also
 linked into the Linux CPU component control; this is not yet an LLM Engine.
@@ -41,6 +41,7 @@ with (state/'cpu-build.lock').open('a') as lock:
         '586dc5e4611bee21b695098921807b71bb4785b3'
     compile(repo/'serve/core/strata-cpu.cpp', 'bridge', True)
     compile(source/'src/kernels/cpu/nvfp4_avx2.cpp', 'strata-nvfp4', True)
+    compile(source/'src/kernels/cpu/iq_avx2.cpp', 'strata-iq', True, ('-DSTRATA_AVXVNNI=0',))
     compile(ggml/'src/ggml-cpu/arch/x86/quants.c', 'ggml-x86')
     math_out = out/'musl'
     math_out.mkdir(exist_ok=True)
@@ -56,7 +57,8 @@ with (state/'cpu-build.lock').open('a') as lock:
     objects.extend(math_out/name for name in targets)
     linked = out/'production.o'
     subprocess.run(['/workspaces/serve/toolchain/usr/lib/llvm-19/bin/ld.lld', '-r',
-        '--gc-sections', '-u', 'mos_strata_expert_nvfp4', *(str(x) for x in objects),
+        '--gc-sections', '-u', 'mos_strata_expert_nvfp4', '-u', 'mos_strata_expert_iq4nl',
+        *(str(x) for x in objects),
         '-o', str(linked)], check=True, env=env)
     names = ['getenv', 'atoi', 'strtol', '__cxa_guard_acquire', '__cxa_guard_release', '__cxa_guard_abort',
              'ggml_abort', 'quantize_row_q8_0', 'expf', '__exp2f_data',

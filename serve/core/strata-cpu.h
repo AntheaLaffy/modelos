@@ -30,6 +30,11 @@ extern "C" {
 int mos_strata_expert_nvfp4(const struct mos_strata_expert_format *format,
 	const void *blob, const float *activation, unsigned tokens, float *output,
 	struct mos_strata_expert_workspace *workspace);
+/* Production IQ gate/up + IQ4_NL down subset, including IQ3_S's first layer.
+ * Other mixed-format layers must be ported before claiming a whole engine. */
+int mos_strata_expert_iq4nl(const struct mos_strata_expert_format *format,
+	const void *blob, const float *activation, unsigned tokens, float *output,
+	struct mos_strata_expert_workspace *workspace);
 #ifdef __cplusplus
 }
 #endif
