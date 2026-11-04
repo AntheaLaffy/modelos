@@ -115,9 +115,12 @@ changes Linux cannot make.
 The earlier launch deficit of 0.119, 0.128 and 0.136 ms/step at B4, B16 and B64 is gone: resident plans
 cost 0.0037, 0.0037 and 0.0070 ms/step, and throughput came up to the control with it. Removing every
 CPU cost from the Linux step gives at most 1.015x, 1.019x, 1.033x and 1.050x at B1, B4, B16 and B64, so
-a real OS result has to reduce GPU time: page size and VA layout, physical placement, PTE kind, and
-preemption and segment serialization (quote 74). The opening is the gap between about 1108 GB/s read at
-B64 and 1704.9 GB/s measured streaming.
+a real OS result would have to reduce GPU time. That was tried and it does not move (quote 74, `8e3ab01`):
+with identical kernels the common backend clock reads 1.5913 / 1.5917 ms/step at B16 and 2.6465 / 2.6493 at
+B64, and largest pages, reverse allocation, pitch kind, compression, WFI preemption with a 100 ms timeslice,
+and the ring-0 gateway and tokenizer leave B64 between 22.9k and 23.2k tok/s against 23.1k on Linux. Warm
+decode throughput is closed: the OS does not win there. The next axes are tail latency and goodput under an
+SLO, cold start, and the offload scene, where time outside the GPU is larger.
 
 The earlier decode-only and ID-boundary numbers are superseded for comparison.
 
