@@ -502,3 +502,41 @@ if '// ModelOS window history and geometry' not in text:
         if(do_ple && !ss.ple.table->gather_batch(ple_rows,(size_t)T,h_ple_,err))return false;'''
     text=replace_once(text,old,new)
 temp=path.with_name(path.name+'.strata-new');temp.write_text(text);temp.replace(path)
+
+# The production VMM path backs elastic model buffers without cudaMalloc.
+# Observe map/unmap ownership while preserving every driver API call.
+path=a.source/'include/modelos-strata-host.hpp'
+text=path.read_text()+'''\nextern "C" void modelos_strata_model_range(unsigned,unsigned,void *,uint64_t) __attribute__((weak));\n'''
+text+='''extern "C" int modelos_strata_initial_select(void *,int64_t) __attribute__((weak));
+extern "C" void modelos_strata_initial_boundary(void *) __attribute__((weak));
+'''
+temp=path.with_name(path.name+'.strata-new');temp.write_text(text);temp.replace(path)
+path=a.source/'src/core/vmm.cpp';text=path.read_text()
+if '// ModelOS VMM model-data ownership' not in text:
+    text='// ModelOS VMM model-data ownership\n#include "modelos-strata-host.hpp"\n'+text
+    start=text.index('bool VmmRange::map_one(');end=text.index('\n}',start)
+    body=text[start:end]
+    body=replace_once(body,'    h_[(size_t) i] = h;','    h_[(size_t) i] = h;\n    if(modelos_strata_model_range)modelos_strata_model_range(1,0,(void *)(uintptr_t)(base_+(uint64_t)i*a.gran),a.gran);')
+    text=text[:start]+body+text[end:]
+    start=text.index('VmmChunk VmmRange::unmap(');end=text.index('\n}',start)
+    body=text[start:end]
+    body=replace_once(body,'    h_[(size_t) i] = 0;','    h_[(size_t) i] = 0;\n    if(modelos_strata_model_range)modelos_strata_model_range(0,0,(void *)(uintptr_t)(base_+(uint64_t)i*a.gran),a.gran);')
+    text=text[:start]+body+text[end:]
+    temp=path.with_name(path.name+'.strata-new');temp.write_text(text);temp.replace(path)
+
+path=a.source/'src/core/verify.cpp';text=path.read_text()
+if '// ModelOS initialized templates before prompt execution' not in text:
+    old='    // ModelOS closed solo window: no observation hook when unrequested.'
+    new='''    // ModelOS initialized templates before prompt execution. Capture the
+    // existing one-token production graph before any model state advances.
+    if(!pre && !chain && lb_==0 && le_==g.n_layers && modelos_strata_initial_select &&
+       modelos_strata_initial_boundary && modelos_strata_initial_select(this,pos0)) {
+        if(T!=1 && !capture(1,err))return false;
+        modelos_strata_export_tiers(user);
+        progress_at("ModelOS observer: initialized model snapshot");progress_allow(180);
+        modelos_strata_initial_boundary(this);
+        progress_allow(0);
+    }
+'''+old
+    text=replace_once(text,old,new)
+    temp=path.with_name(path.name+'.strata-new');temp.write_text(text);temp.replace(path)

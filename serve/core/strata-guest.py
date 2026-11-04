@@ -88,6 +88,7 @@ def main():
     p.add_argument('--capture', action='store_true')
     p.add_argument('--capture-window', action='store_true')
     p.add_argument('--window-target', choices=('first','decode'), default='first')
+    p.add_argument('--initial-state', action='store_true')
     p.add_argument('--ssd-gbps', type=float)
     p.add_argument('--unbuffered', type=int, choices=(0, 1))
     p.add_argument('--prefill', type=int)
@@ -102,6 +103,7 @@ def main():
     p.add_argument('--quality-kind', choices=('both', 'qa', 'generation'), default='both')
     a = p.parse_args()
     assert not a.capture_window or a.capture
+    assert not a.initial_state or a.capture_window
     def interrupted(signum, frame):
         raise SystemExit(128+signum)
     signal.signal(signal.SIGTERM, interrupted)
@@ -165,6 +167,8 @@ def main():
         if a.capture_window:
             cmd += ['--capture-window']
             cmd += ['--window-target',a.window_target]
+        if a.initial_state:
+            cmd += ['--initial-state']
         if a.ssd_gbps is not None:
             cmd += ['--ssd-gbps', str(a.ssd_gbps)]
         if a.unbuffered is not None:

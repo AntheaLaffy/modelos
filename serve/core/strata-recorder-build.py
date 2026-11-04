@@ -26,6 +26,8 @@ def replace(old, new, count=1):
 
 
 declarations = '''
+static int mos_model_caller(void *);
+void modelos_strata_model_range(unsigned,unsigned,void *,uint64_t);
 static int mos_segment_attach(uint64_t,uintptr_t,size_t);
 static void mos_segment_retire(uint64_t);
 static int mos_segment_flush(uint64_t,uint64_t,int);
@@ -143,6 +145,7 @@ text += '\n'+(ROOT/'serve/core/strata-roles.c').read_text()
 text += '\n'+(ROOT/'serve/core/strata-staging.c').read_text()
 text += '\n'+(ROOT/'serve/core/strata-output.c').read_text()
 text += '\n'+(ROOT/'serve/core/strata-window.c').read_text()
+text += '\n'+(ROOT/'serve/core/strata-model-memory.c').read_text()
 out.write_text(text)
 nv = Path('/workspaces/src/nvidia-stock')
 subprocess.run(['gcc', '-shared', '-fPIC', '-O2', '-Wall', '-Wextra', '-pthread', str(out), '-ldl',

@@ -10,6 +10,8 @@ from pathlib import Path
 p=argparse.ArgumentParser(description=__doc__);p.add_argument('--run',type=Path,required=True);p.add_argument('--out',type=Path,required=True);a=p.parse_args()
 base=Path('/workspaces/build/core-strata');assert a.run.resolve().is_relative_to(base/'runs') and a.out.resolve().is_relative_to(base)
 image=json.loads((a.run/'capture/image.json').read_text());raw=Path(image['raw'])
+plan=json.loads((a.run/'capture/native-plan.json').read_text())
+target=next(c['seq'] for c in image['checkpoints'] if c['label']==plan['checkpoint'])
 calls={};objects={};controls=[];frame=struct.Struct('<IIQQQQqII');checkpoint=0
 with raw.open('rb') as source,mmap.mmap(source.fileno(),0,access=mmap.ACCESS_READ) as data:
  at=0
@@ -31,8 +33,8 @@ with raw.open('rb') as source,mmap.mmap(source.fileno(),0,access=mmap.ACCESS_REA
   elif kind==25:objects.pop((x,y),None)
   elif kind==27:
    checkpoint+=1
-   if checkpoint==2:break
-assert checkpoint==2 and objects
+   if seq==target:break
+assert seq==target and objects
 resources=sorted(objects.values(),key=lambda x:x['seq'])
 # Reuse the existing native RM compiler's class selection and typed parent/
 # address-space bindings. This does not replay scheduling-policy experiments.

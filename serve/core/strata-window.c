@@ -4,6 +4,25 @@
  */
 static uintptr_t mos_window_owner;
 static unsigned mos_window_active,mos_window_step;
+static uintptr_t mos_initial_owner;
+int modelos_strata_initial_select(void *owner,int64_t position)
+{
+    const char *enabled=getenv("MODELOS_STRATA_CAPTURE_MODEL_INITIAL");
+    if(!enabled || strcmp(enabled,"1") || position!=0)return 0;
+    int previous=inside;inside=1;pthread_mutex_lock(&lock);
+    int selected=!mos_initial_owner;
+    if(selected)mos_initial_owner=(uintptr_t)owner;
+    pthread_mutex_unlock(&lock);inside=previous;return selected;
+}
+void modelos_strata_initial_boundary(void *owner)
+{
+    if((uintptr_t)owner!=mos_initial_owner)_exit(224);
+    modelos_strata_publish_cpu();
+    int previous=inside;inside=1;pthread_mutex_lock(&lock);
+    event(58,next_seq(),(uintptr_t)owner,0,0,0,0,NULL,0);
+    image_flush();pthread_mutex_unlock(&lock);inside=previous;
+    l1_checkpoint("strata-model-initial");
+}
 int modelos_strata_window_select(void *owner,int tokens,int64_t position)
 {
     const char *enabled=getenv("MODELOS_STRATA_CAPTURE_WINDOW");

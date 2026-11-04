@@ -5,8 +5,9 @@ from pathlib import Path
 import signal,struct,subprocess,time
 p=argparse.ArgumentParser(description=__doc__);p.add_argument('--end-marker',type=Path,required=True)
 p.add_argument('--require-tiers',action='store_true');p.add_argument('--build-engine',action='store_true');p.add_argument('--restore-local',action='store_true')
-p.add_argument('--capture-window',action='store_true');p.add_argument('--window-target',choices=('first','decode'),default='first');a=p.parse_args();state=Path('/workspaces/build/core-strata');code=Path(__file__).resolve().parent
+p.add_argument('--capture-window',action='store_true');p.add_argument('--window-target',choices=('first','decode'),default='first');p.add_argument('--initial-state',action='store_true');a=p.parse_args();state=Path('/workspaces/build/core-strata');code=Path(__file__).resolve().parent
 assert a.window_target=='first' or a.capture_window
+assert not a.initial_state or a.capture_window
 assert a.end_marker.resolve().is_relative_to(state/'jobs') and not a.end_marker.exists()
 a.end_marker.parent.mkdir(parents=True,exist_ok=True)
 model=Path('/workspaces/models/strata-resident/iq3_s/model-config.json');meta=json.loads(model.read_text())
@@ -40,7 +41,7 @@ try:
    '--memory-mib','32768','--resident-required','--headroom-gib','0.5','--prefill','512',
    '--slots','4','--slot-context','8192','--context','8192','--engine-path',str(state/'annotated-build/strata'),
    '--capture','--mode','matrix','--length','64','--clients','1','--timeout',str(900 if a.capture_window else 600)]+
-   (['--capture-window','--window-target',a.window_target] if a.capture_window else []),start_new_session=True)
+   (['--capture-window','--window-target',a.window_target] if a.capture_window else [])+(['--initial-state'] if a.initial_state else []),start_new_session=True)
   result=active.wait();active=None
   if result!=75:break
   time.sleep(30)
@@ -49,7 +50,7 @@ try:
  target=added.pop()
  if result:raise RuntimeError(f'capture failed: {result}')
  stage='capture-metadata-gate';frame=struct.Struct('<IIQQQQqII');counts=collections.Counter();total=0;checkpoints=0;tiers={};warm_tiers={}
- windows=[];bindings=[];window_labels=[];resident_ids={};window_residency=[];context=None
+ windows=[];bindings=[];window_labels=[];resident_ids={};window_residency=[];context=None;model_memory={};ready_model_memory={};window_model_memory={};initial_model_memory={}
  for path in (target/'capture').glob('events-*.bin'):
   total+=path.stat().st_size
   with path.open('rb') as stream:
@@ -62,6 +63,11 @@ try:
     if kind==27 and payload in (b'strata-ready',b'strata-done'):
      checkpoints+=1
      if checkpoints==2:warm_tiers=dict(tiers)
+     if payload==b'strata-ready':ready_model_memory=dict(model_memory)
+    if kind==27 and payload==b'strata-window-before':window_model_memory=dict(model_memory)
+    if kind==27 and payload==b'strata-model-initial':
+     assert not initial_model_memory
+     initial_model_memory=dict(model_memory)
     if kind==27 and payload.startswith(b'strata-window-'):window_labels.append(payload.decode())
     if kind==50:
      assert identity==512 and offset==20 and len(payload)==(20+512*3)*8 and 0<=address<48
@@ -84,6 +90,12 @@ try:
      assert context is None and identity==16 and len(payload)==16*8 and not status and not record_error
      context=dict(owner=address,info=list(struct.unpack('<16Q',payload)))
      assert context['info'][0]==1
+    if kind==57:
+     assert address and offset in (0,1) and status in (0,1) and not record_error and not payload
+     if status:
+      assert identity>0
+      model_memory[(offset,address)]=identity
+     else:model_memory.pop((offset,address),None)
     assert kind!=9,'recorder omitted state; incomplete capture'
  assert total<=8<<30 and checkpoints>=3 and counts[43]+counts[44]>0 and all(counts[k]>0 for k in (45,46,47,48)),counts
  if a.require_tiers:assert len(warm_tiers)==48 and all(not t['unplaced'] for t in warm_tiers.values()),('incomplete resident tier map',warm_tiers)
@@ -100,7 +112,12 @@ try:
    assert context['info'][15]==before_info[5]
  else:assert not windows and not bindings and not window_labels
  summary=dict(bytes=total,records=dict(counts),warm_tier_layers=len(warm_tiers),unplaced_experts=sum(t['unplaced'] for t in warm_tiers.values()),hadamard_layers=sum(t['hadamard'] for t in warm_tiers.values()),boundary='source Strata IQ3_S, 32768 MiB; native token-ID pipe, no TCP; four slots, 64/16 C1 plus 64/16 warmup; actual ID count; capture only, no native replay claim')
- if a.capture_window:summary.update(window=windows,window_steps=len(bindings),window_context=context,window_target=a.window_target,window_inputs='existing production CPU PLE gather materialized before the pre-image; native PLE I/O not covered')
+ if a.capture_window:
+  assert ready_model_memory and window_model_memory and any(not host for host,address in ready_model_memory),'missing engine model allocation ownership'
+  summary.update(window=windows,window_steps=len(bindings),window_context=context,window_target=a.window_target,model_objects_ready=len(ready_model_memory),model_objects_window=len(window_model_memory),window_inputs='existing production CPU PLE gather materialized before the pre-image; native PLE I/O not covered')
+ if a.initial_state:
+  assert initial_model_memory and counts[58]==1,'initialized model checkpoint missing'
+  summary.update(model_objects_initial=len(initial_model_memory),model_initial_checkpoint=True)
  (target/'capture-gate.json').write_text(json.dumps(summary,indent=2)+'\n')
  result=0
 except BaseException as exc:

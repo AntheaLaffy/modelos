@@ -21,7 +21,7 @@ strong user-space tuning. Alpin is the interim same-cubin cold control.
 | Warm process/context restart | **0.405 s Linux C**; ModelOS restart API absent. Reconnect does not count. |
 | Below CUDA Graph | Serve's VRAM/root/no-WFI path reaches **1.28 ms**. Further invalidation and memory-clock measurements pending. |
 | GPU mappings | Stock VMM minimum/recommended allocation granularity **2 MiB**. Actual weights/KV PTE control unmeasured; l2's GSP queue DMA table is a different boundary. |
-| Beyond VRAM | Strata IQ3_S, 32 GiB, HTTP 128/128 C4: 179.085 output tok/s, TTFT P50 0.650 s; expert-file reads zero. No native Engine. No native Strata Engine. |
+| Beyond VRAM | Strata IQ3_S, 32 GiB, HTTP 128/128 C4: 192.069 output tok/s, TTFT P50 0.607 s; expert-file reads zero. Native continuation 16/16 after an imported prefix, no TCP/full native prefill or OS gain. |
 
 Cold controls use four vCPUs/24 GiB, cached weights, no Python collector;
 Linux verifies and locks every weight page. VM timing includes guest prefetch;
@@ -46,12 +46,15 @@ Its existing pre/post graphs split at each routing doorbell: GPU-segment capture
 plus a thin dispatch/CPU/I/O port is plausible; whole-token static replay is not.
 The segmented recorder passes real-engine checkpoints and exact output-ID
 counts. Native memory/alias/channel restoration and a thin kernel-only
-virtio-blk reader pass component gates, without native GPU computation.
+virtio-blk reader pass component gates. Native GPU/CPU continuation matches
+16/16 outputs after importing 56 prompt tokens (IQ3_S/IQ4_NL, 32 GiB, C1,
+greedy, MTP off, no TCP); full native prefill remains absent.
 Pinned production CPU experts cover the accepted IQ3_S pack's format pairs;
-the fixed AVX2 component CRC matches Linux linking the same object. The complete Strata
-placement/worker binding and HTTP Engine remain absent. The Linux baseline
+the fixed AVX2 component CRC matches Linux linking the same object. Adaptive
+placement, MTP, complete CPU/reader optimization parity and HTTP remain absent. The Linux baseline
 uses the production chat HTTP/SSE server including tokenization, with the same
 SGLang client on both systems; token-pipe figures are internal controls only.
-Logical file routes and actual block bytes must stay separate. No measured
-outside-GPU fraction or OS gain is established. g485 exposes its root NVMe
+Logical file routes and actual block bytes must stay separate. CUPTI GPU-activity union leaves 26.95% outside GPU at HTTP 2048/16 C4
+and 14.20%/20.99% at HTTP 128/128 C1/C4 (IQ3_S/IQ4_NL, 32 GiB,
+observer runs). This is an attribution bound, not an OS gain. g485 exposes its root NVMe
 through virtio, so direct physical NVMe→GPU DMA needs another passthrough device.

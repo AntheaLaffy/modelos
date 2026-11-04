@@ -478,12 +478,14 @@ int cudaHostAlloc(void **pointer,size_t bytes,unsigned flags)
     typedef int (*fn)(void **,size_t,unsigned);
     fn real=(fn)dlsym(RTLD_NEXT,"cudaHostAlloc");
     if (!real) return 999;
+    int model=!inside && mos_model_caller(__builtin_return_address(0));
     size_t old=mos_host_scope_bytes;uintptr_t addr=mos_host_scope_address;uint64_t epoch=mos_host_scope_epoch;
     mos_host_scope_epoch=__atomic_add_fetch(&mos_host_next_epoch,1,__ATOMIC_RELAXED);
     mos_host_scope_bytes=bytes;mos_host_scope_address=0;
     int ret=real(pointer,bytes,flags);
     mos_host_claim(!ret?*pointer:NULL,bytes,mos_host_scope_epoch,!ret);
     mos_host_scope_bytes=old;mos_host_scope_address=addr;mos_host_scope_epoch=epoch;
+    if(!ret && model)modelos_strata_model_range(1,1,*pointer,bytes);
     return ret;
 }
 
@@ -492,12 +494,14 @@ int cudaMallocHost(void **pointer,size_t bytes)
     typedef int (*fn)(void **,size_t);
     fn real=(fn)dlsym(RTLD_NEXT,"cudaMallocHost");
     if (!real) return 999;
+    int model=!inside && mos_model_caller(__builtin_return_address(0));
     size_t old=mos_host_scope_bytes;uintptr_t addr=mos_host_scope_address;uint64_t epoch=mos_host_scope_epoch;
     mos_host_scope_epoch=__atomic_add_fetch(&mos_host_next_epoch,1,__ATOMIC_RELAXED);
     mos_host_scope_bytes=bytes;mos_host_scope_address=0;
     int ret=real(pointer,bytes);
     mos_host_claim(!ret?*pointer:NULL,bytes,mos_host_scope_epoch,!ret);
     mos_host_scope_bytes=old;mos_host_scope_address=addr;mos_host_scope_epoch=epoch;
+    if(!ret && model)modelos_strata_model_range(1,1,*pointer,bytes);
     return ret;
 }
 
@@ -506,12 +510,14 @@ int cudaHostRegister(void *pointer,size_t bytes,unsigned flags)
     typedef int (*fn)(void *,size_t,unsigned);
     fn real=(fn)dlsym(RTLD_NEXT,"cudaHostRegister");
     if (!real) return 999;
+    int model=!inside && mos_model_caller(__builtin_return_address(0));
     size_t old=mos_host_scope_bytes;uintptr_t addr=mos_host_scope_address;uint64_t epoch=mos_host_scope_epoch;
     mos_host_scope_epoch=__atomic_add_fetch(&mos_host_next_epoch,1,__ATOMIC_RELAXED);
     mos_host_scope_bytes=bytes;mos_host_scope_address=(uintptr_t)pointer;
     int ret=real(pointer,bytes,flags);
     mos_host_claim(pointer,bytes,mos_host_scope_epoch,!ret);
     mos_host_scope_bytes=old;mos_host_scope_address=addr;mos_host_scope_epoch=epoch;
+    if(!ret && model)modelos_strata_model_range(1,1,pointer,bytes);
     return ret;
 }
 
@@ -1064,12 +1070,12 @@ static void mos_host_release(void *pointer)
 int cudaFreeHost(void *pointer)
 {
     typedef int (*fn)(void *);fn real=(fn)dlsym(RTLD_NEXT,"cudaFreeHost");if(!real)return 999;
-    int ret=real(pointer);if(!ret)mos_host_release(pointer);return ret;
+    int ret=real(pointer);if(!ret){mos_host_release(pointer);modelos_strata_model_range(0,1,pointer,0);}return ret;
 }
 int cudaHostUnregister(void *pointer)
 {
     typedef int (*fn)(void *);fn real=(fn)dlsym(RTLD_NEXT,"cudaHostUnregister");if(!real)return 999;
-    int ret=real(pointer);if(!ret)mos_host_release(pointer);return ret;
+    int ret=real(pointer);if(!ret){mos_host_release(pointer);modelos_strata_model_range(0,1,pointer,0);}return ret;
 }
 
 uint64_t modelos_strata_test_private(void *pointer,size_t bytes)

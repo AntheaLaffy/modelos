@@ -40,6 +40,7 @@ spec.loader.exec_module(compiler)
 original_records = compiler.records
 files, roles, graphs, tiers, windows, plan_bindings = {}, [], [], [], [], []
 contexts=[]
+model_memory={};model_memory_snapshots={}
 checkpoint_number = 0
 active_label = None
 
@@ -80,6 +81,13 @@ def adapted_records(path):
         elif kind == 56:
             assert record['b']==16 and len(record['data'])==128 and not record['result'] and not record['error']
             contexts.append(dict(seq=record['seq'],owner=record['a'],info=list(struct.unpack('<16Q',record['data']))))
+        elif kind == 57:
+            assert record['a'] and record['c'] in (0,1) and record['result'] in (0,1) and not record['error'] and not record['data']
+            key=(record['c'],record['a'])
+            if record['result']:
+                assert record['b']>0
+                model_memory[key]=dict(seq=record['seq'],host=record['c'],address=record['a'],bytes=record['b'])
+            else:model_memory.pop(key,None)
         elif kind in (43, 44):
             graphs.append(dict(kind=kind, seq=record['seq'], graph=record['a'],
                                key_a=record['b'], key_b=record['c'], payload=record['payload'],
@@ -95,11 +103,12 @@ def adapted_records(path):
         elif kind == 27:
             assert active_label and active_label.rsplit('-', 1)[0] == record['data'].decode()
             record = dict(record, data=active_label.encode())
+            model_memory_snapshots[active_label]=list(model_memory.values())
         yield record
 
 compiler.records = adapted_records
 image = compiler.compile_state(capture)
-expected=5 if gate.get('window') else 3
+expected=6 if gate.get('model_initial_checkpoint') else 5 if gate.get('window') else 3
 assert len(image['checkpoints']) == expected and not image['gaps']
 if windows:
     assert len(windows)==2 and [w['phase'] for w in windows]==[0,1]
@@ -111,7 +120,7 @@ if windows:
     assert len(plan_bindings)==gate['window_steps']
 image.update(format='modelos-strata-state-v1', file_reference_tag=FILE_REFERENCE,
              files=files, host_roles=roles, production_graphs=graphs, tier_maps=tiers,
-             windows=windows, plan_bindings=plan_bindings,window_contexts=contexts,
+             windows=windows, plan_bindings=plan_bindings,window_contexts=contexts,model_memory=model_memory_snapshots,
              boundary=gate['boundary']+'; same-VA metadata only, no native replay claim')
 (capture/'image.json').write_text(json.dumps(image, indent=2)+'\n')
 print('STRATA_STATE', len(files), 'file identities,', len(roles), 'host roles;',

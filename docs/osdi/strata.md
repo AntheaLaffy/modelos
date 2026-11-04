@@ -114,6 +114,7 @@ IQ4_XS gate/up layer). Scratch is reserved and aligned before the FPU section.
 | Corrected native verify graph, IQ3_S experts/IQ4_NL PLE, 32768 MiB, eight fixed input rows, fixed PLE, no separate prefill/TCP/request-token gate | 48 live GPU route/production CPU dispatch steps; verify IDs 8/8 match source; independent GPU completion and RM release pass |
 | Production PLE hash/IQ4_NL decoder and host staging, same Linux objects, captured eight-row/one-row inputs and actual history; no native GPU/TCP/request-token gate | PLE bytes match source at 81,920/10,240 bytes; active one-token position/step fields match source |
 | Native graph with cold IQ4_NL PLE, IQ3_S experts, 32768 MiB, eight fixed input-token rows, no separate prefill/TCP/request-token gate | 128 rows regenerate all 81,920 PLE bytes exactly; guest virtio reads 77,824 B in 128 requests during this graph; verify IDs 8/8 and GPU drain pass |
+| Native greedy continuation, IQ3_S experts/IQ4_NL PLE, 32768 MiB, four vCPUs/two CPU workers, C1; imported 56-token prefix, eight prompt tokens remain; MTP off, frozen placement, no TCP/full native prefill | 16/16 output IDs match Linux source; 23 live self-commit windows, cold PLE per window, GPU drain and RM release pass |
 
 This fixes the AVX2/no-gather/no-VNNI policy on both sides. Singleton gate/up
 uses production exact rows where supported, and the production multi-token
@@ -165,8 +166,8 @@ another passthrough device: g485's root NVMe stays behind virtio.
 
 The closed capture includes fixed inputs from Strata's existing CPU PLE gather,
 materialized before the pre-image. Native fixed-input GPU execution and cold
-PLE I/O now have component gates. Full prompt prefill, continuous autoregressive
-decode and HTTP remain unqualified. The bounded production
+PLE I/O now have component gates. Continuous autoregressive decode passes only
+with an imported prefix. Full native prompt prefill and HTTP remain unqualified. The bounded production
 watchdog allowance covers observer snapshots only; GPU layer waits stay active.
 The Image admits mapped RAM GPU aliases, and the production dispatcher exposes
 its existing mode-1/2 plan buffers and publish/fetch-complete hooks. External
@@ -224,7 +225,14 @@ stages positions with the existing host layout, and uses the copied self-commit
 graph. It imports the first 56 tokens' state, then consumes the remaining prompt
 IDs and feeds back only live GPU predictions. Each window regenerates cold PLE
 rows using Instance history. Reference IDs are read only for final comparison.
-The queued gate asks for 16 live output IDs after this imported prefix; it does
-not qualify full native prefill or TCP. MTP and adaptive placement are absent,
+The gate passes 16/16 live output IDs after this imported prefix through 23
+self-commit windows; it does not qualify full native prefill or TCP. MTP and adaptive placement are absent,
 and CPU/reader optimization parity remains incomplete; no throughput or OS
 advantage follows from this functional continuation.
+
+Fresh-Instance capture now records allocation ownership from the engine's public
+CUDA allocation calls and its existing elastic VMM map/unmap operations. A
+separate optional initialized checkpoint follows production one-token graph
+creation, before prompt execution. This separates model data from closed-driver
+graph/QMD/program heaps; it does not reset those heaps by GPU-address heuristics.
+The initialized model overlay and full native prompt gate remain pending.
