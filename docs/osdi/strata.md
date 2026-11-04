@@ -113,6 +113,7 @@ IQ4_XS gate/up layer). Scratch is reserved and aligned before the FPU section.
 | Native copied verify graph, IQ3_S, 32768 MiB, eight fixed graph-input rows, fixed PLE, no prefill/TCP/request-token gate | Blocked: local-memory context check failed before the first CPU ring; graph did not drain; no qualified native outputs |
 | Corrected native verify graph, IQ3_S experts/IQ4_NL PLE, 32768 MiB, eight fixed input rows, fixed PLE, no separate prefill/TCP/request-token gate | 48 live GPU route/production CPU dispatch steps; verify IDs 8/8 match source; independent GPU completion and RM release pass |
 | Production PLE hash and IQ4_NL decoder, same Linux object, initial eight input-token rows; no GPU/TCP/request-token gate | All 81,920 decoded bytes match captured PLE inputs |
+| Native graph with cold IQ4_NL PLE, IQ3_S experts, 32768 MiB, eight fixed input-token rows, no separate prefill/TCP/request-token gate | 128 rows regenerate all 81,920 PLE bytes exactly; guest virtio reads 77,824 B in 128 requests during this graph; verify IDs 8/8 and GPU drain pass |
 
 This fixes the AVX2/no-gather/no-VNNI policy on both sides. Singleton gate/up
 uses production exact rows where supported, and the production multi-token
@@ -163,8 +164,9 @@ remain unqualified. Direct physical NVMe-to-GPU DMA would need
 another passthrough device: g485's root NVMe stays behind virtio.
 
 The closed capture includes fixed inputs from Strata's existing CPU PLE gather,
-materialized before the pre-image. Native PLE I/O, recurrent-state execution,
-GPU launches and HTTP remain outside this component. The bounded production
+materialized before the pre-image. Native fixed-input GPU execution and cold
+PLE I/O now have component gates. Full prompt prefill, continuous autoregressive
+decode and HTTP remain unqualified. The bounded production
 watchdog allowance covers observer snapshots only; GPU layer waits stay active.
 The Image admits mapped RAM GPU aliases, and the production dispatcher exposes
 its existing mode-1/2 plan buffers and publish/fetch-complete hooks. External
@@ -202,4 +204,12 @@ owns predecessor history, row IDs and read scratch. It poisons captured PLE
 inputs, reads cold rows through virtio without the page cache, and gathers
 after layer-zero plan publication before releasing that layer's CPU flag.
 The production reader's row cache, deduplication and prefetch workers remain
-unported; the direct-read graph gate is queued, not a tuned comparison.
+unported; the direct-read graph gate passes, not a tuned comparison. Read bytes
+are guest virtio traffic during the gather, excluding Image restore and not
+physical NAND bytes; they are not full-request disk attribution.
+
+The next capture selects a one-token window at a nonzero position and records
+the engine's predecessor history, QSA geometry and actual self-commit policy.
+This supplies the typed state needed to port the existing input-staging and
+commit path. GPU kernels and placement policy remain production code; this
+capture does not itself qualify continuous native generation.

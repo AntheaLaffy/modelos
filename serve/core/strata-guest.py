@@ -8,6 +8,7 @@ Weights must be a single read-only ext4 image, not a 9p weight mapping.
 """
 import argparse
 import fcntl
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -86,6 +87,7 @@ def main():
     p.add_argument('--engine-path', type=Path)
     p.add_argument('--capture', action='store_true')
     p.add_argument('--capture-window', action='store_true')
+    p.add_argument('--window-target', choices=('first','decode'), default='first')
     p.add_argument('--ssd-gbps', type=float)
     p.add_argument('--unbuffered', type=int, choices=(0, 1))
     p.add_argument('--prefill', type=int)
@@ -162,6 +164,7 @@ def main():
             cmd += ['--capture']
         if a.capture_window:
             cmd += ['--capture-window']
+            cmd += ['--window-target',a.window_target]
         if a.ssd_gbps is not None:
             cmd += ['--ssd-gbps', str(a.ssd_gbps)]
         if a.unbuffered is not None:
@@ -240,6 +243,15 @@ def main():
             if after == '0xffff':
                 STOP.parent.mkdir(parents=True, exist_ok=True)
                 STOP.write_text(f'Strata guest: PCI vendor 0xffff after {run}; mode={a.mode}, capture={a.capture}, engine={a.engine_path or "packaged Strata"}; inspect guest.json/config.json for shape and precision; stop GPU work\n')
+            serial=(run/'console.log').read_text(errors='replace') if (run/'console.log').exists() else ''
+            if after=='0x10de' and ('Xid (' in serial or sys.exc_info()[0] is subprocess.TimeoutExpired):
+                # An engine stream fault does not freeze the fleet. QEMU has
+                # exited; queue one stock CUDA check after releasing this run.
+                fcntl.flock(lock,fcntl.LOCK_UN)
+                print('STRATA_STOCK_HEALTH_WAIT gpu.lock',flush=True);fcntl.flock(lock,fcntl.LOCK_EX)
+                spec=importlib.util.spec_from_file_location('stock_health',Path(__file__).with_name('strata-health.py'))
+                health=importlib.util.module_from_spec(spec);spec.loader.exec_module(health)
+                if not health.run(sys.modules[__name__],a.state):raise RuntimeError('post-fault stock CUDA health failed')
                 raise RuntimeError('GPU vendor 0xffff; stop and report')
             if after != '0x10de':
                 raise RuntimeError(f'unexpected GPU vendor {after}')

@@ -395,7 +395,8 @@ if '// ModelOS resident tier identity' not in text:
 path=a.source/'include/modelos-strata-host.hpp'
 text=path.read_text()+'''
 extern "C" void modelos_strata_export_tiers(void *);
-extern "C" int modelos_strata_window_select(void *) __attribute__((weak));
+extern "C" int modelos_strata_window_select(void *,int,int64_t) __attribute__((weak));
+extern "C" void modelos_strata_window_context(void *,const uint64_t *,size_t) __attribute__((weak));
 extern "C" void modelos_strata_window_boundary(unsigned,void *,void *,const uint64_t *,size_t)
     __attribute__((weak));
 extern "C" void modelos_strata_plan_binding(int64_t,int64_t,int64_t,const uint64_t *,size_t)
@@ -443,7 +444,7 @@ if '// ModelOS closed solo window' not in text:
     insert='''    // ModelOS closed solo window: no observation hook when unrequested.
     const bool mos_window = !pre && !chain && !ar_on() && lb_==0 && le_==g.n_layers &&
         modelos_strata_window_select && modelos_strata_window_boundary &&
-        modelos_strata_window_select(this);
+        modelos_strata_window_select(this,T,pos0);
     auto mos_window_boundary=[&](unsigned phase) {
         const uint64_t info[28]={1,(uint64_t)T,(uint64_t)(groups_[T]>0?groups_[T]:1),
             (uint64_t)lb_,(uint64_t)le_,(uint64_t)pos0,(uintptr_t)h_seq_,(uintptr_t)h_flag_,
@@ -477,3 +478,27 @@ if '// ModelOS bounded snapshot allowance' not in text:
 '''+old+'''
         progress_allow(0);''')
     temp=path.with_name(path.name+'.strata-new');temp.write_text(text);temp.replace(path)
+
+# Existing overlays gain typed history/geometry metadata without changing any
+# production graph, host history, or self-commit policy.
+path=a.source/'src/core/verify.cpp';text=path.read_text()
+text=text.replace('modelos_strata_window_select(this);','modelos_strata_window_select(this,T,pos0);')
+if '// ModelOS window history and geometry' not in text:
+    old='''    if(mos_window) {
+        if(do_ple && !ss.ple.table->gather_batch(ple_rows,(size_t)T,h_ple_,err))return false;'''
+    new='''    if(mos_window) {
+        // ModelOS window history and geometry: metadata only, before execution.
+        if(modelos_strata_window_context) {
+            const auto shape=shapes_of(g);
+            const uint64_t context[16]={1,(uint64_t)(int64_t)ss.ple_prev[0],
+                (uint64_t)(int64_t)ss.ple_prev[1],
+                (uint64_t)(T==1 && !always_publish_ && !batch_rec_ && !g_qfuse() && one_token_self_commit()),
+                (uint64_t)shape.n_head,(uint64_t)shape.n_head_kv,(uint64_t)shape.head_dim,
+                (uint64_t)shape.n_rot,(uint64_t)shape.idx_n_head,(uint64_t)shape.idx_dim,
+                (uint64_t)shape.idx_block,(uint64_t)shape.idx_top_k,(uint64_t)shape.page_size,
+                (uint64_t)ss.qsa_states[ss.qsa_primary()].max_cells,(uint64_t)always_publish_,(uint64_t)pos0};
+            modelos_strata_window_context(this,context,16);
+        }
+        if(do_ple && !ss.ple.table->gather_batch(ple_rows,(size_t)T,h_ple_,err))return false;'''
+    text=replace_once(text,old,new)
+temp=path.with_name(path.name+'.strata-new');temp.write_text(text);temp.replace(path)

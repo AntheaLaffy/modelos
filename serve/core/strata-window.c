@@ -4,14 +4,23 @@
  */
 static uintptr_t mos_window_owner;
 static unsigned mos_window_active,mos_window_step;
-int modelos_strata_window_select(void *owner)
+int modelos_strata_window_select(void *owner,int tokens,int64_t position)
 {
     const char *enabled=getenv("MODELOS_STRATA_CAPTURE_WINDOW");
     if(!enabled || strcmp(enabled,"1"))return 0;
+    const char *target=getenv("MODELOS_STRATA_WINDOW_TARGET");
+    if(target && !strcmp(target,"decode") && (tokens!=1 || position<=0))return 0;
     int previous=inside;inside=1;pthread_mutex_lock(&lock);
     int selected=!mos_window_owner;
     if(selected)mos_window_owner=(uintptr_t)owner;
     pthread_mutex_unlock(&lock);inside=previous;return selected;
+}
+void modelos_strata_window_context(void *owner,const uint64_t *info,size_t count)
+{
+    if((uintptr_t)owner!=mos_window_owner || count!=16 || info[0]!=1)_exit(223);
+    int previous=inside;inside=1;pthread_mutex_lock(&lock);
+    event(56,next_seq(),(uintptr_t)owner,count,0,0,0,info,count*8);
+    pthread_mutex_unlock(&lock);inside=previous;
 }
 void modelos_strata_window_boundary(unsigned phase,void *owner,void *graph,
                                     const uint64_t *info,size_t count)

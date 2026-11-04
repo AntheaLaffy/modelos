@@ -5,7 +5,8 @@ from pathlib import Path
 import signal,struct,subprocess,time
 p=argparse.ArgumentParser(description=__doc__);p.add_argument('--end-marker',type=Path,required=True)
 p.add_argument('--require-tiers',action='store_true');p.add_argument('--build-engine',action='store_true');p.add_argument('--restore-local',action='store_true')
-p.add_argument('--capture-window',action='store_true');a=p.parse_args();state=Path('/workspaces/build/core-strata');code=Path(__file__).resolve().parent
+p.add_argument('--capture-window',action='store_true');p.add_argument('--window-target',choices=('first','decode'),default='first');a=p.parse_args();state=Path('/workspaces/build/core-strata');code=Path(__file__).resolve().parent
+assert a.window_target=='first' or a.capture_window
 assert a.end_marker.resolve().is_relative_to(state/'jobs') and not a.end_marker.exists()
 a.end_marker.parent.mkdir(parents=True,exist_ok=True)
 model=Path('/workspaces/models/strata-resident/iq3_s/model-config.json');meta=json.loads(model.read_text())
@@ -39,7 +40,7 @@ try:
    '--memory-mib','32768','--resident-required','--headroom-gib','0.5','--prefill','512',
    '--slots','4','--slot-context','8192','--context','8192','--engine-path',str(state/'annotated-build/strata'),
    '--capture','--mode','matrix','--length','64','--clients','1','--timeout',str(900 if a.capture_window else 600)]+
-   (['--capture-window'] if a.capture_window else []),start_new_session=True)
+   (['--capture-window','--window-target',a.window_target] if a.capture_window else []),start_new_session=True)
   result=active.wait();active=None
   if result!=75:break
   time.sleep(30)
@@ -48,7 +49,7 @@ try:
  target=added.pop()
  if result:raise RuntimeError(f'capture failed: {result}')
  stage='capture-metadata-gate';frame=struct.Struct('<IIQQQQqII');counts=collections.Counter();total=0;checkpoints=0;tiers={};warm_tiers={}
- windows=[];bindings=[];window_labels=[];resident_ids={};window_residency=[]
+ windows=[];bindings=[];window_labels=[];resident_ids={};window_residency=[];context=None
  for path in (target/'capture').glob('events-*.bin'):
   total+=path.stat().st_size
   with path.open('rb') as stream:
@@ -79,6 +80,10 @@ try:
      assert status==len(bindings) and 0<=address<48 and 1<=identity<=8 and offset==10
      assert values[3]==2560 and values[16]==windows[0]['owner'] and values[15] in (1,2)
      bindings.append(dict(layer=address,tokens=identity,top=offset,step=status,info=list(values)))
+    if kind==56:
+     assert context is None and identity==16 and len(payload)==16*8 and not status and not record_error
+     context=dict(owner=address,info=list(struct.unpack('<16Q',payload)))
+     assert context['info'][0]==1
     assert kind!=9,'recorder omitted state; incomplete capture'
  assert total<=8<<30 and checkpoints>=3 and counts[43]+counts[44]>0 and all(counts[k]>0 for k in (45,46,47,48)),counts
  if a.require_tiers:assert len(warm_tiers)==48 and all(not t['unplaced'] for t in warm_tiers.values()),('incomplete resident tier map',warm_tiers)
@@ -90,9 +95,12 @@ try:
   groups=before_info[2];assert groups in (1,2) and len(bindings)==48*groups
   assert [b['layer'] for b in bindings]==[l for l in range(48) for g in range(groups)]
   assert len(window_residency[0])==48 and window_residency[0]==window_residency[1], 'residency changed during the selected graph'
+  if a.window_target=='decode':
+   assert before_info[1]==1 and before_info[5]>0 and context and context['owner']==windows[0]['owner']
+   assert context['info'][15]==before_info[5]
  else:assert not windows and not bindings and not window_labels
  summary=dict(bytes=total,records=dict(counts),warm_tier_layers=len(warm_tiers),unplaced_experts=sum(t['unplaced'] for t in warm_tiers.values()),hadamard_layers=sum(t['hadamard'] for t in warm_tiers.values()),boundary='source Strata IQ3_S, 32768 MiB; native token-ID pipe, no TCP; four slots, 64/16 C1 plus 64/16 warmup; actual ID count; capture only, no native replay claim')
- if a.capture_window:summary.update(window=windows,window_steps=len(bindings),window_inputs='existing production CPU PLE gather materialized before the pre-image; native PLE I/O not covered')
+ if a.capture_window:summary.update(window=windows,window_steps=len(bindings),window_context=context,window_target=a.window_target,window_inputs='existing production CPU PLE gather materialized before the pre-image; native PLE I/O not covered')
  (target/'capture-gate.json').write_text(json.dumps(summary,indent=2)+'\n')
  result=0
 except BaseException as exc:

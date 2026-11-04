@@ -39,6 +39,7 @@ compiler = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(compiler)
 original_records = compiler.records
 files, roles, graphs, tiers, windows, plan_bindings = {}, [], [], [], [], []
+contexts=[]
 checkpoint_number = 0
 active_label = None
 
@@ -76,6 +77,9 @@ def adapted_records(path):
             assert len(record['data'])==20*8 and not record['error']
             plan_bindings.append(dict(seq=record['seq'],layer=record['a'],tokens=record['b'],top=record['c'],
                                       step=record['result'],info=list(struct.unpack('<20Q',record['data']))))
+        elif kind == 56:
+            assert record['b']==16 and len(record['data'])==128 and not record['result'] and not record['error']
+            contexts.append(dict(seq=record['seq'],owner=record['a'],info=list(struct.unpack('<16Q',record['data']))))
         elif kind in (43, 44):
             graphs.append(dict(kind=kind, seq=record['seq'], graph=record['a'],
                                key_a=record['b'], key_b=record['c'], payload=record['payload'],
@@ -107,7 +111,7 @@ if windows:
     assert len(plan_bindings)==gate['window_steps']
 image.update(format='modelos-strata-state-v1', file_reference_tag=FILE_REFERENCE,
              files=files, host_roles=roles, production_graphs=graphs, tier_maps=tiers,
-             windows=windows, plan_bindings=plan_bindings,
+             windows=windows, plan_bindings=plan_bindings,window_contexts=contexts,
              boundary=gate['boundary']+'; same-VA metadata only, no native replay claim')
 (capture/'image.json').write_text(json.dumps(image, indent=2)+'\n')
 print('STRATA_STATE', len(files), 'file identities,', len(roles), 'host roles;',
