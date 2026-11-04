@@ -69,4 +69,6 @@ except BaseException as error:
  result.update(error=repr(error),traceback=traceback.format_exc())
 finally:
  save(run/'checkpoint-result.json',result);print('CHECKPOINT_RESULT',json.dumps(result),flush=True)
+ # This controller is PID 1 after the standard initramfs switch_root.
+ subprocess.run(['/run/busybox','poweroff','-f'],check=False)
 if not result['pass_']:raise SystemExit(1)
