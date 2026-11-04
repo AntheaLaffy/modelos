@@ -178,3 +178,31 @@ common-clock M/L GPU comparison remains unavailable. The next trials change RM
 page requests, allocation order, PTE kind/compression and single-tenant scheduling
 while sharing this immutable payload. All are opt-in controls; defaults stay
 unchanged until their token gates and matched measurements pass.
+
+One RM-policy trial per case uses the same frozen DMA payload, kernel bytes and
+original VAs. The existing full text milestone passes 29958/29958 tokens for
+the original, explicit-page, reverse-allocation, pitch and compression modes.
+At **Qwen3-0.6B BF16, 128/128 B64, warm text HTTP/SSE TCP including
+tokenization/detokenization, cold restore excluded**, the reused same-kernel
+Linux control is **23069.51 output tok/s**. Native medians and existing
+version-3 USERMODE backend spans are:
+
+| RM policy | Native output tok/s | Native GPU backend ms/step | Full token gate |
+|---|---:|---:|---:|
+| Captured policy | 23178.40 | 2.6452 | 29958/29958 |
+| Largest eligible pages | 23100.98 | 2.6459 | 29958/29958 |
+| Reverse backing allocation order | 23012.99 | 2.6481 | 29958/29958 |
+| VIDMEM pitch-kind override | 23108.59 | 2.6483 | 29958/29958 |
+| Required compression on large backings | 22904.79 | 2.6771 | 29958/29958 |
+| WFI preemption + 100 ms timeslice | unqualified | unavailable | connection reset |
+
+No B64 improvement is kept. RM returns 2 MiB pages for all 233 eligible VIDMEM
+backings; no allocation/mapping in the original-VA layout qualifies for 512 MiB.
+The compression request returns kind 8 for 33 large backings and kind 6 for the
+remaining 200, but is slower. Pitch 0 is a mapping override; the physical
+allocation descriptor remains kind 6. These are RM descriptors and requested
+mapping attributes, not hardware PTE readback. GPU spans overlap native launch
+CPU time; the reused Linux timer has different endpoints, so no M/L GPU-time or
+OS-gain claim follows. The WFI/timeslice RM calls succeed, but the final
+continuous-admission/cancellation profile loses a TCP connection and is retried
+on the same frozen runtime. The gateway/tokenizer migration to ring 0 is next.

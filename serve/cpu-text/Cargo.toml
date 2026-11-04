@@ -1,0 +1,17 @@
+[package]
+name = "modelos-production-text"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+tokenizers = { version = "=0.23.2", default-features = false, features = ["fancy-regex"] }
+getrandom = "=0.3.4"
+
+[profile.release]
+opt-level = 3
+panic = "abort"
+lto = true

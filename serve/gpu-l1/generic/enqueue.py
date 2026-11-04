@@ -38,12 +38,14 @@ def run(job):
                 if policy=='original':assert qualified,'Original restore policy did not pass'
             result.update(pass_=True,stage='RM policy trials complete; failed candidates rejected, defaults unchanged',boundary=data['boundary'])
             return 0
-        if config.get('bar_readback_control'):
+        if config.get('bar_readback_control')or config.get('frozen_policy'):
             # Isolate readback using identical frozen GPU/CPU code, without
             # another recording, payload copy or CPU-runtime rebuild.
             root=Path(config['reuse_built_image'])
-            result['stage']='B1 BAR output control of retained DMA image';save(job/'running.json',result)
-            completed=subprocess.run(['flock','/workspaces/gpu.lock',PYTHON,str(HERE.parent/'production/run.py'),'--root',str(root),'--batch','1','--shape','128/128','--gate-shape','--repeats','3','--bar-output-control'])
+            result['stage']='Frozen image control: '+(config.get('frozen_policy')or'B1 BAR output');save(job/'running.json',result)
+            command=['flock','/workspaces/gpu.lock',PYTHON,str(HERE.parent/'production/run.py'),'--root',str(root),'--gate-shape','--repeats','3']
+            command+=['--batches','1','4','16','32','64','--shape','ledger','--restore-policy',config['frozen_policy']]if config.get('frozen_policy')else['--batch','1','--shape','128/128','--bar-output-control']
+            completed=subprocess.run(command)
             latest=max(root.glob('run-*/result.json'),key=lambda p:p.parent.name)
             data=json.loads(latest.read_text())
             result.update(pass_=completed.returncode==0 and data['pass'],gate_tokens=data.get('gate_tokens'),samples=[{k:r[k]for k in ['batch_size','input_len','output_len','full_tokens_per_second']}for r in data.get('samples',[])],error=data.get('error'),result=str(latest),boundary=data['boundary'],precision='BF16')
@@ -112,9 +114,9 @@ def submit(args):
         fixture=json.loads((args.config/'requests.json').read_text());fixture['family_output_dma']=not args.launch_only;fixture['family_joined_graph']=args.launch_only;save(config/'requests.json',fixture)
         data=dict(queued=stamp(),launch_only=args.launch_only,corpus=str(args.corpus.resolve()),reference_cache=str(args.reference_cache.resolve()),text_reference=str(args.text_reference.resolve()))
         for key in ['corpus','reference_cache','text_reference']:assert Path(data[key]).is_file(),key
-        if args.launch_ablation or args.bar_readback_control or args.restore_policies:
+        if args.launch_ablation or args.bar_readback_control or args.restore_policies or args.frozen_policy:
             assert args.reuse_built_image and (args.reuse_built_image/'family.json').is_file()
-            data.update(launch_ablation=args.launch_ablation,bar_readback_control=args.bar_readback_control,restore_policies=args.restore_policies,reuse_built_image=str(args.reuse_built_image.resolve()))
+            data.update(launch_ablation=args.launch_ablation,bar_readback_control=args.bar_readback_control,restore_policies=args.restore_policies,frozen_policy=args.frozen_policy,reuse_built_image=str(args.reuse_built_image.resolve()))
             if args.restore_policies:
                 assert args.linux_control and args.linux_control.is_file()
                 data['linux_control']=str(args.linux_control.resolve())
@@ -136,7 +138,7 @@ def submit(args):
             save(job/'done.json',dict(pass_=False,stage='startup imports',error=repr(error),end=stamp()))
             raise
         with (job/'job.log').open('wb')as log:
-            child=subprocess.Popen(([]if args.reuse_capture or args.launch_ablation or args.bar_readback_control or args.restore_policies else['flock','/workspaces/gpu.lock'])+[PYTHON,str(source/'serve/gpu-l1/generic/enqueue.py'),'run',str(job)],env=env,stdin=subprocess.DEVNULL,stdout=log,stderr=subprocess.STDOUT,cwd=source,start_new_session=True,pass_fds=(guard.fileno(),))
+            child=subprocess.Popen(([]if args.reuse_capture or args.launch_ablation or args.bar_readback_control or args.restore_policies or args.frozen_policy else['flock','/workspaces/gpu.lock'])+[PYTHON,str(source/'serve/gpu-l1/generic/enqueue.py'),'run',str(job)],env=env,stdin=subprocess.DEVNULL,stdout=log,stderr=subprocess.STDOUT,cwd=source,start_new_session=True,pass_fds=(guard.fileno(),))
         save(job/'queued.json',dict(data,pid=child.pid,marker=str(job/'done.json')))
         print(json.dumps(dict(pid=child.pid,marker=str(job/'done.json'))),flush=True)
 
@@ -150,6 +152,7 @@ if __name__=='__main__':
     q.add_argument('--reuse-built-image',type=Path,help='Share this completed image payload and rebuild only CPU code')
     q.add_argument('--bar-readback-control',action='store_true',help='B1 text gate of a retained DMA image, reading its device slot; no rebuild or recording')
     q.add_argument('--restore-policies',action='store_true',help='One existing TCP milestone per RM policy, sharing the retained image payload')
+    q.add_argument('--frozen-policy',choices=['original','largest-pages','reverse','pitch','compress','single-tenant'],help='Retry one existing policy on a frozen runtime, without recording or rebuilding')
     r=s.add_parser('run');r.add_argument('job',type=Path)
     a=p.parse_args()
     if a.action=='run':raise SystemExit(run(a.job))
