@@ -59,8 +59,16 @@ def submit(args):
         for name in ['tmp','home']:(job/name).mkdir()
         toolchain=WORKSPACE/'toolchain';lib=toolchain/'usr/lib/x86_64-linux-gnu'
         env.update(PATH=f'{toolchain}/usr/lib/llvm-19/bin:{toolchain}/usr/bin:/usr/local/cargo/bin:/usr/bin:/bin',LD_LIBRARY_PATH=str(lib),C_INCLUDE_PATH=f'{toolchain}/usr/include:{toolchain}/usr/include/x86_64-linux-gnu',LIBRARY_PATH=str(lib),PKG_CONFIG_PATH=str(lib/'pkgconfig'))
+        # Exercise the actual entrypoint's imports before reserving the GPU.
+        # A sibling named queue.py previously shadowed Python's stdlib queue.
+        try:
+            with (job/'preflight.log').open('wb')as log:
+                subprocess.run([PYTHON,str(source/'serve/gpu-l1/generic/stock-http.py'),'--help'],cwd=source,env=env,stdout=log,stderr=subprocess.STDOUT,check=True)
+        except BaseException as error:
+            save(job/'done.json',dict(pass_=False,stage='startup imports',error=repr(error),end=stamp()))
+            raise
         with (job/'job.log').open('wb')as log:
-            child=subprocess.Popen(['flock','/workspaces/gpu.lock',PYTHON,str(source/'serve/gpu-l1/generic/queue.py'),'run',str(job)],env=env,stdin=subprocess.DEVNULL,stdout=log,stderr=subprocess.STDOUT,cwd=source,start_new_session=True,pass_fds=(guard.fileno(),))
+            child=subprocess.Popen(['flock','/workspaces/gpu.lock',PYTHON,str(source/'serve/gpu-l1/generic/enqueue.py'),'run',str(job)],env=env,stdin=subprocess.DEVNULL,stdout=log,stderr=subprocess.STDOUT,cwd=source,start_new_session=True,pass_fds=(guard.fileno(),))
         save(job/'queued.json',dict(data,pid=child.pid,marker=str(job/'done.json')))
         print(json.dumps(dict(pid=child.pid,marker=str(job/'done.json'))),flush=True)
 

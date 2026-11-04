@@ -142,7 +142,7 @@ This path is experimental until its complete text TCP milestone succeeds.
 Queue it without waiting for the shared GPU:
 
 ```sh
-python3 serve/gpu-l1/generic/queue.py submit --output /workspaces/serve/JOB \
+python3 serve/gpu-l1/generic/enqueue.py submit --output /workspaces/serve/JOB \
   --config CONFIG --corpus TEXT_CORPUS --reference-cache WORKER_CACHE \
   --text-reference TUNED_ORACLE
 ```
