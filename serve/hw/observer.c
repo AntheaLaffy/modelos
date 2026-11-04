@@ -17,6 +17,7 @@
 #include "nv-ioctl.h"
 #include "nv_escape.h"
 #include "uvm_linux_ioctl.h"
+#include "alloc/alloc_channel.h"
 static pthread_mutex_t lock=PTHREAD_MUTEX_INITIALIZER;
 static __thread int inside;
 static int detached;
@@ -30,6 +31,12 @@ int ioctl(int fd,unsigned long request,...){
  inside=1;unsigned cls=0,cmd=0,n=0;void*params=NULL;
  if(_IOC_TYPE(request)==NV_IOCTL_MAGIC&&_IOC_NR(request)==NV_ESC_RM_ALLOC&&_IOC_SIZE(request)==sizeof(NVOS64_PARAMETERS)){
   NVOS64_PARAMETERS*p=arg;cls=p->hClass;n=p->paramsSize;params=(void*)(uintptr_t)p->pAllocParms;
+  /* Legacy libcuda passes paramsSize=0; RM derives size from the class. */
+  if(!n&&params)switch(cls){
+   case 0x40:case 0x3e:case 0x50a0:n=sizeof(NV_MEMORY_ALLOCATION_PARAMS);break;
+   case 0xc96f:n=sizeof(NV_CHANNEL_ALLOC_PARAMS);break;
+   case 0xa06c:n=sizeof(NV_CHANNEL_GROUP_ALLOCATION_PARAMETERS);break;
+  }
  }else if(_IOC_TYPE(request)==NV_IOCTL_MAGIC&&_IOC_NR(request)==NV_ESC_RM_CONTROL&&_IOC_SIZE(request)==sizeof(NVOS54_PARAMETERS)){
   NVOS54_PARAMETERS*p=arg;cmd=p->cmd;n=p->paramsSize;params=(void*)(uintptr_t)p->params;
  }
@@ -42,6 +49,7 @@ int ioctl(int fd,unsigned long request,...){
   if(f){fprintf(f,"{\"request\":%lu,\"class\":%u,\"control\":%u,\"result\":%ld,\"size\":%u",request,cls,cmd,result,n);
    if(params&&size){fputs(",\"before\":",f);bytes(f,before,size);fputs(",\"after\":",f);bytes(f,params,size);}
    if(cls&&_IOC_SIZE(request)==sizeof(NVOS64_PARAMETERS)){NVOS64_PARAMETERS*p=arg;fprintf(f,",\"client\":%u,\"parent\":%u,\"handle\":%u,\"status\":%u",p->hRoot,p->hObjectParent,p->hObjectNew,p->status);}
+   if(cmd){NVOS54_PARAMETERS*p=arg;fprintf(f,",\"client\":%u,\"handle\":%u,\"status\":%u",p->hClient,p->hObject,p->status);}
    if(request==UVM_MAP_EXTERNAL_ALLOCATION){fputs(",\"uvm\":",f);bytes(f,arg,sizeof(UVM_MAP_EXTERNAL_ALLOCATION_PARAMS));}
    fputs("}\n",f);fclose(f);
   }pthread_mutex_unlock(&lock);

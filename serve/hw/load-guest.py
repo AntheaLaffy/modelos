@@ -12,7 +12,9 @@ def sampler():
   while not stop.is_set():
    row=dict(wall_ns=time.time_ns(),phase=(p/'phase-name').read_text()if(p/'phase-name').exists()else'boot')
    try:
-    xml=E.fromstring(smi('-q','-x')['output']);gpu=xml.find('gpu');row['xml']=E.tostring(gpu,encoding='unicode')
+    xml=E.fromstring(smi('-q','-x')['output']);gpu=xml.find('gpu')
+    selected=['performance_state','clocks','max_clocks','clocks_event_reasons','clocks_event_reasons_counters','temperature','gpu_power_readings','pci/pci_gpu_link_info']
+    row['fields']={key:{e.tag:e.text.strip()for e in gpu.find(key).iter()if len(e)==0 and e.text}for key in selected if gpu.find(key)is not None}
    except Exception as e:row['error']=repr(e)
    log.write(json.dumps(row)+'\n');log.flush();deadline+=.1;stop.wait(max(0,deadline-time.monotonic()))
 def controller():

@@ -25,11 +25,23 @@ def control(job,commands):
 def vcpus(pid):
  return sorted(int(p.name)for p in Path(f'/proc/{pid}/task').iterdir()if(p/'comm').read_text().startswith('CPU '))
 
+def qmp_cpus(job):
+ with socket.socket(socket.AF_UNIX)as s:
+  s.settimeout(5);s.connect(str(job/'qmp.sock'));f=s.makefile('rwb',buffering=0)
+  json.loads(f.readline())
+  for command in ['qmp_capabilities','query-cpus-fast']:
+   f.write((json.dumps({'execute':command})+'\n').encode())
+   while True:
+    reply=json.loads(f.readline())
+    if 'return'in reply or 'error'in reply:break
+   assert 'return'in reply,reply
+  return sorted(row['thread-id']for row in reply['return'])
+
 def run(job):
  result={'pass':False,'start':time.time(),'phases':[]};vm=None;created=False;tap='hwload0';capture_started=False
  try:
   assert not STOP.exists()and(GPU/'vendor').read_text().strip()=='0x10de'
-  cmd=qemu(job,24576);cmd[cmd.index('-cpu')+1]='host,host-phys-bits=on';cmd+=['-global','q35-pcihost.pci-hole64-size=128G']
+  cmd=qemu(job,24576);cmd[cmd.index('-cpu')+1]='host,host-phys-bits=on';cmd+=['-global','q35-pcihost.pci-hole64-size=128G','-qmp',f'unix:{job}/qmp.sock,server=on,wait=off']
   for pci in ['02:00.0','02:00.1','00:0d.0','00:0d.2']:cmd+=['-device','vfio-pci,host=0000:'+pci]
   shutil.copyfile('/workspaces/serve/toolchain/usr/share/OVMF/OVMF_VARS_4M.fd',job/'vars.fd')
   cmd+=['-drive','if=pflash,format=raw,unit=0,file=/workspaces/serve/toolchain/usr/share/OVMF/OVMF_CODE_4M.fd,readonly=on','-drive',f'if=pflash,format=raw,unit=1,file={job}/vars.fd']
@@ -44,13 +56,13 @@ def run(job):
   with(job/'boot.log').open('wb')as log:
    vm=subprocess.Popen(cmd,stdout=log,stderr=subprocess.STDOUT,stdin=subprocess.DEVNULL);capture_started=True
    import threading
-   host_stop=threading.Event()
+   host_stop=threading.Event();cpu_ids=[]
    def host_sample():
     with(job/'host.jsonl').open('w')as f:
      while not host_stop.wait(.1):
       try:
        rows=[]
-       for tid in vcpus(vm.pid):
+       for tid in cpu_ids:
         stat=Path(f'/proc/{vm.pid}/task/{tid}/stat').read_text().rsplit(')',1)[1].split()
         rows.append(dict(tid=tid,cpu=int(stat[36]),affinity=sorted(os.sched_getaffinity(tid))))
        f.write(json.dumps(dict(wall_ns=time.time_ns(),link=(GPU/'current_link_speed').read_text().strip(),vcpus=rows))+'\n');f.flush()
@@ -82,7 +94,7 @@ def run(job):
    gateway=module('hw_gateway',PROD/'gateway.py')
    references=[r for r in json.loads((job/'reference.json').read_text())if r['phase']!='warmup']
    group=[dict(case=i,input_ids=x,text=t,output_ids=y)for i,(x,t,y)in enumerate(zip(references[0]['input_ids'],references[0]['text'],references[0]['output_ids']))]
-   cpus=vcpus(vm.pid);assert len(cpus)==4,cpus;original={tid:os.sched_getaffinity(tid)for tid in cpus}
+   cpus=qmp_cpus(job);assert len(cpus)==4,cpus;cpu_ids.extend(cpus);original={tid:os.sched_getaffinity(tid)for tid in cpus}
    async def bench():
     for phase in ['baseline','pcores','power600','locked','persistence','tap','baseline-after']:
      if phase=='tap'and not created:continue
