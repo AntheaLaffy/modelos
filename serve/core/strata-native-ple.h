@@ -56,9 +56,9 @@ static int strata_ple_gather(struct strata_ple_instance *p)
   for(unsigned n=0;n<STRATA_WINDOW_ROWS*16;n++)mos_strata_ple_decode_iq4(p->raw+n*90,p->output+n*160);
   kernel_fpu_end();
   p->crc=crc32_le(~0U,p->output,STRATA_WINDOW_ROWS*2560*4)^~0U;
-  if(!p->gathers && p->crc!=STRATA_PLE_CRC)ret=-EILSEQ;
+  if(!STATE_HAS_TCP && !p->gathers && p->crc!=STRATA_PLE_CRC)ret=-EILSEQ;
  }
  p->gathered=!ret;p->gathers++;
- pr_info("STRATA_NATIVE_PLE result=%d rows=%u output_bytes=%u crc=%08x first_expected=%08x first_gate=%u disk_bytes=%llu disk_requests=%llu IQ4_NL=1 page_cache=none prefetch=none cpl=0 mm=none no_TCP=1 no_request_token_gate=1\n",ret,STRATA_WINDOW_ROWS*16,STRATA_WINDOW_ROWS*2560*4,p->crc,STRATA_PLE_CRC,p->gathers==1,p->read_bytes,p->read_requests);
+ pr_info("STRATA_NATIVE_PLE result=%d rows=%u output_bytes=%u crc=%08x first_expected=%08x first_gate=%u disk_bytes=%llu disk_requests=%llu IQ4_NL=1 page_cache=none prefetch=none cpl=0 mm=none no_TCP=%u no_request_token_gate=1\n",ret,STRATA_WINDOW_ROWS*16,STRATA_WINDOW_ROWS*2560*4,p->crc,STRATA_PLE_CRC,!STATE_HAS_TCP && p->gathers==1,p->read_bytes,p->read_requests,!STATE_HAS_TCP);
  return ret;
 }

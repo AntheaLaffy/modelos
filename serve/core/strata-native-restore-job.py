@@ -2,8 +2,8 @@
 """Build and run one reference-backed native restore; always emit an end marker."""
 import argparse,fcntl,importlib.util,json,os,resource,shutil,signal,subprocess,time,sys
 from pathlib import Path
-p=argparse.ArgumentParser(description=__doc__);p.add_argument('--run',type=Path,required=True);p.add_argument('--end-marker',type=Path,required=True);p.add_argument('--channels',action='store_true');p.add_argument('--cpu-banks',action='store_true');p.add_argument('--dispatch-cpu',action='store_true');p.add_argument('--dispatch-plan',action='store_true');p.add_argument('--graph-window',action='store_true');p.add_argument('--prepared',action='store_true',help='use the matching build just completed by this lane');p.add_argument('--health-first',action='store_true');p.add_argument('--ple-disk',action='store_true');p.add_argument('--decode-loop',action='store_true');p.add_argument('--full-prompt',action='store_true')
-a=p.parse_args();a.decode_loop=a.decode_loop or a.full_prompt;a.ple_disk=a.ple_disk or a.decode_loop;a.graph_window=a.graph_window or a.ple_disk;a.channels=a.channels or a.graph_window;a.dispatch_cpu=a.dispatch_cpu or a.dispatch_plan or a.graph_window;state=Path('/workspaces/build/core-strata');code=Path(__file__).resolve().parent
+p=argparse.ArgumentParser(description=__doc__);p.add_argument('--run',type=Path,required=True);p.add_argument('--end-marker',type=Path,required=True);p.add_argument('--channels',action='store_true');p.add_argument('--cpu-banks',action='store_true');p.add_argument('--dispatch-cpu',action='store_true');p.add_argument('--dispatch-plan',action='store_true');p.add_argument('--graph-window',action='store_true');p.add_argument('--prepared',action='store_true',help='use the matching build just completed by this lane');p.add_argument('--health-first',action='store_true');p.add_argument('--ple-disk',action='store_true');p.add_argument('--decode-loop',action='store_true');p.add_argument('--full-prompt',action='store_true');p.add_argument('--tcp',action='store_true')
+a=p.parse_args();a.full_prompt=a.full_prompt or a.tcp;a.decode_loop=a.decode_loop or a.full_prompt;a.ple_disk=a.ple_disk or a.decode_loop;a.graph_window=a.graph_window or a.ple_disk;a.channels=a.channels or a.graph_window;a.dispatch_cpu=a.dispatch_cpu or a.dispatch_plan or a.graph_window;state=Path('/workspaces/build/core-strata');code=Path(__file__).resolve().parent
 assert a.end_marker.resolve().is_relative_to(state/'jobs') and not a.end_marker.exists()
 active=None;stage='build';ok=False;run=None;error=None;faults=[];health_after=None
 def interrupted(signum,frame):
@@ -16,12 +16,12 @@ try:
  spec=importlib.util.spec_from_file_location('native_guest',code.parent/'kernels/native-guest.py');native=importlib.util.module_from_spec(spec);spec.loader.exec_module(native)
  spec=importlib.util.spec_from_file_location('stock_health',code/'strata-health.py');health=importlib.util.module_from_spec(spec);spec.loader.exec_module(health)
  if not a.prepared:
-  active=subprocess.Popen(['python3',str(code/'strata-native-build.py'),'--run',str(a.run)]+(['--channels'] if a.channels else [])+(['--cpu-banks'] if a.cpu_banks else [])+(['--dispatch-cpu'] if a.dispatch_cpu else [])+(['--dispatch-plan'] if a.dispatch_plan else [])+(['--graph-window'] if a.graph_window else [])+(['--ple-disk'] if a.ple_disk else [])+(['--decode-loop'] if a.decode_loop else [])+(['--full-prompt'] if a.full_prompt else []))
+  active=subprocess.Popen(['python3',str(code/'strata-native-build.py'),'--run',str(a.run)]+(['--channels'] if a.channels else [])+(['--cpu-banks'] if a.cpu_banks else [])+(['--dispatch-cpu'] if a.dispatch_cpu else [])+(['--dispatch-plan'] if a.dispatch_plan else [])+(['--graph-window'] if a.graph_window else [])+(['--ple-disk'] if a.ple_disk else [])+(['--decode-loop'] if a.decode_loop else [])+(['--full-prompt'] if a.full_prompt else [])+(['--tcp'] if a.tcp else []))
   result=active.wait();active=None
   if result:raise RuntimeError(f'native restore build failed: {result}')
  root=state/'native-restore';manifest=json.loads((root/'restore.json').read_text())
  assert manifest['raw']==json.loads((a.run/'capture/native-plan.json').read_text())['raw']
- assert all(manifest.get(key,False)==getattr(a,key) for key in ('channels','dispatch_cpu','dispatch_plan','graph_window','ple_disk','decode_loop','full_prompt'))
+ assert all(manifest.get(key,False)==getattr(a,key) for key in ('channels','dispatch_cpu','dispatch_plan','graph_window','ple_disk','decode_loop','full_prompt','tcp'))
  stage='native-restore'
  with open('/workspaces/gpu.lock','a') as lock:
   print('STRATA_NATIVE_WAIT gpu.lock',flush=True);fcntl.flock(lock,fcntl.LOCK_EX)
@@ -54,6 +54,9 @@ try:
    '-device',f'loader,file={indices},addr=12884901888,force-raw=on',
    '-drive','if=none,id=model,format=raw,cache=none,aio=threads,readonly=on,file=/var/tmp/modelos-disk-tier/pack-iq3_s-ed59f920.raw',
    '-device','virtio-blk-pci,drive=model']
+  if a.tcp:
+   i=command.index('-net');command[i:i+2]=['-netdev','user,id=net0,hostfwd=tcp:127.0.0.1:17373-:7373','-device','virtio-net-pci,netdev=net0']
+   i=command.index('-append')+1;command[i]+=' ip=10.0.2.15::10.0.2.2:255.255.255.0:modelos:eth0:off'
   for device in guest.DEVICES:command+=['-device','vfio-pci,host='+device]
   (run/'guest.json').write_text(json.dumps(dict(command=command,source=str(a.run),boundary=manifest['boundary']),indent=2)+'\n')
   try:
@@ -64,6 +67,14 @@ try:
      text=(run/'boot.log').read_text(errors='replace')
      if 'MODELOS_READY' in text or 'Kernel panic' in text:break
      time.sleep(.2)
+    if a.tcp and 'STRATA_TCP_READY ' in text and 'Kernel panic' not in text:
+     with (run/'http.log').open('w') as clientlog:
+      test=subprocess.run(['/workspaces/venvs/perf-sglang/bin/python',str(code/'strata-http-native.py'),'--out',str(run),'--run',str(a.run)],stdout=clientlog,stderr=subprocess.STDOUT,timeout=120)
+     import socket,struct
+     with socket.create_connection(('127.0.0.1',17373),timeout=10) as drain:
+      drain.sendall(struct.pack('<4I',0x31534f4d,4,1,0));assert drain.recv(16)==struct.pack('<4I',0x31534f4d,17,1,0)
+     deadline=time.monotonic()+5
+     while 'STRATA_TCP_DRAIN admitted=2 released=2 live=0' not in (run/'boot.log').read_text(errors='replace') and time.monotonic()<deadline:time.sleep(.1)
     if active.poll() is None:
      try:native.quit_guest(qmp)
      except (OSError,TimeoutError):guest.end_guest(active)
@@ -73,6 +84,9 @@ try:
    (run/'faults.json').write_text(json.dumps(dict(serial=str(run/'boot.log'),faults=faults),indent=2)+'\n')
    if 'Kernel panic' in text:error=next(line for line in reversed(text.splitlines()) if 'Kernel panic' in line)
    ok=result==0 and 'STRATA_REFERENCE_RESTORE result=0 ' in text and 'IMAGE_STATE_RESTORED' in text and 'MODELOS_READY' in text and (not a.channels or 'IMAGE_CHANNELS_RESTORED' in text) and (not a.cpu_banks or a.dispatch_cpu or 'STRATA_NATIVE_CPU result=0 checked_jobs=14 ' in text) and (not a.dispatch_cpu or a.graph_window or 'STRATA_NATIVE_DISPATCH result=0 ' in text) and (not a.dispatch_plan or 'gpu_plan=1 no_gpu_submission=1' in text) and (not a.graph_window or ('STRATA_NATIVE_WINDOW result=0 layers=48 verify_ids=0/0 graph_drained=1 ' if a.full_prompt else 'STRATA_NATIVE_WINDOW result=0 layers=48 verify_ids=1/1 graph_drained=1 ' if a.decode_loop else 'STRATA_NATIVE_WINDOW result=0 layers=48 verify_ids=8/8 graph_drained=1 ') in text) and (not a.ple_disk or ('STRATA_NATIVE_PLE result=0 ' in text and 'fixed_PLE=0 ple_disk=1' in text)) and (not a.decode_loop or ('STRATA_NATIVE_DECODE result=0 ' in text and 'output_ids=16/16 ' in text)) and (not a.full_prompt or ('STRATA_INITIAL_RESTORE result=0 ' in text and 'imported_prefix=0 prompt_suffix=64 ' in text and 'no_full_prefill=0' in text))
+   if a.tcp:
+    gatefile=run/'http-gate.json'
+    ok=result==0 and gatefile.exists() and json.loads(gatefile.read_text()).get('returncode')==0 and 'STRATA_TCP_DRAIN admitted=2 released=2 live=0' in text and 'STRATA_RM_FREE status=0x00000000 tcp_drain=1' in text and 'MODELOS_READY' in text
   finally:
    if active is not None:guest.end_guest(active);active=None
    after=guest.vendor();(run/'vendor-after.txt').write_text(after+'\n')

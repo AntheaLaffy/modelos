@@ -89,16 +89,17 @@ static bool strata_window_complete(void)
  }
  dma_rmb();return true;
 }
-static NV_STATUS strata_native_window(struct l1_context *context)
+static NV_STATUS strata_native_request(struct l1_context *context,const u32 *prompt,unsigned prompt_count,unsigned output_count,int (*emit)(void *,u32),void *opaque)
 {
  struct strata_window_instance i={};void *source=NULL;const void *p=NULL;
- unsigned puts[ARRAY_SIZE(strata_window_channels)]={},matched=0;
+ static unsigned puts[ARRAY_SIZE(strata_window_channels)];unsigned matched=0;
  unsigned rounds=1;
 #if STATE_HAS_DECODE
  int *stage_tokens=NULL,*stage_steps=NULL,*stage_positions=NULL;
- int generated[STRATA_DECODE_OUTPUTS]={},next_token=-1;
+ int generated[128]={},next_token=-1;
  unsigned generated_count=0,decode_matches=0;
- rounds=STRATA_DECODE_PROMPT_TOKENS-STRATA_DECODE_IMPORTED_PREFIX+STRATA_DECODE_OUTPUTS-1;
+ if(!prompt_count || !output_count || output_count>128 || prompt_count>2048 || prompt_count+output_count>8192)return NV_ERR_INVALID_ARGUMENT;
+ rounds=prompt_count-STRATA_DECODE_IMPORTED_PREFIX+output_count-1;
 #endif
  u32 tokens[ARRAY_SIZE(strata_window_channels)]={};int ret=-ENOMEM;bool launched=false,drained=false;
  i.residency=kvzalloc(sizeof(strata_image_initial),GFP_KERNEL);if(!i.residency)goto out;
@@ -134,7 +135,7 @@ static NV_STATUS strata_native_window(struct l1_context *context)
   launched=false;drained=false;
 #if STATE_HAS_DECODE
   unsigned position=STRATA_DECODE_IMPORTED_PREFIX+round;
-  int input_token=position<STRATA_DECODE_PROMPT_TOKENS?strata_decode_prompt[position]:next_token;
+  int input_token=position<prompt_count?prompt[position]:next_token;
   kernel_fpu_begin();ret=mos_strata_token_stage(stage_tokens,stage_steps,stage_positions,STRATA_DECODE_MAX_T,input_token,position,strata_decode_shape);kernel_fpu_end();
   if(ret)goto out;
   if(round || STATE_HAS_FULL_PROMPT){ret=strata_ple_prepare(&i.ple);if(ret)goto out;}
@@ -184,19 +185,20 @@ static NV_STATUS strata_native_window(struct l1_context *context)
  if(!round && !STATE_HAS_FULL_PROMPT && matched!=STRATA_WINDOW_ROWS){ret=-EILSEQ;goto out;}
 #if STATE_HAS_DECODE
  next_token=readl((char __iomem *)state_memory[STRATA_WINDOW_TOKENS_ALLOCATION].cpu+STRATA_WINDOW_TOKENS_OFFSET);
- if(position+1>=STRATA_DECODE_PROMPT_TOKENS){
-  if(generated_count>=STRATA_DECODE_OUTPUTS){ret=-EOVERFLOW;goto out;}
+ if(position+1>=prompt_count){
+  if(generated_count>=output_count){ret=-EOVERFLOW;goto out;}
   generated[generated_count++]=next_token;
+  if(emit && (ret=emit(opaque,next_token)))goto out;
  }
 #endif
  }
 #if STATE_HAS_DECODE
  for(unsigned n=0;n<generated_count;n++){
-  decode_matches+=generated[n]==strata_decode_reference[n];
-  pr_info("STRATA_NATIVE_DECODE_TOKEN index=%u id=%d expected=%d\n",n,generated[n],strata_decode_reference[n]);
+  if(!STATE_HAS_TCP && n<STRATA_DECODE_OUTPUTS)decode_matches+=generated[n]==strata_decode_reference[n];
+  if(!STATE_HAS_TCP)pr_info("STRATA_NATIVE_DECODE_TOKEN index=%u id=%d expected=%d\n",n,generated[n],strata_decode_reference[n]);
  }
- ret=(STATE_HAS_FULL_PROMPT || matched==STRATA_WINDOW_ROWS) && generated_count==STRATA_DECODE_OUTPUTS && decode_matches==STRATA_DECODE_OUTPUTS?0:-EILSEQ;
- pr_info("STRATA_NATIVE_DECODE result=%d imported_prefix=%u prompt_suffix=%u windows=%u output_ids=%u/%u precision=IQ3_S/IQ4_NL mtp=off placement=frozen cpl=0 mm=none no_TCP=1 no_full_prefill=%u\n",ret,STRATA_DECODE_IMPORTED_PREFIX,STRATA_DECODE_PROMPT_TOKENS-STRATA_DECODE_IMPORTED_PREFIX,rounds,decode_matches,STRATA_DECODE_OUTPUTS,!STATE_HAS_FULL_PROMPT);
+ ret=(STATE_HAS_FULL_PROMPT || matched==STRATA_WINDOW_ROWS) && generated_count==output_count && (STATE_HAS_TCP || decode_matches==STRATA_DECODE_OUTPUTS)?0:-EILSEQ;
+ pr_info("STRATA_NATIVE_DECODE result=%d imported_prefix=%u prompt_suffix=%u windows=%u output_ids=%u/%u precision=IQ3_S/IQ4_NL mtp=off placement=frozen cpl=0 mm=none no_TCP=%u no_full_prefill=%u\n",ret,STRATA_DECODE_IMPORTED_PREFIX,prompt_count-STRATA_DECODE_IMPORTED_PREFIX,rounds,decode_matches,STATE_HAS_TCP?0:STRATA_DECODE_OUTPUTS,!STATE_HAS_TCP,!STATE_HAS_FULL_PROMPT);
 #else
  ret=matched==STRATA_WINDOW_ROWS?0:-EILSEQ;
 #endif
@@ -213,6 +215,16 @@ out:
 #endif
  mos_strata_dispatch_kernel_stop(i.cpu);mos_strata_tier_unbind(&i.tiers);kvfree(i.residency);
  if(source)memunmap(source);
- pr_info("STRATA_NATIVE_WINDOW result=%d layers=%u verify_ids=%u/%u graph_drained=%u cpl=0 mm=none fixed_PLE=%u ple_disk=%u no_full_prefill=%u no_TCP=1 no_full_request_gate=%u\n",ret,i.served,matched,STATE_HAS_FULL_PROMPT?0:STRATA_WINDOW_ROWS,drained,!STATE_HAS_PLE,STATE_HAS_PLE,!STATE_HAS_FULL_PROMPT,!STATE_HAS_FULL_PROMPT);
+ pr_info("STRATA_NATIVE_WINDOW result=%d layers=%u verify_ids=%u/%u graph_drained=%u cpl=0 mm=none fixed_PLE=%u ple_disk=%u no_full_prefill=%u no_TCP=%u no_full_request_gate=%u\n",ret,i.served,matched,STATE_HAS_FULL_PROMPT?0:STRATA_WINDOW_ROWS,drained,!STATE_HAS_PLE,STATE_HAS_PLE,!STATE_HAS_FULL_PROMPT,!STATE_HAS_TCP,!STATE_HAS_FULL_PROMPT);
  return ret?NV_ERR_INVALID_DATA:NV_OK;
+}
+
+static NV_STATUS strata_native_window(struct l1_context *context) __maybe_unused;
+static NV_STATUS strata_native_window(struct l1_context *context)
+{
+#if STATE_HAS_DECODE
+ return strata_native_request(context,(const u32 *)strata_decode_prompt,STRATA_DECODE_PROMPT_TOKENS,STRATA_DECODE_OUTPUTS,NULL,NULL);
+#else
+ return strata_native_request(context,NULL,0,0,NULL,NULL);
+#endif
 }

@@ -116,6 +116,7 @@ IQ4_XS gate/up layer). Scratch is reserved and aligned before the FPU section.
 | Native graph with cold IQ4_NL PLE, IQ3_S experts, 32768 MiB, eight fixed input-token rows, no separate prefill/TCP/request-token gate | 128 rows regenerate all 81,920 PLE bytes exactly; guest virtio reads 77,824 B in 128 requests during this graph; verify IDs 8/8 and GPU drain pass |
 | Native greedy continuation, IQ3_S experts/IQ4_NL PLE, 32768 MiB, four vCPUs/two CPU workers, C1; imported 56-token prefix, eight prompt tokens remain; MTP off, frozen placement, no TCP/full native prefill | 16/16 output IDs match Linux source; 23 live self-commit windows, cold PLE per window, GPU drain and RM release pass |
 | Initialized source capture, IQ3_S/IQ4_NL, 32768 MiB, four slots, 64/16 C1 plus warmup, token-ID pipe without TCP; observer only | 32/32 actual output IDs; six complete snapshots; typed initial model ownership and resident expert-map gates pass |
+| Full native prompt and greedy output, IQ3_S/IQ4_NL, 32768 MiB, four vCPUs/two CPU workers, 64/16 C1, no TCP; serial T1 graphs, MTP off, frozen placement | 64 prompt IDs consumed from position zero; 16/16 output IDs match Linux source across 79 live self-commit windows; GPU drain and RM release pass |
 
 This fixes the AVX2/no-gather/no-VNNI policy on both sides. Singleton gate/up
 uses production exact rows where supported, and the production multi-token
@@ -167,8 +168,8 @@ another passthrough device: g485's root NVMe stays behind virtio.
 
 The closed capture includes fixed inputs from Strata's existing CPU PLE gather,
 materialized before the pre-image. Native fixed-input GPU execution and cold
-PLE I/O now have component gates. Continuous autoregressive decode passes only
-with an imported prefix. Full native prompt prefill and HTTP remain unqualified. The bounded production
+PLE I/O now have component gates. Full native prompt prefill and continuous greedy decode pass a 64/16 C1
+token-ID gate. HTTP remains unqualified. The bounded production
 watchdog allowance covers observer snapshots only; GPU layer waits stay active.
 The Image admits mapped RAM GPU aliases, and the production dispatcher exposes
 its existing mode-1/2 plan buffers and publish/fetch-complete hooks. External
@@ -245,6 +246,18 @@ CPU aliases. The full-prompt mode starts at position zero with empty n-gram
 history and consumes the complete prompt through the existing one-token graph,
 then feeds back live GPU predictions. Its first cold-PLE CRC is derived with
 the production Linux hash/decoder; request reference IDs remain comparison-only.
-The full native prompt/output gate is queued. This serial functional path still
+The full native prompt/output gate passes 16/16 actual outputs at 64/16 C1.
+This serial functional path still
 lacks chunked prefill, MTP, adaptive placement, reader/CPU optimization parity
 and HTTP; it supplies no throughput or OS advantage.
+
+The TCP adapter now retains the restored RM context, serializes one live
+Request, resets only initialized model ranges between requests, and preserves
+live channel cursors. It streams actual GPU predictions through the existing
+ModelOS binary framing and retires native CPU workers after each drained graph.
+An external gateway reuses the pinned production Strata tokenizer, chat template,
+Service and HTTP/SSE handler. Its repeated 64/16 C1 gate uses the same SGLang
+client and checks native IDs against the Linux source; that gate is queued.
+Gateway execution is outside the kernel-only inference boundary. Continuous
+batching, Rust object-core integration, MTP and optimized prefill remain absent;
+this adapter is not an optimized serving or OS performance result.

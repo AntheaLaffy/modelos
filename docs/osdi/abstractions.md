@@ -21,7 +21,7 @@ strong user-space tuning. Alpin is the interim same-cubin cold control.
 | Warm process/context restart | **0.405 s Linux C**; ModelOS restart API absent. Reconnect does not count. |
 | Below CUDA Graph | Serve's VRAM/root/no-WFI path reaches **1.28 ms**. Further invalidation and memory-clock measurements pending. |
 | GPU mappings | Stock VMM minimum/recommended allocation granularity **2 MiB**. Actual weights/KV PTE control unmeasured; l2's GSP queue DMA table is a different boundary. |
-| Beyond VRAM | Strata IQ3_S, 32 GiB, HTTP 128/128 C4: 192.069 output tok/s, TTFT P50 0.607 s; expert-file reads zero. Native continuation 16/16 after an imported prefix, no TCP/full native prefill or OS gain. |
+| Beyond VRAM | Strata IQ3_S, 32 GiB, HTTP 128/128 C4: 192.069 output tok/s, TTFT P50 0.607 s; expert-file reads zero. Native full-prompt 64/16 C1: 16/16 output IDs, no TCP/MTP/OS gain. |
 
 Cold controls use four vCPUs/24 GiB, cached weights, no Python collector;
 Linux verifies and locks every weight page. VM timing includes guest prefetch;
@@ -46,9 +46,9 @@ Its existing pre/post graphs split at each routing doorbell: GPU-segment capture
 plus a thin dispatch/CPU/I/O port is plausible; whole-token static replay is not.
 The segmented recorder passes real-engine checkpoints and exact output-ID
 counts. Native memory/alias/channel restoration and a thin kernel-only
-virtio-blk reader pass component gates. Native GPU/CPU continuation matches
-16/16 outputs after importing 56 prompt tokens (IQ3_S/IQ4_NL, 32 GiB, C1,
-greedy, MTP off, no TCP); full native prefill remains absent.
+virtio-blk reader pass component gates. Native GPU/CPU execution consumes
+64 prompt IDs from position zero and matches 16/16 output IDs (IQ3_S/IQ4_NL,
+32 GiB, C1, greedy, MTP off, no TCP).
 Pinned production CPU experts cover the accepted IQ3_S pack's format pairs;
 the fixed AVX2 component CRC matches Linux linking the same object. Adaptive
 placement, MTP, complete CPU/reader optimization parity and HTTP remain absent. The Linux baseline

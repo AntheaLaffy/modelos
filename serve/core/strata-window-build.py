@@ -6,7 +6,7 @@ release metadata are read; there is no model-bank scan or byte shadow.
 """
 import argparse,importlib.util,json,struct,subprocess,sys
 from pathlib import Path
-p=argparse.ArgumentParser(description=__doc__);p.add_argument('--run',type=Path,required=True);p.add_argument('--out',type=Path,required=True);p.add_argument('--ple-disk',action='store_true');p.add_argument('--decode-loop',action='store_true');p.add_argument('--full-prompt',action='store_true');a=p.parse_args();assert not a.full_prompt or a.decode_loop
+p=argparse.ArgumentParser(description=__doc__);p.add_argument('--run',type=Path,required=True);p.add_argument('--out',type=Path,required=True);p.add_argument('--ple-disk',action='store_true');p.add_argument('--decode-loop',action='store_true');p.add_argument('--full-prompt',action='store_true');p.add_argument('--tcp',action='store_true');a=p.parse_args();assert not a.tcp or a.full_prompt;assert not a.full_prompt or a.decode_loop
 code=Path(__file__).resolve().parent;root=code.parents[1]
 assert a.out.resolve().is_relative_to('/workspaces/build/core-strata')
 subprocess.run(['python3',str(code/'strata-stream.py'),'--run',str(a.run)],check=True)
@@ -51,7 +51,7 @@ with reader.ImageReader(a.run,stream['before']) as pre,reader.ImageReader(a.run,
  # rows; the native loop never restores recorded routing or expert outputs.
  for address in info[6:10]:assert pre.cpu(address,4)==bytes(4)
  expected=post.cpu(info[14],count*4)
- lines=['/* Generated outside Git from admitted opaque production bytes. */',f'#define STATE_HAS_PLE {int(a.ple_disk)}',f'#define STATE_HAS_DECODE {int(a.decode_loop)}',f'#define STATE_HAS_FULL_PROMPT {int(a.full_prompt)}']
+ lines=['/* Generated outside Git from admitted opaque production bytes. */',f'#define STATE_HAS_PLE {int(a.ple_disk)}',f'#define STATE_HAS_DECODE {int(a.decode_loop)}',f'#define STATE_HAS_FULL_PROMPT {int(a.full_prompt)}',f'#define STATE_HAS_TCP {int(a.tcp)}']
  def array(name,data):
   lines.append('static const unsigned char '+name+'[]={'+','.join(map(str,data))+'};')
  array('strata_window_expected',expected)
