@@ -21,7 +21,9 @@ def initrd(run,script,modules,driver=False,network=None):
         init+=f'ip addr add {network} dev eth0\nip link set eth0 up\n'
     if driver:
         original=(INIT/'init').read_text()
-        init+=original[original.index('insmod /drm.ko'):original.index('echo PERF_DRIVER_READY')]
+        init+='for arg in $(cat /proc/cmdline); do case "$arg" in hw_relaxed=*) hw_relaxed=${arg#*=};; esac; done\n'
+        setup=original[original.index('insmod /drm.ko'):original.index('echo PERF_DRIVER_READY')]
+        init+=setup.replace('NVreg_DynamicPowerManagement=0x00','NVreg_DynamicPowerManagement=0x00 NVreg_EnablePCIERelaxedOrderingMode=${hw_relaxed:-0}')
     init+=f'chroot /sysroot /bin/bash {run}/job.sh\necho HW_EXIT=$?\npoweroff -f\n'
     (root/'init').unlink();(root/'init').write_text(init);(root/'init').chmod(0o755)
     (run/'job.sh').write_text(script)

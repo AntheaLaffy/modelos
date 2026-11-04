@@ -16,6 +16,12 @@ def run(job):
         assert cap,'Host endpoint has no PCIe capability'
         offset=cap+8;saved=os.pread(fd,2,offset)
         cmd=qemu(job,2048);cmd[cmd.index('-cpu')+1]='host,host-phys-bits=on'
+        if(job/'options.json').exists():
+            options=json.loads((job/'options.json').read_text())
+            cmd[cmd.index('-append')+1]+=' hw_variant='+options['variant']+' hw_relaxed='+str(options['relaxed'])
+            if options.get('huge'):
+                cmd[cmd.index('-machine')+1]+=',memory-backend=ram'
+                cmd+=['-object',f'memory-backend-memfd,id=ram,size=2G,hugetlb=on,hugetlbsize={options["huge"]},prealloc=on']
         cmd+=['-global','q35-pcihost.pci-hole64-size=128G']
         code='/workspaces/serve/toolchain/usr/share/OVMF/OVMF_CODE_4M.fd';vars='/workspaces/serve/toolchain/usr/share/OVMF/OVMF_VARS_4M.fd'
         shutil.copyfile(vars,job/'vars.fd')

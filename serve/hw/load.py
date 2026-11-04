@@ -13,9 +13,9 @@ PYTHON='/workspaces/venvs/perf-sglang/bin/python';GPU=Path('/sys/bus/pci/devices
 def module(name,path):
  spec=importlib.util.spec_from_file_location(name,path);m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m);return m
 
-def control(job,commands):
+def control(job,commands,phase='idle'):
  ident=time.time_ns();ack=job/'control-ack.json';ack.unlink(missing_ok=True)
- temporary=job/'control.next';temporary.write_text(json.dumps(dict(id=ident,commands=commands)));temporary.replace(job/'control.json')
+ temporary=job/'control.next';temporary.write_text(json.dumps(dict(id=ident,commands=commands,phase=phase)));temporary.replace(job/'control.json')
  deadline=time.monotonic()+20
  while not ack.exists():
   if time.monotonic()>deadline:raise TimeoutError('Guest clock control')
@@ -96,7 +96,8 @@ def run(job):
    group=[dict(case=i,input_ids=x,text=t,output_ids=y)for i,(x,t,y)in enumerate(zip(references[0]['input_ids'],references[0]['text'],references[0]['output_ids']))]
    cpus=qmp_cpus(job);assert len(cpus)==4,cpus;cpu_ids.extend(cpus);original={tid:os.sched_getaffinity(tid)for tid in cpus}
    async def bench():
-    for phase in ['baseline','pcores','power600','locked','persistence','tap','baseline-after']:
+    phases=json.loads((job/'phases.json').read_text())if(job/'phases.json').exists()else['baseline','pcores','power600','locked','persistence','tap','baseline-after']
+    for phase in phases:
      if phase=='tap'and not created:continue
      for tid,mask in original.items():os.sched_setaffinity(tid,mask)
      commands=[['-rgc'],['-rmc'],['-pl','575'],['-pm','0']]
@@ -114,10 +115,13 @@ def run(job):
      phase_result=dict(phase=phase,controls=controls,samples=[])
      try:
       await asyncio.to_thread(measure,url,group,128,128,job/'warm.jsonl','hw-warm')
+      await asyncio.to_thread(control,job,[],phase)
       for repeat in range(3):
        begin=time.time_ns();row,_=await asyncio.to_thread(measure,url,group,128,128,job/'requests.jsonl','hw-'+phase)
        phase_result['samples'].append(dict(begin_ns=begin,end_ns=time.time_ns(),rate=row['full_tokens_per_second'],boundary=row['boundary'],checked_tokens=8192))
-     finally:await runner.cleanup()
+     finally:
+      await asyncio.to_thread(control,job,[],'idle')
+      await runner.cleanup()
      result['phases'].append(phase_result);(job/'progress.json').write_text(json.dumps(result,indent=2)+'\n')
    asyncio.run(bench())
    # Retire the Linux server normally, allowing the guest to reset all clocks.
@@ -139,10 +143,11 @@ def run(job):
   result['end']=time.time();(job/'done.json').write_text(json.dumps(result,indent=2)+'\n')
  return 0 if result['pass']else 1
 
-def submit(job):
+def submit(job,phases=None):
  job=job.resolve();assert job.is_relative_to('/workspaces/hw');job.mkdir(parents=True,exist_ok=False)
  with Path('/workspaces/hw/queue.lock').open('a')as guard:
   fcntl.flock(guard,fcntl.LOCK_EX|fcntl.LOCK_NB)
+  if phases:(job/'phases.json').write_text(json.dumps(phases))
   subprocess.run(['cc','-shared','-fPIC','-O2','-pthread',str(HERE/'observer.c'),*['-I/workspaces/src/nvidia-stock/'+p for p in ['src/common/sdk/nvidia/inc','kernel-open/common/inc','kernel-open/nvidia-uvm','src/nvidia/arch/nvalloc/unix/include']],'-o',str(job/'observer.so')],check=True)
   corpus=json.loads(Path('/workspaces/serve/text-sharegpt.json').read_text());cases=[c for c in corpus if(c['batch'],c['input_length'],c['outputs'])==(64,128,128)];assert len(cases)==2
   template=json.loads(Path('/workspaces/serve/launch-resident-r1/config/requests.json').read_text())
@@ -164,6 +169,6 @@ def submit(job):
    child=subprocess.Popen(['flock','/workspaces/gpu.lock',PYTHON,str(HERE/'load.py'),'run',str(job)],stdout=log,stderr=subprocess.STDOUT,stdin=subprocess.DEVNULL,start_new_session=True,pass_fds=(guard.fileno(),),env=dict(os.environ,TOKENIZERS_PARALLELISM='false',TMPDIR=str(job/'tmp')))
   (job/'queued.json').write_text(json.dumps(dict(pid=child.pid,marker=str(job/'done.json'))));print(job/'done.json')
 if __name__=='__main__':
- p=argparse.ArgumentParser();p.add_argument('action',choices=['submit','run']);p.add_argument('job',type=Path);a=p.parse_args()
+ p=argparse.ArgumentParser();p.add_argument('action',choices=['submit','run']);p.add_argument('job',type=Path);p.add_argument('--phases',nargs='+',choices=['baseline','pcores','power600','locked','persistence','tap','baseline-after']);a=p.parse_args()
  if a.action=='run':raise SystemExit(run(a.job))
- submit(a.job)
+ submit(a.job,a.phases)
