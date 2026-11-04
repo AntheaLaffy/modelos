@@ -118,6 +118,25 @@ compute is not blocked by the lack of user mode, because ModelOS's CPU service a
 Qwen in ring 0 with AVX2 inside `kernel_fpu_begin()` sections, so the question is how Strata's CPU
 workers and placement logic move there; and a disk path without the page cache.
 
+The third scene (quote 71) is several models sharing one GPU, where together they exceed VRAM and
+a request for any of them may arrive. It uses the same Image and Instance objects and the same
+residency machinery as the second scene, so no scene gets a mechanism of its own. Prior work runs in
+user space on stock Linux: Aegaeon (SOSP '25) schedules at token granularity with sub-second switches
+and up to seven models per GPU, Prism reports 0.7 to 1.5 s activation through CUDA's virtual memory
+APIs, and vLLM sleep mode wakes in about 0.1 to 0.8 s. Much of their cost is engine reinitialization,
+allocator fragmentation and slow weight loading, which capture-restore does not have. The hypothesis,
+not yet measured: a switch between resident Images costs about one launch, and a switch to a
+non-resident Image costs the DMA of its weights. A scheduling policy runs on Linux just as well, so only
+the switch cost can count as an OS result, against the same kernels on Linux, with vLLM sleep mode as a
+second baseline. Open: Images restored at their original GPU VAs can collide, so each needs its own GPU
+address space or a relocation.
+
+All three scenes are compared at one boundary (quotes 69-70): the same client over HTTP/SSE on TCP,
+tokenization included. Network and storage savings that DPDK, SPDK, io_uring or GPUDirect Storage reach
+on stock Linux do not count as OS results (quote 59), and the Linux control uses them where they already
+work. What can count is what those paths cannot do without kernel changes: receive to doorbell on one
+ring-0 core, and placement that joins disk DMA, GPU page tables and routing.
+
 ### OSDI-level work (quote 57)
 
 The kernel target above is one half of the project. The other half is the OS
