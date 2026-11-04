@@ -138,12 +138,15 @@ residency machinery as the second scene, so no scene gets a mechanism of its own
 user space on stock Linux: Aegaeon (SOSP '25) schedules at token granularity with sub-second switches
 and up to seven models per GPU, Prism reports 0.7 to 1.5 s activation through CUDA's virtual memory
 APIs, and vLLM sleep mode wakes in about 0.1 to 0.8 s. Much of their cost is engine reinitialization,
-allocator fragmentation and slow weight loading, which capture-restore does not have. The hypothesis,
-not yet measured: a switch between resident Images costs about one launch, and a switch to a
-non-resident Image costs the DMA of its weights. A scheduling policy runs on Linux just as well, so only
-the switch cost can count as an OS result, against the same kernels on Linux, with vLLM sleep mode as a
-second baseline. Open: Images restored at their original GPU VAs can collide, so each needs its own GPU
-address space or a relocation.
+allocator fragmentation and slow weight loading, which capture-restore does not have. A scheduling
+policy runs on Linux just as well, so only the switch cost can count as an OS result. Measured with two
+Images in separate GPU address spaces ([table](../serve/multi/README.md), `1a45ebf`), the result is
+negative. Between resident models the first decode token takes 1.338 and 0.685 ms on ModelOS against
+1.345 and 0.707 ms on Linux, 1.006x and 1.032x, both excluding prefill, tokenization and TCP. From RAM,
+ModelOS takes 205 and 98 ms to rematerialize through its CPU restore path, while vLLM sleep mode wakes to
+first token in 45 and 23 ms including tokenization, prefill and loopback TCP. Those two boundaries differ,
+but vLLM's is wider and it is still faster. The experiment stopped under its 10x rule. Retest the RAM case
+once ModelOS has a DMA path; nothing else is planned here until then.
 
 All three scenes are compared at one boundary (quotes 69-70): the same client over HTTP/SSE on TCP,
 tokenization included. Network and storage savings that DPDK, SPDK, io_uring or GPUDirect Storage reach
