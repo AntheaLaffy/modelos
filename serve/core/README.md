@@ -176,7 +176,10 @@ loads and custom mapped-copy bytes. RSS/board VRAM are not disjoint expert
 placement. Source annotations count logical VRAM/RAM/file routes in both
 prefill and decode; file routes may hit Linux's page cache, so physical block
 reads remain separate. Unobserved device-only routing is explicitly marked.
-No combined tier/GPU account has yet qualified on the real engine.
+For stream-all prefill, only the separate source observer reuses the production
+D2H helper and stream synchronization to count device-only routes. Its byte/time
+overhead is reported explicitly; baseline latency is untouched. No combined
+tier/GPU account has yet qualified on the real engine.
 
 Strata already captures `pre[layer]` and `post[layer]` graphs around each
 routing doorbell. Its CPU workers/placement decide expert pointers and counts
@@ -191,7 +194,10 @@ from the packaged baseline, and need their own token/quality qualification.
 
 `strata-recorder-build.py` specializes the existing production recorder.
 Explicit CUDA host banks/staging buffers use page hashes and a write journal,
-without a same-sized shadow or per-doorbell full-bank scan. Full checkpoints
+without a same-sized shadow or per-doorbell full-bank scan. Read-only model
+copies can record file IDs/offsets and the existing recorder hash instead of
+weight payloads. CPU qualification reconstructs real model bytes from those
+records without a second weight file. Full checkpoints
 validate journal coverage; an omitted write fails capture. Small private
 command buffers retain a bounded shadow. CPU qualification covers the journal;
 actual Strata capture and restoring host/device aliases remain unqualified.
@@ -211,7 +217,10 @@ requires a separate device available for passthrough.
 copying model bytes. `strata-image.c` reads those extents through an
 Instance-private staging buffer, including sector-edge alignment; the CPU
 expert component consumes this path and records actual completed block bytes.
-The complete Image/Instance Engine binding remains pending.
+`strata-bank.c` coalesces captured file references, reads them through that
+path and validates the original recorder hashes before publishing the bank.
+The same restored bank feeds the existing CPU expert in the component gate.
+Raw mutable edges and full GPU alias/Engine binding remain pending.
 
 `strata-cpu-build.py` links Strata's existing NVFP4 AVX2 expert, pinned ggml
 Q8_0 quantizer and production musl expf into a kernel ABI object. Dedicated

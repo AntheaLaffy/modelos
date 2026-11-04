@@ -17,10 +17,12 @@ header = '''// SPDX-License-Identifier: MIT
 #include <cstddef>
 #include <cstring>
 extern "C" void modelos_strata_host_written(void *,size_t) __attribute__((weak));
+extern "C" void modelos_strata_host_copied(void *,const void *,size_t) __attribute__((weak));
 extern "C" void modelos_strata_graph_identity(void *,int,int,const char *) __attribute__((weak));
 static inline void *mos_strata_memcpy(void *dst,const void *src,size_t n) {
     void *result=std::memcpy(dst,src,n);
-    if(modelos_strata_host_written)modelos_strata_host_written(dst,n);
+    if(modelos_strata_host_copied)modelos_strata_host_copied(dst,src,n);
+    else if(modelos_strata_host_written)modelos_strata_host_written(dst,n);
     return result;
 }
 static inline void *mos_strata_memmove(void *dst,const void *src,size_t n) {
@@ -148,6 +150,21 @@ def replace_once(text, old, new):
 # existing buffers and graph keys; never replay sampled CPU outputs as results.
 path=a.source/'src/core/expert_source.cpp'
 text=path.read_text()
+if '// ModelOS direct-read source identity' not in text:
+    old='    return true;\n#else\n    (void) fills; (void) n;\n    return false;\n#endif\n}'
+    text=replace_once(text,old,'''    // The direct read has completed; mapped_blob is the immutable alias of
+    // those same file bytes. The hook observes identity without touching the
+    // alias or issuing another read. Multi-role GGUF sources remain raw.
+    if(modelos_strata_host_copied && role_ptr_.empty())
+        for(size_t i=0;i<n;i++) {
+            const uint8_t *source=mapped_blob(fills[i].layer,fills[i].e);
+            if(source)modelos_strata_host_copied(fills[i].dst,source,
+                (size_t)layer_blob_bytes_[(size_t)fills[i].layer]);
+        }
+'''+old)
+    temp=path.with_name(path.name+'.strata-new')
+    temp.write_text('// ModelOS direct-read source identity\n'+text)
+    temp.replace(path)
 if '// ModelOS live dispatch binding' not in text:
     old='    const int64_t n = n_tok * k;\n    int32_t kind[kMaxWindowEntries];'
     text=replace_once(text,old,'''    mos_strata_dispatch_scope mos_dispatch(d.layers,x_f,ids,out,n_tok,k,H);
@@ -213,4 +230,17 @@ for relative in ('src/core/expert_source.cpp','src/prefill/prefill.cpp'):
         text='#include "modelos-strata-host.hpp"\n'+text
     temp=path.with_name(path.name+'.strata-new')
     temp.write_text('// ModelOS placement observation\n'+text)
+    temp.replace(path)
+
+# The default stream-all prefill keeps its route IDs on device. A separate
+# source-observed run reuses the engine's production D2H helper to count them;
+# no readback or stream synchronization is added to the packaged baseline.
+path=a.source/'src/prefill/prefill.cpp'
+text=path.read_text()
+if '// ModelOS observed stream routes' not in text:
+    old='                    if(stream_all && modelos_strata_work)\n                        modelos_strata_work("unobserved-prefill-routes",0,0,(uint64_t)T*K);'
+    new='                    if(stream_all && modelos_strata_routes) {\n                        mos_strata_work_scope observed("observer-route-readback",(uint64_t)T*K*sizeof(int32_t));\n                        m.ids_host.resize((size_t)T*K);\n                        if(m.up_ring.d2h_sync(m.ids_host.data(),m.ids,(size_t)T*K*sizeof(int32_t),m.cs)!=cudaSuccess ||\n                           cudaStreamSynchronize(m.cs)!=cudaSuccess) {\n                            err="prefill: observer route readback failed";return false;\n                        }\n                        mos_strata_observe_routes(1,l,m.ids_host.data(),(const int32_t *)nullptr,T*K,m.src,\n                            m.host_res?m.host_res+(size_t)l*m.g->n_expert:nullptr,m.cache!=nullptr);\n                    }'
+    text=replace_once(text,old,new)
+    temp=path.with_name(path.name+'.strata-new')
+    temp.write_text('// ModelOS observed stream routes\n'+text)
     temp.replace(path)

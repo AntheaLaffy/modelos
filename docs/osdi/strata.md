@@ -6,7 +6,9 @@ GPTQ NVFP4 experts, native dense, FP8 PLE, INT8 KV; production chat HTTP/SSE
 over host TCP/QEMU user networking, including tokenization, common SGLang
 SSE-comment-compatible client. Batch-slot/context settings are listed below;
 2048 input IDs including chat template, concurrency four, exactly 16 actual
-output IDs per request. Fresh guest, one 64/16 warmup, production prefix reuse
+output IDs per request. Throughput divides 64 actual outputs by the full
+client cohort wall time, including prefill and network; TTFT ends at the first
+nonempty content/reasoning SSE frame. Fresh guest, one 64/16 warmup, production prefix reuse
 retained. These are individual observations, not uncertainty estimates.
 
 | RAM; slots / maximum context | Aggregate output tok/s | TTFT P50 s | Mean disk GB/request | Disk busy-time GB/s | Initial expert VRAM/RAM/file GiB |
@@ -27,7 +29,8 @@ cells, the engine's own benchmark and fixed-prompt BF16 quality remain pending.
 No ModelOS performance result or comparison with llama.cpp follows.
 
 Native migration has component gates for journaled host-bank capture and
-concurrent read-only virtio-blk, file-offset Image extents and pinned ring-0
+concurrent read-only virtio-blk, captured immutable bank references, file-offset
+Image extents and pinned ring-0
 production NVFP4 expert computation.
 CPU arithmetic matches Linux linking the same object on a real expert with a
 synthetic activation; it is not an LLM token gate. Real-engine segmented

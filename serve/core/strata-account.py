@@ -154,6 +154,7 @@ def account_run(run):
                 'Socket-write API time includes Python and kernel work; not isolated TCP latency.',
                 'Logical file routes can hit Linux page cache; they are not physical disk misses.',
                 'Route counts include prefill and speculative windows; incomplete coverage is explicitly unqualified.',
+                'Stream-all route observation adds a production D2H helper and stream sync; host_work records its bytes/time. Profile latency is not baseline latency.',
                 'Host prefetch scope is overlapping CPU/wait time; mapped-copy kernel byte count remains unknown.']))
     return output
 

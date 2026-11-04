@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Prepare a component CRC gate, never a serving/token or OS speed result."""
+import argparse
 import fcntl
 import importlib.util
 import json
@@ -12,6 +13,9 @@ import struct
 import subprocess
 import zlib
 
+parser=argparse.ArgumentParser(description=__doc__)
+parser.add_argument('--bank-trace',type=Path,help='qualified CPU file-reference capture, not a full GPU image')
+a=parser.parse_args()
 repo=Path(__file__).resolve().parents[2]
 state=Path('/workspaces/build/core-strata')
 out=state/'cpu-production'
@@ -48,6 +52,35 @@ with (state/'cpu-build.lock').open('a') as lock:
     for e in image['extents']:
         header+='{'+','.join(str(e[k])+'ULL' for k in ('offset','sector','bytes'))+'},\n'
     header+='};\nstatic const struct mos_strata_file mos_probe_file = {'+str(image['bytes'])+'ULL,mos_probe_extents,'+str(len(image['extents']))+'};\n#endif\n'
+    if a.bank_trace:
+        assert a.bank_trace.resolve().is_relative_to('/workspaces')
+        frame=struct.Struct('<IIQQQQqII');files={};banks={}
+        with a.bank_trace.open('rb') as trace:
+            while raw_header:=trace.read(frame.size):
+                assert len(raw_header)==frame.size
+                magic,kind,seq,address,identity,offset,result,error,length=frame.unpack(raw_header)
+                payload=trace.read(length);assert len(payload)==length
+                if kind==46:files[address]=(payload.decode(),identity)
+                if kind==47:
+                    position,checksum=struct.unpack('<QQ',payload)
+                    assert not error
+                    banks.setdefault(identity,{})[offset]=(result,position,checksum)
+        eligible=[]
+        for bank,pages in banks.items():
+            if all(files[fid]==(str(disk),disk.stat().st_size) for fid,_,_ in pages.values()):
+                eligible.append(pages)
+        assert len(eligible)==1,'component gate needs one bank backed by the existing raw image'
+        pages=eligible[0];end=0
+        header=header.replace('#endif\n','')
+        header+='static const struct mos_strata_bank_ref mos_probe_refs[] = {\n'
+        for offset,(fid,position,checksum) in sorted(pages.items()):
+            assert offset==end
+            header+='{1,4096,'+str(position)+'ULL,'+str(offset)+'ULL,'+hex(checksum)+'ULL},\n'
+            end+=4096
+        assert f'2764816'==row[4] and int(row[4])<=end<=32<<20
+        header+='};\n#define MOS_PROBE_BANK_BYTES '+str(end)+'UL\n'
+        header+='static const struct mos_strata_extent mos_probe_raw_extent[] = {{0,0,'+str(disk.stat().st_size)+'ULL}};\n'
+        header+='static const struct mos_strata_file mos_probe_registry[] = {{'+str(disk.stat().st_size)+'ULL,mos_probe_raw_extent,1}};\n#endif\n'
     path=out/'cpu-probe-data.h';path.write_text(header)
     subprocess.run(['g++','-std=c++20','-O2','-no-pie','-I'+str(repo/'serve/core'),'-I'+str(out),
         str(repo/'serve/core/strata-cpu-control.cpp'),str(out/'production.o'),'-o',str(out/'control')],check=True)

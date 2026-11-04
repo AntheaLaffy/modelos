@@ -145,6 +145,7 @@ def main():
     p.add_argument('--capture', action='store_true', help='segmented recorder, not a performance run')
     p.add_argument('--ssd-gbps', type=float, help='production planner override after measuring the local disk')
     p.add_argument('--unbuffered', type=int, choices=(0, 1), help='production STRATA_UNBUFFERED_LOAD override')
+    p.add_argument('--prefill', type=int, help='production prompt chunk, one-variable control for the measured shape')
     p.add_argument('--length', type=int, choices=(64, 2048), action='append')
     p.add_argument('--clients', type=int, choices=(1, 4), action='append')
     p.add_argument('--cache-mode', choices=('warm', 'both'), default='warm')
@@ -167,6 +168,9 @@ def main():
                  ple=a.model/'ple-fp8.gguf', embd=a.model/'token-embd-bf16.gguf',
                  mtp=a.model/'mtp', profile=source/'data/expert-profile.bin')
     args = setup.nvfp4_args(paths, a.context, 'int8', 'none')
+    if a.prefill is not None:
+        assert a.prefill > 0
+        args[args.index('--prefill')+1] = str(a.prefill)
     # The BF16 reference's ignore_eos masks its EOG IDs. Production Strata's
     # request-scoped hard exclusions require batch disabled, even for C1.
     # Keep that quality boundary explicit rather than comparing different masks.

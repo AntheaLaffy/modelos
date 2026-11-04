@@ -76,6 +76,7 @@ def main():
     p.add_argument('--capture', action='store_true')
     p.add_argument('--ssd-gbps', type=float)
     p.add_argument('--unbuffered', type=int, choices=(0, 1))
+    p.add_argument('--prefill', type=int)
     p.add_argument('--length', type=int, choices=(64, 2048), action='append')
     p.add_argument('--clients', type=int, choices=(1, 4), action='append')
     p.add_argument('--cache-mode', choices=('warm', 'both'), default='warm')
@@ -135,6 +136,8 @@ def main():
             cmd += ['--ssd-gbps', str(a.ssd_gbps)]
         if a.unbuffered is not None:
             cmd += ['--unbuffered', str(a.unbuffered)]
+        if a.prefill is not None:
+            cmd += ['--prefill', str(a.prefill)]
         if a.reference_dir:
             cmd += ['--reference-dir', str(a.reference_dir)]
         for length in a.length or ():

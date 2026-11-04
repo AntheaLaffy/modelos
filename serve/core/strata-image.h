@@ -18,7 +18,15 @@ struct mos_strata_reader {
 	void *scratch;
 	size_t capacity;
 };
+struct mos_strata_bank_ref {
+	u32 file, bytes;
+	u64 file_offset, bank_offset, hash;
+};
 int mos_strata_file_validate(const struct mos_strata_file *file);
 int mos_strata_file_read(struct mos_strata_reader *reader,
 		const struct mos_strata_file *file, u64 offset, void *output, size_t bytes);
+int mos_strata_bank_restore(struct mos_strata_reader *reader,
+		const struct mos_strata_file *files, u32 file_count,
+		const struct mos_strata_bank_ref *references, u32 count,
+		void *bank, size_t capacity);
 #endif

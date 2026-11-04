@@ -21,9 +21,16 @@ target = root/'init/modelos_strata'
 target.mkdir(exist_ok=True)
 write(target/'modelos_strata.c', (source/'strata-storage.c').read_text())
 write(target/'strata-storage.h', (source/'strata-storage.h').read_text())
-for name in ('strata-image.c','strata-image.h'):
+for name in ('strata-image.c','strata-image.h','strata-bank.c'):
     write(target/name.replace('-', '_') if name.endswith('.c') else target/name, (source/name).read_text())
-write(target/'Makefile', 'obj-y += modelos_strata.o strata_image.o\n')
+# Reuse the recorder's hash implementation, changing only its C type/name for
+# the kernel ABI. There is one format implementation, not a second checksum.
+recorder=(source.parent/'kernels/image-recorder.c').read_text()
+begin=recorder.index('static uint64_t image_hash(')
+end=recorder.index('\n}',begin)+2
+body=recorder[begin:end].replace('uint64_t','u64').replace('image_hash','mos_strata_recorded_hash')
+write(target/'strata-recorded-hash.h',body+'\n')
+write(target/'Makefile', 'obj-y += modelos_strata.o strata_image.o strata_bank.o\n')
 cpu = Path('/workspaces/build/core-strata/cpu-production')
 if (cpu/'cpu-probe-data.h').exists():
     for name in ('strata-cpu.h', 'strata-cpu-worker.h', 'strata-cpu-worker.c', 'strata-cpu-compat.c', 'strata-cpu-probe.c'):
@@ -33,7 +40,7 @@ if (cpu/'cpu-probe-data.h').exists():
     temp = path.with_suffix('.new')
     temp.write_bytes((cpu/'production.o').read_bytes())
     temp.replace(path)
-    write(target/'Makefile', '''obj-y += modelos_strata.o strata_image.o
+    write(target/'Makefile', '''obj-y += modelos_strata.o strata_image.o strata_bank.o
 obj-$(CONFIG_MODELOS_STRATA_CPU) += strata_cpu_math.o strata_cpu_worker.o strata_cpu_compat.o strata_cpu_probe.o
 ''')
 path = root/'init/Makefile'

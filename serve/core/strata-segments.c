@@ -5,6 +5,7 @@
  * validate journal coverage; an unjournaled change fails capture, never silently
  * omits state. No arithmetic or GPU instruction is introduced here.
  */
+#include <sys/stat.h>
 #define MOS_BANK_MIN (32ULL << 20)
 #define MOS_MUTABLE_LIMIT (256ULL << 20)
 struct mos_host_segment {
@@ -13,6 +14,8 @@ struct mos_host_segment {
     uint64_t *hash;
     uint32_t *queue;
     unsigned char *dirty, *known, *gpu_output;
+    uint32_t *file;
+    uint64_t *file_offset;
     int bank;
 };
 static struct mos_host_segment mos_segments[8193];
@@ -22,6 +25,9 @@ static __thread uintptr_t mos_host_scope_address;
 static uint64_t mos_segment_shadow_bytes, mos_segment_bank_bytes;
 static uint64_t mos_segment_shadow_peak;
 static uint64_t mos_segment_journal_pages, mos_segment_checkpoint_pages;
+static uint64_t mos_segment_reference_pages, mos_segment_reference_bytes, mos_segment_payload_bytes;
+static struct { char path[1024]; uint64_t bytes; } mos_files[128];
+static unsigned mos_file_count;
 
 static int mos_segment_attach(uint64_t id, uintptr_t address, size_t bytes)
 {
@@ -49,7 +55,9 @@ static int mos_segment_attach(uint64_t id, uintptr_t address, size_t bytes)
     s->queue=calloc(s->pages,sizeof(*s->queue));
     s->dirty=calloc(s->pages,1);s->known=calloc(s->pages,1);
     s->gpu_output=calloc(s->pages,1);
-    if (!s->hash||!s->queue||!s->dirty||!s->known||!s->gpu_output) _exit(203);
+    s->file=calloc(s->pages,sizeof(*s->file));
+    s->file_offset=calloc(s->pages,sizeof(*s->file_offset));
+    if (!s->hash||!s->queue||!s->dirty||!s->known||!s->gpu_output||!s->file||!s->file_offset) _exit(203);
     s->bank=explicit_host;
     if (s->bank) mos_segment_bank_bytes+=bytes;
     /* Unknown large imports may be private driver state. Bound their scan;
@@ -68,6 +76,7 @@ static void mos_segment_retire(uint64_t id)
     mos_segment_shadow_bytes-=mos_small_segments[id];mos_small_segments[id]=0;
     if(s->bank)mos_segment_bank_bytes-=s->bytes;
     free(s->hash);free(s->queue);free(s->dirty);free(s->known);free(s->gpu_output);
+    free(s->file);free(s->file_offset);
     memset(s,0,sizeof(*s));
 }
 
@@ -85,6 +94,7 @@ static void mos_segment_mark(void *pointer,size_t bytes,int gpu)
         size_t last=(end+4095)/4096;
         for (size_t page=first;page<last;page++) {
             s->gpu_output[page]=gpu!=0;
+            s->file[page]=0;
             if (!s->dirty[page]) {s->dirty[page]=1;s->queue[s->pending++]=(uint32_t)page;}
         }
     }
@@ -93,6 +103,70 @@ static void mos_segment_mark(void *pointer,size_t bytes,int gpu)
 
 void modelos_strata_host_written(void *pointer,size_t bytes)
 { mos_segment_mark(pointer,bytes,0); }
+
+/* Only read-only model mappings qualify. Mutable/COW mappings and unknown
+ * pointers retain normal data records. Query the current VMA instead of
+ * caching address provenance across unmap/reuse. The model disk is mounted
+ * read-only throughout capture; callers retain their source mapping at this
+ * production memcpy boundary. No file contents are duplicated in the trace. */
+void modelos_strata_host_copied(void *destination,const void *source,size_t bytes)
+{
+    mos_segment_mark(destination,bytes,0);
+    if(bytes<4096 || inside)return;
+    uintptr_t dst=(uintptr_t)destination,src=(uintptr_t)source;
+    if(bytes>UINTPTR_MAX-dst || bytes>UINTPTR_MAX-src)return;
+    int previous=inside;inside=1;
+    pthread_mutex_lock(&lock);
+    int relevant=0;
+    for(unsigned id=1;id<8193;id++) {
+        struct mos_host_segment *s=&mos_segments[id];
+        if(s->bank && dst<s->address+s->bytes && s->address<dst+bytes){relevant=1;break;}
+    }
+    pthread_mutex_unlock(&lock);
+    if(!relevant){inside=previous;return;}
+    FILE *maps_file=fopen("/proc/self/maps","r");
+    char line[2048],path[1024]={0},permissions[5];
+    uint64_t file_offset=0;
+    if(maps_file) {
+        while(fgets(line,sizeof(line),maps_file)) {
+            unsigned long long lo,hi,offset;
+            int consumed=0;
+            if(sscanf(line,"%llx-%llx %4s %llx %*s %*s %n",&lo,&hi,permissions,&offset,&consumed)!=4)continue;
+            if(src<lo || src>=hi || bytes>hi-src || permissions[0]!='r' || permissions[1]=='w')continue;
+            char *name=line+consumed;
+            name[strcspn(name,"\n")]=0;
+            if(strncmp(name,"/model/",7) && strcmp(name,"/var/tmp/modelos-disk-tier/pack-9b70ad3f.raw"))break;
+            if(strlen(name)>=sizeof(path))break;
+            strcpy(path,name);file_offset=offset+src-lo;break;
+        }
+        fclose(maps_file);
+    }
+    if(!path[0]){inside=previous;return;}
+    struct stat st;
+    if(stat(path,&st) || st.st_size<0 || file_offset>(uint64_t)st.st_size ||
+       bytes>(uint64_t)st.st_size-file_offset){inside=previous;return;}
+    pthread_mutex_lock(&lock);
+    unsigned file=0;
+    for(unsigned i=0;i<mos_file_count;i++)
+        if(!strcmp(path,mos_files[i].path) && (uint64_t)st.st_size==mos_files[i].bytes){file=i+1;break;}
+    if(!file) {
+        if(mos_file_count>=128)_exit(211);
+        unsigned i=mos_file_count++;
+        strcpy(mos_files[i].path,path);mos_files[i].bytes=(uint64_t)st.st_size;file=i+1;
+        event(46,next_seq(),file,(uint64_t)st.st_size,0,0,0,path,strlen(path));
+    }
+    for(unsigned id=1;id<8193;id++) {
+        struct mos_host_segment *s=&mos_segments[id];
+        if(!s->bank || dst>=s->address+s->bytes || s->address>=dst+bytes)continue;
+        size_t first=dst>s->address?(dst-s->address+4095)/4096:0;
+        size_t last=(dst+bytes<s->address+s->bytes?dst+bytes-s->address:s->bytes)/4096;
+        for(size_t page=first;page<last;page++) {
+            s->file[page]=file;
+            s->file_offset[page]=file_offset+s->address+page*4096-dst;
+        }
+    }
+    pthread_mutex_unlock(&lock);inside=previous;
+}
 
 /* DirectFile and the pack loader already read into the engine's buffers. The
  * libc return is the publication point, including writes performed by read(2)
@@ -131,11 +205,15 @@ static void mos_segment_page(uint64_t id,size_t page,uint64_t seq,int full)
         event(9,seq,s->address+offset,n,id,-1,ENODATA,NULL,0);
         _exit(206); /* A source write annotation is missing. */
     }
-    if (full) {
+    if(s->file[page]) {
+        uint64_t reference[2]={s->file_offset[page],hash};
+        event(47,seq,s->address+offset,id,offset,s->file[page],0,reference,sizeof(reference));
+        mos_segment_reference_pages++;mos_segment_reference_bytes+=n;
+    } else if (full) {
         unsigned nonzero=0;for(unsigned i=0;i<n;i++)nonzero|=data[i];
-        if (nonzero) event(8,seq,s->address+offset,id,offset,0,0,data,n);
+        if (nonzero) {event(8,seq,s->address+offset,id,offset,0,0,data,n);mos_segment_payload_bytes+=n;}
         else event(19,seq,s->address+offset,id,offset,n,0,NULL,0);
-    } else event(23,seq,s->address+offset,id,offset,0,0,data,n);
+    } else {event(23,seq,s->address+offset,id,offset,0,0,data,n);mos_segment_payload_bytes+=n;}
     s->known[page]=1;s->hash[page]=hash;
 }
 
@@ -249,7 +327,7 @@ void modelos_strata_graph_key(void *graph,const int *key,size_t count,const char
     unsigned char bytes[2304];
     size_t name=strlen(phase);
     if(count>512 || name>256 || count*sizeof(int)+name>sizeof(bytes))_exit(210);
-    memcpy(bytes,key,count*sizeof(int));
+    if(count)memcpy(bytes,key,count*sizeof(int));
     memcpy(bytes+count*sizeof(int),phase,name);
     int previous=inside;inside=1;pthread_mutex_lock(&lock);
     event(44,next_seq(),(uintptr_t)graph,count,name,0,0,bytes,count*sizeof(int)+name);
@@ -293,4 +371,11 @@ void modelos_strata_segment_stats(uint64_t *values)
 {
     values[0]=mos_segment_bank_bytes;values[1]=mos_segment_shadow_peak;
     values[2]=mos_segment_journal_pages;values[3]=mos_segment_checkpoint_pages;
+}
+
+void modelos_strata_reference_stats(uint64_t *values)
+{
+    values[0]=mos_segment_reference_pages;
+    values[1]=mos_segment_reference_bytes;
+    values[2]=mos_segment_payload_bytes;
 }

@@ -29,11 +29,11 @@ def config_signature(config):
  args=config['args']
  def value(flag,default):return args[args.index(flag)+1] if flag in args else default
  b=value('--ram-budget','auto')
- return (str(float(b)) if b!='auto' else b,value('--batch','4'),value('--batch-max-context','65536'),value('--max-context','262144'),config.get('planner_ssd_gbps'),config.get('unbuffered_load'))
+ return (str(float(b)) if b!='auto' else b,value('--batch','4'),value('--batch-max-context','65536'),value('--max-context','262144'),config.get('planner_ssd_gbps'),config.get('unbuffered_load'),value('--prefill','auto'))
 def expected_signature(extra):
  def value(flag,default):return extra[extra.index(flag)+1] if flag in extra else default
  b=value('--ram-budget','auto')
- return (str(float(b)) if b!='auto' else b,value('--slots','4'),value('--slot-context','65536'),value('--context','262144'),float(value('--ssd-gbps',0)) or None,int(value('--unbuffered',-1)) if '--unbuffered' in extra else None)
+ return (str(float(b)) if b!='auto' else b,value('--slots','4'),value('--slot-context','65536'),value('--context','262144'),float(value('--ssd-gbps',0)) or None,int(value('--unbuffered',-1)) if '--unbuffered' in extra else None,value('--prefill','auto'))
 def local_run(path):
  try:return json.loads((path/'guest.json').read_text())['disk_backing']==str(disk)
  except (FileNotFoundError,KeyError,json.JSONDecodeError):return False
@@ -91,7 +91,8 @@ if not qualified:raise SystemExit('No complete 2048/16 C4 cohort within bounded 
 # virtio advertises a rotational disk, so the production planner assumes
 # 0.15 GB/s. The local measured busy-time rate is about 2.76 GB/s. Test only
 # existing engine knobs, one at a time, against the current best profile.
-for suffix,change in (('ssd2.76',['--ssd-gbps','2.76']),('direct',['--unbuffered','1'])):
+for suffix,change in (('ssd2.76',['--ssd-gbps','2.76']),('direct',['--unbuffered','1']),
+                      ('prefill2048',['--prefill','2048'])):
  _,parent,prior=max(qualified)
  trial=prior+change
  p,c=cell(parent+'-'+suffix,trial,2048,4)
