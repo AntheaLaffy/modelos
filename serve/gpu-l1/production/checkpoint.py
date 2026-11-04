@@ -24,7 +24,7 @@ def execute(job):
   result['stage']='three fresh restore guests';cold.save(job/'progress.json',result)
   for repeat in range(3):
    (job/'checkpoint-mode').write_text('restore\n');config['checkpoint_activity']='official CUDA/CRIU restore in fresh guest '+str(repeat)
-   for path in (Path(config['tier'])/'checkpoint').iterdir():
+   for path in (Path(config['tier'])/config['checkpoint_name']).iterdir():
     if path.is_file():
      with path.open('rb')as stream:os.posix_fadvise(stream.fileno(),0,0,os.POSIX_FADV_DONTNEED)
    result['rows']+=cold.guest(job,config,'linux',repeat,False);cold.save(job/'progress.json',result)
@@ -45,11 +45,13 @@ def submit(args):
   revision=subprocess.check_output(['git','rev-parse','HEAD'],cwd=REPO,text=True).strip();source=job/'source';source.mkdir()
   archive=subprocess.Popen(['git','archive',revision,'serve'],cwd=REPO,stdout=subprocess.PIPE);subprocess.run(['tar','-xf','-','-C',str(source)],stdin=archive.stdout,check=True);archive.stdout.close();assert archive.wait()==0
   config=json.loads((base/'job.json').read_text());config.update(source_commit=revision,checkpoint=True,mapped_snapshot_trial=False)
+  config['checkpoint_name']=job.name
   if args.reuse_checkpoint:
    origin=args.reuse_checkpoint.resolve();capture=json.loads((origin/'linux--1-cold-loader/checkpoint-result.json').read_text())
-   assert capture['pass_']and(Path(config['tier'])/'checkpoint/inventory.img').is_file()
+   config['checkpoint_name']=json.loads((origin/'job.json').read_text()).get('checkpoint_name','checkpoint')
+   assert capture['pass_']and(Path(config['tier'])/config['checkpoint_name']/'inventory.img').is_file()
    config['checkpoint_source']=str(origin)
-  else:assert not(Path(config['tier'])/'checkpoint').exists(),'Keep only one checkpoint; remove an owned rejected one before retry'
+  else:assert not(Path(config['tier'])/config['checkpoint_name']).exists(),'Keep only one checkpoint; remove an owned rejected one before retry'
   for name in ['tmp','home']:(job/name).mkdir()
   shutil.copytree(base/'config',job/'config');shutil.copyfile(base/'cold-observer.so',job/'cold-observer.so');(job/'library').symlink_to(base/'library',target_is_directory=True);cold.save(job/'job.json',config)
   cold.prepare_init(job,source,'checkpoint-guest.py')

@@ -4,7 +4,7 @@ from pathlib import Path
 job=Path(sys.argv[1]);run=Path(sys.argv[2]);config=json.loads((job/'job.json').read_text())
 mode=(job/'checkpoint-mode').read_text().strip();source=job/'source/serve';python='/workspaces/venvs/perf-sglang/bin/python'
 tools=Path('/workspaces/serve/checkpoint-tools');criu=tools/'source/criu/criu';plugins=tools/'root/usr/libexec/criu';checkpoint=tools/'root/usr/bin/cuda-checkpoint'
-images=Path('/run/modelos-tier/checkpoint');result=dict(pass_=False,mode=mode,stage='tool setup')
+images=Path('/run/modelos-tier')/config.get('checkpoint_name','checkpoint');result=dict(pass_=False,mode=mode,stage='tool setup')
 os.sched_setaffinity(0,{3})
 env=dict(os.environ,TMPDIR=str(job/'tmp'),PATH=f'{tools}/root/usr/bin:/usr/sbin:/usr/bin:/sbin:/bin',LD_LIBRARY_PATH=f'{tools}/root/usr/lib/x86_64-linux-gnu:/usr/lib:/usr/lib/x86_64-linux-gnu')
 
@@ -45,7 +45,12 @@ try:
   # Open stdio after entering the mount namespace. An inherited regular
   # file carries the parent's mount ID, which CRIU cannot resolve here.
   target_command=['setsid','--',str(checkpoint),'--launch-job',python,str(source/'gpu-l1/generic/capture.py'),str(root)]
-  inner='exec '+shlex.join(target_command)+' </dev/null >'+shlex.quote(str(root/'launcher.log'))+' 2>&1'
+  # Private IPC tmpfs mounts must belong to the captured namespace;
+  # otherwise CRIU treats them as external and fresh guests lack their data.
+  setup=[]
+  for point,options in [('/dev/shm','size=4G,mode=1777'),('/tmp','mode=1777')]:
+   setup+=[['/run/busybox','umount',point],['/run/busybox','mount','-t','tmpfs','-o',options,'tmpfs',point]]
+  inner=' && '.join(shlex.join(command)for command in setup)+' && exec '+shlex.join(target_command)+' </dev/null >'+shlex.quote(str(root/'launcher.log'))+' 2>&1'
   with(root/'namespace.log').open('w')as log:
    process=subprocess.Popen(['unshare','--mount','--pid','--fork','--mount-proc','/bin/bash','-c',inner],env=factory,stdin=subprocess.DEVNULL,stdout=log,stderr=subprocess.STDOUT,preexec_fn=unpin)
    deadline=time.monotonic()+360
