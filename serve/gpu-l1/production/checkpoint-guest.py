@@ -68,9 +68,14 @@ try:
    result.update(pass_=True,image_bytes=sum(p.stat().st_size for p in images.iterdir()if p.is_file()))
  else:
   assert mode=='restore';result['stage']='CRIU restore with official CUDA plugin';assert(images/'inventory.img').exists()
-  mounts=['--external','mnt[perfroot]:/','--external','mnt[workspace]:/workspaces','--external','mnt[disktier]:/run/modelos-tier','--external','mnt[model]:/workspaces/models/qwen3-0.6b/hf']
+  # A non-recursive root bind is the ordinary CRIU container root. Keeping
+  # --root explicit also preserves the mount engine's temporary yard while
+  # it constructs the restored namespace. No filesystem data is copied.
+  rootfs=run/'rootfs';rootfs.mkdir()
+  command(['/run/busybox','mount','--bind','/',rootfs],'rootfs.log',30)
+  mounts=['--external',f'mnt[perfroot]:{rootfs}','--external','mnt[workspace]:/workspaces','--external','mnt[disktier]:/run/modelos-tier','--external','mnt[model]:/workspaces/models/qwen3-0.6b/hf']
   (run/'phase').write_text(result['stage'])
-  command([criu,'restore',*common,*mounts,'--mntns-compat-mode','--restore-detached','--pidfile',run/'restored.pid','-o','restore.log'],'restore-console.log')
+  command([criu,'restore',*common,*mounts,'--mntns-compat-mode','--root',rootfs,'--restore-detached','--pidfile',run/'restored.pid','-o','restore.log'],'restore-console.log')
   (run/'ready-0').touch();deadline=time.monotonic()+60
   while not(run/'done-0').exists():
    assert time.monotonic()<deadline,'Restored HTTP first-token request timed out';time.sleep(.01)
