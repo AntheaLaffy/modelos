@@ -95,6 +95,18 @@ struct image_gpu_mapping { NvU64 va, bytes, offset; NvHandle client,memory; NvU3
 static struct image_gpu_mapping image_gpu_maps[16384];
 static unsigned image_gpu_map_count;
 static __thread unsigned image_auxiliary;
+/* Builder preparation may instantiate/warm existing CUDA graphs. Preserve RM
+ * resources, but omit those warmup publications from the replay program. The
+ * next full checkpoint reestablishes page images and hardware queue cursors. */
+int l1_image_auxiliary(unsigned begin)
+{
+    inside=1;pthread_mutex_lock(&lock);
+    flush_stores();
+    /* Value 2 retains the actual preparation publications in the raw capture,
+     * unlike the observer's own auxiliary DMA (value 1). */
+    event(39,next_seq(),begin?2:0,0,0,0,0,NULL,0);
+    pthread_mutex_unlock(&lock);inside=0;return 0;
+}
 static struct {int fd;NvHandle memory;} image_pending_maps[8192];
 static unsigned image_pending_count;
 static unsigned char image_host_maps[8193];

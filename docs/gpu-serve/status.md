@@ -41,26 +41,30 @@ retires 826/826 requests; Linux retires 1546/1546, with zero live arenas; native
 zero userspace tasks. The latter count includes Linux's three I/O tuning modes.
 
 Accounting uses one additional strictly checked text request per profile,
-excluded from the throughput median. Each cell is **ModelOS / stock SGLang**, in
+excluded from the throughput median. Each cell is **ModelOS / same-kernel Rust Linux / stock SGLang**, in
 **ms per output step**: request totals divided by 128, or by 1 for 512/1 B1.
 It uses the same warm HTTP/SSE TCP boundary and BF16 model. The ModelOS GPU
 clock is valid for all 128/128 steps in every decode profile, and 1/1 in prefill.
 
-| Component, ms/step (M / S) | 128/128 B1 | B4 | B16 | B64 | 512/1 B1 |
+| Component, ms/step (M / L / S) | 128/128 B1 | B4 | B16 | B64 | 512/1 B1 |
 |---|---:|---:|---:|---:|---:|
-| GPU + graph gaps | 1.3119 / 1.4202 | 1.3915 / 1.7345 | 1.5780 / 2.2262 | 2.6239 / 2.7014 | 4.1548 / 10.6075 |
-| Launch/doorbell CPU | 0.0186 / 0.1434 | 0.1234 / 0.1481 | 0.1314 / 0.1541 | 0.1395 / 0.1724 | 0.1963 / 0.9538 |
-| Prefill GPU share (in GPU row) | 0.0146 / 0.0823 | 0.0290 / 0.0778 | 0.0915 / 0.1093 | 0.3270 / 0.3435 | 4.1548 / 10.6075 |
-| CPU↔GPU copy host/API CPU | 0.0013 / 0.0176 | 0.0032 / 0.0184 | 0.0115 / 0.0214 | 0.0448 / 0.0275 | 0.0030 / 0.1664 |
-| Scheduling/admission, backend excluded | 0.0005 / 0.7820 | 0.0012 / 0.8336 | 0.0027 / 0.9382 | 0.0091 / 1.2344 | 0.0056 / 15.4882 |
-| Guest TCP CPU | 0.0031 / 0.0075 | 0.0040 / 0.0211 | 0.0052 / 0.0650 | 0.0097 / 0.2287 | 0.0124 / 0.0887 |
-| NET_RX/TX elapsed | 0.0048 / 0.0073 | 0.0149 / 0.0155 | 0.0136 / 0.0378 | 0.0230 / 0.1541 | 0.0530 / 0.1640 |
-| Gateway/event-loop CPU, token processing excluded | 0.0723 / 0.1081 | 0.1485 / 0.2073 | 0.2692 / 0.5366 | 1.0093 / 1.6896 | 0.3421 / 0.7954 |
-| Tokenizer CPU | 0.0026 / 0.0023 | 0.0063 / 0.0056 | 0.0155 / 0.0201 | 0.0564 / 0.0705 | 0.6596 / 0.9311 |
-| Detokenizer CPU | 0.0307 / 0.0164 | 0.0444 / 0.0291 | 0.0724 / 0.0774 | 0.2590 / 0.2242 | 0.0428 / 0.0770 |
+| GPU + graph gaps | 1.3119 / 1.3119 / 1.4202 | 1.3915 / 1.3850 / 1.7345 | 1.5780 / 1.5802 / 2.2262 | 2.6239 / 2.6419 / 2.7014 | 4.1548 / 4.1536 / 10.6075 |
+| Launch/doorbell CPU | 0.0186 / 0.0032 / 0.1434 | 0.1234 / 0.0040 / 0.1481 | 0.1314 / 0.0035 / 0.1541 | 0.1395 / 0.0040 / 0.1724 | 0.1963 / 0.0213 / 0.9538 |
+| Prefill GPU share (in GPU row) | 0.0146 / 0.0146 / 0.0823 | 0.0290 / 0.0289 / 0.0778 | 0.0915 / 0.0914 / 0.1093 | 0.3270 / 0.3263 / 0.3435 | 4.1548 / 4.1536 / 10.6075 |
+| CPU↔GPU copy host/API CPU | 0.0013 / 0.0012 / 0.0176 | 0.0032 / 0.0025 / 0.0184 | 0.0115 / 0.0030 / 0.0214 | 0.0448 / 0.0083 / 0.0275 | 0.0030 / 0.0189 / 0.1664 |
+| Scheduling/admission, backend excluded | 0.0005 / 0.0052 / 0.7820 | 0.0012 / 0.0088 / 0.8336 | 0.0027 / 0.0162 / 0.9382 | 0.0091 / 0.0142 / 1.2344 | 0.0056 / 0.6152 / 15.4882 |
+| Guest TCP CPU | 0.0031 / 0.0032 / 0.0075 | 0.0040 / 0.0064 / 0.0211 | 0.0052 / 0.0083 / 0.0650 | 0.0097 / 0.0229 / 0.2287 | 0.0124 / 0.0512 / 0.0887 |
+| NET_RX/TX elapsed | 0.0048 / 0.0079 / 0.0073 | 0.0149 / 0.0138 / 0.0155 | 0.0136 / 0.0169 / 0.0378 | 0.0230 / 0.0193 / 0.1541 | 0.0530 / 0.1080 / 0.1640 |
+| Gateway/event-loop CPU, token processing excluded | 0.0723 / 0.0461 / 0.1081 | 0.1485 / 0.1506 / 0.2073 | 0.2692 / 0.3808 / 0.5366 | 1.0093 / 0.8535 / 1.6896 | 0.3421 / 0.5909 / 0.7954 |
+| Tokenizer CPU | 0.0026 / 0.0027 / 0.0023 | 0.0063 / 0.0151 / 0.0056 | 0.0155 / 0.0516 / 0.0201 | 0.0564 / 0.0601 / 0.0705 | 0.6596 / 0.7035 / 0.9311 |
+| Detokenizer CPU | 0.0307 / 0.0218 / 0.0164 | 0.0444 / 0.0465 / 0.0291 | 0.0724 / 0.0890 / 0.0774 | 0.2590 / 0.2385 / 0.2242 | 0.0428 / 0.0564 / 0.0770 |
 
 GPU spans include gaps from first submission to final completion (native
-USERMODE/completion timestamps; stock CUDA events on the forward stream).
+USERMODE/completion timestamps; Linux Rust and stock CUDA events on the forward
+stream). The Linux Rust column is from the already-qualified same-kernel TCP
+control, including its strict token/text checks. These older GPU spans use
+different start/end mechanisms; a common USERMODE-clock backend interval is
+being recorded before attributing their difference to execution or graph gaps.
 Prefill is already part of that span. Host copy time means native BAR memory
 copies or stock CUDA copy API CPU time; the stock service returned no timestamped
 CUPTI DMA records even after successful flush. Its separate DMA duration is

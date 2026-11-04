@@ -8,6 +8,8 @@ from pathlib import Path
 import torch
 
 root=Path(os.environ['MODELOS_FAMILY_CAPTURE']);linux_service=os.environ.get('MODELOS_LINUX_SERVICE')=='1';observer=ctypes.CDLL(None)
+output_dma=os.environ.get('MODELOS_FAMILY_OUTPUT_DMA')=='1'
+dma_samplers={}
 linux_models={}
 if linux_service:
     def retain_model(graph):
@@ -89,7 +91,8 @@ def replay(graph):
     seen.add((phase,key));label=phase+'-g%x'%id(graph)
     torch.cuda.synchronize();observer.l1_checkpoint((label+'-before').encode())
     result=original_replay(graph)
-    torch.cuda.synchronize();observer.l1_checkpoint((label+'-after').encode())
+    torch.cuda.synchronize()
+    if not output_dma:observer.l1_checkpoint((label+'-after').encode())
     pending=(phase,key,label)
     p=programs.setdefault(key,dict(kind=kind,batch=bucket,tokens=batch.input_ids.numel(),graph=id(graph),slots=names,captures=[]))
     if linux_service:p['linux_model_graph']=linux_models[id(graph)]
@@ -140,6 +143,46 @@ def patch_sampler(cls):
     @functools.wraps(original)
     def sample(self,*args,**kwargs):
         global pending,linux_started
+        if pending is not None and output_dma:
+            phase,key,label=pending;pending=None
+            if key not in dma_samplers:
+                # CUDA captures the production sampler and its asynchronous
+                # pinned-host readback. No CE packet or GPU kernel is authored.
+                assert observer.l1_image_auxiliary(1)==0
+                try:
+                    expected=original(self,*args,**kwargs)
+                    host=torch.empty_like(expected,device='cpu',pin_memory=True)
+                    graph=torch.cuda.CUDAGraph(keep_graph=True);stream=torch.cuda.Stream()
+                    with torch.cuda.stream(stream):
+                        with torch.cuda.graph(graph,stream=stream):
+                            sampled=original(self,*args,**kwargs)
+                            host.copy_(sampled,non_blocking=True)
+                    original_replay(graph);torch.cuda.synchronize()
+                    assert torch.equal(sampled,expected),'Production DMA sampler differs'
+                    driver=ctypes.CDLL('libcuda.so.1');address=ctypes.c_uint64()
+                    get=driver.cuMemHostGetDevicePointer_v2
+                    get.argtypes=[ctypes.POINTER(ctypes.c_uint64),ctypes.c_void_p,ctypes.c_uint]
+                    assert get(ctypes.byref(address),ctypes.c_void_p(host.data_ptr()),0)==0
+                    slot=dict(va=address.value,cpu=host.data_ptr(),bytes=host.numel()*host.element_size(),shape=list(host.shape),stride=list(host.stride()),dtype=str(host.dtype),host_pinned=True)
+                    dma_samplers[key]=(graph,sampled,host,slot)
+                finally:assert observer.l1_image_auxiliary(0)==0
+            graph,result,host,slot=dma_samplers[key]
+            torch.cuda.synchronize();observer.l1_checkpoint((label+'-after').encode())
+            original_replay(graph);torch.cuda.synchronize()
+            observer.l1_checkpoint((label+'-sampled').encode())
+            program=programs[key];program['output_dma']=True
+            program['device_output']=tensors(result,'output',2)['output']
+            program['captures'][-1]['output']=slot
+            if linux_service:
+                linux_samplers[key]=(graph,result)
+                program['linux_sampler_graph']=graph.raw_cuda_graph()
+                program['linux_output']=slot
+                if not linux_started:
+                    context=ctypes.c_void_p();driver=ctypes.CDLL('libcuda.so.1')
+                    assert driver.cuCtxGetCurrent(ctypes.byref(context))==0 and context.value
+                    (root/'linux-context.json').write_text(json.dumps(dict(context=context.value)))
+                    threading.Thread(target=linux_wait,args=(context,),daemon=True).start();linux_started=True
+            save();return result
         result=original(self,*args,**kwargs)
         if pending is not None:
             phase,key,label=pending;pending=None

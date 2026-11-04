@@ -9,7 +9,7 @@ struct state_input {NvU32 allocation;NvU64 offset;};
 struct state_gpu_completion {NvU32 allocation;NvU64 offset,source,value;NvU32 reset;};
 /* Optional service accounting. Submission bytes and ordering are unchanged. */
 static struct {
- bool enabled,valid;u64 launch_ns,first_gpu,last_gpu;
+ bool enabled,valid,backend_clock;u64 launch_ns,first_gpu,last_gpu;
  void *timer;
 } state_profile;
 static u64 state_gpu_time(struct l1_context *c)
@@ -187,7 +187,7 @@ static NV_STATUS state_replay_submission(struct l1_context *c,void *source,const
   NvU32 slot=state_put[channel]++%q->entries;
   memcpy_toio((char __iomem *)state_memory[q->fifo_allocation].cpu+q->fifo_offset+8ULL*slot,(char *)source+s->entries_source+8ULL*i,8);
  }
- if(state_profile.enabled){gpu_start=state_gpu_time(c);if(!state_profile.first_gpu)state_profile.first_gpu=gpu_start;}
+ if(state_profile.enabled&&!state_profile.backend_clock){gpu_start=state_gpu_time(c);if(!state_profile.first_gpu)state_profile.first_gpu=gpu_start;}
  wmb();writel(state_put[channel]%q->entries,(char __iomem *)state_memory[q->userd_allocation].cpu+q->userd_offset+0x8c);wmb();
  writel(token,(char __iomem *)c->doorbell+0x90);
  if(state_profile.enabled)state_profile.launch_ns+=ktime_get_ns()-profile_start;
@@ -196,7 +196,7 @@ static NV_STATUS state_replay_submission(struct l1_context *c,void *source,const
  dma_rmb();NvU32 got=readl(completion);
  if(got!=s->completion_value || s->setup)pr_info("IMAGE_SUBMISSION channel=%x entries=%u completion=%u expected=%u setup=%u gpget=%u\n",s->channel,s->entries,got,s->completion_value,s->setup,readl((char __iomem *)state_memory[q->userd_allocation].cpu+q->userd_offset+0x88));
  if(got!=s->completion_value)return NV_ERR_TIMEOUT;
- if(state_profile.enabled){u64 timestamp=readq((char __iomem *)completion+8);state_profile.last_gpu=timestamp;if(timestamp<gpu_start||timestamp-gpu_start>5ULL*NSEC_PER_SEC)state_profile.valid=false;}
+ if(state_profile.enabled&&!state_profile.backend_clock){u64 timestamp=readq((char __iomem *)completion+8);state_profile.last_gpu=timestamp;if(timestamp<gpu_start||timestamp-gpu_start>5ULL*NSEC_PER_SEC)state_profile.valid=false;}
  for(unsigned i=0;i<s->gpu_count;i++){
   const struct state_gpu_completion *g=&state_gpu_completions[s->gpu_first+i];
   void __iomem *counter=(char __iomem *)state_memory[g->allocation].cpu+g->offset;

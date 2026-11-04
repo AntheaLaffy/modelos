@@ -53,7 +53,7 @@ def install(root):
       'enum {'+','.join('GENERIC_'+r for r in ROLES)+',GENERIC_ROLES};',
       'struct generic_slot {unsigned allocation,width;NvU64 offset;unsigned elements;};',
       'struct generic_reset {NvU64 va;unsigned char before[8];};',
-      'struct generic_program {unsigned phase,batch,tokens,first,count,reset_first,resets;struct generic_slot output,inputs[GENERIC_ROLES];};',
+      'struct generic_program {unsigned phase,batch,tokens,first,count,reset_first,resets;struct generic_slot output,device_output,inputs[GENERIC_ROLES];};',
       'static const struct generic_slot generic_table='+bind(table)+';']
     resets=[];programs=[]
     for p in manifest['programs']:
@@ -63,7 +63,7 @@ def install(root):
             value=slot_find(p['slots'],suffixes,prefixes,role in ['IDS','POSITIONS','CACHES','LENGTHS','REQUESTS']or(p['kind']=='decode'and role in ['INDPTR','INDICES','SPLITS']))
             inputs.append(bind(value))
         first=len(resets);resets+=p['resets']
-        programs.append('{%d,%d,%d,%d,%d,%d,%d,%s,{%s}}'%(p['kind']=='decode',p['batch'],p['tokens'],p['first'],p['count'],first,len(p['resets']),bind(p['output']),','.join(inputs)))
+        programs.append('{%d,%d,%d,%d,%d,%d,%d,%s,%s,{%s}}'%(p['kind']=='decode',p['batch'],p['tokens'],p['first'],p['count'],first,len(p['resets']),bind(p['output']),bind(p.get('device_output',p['output'])),','.join(inputs)))
     lines+=['static const struct generic_reset generic_resets[]={'+','.join('{%dULL,{%s}}'%(r['va'],','.join(map(str,bytes.fromhex(r['before']))))for r in resets)+'};',
             'static const struct generic_program generic_programs[]={'+','.join(programs)+'};']
     sys.path.insert(0,str(REPO/'serve/gpu-l1/production'));from split_plan import uniform

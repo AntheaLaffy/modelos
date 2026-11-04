@@ -47,13 +47,15 @@ static CUgraphExec graphs[ARRAY_SIZE(generic_programs)];
 static CUgraphExec sampler_graphs[ARRAY_SIZE(generic_programs)];
 static CUevent event_start,event_end;
 static bool account_enabled;
+static volatile u32 *gpu_timer;
 static int net_account_status;
 static unsigned char *staging;static size_t used;
 static bool bar_writable[ARRAY_SIZE(linux_bar)];
 static unsigned bar_mode,bar_available;
 static void *bar_pointer(u64 address,size_t bytes,unsigned direction){if(!(bar_mode&direction))return NULL;for(unsigned i=0;i<ARRAY_SIZE(linux_bar);i++)if(bar_writable[i]&&address>=linux_bar[i].device&&address-linux_bar[i].device<=linux_bar[i].bytes&&bytes<=linux_bar[i].bytes-(address-linux_bar[i].device))return(void *)(uintptr_t)(linux_bar[i].cpu+address-linux_bar[i].device);return NULL;}
-static u64 gpu_phase_ns[2],phase_ns[2],copy_ns,output_ns,submit_ns,gpu_ns,calls[2],core_ns,tcp_ns;
+static u64 gpu_phase_ns[2],phase_ns[2],copy_ns,output_ns,submit_ns,gpu_ns,gpu_valid,calls[2],core_ns,tcp_ns;
 static u64 now(void){struct timespec t;clock_gettime(CLOCK_MONOTONIC,&t);return (u64)t.tv_sec*1000000000+t.tv_nsec;}
+static u64 gpu_time(void){if(!gpu_timer)return 0;u32 high,low,again;do{high=gpu_timer[0x84/4];low=gpu_timer[0x80/4];again=gpu_timer[0x84/4];}while(high!=again);return((u64)(high&0x1fffffff)<<32)|(low&0xffffffe0);}
 #define ktime_get_ns now
 static u64 cpu_time(void){struct timespec t;clock_gettime(CLOCK_THREAD_CPUTIME_ID,&t);return (u64)t.tv_sec*1000000000+t.tv_nsec;}
 #define ACCOUNT_CORE(name,...) ({u64 start_=account_enabled?now():0;int result_=(name)(__VA_ARGS__);if(start_)core_ns+=now()-start_;result_;})
@@ -75,16 +77,17 @@ static void writel(u32 value,void *target){memcpy_toio(target,&value,4);}
 static void *generic_pointer(const struct generic_slot *slot){return (void *)(uintptr_t)slot->offset;}
 static int linux_execute(const struct generic_program *program,unsigned phase,unsigned count,u32 *out){
  __asm__ volatile("sfence":::"memory");
- u64 start=now();if(account_enabled)CUDA(p_cuEventRecord(event_start,stream));u64 submit=now();
+ u64 start=now(),gpu_begin=account_enabled?gpu_time():0;
+ if(account_enabled&&!gpu_timer)CUDA(p_cuEventRecord(event_start,stream));u64 submit=now();
  CUDA(p_cuGraphLaunch(graphs[program->first],stream));submit_ns+=now()-submit;
  if(sampler_graphs[program->first]){submit=now();CUDA(p_cuGraphLaunch(sampler_graphs[program->first],stream));submit_ns+=now()-submit;}
- if(account_enabled)CUDA(p_cuEventRecord(event_end,stream));size_t at=(used+63)&~63ULL;
+ if(account_enabled&&!gpu_timer)CUDA(p_cuEventRecord(event_end,stream));size_t at=(used+63)&~63ULL;
  assert(at+program->output.width*count<(8UL<<20));
- u64 copy_start=account_enabled?now():0;void *bar=bar_pointer(program->output.offset,program->output.width*count,2);
+ u64 copy_start=account_enabled?now():0;void *bar=linux_host_outputs[program->first]?(void *)(uintptr_t)linux_host_outputs[program->first]:bar_pointer(program->output.offset,program->output.width*count,2);
  if(!bar)CUDA(p_cuMemcpyDtoHAsync_v2(staging+at,program->output.offset,program->output.width*count,stream));
  if(account_enabled)output_ns+=now()-copy_start;
  sync_stream();
- if(account_enabled){float elapsed;CUDA(p_cuEventElapsedTime(&elapsed,event_start,event_end));gpu_ns+=(u64)(elapsed*1000000);gpu_phase_ns[phase]+=(u64)(elapsed*1000000);}
+ if(account_enabled){u64 elapsed;if(gpu_timer)elapsed=gpu_time()-gpu_begin;else{float ms;CUDA(p_cuEventElapsedTime(&ms,event_start,event_end));elapsed=(u64)(ms*1000000);}if(elapsed&&elapsed<5000000000ULL){gpu_ns+=elapsed;gpu_phase_ns[phase]+=elapsed;gpu_valid++;}}
  phase_ns[phase]+=now()-start;calls[phase]++;
  const volatile void *result=bar?bar:staging+at;u64 read_start=account_enabled?now():0;
  for(unsigned i=0;i<count;i++){out[i]=program->output.width==8?((const volatile u64 *)result)[i]:((const volatile u32 *)result)[i];if(out[i]>=151936)return -EIO;}
@@ -116,6 +119,8 @@ static int prepare(CUcontext context){
  CUDA(p_cuMemHostAlloc((void **)&staging,8UL<<20,0));CUDA(p_cuEventCreate(&event_start,0));CUDA(p_cuEventCreate(&event_end,0));
  unsigned mapped=0;for(unsigned i=0;i<ARRAY_SIZE(linux_bar);i++){uintptr_t begin=linux_bar[i].cpu&~4095ULL,end=(linux_bar[i].cpu+linux_bar[i].bytes+4095)&~4095ULL;bar_writable[i]=mprotect((void *)begin,end-begin,PROT_READ|PROT_WRITE)==0;mapped+=bar_writable[i];}
  bar_available=mapped;printf("LINUX_BAR_METADATA ranges=%u total=%zu userspace_stock_driver=1\n",mapped,ARRAY_SIZE(linux_bar));
+ if(LINUX_GPU_TIMER&&!mprotect((void *)(uintptr_t)LINUX_GPU_TIMER,0x10000,PROT_READ|PROT_WRITE)){gpu_timer=(void *)(uintptr_t)LINUX_GPU_TIMER;if(!gpu_time())gpu_timer=NULL;}
+ printf("LINUX_GPU_CLOCK usermode=%u common_backend_interval=%u\n",!!gpu_timer,!!gpu_timer);
  for(unsigned i=0;i<ARRAY_SIZE(generic_programs);i++){
   CUgraph graph;CUgraphNode model,sampler;CUDA(p_cuGraphCreate(&graph,0));
   CUresult joined=p_cuGraphAddChildGraphNode(&model,graph,NULL,0,(CUgraph)(uintptr_t)linux_graphs[i][0]);
@@ -154,8 +159,8 @@ int modelos_linux_serve(void *context){
    if(c->active){if(h->op==2)for(unsigned j=0;j<c->count;j++)if(c->alive[j]&&c->ids[j]==h->id)mos_cancel(c->session,c->handles[j]);c->have=0;continue;}
    if(h->op==5){c->persistent=true;frame(c->fd,17,h->id,0);c->have=0;continue;}
    if(h->op==10&&h->arg<=3){struct mos_accounting stats;mos_stats(&stats);if(stats.live){frame(c->fd,19,h->id,EBUSY);}else{bar_mode=h->arg;frame(c->fd,17,h->id,bar_available);}close_client(c);continue;}
-   if(h->op==8&&h->arg<=1){account_enabled=h->arg;if(account_enabled){memset(phase_ns,0,sizeof(phase_ns));memset(gpu_phase_ns,0,sizeof(gpu_phase_ns));memset(calls,0,sizeof(calls));copy_ns=output_ns=submit_ns=gpu_ns=core_ns=tcp_ns=0;net_account_status=modelos_account_net_start();}frame(c->fd,17,h->id,0);close_client(c);continue;}
-   if(h->op==7){uint64_t net=0,net_events=0;if(!net_account_status)net_account_status=modelos_account_net_read(&net,&net_events);u64 data[16]={2,calls[0],calls[1],phase_ns[0],phase_ns[1],copy_ns,output_ns,submit_ns,gpu_ns,calls[0]+calls[1],core_ns,tcp_ns,net,!net_account_status,gpu_phase_ns[0],gpu_phase_ns[1]};frame(c->fd,18,h->id,ARRAY_SIZE(data));writeall(c->fd,data,sizeof(data));close_client(c);continue;}
+   if(h->op==8&&h->arg<=1){account_enabled=h->arg;if(account_enabled){memset(phase_ns,0,sizeof(phase_ns));memset(gpu_phase_ns,0,sizeof(gpu_phase_ns));memset(calls,0,sizeof(calls));copy_ns=output_ns=submit_ns=gpu_ns=gpu_valid=core_ns=tcp_ns=0;net_account_status=modelos_account_net_start();}frame(c->fd,17,h->id,0);close_client(c);continue;}
+   if(h->op==7){uint64_t net=0,net_events=0;if(!net_account_status)net_account_status=modelos_account_net_read(&net,&net_events);u64 data[16]={gpu_timer?3:2,calls[0],calls[1],phase_ns[0],phase_ns[1],copy_ns,output_ns,submit_ns,gpu_ns,gpu_valid,core_ns,tcp_ns,net,!net_account_status,gpu_phase_ns[0],gpu_phase_ns[1]};frame(c->fd,18,h->id,ARRAY_SIZE(data));writeall(c->fd,data,sizeof(data));close_client(c);continue;}
    if(h->op==3){struct mos_accounting a;struct mos_prefix_stats p;mos_stats(&a);mos_prefix_stats(&p);u64 data[]={a.live,0,a.admitted,a.released,a.peak,tasks(),a.steps,p.hits,p.publishes,p.skipped_tokens};frame(c->fd,18,h->id,a.live);writeall(c->fd,data,sizeof(data));close_client(c);continue;}
    if(h->op==4){ret=mos_stop();frame(c->fd,ret?19:17,h->id,ret?-ret:0);if(!ret)stop=true;close_client(c);continue;}
    if(h->op==9){

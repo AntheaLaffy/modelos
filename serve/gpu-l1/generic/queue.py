@@ -1,0 +1,73 @@
+#!/usr/bin/env python3
+"""Queue one immutable production DMA/control milestone; never wait for a GPU."""
+import argparse,datetime,fcntl,json,os,shutil,subprocess,sys
+from pathlib import Path
+
+HERE=Path(__file__).resolve().parent
+REPO=HERE.parents[2]
+WORKSPACE=Path('/workspaces/serve')
+PYTHON='/workspaces/venvs/perf-sglang/bin/python'
+
+def save(path,value):
+    temporary=path.with_suffix('.next');temporary.write_text(json.dumps(value,indent=2)+'\n');temporary.replace(path)
+
+def stamp():return datetime.datetime.now(datetime.timezone.utc).isoformat()
+
+def run(job):
+    config=json.loads((job/'job.json').read_text());result=dict(start=stamp(),pass_=False,stage='paired DMA capture/control')
+    save(job/'running.json',result)
+    try:
+        command=[PYTHON,str(HERE/'stock-http.py'),'--corpus',config['corpus'],'--config',str(job/'config'),'--reference-cache',config['reference_cache'],'--text-reference',config['text_reference'],'--linux-image',str(job/'image'),'--output',str(job/'record')]
+        subprocess.run(command,check=True)
+        result['stage']='native BAR-read control on the same DMA image'
+        save(job/'running.json',result)
+        subprocess.run([PYTHON,str(HERE.parent/'production/run.py'),'--root',str(job/'image'),'--batches','1','4','16','32','64','--shape','ledger','--gate-shape','--repeats','3','--bar-output-control'],check=True)
+        # Only scalar summaries go to the marker; raw requests stay in job/.
+        import statistics
+        def rates(path):
+            data=json.loads(path.read_text());assert data['pass'],(path,data.get('error'))
+            groups={}
+            for row in data['samples']:
+                key=f"{row['input_len']}/{row['output_len']} B{row['batch_size']}"
+                groups.setdefault(key,[]).append(row['full_tokens_per_second'])
+            return data,{key:statistics.median(values)for key,values in groups.items()}
+        linux,lr=rates(next((job/'image').glob('linux-run-*/result.json')))
+        native=[rates(p)for p in sorted((job/'image').glob('run-*/result.json'))]
+        dma,dr=next((d,r)for d,r in native if not d.get('bar_output_control'))
+        bar,br=next((d,r)for d,r in native if d.get('bar_output_control'))
+        result.update(pass_=True,stage='complete',boundary=dma['boundary'],precision='BF16',pairs={key:dict(modelos_dma=dr[key],linux=lr[key],modelos_bar_control=br[key])for key in dr},gates=dict(modelos_dma=dma['gate_tokens'],linux=linux['gate_tokens'],bar_control=bar['gate_tokens']),common_gpu_clock=all(len(engine.get('accounting',[]))==5 for engine in [dma,linux])and all(row['version']==3 and row['gpu_valid_calls']==row['prefill_calls']+row['decode_calls']for engine in [dma,linux]for row in engine['accounting']))
+    except BaseException as error:result['error']=repr(error)
+    finally:
+        result['end']=stamp();save(job/'done.json',result)
+    return 0 if result['pass_']else 1
+
+def submit(args):
+    job=args.output.resolve();assert job.is_relative_to(WORKSPACE),'Job data must stay in the serve PVC area'
+    # The child inherits this file description, so the lane has at most one
+    # queued/running job, including while blocked in the shared GPU flock.
+    with (WORKSPACE/'queue.lock').open('a')as guard:
+        fcntl.flock(guard,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        job.mkdir(parents=True,exist_ok=False);source=job/'source';source.mkdir()
+        archive=subprocess.Popen(['git','archive','HEAD','serve'],cwd=REPO,stdout=subprocess.PIPE)
+        subprocess.run(['tar','-xf','-','-C',str(source)],stdin=archive.stdout,check=True);archive.stdout.close();assert archive.wait()==0
+        config=job/'config';config.mkdir();shutil.copyfile(args.config/'command.json',config/'command.json')
+        fixture=json.loads((args.config/'requests.json').read_text());fixture['family_output_dma']=True;save(config/'requests.json',fixture)
+        data=dict(queued=stamp(),corpus=str(args.corpus.resolve()),reference_cache=str(args.reference_cache.resolve()),text_reference=str(args.text_reference.resolve()))
+        for key in ['corpus','reference_cache','text_reference']:assert Path(data[key]).is_file(),key
+        save(job/'job.json',data)
+        env=dict(os.environ,TMPDIR=str(job/'tmp'),HOME=str(job/'home'),CARGO_HOME=str(WORKSPACE/'cargo-home'),PYTHONDONTWRITEBYTECODE='1')
+        for name in ['tmp','home']:(job/name).mkdir()
+        toolchain=WORKSPACE/'toolchain';lib=toolchain/'usr/lib/x86_64-linux-gnu'
+        env.update(PATH=f'{toolchain}/usr/lib/llvm-19/bin:{toolchain}/usr/bin:/usr/local/cargo/bin:/usr/bin:/bin',LD_LIBRARY_PATH=str(lib),C_INCLUDE_PATH=f'{toolchain}/usr/include:{toolchain}/usr/include/x86_64-linux-gnu',LIBRARY_PATH=str(lib),PKG_CONFIG_PATH=str(lib/'pkgconfig'))
+        with (job/'job.log').open('wb')as log:
+            child=subprocess.Popen(['flock','/workspaces/gpu.lock',PYTHON,str(source/'serve/gpu-l1/generic/queue.py'),'run',str(job)],env=env,stdin=subprocess.DEVNULL,stdout=log,stderr=subprocess.STDOUT,cwd=source,start_new_session=True,pass_fds=(guard.fileno(),))
+        save(job/'queued.json',dict(data,pid=child.pid,marker=str(job/'done.json')))
+        print(json.dumps(dict(pid=child.pid,marker=str(job/'done.json'))),flush=True)
+
+if __name__=='__main__':
+    p=argparse.ArgumentParser(description=__doc__);s=p.add_subparsers(dest='action',required=True)
+    q=s.add_parser('submit');q.add_argument('--output',type=Path,required=True);q.add_argument('--config',type=Path,required=True);q.add_argument('--corpus',type=Path,required=True);q.add_argument('--reference-cache',type=Path,required=True);q.add_argument('--text-reference',type=Path,required=True)
+    r=s.add_parser('run');r.add_argument('job',type=Path)
+    a=p.parse_args()
+    if a.action=='run':raise SystemExit(run(a.job))
+    submit(a)

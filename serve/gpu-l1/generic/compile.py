@@ -54,7 +54,11 @@ def main():
             assert current,(key,'no submissions')
             if merged is None:merged=streams
             else:
-                assert streams['channels']==merged['channels'],'Program channels differ; need a channel union'
+                channels={c['handle']:c for c in merged['channels']}
+                for channel in streams['channels']:
+                    assert channel['handle']not in channels or channels[channel['handle']]==channel,'Channel binding changed'
+                    channels[channel['handle']]=channel
+                merged['channels']=list(channels.values())
                 merged['resources']=max((merged['resources'],streams['resources']),key=len)
             for s in streams['setup_updates']:setup[s['seq']]=s
             for reset in streams['counter_resets']:resets[reset['va']]=reset

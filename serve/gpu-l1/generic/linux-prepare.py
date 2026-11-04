@@ -14,6 +14,9 @@ def prepare(image,worker,out):
     recorded=json.loads((image/'capture/image.json').read_text())
     cpu_maps=list(recorded.get('final_cpu_mappings',recorded['cpu_mappings']).values())
     gpu_maps=recorded.get('final_gpu_mappings',recorded['checkpoints'][-1]['gpu_mappings'])
+    resources=json.loads((image/'capture/streams.json').read_text())['resources']
+    timers={r['handle']for r in resources if r['cls']==0xc661 and not any(bytes.fromhex(r['params']))}
+    timer=next((m['cpu']for m in cpu_maps if m.get('memory')in timers and m['bytes']>=0x88),0)
     # The recorder already owns ordinary stock-driver CPU BAR aliases. Linux
     # can use those too: API-copy overhead alone must not become an OS result.
     bar=[]
@@ -40,7 +43,9 @@ def prepare(image,worker,out):
             prefixes=['batch.']if program['kind']=='prefill'and role in ['IDS','POSITIONS','CACHES','LENGTHS','REQUESTS','EXTEND_LENGTHS','EXTEND_OFFSETS','PREFIX_LENGTHS']else['buffers.']if role in ['IDS','POSITIONS','CACHES','LENGTHS','REQUESTS']else['attention.','runner.attn_backend.']
             inputs.append(bind(layout.slot_find(program['slots'],suffixes,prefixes,role in ['IDS','POSITIONS','CACHES','LENGTHS','REQUESTS']or(program['kind']=='decode'and role in ['INDPTR','INDICES','SPLITS']))))
         lines.append('{%d,%d,%d,%d,%s,{%s}},'%(program['kind']=='decode',program['batch'],program['tokens'],index,bind(program['linux_output']),','.join(inputs)))
-    lines+=['};','static const NvU64 linux_graphs[][2]={'+','.join('{%dULL,%dULL}'%(p['linux_model_graph'],p['linux_sampler_graph'])for p in programs)+'};',
+    lines+=['};','#define LINUX_GPU_TIMER %dULL'%timer,
+      'static const NvU64 linux_host_outputs[]={'+','.join(str(p['linux_output'].get('cpu',0))+'ULL'for p in programs)+'};',
+      'static const NvU64 linux_graphs[][2]={'+','.join('{%dULL,%dULL}'%(p['linux_model_graph'],p['linux_sampler_graph'])for p in programs)+'};',
       'static const struct {NvU64 device,cpu,bytes;} linux_bar[]={'+','.join('{%dULL,%dULL,%dULL}'%row for row in bar)+'};']
     import sys
     sys.path.insert(0,str(HERE.parent/'production'));from split_plan import uniform

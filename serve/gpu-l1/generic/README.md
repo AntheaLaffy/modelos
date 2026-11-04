@@ -118,3 +118,40 @@ on the same core, without a receiver-kthread handoff. It drains pending accepts
 before GPU progress and shuts down the read side before retiring a socket.
 The threaded transport remains the default; this switch changes no GPU payload
 or graph, and must be measured against the same-kernel Linux control.
+
+## DMA and common-clock milestone
+
+The accounting table now includes the qualified Rust/Linux control as M / L / S.
+The old M and L GPU spans have different endpoints. New accounting version 3
+uses the same retained BAR0 USERMODE clock around the complete backend call on
+both systems, including publication, graph gaps and completion polling, before
+CPU output consumption. Linux falls back to version 2 CUDA events if its stock
+mapping cannot expose that timer; the job marker reports this explicitly.
+These spans overlap launch CPU time and are not pure arithmetic durations.
+
+A builder fixture can set `family_output_dma: true`. CUDA captures the existing
+production sampler plus `Tensor.copy_(..., non_blocking=True)` into pinned host
+memory. ModelOS restores the observed graph, allocations and original GPU VAs;
+its CPU consumes the host slot after recorded GPU completion. The matching
+Linux service uses the very same sampler/readback graph and host slot. Builder
+warmup publications are preserved in the raw recording and excluded from the
+replay program. Unsupported copy-engine completion/setup formats must fail in
+the generic tool rather than fall back to hand-built packets or BAR output.
+This path is experimental until its complete text TCP milestone succeeds.
+
+Queue it without waiting for the shared GPU:
+
+```sh
+python3 serve/gpu-l1/generic/queue.py submit --output /workspaces/serve/JOB \
+  --config CONFIG --corpus TEXT_CORPUS --reference-cache WORKER_CACHE \
+  --text-reference TUNED_ORACLE
+```
+
+The submitter freezes committed source, guards against another serve job, then
+starts one `flock /workspaces/gpu.lock` job. It measures Linux and native DMA,
+then the native BAR-read control with the same graph and pinned-host DMA still
+present; this last comparison isolates CPU output consumption. Every run uses
+the same SGLang text HTTP/SSE client, full shape matrix and strict worker/token/
+text/lifetime gates. `JOB/done.json` is written on success or failure, with
+per-shape tok/s pairs and whether a common GPU clock was available. The worker
+never promotes an image. All job data stays on the PVC outside Git.

@@ -5,6 +5,9 @@
 static struct l1_context generic_context;
 static void *generic_payload;
 static bool generic_ready;
+static bool generic_bar_output;
+static int __init generic_bar_arg(char *s){generic_bar_output=!strcmp(s,"1");return 1;}
+__setup("modelos_generic_bar_output=",generic_bar_arg);
 static unsigned generic_first;
 static u32 generic_owner[GENERIC_SLOTS],generic_prompts[GENERIC_SLOTS][GENERIC_MAX_PROMPT];
 static NvU64 generic_values[GENERIC_MAX_TOKENS],generic_positions[GENERIC_MAX_TOKENS],generic_caches[GENERIC_MAX_TOKENS];
@@ -97,6 +100,7 @@ static int generic_execute(unsigned phase,unsigned count,const struct mos_work *
  }
 #undef WRITE
  wmb();u64 start=ktime_get_ns();
+ u64 gpu_start=generic_accounting?state_gpu_time(&generic_context):0;
  if(generic_accounting){state_profile.first_gpu=state_profile.last_gpu=0;state_profile.valid=true;}
  for(unsigned r=0;r<p->resets;r++){
   const struct generic_reset *reset=&generic_resets[p->reset_first+r];
@@ -111,11 +115,12 @@ static int generic_execute(unsigned phase,unsigned count,const struct mos_work *
  }
  u64 elapsed=ktime_get_ns()-start;generic_calls[phase][p->batch]++;
  if(phase)generic_decode_ns+=elapsed;else generic_prefill_ns+=elapsed;
- if(generic_accounting){generic_account[1+phase]++;if(state_profile.valid&&state_profile.first_gpu&&state_profile.last_gpu>=state_profile.first_gpu){generic_account[8]+=state_profile.last_gpu-state_profile.first_gpu;generic_account[14+phase]+=state_profile.last_gpu-state_profile.first_gpu;generic_account[9]++;}}
+ if(generic_accounting){u64 gpu_end=state_gpu_time(&generic_context);generic_account[1+phase]++;if(gpu_start&&gpu_end>=gpu_start&&gpu_end-gpu_start<5ULL*NSEC_PER_SEC){generic_account[8]+=gpu_end-gpu_start;generic_account[14+phase]+=gpu_end-gpu_start;generic_account[9]++;}}
  if(generic_accounting&&generic_account[1]+generic_account[2]==1&&!generic_account[9])pr_info("IMAGE_PROFILE_TIMER_INVALID first=%llu last=%llu mapped=%u\n",state_profile.first_gpu,state_profile.last_gpu,!!state_profile.timer);
  u64 output_start=generic_accounting?ktime_get_ns():0;
+ const struct generic_slot *output=generic_bar_output?&p->device_output:&p->output;
  for(unsigned row=0;row<count;row++){
-  out[row]=p->output.width==8?readq(generic_pointer(&p->output)+8*row):readl(generic_pointer(&p->output)+4*row);
+  out[row]=output->width==8?readq(generic_pointer(output)+8*row):readl(generic_pointer(output)+4*row);
   if(out[row]>=151936)return -EIO;
  }
  if(generic_accounting){generic_account[6]+=ktime_get_ns()-output_start;generic_account[3+phase]+=ktime_get_ns()-start;}
@@ -124,8 +129,8 @@ static int generic_execute(unsigned phase,unsigned count,const struct mos_work *
 int mos_engine_load(void){return modelos_l1_serving()&&!current->mm?0:-ENODEV;}
 int mos_engine_profile(u32 op,u64 *out)
 {
- if(op<=1){generic_accounting=op;state_profile.enabled=op;if(op){memset(generic_account,0,sizeof(generic_account));state_profile.launch_ns=0;}}
- if(out){generic_account[0]=2;generic_account[7]=state_profile.launch_ns;memcpy(out,generic_account,sizeof(generic_account));}
+ if(op<=1){generic_accounting=op;state_profile.enabled=op;state_profile.backend_clock=true;if(op){memset(generic_account,0,sizeof(generic_account));state_profile.launch_ns=0;}}
+ if(out){generic_account[0]=3;generic_account[7]=state_profile.launch_ns;memcpy(out,generic_account,sizeof(generic_account));}
  return 0;
 }
 int mos_engine_reserve(const struct mos_work *w,const u32 *prompt)
