@@ -117,8 +117,8 @@ static int mos_segment_attach(uint64_t id, uintptr_t address, size_t bytes)
 }
 
 /* Semaphore-pool VMAs disable both halves if split (uvm_vm_open_semaphore_pool).
- * Ordinary anonymous pages may be protected individually. NVIDIA VMAs require
- * a whole-VMA store trap, and only the explicit semaphore pool is eligible. */
+ * Anonymous and ordinary RM pages may be protected individually. UVM VMAs
+ * require a whole-VMA store trap; only an explicit semaphore pool is eligible. */
 static int mos_private_policy(struct mos_host_segment *s)
 {
     if(s->watch_policy)return s->watch_policy;
@@ -127,11 +127,13 @@ static int mos_private_policy(struct mos_host_segment *s)
     while(fgets(line,sizeof(line),file)){
         unsigned long long lo,hi;
         if(sscanf(line,"%llx-%llx %4s",&lo,&hi,permissions)!=3)continue;
-        if(s->address<lo || s->address>=hi || s->bytes>hi-s->address)continue;
-        if(permissions[0]=='r' && permissions[1]=='w'){
-            if(strstr(line,"/dev/nvidia"))policy=s->uvm_pool && s->address==lo && s->bytes==hi-lo?2:3;
+        if(s->address<lo || s->address>=hi)continue;
+        unsigned id=(unsigned)(s-mos_segments);
+        if(permissions[0]=='r' && (permissions[1]=='w' || image_is_userd(s->address,id))){
+            if(strstr(line,"/dev/nvidia-uvm"))policy=s->uvm_pool && s->address==lo && s->bytes==hi-lo?2:3;
             else policy=1;
         }
+        fprintf(stderr,"STRATA_CAPTURE_POLICY bank=%u pool=%d policy=%d vma=%s",id,s->uvm_pool,policy,line);
         break;
     }
     fclose(file);s->watch_policy=policy;return policy;
