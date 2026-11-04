@@ -24,6 +24,12 @@ def command(argv,log,timeout=300):
  return elapsed
 
 try:
+ # Guest-only documented compatibility setting: libuv's existing epoll
+ # fallback avoids mappings CRIU 4.2.1 cannot serialize. No CUDA/CRIU code is
+ # replaced. See docs.kernel.org/admin-guide/sysctl/kernel.html#io-uring-disabled.
+ assert os.getpid()==1 and Path('/run/busybox').is_file(),'checkpoint controller must be guest PID 1'
+ setting=Path('/proc/sys/kernel/io_uring_disabled');setting.write_text('2\n')
+ result['guest_io_uring_disabled']=int(setting.read_text());assert result['guest_io_uring_disabled']==2
  command([criu,'--version'],'criu-version.log',30);command([checkpoint,'--help'],'cuda-version.log',30)
  # Debian ships these kernel features as modules; configure the stock guest,
  # rather than mistaking a missing diagnostic module for unsupported CUDA.

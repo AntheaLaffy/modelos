@@ -302,3 +302,8 @@ are reverted. The retained native 512/1 is still 3.7% behind the fresh
 Rust/Linux control, so the default is not switched. The tail, cold/restart and
 two-job ring-0 trial list is closed, with no demonstrated OS advantage and no
 further GPU jobs queued.
+
+The newer [public checkpoint control](CHECKPOINT.md) is in progress. The original
+Linux process is rejected by CRIU at an io_uring mapping; the documented guest
+I/O compatibility setting is being tried with the same kernels and Rust service.
+No snapshot-matched Linux cold-start number exists yet.
