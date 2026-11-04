@@ -131,8 +131,9 @@ two restore different representations, so this is the strongest OS candidate so 
 **Paper priorities (quote 76).** In order: the offload scene on ModelOS at the one boundary; capacity, since Strata on
 Linux rejects UD-Q3_K_XL at 32 GiB by 1.71 GiB and an OS with no user mode may have that memory to give; the same Image
 restored from user space on stock Linux without libcuda, which is the control that isolates the OS for cold start; vLLM and
-TensorRT-LLM at the one boundary; and capture generality across engines and model sizes. Warm decode tuning, more
-ring-0 trials, multi-model switching and kernel handoff are not priorities.
+TensorRT-LLM at the one boundary; capture generality across engines and model sizes; and multi-model activation from
+disk and RAM, with a workload that exceeds VRAM (quote 77). Warm decode tuning, more ring-0 trials and kernel handoff
+are not priorities.
 
 Open-loop tails ([table](gpu-serve/TAILS.md)) show ModelOS ahead on
 TTFT P50 by 2 to 3 ms and on SLO goodput by 3% to 9%, but that table has about 100 exact mismatches per side
@@ -176,8 +177,11 @@ negative. Between resident models the first decode token takes 1.338 and 0.685 m
 1.345 and 0.707 ms on Linux, 1.006x and 1.032x, both excluding prefill, tokenization and TCP. From RAM,
 ModelOS takes 205 and 98 ms to rematerialize through its CPU restore path, while vLLM sleep mode wakes to
 first token in 45 and 23 ms including tokenization, prefill and loopback TCP. Those two boundaries differ,
-but vLLM's is wider and it is still faster. The experiment stopped under its 10x rule. Retest the RAM case
-once ModelOS has a DMA path; nothing else is planned here until then.
+but vLLM's is wider and it is still faster. That stop was premature (quote 77): the 10x rule fired on the resident
+tier, where no difference was expected, and the RAM number predates the DMA path. The case most likely to differ is
+still unmeasured: activating a model from disk on a running system, where ModelOS pays disk read, DMA and restore but
+no boot, RM or engine setup, against a fresh Linux process and context (25.01 s for the Rust control in the cold table),
+CUDA/CRIU restore, and vLLM. RAM and disk tiers, a larger model and a workload that exceeds VRAM come next.
 
 All three scenes are compared at one boundary (quotes 69-70): the same client over HTTP/SSE on TCP,
 tokenization included. Network and storage savings that DPDK, SPDK, io_uring or GPUDirect Storage reach
