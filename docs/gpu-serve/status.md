@@ -282,3 +282,9 @@ retains the original auxiliary CUDA DMA setup/calls without storing another
 GPU snapshot. This does not establish an isolated noise-removal effect; neither
 shape establishes an OS advantage. The full direct CPU-component pair above
 uses the identical production text/HTTP code on Linux and ModelOS ring 0.
+
+The first [open-loop tail table](TAILS.md) is complete at the text TCP boundary,
+with three runs per condition and a frozen worker-qualified ShareGPT subset.
+Exact mismatches remain zero-goodput failures; the experiment is numerically
+unqualified, and client-dispatch outliers prevent attributing P99.9 to the guest
+OS. Cold start and restart are the next axis.
