@@ -67,6 +67,17 @@ private_id=library.modelos_strata_test_private(private_address,8<<20)
 library.modelos_strata_test_checkpoint(private_id)
 private[12288:12292]=b'priv'
 library.modelos_strata_test_checkpoint(private_id)  # driver data has no source journal
+stdio=c.CDLL(None)
+stdio.fopen.argtypes=[c.c_char_p,c.c_char_p];stdio.fopen.restype=c.c_void_p
+stdio.fseek.argtypes=[c.c_void_p,c.c_longlong,c.c_int]
+stdio.fclose.argtypes=[c.c_void_p]
+library.fread.argtypes=[c.c_void_p,c.c_size_t,c.c_size_t,c.c_void_p];library.fread.restype=c.c_size_t
+stream=stdio.fopen(os.fsencode(a.disk),b'rb');assert stream
+assert stdio.fseek(stream,1080,0)==0
+assert library.fread(staging_address+12288,1,4,stream)==4
+stdio.fclose(stream)
+assert staging[12288:12292]!=b'\0'*4
+library.modelos_strata_test_checkpoint(staging_id)  # tiny owned reads still publish writes
 reference_stats = (c.c_uint64*3)()
 library.modelos_strata_reference_stats(reference_stats)
 previous_payload = reference_stats[2]

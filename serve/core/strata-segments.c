@@ -43,6 +43,7 @@ static void mos_cpu_origin(uintptr_t,size_t,unsigned,uint64_t);
 static void mos_file_source(int,void *,size_t,uint64_t);
 static void mos_host_claim(void *,size_t,uint64_t,int);
 static void mos_host_release(void *);
+static int mos_host_destination(const void *,size_t);
 static int mos_model_path(const char *path)
 {
     size_t n=strlen(path);
@@ -232,6 +233,13 @@ size_t fread(void *dst,size_t bytes,size_t count,FILE *file)
     fn real=(fn)dlsym(RTLD_NEXT,"fread");
     if(!real){errno=ENOSYS;return 0;}
     if(inside)return real(dst,bytes,count,file);
+    /* GGUF metadata uses hundreds of thousands of tiny stdio reads. Neither
+     * their file position nor unregistered parser heap is capture state. */
+    if(!bytes || count<=4095/bytes){
+        size_t ret=real(dst,bytes,count,file);
+        if(ret && mos_host_destination(dst,bytes*ret))mos_segment_mark(dst,bytes*ret,0);
+        return ret;
+    }
     flockfile(file);off_t offset=ftello(file);
     size_t ret=real(dst,bytes,count,file);
     if(ret){mos_segment_mark(dst,bytes*ret,0);if(offset>=0)mos_file_source(fileno(file),dst,bytes*ret,(uint64_t)offset);}
@@ -745,6 +753,7 @@ static void mos_file_source(int fd,void *destination,size_t bytes,uint64_t offse
  * bounded private state; only whole application-owned pages require journals.
  */
 static struct {uintptr_t address;size_t bytes;int active;} mos_host_owners[8192];
+static unsigned mos_host_owner_limit;
 static unsigned char mos_host_refresh[8193];
 static void mos_host_reindex(uint64_t epoch)
 {
@@ -827,6 +836,7 @@ static void mos_host_claim(void *pointer,size_t bytes,uint64_t epoch,int success
                 mos_host_scope_address=old;mos_host_scope_bytes=n;
             }
             mos_host_owners[slot]=(typeof(mos_host_owners[0])){address,bytes,1};
+            if(slot+1>mos_host_owner_limit)__atomic_store_n(&mos_host_owner_limit,slot+1,__ATOMIC_RELEASE);
             mos_host_change(address,bytes,1);
         }
     }
@@ -861,4 +871,18 @@ uint64_t modelos_strata_test_private(void *pointer,size_t bytes)
     mos_host_scope_bytes=0;
     pthread_mutex_unlock(&lock);mos_host_claim(NULL,0,epoch,0);mos_host_scope_epoch=0;
     inside=previous;return id;
+}
+
+static int mos_host_destination(const void *pointer,size_t bytes)
+{
+    if(!__atomic_load_n(&mos_host_owner_limit,__ATOMIC_ACQUIRE))return 0;
+    uintptr_t start=(uintptr_t)pointer;
+    if(!bytes || bytes>UINTPTR_MAX-start)return 0;
+    int previous=inside;inside=1;pthread_mutex_lock(&lock);
+    int found=0;
+    for(unsigned i=0;i<mos_host_owner_limit;i++){
+        if(mos_host_owners[i].active && start<mos_host_owners[i].address+mos_host_owners[i].bytes &&
+           mos_host_owners[i].address<start+bytes){found=1;break;}
+    }
+    pthread_mutex_unlock(&lock);inside=previous;return found;
 }
