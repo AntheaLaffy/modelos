@@ -45,10 +45,19 @@ def run(job):
             result['stage']='Frozen image control: '+(config.get('frozen_policy')or'B1 BAR output');save(job/'running.json',result)
             command=['flock','/workspaces/gpu.lock',PYTHON,str(HERE.parent/'production/run.py'),'--root',str(root),'--gate-shape','--repeats','3']
             command+=['--batches','1','4','16','32','64','--shape','ledger','--restore-policy',config['frozen_policy']]if config.get('frozen_policy')else['--batch','1','--shape','128/128','--bar-output-control']
+            if config.get('tail_config'):
+                result['stage']='native open-loop tails; completed Linux measurement reused';save(job/'running.json',result)
+                command+=['--tail-config',config['tail_config'],'--tail-reference',config['tail_reference_cache']]
             completed=subprocess.run(command)
             latest=max(root.glob('run-*/result.json'),key=lambda p:p.parent.name)
             data=json.loads(latest.read_text())
             result.update(pass_=completed.returncode==0 and data['pass'],gate_tokens=data.get('gate_tokens'),samples=[{k:r[k]for k in ['batch_size','input_len','output_len','full_tokens_per_second']}for r in data.get('samples',[])],error=data.get('error'),result=str(latest),boundary=data['boundary'],precision='BF16')
+            if config.get('tail_config'):
+                linux=json.loads(Path(config['linux_control']).read_text());assert linux['pass']and linux['linux_control']
+                if result['pass_']:
+                    assert data['tails']['config']==linux['tails']['config'],'Tail repetitions or arrival/SLO boundary changed'
+                    result.update(stage='paired open-loop tails complete',qualified=linux['tail_token_gate_pass']and data['tail_token_gate_pass'],linux_control_reused=True,tails=dict(modelos=data['tails'],linux=linux['tails']),gates=dict(modelos=data['gate_tokens'],linux=linux['gate_tokens']))
+                return 0 if result['pass_']else 1
             if config.get('linux_control')and result['pass_']:
                 import statistics
                 linux=json.loads(Path(config['linux_control']).read_text());assert linux['pass']and linux['linux_control']
@@ -138,7 +147,7 @@ def submit(args):
         data=dict(queued=stamp(),launch_only=args.launch_only,pair_only=args.pair_only,benchmark_batches=args.benchmark_batches,benchmark_shape=args.benchmark_shape,corpus=str(args.corpus.resolve()),reference_cache=str(args.reference_cache.resolve()),text_reference=str(args.text_reference.resolve()))
         for key in ['corpus','reference_cache','text_reference']:assert Path(data[key]).is_file(),key
         if args.tail_config:
-            assert args.pair_only and args.reuse_native_image and args.text_runtime,'Tails require one qualified direct-text Linux/native pair'
+            assert(args.pair_only and args.reuse_native_image and args.text_runtime)or(args.frozen_policy and args.linux_control and args.tail_reference_cache),'Tails require the direct-text pair or its missing native half'
             tail=json.loads(args.tail_config.read_text());assert tail['repeats']>=3
             save(job/'tail-config.json',tail);data['tail_config']=str(job/'tail-config.json')
         if args.tail_reference_cache:
