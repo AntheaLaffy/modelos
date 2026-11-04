@@ -1,0 +1,11 @@
+{
+  "rates": [32, 96, 192],
+  "expected_requests": 4000,
+  "repeats": 3,
+  "idle_seconds": 5,
+  "request_timeout_seconds": 30,
+  "ttft_slo_ms": 100,
+  "tbt_slo_ms": 10,
+  "mixed_weights": {"128/128": 0.64, "64/1": 0.12, "512/1": 0.12, "1024/1": 0.12},
+  "seed": 20261104
+}

@@ -16,6 +16,7 @@ def main():
     p.add_argument('--linux-image',type=Path,help='Build a new native image from the very same live graphs used by the Linux control');p.add_argument('--config',type=Path);p.add_argument('--reference-cache',type=Path);p.add_argument('--text-reference',type=Path);p.add_argument('--account-reference',type=Path,help='One accounting request per required profile, using qualified stock text references');p.add_argument('--benchmark-batches',nargs='+',type=int,choices=[1,4,16,32,64],default=[1,4,16,32,64]);p.add_argument('--benchmark-shape',choices=['128/128','ledger'],default='ledger')
     p.add_argument('--reuse-native-image',action='store_true',help='Fresh live Linux graphs from the same profile; reuse an immutable native image and omit GPU snapshots')
     p.add_argument('--preserve-observer-dma',action='store_true',help='Ablate control preparation: retain original recorder CUDA DMA setup and calls, omitting snapshot bytes')
+    p.add_argument('--tail-config',type=Path,help='Open-loop SGLang-client tail experiment instead of closed-loop throughput')
     a=p.parse_args()
     if a.preserve_observer_dma:assert a.reuse_native_image
     if a.reuse_native_image:assert a.linux_image and (a.linux_image/'bzImage').is_file() and a.reference_cache
@@ -62,6 +63,7 @@ def main():
         config=run/'capture-config';config.mkdir();shutil.copyfile(a.config/'command.json',config/'command.json')
         fixture=json.loads((a.config/'requests.json').read_text());fixture['linux_service']=True;fixture['reference_policy']='current-worker';(config/'requests.json').write_text(json.dumps(fixture)+'\n')
         env['MODELOS_FAMILY_CONFIG']=str(config)
+        if a.tail_config:env['MODELOS_TAIL_TEXT_REFERENCE']=str(a.text_reference.resolve())
         if a.reference_cache:env['MODELOS_FAMILY_REFERENCE']=str(a.reference_cache.resolve())
         command=['/workspaces/venvs/perf-sglang/bin/python',str(HERE/'capture.py'),str(run)]
     (run/'home').mkdir();(run/'job.sh').write_text('set -e\nunset PYTHONPATH\n'+''.join('export '+k+'='+shlex.quote(v)+'\n'for k,v in env.items())+'exec '+shlex.join(command)+'\n')
@@ -113,6 +115,7 @@ def main():
                     assert time.monotonic()<deadline,'Linux Rust control readiness timeout'
                     time.sleep(.1)
                 benchmark=[sys.executable,str(HERE.parent/'production/run.py'),'--root',str(a.linux_image.resolve()),'--linux-endpoint',str(port),'--batches',*map(str,a.benchmark_batches),'--shape',a.benchmark_shape,'--gate-shape','--repeats','3']
+                if a.tail_config:benchmark+=['--tail-config',str(a.tail_config.resolve()),'--tail-reference',str(run/'tail-reference.json')]
                 if a.text_reference:benchmark+=['--text-reference',str(a.text_reference.resolve())]
                 if os.environ.get('MODELOS_TEXT_RUNTIME'):benchmark+=['--text-http-endpoint',str(http_port)]
                 subprocess.run(benchmark,check=True)
@@ -177,6 +180,7 @@ def main():
         # The Linux compiler guest has exited. Measure its exact native image
         # before releasing this one GPU reservation; no second job is queued.
         native=[sys.executable,str(HERE.parent/'production/run.py'),'--root',str(a.linux_image.resolve()),'--batches',*map(str,a.benchmark_batches),'--shape',a.benchmark_shape,'--gate-shape','--repeats','3']
+        if a.tail_config:native+=['--tail-config',str(a.tail_config.resolve()),'--tail-reference',str(run/'tail-reference.json')]
         if a.text_reference:native+=['--text-reference',str(a.text_reference.resolve())]
         result['native_pair_pass']=subprocess.run(native).returncode==0
         result['pass_']=result['pass_']and result['native_pair_pass'];result['after']=devices()

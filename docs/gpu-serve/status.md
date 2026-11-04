@@ -260,8 +260,9 @@ request gap narrows, but these trials establish no consistent prefill gain.
 
 The requested launch/DMA, listed RM-policy and ring-0 CPU-component trials are
 complete. The objective of matching Linux at every shape remains unmet, and
-there is no significant OS advantage. The production image default is retained;
-no additional GPU job or verification suite is queued for this completed list.
+there is no significant OS advantage. The production image default is retained. That list is closed; subsequent work
+measures open-loop SLO tails and cold/restart latency, rather than adding warm
+decode-throughput trials.
 
 
 The post-reboot B16/B64 pair passes **20480/20480** scoped reference tokens

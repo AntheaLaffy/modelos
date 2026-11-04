@@ -114,6 +114,13 @@ async def main():
                 rows.append(dict(case,phase='warmup'if i==0 else'case-%d'%i,input_ids=case['input_ids'],output_ids=complete if i else tokens))
                 print('FAMILY_REFERENCE',i,len(tokens),flush=True)
             (run/'reference.json').write_text(json.dumps(rows))
+            if linux_service and os.environ.get('MODELOS_TAIL_TEXT_REFERENCE'):
+                sys.path.insert(0,str(Path(__file__).resolve().parent.parent/'production'))
+                from tail_reference import qualify
+                (run/'phase').write_text('warmup')
+                async def flush_tail_reference():
+                    async with client.post('http://127.0.0.1:8000/flush_cache?timeout=30')as response:assert response.status==200
+                await qualify(os.environ['MODELOS_TAIL_TEXT_REFERENCE'],run/'tail-reference.json',request,flush_tail_reference)
             if linux_service:
                 (run/'phase').write_text('linux-idle')
                 while not(run/'linux-detached.json').exists():

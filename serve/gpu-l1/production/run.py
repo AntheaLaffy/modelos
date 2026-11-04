@@ -12,6 +12,8 @@ p=argparse.ArgumentParser();p.add_argument('--root',type=Path,default=Path('/wor
 p.add_argument('--restore-policy',choices=['original','largest-pages','reverse','pitch','compress','single-tenant'],default='original',help='Control only: change one RM restoration policy, retaining captured GPU bytes and VAs')
 p.add_argument('--native-text-gateway',action='store_true',help='Direct guest HTTP/SSE with the production CPU text component')
 p.add_argument('--text-http-endpoint',type=int,help='Host-forwarded HTTP port for the same-component Linux gateway')
+p.add_argument('--tail-config',type=Path,help='Open-loop SGLang streaming-client tails; skip closed-loop throughput rows')
+p.add_argument('--tail-reference',type=Path,help='Independent cross-bucket ShareGPT worker reference for this tail pair')
 a=p.parse_args()
 input_len,output_len=map(int,('128/128' if a.shape in ('both','prefill','ledger') else a.shape).split('/'))
 repo=Path(__file__).resolve().parents[3]
@@ -226,6 +228,26 @@ async def benchmark(batch):
  finally:
   if app is not None:await app.cleanup()
 async def suite():
+ if a.tail_config:
+  assert a.native_text_gateway and a.tail_reference,'Tail boundary requires the direct text component and independent ShareGPT worker oracle'
+  from tails import run as tail_run
+  async def health(phase=None):
+   if phase is not None:mark_guest(run,result['engine']+'; '+phase)
+   if devices()[DEVICES[0]]['vendor']=='0xffff':
+    stop_gpu(run,'open-loop text tails');raise RuntimeError('GPU config vendor 0xffff during tails')
+  try:
+   result['tails']=await tail_run('http://127.0.0.1:'+str(text_port),a.tail_reference,a.tail_config,run,health)
+   result['gate_tokens']=result['tails']['gate_tokens']
+  finally:
+   for _ in range(100):
+    final_stats=await control(3)
+    if not final_stats['live']:break
+    await asyncio.sleep(.01)
+   result['stats']=final_stats
+   if not final_stats['live']:await control(4)
+   assert final_stats['live']==0 and final_stats['admitted']==final_stats['released'],'Tail Requests did not retire'
+   assert a.linux_endpoint or final_stats['user_tasks']==0
+  return
  assert not(a.batch and a.batches),'Choose --batch or --batches'
  summaries=[]
  try:

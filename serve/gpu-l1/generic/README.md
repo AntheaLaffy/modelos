@@ -290,3 +290,27 @@ does not also change the text component. No RM/preemption policy is enabled.
 GPU guards read the actual PCI config vendor rather than the cached sysfs
 value. A falloff writes the last owned guest and activity to the existing stop
 marker; no further GPU guest is started.
+
+
+Open-loop tails use `enqueue.py submit --tail-config
+serve/gpu-l1/production/tail-config.json --pair-only --reuse-native-image
+--reuse-built-image IMAGE --text-runtime RUNTIME --preserve-observer-dma` with
+the usual immutable capture configuration and text-reference arguments. This
+mode skips the closed-loop throughput matrix. The original SGLang worker first
+qualifies ShareGPT vectors at every captured bucket, excluding BF16 vectors
+whose output depends on that bucket. Both services use the resulting same
+text subset and unmodified SGLang native async streaming client. A cheap SSE
+parse observer retains token IDs, individual receive timestamps and final text;
+all completed replies must pass their independent worker oracle.
+
+The supplied experiment runs three independent Poisson traces at 32, 96 and
+192 requests/s, about 4000 requests per rate and repetition, for 128/128 and a
+64% 128/128 + 12% each 64/1, 512/1 and 1024/1 mixture. TTFT starts at the
+scheduled arrival; submission TTFT and client dispatch lag are also retained.
+The stated SLO is scheduled TTFT <= 100 ms and every token gap <= 10 ms. Failed
+requests count against goodput over the fixed arrival window; missing first
+tokens count as infinite TTFT (a null reported quantile). TBT quantiles use
+observed individual token SSE gaps, never averaged coalesced events. Each run
+also sends the first strictly checked request after five seconds idle. P99.9
+at this sample size has only a few tail observations per run; repetitions are
+reported separately. Raw responses and errors stay on the PVC.

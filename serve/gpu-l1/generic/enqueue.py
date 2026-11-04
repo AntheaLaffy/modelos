@@ -64,6 +64,7 @@ def run(job):
         command+=['--benchmark-batches',*map(str,config.get('benchmark_batches',[1,4,16,32,64])),'--benchmark-shape',config.get('benchmark_shape','ledger')]
         if config.get('reuse_native_image'):command+=['--reuse-native-image']
         if config.get('preserve_observer_dma'):command+=['--preserve-observer-dma']
+        if config.get('tail_config'):command+=['--tail-config',config['tail_config']]
         if config.get('launch_ablation'):
             result['stage']='CPU-only rebuild of the retained GPU image';save(job/'running.json',result)
             subprocess.run(['bash',str(HERE/'rebuild-runtime.sh'),str(job/'image'),config['reuse_built_image']],check=True)
@@ -91,6 +92,12 @@ def run(job):
             result['stage']='native TCP milestone; existing Linux control reused';save(job/'running.json',result)
             subprocess.run(['flock','/workspaces/gpu.lock',PYTHON,str(HERE.parent/'production/run.py'),'--root',str(job/'image'),*benchmark],check=True)
         else:subprocess.run(command,check=True)
+        if config.get('tail_config'):
+            linux=json.loads(max((job/'image').glob('linux-run-*/result.json'),key=lambda p:p.parent.name).read_text())
+            native=json.loads(max((job/'image').glob('run-*/result.json'),key=lambda p:p.parent.name).read_text())
+            assert linux['pass']and native['pass']
+            result.update(pass_=True,stage='open-loop text tails complete',linux_control_reused=False,boundary=native['tails']['boundary'],precision='BF16',tails=dict(modelos=native['tails'],linux=linux['tails']),gates=dict(modelos=native['gate_tokens'],linux=linux['gate_tokens']))
+            return 0
         if not config.get('launch_only')and not config.get('text_runtime')and not config.get('pair_only'):
             result['stage']='native BAR-read control on the same DMA image'
             save(job/'running.json',result)
@@ -129,6 +136,10 @@ def submit(args):
         fixture=json.loads((args.config/'requests.json').read_text());fixture['family_output_dma']=not args.launch_only;fixture['family_joined_graph']=args.launch_only;save(config/'requests.json',fixture)
         data=dict(queued=stamp(),launch_only=args.launch_only,pair_only=args.pair_only,benchmark_batches=args.benchmark_batches,benchmark_shape=args.benchmark_shape,corpus=str(args.corpus.resolve()),reference_cache=str(args.reference_cache.resolve()),text_reference=str(args.text_reference.resolve()))
         for key in ['corpus','reference_cache','text_reference']:assert Path(data[key]).is_file(),key
+        if args.tail_config:
+            assert args.pair_only and args.reuse_native_image and args.text_runtime,'Tails require one qualified direct-text Linux/native pair'
+            tail=json.loads(args.tail_config.read_text());assert tail['repeats']>=3
+            save(job/'tail-config.json',tail);data['tail_config']=str(job/'tail-config.json')
         if args.text_runtime:
             # Freeze CPU code too: a later tokenizer build must not alter a
             # queued image or its same-component Linux control.
@@ -193,6 +204,7 @@ if __name__=='__main__':
     q.add_argument('--pair-only',action='store_true',help='Only the fresh Linux/native pair; omit the previously qualified BAR ablation')
     q.add_argument('--benchmark-batches',nargs='+',type=int,choices=[1,4,16,32,64],default=[1,4,16,32,64])
     q.add_argument('--benchmark-shape',choices=['128/128','ledger'],default='ledger')
+    q.add_argument('--tail-config',type=Path,help='Run three-repeat open-loop text tails on both engines; no closed-loop throughput matrix')
     q.add_argument('--text-runtime',type=Path,help='Freeze the qualified CPU text objects and capture a fresh direct-HTTP Linux/native pair')
     r=s.add_parser('run');r.add_argument('job',type=Path)
     a=p.parse_args()
