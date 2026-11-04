@@ -86,3 +86,14 @@ path=root/'init/Kconfig'
 text=path.read_text()
 if 'config MODELOS_STRATA_DISPATCH' not in text:
     write(path,text+"\nconfig MODELOS_STRATA_DISPATCH\n\tbool \"Strata production host coordinator\"\n\tdepends on MODELOS_STRATA_CPU && X86_64\n")
+
+ple=Path('/workspaces/build/core-strata/cpu-ple/ple.o')
+if ple.exists():
+    write(target/'strata-ple.h',(source/'strata-ple.h').read_text())
+    path=target/'strata_ple_math.o_shipped';temp=path.with_suffix('.new')
+    temp.write_bytes(ple.read_bytes());temp.replace(path)
+    makefile=target/'Makefile'
+    write(makefile,makefile.read_text()+'obj-$(CONFIG_MODELOS_STRATA_PLE) += strata_ple_math.o\n')
+path=root/'init/Kconfig';text=path.read_text()
+if 'config MODELOS_STRATA_PLE' not in text:
+    write(path,text+'\nconfig MODELOS_STRATA_PLE\n\tbool "Strata production n-gram hash and row decoder"\n\tdepends on MODELOS_STRATA_DISPATCH && X86_64\n')

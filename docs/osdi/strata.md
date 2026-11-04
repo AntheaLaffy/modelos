@@ -3,7 +3,7 @@
 Completed HTTP rows use packaged Strata 0.1.45.3 (`586dc5e`), stock Linux
 6.12.113/NVIDIA 615.78.08, RTX 5090, 24 vCPUs. NVFP4 rows use GPTQ
 NVFP4 experts/native dense/FP8 PLE; IQ3_S rows use public mixed IQ3_S
-experts/dense, Q4_0 PLE, production Q2_0 MTP with the CJK draft subset.
+experts/dense, IQ4_NL PLE, production Q2_0 MTP with the CJK draft subset.
 All use INT8 KV and top-10 routing. The boundary is production chat HTTP/SSE
 over host TCP/QEMU user networking, including tokenization, with the common
 SGLang SSE-comment-compatible client. Inputs include chat-template IDs;
@@ -111,6 +111,8 @@ IQ4_XS gate/up layer). Scratch is reserved and aligned before the FPU section.
 | Closed source-engine verify capture, IQ3_S, 32768 MiB, four slots, 64/16 C1 plus warmup, no TCP | 32/32 actual output IDs; one 8-token graph with pre/post state and 48 plan bindings, no file-tier experts |
 | Production coordinator/math on Linux and ring 0, captured layer 47, eight rows, top-10, IQ3_S, 32768 MiB, graph copy plan; no GPU compute submission/TCP/LLM tokens | Meaningful plan fields match source capture; CPU CRC matches across Linux/ring 0; A/B publication passes |
 | Native copied verify graph, IQ3_S, 32768 MiB, eight fixed graph-input rows, fixed PLE, no prefill/TCP/request-token gate | Blocked: local-memory context check failed before the first CPU ring; graph did not drain; no qualified native outputs |
+| Corrected native verify graph, IQ3_S experts/IQ4_NL PLE, 32768 MiB, eight fixed input rows, fixed PLE, no separate prefill/TCP/request-token gate | 48 live GPU route/production CPU dispatch steps; verify IDs 8/8 match source; independent GPU completion and RM release pass |
+| Production PLE hash and IQ4_NL decoder, same Linux object, initial eight input-token rows; no GPU/TCP/request-token gate | All 81,920 decoded bytes match captured PLE inputs |
 
 This fixes the AVX2/no-gather/no-VNNI policy on both sides. Singleton gate/up
 uses production exact rows where supported, and the production multi-token
@@ -180,9 +182,24 @@ omitted context setup published on other streams sharing the CUDA context,
 including its final shader-local-memory backing and size. The shared-context
 selection and per-channel queue replay are corrected and compile. A stock
 Linux 6.12.113/NVIDIA 615.78.08 guest passes an exact FP32 32x32 ATen/cuBLAS
-matmul gate (8192 MiB, four vCPUs, no TCP/LLM tokens); native replay is queued.
+matmul gate (8192 MiB, four vCPUs, no TCP/LLM tokens); the corrected native replay passes its eight verify-ID gate.
 Guest serial output retains Xid channel/method diagnostics. After a guest fault,
 VFIO teardown precedes real PCI-vendor checking and a separate stock CUDA
 health guest, with the GPU lock released between guests. A guest Xid alone
 does not create a shared stop; vendor 0xffff or failed CUDA health does.
 This is not a native serving or performance result.
+
+The IQ3_S PLE precision label is corrected from Q4_0 to IQ4_NL (GGUF
+type 20); model bytes and prior measurements are unchanged. Preparation now
+uses the production GGUF parser instead of guessing PLE precision. The native
+verify gate keeps fixed input tokens/state and precomputed PLE, while its GPU
+produces routing/activations and its ring-0 CPU workers compute live experts.
+It is not a full request, serving benchmark or OS advantage.
+
+The next adapter links the production n-gram translation unit and keeps only
+its hash and IQ4_NL decoder. The Image owns validated table extents; the Instance
+owns predecessor history, row IDs and read scratch. It poisons captured PLE
+inputs, reads cold rows through virtio without the page cache, and gathers
+after layer-zero plan publication before releasing that layer's CPU flag.
+The production reader's row cache, deduplication and prefetch workers remain
+unported; the direct-read graph gate is queued, not a tuned comparison.

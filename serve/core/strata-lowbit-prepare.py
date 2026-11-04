@@ -13,6 +13,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 import urllib.request
 
 STATE = Path('/workspaces/build/core-strata')
@@ -100,9 +101,14 @@ def main():
                 paths = dict(pack='pack',native='gguf/'+names[0],mtp='mtp/rt')
                 if count == 2:
                     paths['ple']='gguf/'+names[1]
+                sys.path.insert(0,str(source/'tools'))
+                from gguf_reader import GGUFFile
+                ple_types=[tensor.type_name for name in names for tensor in GGUFFile(root/'gguf'/name).tensors
+                           if tensor.name=='per_layer_token_embd.weight']
+                assert len(ple_types)==1, 'one authoritative PLE tensor is required'
                 model = dict(kind='native-gguf',repo=repo,revision=revision,quant=a.quant,
                     disk=str(disk),paths=paths,
-                    precision=f'{a.quant} mixed experts/dense, Q4_0 PLE, production Q2_0 MTP; INT8 KV; top-10 retained',
+                    precision=f'{a.quant} mixed experts/dense, {ple_types[0]} PLE, production Q2_0 MTP; INT8 KV; top-10 retained',
                     files=entries)
                 (root/'model-config.json').write_text(json.dumps(model,indent=2)+'\n')
             subprocess.run(['sync','-f',str(root)],check=True)

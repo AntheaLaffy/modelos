@@ -1,0 +1,15 @@
+/* SPDX-License-Identifier: MIT */
+#ifndef MODELOS_STRATA_PLE_H
+#define MODELOS_STRATA_PLE_H
+#include "strata-cpu.h"
+#ifdef __cplusplus
+extern "C" {
+#endif
+/* Existing Strata hash/history convention and IQ4_NL table decoder. Call in an
+ * FPU section: even host integer helpers may use vector registers for copies. */
+int mos_strata_ple_rows(const int *,int *,mos_u32,mos_u32 *);
+void mos_strata_ple_decode_iq4(const unsigned char *,float *);
+#ifdef __cplusplus
+}
+#endif
+#endif

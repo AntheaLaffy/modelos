@@ -7,6 +7,9 @@
 #include <linux/kthread.h>
 #include "strata-dispatch-native.h"
 #include "strata-window-data.h"
+#if STATE_HAS_PLE
+#include "strata-native-ple.h"
+#endif
 struct strata_window_instance {
  struct mos_strata_tier_instance tiers;
  struct mos_strata_residency *residency;
@@ -16,6 +19,9 @@ struct strata_window_instance {
  volatile u32 *seq,*flag,*a,*b;
  const float *input;const int *ids;float *output;void *plan;
  u32 want,served;int result;
+#if STATE_HAS_PLE
+ struct strata_ple_instance ple;
+#endif
 };
 static void strata_window_publish(void *opaque)
 {
@@ -46,6 +52,11 @@ static int strata_window_host(void *opaque)
   i->result=mos_strata_dispatch_kernel_plan(i->cpu,layer,i->input,i->ids,8,10,i->output,&plan);
   if(i->result)break;
   if(READ_ONCE(*i->a)!=i->want || READ_ONCE(*i->b)!=i->want){i->result=-EILSEQ;break;}
+#if STATE_HAS_PLE
+  /* Verifier::run gathers PLE after publishing layer-zero A/B and before
+   * releasing its CPU-completion flag. Existing GPU work can overlap I/O. */
+  if(!layer){i->result=strata_ple_gather(&i->ple);if(i->result)break;}
+#endif
   wmb();WRITE_ONCE(*i->flag,i->want);i->served++;
  }
  if(i->result)strata_window_release(i);
@@ -93,6 +104,9 @@ static NV_STATUS strata_native_window(struct l1_context *context)
 #undef STRATA_WINDOW_CPU
  if(READ_ONCE(*i.seq) || READ_ONCE(*i.flag) || READ_ONCE(*i.a) || READ_ONCE(*i.b)){ret=-EILSEQ;goto out;}
  ret=mos_strata_dispatch_kernel_start(&i.tiers,&i.cpu);if(ret)goto out;
+#if STATE_HAS_PLE
+ ret=strata_ple_open(&i.ple);if(ret)goto out;
+#endif
  init_completion(&i.done);
  source=memremap(0x100000000ULL,STATE_IMAGE_BYTES,MEMREMAP_WB);if(!source){ret=-ENOMEM;goto out;}
  for(unsigned k=0;k<ARRAY_SIZE(strata_window_channels);k++){
@@ -149,8 +163,11 @@ out:
   if(!drained)panic("STRATA_WINDOW_UNDRAINED: retain context; stop GPU work");
  }
  if(i.host)kthread_stop(i.host);
+#if STATE_HAS_PLE
+ strata_ple_close(&i.ple);
+#endif
  mos_strata_dispatch_kernel_stop(i.cpu);mos_strata_tier_unbind(&i.tiers);kvfree(i.residency);
  if(source)memunmap(source);
- pr_info("STRATA_NATIVE_WINDOW result=%d layers=%u verify_ids=%u/8 graph_drained=%u cpl=0 mm=none fixed_PLE=1 no_prefill=1 no_TCP=1 no_request_token_gate=1\n",ret,i.served,matched,drained);
+ pr_info("STRATA_NATIVE_WINDOW result=%d layers=%u verify_ids=%u/8 graph_drained=%u cpl=0 mm=none fixed_PLE=%u ple_disk=%u no_prefill=1 no_TCP=1 no_request_token_gate=1\n",ret,i.served,matched,drained,!STATE_HAS_PLE,STATE_HAS_PLE);
  return ret?NV_ERR_INVALID_DATA:NV_OK;
 }
