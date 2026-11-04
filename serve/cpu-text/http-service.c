@@ -14,7 +14,7 @@
  * framing buffer across HTTP requests on both platforms, excluding allocator
  * and mapping work from the request path without changing the wire format. */
 #define WIRE_SLOTS 64
-static struct {unsigned busy,padding[15];unsigned char data[WIRE_BYTES];}
+static struct {unsigned busy,padding[13];void *backend;unsigned char data[WIRE_BYTES];}
  wire_slots[WIRE_SLOTS] __attribute__((aligned(64)));
 static uint32_t *wire_acquire(unsigned *slot)
 {
@@ -72,9 +72,15 @@ int mos_http_serve(void *client,const struct mos_http_ops *ops)
   if(at+3>(unsigned)bytes/4)goto out;ids[i]=wire[at];unsigned tokens=wire[at+1];
   if(!ids[i]||tokens>(unsigned)bytes/4-at-3)goto out;at+=3+tokens;
  }
- backend=ops->connect(7373);if(!backend)goto out;
- uint32_t handshake[4]={MAGIC,5,0,0};
- if(write_all(backend,handshake,sizeof(handshake),ops)||read_all(backend,handshake,sizeof(handshake),ops)||handshake[0]!=MAGIC||handshake[1]!=17||handshake[2]||handshake[3])goto out;
+ /* The existing op-5 transport supports successive Request batches. Keep
+  * one idle connection per resident slot, as the production Python gateway
+  * already does. A partially drained or failed stream is never reused. */
+ backend=wire_slots[wire_slot].backend;
+ if(!backend){
+  backend=ops->connect(7373);if(!backend)goto out;
+  uint32_t handshake[4]={MAGIC,5,0,0};
+  if(write_all(backend,handshake,sizeof(handshake),ops)||read_all(backend,handshake,sizeof(handshake),ops)||handshake[0]!=MAGIC||handshake[1]!=17||handshake[2]||handshake[3])goto out;
+ }
  if(write_all(backend,wire,bytes,ops))goto out;
  const char response[]="HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n";
  if(write_all(client,response,sizeof(response)-1,ops))goto out;
@@ -90,7 +96,10 @@ int mos_http_serve(void *client,const struct mos_http_ops *ops)
  result=write_all(client,"0\r\n\r\n",5,ops);
 out:
  if(begin)ops->complete(begin);
- if(backend)ops->close(backend);
+ if(backend){
+  if(count&&ended==count)wire_slots[wire_slot].backend=backend;
+  else{wire_slots[wire_slot].backend=NULL;ops->close(backend);}
+ }
  for(unsigned i=0;i<count;i++)if(ids[i])ops->drop_text(ids[i]);
  if(event)ops->release(event);if(wire)__atomic_store_n(&wire_slots[wire_slot].busy,0,__ATOMIC_RELEASE);if(body)ops->release(body);ops->release(head);
  return result;
