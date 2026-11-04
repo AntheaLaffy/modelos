@@ -145,8 +145,9 @@ new recording or payload copy and distinguishes compute from DMA readback.
 Inline QMD reduction releases also use paired checkpoint observations: their
 payload is an operand, not necessarily the final GPU-written counter value.
 The generic compiler preserves those packets, resets each counter once at the
-program boundary and waits for its observed value after the phase's final
-publication. The first DMA TCP attempt exposed this missing sampler contract
+program boundary and waits for its observed value at the final inline producer,
+before a later copy-engine publication can restore CPU-written dependency state.
+Indirect whole-graph contracts retain their phase-final wait. The first DMA TCP attempt exposed this missing sampler contract
 before any token gate or throughput measurement completed.
 
 The separate-publication resident path passes the full 29958-token text gate

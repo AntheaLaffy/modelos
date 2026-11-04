@@ -138,3 +138,14 @@ Existing counters measure resident launch CPU at 0.0030, 0.0037, 0.0037 and
 DMA output is the next item. Native version-3 USERMODE spans and the reused
 Linux version-2 CUDA-event spans still have different endpoints, so they do
 not establish a GPU execution-time difference.
+
+The DMA image's B1 gate fails when reading its pinned-host slot. Reading the
+device slot on the identical frozen image passes all 256 scoped reference
+tokens and timed IDs/text, isolating the failure to readback/dependency order.
+This is a diagnostic control, not a qualified DMA service. Its three-run median
+uses the same warm BF16 Qwen3-0.6B text HTTP/SSE TCP boundary above (including
+tokenization/detokenization, excluding cold restore); Linux is the reused control.
+
+| 128/128 B1, output tok/s | ModelOS DMA image, device read | Same-kernel Linux | Gate |
+|---|---:|---:|---:|
+| Readback control | 750.83 | 750.89 | 256/256 |

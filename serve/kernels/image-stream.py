@@ -322,6 +322,11 @@ def compile_streams(run):
             matching=[s for s in streams if s['phase']==c['phase']]
             if not matching:continue
             initial=matching[0]['observed_completion_before'].get(str(c['va']),c['before'])
+            # An inline producer must finish before a later copy-engine
+            # publication can replay its CPU-written dependency state. Waiting
+            # only after that copy can return the preceding sampler's output.
+            producers=[s for s in matching if any(g['va']==c['va']for g in s['gpu_completions'])]
+            target=producers[-1]if contract.get('source')=='inline QMD with observed checkpoint endpoints'and producers else matching[-1]
             # A retained inline descriptor need not execute in this phase.
             # Its unchanged observed field cannot certify progress, and its
             # reduction operand must never remain as an expected final value.
@@ -332,7 +337,7 @@ def compile_streams(run):
             # Initialize it once at the program boundary; never reset completed
             # work when a later submission merely observes its final value.
             if not any(r['va']==c['va']for r in counter_resets):counter_resets.append(dict(va=c['va'],before=initial))
-            matching[-1]['gpu_completions'].append(dict(va=c['va'],before=initial,value=c['value'],reset=False))
+            target['gpu_completions'].append(dict(va=c['va'],before=initial,value=c['value'],reset=False))
     print('IMAGE_GRAPH_COMPLETIONS',len(contracts),flush=True)
     output = dict(format='modelos-submissions-v1', publication='GP_PUT' if publication_mode else 'doorbell',source=image['raw'],graph_completions=contracts,counter_resets=counter_resets, resources=resources, controls=controls,
                   channels=list(channels.values()), tokens=tokens, setup=list(first.values()), setup_updates=setup_updates,mixed_setup=mixed_setup,launches=streams)
