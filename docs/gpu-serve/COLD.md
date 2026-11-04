@@ -45,5 +45,10 @@ QEMU/firmware, Python imports, tokenizer, prefill graph factory and adapter setu
 The phases are approximate, and separately computed medians need not sum.
 
 The largest native residual is 5.453 s, ahead of RM (2.724 s) and state restore
-(1.951 s). The next trial removes the QEMU loader’s redundant snapshot copy
-using a read-only file-backed snapshot at its original physical address.
+(1.951 s). One paired trial mapped the same immutable snapshot file read-only
+at its original guest physical address, removing the explicit QEMU loader copy.
+All 24 first-token gates passed. Three-run cold/hot-file medians were
+10.056 / 9.599 s for the original loader, 10.095 / 9.758 s for the mapping,
+and 38.703 / 37.691 s for the fresh Rust/Linux control (warm process: 25.010 s,
+six samples). Mapping did not reduce startup latency and remains opt-in.
+The cold-start trial is closed; proceed to the bounded ring-0 HTTP-path trial.

@@ -10,11 +10,11 @@
 #define WIRE_BYTES (1U<<20)
 #define EVENT_BYTES (64U<<10)
 #define MAGIC 0x31534f4dU
-/* Request capacity is bounded by the model's 64 slots. Retain the largest
- * framing buffer across HTTP requests on both platforms, excluding allocator
- * and mapping work from the request path without changing the wire format. */
+/* Keep bounded HTTP workspaces and backend connections resident on both
+ * platforms. The tokenizer and wire format are unchanged; allocating headers,
+ * request bodies and SSE buffers must not add page allocation to each request. */
 #define WIRE_SLOTS 64
-static struct {unsigned busy,padding[13];void *backend;unsigned char data[WIRE_BYTES];}
+static struct {unsigned busy,padding[13];void *backend;unsigned char data[WIRE_BYTES],head[HEADER_BYTES+64],body[BODY_BYTES],event[EVENT_BYTES];}
  wire_slots[WIRE_SLOTS] __attribute__((aligned(64)));
 static uint32_t *wire_acquire(unsigned *slot)
 {
@@ -36,9 +36,9 @@ static int json_response(void *sock,const char *json,const struct mos_http_ops *
 {char header[256];size_t bytes=strlen(json);int n=snprintf(header,sizeof(header),"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: %zu\r\nConnection: close\r\n\r\n",bytes);return write_all(sock,header,n,ops)||write_all(sock,json,bytes,ops);}
 int mos_http_serve(void *client,const struct mos_http_ops *ops)
 {
- char *head=ops->allocate(HEADER_BYTES+1),*body=NULL,*event=NULL;uint32_t *wire=NULL;
  unsigned ids[64]={0},count=0,ended=0,wire_slot=0;void *backend=NULL;int result=-1;unsigned long long begin=0;
- if(!head)return -1;
+ uint32_t *wire=wire_acquire(&wire_slot);if(!wire)return -1;
+ char *head=(char *)wire_slots[wire_slot].head,*body=(char *)wire_slots[wire_slot].body,*event=(char *)wire_slots[wire_slot].event;
  size_t have=0,header_bytes=0,length=0;
  while(have<HEADER_BYTES){int n=ops->read(client,head+have,HEADER_BYTES-have);if(n<=0)goto out;have+=n;head[have]=0;char *end=strstr(head,"\r\n\r\n");if(end){header_bytes=end-head+4;break;}}
  if(!header_bytes)goto out;
@@ -61,8 +61,6 @@ int mos_http_serve(void *client,const struct mos_http_ops *ops)
   if(end==line)break;line=end;
  }
  if(!length||length>BODY_BYTES||have-header_bytes>length)goto out;
- body=ops->allocate(length);wire=wire_acquire(&wire_slot);event=ops->allocate(EVENT_BYTES);
- if(!body||!wire||!event)goto out;
  memcpy(body,head+header_bytes,have-header_bytes);
  if(read_all(client,body+have-header_bytes,length-(have-header_bytes),ops))goto out;
  int bytes=ops->open_text(body,length,wire,WIRE_BYTES);
@@ -101,6 +99,6 @@ out:
   else{wire_slots[wire_slot].backend=NULL;ops->close(backend);}
  }
  for(unsigned i=0;i<count;i++)if(ids[i])ops->drop_text(ids[i]);
- if(event)ops->release(event);if(wire)__atomic_store_n(&wire_slots[wire_slot].busy,0,__ATOMIC_RELEASE);if(body)ops->release(body);ops->release(head);
+ __atomic_store_n(&wire_slots[wire_slot].busy,0,__ATOMIC_RELEASE);
  return result;
 }

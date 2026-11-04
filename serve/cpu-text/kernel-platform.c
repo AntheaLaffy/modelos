@@ -10,6 +10,7 @@
 #include <linux/random.h>
 #include <linux/sched/cputime.h>
 #include <linux/slab.h>
+#include <linux/semaphore.h>
 #include <linux/vmalloc.h>
 #include <net/net_namespace.h>
 #include <net/tcp.h>
@@ -78,19 +79,31 @@ static void profile(unsigned op,unsigned long long output[6])
 }
 static void complete_request(unsigned long long begin){if(READ_ONCE(profile_enabled))atomic64_add(text_cpu_clock()-begin,&text_cpu);}
 static const struct mos_http_ops operations={allocate,release,socket_read,socket_write,backend_connect,socket_close,open_text,event_text,drop_text,profile,text_cpu_clock,complete_request};
-static int http_client(void *socket)
+#define HTTP_WORKERS 64
+#define HTTP_PENDING 128
+static DEFINE_MUTEX(http_queue_lock);
+static DEFINE_SEMAPHORE(http_available,0);
+static struct socket *http_queue[HTTP_PENDING];
+static unsigned http_head,http_tail,http_count;
+static int http_worker(void *unused)
 {
- mos_http_serve(socket,&operations);sock_release(socket);return 0;
+ for(;;){
+  if(down_interruptible(&http_available))continue;
+  mutex_lock(&http_queue_lock);struct socket *client=http_queue[http_head];
+  http_head=(http_head+1)%HTTP_PENDING;http_count--;mutex_unlock(&http_queue_lock);
+  mos_http_serve(client,&operations);sock_release(client);
+ }
+ return 0;
 }
 static int http_listener(void *socket)
 {
  struct socket *listener=socket;
  for(;;){struct socket *client;int status=kernel_accept(listener,&client,0);if(status){msleep(10);continue;}
   tcp_sock_set_nodelay(client->sk);client->sk->sk_sndtimeo=30*HZ;
-  /* Match the Linux frontend's inherited CPU1 affinity before the first
-   * instruction, rather than scheduling a new task and then migrating it. */
-  struct task_struct *task=kthread_create(http_client,client,"modelos/http");
-  if(IS_ERR(task))sock_release(client);else{kthread_bind(task,1);wake_up_process(task);}
+  mutex_lock(&http_queue_lock);
+  if(http_count==HTTP_PENDING){mutex_unlock(&http_queue_lock);sock_release(client);continue;}
+  http_queue[http_tail]=client;http_tail=(http_tail+1)%HTTP_PENDING;http_count++;
+  mutex_unlock(&http_queue_lock);up(&http_available);
  }
  return 0;
 }
@@ -105,6 +118,13 @@ int modelos_text_gateway_start(void)
  status=sock_create_kern(&init_net,AF_INET,SOCK_STREAM,IPPROTO_TCP,&listener);if(status)return status;
  status=kernel_bind(listener,(struct sockaddr_unsized *)&address,sizeof(address));if(!status)status=kernel_listen(listener,128);
  if(status){sock_release(listener);return status;}
+ /* Keep the same bounded CPU1 worker pool as the Linux control. There is
+  * no request-time kthreadd round trip, task creation or affinity migration. */
+ for(unsigned i=0;i<HTTP_WORKERS;i++){
+  struct task_struct *worker=kthread_create(http_worker,NULL,"modelos/http-%u",i);
+  if(IS_ERR(worker)){sock_release(listener);return PTR_ERR(worker);}
+  kthread_bind(worker,1);wake_up_process(worker);
+ }
  struct task_struct *task=kthread_create(http_listener,listener,"modelos/http-accept");if(IS_ERR(task)){sock_release(listener);return PTR_ERR(task);}
  kthread_bind(task,1);wake_up_process(task);
  pr_info("TEXT_GATEWAY_READY port=8000 cpl=0 mm=none production_tokenizer=0.23.2 no_userspace_tls=1\n");return 0;

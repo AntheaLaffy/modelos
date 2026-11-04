@@ -291,5 +291,6 @@ OS. Cold start and restart are the next axis.
 
 The first [cold/restart text TCP table](COLD.md) is complete with 30/30 first-token
 gates. Linux rebuilds live production graphs while native restores a capture;
-that startup/artifact difference is not an isolated OS result. Next, remove
-native snapshot staging from the largest remaining startup interval.
+that startup/artifact difference is not an isolated OS result. The subsequent
+read-only snapshot mapping trial passed its gates but did not improve cold or
+hot-file restart latency; it remains opt-in. Cold-start trials are closed.

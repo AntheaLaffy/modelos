@@ -48,13 +48,33 @@ static void profile(unsigned op,unsigned long long output[6])
 }
 static void complete_request(unsigned long long begin){if(__atomic_load_n(&profile_enabled,__ATOMIC_RELAXED))__atomic_fetch_add(&text_cpu,cpu_clock()-begin,__ATOMIC_RELAXED);}
 static const struct mos_http_ops operations={malloc,free,socket_read,socket_write,backend_connect,socket_close,open_text,event_text,drop_text,profile,cpu_clock,complete_request};
-static void *http_client(void *socket){pin_text();mos_http_serve(socket,&operations);socket_close(socket);return NULL;}
+#define HTTP_WORKERS 64
+#define HTTP_PENDING 128
+static pthread_mutex_t http_queue_lock=PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t http_available=PTHREAD_COND_INITIALIZER;
+static void *http_queue[HTTP_PENDING];
+static unsigned http_head,http_tail,http_count;
+static void *http_worker(void *unused)
+{
+ pin_text();
+ for(;;){
+  pthread_mutex_lock(&http_queue_lock);
+  while(!http_count)pthread_cond_wait(&http_available,&http_queue_lock);
+  void *client=http_queue[http_head];http_head=(http_head+1)%HTTP_PENDING;http_count--;
+  pthread_mutex_unlock(&http_queue_lock);
+  mos_http_serve(client,&operations);socket_close(client);
+ }
+ return NULL;
+}
 static void *http_listener(void *opaque)
 {
  pin_text();int listener=(intptr_t)opaque;
  for(;;){int fd=accept(listener,NULL,NULL);if(fd<0){if(errno==EINTR)continue;break;}
   int one=1,busy=50;setsockopt(fd,IPPROTO_TCP,TCP_NODELAY,&one,sizeof(one));setsockopt(fd,SOL_SOCKET,SO_BUSY_POLL,&busy,sizeof(busy));
-  pthread_t thread;if(pthread_create(&thread,NULL,http_client,(void *)(intptr_t)(fd+1)))close(fd);else pthread_detach(thread);
+  pthread_mutex_lock(&http_queue_lock);
+  if(http_count==HTTP_PENDING){pthread_mutex_unlock(&http_queue_lock);close(fd);continue;}
+  http_queue[http_tail]=(void *)(intptr_t)(fd+1);http_tail=(http_tail+1)%HTTP_PENDING;http_count++;
+  pthread_cond_signal(&http_available);pthread_mutex_unlock(&http_queue_lock);
  }
  return NULL;
 }
@@ -66,6 +86,9 @@ int modelos_linux_text_start(const char *asset)
  int listener=socket(AF_INET,SOCK_STREAM,0),one=1;setsockopt(listener,SOL_SOCKET,SO_REUSEADDR,&one,sizeof(one));
  struct sockaddr_in address={.sin_family=AF_INET,.sin_port=htons(8001),.sin_addr.s_addr=htonl(INADDR_ANY)};
  if(bind(listener,(void *)&address,sizeof(address))||listen(listener,128)){result=-errno;close(listener);return result;}
+ for(unsigned i=0;i<HTTP_WORKERS;i++){
+  pthread_t worker;if(pthread_create(&worker,NULL,http_worker,NULL)){close(listener);return -EIO;}pthread_detach(worker);
+ }
  pthread_t thread;if(pthread_create(&thread,NULL,http_listener,(void *)(intptr_t)listener)){close(listener);return -EIO;}pthread_detach(thread);
  printf("TEXT_GATEWAY_READY port=8001 linux_control=1 production_tokenizer=0.23.2 pinned_cpu=1\n");fflush(stdout);return 0;
 }
