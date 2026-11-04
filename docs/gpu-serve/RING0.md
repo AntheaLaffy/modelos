@@ -12,15 +12,23 @@ including persistent loopback connections. This removes request-time thread
 creation and header/body/SSE-buffer allocation. Production tokenization and
 opaque GPU plans are unchanged. These are service improvements, not an OS gain.
 
-| Shape | Unit | ModelOS | Same-kernel Rust/Linux | M / L |
-|---|---|---:|---:|---:|
-| 128/128 B1 | output tok/s | 747.14 | 750.70 | 0.995 |
-| 64/1 B1 | output tok/s | 441.34 | 447.55 | 0.986 |
-| 512/1 B1 | prompt tok/s | 97737.19 | 101481.31 | 0.963 |
-| 1024/1 B1 | prompt tok/s | 111138.84 | 113109.25 | 0.983 |
-| 128/128 B64 | output tok/s | 22886.86 | 22713.17 | 1.008 |
+| Shape | Unit | Resident pool M / L | Coalesced sends M / L (rejected) |
+|---|---|---:|---:|
+| 128/128 B1 | output tok/s | 747.14 / 750.70 | 747.33 / 749.73 |
+| 64/1 B1 | output tok/s | 441.34 / 447.55 | 393.21 / 418.47 |
+| 512/1 B1 | prompt tok/s | 97737.19 / 101481.31 | 82888.08 / 97250.21 |
+| 1024/1 B1 | prompt tok/s | 111138.84 / 113109.25 | 100561.36 / 112830.52 |
+| 128/128 B64 | output tok/s | 22886.86 / 22713.17 | 22871.20 / 22695.10 |
 
-The earlier native short-prefill loss is smaller but 512/1 remains 3.7% behind
-Linux. The default is not switched yet. The second and final allowed job
-coalesces each existing HTTP/SSE event into one send on both platforms, with
-the unchanged first-token streaming boundary and no event-payload copy.
+The first job retains the resident pool but leaves 512/1 3.7% behind Linux.
+The second and final allowed job coalesced each HTTP/SSE event into one send,
+including headers with the first event and DONE with the last. Both platforms
+passed the same 16,646-token gate and all timed token/text checks again, but
+short-prefill latency regressed. The experiment establishes that this framing
+change is slower at this boundary; it does not isolate a TCP mechanism.
+The coalescing change is reverted. Resident workers/workspaces remain.
+
+**The two-job list is complete.** Ring-0 short-prefill parity is not achieved,
+so the default image/gateway is not switched. There is no demonstrated OS
+advantage. The same-kernel Rust/Linux control remains the comparison for any
+future work; no further warm-throughput or HTTP-path trials are queued.

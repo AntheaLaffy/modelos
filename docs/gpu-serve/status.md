@@ -295,7 +295,10 @@ that startup/artifact difference is not an isolated OS result. The subsequent
 read-only snapshot mapping trial passed its gates but did not improve cold or
 hot-file restart latency; it remains opt-in. Cold-start trials are closed.
 
-The first [bounded ring-0 HTTP trial](RING0.md) passes both scoped gates with
-resident workers and workspaces on both systems. Native 512/1 remains 3.7%
-behind the fresh Rust/Linux control, so the default is not switched. One final
-shared HTTP/SSE write-coalescing trial remains within the two-job budget.
+The [bounded ring-0 HTTP trials](RING0.md) are complete: both jobs pass
+16,646 scoped tokens per engine and every timed token/text check. Resident
+workers/workspaces remain; coalesced HTTP/SSE sends regress short prefill and
+are reverted. The retained native 512/1 is still 3.7% behind the fresh
+Rust/Linux control, so the default is not switched. The tail, cold/restart and
+two-job ring-0 trial list is closed, with no demonstrated OS advantage and no
+further GPU jobs queued.

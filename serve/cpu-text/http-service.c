@@ -9,14 +9,12 @@
 #define BODY_BYTES (128U<<10)
 #define WIRE_BYTES (1U<<20)
 #define EVENT_BYTES (64U<<10)
-#define EVENT_PREFIX 256U
-#define EVENT_SUFFIX 64U
 #define MAGIC 0x31534f4dU
 /* Keep bounded HTTP workspaces and backend connections resident on both
  * platforms. The tokenizer and wire format are unchanged; allocating headers,
  * request bodies and SSE buffers must not add page allocation to each request. */
 #define WIRE_SLOTS 64
-static struct {unsigned busy,padding[13];void *backend;unsigned char data[WIRE_BYTES],head[HEADER_BYTES+64],body[BODY_BYTES],event[EVENT_PREFIX+EVENT_BYTES+EVENT_SUFFIX];}
+static struct {unsigned busy,padding[13];void *backend;unsigned char data[WIRE_BYTES],head[HEADER_BYTES+64],body[BODY_BYTES],event[EVENT_BYTES];}
  wire_slots[WIRE_SLOTS] __attribute__((aligned(64)));
 static uint32_t *wire_acquire(unsigned *slot)
 {
@@ -32,27 +30,15 @@ static int read_all(void *sock,void *buffer,size_t bytes,const struct mos_http_o
 {while(bytes){int n=ops->read(sock,buffer,bytes);if(n<=0)return -1;buffer=(char *)buffer+n;bytes-=n;}return 0;}
 static int write_all(void *sock,const void *buffer,size_t bytes,const struct mos_http_ops *ops)
 {while(bytes){int n=ops->write(sock,buffer,bytes);if(n<=0)return -1;buffer=(const char *)buffer+n;bytes-=n;}return 0;}
-static const char stream_header[]="HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n";
-/* Preserve HTTP/SSE bytes while issuing one send per logical event. The
- * resident event buffer has prefix/suffix space, so payloads need no copy.
- * The first event carries HTTP headers; the last carries DONE and the zero
- * chunk. Both OS controls use this exact framing and send cadence. */
-static int chunk(void *sock,char *data,size_t bytes,const struct mos_http_ops *ops,int first,int last)
-{
- char size[32];int n=snprintf(size,sizeof(size),"%zx\r\n",bytes);
- size_t header=first?sizeof(stream_header)-1:0;
- char *begin=data-n-header;memcpy(begin,stream_header,header);memcpy(data-n,size,n);
- const char terminal[]="\r\ne\r\ndata: [DONE]\n\n\r\n0\r\n\r\n";
- size_t suffix=last?sizeof(terminal)-1:2;memcpy(data+bytes,terminal,suffix);
- return write_all(sock,begin,header+n+bytes+suffix,ops);
-}
+static int chunk(void *sock,const void *data,size_t bytes,const struct mos_http_ops *ops)
+{char size[32];int n=snprintf(size,sizeof(size),"%zx\r\n",bytes);return write_all(sock,size,n,ops)||write_all(sock,data,bytes,ops)||write_all(sock,"\r\n",2,ops);}
 static int json_response(void *sock,const char *json,const struct mos_http_ops *ops)
 {char header[256];size_t bytes=strlen(json);int n=snprintf(header,sizeof(header),"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: %zu\r\nConnection: close\r\n\r\n",bytes);return write_all(sock,header,n,ops)||write_all(sock,json,bytes,ops);}
 int mos_http_serve(void *client,const struct mos_http_ops *ops)
 {
  unsigned ids[64]={0},count=0,ended=0,wire_slot=0;void *backend=NULL;int result=-1;unsigned long long begin=0;
  uint32_t *wire=wire_acquire(&wire_slot);if(!wire)return -1;
- char *head=(char *)wire_slots[wire_slot].head,*body=(char *)wire_slots[wire_slot].body,*event=(char *)wire_slots[wire_slot].event+EVENT_PREFIX;
+ char *head=(char *)wire_slots[wire_slot].head,*body=(char *)wire_slots[wire_slot].body,*event=(char *)wire_slots[wire_slot].event;
  size_t have=0,header_bytes=0,length=0;
  while(have<HEADER_BYTES){int n=ops->read(client,head+have,HEADER_BYTES-have);if(n<=0)goto out;have+=n;head[have]=0;char *end=strstr(head,"\r\n\r\n");if(end){header_bytes=end-head+4;break;}}
  if(!header_bytes)goto out;
@@ -94,16 +80,18 @@ int mos_http_serve(void *client,const struct mos_http_ops *ops)
   if(write_all(backend,handshake,sizeof(handshake),ops)||read_all(backend,handshake,sizeof(handshake),ops)||handshake[0]!=MAGIC||handshake[1]!=17||handshake[2]||handshake[3])goto out;
  }
  if(write_all(backend,wire,bytes,ops))goto out;
- int first=1;
+ const char response[]="HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n";
+ if(write_all(client,response,sizeof(response)-1,ops))goto out;
  while(ended<count){
   uint32_t reply[4];if(read_all(backend,reply,sizeof(reply),ops)||reply[0]!=MAGIC)goto out;
   if(reply[1]!=16&&reply[1]!=17)goto out;
   int n=ops->event_text(reply[2],reply[1],reply[3],event,EVENT_BYTES);if(n<0)goto out;
-  if(chunk(client,event,n,ops,first,reply[1]==17&&ended+1==count))goto out;first=0;
+  if(chunk(client,event,n,ops))goto out;
   if(reply[1]==17)ended++;
  }
+ if(chunk(client,"data: [DONE]\n\n",14,ops))goto out;
  ops->complete(begin);begin=0;
- result=0;
+ result=write_all(client,"0\r\n\r\n",5,ops);
 out:
  if(begin)ops->complete(begin);
  if(backend){
