@@ -31,7 +31,7 @@ linux_done=threading.Event()
 
 def linux_wait(context):
     try:
-        while(root/'phase').read_text().strip()!='linux-idle':time.sleep(.1)
+        while(root/'phase').read_text().strip()not in('linux-reference','linux-idle'):time.sleep(.1)
         driver=ctypes.CDLL('libcuda.so.1');assert driver.cuCtxSetCurrent(context)==0
         torch.cuda.synchronize();assert observer.l1_image_detach()==0
         (root/'linux-detached.json').write_text(json.dumps(dict(recorder_detached=True)))

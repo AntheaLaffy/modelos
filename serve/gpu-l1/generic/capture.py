@@ -117,7 +117,13 @@ async def main():
             if linux_service and os.environ.get('MODELOS_TAIL_TEXT_REFERENCE'):
                 sys.path.insert(0,str(Path(__file__).resolve().parent.parent/'production'))
                 from tail_reference import qualify
-                (run/'phase').write_text('warmup')
+                # Capture is complete. The untimed original-worker oracle
+                # must not keep trapping/recording thousands of graph launches.
+                (run/'phase').write_text('linux-reference')
+                while not(run/'linux-detached.json').exists():
+                    if(run/'linux-stopped.json').exists():raise RuntimeError((run/'linux-stopped.json').read_text())
+                    if process.returncode is not None:raise RuntimeError('Worker exited before oracle detach')
+                    await asyncio.sleep(.1)
                 async def flush_tail_reference():
                     async with client.post('http://127.0.0.1:8000/flush_cache?timeout=30')as response:assert response.status==200
                 await qualify(os.environ['MODELOS_TAIL_TEXT_REFERENCE'],run/'tail-reference.json',request,flush_tail_reference)
