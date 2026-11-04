@@ -1,5 +1,5 @@
 """Use unmodified public CRIU/CUDA tools on the running cold Linux control."""
-import json,os,subprocess,sys,time,traceback
+import json,os,shlex,subprocess,sys,time,traceback
 from pathlib import Path
 job=Path(sys.argv[1]);run=Path(sys.argv[2]);config=json.loads((job/'job.json').read_text())
 mode=(job/'checkpoint-mode').read_text().strip();source=job/'source/serve';python='/workspaces/venvs/perf-sglang/bin/python'
@@ -36,11 +36,15 @@ try:
   factory=dict(env,TMPDIR=str(root/'tmp'),HOME=str(root/'home'),HF_HUB_OFFLINE='1',TRANSFORMERS_OFFLINE='1',TOKENIZERS_PARALLELISM='false',OMP_NUM_THREADS='4',MAX_JOBS='4',CUDA_HOME='/workspaces/build/perf/cuda/nvidia/cu13',PATH=f'{tools}/root/usr/bin:/workspaces/build/perf/cuda/nvidia/cu13/bin:/workspaces/venvs/perf-sglang/bin:/usr/sbin:/usr/bin:/bin',LD_LIBRARY_PATH=f'{tools}/root/usr/lib/x86_64-linux-gnu:/workspaces/venvs/perf-sglang/lib/python3.12/site-packages/nvidia/cu13/lib:/workspaces/venvs/perf-sglang/lib/python3.12/site-packages/torch/lib:/usr/lib',MODELOS_FAMILY_CONFIG=str(job/'config'),MODELOS_FAMILY_REFERENCE=config['reference_cache'],MODELOS_IMAGE_RECORDER=str(job/'cold-observer.so'),MODELOS_COLD_HOOK=str(source/'gpu-l1/production/cold-hook.py'))
   factory.pop('PYTHONPATH',None);factory.pop('LD_PRELOAD',None)
   def unpin():os.sched_setaffinity(0,{0,1,2,3})
-  with(root/'launcher.log').open('w')as log:
-   process=subprocess.Popen(['unshare','--mount','--pid','--fork','--mount-proc','setsid','--',str(checkpoint),'--launch-job',python,str(source/'gpu-l1/generic/capture.py'),str(root)],env=factory,stdout=log,stderr=subprocess.STDOUT,preexec_fn=unpin)
+  # Open stdio after entering the mount namespace. An inherited regular
+  # file carries the parent's mount ID, which CRIU cannot resolve here.
+  target_command=['setsid','--',str(checkpoint),'--launch-job',python,str(source/'gpu-l1/generic/capture.py'),str(root)]
+  inner='exec '+shlex.join(target_command)+' </dev/null >'+shlex.quote(str(root/'launcher.log'))+' 2>&1'
+  with(root/'namespace.log').open('w')as log:
+   process=subprocess.Popen(['unshare','--mount','--pid','--fork','--mount-proc','/bin/bash','-c',inner],env=factory,stdin=subprocess.DEVNULL,stdout=log,stderr=subprocess.STDOUT,preexec_fn=unpin)
    deadline=time.monotonic()+360
    while True:
-    assert process.poll()is None,'Factory exited: '+(root/'launcher.log').read_text(errors='replace')[-1500:]
+    if process.poll()is not None:raise RuntimeError('Factory exited: '+''.join(p.read_text(errors='replace')[-1500:]for p in [root/'namespace.log',root/'launcher.log']if p.exists()))
     if(root/'linux-ready.json').exists()and not(root/'linux-start.json').exists():save(root/'linux-start.json',dict(library=str(job/'library/libmodelos-linux.so'),bind_live=True))
     text=(root/'server.log').read_text(errors='replace')if(root/'server.log').exists()else''
     if'SERVE_READY port=7373'in text and'TEXT_GATEWAY_READY port=8001'in text:break
