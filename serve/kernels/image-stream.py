@@ -311,7 +311,7 @@ def compile_streams(run):
                 initial=state_reader.gpu_bytes(image,before,address,8)
                 final=state_reader.gpu_bytes(image,after,address,8)
                 old,new=struct.unpack('<Q',initial)[0],struct.unpack('<Q',final)[0]
-                assert old!=new and old<2**32 and new<2**32,('Unqualified inline QMD release',phase,hex(address),old,new)
+                assert old<2**32 and new<2**32,('Unqualified inline QMD release',phase,hex(address),old,new)
                 observations.append(dict(phase=label,va=address,before=initial.hex(),value=new))
             assert len(observations)==2,('Need paired inline completion observations',phase,hex(address))
             contracts.append(dict(source='inline QMD with observed checkpoint endpoints',observations=observations))
@@ -322,13 +322,16 @@ def compile_streams(run):
             matching=[s for s in streams if s['phase']==c['phase']]
             if not matching:continue
             initial=matching[0]['observed_completion_before'].get(str(c['va']),c['before'])
+            # A retained inline descriptor need not execute in this phase.
+            # Its unchanged observed field cannot certify progress, and its
+            # reduction operand must never remain as an expected final value.
+            for launch in matching:
+                launch['gpu_completions']=[g for g in launch['gpu_completions'] if g['va']!=c['va']]
             if struct.unpack('<Q',bytes.fromhex(initial))[0]==c['value']:continue
             # A graph-wide counter can be written by several publications.
             # Initialize it once at the program boundary; never reset completed
             # work when a later submission merely observes its final value.
             if not any(r['va']==c['va']for r in counter_resets):counter_resets.append(dict(va=c['va'],before=initial))
-            for launch in matching:
-                launch['gpu_completions']=[g for g in launch['gpu_completions'] if g['va']!=c['va']]
             matching[-1]['gpu_completions'].append(dict(va=c['va'],before=initial,value=c['value'],reset=False))
     print('IMAGE_GRAPH_COMPLETIONS',len(contracts),flush=True)
     output = dict(format='modelos-submissions-v1', publication='GP_PUT' if publication_mode else 'doorbell',source=image['raw'],graph_completions=contracts,counter_resets=counter_resets, resources=resources, controls=controls,
