@@ -139,6 +139,14 @@ replay program. Unsupported copy-engine completion/setup formats must fail in
 the generic tool rather than fall back to hand-built packets or BAR output.
 This path is experimental until its complete text TCP milestone succeeds.
 
+The separate-publication resident path passes the full 29958-token text gate
+and is the default for joined-graph images. `--launch-control original` retains
+the full-reset control; grouped publication remains opt-in and unqualified.
+Retained DMA recordings can also use `enqueue.py submit --reuse-capture CAPTURE
+--linux-control RESULT` without `--launch-only`: the compiler rebuilds on CPU,
+then the native DMA and BAR-read controls each acquire the shared GPU lock.
+The marker explicitly distinguishes the reused Linux control from a fresh pair.
+
 Queue it without waiting for the shared GPU:
 
 ```sh

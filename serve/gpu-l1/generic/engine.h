@@ -9,7 +9,7 @@ static bool generic_bar_output;
 static int __init generic_bar_arg(char *s){generic_bar_output=!strcmp(s,"1");return 1;}
 __setup("modelos_generic_bar_output=",generic_bar_arg);
 /* Unqualified grouping is opt-in; the original packet sequence is the control. */
-static unsigned generic_launch_mode;
+static unsigned generic_launch_mode=1;
 static int __init generic_launch_arg(char *s)
 {if(!strcmp(s,"original"))generic_launch_mode=0;else if(!strcmp(s,"resident"))generic_launch_mode=1;else if(!strcmp(s,"grouped"))generic_launch_mode=2;else return 0;return 1;}
 __setup("modelos_generic_launch=",generic_launch_arg);

@@ -105,3 +105,36 @@ text boundary the default and survive CPU-runtime rebuilding.
 require the caller to hold it. All recordings, cache files and counter data
 stay under `/workspaces`, outside Git. Prefix cache and chunked prefill remain
 unsupported by this adapter.
+
+The resident command plan now retains immutable recorded bytes at their original
+VAs and resets only observed mutable bytes. Original publication order and
+completion fences are preserved. This removes the repeated multi-megabyte BAR
+command copies; grouped publication failed the B1 token gate and stays opt-in.
+The original full-reset B1 control passes 256/256 tokens at 752.83 output tok/s.
+The resident path passes 29958/29958 tokens, every timed ID and final text,
+continuous admission and cancellation, and retires 826/826 requests.
+
+The following three-run medians use **Qwen3-0.6B BF16, warm text HTTP/SSE over
+TCP, including server tokenization/detokenization, excluding cold restore**.
+The Linux and stock columns reuse the qualified controls above; there is no
+fresh Linux measurement or OS-gain claim. Units are output tok/s except the two
+marked prompt rows. Resident plans are now the default for joined-graph images;
+the original full-reset path remains an explicit control.
+
+| Shape | ModelOS resident | Same-kernel Rust/Linux | Stock SGLang | Token gate |
+|---|---:|---:|---:|---:|
+| 128/128 B1 | 753.20 | 750.89 | 719.35 | 256/256 |
+| 128/128 B4 | 2838.83 | 2833.20 | 2315.99 | 1024/1024 |
+| 128/128 B16 | 9829.93 | 9799.42 | 7059.44 | 4096/4096 |
+| 128/128 B32 | 15282.93 | 15319.17 | 14866.53 | 8192/8192 |
+| 128/128 B64 | 22915.08 | 23069.51 | 22098.03 | 16384/16384 |
+| 64/1 B1 | 361.92 | 337.89 | 72.26 | 2/2 |
+| 512/1 B1 (prompt) | 85358.71 | 85792.22 | 35441.29 | 2/2 |
+| 1024/1 B1 (prompt) | 103236.78 | 102729.25 | 69423.63 | 2/2 |
+
+Existing counters measure resident launch CPU at 0.0030, 0.0037, 0.0037 and
+0.0070 ms/output step for 128/128 B1/B4/B16/B64, against the reused Linux
+0.0032/0.0040/0.0035/0.0040 ms. Native B64 copy CPU remains 0.0442 ms/step;
+DMA output is the next item. Native version-3 USERMODE spans and the reused
+Linux version-2 CUDA-event spans still have different endpoints, so they do
+not establish a GPU execution-time difference.

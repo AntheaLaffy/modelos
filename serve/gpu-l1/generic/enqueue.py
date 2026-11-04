@@ -43,13 +43,13 @@ def run(job):
             subprocess.run(['bash',str(HERE/'build.sh'),str(job/'image'),str(capture/'record')],env=env,check=True)
             reference=job/'image/text-reference.json';shutil.copyfile(config['text_reference'],reference)
             binding=job/'image/binding.json';data=json.loads(binding.read_text());data['text_reference']=str(reference);save(binding,data)
-            result['stage']='native launch TCP milestone; existing Linux control reused';save(job/'running.json',result)
+            result['stage']='native TCP milestone; existing Linux control reused';save(job/'running.json',result)
             subprocess.run(['flock','/workspaces/gpu.lock',PYTHON,str(HERE.parent/'production/run.py'),'--root',str(job/'image'),'--batches','1','4','16','32','64','--shape','ledger','--gate-shape','--repeats','3'],check=True)
         else:subprocess.run(command,check=True)
         if not config.get('launch_only'):
             result['stage']='native BAR-read control on the same DMA image'
             save(job/'running.json',result)
-            subprocess.run([PYTHON,str(HERE.parent/'production/run.py'),'--root',str(job/'image'),'--batches','1','4','16','32','64','--shape','ledger','--gate-shape','--repeats','3','--bar-output-control'],check=True)
+            subprocess.run((['flock','/workspaces/gpu.lock']if config.get('reuse_capture')else[])+[PYTHON,str(HERE.parent/'production/run.py'),'--root',str(job/'image'),'--batches','1','4','16','32','64','--shape','ledger','--gate-shape','--repeats','3','--bar-output-control'],check=True)
         # Only scalar summaries go to the marker; raw requests stay in job/.
         import statistics
         def rates(path):
@@ -86,7 +86,7 @@ def submit(args):
             assert args.reuse_built_image and (args.reuse_built_image/'family.json').is_file()
             data.update(launch_ablation=True,reuse_built_image=str(args.reuse_built_image.resolve()))
         if args.reuse_capture:
-            assert args.launch_only and args.linux_control,'Rebuild mode requires a launch-only image and qualified Linux control'
+            assert args.linux_control,'Rebuild mode requires a qualified Linux control'
             data.update(reuse_capture=str(args.reuse_capture.resolve()),linux_control=str(args.linux_control.resolve()))
             assert Path(data['linux_control']).is_file()
         save(job/'job.json',data)

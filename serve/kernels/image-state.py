@@ -50,6 +50,24 @@ def records(path):
                        data=payload, payload=position)
 
 
+def restore_observer_tags(image):
+    """Upgrade cached metadata from the recording without rewriting page indices."""
+    groups=[image['imports']]+[s['imports']for s in image['checkpoints']]
+    if all('observer_owned'in item for group in groups for item in group):return
+    imports={};auxiliary=0
+    with Path(image['raw']).open('rb')as stream:
+        while header:=stream.read(56):
+            assert len(header)==56
+            magic,kind,seq,a,b,c,result,error,size=struct.unpack('<IIQQQQqII',header)
+            assert magic==0x31544c4d
+            if kind==39:auxiliary=a
+            elif kind==35:imports[(a,c,result)]=auxiliary==1
+            stream.seek(size,1)
+    for group in groups:
+        for item in group:
+            item['observer_owned']=imports[(item['client'],item['memory'],item['mapping'])]
+
+
 def compile_state(run):
     from importlib.util import module_from_spec, spec_from_file_location
     # Reuse the existing instruction decoder only for the recorded CPU store.

@@ -43,6 +43,7 @@ def main():
     if cache:
         image=json.loads(Path(cache).read_text())
         assert Path(image['raw']).resolve()==raw.resolve(),'State cache is from another recording'
+        state_reader.restore_observer_tags(image)
         image['checkpoints']=[s for s in image['checkpoints']if s['label']!='family-before']
     else:image=state_reader.compile_state(base)
     last=image['checkpoints'][-1]
