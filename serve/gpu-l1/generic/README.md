@@ -138,6 +138,10 @@ warmup publications are preserved in the raw recording and excluded from the
 replay program. Unsupported copy-engine completion/setup formats must fail in
 the generic tool rather than fall back to hand-built packets or BAR output.
 This path is experimental until its complete text TCP milestone succeeds.
+If its output gate fails, `enqueue.py submit --bar-readback-control
+--reuse-built-image IMAGE` scopes the existing text TCP gate to 128/128 B1,
+reading the sampled device slot on the exact same frozen image. It takes no
+new recording or payload copy and distinguishes compute from DMA readback.
 Inline QMD reduction releases also use paired checkpoint observations: their
 payload is an operand, not necessarily the final GPU-written counter value.
 The generic compiler preserves those packets, resets each counter once at the
