@@ -107,6 +107,14 @@ synthetic activation; it is not an LLM token gate. Real-engine segmented capture
 actual 16-ID gate for each of a warmup and a measured 64/16 C1 request: source
 Strata IQ3_S at 32768 MiB, four 8K slots, native token-ID pipe without TCP;
 recording size 4.33 GiB. This is capture correctness, not serving performance.
-Alias restore, production placement/pool binding and full ModelOS HTTP serving
-remain unqualified. Direct physical NVMe-to-GPU DMA would need
+| Native component boundary | Allocations / GPU mappings / channel objects | Result |
+| --- | --- | --- |
+| 32768 MiB, IQ3_S image, no TCP/compute submission/token gate | 573 / 557 / 41 | restore and doorbell lookup pass |
+
+The native component restores fixed-VA GPU mappings and production channels. Immutable file pages pass their recorded hash before copying;
+151070 merged-transfer endpoint pages pass alias readback (not a full GPU-byte
+readback). The RM context is released after this component gate. Boundary:
+IQ3_S captured image, ring 0 without user mode, no TCP, no compute submission
+or token gate. Persistent Instance lifetime, production placement/pool binding
+and full ModelOS HTTP serving remain unqualified. Direct physical NVMe-to-GPU DMA would need
 another passthrough device: g485's root NVMe stays behind virtio.

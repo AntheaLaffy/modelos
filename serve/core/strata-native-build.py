@@ -2,14 +2,16 @@
 """Build the existing native RM bootstrap with reference-backed restore."""
 import argparse,fcntl,json,os,shutil,subprocess
 from pathlib import Path
-p=argparse.ArgumentParser(description=__doc__);p.add_argument('--run',type=Path,required=True);a=p.parse_args()
+p=argparse.ArgumentParser(description=__doc__);p.add_argument('--run',type=Path,required=True);p.add_argument('--channels',action='store_true');a=p.parse_args()
 repo=Path(__file__).resolve().parents[2];state=Path('/workspaces/build/core-strata');root=state/'native-restore'
 assert a.run.resolve().is_relative_to(state/'runs');root.mkdir(exist_ok=True)
 plan=json.loads((a.run/'capture/native-plan.json').read_text());raw=Path(plan['raw'])
 assert plan['host_bank_bytes']+raw.stat().st_size+(256<<20)<32768<<20,'restore metadata exceeds the RAM budget before kernel admission'
 with (state/'cpu-build.lock').open('a') as lock:
  fcntl.flock(lock,fcntl.LOCK_EX)
- lines=[f'#define STATE_PAYLOAD_BYTES {raw.stat().st_size}ULL','#define STATE_HAS_CHANNELS 0',
+ if a.channels:
+  subprocess.run(['python3',str(repo/'serve/core/strata-resources.py'),'--run',str(a.run),'--out',str(root/'channels')],check=True)
+ lines=[f'#define STATE_PAYLOAD_BYTES {raw.stat().st_size}ULL',*(((root/'channels/channels-data.h').read_text().splitlines()) if a.channels else ['#define STATE_HAS_CHANNELS 0']),
         '#define STATE_HAS_SUBMISSIONS 0','#define STATE_HAS_REQUEST 0',
         'static const struct state_allocation state_allocations[]={']
  for item in plan['allocations']:
@@ -69,5 +71,5 @@ with (state/'cpu-build.lock').open('a') as lock:
           HOSTCFLAGS='-I/workspaces/serve/toolchain/usr/include',HOSTLDFLAGS='-L/workspaces/serve/toolchain/usr/lib/x86_64-linux-gnu')
  subprocess.run(['bash',str(root/'build.sh'),str(root)],env=env,check=True)
  (root/'restore.json').write_text(json.dumps(dict(raw=str(raw),indices=str(root/'page-indices.bin'),memory_mib=32768,
-   boundary='native RM fixed-VA memory restore with virtio file references; no channel submission, TCP or token gate'))+'\n')
+   channels=a.channels,boundary='native RM fixed-VA memory and optional production-channel reconstruction with virtio references; no compute submission, TCP or token gate'))+'\n')
  print('STRATA_NATIVE_RESTORE_BUILT',root,flush=True)
