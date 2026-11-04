@@ -106,6 +106,7 @@ IQ4_XS gate/up layer). Scratch is reserved and aligned before the FPU section.
 | --- | --- |
 | Seven actual format pairs, one real expert per pair, synthetic activation widths 1/8; no GPU/TCP/LLM tokens | 14/14 pass |
 | Same jobs through two pinned kernel workers, two batch epochs (14 then 3 jobs), 1-GiB guest; no GPU/TCP/LLM tokens | 17/17 pass |
+| Image-bound RAM experts and captured verify activations, seven format pairs at widths 1/8, 32768-MiB native guest; no GPU compute submission/TCP/LLM tokens | 14/14 pass |
 
 This fixes the AVX2/no-gather/no-VNNI policy on both sides. Singleton gate/up
 uses production exact rows where supported, and the production multi-token
@@ -126,8 +127,13 @@ recording size 4.33 GiB. This is capture correctness, not serving performance.
 
 The native component restores fixed-VA GPU mappings and production channels. Immutable file pages pass their recorded hash before copying;
 151070 merged-transfer endpoint pages pass alias readback (not a full GPU-byte
-readback). The RM context is released after this component gate. Boundary:
-IQ3_S captured image, ring 0 without user mode, no TCP, no compute submission
-or token gate. Persistent Instance lifetime, production placement/pool binding
-and full ModelOS HTTP serving remain unqualified. Direct physical NVMe-to-GPU DMA would need
+readback). With the CPU-bank option, immutable-reference metadata binds one existing
+RAM expert per format pair and the captured verify activation to their restored
+WB aliases. Native workers compute before releasing the RM client; their batch
+fence protects all borrowed Image buffers. The same-object Linux control uses
+the same restored bytes. This does not exercise live routing or a GPU doorbell.
+The RM context is released after this component gate. Boundary: IQ3_S captured
+image, ring 0 without user mode, no TCP, GPU compute submission or LLM token
+gate. Persistent serving lifetime, production placement and live CPU/GPU handoff
+remain unqualified. Direct physical NVMe-to-GPU DMA would need
 another passthrough device: g485's root NVMe stays behind virtio.
