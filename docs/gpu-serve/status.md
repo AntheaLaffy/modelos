@@ -224,7 +224,9 @@ The direct ring-0 HTTP/SSE and fresh same-component Linux pair passes
 admission and cancellation. ModelOS retires 826/826 requests with zero userspace
 tasks; Linux retires 1546/1546 including all three I/O modes. The same production
 HF tokenizer, stream decoder, JSON codec and C HTTP/SSE frontend run on both.
-The frontend now reuses its bounded resident wire buffers. Both QEMU host TCP
+The frontend now reuses bounded resident wire buffers and the existing persistent
+binary connections. A connection is retained only after all terminal frames have
+been drained; failed or incomplete streams are closed. Both QEMU host TCP
 forwarders use backlog 128 so simultaneous arrivals reach the guest listener.
 
 Three-run medians use **Qwen3-0.6B BF16, warm text HTTP/SSE TCP with server
@@ -233,14 +235,14 @@ same-boundary production comparison, not a fresh post-reboot measurement.
 
 | Shape | ModelOS ring-0 text | Same-component Rust/Linux | Stock SGLang (reused) | Each engine's token gate |
 |---|---:|---:|---:|---:|
-| 128/128 B1 | 746.75 | 750.82 | 719.35 | 256/256 |
-| 128/128 B4 | 2819.41 | 2835.15 | 2315.99 | 1024/1024 |
-| 128/128 B16 | 9791.21 | 9755.53 | 7059.44 | 4096/4096 |
-| 128/128 B32 | 15302.30 | 15228.90 | 14866.53 | 8192/8192 |
-| 128/128 B64 | 22863.36 | 22692.02 | 22098.03 | 16384/16384 |
-| 64/1 B1 | 424.85 | 467.35 | 72.26 | 2/2 |
-| 512/1 B1 (prompt) | 93332.57 | 99288.69 | 35441.29 | 2/2 |
-| 1024/1 B1 (prompt) | 109848.37 | 110852.35 | 69423.63 | 2/2 |
+| 128/128 B1 | 747.25 | 751.51 | 719.35 | 256/256 |
+| 128/128 B4 | 2794.27 | 2834.00 | 2315.99 | 1024/1024 |
+| 128/128 B16 | 9796.39 | 9770.88 | 7059.44 | 4096/4096 |
+| 128/128 B32 | 15308.31 | 15228.08 | 14866.53 | 8192/8192 |
+| 128/128 B64 | 22874.19 | 22679.81 | 22098.03 | 16384/16384 |
+| 64/1 B1 | 432.23 | 459.57 | 72.26 | 2/2 |
+| 512/1 B1 (prompt) | 90320.61 | 100428.25 | 35441.29 | 2/2 |
+| 1024/1 B1 (prompt) | 107373.71 | 112521.22 | 69423.63 | 2/2 |
 
 Units are output tok/s except the marked prompt rows. Existing accounting returns
 all five required profiles using the common version-3 USERMODE backend clock on
@@ -248,10 +250,14 @@ both systems. B64 backend spans remain near the same measured GPU limit on both 
 migration passes but does not meet Linux at every shape: short requests and
 prefill remain slower, while B64 is slightly faster. This establishes no broad
 OS advantage. Both still use a loopback TCP hop to the Rust objects. The direct
-adapter remains opt-in. Resident wire buffers raise native 512/1 prompt rate
-from 91848.63 to 93332.57 tok/s at this boundary; decode is essentially unchanged.
-The next change reuses the existing persistent binary connection protocol on
-both sides, rather than connecting and handshaking for every HTTP request.
+adapter remains opt-in. Native 64/1 rises from 424.85 to 432.23 output tok/s with
+persistent internal connections, while 512/1 falls from 93332.57 to 90320.61
+prompt tok/s; these small trials establish no consistent prefill improvement.
+The next native change binds HTTP listeners and handlers to CPU1 before wakeup,
+matching Linux's existing CPU1 inheritance and removing initial task migration.
+That native-only affinity trial reuses the immediately preceding qualified Linux
+control; its production CPU component, Rust core and kernel profile are unchanged.
+
 
 The post-reboot B16/B64 pair passes **20480/20480** scoped reference tokens
 on each engine, every timed token/text, continuous admission and cancellation.

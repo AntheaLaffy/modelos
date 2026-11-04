@@ -49,6 +49,15 @@ def run(job):
             latest=max(root.glob('run-*/result.json'),key=lambda p:p.parent.name)
             data=json.loads(latest.read_text())
             result.update(pass_=completed.returncode==0 and data['pass'],gate_tokens=data.get('gate_tokens'),samples=[{k:r[k]for k in ['batch_size','input_len','output_len','full_tokens_per_second']}for r in data.get('samples',[])],error=data.get('error'),result=str(latest),boundary=data['boundary'],precision='BF16')
+            if config.get('linux_control')and result['pass_']:
+                import statistics
+                linux=json.loads(Path(config['linux_control']).read_text());assert linux['pass']and linux['linux_control']
+                def medians(engine):
+                    groups={}
+                    for row in engine['samples']:groups.setdefault(f"{row['input_len']}/{row['output_len']} B{row['batch_size']}",[]).append(row['full_tokens_per_second'])
+                    return {key:statistics.median(values)for key,values in groups.items()}
+                mr,lr=medians(data),medians(linux);assert mr.keys()<=lr.keys()
+                result.update(linux_control_reused=True,pairs={key:dict(modelos=rate,linux=lr[key])for key,rate in mr.items()},gates=dict(modelos=data['gate_tokens'],linux=linux['gate_tokens']),common_gpu_clock=all(len(engine.get('accounting',[]))==5 and all(row['version']==3 and row['gpu_valid_calls']==row['prefill_calls']+row['decode_calls']for row in engine['accounting'])for engine in[data,linux]))
             return 0 if result['pass_']else 1
         benchmark=['--batches',*map(str,config.get('benchmark_batches',[1,4,16,32,64])),'--shape',config.get('benchmark_shape','ledger'),'--gate-shape','--repeats','3']
         command=[PYTHON,str(HERE/'stock-http.py'),'--corpus',config['corpus'],'--config',str(job/'config'),'--reference-cache',config['reference_cache'],'--text-reference',config['text_reference'],'--linux-image',str(job/'image'),'--output',str(job/'record')]
@@ -134,6 +143,9 @@ def submit(args):
             if args.restore_policies:
                 assert args.linux_control and args.linux_control.is_file()
                 data['linux_control']=str(args.linux_control.resolve())
+        if args.frozen_policy and args.linux_control:
+            linux=json.loads(args.linux_control.read_text());assert linux['pass']and linux['linux_control']
+            data['linux_control']=str(args.linux_control.resolve())
         if args.preserve_observer_dma:
             assert args.reuse_native_image
             data['preserve_observer_dma']=True

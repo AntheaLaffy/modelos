@@ -80,14 +80,17 @@ static void complete_request(unsigned long long begin){if(READ_ONCE(profile_enab
 static const struct mos_http_ops operations={allocate,release,socket_read,socket_write,backend_connect,socket_close,open_text,event_text,drop_text,profile,text_cpu_clock,complete_request};
 static int http_client(void *socket)
 {
- set_cpus_allowed_ptr(current,cpumask_of(1));mos_http_serve(socket,&operations);sock_release(socket);return 0;
+ mos_http_serve(socket,&operations);sock_release(socket);return 0;
 }
 static int http_listener(void *socket)
 {
  struct socket *listener=socket;
  for(;;){struct socket *client;int status=kernel_accept(listener,&client,0);if(status){msleep(10);continue;}
   tcp_sock_set_nodelay(client->sk);client->sk->sk_sndtimeo=30*HZ;
-  struct task_struct *task=kthread_run(http_client,client,"modelos/http");if(IS_ERR(task))sock_release(client);
+  /* Match the Linux frontend's inherited CPU1 affinity before the first
+   * instruction, rather than scheduling a new task and then migrating it. */
+  struct task_struct *task=kthread_create(http_client,client,"modelos/http");
+  if(IS_ERR(task))sock_release(client);else{kthread_bind(task,1);wake_up_process(task);}
  }
  return 0;
 }
@@ -102,6 +105,7 @@ int modelos_text_gateway_start(void)
  status=sock_create_kern(&init_net,AF_INET,SOCK_STREAM,IPPROTO_TCP,&listener);if(status)return status;
  status=kernel_bind(listener,(struct sockaddr_unsized *)&address,sizeof(address));if(!status)status=kernel_listen(listener,128);
  if(status){sock_release(listener);return status;}
- struct task_struct *task=kthread_run(http_listener,listener,"modelos/http-accept");if(IS_ERR(task)){sock_release(listener);return PTR_ERR(task);}
+ struct task_struct *task=kthread_create(http_listener,listener,"modelos/http-accept");if(IS_ERR(task)){sock_release(listener);return PTR_ERR(task);}
+ kthread_bind(task,1);wake_up_process(task);
  pr_info("TEXT_GATEWAY_READY port=8000 cpl=0 mm=none production_tokenizer=0.23.2 no_userspace_tls=1\n");return 0;
 }
