@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Bind named production inputs to Rust objects; keep GPU programs opaque."""
-import argparse,hashlib,json,math,re,shutil,sys
+import argparse,hashlib,json,math,os,re,shutil,subprocess,sys
 from pathlib import Path
 HERE=Path(__file__).resolve().parent;REPO=HERE.parents[2]
 
@@ -95,6 +95,19 @@ def install(root):
     (core/'Makefile').write_text('include $(src)/core/Makefile.kernel\n')
     shutil.copyfile(REPO/'serve/core/owner-transport.h',core/'owner-transport.h')
     transport.write_text('#define MODELOS_CORE_OWNER_TCP 1\n'+transport.read_text())
+    text_runtime=os.environ.get('MODELOS_TEXT_RUNTIME')
+    if text_runtime:
+        runtime=Path(text_runtime).resolve();assert (runtime/'text-aot.o').is_file()
+        asset=Path('/workspaces/models/qwen3-0.6b/hf/tokenizer.json')
+        for name in ['kernel-platform.c','bridge.h','http-service.h']:shutil.copyfile(REPO/'serve/cpu-text'/name,core/name)
+        object_source=core/'text-aot.bin';object_source.unlink(missing_ok=True);object_source.symlink_to(runtime/'text-aot.o')
+        (core/'text-asset.h').write_text('#define MODELOS_TEXT_ASSET_PHYS 0x300000000ULL\n#define MODELOS_TEXT_ASSET_BYTES %dULL\n'%asset.stat().st_size)
+        with (core/'Makefile').open('a')as makefile:
+            makefile.write('obj-y += kernel-platform.o text_aot.o\nquiet_cmd_text_aot = AOT $@\n      cmd_text_aot = cp $(src)/text-aot.bin $@\n$(obj)/text_aot.o: $(src)/text-aot.bin FORCE\n\t$(call if_changed,text_aot)\ntargets += text_aot.o\n')
+        text=transport.read_text();text=text.replace('int modelos_serve_network(void *unused) {','extern int modelos_text_gateway_start(void);\nint modelos_serve_network(void *unused) {')
+        text=text.replace(' pr_info("SERVE_READY port=7373', ' if(modelos_text_gateway_start())return -ENODEV;\n pr_info("SERVE_READY port=7373')
+        transport.write_text(text)
+        manifest.update(native_text_gateway=True,text_asset=str(asset),text_asset_phys=0x300000000,text_asset_bytes=asset.stat().st_size,text_runtime=str(runtime))
     def digest(path):
         with path.open('rb')as f:return list(hashlib.file_digest(f,'sha256').digest())
     weights=digest(root/'memory.bin');code=digest(root/'state-data.h')

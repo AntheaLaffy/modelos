@@ -65,7 +65,11 @@ def prepare(image,worker,out):
     subprocess.run(['cargo','build','--release','--target=x86_64-unknown-linux-gnu','-Zbuild-std=core','--manifest-path='+str(core/'freestanding/Cargo.toml')],env=env,check=True)
     include='/workspaces/build/perf/cuda/nvidia/cu13/include'
     library=out/'libmodelos-linux.so'
-    subprocess.run(['cc','-O3','-shared','-fPIC','-pthread','-Wall','-Wextra','-I'+str(out),'-I'+include,str(HERE/'linux-server.c'),str(out/'rust/x86_64-unknown-linux-gnu/release/libmodelos_kernel_core.a'),'-Wl,-Bsymbolic','-ldl','-o',str(library)],env=env,check=True)
+    command=['cc','-O3','-shared','-fPIC','-pthread','-Wall','-Wextra','-I'+str(out),'-I'+include,str(HERE/'linux-server.c'),str(out/'rust/x86_64-unknown-linux-gnu/release/libmodelos_kernel_core.a'),'-Wl,-Bsymbolic','-ldl','-o',str(library)]
+    if os.environ.get('MODELOS_TEXT_RUNTIME'):
+        runtime=Path(os.environ['MODELOS_TEXT_RUNTIME']).resolve();source=REPO/'serve/cpu-text'
+        command+=['-DMODELOS_NATIVE_TEXT','-I'+str(source),str(source/'http-service.c'),str(source/'posix-platform.c'),'-L'+str(runtime),'-Wl,-rpath,'+str(runtime),'-lmodelos-text']
+    subprocess.run(command,env=env,check=True)
     print('LINUX_RUST_CONTROL_BUILT',library,flush=True)
     return library
 

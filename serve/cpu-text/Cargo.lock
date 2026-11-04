@@ -289,6 +289,7 @@ name = "modelos-production-text"
 version = "0.1.0"
 dependencies = [
  "getrandom",
+ "serde_json",
  "tokenizers",
 ]
 

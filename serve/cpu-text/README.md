@@ -17,8 +17,8 @@ and the AOT C build reproduce all input IDs and final streaming decoded text
 for the existing 240-prompt, 29958-output-token service oracle.
 
 Those are **CPU-only functional counts, without TCP or GPU timing**. This is
-preparation for the ring-0 gateway, not a serving result. Kernel memory/table
-adapters, FPU/stack context and direct HTTP/SSE transport remain to be connected.
+preparation for the ring-0 gateway, not a serving result. The kernel memory/table adapters, FPU/stack context and direct HTTP/SSE
+transport are implemented and awaiting the GPU-backed TCP milestone.
 The Linux control must use the same component before attributing any improvement
 to the OS.
 
@@ -36,3 +36,27 @@ No new verification suite or GPU recording is introduced.
 Upstream algorithms and generated/runtime code retain their Apache-2.0
 attribution: [Hugging Face tokenizers](https://github.com/huggingface/tokenizers)
 and [WABT](https://github.com/WebAssembly/wabt/tree/1.0.36/wasm2c).
+
+
+`http-service.c` is shared with the stock-Linux control. It accepts the existing
+SGLang HTTP/SSE client, uses the same production tokenizer/decoder and JSON
+library, and forwards model work through the unchanged Rust binary TCP service
+on loopback. Kernel handlers run on CPU 1; GPU scheduling remains on CPU 0.
+The native component uses preallocated linear memory and a dedicated stack;
+Linux uses the same AOT algorithm with ordinary allocation, pinned handlers and
+busy-poll-capable sockets. The initial adapter still includes a loopback TCP
+hop; it does not claim a copy-free or one-doorbell request path.
+
+Build the kernel object with `link-kernel.sh`, freeze it and the shared library
+in a run-owned runtime directory, then set `MODELOS_TEXT_RUNTIME` while building
+or rebuilding an image. The image binds the existing model tokenizer asset at
+a reserved guest RAM address. Its runner routes the timed HTTP/SSE client
+directly to the guest and checks the original IDs and final text. GPU recording
+and kernel code are unchanged. The frozen runtime avoids mixing a queued image
+with a later CPU-component build. The Linux compiler control links the same
+component and requires a separately forwarded HTTP port.
+
+The native gateway listens on guest port 8000. The compiler guest's existing
+SGLang HTTP process keeps that port, so the same-component Linux gateway uses
+8001; the same benchmark client reaches each through its explicit host forward.
+Both forward to their unchanged Rust binary service on 7373.

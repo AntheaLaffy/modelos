@@ -194,7 +194,7 @@ version-3 USERMODE backend spans are:
 | Reverse backing allocation order | 23012.99 | 2.6481 | 29958/29958 |
 | VIDMEM pitch-kind override | 23108.59 | 2.6483 | 29958/29958 |
 | Required compression on large backings | 22904.79 | 2.6771 | 29958/29958 |
-| WFI preemption + 100 ms timeslice | unqualified | unavailable | connection reset |
+| WFI preemption + 100 ms timeslice (retry) | 23122.56 | 2.6451 | 29958/29958 |
 
 No B64 improvement is kept. RM returns 2 MiB pages for all 233 eligible VIDMEM
 backings; no allocation/mapping in the original-VA layout qualifies for 512 MiB.
@@ -203,6 +203,18 @@ remaining 200, but is slower. Pitch 0 is a mapping override; the physical
 allocation descriptor remains kind 6. These are RM descriptors and requested
 mapping attributes, not hardware PTE readback. GPU spans overlap native launch
 CPU time; the reused Linux timer has different endpoints, so no M/L GPU-time or
-OS-gain claim follows. The WFI/timeslice RM calls succeed, but the final
-continuous-admission/cancellation profile loses a TCP connection and is retried
-on the same frozen runtime. The gateway/tokenizer migration to ring 0 is next.
+OS-gain claim follows. The WFI/timeslice RM calls succeed. After one transient connection reset, the
+same frozen runtime passes the full token/text, continuous-admission and
+cancellation milestone and retires 826/826 requests. It also gives no B64 win,
+so the captured scheduling policy remains the default. The gateway/tokenizer
+migration to ring 0 is next.
+
+
+The direct guest HTTP/SSE adapter and same-component Linux control now build
+with the production HF tokenizer/stream decoder and JSON codec. The CPU-only
+AOT codec milestone checks 240 prompts, all SSE token-ID prefixes and final text
+for 29958 output tokens, without TCP or GPU timing. The native kernel links
+the component with dedicated FPU/stack context and preallocated memory; actual
+GPU-backed text TCP qualification is pending. Timed requests bypass the host
+Python gateway. Both wrappers retain a loopback TCP hop to the same Rust objects;
+this is not a copy-free or receive-to-doorbell claim.

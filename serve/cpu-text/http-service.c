@@ -1,0 +1,81 @@
+/* SPDX-License-Identifier: MIT */
+/* Shared HTTP/SSE gateway for ring-0 and same-component Linux controls. */
+#include "http-service.h"
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+#include <strings.h>
+#define HEADER_BYTES (16U<<10)
+#define BODY_BYTES (128U<<10)
+#define WIRE_BYTES (1U<<20)
+#define EVENT_BYTES (64U<<10)
+#define MAGIC 0x31534f4dU
+static int read_all(void *sock,void *buffer,size_t bytes,const struct mos_http_ops *ops)
+{while(bytes){int n=ops->read(sock,buffer,bytes);if(n<=0)return -1;buffer=(char *)buffer+n;bytes-=n;}return 0;}
+static int write_all(void *sock,const void *buffer,size_t bytes,const struct mos_http_ops *ops)
+{while(bytes){int n=ops->write(sock,buffer,bytes);if(n<=0)return -1;buffer=(const char *)buffer+n;bytes-=n;}return 0;}
+static int chunk(void *sock,const void *data,size_t bytes,const struct mos_http_ops *ops)
+{char size[32];int n=snprintf(size,sizeof(size),"%zx\r\n",bytes);return write_all(sock,size,n,ops)||write_all(sock,data,bytes,ops)||write_all(sock,"\r\n",2,ops);}
+static int json_response(void *sock,const char *json,const struct mos_http_ops *ops)
+{char header[256];size_t bytes=strlen(json);int n=snprintf(header,sizeof(header),"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: %zu\r\nConnection: close\r\n\r\n",bytes);return write_all(sock,header,n,ops)||write_all(sock,json,bytes,ops);}
+int mos_http_serve(void *client,const struct mos_http_ops *ops)
+{
+ char *head=ops->allocate(HEADER_BYTES+1),*body=NULL,*event=NULL;uint32_t *wire=NULL;
+ unsigned ids[64]={0},count=0,ended=0;void *backend=NULL;int result=-1;unsigned long long begin=0;
+ if(!head)return -1;
+ size_t have=0,header_bytes=0,length=0;
+ while(have<HEADER_BYTES){int n=ops->read(client,head+have,HEADER_BYTES-have);if(n<=0)goto out;have+=n;head[have]=0;char *end=strstr(head,"\r\n\r\n");if(end){header_bytes=end-head+4;break;}}
+ if(!header_bytes)goto out;
+ const char profile_path[]="GET /modelos_gateway_profile?op=";
+ if(!strncmp(head,profile_path,sizeof(profile_path)-1)){
+  unsigned long long values[6]={0};unsigned op=head[sizeof(profile_path)-1]=='1'?1:head[sizeof(profile_path)-1]=='0'?0:2;ops->profile(op,values);
+  char json[512];snprintf(json,sizeof(json),"{\"tokenize_ns\":%llu,\"detokenize_ns\":%llu,\"envelope_ns\":%llu,\"requests\":%llu,\"total_cpu_ns\":%llu,\"tcp_ns\":%llu}",values[0],values[1],values[2],values[3],values[4],values[5]);result=json_response(client,json,ops);goto out;
+ }
+ if(strncmp(head,"POST /generate ",15)){
+  result=json_response(client,!strncmp(head,"GET /server_info ",17)?"{\"internal_states\":[]}":"{}",ops);goto out;
+ }
+ begin=ops->cpu_clock();
+ for(char *line=strstr(head,"\r\n");line&&line<head+header_bytes-2;){
+  line+=2;char *end=strstr(line,"\r\n");if(!end)goto out;
+  if((size_t)(end-line)>=15&&!strncasecmp(line,"Content-Length:",15)){
+   char *at=line+15;while(at<end&&(*at==' '||*at=='\t'))at++;
+   if(at==end)goto out;
+   for(;at<end;at++){if(*at<'0'||*at>'9'||length>BODY_BYTES/10)goto out;length=length*10+*at-'0';}
+  }
+  if(end==line)break;line=end;
+ }
+ if(!length||length>BODY_BYTES||have-header_bytes>length)goto out;
+ body=ops->allocate(length);wire=ops->allocate(WIRE_BYTES);event=ops->allocate(EVENT_BYTES);
+ if(!body||!wire||!event)goto out;
+ memcpy(body,head+header_bytes,have-header_bytes);
+ if(read_all(client,body+have-header_bytes,length-(have-header_bytes),ops))goto out;
+ int bytes=ops->open_text(body,length,wire,WIRE_BYTES);
+ if(bytes<16||wire[0]!=MAGIC||wire[1]!=9||wire[2]!=(unsigned)bytes-16||!wire[3]||wire[3]>64)goto out;
+ count=wire[3];unsigned at=4;
+ for(unsigned i=0;i<count;i++){
+  if(at+3>(unsigned)bytes/4)goto out;ids[i]=wire[at];unsigned tokens=wire[at+1];
+  if(!ids[i]||tokens>(unsigned)bytes/4-at-3)goto out;at+=3+tokens;
+ }
+ backend=ops->connect(7373);if(!backend)goto out;
+ uint32_t handshake[4]={MAGIC,5,0,0};
+ if(write_all(backend,handshake,sizeof(handshake),ops)||read_all(backend,handshake,sizeof(handshake),ops)||handshake[0]!=MAGIC||handshake[1]!=17||handshake[2]||handshake[3])goto out;
+ if(write_all(backend,wire,bytes,ops))goto out;
+ const char response[]="HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n";
+ if(write_all(client,response,sizeof(response)-1,ops))goto out;
+ while(ended<count){
+  uint32_t reply[4];if(read_all(backend,reply,sizeof(reply),ops)||reply[0]!=MAGIC)goto out;
+  if(reply[1]!=16&&reply[1]!=17)goto out;
+  int n=ops->event_text(reply[2],reply[1],reply[3],event,EVENT_BYTES);if(n<0)goto out;
+  if(chunk(client,event,n,ops))goto out;
+  if(reply[1]==17)ended++;
+ }
+ if(chunk(client,"data: [DONE]\n\n",14,ops))goto out;
+ ops->complete(begin);begin=0;
+ result=write_all(client,"0\r\n\r\n",5,ops);
+out:
+ if(begin)ops->complete(begin);
+ if(backend)ops->close(backend);
+ for(unsigned i=0;i<count;i++)if(ids[i])ops->drop_text(ids[i]);
+ if(event)ops->release(event);if(wire)ops->release(wire);if(body)ops->release(body);ops->release(head);
+ return result;
+}

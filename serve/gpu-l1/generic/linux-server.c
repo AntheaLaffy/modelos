@@ -119,7 +119,7 @@ static int prepare(CUcontext context){
  CUDA(p_cuMemHostAlloc((void **)&staging,8UL<<20,0));CUDA(p_cuEventCreate(&event_start,0));CUDA(p_cuEventCreate(&event_end,0));
  unsigned mapped=0;for(unsigned i=0;i<ARRAY_SIZE(linux_bar);i++){uintptr_t begin=linux_bar[i].cpu&~4095ULL,end=(linux_bar[i].cpu+linux_bar[i].bytes+4095)&~4095ULL;bar_writable[i]=mprotect((void *)begin,end-begin,PROT_READ|PROT_WRITE)==0;mapped+=bar_writable[i];}
  bar_available=mapped;printf("LINUX_BAR_METADATA ranges=%u total=%zu userspace_stock_driver=1\n",mapped,ARRAY_SIZE(linux_bar));
- if(LINUX_GPU_TIMER&&!mprotect((void *)(uintptr_t)LINUX_GPU_TIMER,0x10000,PROT_READ|PROT_WRITE)){gpu_timer=(void *)(uintptr_t)LINUX_GPU_TIMER;if(!gpu_time())gpu_timer=NULL;}
+ if(LINUX_GPU_TIMER&&!mprotect((void *)(uintptr_t)LINUX_GPU_TIMER,0x10000,PROT_READ)){gpu_timer=(void *)(uintptr_t)LINUX_GPU_TIMER;if(!gpu_time())gpu_timer=NULL;}
  printf("LINUX_GPU_CLOCK usermode=%u common_backend_interval=%u\n",!!gpu_timer,!!gpu_timer);
  for(unsigned i=0;i<ARRAY_SIZE(generic_programs);i++){
   if(!linux_graphs[i][1]){CUDA(p_cuGraphInstantiateWithFlags(&graphs[i],(CUgraph)(uintptr_t)linux_graphs[i][0],0));CUDA(p_cuGraphUpload(graphs[i],stream));continue;}
@@ -134,6 +134,9 @@ static int prepare(CUcontext context){
  CUDA(p_cuMemcpyHtoDAsync_v2(generic_table.offset,staging,GENERIC_TABLE_STRIDE*4,stream));sync_stream();
  return mos_init(0);
 }
+#ifdef MODELOS_NATIVE_TEXT
+extern int modelos_linux_text_start(const char *);
+#endif
 int modelos_linux_serve(void *context){
  cpu_set_t cpu;CPU_ZERO(&cpu);CPU_SET(0,&cpu);if(pthread_setaffinity_np(pthread_self(),sizeof(cpu),&cpu))return -EINVAL;
  int ret=prepare(context);if(ret)return ret;
@@ -141,6 +144,9 @@ int modelos_linux_serve(void *context){
  int listener=socket(AF_INET,SOCK_STREAM|SOCK_NONBLOCK,0),one=1;setsockopt(listener,SOL_SOCKET,SO_REUSEADDR,&one,sizeof(one));
  struct sockaddr_in address={.sin_family=AF_INET,.sin_port=htons(7373),.sin_addr.s_addr=htonl(INADDR_ANY)};
  if(bind(listener,(void *)&address,sizeof(address))||listen(listener,GENERIC_SLOTS))return -errno;
+#ifdef MODELOS_NATIVE_TEXT
+ if((ret=modelos_linux_text_start("/workspaces/models/qwen3-0.6b/hf/tokenizer.json")))return ret;
+#endif
  printf("MODEL_OBJECTS ready=1 rust=1 linux_control=1\nSERVE_READY port=7373 pinned_cpu=0 busy_poll=1 cuda_graph=1\n");fflush(stdout);
  u64 session=0;bool stop=false;
  while(!stop){

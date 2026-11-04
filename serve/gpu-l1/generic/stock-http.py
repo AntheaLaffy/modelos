@@ -59,10 +59,12 @@ def main():
     (run/'home').mkdir();(run/'job.sh').write_text('set -e\nunset PYTHONPATH\n'+''.join('export '+k+'='+shlex.quote(v)+'\n'for k,v in env.items())+'exec '+shlex.join(command)+'\n')
     shutil.copyfile(OVMF_VARS,run/'vars.fd')
     with socket.socket()as sock:sock.bind(('127.0.0.1',0));port=sock.getsockname()[1]
+    with socket.socket()as sock:sock.bind(('127.0.0.1',0));http_port=sock.getsockname()[1]
     qmp=run/'qmp.sock';cmd=['qemu-system-x86_64','-machine','q35,accel=kvm','-cpu','host,host-phys-bits=on','-global','q35-pcihost.pci-hole64-size=128G','-smp','4','-m','24576','-nodefaults','-display','none','-serial','stdio','-no-reboot','-monitor','none','-qmp',f'unix:{qmp},server=on,wait=off','-kernel',str(REFERENCE_KERNEL),'-initrd',str(run/'init.cpio.gz'),'-append','console=ttyS0 panic=-1 efi=noruntime','-netdev',f'user,id=n,hostfwd=tcp:127.0.0.1:{port}-:8000','-device','virtio-net-pci,netdev=n','-virtfs','local,path=/workspaces/build/perf/root,mount_tag=perfroot,security_model=none,readonly=on','-virtfs','local,path=/workspaces,mount_tag=workspace,security_model=none','-virtfs',f'local,path={run},mount_tag=perflocal,security_model=none','-drive',f'if=pflash,format=raw,unit=0,file={OVMF_CODE},readonly=on','-drive',f'if=pflash,format=raw,unit=1,file={run}/vars.fd']
     for device in DEVICES:cmd+=['-device','vfio-pci,host='+device]
     if a.linux_image:
         index=cmd.index('-netdev')+1;cmd[index]=cmd[index].replace('-:8000','-:7373')
+        if os.environ.get('MODELOS_TEXT_RUNTIME'):cmd[index]+=f',hostfwd=tcp:127.0.0.1:{http_port}-:8001'
     result=dict(engine='stock SGLang 0.5.23',precision='BF16',boundary='same one_batch_server HTTP/SSE TCP text client; server tokenization and detokenization; warm engine; cold start excluded',pass_=False,rows=[])
     if a.config and not a.linux_image:result['engine']='original tuned SGLang worker, independent image oracle'
     vm=None
@@ -95,6 +97,7 @@ def main():
                     time.sleep(.1)
                 benchmark=[sys.executable,str(HERE.parent/'production/run.py'),'--root',str(a.linux_image.resolve()),'--linux-endpoint',str(port),'--batches','1','4','16','32','64','--shape','ledger','--gate-shape','--repeats','3']
                 if a.text_reference:benchmark+=['--text-reference',str(a.text_reference.resolve())]
+                if os.environ.get('MODELOS_TEXT_RUNTIME'):benchmark+=['--text-http-endpoint',str(http_port)]
                 subprocess.run(benchmark,check=True)
                 deadline=time.monotonic()+60
                 while not(run/'result.json').exists():
