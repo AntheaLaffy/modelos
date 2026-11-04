@@ -54,8 +54,16 @@ with (state/'resident-next.lock').open('a') as lock:
  images=list(local.glob('*.raw'))
  assert len(images)<=1, 'only one local model image is authorized'
  if images!=[destination]:
-  old=local/'pack-9b70ad3f.raw'
-  assert images==[old], 'refuse to delete an unknown local image'
+  assert len(images)==1, 'expected the previous local model image'
+  old=images[0]
+  if old.name!='pack-9b70ad3f.raw':
+   # Only retire a previously prepared, completed candidate. READY binds its
+   # exact public revision and basename; unknown local files are never deleted.
+   repo,revision,quant=(local/'READY').read_text().split()
+   assert quant in ('UD-Q3_K_XL','IQ3_S','IQ3_XXS','IQ2_XS')
+   previous=json.loads((Path('/workspaces/models/strata-resident')/quant.lower()/'model-config.json').read_text())
+   assert previous['repo']==repo and previous['revision']==revision and Path(previous['disk']).name==old.name
+   assert any((state/(quant.upper()+'_RESIDENT_'+status)).exists() for status in ('BLOCKED','COMPLETE'))
   assert subprocess.run(['fuser',str(old)],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL).returncode==1, 'model still open'
   (local/'READY').unlink(missing_ok=True)
   old.unlink()

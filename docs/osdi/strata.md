@@ -1,6 +1,6 @@
 # Strata baseline — resident-expert target
 
-All rows use packaged Strata 0.1.45.3 (`586dc5e`), stock Linux
+Completed HTTP rows use packaged Strata 0.1.45.3 (`586dc5e`), stock Linux
 6.12.113/NVIDIA 615.78.08, RTX 5090, 24 vCPUs; GPTQ NVFP4 experts,
 native dense, FP8 PLE, INT8 KV. The boundary is production chat HTTP/SSE
 over host TCP/QEMU user networking, including tokenization, with the common
@@ -20,6 +20,7 @@ observations, not uncertainty estimates. All performance rows have four slots.
 | 52; resident; 8K/8K | 2048/16; 4 | 8.558 | 1188.90 / 1095.39 | 5.165 | 0.000301056 | 0.008137 | 21.90 / 42.56 / 0 |
 | 52; resident; 8K/8K | 128/128; 1 | 83.853 | 287.19 / 83.85 | 0.458 | 0.005361664 | 0.089361 | same initial allocation |
 | 52; resident; 8K/8K | 128/128; 4 | 127.175 | 324.63 / 127.17 | 1.096 | 0.000156672 | 0.005222 | same initial allocation |
+| 32; UD-Q3_K_XL resident rejected; 8K/8K | startup, no tokens | — | — | — | — | — | 22.59 / needs 29.40, available 27.69 / forbidden |
 
 The disk tier is the approved g485-local image through virtio-blk,
 `cache=none`; all model components use it. Disk bytes are guest block sectors,
@@ -51,6 +52,12 @@ The resident NVFP4 quality run scores 12/12 integer QA; full-generation token
 agreement is 3/12 for QA and 5/12 for general generations, with actual 8/16
 output IDs respectively. This is HTTP C1, batch disabled for hard EOG bans,
 with the same BF16 rendered IDs. It does not certify C4 bitwise agreement.
+The UD-Q3_K_XL row is a startup capacity result, not an HTTP measurement:
+packaged engine, mixed UD experts/dense, Q4_0 PLE, production Q2_0 MTP with
+the shipped CJK subset, INT8 KV; four 8K slots, max-context 8K, prefill 512,
+32768 MiB, no swap. The whole complement does not fit; the resident gate
+rejects its soft disk-expert fallback before any request, so no throughput or
+quality follows. Continue with public IQ3_S at the same resident-only gate.
 The 32-GiB low-bit resident speed/quality and outside-GPU account remain pending.
 
 Native migration has component gates for journaled host-bank capture and

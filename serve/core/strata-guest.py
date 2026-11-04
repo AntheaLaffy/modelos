@@ -207,12 +207,12 @@ def main():
                                  TMPDIR=str(a.state/'tmp'), HOME=str(a.state/'home')))
             with (run/'console.log').open('wb') as log:
                 result = execute_guest(qemu, log, a.timeout)
-            if client is not None:
-                assert client.wait(timeout=30) == 0, f'HTTP client failed: {run}/http-client.log'
             if result:
                 return result
             if not (run/'COMPLETE').exists():
                 raise RuntimeError(f'guest did not complete: {run}/console.log')
+            if client is not None:
+                assert client.wait(timeout=30) == 0, f'HTTP client failed: {run}/http-client.log'
             return 0
         finally:
             if client is not None:
