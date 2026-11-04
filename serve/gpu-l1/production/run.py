@@ -16,6 +16,7 @@ a=p.parse_args()
 input_len,output_len=map(int,('128/128' if a.shape in ('both','prefill','ledger') else a.shape).split('/'))
 repo=Path(__file__).resolve().parents[3]
 sys.path.insert(0,str(repo/'serve/kernels'));from guest import DEVICES,STOP,devices,mark_guest,stop_gpu
+from qemu_net import qemu_environment
 from image_platform import OVMF_CODE,OVMF_VARS
 sys.path.insert(0,str(repo/'serve/gpu-l1/throughput'));import protocol
 gateway_spec=importlib.util.spec_from_file_location('production_gateway',Path(__file__).with_name('gateway.py'));gateway=importlib.util.module_from_spec(gateway_spec);gateway_spec.loader.exec_module(gateway)
@@ -242,7 +243,7 @@ try:
  else:
   with boot.open('wb') as f:
    mark_guest(run,'ModelOS production text TCP; policy '+a.restore_policy+'; batches '+str(a.batches or[a.batch or b['batch_size']])+'; shape '+a.shape+'; gateway '+result['gateway_placement'])
-   vm=subprocess.Popen(cmd,stdin=subprocess.DEVNULL,stdout=f,stderr=subprocess.STDOUT)
+   vm=subprocess.Popen(cmd,stdin=subprocess.DEVNULL,stdout=f,stderr=subprocess.STDOUT,env=qemu_environment(run))
    try:
     deadline=time.monotonic()+max(300,120*((b["reserved_bytes"]+(1<<30)-1)//(1<<30)))
     while time.monotonic()<deadline and vm.poll() is None:

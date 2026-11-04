@@ -9,6 +9,7 @@ sys.path.insert(0,str(REPO/'serve/kernels'));sys.path.insert(0,str(HERE.parent/'
 from image_platform import OVMF_CODE,OVMF_VARS,REFERENCE_KERNEL,TMP
 from guest import DEVICES,STOP,devices,mark_guest,stop_gpu
 from boundary import measure
+from qemu_net import qemu_environment
 
 def main():
     p=argparse.ArgumentParser();p.add_argument('--corpus',type=Path,required=True);p.add_argument('--output',type=Path,required=True)
@@ -78,7 +79,7 @@ def main():
     try:
         with (run/'boot.log').open('wb')as log:
             mark_guest(run,'stock Linux production capture/control; batches '+str(a.benchmark_batches)+'; shape '+a.benchmark_shape)
-            vm=subprocess.Popen(cmd,stdin=subprocess.DEVNULL,stdout=log,stderr=subprocess.STDOUT)
+            vm=subprocess.Popen(cmd,stdin=subprocess.DEVNULL,stdout=log,stderr=subprocess.STDOUT,env=qemu_environment(run))
             vendor_watch_after=time.monotonic()+30
             url='http://127.0.0.1:'+str(port);deadline=time.monotonic()+(7200 if a.linux_image else 1800)
             while True:
