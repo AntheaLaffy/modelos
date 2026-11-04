@@ -30,7 +30,7 @@ try:
  with(run/'modules.log').open('w')as log:
   for name in ['unix_diag','tcp_diag','udp_diag','netlink_diag','af_packet_diag','ip_tables','iptable_filter','iptable_raw','xt_tcpudp','nf_tables','nft_compat']:
    subprocess.run([str(tools/'root/usr/bin/modprobe'),name],env=env,stdout=log,stderr=log,timeout=20)
- common=[criu,'-L',plugins,'-D',images,'-W',run,'-v4','--shell-job','--tcp-established','--manage-cgroups','ignore','--external','mnt[]:sm','--ghost-limit',str(64<<20)]
+ common=['-L',plugins,'-D',images,'-W',run,'-v4','--shell-job','--tcp-established','--manage-cgroups=ignore','--external','mnt[]:sm','--ghost-limit',str(64<<20)]
  if mode=='capture':
   result['stage']='production graph factory';root=run/'stage-0';root.mkdir();(root/'home').mkdir();(root/'tmp').mkdir()
   factory=dict(env,TMPDIR=str(root/'tmp'),HOME=str(root/'home'),HF_HUB_OFFLINE='1',TRANSFORMERS_OFFLINE='1',TOKENIZERS_PARALLELISM='false',OMP_NUM_THREADS='4',MAX_JOBS='4',CUDA_HOME='/workspaces/build/perf/cuda/nvidia/cu13',PATH=f'{tools}/root/usr/bin:/workspaces/build/perf/cuda/nvidia/cu13/bin:/workspaces/venvs/perf-sglang/bin:/usr/sbin:/usr/bin:/bin',LD_LIBRARY_PATH=f'{tools}/root/usr/lib/x86_64-linux-gnu:/workspaces/venvs/perf-sglang/lib/python3.12/site-packages/nvidia/cu13/lib:/workspaces/venvs/perf-sglang/lib/python3.12/site-packages/torch/lib:/usr/lib',MODELOS_FAMILY_CONFIG=str(job/'config'),MODELOS_FAMILY_REFERENCE=config['reference_cache'],MODELOS_IMAGE_RECORDER=str(job/'cold-observer.so'),MODELOS_COLD_HOOK=str(source/'gpu-l1/production/cold-hook.py'))
@@ -53,14 +53,14 @@ try:
    images.mkdir(exist_ok=False);result['stage']='CRIU dump with official CUDA plugin'
    mounts=['--external','mnt[/]:perfroot','--external','mnt[/workspaces]:workspace','--external','mnt[/run/modelos-tier]:disktier','--external','mnt[/workspaces/models/qwen3-0.6b/hf]:model']
    (run/'phase').write_text(result['stage'])
-   command([*common,'dump',*mounts,'-t',target,'-o','dump.log'],'dump-console.log')
+   command([criu,'dump',*common,*mounts,'-t',target,'-o','dump.log'],'dump-console.log')
    assert(images/'inventory.img').exists(),'CRIU did not produce an inventory'
    result.update(pass_=True,image_bytes=sum(p.stat().st_size for p in images.iterdir()if p.is_file()))
  else:
   assert mode=='restore';result['stage']='CRIU restore with official CUDA plugin';assert(images/'inventory.img').exists()
   mounts=['--external','mnt[perfroot]:/','--external','mnt[workspace]:/workspaces','--external','mnt[disktier]:/run/modelos-tier','--external','mnt[model]:/workspaces/models/qwen3-0.6b/hf']
   (run/'phase').write_text(result['stage'])
-  command([*common,'restore',*mounts,'--restore-detached','--pidfile',run/'restored.pid','-o','restore.log'],'restore-console.log')
+  command([criu,'restore',*common,*mounts,'--restore-detached','--pidfile',run/'restored.pid','-o','restore.log'],'restore-console.log')
   (run/'ready-0').touch();deadline=time.monotonic()+60
   while not(run/'done-0').exists():
    assert time.monotonic()<deadline,'Restored HTTP first-token request timed out';time.sleep(.01)
