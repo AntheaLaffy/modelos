@@ -123,9 +123,12 @@ decode throughput is closed: the OS does not win there. The next axes are tail l
 SLO, cold start, and the offload scene, where time outside the GPU is larger.
 
 Cold start to the first token over text HTTP (128/1, three fresh guests, [table](gpu-serve/COLD.md)) is 10.13 s
-on ModelOS, 37.75 s on the Linux Rust control and 64.06 s on stock SGLang. This compares startup methods: native
-restores an ahead-of-time capture and Linux rebuilds graphs, so whether it is an OS result depends on a Linux
-checkpoint-restore control, not yet measured. Open-loop tails ([table](gpu-serve/TAILS.md)) show ModelOS ahead on
+on ModelOS, 37.75 s on the Linux Rust control and 64.06 s on stock SGLang. Native restores an ahead-of-time
+capture and Linux rebuilds graphs, so the fair control is Linux restoring a checkpoint: public `cuda-checkpoint` with
+CRIU on the live control takes 22.03 s ([table](gpu-serve/CHECKPOINT.md)), against 9.88 s for ModelOS after RM
+startup work, 2.2x. Both include QEMU, 3.94 s of the ModelOS total, which a bare-metal ModelOS would not pay. The
+two restore different representations, so this is the strongest OS candidate so far, not yet an isolated OS result.
+Open-loop tails ([table](gpu-serve/TAILS.md)) show ModelOS ahead on
 TTFT P50 by 2 to 3 ms and on SLO goodput by 3% to 9%, but that table has about 100 exact mismatches per side
 in 72,302 requests and is not qualified.
 
