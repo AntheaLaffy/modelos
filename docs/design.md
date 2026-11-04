@@ -128,6 +128,12 @@ capture and Linux rebuilds graphs, so the fair control is Linux restoring a chec
 CRIU on the live control takes 22.03 s ([table](gpu-serve/CHECKPOINT.md)), against 9.88 s for ModelOS after RM
 startup work, 2.2x. Both include QEMU, 3.94 s of the ModelOS total, which a bare-metal ModelOS would not pay. The
 two restore different representations, so this is the strongest OS candidate so far, not yet an isolated OS result.
+**Paper priorities (quote 76).** In order: the offload scene on ModelOS at the one boundary; capacity, since Strata on
+Linux rejects UD-Q3_K_XL at 32 GiB by 1.71 GiB and an OS with no user mode may have that memory to give; the same Image
+restored from user space on stock Linux without libcuda, which is the control that isolates the OS for cold start; vLLM and
+TensorRT-LLM at the one boundary; and capture generality across engines and model sizes. Warm decode tuning, more
+ring-0 trials, multi-model switching and kernel handoff are not priorities.
+
 Open-loop tails ([table](gpu-serve/TAILS.md)) show ModelOS ahead on
 TTFT P50 by 2 to 3 ms and on SLO goodput by 3% to 9%, but that table has about 100 exact mismatches per side
 in 72,302 requests and is not qualified.
