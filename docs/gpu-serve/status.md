@@ -219,7 +219,7 @@ GPU-backed adapters now pass the full text TCP milestone. Timed requests bypass 
 Python gateway. Both wrappers retain a loopback TCP hop to the same Rust objects;
 this is not a copy-free or receive-to-doorbell claim.
 
-The direct ring-0 HTTP/SSE and fresh same-component Linux pair passes
+The latest direct ring-0 HTTP/SSE trial and its qualified same-component Linux control pass
 **29958/29958** reference tokens on each, every timed ID/final text, continuous
 admission and cancellation. ModelOS retires 826/826 requests with zero userspace
 tasks; Linux retires 1546/1546 including all three I/O modes. The same production
@@ -233,16 +233,16 @@ Three-run medians use **Qwen3-0.6B BF16, warm text HTTP/SSE TCP with server
 tokenization/detokenization, cold restore excluded**. Stock SGLang is the reused
 same-boundary production comparison, not a fresh post-reboot measurement.
 
-| Shape | ModelOS ring-0 text | Same-component Rust/Linux | Stock SGLang (reused) | Each engine's token gate |
+| Shape | ModelOS ring-0 text | Same-component Rust/Linux (reused) | Stock SGLang (reused) | Each engine's token gate |
 |---|---:|---:|---:|---:|
-| 128/128 B1 | 747.25 | 751.51 | 719.35 | 256/256 |
-| 128/128 B4 | 2794.27 | 2834.00 | 2315.99 | 1024/1024 |
-| 128/128 B16 | 9796.39 | 9770.88 | 7059.44 | 4096/4096 |
-| 128/128 B32 | 15308.31 | 15228.08 | 14866.53 | 8192/8192 |
-| 128/128 B64 | 22874.19 | 22679.81 | 22098.03 | 16384/16384 |
-| 64/1 B1 | 432.23 | 459.57 | 72.26 | 2/2 |
-| 512/1 B1 (prompt) | 90320.61 | 100428.25 | 35441.29 | 2/2 |
-| 1024/1 B1 (prompt) | 107373.71 | 112521.22 | 69423.63 | 2/2 |
+| 128/128 B1 | 748.34 | 751.51 | 719.35 | 256/256 |
+| 128/128 B4 | 2818.71 | 2834.00 | 2315.99 | 1024/1024 |
+| 128/128 B16 | 9795.92 | 9770.88 | 7059.44 | 4096/4096 |
+| 128/128 B32 | 15329.44 | 15228.08 | 14866.53 | 8192/8192 |
+| 128/128 B64 | 22871.76 | 22679.81 | 22098.03 | 16384/16384 |
+| 64/1 B1 | 438.93 | 459.57 | 72.26 | 2/2 |
+| 512/1 B1 (prompt) | 88342.35 | 100428.25 | 35441.29 | 2/2 |
+| 1024/1 B1 (prompt) | 107353.48 | 112521.22 | 69423.63 | 2/2 |
 
 Units are output tok/s except the marked prompt rows. Existing accounting returns
 all five required profiles using the common version-3 USERMODE backend clock on
@@ -250,13 +250,18 @@ both systems. B64 backend spans remain near the same measured GPU limit on both 
 migration passes but does not meet Linux at every shape: short requests and
 prefill remain slower, while B64 is slightly faster. This establishes no broad
 OS advantage. Both still use a loopback TCP hop to the Rust objects. The direct
-adapter remains opt-in. Native 64/1 rises from 424.85 to 432.23 output tok/s with
-persistent internal connections, while 512/1 falls from 93332.57 to 90320.61
-prompt tok/s; these small trials establish no consistent prefill improvement.
-The next native change binds HTTP listeners and handlers to CPU1 before wakeup,
-matching Linux's existing CPU1 inheritance and removing initial task migration.
-That native-only affinity trial reuses the immediately preceding qualified Linux
-control; its production CPU component, Rust core and kernel profile are unchanged.
+adapter remains opt-in. HTTP listeners and handlers are now bound to CPU1
+before their first wakeup, matching Linux's existing CPU1 inheritance. This
+native-only placement trial reuses the immediately preceding qualified Linux
+control; the CPU text/HTTP component, Rust core and captured kernel profile are
+unchanged. Relative to the prior native placement, 64/1 changes from 432.23 to
+438.93 output tok/s and 512/1 from 90320.61 to 88342.35 prompt tok/s. The short
+request gap narrows, but these trials establish no consistent prefill gain.
+
+The requested launch/DMA, listed RM-policy and ring-0 CPU-component trials are
+complete. The objective of matching Linux at every shape remains unmet, and
+there is no significant OS advantage. The production image default is retained;
+no additional GPU job or verification suite is queued for this completed list.
 
 
 The post-reboot B16/B64 pair passes **20480/20480** scoped reference tokens
