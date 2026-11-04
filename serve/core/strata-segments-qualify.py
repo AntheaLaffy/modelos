@@ -14,6 +14,7 @@ import time
 p = argparse.ArgumentParser(description=__doc__)
 p.add_argument('--library', type=Path, default=Path('/workspaces/build/core-strata/segmented-recorder/recorder.so'))
 p.add_argument('--child', action='store_true')
+p.add_argument('--missing-annotation-child', action='store_true')
 p.add_argument('--disk',type=Path,default=Path('/var/tmp/modelos-disk-tier/pack-iq3_s-ed59f920.raw'))
 a = p.parse_args()
 if not a.child:
@@ -42,6 +43,10 @@ address = c.addressof(c.c_char.from_buffer(bank))
 identity = library.modelos_strata_test_bank(address, size)
 assert identity
 library.modelos_strata_test_checkpoint(identity)
+if a.missing_annotation_child:
+    bank[16384:16388] = b'lost'
+    library.modelos_strata_test_checkpoint(identity)
+    os._exit(99)
 bank[8192:8196] = b'MoOS'
 library.modelos_strata_host_written(address+8192, 4)
 library.modelos_strata_test_fence(identity)
@@ -142,6 +147,7 @@ assert list(reference_stats) == [file_size//4096, file_size, previous_payload], 
 # immutable disk file, proving offsets/identity rather than just counter totals.
 frame = struct.Struct('<IIQQQQqII')
 paths, restored, gpu_refs = {}, 0, []
+library.modelos_strata_test_flush()
 trace = Path(os.environ['MODELOS_IMAGE_CAPTURE'])/f'events-{os.getpid()}.bin'
 with trace.open('rb') as stream:
     while raw := stream.read(frame.size):
@@ -167,13 +173,9 @@ with trace.open('rb') as stream:
             gpu_refs.append((record_address-gpu,file_offset))
 assert restored == file_size
 assert gpu_refs==[(0,0),(4096,4096),(8192,8192),(12288,12288),(0,0),(8192,8192),(4096,12288),(4096,4032),(65536,0),(69632,4096),(131072,16384)],gpu_refs
-child = os.fork()
-if child == 0:
-    bank[16384:16388] = b'lost'
-    library.modelos_strata_test_checkpoint(identity)
-    os._exit(99)
-_, status = os.waitpid(child, 0)
-assert os.waitstatus_to_exitcode(status) == 206, status
+child = subprocess.run([sys.executable, __file__, '--child', '--missing-annotation-child',
+    '--library', str(a.library), '--disk', str(a.disk)], env=os.environ, timeout=30)
+assert child.returncode == 206, child.returncode
 print(json.dumps(dict(passed=True, bank_bytes=size, staging_bytes=staging_size, shadow_bytes=stats[1],
     fence_pages_read=stats[2], initial_checkpoint_pages=stats[3],
     immutable_file_reference_bytes=reference_stats[1], file_copy_payload_bytes=reference_stats[2]-previous_payload,

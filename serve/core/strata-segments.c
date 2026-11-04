@@ -233,6 +233,7 @@ size_t fread(void *dst,size_t bytes,size_t count,FILE *file)
     fn real=(fn)dlsym(RTLD_NEXT,"fread");
     if(!real){errno=ENOSYS;return 0;}
     if(inside)return real(dst,bytes,count,file);
+    MOS_TIMER(5);
     /* GGUF metadata uses hundreds of thousands of tiny stdio reads. Neither
      * their file position nor unregistered parser heap is capture state. */
     if(!bytes || count<=4095/bytes){
@@ -290,6 +291,7 @@ static void mos_segment_page(uint64_t id,size_t page,uint64_t seq,int full)
 
 static int mos_segment_flush(uint64_t id,uint64_t seq,int full)
 {
+    MOS_TIMER(2);
     if (id>=8193 || !mos_segments[id].bytes) return 0;
     struct mos_host_segment *s=&mos_segments[id];
     if (full) {
@@ -593,6 +595,7 @@ static int mos_gpu_file_hash(unsigned file,uint64_t offset,uint64_t *hash,
 
 static void mos_gpu_upload(void *destination,const void *source,size_t bytes,int host)
 {
+    MOS_TIMER(3);
     uintptr_t dst=(uintptr_t)destination,src=(uintptr_t)source;
     if(!bytes || bytes>UINTPTR_MAX-dst || (host && bytes>UINTPTR_MAX-src))return;
     uint64_t lo=dst&~4095ULL,hi=(dst+bytes+4095)&~4095ULL;
@@ -757,6 +760,7 @@ static unsigned mos_host_owner_limit;
 static unsigned char mos_host_refresh[8193];
 static void mos_host_reindex(uint64_t epoch)
 {
+    MOS_TIMER(4);
     uint64_t private_bytes=mos_segment_shadow_bytes;
     for(unsigned id=1;id<8193;id++){
         struct mos_host_segment *s=&mos_segments[id];
@@ -885,4 +889,10 @@ static int mos_host_destination(const void *pointer,size_t bytes)
            mos_host_owners[i].address<start+bytes){found=1;break;}
     }
     pthread_mutex_unlock(&lock);inside=previous;return found;
+}
+
+void modelos_strata_test_flush(void)
+{
+    int previous=inside;inside=1;pthread_mutex_lock(&lock);image_flush();pthread_mutex_unlock(&lock);
+    mos_output_sync();inside=previous;
 }

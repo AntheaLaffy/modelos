@@ -31,6 +31,14 @@ static void mos_segment_retire(uint64_t);
 static int mos_segment_flush(uint64_t,uint64_t,int);
 static int mos_gpu_reference(uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,unsigned);
 static void mos_capture_stats(void);
+static void mos_output_append(const void *,size_t);
+static void mos_output_finish(void);
+static void mos_output_sync(void);
+struct mos_timer { unsigned kind; uint64_t start; };
+static struct { uint64_t calls,ns; } mos_timing[6];
+static struct mos_timer mos_timer_begin(unsigned);
+static void mos_timer_end(struct mos_timer *);
+#define MOS_TIMER(k) struct mos_timer mos_t __attribute__((cleanup(mos_timer_end)))=mos_timer_begin(k)
 '''
 # Aggregate recorder writes are bounded even when several threads flush.
 # A partial/capped trace must fail capture, never become a Model Image.
@@ -47,8 +55,18 @@ static void write_all(const void *p, size_t n)
     }''')
 replace('        if (got <= 0) { sink = -1; break; }',
         '        if (got <= 0) { _exit(210); }')
+replace('''    while (sink >= 0 && n) {
+        ssize_t got = syscall(SYS_write, sink, p, n);
+        if (got < 0 && errno == EINTR) continue;
+        if (got <= 0) { _exit(210); }
+        p = (const char *)p + got; n -= got;
+    }''','    if(sink>=0 && n)mos_output_append(p,n);')
 replace('__attribute__((destructor)) static void finalize(void)\n{',
         '__attribute__((destructor)) static void finalize(void)\n{\n    mos_capture_stats();')
+replace('event(16,next_seq(),store_count,stores_flushed,0,0,0,NULL,0);image_flush();\n    pthread_mutex_unlock(&lock);\n}',
+        'event(16,next_seq(),store_count,stores_flushed,0,0,0,NULL,0);image_flush();\n    pthread_mutex_unlock(&lock);mos_output_finish();\n}')
+replace('static void image_before_doorbell(void)\n{','static void image_before_doorbell(void)\n{\n    MOS_TIMER(1);')
+replace('    inside = 1;\n    unsigned cmd = _IOC_NR(request);','    MOS_TIMER(0);\n    inside = 1;\n    unsigned cmd = _IOC_NR(request);')
 replace('static void image_before_doorbell(void);', 'static void image_before_doorbell(void);'+declarations)
 replace('image_host_maps[id]=1;image_host_previous[id]=calloc(bytes,1);',
         'image_host_maps[id]=1;if(!mos_segment_attach(id,address,bytes))image_host_previous[id]=calloc(bytes,1);')
@@ -65,6 +83,7 @@ replace('image_host_maps[id]=0;free(image_host_previous[id]);',
 replace('                if(nonzero)event(8,seq,(uintptr_t)mirror->p+offset+at,a->mirror,offset+at,0,0,page,n);',
         '                if(nonzero){if(!mos_gpu_reference(seq,address+offset+at,a->mirror,offset+at,hash,n))event(8,seq,(uintptr_t)mirror->p+offset+at,a->mirror,offset+at,0,0,page,n);}')
 text += '\n'+(ROOT/'serve/core/strata-segments.c').read_text()
+text += '\n'+(ROOT/'serve/core/strata-output.c').read_text()
 out.write_text(text)
 nv = Path('/workspaces/src/nvidia-stock')
 subprocess.run(['gcc', '-shared', '-fPIC', '-O2', '-Wall', '-Wextra', '-pthread', str(out), '-ldl',
