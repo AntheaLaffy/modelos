@@ -7,12 +7,12 @@ import requests
 HERE=Path(__file__).resolve().parent;REPO=HERE.parents[2]
 sys.path.insert(0,str(REPO/'serve/kernels'));sys.path.insert(0,str(HERE.parent/'production'))
 from image_platform import OVMF_CODE,OVMF_VARS,REFERENCE_KERNEL,TMP
-from guest import DEVICES,STOP,devices
+from guest import DEVICES,STOP,devices,mark_guest,stop_gpu
 from boundary import measure
 
 def main():
     p=argparse.ArgumentParser();p.add_argument('--corpus',type=Path,required=True);p.add_argument('--output',type=Path,required=True)
-    p.add_argument('--linux-image',type=Path,help='Build a new native image from the very same live graphs used by the Linux control');p.add_argument('--config',type=Path);p.add_argument('--reference-cache',type=Path);p.add_argument('--text-reference',type=Path);p.add_argument('--account-reference',type=Path,help='One accounting request per required profile, using qualified stock text references');a=p.parse_args()
+    p.add_argument('--linux-image',type=Path,help='Build a new native image from the very same live graphs used by the Linux control');p.add_argument('--config',type=Path);p.add_argument('--reference-cache',type=Path);p.add_argument('--text-reference',type=Path);p.add_argument('--account-reference',type=Path,help='One accounting request per required profile, using qualified stock text references');p.add_argument('--benchmark-batches',nargs='+',type=int,choices=[1,4,16,32,64],default=[1,4,16,32,64]);p.add_argument('--benchmark-shape',choices=['128/128','ledger'],default='ledger');a=p.parse_args()
     before=devices();assert not STOP.exists()and before[DEVICES[0]]['vendor']=='0x10de'
     run=a.output.resolve();run.mkdir(exist_ok=False);root=run/'init-root'
     shutil.copytree('/workspaces/serve/generic-stock/init-root',root,symlinks=True,copy_function=os.link)
@@ -70,10 +70,13 @@ def main():
     vm=None
     try:
         with (run/'boot.log').open('wb')as log:
+            mark_guest(run,'stock Linux production capture/control; batches '+str(a.benchmark_batches)+'; shape '+a.benchmark_shape)
             vm=subprocess.Popen(cmd,stdin=subprocess.DEVNULL,stdout=log,stderr=subprocess.STDOUT)
+            vendor_watch_after=time.monotonic()+30
             url='http://127.0.0.1:'+str(port);deadline=time.monotonic()+(7200 if a.linux_image else 1800)
             while True:
                 assert vm.poll()is None,'Stock SGLang guest exited'
+                if time.monotonic()>=vendor_watch_after and devices()[DEVICES[0]]['vendor']=='0xffff':stop_gpu(run,'stock Linux capture/readiness');raise RuntimeError('GPU config vendor 0xffff')
                 if a.linux_image:
                     if(run/'linux-ready.json').exists():break
                 else:
@@ -88,6 +91,7 @@ def main():
                     reference=a.linux_image.resolve()/'text-reference.json';shutil.copyfile(a.text_reference,reference)
                     binding_path=a.linux_image.resolve()/'binding.json';binding=json.loads(binding_path.read_text());binding['text_reference']=str(reference);binding_path.write_text(json.dumps(binding,indent=2)+'\n')
                 spec=importlib.util.spec_from_file_location('linux_prepare',HERE/'linux-prepare.py');builder=importlib.util.module_from_spec(spec);spec.loader.exec_module(builder)
+                mark_guest(run,'same-kernel Rust/Linux text TCP; batches '+str(a.benchmark_batches)+'; shape '+a.benchmark_shape)
                 library=builder.prepare(a.linux_image.resolve(),run,run/'control')
                 (run/'linux-start.json').write_text(json.dumps(dict(library=str(library))))
                 deadline=time.monotonic()+300
@@ -95,7 +99,7 @@ def main():
                     assert not(run/'linux-stopped.json').exists(),(run/'linux-stopped.json').read_text()
                     assert time.monotonic()<deadline,'Linux Rust control readiness timeout'
                     time.sleep(.1)
-                benchmark=[sys.executable,str(HERE.parent/'production/run.py'),'--root',str(a.linux_image.resolve()),'--linux-endpoint',str(port),'--batches','1','4','16','32','64','--shape','ledger','--gate-shape','--repeats','3']
+                benchmark=[sys.executable,str(HERE.parent/'production/run.py'),'--root',str(a.linux_image.resolve()),'--linux-endpoint',str(port),'--batches',*map(str,a.benchmark_batches),'--shape',a.benchmark_shape,'--gate-shape','--repeats','3']
                 if a.text_reference:benchmark+=['--text-reference',str(a.text_reference.resolve())]
                 if os.environ.get('MODELOS_TEXT_RUNTIME'):benchmark+=['--text-http-endpoint',str(http_port)]
                 subprocess.run(benchmark,check=True)
@@ -151,13 +155,13 @@ def main():
                 except Exception:vm.kill()
             vm.wait(timeout=30)
         result['after']=devices()
-        if result['after'][DEVICES[0]]['vendor']=='0xffff':STOP.write_text('GPU vendor 0xffff after stock text TCP.\n')
+        if result['after'][DEVICES[0]]['vendor']=='0xffff':stop_gpu(run,'stock Linux production capture/control')
         result['pass_']=result['pass_']and before==result['after']
         (run/'result.json').write_text(json.dumps(result,indent=2)+'\n')
     if a.linux_image and result['pass_']:
         # The Linux compiler guest has exited. Measure its exact native image
         # before releasing this one GPU reservation; no second job is queued.
-        native=[sys.executable,str(HERE.parent/'production/run.py'),'--root',str(a.linux_image.resolve()),'--batches','1','4','16','32','64','--shape','ledger','--gate-shape','--repeats','3']
+        native=[sys.executable,str(HERE.parent/'production/run.py'),'--root',str(a.linux_image.resolve()),'--batches',*map(str,a.benchmark_batches),'--shape',a.benchmark_shape,'--gate-shape','--repeats','3']
         if a.text_reference:native+=['--text-reference',str(a.text_reference.resolve())]
         result['native_pair_pass']=subprocess.run(native).returncode==0
         result['pass_']=result['pass_']and result['native_pair_pass'];result['after']=devices()

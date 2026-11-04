@@ -15,8 +15,22 @@ DEVICES=('0000:02:00.0','0000:02:00.1','0000:00:0d.0','0000:00:0d.2')
 STOP=Path('/workspaces/logs/gpu-serve/GPU_NEEDS_HOST_REBOOT')
 
 def devices():
-    return {d:{'vendor':(Path('/sys/bus/pci/devices')/d/'vendor').read_text().strip(),
-               'driver':(Path('/sys/bus/pci/devices')/d/'driver').resolve().name} for d in DEVICES}
+    result={}
+    for d in DEVICES:
+        root=Path('/sys/bus/pci/devices')/d
+        # sysfs/vendor remains cached as 0x10de after config space disappears.
+        with (root/'config').open('rb')as config:value=config.read(2)
+        result[d]=dict(vendor='0x%04x'%int.from_bytes(value,'little')if len(value)==2 else'unavailable',driver=(root/'driver').resolve().name)
+    return result
+
+def mark_guest(run,activity):
+    path=Path('/workspaces/serve/last-guest.json')
+    path.write_text(json.dumps(dict(run=str(run),activity=activity,utc=time.strftime('%Y-%m-%dT%H:%M:%SZ',time.gmtime())))+'\n')
+
+def stop_gpu(run,activity):
+    phase=Path(run)/'phase'
+    STOP.parent.mkdir(parents=True,exist_ok=True)
+    STOP.write_text(json.dumps(dict(reason='actual PCI config vendor 0xffff; stop GPU work',run=str(run),activity=activity,phase=phase.read_text().strip()if phase.exists()else None,utc=time.strftime('%Y-%m-%dT%H:%M:%SZ',time.gmtime())))+'\n')
 
 def sha(p):
     with p.open('rb') as f:

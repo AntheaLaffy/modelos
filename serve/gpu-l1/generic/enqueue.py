@@ -50,7 +50,9 @@ def run(job):
             data=json.loads(latest.read_text())
             result.update(pass_=completed.returncode==0 and data['pass'],gate_tokens=data.get('gate_tokens'),samples=[{k:r[k]for k in ['batch_size','input_len','output_len','full_tokens_per_second']}for r in data.get('samples',[])],error=data.get('error'),result=str(latest),boundary=data['boundary'],precision='BF16')
             return 0 if result['pass_']else 1
+        benchmark=['--batches',*map(str,config.get('benchmark_batches',[1,4,16,32,64])),'--shape',config.get('benchmark_shape','ledger'),'--gate-shape','--repeats','3']
         command=[PYTHON,str(HERE/'stock-http.py'),'--corpus',config['corpus'],'--config',str(job/'config'),'--reference-cache',config['reference_cache'],'--text-reference',config['text_reference'],'--linux-image',str(job/'image'),'--output',str(job/'record')]
+        command+=['--benchmark-batches',*map(str,config.get('benchmark_batches',[1,4,16,32,64])),'--benchmark-shape',config.get('benchmark_shape','ledger')]
         if config.get('launch_ablation'):
             result['stage']='CPU-only rebuild of the retained GPU image';save(job/'running.json',result)
             subprocess.run(['bash',str(HERE/'rebuild-runtime.sh'),str(job/'image'),config['reuse_built_image']],check=True)
@@ -76,9 +78,9 @@ def run(job):
             reference=job/'image/text-reference.json';shutil.copyfile(config['text_reference'],reference)
             binding=job/'image/binding.json';data=json.loads(binding.read_text());data['text_reference']=str(reference);save(binding,data)
             result['stage']='native TCP milestone; existing Linux control reused';save(job/'running.json',result)
-            subprocess.run(['flock','/workspaces/gpu.lock',PYTHON,str(HERE.parent/'production/run.py'),'--root',str(job/'image'),'--batches','1','4','16','32','64','--shape','ledger','--gate-shape','--repeats','3'],check=True)
+            subprocess.run(['flock','/workspaces/gpu.lock',PYTHON,str(HERE.parent/'production/run.py'),'--root',str(job/'image'),*benchmark],check=True)
         else:subprocess.run(command,check=True)
-        if not config.get('launch_only')and not config.get('text_runtime'):
+        if not config.get('launch_only')and not config.get('text_runtime')and not config.get('pair_only'):
             result['stage']='native BAR-read control on the same DMA image'
             save(job/'running.json',result)
             subprocess.run((['flock','/workspaces/gpu.lock']if config.get('reuse_capture')else[])+[PYTHON,str(HERE.parent/'production/run.py'),'--root',str(job/'image'),'--batches','1','4','16','32','64','--shape','ledger','--gate-shape','--repeats','3','--bar-output-control'],check=True)
@@ -94,8 +96,8 @@ def run(job):
         linux,lr=rates(Path(config['linux_control'])if config.get('reuse_capture')else next((job/'image').glob('linux-run-*/result.json')))
         native=[rates(p)for p in sorted((job/'image').glob('run-*/result.json'))]
         dma,dr=next((d,r)for d,r in native if not d.get('bar_output_control'))
-        bar,br=(None,None)if config.get('launch_only')or config.get('text_runtime')else next((d,r)for d,r in native if d.get('bar_output_control'))
-        result.update(linux_control_reused=bool(config.get('reuse_capture')),pass_=True,stage='complete',boundary=dma['boundary'],precision='BF16',pairs={key:dict(modelos=dr[key],linux=lr[key],**({}if br is None else dict(modelos_bar_control=br[key])))for key in dr},gates=dict(modelos=dma['gate_tokens'],linux=linux['gate_tokens'],**({}if bar is None else dict(bar_control=bar['gate_tokens']))),common_gpu_clock=all(len(engine.get('accounting',[]))==5 for engine in [dma,linux])and all(row['version']==3 and row['gpu_valid_calls']==row['prefill_calls']+row['decode_calls']for engine in [dma,linux]for row in engine['accounting']))
+        bar,br=(None,None)if config.get('launch_only')or config.get('text_runtime')or config.get('pair_only')else next((d,r)for d,r in native if d.get('bar_output_control'))
+        result.update(linux_control_reused=bool(config.get('reuse_capture')),pass_=True,stage='complete',boundary=dma['boundary'],precision='BF16',pairs={key:dict(modelos=dr[key],linux=lr[key],**({}if br is None else dict(modelos_bar_control=br[key])))for key in dr},gates=dict(modelos=dma['gate_tokens'],linux=linux['gate_tokens'],**({}if bar is None else dict(bar_control=bar['gate_tokens']))),common_gpu_clock=all(len(engine.get('accounting',[]))==sum(batch in(1,4,16,64)for batch in config.get('benchmark_batches',[1,4,16,32,64]))+int(config.get('benchmark_shape','ledger')=='ledger'and 1 in config.get('benchmark_batches',[1,4,16,32,64]))for engine in [dma,linux])and all(row['version']==3 and row['gpu_valid_calls']==row['prefill_calls']+row['decode_calls']for engine in [dma,linux]for row in engine['accounting']))
     except BaseException as error:result['error']=repr(error)
     finally:
         result['end']=stamp();save(job/'done.json',result)
@@ -112,7 +114,7 @@ def submit(args):
         subprocess.run(['tar','-xf','-','-C',str(source)],stdin=archive.stdout,check=True);archive.stdout.close();assert archive.wait()==0
         config=job/'config';config.mkdir();shutil.copyfile(args.config/'command.json',config/'command.json')
         fixture=json.loads((args.config/'requests.json').read_text());fixture['family_output_dma']=not args.launch_only;fixture['family_joined_graph']=args.launch_only;save(config/'requests.json',fixture)
-        data=dict(queued=stamp(),launch_only=args.launch_only,corpus=str(args.corpus.resolve()),reference_cache=str(args.reference_cache.resolve()),text_reference=str(args.text_reference.resolve()))
+        data=dict(queued=stamp(),launch_only=args.launch_only,pair_only=args.pair_only,benchmark_batches=args.benchmark_batches,benchmark_shape=args.benchmark_shape,corpus=str(args.corpus.resolve()),reference_cache=str(args.reference_cache.resolve()),text_reference=str(args.text_reference.resolve()))
         for key in ['corpus','reference_cache','text_reference']:assert Path(data[key]).is_file(),key
         if args.text_runtime:
             # Freeze CPU code too: a later tokenizer build must not alter a
@@ -162,6 +164,9 @@ if __name__=='__main__':
     q.add_argument('--bar-readback-control',action='store_true',help='B1 text gate of a retained DMA image, reading its device slot; no rebuild or recording')
     q.add_argument('--restore-policies',action='store_true',help='One existing TCP milestone per RM policy, sharing the retained image payload')
     q.add_argument('--frozen-policy',choices=['original','largest-pages','reverse','pitch','compress','single-tenant'],help='Retry one existing policy on a frozen runtime, without recording or rebuilding')
+    q.add_argument('--pair-only',action='store_true',help='Only the fresh Linux/native pair; omit the previously qualified BAR ablation')
+    q.add_argument('--benchmark-batches',nargs='+',type=int,choices=[1,4,16,32,64],default=[1,4,16,32,64])
+    q.add_argument('--benchmark-shape',choices=['128/128','ledger'],default='ledger')
     q.add_argument('--text-runtime',type=Path,help='Freeze the qualified CPU text objects and capture a fresh direct-HTTP Linux/native pair')
     r=s.add_parser('run');r.add_argument('job',type=Path)
     a=p.parse_args()

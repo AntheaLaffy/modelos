@@ -15,7 +15,7 @@ p.add_argument('--text-http-endpoint',type=int,help='Host-forwarded HTTP port fo
 a=p.parse_args()
 input_len,output_len=map(int,('128/128' if a.shape in ('both','prefill','ledger') else a.shape).split('/'))
 repo=Path(__file__).resolve().parents[3]
-sys.path.insert(0,str(repo/'serve/kernels'));from guest import DEVICES,STOP,devices
+sys.path.insert(0,str(repo/'serve/kernels'));from guest import DEVICES,STOP,devices,mark_guest,stop_gpu
 from image_platform import OVMF_CODE,OVMF_VARS
 sys.path.insert(0,str(repo/'serve/gpu-l1/throughput'));import protocol
 gateway_spec=importlib.util.spec_from_file_location('production_gateway',Path(__file__).with_name('gateway.py'));gateway=importlib.util.module_from_spec(gateway_spec);gateway_spec.loader.exec_module(gateway)
@@ -239,6 +239,7 @@ try:
   asyncio.run(suite());result['pass']=True
  else:
   with boot.open('wb') as f:
+   mark_guest(run,'ModelOS production text TCP; policy '+a.restore_policy+'; batches '+str(a.batches or[a.batch or b['batch_size']])+'; shape '+a.shape+'; gateway '+result['gateway_placement'])
    vm=subprocess.Popen(cmd,stdin=subprocess.DEVNULL,stdout=f,stderr=subprocess.STDOUT)
    try:
     deadline=time.monotonic()+max(300,120*((b["reserved_bytes"]+(1<<30)-1)//(1<<30)))
@@ -259,7 +260,7 @@ try:
 except BaseException as e:result['error']=repr(e)
 finally:
  result['after']=devices()
- if result['after'][DEVICES[0]]['vendor']=='0xffff':STOP.write_text('GPU vendor 0xffff after production TCP; stop GPU work.\n')
+ if result['after'][DEVICES[0]]['vendor']=='0xffff':stop_gpu(run,'ModelOS text TCP; policy '+a.restore_policy+'; gateway '+result['gateway_placement'])
  text=boot.read_text(errors='replace')if boot.exists()else''
  result['kernel_gates']={'cpl0_mm_none':'L1_RM_CONTEXT cpl=0 mm=none' in text,'rust_objects':'MODEL_OBJECTS ready=1 rust=1' in text,'no_initramfs':'SERVE_USER_ENTRY compiled_out=1 no_initramfs=1' in text and '-initrd' not in cmd,'no_libcuda':'no_libcuda=1' in text}
  if a.native_text_gateway and not a.linux_endpoint:result['kernel_gates']['native_text_gateway']='TEXT_GATEWAY_READY port=8000 cpl=0 mm=none'in text

@@ -280,3 +280,13 @@ one fresh DMA image from the retained production kernels, and runs both systems
 through the same text HTTP/SSE client. Native port 8000 and the compiler's Linux
 port 8001 are explicitly forwarded; both preserve the Rust loopback TCP service.
 The already-qualified BAR ablation is not repeated for this CPU-component pair.
+
+`--pair-only --benchmark-batches 16 64 --benchmark-shape 128/128` queues a
+fresh same-kernel Linux/native pair limited to those existing text profiles,
+without the already-qualified BAR ablation. Capture still preserves the shared
+production image and its worker references. Omitting `--text-runtime` retains
+the original Python gateway on both sides, so a host-environment comparison
+does not also change the text component. No RM/preemption policy is enabled.
+GPU guards read the actual PCI config vendor rather than the cached sysfs
+value. A falloff writes the last owned guest and activity to the existing stop
+marker; no further GPU guest is started.
