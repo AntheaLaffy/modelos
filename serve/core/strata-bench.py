@@ -317,7 +317,8 @@ def main():
     if a.capture:
         capture = a.out/'capture'
         capture.mkdir()
-        env.update(LD_PRELOAD=str(a.state/'segmented-recorder/recorder.so'), MODELOS_IMAGE_CAPTURE=str(capture))
+        env.update(LD_PRELOAD=str(a.state/'segmented-recorder/recorder.so'), MODELOS_IMAGE_CAPTURE=str(capture),
+                   L1_TRACE_DELTA='1')
     engine = StrataEngine(str(executable), args, cwd=str(a.out),
                           log=str(a.out/'engine.log'), env=env)
     try:

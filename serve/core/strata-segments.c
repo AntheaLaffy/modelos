@@ -442,6 +442,11 @@ static int mos_segment_flush(uint64_t id,uint64_t seq,int full)
     } else {
         for(size_t i=0;i<s->private_count;i++){
             size_t page=s->private_pages[i];
+            /* USERD CPU stores already have the original instruction-level
+             * records. After its first snapshot, do not read back GPU-updated
+             * GET/semaphore state as another CPU submission observation. The
+             * full checkpoint still reads it. */
+            if(s->known[page] && image_is_userd(s->address+page*4096,id))continue;
             if(!s->pending_scope && s->write_watch[page]){
                 if(!__atomic_exchange_n(&s->write_dirty[page],0,__ATOMIC_ACQ_REL))continue;
                 mos_private_arm(s,page,id);
@@ -1080,4 +1085,11 @@ void modelos_strata_test_pool(uint64_t id)
     if(!id || id>=8193 || mos_segments[id].owned_pages)_exit(216);
     mos_private_disarm(&mos_segments[id]);mos_uvm_pool(id);
     mos_segments[id].watch_policy=2; /* CPU fixture has no NVIDIA VMA. */
+}
+
+void modelos_strata_test_userd(uint64_t id,size_t offset)
+{
+    if(!id || id>=8193 || offset%4096 || offset+4096>mos_segments[id].bytes || image_userd_view_count==512)_exit(216);
+    uint64_t page=mos_segments[id].address+offset;
+    image_userd_views[image_userd_view_count++]=(typeof(image_userd_views[0])){id,page,page+0x8c,0,1};
 }
