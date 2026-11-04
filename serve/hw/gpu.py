@@ -45,7 +45,9 @@ def run(job):
                 if time.monotonic()>deadline:vm.terminate();raise TimeoutError('150s guest limit')
                 time.sleep(.1)
             assert vm.returncode==0,vm.returncode
-        result['pass']=(job/'dma.json').exists();result['error']=None if result['pass']else'No DMA results; see boot.log'
+        measured=json.loads((job/'dma.json').read_text())if(job/'dma.json').exists()else{}
+        result['pass']=bool(measured.get('complete'))and'HW_EXIT=0'in(job/'boot.log').read_text(errors='replace')
+        result['error']=None if result['pass']else'Incomplete DMA guest; see boot.log'
     except BaseException as e:result['error']=repr(e)
     finally:
         if vm and vm.poll()is None:vm.terminate();vm.wait(timeout=20)

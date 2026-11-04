@@ -52,5 +52,7 @@ try:
                 assert C.string_at(h,4096)==b'\x5a'*4096
             finally:result['BAR']['unmap_status']=observer.hw_bar_unmap()
         (out/'dma.json').write_text(json.dumps(result,indent=2)+'\n')
+    result['complete']=True
+    (out/'dma.json').write_text(json.dumps(result,indent=2)+'\n')
 finally:
     call('cuStreamDestroy_v2',stream);call('cuMemFreeHost',h);call('cuMemFree_v2',d);call('cuCtxDestroy_v2',ctx)

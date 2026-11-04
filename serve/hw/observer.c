@@ -93,6 +93,6 @@ int hw_bar_unmap(void){
  NVOS34_PARAMETERS p={.hClient=bar_backing.client,.hDevice=bar_backing.device,.hMemory=bar_backing.memory,.pLinearAddress=bar_base};
  munmap(bar_base,bar_size);
  int r=syscall(SYS_ioctl,bar_control,_IOWR(NV_IOCTL_MAGIC,NV_ESC_RM_UNMAP_MEMORY,NVOS34_PARAMETERS),&p);
- close(bar_fd);bar_base=NULL;return r;
+ close(bar_fd);bar_base=NULL;return r?r:(int)p.status;
 }
 void hw_bar_flush(void){__asm__ volatile("sfence":::"memory");if(bar_base)(void)*(volatile unsigned char*)bar_base;}

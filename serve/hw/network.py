@@ -43,11 +43,12 @@ def main():
       row['RTT_us_p50']=statistics.median(sample);row['RTT_us_p99']=sorted(sample)[989]
       # Concurrent echo receiver prevents either socket's send window from
       # limiting a 128 MiB bulk transfer. Count one direction, not both.
-      import threading
-      n=128<<20;reader=threading.Thread(target=exact,args=(c,n));t=time.perf_counter();reader.start()
-      chunk=b'x'*(1<<20)
-      for _ in range(128):c.sendall(chunk)
-      reader.join(timeout=20);assert not reader.is_alive(),'Echo receiver timeout'
+      from concurrent.futures import ThreadPoolExecutor
+      n=128<<20;t=time.perf_counter()
+      with ThreadPoolExecutor(max_workers=1)as pool:
+       reader=pool.submit(exact,c,n);chunk=b'x'*(1<<20)
+       for _ in range(128):c.sendall(chunk)
+       reader.result(timeout=20)
       row['echo_oneway_GB_s']=n/(time.perf_counter()-t)/1e9
      vm.wait(timeout=15)
    except BaseException as e:row['error']=repr(e)
