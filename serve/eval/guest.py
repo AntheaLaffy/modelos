@@ -555,4 +555,5 @@ def launch(
         guest_host,
         tap_host,
         role_memory_mib,
+        no_disk=no_disk,
     ).start()
