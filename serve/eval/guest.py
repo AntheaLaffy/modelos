@@ -170,6 +170,7 @@ class Guest:
    self.command+=['-S'];execution=['taskset','-c','20-23',*self.command]
    self.record.update(command=execution,qemu_argv=self.command,tap=self.tap,loadavg=Path('/proc/loadavg').read_text().strip());self.save()
    self.log=(self.run_dir/'eval-boot.log').open('wb')
+   self.record['qemu_start_monotonic_ns']=time.monotonic_ns()
    self.process=subprocess.Popen(execution,stdin=subprocess.DEVNULL,stdout=self.log,stderr=subprocess.STDOUT)
    deadline=time.monotonic()+20
    while not qmp.exists():
@@ -184,7 +185,7 @@ class Guest:
    if len(cpus)!=self.vcpus:raise SetupError('QEMU did not create the required vCPU count')
    for cpu in cpus:
     index=cpu['cpu-index'];tid=cpu['thread-id'];self.cpu_tids.add(tid);self.pin(tid,{index});self.record['vcpus'].append(dict(index=index,tid=tid,cpus=sorted(os.sched_getaffinity(tid))))
-   self.host_threads();self.qmp('cont');self.record['pinned_before_boot']=True;self.save()
+   self.host_threads();self.record['guest_resume_monotonic_ns']=time.monotonic_ns();self.qmp('cont');self.record['pinned_before_boot']=True;self.save()
    self.watcher=threading.Thread(target=self.monitor,daemon=True);self.watcher.start()
    if threading.current_thread()is threading.main_thread():
     def interrupted(signum,frame):

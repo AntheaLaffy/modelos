@@ -5,7 +5,7 @@ from pathlib import Path
 from compile_boot import records
 HERE=Path(__file__).resolve().parent
 
-def generate(native,capture,target):
+def generate(native,capture,target,reference=None,check_ids=True):
  aliases={};tokens={};context=None
  left=[];right=[]
  for label,rows in [('a',left),('b',right)]:
@@ -28,6 +28,13 @@ def generate(native,capture,target):
  target.mkdir(parents=True,exist_ok=True)
  for name in ['state-data.h','family-data.h','generic-engine.h']:
   shutil.copyfile(native/'init/modelos_l1'/name,target/name)
+ # Report the actual completed graph bucket once;this is CPU instrumentation,
+ # not a change to a GPU program,argument,dependency or fence.
+ engine=target/'generic-engine.h';source=engine.read_text()
+ anchor='generic_calls[phase][p->batch]++;';assert source.count(anchor)==1
+ source=source.replace(anchor,anchor+'if(generic_calls[phase][p->batch]==1)pr_info("M3_GENERIC_BUCKET phase=%u batch=%u requests=%u\\n",phase,p->batch,count);')
+ engine.write_text(source)
+
  restore=(native/'init/modelos_l1/image-restore.h').read_text()
  # Retain the immutable format, CPU copies, original submission/fences and
  # generic provider. Remove every RM constructor and policy entry point.
@@ -49,7 +56,7 @@ def generate(native,capture,target):
  text+=restore[a:b]
  assert 'modelos_rm_'not in text
  text+='#include "generic-engine.h"\n'
- reference=Path('/workspaces/serve/m1-chunk-runtime-r1/image/text-reference.json')
+ reference=reference or Path('/workspaces/serve/m1-chunk-runtime-r1/image/text-reference.json')
  oracle=json.loads(reference.read_text())
  cases=[r for r in oracle if len(r.get('input_ids',[]))==128 and len(r.get('output_ids',[]))==128 and all(isinstance(x,int)for x in r['input_ids']+r['output_ids'])]
  assert len(cases)>=2,'Need two independent original-worker128/128 cases'
@@ -149,5 +156,9 @@ int m3_generic_start(struct pci_dev *gpu)
  return 0;
 }
 '''
+ if not check_ids:
+  a=footer.index(' // Diagnostic:use the production Engine entry points')
+  b=footer.index(' return 0;\n}',a)
+  footer=footer[:a]+' pr_info("M3_GENERIC_SERVICE_READY rm_linked=0 boot_request_fixture=0\\n");\n'+footer[b:]
  (target/'production.c').write_text(pre+text+footer)
  return dict(allocations=len(aliases),resources=len(tokens),physical_aliases_contiguous=True,token_gate=False,id_gate_cases=2,oracle_sha256=hashlib.sha256(reference.read_bytes()).hexdigest())

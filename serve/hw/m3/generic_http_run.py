@@ -4,28 +4,33 @@ import argparse,http.client,json,os,subprocess,sys,time
 from pathlib import Path
 from boot_run import BASE,REPO,HERE,submit,save
 sys.path.insert(0,str(REPO));from serve.eval.guest import launch,vendor,STOP,client_affinity
-BUILD=BASE/'m3/generic-boot-build-done.json'
-ORACLE=Path('/workspaces/serve/m1-chunk-runtime-r1/image/text-reference.json')
+BATCH=int(os.environ.get('M3_GENERIC_BATCH','1'))
+BUILD=BASE/'m3'/('generic64-boot-build-done.json'if BATCH==64 else'generic-boot-build-done.json')
+ORACLE=Path('/workspaces/serve/dma-account-r6/image/text-reference.json'if BATCH==64 else'/workspaces/serve/m1-chunk-runtime-r1/image/text-reference.json')
 def check(case):
  conn=http.client.HTTPConnection('10.0.2.15',8000,timeout=15)
- payload=dict(text=[case['text']],sampling_params=dict(temperature=0,max_new_tokens=128,ignore_eos=True,stream_interval=1),stream=True)
+ texts=case['text']if isinstance(case['text'],list)else[case['text']]
+ expected=case['output_ids']if isinstance(case['output_ids'][0],list)else[case['output_ids']]
+ expected_text=case['output_text']if isinstance(case['output_text'],list)else[case['output_text']]
+ assert len(texts)==len(expected)==len(expected_text)==BATCH
+ payload=dict(text=texts,sampling_params=dict(temperature=0,max_new_tokens=128,ignore_eos=True,stream_interval=1),stream=True)
  try:
   conn.request('POST','/generate',body=json.dumps(payload),headers={'Content-Type':'application/json'})
   response=conn.getresponse();assert response.status==200,response.status
-  tokens=[];final_text='';events=0
+  tokens=[[]for _ in expected];final_text=[''for _ in expected];events=[0 for _ in expected]
   while line:=response.readline():
    if not line.startswith(b'data: '):continue
    if line[6:].strip()==b'[DONE]':break
    row=json.loads(line[6:]);assert 'error'not in row,row
-   assert row.get('index',0)==0,row
-   tokens=row['output_ids'];final_text=row.get('text','');events+=1
-  assert tokens==case['output_ids'],('exact token gate',tokens,case['output_ids'])
-  assert final_text==case['output_text'],('exact final text',final_text,case['output_text'])
-  assert events>=128,('Expected per-token SSE',events)
-  return dict(tokens=len(tokens),sse_events=events,exact_tokens=True,exact_text=True)
+   index=row.get('index',0);assert 0<=index<BATCH,row
+   tokens[index]=row['output_ids'];final_text[index]=row.get('text','');events[index]+=1
+  assert tokens==expected,('exact token gate',tokens,expected)
+  assert final_text==expected_text,('exact final text',final_text,expected_text)
+  assert min(events)>=128,('Expected per-token SSE',events)
+  return dict(requests=BATCH,tokens=sum(map(len,tokens)),sse_events=sum(events),min_sse_events=min(events),exact_tokens=True,exact_text=True)
  finally:conn.close()
 def guest(root):
- root.mkdir(exist_ok=True);r=dict(pass_=False,start=time.time(),diagnostic=True,rm_linked=False,batch=1,boundary='complete guest HTTP/SSE;text in/out;tokenizer and detokenizer inside;no throughput');text=''
+ root.mkdir(exist_ok=True);r=dict(pass_=False,start=time.time(),diagnostic=True,rm_linked=False,batch=BATCH,boundary='complete guest HTTP/SSE;text in/out;tokenizer and detokenizer inside;no throughput');text=''
  try:
   b=json.loads(BUILD.read_text());assert b['pass_']and b['http'],b
   save(Path('/workspaces/serve/last-guest.json'),dict(run=str(root),activity='hw M3 RM-free Qwen B1 guest text HTTP gate',time=time.time()))
@@ -42,9 +47,11 @@ def guest(root):
     if'M3_BOOT_END status=-'in text:raise RuntimeError('RM-free bring-up failed')
     time.sleep(.05)
    vm.verify()
-   cases=[c for c in json.loads(ORACLE.read_text())if len(c['input_ids'])==128 and len(c['output_ids'])==128][:2];assert len(cases)==2
+   cases=[c for c in json.loads(ORACLE.read_text())if c.get('batch')==BATCH and c.get('input_length')==128 and c.get('outputs')==128][:2];assert len(cases)==2
    with client_affinity():r['cases']=[check(c)for c in cases]
    text=(root/'eval-boot.log').read_text(errors='replace')
+   if BATCH==64:
+    for phase in [0,1]:assert f'M3_GENERIC_BUCKET phase={phase} batch=64 requests=64'in text,'B64 graph not completed'
    r.update(pass_=True,kernel_sha256=b['kernel_sha256'],matched=sum(c['tokens']for c in r['cases']),lines=[s for s in text.splitlines()if any(x in s for x in ['M3_GENERIC_','M3_BOOT_END','MODEL_OBJECTS','SERVE_READY'])])
  except BaseException as e:r['error']=repr(e)
  finally:

@@ -1,6 +1,7 @@
 # M3: GPU bring-up without RM
 
-Checkpoint(a) passed: a checked cubin runs with nv-kernel.o absent.
+Checkpoints(a) and(b) passed:the checked cubin and production Qwen128/128
+B1/B64 HTTP/token gates run with nv-kernel.o absent.
 All numbers are pre-M5 diagnostics on the frozen
 shared small launcher: 8 pinned vCPUs,32768MiB,tap/vhost,RTX5090 passthrough.
 The consumer has CONFIG_MODELOS_NVIDIA/L1 off and checks six RM/adapter symbols
@@ -21,9 +22,11 @@ are absent. GSP firmware stays. Nothing below is Qwen serving throughput.
 | Runtime Rust objects | Three bindings at one VA;4KiB PTEs;storage reused | KV,Expert,Program;real VRAM pool1MiB and MMU fences;no RM |
 | Runtime-mapped program execution | 32/32 words;release1 | Existing unchanged cubin uploaded to Program object;fresh VA0x4000000;no RM |
 | Production initialization pair | 38343 allocations,222 CPU aliases,58 resource bindings identical | Two fresh full-RM Qwen generic producer boots;zero dropped records;not a request gate |
+| B64 initialization pair | 40166 allocations,272 CPU aliases,58 resource bindings identical | Two fresh full-RM production B64 boots;zero dropped records;execution qualification separate |
 | No-RM Qwen bring-up | 254 sends,270 replies verified;provider ready | Pre-M5 diagnostic;complete HTTP/B64 qualification pending |
 | No-RM Qwen B1 ID gate | 256/256 exact tokens | Two128/128 requests;original worker oracle;shared launcher;HTTP excluded |
 | No-RM Qwen B1 HTTP gate | 256/256 exact tokens and exact final text | Two128/128 text requests;guest HTTP/tokenizer/detokenizer;129 SSE events each;shared launcher;diagnostic |
+| No-RM Qwen B64 HTTP gate | 16384/16384 exact tokens and exact final text | Two64-request128/128 batches;guest HTTP/text;actual64-row prefill/decode buckets;shared launcher;diagnostic |
 
 Current qualified producer pair: /workspaces/hw/m3-copy-replay-r1/capture.
 The passed image is retained once under /workspaces/hw/m3/checkpoint-a/.
@@ -149,8 +152,10 @@ per-program QMD versions and boundary resets run as usual;retain all fences.
 The production Engine entry points then passed both128/128 B1 oracle cases:
 256/256 exact tokens,with the reference digest recorded. This is an ID-boundary
 gate. The subsequent guest HTTP/text gate also passed both cases,256/256
-tokens and exact final text,with129 SSE events each. B64 and matched cold
-first-token qualification remain pending.
+tokens and exact final text,with129 SSE events each. The B64 HTTP gate then
+passed two64-request batches:16384/16384 tokens and exact final text,with
+actual64-row prefill/decode graph buckets. Matched cold qualification remains
+pending.
 
 `generic_http_run.py` snapshots the existing M1 owner HTTP/text/Step sources,
 locked TCP stack and tokenizer component into the private build. It adds no
@@ -164,3 +169,27 @@ metadata from its state-data.h and reuses the existing generic installer;
 it retains the Image's typed resource catalog instead of reopening raw
 capture/evidence directories. The B64 native output is separate from B1.
 Only CPU bindings are generated;GPU programs and parameters stay opaque.
+
+The B64 producer pair is /workspaces/hw/m3-generic64-capture-r3/. The consumer
+keeps separate native and no-RM build outputs and the B64-generated Rust object
+bounds. It checks completed prefill/decode graph buckets for64 live rows as
+well as exact HTTP output. Owner transport/platform sources are selected
+explicitly:the shared cache may contain a threaded control. The immutable
+text/TCP components that passed B1 are pinned by path and digest in the local
+http-components.json;no new component implementation is built here.
+
+Checkpoint(b) is qualified by /workspaces/hw/m3-generic-http-r1/ for B1 and
+/workspaces/hw/m3-generic64-http-r3/ for B64. These are pre-M5 diagnostics;
+no throughput claim is made. The B64 no-RM Image completed254 sends/270 replies
+at boot,then served without RM or libcuda. GSP firmware remains.
+
+cold.py queues five fresh guests per before/after service Image,interleaved,
+with separate GPU holds. The no-RM cold build removes the boot-time request
+fixture. Per-file read-only DONTNEED plus mincore verifies cold file pages;
+no host cache setting changes. The shared launcher records QEMU Popen and
+initial vCPU resume clocks. Results cover128/1 text HTTP/SSE to the first
+exact token,including QEMU initialization,and separately subtract that init.
+The existing RM baseline is m1-chunk-runtime-r2/owner;both must have identical
+payload hashes. These are whole-Image diagnostics,not an isolated RM causal
+timing,and the host is not quieted. Section sizes are extracted from each
+exact compressed kernel;only .text is called text.
