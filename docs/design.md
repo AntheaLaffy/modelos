@@ -30,8 +30,8 @@ Graph; quote 57): they reach 757/2339/6965 tok/s at 128/128 B1/B4/B16, while
 hand-extended DPS reaches 622/1160/1300 and our hand-written tensor prefill takes
 572 ms at 1024 tokens against SGLang's 11.7 ms first token. Optimization happens on
 stock Linux at SGLang's HTTP boundary and ports to ModelOS only after it wins. The
-public AlpinDale FP32 body (1.12 ms/step) stays as the B1 decode candidate, and DPS
-as a control. No kernel is written from scratch. cuBLAS is closed source, so it is
+public AlpinDale FP32 body (1.12 ms/step) stayed as the B1 decode candidate, and DPS
+as a control, until plan version 2 dropped both. No kernel is written from scratch. cuBLAS is closed source, so it is
 extracted at build time on the user's machine and never committed. Every comparison reports which engine ran, and
 the OS contribution is measured with the same engine on both sides.
 
@@ -156,7 +156,7 @@ story follows what it reaches. Running the stack once as a compiler is the means
 
 **The tie does not test a different OS (quote 84).** ModelOS today is Linux minus user mode: the same scheduler, softirq, kernel TCP, slab
 and RM (section 5). In the default service the HTTP, tokenizer and detokenizer run in a gateway outside the guest on both sides, and
-guests sit behind QEMU user networking; the ring-0 trial still has a loopback hop to the Rust objects. So the M/L tie shows that
+guests sat behind QEMU user networking until plan version 2 moved them to tap and vhost-net; the ring-0 trial still has a loopback hop to the Rust objects. So the M/L tie shows that
 removing user mode alone gains nothing, and says nothing about a design that differs. The design therefore changes toward: one owner
 running a request to completion on a core, with no thread handoff or loopback; the OS owning each GPU step, including exact batch size
 in place of padded buckets; memory laid out when the Image is built; and lifecycle first, with parked Images at no idle cost. Each is
@@ -578,8 +578,10 @@ require an unchanged NVIDIA driver ([Q26]).
 The current trim profile deletes VFS and user MM; the independently built CPU
 serving prototype still retains internal VFS/socket/MM infrastructure. They
 must not be presented as one already-integrated image. The GPU profile has
-compiled-in RM with its user frontends removed, but has not demonstrated GPU
-work on that image. These boundaries are recorded in the
+compiled-in RM with its user frontends removed, and GPU work has since run on it:
+ring-0 images restore and serve captured production kernels ([status](STATUS.md)).
+RM and firmware remain substantial dependencies, and arbitrary-fault recovery and
+complete lifecycle management are not qualified. The earlier boundaries are recorded in the
 [trim report](kernel-trim/README.md#trim-checkpoint-before-the-runnable-gpu-test)
 and [CPU service report](minimal-serve/README.md#kernel-specialization-and-evidence-s5).
 
@@ -629,6 +631,15 @@ as its physical-memory admission policy. Frame size, outstanding requests and
 stream buffers are bounded. Slow or disconnected readers trigger backpressure
 and eventual cancellation rather than unlimited retained KV.
 
+The final tables run HTTP, tokenization and detokenization inside ModelOS
+(`serve/cpu-text`, selected by `--native-text-gateway` in
+`serve/gpu-l1/production/run.py`), because the comparison is the complete
+request (quote 90, plan section 3). 128/128 B64 passed its token gate on this
+path under the shared launcher on 2026-11-05; the other shapes of plan section 2
+are pending, and the external gateway stays the code default until they pass.
+The gateway above remains the place for TLS, authentication and routing, which
+are not implemented.
+
 The initial transport is kernel TCP with compiled-in network configuration;
 RDMA is a later path with explicit buffer registration and lifetime rules.
 The current [wire protocol](minimal-serve/README.md#request-domains-and-transport-s3s4)
@@ -644,6 +655,12 @@ queued, executing, completed, cancelled and failed requests, including overload
 and rejected admissions.
 
 ## 7. Megakernel and load-time specialization
+
+**Status (2026-11-05).** Serving does not use a megakernel. Its kernels come
+unchanged from the production engine, captured once on Linux and restored
+(quotes 61 and 63; section 0). The compiler candidates below are the earlier
+route and are not current work; the contract stays for a compiler backend if
+one is reopened.
 
 The mature existing backend remains required; GPUOS remains excluded
 ([Q14], [Q21]). Mirage MPK is a compiler candidate, Hazy provides narrower
@@ -668,13 +685,17 @@ loader or libcuda dependency ([Q14], [Q26]). Reset, recovery, image replacement
 or a deliberately drained reconfiguration can require a new launch. “One
 launch forever” is not a reliability contract.
 
-The design aims to use megakernels wherever the selected backend supports the
-required model semantics. Whether ancillary prefill/backward kernels may
-remain separate is listed for operator clarification in Section 15; this
-proposal does not silently replace the requested execution model with a
-conventional serving engine.
+The design aimed to use megakernels wherever the selected backend supports the
+required model semantics. Ancillary prefill/backward kernels may remain separate
+(D1 in Section 15).
 
 ## 8. GPU bring-up by record/replay and kexec
+
+**Status (2026-11-05).** L1 capture and restore is the serving path. L2 and kexec
+(K1, K2) are history: plan version 2 dropped kernel replacement, and their results
+stay under `results/archive/experiments/gpu-kexec/`, failures included. They reopen
+only by a recorded coordinator decision. Later text that leans on them, such as
+section 9.2 and D2, describes that earlier work.
 
 ### 8.1 Common contract
 
@@ -955,7 +976,9 @@ This table refines, rather than discards, the current M0–M4 roadmap. M1's
 working C CPU service, Rust boot entry and future Rust/GPU runtime are separate
 deliverables. **In progress** identifies an incomplete selected track; it does
 not assert that a process is currently running. **Blocked** identifies a
-specific unmet dependency, not abandonment of the goal.
+specific unmet dependency, not abandonment of the goal. The table stops at the
+state before plan version 2: [`STATUS.md`](STATUS.md) is the current code inventory
+and [`results/README.md`](../results/README.md) the current index of numbers.
 
 | Milestone | Status at snapshot | Evidence and remaining boundary |
 | --- | --- | --- |
@@ -966,10 +989,10 @@ specific unmet dependency, not abandonment of the goal.
 | GPU development platform | **Done** for deployed template, passthrough enumeration and reference computation. | [Read-only infrastructure record](https://github.com/agent-sight/server-manage/blob/main/docs/configuration-decisions/2026-10-31-vfio-dev-template-g485.md), [reference result](gpu-serve/reference-result.json). Ordinary Linux, not ModelOS ([Q27]–[Q29]). |
 | M1: Rust core plus mature target GPU backend | **In progress**: the GPU TCP service runs through Rust Image, Instance and Request objects, with admission, scheduling, cancellation and release in the core and no GPU kernel changes (2,304/2,304 tokens, 28/28 Requests released). The first OS decision tested, a mixed-SLO scheduling policy, gains about 7.5% on ModelOS (853.3 -> 917.0 tok/s) and equally on Linux (860.6 -> 926.1), so C1 is not shown. | [One-page argument and results](osdi/abstractions.md). Image lazy loading, retain/restore, Job and Task are not done. |
 | M2: L1/L2 bring-up and persistent model service | **In progress**: L1 replay demonstrated on the RTX 5090 (320/320 tokens); the DPS whole-request cubin runs natively through recorded L1 bring-up (550.29 tok/s against 546.17 on Linux, same cubin, no TCP); SGLang's production kernels now run behind TCP on the Rust objects at 784.74 tok/s at 128/128 B1 and 2344 at B4 with real GPU batching (`f022653`); B16 over TCP is pending, and the earlier AlpinDale image remains a control. L2 recorder done and launch-mapping gaps closed; replay without RM still pending. | [GPU lane status](gpu-serve/README.md#l1-and-l2-recordreplay), [L2 report](gpu-serve/l2.md), [DPS optimization and OS pair](megakernel/optimization/README.md), [direct-RM component](kernel-trim/trim/direct-rm.md). Full-driver cubin recordings do not establish replay or GPU model serving ([Q26], [Q32]–[Q34]). |
-| M3 prerequisite: stock-kernel KHO RAM continuity | **Done** for the RAM-only test. | [K results](gpu-serve/kexec.md#results), [RAM JSON](../serve/gpu-kexec/results/ram-result.json). Warm KHO boot and byte validation pass; no model/GPU is involved ([Q35]). |
-| M3: ModelOS K1/K2 and C2 | **K1 passed 2026-11-01** (trim lane's KHO receiver: warm GPU reinitialization and a checked Qwen first token, `gpu-serve/kexec.md`); **K2 failed**: RM rejects adoption of a running GSP at the WPR2 bootstrap guard, recorded as a measured negative result. C2 is now data retention + reconstructed execution (D2), demonstrated in the warm case; kernel replacement now has 15 positive guests with 120 exact continuation tokens plus a corrupted-state rejection, but ModelOS pause medians of 6.030/6.138 s miss the 5 s C2 target. | [K report](gpu-serve/kexec.md#required-trim-lane-integration-before-k1k2), [build result](../serve/gpu-kexec/results/modelos-build-result.json). K2 remains the source-bound live-WPR2 rejection, not a claim that context adoption is impossible ([Q35]). |
+| M3 prerequisite: stock-kernel KHO RAM continuity | **Done** for the RAM-only test. | [K results](gpu-serve/kexec.md#results), [RAM JSON](../results/archive/experiments/gpu-kexec/results/ram-result.json). Warm KHO boot and byte validation pass; no model/GPU is involved ([Q35]). |
+| M3: ModelOS K1/K2 and C2 | **K1 passed 2026-11-01** (trim lane's KHO receiver: warm GPU reinitialization and a checked Qwen first token, `gpu-serve/kexec.md`); **K2 failed**: RM rejects adoption of a running GSP at the WPR2 bootstrap guard, recorded as a measured negative result. C2 is now data retention + reconstructed execution (D2), demonstrated in the warm case; kernel replacement now has 15 positive guests with 120 exact continuation tokens plus a corrupted-state rejection, but ModelOS pause medians of 6.030/6.138 s miss the 5 s C2 target. | [K report](gpu-serve/kexec.md#required-trim-lane-integration-before-k1k2), [build result](../results/archive/experiments/gpu-kexec/results/modelos-build-result.json). K2 remains the source-bound live-WPR2 rejection, not a claim that context adoption is impossible ([Q35]). |
 | M3: C3 spatial/temporal protection | **Blocked** on checked GPU code and complete asynchronous ownership path. | [CPU domain scope](minimal-serve/README.md#what-remains-for-the-gpu-path), [incident evidence](research/motivation-numbers.md#cross-request-kv-exposure-primary-incident-and-advisories). CPU arena accounting is useful partial evidence ([Q10], [Q26]). |
-| Unified test entry point and reruns | **In progress**: clean snapshot `6d07b35` passes `tests/run.sh all` (26-patch deletion series; unit, kernel and integration; serving source/pin binding), and the earlier `do_mmap`, `handle_mm_fault`, `start_thread`, `user_mode_thread` static failure is resolved for that built image. A later all-run at `8696ff2` failed integration on ENOSPC on the shared PVC, with no product verdict; its retry is unread as of 2026-11-02 19:05 UTC. | [Test plan](test-plan.md), [runner](../tests/run.sh), [2026-11-02 summary](test-results/2026-11-02-summary.md). GPU performance status remains `not_run` in this entry point ([Q36]). |
+| Unified test entry point and reruns | **In progress**: clean snapshot `6d07b35` passes `tests/run.sh all` (26-patch deletion series; unit, kernel and integration; serving source/pin binding), and the earlier `do_mmap`, `handle_mm_fault`, `start_thread`, `user_mode_thread` static failure is resolved for that built image. A later all-run at `8696ff2` failed integration on ENOSPC on the shared PVC, with no product verdict; its retry is unread as of 2026-11-02 19:05 UTC. | [Test plan](test-plan.md), [runner](../tests/run.sh), [2026-11-02 summary](../results/archive/docs/test-results/2026-11-02-summary.md). GPU performance status remains `not_run` in this entry point ([Q36]). |
 | M4: real LoRA, mixed workloads, soak and failover | **Blocked** on GPU forward/backward, checkpoint and isolation acceptance. | Section 11 is a proposed first design; current [CPU report](minimal-serve/README.md#what-remains-for-the-gpu-path) and [research gaps](research/README.md#evidence-still-missing) contain no completed training/failover result. The four-Spark goal in the current design remains future work ([Q9]). |
 
 As other lanes publish further L1/L2/K and test artifacts, Claude can update this table
@@ -1145,6 +1168,10 @@ design; deviations are fixed or recorded as design changes. The audit lane
 owns that loop (quote 43).
 
 ### Engine optimization baseline (quote 49, 2026-11-02)
+
+**History.** This section records the DPS and AlpinDale work. Quote 57 moved the
+baseline to SGLang production kernels, and plan version 2 dropped both engines.
+The results stay, and they are not current serving candidates.
 
 The qualified engine is Qwen DPS (`DPS_ARCH=120a`): 320/320 tokens against
 the CPU/FP32 reference, 5/5 streams, one launch per request, 511.2 token/s at
