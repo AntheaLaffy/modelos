@@ -1,0 +1,25 @@
+[
+  {
+    "kind": "netem",
+    "handle": "8001:",
+    "root": true,
+    "refcnt": 2,
+    "options": {
+      "limit": 1000,
+      "loss-random": {
+        "loss": 0.05,
+        "correlation": 0
+      },
+      "seed": 8448327297757381546,
+      "ecn": false,
+      "gap": 0
+    },
+    "bytes": 3979519,
+    "packets": 70005,
+    "drops": 3742,
+    "overlimits": 0,
+    "requeues": 0,
+    "backlog": 0,
+    "qlen": 0
+  }
+]

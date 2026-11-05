@@ -1,0 +1,26 @@
+{
+  "linux_commit": "d3d1a85ae748d4d26881f1da52fb7a98884187e1",
+  "source_sha256": {
+    "Cargo.toml": "6cddb313079ba2c657b26a635d42d5ff3f30acdbc1e008060d0863483730db3d",
+    "Cargo.lock": "5986020a7d8e145c5c74fe1a0daccbb23178623870882579fd285f3fafbac13f",
+    "src/lib.rs": "8ab7fcb55373ad4a78ae88c6c9fa7a6c7d4220e970d3a1c9f31facae80494f8a",
+    "net.h": "5459655a2462e8111bfc09b6958166136c020d4dacdf062b0cc6fc459134adf6",
+    "build.sh": "2aad9916820427deb8d87ca68856c1683daeb439205d58d42f03c8aa2679e4cb",
+    "fixture.c": "09b52f63cd205704c6da3141ecfc5bb88a4045fd0507c9442a5b1b973be80cca",
+    "install-fixture.py": "ee6423ec868374001f1d8ff600383062b0503c6b93e51efc15fbf4cb91190352",
+    "run-fixture.py": "6ccb3bfa5c9fd4250972145d79f4bcf4ea2fe966a15b44c2924cc32b7d2ef1d2",
+    "build-fixture.sh": "c9c77e53f6d1ca35aa649fa1de061e9923e419f2555d5c00992f5467160216d5"
+  },
+  "launcher_sha256": "cdbf5c4e4e3fa96cd62075abe89def11f3118b1f97c0d183e77d235605888566",
+  "fixture_corpus_sha256": "7fbc506989bccfd74c84856d4009fd94a8a0f113b6eef54a48bb1fa2cd715bac",
+  "fixture_corpus_source_sha256": "537aca50ff05278615b67b0b619970a44f6944a5f60ab8437354e6a32fefd7cc",
+  "linux_elf_sha256": "e9b534d60752bf0222b0a0c7fc8457c1f3d655e81a18a20e920eba01365d759a",
+  "linux_control_symbols": [
+    "__alloc_skb",
+    "net_rx_action",
+    "tcp_v4_rcv",
+    "virtnet_poll"
+  ],
+  "launcher_revision": "c5beb10",
+  "current_serving_linux_pin_includes_tested_driver": "15e1d4132fb6801118e27b3ec6b7af410f726fa6"
+}

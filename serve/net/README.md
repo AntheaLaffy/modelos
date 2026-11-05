@@ -42,3 +42,21 @@ Upstream: [smoltcp 0.12.0](https://docs.rs/smoltcp/0.12.0/smoltcp/),
 MIT OR Apache-2.0. The locked Cargo dependencies are fetched unchanged. The
 NIC uses the [virtio specification](https://docs.oasis-open.org/virtio/virtio/v1.2/virtio-v1.2.html)
 and the Linux tree's BSD-licensed split-ring layout definitions.
+
+CPU reproduction (requires the existing production text runtime/tokenizer,
+LLVM tools, Rust source, flex/bison, libelf development files):
+
+```sh
+bash serve/net/build-fixture.sh PRIVATE_LINUX /workspaces/net/kernel polled
+bash serve/net/build-fixture.sh PRIVATE_LINUX /workspaces/net/linux-tcp linux
+python3 serve/net/run-fixture.py --kernel /workspaces/net/kernel/arch/x86/boot/bzImage --output /workspaces/net/NEW-polled
+python3 serve/net/run-fixture.py --kernel /workspaces/net/linux-tcp/arch/x86/boot/bzImage --output /workspaces/net/NEW-linux
+python3 serve/net/run-fixture.py --kernel /workspaces/net/kernel/arch/x86/boot/bzImage --output /workspaces/net/NEW-loss --loss 5
+python3 serve/net/audit.py /workspaces/net/kernel --stack /workspaces/net/kernel/stack/net-stack.o
+```
+
+Build sequentially in the private Linux tree; never change source while a
+build is running. Run the guests sequentially after builds finish. The fixture
+installer adds only a test Kconfig/entry hook and the external prebuilt objects;
+production owners link `net-stack.o` directly and do not use this fixture hook.
+The measured [M2 report](REPORT.md) records limitations and the integration ABI.

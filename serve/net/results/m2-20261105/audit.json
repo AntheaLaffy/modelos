@@ -1,0 +1,30 @@
+{
+  "vmlinux": "/workspaces/net/kernel/vmlinux",
+  "vmlinux_sha256": "383ed0bf46e195964ae714f7d6a38b5eeb99d22ed01b58427acc07cff33332df",
+  "config_sha256": "c1fb1eb305d407549db035113be7aa642d7436ddec4d6d65bfb2b89ce1122c91",
+  "config_net_disabled": true,
+  "config_inet_disabled": true,
+  "polled_driver": true,
+  "symbols": {
+    "tcp_v4_rcv": [],
+    "net_rx_action": [],
+    "alloc_skb_family": [],
+    "virtnet_poll": []
+  },
+  "present": [
+    "mos_net_init",
+    "mos_net_poll",
+    "mos_net_read",
+    "mos_net_write",
+    "mos_nic_init",
+    "mos_nic_receive",
+    "mos_nic_send"
+  ],
+  "stack_undefined": [
+    "                 U mos_nic_poll",
+    "                 U mos_nic_receive",
+    "                 U mos_nic_send",
+    "                 U mos_nic_tx_ready"
+  ],
+  "pass": true
+}
