@@ -1,0 +1,784 @@
+// SPDX-License-Identifier: MIT
+//! Model-object placement, serialized by the owner; no heap or page metadata.
+//!
+//! Feed usable E820 RAM ranges after subtracting kernel/firmware/device ranges.
+//! The identical range code manages VRAM (and optional disk byte extents).
+//! RAM addresses are physical; VRAM addresses are device-local byte offsets;
+//! optional disk ranges are byte extents. GPU virtual mappings are owned by hw.
+//! Alignment belongs to each object/engine; neither size nor alignment is tied
+//! to a page. Metadata capacity is a deployment bound, not a fixed placement.
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Error {
+    Invalid,
+    Capacity,
+    NoSpace,
+    Stale,
+    Busy,
+    Uncertain,
+}
+pub type Result<T> = core::result::Result<T, Error>;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(C)]
+pub struct Range {
+    pub address: u64,
+    pub bytes: u64,
+}
+impl Range {
+    const EMPTY: Self = Self {
+        address: 0,
+        bytes: 0,
+    };
+    fn end(self) -> Result<u64> {
+        if self.bytes == 0 {
+            return Err(Error::Invalid);
+        }
+        self.address.checked_add(self.bytes).ok_or(Error::Invalid)
+    }
+    fn overlaps(self, other: Self) -> bool {
+        self.address < other.address + other.bytes && other.address < self.address + self.bytes
+    }
+}
+
+/// Sorted *object allocations*, not a buddy allocator or a page map. Gaps
+/// between live objects are free; freeing needs no new metadata and coalesces
+/// gaps automatically. First-fit is bounded by R regions and R live ranges.
+pub struct RangeAllocator<const R: usize> {
+    regions: [Range; R],
+    region_count: usize,
+    live: [Range; R],
+    live_count: usize,
+}
+impl<const R: usize> RangeAllocator<R> {
+    pub const fn new() -> Self {
+        Self {
+            regions: [Range::EMPTY; R],
+            region_count: 0,
+            live: [Range::EMPTY; R],
+            live_count: 0,
+        }
+    }
+    pub fn add_range(&mut self, range: Range) -> Result<()> {
+        range.end()?;
+        if self.regions[..self.region_count]
+            .iter()
+            .any(|r| r.overlaps(range))
+        {
+            return Err(Error::Invalid);
+        }
+        let at = self.regions[..self.region_count].partition_point(|r| r.address < range.address);
+        let left =
+            at > 0 && self.regions[at - 1].address + self.regions[at - 1].bytes == range.address;
+        let right =
+            at < self.region_count && range.address + range.bytes == self.regions[at].address;
+        if left {
+            self.regions[at - 1].bytes += range.bytes;
+            if right {
+                self.regions[at - 1].bytes += self.regions[at].bytes;
+                self.regions.copy_within(at + 1..self.region_count, at);
+                self.region_count -= 1;
+            }
+        } else if right {
+            self.regions[at].address = range.address;
+            self.regions[at].bytes += range.bytes;
+        } else {
+            if self.region_count == R {
+                return Err(Error::Capacity);
+            }
+            self.regions.copy_within(at..self.region_count, at + 1);
+            self.regions[at] = range;
+            self.region_count += 1;
+        }
+        Ok(())
+    }
+    fn reserve(&mut self, range: Range) -> Result<()> {
+        let end = range.end()?;
+        if !self.regions[..self.region_count]
+            .iter()
+            .any(|r| range.address >= r.address && end <= r.address + r.bytes)
+        {
+            return Err(Error::Invalid);
+        }
+        if self.live[..self.live_count]
+            .iter()
+            .any(|r| r.overlaps(range))
+        {
+            return Err(Error::NoSpace);
+        }
+        if self.live_count == R {
+            return Err(Error::Capacity);
+        }
+        let at = self.live[..self.live_count].partition_point(|r| r.address < range.address);
+        self.live.copy_within(at..self.live_count, at + 1);
+        self.live[at] = range;
+        self.live_count += 1;
+        Ok(())
+    }
+    fn align(address: u64, alignment: u64) -> Result<u64> {
+        if !alignment.is_power_of_two() {
+            return Err(Error::Invalid);
+        }
+        address
+            .checked_add(alignment - 1)
+            .map(|n| n & !(alignment - 1))
+            .ok_or(Error::NoSpace)
+    }
+    fn take(&mut self, bytes: u64, alignment: u64) -> Result<Range> {
+        if bytes == 0 || !alignment.is_power_of_two() {
+            return Err(Error::Invalid);
+        }
+        if self.live_count == R {
+            return Err(Error::Capacity);
+        }
+        for i in 0..self.region_count {
+            let region = self.regions[i];
+            let end = region.end()?;
+            let mut cursor = region.address;
+            for occupied in &self.live[..self.live_count] {
+                if occupied.address >= end {
+                    break;
+                }
+                if occupied.address + occupied.bytes <= cursor {
+                    continue;
+                }
+                if let Ok(start) = Self::align(cursor, alignment) {
+                    if start
+                        .checked_add(bytes)
+                        .is_some_and(|n| n <= occupied.address)
+                    {
+                        let range = Range {
+                            address: start,
+                            bytes,
+                        };
+                        self.reserve(range)?;
+                        return Ok(range);
+                    }
+                }
+                cursor = cursor.max(occupied.address + occupied.bytes);
+            }
+            if let Ok(start) = Self::align(cursor, alignment) {
+                if start.checked_add(bytes).is_some_and(|n| n <= end) {
+                    let range = Range {
+                        address: start,
+                        bytes,
+                    };
+                    self.reserve(range)?;
+                    return Ok(range);
+                }
+            }
+        }
+        Err(Error::NoSpace)
+    }
+    fn release(&mut self, range: Range) -> Result<()> {
+        let at = self.live[..self.live_count]
+            .iter()
+            .position(|r| *r == range)
+            .ok_or(Error::Stale)?;
+        self.live.copy_within(at + 1..self.live_count, at);
+        self.live_count -= 1;
+        self.live[self.live_count] = Range::EMPTY;
+        Ok(())
+    }
+    pub fn stats(&self) -> Stats {
+        let total_bytes = self.regions[..self.region_count]
+            .iter()
+            .map(|r| r.bytes)
+            .sum();
+        let allocated_bytes: u64 = self.live[..self.live_count].iter().map(|r| r.bytes).sum();
+        let mut largest_free = 0;
+        for region in &self.regions[..self.region_count] {
+            let mut cursor = region.address;
+            let end = region.address + region.bytes;
+            for r in &self.live[..self.live_count] {
+                if r.address >= end {
+                    break;
+                }
+                if r.address + r.bytes <= cursor {
+                    continue;
+                }
+                largest_free = largest_free.max(r.address.saturating_sub(cursor));
+                cursor = cursor.max(r.address + r.bytes);
+            }
+            largest_free = largest_free.max(end.saturating_sub(cursor));
+        }
+        Stats {
+            total_bytes,
+            allocated_bytes,
+            free_bytes: total_bytes - allocated_bytes,
+            largest_free,
+            allocations: self.live_count,
+        }
+    }
+}
+impl<const R: usize> Default for RangeAllocator<R> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Stats {
+    pub total_bytes: u64,
+    pub allocated_bytes: u64,
+    pub free_bytes: u64,
+    pub largest_free: u64,
+    pub allocations: usize,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u32)]
+pub enum Tier {
+    Ram,
+    Vram,
+    Disk,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u32)]
+pub enum Kind {
+    Tensor,
+    KvBlock,
+    Expert,
+    Gradient,
+    Program,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(C)]
+pub struct ObjectId {
+    pub namespace: u64,
+    pub slot: u32,
+    pub generation: u32,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(C)]
+pub struct Location {
+    pub tier: Tier,
+    pub address: u64,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(C)]
+pub struct Object {
+    pub id: ObjectId,
+    pub kind: Kind,
+    pub bytes: u64,
+    pub location: Location,
+    pub version: u64,
+}
+#[derive(Clone, Copy)]
+struct Pending {
+    destination: Location,
+    version: u64,
+    uncertain: bool,
+}
+#[derive(Clone, Copy)]
+struct Entry {
+    generation: u32,
+    object: Option<Object>,
+    pins: u32,
+    pending: Option<Pending>,
+}
+impl Entry {
+    const EMPTY: Self = Self {
+        generation: 0,
+        object: None,
+        pins: 0,
+        pending: None,
+    };
+}
+
+/// An in-flight Op pins the current version; consume this once after its fence.
+#[derive(Debug)]
+pub struct Lease {
+    id: ObjectId,
+    version: u64,
+}
+/// Copy/rebind is done by core/hw, not this metadata layer. A plan keeps BOTH
+/// ranges owned until copying and GPU mapping updates are fenced. It is not Copy.
+#[derive(Debug)]
+pub struct Move {
+    object: Object,
+    destination: Location,
+}
+impl Move {
+    pub fn object(&self) -> Object {
+        self.object
+    }
+    pub fn destination(&self) -> Location {
+        self.destination
+    }
+}
+
+/// Use a distinct namespace per table. All methods are single-owner calls.
+/// R bounds live ranges in EACH tier, including pending move destinations.
+/// Capacity/NoSpace are admission failures, never a fallback to Linux memory.
+pub struct ObjectMemory<const O: usize, const R: usize> {
+    namespace: u64,
+    entries: [Entry; O],
+    pools: [RangeAllocator<R>; 3],
+}
+impl<const O: usize, const R: usize> ObjectMemory<O, R> {
+    pub const fn new(namespace: u64) -> Self {
+        assert!(O <= u32::MAX as usize);
+        Self {
+            namespace,
+            entries: [Entry::EMPTY; O],
+            pools: [const { RangeAllocator::new() }; 3],
+        }
+    }
+    pub fn add_range(&mut self, tier: Tier, range: Range) -> Result<()> {
+        self.pools[tier as usize].add_range(range)
+    }
+    pub fn stats(&self, tier: Tier) -> Stats {
+        self.pools[tier as usize].stats()
+    }
+    fn index(&self, id: ObjectId) -> Result<usize> {
+        let at = id.slot as usize;
+        if id.namespace != self.namespace
+            || at >= O
+            || self.entries[at].generation != id.generation
+            || self.entries[at].object.is_none()
+        {
+            return Err(Error::Stale);
+        }
+        Ok(at)
+    }
+    fn available_slot(&self) -> Result<usize> {
+        self.entries
+            .iter()
+            .position(|e| e.object.is_none() && e.generation < u32::MAX)
+            .ok_or(Error::Capacity)
+    }
+    fn insert(&mut self, at: usize, kind: Kind, bytes: u64, location: Location) -> ObjectId {
+        let generation = self.entries[at].generation + 1;
+        let id = ObjectId {
+            namespace: self.namespace,
+            slot: at as u32,
+            generation,
+        };
+        self.entries[at] = Entry {
+            generation,
+            object: Some(Object {
+                id,
+                kind,
+                bytes,
+                location,
+                version: 1,
+            }),
+            pins: 0,
+            pending: None,
+        };
+        id
+    }
+    pub fn allocate(
+        &mut self,
+        kind: Kind,
+        tier: Tier,
+        bytes: u64,
+        alignment: u64,
+    ) -> Result<ObjectId> {
+        let at = self.available_slot()?;
+        let range = self.pools[tier as usize].take(bytes, alignment)?;
+        Ok(self.insert(
+            at,
+            kind,
+            bytes,
+            Location {
+                tier,
+                address: range.address,
+            },
+        ))
+    }
+    /// Import an Image's initial placement. The range must belong to this pool
+    /// and be free; importing never silently adopts an overlapping live object.
+    pub fn import(&mut self, kind: Kind, tier: Tier, range: Range) -> Result<ObjectId> {
+        let at = self.available_slot()?;
+        self.pools[tier as usize].reserve(range)?;
+        Ok(self.insert(
+            at,
+            kind,
+            range.bytes,
+            Location {
+                tier,
+                address: range.address,
+            },
+        ))
+    }
+    /// Snapshot of the published placement. During a move it remains the old
+    /// location, but pin() refuses new users until commit or fenced rollback.
+    pub fn get(&self, id: ObjectId) -> Result<Object> {
+        Ok(self.entries[self.index(id)?].object.unwrap())
+    }
+    pub fn objects(&self) -> impl Iterator<Item = Object> + '_ {
+        self.entries.iter().filter_map(|e| e.object)
+    }
+    pub fn pin(&mut self, id: ObjectId) -> Result<Lease> {
+        let at = self.index(id)?;
+        let e = &mut self.entries[at];
+        if e.pending.is_some() {
+            return Err(Error::Busy);
+        }
+        e.pins = e.pins.checked_add(1).ok_or(Error::Capacity)?;
+        Ok(Lease {
+            id,
+            version: e.object.unwrap().version,
+        })
+    }
+    pub fn unpin(&mut self, lease: Lease) -> Result<()> {
+        let at = self.index(lease.id)?;
+        let e = &mut self.entries[at];
+        if e.object.unwrap().version != lease.version || e.pins == 0 {
+            return Err(Error::Stale);
+        }
+        e.pins -= 1;
+        Ok(())
+    }
+    pub fn free(&mut self, id: ObjectId) -> Result<()> {
+        let at = self.index(id)?;
+        let e = self.entries[at];
+        if e.pins != 0 || e.pending.is_some() {
+            return Err(Error::Busy);
+        }
+        let o = e.object.unwrap();
+        self.pools[o.location.tier as usize].release(Range {
+            address: o.location.address,
+            bytes: o.bytes,
+        })?;
+        self.entries[at].object = None;
+        Ok(())
+    }
+    fn movable(&self, id: ObjectId) -> Result<(usize, Object)> {
+        let at = self.index(id)?;
+        let e = self.entries[at];
+        if e.pins != 0 || e.pending.is_some() {
+            return Err(Error::Busy);
+        }
+        let object = e.object.unwrap();
+        object.version.checked_add(1).ok_or(Error::Capacity)?;
+        Ok((at, object))
+    }
+    pub fn begin_move(&mut self, id: ObjectId, tier: Tier, alignment: u64) -> Result<Move> {
+        let (at, object) = self.movable(id)?;
+        let range = self.pools[tier as usize].take(object.bytes, alignment)?;
+        let destination = Location {
+            tier,
+            address: range.address,
+        };
+        self.entries[at].pending = Some(Pending {
+            destination,
+            version: object.version,
+            uncertain: false,
+        });
+        Ok(Move {
+            object,
+            destination,
+        })
+    }
+    /// Same-tier compaction uses an explicit FREE destination, at object
+    /// granularity. Core schedules its copy Op; this never moves bytes itself.
+    pub fn begin_move_at(&mut self, id: ObjectId, destination: Location) -> Result<Move> {
+        let (at, object) = self.movable(id)?;
+        self.pools[destination.tier as usize].reserve(Range {
+            address: destination.address,
+            bytes: object.bytes,
+        })?;
+        self.entries[at].pending = Some(Pending {
+            destination,
+            version: object.version,
+            uncertain: false,
+        });
+        Ok(Move {
+            object,
+            destination,
+        })
+    }
+    fn pending(&self, plan: &Move) -> Result<usize> {
+        let at = self.index(plan.object.id)?;
+        let p = self.entries[at].pending.ok_or(Error::Stale)?;
+        if p.destination != plan.destination
+            || p.version != plan.object.version
+            || self.entries[at].object != Some(plan.object)
+        {
+            return Err(Error::Stale);
+        }
+        Ok(at)
+    }
+    /// Ownership is uncertain after a transport failure. Retain the plan and
+    /// both allocations. Only resolve_fenced() may release either range now.
+    pub fn quarantine(&mut self, plan: &Move) -> Result<()> {
+        let at = self.pending(plan)?;
+        self.entries[at].pending.as_mut().unwrap().uncertain = true;
+        Ok(())
+    }
+    /// Caller guarantees all data-copy AND GPU page-table/TLB operations have
+    /// completed before publication. Hardware accessors must use pinned objects.
+    pub fn commit_move(&mut self, plan: Move) -> core::result::Result<(), (Error, Move)> {
+        self.finish(plan, true, false)
+    }
+    /// Caller guarantees the failed/cancelled move cannot perform further DMA.
+    pub fn abort_move(&mut self, plan: Move) -> core::result::Result<(), (Error, Move)> {
+        self.finish(plan, false, false)
+    }
+    /// Explicit recovery after a reset/completion fence resolves quarantine.
+    pub fn resolve_fenced(
+        &mut self,
+        plan: Move,
+        publish_destination: bool,
+    ) -> core::result::Result<(), (Error, Move)> {
+        self.finish(plan, publish_destination, true)
+    }
+    fn finish(
+        &mut self,
+        plan: Move,
+        commit: bool,
+        recovered: bool,
+    ) -> core::result::Result<(), (Error, Move)> {
+        let at = match self.pending(&plan) {
+            Ok(at) => at,
+            Err(e) => return Err((e, plan)),
+        };
+        if self.entries[at].pending.unwrap().uncertain && !recovered {
+            return Err((Error::Uncertain, plan));
+        }
+        let release = if commit {
+            plan.object.location
+        } else {
+            plan.destination
+        };
+        if let Err(e) = self.pools[release.tier as usize].release(Range {
+            address: release.address,
+            bytes: plan.object.bytes,
+        }) {
+            return Err((e, plan));
+        }
+        if commit {
+            let o = self.entries[at].object.as_mut().unwrap();
+            o.location = plan.destination;
+            o.version += 1;
+        }
+        self.entries[at].pending = None;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn memory() -> ObjectMemory<8, 16> {
+        let mut m = ObjectMemory::new(42);
+        m.add_range(
+            Tier::Ram,
+            Range {
+                address: 101,
+                bytes: 1000,
+            },
+        )
+        .unwrap();
+        m.add_range(
+            Tier::Ram,
+            Range {
+                address: 2001,
+                bytes: 1000,
+            },
+        )
+        .unwrap();
+        m.add_range(
+            Tier::Vram,
+            Range {
+                address: 0x10000,
+                bytes: 1000,
+            },
+        )
+        .unwrap();
+        m
+    }
+    #[test]
+    fn object_sizes_gaps_and_stale_ids() {
+        let mut m = memory();
+        let a = m.allocate(Kind::Tensor, Tier::Ram, 37, 1).unwrap();
+        let b = m.allocate(Kind::KvBlock, Tier::Ram, 55, 16).unwrap();
+        assert_eq!(m.get(a).unwrap().location.address, 101);
+        assert_eq!(m.get(b).unwrap().location.address, 144);
+        m.free(a).unwrap();
+        let c = m.allocate(Kind::Expert, Tier::Ram, 37, 1).unwrap();
+        assert_eq!(c.slot, a.slot);
+        assert_ne!(c.generation, a.generation);
+        assert_eq!(m.get(a), Err(Error::Stale));
+        assert_eq!(m.free(a), Err(Error::Stale));
+        m.free(b).unwrap();
+        m.free(c).unwrap();
+        assert_eq!(m.stats(Tier::Ram).free_bytes, 2000);
+        assert_eq!(m.stats(Tier::Ram).largest_free, 1000);
+    }
+    #[test]
+    fn move_retains_source_and_fences_version() {
+        let mut m = memory();
+        let id = m.allocate(Kind::Gradient, Tier::Ram, 73, 32).unwrap();
+        let original = m.get(id).unwrap();
+        let lease = m.pin(id).unwrap();
+        assert_eq!(m.begin_move(id, Tier::Vram, 16).err(), Some(Error::Busy));
+        m.unpin(lease).unwrap();
+        let plan = m.begin_move(id, Tier::Vram, 16).unwrap();
+        assert_eq!(m.get(id).unwrap(), original);
+        assert_eq!(m.pin(id).err(), Some(Error::Busy));
+        assert_eq!(m.free(id), Err(Error::Busy));
+        assert_eq!(m.stats(Tier::Ram).allocated_bytes, 73);
+        assert_eq!(m.stats(Tier::Vram).allocated_bytes, 73);
+        m.commit_move(plan).unwrap();
+        let moved = m.get(id).unwrap();
+        assert_eq!(moved.location.tier, Tier::Vram);
+        assert_eq!(moved.version, original.version + 1);
+        assert_eq!(m.stats(Tier::Ram).allocated_bytes, 0);
+        m.free(id).unwrap();
+    }
+    #[test]
+    fn quarantine_cancel_and_failed_move_are_atomic() {
+        let mut m = memory();
+        let id = m.allocate(Kind::Program, Tier::Ram, 99, 1).unwrap();
+        let old = m.get(id).unwrap();
+        let plan = m.begin_move(id, Tier::Vram, 1).unwrap();
+        m.quarantine(&plan).unwrap();
+        let (error, plan) = m.abort_move(plan).unwrap_err();
+        assert_eq!(error, Error::Uncertain);
+        assert_eq!(m.stats(Tier::Vram).allocated_bytes, 99);
+        m.resolve_fenced(plan, false).unwrap();
+        assert_eq!(m.get(id).unwrap(), old);
+        assert_eq!(m.stats(Tier::Vram).allocated_bytes, 0);
+        assert_eq!(m.begin_move(id, Tier::Disk, 1).err(), Some(Error::NoSpace));
+        assert_eq!(m.get(id).unwrap(), old);
+        assert_eq!(m.stats(Tier::Ram).allocated_bytes, 99);
+    }
+    #[test]
+    fn fragmentation_compacts_whole_objects() {
+        let mut m = ObjectMemory::<5, 10>::new(1);
+        m.add_range(
+            Tier::Ram,
+            Range {
+                address: 0,
+                bytes: 100,
+            },
+        )
+        .unwrap();
+        let a = m.allocate(Kind::Tensor, Tier::Ram, 25, 1).unwrap();
+        let b = m.allocate(Kind::Tensor, Tier::Ram, 25, 1).unwrap();
+        let c = m.allocate(Kind::Tensor, Tier::Ram, 25, 1).unwrap();
+        let d = m.allocate(Kind::Tensor, Tier::Ram, 25, 1).unwrap();
+        m.free(a).unwrap();
+        m.free(c).unwrap();
+        assert_eq!(
+            m.allocate(Kind::Expert, Tier::Ram, 40, 1),
+            Err(Error::NoSpace)
+        );
+        let plan = m
+            .begin_move_at(
+                b,
+                Location {
+                    tier: Tier::Ram,
+                    address: 0,
+                },
+            )
+            .unwrap();
+        m.commit_move(plan).unwrap();
+        let large = m.allocate(Kind::Expert, Tier::Ram, 40, 1).unwrap();
+        assert_eq!(m.get(large).unwrap().location.address, 25);
+        m.free(b).unwrap();
+        m.free(d).unwrap();
+        m.free(large).unwrap();
+        assert_eq!(m.stats(Tier::Ram).largest_free, 100);
+    }
+    #[test]
+    fn adjacent_e820_regions_merge_even_with_full_region_metadata() {
+        let mut m = ObjectMemory::<2, 2>::new(5);
+        m.add_range(
+            Tier::Ram,
+            Range {
+                address: 10,
+                bytes: 10,
+            },
+        )
+        .unwrap();
+        m.add_range(
+            Tier::Ram,
+            Range {
+                address: 30,
+                bytes: 10,
+            },
+        )
+        .unwrap();
+        m.add_range(
+            Tier::Ram,
+            Range {
+                address: 20,
+                bytes: 10,
+            },
+        )
+        .unwrap();
+        let id = m.allocate(Kind::Tensor, Tier::Ram, 30, 1).unwrap();
+        assert_eq!(m.get(id).unwrap().location.address, 10);
+        assert_eq!(m.objects().count(), 1);
+    }
+    #[test]
+    fn initial_placement_holes_capacity_and_overflow() {
+        let mut m = ObjectMemory::<2, 2>::new(3);
+        assert_eq!(
+            m.add_range(
+                Tier::Ram,
+                Range {
+                    address: u64::MAX,
+                    bytes: 1
+                }
+            ),
+            Err(Error::Invalid)
+        );
+        m.add_range(
+            Tier::Ram,
+            Range {
+                address: 3,
+                bytes: 97,
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            m.add_range(
+                Tier::Ram,
+                Range {
+                    address: 50,
+                    bytes: 1
+                }
+            ),
+            Err(Error::Invalid)
+        );
+        let a = m
+            .import(
+                Kind::Program,
+                Tier::Ram,
+                Range {
+                    address: 30,
+                    bytes: 20,
+                },
+            )
+            .unwrap();
+        assert_eq!(
+            m.import(
+                Kind::Tensor,
+                Tier::Ram,
+                Range {
+                    address: 35,
+                    bytes: 1
+                }
+            ),
+            Err(Error::NoSpace)
+        );
+        assert_eq!(
+            m.allocate(Kind::Tensor, Tier::Ram, 1, 3),
+            Err(Error::Invalid)
+        );
+        let b = m.allocate(Kind::Tensor, Tier::Ram, 20, 1).unwrap();
+        assert_eq!(
+            m.allocate(Kind::Tensor, Tier::Ram, 1, 1),
+            Err(Error::Capacity)
+        );
+        assert_eq!(m.get(a).unwrap().location.address, 30);
+        m.free(a).unwrap();
+        m.free(b).unwrap();
+        assert_eq!(m.stats(Tier::Ram).free_bytes, 97);
+    }
+}
