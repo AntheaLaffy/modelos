@@ -16,7 +16,7 @@ def records(path):
    s,t,a,k,n=H.unpack(h);assert s==serial+1;serial=s
    d=f.read(n);assert len(d)==n
    yield s,t,a,k,d
-def compile(tape,out,full=False,peer=None,skip_3d=False,literal_reads=False,fault_capture=False):
+def compile(tape,out,full=False,peer=None,skip_3d=False,literal_reads=False,fault_capture=False,runtime_probe=False):
  out.parent.mkdir(parents=True,exist_ok=True);stats=collections.Counter();reads={};ops=0;pages={};booted=False;transport=False;clock={};store_index=0;changed_stores=set()
  if peer:
   left=[(a,d)for s,t,a,k,d in records(tape)if k==20];right=[(a,d)for s,t,a,k,d in records(peer)if k==20]
@@ -152,6 +152,9 @@ def compile(tape,out,full=False,peer=None,skip_3d=False,literal_reads=False,faul
     op(5,a,0,d)
     if not full:break
   else:raise ValueError('No first GSP event')
+  if runtime_probe:
+   assert full,'Runtime probe requires full bring-up'
+   op(25)
   op(0)
  meta=dict(role='RM-free protocol diagnostic; not cubin checkpoint',full_protocol=full,
            omitted_optional_sequences=sorted(omitted),watchdog_clients=[hex(c)for c in sorted(watchdog_clients)],

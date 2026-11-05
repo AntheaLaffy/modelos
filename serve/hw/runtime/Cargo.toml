@@ -1,0 +1,14 @@
+[package]
+name = "modelos-gpu-memory"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+
+[dependencies]
+modelos-core = { path = "../../core" }
+
+[lib]
+path = "src/lib.rs"
+
+[features]
+kernel = []

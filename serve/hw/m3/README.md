@@ -1,6 +1,7 @@
 # M3: GPU bring-up without RM
 
-No checkpoint claimed yet. All numbers are pre-M5 diagnostics on the frozen
+Checkpoint(a) passed: a checked cubin runs with nv-kernel.o absent.
+All numbers are pre-M5 diagnostics on the frozen
 shared small launcher: 8 pinned vCPUs,32768MiB,tap/vhost,RTX5090 passthrough.
 The consumer has CONFIG_MODELOS_NVIDIA/L1 off and checks six RM/adapter symbols
 are absent. GSP firmware stays. Nothing below is Qwen serving throughput.
@@ -12,11 +13,13 @@ are absent. GSP firmware stays. Nothing below is Qwen serving throughput.
 | Actual outbound transport | 195 sends,239 pages each | Actual staged pages,including parameters beyond RPC length |
 | Physical GPU CPU writes | 9399 records,848672B,identical pair | Includes BAR callbacks;no VRAM snapshots |
 | No-RM full protocol | 195 sends,211 replies verified | Includes3D warm-up,watchdog and necessary compute class |
-| No-RM persistent cubin | No completion;GPGET0xbad0ac00 | Protocol passed;CPU BAR mapping access failed;not checkpoint(a) |
-| GPU fault rings after submit failure | Both PUT0 | MMU latched address0x200000 belongs to BAR access |
-| GPU after failure | Vendor0x10de,fresh stock CUDA health passes | QEMU exited;no host recovery or settings change |
+| No-RM persistent cubin | 32/32 words;release1 | Existing cubin;first7,last100;checkpoint(a) |
+| Missing GPU copy | One16B VRAM-to-VRAM root copy | Live source0x7e6b68000 to0x7e99b2000;repairs CPU BAR access |
+| Text section | 3219888B no-RM;6731184B producer | .text only;two diagnostic builds,not serving image or cold-token comparison |
+| GPU after passing consumer | Vendor0x10de | QEMU exited;no host settings change |
 
-Current qualified producer pair: /workspaces/hw/m3-bar-pte-r1/capture.
+Current qualified producer pair: /workspaces/hw/m3-copy-replay-r1/capture.
+The passed image is retained once under /workspaces/hw/m3/checkpoint-a/.
 Raw tapes,firmware,objects and local logs stay under /workspaces/hw/,outside Git.
 
 ## Reproduce
@@ -60,18 +63,20 @@ selector and flush by reading PRAMIN itself,per kbusFlushSingle_GV100.
 
 ## Remaining
 
-The BAR and explicit SYS callbacks did not repair the cubin's CPU mapping.
-The BAR instance walk has four populated directory levels,but PDE0 at
-0x7e8f9e010 is0. The next recorder covers successful physical memory copies
-as source/destination/size operations. The consumer reads its current GPU/SYS
-source instead of copying old captured GPU outputs. Generic SYS transfers
-remain separately typed so live timestamps are not treated as invariant. A post-failure BAR walk
-may inspect the last latched instance/address with VALID0;it is labelled
-diagnostic_only and is not evidence of a fresh valid fault. VRAM observations
-remain inspection only. Optional --fault-capture physical/unbuffered changes
-guest fault reporting only;physical mode readback stayed virtual on this GPU.
+The missing operation was one16B copy of a GPU-produced page-table root.
+Replaying that copy from the current GPU source repaired BAR access and
+completed the cubin. Direct stores and GPU-to-GPU copies are both required.
+Old GPU-output snapshots are not substitutes for these operations.
 
-After checkpoint(a): run-time VRAM objects on core memory.rs,an owner-callable
-page-table writer and required GSP operations,then exact Qwen128/128 B1/B64
-serving without RM. Cold QEMU-start-to-first-token and text bytes are pending.
+The runtime C interface is runtime.h:physical read/write,MMU post/poll and
+GSP post/poll with live sequence numbers. --runtime-probe checks a real MMU
+completion and read-only GSP query after the cubin;this new probe is pending.
+The Rust runtime crate uses core memory.rs and pins objects through mapping
+and unmapping fences. Its three CPU tests cover reuse,partial MMIO failure,
+stale objects and rejected VA/root ranges. The kernel adapter compiles;GPU
+validation of Rust-managed allocation/rebinding remains pending. SYS access
+in the current C adapter is limited to the bring-up reserved arenas.
+
+Next:validate runtime VRAM/PTE changes on hardware,then integrate the
+production Image and exact Qwen128/128 B1/B64 serving without RM. Cold QEMU-start-to-first-token and text bytes are pending.
 Bring-up addresses are fixed;serving placement,batches and Steps are mutable.

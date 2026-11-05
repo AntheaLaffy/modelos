@@ -1,0 +1,29 @@
+# Owner-managed GPU memory
+
+This no_std crate shares ObjectMemory from serve/core/src/memory.rs. Add only
+VRAM ranges reserved for this owner after subtracting firmware,channels and
+captured objects. The owner chooses object sizes,placement and virtual ranges
+at run time. The allocator has no process/page-fault interface.
+
+PageTables inherits a root and a user VA envelope from bring-up. It allocates
+missing directory nodes as pinned driver-private Program objects and writes
+VER3 PITCH 4KiB PTEs. Existing large/sparse mappings are rejected. It does not
+silently split captured production mappings or guess which GPU memory is free.
+
+Fence all device/worker Ops using the range before constructing Quiescent.
+map returns PendingMap;only its completed MMU fence yields a usable Mapping.
+The object stays pinned while mapped. unmap returns PendingUnmap;only its
+completed fence releases that pin. Core may then move or free the object.
+Drop does not release uncertain allocations. Partial writes poison the table
+and retain object/table storage until device-reset recovery. Driver-private
+tables are retained for the running instance rather than recycled unsafely.
+
+The kernel feature binds to m3/runtime.h. Calls are serialized by one owner;
+there is no RM,thread creation,sleep or allocator in that C API. Its present
+SYS window is the bring-up carve-out;M4 host-memory integration must register
+its own owned physical ranges before using other RAM. GSP's raw message path
+is in the same header:the caller handles every reply and unsolicited event.
+
+CPU validation uses cargo test with an external target directory. Hardware
+validation of allocator-driven placement/rebinding and production serving
+integration are still required;compilation is not a GPU correctness claim.

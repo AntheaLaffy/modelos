@@ -21,10 +21,13 @@ def guest(root):
     if time.monotonic()>deadline:raise TimeoutError('45s no-RM boot diagnostic')
     if'Kernel panic'in text:raise RuntimeError('No-RM kernel panic')
     time.sleep(.05)
-   vm.verify();r.update(status=int(end[1]),operations=int(end[2]),kernel_sha256=built['kernel_sha256'],lines=[s for s in text.splitlines()if'M3_BOOT_'in s])
+   vm.verify();r.update(status=int(end[1]),operations=int(end[2]),kernel_sha256=built['kernel_sha256'],lines=[s for s in text.splitlines()if any(x in s for x in('M3_BOOT_','M3_CUBIN_','M3_RUNTIME_'))])
    marker='M3_BOOT_PROTOCOL_PASS'if built.get('full_protocol')else'M3_BOOT_FIRST_EVENT_PASS'
    r['checkpoint_a']='M3_CUBIN_PASS words=32'in text
    r['pass_']=r['status']==0 and marker in text and r['checkpoint_a']
+   if built.get('runtime_probe'):
+    r['runtime_api_pass']='M3_RUNTIME_API_PASS'in text
+    r['pass_']=r['pass_']and r['runtime_api_pass']
    if not r['pass_']:
     # Fixed-RAM GSP logs/trace/context input region; a bounded 3MiB local
     # diagnostic, never committed. Export while this failed guest is alive.
@@ -49,6 +52,7 @@ def run(job):
    if(job/'capture-input.json').exists():
     config=json.loads((job/'capture-input.json').read_text());command+=['--capture',config['capture']]
     if config.get('fault_capture'):command+=['--fault-capture',config['fault_capture']]
+    if config.get('runtime_probe'):command+=['--runtime-probe']
    subprocess.run(command,stdout=log,stderr=subprocess.STDOUT,check=True,timeout=600)
   assert json.loads(BUILD.read_text())['pass_'],'No-RM CPU build failed'
   subprocess.run(['flock','/workspaces/gpu.lock',sys.executable,str(HERE/'boot_run.py'),'guest',str(job/'guest')],check=True)
@@ -63,10 +67,10 @@ def run(job):
   r['pass_']=row['pass_']
  except BaseException as e:r['error']=repr(e)
  finally:r['end']=time.time();save(job/'done.json',r)
-def submit(job,entry='boot_run.py',capture_root=None,fault_capture=False):
+def submit(job,entry='boot_run.py',capture_root=None,fault_capture=False,runtime_probe=False):
  job=job.resolve();assert job.is_relative_to(BASE);job.mkdir(exist_ok=False)
  try:
-  if capture_root:save(job/'capture-input.json',dict(capture=str(capture_root.resolve()),fault_capture=fault_capture))
+  if capture_root:save(job/'capture-input.json',dict(capture=str(capture_root.resolve()),fault_capture=fault_capture,runtime_probe=runtime_probe))
   with(BASE/'queue.lock').open('a')as lock:
    fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB);source=job/'source';source.mkdir()
    archive=subprocess.Popen(['git','archive','HEAD','serve/eval/guest.py','serve/hw/m3','serve/hw/remap.py','serve/hw/disk.py'],cwd=REPO,stdout=subprocess.PIPE);subprocess.run(['tar','-xf','-','-C',str(source)],stdin=archive.stdout,check=True);archive.stdout.close();assert archive.wait()==0
@@ -77,8 +81,8 @@ def submit(job,entry='boot_run.py',capture_root=None,fault_capture=False):
    save(job/'queued.json',dict(pid=child.pid,marker=str(job/'done.json')));print(job/'done.json')
  except BaseException as e:save(job/'done.json',dict(pass_=False,error=repr(e)));raise
 if __name__=='__main__':
- p=argparse.ArgumentParser();p.add_argument('action',choices=['submit','pipeline','run','guest']);p.add_argument('job',type=Path);p.add_argument('--capture',type=Path);p.add_argument('--fault-capture',choices=['physical','unbuffered']);a=p.parse_args()
- if a.action=='submit':submit(a.job,capture_root=a.capture,fault_capture=a.fault_capture)
+ p=argparse.ArgumentParser();p.add_argument('action',choices=['submit','pipeline','run','guest']);p.add_argument('job',type=Path);p.add_argument('--capture',type=Path);p.add_argument('--fault-capture',choices=['physical','unbuffered']);p.add_argument('--runtime-probe',action='store_true');a=p.parse_args()
+ if a.action=='submit':submit(a.job,capture_root=a.capture,fault_capture=a.fault_capture,runtime_probe=a.runtime_probe)
  elif a.action=='pipeline':submit(a.job,'pipeline.py')
  elif a.action=='run':run(a.job)
  else:guest(a.job)

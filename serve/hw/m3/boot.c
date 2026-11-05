@@ -13,6 +13,7 @@
 #include <asm/io.h>
 #include <asm/cacheflush.h>
 #include <linux/interrupt.h>
+#include "runtime.h"
 extern const u8 m3_boot_begin[],m3_boot_end[];
 extern int m3_execute_cubin(struct pci_dev *,const u64 *);
 struct operation {u32 kind,bytes;u64 address,value;} __packed;
@@ -20,6 +21,9 @@ static void __iomem *bar;
 static u64 queue_pa;
 static u64 timer_offset;
 static u32 tx_cursor,rx_cursor,sends,replies;
+static bool gpu_ready;
+static u32 next_rpc_sequence;
+static u64 next_mmu_fence,completed_mmu_fence;
 static u8 frame[65536];
 static u64 resources[24];
 static bool have_resources;
@@ -185,6 +189,7 @@ static int submit_frame(const u8 *data,u32 bytes)
  memcpy(frame,data,bytes);n=get_unaligned_le32(frame+16);type=get_unaligned_le32(frame+12)>>24;
  if(get_unaligned_le32(frame)!=0x4d435450||n+24>bytes)return -EINVAL;
  if(type==0x26&&n==2296)put_unaligned_le64(timer_offset,frame+24+520);
+ if(type==0x25&&n>=32)next_rpc_sequence=max(next_rpc_sequence,get_unaligned_le32(frame+24+24)+1);
  if(type==0x25&&n==272&&get_unaligned_le32(frame+36)==0x4c&&get_unaligned_le32(frame+64)==0x20801803)memset(frame+24+72,0,n-72);
  do {tail=readl(bar+0x110c04);if(tx_cursor-tail+slots<=63)break;usleep_range(20,40);}while(ktime_get_ns()<deadline);
  if(tx_cursor-tail+slots>63)return -ETIMEDOUT;
@@ -195,6 +200,101 @@ static bool arena(u64 a,u64 n)
 {
  return (a>=M3_LOW_BASE&&a-M3_LOW_BASE<=M3_LOW_SIZE&&n<=M3_LOW_SIZE-(a-M3_LOW_BASE))||
         (a>=M3_HIGH_BASE&&a-M3_HIGH_BASE<=M3_HIGH_SIZE&&n<=M3_HIGH_SIZE-(a-M3_HIGH_BASE));
+}
+int m3_gpu_read_u64(u64 address,u32 tier,u64 *value)
+{
+ if(!gpu_ready||!value||address&7||tier>1)return -EINVAL;
+ return table_read(address,tier?1:2,value);
+}
+int m3_gpu_write_u64(u64 address,u32 tier,u64 value)
+{
+ if(!gpu_ready||address&7||tier>1)return -EINVAL;
+ if(tier)return vram_write(address,(u8 *)&value,sizeof(value));
+ if(!arena(address,8))return -EINVAL;
+ WRITE_ONCE(*(u64 *)__va(address),value);clflush_cache_range(__va(address),8);wmb();return 0;
+}
+int m3_gpu_flush(void)
+{
+ if(!gpu_ready)return -ENODEV;
+ wmb();readl(bar+0x700000);return 0;
+}
+int m3_gpu_invalidate_post(u64 root,u32 tier,u64 *fence)
+{
+ if(!gpu_ready||!fence||root&4095||root>>52||tier>1)return -EINVAL;
+ if(readl(bar+0xb830b0)&BIT(31))return -EAGAIN;
+ /* The preceding caller's fence is now complete before another is posted. */
+ completed_mmu_fence=next_mmu_fence;
+ m3_gpu_flush();writel((u32)(root>>12)<<4|(tier?0:2),bar+0xb830a0);
+ writel(root>>40,bar+0xb830a4);
+ /* ALL_VA,SYS_MEMBAR,global ACK,all caches/all TLBs,TRIGGER. */
+ writel(0x800000c1,bar+0xb830b0);*fence=++next_mmu_fence;return 0;
+}
+int m3_gpu_invalidate_poll(u64 fence)
+{
+ if(!gpu_ready||!fence||fence>next_mmu_fence)return -EINVAL;
+ if(fence<=completed_mmu_fence)return 1;
+ if(readl(bar+0xb830b0)&BIT(31))return 0;
+ completed_mmu_fence=next_mmu_fence;return 1;
+}
+int m3_gsp_post(u32 type,const u8 *payload,u32 bytes,u32 *sequence)
+{
+ u32 slots,tail;
+ if(!gpu_ready||!payload||!sequence||(type!=0x25&&type!=0x26)||bytes<32||bytes>sizeof(frame)-24)return -EINVAL;
+ slots=DIV_ROUND_UP(bytes+24,4096);tail=readl(bar+0x110c04);
+ if(tx_cursor-tail+slots>63)return -EAGAIN;
+ memset(frame,0,slots*4096);put_unaligned_le32(0x4d435450,frame);
+ put_unaligned_le32(bytes+24,frame+4);put_unaligned_le32(0xc0000001,frame+8);
+ put_unaligned_le32(type<<24|0x10de7e,frame+12);put_unaligned_le32(bytes,frame+16);
+ memcpy(frame+24,payload,bytes);
+ *sequence=next_rpc_sequence;
+ if(type==0x25)put_unaligned_le32(next_rpc_sequence++,frame+24+24);
+ for(u32 i=0;i<slots;i++)memcpy(__va(queue_pa+0x2000+((tx_cursor+i)%63)*4096),frame+i*4096,4096);
+ dma_wmb();tx_cursor+=slots;writel(tx_cursor,bar+0x110c00);return 0;
+}
+int m3_gsp_poll(u32 *type,u8 *payload,u32 capacity,u32 *bytes)
+{
+ u32 head,n,slots;u8 *first;
+ if(!gpu_ready||!type||!payload||!bytes)return -EINVAL;
+ head=readl(bar+0x110c80);
+ if(head==rx_cursor)return -EAGAIN;
+ if(head-rx_cursor>63)return -EIO;
+ dma_rmb();first=__va(queue_pa+0x42000+(rx_cursor%63)*4096);
+ if(get_unaligned_le32(first)!=0x4d435450)return -EIO;
+ n=get_unaligned_le32(first+16);slots=DIV_ROUND_UP(n+24,4096);
+ if(!slots||n>sizeof(frame)-24||get_unaligned_le32(first+4)!=n+24)return -EIO;
+ if(head-rx_cursor<slots)return -EAGAIN;
+ *bytes=n;if(capacity<n)return -ENOSPC;
+ for(u32 i=0;i<slots;i++)memcpy(frame+i*4096,__va(queue_pa+0x42000+((rx_cursor+i)%63)*4096),4096);
+ *type=get_unaligned_le32(frame+12)>>24;memcpy(payload,frame+24,n);
+ rx_cursor+=slots;dma_wmb();writel(rx_cursor,bar+0x110c84);return 0;
+}
+static int runtime_probe(void)
+{
+ u8 request[272]={0},response[4096];u32 sequence,type,bytes,events=0;u64 fence,deadline,root;int rc;
+ root=((u64)readl(bar+0xb830a4)<<40)|((u64)(readl(bar+0xb830a0)>>4)<<12);
+ rc=m3_gpu_invalidate_post(root,(readl(bar+0xb830a0)&2)?0:1,&fence);if(rc)return rc;
+ deadline=ktime_get_ns()+NSEC_PER_SEC;
+ do{rc=m3_gpu_invalidate_poll(fence);if(rc)break;cpu_relax();}while(ktime_get_ns()<deadline);
+ if(rc!=1)return rc<0?rc:-ETIMEDOUT;
+ /* Read-only GET_PCI_BAR_INFO on the already live internal client/subdevice. */
+ put_unaligned_le32(0x03000000,request);put_unaligned_le32(0x43505256,request+4);
+ put_unaligned_le32(sizeof(request),request+8);put_unaligned_le32(0x4c,request+12);
+ put_unaligned_le32(~0U,request+16);put_unaligned_le32(~0U,request+20);
+ put_unaligned_le32(0xc2000006,request+32);put_unaligned_le32(0xabcd2080,request+36);
+ put_unaligned_le32(0x20801803,request+40);put_unaligned_le32(200,request+48);
+ rc=m3_gsp_post(0x25,request,sizeof(request),&sequence);if(rc)return rc;
+ deadline=ktime_get_ns()+NSEC_PER_SEC;
+ do{
+  rc=m3_gsp_poll(&type,response,sizeof(response),&bytes);
+  if(rc==-EAGAIN){cpu_relax();continue;}
+  if(rc)return rc;
+  if(type==0x25&&bytes>=32&&get_unaligned_le32(response+24)==sequence){
+   if(get_unaligned_le32(response+12)!=0x4c||get_unaligned_le32(response+16)!=0)return -EIO;
+   pr_info("M3_RUNTIME_API_PASS mmu_fence=%llu gsp_sequence=%u events=%u rm_linked=0\n",fence,sequence,events);return 0;
+  }
+  events++;
+ }while(ktime_get_ns()<deadline);
+ return -ETIMEDOUT;
 }
 static int poll32(u32 off,u32 want,u64 index)
 {
@@ -282,7 +382,7 @@ static int __init boot(void)
   else if(op.kind==5){rc=receive(p,op.bytes);if(rc)break;}
   else if(op.kind==6)timer();
   else if(op.kind==7){u32 got=readl(bar+op.address);if(got!=op.value){pr_err("M3_BOOT_PORT_FAIL op=%llu offset=%llx want=%llx got=%x\n",index,op.address,op.value,got);rc=-EIO;break;}}
-  else if(op.kind==8){pr_info("M3_BOOT_PROTOCOL_PASS sends=%u replies=%u rm_linked=0 cubin_checked=0\n",sends,replies);if(have_resources){rc=m3_execute_cubin(gpu,resources);if(rc)break;cubin_checked=true;}}
+  else if(op.kind==8){pr_info("M3_BOOT_PROTOCOL_PASS sends=%u replies=%u rm_linked=0 cubin_checked=0\n",sends,replies);gpu_ready=true;if(have_resources){rc=m3_execute_cubin(gpu,resources);if(rc)break;cubin_checked=true;}}
   else if(op.kind==9){
    /* Frozen QEMU topology exposes this GPU as conventional PCI: walking
     * its guest capability list finds no PCIe cap. RM uses the published
@@ -363,6 +463,7 @@ static int __init boot(void)
   }
   else if(op.kind==23){rc=vram_write(op.address,p,op.bytes);if(rc)break;}
   else if(op.kind==24){rc=physical_copy(op.address,p,op.bytes);if(rc)break;}
+  else if(op.kind==25){rc=runtime_probe();if(rc)break;}
   else {rc=-EINVAL;break;}
   p+=op.bytes;
  }

@@ -11,12 +11,14 @@ from cubin import generate
 HERE=Path(__file__).resolve().parent;B=Path('/workspaces/hw/m3');SRC=B/'linux';OUT=B/'boot-build'
 result=dict(pass_=False,start=time.time(),role='RM-free first GSP event diagnostic',checkpoint_a=False)
 try:
- parser=argparse.ArgumentParser();parser.add_argument('--full',action='store_true');parser.add_argument('--skip-3d-warmup',action='store_true');parser.add_argument('--literal-reads',action='store_true');parser.add_argument('--fault-capture',choices=['physical','unbuffered']);parser.add_argument('--capture',type=Path,default=Path('/workspaces/hw/m3-bar-pte-r1/capture'));args=parser.parse_args()
+ parser=argparse.ArgumentParser();parser.add_argument('--full',action='store_true');parser.add_argument('--skip-3d-warmup',action='store_true');parser.add_argument('--literal-reads',action='store_true');parser.add_argument('--fault-capture',choices=['physical','unbuffered']);parser.add_argument('--runtime-probe',action='store_true');parser.add_argument('--capture',type=Path,default=Path('/workspaces/hw/m3-copy-replay-r1/capture'));args=parser.parse_args()
  result['full_protocol']=args.full
  result['fault_capture']=args.fault_capture
- OUT.mkdir(exist_ok=True);plan=B/'boot-plan.bin';result['plan']=compile(args.capture/'a/tape.bin',plan,args.full,args.capture/'b/tape.bin',args.skip_3d_warmup,args.literal_reads,args.fault_capture)
+ result['runtime_probe']=args.runtime_probe
+ OUT.mkdir(exist_ok=True);plan=B/'boot-plan.bin';result['plan']=compile(args.capture/'a/tape.bin',plan,args.full,args.capture/'b/tape.bin',args.skip_3d_warmup,args.literal_reads,args.fault_capture,args.runtime_probe)
  target=SRC/'init/modelos_m3_boot';target.mkdir(exist_ok=True)
  shutil.copyfile(HERE/'boot.c',target/'boot.c')
+ shutil.copyfile(HERE/'runtime.h',target/'runtime.h')
  generate(SRC/'init/modelos_l1/replay.c',B/'build/init/modelos_l1/l1-image.h',target/'cubin.c')
  (target/'Makefile').write_text('obj-y += boot.o plan.o cubin.o\n')
  (target/'plan.S').write_text('.section .rodata,"a"\n.balign 8\n.global m3_boot_begin, m3_boot_end\nm3_boot_begin:\n.incbin "'+str(plan)+'"\nm3_boot_end:\n.section .note.GNU-stack,"",@progbits\n')
