@@ -84,5 +84,7 @@ def main():
  old='        at->page_table = kvzalloc(pt_size, NV_GFP_KERNEL);';assert s.count(old)==1;s=s.replace(old,'        at->page_table = modelos_m3_alloc(pt_size, 16, 3, false);')
  old='        kvfree(at->page_table);';assert s.count(old)==1;s=s.replace(old,'        modelos_m3_free(at->page_table);')
  p.write_text(s)
+ from extend_capture import extend
+ extend(LINUX,NV)
  print('M3 capture sources prepared')
 if __name__=='__main__':main()

@@ -99,3 +99,13 @@ Quote101 changes the scope after boot: fixed physical addresses are only a
 bring-up recording mechanism. Serving must allocate/move/free model objects
 through memory.rs at run time, update GPU page tables, and retain a typed
 GSP path where required. An initial captured placement is not the final API.
+
+The completed No Snoop config write let the consumer verify119 replies from
+104 sends. The next reply (first internal channel, class0xca6f) returned
+NV_ERR_INVALID_ARGUMENT. `rpcRmApiAlloc_GSP` leaves the RPC header at64B while
+placing376B of allocation parameters after it; GspMsgQueueSendCommand copies
+the full4096B queue page. Recording the header length alone lost those actual
+inputs. `extend_capture.py` now records those exact transport pages (kind16),
+PCI config cycles (kind17), and CPU BAR/DMA physical addresses and work-submit
+token for the existing direct cubin (kind18). The full RM producer remains
+unpruned. Its queue controller owns the CPU build before either GPU hold.

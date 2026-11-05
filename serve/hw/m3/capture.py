@@ -46,10 +46,9 @@ def guest(root):
 def run(job):
  result=dict(pass_=False,start=time.time(),role='M3 full-RM fixed-physical capture pair',checkpoint_a=False)
  try:
-  deadline=time.monotonic()+1800
-  while not BUILD.exists():
-   if time.monotonic()>deadline:raise TimeoutError('CPU capture build')
-   time.sleep(.5)
+  BUILD.unlink(missing_ok=True)
+  with(job/'build.log').open('wb')as log:
+   subprocess.run(['taskset','-c','20-23',sys.executable,str(HERE/'build.py')],stdout=log,stderr=subprocess.STDOUT,check=True,timeout=600)
   assert json.loads(BUILD.read_text())['pass_'],'M3 CPU capture build failed'
   for label in ['a','b']:
    root=job/label;root.mkdir()
