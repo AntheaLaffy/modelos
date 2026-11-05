@@ -259,7 +259,12 @@ try:
         r["gate_policy"]["pass_"] and r["dispatch_qualified"] and r["per_token_sse_qualified"]
         for r in result["open_loops"]
     )
-    result["pass_"] = True
+    result["execution_completed"] = True
+    result["pass_"] = result["qualified"]
+    if not result["qualified"]:
+        result["error"] = (
+            "Closed exact gate or open trace qualification failed; retain mismatch/goodput rows"
+        )
 except BaseException as e:
     result.update(error=repr(e), traceback=traceback.format_exc())
 finally:
