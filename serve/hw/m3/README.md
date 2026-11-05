@@ -20,6 +20,7 @@ are absent. GSP firmware stays. Nothing below is Qwen serving throughput.
 | Post-boot runtime C API | MMU fence1 and GSP sequence195 complete | Real invalidate and read-only GET_PCI_BAR_INFO;no RM |
 | Runtime Rust objects | Three bindings at one VA;4KiB PTEs;storage reused | KV,Expert,Program;real VRAM pool1MiB and MMU fences;no RM |
 | Runtime-mapped program execution | 32/32 words;release1 | Existing unchanged cubin uploaded to Program object;fresh VA0x4000000;no RM |
+| Production initialization pair | 38343 allocations,222 CPU aliases,58 resource bindings identical | Two fresh full-RM Qwen generic producer boots;zero dropped records;not a request gate |
 
 Current qualified producer pair: /workspaces/hw/m3-copy-replay-r1/capture.
 The passed image is retained once under /workspaces/hw/m3/checkpoint-a/.
@@ -125,3 +126,14 @@ only,not QEMU-start-to-token. Its512MiB tape overflowed by50783 records,so
 that recording is rejected. The production-only tape bound is now2GiB at the
 same24GiB address;LOW/HIGH allocation addresses and32GiB guest RAM stay the
 same. That reservation is a capture bound,not final model memory usage.
+
+The production initialization pair is retained under
+/workspaces/hw/m3-generic-capture-r4/. Each tape is about1.15GB. The pair proves
+fixed allocation/alias/submit-token identity,not byte equality of clocks or
+read polling. generic_boot.py builds a separate no-RM consumer from this pair.
+It removes RM constructors from the CPU restore adapter,validates every alias
+against an owned SYS arena or the actual PCI BAR,and uses the unchanged
+production submissions and GPU programs. The initial diagnostic checks the
+captured program's final sampler output;complete128/128 B1/B64 requests remain
+a separate gate. Six RM/adapter symbols and CONFIG_MODELOS_NVIDIA are checked
+before a GPU guest is queued. No shared native source/build is modified.

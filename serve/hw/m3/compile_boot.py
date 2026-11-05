@@ -16,7 +16,7 @@ def records(path):
    s,t,a,k,n=H.unpack(h);assert s==serial+1;serial=s
    d=f.read(n);assert len(d)==n
    yield s,t,a,k,d
-def compile(tape,out,full=False,peer=None,skip_3d=False,literal_reads=False,fault_capture=False,runtime_probe=False,runtime_objects=False):
+def compile(tape,out,full=False,peer=None,skip_3d=False,literal_reads=False,fault_capture=False,runtime_probe=False,runtime_objects=False,generic=False):
  out.parent.mkdir(parents=True,exist_ok=True);stats=collections.Counter();reads={};ops=0;pages={};booted=False;transport=False;clock={};store_index=0;changed_stores=set()
  if peer:
   left=[(a,d)for s,t,a,k,d in records(tape)if k==20];right=[(a,d)for s,t,a,k,d in records(peer)if k==20]
@@ -97,7 +97,7 @@ def compile(tape,out,full=False,peer=None,skip_3d=False,literal_reads=False,faul
    if k==11 and d==b'ready-to-submit'and full:
     flush()
     if model_root is not None:op(27,model_root[0],model_root[1])
-    op(8);break
+    op(28 if generic else 8);break
    if k in (4,5,7,15,16,17,18,20,22,26,28,29,32,33,34,37,38,1,9,2,10):flush()
    if k==4:
     v,=struct.unpack('<I',d)
@@ -159,6 +159,7 @@ def compile(tape,out,full=False,peer=None,skip_3d=False,literal_reads=False,faul
     # Admit only invariant inputs not already produced by the ordered RAM
     # and CPU-write records. Never replace differing times/device outputs.
     other=peer_snapshots[snapshot_index][1];snapshot_index+=1;run=None
+    if d==model[a-model_start:a-model_start+len(d)]:continue
     for off in range(0,len(d),4):
      word=d[off:off+4];invariant=word==other[off:off+4]
      absent=word!=model[a+off-model_start:a+off-model_start+len(word)]
