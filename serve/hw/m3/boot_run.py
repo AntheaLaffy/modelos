@@ -25,6 +25,10 @@ def guest(root):
    marker='M3_BOOT_PROTOCOL_PASS'if built.get('full_protocol')else'M3_BOOT_FIRST_EVENT_PASS'
    r['checkpoint_a']='M3_CUBIN_PASS words=32'in text
    r['pass_']=r['status']==0 and marker in text and r['checkpoint_a']
+   if not r['pass_']:
+    # Fixed-RAM GSP logs/trace/context input region; a bounded 3MiB local
+    # diagnostic, never committed. Export while this failed guest is alive.
+    vm.qmp('pmemsave',dict(val=0x405800000,size=0x300000,filename=str(root/'gsp-memory.bin')))
  except BaseException as e:r['error']=repr(e)
  finally:
   r['vendor_after']=hex(vendor());r['end']=time.time()

@@ -60,6 +60,12 @@ static int poll32(u32 off,u32 want,u64 index)
  do {got=readl(bar+off);if(got==want)return 0;usleep_range(20,40);}while(ktime_get_ns()<deadline);
  pr_err("M3_BOOT_POLL_FAIL op=%llu offset=%x want=%x got=%x\n",index,off,want,got);return -ETIMEDOUT;
 }
+static int invalidate_fence(u64 index)
+{
+ u64 deadline=ktime_get_ns()+3ULL*NSEC_PER_SEC;u32 value;
+ do {value=readl(bar+0xb830b0);if(!(value&0x80000000))return 0;usleep_range(20,40);}while(ktime_get_ns()<deadline);
+ pr_err("M3_BOOT_INVALIDATE_TIMEOUT op=%llu value=%x\n",index,value);return -ETIMEDOUT;
+}
 static void timer(void)
 {
  u32 hi,lo,hi2;u64 offset;
@@ -120,7 +126,7 @@ static int __init boot(void)
   if(op.bytes>m3_boot_end-p){rc=-EINVAL;break;}
   if(!op.kind){rc=0;break;}
   if((op.kind==1||op.kind==2)&&(op.address&3||op.address+4>pci_resource_len(gpu,0))){rc=-EINVAL;break;}
-  if(op.kind==1){wmb();writel(op.value,bar+op.address);}
+  if(op.kind==1){wmb();writel(op.value,bar+op.address);if(op.address==0xb830b0&&(op.value&0x80000000)){rc=invalidate_fence(index);if(rc)break;}}
   else if(op.kind==2){rc=poll32(op.address,op.value,index);if(rc)break;}
   else if(op.kind==3){
    if(!arena(op.address,op.bytes)){rc=-EINVAL;break;}
@@ -170,6 +176,7 @@ static int __init boot(void)
   p+=op.bytes;
  }
 out:
+ if(rc&&bar)pr_err("M3_BOOT_STATE gsp_cpuctl=%x gsp_riscv=%x gsp_irq=%x tx_head=%x tx_tail=%x rx_head=%x rx_tail=%x invalidate=%x\n",readl(bar+0x110040),readl(bar+0x1100f4),readl(bar+0x110094),readl(bar+0x110c00),readl(bar+0x110c04),readl(bar+0x110c80),readl(bar+0x110c84),readl(bar+0xb830b0));
  pr_info("M3_BOOT_END status=%d operations=%llu sends=%u replies=%u rm_linked=0 checkpoint_a=%u\n",rc,index,sends,replies,cubin_checked);
  return 0; /* Failed diagnostic leaves serial live for teardown, no retry. */
 }

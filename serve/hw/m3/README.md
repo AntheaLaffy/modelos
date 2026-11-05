@@ -139,3 +139,9 @@ writes /1421181B each. 412 stores matched exactly; all10 varying stores
 are4-byte halves copied from the last observed0xbb0080/84 timestamp. The
 compiler checks that provenance against the second recording and emits live
 coherent high/low time reads for those words. It does not replay old time.
+Replaying those CPU writes did not resolve class0xce97 (144 verified
+replies). The consumer now explicitly fences every MMU invalidate trigger,
+using the TRIGGER bit from kgmmuCheckPendingInvalidates_TU102. The tape can
+show only one successful read; the old repeated-read heuristic omitted it.
+On failure, capture three MiB of the fixed GSP log/trace/context region plus
+live GSP/queue/invalidate registers before teardown, for local diagnosis.
