@@ -487,3 +487,25 @@ for capture. The production arithmetic and draft/accept decisions remain
 unchanged. The annotated engine and segmented recorder build successfully;
 transaction capture is queued through the shared offload launcher. Native
 MTP replay and its request token gate are still pending.
+
+MTP admission now keeps one transaction per actually executed row count, so
+prompt-tail T1 KV and post-acceptance draft graphs are not confused with the
+T8 prompt pass or first draft. Image readers may admit a global plan containing
+later graph allocations, but reject any read of a backing absent at the
+transaction's own checkpoint. Completion discovery follows inline descriptors
+and publication-time journal spans without scanning or shadowing host banks.
+
+| MTP migration gate and boundary | Result |
+| --- | --- |
+| Annotated Strata IQ3_S/IQ4_NL, 32768 MiB, shared 20-vCPU offload guest, 64/16 C1 warmup plus request, token-ID pipe without TCP | 32 output IDs completed, zero expert file reads; source capture only |
+| First T1 draft transaction, same source recording; command/QMD metadata admission without native execution | 280 QMD instances, five independently observed GPU completion contracts |
+| Full native MTP HTTP request and exact-source gate | Pending |
+
+The graph-external prefill residual copy uses temporary libcuda descriptors
+that the current pre/post transaction cannot recover. The migration capture
+path now records the engine's existing `copy_from_mapped` kernel in its prefill
+graph, as the production draft-round graph already does. It rejects a residual
+source differing from the admitted verifier alias and skips only the redundant
+external copy under the explicit MTP capture target. Production arithmetic
+and the packaged baseline stay unchanged; the annotated engine builds. The
+expanded capture is queued, with no native MTP performance claim.

@@ -576,7 +576,7 @@ if '// ModelOS production prefill commit observer' not in text:
 # rather than treating verifier output or recorded drafts as replay inputs.
 path=a.source/'include/modelos-strata-host.hpp'
 text=path.read_text()+'''
-extern "C" int modelos_strata_mtp_select(void *,unsigned) __attribute__((weak));
+extern "C" int modelos_strata_mtp_select(void *,unsigned,unsigned) __attribute__((weak));
 extern "C" void modelos_strata_mtp_boundary(unsigned,void *,void *,const uint64_t *,size_t) __attribute__((weak));
 '''
 temp=path.with_name(path.name+'.strata-new');temp.write_text(text);temp.replace(path)
@@ -601,7 +601,7 @@ if '// ModelOS bounded MTP transactions' not in text:
     start=text.index('bool MtpDrafter::prefill(');end=text.index('// STRATA_DRAFT_TIMING=',start)
     body=text[start:end]
     old='        if (cudaMemcpyAsync(Rin_, R_rows + (size_t) c * HCN,'
-    insert='''        const bool mos_mtp=modelos_strata_mtp_select && modelos_strata_mtp_boundary && modelos_strata_mtp_select(this,0);
+    insert='''        const bool mos_mtp=modelos_strata_mtp_select && modelos_strata_mtp_boundary && modelos_strata_mtp_select(this,0,T);
         const uint64_t mos_info[40]={1,0,(uint64_t)T,(uint64_t)max_t_,(uint64_t)(cell0+c),0,0,(uint64_t)g_->n_head,
             (uintptr_t)h_tok_,(uintptr_t)h_step_,(uintptr_t)h_pos_,(uintptr_t)h_row_,(uintptr_t)h_out_,(uintptr_t)h_prob_,(uintptr_t)h_force_,
             (uintptr_t)window_R_,(uintptr_t)Rin_,(uintptr_t)src_R_,(uintptr_t)(R_rows+(size_t)c*HCN),
@@ -626,7 +626,7 @@ if '// ModelOS bounded MTP transactions' not in text:
     body=text[start:end]
     old='    if (!stage_source_R(T, err)) return false;'
     insert='''
-    const bool mos_mtp=modelos_strata_mtp_select && modelos_strata_mtp_boundary && modelos_strata_mtp_select(this,1);
+    const bool mos_mtp=modelos_strata_mtp_select && modelos_strata_mtp_boundary && modelos_strata_mtp_select(this,1,T);
     uint32_t mos_min_p=0;std::memcpy(&mos_min_p,&min_p,4);
     uint64_t mos_info[40]={1,1,(uint64_t)T,(uint64_t)max_t_,(uint64_t)p,(uint64_t)a,(uint64_t)max_steps,(uint64_t)g_->n_head,
         (uintptr_t)h_tok_,(uintptr_t)h_step_,(uintptr_t)h_pos_,(uintptr_t)h_row_,(uintptr_t)h_out_,(uintptr_t)h_prob_,(uintptr_t)h_force_,
@@ -644,4 +644,41 @@ if '// ModelOS bounded MTP transactions' not in text:
     old='    if (n_drafts) *n_drafts = n;\n    ms_draft += ms_since(t0);'
     body=replace_once(body,old,'    if(mos_mtp){mos_info[37]=(uint64_t)n;mos_boundary(1);}\n'+old)
     text=text[:start]+body+text[end:]
+    temp=path.with_name(path.name+'.strata-new');temp.write_text(text);temp.replace(path)
+
+# Existing overlays upgrade the bounded selector from one transaction per kind
+# to one per actually executed row count. Nothing captures or runs extra graphs.
+path=a.source/'src/core/mtp.cpp';text=path.read_text()
+text=text.replace('modelos_strata_mtp_select(this,0)', 'modelos_strata_mtp_select(this,0,T)')
+text=text.replace('modelos_strata_mtp_select(this,1)', 'modelos_strata_mtp_select(this,1,T)')
+temp=path.with_name(path.name+'.strata-new');temp.write_text(text);temp.replace(path)
+
+# The native Image cannot recover libcuda's transient out-of-graph D2D QMDs
+# after the call reuses their slots. Capture the engine's existing mapped-copy
+# kernel with its existing prefill graph instead; no arithmetic is rewritten.
+# This migration-only path checks its source alias on every call and is inert
+# without the explicit MTP capture target.
+path=a.source/'src/core/mtp.cpp';text=path.read_text()
+if '// ModelOS persistent MTP residual copy' not in text:
+    start=text.index('bool MtpDrafter::capture_prefill(int T,');end=text.index('bool MtpDrafter::capture_prefill_dev(',start)
+    body=text[start:end]
+    old='    const bool ok = record_forward(T, -1, cs_, err);'
+    new='''    // ModelOS persistent MTP residual copy: the same copy kernel as capture_round.
+    const char *mos_target=std::getenv("MODELOS_STRATA_WINDOW_TARGET");
+    if(mos_target && !std::strcmp(mos_target,"mtp"))
+        copy_from_mapped(Rin_,window_R_,(int64_t)T*g_->hc*g_->n_embd,cs_);
+'''+old
+    body=replace_once(body,old,new);text=text[:start]+body+text[end:]
+    start=text.index('bool MtpDrafter::prefill(');end=text.index('// STRATA_DRAFT_TIMING=',start)
+    body=text[start:end]
+    old='''        if (cudaMemcpyAsync(Rin_, R_rows + (size_t) c * HCN, (size_t) T * HCN * sizeof(float), cudaMemcpyDeviceToDevice,
+                            cs_) != cudaSuccess ||'''
+    new='''        const char *mos_target=std::getenv("MODELOS_STRATA_WINDOW_TARGET");
+        const bool mos_persistent=mos_target && !std::strcmp(mos_target,"mtp");
+        if(mos_persistent && R_rows+(size_t)c*HCN!=window_R_) {
+            err="ModelOS MTP residual source differs from the admitted verifier alias";return false;
+        }
+        if ((!mos_persistent && cudaMemcpyAsync(Rin_, R_rows + (size_t) c * HCN, (size_t) T * HCN * sizeof(float), cudaMemcpyDeviceToDevice,
+                            cs_) != cudaSuccess) ||'''
+    body=replace_once(body,old,new);text=text[:start]+body+text[end:]
     temp=path.with_name(path.name+'.strata-new');temp.write_text(text);temp.replace(path)

@@ -134,9 +134,14 @@ try:
    assert commits[0]['owner']==windows[0]['owner']==commits[1]['owner'] and commits[0]['graph']==commits[1]['graph']
    assert commits[0]['info']==commits[1]['info'] and commits[0]['info'][3:6]==[8,8,0]
   if a.window_target=='mtp':
-   assert len(mtp)==4 and [(m['info'][1],m['phase']) for m in mtp]==[(0,0),(0,1),(1,0),(1,1)]
-   assert mtp[0]['info']==mtp[1]['info'] and mtp[2]['info'][:37]==mtp[3]['info'][:37]
-   assert 1<=mtp[3]['info'][37]<=mtp[3]['info'][6] and mtp[0]['info'][2]==8
+   assert len(mtp)>=4 and len(mtp)%2==0
+   observed=set()
+   for first,last in zip(mtp[::2],mtp[1::2]):
+    assert [first['phase'],last['phase']]==[0,1] and first['owner']==last['owner'] and first['graph']==last['graph']
+    assert first['info'][:37]==last['info'][:37]
+    kind,rows=first['info'][1:3];assert (kind,rows) not in observed;observed.add((kind,rows))
+    if kind:assert 1<=last['info'][37]<=last['info'][6]
+   assert {(0,8),(0,1),(1,1)}<=observed,'missing prompt-tail or first-draft template'
    assert windows[4]['info'][1]>1 and windows[4]['info'][5]>=64
 
  else:assert not windows and not bindings and not window_labels

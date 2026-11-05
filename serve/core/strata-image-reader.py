@@ -4,14 +4,18 @@ import bisect,json,mmap,os,struct
 from contextlib import ExitStack
 from pathlib import Path
 class ImageReader:
- def __init__(self,run,checkpoint=None):
+ def __init__(self,run,checkpoint=None,allow_late=False):
   self.run=Path(run);assert self.run.resolve().is_relative_to('/workspaces/build/core-strata/runs')
-  self.plan=json.loads((self.run/'capture/native-plan.json').read_text());self.stack=ExitStack();self.indices={}
+  self.plan=json.loads((self.run/'capture/native-plan.json').read_text());self.stack=ExitStack();self.indices={};self.unavailable=set()
   if checkpoint:
    image=json.loads((self.run/'capture/image.json').read_text());state=next(c for c in image['checkpoints'] if c['label']==checkpoint)
    coverage={c['mapping']:c for c in state['coverage']}
-   for a in self.plan['allocations']:
-    assert a['mapping'] in coverage and not coverage[a['mapping']]['missing']
+   for index,a in enumerate(self.plan['allocations']):
+    if a['mapping'] not in coverage:
+     assert allow_late,('allocation did not exist at checkpoint',index,checkpoint)
+     self.unavailable.add(index)
+     continue
+    assert not coverage[a['mapping']]['missing']
     a['index']=coverage[a['mapping']]['index']
    self.plan['checkpoint']=checkpoint
   self.raw=self.mapping(Path(self.plan['raw']))
@@ -30,6 +34,7 @@ class ImageReader:
    assert len(data)==n;output.extend(data);offset+=n;size-=n;at+=1
   return bytes(output)
  def read(self,allocation,offset,size):
+  assert allocation not in self.unavailable,('read of allocation created after checkpoint',allocation,self.plan['checkpoint'])
   a=self.plan['allocations'][allocation];assert 0<=offset<=a['size'] and size<=a['size']-offset
   if allocation not in self.indices:self.indices[allocation]=self.mapping(Path(a['index']))
   index=self.indices[allocation];output=bytearray()

@@ -114,7 +114,7 @@ def adapted_records(path):
 
 compiler.records = adapted_records
 image = compiler.compile_state(capture)
-expected=14 if gate.get('window_target')=='mtp' else 8 if gate.get('window_target')=='prefill-decode' else 6 if gate.get('model_initial_checkpoint') else 5 if gate.get('window') else 3
+expected=10+gate['mtp_transactions'] if gate.get('window_target')=='mtp' else 8 if gate.get('window_target')=='prefill-decode' else 6 if gate.get('model_initial_checkpoint') else 5 if gate.get('window') else 3
 assert len(image['checkpoints']) == expected and not image['gaps']
 if windows:
     assert len(windows) in (2,4,6) and [w['phase'] for w in windows]==[0,1]*(len(windows)//2)
@@ -126,7 +126,7 @@ if windows:
     assert len(plan_bindings)==gate['window_steps']
 if mtp:
     snapshots=[s for s in image['checkpoints'] if s['label'].startswith('strata-mtp-')]
-    assert len(snapshots)==len(mtp)==4
+    assert len(snapshots)==len(mtp) and len(mtp)>=4 and len(mtp)%2==0
     for transaction,snapshot in zip(mtp,snapshots):
         assert transaction['seq']<snapshot['seq']
         transaction['checkpoint']=snapshot['label']

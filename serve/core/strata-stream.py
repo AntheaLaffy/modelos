@@ -6,13 +6,13 @@ are removed from driver writes: live GPU routing and CPU contributions own them.
 """
 import argparse,importlib.util,json,mmap,struct,sys
 from pathlib import Path
-p=argparse.ArgumentParser(description=__doc__);p.add_argument('--run',type=Path,required=True);p.add_argument('--template',choices=('decode','prefill','spec','mtp-prefill','mtp-draft'),default='decode');a=p.parse_args()
+p=argparse.ArgumentParser(description=__doc__);p.add_argument('--run',type=Path,required=True);p.add_argument('--template',choices=('decode','prefill','spec','mtp-prefill','mtp-draft'),default='decode');p.add_argument('--rows',type=int,choices=range(1,9));a=p.parse_args()
 code=Path(__file__).resolve().parent;root=code.parents[1]
 assert a.run.resolve().is_relative_to('/workspaces/build/core-strata/runs')
 capture=a.run/'capture';image=json.loads((capture/'image.json').read_text());plan=json.loads((capture/'native-plan.json').read_text())
 if a.template.startswith('mtp-'):
  kind=int(a.template=='mtp-draft');transactions=image['mtp_transactions']
- pair=next(i for i,w in enumerate(transactions) if w['phase']==0 and w['info'][1]==kind)
+ pair=next(i for i,w in enumerate(transactions) if w['phase']==0 and w['info'][1]==kind and (a.rows is None or w['info'][2]==a.rows))
  before,after=transactions[pair:pair+2]
 else:
  pair=next((i for i,w in enumerate(image['windows']) if w['phase']==0 and (w['info'][1]>1 and w['info'][5]>=64 if a.template=='spec' else w['info'][1]==(8 if a.template=='prefill' else 1))),None)
@@ -149,5 +149,5 @@ setups=[s for s in setups if s['channel'] in used or channels[s['channel']]['con
 used.update(s['channel'] for s in setups)
 assert launches and used
 output=dict(format='modelos-strata-stream-v1',source=image['raw'],before=pre['label'],after=post['label'],channels=[c for c in channels.values() if c['handle'] in used],setups=setups,launches=launches,excluded_host_spans=merged,boundary='opaque production command capture; all model host buffers excluded from replay writes; no native GPU execution claim')
-(capture/('strata-stream.json' if a.template=='decode' else 'strata-stream-'+a.template+'.json')).write_text(json.dumps(output)+'\n')
+(capture/('strata-stream.json' if a.template=='decode' else 'strata-stream-'+a.template+('-'+str(a.rows) if a.rows else '')+'.json')).write_text(json.dumps(output)+'\n')
 print('STRATA_WINDOW_STREAM',len(launches),'publications',sum(len(s['entries']) for s in launches),'entries',len(setups),'context updates',sum(s['work'] for s in setups),'mixed; metadata only',flush=True)
