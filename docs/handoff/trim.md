@@ -3,7 +3,6 @@
 - Linux fork `handoff/trim`：`877a9dddb` 保存全部 15 个改动；GPU Kbuild 入口、异步 CPU mailbox、EFI RSDP、PAT/MMIO 与格式化；基于 `1a79786e4`。
 - 已通过的 CPU 底座：ModelOS `25d8f25`（报告 `06146b6`）+ Linux `1a79786e4`；27 项 core 测试、真实 TCP 精确流、RAM 搬移/变角色、idle/NMI、六类坏 Image。
 - 最终 CPU 轮：32 GiB、5% loss，84/84 编译生成器流 + 8 条直接流，11776 tokens；GPU handoff 改动不继承这项资格。
-
 ## 已通过版本的精确复现命令
 在包含上述提交的 ModelOS 仓库根目录运行；保留的 tokenizer/oracle/AOT/loadgen 是 Workspace 输入，不在 Git。
 ```sh
