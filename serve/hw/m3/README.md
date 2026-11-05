@@ -113,3 +113,8 @@ and live channel submit tokens are exported as typed handoff metadata before
 any production setup submission. The existing generic provider must then
 finish its original setup packets. This does not qualify exact tokens or
 throughput,and does not yet build the RM-free Qwen consumer.
+
+The production producer must enable MTRR/X86_PAT,as the existing generic
+restore build does. A diagnostic without them cleared a2MiB BAR range in
+about0.36s and hit the90s initialization bound. No token or replay result
+came from that guest. Its exit left vendor0x10de and stock CUDA health passed.

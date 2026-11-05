@@ -53,6 +53,10 @@ def main():
   config=SRC/'scripts/config'
   for key in ['MODELOS_M3_BOOT','MODELOS_L1_TCP','MODELOS_L1_QWEN','MODELOS_SERVE']:
    subprocess.run([str(config),'--file',str(OUT/'.config'),'--disable',key],check=True)
+  # Match the production restore's WC mapping support. Without PAT the BAR
+  # alias falls back to UC and a multi-GiB initialization cannot finish.
+  for key in ['MTRR','X86_PAT']:
+   subprocess.run([str(config),'--file',str(OUT/'.config'),'--enable',key],check=True)
   for p in target.glob('*.o'):p.unlink()
   tc='/workspaces/serve/toolchain';tools='/workspaces/build/core-strata/root';lib=tc+'/usr/lib/x86_64-linux-gnu'
   env=dict(os.environ,PATH=f'{tc}/usr/lib/llvm-19/bin:{tc}/usr/bin:{tools}/usr/bin:/usr/local/cargo/bin:/usr/bin:/bin',LD_LIBRARY_PATH=f'{lib}:{tools}/usr/lib/x86_64-linux-gnu',HOSTCFLAGS=f'-I{tc}/usr/include',HOSTLDFLAGS=f'-L{lib}',C_INCLUDE_PATH=f'{tc}/usr/include:{tc}/usr/include/x86_64-linux-gnu',LIBRARY_PATH=lib,TMPDIR=str(BASE),BISON_PKGDATADIR=f'{tools}/usr/share/bison')
