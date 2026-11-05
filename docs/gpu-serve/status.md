@@ -142,6 +142,7 @@ excluded. Rates are three-sample medians. Source checkpoints report no rate.
 | Native B24 returned-index logits, text TCP, opt-in reads | 0/24 NaN words; first is finite -2.0625, equal to that source location | Full stream gate still 0/24 |
 | Native B24 sampler control, text TCP, opt-in reads | 13/15 source words match; two first-CTA staging words differ | Full stream gate still 0/24 |
 | Native B24 reduction layout, text TCP, opt-in reads | Remaining 16/16 stride, division, identity, base-index and flag words match source | Full stream gate still 0/24 |
+| Native B24, text TCP, diagnostic 1 ms model-to-sampler gap | Owner and threaded ModelOS both pass; 120/120 Requests retire each, zero live arenas | 6144/6144 tokens each; every timed token/text exact |
 
 The independent text oracle uses the release's batch tokenizer, verifies one
 full cohort and requires identical repeated outputs. Its former sequential
@@ -158,13 +159,18 @@ pointers, sizes, CTA count, grid, program-address word and semaphore match;
 the first reduction staging pair does not. This narrows the fault to sampling
 but has not established its cause. Source CB0 bytes equal the final image
 bytes, so no speculative restoration is added. The remaining reduction layout
-words also match. One bounded opt-in model-to-sampler gap now tests whether
-the observed model completion precedes its last output writes. The boundary
-comes from recorded publication phases; no kernel or packet is changed and no
-polling deadline is relaxed. A delay is diagnostic, not an acceptable fence
-repair or a retained throughput result. Production retains captured DMA and
-the unchanged complete independent worker token/text gate. Prefix cache and
-the combined family remain required M1 work.
+words also match. A single 1 ms gap after the 58 observed model publications
+and before sampling makes both complete independent batches and every timed
+output exact on both transports. The original observed completion therefore
+does not establish the required producer/consumer ordering. The delay is not
+retained as a production repair or throughput result. The builder now records
+and synchronizes the release CUDA stack's own completion event after each
+retained model graph, prewarming and retaining its event resources. Its raw
+submissions are part of the image; no semaphore, QMD or kernel is constructed
+or patched. The next capture keeps the unchanged full generation gate, then
+requires native qualification with the diagnostic gap disabled. Production
+retains captured DMA and the complete independent worker token/text gate.
+Prefix cache and the combined family remain required M1 work.
 
 The owner builds a fresh Step from the current batch and selects captured
 entry points for that round. B1 chunked execution passes its text gate; prefix cache, the full batch family and

@@ -36,6 +36,7 @@ async def main():
     if fixture.get('family_output_dma'):environment['MODELOS_FAMILY_OUTPUT_DMA']='1'
     if fixture.get('family_step_budgets'):environment['MODELOS_FAMILY_ROUND_POLICY']='1'
     if fixture.get('family_joined_graph'):environment['MODELOS_FAMILY_JOINED_GRAPH']='1'
+    if fixture.get('family_completion_events'):environment['MODELOS_FAMILY_COMPLETION_EVENTS']='1'
     process=await asyncio.create_subprocess_exec(*command,'--api-key',key,env=environment,stdout=asyncio.subprocess.PIPE,stderr=asyncio.subprocess.STDOUT,start_new_session=True)
     async def logging():
         with (run/'server.log').open('w')as log:

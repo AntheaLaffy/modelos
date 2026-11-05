@@ -48,7 +48,7 @@ def fixture(job,text_reference=None):
             assert len(row['input_ids'])==row['batch'] and all(len(v)==128 for v in row['input_ids'])
             assert len(row['output_ids'])==row['batch'] and all(len(v)==128 for v in row['output_ids'])
             extra.append(dict(input_ids=row['input_ids'],outputs=128,prefill_tokens=8192,output_ids=row['output_ids']))
-    data.update(linux_service=False,reference_policy='current-worker',family_step_budgets=True,
+    data.update(linux_service=False,reference_policy='current-worker',family_step_budgets=True,family_completion_events=True,
                 capture_full_gate=True,require_fixture_reference=bool(text_reference),
                 family_cases=[*data.get('family_cases',[]),*extra])
     save(config/'requests.json',data)
@@ -78,6 +78,7 @@ def execute(job):
         assert captured.get('full_generation_gate'),'Chunk/bucket capture needs the complete original-worker generation gate'
         files=list(record.glob('programs-*.json'));assert len(files)==1
         programs=json.loads(files[0].read_text())
+        assert all(p.get('model_completion_event')for p in programs.values()),'Missing recorded production CUDA model-completion event'
         cfg=json.loads((job/'job.json').read_text())
         required=['decode-1','prefill-1-128']if cfg['focus']=='chunk-b1'else['decode-24','decode-48','prefill-24-3072','prefill-48-6144']
         assert all(key in programs and len(programs[key]['captures'])==2 for key in required),'Missing paired production buckets'

@@ -10,9 +10,11 @@ import torch
 root=Path(os.environ['MODELOS_FAMILY_CAPTURE']);linux_service=os.environ.get('MODELOS_LINUX_SERVICE')=='1';observer=ctypes.CDLL(None)
 output_dma=os.environ.get('MODELOS_FAMILY_OUTPUT_DMA')=='1'
 joined_graph=os.environ.get('MODELOS_FAMILY_JOINED_GRAPH')=='1'
+completion_events=os.environ.get('MODELOS_FAMILY_COMPLETION_EVENTS')=='1'
 assert not(output_dma and joined_graph),'Measure launch and DMA changes separately'
+assert not(completion_events and joined_graph),'Completion events require the separate model/sampler capture boundary'
 dma_samplers={}
-model_graphs={};whole_graphs={}
+model_graphs={};whole_graphs={};model_events={}
 linux_models={}
 if linux_service or joined_graph:
     def retain_model(graph):
@@ -113,12 +115,28 @@ def replay(graph):
     model_graphs[key]=graph
     result=None
     if not joined_graph:
+        if completion_events and key not in model_events:
+            # Materialize CUDA's own event resources outside the program's
+            # observed replay. Keep the event alive with its retained graph.
+            assert observer.l1_image_auxiliary(1)==0
+            try:
+                event=torch.cuda.Event(enable_timing=False)
+                event.record(torch.cuda.current_stream());event.synchronize()
+                model_events[key]=event
+            finally:assert observer.l1_image_auxiliary(0)==0
         torch.cuda.synchronize();observer.l1_checkpoint((label+'-before').encode())
         result=original_replay(graph)
+        if completion_events:
+            # Record what the stock driver submits for a true stream-order
+            # completion after this exact graph. No semaphore or QMD is built
+            # here; the image compiler retains CUDA's original commands.
+            model_events[key].record(torch.cuda.current_stream())
+            model_events[key].synchronize()
         torch.cuda.synchronize()
         if not output_dma:observer.l1_checkpoint((label+'-after').encode())
     pending=(phase,key,label)
     p=programs.setdefault(key,dict(kind=kind,batch=bucket,tokens=batch.input_ids.numel(),graph=id(graph),slots=names,captures=[]))
+    p['model_completion_event']=completion_events
     if kind=='prefill':p.update(prefix_lengths=prefix,extend_lengths=extend)
     if linux_service:p['linux_model_graph']=linux_models[id(graph)]
     backend=runner.attn_backend
