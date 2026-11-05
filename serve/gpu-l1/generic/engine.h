@@ -11,6 +11,9 @@ __setup("modelos_generic_bar_output=",generic_bar_arg);
 static bool generic_binding_probe,generic_binding_probed;
 static int __init generic_binding_probe_arg(char *s){generic_binding_probe=!strcmp(s,"1");return 1;}
 __setup("modelos_generic_binding_probe=",generic_binding_probe_arg);
+static unsigned long long generic_logits_probe;
+static int __init generic_logits_probe_arg(char *s){if(kstrtoull(s,0,&generic_logits_probe))generic_logits_probe=0;return 1;}
+__setup("modelos_generic_probe_logits=",generic_logits_probe_arg);
 /* Unqualified grouping is opt-in; the original packet sequence is the control. */
 static unsigned generic_launch_mode=1;
 static bool generic_async=true;
@@ -93,6 +96,27 @@ static void generic_probe_inputs(const struct generic_program *p,unsigned count,
   }
  }
  pr_info("GENERIC_BINDING_PROBE stage=%s live=%u bucket=%u mismatches=%u first_role=%u index=%u actual=%llu expected=%llu\n",stage,count,p->batch,mismatches,first_role,first_index,first_actual,first_expected);
+}
+/* The diagnostic VA is recovered from the original sampler's arguments and
+ * qualified against both source checkpoints before use. Read only the FP32
+ * word at each returned index; never modify tensors or substitute a sampler. */
+static void generic_probe_logits(unsigned count,const u32 *out)
+{
+ unsigned nan=0,missing=0;u32 first=0;
+ for(unsigned row=0;row<count;row++){
+  u64 address=generic_logits_probe+4ULL*(row*151936ULL+out[row]);bool found=false;
+  for(unsigned m=0;m<ARRAY_SIZE(state_mappings);m++){
+   const struct state_mapping *mapping=&state_mappings[m];
+   if(mapping->va<=address&&address+4<=mapping->va+mapping->bytes){
+    u32 raw=readl((char __iomem *)state_memory[mapping->allocation].cpu+mapping->offset+address-mapping->va);
+    if(!row)first=raw;
+    if((raw&0x7f800000U)==0x7f800000U&&(raw&0x007fffffU))nan++;
+    found=true;break;
+   }
+  }
+  if(!found)missing++;
+ }
+ pr_info("GENERIC_LOGITS_PROBE live=%u argmax_nan=%u unmapped=%u first_token=%u first_bits=%08x\n",count,nan,missing,out[0],first);
 }
 static void generic_copy(void __iomem *target,const void *source,unsigned bytes)
 {
@@ -262,6 +286,7 @@ static int generic_poll_program(u32 *out)
   out[row]=output->width==8?readq(generic_pointer(output)+8*row):readl(generic_pointer(output)+4*row);
   if(out[row]>=151936)return -EIO;
  }
+ if(generic_step.probe&&generic_logits_probe)generic_probe_logits(count,out);
  if(generic_accounting){generic_account[6]+=ktime_get_ns()-output_start;generic_account[3+phase]+=ktime_get_ns()-start+prepared;}
  return 1;
 }

@@ -126,72 +126,35 @@ bit 1856. Restoring dependent QMD versions did not fix the failure and was
 retired. Host-entry observations ruled out observer DMA as this counter's
 cause; those extra snapshots remain opt-in to avoid growing ordinary captures.
 
-The first B24 native text gate fails at token zero, despite complete streams
-and 18,432 independently obtained original-worker reference tokens. There is
-no qualified B24/B48 rate at that stage. The builder left its active recording context set
-while warming and instantiating a new outer prefill graph: internal tuning
-or warmup graph replays could be registered as the serving entry. Preparation
-now clears that context and uses the existing auxiliary-publication scope;
-only the prepared production replay defines the program. Kernel bytes and
-token/text gates are unchanged. Recapture passes the scoped builder gate;
-complete native text qualification is still pending. The same independent
-original-worker vectors are retained unchanged. The client preserves every
-row's full response before requiring all token and text matches. The full
-builder gate now stops before graph capture: the old text oracle admitted
-prefill as 1+23 or 1+47, while the ID worker and native engine used full B24 or
-B48 cohorts. For Qwen3-0.6B BF16, 128/128, the first preselected cohort gives:
+Additional B24/B48 results remain pre-M5 diagnostics: Qwen3-0.6B BF16,
+accepted captured SGLang kernels, shared 8P/32 GiB tap/vhost. Text rows are
+warm complete HTTP/SSE TCP with in-guest tokenizer/detokenizer, cold restore
+excluded. Rates are three-sample medians. Source checkpoints report no rate.
 
-| Untimed diagnostic, complete 128-token streams | B24 | B48 |
-|---|---:|---:|
-| Original ID HTTP worker versus old text HTTP reference | 23/24 | 45/48 |
-| Native text TCP versus original ID HTTP worker | not run | 48/48 |
+| Diagnostic and boundary | Result | Exact gate |
+|---|---|---|
+| 128/128 B48, text TCP | Owner 19718.91 / threaded ModelOS 19405.95 output tok/s | 12288/12288 tokens each; every timed token/text exact |
+| 128/128 B24, text TCP | No qualified rate; all first tokens differ | 0/24 complete streams |
+| 128/128 B24+B48 production graphs, ID loopback TCP, no tokenizer | Four coupled programs | 18432/18432 generated tokens |
+| First native B24 prefill, text TCP, opt-in input readback | Live 24, bucket 24; zero ID/position/KV-write/length/request-row mismatches before and after full fences | Full stream gate still fails |
+| Native B24 BAR versus DMA output, text TCP | All 24 complete sequences identical | Both 0/24 worker streams |
+| Production B24 sampler input checkpoints, no TCP measurement | FP32 logits: zero NaNs; all 48 row argmax values match across two inputs | Source graph gate above |
 
-The three B48 differences from the old reference start at offsets 18, 34 and
-85 on both the unmodified worker and native engine. This does not qualify a
-text service rate. The independent text oracle now uses SGLang's existing
-batch tokenizer, verifies full-cohort prefill in its existing log and requires
-identical repeated outputs. Inputs are unchanged; old vectors remain intact.
-New references stay with their job instead of rewriting either image. This is
-an untimed M1 oracle correction, not a change to measured production baselines.
-Capture also requires all output tokens rather than its former three-token
-gate. B24 native text and the combined family remain pending.
+The independent text oracle uses the release's batch tokenizer, verifies one
+full cohort and requires identical repeated outputs. Its former sequential
+text admission produced 1+23 or 1+47 prefill, giving 23/24 or 45/48 matches
+against the full-cohort worker; those references did not qualify these buckets.
+Inputs and old vectors are retained, with new vectors kept at their job.
+This changes an untimed oracle, not any measured production baseline. B48
+retires 240/240 Requests on each transport with zero live arenas.
 
-With that corrected independent text oracle, B48 now passes on both ModelOS
-transports. Pre-M5 diagnostic, Qwen3-0.6B BF16, accepted captured SGLang
-kernels, shared 8P/32 GiB tap/vhost, warm complete text HTTP/SSE TCP including
-in-guest tokenizer/detokenizer, cold restore excluded; three-sample medians:
-
-| Shape | Owner output tok/s | Threaded ModelOS output tok/s | Each exact worker token gate |
-|---|---:|---:|---:|
-| 128/128 B48 | 19718.91 | 19405.95 | 12288/12288 |
-
-Every timed output also matches exact tokens and text. Both retire 240/240
-Requests with zero live arenas. The original worker produces two identical
-full runs for each unchanged input cohort; its logs confirm one full B24 or
-B48 prefill, not staggered admission. B24 consumes those already acquired
-independent references but still matches 0/24 complete streams, differing at
-token zero on every row. It has no qualified rate. The warmup-scope change
-therefore has not established a B24 repair. A new coupled capture uses the
-unchanged text inputs and corrected full-cohort worker vectors: four cohorts
-at 128/128 B24 and B48 pass all 18,432 generated tokens after conversion to
-production graphs. This builder diagnostic uses guest-loopback ID HTTP/SSE
-TCP without tokenization and reports no service rate. The remaining B24
-failure is after restoration, not the forward-to-graph conversion. Its named
-input addresses occur in the observed graph parameter buffers; there is no
-confirmed binding repair yet. The full-gated image is compiled for the next
-native text pair. The capture runner requires the full-gate declaration and
-matching actual token count; neither capture nor native outputs generate the
-independent reference. The full-gated image still matches 0/24 B24 native
-text streams, with all first tokens wrong and the complete observed outputs
-unchanged from the earlier image. There is no B24 repair or qualified rate.
-The existing device BAR output diagnostic produces the same 24 complete token
-sequences as DMA and again matches 0/24 worker streams. This is a GPU-side
-failure, not a DMA-only readback error. Production remains on captured DMA.
-The next opt-in diagnostic reads the first prefill's IDs, positions, KV write
-locations, lengths and request rows before publication and after all fences,
-reporting actual byte mismatches and actual live/bucket sizes. It does not
-repair values, change kernel/graph bytes or relax the independent token gate;
-normal serving performs no additional input reads.
+B24 remains incorrect after restoration, despite the full source graph gate.
+The next opt-in probe reads only the native FP32 logit word at each returned
+index. Its VA comes from observed production sampler arguments, qualified
+against both source checkpoints. It writes no GPU data and substitutes no
+sampling kernel. Production retains captured DMA and the unchanged complete
+independent worker token/text gate. Prefix cache and the combined family
+remain required M1 work.
 
 The owner builds a fresh Step from the current batch and selects captured
 entry points for that round. B1 chunked execution passes its text gate; prefix cache, the full batch family and
