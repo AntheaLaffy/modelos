@@ -46,10 +46,13 @@ impl Engine for Gpu {
         checked(unsafe { mos_engine_unload() })
     }
 }
-static mut SERVICE: Option<Instance<Gpu>> = None;
+static mut SERVICE: core::mem::MaybeUninit<Instance<Gpu>> = core::mem::MaybeUninit::uninit();
+static mut SERVICE_READY: bool = false;
 unsafe fn service() -> &'static mut Instance<Gpu> {
-    // SAFETY: this module is private; all C entrypoints require the same mutex.
-    (*core::ptr::addr_of_mut!(SERVICE)).as_mut().unwrap()
+    // SAFETY: C entrypoints are serialized by the Instance owner: a mutex in
+    // the threaded transport, or the single-owner TCP event loop.
+    assert!(*core::ptr::addr_of!(SERVICE_READY));
+    &mut *core::ptr::addr_of_mut!(SERVICE).cast::<Instance<Gpu>>()
 }
 fn errno<T>(r: Result<T>) -> i32 {
     match r {
@@ -63,14 +66,15 @@ fn errno<T>(r: Result<T>) -> i32 {
 }
 #[no_mangle]
 pub unsafe extern "C" fn mos_init(round_robin: u32) -> i32 {
-    if (*core::ptr::addr_of!(SERVICE)).is_some() {
+    if *core::ptr::addr_of!(SERVICE_READY) {
         return -16;
     }
     let mut image = Image::candidate(IMAGE_ID, IMAGE_BOUNDS);
     if image.validate(IMAGE_ID).is_err() {
         return -22;
     }
-    match Instance::load(
+    match Instance::load_into(
+        core::ptr::addr_of_mut!(SERVICE).cast::<Instance<Gpu>>(),
         image,
         Gpu,
         if round_robin == 0 {
@@ -79,8 +83,8 @@ pub unsafe extern "C" fn mos_init(round_robin: u32) -> i32 {
             Policy::RoundRobin
         },
     ) {
-        Ok(s) => {
-            core::ptr::addr_of_mut!(SERVICE).write(Some(s));
+        Ok(()) => {
+            core::ptr::addr_of_mut!(SERVICE_READY).write(true);
             0
         }
         Err(_) => -5,
@@ -116,6 +120,41 @@ pub unsafe extern "C" fn mos_admit(
         }
         Err(e) => errno::<()>(Err(e)),
     }
+}
+#[repr(C)]
+pub struct Submission {
+    prompt: *const u32,
+    id: u32,
+    count: u32,
+    budget: u32,
+}
+/// Caller holds the Instance owner lock for this entire transaction. Existing
+/// requests keep running between transactions; a single HTTP batch is admitted
+/// before the next GPU advance, matching the reference engine's batch envelope.
+#[no_mangle]
+pub unsafe extern "C" fn mos_admit_batch(
+    session: u64,
+    count: u32,
+    submissions: *const Submission,
+    now: u64,
+    handles: *mut Handle,
+) -> i32 {
+    if count == 0 || count as usize > SLOTS || count as usize > IMAGE_BOUNDS.max_batch {
+        return -22;
+    }
+    for index in 0..count as usize {
+        let item = &*submissions.add(index);
+        let status = mos_admit(session, item.id, item.prompt, item.count, item.budget,
+                               now, handles.add(index));
+        if status != 0 {
+            let mut rollback_failed = false;
+            for previous in 0..index {
+                rollback_failed |= service().withdraw_admission(session, *handles.add(previous)).is_err();
+            }
+            return if rollback_failed { -5 } else { status };
+        }
+    }
+    0
 }
 #[no_mangle]
 pub unsafe extern "C" fn mos_advance(out: *mut Event) -> i32 {

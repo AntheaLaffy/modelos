@@ -1,0 +1,67 @@
+#!/usr/bin/env python3
+"""Bind retained stock-CUDA graphs to the exact image's Rust core and inputs."""
+import argparse,importlib.util,json,os,shutil,subprocess
+from pathlib import Path
+
+HERE=Path(__file__).resolve().parent;REPO=HERE.parents[2]
+
+def prepare(image,worker,out):
+    spec=importlib.util.spec_from_file_location('family_install',HERE/'install.py');layout=importlib.util.module_from_spec(spec);spec.loader.exec_module(layout)
+    programs=json.loads(next(worker.glob('programs-*.json')).read_text());programs=sorted(programs.values(),key=lambda p:(p['kind']!='prefill',p['tokens'],p['batch']))
+    assert all('linux_model_graph'in p and'linux_sampler_graph'in p for p in programs)
+    maximum=max(p['tokens']//p['batch']for p in programs if p['kind']=='prefill');batch=max(p['batch']for p in programs);slots=max(16,batch);sequence=maximum+128
+    table=layout.slot_find(programs[0]['slots'],['req_to_token'],['runner.req_to_token_pool','batch.req_to_token_pool'],True)
+    recorded=json.loads((image/'capture/image.json').read_text())
+    cpu_maps=list(recorded.get('final_cpu_mappings',recorded['cpu_mappings']).values())
+    gpu_maps=recorded.get('final_gpu_mappings',recorded['checkpoints'][-1]['gpu_mappings'])
+    # The recorder already owns ordinary stock-driver CPU BAR aliases. Linux
+    # can use those too: API-copy overhead alone must not become an OS result.
+    bar=[]
+    for mapping in gpu_maps:
+        candidates=[m for m in cpu_maps if m.get('memory')==mapping['memory']and m['bytes']>=mapping['offset']+mapping['bytes']and(m['prot']&1)]
+        if candidates:
+            cpu=min(candidates,key=lambda m:m['bytes'])
+            bar.append((mapping['va'],cpu['cpu']+mapping['offset'],mapping['bytes']))
+    def bind(slot):
+        if slot is None:return '{0}'
+        width={'torch.int64':8,'torch.int32':4,'torch.bool':1}[slot['dtype']]
+        return '{0,%d,%dULL,%d}'%(width,slot['va'],slot['bytes']//width)
+    config=programs[0]['attention_config'];assert all(p['attention_config']==config for p in programs)
+    lines=['/* Original live tensor VAs and opaque retained CUDA child graphs. */',
+      '#define GENERIC_BATCH %d\n#define GENERIC_SLOTS %d\n#define GENERIC_MAX_PROMPT %d\n#define GENERIC_SEQUENCE %d\n#define GENERIC_MAX_TOKENS %d\n#define GENERIC_TABLE_STRIDE %d\n#define GENERIC_MAX_SPLITS %d\n#define GENERIC_STATIC_SPLITS %d'%(batch,slots,maximum,sequence,max(p['tokens']for p in programs),table['stride'][0],config['max_splits'],config['static_splits']),
+      'enum {'+','.join('GENERIC_'+r for r in layout.ROLES)+',GENERIC_ROLES};',
+      'struct generic_slot {unsigned allocation,width;NvU64 offset;unsigned elements;};',
+      'struct generic_program {unsigned phase,batch,tokens,first;struct generic_slot output,inputs[GENERIC_ROLES];};',
+      'static const struct generic_slot generic_table='+bind(table)+';',
+      'static const struct generic_program generic_programs[]={']
+    for index,program in enumerate(programs):
+        inputs=[]
+        for role,suffixes in layout.ROLES.items():
+            prefixes=['batch.']if program['kind']=='prefill'and role in ['IDS','POSITIONS','CACHES','LENGTHS','REQUESTS','EXTEND_LENGTHS','EXTEND_OFFSETS','PREFIX_LENGTHS']else['buffers.']if role in ['IDS','POSITIONS','CACHES','LENGTHS','REQUESTS']else['attention.','runner.attn_backend.']
+            inputs.append(bind(layout.slot_find(program['slots'],suffixes,prefixes,role in ['IDS','POSITIONS','CACHES','LENGTHS','REQUESTS']or(program['kind']=='decode'and role in ['INDPTR','INDICES','SPLITS']))))
+        lines.append('{%d,%d,%d,%d,%s,{%s}},'%(program['kind']=='decode',program['batch'],program['tokens'],index,bind(program['linux_output']),','.join(inputs)))
+    lines+=['};','static const NvU64 linux_graphs[][2]={'+','.join('{%dULL,%dULL}'%(p['linux_model_graph'],p['linux_sampler_graph'])for p in programs)+'};',
+      'static const struct {NvU64 device,cpu,bytes;} linux_bar[]={'+','.join('{%dULL,%dULL,%dULL}'%row for row in bar)+'};']
+    import sys
+    sys.path.insert(0,str(HERE.parent/'production'));from split_plan import uniform
+    lines+=['static const unsigned char generic_uniform[GENERIC_SLOTS+1][GENERIC_SEQUENCE+1]={{0},'+','.join('{'+','.join(str(max(1,uniform(n,b,config['cores'],config['max_splits'],config['heads'],config['kv_heads'])))for n in range(sequence+1))+'}'for b in range(1,slots+1))+'};']
+    out.mkdir(parents=True,exist_ok=True);(out/'linux-data.h').write_text('\n'.join(lines)+'\n')
+    # Reuse the input preparation and KV-bank implementation verbatim from the
+    # native adapter. Only the memory-write primitive and replay backend differ.
+    source=(HERE/'engine.h').read_text();declarations=source[source.index('static u32 generic_owner'):source.index('bool modelos_l1_serving')]
+    functions=source[source.index('static void generic_copy'):source.index(' wmb();u64 start=ktime_get_ns();')]
+    functions+=' return linux_execute(p,phase,count,out);\n}\n'
+    lifetime=source[source.index('int mos_engine_reserve'):source.index('int mos_engine_unload')]
+    (out/'linux-input.h').write_text(declarations+functions+lifetime)
+    native=image/'linux/init/modelos_serve';core=out/'core';shutil.copytree(native/'core',core,dirs_exist_ok=True)
+    shutil.copyfile(native/'core.h',out/'core.h')
+    env=dict(os.environ,RUSTC_BOOTSTRAP='1',TMPDIR='/workspaces/serve/tmp',CARGO_HOME='/workspaces/serve/cargo-home',CARGO_TARGET_DIR=str(out/'rust'),RUSTFLAGS='-Zunstable-options -Cpanic=immediate-abort -Crelocation-model=pic -Cjump-tables=no -Cforce-frame-pointers=yes')
+    subprocess.run(['cargo','build','--release','--target=x86_64-unknown-linux-gnu','-Zbuild-std=core','--manifest-path='+str(core/'freestanding/Cargo.toml')],env=env,check=True)
+    include='/workspaces/build/perf/cuda/nvidia/cu13/include'
+    library=out/'libmodelos-linux.so'
+    subprocess.run(['cc','-O3','-shared','-fPIC','-pthread','-Wall','-Wextra','-I'+str(out),'-I'+include,str(HERE/'linux-server.c'),str(out/'rust/x86_64-unknown-linux-gnu/release/libmodelos_kernel_core.a'),'-Wl,-Bsymbolic','-ldl','-o',str(library)],env=env,check=True)
+    print('LINUX_RUST_CONTROL_BUILT',library,flush=True)
+    return library
+
+if __name__=='__main__':
+    p=argparse.ArgumentParser();p.add_argument('image',type=Path);p.add_argument('worker',type=Path);p.add_argument('output',type=Path);a=p.parse_args();prepare(a.image.resolve(),a.worker.resolve(),a.output.resolve())

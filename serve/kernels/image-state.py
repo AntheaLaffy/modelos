@@ -154,7 +154,8 @@ def compile_state(run):
                   gpu_mappings=snapshots[0]['gpu_mappings'] if snapshots else [],
                   imports=snapshots[0]['imports'] if snapshots else [],
                   semaphore_pools=snapshots[0]['semaphore_pools'] if snapshots else [],
-                  cpu_mappings=maps, checkpoints=snapshots, doorbells=stores,publications=publications,
+                  cpu_mappings=maps,final_cpu_mappings={str(k):maps[k]for k in indices},final_gpu_mappings=list(gpu_maps.values()),
+                  checkpoints=snapshots, doorbells=stores,publications=publications,
                   gaps=dict(gaps), slots=[str(p) for p in sorted(run.glob('slots-*.json'))],
                   boundary='captured stock bytes; native restore and token/latency gate are separate')
     if (run / 'reference.json').exists():

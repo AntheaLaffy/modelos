@@ -21,7 +21,7 @@ def resource_data(run, image):
     mmio={image['cpu_mappings'][str(d['mapping'])].get('memory') for d in image['doorbells'] if not d['auxiliary']}
     assert len(mmio)==1, ('Need separate doorbell adapters',mmio)
     doorbell=next(iter(mmio))
-    wanted={0xa06c,0x9067,0xc96f,0xcec0,0xcab5}
+    wanted={0xa06c,0x9067,0xc96f,0xcec0,0xcab5,0xc661}
     resources=[r for r in stream['resources'] if r['cls'] in wanted or r['handle']==doorbell]
     groups={r['handle'] for r in resources if r['cls']==0xa06c}
     contexts=[r for r in resources if r['cls']==0x9067]

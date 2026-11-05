@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Historical composed-provider control. The service uses modelos image build --serve.
 set -euo pipefail
 repo=$(cd "$(dirname "$0")/../../.." && pwd)
 root=${1:-/workspaces/serve/production}

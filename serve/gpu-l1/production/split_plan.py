@@ -6,10 +6,12 @@ against the unmodified get_num_kv_splits_triton in the stock reference guest.
 """
 import math
 
-def uniform(length,batch,cores=170,cap=8):
+def uniform(length,batch,cores=170,cap=8,heads=16,kv_heads=8):
     if length<1:return 1
     extended=int(cores*max(math.log2(length/64),1))
-    partitions=min((extended+batch*8-1)//(batch*8),cap)
+    group=heads//kv_heads
+    grid=batch*(heads if group==1 else (heads+min(16,group)-1)//min(16,group))
+    partitions=min((extended+grid-1)//grid,cap)
     chunk=(length+partitions-1)//partitions
     return (length+chunk-1)//chunk
 

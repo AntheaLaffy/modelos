@@ -4,6 +4,33 @@ import asyncio,json,time
 import aiohttp
 from aiohttp import web
 
+def stable_cases(reference):
+    """Independent worker vectors for scheduling/lifetime checks.
+
+    Production BF16 prefill can round differently at different M buckets. The
+    full-batch performance gates keep every original vector. The asynchronous
+    ownership check uses two distinct B1 worker streams whose observed prefixes
+    agree at every captured batch, rather than an unrelated fixed-B16 oracle.
+    """
+    import json
+    from pathlib import Path
+    observed={};canonical={}
+    for row in json.loads(Path(reference).read_text()):
+        if row.get('phase')=='warmup':continue
+        inputs=row['input_ids'];outputs=row['output_ids'];batched=isinstance(inputs[0],list)
+        inputs=inputs if batched else[inputs];outputs=outputs if batched else[outputs]
+        for ids,tokens in zip(inputs,outputs):
+            if len(ids)!=128:continue
+            key=tuple(ids);observed.setdefault(key,[]).append((len(inputs),tokens))
+            if len(inputs)==1 and len(tokens)==128:canonical[key]=tokens
+    selected=[]
+    for ids,tokens in canonical.items():
+        rows=observed[ids]
+        if all(values==tokens[:len(values)]for _,values in rows):
+            selected.append(dict(input_ids=list(ids),output_ids=tokens,reference_buckets=sorted({batch for batch,_ in rows})))
+    assert len(selected)>=2,'Need two independent cross-bucket worker vectors for asynchronous ownership qualification'
+    return selected[:2]
+
 async def check(application,host,port,cases,capacity,base_url=None):
     app=None
     if base_url is None:
