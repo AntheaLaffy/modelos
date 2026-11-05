@@ -207,7 +207,7 @@ def main():
         if boot.exists():
             text = boot.read_text(errors='replace')
             if 'Xid (' in text or 'Graphics Exception:' in text:
-                module('disk_activate', 'disk-activate.py').health()
+                module('disk_activate', 'health.py').health()
 
 
 if __name__ == '__main__':

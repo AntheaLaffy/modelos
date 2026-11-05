@@ -233,7 +233,7 @@ def main():
         if boot.exists():
             text = boot.read_text(errors='replace')
             if 'Xid (' in text or 'Graphics Exception:' in text:
-                cr.module('disk_activate', 'disk-activate.py').health()
+                cr.module('disk_activate', 'health.py').health()
     assert result['passed'], 'Live-guest CRIU restore failed; inspect own result/stage logs'
 
 

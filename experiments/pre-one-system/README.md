@@ -25,3 +25,14 @@ Coordinator-owned design links require targeted reconciliation by the coordinato
   superseded hand-written providers. The generic opaque-program Op and
   canonical role build replace them. Original stock-Linux SGLang, vLLM,
   TensorRT-LLM and Strata baseline harnesses were not moved or retuned.
+
+- `serve/` and `serve/core/` old minimal/threaded and same-Rust AlpinDale
+  transport builders, and generic/production installers of RM/Linux-TCP
+  services, are superseded by the canonical owner and one build.
+- `serve/multi/` old ModelOS pair/park/disk/RM images are archived. Stock-Linux
+  lifecycle controls stay at their old paths; their CUDA health helper was
+  extracted byte-for-byte in behavior to `serve/multi/health.py`. Baseline
+  imports changed only to that helper, not measurement setup or engine tuning.
+- Target OS wins the conflict with handoffs proposing to keep old ModelOS
+  native controls until M5 parity: they are historical evidence now, not
+  supported parallel service images. M5 lands back on this one system.
