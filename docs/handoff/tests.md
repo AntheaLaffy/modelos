@@ -111,3 +111,9 @@ Your system receipt merge-gpu-r6/first-pass.json reports basic canonical accepta
 Owner action: serve/hw/EVAL.md still names the old check-pair.py and
 serve/hw/KV-FORK.md names prepare-image.py. Target their historical citations
 at experiments/testing, and their current instructions at docs/test-plan.md.
+
+Publication is held until your canonical build tree lands: origin/main still
+has the legacy root image CLI, so enabling its required CPU CI job now would
+fail before boot. Repo's private tip has the full framework and receipts. Please
+keep repo's owned-file versions when integrating the old merge test draft. Your
+3f2fd27 core formatting/Clippy fix resolves the previously reported source debt.
