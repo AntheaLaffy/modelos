@@ -27,7 +27,12 @@ async def main():
     pythonpath=environment.get('PYTHONPATH','')
     environment.update(MODELOS_FAMILY_CAPTURE=str(run),MODELOS_IMAGE_CAPTURE=str(run),L1_TRACE_DELTA='1',LD_PRELOAD=os.environ.get('MODELOS_IMAGE_RECORDER','/workspaces/kernels/image-build/recorder.so'),PYTHONPATH=str(hooks)+(os.pathsep+pythonpath if pythonpath else''))
     linux_service=fixture.get('linux_service',False)
-    if linux_service:environment.update(MODELOS_LINUX_SERVICE='1',MODELOS_IMAGE_DIRTY_HOST='1')
+    # Observe ordinary command-buffer pages on first write in every family
+    # capture. Otherwise each doorbell scans unchanged registered memory,
+    # making even the untimed original-worker oracle take minutes. USERD and
+    # doorbell stores keep their original trap; full checkpoints are unchanged.
+    environment['MODELOS_IMAGE_DIRTY_HOST']='1'
+    if linux_service:environment['MODELOS_LINUX_SERVICE']='1'
     if fixture.get('family_output_dma'):environment['MODELOS_FAMILY_OUTPUT_DMA']='1'
     if fixture.get('family_step_budgets'):environment['MODELOS_FAMILY_ROUND_POLICY']='1'
     if fixture.get('family_joined_graph'):environment['MODELOS_FAMILY_JOINED_GRAPH']='1'
