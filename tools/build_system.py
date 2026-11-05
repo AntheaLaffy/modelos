@@ -59,7 +59,7 @@ if not a.code_only:
 link=OUT/'image.raw'
 if link.is_symlink():link.unlink()
 if not link.exists():link.symlink_to(image)
-shutil.copyfile(REPO/'kernel/configs/modelos-role-cpu.config',OUT/'.config');run([SRC/'scripts/config','--file',OUT/'.config','--enable','MODELOS_ROLE_GPU','--enable','ACPI','--enable','EFI','--enable','EFI_STUB','--disable','RANDOMIZE_BASE','--disable','RANDOMIZE_MEMORY'])
+shutil.copyfile(REPO/'kernel/configs/modelos-role-cpu.config',OUT/'.config');run([SRC/'scripts/config','--file',OUT/'.config','--enable','MODELOS_ROLE_BOOT','--enable','ACPI','--enable','EFI','--enable','EFI_STUB','--disable','RANDOMIZE_BASE','--disable','RANDOMIZE_MEMORY'])
 # The same published tokenizer AOT, latest polled stack and object memory.
 components=json.loads((M3/'http-components.json').read_text());text=components['components']['text-aot.bin'];assert digest(text['path'])==text['sha256'];shutil.copyfile(text['path'],DATA/'text-aot.o')
 run(['bash',REPO/'kernel/role/build-runtime.sh',OUT/'role-runtime']);shutil.copyfile(OUT/'role-runtime/role-runtime.o',DATA/'role-runtime.o')
@@ -69,6 +69,7 @@ run(['cargo','build','--release','--target=x86_64-unknown-none','-Zbuild-std=cor
 roots='mos_init mos_admit mos_admit_batch mos_advance mos_submit mos_poll mos_in_flight mos_step_budget mos_ready_work mos_cancel mos_ack mos_stats mos_stop mos_prefix_configure mos_prefix_layout mos_prefix_flush mos_prefix_stats'.split()
 run(['ld.lld','-r','--gc-sections',*[v for n in roots for v in ['-u',n]],OUT/'core-target/x86_64-unknown-none/release/libmodelos_kernel_core.a','-o',DATA/'core-runtime.o'])
 run(['make','-C',SRC,'O='+str(OUT),'LLVM=1','olddefconfig'])
+assert 'CONFIG_MODELOS_ROLE_BOOT=y\n' in (OUT/'.config').read_text(),'Kconfig rejected the role entry; refusing a conventional Linux image'
 run(['make','-C',SRC,'O='+str(OUT),'LLVM=1','MODELOS_TEXT_SOURCE='+str(REPO/'serve/cpu-text'),'MODELOS_CORE_SOURCE='+str(REPO/'serve/core'),'MODELOS_NET_SOURCE='+str(REPO/'serve/net'),'MODELOS_ROLE_GPU_SOURCE='+str(HERE),'-j4','bzImage'])
 from tools.host_client import build as build_client
 build_client(OUT/'client')
