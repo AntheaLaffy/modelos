@@ -75,6 +75,7 @@ def execute(job):
                 ended=json.loads((job/'guest-ended.json').read_text());assert ended['status']==0,ended
                 assert verified,'Capture ended before shared-launcher affinity verification'
         record=job/'record';captured=json.loads((record/'result.json').read_text());assert captured['family_capture']
+        assert captured.get('full_generation_gate'),'Chunk/bucket capture needs the complete original-worker generation gate'
         files=list(record.glob('programs-*.json'));assert len(files)==1
         programs=json.loads(files[0].read_text())
         cfg=json.loads((job/'job.json').read_text())
@@ -85,9 +86,11 @@ def execute(job):
             assert prefix and all(len(p['captures'])==2 for p in prefix),'Missing paired production prefix chunks'
             if cfg['focus']=='chunk-b1':assert {p['prefix_lengths'][0]for p in prefix}=={128,256,384}
         rows=json.loads((record/'reference.json').read_text())
+        gate_tokens=sum(len(tokens)for row in rows[1:]for tokens in(row['output_ids']if isinstance(row['output_ids'][0],list)else[row['output_ids']]))
+        assert gate_tokens==captured['gate_tokens'],'Capture and reported full gate disagree'
         result.update(pass_=True,stage='production chunks captured; runtime integration pending',
                       programs=len(programs),prefix_programs=len(prefix),required=required,
-                      gate_tokens=sum(len(tokens)for row in rows[1:]for tokens in(row['output_ids']if isinstance(row['output_ids'][0],list)else[row['output_ids']])))
+                      gate_tokens=gate_tokens)
     except BaseException as error:result.update(error=repr(error),traceback=traceback.format_exc())
     finally:save(job/'done.json',result)
     return 0 if result['pass_']else 1

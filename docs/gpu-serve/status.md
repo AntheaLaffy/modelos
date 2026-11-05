@@ -168,8 +168,14 @@ in-guest tokenizer/detokenizer, cold restore excluded; three-sample medians:
 Every timed output also matches exact tokens and text. Both retire 240/240
 Requests with zero live arenas. The original worker produces two identical
 full runs for each unchanged input cohort; its logs confirm one full B24 or
-B48 prefill, not staggered admission. B24 next consumes those already acquired
-independent references; neither capture nor native outputs generate its gate.
+B48 prefill, not staggered admission. B24 consumes those already acquired
+independent references but still matches 0/24 complete streams, differing at
+token zero on every row. It has no qualified rate. The warmup-scope change
+therefore has not established a B24 repair. The next coupled capture uses the
+unchanged text inputs and the corrected full-cohort worker vectors, requiring
+all 128 generated tokens before an image can be produced. The capture runner
+now requires the full-gate declaration and matching token count from the tool;
+neither capture nor native outputs generate the independent reference.
 
 The owner builds a fresh Step from the current batch and selects captured
 entry points for that round. B1 chunked execution passes its text gate; prefix cache, the full batch family and

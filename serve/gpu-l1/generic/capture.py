@@ -130,7 +130,7 @@ async def main():
                     if not selected(i,case):continue
                     assert unmodified[signature(case)]==case['output_ids'],('independent original-worker full token gate',i)
             (run/'reference-cache.json').write_text(json.dumps(dict(format='modelos-family-reference-v1',profile=profile,rows=[dict(**(json.loads(k)if isinstance(json.loads(k),dict)else dict(input_ids=json.loads(k))),output_ids=v)for k,v in unmodified.items()])))
-            rows=[]
+            rows=[];qualified_tokens=0
             for i,case in enumerate(cases):
                 if not selected(i,case):continue
                 async with client.post('http://127.0.0.1:8000/flush_cache?timeout=30')as r:assert r.status==200
@@ -151,6 +151,7 @@ async def main():
                     with(run/'graph-gate-vectors.jsonl').open('a')as gate:
                         gate.write(json.dumps(dict(case=i,input_ids=case['input_ids'],actual=tokens,expected=expected,budget=budget))+'\n')
                     assert tokens==([t[:budget]for t in expected]if batched else expected[:budget]),('stock token gate',i,tokens)
+                    qualified_tokens+=sum(len(t)for t in tokens)if batched else len(tokens)
                 full_budget=case.get('outputs',128)
                 complete=[t[:full_budget]for t in expected]if batched else expected[:full_budget]
                 rows.append(dict(case,phase='warmup'if i==0 else'case-%d'%i,input_ids=case['input_ids'],output_ids=complete if i else tokens))
@@ -197,6 +198,7 @@ async def main():
     pid=programs[0].stem.split('-')[-1];trace=run/('events-'+pid+'.bin')
     assert trace.is_file() and trace.stat().st_size>0,'No recorder payload'
     keys=json.loads(programs[0].read_text());assert any(k.startswith('prefill-')for k in keys)and any(k.startswith('decode-')for k in keys)
-    (run/'result.json').write_text(json.dumps(dict(family_capture=True)))
+    (run/'result.json').write_text(json.dumps(dict(family_capture=True,full_generation_gate=bool(fixture.get('capture_full_gate')),
+        gate_tokens=qualified_tokens)))
 
 if __name__=='__main__':asyncio.run(main())
