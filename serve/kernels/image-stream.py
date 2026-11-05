@@ -48,6 +48,27 @@ def completion_packet(entries,copy_engine=False):
     return completion
 
 
+def fifo_acquires(entries):
+    """Observe the driver's host-FIFO semaphore acquires, never emit one.
+
+    NVC56F/NVC96F SEM_ADDR_LO/HI, SEM_PAYLOAD_LO/HI and SEM_EXECUTE
+    describe an explicit dependency even when its producer QMD is not
+    reachable through static QMD_SCHEDULE links (e.g. a CUDA graph dispatcher).
+    """
+    fields={};acquired=set()
+    for entry in entries:
+        for channel,method,value in method_packets(bytes.fromhex(entry['bytes'])):
+            current=fields.setdefault(channel,{})
+            if method in(0x5c,0x60,0x64,0x68):current[method]=value
+            elif method==0x6c and(value&7)in(0,2,3):
+                required=(0x5c,0x60,0x64,0x68)if value&(1<<24)else(0x5c,0x60,0x64)
+                if not all(k in current for k in required):continue
+                address=(current[0x5c]&0xfffffffc)|((current[0x60]&0x1ffffff)<<32)
+                payload=current[0x64]|(current[0x68]<<32 if value&(1<<24)else 0)
+                acquired.add((address,payload))
+    return acquired
+
+
 def graph_completions(image):
     """Observe GPU completion fields in copied QMDs, never rebuild their links.
 
@@ -127,15 +148,17 @@ def rooted_completions(image,streams,contracts,state_reader,decoder):
     Observed CUDA graphs enter through a shaderless bootstrap or a kernel
     with a direct QMD_SCHEDULE/INVALIDATE_COPY_SCHEDULE link. Follow its
     original QMD-v5 links (clcec0qmd.h), without changing any bytes. Other explicitly uploaded QMDs retain their
-    own release fences. A later, unsubmitted helper in CUDA's retained pool is
+    own release fences. An explicit driver FIFO acquire on the observed final
+    counter also witnesses a producer outside the static QMD links. A later, unsubmitted helper in CUDA's retained pool is
     not a completion fence for this graph merely because its counter changes.
     """
     scopes={}
     def bits(data,hi,lo):return(int.from_bytes(data,'little')>>lo)&((1<<(hi-lo+1))-1)
     for phase in dict.fromkeys(s['phase']for s in streams if s['phase'].startswith('prompt-')):
-        roots=[];inline=set()
+        roots=[];inline=set();acquired=set()
         for s in streams:
             if s['phase']!=phase:continue
+            acquired.update(fifo_acquires(s['entries']))
             for entry in s['entries']:
                 for _,qmd,address in decoder.find_qmd(bytes.fromhex(entry['bytes']),any_geometry=True):
                     inline.add(address)
@@ -154,15 +177,16 @@ def rooted_completions(image,streams,contracts,state_reader,decoder):
                 if bits(qmd,336+i*8,336+i*8):
                     child=bits(qmd,415+i*32,384+i*32)<<8
                     if child not in reached:queue.append((child,state_reader.gpu_bytes(image,state,child,384)))
-        scopes[phase]=(inline,reached,bool(roots))
+        scopes[phase]=(inline,reached,bool(roots),acquired)
     selected=[]
     for contract in contracts:
         keep=[]
         for c in contract['observations']:
             if c['phase']not in scopes:continue
-            inline,reached,has_root=scopes[c['phase']]
-            assert has_root or contract['qmd']in inline,('Need an observed graph chain entry',c['phase'])
-            keep.append(contract['qmd']in inline or contract['qmd']in reached)
+            inline,reached,has_root,acquired=scopes[c['phase']]
+            explicit_acquire=(c['va'],c['value'])in acquired
+            assert has_root or contract['qmd']in inline or explicit_acquire,('Need an observed graph chain entry',c['phase'])
+            keep.append(contract['qmd']in inline or contract['qmd']in reached or explicit_acquire)
         assert keep and len(set(keep))==1,('Graph scope differs across captured requests',contract)
         if keep[0]:selected.append(contract)
     assert selected,'No rooted graph completion contract'

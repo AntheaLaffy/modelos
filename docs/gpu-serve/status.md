@@ -144,6 +144,7 @@ excluded. Rates are three-sample medians. Source checkpoints report no rate.
 | Native B24 reduction layout, text TCP, opt-in reads | Remaining 16/16 stride, division, identity, base-index and flag words match source | Full stream gate still 0/24 |
 | Native B24, text TCP, diagnostic 1 ms model-to-sampler gap | Owner and threaded ModelOS both pass; 120/120 Requests retire each, zero live arenas | 6144/6144 tokens each; every timed token/text exact |
 | CUDA non-timing completion-event capture, ID loopback TCP, no tokenizer | Four source programs pass; B24 still has 58 model publications, 17104 command bytes and the original completion flags | 18432/18432 generated tokens; native repair not established |
+| CUDA timestamped completion-event capture, ID loopback TCP, no tokenizer | B24 has 59 model publications and 17168 command bytes; explicit driver FIFO acquire is present | 18432/18432 generated tokens; zero-gap native qualification pending |
 
 The independent text oracle uses the release's batch tokenizer, verifies one
 full cohort and requires identical repeated outputs. Its former sequential
@@ -169,12 +170,17 @@ event capture passes the source gate, but its disable-timing event adds no
 visible model publication, command bytes or changed completion flags. It does
 not establish a native repair. The builder instead prewarms and retains a
 timestamp-enabled CUDA event after each model graph, requiring the driver to
-record a hardware marker. The image retains its observed submissions; no
-semaphore, QMD or kernel is constructed or patched. The next capture keeps the
-unchanged full generation gate, then requires native qualification with the
-diagnostic gap disabled. Production retains captured DMA and the complete
-independent worker token/text gate. Prefix cache and the combined family
-remain required M1 work.
+record a hardware marker. That capture passes the unchanged full gate and
+adds an observed FIFO acquire on a counter advancing 6 to 10, then 10 to 14.
+The static QMD-chain filter had excluded its producer, leaving the final
+snapshot's counter unreset and able to satisfy the acquire prematurely. The
+compiler now also qualifies counters by exact driver FIFO acquire address and
+payload across both captured inputs, preserving the submitted dependency and
+its observed reset. Other unsubmitted pool descriptors remain excluded. No
+semaphore, QMD or kernel is constructed or patched. Native qualification must
+pass with the diagnostic gap disabled. Production retains captured DMA and
+the complete independent worker token/text gate. Prefix cache and the combined
+family remain required M1 work.
 
 The owner builds a fresh Step from the current batch and selects captured
 entry points for that round. B1 chunked execution passes its text gate; prefix cache, the full batch family and
