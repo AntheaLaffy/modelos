@@ -171,11 +171,17 @@ full runs for each unchanged input cohort; its logs confirm one full B24 or
 B48 prefill, not staggered admission. B24 consumes those already acquired
 independent references but still matches 0/24 complete streams, differing at
 token zero on every row. It has no qualified rate. The warmup-scope change
-therefore has not established a B24 repair. The next coupled capture uses the
-unchanged text inputs and the corrected full-cohort worker vectors, requiring
-all 128 generated tokens before an image can be produced. The capture runner
-now requires the full-gate declaration and matching token count from the tool;
-neither capture nor native outputs generate the independent reference.
+therefore has not established a B24 repair. A new coupled capture uses the
+unchanged text inputs and corrected full-cohort worker vectors: four cohorts
+at 128/128 B24 and B48 pass all 18,432 generated tokens after conversion to
+production graphs. This builder diagnostic uses guest-loopback ID HTTP/SSE
+TCP without tokenization and reports no service rate. The remaining B24
+failure is after restoration, not the forward-to-graph conversion. Its named
+input addresses occur in the observed graph parameter buffers; there is no
+confirmed binding repair yet. The full-gated image is compiled for the next
+native text pair. The capture runner requires the full-gate declaration and
+matching actual token count; neither capture nor native outputs generate the
+independent reference.
 
 The owner builds a fresh Step from the current batch and selects captured
 entry points for that round. B1 chunked execution passes its text gate; prefix cache, the full batch family and
