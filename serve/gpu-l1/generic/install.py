@@ -123,10 +123,12 @@ def install(root):
         with (core/'Makefile').open('a')as makefile:
             makefile.write('obj-y += net_stack.o\nquiet_cmd_net_stack = NET $@\n      cmd_net_stack = cp $(src)/net-stack.bin $@\n$(obj)/net_stack.o: $(src)/net-stack.bin FORCE\n\t$(call if_changed,net_stack)\ntargets += net_stack.o\n')
         # Reuse the published M2 NIC from the public Linux fork; no new driver.
-        nic=Path(os.environ.get('MODELOS_POLL_NET_SOURCE','/workspaces/net/linux'))
+        nic=Path(os.environ.get('MODELOS_POLL_NET_SOURCE',str(src)))
         for name in ['Kconfig','Makefile','poll.c']:
-            target=src/'drivers/modelos-net'/name;target.parent.mkdir(exist_ok=True);shutil.copyfile(nic/'drivers/modelos-net'/name,target)
-        shutil.copyfile(nic/'include/linux/modelos_net.h',src/'include/linux/modelos_net.h')
+            target=src/'drivers/modelos-net'/name;target.parent.mkdir(exist_ok=True)
+            source=nic/'drivers/modelos-net'/name
+            if source.resolve()!=target.resolve():shutil.copyfile(source,target)
+        if (nic/'include/linux/modelos_net.h').resolve()!=(src/'include/linux/modelos_net.h').resolve():shutil.copyfile(nic/'include/linux/modelos_net.h',src/'include/linux/modelos_net.h')
         for file,line in [(src/'drivers/Kconfig','source "drivers/modelos-net/Kconfig"\n'),(src/'drivers/Makefile','obj-$(CONFIG_MODELOS_POLL_NET) += modelos-net/\n')]:
             text=file.read_text()
             if line.strip()not in text:file.write_text(text+'\n'+line)

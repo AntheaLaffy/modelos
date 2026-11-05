@@ -28,10 +28,14 @@ output checked. A single compiled 5-second trace at 32 requests/s completes
 SLO fails. GPU Op TTFT P50/P99 is 3.45/5.85 ms versus 3.38/6.00 ms; dispatch
 P99.9 is 2.67 versus 5.70 us. Decode stays level.
 
-Idle diagnostics use five 128/128 B1 requests per side after 5 s idle, each
+Earlier idle diagnostics use five 128/128 B1 generations per side after 5 s idle, each
 128/128 exact. GPU Op TTFT median is 5.67 ms (range 3.94–23.84), synchronous
 22.01 ms (4.81–23.60). Both retain slow samples; this is not evidence that idle
-latency is fixed and does not replace the final 100-sample row.
+latency is fixed. The upstream client also sent a cache reset and a metrics probe after the idle
+interval, priming CPU/network before the timed generation, so these are not
+first-TCP-request idle samples. The owner diagnostic now flushes before sleeping
+and suppresses the already-completed reset and untimed metrics probes during the idle call.
+No model/token gate is skipped. The final idle row still requires 100 samples.
 
 The next owner implementation calls text and post/poll directly, copies raw
 tokens before re-posting, and holds Request/text slots through terminal TCP

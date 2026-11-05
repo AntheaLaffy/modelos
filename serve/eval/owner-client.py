@@ -52,7 +52,8 @@ try:
    return await asyncio.gather(request(True),request(False))
  result['cancellation']=asyncio.run(cancel_pair())
  for sample in range(cfg.get('idle_samples',5)):
-  time.sleep(5);row,_=measure(base,cases[(128,128,1)][:1],128,128,job/'idle.jsonl','M1-idle')
+  requests.post(base+'/flush_cache',timeout=30).raise_for_status()
+  time.sleep(5);row,_=measure(base,cases[(128,128,1)][:1],128,128,job/'idle.jsonl','M1-idle',cache_policy='preflushed')
   result['idle'].append(dict(idle_s=5,ttft_ms=row['last_ttft']*1000,token_gate='128/128'))
  load=json.loads(Path(cfg['open_config']).read_text());load.update(url=base+'/generate',qemu_pids=activation['qemu_pids'],launcher_manifest=activation['launcher'],output=str(job/'open.json'),raw_output=str(job/'open.jsonl'))
  save(job/'open-config.json',load);requests.post(base+'/flush_cache',timeout=30).raise_for_status();subprocess.run([cfg['loadgen'],str(job/'open-config.json')],check=True)

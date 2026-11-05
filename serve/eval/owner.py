@@ -10,7 +10,7 @@ def save(path,row):
 def execute(job):
  cfg=json.loads((job/'config.json').read_text());result=dict(pass_=False,diagnostic=True,variants=[]);client=None
  try:
-  for mode in ['threaded','owner']:
+  for mode in ['owner','threaded']:
    image=Path(cfg[mode]);run=job/mode;run.mkdir();owner=mode=='owner';b=json.loads((image/'binding.json').read_text())
    save(run/'config.json',dict(image=str(image),owner=owner,idle_samples=5,open_config=str(job/'open-config.json'),loadgen=str(job/'loadgen')))
    (run/'tmp').mkdir();(run/'home').mkdir()

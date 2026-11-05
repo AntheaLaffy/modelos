@@ -42,14 +42,16 @@ class Detokenizer:
 def measure(url,cases,input_len,output_len,result_filename,run_name,accounting=None,*,backend="sglang",model_name="perf",token_ids=True,strict_gate=True,cache_policy="flush"):
     import requests
     from sglang.benchmark import one_batch_server as harness
-    original_dataset=harness.get_dataset;original_post=requests.post;original_flush=harness._flush_cache_with_retry;received=[]
-    assert cache_policy in ('flush','block-reuse-disabled'),cache_policy
-    if cache_policy=='block-reuse-disabled':
-        assert backend=='vllm'and not token_ids,'Only the explicitly configured TRT text adapter skips reset'
-        # The caller has disabled block reuse in the production engine config.
-        # Do not issue or emulate its nonexistent prefix-reset API.
+    original_dataset=harness.get_dataset;original_post=requests.post;original_flush=harness._flush_cache_with_retry;original_metrics=harness.get_cache_tokens_from_metrics;received=[]
+    assert cache_policy in ('flush','block-reuse-disabled','preflushed'),cache_policy
+    if cache_policy!='flush':
+        if cache_policy=='block-reuse-disabled':assert backend=='vllm'and not token_ids,'Only explicitly configured TRT skips reset'
+        else:assert backend=='sglang'and token_ids,'Preflushed idle uses the SGLang text adapter'
+        # The caller either disabled reuse in TRT or flushed before the idle
+        # interval. Do not wake an idle service with an extra reset request.
         def disabled_cache(*args,**kwargs):pass
         harness._flush_cache_with_retry=disabled_cache
+        if cache_policy=='preflushed':harness.get_cache_tokens_from_metrics=lambda *a,**k:None
     texts={tuple(c['input_ids']):c['text']for c in cases}
     harness.get_dataset=lambda *args,**kw:[SimpleNamespace(prompt=c['input_ids'])for c in cases]
     def post(endpoint,*args,**kwargs):
@@ -79,7 +81,7 @@ def measure(url,cases,input_len,output_len,result_filename,run_name,accounting=N
     try:
         measured=harness.run_one_case(url=url,batch_size=len(cases),input_len=input_len,output_len=output_len,temperature=0,ignore_eos=True,return_logprob=False,stream_interval=1,input_len_step_percentage=0,run_name=run_name,result_filename=str(result_filename),tokenizer=None,dataset_name='random-ids',backend=backend,model_name=model_name)
     finally:
-        harness.get_dataset=original_dataset;requests.post=original_post;harness._flush_cache_with_retry=original_flush
+        harness.get_dataset=original_dataset;requests.post=original_post;harness._flush_cache_with_retry=original_flush;harness.get_cache_tokens_from_metrics=original_metrics
     outputs=[[]for _ in cases];output_texts=['']*len(cases);counts=[0]*len(cases);finished=set()
     for line in received:
         if isinstance(line,str):line=line.encode()

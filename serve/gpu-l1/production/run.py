@@ -217,8 +217,10 @@ async def benchmark(batch):
     idle_case=next(c for c in cases if len(c['input_ids'])==128 and len(c['output_ids'])==128)
     batch_result['idle']=[]
     for sample in range(a.idle_samples):
+     import requests
+     await asyncio.to_thread(lambda: requests.post(protocol.BASE_URL+'/flush_cache',timeout=30).raise_for_status())
      await asyncio.sleep(5)
-     row,_=await asyncio.to_thread(measure,protocol.BASE_URL,[idle_case],128,128,run/'idle-harness.jsonl','modelos-idle-text')
+     row,_=await asyncio.to_thread(measure,protocol.BASE_URL,[idle_case],128,128,run/'idle-harness.jsonl','modelos-idle-text',cache_policy='preflushed')
      batch_result['idle'].append(dict(sample=sample,idle_s=5,ttft_ms=row['last_ttft']*1000,latency_ms=row['latency']*1000,token_gate='128/128'))
    functional=cases
    if batch>1 and generic:

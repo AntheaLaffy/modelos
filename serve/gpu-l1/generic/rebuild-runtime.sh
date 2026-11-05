@@ -15,6 +15,12 @@ for name in ['family.json','state-data.h','text-reference.json']:
 for name,target in [('memory.bin',original/'memory.bin'),('capture',original/'capture'),('linux',cache/'linux'),('native',cache/'native')]:
  (root/name).symlink_to(target.resolve())
 PY
+if [ "${MODELOS_OWNER_HTTP:-0}" = 1 ] && [ -z "${MODELOS_NET_STACK:-}" ];then
+ # Build this checkout's locked stack into the immutable runtime. Another
+ # lane's mutable stack output may already speak a newer NIC ABI.
+ bash "$repo/serve/net/build.sh" "$root/net"
+ export MODELOS_NET_STACK="$root/net/net-stack.o"
+fi
 python3 "$repo/serve/gpu-l1/generic/install.py" "$root"
 src=$(readlink -f "$root/linux");out=$(readlink -f "$root/native");nv=${MODELOS_NVIDIA_SOURCE:-/workspaces/src/nvidia-modelos}
 # The serve build cache is protected by build.lock above. Scope an optional
@@ -29,9 +35,9 @@ flags=$(sh "$nv/kernel-open/conftest.sh" clang x86_64 "$src" "$out" build_cflags
 flags+=" -I$out/drivers/modelos-nvidia -I$nv/kernel-open"
 "$src/scripts/config" --file "$out/.config" --set-val NR_CPUS 20
 if [ "${MODELOS_OWNER_HTTP:-0}" = 1 ];then
- "$src/scripts/config" --file "$out/.config" -d NET -d VIRTIO_NET -e MODELOS_POLL_NET -e MODELOS_SERVE
+ "$src/scripts/config" --file "$out/.config" -d NET -d VIRTIO_NET -d VIRTIO_PCI -e MODELOS_POLL_NET -e MODELOS_SERVE
 else
- "$src/scripts/config" --file "$out/.config" -e NET -e INET -e NETDEVICES -e NET_CORE -e VIRTIO_NET -d MODELOS_POLL_NET -e MODELOS_SERVE
+ "$src/scripts/config" --file "$out/.config" -e NET -e INET -e NETDEVICES -e NET_CORE -e VIRTIO_PCI -e VIRTIO_NET -d MODELOS_POLL_NET -e MODELOS_SERVE
 fi
 make -C "$src" O="$out" LLVM=1 olddefconfig
 make -C "$src" O="$out" LLVM=1 -j4 IGNORE_CC_MISMATCH=1 NV_CFLAGS_FROM_CONFTEST="$flags" bzImage vmlinux
