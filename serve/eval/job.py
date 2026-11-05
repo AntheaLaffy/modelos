@@ -55,7 +55,7 @@ def guest(root,side,cold=False):
    boot_started=time.monotonic();deadline=boot_started+90
    while True:
     log=(root/'eval-boot.log').read_text(errors='replace')
-    if'SERVE_READY port=8000'in log:break
+    if ('SERVE_READY port=8000'if role else'TEXT_GATEWAY_READY port=8000')in log:break
     if time.monotonic()>boot_started+15 and 'boot_debug'not in r:r['boot_debug']=vm.qmp('human-monitor-command',{'command-line':'info registers'})
     if vm.poll()is not None or time.monotonic()>deadline:raise RuntimeError('HTTP readiness failed: '+log[-3000:])
     if any(s in log for s in ['ROLE_RUNTIME_ERROR','ROLE_EXCEPTION','M3_BOOT_END status=-','Kernel panic','X64 Exception Type','ROLE_NO_MADT','ROLE_AP_FAILED','ROLE_GPU_IMAGE_ERROR','ROLE_GPU_BOOT_ERROR','ROLE_GPU_OWNER_ERROR']):raise RuntimeError('Boot fault: '+log[-3000:])
