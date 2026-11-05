@@ -163,7 +163,7 @@ static NV_STATUS strata_native_request(struct l1_context *context,const u32 *pro
    }
    i.host=kthread_create(strata_window_host,&i,"strata/gpu-host3");
    if(IS_ERR(i.host)){ret=PTR_ERR(i.host);i.host=NULL;goto out;}
-   kthread_bind(i.host,3);wake_up_process(i.host);
+   unsigned actor=cpumask_last(cpu_online_mask);kthread_bind(i.host,actor);wake_up_process(i.host);
   }
   for(unsigned k=0;k<s->chunks;k++){
    const struct state_chunk *chunk=&strata_window_chunks[s->first+k];

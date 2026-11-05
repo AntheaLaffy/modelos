@@ -93,7 +93,7 @@ async def gate(a,engine,service,tok):
  deadline=time.monotonic()+5
  while len(engine.records)<2 and time.monotonic()<deadline:await asyncio.sleep(.01)
  assert len(engine.records)==2 and all(r['complete'] and r['input_ids']==reference['input_ids'] and r['output_ids']==reference['output_ids'] for r in engine.records),engine.records
- result=dict(returncode=0,output_ids_matched=32,requests_retired=2,records=engine.records,client=client,boundary='production Strata HTTP/SSE over TCP, external production tokenizer/chat template/handler; common SGLang client; IQ3_S/IQ4_NL, 32768 MiB, serialized C1, repeated 64/16; ring-0 CPU/GPU, full prompt, greedy, no MTP/adaptive placement; functional gate, no performance claim')
+ result=dict(returncode=0,output_ids_matched=32,requests_retired=2,records=engine.records,client=client,boundary='DIAGNOSTIC legacy guest, excluded from plan v2 final tables; production Strata HTTP/SSE over TCP, external production tokenizer/chat template/handler; common SGLang client; IQ3_S/IQ4_NL, 32768 MiB, serialized C1, repeated 64/16; ring-0 CPU/GPU, full prompt, greedy, no MTP/adaptive placement; functional gate, no performance claim')
  if a.shape:
   length,budget,clients=map(int,a.shape.split('/'));items=bench.text_prompts(tok,length,clients,8,service);start_index=len(engine.records)
   async def one(item):
@@ -105,7 +105,7 @@ async def gate(a,engine,service,tok):
   assert sorted(tuple(r['input_ids']) for r in records)==sorted(tuple(item['input_ids']) for item in items)
   elapsed=max(r['start_time']+r['latency'] for r in results)-min(r['start_time'] for r in results)
   first=statistics.mean(r['token_ns'][0]-r['begin_ns'] for r in records)/1e9
-  result['matrix']=dict(prompt_tokens=length,output_tokens_each=budget,clients=clients,output_tok_s=clients*budget/elapsed,http_input_tok_s=clients*length/elapsed,input_tok_s_to_first_native_token=length/first,ttft_p50_s=statistics.median(r['ttft'] for r in results),ttft_max_s=max(r['ttft'] for r in results),cohort_elapsed_s=elapsed,records=records,client=results,boundary='ModelOS native Strata IQ3_S/IQ4_NL; 32768 MiB, four vCPUs/two production CPU workers; production HTTP/SSE and tokenization in external gateway; common SGLang client; serial T1, greedy, no MTP/adaptive placement; actual output-ID count gate; input-to-first-native-token includes reset, binary TCP and first output, not pure GPU prefill')
+  result['matrix']=dict(prompt_tokens=length,output_tokens_each=budget,clients=clients,output_tok_s=clients*budget/elapsed,http_input_tok_s=clients*length/elapsed,input_tok_s_to_first_native_token=length/first,ttft_p50_s=statistics.median(r['ttft'] for r in results),ttft_max_s=max(r['ttft'] for r in results),cohort_elapsed_s=elapsed,records=records,client=results,boundary='DIAGNOSTIC legacy guest, excluded from plan v2 final tables; ModelOS native Strata IQ3_S/IQ4_NL; 32768 MiB, guest/worker counts recorded by the wrapper; production HTTP/SSE and tokenization in external gateway; common SGLang client; serial T1, greedy, no MTP/adaptive placement; actual output-ID count gate; input-to-first-native-token includes reset, binary TCP and first output, not pure GPU prefill')
   result['requests_retired']+=clients
  return result
 def main():

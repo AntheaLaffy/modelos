@@ -73,7 +73,7 @@ close:
 static NV_STATUS strata_native_tcp_prepare(struct l1_context *context)
 {
  strata_tcp_context=*context;smp_store_release(&strata_tcp_live,true);
- struct task_struct *task=kthread_run(strata_tcp_main,NULL,"strata/tcp");
+ struct task_struct *task=kthread_create(strata_tcp_main,NULL,"strata/tcp");
  if(IS_ERR(task)){smp_store_release(&strata_tcp_live,false);return NV_ERR_INSUFFICIENT_RESOURCES;}
- return NV_OK;
+ kthread_bind(task,cpumask_last(cpu_online_mask));wake_up_process(task);return NV_OK;
 }

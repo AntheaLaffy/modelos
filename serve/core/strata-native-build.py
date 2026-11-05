@@ -1,9 +1,15 @@
 #!/usr/bin/env python3
 """Build the existing native RM bootstrap with reference-backed restore."""
-import argparse,fcntl,json,os,shutil,subprocess
+import argparse,atexit,fcntl,json,os,shutil,subprocess
 from pathlib import Path
-p=argparse.ArgumentParser(description=__doc__);p.add_argument('--run',type=Path,required=True);p.add_argument('--build-root',type=Path,default=Path('/workspaces/build/core-strata/native-restore'));p.add_argument('--channels',action='store_true');p.add_argument('--cpu-banks',action='store_true');p.add_argument('--dispatch-cpu',action='store_true');p.add_argument('--dispatch-plan',action='store_true');p.add_argument('--graph-window',action='store_true');p.add_argument('--ple-disk',action='store_true');p.add_argument('--decode-loop',action='store_true');p.add_argument('--full-prompt',action='store_true');p.add_argument('--tcp',action='store_true');p.add_argument('--high-res-timers',action='store_true');a=p.parse_args();a.full_prompt=a.full_prompt or a.tcp;a.decode_loop=a.decode_loop or a.full_prompt;a.ple_disk=a.ple_disk or a.decode_loop;a.graph_window=a.graph_window or a.ple_disk;a.channels=a.channels or a.graph_window;a.dispatch_cpu=a.dispatch_cpu or a.dispatch_plan or a.graph_window;a.cpu_banks=a.cpu_banks or a.dispatch_cpu
+p=argparse.ArgumentParser(description=__doc__);p.add_argument('--run',type=Path,required=True);p.add_argument('--build-root',type=Path,default=Path('/workspaces/build/core-strata/native-restore'));p.add_argument('--channels',action='store_true');p.add_argument('--cpu-banks',action='store_true');p.add_argument('--dispatch-cpu',action='store_true');p.add_argument('--dispatch-plan',action='store_true');p.add_argument('--graph-window',action='store_true');p.add_argument('--ple-disk',action='store_true');p.add_argument('--decode-loop',action='store_true');p.add_argument('--full-prompt',action='store_true');p.add_argument('--tcp',action='store_true');p.add_argument('--high-res-timers',action='store_true');p.add_argument('--end-marker',type=Path);a=p.parse_args();a.full_prompt=a.full_prompt or a.tcp;a.decode_loop=a.decode_loop or a.full_prompt;a.ple_disk=a.ple_disk or a.decode_loop;a.graph_window=a.graph_window or a.ple_disk;a.channels=a.channels or a.graph_window;a.dispatch_cpu=a.dispatch_cpu or a.dispatch_plan or a.graph_window;a.cpu_banks=a.cpu_banks or a.dispatch_cpu
 repo=Path(__file__).resolve().parents[2];state=Path('/workspaces/build/core-strata');root=a.build_root.resolve();assert root.is_relative_to(state)
+build_ok=False
+if a.end_marker:
+ assert a.end_marker.resolve().is_relative_to(state/'jobs') and not a.end_marker.exists()
+ def finish_build():
+  temporary=a.end_marker.with_suffix('.new');temporary.write_text(json.dumps(dict(returncode=0 if build_ok else 1,build_root=str(root)))+'\n');temporary.replace(a.end_marker)
+ atexit.register(finish_build)
 assert a.run.resolve().is_relative_to(state/'runs');root.mkdir(exist_ok=True)
 plan=json.loads((a.run/'capture/native-plan.json').read_text());raw=Path(plan['raw'])
 if a.graph_window:
@@ -83,7 +89,7 @@ with (state/'cpu-build.lock').open('a') as lock:
  shutil.copyfile(root/'strata-files-data.h',target/'strata-files-data.h')
  for name in ['strata-image.h','strata-storage.h','strata-recorded-hash.h']:shutil.copyfile(src/'init/modelos_strata'/name,target/name)
  subprocess.run(['python3',str(repo/'serve/core/strata-tcp-install.py'),str(src)]+(['--tcp'] if a.tcp else []),check=True)
- subprocess.run([str(src/'scripts/config'),'--file',str(out/'.config'),'-e' if a.tcp else '-d','MODELOS_STRATA_TCP','-e' if a.high_res_timers else '-d','HIGH_RES_TIMERS'],check=True)
+ subprocess.run([str(src/'scripts/config'),'--file',str(out/'.config'),'-e' if a.tcp else '-d','MODELOS_STRATA_TCP','-e' if a.high_res_timers else '-d','HIGH_RES_TIMERS','--set-val','NR_CPUS','20'],check=True)
  subprocess.run([str(src/'scripts/config'),'--file',str(out/'.config'),'-d','BLOCK','-d','BLK_DEV','-e','VIRTIO','-e','VIRTIO_PCI','-d','VIRTIO_BLK','-e','MODELOS_STRATA_STORAGE','-e' if a.cpu_banks else '-d','MODELOS_STRATA_CPU','-e' if a.dispatch_cpu else '-d','MODELOS_STRATA_DISPATCH','-e' if a.ple_disk else '-d','MODELOS_STRATA_PLE'],check=True)
  script=(repo/'serve/kernels/build-state-image.sh').read_text()
  script=script.replace('cd "$(dirname "$0")/../.."','cd '+str(repo))
@@ -103,3 +109,5 @@ with (state/'cpu-build.lock').open('a') as lock:
  (root/'restore.json').write_text(json.dumps(dict(raw=str(raw),indices=str(root/'page-indices.bin'),memory_mib=32768,
    channels=a.channels,cpu_banks=a.cpu_banks,dispatch_cpu=a.dispatch_cpu,dispatch_plan=a.dispatch_plan,graph_window=a.graph_window,ple_disk=a.ple_disk,decode_loop=a.decode_loop,full_prompt=a.full_prompt,tcp=a.tcp,high_res_timers=a.high_res_timers,boundary=('native serialized Strata token-ID TCP; IQ3_S/IQ4_NL, 32768 MiB, full prompt, greedy T1, frozen placement, no MTP; external production HTTP/tokenizer frontend has a separate gate' if a.tcp else 'native Strata full-prompt token-ID pipe; IQ3_S/IQ4_NL, 32768 MiB, greedy T1, frozen placement, no MTP or TCP; output-reference gate separate' if a.full_prompt else 'copied source Strata IQ3_S verify graph, 32768 MiB, captured graph-input rows, live ring-0 CPU routing/plan; PLE adapter selected explicitly, no prefill/TCP/request-token gate' if a.graph_window else 'native RM fixed-VA memory, optional production channels and Image-bound production CPU jobs/plan publication; no GPU compute submission, TCP or LLM token gate')))+'\n')
  print('STRATA_NATIVE_RESTORE_BUILT',root,flush=True)
+
+build_ok=True

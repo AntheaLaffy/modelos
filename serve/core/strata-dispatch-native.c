@@ -130,9 +130,15 @@ int mos_strata_dispatch_kernel_start(struct mos_strata_tier_instance *instance,
 {
 	struct mos_strata_dispatch_kernel *owner;
 	u64 hidden=0,ff=0;
-	unsigned int i,cpus[2]={1,2};
+	unsigned int i,nworkers=0,cpus[32],actor=nr_cpu_ids;
 	int ret=-ENOMEM;
 	if (!instance || !instance->image || !result || current->mm || !cpu_online(0)) return -EINVAL;
+	/* CPU 0 runs the production coordinator; the last online CPU handles
+	 * GPU doorbells/transport. Every intervening CPU is a pinned math worker.
+	 * Under plan v2's offload guest this binds workers to CPUs 1..18. */
+	for_each_online_cpu(i)actor=i;
+	for_each_online_cpu(i)if(i && i!=actor){if(nworkers==ARRAY_SIZE(cpus))return -E2BIG;cpus[nworkers++]=i;}
+	if(!nworkers)return -EINVAL;
 	owner=kzalloc(sizeof(*owner),GFP_KERNEL);if (!owner) return -ENOMEM;
 	mutex_init(&owner->lock);init_waitqueue_head(&owner->wait);init_completion(&owner->done);
 	owner->instance=instance;
@@ -152,12 +158,13 @@ int mos_strata_dispatch_kernel_start(struct mos_strata_tier_instance *instance,
 		w->hidden_q8=kvzalloc(8*hidden,GFP_KERNEL);w->hidden_f32=kvzalloc(8*ff,GFP_KERNEL);
 		if (!w->hidden_q8 || !w->hidden_f32) goto fail;
 	}
-	ret=mos_strata_cpu_pool_start(cpus,2,&owner->pool);if (ret) goto fail;
+	ret=mos_strata_cpu_pool_start(cpus,nworkers,&owner->pool);if (ret) goto fail;
 	owner->task=kthread_create(mos_dispatch_thread,owner,"strata/host0");
 	if (IS_ERR(owner->task)) {ret=PTR_ERR(owner->task);owner->task=NULL;goto fail;}
 	kthread_bind(owner->task,0);wake_up_process(owner->task);
 	mutex_lock(&owner->lock);ret=mos_dispatch_command(owner,1);mutex_unlock(&owner->lock);
 	if (ret) goto fail;
+	pr_info("STRATA_CPU_BIND coordinator=0 actor=%u expert_workers=%u online_vcpus=%u cpl=0 mm=none\n",actor,nworkers,num_online_cpus());
 	*result=owner;return 0;
 fail:
 	mos_strata_dispatch_kernel_stop(owner);return ret;

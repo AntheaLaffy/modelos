@@ -1,5 +1,10 @@
 # Strata baseline — resident-expert target
 
+**Diagnostic history, excluded from plan v2 final tables.** The frozen setup,
+boundary and order are in [the coordinator's plan](plan.md). All earlier rows
+below guide implementation and must be rerun with the shared launcher, quiet
+host and in-ModelOS HTTP/tokenizer before final tables.
+
 Completed HTTP rows use packaged Strata 0.1.45.3 (`586dc5e`), stock Linux
 6.12.113/NVIDIA 615.78.08, RTX 5090, 24 vCPUs. NVFP4 rows use GPTQ
 NVFP4 experts/native dense/FP8 PLE; IQ3_S rows use public mixed IQ3_S
@@ -342,3 +347,32 @@ on ModelOS. The same high-resolution-timer correction is queued at 128/128 C1
 with an independent build root and unchanged production compute/placement.
 All three first HTTP rows are now measured; production prefill/batching/MTP
 and reader/CPU parity still require implementation and measurement.
+
+Timer diagnostic, unchanged IQ3_S/IQ4_NL compute/placement: 32768 MiB,
+128/128 C1, four unpinned legacy vCPUs, two pinned expert workers, serialized
+T1, no MTP or prefix reuse, production HTTP/tokenizer on the host gateway and
+the common SGLang client. Both observations below follow the host udev-loop
+removal. Each first passes 32/32 exact IDs on repeated 64/16 Requests, then
+checks all 128 actual output IDs in the measurement Request.
+
+| Legacy diagnostic | Output tok/s | TTFT s | Request s | Host doorbell wait s | CPU dispatch s | PLE gather s |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| High-resolution timers off, 250-Hz tick | 2.449 | 26.367 | 52.271 | 39.893 | 8.949 | 2.439 |
+| High-resolution timers on | 15.544 | 3.469 | 8.235 | 1.535 | 5.614 | 0.926 |
+
+The timer-only diagnostic improves 6.35x in this single pair. This is a
+configuration correction available on Linux, not an OS gain or a production
+comparison under plan v2. The intervals overlap; GPU-active time remains
+unmeasured. The earlier 122.739 tok/s packaged-Strata row is also diagnostic
+history under a different CPU setup, not a frozen-setup comparison.
+
+The native build now admits twenty CPUs, reserves CPU 0 for the coordinator
+and the last online CPU for transport/doorbells, and binds the other online
+CPUs as expert workers (1..18 in the frozen offload guest). Existing production
+math and epoch/claim code are unchanged. Whole-expert tasks still limit
+parallelism; production row-phase scheduling remains to migrate. The native
+controller can use the shared evaluation launcher directly for its frozen
+offload topology, tap/vhost path and client affinity. A twenty-vCPU diagnostic
+is queued after its CPU-only build. It remains ineligible for final tables
+because HTTP/tokenization still run in the external gateway. Chunked prefill,
+MTP, batching and in-ModelOS HTTP remain outstanding.
