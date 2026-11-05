@@ -30,6 +30,9 @@ def compile(tape,out,full=False,peer=None,skip_3d=False,literal_reads=False,faul
   surface_left=[(a,d)for s,t,a,k,d in records(tape)if k==34]
   surface_right=[(a,d)for s,t,a,k,d in records(peer)if k==34]
   assert surface_left==surface_right,'Untyped varying physical GPU surface writes'
+  sys_left=[(a,d)for s,t,a,k,d in records(tape)if k==37]
+  sys_right=[(a,d)for s,t,a,k,d in records(peer)if k==37]
+  assert sys_left==sys_right,'Untyped varying physical SYS surface writes'
  snapshots=[(a,d)for s,t,a,k,d in records(tape)if k==22]
  peer_snapshots=[(a,d)for s,t,a,k,d in records(peer)if k==22]if peer else[]
  assert len(snapshots)==len(peer_snapshots)
@@ -88,7 +91,7 @@ def compile(tape,out,full=False,peer=None,skip_3d=False,literal_reads=False,faul
     va,pa=struct.unpack('<QQ',d);pages[va]=pa;continue
    if k==11 and b'before-fsp'in d:booted=True
    if k==11 and d==b'ready-to-submit'and full:flush();op(8);break
-   if k in (4,5,7,15,16,17,18,20,22,26,28,29,32,33,34,1,9,2,10):flush()
+   if k in (4,5,7,15,16,17,18,20,22,26,28,29,32,33,34,37,1,9,2,10):flush()
    if k==4:
     v,=struct.unpack('<I',d)
     if full and transport and a in{0x110c00,0x110c04,0x110c80,0x110c84}:continue
@@ -118,6 +121,7 @@ def compile(tape,out,full=False,peer=None,skip_3d=False,literal_reads=False,faul
    elif k==32:op(13,a,0,d)
    elif k==33 and root_peer.get(a)==d:op(22,a,0,d)
    elif k==34:op(23,a,0,d)
+   elif k==37:op(13,a,0,d)
    elif k==20:
     if store_index in changed_stores:
      assert len(d)==4,('untyped varying store',store_index,len(d))

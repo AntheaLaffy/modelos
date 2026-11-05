@@ -157,4 +157,28 @@ extern void modelos_m3_surface_write(void *, unsigned long long, const void *, u
   anchor='''    memmgrMemEndTransfer(pMemoryManager, &surf, sizeOfEntries, transferFlags);''';assert s.count(anchor)==1
   s=s.replace(anchor,'''    modelos_m3_surface_write(pMemDesc, surf.offset, pIter->pMap, sizeOfEntries);
 '''+anchor);p.write_text(s)
+ p=nv/'src/nvidia/src/kernel/gpu/mem_mgr/mem_utils.c';s=p.read_text()
+ if 'M3 explicit SYS page-table inputs'not in s:
+  s+='''
+/* M3 explicit SYS page-table inputs; generic SYS transfers are not snapshots. */
+void modelos_m3_page_table_write(void *descriptor, unsigned long long offset,
+                                 const void *data, unsigned long long bytes)
+{
+    MEMORY_DESCRIPTOR *desc = descriptor;
+    if (memdescGetAddressSpace(desc) == ADDR_FBMEM) {
+        modelos_m3_surface_write(descriptor, offset, data, bytes);
+        return;
+    }
+    if (memdescGetAddressSpace(desc) != ADDR_SYSMEM) return;
+    for (NvU64 off = 0; off < bytes;) {
+        NvU64 count = NV_MIN(bytes - off, 4096 - ((offset + off) & 4095));
+        l2_record(37, memdescGetPhysAddr(desc, AT_GPU, offset + off),
+                  (const NvU8 *)data + off, (unsigned)count);
+        off += count;
+    }
+}
+'''
+ p.write_text(s)
+ from pte_capture import extend as extend_pt
+ extend_pt(nv)
 if __name__=='__main__':extend(Path('/workspaces/hw/m3/linux'),Path('/workspaces/hw/m3/driver'))

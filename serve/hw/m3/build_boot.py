@@ -11,7 +11,7 @@ from cubin import generate
 HERE=Path(__file__).resolve().parent;B=Path('/workspaces/hw/m3');SRC=B/'linux';OUT=B/'boot-build'
 result=dict(pass_=False,start=time.time(),role='RM-free first GSP event diagnostic',checkpoint_a=False)
 try:
- parser=argparse.ArgumentParser();parser.add_argument('--full',action='store_true');parser.add_argument('--skip-3d-warmup',action='store_true');parser.add_argument('--literal-reads',action='store_true');parser.add_argument('--fault-capture',choices=['physical','unbuffered']);parser.add_argument('--capture',type=Path,default=Path('/workspaces/hw/m3-capture-r5'));args=parser.parse_args()
+ parser=argparse.ArgumentParser();parser.add_argument('--full',action='store_true');parser.add_argument('--skip-3d-warmup',action='store_true');parser.add_argument('--literal-reads',action='store_true');parser.add_argument('--fault-capture',choices=['physical','unbuffered']);parser.add_argument('--capture',type=Path,default=Path('/workspaces/hw/m3-leaf-write-r2/capture'));args=parser.parse_args()
  result['full_protocol']=args.full
  result['fault_capture']=args.fault_capture
  OUT.mkdir(exist_ok=True);plan=B/'boot-plan.bin';result['plan']=compile(args.capture/'a/tape.bin',plan,args.full,args.capture/'b/tape.bin',args.skip_3d_warmup,args.literal_reads,args.fault_capture)
