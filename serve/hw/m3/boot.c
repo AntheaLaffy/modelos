@@ -73,7 +73,10 @@ static int vram_write(u64 physical,const u8 *data,u32 bytes)
  for(u32 off=0;off<bytes;){
   u64 pa=physical+off;u32 n=min_t(u32,bytes-off,65536-(pa&65535));
   writel(pa>>16,bar+0x10fd40);readl(bar+0x10fd40);
-  memcpy_toio(bar+0x700000+(pa&65535),data+off,n);wmb();readl(bar+0x10fd40);off+=n;
+  memcpy_toio(bar+0x700000+(pa&65535),data+off,n);wmb();
+  /* kbusFlushSingle_GV100: PRAMIN writes redirect to the FB path. A
+   * selector-register read does not flush that path; read PRAMIN itself. */
+  readl(bar+0x700000);off+=n;
  }
  writel(saved,bar+0x10fd40);readl(bar+0x10fd40);return 0;
 }

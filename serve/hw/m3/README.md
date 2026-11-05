@@ -19,8 +19,8 @@ using the shared small launcher (8 pinned vCPUs,32768MiB,tap/vhost).
 | MMU fault at first GR | Buffer0 GET0,PUT1 | All129 pre-send checks matched native PUT0 |
 | Native MMU fault ring | PUT0 at all195 outbound boundaries, both boots | Full-RM producer;32/32 cubin words each |
 | First GR fault, unbuffered diagnostic | VA0x120357000,instance0x7e6a99000,INFO0x80100500 | VALID1,PDE fault,virtual read;fault ring disabled only for diagnosis |
-| Fault root entry | Native0x7e6aa0012;replay0 | Same physical0x7e6aa1000;native before/after firstGR,both boots |
-| First root divergence | Boundary125,after124 sends/140 replies | Before COPY_SERVER_RESERVED_PDES;VAS allocation already returned |
+| Physical surface CPU writes | 322 records,490552B;identical pair | Actual CPU transfer/PTE inputs,not VRAM observations |
+| Fault root after surface replay | Matches native through boundary129 | Same physical0x7e6aa1000;firstGR still faults |
 | GPU after failed consumer | Vendor0x10de;fresh CUDA health passes | No host recovery requested |
 
 The current producer pair is /workspaces/hw/m3-capture-r5. Firmware, raw tapes,
@@ -148,6 +148,12 @@ end, as kind34 GPU physical address/data records. The two producer streams
 must match exactly. The no-RM consumer applies them through a bounded PRAMIN
 writer that restores the selector. No observed VRAM contents become writes;
 the inputs come from CPU requests to the memory transfer/PTE layer.
+The producer pair recorded322 identical physical writes totaling490552B.
+Their replay removes the root mismatch through boundary129, but first GR
+still faults and144 replies are verified. The PRAMIN writer now flushes via
+an actual PRAMIN read, per `kbusFlushSingle_GV100`; reading the selector alone
+does not flush redirected FB writes. The next diagnostic keeps the valid
+unbuffered fault path to inspect which lower directory still differs.
 
 Class0xce97 consumed its request (TX head/tail173) but did not reply; neither
 mapped CPU stores nor an invalidate fence resolved it. Omitting its internal
