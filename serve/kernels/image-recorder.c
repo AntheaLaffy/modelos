@@ -456,7 +456,7 @@ static void image_dma_checkpoint(uint64_t seq)
     /* Capture GPU-written host fences before the observer submits any CUDA
      * work. The ordinary full snapshot below is taken after its DMA copies.
      * Keep both endpoints: observer work must not qualify a production fence. */
-    for(unsigned i=0;i<8192;i++)if(maps[i].p && maps[i].id<8193 &&
+    for(unsigned i=0;getenv("MODELOS_IMAGE_HOST_ENTRY") && i<8192;i++)if(maps[i].p && maps[i].id<8193 &&
         image_host_maps[maps[i].id] && (maps[i].prot&PROT_READ)){
         struct mapping *m=&maps[i];unsigned device=0;
         for(unsigned j=0;j<image_allocation_count;j++)if(image_allocations[j].active &&

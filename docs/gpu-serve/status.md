@@ -110,6 +110,8 @@ final state with that entry observation, retaining the full DMA/BAR snapshots
 for all other state. The fresh capture passes its original-worker builder gate
 (12 scoped tokens, BF16 B1, guest-loopback ID HTTP/SSE, no tokenizer), but the
 suspect counter already changes before observer DMA. DMA is not its cause.
+The additional host-entry snapshot remains opt-in (`MODELOS_IMAGE_HOST_ENTRY`)
+to avoid growing ordinary recordings after that diagnosis.
 Tracing captured QMD-v5 dependency pointers places the suspect descriptor
 outside the submitted graph entry's DAG, while the retained graph
 terminal is inside it. Family compilation now qualifies retained completion
