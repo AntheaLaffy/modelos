@@ -329,6 +329,20 @@ def run(job):
                     row = json.loads((root / "done.json").read_text())
                     r["guests"].append(row)
                     if code or not row["pass_"]:
+                        if side != "cpu" and row.get("vendor_after") != "0xffff":
+                            from serve.eval.health import health, HealthSetupError
+
+                            try:
+                                r["health"] = health(job)
+                            except HealthSetupError as error:
+                                r["health_not_run"] = str(error)
+                            except Exception as error:
+                                r["health_error"] = repr(error)
+                                STOP.write_text(
+                                    "ModelOS stock CUDA health failed; last guest "
+                                    + str(root)
+                                    + "\n"
+                                )
                         raise RuntimeError(row.get("error", "guest failed"))
                     if row.get("vendor_after") == "0xffff":
                         raise RuntimeError("Real vendor ffff")
