@@ -168,6 +168,8 @@ cite the best on-top version and record what it needed, what it still pays and w
 closed libcuda, driver ABI, kernel, or process lifetime. tinygrad's user-space driver is not a counterexample to this, since it
 discards the vendor stack; it only questions whether ring 0 is required. Counterexamples where on top was easy, such as Prism, are reported.
 
+**The setup, baselines, boundary, paper outline and work order are now fixed in [the plan](osdi/plan.md) (quote 92); where this section differs, the plan governs.**
+
 **Baselines and what counts (quote 88).** Target: stock SGLang 0.5.23 at the one boundary, with the graph limit raised at B64 because its default is 3x
 slower there and stock can use the same setting; vLLM and TensorRT-LLM to be added. The comparison is of complete requests, and results lead with these
 production systems (quote 90). The same kernels and Rust service on Linux is our own construction and already contains much of the project's work, so it is an
