@@ -24,6 +24,9 @@ def compile(tape,out,full=False,peer=None,skip_3d=False,literal_reads=False,faul
   for i,(a,b)in enumerate(zip(left,right)):
    assert a[0]==b[0]and len(a[1])==len(b[1])
    if a!=b:changed_stores.add(i)
+  gpu_left=[(a,d)for s,t,a,k,d in records(tape)if k==32]
+  gpu_right=[(a,d)for s,t,a,k,d in records(peer)if k==32]
+  assert gpu_left==gpu_right,'Untyped varying GPU BAR bulk stores'
  snapshots=[(a,d)for s,t,a,k,d in records(tape)if k==22]
  peer_snapshots=[(a,d)for s,t,a,k,d in records(peer)if k==22]if peer else[]
  assert len(snapshots)==len(peer_snapshots)
@@ -81,7 +84,7 @@ def compile(tape,out,full=False,peer=None,skip_3d=False,literal_reads=False,faul
     va,pa=struct.unpack('<QQ',d);pages[va]=pa;continue
    if k==11 and b'before-fsp'in d:booted=True
    if k==11 and d==b'ready-to-submit'and full:flush();op(8);break
-   if k in (4,5,7,15,16,17,18,20,22,26,28,29,1,9,2,10):flush()
+   if k in (4,5,7,15,16,17,18,20,22,26,28,29,32,1,9,2,10):flush()
    if k==4:
     v,=struct.unpack('<I',d)
     if full and transport and a in{0x110c00,0x110c04,0x110c80,0x110c84}:continue
@@ -108,6 +111,7 @@ def compile(tape,out,full=False,peer=None,skip_3d=False,literal_reads=False,faul
     if len(d)==4 and a>=0x80000000 and a-0x80000000 in TIMERS:clock[a-0x80000000]=struct.unpack('<I',d)[0]
     op(19,a,len(d))
    elif k==29:op(20,a,0,d)
+   elif k==32:op(13,a,0,d)
    elif k==20:
     if store_index in changed_stores:
      assert len(d)==4,('untyped varying store',store_index,len(d))

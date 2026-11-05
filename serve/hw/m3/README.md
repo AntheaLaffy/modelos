@@ -19,7 +19,7 @@ using the shared small launcher (8 pinned vCPUs,32768MiB,tap/vhost).
 | MMU fault at first GR | Buffer0 GET0,PUT1 | All129 pre-send checks matched native PUT0 |
 | Native MMU fault ring | PUT0 at all195 outbound boundaries, both boots | Full-RM producer;32/32 cubin words each |
 | First GR fault, unbuffered diagnostic | VA0x120357000,instance0x7e6a99000,INFO0x80100500 | VALID1,PDE fault,virtual read;fault ring disabled only for diagnosis |
-| Fault instance roots | Base andSC0 both point to0x7e6aa1000;entry0 is0 | Read-only post-failure PRAMIN walk |
+| Fault root entry | Native0x7e6aa0012;replay0 | Same physical0x7e6aa1000;native before/after firstGR,both boots |
 | GPU after failed consumer | Vendor0x10de;fresh CUDA health passes | No host recovery requested |
 
 The current producer pair is /workspaces/hw/m3-capture-r5. Firmware, raw tapes,
@@ -120,6 +120,13 @@ the failing instance and PDB at boundaries129–131, before and after its first
 GR allocation. These kind30/31 records are inspection only; neither compiler
 nor replay writes them back. Native conformance is checked before calling a
 zero PRAMIN entry a missing GPU mapping.
+Both native boots have entry0x7e6aa0012 at0x7e6aa1000 before and after the
+first GR allocation, confirming the consumer differs. The recorder missed
+bulk `portMemCopy/Set` stores into internal BAR2/PRAMIN mappings that never
+register through `memdescMapOld`. Kind32 now records actual CPU-written bytes
+using physical BAR identity; the compiler requires identical address/data
+streams in both producer boots before admitting them. Kind30 observations
+remain read-only and never become replay inputs. The cubin gate is pending.
 
 Class0xce97 consumed its request (TX head/tail173) but did not reply; neither
 mapped CPU stores nor an invalidate fence resolved it. Omitting its internal

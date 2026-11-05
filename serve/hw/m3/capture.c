@@ -158,7 +158,19 @@ void modelos_m3_fb_unmap(void *cpu)
 void modelos_m3_cpu_write(void *p,unsigned long long bytes)
 {
  unsigned long f;u64 size=0;bool fb=false;unsigned long address=(unsigned long)p;
- if(!ready||READ_ONCE(frozen)||(!READ_ONCE(after_boot_snapshot)&&!READ_ONCE(have_fb)))return;
+ if(!ready||READ_ONCE(frozen))return;
+ /* Internal BAR2/PRAMIN transfers do not necessarily call memdescMapOld,
+  * so they are absent from mappings[]. Observe the actual bulk CPU store
+  * by physical PCI BAR identity, including transfers before FSP starts. */
+ if(bytes&&gpu_io(mapped_physical(p),1)){
+  for(u64 off=0;off<bytes;){
+   u64 pa=mapped_physical((char*)p+off),n=min_t(u64,bytes-off,PAGE_SIZE-offset_in_page((char*)p+off));
+   if(!gpu_io(pa,n)){pr_err("M3_GPU_BULK_RANGE physical=%llx bytes=%llu\n",pa,n);return;}
+   l2_record(32,pa,(char*)p+off,n);off+=n;
+  }
+  return;
+ }
+ if(!READ_ONCE(after_boot_snapshot)&&!READ_ONCE(have_fb))return;
  spin_lock_irqsave(&tape_lock,f);
  for(unsigned i=0;i<ARRAY_SIZE(mappings);i++){
   unsigned long base=(unsigned long)mappings[i].cpu;
