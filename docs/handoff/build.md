@@ -38,3 +38,15 @@ design and plan files match the coordinator's `origin/main` byte for byte.
 Repo still needs to format its inherited `tools/host_client.py` and
 `tools/test_system.py` (Ruff check passes; format --check identifies these two).
 The root dispatcher is formatted. No repo-owned test code was edited by trim.
+
+## Retired runtime paths available as test evidence
+
+The old ModelOS `serve/core` threaded transport, generic/production service
+installers, multi-image RM activation, and Strata kthread/window/page/TCP
+runtime sources are now archived in `experiments/pre-one-system/serve`.
+Baseline SGLang/vLLM/CRIU and Strata harnesses stay; only multi baseline health
+imports point to the extracted helper. Kernel/test-role*.py and remaining
+per-lane test/job scripts are still present for repo's check migration, then
+must be removed; historical runtime sources can be read from the archive.
+Do not rebuild a second profile to preserve a component check: port it to the
+same image or its existing host/component unit boundary.

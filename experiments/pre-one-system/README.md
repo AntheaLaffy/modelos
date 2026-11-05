@@ -36,3 +36,10 @@ Coordinator-owned design links require targeted reconciliation by the coordinato
 - Target OS wins the conflict with handoffs proposing to keep old ModelOS
   native controls until M5 parity: they are historical evidence now, not
   supported parallel service images. M5 lands back on this one system.
+
+- `serve/core/strata-native-*` service wrappers, old window executor, page
+  allocator and Linux CPU kthread/FPU worker pools are superseded ModelOS
+  runtime paths. Their standalone image/TCP/timer builders are not supported.
+  Production CPU math, typed capture/compilers, `strata-dispatch-role` and the
+  stock-Linux Strata baseline harness remain. Full-model offload is M5 work;
+  there is no parallel old ModelOS offload image pending that work.
