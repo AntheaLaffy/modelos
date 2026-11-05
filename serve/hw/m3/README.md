@@ -88,3 +88,14 @@ The first update attempt stopped before writing: QEMU's frozen conventional
 PCI topology exposes no PCIe capability in the guest list. The adapter's
 published GH100 config layout uses device-control offset0x68 directly; use
 that offset, as RM does, and verify the live0x92068 alias afterwards.
+
+One subsequent job never acquired gpu.lock: its separately launched CPU
+build disappeared when the interactive session ended, and the external
+marker wait timed out after1800s. The detached queue controller now owns
+the CPU build as a child, with a600s limit and build.log in its local run
+directory, before asking for gpu.lock. No new GPU result came from that job.
+
+Quote101 changes the scope after boot: fixed physical addresses are only a
+bring-up recording mechanism. Serving must allocate/move/free model objects
+through memory.rs at run time, update GPU page tables, and retain a typed
+GSP path where required. An initial captured placement is not the final API.

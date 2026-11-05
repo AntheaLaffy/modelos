@@ -33,10 +33,12 @@ def guest(root):
 def run(job):
  r=dict(pass_=False,start=time.time(),diagnostic=True,checkpoint_a=False)
  try:
-  deadline=time.monotonic()+1800
-  while not BUILD.exists():
-   if time.monotonic()>deadline:raise TimeoutError('CPU no-RM build')
-   time.sleep(.5)
+  # The detached queue controller owns this CPU child. An interactive exec
+  # session may be torn down when the lane yields, so never depend on one
+  # to finish a build and eventually create a marker. No GPU lock is held.
+  BUILD.unlink(missing_ok=True)
+  with(job/'build.log').open('wb')as log:
+   subprocess.run(['taskset','-c','20-23',sys.executable,str(HERE/'build_boot.py'),'--full'],stdout=log,stderr=subprocess.STDOUT,check=True,timeout=600)
   assert json.loads(BUILD.read_text())['pass_'],'No-RM CPU build failed'
   subprocess.run(['flock','/workspaces/gpu.lock',sys.executable,str(HERE/'boot_run.py'),'guest',str(job/'guest')],check=True)
   row=json.loads((job/'guest/done.json').read_text());r['guest']=row
