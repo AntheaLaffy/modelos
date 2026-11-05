@@ -26,7 +26,9 @@ CRIU = TOOLS / 'source/criu/criu'
 PLUGINS = TOOLS / 'root/usr/libexec/criu'
 CHECKPOINT = TOOLS / 'root/usr/bin/cuda-checkpoint'
 MODEL = ROOT / 'linux-disk-model/hf'
-IMAGES = ROOT / 'linux-disk-model/checkpoint'
+# Untimed creation stays on this lane's network volume. The shared timing
+# disk is read-only; a following job stages this dump into its one raw file.
+IMAGES = RUN / 'checkpoint'
 
 
 def module(name, filename):
@@ -37,6 +39,10 @@ def module(name, filename):
 
 
 http = module('activation_http', 'activation-http.py')
+
+
+class CaptureComplete(Exception):
+    pass
 
 
 def tool(command, stage, name, environment):
@@ -100,6 +106,7 @@ def control():
     target = restored = None
     image_bytes = None
     error_details = None
+    capture_complete = False
     stage_name = 'active A'
     try:
         a, _, _, _ = http.launch('active-a', a_model, 8301, hooks)
@@ -159,6 +166,8 @@ def control():
         assert (IMAGES / 'inventory.img').exists()
         image_bytes = sum(p.stat().st_size for p in IMAGES.iterdir() if p.is_file())
         print('MULTI_CRIU_CAPTURE', json.dumps(dict(image_bytes=image_bytes, untimed_dump_ns=dump_ns)), flush=True)
+        (RUN / 'original-worker.json').write_text(json.dumps(dict(texts=texts, references=references, a_text=a_text, a_reference=a_reference), indent=2))
+        raise CaptureComplete()
         for repeat, (text, reference) in enumerate(zip(texts, references)):
             stage = RUN / f'restore-{repeat}'
             stage.mkdir(exist_ok=True)
@@ -199,6 +208,9 @@ def control():
         http.request(8301, '/resume_memory_occupation', {})
         final_a = http.token(8301, a_text, time.perf_counter_ns())
         assert (final_a['ids'], final_a['text']) == (a_reference['ids'], a_reference['text'])
+    except CaptureComplete:
+        capture_complete = True
+        stage_name = 'untimed public dump complete; local read-only restore staging next'
     except BaseException as error:
         error_details = repr(error)
         traceback.print_exc()
@@ -212,9 +224,9 @@ def control():
         if namespace is not None:
             namespace.wait(timeout=30)
         http.stop(a)
-        result = dict(passed=len(rows)==3 and all(row['exact'] for row in rows), diagnostic=True,
+        result = dict(passed=capture_complete, diagnostic=True, preparation_only=True,
                       stage=stage_name, error=error_details, checkpoint_image_bytes=image_bytes,
-                      boundary='Guest already booted with live RM and Smol A serving. Timer includes parking A, public CUDA/CRIU restore of Qwen B from local ext4/virtio disk and text HTTP/SSE loopback TCP to first exact token. Complete 128/1 request, server tokenizer/detokenizer and fresh prefill, context8192 .85 fraction max128. Dump excluded, image pages cold. Shared hw launcher/tap/pinning/quiet-host and final20 samples pending; no ratio to unequal ModelOS decode-only diagnostic.', rows=rows)
+                      boundary='Untimed CUDA/CRIU checkpoint preparation only: shared launcher small guest, 8 pinned vCPUs, 32GiB, tap/vhost, same read-only virtio timing disk. Smol A served, then parked, Qwen B served three exact original-worker 128/1 text HTTP/SSE loopback requests before dump. Context8192 .85 fraction max128. Checkpoint output on /workspaces/multi is untimed; no disk activation or throughput number. A following job stages the completed dump into one local raw file for already-running-guest restore.', rows=rows)
         (RUN / 'result.json').write_text(json.dumps(result, indent=2))
         print('MULTI_CRIU_RESULT', json.dumps(result), flush=True)
         subprocess.run(['/run/busybox', 'poweroff', '-f'], check=False)
@@ -224,9 +236,15 @@ def main():
     disk = module('linux_disk', 'linux-disk.py')
     disk.RUN = RUN
     try:
-        disk.prepare(reserve_bytes=24 << 30, writable=True)
+        assert not IMAGES.exists(), 'Inspect/remove only this lane incomplete dump before recapture'
+        disk.prepare()
         init = RUN / 'init-root/init'
         script = init.read_text()
+        import lzma
+        for name in ('failover', 'net_failover', 'virtio_net'):
+            original = next(Path('/workspaces/build/perf/root/usr/lib/modules').rglob(name + '.ko.xz'))
+            (init.parent / (name + '.ko')).write_bytes(lzma.decompress(original.read_bytes()))
+        script = script.replace('ip link set lo up', 'ip link set lo up\ninsmod /failover.ko\ninsmod /net_failover.ko\ninsmod /virtio_net.ko\nip addr add 10.0.2.15/24 dev eth0\nip link set eth0 up\nip route add default via 10.0.2.2')
         script = '\n'.join(line for line in script.splitlines() if 'perflocal /sysroot/tmp/modelos-perf' not in line) + '\n'
         old = 'chroot /sysroot /bin/bash /workspaces/multi/job.sh'
         assert script.count(old) == 1
@@ -243,6 +261,27 @@ def main():
         source = source.replace(anchor, "    command += ['-drive', f'if=none,id=model,format=raw,cache=none,aio=threads,file={DISK}', '-device', 'virtio-blk-pci,drive=model']\n" + anchor)
         # PID1 powers off directly, so the ordinary init shell cannot print this marker.
         source = source.replace("'PERF_JOB_EXIT=0'", "'MULTI_CRIU_RESULT '")
+        spec = importlib.util.spec_from_file_location('shared_eval_guest', REPO / 'serve/eval/guest.py')
+        launcher = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(launcher)
+        globals()['launcher'] = launcher
+        old = "    with (RUN / 'boot.log').open('wb') as log:\n        subprocess.run(command, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, timeout=1650, check=True)"
+        new = """    with launcher.launch(command, RUN / 'guest', profile='small', timing_disk=DISK, lock_held=True) as vm:
+        boot = vm.run_dir / 'eval-boot.log'
+        link = RUN / 'boot.log'
+        link.unlink(missing_ok=True)
+        link.symlink_to(boot)
+        deadline = time.monotonic() + 120
+        while 'PERF_DRIVER_READY' not in boot.read_text(errors='replace'):
+            assert vm.poll() is None, 'Shared guest exited before driver readiness'
+            assert time.monotonic() < deadline, 'Shared guest driver readiness timeout'
+            time.sleep(.1)
+        vm.verify()
+        code = vm.wait(timeout=1500)
+        assert code == 0, 'Shared guest QEMU failed'
+"""
+        assert source.count(old) == 1
+        source = source.replace(old, new)
         exec(source, globals())
         guest()
     finally:

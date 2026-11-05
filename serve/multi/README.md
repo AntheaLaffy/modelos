@@ -45,7 +45,13 @@ wake weights 52.936 ms, reload 527.465 ms, wake KV 4.675 ms, request to first
 token 9.623 ms. Logical model parameters total 1192099840 B; disk sectors and
 parameter sizes are not PCIe telemetry. Separately computed medians need not
 sum. Best measured Linux disk diagnostic so far is vLLM level 2; no matched
-ModelOS HTTP ratio exists. CUDA/CRIU into the same running guest is next.
+ModelOS HTTP ratio exists. CUDA/CRIU into the same running guest is next. Its first attempt did not boot:
+serve's orphan QEMU held VFIO after its lock owner exited (vendor stayed
+0x10de). It was left untouched and exited before the retry. The retry adopts
+`serve/eval/guest.py` for CPU pinning, tap/vhost and disk flags. Since that
+launcher's timing disk is read-only, public checkpoint creation is an untimed
+preparation on this lane's network volume; the next restore job will stage it
+into one bounded local raw file. No CRIU activation time exists yet.
 
 Both production Images restore at their original GPU VAs in separate GPU
 address spaces. All 30 ModelOS first-token samples (24 resident, six RAM) and all 24
