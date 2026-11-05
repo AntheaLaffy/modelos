@@ -22,12 +22,14 @@ async def main():
       ('runpy.run_path(%r)\n'%os.environ['MODELOS_COLD_HOOK']if os.environ.get('MODELOS_COLD_HOOK')else'')+
       'runpy.run_path(%r)\n'%str(Path(__file__).with_name('family-hook.py')))
     (run/'phase').write_text('warmup');key=secrets.token_hex(32)
+    (run/'round-policy.json').write_text(json.dumps(dict(prefill_tokens=8192)))
     environment=dict(os.environ,**fixture.get('environment',{}))
     pythonpath=environment.get('PYTHONPATH','')
     environment.update(MODELOS_FAMILY_CAPTURE=str(run),MODELOS_IMAGE_CAPTURE=str(run),L1_TRACE_DELTA='1',LD_PRELOAD=os.environ.get('MODELOS_IMAGE_RECORDER','/workspaces/kernels/image-build/recorder.so'),PYTHONPATH=str(hooks)+(os.pathsep+pythonpath if pythonpath else''))
     linux_service=fixture.get('linux_service',False)
     if linux_service:environment.update(MODELOS_LINUX_SERVICE='1',MODELOS_IMAGE_DIRTY_HOST='1')
     if fixture.get('family_output_dma'):environment['MODELOS_FAMILY_OUTPUT_DMA']='1'
+    if fixture.get('family_step_budgets'):environment['MODELOS_FAMILY_ROUND_POLICY']='1'
     if fixture.get('family_joined_graph'):environment['MODELOS_FAMILY_JOINED_GRAPH']='1'
     process=await asyncio.create_subprocess_exec(*command,'--api-key',key,env=environment,stdout=asyncio.subprocess.PIPE,stderr=asyncio.subprocess.STDOUT,start_new_session=True)
     async def logging():
@@ -48,12 +50,16 @@ async def main():
             reference_path=os.environ.get('MODELOS_FAMILY_REFERENCE')
             supplied=json.loads(Path(reference_path).read_text())if reference_path else []
             current=fixture.get('reference_policy')=='current-worker'
-            profile=hashlib.sha256(json.dumps(dict(version=1,command=command,environment=fixture.get('environment',{}),cases=[dict(input_ids=c['input_ids'],outputs=c.get('outputs',128))for c in cases]),sort_keys=True).encode()).hexdigest()
+            def signature(case):
+                return json.dumps(dict(input_ids=case['input_ids'],prefill_tokens=case['prefill_tokens']))if 'prefill_tokens'in case else json.dumps(case['input_ids'])
+            profile=hashlib.sha256(json.dumps(dict(version=1,command=command,environment=fixture.get('environment',{}),cases=[dict(input_ids=c['input_ids'],outputs=c.get('outputs',128),**(dict(prefill_tokens=c['prefill_tokens'])if 'prefill_tokens'in c else{}))for c in cases]),sort_keys=True).encode()).hexdigest()
             compatible=isinstance(supplied,dict)and supplied.get('profile')==profile
             if isinstance(supplied,dict)and not compatible and not current:
                 raise ValueError('Reference cache belongs to a different serving profile; use --fresh-reference')
             qualified=supplied['rows']if compatible else []if current else supplied
             async def request(case,budget):
+                if fixture.get('family_step_budgets'):
+                    policy=run/'round-policy.next';policy.write_text(json.dumps(dict(prefill_tokens=case.get('prefill_tokens',8192))));policy.replace(run/'round-policy.json')
                 body=dict(model='perf',prompt=case['input_ids'],max_tokens=budget,temperature=0,stream=True,return_token_ids=True,ignore_eos=True)
                 if case.get('cache_salt'):body['cache_salt']=case['cache_salt']
                 batched=isinstance(case['input_ids'][0],list)
@@ -86,23 +92,23 @@ async def main():
                     warmed.add(shape)
                     async with client.post('http://127.0.0.1:8000/flush_cache?timeout=30')as r:assert r.status==200
                     await request(case,min(3,case.get('outputs',128)))
-            unmodified={json.dumps(r['input_ids']):r['output_ids']for r in qualified}
+            unmodified={signature(r):r['output_ids']for r in qualified}
             budgets={}
             for i,case in enumerate(cases):
-                signature=json.dumps(case['input_ids']);budget=3 if i==0 else case.get('outputs',len(case.get('output_ids',[]))or 128)
-                budgets[signature]=max(budgets.get(signature,0),budget)
+                identity=signature(case);budget=3 if i==0 else case.get('outputs',len(case.get('output_ids',[]))or 128)
+                budgets[identity]=max(budgets.get(identity,0),budget)
             for i,case in enumerate(cases):
-                signature=json.dumps(case['input_ids'])
-                cached=unmodified.get(signature);batched=isinstance(case['input_ids'][0],list)
-                if cached and len(cached[0]if batched else cached)>=budgets[signature]:continue
+                identity=signature(case)
+                cached=unmodified.get(identity);batched=isinstance(case['input_ids'][0],list)
+                if cached and len(cached[0]if batched else cached)>=budgets[identity]:continue
                 async with client.post('http://127.0.0.1:8000/flush_cache?timeout=30')as r:assert r.status==200
-                unmodified[signature]=await request(case,budgets[signature])
+                unmodified[identity]=await request(case,budgets[identity])
             if not current:
                 for case in fixture['capture']:
-                    expected=next(r['output_ids']for r in qualified if r['input_ids']==case['input_ids'])
-                    assert unmodified[json.dumps(case['input_ids'])]==expected,'Original engine differs from its qualified reference'
+                    expected=next(r['output_ids']for r in qualified if signature(r)==signature(case))
+                    assert unmodified[signature(case)]==expected,'Original engine differs from its qualified reference'
             (run/'unmodified-reference.json').write_text(json.dumps(unmodified))
-            (run/'reference-cache.json').write_text(json.dumps(dict(format='modelos-family-reference-v1',profile=profile,rows=[dict(input_ids=json.loads(k),output_ids=v)for k,v in unmodified.items()])))
+            (run/'reference-cache.json').write_text(json.dumps(dict(format='modelos-family-reference-v1',profile=profile,rows=[dict(**(json.loads(k)if isinstance(json.loads(k),dict)else dict(input_ids=json.loads(k))),output_ids=v)for k,v in unmodified.items()])))
             rows=[]
             for i,case in enumerate(cases):
                 async with client.post('http://127.0.0.1:8000/flush_cache?timeout=30')as r:assert r.status==200
@@ -110,12 +116,12 @@ async def main():
                 budget=min(3,case.get('outputs',128))
                 if i==1 and fixture.get('verify_initial_prefix'):
                     (run/'phase').write_text('warmup')
-                    eager=await request(case,budget);expected=unmodified[json.dumps(case['input_ids'])]
+                    eager=await request(case,budget);expected=unmodified[signature(case)]
                     assert eager==([t[:budget]for t in expected]if batched else expected[:budget]),('unmodified token gate',i,eager)
                     async with client.post('http://127.0.0.1:8000/flush_cache?timeout=30')as r:assert r.status==200
                 (run/'phase').write_text('warmup'if i==0 else'case-%d'%i)
                 tokens=await request(case,budget)
-                expected=unmodified[json.dumps(case['input_ids'])]
+                expected=unmodified[signature(case)]
                 if i:
                     assert tokens==([t[:budget]for t in expected]if batched else expected[:budget]),('stock token gate',i,tokens)
                 full_budget=case.get('outputs',128)

@@ -1,0 +1,116 @@
+#!/usr/bin/env python3
+"""M1 production chunk/bucket capture diagnostic, never a baseline result.
+
+Retain the accepted kernel profile and use the production scheduler's chunk
+budget at idle fixture boundaries. One CUDA address space holds all programs.
+Runtime chunk selection and prefix ownership are qualified separately.
+"""
+import argparse,fcntl,importlib.util,json,os,shlex,shutil,subprocess,sys,time,traceback
+from pathlib import Path
+
+HERE=Path(__file__).resolve().parent;REPO=HERE.parents[1]
+PYTHON='/workspaces/venvs/perf-sglang/bin/python'
+spec=importlib.util.spec_from_file_location('chunk_guest',HERE/'guest.py');launcher=importlib.util.module_from_spec(spec);spec.loader.exec_module(launcher)
+from production import prepare
+
+def save(path,value):
+    temporary=path.with_suffix('.next');temporary.write_text(json.dumps(value,indent=2)+'\n');temporary.replace(path)
+
+def fixture(job):
+    config=job/'config';config.mkdir()
+    original=Path('/workspaces/serve/dma-account-r2/config')
+    command=json.loads((original/'command.json').read_text())
+    # Decode buckets are production CUDA graphs, not new launch programs.
+    index=command.index('--cuda-graph-bs-decode')+1;end=index
+    while end<len(command)and not command[end].startswith('--'):end+=1
+    command[index:end]=list(map(str,[1,2,4,8,16,24,32,48,64]))
+    save(config/'command.json',command)
+    data=json.loads((original/'requests.json').read_text())
+    cases=[*data['capture'],*data.get('family_cases',[])]
+    extra=[]
+    for case in cases:
+        ids=case['input_ids'];batched=isinstance(ids[0],list)
+        if batched and len(ids)==64:
+            for batch in [24,48]:extra.append(dict(input_ids=ids[:batch],outputs=128,prefill_tokens=8192))
+        if not batched and len(ids)in[512,1024]:
+            extra.append(dict(input_ids=ids,outputs=128,prefill_tokens=128))
+    assert sum(isinstance(c['input_ids'][0],list)and len(c['input_ids'])==24 for c in extra)==2
+    assert sum(isinstance(c['input_ids'][0],list)and len(c['input_ids'])==48 for c in extra)==2
+    assert sum(c['prefill_tokens']==128 for c in extra)>=4
+    data.update(linux_service=False,reference_policy='current-worker',family_step_budgets=True,
+                family_cases=[*data.get('family_cases',[]),*extra])
+    save(config/'requests.json',data)
+
+def execute(job):
+    result=dict(pass_=False,diagnostic=True,stage='guest startup',boundary='Builder diagnostic: Qwen3-0.6B BF16, accepted SGLang 0.5.23 kernels, guest-loopback HTTP/SSE TCP with input IDs, no tokenizer, original-worker output ID gate; no service throughput claim')
+    try:
+        payload=['qemu-system-x86_64','-kernel','/workspaces/serve/toolchain/boot/vmlinuz-6.12.113+deb13-amd64',
+                 '-initrd',str(job/'init.cpio.gz'),'-append','console=ttyS0 panic=-1 efi=noruntime',
+                 '-virtfs','local,path=/workspaces/build/perf/root,mount_tag=perfroot,security_model=none,readonly=on',
+                 '-virtfs','local,path=/workspaces,mount_tag=workspace,security_model=none']
+        with Path('/workspaces/gpu.lock').open('a')as guard:
+            fcntl.flock(guard,fcntl.LOCK_EX)
+            save(Path('/workspaces/serve/last-guest.json'),dict(run=str(job/'guest'),activity='M1 production chunked-prefill and B24/B48 capture; stock Linux CUDA guest',utc=time.strftime('%Y-%m-%dT%H:%M:%SZ',time.gmtime())))
+            with launcher.launch(payload,job/'guest',profile='small',lock_held=True)as vm:
+                deadline=time.monotonic()+900;verified=False
+                result['stage']='production original-worker gate and coupled capture';save(job/'progress.json',result)
+                while not(job/'guest-ended.json').exists():
+                    assert vm.poll()is None,'Capture guest exited; see guest/eval-boot.log'
+                    assert time.monotonic()<deadline,'Production chunk capture deadline exceeded'
+                    if not verified and(job/'record/server.log').exists():vm.verify();verified=True
+                    assert sum(p.stat().st_size for p in(job/'record').glob('events-*.bin'))<16<<30,'Recorder exceeded its 16 GiB disk budget'
+                    time.sleep(.2)
+                ended=json.loads((job/'guest-ended.json').read_text());assert ended['status']==0,ended
+                assert verified,'Capture ended before shared-launcher affinity verification'
+        record=job/'record';captured=json.loads((record/'result.json').read_text());assert captured['family_capture']
+        files=list(record.glob('programs-*.json'));assert len(files)==1
+        programs=json.loads(files[0].read_text())
+        required=['decode-24','decode-48','prefill-24-3072','prefill-48-6144']
+        assert all(key in programs and len(programs[key]['captures'])==2 for key in required),'Missing paired production buckets'
+        prefix=[p for p in programs.values()if any(p.get('prefix_lengths',[]))]
+        assert prefix and all(len(p['captures'])==2 for p in prefix),'Missing paired production prefix chunks'
+        rows=json.loads((record/'reference.json').read_text())
+        result.update(pass_=True,stage='production chunks captured; runtime integration pending',
+                      programs=len(programs),prefix_programs=len(prefix),required=required,
+                      gate_tokens=sum(min(3,len(tokens))for row in rows[1:]for tokens in(row['output_ids']if isinstance(row['output_ids'][0],list)else[row['output_ids']])))
+    except BaseException as error:result.update(error=repr(error),traceback=traceback.format_exc())
+    finally:save(job/'done.json',result)
+    return 0 if result['pass_']else 1
+
+def submit(args):
+    job=args.output.resolve();assert job.is_relative_to('/workspaces/serve')
+    with Path('/workspaces/serve/queue.lock').open('a')as guard:
+        fcntl.flock(guard,fcntl.LOCK_EX|fcntl.LOCK_NB);job.mkdir(exist_ok=False);source=job/'source';source.mkdir()
+        revision=subprocess.check_output(['git','rev-parse','HEAD'],cwd=REPO,text=True).strip()
+        archive=subprocess.Popen(['git','archive',revision,'serve'],cwd=REPO,stdout=subprocess.PIPE)
+        subprocess.run(['tar','-xf','-','-C',str(source)],stdin=archive.stdout,check=True);archive.stdout.close();assert archive.wait()==0
+        for name in ['record','tmp','home']:(job/name).mkdir()
+        fixture(job)
+        # Build the existing recorder from this source snapshot before taking
+        # the GPU reservation. Its payloads and every temporary stay on PVC.
+        spec=importlib.util.spec_from_file_location('chunk_recorder',source/'serve/kernels/image.py');module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
+        recorder=module.prepare();shutil.copyfile(recorder/'recorder.so',job/'recorder.so')
+        fixture_env=json.loads((job/'config/requests.json').read_text())['environment']
+        env=dict(fixture_env,MODELOS_FAMILY_CONFIG=str(job/'config'),MODELOS_IMAGE_RECORDER=str(job/'recorder.so'),
+                 TMPDIR=str(job/'tmp'),HF_HUB_OFFLINE='1',TRANSFORMERS_OFFLINE='1',TOKENIZERS_PARALLELISM='false')
+        argv=[PYTHON,str(source/'serve/gpu-l1/generic/capture.py'),str(job/'record')]
+        finish='from pathlib import Path; import json,sys; Path(sys.argv[1]).write_text(json.dumps(dict(status=int(sys.argv[2]))))'
+        script='set -e\nulimit -c 0\nunset PYTHONPATH\n'+''.join('unset '+k+'\n'for k in os.environ if k.startswith(('ENGINE_','MODELOS_')))
+        script+=''.join('export '+k+'='+shlex.quote(v)+'\n'for k,v in env.items())
+        script+='set +e\n'+shlex.join(argv)+' > '+shlex.quote(str(job/'capture.log'))+' 2>&1\nstatus=$?\n'
+        script+=shlex.join([PYTHON,'-c',finish,str(job/'guest-ended.json')])+' "$status"\nexit "$status"\n'
+        (job/'guest.sh').write_text(script);save(job/'job.json',dict(source_commit=revision,diagnostic=True))
+        prepare(job)
+        with(job/'job.log').open('w')as log:
+            child=subprocess.Popen([PYTHON,str(source/'serve/eval/chunks.py'),'run',str(job)],cwd=source,stdin=subprocess.DEVNULL,stdout=log,stderr=subprocess.STDOUT,start_new_session=True,pass_fds=(guard.fileno(),))
+        save(job/'queued.json',dict(pid=child.pid,marker=str(job/'done.json')));print(job/'done.json')
+
+if __name__=='__main__':
+    parser=argparse.ArgumentParser(description=__doc__);sub=parser.add_subparsers(dest='action',required=True)
+    p=sub.add_parser('submit');p.add_argument('--output',type=Path,required=True)
+    p=sub.add_parser('run');p.add_argument('job',type=Path);args=parser.parse_args()
+    if args.action=='run':raise SystemExit(execute(args.job))
+    try:submit(args)
+    except BaseException as error:
+        if args.output.is_dir():save(args.output/'done.json',dict(pass_=False,stage='prepare',error=repr(error)))
+        raise

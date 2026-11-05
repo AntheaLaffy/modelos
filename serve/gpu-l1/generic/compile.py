@@ -69,28 +69,37 @@ def main():
                 merged['resources']=max((merged['resources'],streams['resources']),key=len)
             for s in streams['setup_updates']:setup[s['seq']]=s
             for reset in streams['counter_resets']:resets[reset['va']]=reset
-            gates=[]
+            gates=[];gate_masks=[]
             for n,capture in enumerate(captures):
                 out=capture['output'];state=next(s for s in v['checkpoints']if s['label']=='prompt-'+('a'if n==0 else'b')+'-sampled')
                 data=state_reader.gpu_bytes(v,state,out['va'],out['bytes']);fmt='q'if out['dtype']=='torch.int64'else'i'
                 tokens=list(struct.unpack('<'+fmt*(len(data)//struct.calcsize(fmt)),data));rows=next(row for row in reference if row['phase']==capture['phase'])['output_ids']
                 assert len(tokens)==program['batch'],(key,'Sampler rows do not match the captured bucket',len(tokens),program['batch'])
                 rows=rows if isinstance(rows[0],list)else[rows];index=0 if program['kind']=='prefill'else 1
-                expected=[r[index]for r in rows]
-                if len(rows)>1:
+                expected=[r[index]for r in rows];mask=[True]*len(tokens)
+                if index==0 or len(rows)>1:
                     before=next(s for s in v['checkpoints']if s['label']=='prompt-'+('a'if n==0 else'b')+'-g0-before')
                     name='batch.input_ids'if index==0 else'buffers.input_ids'
                     slot=program['slots'][name];data=state_reader.gpu_bytes(v,before,slot['va'],slot['bytes'])
                     dtype='q'if slot['dtype']=='torch.int64'else'i';values=list(struct.unpack('<'+dtype*(len(data)//struct.calcsize(dtype)),data))
                     record=next(row for row in reference if row['phase']==capture['phase']);unused=list(range(len(rows)));order=[]
+                    prompts=record['input_ids'];prompts=prompts if isinstance(prompts[0],list)else[prompts]
+                    prefix=program.get('prefix_lengths')or[0]*program['batch']
+                    extend=program.get('extend_lengths')or[program['tokens']//program['batch']]*program['batch']
+                    cursor=0
                     for i in range(program['batch']):
-                        length=program['tokens']//program['batch']
-                        matches=[r for r in unused if(record['input_ids'][r]==values[i*length:(i+1)*length]if index==0 else rows[r][:2]==[values[i],tokens[i]])]
+                        length=extend[i]
+                        matches=[r for r in unused if(prompts[r][prefix[i]:prefix[i]+length]==values[cursor:cursor+length]if index==0 else rows[r][:2]==[values[i],tokens[i]])]
                         assert matches,(key,'No stock request ordering',i)
-                        order.append(matches[0]);unused.remove(matches[0])
+                        chosen=matches[0];order.append(chosen);unused.remove(chosen)
+                        if index==0:mask[i]=prefix[i]+length==len(prompts[chosen])
+                        cursor+=length
                     expected=[rows[i][index]for i in order]
-                assert tokens==expected,(key,n,tokens,expected)
-                gates.append(tokens)
+                # SGLang samples intermediate chunks too, then discards that
+                # value. Only the final prompt chunk emits the worker's first
+                # token. The full captured request is gated in capture.py.
+                assert all(not valid or actual==want for actual,want,valid in zip(tokens,expected,mask)),(key,n,tokens,expected,mask)
+                gates.append(tokens);gate_masks.append(mask)
             resident=[];grouped=False;group_reason='original separate graphs'
             if program.get('joined_graph'):
                 from resident import updates,coalescible
@@ -98,18 +107,20 @@ def main():
                 grouped,group_reason=coalescible(image,streams,current)
                 print('RESIDENT_PLAN',key,'publications',len(current),'grouped',grouped,group_reason,flush=True)
             first=len(launches);launches+=current
-            family.append(dict(program,key=key,first=first,count=len(current),output=captures[0]['output'],gate=gates,resets=streams['counter_resets'],resident_updates=resident,grouped=grouped,group_reason=group_reason))
-            if first_output is None:first_output=captures[0]['output'];first_gate=gates[0]
+            family.append(dict(program,key=key,first=first,count=len(current),output=captures[0]['output'],gate=gates,gate_masks=gate_masks,resets=streams['counter_resets'],resident_updates=resident,grouped=grouped,group_reason=group_reason))
+            if first_output is None and all(gate_masks[0]):first_output=captures[0]['output'];first_gate=gates[0]
             print('FAMILY_PROGRAM',key,'submissions',len(current),'gate',gates,flush=True)
     merged.update(launches=launches,setup_updates=sorted(setup.values(),key=lambda s:s['seq']),counter_resets=sorted(resets.values(),key=lambda r:r['va']))
     # The generic compiler's standalone gate is unused by the serving adapter.
     # Its descriptor is nevertheless an actual observed prefill output.
+    assert first_output is not None,'The family needs a final prefill with an exact original-worker gate'
     image['sampled_output_gate']=[dict(phase='prompt-a',tokens=first_gate,order=list(range(len(first_gate))),reference_index=0,exact=True)]
     (base/'image.json').write_text(json.dumps(image));(base/'streams.json').write_text(json.dumps(merged))
     (base/'output-1-prompt-a.json').write_text(json.dumps({'output':first_output}))
     (base/'reference.json').write_text(json.dumps([dict(reference[0],phase='prompt-a')]))
     native.compile_image(base,root)
-    manifest=json.loads((root/'state.json').read_text());manifest.update(format='modelos-serving-family-v1',capture=str(run),programs=family,batch_size=max(p['batch']for p in family),reference=str(run/'reference.json'))
+    maximum=max(len(ids)for case in reference for ids in(case['input_ids']if isinstance(case['input_ids'][0],list)else[case['input_ids']]))
+    manifest=json.loads((root/'state.json').read_text());manifest.update(format='modelos-serving-family-v1',capture=str(run),programs=family,batch_size=max(p['batch']for p in family),max_request_prompt=maximum,reference=str(run/'reference.json'))
     (root/'family.json').write_text(json.dumps(manifest,indent=2)+'\n')
 
 if __name__=='__main__':main()

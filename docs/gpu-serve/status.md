@@ -8,7 +8,7 @@ mechanism, with immutable descriptors until the Step drains or is quarantined.
 The direct single-owner HTTP/text loop passes its diagnostic milestone.
 Generic chunked prefill and the prefix cache remain required M1 work.
 
-The current pair uses one owner with direct production text/Step calls and
+The current pair uses one owner with a production encode helper ring and direct Step calls and
 polled smoltcp/NIC, versus the threaded HTTP/loopback path. Both use the same
 Qwen3-0.6B BF16 captured kernels and shared 8P/32 GiB tap/vhost setup. Warm
 complete text HTTP/SSE TCP includes in-guest tokenizer/detokenizer; cold restore
@@ -17,11 +17,11 @@ latency (one-output rows also count requests/s):
 
 | Shape | Owner tok/s | Threaded tok/s | Each exact token gate |
 |---|---:|---:|---:|
-| 128/128 B1 | 752.55 | 727.12 | 256/256 |
-| 128/128 B16 | 9914.99 | 9685.17 | 4096/4096 |
-| 128/128 B64 | 23420.83 | 22812.77 | 16384/16384 |
-| 64/1 B1 | 498.60 | 473.08 | 2/2 |
-| 512/1 B1 | 205.19 | 196.76 | 2/2 |
+| 128/128 B1 | 752.07 | 749.18 | 256/256 |
+| 128/128 B16 | 9901.42 | 9798.25 | 4096/4096 |
+| 128/128 B64 | 23326.87 | 22811.03 | 16384/16384 |
+| 64/1 B1 | 492.67 | 465.46 | 2/2 |
+| 512/1 B1 | 198.41 | 197.99 | 2/2 |
 
 Each variant passes 20740/20740 independent-worker gate tokens, plus all timed
 outputs checked. Both pass HTTP disconnect/cancellation: one stream stops
@@ -33,36 +33,47 @@ core_lock, and CONFIG_NET is off. The released M2 stream ABI also works with
 the newer NIC batch-publication boundary through an optional flush.
 
 A single compiled 5-second 32 requests/s mixed-length trace completes 161/161
-on both. Exact streams are 99/161 owner and 98/161 threaded, so strict SLO
-fails on both. Owner versus threaded TTFT P50/P99 is 3.20/11.32 versus
-3.93/12.95 ms; TPOT P50/P99 is 1.659/1.882 versus 1.667/1.885 ms.
-Dispatch P99.9 is 3.88 versus 2.72 us. CPU cost is 0.870 versus 0.955 host
+on both. Exact streams are 98/161 on each side, so strict SLO
+fails on both. Owner versus threaded TTFT P50/P99 is 3.35/11.64 versus
+3.93/16.02 ms; TPOT P50/P99 is 1.644/1.863 versus 1.670/1.887 ms.
+Dispatch P99.9 is 2.07 versus 6.59 us. CPU cost is 1.694 versus 0.968 host
 seconds per 1000 complete output tokens, QEMU plus vhost, excluding the
 generator. Owner component timers are enabled only for this trace. This is
 not a capacity result or a final comparison with production systems.
 
 Idle diagnostics are true first TCP requests after 5 s: cache reset occurs
 before sleeping and no untimed metrics request wakes the service. Five
-128/128 B1 samples, each 128/128 exact: owner median 5.43 ms (5.35–22.24),
-threaded 22.27 ms (6.63–24.58). Both retain slow samples; no idle fix is claimed
+128/128 B1 samples, each 128/128 exact: owner median 5.52 ms (5.42–22.22),
+threaded 7.91 ms (7.05–24.60). Both retain slow samples; no idle fix is claimed
 and final tables still require 100 samples. Earlier reset-primed idle numbers
 are superseded as idle-boundary measurements.
 
-On the mixed trace, the largest interval between polls with a GPU Op
-outstanding is 1.341 ms, matching a 1.339 ms production encode of a 5902-byte
-HTTP body. Event serialization is at most 39.36 us, network polling 21.49 us,
-and observed completion-to-post-return 24.12 us. These CPU intervals overlap;
-they do not isolate the hardware completion time. This identifies encoding
-as the long nonpreemptible owner operation.
+The helper diagnostic reduces the largest poll gap with a GPU Op outstanding
+from 1.341 ms to 55.21 us. Observed completion-to-post-return is 15.51 us;
+the last unsatisfied full-fence observation to next-post-return gives a
+conservative hardware-completion-to-doorbell upper bound of 16.51 us for
+back-to-back eligible Steps. It is not an exact GPU completion timestamp.
+The unchanged encode runs for up to 1.726 ms on CPU1 while the owner continues
+GPU and NIC polling. Event serialization is at most 34.42 us, network polling
+20.82 us. The intervals overlap and cannot be added.
 
-The next diagnostic posts the unchanged production encode onto a capacity-one
-SPSC descriptor ring on one helper core. The owner keeps the body, wire buffer,
-text IDs and Request arenas until completion; event/drop calls remain serialized
-with the encode. Disconnect and terminal publication defer text-ID recycling
-while that Op is outstanding. Short detokenization stays on the owner. A last
-unsatisfied-fence observation to next-post-return counter bounds the hardware
-completion-to-doorbell gap, rather than naming the observation time as hardware
-completion. No result for the helper is claimed yet.
+The capacity-one SPSC descriptor retains the body, wire buffer, text IDs and
+Request arenas until completion; event/drop calls remain serialized with the
+encode. Cancellation/reuse passes with 583/583 retired and one fenced cancel.
+The helper spins when idle: host CPU cost rises from the earlier inline-owner
+0.870 to 1.694 seconds per 1000 output tokens on the same single mixed trace.
+This is a scheduling-bound improvement with a CPU-cost regression, not a
+throughput win. Helper parking/role changes remain part of M4/M5 integration.
+
+The chunk builder now keeps prefix/extend lengths in graph identity and
+obtains intermediate chunks through the production scheduler's budget. Its
+compiler gates only final chunks against the worker's first output token;
+intermediate sampler values are discarded by SGLang, while each complete
+captured request still passes the original-worker output gate. A coupled
+capture of chunk programs and B24/B48 is next; runtime integration is pending.
+The current Instance completion still advances by Image.prefill_quantum;
+per-round budgets must be latched with the in-flight Step and advance by the
+actual consumed length before dynamic chunk selection can be enabled.
 
 The owner builds a fresh Step from the current batch and selects captured
 entry points for that round. Generic chunking/prefix cache and B24/B48 captured

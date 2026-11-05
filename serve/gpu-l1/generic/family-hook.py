@@ -54,6 +54,17 @@ def patch_scheduler(cls):
         if(root/'phase').read_text().strip()=='linux-idle':linux_done.wait()
         return original(self,*args,**kwargs)
     cls.ingest_requests=ingest
+    if os.environ.get('MODELOS_FAMILY_ROUND_POLICY')=='1':
+        prefill=cls.get_new_batch_prefill
+        @functools.wraps(prefill)
+        def budgeted(self,*args,**kwargs):
+            # Builder-only policy at idle request boundaries, read immediately
+            # before scheduling (an ingest may have begun before HTTP arrived).
+            # Reuse production chunking/forwards, not a new kernel provider.
+            policy=json.loads((root/'round-policy.json').read_text())
+            self.chunked_prefill_size=policy['prefill_tokens']
+            return prefill(self,*args,**kwargs)
+        cls.get_new_batch_prefill=budgeted
 
 def tensors(value,name,depth,seen=None,result=None):
     seen=set()if seen is None else seen;result={}if result is None else result
@@ -93,7 +104,10 @@ def replay(graph):
         if bucket!=batch.batch_size:return original_replay(graph)
         names.update(tensors(cg.buffers,'buffers',2))
         names.update(tensors(runner.attn_backend,'attention',2))
+    prefix=list(batch.extend_prefix_lens_cpu or [])if kind=='prefill'else[]
+    extend=list(batch.extend_seq_lens_cpu or [])if kind=='prefill'else[]
     key=('%s-%d'%(kind,bucket))+('-%d'%batch.input_ids.numel()if kind=='prefill'else'')
+    if any(prefix):key+='-p'+','.join(map(str,prefix))+'-e'+','.join(map(str,extend))
     if (phase,key)in seen or len(programs.get(key,{}).get('captures',[]))>=2:return original_replay(graph)
     seen.add((phase,key));label=phase+'-g%x'%id(graph)
     model_graphs[key]=graph
@@ -105,6 +119,7 @@ def replay(graph):
         if not output_dma:observer.l1_checkpoint((label+'-after').encode())
     pending=(phase,key,label)
     p=programs.setdefault(key,dict(kind=kind,batch=bucket,tokens=batch.input_ids.numel(),graph=id(graph),slots=names,captures=[]))
+    if kind=='prefill':p.update(prefix_lengths=prefix,extend_lengths=extend)
     if linux_service:p['linux_model_graph']=linux_models[id(graph)]
     backend=runner.attn_backend
     p['attention_config']=dict(max_splits=backend.max_kv_splits,static_splits=backend.static_kv_splits,
@@ -126,7 +141,10 @@ def patch_runner(cls):
         previous=active;active=(self,batch,kind)
         try:
             if kind!='prefill':return original(self,batch,*args,**kwargs)
-            key=(batch.batch_size,batch.input_ids.numel())
+            # Prefix metadata changes both tensor capacity and production
+            # launch specialization. It is not interchangeable with prefix=0.
+            key=(batch.batch_size,batch.input_ids.numel(),
+                 tuple(batch.extend_prefix_lens_cpu or []),tuple(batch.extend_seq_lens_cpu or []))
             if key not in cache:
                 torch.cuda.synchronize();graph=torch.cuda.CUDAGraph();stream=torch.cuda.Stream()
                 with torch.cuda.stream(stream):
@@ -264,7 +282,7 @@ original_import=builtins.__import__
 def importing(name,*args,**kwargs):
     result=original_import(name,*args,**kwargs)
     targets=[('sglang.srt.model_executor.model_runner','ModelRunner',patch_runner),('sglang.srt.layers.sampler','Sampler',patch_sampler)]
-    if linux_service:targets.append(('sglang.srt.managers.scheduler','Scheduler',patch_scheduler))
+    if linux_service or os.environ.get('MODELOS_FAMILY_ROUND_POLICY')=='1':targets.append(('sglang.srt.managers.scheduler','Scheduler',patch_scheduler))
     for module_name,class_name,patch in targets:
         if class_name in patched:continue
         module=sys.modules.get(module_name)
