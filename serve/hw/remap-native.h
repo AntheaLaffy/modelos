@@ -5,14 +5,15 @@
 #include <linux/slab.h>
 extern NV_STATUS modelos_rm_map_dma(nvidia_stack_t*,NVOS46_PARAMETERS*);
 extern void Nv04UnmapMemoryDmaKernel(NVOS47_PARAMETERS*);
-/* Identical alternate-stack ABI to modelos-rm.c. This calls the already-built
- * NVIDIA kernel entry point, not an added/modified driver implementation. */
+/* This build's existing bridges ignore sp: alternate stacks are disabled and
+ * nv_kmem_cache_alloc_stack legitimately returns NULL. Match that compiled ABI.
+ * The existing NVIDIA entry point establishes its own RM API/security context.
+ * Refuse an enabled alternate-stack build instead of guessing its runtime ABI.
+ */
 static noinline NV_STATUS hw_native_unmap(nvidia_stack_t*stack,NVOS47_PARAMETERS*p)
 {
- void*saved;
- asm volatile("movq %%rbp,%0\n\tmovq %1,%%rbp":"=&r"(saved):"r"(stack->top):"rbp","memory");
+ if(stack)return NV_ERR_NOT_SUPPORTED;
  Nv04UnmapMemoryDmaKernel(p);
- asm volatile("movq %0,%%rbp"::"r"(saved):"rbp","memory");
  return p->status;
 }
 #define HW_ALLOC(parent,h,cls,p,size) modelos_rm_alloc(opaque,client,parent,h,cls,p,size)
