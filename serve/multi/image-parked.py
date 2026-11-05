@@ -78,7 +78,7 @@ def main():
             seen=set();deadline=time.monotonic()+900
             while True:
                 text=boot.read_text(errors='replace')
-                for match in re.finditer(r'MULTI_IMAGE_PARK_BEGIN ([^\r\n]+)',text):
+                for match in re.finditer(r'MULTI_IMAGE_PARK_BEGIN ([^\r\n]+)[\r\n]',text):
                     row=parse(match[1])
                     if row['phase']in seen:continue
                     seen.add(row['phase']);vm.verify()
@@ -88,11 +88,11 @@ def main():
                     row['host_qemu']=dict(**after,idle_wall_s=elapsed,idle_cpu_s=after['cpu_s']-before['cpu_s'],idle_cpu_cores=(after['cpu_s']-before['cpu_s'])/elapsed)
                     rows.append(row);save(RUN/'progress.json',result)
                     print('MULTI_IMAGE_PARK_COST',json.dumps(row),flush=True)
-                if 'MULTI_IMAGE_PARK_PASS 'in text or 'Kernel panic'in text or 'Xid ('in text or 'Graphics Exception:'in text:break
+                if re.search(r'MULTI_IMAGE_PARK_PASS ([^\r\n]+)[\r\n]',text) or 'Kernel panic'in text or 'Xid ('in text or 'Graphics Exception:'in text:break
                 assert vm.poll()is None,'Native Image guest exited before capacity result'
                 assert time.monotonic()<deadline,'Native capacity run timed out; no capacity claim'
                 time.sleep(.1)
-            final=re.search(r'MULTI_IMAGE_PARK_PASS ([^\r\n]+)',text)
+            final=re.search(r'MULTI_IMAGE_PARK_PASS ([^\r\n]+)[\r\n]',text)
             result.update(passed=final is not None and len(rows)==4,capacity=parse(final[1])if final else None)
             if 'Xid ('in text or 'Graphics Exception:'in text:result['gpu_fault']=True
         result.update(boundary='Shared launcher 8 pinned vCPUs,32GiB,tap/vhost, host QEMU five-second idle CPU/RSS/PSS. Independent alternating payload copies of this lane production Qwen/Smol Images; two fixed execution GPU address spaces/allocations are shared by activations, no per-parked-Image GPU context or user process. Each copy activates once and all reactivate at RAM limit with exact first native captured-prefix decode token. Captures retain their old context256/.20 configuration; text tokenization, fresh prefill and HTTP are absent, so no ratio to Linux HTTP-qualified capacity or causal OS advantage. Image bytes/pages/metadata and RM FB heap/free are guest measurements; host RSS includes the fixed guest envelope. Original two loader payloads remain fixed fixture overhead, excluded from admitted copy count.')
