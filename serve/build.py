@@ -2,6 +2,7 @@
 """Assemble the qualified M3 B64 program with the M4 role platform privately."""
 
 import argparse
+import fcntl
 import hashlib
 import json
 import os
@@ -57,6 +58,12 @@ pins = dict(
     for line in (REPO / "serve/sources.env").read_text().splitlines()
     if line and not line.startswith("#")
 )
+# The source cache is shared by system and CI builds. Hold this through the
+# complete build so another builder cannot update HEAD under an active make.
+source_path = Path(a.linux_source or "/var/tmp/modelos-sources/linux").resolve()
+source_path.parent.mkdir(parents=True, exist_ok=True)
+source_lock = (source_path.parent / ("." + source_path.name + "-build.lock")).open("a")
+fcntl.flock(source_lock, fcntl.LOCK_EX)
 SRC = source_tree(
     a.linux_source or Path("/var/tmp/modelos-sources/linux"),
     pins,
