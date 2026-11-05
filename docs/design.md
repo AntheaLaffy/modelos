@@ -142,6 +142,14 @@ Capacity (`d700874`, 32768 MiB, RM initialized, before the first model allocatio
 1.08 GiB less, and allocatable VRAM is equal at 32202.06 MiB, so Linux's refusal at 27.69 GiB may be a configuration
 limit. First ModelOS offload numbers: 2.445 and 2.467 tok/s at 128/128 C1 and C4, about 98% below Linux, serial with no MTP.
 
+**Candidate thesis (quote 83), not yet settled.** Removing abstractions is an old argument (Exokernel, 1995), so that alone is not the
+contribution, and the costs are not uniform. Layer by layer at the one boundary: the engine's Python scheduling costs 0.78 to 1.23
+ms/step against 0.005 to 0.016 in Rust on Linux; graph rebuild costs tens of seconds at startup; the kernel costs nothing measurable on
+warm decode, because GPU submission already bypasses it; and removing it has so far made idle-to-first-token worse, 21.30 against
+3.53 ms. The sharper claim: these layers are late-binding machinery, and for a fixed model their results stop changing after one run,
+so the stack can be partially evaluated away once. What stays dynamic at run time (requests, routing, residency, lifetimes) defines
+the new abstractions. This predicts parity on the hot path and large differences in lifecycle, which is what has been measured.
+
 **How to show necessity (quote 82).** "Impossible on Linux" is probably not provable: tinygrad's PCI backend drives NVIDIA GPUs from
 user space. So measure attribution. One Image on four layers: Linux with libcuda; Linux without libcuda through RM ioctls; the
 same, tuned with isolated cores and pinned huge pages; ModelOS. The first gap is what going below libcuda buys, and only the last
