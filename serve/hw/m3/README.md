@@ -13,7 +13,7 @@ using the shared small launcher (8 pinned vCPUs,32768MiB,tap/vhost).
 | Actual outbound transport | 195 sends,239 pages each;193 sends identical | Includes parameters beyond declared RPC length |
 | Mapped CPU writes | 422 /1421181B each;412 identical | Remaining10 words are observed GPU timestamps |
 | Direct launch descriptor | Identical on both boots | BAR mappings,16 host DMA pages,token0x40000002 |
-| No-RM consumer | 129 sends,144 replies verified | Stalls on internal class0xce97; no cubin yet |
+| No-RM consumer | 155 sends,170 replies verified | 3D warm-up omitted; stalls on RM2D watchdog; no cubin |
 | GPU after failed consumer | Vendor0x10de;fresh CUDA health passes | No host recovery requested |
 
 The current producer pair is /workspaces/hw/m3-capture-r4. Firmware, raw tapes,
@@ -72,12 +72,15 @@ Shared GSP ring words and receive acknowledgements always use live cursors.
 ## Remaining
 
 Class0xce97 consumed its request (TX head/tail173) but did not reply; neither
-mapped CPU stores nor an invalidate fence resolved it. The next diagnostic
-omits its internal warm-up alloc/free pair (RPC sequences128/129), as the
-brief directs continuing other message classes. It retains the compute
-channel and checks every other reply. If compute depends on that warm-up,
-restore the pair and resolve initialization. This omission alone proves
-nothing about checkpoint(a), graphics support, or serving.
+mapped CPU stores nor an invalidate fence resolved it. Omitting its internal
+warm-up alloc/free pair (RPC sequences128/129) let the consumer verify170
+replies, then class0x902d stalled. Source kernel_rc_watchdog.c identifies its
+parent channel0x31415900 as the RM2D watchdog. The next diagnostic also omits
+that watchdog client's RPCs, following the brief's instruction to continue
+other classes. It retains compute and checks every other live reply. If
+compute depends on those objects or changed GSP allocations, resolve that
+initialization/layout dependency rather than treating this as a successful
+bootstrap. No cubin, graphics support or serving claim follows from omission.
 
 After(a): production Qwen token gates, then QEMU-start-to-first-token and text
 bytes against the current serving image. Quote101 governs the run-time API:

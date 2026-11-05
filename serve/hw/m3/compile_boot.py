@@ -26,7 +26,7 @@ def compile(tape,out,full=False,peer=None,skip_3d=False):
    if a!=b:changed_stores.add(i)
  actual_frames=any(k==16 for s,t,a,k,d in records(tape))
  pci_cycles=any(k==17 for s,t,a,k,d in records(tape))
- omitted=set();warmup_objects=set()
+ omitted=set();warmup_objects=set();watchdog_clients=set()
  if skip_3d:
   for s,t,a,k,d in records(tape):
    if k!=16 or a!=0x25:continue
@@ -36,6 +36,15 @@ def compile(tape,out,full=False,peer=None,skip_3d=False):
     warmup_objects.add((client,obj));omitted.add(sequence)
    elif function==0xa and(struct.unpack_from('<I',p,32)[0],struct.unpack_from('<I',p,40)[0])in warmup_objects:omitted.add(sequence)
   assert len(omitted)==2,('expected exactly one optional 3D alloc/free pair',omitted)
+  for s,t,a,k,d in records(tape):
+   if k==16 and a==0x25:
+    p=d[24:]
+    if struct.unpack_from('<I',p,12)[0]==0x67 and struct.unpack_from('<I',p,44)[0]==0x902d:
+     assert struct.unpack_from('<I',p,36)[0]==0x31415900, 'not the RM watchdog channel'
+     watchdog_clients.add(struct.unpack_from('<I',p,32)[0])
+  assert len(watchdog_clients)==1,watchdog_clients
+  for s,t,a,k,d in records(tape):
+   if k==16 and a==0x25 and struct.unpack_from('<I',d,24+32)[0]in watchdog_clients:omitted.add(struct.unpack_from('<I',d,24+24)[0])
  with out.open('wb')as f:
   def op(k,a=0,v=0,d=b''):
    nonlocal ops
@@ -99,7 +108,7 @@ def compile(tape,out,full=False,peer=None,skip_3d=False):
   else:raise ValueError('No first GSP event')
   op(0)
  meta=dict(role='RM-free protocol diagnostic; not cubin checkpoint',full_protocol=full,
-           omitted_optional_3d_sequences=sorted(omitted),
+           omitted_optional_sequences=sorted(omitted),watchdog_clients=[hex(c)for c in sorted(watchdog_clients)],
            input_sha256=hashlib.sha256(tape.read_bytes()).hexdigest(),
            operations=ops,op_counts=stats,bytes=out.stat().st_size)
  out.with_suffix('.json').write_text(json.dumps(meta,indent=2)+'\n');return meta
