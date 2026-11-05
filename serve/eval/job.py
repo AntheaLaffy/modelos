@@ -110,7 +110,9 @@ def run(job):
   if suite!='cpu':r['cold']={s:dict(qemu_median_s=statistics.median(x['qemu_to_first_token_s']for x in r['guests']if x['side']==s and x['cold']),resume_median_s=statistics.median(x['resume_to_first_token_s']for x in r['guests']if x['side']==s and x['cold']))for s in ['modelos','current']}
   r['pass_']=True
  except BaseException as error:r['error']=repr(error)
- finally:save(job/'done.json',r)
+ finally:
+  save(job/'done.json',r)
+  if not(job/'first-pass.json').exists():save(job/'first-pass.json',r)
  return r
 
 def submit(job,suite,wait=False):
