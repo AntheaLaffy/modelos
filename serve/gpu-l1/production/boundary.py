@@ -39,7 +39,7 @@ class Detokenizer:
                 if not row[4].done():row[4].set_exception(error)
         finally:self.accounting['detokenize_ns']+=time.thread_time_ns()-start
 
-def measure(url,cases,input_len,output_len,result_filename,run_name,accounting=None):
+def measure(url,cases,input_len,output_len,result_filename,run_name,accounting=None,*,backend="sglang",model_name="perf",token_ids=True,strict_gate=True):
     import requests
     from sglang.benchmark import one_batch_server as harness
     original_dataset=harness.get_dataset;original_post=requests.post;received=[]
@@ -47,11 +47,18 @@ def measure(url,cases,input_len,output_len,result_filename,run_name,accounting=N
     harness.get_dataset=lambda *args,**kw:[SimpleNamespace(prompt=c['input_ids'])for c in cases]
     def post(endpoint,*args,**kwargs):
         payload=kwargs.get('json')
+        generation=endpoint.endswith('/generate')or endpoint.endswith('/v1/completions')
+        if endpoint.endswith('/v1/completions')and payload:
+            payload=dict(payload);payload['prompt']=[texts[tuple(ids)]for ids in payload['prompt']]
+            payload['stream_options']=dict(include_usage=True,continuous_usage_stats=True)
+            if token_ids:payload.update(return_token_ids=True,stream_interval=1)
+            else:payload['detokenize']=True
+            kwargs['json']=payload
         if endpoint.endswith('/generate')and payload and 'input_ids'in payload:
             payload=dict(payload);payload['text']=[texts[tuple(ids)]for ids in payload.pop('input_ids')];kwargs['json']=payload
-        if endpoint.endswith('/generate')and accounting is not None:accounting['before']=accounting['begin']()
+        if generation and accounting is not None:accounting['before']=accounting['begin']()
         response=original_post(endpoint,*args,**kwargs)
-        if endpoint.endswith('/generate'):
+        if generation:
             original_lines=response.iter_lines
             def lines(*a,**kw):
                 try:
@@ -63,23 +70,41 @@ def measure(url,cases,input_len,output_len,result_filename,run_name,accounting=N
         return response
     requests.post=post
     try:
-        measured=harness.run_one_case(url=url,batch_size=len(cases),input_len=input_len,output_len=output_len,temperature=0,ignore_eos=True,return_logprob=False,stream_interval=1,input_len_step_percentage=0,run_name=run_name,result_filename=str(result_filename),tokenizer=None,dataset_name='random-ids')
+        measured=harness.run_one_case(url=url,batch_size=len(cases),input_len=input_len,output_len=output_len,temperature=0,ignore_eos=True,return_logprob=False,stream_interval=1,input_len_step_percentage=0,run_name=run_name,result_filename=str(result_filename),tokenizer=None,dataset_name='random-ids',backend=backend,model_name=model_name)
     finally:
         harness.get_dataset=original_dataset;requests.post=original_post
-    outputs=[[]for _ in cases];output_texts=['']*len(cases)
+    outputs=[[]for _ in cases];output_texts=['']*len(cases);counts=[0]*len(cases);finished=set()
     for line in received:
         if isinstance(line,str):line=line.encode()
-        if not line.startswith(b'data: ')or line[6:].strip()==b'[DONE]':continue
-        data=json.loads(line[6:]);assert 'error'not in data,data
-        index=data['index'];tokens=data.get('output_ids',[]);count=data['meta_info']['completion_tokens']
-        if data.get('text')is not None:output_texts[index]=data['text']
-        if len(tokens)==count:outputs[index]=tokens
-        elif len(outputs[index])<count:outputs[index].extend(tokens)
-    assert all(len(row)==output_len for row in outputs),list(map(len,outputs))
-    for case,tokens in zip(cases,outputs):
-        if 'output_ids'in case:assert tokens==case['output_ids'],('text HTTP token gate',case.get('case'),tokens)
-    for case,text in zip(cases,output_texts):
-        if 'output_text'in case:assert text==case['output_text'],('HTTP detokenization gate',case.get('case'),text,case['output_text'])
-    row=vars(measured).copy();prompt_rate=output_len==1 and input_len>=512
+        if not line.startswith(b'data:')or line[5:].strip()==b'[DONE]':continue
+        data=json.loads(line[5:].strip());assert 'error'not in data,data
+        if backend=='vllm':
+            for choice in data.get('choices',[]):
+                index=choice['index'];assert 0<=index<len(cases),index
+                output_texts[index]+=choice.get('text','')
+                if choice.get('token_ids')is not None:
+                    outputs[index].extend(choice['token_ids']);counts[index]=len(outputs[index])
+                elif(data.get('usage')or{}).get('completion_tokens')is not None:
+                    counts[index]=max(counts[index],data['usage']['completion_tokens'])
+                if choice.get('finish_reason')is not None:
+                    assert choice['finish_reason']in('length','stop'),choice
+                    finished.add(index)
+        else:
+            index=data['index'];tokens=data.get('output_ids',[]);count=data['meta_info']['completion_tokens'];counts[index]=count
+            if data.get('text')is not None:output_texts[index]=data['text']
+            if len(tokens)==count:outputs[index]=tokens
+            elif len(outputs[index])<count:outputs[index].extend(tokens)
+            if data['meta_info'].get('finish_reason')is not None:finished.add(index)
+    assert len(finished)==len(cases)and counts==[output_len]*len(cases),('incomplete/short HTTP stream',finished,counts)
+    available=all(len(tokens)==output_len for tokens in outputs)
+    if token_ids:assert available,('missing response token IDs',list(map(len,outputs)))
+    matches=[]
+    for case,tokens,text in zip(cases,outputs,output_texts):
+        matched=(available and 'output_ids'in case and tokens==case['output_ids']and('output_text'not in case or text==case['output_text']))
+        matches.append(matched)
+        if strict_gate:
+            if 'output_ids'in case:assert available and tokens==case['output_ids'],('text HTTP token gate',case.get('case_id'),tokens)
+            if 'output_text'in case:assert text==case['output_text'],('HTTP detokenization gate',case.get('case_id'),text,case['output_text'])
+    row=vars(measured).copy();row.update(token_ids_available=available,completion_token_counts=counts,exact_streams=sum(matches),expected_streams=sum('output_ids'in c for c in cases));prompt_rate=output_len==1 and input_len>=512
     row.update(boundary='HTTP/SSE TCP, server tokenization and detokenization, warm engine; cold restore excluded',output_texts=output_texts,rate_unit='prompt tok/s'if prompt_rate else'output tok/s',full_tokens_per_second=len(cases)*(input_len if prompt_rate else output_len)/measured.latency,matched_tokens_per_second=measured.input_throughput if prompt_rate else measured.output_throughput if output_len>1 else len(cases)/measured.latency)
-    return row,outputs
+    return row,outputs if available else[None]*len(cases)

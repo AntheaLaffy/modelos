@@ -1,5 +1,29 @@
 # Production image TCP service
 
+Plan-v2 production diagnostics now use the shared launcher: eight pinned
+P-core vCPUs, 32 GiB, tap/vhost-net, default clocks. They are not quiet-host
+final results. Qwen3-0.6B BF16, warm text HTTP/SSE TCP including server
+tokenization/detokenization, complete 128/128 request:
+
+| Production engine | Batch | Output tok/s | Complete latency ms | Exact token gate | Samples |
+|---|---:|---:|---:|---:|---:|
+| Stock SGLang 0.5.23, graph limit 64 | 1 | 701.58 | 182.45 | 128/128 | 1 diagnostic |
+
+Stock SGLang automatically resolves prefill to `breakable` CUDA Graph; the
+128- and 8192-token prefills both execute through it. That production feature
+is already enabled in this setup. The compiled Poisson client's initial
+70-request trace has dispatch P99.9 13.49 us, with every complete 128-token
+stream counted, but its short trace follows a startup stall and is not a
+steady-state tail result. Representative untimed arrival warmup now precedes
+measured traces; no output-based corpus filtering is used.
+
+Installed vLLM 0.32.0 uses Torch 2.13.0, and TensorRT-LLM 1.2.1 uses Torch
+2.9.1+cu130. Their declared dependencies differ from the plan's common Torch
+2.14.1+cu130 line. Preserve those release environments, report the difference
+in diagnostics, and leave any plan correction to the coordinator. Final rows
+need the frozen software scope and quiet-host protocol. Historical tables below
+remain guidance, not final evaluation results.
+
 One serving configuration: Qwen3-0.6B BF16, SGLang 0.5.23 production kernels
 with mega's accepted tuning, capture-restore at the original GPU VAs; ModelOS
 CPL 0, `mm=none`, no libcuda. RTX 5090, 4 vCPU / 24 GiB.

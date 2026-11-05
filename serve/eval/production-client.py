@@ -1,47 +1,65 @@
 #!/usr/bin/env python3
-"""Isolate fatal native-library exits from the shared GPU/guest owner."""
+"""Isolate native-library failures; use one upstream client for production APIs."""
 import json,os,subprocess,sys,time,traceback
 import requests
 from pathlib import Path
 HERE=Path(__file__).resolve().parent;REPO=HERE.parents[1]
-job=Path(sys.argv[1]);cfg=json.loads((job/'job.json').read_text());result=dict(pass_=False)
+job=Path(sys.argv[1]);cfg=json.loads((job/'job.json').read_text());result=dict(pass_=False,closed_loops=[],open_loops=[])
 def save(path,row):
  temporary=path.with_suffix('.next');temporary.write_text(json.dumps(row,indent=2)+'\n');temporary.replace(path)
 try:
  os.sched_setaffinity(0,{20,21,22,23})
- from sglang.benchmark import one_batch_server
+ from sglang.benchmark import one_batch_server as harness
  import torch
  assert (torch.ones(2,2)@torch.ones(2,2)).tolist()==[[2.,2.],[2.,2.]]
  save(job/'client-ready.json',dict(torch=torch.__version__,native_cpu_library_initialized=True))
  while not(job/'client-start.json').exists():time.sleep(.1)
- activation=json.loads((job/'client-start.json').read_text());base=activation['base']
- assert cfg['engine'].startswith('sglang'),'OpenAI closed-loop adapter is not yet connected to this diagnostic'
+ activation=json.loads((job/'client-start.json').read_text());base=activation['base'];engine=cfg['engine']
+ backend='sglang'if engine.startswith('sglang')else'vllm';token_ids=engine!='trtllm'
  sys.path.insert(0,str(REPO/'serve/gpu-l1/production'));from boundary import measure
- cases=[]
- with Path(cfg['corpus']).open()as source:
-  for line in source:
-   c=json.loads(line)
-   if c['shape']=='128/128':cases.append(c)
-   if len(cases)==256:break
- assert len(cases)==256
- # Independent untimed calls to the original production endpoint. No image,
- # capture hook, custom sampler, or output-based corpus selection is used.
- original,ids=measure(base,cases[:1],128,128,job/'reference-harness.jsonl','original-worker-B1')
- closed_cases=[dict(cases[0],output_ids=ids[0],output_text=original['output_texts'][0])]
- measured,output=measure(base,closed_cases,128,128,job/'closed-harness.jsonl','production-B1')
- result['closed_loop']=dict(batch=1,input_tokens=128,output_tokens=128,latency_s=measured['latency'],output_tokens_per_second=128/measured['latency'],token_gate='128/128')
- save(job/'client-progress.json',result)
+ options=dict(backend=backend,model_name=activation['served_model'],token_ids=token_ids,strict_gate=False)
+ pools={}
+ for path in [cfg['corpus'],cfg.get('long_corpus')]:
+  if not path:continue
+  with Path(path).open()as source:
+   for line in source:
+    c=json.loads(line);pools.setdefault(c['shape'],[]).append(c)
+ shapes=[('128/128',b)for b in cfg.get('batches',[1,4,16,32,64])]+[(s,1)for s in ['64/1','512/1','1024/1']]+[('2048/128',b)for b in [1,16]]
+ for shape,batch in shapes:
+  assert len(pools.get(shape,[]))>=batch,('Missing exact-length corpus',shape,batch)
+  input_len,output_len=map(int,shape.split('/'));group=pools[shape][:batch]
+  original,ids=measure(base,group,input_len,output_len,job/'reference-harness.jsonl',f'original-worker-{shape}-B{batch}',**options)
+  expected=[dict(c,output_text=text,**({'output_ids':tokens}if tokens is not None else{}))for c,tokens,text in zip(group,ids,original['output_texts'])]
+  measured,output=measure(base,expected,input_len,output_len,job/'closed-harness.jsonl',f'production-{shape}-B{batch}',**options)
+  row=dict(batch=batch,input_tokens=input_len,output_tokens=output_len,latency_s=measured['latency'],output_tokens_per_second=batch*output_len/measured['latency'],qualified=measured['token_ids_available']and measured['exact_streams']==batch,token_gate=f'{sum(sum(a==b for a,b in zip(t,c["output_ids"]))for t,c in zip(output,expected)if t is not None)}/{batch*output_len}'if measured['token_ids_available']else'unavailable',exact_streams=measured['exact_streams'])
+  result['closed_loops'].append(row)
+  if shape=='128/128'and batch==1:result['closed_loop']=row
+  save(job/'client-progress.json',result)
+ # Independent original production endpoint vectors. The same rule is used
+ # for every engine, with no response-based selection of a stable subset.
  with(job/'reference-corpus.jsonl').open('w')as dest:
-  for start in range(0,len(cases),64):
-   group=cases[start:start+64];row,outputs=measure(base,group,128,128,job/'reference-harness.jsonl','original-worker-B64')
-   for c,tokens,text in zip(group,outputs,row['output_texts']):
-    c['references']={cfg['engine']:dict(output_ids=tokens,output_text=text)};dest.write(json.dumps(c,separators=(',',':'))+'\n')
- # Flush once before the trace. Warmed executable/weights remain resident.
- requests.get(base+'/flush_cache',timeout=30).raise_for_status()
- load=dict(engine=cfg['engine'],protocol='sglang',model='perf',url=base+'/generate',corpus=str(job/'reference-corpus.jsonl'),shape='128/128',rate=32,duration_s=2,seed=20261105,diagnostic=True,launcher_manifest=activation['launcher'],qemu_pids=activation['qemu_pids'],output=str(job/'loadgen.json'),raw_output=str(job/'requests.jsonl'))
- save(job/'loadgen-config.json',load);result['stage']='compiled open-loop endpoint diagnostic';save(job/'client-progress.json',result)
- subprocess.run([str(job/'loadgen'),str(job/'loadgen-config.json')],check=True)
- result['open_loop']=json.loads((job/'loadgen.json').read_text())
+  for shape in ['128/128','64/1','512/1','1024/1']:
+   cases=pools[shape][:cfg.get('reference_cases',256)];input_len,output_len=map(int,shape.split('/'))
+   for start in range(0,len(cases),64):
+    group=cases[start:start+64];row,outputs=measure(base,group,input_len,output_len,job/'reference-harness.jsonl','original-worker-reference',**options)
+    for c,tokens,text in zip(group,outputs,row['output_texts']):
+     recorded=dict(c,references={engine:dict(output_ids=tokens,output_text=text,original_worker_batch=len(group))}if tokens is not None else{})
+     dest.write(json.dumps(recorded,separators=(',',':'))+'\n')
+ def flush():
+  harness._flush_cache_with_retry(base,'/flush_cache'if backend=='sglang'else'/reset_prefix_cache')
+ load=dict(engine=engine,protocol='sglang'if backend=='sglang'else'openai',model=activation['served_model'],url=base+('/generate'if backend=='sglang'else'/v1/completions'),corpus=str(job/'reference-corpus.jsonl'),shape=cfg.get('open_shape','128/128'),rate=cfg.get('open_rate',32),duration_s=cfg.get('open_duration',2),seed=20261105,diagnostic=True,allow_missing_reference=not token_ids,launcher_manifest=activation['launcher'],qemu_pids=activation['qemu_pids'])
+ def trace(config,name):
+  config=dict(config,output=str(job/(name+'.json')),raw_output=str(job/(name+'.jsonl')));path=job/(name+'-config.json');save(path,config)
+  subprocess.run([str(job/'loadgen'),str(path)],check=True)
+  return json.loads(Path(config['output']).read_text())
+ result['stage']='representative untimed workload warmup';save(job/'client-progress.json',result)
+ flush();trace(dict(load,duration_s=cfg.get('warmup_duration',5)),'open-warmup')
+ for repeat in range(cfg.get('open_repeats',3)):
+  flush();result['stage']='compiled open-loop production diagnostic';save(job/'client-progress.json',result)
+  row=trace(dict(load,seed=load['seed']+repeat),f'open-{repeat}');result['open_loops'].append(row)
+  if repeat==0:result['open_loop']=row
+  save(job/'client-progress.json',result)
+ result['qualified']=all(r['qualified']for r in result['closed_loops'])and all(r['dispatch_qualified']and r['per_token_sse_qualified']for r in result['open_loops'])
  result['pass_']=True
 except BaseException as e:result.update(error=repr(e),traceback=traceback.format_exc())
 finally:save(job/'client-done.json',result)

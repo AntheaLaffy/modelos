@@ -46,14 +46,19 @@ def execute(job):
      if requests.get(base+'/health',timeout=2).status_code==200:break
     except requests.RequestException:pass
     assert time.monotonic()<deadline,'Production readiness timeout';time.sleep(.25)
-   vm.verify();result['launcher']=str(job/'guest/launcher.json');result['stage']='original-worker vectors and closed-loop request';save(job/'progress.json',result)
-   save(job/'client-start.json',dict(base=base,qemu_pids=[vm.pid,*map(int,vm.record['vhost_threads'])],launcher=str(job/'guest/launcher.json')))
+   vm.verify()
+   import re
+   versions=re.findall(r'EVAL_SOFTWARE (\{[^\r\n]*\})',(job/'guest/eval-boot.log').read_text(errors='replace'))
+   if versions:result['software']=json.loads(versions[-1]);result['plan_torch_match']=result['software']['torch']=='2.14.1+cu130'
+   result['launcher']=str(job/'guest/launcher.json');result['stage']='original-worker vectors and closed-loop request';save(job/'progress.json',result)
+   models=requests.get(base+'/v1/models',timeout=30);models.raise_for_status();served_model=models.json()['data'][0]['id']
+   save(job/'client-start.json',dict(base=base,served_model=served_model,qemu_pids=[vm.pid,*map(int,vm.record['vhost_threads'])],launcher=str(job/'guest/launcher.json')))
    while client.poll()is None:
     assert vm.poll()is None,'Production guest exited during client requests'
     time.sleep(.1)
    assert client.returncode==0,f'Host client exited {client.returncode}; see client.log'
    measured=json.loads((job/'client-done.json').read_text());assert measured['pass_'],measured
-   result.update(closed_loop=measured['closed_loop'],open_loop=measured['open_loop'])
+   result.update(qualified=measured['qualified'],closed_loop=measured['closed_loop'],closed_loops=measured['closed_loops'],open_loop=measured['open_loop'],open_loops=measured['open_loops'])
    result['pass_']=True
  except BaseException as error:result.update(error=repr(error),traceback=traceback.format_exc())
  finally:
@@ -73,8 +78,11 @@ def submit(args):
   for name in ['tmp','home','triton','inductor']:(job/name).mkdir()
   argv,environment=command(args.engine,args.model,job,source/'serve/engine')
   if args.engine=='sglang-best':shutil.copyfile('/workspaces/engine/runs/sg-qkvwarp-b16-suite/qknorm_rope_stock_fma.cuh',source/'serve/engine/qknorm_rope_stock_fma.cuh')
-  script='set -e\nulimit -c 0\nunset PYTHONPATH\n'+''.join('unset '+k+'\n'for k in os.environ if k.startswith(('ENGINE_','MODELOS_')))+''.join('export '+k+'='+shlex.quote(v)+'\n'for k,v in environment.items())+'exec '+shlex.join(argv)+'\n'
-  (job/'guest.sh').write_text(script);save(job/'job.json',dict(source_commit=revision,engine=args.engine,model=str(args.model),corpus=str(args.corpus.resolve()),server_command=argv,diagnostic=True))
+  package='sglang'if args.engine.startswith('sglang')else'vllm'if args.engine=='vllm'else'tensorrt_llm'
+  probe='import importlib.metadata as m,json; print("EVAL_SOFTWARE "+json.dumps(dict(engine=m.version('+repr(package)+'),torch=m.version("torch"))))'
+  version_command=shlex.join([str(Path(argv[0]).parent/'python'),'-c',probe])
+  script='set -e\nulimit -c 0\nunset PYTHONPATH\n'+''.join('unset '+k+'\n'for k in os.environ if k.startswith(('ENGINE_','MODELOS_')))+''.join('export '+k+'='+shlex.quote(v)+'\n'for k,v in environment.items())+version_command+'\nexec '+shlex.join(argv)+'\n'
+  (job/'guest.sh').write_text(script);save(job/'job.json',dict(source_commit=revision,engine=args.engine,model=str(args.model),corpus=str(args.corpus.resolve()),long_corpus=str(args.long_corpus.resolve()),batches=args.batches,open_shape=args.open_shape,open_rate=args.open_rate,open_duration=args.open_duration,open_repeats=args.open_repeats,warmup_duration=args.warmup_duration,server_command=argv,diagnostic=True))
   shutil.copyfile('/workspaces/serve/loadgen/loadgen',job/'loadgen');(job/'loadgen').chmod(0o755);prepare(job)
   with(job/'job.log').open('w')as log:
    child=subprocess.Popen(['flock','/workspaces/gpu.lock',PYTHON,str(source/'serve/eval/production.py'),'run',str(job)],cwd=source,stdin=subprocess.DEVNULL,stdout=log,stderr=subprocess.STDOUT,start_new_session=True,pass_fds=(guard.fileno(),))
@@ -82,6 +90,8 @@ def submit(args):
 if __name__=='__main__':
  p=argparse.ArgumentParser(description=__doc__);sub=p.add_subparsers(dest='action',required=True)
  q=sub.add_parser('submit');q.add_argument('--output',type=Path,required=True);q.add_argument('--engine',choices=['sglang-stock','sglang-best','vllm','trtllm'],required=True);q.add_argument('--model',type=Path,default=Path('/workspaces/models/qwen3-0.6b/hf'));q.add_argument('--corpus',type=Path,default=Path('/workspaces/serve/eval-corpus-r1/cases.jsonl'))
+ q.add_argument('--long-corpus',type=Path,default=Path('/workspaces/serve/eval-corpus-r1/long-cases.jsonl'));q.add_argument('--batches',nargs='+',type=int,choices=[1,4,16,32,64],default=[1,4,16,32,64])
+ q.add_argument('--open-shape',choices=['128/128','mixed'],default='128/128');q.add_argument('--open-rate',type=int,default=32);q.add_argument('--open-duration',type=float,default=2);q.add_argument('--open-repeats',type=int,default=3);q.add_argument('--warmup-duration',type=float,default=5)
  q=sub.add_parser('run');q.add_argument('job',type=Path);a=p.parse_args()
  if a.action=='run':raise SystemExit(execute(a.job))
  try:submit(a)
