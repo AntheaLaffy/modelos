@@ -30,7 +30,7 @@ def execute(job):
   env['LD_LIBRARY_PATH']=str(libs/'torch/lib')+':'+str(libs/'nvidia/cu13/lib')+(':'+env['LD_LIBRARY_PATH']if env.get('LD_LIBRARY_PATH')else'')
   result['stage']='host client initialization';save(job/'progress.json',result)
   client_log=(job/'client.log').open('w')
-  client=subprocess.Popen([PYTHON,str(HERE/'production-client.py'),str(job)],env=env,stdin=subprocess.DEVNULL,stdout=client_log,stderr=subprocess.STDOUT)
+  client=subprocess.Popen([PYTHON,str(HERE/'production-client.py'),str(job)],cwd=REPO,env=env,stdin=subprocess.DEVNULL,stdout=client_log,stderr=subprocess.STDOUT)
   deadline=time.monotonic()+120
   while not(job/'client-ready.json').exists():
    assert client.poll()is None,'Host client dependency preflight failed; see client.log'
@@ -77,7 +77,7 @@ def submit(args):
   (job/'guest.sh').write_text(script);save(job/'job.json',dict(source_commit=revision,engine=args.engine,model=str(args.model),corpus=str(args.corpus.resolve()),server_command=argv,diagnostic=True))
   shutil.copyfile('/workspaces/serve/loadgen/loadgen',job/'loadgen');(job/'loadgen').chmod(0o755);prepare(job)
   with(job/'job.log').open('w')as log:
-   child=subprocess.Popen(['flock','/workspaces/gpu.lock',PYTHON,str(source/'serve/eval/production.py'),'run',str(job)],stdin=subprocess.DEVNULL,stdout=log,stderr=subprocess.STDOUT,start_new_session=True,pass_fds=(guard.fileno(),))
+   child=subprocess.Popen(['flock','/workspaces/gpu.lock',PYTHON,str(source/'serve/eval/production.py'),'run',str(job)],cwd=source,stdin=subprocess.DEVNULL,stdout=log,stderr=subprocess.STDOUT,start_new_session=True,pass_fds=(guard.fileno(),))
   save(job/'queued.json',dict(pid=child.pid,marker=str(job/'done.json')));print(job/'done.json')
 if __name__=='__main__':
  p=argparse.ArgumentParser(description=__doc__);sub=p.add_subparsers(dest='action',required=True)
