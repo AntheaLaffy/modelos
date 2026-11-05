@@ -169,8 +169,10 @@ closed libcuda, driver ABI, kernel, or process lifetime. tinygrad's user-space d
 discards the vendor stack; it only questions whether ring 0 is required. Counterexamples where on top was easy, such as Prism, are reported.
 
 **Baselines and what counts (quote 88).** Target: stock SGLang 0.5.23 at the one boundary, with the graph limit raised at B64 because its default is 3x
-slower there and stock can use the same setting; vLLM and TensorRT-LLM to be added. OS control: the same kernels and Rust service on Linux, which is our
-own construction and already contains much of the project's work, so it attributes gains and is not what users run. A result counts as a contribution
+slower there and stock can use the same setting; vLLM and TensorRT-LLM to be added. The comparison is of complete requests, and results lead with these
+production systems (quote 90). The same kernels and Rust service on Linux is our own construction and already contains much of the project's work, so it is an
+attribution column at milestones and not what users run. That the service runs unchanged on Linux also means it uses nothing only ModelOS has and cannot
+show what ModelOS adds, so the server built next assumes ModelOS and need not port. A result counts as a contribution
 only if it is measured end to end against the best production baseline, that baseline cannot get it by a setting or a rewrite of its own layer, it follows
 from a design reason that can be stated, and it holds beyond one model and shape. Kernel flags, a Python-to-Rust rewrite and fixes to our own regressions
 do not count on their own.
