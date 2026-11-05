@@ -142,6 +142,13 @@ Capacity (`d700874`, 32768 MiB, RM initialized, before the first model allocatio
 1.08 GiB less, and allocatable VRAM is equal at 32202.06 MiB, so Linux's refusal at 27.69 GiB may be a configuration
 limit. First ModelOS offload numbers: 2.445 and 2.467 tok/s at 128/128 C1 and C4, about 98% below Linux, serial with no MTP.
 
+**How to show necessity (quote 82).** "Impossible on Linux" is probably not provable: tinygrad's PCI backend drives NVIDIA GPUs from
+user space. So measure attribution. One Image on four layers: Linux with libcuda; Linux without libcuda through RM ioctls; the
+same, tuned with isolated cores and pinned huge pages; ModelOS. The first gap is what going below libcuda buys, and only the last
+is an OS result. Then state, per benefit, what Linux would have to change and whether that is closed code, a driver ABI or
+process lifetime, and show by construction that production serving needs no process, virtual-memory or libcuda abstraction.
+All numbers so far come from a KVM guest on a Linux host, which a reviewer will raise; bare metal is an open item.
+
 **Paper priorities (quote 76).** In order: the offload scene on ModelOS at the one boundary; capacity, since Strata on
 Linux rejects UD-Q3_K_XL at 32 GiB by 1.71 GiB and an OS with no user mode may have that memory to give; the same Image
 restored from user space on stock Linux without libcuda, which is the control that isolates the OS for cold start; vLLM and
