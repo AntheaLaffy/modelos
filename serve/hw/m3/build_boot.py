@@ -7,15 +7,17 @@ No source mutation of RM itself. Raw plan/firmware stays outside the repository.
 import argparse,hashlib,json,os,shutil,subprocess,time
 from pathlib import Path
 from compile_boot import compile
+from cubin import generate
 HERE=Path(__file__).resolve().parent;B=Path('/workspaces/hw/m3');SRC=B/'linux';OUT=B/'boot-build'
 result=dict(pass_=False,start=time.time(),role='RM-free first GSP event diagnostic',checkpoint_a=False)
 try:
  parser=argparse.ArgumentParser();parser.add_argument('--full',action='store_true');args=parser.parse_args()
  result['full_protocol']=args.full
- OUT.mkdir(exist_ok=True);plan=B/'boot-plan.bin';result['plan']=compile(Path('/workspaces/hw/m3-capture-r1/a/tape.bin'),plan,args.full)
+ OUT.mkdir(exist_ok=True);plan=B/'boot-plan.bin';result['plan']=compile(Path('/workspaces/hw/m3-capture-r3/a/tape.bin'),plan,args.full)
  target=SRC/'init/modelos_m3_boot';target.mkdir(exist_ok=True)
  shutil.copyfile(HERE/'boot.c',target/'boot.c')
- (target/'Makefile').write_text('obj-y += boot.o plan.o\n')
+ generate(SRC/'init/modelos_l1/replay.c',B/'build/init/modelos_l1/l1-image.h',target/'cubin.c')
+ (target/'Makefile').write_text('obj-y += boot.o plan.o cubin.o\n')
  (target/'plan.S').write_text('.section .rodata,"a"\n.balign 8\n.global m3_boot_begin, m3_boot_end\nm3_boot_begin:\n.incbin "'+str(plan)+'"\nm3_boot_end:\n.section .note.GNU-stack,"",@progbits\n')
  mk=SRC/'init/Makefile';s=mk.read_text();anchor='obj-$(CONFIG_MODELOS_M3_BOOT) += modelos_m3_boot/'
  if anchor not in s:mk.write_text(s+'\n'+anchor+'\n')

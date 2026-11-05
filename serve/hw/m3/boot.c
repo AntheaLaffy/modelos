@@ -12,12 +12,29 @@
 #include <linux/unaligned.h>
 #include <asm/io.h>
 extern const u8 m3_boot_begin[],m3_boot_end[];
+extern int m3_execute_cubin(struct pci_dev *,const u64 *);
 struct operation {u32 kind,bytes;u64 address,value;} __packed;
 static void __iomem *bar;
 static u64 queue_pa;
 static u64 timer_offset;
 static u32 tx_cursor,rx_cursor,sends,replies;
 static u8 frame[65536];
+static u64 resources[24];
+static bool have_resources;
+static bool cubin_checked;
+static int submit_frame(const u8 *data,u32 bytes)
+{
+ u32 slots=bytes/4096,tail,i,n,type;u64 deadline=ktime_get_ns()+3ULL*NSEC_PER_SEC;
+ if(!queue_pa||!bytes||bytes%4096||bytes>sizeof(frame))return -EINVAL;
+ memcpy(frame,data,bytes);n=get_unaligned_le32(frame+16);type=get_unaligned_le32(frame+12)>>24;
+ if(get_unaligned_le32(frame)!=0x4d435450||n+24>bytes)return -EINVAL;
+ if(type==0x26&&n==2296)put_unaligned_le64(timer_offset,frame+24+520);
+ if(type==0x25&&n==272&&get_unaligned_le32(frame+36)==0x4c&&get_unaligned_le32(frame+64)==0x20801803)memset(frame+24+72,0,n-72);
+ do {tail=readl(bar+0x110c04);if(tx_cursor-tail+slots<=63)break;usleep_range(20,40);}while(ktime_get_ns()<deadline);
+ if(tx_cursor-tail+slots>63)return -ETIMEDOUT;
+ for(i=0;i<slots;i++)memcpy(__va(queue_pa+0x2000+((tx_cursor+i)%63)*4096),frame+i*4096,4096);
+ wmb();tx_cursor+=slots;writel(tx_cursor,bar+0x110c00);sends++;return 0;
+}
 static bool arena(u64 a,u64 n)
 {
  return (a>=M3_LOW_BASE&&a-M3_LOW_BASE<=M3_LOW_SIZE&&n<=M3_LOW_SIZE-(a-M3_LOW_BASE))||
@@ -101,7 +118,7 @@ static int __init boot(void)
   else if(op.kind==5){rc=receive(p,op.bytes);if(rc)break;}
   else if(op.kind==6)timer();
   else if(op.kind==7){u32 got=readl(bar+op.address);if(got!=op.value){pr_err("M3_BOOT_PORT_FAIL op=%llu offset=%llx want=%llx got=%x\n",index,op.address,op.value,got);rc=-EIO;break;}}
-  else if(op.kind==8)pr_info("M3_BOOT_PROTOCOL_PASS sends=%u replies=%u rm_linked=0 cubin_checked=0\n",sends,replies);
+  else if(op.kind==8){pr_info("M3_BOOT_PROTOCOL_PASS sends=%u replies=%u rm_linked=0 cubin_checked=0\n",sends,replies);if(have_resources){rc=m3_execute_cubin(gpu,resources);if(rc)break;cubin_checked=true;}}
   else if(op.kind==9){
    /* Frozen QEMU topology exposes this GPU as conventional PCI: walking
     * its guest capability list finds no PCIe cap. RM uses the published
@@ -112,11 +129,23 @@ static int __init boot(void)
    pci_write_config_word(gpu,0x68,(u16)actual&~PCI_EXP_DEVCTL_NOSNOOP_EN);
    pr_info("M3_BOOT_PCICFG config=%x alias_before=%x alias_after=%x\n",ctl,actual,readl(bar+0x92068));
   }
+  else if(op.kind==10){rc=submit_frame(p,op.bytes);if(rc)break;}
+  else if(op.kind==11){
+   u64 bdf,value;if(op.bytes!=16||op.address+op.value>4096){rc=-EINVAL;break;}
+   bdf=get_unaligned_le64(p);value=get_unaligned_le64(p+8);
+   if(bdf!=((u64)pci_domain_nr(gpu->bus)<<32|((u64)gpu->bus->number<<8)|gpu->devfn)){rc=-ENODEV;break;}
+   if(op.value==1)rc=pci_write_config_byte(gpu,op.address,value);
+   else if(op.value==2)rc=pci_write_config_word(gpu,op.address,value);
+   else if(op.value==4)rc=pci_write_config_dword(gpu,op.address,value);
+   else rc=-EINVAL;
+   if(rc)break;
+  }
+  else if(op.kind==12){if(op.bytes!=sizeof(resources)){rc=-EINVAL;break;}memcpy(resources,p,sizeof(resources));have_resources=true;}
   else {rc=-EINVAL;break;}
   p+=op.bytes;
  }
 out:
- pr_info("M3_BOOT_END status=%d operations=%llu sends=%u replies=%u rm_linked=0 checkpoint_a=0\n",rc,index,sends,replies);
+ pr_info("M3_BOOT_END status=%d operations=%llu sends=%u replies=%u rm_linked=0 checkpoint_a=%u\n",rc,index,sends,replies,cubin_checked);
  return 0; /* Failed diagnostic leaves serial live for teardown, no retry. */
 }
 late_initcall(boot);

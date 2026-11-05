@@ -23,7 +23,8 @@ def guest(root):
     time.sleep(.05)
    vm.verify();r.update(status=int(end[1]),operations=int(end[2]),kernel_sha256=built['kernel_sha256'],lines=[s for s in text.splitlines()if'M3_BOOT_'in s])
    marker='M3_BOOT_PROTOCOL_PASS'if built.get('full_protocol')else'M3_BOOT_FIRST_EVENT_PASS'
-   r['pass_']=r['status']==0 and marker in text
+   r['checkpoint_a']='M3_CUBIN_PASS words=32'in text
+   r['pass_']=r['status']==0 and marker in text and r['checkpoint_a']
  except BaseException as e:r['error']=repr(e)
  finally:
   r['vendor_after']=hex(vendor());r['end']=time.time()
@@ -42,6 +43,7 @@ def run(job):
   assert json.loads(BUILD.read_text())['pass_'],'No-RM CPU build failed'
   subprocess.run(['flock','/workspaces/gpu.lock',sys.executable,str(HERE/'boot_run.py'),'guest',str(job/'guest')],check=True)
   row=json.loads((job/'guest/done.json').read_text());r['guest']=row
+  r['checkpoint_a']=row.get('checkpoint_a',False)
   if row['vendor_after']=='0xffff':raise RuntimeError('Real vendor ffff')
   if not row['pass_']:
    sys.path.insert(0,str(REPO/'serve/hw'));import remap

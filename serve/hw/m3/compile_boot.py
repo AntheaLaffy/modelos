@@ -18,6 +18,8 @@ def records(path):
    yield s,t,a,k,d
 def compile(tape,out,full=False):
  out.parent.mkdir(parents=True,exist_ok=True);stats=collections.Counter();reads={};ops=0;pages={};booted=False;transport=False
+ actual_frames=any(k==16 for s,t,a,k,d in records(tape))
+ pci_cycles=any(k==17 for s,t,a,k,d in records(tape))
  with out.open('wb')as f:
   def op(k,a=0,v=0,d=b''):
    nonlocal ops
@@ -27,7 +29,7 @@ def compile(tape,out,full=False):
     # RM's kbifEnableNoSnoop_GB100 uses PCI config cycles, outside the MMIO
     # hooks. NV_EP_PCFGM aliases that config here. Restore the missing typed
     # operation, then retain its observed verification; do not skip the poll.
-    if full and a==0x92068 and count>1 and not(v&0x800):op(9)
+    if full and not pci_cycles and a==0x92068 and count>1 and not(v&0x800):op(9)
     # Single reads often derive later literal writes rather than gate progress.
     # Queue/FSP ready loops are repeated. Do not wait for past time/counters.
     if count>1 and a not in TIMERS and not(full and a in{0x110c00,0x110c04,0x110c80,0x110c84}):op(2,a,v)
@@ -43,7 +45,7 @@ def compile(tape,out,full=False):
     va,pa=struct.unpack('<QQ',d);pages[va]=pa;continue
    if k==11 and b'before-fsp'in d:booted=True
    if k==11 and d==b'ready-to-submit'and full:flush();op(8);break
-   if k in (4,5,7,15,1,9,2,10):flush()
+   if k in (4,5,7,15,16,17,18,1,9,2,10):flush()
    if k==4:
     v,=struct.unpack('<I',d)
     if full and transport and a in{0x110c00,0x110c04,0x110c80,0x110c84}:continue
@@ -57,7 +59,13 @@ def compile(tape,out,full=False):
      va=a+off;base=va&~4095;pa=pages.get(va,pages.get(base))
      if pa is None:raise ValueError(f'Untranslated CPU mapping {va:x}')
      op(3,pa+(va-base if va not in pages else 0),0,d[off:off+4096])
-   elif k==9 or(full and k==1):op(4,a,0,d);transport=True
+   elif k==16:
+    assert len(d)%4096==0 and struct.unpack_from('<I',d)[0]==0x4d435450
+    op(10,a,0,d);transport=True
+   elif k==17:
+    bdf,width,value=struct.unpack('<3Q',d);op(11,a,width,struct.pack('<QQ',bdf,value))
+   elif k==18:op(12,a,0,d)
+   elif not actual_frames and(k==9 or(full and k==1)):op(4,a,0,d);transport=True
    elif k==2 or(full and k==10):
     op(5,a,0,d)
     if not full:break

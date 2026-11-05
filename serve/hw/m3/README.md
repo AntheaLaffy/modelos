@@ -55,6 +55,8 @@ Diagnostic producer pair, same Image, shared small launcher (8 pinned vCPUs,
 | Protocol messages | 404/406 byte-identical | 194 RM requests, 210 replies/events, 2 GMC |
 | Changed payloads | GMC word520; RM words120,128 | Must type before full replay |
 | Pre-first-GMC MMIO writes | 249/250 identical | Difference is SYS_TIMER_OFFSET_0, recompute live |
+| Extended transport pair | 239 pages in 195 sends each; 193 sends identical | Still full-RM producer; both checked32 words |
+| Direct-submit descriptor | Identical on both boots | GPU/CPU BAR addresses,16 host DMA pages,token0x40000002 |
 
 `compile_boot.py`, `boot.c`, `build_boot.py` start the independent no-RM
 consumer. Its current boundary is the first GSP event, **not a cubin**. It
@@ -111,3 +113,9 @@ token for the existing direct cubin (kind18). The full RM producer remains
 unpruned. Its queue controller owns the CPU build before either GPU hold.
 The first extended producer stopped at compile time: x86 virt_to_phys takes
 a non-const pointer. The helper signature is corrected; no GPU was acquired.
+The corrected extended producer passed both boots. The consumer now uses its
+complete staged queue pages, replays recorded PCI config cycles and attempts
+the existing checked integer cubin through its recorded BAR mappings. The
+launch body and cubin are reused from L1; no new GPU program or RM bridge.
+The two differing sends remain GMC timer offset and output-only BAR info.
+Their live-time/output-buffer handling also applies to the full queue pages.
