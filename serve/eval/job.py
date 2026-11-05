@@ -58,7 +58,7 @@ def guest(root,side,cold=False):
     if'SERVE_READY port=8000'in log:break
     if time.monotonic()>boot_started+15 and 'boot_debug'not in r:r['boot_debug']=vm.qmp('human-monitor-command',{'command-line':'info registers'})
     if vm.poll()is not None or time.monotonic()>deadline:raise RuntimeError('HTTP readiness failed: '+log[-3000:])
-    if any(s in log for s in ['ROLE_RUNTIME_ERROR','ROLE_EXCEPTION','M3_BOOT_END status=-','Kernel panic','X64 Exception Type']):raise RuntimeError('Boot fault: '+log[-3000:])
+    if any(s in log for s in ['ROLE_RUNTIME_ERROR','ROLE_EXCEPTION','M3_BOOT_END status=-','Kernel panic','X64 Exception Type','ROLE_NO_MADT','ROLE_AP_FAILED','ROLE_GPU_IMAGE_ERROR','ROLE_GPU_BOOT_ERROR','ROLE_GPU_OWNER_ERROR']):raise RuntimeError('Boot fault: '+log[-3000:])
     time.sleep(.01)
    vm.verify();assert vm.record['vhost_verified'];r['qemu_start_monotonic_ns']=vm.record['qemu_start_monotonic_ns'];r['resume_monotonic_ns']=vm.record['guest_resume_monotonic_ns']
    cases=[ORACLE.cases[0]]*8 if cpu else[x for x in ORACLE.cases if(x.get('batch'),x.get('input_length'),x.get('outputs'))in[(1,128,128),(64,128,128),(1,64,1),(1,512,1)]]
