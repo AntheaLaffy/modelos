@@ -37,6 +37,13 @@ def execute(job, inputs):
 
 
 def guest(job):
+    import signal
+
+    def interrupted(signum, frame):
+        raise SystemExit(f"terminated by signal {signum}")
+
+    for signum in [signal.SIGTERM, signal.SIGINT, signal.SIGHUP]:
+        signal.signal(signum, interrupted)
     inputs = json.loads((job / "inputs.json").read_text())
     cfg = inputs["perf"]
     result = dict(pass_=False, diagnostic=True)

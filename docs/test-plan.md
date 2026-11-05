@@ -128,3 +128,22 @@ OVMF, pinned build sources and locally supplied licensed assets. Ordinary hosted
 Ubuntu runners do not satisfy this contract. There is no TCG fallback or green
 skip. Register an ephemeral CPU runner in a GPU-free g485 window or an equivalent
 24-CPU/64-GiB KVM guest; until registered the CPU CI job is queued, not passed.
+
+## Migrated owner capability checks
+
+`gpu --config OWNER.json` additionally runs `tests/owner.py` inside that same
+GPU guest, with the shared original-worker oracle and C exact predicate. This
+ports the old owner-client's complete batch vectors, prefix hit/miss/flush and
+cancelled-reader survival, concurrent cancellation, arena drain and idle checks.
+The manifest specifies `python` (the pinned SGLang/aiohttp client environment),
+`closed_shapes` (input/output/batch triples), `prefix_tokens` if supported,
+`idle_samples` and an `open_config` for the compiled generator. `closed_only`
+selects an explicit bucket-only diagnostic; it never qualifies prefix or cancel.
+The old threaded-control and binary-protocol branch is retired. This adapter
+has been migrated and linted, but has **not** been run on the merged M1 prefix
+or B24/B48 system; retain their old harness until system acceptance is reported.
+
+Jobs whose frozen disk exceeds 10 GiB remove that disposable snapshot before
+writing their end marker. The input manifest retains the source disk path and
+hash needed to regenerate it. The newest qualified evidence, manifests, kernel
+and oracle remain; raw data and disks are never committed to Git.

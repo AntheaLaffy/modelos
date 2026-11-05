@@ -221,6 +221,33 @@ def guest(root, side, cold=False):
             first = r["cases"][0]["first_token_monotonic_ns"]
             r["qemu_to_first_token_s"] = (first - r["qemu_start_monotonic_ns"]) / 1e9
             r["resume_to_first_token_s"] = (first - r["resume_monotonic_ns"]) / 1e9
+            capabilities = json.loads((job / "inputs.json").read_text()).get("capabilities")
+            if not cpu and role and capabilities:
+                capability_dir = root / "capabilities"
+                capability_dir.mkdir()
+                settings = dict(
+                    capabilities,
+                    text_reference=str(job / "oracle.json"),
+                    gate_library=str(job / "libmodelos_gate.so"),
+                    loadgen=str(job / "loadgen"),
+                )
+                save(capability_dir / "config.json", settings)
+                save(
+                    capability_dir / "start.json",
+                    dict(
+                        base=f"http://{vm.host}:8000",
+                        qemu_pids=[vm.pid, *map(int, vm.record["vhost_threads"])],
+                        launcher=str(vm.run_dir / "launcher.json"),
+                    ),
+                )
+                subprocess.run(
+                    [settings["python"], str(REPO / "tests/owner.py"), str(capability_dir)],
+                    check=True,
+                    timeout=settings.get("timeout_s", 600),
+                )
+                r["capabilities"] = json.loads((capability_dir / "done.json").read_text())
+                if not r["capabilities"]["pass_"]:
+                    raise RuntimeError("Owner capability checks failed")
             if cpu:
                 from tests.cpu import traffic
 
@@ -356,6 +383,18 @@ def run(job):
     except BaseException as error:
         r["error"] = repr(error)
     finally:
+        frozen = Path(inputs["build"]["disk"])
+        if (
+            frozen.is_relative_to("/var/tmp/modelos-disk-tier/jobs")
+            and frozen.is_file()
+            and frozen.stat().st_size > 10 * (1 << 30)
+        ):
+            r["cleanup"] = dict(
+                disk=str(frozen),
+                bytes=frozen.stat().st_size,
+                reason="job disk exceeds 10 GiB; regenerate from pinned source_disk",
+            )
+            frozen.unlink()
         save(job / "done.json", r)
     return 0 if r["pass_"] else 1
 
@@ -402,11 +441,14 @@ def submit(job, suite, wait=False, *, build_dir=BUILD, config=None, loss=0):
             after.st_mtime_ns,
         ):
             raise RuntimeError("Build disk changed during snapshot; retry after build")
-        build = dict(build, disk=str(frozen), kernel=str(job / "bzImage"))
+        frozen_sha = digest(frozen)
+        if build.get("disk_sha256") and frozen_sha != build["disk_sha256"]:
+            raise ValueError("Built disk hash changed")
+        build = dict(build, disk=str(frozen), source_disk=str(disk), kernel=str(job / "bzImage"))
         inputs = dict(
             suite=suite,
             build=build,
-            disk_sha256=digest(frozen),
+            disk_sha256=frozen_sha,
             oracle_sha256=digest(job / "oracle.json"),
             library_sha256=digest(job / "libmodelos_gate.so"),
             loadgen_sha256=digest(job / "loadgen"),
@@ -418,6 +460,12 @@ def submit(job, suite, wait=False, *, build_dir=BUILD, config=None, loss=0):
             if config is None:
                 raise ValueError("perf requires --config MANIFEST; see docs/test-plan.md")
             inputs["perf"] = json.loads(config.read_text())
+        if suite == "gpu" and config is not None:
+            inputs["capabilities"] = json.loads(config.read_text())
+            if inputs["capabilities"].get("open_config"):
+                original_config = Path(inputs["capabilities"]["open_config"])
+                shutil.copyfile(original_config, job / "capability-open-config.json")
+                inputs["capabilities"]["open_config"] = str(job / "capability-open-config.json")
         inputs["framework_commit"] = r["repo_commit"]
         save(job / "inputs.json", inputs)
         source = job / "source"
@@ -429,11 +477,12 @@ def submit(job, suite, wait=False, *, build_dir=BUILD, config=None, loss=0):
                 "gates.py",
                 "result.py",
                 "cold.py",
+                "health.py",
                 "perf.py",
                 "perf_client.py",
                 "boundary.py",
             ]
-        ] + ["tests/__init__.py", "tests/cpu.py", "tests/image.py"]
+        ] + ["tests/__init__.py", "tests/cpu.py", "tests/image.py", "tests/owner.py"]
         for name in names:
             dest = source / name
             dest.parent.mkdir(parents=True, exist_ok=True)
