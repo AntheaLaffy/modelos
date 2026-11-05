@@ -59,6 +59,7 @@ def guest(job):
         if cfg["engine"] == "modelos" and not cfg.get("reference_corpus"):
             raise ValueError("ModelOS perf requires own original-worker reference_corpus")
         config = dict(cfg, open_repeats=3, closed_repeats=5)
+        config.setdefault("open_shapes", ["128/128", "mixed"])
         save(job / "job.json", config)
         # Start the exact same upstream one_batch_server client before boot;
         # a missing pinned Python/engine package fails instead of hanging a VM.

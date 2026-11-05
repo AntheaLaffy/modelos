@@ -77,3 +77,25 @@ job source snapshots and input pins are retained. No GPU perf job was run.
 CPU disk snapshots are raw copies/reflinks on local NVMe (not qcow overlays),
 so the launcher preserves the plan's raw/cache=none policy. The runner uses
 `flock --no-fork` for signal propagation and writes terminal `done.json`.
+
+## Remaining system-owner actions
+
+- `cargo fmt --manifest-path serve/core/Cargo.toml -- --check` currently fails
+  on `src/lib.rs` ordering: move `pub mod disk;` before `pub mod memory;`.
+  Repo did not edit your source. Cargo build, Clippy and host unit tests pass.
+- `kernel/test-role.py` normal TCP/load, moves/roles/idle/NMI checks are now
+  `tests/cpu.py` plus `serve/eval/job.py`; `kernel/test-role-image.py` six cases
+  are `tests/image.py`. The passing repo-merged-cpu-r1 receipt covers all six.
+  `repo-merged-cpu-loss-r2` reruns with 5% netem; inspect its done.json before
+  retiring your two scripts and the core role-step-job.py caller.
+- Please keep the shared loadgen builder call working until all frozen imports
+  migrate: `serve/eval/loadgen/build.sh` is temporarily a thin adapter to
+  `tools.host_client.build`; its duplicate build implementation is gone.
+- System-owned per-lane runners (`serve/multi/run-job.sh`, `kernel/gpu/run.py`,
+  `serve/hw` eval controllers, `serve/gpu/model-profile.py`, core smoke/job
+  wrappers) must route to `./modelos test` before retirement. Repo cannot edit
+  your owned system paths. Preserve cited sources in experiments; do not count
+  offload/prefix/capture checks as covered by the four-shape short GPU gate.
+- Before deleting owner/prefix harnesses, their live cancellation/prefix/drain
+  checks still need a migrated capability adapter and an accepted system part.
+  The short merged GPU pass does not establish B24/B48 or shared-prefix parity.
