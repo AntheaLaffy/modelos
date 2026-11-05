@@ -11,6 +11,6 @@ parser.add_argument("command", choices=["build", "test"])
 parser.add_argument("arguments", nargs=argparse.REMAINDER)
 args = parser.parse_args()
 sys.path.insert(0, str(ROOT))
-script = ROOT / ("tools/build_system.py" if args.command == "build" else "tools/test_system.py")
+script = ROOT / ("serve/build.py" if args.command == "build" else "tools/test_system.py")
 sys.argv = [str(script), *args.arguments]
 runpy.run_path(str(script), run_name="__main__")

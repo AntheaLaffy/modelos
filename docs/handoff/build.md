@@ -1,0 +1,11 @@
+# Unified build contract for the repo lane
+
+- Tree: `/workspaces/worktrees/merge`, branch `merge/one-system`. Trim owns `serve/build.py` and the build dispatch in `modelos`; repo owns the test dispatch and `tests/`, `tools/`, `serve/eval/`, `.github/`.
+- Build: `./modelos build`; optional `--out /var/tmp/modelos-build`. Linux source currently defaults to `/workspaces/worktrees/merge-linux`, overridable with `MODELOS_LINUX_SOURCE`; its clean HEAD must match `serve/sources.env`.
+- Output: `/var/tmp/modelos-build/arch/x86/boot/bzImage`, `/var/tmp/modelos-build/vmlinux`, `/var/tmp/modelos-build/System.map`.
+- The same CPU/GPU image disk is `/var/tmp/modelos-disk-tier/trim/image.raw`; output `image.raw` is a symlink. Boot it through `serve/eval/guest.py` with this timing disk, no loader devices. CPU-only means no passthrough, the same image and owner, and an explicitly labeled fixture engine (not CPU model arithmetic).
+- Machine-readable success contract: `/var/tmp/modelos-build/build-done.json`: `pass_`, `kernel`, `kernel_sha256`, `disk`, `repo`, `linux`. It is removed at build start and written only on success. Custom `--out` puts the manifest there; disk path currently stays canonical.
+- Temporary `--code-only` reuses the disk; it is for this integration checkout only and will be replaced by input validation. Do not expose it as a second image or profile.
+- Latest qualified image: bzImage SHA-256 `24615d50afb1aab0883c2e4f74f88fd8ec47241ba10b995b8a7039370c992396`, Linux `e7ba29c6a9e52e2784d791b3587aa2454c1adc24`, source `3dc8e52a4ede8a2fce5e2489568464c267a7da5f`. `merge-gpu-r5` diagnostic passed CPU fixture, both GPU full gates and 5 cold pairs; raw evidence remains outside Git.
+- Current runner's two baseline fixes are required: readiness is `TEXT_GATEWAY_READY port=8000`; append the original `ip=10.0.2.15::10.0.2.2:255.255.255.0:modelos:eth0:off`. Neither changes frozen setup.
+- B24/B48 and chunk/prefix assets, runtime PTE ownership interface and canonical asset packaging are still being integrated by trim. Test framework should take paths from the manifest, not a lane-specific runner or build script.
