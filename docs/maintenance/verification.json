@@ -1,0 +1,25 @@
+{
+  "source_snapshot": "ef8171b",
+  "non_markdown_moved_artifacts_checked": 2075,
+  "all_sha256_unchanged": true,
+  "private_legacy_paths_readable": true,
+  "shared_checkout_legacy_paths_readable": true,
+  "markdown_local_targets_checked": 1742,
+  "missing_local_targets": 0,
+  "gpu_jobs_started": 0,
+  "protected_documents_edited_by_repo": [],
+  "checks": [
+    "cargo build core",
+    "existing 10 Rust unit tests",
+    "rustfmt core",
+    "Clippy with documented legacy allowances",
+    "Ruff maintenance tools",
+    "archived Python AST / shell syntax",
+    "CLI build/run --help",
+    "TOML / JSON / JSONL parsing"
+  ],
+  "shared_checkout_revision": "844d37472b5cb24162e75a56581779129348ce0c",
+  "shared_checkout_original_moved_paths_checked": 2013,
+  "shared_checkout_missing_original_paths": [],
+  "shared_checkout_note": "Shared checkout remains at its own older revision with foreign dirty work; later origin-only files were never present there. Repo lane made no changes to it."
+}

@@ -1,0 +1,62 @@
+{
+  "scope": "tracked current-tree bytes only; not remote secrets/history scan; paths and line numbers only, no credential values",
+  "findings": {
+    "binary_magic": [
+      {
+        "path": "serve/gpu-kexec/experiments/queue-poll/artifacts/leader.cubin"
+      },
+      {
+        "path": "serve/gpu-kexec/experiments/queue-poll/artifacts/original.cubin"
+      }
+    ],
+    "workspace_path_false_positive": [
+      {
+        "path": "serve/engine/run.sh",
+        "line": 9
+      },
+      {
+        "path": "serve/engine/run.sh",
+        "line": 42
+      }
+    ]
+  },
+  "spdx_counts": {
+    "GPL-2.0": 12,
+    "MIT": 121,
+    "GPL-2.0-only": 1,
+    "Apache-2.0": 1
+  },
+  "spdx_examples": {
+    "GPL-2.0": [
+      "kernel/kho/load.c",
+      "kernel/kho/verify.c",
+      "kernel/thermal-probe.c",
+      "serve/gpu-kexec/buddy/snapshot.h",
+      "serve/gpu-kexec/continuation/publish.c",
+      "serve/gpu-kexec/dps/publish.c",
+      "serve/gpu-kexec/linux-region.c",
+      "serve/gpu-kexec/probe.c"
+    ],
+    "MIT": [
+      "serve/core/Makefile.kernel",
+      "serve/core/cold-launch.c",
+      "serve/core/core.h",
+      "serve/core/kernel.rs",
+      "serve/core/linux.c",
+      "serve/core/owner-transport.h",
+      "serve/core/src/lib.rs",
+      "serve/core/src/objects.rs"
+    ],
+    "GPL-2.0-only": [
+      "serve/hw/capacity-native.h"
+    ],
+    "Apache-2.0": [
+      "serve/kernels/upstream/sglang/srt/layers/linear.py"
+    ]
+  },
+  "notes": [
+    "The two /home/ matches are /workspaces/engine/home/.cache and are workspace cache paths, not personal home directories.",
+    "Two tracked cubins are retained queue-poll evidence, generated from selected DPS according to build.py; not identified as cuBLAS. Rights/provenance and binary-retention policy need coordinator review; bytes were preserved.",
+    "No credential candidate matched the listed token/private-key patterns. This does not certify absence of all secrets."
+  ]
+}

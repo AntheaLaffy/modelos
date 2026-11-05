@@ -78,7 +78,7 @@ def main():
             numbers = NUMBER.findall(line)
             if not numbers or fenced or line.startswith("#"):
                 continue
-            # Keep entire numeric rows/prose, not raw token arrays or source
+            # Index numeric rows/prose by source line, not raw token arrays or source
             # snapshots. Literature and target/design prose are excluded above.
             rows.append(
                 dict(

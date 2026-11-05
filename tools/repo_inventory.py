@@ -34,6 +34,12 @@ def tracked():
     )
 
 
+def is_code(name):
+    return Path(name).suffix in {".py", ".sh", ".rs", ".c", ".h", ".cu", ".cuh", ".cpp"} or Path(
+        name
+    ).name in {"modelos", "Makefile", "Makefile.kernel"}
+
+
 def main():
     actual_files = tracked()
     original_files = subprocess.check_output(
@@ -92,7 +98,7 @@ def main():
         for name in descendants:
             consumers.update(references[name])
         consumers = sorted(n for n in consumers if not n.startswith(directory + "/"))
-        code = [n for n in consumers if not n.startswith(("docs/", "results/"))]
+        code = [n for n in consumers if is_code(n) and not n.startswith(("docs/", "results/"))]
         state = (
             "retired"
             if any(directory == p or directory.startswith(p + "/") for p in RETIRED)
@@ -115,7 +121,9 @@ def main():
                 tracked_files=len(descendants),
                 code_consumers=code,
                 literal_code_consumers=sorted(
-                    n for n in direct[directory] if not n.startswith(("docs/", "results/"))
+                    n
+                    for n in direct[directory]
+                    if is_code(n) and not n.startswith(("docs/", "results/"))
                 ),
                 document_consumer_count=len(consumers) - len(code),
                 reference_method="literal directory + all matching bare filenames; ambiguous names are conservative candidates",
@@ -144,12 +152,14 @@ def main():
         "candidate consumers. The JSON retains every code consumer. Unknown queued",
         "jobs cannot be enumerated from Git, so compatibility paths remain.",
         "",
-        "| Directory | State | Owner / use | Code references | Freeze |",
+        "| Directory | State | Owner / use | Code users (literal examples; full candidates in JSON) | Freeze |",
         "|---|---|---|---:|---|",
     ]
     for row in result:
+        users = row["literal_code_consumers"][:3]
+        examples = ", ".join(f"`{name}`" for name in users) or "no external literal path found"
         lines.append(
-            f"| `{row['path']}` | {row['status']} | `{row['owner']}` | {len(row['code_consumers'])} | {'hold' if row['frozen'] else '—'} |"
+            f"| `{row['path']}` | {row['status']} | `{row['owner']}` | {examples}; {len(row['code_consumers'])} candidates | {'hold' if row['frozen'] else '—'} |"
         )
     lines += [
         "",
