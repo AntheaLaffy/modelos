@@ -75,3 +75,15 @@ stays outside Git, with durable locations and hashes in the row.
 it does not generate experimental provenance or promote a result. Input-bearing
 `docs/perf/results`, megakernel/kernel-trim evidence and selected GPU records
 remain where frozen code reads them, as explained in the archive index.
+
+## Unified test records
+
+`./modelos test unit|cpu|gpu|perf` writes the versioned envelope defined in
+`serve/eval/result.py`; see [the test plan](../docs/test-plan.md). Run
+`python3 tools/index_result.py /path/to/done.json --table conformance` to print
+one small metadata line for `index.jsonl`. Include that line in the lane commit;
+raw responses, console logs, disks and per-run evidence stay outside Git.
+The commit/configuration records distinguish framework source from system-image
+source and retain input/source hashes. Pre-M5 runs stay **diagnostic** and do not
+populate final plan tables. A failed gate remains a failed observation even if
+a subsequent stock CUDA health guest passes. Hosted CI queuing is not a CPU pass.
