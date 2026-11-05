@@ -99,3 +99,14 @@ so the launcher preserves the plan's raw/cache=none policy. The runner uses
 - Before deleting owner/prefix harnesses, their live cancellation/prefix/drain
   checks still need a migrated capability adapter and an accepted system part.
   The short merged GPU pass does not establish B24/B48 or shared-prefix parity.
+
+## Unified runner GPU receipt
+
+`/workspaces/modelos/jobs/repo-framework-gpu-r1/done.json` passed, framework
+c03bb97, system 439dee0, Linux 63cb67e, kernel ac0adb93. CPU acceptance preceded
+one GPU guest under flock --no-fork. Complete HTTP/SSE token and final text
+checks matched 16644/16644 output tokens over two vectors each of 128/128 B1,
+128/128 B64, 64/1 B1 and 512/1 B1. Real vendor after teardown: 0x10de.
+Pre-M5 diagnostic only; original-worker provenance is not yet transcribed, and
+this says nothing about B24/B48, prefix parity, M5 or performance superiority.
+The small metadata line is in results/index.jsonl; raw evidence remains local.
