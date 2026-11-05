@@ -15,6 +15,7 @@
 #include <string>
 #include <thread>
 #include <vector>
+#include <deque>
 #include <pthread.h>
 #include <sched.h>
 #include <sys/resource.h>
@@ -49,6 +50,7 @@ static std::vector<int> ids(J a){std::vector<int> v;if(a&&json_object_is_type(a,
 struct Case{std::string id,shape,text,reference_text;std::vector<int> reference;bool has_reference=false,text_gate=false;unsigned budget;};
 struct Request{
  Case*c;CURL*easy=nullptr;std::string body,pending,text,error;std::vector<int> tokens;std::vector<NS> events;NS offset,due=0,enqueued=0,dispatched=0,published=0,first=0,last=0,done=0;
+ std::deque<Request*>*parse_queue=nullptr;size_t parse_used=0;bool parse_queued=false,network_done=false;
  unsigned output_count=0;bool terminal=false,known_count=false,token_ids=false,complete=false,exact=false,single_events=true;long http=0;CURLcode code=CURLE_OK;
 };
 static std::string protocol;
@@ -83,26 +85,44 @@ static void sse(Request&r,const std::string&line){
  }
  json_object_put(o);
 }
+// libcurl callbacks only copy bytes. Parsing a whole cumulative-ID SSE burst
+// here blocked curl_multi_add_handle for >500 us. Bound JSON work between
+// dispatch checks; retain the same upstream parser and exact token/text gate.
+static void queue_parse(Request&r){if(!r.parse_queued){r.parse_queued=true;r.parse_queue->push_back(&r);}}
 static size_t body_callback(char*p,size_t n,size_t m,void*opaque){
  auto&r=*static_cast<Request*>(opaque);size_t bytes=n*m;r.pending.append(p,bytes);
- if(r.pending.size()>4*1024*1024){r.error="Oversized SSE line";return 0;}
- size_t used=0,end;while((end=r.pending.find('\n',used))!=std::string::npos){std::string line=r.pending.substr(used,end-used);if(!line.empty()&&line.back()=='\r')line.pop_back();sse(r,line);used=end+1;}
- r.pending.erase(0,used);return bytes;
+ if(r.pending.size()-r.parse_used>4*1024*1024){r.error="Oversized SSE line";return 0;}
+ queue_parse(r);return bytes;
 }
+static bool parse_one(Request&r){
+ size_t end=r.pending.find('\n',r.parse_used);if(end==std::string::npos)return false;
+ std::string line=r.pending.substr(r.parse_used,end-r.parse_used);if(!line.empty()&&line.back()=='\r')line.pop_back();sse(r,line);r.parse_used=end+1;return true;
+}
+
 struct Worker{
+ std::deque<Request*> parsing;
  static constexpr size_t N=65536;CURLM*multi=curl_multi_init();std::vector<Request*> queue=std::vector<Request*>(N);std::atomic<size_t> head{0},tail{0};std::atomic<bool> stop{false};std::thread thread;int cpu;bool spin;std::atomic<size_t>*finished;
  ~Worker(){if(thread.joinable()){stop.store(true);curl_multi_wakeup(multi);thread.join();}if(multi)curl_multi_cleanup(multi);}
  void push(Request*r){r->enqueued=now();auto t=tail.load(std::memory_order_relaxed);require(t-head.load(std::memory_order_acquire)<N,"Dispatch queue full");queue[t%N]=r;tail.store(t+1,std::memory_order_release);curl_multi_wakeup(multi);}
  void run(){pin(cpu);while(!stop.load()){
   auto h=head.load(std::memory_order_relaxed),t=tail.load(std::memory_order_acquire);
-  while(h!=t){auto*r=queue[h%N];r->dispatched=now();auto e=curl_multi_add_handle(multi,r->easy);r->published=now();if(e!=CURLM_OK){r->error=curl_multi_strerror(e);r->done=now();finished->fetch_add(1);}h++;}
+  while(h!=t){auto*r=queue[h%N];r->parse_queue=&parsing;r->dispatched=now();auto e=curl_multi_add_handle(multi,r->easy);r->published=now();if(e!=CURLM_OK){r->error=curl_multi_strerror(e);r->done=now();finished->fetch_add(1);}h++;}
   head.store(h,std::memory_order_release);int active=0;curl_multi_perform(multi,&active);
-  int left;while(CURLMsg*msg=curl_multi_info_read(multi,&left))if(msg->msg==CURLMSG_DONE){Request*r=nullptr;curl_easy_getinfo(msg->easy_handle,CURLINFO_PRIVATE,&r);r->code=msg->data.result;curl_easy_getinfo(msg->easy_handle,CURLINFO_RESPONSE_CODE,&r->http);r->done=now();
-   r->complete=r->code==CURLE_OK&&r->http==200&&r->error.empty()&&r->terminal&&r->known_count&&r->output_count==r->c->budget;
-   r->exact=r->complete&&r->c->has_reference&&r->text==r->c->reference_text&&(r->c->text_gate||(r->token_ids&&r->tokens==r->c->reference));
-   curl_multi_remove_handle(multi,msg->easy_handle);finished->fetch_add(1);
+  int left;while(CURLMsg*msg=curl_multi_info_read(multi,&left))if(msg->msg==CURLMSG_DONE){Request*r=nullptr;curl_easy_getinfo(msg->easy_handle,CURLINFO_PRIVATE,&r);r->code=msg->data.result;curl_easy_getinfo(msg->easy_handle,CURLINFO_RESPONSE_CODE,&r->http);r->network_done=true;
+   curl_multi_remove_handle(multi,msg->easy_handle);queue_parse(*r);
   }
-  if(!spin){int events;curl_multi_poll(multi,nullptr,0,1,&events);}else __asm__ volatile("pause");
+  NS parse_deadline=now()+50000;
+  for(unsigned budget=0;budget<4096&&!parsing.empty()&&now()<parse_deadline;budget++){
+   if(head.load(std::memory_order_relaxed)!=tail.load(std::memory_order_acquire))break;
+   Request*r=parsing.front();parsing.pop_front();r->parse_queued=false;
+   bool progress=parse_one(*r);bool more=r->pending.find('\n',r->parse_used)!=std::string::npos;
+   if(more){queue_parse(*r);continue;}
+   if(r->network_done){
+    r->done=now();r->complete=r->code==CURLE_OK&&r->http==200&&r->error.empty()&&r->terminal&&r->known_count&&r->output_count==r->c->budget;
+    r->exact=r->complete&&r->c->has_reference&&r->text==r->c->reference_text&&(r->c->text_gate||(r->token_ids&&r->tokens==r->c->reference));finished->fetch_add(1);
+   }else if(progress&&r->parse_used){r->pending.erase(0,r->parse_used);r->parse_used=0;}
+  }
+  if(!spin&&parsing.empty()){int events;curl_multi_poll(multi,nullptr,0,1,&events);}else __asm__ volatile("pause");
  }}
 };
 static double quantile(std::vector<double> v,double q){if(v.empty())return NAN;std::sort(v.begin(),v.end());return v[std::max<size_t>(1,ceil(q*v.size()))-1];}
@@ -144,6 +164,6 @@ int main(int argc,char**argv){try{
  while(finished.load()!=requests.size())std::this_thread::sleep_for(std::chrono::milliseconds(1));
  double after=target_cpu(cpu_path,cpu_pids),client_after=self_cpu();for(auto&w:workers)w->stop.store(true);for(auto&w:workers){curl_multi_wakeup(w->multi);w->thread.join();curl_multi_cleanup(w->multi);w->multi=nullptr;}
  J summary=summarize(requests,duration,after-before,client_after-client_before);json_object_object_add(summary,"config",json_object_get(cfg));add(summary,"boundary","compiled Poisson text HTTP/SSE TCP; server tokenization/detokenization; warm engine; cold restore excluded; TPOT=(last token-first token)/(output tokens-1); failed/short streams never goodput");add(summary,"dispatch_boundary","scheduled arrival to curl_multi_add_handle on pinned I/O core, including cross-core queue delay; milliseconds of network connect/receive remain in TTFT");flag(summary,"diagnostic",!get(cfg,"launcher_manifest")||boolean(get(cfg,"diagnostic")));save(str(get(cfg,"output")),summary);
- if(J raw=get(cfg,"raw_output")){std::ofstream f(str(raw));for(auto&ptr:requests){auto&r=*ptr;J row=json_object_new_object();add(row,"case_id",r.c->id);add(row,"shape",r.c->shape);number(row,"due_offset_ns",r.offset);add(row,"dispatch_us",double(r.dispatched-r.due)/1e3);add(row,"ttft_ms",r.first?double(r.first-r.due)/1e6:NAN);add(row,"tpot_ms",r.complete?tpot(r):NAN);number(row,"output_tokens",r.output_count);number(row,"http_status",r.http);number(row,"curl_code",r.code);flag(row,"complete",r.complete);flag(row,"exact",r.exact);flag(row,"token_ids_available",r.token_ids);add(row,"error",r.error);if(boolean(get(cfg,"capture_reference"))&&r.complete){add(row,"output_text",r.text);if(r.token_ids){J a=json_object_new_array();for(int token:r.tokens)json_object_array_add(a,json_object_new_int(token));json_object_object_add(row,"output_ids",a);}}f<<encode(row)<<'\n';json_object_put(row);}}
+ if(J raw=get(cfg,"raw_output")){std::ofstream f(str(raw));for(auto&ptr:requests){auto&r=*ptr;J row=json_object_new_object();add(row,"case_id",r.c->id);add(row,"shape",r.c->shape);number(row,"due_offset_ns",r.offset);number(row,"done_offset_ns",r.done-base);add(row,"dispatch_us",double(r.dispatched-r.due)/1e3);add(row,"ttft_ms",r.first?double(r.first-r.due)/1e6:NAN);add(row,"tpot_ms",r.complete?tpot(r):NAN);number(row,"output_tokens",r.output_count);number(row,"http_status",r.http);number(row,"curl_code",r.code);flag(row,"complete",r.complete);flag(row,"exact",r.exact);flag(row,"token_ids_available",r.token_ids);add(row,"error",r.error);if(boolean(get(cfg,"capture_reference"))&&r.complete){add(row,"output_text",r.text);if(r.token_ids){J a=json_object_new_array();for(int token:r.tokens)json_object_array_add(a,json_object_new_int(token));json_object_object_add(row,"output_ids",a);}}f<<encode(row)<<'\n';json_object_put(row);}}
  std::cout<<encode(summary)<<'\n';for(auto&r:requests)curl_easy_cleanup(r->easy);curl_slist_free_all(headers);json_object_put(summary);json_object_put(cfg);curl_global_cleanup();return 0;
  }catch(const std::exception&e){std::cerr<<"LOADGEN_ERROR "<<e.what()<<'\n';return 1;}}
