@@ -31,4 +31,7 @@ the same VA with different backing,and checks real GPU page tables and range
 reuse. These object/PTE checks passed on hardware. A further fixture relaunches
 the unchanged checked cubin from a Program object behind the new VA;that
 execution check passed:32/32 outputs matched and release1 completed at fresh
-VA0x4000000. Production Qwen serving integration remains required.
+VA0x4000000. Production Qwen now serves without RM,including its B1/B64
+guest text HTTP gates. This fixture does not qualify live Qwen KV/expert
+relocation:only new/rebound4KiB PITCH mappings are covered. Large/sparse
+formats and general M4 RAM registration remain explicit interface limits.
