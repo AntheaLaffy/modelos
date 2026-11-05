@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-//! C ABI: caller holds core_lock, including across synchronous GPU completion.
+//! C ABI: an Instance owner serializes calls; submit/poll may leave a Task in flight.
 #![no_std]
 #[path = "src/objects.rs"]
 mod objects;
@@ -144,12 +144,21 @@ pub unsafe extern "C" fn mos_admit_batch(
     }
     for index in 0..count as usize {
         let item = &*submissions.add(index);
-        let status = mos_admit(session, item.id, item.prompt, item.count, item.budget,
-                               now, handles.add(index));
+        let status = mos_admit(
+            session,
+            item.id,
+            item.prompt,
+            item.count,
+            item.budget,
+            now,
+            handles.add(index),
+        );
         if status != 0 {
             let mut rollback_failed = false;
             for previous in 0..index {
-                rollback_failed |= service().withdraw_admission(session, *handles.add(previous)).is_err();
+                rollback_failed |= service()
+                    .withdraw_admission(session, *handles.add(previous))
+                    .is_err();
             }
             return if rollback_failed { -5 } else { status };
         }
@@ -171,6 +180,33 @@ pub unsafe extern "C" fn mos_advance(out: *mut Event) -> i32 {
             }
             n as i32
         }
+        Err(e) => errno::<()>(Err(e)),
+    }
+}
+/// Publish one step without waiting; 1 means submitted, 0 means idle.
+#[no_mangle]
+pub unsafe extern "C" fn mos_submit() -> i32 {
+    match service().submit_step() {
+        Ok(active) => active as i32,
+        Err(e) => errno::<()>(Err(e)),
+    }
+}
+#[no_mangle]
+pub unsafe extern "C" fn mos_in_flight() -> i32 {
+    service().step_in_flight() as i32
+}
+/// Observe once. Pending/idle return 0; events appear only after the fence.
+#[no_mangle]
+pub unsafe extern "C" fn mos_poll(out: *mut Event) -> i32 {
+    let mut events = [None; SLOTS];
+    match service().poll_step(&mut events) {
+        Ok(Some(n)) => {
+            for (i, event) in events[..n].iter().enumerate() {
+                out.add(i).write(event.unwrap());
+            }
+            n as i32
+        }
+        Ok(None) => 0,
         Err(e) => errno::<()>(Err(e)),
     }
 }

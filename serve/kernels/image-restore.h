@@ -198,7 +198,12 @@ static void state_copy_host_chunk(void *source,const struct state_chunk *p)
  }
  if(end>begin)memcpy_toio((char __iomem *)state_memory[p->allocation].cpu+begin,(char *)source+p->source+begin-p->offset,end-begin);
 }
-static NV_STATUS state_replay_prepared(struct l1_context *c,void *source,const struct state_submission *s,bool copy_payload)
+struct state_pending {
+ const struct state_submission *submission;
+ void __iomem *completion;
+ NvU64 deadline,gpu_start;
+};
+static NV_STATUS state_submit_prepared(struct l1_context *c,void *source,const struct state_submission *s,bool copy_payload,struct state_pending *pending)
 {
  u64 profile_start=state_profile.enabled?ktime_get_ns():0,gpu_start=0;
  unsigned channel;NvU32 token=0;
@@ -228,20 +233,37 @@ static NV_STATUS state_replay_prepared(struct l1_context *c,void *source,const s
  wmb();writel(state_put[channel]%q->entries,(char __iomem *)state_memory[q->userd_allocation].cpu+q->userd_offset+0x8c);wmb();
  writel(token,(char __iomem *)c->doorbell+0x90);
  if(state_profile.enabled)state_profile.launch_ns+=ktime_get_ns()-profile_start;
- NvU64 deadline=ktime_get_ns()+5ULL*NSEC_PER_SEC;
- while(readl(completion)!=s->completion_value && ktime_get_ns()<deadline){cpu_relax();cond_resched();}
- dma_rmb();NvU32 got=readl(completion);
- if(got!=s->completion_value || s->setup)pr_info("IMAGE_SUBMISSION channel=%x entries=%u completion=%u expected=%u setup=%u gpget=%u\n",s->channel,s->entries,got,s->completion_value,s->setup,readl((char __iomem *)state_memory[q->userd_allocation].cpu+q->userd_offset+0x88));
- if(got!=s->completion_value)return NV_ERR_TIMEOUT;
- if(state_profile.enabled&&!state_profile.backend_clock){u64 timestamp=readq((char __iomem *)completion+8);state_profile.last_gpu=timestamp;if(timestamp<gpu_start||timestamp-gpu_start>5ULL*NSEC_PER_SEC)state_profile.valid=false;}
+ pending->submission=s;pending->completion=completion;pending->gpu_start=gpu_start;
+ pending->deadline=ktime_get_ns()+5ULL*NSEC_PER_SEC;
+ return NV_OK;
+}
+/* A single observation, with the same recorded completion fence as replay.
+ * A root completion alone is insufficient when the graph has other channels. */
+static NV_STATUS state_poll_prepared(struct state_pending *pending,bool *done)
+{
+ const struct state_submission *s=pending->submission;*done=false;
+ if(readl(pending->completion)!=s->completion_value){
+  return ktime_get_ns()<pending->deadline?NV_OK:NV_ERR_TIMEOUT;
+ }
+ dma_rmb();
  for(unsigned i=0;i<s->gpu_count;i++){
   const struct state_gpu_completion *g=&state_gpu_completions[s->gpu_first+i];
   void __iomem *counter=(char __iomem *)state_memory[g->allocation].cpu+g->offset;
-  deadline=ktime_get_ns()+5ULL*NSEC_PER_SEC;
-  while(readq(counter)!=g->value && ktime_get_ns()<deadline){cpu_relax();cond_resched();}
-  dma_rmb();NvU64 done=readq(counter);
-  if(done!=g->value){pr_err("IMAGE_GPU_COMPLETION allocation=%u offset=%llx got=%llu expected=%llu\n",g->allocation,g->offset,done,g->value);return NV_ERR_TIMEOUT;}
+  if(readq(counter)!=g->value)return ktime_get_ns()<pending->deadline?NV_OK:NV_ERR_TIMEOUT;
  }
+ dma_rmb();
+ if(state_profile.enabled&&!state_profile.backend_clock){
+  u64 timestamp=readq((char __iomem *)pending->completion+8);state_profile.last_gpu=timestamp;
+  if(timestamp<pending->gpu_start||timestamp-pending->gpu_start>5ULL*NSEC_PER_SEC)state_profile.valid=false;
+ }
+ *done=true;return NV_OK;
+}
+static NV_STATUS state_replay_prepared(struct l1_context *c,void *source,const struct state_submission *s,bool copy_payload)
+{
+ struct state_pending pending;bool done=false;
+ NV_STATUS status=state_submit_prepared(c,source,s,copy_payload,&pending);
+ if(status!=NV_OK)return status;
+ while(!done){status=state_poll_prepared(&pending,&done);if(status!=NV_OK)return status;if(!done){cpu_relax();cond_resched();}}
  return NV_OK;
 }
 /* CUDA's recorded, same-channel entries, with compatible resident command

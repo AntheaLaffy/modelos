@@ -6,18 +6,18 @@ final results. Qwen3-0.6B BF16, warm text HTTP/SSE TCP including server
 tokenization/detokenization. Output tokens / complete request latency; one
 diagnostic sample per cell, not final five-run interleaving:
 
-| Shape | Stock SGLang tok/s | Best-flag SGLang tok/s | Exact tokens, both SGLang | vLLM tok/s | vLLM exact tokens | vLLM stream mismatch |
-|---|---:|---:|---:|---:|---:|---:|
-| 128/128 B1 | 706.57 | 752.57 | 128/128 | 609.63 | 128/128 | 0.00% |
-| 128/128 B4 | 2228.66 | 2835.12 | 512/512 | 2123.24 | 350/512 | 50.00% |
-| 128/128 B16 | 6905.26 | 9660.47 | 2048/2048 | 6344.79 | 1489/2048 | 37.50% |
-| 128/128 B32 | 14645.99 | 14890.69 | 4096/4096 | 12895.92 | 3870/4096 | 12.50% |
-| 128/128 B64 | 21942.81 | 22366.56 | 8192/8192 | 21643.47 | 7879/8192 | 7.81% |
-| 64/1 B1 | 183.86 | 138.20 | 1/1 | 202.31 | 1/1 | 0.00% |
-| 512/1 B1 | 117.37 | 108.82 | 1/1 | 117.56 | 1/1 | 0.00% |
-| 1024/1 B1 | 72.68 | 59.91 | 1/1 | 79.55 | 1/1 | 0.00% |
-| 2048/128 B1 | 591.97 | 541.76 | 128/128 | 535.93 | 128/128 | 0.00% |
-| 2048/128 B16 | 2583.50 | 2795.46 | 2048/2048 | 2477.63 | 2048/2048 | 0.00% |
+| Shape | Stock SGLang tok/s; exact tokens | Best-flag SGLang tok/s; exact tokens | vLLM tok/s; stream mismatch | TRT-LLM tok/s; exact final texts |
+|---|---:|---:|---:|---:|
+| 128/128 B1 | 706.57; 128/128 | 752.57; 128/128 | 609.63; 0.00% | 611.79; 1/1 |
+| 128/128 B4 | 2228.66; 512/512 | 2835.12; 512/512 | 2123.24; 50.00% | 1857.06; 4/4 |
+| 128/128 B16 | 6905.26; 2048/2048 | 9660.47; 2048/2048 | 6344.79; 37.50% | 5999.35; 16/16 |
+| 128/128 B32 | 14645.99; 4096/4096 | 14890.69; 4096/4096 | 12895.92; 12.50% | 12844.56; 32/32 |
+| 128/128 B64 | 21942.81; 8192/8192 | 22366.56; 8192/8192 | 21643.47; 7.81% | 20295.42; 29/64 |
+| 64/1 B1 | 183.86; 1/1 | 138.20; 1/1 | 202.31; 0.00% | 44.57; 1/1 |
+| 512/1 B1 | 117.37; 1/1 | 108.82; 1/1 | 117.56; 0.00% | 51.70; 1/1 |
+| 1024/1 B1 | 72.68; 1/1 | 59.91; 1/1 | 79.55; 0.00% | 38.14; 1/1 |
+| 2048/128 B1 | 591.97; 128/128 | 541.76; 128/128 | 535.93; 0.00% | 530.66; 1/1 |
+| 2048/128 B16 | 2583.50; 2048/2048 | 2795.46; 2048/2048 | 2477.63; 0.00% | 2562.35; 16/16 |
 
 Both SGLang columns use 0.5.23 and graph limit 64; all their closed rows
 pass original-worker token and text gates. Best-flag is one fixed accepted
@@ -58,19 +58,35 @@ P99.9 is 118.54–144.70 us: the full dispatch gate fails before claiming
 capacity. At 32 all three traces pass dispatch for both shapes. Uniform
 requests have 610/941 exact mismatches; mixed has 399/969, without exclusions.
 
-The coordinator resolved TensorRT-LLM 1.2.1's API differences in the plan:
-block reuse is disabled through the public `kv_cache_config` for all rows
-except shared prefix. With detokenization on, the gate is exact final text
-against the original worker, not missing token IDs or client re-tokenization.
-The client still rejects incomplete/short streams using continuous usage counts.
-No prefix-reset route is called or emulated. The shared-prefix row must turn
-reuse back on and is separate from this diagnostic runner.
+TensorRT-LLM 1.2.1 completes the same one-pass diagnostic with block reuse
+disabled through public `kv_cache_config` and detokenization on. Its gate is
+exact final text against the original worker. B64 differs in 35/64 streams
+(54.69%); the other closed rows reproduce all final texts. No missing token IDs
+are inferred by re-tokenization, and no prefix-reset route is called/emulated.
+At uniform 96 offered requests/s, three 10-second open-loop traces complete
+2813/2813 with 985 exact final texts. All three pass per-token SSE and dispatch
+(P99.9 30.22–37.64 us). Median TTFT P50/P99 is 32.37/363.31 ms and TPOT P50/P99
+8.95/10.93 ms; median goodput is 93.7 requests/s without exactness and 33.4 with
+it, for both SLOs. Non-exact SLO passes all three; exact SLO passes none. Median
+host CPU cost is 0.434 seconds per 1000 output tokens. This is one sampled rate,
+not a final capacity claim. Mixed/192 completes every request, but some rate/shape traces
+still miss dispatch qualification, so no saturation capacity is stated.
+The shared-prefix row must turn reuse back on and is separate from this runner.
 
 Each engine keeps its release Torch: SGLang 2.14.1+cu130, vLLM 2.13.0,
 TensorRT-LLM 2.9.1+cu130, as now stated in the plan. Version recording uses
 `torch.__version__`; distribution metadata alone omits SGLang's CUDA suffix.
 Final rows still require quiet-host five-run interleaving. Historical tables
 below remain guidance, not final evaluation results.
+
+The next ModelOS milestone splits Engine submission from fence polling. Instance
+owns an in-flight step and persistent descriptors/output storage; cancellation
+cannot emit/release/reuse a submitted request before its full fence. The native
+adapter polls the original recorded root and cross-channel completion counters;
+program segments and mixed-prefill groups retain their recorded order. The
+threaded `advance` adapter still waits, so this step alone does not overlap HTTP
+work. A same-image synchronous/submit-poll ablation is pending; no speedup is
+claimed. CPU contract tests cover delayed cancellation and an uncertain fence.
 
 One serving configuration: Qwen3-0.6B BF16, SGLang 0.5.23 production kernels
 with mega's accepted tuning, capture-restore at the original GPU VAs; ModelOS

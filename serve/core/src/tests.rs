@@ -293,3 +293,112 @@ fn captured_in_place_prefix_is_owned_and_invalidated_by_full_prefill() {
     finish(&mut c, h);
     assert_eq!(c.prefix_stats().hits, 1);
 }
+
+struct Delayed {
+    cpu: Cpu,
+    pending: bool,
+    polls: u32,
+    fail_poll: bool,
+    values: [u32; SLOTS],
+}
+impl Engine for Delayed {
+    fn load(&mut self, _: &Image) -> Result<()> {
+        Ok(())
+    }
+    fn reserve(&mut self, _: Work, _: &[u32], _: u32) -> Result<()> {
+        Ok(())
+    }
+    fn run_batch(&mut self, _: Phase, _: &[Work], _: &mut [u32]) -> Result<()> {
+        panic!("must submit then poll")
+    }
+    fn submit_batch(&mut self, p: Phase, w: &[Work], _: &mut [u32]) -> Result<bool> {
+        assert!(!self.pending);
+        self.cpu.run_batch(p, w, &mut self.values[..w.len()])?;
+        self.pending = true;
+        Ok(false)
+    }
+    fn poll_batch(&mut self, out: &mut [u32]) -> Result<bool> {
+        assert!(self.pending);
+        if self.fail_poll {
+            return Err(Error::Engine);
+        }
+        if self.polls > 0 {
+            self.polls -= 1;
+            return Ok(false);
+        }
+        self.pending = false;
+        out.copy_from_slice(&self.values[..out.len()]);
+        Ok(true)
+    }
+    fn release(&mut self, _: Work) -> Result<()> {
+        assert!(!self.pending);
+        Ok(())
+    }
+    fn prefix(&mut self, _: PrefixOp, _: Work) -> Result<()> {
+        assert!(!self.pending);
+        Ok(())
+    }
+    fn unload(&mut self) -> Result<()> {
+        assert!(!self.pending);
+        Ok(())
+    }
+}
+fn delayed() -> Instance<Delayed> {
+    let base = instance(Policy::Deadline, 2);
+    let mut image = Image::candidate(base.image.identity, base.image.bounds);
+    image.validate(base.image.identity).unwrap();
+    Instance::load(
+        image,
+        Delayed {
+            cpu: Cpu {
+                fail: false,
+                copies: [0; 4],
+            },
+            pending: false,
+            polls: 2,
+            fail_poll: false,
+            values: [0; SLOTS],
+        },
+        Policy::Deadline,
+    )
+    .unwrap()
+}
+#[test]
+fn async_cancel_waits_for_the_entire_step_fence() {
+    let mut c = delayed();
+    let mut events = [None; SLOTS];
+    let h = c.admit(admission(1, 10), &[1, 2]).unwrap();
+    assert_eq!(c.submit_step(), Ok(true));
+    assert_eq!(c.submit_step(), Err(Error::State));
+    c.cancel(1, h).unwrap();
+    assert_eq!(c.withdraw_admission(1, h), Err(Error::State));
+    assert_eq!(c.acknowledge(1, h, 0), Err(Error::State));
+    // Reserve another CPU-side request without reusing the submitted slot.
+    let next = c.admit(admission(2, 10), &[3, 4]).unwrap();
+    assert_ne!(h.slot, next.slot);
+    for _ in 0..2 {
+        assert_eq!(c.poll_step(&mut events), Ok(None));
+        assert!(events.iter().all(Option::is_none));
+        assert_eq!(c.accounting().released, 0);
+    }
+    assert_eq!(c.poll_step(&mut events), Ok(Some(1)));
+    assert!(events[0].unwrap().cancelled);
+    assert!(!c.step_in_flight());
+    c.acknowledge(1, h, 1).unwrap();
+    assert_eq!(c.accounting().released, 1);
+    assert_eq!(c.advance(&mut events), Ok(1));
+    assert_eq!(events[0].unwrap().handle, next);
+}
+#[test]
+fn async_uncertain_fence_quarantines_without_releasing() {
+    let mut c = delayed();
+    let mut events = [None; SLOTS];
+    let h = c.admit(admission(1, 10), &[1]).unwrap();
+    c.submit_step().unwrap();
+    c.engine.fail_poll = true;
+    assert_eq!(c.poll_step(&mut events), Err(Error::Quarantined));
+    assert!(c.step_in_flight());
+    assert_eq!(c.request_state(1, h), Ok(RequestState::Quarantined));
+    assert!(c.acknowledge(1, h, 1).is_err());
+    assert_eq!(c.accounting().released, 0);
+}

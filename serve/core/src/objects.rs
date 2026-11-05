@@ -184,13 +184,21 @@ pub struct Event {
     pub terminal: bool,
     pub cancelled: bool,
 }
-/// Instance-private engine. run_batch returns only after device completion.
+/// Instance-private engine. Async adapters publish once, then poll the fence.
+/// The compatibility default completes synchronously; it never retains slices.
 /// Failed reserve/load must roll back or quarantine inside the engine; uncertain
 /// execution/release causes core to retain the reservation and stop admission.
 pub trait Engine {
     fn load(&mut self, image: &Image) -> Result<()>;
     fn reserve(&mut self, work: Work, prompt: &[u32], output: u32) -> Result<()>;
     fn run_batch(&mut self, phase: Phase, work: &[Work], output: &mut [u32]) -> Result<()>;
+    fn submit_batch(&mut self, phase: Phase, work: &[Work], output: &mut [u32]) -> Result<bool> {
+        self.run_batch(phase, work, output)?;
+        Ok(true)
+    }
+    fn poll_batch(&mut self, _output: &mut [u32]) -> Result<bool> {
+        Err(Error::State)
+    }
     fn release(&mut self, work: Work) -> Result<()>;
     fn unload(&mut self) -> Result<()>;
     /// Fenced, typed KV transfer. Prefix storage is private to this Instance.
@@ -231,6 +239,23 @@ pub struct Accounting {
     pub peak: u64,
     pub steps: u64,
 }
+#[derive(Clone, Copy)]
+struct Flight {
+    phase: Phase,
+    first: usize,
+    count: usize,
+    complete: bool,
+}
+const EMPTY_WORK: Work = Work {
+    handle: Handle {
+        slot: 0,
+        generation: 0,
+    },
+    request: 0,
+    position: 0,
+    token: 0,
+    count: 0,
+};
 /// One loaded image generation, owning the engine and all request resources.
 pub struct Instance<E: Engine> {
     image: Image,
@@ -241,6 +266,9 @@ pub struct Instance<E: Engine> {
     generations: [u32; SLOTS],
     cursor: usize,
     last_phase: Option<Phase>,
+    flight: Option<Flight>,
+    batch: [Work; SLOTS],
+    output: [u32; SLOTS],
     admission_cursor: usize,
     request_slots: usize,
     accounting: Accounting,
@@ -303,6 +331,13 @@ impl<E: Engine> Instance<E> {
         }
         core::ptr::addr_of_mut!((*storage).cursor).write(0);
         core::ptr::addr_of_mut!((*storage).last_phase).write(None);
+        core::ptr::addr_of_mut!((*storage).flight).write(None);
+        let batch = core::ptr::addr_of_mut!((*storage).batch).cast::<Work>();
+        let output = core::ptr::addr_of_mut!((*storage).output).cast::<u32>();
+        for index in 0..SLOTS {
+            batch.add(index).write(EMPTY_WORK);
+            output.add(index).write(u32::MAX);
+        }
         core::ptr::addr_of_mut!((*storage).admission_cursor).write(0);
         core::ptr::addr_of_mut!((*storage).request_slots).write(request_slots);
         core::ptr::addr_of_mut!((*storage).accounting).write(accounting);
@@ -410,6 +445,10 @@ impl<E: Engine> Instance<E> {
         self.accounting
     }
     pub fn admit(&mut self, a: Admission, prompt: &[u32]) -> Result<Handle> {
+        // Prefix restore may submit GPU copies; defer it to a fenced boundary.
+        if self.flight.is_some() && self.prefix.is_some() {
+            return Err(Error::State);
+        }
         if self.state != InstanceState::Ready {
             return Err(Error::State);
         }
@@ -553,6 +592,12 @@ impl<E: Engine> Instance<E> {
     }
     /// Roll back a serialized admission transaction before any advance/output.
     pub(crate) fn withdraw_admission(&mut self, session: u64, h: Handle) -> Result<()> {
+        if self
+            .flight
+            .is_some_and(|f| self.batch[..f.count].iter().any(|w| w.handle == h))
+        {
+            return Err(Error::State);
+        }
         let r = self.request(session, h)?;
         if r.sequence != 0 || !matches!(r.state, RequestState::Admitted | RequestState::Prefill) {
             return Err(Error::State);
@@ -593,26 +638,26 @@ impl<E: Engine> Instance<E> {
         }
         Ok(())
     }
-    pub fn advance(&mut self, events: &mut [Option<Event>; SLOTS]) -> Result<usize> {
-        events.fill(None);
-        if !matches!(self.state, InstanceState::Ready | InstanceState::Quiescing) {
+    pub fn step_in_flight(&self) -> bool {
+        self.flight.is_some()
+    }
+    fn quarantine_batch(&mut self, count: usize) -> Error {
+        for w in &self.batch[..count] {
+            self.requests[w.handle.slot as usize]
+                .as_mut()
+                .unwrap()
+                .state = RequestState::Quarantined;
+        }
+        self.state = InstanceState::Failed;
+        Error::Quarantined
+    }
+    /// Publish one step. Admission may continue while its fence is outstanding.
+    pub fn submit_step(&mut self) -> Result<bool> {
+        if self.flight.is_some() {
             return Err(Error::State);
         }
-        for r in self.requests.iter_mut().flatten() {
-            if r.state == RequestState::Cancelling {
-                r.state = RequestState::Draining; // engine is synchronous and already fenced
-                r.state = RequestState::Cancelled;
-                events[0] = Some(Event {
-                    handle: r.handle,
-                    request: r.admission.request,
-                    session: r.admission.session,
-                    token: 0,
-                    sequence: r.sequence,
-                    terminal: true,
-                    cancelled: true,
-                });
-                return Ok(1);
-            }
+        if !matches!(self.state, InstanceState::Ready | InstanceState::Quiescing) {
+            return Err(Error::State);
         }
         let eligible = |r: &Request| {
             matches!(
@@ -662,7 +707,7 @@ impl<E: Engine> Instance<E> {
             }
         }
         let Some(first) = first else {
-            return Ok(0);
+            return Ok(false);
         };
         let phase = if self.requests[first].unwrap().position < self.requests[first].unwrap().prompt
         {
@@ -670,17 +715,7 @@ impl<E: Engine> Instance<E> {
         } else {
             Phase::Decode
         };
-        let empty = Work {
-            handle: Handle {
-                slot: 0,
-                generation: 0,
-            },
-            request: 0,
-            position: 0,
-            token: 0,
-            count: 0,
-        };
-        let mut batch = [empty; SLOTS];
+        self.output.fill(u32::MAX);
         let mut n = 0;
         for offset in 0..SLOTS {
             let i = (first + offset) % SLOTS;
@@ -691,7 +726,7 @@ impl<E: Engine> Instance<E> {
                     Phase::Decode
                 };
                 if p == phase && n < self.image.bounds.max_batch {
-                    batch[n] = r.work();
+                    self.batch[n] = r.work();
                     n += 1;
                     self.requests[i].as_mut().unwrap().state = if p == Phase::Prefill {
                         RequestState::Prefill
@@ -705,31 +740,87 @@ impl<E: Engine> Instance<E> {
             if let Some(cache) = self.prefix.as_mut() {
                 if cache.host == 0
                     && cache.device == 0
-                    && batch[..n].iter().any(|w| w.position < cache.tokens)
+                    && self.batch[..n].iter().any(|w| w.position < cache.tokens)
                 {
                     cache.key = None; // even uncacheable prompts overwrite this pool
                 }
             }
         }
-        let mut output = [u32::MAX; SLOTS];
-        if self
+        self.flight = Some(Flight {
+            phase,
+            first,
+            count: n,
+            complete: false,
+        });
+        match self
             .engine
-            .run_batch(phase, &batch[..n], &mut output[..n])
-            .is_err()
-            || output[..n].iter().any(|t| *t >= self.image.bounds.vocab)
+            .submit_batch(phase, &self.batch[..n], &mut self.output[..n])
         {
-            for w in &batch[..n] {
-                self.requests[w.handle.slot as usize]
-                    .as_mut()
-                    .unwrap()
-                    .state = RequestState::Quarantined;
-            }
-            self.state = InstanceState::Failed;
-            return Err(Error::Quarantined);
+            Ok(complete) => self.flight.as_mut().unwrap().complete = complete,
+            Err(_) => return Err(self.quarantine_batch(n)),
         }
+        Ok(true)
+    }
+    /// Poll once, returning None while the device still owns this step.
+    pub fn poll_step(&mut self, events: &mut [Option<Event>; SLOTS]) -> Result<Option<usize>> {
+        events.fill(None);
+        if !matches!(self.state, InstanceState::Ready | InstanceState::Quiescing) {
+            return Err(Error::State);
+        }
+        let Some(flight) = self.flight else {
+            for r in self.requests.iter_mut().flatten() {
+                if r.state == RequestState::Cancelling {
+                    r.state = RequestState::Draining; // no outstanding device fence
+                    r.state = RequestState::Cancelled;
+                    events[0] = Some(Event {
+                        handle: r.handle,
+                        request: r.admission.request,
+                        session: r.admission.session,
+                        token: 0,
+                        sequence: r.sequence,
+                        terminal: true,
+                        cancelled: true,
+                    });
+                    return Ok(Some(1));
+                }
+            }
+            return Ok(Some(0));
+        };
+        let n = flight.count;
+        if !flight.complete {
+            match self.engine.poll_batch(&mut self.output[..n]) {
+                Ok(false) => return Ok(None),
+                Ok(true) => {}
+                Err(_) => return Err(self.quarantine_batch(n)),
+            }
+        }
+        if self.output[..n]
+            .iter()
+            .any(|t| *t >= self.image.bounds.vocab)
+        {
+            return Err(self.quarantine_batch(n));
+        }
+        // All request buffers remain owned until the full step fence passes.
+        self.flight = None;
+        let phase = flight.phase;
+        let first = flight.first;
         let mut emitted = 0;
-        for (j, w) in batch[..n].iter().enumerate() {
+        for (j, w) in self.batch[..n].iter().enumerate() {
             let r = self.requests[w.handle.slot as usize].as_mut().unwrap();
+            if r.state == RequestState::Cancelling {
+                r.state = RequestState::Cancelled;
+                events[emitted] = Some(Event {
+                    handle: r.handle,
+                    request: r.admission.request,
+                    session: r.admission.session,
+                    token: 0,
+                    sequence: r.sequence,
+                    terminal: true,
+                    cancelled: true,
+                });
+                emitted += 1;
+                continue;
+            }
             r.position = if phase == Phase::Prefill {
                 r.position
                     .saturating_add(self.image.bounds.prefill_quantum)
@@ -762,7 +853,7 @@ impl<E: Engine> Instance<E> {
                 continue;
             }
             r.sequence += 1;
-            r.token = output[j];
+            r.token = self.output[j];
             r.state = RequestState::Completing;
             events[emitted] = Some(Event {
                 handle: r.handle,
@@ -778,7 +869,26 @@ impl<E: Engine> Instance<E> {
         self.last_phase = Some(phase);
         self.cursor = (first + 1) % SLOTS;
         self.accounting.steps += n as u64;
-        Ok(emitted)
+        Ok(Some(emitted))
+    }
+    /// Compatibility for the threaded transport: wait until this step is fenced.
+    pub fn advance(&mut self, events: &mut [Option<Event>; SLOTS]) -> Result<usize> {
+        if !self.step_in_flight() {
+            if let Some(n) = self.poll_step(events)? {
+                if n != 0 {
+                    return Ok(n);
+                }
+            }
+            if !self.submit_step()? {
+                return Ok(0);
+            }
+        }
+        loop {
+            if let Some(n) = self.poll_step(events)? {
+                return Ok(n);
+            }
+            core::hint::spin_loop();
+        }
     }
     pub fn quiesce(&mut self) -> Result<()> {
         if self.state != InstanceState::Ready {

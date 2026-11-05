@@ -10,6 +10,10 @@ static int __init generic_bar_arg(char *s){generic_bar_output=!strcmp(s,"1");ret
 __setup("modelos_generic_bar_output=",generic_bar_arg);
 /* Unqualified grouping is opt-in; the original packet sequence is the control. */
 static unsigned generic_launch_mode=1;
+static bool generic_async=true;
+static int __init generic_async_arg(char *s){generic_async=strcmp(s,"0")!=0;return 1;}
+__setup("modelos_generic_async=",generic_async_arg);
+int mos_engine_async(void){return generic_async;}
 static int __init generic_launch_arg(char *s)
 {if(!strcmp(s,"original"))generic_launch_mode=0;else if(!strcmp(s,"resident"))generic_launch_mode=1;else if(!strcmp(s,"grouped"))generic_launch_mode=2;else return 0;return 1;}
 __setup("modelos_generic_launch=",generic_launch_arg);
@@ -92,7 +96,21 @@ static const struct generic_program *generic_choose(unsigned phase,unsigned coun
  }
  return best;
 }
-static int generic_execute(unsigned phase,unsigned count,const struct mos_work *work,u32 *out)
+static struct {
+ const struct generic_program *program;
+ struct state_pending fence;
+ unsigned phase,count,submission;
+ u64 start,prepared,gpu_start;
+} generic_step;
+static int generic_start_submission(void)
+{
+ const struct generic_program *p=generic_step.program;unsigned i=generic_step.submission;
+ generic_update(p,i);
+ NV_STATUS status=state_submit_prepared(&generic_context,generic_payload,
+     &state_submissions[generic_first+p->first+i],!generic_use_resident(p),&generic_step.fence);
+ return status==NV_OK?0:-EIO;
+}
+static int generic_begin_program(unsigned phase,unsigned count,const struct mos_work *work)
 {
  unsigned length=phase?0:work[0].count,cursor=0;
  const struct generic_program *p=generic_choose(phase,count,length);
@@ -151,15 +169,19 @@ static int generic_execute(unsigned phase,unsigned count,const struct mos_work *
   }
  }
  wmb();
- if(p->grouped&&generic_launch_mode==2){
-  for(unsigned i=0;i<p->count;i++)generic_update(p,i);
-  NV_STATUS s=state_replay_group(&generic_context,generic_payload,&state_submissions[generic_first+p->first],p->count);
-  if(s!=NV_OK)return -EIO;
- }else for(unsigned i=0;i<p->count;i++){
-  generic_update(p,i);
-  NV_STATUS s=state_replay_prepared(&generic_context,generic_payload,&state_submissions[generic_first+p->first+i],!generic_use_resident(p));
-  if(s!=NV_OK){pr_err("GENERIC_PROGRAM_FAIL phase=%u batch=%u submission=%u status=%x\n",phase,p->batch,i,s);return -EIO;}
- }
+ generic_step.program=p;generic_step.phase=phase;generic_step.count=count;
+ generic_step.submission=0;generic_step.start=start;generic_step.prepared=prepared;generic_step.gpu_start=gpu_start;
+ return generic_start_submission();
+}
+static int generic_poll_program(u32 *out)
+{
+ bool done=false;NV_STATUS status=state_poll_prepared(&generic_step.fence,&done);
+ if(status!=NV_OK)return -EIO;
+ if(!done)return 0;
+ const struct generic_program *p=generic_step.program;
+ if(++generic_step.submission<p->count){int status=generic_start_submission();return status?status:0;}
+ unsigned phase=generic_step.phase,count=generic_step.count;
+ u64 start=generic_step.start,prepared=generic_step.prepared,gpu_start=generic_step.gpu_start;
  u64 elapsed=ktime_get_ns()-start+prepared;generic_calls[phase][p->batch]++;
  if(phase)generic_decode_ns+=elapsed;else generic_prefill_ns+=elapsed;
  if(generic_accounting){u64 gpu_end=state_gpu_time(&generic_context);generic_account[1+phase]++;if(gpu_start&&gpu_end>=gpu_start&&gpu_end-gpu_start<5ULL*NSEC_PER_SEC){generic_account[8]+=gpu_end-gpu_start;generic_account[14+phase]+=gpu_end-gpu_start;generic_account[9]++;}}
@@ -171,7 +193,7 @@ static int generic_execute(unsigned phase,unsigned count,const struct mos_work *
   if(out[row]>=151936)return -EIO;
  }
  if(generic_accounting){generic_account[6]+=ktime_get_ns()-output_start;generic_account[3+phase]+=ktime_get_ns()-start+prepared;}
- return 0;
+ return 1;
 }
 int mos_engine_load(void){return modelos_l1_serving()&&!current->mm?0:-ENODEV;}
 int mos_engine_profile(u32 op,u64 *out)
@@ -186,24 +208,55 @@ int mos_engine_reserve(const struct mos_work *w,const u32 *prompt)
  if(owner>=GENERIC_SLOTS||generic_owner[owner]||w->count>GENERIC_MAX_PROMPT||!generic_choose(0,1,w->count))return -EINVAL;
  memcpy(generic_prompts[owner],prompt,w->count*4);generic_owner[owner]=w->request;return 0;
 }
+/* One Instance-private Task; request slots and captured inputs remain owned
+ * until the last recorded completion, including cross-channel GPU counters. */
+static struct mos_work generic_task_work[GENERIC_BATCH];
+static unsigned generic_task_phase,generic_task_count,generic_task_done,generic_task_rows;
+static bool generic_task_active;
+static int generic_begin_group(void)
+{
+ unsigned remaining=generic_task_count-generic_task_done,n=remaining;
+ const struct mos_work *work=generic_task_work+generic_task_done;
+ if(!generic_task_phase){
+  n=1;while(n<remaining&&work[n].count==work[0].count)n++;
+  while(n&&!generic_choose(0,n,work[0].count))n--;
+ }
+ if(!n)return -EINVAL;
+ generic_task_rows=n;
+ return generic_begin_program(generic_task_phase,n,work);
+}
+int mos_engine_submit(u32 phase,u32 count,const struct mos_work *work)
+{
+ if(generic_task_active)return -EBUSY;
+ if(!count||count>GENERIC_BATCH||phase>1)return -EINVAL;
+ /* The unqualified grouped-publication experiment retains its synchronous
+  * helper; it is not the resident serving configuration. */
+ if(generic_launch_mode==2)return -EOPNOTSUPP;
+ memcpy(generic_task_work,work,count*sizeof(*work));
+ generic_task_phase=phase;generic_task_count=count;generic_task_done=0;generic_task_active=true;
+ return generic_begin_group();
+}
+int mos_engine_poll(u32 *out)
+{
+ if(!generic_task_active)return -EINVAL;
+ int status=generic_poll_program(out+generic_task_done);
+ if(status<=0)return status;
+ generic_task_done+=generic_task_rows;
+ if(generic_task_done<generic_task_count){status=generic_begin_group();return status?status:0;}
+ generic_task_active=false;return 1;
+}
 int mos_engine_batch(u32 phase,u32 count,const struct mos_work *work,u32 *out)
 {
- if(!count||count>GENERIC_BATCH||phase>1)return -EINVAL;
- if(phase)return generic_execute(phase,count,work,out);
- /* Different prompt shapes use their production programs, never resident prefill. */
- unsigned done=0;
- while(done<count){
-  unsigned n=1;while(done+n<count&&work[done+n].count==work[done].count)n++;
-  while(n&&!generic_choose(0,n,work[done].count))n--;
-  if(!n)return -EINVAL;int s=generic_execute(0,n,work+done,out+done);if(s)return s;done+=n;
- }
- return 0;
+ int status=mos_engine_submit(phase,count,work);if(status)return status;
+ do{status=mos_engine_poll(out);if(!status){cpu_relax();cond_resched();}}while(!status);
+ return status==1?0:status;
 }
 int mos_engine_release(const struct mos_work *w)
 {unsigned owner=w->handle.slot;if(owner>=GENERIC_SLOTS||generic_owner[owner]!=w->request)return -EINVAL;generic_owner[owner]=0;return 0;}
 int mos_engine_prefix(u32 op,const struct mos_work *w){return -EOPNOTSUPP;}
 int mos_engine_unload(void)
 {
+ if(generic_task_active)return -EBUSY;
  for(unsigned i=0;i<GENERIC_SLOTS;i++)if(generic_owner[i])return -EBUSY;
  smp_store_release(&generic_ready,false);memunmap(generic_payload);generic_payload=NULL;
  pr_info("GENERIC_ACCOUNT prefill_ns=%llu decode_ns=%llu no_libcuda=1\n",generic_prefill_ns,generic_decode_ns);

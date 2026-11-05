@@ -15,6 +15,8 @@ p.add_argument('--guest-host',default='10.0.2.15',help='Direct guest TCP address
 p.add_argument('--text-http-endpoint',type=int,help='Host-forwarded HTTP port for the same-component Linux gateway')
 p.add_argument('--tail-config',type=Path,help='Open-loop SGLang streaming-client tails; skip closed-loop throughput rows')
 p.add_argument('--tail-reference',type=Path,help='Independent cross-bucket ShareGPT worker reference for this tail pair')
+p.add_argument('--async-control',choices=['synchronous','submit-poll'],default='submit-poll',help='Same captured resident plan: synchronous adapter control or split Engine submission/poll')
+p.add_argument('--compiled-tail-config',type=Path,help='Compiled plan-v2 text workload after closed-loop rows; direct in-guest HTTP only')
 a=p.parse_args()
 input_len,output_len=map(int,('128/128' if a.shape in ('both','prefill','ledger') else a.shape).split('/'))
 repo=Path(__file__).resolve().parents[3]
@@ -52,6 +54,7 @@ if a.native_text_gateway and not a.linux_endpoint:
  cmd[cmd.index('-append')+1]+=f' memmap={(b["text_asset_bytes"]+4095)//4096*4}K$0x{b["text_asset_phys"]:x}'
  cmd+=['-device',f'loader,file={b["text_asset"]},addr={b["text_asset_phys"]},force-raw=on']
 if a.owner_tcp:cmd[cmd.index('-append')+1]+=' modelos_core_owner_tcp=1'
+if generic:cmd[cmd.index('-append')+1]+=' modelos_generic_async='+str(int(a.async_control=='submit-poll'))
 if a.launch_control:
  if not generic or a.linux_endpoint:p.error('--launch-control requires a native image')
  cmd[cmd.index('-append')+1]+=' modelos_generic_launch='+a.launch_control
@@ -65,6 +68,7 @@ if not generic:cmd[cmd.index('-append')+1]+=' modelos_launch='+a.launch+' l1_lau
 for d in DEVICES:cmd+=['-device','vfio-pci,host='+d]
 result={'tokenization_included':bool(a.text_reference),'linux_control':bool(a.linux_endpoint),'boundary':'SGLang one_batch_server HTTP/SSE client -> external token gateway -> QEMU TCP -> in-guest Rust Image/Instance/Request -> copied SGLang production kernels; tokenizer excluded','command':cmd,'pass':False}
 result['owner_tcp']=a.owner_tcp
+result['async_control']=a.async_control
 result['gateway_placement']=('same-component Linux'if a.linux_endpoint else'ring0')if a.native_text_gateway else'host Python'
 result['launch_control']=a.launch_control or 'resident'
 result['restore_policy']=a.restore_policy
@@ -270,6 +274,15 @@ async def suite():
    summary=await benchmark(batch);summary['batch_size']=batch;summaries.append(summary)
    result.update(benchmarks=summaries,rows=[row for summary in summaries for row in summary['rows']],gate_tokens=sum(summary['gate_tokens'] for summary in summaries),stats=summaries[-1]['stats'])
    (run/'result.json').write_text(json.dumps(result,indent=2)+'\n')
+  if a.compiled_tail_config:
+   assert a.native_text_gateway and not a.linux_endpoint,'Compiled workload requires in-guest text HTTP'
+   config=json.loads(a.compiled_tail_config.read_text())
+   config.update(url=protocol.BASE_URL+'/generate',qemu_pids=[vm.pid,*map(int,vm.record['vhost_threads'])],launcher_manifest=str(run/'launcher.json'),output=str(run/'compiled-tail.json'),raw_output=str(run/'compiled-tail.jsonl'),diagnostic=True)
+   path=run/'compiled-tail-config.json';path.write_text(json.dumps(config)+'\n')
+   import requests
+   requests.post(protocol.BASE_URL+'/flush_cache',timeout=30).raise_for_status()
+   subprocess.run([config.get('binary','/workspaces/serve/loadgen/loadgen'),str(path)],check=True)
+   result['compiled_tail']=json.loads((run/'compiled-tail.json').read_text())
  finally:
   final_stats=await control(3);result['stats']=final_stats
   if final_stats['live']==0:await control(4)

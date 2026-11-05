@@ -34,6 +34,9 @@ int mos_admit(u64 session,u32 id,const u32 *prompt,u32 count,u32 budget,u64 now,
 struct mos_submission {const u32 *prompt;u32 id,count,budget;};
 int mos_admit_batch(u64 session,u32 count,const struct mos_submission *items,u64 now,struct mos_handle *handles);
 int mos_advance(struct mos_event *event);
+int mos_submit(void);
+int mos_in_flight(void);
+int mos_poll(struct mos_event *events);
 int mos_cancel(u64 session,struct mos_handle h);
 int mos_ack(u64 session,struct mos_handle h,u64 now);
 void mos_stats(struct mos_accounting *out);
