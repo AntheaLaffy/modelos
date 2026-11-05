@@ -48,4 +48,32 @@ static u64 m3_cpu_physical(void *p)
   p.write_text(s)
  # Also repair an already prepared private tree from the earlier helper.
  s=p.read_text();s=s.replace('static u64 m3_cpu_physical(const void *p)','static u64 m3_cpu_physical(void *p)');p.write_text(s)
+ p=nv/'src/nvidia/src/kernel/gpu/mem_mgr/mem_desc.c';s=p.read_text()
+ if 'M3 framebuffer CPU mapping'not in s:
+  s='''/* M3 framebuffer CPU mapping, no GPU-produced data snapshots. */
+extern void modelos_m3_fb_map(void *, unsigned long long);
+extern void modelos_m3_fb_unmap(void *);
+'''+s
+  anchor='    if (Kernel && pMemDesc->_addressSpace == ADDR_SYSMEM) {';assert s.count(anchor)==1
+  s=s.replace(anchor,'    if (Kernel && *pAddress && pMemDesc->_addressSpace == ADDR_FBMEM) modelos_m3_fb_map((void *)*pAddress, Size);\n'+anchor)
+  anchor='    if (Kernel && Address && pMemDesc->_addressSpace == ADDR_SYSMEM) l2_unmap((void *)Address);';assert s.count(anchor)==1
+  s=s.replace(anchor,anchor+'\n    if (Kernel && Address && pMemDesc->_addressSpace == ADDR_FBMEM) modelos_m3_fb_unmap((void *)Address);')
+  p.write_text(s)
+ p=nv/'src/nvidia/generated/g_gpu_access_nvoc.h';s=p.read_text()
+ if 'M3 mapped CPU stores'not in s:
+  s='/* M3 mapped CPU stores, including persistent RAMFC/PTE mappings. */\nextern void modelos_m3_cpu_write(void *, unsigned long long);\n'+s
+  import re
+  for suffix,ty in [('08','NvU8'),('16','NvU16'),('32','NvU32'),('64','NvU64')]:
+   pattern=r'^#define MEM_WR'+suffix+r'\(a, d\).*$'
+   replacement=f'#define MEM_WR{suffix}(a, d) do {{ volatile {ty} *_m3_p = (volatile {ty} *)(a); *_m3_p = (d); modelos_m3_cpu_write((void *)_m3_p, sizeof(*_m3_p)); }} while (0)'
+   s,count=re.subn(pattern,replacement,s,flags=re.M);assert count==1
+  p.write_text(s)
+ p=nv/'src/nvidia/src/libraries/nvport/memory/memory_unix_kernel_os.c';s=p.read_text()
+ if 'M3 mapped memory copies'not in s:
+  s='/* M3 mapped memory copies: observe actual CPU writes, not GPU diffs. */\nextern void modelos_m3_cpu_write(void *, unsigned long long);\n'+s
+  anchor='    return os_mem_copy(pDestination, pSource, srcSize);';assert s.count(anchor)==1
+  s=s.replace(anchor,'    void *result = os_mem_copy(pDestination, pSource, srcSize);\n    modelos_m3_cpu_write(pDestination, srcSize);\n    return result;')
+  anchor='    return os_mem_set(pData, value, lengthBytes);';assert s.count(anchor)==1
+  s=s.replace(anchor,'    void *result = os_mem_set(pData, value, lengthBytes);\n    modelos_m3_cpu_write(pData, lengthBytes);\n    return result;')
+  p.write_text(s)
 if __name__=='__main__':extend(Path('/workspaces/hw/m3/linux'),Path('/workspaces/hw/m3/driver'))

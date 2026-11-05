@@ -45,7 +45,7 @@ def compile(tape,out,full=False):
     va,pa=struct.unpack('<QQ',d);pages[va]=pa;continue
    if k==11 and b'before-fsp'in d:booted=True
    if k==11 and d==b'ready-to-submit'and full:flush();op(8);break
-   if k in (4,5,7,15,16,17,18,1,9,2,10):flush()
+   if k in (4,5,7,15,16,17,18,20,1,9,2,10):flush()
    if k==4:
     v,=struct.unpack('<I',d)
     if full and transport and a in{0x110c00,0x110c04,0x110c80,0x110c84}:continue
@@ -65,6 +65,7 @@ def compile(tape,out,full=False):
    elif k==17:
     bdf,width,value=struct.unpack('<3Q',d);op(11,a,width,struct.pack('<QQ',bdf,value))
    elif k==18:op(12,a,0,d)
+   elif k==20:op(13,a,0,d)
    elif not actual_frames and(k==9 or(full and k==1)):op(4,a,0,d);transport=True
    elif k==2 or(full and k==10):
     op(5,a,0,d)

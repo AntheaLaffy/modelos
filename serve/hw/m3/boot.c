@@ -22,6 +22,19 @@ static u8 frame[65536];
 static u64 resources[24];
 static bool have_resources;
 static bool cubin_checked;
+static bool arena(u64 a,u64 n);
+static int restore_store(struct pci_dev *gpu,u64 physical,const u8 *data,u32 bytes)
+{
+ if(arena(physical,bytes)){memcpy(__va(physical),data,bytes);wmb();return 0;}
+ for(unsigned i=0;i<PCI_STD_NUM_BARS;i++){
+  u64 base=pci_resource_start(gpu,i),size=pci_resource_len(gpu,i);
+  if((pci_resource_flags(gpu,i)&IORESOURCE_MEM)&&physical>=base&&physical-base<=size&&bytes<=size-(physical-base)){
+   void __iomem *p=ioremap(physical,bytes);if(!p)return -ENOMEM;
+   memcpy_toio(p,data,bytes);wmb();iounmap(p);return 0;
+  }
+ }
+ return -EINVAL;
+}
 static int submit_frame(const u8 *data,u32 bytes)
 {
  u32 slots=bytes/4096,tail,i,n,type;u64 deadline=ktime_get_ns()+3ULL*NSEC_PER_SEC;
@@ -141,6 +154,7 @@ static int __init boot(void)
    if(rc)break;
   }
   else if(op.kind==12){if(op.bytes!=sizeof(resources)){rc=-EINVAL;break;}memcpy(resources,p,sizeof(resources));have_resources=true;}
+  else if(op.kind==13){rc=restore_store(gpu,op.address,p,op.bytes);if(rc)break;}
   else {rc=-EINVAL;break;}
   p+=op.bytes;
  }

@@ -125,3 +125,12 @@ poll of0xbb0084: the tape reads high/low/high at0xbb0084/0xbb0080, and its
 64-bit value tracks wallclock nanoseconds. Those clock reads now join the
 other typed time registers; they are not boot progress predicates. Vendor
 remained0x10de and the stock CUDA health guest passed.
+
+The next consumer verified144 replies from129 sends, then timed out waiting
+for class0xce97. A fresh stock CUDA health guest passed. The next recorder
+adds the remaining mapped-memory write path: FB CPU mappings (kind19), and
+actual MEM_WR08/16/32/64 plus portMemCopy/Set writes into tracked DMA/FB
+buffers (kind20). Persistent RAMFC/PTE/context mappings need not be unmapped
+before hardware consumes them. The recorder observes CPU stores, not dirty
+snapshots containing GPU output. It excludes the shared GSP rings, whose
+framing and acknowledgements use live cursors in the consumer.

@@ -11,12 +11,15 @@
 #include <linux/kernel.h>
 #include <linux/printk.h>
 #include <asm/io.h>
+#include <linux/vmalloc.h>
 static DEFINE_SPINLOCK(arena_lock);
 static DEFINE_SPINLOCK(tape_lock);
 static DEFINE_SPINLOCK(mmio_lock);
 static u64 low_used,high_used,allocations,frees,exhaustions;
 static u64 serial,used,dropped;
 static bool frozen,ready;
+static bool after_boot_snapshot,have_fb;
+static u64 queue_physical;
 struct m3_record {u64 serial,time,address;u32 kind,bytes;};
 void __init modelos_m3_reserve(void)
 {
@@ -33,6 +36,7 @@ void l2_record(unsigned kind,unsigned long long address,const void*data,unsigned
 {
  unsigned long flags;struct m3_record r;char*tape=__va(M3_TAPE_BASE);
  if(!ready||READ_ONCE(frozen))return;
+ if(kind==5)WRITE_ONCE(queue_physical,address);
  spin_lock_irqsave(&tape_lock,flags);
  if(length>M3_TAPE_SIZE-sizeof(r)||used>M3_TAPE_SIZE-sizeof(r)-length){dropped++;goto out;}
  r=(struct m3_record){++serial,ktime_get_ns(),address,kind,length};
@@ -69,12 +73,12 @@ void modelos_m3_free(const void*p)
 }
 unsigned long l2_mmio_enter(void){unsigned long flags;spin_lock_irqsave(&mmio_lock,flags);return flags;}
 void l2_mmio_exit(unsigned long flags){spin_unlock_irqrestore(&mmio_lock,flags);}
-struct m3_mapping{void*cpu;u64 size,physical;};
+struct m3_mapping{void*cpu;u64 size,physical;bool framebuffer;};
 static struct m3_mapping mappings[4096];
 void l2_map(void*cpu,unsigned long long size,unsigned long long physical)
 {
  unsigned long f;unsigned i;u64 meta[2]={size,physical};l2_record(6,(u64)cpu,meta,sizeof(meta));
- spin_lock_irqsave(&tape_lock,f);for(i=0;i<ARRAY_SIZE(mappings);i++)if(!mappings[i].cpu){mappings[i]=(struct m3_mapping){cpu,size,physical};break;}
+ spin_lock_irqsave(&tape_lock,f);for(i=0;i<ARRAY_SIZE(mappings);i++)if(!mappings[i].cpu){mappings[i]=(struct m3_mapping){.cpu=cpu,.size=size,.physical=physical};break;}
  if(i==ARRAY_SIZE(mappings))dropped++;spin_unlock_irqrestore(&tape_lock,f);
 }
 void l2_unmap(void*cpu)
@@ -82,6 +86,43 @@ void l2_unmap(void*cpu)
  unsigned long f;struct m3_mapping m={0};
  spin_lock_irqsave(&tape_lock,f);for(unsigned i=0;i<ARRAY_SIZE(mappings);i++)if(mappings[i].cpu==cpu){m=mappings[i];mappings[i].cpu=NULL;break;}spin_unlock_irqrestore(&tape_lock,f);
  for(u64 off=0;off<m.size;off+=65536)l2_record(7,(u64)cpu+off,(char*)cpu+off,min_t(u64,65536,m.size-off));
+}
+static u64 mapped_physical(void *p)
+{
+ return is_vmalloc_addr(p)?((u64)vmalloc_to_pfn(p)<<PAGE_SHIFT)|offset_in_page(p):virt_to_phys(p);
+}
+void modelos_m3_fb_map(void *cpu,unsigned long long bytes)
+{
+ unsigned long f;unsigned i;u64 meta[2]={bytes,mapped_physical(cpu)};
+ l2_record(19,(u64)cpu,meta,sizeof(meta));WRITE_ONCE(have_fb,true);
+ spin_lock_irqsave(&tape_lock,f);
+ for(i=0;i<ARRAY_SIZE(mappings);i++)if(!mappings[i].cpu){mappings[i]=(struct m3_mapping){.cpu=cpu,.size=bytes,.physical=meta[1],.framebuffer=true};break;}
+ if(i==ARRAY_SIZE(mappings))dropped++;spin_unlock_irqrestore(&tape_lock,f);
+}
+void modelos_m3_fb_unmap(void *cpu)
+{
+ unsigned long f;spin_lock_irqsave(&tape_lock,f);
+ for(unsigned i=0;i<ARRAY_SIZE(mappings);i++)if(mappings[i].cpu==cpu&&mappings[i].framebuffer){mappings[i].cpu=NULL;break;}
+ spin_unlock_irqrestore(&tape_lock,f);
+}
+void modelos_m3_cpu_write(void *p,unsigned long long bytes)
+{
+ unsigned long f;u64 size=0;bool fb=false;unsigned long address=(unsigned long)p;
+ if(!ready||READ_ONCE(frozen)||(!READ_ONCE(after_boot_snapshot)&&!READ_ONCE(have_fb)))return;
+ spin_lock_irqsave(&tape_lock,f);
+ for(unsigned i=0;i<ARRAY_SIZE(mappings);i++){
+  unsigned long base=(unsigned long)mappings[i].cpu;
+  if(base&&address>=base&&address-base<mappings[i].size){size=min_t(u64,bytes,mappings[i].size-(address-base));fb=mappings[i].framebuffer;break;}
+ }
+ spin_unlock_irqrestore(&tape_lock,f);
+ if(!size||(!fb&&!READ_ONCE(after_boot_snapshot)))return;
+ for(u64 off=0;off<size;){
+  u64 pa=mapped_physical((char*)p+off),n=min_t(u64,size-off,PAGE_SIZE-offset_in_page((char*)p+off));
+  /* Queue framing and receive acknowledgements are handled by live cursors.
+   * Never put recorded reply words or SEEN markers into a fresh RX ring. */
+  if(!queue_physical||pa<queue_physical||pa-queue_physical>=528384)l2_record(20,pa,(char*)p+off,n);
+  off+=n;
+ }
 }
 void l2_counts_dump(void)
 {
@@ -97,4 +138,5 @@ void modelos_m3_snapshot(const char*label)
  const u64 ranges[][2]={{M3_LOW_BASE,READ_ONCE(low_used)},{M3_HIGH_BASE,READ_ONCE(high_used)}};
  for(unsigned i=0;i<ARRAY_SIZE(ranges);i++)for(u64 off=0;off<ranges[i][1];off+=65536)
   l2_record(15,ranges[i][0]+off,__va(ranges[i][0]+off),min_t(u64,65536,ranges[i][1]-off));
+ WRITE_ONCE(after_boot_snapshot,true);
 }

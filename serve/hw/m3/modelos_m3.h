@@ -12,6 +12,9 @@ void modelos_m3_reserve(void);
 void *modelos_m3_alloc(u64 bytes,u64 alignment,u32 kind,bool dma32);
 bool modelos_m3_owned(const void *p);
 void modelos_m3_free(const void *p);
+void modelos_m3_cpu_write(void *p,unsigned long long bytes);
+void modelos_m3_fb_map(void *p,unsigned long long bytes);
+void modelos_m3_fb_unmap(void *p);
 void l2_record(unsigned type,unsigned long long address,const void *data,unsigned length);
 void l2_counts_dump(void);
 #endif
