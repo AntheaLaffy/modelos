@@ -13,7 +13,7 @@ export TMPDIR=/workspaces/multi/tmp MODELOS_SERVE_TMP=/workspaces/multi/tmp PYTH
 finish() {
  rc=$?
  if [ "$MULTI_JOB" = serve/multi/disk-activate.py ]; then rm -f -- /var/tmp/modelos-disk-tier/multi-activate-qwen.raw; fi
- if [ "$MULTI_JOB" = serve/multi/linux-disk.py ] || [ "$MULTI_JOB" = serve/multi/vllm-activate.py ]; then rm -f -- /var/tmp/modelos-disk-tier/multi-linux-qwen.raw; fi
+ if [ "$MULTI_JOB" = serve/multi/linux-disk.py ] || [ "$MULTI_JOB" = serve/multi/vllm-activate.py ] || [ "$MULTI_JOB" = serve/multi/criu-activate.py ]; then rm -f -- /var/tmp/modelos-disk-tier/multi-linux-qwen.raw; fi
  trap - EXIT
  printf '%s\n' "$rc" > /workspaces/multi/RESUME.tmp
  mv /workspaces/multi/RESUME.tmp /workspaces/multi/RESUME

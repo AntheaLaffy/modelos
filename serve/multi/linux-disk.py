@@ -23,7 +23,7 @@ def load():
     return result
 
 
-def prepare():
+def prepare(reserve_bytes=512<<20, writable=False):
     RUN.mkdir(exist_ok=True)
     # Reuse the installed filesystem tools read-only; all output stays in this lane.
     tools=ROOT/'toolchain'
@@ -34,7 +34,7 @@ def prepare():
     (ROOT/'linux-disk-model').mkdir(exist_ok=True)
     model=Path('/workspaces/models/qwen3-0.6b/hf')
     files=[p for p in model.iterdir()if p.is_file()and p.suffix in ('.json','.txt','.safetensors','.model')]
-    size=(sum(p.stat().st_size for p in files)+(512<<20)+4095)&~4095
+    size=(sum(p.stat().st_size for p in files)+reserve_bytes+4095)&~4095
     # Exactly one bounded, dedicated local-tier file, owned and removed by this job.
     with DISK.open('xb')as image:image.truncate(size)
     subprocess.run([str(mke2fs),'-t','ext4','-q','-F','-m','0','-b','4096',str(DISK)],check=True)
@@ -57,7 +57,7 @@ def prepare():
     anchor='echo PERF_DRIVER_READY'
     assert script.count(anchor)==1
     setup='\n'.join('insmod /%s.ko || { echo MULTI_DISK_MODULE_FAIL; poweroff -f; }'%n for n in modules)
-    setup+='\nmount -t ext4 -o ro,noload /dev/vda /sysroot/workspaces/multi/linux-disk-model || { echo MULTI_DISK_MOUNT_FAIL; poweroff -f; }\n'
+    setup+='\nmount -t ext4 -o '+('rw' if writable else 'ro,noload')+' /dev/vda /sysroot/workspaces/multi/linux-disk-model || { echo MULTI_DISK_MOUNT_FAIL; poweroff -f; }\n'
     script=script.replace(anchor,setup+anchor)
     path=init/'init';path.unlink();path.write_text(script);path.chmod(0o755)
     with(RUN/'init.cpio.gz').open('wb')as output:

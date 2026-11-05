@@ -27,7 +27,25 @@ components, not additive with process-to-ready. Logical model parameter size
 is 1192099840 bytes. Most setup remains Python/engine initialization; no
 independent disk-versus-DMA attribution is claimed. The one local file is
 removed after the job. These are diagnostics, with no ratio to the unequal
-native captured-prefix result. Next is vLLM level-2 disk reload and cold start.
+native captured-prefix result. vLLM disk controls are recorded below.
+
+The vLLM disk milestone also passes all six exact token/text checks. A is
+SmolLM with a level-1 backup; B is Qwen, either parked at level 2 with its
+production `reload_weights` API or created in a new process/context. Both
+start while A is serving, include parking A, and retain the guest/RM.
+
+| vLLM running-system disk diagnostic, 128/1 text HTTP/SSE | Median ms | Disk bytes |
+|---|---:|---:|
+| Level 2 wake + production disk reload | 617.008 | 1503301632 |
+| Fresh process/context/engine | 25797.170 | 1503301632 |
+
+Three samples per row, guest loopback TCP including server tokenizer,
+detokenizer and fresh prefill. Level-2 median components: park A 23.280 ms,
+wake weights 52.936 ms, reload 527.465 ms, wake KV 4.675 ms, request to first
+token 9.623 ms. Logical model parameters total 1192099840 B; disk sectors and
+parameter sizes are not PCIe telemetry. Separately computed medians need not
+sum. Best measured Linux disk diagnostic so far is vLLM level 2; no matched
+ModelOS HTTP ratio exists. CUDA/CRIU into the same running guest is next.
 
 Both production Images restore at their original GPU VAs in separate GPU
 address spaces. All 30 ModelOS first-token samples (24 resident, six RAM) and all 24
