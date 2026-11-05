@@ -15,7 +15,7 @@ struct mos_event {struct mos_handle handle;u32 request;u64 session;u32 token,seq
 struct mos_accounting {u64 live,host,device,admitted,released,peak,steps;};
 int mos_engine_load(void);
 int mos_engine_reserve(const struct mos_work *w,const u32 *prompt);
-int mos_engine_batch(u32 phase,const struct mos_work *w,u32 *out);
+int mos_engine_batch(u32 phase,u32 count,const struct mos_work *w,u32 *out);
 int mos_engine_release(const struct mos_work *w);
 int mos_engine_unload(void);
 void mos_panic(void);

@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /* Opaque production programs; Rust owns admission, lifetime and scheduling. */
-#include "../modelos_serve/core.h"
+#include "core.h"
+#include "backend.h"
 #include "family-data.h"
 static struct l1_context generic_context;
 static void *generic_payload;
@@ -326,7 +327,7 @@ static int generic_poll_program(u32 *out)
  if(generic_step.probe)generic_probe_inputs(p,generic_step.count,"post");
  unsigned phase=generic_step.phase,count=generic_step.count;
  u64 start=generic_step.start,prepared=generic_step.prepared,gpu_start=generic_step.gpu_start;
- u64 elapsed=ktime_get_ns()-start+prepared;generic_calls[phase][p->batch]++;
+ u64 elapsed=ktime_get_ns()-start+prepared;generic_calls[phase][p->batch]++;if(generic_calls[phase][p->batch]==1)pr_info("MODEL_GPU_BUCKET phase=%u batch=%u requests=%u\n",phase,p->batch,count);
  if(phase)generic_decode_ns+=elapsed;else generic_prefill_ns+=elapsed;
  if(generic_accounting){u64 gpu_end=state_gpu_time(&generic_context);generic_account[1+phase]++;if(gpu_start&&gpu_end>=gpu_start&&gpu_end-gpu_start<5ULL*NSEC_PER_SEC){generic_account[8]+=gpu_end-gpu_start;generic_account[14+phase]+=gpu_end-gpu_start;generic_account[9]++;}}
  if(generic_accounting&&generic_account[1]+generic_account[2]==1&&!generic_account[9])pr_info("IMAGE_PROFILE_TIMER_INVALID first=%llu last=%llu mapped=%u\n",state_profile.first_gpu,state_profile.last_gpu,!!state_profile.timer);
@@ -346,7 +347,7 @@ static int generic_poll_program(u32 *out)
 }
 int mos_engine_load(void)
 {
- if(!modelos_l1_serving()||current->mm)return -ENODEV;
+ if(!modelos_l1_serving())return -ENODEV;
  for(unsigned i=0;i<GENERIC_SLOTS;i++)generic_banks[i]=i;
  return 0;
 }

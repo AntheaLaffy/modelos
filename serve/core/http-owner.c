@@ -1,12 +1,8 @@
+#include "platform.h"
+void get_random_bytes(void *,size_t);
 /* SPDX-License-Identifier: MIT */
 /* M1: one owner, fixed connection storage and direct text/Step calls. The
  * existing smoltcp/virtio boundary owns TCP buffers and retransmission. */
-#include <linux/init.h>
-#include <linux/ktime.h>
-#include <linux/random.h>
-#include <linux/rcupdate.h>
-#include <linux/sched.h>
-#include <linux/string.h>
 #include "core.h"
 #include "net.h"
 #include "bridge.h"
@@ -53,7 +49,6 @@ static void reset_timers(void)
 /* Newer NICs batch ring publication; old M2 NICs publish inside send.
  * Keep the stable stream API while accepting either hardware boundary. */
 extern void mos_nic_flush(void) __weak;
-void mos_net_panic(void){panic("owner network invariant");}
 void mos_panic(void){panic("owner core invariant");}
 static void release_request(unsigned id)
 {
@@ -180,7 +175,7 @@ static int poll_step(void)
  u64 now=ktime_get_ns();if(last_poll_ns){max_poll_gap_ns=max(max_poll_gap_ns,now-last_poll_ns);if(component_timers&&mos_in_flight())max_busy_poll_ns=max(max_busy_poll_ns,now-last_poll_ns);}last_poll_ns=now;
  bool was_flight=mos_in_flight();
  int n=mos_poll(completed);if(n<0)return n;
- if(was_flight&&!mos_in_flight())finished_ns=ktime_get_ns();
+ if(was_flight&&!mos_in_flight()){finished_ns=ktime_get_ns();role_step_boundary();}
  /* A failed fence observation proves the full Step was not complete when
   * this poll began. Together with the next post return this bounds the
   * hardware-completion-to-doorbell interval without a new GPU timestamp. */
@@ -294,7 +289,7 @@ int modelos_serve_prepare(void)
 int modelos_serve_network(void *unused){return 0;}
 int modelos_serve_worker(unsigned int cpu)
 {
- if(cpu==1){mos_owner_text_worker();return 0;}
+
  if(cpu)return 0;
  struct mos_net_config cfg={.ipv4={10,0,2,15},.gateway={10,0,2,2},.prefix_len=24,.port=8000};
  int status=mos_nic_init(cfg.mac);if(status)panic("owner NIC init %d",status);get_random_bytes(&cfg.random_seed,sizeof(cfg.random_seed));
@@ -305,7 +300,7 @@ int modelos_serve_worker(unsigned int cpu)
   poll_text();
   u64 network_start=component_timers?ktime_get_ns():0;
   if(mos_net_poll(ktime_get_ns()))panic("owner network poll");
-  if(mos_nic_flush)mos_nic_flush();
+
   if(network_start)max_net_poll_ns=max(max_net_poll_ns,ktime_get_ns()-network_start);
   for(unsigned j=0;j<4;j++){
    int index=mos_net_accept();if(index==-EAGAIN)break;if(index<0)panic("owner accept %d",index);
@@ -316,6 +311,10 @@ int modelos_serve_worker(unsigned int cpu)
   send_one();if(event_one()<0)panic("owner detokenizer");receive_one();
   /* Transitional boot/RM kernel: report quiescence without scheduling or
    * waiting. M4 removes RCU with the other general-purpose kernel services. */
-  rcu_all_qs();cpu_relax();
+  mos_net_flush(ktime_get_ns());
+  bool quiet=!mos_in_flight()&&text_connection<0;
+  if(quiet){struct mos_accounting a;mos_stats(&a);quiet=!a.live;}
+  for(unsigned i=0;quiet&&i<OWNER_CONNECTIONS;i++)if(clients[i].used&&(clients[i].phase!=HEAD||clients[i].have))quiet=false;
+  if(quiet)role_net_wait(mos_net_next_poll_ns(ktime_get_ns()));else cpu_relax();
  }
 }

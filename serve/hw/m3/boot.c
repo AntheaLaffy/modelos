@@ -1,20 +1,12 @@
+#include "platform.h"
 // SPDX-License-Identifier: GPL-2.0-only
 /* RM-free diagnostic prefix. No NVIDIA headers, objects or RM symbols.
  * Register meanings/framing follow NVIDIA MIT sources at the producer pin:
  * timer_gh100.c, message_queue_cpu.c, msgq.c and mctp_format.h.
  * The emitted first event must be read from fresh DMA memory, never the tape.
  */
-#include <linux/pci.h>
-#include <linux/init.h>
-#include <linux/delay.h>
-#include <linux/ktime.h>
-#include <linux/modelos_m3.h>
-#include <linux/unaligned.h>
-#include <asm/io.h>
-#include <asm/cacheflush.h>
-#include <linux/interrupt.h>
 #include "runtime.h"
-extern const u8 m3_boot_begin[],m3_boot_end[];
+extern const u8 *m3_boot_begin,*m3_boot_end;
 extern int m3_execute_cubin(struct pci_dev *,const u64 *);
 #ifdef CONFIG_MODELOS_M3_GENERIC
 extern int m3_generic_start(struct pci_dev *);
@@ -38,25 +30,7 @@ static bool cubin_checked;
 static bool fault_capture;
 static bool root_diverged;
 #define M3_FAULT_PHYSICAL 0x47f000000ULL
-static atomic_t irq_events=ATOMIC_INIT(0);
-static irqreturn_t m3_irq(int irq,void *cookie)
-{
- int count=atomic_inc_return(&irq_events);
- if(count<=4)pr_info("M3_BOOT_IRQ irq=%d sends=%u replies=%u top=%x\n",irq,READ_ONCE(sends),READ_ONCE(replies),bar?readl(bar+0xb81600):0);
- return IRQ_HANDLED;
-}
-static int m3_msix(struct pci_dev *gpu)
-{
- int available=pci_msix_vec_count(gpu),count,rc;
- if(available<1||available>32)return -EINVAL;
- count=pci_alloc_irq_vectors(gpu,available,available,PCI_IRQ_MSIX);
- if(count<0)return count;
- for(int i=0;i<count;i++){
-  rc=request_irq(pci_irq_vector(gpu,i),m3_irq,0,"modelos-m3",gpu);
-  if(rc){for(int j=0;j<i;j++)free_irq(pci_irq_vector(gpu,j),gpu);pci_free_irq_vectors(gpu);return rc;}
- }
- pr_info("M3_BOOT_MSIX vectors=%d no_rm_handler=1\n",count);return 0;
-}
+static int irq_events;
 static u64 clock_store_pair=~0ULL,clock_store_value;
 static bool arena(u64 a,u64 n);
 static int table_read(u64 physical,u32 aperture,u64 *value)
@@ -409,7 +383,7 @@ static int receive(const u8 *expected,u32 n)
  if(replies==1)pr_info("M3_BOOT_FIRST_EVENT_PASS bytes=%u rm_linked=0 cubin_checked=0\n",n);
  return 0;
 }
-static int __init boot(void)
+int m3_role_boot(void)
 {
  struct pci_dev *gpu=NULL;const u8 *p=m3_boot_begin;u64 index=0;int rc=-ENODEV;
  for_each_pci_dev(gpu)if(gpu->vendor==0x10de&&gpu->device==0x2b85)break;
@@ -417,8 +391,7 @@ static int __init boot(void)
  runtime_gpu=gpu;
  rc=pci_enable_device(gpu);if(rc)goto out;
  pci_set_master(gpu);rc=dma_set_mask_and_coherent(&gpu->dev,DMA_BIT_MASK(64));if(rc)goto out;
- rc=m3_msix(gpu);if(rc)goto out;
- {u16 ctl=0,command=0;pci_read_config_word(gpu,PCI_COMMAND,&command);if(gpu->msi_cap)pci_read_config_word(gpu,gpu->msi_cap+PCI_MSI_FLAGS,&ctl);pr_info("M3_HW_INFO msi=%u msix=%u irq=%u msi_cap=%x msi_ctl=%x command=%x\n",gpu->msi_enabled,gpu->msix_enabled,gpu->irq,gpu->msi_cap,ctl,command);}
+ rc=role_gpu_msix(gpu);if(rc)goto out;
  bar=pci_iomap(gpu,0,0);if(!bar){rc=-ENOMEM;goto out;}
  pr_info("M3_BOOT_BEGIN pci=%s bar0=%llx bytes=%llu rm_linked=0\n",pci_name(gpu),(u64)pci_resource_start(gpu,0),(u64)(m3_boot_end-m3_boot_begin));
  while(p<m3_boot_end){
@@ -553,7 +526,6 @@ out:
   pr_err("M3_BOOT_FAULT_DETAIL address_lo=%x address_hi=%x instance_lo=%x instance_hi=%x info=%x\n",readl(bar+0xb83080),readl(bar+0xb83084),readl(bar+0xb83088),readl(bar+0xb8308c),readl(bar+0xb83090));
   fault_walk();
  }
- pr_info("M3_BOOT_END status=%d operations=%llu sends=%u replies=%u irq_events=%d rm_linked=0 checkpoint_a=%u\n",rc,index,sends,replies,atomic_read(&irq_events),cubin_checked);
- return 0; /* Failed diagnostic leaves serial live for teardown, no retry. */
+ pr_info("M3_BOOT_END status=%d operations=%llu sends=%u replies=%u irq_events=%d rm_linked=0 checkpoint_a=%u\n",rc,index,sends,replies,irq_events,cubin_checked);
+ return rc;
 }
-late_initcall(boot);

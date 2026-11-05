@@ -7,7 +7,7 @@
 #include <linux/limits.h>
 #include <linux/sizes.h>
 #include <linux/time64.h>
-#include "modelos_m3.h"
+#include <linux/modelos_m3.h>
 #include <linux/pci_regs.h>
 #include "core.h"
 #undef pr_info
@@ -27,6 +27,9 @@ void role_panic(const char *,...) __printf(1,2) __noreturn;
 #define __va(p) role_va(p)
 #undef cond_resched
 #define cond_resched() role_pause()
+static int kstrtoull(const char *s,unsigned base,unsigned long long *out){u64 n=0;for(;*s;s++){unsigned d=*s>='0'&&*s<='9'?*s-'0':99;if(d>=10)return -EINVAL;if(n>(~0ULL-d)/10)return -EINVAL;n=n*10+d;}*out=n;return 0;}
+static int kstrtouint(const char *s,unsigned base,unsigned *out){u64 n;int rc=kstrtoull(s,base,&n);if(rc||n>~0U)return -EINVAL;*out=n;return 0;}
+static char *strsep(char **s,const char *delim){if(!*s)return NULL;char *p=*s,*q=p;while(*q&&!strchr(delim,*q))q++;if(*q){*q=0;*s=q+1;}else *s=NULL;return p;}
 #define __setup(a,b)
 static void usleep_range(unsigned lo,unsigned hi){udelay(lo);}
 static void msleep(unsigned ms){while(ms--)udelay(1000);}
@@ -55,5 +58,8 @@ int role_gpu_image_load(void);
 int role_cpu_post(unsigned,void (*)(void *),void *,u64);
 int role_cpu_done(unsigned);
 u64 role_next_boundary(void);
+extern bool role_has_gpu;
+extern const u32 *role_fixture_input,*role_fixture_output;
+extern unsigned role_fixture_inputs,role_fixture_outputs;
 extern u64 role_linear_phys,role_table_phys,role_tokenizer_phys,role_tokenizer_bytes;
 #endif

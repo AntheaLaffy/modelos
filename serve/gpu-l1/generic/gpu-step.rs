@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 // The generic Image has two GPU entry points: prefill and decode. The native
 // adapter chooses the captured bucket and retains its original segment fences.
-use step::{Completion, Device, Node, Op, Posted, Status, Step, Ticket};
+use crate::{checked,Phase,Result,Error,SLOTS,Work,Handle};
+use crate::step::{Completion, Device, Node, Op, Posted, Status, Step, Ticket};
 static PREFILL_STEP: [Node<'static>; 1] = [Node {
     device: 0,
     op: Op::Gpu {
@@ -77,14 +78,14 @@ impl Device for GpuDevice<'_> {
         }))
     }
 }
-struct Gpu {
+pub(crate) struct Gpu {
     task: Option<Step<'static, 1>>,
     ticket: Option<Ticket>,
     serial: u64,
     count: usize,
 }
 impl Gpu {
-    const fn new() -> Self {
+    pub(crate) const fn new() -> Self {
         Self {
             task: None,
             ticket: None,
@@ -92,7 +93,7 @@ impl Gpu {
             count: 0,
         }
     }
-    fn post_gpu(&mut self, phase: Phase, work: &[Work]) -> Result<bool> {
+    pub(crate) fn post_gpu(&mut self, phase: Phase, work: &[Work]) -> Result<bool> {
         if self.task.is_some() || self.ticket.is_some() {
             return Err(Error::State);
         }
@@ -134,7 +135,7 @@ impl Gpu {
         }
         Ok(false)
     }
-    fn poll_gpu(&mut self, output: &mut [u32]) -> Result<bool> {
+    pub(crate) fn poll_gpu(&mut self, output: &mut [u32]) -> Result<bool> {
         if output.len() != self.count {
             return Err(Error::Invalid);
         }

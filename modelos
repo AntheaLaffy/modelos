@@ -1,25 +1,16 @@
 #!/usr/bin/env python3
-"""ModelOS: isolated bootstrap or the existing image CLI."""
-
-import os
+"""Build and validate the single ModelOS image."""
+import argparse
 from pathlib import Path
+import runpy
 import sys
 
-root = Path(__file__).resolve().parent
-if len(sys.argv) > 1 and sys.argv[1] in ("bootstrap", "serve"):
-    if sys.version_info < (3, 11):
-        raise SystemExit("Bootstrap needs Python 3.11+; use Ubuntu 24.04 python3")
-    sys.path.insert(0, str(root / "bootstrap"))
-    from cli import main
-
-    arguments = sys.argv[2:]
-    if sys.argv[1] == "serve":
-        arguments = ["--serve-existing", *arguments]
-    raise SystemExit(main(arguments))
-if len(sys.argv) == 1 or sys.argv[1] in ("-h", "--help"):
-    print(
-        "ModelOS commands:\n  bootstrap --cpu-only --state DIR\n  bootstrap --gpu --config FILE --state DIR\n  serve --state DIR\n  image build|run ... (existing prepared-environment interface)"
-    )
-    raise SystemExit(0)
-legacy = root / "serve/kernels/modelos"
-os.execv(sys.executable, [sys.executable, str(legacy), *sys.argv[1:]])
+ROOT = Path(__file__).resolve().parent
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("command", choices=["build", "test"])
+parser.add_argument("arguments", nargs=argparse.REMAINDER)
+args = parser.parse_args()
+sys.path.insert(0, str(ROOT))
+script = ROOT / ("tools/build_system.py" if args.command == "build" else "tools/test_system.py")
+sys.argv = [str(script), *args.arguments]
+runpy.run_path(str(script), run_name="__main__")

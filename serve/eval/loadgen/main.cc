@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Plan v2 open-loop client. libcurl owns HTTP/chunking; json-c owns SSE JSON.
 #include <curl/curl.h>
+#include "../gate.h"
 #include <json-c/json.h>
 #include <algorithm>
 #include <atomic>
@@ -119,7 +120,7 @@ struct Worker{
    if(more){queue_parse(*r);continue;}
    if(r->network_done){
     r->done=now();r->complete=r->code==CURLE_OK&&r->http==200&&r->error.empty()&&r->terminal&&r->known_count&&r->output_count==r->c->budget;
-    r->exact=r->complete&&r->c->has_reference&&r->text==r->c->reference_text&&(r->c->text_gate||(r->token_ids&&r->tokens==r->c->reference));finished->fetch_add(1);
+    r->exact=r->complete&&r->c->has_reference&&(r->c->text_gate||r->token_ids)&&modelos_gate_exact(r->c->reference.data(),r->c->reference.size(),r->c->reference_text.data(),r->c->reference_text.size(),r->tokens.data(),r->tokens.size(),r->text.data(),r->text.size(),!r->c->text_gate);finished->fetch_add(1);
    }else if(progress&&r->parse_used){r->pending.erase(0,r->parse_used);r->parse_used=0;}
   }
   if(!spin&&parsing.empty()){int events;curl_multi_poll(multi,nullptr,0,1,&events);}else __asm__ volatile("pause");

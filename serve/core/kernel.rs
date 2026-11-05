@@ -3,12 +3,16 @@
 #![no_std]
 #[path = "src/objects.rs"]
 mod objects;
+#[path = "src/memory.rs"]
+mod memory;
+#[path = "src/step.rs"]
+mod step;
 use objects::*;
-include!("image.rs");
+include!(env!("MODELOS_IMAGE_RS"));
 extern "C" {
     fn mos_engine_load() -> i32;
     fn mos_engine_reserve(w: *const Work, prompt: *const u32) -> i32;
-    fn mos_engine_batch(phase: u32, w: *const Work, out: *mut u32) -> i32;
+    fn mos_engine_batch(phase: u32, count: u32, w: *const Work, out: *mut u32) -> i32;
     fn mos_engine_release(w: *const Work) -> i32;
     fn mos_engine_prefix(op: u32, w: *const Work) -> i32;
     fn mos_engine_unload() -> i32;
@@ -21,7 +25,9 @@ fn checked(status: i32) -> Result<()> {
         Err(Error::Engine)
     }
 }
-struct Gpu;
+#[path = "../gpu-l1/generic/gpu-step.rs"]
+mod gpu_step;
+use gpu_step::Gpu;
 impl Engine for Gpu {
     fn load(&mut self, _: &Image) -> Result<()> {
         checked(unsafe { mos_engine_load() })
@@ -31,13 +37,27 @@ impl Engine for Gpu {
     }
     fn run_batch(&mut self, p: Phase, w: &[Work], out: &mut [u32]) -> Result<()> {
         // The current AlpinDale native ABI is B1. Do not pretend a loop is a GPU batch.
-        if w.len() != 1 {
+        if w.is_empty() || w.len() > IMAGE_BOUNDS.max_batch as usize {
             return Err(Error::Invalid);
         }
-        checked(unsafe { mos_engine_batch(p as u32, w.as_ptr(), out.as_mut_ptr()) })
+        checked(unsafe { mos_engine_batch(p as u32, w.len() as u32, w.as_ptr(), out.as_mut_ptr()) })
     }
+    fn prefill_quantum(&mut self, requested:u32, _initial:u32, work:&[Work]) -> Result<u32> {
+        extern "C" {fn mos_engine_prefill_quantum(requested:u32,count:u32,work:*const Work)->i32;}
+        let n=unsafe {mos_engine_prefill_quantum(requested,work.len() as u32,work.as_ptr())};
+        if n<=0 {Err(Error::Invalid)} else {Ok(n as u32)}
+    }
+    fn submit_batch(&mut self, phase: Phase, work: &[Work], output: &mut [u32]) -> Result<bool> {
+        extern "C" {fn mos_engine_async()->i32;}
+        if unsafe {mos_engine_async()}==0 {self.run_batch(phase,work,output)?;return Ok(true);}
+        self.post_gpu(phase,work)
+    }
+    fn poll_batch(&mut self, output: &mut [u32]) -> Result<bool> {self.poll_gpu(output)}
     fn release(&mut self, w: Work) -> Result<()> {
         checked(unsafe { mos_engine_release(&w) })
+    }
+    fn try_publish_prefix(&mut self,w:Work)->Result<bool> {
+        match unsafe {mos_engine_prefix(PrefixOp::Publish as u32,&w)} {0=>Ok(true),1=>Ok(false),_=>Err(Error::Engine)}
     }
     fn prefix(&mut self, op: PrefixOp, w: Work) -> Result<()> {
         checked(unsafe { mos_engine_prefix(op as u32, &w) })
@@ -76,7 +96,7 @@ pub unsafe extern "C" fn mos_init(round_robin: u32) -> i32 {
     match Instance::load_into(
         core::ptr::addr_of_mut!(SERVICE).cast::<Instance<Gpu>>(),
         image,
-        Gpu,
+        Gpu::new(),
         if round_robin == 0 {
             Policy::Deadline
         } else {
