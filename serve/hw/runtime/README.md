@@ -24,6 +24,9 @@ SYS window is the bring-up carve-out;M4 host-memory integration must register
 its own owned physical ranges before using other RAM. GSP's raw message path
 is in the same header:the caller handles every reply and unsolicited event.
 
-CPU validation uses cargo test with an external target directory. Hardware
-validation of allocator-driven placement/rebinding and production serving
-integration are still required;compilation is not a GPU correctness claim.
+CPU validation uses cargo test with an external target directory. The kernel
+fixture links the same crate into the no-RM image. After the cubin's release
+fence it borrows unused owned VRAM,maps a KV object,unmaps it,maps an expert at
+the same VA with different backing,and checks real GPU page tables and range
+reuse. That fixture is queued;it does not execute a production program through
+the new mapping. Production serving integration remains required.

@@ -1,0 +1,13 @@
+[package]
+name = "modelos-gpu-memory-fixture"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+[lib]
+crate-type = ["staticlib"]
+[dependencies]
+modelos-gpu-memory = { path = "..", features = ["kernel"] }
+modelos-core = { path = "../../../core" }
+[profile.release]
+panic = "abort"
+opt-level = 2

@@ -236,6 +236,48 @@ int m3_gpu_invalidate_poll(u64 fence)
  if(readl(bar+0xb830b0)&BIT(31))return 0;
  completed_mmu_fence=next_mmu_fence;return 1;
 }
+int m3_gpu_translate(u64 root,u32 tier,u64 va,u64 *physical,u32 *target_tier)
+{
+ static const u8 shifts[]={56,47,38,29,21};u64 table=root,entry;u32 aperture=tier?1:2;
+ if(!gpu_ready||!physical||!target_tier||tier>1||root&4095||va>>57)return -EINVAL;
+ for(unsigned depth=0;depth<5;depth++){
+  u64 slot=table+((va>>shifts[depth])&(depth==0?1:depth==4?255:511))*(depth==4?16:8);int rc;
+  rc=table_read(slot,aperture,&entry);if(rc)return rc;
+  if(entry&1){
+   if(depth<2)return -EINVAL;
+   *physical=(entry&0x000ffffffffff000ULL)+(va&((1ULL<<shifts[depth])-1));
+   *target_tier=((entry>>1)&3)==1?1:0;return 0;
+  }
+  if(depth==4){
+   if((entry>>1)&3){
+    u64 leaf;rc=table_read((entry&0x000fffffffffff00ULL)+((va>>16)&31)*8,(entry>>1)&3,&leaf);if(rc)return rc;
+    if(leaf&1){*physical=(leaf&0x000ffffffffff000ULL)+(va&65535);*target_tier=((leaf>>1)&3)==1?1:0;return 0;}
+   }
+   rc=table_read(slot+8,aperture,&entry);if(rc)return rc;
+   if(!((entry>>1)&3))return -ENOENT;
+   rc=table_read((entry&0x000ffffffffff000ULL)+((va>>12)&511)*8,(entry>>1)&3,&entry);if(rc)return rc;
+   if(!(entry&1))return -ENOENT;
+   *physical=(entry&0x000ffffffffff000ULL)+(va&4095);*target_tier=((entry>>1)&3)==1?1:0;return 0;
+  }
+  aperture=(entry>>1)&3;if(!aperture)return -ENOENT;table=entry&0x000ffffffffff000ULL;
+ }
+ return -EINVAL;
+}
+#ifdef CONFIG_MODELOS_M3_RUNTIME_OBJECTS
+extern int m3_runtime_objects(u64,u64);
+static int runtime_objects_probe(void)
+{
+ u64 root=((u64)readl(bar+0xb830a4)<<40)|((u64)(readl(bar+0xb830a0)>>4)<<12),first,last;
+ u32 tier=(readl(bar+0xb830a0)&2)?0:1,ap1,ap2;int rc;
+ if(!have_resources||resources[1]!=0x200000)return -EINVAL;
+ rc=m3_gpu_translate(root,tier,resources[0],&first,&ap1);if(rc)return rc;
+ rc=m3_gpu_translate(root,tier,resources[0]+resources[1]-1,&last,&ap2);if(rc)return rc;
+ if(tier!=1||ap1!=1||ap2!=1||last-first!=resources[1]-1)return -EINVAL;
+ pr_info("M3_RUNTIME_OBJECTS_BEGIN root=%llx pool=%llx bytes=1048576\n",root,first+0x100000);
+ rc=m3_runtime_objects(root,first+0x100000);
+ pr_info("M3_RUNTIME_OBJECTS_END status=%d mappings=2 page_size=4096 rm_linked=0\n",rc);return rc;
+}
+#endif
 int m3_gsp_post(u32 type,const u8 *payload,u32 bytes,u32 *sequence)
 {
  u32 slots,tail;
@@ -464,6 +506,13 @@ static int __init boot(void)
   else if(op.kind==23){rc=vram_write(op.address,p,op.bytes);if(rc)break;}
   else if(op.kind==24){rc=physical_copy(op.address,p,op.bytes);if(rc)break;}
   else if(op.kind==25){rc=runtime_probe();if(rc)break;}
+  else if(op.kind==26){
+#ifdef CONFIG_MODELOS_M3_RUNTIME_OBJECTS
+   rc=runtime_objects_probe();if(rc)break;
+#else
+   rc=-EINVAL;break;
+#endif
+  }
   else {rc=-EINVAL;break;}
   p+=op.bytes;
  }

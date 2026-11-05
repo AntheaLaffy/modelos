@@ -17,6 +17,7 @@ are absent. GSP firmware stays. Nothing below is Qwen serving throughput.
 | Missing GPU copy | One16B VRAM-to-VRAM root copy | Live source0x7e6b68000 to0x7e99b2000;repairs CPU BAR access |
 | Text section | 3219888B no-RM;6731184B producer | .text only;two diagnostic builds,not serving image or cold-token comparison |
 | GPU after passing consumer | Vendor0x10de | QEMU exited;no host settings change |
+| Post-boot runtime C API | MMU fence1 and GSP sequence195 complete | Real invalidate and read-only GET_PCI_BAR_INFO;no RM |
 
 Current qualified producer pair: /workspaces/hw/m3-copy-replay-r1/capture.
 The passed image is retained once under /workspaces/hw/m3/checkpoint-a/.
@@ -70,11 +71,15 @@ Old GPU-output snapshots are not substitutes for these operations.
 
 The runtime C interface is runtime.h:physical read/write,MMU post/poll and
 GSP post/poll with live sequence numbers. --runtime-probe checks a real MMU
-completion and read-only GSP query after the cubin;this new probe is pending.
+completion and read-only GSP query after the cubin;both passed on hardware.
 The Rust runtime crate uses core memory.rs and pins objects through mapping
 and unmapping fences. Its three CPU tests cover reuse,partial MMIO failure,
 stale objects and rejected VA/root ranges. The kernel adapter compiles;GPU
-validation of Rust-managed allocation/rebinding remains pending. SYS access
+validation of Rust-managed allocation/rebinding is queued via --runtime-objects.
+Its fixture borrows only the unused upper1MiB of the checked cubin's contiguous
+2MiB local allocation,then maps two model objects to the same free VA in turn,
+waits MMU fences and verifies real PTE readback and storage reuse. It does not
+claim a production kernel executed through the new VA. SYS access
 in the current C adapter is limited to the bring-up reserved arenas.
 
 Next:validate runtime VRAM/PTE changes on hardware,then integrate the
