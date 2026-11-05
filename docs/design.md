@@ -26,6 +26,8 @@ This section states what the OS is. Where another section differs, this one wins
 
 **How it runs.** Every device has the same two calls, post an Op and poll for completion. The owner core loops: poll the NIC ring, then TCP, HTTP, tokenize and admit; build the next Steps from load, poll completion words and advance them, ringing the GPU doorbell, posting moves and handing CPU kernels to workers; when a Step ends, detokenize and send. Worker cores spin on descriptor rings and run CPU kernels with the FPU left on. Nothing else runs. Activating a model is itself a Step of disk and DMA Ops. Small model, offload and many models are the same engine with different graphs; unified memory later changes the Ops, not the design.
 
+**One system (quotes 105 and 106).** There is one ModelOS: one image, one Linux branch, one build, one test framework. A feature lands on that system or not at all. No separate images, kernel profiles, transports, runners or test harnesses continue in parallel; the CPU-only test boot is the same image without a GPU. Superseded variants move to `experiments/` with a short README or are deleted. `main` builds and passes its non-GPU tests after every commit.
+
 **Conformance.** `kernel/conformance.py` reports, at each milestone, text by subsystem and whether the removed symbols are present, in `docs/conformance.md`. It reports and does not gate.
 
 | Milestone | Done means | Removes |
