@@ -119,3 +119,9 @@ the existing checked integer cubin through its recorded BAR mappings. The
 launch body and cubin are reused from L1; no new GPU program or RM bridge.
 The two differing sends remain GMC timer offset and output-only BAR info.
 Their live-time/output-buffer handling also applies to the full queue pages.
+The first consumer of those pages passed the formerly rejected channel
+allocation and verified124 replies from108 sends. It then stopped on a false
+poll of0xbb0084: the tape reads high/low/high at0xbb0084/0xbb0080, and its
+64-bit value tracks wallclock nanoseconds. Those clock reads now join the
+other typed time registers; they are not boot progress predicates. Vendor
+remained0x10de and the stock CUDA health guest passed.

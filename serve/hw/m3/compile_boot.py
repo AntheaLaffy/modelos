@@ -8,7 +8,7 @@ playback. Secure/system timer reads are typed and never compared to old time.
 import argparse,collections,hashlib,json,struct
 from pathlib import Path
 H=struct.Struct('<QQQII');O=struct.Struct('<IIQQ')
-TIMERS={0x118f54,0x118f58,0x9400,0x9410}
+TIMERS={0x118f54,0x118f58,0x9400,0x9410,0xbb0080,0xbb0084}
 def records(path):
  with path.open('rb')as f:
   serial=0
