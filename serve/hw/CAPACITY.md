@@ -1,4 +1,4 @@
-# 32-GiB capacity audit (in progress)
+# 32-GiB capacity audit (historical diagnostic)
 
 Boundary: 32768 MiB QEMU guests, RTX 5090, before the first model allocation;
 no generated tokens, no throughput run. Linux is 6.12.113 with packaged Strata
@@ -22,7 +22,8 @@ not a loaded UD model or a complete native Strata service.
 Linux snapshots follow CUDA runtime initialization and precede its first
 256 MiB cudaMalloc; that allocation is not executed. CUDA's 622.19 MiB GPU
 increment includes context and registered program resources, not just
-removable driver overhead. Detailed GSP/RM/page-table classification is pending.
+removable driver overhead. The RM/firmware breakdown below is now measured; the CUDA increment is not
+separable into program/context/page-table bytes with this counter.
 ModelOS uses `si_mem_available()`, the same estimator behind Linux MemAvailable.
 Its current build supports four CPUs, versus 24 in the core/lean guests; this
 is disclosed, not attributed to removing user mode. There are no swap or host
@@ -34,3 +35,42 @@ lean capacity difference is not evidence that UD-Q3_K_XL now fits: the old
 other model resources, and that UD disk image has since been removed. Native
 resident admission has not been demonstrated. Serving footprint/syscalls and
 remaining component accounting are pending.
+
+
+## VRAM reservation split
+
+Read-only `NV2080_CTRL_CMD_FB_STATS_GET` on the same RTX5090 and RM615.78.08,
+pre-model allocation; no inference. Values are MiB. Core/lean have identical
+NVML totals and free space; the detailed RM query was repeated on lean Linux
+and the private native RM-only early-return build. These are pre-plan diagnostic
+boots, not final frozen-launcher measurements.
+
+| Reserved VRAM component, MiB | Core Linux | Lean stock Linux | ModelOS |
+|---|---:|---:|---:|
+| RM-reported physical total | 32607 | 32607 | 32607 |
+| GSP carveout | — | 194.875 | 194.875 |
+| CPU-RM heap (free within it) | — | 161.125 (102.953) | 161.125 (102.957) |
+| GSP-RM heap (free within it) | — | 48.125 (31.203) | 48.125 (31.203) |
+| CPU-RM / GSP-RM other reserved | — | 0.1875 / 0.375 | 0.1875 / 0.375 |
+| Miscellaneous fixed region | — | 0.250 | 0.250 |
+| Sum outside allocatable heap | 404.9375 | 404.9375 | 404.9375 |
+| Additional CUDA/program/context allocation | 622.1875 | 622.1875 | 0 (CUDA not initialized) |
+
+The sum exactly matches NVML's reservation. The PAGE_PTE internal owner has
+1.8828125 MiB reserved in GSP-RM on both sides; it is **inside** the above heap,
+not another additive charge or a measurement of all CUDA page tables. CUDA
+mappings/registered programs are outside the internal-owner ledger. The matched
+native-minus-Linux change in that ledger is only4KiB, tagged UNNAMED_TAG_132;
+it cannot explain or classify the622.19MiB user allocation.
+
+Deleting user mode/libcuda recovered none of the404.94MiB under this RM stack.
+GSP firmware remains required. Its carveout is not all immutable silicon cost:
+`gsp_fw_heap.h` budgets a96MiB client heap for2048 channels, and
+`kgspGetFwHeapSize_IMPL` supports a bounded firmware-heap registry override.
+Those are source-level tuning candidates, available to Linux as well; no
+registry/driver change or reclaim experiment was made. The two RM heaps include
+134.16MiB internally free but still reserved; calling that model-allocatable
+would be wrong. A native replay also needs channels, page tables and programs,
+so the no-CUDA622.19MiB difference is an upper bound at this boundary, not a
+proven serving-capacity gain. The161MiB difference from the nominal32GiB SKU
+lies outside RM's reported physical total and is not attributed here.
