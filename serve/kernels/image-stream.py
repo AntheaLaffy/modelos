@@ -24,6 +24,30 @@ def method_packets(data):
         at+=1+count
 
 
+def completion_packet(entries,copy_engine=False):
+    """Read an existing compute or CE four-word semaphore, never emit one.
+
+    Copy fields follow NVIDIA's clc6b5.h, inherited by BLACKWELL_DMA_COPY_B:
+    SEMAPHORE_A/B/PAYLOAD and LAUNCH_DMA's release-four-words + SYS flush.
+    """
+    tail=bytes.fromhex(entries[-1]['bytes'])[-20:]
+    if len(tail)==20:
+        header,hi,lo,value,flags=struct.unpack('<5I',tail)
+        if header==0x200426c0 and not flags&11:
+            return dict(va=((hi&0x1ffffff)<<32)|lo,expected=value,flags=flags)
+    if not copy_engine:return None
+    fields={};completion=None
+    for entry in entries:
+        for channel,method,value in method_packets(bytes.fromhex(entry['bytes'])):
+            current=fields.setdefault(channel,{})
+            if method in(0x240,0x244,0x248):current[method]=value
+            elif method==0x300 and(value>>3)&3==2:
+                assert value&4 and not value&(1<<25),'CE completion requires SYS flush'
+                assert all(field in current for field in(0x240,0x244,0x248)),'Incomplete CE semaphore'
+                completion=dict(va=((current[0x240]&0x1ffff)<<32)|current[0x244],expected=current[0x248],flags=value)
+    return completion
+
+
 def graph_completions(image):
     """Observe GPU completion fields in copied QMDs, never rebuild their links.
 
@@ -46,7 +70,8 @@ def graph_completions(image):
     # recorded post-execution image contains those exact bytes as well.
     program=next(s for s in image['checkpoints'] if s['label']==before['label'][:-6]+'after')
     host={a['memory'] for a in program['allocations'] if a['cls']==0x3e}
-    host.update(a['memory'] for a in program['imports'])
+    observer={a['memory']for a in program['imports']if a.get('observer_owned')}
+    host.update(a['memory'] for a in program['imports']if a['memory']not in observer)
     targets=[(m['va'],m['va']+m['bytes']) for m in program['gpu_mappings'] if m['memory'] in host]
     targets += [(m['va'],m['va']+m['bytes']) for m in program['semaphore_pools']]
     targets.sort();starts=[a for a,b in targets]
@@ -54,6 +79,7 @@ def graph_completions(image):
     found,seen,scanned=[],set(),set()
     with Path(image['raw']).open('rb') as raw:
         for mapping in program['gpu_mappings']:
+            if mapping['memory']in observer:continue
             if mapping['memory'] in scanned:continue
             scanned.add(mapping['memory'])
             ids=[i for i,v in views.items() if v.get('memory')==mapping['memory'] and i in coverage and v['bytes']>=mapping['offset']+mapping['bytes']]
@@ -105,6 +131,7 @@ def compile_streams(run):
     host_memory = {a['memory'] for a in state['allocations']
                    if a['cls'] == 0x3e or struct.unpack_from('<I', bytes.fromhex(a['params']), 4)[0] == 13}
     host_memory.update(a['memory'] for a in state['imports'])
+    observer_memory={a['memory']for a in state['imports']if a.get('observer_owned')}
     host_views = {i for i, v in views.items() if v.get('memory') in host_memory or (v['prot']&2 and 'memory' in v)}
     host_views.update(p['mapping'] for p in state['semaphore_pools'])
     pages, calls, channels, tokens, last_put = {}, {}, {}, {}, {}
@@ -151,7 +178,7 @@ def compile_streams(run):
             else: raw.seek(size, 1);data = b''
             if kind in (8, 19, 23) and b in host_views:
                 pages.setdefault(b, {})[c//4096] = bytes(result) if kind == 19 else data
-                if kind == 23 and not auxiliary:
+                if kind == 23 and not auxiliary and views[b].get('memory')not in observer_memory:
                     pending_writes.append(dict(mapping=b, memory=views[b].get('memory'), offset=c,
                                                source=start+56, bytes=size))
             elif kind == 1:
@@ -214,13 +241,10 @@ def compile_streams(run):
                 launch = dict(seq=seq, record_offset=start, phase=phase, channel=handle, token=value,
                               previous=previous, put=put, entries=entries, writes=list(pending_writes))
                 pending_writes.clear()
-                trailer=bytes.fromhex(entries[-1]['bytes'])[-20:]
-                if len(trailer)==20:
-                    header,hi,lo,expected,flags=struct.unpack('<5I',trailer)
-                    if header==0x200426c0 and not flags&11:
-                        address=((hi&0x1ffffff)<<32)|lo
-                        launch['completion']=dict(va=address,expected=expected,flags=flags,
-                                                  before=gpu_bytes(address,16).hex())
+                copy_engine=any(r['parent']==handle and r['cls']==0xcab5 for r in resources)
+                completion=completion_packet(entries,copy_engine)
+                if completion is not None:
+                    launch['completion']=dict(completion,before=gpu_bytes(completion['va'],16).hex())
                 launch['gpu_completions']=[]
                 launch['observed_completion_before']={str(address):gpu_bytes(address,8).hex() for address in observed_addresses} if phase.startswith('prompt-') else {}
                 for e in entries:

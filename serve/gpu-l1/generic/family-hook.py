@@ -9,9 +9,12 @@ import torch
 
 root=Path(os.environ['MODELOS_FAMILY_CAPTURE']);linux_service=os.environ.get('MODELOS_LINUX_SERVICE')=='1';observer=ctypes.CDLL(None)
 output_dma=os.environ.get('MODELOS_FAMILY_OUTPUT_DMA')=='1'
+joined_graph=os.environ.get('MODELOS_FAMILY_JOINED_GRAPH')=='1'
+assert not(output_dma and joined_graph),'Measure launch and DMA changes separately'
 dma_samplers={}
+model_graphs={};whole_graphs={}
 linux_models={}
-if linux_service:
+if linux_service or joined_graph:
     def retain_model(graph):
         # Clone before PyTorch destroys its template. Leave the production
         # graph's ordinary instantiation and replay behaviour unchanged.
@@ -89,10 +92,13 @@ def replay(graph):
     key=('%s-%d'%(kind,bucket))+('-%d'%batch.input_ids.numel()if kind=='prefill'else'')
     if (phase,key)in seen or len(programs.get(key,{}).get('captures',[]))>=2:return original_replay(graph)
     seen.add((phase,key));label=phase+'-g%x'%id(graph)
-    torch.cuda.synchronize();observer.l1_checkpoint((label+'-before').encode())
-    result=original_replay(graph)
-    torch.cuda.synchronize()
-    if not output_dma:observer.l1_checkpoint((label+'-after').encode())
+    model_graphs[key]=graph
+    result=None
+    if not joined_graph:
+        torch.cuda.synchronize();observer.l1_checkpoint((label+'-before').encode())
+        result=original_replay(graph)
+        torch.cuda.synchronize()
+        if not output_dma:observer.l1_checkpoint((label+'-after').encode())
     pending=(phase,key,label)
     p=programs.setdefault(key,dict(kind=kind,batch=bucket,tokens=batch.input_ids.numel(),graph=id(graph),slots=names,captures=[]))
     if linux_service:p['linux_model_graph']=linux_models[id(graph)]
@@ -143,6 +149,45 @@ def patch_sampler(cls):
     @functools.wraps(original)
     def sample(self,*args,**kwargs):
         global pending,linux_started
+        if pending is not None and joined_graph:
+            phase,key,label=pending;pending=None
+            driver=ctypes.CDLL('libcuda.so.1')
+            driver.cuGraphLaunch.argtypes=[ctypes.c_void_p,ctypes.c_void_p]
+            if key not in whole_graphs:
+                assert observer.l1_image_auxiliary(1)==0
+                try:
+                    original_replay(model_graphs[key]);expected=original(self,*args,**kwargs);torch.cuda.synchronize()
+                    child=torch.cuda.CUDAGraph(keep_graph=True);stream=torch.cuda.Stream()
+                    with torch.cuda.stream(stream):
+                        with torch.cuda.graph(child,stream=stream):sampled=original(self,*args,**kwargs)
+                    original_replay(child);torch.cuda.synchronize()
+                    graph=ctypes.c_void_p();model=ctypes.c_void_p();sample=ctypes.c_void_p();executable=ctypes.c_void_p()
+                    driver.cuGraphCreate.argtypes=[ctypes.POINTER(ctypes.c_void_p),ctypes.c_uint]
+                    driver.cuGraphAddChildGraphNode.argtypes=[ctypes.POINTER(ctypes.c_void_p),ctypes.c_void_p,ctypes.POINTER(ctypes.c_void_p),ctypes.c_size_t,ctypes.c_void_p]
+                    driver.cuGraphInstantiateWithFlags.argtypes=[ctypes.POINTER(ctypes.c_void_p),ctypes.c_void_p,ctypes.c_uint64]
+                    driver.cuGraphUpload.argtypes=[ctypes.c_void_p,ctypes.c_void_p]
+                    assert driver.cuGraphCreate(ctypes.byref(graph),0)==0
+                    assert driver.cuGraphAddChildGraphNode(ctypes.byref(model),graph,None,0,ctypes.c_void_p(linux_models[id(model_graphs[key])]))==0
+                    assert driver.cuGraphAddChildGraphNode(ctypes.byref(sample),graph,ctypes.byref(model),1,ctypes.c_void_p(child.raw_cuda_graph()))==0
+                    assert driver.cuGraphInstantiateWithFlags(ctypes.byref(executable),graph,0)==0
+                    assert driver.cuGraphUpload(executable,ctypes.c_void_p(stream.cuda_stream))==0
+                    assert driver.cuGraphLaunch(executable,ctypes.c_void_p(stream.cuda_stream))==0
+                    torch.cuda.synchronize();assert torch.equal(sampled,expected),'Joined production graph differs'
+                    whole_graphs[key]=(graph,executable,stream,child,sampled)
+                finally:assert observer.l1_image_auxiliary(0)==0
+            graph,executable,stream,child,result=whole_graphs[key]
+            torch.cuda.synchronize();observer.l1_checkpoint((label+'-before').encode())
+            assert driver.cuGraphLaunch(executable,ctypes.c_void_p(stream.cuda_stream))==0
+            torch.cuda.synchronize();observer.l1_checkpoint((label+'-after').encode())
+            observer.l1_checkpoint((label+'-sampled').encode())
+            output=tensors(result,'output',2)['output'];program=programs[key]
+            program.update(joined_graph=True,linux_model_graph=graph.value,linux_sampler_graph=0,linux_output=output)
+            program['captures'][-1]['output']=output;save()
+            if linux_service and not linux_started:
+                context=ctypes.c_void_p();assert driver.cuCtxGetCurrent(ctypes.byref(context))==0 and context.value
+                (root/'linux-context.json').write_text(json.dumps(dict(context=context.value)))
+                threading.Thread(target=linux_wait,args=(context,),daemon=True).start();linux_started=True
+            return result
         if pending is not None and output_dma:
             phase,key,label=pending;pending=None
             if key not in dma_samplers:

@@ -84,8 +84,13 @@ def main():
                     expected=[rows[i][index]for i in order]
                 assert tokens==expected,(key,n,tokens,expected)
                 gates.append(tokens)
+            resident=[]
+            if program.get('joined_graph'):
+                assert len(current)==1,('CUDA whole graph still uses multiple publications',key,len(current))
+                from resident import updates
+                resident=updates(image,current[0],captures)
             first=len(launches);launches+=current
-            family.append(dict(program,key=key,first=first,count=len(current),output=captures[0]['output'],gate=gates,resets=streams['counter_resets']))
+            family.append(dict(program,key=key,first=first,count=len(current),output=captures[0]['output'],gate=gates,resets=streams['counter_resets'],resident_updates=resident))
             if first_output is None:first_output=captures[0]['output'];first_gate=gates[0]
             print('FAMILY_PROGRAM',key,'submissions',len(current),'gate',gates,flush=True)
     merged.update(launches=launches,setup_updates=sorted(setup.values(),key=lambda s:s['seq']),counter_resets=sorted(resets.values(),key=lambda r:r['va']))

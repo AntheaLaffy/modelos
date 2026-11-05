@@ -55,6 +55,7 @@ def prepare(image,worker,out):
     # native adapter. Only the memory-write primitive and replay backend differ.
     source=(HERE/'engine.h').read_text();declarations=source[source.index('static u32 generic_owner'):source.index('bool modelos_l1_serving')]
     functions=source[source.index('static void generic_copy'):source.index(' wmb();u64 start=ktime_get_ns();')]
+    functions=functions.replace(' u64 prepared=generic_prepare(p);','')
     functions+=' return linux_execute(p,phase,count,out);\n}\n'
     lifetime=source[source.index('int mos_engine_reserve'):source.index('int mos_engine_unload')]
     (out/'linux-input.h').write_text(declarations+functions+lifetime)

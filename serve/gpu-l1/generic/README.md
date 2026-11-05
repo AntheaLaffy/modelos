@@ -155,3 +155,49 @@ the same SGLang text HTTP/SSE client, full shape matrix and strict worker/token/
 text/lifetime gates. `JOB/done.json` is written on success or failure, with
 per-shape tok/s pairs and whether a common GPU clock was available. The worker
 never promotes an image. All job data stays on the PVC outside Git.
+
+## Resident launch plans (pending GPU qualification)
+
+The launch-only fixture sets `family_joined_graph: true` and leaves
+`family_output_dma: false`. CUDA joins the existing model graph and production
+sampler graph with its ordinary child-graph API, warms/uploads it, and records
+the resulting whole forward. Linux instantiates that identical whole graph.
+The compiler requires one observed publication; it does not concatenate
+submissions or invent ordering packets. Kernels and their argument bytes remain
+unchanged, at the recorded VAs. This measures launch changes with the original
+output-copy strategy, independently of the DMA experiment.
+
+A one-publication plan is copied once on activation, and copied again when the
+batch/phase changes. Immutable command bytes stay resident. For each CPU-write
+range the compiler compares the actual published bytes with both captures'
+post-execution snapshots; differing eight-byte blocks remain reset patches.
+Unknown snapshot coverage remains fully mutable. The runtime preserves the
+existing GPU-counter ownership exclusions and completion checks. Typed request
+inputs are written after plan activation, before publication.
+
+Observer-only host imports are identified by their recorded auxiliary ownership:
+auxiliary 1 belongs to the checkpoint observer, while auxiliary 2 belongs to
+builder preparation of production graphs. The observer's private DMA staging
+must not become a per-token CPU-write replay. Its backing is retained for the
+same-VA image; its spurious writes and QMD lookalikes are excluded from programs.
+The following is an offline count from the accepted Qwen3-0.6B BF16 recording,
+not a TCP timing or a new token gate:
+
+| Decode bucket | Recorded CPU writes/step | After excluding observer staging |
+|---|---:|---:|
+| B1 | 304 KiB | 300 KiB |
+| B4 | 2348 KiB | 300 KiB |
+| B16 | 2348 KiB | 300 KiB |
+| B64 | 2344 KiB | 296 KiB |
+
+Use `enqueue.py submit --launch-only` with the same arguments as the DMA job
+after that job has ended. This queues the same Linux/native text TCP milestone,
+with the same strict token/text and lifetime gates; it omits the unrelated DMA
+BAR-read ablation. No serving default changes before the GPU milestone. A job
+already queued retains its frozen source, so CPU development cannot change it.
+
+The generic completion observer also recognizes the captured CE four-word
+semaphore: SET_SEMAPHORE_A/B/PAYLOAD followed by LAUNCH_DMA with system flush.
+It reads the NVIDIA class-header fields and retains the actual command bytes;
+unknown formats still stop compilation. This repairs the DMA compiler boundary,
+not a kernel. Runtime qualification of the DMA path is still pending.

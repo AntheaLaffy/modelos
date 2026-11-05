@@ -65,7 +65,7 @@ def compile_state(run):
     reservations = {}
     imports, semaphore_pools = {}, {}
     active = None
-    auxiliary = False
+    auxiliary = 0
     publications, userds = [], {}
     for r in records(raw):
         kind, data = r['kind'], r['data']
@@ -93,7 +93,7 @@ def compile_state(run):
         elif kind == 33:
             semaphore_pools[r['a']] = dict(va=r['a'], bytes=r['b'], mapping=r['c'], params=data.hex())
         elif kind == 35:
-            imports[(r['a'], r['c'])] = dict(client=r['a'], device=r['b'], memory=r['c'], mapping=r['result'], params=data.hex())
+            imports[(r['a'], r['c'])] = dict(client=r['a'], device=r['b'], memory=r['c'], mapping=r['result'], params=data.hex(),observer_owned=auxiliary==1)
             maps[r['result']]['memory'] = r['c']
         elif kind == 30:
             begin = r['a']
@@ -128,7 +128,7 @@ def compile_state(run):
             width, value = module.store_value(data)
             (publications if publication else stores).append(dict(seq=r['seq'], mapping=r['b'], offset=offset, width=width, value=value, auxiliary=auxiliary,channel=publication))
         elif kind == 39:
-            auxiliary = bool(r['a'])
+            auxiliary = r['a']
         elif kind == 9:
             gaps['observation_error_%d' % r['error']] += 1
         elif kind == 7:
