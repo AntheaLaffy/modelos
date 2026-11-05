@@ -27,12 +27,6 @@ void role_panic(const char *,...) __printf(1,2) __noreturn;
 #define __va(p) role_va(p)
 #undef cond_resched
 #define cond_resched() role_pause()
-static int role_kstrtoull(const char *s,unsigned base,unsigned long long *out){u64 n=0;for(;*s;s++){unsigned d=*s>='0'&&*s<='9'?*s-'0':99;if(d>=10)return -EINVAL;if(n>(~0ULL-d)/10)return -EINVAL;n=n*10+d;}*out=n;return 0;}
-static int role_kstrtouint(const char *s,unsigned base,unsigned *out){u64 n;int rc=role_kstrtoull(s,base,&n);if(rc||n>~0U)return -EINVAL;*out=n;return 0;}
-static char *role_strsep(char **s,const char *delim){if(!*s)return NULL;char *p=*s,*q=p;while(*q&&!strchr(delim,*q))q++;if(*q){*q=0;*s=q+1;}else *s=NULL;return p;}
-#define kstrtoull role_kstrtoull
-#define kstrtouint role_kstrtouint
-#define strsep role_strsep
 #define __setup(a,b)
 static void usleep_range(unsigned lo,unsigned hi){udelay(lo);}
 static void msleep(unsigned ms){while(ms--)udelay(1000);}

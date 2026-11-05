@@ -6,40 +6,8 @@
 static struct l1_context generic_context;
 static void *generic_payload;
 static bool generic_ready;
-static bool generic_bar_output;
-static int __init generic_bar_arg(char *s){generic_bar_output=!strcmp(s,"1");return 1;}
-__setup("modelos_generic_bar_output=",generic_bar_arg);
-static bool generic_binding_probe,generic_binding_probed;
-static int __init generic_binding_probe_arg(char *s){generic_binding_probe=!strcmp(s,"1");return 1;}
-__setup("modelos_generic_binding_probe=",generic_binding_probe_arg);
-static unsigned long long generic_logits_probe;
-static int __init generic_logits_probe_arg(char *s){if(kstrtoull(s,0,&generic_logits_probe))generic_logits_probe=0;return 1;}
-__setup("modelos_generic_probe_logits=",generic_logits_probe_arg);
-static unsigned long long generic_probe_words[16];
-static unsigned generic_probe_word_count;
-static int __init generic_probe_words_arg(char *s)
-{
- char *word;
- while((word=strsep(&s,","))&&generic_probe_word_count<ARRAY_SIZE(generic_probe_words))
-  if(!kstrtoull(word,0,&generic_probe_words[generic_probe_word_count]))generic_probe_word_count++;
- return 1;
-}
-__setup("modelos_generic_probe_words=",generic_probe_words_arg);
-static unsigned generic_prefill_gap_us;
-static bool generic_prefill_gap_logged;
-static int __init generic_prefill_gap_arg(char *s)
-{if(kstrtouint(s,0,&generic_prefill_gap_us)||generic_prefill_gap_us>10000)generic_prefill_gap_us=0;return 1;}
-__setup("modelos_generic_prefill_gap_us=",generic_prefill_gap_arg);
-/* Unqualified grouping is opt-in; the original packet sequence is the control. */
-static unsigned generic_launch_mode=1;
-static bool generic_async=true;
-static int __init generic_async_arg(char *s){generic_async=strcmp(s,"0")!=0;return 1;}
-__setup("modelos_generic_async=",generic_async_arg);
-int mos_engine_async(void){return generic_async;}
-static int __init generic_launch_arg(char *s)
-{if(!strcmp(s,"original"))generic_launch_mode=0;else if(!strcmp(s,"resident"))generic_launch_mode=1;else if(!strcmp(s,"grouped"))generic_launch_mode=2;else return 0;return 1;}
-__setup("modelos_generic_launch=",generic_launch_arg);
-static bool generic_use_resident(const struct generic_program *p){return p->resident&&generic_launch_mode;}
+int mos_engine_async(void){return 1;}
+static bool generic_use_resident(const struct generic_program *p){return p->resident;}
 static unsigned generic_first;
 static const struct generic_program *generic_resident_program;
 /* One recorded CUDA whole-graph publication. Its immutable bytes stay at the
@@ -83,14 +51,11 @@ static u32 generic_owner[GENERIC_SLOTS],generic_prompts[GENERIC_SLOTS][GENERIC_M
  * Never replace the cache while any Request still reads its current bank. */
 static unsigned generic_banks[GENERIC_SLOTS],generic_cache_bank,generic_cache_tokens,generic_cache_slot,generic_cache_users;
 static bool generic_cache_reserved,generic_cache_valid,generic_borrowed[GENERIC_SLOTS];
-static unsigned generic_prefix_tokens;
+#ifndef GENERIC_INITIAL_PREFIX
+#define GENERIC_INITIAL_PREFIX 0
+#endif
+static unsigned generic_prefix_tokens=GENERIC_INITIAL_PREFIX;
 static bool generic_prefix_enabled=true;
-static int __init generic_prefix_arg(char *s)
-{if(kstrtouint(s,0,&generic_prefix_tokens))generic_prefix_tokens=0;return 1;}
-__setup("modelos_generic_prefix=",generic_prefix_arg);
-static int __init generic_prefix_enabled_arg(char *s)
-{generic_prefix_enabled=strcmp(s,"0");return 1;}
-__setup("modelos_generic_prefix_enabled=",generic_prefix_enabled_arg);
 static unsigned generic_kv(unsigned owner,unsigned position)
 {
  unsigned bank=generic_borrowed[owner]&&position<generic_cache_tokens?generic_cache_bank:generic_banks[owner];
@@ -110,57 +75,6 @@ bool modelos_l1_serving(void){return smp_load_acquire(&generic_ready);}
 bool mos_engine_ready(void){return modelos_l1_serving();}
 static void __iomem *generic_pointer(const struct generic_slot *s)
 {return (char __iomem *)state_memory[s->allocation].cpu+s->offset;}
-static bool generic_read_probe_word(u64 address,u32 *out)
-{
- for(unsigned m=0;m<ARRAY_SIZE(state_mappings);m++){
-  const struct state_mapping *mapping=&state_mappings[m];
-  if(mapping->va<=address&&address+4<=mapping->va+mapping->bytes){
-   *out=readl((char __iomem *)state_memory[mapping->allocation].cpu+mapping->offset+address-mapping->va);
-   return true;
-  }
- }
- return false;
-}
-/* Diagnostic only: observe the first prefill's actual input bytes before
- * publication and after all fences, without correcting data or GPU packets.
- * Normal serving does no extra reads. */
-static void generic_probe_inputs(const struct generic_program *p,unsigned count,const char *stage)
-{
- const struct {unsigned role,count;const NvU64 *values;} inputs[]={
-  {GENERIC_IDS,p->tokens,generic_values},{GENERIC_POSITIONS,p->tokens,generic_positions},
-  {GENERIC_CACHES,p->tokens,generic_caches},{GENERIC_LENGTHS,p->batch,generic_lengths},
-  {GENERIC_REQUESTS,p->batch,generic_rows}};
- unsigned mismatches=0,first_role=0,first_index=0;u64 first_actual=0,first_expected=0,ids_hash=14695981039346656037ULL;
- for(unsigned r=0;r<ARRAY_SIZE(inputs);r++){
-  const struct generic_slot *slot=&p->inputs[inputs[r].role];
-  for(unsigned i=0;i<inputs[r].count;i++){
-   u64 actual=slot->width==8?readq(generic_pointer(slot)+8*i):readl(generic_pointer(slot)+4*i);
-   if(inputs[r].role==GENERIC_IDS)for(unsigned byte=0;byte<slot->width;byte++)ids_hash=(ids_hash^((actual>>(byte*8))&255))*1099511628211ULL;
-   if(actual!=inputs[r].values[i]){
-    if(!mismatches){first_role=inputs[r].role;first_index=i;first_actual=actual;first_expected=inputs[r].values[i];}
-    mismatches++;
-   }
-  }
- }
- pr_info("GENERIC_BINDING_PROBE stage=%s live=%u bucket=%u mismatches=%u first_role=%u index=%u actual=%llu expected=%llu ids_hash=%016llx\n",stage,count,p->batch,mismatches,first_role,first_index,first_actual,first_expected,ids_hash);
-}
-/* The diagnostic VA is recovered from the original sampler's arguments and
- * qualified against both source checkpoints before use. Read only the FP32
- * word at each returned index; never modify tensors or substitute a sampler. */
-static void generic_probe_logits(unsigned count,const u32 *out)
-{
- unsigned nan=0,missing=0;u32 first=0;
- for(unsigned row=0;row<count;row++){
-  u64 address=generic_logits_probe+4ULL*(row*151936ULL+out[row]);u32 raw;
-  if(generic_read_probe_word(address,&raw)){
-   if(!row)first=raw;
-   if((raw&0x7f800000U)==0x7f800000U&&(raw&0x007fffffU))nan++;
-  }else{
-   missing++;
-  }
- }
- pr_info("GENERIC_LOGITS_PROBE live=%u argmax_nan=%u unmapped=%u first_token=%u first_bits=%08x\n",count,nan,missing,out[0],first);
-}
 static void generic_copy(void __iomem *target,const void *source,unsigned bytes)
 {
  u64 start=generic_accounting?ktime_get_ns():0;memcpy_toio(target,source,bytes);
@@ -229,7 +143,6 @@ static struct {
  const struct generic_program *program;
  struct state_pending fence;
  unsigned phase,count,submission;
- bool probe;
  u64 start,prepared,gpu_start;
 } generic_step;
 static int generic_start_submission(void)
@@ -304,8 +217,6 @@ static int generic_begin_program(unsigned phase,unsigned count,const struct mos_
  }
  wmb();
  generic_step.program=p;generic_step.phase=phase;generic_step.count=count;
- generic_step.probe=generic_binding_probe&&!generic_binding_probed&&!phase;
- if(generic_step.probe){generic_binding_probed=true;generic_probe_inputs(p,count,"pre");}
  generic_step.submission=0;generic_step.start=start;generic_step.prepared=prepared;generic_step.gpu_start=gpu_start;
  return generic_start_submission();
 }
@@ -315,16 +226,7 @@ static int generic_poll_program(u32 *out)
  if(status!=NV_OK){pr_err("GENERIC_PROGRAM_FENCE phase=%u prefix=%u tokens=%u batch=%u submission=%u status=%x\n",generic_step.phase,generic_step.program->prefix,generic_step.program->tokens,generic_step.count,generic_step.submission,status);return -EIO;}
  if(!done)return 0;
  const struct generic_program *p=generic_step.program;
- if(++generic_step.submission<p->count){
-  /* A bounded diagnostic tests whether an observed completion precedes
-   * the last model write. It is not a substitute for a GPU fence. */
-  if(!generic_step.phase&&generic_step.submission==p->sampler_first&&generic_prefill_gap_us){
-   udelay(generic_prefill_gap_us);
-   if(!generic_prefill_gap_logged){pr_info("GENERIC_PREFILL_GAP us=%u bucket=%u boundary=%u\n",generic_prefill_gap_us,p->batch,p->sampler_first);generic_prefill_gap_logged=true;}
-  }
-  int status=generic_start_submission();return status?status:0;
- }
- if(generic_step.probe)generic_probe_inputs(p,generic_step.count,"post");
+ if(++generic_step.submission<p->count){int status=generic_start_submission();return status?status:0;}
  unsigned phase=generic_step.phase,count=generic_step.count;
  u64 start=generic_step.start,prepared=generic_step.prepared,gpu_start=generic_step.gpu_start;
  u64 elapsed=ktime_get_ns()-start+prepared;generic_calls[phase][p->batch]++;if(generic_calls[phase][p->batch]==1)pr_info("MODEL_GPU_BUCKET phase=%u batch=%u requests=%u\n",phase,p->batch,count);
@@ -332,15 +234,10 @@ static int generic_poll_program(u32 *out)
  if(generic_accounting){u64 gpu_end=state_gpu_time(&generic_context);generic_account[1+phase]++;if(gpu_start&&gpu_end>=gpu_start&&gpu_end-gpu_start<5ULL*NSEC_PER_SEC){generic_account[8]+=gpu_end-gpu_start;generic_account[14+phase]+=gpu_end-gpu_start;generic_account[9]++;}}
  if(generic_accounting&&generic_account[1]+generic_account[2]==1&&!generic_account[9])pr_info("IMAGE_PROFILE_TIMER_INVALID first=%llu last=%llu mapped=%u\n",state_profile.first_gpu,state_profile.last_gpu,!!state_profile.timer);
  u64 output_start=generic_accounting?ktime_get_ns():0;
- const struct generic_slot *output=generic_bar_output?&p->device_output:&p->output;
+ const struct generic_slot *output=&p->output;
  for(unsigned row=0;row<count;row++){
   out[row]=output->width==8?readq(generic_pointer(output)+8*row):readl(generic_pointer(output)+4*row);
   if(out[row]>=151936)return -EIO;
- }
- if(generic_step.probe&&generic_logits_probe)generic_probe_logits(count,out);
- if(generic_step.probe)for(unsigned i=0;i<generic_probe_word_count;i++){
-  u32 raw=0;bool mapped=generic_read_probe_word(generic_probe_words[i],&raw);
-  pr_info("GENERIC_WORD_PROBE va=%llx mapped=%u bits=%08x\n",generic_probe_words[i],mapped,raw);
  }
  if(generic_accounting){generic_account[6]+=ktime_get_ns()-output_start;generic_account[3+phase]+=ktime_get_ns()-start+prepared;}
  return 1;
@@ -397,7 +294,6 @@ int mos_engine_submit(u32 phase,u32 count,const struct mos_work *work)
  if(!count||count>GENERIC_BATCH||phase>1)return -EINVAL;
  /* The unqualified grouped-publication experiment retains its synchronous
   * helper; it is not the resident serving configuration. */
- if(generic_launch_mode==2)return -EOPNOTSUPP;
  memcpy(generic_task_work,work,count*sizeof(*work));
  generic_task_phase=phase;generic_task_count=count;generic_task_done=0;generic_task_active=true;
  return generic_begin_group();
