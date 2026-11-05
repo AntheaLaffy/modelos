@@ -102,7 +102,16 @@ static int __init boot(void)
   else if(op.kind==6)timer();
   else if(op.kind==7){u32 got=readl(bar+op.address);if(got!=op.value){pr_err("M3_BOOT_PORT_FAIL op=%llu offset=%llx want=%llx got=%x\n",index,op.address,op.value,got);rc=-EIO;break;}}
   else if(op.kind==8)pr_info("M3_BOOT_PROTOCOL_PASS sends=%u replies=%u rm_linked=0 cubin_checked=0\n",sends,replies);
-  else if(op.kind==9){u16 ctl;int cap=pci_find_capability(gpu,PCI_CAP_ID_EXP);if(!cap){rc=-ENODEV;break;}pci_read_config_word(gpu,cap+PCI_EXP_DEVCTL,&ctl);pci_write_config_word(gpu,cap+PCI_EXP_DEVCTL,ctl&~PCI_EXP_DEVCTL_NOSNOOP_EN);}
+  else if(op.kind==9){
+   /* Frozen QEMU topology exposes this GPU as conventional PCI: walking
+    * its guest capability list finds no PCIe cap. RM uses the published
+    * NV_EP_PCFG_GPU_DEVICE_CONTROL_STATUS offset 0x68 directly instead.
+    */
+   u16 ctl;u32 actual=readl(bar+0x92068);
+   pci_read_config_word(gpu,0x68,&ctl);
+   pci_write_config_word(gpu,0x68,(u16)actual&~PCI_EXP_DEVCTL_NOSNOOP_EN);
+   pr_info("M3_BOOT_PCICFG config=%x alias_before=%x alias_after=%x\n",ctl,actual,readl(bar+0x92068));
+  }
   else {rc=-EINVAL;break;}
   p+=op.bytes;
  }

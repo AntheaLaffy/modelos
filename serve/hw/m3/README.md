@@ -84,3 +84,7 @@ stopped at PCI config alias0x92068: expected0x113f, actual0x193f. Source
 which the original MMIO hook omitted. The consumer now performs that typed
 config update before verifying the register. The failed guest left vendor
 0x10de and a fresh stock CUDA32x32 health guest passed; no host recovery.
+The first update attempt stopped before writing: QEMU's frozen conventional
+PCI topology exposes no PCIe capability in the guest list. The adapter's
+published GH100 config layout uses device-control offset0x68 directly; use
+that offset, as RM does, and verify the live0x92068 alias afterwards.
