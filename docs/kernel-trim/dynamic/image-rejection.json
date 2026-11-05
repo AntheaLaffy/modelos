@@ -1,0 +1,26 @@
+[
+  {
+    "case": "header-crc",
+    "rejected_before_text": true
+  },
+  {
+    "case": "payload-crc",
+    "rejected_before_text": true
+  },
+  {
+    "case": "overlap",
+    "rejected_before_text": true
+  },
+  {
+    "case": "outside-ram",
+    "rejected_before_text": true
+  },
+  {
+    "case": "outside-map",
+    "rejected_before_text": true
+  },
+  {
+    "case": "no-disk",
+    "rejected_before_text": true
+  }
+]

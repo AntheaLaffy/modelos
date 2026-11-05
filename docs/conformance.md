@@ -10,22 +10,24 @@ A present symbol is certain. An absent symbol means **gone or inlined under LTO*
 | 2026-11-05 role-boot | 3350 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 762 | 1763 | 825 |
 | 2026-11-05 static-text | 4952605 | 0 | 4927636 | 2794 | 0 | 0 | 0 | 0 | 0 | 762 | 4324 | 17089 |
 | 2026-11-05 disk-image | 4955541 | 0 | 4927646 | 4124 | 0 | 0 | 0 | 0 | 0 | 762 | 5833 | 17176 |
+| 2026-11-05 dynamic-roles | 4961045 | 0 | 4927646 | 7259 | 0 | 0 | 0 | 0 | 0 | 1013 | 7700 | 17427 |
+| 2026-11-05 dynamic-tcp-ram | 4996222 | 0 | 4927646 | 8420 | 29961 | 0 | 0 | 2629 | 0 | 1705 | 7514 | 18347 |
 
-| Symbol | native-2026-11-05 | role-boot | static-text | disk-image |
-|---|---|---|---|---|
-| `__schedule` | present | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) |
-| `pick_next_task_fair` | present | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) |
-| `copy_process` | present | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) |
-| `kthread_create_on_node` | present | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) |
-| `queue_work_on` | present | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) |
-| `__do_softirq` | present | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) |
-| `rcu_core` | present | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) |
-| `hrtimer_interrupt` | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) |
-| `kmem_cache_alloc_noprof` | present | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) |
-| `__alloc_pages_noprof` | present | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) |
-| `vmap` | present | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) |
-| `tcp_v4_rcv` | present | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) |
-| `net_rx_action` | present | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) |
+| Symbol | native-2026-11-05 | role-boot | static-text | disk-image | dynamic-roles | dynamic-tcp-ram |
+|---|---|---|---|---|---|---|
+| `__schedule` | present | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) |
+| `pick_next_task_fair` | present | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) |
+| `copy_process` | present | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) |
+| `kthread_create_on_node` | present | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) |
+| `queue_work_on` | present | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) |
+| `__do_softirq` | present | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) |
+| `rcu_core` | present | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) |
+| `hrtimer_interrupt` | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) |
+| `kmem_cache_alloc_noprof` | present | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) |
+| `__alloc_pages_noprof` | present | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) |
+| `vmap` | present | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) |
+| `tcp_v4_rcv` | present | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) |
+| `net_rx_action` | present | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) |
 
 Image identities:
 
@@ -33,3 +35,5 @@ Image identities:
 - role-boot: `/workspaces/trim/build/vmlinux`; SHA-256 `c67c0979da9e88ad341a3e9a771ecfd90f5553542a8af387c88b2ddb2929e53f`.
 - static-text: `/workspaces/trim/build/vmlinux`; SHA-256 `25b9fb614c6b03aff128509dc74864a3a4b094f7b5674d2112a544f59f187724`.
 - disk-image: `/workspaces/trim/build/vmlinux`; SHA-256 `4c81e6783c51ee963f45624dfb66b8e1708c588a01ac57adbcbdf4711d37f4db`.
+- dynamic-roles: `/workspaces/trim/build/vmlinux`; SHA-256 `2045afa31c2c61947229a74b8110ebf6023bed15ffd7577d58c785e5f54e9c09`.
+- dynamic-tcp-ram: `/workspaces/trim/build/vmlinux`; SHA-256 `b41c61f1e42c8849608bae3a0c3876cf4c33b103188c1ed8c160fd3cc7008cbd`.

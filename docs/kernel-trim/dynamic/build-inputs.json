@@ -1,0 +1,43 @@
+{
+  "repo_commit": "25d8f25b414f9f35635295f11c4372d89bdc07ee",
+  "linux_commit": "1a79786e4e41aa991de2d6745a33e135980dea7e",
+  "linux_dirty": "",
+  "files": {
+    "serve/core/strata-storage.c": "6e03d66d87a5f341fd1380ca7284409182e2c43738892fbb5728cdda73e1d08c",
+    "serve/core/src/memory.rs": "f48e5e6ab8b4e904b3a93d147040699aea3d2eb4ce1c97899c005aedde763768",
+    "serve/core/src/worker.rs": "58c9754890adba04253ef2454d173fdf0ad20dc42152afe5ef9b64ba827a7379",
+    "serve/core/src/step.rs": "c792dbcd850e058a6cd714dd2eae92fcc3fdae0c1e96e37440486d1f9890c6d1",
+    "serve/core/src/lib.rs": "5876a1504e29af8a44c2a04875ec6efc114f2fcf0f89b3f7f9e951e61ef53984",
+    "serve/core/Cargo.lock": "be2cd2c9e557a4a63e88cbd21d8fb0f011dd2df88df3f8b81e0dc41cb08fa506",
+    "serve/cpu-text/bridge.h": "9f5da87d0063bead3c30416cbdfb02a0f14e960338a1b7258b43f700d7390036",
+    "serve/cpu-text/http-service.h": "629c81276e010fd2386e38e9713a3b1771d618226a9ffbea5c95798cea39e6af",
+    "serve/net/src/lib.rs": "f83c8c8cf72360a7f6ca1d8798d8c46b5d7150ead41f95a652a84e941127f930",
+    "serve/net/net.h": "fea107034598289d716a2283ba65e12e6b58167db7b84a2604b1906e37ebda7d",
+    "serve/net/Cargo.lock": "5986020a7d8e145c5c74fe1a0daccbb23178623870882579fd285f3fafbac13f",
+    "kernel/configs/modelos-role-cpu.config": "d1081d975e1aa5119aa4ec1cd3fd13fde4c77ba909f7018f50b839ff57f6f986",
+    "kernel/build-role.sh": "e63902738163c43dad00a31828e31b427630a56897031cd8186c0c94ce2aac61",
+    "kernel/role/runtime.rs": "33f0ae67b2a469ec395177314abf1f856e2505c394169da4bbe537293cf9f87e",
+    "kernel/role/build-runtime.sh": "96b89ef0e339de65bed6734465f927b13c48bdc008fa27c6956852c35dda199e",
+    "kernel/role-image.py": "838043c8cce63fc0f9db1713995bd7b63d56b687576fd9035e409c84f02f25bf",
+    "serve/eval/guest.py": "8fc7649897ac557170a7da7454968477d0181b0936e727f08e79fa952c7f9b6a",
+    "kernel/test-role.py": "aa8099c78be3de8efe7d73f8c4527cb4f94348828f5d5a95caa18e24ec1580f6",
+    "kernel/test-role-image.py": "6fd006951a448f322d9d9c8323cdd36b613be3c1d97f20b71160a5fc5648024c"
+  },
+  "artifacts": {
+    "vmlinux": "b41c61f1e42c8849608bae3a0c3876cf4c33b103188c1ed8c160fd3cc7008cbd",
+    "System.map": "9642be06340b6ac2e4bd68b189d1bbee04de7509162001e9821fd209208e6b55",
+    "arch/x86/boot/bzImage": "6c4c23bbb02916bbda78e5f3b9c81afde70d13003530a81df3cd032e72525ced",
+    ".config": "d1081d975e1aa5119aa4ec1cd3fd13fde4c77ba909f7018f50b839ff57f6f986",
+    "init/modelos_role/image.raw": "78320927453f12fb2701577de7fa614c45aed52a205a2775a6bd4421b9e03d93",
+    "init/modelos_role/text-aot.o": "c403ea3fe62c83c593ec20f283b37ecc7e0c9ac447198078aee4e71c92f41078",
+    "init/modelos_role/role-runtime.o": "d97d831354c227f49ffc65667b50bd70d7a4718cb61ae33422d4060480b7dbfc",
+    "init/modelos_role/net-stack.o": "3f0c268cff707e7e570ab8484930bddc89cf0d9322d67a8d94f9efa03b270a65"
+  },
+  "compiler": "Debian clang version 19.1.7 (3+b1)",
+  "build_log": "/workspaces/trim/final-build.log",
+  "tests": {
+    "core": "27 passed, including 6 memory tests",
+    "normal_tcp": "tcp.json (previous source build; kernel identity in result)",
+    "final_combined": "joint.json (this pinned build)"
+  }
+}

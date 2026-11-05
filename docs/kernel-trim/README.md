@@ -1,5 +1,10 @@
 # Linux kernel trimming for ModelOS
 
+当前 M4 运行时模型对象、可变核心角色和真实 TCP 验收见
+[dynamic.md](dynamic.md) 与 [conformance](../conformance.md)。早期固定布局/角色
+结果是历史阶段；quote 101 的运行时机制与 GPU 集成阻塞在新报告中单列。
+GPU 新 profile 的合并由 trim 负责；下文旧 checkpoint 保留当时的职责与证据。
+
 This lane tests a Linux-derived, single privileged address space in an x86-64
 VM. It also validates a bounded CPU model service; GPU hardware belongs to the
 serve lane. Sources and measurements
