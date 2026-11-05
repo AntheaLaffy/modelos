@@ -29,7 +29,7 @@ def compile(tape,out,full=False,peer=None,skip_3d=False,literal_reads=False,faul
  assert len(snapshots)==len(peer_snapshots)
  for left,right in zip(snapshots,peer_snapshots):assert left[0]==right[0]and len(left[1])==len(right[1])
  model_start=min((a for a,d in snapshots),default=0);model_end=max((a+len(d)for a,d in snapshots),default=0)
- model=bytearray(model_end-model_start);snapshot_index=0;missing_input_bytes=0
+ model=bytearray(model_end-model_start);snapshot_index=0;missing_input_bytes=0;ignored_unmap_bytes=0
  actual_frames=any(k==16 for s,t,a,k,d in records(tape))
  pci_cycles=any(k==17 for s,t,a,k,d in records(tape))
  omitted=set();warmup_objects=set();watchdog_clients=set()
@@ -89,12 +89,11 @@ def compile(tape,out,full=False,peer=None,skip_3d=False,literal_reads=False,faul
     elif a!=0x118df4:op(1,a,v)
    elif k in(5,15):op(3,a,0,d)
    elif full and k==7 and booted:
-    # CPU-side system mappings are described per page; a vmap range need
-    # not be physically contiguous. Snapshot writes retain their tape order.
-    for off in range(0,len(d),4096):
-     va=a+off;base=va&~4095;pa=pages.get(va,pages.get(base))
-     if pa is None:raise ValueError(f'Untranslated CPU mapping {va:x}')
-     op(3,pa+(va-base if va not in pages else 0),0,d[off:off+4096])
+    # Unmap is not a CPU write. Firmware may already have modified this
+    # memory. Restoring its final captured bytes can overwrite fresh GSP
+    # state. Initial RAM, observed CPU stores and pre-consumer invariant DMA
+    # inputs carry writes; an unmap snapshot carries observation only.
+    ignored_unmap_bytes+=len(d)
    elif k==16:
     assert len(d)%4096==0 and struct.unpack_from('<I',d)[0]==0x4d435450
     if a==0x25 and struct.unpack_from('<I',d,24+24)[0]in omitted:continue
@@ -139,6 +138,7 @@ def compile(tape,out,full=False,peer=None,skip_3d=False,literal_reads=False,faul
  meta=dict(role='RM-free protocol diagnostic; not cubin checkpoint',full_protocol=full,
            omitted_optional_sequences=sorted(omitted),watchdog_clients=[hex(c)for c in sorted(watchdog_clients)],
            snapshot_invariant_missing_bytes=missing_input_bytes,
+           ignored_unmap_observation_bytes=ignored_unmap_bytes,
            literal_mmio_reads=literal_reads,
            fault_capture=fault_capture,
            input_sha256=hashlib.sha256(tape.read_bytes()).hexdigest(),

@@ -19,6 +19,7 @@ using the shared small launcher (8 pinned vCPUs,32768MiB,tap/vhost).
 | MMU fault at first GR | Buffer0 GET0,PUT1 | All129 pre-send checks matched native PUT0 |
 | Native MMU fault ring | PUT0 at all195 outbound boundaries, both boots | Full-RM producer;32/32 cubin words each |
 | First GR fault, unbuffered diagnostic | VA0x120357000,instance0x7e6a99000,INFO0x80100500 | VALID1,PDE fault,virtual read;fault ring disabled only for diagnosis |
+| Fault instance roots | Base andSC0 both point to0x7e6aa1000;entry0 is0 | Read-only post-failure PRAMIN walk |
 | GPU after failed consumer | Vendor0x10de;fresh CUDA health passes | No host recovery requested |
 
 The current producer pair is /workspaces/hw/m3-capture-r5. Firmware, raw tapes,
@@ -106,6 +107,13 @@ instance0x7e6a99000. The next consumer reads that instance's base and SC0 roots
 and follows the Blackwell VER3 directory levels through physical PRAMIN or
 reserved SYS RAM. It restores the BAR0 window selector after each read. This
 walk is read-only GPU inspection after failure, not a replacement mapping.
+That walk found both root pointers at0x7e6aa1000 and a zero first entry.
+The compiler also incorrectly treated SYS unmap snapshots as CPU writes.
+Those include firmware staging and DMA mappings after FSP is running; unmap
+does not establish CPU ownership or justify overwriting fresh GPU outputs.
+The candidate now ignores kind7 observations and retains initial RAM,
+observed CPU stores and invariant pre-consumer DMA inputs. Whether that
+recording error caused the GR fault remains to be tested.
 
 Class0xce97 consumed its request (TX head/tail173) but did not reply; neither
 mapped CPU stores nor an invalidate fence resolved it. Omitting its internal
