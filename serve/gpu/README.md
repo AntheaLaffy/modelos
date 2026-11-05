@@ -158,7 +158,8 @@ Separate CUPTI counts are312 original kernels,712 with400 asserts,312 with400
 empty edge nodes. Every full2048-token B16 feedback request passed its unchanged
 worker oracle. These timings completed, but the wrapper subsequently failed
 writing its default `result.jsonl` in the read-only root. Output is now explicitly
-under the owned job directory, and the end-to-end diagnostic is being rerun.
+under the owned job directory; the subsequent full boundary/fusion job completes
+successfully, including both guest end markers.
 No existing model time has yet been recovered or credited to ModelOS.
 
 `--experiment fusion` runs that fixed boundary diagnostic first, then a separate
@@ -173,3 +174,24 @@ buckets fall back to the accepted prepare and original KV-store path. The
 candidate must match the baseline's complete feedback vectors before timing,
 and CUPTI must show the separate KV-store kernels gone. A passing diagnostic
 still needs complete-request measurement and normal capture/restore qualification.
+
+
+First accepted *component diagnostic*, B16: existing-production QK/RoPE+
+paged KV-store fusion removes28 launches (312→284). The corrected paired job
+passes6×2048 exact feedback tokens. Unfused/fused model-graph time is
+1.48979/1.46911ms, saving0.02068ms (1.39%), with five warm samples. This is
+less than28×1.326us=0.03713ms, so the dispatch slope is not a promise of linear
+recovery when useful kernels are merged. Timing excludes HTTP, prefill,
+metadata and sampling; it is not a serving or OS speedup. The source fusion is
+also available on Linux and stays opt-in.
+
+`fusion-http.py NAME --engine-source ORIGINAL/engine` queues the next
+complete-request diagnostic. It reuses `serve/eval/baselines.py`'s best-flag
+SGLang command, the shared small-guest launcher and the existing upstream
+text HTTP/SSE boundary. Baseline/fused guests alternate for5 repetitions;
+each uses16 fresh unique128-token ShareGPT prompts, flushes prefix state,
+checks all128 output tokens and final text against the original best-flag
+worker, and includes server tokenization/detokenization in complete latency.
+The same prompt group is paired across variants. All source, generated headers,
+references and results stay under `/workspaces/gpu`. Quiet-host final tables
+and normal ModelOS image capture/qualification remain separate milestones.
