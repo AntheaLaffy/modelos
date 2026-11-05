@@ -14,6 +14,16 @@ __setup("modelos_generic_binding_probe=",generic_binding_probe_arg);
 static unsigned long long generic_logits_probe;
 static int __init generic_logits_probe_arg(char *s){if(kstrtoull(s,0,&generic_logits_probe))generic_logits_probe=0;return 1;}
 __setup("modelos_generic_probe_logits=",generic_logits_probe_arg);
+static unsigned long long generic_probe_words[16];
+static unsigned generic_probe_word_count;
+static int __init generic_probe_words_arg(char *s)
+{
+ char *word;
+ while((word=strsep(&s,","))&&generic_probe_word_count<ARRAY_SIZE(generic_probe_words))
+  if(!kstrtoull(word,0,&generic_probe_words[generic_probe_word_count]))generic_probe_word_count++;
+ return 1;
+}
+__setup("modelos_generic_probe_words=",generic_probe_words_arg);
 /* Unqualified grouping is opt-in; the original packet sequence is the control. */
 static unsigned generic_launch_mode=1;
 static bool generic_async=true;
@@ -75,6 +85,17 @@ bool modelos_l1_serving(void){return smp_load_acquire(&generic_ready);}
 bool mos_engine_ready(void){return modelos_l1_serving();}
 static void __iomem *generic_pointer(const struct generic_slot *s)
 {return (char __iomem *)state_memory[s->allocation].cpu+s->offset;}
+static bool generic_read_probe_word(u64 address,u32 *out)
+{
+ for(unsigned m=0;m<ARRAY_SIZE(state_mappings);m++){
+  const struct state_mapping *mapping=&state_mappings[m];
+  if(mapping->va<=address&&address+4<=mapping->va+mapping->bytes){
+   *out=readl((char __iomem *)state_memory[mapping->allocation].cpu+mapping->offset+address-mapping->va);
+   return true;
+  }
+ }
+ return false;
+}
 /* Diagnostic only: observe the first prefill's actual input bytes before
  * publication and after all fences, without correcting data or GPU packets.
  * Normal serving does no extra reads. */
@@ -84,18 +105,19 @@ static void generic_probe_inputs(const struct generic_program *p,unsigned count,
   {GENERIC_IDS,p->tokens,generic_values},{GENERIC_POSITIONS,p->tokens,generic_positions},
   {GENERIC_CACHES,p->tokens,generic_caches},{GENERIC_LENGTHS,p->batch,generic_lengths},
   {GENERIC_REQUESTS,p->batch,generic_rows}};
- unsigned mismatches=0,first_role=0,first_index=0;u64 first_actual=0,first_expected=0;
+ unsigned mismatches=0,first_role=0,first_index=0;u64 first_actual=0,first_expected=0,ids_hash=14695981039346656037ULL;
  for(unsigned r=0;r<ARRAY_SIZE(inputs);r++){
   const struct generic_slot *slot=&p->inputs[inputs[r].role];
   for(unsigned i=0;i<inputs[r].count;i++){
    u64 actual=slot->width==8?readq(generic_pointer(slot)+8*i):readl(generic_pointer(slot)+4*i);
+   if(inputs[r].role==GENERIC_IDS)for(unsigned byte=0;byte<slot->width;byte++)ids_hash=(ids_hash^((actual>>(byte*8))&255))*1099511628211ULL;
    if(actual!=inputs[r].values[i]){
     if(!mismatches){first_role=inputs[r].role;first_index=i;first_actual=actual;first_expected=inputs[r].values[i];}
     mismatches++;
    }
   }
  }
- pr_info("GENERIC_BINDING_PROBE stage=%s live=%u bucket=%u mismatches=%u first_role=%u index=%u actual=%llu expected=%llu\n",stage,count,p->batch,mismatches,first_role,first_index,first_actual,first_expected);
+ pr_info("GENERIC_BINDING_PROBE stage=%s live=%u bucket=%u mismatches=%u first_role=%u index=%u actual=%llu expected=%llu ids_hash=%016llx\n",stage,count,p->batch,mismatches,first_role,first_index,first_actual,first_expected,ids_hash);
 }
 /* The diagnostic VA is recovered from the original sampler's arguments and
  * qualified against both source checkpoints before use. Read only the FP32
@@ -104,17 +126,13 @@ static void generic_probe_logits(unsigned count,const u32 *out)
 {
  unsigned nan=0,missing=0;u32 first=0;
  for(unsigned row=0;row<count;row++){
-  u64 address=generic_logits_probe+4ULL*(row*151936ULL+out[row]);bool found=false;
-  for(unsigned m=0;m<ARRAY_SIZE(state_mappings);m++){
-   const struct state_mapping *mapping=&state_mappings[m];
-   if(mapping->va<=address&&address+4<=mapping->va+mapping->bytes){
-    u32 raw=readl((char __iomem *)state_memory[mapping->allocation].cpu+mapping->offset+address-mapping->va);
-    if(!row)first=raw;
-    if((raw&0x7f800000U)==0x7f800000U&&(raw&0x007fffffU))nan++;
-    found=true;break;
-   }
+  u64 address=generic_logits_probe+4ULL*(row*151936ULL+out[row]);u32 raw;
+  if(generic_read_probe_word(address,&raw)){
+   if(!row)first=raw;
+   if((raw&0x7f800000U)==0x7f800000U&&(raw&0x007fffffU))nan++;
+  }else{
+   missing++;
   }
-  if(!found)missing++;
  }
  pr_info("GENERIC_LOGITS_PROBE live=%u argmax_nan=%u unmapped=%u first_token=%u first_bits=%08x\n",count,nan,missing,out[0],first);
 }
@@ -287,6 +305,10 @@ static int generic_poll_program(u32 *out)
   if(out[row]>=151936)return -EIO;
  }
  if(generic_step.probe&&generic_logits_probe)generic_probe_logits(count,out);
+ if(generic_step.probe)for(unsigned i=0;i<generic_probe_word_count;i++){
+  u32 raw=0;bool mapped=generic_read_probe_word(generic_probe_words[i],&raw);
+  pr_info("GENERIC_WORD_PROBE va=%llx mapped=%u bits=%08x\n",generic_probe_words[i],mapped,raw);
+ }
  if(generic_accounting){generic_account[6]+=ktime_get_ns()-output_start;generic_account[3+phase]+=ktime_get_ns()-start+prepared;}
  return 1;
 }

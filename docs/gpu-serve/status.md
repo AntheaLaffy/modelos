@@ -139,6 +139,7 @@ excluded. Rates are three-sample medians. Source checkpoints report no rate.
 | First native B24 prefill, text TCP, opt-in input readback | Live 24, bucket 24; zero ID/position/KV-write/length/request-row mismatches before and after full fences | Full stream gate still fails |
 | Native B24 BAR versus DMA output, text TCP | All 24 complete sequences identical | Both 0/24 worker streams |
 | Production B24 sampler input checkpoints, no TCP measurement | FP32 logits: zero NaNs; all 48 row argmax values match across two inputs | Source graph gate above |
+| Native B24 returned-index logits, text TCP, opt-in reads | 0/24 NaN words; first is finite -2.0625, equal to that source location | Full stream gate still 0/24 |
 
 The independent text oracle uses the release's batch tokenizer, verifies one
 full cohort and requires identical repeated outputs. Its former sequential
@@ -149,12 +150,16 @@ This changes an untimed oracle, not any measured production baseline. B48
 retires 240/240 Requests on each transport with zero live arenas.
 
 B24 remains incorrect after restoration, despite the full source graph gate.
-The next opt-in probe reads only the native FP32 logit word at each returned
-index. Its VA comes from observed production sampler arguments, qualified
-against both source checkpoints. It writes no GPU data and substitutes no
-sampling kernel. Production retains captured DMA and the unchanged complete
-independent worker token/text gate. Prefix cache and the combined family
-remain required M1 work.
+The source's correct first logit is 24.25; the returned native index instead
+has a finite -2.0625, equal to the source at that index. This points toward
+sampling/control state but does not yet establish the cause. The sampler's
+source CB0 bytes equal the final image bytes, so no speculative parameter
+restoration is added. The next bounded read-only probe checks the native
+source-token logit, reduction workspace and control arguments at VAs recovered
+from the production sampler. It writes no GPU data and substitutes no sampling
+kernel. Production retains captured DMA and the unchanged complete independent
+worker token/text gate. Prefix cache and the combined family remain required
+M1 work.
 
 The owner builds a fresh Step from the current batch and selects captured
 entry points for that round. B1 chunked execution passes its text gate; prefix cache, the full batch family and
