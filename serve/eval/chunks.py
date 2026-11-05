@@ -78,7 +78,7 @@ def execute(job):
         assert captured.get('full_generation_gate'),'Chunk/bucket capture needs the complete original-worker generation gate'
         files=list(record.glob('programs-*.json'));assert len(files)==1
         programs=json.loads(files[0].read_text())
-        assert all(p.get('model_completion_event')for p in programs.values()),'Missing recorded production CUDA model-completion event'
+        assert all(p.get('model_completion_event')=='timestamped'for p in programs.values()),'Missing recorded production CUDA timestamped model-completion event'
         cfg=json.loads((job/'job.json').read_text())
         required=['decode-1','prefill-1-128']if cfg['focus']=='chunk-b1'else['decode-24','decode-48','prefill-24-3072','prefill-48-6144']
         assert all(key in programs and len(programs[key]['captures'])==2 for key in required),'Missing paired production buckets'

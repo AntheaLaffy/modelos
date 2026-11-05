@@ -120,7 +120,10 @@ def replay(graph):
             # observed replay. Keep the event alive with its retained graph.
             assert observer.l1_image_auxiliary(1)==0
             try:
-                event=torch.cuda.Event(enable_timing=False)
+                # A disable-timing event may only reference the existing
+                # stream completion without a new GPU publication. A timed
+                # event requires an observed hardware timestamp operation.
+                event=torch.cuda.Event(enable_timing=True)
                 event.record(torch.cuda.current_stream());event.synchronize()
                 model_events[key]=event
             finally:assert observer.l1_image_auxiliary(0)==0
@@ -136,7 +139,7 @@ def replay(graph):
         if not output_dma:observer.l1_checkpoint((label+'-after').encode())
     pending=(phase,key,label)
     p=programs.setdefault(key,dict(kind=kind,batch=bucket,tokens=batch.input_ids.numel(),graph=id(graph),slots=names,captures=[]))
-    p['model_completion_event']=completion_events
+    p['model_completion_event']='timestamped'if completion_events else None
     if kind=='prefill':p.update(prefix_lengths=prefix,extend_lengths=extend)
     if linux_service:p['linux_model_graph']=linux_models[id(graph)]
     backend=runner.attn_backend
