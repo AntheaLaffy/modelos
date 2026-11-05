@@ -1,0 +1,67 @@
+#!/usr/bin/env python3
+"""Queue one no-RM first-event diagnostic; always write its end marker."""
+import argparse,fcntl,json,os,re,shutil,subprocess,sys,time
+from pathlib import Path
+HERE=Path(__file__).resolve().parent;REPO=HERE.parents[2];BASE=Path('/workspaces/hw');BUILD=BASE/'m3/boot-build-done.json'
+sys.path.insert(0,str(REPO));from serve.eval.guest import launch,vendor,STOP
+def save(path,row):path.write_text(json.dumps(row,indent=2)+'\n')
+def guest(root):
+ root.mkdir(exist_ok=True);r=dict(pass_=False,start=time.time(),diagnostic=True,rm_linked=False,checkpoint_a=False);text=''
+ try:
+  built=json.loads(BUILD.read_text());assert built['pass_'],built
+  save(Path('/workspaces/serve/last-guest.json'),dict(run=str(root),activity='hw M3 no-RM FSP/GSP first-event diagnostic',time=time.time()))
+  cmd=['qemu-system-x86_64','-kernel',built['kernel'],'-append','console=ttyS0,115200 earlyprintk=serial,ttyS0,115200 keep_bootcon printk.time=1 panic=-1 efi=noruntime nokaslr']
+  with launch(cmd,root,profile='small',lock_held=True)as vm:
+   deadline=time.monotonic()+45
+   while True:
+    text=(root/'eval-boot.log').read_text(errors='replace')
+    end=re.search(r'M3_BOOT_END status=(-?\d+) operations=(\d+)',text)
+    if end:break
+    if vm.poll()is not None:raise RuntimeError('No-RM guest exited before marker')
+    if time.monotonic()>deadline:raise TimeoutError('45s no-RM boot diagnostic')
+    if'Kernel panic'in text:raise RuntimeError('No-RM kernel panic')
+    time.sleep(.05)
+   vm.verify();r.update(status=int(end[1]),operations=int(end[2]),kernel_sha256=built['kernel_sha256'],lines=[s for s in text.splitlines()if'M3_BOOT_'in s])
+   r['pass_']=r['status']==0 and'M3_BOOT_FIRST_EVENT_PASS'in text
+ except BaseException as e:r['error']=repr(e)
+ finally:
+  r['vendor_after']=hex(vendor());r['end']=time.time()
+  if r['vendor_after']=='0xffff':STOP.write_text('hw M3 no-RM vendor ffff; last guest '+str(root)+'\n')
+  save(root/'done.json',r)
+ return r
+def run(job):
+ r=dict(pass_=False,start=time.time(),diagnostic=True,checkpoint_a=False)
+ try:
+  deadline=time.monotonic()+1800
+  while not BUILD.exists():
+   if time.monotonic()>deadline:raise TimeoutError('CPU no-RM build')
+   time.sleep(.5)
+  assert json.loads(BUILD.read_text())['pass_'],'No-RM CPU build failed'
+  subprocess.run(['flock','/workspaces/gpu.lock',sys.executable,str(HERE/'boot_run.py'),'guest',str(job/'guest')],check=True)
+  row=json.loads((job/'guest/done.json').read_text());r['guest']=row
+  if row['vendor_after']=='0xffff':raise RuntimeError('Real vendor ffff')
+  if not row['pass_']:
+   sys.path.insert(0,str(REPO/'serve/hw'));import remap
+   try:r['health']=remap.health(job)
+   except BaseException:
+    STOP.write_text('hw M3 no-RM stock CUDA health failed; last guest '+str(job/'guest')+'\n');raise
+  r['pass_']=row['pass_']
+ except BaseException as e:r['error']=repr(e)
+ finally:r['end']=time.time();save(job/'done.json',r)
+def submit(job):
+ job=job.resolve();assert job.is_relative_to(BASE);job.mkdir(exist_ok=False)
+ try:
+  with(BASE/'queue.lock').open('a')as lock:
+   fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB);source=job/'source';source.mkdir()
+   archive=subprocess.Popen(['git','archive','HEAD','serve'],cwd=REPO,stdout=subprocess.PIPE);subprocess.run(['tar','-xf','-','-C',str(source)],stdin=archive.stdout,check=True);archive.stdout.close();assert archive.wait()==0
+   dest=source/'serve/hw/m3';dest.mkdir(exist_ok=True)
+   for p in HERE.iterdir():
+    if p.suffix in('.py','.c','.h','.md'):shutil.copyfile(p,dest/p.name)
+   with(job/'job.log').open('wb')as log:child=subprocess.Popen([sys.executable,str(dest/'boot_run.py'),'run',str(job)],stdout=log,stderr=subprocess.STDOUT,stdin=subprocess.DEVNULL,start_new_session=True,pass_fds=(lock.fileno(),))
+   save(job/'queued.json',dict(pid=child.pid,marker=str(job/'done.json')));print(job/'done.json')
+ except BaseException as e:save(job/'done.json',dict(pass_=False,error=repr(e)));raise
+if __name__=='__main__':
+ p=argparse.ArgumentParser();p.add_argument('action',choices=['submit','run','guest']);p.add_argument('job',type=Path);a=p.parse_args()
+ if a.action=='submit':submit(a.job)
+ elif a.action=='run':run(a.job)
+ else:guest(a.job)

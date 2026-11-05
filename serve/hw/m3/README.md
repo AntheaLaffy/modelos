@@ -42,3 +42,24 @@ size/alignment/domain/DMA32,14=free,15=ordered physical-RAM snapshot. L2 kinds
 1–12 retain their meanings. Raw firmware/tapes/objects stay under hw, never in
 Git. The baseline serving ELF/config and generated headers were retained while
 471117656bytes of superseded hw build objects were removed before this build.
+
+Diagnostic producer pair, same Image, shared small launcher (8 pinned vCPUs,
+32768MiB, tap/vhost), fresh VFIO boots; full RM is still linked:
+
+| Item | Result | Boundary |
+|---|---:|---|
+| Existing integer cubin | 32/32 words correct on both boots | Not Qwen, not checkpoint(a) |
+| Fixed allocations | 4899/4899 identical tuples | Address, size, alignment, domain, DMA32, order |
+| Mapped host pages | 21626 each; 0 outside arenas | Only recorded RM CPU mappings |
+| Boot RAM snapshot | 121290056 B each | Before FSP boot commands |
+| Protocol messages | 404/406 byte-identical | 194 RM requests, 210 replies/events, 2 GMC |
+| Changed payloads | GMC word520; RM words120,128 | Must type before full replay |
+| Pre-first-GMC MMIO writes | 249/250 identical | Difference is SYS_TIMER_OFFSET_0, recompute live |
+
+`compile_boot.py`, `boot.c`, `build_boot.py` start the independent no-RM
+consumer. Its current boundary is the first GSP event, **not a cubin**. It
+embeds the ordered boot prefix and physical firmware snapshot, types the
+secure-timer offset and stages MCTP/NVDM framing without NVIDIA headers or
+objects. A fresh live DMA reply is compared with the recorded event; saved
+reply bytes are never written into the receive ring. This diagnostic does not
+yet qualify later RM messages, page-table updates or direct service launch.
