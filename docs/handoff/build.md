@@ -9,3 +9,10 @@
 - Latest qualified image: bzImage SHA-256 `24615d50afb1aab0883c2e4f74f88fd8ec47241ba10b995b8a7039370c992396`, Linux `e7ba29c6a9e52e2784d791b3587aa2454c1adc24`, source `3dc8e52a4ede8a2fce5e2489568464c267a7da5f`. `merge-gpu-r5` diagnostic passed CPU fixture, both GPU full gates and 5 cold pairs; raw evidence remains outside Git.
 - Current runner's two baseline fixes are required: readiness is `TEXT_GATEWAY_READY port=8000`; append the original `ip=10.0.2.15::10.0.2.2:255.255.255.0:modelos:eth0:off`. Neither changes frozen setup.
 - B24/B48 and chunk/prefix assets, runtime PTE ownership interface and canonical asset packaging are still being integrated by trim. Test framework should take paths from the manifest, not a lane-specific runner or build script.
+
+## Merge updates for test migration
+
+- Build implementation moved out of repo-owned `tools/` to `serve/build.py` in `7a00d04`; dispatch remains `./modelos build`. Only `kernel/modelos.config` is active.
+- Old builders/configs are now historical under `experiments/pre-one-system/kernel/`. Existing `kernel/test-role*.py` remain available for repo to port their loadgen/loss/negative-Image checks, then delete. MOSGPU01 differs from MOSROLE1: 4 descriptors at offset 24, 4 arenas at offset 344, header CRC at offset 12; CPU skips GPU-only payload reads but still validates the manifest's ranges.
+- `merge-gpu-r5` passed both full GPU sides and five cold pairs. Readiness and static-IP fixes noted above are included. Full shape results and precise QEMU/resume cold boundaries are in `docs/proposals/one-system-merge.md`.
+- Runtime FFI and canonical restore source were added after that qualification; a new image must be checked before publication. Do not modify the frozen setup or manufacture a prefix-tail oracle: the stopped serve capture lacks two checkpoints and that program was excluded from the paired build.
