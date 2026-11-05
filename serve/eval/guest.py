@@ -9,7 +9,6 @@ The caller owns readiness, requests and result markers. This module owns the
 GPU reservation (unless explicitly already held), QEMU, tap and affinities.
 """
 
-import argparse
 import contextlib
 import fcntl
 import ipaddress
@@ -557,48 +556,3 @@ def launch(
         tap_host,
         role_memory_mib,
     ).start()
-
-
-def main():
-    p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--profile", choices=PROFILES, required=True)
-    p.add_argument("--run-dir", type=Path, required=True)
-    p.add_argument(
-        "--command-json",
-        type=Path,
-        required=True,
-        help="Existing QEMU argv; setup flags are removed, boot payload retained",
-    )
-    p.add_argument("--timing-disk", type=Path)
-    p.add_argument("--lock-held", action="store_true")
-    p.add_argument(
-        "--no-gpu",
-        action="store_true",
-        help="CPU-only guest: no GPU lock, PCI access or passthrough",
-    )
-    p.add_argument("--guest-host")
-    p.add_argument("--tap-host")
-    p.add_argument("--client", nargs=argparse.REMAINDER)
-    a = p.parse_args()
-    with launch(
-        json.loads(a.command_json.read_text()),
-        a.run_dir,
-        a.profile,
-        a.timing_disk,
-        a.lock_held,
-        not a.no_gpu,
-        a.guest_host,
-        a.tap_host,
-    ) as vm:
-        print(
-            json.dumps(dict(pid=vm.pid, host=vm.host, record=str(vm.run_dir / "launcher.json"))),
-            flush=True,
-        )
-        if a.client:
-            with vm.client_affinity():
-                return subprocess.call(a.client, env=dict(os.environ, MODELOS_GUEST_HOST=vm.host))
-        return vm.wait()
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())
