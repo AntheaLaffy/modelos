@@ -25,6 +25,27 @@ jobs:
           path: ${{ runner.temp }}/unit/result.json
       - run: cargo fmt --manifest-path serve/core/Cargo.toml -- --check
       - run: cargo clippy --manifest-path serve/core/Cargo.toml --all-targets -- -D warnings -A dead_code -A clippy::manual_checked_ops
+  cpu:
+    # The shared launcher requires KVM, tap/vhost, CPUs 0-23 and 32 GiB guest
+    # RAM. Hosted Ubuntu is too small; do not substitute TCG or skip a gate.
+    # Dedicated ephemeral runner, prepared licensed image assets, no GPU use.
+    # Pull-request code is never run with this runner's privileged credentials.
+    if: github.event_name != 'pull_request'
+    runs-on: [self-hosted, linux, x64, modelos-cpu]
+    timeout-minutes: 30
+    env:
+      BUILD: /var/tmp/modelos-ci-build
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the same canonical image
+        run: ./modelos build --out "$BUILD"
+      - name: CPU boot and real HTTP/TCP acceptance (GPU absent)
+        run: sudo --preserve-env=PATH ./modelos test cpu --build "$BUILD" --wait --output "/workspaces/modelos/jobs/ci-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cpu-results
+          path: /workspaces/modelos/jobs/ci-${{ github.run_id }}-${{ github.run_attempt }}/**/*.json
   python-tools:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
