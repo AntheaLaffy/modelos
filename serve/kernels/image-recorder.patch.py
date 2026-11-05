@@ -4,9 +4,38 @@ from pathlib import Path
 
 def source(repo, output):
     text = (repo / 'serve/gpu-l1/recorder.c').read_text()
-    # Capacity changes only; retain its existing typed ioctl buffers and store traps.
+    # Retain the existing typed ioctl buffers and real CPU store traps.
     text = text.replace('maps[512]', 'maps[8192]').replace('i<512', 'i<8192').replace('i==512', 'i==8192')
-    text = text.replace('stores[8192]', 'stores[524288]').replace('slot>=8192', 'slot>=524288').replace('stores_flushed<8192', 'stores_flushed<524288')
+    # A bounded ring limits outstanding stores, not the lifetime of a whole
+    # production process. Completed records already emitted under lock may be
+    # reused; a per-slot generation prevents stale completion on wraparound.
+    # Keep the original 240-byte payload, including completed == 1, so existing
+    # instruction decoding and old recordings retain exactly the same ABI.
+    needle = 'static struct store stores[8192];'
+    assert needle in text
+    text = text.replace(needle, '''#define IMAGE_STORE_CAPACITY 524288U
+static struct store stores[IMAGE_STORE_CAPACITY];
+static unsigned image_store_ready[IMAGE_STORE_CAPACITY];
+static __thread unsigned image_store_ticket;''')
+    needle = '''            if(slot>=8192) _exit(121);
+            struct store *s=&stores[slot];'''
+    assert needle in text
+    text = text.replace(needle, '''            if(slot==~0U || slot-__atomic_load_n(&stores_flushed,__ATOMIC_ACQUIRE)>=IMAGE_STORE_CAPACITY) _exit(121);
+            struct store *s=&stores[slot%IMAGE_STORE_CAPACITY];
+            image_store_ticket=slot+1;''')
+    needle = '__atomic_store_n(&stepping->completed,1,__ATOMIC_RELEASE);stepping=NULL;return;'
+    assert needle in text
+    text = text.replace(needle, '''__atomic_store_n(&stepping->completed,1,__ATOMIC_RELEASE);
+        __atomic_store_n(&image_store_ready[(image_store_ticket-1)%IMAGE_STORE_CAPACITY],image_store_ticket,__ATOMIC_RELEASE);
+        stepping=NULL;return;''')
+    needle = '''    while(stores_flushed<count && stores_flushed<8192) {
+        struct store *s=&stores[stores_flushed];'''
+    assert needle in text
+    text = text.replace(needle, '''    while(stores_flushed<count) {
+        unsigned slot=stores_flushed%IMAGE_STORE_CAPACITY;
+        if(__atomic_load_n(&image_store_ready[slot],__ATOMIC_ACQUIRE)!=stores_flushed+1)break;
+        struct store *s=&stores[slot];''')
+    text = text.replace('        stores_flushed++;', '        __atomic_add_fetch(&stores_flushed,1,__ATOMIC_RELEASE);')
     text = text.replace(' || m->size>64*1024*1024', '')
     needle = '    if (path) sink = syscall(SYS_openat,AT_FDCWD,path,O_WRONLY|O_CLOEXEC,0);'
     assert needle in text

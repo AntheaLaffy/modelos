@@ -128,6 +128,7 @@ ordinary closed rows flush the cache before each run.
 | 512/128 B1, 128-token chunks, output tok/s | 626.26 | 625.14 |
 | Independent complete token/text gates, including prefix cases | 1280/1280 | 1280/1280 |
 | Requests released after complete or cancelled fences | 17/17 | 17/17 |
+| Combined family, original-worker builder, no tokenizer or service rate | Blocked: recorder lifetime store cap | Retrying after bounded-ring repair |
 
 Both transports pass exact 128-token outputs after a 128-token prefix hit,
 replacement by another source input, and explicit cache flush. Each hit skips
