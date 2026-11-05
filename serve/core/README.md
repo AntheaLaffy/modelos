@@ -479,3 +479,38 @@ The first SGLang cold guest could not form its internal TCPStore because the
 minimal init brought up eth0 but left loopback down. That failed startup has no
 eligible timing. Cold init now brings up lo, matching the existing stock perf
 guest; both SGLang profiles are requeued through the same single-job controller.
+
+## Step graph and fixed device roles (plan v3)
+
+`src/step.rs` is the allocation-free shared contract. A caller supplies a
+statically bounded `Step<N>`, topologically ordered `Node`s and a borrowed
+batch of `Work`. GPU segments, CPU row ranges, disk extents and network frames
+use the same `Device::post/poll` interface. The owner polls each device once,
+routes each completion by its Step ticket, then calls `post_ready` on live
+Steps. It must retain Image/Request storage through `is_drained`. Cancellation
+stops pending Ops and drains accepted Ops; uncertain device ownership quarantines
+storage. A device's `poll` error must quarantine every affected live Step.
+
+`src/worker.rs` supplies a static SPSC CPU descriptor ring. `CpuDevice` is its
+owner side; a dedicated `Worker` spins and invokes `CpuKernels`, the adapter to
+existing production row kernels. Slots stay occupied through owner consumption
+of the completion. There is no kthread, allocator or per-job FPU operation in
+this path. `enable_role_fpu` is a privileged, one-time x86 role bootstrap for
+AVX2/FMA/F16C, not a task-state save/restore. The role bootstrap must install
+exception handling and transfer exclusive core ownership before calling it.
+
+`src/disk.rs` maps an extent Op to an exclusive polled `BlockQueue`, splitting
+large extents into bounded reads and yielding to the owner between polls. The
+Op's destination remains owned through its last used-ring fence. This adapter
+is not the legacy blocking/IRQ storage path: a nonblocking transport backend
+and the native owner wiring are still required. Activation uses an empty
+Request batch and disk/GPU Ops in the same graph.
+
+| Diagnostic milestone | Gate |
+| --- | --- |
+| CPU unit gate: graph joins, backpressure, cancellation/failure fences, CPU ring wrap and disk extent completion | 18/18; no GPU, TCP, precision or token gate |
+| Native M5 128/128 C1 pair, IQ3_S/IQ4_NL, 32768 MiB, shared 20-vCPU offload guest, same exact gate | Pending; current-path control queued |
+
+The existing Strata token flow still uses its legacy coordinator/pool until
+these devices and segmented GPU completion are wired into the native owner.
+No M5 performance or conformance claim follows from the unit gate.

@@ -1,0 +1,241 @@
+// SPDX-License-Identifier: MIT
+//! Fixed-core CPU Ops. One owner and one worker per statically allocated ring.
+//! The role entry enables the FPU once; this loop never schedules, allocates,
+//! blocks or changes FPU ownership. Kernels resolve Image IDs to production code.
+use crate::step::{Completion, Device, Op, Posted, Rows, Ticket};
+use crate::{Error, Result, Work};
+use core::cell::UnsafeCell;
+use core::mem::MaybeUninit;
+use core::sync::atomic::{AtomicU8, Ordering};
+
+/// One-time role bootstrap for Strata's production AVX2/FMA/F16C code.
+///
+/// # Safety
+/// Call at CPL 0 on a core permanently owned by this role, after exception and
+/// stack setup and before any CPU Op. No interrupted task/FPU state may exist;
+/// interrupts or other role code must never borrow its vector registers.
+#[cfg(target_arch = "x86_64")]
+pub unsafe fn enable_role_fpu() -> Result<()> {
+    use core::arch::{asm, x86_64::__cpuid_count};
+    let maximum = __cpuid_count(0, 0).eax;
+    let features = __cpuid_count(1, 0).ecx;
+    let required = (1 << 12) | (1 << 26) | (1 << 28) | (1 << 29);
+    if maximum < 7 || features & required != required || __cpuid_count(7, 0).ebx & (1 << 5) == 0 {
+        return Err(Error::Engine);
+    }
+    let mut cr0: u64;
+    let mut cr4: u64;
+    asm!("mov {}, cr0", out(reg) cr0, options(nostack, preserves_flags));
+    asm!("mov {}, cr4", out(reg) cr4, options(nostack, preserves_flags));
+    cr0 = (cr0 & !12) | 34; // clear EM/TS; set MP and NE
+    cr4 |= (1 << 9) | (1 << 10) | (1 << 18); // FXSR, XMM exceptions, XSAVE
+    asm!("mov cr0, {}", in(reg) cr0, options(nostack, preserves_flags));
+    asm!("mov cr4, {}", in(reg) cr4, options(nostack, preserves_flags));
+    asm!("xsetbv", in("ecx") 0u32, in("eax") 7u32, in("edx") 0u32, options(nostack));
+    let mxcsr = 0x1f80u32;
+    asm!("fninit", "ldmxcsr [{}]", "vzeroall", in(reg) &mxcsr, clobber_abi("C"), options(nostack));
+    Ok(())
+}
+
+const FREE: u8 = 0;
+const POSTED: u8 = 1;
+const DONE: u8 = 2;
+
+#[derive(Clone, Copy)]
+struct Descriptor {
+    ticket: Ticket,
+    kernel: u64,
+    args: u64,
+    rows: Rows,
+}
+#[repr(align(64))]
+struct Slot {
+    state: AtomicU8,
+    descriptor: UnsafeCell<MaybeUninit<Descriptor>>,
+    completion: UnsafeCell<MaybeUninit<Completion>>,
+}
+impl Slot {
+    const fn new() -> Self {
+        Self {
+            state: AtomicU8::new(FREE),
+            descriptor: UnsafeCell::new(MaybeUninit::uninit()),
+            completion: UnsafeCell::new(MaybeUninit::uninit()),
+        }
+    }
+}
+// Safety: split creates exactly one producer/poller and one consumer. The
+// Release/Acquire state transitions transfer access to each UnsafeCell. A slot
+// cannot become FREE again until its completion has been consumed by the owner.
+unsafe impl Sync for Slot {}
+
+pub struct CpuQueue<const N: usize> {
+    slots: [Slot; N],
+}
+impl<const N: usize> CpuQueue<N> {
+    pub const fn new() -> Self {
+        assert!(N > 0);
+        Self {
+            slots: [const { Slot::new() }; N],
+        }
+    }
+    /// Borrowing the queue prevents a second pair or moving its storage.
+    /// An occupied ring cannot be split again with reset cursors.
+    pub fn split(&mut self) -> Result<(CpuDevice<'_, N>, Worker<'_, N>)> {
+        if self
+            .slots
+            .iter()
+            .any(|s| s.state.load(Ordering::Acquire) != FREE)
+        {
+            return Err(Error::State);
+        }
+        Ok((
+            CpuDevice {
+                queue: self,
+                post: 0,
+                poll: 0,
+            },
+            Worker {
+                queue: self,
+                next: 0,
+            },
+        ))
+    }
+}
+impl<const N: usize> Default for CpuQueue<N> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+pub struct CpuDevice<'a, const N: usize> {
+    queue: &'a CpuQueue<N>,
+    post: usize,
+    poll: usize,
+}
+impl<const N: usize> Device for CpuDevice<'_, N> {
+    fn post(&mut self, ticket: Ticket, op: &Op<'_>, _: &[Work]) -> Result<Posted> {
+        let Op::Cpu { kernel, args, rows } = *op else {
+            return Err(Error::Invalid);
+        };
+        if rows.first.checked_add(rows.count).is_none() {
+            return Err(Error::Invalid);
+        }
+        let slot = &self.queue.slots[self.post];
+        if slot.state.load(Ordering::Acquire) != FREE {
+            return Ok(Posted::Busy);
+        }
+        // Safety: only this producer writes a FREE slot's descriptor.
+        unsafe {
+            (*slot.descriptor.get()).write(Descriptor {
+                ticket,
+                kernel,
+                args,
+                rows,
+            });
+        }
+        slot.state.store(POSTED, Ordering::Release);
+        self.post = (self.post + 1) % N;
+        Ok(Posted::Accepted)
+    }
+    fn poll(&mut self) -> Result<Option<Completion>> {
+        let slot = &self.queue.slots[self.poll];
+        if slot.state.load(Ordering::Acquire) != DONE {
+            return Ok(None);
+        }
+        // Safety: DONE publishes the worker's initialized completion. The
+        // worker never reads/writes this slot again until a new POSTED state.
+        let completion = unsafe { (*slot.completion.get()).assume_init_read() };
+        slot.state.store(FREE, Ordering::Release);
+        self.poll = (self.poll + 1) % N;
+        Ok(Some(completion))
+    }
+}
+
+/// Glue to existing production row kernels, not a new compute implementation.
+/// args names fixed Image/Instance storage; the owner retains it until DONE.
+pub trait CpuKernels {
+    fn run(&mut self, kernel: u64, args: u64, rows: Rows) -> Result<()>;
+}
+pub struct Worker<'a, const N: usize> {
+    queue: &'a CpuQueue<N>,
+    next: usize,
+}
+impl<const N: usize> Worker<'_, N> {
+    pub fn run_one(&mut self, kernels: &mut impl CpuKernels) -> bool {
+        let slot = &self.queue.slots[self.next];
+        if slot.state.load(Ordering::Acquire) != POSTED {
+            return false;
+        }
+        // Safety: POSTED publishes a complete descriptor. One consumer owns
+        // it until publishing DONE, and the producer cannot reuse it early.
+        let d = unsafe { (*slot.descriptor.get()).assume_init_read() };
+        let completion = Completion {
+            ticket: d.ticket,
+            result: kernels.run(d.kernel, d.args, d.rows),
+        };
+        unsafe {
+            (*slot.completion.get()).write(completion);
+        }
+        slot.state.store(DONE, Ordering::Release);
+        self.next = (self.next + 1) % N;
+        true
+    }
+    /// Enter on a dedicated role core with the FPU enabled and left on.
+    /// Platform exceptions/idle wake policy belong to the role bootstrap.
+    pub fn run(&mut self, kernels: &mut impl CpuKernels) -> ! {
+        loop {
+            if !self.run_one(kernels) {
+                core::hint::spin_loop();
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    struct Kernels {
+        calls: u32,
+    }
+    impl CpuKernels for Kernels {
+        fn run(&mut self, kernel: u64, args: u64, rows: Rows) -> Result<()> {
+            assert_eq!(
+                (kernel, args, rows.first, rows.count),
+                (4, 8192, self.calls, 1)
+            );
+            self.calls += 1;
+            if rows.first == 1 {
+                Err(Error::Engine)
+            } else {
+                Ok(())
+            }
+        }
+    }
+    #[test]
+    fn ring_wrap_retains_slots_through_completion_and_publishes_errors() {
+        let mut queue = CpuQueue::<2>::new();
+        let (mut owner, mut worker) = queue.split().unwrap();
+        let mut kernels = Kernels { calls: 0 };
+        let op = |i| Op::Cpu {
+            kernel: 4,
+            args: 8192,
+            rows: Rows { first: i, count: 1 },
+        };
+        let ticket = |i| Ticket { step: 9, op: i };
+        assert_eq!(owner.post(ticket(0), &op(0), &[]), Ok(Posted::Accepted));
+        assert_eq!(owner.post(ticket(1), &op(1), &[]), Ok(Posted::Accepted));
+        assert_eq!(owner.post(ticket(2), &op(2), &[]), Ok(Posted::Busy));
+        assert!(owner.poll().unwrap().is_none());
+        assert!(worker.run_one(&mut kernels));
+        assert_eq!(owner.post(ticket(2), &op(2), &[]), Ok(Posted::Busy));
+        assert_eq!(owner.poll().unwrap().unwrap().ticket, ticket(0));
+        assert_eq!(owner.post(ticket(2), &op(2), &[]), Ok(Posted::Accepted));
+        assert!(worker.run_one(&mut kernels));
+        let error = owner.poll().unwrap().unwrap();
+        assert_eq!(error.ticket, ticket(1));
+        assert_eq!(error.result, Err(Error::Engine));
+        assert!(worker.run_one(&mut kernels));
+        assert_eq!(owner.poll().unwrap().unwrap().ticket, ticket(2));
+        assert!(!worker.run_one(&mut kernels));
+    }
+}
