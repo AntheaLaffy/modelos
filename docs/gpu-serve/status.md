@@ -135,16 +135,26 @@ now clears that context and uses the existing auxiliary-publication scope;
 only the prepared production replay defines the program. Kernel bytes and
 token/text gates are unchanged. Recapture passes the scoped builder gate;
 complete native text qualification is still pending. The same independent
-original-worker vectors are retained unchanged. The client now preserves every
-row's full response before requiring all token and text matches, rather than
-losing the remaining rows at the first failed assertion. At the same warm text
-TCP boundary, the first complete B48 batch matches 45/48 original-worker
-128-token streams. Three token sequences first differ at offsets 18, 34 and
-85; no B48 rate qualifies. The builder had checked only three generated tokens
-per input. Chunk/bucket capture now requires the complete generated sequence,
-and the next capture reuses the unchanged preselected text inputs and original
-worker vectors before testing graph conversion. The combined family remains
-pending.
+original-worker vectors are retained unchanged. The client preserves every
+row's full response before requiring all token and text matches. The full
+builder gate now stops before graph capture: the old text oracle admitted
+prefill as 1+23 or 1+47, while the ID worker and native engine used full B24 or
+B48 cohorts. For Qwen3-0.6B BF16, 128/128, the first preselected cohort gives:
+
+| Untimed diagnostic, complete 128-token streams | B24 | B48 |
+|---|---:|---:|
+| Original ID HTTP worker versus old text HTTP reference | 23/24 | 45/48 |
+| Native text TCP versus original ID HTTP worker | not run | 48/48 |
+
+The three B48 differences from the old reference start at offsets 18, 34 and
+85 on both the unmodified worker and native engine. This does not qualify a
+text service rate. The independent text oracle now uses SGLang's existing
+batch tokenizer, verifies full-cohort prefill in its existing log and requires
+identical repeated outputs. Inputs are unchanged; old vectors remain intact.
+New references stay with their job instead of rewriting either image. This is
+an untimed M1 oracle correction, not a change to measured production baselines.
+Capture also requires all output tokens rather than its former three-token
+gate. B24 native text and the combined family remain pending.
 
 The owner builds a fresh Step from the current batch and selects captured
 entry points for that round. B1 chunked execution passes its text gate; prefix cache, the full batch family and

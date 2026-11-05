@@ -4,7 +4,7 @@
 This is an untimed oracle, not another baseline. Both native variants consume
 its complete outputs; no request is selected or excluded by measured responses.
 """
-import fcntl,importlib.util,json,os,shlex,time
+import fcntl,importlib.util,json,os,re,shlex,time
 from pathlib import Path
 import requests
 from production import prepare as prepare_guest
@@ -40,6 +40,12 @@ def prepare(job,profile='chunk-b1'):
     index=command.index('--cuda-graph-bs-decode')+1;end=index
     while end<len(command)and not command[end].startswith('--'):end+=1
     command[index:end]=['1']if profile=='chunk-b1'else list(map(str,[1,2,4,8,16,24,32,48,64]));command+=['--disable-chunked-prefix-cache','--skip-server-warmup','--max-total-tokens',str(fixture['family_max_total_tokens'])]
+    if profile=='buckets-24-48':
+        # Untimed worker oracle only. Sequential text tokenization otherwise
+        # admits 1 then B-1, unlike both pretokenized capture and native B.
+        # Use the release's existing batch tokenizer; do not patch the worker
+        # or change any measured baseline command/kernel selection.
+        command+=['--enable-tokenizer-batch-encode']
     env=dict(fixture['environment'],TMPDIR=str(run/'tmp'),HF_HUB_OFFLINE='1',TRANSFORMERS_OFFLINE='1',TOKENIZERS_PARALLELISM='false',
              CUDA_HOME='/workspaces/build/perf/cuda/nvidia/cu13',PATH='/workspaces/build/perf/cuda/nvidia/cu13/bin:/workspaces/venvs/perf-sglang/bin:/usr/bin:/bin')
     script='set -e\nulimit -c 0\nunset PYTHONPATH LD_PRELOAD\n'+''.join('unset '+k+'\n'for k in os.environ if k.startswith(('ENGINE_','MODELOS_')))
@@ -64,8 +70,9 @@ def execute(job,images):
                 except requests.RequestException:pass
                 assert time.monotonic()<deadline,'Original worker readiness deadline exceeded';time.sleep(.1)
             vm.verify()
-            for case in json.loads((run/'inputs.json').read_text()):
+            def request(case):
                 requests.post(base+'/flush_cache',timeout=30).raise_for_status()
+                log=run/'guest/eval-boot.log';offset=log.stat().st_size
                 body=dict(model='perf',prompt=case['text'],max_tokens=128,temperature=0,stream=True,return_token_ids=True,ignore_eos=True)
                 batch=case['batch'];ids=[[]for _ in range(batch)];text=['']*batch;finished=[False]*batch;done=False
                 with requests.post(base+'/v1/completions',json=body,stream=True,timeout=(5,30))as response:
@@ -79,10 +86,22 @@ def execute(job,images):
                             ids[i].extend(choice.get('token_ids')or[]);text[i]+=choice.get('text')or''
                             finished[i]|=choice.get('finish_reason')is not None
                 assert done and all(finished)and all(len(v)==128 for v in ids),'Original worker returned a failed or short stream'
-                rows.append(dict(case,output_ids=ids[0]if batch==1 else ids,output_text=text[0]if batch==1 else text))
+                with log.open('rb')as stream:
+                    stream.seek(offset);observed=stream.read().decode(errors='replace')
+                prefill=[tuple(map(int,v))for v in re.findall(r'Prefill batch, #new-seq: (\d+), #new-token: (\d+), #cached-token: (\d+)',observed)]
+                row=dict(case,output_ids=ids[0]if batch==1 else ids,output_text=text[0]if batch==1 else text)
+                with(run/'worker-vectors.jsonl').open('a')as output:output.write(json.dumps(dict(row,prefill_cohorts=prefill))+'\n')
+                if profile=='buckets-24-48':assert prefill==[(batch,batch*128,0)],('Original worker prefill cohort mismatch',prefill,batch)
+                return row
+            for case in json.loads((run/'inputs.json').read_text()):
+                row=request(case)
+                if profile=='buckets-24-48':
+                    repeat=request(case)
+                    assert row['output_ids']==repeat['output_ids']and row['output_text']==repeat['output_text'],'Original-worker identical-batch repeatability gate'
+                rows.append(row)
     save(run/'reference.json',rows)
     spec=importlib.util.spec_from_file_location('chunk_text_reference',REPO/'serve/gpu-l1/generic/text-reference.py');module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
-    for image in images:module.prepare(Path(image),Path('/workspaces/models/qwen3-0.6b/hf/tokenizer.json'),rows,require_corpus=profile=='chunk-b1')
-    if profile=='chunk-b1':(job/'reference-corpus.jsonl').write_bytes((Path(images[0])/'diagnostic-corpus.jsonl').read_bytes())
+    module.prepare(Path(images[0]),Path('/workspaces/models/qwen3-0.6b/hf/tokenizer.json'),rows,require_corpus=profile=='chunk-b1',destination=run)
+    if profile=='chunk-b1':(job/'reference-corpus.jsonl').write_bytes((run/'diagnostic-corpus.jsonl').read_bytes())
     count=sum(r['batch']for r in rows)
     save(run/'done.json',dict(pass_=True,diagnostic=True,requests=count,tokens=count*128,scope='untimed original-worker text reference; source kernel profile, '+profile))

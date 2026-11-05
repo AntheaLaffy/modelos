@@ -32,7 +32,7 @@ def execute(job):
    if not cfg.get('closed_only'):prepare_corpus(job)
   for mode in ['owner','threaded']:
    image=Path(cfg[mode]);run=job/mode;run.mkdir();owner=mode=='owner';b=json.loads((image/'binding.json').read_text())
-   save(run/'config.json',dict(image=str(image),owner=owner,idle_samples=5,open_config=str(job/'open-config.json'),loadgen=str(job/'loadgen'),closed_shapes=cfg.get('closed_shapes'),closed_only=cfg.get('closed_only',False)))
+   save(run/'config.json',dict(image=str(image),text_reference=str(job/'oracle/text-reference.json'if cfg.get('source_oracle')else image/'text-reference.json'),owner=owner,idle_samples=5,open_config=str(job/'open-config.json'),loadgen=str(job/'loadgen'),closed_shapes=cfg.get('closed_shapes'),closed_only=cfg.get('closed_only',False)))
    (run/'tmp').mkdir();(run/'home').mkdir()
    env=dict(os.environ,TMPDIR=str(run/'tmp'),HOME=str(run/'home'),HF_HUB_OFFLINE='1',TRANSFORMERS_OFFLINE='1',TOKENIZERS_PARALLELISM='false');libs=Path(PYTHON).parents[1]/'lib/python3.12/site-packages';env['LD_LIBRARY_PATH']=str(libs/'torch/lib')+':'+str(libs/'nvidia/cu13/lib')
    with(run/'client.log').open('w')as log:
@@ -97,7 +97,7 @@ def submit(args):
   if shapes:assert all(len(s)==3 and min(s)>0 for s in shapes)
   if args.source_oracle:
    if args.source_oracle_profile=='chunk-b1':assert shapes==[[128,128,1],[512,128,1]],'B1 chunk oracle shape mismatch'
-   else:assert args.closed_only and shapes==[[128,128,24],[128,128,48]],'B24/B48 oracle needs its closed-only shape gate'
+   else:assert args.closed_only and shapes and all(s in[[128,128,24],[128,128,48]]for s in shapes),'B24/B48 oracle needs its closed-only shape gate'
    oracle_module().prepare(job,args.source_oracle_profile)
   save(job/'config.json',dict(threaded=str(args.control.resolve()),owner=str(args.image.resolve()),revision=revision,closed_shapes=shapes,source_oracle=args.source_oracle,closed_only=args.closed_only))
   with(job/'job.log').open('w')as log:child=subprocess.Popen([PYTHON,str(source/'serve/eval/owner.py'),'run',str(job)],cwd=source,stdin=subprocess.DEVNULL,stdout=log,stderr=subprocess.STDOUT,start_new_session=True,pass_fds=(guard.fileno(),))

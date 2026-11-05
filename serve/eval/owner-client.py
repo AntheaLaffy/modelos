@@ -17,7 +17,7 @@ try:
  save(job/'ready.json',dict(torch=torch.__version__))
  while not(job/'start.json').exists():time.sleep(.1)
  activation=json.loads((job/'start.json').read_text());base=activation['base'];binding=json.loads((Path(cfg['image'])/'binding.json').read_text())
- references=json.loads((Path(cfg['image'])/'text-reference.json').read_text());cases={}
+ references=json.loads(Path(cfg.get('text_reference',str(Path(cfg['image'])/'text-reference.json'))).read_text());cases={}
  for row in references:
   if row.get('phase')=='warmup':continue
   inputs=row['input_ids'];outputs=row['output_ids'];batch=len(inputs)if isinstance(inputs[0],list)else 1
