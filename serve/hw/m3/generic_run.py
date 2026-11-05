@@ -4,11 +4,12 @@
 No throughput run and no claim of exact tokens; this prepares the RM-free
 production consumer. Always writes the lane end marker on failure too.
 """
-import argparse,json,re,subprocess,sys,time
+import argparse,json,os,re,subprocess,sys,time
 from pathlib import Path
 from boot_run import BASE,REPO,HERE,submit,save
 sys.path.insert(0,str(REPO));from serve.eval.guest import launch,vendor,STOP
-BUILD=BASE/'m3/generic-build-done.json'
+BATCH=int(os.environ.get('M3_GENERIC_BATCH','1'))
+BUILD=BASE/'m3'/('generic64-build-done.json'if BATCH==64 else'generic-build-done.json')
 def guest(root):
  root.mkdir(exist_ok=True);r=dict(pass_=False,start=time.time(),diagnostic=True,rm_linked=True,token_gate=False);text=''
  try:

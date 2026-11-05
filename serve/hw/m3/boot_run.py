@@ -77,7 +77,7 @@ def submit(job,entry='boot_run.py',capture_root=None,fault_capture=False,runtime
   if capture_root:save(job/'capture-input.json',dict(capture=str(capture_root.resolve()),fault_capture=fault_capture,runtime_probe=runtime_probe,runtime_objects=runtime_objects))
   with(BASE/'queue.lock').open('a')as lock:
    fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB);source=job/'source';source.mkdir()
-   archive=subprocess.Popen(['git','archive','HEAD','serve/eval/guest.py','serve/hw/m3','serve/hw/runtime','serve/core/Cargo.toml','serve/core/src','serve/hw/remap.py','serve/hw/disk.py'],cwd=REPO,stdout=subprocess.PIPE);subprocess.run(['tar','-xf','-','-C',str(source)],stdin=archive.stdout,check=True);archive.stdout.close();assert archive.wait()==0
+   archive=subprocess.Popen(['git','archive','HEAD','serve/eval/guest.py','serve/hw/m3','serve/hw/runtime','serve/core/Cargo.toml','serve/core/src','serve/core/freestanding/Cargo.toml','serve/core/kernel.rs','serve/core/core.h','serve/core/transport.c','serve/core/Makefile.kernel','serve/core/owner-transport.h','serve/gpu-l1/generic','serve/kernels/image-restore.h','serve/gpu-l1/production/split_plan.py','serve/hw/remap.py','serve/hw/disk.py'],cwd=REPO,stdout=subprocess.PIPE);subprocess.run(['tar','-xf','-','-C',str(source)],stdin=archive.stdout,check=True);archive.stdout.close();assert archive.wait()==0
    dest=source/'serve/hw/m3';dest.mkdir(exist_ok=True)
    for p in HERE.iterdir():
     if p.suffix in('.py','.c','.h','.md'):shutil.copyfile(p,dest/p.name)

@@ -8,9 +8,13 @@ never duplicated. This is initialization capture, not checkpoint (b).
 import fcntl,hashlib,json,os,re,shutil,subprocess,time
 from pathlib import Path
 HERE=Path(__file__).resolve().parent
-BASE=Path('/workspaces/hw/m3');SRC=BASE/'generic-linux';OUT=BASE/'generic-build'
+BASE=Path('/workspaces/hw/m3');SRC=BASE/'generic-linux'
+BATCH=int(os.environ.get('M3_GENERIC_BATCH','1'));assert BATCH in(1,64)
+OUT=BASE/('generic64-build'if BATCH==64 else'generic-build')
+IMAGE=Path('/workspaces/serve/dma-account-r6/image')if BATCH==64 else None
+STATUS=BASE/('generic64-build-done.json'if BATCH==64 else'generic-build-done.json')
 CACHE=Path('/workspaces/serve/generic-build-cache')
-PAYLOAD=Path('/workspaces/serve/m1-chunk-runtime-r1/image/memory.bin')
+PAYLOAD=IMAGE/'memory.bin'if IMAGE else Path('/workspaces/serve/m1-chunk-runtime-r1/image/memory.bin')
 def main():
  result=dict(pass_=False,start=time.time(),diagnostic=True,rm_linked=True,token_gate=False)
  try:
@@ -29,17 +33,28 @@ def main():
   # a capture-only reservation,not measured model memory consumption.
   header=SRC/'include/linux/modelos_m3.h'
   header.write_text((HERE/'modelos_m3.h').read_text().replace('#define M3_TAPE_SIZE (512ULL<<20)','#define M3_TAPE_SIZE (2ULL<<30)'))
-  # Snapshot code and matching generated data atomically; NEVER edit cache.
-  with(CACHE/'build.lock').open('a')as lock:
-   fcntl.flock(lock,fcntl.LOCK_EX)
-   shutil.copyfile(CACHE/'linux/include/linux/modelos_gpu.h',SRC/'include/linux/modelos_gpu.h')
-   for name in ['replay.c','probe.c','Makefile']:
-    shutil.copyfile(CACHE/'linux/init/modelos_l1'/name,SRC/'init/modelos_l1'/name)
+  if BATCH==64:
+   from generic_inputs import install
+   assert install(IMAGE,BASE/'generic64-image',SRC,OUT)==64
    target=OUT/'init/modelos_l1'
-   for name in ['l1-image.h','l1-plan.h','state-data.h','family-data.h','generic-engine.h','image-restore.h']:
-    shutil.copyfile(CACHE/'native/init/modelos_l1'/name,target/name)
+   # The existing generic compiler uses the same platform root/VA trace.
+   # Retain the stock probe that our producer already instruments below.
+   shutil.copyfile(CACHE/'linux/init/modelos_l1/probe.c',SRC/'init/modelos_l1/probe.c')
+   shutil.copyfile(CACHE/'linux/include/linux/modelos_gpu.h',SRC/'include/linux/modelos_gpu.h')
    (OUT/'init/modelos_serve').mkdir(exist_ok=True)
-   shutil.copyfile(CACHE/'linux/init/modelos_serve/core.h',OUT/'init/modelos_serve/core.h')
+   shutil.copyfile(SRC/'init/modelos_serve/core.h',OUT/'init/modelos_serve/core.h')
+  else:
+   # Snapshot code and matching generated data atomically; NEVER edit cache.
+   with(CACHE/'build.lock').open('a')as lock:
+    fcntl.flock(lock,fcntl.LOCK_EX)
+    shutil.copyfile(CACHE/'linux/include/linux/modelos_gpu.h',SRC/'include/linux/modelos_gpu.h')
+    for name in ['replay.c','probe.c','Makefile']:
+     shutil.copyfile(CACHE/'linux/init/modelos_l1'/name,SRC/'init/modelos_l1'/name)
+    target=OUT/'init/modelos_l1'
+    for name in ['l1-image.h','l1-plan.h','state-data.h','family-data.h','generic-engine.h','image-restore.h']:
+     shutil.copyfile(CACHE/'native/init/modelos_l1'/name,target/name)
+    (OUT/'init/modelos_serve').mkdir(exist_ok=True)
+    shutil.copyfile(CACHE/'linux/init/modelos_serve/core.h',OUT/'init/modelos_serve/core.h')
   n=int(re.search(r'#define STATE_IMAGE_BYTES (\d+)ULL',(target/'state-data.h').read_text())[1])
   assert PAYLOAD.stat().st_size==n,('Payload/layout mismatch',n,PAYLOAD.stat().st_size)
   result.update(payload=str(PAYLOAD),payload_bytes=n,headers={p.name:hashlib.sha256(p.read_bytes()).hexdigest()for p in target.glob('*.h')if p.name in ['family-data.h','state-data.h','generic-engine.h','image-restore.h']})
@@ -69,6 +84,6 @@ def main():
   subprocess.run(['make','-C',str(SRC),'O='+str(OUT),'LLVM=1','-j4','IGNORE_CC_MISMATCH=1','NV_CFLAGS_FROM_CONFTEST='+flags,'bzImage','vmlinux'],env=env,check=True)
   kernel=OUT/'arch/x86/boot/bzImage';result.update(pass_=True,kernel=str(kernel),kernel_sha256=hashlib.sha256(kernel.read_bytes()).hexdigest())
  except BaseException as e:result['error']=repr(e)
- finally:result['end']=time.time();(BASE/'generic-build-done.json').write_text(json.dumps(result,indent=2)+'\n')
+ finally:result['end']=time.time();STATUS.write_text(json.dumps(result,indent=2)+'\n')
  return 0 if result['pass_']else 1
 if __name__=='__main__':raise SystemExit(main())

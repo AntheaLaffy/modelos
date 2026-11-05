@@ -23,6 +23,7 @@ are absent. GSP firmware stays. Nothing below is Qwen serving throughput.
 | Production initialization pair | 38343 allocations,222 CPU aliases,58 resource bindings identical | Two fresh full-RM Qwen generic producer boots;zero dropped records;not a request gate |
 | No-RM Qwen bring-up | 254 sends,270 replies verified;provider ready | Pre-M5 diagnostic;complete HTTP/B64 qualification pending |
 | No-RM Qwen B1 ID gate | 256/256 exact tokens | Two128/128 requests;original worker oracle;shared launcher;HTTP excluded |
+| No-RM Qwen B1 HTTP gate | 256/256 exact tokens and exact final text | Two128/128 text requests;guest HTTP/tokenizer/detokenizer;129 SSE events each;shared launcher;diagnostic |
 
 Current qualified producer pair: /workspaces/hw/m3-copy-replay-r1/capture.
 The passed image is retained once under /workspaces/hw/m3/checkpoint-a/.
@@ -147,10 +148,19 @@ an accepted execution result. Use the production Engine entry points so its
 per-program QMD versions and boundary resets run as usual;retain all fences.
 The production Engine entry points then passed both128/128 B1 oracle cases:
 256/256 exact tokens,with the reference digest recorded. This is an ID-boundary
-gate;HTTP,tokenization,B64 and cold first-token qualification remain pending.
+gate. The subsequent guest HTTP/text gate also passed both cases,256/256
+tokens and exact final text,with129 SSE events each. B64 and matched cold
+first-token qualification remain pending.
 
 `generic_http_run.py` snapshots the existing M1 owner HTTP/text/Step sources,
 locked TCP stack and tokenizer component into the private build. It adds no
-server implementation. The intended next gate sends text directly to the
+server implementation. The gate sends text directly to the
 shared launcher's guest TCP endpoint and checks both token IDs and final text,
 including per-token SSE. It records no throughput or cold-time result.
+
+B64 initialization is built from the existing compiled production Image at
+/workspaces/serve/dma-account-r6/image. generic_inputs.py derives GPU mapping
+metadata from its state-data.h and reuses the existing generic installer;
+it retains the Image's typed resource catalog instead of reopening raw
+capture/evidence directories. The B64 native output is separate from B1.
+Only CPU bindings are generated;GPU programs and parameters stay opaque.
