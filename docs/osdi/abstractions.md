@@ -21,7 +21,7 @@ strong user-space tuning. Alpin is the interim same-cubin cold control.
 | Warm process/context restart | **0.405 s Linux C**; ModelOS restart API absent. Reconnect does not count. |
 | Below CUDA Graph | Serve's VRAM/root/no-WFI path reaches **1.28 ms**. Further invalidation and memory-clock measurements pending. |
 | GPU mappings | Stock VMM minimum/recommended allocation granularity **2 MiB**. Actual weights/KV PTE control unmeasured; l2's GSP queue DMA table is a different boundary. |
-| Beyond VRAM | Strata IQ3_S, 32 GiB, HTTP 128/128 C4: 192.069 output tok/s, TTFT P50 0.607 s; expert-file reads zero. Native full-prompt 64/16 C1: 16/16 output IDs, no TCP/MTP/OS gain. |
+| Beyond VRAM | Strata IQ3_S, 32 GiB, HTTP 128/128 C4: 192.069 output tok/s, TTFT P50 0.607 s; expert-file reads zero. Native HTTP 128/128 C1: 2.445 output tok/s, TTFT 26.088 s; 128 actual IDs, no MTP or OS gain. |
 
 Cold controls use four vCPUs/24 GiB, cached weights, no Python collector;
 Linux verifies and locks every weight page. VM timing includes guest prefetch;
@@ -48,7 +48,9 @@ The segmented recorder passes real-engine checkpoints and exact output-ID
 counts. Native memory/alias/channel restoration and a thin kernel-only
 virtio-blk reader pass component gates. Native GPU/CPU execution consumes
 64 prompt IDs from position zero and matches 16/16 output IDs (IQ3_S/IQ4_NL,
-32 GiB, C1, greedy, MTP off, no TCP).
+32 GiB, C1, greedy, MTP off, no TCP). Repeated production HTTP/tokenizer
+requests match 32/32 outputs at 64/16 C1; first HTTP 128/128 C1 is 2.445
+output tok/s, below Linux 122.739. This is optimization mismatch, not OS gain.
 Pinned production CPU experts cover the accepted IQ3_S pack's format pairs;
 the fixed AVX2 component CRC matches Linux linking the same object. Adaptive
 placement, MTP, complete CPU/reader optimization parity and HTTP remain absent. The Linux baseline

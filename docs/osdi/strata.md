@@ -278,3 +278,35 @@ yet measured: graph wall includes waits on CPU/PLE and overlaps their timers.
 These intervals must not be added or called an outside-GPU fraction. The
 HTTP input rate and input-to-first-native-token rate have distinct boundaries;
 the latter includes reset, binary TCP and first-output work.
+
+First ModelOS HTTP measurement: production Strata tokenizer/template/HTTP-SSE
+frontend in an external gateway, the same SGLang client, IQ3_S/IQ4_NL, INT8 KV,
+32768 MiB and RTX 5090. Native uses four vCPUs/two production CPU workers,
+serialized T1 graphs, full prompt, frozen resident experts, no prefix reuse or
+MTP. Linux uses the packaged optimized engine and 24 vCPUs; optimization parity
+is absent. Rates include prefill, decode, tokenization and TCP. The native
+128-output gate checks actual ID count; the preceding repeated 64/16 gate
+checks 32/32 exact IDs against Linux and retires both Requests.
+
+| HTTP boundary | Output tok/s | HTTP input tok/s | Input-to-first-native-token tok/s | TTFT P50 s | Guest disk MB/request | Gather MB/s |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| ModelOS, 128/128 C1, serial T1, no MTP | 2.445 | 2.445 | 4.907 | 26.088 | 2.404864 | 0.921 |
+| Linux Strata, 128/128 C1, production optimizations | 122.739 | 122.739 | not this boundary | 0.242 | 11.882496 | 135.028 busy-time rate |
+
+ModelOS is 98.0% below the Linux output rate. Its single request takes
+52.345 s: copied-graph wall intervals total 52.307 s, host waiting for GPU
+doorbells 40.429 s, production CPU dispatch 8.307 s, and cold PLE gather
+2.612 s. These overlap and are not additive or a GPU-active/outside-GPU split.
+The Image reset costs 16.033 ms, TCP send calls 4.160 ms, and production
+tokenizer encode calls 0.059 ms. Native input-to-first-token includes reset,
+binary TCP and the first output, not pure GPU prefill. Native gather rate is
+virtio bytes divided by gather wall (hash, reads and decode), not the Linux
+disk busy-time rate or physical NVMe bandwidth. All expert weights remain in
+RAM/VRAM; RAM-to-VRAM bytes and GPU-active time remain unmeasured. No OS gain.
+
+The trimmed build disables HIGH_RES_TIMERS with HZ=250. Thus the adapter's
+50–100 microsecond sleeps can wake at four-millisecond tick boundaries. A
+separate build flag enables the existing kernel high-resolution timer path
+without changing compute code. This correction is pending measurement; C4
+first runs the same existing build as C1. Neither timer tuning nor the
+production optimizations missing here would establish an exclusive OS benefit.

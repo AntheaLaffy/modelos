@@ -2,7 +2,7 @@
 """Build and run one reference-backed native restore; always emit an end marker."""
 import argparse,fcntl,importlib.util,json,os,resource,shutil,signal,subprocess,time,sys
 from pathlib import Path
-p=argparse.ArgumentParser(description=__doc__);p.add_argument('--run',type=Path,required=True);p.add_argument('--end-marker',type=Path,required=True);p.add_argument('--channels',action='store_true');p.add_argument('--cpu-banks',action='store_true');p.add_argument('--dispatch-cpu',action='store_true');p.add_argument('--dispatch-plan',action='store_true');p.add_argument('--graph-window',action='store_true');p.add_argument('--prepared',action='store_true',help='use the matching build just completed by this lane');p.add_argument('--health-first',action='store_true');p.add_argument('--ple-disk',action='store_true');p.add_argument('--decode-loop',action='store_true');p.add_argument('--full-prompt',action='store_true');p.add_argument('--tcp',action='store_true');p.add_argument('--shape',choices=('128/128/1','128/128/4','2048/16/4'))
+p=argparse.ArgumentParser(description=__doc__);p.add_argument('--run',type=Path,required=True);p.add_argument('--end-marker',type=Path,required=True);p.add_argument('--channels',action='store_true');p.add_argument('--cpu-banks',action='store_true');p.add_argument('--dispatch-cpu',action='store_true');p.add_argument('--dispatch-plan',action='store_true');p.add_argument('--graph-window',action='store_true');p.add_argument('--prepared',action='store_true',help='use the matching build just completed by this lane');p.add_argument('--health-first',action='store_true');p.add_argument('--ple-disk',action='store_true');p.add_argument('--decode-loop',action='store_true');p.add_argument('--full-prompt',action='store_true');p.add_argument('--tcp',action='store_true');p.add_argument('--high-res-timers',action='store_true');p.add_argument('--shape',choices=('128/128/1','128/128/4','2048/16/4'))
 a=p.parse_args();assert not a.shape or a.tcp;a.full_prompt=a.full_prompt or a.tcp;a.decode_loop=a.decode_loop or a.full_prompt;a.ple_disk=a.ple_disk or a.decode_loop;a.graph_window=a.graph_window or a.ple_disk;a.channels=a.channels or a.graph_window;a.dispatch_cpu=a.dispatch_cpu or a.dispatch_plan or a.graph_window;state=Path('/workspaces/build/core-strata');code=Path(__file__).resolve().parent
 assert a.end_marker.resolve().is_relative_to(state/'jobs') and not a.end_marker.exists()
 active=None;stage='build';ok=False;run=None;error=None;faults=[];health_after=None
@@ -16,12 +16,12 @@ try:
  spec=importlib.util.spec_from_file_location('native_guest',code.parent/'kernels/native-guest.py');native=importlib.util.module_from_spec(spec);spec.loader.exec_module(native)
  spec=importlib.util.spec_from_file_location('stock_health',code/'strata-health.py');health=importlib.util.module_from_spec(spec);spec.loader.exec_module(health)
  if not a.prepared:
-  active=subprocess.Popen(['python3',str(code/'strata-native-build.py'),'--run',str(a.run)]+(['--channels'] if a.channels else [])+(['--cpu-banks'] if a.cpu_banks else [])+(['--dispatch-cpu'] if a.dispatch_cpu else [])+(['--dispatch-plan'] if a.dispatch_plan else [])+(['--graph-window'] if a.graph_window else [])+(['--ple-disk'] if a.ple_disk else [])+(['--decode-loop'] if a.decode_loop else [])+(['--full-prompt'] if a.full_prompt else [])+(['--tcp'] if a.tcp else []))
+  active=subprocess.Popen(['python3',str(code/'strata-native-build.py'),'--run',str(a.run)]+(['--channels'] if a.channels else [])+(['--cpu-banks'] if a.cpu_banks else [])+(['--dispatch-cpu'] if a.dispatch_cpu else [])+(['--dispatch-plan'] if a.dispatch_plan else [])+(['--graph-window'] if a.graph_window else [])+(['--ple-disk'] if a.ple_disk else [])+(['--decode-loop'] if a.decode_loop else [])+(['--full-prompt'] if a.full_prompt else [])+(['--tcp'] if a.tcp else [])+(['--high-res-timers'] if a.high_res_timers else []))
   result=active.wait();active=None
   if result:raise RuntimeError(f'native restore build failed: {result}')
  root=state/'native-restore';manifest=json.loads((root/'restore.json').read_text())
  assert manifest['raw']==json.loads((a.run/'capture/native-plan.json').read_text())['raw']
- assert all(manifest.get(key,False)==getattr(a,key) for key in ('channels','dispatch_cpu','dispatch_plan','graph_window','ple_disk','decode_loop','full_prompt','tcp'))
+ assert all(manifest.get(key,False)==getattr(a,key) for key in ('channels','dispatch_cpu','dispatch_plan','graph_window','ple_disk','decode_loop','full_prompt','tcp','high_res_timers'))
  stage='native-restore'
  with open('/workspaces/gpu.lock','a') as lock:
   print('STRATA_NATIVE_WAIT gpu.lock',flush=True);fcntl.flock(lock,fcntl.LOCK_EX)
@@ -98,7 +98,7 @@ try:
       elif line.startswith('STRATA_TCP_REQUEST '):
        ident=int(re.search(r' id=(\d+)',line)[1]);costs[ident]=dict(cost or {},**(transport or {}));cost=None;transport=None
      row=report['matrix'];rows=[costs[r['id']] for r in row['records']];assert all(x['disk_bytes']>0 for x in rows)
-     row['native_costs']=rows;row['mean_disk_read_bytes_per_request']=sum(x['disk_bytes'] for x in rows)/len(rows)
+     row['high_res_timers']=manifest.get('high_res_timers',False);row['native_costs']=rows;row['mean_disk_read_bytes_per_request']=sum(x['disk_bytes'] for x in rows)/len(rows)
      row['disk_gather_read_MB_s']=sum(x['disk_bytes'] for x in rows)*1e3/sum(x['ple_wall_ns'] for x in rows)
      row['disk_rate_boundary']='guest virtio bytes / production hash, row I/O and IQ4_NL gather wall time; not physical NVMe bandwidth'
      row['GPU_active_time']='unmeasured; graph_wall_ns includes GPU waits for host experts and PLE; overlaps CPU timers'
