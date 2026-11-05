@@ -108,3 +108,22 @@ are different measurements. Relabeling an old run cannot qualify it under v2.
 
 CPU kernel boot/LLM controls and historical experiments remain in the
 [test plan](test-plan.md) and [historical index](maintenance/legacy-index.md).
+
+## Test the merged system
+
+Use one entry point:
+
+```sh
+./modelos test unit
+./modelos build --out /var/tmp/modelos-build
+./modelos test cpu --build /var/tmp/modelos-build --wait
+./modelos test gpu --build /var/tmp/modelos-build
+```
+
+`unit` needs no GPU or VM. `cpu` boots the same image without a GPU and checks
+real HTTP/TCP using a recorded response fixture; it does not prove model math.
+VM suites print `/workspaces/modelos/jobs/NAME/done.json`, the success/failure
+marker. GPU validation is asynchronous and serialized by the shared GPU lock.
+Use `--wait` for CPU CI. Performance runs require an explicit pinned manifest;
+see the current [test plan](test-plan.md) for gates, prerequisites, runner
+placement, missing capabilities and result registration.

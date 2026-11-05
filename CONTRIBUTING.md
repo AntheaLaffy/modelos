@@ -48,11 +48,25 @@ firmware, models, credentials, private paths or unbounded raw data. Report
 existing questionable assets to the coordinator; do not silently delete cited
 evidence or rewrite history.
 
-Use Rust 1.98.1 and the root rustfmt/Clippy settings. Python lint/format covers
-`tools/`; frozen lane scripts and immutable evidence snapshots are excluded.
-Keep style-only changes in separate commits. CPU CI builds and runs existing
-Rust unit tests; kernel builds and GPU measurements require their owning lane's
-hardware/setup contract. Do not add tests merely to verify reversible cleanup.
+Use Rust 1.98.1 and the root rustfmt/Clippy settings. Run `./modelos test unit`
+before publishing; changes to boot/transport additionally require
+`./modelos build` then `./modelos test cpu --wait` on the same image. CI uses
+hosted Ubuntu for unit/lint and a dedicated KVM runner for CPU HTTP/TCP. A queued
+CPU CI job is not a passing check. See [the current test plan](docs/test-plan.md).
+Python lint/format covers tools and the migrated framework; immutable evidence
+and archived harnesses retain their historical formatting. Keep style-only
+changes in separate commits. Do not add tests merely to verify reversible cleanup.
+
+All GPU gates and benchmarks enter through `./modelos test gpu|perf`, one queue
+under `/workspaces/modelos/jobs`, and `flock /workspaces/gpu.lock`. There are no
+per-lane runners. Each job freezes its inputs and source and writes `done.json`
+on success or failure. Lanes wait through their `.wait` end marker and the waker.
+Short/failed streams never count as goodput; original-worker references are per
+engine. Label fixtures and incomplete migrations diagnostic. Do not remove a
+harness until the replacement checks pass on the merged image, its system owner
+reports acceptance, and no live imports or queued inputs need the old path.
+Archive cited scripts with their end state and repair unprotected links; send
+protected-document link changes to the coordinator instead of editing them.
 
 Commit **one JSONL line per measured result** to `results/index.jsonl` plus its
 plan table. Include source commit, UTC date, exact command, boundary, configuration,
