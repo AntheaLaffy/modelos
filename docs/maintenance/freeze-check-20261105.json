@@ -1,0 +1,44 @@
+{
+  "against": "85ad5378c487ee76a7620d7eac1abe73f566f71c",
+  "executed": false,
+  "checks": [
+    {
+      "source": "serve/gpu-l1/throughput",
+      "destination": "experiments/gpu-l1/throughput",
+      "source_exists": true,
+      "destination_absent": true,
+      "same_depth": true
+    },
+    {
+      "source": "serve/kernels/compose.py",
+      "destination": "experiments/composed/compose.py",
+      "source_exists": true,
+      "destination_absent": true,
+      "same_depth": true
+    },
+    {
+      "source": "serve/kernels/compose-batch.py",
+      "destination": "experiments/composed/compose-batch.py",
+      "source_exists": true,
+      "destination_absent": true,
+      "same_depth": true
+    },
+    {
+      "source": "serve/kernels/compose-prefill.py",
+      "destination": "experiments/composed/compose-prefill.py",
+      "source_exists": true,
+      "destination_absent": true,
+      "same_depth": true
+    },
+    {
+      "source": "serve/kernels/bind-compose.py",
+      "destination": "experiments/composed/bind-compose.py",
+      "source_exists": true,
+      "destination_absent": true,
+      "same_depth": true
+    }
+  ],
+  "fixed": "composed inventory.py sibling import; full preflight before mutations",
+  "freeze": "2026-11-24",
+  "remaining": "Owner must rerun consumer checks at the freeze; static applicability is not GPU qualification."
+}
