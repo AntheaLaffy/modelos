@@ -42,6 +42,14 @@ def main():
   for k in ['MODELOS_M3_BOOT','MODELOS_M3_GENERIC']:
    subprocess.run([str(config),'--file',str(OUT/'.config'),'--enable',k],check=True)
   subprocess.run([str(config),'--file',str(OUT/'.config'),'--set-str','EXTRA_FIRMWARE',''],check=True)
+  if os.environ.get('M3_GENERIC_HTTP')=='1':
+   from generic_http import install
+   r.update(install(SRC,OUT),http=True)
+   for k in ['NET','INET','VIRTIO_NET','VIRTIO_PCI']:
+    subprocess.run([str(config),'--file',str(OUT/'.config'),'--disable',k],check=True)
+   for k in ['MODELOS_SERVE','MODELOS_POLL_NET']:
+    subprocess.run([str(config),'--file',str(OUT/'.config'),'--enable',k],check=True)
+
   tc='/workspaces/serve/toolchain';tools='/workspaces/build/core-strata/root';lib=tc+'/usr/lib/x86_64-linux-gnu'
   env=dict(os.environ,PATH=f'{tc}/usr/lib/llvm-19/bin:{tc}/usr/bin:{tools}/usr/bin:/usr/local/cargo/bin:/usr/bin:/bin',LD_LIBRARY_PATH=f'{lib}:{tools}/usr/lib/x86_64-linux-gnu',HOSTCFLAGS=f'-I{tc}/usr/include',HOSTLDFLAGS=f'-L{lib}',C_INCLUDE_PATH=f'{tc}/usr/include:{tc}/usr/include/x86_64-linux-gnu',LIBRARY_PATH=lib,TMPDIR=str(BASE),BISON_PKGDATADIR=f'{tools}/usr/share/bison')
   for args in [['olddefconfig'],['-j4','bzImage','vmlinux']]:

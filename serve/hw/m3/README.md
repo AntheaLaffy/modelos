@@ -21,7 +21,8 @@ are absent. GSP firmware stays. Nothing below is Qwen serving throughput.
 | Runtime Rust objects | Three bindings at one VA;4KiB PTEs;storage reused | KV,Expert,Program;real VRAM pool1MiB and MMU fences;no RM |
 | Runtime-mapped program execution | 32/32 words;release1 | Existing unchanged cubin uploaded to Program object;fresh VA0x4000000;no RM |
 | Production initialization pair | 38343 allocations,222 CPU aliases,58 resource bindings identical | Two fresh full-RM Qwen generic producer boots;zero dropped records;not a request gate |
-| No-RM Qwen bring-up | 254 sends,270 replies verified;provider ready | Pre-M5 diagnostic;application token gate has not yet passed |
+| No-RM Qwen bring-up | 254 sends,270 replies verified;provider ready | Pre-M5 diagnostic;complete HTTP/B64 qualification pending |
+| No-RM Qwen B1 ID gate | 256/256 exact tokens | Two128/128 requests;original worker oracle;shared launcher;HTTP excluded |
 
 Current qualified producer pair: /workspaces/hw/m3-copy-replay-r1/capture.
 The passed image is retained once under /workspaces/hw/m3/checkpoint-a/.
@@ -144,6 +145,12 @@ and reached provider ready. Flattening the family submissions then completed
 the root fence but left one side counter at1586 instead of1590. This is not
 an accepted execution result. Use the production Engine entry points so its
 per-program QMD versions and boundary resets run as usual;retain all fences.
-The next diagnostic uses two128/128 B1 oracle cases from the Image's original
-worker,with the reference digest recorded. It is an ID-boundary gate;HTTP,
-tokenization,B64 and cold first-token qualification remain pending.
+The production Engine entry points then passed both128/128 B1 oracle cases:
+256/256 exact tokens,with the reference digest recorded. This is an ID-boundary
+gate;HTTP,tokenization,B64 and cold first-token qualification remain pending.
+
+`generic_http_run.py` snapshots the existing M1 owner HTTP/text/Step sources,
+locked TCP stack and tokenizer component into the private build. It adds no
+server implementation. The intended next gate sends text directly to the
+shared launcher's guest TCP endpoint and checks both token IDs and final text,
+including per-token SSE. It records no throughput or cold-time result.
