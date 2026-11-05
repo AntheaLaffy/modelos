@@ -14,8 +14,8 @@ from pathlib import Path
 
 CHECK = '__schedule pick_next_task_fair copy_process kthread_create_on_node queue_work_on __do_softirq rcu_core hrtimer_interrupt kmem_cache_alloc_noprof __alloc_pages_noprof vmap tcp_v4_rcv net_rx_action'.split()
 RULES = {
-    'RM': r'(?:^(?:_*(?:nv|rm|Rm|os[A-Z_]|port|k[a-z]+[A-Z]|obj|hal|gsp|rpc|gpu|memmgr|memdesc|ucode|threadState|tls|prb|ioc|cl\d|engine|subdevice|deviceCtrl|regRead|regWrite|libspdm|spdm|finn|pma|dma[A-Z]|vidmem|virtmem|sysmem|mem[A-Z]|memory|heap[A-Z]|libos|util[A-Z]|embeddedParam|confCompute|fbsr|vaspace|gvaspace|dispcmn|p2papi|clires|cl[A-Z]|getNbsi|dwarfParse|mmu[A-Z])))|(?:_(?:IMPL|[A-Z]{2,}[0-9]{2,})\b)',
-    'tokenizer': r'^(?:w2c_|wasm|Z_|mos_text_|text_dispatch|text_invoke)',
+    'RM': r'(?:^(?:_*(?:nv|rm|Rm|os[A-Z_]|port|k[a-z]+[A-Z]|obj|hal|gsp|rpc|gpu|memmgr|memdesc|ucode|threadState|tls|prb|ioc|cl\d|engine|subdevice|deviceCtrl|regRead|regWrite|libspdm|spdm|finn|pma|dma[A-Z]|vidmem|virtmem|sysmem|mem[A-Z]|memory[A-Z]|heap[A-Z]|libos|util[A-Z]|embeddedParam|confCompute|fbsr|vaspace|gvaspace|dispcmn|p2papi|clires|cl[A-Z]|getNbsi|dwarfParse|mmu[A-Z])))|(?:_(?:IMPL|[A-Z]{2,}[0-9]{2,})\b)',
+    'tokenizer': r'^(?:w2c_|wasm|memory_(?:copy|fill|init)|Z_|mos_text_|text_dispatch|text_invoke)',
     'service': r'^(?:mos_|modelos_|strata_|http_|socket_(?:read|write|close)|backend_connect|wire_|chunk$|json_response|read_all|write_all)',
     'net': r'^(?:tcp|udp|ip_|ip[46]|inet|net|__net|skb|__skb|sock|sk_|__sk|eth|dev_(?:queue|hard|forward|close|open|activate|deactivate)|virtnet|virtio_net|napi|gro_|gso_|dst_|neigh|arp_|icmp|rtnl|rtnetlink|loopback)',
     'sched and tasks': r'^(?:__schedule|schedule|sched|__sched|pick_next|pick_task|enqueue_task|dequeue_task|update_(?:curr|load)|task_|__task|wake_|try_to_wake|select_task|set_task|check_preempt|resched|cpu_(?:idle|startup_entry)|do_idle|idle_|kthread|__kthread|copy_process|copy_thread|kernel_thread|fork|do_exit|exit_|release_task|put_task|alloc_task|free_task|dup_task|pid_|alloc_pid|free_pid|find_pid|signal_|send_signal)',

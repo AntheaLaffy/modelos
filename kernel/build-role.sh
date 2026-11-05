@@ -14,5 +14,7 @@ if [ "$(git -C "$src" rev-parse HEAD)" != "$LINUX_COMMIT" ]; then
 fi
 mkdir -p "$out"
 cp "$repo/kernel/configs/modelos-role-cpu.config" "$out/.config"
+python3 "$repo/kernel/role-image.py" --tokenizer "${ROLE_TOKENIZER:?Set ROLE_TOKENIZER to tokenizer.json}" --oracle "${ROLE_ORACLE:?Set ROLE_ORACLE to existing text-reference.json}" --out "$out/init/modelos_role"
+cp "${ROLE_TEXT_RUNTIME:?Set ROLE_TEXT_RUNTIME to the frozen cpu-text runtime}/text-aot.o" "$out/init/modelos_role/text-aot.o"
 make -C "$src" O="$out" LLVM=1 olddefconfig
-make -C "$src" O="$out" LLVM=1 -j"${JOBS:-4}" bzImage
+make -C "$src" O="$out" LLVM=1 MODELOS_TEXT_SOURCE="$repo/serve/cpu-text" -j"${JOBS:-4}" bzImage

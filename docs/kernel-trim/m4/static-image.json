@@ -1,0 +1,27 @@
+{
+  "schema": "modelos-role-cpu-v1",
+  "cpus": 4,
+  "kernel_reserved": [
+    16777216,
+    134217728
+  ],
+  "tokenizer": {
+    "physical": 134217728,
+    "bytes": 11422654,
+    "sha256": "aeb13307a71acd8fe81861d94ad54ab689df773318809eed3cbe794b4492dae4"
+  },
+  "arenas": [
+    {
+      "name": "wasm_linear",
+      "physical": 268435456,
+      "bytes": 536870912
+    },
+    {
+      "name": "wasm_table",
+      "physical": 805306368,
+      "bytes": 4194304
+    }
+  ],
+  "oracle_sha256": "62a5cd1771af778252d938d36a5b9ef665097fced17450fa83c48f2722769ee2",
+  "engine": "checked fixture, no model computation"
+}
