@@ -30,8 +30,17 @@ and attention loads were not inspected. Every guest exited with real PCI
 vendor0x10de. A private init probe calls existing driver APIs before replay;
 production kernel source/driver policy is untouched.
 
-The runtime split-VA ownership query is pending; source defaults alone are not
-a measured answer to whether CPU-RM or GSP owns these page tables.
+The stock-Linux runtime query GPU_GET_INFO_V2(index0x2b) returned status0,
+SPLIT_VAS_MGMT_SERVER_CLIENT_RM=1. In this driver, virtmemConstruct leaves
+bRpcAlloc clear for that mode; virtmemMapTo/Unmap use the local dmaAllocMap/
+dmaFreeMap path, rather than MAP_MEMORY_DMA/UNMAP RPC to GSP. CPU-side RM
+therefore manages these GPU VA mappings/page tables. gmmu_walk builds entries
+and updates them through memmgrMemWrite/MemCopy. Default page-table placement is
+vidmem with CPU write-combined access and a permitted sysmem fallback; actual
+aperture/cache behavior for every table was not sampled. GSP still handles
+firmware/channel work; this flag is not a trace showing that all RM operations
+avoid RPC. CUDA does not expose raw PTE pointers. A kernel/UVM/RM component can
+manage finer pages on Linux too, as the4KiB RM mapping experiment demonstrates.
 
 ## Existing sharing and what could change
 
@@ -101,3 +110,13 @@ fork saving at the trace's512-token resolution is0bytes and0prefill tokens;
 thus additional recomputation TTFT saved is0 in that model. No incremental
 wall-clock milliseconds or tok/s have been measured. Finer-than512-token sharing,
 real eviction/admission costs and Strata's snapshot copies remain unquantified.
+
+
+Reproduction on the frozen g485 artifacts: prepare the private NR_CPUS20 image
+with serve/eval/prepare-image.py, then run remap-native-build.py before queuing
+remap.py. Compile remap-rm.c against the matching stock SDK/common/unix include
+directories and libdl into /workspaces/hw/remap-rm. `remap.py submit JOB` takes
+separate GPU flocks for stock Linux and CPL0; `--resume-linux-job PREVIOUS`
+retains a valid Linux half after a native startup failure, and `--owner-only`
+queues just the read-only runtime ownership query. All raw JSON/logs/downloads
+stay under /workspaces/hw; only scripts and this aggregate report are published.
