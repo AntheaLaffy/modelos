@@ -11,7 +11,7 @@ def rates(path):
  assert len(samples)==5,(path,len(samples))
  return dict(median=statistics.median(samples),minimum=min(samples),maximum=max(samples),repeats=len(samples),gate_tokens=data['gate_tokens'],result=str(path),boundary=data['boundary'])
 
-def run(job):
+def run(job,resume=None):
  result=dict(pass_=False,start=time.time(),stage='CPU-only NR_CPUS=20 rebuild',quiet_host_final=False,causal_udev_cost='not isolated: CPU count, pinning, memory and network also changed')
  try:
   deadline=time.monotonic()+900
@@ -26,21 +26,25 @@ def run(job):
   # before the next guest is queued. CPU compilation finishes before either.
   result['stage']='same-kernel Rust/Linux B64';(job/'running.json').write_text(json.dumps(result))
   command=['flock','/workspaces/gpu.lock',PYTHON,str(REPO/'serve/gpu-l1/generic/stock-http.py'),'--corpus','/workspaces/serve/text-sharegpt.json','--config',str(SOURCE/'config'),'--reference-cache','/workspaces/serve/linux-pair-r1/reference-cache.json','--text-reference','/workspaces/serve/image-mega-pair-owner-r1/text-reference.json','--linux-image',str(IMAGE),'--reuse-native-image','--preserve-observer-dma','--linux-only','--benchmark-batches','64','--benchmark-shape','128/128','--benchmark-repeats','5','--output',str(job/'linux')]
-  subprocess.run(command,cwd=REPO,env=env,check=True)
-  result['linux']=rates(max(IMAGE.glob('linux-run-*/result.json'),key=lambda p:p.parent.name))
+  if resume:
+   previous=json.loads((resume/'done.json').read_text());result['linux']=rates(Path(previous['linux']['result']));linux_launch=resume/'linux/launcher.json'
+   result['linux_reused_from']=str(resume)
+  else:
+   subprocess.run(command,cwd=REPO,env=env,check=True)
+   result['linux']=rates(max(IMAGE.glob('linux-run-*/result.json'),key=lambda p:p.parent.name));linux_launch=job/'linux/launcher.json'
   result['stage']='ModelOS same-image B64';(job/'running.json').write_text(json.dumps(result))
   subprocess.run(['flock','/workspaces/gpu.lock',PYTHON,str(REPO/'serve/gpu-l1/production/run.py'),'--root',str(IMAGE),'--batch','64','--shape','128/128','--gate-shape','--repeats','5','--native-text-gateway'],cwd=REPO,env=env,check=True)
   native_path=max(IMAGE.glob('run-*/result.json'),key=lambda p:p.parent.name);result['modelos']=rates(native_path)
   text=native_path.with_name('eval-boot.log').read_text(errors='replace')
   assert'MODELOS_READY workers=8'in text,'ModelOS did not online all eight vCPUs'
-  for launchfile in [job/'linux/launcher.json',native_path.parent/'launcher.json']:
+  for launchfile in [linux_launch,native_path.parent/'launcher.json']:
    launch=json.loads(launchfile.read_text());assert launch['pinned_before_boot']and launch['vhost_verified']and launch['tap_removed']and len(launch['vcpus'])==8,launchfile
   result.update(pass_=True,stage='complete',online_vcpus=8,precision='BF16',shape='128/128 B64',guest_ram_mib=32768,launcher='serve/eval/guest.py',interleaved=False)
  except BaseException as e:result['error']=repr(e)
  finally:result['end']=time.time();(job/'done.json').write_text(json.dumps(result,indent=2)+'\n')
  return 0 if result['pass_']else 1
 
-def submit(job):
+def submit(job,resume=None):
  job=job.resolve();assert job.is_relative_to(BASE);job.mkdir(parents=True,exist_ok=False)
  with(BASE/'queue.lock').open('a')as guard:
   fcntl.flock(guard,fcntl.LOCK_EX|fcntl.LOCK_NB);source=job/'source';source.mkdir()
@@ -49,10 +53,12 @@ def submit(job):
   subprocess.run(['tar','-xf','-','-C',str(source)],stdin=archive.stdout,check=True);archive.stdout.close();assert archive.wait()==0
   shutil.copyfile(Path(__file__),source/'serve/eval/check-pair.py')
   for name in ['tmp','home']:(job/name).mkdir()
+  child_command=[sys.executable,str(source/'serve/eval/check-pair.py'),'run',str(job)]
+  if resume:child_command+=['--resume-linux-job',str(resume.resolve())]
   with(job/'job.log').open('wb')as log:
-   child=subprocess.Popen([sys.executable,str(source/'serve/eval/check-pair.py'),'run',str(job)],stdout=log,stderr=subprocess.STDOUT,stdin=subprocess.DEVNULL,start_new_session=True,pass_fds=(guard.fileno(),))
+   child=subprocess.Popen(child_command,stdout=log,stderr=subprocess.STDOUT,stdin=subprocess.DEVNULL,start_new_session=True,pass_fds=(guard.fileno(),))
   (job/'queued.json').write_text(json.dumps(dict(pid=child.pid,marker=str(job/'done.json'))));print(job/'done.json')
 if __name__=='__main__':
- p=argparse.ArgumentParser();p.add_argument('action',choices=['submit','run']);p.add_argument('job',type=Path);a=p.parse_args()
- if a.action=='submit':submit(a.job)
- else:raise SystemExit(run(a.job))
+ p=argparse.ArgumentParser();p.add_argument('action',choices=['submit','run']);p.add_argument('job',type=Path);p.add_argument('--resume-linux-job',type=Path,help='Retain a completed matching Linux half after a native startup failure');a=p.parse_args()
+ if a.action=='submit':submit(a.job,a.resume_linux_job)
+ else:raise SystemExit(run(a.job,a.resume_linux_job))

@@ -158,7 +158,10 @@ class Guest:
     if self.process.poll()is not None:raise SetupError('QEMU exited before QMP; see eval-boot.log')
     if time.monotonic()>deadline:raise SetupError('QMP initialization timed out')
     time.sleep(.01)
-   self.qmp_socket=socket.socket(socket.AF_UNIX);self.qmp_socket.settimeout(10);self.qmp_socket.connect(str(qmp));self.qmp_file=self.qmp_socket.makefile('rwb',buffering=0);json.loads(self.qmp_file.readline());self.qmp('qmp_capabilities')
+   self.qmp_socket=socket.socket(socket.AF_UNIX);self.qmp_socket.settimeout(180);self.qmp_socket.connect(str(qmp));self.qmp_file=self.qmp_socket.makefile('rwb',buffering=0);json.loads(self.qmp_file.readline());self.qmp('qmp_capabilities')
+   # QMP greets early, but capabilities wait until immutable loader payloads
+   # have been read. This is startup only; the guest has not executed yet.
+   self.qmp_socket.settimeout(10)
    cpus=self.qmp('query-cpus-fast')
    if len(cpus)!=self.vcpus:raise SetupError('QEMU did not create the required vCPU count')
    for cpu in cpus:
