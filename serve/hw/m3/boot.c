@@ -6,6 +6,7 @@
  * The emitted first event must be read from fresh DMA memory, never the tape.
  */
 #include "runtime.h"
+#include "objects.h"
 extern const u8 *m3_boot_begin,*m3_boot_end;
 extern int m3_execute_cubin(struct pci_dev *,const u64 *);
 extern int m3_generic_start(struct pci_dev *);
@@ -183,7 +184,8 @@ static int submit_frame(const u8 *data,u32 bytes)
 }
 static bool arena(u64 a,u64 n)
 {
- return (a>=M3_LOW_BASE&&a-M3_LOW_BASE<=M3_LOW_SIZE&&n<=M3_LOW_SIZE-(a-M3_LOW_BASE))||
+ return mos_role_memory_contains(a,n)||
+        (a>=M3_LOW_BASE&&a-M3_LOW_BASE<=M3_LOW_SIZE&&n<=M3_LOW_SIZE-(a-M3_LOW_BASE))||
         (a>=M3_HIGH_BASE&&a-M3_HIGH_BASE<=M3_HIGH_SIZE&&n<=M3_HIGH_SIZE-(a-M3_HIGH_BASE));
 }
 int m3_gpu_read_u64(u64 address,u32 tier,u64 *value)

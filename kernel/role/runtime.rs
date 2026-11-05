@@ -58,6 +58,44 @@ pub unsafe extern "C" fn mos_role_memory_import(address: u64, bytes: u64, kind: 
 pub unsafe extern "C" fn mos_role_memory_free_bytes() -> u64 {
     memory().stats(Tier::Ram).free_bytes
 }
+/// Validate a SYS-memory hardware access against live model objects, rather
+/// than restricting it to the addresses used by the bring-up recording.
+#[no_mangle]
+pub unsafe extern "C" fn mos_role_memory_contains(address: u64, bytes: u64) -> i32 {
+    let Some(end) = address.checked_add(bytes) else {
+        return 0;
+    };
+    if bytes == 0 {
+        return 0;
+    }
+    i32::from(memory().objects().any(|o| {
+        o.location.tier == Tier::Ram
+            && address >= o.location.address
+            && end <= o.location.address + o.bytes
+    }))
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn mos_role_object_location(
+    id: ObjectId,
+    address: *mut u64,
+    bytes: *mut u64,
+    tier: *mut u32,
+) -> i32 {
+    if address.is_null() || bytes.is_null() || tier.is_null() {
+        return -22;
+    }
+    match memory().get(id) {
+        Ok(o) => {
+            address.write(o.location.address);
+            bytes.write(o.bytes);
+            tier.write(o.location.tier as u32);
+            0
+        }
+        Err(modelos_core::memory::Error::Stale) => -116,
+        Err(_) => -22,
+    }
+}
 /// Produce a real same-tier model-object move for a CPU copy Op.
 #[no_mangle]
 pub unsafe extern "C" fn mos_role_move_begin(out: *mut u64) -> i32 {
