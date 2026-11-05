@@ -97,6 +97,7 @@ def compile(tape,out,full=False,peer=None,skip_3d=False):
    elif k==16:
     assert len(d)%4096==0 and struct.unpack_from('<I',d)[0]==0x4d435450
     if a==0x25 and struct.unpack_from('<I',d,24+24)[0]in omitted:continue
+    if a==0x25 and struct.unpack_from('<I',d,24+12)[0]==0x67 and struct.unpack_from('<I',d,24+44)[0]in(0xce97,0x902d,0xcec0)and model_end>model_start:op(16,model_start,model_end-model_start)
     op(10,a,0,d);transport=True
    elif k==17:
     bdf,width,value=struct.unpack('<3Q',d);op(11,a,width,struct.pack('<QQ',bdf,value))

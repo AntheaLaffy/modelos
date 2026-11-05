@@ -11,6 +11,7 @@
 #include <linux/modelos_m3.h>
 #include <linux/unaligned.h>
 #include <asm/io.h>
+#include <asm/cacheflush.h>
 extern const u8 m3_boot_begin[],m3_boot_end[];
 extern int m3_execute_cubin(struct pci_dev *,const u64 *);
 struct operation {u32 kind,bytes;u64 address,value;} __packed;
@@ -171,6 +172,11 @@ static int __init boot(void)
    if(op.value!=0xbb0080&&op.value!=0xbb0084){rc=-EINVAL;break;}
    word=op.value==0xbb0080?(u32)clock_store_value:clock_store_value>>32;
    rc=restore_store(gpu,op.address,(u8 *)&word,sizeof(word));if(rc)break;
+  }
+  else if(op.kind==16){
+   if(!arena(op.address,op.value)||op.value>UINT_MAX){rc=-EINVAL;break;}
+   clflush_cache_range(__va(op.address),op.value);mb();readl(bar);
+   pr_info("M3_BOOT_DMA_VISIBLE physical=%llx bytes=%llu\n",op.address,op.value);
   }
   else {rc=-EINVAL;break;}
   p+=op.bytes;

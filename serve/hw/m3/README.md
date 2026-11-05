@@ -93,7 +93,11 @@ That producer pair passed32 words each and added5165056B at80 GR input
 chunks. Compile the two snapshots against the ordered-write reconstruction;
 only equal words missing from that reconstruction become extra boot inputs.
 Differing words are not replayed. The next consumer restores the full195
-sends, including both formerly omitted initialization paths.
+sends, including both formerly omitted initialization paths. That replay still
+stalled at the first GR allocation. The next probe explicitly CLFLUSHes those
+post-FSP DMA inputs and drains posted MMIO before each GR request. Native
+nv_vm_map_pages selects cached/UC mappings; the consumer writes through its WB
+direct map. Noncoherent visibility is a hypothesis, not a measured cause yet.
 
 After(a): production Qwen token gates, then QEMU-start-to-first-token and text
 bytes against the current serving image. Quote101 governs the run-time API:
