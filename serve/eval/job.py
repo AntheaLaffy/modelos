@@ -45,17 +45,18 @@ def guest(root,side,cold=False):
  try:
   kernel=job/'bzImage'if role else CURRENT/'bzImage'
   if role:
-   command=['qemu-system-x86_64','-kernel',str(kernel)];disk=Path(json.loads((job/'inputs.json').read_text())['build']['disk']);files=[kernel,disk]
+   command=['qemu-system-x86_64','-kernel',str(kernel),'-append','nokaslr'];disk=Path(json.loads((job/'inputs.json').read_text())['build']['disk']);files=[kernel,disk]
   else:
    payload=CURRENT/'memory.bin';asset=Path('/workspaces/models/qwen3-0.6b/hf/tokenizer.json');binding=json.loads((CURRENT/'binding.json').read_text());pa=binding.get('text_asset_phys',0x300000000)
    command=['qemu-system-x86_64','-kernel',str(kernel),'-append',f'console=ttyS0,115200 earlyprintk=serial,ttyS0,115200 keep_bootcon efi=noruntime nokaslr memmap={(payload.stat().st_size+4095)//4096*4}K$0x100000000 memmap={(asset.stat().st_size+4095)//4096*4}K$0x{pa:x}','-device',f'loader,file={payload},addr=0x100000000,force-raw=on','-device',f'loader,file={asset},addr=0x{pa:x},force-raw=on'];disk=None;files=[kernel,payload,asset]
   r['kernel_sha256']=digest(kernel)
   if cold:r['cold_files']=[evict(p)for p in files]
   with launch(command,root,profile='cpu-only'if cpu else'small',timing_disk=disk,lock_held=True,gpu=not cpu)as vm:
-   deadline=time.monotonic()+90
+   boot_started=time.monotonic();deadline=boot_started+90
    while True:
     log=(root/'eval-boot.log').read_text(errors='replace')
     if'SERVE_READY port=8000'in log:break
+    if time.monotonic()>boot_started+15 and 'boot_debug'not in r:r['boot_debug']=vm.qmp('human-monitor-command',{'command-line':'info registers'})
     if vm.poll()is not None or time.monotonic()>deadline:raise RuntimeError('HTTP readiness failed: '+log[-3000:])
     if any(s in log for s in ['ROLE_RUNTIME_ERROR','ROLE_EXCEPTION','M3_BOOT_END status=-','Kernel panic']):raise RuntimeError('Boot fault: '+log[-3000:])
     time.sleep(.01)
