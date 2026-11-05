@@ -104,9 +104,15 @@ def source_copy(destination):
         # Public export has no Git history. Use its manifest and ordinary files.
         commit = json.loads((ROOT / "EXPORT-MANIFEST.json").read_text())["commit"]
         tracked = [
-            str(p.relative_to(ROOT)) for p in ROOT.rglob("*") if p.is_file() or p.is_symlink()
+            str(p.relative_to(ROOT))
+            for p in ROOT.rglob("*")
+            if (p.is_file() or p.is_symlink()) and "__pycache__" not in p.parts
         ]
-    tracked += [str(p.relative_to(ROOT)) for p in (ROOT / "bootstrap").rglob("*") if p.is_file()]
+    tracked += [
+        str(p.relative_to(ROOT))
+        for p in (ROOT / "bootstrap").rglob("*")
+        if p.is_file() and "__pycache__" not in p.parts
+    ]
     tracked += ["modelos"]
     for name in sorted(set(tracked)):
         if ".git" in Path(name).parts or name.startswith(("results/", "docs/maintenance/")):

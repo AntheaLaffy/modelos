@@ -1,0 +1,52 @@
+{
+  "source_commit": "643ff643b9d4092a1303e45b9add2508aa8e1eba",
+  "cpu_validation": {
+    "pass": true,
+    "gpu": false,
+    "environment": "pinned Ubuntu rootfs; no host build environment/caches",
+    "phase": "cpu",
+    "gpu_device_nodes_present": false,
+    "kvm_device_present": false,
+    "rust": "rustc 1.98.1 (48a229cea 2026-09-01)",
+    "source": {
+      "commit": "643ff643b9d4092a1303e45b9add2508aa8e1eba",
+      "frozen_paths_moved": false,
+      "bootstrap_sha256": {
+        "bootstrap/container.sh": "3bc1af0eeb6b569ed5459b8051c00aed2e0748e2876acf62c2ad7a87cfae4e57",
+        "bootstrap/serve_native.py": "db21c7dcb0eac25b80764a874ef482546c26754dbc80f7bf33cfd5a8cda78eee",
+        "bootstrap/pins.json": "1c373855a2777de1688bb07f94ceb6b0a8541730c5351c832b973813c569d1eb",
+        "bootstrap/README.md": "556eddd4831a70ef42e32b73d4085776921d701362784e96b22d2c3f32024c17",
+        "bootstrap/prepare_gpu.py": "5051388e2a47ef483b2767fc6e5a663405eb3ce5eaee503a28d6552b0bf95915",
+        "bootstrap/sglang.lock": "2fac988de67b0ae02d245fb3cfa34351098aef207f44f573e7a529fd5c2e3881",
+        "bootstrap/system.sh": "545e07a3d1abdabdb33a59de656f44cc93397cb95d5f4107b66607fc66b028b9",
+        "bootstrap/cli.py": "99fccdfe92f7b768b482a698649bd7edde29a701c5bbd8c337fa625fb322e5b8",
+        "bootstrap/config.example.json": "2dc6e3fdce98b86e59e02786440c9e3a3f46afefde656958a6cb1d34c81eaf0d"
+      }
+    }
+  },
+  "fresh_install": "Pinned Ubuntu base in private mount/PID namespace, OS CA roots/DNS only inherited; official toolchain and snapshot apt downloaded, no prepared host build tree/venv/cache/GPU devices.",
+  "existing_unit_tests_passed": 10,
+  "gpu_build_capture_http": "not_run; one command supplied for freeze",
+  "raw_data": [
+    {
+      "location": "/workspaces/repo-artifacts/20261105-clean-bootstrap-643ff64/cpu-fresh.log",
+      "sha256": "2e0ea3f597fe8a3dadb10736e538df12072764aefc41fb228d000542ada1d7b7"
+    },
+    {
+      "location": "/workspaces/repo-artifacts/20261105-clean-bootstrap-643ff64/cpu-final.log",
+      "sha256": "f28397689eee7e8009f79ae96ae1cb58e8d37184187a0854cc490e1fac228e32"
+    },
+    {
+      "location": "/workspaces/repo-artifacts/20261105-clean-bootstrap-643ff64/cpu-ready.json",
+      "sha256": "b11228b4b33a06d81dd11e1458178bbb04c7bbf15235aebe03afc1ca5148e83b"
+    },
+    {
+      "location": "/workspaces/repo-artifacts/20261105-clean-bootstrap-643ff64/ubuntu-packages.lock",
+      "sha256": "7d5ab46d66a29a2aa61beaca485ad66ddddfe65ae77749e3a324f9866d7ef829"
+    },
+    {
+      "location": "/workspaces/repo-artifacts/20261105-clean-bootstrap-643ff64/export-report.json",
+      "sha256": "723db210f9dbe7a0071e9028f48b0ec25bc7a92b226d71e283e91b3ea4080734"
+    }
+  ]
+}

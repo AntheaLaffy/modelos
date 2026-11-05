@@ -12,7 +12,8 @@ This is the repo lane's 2026-11-05 source/evidence audit, not a new design.
   all 2,013 moved paths originally present in the shared checkout remain readable.
 - [Old documentation index](legacy-index.md): historical navigation snapshot,
   with local links adjusted; its claims are not current status.
-- [Deferred freeze commands](../../tools/freeze_moves.py).
+- [Deferred freeze commands](../../tools/freeze_moves.py) and [static check](freeze-check-20261105.json).
+- [Clean bootstrap validation](bootstrap-validation-20261105.json), [local export review](export-validation-20261105.json), and [coordinator handoff](../proposals/repo-bootstrap-export-20261105.md).
 
 No GPU job, host mutation, new test suite, governing-document edit or history
 rewrite belongs to this cleanup. Bare-name references are deliberately
@@ -34,6 +35,11 @@ Known unresolved release issues, reported rather than silently decided:
 4. Protected design/operator/plan links still name old evidence paths. Local
    compatibility symlinks work; GitHub directory-link navigation needs Claude's
    targeted updates from `link-moves.json`.
-5. GPU builds still rely on prepared Workspace paths. The new shared launcher
-   replaces legacy runner flags; native images need the matching CPU support.
-   Final quiet-host validation remains with hw/serve, not this cleanup.
+5. The new clean-machine bootstrap builds a private pinned environment instead
+   of relying on prepared Workspace trees. Its CPU path passed a fresh Ubuntu
+   check; the native GPU build/capture/first-HTTP command is unrun until the
+   coordinator's freeze window. Final quiet-host validation stays with hw/serve.
+
+Coordinator follow-up: the original three protected links/design sentences were
+reconciled by Claude; cubins stay private and are omitted only from a local
+publication export. Missing historical provenance remains missing.

@@ -1,0 +1,104 @@
+{
+  "tag": "repo-export-final-validation",
+  "commit": "643ff643b9d4092a1303e45b9add2508aa8e1eba",
+  "files_scanned": 7807,
+  "categories": {
+    "internal_workspace_reference": 3909,
+    "root_home_path": 5
+  },
+  "protected_findings": [
+    {
+      "path": "docs/osdi/plan.md",
+      "category": "internal_workspace_reference",
+      "count": 1,
+      "first_lines": [
+        17
+      ],
+      "protected": true
+    }
+  ],
+  "other_findings": [
+    {
+      "path": "experiments/gpu-kexec/diskroot-init.sh",
+      "category": "root_home_path",
+      "count": 2,
+      "first_lines": [
+        5,
+        7
+      ],
+      "protected": false
+    },
+    {
+      "path": "serve/gpu-l1/production/checkpoint-guest.py",
+      "category": "root_home_path",
+      "count": 4,
+      "first_lines": [
+        9,
+        9,
+        42,
+        42
+      ],
+      "protected": false
+    },
+    {
+      "path": "serve/multi/criu-activate.py",
+      "category": "root_home_path",
+      "count": 2,
+      "first_lines": [
+        86,
+        88
+      ],
+      "protected": false
+    },
+    {
+      "path": "serve/multi/criu-restore.py",
+      "category": "root_home_path",
+      "count": 2,
+      "first_lines": [
+        58,
+        59
+      ],
+      "protected": false
+    },
+    {
+      "path": "tools/export_release.py",
+      "category": "root_home_path",
+      "count": 1,
+      "first_lines": [
+        40
+      ],
+      "protected": false
+    }
+  ],
+  "cubins_removed": [
+    {
+      "omitted": "results/archive/experiments/gpu-kexec/runs/queue-poll/artifacts/leader.cubin",
+      "sha256": "654e9e32e65d3023e086291ed2177d4b68231d95daef2bfbaf1675eb8f1549e7",
+      "bytes": 152816,
+      "rebuild_command": [
+        "python3",
+        "experiments/gpu-kexec/queue-poll/build.py"
+      ],
+      "requirements": "Historical pinned DPS/CUDA inputs, model headers and receipts named by that script; no GPU execution required for compilation. Rebuild not qualified by export.",
+      "provenance": "Retained queue-poll build.json/raw-sha256.json; original/leader source SHA256 are recorded there. Missing historical inputs are not reconstructed."
+    },
+    {
+      "omitted": "results/archive/experiments/gpu-kexec/runs/queue-poll/artifacts/original.cubin",
+      "sha256": "f5f4e06fe26376d9931ceeac1608d27d0ce523e3fbec993c6716c4c0ca255988",
+      "bytes": 152440,
+      "rebuild_command": [
+        "python3",
+        "experiments/gpu-kexec/continuation/prepare.py"
+      ],
+      "requirements": "Historical pinned DPS/CUDA inputs, model headers and receipts named by that script; no GPU execution required for compilation. Rebuild not qualified by export.",
+      "provenance": "Retained queue-poll build.json/raw-sha256.json; original/leader source SHA256 are recorded there. Missing historical inputs are not reconstructed."
+    }
+  ],
+  "protected_bytes_unchanged": true,
+  "history_in_export": false,
+  "remote_published": false,
+  "raw_report": "/workspaces/repo-artifacts/20261105-clean-bootstrap-643ff64/export-report.json",
+  "sha256": "723db210f9dbe7a0071e9028f48b0ec25bc7a92b226d71e283e91b3ea4080734",
+  "exit_status": 2,
+  "decision": "Coordinator review required; no quotes or internal records omitted/redacted."
+}

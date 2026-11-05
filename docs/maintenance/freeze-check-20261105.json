@@ -1,5 +1,5 @@
 {
-  "against": "85ad5378c487ee76a7620d7eac1abe73f566f71c",
+  "against": "ce555e7587b0e5fef4c6938626a57b05535a3a9e",
   "executed": false,
   "checks": [
     {
@@ -38,7 +38,7 @@
       "same_depth": true
     }
   ],
-  "fixed": "composed inventory.py sibling import; full preflight before mutations",
+  "compatibility": "Composed inventory.py import and gpu-l1 sibling links retained; preflight all sources/targets before first move.",
   "freeze": "2026-11-24",
-  "remaining": "Owner must rerun consumer checks at the freeze; static applicability is not GPU qualification."
+  "scope": "Static applicability to this Git snapshot; rerun references at freeze, no move or GPU test performed."
 }
