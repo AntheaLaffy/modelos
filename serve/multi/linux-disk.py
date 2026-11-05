@@ -23,7 +23,7 @@ def load():
     return result
 
 
-def prepare(reserve_bytes=512<<20, writable=False):
+def prepare(reserve_bytes=512<<20, writable=False, checkpoint=None):
     RUN.mkdir(exist_ok=True)
     # Reuse the installed filesystem tools read-only; all output stays in this lane.
     tools=ROOT/'toolchain'
@@ -34,14 +34,18 @@ def prepare(reserve_bytes=512<<20, writable=False):
     (ROOT/'linux-disk-model').mkdir(exist_ok=True)
     model=Path('/workspaces/models/qwen3-0.6b/hf')
     files=[p for p in model.iterdir()if p.is_file()and p.suffix in ('.json','.txt','.safetensors','.model')]
-    size=(sum(p.stat().st_size for p in files)+reserve_bytes+4095)&~4095
+    extra=[] if checkpoint is None else sorted(checkpoint.iterdir())
+    assert all(p.is_file() and not p.is_symlink() for p in extra), 'Checkpoint directory must contain only regular files'
+    size=(sum(p.stat().st_size for p in files+extra)+reserve_bytes+4095)&~4095
     # Exactly one bounded, dedicated local-tier file, owned and removed by this job.
     with DISK.open('xb')as image:image.truncate(size)
     subprocess.run([str(mke2fs),'-t','ext4','-q','-F','-m','0','-b','4096',str(DISK)],check=True)
     commands=RUN/'debugfs.commands'
-    commands.write_text('mkdir /hf\n'+''.join('write %s /hf/%s\n'%(shlex.quote(str(p)),p.name)for p in files))
+    commands.write_text('mkdir /hf\n'+''.join('write %s /hf/%s\n'%(shlex.quote(str(p)),p.name)for p in files)+('mkdir /checkpoint\n'+''.join('write %s /checkpoint/%s\n'%(shlex.quote(str(p)),p.name)for p in extra) if extra else ''))
     with(RUN/'disk-stage.log').open('w')as log:
         subprocess.run([str(debugfs),'-w','-f',str(commands),str(DISK)],stdout=log,stderr=subprocess.STDOUT,check=True)
+    detail=(RUN/'disk-stage.log').read_text(errors='replace')
+    assert not any(message in detail for message in ('Could not', 'No space left', 'File not found', 'while writing')), 'debugfs staging error; inspect disk-stage.log'
     with DISK.open('rb')as image:
         os.fsync(image.fileno());os.posix_fadvise(image.fileno(),0,0,os.POSIX_FADV_DONTNEED)
     init=RUN/'init-root'

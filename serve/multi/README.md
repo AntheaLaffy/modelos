@@ -56,6 +56,13 @@ three valid original-worker requests, then public CRIU rejected its established
 TCP sockets because the guest lacked `iptables`. The retry supplies Debian's
 unmodified iptables/nft backend and libraries under this lane's toolchain,
 only to the private guest; no host firewall is modified.
+The public dump now passes and contains 13768638294 bytes. This is untimed
+preparation, not activation latency. `criu-restore.py` stages a dump into one
+bounded local raw image, then uses the shared launcher in a guest already
+serving A. The host client uses direct tap TCP on CPUs20-23; activation-control
+file polling stays in the diagnostic total and is reported as a residual.
+The prior dump listened on loopback, so this job recaptures once with the
+original server bound to all guest NICs. No port-forwarding proxy is added.
 
 Both production Images restore at their original GPU VAs in separate GPU
 address spaces. All 30 ModelOS first-token samples (24 resident, six RAM) and all 24

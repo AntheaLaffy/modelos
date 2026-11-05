@@ -119,7 +119,7 @@ def control():
         # follow the already-qualified public production checkpoint controller.
         command = ['setsid', '--', str(CHECKPOINT), '--launch-job', sys.executable,
                    '-m', 'sglang.launch_server', '--model-path', str(MODEL),
-                   '--served-model-name', 'perf', '--host', '127.0.0.1', '--port', '8300',
+                   '--served-model-name', 'perf', '--host', '0.0.0.0', '--port', '8300',
                    '--dtype', 'bfloat16', '--context-length', '8192',
                    '--mem-fraction-static', '.85', '--max-running-requests', '128',
                    '--max-total-tokens', '65536', '--chunked-prefill-size', '8192',
@@ -167,48 +167,8 @@ def control():
         assert (IMAGES / 'inventory.img').exists()
         image_bytes = sum(p.stat().st_size for p in IMAGES.iterdir() if p.is_file())
         print('MULTI_CRIU_CAPTURE', json.dumps(dict(image_bytes=image_bytes, untimed_dump_ns=dump_ns)), flush=True)
-        (RUN / 'original-worker.json').write_text(json.dumps(dict(texts=texts, references=references, a_text=a_text, a_reference=a_reference), indent=2))
+        (RUN / 'original-worker.json').write_text(json.dumps(dict(listen_host='0.0.0.0', texts=texts, references=references, a_text=a_text, a_reference=a_reference), indent=2))
         raise CaptureComplete()
-        for repeat, (text, reference) in enumerate(zip(texts, references)):
-            stage = RUN / f'restore-{repeat}'
-            stage.mkdir(exist_ok=True)
-            rootfs = stage / 'rootfs'
-            rootfs.mkdir(exist_ok=True)
-            tool(['/run/busybox', 'mount', '--bind', '/', rootfs], stage, 'rootfs', environment)
-            restore_mounts = ['--external', f'mnt[perfroot]:{rootfs}', '--external', 'mnt[workspace]:/workspaces',
-                              '--external', f'mnt[disktier]:{ROOT}/linux-disk-model']
-            http.request(8301, '/resume_memory_occupation', {})
-            resident_a = http.token(8301, a_text, time.perf_counter_ns())
-            assert (resident_a['ids'], resident_a['text']) == (a_reference['ids'], a_reference['text'])
-            for path in IMAGES.iterdir():
-                if path.is_file():
-                    with path.open('rb') as file:
-                        os.fsync(file.fileno())
-                        os.posix_fadvise(file.fileno(), 0, 0, os.POSIX_FADV_DONTNEED)
-            before = http.disk_bytes()
-            begin = time.perf_counter_ns()
-            http.request(8301, '/release_memory_occupation', {})
-            parked = time.perf_counter_ns()
-            stage_name = f'public CRIU/CUDA restore {repeat}'
-            restore_ns = tool([CRIU, 'restore', *common, *restore_mounts, '-W', stage,
-                               '--mntns-compat-mode', '--root', rootfs, '--restore-detached',
-                               '--pidfile', stage / 'restored.pid', '-o', 'restore.log'], stage, 'restore', environment)
-            restored = int((stage / 'restored.pid').read_text())
-            ready = time.perf_counter_ns()
-            output = http.token(8300, text, begin)
-            exact = (output['ids'], output['text']) == (reference['ids'], reference['text'])
-            row = dict(repeat=repeat, total_ns=output['ttft_ns'], park_a_ns=parked-begin,
-                       public_restore_ns=restore_ns, request_to_first_ns=output['ttft_ns']-(ready-begin),
-                       disk_bytes=http.disk_bytes()-before, exact=exact, prompt_tokens=128, output_tokens=1)
-            rows.append(row)
-            print('MULTI_CRIU_ACTIVATE', json.dumps(row), flush=True)
-            assert exact, row
-            reap(restored)
-            restored = None
-            subprocess.run(['/run/busybox', 'umount', str(rootfs)], check=True)
-        http.request(8301, '/resume_memory_occupation', {})
-        final_a = http.token(8301, a_text, time.perf_counter_ns())
-        assert (final_a['ids'], final_a['text']) == (a_reference['ids'], a_reference['text'])
     except CaptureComplete:
         capture_complete = True
         stage_name = 'untimed public dump complete; local read-only restore staging next'
@@ -233,26 +193,30 @@ def control():
         subprocess.run(['/run/busybox', 'poweroff', '-f'], check=False)
 
 
+def prepare_guest_init(run):
+    init = run / 'init-root/init'
+    script = init.read_text()
+    import lzma
+    for name in ('failover', 'net_failover', 'virtio_net'):
+        original = next(Path('/workspaces/build/perf/root/usr/lib/modules').rglob(name + '.ko.xz'))
+        (init.parent / (name + '.ko')).write_bytes(lzma.decompress(original.read_bytes()))
+    script = script.replace('ip link set lo up', 'ip link set lo up\ninsmod /failover.ko\ninsmod /net_failover.ko\ninsmod /virtio_net.ko\nip addr add 10.0.2.15/24 dev eth0\nip link set eth0 up\nip route add default via 10.0.2.2')
+    script = '\n'.join(line for line in script.splitlines() if 'perflocal /sysroot/tmp/modelos-perf' not in line) + '\n'
+    old = 'chroot /sysroot /bin/bash /workspaces/multi/job.sh'
+    assert script.count(old) == 1
+    script = script.replace(old, 'cp /bin/busybox /sysroot/run/busybox\nexec /bin/busybox switch_root /sysroot /bin/bash /workspaces/multi/job.sh')
+    init.write_text(script)
+    with (run / 'init.cpio.gz').open('wb') as output:
+        subprocess.run(['bash', '-o', 'pipefail', '-c', 'find . -print0 | cpio --null -o -H newc 2>/dev/null | gzip -n -1'], cwd=init.parent, stdout=output, check=True)
+
+
 def main():
     disk = module('linux_disk', 'linux-disk.py')
     disk.RUN = RUN
     try:
         assert not IMAGES.exists(), 'Inspect/remove only this lane incomplete dump before recapture'
         disk.prepare()
-        init = RUN / 'init-root/init'
-        script = init.read_text()
-        import lzma
-        for name in ('failover', 'net_failover', 'virtio_net'):
-            original = next(Path('/workspaces/build/perf/root/usr/lib/modules').rglob(name + '.ko.xz'))
-            (init.parent / (name + '.ko')).write_bytes(lzma.decompress(original.read_bytes()))
-        script = script.replace('ip link set lo up', 'ip link set lo up\ninsmod /failover.ko\ninsmod /net_failover.ko\ninsmod /virtio_net.ko\nip addr add 10.0.2.15/24 dev eth0\nip link set eth0 up\nip route add default via 10.0.2.2')
-        script = '\n'.join(line for line in script.splitlines() if 'perflocal /sysroot/tmp/modelos-perf' not in line) + '\n'
-        old = 'chroot /sysroot /bin/bash /workspaces/multi/job.sh'
-        assert script.count(old) == 1
-        script = script.replace(old, 'cp /bin/busybox /sysroot/run/busybox\nexec /bin/busybox switch_root /sysroot /bin/bash /workspaces/multi/job.sh')
-        init.write_text(script)
-        with (RUN / 'init.cpio.gz').open('wb') as output:
-            subprocess.run(['bash', '-o', 'pipefail', '-c', 'find . -print0 | cpio --null -o -H newc 2>/dev/null | gzip -n -1'], cwd=init.parent, stdout=output, check=True)
+        prepare_guest_init(RUN)
         pair = disk.load()
         source = inspect.getsource(pair.guest)
         source = source.replace("'-smp', '4', '-m', '24576'", "'-smp', '8', '-m', '32768'")

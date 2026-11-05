@@ -15,16 +15,17 @@ import urllib.request
 
 ROOT=Path('/workspaces/multi')
 RUN=ROOT/'linux-disk'
+HOST='127.0.0.1'
 
 
 def request(port,path,body=None):
-    req=urllib.request.Request(f'http://127.0.0.1:{port}'+path,data=None if body is None else json.dumps(body).encode(),headers={'Content-Type':'application/json'})
+    req=urllib.request.Request(f'http://{HOST}:{port}'+path,data=None if body is None else json.dumps(body).encode(),headers={'Content-Type':'application/json'})
     with urllib.request.urlopen(req,timeout=600)as response:return response.read()
 
 
 def token(port,text,begin):
     body=dict(model='perf',prompt=text,max_tokens=1,temperature=0,stream=True,return_token_ids=True,ignore_eos=True,add_special_tokens=False)
-    req=urllib.request.Request(f'http://127.0.0.1:{port}/v1/completions',data=json.dumps(body).encode(),headers={'Content-Type':'application/json'})
+    req=urllib.request.Request(f'http://{HOST}:{port}/v1/completions',data=json.dumps(body).encode(),headers={'Content-Type':'application/json'})
     ids=[];output='';first=None
     with urllib.request.urlopen(req,timeout=600)as response:
         for line in response:
@@ -53,9 +54,9 @@ def stop(process):
             process.wait()
 
 
-def launch(name,model,port,hooks):
+def launch(name,model,port,hooks,host='127.0.0.1'):
     stage=RUN/name;stage.mkdir(exist_ok=True)
-    command=[sys.executable,'-m','sglang.launch_server','--model-path',str(model),'--served-model-name','perf','--host','127.0.0.1','--port',str(port),'--dtype','bfloat16','--context-length','8192','--mem-fraction-static','.85','--max-running-requests','128','--max-total-tokens','65536','--chunked-prefill-size','8192','--attention-backend','triton','--cuda-graph-bs-decode','1','--cuda-graph-backend-prefill','disabled','--enable-memory-saver','--skip-server-warmup']
+    command=[sys.executable,'-m','sglang.launch_server','--model-path',str(model),'--served-model-name','perf','--host',host,'--port',str(port),'--dtype','bfloat16','--context-length','8192','--mem-fraction-static','.85','--max-running-requests','128','--max-total-tokens','65536','--chunked-prefill-size','8192','--attention-backend','triton','--cuda-graph-bs-decode','1','--cuda-graph-backend-prefill','disabled','--enable-memory-saver','--skip-server-warmup']
     if port == 8301:
         # SGLang memory-saver discards weights by default. A must survive parking.
         command += ['--enable-weights-cpu-backup']
