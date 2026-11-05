@@ -91,14 +91,19 @@ def submit(args):
         spec=importlib.util.spec_from_file_location('chunk_recorder',source/'serve/kernels/image.py');module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
         recorder=module.prepare();shutil.copyfile(recorder/'recorder.so',job/'recorder.so')
         fixture_env=json.loads((job/'config/requests.json').read_text())['environment']
-        env=dict(fixture_env,MODELOS_FAMILY_CONFIG=str(job/'config'),MODELOS_IMAGE_RECORDER=str(job/'recorder.so'),
-                 TMPDIR=str(job/'tmp'),HF_HUB_OFFLINE='1',TRANSFORMERS_OFFLINE='1',TOKENIZERS_PARALLELISM='false')
+        # The supervisor does not import engine hooks. capture.py installs
+        # fixture PYTHONPATH only in the actual recorded CUDA worker.
+        env=dict({k:v for k,v in fixture_env.items()if k!='PYTHONPATH'},
+                 MODELOS_FAMILY_CONFIG=str(job/'config'),MODELOS_IMAGE_RECORDER=str(job/'recorder.so'),
+                 TMPDIR=str(job/'tmp'),HF_HUB_OFFLINE='1',TRANSFORMERS_OFFLINE='1',TOKENIZERS_PARALLELISM='false',
+                 CUDA_HOME='/workspaces/build/perf/cuda/nvidia/cu13',
+                 PATH='/workspaces/build/perf/cuda/nvidia/cu13/bin:/workspaces/venvs/perf-sglang/bin:/usr/bin:/bin')
         argv=[PYTHON,str(source/'serve/gpu-l1/generic/capture.py'),str(job/'record')]
         finish='from pathlib import Path; import json,sys; Path(sys.argv[1]).write_text(json.dumps(dict(status=int(sys.argv[2]))))'
         script='set -e\nulimit -c 0\nunset PYTHONPATH\n'+''.join('unset '+k+'\n'for k in os.environ if k.startswith(('ENGINE_','MODELOS_')))
         script+=''.join('export '+k+'='+shlex.quote(v)+'\n'for k,v in env.items())
         script+='set +e\n'+shlex.join(argv)+' > '+shlex.quote(str(job/'capture.log'))+' 2>&1\nstatus=$?\n'
-        script+=shlex.join([PYTHON,'-c',finish,str(job/'guest-ended.json')])+' "$status"\nexit "$status"\n'
+        script+=shlex.join([PYTHON,'-S','-c',finish,str(job/'guest-ended.json')])+' "$status"\nexit "$status"\n'
         (job/'guest.sh').write_text(script);save(job/'job.json',dict(source_commit=revision,diagnostic=True))
         prepare(job)
         with(job/'job.log').open('w')as log:
