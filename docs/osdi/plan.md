@@ -102,7 +102,7 @@ One figure or table per evaluation question, each from section 2's definitions.
 | 3 | gpu | The 0.65 ms: why, then the captured program |
 | 4 | serve | The open-loop generator; one pass of the baselines at section 2; SGLang prefill graph check; then the server built for ModelOS, with HTTP inside ModelOS, chunked prefill and prefix cache |
 | 5 | multi | Same-boundary activation, RAM with DMA, idle cost, Qwen3-8B, then the mixed workload |
-| 6 | repo | Code, documents and experiment records in open-source shape, without moving what active lanes use until the freeze |
+| 6 | repo | Code, documents and experiment records in open-source shape, without moving what active lanes use until the freeze; a clean-machine GPU bootstrap; a public export that leaves out the two cited queue-poll cubins |
 | Last | serve | Attribution across layers on the final design |
 
 Code freeze for final tables: 2026-11-24. Final runs, two passes of about a day each, and abstract by 2026-12-01. Authors write through 2026-12-08.
