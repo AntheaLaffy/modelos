@@ -48,6 +48,7 @@ def request(host, case, outputs=None):
     tokens = [[] for _ in ids]
     text = ["" for _ in ids]
     events = [0 for _ in ids]
+    terminal = [False for _ in ids]
     try:
         conn.request(
             "POST",
@@ -77,11 +78,19 @@ def request(host, case, outputs=None):
             assert 0 <= i < batch, row
             if first is None:
                 first = time.monotonic_ns()
-            tokens[i] = row["output_ids"]
+            observed = row["output_ids"]
+            assert observed[: len(tokens[i])] == tokens[i], "Stream token prefix changed"
+            assert len(tokens[i]) <= len(observed) <= len(tokens[i]) + 1, "Coalesced token SSE"
+            tokens[i] = observed
+            reason = row.get("meta_info", {}).get("finish_reason")
+            if reason is not None:
+                reason = reason.get("type") if isinstance(reason, dict) else reason
+                assert reason in ("length", "stop"), ("Aborted stream", reason)
+                terminal[i] = True
             text[i] = row.get("text", "")
             events[i] += 1
         end = time.monotonic_ns()
-        assert done, "HTTP stream ended without [DONE]"
+        assert done and all(terminal), "HTTP stream ended without full terminal completion"
         for i in range(batch):
             ORACLE.check(ids[i], expected_text[i], tokens[i], text[i], outputs is None)
         assert min(events) >= budget, events
@@ -502,7 +511,9 @@ def submit(job, suite, wait=False, *, build_dir=BUILD, config=None, loss=0):
         )
         command = [sys.executable, str(source / "serve/eval/job.py"), "run", str(job)]
         if wait:
-            return subprocess.call(command, env=env)
+            code = subprocess.call(command, env=env)
+            print(job / "done.json", flush=True)
+            return code
         with (job / "job.log").open("wb") as log:
             child = subprocess.Popen(
                 command,
