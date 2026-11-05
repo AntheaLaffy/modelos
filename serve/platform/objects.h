@@ -1,0 +1,22 @@
+/* SPDX-License-Identifier: MIT */
+#ifndef MODELOS_PLATFORM_OBJECTS_H
+#define MODELOS_PLATFORM_OBJECTS_H
+#include <linux/types.h>
+/* All calls run on the single owner core, after bring-up. This is the shared
+ * core memory.rs table; IDs include namespace and generation, not pointers. */
+struct mos_object_id { u64 namespace; u32 slot, generation; };
+/* Only explicitly reserved physical VRAM belongs here. BAR size/free-looking
+ * addresses are not proof of ownership. Existing Qwen mappings stay pinned. */
+int mos_role_memory_add_vram(u64 physical,u64 bytes);
+/* tier 0=RAM,1=VRAM; managed VA must be an Image-reserved interval. */
+int mos_role_gpu_init(u64 root,u32 tier,u64 va,u64 bytes);
+/* kind 0=tensor,1=KV,2=expert,3=gradient,4=program; object-sized allocation. */
+int mos_role_vram_alloc(u32 kind,u64 bytes,u64 alignment,struct mos_object_id *id);
+int mos_role_object_free(struct mos_object_id id);
+/* Fence every Op using the affected VA before map/unmap. No reuse until poll
+ * returns 1. Map/unmap post return 0; poll 0=pending,1=complete,<0=errno.
+ * Errors retain ownership; there is no unsafe rollback after partial writes. */
+int mos_role_gpu_map(struct mos_object_id id,u64 va,u64 *ticket);
+int mos_role_gpu_unmap(u64 ticket);
+int mos_role_gpu_poll(u64 ticket);
+#endif

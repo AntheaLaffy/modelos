@@ -35,3 +35,15 @@ VA0x4000000. Production Qwen now serves without RM,including its B1/B64
 guest text HTTP gates. This fixture does not qualify live Qwen KV/expert
 relocation:only new/rebound4KiB PITCH mappings are covered. Large/sparse
 formats and general M4 RAM registration remain explicit interface limits.
+
+The unified role image exposes the single-owner C binding in
+`serve/platform/objects.h`, implemented by `kernel/role/gpu.rs`. It uses the
+same `ObjectMemory` as RAM objects and CPU moves, retains mapping leases across
+MMU post/poll, rejects stale tickets, and retains state after incomplete or
+failed fences. `m3_gpu_root` supplies the live bring-up root; the caller must
+supply an Image-reserved virtual interval and register only a producer-owned
+physical VRAM arena. No free pool is inferred from the BAR or from gaps in
+captured model mappings. These exported calls are compiled into the role image;
+this does not extend the standalone cubin qualification to live Qwen KV moves.
+The production Image still needs an explicit reserved VRAM arena from its
+capture/placement manifest before the owner can activate that path.

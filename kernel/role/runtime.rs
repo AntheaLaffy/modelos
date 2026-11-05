@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Freestanding profile adapter; the object memory implementation stays in core.
 #![no_std]
+mod gpu;
 use core::ptr::addr_of_mut;
 use modelos_core::memory::{Kind, Move, ObjectId, ObjectMemory, Range, Tier};
 extern "C" {

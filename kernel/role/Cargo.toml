@@ -8,6 +8,7 @@ path = "runtime.rs"
 crate-type = ["staticlib"]
 [dependencies]
 modelos-core = { path = "../../serve/core" }
+modelos-gpu-memory = { path = "../../serve/hw/runtime", features = ["kernel"] }
 [profile.release]
 opt-level = 2
 panic = "abort"

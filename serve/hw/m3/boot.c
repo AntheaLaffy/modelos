@@ -31,6 +31,12 @@ static bool root_diverged;
 static int irq_events;
 static u64 clock_store_pair=~0ULL,clock_store_value;
 static bool arena(u64 a,u64 n);
+int m3_gpu_root(u64 *root,u32 *tier)
+{
+ if(!gpu_ready||!have_model_root)return -ENODEV;
+ if(!root||!tier)return -EINVAL;
+ *root=model_root;*tier=model_root_tier;return 0;
+}
 static int table_read(u64 physical,u32 aperture,u64 *value)
 {
  /* Aperture values are VER3 PDE encodings: VID1,SYS_COH2,SYS_NCOH3.
