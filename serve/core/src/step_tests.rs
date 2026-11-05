@@ -1,0 +1,211 @@
+// SPDX-License-Identifier: MIT
+use super::*;
+#[derive(Default)]
+struct Queue {
+    ticket: Option<Ticket>,
+    busy: bool,
+    fail: bool,
+}
+impl Device for Queue {
+    fn post(&mut self, ticket: Ticket, _: &Op<'_>, _: &[Work]) -> Result<Posted> {
+        if self.fail {
+            return Err(Error::Engine);
+        }
+        if self.busy || self.ticket.is_some() {
+            return Ok(Posted::Busy);
+        }
+        self.ticket = Some(ticket);
+        Ok(Posted::Accepted)
+    }
+    fn poll(&mut self) -> Result<Option<Completion>> {
+        Ok(self.ticket.take().map(|ticket| Completion {
+            ticket,
+            result: Ok(()),
+        }))
+    }
+}
+#[test]
+fn owner_polls_fanout_backpressure_and_join() {
+    let extents = [Extent {
+        sector: 4,
+        bytes: 512,
+    }];
+    let frames = [Frame {
+        address: 8192,
+        bytes: 64,
+    }];
+    let nodes = [
+        Node {
+            device: 0,
+            op: Op::Disk {
+                extents: &extents,
+                destination: 4096,
+            },
+            after: &[],
+        },
+        Node {
+            device: 1,
+            op: Op::Cpu {
+                kernel: 3,
+                args: 4096,
+                rows: Rows {
+                    first: 0,
+                    count: 32,
+                },
+            },
+            after: &[0],
+        },
+        Node {
+            device: 2,
+            op: Op::Network { frames: &frames },
+            after: &[0],
+        },
+        Node {
+            device: 3,
+            op: Op::Gpu {
+                program: 9,
+                segment: 0,
+                bindings: 4096,
+            },
+            after: &[1, 2],
+        },
+    ];
+    let mut step = Step::<4>::new(10, &nodes, &[]).unwrap();
+    let mut disk = Queue::default();
+    let mut cpu = Queue {
+        busy: true,
+        ..Queue::default()
+    };
+    let mut net = Queue::default();
+    let mut gpu = Queue::default();
+    assert!(!step.is_drained());
+    assert_eq!(
+        step.post_ready(&mut [&mut disk, &mut cpu, &mut net, &mut gpu]),
+        Ok(1)
+    );
+    step.complete(0, disk.poll().unwrap().unwrap()).unwrap();
+    assert_eq!(
+        step.post_ready(&mut [&mut disk, &mut cpu, &mut net, &mut gpu]),
+        Ok(1)
+    );
+    step.complete(2, net.poll().unwrap().unwrap()).unwrap();
+    assert!(gpu.ticket.is_none());
+    cpu.busy = false;
+    assert_eq!(
+        step.post_ready(&mut [&mut disk, &mut cpu, &mut net, &mut gpu]),
+        Ok(1)
+    );
+    step.complete(1, cpu.poll().unwrap().unwrap()).unwrap();
+    assert_eq!(
+        step.post_ready(&mut [&mut disk, &mut cpu, &mut net, &mut gpu]),
+        Ok(1)
+    );
+    step.complete(3, gpu.poll().unwrap().unwrap()).unwrap();
+    assert_eq!(step.status(), Status::Complete);
+    assert!(step.is_drained());
+}
+#[test]
+fn cancellation_retains_inflight_and_rejects_stale_completion() {
+    let nodes = [Node {
+        device: 0,
+        op: Op::Gpu {
+            program: 1,
+            segment: 0,
+            bindings: 0,
+        },
+        after: &[],
+    }];
+    let mut q = Queue::default();
+    let mut step = Step::<1>::new(7, &nodes, &[]).unwrap();
+    step.post_ready(&mut [&mut q]).unwrap();
+    step.cancel();
+    assert_eq!(step.status(), Status::Draining);
+    assert!(!step.is_drained());
+    let c = q.poll().unwrap().unwrap();
+    assert_eq!(step.complete(1, c), Err(Error::Stale));
+    assert_eq!(
+        step.complete(
+            0,
+            Completion {
+                ticket: Ticket { step: 6, op: 0 },
+                ..c
+            }
+        ),
+        Err(Error::Stale)
+    );
+    step.complete(0, c).unwrap();
+    assert_eq!(step.status(), Status::Cancelled);
+    assert!(step.is_drained());
+    assert_eq!(step.complete(0, c), Err(Error::Stale));
+}
+#[test]
+fn uncertain_post_never_releases_reservations() {
+    let nodes = [Node {
+        device: 0,
+        op: Op::Cpu {
+            kernel: 1,
+            args: 0,
+            rows: Rows { first: 0, count: 1 },
+        },
+        after: &[],
+    }];
+    let mut q = Queue {
+        fail: true,
+        ..Queue::default()
+    };
+    let mut step = Step::<1>::new(3, &nodes, &[]).unwrap();
+    assert_eq!(step.post_ready(&mut [&mut q]), Err(Error::Quarantined));
+    step.cancel();
+    assert_eq!(step.status(), Status::Quarantined);
+    assert!(!step.is_drained());
+}
+#[test]
+fn fenced_failure_blocks_dependents_without_losing_other_ownership() {
+    let nodes = [
+        Node {
+            device: 0,
+            op: Op::Gpu {
+                program: 1,
+                segment: 0,
+                bindings: 0,
+            },
+            after: &[],
+        },
+        Node {
+            device: 1,
+            op: Op::Gpu {
+                program: 1,
+                segment: 1,
+                bindings: 0,
+            },
+            after: &[],
+        },
+        Node {
+            device: 0,
+            op: Op::Gpu {
+                program: 1,
+                segment: 2,
+                bindings: 0,
+            },
+            after: &[0, 1],
+        },
+    ];
+    let mut a = Queue::default();
+    let mut b = Queue::default();
+    let mut step = Step::<3>::new(4, &nodes, &[]).unwrap();
+    assert_eq!(step.post_ready(&mut [&mut a, &mut b]), Ok(2));
+    let c = a.poll().unwrap().unwrap();
+    step.complete(
+        0,
+        Completion {
+            result: Err(Error::Engine),
+            ..c
+        },
+    )
+    .unwrap();
+    assert_eq!(step.status(), Status::Draining);
+    assert_eq!(step.post_ready(&mut [&mut a, &mut b]), Ok(0));
+    step.complete(1, b.poll().unwrap().unwrap()).unwrap();
+    assert_eq!(step.status(), Status::Failed(Error::Engine));
+    assert!(step.is_drained());
+}

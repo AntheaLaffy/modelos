@@ -509,3 +509,13 @@ source differing from the admitted verifier alias and skips only the redundant
 external copy under the explicit MTP capture target. Production arithmetic
 and the packaged baseline stay unchanged; the annotated engine builds. The
 expanded capture is queued, with no native MTP performance claim.
+
+Offload parity stops under plan v3 until M5. The last source capture, with the
+existing production residual-copy kernel inside the MTP prefill graph, passed
+its metadata gate. It uses the shared offload launcher, 32768 MiB, 20 vCPUs,
+IQ3_S/IQ4_NL and resident experts. This is a diagnostic, not native MTP serving.
+
+| Last source diagnostic boundary | Result |
+| --- | --- |
+| Strata token-ID pipe, no TCP, 64/16 C1 warmup plus 64/16 C1 request | 32 actual output IDs completed; zero expert file reads |
+| Full ModelOS MTP request gate / performance | Not run; parity paused for M5 |
