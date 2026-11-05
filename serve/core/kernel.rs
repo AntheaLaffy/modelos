@@ -211,6 +211,18 @@ pub unsafe extern "C" fn mos_poll(out: *mut Event) -> i32 {
     }
 }
 #[no_mangle]
+pub unsafe extern "C" fn mos_step_budget(tokens: u32, prefill: u32, decode: u32) -> i32 {
+    errno(service().configure_step_budget(StepBudget {
+        prefill_tokens: tokens,
+        prefill_batch: prefill as usize,
+        decode_batch: decode as usize,
+    }))
+}
+#[no_mangle]
+pub unsafe extern "C" fn mos_ready_work(out: *mut ReadyWork) {
+    out.write(service().ready_work());
+}
+#[no_mangle]
 pub unsafe extern "C" fn mos_cancel(session: u64, h: Handle) -> i32 {
     errno(service().cancel(session, h))
 }

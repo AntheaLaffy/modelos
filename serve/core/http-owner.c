@@ -201,7 +201,16 @@ static int poll_step(void)
 static int post_step(void)
 {
  if(mos_in_flight())return 0;
+ struct mos_ready_work ready;mos_ready_work(&ready);
+ if(mos_step_budget(ready.decode?128:OWNER_PROMPT,ready.decode?4:OWNER_BATCH,OWNER_BATCH))return -EINVAL;
  u64 start=component_timers?ktime_get_ns():0;int status=mos_submit();
+ /* Older Images have whole-prefill frames only. An unsupported metadata
+  * plan has accepted no GPU Op; retry one Request with its available frame.
+  * An uncertain submitted Op stays in flight and must never be retried. */
+ if(status==-EINVAL&&!mos_in_flight()&&ready.decode){
+  if(mos_step_budget(OWNER_PROMPT,1,OWNER_BATCH))return -EINVAL;
+  status=mos_submit();
+ }
  if(status>0&&start){
   u64 end=ktime_get_ns();max_post_ns=max(max_post_ns,end-start);
   if(finished_ns&&last_pending_ns)max_completion_to_post_bound_ns=max(max_completion_to_post_bound_ns,end-last_pending_ns);

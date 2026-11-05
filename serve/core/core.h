@@ -36,6 +36,9 @@ int mos_admit_batch(u64 session,u32 count,const struct mos_submission *items,u64
 int mos_advance(struct mos_event *event);
 int mos_submit(void);
 int mos_in_flight(void);
+struct mos_ready_work {u32 prefill,decode;};
+void mos_ready_work(struct mos_ready_work *out);
+int mos_step_budget(u32 prefill_tokens,u32 prefill_batch,u32 decode_batch);
 int mos_poll(struct mos_event *events);
 int mos_cancel(u64 session,struct mos_handle h);
 int mos_ack(u64 session,struct mos_handle h,u64 now);

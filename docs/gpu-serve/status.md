@@ -65,19 +65,38 @@ The helper spins when idle: host CPU cost rises from the earlier inline-owner
 This is a scheduling-bound improvement with a CPU-cost regression, not a
 throughput win. Helper parking/role changes remain part of M4/M5 integration.
 
-The chunk builder now keeps prefix/extend lengths in graph identity and
-obtains intermediate chunks through the production scheduler's budget. Its
-compiler gates only final chunks against the worker's first output token;
-intermediate sampler values are discarded by SGLang, while each complete
-captured request still passes the original-worker output gate. A coupled
-capture of chunk programs and B24/B48 is not qualified yet; runtime integration is pending. The parallel full-checkpoint retry also timed out; no capture speedup is established. The next input-selected B1/512 chunk diagnostic separates CUDA copy calls, scan/emission, fallback CPU scans and log I/O with monotonic counters (overlapping spans). It asks the existing CUDA copy API to read live RM-witnessed aliases that its allocation-query API rejects, retaining complete BAR fallback on rejection. References must match the exact existing profile; selection is by fixture shape, never measured responses. Full B24/B48 capture remains pending.
-The current Instance completion still advances by Image.prefill_quantum;
-per-round budgets must be latched with the in-flight Step and advance by the
-actual consumed length before dynamic chunk selection can be enabled.
+The B1 chunk builder passes its input-selected diagnostic: 128/128 B1 and
+512/128 B1 with 128-token chunks, guest-loopback HTTP/SSE with input IDs,
+without tokenization. All 12 captured output tokens match the original worker;
+its complete 128-token sequences remain the independent oracle. Five opaque
+programs include prefix lengths 128, 256 and 384. B24/B48 and the full family
+remain pending; this is not a serving-rate result.
+
+Thirty full-checkpoint observations give median 20.432 s: CUDA-copy calls
+0.435 s, DMA scan/emission 1.365 s, remaining CPU scan/emission 18.625 s,
+with log I/O 0.0018 s inside those spans. They overlap. Parallel BAR staging
+and CUDA reads of RM-witnessed aliases did not remove the capture bottleneck.
+No snapshot speedup is claimed.
+
+Core now latches the engine-selected prefill quantum with each Flight. The
+owner can change the next round's token and batch limits while that Flight
+runs, and queries current ready prefill/decode work. The generic adapter
+selects observed prefix frames and binds positions, sequence/extend lengths,
+prefix indptr/indices and KV output locations. GPU program bytes remain opaque.
+Fifteen object tests pass, including budget and batch-limit changes before an
+outstanding chunk fences, followed by cancellation and arena release.
+
+The compiled B1 image's source ID fixtures are not all reversible to text.
+A fresh untimed original production worker therefore obtains complete vectors
+for four preselected genuine ShareGPT inputs at B1 and 128-token chunking.
+The two native transports use those same vectors for 128/128 and 512/128 text
+TCP. Their short Poisson diagnostic repeats the two 128-token inputs, with
+prefix caching absent; it does not replace the final unique ShareGPT sweep.
+Native text TCP qualification is still pending.
 
 The owner builds a fresh Step from the current batch and selects captured
-entry points for that round. Generic chunking/prefix cache and B24/B48 captured
-buckets remain pending. RCU still receives a nonblocking quiescent-state report
+entry points for that round. Generic chunked execution awaits native text qualification; prefix cache and
+B24/B48 captured buckets remain pending. RCU still receives a nonblocking quiescent-state report
 until M4. The standard conformance tool ran on the accepted owner kernel; its
 local report is `/workspaces/serve/m1-http-r1/conformance.json`. This is a
 pre-M5 diagnostic milestone, not conformance of the complete Target OS.

@@ -7,12 +7,15 @@ HERE=Path(__file__).resolve().parent;REPO=HERE.parents[1];PYTHON='/workspaces/ve
 spec=importlib.util.spec_from_file_location('shared_guest',HERE/'guest.py');launcher=importlib.util.module_from_spec(spec);spec.loader.exec_module(launcher)
 def save(path,row):
  tmp=path.with_suffix('.next');tmp.write_text(json.dumps(row,indent=2)+'\n');tmp.replace(path)
+def oracle_module():
+ spec=importlib.util.spec_from_file_location('m1_worker_oracle',HERE/'owner-oracle.py');module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module);return module
 def execute(job):
  cfg=json.loads((job/'config.json').read_text());result=dict(pass_=False,diagnostic=True,variants=[]);client=None
  try:
+  if cfg.get('source_oracle'):oracle_module().execute(job,[cfg['owner'],cfg['threaded']])
   for mode in ['owner','threaded']:
    image=Path(cfg[mode]);run=job/mode;run.mkdir();owner=mode=='owner';b=json.loads((image/'binding.json').read_text())
-   save(run/'config.json',dict(image=str(image),owner=owner,idle_samples=5,open_config=str(job/'open-config.json'),loadgen=str(job/'loadgen')))
+   save(run/'config.json',dict(image=str(image),owner=owner,idle_samples=5,open_config=str(job/'open-config.json'),loadgen=str(job/'loadgen'),closed_shapes=cfg.get('closed_shapes')))
    (run/'tmp').mkdir();(run/'home').mkdir()
    env=dict(os.environ,TMPDIR=str(run/'tmp'),HOME=str(run/'home'),HF_HUB_OFFLINE='1',TRANSFORMERS_OFFLINE='1',TOKENIZERS_PARALLELISM='false');libs=Path(PYTHON).parents[1]/'lib/python3.12/site-packages';env['LD_LIBRARY_PATH']=str(libs/'torch/lib')+':'+str(libs/'nvidia/cu13/lib')
    with(run/'client.log').open('w')as log:
@@ -70,15 +73,23 @@ def submit(args):
   revision=subprocess.check_output(['git','rev-parse','HEAD'],cwd=REPO,text=True).strip();archive=subprocess.Popen(['git','archive',revision,'serve'],cwd=REPO,stdout=subprocess.PIPE)
   subprocess.run(['tar','-xf','-','-C',str(source)],stdin=archive.stdout,check=True);archive.stdout.close();assert archive.wait()==0
   shutil.copyfile('/workspaces/serve/loadgen/loadgen',job/'loadgen');(job/'loadgen').chmod(0o755)
-  shutil.copyfile('/workspaces/serve/async-owner-pair-r1/reference-corpus.jsonl',job/'reference-corpus.jsonl')
-  save(job/'open-config.json',dict(engine='modelos',protocol='sglang',model='perf',shape=args.open_shape,rate=32,duration_s=5,seed=20261105,corpus=str(job/'reference-corpus.jsonl'),diagnostic=True))
-  save(job/'config.json',dict(threaded=str(args.control.resolve()),owner=str(args.image.resolve()),revision=revision))
+  if not args.source_oracle:shutil.copyfile(args.reference_corpus or '/workspaces/serve/async-owner-pair-r1/reference-corpus.jsonl',job/'reference-corpus.jsonl')
+  save(job/'open-config.json',dict(engine='modelos',protocol='sglang',model='perf',shape=args.open_shape,rate=32,duration_s=5,seed=20261105,corpus=str(job/'reference-corpus.jsonl'),diagnostic=True,reference_scope='input-selected original-worker vectors, repeated; not the final unique-prompt sweep'if args.reference_corpus or args.source_oracle else'frozen ShareGPT diagnostic corpus'))
+  shapes=[list(map(int,s.split('/')))for s in args.closed_shapes]if args.closed_shapes else None
+  if shapes:assert all(len(s)==3 and min(s)>0 for s in shapes)
+  if args.source_oracle:
+   assert shapes==[[128,128,1],[512,128,1]],'The source oracle is for this input-selected B1 chunk diagnostic'
+   oracle_module().prepare(job)
+  save(job/'config.json',dict(threaded=str(args.control.resolve()),owner=str(args.image.resolve()),revision=revision,closed_shapes=shapes,source_oracle=args.source_oracle))
   with(job/'job.log').open('w')as log:child=subprocess.Popen([PYTHON,str(source/'serve/eval/owner.py'),'run',str(job)],cwd=source,stdin=subprocess.DEVNULL,stdout=log,stderr=subprocess.STDOUT,start_new_session=True,pass_fds=(guard.fileno(),))
   save(job/'queued.json',dict(pid=child.pid,marker=str(job/'done.json')));print(job/'done.json')
 if __name__=='__main__':
  p=argparse.ArgumentParser(description=__doc__);sub=p.add_subparsers(dest='action',required=True)
  q=sub.add_parser('submit');q.add_argument('--image',type=Path,required=True);q.add_argument('--control',type=Path,default=Path('/workspaces/serve/m1-gpu-step-r1/image'));q.add_argument('--output',type=Path,required=True)
  q.add_argument('--open-shape',choices=['128/128','mixed'],default='128/128')
+ q.add_argument('--closed-shapes',nargs='+',help='Input/output/batch triples for a capability-limited M1 diagnostic')
+ q.add_argument('--reference-corpus',type=Path,help='Input-selected source-worker diagnostic vectors; recorded as repeated, not a final sweep')
+ q.add_argument('--source-oracle',action='store_true',help='Acquire new original-worker text vectors before the B1 chunk diagnostic')
  q=sub.add_parser('run');q.add_argument('job',type=Path);args=p.parse_args()
  if args.action=='run':raise SystemExit(execute(args.job))
  try:submit(args)

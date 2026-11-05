@@ -25,7 +25,7 @@ try:
    item=dict(input_ids=ids,output_ids=tokens,text=row['text'][i]if batch>1 else row['text'])
    if 'output_text'in row:item['output_text']=row['output_text'][i]if batch>1 else row['output_text']
    cases.setdefault((len(ids),len(tokens),batch),[]).append(item)
- for shape in [(128,128,1),(128,128,16),(128,128,64),(64,1,1),(512,1,1)]:
+ for shape in map(tuple,cfg.get('closed_shapes')or[(128,128,1),(128,128,16),(128,128,64),(64,1,1),(512,1,1)]):
   input_len,output_len,batch=shape;result['stage']=f'{input_len}/{output_len} B{batch}';save(job/'progress.json',result);group=cases[shape];assert len(group)>=batch and len(group)%batch==0
   for start in range(0,len(group),batch):
    measure(base,group[start:start+batch],input_len,output_len,job/'gate.jsonl','M1-worker-gate');result['gate_tokens']+=batch*output_len

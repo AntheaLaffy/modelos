@@ -210,6 +210,15 @@ pub trait Engine {
     fn load(&mut self, image: &Image) -> Result<()>;
     fn reserve(&mut self, work: Work, prompt: &[u32], output: u32) -> Result<()>;
     fn run_batch(&mut self, phase: Phase, work: &[Work], output: &mut [u32]) -> Result<()>;
+    /// Metadata-only planning, before submission. Return a supported nonzero
+    /// quantum at most requested. Legacy adapters keep their initial quantum;
+    /// adapters that support chunking must explicitly implement replanning.
+    fn prefill_quantum(&mut self, requested: u32, initial: u32, _work: &[Work]) -> Result<u32> {
+        if requested != initial {
+            return Err(Error::Invalid);
+        }
+        Ok(initial)
+    }
     fn submit_batch(&mut self, phase: Phase, work: &[Work], output: &mut [u32]) -> Result<bool> {
         self.run_batch(phase, work, output)?;
         Ok(true)
@@ -263,6 +272,21 @@ struct Flight {
     first: usize,
     count: usize,
     complete: bool,
+    prefill_quantum: u32,
+}
+/// Owner-selected limits for the NEXT round; changing them cannot mutate a
+/// posted Step or its progress. Image bounds limit capacity, not serving policy.
+#[derive(Clone, Copy, Debug)]
+pub struct StepBudget {
+    pub prefill_tokens: u32,
+    pub prefill_batch: usize,
+    pub decode_batch: usize,
+}
+#[derive(Clone, Copy, Debug, Default)]
+#[repr(C)]
+pub struct ReadyWork {
+    pub prefill: u32,
+    pub decode: u32,
 }
 const EMPTY_WORK: Work = Work {
     handle: Handle {
@@ -285,6 +309,7 @@ pub struct Instance<E: Engine> {
     cursor: usize,
     last_phase: Option<Phase>,
     flight: Option<Flight>,
+    budget: StepBudget,
     activation: Option<u64>,
     batch: [Work; SLOTS],
     output: [u32; SLOTS],
@@ -351,6 +376,11 @@ impl<E: Engine> Instance<E> {
         core::ptr::addr_of_mut!((*storage).cursor).write(0);
         core::ptr::addr_of_mut!((*storage).last_phase).write(None);
         core::ptr::addr_of_mut!((*storage).flight).write(None);
+        core::ptr::addr_of_mut!((*storage).budget).write(StepBudget {
+            prefill_tokens: b.prefill_quantum,
+            prefill_batch: b.max_batch,
+            decode_batch: b.max_batch,
+        });
         core::ptr::addr_of_mut!((*storage).activation).write(None);
         let batch = core::ptr::addr_of_mut!((*storage).batch).cast::<Work>();
         let output = core::ptr::addr_of_mut!((*storage).output).cast::<u32>();
@@ -716,6 +746,43 @@ impl<E: Engine> Instance<E> {
     pub fn step_in_flight(&self) -> bool {
         self.flight.is_some()
     }
+    pub fn ready_work(&self) -> ReadyWork {
+        let mut ready = ReadyWork::default();
+        for r in self.requests.iter().flatten() {
+            if matches!(
+                r.state,
+                RequestState::Admitted | RequestState::Prefill | RequestState::Decode
+            ) {
+                if r.position < r.prompt {
+                    ready.prefill += 1;
+                } else {
+                    ready.decode += 1;
+                }
+            }
+        }
+        ready
+    }
+    /// Limits may be updated while a Step runs; only its successor sees them.
+    /// Clamp requested upper bounds to the Image's declared capacities.
+    pub fn configure_step_budget(&mut self, mut budget: StepBudget) -> Result<()> {
+        if !matches!(self.state, InstanceState::Ready | InstanceState::Quiescing)
+            || budget.prefill_tokens == 0
+            || budget.prefill_batch == 0
+            || budget.decode_batch == 0
+        {
+            return Err(Error::Invalid);
+        }
+        budget.prefill_tokens = budget.prefill_tokens.min(
+            self.image
+                .bounds
+                .max_prompt
+                .max(self.image.bounds.prefill_quantum),
+        );
+        budget.prefill_batch = budget.prefill_batch.min(self.image.bounds.max_batch);
+        budget.decode_batch = budget.decode_batch.min(self.image.bounds.max_batch);
+        self.budget = budget;
+        Ok(())
+    }
     fn quarantine_batch(&mut self, count: usize) -> Error {
         for w in &self.batch[..count] {
             self.requests[w.handle.slot as usize]
@@ -791,6 +858,11 @@ impl<E: Engine> Instance<E> {
             Phase::Decode
         };
         self.output.fill(u32::MAX);
+        let limit = if phase == Phase::Prefill {
+            self.budget.prefill_batch
+        } else {
+            self.budget.decode_batch
+        };
         let mut n = 0;
         for offset in 0..SLOTS {
             let i = (first + offset) % SLOTS;
@@ -800,7 +872,7 @@ impl<E: Engine> Instance<E> {
                 } else {
                     Phase::Decode
                 };
-                if p == phase && n < self.image.bounds.max_batch {
+                if p == phase && n < limit {
                     self.batch[n] = r.work();
                     n += 1;
                     self.requests[i].as_mut().unwrap().state = if p == Phase::Prefill {
@@ -821,11 +893,25 @@ impl<E: Engine> Instance<E> {
                 }
             }
         }
+        let quantum = if phase == Phase::Prefill {
+            let chosen = self.engine.prefill_quantum(
+                self.budget.prefill_tokens,
+                self.image.bounds.prefill_quantum,
+                &self.batch[..n],
+            )?;
+            if chosen == 0 || chosen > self.budget.prefill_tokens {
+                return Err(Error::Invalid);
+            }
+            chosen
+        } else {
+            0
+        };
         self.flight = Some(Flight {
             phase,
             first,
             count: n,
             complete: false,
+            prefill_quantum: quantum,
         });
         match self
             .engine
@@ -898,7 +984,7 @@ impl<E: Engine> Instance<E> {
             }
             r.position = if phase == Phase::Prefill {
                 r.position
-                    .saturating_add(self.image.bounds.prefill_quantum)
+                    .saturating_add(flight.prefill_quantum)
                     .min(r.prompt)
             } else {
                 r.position + 1

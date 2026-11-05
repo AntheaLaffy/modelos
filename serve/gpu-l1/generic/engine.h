@@ -55,8 +55,10 @@ static void generic_update(const struct generic_program *p,unsigned n)
 }
 
 static u32 generic_owner[GENERIC_SLOTS],generic_prompts[GENERIC_SLOTS][GENERIC_MAX_PROMPT];
+static unsigned generic_quantum=GENERIC_DEFAULT_QUANTUM;
 static NvU64 generic_values[GENERIC_MAX_TOKENS],generic_positions[GENERIC_MAX_TOKENS],generic_caches[GENERIC_MAX_TOKENS];
 static NvU64 generic_lengths[GENERIC_SLOTS],generic_rows[GENERIC_SLOTS],generic_offsets[GENERIC_SLOTS+1],generic_indices[GENERIC_SLOTS*GENERIC_SEQUENCE];
+static NvU64 generic_extends[GENERIC_SLOTS],generic_prefixes[GENERIC_SLOTS],generic_kv_offsets[GENERIC_SLOTS+1];
 static NvU32 generic_i32[GENERIC_SLOTS*GENERIC_SEQUENCE];
 static unsigned char generic_u8[GENERIC_SLOTS];
 static u64 generic_prefill_ns,generic_decode_ns,generic_calls[2][GENERIC_SLOTS+1];
@@ -86,15 +88,50 @@ static void generic_table_write(unsigned owner,unsigned position,unsigned count)
 {
  generic_copy(generic_pointer(&generic_table)+4ULL*((owner+1)*GENERIC_TABLE_STRIDE+position),generic_i32,count*4);
 }
-static const struct generic_program *generic_choose(unsigned phase,unsigned count,unsigned length)
+static const struct generic_program *generic_choose(unsigned phase,unsigned count,unsigned length,unsigned prefix)
 {
  const struct generic_program *best=NULL;
  for(unsigned i=0;i<ARRAY_SIZE(generic_programs);i++){
   const struct generic_program *p=&generic_programs[i];
-  if(p->phase!=phase||p->batch<count||(!phase&&p->tokens!=p->batch*length))continue;
+  if(p->phase!=phase||p->batch<count||(!phase&&(p->tokens!=p->batch*length||p->prefix!=prefix)))continue;
   if(!best||p->batch<best->batch)best=p;
  }
  return best;
+}
+static unsigned generic_chunk(unsigned position,unsigned remaining,unsigned upper)
+{
+ unsigned best=0;
+ for(unsigned i=0;i<ARRAY_SIZE(generic_programs);i++){
+  const struct generic_program *p=&generic_programs[i];unsigned length=p->tokens/p->batch;
+  if(!p->phase&&p->prefix==position&&length<=remaining&&length<=upper&&length>best)best=length;
+ }
+ return best;
+}
+static bool generic_can_finish(unsigned position,unsigned total)
+{
+ while(position<total){unsigned n=generic_chunk(position,total-position,GENERIC_DEFAULT_QUANTUM);if(!n)return false;position+=n;}
+ return true;
+}
+static unsigned generic_usable_chunk(unsigned position,unsigned remaining,unsigned upper)
+{
+ unsigned n=generic_chunk(position,remaining,upper);
+ while(n){if(generic_can_finish(position+n,position+remaining))return n;n=generic_chunk(position,remaining,n-1);}
+ return 0;
+}
+/* Core latches this result with the in-flight batch. Planning only selects
+ * captured programs; it cannot publish GPU work or retain the borrowed slice. */
+int mos_engine_prefill_quantum(u32 requested,u32 count,const struct mos_work *work)
+{
+ if(!requested||!count||count>GENERIC_BATCH)return -EINVAL;
+ unsigned chosen=requested;
+ for(unsigned i=0;i<count;){
+  if(work[i].position>=work[i].count)return -EINVAL;
+  unsigned remaining=work[i].count-work[i].position,length=min(remaining,chosen);
+  if(generic_choose(0,1,length,work[i].position)&&generic_can_finish(work[i].position+length,work[i].count)){i++;continue;}
+  unsigned smaller=generic_usable_chunk(work[i].position,remaining,length);if(!smaller)return -EINVAL;
+  chosen=smaller;i=0;
+ }
+ generic_quantum=chosen;return chosen;
 }
 static struct {
  const struct generic_program *program;
@@ -112,15 +149,15 @@ static int generic_start_submission(void)
 }
 static int generic_begin_program(unsigned phase,unsigned count,const struct mos_work *work)
 {
- unsigned length=phase?0:work[0].count,cursor=0;
- const struct generic_program *p=generic_choose(phase,count,length);
+ unsigned length=phase?0:min(work[0].count-work[0].position,generic_quantum),cursor=0;
+ const struct generic_program *p=generic_choose(phase,count,length,phase?0:work[0].position);
  if(!p)return -EINVAL;
  u64 prepared=generic_prepare(p);
  for(unsigned row=0;row<p->batch;row++){
   bool live=row<count;unsigned owner=live?work[row].handle.slot:0;
   if(live&&(owner>=GENERIC_SLOTS||generic_owner[owner]!=work[row].request))return -EINVAL;
-  unsigned position=live?work[row].position:0,seq=phase?position+1:length;
-  if(seq>GENERIC_SEQUENCE||(!phase&&live&&(position||work[row].count!=length)))return -EINVAL;
+  unsigned position=live?work[row].position:(phase?0:p->prefix),seq=phase?position+1:position+length;
+  if(seq>GENERIC_SEQUENCE||(!phase&&live&&(position!=p->prefix||min(work[row].count-position,generic_quantum)!=length)))return -EINVAL;
   generic_lengths[row]=seq;generic_rows[row]=live?owner+1:0;
   if(phase){
    generic_values[row]=live?work[row].token:0;generic_positions[row]=position;
@@ -129,16 +166,19 @@ static int generic_begin_program(unsigned phase,unsigned count,const struct mos_
    for(unsigned t=0;t<seq;t++)generic_indices[cursor++]=live?owner*GENERIC_SEQUENCE+t+1:0;
    if(live){generic_i32[0]=generic_caches[row];generic_table_write(owner,position,1);}
   }else{
+   generic_extends[row]=length;generic_prefixes[row]=position;generic_kv_offsets[row]=cursor;
+   for(unsigned t=0;t<position;t++)generic_indices[cursor++]=live?owner*GENERIC_SEQUENCE+t+1:0;
    for(unsigned t=0;t<length;t++){
-    unsigned at=row*length+t;generic_values[at]=live?generic_prompts[owner][t]:0;
-    generic_positions[at]=t;generic_caches[at]=live?owner*GENERIC_SEQUENCE+t+1:0;
+    unsigned at=row*length+t;generic_values[at]=live?generic_prompts[owner][position+t]:0;
+    generic_positions[at]=position+t;generic_caches[at]=live?owner*GENERIC_SEQUENCE+position+t+1:0;
     if(live)generic_i32[t]=generic_caches[at];
    }
-   if(live)generic_table_write(owner,0,length);
+   if(live)generic_table_write(owner,position,length);
    generic_offsets[row]=row*length;
   }
  }
  generic_offsets[p->batch]=phase?cursor:p->tokens;
+ generic_kv_offsets[p->batch]=cursor;
  unsigned n=phase?p->batch:p->tokens;
 #define WRITE(role,data,amount) do{if(generic_write(&p->inputs[role],data,amount))return -EINVAL;}while(0)
  WRITE(GENERIC_IDS,generic_values,n);WRITE(GENERIC_POSITIONS,generic_positions,n);
@@ -154,9 +194,10 @@ static int generic_begin_program(unsigned phase,unsigned count,const struct mos_
   for(unsigned row=0;row<p->batch;row++)generic_values[row]=GENERIC_STATIC_SPLITS?GENERIC_MAX_SPLITS:max(DIV_ROUND_UP(generic_lengths[row],chunk1),DIV_ROUND_UP(generic_lengths[row],chunk2));
   WRITE(GENERIC_SPLITS,generic_values,p->batch);generic_values[0]=minimum<maximum;WRITE(GENERIC_UNEVEN,generic_values,1);
  }else{
-  WRITE(GENERIC_EXTEND_LENGTHS,generic_lengths,p->batch);WRITE(GENERIC_EXTEND_OFFSETS,generic_offsets,p->batch);
+  WRITE(GENERIC_EXTEND_LENGTHS,generic_extends,p->batch);WRITE(GENERIC_EXTEND_OFFSETS,generic_offsets,p->batch);
   WRITE(GENERIC_QO,generic_offsets,p->batch+1);
-  memset(generic_values,0,(p->batch+1)*8);WRITE(GENERIC_PREFIX_LENGTHS,generic_values,p->batch);WRITE(GENERIC_INDPTR,generic_values,p->batch+1);
+  WRITE(GENERIC_PREFIX_LENGTHS,generic_prefixes,p->batch);WRITE(GENERIC_INDPTR,generic_kv_offsets,p->batch+1);
+  WRITE(GENERIC_INDICES,generic_indices,cursor);
  }
 #undef WRITE
  wmb();u64 start=ktime_get_ns();
@@ -205,7 +246,8 @@ int mos_engine_profile(u32 op,u64 *out)
 int mos_engine_reserve(const struct mos_work *w,const u32 *prompt)
 {
  unsigned owner=w->handle.slot;
- if(owner>=GENERIC_SLOTS||generic_owner[owner]||w->count>GENERIC_MAX_PROMPT||!generic_choose(0,1,w->count))return -EINVAL;
+ if(owner>=GENERIC_SLOTS||generic_owner[owner]||w->count>GENERIC_MAX_PROMPT)return -EINVAL;
+ if(!generic_can_finish(0,w->count))return -EINVAL;
  memcpy(generic_prompts[owner],prompt,w->count*4);generic_owner[owner]=w->request;return 0;
 }
 /* One Instance-private Task; request slots and captured inputs remain owned
@@ -218,8 +260,9 @@ static int generic_begin_group(void)
  unsigned remaining=generic_task_count-generic_task_done,n=remaining;
  const struct mos_work *work=generic_task_work+generic_task_done;
  if(!generic_task_phase){
-  n=1;while(n<remaining&&work[n].count==work[0].count)n++;
-  while(n&&!generic_choose(0,n,work[0].count))n--;
+  unsigned length=min(work[0].count-work[0].position,generic_quantum);
+  n=1;while(n<remaining&&work[n].position==work[0].position&&min(work[n].count-work[n].position,generic_quantum)==length)n++;
+  while(n&&!generic_choose(0,n,length,work[0].position))n--;
  }
  if(!n)return -EINVAL;
  generic_task_rows=n;

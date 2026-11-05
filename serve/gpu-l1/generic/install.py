@@ -38,7 +38,8 @@ def install(root):
         m=next(m for m in state['gpu_mappings']if m['va']<=value['va']and value['va']+value['bytes']<=m['va']+m['bytes'])
         width={'torch.int64':8,'torch.int32':4,'torch.bool':1}[value['dtype']]
         return '{%d,%d,%dULL,%d}'%(identities[m['memory']],width,m['offset']+value['va']-m['va'],value['bytes']//width)
-    maximum=max(p['tokens']//p['batch']for p in manifest['programs']if p['kind']=='prefill');sequence=maximum+128
+    quantum=max(p['tokens']//p['batch']for p in manifest['programs']if p['kind']=='prefill')
+    maximum=manifest.get('max_request_prompt',quantum);sequence=maximum+128
     config=manifest['programs'][0].get('attention_config',dict(max_splits=8,static_splits=False,cores=170,heads=16,kv_heads=8))
     assert all(p.get('attention_config',config)==config for p in manifest['programs'])
     all_slots=manifest['programs'][0]['slots'];table=slot_find(all_slots,['req_to_token'],['runner.req_to_token_pool','batch.req_to_token_pool'],True)
@@ -51,21 +52,27 @@ def install(root):
     lines=['/* Generated typed input layout, never GPU program bytes. */',
       '#define GENERIC_BATCH %d\n#define GENERIC_SLOTS %d\n#define GENERIC_MAX_PROMPT %d\n#define GENERIC_SEQUENCE %d\n#define GENERIC_MAX_TOKENS %d\n#define GENERIC_TABLE_STRIDE %d\n#define GENERIC_MAX_SPLITS %d\n#define GENERIC_STATIC_SPLITS %d'%(batch,slots,maximum,sequence,max(p['tokens']for p in manifest['programs']),table['stride'][0],config['max_splits'],config['static_splits']),
       'enum {'+','.join('GENERIC_'+r for r in ROLES)+',GENERIC_ROLES};',
+      '#define GENERIC_DEFAULT_QUANTUM %d'%quantum,
       'struct generic_slot {unsigned allocation,width;NvU64 offset;unsigned elements;};',
       'struct generic_reset {NvU64 va;unsigned char before[8];};',
-      'struct generic_program {unsigned phase,batch,tokens,first,count,reset_first,resets,patch_first,patches,resident,grouped;struct generic_slot output,device_output,inputs[GENERIC_ROLES];};',
+      'struct generic_program {unsigned phase,batch,tokens,first,count,reset_first,resets,patch_first,patches,resident,grouped,prefix;struct generic_slot output,device_output,inputs[GENERIC_ROLES];};',
       'struct generic_patch {unsigned submission,write,offset,bytes;};',
       'static const struct generic_slot generic_table='+bind(table)+';']
     resets=[];programs=[];patches=[]
     for p in manifest['programs']:
+        prefix=p.get('prefix_lengths')or[0]*p['batch']
+        assert len(set(prefix))==1,'A mixed-prefix frame needs a typed per-row program contract'
         inputs=[]
         for role,suffixes in ROLES.items():
             prefixes=['batch.']if p['kind']=='prefill'and role in ['IDS','POSITIONS','CACHES','LENGTHS','REQUESTS','EXTEND_LENGTHS','EXTEND_OFFSETS','PREFIX_LENGTHS']else['buffers.']if role in ['IDS','POSITIONS','CACHES','LENGTHS','REQUESTS']else['attention.','runner.attn_backend.']
-            value=slot_find(p['slots'],suffixes,prefixes,role in ['IDS','POSITIONS','CACHES','LENGTHS','REQUESTS']or(p['kind']=='decode'and role in ['INDPTR','INDICES','SPLITS']))
+            if p['kind']=='prefill'and role in ['INDPTR','INDICES','QO']:
+                prefixes=['runner.attn_backend.forward_metadata.','runner.attn_backend.']
+                if role=='INDICES':suffixes=['kv_indices']
+            value=slot_find(p['slots'],suffixes,prefixes,role in ['IDS','POSITIONS','CACHES','LENGTHS','REQUESTS']or(p['kind']=='decode'and role in ['INDPTR','INDICES','SPLITS'])or(any(prefix)and role in ['INDPTR','INDICES','PREFIX_LENGTHS','EXTEND_LENGTHS','EXTEND_OFFSETS','QO']))
             inputs.append(bind(value))
         first=len(resets);resets+=p['resets']
         patch_first=len(patches);patches+=p.get('resident_updates',[])
-        programs.append('{%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%s,%s,{%s}}'%(p['kind']=='decode',p['batch'],p['tokens'],p['first'],p['count'],first,len(p['resets']),patch_first,len(patches)-patch_first,bool(p.get('joined_graph')),bool(p.get('grouped')),bind(p['output']),bind(p.get('device_output',p['output'])),','.join(inputs)))
+        programs.append('{%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%s,%s,{%s}}'%(p['kind']=='decode',p['batch'],p['tokens'],p['first'],p['count'],first,len(p['resets']),patch_first,len(patches)-patch_first,bool(p.get('joined_graph')),bool(p.get('grouped')),prefix[0],bind(p['output']),bind(p.get('device_output',p['output'])),','.join(inputs)))
     lines+=['static const struct generic_reset generic_resets[]={'+','.join('{%dULL,{%s}}'%(r['va'],','.join(map(str,bytes.fromhex(r['before']))))for r in resets)+'};',
             'static const struct generic_patch generic_patches[]={'+','.join('{%d,%d,%d,%d}'%(p['submission'],p['write'],p['offset'],p['bytes'])for p in patches)+'};',
             'static const struct generic_program generic_programs[]={'+','.join(programs)+'};']
@@ -90,6 +97,7 @@ def install(root):
     bridge=core/'core/kernel.rs';text=bridge.read_text().replace('phase: u32, w: *const Work','phase: u32, count: u32, w: *const Work').replace('w.len() != 1','w.is_empty() || w.len() > %d'%batch).replace('mos_engine_batch(p as u32, w.as_ptr()','mos_engine_batch(p as u32, w.len() as u32, w.as_ptr()')
     shutil.copyfile(HERE/'gpu-step.rs',core/'core/gpu-step.rs')
     text=text.replace('mod objects;', 'mod objects;\n#[path = "src/memory.rs"]\nmod memory;\n#[path = "src/step.rs"]\nmod step;').replace('struct Gpu;', 'include!("gpu-step.rs");').replace('        Gpu,', '        Gpu::new(),')
+    text=text.replace('    fn release(&mut self, w: Work)', '    fn prefill_quantum(&mut self, requested:u32, _initial:u32, work:&[Work]) -> Result<u32> {\n        extern "C" {fn mos_engine_prefill_quantum(requested:u32,count:u32,work:*const Work)->i32;}\n        let n=unsafe {mos_engine_prefill_quantum(requested,work.len() as u32,work.as_ptr())};\n        if n<=0 {Err(Error::Invalid)} else {Ok(n as u32)}\n    }\n    fn release(&mut self, w: Work)')
     text=text.replace('    fn release(&mut self, w: Work)', '    fn submit_batch(&mut self, phase: Phase, work: &[Work], output: &mut [u32]) -> Result<bool> {\n        extern "C" { fn mos_engine_async() -> i32; }\n        if unsafe { mos_engine_async() } == 0 { self.run_batch(phase, work, output)?; return Ok(true); }\n        self.post_gpu(phase, work)\n    }\n    fn poll_batch(&mut self, output: &mut [u32]) -> Result<bool> {\n        self.poll_gpu(output)\n    }\n    fn release(&mut self, w: Work)')
     start=text.index('        Ok(1) => {');end=text.index('        Err(e) =>',start);text=text[:start]+'        Ok(n) => {for i in 0..n {out.add(i).write(events[i].unwrap());} n as i32},\n'+text[end:];bridge.write_text(text)
     header=core/'core.h';header.write_text(header.read_text().replace('mos_engine_batch(u32 phase,const','mos_engine_batch(u32 phase,u32 count,const'))
@@ -105,6 +113,9 @@ def install(root):
         component=Path(os.environ.get('MODELOS_TEXT_SOURCE',str(REPO/'serve/cpu-text'))).resolve()
         for name in ['kernel-platform.c','bridge.h','http-service.h']:shutil.copyfile(component/name,core/name)
         object_source=core/'text-aot.bin';object_source.unlink(missing_ok=True);object_source.symlink_to(runtime/'text-aot.o')
+        # Rebinding a symlink to an older immutable component does not make
+        # Kbuild's timestamp dependency newer. Recopy the selected component.
+        (out/'init/modelos_serve/text_aot.o').unlink(missing_ok=True)
         (core/'text-asset.h').write_text('#define MODELOS_TEXT_ASSET_PHYS 0x300000000ULL\n#define MODELOS_TEXT_ASSET_BYTES %dULL\n'%asset.stat().st_size)
         with (core/'Makefile').open('a')as makefile:
             makefile.write('obj-y += kernel-platform.o text_aot.o\nquiet_cmd_text_aot = AOT $@\n      cmd_text_aot = cp $(src)/text-aot.bin $@\n$(obj)/text_aot.o: $(src)/text-aot.bin FORCE\n\t$(call if_changed,text_aot)\ntargets += text_aot.o\n')
@@ -137,7 +148,7 @@ def install(root):
     def digest(path):
         with path.open('rb')as f:return list(hashlib.file_digest(f,'sha256').digest())
     weights=digest(root/'memory.bin');code=digest(root/'state-data.h')
-    (core/'core/image.rs').write_text(f'const IMAGE_ID:Identity=Identity{{weights:{weights},code:{code},layout:3,platform:120,adapter:2}};\n'+f'const IMAGE_BOUNDS:Envelope=Envelope{{host:24<<30,device:30<<30,weights_host:12<<30,weights_device:12<<30,request_host:1<<20,request_device:1<<27,max_prompt:{maximum},max_output:128,max_sequence:{sequence},vocab:151936,max_batch:{batch},prefill_quantum:{maximum}}};\n')
+    (core/'core/image.rs').write_text(f'const IMAGE_ID:Identity=Identity{{weights:{weights},code:{code},layout:3,platform:120,adapter:2}};\n'+f'const IMAGE_BOUNDS:Envelope=Envelope{{host:24<<30,device:30<<30,weights_host:12<<30,weights_device:12<<30,request_host:1<<20,request_device:1<<27,max_prompt:{maximum},max_output:128,max_sequence:{sequence},vocab:151936,max_batch:{batch},prefill_quantum:{quantum}}};\n')
     manifest.update(provider='generic-restore',admission='continuous',atomic_batch_admission=True,accounting=True,reserved_bytes=(manifest['payload_bytes']+4095)//4096*4096,data_phys=0x100000000,snapshot=str(root),source=str(root/'capture'),memory_sha256=bytes(weights).hex(),modules_sha256=bytes(code).hex())
     # Rebuilding the CPU runtime must retain the image's text service boundary.
     if (root/'text-reference.json').exists():manifest['text_reference']=str(root/'text-reference.json')

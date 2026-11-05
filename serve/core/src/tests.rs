@@ -4,6 +4,9 @@ struct Cpu {
     copies: [u32; 4],
 }
 impl Engine for Cpu {
+    fn prefill_quantum(&mut self, requested: u32, _: u32, _: &[Work]) -> Result<u32> {
+        Ok(requested)
+    }
     fn load(&mut self, _: &Image) -> Result<()> {
         Ok(())
     }
@@ -150,7 +153,12 @@ fn reject_before_live_allocation() {
 #[test]
 fn prefill_chunks_yield_to_admitted_decode_deadlines() {
     let mut c = instance(Policy::Deadline, 1);
-    c.image.bounds.prefill_quantum = 4;
+    c.configure_step_budget(StepBudget {
+        prefill_tokens: 4,
+        prefill_batch: 1,
+        decode_batch: 1,
+    })
+    .unwrap();
     let mut events = [None; SLOTS];
     let short = c.admit(admission(1, 1), &[1; 4]).unwrap();
     let long = c.admit(admission(2, 1000), &[1; 16]).unwrap();
@@ -300,8 +308,12 @@ struct Delayed {
     polls: u32,
     fail_poll: bool,
     values: [u32; SLOTS],
+    prefill_cap: u32,
 }
 impl Engine for Delayed {
+    fn prefill_quantum(&mut self, requested: u32, _: u32, _: &[Work]) -> Result<u32> {
+        Ok(requested.min(self.prefill_cap))
+    }
     fn load(&mut self, _: &Image) -> Result<()> {
         Ok(())
     }
@@ -358,10 +370,52 @@ fn delayed() -> Instance<Delayed> {
             polls: 2,
             fail_poll: false,
             values: [0; SLOTS],
+            prefill_cap: u32::MAX,
         },
         Policy::Deadline,
     )
     .unwrap()
+}
+#[test]
+fn a_posted_chunk_keeps_its_consumed_budget_while_the_owner_replans() {
+    let mut c = delayed();
+    let mut events = [None; SLOTS];
+    let first = c.admit(admission(1, 10), &[1; 12]).unwrap();
+    let second = c.admit(admission(2, 10), &[2; 12]).unwrap();
+    c.engine.prefill_cap = 3;
+    c.configure_step_budget(StepBudget {
+        prefill_tokens: 8,
+        prefill_batch: 1,
+        decode_batch: 2,
+    })
+    .unwrap();
+    assert_eq!(c.ready_work().prefill, 2);
+    c.submit_step().unwrap();
+    // These limits belong to the successor, not the outstanding descriptor.
+    c.configure_step_budget(StepBudget {
+        prefill_tokens: 6,
+        prefill_batch: 2,
+        decode_batch: 2,
+    })
+    .unwrap();
+    for _ in 0..2 {
+        assert_eq!(c.poll_step(&mut events), Ok(None));
+    }
+    assert_eq!(c.poll_step(&mut events), Ok(Some(0)));
+    assert_eq!(c.requests[first.slot as usize].unwrap().position, 3);
+    assert_eq!(c.requests[second.slot as usize].unwrap().position, 0);
+    c.engine.prefill_cap = 6;
+    c.submit_step().unwrap();
+    assert_eq!(c.poll_step(&mut events), Ok(Some(0)));
+    assert_eq!(c.requests[first.slot as usize].unwrap().position, 9);
+    assert_eq!(c.requests[second.slot as usize].unwrap().position, 6);
+    for h in [first, second] {
+        c.cancel(1, h).unwrap();
+        assert_eq!(c.poll_step(&mut events), Ok(Some(1)));
+        assert!(events[0].unwrap().cancelled);
+        c.acknowledge(1, h, 1).unwrap();
+    }
+    assert_eq!(c.accounting().live, 0);
 }
 #[test]
 fn async_cancel_waits_for_the_entire_step_fence() {
