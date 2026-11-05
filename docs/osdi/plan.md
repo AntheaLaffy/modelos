@@ -95,6 +95,8 @@ One figure or table per evaluation question, each from section 2's definitions.
 
 ## 6. Work order
 
+**Now: merge into one (quotes 105 and 106).** Every lane stopped on 2026-11-05 at 20:47 UTC and handed over its branches. One lane merges: one image with RM-free bring-up, the owner loop with HTTP and tokenizer, polled TCP, model-object memory and changeable core roles; then one test framework and one runner, with the superseded variants removed. Until that merge passes, no other development runs. Afterwards every milestone continues on that one system only.
+
 **First the system design (quotes 98 and 99).** Milestones M1 to M5 are in the Target OS section of the design.
 
 | Milestone | Lane | Job |
