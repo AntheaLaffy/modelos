@@ -1,0 +1,16 @@
+{
+  "boot_ready_wall_s": 0.11273482600518037,
+  "first_http_wall_s": null,
+  "token_check": "not run: boot-only checkpoint",
+  "idle_interval_s": 1,
+  "idle_vcpu_ticks": {
+    "0": 0,
+    "1": 0,
+    "2": 0,
+    "3": 0
+  },
+  "host_clock_ticks": 100,
+  "nmi_print_halt_cores": 4,
+  "transport": "none at boot-only checkpoint",
+  "gpu": false
+}

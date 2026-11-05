@@ -6,24 +6,26 @@ A present symbol is certain. An absent symbol means **gone or inlined under LTO*
 
 | Date / image | Text bytes | RM | tokenizer | service | net | sched and tasks | softirq/timers/RCU/workqueues | mm | fs | boot | unclassified | padding_or_unsized |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| 2026-11-05 native-2026-11-05 | 12475068 | 2891429 | 4927412 | 18480 | 354837 | 40283 | 68579 | 53278 | 490 | 64170 | 1730994 | 2325116 |
+| 2026-11-05 native-2026-11-05 | 12475068 | 2864922 | 4927412 | 18480 | 354837 | 43267 | 70215 | 60762 | 490 | 67189 | 1742378 | 2325116 |
+| 2026-11-05 role-boot | 3350 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 762 | 1763 | 825 |
 
-| Symbol | native-2026-11-05 |
-|---|---|
-| `__schedule` | present |
-| `pick_next_task_fair` | present |
-| `copy_process` | present |
-| `kthread_create_on_node` | present |
-| `queue_work_on` | present |
-| `__do_softirq` | present |
-| `rcu_core` | present |
-| `hrtimer_interrupt` | gone or inlined (LTO) |
-| `kmem_cache_alloc_noprof` | present |
-| `__alloc_pages_noprof` | present |
-| `vmap` | present |
-| `tcp_v4_rcv` | present |
-| `net_rx_action` | present |
+| Symbol | native-2026-11-05 | role-boot |
+|---|---|---|
+| `__schedule` | present | gone or inlined (LTO) |
+| `pick_next_task_fair` | present | gone or inlined (LTO) |
+| `copy_process` | present | gone or inlined (LTO) |
+| `kthread_create_on_node` | present | gone or inlined (LTO) |
+| `queue_work_on` | present | gone or inlined (LTO) |
+| `__do_softirq` | present | gone or inlined (LTO) |
+| `rcu_core` | present | gone or inlined (LTO) |
+| `hrtimer_interrupt` | gone or inlined (LTO) | gone or inlined (LTO) |
+| `kmem_cache_alloc_noprof` | present | gone or inlined (LTO) |
+| `__alloc_pages_noprof` | present | gone or inlined (LTO) |
+| `vmap` | present | gone or inlined (LTO) |
+| `tcp_v4_rcv` | present | gone or inlined (LTO) |
+| `net_rx_action` | present | gone or inlined (LTO) |
 
 Image identities:
 
 - native-2026-11-05: `/workspaces/hw/eval-image/native/vmlinux`; SHA-256 `c4e92445a215294204f4438c352dc84887e53f2edc8926666296aa9e8ed2658f`.
+- role-boot: `/workspaces/trim/build/vmlinux`; SHA-256 `c67c0979da9e88ad341a3e9a771ecfd90f5553542a8af387c88b2ddb2929e53f`.

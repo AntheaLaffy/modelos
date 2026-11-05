@@ -14,7 +14,7 @@ from pathlib import Path
 
 CHECK = '__schedule pick_next_task_fair copy_process kthread_create_on_node queue_work_on __do_softirq rcu_core hrtimer_interrupt kmem_cache_alloc_noprof __alloc_pages_noprof vmap tcp_v4_rcv net_rx_action'.split()
 RULES = {
-    'RM': r'(?:^(?:_*(?:nv|rm|Rm|os[A-Z_]|port|k[a-z]+[A-Z_]|obj|hal|gsp|rpc|gpu|memmgr|memdesc|ucode|threadState|tls|prb|ioc|cl\d|engine|subdevice|deviceCtrl|regRead|regWrite|libspdm|spdm|finn|pma|dma[A-Z]|vidmem|virtmem|sysmem|mem[A-Z]|memory|heap[A-Z]|libos|util[A-Z]|embeddedParam|confCompute|fbsr|vaspace|gvaspace|dispcmn|p2papi|clires|cl[A-Z]|getNbsi|dwarfParse|mmu[A-Z])))|(?:_(?:IMPL|[A-Z]{2,}[0-9]{2,})\b)',
+    'RM': r'(?:^(?:_*(?:nv|rm|Rm|os[A-Z_]|port|k[a-z]+[A-Z]|obj|hal|gsp|rpc|gpu|memmgr|memdesc|ucode|threadState|tls|prb|ioc|cl\d|engine|subdevice|deviceCtrl|regRead|regWrite|libspdm|spdm|finn|pma|dma[A-Z]|vidmem|virtmem|sysmem|mem[A-Z]|memory|heap[A-Z]|libos|util[A-Z]|embeddedParam|confCompute|fbsr|vaspace|gvaspace|dispcmn|p2papi|clires|cl[A-Z]|getNbsi|dwarfParse|mmu[A-Z])))|(?:_(?:IMPL|[A-Z]{2,}[0-9]{2,})\b)',
     'tokenizer': r'^(?:w2c_|wasm|Z_|mos_text_|text_dispatch|text_invoke)',
     'service': r'^(?:mos_|modelos_|strata_|http_|socket_(?:read|write|close)|backend_connect|wire_|chunk$|json_response|read_all|write_all)',
     'net': r'^(?:tcp|udp|ip_|ip[46]|inet|net|__net|skb|__skb|sock|sk_|__sk|eth|dev_(?:queue|hard|forward|close|open|activate|deactivate)|virtnet|virtio_net|napi|gro_|gso_|dst_|neigh|arp_|icmp|rtnl|rtnetlink|loopback)',

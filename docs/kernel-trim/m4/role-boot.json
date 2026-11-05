@@ -1,0 +1,108 @@
+{
+  "date": "2026-11-05",
+  "label": "role-boot",
+  "vmlinux": "/workspaces/trim/build/vmlinux",
+  "system_map": "/workspaces/trim/build/System.map",
+  "sha256": "c67c0979da9e88ad341a3e9a771ecfd90f5553542a8af387c88b2ddb2929e53f",
+  "system_map_sha256": "1768b4babf482ff999bb74a76f2ceff03383cb7a4fe5d48558be7d8dd593c711",
+  "method": "Executable SHF_EXECINSTR section bytes, interval union of nm sized text/weak symbols; exclusive name heuristics; padding/unsized and unclassified explicit. Includes boot/init text. Not source ownership; inlining crosses groups.",
+  "executable_sections": {
+    ".text": 3350
+  },
+  "text_bytes": 3350,
+  "subsystem_bytes": {
+    "RM": 0,
+    "tokenizer": 0,
+    "service": 0,
+    "net": 0,
+    "sched and tasks": 0,
+    "softirq/timers/RCU/workqueues": 0,
+    "mm": 0,
+    "fs": 0,
+    "boot": 762,
+    "unclassified": 1763,
+    "padding_or_unsized": 825
+  },
+  "alias_classification_conflicts": [],
+  "symbols": {
+    "__schedule": {
+      "status": "absent: gone or inlined (LTO)",
+      "matches": [],
+      "in_elf": false,
+      "in_system_map": false
+    },
+    "pick_next_task_fair": {
+      "status": "absent: gone or inlined (LTO)",
+      "matches": [],
+      "in_elf": false,
+      "in_system_map": false
+    },
+    "copy_process": {
+      "status": "absent: gone or inlined (LTO)",
+      "matches": [],
+      "in_elf": false,
+      "in_system_map": false
+    },
+    "kthread_create_on_node": {
+      "status": "absent: gone or inlined (LTO)",
+      "matches": [],
+      "in_elf": false,
+      "in_system_map": false
+    },
+    "queue_work_on": {
+      "status": "absent: gone or inlined (LTO)",
+      "matches": [],
+      "in_elf": false,
+      "in_system_map": false
+    },
+    "__do_softirq": {
+      "status": "absent: gone or inlined (LTO)",
+      "matches": [],
+      "in_elf": false,
+      "in_system_map": false
+    },
+    "rcu_core": {
+      "status": "absent: gone or inlined (LTO)",
+      "matches": [],
+      "in_elf": false,
+      "in_system_map": false
+    },
+    "hrtimer_interrupt": {
+      "status": "absent: gone or inlined (LTO)",
+      "matches": [],
+      "in_elf": false,
+      "in_system_map": false
+    },
+    "kmem_cache_alloc_noprof": {
+      "status": "absent: gone or inlined (LTO)",
+      "matches": [],
+      "in_elf": false,
+      "in_system_map": false
+    },
+    "__alloc_pages_noprof": {
+      "status": "absent: gone or inlined (LTO)",
+      "matches": [],
+      "in_elf": false,
+      "in_system_map": false
+    },
+    "vmap": {
+      "status": "absent: gone or inlined (LTO)",
+      "matches": [],
+      "in_elf": false,
+      "in_system_map": false
+    },
+    "tcp_v4_rcv": {
+      "status": "absent: gone or inlined (LTO)",
+      "matches": [],
+      "in_elf": false,
+      "in_system_map": false
+    },
+    "net_rx_action": {
+      "status": "absent: gone or inlined (LTO)",
+      "matches": [],
+      "in_elf": false,
+      "in_system_map": false
+    }
+  },
+  "symbol_sets_disagree": []
+}
