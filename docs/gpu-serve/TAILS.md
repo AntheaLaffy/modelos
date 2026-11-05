@@ -43,3 +43,18 @@ seventeen follow the load matrix. GPU/CPU power and link states are uncontrolled
 no device query occurs during the idle interval. This is a median and spread,
 not an idle P99.9 estimate. Neither this table nor differing HTTP admission
 implementations establishes an OS advantage.
+
+The frozen-component saturation retry reduces Linux mismatches to eight,
+all in 128/128 at 192 req/s; mixed saturation is token-exact. ModelOS again
+has zero mismatches. Inspection finds a text-owner lifetime error: terminal
+serialization frees a slot, then HTTP cleanup frees that same numeric ID
+a second time after a new owner may have reused it. The actual production
+text library reproduces that interleaving with one slot. Slot release now
+belongs only to HTTP cleanup. The same fix is being qualified on both systems;
+no response-based corpus exclusion is added.
+
+The next paired run also uses existing service/GPU/gateway counters for isolated
+128/1 requests after five-second idle intervals. Ten samples each with and
+without a preceding CPU-only HTTP GET distinguish the host wake path from the
+backend; an immediately warm request supplies a paired comparison. These
+instrumented first-token probes have a separate 1/1 gate, not a 128-token gate.

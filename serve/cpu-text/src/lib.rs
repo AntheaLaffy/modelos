@@ -159,7 +159,10 @@ pub unsafe extern "C" fn mos_text_http_event(id: u32, op: u32, value: u32, outpu
     std::ptr::copy_nonoverlapping(b"data: ".as_ptr(),output,6);
     std::ptr::copy_nonoverlapping(json.as_ptr(),output.add(6),json.len());
     std::ptr::copy_nonoverlapping(b"\n\n".as_ptr(),output.add(6+json.len()),2);
-    if op == 17 { requests[slot] = None; if PROFILE_ENABLED.load(std::sync::atomic::Ordering::Relaxed) { PROFILE.lock().unwrap()[3] += 1; } }
+    // The HTTP owner still has to publish this terminal event and run cleanup.
+    // Releasing here lets another owner reuse the ID before the old owner's
+    // drop call, which would erase the new request. Only http_drop releases it.
+    if op == 17 && PROFILE_ENABLED.load(std::sync::atomic::Ordering::Relaxed) { PROFILE.lock().unwrap()[3] += 1; }
     account(2, start); (json.len()+8) as i32
 }
 #[no_mangle]

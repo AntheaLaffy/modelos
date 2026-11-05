@@ -60,3 +60,9 @@ The native gateway listens on guest port 8000. The compiler guest's existing
 SGLang HTTP process keeps that port, so the same-component Linux gateway uses
 8001; the same benchmark client reaches each through its explicit host forward.
 Both forward to their unchanged Rust binary service on 7373.
+
+HTTP request IDs remain owned through terminal SSE publication. Only the HTTP
+owner's final cleanup releases the text slot; terminal serialization does not.
+`http-lifetime.py LIBRARY TOKENIZER_JSON` exercises the terminal/write/cleanup
+interleaving against the actual production AOT library with one slot. This is
+a CPU-only lifetime regression, not a GPU serving or throughput result.

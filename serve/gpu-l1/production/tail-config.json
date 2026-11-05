@@ -17,7 +17,7 @@
     "1024/1": 0.12
   },
   "seed": 20261104,
-  "requalify_reference": true,
+  "requalify_reference": false,
   "oracle_repeats": 3,
   "oracle_requests": 2048,
   "oracle_rates": [
@@ -29,5 +29,6 @@
     "128/128",
     "mixed"
   ],
-  "idle_samples": 20
+  "idle_samples": 20,
+  "idle_accounting_samples": 10
 }

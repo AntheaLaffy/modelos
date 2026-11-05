@@ -99,7 +99,8 @@ def install(root):
     if text_runtime:
         runtime=Path(text_runtime).resolve();assert (runtime/'text-aot.o').is_file()
         asset=Path('/workspaces/models/qwen3-0.6b/hf/tokenizer.json')
-        for name in ['kernel-platform.c','bridge.h','http-service.h']:shutil.copyfile(REPO/'serve/cpu-text'/name,core/name)
+        component=Path(os.environ.get('MODELOS_TEXT_SOURCE',str(REPO/'serve/cpu-text'))).resolve()
+        for name in ['kernel-platform.c','bridge.h','http-service.h']:shutil.copyfile(component/name,core/name)
         object_source=core/'text-aot.bin';object_source.unlink(missing_ok=True);object_source.symlink_to(runtime/'text-aot.o')
         (core/'text-asset.h').write_text('#define MODELOS_TEXT_ASSET_PHYS 0x300000000ULL\n#define MODELOS_TEXT_ASSET_BYTES %dULL\n'%asset.stat().st_size)
         with (core/'Makefile').open('a')as makefile:

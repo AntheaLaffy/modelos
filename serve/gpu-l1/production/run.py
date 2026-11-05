@@ -236,7 +236,19 @@ async def suite():
    if devices()[DEVICES[0]]['vendor']=='0xffff':
     stop_gpu(run,'open-loop text tails');raise RuntimeError('GPU config vendor 0xffff during tails')
   try:
-   result['tails']=await tail_run('http://127.0.0.1:'+str(text_port),a.tail_reference,a.tail_config,run,health)
+   async def idle_account(operation):
+    import requests
+    url='http://127.0.0.1:'+str(text_port)
+    def get(path):
+     response=requests.get(url+path,timeout=30);response.raise_for_status();return response.json()
+    if operation=='host-touch':
+     start=time.perf_counter();await asyncio.to_thread(get,'/model_info');return(time.perf_counter()-start)*1000
+    if operation=='begin':
+     await profile_control(8,1);await asyncio.to_thread(get,'/modelos_gateway_profile?op=1');return
+    assert operation=='end'
+    counters=await profile_control(7);await profile_control(8,0)
+    counters['gateway']=await asyncio.to_thread(get,'/modelos_gateway_profile?op=0');return counters
+   result['tails']=await tail_run('http://127.0.0.1:'+str(text_port),a.tail_reference,a.tail_config,run,health,idle_account)
    result['gate_tokens']=result['tails']['gate_tokens'];result['tail_token_gate_pass']=result['tails']['token_gate_pass']
   finally:
    for _ in range(100):

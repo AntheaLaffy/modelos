@@ -82,7 +82,7 @@ def summarize(records,window,config):
                 row[name+'_'+suffix+'_ms']=None if value is None or math.isinf(value)else value*1000
     return row
 
-async def run(url,reference,config_path,destination,health):
+async def run(url,reference,config_path,destination,health,account=None):
     config=json.loads(Path(config_path).read_text());assert config['repeats']>=3
     groups=corpus(reference);client=Client(config['request_timeout_seconds']);destination=Path(destination)
     result=dict(config=config,rows=[],idle=[],boundary='SGLang native async client, HTTP/SSE TCP text; server tokenization/detokenization; warm engine, cold restore excluded',corpus='existing ShareGPT cross-bucket-stable subset',unique_texts={k:len(v)for k,v in groups.items()},batch='continuous adaptive B1/2/4/8/16/32/64',ttft='scheduled arrival to first observed token; submission TTFT and dispatch lag also retained',tbt='individual observed token SSE gaps; no division of coalesced chunks',slo='scheduled TTFT <= %.0f ms and every observed TBT <= %.0f ms'%(config['ttft_slo_ms'],config['tbt_slo_ms']),ttft_failures='requests without any first token carry infinite TTFT; JSON null quantile means censored/infinite',goodput_window='half-open scheduled Poisson arrival window; responses drained afterwards',gate_tokens=0)
@@ -130,6 +130,27 @@ async def run(url,reference,config_path,destination,health):
             case=groups['128/128'][sample%len(groups['128/128'])]
             idle=await client.request(url,case,time.perf_counter());assert idle['complete'],('idle token gate',idle)
             result['gate_tokens']+=len(idle['output_ids']);result['idle'].append(dict(repeat=sample,idle_seconds=config['idle_seconds'],ttft_ms=idle['ttft_seconds']*1000,tbt_max_ms=max(idle['tbt_seconds'],default=0)*1000))
+        if config.get('idle_accounting_samples'):
+            assert account is not None
+            from tokenizers import Tokenizer
+            tokenizer=Tokenizer.from_file('/workspaces/models/qwen3-0.6b/hf/tokenizer.json')
+            result['idle_accounting']=[]
+            for mode in ['idle','host-touch']:
+                for sample in range(config['idle_accounting_samples']):
+                    case=dict(groups['128/128'][sample%len(groups['128/128'])]);case['output_ids']=case['output_ids'][:1]
+                    case['output_text']=tokenizer.decode(case['output_ids'],skip_special_tokens=True);case['shape']='128/1'
+                    await health('idle accounting '+mode+' '+str(sample));await account('begin');await asyncio.sleep(config['idle_seconds'])
+                    touch=await account('host-touch')if mode=='host-touch'else None
+                    observed=await client.request(url,case,time.perf_counter());counters=await account('end')
+                    assert observed['complete']and observed['exact_single_token_events'],('idle accounting token gate',observed)
+                    assert counters['prefill_calls']==1 and counters['decode_calls']==0,counters
+                    result['gate_tokens']+=1
+                    row=dict(mode=mode,sample=sample,idle_seconds=config['idle_seconds'],shape='128/1',ttft_ms=observed['ttft_seconds']*1000,host_touch_ms=touch,counters=counters,token_gate='1/1')
+                    await account('begin');warm=await client.request(url,case,time.perf_counter());warm_counters=await account('end')
+                    assert warm['complete']and warm['exact_single_token_events'],('warm accounting token gate',warm)
+                    result['gate_tokens']+=1;row.update(warm_ttft_ms=warm['ttft_seconds']*1000,warm_counters=warm_counters)
+                    result['idle_accounting'].append(row)
+                    (destination/'tail-progress.json').write_text(json.dumps(result,indent=2)+'\n')
         result['token_gate_pass']=not any(row['token_mismatches']for row in result['rows'])
         result['token_mismatches']=sum(row['token_mismatches']for row in result['rows'])
         result['measurement_complete']=True
