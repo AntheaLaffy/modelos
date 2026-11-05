@@ -480,16 +480,23 @@ minimal init brought up eth0 but left loopback down. That failed startup has no
 eligible timing. Cold init now brings up lo, matching the existing stock perf
 guest; both SGLang profiles are requeued through the same single-job controller.
 
-## Step graph and fixed device roles (plan v3)
+## Runtime Steps and model-object moves (plan v3, quote 101)
 
-`src/step.rs` is the allocation-free shared contract. A caller supplies a
-statically bounded `Step<N>`, topologically ordered `Node`s and a borrowed
-batch of `Work`. GPU segments, CPU row ranges, disk extents and network frames
-use the same `Device::post/poll` interface. The owner polls each device once,
-routes each completion by its Step ticket, then calls `post_ready` on live
-Steps. It must retain Image/Request storage through `is_drained`. Cancellation
-stops pending Ops and drains accepted Ops; uncertain device ownership quarantines
-storage. A device's `poll` error must quarantine every affected live Step.
+`src/step.rs` is the allocation-free shared contract. Each round the owner
+chooses its batch, chunking, routing, current placement and device roles.
+`Step::new` copies an already built round; `Step::open`, `append` and `seal`
+allow Ops to be discovered after a routing completion. N bounds storage, not
+policy or graph shape. The owner polls each device once, routes completions by
+Step ticket, and calls `post_ready`. It retains object leases until the Step
+drains. Cancellation stops unposted work and drains accepted Ops; uncertain
+ownership quarantines the affected Steps and both move placements.
+
+GPU segments, CPU row ranges, model-object moves and network frames share
+`Device::post/poll`. `Op::Move` borrows a non-Copy `memory::Move` reserved in
+the owner's `ObjectMemory`. Drop the fenced Step before committing/aborting
+the plan in that same table. Commit waits for data-copy AND GPU mapping/TLB
+fences, not merely one DMA event. The owner resolves bindings from the current
+Instance; the Image only supplies initial state.
 
 `src/worker.rs` supplies a static SPSC CPU descriptor ring. `CpuDevice` is its
 owner side; a dedicated `Worker` spins and invokes `CpuKernels`, the adapter to
@@ -499,24 +506,24 @@ this path. `enable_role_fpu` is a privileged, one-time x86 role bootstrap for
 AVX2/FMA/F16C, not a task-state save/restore. The role bootstrap must install
 exception handling and transfer exclusive core ownership before calling it.
 
-`src/disk.rs` maps an extent Op to an exclusive polled `BlockQueue`, splitting
-large extents into bounded reads and yielding to the owner between polls. The
-Op's destination remains owned through its last used-ring fence. This adapter
-is not the legacy blocking/IRQ storage path: a nonblocking transport backend
-and the native owner wiring are still required. Activation uses an empty
-Request batch and disk/GPU Ops in the same graph.
+`src/disk.rs` currently implements disk-to-RAM object moves via an exclusive
+byte-addressed polled `BlockQueue`. It splits large objects into bounded reads
+and yields between polls. The role backend uses private bounce staging for
+unaligned rows, writing no sector padding beyond the admitted object. Other
+tier pairs require their CPU/DMA backend; no disk-write support is claimed.
+The backend never publishes placement: the owner commits after the whole Step.
 
 | Diagnostic milestone | Gate |
 | --- | --- |
-| CPU unit gate: graph joins, backpressure, cancellation/failure fences, CPU ring wrap and disk extent completion | 18/18; no GPU, TCP, precision or token gate |
-| Native M5 128/128 C1 pair, IQ3_S/IQ4_NL, 32768 MiB, shared 20-vCPU offload guest, same exact gate | Pending; current-path control queued |
+| CPU unit gate: graph joins, backpressure, cancellation/failure fences, CPU ring wrap, object moves and data-dependent graph growth | 27/27; no GPU, TCP, precision or token gate |
+| Native M5 128/128 C1 pair, IQ3_S/IQ4_NL, 32768 MiB, shared 20-vCPU offload guest, same exact gate | Pending; current-path control recorded in docs/osdi/strata.md |
 
 The existing Strata token flow still uses its legacy coordinator/pool until
 these devices and segmented GPU completion are wired into the native owner.
 No M5 performance or conformance claim follows from the unit gate.
 
 
-## M5 activation and fixed CPU workers
+## M5 activation and CPU role components
 
 `Instance::retain` parks a drained Instance while keeping its allocation and
 channel reservations. `begin_restore` binds an empty-batch activation Step;
@@ -545,8 +552,8 @@ to fixed CPU roles and Step dependencies remains M5 work; the activation
 fixture is not a completed offload result.
 
 
-The optional `--ple-source <source-capture>` component gate uses the same
-activation graph with a CPU Op dependent on all payload disk Ops. Its fixed AP
+The optional `--ple-source <source-capture>` component gate uses a generated
+activation graph with a CPU Op dependent on all payload move Ops. Its fixed AP
 consumes a descriptor ring, with the FPU enabled once at role entry; the linked
 Strata IQ4_NL decoder produces one real token's PLE rows. Expected bytes come
 from that source engine's recording and also match the production decoder on
@@ -555,3 +562,20 @@ returns to the role mailbox; ordinary production workers continue polling.
 The current M4 runtime's role changes, object moves, idle and NMI checks remain
 in force. This is a component diagnostic, not full offload execution: the HTTP
 responses still use the checked token fixture, with no model computation or GPU.
+
+
+`--expert-source <source-capture>` links the existing production dispatcher and
+row kernels. Its coordinator posts each production row phase as a child Step
+through `CpuPool` descriptor rings. The component checks CPU contributions
+against the same production objects on Linux; resident GPU expert rows remain
+zero CPU contributions, not LLM outputs. Its two worker roles are a component
+allocation, not a policy requiring a fixed core count. Load-driven role and
+placement changes across full inference requests remain M5 work.
+
+`mos_core_role_moves_post` accepts opaque pointers to the owner's live
+`memory::Move` plans. The older disk-manifest functions are boot-only adapters:
+M4 delegates validated payload subranges, the adapter imports initial disk
+objects into a bounded placement table, and activation commits after its whole
+Step fence. This delegated component table is not yet unified with the full
+serving Instance's memory owner. No per-token offload or multi-model completion
+is claimed by these component gates.

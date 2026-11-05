@@ -549,3 +549,23 @@ FPU section is used. The current M4 role-change/object-move, idle and NMI gates
 also pass, and conformance was reported for the actual linked image. These
 functional component gates provide no model tok/s, TTFT or NVMe bandwidth.
 Per-token GPU/expert Steps and full model request qualification remain pending.
+
+
+Quote 101 replaces Image-owned graphs and fixed placement with per-round owner
+construction. The Step API now supports open/append/seal after data-dependent
+routing and typed model-object Move Ops from `memory.rs`. Native activation
+uses the polled byte-range transport, including unaligned object tails, and
+commits placement only after its complete Step fence.
+
+| Runtime-Step / expert component diagnostic boundary | Result |
+| --- | --- |
+| CPU unit contracts, no GPU/TCP/model precision or token gate | 27/27, including routing-dependent graph extension and fenced object moves |
+| Shared CPU-only role guest, 4 vCPU / 2048 MiB, no GPU/TCP; captured layer-47 routing, two RAM experts (IQ4_XS gate/up, IQ4_NL down), production coordinator and row kernels through two worker rings and child Steps | 102,400/102,400 CPU-contribution bytes exact against the identical production objects on Linux; GPU expert rows are zero CPU contributions |
+| Same guest after object Move activation, production HTTP/tokenizer over COM2, three sequential checked-fixture requests, no model computation or precision | 384/384 exact fixture output IDs; input IDs and final text exact |
+
+The first expert fixture was rejected before DMA because its payload overlapped
+kernel BSS; relocating initial segments resolved that diagnostic build error.
+These gates do not establish a full-model token gate, throughput or TTFT.
+Actual linked-image conformance was reported outside Git. The per-token GPU
+integration, unified serving-memory ownership, load-driven placement and core
+role changes, and the 128/128 C1 performance pair remain pending.

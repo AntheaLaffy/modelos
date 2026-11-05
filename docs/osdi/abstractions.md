@@ -1,18 +1,18 @@
 # Model objects as the OS boundary
 
-**Baselines:** Qwen3-0.6B: stock SGLang 0.5.23 BF16 and its production kernels;
-Flash-Next: unchanged Strata 0.1.45.3; resident NVFP4 with enough RAM,
-then resident low-bit experts at 32 GiB, with cold n-gram rows on disk;
-OS control stock Linux/NVIDIA 615.78.08/libcuda, identical engine/cubins and
-strong user-space tuning. Alpin is the interim same-cubin cold control.
+**Current contract:** [plan v3](plan.md) and design Target OS/quote 101 govern.
+Compare complete requests with the frozen production baselines; the numbers
+below are historical diagnostics, excluded from final tables. Image state is
+initial state. Batches, graphs, placement, programs and core roles change with
+load; no immutable execution graph is assumed.
 
 | Object | OS decision | Strong stock substitute | Stock API cannot expose |
 | --- | --- | --- | --- |
-| Model Image | Immutable identity, reservation, activation. | Cached raw image, mlock, minimal C loader. | Arbitrary recorded RM-resource import. OS necessity remains unproven. |
-| Instance | Engine ownership, batch phases, channel lifetime. | Continuous batching, CUDA Graph, persistent worker. | Raw QMD maintenance fields. |
+| Model Image | Initial programs, weights, tokenizer and placement; save a changed Instance as a new Image. | Cached raw image, mlock, minimal C loader. | Arbitrary recorded RM-resource import. OS necessity remains unproven. |
+| Instance | Current programs, placements, cores and channel lifetime. | Continuous batching, CUDA Graph, persistent worker. | Raw QMD maintenance fields. |
 | Request | Admission, fenced KV lifetime, prefix invalidation. | SGLang radix cache; CUDA VMM. | Arbitrary GPU physical frames/PTE flags. Policy is not OS-exclusive. |
 | Job | Future cross-tier/training admission. | Expert prefetch; O_DIRECT/io_uring, pinned staging. | Private DMA operations are candidates only. Native Flash policies remain unqualified; training absent. |
-| Task | Future fence/reset/kernel-handoff epoch. | Drain, checkpoint, reload. | CUDA-context adoption across kernel replacement. C2 is separately scoped. |
+| Step / Op | Owner builds each round from batch, routing and placement; GPU/CPU/move/network post and poll. Move plans retain both locations through data and mapping fences. | Production engine schedulers and CPU/DMA queues. | Direct GPU mappings and submission remain driver-specific; exclusivity is unproven. |
 
 | Candidate / boundary | Result |
 | --- | --- |

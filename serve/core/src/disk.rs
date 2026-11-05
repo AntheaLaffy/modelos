@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: MIT
-//! A disk Op owns its destination until every extent has a used-ring fence.
+//! Disk-to-RAM model-object moves, fenced through a polled transport.
+//! ObjectMemory owns both locations; transport geometry is not a Step Op.
 //! The transport is an exclusive polled queue; no filesystem or page cache.
-use crate::step::{Completion, Device, Extent, Op, Posted, Ticket};
+use crate::{
+    memory::Tier,
+    step::{Completion, Device, Op, Posted, Ticket},
+};
 use crate::{Error, Result, Work};
 
 #[cfg(feature = "role-block")]
@@ -14,14 +18,14 @@ mod role {
         result: i32,
     }
     extern "C" {
-        fn mos_strata_disk_post(
+        fn mos_strata_object_read_post(
             disk: *mut c_void,
             cookie: u64,
-            sector: u64,
-            destination: *mut c_void,
-            bytes: usize,
+            source: u64,
+            destination: u64,
+            bytes: u32,
         ) -> i32;
-        fn mos_strata_disk_poll(disk: *mut c_void, used: *mut Used) -> i32;
+        fn mos_strata_object_read_poll(disk: *mut c_void, used: *mut Used) -> i32;
     }
     /// The fixed-memory, IRQ-free virtio-blk backend in strata-storage.c.
     pub struct RoleBlockQueue {
@@ -33,7 +37,7 @@ mod role {
         /// # Safety
         /// The caller owns this open role-backend queue exclusively until all
         /// reads fence. Every DMA target is an admitted, exclusively writable,
-        /// fixed Image address valid through completion. No legacy blocking
+        /// physical model-object range valid through completion. No legacy blocking
         /// reader or close may run concurrently with this adapter.
         pub unsafe fn from_raw(disk: *mut c_void) -> Result<Self> {
             if disk.is_null() {
@@ -47,19 +51,13 @@ mod role {
         }
     }
     impl BlockQueue for RoleBlockQueue {
-        fn post(&mut self, sector: u64, destination: u64, bytes: u32) -> Result<Posted> {
+        fn post(&mut self, source: u64, destination: u64, bytes: u32) -> Result<Posted> {
             if self.expected.is_some() {
                 return Ok(Posted::Busy);
             }
             let next = self.next.checked_add(1).ok_or(Error::Capacity)?;
             match unsafe {
-                mos_strata_disk_post(
-                    self.disk,
-                    self.next,
-                    sector,
-                    destination as *mut c_void,
-                    bytes as usize,
-                )
+                mos_strata_object_read_post(self.disk, self.next, source, destination, bytes)
             } {
                 0 => {
                     self.expected = Some(self.next);
@@ -78,7 +76,7 @@ mod role {
                 cookie: 0,
                 result: 0,
             };
-            match unsafe { mos_strata_disk_poll(self.disk, &mut used) } {
+            match unsafe { mos_strata_object_read_poll(self.disk, &mut used) } {
                 0 => Ok(None),
                 1 if used.cookie == expected => {
                     self.expected = None;
@@ -96,38 +94,33 @@ mod role {
 #[cfg(feature = "role-block")]
 pub use role::RoleBlockQueue;
 
+/// Byte addresses in the disk/RAM tiers, not files or sectors. A transport
+/// handles its alignment/bounce rules without writing outside the object.
 pub trait BlockQueue {
-    fn post(&mut self, sector: u64, destination: u64, bytes: u32) -> Result<Posted>;
+    fn post(&mut self, source: u64, destination: u64, bytes: u32) -> Result<Posted>;
     /// Outer error: ownership uncertain. Inner error: read failed but fenced.
     fn poll(&mut self) -> Result<Option<Result<()>>>;
 }
 struct Read {
     ticket: Ticket,
-    extent: usize,
-    offset: u32,
+    source: u64,
     destination: u64,
+    remaining: u64,
 }
-pub struct DiskDevice<Q, const N: usize> {
+pub struct DiskDevice<Q> {
     queue: Q,
-    extents: [Extent; N],
-    count: usize,
     active: Option<Read>,
     flight: Option<u32>,
     max_bytes: u32,
     quarantined: bool,
 }
-impl<Q: BlockQueue, const N: usize> DiskDevice<Q, N> {
+impl<Q: BlockQueue> DiskDevice<Q> {
     pub fn new(queue: Q, max_bytes: u32) -> Result<Self> {
-        if max_bytes == 0 || max_bytes % 512 != 0 {
+        if max_bytes == 0 {
             return Err(Error::Invalid);
         }
         Ok(Self {
             queue,
-            extents: [Extent {
-                sector: 0,
-                bytes: 0,
-            }; N],
-            count: 0,
             active: None,
             flight: None,
             max_bytes,
@@ -145,7 +138,7 @@ impl<Q: BlockQueue, const N: usize> DiskDevice<Q, N> {
         })
     }
 }
-impl<Q: BlockQueue, const N: usize> Device for DiskDevice<Q, N> {
+impl<Q: BlockQueue> Device for DiskDevice<Q> {
     fn post(&mut self, ticket: Ticket, op: &Op<'_>, _: &[Work]) -> Result<Posted> {
         if self.quarantined {
             return Err(Error::Quarantined);
@@ -153,36 +146,24 @@ impl<Q: BlockQueue, const N: usize> Device for DiskDevice<Q, N> {
         if self.active.is_some() {
             return Ok(Posted::Busy);
         }
-        let Op::Disk {
-            extents,
-            destination,
-        } = *op
-        else {
+        let Op::Move { plan } = op else {
             return Err(Error::Invalid);
         };
-        if extents.len() > N {
-            return Err(Error::Capacity);
-        }
-        let mut end = destination;
-        if destination % 512 != 0 {
+        let object = plan.object();
+        let destination = plan.destination();
+        if object.location.tier != Tier::Disk
+            || destination.tier != Tier::Ram
+            || object.bytes == 0
+            || object.location.address.checked_add(object.bytes).is_none()
+            || destination.address.checked_add(object.bytes).is_none()
+        {
             return Err(Error::Invalid);
         }
-        for e in extents {
-            if e.bytes == 0
-                || e.bytes % 512 != 0
-                || e.sector.checked_add((e.bytes / 512) as u64).is_none()
-            {
-                return Err(Error::Invalid);
-            }
-            end = end.checked_add(e.bytes as u64).ok_or(Error::Invalid)?;
-        }
-        self.extents[..extents.len()].copy_from_slice(extents);
-        self.count = extents.len();
         self.active = Some(Read {
             ticket,
-            extent: 0,
-            offset: 0,
-            destination,
+            source: object.location.address,
+            destination: destination.address,
+            remaining: object.bytes,
         });
         Ok(Posted::Accepted)
     }
@@ -203,25 +184,18 @@ impl<Q: BlockQueue, const N: usize> Device for DiskDevice<Q, N> {
                         return Ok(self.finish(result));
                     }
                     let r = self.active.as_mut().unwrap();
-                    r.offset += bytes;
+                    r.source += bytes as u64;
                     r.destination += bytes as u64;
-                    if r.offset == self.extents[r.extent].bytes {
-                        r.extent += 1;
-                        r.offset = 0;
-                    }
+                    r.remaining -= bytes as u64;
                 }
             }
         }
         let r = self.active.as_ref().unwrap();
-        if r.extent == self.count {
+        if r.remaining == 0 {
             return Ok(self.finish(Ok(())));
         }
-        let e = self.extents[r.extent];
-        let bytes = (e.bytes - r.offset).min(self.max_bytes);
-        match self
-            .queue
-            .post(e.sector + (r.offset / 512) as u64, r.destination, bytes)
-        {
+        let bytes = r.remaining.min(self.max_bytes as u64) as u32;
+        match self.queue.post(r.source, r.destination, bytes) {
             Ok(Posted::Busy) => {}
             Ok(Posted::Accepted) => self.flight = Some(bytes),
             Err(_) => return Err(self.uncertain()),
@@ -239,10 +213,10 @@ mod tests {
         active: bool,
     }
     impl BlockQueue for Queue {
-        fn post(&mut self, sector: u64, destination: u64, bytes: u32) -> Result<Posted> {
+        fn post(&mut self, source: u64, destination: u64, bytes: u32) -> Result<Posted> {
             assert!(!self.active);
-            let expected = [(10, 4096, 512), (11, 4608, 512), (30, 5120, 512)];
-            assert_eq!((sector, destination, bytes), expected[self.next]);
+            let expected = [(5120, 4096, 512), (5632, 4608, 512), (6144, 5120, 512)];
+            assert_eq!((source, destination, bytes), expected[self.next]);
             self.next += 1;
             self.active = true;
             Ok(Posted::Accepted)
@@ -258,8 +232,8 @@ mod tests {
         }
     }
     #[test]
-    fn extent_chain_is_fenced_as_one_op_and_yields_between_chunks() {
-        let mut d = DiskDevice::<_, 2>::new(
+    fn object_move_retains_placement_until_all_chunks_fence() {
+        let mut d = DiskDevice::new(
             Queue {
                 next: 0,
                 ready: false,
@@ -268,20 +242,29 @@ mod tests {
             512,
         )
         .unwrap();
-        let extents = [
-            Extent {
-                sector: 10,
-                bytes: 1024,
-            },
-            Extent {
-                sector: 30,
-                bytes: 512,
-            },
-        ];
-        let op = Op::Disk {
-            extents: &extents,
-            destination: 4096,
-        };
+        use crate::memory::{Kind, ObjectMemory, Range};
+        let mut memory = ObjectMemory::<4, 4>::new(21);
+        memory
+            .add_range(
+                Tier::Disk,
+                Range {
+                    address: 5120,
+                    bytes: 1536,
+                },
+            )
+            .unwrap();
+        memory
+            .add_range(
+                Tier::Ram,
+                Range {
+                    address: 4096,
+                    bytes: 1536,
+                },
+            )
+            .unwrap();
+        let id = memory.allocate(Kind::Expert, Tier::Disk, 1536, 1).unwrap();
+        let plan = memory.begin_move(id, Tier::Ram, 1).unwrap();
+        let op = Op::Move { plan: &plan };
         let ticket = Ticket { step: 2, op: 0 };
         assert_eq!(d.post(ticket, &op, &[]), Ok(Posted::Accepted));
         assert!(d.poll().unwrap().is_none());
@@ -297,5 +280,9 @@ mod tests {
         assert_eq!(c.result, Ok(()));
         assert_eq!(d.queue.next, 3);
         assert!(d.poll().unwrap().is_none());
+        assert_eq!(memory.get(id).unwrap().location.tier, Tier::Disk);
+        assert_eq!(memory.pin(id).unwrap_err(), crate::memory::Error::Busy);
+        memory.commit_move(plan).unwrap();
+        assert_eq!(memory.get(id).unwrap().location.tier, Tier::Ram);
     }
 }

@@ -16,11 +16,13 @@ struct mos_strata_disk {
  u64 capacity,read_bytes,read_requests;
  bool open,busy;
  u32 posted_bytes;u64 cookie;
+ bool object_copy;u64 object_destination;u32 object_bytes,object_shift;
 };
 static struct mos_strata_disk role_disk;
 static u8 role_disk_ring[36864] __attribute__((aligned(4096)));
 static struct {u32 type,priority;u64 sector;} role_disk_request __attribute__((aligned(16)));
 static volatile u8 role_disk_status;
+static u8 role_object_bounce[65536] __attribute__((aligned(512)));
 static inline u16 blk_inw(u16 port){u16 v;asm volatile("inw %1,%0":"=a"(v):"Nd"(port));return v;}
 static inline u32 blk_inl(u16 port){u32 v;asm volatile("inl %1,%0":"=a"(v):"Nd"(port));return v;}
 static inline void blk_outw(u16 port,u16 v){asm volatile("outw %0,%1"::"a"(v),"Nd"(port));}
@@ -95,6 +97,31 @@ int mos_strata_disk_poll(struct mos_strata_disk *d,struct mos_strata_disk_comple
  d->completed++;d->busy=false;
  if(!out->result){d->read_bytes+=d->posted_bytes;d->read_requests++;}
  return 1;
+}
+/* Model-object byte ranges. Unaligned rows use private staging; no sector
+ * padding is ever DMA-written beyond the object's admitted RAM allocation. */
+int mos_strata_object_read_post(struct mos_strata_disk *d,u64 cookie,u64 source,u64 destination,u32 bytes)
+{
+ if(d!=&role_disk||!d->open)return -22;
+ if(d->busy)return -16;
+ if(!bytes||d->capacity>~0UL/512||!role_ram_contains(destination,bytes)||source>d->capacity*512||
+    bytes>d->capacity*512-source)return -22;
+ u32 shift=source&511;bool copy=shift||(bytes&511)||(destination&511);
+ u32 dma_bytes=copy?(shift+bytes+511)&~511U:bytes;
+ if(bytes>65024||dma_bytes>sizeof(role_object_bounce))return -22;
+ int ret=mos_strata_disk_post(d,cookie,source>>9,copy?role_object_bounce:role_va(destination),dma_bytes);
+ if(ret)return ret;
+ d->object_copy=copy;d->object_destination=destination;d->object_bytes=bytes;d->object_shift=shift;
+ return 0;
+}
+int mos_strata_object_read_poll(struct mos_strata_disk *d,struct mos_strata_disk_completion *out)
+{
+ int ret=mos_strata_disk_poll(d,out);
+ if(ret==1){
+  if(!out->result&&d->object_copy)memcpy(role_va(d->object_destination),role_object_bounce+d->object_shift,d->object_bytes);
+  d->object_copy=false;
+ }
+ return ret;
 }
 int mos_strata_disk_read(struct mos_strata_disk *d,u64 sector,void *destination,size_t bytes)
 {

@@ -10,7 +10,8 @@ use core::{
 };
 use modelos_core::{
     disk::{DiskDevice, RoleBlockQueue},
-    step::{Device, Extent, Node, Op, Status, Step},
+    memory::{Kind, Location, Move, ObjectMemory, Range, Tier},
+    step::{Device, Node, Op, Status, Step},
     Error,
 };
 #[cfg(feature = "cpu-worker")]
@@ -18,6 +19,9 @@ use modelos_core::{
     step::Rows,
     worker::{enable_role_fpu, CpuDevice, CpuKernels, CpuQueue, Worker},
 };
+#[cfg(feature = "expert-workers")]
+#[path = "role-experts.rs"]
+mod experts;
 const MAX: usize = 8;
 #[cfg(feature = "cpu-worker")]
 static mut CPU_QUEUE: CpuQueue<4> = CpuQueue::new();
@@ -71,7 +75,10 @@ pub struct Segment {
     bytes: u32,
 }
 struct Owner {
-    device: DiskDevice<RoleBlockQueue, 1>,
+    device: DiskDevice<RoleBlockQueue>,
+    initial: Option<ObjectMemory<MAX, MAX>>,
+    initial_count: usize,
+    poisoned: bool,
     step: Option<Step<'static, MAX>>,
     last: u64,
     #[cfg(feature = "cpu-worker")]
@@ -79,15 +86,13 @@ struct Owner {
 }
 static mut OWNER: MaybeUninit<Owner> = MaybeUninit::uninit();
 static mut READY: bool = false;
-static mut EXTENTS: [Extent; MAX] = [Extent {
-    sector: 0,
-    bytes: 0,
-}; MAX];
+static mut MOVES: [MaybeUninit<Move>; MAX] = [const { MaybeUninit::uninit() }; MAX];
 static mut NODES: [Node<'static>; MAX] = [Node {
     device: 0,
-    op: Op::Disk {
-        extents: &[],
-        destination: 0,
+    op: Op::Cpu {
+        kernel: 0,
+        args: 0,
+        rows: modelos_core::step::Rows { first: 0, count: 0 },
     },
     after: &[],
 }; MAX];
@@ -134,6 +139,9 @@ pub unsafe extern "C" fn mos_core_role_disk_bind(disk: *mut c_void) -> i32 {
         device,
         step: None,
         last: 0,
+        initial: None,
+        initial_count: 0,
+        poisoned: false,
         #[cfg(feature = "cpu-worker")]
         cpu,
     }));
@@ -175,85 +183,186 @@ pub unsafe extern "C" fn mos_core_role_disk_cpu_post(
         }),
     )
 }
+/// Legacy boot manifest adapter only. M4 has already admitted and delegated
+/// these destination subranges; this table owns their disk-to-RAM activation.
+/// New runtime users pass the SAME owner ObjectMemory's plans to moves_post.
 unsafe fn post(id: u64, segments: *const Segment, count: u32, cpu: Option<Op<'static>>) -> i32 {
     if !addr_of!(READY).read() {
         return -19;
     }
     let s = owner();
-    if s.step.is_some() {
+    if s.step.is_some() || s.last != 0 || s.poisoned {
         return -16;
     }
-    if segments.is_null()
-        || count == 0
-        || count as usize + usize::from(cpu.is_some()) > MAX
-        || id <= s.last
-    {
+    if segments.is_null() || count == 0 || count as usize + usize::from(cpu.is_some()) > MAX {
         return -22;
     }
     let input = core::slice::from_raw_parts(segments, count as usize);
+    let mut memory = ObjectMemory::<MAX, MAX>::new(0x434f5245);
+    const DIRECT: u64 = 0xffff888000000000;
     for segment in input {
+        let Some(source) = segment.sector.checked_mul(512) else {
+            return -22;
+        };
+        let Some(destination) = segment.destination.checked_sub(DIRECT) else {
+            return -22;
+        };
         if segment.bytes == 0
-            || segment.bytes % 512 != 0
-            || segment.destination % 512 != 0
-            || segment
-                .sector
-                .checked_add((segment.bytes / 512) as u64)
-                .is_none()
-            || segment
-                .destination
-                .checked_add(segment.bytes as u64)
-                .is_none()
+            || memory
+                .add_range(
+                    Tier::Disk,
+                    Range {
+                        address: source,
+                        bytes: segment.bytes as u64,
+                    },
+                )
+                .is_err()
+            || memory
+                .add_range(
+                    Tier::Ram,
+                    Range {
+                        address: destination,
+                        bytes: segment.bytes as u64,
+                    },
+                )
+                .is_err()
         {
             return -22;
         }
     }
-    // The previous graph has been dropped only after a full fence. These
-    // static metadata arrays are not modified while a Step borrows them.
-    let extents = addr_of_mut!(EXTENTS).cast::<Extent>();
-    let nodes = addr_of_mut!(NODES).cast::<Node<'static>>();
-    for i in 0..MAX {
-        nodes.add(i).write(Node {
-            device: 0,
-            op: Op::Disk {
-                extents: &[],
-                destination: 0,
-            },
-            after: &[],
-        });
-    }
+    let plans = addr_of_mut!(MOVES).cast::<MaybeUninit<Move>>();
     for (i, segment) in input.iter().enumerate() {
-        extents.add(i).write(Extent {
-            sector: segment.sector,
-            bytes: segment.bytes,
-        });
+        let id = match memory.import(
+            Kind::Program,
+            Tier::Disk,
+            Range {
+                address: segment.sector * 512,
+                bytes: segment.bytes as u64,
+            },
+        ) {
+            Ok(id) => id,
+            Err(_) => return -22,
+        };
+        let plan = match memory.begin_move_at(
+            id,
+            Location {
+                tier: Tier::Ram,
+                address: segment.destination - DIRECT,
+            },
+        ) {
+            Ok(plan) => plan,
+            Err(_) => return -22,
+        };
+        plans.add(i).write(MaybeUninit::new(plan));
+    }
+    s.initial = Some(memory);
+    s.initial_count = count as usize;
+    let mut pointers = [core::ptr::null(); MAX];
+    for (i, pointer) in pointers[..count as usize].iter_mut().enumerate() {
+        *pointer = plans.add(i).cast::<Move>();
+    }
+    build(s, id, &pointers[..count as usize], cpu)
+}
+/// One serialized owner; each opaque pointer is a live Move reserved in the
+/// owner's ObjectMemory. The owner retains all plans/objects until the complete
+/// Step fence, including mapping/TLB Ops where relevant. No immutable Image map.
+#[no_mangle]
+pub unsafe extern "C" fn mos_core_role_moves_post(
+    id: u64,
+    plans: *const *const Move,
+    count: u32,
+) -> i32 {
+    if !addr_of!(READY).read() {
+        return -19;
+    }
+    if plans.is_null() || count as usize > MAX {
+        return -22;
+    }
+    build(
+        owner(),
+        id,
+        core::slice::from_raw_parts(plans, count as usize),
+        None,
+    )
+}
+unsafe fn build(s: &mut Owner, id: u64, plans: &[*const Move], cpu: Option<Op<'static>>) -> i32 {
+    if s.step.is_some() || s.poisoned {
+        return -16;
+    }
+    if id <= s.last
+        || plans.len() + usize::from(cpu.is_some()) > MAX
+        || plans.iter().any(|p| p.is_null())
+    {
+        return -22;
+    }
+    let nodes = addr_of_mut!(NODES).cast::<Node<'static>>();
+    for (i, plan) in plans.iter().enumerate() {
         nodes.add(i).write(Node {
             device: 0,
-            op: Op::Disk {
-                extents: core::slice::from_raw_parts(extents.add(i), 1),
-                destination: segment.destination,
-            },
+            op: Op::Move { plan: &**plan },
             after: &[],
         });
     }
     #[cfg(feature = "cpu-worker")]
     if let Some(op) = cpu {
         let after = addr_of_mut!(CPU_AFTER).cast::<u16>();
-        for i in 0..count as usize {
+        for i in 0..plans.len() {
             after.add(i).write(i as u16);
         }
-        nodes.add(count as usize).write(Node {
+        nodes.add(plans.len()).write(Node {
             device: 1,
             op,
-            after: core::slice::from_raw_parts(after, count as usize),
+            after: core::slice::from_raw_parts(after, plans.len()),
         });
     }
-    let graph = core::slice::from_raw_parts(nodes, count as usize + usize::from(cpu.is_some()));
-    s.step = match Step::new(id, graph, &[]) {
+    s.step = match Step::new(
+        id,
+        core::slice::from_raw_parts(nodes, plans.len() + usize::from(cpu.is_some())),
+        &[],
+    ) {
         Ok(step) => Some(step),
         Err(e) => return errno(e),
     };
     s.last = id;
     0
+}
+unsafe fn retire_initial(s: &mut Owner, commit: bool) -> i32 {
+    // Drop every graph reference before consuming non-Copy Move reservations.
+    s.step = None;
+    let nodes = addr_of_mut!(NODES).cast::<Node<'static>>();
+    for i in 0..MAX {
+        nodes.add(i).write(Node {
+            device: 0,
+            op: Op::Cpu {
+                kernel: 0,
+                args: 0,
+                rows: modelos_core::step::Rows { first: 0, count: 0 },
+            },
+            after: &[],
+        });
+    }
+    if let Some(memory) = s.initial.as_mut() {
+        for i in 0..s.initial_count {
+            let slot = addr_of_mut!(MOVES).cast::<MaybeUninit<Move>>().add(i);
+            let plan = (*slot).assume_init_read();
+            let result = if commit {
+                memory.commit_move(plan)
+            } else {
+                memory.abort_move(plan)
+            };
+            if let Err((_, plan)) = result {
+                slot.write(MaybeUninit::new(plan));
+                s.poisoned = true;
+                return -5;
+            }
+        }
+        s.initial_count = 0;
+    }
+    if commit {
+        1
+    } else {
+        -5
+    }
 }
 #[no_mangle]
 pub unsafe extern "C" fn mos_core_role_disk_poll() -> i32 {
@@ -299,14 +408,8 @@ pub unsafe extern "C" fn mos_core_role_disk_poll() -> i32 {
         return errno(e);
     }
     match step.status() {
-        Status::Complete => {
-            s.step = None;
-            1
-        }
-        Status::Failed(e) => {
-            s.step = None;
-            errno(e)
-        }
+        Status::Complete => retire_initial(s, true),
+        Status::Failed(_) => retire_initial(s, false),
         Status::Quarantined => -5,
         _ => 0,
     }

@@ -10,6 +10,7 @@ crate-type = ["staticlib"]
 
 [features]
 cpu-worker = []
+expert-workers = ["cpu-worker"]
 
 [dependencies]
 modelos-core = { path = "..", features = ["role-block"] }

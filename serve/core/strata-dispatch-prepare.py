@@ -6,7 +6,7 @@ not included; resident GPU rows are zero CPU contributions, not LLM outputs.
 """
 import argparse,importlib.util,json,math,struct,subprocess,zlib
 from pathlib import Path
-p=argparse.ArgumentParser(description=__doc__);p.add_argument('--run',type=Path,required=True);p.add_argument('--out',type=Path,required=True);p.add_argument('--plan',action='store_true');args=p.parse_args()
+p=argparse.ArgumentParser(description=__doc__);p.add_argument('--run',type=Path,required=True);p.add_argument('--out',type=Path,required=True);p.add_argument('--plan',action='store_true');p.add_argument('--keep-fixture',action='store_true',help='Retain the bounded component inputs/output for a native role Image build');args=p.parse_args()
 code=Path(__file__).resolve().parent;base=Path('/workspaces/build/core-strata');out=args.out
 assert out.resolve().is_relative_to(base);out.mkdir(exist_ok=True)
 spec=importlib.util.spec_from_file_location('image_reader',code/'strata-image-reader.py');m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
@@ -74,4 +74,5 @@ with m.ImageReader(args.run) as image:
   (out/'dispatch-component.json').write_text(json.dumps(dict(dispatch=d,ram_experts=needed,crc=crc,
     plan=args.plan,row_phase_exact=True,boundary='same production dispatch/math objects on Linux; captured routing inputs; optional GPU-plan bytes compared to source capture, no GPU submission/TCP/LLM token gate'))+'\n')
   print('STRATA_DISPATCH_CONTROL',hex(crc),n,'token rows,',len(needed),'RAM experts; no GPU/LLM token gate',flush=True)
- finally:fixture.unlink(missing_ok=True);output.unlink(missing_ok=True)
+ finally:
+  if not args.keep_fixture:fixture.unlink(missing_ok=True);output.unlink(missing_ok=True)

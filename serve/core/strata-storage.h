@@ -13,6 +13,10 @@ struct mos_strata_disk_completion {u64 cookie;int result;};
  * poll: 0 pending, 1 fenced (result may fail), negative means no known fence.
  * Each post is <=64 KiB, sector aligned, into fixed contiguous Image memory.
  * One owner, no mixing blocking read/close while a DMA is in flight. */
+/* Byte-addressed disk -> RAM model-object transport, including bounded bounce
+ * staging for unaligned rows. A completion fences the entire object slice. */
+int mos_strata_object_read_post(struct mos_strata_disk *,u64 cookie,u64 source,u64 destination,u32 bytes);
+int mos_strata_object_read_poll(struct mos_strata_disk *,struct mos_strata_disk_completion *);
 int mos_strata_disk_post(struct mos_strata_disk *,u64 cookie,u64 sector,void *,size_t);
 int mos_strata_disk_poll(struct mos_strata_disk *,struct mos_strata_disk_completion *);
 #endif

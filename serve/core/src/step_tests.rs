@@ -26,10 +26,28 @@ impl Device for Queue {
 }
 #[test]
 fn owner_polls_fanout_backpressure_and_join() {
-    let extents = [Extent {
-        sector: 4,
-        bytes: 512,
-    }];
+    use crate::memory::{Kind, ObjectMemory, Range, Tier};
+    let mut memory = ObjectMemory::<4, 4>::new(92);
+    memory
+        .add_range(
+            Tier::Disk,
+            Range {
+                address: 2048,
+                bytes: 512,
+            },
+        )
+        .unwrap();
+    memory
+        .add_range(
+            Tier::Ram,
+            Range {
+                address: 4096,
+                bytes: 512,
+            },
+        )
+        .unwrap();
+    let object = memory.allocate(Kind::Tensor, Tier::Disk, 512, 1).unwrap();
+    let plan = memory.begin_move(object, Tier::Ram, 1).unwrap();
     let frames = [Frame {
         address: 8192,
         bytes: 64,
@@ -37,10 +55,7 @@ fn owner_polls_fanout_backpressure_and_join() {
     let nodes = [
         Node {
             device: 0,
-            op: Op::Disk {
-                extents: &extents,
-                destination: 4096,
-            },
+            op: Op::Move { plan: &plan },
             after: &[],
         },
         Node {
@@ -208,4 +223,56 @@ fn fenced_failure_blocks_dependents_without_losing_other_ownership() {
     step.complete(1, b.poll().unwrap().unwrap()).unwrap();
     assert_eq!(step.status(), Status::Failed(Error::Engine));
     assert!(step.is_drained());
+}
+
+#[test]
+fn routing_completion_can_extend_a_round_before_it_is_sealed() {
+    let mut gpu = Queue::default();
+    let mut cpu = Queue::default();
+    let mut step = Step::<3>::open(50, &[]).unwrap();
+    let route = step
+        .append(Node {
+            device: 0,
+            op: Op::Gpu {
+                program: 1,
+                segment: 0,
+                bindings: 1,
+            },
+            after: &[],
+        })
+        .unwrap();
+    assert_eq!(route, 0);
+    assert_eq!(step.post_ready(&mut [&mut gpu, &mut cpu]), Ok(1));
+    step.complete(0, gpu.poll().unwrap().unwrap()).unwrap();
+    assert!(!step.is_drained()); // route result has not yet selected experts
+    let current_routed_rows = Rows {
+        first: 12,
+        count: 7,
+    };
+    step.append(Node {
+        device: 1,
+        op: Op::Cpu {
+            kernel: 3,
+            args: 44,
+            rows: current_routed_rows,
+        },
+        after: &[0],
+    })
+    .unwrap();
+    step.seal().unwrap();
+    assert_eq!(step.post_ready(&mut [&mut gpu, &mut cpu]), Ok(1));
+    step.complete(1, cpu.poll().unwrap().unwrap()).unwrap();
+    assert!(step.is_drained());
+    assert_eq!(
+        step.append(Node {
+            device: 0,
+            op: Op::Gpu {
+                program: 1,
+                segment: 0,
+                bindings: 1
+            },
+            after: &[]
+        }),
+        Err(Error::State)
+    );
 }
