@@ -25,6 +25,10 @@ def main():
   if not OUT.exists():
    shutil.copytree(BASE/'build',OUT,symlinks=True)
    for name in ['Makefile','source']:(OUT/name).unlink(missing_ok=True)
+  # Production has more channel contexts than the integer fixture. This is
+  # a capture-only reservation,not measured model memory consumption.
+  header=SRC/'include/linux/modelos_m3.h'
+  header.write_text((HERE/'modelos_m3.h').read_text().replace('#define M3_TAPE_SIZE (512ULL<<20)','#define M3_TAPE_SIZE (2ULL<<30)'))
   # Snapshot code and matching generated data atomically; NEVER edit cache.
   with(CACHE/'build.lock').open('a')as lock:
    fcntl.flock(lock,fcntl.LOCK_EX)

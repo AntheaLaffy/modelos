@@ -29,7 +29,7 @@ def guest(root):
    fields=dict(x.split('=',1)for x in m[1].split());r['capture']=fields
    assert int(fields['dropped'])==0 and int(fields['exhaustions'])==0,fields
    assert'GENERIC_PROVIDER_READY'in text
-   vm.verify();size=int(fields['bytes']);address=int(fields['tape'],16);assert 0<size<=512<<20
+   vm.verify();size=int(fields['bytes']);address=int(fields['tape'],16);assert 0<size<=2<<30
    previous=vm.qmp_socket.gettimeout();vm.qmp_socket.settimeout(60)
    try:vm.qmp('pmemsave',dict(val=address,size=size,filename=str(root/'tape.bin')))
    finally:vm.qmp_socket.settimeout(previous)

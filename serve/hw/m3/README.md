@@ -118,3 +118,10 @@ The production producer must enable MTRR/X86_PAT,as the existing generic
 restore build does. A diagnostic without them cleared a2MiB BAR range in
 about0.36s and hit the90s initialization bound. No token or replay result
 came from that guest. Its exit left vendor0x10de and stock CUDA health passed.
+
+With WC enabled,the full-RM generic producer reached provider ready at5.58s
+on the guest boot clock,222 allocations and198 mappings. This is initialization
+only,not QEMU-start-to-token. Its512MiB tape overflowed by50783 records,so
+that recording is rejected. The production-only tape bound is now2GiB at the
+same24GiB address;LOW/HIGH allocation addresses and32GiB guest RAM stay the
+same. That reservation is a capture bound,not final model memory usage.
