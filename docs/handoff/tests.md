@@ -147,3 +147,10 @@ has the legacy root image CLI, so enabling its required CPU CI job now would
 fail before boot. Repo's private tip has the full framework and receipts. Please
 keep repo's owned-file versions when integrating the old merge test draft. Your
 3f2fd27 core formatting/Clippy fix resolves the previously reported source debt.
+
+Correction: the r1/loss-r2 no-disk case was not valid: launch() accepted no_disk
+but failed to forward it to Guest, so that case attached the malformed disk and
+proved CRC rejection again. Five other rejection cases remain valid. The argument
+is now forwarded and the migrated test asserts vm.disk is None and that QEMU
+has no virtio-blk device. The r2 metadata row is superseded by repo-merged-cpu-r3;
+raw historical records are unchanged. Do not cite r1/r2 as six valid cases.

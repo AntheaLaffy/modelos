@@ -54,6 +54,9 @@ def negative_images(job, disk):
                 no_disk=case == "no-disk",
             ) as vm:
                 assert vm.guard is None and not vm.gpu
+                if case == "no-disk":
+                    assert vm.disk is None
+                    assert not any("virtio-blk-pci" in arg for arg in vm.args)
                 assert not any("vfio-pci" in arg or "loader," in arg for arg in vm.args)
                 deadline = time.monotonic() + 20
                 while time.monotonic() < deadline:
