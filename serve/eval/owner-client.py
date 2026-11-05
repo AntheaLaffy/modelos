@@ -6,7 +6,7 @@ import requests
 HERE=Path(__file__).resolve().parent;REPO=HERE.parents[1];job=Path(sys.argv[1]);cfg=json.loads((job/'config.json').read_text())
 def save(path,row):
  temp=path.with_suffix('.next');temp.write_text(json.dumps(row,indent=2)+'\n');temp.replace(path)
-result=dict(pass_=False,diagnostic=True,rows=[],gate_tokens=0,idle=[])
+result=dict(pass_=False,diagnostic=True,rows=[],gate_tokens=0,idle=[],closed_only=cfg.get('closed_only',False))
 try:
  os.sched_setaffinity(0,{20,21,22,23})
  from sglang.benchmark import one_batch_server as harness
@@ -33,34 +33,35 @@ try:
    row,_=measure(base,group[:batch],input_len,output_len,job/'timed.jsonl','M1-text')
    result['rows'].append(dict(input_len=input_len,output_len=output_len,batch=batch,repeat=repeat,output_tokens_per_second=batch*output_len/row['latency'],latency_s=row['latency'],gate_tokens=batch*output_len))
   save(job/'progress.json',result)
- # Functional cancellation uses the pre-existing cross-bucket worker fixtures,
- # separate from every timed/Poisson corpus; no measured responses are filtered.
- from continuous import stable_cases
- vectors=stable_cases(binding['reference'])
- import aiohttp
- async def cancel_pair():
-  async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=30))as session:
-   async def request(cancel):
-    case=vectors[0 if cancel else 1%len(vectors)];got=[];terminal=None
-    async with session.post(base+'/generate',json=dict(input_ids=case['input_ids'],stream=True,sampling_params=dict(temperature=0,max_new_tokens=128,ignore_eos=True,stream_interval=1)))as response:
-     response.raise_for_status()
-     async for line in response.content:
-      if not line.startswith(b'data:')or line[5:].strip()==b'[DONE]':continue
-      data=json.loads(line[5:]);got=data['output_ids'];terminal=data['meta_info'].get('finish_reason')
-      if cancel and len(got)>=4:response.close();return len(got)
-    assert terminal is not None and got==case['output_ids'],('survivor gate',len(got))
-    return len(got)
-   return await asyncio.gather(request(True),request(False))
- result['cancellation']=asyncio.run(cancel_pair())
- for sample in range(cfg.get('idle_samples',5)):
-  requests.post(base+'/flush_cache',timeout=30).raise_for_status()
-  time.sleep(5);row,_=measure(base,cases[(128,128,1)][:1],128,128,job/'idle.jsonl','M1-idle',cache_policy='preflushed')
-  result['idle'].append(dict(idle_s=5,ttft_ms=row['last_ttft']*1000,token_gate='128/128'))
- load=json.loads(Path(cfg['open_config']).read_text());load.update(owner_component_timers=cfg['owner'],url=base+'/generate',qemu_pids=activation['qemu_pids'],launcher_manifest=activation['launcher'],output=str(job/'open.json'),raw_output=str(job/'open.jsonl'))
- save(job/'open-config.json',load);requests.post(base+'/flush_cache',timeout=30).raise_for_status()
- if cfg['owner']:requests.post(base+'/modelos_profile/reset',timeout=30).raise_for_status()
- subprocess.run([cfg['loadgen'],str(job/'open-config.json')],check=True)
- result['open']=json.loads((job/'open.json').read_text())
+ if not cfg.get('closed_only'):
+  # Functional cancellation uses the pre-existing cross-bucket worker fixtures,
+  # separate from every timed/Poisson corpus; no measured responses are filtered.
+  from continuous import stable_cases
+  vectors=stable_cases(binding['reference'])
+  import aiohttp
+  async def cancel_pair():
+   async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=30))as session:
+    async def request(cancel):
+     case=vectors[0 if cancel else 1%len(vectors)];got=[];terminal=None
+     async with session.post(base+'/generate',json=dict(input_ids=case['input_ids'],stream=True,sampling_params=dict(temperature=0,max_new_tokens=128,ignore_eos=True,stream_interval=1)))as response:
+      response.raise_for_status()
+      async for line in response.content:
+       if not line.startswith(b'data:')or line[5:].strip()==b'[DONE]':continue
+       data=json.loads(line[5:]);got=data['output_ids'];terminal=data['meta_info'].get('finish_reason')
+       if cancel and len(got)>=4:response.close();return len(got)
+     assert terminal is not None and got==case['output_ids'],('survivor gate',len(got))
+     return len(got)
+    return await asyncio.gather(request(True),request(False))
+  result['cancellation']=asyncio.run(cancel_pair())
+  for sample in range(cfg.get('idle_samples',5)):
+   requests.post(base+'/flush_cache',timeout=30).raise_for_status()
+   time.sleep(5);row,_=measure(base,cases[(128,128,1)][:1],128,128,job/'idle.jsonl','M1-idle',cache_policy='preflushed')
+   result['idle'].append(dict(idle_s=5,ttft_ms=row['last_ttft']*1000,token_gate='128/128'))
+  load=json.loads(Path(cfg['open_config']).read_text());load.update(owner_component_timers=cfg['owner'],url=base+'/generate',qemu_pids=activation['qemu_pids'],launcher_manifest=activation['launcher'],output=str(job/'open.json'),raw_output=str(job/'open.jsonl'))
+  save(job/'open-config.json',load);requests.post(base+'/flush_cache',timeout=30).raise_for_status()
+  if cfg['owner']:requests.post(base+'/modelos_profile/reset',timeout=30).raise_for_status()
+  subprocess.run([cfg['loadgen'],str(job/'open-config.json')],check=True)
+  result['open']=json.loads((job/'open.json').read_text())
  def stats():
   if cfg['owner']:return requests.get(base+'/modelos_stats',timeout=10).json()
   with socket.create_connection(('10.0.2.15',7373),timeout=10)as stream:
@@ -74,7 +75,7 @@ try:
   if result['stats']['live']==0:break
   assert time.monotonic()<deadline,'Requests did not drain';time.sleep(.01)
  assert result['stats']['admitted']==result['stats']['released']
- if cfg['owner']:assert result['stats']['cancellations']>0,'HTTP disconnect did not cancel a Request'
+ if cfg['owner']and not cfg.get('closed_only'):assert result['stats']['cancellations']>0,'HTTP disconnect did not cancel a Request'
  result['pass_']=True
 except BaseException as error:result.update(error=repr(error),traceback=traceback.format_exc())
 finally:save(job/'done.json',result)

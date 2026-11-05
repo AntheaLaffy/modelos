@@ -14,24 +14,32 @@ spec=importlib.util.spec_from_file_location('oracle_guest',HERE/'guest.py');laun
 def save(path,row):
     temporary=path.with_suffix('.next');temporary.write_text(json.dumps(row)+'\n');temporary.replace(path)
 
-def prepare(job):
+def prepare(job,profile='chunk-b1'):
     run=job/'oracle';run.mkdir()
     for name in ['tmp','home']:(run/name).mkdir()
     # Select genuine ShareGPT inputs before executing the new worker; discard
     # the old output fields, since 512-token prefill now uses 128-token chunks.
     selected=[]
     source=json.loads(Path('/workspaces/serve/m1-http-r1/image-r9/text-reference.json').read_text())
-    for length in [128,512]:
-        rows=[r for r in source if not isinstance(r['input_ids'][0],list)and len(r['input_ids'])==length]
+    if profile=='chunk-b1':
+        for length in [128,512]:
+            rows=[r for r in source if not isinstance(r['input_ids'][0],list)and len(r['input_ids'])==length]
+            assert len(rows)>=2
+            selected.extend(dict(input_ids=r['input_ids'],text=r['text'],outputs=128,batch=1,input_length=length)for r in rows[:2])
+    else:
+        assert profile=='buckets-24-48'
+        rows=[r for r in source if isinstance(r['input_ids'][0],list)and len(r['input_ids'])==64 and all(len(ids)==128 for ids in r['input_ids'])]
         assert len(rows)>=2
-        selected.extend(dict(input_ids=r['input_ids'],text=r['text'],outputs=128,batch=1,input_length=length)for r in rows[:2])
+        for batch in[24,48]:
+            selected.extend(dict(input_ids=r['input_ids'][:batch],text=r['text'][:batch],outputs=128,batch=batch,input_length=128)for r in rows[:2])
     save(run/'inputs.json',selected)
+    save(run/'config.json',dict(profile=profile))
     original=Path('/workspaces/serve/dma-account-r2/config')
     command=json.loads((original/'command.json').read_text());fixture=json.loads((original/'requests.json').read_text())
-    command[command.index('--host')+1]='0.0.0.0';command[command.index('--chunked-prefill-size')+1]='128'
+    command[command.index('--host')+1]='0.0.0.0';command[command.index('--chunked-prefill-size')+1]='128'if profile=='chunk-b1'else'8192'
     index=command.index('--cuda-graph-bs-decode')+1;end=index
     while end<len(command)and not command[end].startswith('--'):end+=1
-    command[index:end]=['1'];command+=['--disable-chunked-prefix-cache','--skip-server-warmup','--max-total-tokens',str(fixture['family_max_total_tokens'])]
+    command[index:end]=['1']if profile=='chunk-b1'else list(map(str,[1,2,4,8,16,24,32,48,64]));command+=['--disable-chunked-prefix-cache','--skip-server-warmup','--max-total-tokens',str(fixture['family_max_total_tokens'])]
     env=dict(fixture['environment'],TMPDIR=str(run/'tmp'),HF_HUB_OFFLINE='1',TRANSFORMERS_OFFLINE='1',TOKENIZERS_PARALLELISM='false',
              CUDA_HOME='/workspaces/build/perf/cuda/nvidia/cu13',PATH='/workspaces/build/perf/cuda/nvidia/cu13/bin:/workspaces/venvs/perf-sglang/bin:/usr/bin:/bin')
     script='set -e\nulimit -c 0\nunset PYTHONPATH LD_PRELOAD\n'+''.join('unset '+k+'\n'for k in os.environ if k.startswith(('ENGINE_','MODELOS_')))
@@ -39,14 +47,14 @@ def prepare(job):
     (run/'guest.sh').write_text(script);prepare_guest(run)
 
 def execute(job,images):
-    run=job/'oracle';rows=[]
+    run=job/'oracle';rows=[];profile=json.loads((run/'config.json').read_text())['profile']
     payload=['qemu-system-x86_64','-kernel','/workspaces/serve/toolchain/boot/vmlinuz-6.12.113+deb13-amd64',
              '-initrd',str(run/'init.cpio.gz'),'-append','console=ttyS0 panic=-1 efi=noruntime',
              '-virtfs','local,path=/workspaces/build/perf/root,mount_tag=perfroot,security_model=none,readonly=on',
              '-virtfs','local,path=/workspaces,mount_tag=workspace,security_model=none']
     with Path('/workspaces/gpu.lock').open('a')as guard:
         fcntl.flock(guard,fcntl.LOCK_EX)
-        save(Path('/workspaces/serve/last-guest.json'),dict(run=str(run/'guest'),activity='M1 original SGLang worker text oracle, B1, production 128-token prefill chunks',utc=time.strftime('%Y-%m-%dT%H:%M:%SZ',time.gmtime())))
+        save(Path('/workspaces/serve/last-guest.json'),dict(run=str(run/'guest'),activity='M1 original SGLang worker text oracle, '+profile,utc=time.strftime('%Y-%m-%dT%H:%M:%SZ',time.gmtime())))
         with launcher.launch(payload,run/'guest',profile='small',lock_held=True)as vm:
             base=f'http://{vm.host}:8000';deadline=time.monotonic()+180
             while True:
@@ -59,7 +67,7 @@ def execute(job,images):
             for case in json.loads((run/'inputs.json').read_text()):
                 requests.post(base+'/flush_cache',timeout=30).raise_for_status()
                 body=dict(model='perf',prompt=case['text'],max_tokens=128,temperature=0,stream=True,return_token_ids=True,ignore_eos=True)
-                ids=[];text='';finished=False;done=False
+                batch=case['batch'];ids=[[]for _ in range(batch)];text=['']*batch;finished=[False]*batch;done=False
                 with requests.post(base+'/v1/completions',json=body,stream=True,timeout=(5,30))as response:
                     response.raise_for_status()
                     for line in response.iter_lines():
@@ -67,13 +75,14 @@ def execute(job,images):
                         data=line[6:]
                         if data==b'[DONE]':done=True;continue
                         for choice in json.loads(data).get('choices',[]):
-                            assert choice['index']==0
-                            ids.extend(choice.get('token_ids')or[]);text+=choice.get('text')or''
-                            finished|=choice.get('finish_reason')is not None
-                assert done and finished and len(ids)==128,'Original worker returned a failed or short stream'
-                rows.append(dict(case,output_ids=ids,output_text=text))
+                            i=choice['index'];assert 0<=i<batch
+                            ids[i].extend(choice.get('token_ids')or[]);text[i]+=choice.get('text')or''
+                            finished[i]|=choice.get('finish_reason')is not None
+                assert done and all(finished)and all(len(v)==128 for v in ids),'Original worker returned a failed or short stream'
+                rows.append(dict(case,output_ids=ids[0]if batch==1 else ids,output_text=text[0]if batch==1 else text))
     save(run/'reference.json',rows)
     spec=importlib.util.spec_from_file_location('chunk_text_reference',REPO/'serve/gpu-l1/generic/text-reference.py');module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
-    for image in images:module.prepare(Path(image),Path('/workspaces/models/qwen3-0.6b/hf/tokenizer.json'),rows)
-    (job/'reference-corpus.jsonl').write_bytes((Path(images[0])/'diagnostic-corpus.jsonl').read_bytes())
-    save(run/'done.json',dict(pass_=True,diagnostic=True,requests=len(rows),tokens=sum(len(r['output_ids'])for r in rows),scope='untimed original-worker text reference; source kernel profile, B1, 128-token chunks'))
+    for image in images:module.prepare(Path(image),Path('/workspaces/models/qwen3-0.6b/hf/tokenizer.json'),rows,require_corpus=profile=='chunk-b1')
+    if profile=='chunk-b1':(job/'reference-corpus.jsonl').write_bytes((Path(images[0])/'diagnostic-corpus.jsonl').read_bytes())
+    count=sum(r['batch']for r in rows)
+    save(run/'done.json',dict(pass_=True,diagnostic=True,requests=count,tokens=count*128,scope='untimed original-worker text reference; source kernel profile, '+profile))

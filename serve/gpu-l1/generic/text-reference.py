@@ -7,7 +7,7 @@ final unique ShareGPT sweep. Only the pinned production tokenizer is called.
 import argparse,json
 from pathlib import Path
 
-def prepare(image,tokenizer_file,references=None):
+def prepare(image,tokenizer_file,references=None,require_corpus=True):
     from tokenizers import Tokenizer
     tokenizer=Tokenizer.from_file(str(tokenizer_file))
     manifest=json.loads((image/'family.json').read_text())
@@ -25,7 +25,7 @@ def prepare(image,tokenizer_file,references=None):
             if len(inputs)==1 and len(item)==128 and len(want)==128:
                 corpus.append(dict(case_id='source-worker-'+str(len(corpus)),shape='128/128',text=text,input_ids=item,
                                    references=dict(modelos=dict(output_ids=want,output_text=out,original_worker_batch=1,original_engine='captured SGLang production profile'))))
-    assert rows and corpus
+    assert rows and(corpus or not require_corpus)
     (image/'text-reference.json').write_text(json.dumps(rows)+'\n')
     (image/'diagnostic-corpus.jsonl').write_text(''.join(json.dumps(row)+'\n'for row in corpus))
 

@@ -126,9 +126,18 @@ bit 1856. Restoring dependent QMD versions did not fix the failure and was
 retired. Host-entry observations ruled out observer DMA as this counter's
 cause; those extra snapshots remain opt-in to avoid growing ordinary captures.
 
+Production B24/B48 prefill and decode are now captured: four entry points,
+432/432 scoped builder tokens (the first three outputs per input row across
+two worker batches each), BF16, guest-loopback ID HTTP/SSE without tokenizer.
+The partial image supports 128/128 at B24/B48; genuine text inputs are selected
+before execution and receive new full original-worker vectors. Its next native
+HTTP/SSE gate is closed-only, with the same upstream client and complete
+128-token/text checks. It does not claim the missing combined family or
+substitute for the full M1 workload, open loop or idle table.
+
 The owner builds a fresh Step from the current batch and selects captured
 entry points for that round. B1 chunked execution passes its text gate; prefix cache, the full batch family and
-B24/B48 captured buckets remain pending. RCU still receives a nonblocking quiescent-state report
+B24/B48 native text qualification remain pending. RCU still receives a nonblocking quiescent-state report
 until M4. The standard conformance tool ran on the accepted owner kernel; its
 local report is `/workspaces/serve/m1-http-r1/conformance.json`. This is a
 pre-M5 diagnostic milestone, not conformance of the complete Target OS.
