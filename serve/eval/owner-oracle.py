@@ -7,7 +7,7 @@ its complete outputs; no request is selected or excluded by measured responses.
 import fcntl,importlib.util,json,os,re,shlex,time
 from pathlib import Path
 import requests
-from production import prepare as prepare_guest
+from stock import prepare as prepare_guest
 
 HERE=Path(__file__).resolve().parent;REPO=HERE.parents[1];PYTHON='/workspaces/venvs/perf-sglang/bin/python'
 spec=importlib.util.spec_from_file_location('oracle_guest',HERE/'guest.py');launcher=importlib.util.module_from_spec(spec);spec.loader.exec_module(launcher)

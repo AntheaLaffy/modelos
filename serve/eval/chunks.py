@@ -11,7 +11,7 @@ from pathlib import Path
 HERE=Path(__file__).resolve().parent;REPO=HERE.parents[1]
 PYTHON='/workspaces/venvs/perf-sglang/bin/python'
 spec=importlib.util.spec_from_file_location('chunk_guest',HERE/'guest.py');launcher=importlib.util.module_from_spec(spec);spec.loader.exec_module(launcher)
-from production import prepare
+from stock import prepare
 
 def save(path,value):
     temporary=path.with_suffix('.next');temporary.write_text(json.dumps(value,indent=2)+'\n');temporary.replace(path)
