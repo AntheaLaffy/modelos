@@ -24,6 +24,12 @@ def compile(tape,out,full=False,peer=None,skip_3d=False):
   for i,(a,b)in enumerate(zip(left,right)):
    assert a[0]==b[0]and len(a[1])==len(b[1])
    if a!=b:changed_stores.add(i)
+ snapshots=[(a,d)for s,t,a,k,d in records(tape)if k==22]
+ peer_snapshots=[(a,d)for s,t,a,k,d in records(peer)if k==22]if peer else[]
+ assert len(snapshots)==len(peer_snapshots)
+ for left,right in zip(snapshots,peer_snapshots):assert left[0]==right[0]and len(left[1])==len(right[1])
+ model_start=min((a for a,d in snapshots),default=0);model_end=max((a+len(d)for a,d in snapshots),default=0)
+ model=bytearray(model_end-model_start);snapshot_index=0;missing_input_bytes=0
  actual_frames=any(k==16 for s,t,a,k,d in records(tape))
  pci_cycles=any(k==17 for s,t,a,k,d in records(tape))
  omitted=set();warmup_objects=set();watchdog_clients=set()
@@ -49,6 +55,9 @@ def compile(tape,out,full=False,peer=None,skip_3d=False):
   def op(k,a=0,v=0,d=b''):
    nonlocal ops
    f.write(O.pack(k,len(d),a,v));f.write(d);stats[str(k)]+=1;ops+=1
+   if k in(3,13)and d and a<model_end and a+len(d)>model_start:
+    begin=max(a,model_start);end=min(a+len(d),model_end)
+    model[begin-model_start:end-model_start]=d[begin-a:end-a]
   def flush():
    for a,(v,count)in reads.items():
     # RM's kbifEnableNoSnoop_GB100 uses PCI config cycles, outside the MMIO
@@ -71,7 +80,7 @@ def compile(tape,out,full=False,peer=None,skip_3d=False):
     va,pa=struct.unpack('<QQ',d);pages[va]=pa;continue
    if k==11 and b'before-fsp'in d:booted=True
    if k==11 and d==b'ready-to-submit'and full:flush();op(8);break
-   if k in (4,5,7,15,16,17,18,20,1,9,2,10):flush()
+   if k in (4,5,7,15,16,17,18,20,22,1,9,2,10):flush()
    if k==4:
     v,=struct.unpack('<I',d)
     if full and transport and a in{0x110c00,0x110c04,0x110c80,0x110c84}:continue
@@ -100,6 +109,18 @@ def compile(tape,out,full=False,peer=None,skip_3d=False):
      op(14,a,source)
     else:op(13,a,0,d)
     store_index+=1
+   elif k==22:
+    # Admit only invariant inputs not already produced by the ordered RAM
+    # and CPU-write records. Never replace differing times/device outputs.
+    other=peer_snapshots[snapshot_index][1];snapshot_index+=1;run=None
+    for off in range(0,len(d),4):
+     word=d[off:off+4];invariant=word==other[off:off+4]
+     absent=word!=model[a+off-model_start:a+off-model_start+len(word)]
+     if invariant and absent:
+      if run is None:run=off
+     elif run is not None:
+      op(13,a+run,0,d[run:off]);missing_input_bytes+=off-run;run=None
+    if run is not None:op(13,a+run,0,d[run:]);missing_input_bytes+=len(d)-run
    elif not actual_frames and(k==9 or(full and k==1)):op(4,a,0,d);transport=True
    elif k==2 or(full and k==10):
     if k==2 and struct.unpack_from('<I',d,24)[0]in omitted:continue
@@ -109,6 +130,7 @@ def compile(tape,out,full=False,peer=None,skip_3d=False):
   op(0)
  meta=dict(role='RM-free protocol diagnostic; not cubin checkpoint',full_protocol=full,
            omitted_optional_sequences=sorted(omitted),watchdog_clients=[hex(c)for c in sorted(watchdog_clients)],
+           snapshot_invariant_missing_bytes=missing_input_bytes,
            input_sha256=hashlib.sha256(tape.read_bytes()).hexdigest(),
            operations=ops,op_counts=stats,bytes=out.stat().st_size)
  out.with_suffix('.json').write_text(json.dumps(meta,indent=2)+'\n');return meta

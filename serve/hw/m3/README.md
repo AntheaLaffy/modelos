@@ -12,11 +12,12 @@ using the shared small launcher (8 pinned vCPUs,32768MiB,tap/vhost).
 | Mapped host pages | 21626 each;0 outside arenas | Recorded RM system mappings |
 | Actual outbound transport | 195 sends,239 pages each;193 sends identical | Includes parameters beyond declared RPC length |
 | Mapped CPU writes | 422 /1421181B each;412 identical | Remaining10 words are observed GPU timestamps |
+| Additional invariant GR inputs | 708B | Equal in both boots, absent from ordered-write reconstruction |
 | Direct launch descriptor | Identical on both boots | BAR mappings,16 host DMA pages,token0x40000002 |
 | No-RM consumer | 181 sends,196 replies verified | Pre-warm/watchdog omitted; actual compute0xcec0 stalls |
 | GPU after failed consumer | Vendor0x10de;fresh CUDA health passes | No host recovery requested |
 
-The current producer pair is /workspaces/hw/m3-capture-r4. Firmware, raw tapes,
+The current producer pair is /workspaces/hw/m3-capture-r5. Firmware, raw tapes,
 objects, local run logs and exported GSP memory remain outside Git. Superseded
 producer tapes are removed once neither current scripts nor reports use them.
 
@@ -88,6 +89,11 @@ starting at the FSP snapshot's high-arena boundary. This excludes pre-existing
 GSP rings/logs and captures direct structure assignments missed by the store
 macros. The consumer must admit only invariant bytes from the producer pair
 and restore the complete original RPC sequence.
+That producer pair passed32 words each and added5165056B at80 GR input
+chunks. Compile the two snapshots against the ordered-write reconstruction;
+only equal words missing from that reconstruction become extra boot inputs.
+Differing words are not replayed. The next consumer restores the full195
+sends, including both formerly omitted initialization paths.
 
 After(a): production Qwen token gates, then QEMU-start-to-first-token and text
 bytes against the current serving image. Quote101 governs the run-time API:
