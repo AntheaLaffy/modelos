@@ -221,3 +221,26 @@ The next Image milestone retains independent opaque payload copies and
 activates them through two fixed production restore slots. Its native
 captured-prefix gate is weaker than the Linux text HTTP gate and is explicitly
 a diagnostic until the matched service path and Instance lifecycle exist.
+
+
+The native Image retention milestone passes all 40 capacity reactivations.
+A 32 GiB shared-launcher guest admits 40 alternating independent Qwen/Smol
+payload copies (20 each), 30755786720 payload bytes plus 1280 bytes of explicit
+Image records. The next Qwen allocation fails with 679768064 guest bytes still
+available. Qwen/Smol payloads are 1247481590 / 290307746 bytes. Their two fixed
+GPU execution slots use 3610443776 RM heap bytes throughout; adding parked
+payloads changes no RM heap allocation, user process or GPU context count.
+Host QEMU idle CPU is .093 cores at baseline and .117 with 40 copies, and host
+RSS is 33.57 GiB including the fixed VFIO envelope and two loader fixtures.
+This is native captured-prefix decode with the old context256/.20 captures,
+not full text HTTP or 40 distinct pretrained models; the original loader
+payloads remain extra fixed overhead. Do not divide this count by Linux's six
+HTTP-qualified engines or attribute the difference solely to the OS.
+
+Next is RAM DMA: the qualified service DMA path is output readback, not bulk
+weight H2D. `ram-dma-capture.py` asks the existing Image tool to capture CUDA's
+production pinned Tensor.copy_ graph before the unchanged model graph, for
+both models under frozen context8192/.85/max128. Copy packets and dependencies
+come from CUDA; no kernel or CE packet is hand-written. This capture/build job
+has no activation-time result; retained-allocation RAM timing and the matched
+HTTP boundary follow after the artifact gate.
