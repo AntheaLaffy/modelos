@@ -8,9 +8,9 @@ import os
 import shutil
 import struct
 import subprocess
-import zlib
 from pathlib import Path
 from serve.image.aliases import generate as generate_aliases
+from serve.image.disk import prepare as prepare_disk
 from tools.host_client import build as build_client
 
 os.sched_setaffinity(0, {20, 21, 22, 23})
@@ -111,52 +111,9 @@ arenas = [
     (0x40000000, 512 << 20, 4),
     (0x400000000, 2 << 30, 4),
 ]
-image = Path("/var/tmp/modelos-disk-tier/trim/image.raw")
-image.parent.mkdir(parents=True, exist_ok=True)
-if not a.code_only:
-    header = bytearray(512)
-    struct.pack_into("<8sIIII", header, 0, b"MOSGPU01", 1, 0, len(segments), len(arenas))
-    sector = 1
-    manifest = []
-    image = Path("/var/tmp/modelos-disk-tier/trim/image.raw")
-    image.parent.mkdir(parents=True, exist_ok=True)
-    with image.open("wb") as f:
-        f.write(header)
-        for i, (kind, pa, path) in enumerate(segments):
-            crc = 0
-            bytes_ = path.stat().st_size
-            assert f.tell() == sector * 512
-            with path.open("rb") as src:
-                while chunk := src.read(4 << 20):
-                    crc = zlib.crc32(chunk, crc)
-                    f.write(chunk)
-            f.write(bytes((-bytes_) % 512))
-            struct.pack_into("<IIQQQII", header, 24 + i * 40, kind, 0, pa, bytes_, sector, crc, 0)
-            manifest.append(
-                dict(
-                    kind=kind,
-                    physical=pa,
-                    bytes=bytes_,
-                    sector=sector,
-                    path=str(path),
-                    sha256=digest(path),
-                )
-            )
-            sector += (bytes_ + 511) // 512
-        for i, (pa, n, kind) in enumerate(arenas):
-            struct.pack_into("<QQII", header, 344 + i * 24, pa, n, kind, 0)
-        struct.pack_into("<I", header, 12, zlib.crc32(header))
-        f.seek(0)
-        f.write(header)
-    (OUT / "image.json").write_text(
-        json.dumps(dict(segments=manifest, arenas=arenas, disk_sha256=digest(image)), indent=2)
-        + "\n"
-    )
-link = OUT / "image.raw"
-if link.is_symlink():
-    link.unlink()
-if not link.exists():
-    link.symlink_to(image)
+image, disk_sha = prepare_disk(
+    OUT, Path("/var/tmp/modelos-disk-tier/images"), segments, arenas, a.code_only
+)
 shutil.copyfile(REPO / "kernel/modelos.config", OUT / ".config")
 run(
     [
@@ -244,6 +201,7 @@ build_client(OUT / "client")
             kernel=str(OUT / "arch/x86/boot/bzImage"),
             kernel_sha256=digest(OUT / "arch/x86/boot/bzImage"),
             disk=str(image),
+            disk_sha256=disk_sha,
             repo=subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=REPO, text=True).strip(),
             linux=subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=SRC, text=True).strip(),
         ),
