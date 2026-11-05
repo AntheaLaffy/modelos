@@ -18,7 +18,8 @@ are absent. GSP firmware stays. Nothing below is Qwen serving throughput.
 | Text section | 3219888B no-RM;6731184B producer | .text only;two diagnostic builds,not serving image or cold-token comparison |
 | GPU after passing consumer | Vendor0x10de | QEMU exited;no host settings change |
 | Post-boot runtime C API | MMU fence1 and GSP sequence195 complete | Real invalidate and read-only GET_PCI_BAR_INFO;no RM |
-| Runtime Rust objects | Two bindings at one VA;4KiB PTEs;storage reused | Real VRAM pool1MiB,MMU fences and PTE readback;no RM |
+| Runtime Rust objects | Three bindings at one VA;4KiB PTEs;storage reused | KV,Expert,Program;real VRAM pool1MiB and MMU fences;no RM |
+| Runtime-mapped program execution | 32/32 words;release1 | Existing unchanged cubin uploaded to Program object;fresh VA0x4000000;no RM |
 
 Current qualified producer pair: /workspaces/hw/m3-copy-replay-r1/capture.
 The passed image is retained once under /workspaces/hw/m3/checkpoint-a/.
@@ -78,17 +79,13 @@ and unmapping fences. Its three CPU tests cover reuse,partial MMIO failure,
 stale objects and rejected VA/root ranges. The kernel adapter compiles;GPU
 validation of Rust-managed allocation/rebinding passed via --runtime-objects.
 Its fixture borrows only the unused upper1MiB of the checked cubin's contiguous
-2MiB local allocation,then maps two model objects to the same free VA in turn,
-waits MMU fences and verifies real PTE readback and storage reuse. The next
-fixture additionally copies the existing checked cubin into a Program object
-and relaunches it through the new VA,with an advanced GPFIFO put counter.
-It preserves the upper VRAM pool rather than zeroing its live page tables.
-That execution check is pending;no production Qwen claim follows. SYS access
-in the current C adapter is limited to the bring-up reserved arenas.
-The first fixture build exposed a Rust formatting jump table rejected by
-kernel objtool. Remove the error-Debug formatting path and use the existing
-kernel Rust policy:immediate-abort panic and no jump tables. The retry changes
-no host or guest setup and is queued before taking another GPU hold.
+2MiB local allocation,then maps KV,Expert and Program objects at the same free
+VA in turn. MMU fences,PTE readback and storage reuse passed. The original
+checked cubin is uploaded to the Program object and executed through its new
+VA0x4000000 with an advanced GPFIFO put counter:32/32 outputs matched and
+release1 completed. The live upper VRAM pool/page tables are preserved.
+This passed execution is not a production Qwen claim. SYS access in the current
+C adapter is limited to the bring-up reserved arenas.
 The Rust core is rebuilt for x86_64-unknown-none:disabling SSE on the Linux
 ABI does not remove that ABI's floating-return requirements. The freestanding
 target supplies the correct kernel ABI without enabling FPU use at init.
@@ -101,6 +98,5 @@ VER3 leaf and directory apertures differ:VID is0 in a PTE but1 in a PDE.
 The translator and Rust PTE writer now use their respective encodings;PTE
 aperture1 is peer memory and is rejected by this single-device adapter.
 
-Next:validate runtime VRAM/PTE changes on hardware,then integrate the
-production Image and exact Qwen128/128 B1/B64 serving without RM. Cold QEMU-start-to-first-token and text bytes are pending.
+Next:integrate the production Image and exact Qwen128/128 B1/B64 serving without RM. Cold QEMU-start-to-first-token and text bytes are pending.
 Bring-up addresses are fixed;serving placement,batches and Steps are mutable.

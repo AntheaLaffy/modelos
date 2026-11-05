@@ -30,4 +30,5 @@ fence it borrows unused owned VRAM,maps a KV object,unmaps it,maps an expert at
 the same VA with different backing,and checks real GPU page tables and range
 reuse. These object/PTE checks passed on hardware. A further fixture relaunches
 the unchanged checked cubin from a Program object behind the new VA;that
-execution check is queued. Production Qwen serving integration remains required.
+execution check passed:32/32 outputs matched and release1 completed at fresh
+VA0x4000000. Production Qwen serving integration remains required.
