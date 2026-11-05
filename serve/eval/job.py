@@ -40,7 +40,7 @@ def ticks(vm):
 
 def guest(root,side,cold=False):
  global ORACLE
- root.mkdir();job=root.parent;suite=json.loads((job/'inputs.json').read_text())['suite'];cpu=suite=='cpu';role=side=='modelos'
+ root.mkdir();job=root.parent;suite=json.loads((job/'inputs.json').read_text())['suite'];cpu=suite=='cpu'or side=='cpu';role=side in['modelos','cpu']
  ORACLE=Oracle(job/'oracle.json',job/'libmodelos_gate.so');r=record(suite,side=side,cold=cold,boundary='complete text HTTP/SSE; CPU absent-device fixture only'if cpu else'Qwen3-0.6B BF16 text HTTP/SSE; original SGLang programs')
  try:
   kernel=job/'bzImage'if role else CURRENT/'bzImage'
@@ -94,14 +94,14 @@ def guest(root,side,cold=False):
 def run(job):
  suite=json.loads((job/'inputs.json').read_text())['suite'];r=record(suite,guests=[])
  try:
-  plan=[('modelos',False,0)]if suite=='cpu'else[('modelos',False,0),('current',False,0)]+[(s,True,i)for i in range(5)for s in ['current','modelos']]
+  plan=[('modelos',False,0)]if suite=='cpu'else[('cpu',False,0),('modelos',False,0),('current',False,0)]+[(s,True,i)for i in range(5)for s in ['current','modelos']]
   for side,cold,n in plan:
    root=job/(f'{side}-cold-{n}'if cold else side)
    subprocess.run(['flock','/workspaces/gpu.lock',sys.executable,str(Path(__file__).resolve()),'guest',str(root),'--side',side,*(['--cold']if cold else[])],check=True)
    row=json.loads((root/'done.json').read_text());r['guests'].append(row)
    if row.get('vendor_after')=='0xffff':raise RuntimeError('Real vendor ffff')
    if not row['pass_']:
-    if suite!='cpu':
+    if suite!='cpu'and side!='cpu':
      from serve.eval.health import health
      try:r['health']=health(job)
      except BaseException:STOP.write_text('ModelOS stock CUDA health failed; last guest '+str(root)+'\n');raise
@@ -134,7 +134,7 @@ def submit(job,suite,wait=False):
   save(job/'queued.json',dict(pid=child.pid,marker=str(job/'done.json')));print(job/'done.json')
  return 0
 if __name__=='__main__':
- p=argparse.ArgumentParser();p.add_argument('action',choices=['submit','run','guest']);p.add_argument('job',type=Path);p.add_argument('--suite',choices=['cpu','gpu','perf']);p.add_argument('--side',choices=['modelos','current']);p.add_argument('--cold',action='store_true');p.add_argument('--wait',action='store_true');a=p.parse_args()
+ p=argparse.ArgumentParser();p.add_argument('action',choices=['submit','run','guest']);p.add_argument('job',type=Path);p.add_argument('--suite',choices=['cpu','gpu','perf']);p.add_argument('--side',choices=['modelos','current','cpu']);p.add_argument('--cold',action='store_true');p.add_argument('--wait',action='store_true');a=p.parse_args()
  if a.action=='submit':raise SystemExit(submit(a.job,a.suite,a.wait))
  elif a.action=='run':run(a.job)
  else:guest(a.job,a.side,a.cold)
