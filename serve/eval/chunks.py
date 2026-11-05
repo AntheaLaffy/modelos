@@ -16,7 +16,7 @@ from production import prepare
 def save(path,value):
     temporary=path.with_suffix('.next');temporary.write_text(json.dumps(value,indent=2)+'\n');temporary.replace(path)
 
-def fixture(job):
+def fixture(job,text_reference=None):
     config=job/'config';config.mkdir()
     original=Path('/workspaces/serve/dma-account-r2/config')
     command=json.loads((original/'command.json').read_text())
@@ -37,7 +37,19 @@ def fixture(job):
     assert sum(isinstance(c['input_ids'][0],list)and len(c['input_ids'])==24 for c in extra)==2
     assert sum(isinstance(c['input_ids'][0],list)and len(c['input_ids'])==48 for c in extra)==2
     assert sum(c['prefill_tokens']==128 for c in extra)>=4
+    if text_reference:
+        # Reuse inputs and original-worker outputs chosen before any native
+        # response. Never select a replacement corpus from observed mismatches.
+        rows=json.loads(text_reference.read_text())
+        assert len(rows)==4 and sorted(r['batch']for r in rows)==[24,24,48,48]
+        extra=[c for c in extra if not isinstance(c['input_ids'][0],list)]
+        for row in rows:
+            assert row['input_length']==128 and row['outputs']==128
+            assert len(row['input_ids'])==row['batch'] and all(len(v)==128 for v in row['input_ids'])
+            assert len(row['output_ids'])==row['batch'] and all(len(v)==128 for v in row['output_ids'])
+            extra.append(dict(input_ids=row['input_ids'],outputs=128,prefill_tokens=8192,output_ids=row['output_ids']))
     data.update(linux_service=False,reference_policy='current-worker',family_step_budgets=True,
+                capture_full_gate=True,require_fixture_reference=bool(text_reference),
                 family_cases=[*data.get('family_cases',[]),*extra])
     save(config/'requests.json',data)
 
@@ -75,7 +87,7 @@ def execute(job):
         rows=json.loads((record/'reference.json').read_text())
         result.update(pass_=True,stage='production chunks captured; runtime integration pending',
                       programs=len(programs),prefix_programs=len(prefix),required=required,
-                      gate_tokens=sum(min(3,len(tokens))for row in rows[1:]for tokens in(row['output_ids']if isinstance(row['output_ids'][0],list)else[row['output_ids']])))
+                      gate_tokens=sum(len(tokens)for row in rows[1:]for tokens in(row['output_ids']if isinstance(row['output_ids'][0],list)else[row['output_ids']])))
     except BaseException as error:result.update(error=repr(error),traceback=traceback.format_exc())
     finally:save(job/'done.json',result)
     return 0 if result['pass_']else 1
@@ -88,7 +100,8 @@ def submit(args):
         archive=subprocess.Popen(['git','archive',revision,'serve'],cwd=REPO,stdout=subprocess.PIPE)
         subprocess.run(['tar','-xf','-','-C',str(source)],stdin=archive.stdout,check=True);archive.stdout.close();assert archive.wait()==0
         for name in ['record','tmp','home']:(job/name).mkdir()
-        fixture(job)
+        if args.text_reference:assert args.focus=='buckets-24-48' and not args.reference_cache
+        fixture(job,args.text_reference)
         data=json.loads((job/'config/requests.json').read_text());data['capture_focus']=args.focus;save(job/'config/requests.json',data)
         # Build the existing recorder from this source snapshot before taking
         # the GPU reservation. Its payloads and every temporary stay on PVC.
@@ -124,6 +137,7 @@ if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__);sub=parser.add_subparsers(dest='action',required=True)
     p=sub.add_parser('submit');p.add_argument('--output',type=Path,required=True);p.add_argument('--reference-cache',type=Path)
     p.add_argument('--focus',choices=['all','chunk-b1','buckets-24-48'],default='all')
+    p.add_argument('--text-reference',type=Path,help='Keep preselected text inputs and require their unchanged original-worker vectors before full graph qualification')
     p=sub.add_parser('run');p.add_argument('job',type=Path);args=parser.parse_args()
     if args.action=='run':raise SystemExit(execute(args.job))
     try:submit(args)

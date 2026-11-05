@@ -137,8 +137,14 @@ token/text gates are unchanged. Recapture passes the scoped builder gate;
 complete native text qualification is still pending. The same independent
 original-worker vectors are retained unchanged. The client now preserves every
 row's full response before requiring all token and text matches, rather than
-losing the remaining rows at the first failed assertion. B48 native execution
-and the combined family remain pending.
+losing the remaining rows at the first failed assertion. At the same warm text
+TCP boundary, the first complete B48 batch matches 45/48 original-worker
+128-token streams. Three token sequences first differ at offsets 18, 34 and
+85; no B48 rate qualifies. The builder had checked only three generated tokens
+per input. Chunk/bucket capture now requires the complete generated sequence,
+and the next capture reuses the unchanged preselected text inputs and original
+worker vectors before testing graph conversion. The combined family remains
+pending.
 
 The owner builds a fresh Step from the current batch and selects captured
 entry points for that round. B1 chunked execution passes its text gate; prefix cache, the full batch family and

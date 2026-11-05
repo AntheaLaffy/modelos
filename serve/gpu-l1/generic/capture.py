@@ -125,13 +125,17 @@ async def main():
                     expected=next(r['output_ids']for r in qualified if signature(r)==signature(case))
                     assert unmodified[signature(case)]==expected,'Original engine differs from its qualified reference'
             (run/'unmodified-reference.json').write_text(json.dumps(unmodified))
+            if fixture.get('require_fixture_reference'):
+                for i,case in enumerate(cases[1:],1):
+                    if not selected(i,case):continue
+                    assert unmodified[signature(case)]==case['output_ids'],('independent original-worker full token gate',i)
             (run/'reference-cache.json').write_text(json.dumps(dict(format='modelos-family-reference-v1',profile=profile,rows=[dict(**(json.loads(k)if isinstance(json.loads(k),dict)else dict(input_ids=json.loads(k))),output_ids=v)for k,v in unmodified.items()])))
             rows=[]
             for i,case in enumerate(cases):
                 if not selected(i,case):continue
                 async with client.post('http://127.0.0.1:8000/flush_cache?timeout=30')as r:assert r.status==200
                 batched=isinstance(case['input_ids'][0],list)
-                budget=min(3,case.get('outputs',128))
+                budget=case.get('outputs',128)if i and fixture.get('capture_full_gate')else min(3,case.get('outputs',128))
                 if i==1 and fixture.get('verify_initial_prefix'):
                     (run/'phase').write_text('warmup')
                     eager=await request(case,budget);expected=unmodified[signature(case)]
@@ -141,6 +145,11 @@ async def main():
                 tokens=await request(case,budget)
                 expected=unmodified[signature(case)]
                 if i:
+                    # Preserve every row before asserting the full gate. A
+                    # late BF16 or graph conversion difference must not be
+                    # mistaken for a native replay/publication defect.
+                    with(run/'graph-gate-vectors.jsonl').open('a')as gate:
+                        gate.write(json.dumps(dict(case=i,input_ids=case['input_ids'],actual=tokens,expected=expected,budget=budget))+'\n')
                     assert tokens==([t[:budget]for t in expected]if batched else expected[:budget]),('stock token gate',i,tokens)
                 full_budget=case.get('outputs',128)
                 complete=[t[:full_budget]for t in expected]if batched else expected[:full_budget]
