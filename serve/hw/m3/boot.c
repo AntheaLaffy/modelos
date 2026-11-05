@@ -24,6 +24,8 @@ static u8 frame[65536];
 static u64 resources[24];
 static bool have_resources;
 static bool cubin_checked;
+static bool fault_capture;
+#define M3_FAULT_PHYSICAL 0x47f000000ULL
 static atomic_t irq_events=ATOMIC_INIT(0);
 static irqreturn_t m3_irq(int irq,void *cookie)
 {
@@ -233,11 +235,29 @@ static int __init boot(void)
     rc=-EIO;break;
    }
   }
+  else if(op.kind==21){
+   /* Diagnostic only. GB100 dev_vm.h publishes physical-address mode and
+    * SYS_COH aperture. Keep firmware's ring size; redirect its hardware
+    * output before the failing class, never replay a recorded fault. */
+   u32 size=readl(bar+0xb83010);
+   memset(__va(M3_FAULT_PHYSICAL),0,0x40000);
+   clflush_cache_range(__va(M3_FAULT_PHYSICAL),0x40000);mb();
+   writel(size&~BIT(31),bar+0xb83010);readl(bar+0xb83010);
+   writel(M3_FAULT_PHYSICAL>>32,bar+0xb83004);
+   writel((u32)M3_FAULT_PHYSICAL|5,bar+0xb83000);
+   writel(0,bar+0xb83008);writel(size,bar+0xb83010);
+   pr_info("M3_BOOT_FAULT_CAPTURE physical=%llx size=%x lo=%x hi=%x get=%x put=%x\n",M3_FAULT_PHYSICAL,size,readl(bar+0xb83000),readl(bar+0xb83004),readl(bar+0xb83008),readl(bar+0xb8300c));
+   fault_capture=true;
+  }
   else {rc=-EINVAL;break;}
   p+=op.bytes;
  }
 out:
  if(rc&&bar){
+  if(fault_capture){
+   u32 *entry=__va(M3_FAULT_PHYSICAL);dma_rmb();
+   pr_err("M3_BOOT_FAULT_ENTRY %08x %08x %08x %08x %08x %08x %08x %08x\n",entry[0],entry[1],entry[2],entry[3],entry[4],entry[5],entry[6],entry[7]);
+  }
   pr_err("M3_BOOT_STATE gsp_cpuctl=%x gsp_riscv=%x gsp_irq=%x tx_head=%x tx_tail=%x rx_head=%x rx_tail=%x invalidate=%x\n",readl(bar+0x110040),readl(bar+0x1100f4),readl(bar+0x110094),readl(bar+0x110c00),readl(bar+0x110c04),readl(bar+0x110c80),readl(bar+0x110c84),readl(bar+0xb830b0));
   for(unsigned i=0;i<16;i++){u32 value=readl(bar+0xb81000+4*i);if(value)pr_err("M3_BOOT_PENDING leaf=%u value=%x\n",i,value);}
   for(unsigned i=0;i<2;i++)pr_err("M3_BOOT_FAULT buffer=%u lo=%x hi=%x get=%x put=%x\n",i,readl(bar+0xb83000+32*i),readl(bar+0xb83004+32*i),readl(bar+0xb83008+32*i),readl(bar+0xb8300c+32*i));

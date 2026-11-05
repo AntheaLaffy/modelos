@@ -16,7 +16,7 @@ def records(path):
    s,t,a,k,n=H.unpack(h);assert s==serial+1;serial=s
    d=f.read(n);assert len(d)==n
    yield s,t,a,k,d
-def compile(tape,out,full=False,peer=None,skip_3d=False,literal_reads=False):
+def compile(tape,out,full=False,peer=None,skip_3d=False,literal_reads=False,fault_capture=False):
  out.parent.mkdir(parents=True,exist_ok=True);stats=collections.Counter();reads={};ops=0;pages={};booted=False;transport=False;clock={};store_index=0;changed_stores=set()
  if peer:
   left=[(a,d)for s,t,a,k,d in records(tape)if k==20];right=[(a,d)for s,t,a,k,d in records(peer)if k==20]
@@ -99,6 +99,7 @@ def compile(tape,out,full=False,peer=None,skip_3d=False,literal_reads=False):
     assert len(d)%4096==0 and struct.unpack_from('<I',d)[0]==0x4d435450
     if a==0x25 and struct.unpack_from('<I',d,24+24)[0]in omitted:continue
     if a==0x25 and struct.unpack_from('<I',d,24+12)[0]==0x67 and struct.unpack_from('<I',d,24+44)[0]in(0xce97,0x902d,0xcec0)and model_end>model_start:op(16,model_start,model_end-model_start)
+    if fault_capture and a==0x25 and struct.unpack_from('<I',d,24+12)[0]==0x67 and struct.unpack_from('<I',d,24+44)[0]==0xce97:op(21)
     op(10,a,0,d);transport=True
    elif k==17:
     bdf,width,value=struct.unpack('<3Q',d);op(11,a,width,struct.pack('<QQ',bdf,value))
@@ -139,6 +140,7 @@ def compile(tape,out,full=False,peer=None,skip_3d=False,literal_reads=False):
            omitted_optional_sequences=sorted(omitted),watchdog_clients=[hex(c)for c in sorted(watchdog_clients)],
            snapshot_invariant_missing_bytes=missing_input_bytes,
            literal_mmio_reads=literal_reads,
+           fault_capture=fault_capture,
            input_sha256=hashlib.sha256(tape.read_bytes()).hexdigest(),
            operations=ops,op_counts=stats,bytes=out.stat().st_size)
  out.with_suffix('.json').write_text(json.dumps(meta,indent=2)+'\n');return meta

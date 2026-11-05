@@ -16,7 +16,7 @@ using the shared small launcher (8 pinned vCPUs,32768MiB,tap/vhost).
 | Direct launch descriptor | Identical on both boots | BAR mappings,16 host DMA pages,token0x40000002 |
 | No-RM consumer | 181 sends,196 replies verified | Pre-warm/watchdog omitted; actual compute0xcec0 stalls |
 | Full sequence, no-RM consumer | 129 sends,144 replies verified | No initialization omitted; first3D allocation stalls |
-| MMU fault before GR | Buffer0 GET0,PUT1;one MSI-X interrupt | No-RM consumer; native fault-ring comparison pending |
+| MMU fault at first GR | Buffer0 GET0,PUT1 | All129 pre-send checks matched native PUT0 |
 | Native MMU fault ring | PUT0 at all195 outbound boundaries, both boots | Full-RM producer;32/32 cubin words each |
 | GPU after failed consumer | Vendor0x10de;fresh CUDA health passes | No host recovery requested |
 
@@ -89,6 +89,12 @@ PUT0 at all195 outbound boundaries. Thus the native interrupt at boundary64
 is not itself evidence of a fault. The consumer now checks PUT against each
 recorded boundary, stopping at the first divergence instead of inferring its
 time from the later interrupt.
+That boundary check passed through send129: the first fault occurs while
+firmware handles the first3D allocation, not at the earlier interrupt. The
+optional `--fault-capture --capture PATH` consumer redirects only the failing
+class's hardware fault ring to reserved SYS_COH RAM at0x47f000000, retaining
+its configured size. It exports the fresh32B fault entry locally. This changes
+guest fault reporting for diagnosis only and is disabled in ordinary replay.
 
 Class0xce97 consumed its request (TX head/tail173) but did not reply; neither
 mapped CPU stores nor an invalidate fence resolved it. Omitting its internal
