@@ -103,8 +103,14 @@ class Guest:
    for task in Path(f'/proc/{self.pid}/task').iterdir():
     tid=int(task.name)
     if tid in self.cpu_tids:continue
-    self.pin(tid,HOST_CPUS);self.record['io_threads'][str(tid)]=dict(name=(task/'comm').read_text().strip(),cpus=sorted(os.sched_getaffinity(tid)))
-   for task in Path('/proc').iterdir():
+    self.pin(tid,HOST_CPUS);name=(task/'comm').read_text().strip()
+    row=dict(name=name,cpus=sorted(os.sched_getaffinity(tid)))
+    # Modern vhost workers are CLONE_THREAD tasks inside QEMU. Their comm
+    # suffix uses the host PID, which differs from this PID namespace.
+    target='vhost_threads' if name.startswith('vhost-') else 'io_threads'
+    self.record[target][str(tid)]=row
+   # Older kernels create separate vhost processes with the local PID name.
+   for task in (() if self.record['vhost_threads'] else Path('/proc').iterdir()):
     if not task.name.isdecimal():continue
     try:
      name=(task/'comm').read_text().strip()

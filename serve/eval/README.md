@@ -16,8 +16,8 @@ supplies one setup for Linux and ModelOS:
 
 ```python
 import sys
-sys.path.insert(0, '/workspaces/repository/serve/eval')
-from guest import launch
+sys.path.insert(0, '/workspaces/repository')
+from serve.eval.guest import launch
 
 # old_argv supplies only kernel/initrd/append, virtfs and loader devices.
 # If an outer flock already owns gpu.lock, explicitly pass lock_held=True.
