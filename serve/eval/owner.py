@@ -21,7 +21,7 @@ def execute(job):
     while not(run/'ready.json').exists():
      assert client.poll()is None,'Client initialization failed'
      assert time.monotonic()<deadline,'Client initialization timeout';time.sleep(.1)
-    append='console=ttyS0,115200 panic=-1 efi=noruntime ip=10.0.2.15::10.0.2.2:255.255.255.0:modelos:eth0:off '+f'memmap={b["reserved_bytes"]//1024}K$0x100000000 memmap={(b["text_asset_bytes"]+4095)//4096*4}K$0x{b["text_asset_phys"]:x}'
+    append='console=ttyS0,115200 earlyprintk=serial,ttyS0,115200 keep_bootcon printk.time=1 panic=-1 efi=noruntime ip=10.0.2.15::10.0.2.2:255.255.255.0:modelos:eth0:off '+f'memmap={b["reserved_bytes"]//1024}K$0x100000000 memmap={(b["text_asset_bytes"]+4095)//4096*4}K$0x{b["text_asset_phys"]:x}'
     payload=['qemu-system-x86_64','-kernel',str(image/'bzImage'),'-append',append,'-device',f'loader,file={image}/memory.bin,addr={b["data_phys"]},force-raw=on','-device',f'loader,file={b["text_asset"]},addr={b["text_asset_phys"]},force-raw=on']
     with Path('/workspaces/gpu.lock').open('a')as guard:
      fcntl.flock(guard,fcntl.LOCK_EX)
