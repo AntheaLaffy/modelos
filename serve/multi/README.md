@@ -1,6 +1,30 @@
 # Two Images on one RTX 5090
 
 
+Plan v3 handoff (coordinator, 2026-11-05): this lane has stopped after its
+current jobs. No additional job is queued. Work resumes after M5 on core's
+Step engine; activation/lifetime integration belongs there. The older work
+order and "next" paragraphs below are historical diagnostics, not permission
+to resume the separate multi-model runner. No final evaluation or isolated
+OS-gain claim is made.
+
+| Closed milestone | Result | Boundary |
+|---|---|---|
+| Parked Image payload capacity | 40 copies; 40/40 exact reactivations; 30755786720 payload B | 32 GiB shared-launcher guest; 20 Qwen + 20 Smol copies; two fixed GPU execution slots; native captured-prefix decode, context256/.20; no text/prefill/HTTP |
+| Incremental parked Image resources | 32 B explicit record plus payload/page overhead; no new process or GPU context | Fixed RM heap use 3610443776 B; total host idle CPU .093 cores at zero copies, .117 at 40; not a per-model CPU estimate |
+| Already-queued pinned-H2D preparation | Incomplete; no RAM activation time | Qwen reached prompt-a's eight output tokens, then capture timed out in prompt-b; no qualified H2D Image pair or latency ratio |
+
+The successful capacity result is retained in
+`/workspaces/multi/image-parked/result.json`; Linux parked resource/capacity
+rows are in `/workspaces/multi/parked/result.json`. The unfinished H2D capture
+is `/workspaces/multi/20261105T072225Z-image`, with status in
+`/workspaces/multi/ram-dma-capture/result.json`. Its guest exited and GPU vendor
+remained 0x10de. This is a capture-timeout blocker, not an activation latency
+or GPU speed result. Both this lane's bounded local-disk trial files have
+already been removed. Existing artifacts remain under this lane for the M5
+handoff; no per-run logs or binary payloads are committed.
+
+
 Plan v2 (`docs/osdi/plan.md`, coordinator-owned) now governs setup, boundary,
 baselines and order. All numbers below are historical diagnostics, not final
 results: the shared `hw` launcher, tap, pinning/quiet-host setup and the
