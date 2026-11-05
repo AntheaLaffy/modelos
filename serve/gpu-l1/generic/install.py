@@ -55,11 +55,15 @@ def install(root):
       '#define GENERIC_DEFAULT_QUANTUM %d'%quantum,
       'struct generic_slot {unsigned allocation,width;NvU64 offset;unsigned elements;};',
       'struct generic_reset {NvU64 va;unsigned char before[8];};',
-      'struct generic_program {unsigned phase,batch,tokens,first,count,reset_first,resets,patch_first,patches,resident,grouped,prefix;struct generic_slot output,device_output,inputs[GENERIC_ROLES];};',
+      'struct generic_program {unsigned phase,batch,tokens,first,count,reset_first,resets,patch_first,patches,resident,grouped,prefix,command_first,commands;struct generic_slot output,device_output,inputs[GENERIC_ROLES];};',
       'struct generic_patch {unsigned submission,write,offset,bytes;};',
+      'struct generic_command {unsigned allocation;NvU64 offset;const unsigned char *bytes;};',
       'static const struct generic_slot generic_table='+bind(table)+';']
-    resets=[];programs=[];patches=[]
-    for p in manifest['programs']:
+    spec=importlib.util.spec_from_file_location('captured_command_versions',HERE/'command-state.py');commands_module=importlib.util.module_from_spec(spec);spec.loader.exec_module(commands_module)
+    streams=json.loads((root/'capture/streams.json').read_text())
+    command_versions=commands_module.versions(image,streams,manifest['programs'])
+    resets=[];programs=[];patches=[];commands=[]
+    for p,versions in zip(manifest['programs'],command_versions):
         prefix=p.get('prefix_lengths')or[0]*p['batch']
         assert len(set(prefix))==1,'A mixed-prefix frame needs a typed per-row program contract'
         inputs=[]
@@ -72,10 +76,17 @@ def install(root):
             inputs.append(bind(value))
         first=len(resets);resets+=p['resets']
         patch_first=len(patches);patches+=p.get('resident_updates',[])
-        programs.append('{%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%s,%s,{%s}}'%(p['kind']=='decode',p['batch'],p['tokens'],p['first'],p['count'],first,len(p['resets']),patch_first,len(patches)-patch_first,bool(p.get('joined_graph')),bool(p.get('grouped')),prefix[0],bind(p['output']),bind(p.get('device_output',p['output'])),','.join(inputs)))
+        command_first=len(commands)
+        for address,data in sorted(versions.items()):
+            mapping=next(m for m in state['gpu_mappings']if m['va']<=address and address+len(data)<=m['va']+m['bytes'])
+            name='generic_command_bytes_%d'%len(commands)
+            lines.append('static const unsigned char %s[384]={%s};'%(name,','.join(map(str,data))))
+            commands.append('{%d,%dULL,%s}'%(identities[mapping['memory']],mapping['offset']+address-mapping['va'],name))
+        programs.append('{%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%s,%s,{%s}}'%(p['kind']=='decode',p['batch'],p['tokens'],p['first'],p['count'],first,len(p['resets']),patch_first,len(patches)-patch_first,bool(p.get('joined_graph')),bool(p.get('grouped')),prefix[0],command_first,len(commands)-command_first,bind(p['output']),bind(p.get('device_output',p['output'])),','.join(inputs)))
     lines+=['static const struct generic_reset generic_resets[]={'+','.join('{%dULL,{%s}}'%(r['va'],','.join(map(str,bytes.fromhex(r['before']))))for r in resets)+'};',
             'static const struct generic_patch generic_patches[]={'+','.join('{%d,%d,%d,%d}'%(p['submission'],p['write'],p['offset'],p['bytes'])for p in patches)+'};',
-            'static const struct generic_program generic_programs[]={'+','.join(programs)+'};']
+            'static const struct generic_program generic_programs[]={'+','.join(programs)+'};',
+            'static const struct generic_command generic_commands[]={'+','.join(commands)+'};']
     sys.path.insert(0,str(REPO/'serve/gpu-l1/production'));from split_plan import uniform
     lines+=['static const unsigned char generic_uniform[GENERIC_SLOTS+1][GENERIC_SEQUENCE+1]={'+','.join('{'+','.join(str(max(1,uniform(n,b,config['cores'],config['max_splits'],config['heads'],config['kv_heads'])))for n in range(sequence+1))+'}'for b in range(1,slots+1))+'};']
     # Index zero is unused; preserve direct indexing by physical graph bucket.
