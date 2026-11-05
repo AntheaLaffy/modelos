@@ -22,7 +22,8 @@ def guest(root):
     if'Kernel panic'in text:raise RuntimeError('No-RM kernel panic')
     time.sleep(.05)
    vm.verify();r.update(status=int(end[1]),operations=int(end[2]),kernel_sha256=built['kernel_sha256'],lines=[s for s in text.splitlines()if'M3_BOOT_'in s])
-   r['pass_']=r['status']==0 and'M3_BOOT_FIRST_EVENT_PASS'in text
+   marker='M3_BOOT_PROTOCOL_PASS'if built.get('full_protocol')else'M3_BOOT_FIRST_EVENT_PASS'
+   r['pass_']=r['status']==0 and marker in text
  except BaseException as e:r['error']=repr(e)
  finally:
   r['vendor_after']=hex(vendor());r['end']=time.time()

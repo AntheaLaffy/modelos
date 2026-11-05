@@ -16,8 +16,8 @@ def records(path):
    s,t,a,k,n=H.unpack(h);assert s==serial+1;serial=s
    d=f.read(n);assert len(d)==n
    yield s,t,a,k,d
-def compile(tape,out):
- out.parent.mkdir(parents=True,exist_ok=True);stats=collections.Counter();reads={};ops=0
+def compile(tape,out,full=False):
+ out.parent.mkdir(parents=True,exist_ok=True);stats=collections.Counter();reads={};ops=0;pages={};booted=False;transport=False
  with out.open('wb')as f:
   def op(k,a=0,v=0,d=b''):
    nonlocal ops
@@ -26,7 +26,7 @@ def compile(tape,out):
    for a,(v,count)in reads.items():
     # Single reads often derive later literal writes rather than gate progress.
     # Queue/FSP ready loops are repeated. Do not wait for past time/counters.
-    if count>1 and a not in TIMERS:op(2,a,v)
+    if count>1 and a not in TIMERS and not(full and a in{0x110c00,0x110c04,0x110c80,0x110c84}):op(2,a,v)
    reads.clear()
   for s,t,a,k,d in records(tape):
    if k==3:
@@ -35,18 +35,31 @@ def compile(tape,out):
     # word; it must never be treated as a retryable status register.
     if a==0x8f2ac4:flush();op(7,a,v);continue
     old=reads.get(a,(0,0));reads[a]=(v,old[1]+1);continue
-   if k in (4,5,15,9,2):flush()
+   if k==8:
+    va,pa=struct.unpack('<QQ',d);pages[va]=pa;continue
+   if k==11 and b'before-fsp'in d:booted=True
+   if k==11 and d==b'ready-to-submit'and full:flush();op(8);break
+   if k in (4,5,7,15,1,9,2,10):flush()
    if k==4:
     v,=struct.unpack('<I',d)
+    if full and transport and a in{0x110c00,0x110c04,0x110c80,0x110c84}:continue
     if a==0x118df8:op(6) # live wallclock minus secure GPU timer, both words
     elif a!=0x118df4:op(1,a,v)
    elif k in(5,15):op(3,a,0,d)
-   elif k==9:op(4,a,0,d)
-   elif k==2:
-    op(5,a,0,d);break
+   elif full and k==7 and booted:
+    # CPU-side system mappings are described per page; a vmap range need
+    # not be physically contiguous. Snapshot writes retain their tape order.
+    for off in range(0,len(d),4096):
+     va=a+off;base=va&~4095;pa=pages.get(va,pages.get(base))
+     if pa is None:raise ValueError(f'Untranslated CPU mapping {va:x}')
+     op(3,pa+(va-base if va not in pages else 0),0,d[off:off+4096])
+   elif k==9 or(full and k==1):op(4,a,0,d);transport=True
+   elif k==2 or(full and k==10):
+    op(5,a,0,d)
+    if not full:break
   else:raise ValueError('No first GSP event')
   op(0)
- meta=dict(role='RM-free FSP/GSP first-event diagnostic; not cubin checkpoint',
+ meta=dict(role='RM-free protocol diagnostic; not cubin checkpoint',full_protocol=full,
            input_sha256=hashlib.sha256(tape.read_bytes()).hexdigest(),
            operations=ops,op_counts=stats,bytes=out.stat().st_size)
  out.with_suffix('.json').write_text(json.dumps(meta,indent=2)+'\n');return meta

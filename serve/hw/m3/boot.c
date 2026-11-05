@@ -15,6 +15,9 @@ extern const u8 m3_boot_begin[],m3_boot_end[];
 struct operation {u32 kind,bytes;u64 address,value;} __packed;
 static void __iomem *bar;
 static u64 queue_pa;
+static u64 timer_offset;
+static u32 tx_cursor,rx_cursor,sends,replies;
+static u8 frame[65536];
 static bool arena(u64 a,u64 n)
 {
  return (a>=M3_LOW_BASE&&a-M3_LOW_BASE<=M3_LOW_SIZE&&n<=M3_LOW_SIZE-(a-M3_LOW_BASE))||
@@ -31,28 +34,44 @@ static void timer(void)
  u32 hi,lo,hi2;u64 offset;
  do {hi=readl(bar+0x118f58);lo=readl(bar+0x118f54);hi2=readl(bar+0x118f58);}while(hi!=hi2);
  offset=ktime_get_real_ns()-(((u64)hi<<32)|lo);
+ timer_offset=offset;
  writel(offset>>32,bar+0x118df8);writel((u32)offset|1,bar+0x118df4);
 }
 static int send_gmc(u32 type,const u8 *d,u32 n)
 {
- u8 *q;u32 words[6]={0x4d435450,n+24,0xc0000001,(type<<24)|0x10de7e,n,0};
- if(!queue_pa||n+24>4096)return -EINVAL;
- /* First host message: tx cursor starts at zero, entries follow 4KiB hdr.
-  * Head is advanced by the next ordered MMIO write, after this release fence.
-  */
- q=__va(queue_pa+0x2000);memset(q,0,4096);memcpy(q,words,sizeof(words));memcpy(q+24,d,n);wmb();
- pr_info("M3_BOOT_GMC_STAGED bytes=%u queue=%llx rm_linked=0\n",n,queue_pa);return 0;
+ u32 slots=DIV_ROUND_UP(n+24,4096),i,tail;
+ u32 words[6]={0x4d435450,n+24,0xc0000001,(type<<24)|0x10de7e,n,0};u64 deadline=ktime_get_ns()+3ULL*NSEC_PER_SEC;
+ if(!queue_pa||n+24>sizeof(frame))return -EINVAL;
+ memset(frame,0,slots*4096);memcpy(frame,words,sizeof(words));memcpy(frame+24,d,n);
+ /* GMC boot args contain the same system-minus-secure-time offset that was
+  * written to SCI. The second recording identified exactly this word. */
+ if(type==0x26&&n==2296)put_unaligned_le64(timer_offset,frame+24+520);
+ /* This control has output-only parameters. The producer copied unused
+  * stack contents into its request. Zero the whole output, not just two
+  * differing words; real BAR values come from the live GSP reply. */
+ if(type==0x25&&n==272&&get_unaligned_le32(d+12)==0x4c&&get_unaligned_le32(d+40)==0x20801803)memset(frame+24+72,0,n-72);
+ do {tail=readl(bar+0x110c04);if(tx_cursor-tail+slots<=63)break;usleep_range(20,40);}while(ktime_get_ns()<deadline);
+ if(tx_cursor-tail+slots>63)return -ETIMEDOUT;
+ for(i=0;i<slots;i++)memcpy(__va(queue_pa+0x2000+((tx_cursor+i)%63)*4096),frame+i*4096,4096);
+ wmb();tx_cursor+=slots;writel(tx_cursor,bar+0x110c00);sends++;
+ return 0;
 }
 static int receive(const u8 *expected,u32 n)
 {
- const u8 *q;u32 magic,total,wire_n,head;u64 deadline=ktime_get_ns()+3ULL*NSEC_PER_SEC;
- /* The producer's first consume write has already moved tail to 1. Read
-  * first event slot, whose source is GSP DMA in this fresh boot. */
- do {head=readl(bar+0x110c80);if(head)break;usleep_range(20,40);}while(ktime_get_ns()<deadline);
- dma_rmb();q=__va(queue_pa+0x42000);magic=get_unaligned_le32(q);total=get_unaligned_le32(q+4);wire_n=get_unaligned_le32(q+16);
- pr_info("M3_BOOT_EVENT head=%u magic=%x total=%u bytes=%u function=%x expected=%x rm_linked=0\n",head,magic,total,wire_n,get_unaligned_le32(q+36),get_unaligned_le32(expected+12));
- if(!head||magic!=0x4d435450||wire_n!=n||total!=n+24||memcmp(q+24,expected,n))return -EIO;
- pr_info("M3_BOOT_FIRST_EVENT_PASS bytes=%u rm_linked=0 cubin_checked=0\n",n);return 0;
+ u32 magic,total,wire_n,head,slots=DIV_ROUND_UP(n+24,4096),i;u64 deadline=ktime_get_ns()+3ULL*NSEC_PER_SEC;
+ if(n+24>sizeof(frame)||!queue_pa)return -EINVAL;
+ do {head=readl(bar+0x110c80);if(head-rx_cursor>=slots&&head-rx_cursor<=63)break;usleep_range(20,40);}while(ktime_get_ns()<deadline);
+ if(head-rx_cursor<slots||head-rx_cursor>63){pr_err("M3_BOOT_RX_TIMEOUT replies=%u head=%u cursor=%u expected_function=%x\n",replies,head,rx_cursor,get_unaligned_le32(expected+12));return -ETIMEDOUT;}
+ dma_rmb();for(i=0;i<slots;i++)memcpy(frame+i*4096,__va(queue_pa+0x42000+((rx_cursor+i)%63)*4096),4096);
+ magic=get_unaligned_le32(frame);total=get_unaligned_le32(frame+4);wire_n=get_unaligned_le32(frame+16);
+ if(magic!=0x4d435450||wire_n!=n||total!=n+24||memcmp(frame+24,expected,n)){
+  pr_err("M3_BOOT_RX_DIFF reply=%u magic=%x total=%u bytes=%u function=%x expected=%x expected_bytes=%u\n",replies,magic,total,wire_n,get_unaligned_le32(frame+36),get_unaligned_le32(expected+12),n);
+  for(i=0;i<min(n,wire_n);i++)if(frame[24+i]!=expected[i]){pr_err("M3_BOOT_RX_BYTE offset=%u got=%x expected=%x\n",i,frame[24+i],expected[i]);break;}
+  return -EIO;
+ }
+ rx_cursor+=slots;wmb();writel(rx_cursor,bar+0x110c84);replies++;
+ if(replies==1)pr_info("M3_BOOT_FIRST_EVENT_PASS bytes=%u rm_linked=0 cubin_checked=0\n",n);
+ return 0;
 }
 static int __init boot(void)
 {
@@ -82,6 +101,7 @@ static int __init boot(void)
   else if(op.kind==5){rc=receive(p,op.bytes);if(rc)break;}
   else if(op.kind==6)timer();
   else if(op.kind==7){u32 got=readl(bar+op.address);if(got!=op.value){pr_err("M3_BOOT_PORT_FAIL op=%llu offset=%llx want=%llx got=%x\n",index,op.address,op.value,got);rc=-EIO;break;}}
+  else if(op.kind==8)pr_info("M3_BOOT_PROTOCOL_PASS sends=%u replies=%u rm_linked=0 cubin_checked=0\n",sends,replies);
   else {rc=-EINVAL;break;}
   p+=op.bytes;
  }

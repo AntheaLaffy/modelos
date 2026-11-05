@@ -63,3 +63,17 @@ secure-timer offset and stages MCTP/NVDM framing without NVIDIA headers or
 objects. A fresh live DMA reply is compared with the recorded event; saved
 reply bytes are never written into the receive ring. This diagnostic does not
 yet qualify later RM messages, page-table updates or direct service launch.
+
+The first RM-free boot passed: 2145 ordered operations, then a live33-byte
+GSP event (`0x101c`) matched byte for byte. Kernel time0.240753s at replay entry
+to0.851092s at verified reply (0.610339s, one boot). This is **not** QEMU start
+to first token, and no cubin ran. CONFIG_MODELOS_NVIDIA/L1 are off; the image
+links no nv-kernel.o and none of the six explicit RM/adapter symbol checks.
+
+`build_boot.py --full` extends the consumer to all captured protocol messages
+up to the pre-submit marker. Queue heads/tails are live monotonic cursors,
+including wrap and backpressure. Host mappings are restored page by page at
+their recorded order. The second changed message is GET_PCI_BAR_INFO's
+output-only buffer containing uninitialized stack bytes, not a runtime input;
+the consumer zeroes that output buffer. GMC's changed word is the live timer
+offset already computed during boot. Replies are verified from current DMA.
