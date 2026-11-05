@@ -29,6 +29,7 @@ def guest(root):
     # Fixed-RAM GSP logs/trace/context input region; a bounded 3MiB local
     # diagnostic, never committed. Export while this failed guest is alive.
     vm.qmp('pmemsave',dict(val=0x405800000,size=0x300000,filename=str(root/'gsp-memory.bin')))
+    vm.qmp('pmemsave',dict(val=0x400400000,size=0x100000,filename=str(root/'gsp-shadow.bin')))
  except BaseException as e:r['error']=repr(e)
  finally:
   r['vendor_after']=hex(vendor());r['end']=time.time()
@@ -59,9 +60,10 @@ def run(job):
   r['pass_']=row['pass_']
  except BaseException as e:r['error']=repr(e)
  finally:r['end']=time.time();save(job/'done.json',r)
-def submit(job,entry='boot_run.py'):
+def submit(job,entry='boot_run.py',capture_root=None):
  job=job.resolve();assert job.is_relative_to(BASE);job.mkdir(exist_ok=False)
  try:
+  if capture_root:save(job/'capture-input.json',dict(capture=str(capture_root.resolve())))
   with(BASE/'queue.lock').open('a')as lock:
    fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB);source=job/'source';source.mkdir()
    archive=subprocess.Popen(['git','archive','HEAD','serve/eval/guest.py','serve/hw/m3','serve/hw/remap.py','serve/hw/disk.py'],cwd=REPO,stdout=subprocess.PIPE);subprocess.run(['tar','-xf','-','-C',str(source)],stdin=archive.stdout,check=True);archive.stdout.close();assert archive.wait()==0
@@ -72,8 +74,8 @@ def submit(job,entry='boot_run.py'):
    save(job/'queued.json',dict(pid=child.pid,marker=str(job/'done.json')));print(job/'done.json')
  except BaseException as e:save(job/'done.json',dict(pass_=False,error=repr(e)));raise
 if __name__=='__main__':
- p=argparse.ArgumentParser();p.add_argument('action',choices=['submit','pipeline','run','guest']);p.add_argument('job',type=Path);a=p.parse_args()
- if a.action=='submit':submit(a.job)
+ p=argparse.ArgumentParser();p.add_argument('action',choices=['submit','pipeline','run','guest']);p.add_argument('job',type=Path);p.add_argument('--capture',type=Path);a=p.parse_args()
+ if a.action=='submit':submit(a.job,capture_root=a.capture)
  elif a.action=='pipeline':submit(a.job,'pipeline.py')
  elif a.action=='run':run(a.job)
  else:guest(a.job)

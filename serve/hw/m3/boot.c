@@ -232,6 +232,7 @@ out:
   pr_err("M3_BOOT_STATE gsp_cpuctl=%x gsp_riscv=%x gsp_irq=%x tx_head=%x tx_tail=%x rx_head=%x rx_tail=%x invalidate=%x\n",readl(bar+0x110040),readl(bar+0x1100f4),readl(bar+0x110094),readl(bar+0x110c00),readl(bar+0x110c04),readl(bar+0x110c80),readl(bar+0x110c84),readl(bar+0xb830b0));
   for(unsigned i=0;i<16;i++){u32 value=readl(bar+0xb81000+4*i);if(value)pr_err("M3_BOOT_PENDING leaf=%u value=%x\n",i,value);}
   for(unsigned i=0;i<2;i++)pr_err("M3_BOOT_FAULT buffer=%u lo=%x hi=%x get=%x put=%x\n",i,readl(bar+0xb83000+32*i),readl(bar+0xb83004+32*i),readl(bar+0xb83008+32*i),readl(bar+0xb8300c+32*i));
+  pr_err("M3_BOOT_FAULT_DETAIL address_lo=%x address_hi=%x instance_lo=%x instance_hi=%x info=%x\n",readl(bar+0xb83080),readl(bar+0xb83084),readl(bar+0xb83088),readl(bar+0xb8308c),readl(bar+0xb83090));
  }
  pr_info("M3_BOOT_END status=%d operations=%llu sends=%u replies=%u irq_events=%d rm_linked=0 checkpoint_a=%u\n",rc,index,sends,replies,atomic_read(&irq_events),cubin_checked);
  return 0; /* Failed diagnostic leaves serial live for teardown, no retry. */

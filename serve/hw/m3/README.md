@@ -126,6 +126,12 @@ matching consumer in one queued job, releasing gpu.lock between every guest.
 The top-level done marker is written only after both stages (including failure).
 Freeze only own scripts, guest.py and the stock-health helpers; do not copy
 other lanes' source/evidence trees into every local run.
+The direct-I/O pair found only2 additional writes and1 read, all BAR1;
+the consumer still stalls. IRQ logging locates an earlier problem: at
+send64/reply79 CPU top pending=4; later nonreplayable fault buffer GET=0,
+PUT=1. GR is downstream of this undrained MMU fault. Next read the latched
+fault address/type/instance and export the fixed shadow-buffer region.
+The stock CUDA health guest continues to pass; host recovery is not needed.
 
 After(a): production Qwen token gates, then QEMU-start-to-first-token and text
 bytes against the current serving image. Quote101 governs the run-time API:
