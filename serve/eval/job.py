@@ -490,6 +490,7 @@ def submit(job, suite, wait=False, *, build_dir=BUILD, config=None, loss=0):
                 "perf.py",
                 "perf_client.py",
                 "boundary.py",
+                "stock.py",
             ]
         ] + [
             "tests/__init__.py",

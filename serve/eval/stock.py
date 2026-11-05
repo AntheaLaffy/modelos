@@ -54,3 +54,20 @@ def prepare(job):
         ],
         check=True,
     )
+
+
+def payload(job):
+    """The existing accepted stock boot payload; guest.py supplies all setup."""
+    return [
+        "qemu-system-x86_64",
+        "-kernel",
+        "/workspaces/serve/toolchain/boot/vmlinuz-6.12.113+deb13-amd64",
+        "-initrd",
+        str(job / "init.cpio.gz"),
+        "-append",
+        "console=ttyS0 panic=-1 efi=noruntime",
+        "-virtfs",
+        "local,path=/workspaces/build/perf/root,mount_tag=perfroot,security_model=none,readonly=on",
+        "-virtfs",
+        "local,path=/workspaces,mount_tag=workspace,security_model=none",
+    ]

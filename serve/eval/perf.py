@@ -15,6 +15,20 @@ from serve.eval.result import digest, save
 
 def execute(job, inputs):
     """Take the GPU lock outside the disposable benchmark child, as for gates."""
+    config = inputs["perf"]
+    if config["engine"] != "modelos" and not config.get("payload"):
+        import shutil
+        from serve.eval.stock import prepare, payload
+
+        script = Path(config["server_script"])
+        pins = {item["path"]: item["sha256"] for item in config["artifacts"]}
+        if str(script) not in pins or digest(script) != pins[str(script)]:
+            raise ValueError("Missing or changed accepted baseline server_script hash")
+        if not config.get("disk"):
+            raise ValueError("Specify the accepted baseline local raw disk")
+        shutil.copyfile(script, job / "guest.sh")
+        prepare(job)
+        save(job / "perf-prepared.json", dict(payload=payload(job)))
     command = [
         "flock",
         "--no-fork",
@@ -46,6 +60,8 @@ def guest(job):
         signal.signal(signum, interrupted)
     inputs = json.loads((job / "inputs.json").read_text())
     cfg = inputs["perf"]
+    if (job / "perf-prepared.json").exists():
+        cfg = dict(cfg, **json.loads((job / "perf-prepared.json").read_text()))
     result = dict(pass_=False, diagnostic=True)
     child = None
     try:

@@ -147,3 +147,10 @@ Jobs whose frozen disk exceeds 10 GiB remove that disposable snapshot before
 writing their end marker. The input manifest retains the source disk path and
 hash needed to regenerate it. The newest qualified evidence, manifests, kernel
 and oracle remain; raw data and disks are never committed to Git.
+
+For an accepted stock baseline, a `server_script` file plus its `artifacts`
+SHA-256 can replace a prebuilt `payload`. The runner copies that exact accepted
+worker script, prepares the original stock initrd with `stock.py`, and supplies
+the same boot payload to the shared launcher. An explicit accepted local raw
+`disk` is required. This port preserves the old preparation body and changes no
+baseline flags, tuning or VM setup; it performs no new flag search.
