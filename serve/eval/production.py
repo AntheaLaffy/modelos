@@ -49,7 +49,9 @@ def execute(job):
    vm.verify()
    import re
    versions=re.findall(r'EVAL_SOFTWARE (\{[^\r\n]*\})',(job/'guest/eval-boot.log').read_text(errors='replace'))
-   if versions:result['software']=json.loads(versions[-1]);result['plan_torch_match']=result['software']['torch']=='2.14.1+cu130'
+   if versions:
+    result['software']=json.loads(versions[-1]);expected='2.14.1+cu130'if cfg['engine'].startswith('sglang')else'2.13.0'if cfg['engine']=='vllm'else'2.9.1+cu130'
+    result['plan_torch_match']=result['software']['torch']==expected or(cfg['engine']=='vllm'and result['software']['torch'].split('+')[0]==expected)
    result['launcher']=str(job/'guest/launcher.json');result['stage']='original-worker vectors and closed-loop request';save(job/'progress.json',result)
    models=requests.get(base+'/v1/models',timeout=30);models.raise_for_status();served_model=models.json()['data'][0]['id']
    save(job/'client-start.json',dict(base=base,served_model=served_model,qemu_pids=[vm.pid,*map(int,vm.record['vhost_threads'])],launcher=str(job/'guest/launcher.json')))
@@ -58,7 +60,7 @@ def execute(job):
     time.sleep(.1)
    assert client.returncode==0,f'Host client exited {client.returncode}; see client.log'
    measured=json.loads((job/'client-done.json').read_text());assert measured['pass_'],measured
-   result.update(qualified=measured['qualified'],closed_loop=measured['closed_loop'],closed_loops=measured['closed_loops'],open_loop=measured['open_loop'],open_loops=measured['open_loops'])
+   result.update(closed_exact_qualified=measured['closed_exact_qualified'],qualified=measured['qualified'],closed_loop=measured['closed_loop'],closed_loops=measured['closed_loops'],open_loop=measured['open_loop'],open_loops=measured['open_loops'])
    result['pass_']=True
  except BaseException as error:result.update(error=repr(error),traceback=traceback.format_exc())
  finally:
@@ -77,6 +79,7 @@ def submit(args):
   revision=subprocess.check_output(['git','rev-parse','HEAD'],cwd=REPO,text=True).strip();archive=subprocess.Popen(['git','archive',revision,'serve'],cwd=REPO,stdout=subprocess.PIPE);subprocess.run(['tar','-xf','-','-C',str(source)],stdin=archive.stdout,check=True);archive.stdout.close();assert archive.wait()==0
   for name in ['tmp','home','triton','inductor']:(job/name).mkdir()
   argv,environment=command(args.engine,args.model,job,source/'serve/engine',batch=64 if args.best_profile=='large'else 1)
+  if args.engine=='trtllm':(job/'trt-options.yaml').write_text('kv_cache_config:\n  enable_block_reuse: false\n  free_gpu_memory_fraction: 0.85\n')
   if args.engine=='sglang-best':shutil.copyfile('/workspaces/engine/runs/sg-qkvwarp-b16-suite/qknorm_rope_stock_fma.cuh',source/'serve/engine/qknorm_rope_stock_fma.cuh')
   package='sglang'if args.engine.startswith('sglang')else'vllm'if args.engine=='vllm'else'tensorrt_llm'
   probe='import importlib.metadata as m,json,torch; print("EVAL_SOFTWARE "+json.dumps(dict(engine=m.version('+repr(package)+'),torch=torch.__version__,torch_distribution=m.version("torch"))))'

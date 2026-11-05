@@ -6,21 +6,25 @@ final results. Qwen3-0.6B BF16, warm text HTTP/SSE TCP including server
 tokenization/detokenization. Output tokens / complete request latency; one
 diagnostic sample per cell, not final five-run interleaving:
 
-| Shape | Stock SGLang output tok/s | Latency ms | Exact tokens | vLLM output tok/s | Latency ms | Exact tokens |
+| Shape | Stock SGLang tok/s | Best-flag SGLang tok/s | Exact tokens, both SGLang | vLLM tok/s | vLLM exact tokens | vLLM stream mismatch |
 |---|---:|---:|---:|---:|---:|---:|
-| 128/128 B1 | 706.57 | 181.16 | 128/128 | 609.63 | 209.96 | 128/128 |
-| 128/128 B4 | 2228.66 | 229.73 | 512/512 | 2123.24 | 241.14 | 350/512 **unqualified** |
-| 128/128 B16 | 6905.26 | 296.59 | 2048/2048 | 6344.79 | 322.78 | 1489/2048 **unqualified** |
-| 128/128 B32 | 14645.99 | 279.67 | 4096/4096 | 12895.92 | 317.62 | 3870/4096 **unqualified** |
-| 128/128 B64 | 21942.81 | 373.33 | 8192/8192 | 21643.47 | 378.50 | 7879/8192 **unqualified** |
-| 64/1 B1 | 183.86 | 5.44 | 1/1 | 202.31 | 4.94 | 1/1 |
-| 512/1 B1 | 117.37 | 8.52 | 1/1 | 117.56 | 8.51 | 1/1 |
-| 1024/1 B1 | 72.68 | 13.76 | 1/1 | 79.55 | 12.57 | 1/1 |
-| 2048/128 B1 | 591.97 | 216.23 | 128/128 | 535.93 | 238.84 | 128/128 |
-| 2048/128 B16 | 2583.50 | 792.72 | 2048/2048 | 2477.63 | 826.60 | 2048/2048 |
+| 128/128 B1 | 706.57 | 752.57 | 128/128 | 609.63 | 128/128 | 0.00% |
+| 128/128 B4 | 2228.66 | 2835.12 | 512/512 | 2123.24 | 350/512 | 50.00% |
+| 128/128 B16 | 6905.26 | 9660.47 | 2048/2048 | 6344.79 | 1489/2048 | 37.50% |
+| 128/128 B32 | 14645.99 | 14890.69 | 4096/4096 | 12895.92 | 3870/4096 | 12.50% |
+| 128/128 B64 | 21942.81 | 22366.56 | 8192/8192 | 21643.47 | 7879/8192 | 7.81% |
+| 64/1 B1 | 183.86 | 138.20 | 1/1 | 202.31 | 1/1 | 0.00% |
+| 512/1 B1 | 117.37 | 108.82 | 1/1 | 117.56 | 1/1 | 0.00% |
+| 1024/1 B1 | 72.68 | 59.91 | 1/1 | 79.55 | 1/1 | 0.00% |
+| 2048/128 B1 | 591.97 | 541.76 | 128/128 | 535.93 | 128/128 | 0.00% |
+| 2048/128 B16 | 2583.50 | 2795.46 | 2048/2048 | 2477.63 | 2048/2048 | 0.00% |
 
-Stock SGLang 0.5.23 uses graph limit 64; vLLM is 0.32.0. All stock
-closed rows pass their original-worker token and text gates.
+Both SGLang columns use 0.5.23 and graph limit 64; all their closed rows
+pass original-worker token and text gates. Best-flag is one fixed accepted
+large/open profile from [baselines.py](../../serve/eval/baselines.py): Triton
+attention, KV8 cap, exhaustive B16 GEMM, row/QKV warp and stock-FMA QK/RoPE,
+without the small-profile prefill gate. This is a flags gain, not an OS result.
+vLLM is 0.32.0; per the updated plan its rate and mismatch rate are both kept.
 
 Stock SGLang automatically resolves prefill to `breakable` CUDA Graph; the
 128- and 8192-token prefills both execute through it. That production feature
@@ -40,26 +44,33 @@ and libcurl admission cost, retaining the full existing dispatch gate.
 
 vLLM completes every closed stream, but B4 through B64 do not reproduce all
 original-worker tokens on the repeated identical logical batch; no cause is yet
-established. These rows do not settle a qualified throughput comparison. No
-cases are removed. Its three short 2-second Poisson traces at 32 offered
+established. Their throughput is retained with the mismatch rate under the updated plan;
+no cases are removed. Its three short 2-second Poisson traces at 32 offered
 requests/s complete 209/209 requests with 121 exact-stream mismatches. Dispatch
 P99.9 is 2.96–6.07 us, but one trace coalesces tokens in 11 streams, so these are
 not qualified per-token tail rows or a saturation result. Longer traces at
 several rates use an independent representative warmup at each rate.
 
-TensorRT-LLM 1.2.1 is blocked at the prescribed measurement boundary: its default
-`trtllm-serve` PyTorchLLM has no public prefix-cache reset route; the exposed
-`/release_memory` and `/resume_memory` routes require AsyncLLM and enabled sleep.
-Those are not the default backend and are not silently substituted. With
-`detokenize=true`, its completion response also omits token IDs, preventing the
-exact original-worker token gate. No qualified TRT result is claimed.
+Best-flag open-loop diagnostics also complete three 10-second traces per
+rate/shape at 32, 96 and 192 requests/s, with the frozen mixed workload as well
+as 128/128. At 128/128 and 96, producer P99.9 is 0.50–2.02 us while owner-queue
+P99.9 is 118.54–144.70 us: the full dispatch gate fails before claiming
+capacity. At 32 all three traces pass dispatch for both shapes. Uniform
+requests have 610/941 exact mismatches; mixed has 399/969, without exclusions.
 
-Installed vLLM 0.32.0 uses Torch 2.13.0, and TensorRT-LLM 1.2.1 uses Torch
-2.9.1+cu130. Their declared dependencies differ from the plan's common Torch
-2.14.1+cu130 line. Preserve those release environments, report the difference
-in diagnostics, and leave any plan correction to the coordinator. Final rows
-need the frozen software scope and quiet-host protocol. Historical tables below
-remain guidance, not final evaluation results.
+The coordinator resolved TensorRT-LLM 1.2.1's API differences in the plan:
+block reuse is disabled through the public `kv_cache_config` for all rows
+except shared prefix. With detokenization on, the gate is exact final text
+against the original worker, not missing token IDs or client re-tokenization.
+The client still rejects incomplete/short streams using continuous usage counts.
+No prefix-reset route is called or emulated. The shared-prefix row must turn
+reuse back on and is separate from this diagnostic runner.
+
+Each engine keeps its release Torch: SGLang 2.14.1+cu130, vLLM 2.13.0,
+TensorRT-LLM 2.9.1+cu130, as now stated in the plan. Version recording uses
+`torch.__version__`; distribution metadata alone omits SGLang's CUDA suffix.
+Final rows still require quiet-host five-run interleaving. Historical tables
+below remain guidance, not final evaluation results.
 
 One serving configuration: Qwen3-0.6B BF16, SGLang 0.5.23 production kernels
 with mega's accepted tuning, capture-restore at the original GPU VAs; ModelOS

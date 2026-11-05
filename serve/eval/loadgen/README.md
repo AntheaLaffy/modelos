@@ -61,9 +61,12 @@ reference preparation. Never derive a corpus exclusion from measured responses.
 `protocol=openai` handles vLLM and TensorRT-LLM completions. All requests contain
 text, use temperature zero, ignore EOS, and request one-token streaming.
 TensorRT-LLM keeps `detokenize=true`: installed 1.2.1 suppresses `token_ids` in
-that mode. Continuous usage provides token counts, but an exact token gate is
-unavailable, and exact goodput is null. No client-side re-tokenization substitutes
-for the missing IDs. That is a protocol limitation to report, not zero mismatch.
+that mode. Per the plan, its gate is exact final text against its original worker;
+continuous usage still proves full token counts and supplies token timing.
+No client-side re-tokenization substitutes for missing IDs. TRT references must
+include `output_text`; wrong text and short streams fail. Its production config
+has `kv_cache_config.enable_block_reuse=false`, except for a separate shared-prefix
+row, so the adapter does not call its nonexistent prefix-cache reset API.
 
 TTFT starts at scheduled arrival. TPOT per request is
 `(last token - first token)/(output tokens - 1)`, zero for one-token requests.

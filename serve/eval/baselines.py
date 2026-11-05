@@ -18,7 +18,7 @@ def command(engine,model,cache,source,batch=1,prefill_graph=False,workload='clos
   argv=[python,'-m','vllm.entrypoints.openai.api_server','--model',str(model),'--served-model-name','perf','--host','0.0.0.0','--port','8000','--dtype','bfloat16','--max-model-len','8192','--max-num-seqs','128','--gpu-memory-utilization','0.85','--max-num-batched-tokens','8192']
  elif engine=='trtllm':
   python='/workspaces/venvs/perf-trtllm/bin/python'
-  argv=['/workspaces/venvs/perf-trtllm/bin/trtllm-serve',str(model),'--host','0.0.0.0','--port','8000','--backend','pytorch','--max_batch_size','128','--max_num_tokens','8192','--max_seq_len','8192','--free_gpu_memory_fraction','0.85','--enable_chunked_prefill']
+  argv=['/workspaces/venvs/perf-trtllm/bin/trtllm-serve',str(model),'--host','0.0.0.0','--port','8000','--backend','pytorch','--max_batch_size','128','--max_num_tokens','8192','--max_seq_len','8192','--free_gpu_memory_fraction','0.85','--enable_chunked_prefill','--extra_llm_api_options',str(cache/'trt-options.yaml')]
   env.update(OMPI_ALLOW_RUN_AS_ROOT='1',OMPI_ALLOW_RUN_AS_ROOT_CONFIRM='1',PRTE_ALLOW_RUN_AS_ROOT='1',PRTE_ALLOW_RUN_AS_ROOT_CONFIRM='1')
  else:raise ValueError(engine)
  venv=Path(python).parents[1];libs=f'{venv}/lib/python3.12/site-packages'

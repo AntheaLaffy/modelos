@@ -39,10 +39,17 @@ class Detokenizer:
                 if not row[4].done():row[4].set_exception(error)
         finally:self.accounting['detokenize_ns']+=time.thread_time_ns()-start
 
-def measure(url,cases,input_len,output_len,result_filename,run_name,accounting=None,*,backend="sglang",model_name="perf",token_ids=True,strict_gate=True):
+def measure(url,cases,input_len,output_len,result_filename,run_name,accounting=None,*,backend="sglang",model_name="perf",token_ids=True,strict_gate=True,cache_policy="flush"):
     import requests
     from sglang.benchmark import one_batch_server as harness
-    original_dataset=harness.get_dataset;original_post=requests.post;received=[]
+    original_dataset=harness.get_dataset;original_post=requests.post;original_flush=harness._flush_cache_with_retry;received=[]
+    assert cache_policy in ('flush','block-reuse-disabled'),cache_policy
+    if cache_policy=='block-reuse-disabled':
+        assert backend=='vllm'and not token_ids,'Only the explicitly configured TRT text adapter skips reset'
+        # The caller has disabled block reuse in the production engine config.
+        # Do not issue or emulate its nonexistent prefix-reset API.
+        def disabled_cache(*args,**kwargs):pass
+        harness._flush_cache_with_retry=disabled_cache
     texts={tuple(c['input_ids']):c['text']for c in cases}
     harness.get_dataset=lambda *args,**kw:[SimpleNamespace(prompt=c['input_ids'])for c in cases]
     def post(endpoint,*args,**kwargs):
@@ -72,7 +79,7 @@ def measure(url,cases,input_len,output_len,result_filename,run_name,accounting=N
     try:
         measured=harness.run_one_case(url=url,batch_size=len(cases),input_len=input_len,output_len=output_len,temperature=0,ignore_eos=True,return_logprob=False,stream_interval=1,input_len_step_percentage=0,run_name=run_name,result_filename=str(result_filename),tokenizer=None,dataset_name='random-ids',backend=backend,model_name=model_name)
     finally:
-        harness.get_dataset=original_dataset;requests.post=original_post
+        harness.get_dataset=original_dataset;requests.post=original_post;harness._flush_cache_with_retry=original_flush
     outputs=[[]for _ in cases];output_texts=['']*len(cases);counts=[0]*len(cases);finished=set()
     for line in received:
         if isinstance(line,str):line=line.encode()
@@ -100,11 +107,11 @@ def measure(url,cases,input_len,output_len,result_filename,run_name,accounting=N
     if token_ids:assert available,('missing response token IDs',list(map(len,outputs)))
     matches=[]
     for case,tokens,text in zip(cases,outputs,output_texts):
-        matched=(available and 'output_ids'in case and tokens==case['output_ids']and('output_text'not in case or text==case['output_text']))
+        matched=(available and 'output_ids'in case and tokens==case['output_ids']and('output_text'not in case or text==case['output_text']))if token_ids else('output_text'in case and text==case['output_text'])
         matches.append(matched)
         if strict_gate:
             if 'output_ids'in case:assert available and tokens==case['output_ids'],('text HTTP token gate',case.get('case_id'),tokens)
             if 'output_text'in case:assert text==case['output_text'],('HTTP detokenization gate',case.get('case_id'),text,case['output_text'])
-    row=vars(measured).copy();row.update(token_ids_available=available,completion_token_counts=counts,exact_streams=sum(matches),expected_streams=sum('output_ids'in c for c in cases));prompt_rate=output_len==1 and input_len>=512
+    row=vars(measured).copy();row.update(token_ids_available=available,completion_token_counts=counts,exact_streams=sum(matches),expected_streams=sum(('output_ids'if token_ids else'output_text')in c for c in cases),exact_gate='token_ids_and_text'if token_ids else'final_text',cache_policy=cache_policy);prompt_rate=output_len==1 and input_len>=512
     row.update(boundary='HTTP/SSE TCP, server tokenization and detokenization, warm engine; cold restore excluded',output_texts=output_texts,rate_unit='prompt tok/s'if prompt_rate else'output tok/s',full_tokens_per_second=len(cases)*(input_len if prompt_rate else output_len)/measured.latency,matched_tokens_per_second=measured.input_throughput if prompt_rate else measured.output_throughput if output_len>1 else len(cases)/measured.latency)
     return row,outputs if available else[None]*len(cases)

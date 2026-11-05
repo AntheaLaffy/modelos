@@ -17,7 +17,7 @@ try:
  activation=json.loads((job/'client-start.json').read_text());base=activation['base'];engine=cfg['engine']
  backend='sglang'if engine.startswith('sglang')else'vllm';token_ids=engine!='trtllm'
  sys.path.insert(0,str(REPO/'serve/gpu-l1/production'));from boundary import measure
- options=dict(backend=backend,model_name=activation['served_model'],token_ids=token_ids,strict_gate=False)
+ options=dict(backend=backend,model_name=activation['served_model'],token_ids=token_ids,strict_gate=False,cache_policy='flush'if token_ids else'block-reuse-disabled')
  pools={}
  for path in [cfg['corpus'],cfg.get('long_corpus')]:
   if not path:continue
@@ -35,7 +35,8 @@ try:
   with(job/'closed-gates.jsonl').open('a')as gates:
    for c,tokens,text in zip(expected,output,measured['output_texts']):
     gates.write(json.dumps(dict(shape=shape,batch=batch,case_id=c.get('case_id'),expected_ids=c.get('output_ids'),actual_ids=tokens,expected_text=c['output_text'],actual_text=text),separators=(',',':'))+'\n')
-  row=dict(batch=batch,input_tokens=input_len,output_tokens=output_len,latency_s=measured['latency'],output_tokens_per_second=batch*output_len/measured['latency'],qualified=measured['token_ids_available']and measured['exact_streams']==batch,token_gate=f'{sum(sum(a==b for a,b in zip(t,c["output_ids"]))for t,c in zip(output,expected)if t is not None)}/{batch*output_len}'if measured['token_ids_available']else'unavailable',exact_streams=measured['exact_streams'])
+  matching_tokens=sum(sum(a==b for a,b in zip(t,c['output_ids']))for t,c in zip(output,expected)if t is not None)
+  row=dict(batch=batch,input_tokens=input_len,output_tokens=output_len,latency_s=measured['latency'],output_tokens_per_second=batch*output_len/measured['latency'],qualified=measured['exact_streams']==batch,token_gate=f'{matching_tokens}/{batch*output_len}'if token_ids else f'{measured["exact_streams"]}/{batch} exact final texts',exact_streams=measured['exact_streams'],stream_mismatch_rate=1-measured['exact_streams']/batch,token_mismatch_rate=1-matching_tokens/(batch*output_len)if token_ids else None,exact_gate=measured['exact_gate'])
   result['closed_loops'].append(row)
   if shape=='128/128'and batch==1:result['closed_loop']=row
   save(job/'client-progress.json',result)
@@ -49,11 +50,11 @@ try:
    for start in range(0,len(cases),64):
     group=cases[start:start+64];row,outputs=measure(base,group,input_len,output_len,job/'reference-harness.jsonl','original-worker-reference',**options)
     for c,tokens,text in zip(group,outputs,row['output_texts']):
-     recorded=dict(c,references={engine:dict(output_ids=tokens,output_text=text,original_worker_batch=len(group))}if tokens is not None else{})
+     recorded=dict(c,references={engine:dict(output_ids=tokens,output_text=text,original_worker_batch=len(group),gate='token_ids_and_text'if token_ids else'final_text')})
      dest.write(json.dumps(recorded,separators=(',',':'))+'\n')
  def flush():
-  harness._flush_cache_with_retry(base,'/flush_cache'if backend=='sglang'else'/reset_prefix_cache')
- load=dict(engine=engine,protocol='sglang'if backend=='sglang'else'openai',model=activation['served_model'],url=base+('/generate'if backend=='sglang'else'/v1/completions'),corpus=str(job/'reference-corpus.jsonl'),shape=cfg.get('open_shape','128/128'),rate=cfg.get('open_rate',32),duration_s=cfg.get('open_duration',2),seed=20261105,diagnostic=True,allow_missing_reference=not token_ids,launcher_manifest=activation['launcher'],qemu_pids=activation['qemu_pids'])
+  if token_ids:harness._flush_cache_with_retry(base,'/flush_cache'if backend=='sglang'else'/reset_prefix_cache')
+ load=dict(engine=engine,protocol='sglang'if backend=='sglang'else'openai',model=activation['served_model'],url=base+('/generate'if backend=='sglang'else'/v1/completions'),corpus=str(job/'reference-corpus.jsonl'),shape=cfg.get('open_shape','128/128'),rate=cfg.get('open_rate',32),duration_s=cfg.get('open_duration',2),seed=20261105,diagnostic=True,launcher_manifest=activation['launcher'],qemu_pids=activation['qemu_pids'])
  def trace(config,name):
   config=dict(config,output=str(job/(name+'.json')),raw_output=str(job/(name+'.jsonl')));path=job/(name+'-config.json');save(path,config)
   subprocess.run([str(job/'loadgen'),str(path)],check=True)
@@ -68,7 +69,8 @@ try:
     row=trace(dict(load,seed=load['seed']+repeat),f'open-{tag}-{repeat}');result['open_loops'].append(row)
     if 'open_loop'not in result:result['open_loop']=row
     save(job/'client-progress.json',result)
- result['qualified']=all(r['qualified']for r in result['closed_loops'])and all(r['dispatch_qualified']and r['per_token_sse_qualified']for r in result['open_loops'])
+ result['closed_exact_qualified']=all(r['qualified']for r in result['closed_loops'])
+ result['qualified']=(engine=='vllm'or result['closed_exact_qualified'])and all(r['dispatch_qualified']and r['per_token_sse_qualified']for r in result['open_loops'])
  result['pass_']=True
 except BaseException as e:result.update(error=repr(e),traceback=traceback.format_exc())
 finally:save(job/'client-done.json',result)

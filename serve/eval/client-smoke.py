@@ -30,10 +30,11 @@ if __name__=='__main__':
  cases=[dict(input_ids=[i],text=text,output_ids=[10+i]*3,output_text='aaa')for i,text in enumerate(['first','second'])]
  try:
   for name,backend,token_ids in [('sglang','sglang',True),('vllm','vllm',True),('trt-text','vllm',False)]:
-   row,output=measure(f'http://127.0.0.1:{server.server_port}',cases if token_ids else[{k:v for k,v in c.items()if k!='output_ids'}for c in cases],1,3,Path(sys.argv[1]),name,backend=backend,token_ids=token_ids,strict_gate=False)
+   row,output=measure(f'http://127.0.0.1:{server.server_port}',cases if token_ids else[{k:v for k,v in c.items()if k!='output_ids'}for c in cases],1,3,Path(sys.argv[1]),name,backend=backend,token_ids=token_ids,strict_gate=False,cache_policy='flush'if token_ids else'block-reuse-disabled')
    assert row['completion_token_counts']==[3,3]
    assert row['token_ids_available']==token_ids
-   assert row['exact_streams']==(2 if token_ids else 0)
+   assert row['exact_streams']==2
+   assert row['exact_gate']==('token_ids_and_text'if token_ids else'final_text')
    print(name,'CPU HTTP text, full stream, gate PASS')
   short=True
   try:measure(f'http://127.0.0.1:{server.server_port}',cases,1,3,Path(sys.argv[1]),'short',backend='vllm',strict_gate=False)

@@ -46,12 +46,13 @@ static double target_cpu(const std::string&path,const std::vector<int>&pids){
  return ticks/sysconf(_SC_CLK_TCK);
 }
 static std::vector<int> ids(J a){std::vector<int> v;if(a&&json_object_is_type(a,json_type_array))for(size_t i=0;i<json_object_array_length(a);i++)v.push_back(integer(json_object_array_get_idx(a,i)));return v;}
-struct Case{std::string id,shape,text,reference_text;std::vector<int> reference;bool has_reference=false;unsigned budget;};
+struct Case{std::string id,shape,text,reference_text;std::vector<int> reference;bool has_reference=false,text_gate=false;unsigned budget;};
 struct Request{
  Case*c;CURL*easy=nullptr;std::string body,pending,text,error;std::vector<int> tokens;std::vector<NS> events;NS offset,due=0,enqueued=0,dispatched=0,published=0,first=0,last=0,done=0;
  unsigned output_count=0;bool terminal=false,known_count=false,token_ids=false,complete=false,exact=false,single_events=true;long http=0;CURLcode code=CURLE_OK;
 };
 static std::string protocol;
+static bool final_text_gate=false;
 static void observed(Request&r,unsigned count,NS stamp){
  if(count<r.output_count){r.error="Token count moved backwards";return;}
  unsigned added=count-r.output_count;
@@ -77,7 +78,7 @@ static void sse(Request&r,const std::string&line){
    if(J reason=get(c,"finish_reason")){r.terminal=true;if(str(reason)!="length"&&str(reason)!="stop")r.error="Server aborted stream";}
   }
   // TRT-LLM 1.2.1 suppresses token_ids with detokenization enabled. Continuous
-  // usage still supplies lengths/timing, but cannot certify an exact ID gate.
+  // usage supplies lengths/timing; the plan gates exact final text instead.
   J usage=get(o,"usage");if(!r.token_ids&&get(usage,"completion_tokens"))observed(r,integer(get(usage,"completion_tokens")),stamp);
  }
  json_object_put(o);
@@ -98,7 +99,7 @@ struct Worker{
   head.store(h,std::memory_order_release);int active=0;curl_multi_perform(multi,&active);
   int left;while(CURLMsg*msg=curl_multi_info_read(multi,&left))if(msg->msg==CURLMSG_DONE){Request*r=nullptr;curl_easy_getinfo(msg->easy_handle,CURLINFO_PRIVATE,&r);r->code=msg->data.result;curl_easy_getinfo(msg->easy_handle,CURLINFO_RESPONSE_CODE,&r->http);r->done=now();
    r->complete=r->code==CURLE_OK&&r->http==200&&r->error.empty()&&r->terminal&&r->known_count&&r->output_count==r->c->budget;
-   r->exact=r->complete&&r->token_ids&&r->c->has_reference&&r->tokens==r->c->reference&&r->text==r->c->reference_text;
+   r->exact=r->complete&&r->c->has_reference&&r->text==r->c->reference_text&&(r->c->text_gate||(r->token_ids&&r->tokens==r->c->reference));
    curl_multi_remove_handle(multi,msg->easy_handle);finished->fetch_add(1);
   }
   if(!spin){int events;curl_multi_poll(multi,nullptr,0,1,&events);}else __asm__ volatile("pause");
@@ -109,12 +110,12 @@ static double tpot(const Request&r){return r.output_count<=1?0:double(r.last-r.f
 static J summarize(const std::vector<std::unique_ptr<Request>>&rs,double seconds,double cpu,double client_cpu){
  J out=json_object_new_object();std::vector<double> dispatch,producer,owner_queue,add_handle,ttft,tpot_values,latency;size_t complete=0,exact=0,mismatch=0,unavailable=0,coalesced=0,tokens=0;size_t slo[2]={},slo_exact[2]={};
  for(auto&ptr:rs){auto&r=*ptr;dispatch.push_back(double(r.dispatched-r.due)/1e3);producer.push_back(double(r.enqueued-r.due)/1e3);owner_queue.push_back(double(r.dispatched-r.enqueued)/1e3);add_handle.push_back(double(r.published-r.dispatched)/1e3);ttft.push_back(r.first?double(r.first-r.due)/1e6:INFINITY);latency.push_back(double(r.done-r.due)/1e6);
-  if(r.complete){complete++;tokens+=r.output_count;tpot_values.push_back(tpot(r));coalesced+=!r.single_events;if(r.exact)exact++;else if(r.token_ids&&r.c->has_reference)mismatch++;else unavailable++;
+  if(r.complete){complete++;tokens+=r.output_count;tpot_values.push_back(tpot(r));coalesced+=!r.single_events;if(r.exact)exact++;else if(r.c->has_reference&&(r.c->text_gate||r.token_ids))mismatch++;else unavailable++;
    for(int i=0;i<2;i++)if(double(r.first-r.due)/1e6<=(i?2000:500)&&tpot(r)<=(i?100:30)){slo[i]++;slo_exact[i]+=r.exact;}
   }
  }
  number(out,"requests",rs.size());number(out,"complete",complete);number(out,"failed_or_short",rs.size()-complete);number(out,"exact_streams",exact);number(out,"mismatched_complete_streams",mismatch);number(out,"exact_gate_unavailable",unavailable);number(out,"coalesced_token_streams",coalesced);flag(out,"per_token_sse_qualified",coalesced==0);number(out,"complete_output_tokens",tokens);add(out,"arrival_window_s",seconds);
- add(out,"dispatch_p999_us",quantile(dispatch,.999));flag(out,"dispatch_qualified",quantile(dispatch,.999)<100);add(out,"mismatch_rate_complete",complete&&!unavailable?double(mismatch)/complete:NAN);add(out,"mismatch_rate_offered",unavailable?NAN:double(mismatch)/rs.size());
+ add(out,"exact_gate",final_text_gate?"final_text":"token_ids_and_text");add(out,"dispatch_p999_us",quantile(dispatch,.999));flag(out,"dispatch_qualified",quantile(dispatch,.999)<100);add(out,"mismatch_rate_complete",complete&&!unavailable?double(mismatch)/complete:NAN);add(out,"mismatch_rate_offered",unavailable?NAN:double(mismatch)/rs.size());
  add(out,"producer_p999_us",quantile(producer,.999));add(out,"owner_queue_p999_us",quantile(owner_queue,.999));add(out,"add_handle_p999_us",quantile(add_handle,.999));
  for(auto spec:std::vector<std::pair<const char*,std::vector<double>*>>{{"ttft",&ttft},{"tpot",&tpot_values},{"complete_latency",&latency}}){std::string name=spec.first;add(out,(name+"_p50_ms").c_str(),quantile(*spec.second,.5));add(out,(name+"_p99_ms").c_str(),quantile(*spec.second,.99));if(rs.size()>=20000&&spec.second->size()>=20000)add(out,(name+"_p999_ms").c_str(),quantile(*spec.second,.999));}
  for(int i=0;i<2;i++){J v=json_object_new_object();add(v,"goodput_rps_without_exact",slo[i]/seconds);add(v,"goodput_rps_with_exact",unavailable?NAN:slo_exact[i]/seconds);add(v,"fraction_slo_without_exact",double(slo[i])/rs.size());add(v,"fraction_slo_with_exact",unavailable?NAN:double(slo_exact[i])/rs.size());flag(v,"rate_meets_99pct_without_exact",slo[i]>=.99*rs.size());json_object_object_add(v,"rate_meets_99pct_with_exact",unavailable?nullptr:json_object_new_boolean(slo_exact[i]>=.99*rs.size()));json_object_object_add(out,i?"server_slo":"interactive_slo",v);}
@@ -122,11 +123,11 @@ static J summarize(const std::vector<std::unique_ptr<Request>>&rs,double seconds
 }
 int main(int argc,char**argv){try{
  require(argc==2,"usage: loadgen CONFIG.json");std::ifstream input(argv[1]);require(bool(input),"Config missing");std::string buf((std::istreambuf_iterator<char>(input)),{});J cfg=parse(buf);
- std::string engine=str(get(cfg,"engine")),url=str(get(cfg,"url")),model=str(get(cfg,"model")),shape=str(get(cfg,"shape"));protocol=str(get(cfg,"protocol"));require(protocol=="sglang"||protocol=="openai","protocol must be sglang or openai");require(url.rfind("http://",0)==0,"Use direct HTTP/TCP, no proxy or TLS");require(!engine.empty()&&!model.empty(),"engine and model are required");
+ std::string engine=str(get(cfg,"engine")),url=str(get(cfg,"url")),model=str(get(cfg,"model")),shape=str(get(cfg,"shape"));protocol=str(get(cfg,"protocol"));final_text_gate=engine=="trtllm";require(protocol=="sglang"||protocol=="openai","protocol must be sglang or openai");require(url.rfind("http://",0)==0,"Use direct HTTP/TCP, no proxy or TLS");require(!engine.empty()&&!model.empty(),"engine and model are required");
  double rate=json_object_get_double(get(cfg,"rate")),duration=json_object_get_double(get(cfg,"duration_s"));require(rate>0&&duration>0,"Positive rate/duration required");int dispatch_cpu=get(cfg,"dispatch_cpu")?integer(get(cfg,"dispatch_cpu")):20;require(dispatch_cpu>=20&&dispatch_cpu<=23,"Dispatch core outside plan");
  std::vector<int> cpus=get(cfg,"io_cpus")?ids(get(cfg,"io_cpus")):std::vector<int>{21,22};require(!cpus.empty(),"I/O cores missing");std::set<int> pins{dispatch_cpu};for(int cpu:cpus)require(cpu>=20&&cpu<=23&&pins.insert(cpu).second,"I/O affinity must use distinct plan host cores");
  std::vector<Case> cases;std::set<std::string> texts;std::ifstream corpus(str(get(cfg,"corpus")));require(bool(corpus),"Corpus missing");while(std::getline(corpus,buf)){if(buf.empty())continue;J row=parse(buf);Case c;c.id=str(get(row,"case_id"));c.shape=str(get(row,"shape"));c.text=str(get(row,"text"));require(!c.id.empty()&&!c.text.empty(),"case_id and text required");auto slash=c.shape.find('/');require(slash!=std::string::npos,"Bad shape");c.budget=std::stoul(c.shape.substr(slash+1));require(c.budget>0,"Zero output budget");
-  require(boolean(get(cfg,"allow_repeated_prompts"))||texts.insert(c.text).second,"Corpus repeats a prompt; explicit repeated-prefix row required");J ref=get(get(row,"references"),engine.c_str());if(ref){c.reference=ids(get(ref,"output_ids"));c.reference_text=str(get(ref,"output_text"));c.has_reference=get(ref,"output_text")&&c.reference.size()==c.budget;}
+  require(boolean(get(cfg,"allow_repeated_prompts"))||texts.insert(c.text).second,"Corpus repeats a prompt; explicit repeated-prefix row required");J ref=get(get(row,"references"),engine.c_str());if(ref){c.reference=ids(get(ref,"output_ids"));c.reference_text=str(get(ref,"output_text"));c.text_gate=final_text_gate;c.has_reference=get(ref,"output_text")&&(c.text_gate||c.reference.size()==c.budget);}
   require(c.has_reference||boolean(get(cfg,"allow_missing_reference")),"Missing this engine's original-worker reference");cases.push_back(std::move(c));json_object_put(row);
  }
  std::mt19937_64 rng(integer(get(cfg,"seed")));std::vector<std::vector<size_t>> groups(4);std::vector<std::string> shapes={"128/128","64/1","512/1","1024/1"};for(size_t i=0;i<cases.size();i++)for(unsigned k=0;k<4;k++)if(cases[i].shape==shapes[k])groups[k].push_back(i);for(auto&g:groups)std::shuffle(g.begin(),g.end(),rng);size_t cursor[4]={};

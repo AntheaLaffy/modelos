@@ -20,7 +20,7 @@ async def main():
     token=i+10+(1 if bad and i==0 else 0);tokens.append(token)
     if kind=='sglang':data=dict(output_ids=tokens.copy(),text='a'*(i+1),meta_info=dict(finish_reason={'type':'length'}if i==count-1 else None))
     else:
-     choice=dict(index=0,text='a',finish_reason='length'if i==count-1 else None)
+     choice=dict(index=0,text='b'if trt and bad and i==0 else'a',finish_reason='length'if i==count-1 else None)
      if not trt:choice['token_ids']=[token]
      data=dict(choices=[choice],usage=dict(completion_tokens=i+1))
     lines.append(('data: '+json.dumps(data)+'\n\n').encode())
@@ -43,7 +43,10 @@ async def main():
   assert result['per_token_sse_qualified']
   assert result['guest_host_cpu_seconds']>=0 and result['guest_host_cpu_seconds_per_1000_output_tokens']>=0
   if engine=='trtllm':
-   assert result['exact_gate_unavailable']==result['complete'];assert result['interactive_slo']['goodput_rps_with_exact']is None
+   assert result['exact_gate']=='final_text'and result['exact_gate_unavailable']==0
+   assert result['exact_streams']==sum(x=='good'for x in expected.values())
+   assert result['mismatched_complete_streams']==sum(x=='bad'for x in expected.values())
+   assert result['interactive_slo']['goodput_rps_with_exact']is not None
   else:
    assert result['exact_streams']==sum(x=='good'for x in expected.values());assert result['mismatched_complete_streams']==sum(x=='bad'for x in expected.values())
   assert 'ttft_p999_ms'not in result,'P99.9 requires 20000 requests'
