@@ -102,6 +102,7 @@ def submit(args):
         if args.reference_cache:
             shutil.copyfile(args.reference_cache,job/'reference-cache.json')
             env['MODELOS_FAMILY_REFERENCE']=str(job/'reference-cache.json')
+            env['MODELOS_FAMILY_REFERENCE_REQUIRED']='1'
         argv=[PYTHON,str(source/'serve/gpu-l1/generic/capture.py'),str(job/'record')]
         finish='from pathlib import Path; import json,sys; Path(sys.argv[1]).write_text(json.dumps(dict(status=int(sys.argv[2]))))'
         script='set -e\nulimit -c 0\nunset PYTHONPATH\n'+''.join('unset '+k+'\n'for k in os.environ if k.startswith(('ENGINE_','MODELOS_')))

@@ -59,6 +59,8 @@ async def main():
                 return json.dumps(dict(input_ids=case['input_ids'],prefill_tokens=case['prefill_tokens']))if 'prefill_tokens'in case else json.dumps(case['input_ids'])
             profile=hashlib.sha256(json.dumps(dict(version=1,command=command,environment=fixture.get('environment',{}),cases=[dict(input_ids=c['input_ids'],outputs=c.get('outputs',128),**(dict(prefill_tokens=c['prefill_tokens'])if 'prefill_tokens'in c else{}))for c in cases]),sort_keys=True).encode()).hexdigest()
             compatible=isinstance(supplied,dict)and supplied.get('profile')==profile
+            if os.environ.get('MODELOS_FAMILY_REFERENCE_REQUIRED')=='1':
+                assert compatible,'Explicit original-worker cache does not match this exact kernel/fixture profile'
             if isinstance(supplied,dict)and not compatible and not current:
                 raise ValueError('Reference cache belongs to a different serving profile; use --fresh-reference')
             qualified=supplied['rows']if compatible else []if current else supplied
