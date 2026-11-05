@@ -12,9 +12,9 @@ assert out.resolve().is_relative_to(base);out.mkdir(exist_ok=True)
 spec=importlib.util.spec_from_file_location('image_reader',code/'strata-image-reader.py');m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
 with m.ImageReader(args.run) as image:
  if args.plan:
-  state=json.loads((args.run/'capture/image.json').read_text());window=state['windows'][1]
+  state=json.loads((args.run/'capture/image.json').read_text());window=next(w for w in state['windows'] if w['phase']==1 and w['checkpoint']==image.plan['checkpoint'])
   assert image.plan['checkpoint']==window['checkpoint']
-  binding=state['plan_bindings'][-1];v=binding['info'];assert binding['layer']==47 and binding['step']==47 and window['info'][2]==1
+  binding=next(b for b in reversed(state['plan_bindings']) if b['seq']<window['seq']);v=binding['info'];assert binding['layer']==47 and binding['step']==47 and window['info'][2]==1
   d=dict(seq=binding['seq'],layer=binding['layer'],tokens=binding['tokens'],top=binding['top'],input=v[0],ids=v[1],output=v[2],width=v[3])
  else:d=image.last_dispatch()
  n=d['tokens'];h=d['width'];ids=list(struct.unpack('<'+str(n*10)+'i',image.cpu(d['ids'],n*40)))

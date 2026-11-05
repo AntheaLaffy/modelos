@@ -154,7 +154,7 @@ def main():
     p.add_argument('--engine-path', type=Path, help='separate source-built control/capture; never the packaged baseline')
     p.add_argument('--capture', action='store_true', help='segmented recorder, not a performance run')
     p.add_argument('--capture-window', action='store_true', help='pre/post image of one solo verify graph')
-    p.add_argument('--window-target', choices=('first','decode'), default='first')
+    p.add_argument('--window-target', choices=('first','decode','prefill-decode'), default='first')
     p.add_argument('--initial-state', action='store_true')
     p.add_argument('--ssd-gbps', type=float, help='production planner override after measuring the local disk')
     p.add_argument('--unbuffered', type=int, choices=(0, 1), help='production STRATA_UNBUFFERED_LOAD override')

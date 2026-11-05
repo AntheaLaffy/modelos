@@ -360,6 +360,7 @@ checks all 128 actual output IDs in the measurement Request.
 | High-resolution timers off, 250-Hz tick | 2.449 | 26.367 | 52.268 | 39.893 | 8.949 | 2.439 |
 | High-resolution timers on | 15.544 | 3.469 | 8.235 | 1.535 | 5.614 | 0.926 |
 | Shared offload launcher, 20 vCPUs/18 whole-expert workers, timers on | 15.980 | 3.988 | 8.010 | 1.437 | 4.903 | 1.505 |
+| Same shared offload setup, production row-phase workers | 23.700 | 2.444 | 5.401 | 2.005 | 2.067 | 1.159 |
 
 The timer-only diagnostic improves 6.35x in this single pair. This is a
 configuration correction available on Linux, not an OS gain or a production
@@ -410,3 +411,26 @@ agree with the source capture. This serial Linux component check is a
 correctness oracle, not a new performance baseline. The full native HTTP
 row-phase gate and 128/128 C1 diagnostic are queued on the shared launcher.
 Production chunked prefill, MTP, batching and in-ModelOS HTTP remain next.
+
+The production row-phase native HTTP diagnostic passes 32/32 exact IDs on
+its qualification Requests and all 128 actual measurement output IDs. At
+128/128 C1 it reaches 23.700 output tok/s with TTFT 2.444 s, versus 15.980
+with whole-expert jobs in the preceding shared-launcher diagnostic. Both use
+20 pinned vCPUs/18 expert workers, 32768 MiB, IQ3_S/IQ4_NL, serial T1, no MTP
+and the external production HTTP/tokenizer gateway. CPU dispatch falls from
+4.903 to 2.067 s in these single observations. This is production scheduling
+parity work, not an OS advantage or final-table comparison.
+
+Chunked prefill needs the engine's independent commit graph after its T8
+verify graph; recording the verify graph alone does not advance recurrent
+state correctly. The capture observer now admits a T8 verify/commit
+transaction followed by a T1 self-commit template in one recording, with an
+initialized checkpoint and typed host commit parameters. It synchronizes only
+the selected observer transaction before its snapshot; ordinary production
+execution remains unchanged. The source capture is queued through the shared
+offload launcher. No native chunked-prefill result is claimed yet.
+
+Image compilation can retain multiple template pairs, select the decode pair
+for the existing native path, and keep the corresponding history/plan
+bindings separate. A transient VFIO-busy setup releases its launcher before
+a bounded retry; rejected setup diagnostics remain small and outside Git.

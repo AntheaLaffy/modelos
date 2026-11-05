@@ -4,8 +4,8 @@ import argparse,collections,json,os
 from pathlib import Path
 import signal,struct,subprocess,time
 p=argparse.ArgumentParser(description=__doc__);p.add_argument('--end-marker',type=Path,required=True)
-p.add_argument('--require-tiers',action='store_true');p.add_argument('--build-engine',action='store_true');p.add_argument('--restore-local',action='store_true')
-p.add_argument('--capture-window',action='store_true');p.add_argument('--window-target',choices=('first','decode'),default='first');p.add_argument('--initial-state',action='store_true');a=p.parse_args();state=Path('/workspaces/build/core-strata');code=Path(__file__).resolve().parent
+p.add_argument('--eval-launcher',type=Path);p.add_argument('--require-tiers',action='store_true');p.add_argument('--build-engine',action='store_true');p.add_argument('--restore-local',action='store_true')
+p.add_argument('--capture-window',action='store_true');p.add_argument('--window-target',choices=('first','decode','prefill-decode'),default='first');p.add_argument('--initial-state',action='store_true');a=p.parse_args();state=Path('/workspaces/build/core-strata');code=Path(__file__).resolve().parent
 assert a.window_target=='first' or a.capture_window
 assert not a.initial_state or a.capture_window
 assert a.end_marker.resolve().is_relative_to(state/'jobs') and not a.end_marker.exists()
@@ -35,22 +35,28 @@ try:
   active=subprocess.Popen(['python3',str(code/'strata-engine-build.py')],start_new_session=True)
   result=active.wait();active=None
   if result:raise RuntimeError(f'annotated engine build failed: {result}')
- stage='capture'
+ stage='capture';setup_retries=0
  while True:
+  attempt_before=set((state/'runs').iterdir())
   active=subprocess.Popen(['python3',str(code/'strata-guest.py'),'--disk',str(disk),'--model-config',str(model),
    '--memory-mib','32768','--resident-required','--headroom-gib','0.5','--prefill','512',
    '--slots','4','--slot-context','8192','--context','8192','--engine-path',str(state/'annotated-build/strata'),
    '--capture','--mode','matrix','--length','64','--clients','1','--timeout',str(900 if a.capture_window else 600)]+
-   (['--capture-window','--window-target',a.window_target] if a.capture_window else [])+(['--initial-state'] if a.initial_state else []),start_new_session=True)
+   (['--capture-window','--window-target',a.window_target] if a.capture_window else [])+(['--initial-state'] if a.initial_state else [])+(['--eval-launcher',str(a.eval_launcher)] if a.eval_launcher else []),start_new_session=True)
   result=active.wait();active=None
   if result!=75:break
-  time.sleep(30)
+  transient=set((state/'runs').iterdir())-attempt_before
+  if transient:
+   setup_retries+=1
+   if setup_retries>=3:result=1;break
+   before.update(transient)
+  time.sleep(5)
  added=set((state/'runs').iterdir())-before
  assert len(added)==1,added
  target=added.pop()
  if result:raise RuntimeError(f'capture failed: {result}')
  stage='capture-metadata-gate';frame=struct.Struct('<IIQQQQqII');counts=collections.Counter();total=0;checkpoints=0;tiers={};warm_tiers={}
- windows=[];bindings=[];window_labels=[];resident_ids={};window_residency=[];context=None;model_memory={};ready_model_memory={};window_model_memory={};initial_model_memory={}
+ windows=[];bindings=[];window_labels=[];resident_ids={};window_residency=[];contexts=[];commits=[];model_memory={};ready_model_memory={};window_model_memory={};initial_model_memory={}
  for path in (target/'capture').glob('events-*.bin'):
   total+=path.stat().st_size
   with path.open('rb') as stream:
@@ -77,19 +83,23 @@ try:
     if kind==54:
      assert len(payload)==28*8 and not status and not record_error
      values=struct.unpack('<28Q',payload)
-     assert values[0]==1 and offset==len(windows) and address and identity
+     assert values[0]==1 and offset==len(windows)%2 and address and identity
      windows.append(dict(owner=address,graph=identity,phase=offset,info=list(values)))
      window_residency.append(dict(resident_ids))
     if kind==55:
-     assert len(payload)==20*8 and not record_error and windows and len(windows)==1
+     assert len(payload)==20*8 and not record_error and windows and len(windows)%2==1
      values=struct.unpack('<20Q',payload)
-     assert status==len(bindings) and 0<=address<48 and 1<=identity<=8 and offset==10
+     assert status==len(bindings)%48 and 0<=address<48 and 1<=identity<=8 and offset==10
      assert values[3]==2560 and values[16]==windows[0]['owner'] and values[15] in (1,2)
      bindings.append(dict(layer=address,tokens=identity,top=offset,step=status,info=list(values)))
     if kind==56:
-     assert context is None and identity==16 and len(payload)==16*8 and not status and not record_error
-     context=dict(owner=address,info=list(struct.unpack('<16Q',payload)))
+     assert identity==16 and len(payload)==16*8 and not status and not record_error
+     context=dict(owner=address,info=list(struct.unpack('<16Q',payload)));contexts.append(context)
      assert context['info'][0]==1
+    if kind==59:
+     assert len(payload)==64 and offset==len(commits) and not status and not record_error
+     values=list(struct.unpack('<8Q',payload));assert values[0]==1 and address and identity
+     commits.append(dict(owner=address,graph=identity,phase=offset,info=values))
     if kind==57:
      assert address and offset in (0,1) and status in (0,1) and not record_error and not payload
      if status:
@@ -100,21 +110,30 @@ try:
  assert total<=8<<30 and checkpoints>=3 and counts[43]+counts[44]>0 and all(counts[k]>0 for k in (45,46,47,48)),counts
  if a.require_tiers:assert len(warm_tiers)==48 and all(not t['unplaced'] for t in warm_tiers.values()),('incomplete resident tier map',warm_tiers)
  if a.capture_window:
-  assert window_labels==['strata-window-before','strata-window-after'] and len(windows)==2
-  assert windows[0]['owner']==windows[1]['owner'] and windows[0]['graph']==windows[1]['graph']
-  before_info=windows[0]['info'];after_info=windows[1]['info']
-  assert before_info[:21]==after_info[:21] and before_info[3:5]==[0,48]
-  groups=before_info[2];assert groups in (1,2) and len(bindings)==48*groups
-  assert [b['layer'] for b in bindings]==[l for l in range(48) for g in range(groups)]
-  assert len(window_residency[0])==48 and window_residency[0]==window_residency[1], 'residency changed during the selected graph'
-  if a.window_target=='decode':
-   assert before_info[1]==1 and before_info[5]>0 and context and context['owner']==windows[0]['owner']
-   assert context['info'][15]==before_info[5]
+  pairs=2 if a.window_target=='prefill-decode' else 1
+  assert window_labels==['strata-window-before','strata-window-after']*pairs and len(windows)==2*pairs and len(contexts)==pairs
+  at=0
+  for index in range(pairs):
+   first,last=windows[index*2:index*2+2];assert first['owner']==last['owner'] and first['graph']==last['graph']
+   before_info=first['info'];after_info=last['info'];assert before_info[:21]==after_info[:21] and before_info[3:5]==[0,48]
+   groups=before_info[2];assert groups==1
+   selected=bindings[at:at+48];at+=48
+   assert [b['layer'] for b in selected]==list(range(48)) and all(b['tokens']==before_info[1] for b in selected)
+   assert len(window_residency[index*2])==48 and window_residency[index*2]==window_residency[index*2+1]
+   assert contexts[index]['owner']==first['owner'] and contexts[index]['info'][15]==before_info[5]
+  assert at==len(bindings)
+  if a.window_target in ('decode','prefill-decode'):
+   assert before_info[1]==1 and before_info[5]>0 and contexts[-1]['info'][3]==1
+  if pairs==2:
+   assert windows[0]['info'][1]==8 and windows[0]['info'][5]==0 and len(commits)==2
+   assert commits[0]['owner']==windows[0]['owner']==commits[1]['owner'] and commits[0]['graph']==commits[1]['graph']
+   assert commits[0]['info']==commits[1]['info'] and commits[0]['info'][3:6]==[8,8,0]
  else:assert not windows and not bindings and not window_labels
+
  summary=dict(bytes=total,records=dict(counts),warm_tier_layers=len(warm_tiers),unplaced_experts=sum(t['unplaced'] for t in warm_tiers.values()),hadamard_layers=sum(t['hadamard'] for t in warm_tiers.values()),boundary='source Strata IQ3_S, 32768 MiB; native token-ID pipe, no TCP; four slots, 64/16 C1 plus 64/16 warmup; actual ID count; capture only, no native replay claim')
  if a.capture_window:
   assert ready_model_memory and window_model_memory and any(not host for host,address in ready_model_memory),'missing engine model allocation ownership'
-  summary.update(window=windows,window_steps=len(bindings),window_context=context,window_target=a.window_target,model_objects_ready=len(ready_model_memory),model_objects_window=len(window_model_memory),window_inputs='existing production CPU PLE gather materialized before the pre-image; native PLE I/O not covered')
+  summary.update(window=windows,window_steps=len(bindings),window_context=contexts[0] if len(contexts)==1 else contexts,window_commits=commits,window_target=a.window_target,model_objects_ready=len(ready_model_memory),model_objects_window=len(window_model_memory),window_inputs='existing production CPU PLE gather materialized before the pre-image; native PLE I/O not covered')
  if a.initial_state:
   assert initial_model_memory and counts[58]==1,'initialized model checkpoint missing'
   summary.update(model_objects_initial=len(initial_model_memory),model_initial_checkpoint=True)

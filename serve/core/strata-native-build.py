@@ -13,7 +13,7 @@ if a.end_marker:
 assert a.run.resolve().is_relative_to(state/'runs');root.mkdir(exist_ok=True)
 plan=json.loads((a.run/'capture/native-plan.json').read_text());raw=Path(plan['raw'])
 if a.graph_window:
- image=json.loads((a.run/'capture/image.json').read_text());window=image['windows'][0]
+ image=json.loads((a.run/'capture/image.json').read_text());window=next((w for w in image['windows'] if w['phase']==0 and w['info'][1]==1),image['windows'][0])
  before=next(c for c in image['checkpoints'] if c['label']==window['checkpoint']);coverage={c['mapping']:c for c in before['coverage']}
  for allocation in plan['allocations']:
   assert allocation['mapping'] in coverage and not coverage[allocation['mapping']]['missing']

@@ -10,7 +10,8 @@ p=argparse.ArgumentParser(description=__doc__);p.add_argument('--run',type=Path,
 code=Path(__file__).resolve().parent;root=code.parents[1]
 assert a.run.resolve().is_relative_to('/workspaces/build/core-strata/runs')
 capture=a.run/'capture';image=json.loads((capture/'image.json').read_text());plan=json.loads((capture/'native-plan.json').read_text())
-before,after=image['windows'];assert before['phase']==0 and after['phase']==1
+pair=next((i for i,w in enumerate(image['windows']) if w['phase']==0 and w['info'][1]==1),0)
+before,after=image['windows'][pair:pair+2];assert before['phase']==0 and after['phase']==1
 pre=next(c for c in image['checkpoints'] if c['label']==before['checkpoint'])
 post=next(c for c in image['checkpoints'] if c['label']==after['checkpoint'])
 assert pre['allocations']==post['allocations'] and pre['gpu_mappings']==post['gpu_mappings'],'window changes allocation topology'
@@ -126,14 +127,14 @@ with Path(image['raw']).open('rb') as f,mmap.mmap(f.fileno(),0,access=mmap.ACCES
    if phase=='window':launches.append(launch)
    elif phase=='setup' and configuration:setups.append(launch)
   elif kind==7:
-   if raw[source:at]==b'strata-window-after':phase='checkpoint';pending.clear()
+   if phase=='window' and raw[source:at]==b'strata-window-after':phase='checkpoint';pending.clear()
   elif kind==27:
    label=raw[source:at]
    for handle,c in channels.items():
     try:last_put[handle]=struct.unpack('<I',memory_bytes(c['userd_memory'],c['userd_offset']+0x8c,4))[0]
     except AssertionError:pass
    pending.clear()
-   if label==b'strata-window-before':phase='window'
+   if seq==pre['seq']:phase='window'
 used={s['channel'] for s in launches};shared={channels[h]['context_share'] for h in used if channels[h]['context_share']}
 # The CUDA context is shared across streams. Its backing/local-memory setup
 # can be published on a different channel from the selected graph's channel.

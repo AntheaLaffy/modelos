@@ -12,7 +12,8 @@ p=argparse.ArgumentParser(description=__doc__);p.add_argument('--run',type=Path,
 base=Path('/workspaces/build/core-strata');assert a.run.resolve().is_relative_to(base/'runs') and a.out.resolve().is_relative_to(base)
 image=json.loads((a.run/'capture/image.json').read_text());plan=json.loads((a.run/'capture/native-plan.json').read_text())
 initial=next(c for c in image['checkpoints'] if c['label'].startswith('strata-model-initial-'))
-before=next(c for c in image['checkpoints'] if c['label']==image['windows'][0]['checkpoint'])
+window=next((w for w in image['windows'] if w['phase']==0 and w['info'][1]==1),image['windows'][0])
+before=next(c for c in image['checkpoints'] if c['label']==window['checkpoint'])
 objects=image['model_memory'];first={(r['host'],r['address']):r for r in objects[initial['label']]};selected={(r['host'],r['address']):r for r in objects[before['label']]}
 assert first and all(k in selected and selected[k]['bytes']==v['bytes'] and selected[k]['seq']==v['seq'] for k,v in first.items()),'model object lifetime changed'
 # Resident expert weights are immutable; initializing activations must never

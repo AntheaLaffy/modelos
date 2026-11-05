@@ -23,7 +23,8 @@ for line in ('NVCEC0_QMDV05_00_RELEASE_ENABLE = lambda i: ((288+(i)*16), (288+(i
  'NVCEC0_QMDV05_00_RELEASE_SEMAPHORE1_ADDR_LOWER = (799, 768)',
  'NVCEC0_QMDV05_00_RELEASE_SEMAPHORE2_ADDR_LOWER = (927, 896)'):assert line in abi
 assert stream['channels'] and len(stream['launches'])==1 and stream['setups'] and not any(s['work'] for s in stream['setups'])
-info=image['windows'][0]['info'];bindings=image['plan_bindings'];count=info[1];assert count in (1,8) and info[2:5]==[1,0,48]
+selected=next((i for i,w in enumerate(image['windows']) if w['phase']==0 and w['info'][1]==1),0)
+window,window_after=image['windows'][selected:selected+2];info=window['info'];bindings=[b for b in image['plan_bindings'] if window['seq']<b['seq']<window_after['seq']];count=info[1];assert count in (1,8) and info[2:5]==[1,0,48]
 assert len(bindings)==48 and all(b['layer']==i and b['step']==i and b['tokens']==count and b['top']==10 for i,b in enumerate(bindings))
 v=bindings[0]['info'];assert all(b['info'][:19]==v[:19] for b in bindings) and v[15]==2
 with reader.ImageReader(a.run,stream['before']) as pre,reader.ImageReader(a.run,stream['after']) as post:
@@ -60,7 +61,7 @@ with reader.ImageReader(a.run,stream['before']) as pre,reader.ImageReader(a.run,
   lines+=['#define STRATA_WINDOW_'+name.upper()+'_ALLOCATION '+str(allocation), '#define STRATA_WINDOW_'+name.upper()+'_OFFSET '+str(offset)+'ULL']
  lines+=[f'#define STRATA_WINDOW_ROWS {count}',f'#define STRATA_WINDOW_TOKEN_BYTES {count*4}','#define STRATA_WINDOW_PLAN_BYTES '+str(info[20]*4)]
  if a.decode_loop:
-  contexts=[c for c in image.get('window_contexts',[]) if c['owner']==image['windows'][0]['owner']]
+  contexts=[c for c in image.get('window_contexts',[]) if c['owner']==window['owner'] and c['info'][15]==info[5]]
   assert a.ple_disk and count==1 and len(contexts)==1 and contexts[0]['info'][3]==1,'one-token self-commit is required'
   context=contexts[0]['info'];shape=context[4:13];reference=json.loads((a.run/'warmup.json').read_text())
   prompt=reference['input_ids'];outputs=reference['output_ids'];position=info[5];max_t=info[19]

@@ -540,3 +540,34 @@ if '// ModelOS initialized templates before prompt execution' not in text:
 '''+old
     text=replace_once(text,old,new)
     temp=path.with_name(path.name+'.strata-new');temp.write_text(text);temp.replace(path)
+
+# A production T8 prefill window advances recurrent state through its separate
+# commit graph. Observe the pair; do not substitute a T1 loop or invent a commit.
+path=a.source/'include/modelos-strata-host.hpp'
+text=path.read_text()+'''\nextern "C" int modelos_strata_window_commit_begin(void *,void *,const uint64_t *,size_t) __attribute__((weak));
+extern "C" void modelos_strata_window_commit_end(void *,void *,const uint64_t *,size_t) __attribute__((weak));
+'''
+temp=path.with_name(path.name+'.strata-new');temp.write_text(text);temp.replace(path)
+path=a.source/'src/core/verify.cpp';text=path.read_text()
+if '// ModelOS production prefill commit observer' not in text:
+    start=text.index('bool Verifier::commit(int n_keep, std::string& err)');end=text.index('\nbool Verifier::wait_commit',start)
+    body=text[start:end]
+    old='    if (last_t_ == 1 && !always_publish_ && one_token_self_commit()) {'
+    new='''    // ModelOS production prefill commit observer, no change when inactive.
+    const uint64_t mos_commit_info[8]={1,(uintptr_t)h_commit_,(uint64_t)max_t_,
+        (uint64_t)n_keep,(uint64_t)last_t_,(uint64_t)last_pos0_,(uint64_t)g_commit_async,(uint64_t)(next_!=nullptr)};
+    const bool mos_commit=modelos_strata_window_commit_begin && modelos_strata_window_commit_end &&
+        modelos_strata_window_commit_begin(this,(void *)commit_exec_,mos_commit_info,8);
+'''+old
+    body=replace_once(body,old,new)
+    old='    ms_commit += ms_since(t0);'
+    new='''    if(mos_commit) {
+        // Observer snapshots require quiescence even with production async commit.
+        if(cudaStreamSynchronize(cs_)!=cudaSuccess){err="ModelOS commit observer: stream did not drain";return false;}
+        progress_at("ModelOS observer: prefill commit snapshot");progress_allow(180);
+        modelos_strata_window_commit_end(this,(void *)commit_exec_,mos_commit_info,8);
+        progress_allow(0);
+    }
+'''+old
+    body=replace_once(body,old,new);text=text[:start]+body+text[end:]
+    temp=path.with_name(path.name+'.strata-new');temp.write_text(text);temp.replace(path)

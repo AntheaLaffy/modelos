@@ -48,11 +48,20 @@ def end_guest(process):
         process.wait(timeout=15)
 
 
-def execute_guest(command, log, timeout, abort_log=None):
+def execute_guest(command, log, timeout, abort_log=None, launcher=None, run=None):
     """Return only after the guest exits, including yield and exception paths."""
     process = None
     try:
-        process = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT)
+        if launcher:
+            spec=importlib.util.spec_from_file_location('eval_guest',launcher);shared=importlib.util.module_from_spec(spec);spec.loader.exec_module(shared)
+            try:process=shared.launch(command,run,profile='offload',lock_held=True)
+            except Exception:
+                serial=Path(run)/'eval-boot.log'
+                if serial.exists() and 'Device or resource busy' in serial.read_text(errors='replace'):
+                    print('STRATA_RETRY: VFIO still busy during setup; launcher exited and released its device descriptors',flush=True)
+                    return 75
+                raise
+        else:process = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT)
         deadline = time.monotonic()+timeout
         while process.poll() is None:
             if abort_log is not None and abort_log.exists() and 'STRATA_CAPTURE_OMISSION ' in abort_log.read_text(errors='replace'):
@@ -65,14 +74,16 @@ def execute_guest(command, log, timeout, abort_log=None):
                 process.wait(timeout=min(2, left))
             except subprocess.TimeoutExpired:
                 pass
-        return process.returncode
+        return process.poll()
     finally:
         if process is not None:
-            end_guest(process)
+            if launcher:process.close()
+            else:end_guest(process)
 
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument('--eval-launcher',type=Path)
     p.add_argument('--state', type=Path, default=Path('/workspaces/build/core-strata'))
     p.add_argument('--disk', type=Path, default=Path('/workspaces/models/strata-nvfp4/pack-9b70ad3f.raw'))
     p.add_argument('--model-config', type=Path)
@@ -87,7 +98,7 @@ def main():
     p.add_argument('--engine-path', type=Path)
     p.add_argument('--capture', action='store_true')
     p.add_argument('--capture-window', action='store_true')
-    p.add_argument('--window-target', choices=('first','decode'), default='first')
+    p.add_argument('--window-target', choices=('first','decode','prefill-decode'), default='first')
     p.add_argument('--initial-state', action='store_true')
     p.add_argument('--ssd-gbps', type=float)
     p.add_argument('--unbuffered', type=int, choices=(0, 1))
@@ -102,6 +113,7 @@ def main():
     p.add_argument('--reference-dir', type=Path)
     p.add_argument('--quality-kind', choices=('both', 'qa', 'generation'), default='both')
     a = p.parse_args()
+    assert not a.eval_launcher or (a.mode=='matrix' and a.memory_mib==32768)
     assert not a.capture_window or a.capture
     assert not a.initial_state or a.capture_window
     def interrupted(signum, frame):
@@ -216,6 +228,7 @@ def main():
                      '-device', 'virtio-net-pci,netdev=http']
         (run/'guest.json').write_text(json.dumps({'qemu': qemu, 'bench': cmd,
             'boundary': f'stock Linux 6.12.113, NVIDIA 615.78.08; 24 vCPUs, {a.memory_mib} MiB; no guest swap; VFIO DMA pins guest RAM',
+            'diagnostic':True,'shared_launcher':str(a.eval_launcher) if a.eval_launcher else None,'effective_vcpus':20 if a.eval_launcher else 24,
             'memory_mib':a.memory_mib,'resident_required':a.resident_required,
             'disk_backing': str(a.disk.resolve()),
             'disk_location': 'g485 local container disk' if local_disk else 'Longhorn network PVC',
@@ -231,7 +244,7 @@ def main():
                         env=dict(os.environ, PYTHONDONTWRITEBYTECODE='1',
                                  TMPDIR=str(a.state/'tmp'), HOME=str(a.state/'home')))
             with (run/'console.log').open('wb') as log:
-                result = execute_guest(qemu, log, a.timeout, (run/'engine.log') if a.capture else None)
+                result = execute_guest(qemu, log, a.timeout, (run/'engine.log') if a.capture else None,a.eval_launcher,run)
             if result:
                 return result
             if not (run/'COMPLETE').exists():

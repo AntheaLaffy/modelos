@@ -22,9 +22,9 @@ def read(disk,offset,size):
  return bytes(result)
 sys.path.insert(0,str(source/'tools'));import gguf_reader
 spec=importlib.util.spec_from_file_location('reader',code/'strata-image-reader.py');reader=importlib.util.module_from_spec(spec);spec.loader.exec_module(reader)
-image=json.loads((a.run/'capture/image.json').read_text());window=image['windows'][0];info=window['info'];count=info[1]
+image=json.loads((a.run/'capture/image.json').read_text());window=next((w for w in image['windows'] if w['phase']==0 and w['info'][1]==1),image['windows'][0]);info=window['info'];count=info[1]
 assert count in (1,8) and info[2:5]==[1,0,48]
-contexts=[c for c in image.get('window_contexts',[]) if c['owner']==window['owner']]
+contexts=[c for c in image.get('window_contexts',[]) if c['owner']==window['owner'] and c['info'][15]==info[5]]
 history=[-1,-1] if not contexts else [struct.unpack('<q',struct.pack('<Q',x))[0] for x in contexts[0]['info'][1:3]]
 assert info[5]==0 or contexts
 subprocess.run(['g++','-std=c++20','-O2','-no-pie','-I'+str(code),str(code/'strata-ple-control.cpp'),str(base/'cpu-ple/ple.o'),'-o',str(out/'ple-control')],check=True)
