@@ -45,10 +45,11 @@ RM is absent from the resulting service image.
 A successful build writes `build-done.json` in the output directory with kernel,
 kernel SHA-256, disk, repository commit and Linux commit. The kernel is
 `/var/tmp/modelos-build/arch/x86/boot/bzImage`; its paired disk is
-`/var/tmp/modelos-disk-tier/trim/image.raw`. Build output `image.raw` is a symlink,
+`/var/tmp/modelos-disk-tier/images/<sha256>.raw`, named in the manifest. Build output `image.raw` is a symlink,
 not another copy. Disk contents are loaded by the polled virtio-blk reader;
 never add QEMU loader devices for the ModelOS image. `--code-only` currently
-reuses the existing disk for integration, with no independent image/profile.
+reuses the existing disk only after segment, placement, arena and disk hashes
+match. A stale or corrupt disk is rejected; there is no independent image/profile.
 
 The CPU suite boots the same kernel/disk without passthrough, then checks
 complete text HTTP/SSE over TCP against a recorded fixture. It does not execute

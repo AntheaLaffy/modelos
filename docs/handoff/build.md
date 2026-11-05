@@ -16,3 +16,9 @@
 - Old builders/configs are now historical under `experiments/pre-one-system/kernel/`. Existing `kernel/test-role*.py` remain available for repo to port their loadgen/loss/negative-Image checks, then delete. MOSGPU01 differs from MOSROLE1: 4 descriptors at offset 24, 4 arenas at offset 344, header CRC at offset 12; CPU skips GPU-only payload reads but still validates the manifest's ranges.
 - `merge-gpu-r5` passed both full GPU sides and five cold pairs. Readiness and static-IP fixes noted above are included. Full shape results and precise QEMU/resume cold boundaries are in `docs/proposals/one-system-merge.md`.
 - Runtime FFI and canonical restore source were added after that qualification; a new image must be checked before publication. Do not modify the frozen setup or manufacture a prefix-tail oracle: the stopped serve capture lacks two checkpoints and that program was excluded from the paired build.
+
+## Immutable disk update
+
+- `serve/image/disk.py` now publishes content-addressed disks under `/var/tmp/modelos-disk-tier/images/<sha256>.raw`. Always read `disk` and `disk_sha256` from `build-done.json`; do not hardcode the old `/trim/image.raw` path. The old qualified disk stays for historical reproduction. Output `image.raw` points directly at the immutable file.
+- Incremental `--code-only` validates every segment hash, physical placement, arenas and disk hash. Missing/stale/corrupt inputs fail closed. Full builds publish atomically, so a build cannot overwrite a queued guest's disk.
+- Existing core and hw-memory tests pass strict Clippy without the earlier dead_code/manual_checked_ops exceptions. `withdraw_admission` is now a public serialized owner API used by the freestanding bridge, not an unused host-private method.

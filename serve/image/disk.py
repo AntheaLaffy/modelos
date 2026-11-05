@@ -49,7 +49,7 @@ def prepare(output, directory, segments, arenas, reuse_only=False):
             )
         header = bytearray(512)
         struct.pack_into("<8sIIII", header, 0, b"MOSGPU01", 1, 0, len(layout), len(arenas))
-        if len(layout) > 8 or len(arenas) > 4:
+        if len(layout) > 8 or len(arenas) > 6:
             raise ValueError("MOSGPU01 descriptor capacity exceeded")
         with tempfile.NamedTemporaryFile(
             dir=directory, prefix=".building-", delete=False
