@@ -27,7 +27,7 @@ static u64 clock_store_pair=~0ULL,clock_store_value;
 static bool arena(u64 a,u64 n);
 static int restore_store(struct pci_dev *gpu,u64 physical,const u8 *data,u32 bytes)
 {
- if(arena(physical,bytes)){memcpy(__va(physical),data,bytes);wmb();return 0;}
+ if(arena(physical,bytes)){memcpy(__va(physical),data,bytes);clflush_cache_range(__va(physical),bytes);wmb();return 0;}
  for(unsigned i=0;i<PCI_STD_NUM_BARS;i++){
   u64 base=pci_resource_start(gpu,i),size=pci_resource_len(gpu,i);
   if((pci_resource_flags(gpu,i)&IORESOURCE_MEM)&&physical>=base&&physical-base<=size&&bytes<=size-(physical-base)){
@@ -131,7 +131,7 @@ static int __init boot(void)
   else if(op.kind==2){rc=poll32(op.address,op.value,index);if(rc)break;}
   else if(op.kind==3){
    if(!arena(op.address,op.bytes)){rc=-EINVAL;break;}
-   memcpy(__va(op.address),p,op.bytes);wmb();
+   memcpy(__va(op.address),p,op.bytes);clflush_cache_range(__va(op.address),op.bytes);wmb();
    /* The shared ring is the only 528384-byte initial RAM write. */
    if(op.bytes==528384)queue_pa=op.address;
   }
