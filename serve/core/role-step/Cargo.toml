@@ -1,0 +1,16 @@
+[package]
+name = "modelos-role-step"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+
+[lib]
+path = "../role-step.rs"
+crate-type = ["staticlib"]
+
+[dependencies]
+modelos-core = { path = "..", features = ["role-block"] }
+
+[profile.release]
+opt-level = 2
+panic = "abort"

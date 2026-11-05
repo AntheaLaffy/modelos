@@ -112,6 +112,49 @@ pub struct CpuDevice<'a, const N: usize> {
     post: usize,
     poll: usize,
 }
+
+/// One device port over fixed worker cores. The owner hands a ready row range
+/// to any ring with capacity; faster cores can accept more rows as they drain.
+/// Every worker still has exactly one producer and one consumer.
+pub struct CpuPool<'a, 'q, const N: usize> {
+    workers: &'a mut [CpuDevice<'q, N>],
+    post: usize,
+    poll: usize,
+}
+impl<'a, 'q, const N: usize> CpuPool<'a, 'q, N> {
+    pub fn new(workers: &'a mut [CpuDevice<'q, N>]) -> Result<Self> {
+        if workers.is_empty() {
+            return Err(Error::Invalid);
+        }
+        Ok(Self {
+            workers,
+            post: 0,
+            poll: 0,
+        })
+    }
+}
+impl<const N: usize> Device for CpuPool<'_, '_, N> {
+    fn post(&mut self, ticket: Ticket, op: &Op<'_>, batch: &[Work]) -> Result<Posted> {
+        for offset in 0..self.workers.len() {
+            let i = (self.post + offset) % self.workers.len();
+            if self.workers[i].post(ticket, op, batch)? == Posted::Accepted {
+                self.post = (i + 1) % self.workers.len();
+                return Ok(Posted::Accepted);
+            }
+        }
+        Ok(Posted::Busy)
+    }
+    fn poll(&mut self) -> Result<Option<Completion>> {
+        for offset in 0..self.workers.len() {
+            let i = (self.poll + offset) % self.workers.len();
+            if let Some(completion) = self.workers[i].poll()? {
+                self.poll = (i + 1) % self.workers.len();
+                return Ok(Some(completion));
+            }
+        }
+        Ok(None)
+    }
+}
 impl<const N: usize> Device for CpuDevice<'_, N> {
     fn post(&mut self, ticket: Ticket, op: &Op<'_>, _: &[Work]) -> Result<Posted> {
         let Op::Cpu { kernel, args, rows } = *op else {

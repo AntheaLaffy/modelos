@@ -57,6 +57,24 @@ pub enum InstanceState {
     Drained,
     Failed,
     Retired,
+    Retained,
+    Restoring,
+}
+/// Completion view of an activation Step; no dependency on a particular device.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ActivationState {
+    Pending,
+    Complete,
+    Cancelled,
+    Failed(Error),
+    Quarantined,
+}
+/// Implementations retain every accepted DMA until their completion fence.
+/// The owner builds the graph from this Instance's admitted Image layout.
+pub trait ActivationStep {
+    fn activation_id(&self) -> u64;
+    fn activation_batch_empty(&self) -> bool;
+    fn activation_state(&self) -> ActivationState;
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RequestState {
@@ -267,6 +285,7 @@ pub struct Instance<E: Engine> {
     cursor: usize,
     last_phase: Option<Phase>,
     flight: Option<Flight>,
+    activation: Option<u64>,
     batch: [Work; SLOTS],
     output: [u32; SLOTS],
     admission_cursor: usize,
@@ -332,6 +351,7 @@ impl<E: Engine> Instance<E> {
         core::ptr::addr_of_mut!((*storage).cursor).write(0);
         core::ptr::addr_of_mut!((*storage).last_phase).write(None);
         core::ptr::addr_of_mut!((*storage).flight).write(None);
+        core::ptr::addr_of_mut!((*storage).activation).write(None);
         let batch = core::ptr::addr_of_mut!((*storage).batch).cast::<Work>();
         let output = core::ptr::addr_of_mut!((*storage).output).cast::<u32>();
         for index in 0..SLOTS {
@@ -440,6 +460,61 @@ impl<E: Engine> Instance<E> {
     }
     pub fn state(&self) -> InstanceState {
         self.state
+    }
+    /// Park a drained Instance while retaining its existing memory/channels.
+    /// This first lifecycle keeps allocation reservations, not true eviction.
+    pub fn retain(&mut self) -> Result<()> {
+        if self.state != InstanceState::Drained
+            || self.accounting.live != 0
+            || self.flight.is_some()
+        {
+            return Err(Error::State);
+        }
+        self.state = InstanceState::Retained;
+        Ok(())
+    }
+    /// Bind an empty-batch disk/DMA Step before rematerializing this Image.
+    /// No Request may enter until the entire activation graph has fenced.
+    pub fn begin_restore(&mut self, step: &impl ActivationStep) -> Result<()> {
+        if self.state != InstanceState::Retained || self.activation.is_some() {
+            return Err(Error::State);
+        }
+        if !step.activation_batch_empty() || step.activation_id() == 0 {
+            return Err(Error::Invalid);
+        }
+        if let Some(cache) = self.prefix.as_mut() {
+            cache.key = None;
+        }
+        self.activation = Some(step.activation_id());
+        self.state = InstanceState::Restoring;
+        Ok(())
+    }
+    pub fn poll_restore(&mut self, step: &impl ActivationStep) -> Result<bool> {
+        if self.state != InstanceState::Restoring || self.activation != Some(step.activation_id()) {
+            return Err(Error::Stale);
+        }
+        match step.activation_state() {
+            ActivationState::Pending => Ok(false),
+            ActivationState::Complete => {
+                self.activation = None;
+                self.state = InstanceState::Ready;
+                Ok(true)
+            }
+            ActivationState::Cancelled => {
+                self.activation = None;
+                self.state = InstanceState::Retained;
+                Err(Error::State)
+            }
+            ActivationState::Failed(error) => {
+                self.activation = None;
+                self.state = InstanceState::Retained;
+                Err(error)
+            }
+            ActivationState::Quarantined => {
+                self.state = InstanceState::Failed;
+                Err(Error::Quarantined)
+            }
+        }
     }
     pub fn accounting(&self) -> Accounting {
         self.accounting
@@ -902,7 +977,7 @@ impl<E: Engine> Instance<E> {
         Ok(())
     }
     pub fn retire(&mut self) -> Result<()> {
-        if self.state != InstanceState::Drained {
+        if !matches!(self.state, InstanceState::Drained | InstanceState::Retained) {
             return Err(Error::State);
         }
         if self.prefix.is_some() {

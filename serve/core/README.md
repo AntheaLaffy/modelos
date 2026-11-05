@@ -16,8 +16,8 @@ CARGO_TARGET_DIR=/workspaces/core-build/tests cargo test --manifest-path serve/c
 ```
 
 The CPU engine is a deterministic contract fixture, not a model or performance
-baseline. Retain/restore, training Jobs/Tasks, device-reset
-recovery and adversarial isolation are not implemented. No C1/C2 acceptance
+baseline. Retain/restore now has a fenced activation lifecycle below; training Jobs/Tasks,
+device-reset recovery and adversarial isolation are not implemented. No C1/C2 acceptance
 follows from these tests. The first engine binding targets existing AlpinDale
 prefill/decode without changing its kernels.
 
@@ -514,3 +514,32 @@ Request batch and disk/GPU Ops in the same graph.
 The existing Strata token flow still uses its legacy coordinator/pool until
 these devices and segmented GPU completion are wired into the native owner.
 No M5 performance or conformance claim follows from the unit gate.
+
+
+## M5 activation and fixed CPU workers
+
+`Instance::retain` parks a drained Instance while keeping its allocation and
+channel reservations. `begin_restore` binds an empty-batch activation Step;
+`poll_restore` admits requests only after that exact Step completes. Cancelled
+or fenced failures return to retained; an uncertain DMA quarantines the
+Instance. This is not memory eviction or multi-model activation parity yet.
+
+The `role-block` feature binds `DiskDevice` to the fixed-role virtio reader's
+nonblocking post/poll interface. Each accepted disk read retains its cookie,
+DMA buffer and descriptor until the used-ring fence. The boot header reader
+uses the same queue synchronously before the owner starts. `CpuPool` presents
+a set of existing fixed-core descriptor rings as one CPU device; production
+row kernels remain the worker's callback.
+
+`role-step-job.py --root /workspaces/build/core-step/role-activation
+--end-marker /workspaces/build/core-strata/jobs/role-activation.done` builds
+an isolated role kernel at the shared source pin and runs the shared launcher's
+CPU-only functional profile. Payload loading goes through a real Rust
+activation Step and polled virtio-blk; the existing Image CRC and HTTP/tokenizer
+fixture gate follow. It requires the M4 fixture build (`--base`), source tree
+(`--linux`) and build tools on the PVC. This diagnostic neither performs model
+computation nor measures NVMe bandwidth. No GPU is used.
+
+The per-token GPU/expert flow still uses the earlier native path. Its migration
+to fixed CPU roles and Step dependencies remains M5 work; the activation
+fixture is not a completed offload result.

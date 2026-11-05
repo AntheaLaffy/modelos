@@ -519,3 +519,21 @@ IQ3_S/IQ4_NL and resident experts. This is a diagnostic, not native MTP serving.
 | --- | --- |
 | Strata token-ID pipe, no TCP, 64/16 C1 warmup plus 64/16 C1 request | 32 actual output IDs completed; zero expert file reads |
 | Full ModelOS MTP request gate / performance | Not run; parity paused for M5 |
+
+
+M5 starts with a fresh current-path control and a native disk-Step component
+gate. Both are diagnostics excluded from final tables; no M5 performance pair
+is available yet.
+
+| M5 diagnostic and boundary | Result |
+| --- | --- |
+| Existing native Strata IQ3_S/IQ4_NL, shared offload guest (20 vCPU, 32768 MiB, RTX 5090), 128/128 C1, external production HTTP/SSE/tokenizer gateway over TCP, T8 prefill/T1 decode, MTP off | 32.279 output tok/s; TTFT 0.866 s; 2.405 MB PLE reads/request, zero expert reads |
+| Same control, repeated 64/16 qualification then measurement | 32/32 exact qualification IDs; all 128 measurement IDs completed, no separate full-128 reference gate |
+| Disk activation Step, shared CPU-only role guest (4 vCPU, 2048 MiB), existing production HTTP/tokenizer over COM2, no TCP/GPU/model computation or precision; two fixture requests | Image payload CRC passed; 256/256 exact fixture output IDs, exact input IDs and final text |
+
+The activation component uses nonblocking virtio post/poll and retains DMA
+ownership until the whole Step fences. `Instance` now has retained/restoring
+states, but retained memory stays reserved: true eviction and the per-token
+GPU/CPU/disk Step path remain pending. The component conformance report was
+run against its actual linked image; raw reports stay outside Git. No fixture
+time is presented as model TTFT, tok/s or storage bandwidth.

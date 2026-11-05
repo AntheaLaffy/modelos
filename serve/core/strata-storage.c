@@ -14,7 +14,8 @@ struct role_used {u32 id,bytes;};
 struct mos_strata_disk {
  u16 io,size,available,completed;
  u64 capacity,read_bytes,read_requests;
- bool open;
+ bool open,busy;
+ u32 posted_bytes;u64 cookie;
 };
 static struct mos_strata_disk role_disk;
 static u8 role_disk_ring[36864] __attribute__((aligned(4096)));
@@ -31,7 +32,7 @@ static int blk_reset(struct mos_strata_disk *disk)
  u64 deadline=role_tsc()+role_tsc_hz;
  role_out(disk->io+18,0);
  while(role_in(disk->io+18)){if(role_tsc()>deadline)return -5;role_pause();}
- disk->open=false;return 0;
+ disk->open=false;disk->busy=false;return 0;
 }
 int mos_strata_disk_open(const char *name,struct mos_strata_disk **result)
 {
@@ -61,44 +62,71 @@ int mos_strata_disk_open(const char *name,struct mos_strata_disk **result)
  role_out(d->io+18,7);d->open=true;*result=d;
  role_puts("STRATA_BLOCK polled static-ring sectors=");role_hex(d->capacity);role_puts(" queue=");role_hex(d->size);role_puts("\n");return 0;
 }
-int mos_strata_disk_read(struct mos_strata_disk *d,u64 sector,void *destination,size_t bytes)
+/* Single owner, one accepted read. A used-ring entry is the DMA fence. */
+int mos_strata_disk_post(struct mos_strata_disk *d,u64 cookie,u64 sector,void *destination,size_t bytes)
 {
- if(d!=&role_disk||!d->open||!bytes||(bytes&511)||!destination||
+ if(d!=&role_disk||!d->open||!cookie||!bytes||bytes>65536||(bytes&511)||!destination||
     (role_pa(destination)&511)||sector>d->capacity||(bytes>>9)>d->capacity-sector)return -22;
+ if(d->busy)return -16;
  struct role_desc *desc=(void *)role_disk_ring;
  volatile u16 *avail=(void *)(role_disk_ring+d->size*16);
+ role_disk_request.type=0;role_disk_request.priority=0;role_disk_request.sector=sector;role_disk_status=255;
+ desc[0]=(struct role_desc){role_pa(&role_disk_request),16,1,1};
+ desc[1]=(struct role_desc){role_pa(destination),bytes,3,2};
+ desc[2]=(struct role_desc){role_pa((const void *)&role_disk_status),1,2,0};
+ d->busy=true;d->cookie=cookie;d->posted_bytes=bytes;
+ avail[2+(d->available%d->size)]=0;
+ asm volatile("sfence":::"memory");avail[1]=++d->available;
+ asm volatile("mfence":::"memory");blk_outw(d->io+16,0);return 0;
+}
+int mos_strata_disk_poll(struct mos_strata_disk *d,struct mos_strata_disk_completion *out)
+{
+ if(d!=&role_disk||!d->open||!out)return -22;
+ if(!d->busy)return 0;
  volatile u16 *used=(void *)(((u64)(role_disk_ring+d->size*16+6+2*d->size)+4095)&~4095UL);
+ u16 next=__atomic_load_n(&used[1],__ATOMIC_ACQUIRE);
+ if(next==d->completed)return 0;
+ /* Unknown entries retain ownership; recovery must obtain a reset fence. */
+ if((u16)(next-d->completed)!=1)return -5;
+ volatile struct role_used *entry=(void *)&used[2+4*(d->completed%d->size)];
+ if(entry->id)return -5;
+ out->cookie=d->cookie;
+ out->result=role_disk_status||entry->bytes!=d->posted_bytes+1?-5:0;
+ d->completed++;d->busy=false;
+ if(!out->result){d->read_bytes+=d->posted_bytes;d->read_requests++;}
+ return 1;
+}
+int mos_strata_disk_read(struct mos_strata_disk *d,u64 sector,void *destination,size_t bytes)
+{
+ if(!bytes||(bytes&511)||!destination)return -22;
  size_t done=0;
  while(done<bytes){
-  /* Page-sized DMA also exercises ring wrap while loading the CPU Image. */
   unsigned n=bytes-done>4096?4096:bytes-done;
-  role_disk_request.type=0;role_disk_request.priority=0;role_disk_request.sector=sector+(done>>9);role_disk_status=255;
-  desc[0]=(struct role_desc){role_pa(&role_disk_request),16,1,1};
-  desc[1]=(struct role_desc){role_pa((u8 *)destination+done),n,3,2};
-  desc[2]=(struct role_desc){role_pa((const void *)&role_disk_status),1,2,0};
-  avail[2+(d->available%d->size)]=0;
-  asm volatile("sfence":::"memory");
-  avail[1]=++d->available;
-  asm volatile("mfence":::"memory");blk_outw(d->io+16,0);
+  struct mos_strata_disk_completion completion;int ret;
+  ret=mos_strata_disk_post(d,1,sector+(done>>9),(u8 *)destination+done,n);if(ret)return ret;
   u64 deadline=role_tsc()+role_tsc_hz*5;
-  while(__atomic_load_n(&used[1],__ATOMIC_ACQUIRE)==d->completed){
-   if(role_tsc()>deadline){
-    /* Never reuse a DMA destination before an acknowledged reset. */
-    if(blk_reset(d)){role_puts("STRATA_BLOCK reset unacknowledged; retaining DMA ownership\n");role_halt();}
-    return -5;
-   }
-   role_pause();
+  while(!(ret=mos_strata_disk_poll(d,&completion))){
+   if(role_tsc()>deadline){ret=-5;break;}role_pause();
   }
-  volatile struct role_used *entry=(void *)&used[2+4*(d->completed%d->size)];
-  if(entry->id||role_disk_status||entry->bytes!=n+1){blk_reset(d);return -5;}
-  d->completed++;done+=n;d->read_bytes+=n;d->read_requests++;
+  if(ret<0){
+   if(blk_reset(d)){role_puts("STRATA_BLOCK reset unacknowledged; retaining DMA ownership\n");role_halt();}
+   return ret;
+  }
+  if(completion.cookie!=1||completion.result)return -5;
+  done+=n;
  }
  return 0;
 }
-void mos_strata_disk_close(struct mos_strata_disk *d){if(d==&role_disk&&d->open)blk_reset(d);}
+void mos_strata_disk_close(struct mos_strata_disk *d)
+{
+ if(d==&role_disk&&d->open&&blk_reset(d)){
+  role_puts("STRATA_BLOCK close reset unacknowledged; retaining DMA ownership\n");role_halt();
+ }
+}
+
 void mos_strata_disk_stats(struct mos_strata_disk *d,struct mos_strata_io_stats *s)
 {
- memset(s,0,sizeof(*s));if(d!=&role_disk)return;s->read_bytes=d->read_bytes;s->read_requests=d->read_requests;s->peak_inflight=d->read_requests?1:0;
+ memset(s,0,sizeof(*s));if(d!=&role_disk)return;s->read_bytes=d->read_bytes;s->read_requests=d->read_requests;s->inflight=d->busy?1:0;s->peak_inflight=d->read_requests||d->busy?1:0;
 }
 
 #else

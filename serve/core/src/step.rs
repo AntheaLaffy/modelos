@@ -233,6 +233,25 @@ impl<'a, const N: usize> Step<'a, N> {
     }
 }
 
+impl<const N: usize> crate::ActivationStep for Step<'_, N> {
+    fn activation_id(&self) -> u64 {
+        self.id
+    }
+    fn activation_batch_empty(&self) -> bool {
+        self.batch.is_empty()
+    }
+    fn activation_state(&self) -> crate::ActivationState {
+        use crate::ActivationState as A;
+        match self.status() {
+            Status::Ready | Status::Running | Status::Draining => A::Pending,
+            Status::Complete => A::Complete,
+            Status::Cancelled => A::Cancelled,
+            Status::Failed(error) => A::Failed(error),
+            Status::Quarantined => A::Quarantined,
+        }
+    }
+}
+
 #[cfg(test)]
 #[path = "step_tests.rs"]
 mod tests;

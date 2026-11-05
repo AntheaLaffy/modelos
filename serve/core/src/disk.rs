@@ -4,6 +4,98 @@
 use crate::step::{Completion, Device, Extent, Op, Posted, Ticket};
 use crate::{Error, Result, Work};
 
+#[cfg(feature = "role-block")]
+mod role {
+    use super::*;
+    use core::ffi::c_void;
+    #[repr(C)]
+    struct Used {
+        cookie: u64,
+        result: i32,
+    }
+    extern "C" {
+        fn mos_strata_disk_post(
+            disk: *mut c_void,
+            cookie: u64,
+            sector: u64,
+            destination: *mut c_void,
+            bytes: usize,
+        ) -> i32;
+        fn mos_strata_disk_poll(disk: *mut c_void, used: *mut Used) -> i32;
+    }
+    /// The fixed-memory, IRQ-free virtio-blk backend in strata-storage.c.
+    pub struct RoleBlockQueue {
+        disk: *mut c_void,
+        next: u64,
+        expected: Option<u64>,
+    }
+    impl RoleBlockQueue {
+        /// # Safety
+        /// The caller owns this open role-backend queue exclusively until all
+        /// reads fence. Every DMA target is an admitted, exclusively writable,
+        /// fixed Image address valid through completion. No legacy blocking
+        /// reader or close may run concurrently with this adapter.
+        pub unsafe fn from_raw(disk: *mut c_void) -> Result<Self> {
+            if disk.is_null() {
+                return Err(Error::Invalid);
+            }
+            Ok(Self {
+                disk,
+                next: 1,
+                expected: None,
+            })
+        }
+    }
+    impl BlockQueue for RoleBlockQueue {
+        fn post(&mut self, sector: u64, destination: u64, bytes: u32) -> Result<Posted> {
+            if self.expected.is_some() {
+                return Ok(Posted::Busy);
+            }
+            let next = self.next.checked_add(1).ok_or(Error::Capacity)?;
+            match unsafe {
+                mos_strata_disk_post(
+                    self.disk,
+                    self.next,
+                    sector,
+                    destination as *mut c_void,
+                    bytes as usize,
+                )
+            } {
+                0 => {
+                    self.expected = Some(self.next);
+                    self.next = next;
+                    Ok(Posted::Accepted)
+                }
+                -16 => Ok(Posted::Busy),
+                _ => Err(Error::Engine),
+            }
+        }
+        fn poll(&mut self) -> Result<Option<Result<()>>> {
+            let Some(expected) = self.expected else {
+                return Ok(None);
+            };
+            let mut used = Used {
+                cookie: 0,
+                result: 0,
+            };
+            match unsafe { mos_strata_disk_poll(self.disk, &mut used) } {
+                0 => Ok(None),
+                1 if used.cookie == expected => {
+                    self.expected = None;
+                    Ok(Some(if used.result == 0 {
+                        Ok(())
+                    } else {
+                        Err(Error::Engine)
+                    }))
+                }
+                _ => Err(Error::Quarantined),
+            }
+        }
+    }
+}
+#[cfg(feature = "role-block")]
+pub use role::RoleBlockQueue;
+
 pub trait BlockQueue {
     fn post(&mut self, sector: u64, destination: u64, bytes: u32) -> Result<Posted>;
     /// Outer error: ownership uncertain. Inner error: read failed but fenced.

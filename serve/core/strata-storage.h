@@ -7,6 +7,15 @@ struct mos_strata_io_stats {
 	u64 read_bytes, read_requests;
 	u32 inflight, peak_inflight;
 };
+#ifdef CONFIG_MODELOS_ROLE_BOOT
+struct mos_strata_disk_completion {u64 cookie;int result;};
+/* No waits, allocation or IRQs. post: 0 accepted, -16 busy, negative error.
+ * poll: 0 pending, 1 fenced (result may fail), negative means no known fence.
+ * Each post is <=64 KiB, sector aligned, into fixed contiguous Image memory.
+ * One owner, no mixing blocking read/close while a DMA is in flight. */
+int mos_strata_disk_post(struct mos_strata_disk *,u64 cookie,u64 sector,void *,size_t);
+int mos_strata_disk_poll(struct mos_strata_disk *,struct mos_strata_disk_completion *);
+#endif
 /* Image owns the handle; Instance owns destination pages and completion. */
 int mos_strata_disk_open(const char *disk, struct mos_strata_disk **result);
 int mos_strata_disk_read(struct mos_strata_disk *disk, u64 sector,

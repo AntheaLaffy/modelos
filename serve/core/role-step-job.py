@@ -1,0 +1,76 @@
+#!/usr/bin/env python3
+"""Build/run a CPU-only fixed-role activation Step milestone, not M5 serving."""
+import argparse,hashlib,json,os,shutil,subprocess,time
+from pathlib import Path
+
+p=argparse.ArgumentParser(description=__doc__)
+p.add_argument('--root',type=Path,required=True)
+p.add_argument('--end-marker',type=Path,required=True)
+p.add_argument('--linux',type=Path,default=Path('/workspaces/trim/linux'))
+p.add_argument('--base',type=Path,default=Path('/workspaces/trim/build'))
+a=p.parse_args();repo=Path(__file__).resolve().parents[2];ok=False;error=None;stage='build'
+assert a.root.resolve().is_relative_to('/workspaces/build/core-step')
+assert a.end_marker.resolve().is_relative_to('/workspaces/build/core-strata/jobs') and not a.end_marker.exists()
+a.root.mkdir(parents=True,exist_ok=True);(a.root/'tmp').mkdir(exist_ok=True)
+env=dict(os.environ,TMPDIR=str(a.root/'tmp'),RUSTC_BOOTSTRAP='1',CARGO_TARGET_DIR=str(a.root/'rust'),
+ RUSTFLAGS='-Zunstable-options -Zplt=yes -Cforce-unwind-tables=no -Cpanic=immediate-abort -Crelocation-model=static -Ccode-model=kernel -Cno-redzone=yes -Cjump-tables=no',
+ PATH='/workspaces/serve/toolchain/usr/lib/llvm-19/bin:/workspaces/build/core-strata/root/usr/bin:'+os.environ['PATH'],
+ LD_LIBRARY_PATH='/workspaces/serve/toolchain/usr/lib/x86_64-linux-gnu:/workspaces/build/core-strata/root/usr/lib/x86_64-linux-gnu',
+ BISON_PKGDATADIR='/workspaces/build/core-strata/root/usr/share/bison',
+ HOSTCFLAGS='-I/workspaces/serve/toolchain/usr/include',HOSTLDFLAGS='-L/workspaces/serve/toolchain/usr/lib/x86_64-linux-gnu')
+try:
+ manifest=json.loads((a.base/'init/modelos_role/image.json').read_text())
+ oracle=next(q for q in Path('/workspaces/serve').glob('*/text-reference.json')
+             if hashlib.sha256(q.read_bytes()).hexdigest()==manifest['oracle_sha256'])
+ source=a.root/'linux';out=a.root/'native'
+ pin=next(line.split('=',1)[1] for line in (repo/'serve/sources.env').read_text().splitlines() if line.startswith('LINUX_COMMIT='))
+ if not source.exists():subprocess.run(['git','-C',str(a.linux),'worktree','add','--detach',str(source),pin],check=True)
+ assert subprocess.check_output(['git','-C',str(source),'rev-parse','HEAD'],text=True).strip()==pin
+ subprocess.run(['cargo','build','--release','--target=x86_64-unknown-none','-Zbuild-std=core',
+                 '--manifest-path',str(repo/'serve/core/role-step/Cargo.toml')],env=env,check=True)
+ out.mkdir(exist_ok=True);target=out/'init/modelos_role';target.mkdir(parents=True,exist_ok=True)
+ subprocess.run(['ld.lld','-r','--gc-sections','-u','mos_core_role_disk_bind','-u','mos_core_role_disk_post','-u','mos_core_role_disk_poll',
+   str(a.root/'rust/x86_64-unknown-none/release/libmodelos_role_step.a'),'-o',str(target/'core_step.o')],env=env,check=True)
+ image=source/'init/modelos_role/image.c';text=image.read_text()
+ if 'ROLE_STEP_ACTIVATION' not in text:
+  text='#include "role-step.h"\n'+text
+  old=''' for(i=0;i<image.segments;i++){
+  struct role_image_segment *s=&image.segment[i];void *target=role_va(s->physical);
+  ret=mos_strata_disk_read(disk,s->sector,target,(s->bytes+511)&~511UL);if(ret)goto out;'''
+  new=''' struct mos_core_disk_segment transfers[4];
+ for(i=0;i<image.segments;i++){
+  struct role_image_segment *s=&image.segment[i];
+  transfers[i]=(struct mos_core_disk_segment){s->sector,(u64)role_va(s->physical),(s->bytes+511)&~511UL};
+ }
+ ret=mos_core_role_disk_bind(disk);if(ret)goto out;
+ ret=mos_core_role_disk_post(1,transfers,image.segments);if(ret)goto out;
+ do{ret=mos_core_role_disk_poll();if(!ret)role_pause();}while(!ret);
+ if(ret<0)goto out;ret=0;
+ role_puts("ROLE_STEP_ACTIVATION disk_ops=post_poll full_fence=1 segments=");role_hex(image.segments);role_puts("\\n");
+ for(i=0;i<image.segments;i++){
+  struct role_image_segment *s=&image.segment[i];void *target=role_va(s->physical);'''
+  assert text.count(old)==1;text=text.replace(old,new)
+  text+='\nvoid __attribute__((noreturn)) mos_core_role_panic(void){role_puts("ROLE_STEP_PANIC\\n");role_halt();}\n'
+  image.write_text(text)
+ text=image.read_text().replace('mos_strata_disk_close(disk);return ret;','if(ret)mos_strata_disk_close(disk);return ret;')
+ image.write_text(text)
+ make=source/'init/modelos_role/Makefile';text=make.read_text()
+ if 'core_step.o' not in text:make.write_text(text+'\nobj-y += core_step.o\n')
+ shutil.copyfile(a.base/'.config',out/'.config')
+ shutil.copyfile(a.base/'init/modelos_role/text-aot.o',target/'text-aot.o')
+ command=['make','-C',str(source),'O='+str(out),'LLVM=1','MODELOS_TEXT_SOURCE='+str(repo/'serve/cpu-text'),'MODELOS_CORE_SOURCE='+str(repo/'serve/core')]
+ subprocess.run(command+['olddefconfig'],env=env,check=True)
+ subprocess.run(command+['-j4','bzImage'],env=env,check=True)
+ stage='cpu-role-guest';run=a.root/'run'
+ subprocess.run(['python3',str(repo/'kernel/test-role.py'),str(out/'arch/x86/boot/bzImage'),str(run),
+  '--disk',str(a.base/'init/modelos_role/image.raw'),'--oracle',str(oracle),'--requests','2'],env=env,check=True)
+ log=(run/'eval-boot.log').read_text(errors='replace')
+ assert 'ROLE_STEP_ACTIVATION disk_ops=post_poll full_fence=1 ' in log and 'ROLE_STEP_PANIC' not in log
+ result=json.loads((run/'result.json').read_text())
+ result.update(diagnostic=True,final_table_eligible=False,
+   boundary='CPU-only fixed-role guest, shared launcher, 4 vCPUs/2048 MiB; disk activation Step; production tokenizer/HTTP over COM2; checked fixture with no model computation, GPU or TCP; exact fixture input/output IDs and text; functional only, no storage-rate claim',
+   activation='Image payload segments through Rust Step/DiskDevice and polled virtio post/poll; header read remains boot-only')
+ (run/'result.json').write_text(json.dumps(result,indent=2)+'\n');ok=True
+except BaseException as exc:error=repr(exc);raise
+finally:
+ tmp=a.end_marker.with_suffix('.new');tmp.write_text(json.dumps(dict(returncode=0 if ok else 1,stage=stage,root=str(a.root),error=error))+'\n');tmp.replace(a.end_marker)

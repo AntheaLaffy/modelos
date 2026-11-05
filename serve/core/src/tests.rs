@@ -402,3 +402,81 @@ fn async_uncertain_fence_quarantines_without_releasing() {
     assert!(c.acknowledge(1, h, 1).is_err());
     assert_eq!(c.accounting().released, 0);
 }
+
+#[test]
+fn retained_instance_waits_for_its_disk_dma_activation_step() {
+    use crate::step::*;
+    let mut c = instance(Policy::Deadline, 1);
+    c.quiesce().unwrap();
+    c.retain().unwrap();
+    let reserved = c.accounting();
+    let nodes = [Node {
+        device: 0,
+        op: Op::Gpu {
+            program: 1,
+            segment: 0,
+            bindings: 0,
+        },
+        after: &[],
+    }];
+    let mut step = Step::<1>::new(55, &nodes, &[]).unwrap();
+    c.begin_restore(&step).unwrap();
+    assert_eq!(c.state(), InstanceState::Restoring);
+    assert_eq!(c.admit(admission(1, 1), &[1]), Err(Error::State));
+    assert_eq!(c.poll_restore(&step), Ok(false));
+    let other = Step::<1>::new(56, &nodes, &[]).unwrap();
+    assert_eq!(c.poll_restore(&other), Err(Error::Stale));
+    struct Queue;
+    impl Device for Queue {
+        fn post(&mut self, _: Ticket, _: &Op<'_>, _: &[Work]) -> Result<Posted> {
+            Ok(Posted::Accepted)
+        }
+        fn poll(&mut self) -> Result<Option<Completion>> {
+            Ok(None)
+        }
+    }
+    step.post_ready(&mut [&mut Queue]).unwrap();
+    assert_eq!(c.retire(), Err(Error::State));
+    step.complete(
+        0,
+        Completion {
+            ticket: Ticket { step: 55, op: 0 },
+            result: Ok(()),
+        },
+    )
+    .unwrap();
+    assert_eq!(c.poll_restore(&step), Ok(true));
+    assert_eq!(c.state(), InstanceState::Ready);
+    assert_eq!(
+        (c.accounting().host, c.accounting().device),
+        (reserved.host, reserved.device)
+    );
+    c.admit(admission(1, 1), &[1]).unwrap();
+}
+#[test]
+fn uncertain_activation_retains_reservations_and_blocks_retirement() {
+    use crate::step::*;
+    let mut c = instance(Policy::Deadline, 1);
+    c.quiesce().unwrap();
+    c.retain().unwrap();
+    let before = c.accounting();
+    let nodes = [Node {
+        device: 0,
+        op: Op::Gpu {
+            program: 1,
+            segment: 0,
+            bindings: 0,
+        },
+        after: &[],
+    }];
+    let mut step = Step::<1>::new(70, &nodes, &[]).unwrap();
+    c.begin_restore(&step).unwrap();
+    step.quarantine();
+    assert_eq!(c.poll_restore(&step), Err(Error::Quarantined));
+    assert_eq!(c.state(), InstanceState::Failed);
+    assert_eq!(c.retire(), Err(Error::State));
+    assert_eq!(
+        (c.accounting().host, c.accounting().device),
+        (before.host, before.device)
+    );
+}
