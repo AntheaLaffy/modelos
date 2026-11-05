@@ -456,3 +456,34 @@ The shared offload launcher fixes 20 pinned vCPUs, 18 expert workers and
 apply. Overlapping CPU/wait/PLE intervals cannot give a GPU-active fraction.
 This remains a diagnostic excluded from final tables, with MTP, batching,
 prefix reuse and in-ModelOS HTTP outstanding.
+
+The remaining chunk8 shapes below use that same shared offload guest and
+external production HTTP/SSE/tokenizer gateway: 32768 MiB, 20 pinned vCPUs,
+18 production row-phase workers, IQ3_S/IQ4_NL, T8 prefill/T1 decode, frozen
+resident experts and MTP off. Four HTTP clients still retire serially; no
+batching gain is implied. Each guest first passes 32/32 exact qualification
+IDs on repeated 64/16 requests; measurement streams pass actual output-ID
+counts (512 and 64 respectively), not a separate full-reference gate.
+These are single diagnostics excluded from plan-v2 final tables.
+
+| Chunk8 diagnostic shape | Output tok/s | Input tok/s over complete cohort | TTFT P50 s | TTFT max s | Disk MB/request |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 128/128 C4 | 33.562 | 33.562 | 6.685 | 12.325 | 2.404 |
+| 2048/16 C4 | 0.859 | 109.916 | 46.697 | 74.199 | 18.893 |
+
+Disk bytes are guest virtio reads of cold PLE rows, with zero expert reads.
+Gather rates are 3.029 and 5.785 decimal MB/s including row I/O, hashing and
+IQ4_NL decoding, not physical NVMe throughput. For the long shape the mean
+per-request CPU dispatch, host wait and PLE intervals are 10.370, 4.707 and
+3.266 s respectively; they overlap, and GPU-active time remains unmeasured.
+
+MTP migration now copies the pinned production host staging and exact-match
+acceptance loops into a freestanding object; this object compiles without
+process/TLS constructors or unresolved runtime dependencies. A bounded source
+observer names MTP prompt-KV and draft-chain transactions, their mapped
+buffers and graph identities, alongside a speculative verify/commit pair.
+It uses the engine's existing synchronized mapped-input prefill option only
+for capture. The production arithmetic and draft/accept decisions remain
+unchanged. The annotated engine and segmented recorder build successfully;
+transaction capture is queued through the shared offload launcher. Native
+MTP replay and its request token gate are still pending.

@@ -98,7 +98,7 @@ def main():
     p.add_argument('--engine-path', type=Path)
     p.add_argument('--capture', action='store_true')
     p.add_argument('--capture-window', action='store_true')
-    p.add_argument('--window-target', choices=('first','decode','prefill-decode'), default='first')
+    p.add_argument('--window-target', choices=('first','decode','prefill-decode','mtp'), default='first')
     p.add_argument('--initial-state', action='store_true')
     p.add_argument('--ssd-gbps', type=float)
     p.add_argument('--unbuffered', type=int, choices=(0, 1))

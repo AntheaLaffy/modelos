@@ -5,7 +5,7 @@ from pathlib import Path
 import signal,struct,subprocess,time
 p=argparse.ArgumentParser(description=__doc__);p.add_argument('--end-marker',type=Path,required=True)
 p.add_argument('--eval-launcher',type=Path);p.add_argument('--require-tiers',action='store_true');p.add_argument('--build-engine',action='store_true');p.add_argument('--restore-local',action='store_true')
-p.add_argument('--capture-window',action='store_true');p.add_argument('--window-target',choices=('first','decode','prefill-decode'),default='first');p.add_argument('--initial-state',action='store_true');a=p.parse_args();state=Path('/workspaces/build/core-strata');code=Path(__file__).resolve().parent
+p.add_argument('--capture-window',action='store_true');p.add_argument('--window-target',choices=('first','decode','prefill-decode','mtp'),default='first');p.add_argument('--initial-state',action='store_true');a=p.parse_args();state=Path('/workspaces/build/core-strata');code=Path(__file__).resolve().parent
 assert a.window_target=='first' or a.capture_window
 assert not a.initial_state or a.capture_window
 assert a.end_marker.resolve().is_relative_to(state/'jobs') and not a.end_marker.exists()
@@ -56,7 +56,7 @@ try:
  target=added.pop()
  if result:raise RuntimeError(f'capture failed: {result}')
  stage='capture-metadata-gate';frame=struct.Struct('<IIQQQQqII');counts=collections.Counter();total=0;checkpoints=0;tiers={};warm_tiers={}
- windows=[];bindings=[];window_labels=[];resident_ids={};window_residency=[];contexts=[];commits=[];model_memory={};ready_model_memory={};window_model_memory={};initial_model_memory={}
+ windows=[];bindings=[];window_labels=[];resident_ids={};window_residency=[];contexts=[];commits=[];mtp=[];model_memory={};ready_model_memory={};window_model_memory={};initial_model_memory={}
  for path in (target/'capture').glob('events-*.bin'):
   total+=path.stat().st_size
   with path.open('rb') as stream:
@@ -97,9 +97,13 @@ try:
      context=dict(owner=address,info=list(struct.unpack('<16Q',payload)));contexts.append(context)
      assert context['info'][0]==1
     if kind==59:
-     assert len(payload)==64 and offset==len(commits) and not status and not record_error
+     assert len(payload)==64 and offset==len(commits)%2 and not status and not record_error
      values=list(struct.unpack('<8Q',payload));assert values[0]==1 and address and identity
      commits.append(dict(owner=address,graph=identity,phase=offset,info=values))
+    if kind==60:
+     assert len(payload)==320 and offset in (0,1) and not status and not record_error
+     values=list(struct.unpack('<40Q',payload));assert values[0]==1 and values[1] in (0,1)
+     mtp.append(dict(owner=address,graph=identity,phase=offset,info=values))
     if kind==57:
      assert address and offset in (0,1) and status in (0,1) and not record_error and not payload
      if status:
@@ -110,7 +114,7 @@ try:
  assert total<=8<<30 and checkpoints>=3 and counts[43]+counts[44]>0 and all(counts[k]>0 for k in (45,46,47,48)),counts
  if a.require_tiers:assert len(warm_tiers)==48 and all(not t['unplaced'] for t in warm_tiers.values()),('incomplete resident tier map',warm_tiers)
  if a.capture_window:
-  pairs=2 if a.window_target=='prefill-decode' else 1
+  pairs=3 if a.window_target=='mtp' else 2 if a.window_target=='prefill-decode' else 1
   assert window_labels==['strata-window-before','strata-window-after']*pairs and len(windows)==2*pairs and len(contexts)==pairs
   at=0
   for index in range(pairs):
@@ -122,18 +126,25 @@ try:
    assert len(window_residency[index*2])==48 and window_residency[index*2]==window_residency[index*2+1]
    assert contexts[index]['owner']==first['owner'] and contexts[index]['info'][15]==before_info[5]
   assert at==len(bindings)
-  if a.window_target in ('decode','prefill-decode'):
-   assert before_info[1]==1 and before_info[5]>0 and contexts[-1]['info'][3]==1
-  if pairs==2:
-   assert windows[0]['info'][1]==8 and windows[0]['info'][5]==0 and len(commits)==2
+  if a.window_target in ('decode','prefill-decode','mtp'):
+   decode_index=1 if pairs>=2 else 0;decode_info=windows[decode_index*2]['info']
+   assert decode_info[1]==1 and decode_info[5]>0 and contexts[decode_index]['info'][3]==1
+  if pairs>=2:
+   assert windows[0]['info'][1]==8 and windows[0]['info'][5]==0 and len(commits)==2*(pairs-1)
    assert commits[0]['owner']==windows[0]['owner']==commits[1]['owner'] and commits[0]['graph']==commits[1]['graph']
    assert commits[0]['info']==commits[1]['info'] and commits[0]['info'][3:6]==[8,8,0]
+  if a.window_target=='mtp':
+   assert len(mtp)==4 and [(m['info'][1],m['phase']) for m in mtp]==[(0,0),(0,1),(1,0),(1,1)]
+   assert mtp[0]['info']==mtp[1]['info'] and mtp[2]['info'][:37]==mtp[3]['info'][:37]
+   assert 1<=mtp[3]['info'][37]<=mtp[3]['info'][6] and mtp[0]['info'][2]==8
+   assert windows[4]['info'][1]>1 and windows[4]['info'][5]>=64
+
  else:assert not windows and not bindings and not window_labels
 
  summary=dict(bytes=total,records=dict(counts),warm_tier_layers=len(warm_tiers),unplaced_experts=sum(t['unplaced'] for t in warm_tiers.values()),hadamard_layers=sum(t['hadamard'] for t in warm_tiers.values()),boundary='source Strata IQ3_S, 32768 MiB; native token-ID pipe, no TCP; four slots, 64/16 C1 plus 64/16 warmup; actual ID count; capture only, no native replay claim')
  if a.capture_window:
   assert ready_model_memory and window_model_memory and any(not host for host,address in ready_model_memory),'missing engine model allocation ownership'
-  summary.update(window=windows,window_steps=len(bindings),window_context=contexts[0] if len(contexts)==1 else contexts,window_commits=commits,window_target=a.window_target,model_objects_ready=len(ready_model_memory),model_objects_window=len(window_model_memory),window_inputs='existing production CPU PLE gather materialized before the pre-image; native PLE I/O not covered')
+  summary.update(window=windows,window_steps=len(bindings),window_context=contexts[0] if len(contexts)==1 else contexts,window_commits=commits,window_target=a.window_target,mtp_transactions=len(mtp),model_objects_ready=len(ready_model_memory),model_objects_window=len(window_model_memory),window_inputs='existing production CPU PLE gather materialized before the pre-image; native PLE I/O not covered')
  if a.initial_state:
   assert initial_model_memory and counts[58]==1,'initialized model checkpoint missing'
   summary.update(model_objects_initial=len(initial_model_memory),model_initial_checkpoint=True)

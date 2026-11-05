@@ -6,7 +6,7 @@ static uintptr_t mos_window_owner;
 static unsigned mos_window_active,mos_window_step,mos_window_selected;
 static unsigned mos_window_deferred,mos_window_committing;
 static uint64_t mos_window_saved[28];static void *mos_window_saved_graph;
-static int mos_window_pair(void){const char *p=getenv("MODELOS_STRATA_WINDOW_TARGET");return p&&!strcmp(p,"prefill-decode");}
+static int mos_window_pair(void){const char *p=getenv("MODELOS_STRATA_WINDOW_TARGET");return p&&(!strcmp(p,"prefill-decode") || !strcmp(p,"mtp"));}
 static uintptr_t mos_initial_owner;
 int modelos_strata_initial_select(void *owner,int64_t position)
 {
@@ -35,7 +35,8 @@ int modelos_strata_window_select(void *owner,int tokens,int64_t position)
     int previous=inside;inside=1;pthread_mutex_lock(&lock);
     int selected=!mos_window_owner;
     if(mos_window_pair())selected=(!mos_window_selected && tokens==8 && !position) ||
-        (mos_window_selected==1 && tokens==1 && position>0 && mos_window_owner==(uintptr_t)owner);
+        (mos_window_selected==1 && tokens==1 && position>0 && mos_window_owner==(uintptr_t)owner) ||
+        (target && !strcmp(target,"mtp") && mos_window_selected==2 && tokens>1 && position>=64 && mos_window_owner==(uintptr_t)owner);
     if(selected){mos_window_owner=(uintptr_t)owner;mos_window_selected++;}
     pthread_mutex_unlock(&lock);inside=previous;return selected;
 }
@@ -50,7 +51,7 @@ void modelos_strata_window_boundary(unsigned phase,void *owner,void *graph,
                                     const uint64_t *info,size_t count)
 {
     if((uintptr_t)owner!=mos_window_owner || phase>1 || count!=28 || info[0]!=1)_exit(221);
-    if(phase && mos_window_pair() && info[1]==8 && !mos_window_committing){
+    if(phase && mos_window_pair() && info[1]>1 && !mos_window_committing){
         memcpy(mos_window_saved,info,sizeof(mos_window_saved));mos_window_saved_graph=graph;mos_window_deferred=1;return;
     }
     modelos_strata_publish_cpu();
@@ -75,7 +76,7 @@ void modelos_strata_plan_binding(int64_t layer,int64_t tokens,int64_t top,
 int modelos_strata_window_commit_begin(void *owner,void *graph,const uint64_t *info,size_t count)
 {
  if(!mos_window_deferred || (uintptr_t)owner!=mos_window_owner)return 0;
- if(count!=8 || info[0]!=1 || info[3]!=8 || info[4]!=8 || info[5])_exit(225);
+ if(count!=8 || info[0]!=1 || info[3]<1 || info[3]>info[4] || info[4]<2 || info[4]>8)_exit(225);
  int previous=inside;inside=1;pthread_mutex_lock(&lock);
  event(59,next_seq(),(uintptr_t)owner,(uintptr_t)graph,0,0,0,info,count*8);
  pthread_mutex_unlock(&lock);inside=previous;return 1;

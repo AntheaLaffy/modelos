@@ -571,3 +571,77 @@ if '// ModelOS production prefill commit observer' not in text:
 '''+old
     body=replace_once(body,old,new);text=text[:start]+body+text[end:]
     temp=path.with_name(path.name+'.strata-new');temp.write_text(text);temp.replace(path)
+
+# MTP uses its own stream, state and mapped staging. Observe exact transactions
+# rather than treating verifier output or recorded drafts as replay inputs.
+path=a.source/'include/modelos-strata-host.hpp'
+text=path.read_text()+'''
+extern "C" int modelos_strata_mtp_select(void *,unsigned) __attribute__((weak));
+extern "C" void modelos_strata_mtp_boundary(unsigned,void *,void *,const uint64_t *,size_t) __attribute__((weak));
+'''
+temp=path.with_name(path.name+'.strata-new');temp.write_text(text);temp.replace(path)
+path=a.source/'src/core/mtp.cpp';text=path.read_text()
+if '// ModelOS bounded MTP transactions' not in text:
+    text='// ModelOS bounded MTP transactions\n'+text
+    # Identity is descriptive metadata. Opaque graph bytes remain the engine's.
+    for old,new in (
+        ('    return finish_capture(cs_, ok, prefill_exec_[T], "prefill", err);',
+         '''    const bool made=finish_capture(cs_, ok, prefill_exec_[T], "prefill", err);
+    if(made && modelos_strata_graph_identity)modelos_strata_graph_identity((void *)prefill_exec_[T],0,T,"mtp-prefill");
+    return made;'''),
+        ('    return finish_capture(cs_, ok, exec, coupled ? "round (coupled)" : "round", err);',
+         '''    const bool made=finish_capture(cs_, ok, exec, coupled ? "round (coupled)" : "round", err);
+    if(made && modelos_strata_graph_identity)modelos_strata_graph_identity((void *)exec,(int)coupled,T,"mtp-round");
+    return made;'''),
+        ('    return finish_capture(cs_, ok, exec, coupled ? "step (coupled)" : "step", err);',
+         '''    const bool made=finish_capture(cs_, ok, exec, coupled ? "step (coupled)" : "step", err);
+    if(made && modelos_strata_graph_identity)modelos_strata_graph_identity((void *)exec,(int)coupled,j,"mtp-step");
+    return made;''')):
+        text=replace_once(text,old,new)
+    start=text.index('bool MtpDrafter::prefill(');end=text.index('// STRATA_DRAFT_TIMING=',start)
+    body=text[start:end]
+    old='        if (cudaMemcpyAsync(Rin_, R_rows + (size_t) c * HCN,'
+    insert='''        const bool mos_mtp=modelos_strata_mtp_select && modelos_strata_mtp_boundary && modelos_strata_mtp_select(this,0);
+        const uint64_t mos_info[40]={1,0,(uint64_t)T,(uint64_t)max_t_,(uint64_t)(cell0+c),0,0,(uint64_t)g_->n_head,
+            (uintptr_t)h_tok_,(uintptr_t)h_step_,(uintptr_t)h_pos_,(uintptr_t)h_row_,(uintptr_t)h_out_,(uintptr_t)h_prob_,(uintptr_t)h_force_,
+            (uintptr_t)window_R_,(uintptr_t)Rin_,(uintptr_t)src_R_,(uintptr_t)(R_rows+(size_t)c*HCN),
+            (uint64_t)g_->hc,(uint64_t)g_->n_embd,(uint64_t)max_drafts_,(uint64_t)st_.max_cells,0,0,0,
+            (uintptr_t)prefill_exec_[T],0,0,0,0,0,0,0,0,0,0,0,0,0};
+        auto mos_boundary=[&](unsigned phase) {
+            progress_at("ModelOS observer: MTP prefill snapshot",phase);progress_allow(180);
+            modelos_strata_mtp_boundary(phase,this,(void *)prefill_exec_[T],mos_info,40);progress_allow(0);
+        };
+        if(mos_mtp)mos_boundary(0);
+'''
+    body=replace_once(body,old,insert+old)
+    old='''        }
+    }
+    ms_prefill += ms_since(t0);'''
+    body=replace_once(body,old,'''        }
+        if(mos_mtp)mos_boundary(1);
+    }
+    ms_prefill += ms_since(t0);''')
+    text=text[:start]+body+text[end:]
+    start=text.index('bool MtpDrafter::draft(');end=text.index('bool MtpDrafter::stage_source_R(',start)
+    body=text[start:end]
+    old='    if (!stage_source_R(T, err)) return false;'
+    insert='''
+    const bool mos_mtp=modelos_strata_mtp_select && modelos_strata_mtp_boundary && modelos_strata_mtp_select(this,1);
+    uint32_t mos_min_p=0;std::memcpy(&mos_min_p,&min_p,4);
+    uint64_t mos_info[40]={1,1,(uint64_t)T,(uint64_t)max_t_,(uint64_t)p,(uint64_t)a,(uint64_t)max_steps,(uint64_t)g_->n_head,
+        (uintptr_t)h_tok_,(uintptr_t)h_step_,(uintptr_t)h_pos_,(uintptr_t)h_row_,(uintptr_t)h_out_,(uintptr_t)h_prob_,(uintptr_t)h_force_,
+        (uintptr_t)window_R_,(uintptr_t)Rin_,(uintptr_t)src_R_,0,(uint64_t)g_->hc,(uint64_t)g_->n_embd,
+        (uint64_t)max_drafts_,(uint64_t)st_.max_cells,(uint64_t)cp,(uint64_t)force_on_,mos_min_p,
+        (uintptr_t)(cp?round_exec_c_[T]:round_exec_[T]),0,0,0,0,0,0,0,0,0,0,0,0,0};
+    for(int j=1;j<max_steps;j++)mos_info[26+j]=(uintptr_t)(cp?step_exec_c_[j]:step_exec_[j]);
+    auto mos_boundary=[&](unsigned phase) {
+        progress_at("ModelOS observer: MTP draft snapshot",phase);progress_allow(180);
+        modelos_strata_mtp_boundary(phase,this,(void *)(cp?round_exec_c_[T]:round_exec_[T]),mos_info,40);progress_allow(0);
+    };
+    if(mos_mtp)mos_boundary(0);
+'''
+    body=replace_once(body,old,old+insert)
+    old='    if (n_drafts) *n_drafts = n;\n    ms_draft += ms_since(t0);'
+    body=replace_once(body,old,'    if(mos_mtp){mos_info[37]=(uint64_t)n;mos_boundary(1);}\n'+old)
+    text=text[:start]+body+text[end:]
+    temp=path.with_name(path.name+'.strata-new');temp.write_text(text);temp.replace(path)
