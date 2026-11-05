@@ -67,7 +67,13 @@ PY
    while not(root/'health.json').exists():
     if vm.poll()is not None or time.monotonic()>deadline:raise RuntimeError('Stock CUDA health failed')
     time.sleep(.1)
- return json.loads((root/'health.json').read_text())
+ result=json.loads((root/'health.json').read_text())
+ # QEMU has exited. These per-job initrds contain the same large driver files;
+ # keep the small health witness and regenerate the initrd if needed again.
+ if result.get('pass_') and root.resolve().is_relative_to(BASE):
+  (root/'init.cpio.gz').unlink(missing_ok=True)
+  shutil.rmtree(root/'init-root')
+ return result
 
 def run(job,resume=None):
  result=dict(pass_=False,start=time.time(),diagnostic=True,boundary='quiescent scratch GPU VA alias replacement, API-return timing; no model/throughput; shared small profile, no host changes')

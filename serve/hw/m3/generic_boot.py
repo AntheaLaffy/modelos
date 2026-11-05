@@ -23,7 +23,7 @@ def guest(root):
     if'Kernel panic'in text:raise RuntimeError('No-RM generic kernel panic')
     time.sleep(.05)
    vm.verify();r.update(status=int(m[1]),kernel_sha256=b['kernel_sha256'],lines=[s for s in text.splitlines()if any(x in s for x in ['M3_','GENERIC_PROVIDER','IMAGE_FENCE','MISMATCH'])])
-   r['pass_']=r['status']==0 and'M3_GENERIC_CAPTURED_PROGRAM_PASS'in text
+   r['pass_']=r['status']==0 and'M3_GENERIC_ID_GATE_PASS'in text
  except BaseException as e:r['error']=repr(e)
  finally:
   r.update(vendor_after=hex(vendor()),end=time.time())

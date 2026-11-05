@@ -49,6 +49,17 @@ def generate(native,capture,target):
  text+=restore[a:b]
  assert 'modelos_rm_'not in text
  text+='#include "generic-engine.h"\n'
+ reference=Path('/workspaces/serve/m1-chunk-runtime-r1/image/text-reference.json')
+ oracle=json.loads(reference.read_text())
+ cases=[r for r in oracle if len(r.get('input_ids',[]))==128 and len(r.get('output_ids',[]))==128 and all(isinstance(x,int)for x in r['input_ids']+r['output_ids'])]
+ assert len(cases)>=2,'Need two independent original-worker128/128 cases'
+ cases=cases[:2]
+ fixture='/* Original-worker oracle,input IDs only,no host gateway. */\n'
+ for name,key in [('m3_prompts','input_ids'),('m3_expected','output_ids')]:
+  fixture+='static const u32 '+name+'[2][128]={'+','.join('{'+','.join(map(str,r[key]))+'}'for r in cases)+'};\n'
+ (target/'request-fixture.h').write_text(fixture)
+ text+='#include "request-fixture.h"\n'
+
  rows=',\n'.join('{%dULL,%dULL,%d}'%aliases[i]for i in range(len(aliases)))
  live_tokens=','.join(str(tokens[i][2])+'U'for i in range(len(tokens)))
  pre='''// SPDX-License-Identifier: MIT
@@ -117,19 +128,26 @@ int m3_generic_start(struct pci_dev *gpu)
  // fresh empty queues. Firmware/context inputs were replayed in order.
  rc=state_copy_snapshot(source,false);if(rc)return rc;
  rc=generic_attach(&c,source);if(rc)return rc;
- // Diagnostic only:play the original captured program/input sequence and
- // compare its final sampler output. This is not a full128/128 request gate.
- state_prepare_counters(source);
- for(unsigned i=generic_first;i<ARRAY_SIZE(state_submissions);i++){
-  rc=state_replay_submission(&c,source,&state_submissions[i]);if(rc)return rc;
+ // Diagnostic:use the production Engine entry points,including captured
+ // QMD versions and graph-boundary resets. Never flatten a program family.
+ // Complete HTTP/tokenization qualification is still a separate gate.
+ unsigned matched=0;
+ for(unsigned test=0;test<ARRAY_SIZE(m3_prompts);test++){
+  struct mos_work work={.handle={.slot=0,.generation=test+1},.request=test+1,.position=0,.count=128};
+  u32 value=0;
+  rc=mos_engine_reserve(&work,m3_prompts[test]);if(rc)return rc;
+  rc=mos_engine_prefill_quantum(128,1,&work);if(rc!=128)return -EINVAL;
+  rc=mos_engine_batch(0,1,&work,&value);if(rc)return rc;
+  for(unsigned step=0;step<128;step++){
+   if(step){work.position=128+step-1;work.token=value;rc=mos_engine_batch(1,1,&work,&value);if(rc)return rc;}
+   if(value!=m3_expected[test][step]){pr_err("M3_GENERIC_TOKEN_MISMATCH case=%u step=%u got=%u expected=%u\\n",test,step,value,m3_expected[test][step]);return -EIO;}
+   matched++;
+  }
+  rc=mos_engine_release(&work);if(rc)return rc;
  }
- for(unsigned i=0;i<ARRAY_SIZE(state_plan_reference);i++){
-  u64 value=state_output_token(i);
-  if(value!=state_plan_reference[i]){pr_err("M3_GENERIC_TOKEN_MISMATCH index=%u got=%llu expected=%llu\\n",i,value,(u64)state_plan_reference[i]);return -EIO;}
- }
- pr_info("M3_GENERIC_CAPTURED_PROGRAM_PASS outputs=%zu allocations=%zu rm_linked=0 token_gate=0\\n",ARRAY_SIZE(state_plan_reference),ARRAY_SIZE(state_memory));
+ pr_info("M3_GENERIC_ID_GATE_PASS batch=1 input=128 output=128 cases=2 matched=%u rm_linked=0 http=0\\n",matched);
  return 0;
 }
 '''
  (target/'production.c').write_text(pre+text+footer)
- return dict(allocations=len(aliases),resources=len(tokens),physical_aliases_contiguous=True,token_gate=False)
+ return dict(allocations=len(aliases),resources=len(tokens),physical_aliases_contiguous=True,token_gate=False,id_gate_cases=2,oracle_sha256=hashlib.sha256(reference.read_bytes()).hexdigest())
