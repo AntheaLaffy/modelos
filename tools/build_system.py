@@ -10,6 +10,7 @@ os.environ['PATH']='/workspaces/trim/toolchain/usr/bin:'+str(tc/'lib/llvm-19/bin
 os.environ['BISON_PKGDATADIR']='/workspaces/trim/toolchain/usr/share/bison'
 os.environ['HOSTCFLAGS']='-I'+str(tc/'include')
 os.environ['HOSTLDFLAGS']='-L'+str(tc/'lib/x86_64-linux-gnu')
+(OUT/'build-done.json').unlink(missing_ok=True)
 M3=Path('/workspaces/hw/m3');NATIVE=M3/'generic64-build/init/modelos_l1'
 def run(cmd,**kw):subprocess.run(list(map(str,cmd)),check=True,**kw)
 def digest(p):
