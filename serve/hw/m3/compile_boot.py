@@ -43,6 +43,7 @@ def compile(tape,out,full=False,peer=None,skip_3d=False,literal_reads=False,faul
  model_start=min((a for a,d in snapshots),default=0);model_end=max((a+len(d)for a,d in snapshots),default=0)
  model=bytearray(model_end-model_start);snapshot_index=0;missing_input_bytes=0;ignored_unmap_bytes=0
  root_peer={a:d for s,t,a,k,d in records(peer)if k==33}if peer else{}
+ vas_roots={};contexts={};channels={};model_root=None
  actual_frames=any(k==16 for s,t,a,k,d in records(tape))
  pci_cycles=any(k==17 for s,t,a,k,d in records(tape))
  omitted=set();warmup_objects=set();watchdog_clients=set()
@@ -93,7 +94,10 @@ def compile(tape,out,full=False,peer=None,skip_3d=False,literal_reads=False,faul
    if k==8:
     va,pa=struct.unpack('<QQ',d);pages[va]=pa;continue
    if k==11 and b'before-fsp'in d:booted=True
-   if k==11 and d==b'ready-to-submit'and full:flush();op(8);break
+   if k==11 and d==b'ready-to-submit'and full:
+    flush()
+    if model_root is not None:op(27,model_root[0],model_root[1])
+    op(8);break
    if k in (4,5,7,15,16,17,18,20,22,26,28,29,32,33,34,37,38,1,9,2,10):flush()
    if k==4:
     v,=struct.unpack('<I',d)
@@ -110,6 +114,23 @@ def compile(tape,out,full=False,peer=None,skip_3d=False,literal_reads=False,faul
    elif k==16:
     assert len(d)%4096==0 and struct.unpack_from('<I',d)[0]==0x4d435450
     if a==0x25 and struct.unpack_from('<I',d,24+24)[0]in omitted:continue
+    if a==0x25:
+     packet=d[24:];function=struct.unpack_from('<I',packet,12)[0]
+     client,parent,obj,cls=struct.unpack_from('<4I',packet,32)
+     if function==0x4c and obj==0x90f10106:
+      params=packet[72:];count=struct.unpack_from('<I',params,32)[0]
+      for level in range(count):
+       offset=40+level*24
+       if params[offset+20]==56:
+        address=struct.unpack_from('<Q',params,offset)[0];space=struct.unpack_from('<I',params,offset+16)[0]
+        assert space in(0,1),'Unsupported seed PDB aperture'
+        vas_roots[client,parent]=(address,int(space==1))
+     elif function==0x67:
+      if cls==0x9067:contexts[client,obj]=struct.unpack_from('<I',packet,64)[0]
+      elif cls==0xc96f:channels[client,obj]=struct.unpack_from('<I',packet,64+24)[0]
+      elif cls==0xcec0 and(client,parent)in channels:
+       context=channels[client,parent];va=contexts.get((client,context))
+       if va is not None:model_root=vas_roots.get((client,va))
     if a==0x25 and struct.unpack_from('<I',d,24+12)[0]==0x67 and struct.unpack_from('<I',d,24+44)[0]in(0xce97,0x902d,0xcec0)and model_end>model_start:op(16,model_start,model_end-model_start)
     if fault_capture and a==0x25 and struct.unpack_from('<I',d,24+12)[0]==0x67 and struct.unpack_from('<I',d,24+44)[0]==0xce97:op(21,0,int(fault_capture=='unbuffered'))
     op(10,a,0,d);transport=True

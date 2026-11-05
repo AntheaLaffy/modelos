@@ -88,6 +88,11 @@ no host or guest setup and is queued before taking another GPU hold.
 The Rust core is rebuilt for x86_64-unknown-none:disabling SSE on the Linux
 ABI does not remove that ABI's floating-return requirements. The freestanding
 target supplies the correct kernel ABI without enabling FPU use at init.
+The freestanding fixture now links and reaches the GPU. Its first runtime
+check used the last MMIO invalidate root,which belonged to a BAR context.
+Seed the model root from the actual recorded VAS/control,context-share and
+channel associations instead:the checked model's root is0x40000. No GPU
+address space is inferred from whichever unrelated invalidate ran last.
 
 Next:validate runtime VRAM/PTE changes on hardware,then integrate the
 production Image and exact Qwen128/128 B1/B64 serving without RM. Cold QEMU-start-to-first-token and text bytes are pending.

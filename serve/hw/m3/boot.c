@@ -22,6 +22,9 @@ static u64 queue_pa;
 static u64 timer_offset;
 static u32 tx_cursor,rx_cursor,sends,replies;
 static bool gpu_ready;
+static u64 model_root;
+static u32 model_root_tier;
+static bool have_model_root;
 static u32 next_rpc_sequence;
 static u64 next_mmu_fence,completed_mmu_fence;
 static u8 frame[65536];
@@ -267,9 +270,9 @@ int m3_gpu_translate(u64 root,u32 tier,u64 va,u64 *physical,u32 *target_tier)
 extern int m3_runtime_objects(u64,u64);
 static int runtime_objects_probe(void)
 {
- u64 root=((u64)readl(bar+0xb830a4)<<40)|((u64)(readl(bar+0xb830a0)>>4)<<12),first,last;
- u32 tier=(readl(bar+0xb830a0)&2)?0:1,ap1,ap2;int rc;
- if(!have_resources||resources[1]!=0x200000)return -EINVAL;
+ u64 root=model_root,first,last;
+ u32 tier=model_root_tier,ap1,ap2;int rc;
+ if(!have_resources||!have_model_root||resources[1]!=0x200000)return -EINVAL;
  rc=m3_gpu_translate(root,tier,resources[0],&first,&ap1);if(rc)return rc;
  rc=m3_gpu_translate(root,tier,resources[0]+resources[1]-1,&last,&ap2);if(rc)return rc;
  if(tier!=1||ap1!=1||ap2!=1||last-first!=resources[1]-1)return -EINVAL;
@@ -513,6 +516,7 @@ static int __init boot(void)
    rc=-EINVAL;break;
 #endif
   }
+  else if(op.kind==27){model_root=op.address;model_root_tier=op.value;have_model_root=true;pr_info("M3_BOOT_MODEL_PDB root=%llx tier=%u\n",model_root,model_root_tier);}
   else {rc=-EINVAL;break;}
   p+=op.bytes;
  }
