@@ -554,9 +554,7 @@ impl<E: Engine> Instance<E> {
     /// Roll back a serialized admission transaction before any advance/output.
     pub(crate) fn withdraw_admission(&mut self, session: u64, h: Handle) -> Result<()> {
         let r = self.request(session, h)?;
-        if r.sequence != 0
-            || !matches!(r.state, RequestState::Admitted | RequestState::Prefill)
-        {
+        if r.sequence != 0 || !matches!(r.state, RequestState::Admitted | RequestState::Prefill) {
             return Err(Error::State);
         }
         // reserve/prefix restoration is fenced; no transport output exists.
