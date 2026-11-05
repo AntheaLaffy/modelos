@@ -108,6 +108,13 @@ Next audit the generic Linux PCI/MSI setup, which is outside os_pci's manual
 cycle hooks, and the physical base of each NV_PRIV mapping. These are source
 coverage gaps; no claim is made yet that either is the cause. The producer
 records PCI bytes/info (kinds23/24) and unique MMIO physical bases (kind25).
+That pair passes both32-word cubin checks. Both producers enable MSI-X with
+9 table entries; PCI command is0x407. Four recorded virtual MMIO bases all
+resolve to BAR0 physical0x80000000, so relative BAR identity was correct.
+The consumer previously did not allocate IRQ vectors and enabled only memory
+decode. Next use pci_enable_device plus all9 MSI-X vectors, with an independent
+counting handler and no RM symbol. This restores missing PCI-core setup; its
+effect on GR and whether CPU interrupts are actually needed remain unmeasured.
 
 After(a): production Qwen token gates, then QEMU-start-to-first-token and text
 bytes against the current serving image. Quote101 governs the run-time API:

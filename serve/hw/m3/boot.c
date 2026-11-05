@@ -12,6 +12,7 @@
 #include <linux/unaligned.h>
 #include <asm/io.h>
 #include <asm/cacheflush.h>
+#include <linux/interrupt.h>
 extern const u8 m3_boot_begin[],m3_boot_end[];
 extern int m3_execute_cubin(struct pci_dev *,const u64 *);
 struct operation {u32 kind,bytes;u64 address,value;} __packed;
@@ -23,6 +24,23 @@ static u8 frame[65536];
 static u64 resources[24];
 static bool have_resources;
 static bool cubin_checked;
+static atomic_t irq_events=ATOMIC_INIT(0);
+static irqreturn_t m3_irq(int irq,void *cookie)
+{
+ atomic_inc(&irq_events);return IRQ_HANDLED;
+}
+static int m3_msix(struct pci_dev *gpu)
+{
+ int available=pci_msix_vec_count(gpu),count,rc;
+ if(available<1||available>32)return -EINVAL;
+ count=pci_alloc_irq_vectors(gpu,available,available,PCI_IRQ_MSIX);
+ if(count<0)return count;
+ for(int i=0;i<count;i++){
+  rc=request_irq(pci_irq_vector(gpu,i),m3_irq,0,"modelos-m3",gpu);
+  if(rc){for(int j=0;j<i;j++)free_irq(pci_irq_vector(gpu,j),gpu);pci_free_irq_vectors(gpu);return rc;}
+ }
+ pr_info("M3_BOOT_MSIX vectors=%d no_rm_handler=1\n",count);return 0;
+}
 static u64 clock_store_pair=~0ULL,clock_store_value;
 static bool arena(u64 a,u64 n);
 static int restore_store(struct pci_dev *gpu,u64 physical,const u8 *data,u32 bytes)
@@ -116,8 +134,9 @@ static int __init boot(void)
  struct pci_dev *gpu=NULL;const u8 *p=m3_boot_begin;u64 index=0;int rc=-ENODEV;
  for_each_pci_dev(gpu)if(gpu->vendor==0x10de&&gpu->device==0x2b85)break;
  if(!gpu)goto out;
- rc=pci_enable_device_mem(gpu);if(rc)goto out;
+ rc=pci_enable_device(gpu);if(rc)goto out;
  pci_set_master(gpu);rc=dma_set_mask_and_coherent(&gpu->dev,DMA_BIT_MASK(64));if(rc)goto out;
+ rc=m3_msix(gpu);if(rc)goto out;
  {u16 ctl=0,command=0;pci_read_config_word(gpu,PCI_COMMAND,&command);if(gpu->msi_cap)pci_read_config_word(gpu,gpu->msi_cap+PCI_MSI_FLAGS,&ctl);pr_info("M3_HW_INFO msi=%u msix=%u irq=%u msi_cap=%x msi_ctl=%x command=%x\n",gpu->msi_enabled,gpu->msix_enabled,gpu->irq,gpu->msi_cap,ctl,command);}
  bar=pci_iomap(gpu,0,0);if(!bar){rc=-ENOMEM;goto out;}
  pr_info("M3_BOOT_BEGIN pci=%s bar0=%llx bytes=%llu rm_linked=0\n",pci_name(gpu),(u64)pci_resource_start(gpu,0),(u64)(m3_boot_end-m3_boot_begin));
@@ -185,7 +204,7 @@ static int __init boot(void)
  }
 out:
  if(rc&&bar)pr_err("M3_BOOT_STATE gsp_cpuctl=%x gsp_riscv=%x gsp_irq=%x tx_head=%x tx_tail=%x rx_head=%x rx_tail=%x invalidate=%x\n",readl(bar+0x110040),readl(bar+0x1100f4),readl(bar+0x110094),readl(bar+0x110c00),readl(bar+0x110c04),readl(bar+0x110c80),readl(bar+0x110c84),readl(bar+0xb830b0));
- pr_info("M3_BOOT_END status=%d operations=%llu sends=%u replies=%u rm_linked=0 checkpoint_a=%u\n",rc,index,sends,replies,cubin_checked);
+ pr_info("M3_BOOT_END status=%d operations=%llu sends=%u replies=%u irq_events=%d rm_linked=0 checkpoint_a=%u\n",rc,index,sends,replies,atomic_read(&irq_events),cubin_checked);
  return 0; /* Failed diagnostic leaves serial live for teardown, no retry. */
 }
 late_initcall(boot);
