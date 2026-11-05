@@ -195,3 +195,11 @@ worker, and includes server tokenization/detokenization in complete latency.
 The same prompt group is paired across variants. All source, generated headers,
 references and results stay under `/workspaces/gpu`. Quiet-host final tables
 and normal ModelOS image capture/qualification remain separate milestones.
+
+
+The first HTTP wrapper attempt produced no request measurements: its host Python
+lacked `requests`, so the readiness import failed immediately, before service
+startup. The readiness probe now uses stdlib urllib directly on the guest tap,
+and cleanup retains the original error instead of replacing it with teardown
+status. The production client still runs in the established SGLang venv. No
+GPU recovery marker was written; the same complete-request pair is requeued.

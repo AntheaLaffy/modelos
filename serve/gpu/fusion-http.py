@@ -71,17 +71,20 @@ def worker(job):
                         vm=subprocess.Popen([sys.executable,str(HERE/'guest.py'),name,str(script)],stdout=log,stderr=subprocess.STDOUT)
                         error=None
                         try:
-                            import requests
+                            from urllib.request import build_opener,ProxyHandler
+                            from urllib.error import URLError
+                            opener=build_opener(ProxyHandler({}))
                             deadline=time.monotonic()+300
                             while True:
                                 assert vm.poll()is None,'Stock guest exited before service readiness'
                                 try:
-                                    if requests.get('http://10.0.2.15:8000/health',timeout=1).status_code==200:break
-                                except requests.RequestException:pass
+                                    with opener.open('http://10.0.2.15:8000/health',timeout=1)as health:
+                                        if health.status==200:break
+                                except (URLError,OSError,TimeoutError):pass
                                 assert time.monotonic()<deadline,'Production readiness timeout'
                                 time.sleep(.2)
                             libs='/workspaces/venvs/perf-sglang/lib/python3.12/site-packages'
-                            env=dict(os.environ,LD_LIBRARY_PATH=f'{libs}/torch/lib:{libs}/nvidia/cu13/lib:/usr/lib')
+                            env=dict(os.environ,LD_LIBRARY_PATH=f'{libs}/torch/lib:{libs}/nvidia/cu13/lib:/usr/lib',NO_PROXY='10.0.2.15,127.0.0.1,localhost',no_proxy='10.0.2.15,127.0.0.1,localhost')
                             with(job/f'{variant}-{repeat}.client.log').open('wb')as client_log:
                                 checked=subprocess.run([PYTHON,str(HERE/'fusion-http.py'),job.name,'--client','--repeat',str(repeat),'--variant',variant],stdout=client_log,stderr=subprocess.STDOUT,env=env)
                             assert checked.returncode==0,'Client/token gate failed; see owned client log'
@@ -102,8 +105,10 @@ def worker(job):
                             if hr and not checked.get('error'):
                                 Path('/workspaces/logs/gpu-serve/GPU_NEEDS_HOST_REBOOT').write_text('Failed stock health guest '+str(BASE/'runs'/health_name)+'\n')
                             assert hr==0,('Stock health guest failed',checked.get('error'))
+                        if error is not None:
+                            result['cleanup_guest']=dict(returncode=rc,guest_error=guest.get('error'))
+                            raise error
                         assert rc==0 and guest['pass_'],('Guest failed',guest.get('error'))
-                        if error is not None:raise error
                     measured=json.loads((job/f'{variant}-{repeat}/result.json').read_text())
                     result['runs'].append(measured);save(job/'running.json',result)
         import statistics
