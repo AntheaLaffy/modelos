@@ -102,11 +102,12 @@ static int __init boot(void)
   else if(op.kind==6)timer();
   else if(op.kind==7){u32 got=readl(bar+op.address);if(got!=op.value){pr_err("M3_BOOT_PORT_FAIL op=%llu offset=%llx want=%llx got=%x\n",index,op.address,op.value,got);rc=-EIO;break;}}
   else if(op.kind==8)pr_info("M3_BOOT_PROTOCOL_PASS sends=%u replies=%u rm_linked=0 cubin_checked=0\n",sends,replies);
+  else if(op.kind==9){u16 ctl;int cap=pci_find_capability(gpu,PCI_CAP_ID_EXP);if(!cap){rc=-ENODEV;break;}pci_read_config_word(gpu,cap+PCI_EXP_DEVCTL,&ctl);pci_write_config_word(gpu,cap+PCI_EXP_DEVCTL,ctl&~PCI_EXP_DEVCTL_NOSNOOP_EN);}
   else {rc=-EINVAL;break;}
   p+=op.bytes;
  }
 out:
- pr_info("M3_BOOT_END status=%d operations=%llu rm_linked=0 checkpoint_a=0\n",rc,index);
+ pr_info("M3_BOOT_END status=%d operations=%llu sends=%u replies=%u rm_linked=0 checkpoint_a=0\n",rc,index,sends,replies);
  return 0; /* Failed diagnostic leaves serial live for teardown, no retry. */
 }
 late_initcall(boot);

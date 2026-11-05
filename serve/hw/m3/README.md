@@ -77,3 +77,10 @@ their recorded order. The second changed message is GET_PCI_BAR_INFO's
 output-only buffer containing uninitialized stack bytes, not a runtime input;
 the consumer zeroes that output buffer. GMC's changed word is the live timer
 offset already computed during boot. Replies are verified from current DMA.
+
+First full-protocol diagnostic verified36 replies (20 host sends), then
+stopped at PCI config alias0x92068: expected0x113f, actual0x193f. Source
+`kbifEnableNoSnoop_GB100` clears PCI_EXP_DEVCTL_NOSNOOP_EN via config cycles,
+which the original MMIO hook omitted. The consumer now performs that typed
+config update before verifying the register. The failed guest left vendor
+0x10de and a fresh stock CUDA32x32 health guest passed; no host recovery.

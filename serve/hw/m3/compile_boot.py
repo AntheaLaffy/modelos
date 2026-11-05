@@ -24,6 +24,10 @@ def compile(tape,out,full=False):
    f.write(O.pack(k,len(d),a,v));f.write(d);stats[str(k)]+=1;ops+=1
   def flush():
    for a,(v,count)in reads.items():
+    # RM's kbifEnableNoSnoop_GB100 uses PCI config cycles, outside the MMIO
+    # hooks. NV_EP_PCFGM aliases that config here. Restore the missing typed
+    # operation, then retain its observed verification; do not skip the poll.
+    if full and a==0x92068 and count>1 and not(v&0x800):op(9)
     # Single reads often derive later literal writes rather than gate progress.
     # Queue/FSP ready loops are repeated. Do not wait for past time/counters.
     if count>1 and a not in TIMERS and not(full and a in{0x110c00,0x110c04,0x110c80,0x110c84}):op(2,a,v)
