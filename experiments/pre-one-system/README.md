@@ -43,3 +43,9 @@ Coordinator-owned design links require targeted reconciliation by the coordinato
   Production CPU math, typed capture/compilers, `strata-dispatch-role` and the
   stock-Linux Strata baseline harness remain. Full-model offload is M5 work;
   there is no parallel old ModelOS offload image pending that work.
+
+- `serve/gpu-l1/` old direct-RM build/launch profiles and hand-written persistent
+  Qwen entry points are retired. Raw capture parsers and production-program
+  compilers stay where the canonical asset compiler still uses them. The old
+  `serve/sources.env` is historical; the live file has one ModelOS/Linux-derived
+  source pin and no runtime NVIDIA/RM build selection.
