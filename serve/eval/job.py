@@ -48,7 +48,7 @@ def guest(root,side,cold=False):
    command=['qemu-system-x86_64','-kernel',str(kernel),'-append','nokaslr'];disk=Path(json.loads((job/'inputs.json').read_text())['build']['disk']);files=[kernel,disk]
   else:
    payload=CURRENT/'memory.bin';asset=Path('/workspaces/models/qwen3-0.6b/hf/tokenizer.json');binding=json.loads((CURRENT/'binding.json').read_text());pa=binding.get('text_asset_phys',0x300000000)
-   command=['qemu-system-x86_64','-kernel',str(kernel),'-append',f'console=ttyS0,115200 earlyprintk=serial,ttyS0,115200 keep_bootcon efi=noruntime nokaslr memmap={(payload.stat().st_size+4095)//4096*4}K$0x100000000 memmap={(asset.stat().st_size+4095)//4096*4}K$0x{pa:x}','-device',f'loader,file={payload},addr=0x100000000,force-raw=on','-device',f'loader,file={asset},addr=0x{pa:x},force-raw=on'];disk=None;files=[kernel,payload,asset]
+   command=['qemu-system-x86_64','-kernel',str(kernel),'-append',f'console=ttyS0,115200 earlyprintk=serial,ttyS0,115200 keep_bootcon efi=noruntime nokaslr ip=10.0.2.15::10.0.2.2:255.255.255.0:modelos:eth0:off memmap={(payload.stat().st_size+4095)//4096*4}K$0x100000000 memmap={(asset.stat().st_size+4095)//4096*4}K$0x{pa:x}','-device',f'loader,file={payload},addr=0x100000000,force-raw=on','-device',f'loader,file={asset},addr=0x{pa:x},force-raw=on'];disk=None;files=[kernel,payload,asset]
   r['kernel_sha256']=digest(kernel)
   if cold:r['cold_files']=[evict(p)for p in files]
   with launch(command,root,profile='cpu-only'if cpu else'small',timing_disk=disk,lock_held=True,gpu=not cpu)as vm:
