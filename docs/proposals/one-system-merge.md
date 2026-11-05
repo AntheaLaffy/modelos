@@ -64,3 +64,34 @@ inlined under LTO), not independently proved absent by the symbol check.
 - Repo owns the unified test framework/CI. The build contract and output
   manifest are recorded in `docs/handoff/build.md`; no second image/profile is
   needed for its CPU suite.
+
+## Canonical restore and runtime API requalification
+
+The later image uses Linux `63cb67e76c65b92935d6e9a92b8b9d2f295dc12b`,
+bzImage `811ce03a4d7bf536dfc27e3cedf8eda424ad775f9d5ec8a8cb8849aaf36e2c8f`,
+and immutable disk SHA-256
+`37f76718a298a6468894f89149680cc8183a25573fa60d57610e3da56813939e`.
+It retains the public runtime object/PTE API in the final linked image and
+uses the canonical CPU restore adapter. Raw evidence is retained outside Git:
+`/workspaces/modelos/jobs/merge-gpu-r6`. Both full GPU sides again passed all
+16,644 IDs and final text, and CPU fixture passed 1,024 IDs/text. This remains
+M5-before diagnostic qualification of the old B64 program family, with no
+production VRAM relocation or combined B24/B48/prefix qualification.
+
+| Input/output, batch | New complete ms | Old complete ms |
+|---|---:|---:|
+| 128/128, B1 | 364.326 | 172.889 |
+| 128/128, B64 | 546.622 | 359.336 |
+| 64/1, B1 | 4.683 | 2.347 |
+| 512/1, B1 | 7.774 | 5.075 |
+
+Cold, five alternating per-file-cold runs per side, first ID exact: QEMU spawn
+medians **19.688800485 / 42.543551283 s** new/old; guest resume medians
+**11.134731487 / 5.799711342 s**. Report both boundaries: the changed host/QEMU
+pre-resume interval must not be represented as a change in ModelOS boot work.
+CPU fixture QEMU-to-first-token was 1.400517602 s. Warm latency still loses.
+
+Coordinator quotes 108–110 now govern: ModelOS boots directly with early boot
+code retained from the Linux source. M6 replaces captured whole-program shape
+selection with native launch construction after this merge and before M5;
+none of these replay results claim that future implementation.
