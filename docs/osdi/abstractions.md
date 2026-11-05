@@ -11,7 +11,7 @@ strong user-space tuning. Alpin is the interim same-cubin cold control.
 | Model Image | Immutable identity, reservation, activation. | Cached raw image, mlock, minimal C loader. | Arbitrary recorded RM-resource import. OS necessity remains unproven. |
 | Instance | Engine ownership, batch phases, channel lifetime. | Continuous batching, CUDA Graph, persistent worker. | Raw QMD maintenance fields. |
 | Request | Admission, fenced KV lifetime, prefix invalidation. | SGLang radix cache; CUDA VMM. | Arbitrary GPU physical frames/PTE flags. Policy is not OS-exclusive. |
-| Job | Future cross-tier/training admission. | Expert prefetch; O_DIRECT/io_uring, pinned staging. | Private DMA operations are candidates only. No native Flash/training Engine. |
+| Job | Future cross-tier/training admission. | Expert prefetch; O_DIRECT/io_uring, pinned staging. | Private DMA operations are candidates only. Native Flash policies remain unqualified; training absent. |
 | Task | Future fence/reset/kernel-handoff epoch. | Drain, checkpoint, reload. | CUDA-context adoption across kernel replacement. C2 is separately scoped. |
 
 | Candidate / boundary | Result |
@@ -53,10 +53,10 @@ requests match 32/32 outputs at 64/16 C1; first HTTP 128/128 C1 is 2.445
 output tok/s, below Linux 122.739. This is optimization mismatch, not OS gain.
 Pinned production CPU experts cover the accepted IQ3_S pack's format pairs;
 the fixed AVX2 component CRC matches Linux linking the same object. Adaptive
-placement, MTP, complete CPU/reader optimization parity and HTTP remain absent. The Linux baseline
+placement, MTP and complete CPU/reader optimization parity remain absent. The Linux baseline
 uses the production chat HTTP/SSE server including tokenization, with the same
 SGLang client on both systems; token-pipe figures are internal controls only.
-Logical file routes and actual block bytes must stay separate. CUPTI GPU-activity union leaves 26.95% outside GPU at HTTP 2048/16 C4
+Logical file routes and actual block bytes must stay separate. Linux CUPTI GPU-activity union leaves 26.95% outside GPU at HTTP 2048/16 C4
 and 14.20%/20.99% at HTTP 128/128 C1/C4 (IQ3_S/IQ4_NL, 32 GiB,
 observer runs). This is an attribution bound, not an OS gain. g485 exposes its root NVMe
 through virtio, so direct physical NVMe→GPU DMA needs another passthrough device.

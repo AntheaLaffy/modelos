@@ -292,8 +292,10 @@ checks 32/32 exact IDs against Linux and retires both Requests.
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | ModelOS, 128/128 C1, serial T1, no MTP | 2.445 | 2.445 | 4.907 | 26.088 | 2.404864 | 0.921 |
 | ModelOS, 128/128 C4, serialized T1, no MTP | 2.467 | 2.467 | 4.912 | 103.831 | 2.404352 | 1.131 |
+| ModelOS, 2048/16 C4, serialized T1, no MTP | 0.03812 | 4.879 | 4.915 | 1046.770 | 18.892800 | 1.060 |
 | Linux Strata, 128/128 C1, production optimizations | 122.739 | 122.739 | not this boundary | 0.242 | 11.882496 | 135.028 busy-time rate |
 | Linux Strata, 128/128 C4, production optimizations | 192.069 | 192.069 | not this boundary | 0.607 | 0.141312 | 7.437 busy-time rate |
+| Linux Strata, 2048/16 C4, production optimizations | 7.404 | 947.769 | not this boundary | 6.410 | 0.307200 | 0.006400 busy-time rate |
 
 ModelOS is 98.0% below the Linux output rate. Its single request takes
 52.345 s: copied-graph wall intervals total 52.307 s, host waiting for GPU
@@ -328,3 +330,15 @@ read-only Image/index payload, enabling only the existing high-resolution
 timer configuration. Its kernel output has a separate lifetime and cannot
 replace the queued baseline guest's image. The timer-only measurement is
 pending, not a performance result.
+
+The unchanged native 2048/16 C4 row passes 64 actual output IDs and retires
+all four measurement Requests. Output rate is 0.03812 tok/s, 99.49% below
+Linux 7.404; HTTP input rate is 4.879 tok/s, TTFT P50/max
+1046.770/1675.849 s. The cohort takes 1678.888 s because Requests are
+serialized. Mean request time is 419.683 s, doorbell wait 317.296 s, CPU
+dispatch 77.152 s, PLE gather 17.826 s, and disk traffic 18.892800 MB.
+Intervals overlap; GPU-active time and outside-GPU fraction remain unmeasured
+on ModelOS. The same high-resolution-timer correction is queued at 128/128 C1
+with an independent build root and unchanged production compute/placement.
+All three first HTTP rows are now measured; production prefill/batching/MTP
+and reader/CPU parity still require implementation and measurement.
