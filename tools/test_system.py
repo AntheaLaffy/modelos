@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """The unit, cpu, gpu and perf suites for the one ModelOS image."""
+
 import argparse
 import os
 from pathlib import Path
@@ -7,38 +8,77 @@ import subprocess
 import sys
 import tempfile
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from tools.host_client import build
 from serve.eval.result import record, save
 
 ROOT = Path(__file__).resolve().parents[1]
-parser = argparse.ArgumentParser(description=__doc__)
-parser.add_argument("suite", choices=["unit", "cpu", "gpu", "perf"])
-parser.add_argument("--output", type=Path)
-parser.add_argument("--wait", action="store_true", help="Foreground execution for CI")
-args = parser.parse_args()
-if args.suite == "unit":
-    Path("/var/tmp/modelos-results").mkdir(exist_ok=True)
-    output = args.output or Path(tempfile.mkdtemp(prefix="unit-",dir="/var/tmp/modelos-results"))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("suite", choices=["unit", "cpu", "gpu", "perf"])
+    parser.add_argument(
+        "--output", type=Path, help="Unit output or VM job under /workspaces/modelos/jobs"
+    )
+    parser.add_argument("--build", type=Path, default=Path("/var/tmp/modelos-build"))
+    parser.add_argument("--config", type=Path, help="Perf manifest; see docs/test-plan.md")
+    parser.add_argument("--wait", action="store_true", help="Foreground execution for CI")
+    parser.add_argument("--loss", type=float, default=0, help="CPU TCP netem loss percentage")
+    args = parser.parse_args()
+    if args.suite != "unit":
+        from serve.eval.job import submit
+
+        return submit(
+            args.output or Path("auto"),
+            args.suite,
+            args.wait,
+            build_dir=args.build,
+            config=args.config,
+            loss=args.loss,
+        )
+    base = Path(tempfile.gettempdir()) / "modelos-results"
+    base.mkdir(exist_ok=True)
+    output = args.output or Path(tempfile.mkdtemp(prefix="unit-", dir=base))
     output.mkdir(parents=True, exist_ok=True)
-    result = record("unit", boundary="Existing Rust contracts and host HTTP/SSE parser checks; no VM")
+    result = record(
+        "unit",
+        boundary="Rust contracts and Python HTTP/SSE parser checks; no VM",
+        configuration={"manifests": ["serve/core", "serve/hw/runtime"]},
+    )
     try:
-        env = dict(os.environ, CARGO_TARGET_DIR="/var/tmp/modelos-tests")
-        for manifest in ["serve/core/Cargo.toml", "serve/hw/runtime/Cargo.toml"]:
-            subprocess.run(["cargo", "test", "--manifest-path", str(ROOT / manifest)],
-                           env=env, check=True)
+        env = dict(os.environ, CARGO_TARGET_DIR=str(output / "cargo"))
+        for manifest in result["configuration"]["manifests"]:
+            subprocess.run(
+                [
+                    "cargo",
+                    "test",
+                    "--locked",
+                    "--manifest-path",
+                    str(ROOT / manifest / "Cargo.toml"),
+                ],
+                env=env,
+                check=True,
+            )
         build(output / "client")
-        subprocess.run([sys.executable, str(ROOT / "tests/test_loadgen.py"),
-                        str(output / "client/loadgen"), "--output", str(output / "protocol")],
-                       check=True)
+        subprocess.run(
+            [
+                sys.executable,
+                str(ROOT / "tests/test_loadgen.py"),
+                str(output / "client/loadgen"),
+                "--output",
+                str(output / "protocol"),
+            ],
+            check=True,
+        )
         result["pass_"] = True
     except BaseException as error:
         result["error"] = repr(error)
-        raise
     finally:
         save(output / "result.json", result)
-else:
-    command = [sys.executable, str(ROOT / "serve/eval/job.py"), "submit",
-               str(args.output) if args.output else "auto", "--suite", args.suite]
-    if args.wait:
-        command.append("--wait")
-    raise SystemExit(subprocess.call(command, cwd=ROOT))
+    print(output / "result.json")
+    return 0 if result["pass_"] else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
