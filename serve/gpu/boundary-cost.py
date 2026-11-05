@@ -43,6 +43,7 @@ def experiment(*args,**kwargs):
         assert len(times)==127 if record else not times
         return tokens,times
     expected,_=request(None,False)
+    (out/'reference-tokens.json').write_text(json.dumps(expected)+'\n')
     # Clone-only is the paired control; all variants use one graph launch.
     cases=[('empty','tail',0)]+[(kind,placement,n)for kind in ['empty','assert']for placement in ['tail','edges']for n in [1,10,100,400]]
     # Warm/instantiate and check full feedback vectors before timed repetitions.

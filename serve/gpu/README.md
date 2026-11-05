@@ -146,3 +146,30 @@ The arithmetic324 × approximately1.3us estimate is a hypothesis, not recovered
 model time. Compare the measured marginal slopes with that ramp before selecting
 which existing production rows to fuse. The graph empty-node semantics follow
 [NVIDIA's graph API](https://docs.nvidia.com/cuda/cuda-driver-api/cuda_driver_api/group__CUDA__GRAPH.html).
+
+
+B16 marginal-cost diagnostic (same shared small guest, tuned BF16,128/128,
+no HTTP): clone-only model graph1.48860ms. Adding400 existing ATen assert(true)
+dispatches adds0.53109ms at the tail or0.53046ms on ordinary edges, respectively
+1.3277/1.3262us each. At100 nodes the costs are1.3338/1.3225us each, consistent
+with the fixed-read ramp. Adding400 CUDA empty graph nodes changes time by
+0.00015/0.00009ms; there is no similar marginal hardware-dispatch slope.
+Separate CUPTI counts are312 original kernels,712 with400 asserts,312 with400
+empty edge nodes. Every full2048-token B16 feedback request passed its unchanged
+worker oracle. These timings completed, but the wrapper subsequently failed
+writing its default `result.jsonl` in the read-only root. Output is now explicitly
+under the owned job directory, and the end-to-end diagnostic is being rerun.
+No existing model time has yet been recovered or credited to ModelOS.
+
+`--experiment fusion` runs that fixed boundary diagnostic first, then a separate
+shared-launcher guest with one opt-in production-source fusion. The generated
+header starts from the accepted SGLang `diffusion/qknorm_rope.cuh` with its exact
+RoPE arithmetic. `fuse-qk-kv.py` retains the existing PackKV kernel's reductions,
+RoPE and vector-copy loop; it changes contiguous destinations to existing NHD
+paged-cache token indices for decode-only suffixes. It uses the model's existing
+fused-KV branch to skip the now-redundant store. No kernel is written from
+scratch; the package source and source image remain untouched. Other decode
+buckets fall back to the accepted prepare and original KV-store path. The
+candidate must match the baseline's complete feedback vectors before timing,
+and CUPTI must show the separate KV-store kernels gone. A passing diagnostic
+still needs complete-request measurement and normal capture/restore qualification.
