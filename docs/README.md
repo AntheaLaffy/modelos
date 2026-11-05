@@ -8,6 +8,8 @@ Start with [getting started](getting-started.md), the
 | [Operator words](user-instruction.md) | Governing instructions; Claude edits only |
 | [Design](design.md) | Target contracts; use STATUS for implementation |
 | [Evaluation plan v2](osdi/plan.md) | Current setup, boundaries and work order |
+| [Clean bootstrap](../bootstrap/README.md) | Isolated pinned Ubuntu; CPU validated, GPU freeze command pending |
+| [Local export](release-export.md) | Tagged tree without history; findings require coordinator review |
 | [Results](../results/README.md) | Numeric reports, missing provenance and empty final tables |
 | [Rust core](../serve/core/README.md) | Current objects and bindings; historical commands are scoped |
 | [Production adapter](../serve/gpu-l1/generic/README.md) | Image tools and bounded gates |

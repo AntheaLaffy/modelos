@@ -3,6 +3,16 @@
 Use the GPU-free core check first. The [status table](STATUS.md) states what
 it proves. The GPU path remains a hardware-specific research prototype.
 
+## A clean host or guest
+
+The [isolated bootstrap](../bootstrap/README.md) installs a pinned Ubuntu build
+environment and all former Workspace prerequisites. Start with
+`sudo ./modelos bootstrap --cpu-only --state /var/lib/modelos-cpu-check`.
+The same guide lists the required local licensed inputs and the one GPU command
+for the freeze. CPU validation has passed; GPU build/capture/native HTTP has
+not been run by the repo lane. The remaining sections document the existing
+prepared-environment interface.
+
 ## Core without a GPU
 
 Install Rust **1.98.1**, Cargo, rustfmt and Clippy on Linux x86-64. From the
@@ -51,7 +61,8 @@ The current tool requires these prepared assets outside Git:
 See [capture provenance](kernels/PROVENANCE.md), the
 [reference guest](gpu-serve/README.md) and
 [production adapter](../serve/gpu-l1/generic/README.md) for preparation details.
-A clean-machine bootstrap installer is still missing. Preserve other lanes'
+The new bootstrap automates that preparation in an isolated rootfs; the
+legacy commands below still expect those paths. Preserve other lanes'
 source/build trees. Firmware and extracted closed kernels stay outside Git.
 
 ## One CLI to build and run

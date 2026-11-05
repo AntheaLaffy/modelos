@@ -30,10 +30,11 @@ This checks object ownership and scheduling with a CPU fixture; it does not
 run an LLM. [CI](.github/workflows/ci.yml) builds the same core without a GPU.
 
 The GPU prototype currently targets an RTX 5090 **32 GiB** in KVM/VFIO.
-Capturing requires an ordinary NVIDIA/CUDA stack, SGLang, model files, public
-Linux/NVIDIA forks and the prepared `/workspaces` layout. It is not yet a
-standalone installer. [Getting started](docs/getting-started.md) lists the
-actual dependencies and existing build/run commands:
+[Clean-machine bootstrap](bootstrap/README.md) constructs an isolated pinned
+Ubuntu build environment without the prepared Workspace. Its CPU path has
+passed a fresh-container check; the GPU continuation awaits the freeze run.
+Supply licensed driver/firmware/cuBLAS and weights in a local input manifest.
+[Getting started](docs/getting-started.md) also retains the existing image interface:
 
 ```sh
 export PATH="$PWD:$PATH"
@@ -41,7 +42,8 @@ modelos image build --help
 modelos image run --help
 ```
 
-`modelos` is the single product entry point, linked to the existing CLI.
+`modelos` is the single product entry point; it dispatches bootstrap/serve and
+forwards image commands to the existing compiler CLI.
 Low-level builders and measurement controls are internal tools. GPU work needs
 exclusive hardware access; installation and CI start no GPU jobs.
 
@@ -63,3 +65,7 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md) before changing shared work. Original
 ModelOS code uses [MIT](LICENSE), with explicit GPL/third-party exceptions in
 [NOTICE](NOTICE). Forks, copied upstream sources, firmware and locally extracted
 cuBLAS code retain their own terms.
+
+For a local publication tree, see [export instructions](docs/release-export.md).
+Export never publishes; the coordinator reviews its findings and the operator
+must authorize publication.

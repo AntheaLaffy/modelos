@@ -29,12 +29,18 @@ PATTERNS = {
         rb"hf_[A-Za-z0-9]{25,}|AKIA[A-Z0-9]{16}|sk-(?:proj-)?[A-Za-z0-9_-]{24,})"
     ),
     "private_key": re.compile(rb"-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----"),
+    "bearer_or_jwt_candidate": re.compile(
+        rb"(?i)(?:Bearer\s+[A-Za-z0-9_.-]{24,}|eyJ[A-Za-z0-9_-]{16,}\.eyJ[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,})"
+    ),
     "credential_assignment": re.compile(
         rb"(?i)(?:password|api[_-]?key|access[_-]?token|secret)[\"']?\s*[:=]\s*"
         rb"[\"'][A-Za-z0-9/+_=.-]{24,}[\"']"
     ),
     "personal_path": re.compile(rb"(?<![\w/])/(?:home|Users)/[^/\s\"'<>]+"),
     "root_home_path": re.compile(rb"(?<![\w/])/root(?:/[^\s\"'<>]*)?"),
+    "embedded_binary_candidate": re.compile(
+        rb'(?:0x7f\s*,\s*0x45\s*,\s*0x4c\s*,\s*0x46|\b127\s*,\s*69\s*,\s*76\s*,\s*70\s*,|"7f454c46[0-9a-fA-F]{64,}|"f0VMRg[A-Za-z0-9+/]{64,})'
+    ),
     # Kept for the coordinator to decide what internal records to publish.
     "internal_workspace_reference": re.compile(rb"/workspaces(?:/[^\s\"'<>]*)?"),
 }
