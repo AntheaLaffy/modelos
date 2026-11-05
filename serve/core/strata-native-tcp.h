@@ -10,7 +10,7 @@ static struct l1_context strata_tcp_context;
 static bool strata_tcp_live;
 extern int modelos_strata_release_held(void);
 bool modelos_strata_tcp_active(void){return smp_load_acquire(&strata_tcp_live);}
-struct strata_tcp_request {struct socket *sock;u32 id;unsigned emitted;};
+struct strata_tcp_request {struct socket *sock;u32 id;unsigned emitted;u64 send_ns;};
 struct strata_tcp_header {__le32 magic,op,id,value;};
 static int strata_tcp_bytes(struct socket *sock,void *data,size_t bytes,bool send)
 {
@@ -26,8 +26,8 @@ static int strata_tcp_frame(struct socket *sock,u32 op,u32 id,u32 value)
 }
 static int strata_tcp_emit(void *opaque,u32 token)
 {
- struct strata_tcp_request *r=opaque;int ret=strata_tcp_frame(r->sock,16,r->id,token);
- if(!ret)r->emitted++;return ret;
+ struct strata_tcp_request *r=opaque;u64 begin=ktime_get_ns();int ret=strata_tcp_frame(r->sock,16,r->id,token);
+ r->send_ns+=ktime_get_ns()-begin;if(!ret)r->emitted++;return ret;
 }
 static int strata_tcp_main(void *unused)
 {
@@ -54,11 +54,12 @@ static int strata_tcp_main(void *unused)
   if(strata_tcp_bytes(sock,prompt,count*4,false))goto close;
   for(unsigned n=0;n<count;n++){prompt[n]=le32_to_cpu((__force __le32)prompt[n]);if(prompt[n]>=248320)goto reject;}
   admitted++;struct strata_tcp_request request={.sock=sock,.id=id};
-  ret=strata_request_reset();
+  u64 reset_begin=ktime_get_ns();ret=strata_request_reset();u64 reset_ns=ktime_get_ns()-reset_begin;
   if(!ret)result=strata_native_request(&strata_tcp_context,prompt,count,le32_to_cpu(budget),strata_tcp_emit,&request);
   /* Every native return has joined CPU workers and drained the graph; an
    * undrained graph panics while retaining the context for VFIO teardown. */
   released++;
+  pr_info("STRATA_TCP_COST id=%u reset_ns=%llu send_ns=%llu\n",id,reset_ns,request.send_ns);
   pr_info("STRATA_TCP_REQUEST id=%u prompt=%u outputs=%u result=%u admitted=%llu released=%llu live=0 cpl=0 mm=none\n",id,count,request.emitted,result,admitted,released);
   if(ret || result!=NV_OK)strata_tcp_frame(sock,19,id,EIO);
   strata_tcp_frame(sock,17,id,ret || result!=NV_OK?2:0);goto close;

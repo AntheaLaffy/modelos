@@ -2,8 +2,8 @@
 """Build and run one reference-backed native restore; always emit an end marker."""
 import argparse,fcntl,importlib.util,json,os,resource,shutil,signal,subprocess,time,sys
 from pathlib import Path
-p=argparse.ArgumentParser(description=__doc__);p.add_argument('--run',type=Path,required=True);p.add_argument('--end-marker',type=Path,required=True);p.add_argument('--channels',action='store_true');p.add_argument('--cpu-banks',action='store_true');p.add_argument('--dispatch-cpu',action='store_true');p.add_argument('--dispatch-plan',action='store_true');p.add_argument('--graph-window',action='store_true');p.add_argument('--prepared',action='store_true',help='use the matching build just completed by this lane');p.add_argument('--health-first',action='store_true');p.add_argument('--ple-disk',action='store_true');p.add_argument('--decode-loop',action='store_true');p.add_argument('--full-prompt',action='store_true');p.add_argument('--tcp',action='store_true')
-a=p.parse_args();a.full_prompt=a.full_prompt or a.tcp;a.decode_loop=a.decode_loop or a.full_prompt;a.ple_disk=a.ple_disk or a.decode_loop;a.graph_window=a.graph_window or a.ple_disk;a.channels=a.channels or a.graph_window;a.dispatch_cpu=a.dispatch_cpu or a.dispatch_plan or a.graph_window;state=Path('/workspaces/build/core-strata');code=Path(__file__).resolve().parent
+p=argparse.ArgumentParser(description=__doc__);p.add_argument('--run',type=Path,required=True);p.add_argument('--end-marker',type=Path,required=True);p.add_argument('--channels',action='store_true');p.add_argument('--cpu-banks',action='store_true');p.add_argument('--dispatch-cpu',action='store_true');p.add_argument('--dispatch-plan',action='store_true');p.add_argument('--graph-window',action='store_true');p.add_argument('--prepared',action='store_true',help='use the matching build just completed by this lane');p.add_argument('--health-first',action='store_true');p.add_argument('--ple-disk',action='store_true');p.add_argument('--decode-loop',action='store_true');p.add_argument('--full-prompt',action='store_true');p.add_argument('--tcp',action='store_true');p.add_argument('--shape',choices=('128/128/1','128/128/4','2048/16/4'))
+a=p.parse_args();assert not a.shape or a.tcp;a.full_prompt=a.full_prompt or a.tcp;a.decode_loop=a.decode_loop or a.full_prompt;a.ple_disk=a.ple_disk or a.decode_loop;a.graph_window=a.graph_window or a.ple_disk;a.channels=a.channels or a.graph_window;a.dispatch_cpu=a.dispatch_cpu or a.dispatch_plan or a.graph_window;state=Path('/workspaces/build/core-strata');code=Path(__file__).resolve().parent
 assert a.end_marker.resolve().is_relative_to(state/'jobs') and not a.end_marker.exists()
 active=None;stage='build';ok=False;run=None;error=None;faults=[];health_after=None
 def interrupted(signum,frame):
@@ -69,12 +69,14 @@ try:
      time.sleep(.2)
     if a.tcp and 'STRATA_TCP_READY ' in text and 'Kernel panic' not in text:
      with (run/'http.log').open('w') as clientlog:
-      test=subprocess.run(['/workspaces/venvs/perf-sglang/bin/python',str(code/'strata-http-native.py'),'--out',str(run),'--run',str(a.run)],stdout=clientlog,stderr=subprocess.STDOUT,timeout=120)
+      test=subprocess.run(['/workspaces/venvs/perf-sglang/bin/python',str(code/'strata-http-native.py'),'--out',str(run),'--run',str(a.run)]+(['--shape',a.shape] if a.shape else []),stdout=clientlog,stderr=subprocess.STDOUT,timeout=2400 if a.shape=='2048/16/4' else 600)
      import socket,struct
      with socket.create_connection(('127.0.0.1',17373),timeout=10) as drain:
       drain.sendall(struct.pack('<4I',0x31534f4d,4,1,0));assert drain.recv(16)==struct.pack('<4I',0x31534f4d,17,1,0)
+     expected_requests=2+(int(a.shape.split('/')[2]) if a.shape else 0)
+     expected_drain=f'STRATA_TCP_DRAIN admitted={expected_requests} released={expected_requests} live=0'
      deadline=time.monotonic()+5
-     while 'STRATA_TCP_DRAIN admitted=2 released=2 live=0' not in (run/'boot.log').read_text(errors='replace') and time.monotonic()<deadline:time.sleep(.1)
+     while expected_drain not in (run/'boot.log').read_text(errors='replace') and time.monotonic()<deadline:time.sleep(.1)
     if active.poll() is None:
      try:native.quit_guest(qmp)
      except (OSError,TimeoutError):guest.end_guest(active)
@@ -86,7 +88,22 @@ try:
    ok=result==0 and 'STRATA_REFERENCE_RESTORE result=0 ' in text and 'IMAGE_STATE_RESTORED' in text and 'MODELOS_READY' in text and (not a.channels or 'IMAGE_CHANNELS_RESTORED' in text) and (not a.cpu_banks or a.dispatch_cpu or 'STRATA_NATIVE_CPU result=0 checked_jobs=14 ' in text) and (not a.dispatch_cpu or a.graph_window or 'STRATA_NATIVE_DISPATCH result=0 ' in text) and (not a.dispatch_plan or 'gpu_plan=1 no_gpu_submission=1' in text) and (not a.graph_window or ('STRATA_NATIVE_WINDOW result=0 layers=48 verify_ids=0/0 graph_drained=1 ' if a.full_prompt else 'STRATA_NATIVE_WINDOW result=0 layers=48 verify_ids=1/1 graph_drained=1 ' if a.decode_loop else 'STRATA_NATIVE_WINDOW result=0 layers=48 verify_ids=8/8 graph_drained=1 ') in text) and (not a.ple_disk or ('STRATA_NATIVE_PLE result=0 ' in text and 'fixed_PLE=0 ple_disk=1' in text)) and (not a.decode_loop or ('STRATA_NATIVE_DECODE result=0 ' in text and 'output_ids=16/16 ' in text)) and (not a.full_prompt or ('STRATA_INITIAL_RESTORE result=0 ' in text and 'imported_prefix=0 prompt_suffix=64 ' in text and 'no_full_prefill=0' in text))
    if a.tcp:
     gatefile=run/'http-gate.json'
-    ok=result==0 and gatefile.exists() and json.loads(gatefile.read_text()).get('returncode')==0 and 'STRATA_TCP_DRAIN admitted=2 released=2 live=0' in text and 'STRATA_RM_FREE status=0x00000000 tcp_drain=1' in text and 'MODELOS_READY' in text
+    ok=result==0 and gatefile.exists() and json.loads(gatefile.read_text()).get('returncode')==0 and expected_drain in text and 'STRATA_RM_FREE status=0x00000000 tcp_drain=1' in text and 'MODELOS_READY' in text
+    if ok and a.shape:
+     import re
+     report=json.loads(gatefile.read_text());costs={};cost=None;transport=None
+     for line in text.splitlines():
+      if line.startswith('STRATA_REQUEST_COST '):cost={k:int(v) for k,v in re.findall(r'(\w+)=(\d+)',line)}
+      elif line.startswith('STRATA_TCP_COST '):transport={k:int(v) for k,v in re.findall(r'(\w+)=(\d+)',line)}
+      elif line.startswith('STRATA_TCP_REQUEST '):
+       ident=int(re.search(r' id=(\d+)',line)[1]);costs[ident]=dict(cost or {},**(transport or {}));cost=None;transport=None
+     row=report['matrix'];rows=[costs[r['id']] for r in row['records']];assert all(x['disk_bytes']>0 for x in rows)
+     row['native_costs']=rows;row['mean_disk_read_bytes_per_request']=sum(x['disk_bytes'] for x in rows)/len(rows)
+     row['disk_gather_read_MB_s']=sum(x['disk_bytes'] for x in rows)*1e3/sum(x['ple_wall_ns'] for x in rows)
+     row['disk_rate_boundary']='guest virtio bytes / production hash, row I/O and IQ4_NL gather wall time; not physical NVMe bandwidth'
+     row['GPU_active_time']='unmeasured; graph_wall_ns includes GPU waits for host experts and PLE; overlaps CPU timers'
+     gatefile.write_text(json.dumps(report,indent=2)+'\n')
+
   finally:
    if active is not None:guest.end_guest(active);active=None
    after=guest.vendor();(run/'vendor-after.txt').write_text(after+'\n')

@@ -117,6 +117,7 @@ IQ4_XS gate/up layer). Scratch is reserved and aligned before the FPU section.
 | Native greedy continuation, IQ3_S experts/IQ4_NL PLE, 32768 MiB, four vCPUs/two CPU workers, C1; imported 56-token prefix, eight prompt tokens remain; MTP off, frozen placement, no TCP/full native prefill | 16/16 output IDs match Linux source; 23 live self-commit windows, cold PLE per window, GPU drain and RM release pass |
 | Initialized source capture, IQ3_S/IQ4_NL, 32768 MiB, four slots, 64/16 C1 plus warmup, token-ID pipe without TCP; observer only | 32/32 actual output IDs; six complete snapshots; typed initial model ownership and resident expert-map gates pass |
 | Full native prompt and greedy output, IQ3_S/IQ4_NL, 32768 MiB, four vCPUs/two CPU workers, 64/16 C1, no TCP; serial T1 graphs, MTP off, frozen placement | 64 prompt IDs consumed from position zero; 16/16 output IDs match Linux source across 79 live self-commit windows; GPU drain and RM release pass |
+| Production Strata HTTP/tokenizer over native token TCP, IQ3_S/IQ4_NL, 32768 MiB, repeated 64/16 C1, serial T1, MTP off | First request: 16/16 IDs match source. Second: rejected before GPU submission by stale handshake counters; no qualified repeated-request or performance result |
 
 This fixes the AVX2/no-gather/no-VNNI policy on both sides. Singleton gate/up
 uses production exact rows where supported, and the production multi-token
@@ -261,3 +262,19 @@ client and checks native IDs against the Linux source; that gate is queued.
 Gateway execution is outside the kernel-only inference boundary. Continuous
 batching, Rust object-core integration, MTP and optimized prefill remain absent;
 this adapter is not an optimized serving or OS performance result.
+
+The first HTTP attempt exposed counters that were zero in both recorded
+checkpoints and therefore absent from the sparse model reset. After a completed
+request they held the final layer epoch. The serial adapter now resets this
+production per-window handshake after the prior GPU drain and CPU join, before
+checking request admission. Channel cursors remain live. Repeated HTTP validation
+and the first 128/128 C1 measurement are queued together. Subsequent shapes use
+separate guests, releasing the GPU lock between them.
+
+The first cost account records model-reset time, graph wall intervals, host
+doorbell waits, production CPU dispatch, cold PLE gather and its virtio bytes,
+TCP send calls, and production tokenizer encode calls. GPU-active time is not
+yet measured: graph wall includes waits on CPU/PLE and overlaps their timers.
+These intervals must not be added or called an outside-GPU fraction. The
+HTTP input rate and input-to-first-native-token rate have distinct boundaries;
+the latter includes reset, binary TCP and first-output work.

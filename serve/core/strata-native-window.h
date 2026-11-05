@@ -19,6 +19,7 @@ struct strata_window_instance {
  volatile u32 *seq,*flag,*a,*b;
  const float *input;const int *ids;float *output;void *plan;
  u32 want,served;int result;
+ u64 cpu_wait_ns,cpu_dispatch_ns,ple_ns,ple_bytes,ple_requests;
 #if STATE_HAS_PLE
  struct strata_ple_instance ple;
 #endif
@@ -41,21 +42,23 @@ static int strata_window_host(void *opaque)
 {
  struct strata_window_instance *i=opaque;
  for(unsigned layer=0;layer<48;layer++){
-  u64 deadline=ktime_get_ns()+20ULL*NSEC_PER_SEC;
+  u64 waiting=ktime_get_ns(),deadline=waiting+20ULL*NSEC_PER_SEC;
   i->want=layer+1;
   while(READ_ONCE(*i->seq)<i->want && !kthread_should_stop() && ktime_get_ns()<deadline){usleep_range(50,100);}
   if(kthread_should_stop() || READ_ONCE(*i->seq)<i->want){i->result=-ETIMEDOUT;break;}
-  dma_rmb();
+  i->cpu_wait_ns+=ktime_get_ns()-waiting;dma_rmb();
   struct mos_strata_dispatch_plan plan={};
   strata_window_plan_bind(&plan,i->plan,layer);plan.owner=i;
   plan.publish=strata_window_publish;plan.fetch_complete=strata_window_fetch;
+  u64 computing=ktime_get_ns();
   i->result=mos_strata_dispatch_kernel_plan(i->cpu,layer,i->input,i->ids,STRATA_WINDOW_ROWS,10,i->output,&plan);
+  i->cpu_dispatch_ns+=ktime_get_ns()-computing;
   if(i->result)break;
   if(READ_ONCE(*i->a)!=i->want || READ_ONCE(*i->b)!=i->want){i->result=-EILSEQ;break;}
 #if STATE_HAS_PLE
   /* Verifier::run gathers PLE after publishing layer-zero A/B and before
    * releasing its CPU-completion flag. Existing GPU work can overlap I/O. */
-  if(!layer){i->result=strata_ple_gather(&i->ple);if(i->result)break;}
+  if(!layer){u64 begin=ktime_get_ns();i->result=strata_ple_gather(&i->ple);i->ple_ns+=ktime_get_ns()-begin;i->ple_bytes+=i->ple.read_bytes;i->ple_requests+=i->ple.read_requests;if(i->result)break;}
 #endif
   wmb();WRITE_ONCE(*i->flag,i->want);i->served++;
  }
@@ -91,6 +94,7 @@ static bool strata_window_complete(void)
 }
 static NV_STATUS strata_native_request(struct l1_context *context,const u32 *prompt,unsigned prompt_count,unsigned output_count,int (*emit)(void *,u32),void *opaque)
 {
+ u64 request_begin=ktime_get_ns(),graph_ns=0;
  struct strata_window_instance i={};void *source=NULL;const void *p=NULL;
  static unsigned puts[ARRAY_SIZE(strata_window_channels)];unsigned matched=0;
  unsigned rounds=1;
@@ -110,6 +114,10 @@ static NV_STATUS strata_native_request(struct l1_context *context,const u32 *pro
  STRATA_WINDOW_CPU(input,INPUT,STRATA_WINDOW_ROWS*2560*4);STRATA_WINDOW_CPU(ids,IDS,STRATA_WINDOW_ROWS*10*4);
  STRATA_WINDOW_CPU(output,OUTPUT,STRATA_WINDOW_ROWS*10*2560*4);STRATA_WINDOW_CPU(plan,PLAN,STRATA_WINDOW_PLAN_BYTES);
 #undef STRATA_WINDOW_CPU
+ /* The serial transport calls only after the prior graph drained and its
+  * CPU threads joined. The production per-window handshake starts at zero;
+  * these counters may equal the initial snapshot yet change during a request. */
+ if(STATE_HAS_TCP){WRITE_ONCE(*i.seq,0);WRITE_ONCE(*i.flag,0);WRITE_ONCE(*i.a,0);WRITE_ONCE(*i.b,0);wmb();}
  if(READ_ONCE(*i.seq) || READ_ONCE(*i.flag) || READ_ONCE(*i.a) || READ_ONCE(*i.b)){ret=-EILSEQ;goto out;}
  ret=mos_strata_dispatch_kernel_start(&i.tiers,&i.cpu);if(ret)goto out;
 #if STATE_HAS_PLE
@@ -140,6 +148,7 @@ static NV_STATUS strata_native_request(struct l1_context *context,const u32 *pro
   if(ret)goto out;
   if(round || STATE_HAS_FULL_PROMPT){ret=strata_ple_prepare(&i.ple);if(ret)goto out;}
 #endif
+ u64 graph_begin=ktime_get_ns();
  for(unsigned n=0;n<ARRAY_SIZE(strata_window_submissions);n++){
   const struct strata_window_submission *s=&strata_window_submissions[n];
   if(round && s->setup)continue;
@@ -174,6 +183,7 @@ static NV_STATUS strata_native_request(struct l1_context *context,const u32 *pro
    pr_err("STRATA_WINDOW_WAIT setup=%u report=%u expected=%u seq=%u served=%u A=%u B=%u CPU=%u\n",s->setup,readl(completion),s->expected,READ_ONCE(*i.seq),i.served,READ_ONCE(*i.a),READ_ONCE(*i.b),READ_ONCE(*i.flag));ret=-ETIMEDOUT;goto out;
   }
  }
+ graph_ns+=ktime_get_ns()-graph_begin;
  drained=strata_window_complete();
  if(!wait_for_completion_timeout(&i.done,msecs_to_jiffies(1000)) || i.result || i.served!=48){ret=i.result?i.result:-EILSEQ;goto out;}
  for(unsigned n=0;n<STRATA_WINDOW_ROWS && !round && !STATE_HAS_FULL_PROMPT;n++){
@@ -215,6 +225,7 @@ out:
 #endif
  mos_strata_dispatch_kernel_stop(i.cpu);mos_strata_tier_unbind(&i.tiers);kvfree(i.residency);
  if(source)memunmap(source);
+ pr_info("STRATA_REQUEST_COST total_ns=%llu graph_wall_ns=%llu cpu_wait_ns=%llu cpu_dispatch_wall_ns=%llu ple_wall_ns=%llu disk_bytes=%llu disk_requests=%llu GPU_active_ns=unmeasured overlap=1\n",ktime_get_ns()-request_begin,graph_ns,i.cpu_wait_ns,i.cpu_dispatch_ns,i.ple_ns,i.ple_bytes,i.ple_requests);
  pr_info("STRATA_NATIVE_WINDOW result=%d layers=%u verify_ids=%u/%u graph_drained=%u cpl=0 mm=none fixed_PLE=%u ple_disk=%u no_full_prefill=%u no_TCP=%u no_full_request_gate=%u\n",ret,i.served,matched,STATE_HAS_FULL_PROMPT?0:STRATA_WINDOW_ROWS,drained,!STATE_HAS_PLE,STATE_HAS_PLE,!STATE_HAS_FULL_PROMPT,!STATE_HAS_TCP,!STATE_HAS_FULL_PROMPT);
  return ret?NV_ERR_INVALID_DATA:NV_OK;
 }
