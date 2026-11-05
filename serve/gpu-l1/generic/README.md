@@ -212,9 +212,10 @@ inputs are written after plan activation, before publication.
 
 Completion candidates in retained QMD pools must belong to the submitted
 entry. Family compilation follows the original QMD-v5 dependency pointers
-from captured shaderless graph roots and keeps their observed release fields,
-as well as releases from explicitly uploaded QMDs. Scope must agree across
-both worker captures. It rejects an unsupported graph entry rather than
+from captured shaderless or direct-schedule graph roots and keeps their
+observed release fields, as well as releases from explicitly uploaded QMDs.
+Scope follows the submitted entry version; counter values cover both worker
+captures. It rejects an unsupported graph entry rather than
 guessing which retained descriptor executes. This does not generate packets
 or change QMDs, kernels, dependency links or runtime polling deadlines.
 

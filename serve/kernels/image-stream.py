@@ -124,9 +124,9 @@ def graph_completions(image):
 def rooted_completions(image,streams,contracts,state_reader,decoder):
     """Qualify retained descriptors by captured entry points, not pool contents.
 
-    Production CUDA graphs enter through a shaderless QMD with dependency
-    pointers. Follow its original QMD-v5 links (clcec0qmd.h), without changing
-    bytes or building a new graph. Other explicitly uploaded QMDs retain their
+    Observed CUDA graphs enter through a shaderless bootstrap or a kernel
+    with a direct QMD_SCHEDULE/INVALIDATE_COPY_SCHEDULE link. Follow its
+    original QMD-v5 links (clcec0qmd.h), without changing any bytes. Other explicitly uploaded QMDs retain their
     own release fences. A later, unsubmitted helper in CUDA's retained pool is
     not a completion fence for this graph merely because its counter changes.
     """
@@ -139,7 +139,8 @@ def rooted_completions(image,streams,contracts,state_reader,decoder):
             for entry in s['entries']:
                 for _,qmd,address in decoder.find_qmd(bytes.fromhex(entry['bytes']),any_geometry=True):
                     inline.add(address)
-                    if bits(qmd,1076,1024)==0 and any(bits(qmd,336+i*8,336+i*8)for i in range(2)):
+                    links=[bits(qmd,339+i*8,337+i*8)for i in range(2)if bits(qmd,336+i*8,336+i*8)]
+                    if links and(bits(qmd,1076,1024)==0 or any(action in(1,3)for action in links)):
                         roots.append((address,qmd))
         after=phase[:-6]+'after'if phase.endswith('-before')else phase.split('-g',1)[0]+'-sampled'
         state=next(s for s in image['checkpoints']if s['label']==after)
@@ -160,7 +161,7 @@ def rooted_completions(image,streams,contracts,state_reader,decoder):
         for c in contract['observations']:
             if c['phase']not in scopes:continue
             inline,reached,has_root=scopes[c['phase']]
-            assert has_root or contract['qmd']in inline,('Need an observed shaderless graph entry',c['phase'])
+            assert has_root or contract['qmd']in inline,('Need an observed graph chain entry',c['phase'])
             keep.append(contract['qmd']in inline or contract['qmd']in reached)
         assert keep and len(set(keep))==1,('Graph scope differs across captured requests',contract)
         if keep[0]:selected.append(contract)

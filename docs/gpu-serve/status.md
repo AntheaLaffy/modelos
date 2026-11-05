@@ -111,9 +111,10 @@ for all other state. The fresh capture passes its original-worker builder gate
 (12 scoped tokens, BF16 B1, guest-loopback ID HTTP/SSE, no tokenizer), but the
 suspect counter already changes before observer DMA. DMA is not its cause.
 Tracing captured QMD-v5 dependency pointers places the suspect descriptor
-outside the submitted shaderless graph entry's DAG, while the retained graph
+outside the submitted graph entry's DAG, while the retained graph
 terminal is inside it. Family compilation now qualifies retained completion
-candidates by those entry points across both captured requests; explicitly
+candidates by those submitted entry points, with counter observations from
+both captured requests; explicitly
 uploaded QMDs retain their own release checks. It copies no new descriptor,
 changes no GPU program and does not extend the runtime deadline. The QMD-v5
 release-enable decoder also uses bit 288; bit 1856 is the unrelated CB0-valid
