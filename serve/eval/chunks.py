@@ -74,6 +74,40 @@ def fixture(job,text_reference=None,focus="all"):
                 family_cases=[*data.get('family_cases',[]),*extra])
     save(config/'requests.json',data)
 
+def cleanup_capture(job,failed):
+    """Leave one packed output, not a large recorder spool or build copies.
+
+    Run only after the guest and compiler have exited. Every candidate is
+    checked against the operator's repository and running-process guards.
+    The existing producer itself is the only allowed process using this job.
+    """
+    paths=[job/'init.cpio.gz',job/'recorder-build',job/'tmp',job/'home']
+    paths+=list((job/'record').glob('events-*.bin'))
+    if failed:paths.append(job/'image')
+    deleted=[];kept=[];total=0
+    repository='/workspaces/repository'
+    cited_job=subprocess.run(['git','-C',repository,'grep','-F',str(job),'origin/main'],capture_output=True,text=True)
+    if cited_job.returncode not in[0,1]:raise RuntimeError(cited_job.stderr)
+    active_job=subprocess.run(['pgrep','-af',str(job)],capture_output=True,text=True)
+    if active_job.returncode not in[0,1]:raise RuntimeError(active_job.stderr)
+    others=[line for line in active_job.stdout.splitlines()if int(line.split(None,1)[0])!=os.getpid()]
+    if cited_job.returncode==0 or others:
+        return dict(freed_bytes=0,deleted=[],retained=[dict(path=str(job),reason='repository citation'if cited_job.returncode==0 else'active process')])
+    for path in paths:
+        if not path.exists()and not path.is_symlink():continue
+        cited=subprocess.run(['git','-C',repository,'grep','-F',str(path),'origin/main'],capture_output=True,text=True)
+        if cited.returncode not in[0,1]:raise RuntimeError(cited.stderr)
+        used=subprocess.run(['pgrep','-af',str(path)],capture_output=True,text=True)
+        if used.returncode not in[0,1]:raise RuntimeError(used.stderr)
+        others=[line for line in used.stdout.splitlines()if int(line.split(None,1)[0])!=os.getpid()]
+        if cited.returncode==0 or others:
+            kept.append(dict(path=str(path),reason='repository citation'if cited.returncode==0 else'active process'));continue
+        size=int(subprocess.check_output(['du','-sx','-B1',str(path)],text=True).split()[0])
+        if path.is_dir()and not path.is_symlink():shutil.rmtree(path)
+        else:path.unlink()
+        total+=size;deleted.append(str(path))
+    return dict(freed_bytes=total,deleted=deleted,retained=kept)
+
 def execute(job):
     result=dict(pass_=False,diagnostic=True,stage='guest startup',boundary='Builder diagnostic: Qwen3-0.6B BF16, accepted SGLang 0.5.23 kernels, guest-loopback HTTP/SSE TCP with input IDs, no tokenizer, original-worker output ID gate; no service throughput claim')
     try:
@@ -115,8 +149,21 @@ def execute(job):
         result.update(pass_=True,stage='production chunks captured; runtime integration pending',
                       programs=len(programs),prefix_programs=len(prefix),required=required,
                       gate_tokens=gate_tokens)
-    except BaseException as error:result.update(error=repr(error),traceback=traceback.format_exc())
-    finally:save(job/'done.json',result)
+        # The GPU lock is already released. Convert the large recorder spool
+        # to the self-contained opaque payload needed by CPU runtime rebuilds;
+        # keep the worker vectors and program metadata, not another raw copy.
+        result['stage']='CPU packing of qualified source programs';save(job/'progress.json',result)
+        with(job/'compile.log').open('w')as log:
+            subprocess.run([PYTHON,str(REPO/'serve/gpu-l1/generic/compile.py'),str(record),str(job/'image')],
+                           env=dict(os.environ,TMPDIR=str(job/'tmp')),stdout=log,stderr=subprocess.STDOUT,check=True)
+        packed=json.loads((job/'image/family.json').read_text())
+        assert (job/'image/memory.bin').stat().st_size==packed['payload_bytes'],'Incomplete packed image'
+        result.update(image=str(job/'image'),stage='source gate and CPU pack complete; native integration pending')
+    except BaseException as error:result.update(pass_=False,error=repr(error),traceback=traceback.format_exc())
+    finally:
+        try:result['cleanup']=cleanup_capture(job,not result['pass_'])
+        except BaseException as error:result.update(pass_=False,cleanup_error=repr(error))
+        save(job/'done.json',result)
     return 0 if result['pass_']else 1
 
 def submit(args):

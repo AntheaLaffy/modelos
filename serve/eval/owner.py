@@ -103,7 +103,7 @@ def submit(args):
   if shapes:assert all(len(s)==3 and min(s)>0 for s in shapes)
   if args.probe_logits is not None:assert args.binding_probe and 0<args.probe_logits<(1<<64)-(1<<32),'Logits VA requires the opt-in binding diagnostic'
   if args.probe_words:assert args.binding_probe and len(args.probe_words)<=16 and all(0<x<(1<<64)-4 and x%4==0 for x in args.probe_words),'GPU word reads require the bounded binding diagnostic'
-  assert args.prefix_tokens==0 or(args.closed_only and shapes==[[128,128,1],[512,128,1]]and args.prefix_tokens==128),'Prefix capability diagnostic needs the independently qualified B1 chunk shapes'
+  assert args.prefix_tokens==0 or(args.prefix_tokens in[128,1024]and shapes and[(512 if args.prefix_tokens==128 else 1088),128,1]in shapes),'Prefix diagnostic needs its independently qualified complete B1 suffix shape'
   assert 0<=args.prefill_gap_us<=10000,'Diagnostic prefill gap must be bounded'
   if args.text_reference:
    assert not args.source_oracle,'Choose an existing independent reference or acquire one'

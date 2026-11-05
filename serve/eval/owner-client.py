@@ -56,16 +56,22 @@ try:
  if cfg.get('prefix_tokens'):
   # A real text request populates the precharged immutable KV bank. Repeated
   # requests must skip exactly that prefix while retaining the complete
-  # independent worker vectors. Different source inputs and flushes must miss.
-  result['prefix']=[];long_cases=cases[(512,128,1)];assert len(long_cases)>=2
-  assert long_cases[0]['input_ids'][:128]!=long_cases[1]['input_ids'][:128]
-  for label,case,flush,hit in [('miss-A',long_cases[0],True,False),('hit-A',long_cases[0],False,True),('miss-B',long_cases[1],False,False),('hit-B',long_cases[1],False,True),('flush-B',long_cases[1],True,False)]:
+  # independent worker vectors. Exact shared prefixes hit across distinct
+  # suffixes; different prefixes and explicit flushes must miss.
+  prefix_tokens=cfg['prefix_tokens'];long_length=512 if prefix_tokens==128 else 1088
+  result['prefix']=[];result['prefix_tokens']=prefix_tokens;long_cases=cases[(long_length,128,1)];assert len(long_cases)>=2
+  same_prefix=long_cases[0]['input_ids'][:prefix_tokens]==long_cases[1]['input_ids'][:prefix_tokens]
+  assert same_prefix==(prefix_tokens==1024)
+  assert long_cases[0]['input_ids']!=long_cases[1]['input_ids']
+  sequence=[('miss-A',long_cases[0],True,False),('hit-A',long_cases[0],False,True)]
+  sequence+=([('shared-B',long_cases[1],False,True),('flush-B',long_cases[1],True,False),('shared-A',long_cases[0],False,True)]if same_prefix else[('miss-B',long_cases[1],False,False),('hit-B',long_cases[1],False,True),('flush-B',long_cases[1],True,False)])
+  for label,case,flush,hit in sequence:
    before=drain()
    if flush:requests.post(base+'/flush_cache',timeout=30).raise_for_status()
-   row,_=measure(base,[case],512,128,job/'prefix.jsonl','M1-prefix-'+label,cache_policy='preflushed')
+   row,_=measure(base,[case],long_length,128,job/'prefix.jsonl','M1-prefix-'+label,cache_policy='preflushed')
    after=drain();hits=after['prefix_hits']-before['prefix_hits'];publishes=after['prefix_publishes']-before['prefix_publishes']
    assert hits==int(hit)and publishes==int(not hit),(label,before,after)
-   assert after['prefix_skipped_tokens']-before['prefix_skipped_tokens']==128*int(hit)
+   assert after['prefix_skipped_tokens']-before['prefix_skipped_tokens']==prefix_tokens*int(hit)
    result['gate_tokens']+=128
    result['prefix'].append(dict(case=label,hits=hits,publishes=publishes,ttft_ms=row['last_ttft']*1000,latency_s=row['latency'],exact_tokens=128))
   # Disconnect a cache reader, invalidate lookup, then require an unrelated
@@ -79,7 +85,7 @@ try:
     if len(got)>=4:break
   assert 4<=len(got)<128 and got==case['output_ids'][:len(got)],'Cancelled cached reader differs from worker'
   drain();requests.post(base+'/flush_cache',timeout=30).raise_for_status()
-  measure(base,[long_cases[0]],512,128,job/'prefix.jsonl','M1-prefix-survivor',cache_policy='preflushed')
+  measure(base,[long_cases[0]],long_length,128,job/'prefix.jsonl','M1-prefix-survivor',cache_policy='preflushed')
   result['gate_tokens']+=128;result['prefix_cancelled_tokens']=len(got)
  if not cfg.get('closed_only'):
   # Functional cancellation uses the pre-existing cross-bucket worker fixtures,

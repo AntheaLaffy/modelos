@@ -344,3 +344,11 @@ readers defer replacement; cancellation releases their bank only after the GPU
 fence. Scope and exact tokens name the key. `/flush_cache` invalidates lookup,
 without invalidating an outstanding reader's KV. This is a bounded single-entry
 cache, not a radix tree. It remains opt-in pending its complete text gate.
+
+`serve/eval/chunks.py` packs a qualified source capture to its `image/` output
+with the GPU lock released. It then removes its recorder spool and temporary
+builds, checking repository references and active processes before each
+removal. The packed opaque payload, worker token/text vectors and program
+metadata are retained. CPU runtime rebuilds consume that payload; changing the
+GPU image compiler requires a fresh recording after the spool is retired.
+Failed captures retire their unqualified raw data and incomplete output too.
