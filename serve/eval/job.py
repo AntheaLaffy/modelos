@@ -274,9 +274,13 @@ def guest(root, side, cold=False):
         r["error"] = repr(error)
     finally:
         if not cpu:
-            r["vendor_after"] = hex(vendor())
-            if r["vendor_after"] == "0xffff":
-                STOP.write_text("ModelOS real vendor ffff; last guest " + str(root) + "\n")
+            try:
+                r["vendor_after"] = hex(vendor())
+                if r["vendor_after"] == "0xffff":
+                    STOP.write_text("ModelOS real vendor ffff; last guest " + str(root) + "\n")
+                    r["pass_"] = False
+            except OSError as error:
+                r.update(pass_=False, vendor_error=repr(error))
         save(root / "done.json", r)
     return r
 
@@ -314,7 +318,7 @@ def run(job):
                         side,
                     ]
                     if side != "cpu":
-                        command = ["flock", "/workspaces/gpu.lock", *command]
+                        command = ["flock", "--no-fork", "/workspaces/gpu.lock", *command]
                     with subprocess.Popen(command) as child:
                         try:
                             code = child.wait()
@@ -400,6 +404,7 @@ def submit(job, suite, wait=False, *, build_dir=BUILD, config=None, loss=0):
             if config is None:
                 raise ValueError("perf requires --config MANIFEST; see docs/test-plan.md")
             inputs["perf"] = json.loads(config.read_text())
+        inputs["framework_commit"] = r["repo_commit"]
         save(job / "inputs.json", inputs)
         source = job / "source"
         names = [
@@ -419,6 +424,8 @@ def submit(job, suite, wait=False, *, build_dir=BUILD, config=None, loss=0):
             dest = source / name
             dest.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(REPO / name, dest)
+        inputs["source_sha256"] = {name: digest(source / name) for name in names}
+        save(job / "inputs.json", inputs)
         env = dict(
             os.environ,
             MODELOS_SOURCE_COMMIT=r["repo_commit"],

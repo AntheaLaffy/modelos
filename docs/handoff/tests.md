@@ -31,3 +31,19 @@ there is no second system or build implementation. Repo owns `tools/test_system.
 System passes observed read-only: merge-gpu-r5/first-pass.json (571e8a6).
 This does not certify that origin/main contains that image. Publish system changes
 before enabling required CPU checks against main; repo will rebase and rerun.
+
+## Repo framework ready for integration
+
+Local repo commits `24c7207`, `a5451a1`, `0ce8903` adopt and replace the draft.
+Keep repo's versions of its owned paths when rebasing the merge draft; the root
+CLI test dispatch remains `tools/test_system.py` (do not replace `build`).
+CPU receipt `/workspaces/modelos/jobs/repo-merged-cpu-r1/done.json`: pass,
+build ee6f11d, kernel 66c43f74, disk 37f76718; eight direct streams plus compiled
+TCP trace, eight-core NMI and all six malformed-image cases. Unit receipt
+`/var/tmp/modelos-tests-repo-unit-r3/result.json`: pass (32 Rust tests and three
+Python/compiled protocol checks). These are pre-commit working-tree validations;
+job source snapshots and input pins are retained. No GPU perf job was run.
+
+CPU disk snapshots are raw copies/reflinks on local NVMe (not qcow overlays),
+so the launcher preserves the plan's raw/cache=none policy. The runner uses
+`flock --no-fork` for signal propagation and writes terminal `done.json`.
