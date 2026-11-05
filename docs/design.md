@@ -119,7 +119,11 @@ a real OS result would have to reduce GPU time. That was tried and it does not m
 with identical kernels the common backend clock reads 1.5913 / 1.5917 ms/step at B16 and 2.6465 / 2.6493 at
 B64, and largest pages, reverse allocation, pitch kind, compression, WFI preemption with a 100 ms timeslice,
 and the ring-0 gateway and tokenizer leave B64 between 22.9k and 23.2k tok/s against 23.1k on Linux. Warm
-decode throughput on this design is closed: Linux minus user mode does not win there. The next axes are tail latency and goodput under an
+decode on these knobs does not move, and Linux minus user mode does not win there, but decode is not closed (quote 86). GPU time above the
+read floor at 1704.9 GB/s is 0.64 to 0.67 ms/step from B1 to B16 and 1.09 at B64, 39% to 48% of the step, against 1% to 6% outside the GPU.
+That is the largest gap, nearly constant across batch size, so it looks like a per-step fixed cost and not data-dependent, and it is unexplained.
+The `gpu` lane finds out why and optimizes the captured program: cache maintenance in QMDs, fewer and longer kernels, overlap, read order,
+Mirage. Reaching the operator's 2x needs about 1.8x on GPU time. Other axes are tail latency and goodput under an
 SLO, cold start, and the offload scene, where time outside the GPU is larger.
 
 Cold start to the first token over text HTTP (128/1, three fresh guests, [table](gpu-serve/COLD.md)) is 10.13 s
@@ -142,13 +146,10 @@ Capacity (`d700874`, 32768 MiB, RM initialized, before the first model allocatio
 1.08 GiB less, and allocatable VRAM is equal at 32202.06 MiB, so Linux's refusal at 27.69 GiB may be a configuration
 limit. First ModelOS offload numbers: 2.445 and 2.467 tok/s at 128/128 C1 and C4, about 98% below Linux, serial with no MTP.
 
-**Candidate thesis (quote 83), not yet settled.** Removing abstractions is an old argument (Exokernel, 1995), so that alone is not the
-contribution, and the costs are not uniform. Layer by layer at the one boundary: the engine's Python scheduling costs 0.78 to 1.23
-ms/step against 0.005 to 0.016 in Rust on Linux; graph rebuild costs tens of seconds at startup; the kernel costs nothing measurable on
-warm decode, because GPU submission already bypasses it; and removing it has so far made idle-to-first-token worse, 21.30 against
-3.53 ms. The sharper claim: these layers are late-binding machinery, and for a fixed model their results stop changing after one run,
-so the stack can be partially evaluated away once. What stays dynamic at run time (requests, routing, residency, lifetimes) defines
-the new abstractions. This predicts parity on the hot path and large differences in lifecycle, which is what has been measured.
+**Layer costs so far, not a thesis (quote 86).** The engine's Python scheduling costs 0.78 to 1.23 ms/step against 0.005 to 0.016 in Rust on
+Linux; graph rebuild costs tens of seconds at startup; the kernel costs nothing measurable on warm decode; removing it has so far made
+idle-to-first-token worse, 21.30 against 3.53 ms. A thesis drawn from these was withdrawn as premature: optimization comes first, and the
+story follows what it reaches. Running the stack once as a compiler is the means of migration (quote 61), not the point of the work.
 
 **The tie does not test a different OS (quote 84).** ModelOS today is Linux minus user mode: the same scheduler, softirq, kernel TCP, slab
 and RM (section 5). In the default service the HTTP, tokenizer and detokenizer run in a gateway outside the guest on both sides, and
