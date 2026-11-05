@@ -120,8 +120,11 @@ with identical kernels the common backend clock reads 1.5913 / 1.5917 ms/step at
 B64, and largest pages, reverse allocation, pitch kind, compression, WFI preemption with a 100 ms timeslice,
 and the ring-0 gateway and tokenizer leave B64 between 22.9k and 23.2k tok/s against 23.1k on Linux. Warm
 decode on these knobs does not move, and Linux minus user mode does not win there, but decode is not closed (quote 86). GPU time above the
-read floor at 1704.9 GB/s is 0.64 to 0.67 ms/step from B1 to B16 and 1.09 at B64, 39% to 48% of the step, against 1% to 6% outside the GPU.
-That is the largest gap, nearly constant across batch size, so it looks like a per-step fixed cost and not data-dependent, and it is unexplained.
+read floor at 1704.9 GB/s is 0.64 to 0.67 ms/step from B1 to B16 and 1.09 at B64, 39% to 48% of the step, against 1% to 6% outside the GPU. That
+last range is the Rust service at 128/128 in closed loop only (quote 88). SGLang's CPU stack leaves its decode step unchanged, because it overlaps
+(1.274 against 1.287 ms native at B1), but costs about 15 ms per request; outside prefill is 46% to 87% of a short request on SGLang and 19% to 37% on
+the Rust service. Under open-loop load SGLang is unmeasured. libcuda costs 0.003 to 0.004 ms/step on the CPU in graph mode; its GPU-side work, which
+ModelOS copies unchanged, is uncounted and may sit inside the gap. That is the largest gap, nearly constant across batch size, so it looks like a per-step fixed cost and not data-dependent, and it is unexplained.
 The `gpu` lane finds out why and optimizes the captured program: cache maintenance in QMDs, fewer and longer kernels, overlap, read order,
 Mirage. Reaching the operator's 2x needs about 1.8x on GPU time. Other axes are tail latency and goodput under an
 SLO, cold start, and the offload scene, where time outside the GPU is larger.
@@ -164,6 +167,13 @@ scheduling, memory management, networking or lifecycle (quote 85), so what prior
 cite the best on-top version and record what it needed, what it still pays and what stopped it, and which part would have to change:
 closed libcuda, driver ABI, kernel, or process lifetime. tinygrad's user-space driver is not a counterexample to this, since it
 discards the vendor stack; it only questions whether ring 0 is required. Counterexamples where on top was easy, such as Prism, are reported.
+
+**Baselines and what counts (quote 88).** Target: stock SGLang 0.5.23 at the one boundary, with the graph limit raised at B64 because its default is 3x
+slower there and stock can use the same setting; vLLM and TensorRT-LLM to be added. OS control: the same kernels and Rust service on Linux, which is our
+own construction and already contains much of the project's work, so it attributes gains and is not what users run. A result counts as a contribution
+only if it is measured end to end against the best production baseline, that baseline cannot get it by a setting or a rewrite of its own layer, it follows
+from a design reason that can be stated, and it holds beyond one model and shape. Kernel flags, a Python-to-Rust rewrite and fixes to our own regressions
+do not count on their own.
 
 **How to show necessity (quote 82).** "Impossible on Linux" is probably not provable: tinygrad's PCI backend drives NVIDIA GPUs from
 user space. So measure attribution. One Image on four layers: Linux with libcuda; Linux without libcuda through RM ioctls; the
