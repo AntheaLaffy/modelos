@@ -20,6 +20,7 @@ static u64 serial,used,dropped;
 static bool frozen,ready;
 static bool after_boot_snapshot,have_fb;
 static u64 queue_physical;
+static u64 post_boot_high;
 struct m3_record {u64 serial,time,address;u32 kind,bytes;};
 void __init modelos_m3_reserve(void)
 {
@@ -115,6 +116,12 @@ void modelos_m3_cpu_write(void *p,unsigned long long bytes)
   if(base&&address>=base&&address-base<mappings[i].size){size=min_t(u64,bytes,mappings[i].size-(address-base));fb=mappings[i].framebuffer;break;}
  }
  spin_unlock_irqrestore(&tape_lock,f);
+ if(!size&&READ_ONCE(after_boot_snapshot)){
+  /* Some kernel DMA users take the fixed page allocation directly, without
+   * a memdescMap registration. Capture their CPU stores too. */
+  u64 pa=mapped_physical(p);
+  if(pa>=M3_HIGH_BASE&&pa-M3_HIGH_BASE<M3_HIGH_SIZE)size=min_t(u64,bytes,M3_HIGH_SIZE-(pa-M3_HIGH_BASE));
+ }
  if(!size||(!fb&&!READ_ONCE(after_boot_snapshot)))return;
  for(u64 off=0;off<size;){
   u64 pa=mapped_physical((char*)p+off),n=min_t(u64,size-off,PAGE_SIZE-offset_in_page((char*)p+off));
@@ -139,4 +146,15 @@ void modelos_m3_snapshot(const char*label)
  for(unsigned i=0;i<ARRAY_SIZE(ranges);i++)for(u64 off=0;off<ranges[i][1];off+=65536)
   l2_record(15,ranges[i][0]+off,__va(ranges[i][0]+off),min_t(u64,65536,ranges[i][1]-off));
  WRITE_ONCE(after_boot_snapshot,true);
+ WRITE_ONCE(post_boot_high,M3_HIGH_BASE+READ_ONCE(high_used));
+}
+void modelos_m3_snapshot_inputs(void)
+{
+ u64 start=READ_ONCE(post_boot_high),end=M3_HIGH_BASE+READ_ONCE(high_used);
+ if(!start||start>end)return;
+ /* Earlier firmware and GSP log/ring buffers precede this boundary. These
+  * new DMA buffers contain GR inputs and CPU-built tables, including direct
+  * structure assignments that do not use MEM_WR/portMemCopy. At replay only
+  * bytes identical in both producer boots are admitted. No cubin has run. */
+ for(u64 pa=start;pa<end;pa+=65536)l2_record(22,pa,__va(pa),min_t(u64,65536,end-pa));
 }

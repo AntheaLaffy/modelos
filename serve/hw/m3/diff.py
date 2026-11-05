@@ -6,7 +6,7 @@ HEADER=struct.Struct('<QQQII')
 RANGES=[(0x40000000,512<<20),(0x400000000,2<<30)]
 def owned(pa):return any(base<=pa<base+size for base,size in RANGES)
 def load(path):
- counts=collections.Counter();alloc=[];rpc=[];mmio=[];markers=[];pages=[];snapshots=[];frames=[];resources=[];previous=0;cpu_write_bytes=0;sha=hashlib.sha256()
+ counts=collections.Counter();alloc=[];rpc=[];mmio=[];markers=[];pages=[];snapshots=[];frames=[];resources=[];previous=0;cpu_write_bytes=0;input_snapshot_bytes=0;sha=hashlib.sha256()
  with path.open('rb')as f:
   while True:
    h=f.read(HEADER.size)
@@ -25,7 +25,8 @@ def load(path):
    elif kind==16:frames.append((address,data))
    elif kind==18:resources.append(list(struct.unpack('<24Q',data)))
    elif kind==20:cpu_write_bytes+=size
- return dict(bytes=path.stat().st_size,sha256=sha.hexdigest(),records=previous,kinds=dict(counts),alloc=alloc,rpc=rpc,mmio=mmio,markers=markers,physical_pages=len(pages),outside_arena_pages=sorted(set(x for x in pages if not owned(x))),boot_ram_chunks=snapshots,frames=frames,resources=resources,cpu_write_bytes=cpu_write_bytes)
+   elif kind==22:input_snapshot_bytes+=size
+ return dict(bytes=path.stat().st_size,sha256=sha.hexdigest(),records=previous,kinds=dict(counts),alloc=alloc,rpc=rpc,mmio=mmio,markers=markers,physical_pages=len(pages),outside_arena_pages=sorted(set(x for x in pages if not owned(x))),boot_ram_chunks=snapshots,frames=frames,resources=resources,cpu_write_bytes=cpu_write_bytes,input_snapshot_bytes=input_snapshot_bytes)
 def main():
  p=argparse.ArgumentParser();p.add_argument('left',type=Path);p.add_argument('right',type=Path);p.add_argument('--output',type=Path,required=True);a=p.parse_args();x,y=load(a.left),load(a.right)
  summary={};hidden={'alloc','rpc','mmio','boot_ram_chunks','frames'}

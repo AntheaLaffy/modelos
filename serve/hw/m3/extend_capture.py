@@ -28,6 +28,17 @@ extern void l2_mmio_exit(unsigned long);
         l2_mmio_exit(irqflags);
     }}''')
   p.write_text(s)
+ p=nv/'src/nvidia/src/kernel/gpu/gsp/message_queue_cpu.c';s=p.read_text()
+ if 'M3 GR input boundary'not in s:
+  s='extern void modelos_m3_snapshot_inputs(void);\n'+s
+  anchor='    l2_record(16, nvdmType, pCQE, nElements * pMQI->queueElementSizeMin);';assert s.count(anchor)==1
+  s=s.replace(anchor,'''    /* M3 GR input boundary: before firmware consumes new channel contexts. */
+    if (nvdmType == NVDM_TYPE_RM_RPC) {
+        const NvU32 *m3_rpc = gspMsgQueueGetRpcMessageHeader(pMQI, pCQE);
+        if (m3_rpc[3] == 0x67 && (m3_rpc[11] == 0xce97 || m3_rpc[11] == 0x902d || m3_rpc[11] == 0xcec0))
+            modelos_m3_snapshot_inputs();
+    }
+'''+anchor);p.write_text(s)
  p=linux/'init/modelos_l1/replay.c';s=p.read_text()
  if 'M3 direct-submit resources'not in s:
   s='#include <linux/vmalloc.h>\n'+s
