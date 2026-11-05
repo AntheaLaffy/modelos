@@ -1,5 +1,7 @@
 # Public Linux checkpoint control
 
+**Historical diagnostics.** These measurements predate the frozen plan-v2 setup and quiet-host protocol. They guide work and must all be rerun through `serve/eval/guest.py`; they are not final evaluation tables.
+
 Qwen3-0.6B BF16; the same tuned production kernels and Rust/Linux control
 library used in COLD.md. B1 128/1, text HTTP/SSE TCP including tokenizer and
 detokenizer; the first token is gated against the independent original worker.

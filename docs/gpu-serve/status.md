@@ -306,4 +306,4 @@ further GPU jobs queued.
 The newer [public checkpoint control](CHECKPOINT.md) is in progress. The original
 Linux process is rejected by CRIU at an io_uring mapping; the documented guest
 I/O compatibility setting is being tried with the same kernels and Rust service.
-No snapshot-matched Linux cold-start number exists yet.
+A historical public CUDA/CRIU Linux restore control now exists (22.026 s, BF16 B1 128/1 text TCP, three exact first-token gates; see CHECKPOINT.md). It restores a larger live process tree and does not isolate the OS. Plan-v2 production comparisons and lifecycle rows must all be rerun.

@@ -1,5 +1,7 @@
 # Open-loop text tails
 
+**Historical diagnostics.** These measurements predate the frozen plan-v2 setup and quiet-host protocol. They guide work and must all be rerun through `serve/eval/guest.py`; they are not final evaluation tables.
+
 Qwen3-0.6B BF16, the same captured tuned SGLang kernels and Rust objects.
 SGLang's native async client sends text over HTTP/SSE TCP, including server
 tokenization/detokenization; warm engine, cold restore excluded. Adaptive
@@ -50,11 +52,32 @@ has zero mismatches. Inspection finds a text-owner lifetime error: terminal
 serialization frees a slot, then HTTP cleanup frees that same numeric ID
 a second time after a new owner may have reused it. The actual production
 text library reproduces that interleaving with one slot. Slot release now
-belongs only to HTTP cleanup. The same fix is being qualified on both systems;
-no response-based corpus exclusion is added.
+belongs only to HTTP cleanup. The same fix passes on both systems; no response-based corpus exclusion is added.
 
 The next paired run also uses existing service/GPU/gateway counters for isolated
 128/1 requests after five-second idle intervals. Ten samples each with and
 without a preceding CPU-only HTTP GET distinguish the host wake path from the
 backend; an immediately warm request supplies a paired comparison. These
 instrumented first-token probes have a separate 1/1 gate, not a 128-token gate.
+
+The repaired legacy run completes all three traces at each rate/shape with zero
+exact mismatches on either engine. The first part ran before the 01:45 UTC host
+udev-loop removal and the rest after it, so the whole run remains diagnostic.
+Scope: Qwen3-0.6B BF16, adaptive B1–B64; 128/128 and the stated mixed workload;
+32/96/192 req/s; text HTTP/SSE TCP including server text processing; cold restore
+excluded. Counts include the warm gate, twenty full idle streams and forty
+single-token accounting probes on each engine:
+
+| Legacy diagnostic engine | Qualified output tokens | Exact stream mismatches |
+|---|---:|---:|
+| ModelOS, repaired text ownership | 7,106,066 | 0 |
+| Same-kernel Rust/Linux, same repair | 7,022,980 | 0 |
+
+For isolated 128/1 idle-accounting probes, median native TTFT is 41.04 ms and
+backend GPU+gaps 37.54 ms, against Linux 4.51 and 1.88 ms. Ten probes per mode
+pass exact first-token checks. A preceding CPU-only HTTP GET leaves native
+TTFT 40.38 ms and backend 37.55 ms; it does not explain the gap as host HTTP
+wake-up alone. An immediate second 128/1 request also remains slow. These are
+instrumented diagnostics with different work from the uninstrumented 128/128
+idle row, not an additive partition of that 21 ms result. GPU clock/link/RM
+behavior needs the new setup before further attribution.

@@ -1,5 +1,7 @@
 # Cold start and restart over text TCP
 
+**Historical diagnostics.** These measurements predate the frozen plan-v2 setup and quiet-host protocol. They guide work and must all be rerun through `serve/eval/guest.py`; they are not final evaluation tables.
+
 Qwen3-0.6B BF16; B1, 128 input tokens and one generated token. The same
 text HTTP/SSE client includes server tokenization and detokenization. Every
 first token matches the independently recorded stock-worker ID, and its text
