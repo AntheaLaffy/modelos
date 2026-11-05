@@ -583,3 +583,19 @@ routed rows, and workers park after the acknowledged role change. Linked-image
 conformance, idle and NMI diagnostics pass. These component gates still provide
 no full-model token gate, throughput, TTFT or GPU offload claim. Integrating the
 per-token GPU program and complete serving Instance remains M5 work.
+
+
+The reusable `strata-dispatch-role` Instance binding replaces the fixture's
+private dispatcher glue. Its allocator/clock/role callbacks have no Linux task,
+wait queue or FPU-section dependency; optional production GPU-plan callbacks
+remain available to the per-token port. The same component milestone passes
+through this binding, with conformance reported for the linked native image.
+
+| Production role-runtime diagnostic boundary | Result |
+| --- | --- |
+| Shared 4-vCPU / 2048-MiB CPU-only guest, no GPU/TCP; layer-47 IQ4_XS/IQ4_NL production dispatcher and expert math, owner-selected one/two worker roles | 102,400/102,400 CPU-output bytes exact against the same production Linux objects |
+| Same guest, COM2 HTTP/tokenizer, three sequential checked-fixture requests, no full model computation or precision | 384/384 exact fixture output IDs; three shared-ObjectMemory Tensor moves fenced, verified and freed |
+
+This completes the reusable CPU-dispatch binding's component gate, not M5:
+the full GPU token path, complete serving Instance integration and 128/128 C1
+performance pair are still unmeasured.

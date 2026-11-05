@@ -62,13 +62,15 @@ def patch(source,repo,root):
         runtime.write_text(s[:a]+body+s[b:])
     make=source/'init/modelos_role/Makefile';s=make.read_text()
     if 'role-expert.o' not in s:make.write_text(s+'\nobj-y += ple_kernel.o role-expert.o role-tier.o\n')
+    if 'role-dispatch.o' not in s:make.write_text(make.read_text()+'\nobj-y += role-dispatch.o\n')
+    (source/'init/modelos_role/role-dispatch.c').write_text('#include \"'+str(repo/'serve/core/strata-dispatch-role.c')+'\"\n')
     for name in ['strata-tier-data.h','strata-dispatch-data.h']:shutil.copyfile(root/name,source/'init/modelos_role'/name)
     shutil.copyfile(repo/'serve/core/role-expert.c',source/'init/modelos_role/role-expert.c')
     (source/'init/modelos_role/role-tier.c').write_text('#include "'+str(repo/'serve/core/strata-tier.c')+'"\n')
 
 
 def link(env,target,root):
-    subprocess.run(['ld.lld','-r','--gc-sections','-u','mos_strata_dispatch_create','-u','mos_strata_dispatch_cpu',
+    subprocess.run(['ld.lld','-r','--gc-sections','-u','mos_strata_dispatch_create','-u','mos_strata_dispatch_cpu','-u','mos_strata_dispatch_run',
         '-u','mos_strata_dispatch_destroy','-u','mos_strata_dispatch_phase_rows','/workspaces/build/core-strata/cpu-dispatch/dispatch.o',
         '/workspaces/build/core-strata/cpu-production/production.o','-o',str(target/'ple_kernel.o')],env=env,check=True)
 

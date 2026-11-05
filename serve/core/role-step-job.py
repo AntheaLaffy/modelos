@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Build/run a CPU-only fixed-role activation Step milestone, not M5 serving."""
-import argparse,hashlib,importlib.util,json,os,shutil,subprocess,time
+import argparse,hashlib,importlib.util,json,os,re,shutil,subprocess,time
 from pathlib import Path
 
 p=argparse.ArgumentParser(description=__doc__)
@@ -86,7 +86,11 @@ try:
  log=(run/'eval-boot.log').read_text(errors='replace')
  assert 'ROLE_STEP_ACTIVATION disk_ops=post_poll full_fence=1 ' in log and 'ROLE_STEP_PANIC' not in log
  if a.ple_source:assert 'ROLE_STEP_CPU_PLE rows=16 bytes=10240 source_exact=pass fixed_core=1 fpu=left_on' in log
- if a.expert_source:assert 'ROLE_STEP_CPU_EXPERT production_rows=source_exact fixed_workers=2 fpu=left_on' in log
+ if a.expert_source:
+  assert 'ROLE_STEP_CPU_EXPERT production_rows=source_exact fixed_workers=2 fpu=left_on' in log
+  phase_roles=[(int(rows,16),int(workers,16)) for rows,workers in re.findall(r'ROLE_EXPERT_PHASE rows=(0x[0-9a-f]+) workers=(0x[0-9a-f]+)',log)]
+  assert phase_roles==[(1280,1),(5120,2)],phase_roles
+  assert log.count('runtime_step=1 shared_object_memory=1')==3
  result=json.loads((run/'result.json').read_text())
  result.update(diagnostic=True,final_table_eligible=False,
    boundary='CPU-only fixed-role guest, shared launcher, 4 vCPUs/2048 MiB; disk activation Step; production tokenizer/HTTP over COM2; checked fixture with no model computation, GPU or TCP; exact fixture input/output IDs and text; functional only, no storage-rate claim',
@@ -94,7 +98,7 @@ try:
  if a.ple_source:
   result.update(cpu_component='16 real cold IQ4_NL rows, 10240 decoded bytes exact against source engine capture; linked production decoder on fixed AP role with FPU left on, no kthread; disk -> CPU dependency in one activation Step; no model/GPU/TCP performance', fixture=str(a.root/'ple-fixture.json'))
  if a.expert_source:
-  result.update(cpu_component='Production expert dispatcher and unchanged row kernels; two fixed worker cores and one coordinator, descriptor rings and child Steps, FPU left on; exact bytes against same-object Linux control, no full model/GPU/TCP result', fixture=str(a.root/'expert-fixture.json'))
+  result.update(cpu_component='Process-free production dispatcher adapter and unchanged row kernels; runtime role allocation by routed row count; descriptor rings and child Steps, FPU left on; exact bytes against same-object Linux control', phase_roles=phase_roles, runtime_moves='Three 137-byte CPU Move Steps using the original M4 ObjectMemory and rotating core roles; fenced before commit/free; no full model/GPU/TCP performance', fixture=str(a.root/'expert-fixture.json'))
  (run/'result.json').write_text(json.dumps(result,indent=2)+'\n');ok=True
 except BaseException as exc:error=repr(exc);raise
 finally:

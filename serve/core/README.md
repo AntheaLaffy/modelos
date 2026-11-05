@@ -594,3 +594,15 @@ The original `ObjectMemory` reserves the source and destination, the core Step
 copies data, then the original runtime verifies, commits and frees. No second
 memory owner is introduced for these runtime moves. This build overlay neither
 edits the trim lane's source nor replaces the full offload owner integration.
+
+
+`strata-dispatch-role.c/.h` is the reusable process-free binding for the
+production host dispatcher. An Instance supplies its admitted memory services,
+clock and acknowledged core-role transitions. `start/run/stop` retain the same
+production routing, quantizers, row planner and optional captured GPU-plan
+callbacks as the earlier adapter. Every row phase uses child CPU Steps; the
+owner may select different workers from current phase size and availability.
+Uncertain child ownership traps through the Instance's fatal handler, retaining
+cores and targets. Dispatcher metadata is destroyed only after its phases drain.
+The native component now exercises this binding, rather than separate fixture
+scheduling code. Binding it to the full offload GPU program remains outstanding.

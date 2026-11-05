@@ -3,7 +3,7 @@
 #include <linux/types.h>
 #include "role.h"
 #include <linux/string.h>
-#include "strata-dispatch.h"
+#include "strata-dispatch-role.h"
 #include "strata-role.h"
 #include "role-step.h"
 #include "strata-tier-data.h"
@@ -27,20 +27,21 @@ static void release(void *owner,void *pointer) { /* Whole Image arena is retaine
 static mos_u64 now(void *owner){u32 l,h;asm volatile("rdtsc":"=a"(l),"=d"(h));return (u64)h<<32|l;}
 extern void role_puts(const char *);
 static void fatal(void *owner,const char *message){role_puts("ROLE_EXPERT_FATAL ");role_puts(message);role_puts("\n");mos_core_role_panic();}
-static int tasks(void *owner,void *context,mos_u32 count,int (*task)(void *,mos_u32))
+static unsigned active_workers;
+static unsigned choose(void *owner,mos_u64 rows,unsigned available)
 {
- mos_u64 rows=mos_strata_dispatch_phase_rows(context);
- unsigned wanted=rows>2048?2:1;
- if(mos_strata_role_phase_workers(wanted))return -22;
- for(unsigned i=0;i<wanted;i++)if(role_reconfigure(2+i,ROLE_CPU,0))mos_core_role_panic();
- role_puts("ROLE_EXPERT_PHASE rows=");role_hex(rows);role_puts(" workers=");role_hex(wanted);role_puts("\n");
- int ret=mos_strata_role_tasks(owner,context,count,task);
- /* Uncertain child ownership must retain every core and target. */
- if(ret==-117)mos_core_role_panic();
- for(unsigned i=0;i<wanted;i++)if(role_reconfigure(2+i,ROLE_IDLE,0))mos_core_role_panic();
- return ret;
+ unsigned selected=rows>2048?available:1;
+ role_puts("ROLE_EXPERT_PHASE rows=");role_hex(rows);role_puts(" workers=");role_hex(selected);role_puts("\n");
+ return selected;
 }
-static int batch(void *owner,const struct mos_strata_dispatch_job *jobs,mos_u32 count){return -22;}
+static int roles(void *owner,unsigned count,mos_u64 boundary)
+{
+ for(unsigned i=0;i<(count>active_workers?count:active_workers);i++){
+  unsigned old=i<active_workers,new=i<count;
+  if(old!=new&&role_reconfigure(2+i,new?ROLE_CPU:ROLE_IDLE,boundary))return -5;
+ }
+ active_workers=count;return 0;
+}
 static int ram(void *owner,mos_u32 allocation,mos_u64 offset,mos_u64 bytes,const void **out)
 {
  for(unsigned i=0;i<sizeof(mos_dispatch_fixture_spans)/sizeof(mos_dispatch_fixture_spans[0]);i++){
@@ -61,12 +62,12 @@ int mos_core_role_cpu_kernel(u64 kernel,u64 args,u32 first,u32 count)
     payload->expected>payload_bytes-payload->expected_offset)return -22;
  if(mos_strata_role_phase_bind(2))return -22;
  if(mos_strata_tier_bind(&instance,&strata_tier_image,residency,sizeof(residency),(char *)payload+512,ram))return -22;
- struct mos_strata_dispatch_ops ops={0,allocate,release,now,fatal,batch,tasks,2};
- struct mos_strata_dispatch *runtime=mos_strata_dispatch_create(&instance,&ops);
- if(!runtime)return -12;
- int ret=mos_strata_dispatch_cpu(runtime,MOS_DISPATCH_LAYER,(const float *)mos_dispatch_input,
-          mos_dispatch_ids,MOS_DISPATCH_TOKENS,10,output);
- mos_strata_dispatch_destroy(runtime);
+ struct mos_strata_role_services services={0,allocate,release,now,fatal,roles,0,choose,2};
+ struct mos_strata_role_runtime runtime;
+ if(mos_strata_role_runtime_start(&runtime,&instance,&services))return -12;
+ int ret=mos_strata_role_runtime_run(&runtime,0,MOS_DISPATCH_LAYER,(const float *)mos_dispatch_input,
+          mos_dispatch_ids,MOS_DISPATCH_TOKENS,10,output,0);
+ if(mos_strata_role_runtime_stop(&runtime))mos_core_role_panic();
  if(mos_strata_role_phase_stop())mos_core_role_panic();
  return ret;
 }
