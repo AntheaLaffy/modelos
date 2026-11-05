@@ -28,6 +28,7 @@ def main():
   # Snapshot code and matching generated data atomically; NEVER edit cache.
   with(CACHE/'build.lock').open('a')as lock:
    fcntl.flock(lock,fcntl.LOCK_EX)
+   shutil.copyfile(CACHE/'linux/include/linux/modelos_gpu.h',SRC/'include/linux/modelos_gpu.h')
    for name in ['replay.c','probe.c','Makefile']:
     shutil.copyfile(CACHE/'linux/init/modelos_l1'/name,SRC/'init/modelos_l1'/name)
    target=OUT/'init/modelos_l1'
