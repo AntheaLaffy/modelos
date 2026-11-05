@@ -50,3 +50,17 @@ per-lane test/job scripts are still present for repo's check migration, then
 must be removed; historical runtime sources can be read from the archive.
 Do not rebuild a second profile to preserve a component check: port it to the
 same image or its existing host/component unit boundary.
+
+## Fresh output fix validated
+
+Fork commit `35784ffc31c36e5cdf53fa3188736c7f82ee19c6` fixes the role Kbuild
+edge: it visits boot-only EFI libstub as builtin, creating its lib.a before
+the decompressor link without linking firmware drivers into the runtime.
+`./modelos build --out /var/tmp/modelos-build-fresh` passed from a new directory
+(no copied archive); kernel SHA-256 is
+`9b5670ab5215f0dc27e3197e89ab9f9e9d1dbb14633fc0f596adbbaaa382b819`.
+The disk was freshly written by the atomic builder and matched the earlier
+immutable SHA-256 exactly. Source-cache builds are serialized for their full
+lifetime so system/CI cannot change the shared source HEAD under another make.
+The same fork removes old ModelOS task/RM/KHO configurations, copied runtime
+sources and obsolete conditional source specializations; only ROLE_BOOT remains.
