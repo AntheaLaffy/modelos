@@ -8,7 +8,7 @@ mechanism, with immutable descriptors until the Step drains or is quarantined.
 The direct single-owner HTTP/text loop passes its diagnostic milestone.
 Generic chunked prefill and the prefix cache remain required M1 work.
 
-The current pair uses one owner with a production encode helper ring and direct Step calls and
+The last completed full-shape pair uses one owner with a production encode helper ring and direct Step calls and
 polled smoltcp/NIC, versus the threaded HTTP/loopback path. Both use the same
 Qwen3-0.6B BF16 captured kernels and shared 8P/32 GiB tap/vhost setup. Warm
 complete text HTTP/SSE TCP includes in-guest tokenizer/detokenizer; cold restore
@@ -92,7 +92,15 @@ for four preselected genuine ShareGPT inputs at B1 and 128-token chunking.
 The two native transports use those same vectors for 128/128 and 512/128 text
 TCP. Their short Poisson diagnostic repeats the two 128-token inputs, with
 prefix caching absent; it does not replace the final unique ShareGPT sweep.
-Native text TCP qualification is still pending.
+The first native text TCP diagnostic reaches 128/128 B1 at 752.34 output
+tok/s (three-sample median), with 256/256 original-worker gate tokens and all
+timed outputs exact. Warm engine, in-guest tokenizer/detokenizer, same shared
+8P/32 GiB tap/vhost setup; no cold restore is timed. The 512/128 B1 case then
+times out waiting for its GPU Step fence. The threaded variant has not run,
+so there is no pair or chunk throughput claim. PCI vendor remains 0x10de.
+The next retry first runs the stock CUDA worker, then logs the failing program,
+submission and observed root/cross-channel fence words without weakening any
+fence or extending its deadline.
 
 The owner builds a fresh Step from the current batch and selects captured
 entry points for that round. Generic chunked execution awaits native text qualification; prefix cache and

@@ -239,17 +239,27 @@ static NV_STATUS state_submit_prepared(struct l1_context *c,void *source,const s
 }
 /* A single observation, with the same recorded completion fence as replay.
  * A root completion alone is insufficient when the graph has other channels. */
+static NV_STATUS state_fence_timeout(const struct state_pending *pending)
+{
+ const struct state_submission *s=pending->submission;
+ pr_err("IMAGE_FENCE_TIMEOUT channel=%u root=%08x expected=%08x gpu_counters=%u\n",s->channel,readl(pending->completion),s->completion_value,s->gpu_count);
+ for(unsigned i=0;i<s->gpu_count;i++){
+  const struct state_gpu_completion *g=&state_gpu_completions[s->gpu_first+i];
+  pr_err("IMAGE_FENCE_COUNTER allocation=%u offset=%llu value=%llu expected=%llu\n",g->allocation,g->offset,readq((char __iomem *)state_memory[g->allocation].cpu+g->offset),g->value);
+ }
+ return NV_ERR_TIMEOUT;
+}
 static NV_STATUS state_poll_prepared(struct state_pending *pending,bool *done)
 {
  const struct state_submission *s=pending->submission;*done=false;
  if(readl(pending->completion)!=s->completion_value){
-  return ktime_get_ns()<pending->deadline?NV_OK:NV_ERR_TIMEOUT;
+  return ktime_get_ns()<pending->deadline?NV_OK:state_fence_timeout(pending);
  }
  dma_rmb();
  for(unsigned i=0;i<s->gpu_count;i++){
   const struct state_gpu_completion *g=&state_gpu_completions[s->gpu_first+i];
   void __iomem *counter=(char __iomem *)state_memory[g->allocation].cpu+g->offset;
-  if(readq(counter)!=g->value)return ktime_get_ns()<pending->deadline?NV_OK:NV_ERR_TIMEOUT;
+  if(readq(counter)!=g->value)return ktime_get_ns()<pending->deadline?NV_OK:state_fence_timeout(pending);
  }
  dma_rmb();
  if(state_profile.enabled&&!state_profile.backend_clock){

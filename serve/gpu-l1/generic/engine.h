@@ -217,7 +217,7 @@ static int generic_begin_program(unsigned phase,unsigned count,const struct mos_
 static int generic_poll_program(u32 *out)
 {
  bool done=false;NV_STATUS status=state_poll_prepared(&generic_step.fence,&done);
- if(status!=NV_OK)return -EIO;
+ if(status!=NV_OK){pr_err("GENERIC_PROGRAM_FENCE phase=%u prefix=%u tokens=%u batch=%u submission=%u status=%x\n",generic_step.phase,generic_step.program->prefix,generic_step.program->tokens,generic_step.count,generic_step.submission,status);return -EIO;}
  if(!done)return 0;
  const struct generic_program *p=generic_step.program;
  if(++generic_step.submission<p->count){int status=generic_start_submission();return status?status:0;}
