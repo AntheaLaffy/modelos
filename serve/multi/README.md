@@ -51,7 +51,11 @@ serve's orphan QEMU held VFIO after its lock owner exited (vendor stayed
 `serve/eval/guest.py` for CPU pinning, tap/vhost and disk flags. Since that
 launcher's timing disk is read-only, public checkpoint creation is an untimed
 preparation on this lane's network volume; the next restore job will stage it
-into one bounded local raw file. No CRIU activation time exists yet.
+into one bounded local raw file. No CRIU activation time exists yet. The first shared-launcher dump reached
+three valid original-worker requests, then public CRIU rejected its established
+TCP sockets because the guest lacked `iptables`. The retry supplies Debian's
+unmodified iptables/nft backend and libraries under this lane's toolchain,
+only to the private guest; no host firewall is modified.
 
 Both production Images restore at their original GPU VAs in separate GPU
 address spaces. All 30 ModelOS first-token samples (24 resident, six RAM) and all 24

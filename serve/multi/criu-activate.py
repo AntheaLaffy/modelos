@@ -83,11 +83,12 @@ def control():
     RUN.mkdir(exist_ok=True)
     http.RUN = RUN
     Path('/proc/sys/kernel/io_uring_disabled').write_text('2\n')
-    environment = dict(os.environ, PATH=f'{TOOLS}/root/usr/bin:' + os.environ['PATH'],
-                       LD_LIBRARY_PATH=f'{TOOLS}/root/usr/lib/x86_64-linux-gnu:' + os.environ.get('LD_LIBRARY_PATH', ''))
+    environment = dict(os.environ, PATH=f'{ROOT}/toolchain/usr/sbin:{ROOT}/toolchain/usr/bin:{TOOLS}/root/usr/bin:' + os.environ['PATH'],
+                       XTABLES_LIBDIR=str(ROOT / 'toolchain/usr/lib/x86_64-linux-gnu/xtables'),
+                       LD_LIBRARY_PATH=f'{ROOT}/toolchain/usr/lib/x86_64-linux-gnu:{TOOLS}/root/usr/lib/x86_64-linux-gnu:' + os.environ.get('LD_LIBRARY_PATH', ''))
     with (RUN / 'modules.log').open('wb') as log:
         for name in ('unix_diag', 'tcp_diag', 'udp_diag', 'netlink_diag', 'af_packet_diag',
-                     'ip_tables', 'iptable_filter', 'iptable_raw', 'xt_tcpudp', 'nf_tables', 'nft_compat'):
+                     'ip_tables', 'iptable_filter', 'iptable_raw', 'xt_tcpudp', 'xt_mark', 'nf_tables', 'nft_compat'):
             subprocess.run([str(TOOLS / 'root/usr/bin/modprobe'), name], env=environment,
                            stdout=log, stderr=subprocess.STDOUT, timeout=20)
     hooks = RUN / 'hooks'
