@@ -85,6 +85,9 @@ The first fixture build exposed a Rust formatting jump table rejected by
 kernel objtool. Remove the error-Debug formatting path and use the existing
 kernel Rust policy:immediate-abort panic and no jump tables. The retry changes
 no host or guest setup and is queued before taking another GPU hold.
+The Rust core is rebuilt for x86_64-unknown-none:disabling SSE on the Linux
+ABI does not remove that ABI's floating-return requirements. The freestanding
+target supplies the correct kernel ABI without enabling FPU use at init.
 
 Next:validate runtime VRAM/PTE changes on hardware,then integrate the
 production Image and exact Qwen128/128 B1/B64 serving without RM. Cold QEMU-start-to-first-token and text bytes are pending.
