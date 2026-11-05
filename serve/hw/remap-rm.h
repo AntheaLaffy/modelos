@@ -16,6 +16,7 @@ static NV_STATUS hw_remap_rm(void*opaque,NvHandle client,NvHandle device,NvHandl
  st=HW_ALLOC(device,&vas,FERMI_VASPACE_A,&va,sizeof(va));if(st)return st;
  vm.hVASpace=vas;vm.offset=0x1000;vm.limit=(1ULL<<47)-1;
  st=HW_ALLOC(device,&virt,NV01_MEMORY_VIRTUAL,&vm,sizeof(vm));if(st)return st;
+ HW_LOG("HW_REMAP_VAS base=%llu size=%llu offset=%llu limit=%llu big_page=%u\n",va.vaBase,va.vaSize,vm.offset,vm.limit,va.bigPageSize);
  NvU64*scratch=HW_ARRAY(4*HW_N);if(!scratch)return 0x51;
  for(unsigned which=0;which<3;which++){
   const NvU64 bytes[]={4096,65536,2097152};const NvU32 attrs[]={1,2,3};const NvU32 map_page[]={1,2,4};
@@ -27,9 +28,10 @@ static NV_STATUS hw_remap_rm(void*opaque,NvHandle client,NvHandle device,NvHandl
   st=HW_ALLOC(device,&mem[0],0x40,&p,sizeof(p));
   if(!st){p.size=2097152;st=HW_ALLOC(device,&mem[1],0x40,&p,sizeof(p));}
   if(st){HW_LOG("HW_REMAP_RM page=%llu stage=alloc status=%x\n",bytes[which],st);continue;}
-  map.hClient=client;map.hDevice=device;map.hDma=virt;map.hMemory=mem[0];map.length=bytes[which];map.dmaOffset=0x100000000ULL;
-  map.flags=(1U<<15)|(map_page[which]<<8);st=HW_MAP(&map);
+  map.hClient=client;map.hDevice=device;map.hDma=virt;map.hMemory=mem[0];map.length=bytes[which];map.dmaOffset=0;
+  map.flags=map_page[which]<<8;st=HW_MAP(&map);
   if(st){HW_LOG("HW_REMAP_RM page=%llu stage=map status=%x attr=%x attr2=%x\n",bytes[which],st,p.attr,p.attr2);continue;}
+  map.flags|=1U<<15; /* retain the VA chosen by this RM heap */
   NV_STATUS flush_status=HW_CONTROL(sub,NV2080_CTRL_CMD_GMMU_COMMIT_TLB_INVALIDATE,&flush,sizeof(flush));
   unmap.hClient=client;unmap.hDevice=device;unmap.hDma=virt;unmap.dmaOffset=map.dmaOffset;unmap.size=bytes[which];
   for(unsigned i=0;i<HW_N+8;i++){
