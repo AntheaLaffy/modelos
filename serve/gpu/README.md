@@ -90,26 +90,30 @@ normal steps and one independent context193 NCU step. It adds no kernel or
 serving baseline. All raw data and the frozen reference prompt stay outside Git.
 
 
-Shared-launcher B1 decode diagnostic: tuned SGLang0.5.23 Qwen3-0.6B BF16,
+Shared-launcher decode diagnostics: tuned SGLang0.5.23 Qwen3-0.6B BF16,
 128/128,8 pinned P-core vCPUs/32GiB. Normal CUPTI averages127 decode steps;
 independent NCU counters at context193, application replay/cache-control none.
-No TCP or new token gate. Counts match324 kernels/step,312 inside the graph.
+No TCP or new token gate. B1/B4/B16 graph nodes312/340/312, plus12 outside.
 This is an arithmetic partition of the excess above a1704.9GB/s DRAM-only
-floor, **not** causal stall attribution. L2 traffic still costs time.
+floor, **not** causal stall attribution. L2 traffic still costs time. Class
+cells below are normal ms / DRAM read GB; gap and total-budget rows are milliseconds.
 
-| Class | Normal ms | DRAM read GB | L2 read GB | ms above DRAM floor |
-|---|---:|---:|---:|---:|
-| Body GEMMs | .82106 | .880811 | .949884 | .30443 |
-| Attention | .15931 | 0 | .024089 | .15931 |
-| Norm/RoPE | .08784 | .000001 | .001049 | .08784 |
-| Activation | .02930 | 0 | .000930 | .02930 |
-| KV store | .02173 | .000014 | .000256 | .02172 |
-| Head | .19343 | .311209 | .315297 | .01089 |
-| Other GPU | .02167 | .000005 | .003667 | .02167 |
-| Graph gaps less overlap | .02899 | 0 | 0 | .02899 |
-| Total | **1.36332** | **1.192040** | **1.295172** | **.66414** |
+| Class / budget | B1 | B4 | B16 |
+|---|---:|---:|---:|
+| Body GEMMs | 0.82106 / 0.880811 | 0.74756 / 0.880889 | 0.76747 / 0.881085 |
+| Attention | 0.15931 / 0.000000 | 0.20848 / 0.088105 | 0.31567 / 0.352370 |
+| Norm/RoPE | 0.08784 / 0.000001 | 0.12231 / 0.000157 | 0.12601 / 0.000157 |
+| Activation | 0.02930 / 0.000000 | 0.03204 / 0.000006 | 0.03277 / 0.000006 |
+| KV store | 0.02173 / 0.000014 | 0.02299 / 0.000018 | 0.02308 / 0.000018 |
+| GEMM reduction | 0.00000 / 0.000000 | 0.03191 / 0.000018 | 0.00000 / 0.000000 |
+| Head | 0.19343 / 0.311209 | 0.18792 / 0.311170 | 0.18843 / 0.311183 |
+| Other GPU | 0.02167 / 0.000005 | 0.02243 / 0.000986 | 0.02898 / 0.002883 |
+| Graph gaps less overlap | 0.02899 | 0.03053 | 0.03918 |
+| GPU + graph gaps | 1.36332 | 1.40618 | 1.52159 |
+| DRAM-only floor | 0.69918 | 0.75157 | 0.90780 |
+| Excess above floor | 0.66414 | 0.65461 | 0.61379 |
 
-Body/head attain1072.8/1608.9DRAM GB/s; attention attains151.2L2 GB/s.
+At B1, body/head attain1072.8/1608.9DRAM GB/s; attention attains151.2L2 GB/s.
 Attention's nearly all-L2 traffic must not be interpreted as zero memory work.
 TLB misses, CTA ramp, compute and completion/cache-maintenance serialization
 remain inseparable by these counters. The earlier QMD flag ablation recovered
@@ -123,3 +127,22 @@ device; real vendor stayed0x10de. Queued profiles now check actual VFIO ownershi
 under the shared lock, release it while another owner remains, and never
 interrupt that guest. `model-profile.py NAME --batches 4 16 --engine-source OLD/engine` reuses the frozen production startup
 source and measures only the missing batches.
+
+
+`model-profile.py NAME --experiment boundary --batches 16 --engine-source OLD/engine` measures a clone of the actual tuned
+production graph with1/10/100/400 added dispatches. `graph-boundaries.py` copies
+the existing ATen async-assert(true) kernel node and its CUDA-returned parameters;
+its true scalar stays alive. It reads one cached bool and changes no model
+memory. No GPU kernel is written. CUDA's own empty graph nodes are a separate
+control, not described as hardware kernel launches. Both kinds are appended as
+serial tail chains or interposed on ordinary kernel-to-kernel completion edges;
+PDL/port-specific edges stay unchanged. The clone-only control has the same one
+launch per forward. CUDA events time the model graph, mean127 feedback steps,
+median5 shuffled repetitions; original128-token vectors gate every request.
+A separate CUPTI pass verifies which kernel dispatches survived instantiation.
+These are cause diagnostics, not complete-request rates or a ModelOS speedup.
+
+The arithmetic324 × approximately1.3us estimate is a hypothesis, not recovered
+model time. Compare the measured marginal slopes with that ramp before selecting
+which existing production rows to fuse. The graph empty-node semantics follow
+[NVIDIA's graph API](https://docs.nvidia.com/cuda/cuda-driver-api/cuda_driver_api/group__CUDA__GRAPH.html).

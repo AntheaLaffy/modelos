@@ -19,6 +19,8 @@ def execute(job):
     result=dict(pass_=False,diagnostic=True,batches=[],boundary='Shared plan-v2 small guest; accepted tuned SGLang0.5.23 Qwen3-0.6B BF16, CUDA Graph 128/128 B1/B4/B16. Normal CUPTI 127 decode steps versus independent NCU at context193, cache-control none. No TCP or new token qualification; not a final complete-request result.')
     try:
         config=json.loads((job/'job.json').read_text())
+        if config.get('experiment')=='boundary':
+            result['boundary']='Diagnostic shared plan-v2 small guest; tuned Qwen3-0.6B BF16 production decode graph plus existing ATen assert(true) dispatches or CUDA graph empty nodes. No HTTP. Full feedback tokens checked against unchanged worker; timing only the model graph, not complete requests.'
         for batch in config['batches']:
             result['stage']='GPU diagnostic B'+str(batch);save(job/'running.json',result)
             # A stale/misbehaving external owner can hold VFIO without flock.
@@ -39,6 +41,9 @@ def execute(job):
                 run=BASE/'runs'/name
                 guest=json.loads((run/'guest.json').read_text())
                 result['batches'].append(dict(batch=batch,pass_=rc==0,guest=str(run),error=guest.get('error')))
+                if rc==0 and config.get('experiment')=='boundary':
+                    measured=json.loads((job/('b'+str(batch))/'boundary-cost.json').read_text())
+                    assert measured['pass_'],'Boundary diagnostic did not pass'
                 if rc:
                     if not guest.get('error'):
                         # A driver/job failure, not a host setup exception.
@@ -48,12 +53,12 @@ def execute(job):
                         if hr and not health_result.get('error'):
                             stop=Path('/workspaces/logs/gpu-serve/GPU_NEEDS_HOST_REBOOT');stop.parent.mkdir(parents=True,exist_ok=True);stop.write_text('Failed stock health guest '+name+'-health\n')
                     raise RuntimeError('B'+str(batch)+' diagnostic failed; inspect owned guest result')
-        result.update(pass_=True,stage='per-class profile capture complete; CPU join pending')
+        result.update(pass_=True,stage='diagnostic capture complete; CPU join pending')
     except BaseException as error:result['error']=repr(error)
     finally:save(job/'done.json',result)
     return 0 if result['pass_']else 1
 
-p=argparse.ArgumentParser();p.add_argument('name');p.add_argument('--worker',action='store_true');p.add_argument('--batches',nargs='+',type=int,choices=[1,4,16],default=[1,4,16]);p.add_argument('--engine-source',type=Path);a=p.parse_args()
+p=argparse.ArgumentParser();p.add_argument('name');p.add_argument('--worker',action='store_true');p.add_argument('--batches',nargs='+',type=int,choices=[1,4,16],default=[1,4,16]);p.add_argument('--engine-source',type=Path);p.add_argument('--experiment',choices=['profile','boundary'],default='profile');a=p.parse_args()
 if a.worker:raise SystemExit(execute(BASE/'jobs'/a.name))
 assert a.name and '/'not in a.name and a.name not in ('.','..')
 with (BASE/'queue.lock').open('a')as guard:
@@ -63,7 +68,7 @@ with (BASE/'queue.lock').open('a')as guard:
     archive=subprocess.Popen(['git','archive','HEAD','serve'],cwd=REPO,stdout=subprocess.PIPE)
     subprocess.run(['tar','-xf','-','-C',str(source)],stdin=archive.stdout,check=True);archive.stdout.close();assert archive.wait()==0
     shutil.copytree(HERE,source/'serve/gpu',dirs_exist_ok=True,ignore=shutil.ignore_patterns('__pycache__'))
-    save(job/'job.json',dict(batches=a.batches))
+    save(job/'job.json',dict(batches=a.batches,experiment=a.experiment))
     code=job/'engine';code.mkdir()
     if a.engine_source:
         shutil.copytree(a.engine_source,code,dirs_exist_ok=True)
@@ -87,6 +92,13 @@ with (BASE/'queue.lock').open('a')as guard:
         metrics='dram__bytes_op_read.sum,dram__bytes_op_write.sum,lts__t_sectors_op_read.sum,lts__t_sector_op_read_hit_rate.pct,gpu__time_duration.sum'
         command='set -euo pipefail\nulimit -c 0\n'+''.join('export '+k+'='+shlex.quote(v)+'\n'for k,v in env.items())
         command+=shlex.join(timing)+'\n'+shlex.join([ncu,'--target-processes','all','--profile-from-start','off','--replay-mode','application','--graph-profiling','node','--clock-control','none','--cache-control','none','--metrics',metrics,'--csv','--log-file',str(out/'nodes.csv'),*counters])+'\n'
+        if a.experiment=='boundary':
+            boundary_args=list(args)
+            boundary_args[1]=str(source/'serve/gpu/boundary-cost.py')
+            boundary_args.remove('--profile')
+            command='set -euo pipefail\nulimit -c 0\n'+''.join('export '+k+'='+shlex.quote(v)+'\n'for k,v in env.items())
+            command+='export GPU_BOUNDARY_OUT='+shlex.quote(str(out))+' GPU_REFERENCE_INPUT='+shlex.quote(str(code/'input.json'))+'\n'
+            command+=shlex.join(boundary_args)+'\n'
         (job/('b'+str(batch)+'.sh')).write_text(command)
     with(job/'worker.log').open('wb')as log:
         proc=subprocess.Popen([sys.executable,str(source/'serve/gpu/model-profile.py'),a.name,'--worker'],stdout=log,stderr=subprocess.STDOUT,start_new_session=True,pass_fds=(guard.fileno(),))
