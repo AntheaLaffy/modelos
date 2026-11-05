@@ -111,10 +111,10 @@ its single cause or qualify a generic graph ABI/production attention library.
 
 ### D2: real request data now survives reconstructed execution
 
-Source: [request-state method/results](../../serve/gpu-kexec/experiments/request-state/results.md),
-[all samples](../../serve/gpu-kexec/experiments/request-state/results/samples.csv),
-[run admission](../../serve/gpu-kexec/experiments/request-state/results/runs.json)
-and [artifact pins](../../serve/gpu-kexec/experiments/request-state/results/artifacts.json).
+Source: [request-state method/results](../../results/archive/experiments/gpu-kexec/runs/request-state/results.md),
+[all samples](../../results/archive/experiments/gpu-kexec/runs/request-state/results/samples.csv),
+[run admission](../../results/archive/experiments/gpu-kexec/runs/request-state/results/runs.json)
+and [artifact pins](../../results/archive/experiments/gpu-kexec/runs/request-state/results/artifacts.json).
 Linux quiesces and snapshots GPU-produced FP32 KV/state plus cursor into a
 versioned pointer-free KHO record, closes the old context, then ModelOS creates
 fresh RM resources and restores into a zeroed allocation at a different GPU
@@ -154,7 +154,7 @@ use a serial-recompute ratio as the paper's OS performance result.
 ### D2 follow-up: Linux also retains request state across kernel replacement
 
 Read at [snapshot 502f1f2](https://github.com/yunwei37/modelos/tree/502f1f2fb6d69eb829e02164c335787572741f3b).
-The [matched handoff report](../../serve/gpu-kexec/experiments/linux-handoff/results.md)
+The [matched handoff report](../../results/archive/experiments/gpu-kexec/runs/linux-handoff/results.md)
 adds a Linux receiver that retains the same GPU-created KV/cursor and unchanged
 cubin, normally releases the old context, replaces the kernel and reconstructs
 execution without prefix replay. This closes the missing *compatible Linux
@@ -162,12 +162,12 @@ reconstruction control* for this functional backend. It does not close the
 optimized-engine, tuned-baseline, gateway or live-context-adoption gaps.
 Data retention is therefore not a property that Linux lacks.
 
-The [plan and revision](../../serve/gpu-kexec/experiments/linux-handoff/plan.md)
+The [plan and revision](../../results/archive/experiments/gpu-kexec/runs/linux-handoff/plan.md)
 retain the initial two-receiver/two-checkpoint comparison, then add a stronger
 Linux root-packaging control at the earlier checkpoint. The
-[sample table](../../serve/gpu-kexec/experiments/linux-handoff/results/samples.csv),
-[run map](../../serve/gpu-kexec/experiments/linux-handoff/results/runs.json) and
-[source/config/image pins](../../serve/gpu-kexec/experiments/linux-handoff/results/artifacts.json)
+[sample table](../../results/archive/experiments/gpu-kexec/runs/linux-handoff/results/samples.csv),
+[run map](../../results/archive/experiments/gpu-kexec/runs/linux-handoff/results/runs.json) and
+[source/config/image pins](../../results/archive/experiments/gpu-kexec/runs/linux-handoff/results/artifacts.json)
 identify **15 positive guests**, three per row below. Both receivers use
 Qwen3-0.6B on RTX 5090 with four vCPUs/16 GiB, the frozen handwritten
 correctness cubin and FP32 state. Full Linux is 6.18.57 with NVIDIA 615.78.08,
@@ -417,7 +417,7 @@ drift. The padded guest's [aborted timing receipt](../megakernel/results/2026110
 remains a failure with no rate. The FP32 mode changes precision and initial
 barrier handling together: its successful run does not isolate which change
 removes the stall or prove universal race freedom. Its
-[patch and adapter contract](../../serve/megakernel/README.md#qualified-fp32-mode-for-alpindale)
+[patch and adapter contract](../../experiments/megakernel/README.md#qualified-fp32-mode-for-alpindale)
 must accompany the precision/layout identity in a Model Image; a BF16/FP32
 label alone is insufficient. Mirage `mocha` separately stops at a model/
 Transformers compatibility error before graph compilation in this report;
@@ -450,12 +450,12 @@ separate obligations; the accepted artifact is model-specific B1 inference.
 **Mechanism and accepted scope.** The selected upstream remains
 `5bb05f54c1339a8d1ccc8968ca2278772f38b120`. Original SM120 TMA depends on the
 unresolved bank-4 device builtin `__cuda_syscall_cp_async_bulk_unicast`.
-The [compatibility patch](../../serve/megakernel/dps-sm120-native-copy.patch)
+The [compatibility patch](../../experiments/megakernel/dps-sm120-native-copy.patch)
 selects the upstream emulated-copy/barrier and atomic-scheduler paths instead
 of TMA/CLC, while compiling for SM120a. The wrapper retains whole-request
 prefill/decode/head/token-feedback fusion; it does not replace the framework's
 GEMM/attention with handwritten model arithmetic. A
-[typed loader patch](../../serve/megakernel/linux-constant2.patch) binds the
+[typed loader patch](../../experiments/megakernel/linux-constant2.patch) binds the
 entry's immutable bank-2 jump table using newly allocated memory. This
 qualifies this constant resource, not arbitrary device-runtime linking.
 The original unresolved TMA cubin was not submitted on ModelOS.
@@ -740,7 +740,7 @@ tokenization and cold loading. Reference and static receipts name identical
 kernel-source SHA256 `ba3e1737429cb9154998da82f5cabe8e62022faaf2eb3cc786216034ff1b50fc`
 and extension SHA256 `7d946f418394012dd1d0dd636f184afad1909aaaac2a2c74b62a33cbb40c2803`.
 Their recorded launch modes differ; identical extension bytes do not mean the
-same scheduling path. The [default patch](../../serve/megakernel/dps-static-default.patch)
+same scheduling path. The [default patch](../../experiments/megakernel/dps-static-default.patch)
 changes constructor policy, not CUDA arithmetic. Resident CTA-slot limits
 are not physical SM affinity. The selected static configuration has only one
 recorded guest with within-guest request repeats; the configuration search
@@ -764,7 +764,7 @@ Source reproducibility remains a separate open boundary. This review confirms
 the [A20 audit](../audit/2026-11-01-dps-continuity.md)'s concrete example:
 `static/manifest.json` records `optimize-dps.py` SHA256
 `216547e9c5baaa6ba9cee9d9c53955828385b83cbbd8970ab158cdb9c1afdede`, while
-[the published runner](../../serve/megakernel/optimize-dps.py) hashes to
+[the published runner](../../experiments/megakernel/optimize-dps.py) hashes to
 `f8f1a24d593ab0322af456279a12786dae0e781c6a53ce914fb8542c2fc984a1`.
 The tracked snapshot also lacks `prepare-dps-experiment.py`, `dps-warps.py`
 and `dps-chunks.py` named by the manifests. Valid retained arrays/rates do not
@@ -813,7 +813,7 @@ outputs, **832** comparisons in total (V, summed here), with only the original
 **six** distinct input sequences. The selected patch adds layer-major prompt
 scheduling with private position workspaces and shared KV; its source
 explicitly invalidates shared mbarriers before continuation. It does not add
-multi-request batching. The [patch](../../serve/megakernel/dps-parallel-prefill.patch)
+multi-request batching. The [patch](../../experiments/megakernel/dps-parallel-prefill.patch)
 and report describe the mechanism; the phase traces support the scheduling
 explanation but do not independently measure cache-hit rates. The selected
 point has one guest with within-guest timing repeats; the configuration search
@@ -882,8 +882,8 @@ The recomputed ModelOS/Linux ratio is **1.007546849x**, an observed
 **0.755%** difference (ratio rounded to nine decimals; percentage to three).
 Median CPU request brackets are **234.359383 / 232.603956 ms** and GPU
 brackets **234.356544 / 232.594464 ms**, Linux / ModelOS (V, six decimals,
-paired record). [Stock timer code](../../serve/megakernel/prepare-record.py)
-and [native timer code](../../serve/megakernel/patch-native.py) begin after
+paired record). [Stock timer code](../../experiments/megakernel/prepare-record.py)
+and [native timer code](../../experiments/megakernel/patch-native.py) begin after
 mapped queue input writes and stop at graph/GPU completion; host output
 readback/comparison follows the timer. This is not a client-visible request
 rate. Sequential boots and unlocked clocks do not establish causality.
@@ -1040,12 +1040,12 @@ At [snapshot 90197e5](https://github.com/yunwei37/modelos/tree/90197e53adedcfa04
 the [exact-flags baseline](../kernels/BASELINE.md) advances the earlier
 source-only snapshot: stock production serving now has measured output and
 independent-reference checks. This review independently reparsed all arrays
-in [token-checks.json](../kernels/results/20261102T045851Z-measure/token-checks.json)
+in [token-checks.json](../../results/archive/docs/kernels/results/20261102T045851Z-measure/token-checks.json)
 against the existing CPU references, recomputed throughput and latency tails
-from the [metrics](../kernels/results/20261102T045851Z-measure/metrics.json), and read the
+from the [metrics](../../results/archive/docs/kernels/results/20261102T045851Z-measure/metrics.json), and read the
 owner's retained raw requests and benchmark source without running a GPU.
 The raw request and benchmark files match their hashes in
-[evidence.json](../kernels/results/20261102T045851Z-measure/evidence.json).
+[evidence.json](../../results/archive/docs/kernels/results/20261102T045851Z-measure/evidence.json).
 Do not infer native execution or completed binary extraction from this stock
 measurement ([Q26], [Q43], [Q54]).
 
@@ -1056,9 +1056,9 @@ The decisive numerical observations are:
 | Short CPU/FP32 suite | **320 returned IDs** checked; **2/5 full streams** match. Cases **0/1/3** first differ at one-based positions **9/46/18**. | The strict full-stream gate already fails in stock BF16 SGLang. No native-loader fault is established by that difference. |
 | Prefix versus position counts | Matching prefixes total **198/320**; equal positions total **199/320**. | These are different statistics: the first failed case has a later equal position after divergence. `result.json.short_tokens_equal` counts positions, not an exact prefix or full model pass. |
 | Long golden subset | The first **four 128/128** cases in the throughput reference match **512/512 IDs**. | These separate checked requests do not cancel short-suite failure or qualify all timed random traffic. |
-| Completion versus correctness | [result.json](../kernels/results/20261102T045851Z-measure/result.json) has `complete: true`, `all_equal: false`; the [guest manifest](../kernels/results/20261102T045851Z-measure/manifest.json) has `pass: true`. | Guest/job completion and numerical acceptance are distinct. All failed arrays remain part of the evidence. |
+| Completion versus correctness | [result.json](../../results/archive/docs/kernels/results/20261102T045851Z-measure/result.json) has `complete: true`, `all_equal: false`; the [guest manifest](../../results/archive/docs/kernels/results/20261102T045851Z-measure/manifest.json) has `pass: true`. | Guest/job completion and numerical acceptance are distinct. All failed arrays remain part of the evidence. |
 
-The [server command](../kernels/results/20261102T045851Z-measure/server-command.json)
+The [server command](../../results/archive/docs/kernels/results/20261102T045851Z-measure/server-command.json)
 is byte-identical to the retained original SGLang command: BF16, Triton
 attention and the same model path/configuration. This is stock SGLang on
 RTX 5090 VFIO, **4 vCPU / 24 GiB**, Linux **6.12.113**, NVIDIA **615.78.08**;
@@ -1499,8 +1499,8 @@ not establish arbitrary-context or model/task accuracy.
 
 The tested mode is AlpinDale's pinned upstream
 [`5030e154d39ecd054df03eb4dd9c8aa8185414d1`](https://github.com/AlpinDale/qwen_megakernel/tree/5030e154d39ecd054df03eb4dd9c8aa8185414d1)
-with the already-published [padded argmax](../../serve/megakernel/qwen-padded-argmax.patch)
-and [FP32 hidden/KV/barrier patches](../../serve/megakernel/qwen-fp32-activations.patch).
+with the already-published [padded argmax](../../experiments/megakernel/qwen-padded-argmax.patch)
+and [FP32 hidden/KV/barrier patches](../../experiments/megakernel/qwen-fp32-activations.patch).
 It keeps BF16 weights and explicitly uses FP32 hidden state, KV and RoPE;
 the original BF16 execution mode remains unqualified. The
 [actual-input adapter](../../serve/gpu-l1/throughput/alpin-control.py), `guest`,
@@ -1756,15 +1756,15 @@ and native GB10 remain unqualified ([Q9], [Q35], [Q41]–[Q43]).
 ### C2 capacity follow-up: source-free RAM reuse with a surviving GPU instance
 
 At [snapshot f4255c0](https://github.com/yunwei37/modelos/tree/f4255c04590a2fe5977f1a229939f740041dcae6),
-the [buddy-reuse experiment](../../serve/gpu-kexec/experiments/buddy/README.md)
+the [buddy-reuse experiment](../../results/archive/experiments/gpu-kexec/runs/buddy/README.md)
 advances the earlier whole-RAM quarantine result above. This review reran the
 frozen CPU-only analyzer and obtained exactly its
-[summary](../../serve/gpu-kexec/experiments/buddy/summary.json), then independently
+[summary](../../results/archive/experiments/gpu-kexec/runs/buddy/summary.json), then independently
 decoded all **five 2 MiB snapshots**, checked their checksums/populations and
 protected queue bits, and reparsed every committed token array, guest receipt,
 arena marker order and host timing subtraction. The **15 archived run files**
 (logs, results and compressed snapshots) match the hashes in the retained
-[raw ledger](../../serve/gpu-kexec/experiments/buddy/raw-sha256.json). No GPU or
+[raw ledger](../../results/archive/experiments/gpu-kexec/runs/buddy/raw-sha256.json). No GPU or
 new guest was run. Preparation build logs are not part of that hash count.
 
 | Observed boundary | Recomputed evidence | Meaning |
@@ -1812,7 +1812,7 @@ not a completed Model Image/Request lifecycle, an offload/GB10 capacity result,
 a C3 guarantee or D5's strongest-system performance advantage ([Q41], [Q46]).
 
 Keep the tested source/receiver pins in
-[provenance](../../serve/gpu-kexec/experiments/buddy/provenance.json):
+[provenance](../../results/archive/experiments/gpu-kexec/runs/buddy/provenance.json):
 `9d2e1a00ad851a756422c854b4ddda6708adaf3d` and
 `fbdace04e7494d0081c8fb28b841cfa46a401b94`. Their later integrated branch tip
 is explicitly untested in this experiment. GPU code, weights, mappings and
@@ -1849,7 +1849,7 @@ from the separate rate experiments.
 
 This review verifies all **27** hashes in
 [raw-sha256.json](https://github.com/yunwei37/modelos/blob/6c6f608ef502aebf7d0534ce579de22ff2de1b6d/serve/gpu-kexec/experiments/tcp/raw-sha256.json),
-runs the frozen CPU-only [analyzer](../../serve/gpu-kexec/tcp/analyze.py) to
+runs the frozen CPU-only [analyzer](../../experiments/gpu-kexec/tcp/analyze.py) to
 reproduce the complete summary, and independently reconstructs logical
 outputs, duplicate flags, source/receiver phases and timing from each
 `matrix/<receiver>-<repeat>/client.json`. Every received ID is compared with
@@ -1874,7 +1874,7 @@ GPU submission (V, each boot log). Every completed Request has
 parked boundary, rather than generating extra output.
 
 **What the protocol guarantees in this test.** The
-[client](../../serve/gpu-kexec/tcp/client.py) deliberately leaves the first
+[client](../../experiments/gpu-kexec/tcp/client.py) deliberately leaves the first
 Request's prefix ACK one behind, then drops a receiver connection after
 seeing its first new token but before ACK. The pinned
 [receiver](https://github.com/yunwei37/linux/blob/bcf6a28cf9e805f116c5532382362c77d43af78a/init/modelos_kexec_tcp.c),
@@ -1909,7 +1909,7 @@ excluding the cached duplicate and any kernel READY marker.
 | ModelOS | **0.475357 [0.472136, 0.476031]** | **2.560228 [2.547973, 2.563083]** | **7.377211** |
 | Full Linux, same core/protocol | **1.355082 [1.354329, 1.358565]** | **2.859812 [2.849746, 2.868729]** | **4.639583** |
 
-The [controller](../../serve/gpu-kexec/tcp/run.py) and client share a Workspace
+The [controller](../../experiments/gpu-kexec/tcp/run.py) and client share a Workspace
 monotonic clock. Client timestamps are direct events; console kexec/listener
 markers are sampled every **10 ms** (V, controller), not device timestamps.
 The primary pause includes source publication/shutdown, receiver boot/free-RAM
@@ -2067,7 +2067,7 @@ that effect or the strongest-baseline gate.
 **Support: policy established, outcome missing.** The
 [test plan's performance protocol](../test-plan.md#performance-protocol-exact-matrix-not-run)
 defines the metric, comparison systems and uncertainty reporting; its
-[machine-readable result](../test-results/2026-11-01-performance.json) is
+[machine-readable result](../../results/archive/docs/test-results/2026-11-01-performance.json) is
 `not_run`, not a benchmark pass. CPU functional rates and L1's single-CTA timing
 have different work/transport/numerical boundaries. Neither supplies the
 required ratio. See the [paper matrix mapping](paper-outline.md#evaluation-and-matrix-mapping)
@@ -2146,9 +2146,9 @@ use different builds and do not jointly qualify an untested combined image.
 
 ### Corrected recovery control
 
-Source: [PAT experiment, measured result and interpretation](../../serve/gpu-kexec/experiments/pat-transfer/results.md),
-[every sample](../../serve/gpu-kexec/experiments/pat-transfer/results/samples.csv),
-and [artifacts](../../serve/gpu-kexec/experiments/pat-transfer/results/artifacts.json).
+Source: [PAT experiment, measured result and interpretation](../../results/archive/experiments/gpu-kexec/runs/pat-transfer/results.md),
+[every sample](../../results/archive/experiments/gpu-kexec/runs/pat-transfer/results/samples.csv),
+and [artifacts](../../results/archive/experiments/gpu-kexec/runs/pat-transfer/results/artifacts.json).
 The frozen Qwen3-0.6B workload uses RTX 5090 passthrough, four vCPUs/16 GiB,
 three alternating blocks per condition, **12 guests total**. All payload/token,
 drain/free and post-exit device checks pass. Preflights and a separate rebuilt-
@@ -2294,7 +2294,7 @@ At [snapshot ecd260a](https://github.com/yunwei37/modelos/tree/ecd260a1c9718eae9
 [A18 audit](../audit/2026-11-01-optim-cpu.md#a18--medium-paged-kv-oracle-cannot-distinguish-the-mapping-mechanism)
 finds a qualification gap in the earlier paged fixture. Primary inputs are
 [`optim.cu`, initialization and attention](../../serve/gpu-l1/launch/optim.cu)
-and the [complete counterexample](../audit/evidence/2026-11-01-optim-cpu.json)
+and the [complete counterexample](../../results/archive/docs/audit/evidence/2026-11-01-optim-cpu.json)
 under `A18_paged_oracle`. This is ordinary functional qualification under
 [Q43], [Q45], not a reason to resume deferred C3 ([Q41]).
 
@@ -2362,8 +2362,8 @@ bounded fresh-resource evidence, not cross-GPU/firmware qualification.
 | direct-bar0 | 102 / 22 | 64 / 0 | 201 / 217 |
 | no-log-map | 103 / 23 | 64 / 0 | 201 / 217 |
 
-Source: [graphics capsule](../../serve/gpu-l2/results/graphics-code-removal.json)
-and [doorbell/FECS capsule](../../serve/gpu-l2/results/doorbell-and-fecs.json).
+Source: [graphics capsule](../../results/archive/experiments/gpu-l2/results/graphics-code-removal.json)
+and [doorbell/FECS capsule](../../results/archive/experiments/gpu-l2/results/doorbell-and-fecs.json).
 Each row passes the checked cubin, explicit watchdog 2D notification, root
 free and post-exit device checks. The explicit notification is not acceptance
 of the automatic watchdog period or fault recovery. The direct-BAR0 hardware-
@@ -2372,7 +2372,7 @@ separately avoids the CPU log-map/reset entry path while retaining FECS
 backing/mapping. **The two changes are not combined in these rows.** Do not
 sum their counters or infer deletion of every linked logging function.
 
-The [named-code inventory](../../serve/gpu-l2/results/final-rm-code-inventory.json)
+The [named-code inventory](../../results/archive/experiments/gpu-l2/results/final-rm-code-inventory.json)
 compares `native0` with `no-gr-rtti`: linked RM-origin function names decrease
 **16049 -> 13554**, and attributed named text **3319550 -> 3072276 bytes**,
 an exact **247274-byte** decrease, **7.45%** rounded to two decimals. Overlapping
@@ -2385,7 +2385,7 @@ gain or meets the binding performance gate.
 
 ### What the stable bytes do not establish
 
-The [control capsule](../../serve/gpu-l2/results/control-classification.json)
+The [control capsule](../../results/archive/experiments/gpu-l2/results/control-classification.json)
 compares two **full-stack stock-guest** captures, `joint2` and `mapped8`, with
 matching opcode order. Each contains **211 sends / 211 replies across 93
 control opcodes**. These are not the native function-76 control census or all
@@ -2404,7 +2404,7 @@ ownership/typed binding even when equal in observed boots. Three opcode names
 remain unresolved; the capsule retains their literal IDs rather than dropping
 them. A changed byte is not automatically an address relocation either.
 
-The [doorbell context comparison](../../serve/gpu-l2/results/doorbell-context-classification.json)
+The [doorbell context comparison](../../results/archive/experiments/gpu-l2/results/doorbell-context-classification.json)
 provides a concrete witness: the workload channel changes from **0xcaf0000c
 to 0xcaf0000b** when a CPU allocation is removed, while typed context layout
 is unchanged. A trace with the old literal handle cannot substitute for the
@@ -2516,7 +2516,7 @@ passes unit, kernel and integration acceptance. Its
 matches the **17-patch** exported source tree and excludes foreign edits;
 actual token/concurrency/cancel/accounting records also pass. It has its own
 build/image identities, not a byte-identity guarantee. The preceding
-[15-patch run](../test-results/2026-11-01-010052Z-2404893/summary.md) remains
+[15-patch run](../../results/archive/docs/test-results/2026-11-01-010052Z-2404893/summary.md) remains
 historical evidence. The dedicated direct-RM hardware fixture still remains
 pending in the [publication record](../kernel-trim/controls/publication.json).
 L1's separately pinned model pass cannot certify the newer profile's

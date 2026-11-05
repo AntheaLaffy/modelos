@@ -1,0 +1,34 @@
+[
+  {
+    "from": "serve/gpu-kexec",
+    "to": "experiments/gpu-kexec",
+    "files": 571,
+    "old_paths_readable": true,
+    "content_sha256_unchanged": true,
+    "same_repository_depth": true
+  },
+  {
+    "from": "serve/gpu-l2",
+    "to": "experiments/gpu-l2",
+    "files": 92,
+    "old_paths_readable": true,
+    "content_sha256_unchanged": true,
+    "same_repository_depth": true
+  },
+  {
+    "from": "serve/megakernel",
+    "to": "experiments/megakernel",
+    "files": 49,
+    "old_paths_readable": true,
+    "content_sha256_unchanged": true,
+    "same_repository_depth": true
+  },
+  {
+    "from": "tests/omp",
+    "to": "experiments/omp",
+    "files": 1,
+    "old_paths_readable": true,
+    "content_sha256_unchanged": true,
+    "same_repository_depth": true
+  }
+]

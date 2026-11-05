@@ -9,7 +9,7 @@ The table links immutable historical Git blobs; mutable result aliases may advan
 unbounded dumps are owner-reviewed externalization candidates, not new Git inputs.
 
 These are the original serving-lane records. The independent later
-[CPU test summary](../test-results/2026-10-31-summary.md) reports functional
+[CPU test summary](../../results/archive/docs/test-results/2026-10-31-summary.md) reports functional
 success but a retained-user-code static failure in the serving image.
 
 | Artifact | Bytes | SHA256 | Content commit | Purpose |

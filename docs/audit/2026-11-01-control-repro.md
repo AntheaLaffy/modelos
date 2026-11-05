@@ -2,7 +2,7 @@
 
 Local Codex audit lane, America/Los_Angeles. Baseline258324e follows
 [37febaa](2026-11-01-parallel-rm.md); source refresh4eddd01 adds canonical
-kernel4c53bcc1, with publication refresh througha222426. [Bounded evidence](evidence/2026-11-01-control-repro.json)
+kernel4c53bcc1, with publication refresh througha222426. [Bounded evidence](../../results/archive/docs/audit/evidence/2026-11-01-control-repro.json)
 records exact checks and limitations. Current findings remain **0 high,
 10 medium, 1 low open**. A07/A08 gain a working frozen-client implementation,
 but the published perf source/results are not thereby corrected. A12 gains

@@ -7,7 +7,7 @@ benchmarks, build kernels, operate GPUs, or change hosts. The operator's
 not change [the design](../design.md).
 
 Later implementation evidence is tracked in the [project status](../../README.md),
-[CPU acceptance](../test-results/2026-11-01-summary.md), [GPU reports](../gpu-serve/README.md)
+[CPU acceptance](../../results/archive/docs/test-results/2026-11-01-summary.md), [GPU reports](../gpu-serve/README.md)
 and [measured performance lane](../perf/README.md). This literature audit retains
 its stated source-review date; later prototype progress does not retroactively
 qualify a mature backend or establish the OS performance claim. The later

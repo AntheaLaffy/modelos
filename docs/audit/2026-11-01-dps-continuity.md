@@ -4,7 +4,7 @@ Local audit lane, America/Los_Angeles. Main snapshot
 2a77a1b5958cc686adcd767cf8bc607cf6196590; explicitly checked supplement
 b7ec7c2 (production-source inventory, formal CPU rerun and A12 prose fixes).
 This continues [c267859](2026-11-01-cpu-publication.md).
-[Bounded evidence](evidence/2026-11-01-dps-continuity.json) preserves the
+[Bounded evidence](../../results/archive/docs/audit/evidence/2026-11-01-dps-continuity.json) preserves the
 independent arithmetic, source checks, hashes, commands and scope. Later
 publication-parent changes do not enlarge acceptance. No GPU, guest, other
 agent or product/protected-file edit was used by this audit increment.

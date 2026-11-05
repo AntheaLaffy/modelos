@@ -19,7 +19,7 @@ All 12 cells have zero request errors. These are drain-inclusive client
 throughputs, not isolated GPU arithmetic rates. The 64/1 cells are short
 and visibly noisy; their ranges are part of the result. Sources and raw
 requests remain at `/workspaces/kernels/20261102T045851Z-measure/`.
-The [retained result files](results/20261102T045851Z-measure/) include
+The [retained result files](../../results/archive/docs/kernels/results/20261102T045851Z-measure) include
 metrics, timed golden requests, the exact command and the guest manifest.
 All four device IDs/drivers were unchanged after the guest exited.
 

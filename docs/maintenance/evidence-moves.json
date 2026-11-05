@@ -1,0 +1,38 @@
+[
+  {
+    "from": "docs/audit/evidence",
+    "to": "results/archive/docs/audit/evidence",
+    "files": 23,
+    "sha256_unchanged_before_link_repair": true
+  },
+  {
+    "from": "docs/test-results",
+    "to": "results/archive/docs/test-results",
+    "files": 1534,
+    "sha256_unchanged_before_link_repair": true
+  },
+  {
+    "from": "docs/kernels/results",
+    "to": "results/archive/docs/kernels/results",
+    "files": 28,
+    "sha256_unchanged_before_link_repair": true
+  },
+  {
+    "from": "experiments/gpu-kexec/results",
+    "to": "results/archive/experiments/gpu-kexec/results",
+    "files": 35,
+    "sha256_unchanged_before_link_repair": true
+  },
+  {
+    "from": "experiments/gpu-kexec/experiments",
+    "to": "results/archive/experiments/gpu-kexec/runs",
+    "files": 450,
+    "sha256_unchanged_before_link_repair": true
+  },
+  {
+    "from": "experiments/gpu-l2/results",
+    "to": "results/archive/experiments/gpu-l2/results",
+    "files": 59,
+    "sha256_unchanged_before_link_repair": true
+  }
+]

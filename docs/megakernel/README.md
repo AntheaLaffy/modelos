@@ -149,7 +149,7 @@ At width 3 its halving loop drops one subgroup. The
 unique maxima. A forced-input GPU witness selects 40864, although a complete
 FP32 projection of the **same final hidden vector** has argmax 14582.
 The 256-thread control selects 14582. The
-[padded reduction patch](../../serve/megakernel/qwen-padded-argmax.patch)
+[padded reduction patch](../../experiments/megakernel/qwen-padded-argmax.patch)
 repairs both affected final reductions, preserving the 384-thread setting.
 
 This selection defect does not explain all body drift: the 256-thread
@@ -165,7 +165,7 @@ A source race also resets the global barrier generation in block 0 while
 peers can already enter it. The wedge is consistent with that race but is
 not causal isolation. [Retained failed guest](results/20261102T010153Z/manifest.json).
 
-The [FP32 hidden/KV patch](../../serve/megakernel/qwen-fp32-activations.patch),
+The [FP32 hidden/KV patch](../../experiments/megakernel/qwen-fp32-activations.patch),
 applied after the padded reduction, retains the original GEMV, attention,
 MLP, sampling and scheduler code. It makes hidden/KV/RoPE buffers FP32,
 keeps weights BF16, and preserves the completed initial barrier generation.
@@ -178,7 +178,7 @@ This explicit mode passes every CPU/FP32 and HF/FP32 short stream and every
 median B1 rate is 470.491 tok/s. [Complete checks](results/qwen-fp32/correctness.json),
 [timings](results/qwen-fp32/metrics.json),
 [guest](results/20261102T013149Z/manifest.json).
-The published patch and [exact usage](../../serve/megakernel/README.md) are
+The published patch and [exact usage](../../experiments/megakernel/README.md) are
 kept in this repo as the authorized alternative to creating an upstream fork.
 
 This model-specific engine performs each forward with a cooperative

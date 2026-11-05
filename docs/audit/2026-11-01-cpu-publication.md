@@ -4,7 +4,7 @@ Frozen project: 964e7de4e1384cc5574ea8877b53e73ae8ead193, continuing
 [cd07278](2026-11-01-native-publication.md). Only two new commits, 5b9fdb6 and
 964e7de, change the test plan/results; product sources and protected design
 are unchanged relative to cd07278. Publication-parent deltas in the
-[evidence](evidence/2026-11-01-cpu-publication.json) do not enlarge acceptance.
+[evidence](../../results/archive/docs/audit/evidence/2026-11-01-cpu-publication.json) do not enlarge acceptance.
 No GPU, guest, other agent or product/protected-file edit was used by audit.
 
 **1 HIGH / 11 MEDIUM / 1 LOW remain open.** A02 persists at the newer
@@ -32,7 +32,7 @@ pin contract is wrong, while the equality gate correctly rejects it.
 Serve/trim: publish mutually consistent intended CPU application copies and
 public pin, keep the equality gate, then clean-build and rerun full CPU
 acceptance. A default L1 build or an older CPU PASS does not close this finding.
-The [formal raw failure](../test-results/2026-11-01-034256Z-2845124/evidence/integration-build.log):3
+The [formal raw failure](../../results/archive/docs/test-results/2026-11-01-034256Z-2845124/evidence/integration-build.log):3
 agrees with the new audit log at /workspaces/build/audit/20261101-verdict/serve-build.log.
 
 ## New formal all-run: readback, not a second runtime execution

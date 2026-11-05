@@ -80,14 +80,14 @@ The 576-thread result is rejected on exact tokens; a plausible floating-point
 explanation is not a waiver.
 
 The first accepted candidate is reproducible with
-[the 120-slot patch](../../../serve/megakernel/dps-atomic-sm120.patch) and
+[the 120-slot patch](../../../experiments/megakernel/dps-atomic-sm120.patch) and
 `DpsDecoder(weights, tokenizer, sched="atomic")`. It is retained as an
 earlier result and **is superseded** by static 170; these settings are
 alternatives, not gains to multiply or patches to stack.
 
 The selected configuration is simply
 `DpsDecoder(weights, tokenizer, sched="static")`.
-[The default patch](../../../serve/megakernel/dps-static-default.patch)
+[The default patch](../../../experiments/megakernel/dps-static-default.patch)
 changes that Python constructor's default from auto to static and nothing
 else. It does not change a CUDA instruction or precision mode. Explicit
 caller scheduler arguments still override it; CLI callers must explicitly
@@ -183,10 +183,10 @@ are claimed. The requested native gate also passes; see the matched comparison b
 SGLang comparison is 757.3 tok/s; this 740.884 result remains about 2.2%
 below it and does not replace its measurement with a new benchmark.
 
-Apply [the static default patch](../../../serve/megakernel/dps-static-default.patch)
-and [the parallel-prefill patch](../../../serve/megakernel/dps-parallel-prefill.patch)
+Apply [the static default patch](../../../experiments/megakernel/dps-static-default.patch)
+and [the parallel-prefill patch](../../../experiments/megakernel/dps-parallel-prefill.patch)
 to a separate checkout of the pinned upstream. Neither is applied to the
-retained reference checkout. [Patch/build details](../../../serve/megakernel/README.md).
+retained reference checkout. [Patch/build details](../../../experiments/megakernel/README.md).
 
 ## Matched native OS gate
 

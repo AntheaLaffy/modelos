@@ -4,7 +4,7 @@ Local Codex audit lane. Frozen3179efb92dcddc9d4a615c75d0c9262da5c61b5e,
 402 changed paths since91236bd, including changes deferred by the previous
 publication. Work began November1; the completion date is November2 in
 America/Los_Angeles. Raw directories retain their original20261101 names.
-[Machine evidence](evidence/2026-11-02-continuation-native.json) records
+[Machine evidence](../../results/archive/docs/audit/evidence/2026-11-02-continuation-native.json) records
 arithmetic, hashes, exact commands, failures and availability limits.
 
 **0 HIGH /14 MEDIUM /1 LOW open. New A22; no whole finding closes.**

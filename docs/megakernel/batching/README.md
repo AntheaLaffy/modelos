@@ -58,10 +58,10 @@ qualified CPU/FP32 comparison; see the kernels lane's numerical
 
 ## Implementation and configuration
 
-[Builder](../../../serve/megakernel/prepare-batch.py),
-[GPU worklist](../../../serve/megakernel/dps-batch.cuh),
-[shared host API](../../../serve/megakernel/batch-host.h) and
-[AOT patch](../../../serve/megakernel/dps-batched.patch) preserve the accepted
+[Builder](../../../experiments/megakernel/prepare-batch.py),
+[GPU worklist](../../../experiments/megakernel/dps-batch.cuh),
+[shared host API](../../../experiments/megakernel/batch-host.h) and
+[AOT patch](../../../experiments/megakernel/dps-batched.patch) preserve the accepted
 DPS tile arithmetic. The patch changes request scheduling and KV addressing,
 replaces the scalar entry with a four-pointer `qwen_dps_batch` entry, and
 strips Torch host exports for standalone AOT loading. It is an AOT adapter,

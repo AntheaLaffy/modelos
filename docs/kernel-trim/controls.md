@@ -136,7 +136,7 @@ and `user_mode_thread` in the historical serving ELF.
 
 The independent test lane has already accepted the preceding **15-patch**
 checkpoint, including all four symbols absent and real 320-token serving.
-[Independent run](../test-results/2026-11-01-002819Z-2312034/summary.md).
+[Independent run](../../results/archive/docs/test-results/2026-11-01-002819Z-2312034/summary.md).
 That does not claim a fresh independent 17-patch runtime test; this checkpoint
 has the trim-lane runtime and clean-export evidence above.
 

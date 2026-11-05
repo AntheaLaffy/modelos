@@ -3,7 +3,7 @@
 Local Codex audit lane, America/Los_Angeles. Frozen project
 91236bd9419af648355bdf0ec0804e9501b7ae83; previous snapshot90197e5.
 This covers257 changed paths, including the124 paths deferred at the preceding
-publication. [Machine evidence](evidence/2026-11-01-reclaim-controls.json)
+publication. [Machine evidence](../../results/archive/docs/audit/evidence/2026-11-01-reclaim-controls.json)
 contains commands, actual arithmetic, source/artifact hashes and limits.
 The [original statement matrix](2026-11-01-design-conformance.md) and
 [successive source audit](2026-11-01-follow-up.md) remain the cumulative

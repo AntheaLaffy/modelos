@@ -115,7 +115,7 @@ Use the [updated serving apply/rebase recipe](serving-rebase.md), including
 olddefconfig. Do not reapply the old trim prefix or overwrite the serve entry.
 The test lane independently rebuilt the earlier 13-patch export, checked the
 four symbols absent and passed real requests:
-[frozen run](../test-results/2026-11-01-230810Z-1933980/).
+[frozen run](../../results/archive/docs/test-results/2026-11-01-230810Z-1933980).
 That corroborates the earlier series, not a separate rebuild of the new 15.
 
 Selected classification-(a) code still linked, with sizes in

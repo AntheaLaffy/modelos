@@ -6,7 +6,7 @@ publication worktree is based on 82a14075899aacf3fb0d42e2143fcd79739b7d8b; the s
 were not stashed, reset, rebased or edited. This is a targeted recovery update,
 not acceptance of every lane change since the full3179efb audit.
 
-[Bounded evidence](evidence/2026-11-02-recovery-retention.json) includes receipt
+[Bounded evidence](../../results/archive/docs/audit/evidence/2026-11-02-recovery-retention.json) includes receipt
 readback, source and binary hashes, publication reachability, citation checks,
 198 protected-file hashes and the coordinator's named deletion paths.
 The inherited registry remains **0 high /14 medium /1 low**. No product-code
@@ -89,7 +89,7 @@ also remain. Source/Git/model/venv/firmware trees were not pruned, and the
 /workspaces/build/tests area was not touched. The roots/counts and conservative
 retentions are recorded in machine evidence.
 
-The public [complete removal list](evidence/2026-11-02-recovery-retention-removed.jsonl.gz)
+The public [complete removal list](../../results/archive/docs/audit/evidence/2026-11-02-recovery-retention-removed.jsonl.gz)
 has one exact path per row, with size/block and identity metadata; gzip is only
 storage encoding. It has52,431 rows,1,196,470 compressed bytes and SHA256
 fc766711921b29125703f510b7db4a32aeb649fa4bfad5fee24dbc5b684e8644.

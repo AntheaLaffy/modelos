@@ -3,7 +3,7 @@
 Local Codex audit lane; America/Los_Angeles. Frozen implementation and
 mechanical census: project7a3c131c5c9774fb0abb80ae7fd72f66e0062789.
 This continues [526c2af](2026-11-01-receive-recovery.md).
-[Bounded evidence](evidence/2026-11-01-native-publication.json) retains actual
+[Bounded evidence](../../results/archive/docs/audit/evidence/2026-11-01-native-publication.json) retains actual
 analyzer outputs, source mismatch, artifacts, build failures and exact scope.
 Publication-parent advancement does not enlarge this independent acceptance.
 No GPU, other agent, guest, product edit or protected-file edit was used.

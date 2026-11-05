@@ -3,7 +3,7 @@
 Local Codex audit lane, America/Los_Angeles. Baseline project `ecd260a`,
 following [f3219f5](2026-11-01-optim-cpu.md), with source/report refresh
 through `6badffb`, with supplemental CPU/L2 review through `10ba9b0` and control reassembly
-review through `8c55f81`. [Bounded evidence](evidence/2026-11-01-parallel-rm.json)
+review through `8c55f81`. [Bounded evidence](../../results/archive/docs/audit/evidence/2026-11-01-parallel-rm.json)
 contains independent raw checks, exact build pins/artifacts, failures,
 timings and remaining limits. Current findings remain **0 high, 10 medium,
 1 low open**. No product/protected document was edited and no agent was

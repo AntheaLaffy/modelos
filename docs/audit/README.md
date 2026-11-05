@@ -22,65 +22,65 @@ No GPU/guest/new test suite was run during this recovery.
 ## Audits and evidence
 
 - **[Latest checkpoint/retention recovery](2026-11-02-recovery-retention.md)** — recovered bit-identical compile receipt, cited-data-preserving owned cleanup, coordinator-deletion attribution and corrected target.
-- **[Recovery evidence](evidence/2026-11-02-recovery-retention.json)** and **[all52,431 removed paths](evidence/2026-11-02-recovery-retention-removed.jsonl.gz)** —198 retained hashes, full removal manifest, original/regenerated identities and publication reachability.
+- **[Recovery evidence](../../results/archive/docs/audit/evidence/2026-11-02-recovery-retention.json)** and **[all52,431 removed paths](../../results/archive/docs/audit/evidence/2026-11-02-recovery-retention-removed.jsonl.gz)** —198 retained hashes, full removal manifest, original/regenerated identities and publication reachability.
 
 - **[Previous full continuation/native/source audit](2026-11-02-continuation-native.md)** — snapshot3179efb, new A22 CPU/source witness and clean native failures, actual resumed-token/matched numerical checks, production-code boundaries and L2 readback.
-- **[Full audit evidence](evidence/2026-11-02-continuation-native.json)** — exact old/new source hashes, original-prefix reproducer,36 L2 binaries, current public ELF/static audit,12s tooling build, numerical ratios and four missing anchors.
+- **[Full audit evidence](../../results/archive/docs/audit/evidence/2026-11-02-continuation-native.json)** — exact old/new source hashes, original-prefix reproducer,36 L2 binaries, current public ELF/static audit,12s tooling build, numerical ratios and four missing anchors.
 
 - **[Previous public CPU/reclaim/L2 audit](2026-11-01-reclaim-controls.md)** — snapshot91236bd, A02 closed, clean23-patch/full CPU acceptance,204s L1, exact buddy/source guards, six L2 archives and persistent TCP numerics.
-- **[Previous bounded evidence](evidence/2026-11-01-reclaim-controls.json)** — nine CPU artifact hashes, exact four source comparisons, failed storage attempts/owned cleanup, actual arrays/tapes/ELF unions and link inventory.
+- **[Previous bounded evidence](../../results/archive/docs/audit/evidence/2026-11-01-reclaim-controls.json)** — nine CPU artifact hashes, exact four source comparisons, failed storage attempts/owned cleanup, actual arrays/tapes/ELF unions and link inventory.
 
 - **[Previous throughput/numerics audit](2026-11-01-throughput-numerics.md)** — deferred57bb0cb publications; native TCP/SLO, repeated DPS counterexample, stock BF16 numerical gate,7s capture tooling and2s identical cubin.
-- **[Previous bounded evidence](evidence/2026-11-01-throughput-numerics.json)** — actual-array/rate/latency arithmetic,13 stock raw hashes,17 upstream sources, missing full ELF, provenance limits and latest formal CPU readback.
+- **[Previous bounded evidence](../../results/archive/docs/audit/evidence/2026-11-01-throughput-numerics.json)** — actual-array/rate/latency arithmetic,13 stock raw hashes,17 upstream sources, missing full ELF, provenance limits and latest formal CPU readback.
 
 - **[Previous L2 firmware/CPU audit](2026-11-01-l2-firmware.md)** — 403a63e;233s documented L2 build, four retained native archives, A13 exact/family evidence, stale root status and latest CPU failure.
-- **[Previous L2 bounded evidence](evidence/2026-11-01-l2-firmware.json)** — twelve L2 binaries, config/environment differences, summary/inventory reruns and six formal CPU artifact hashes.
+- **[Previous L2 bounded evidence](../../results/archive/docs/audit/evidence/2026-11-01-l2-firmware.json)** — twelve L2 binaries, config/environment differences, summary/inventory reruns and six formal CPU artifact hashes.
 
 - **[Previous DPS continuity/source audit](2026-11-01-dps-continuity.md)** — new A20 script-publication gap,20 optimization configs,21504 K tokens, exact two-cubin reproduction,15 production sources and latest CPU failure.
-- **[Previous DPS bounded evidence](evidence/2026-11-01-dps-continuity.json)** — raw arithmetic/hashes, public receiver, script-binding counterexamples, CPU builds and supplement closures.
+- **[Previous DPS bounded evidence](../../results/archive/docs/audit/evidence/2026-11-01-dps-continuity.json)** — raw arithmetic/hashes, public receiver, script-binding counterexamples, CPU builds and supplement closures.
 
 - **[Previous CPU publication audit](2026-11-01-cpu-publication.md)** — 964e7de; current a2eec0ec failure, formal unit/kernel PASS versus integration FAIL, independent 20-patch source reconstruction, six artifact hashes and navigation repair.
-- **[Previous bounded evidence](evidence/2026-11-01-cpu-publication.json)** — fresh 147 s default L1, literal default serve failure, formal readback, patch hashes/tree and cache-bounded census.
+- **[Previous bounded evidence](../../results/archive/docs/audit/evidence/2026-11-01-cpu-publication.json)** — fresh 147 s default L1, literal default serve failure, formal readback, patch hashes/tree and cache-bounded census.
 
 - **[Previous native/publication audit](2026-11-01-native-publication.md)** — snapshot7a3c131; reopened A02 source-copy mismatch, new A19 public receiver binding, native1792-token pair and resident24-token positive.
-- **[Previous bounded evidence](evidence/2026-11-01-native-publication.json)** — fresh81s canonical/153s default-L1 builds, literal serveFAIL, actual analyzer readbacks and five broken fragments.
+- **[Previous bounded evidence](../../results/archive/docs/audit/evidence/2026-11-01-native-publication.json)** — fresh81s canonical/153s default-L1 builds, literal serveFAIL, actual analyzer readbacks and five broken fragments.
 
 - **[Previous receive/recovery audit](2026-11-01-receive-recovery.md)** — d9ee385 CPU experiment; d902aa6 K/L2/census,94738a2 formal readback. A06 reproduced with three16-slot controls; normal115-release acceptance recovers; matched K1 and UUID-bound SM replay verify.
-- **[Previous bounded evidence](evidence/2026-11-01-receive-recovery.json)** — actual probes/arrays,152s serve and175s SM builds, preserved audit setup failures, stopped CPU guests,120 continuation checks/nine K artifacts and nine L2 binaries.
+- **[Previous bounded evidence](../../results/archive/docs/audit/evidence/2026-11-01-receive-recovery.json)** — actual probes/arrays,152s serve and175s SM builds, preserved audit setup failures, stopped CPU guests,120 continuation checks/nine K artifacts and nine L2 binaries.
 
 - **[Previous controller/memory/backend audit](2026-11-01-controls-backend.md)** — implementationea1679f, supplementald2bc24a plus8b6bc40 FP32 readback; new87s canonical build/30s CPU boot, exact17/18 trees, full17-patch CPU readback, four new L2 archives and stock-DPS numerics.
-- **[Previous bounded evidence](evidence/2026-11-01-controls-backend.json)** — exact firmware failure/retry, formal artifact checks, MMIO recomputation, lossless ELF storage and continuing A13.
+- **[Previous bounded evidence](../../results/archive/docs/audit/evidence/2026-11-01-controls-backend.json)** — exact firmware failure/retry, formal artifact checks, MMIO recomputation, lossless ELF storage and continuing A13.
 
 - **[Previous CUDA-control/protocol/kernel audit](2026-11-01-control-repro.md)** — baseline258324e, kernel refresh4eddd01, test/policy refresh througha222426;448 stock outputs, exact gcc artifact reproduction, frozen v2 checks,15/16 exact source trees and a new canonical TCP build/CPU guest acceptance.
-- **[Previous bounded evidence](evidence/2026-11-01-control-repro.json)** — raw/control/compiler identities, A12 clean-stage/source-regeneration limits, new15 formal acceptance, quote48 eligibility and stopped4096MiB guest evidence.
+- **[Previous bounded evidence](../../results/archive/docs/audit/evidence/2026-11-01-control-repro.json)** — raw/control/compiler identities, A12 clean-stage/source-regeneration limits, new15 formal acceptance, quote48 eligibility and stopped4096MiB guest evidence.
 
 - **[Previous multi-CTA/RM audit](2026-11-01-parallel-rm.md)** — baselineecd260a, review through6badffb, supplemental10ba9b0; four fresh component builds,896 native tokens,19 L2 variants/57 binaries, full control tapes and current805e7ba2 CPU acceptance.
-- **[Previous bounded evidence](evidence/2026-11-01-parallel-rm.json)** — exact pins/failures/builds/hashes, raw numerical recomputation including sequenced control-continuation reassembly, A13 section differences and remaining acceptance-artifact limits.
+- **[Previous bounded evidence](../../results/archive/docs/audit/evidence/2026-11-01-parallel-rm.json)** — exact pins/failures/builds/hashes, raw numerical recomputation including sequenced control-continuation reassembly, A13 section differences and remaining acceptance-artifact limits.
 
 - **[Previous ordinary-kernel/CPU/request-state audit](2026-11-01-optim-cpu.md)** — baseline52b1e7b, review through43e3986, publication refresh907c062; clean optimized image161s, bit-identical CUDA compilation, three formal CPU all passes,12 K1 request samples and the new paged-KV negative control.
-- **[Previous bounded evidence](evidence/2026-11-01-optim-cpu.json)** — raw hashes, exact pins/artifacts, complete numerical-control reproducer and verification limits.
+- **[Previous bounded evidence](../../results/archive/docs/audit/evidence/2026-11-01-optim-cpu.json)** — raw hashes, exact pins/artifacts, complete numerical-control reproducer and verification limits.
 
 - **[Previous Graph/PAT audit](2026-11-01-graph-pat.md)** — baseline6a3cc44, refresh3f13fe7; raw Graph/120-sample launch/PAT verification, six new clean component/regression results and current closures.
-- **[Graph/PAT evidence](evidence/2026-11-01-graph-pat.json)** — source trees, build/log digests, all12 recomputed PAT samples, raw trace coverage, static limit reproducer/closure and artifact availability.
+- **[Graph/PAT evidence](../../results/archive/docs/audit/evidence/2026-11-01-graph-pat.json)** — source trees, build/log digests, all12 recomputed PAT samples, raw trace coverage, static limit reproducer/closure and artifact availability.
 
 - **[Previous serving/performance audit](2026-11-01-serving-performance.md)** — f7c21d1 implementation, documentation closures through d9b3e77 and final L2/test/repo review through b1d9205; clean L1 TCP build, CPU regression, GPU artifact readback, published performance metric defects and owner instructions.
-- **[Serving/performance checks](evidence/2026-11-01-serving-performance.json)** — 42 manifests, 216 grouped cells, 482 raw request rows, 650 immutable inventories and source/build receipts.
+- **[Serving/performance checks](../../results/archive/docs/audit/evidence/2026-11-01-serving-performance.json)** — 42 manifests, 216 grouped cells, 482 raw request rows, 650 immutable inventories and source/build receipts.
 
 - **[Previous follow-up](2026-11-01-follow-up.md)** — snapshot `41ae219`,
   independently checked serving migration `4000209`, and report/source review
   through `97a107e`, plus L1 refresh `3ac20e8`; source conformance, clean reproduction, K1/K2, L2 and handoffs.
-- **[Follow-up evidence](evidence/2026-11-01-follow-up.json)** — source pins,
+- **[Follow-up evidence](../../results/archive/docs/audit/evidence/2026-11-01-follow-up.json)** — source pins,
   independent run/log hashes, build timings, current/old verdicts, link and
   inventory failures, raw GPU-lane artifact checks and finding state.
 - [Original design audit](2026-11-01-design-conformance.md),
   [original reproduction audit](2026-11-01-reproducibility.md), and
   [original documentation audit](2026-11-01-documentation.md) — historical
   baseline and its later refresh. Their old CPU FAIL remains true for that run.
-- [Original checks](evidence/2026-11-01-checks.json),
-  [original run](evidence/2026-11-01-cpu-run.json),
-  [original ELF failure](evidence/2026-11-01-serve-entry.json),
-  [original runtime](evidence/2026-11-01-runtime.json),
-  [original build results](evidence/2026-11-01-builds.tsv).
+- [Original checks](../../results/archive/docs/audit/evidence/2026-11-01-checks.json),
+  [original run](../../results/archive/docs/audit/evidence/2026-11-01-cpu-run.json),
+  [original ELF failure](../../results/archive/docs/audit/evidence/2026-11-01-serve-entry.json),
+  [original runtime](../../results/archive/docs/audit/evidence/2026-11-01-runtime.json),
+  [original build results](../../results/archive/docs/audit/evidence/2026-11-01-builds.tsv).
 
 The previous complete CPU passes below are historical. Current defaultd6deb5692 and23-patch c32c72bb pass the latest audit run2026-11-01-064743Z-3324810; A02 closes. Earlier failures remain literal historical outcomes.
 

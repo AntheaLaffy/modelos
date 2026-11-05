@@ -9,7 +9,7 @@ unbounded dumps are owner-reviewed externalization candidates, not new Git input
 
 The [L1 generated-input index](../../serve/gpu-l1/README.md) distinguishes the
 2.15-MB incomplete audit candidate from the workload/template inputs and accepted symbolic resource trace.
-Kexec evidence remains at [its current results location](../../serve/gpu-kexec/results/README.md).
+Kexec evidence remains at [its current results location](../../results/archive/experiments/gpu-kexec/results/README.md).
 L2 has no committed raw tape; its sizes/hashes and capture gaps are reported in
 [the L2 report](l2.md). The following external sizes are copied from the lane
 reports, not freshly measured PVC files:

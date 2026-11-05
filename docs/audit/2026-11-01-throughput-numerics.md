@@ -6,7 +6,7 @@ Local audit lane, America/Los_Angeles. Frozen
 native TCP, broader DPS rejection, production BF16 baseline/source notices
 and formal CPU run045632Z. Protected instructions/design and eleven recorded
 governing/default-build inputs remain byte-identical to403a63e. The
-[bounded evidence](evidence/2026-11-01-throughput-numerics.json) retains the
+[bounded evidence](../../results/archive/docs/audit/evidence/2026-11-01-throughput-numerics.json) retains the
 independent arithmetic, hashes, command scope and source/reproduction limits.
 Later publication-parent changes do not silently enlarge acceptance.
 

@@ -28,7 +28,7 @@ were read. The execution limits were four build jobs and CPU guests of 1/4 GiB.
 ## A01 — High: serving source boundary and acceptance checker disagree
 
 The freshly rebuilt serving ELF retains `do_mmap`, `handle_mm_fault`,
-`start_thread`, `user_mode_thread`; see the committed [fresh ELF audit](evidence/2026-11-01-serve-entry.json).
+`start_thread`, `user_mode_thread`; see the committed [fresh ELF audit](../../results/archive/docs/audit/evidence/2026-11-01-serve-entry.json).
 This violates design §3.1/§5.1 even though all sampled service tasks have no mm.
 The fresh runtime independently passes 5×64 tokens, concurrency/cancel and
 115 admitted/115 released with zero live arenas/descriptors/bytes.

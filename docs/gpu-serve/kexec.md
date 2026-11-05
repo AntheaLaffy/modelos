@@ -43,9 +43,9 @@ It defaults false. No user-facing driver layer is restored in the successor.
 The successor reuses the L1 lane's symbolic resource interpreter and persistent
 Qwen cubin, without modifying L1's paths. Sources/build outputs are private to
 `/workspaces/kexec/`. Full logs and binaries stay there; bounded evidence is
-committed under [`serve/gpu-kexec/results/`](../../serve/gpu-kexec/results/).
-Resolved [producer](../../serve/gpu-kexec/configs/stock-producer.config) and
-[receiver](../../serve/gpu-kexec/configs/gpu-receiver.config) configs are included.
+committed under [`serve/gpu-kexec/results/`](../../results/archive/experiments/gpu-kexec/results).
+Resolved [producer](../../experiments/gpu-kexec/configs/stock-producer.config) and
+[receiver](../../experiments/gpu-kexec/configs/gpu-receiver.config) configs are included.
 
 <a id="required-trim-lane-integration-before-k1k2"></a>
 <a id="2026-11-01-receiver-link-and-stock-to-modelos-ram-acceptance"></a>
@@ -57,14 +57,14 @@ debugfs/VFS and removed process-MM roots. Missing symbols included `rmap_walk`,
 `rmap_walk_locked`, `page_vma_mapped_walk`, `__put_anon_vma`,
 `folio_add_anon_rmap_ptes`, `folio_add_file_rmap_ptes`, `lru_add_drain`,
 `folio_unlock`, `_copy_from_user`, `vmlinux_build_id` and `init_vmlinux_build_id`.
-The [historical failed build](../../serve/gpu-kexec/results/modelos-build-result.json)
+The [historical failed build](../../results/archive/experiments/gpu-kexec/results/modelos-build-result.json)
 retains the complete list. Restoring whole MM files pulled further page-cache
 and VFS dependencies and was abandoned.
 
 `CONFIG_KEXEC_HANDOVER_RECEIVER=y` keeps incoming FDT/preserved-page restoration
 and named-region revival, while omitting outgoing serialization/file loading
 and CMA. It links without restoring process VM, reverse mapping or LRU.
-The exact [receiver fragment](../../serve/gpu-kexec/receiver.config) uses:
+The exact [receiver fragment](../../experiments/gpu-kexec/receiver.config) uses:
 
 ```text
 KEXEC_HANDOVER=y KEXEC_HANDOVER_RECEIVER=y
@@ -81,9 +81,9 @@ The same-compiler CPU-profile comparison, repeated on the published source,
 measured bzImage
 721,920 → 726,016 bytes (**+4,096 bytes**), text +3,819 and data +1,084 bytes,
 with unchanged BSS. This includes a small RAM-check initcall and is not the
-cost of the GPU driver/firmware. The [public-source size/config/RAM result](../../serve/gpu-kexec/results/public-receiver-20261101/result.json)
-and [console excerpt](../../serve/gpu-kexec/results/public-receiver-20261101/boot-excerpt.log)
-repeat the [initial result](../../serve/gpu-kexec/results/receiver-20261101/result.json). A public-source reproduction again boots
+cost of the GPU driver/firmware. The [public-source size/config/RAM result](../../results/archive/experiments/gpu-kexec/results/public-receiver-20261101/result.json)
+and [console excerpt](../../results/archive/experiments/gpu-kexec/results/public-receiver-20261101/boot-excerpt.log)
+repeat the [initial result](../../results/archive/experiments/gpu-kexec/results/receiver-20261101/result.json). A public-source reproduction again boots
 stock Linux → ModelOS, reports `kho_boot=1`, checks all 2,097,152 bytes at
 physical `0x17ba00000` (FNV32 `6f9c9dc5`), and reaches CPL 0, PID-1 `mm=none`
 and four workers. An idling kernel-only guest is deliberately stopped by its
@@ -148,7 +148,7 @@ CTA. That launch processes the 26 prompt tokens and produces checked token
 59039 from the CPU reference's first case. The console confirms CPL 0 and
 `mm=none` at the token boundary and kernel-only worker entry.
 
-A preliminary [passing K1](../../serve/gpu-kexec/results/gpu-k1-20261101/k1-result.json)
+A preliminary [passing K1](../../results/archive/experiments/gpu-kexec/results/gpu-k1-20261101/k1-result.json)
 took 30.548 seconds from `KEXEC_EXEC_BEGIN` to the first token. Its weights-ready
 and token kernel timestamps were 4.005 and 29.795 seconds. The producer's FLR
 wrapper was not called; the scripts request no PCI reset. This establishes
@@ -156,7 +156,7 @@ successful reinitialization without a requested bus reset or an observed
 producer FLR-wrapper call. It is not a hardware trace of every reset signal
 or an assertion about firmware-internal resets.
 
-An [earlier normal-shutdown attempt with a live context](../../serve/gpu-kexec/results/gpu-k1-20261101/k1-held-context-result.json)
+An [earlier normal-shutdown attempt with a live context](../../results/archive/experiments/gpu-kexec/results/gpu-k1-20261101/k1-held-context-result.json)
 failed at the same WPR2 guard as K2. Explicit context release before normal
 shutdown is part of the passing K1 recipe.
 
@@ -171,9 +171,9 @@ query to validate the old namespace: `root=c1d0000e`, `device=5c000002`,
 and `KEXEC_NVIDIA_SHUTDOWN_SKIP`, returning before NVIDIA remove/shutdown and
 bus-master clearing. Generic kernel PCI/IRQ/device shutdown is not bypassed.
 
-The [final K2 result](../../serve/gpu-kexec/results/named-ram-gpu-20261101/k2-result.json)
-and [excerpt](../../serve/gpu-kexec/results/named-ram-gpu-20261101/k2-excerpt.log)
-repeat the [prototype result](../../serve/gpu-kexec/results/gpu-k2-20261101/result.json)
+The [final K2 result](../../results/archive/experiments/gpu-kexec/results/named-ram-gpu-20261101/k2-result.json)
+and [excerpt](../../results/archive/experiments/gpu-kexec/results/named-ram-gpu-20261101/k2-excerpt.log)
+repeat the [prototype result](../../results/archive/experiments/gpu-kexec/results/gpu-k2-20261101/result.json)
 and show KHO payload validation succeeding in the successor. The failure precedes
 old-context adoption in `_kgspBootGspRm()`, NVIDIA 615.78.08
 `src/nvidia/src/kernel/gpu/gsp/kernel_gsp.c:5438–5450`:
@@ -208,7 +208,7 @@ handover route; K2 is a specific, reproducible unsupported-state boundary.
 
 ## Historical timing before the cache fix
 
-The original [cold run](../../serve/gpu-kexec/results/gpu-k1-20261101/cold-result.json)
+The original [cold run](../../results/archive/experiments/gpu-kexec/results/gpu-k1-20261101/cold-result.json)
 used `memmap=$` and a slightly earlier target binary, so its 82.893 seconds
 must not be presented as a controlled comparison with the 30.548-second K1.
 A final series uses the **same target image**, same model/cubin, same PCI
@@ -217,9 +217,9 @@ topology and full checksum validation on both paths. Cold uses a named
 QEMU loader devices, and reports `kho_boot=0`; warm revives named RAM through
 KHO and reports `kho_boot=1`. Neither path uses the old ioremap weight source.
 
-The [final cold result](../../serve/gpu-kexec/results/named-ram-gpu-20261101/cold-result.json),
-[final K1 result](../../serve/gpu-kexec/results/named-ram-gpu-20261101/k1-result.json)
-and [artifact manifest](../../serve/gpu-kexec/results/named-ram-gpu-20261101/artifacts.json)
+The [final cold result](../../results/archive/experiments/gpu-kexec/results/named-ram-gpu-20261101/cold-result.json),
+[final K1 result](../../results/archive/experiments/gpu-kexec/results/named-ram-gpu-20261101/k1-result.json)
+and [artifact manifest](../../results/archive/experiments/gpu-kexec/results/named-ram-gpu-20261101/artifacts.json)
 use target SHA256 `84866807e33d35111b16d0f51b439551f5638838d508c81645d74740cf191737` on both paths.
 
 | Observation | Direct cold guest | K1 after normal shutdown |
@@ -289,14 +289,14 @@ Raw traces, target/producer binaries and artifact disk are retained in
 `/workspaces/kexec/`. Rebuilt headers can differ in declaration order; shared
 payload bytes and interpreter expressions are checked against the measured
 build. The tested cubin and weights are frozen separately from live L1 output;
-packing verifies their SHA256 hashes. The [earlier source audit](../../serve/gpu-kexec/results/source-audit.json)
+packing verifies their SHA256 hashes. The [earlier source audit](../../results/archive/experiments/gpu-kexec/results/source-audit.json)
 is historical provenance, not an assertion that its old checkout remains the
 current receiver. Only this lane's paths are staged in ModelOS; other lanes'
 work remains untouched.
 
 ## Cache-state attribution and corrected GPU default
 
-The [completed experiment](../../serve/gpu-kexec/experiments/pat-transfer/results.md)
+The [completed experiment](../../results/archive/experiments/gpu-kexec/runs/pat-transfer/results.md)
 contains 12 separate guests: original versus MTRR/PAT-enabled receivers,
 each cold and K1, three alternating blocks. Every payload/token check, GPU
 drain and RM free passes. Source RAM is WB in all cases. Actual MSR/PTE
@@ -328,10 +328,10 @@ reruns prefill and retains no request KV/cursor. A C2 recovery claim therefore
 needs actual request-state resume against this corrected reload control,
 using the same qualified backend. No SLO goodput or tuned-Linux win is shown.
 
-See [every sample and range](../../serve/gpu-kexec/experiments/pat-transfer/results/samples.csv),
-[artifact/source hashes](../../serve/gpu-kexec/experiments/pat-transfer/results/artifacts.json),
-[preflights and deviations](../../serve/gpu-kexec/experiments/pat-transfer/plan.md)
-and [self-review](../../serve/gpu-kexec/experiments/pat-transfer/result-review.md).
+See [every sample and range](../../results/archive/experiments/gpu-kexec/runs/pat-transfer/results/samples.csv),
+[artifact/source hashes](../../results/archive/experiments/gpu-kexec/runs/pat-transfer/results/artifacts.json),
+[preflights and deviations](../../results/archive/experiments/gpu-kexec/runs/pat-transfer/plan.md)
+and [self-review](../../results/archive/experiments/gpu-kexec/runs/pat-transfer/result-review.md).
 One fixed preflight rejected its payload before copying (0x25); its exact
 bad bytes were not captured. Fixed physical loader input with physical KASLR
 was an uncontrolled fixture risk, not a proven cause of that failure. All
@@ -362,7 +362,7 @@ Any startup-performance wording should use the corrected cache-state control.
 
 ## Actual request-state continuation through K1
 
-The [completed request-state experiment](../../serve/gpu-kexec/experiments/request-state/results.md)
+The [completed request-state experiment](../../results/archive/experiments/gpu-kexec/runs/request-state/results.md)
 now retains actual GPU-generated FP32 KV and a request cursor alongside
 weights/code. Linux stops the persistent kernel, snapshots a 58,782,728-byte
 pointer-free arena, closes its context and publishes a versioned record in a
@@ -394,7 +394,7 @@ Exact tested Linux revision: effd7a9450f6b75a9addda1aa70779662c58aff7;
 forward-port: bdf93d6f4feb0aa7512c4172b57251832ac92fdc. Tree-preserving merge
 7753ce7de17420629a6cb431547a952400939236 preserves the measured revision in
 public branch history without changing the integrated tree. See
-[full source/artifact provenance](../../serve/gpu-kexec/experiments/request-state/results/artifacts.json)
+[full source/artifact provenance](../../results/archive/experiments/gpu-kexec/runs/request-state/results/artifacts.json)
 and the experiment report for ABI and source integration details. The builder
 pins this measured revision directly; older backport recipes above describe
 historical artifacts. NVIDIA source is unchanged this round.
@@ -410,7 +410,7 @@ the planned Rust-owned core. K2 live-GSP/context adoption remains negative.
 
 ## Matched Linux recovery and root-packaging control
 
-The [completed 15-run comparison](../../serve/gpu-kexec/experiments/linux-handoff/results.md)
+The [completed 15-run comparison](../../results/archive/experiments/gpu-kexec/runs/linux-handoff/results.md)
 replaces the kernel on both paths, retaining the same real GPU KV/cursor and
 unchanged cubin. Full Linux also restores without prefix replay. All 120
 successor token checks and releases pass; the RAM-root corrupted-state
@@ -481,7 +481,7 @@ ModelOS 所有样本仍未达到 5 秒目标。下一步应在相同优化后端
 
 ## Live GPU queue continuation (2026-11-02 UTC)
 
-The [resident handoff experiment](../../serve/gpu-kexec/experiments/resident/README.md)
+The [resident handoff experiment](../../results/archive/experiments/gpu-kexec/runs/resident/README.md)
 now demonstrates a narrower positive K2 result: an already running GPU kernel,
 its VRAM KV/weights and host command queue can continue across Linux → ModelOS
 kexec without starting a new RM or launching another cubin. Three independent
@@ -523,7 +523,7 @@ tuned Linux comparison at the same external request boundary.
 
 ## Qualified DPS/TMA instance continuity (2026-11-02 UTC)
 
-The [paired DPS handoff experiment](../../serve/gpu-kexec/experiments/dps/README.md)
+The [paired DPS handoff experiment](../../results/archive/experiments/gpu-kexec/runs/dps/README.md)
 now runs the selected framework's TMA/mbarrier execution path in the kernel-only
 receiver. Old Linux resolves the real CUDA device-helper relocation once; its
 GPU code/mappings survive kexec, while ModelOS executes no libcuda or new RM.
@@ -558,7 +558,7 @@ reproduction commands are in the linked report.
 
 ## Conservative free-page transfer and real capacity reuse
 
-The [five-guest RAM-reuse experiment](../../serve/gpu-kexec/experiments/buddy/README.md)
+The [five-guest RAM-reuse experiment](../../results/archive/experiments/gpu-kexec/runs/buddy/README.md)
 now replaces whole non-scratch RAM quarantine with a conservative source buddy-free
 transfer. At the final stopped-CPU/IRQ-disabled source boundary, an allocation-free
 snapshot records actual free-list heads/orders. The receiver protects its own boot
@@ -602,7 +602,7 @@ lifecycle/ownership transfer and measurement at the real external service bounda
 
 ## Qualified DPS request continuation across kexec
 
-The [request-continuation experiment](../../serve/gpu-kexec/experiments/continuation/README.md)
+The [request-continuation experiment](../../results/archive/experiments/gpu-kexec/runs/continuation/README.md)
 now carries six distinct parked requests through one planned handoff on the
 qualified DPS/TMA backend. Native `start_pos` plus retained GPU KV resumes at the
 next token; no attention/GEMM arithmetic is changed. Three guests each at outputs
@@ -642,7 +642,7 @@ kexec 到首个有效续 token 中位数约 0.403 秒，测量分辨率为 100 �
 
 ## Client-visible TCP recovery with a same-core Linux control
 
-The [external TCP experiment](../../serve/gpu-kexec/experiments/tcp/README.md)
+The [external TCP experiment](../../results/archive/experiments/gpu-kexec/runs/tcp/README.md)
 now receives real client prompt IDs, hands off six parked DPS requests, reconstructs
 the TCP listener and resumes by request generation/acknowledged sequence. Three
 ModelOS and three full-Linux successors finish all 36 requests: 2,688 logical IDs
@@ -689,7 +689,7 @@ state, arbitrary crash recovery or native GB10 claim is added.
 
 ## Correcting unmatched CPU proof load in the GPU serving profile
 
-The [completion-wait experiment](../../serve/gpu-kexec/experiments/state-cost/README.md)
+The [completion-wait experiment](../../results/archive/experiments/gpu-kexec/runs/state-cost/README.md)
 finds that the previous GPU-profile ModelOS path launched four continuously
 running integer CPU proof workers, while the Linux control did not. The original
 checksum hypothesis is contradicted: a real initial trace measures2.511us CRC
@@ -739,7 +739,7 @@ Linux命令时间为4.653/4.638毫秒，几乎相同，不能当作OS固有优�
 
 ## CTA-leader polling for the retained GPU command queue
 
-The [complete queue-polling experiment](../../serve/gpu-kexec/experiments/queue-poll/README.md)
+The [complete queue-polling experiment](../../results/archive/experiments/gpu-kexec/runs/queue-poll/README.md)
 changes only the resident DPS outer command adapter: one leader per CTA polls
 the mapped host command, then broadcasts the serial with block barriers. Math,
 weights, receiver kernels, TCP/request/KV/ACK/checksum behavior stay unchanged.

@@ -5,7 +5,7 @@ Local Codex audit lane; America/Los_Angeles. This follows
 at project `d9ee385`; K/L2/proposal review and the mechanical documentation
 census cover `d902aa6`. Concurrent dirty trim/test work was preserved and is
 not substituted for either snapshot. Only audit documentation/evidence changes.
-No GPU or other agent was used. [Bounded evidence](evidence/2026-11-01-receive-recovery.json)
+No GPU or other agent was used. [Bounded evidence](../../results/archive/docs/audit/evidence/2026-11-01-receive-recovery.json)
 contains source/build identities, actual output arrays, all nine failed
 control probes, raw hashes, recovery statistics and archive checks.
 

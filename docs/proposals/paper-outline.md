@@ -69,11 +69,11 @@ Abstract evidence: [L1 acceptance](../gpu-serve/l1.md#qwen-acceptance-results-pa
 [checked tokens](../gpu-serve/l1-qwen-checked.json),
 [graph check](../gpu-serve/l1-launch-graph-checked.json),
 [standard-operation fixture scope](../gpu-serve/l1.md#ordinary-performance-kernels-quote-45-step-3),
-[corrected recovery control](../../serve/gpu-kexec/experiments/pat-transfer/results.md),
+[corrected recovery control](../../results/archive/experiments/gpu-kexec/runs/pat-transfer/results.md),
 [trim warm handoff](../kernel-trim/kho/warm-result.json),
 [K1 first-token result](../gpu-serve/kexec.md#2026-11-01-k1-gpu-bring-up-and-checked-first-token),
 [request-state continuation](../gpu-serve/kexec.md#actual-request-state-continuation-through-k1),
-[matched Linux recovery](../../serve/gpu-kexec/experiments/linux-handoff/results.md),
+[matched Linux recovery](../../results/archive/experiments/gpu-kexec/runs/linux-handoff/results.md),
 [native DPS and timing scope](decisions-review.md#q49-selected-dps-now-runs-natively-with-a-bounded-same-cubin-control);
 target source above.
 Before submission, replace planned-evaluation wording with actual results and
@@ -186,7 +186,7 @@ not extra executed cells or inherited DPS capabilities.
 ### Source and publication status
 
 The committed [test plan](../test-plan.md#performance-protocol-exact-matrix-not-run)
-and [protocol JSON](../test-results/2026-11-01-performance.json) define the broad
+and [protocol JSON](../../results/archive/docs/test-results/2026-11-01-performance.json) define the broad
 acceptance matrix. They explicitly say **NOT RUN**. The
 [earlier CPU summary](https://github.com/yunwei37/modelos/blob/7a3c131c5c9774fb0abb80ae7fd72f66e0062789/docs/test-results/2026-11-01-summary.md)
 retains its passing verdict. The [late full CPU report](https://github.com/yunwei37/modelos/blob/55b176c572ea3d8efb2cf8a4fd95b69ab24a2a31/docs/test-results/2026-11-01-summary.md)
@@ -541,7 +541,7 @@ The [launch/recovery admission review](decisions-review.md#launch-and-recovery-e
 supplies bounded data for F5/F7: recorded graph correctness, the fixed-position
 launch comparison and the repaired PAT control, not a service-level launch
 winner or C2 speedup. In the
-[cache experiment](../../serve/gpu-kexec/experiments/pat-transfer/results.md),
+[cache experiment](../../results/archive/experiments/gpu-kexec/runs/pat-transfer/results.md),
 MTRR/PAT-enabled cold/K1 target-boot first-token medians are **29.654/29.720 s**;
 CSV-derived weights-ready-to-token medians are **25.704880/25.704450 s**
 (cold/K1, rounded to six decimal places; log arithmetic, not clock accuracy).

@@ -7,7 +7,7 @@ snapshot is `ea1679f`; supplemental test/documentation review is bounded by
 `f152463669f2e3d20b6bdb814b33e6f65784d218`; serving remains independently pinned
 to `805e7ba2d809bc1d2993153850cbc5ce9868345b` / NVIDIA
 `3751c47901dccc668830e38f8970c06788a4e314`.
-[Bounded evidence](evidence/2026-11-01-controls-backend.json) retains exact
+[Bounded evidence](../../results/archive/docs/audit/evidence/2026-11-01-controls-backend.json) retains exact
 identities, timings, output comparisons, artifact/storage checks and limitations.
 
 **0 high, 10 medium and 1 low findings remain open.** No product finding is

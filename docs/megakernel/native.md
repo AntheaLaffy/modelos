@@ -23,7 +23,7 @@ relocation, `__cuda_syscall_cp_async_bulk_unicast`. Stock libcuda supplies it.
 The L1 loader cannot resolve this builtin; that unresolved cubin was not
 submitted in the native guest.
 
-[The two-line architecture patch](../../serve/megakernel/dps-sm120-native-copy.patch)
+[The two-line architecture patch](../../experiments/megakernel/dps-sm120-native-copy.patch)
 selects the framework's **existing older-GPU emulated copy/barrier path** and
 disables its CLC feature on SM120. The compiler handles the resulting device
 code normally; no instruction bytes or PTX are rewritten, no SM100 cubin is
@@ -36,7 +36,7 @@ shared bytes (81,664 required). It uses 118 registers and has no stack/spills.
 The whole request completes before the QMD release semaphore is acknowledged.
 
 The compiled entry also has a 52-byte immutable per-entry constant-bank-2
-jump table. [The native source patch](../../serve/megakernel/linux-constant2.patch)
+jump table. [The native source patch](../../experiments/megakernel/linux-constant2.patch)
 copies it into the existing bounded VRAM code/constant pool and binds it as
 a typed bank-2 resource. Addresses are newly allocated; recorded device
 addresses are not reused. Bank 0 remains the launch ABI. Other banks are
