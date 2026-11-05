@@ -5,7 +5,7 @@ Reads only the GGUF header and this window's cold rows. No table/model copy.
 """
 import argparse,bisect,importlib.util,io,json,os,struct,subprocess,sys,zlib
 from pathlib import Path
-p=argparse.ArgumentParser(description=__doc__);p.add_argument('--run',type=Path,required=True);p.add_argument('--out',type=Path,required=True);p.add_argument('--full-prompt',action='store_true');a=p.parse_args()
+p=argparse.ArgumentParser(description=__doc__);p.add_argument('--run',type=Path,required=True);p.add_argument('--out',type=Path,required=True);p.add_argument('--full-prompt',action='store_true');p.add_argument('--first-window-rows',type=int,choices=(1,8),default=1);a=p.parse_args()
 code=Path(__file__).resolve().parent;base=Path('/workspaces/build/core-strata');source=base/'source';out=a.out
 assert out.resolve().is_relative_to(base)
 model_path=Path('/workspaces/models/strata-resident/iq3_s/model-config.json');model=json.loads(model_path.read_text())
@@ -59,11 +59,12 @@ try:
    # First validate the source-position PLE/staging above. For a fresh prompt,
    # derive its independent first-gather CRC with these same production objects.
    prompt=json.loads((a.run/'warmup.json').read_text())['input_ids'];history=[-1,-1]
-   temporary[0].write_bytes(struct.pack('<3i',*history,prompt[0]))
-   subprocess.run([str(out/'ple-control'),'rows',str(temporary[0]),str(temporary[1]),'1'],check=True)
-   rows=struct.unpack('<16I',temporary[1].read_bytes());assert all(r<table.shape[1] for r in rows)
+   first_count=a.first_window_rows
+   temporary[0].write_bytes(struct.pack('<'+str(2+first_count)+'i',*history,*prompt[:first_count]))
+   subprocess.run([str(out/'ple-control'),'rows',str(temporary[0]),str(temporary[1]),str(first_count)],check=True)
+   rows=struct.unpack('<'+str(first_count*16)+'I',temporary[1].read_bytes());assert all(r<table.shape[1] for r in rows)
    temporary[2].write_bytes(b''.join(read(drive,offset+row*90,90) for row in rows))
-   subprocess.run([str(out/'ple-control'),'decode',str(temporary[2]),str(temporary[3]),'1'],check=True)
+   subprocess.run([str(out/'ple-control'),'decode',str(temporary[2]),str(temporary[3]),str(first_count)],check=True)
    crc=zlib.crc32(temporary[3].read_bytes())
   lines=['static const struct mos_strata_extent strata_ple_extents[]={']
   lines+=['{%dULL,%dULL,%dULL},'%(e['offset'],e['sector'],e['bytes']) for e in file['extents']]

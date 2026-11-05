@@ -361,6 +361,7 @@ checks all 128 actual output IDs in the measurement Request.
 | High-resolution timers on | 15.544 | 3.469 | 8.235 | 1.535 | 5.614 | 0.926 |
 | Shared offload launcher, 20 vCPUs/18 whole-expert workers, timers on | 15.980 | 3.988 | 8.010 | 1.437 | 4.903 | 1.505 |
 | Same shared offload setup, production row-phase workers | 23.700 | 2.444 | 5.401 | 2.005 | 2.067 | 1.159 |
+| Same shared offload setup, production T8 prefill/commit + T1 decode | 33.715 | 0.846 | 3.797 | 1.358 | 1.497 | 0.817 |
 
 The timer-only diagnostic improves 6.35x in this single pair. This is a
 configuration correction available on Linux, not an OS gain or a production
@@ -434,3 +435,24 @@ Image compilation can retain multiple template pairs, select the decode pair
 for the existing native path, and keep the corresponding history/plan
 bindings separate. A transient VFIO-busy setup releases its launcher before
 a bounded retry; rejected setup diagnostics remain small and outside Git.
+
+The native T8 prefill transaction now reuses both captured production graphs:
+verify, then the separate recurrent-state commit. Templates share the same
+Verifier buffers and one live FIFO; driver-journal copies exclude the union
+of both graphs' GPU completion words. The Instance stages tokens, positions
+and commit fields with the engine's original host loops, runs its production
+CPU row phases and gathers only cold PLE rows from local virtio-blk. No
+activation, route or expert result is restored after submission. The final
+eight prompt tokens keep the source worker's T1 path.
+
+The single 128/128 C1 diagnostic above passes repeated 64/16 qualification
+Requests (32/32 exact source IDs) and completes all 128 measurement output
+IDs. It reads 2,404,864 guest disk bytes, all PLE, with zero expert reads.
+The reported gather rate is 2.942 MB/s including row I/O, hashing and IQ4_NL
+decoding; it is not physical NVMe bandwidth. Production HTTP/SSE, tokenizer
+and the common SGLang client still run through the external host gateway.
+The shared offload launcher fixes 20 pinned vCPUs, 18 expert workers and
+32768 MiB; IQ3_S/IQ4_NL, high-resolution timers, frozen placement and MTP off
+apply. Overlapping CPU/wait/PLE intervals cannot give a GPU-active fraction.
+This remains a diagnostic excluded from final tables, with MTP, batching,
+prefix reuse and in-ModelOS HTTP outstanding.
