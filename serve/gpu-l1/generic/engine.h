@@ -8,6 +8,9 @@ static bool generic_ready;
 static bool generic_bar_output;
 static int __init generic_bar_arg(char *s){generic_bar_output=!strcmp(s,"1");return 1;}
 __setup("modelos_generic_bar_output=",generic_bar_arg);
+static bool generic_binding_probe,generic_binding_probed;
+static int __init generic_binding_probe_arg(char *s){generic_binding_probe=!strcmp(s,"1");return 1;}
+__setup("modelos_generic_binding_probe=",generic_binding_probe_arg);
 /* Unqualified grouping is opt-in; the original packet sequence is the control. */
 static unsigned generic_launch_mode=1;
 static bool generic_async=true;
@@ -69,6 +72,28 @@ bool modelos_l1_serving(void){return smp_load_acquire(&generic_ready);}
 bool mos_engine_ready(void){return modelos_l1_serving();}
 static void __iomem *generic_pointer(const struct generic_slot *s)
 {return (char __iomem *)state_memory[s->allocation].cpu+s->offset;}
+/* Diagnostic only: observe the first prefill's actual input bytes before
+ * publication and after all fences, without correcting data or GPU packets.
+ * Normal serving does no extra reads. */
+static void generic_probe_inputs(const struct generic_program *p,unsigned count,const char *stage)
+{
+ const struct {unsigned role,count;const NvU64 *values;} inputs[]={
+  {GENERIC_IDS,p->tokens,generic_values},{GENERIC_POSITIONS,p->tokens,generic_positions},
+  {GENERIC_CACHES,p->tokens,generic_caches},{GENERIC_LENGTHS,p->batch,generic_lengths},
+  {GENERIC_REQUESTS,p->batch,generic_rows}};
+ unsigned mismatches=0,first_role=0,first_index=0;u64 first_actual=0,first_expected=0;
+ for(unsigned r=0;r<ARRAY_SIZE(inputs);r++){
+  const struct generic_slot *slot=&p->inputs[inputs[r].role];
+  for(unsigned i=0;i<inputs[r].count;i++){
+   u64 actual=slot->width==8?readq(generic_pointer(slot)+8*i):readl(generic_pointer(slot)+4*i);
+   if(actual!=inputs[r].values[i]){
+    if(!mismatches){first_role=inputs[r].role;first_index=i;first_actual=actual;first_expected=inputs[r].values[i];}
+    mismatches++;
+   }
+  }
+ }
+ pr_info("GENERIC_BINDING_PROBE stage=%s live=%u bucket=%u mismatches=%u first_role=%u index=%u actual=%llu expected=%llu\n",stage,count,p->batch,mismatches,first_role,first_index,first_actual,first_expected);
+}
 static void generic_copy(void __iomem *target,const void *source,unsigned bytes)
 {
  u64 start=generic_accounting?ktime_get_ns():0;memcpy_toio(target,source,bytes);
@@ -137,6 +162,7 @@ static struct {
  const struct generic_program *program;
  struct state_pending fence;
  unsigned phase,count,submission;
+ bool probe;
  u64 start,prepared,gpu_start;
 } generic_step;
 static int generic_start_submission(void)
@@ -211,6 +237,8 @@ static int generic_begin_program(unsigned phase,unsigned count,const struct mos_
  }
  wmb();
  generic_step.program=p;generic_step.phase=phase;generic_step.count=count;
+ generic_step.probe=generic_binding_probe&&!generic_binding_probed&&!phase;
+ if(generic_step.probe){generic_binding_probed=true;generic_probe_inputs(p,count,"pre");}
  generic_step.submission=0;generic_step.start=start;generic_step.prepared=prepared;generic_step.gpu_start=gpu_start;
  return generic_start_submission();
 }
@@ -221,6 +249,7 @@ static int generic_poll_program(u32 *out)
  if(!done)return 0;
  const struct generic_program *p=generic_step.program;
  if(++generic_step.submission<p->count){int status=generic_start_submission();return status?status:0;}
+ if(generic_step.probe)generic_probe_inputs(p,generic_step.count,"post");
  unsigned phase=generic_step.phase,count=generic_step.count;
  u64 start=generic_step.start,prepared=generic_step.prepared,gpu_start=generic_step.gpu_start;
  u64 elapsed=ktime_get_ns()-start+prepared;generic_calls[phase][p->batch]++;

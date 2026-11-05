@@ -184,9 +184,14 @@ matching actual token count; neither capture nor native outputs generate the
 independent reference. The full-gated image still matches 0/24 B24 native
 text streams, with all first tokens wrong and the complete observed outputs
 unchanged from the earlier image. There is no B24 repair or qualified rate.
-The next diagnostic selects the adapter's existing device BAR output reads
-to distinguish GPU output from pinned-host DMA readback; production remains
-on captured DMA, with identical kernel/graph bytes and the unchanged full gate.
+The existing device BAR output diagnostic produces the same 24 complete token
+sequences as DMA and again matches 0/24 worker streams. This is a GPU-side
+failure, not a DMA-only readback error. Production remains on captured DMA.
+The next opt-in diagnostic reads the first prefill's IDs, positions, KV write
+locations, lengths and request rows before publication and after all fences,
+reporting actual byte mismatches and actual live/bucket sizes. It does not
+repair values, change kernel/graph bytes or relax the independent token gate;
+normal serving performs no additional input reads.
 
 The owner builds a fresh Step from the current batch and selects captured
 entry points for that round. B1 chunked execution passes its text gate; prefix cache, the full batch family and
