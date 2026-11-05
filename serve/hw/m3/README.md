@@ -91,10 +91,15 @@ recorded boundary, stopping at the first divergence instead of inferring its
 time from the later interrupt.
 That boundary check passed through send129: the first fault occurs while
 firmware handles the first3D allocation, not at the earlier interrupt. The
-optional `--fault-capture --capture PATH` consumer redirects only the failing
+optional `--fault-capture physical --capture PATH` consumer redirects only the failing
 class's hardware fault ring to reserved SYS_COH RAM at0x47f000000, retaining
 its configured size. It exports the fresh32B fault entry locally. This changes
 guest fault reporting for diagnosis only and is disabled in ordinary replay.
+That diagnostic failed to select physical mode: readback kept ADDR_MODE0,
+and the latched fault instead named the attempted ring VA0x47f000000. No
+original fault entry was obtained. `--fault-capture unbuffered` disables
+buffer0 at the same boundary without changing its address, to request the
+unbuffered fault registers. Neither mode is a boot fix or final setup.
 
 Class0xce97 consumed its request (TX head/tail173) but did not reply; neither
 mapped CPU stores nor an invalidate fence resolved it. Omitting its internal

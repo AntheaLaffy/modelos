@@ -240,6 +240,11 @@ static int __init boot(void)
     * SYS_COH aperture. Keep firmware's ring size; redirect its hardware
     * output before the failing class, never replay a recorded fault. */
    u32 size=readl(bar+0xb83010);
+   if(op.value==1){
+    writel(size&~BIT(31),bar+0xb83010);readl(bar+0xb83010);
+    pr_info("M3_BOOT_FAULT_UNBUFFERED before=%x after=%x\n",size,readl(bar+0xb83010));
+    fault_capture=true;p+=op.bytes;continue;
+   }
    memset(__va(M3_FAULT_PHYSICAL),0,0x40000);
    clflush_cache_range(__va(M3_FAULT_PHYSICAL),0x40000);mb();
    writel(size&~BIT(31),bar+0xb83010);readl(bar+0xb83010);

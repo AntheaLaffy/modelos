@@ -48,7 +48,7 @@ def run(job):
    command=['taskset','-c','20-23',sys.executable,str(HERE/'build_boot.py'),'--full','--literal-reads']
    if(job/'capture-input.json').exists():
     config=json.loads((job/'capture-input.json').read_text());command+=['--capture',config['capture']]
-    if config.get('fault_capture'):command+=['--fault-capture']
+    if config.get('fault_capture'):command+=['--fault-capture',config['fault_capture']]
    subprocess.run(command,stdout=log,stderr=subprocess.STDOUT,check=True,timeout=600)
   assert json.loads(BUILD.read_text())['pass_'],'No-RM CPU build failed'
   subprocess.run(['flock','/workspaces/gpu.lock',sys.executable,str(HERE/'boot_run.py'),'guest',str(job/'guest')],check=True)
@@ -77,7 +77,7 @@ def submit(job,entry='boot_run.py',capture_root=None,fault_capture=False):
    save(job/'queued.json',dict(pid=child.pid,marker=str(job/'done.json')));print(job/'done.json')
  except BaseException as e:save(job/'done.json',dict(pass_=False,error=repr(e)));raise
 if __name__=='__main__':
- p=argparse.ArgumentParser();p.add_argument('action',choices=['submit','pipeline','run','guest']);p.add_argument('job',type=Path);p.add_argument('--capture',type=Path);p.add_argument('--fault-capture',action='store_true');a=p.parse_args()
+ p=argparse.ArgumentParser();p.add_argument('action',choices=['submit','pipeline','run','guest']);p.add_argument('job',type=Path);p.add_argument('--capture',type=Path);p.add_argument('--fault-capture',choices=['physical','unbuffered']);a=p.parse_args()
  if a.action=='submit':submit(a.job,capture_root=a.capture,fault_capture=a.fault_capture)
  elif a.action=='pipeline':submit(a.job,'pipeline.py')
  elif a.action=='run':run(a.job)
