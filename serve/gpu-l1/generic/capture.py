@@ -54,7 +54,7 @@ async def main():
             extra=fixture.get('family_cases',[])
             cases=[fixture['warmup'],*fixture['capture'],*extra]
             def selected(index,case):
-                if index==0 or fixture.get('capture_focus','all')=='all':return True
+                if index==0 or fixture.get('capture_focus','all')in['all','serving-family']:return True
                 ids=case['input_ids'];batch=len(ids)if isinstance(ids[0],list)else 1
                 length=len(ids[0])if isinstance(ids[0],list)else len(ids)
                 if fixture.get('capture_focus')=='buckets-24-48':return batch in[24,48]
@@ -71,6 +71,7 @@ async def main():
             if isinstance(supplied,dict)and not compatible and not current:
                 raise ValueError('Reference cache belongs to a different serving profile; use --fresh-reference')
             qualified=supplied['rows']if compatible else []if current else supplied
+            original_text={}
             async def request(case,budget):
                 if fixture.get('family_step_budgets'):
                     policy=run/'round-policy.next';policy.write_text(json.dumps(dict(prefill_tokens=case.get('prefill_tokens',8192))));policy.replace(run/'round-policy.json')
@@ -78,12 +79,16 @@ async def main():
                 if case.get('cache_salt'):body['cache_salt']=case['cache_salt']
                 batched=isinstance(case['input_ids'][0],list)
                 tokens=[[]for _ in range(len(case['input_ids'])if batched else 1)]
+                text=['']*len(tokens)
                 async with client.post('http://127.0.0.1:8000/v1/completions',json=body)as r:
                     assert r.status==200,(r.status,await r.text())
                     async for line in r.content:
                         if not line.startswith(b'data: ')or line[6:].strip()==b'[DONE]':continue
-                        for choice in json.loads(line[6:]).get('choices',[]):tokens[choice['index']].extend(choice.get('token_ids')or[])
+                        for choice in json.loads(line[6:]).get('choices',[]):
+                            tokens[choice['index']].extend(choice.get('token_ids')or[])
+                            text[choice['index']]+=choice.get('text')or''
                 assert all(len(t)==budget for t in tokens)
+                if (run/'phase').read_text().strip()=='warmup':original_text[signature(case)]=dict(output_text=text if batched else text[0],tokens=budget)
                 return tokens if batched else tokens[0]
             if fixture.get('cold_control'):
                 assert compatible,'Cold control needs the prebuilt independent worker reference'
@@ -155,9 +160,15 @@ async def main():
                     qualified_tokens+=sum(len(t)for t in tokens)if batched else len(tokens)
                 full_budget=case.get('outputs',128)
                 complete=[t[:full_budget]for t in expected]if batched else expected[:full_budget]
-                rows.append(dict(case,phase='warmup'if i==0 else'case-%d'%i,input_ids=case['input_ids'],output_ids=complete if i else tokens))
+                row=dict(case,phase='warmup'if i==0 else'case-%d'%i,input_ids=case['input_ids'],output_ids=complete if i else tokens)
+                if 'text'in case:
+                    original=original_text[signature(case)];assert original['tokens']==full_budget,'Incomplete independent worker text'
+                    row['output_text']=original['output_text']
+                rows.append(row)
                 print('FAMILY_REFERENCE',i,len(tokens),flush=True)
             (run/'reference.json').write_text(json.dumps(rows))
+            text_rows=[row for row in rows if row['phase']!='warmup'and 'text'in row]
+            if text_rows:(run/'text-reference.json').write_text(json.dumps(text_rows)+'\n')
             if linux_service and os.environ.get('MODELOS_TAIL_TEXT_REFERENCE'):
                 sys.path.insert(0,str(Path(__file__).resolve().parent.parent/'production'))
                 from tail_reference import qualify

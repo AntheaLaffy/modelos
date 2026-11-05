@@ -16,7 +16,7 @@ from production import prepare
 def save(path,value):
     temporary=path.with_suffix('.next');temporary.write_text(json.dumps(value,indent=2)+'\n');temporary.replace(path)
 
-def fixture(job,text_reference=None):
+def fixture(job,text_reference=None,focus="all"):
     config=job/'config';config.mkdir()
     original=Path('/workspaces/serve/dma-account-r2/config')
     command=json.loads((original/'command.json').read_text())
@@ -26,6 +26,27 @@ def fixture(job,text_reference=None):
     command[index:end]=list(map(str,[1,2,4,8,16,24,32,48,64]))
     save(config/'command.json',command)
     data=json.loads((original/'requests.json').read_text())
+    if focus=='serving-family':
+        # Preselected production text inputs, not responses from this image.
+        # Regenerate the independent worker gate before graph conversion.
+        source=json.loads(Path('/workspaces/serve/m1-http-r1/image-r9/text-reference.json').read_text())
+        cases=[]
+        for row in source:
+            if row.get('phase')=='warmup':continue
+            ids=row['input_ids'];batch=len(ids)if isinstance(ids[0],list)else 1
+            length=len(ids[0])if batch>1 else len(ids)
+            outputs=len(row['output_ids'][0])if batch>1 else len(row['output_ids'])
+            assert (length,outputs)in[(128,128),(64,1),(512,1),(1024,1)]
+            cases.append(dict(input_ids=ids,text=row['text'],outputs=outputs,prefill_tokens=8192))
+            if batch==64:
+                for bucket in[24,48]:cases.append(dict(input_ids=ids[:bucket],text=row['text'][:bucket],outputs=128,prefill_tokens=8192))
+        spec=importlib.util.spec_from_file_location('family_text_corpus',REPO/'serve/gpu-l1/generic/text-corpus.py');module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
+        cases+=module.shared_prefix_cases(Path('/workspaces/models/qwen3-0.6b/hf'),Path('/workspaces/engine/data/ShareGPT.json'))
+        assert len(cases)==22
+        data.update(capture=cases[:2],family_cases=cases[2:],linux_service=False,reference_policy='current-worker',
+                    family_step_budgets=True,family_completion_events=True,capture_full_gate=True,require_fixture_reference=False,
+                    family_timeout_seconds=3600)
+        save(config/'requests.json',data);return
     cases=[*data['capture'],*data.get('family_cases',[])]
     extra=[]
     for case in cases:
@@ -64,13 +85,14 @@ def execute(job):
             fcntl.flock(guard,fcntl.LOCK_EX)
             save(Path('/workspaces/serve/last-guest.json'),dict(run=str(job/'guest'),activity='M1 production chunked-prefill and B24/B48 capture; stock Linux CUDA guest',utc=time.strftime('%Y-%m-%dT%H:%M:%SZ',time.gmtime())))
             with launcher.launch(payload,job/'guest',profile='small',lock_held=True)as vm:
-                deadline=time.monotonic()+900;verified=False
+                cfg=json.loads((job/'job.json').read_text());full=cfg['focus']=='serving-family'
+                deadline=time.monotonic()+(3600 if full else 900);verified=False
                 result['stage']='production original-worker gate and coupled capture';save(job/'progress.json',result)
                 while not(job/'guest-ended.json').exists():
                     assert vm.poll()is None,'Capture guest exited; see guest/eval-boot.log'
                     assert time.monotonic()<deadline,'Production chunk capture deadline exceeded'
                     if not verified and(job/'record/server.log').exists():vm.verify();verified=True
-                    assert sum(p.stat().st_size for p in(job/'record').glob('events-*.bin'))<16<<30,'Recorder exceeded its 16 GiB disk budget'
+                    assert sum(p.stat().st_size for p in(job/'record').glob('events-*.bin'))<(24 if full else 16)<<30,'Recorder exceeded its bounded disk budget'
                     time.sleep(.2)
                 ended=json.loads((job/'guest-ended.json').read_text());assert ended['status']==0,ended
                 assert verified,'Capture ended before shared-launcher affinity verification'
@@ -81,6 +103,7 @@ def execute(job):
         assert all(p.get('model_completion_event')=='timestamped'for p in programs.values()),'Missing recorded production CUDA timestamped model-completion event'
         cfg=json.loads((job/'job.json').read_text())
         required=['decode-1','prefill-1-128']if cfg['focus']=='chunk-b1'else['decode-24','decode-48','prefill-24-3072','prefill-48-6144']
+        if cfg['focus']=='serving-family':required=['decode-'+str(b)for b in[1,4,16,24,32,48,64]]+['prefill-'+str(b)+'-'+str(b*128)for b in[1,4,16,24,32,48,64]]+['prefill-1-64','prefill-1-512','prefill-1-1024','prefill-1-64-p1024-e64']
         assert all(key in programs and len(programs[key]['captures'])==2 for key in required),'Missing paired production buckets'
         prefix=[p for p in programs.values()if any(p.get('prefix_lengths',[]))]
         if cfg['focus']!='buckets-24-48':
@@ -105,7 +128,7 @@ def submit(args):
         subprocess.run(['tar','-xf','-','-C',str(source)],stdin=archive.stdout,check=True);archive.stdout.close();assert archive.wait()==0
         for name in ['record','tmp','home']:(job/name).mkdir()
         if args.text_reference:assert args.focus=='buckets-24-48' and not args.reference_cache
-        fixture(job,args.text_reference)
+        fixture(job,args.text_reference,args.focus)
         data=json.loads((job/'config/requests.json').read_text());data['capture_focus']=args.focus;save(job/'config/requests.json',data)
         # Build the existing recorder from this source snapshot before taking
         # the GPU reservation. Its payloads and every temporary stay on PVC.
@@ -140,7 +163,7 @@ def submit(args):
 if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__);sub=parser.add_subparsers(dest='action',required=True)
     p=sub.add_parser('submit');p.add_argument('--output',type=Path,required=True);p.add_argument('--reference-cache',type=Path)
-    p.add_argument('--focus',choices=['all','chunk-b1','buckets-24-48'],default='all')
+    p.add_argument('--focus',choices=['all','chunk-b1','buckets-24-48','serving-family'],default='all')
     p.add_argument('--text-reference',type=Path,help='Keep preselected text inputs and require their unchanged original-worker vectors before full graph qualification')
     p=sub.add_parser('run');p.add_argument('job',type=Path);args=parser.parse_args()
     if args.action=='run':raise SystemExit(execute(args.job))

@@ -30,6 +30,32 @@ def corpus(model,dataset):
             rows.append(dict(input_ids=ids if batch>1 else ids[0],text=texts if batch>1 else texts[0],outputs=output_len,batch=batch,input_length=input_len))
     return rows
 
+def shared_prefix_cases(model,dataset):
+    """Preselect a common 1024-token prefix plus distinct 64-token suffixes.
+
+    Inputs come from the frozen text corpus, before any engine runs. Full
+    round trips qualify text/ID equivalence; no generated response is inspected.
+    """
+    from transformers import AutoTokenizer
+    tokenizer=AutoTokenizer.from_pretrained(str(model),local_files_only=True)
+    source=json.loads(dataset.read_text());random.Random(57).shuffle(source)
+    common=None;selected=[];seen=set()
+    for item in source:
+        conversations=item.get('conversations')or[]
+        if not conversations:continue
+        original=tokenizer.encode(conversations[0].get('value',''),add_special_tokens=False)
+        if common is None:
+            if len(original)<1088:continue
+            common=original[:1024];suffix=original[1024:1088]
+        else:
+            if len(original)<64:continue
+            suffix=original[:64]
+        ids=common+suffix;text=tokenizer.decode(ids,skip_special_tokens=False)
+        if tokenizer.encode(text,add_special_tokens=False)!=ids or tuple(ids)in seen:continue
+        seen.add(tuple(ids));selected.append(dict(input_ids=ids,text=text,outputs=128,prefill_tokens=1024))
+        if len(selected)==2:return selected
+    raise ValueError('Need two text-round-trippable shared-prefix inputs')
+
 if __name__=='__main__':
     p=argparse.ArgumentParser();p.add_argument('--model',type=Path,default=Path('/workspaces/models/qwen3-0.6b/hf'));p.add_argument('--dataset',type=Path,default=Path('/workspaces/engine/data/ShareGPT.json'));p.add_argument('--output',type=Path,required=True);a=p.parse_args()
     a.output.write_text(json.dumps(corpus(a.model,a.dataset))+'\n')

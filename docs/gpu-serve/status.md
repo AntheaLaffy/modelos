@@ -6,7 +6,8 @@ post publishes the original commands and returns; poll observes the original
 root and cross-channel fences. It now uses core's `step.rs` Device/Step/Ticket
 mechanism, with immutable descriptors until the Step drains or is quarantined.
 The direct single-owner HTTP/text loop passes its diagnostic milestone.
-Generic chunked prefill and the prefix cache remain required M1 work.
+Generic chunked prefill, immutable prefix-bank reuse and B24/B48 pass their
+separate text gates. The combined serving family remains required M1 work.
 
 The last completed full-shape pair uses one owner with a production encode helper ring and direct Step calls and
 polled smoltcp/NIC, versus the threaded HTTP/loopback path. Both use the same
@@ -114,6 +115,30 @@ capacity or SLO advantage. Idle has five samples each and all 128-token outputs
 exact; the 22–24 ms outliers remain. This is not the plan's final idle table.
 The missing static IP in the first threaded attempt is fixed by restoring
 IP_PNP when rebuilding from NET=n.
+
+The generic immutable-prefix implementation now passes a separate capability
+milestone on the same B1 chunk image: warm complete text HTTP/SSE TCP,
+Qwen3-0.6B BF16, captured production kernels, shared 8P/32 GiB tap/vhost,
+in-guest tokenizer/detokenizer, restore excluded. Rates are three-run medians;
+ordinary closed rows flush the cache before each run.
+
+| Diagnostic | Owner | Threaded ModelOS |
+|---|---:|---:|
+| 128/128 B1, output tok/s | 752.82 | 749.63 |
+| 512/128 B1, 128-token chunks, output tok/s | 626.26 | 625.14 |
+| Independent complete token/text gates, including prefix cases | 1280/1280 | 1280/1280 |
+| Requests released after complete or cancelled fences | 17/17 | 17/17 |
+
+Both transports pass exact 128-token outputs after a 128-token prefix hit,
+replacement by another source input, and explicit cache flush. Each hit skips
+exactly 128 prefill tokens. A cached reader disconnects after four correct
+tokens; the unrelated survivor passes its full worker gate and every arena
+retires. Publication transfers an existing KV bank at a chunk fence rather
+than copying GPU data. Older readers retain it and defer replacement; flushing
+invalidates lookup without revoking those readers. Reservation is identical
+with reuse disabled. This bounded single-entry cache is opt-in, not a radix
+tree or the final 1024-token shared-prefix workload. The combined full-bucket
+family and that longer prefix remain pending.
 
 The fence failure came from a retained QMD outside the submitted graph DAG
 being treated as that graph's completion. Family compilation follows captured
