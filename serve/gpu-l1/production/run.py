@@ -17,6 +17,7 @@ p.add_argument('--tail-config',type=Path,help='Open-loop SGLang streaming-client
 p.add_argument('--tail-reference',type=Path,help='Independent cross-bucket ShareGPT worker reference for this tail pair')
 p.add_argument('--async-control',choices=['synchronous','submit-poll'],default='submit-poll',help='Same captured resident plan: synchronous adapter control or split Engine submission/poll')
 p.add_argument('--compiled-tail-config',type=Path,help='Compiled plan-v2 text workload after closed-loop rows; direct in-guest HTTP only')
+p.add_argument('--idle-samples',type=int,default=0,help='Diagnostic B1 requests after 5 s idle; final plan uses 100')
 a=p.parse_args()
 input_len,output_len=map(int,('128/128' if a.shape in ('both','prefill','ledger') else a.shape).split('/'))
 repo=Path(__file__).resolve().parents[3]
@@ -211,6 +212,14 @@ async def benchmark(batch):
       print('SERVICE_ACCOUNTING',json.dumps(counters),flush=True)
    finally:harness.get_dataset=original_dataset
    batch_result['rows']=rows
+   if batch==1 and a.idle_samples:
+    from boundary import measure
+    idle_case=next(c for c in cases if len(c['input_ids'])==128 and len(c['output_ids'])==128)
+    batch_result['idle']=[]
+    for sample in range(a.idle_samples):
+     await asyncio.sleep(5)
+     row,_=await asyncio.to_thread(measure,protocol.BASE_URL,[idle_case],128,128,run/'idle-harness.jsonl','modelos-idle-text')
+     batch_result['idle'].append(dict(sample=sample,idle_s=5,ttft_ms=row['last_ttft']*1000,latency_ms=row['latency']*1000,token_gate='128/128'))
    functional=cases
    if batch>1 and generic:
     from continuous import stable_cases

@@ -1,5 +1,38 @@
 # Production image TCP service
 
+Plan v3 stops baseline work until M5 and drops attribution columns from future
+results. All numbers here are diagnostics. M1 starts with the captured GPU Op:
+post publishes the original commands and returns; poll observes the original
+root and cross-channel fences. It now uses core's `step.rs` Device/Step/Ticket
+mechanism, with immutable descriptors until the Step drains or is quarantined.
+The remaining M1 work is the direct, single-owner HTTP/text loop; it is not done.
+
+The preceding submit/poll adapter pair below still used threaded guest HTTP
+and loopback, before the `step.rs` integration. Qwen3-0.6B BF16, same captured
+kernels, shared 8P/32 GiB tap/vhost guest, warm complete text HTTP/SSE TCP with
+in-guest tokenization/detokenization; three samples per closed row, median
+output tokens / complete latency (one-output rows are also requests/s):
+
+| Shape | Submit/poll tok/s | Synchronous tok/s | Each exact token gate |
+|---|---:|---:|---:|
+| 128/128 B1 | 747.89 | 745.35 | 256/256 |
+| 128/128 B16 | 9785.98 | 9793.16 | 4096/4096 |
+| 128/128 B64 | 22806.02 | 22811.04 | 16384/16384 |
+| 64/1 B1 | 460.97 | 434.83 | 2/2 |
+| 512/1 B1 | 192.35 | 177.85 | 2/2 |
+| 1024/1 B1 | 109.89 | 109.49 | 2/2 |
+
+The scope is 20742/20742 independent-worker tokens per variant, plus all timed
+outputs checked. This interface split alone leaves decode level. One compiled
+5-second 32 requests/s trace per variant completes 148/148, but only 49/148
+streams match the production-worker batch-64 vectors, so strict SLO fails.
+Submit/poll versus synchronous TTFT P50/P99 is 3.40/6.45 versus 3.56/5.69 ms;
+TPOT P50/P99 is 1.663/1.829 versus 1.654/1.826 ms. Dispatch P99.9 is
+7.07 versus 5.69 us. Host CPU cost is 0.671 seconds per 1000 output tokens on
+both sides, QEMU plus vhost; idle was not measured in this preceding job.
+A short idle diagnostic is included with the `step.rs` GPU Op pair; it does not
+replace the final plan's 100-sample idle row. No end-to-end speedup is claimed.
+
 Plan-v2 production diagnostics now use the shared launcher: eight pinned
 P-core vCPUs, 32 GiB, tap/vhost-net, default clocks. They are not quiet-host
 final results. Qwen3-0.6B BF16, warm text HTTP/SSE TCP including server

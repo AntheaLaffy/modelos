@@ -2,7 +2,7 @@
 """Queue the submit/poll milestone against the threaded synchronous adapter.
 
 Both variants use one captured image, one rebuilt CPU kernel and the shared
-plan-v2 launcher. This is a ModelOS ablation, not Linux attribution.
+frozen shared launcher. Every pre-M5 result is diagnostic.
 """
 import argparse,fcntl,json,os,shutil,subprocess,sys,traceback
 from pathlib import Path
@@ -15,11 +15,11 @@ def execute(job):
  try:
   for mode in ['synchronous','submit-poll']:
    result['stage']=mode;save(job/'progress.json',result)
-   command=['flock','/workspaces/gpu.lock',PYTHON,str(HERE.parent/'gpu-l1/production/run.py'),'--root',str(image),'--async-control',mode,'--native-text-gateway','--text-reference',str(image/'text-reference.json'),'--batches','1','16','64','--shape','ledger','--gate-shape','--repeats','3','--compiled-tail-config',str(job/'open-config.json')]
+   command=['flock','/workspaces/gpu.lock',PYTHON,str(HERE.parent/'gpu-l1/production/run.py'),'--root',str(image),'--async-control',mode,'--native-text-gateway','--text-reference',str(image/'text-reference.json'),'--batches','1','16','64','--shape','ledger','--gate-shape','--repeats','3','--compiled-tail-config',str(job/'open-config.json'),'--idle-samples',str(cfg.get('idle_samples',0))]
    with(job/(mode+'.log')).open('w')as log:
     status=subprocess.run(command,cwd=REPO,stdin=subprocess.DEVNULL,stdout=log,stderr=subprocess.STDOUT).returncode
    latest=max(image.glob('run-*/result.json'),key=lambda p:p.stat().st_mtime_ns)
-   data=json.loads(latest.read_text());result['variants'].append(dict(mode=mode,result=str(latest),pass_=data['pass'],gate_tokens=data.get('gate_tokens'),samples=data.get('samples',data.get('rows',[])),compiled_tail=data.get('compiled_tail'),error=data.get('error')))
+   data=json.loads(latest.read_text());result['variants'].append(dict(mode=mode,result=str(latest),pass_=data['pass'],gate_tokens=data.get('gate_tokens'),samples=data.get('samples',data.get('rows',[])),compiled_tail=data.get('compiled_tail'),idle=[sample for b in data.get('benchmarks',[])for sample in b.get('idle',[])],error=data.get('error')))
    assert status==0 and data['pass'],result['variants'][-1]
   assert len({r['gate_tokens']for r in result['variants']})==1,'Variant gate scopes differ'
   result.update(pass_=True,precision='BF16',boundary='Qwen3-0.6B captured production kernels; shared 8P/32GiB tap/vhost guest; warm complete text HTTP/SSE TCP with in-guest tokenizer/detokenizer; cold restore excluded')
@@ -41,13 +41,14 @@ def submit(args):
     case=json.loads(line);reference=case['references']['sglang-best']
     case['references']={'modelos':dict(reference,original_engine='sglang-best')};dst.write(json.dumps(case,separators=(',',':'))+'\n')
   save(job/'open-config.json',dict(engine='modelos',protocol='sglang',model='perf',corpus=str(job/'reference-corpus.jsonl'),shape='128/128',rate=32,duration_s=5,seed=20261105,diagnostic=True,binary=str(job/'loadgen')))
-  save(job/'job.json',dict(image=str(image),revision=revision,diagnostic=True))
+  save(job/'job.json',dict(image=str(image),revision=revision,idle_samples=args.idle_samples,diagnostic=True))
   with(job/'job.log').open('w')as log:
    child=subprocess.Popen([PYTHON,str(source/'serve/eval/async-owner.py'),'run',str(job)],cwd=source,stdin=subprocess.DEVNULL,stdout=log,stderr=subprocess.STDOUT,start_new_session=True,pass_fds=(guard.fileno(),))
   save(job/'queued.json',dict(pid=child.pid,marker=str(job/'done.json')));print(job/'done.json')
 if __name__=='__main__':
  parser=argparse.ArgumentParser(description=__doc__);sub=parser.add_subparsers(dest='action',required=True)
  q=sub.add_parser('submit');q.add_argument('--image',type=Path,required=True);q.add_argument('--output',type=Path,required=True);q.add_argument('--reference',type=Path,default=Path('/workspaces/serve/eval-sglang-best-r1/reference-corpus.jsonl'))
+ q.add_argument('--idle-samples',type=int,default=5)
  q=sub.add_parser('run');q.add_argument('job',type=Path);args=parser.parse_args()
  if args.action=='run':raise SystemExit(execute(args.job))
  try:submit(args)
