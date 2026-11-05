@@ -109,3 +109,5 @@ inputs. `extend_capture.py` now records those exact transport pages (kind16),
 PCI config cycles (kind17), and CPU BAR/DMA physical addresses and work-submit
 token for the existing direct cubin (kind18). The full RM producer remains
 unpruned. Its queue controller owns the CPU build before either GPU hold.
+The first extended producer stopped at compile time: x86 virt_to_phys takes
+a non-const pointer. The helper signature is corrected; no GPU was acquired.

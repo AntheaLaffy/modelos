@@ -33,7 +33,7 @@ extern void l2_mmio_exit(unsigned long);
   s='#include <linux/vmalloc.h>\n'+s
   anchor='static NV_STATUS l1_execute(struct l1_context *c,struct l1_memory *local,struct l1_memory *host)';assert s.count(anchor)==1
   helper='''/* M3 direct-submit resources: CPU BAR mappings and host DMA pages. */
-static u64 m3_cpu_physical(const void *p)
+static u64 m3_cpu_physical(void *p)
 {
  return is_vmalloc_addr(p) ? ((u64)vmalloc_to_pfn(p) << PAGE_SHIFT) | offset_in_page(p) : virt_to_phys(p);
 }
@@ -46,4 +46,6 @@ static u64 m3_cpu_physical(const void *p)
  l2_record(18,0,m3_resources,sizeof(m3_resources));
 '''+anchor)
   p.write_text(s)
+ # Also repair an already prepared private tree from the earlier helper.
+ s=p.read_text();s=s.replace('static u64 m3_cpu_physical(const void *p)','static u64 m3_cpu_physical(void *p)');p.write_text(s)
 if __name__=='__main__':extend(Path('/workspaces/hw/m3/linux'),Path('/workspaces/hw/m3/driver'))
