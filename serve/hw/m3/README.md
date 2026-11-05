@@ -20,6 +20,7 @@ using the shared small launcher (8 pinned vCPUs,32768MiB,tap/vhost).
 | Native MMU fault ring | PUT0 at all195 outbound boundaries, both boots | Full-RM producer;32/32 cubin words each |
 | First GR fault, unbuffered diagnostic | VA0x120357000,instance0x7e6a99000,INFO0x80100500 | VALID1,PDE fault,virtual read;fault ring disabled only for diagnosis |
 | Fault root entry | Native0x7e6aa0012;replay0 | Same physical0x7e6aa1000;native before/after firstGR,both boots |
+| First root divergence | Boundary125,after124 sends/140 replies | Before COPY_SERVER_RESERVED_PDES;VAS allocation already returned |
 | GPU after failed consumer | Vendor0x10de;fresh CUDA health passes | No host recovery requested |
 
 The current producer pair is /workspaces/hw/m3-capture-r5. Firmware, raw tapes,
@@ -140,6 +141,13 @@ reuses a passed first capture only when its image hash still matches both the
 build metadata and actual image; otherwise it builds a fresh pair. A reused
 tape is symlinked, never copied. Its GPU guest and candidate have separate
 flock holds and always write the job end marker.
+The paired consumer confirmed its first root divergence at boundary125,
+after124 sends/140 verified replies. The next recorder observes successful
+physical `memmgrMemWrite` inputs and page-table fill inputs before transfer
+end, as kind34 GPU physical address/data records. The two producer streams
+must match exactly. The no-RM consumer applies them through a bounded PRAMIN
+writer that restores the selector. No observed VRAM contents become writes;
+the inputs come from CPU requests to the memory transfer/PTE layer.
 
 Class0xce97 consumed its request (TX head/tail173) but did not reply; neither
 mapped CPU stores nor an invalidate fence resolved it. Omitting its internal

@@ -110,4 +110,43 @@ extern void modelos_m3_cpu_read_value(void *, unsigned long long, unsigned);
    rd=f'#define MEM_RD{suffix}(a) ({{ const volatile {ty} *_m3_p = (const volatile {ty} *)(a); {ty} _m3_v = *_m3_p; modelos_m3_cpu_read_value((void *)_m3_p, _m3_v, sizeof(_m3_v)); _m3_v; }})'
    s,count=re.subn(r'^#define MEM_RD'+suffix+r'\(a\).*$',rd,s,flags=re.M);assert count==1
   p.write_text(s)
+ p=nv/'src/nvidia/src/kernel/gpu/mem_mgr/mem_utils.c';s=p.read_text()
+ if 'M3 physical surface writes'not in s:
+  anchor='NV_STATUS\nmemmgrMemWrite_IMPL\n';assert s.count(anchor)==1
+  helper='''/* M3 physical surface writes: record CPU inputs, not a VRAM snapshot. */
+extern void l2_record(unsigned, unsigned long long, const void *, unsigned);
+void modelos_m3_surface_write(void *descriptor, unsigned long long offset,
+                              const void *data, unsigned long long bytes)
+{
+    MEMORY_DESCRIPTOR *desc = descriptor;
+    if (memdescGetAddressSpace(desc) != ADDR_FBMEM) return;
+    for (NvU64 off = 0; off < bytes;) {
+        NvU64 count = NV_MIN(bytes - off, 4096 - ((offset + off) & 4095));
+        l2_record(34, memdescGetPhysAddr(desc, AT_GPU, offset + off),
+                  (const NvU8 *)data + off, (unsigned)count);
+        off += count;
+    }
+}
+'''
+  s=s.replace(anchor,helper+anchor)
+  anchor='''    if (status == NV_OK)
+        return NV_OK;
+
+    return memmgrMemReadOrWriteInBlocks(pMemoryManager, pDstInfo, pBuf,''';assert s.count(anchor)==1
+  s=s.replace(anchor,'''    if (status == NV_OK) {
+        modelos_m3_surface_write(pDstInfo->pMemDesc, pDstInfo->offset, pBuf, size);
+        return NV_OK;
+    }
+
+    return memmgrMemReadOrWriteInBlocks(pMemoryManager, pDstInfo, pBuf,''')
+  p.write_text(s)
+ p=nv/'src/nvidia/src/kernel/gpu/mmu/gmmu_walk.c';s=p.read_text()
+ if 'M3 page-table fill inputs'not in s:
+  s='''/* M3 page-table fill inputs, before closing their CPU transfer. */
+extern void modelos_m3_surface_write(void *, unsigned long long, const void *, unsigned long long);
+'''+s
+  anchor='''        memmgrMemEndTransfer(pMemoryManager, &dest, sizeOfEntries,
+                             transferFlags);''';assert s.count(anchor)==1
+  s=s.replace(anchor,'''        modelos_m3_surface_write(pMemDesc[j], dest.offset, pEntries, sizeOfEntries);
+'''+anchor);p.write_text(s)
 if __name__=='__main__':extend(Path('/workspaces/hw/m3/linux'),Path('/workspaces/hw/m3/driver'))

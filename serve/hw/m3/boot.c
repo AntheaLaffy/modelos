@@ -65,6 +65,18 @@ static int table_read(u64 physical,u32 aperture,u64 *value)
  }
  return -EINVAL;
 }
+static int vram_write(u64 physical,const u8 *data,u32 bytes)
+{
+ u32 saved;
+ if(physical>=(32ULL<<30)||bytes>(32ULL<<30)-physical)return -EINVAL;
+ saved=readl(bar+0x10fd40);
+ for(u32 off=0;off<bytes;){
+  u64 pa=physical+off;u32 n=min_t(u32,bytes-off,65536-(pa&65535));
+  writel(pa>>16,bar+0x10fd40);readl(bar+0x10fd40);
+  memcpy_toio(bar+0x700000+(pa&65535),data+off,n);wmb();readl(bar+0x10fd40);off+=n;
+ }
+ writel(saved,bar+0x10fd40);readl(bar+0x10fd40);return 0;
+}
 static void fault_walk(void)
 {
  static const u8 shift[]={56,47,38,29,21};
@@ -304,6 +316,7 @@ static int __init boot(void)
     pr_err("M3_BOOT_FIRST_ROOT_DIFF boundary=%llu sends=%u replies=%u expected=%016llx actual=%016llx\n",op.address,sends,replies,expected,actual);root_diverged=true;
    }
   }
+  else if(op.kind==23){rc=vram_write(op.address,p,op.bytes);if(rc)break;}
   else {rc=-EINVAL;break;}
   p+=op.bytes;
  }
