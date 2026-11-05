@@ -92,7 +92,7 @@ def prepare(image,worker,out,metadata_only=False,runtime_bindings=False):
     command=['cc','-O3','-shared','-fPIC','-pthread','-Wall','-Wextra','-I'+str(out),'-I'+include,str(HERE/'linux-server.c'),str(out/'rust/x86_64-unknown-linux-gnu/release/libmodelos_kernel_core.a'),'-Wl,-Bsymbolic','-ldl','-o',str(library)]
     if runtime_bindings:command+=['-DMODELOS_LINUX_RUNTIME_BINDINGS']
     if os.environ.get('MODELOS_TEXT_RUNTIME'):
-        runtime=Path(os.environ['MODELOS_TEXT_RUNTIME']).resolve();source=REPO/'serve/cpu-text'
+        runtime=Path(os.environ['MODELOS_TEXT_RUNTIME']).resolve();source=Path(os.environ.get('MODELOS_TEXT_SOURCE',str(REPO/'serve/cpu-text'))).resolve()
         command+=['-DMODELOS_NATIVE_TEXT','-I'+str(source),str(source/'http-service.c'),str(source/'posix-platform.c'),'-L'+str(runtime),'-Wl,-rpath,'+str(runtime),'-lmodelos-text']
     subprocess.run(command,env=env,check=True)
     print('LINUX_RUST_CONTROL_BUILT',library,flush=True)

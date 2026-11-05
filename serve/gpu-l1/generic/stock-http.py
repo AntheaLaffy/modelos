@@ -64,6 +64,7 @@ def main():
         config=run/'capture-config';config.mkdir();shutil.copyfile(a.config/'command.json',config/'command.json')
         fixture=json.loads((a.config/'requests.json').read_text());fixture['linux_service']=True;fixture['reference_policy']='current-worker';(config/'requests.json').write_text(json.dumps(fixture)+'\n')
         env['MODELOS_FAMILY_CONFIG']=str(config)
+        if os.environ.get('MODELOS_TEXT_SOURCE'):env['MODELOS_TEXT_SOURCE']=os.environ['MODELOS_TEXT_SOURCE']
         if a.tail_config:
             env['MODELOS_TAIL_TEXT_REFERENCE']=str(a.text_reference.resolve());env['MODELOS_TAIL_REFERENCE_CONFIG']=str(a.tail_config.resolve())
         if a.tail_reference_cache:env['MODELOS_TAIL_REFERENCE_CACHE']=str(a.tail_reference_cache.resolve())

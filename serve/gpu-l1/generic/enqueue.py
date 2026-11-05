@@ -163,6 +163,12 @@ def submit(args):
                 assert(args.text_runtime/name).is_file()
                 shutil.copyfile(args.text_runtime/name,runtime/name)
             data['text_runtime']=str(runtime)
+        if args.text_source:
+            assert args.text_runtime,'A frozen HTTP component needs its matching text runtime'
+            component=job/'text-source';component.mkdir()
+            for name in ['http-service.c','http-service.h','posix-platform.c','bridge.h']:
+                shutil.copyfile(args.text_source/name,component/name)
+            data['text_source']=str(component)
         if args.launch_ablation or args.bar_readback_control or args.restore_policies or args.frozen_policy:
             assert args.reuse_built_image and (args.reuse_built_image/'family.json').is_file()
             data.update(launch_ablation=args.launch_ablation,bar_readback_control=args.bar_readback_control,restore_policies=args.restore_policies,frozen_policy=args.frozen_policy,reuse_built_image=str(args.reuse_built_image.resolve()))
@@ -187,6 +193,7 @@ def submit(args):
         save(job/'job.json',data)
         env=dict(os.environ,TMPDIR=str(job/'tmp'),HOME=str(job/'home'),CARGO_HOME=str(WORKSPACE/'cargo-home'),PYTHONDONTWRITEBYTECODE='1')
         if data.get('text_runtime'):env['MODELOS_TEXT_RUNTIME']=data['text_runtime']
+        if data.get('text_source'):env['MODELOS_TEXT_SOURCE']=data['text_source']
         for name in ['tmp','home']:(job/name).mkdir()
         toolchain=WORKSPACE/'toolchain';lib=toolchain/'usr/lib/x86_64-linux-gnu'
         env.update(PATH=f'{toolchain}/usr/lib/llvm-19/bin:{toolchain}/usr/bin:/usr/local/cargo/bin:/usr/bin:/bin',LD_LIBRARY_PATH=str(lib),C_INCLUDE_PATH=f'{toolchain}/usr/include:{toolchain}/usr/include/x86_64-linux-gnu',LIBRARY_PATH=str(lib),PKG_CONFIG_PATH=str(lib/'pkgconfig'))
@@ -221,6 +228,7 @@ if __name__=='__main__':
     q.add_argument('--benchmark-shape',choices=['128/128','ledger'],default='ledger')
     q.add_argument('--tail-reference-cache',type=Path,help='Freeze an already generated independent-worker corpus; preserve all samples including later mismatches')
     q.add_argument('--tail-config',type=Path,help='Run three-repeat open-loop text tails on both engines; no closed-loop throughput matrix')
+    q.add_argument('--text-source',type=Path,help='Freeze the HTTP source matching a retained native image, instead of using newer checkout code')
     q.add_argument('--text-runtime',type=Path,help='Freeze the qualified CPU text objects and capture a fresh direct-HTTP Linux/native pair')
     r=s.add_parser('run');r.add_argument('job',type=Path)
     a=p.parse_args()
