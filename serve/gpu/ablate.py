@@ -29,6 +29,9 @@ def health(job,mode):
     name=job.name+'-'+mode+'-health'
     rc=subprocess.run([sys.executable,str(HERE/'guest.py'),name,str(script)]).returncode
     run=BASE/'runs'/name
+    health_result=json.loads((run/'guest.json').read_text())
+    if rc and health_result.get('error'):
+        raise RuntimeError('Health guest setup failed: '+str(health_result['error']))
     if rc or 'GPU_HEALTH_OK'not in(run/'console.log').read_text(errors='replace'):
         STOP.parent.mkdir(parents=True,exist_ok=True);STOP.write_text('Failed stock CUDA health guest '+str(run)+'\n')
         raise RuntimeError('Failed stock health guest '+str(run))

@@ -2,9 +2,11 @@
 
 These are diagnostics under plan v2, not complete-request results. No serving
 baseline or default changes. Final tables require `serve/eval/guest.py` and the
-frozen HTTP/SSE text boundary. The temporary guest here uses the inherited
-4-vCPU/24-GiB Linux 6.12.113/615.78.08 environment, RTX 5090 VFIO, default clocks.
-It is used only while the shared launcher is unavailable.
+frozen HTTP/SSE text boundary. New jobs use the shared plan-v2 launcher
+(8 pinned P-core vCPUs, 32 GiB, tap/vhost, common local timing disk). This lane's
+`guest.py` now supplies only the stock boot payload and job plumbing. The
+historical measurements below used inherited 4-vCPU/24-GiB Linux
+6.12.113/615.78.08 guests, RTX 5090 VFIO, default clocks.
 
 `python3 serve/gpu/enqueue.py NAME` queues one bounded guest, freezes source,
 reuses the unchanged `serve/perf/2x-stream.py` read/reduce and writes the lane
@@ -72,3 +74,22 @@ scoped B1/B16 token/text gate and complete-request harness. Each guest gets a
 separate GPU reservation. A numerical rejection continues to the next candidate
 after the stock CUDA health guest. No same-Image Linux control is repeated per
 trial; plan v2 reserves attribution for the final milestone.
+
+
+The first QMD-flag diagnostic is negative. Legacy 4-vCPU/24-GiB ModelOS,
+tuned Qwen3-0.6B BF16, 128/128 complete warm text HTTP/SSE requests including
+the external tokenizer/detokenizer, three-run medians: original B1/B16
+1.33378 ms / 749.75 tok/s and 1.73210 ms / 9237.35 tok/s; clearing all four
+invalidation flags gives 1.33750 ms / 747.66 tok/s and 1.73289 ms / 9233.16 tok/s.
+Metadata-only gives 1.33883 / 746.92 and 1.73288 / 9233.21; data-only gives
+1.33887 / 746.90 and 1.74573 / 9165.23 (ms/step / tok/s, B1 then B16).
+Each variant passes 4352 scoped worker-reference tokens plus timed IDs/text.
+No candidate is kept. This is not the plan-v2 final setup or a CPU/Image identity
+promotion. These QMD fields have no stock CUDA-API control; Linux attribution
+is reserved for the final milestone, not added as a per-trial baseline.
+
+`model-profile.py NAME` queues one job with separate B1/B4/B16 guest holds,
+using the shared launcher. It copies the accepted production startup hook and
+QK/RoPE header, profiles SGLang's official one-batch decode harness for 127
+normal steps and one independent context193 NCU step. It adds no kernel or
+serving baseline. All raw data and the frozen reference prompt stay outside Git.

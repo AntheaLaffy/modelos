@@ -23,7 +23,7 @@ def execute(job):
         with Path('/workspaces/gpu.lock').open('a') as lock:
             fcntl.flock(lock,fcntl.LOCK_EX)
             assert vendor()=='0x10de', 'GPU config-space vendor '+vendor()
-            result['stage']='diagnostic stock Linux read-ramp guest; legacy 4-vCPU launcher, not final-table setup'
+            result['stage']='diagnostic stock Linux; shared plan-v2 launcher; no complete-request result'
             (job/'running.json').write_text(json.dumps(result))
             command=[sys.executable,str(HERE/'guest.py'),job.name,str(job/'job.sh')]
             done=subprocess.run(command)
@@ -41,6 +41,9 @@ def execute(job):
                 health_run=BASE/'runs'/(job.name+'-health')
                 healthy=checked.returncode==0 and 'GPU_HEALTH_OK' in (health_run/'console.log').read_text(errors='replace')
                 result.update(health_guest=str(health_run),healthy=healthy)
+                health_result=json.loads((health_run/'guest.json').read_text())
+                if not healthy and health_result.get('error'):
+                    raise RuntimeError('Stock health setup failed: '+str(health_result['error']))
                 if not healthy:
                     Path('/workspaces/logs/gpu-serve/GPU_NEEDS_HOST_REBOOT').write_text('Failed stock health guest '+str(health_run)+' after '+str(run)+'\n')
                     raise RuntimeError('Stock health guest failed: '+str(health_run))
@@ -68,8 +71,11 @@ with (BASE/'queue.lock').open('a') as guard:
     fcntl.flock(guard,fcntl.LOCK_EX|fcntl.LOCK_NB)
     job=BASE/'jobs'/a.name
     job.mkdir(parents=True,exist_ok=False)
-    code=job/'source'
-    shutil.copytree(HERE,code,ignore=shutil.ignore_patterns('__pycache__'))
+    source=job/'source';source.mkdir()
+    archive=subprocess.Popen(['git','archive','HEAD','serve'],cwd=HERE.parents[1],stdout=subprocess.PIPE)
+    subprocess.run(['tar','-xf','-','-C',str(source)],stdin=archive.stdout,check=True);archive.stdout.close();assert archive.wait()==0
+    code=source/'serve/gpu'
+    shutil.copytree(HERE,code,dirs_exist_ok=True,ignore=shutil.ignore_patterns('__pycache__'))
     # Preserve the existing kernel source verbatim; no replacement kernel.
     original=HERE.parent/'perf/2x-stream.py'
     (code/'existing_stream.py').write_text(original.read_text().split('parser = argparse.ArgumentParser()')[0])
