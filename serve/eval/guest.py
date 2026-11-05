@@ -11,7 +11,7 @@ GPU reservation (unless explicitly already held), QEMU, tap and affinities.
 import argparse,contextlib,fcntl,ipaddress,json,os,shutil,signal,socket,subprocess,threading,time
 from pathlib import Path
 
-HOST_CPUS=set(range(20,24));PROFILES={'small':8,'offload':20,'cpu-only':4}
+HOST_CPUS=set(range(20,24));PROFILES={'small':8,'offload':20,'cpu-only':8}
 DEVICES=('0000:02:00.0','0000:02:00.1','0000:00:0d.0','0000:00:0d.2')
 DEFAULT_DISK=Path('/var/tmp/modelos-disk-tier/pack-iq3_s-ed59f920.raw')
 FIRMWARE=Path('/workspaces/serve/toolchain/usr/share/OVMF')
@@ -65,21 +65,22 @@ def normalize(command):
 
 class Guest:
  host='10.0.2.15'
- def __init__(self,command,run_dir,profile='small',timing_disk=None,lock_held=False,gpu=True,guest_host=None,tap_host=None,role_memory_mib=2048):
+ def __init__(self,command,run_dir,profile='small',timing_disk=None,lock_held=False,gpu=True,guest_host=None,tap_host=None,role_memory_mib=2048,no_disk=False):
   if profile not in PROFILES:raise SetupError('Unknown guest profile')
   self.cpu_only=profile=='cpu-only'
   if not 1024<=role_memory_mib<=131072:raise SetupError('Role guest RAM must be 1 to 128 GiB')
   self.role_memory_mib=role_memory_mib
-  self.gpu=bool(gpu and not self.cpu_only);self.host=str(ipaddress.IPv4Address(guest_host or ('10.0.7.15'if self.cpu_only else '10.0.2.15')));self.tap_host=str(ipaddress.IPv4Interface(tap_host or ('10.0.7.2/24'if self.cpu_only else '10.0.2.2/24')))
+  self.gpu=bool(gpu and not self.cpu_only);self.host=str(ipaddress.IPv4Address(guest_host or '10.0.2.15'));self.tap_host=str(ipaddress.IPv4Interface(tap_host or '10.0.2.2/24'))
   if ipaddress.IPv4Address(self.host) not in ipaddress.IPv4Interface(self.tap_host).network:raise SetupError('Guest and tap must share a subnet')
   self.run_dir=Path(run_dir).resolve();self.run_dir.mkdir(parents=True,exist_ok=True)
   if not self.run_dir.is_relative_to('/workspaces'):raise SetupError('Guest artifacts must stay under /workspaces')
   self.payload,old_disk=normalize(list(map(str,command)))
-  selected_disk=timing_disk or old_disk or (None if self.cpu_only else DEFAULT_DISK)
+  if no_disk and not self.cpu_only:raise SetupError("No-disk negative test is CPU-only")
+  selected_disk=None if no_disk else timing_disk or old_disk or DEFAULT_DISK
   self.disk=Path(selected_disk).resolve()if selected_disk else None
   if self.cpu_only and any(key=='-device'and value.startswith('loader,')for key,value in zip(self.payload[::2],self.payload[1::2])):raise SetupError('CPU role Images must be read from disk, not QEMU loader devices')
   if self.cpu_only and self.disk and not self.disk.is_file():raise SetupError('CPU Image disk must exist')
-  if (not self.cpu_only)and(not self.disk.is_relative_to('/var/tmp/modelos-disk-tier')or not self.disk.is_file()):raise SetupError('Timing disk must be an existing raw image on local NVMe, not /workspaces')
+  if self.disk and (not self.disk.is_relative_to('/var/tmp/modelos-disk-tier')or not self.disk.is_file()):raise SetupError('Timing disk must be an existing raw image on local NVMe, not /workspaces')
   self.profile=profile;self.vcpus=PROFILES[profile];self.lock_held=lock_held
   self.process=None;self.tap=None;self.tap_created=False;self.guard=None;self.log=None;self.qmp_socket=None;self.qmp_file=None
   self.stop=threading.Event();self.watcher=None;self.original={};self.cpu_tids=set();self.mutex=threading.RLock();self.closed=False;self.signal_handlers={}
@@ -149,22 +150,17 @@ class Guest:
    self.tap_created=True
    subprocess.run(['ip','addr','add',self.tap_host,'dev',self.tap],check=True)
    subprocess.run(['ip','link','set',self.tap,'up'],check=True)
-   if not self.cpu_only:shutil.copyfile(FIRMWARE/'OVMF_VARS_4M.fd',self.run_dir/'eval-vars.fd')
+   shutil.copyfile(FIRMWARE/'OVMF_VARS_4M.fd',self.run_dir/'eval-vars.fd')
    qmp=self.run_dir/'eval-qmp.sock';qmp.unlink(missing_ok=True)
    self.command=['qemu-system-x86_64','-machine','q35,accel=kvm','-cpu','host,host-phys-bits=on','-global','q35-pcihost.pci-hole64-size=128G','-smp',f'{self.vcpus},sockets=1,cores={self.vcpus},threads=1','-m','32768','-nodefaults','-display','none','-serial','stdio','-no-reboot','-monitor','none','-qmp',f'unix:{qmp},server=on,wait=off',
     '-netdev',f'tap,id=eval-net,ifname={self.tap},script=no,downscript=no,vhost=on','-device','virtio-net-pci,netdev=eval-net',
     '-object','iothread,id=eval-disk-io','-drive',f'if=none,id=eval-disk,format=raw,cache=none,aio=io_uring,readonly=on,file={self.disk}','-device','virtio-blk-pci,drive=eval-disk,iothread=eval-disk-io,num-queues=4,queue-size=1024',
     '-drive',f'if=pflash,format=raw,unit=0,file={FIRMWARE}/OVMF_CODE_4M.fd,readonly=on','-drive',f'if=pflash,format=raw,unit=1,file={self.run_dir}/eval-vars.fd',*self.payload]
-   if self.cpu_only:
-    # A CPU qualification guest never probes/reserves PCI hardware or gpu.lock.
-    # BIOS exercises the Linux boot protocol without requiring an EFI runtime.
-    self.command=['qemu-system-x86_64','-machine','q35,accel=kvm','-cpu','host,x2apic=off','-smp',str(self.vcpus),'-m',str(self.role_memory_mib),'-nodefaults','-display','none','-serial','stdio','-no-reboot','-monitor','none','-qmp',f'unix:{qmp},server=on,wait=off',
-     '-netdev',f'tap,id=eval-net,ifname={self.tap},script=no,downscript=no,vhost=on','-device','virtio-net-pci,netdev=eval-net,disable-legacy=on',*self.payload]
-    if timing := (self.disk if self.disk and self.disk.is_file() else None):
-     self.command+=['-drive',f'if=none,id=eval-disk,format=raw,readonly=on,file={timing}','-device','virtio-blk-pci,drive=eval-disk,disable-modern=on']
-    self.record.update(memory_mib=self.role_memory_mib,network='tap/vhost-net; direct guest TCP; role boot',host=self.host,gpu_passthrough=False,gpu_lock=False,firmware='QEMU BIOS')
-   else:
+   if self.disk is None:
+    start=self.command.index('-object');end=self.command.index('-drive',start+6);del self.command[start:end]
+   if not self.cpu_only:
     for device in (DEVICES if self.gpu else ()):self.command+=['-device','vfio-pci,host='+device]
+   if self.cpu_only:self.record.update(gpu_passthrough=False,gpu_lock=False,firmware='OVMF UEFI')
    # Preboot only: the parent/lock owner keeps running. No active GPU process
    # is suspended. CPUs are released immediately after their initial pinning.
    self.command+=['-S'];execution=['taskset','-c','20-23',*self.command]
@@ -246,7 +242,7 @@ class Guest:
  def __enter__(self):return self
  def __exit__(self,*args):self.close()
 
-def launch(command,run_dir,profile='small',timing_disk=None,lock_held=False,gpu=True,guest_host=None,tap_host=None,role_memory_mib=2048):
+def launch(command,run_dir,profile='small',timing_disk=None,lock_held=False,gpu=True,guest_host=None,tap_host=None,role_memory_mib=2048,no_disk=False):
  return Guest(command,run_dir,profile,timing_disk,lock_held,gpu,guest_host,tap_host,role_memory_mib).start()
 
 def main():
