@@ -1,9 +1,10 @@
 # Retired experiments
 
 These are historical controls, not supported ModelOS entry points. The current
-build/run interface is [`modelos`](../serve/kernels/modelos); see
+build/run interface is [`./modelos`](../modelos); see
 [getting started](../docs/getting-started.md). No experiment was rerun during
-archival. Old paths remain directory symlinks for checked-out scripts and jobs.
+archival. Historical compatibility symlinks are being removed during the one-system merge;
+archived code is evidence, not another supported service.
 
 | Experiment | What it tried | How it ended |
 |---|---|---|
@@ -16,3 +17,9 @@ AlpinDale controls and composed-provider sources remain in `serve/` because
 active/frozen code imports them. [Freeze migration](../tools/freeze_moves.py)
 lists their destinations; [directory inventory](../docs/maintenance/directories.md)
 records consumers. Retired does not mean uncited or safe to delete.
+
+[Pre-one-system implementations](pre-one-system/README.md) preserve the cited
+separate kernel profiles/builders and old core/adapter documentation. Their
+replacement is the one role image built by `./modelos build`; they do not
+continue in parallel. Stock-Linux baseline harnesses retain their original
+setup and tuning.
