@@ -14,6 +14,9 @@ M3=Path('/workspaces/hw/m3');NATIVE=M3/'generic64-build/init/modelos_l1'
 def run(cmd,**kw):subprocess.run(list(map(str,cmd)),check=True,**kw)
 def digest(p):
  with Path(p).open('rb')as f:return hashlib.file_digest(f,'sha256').hexdigest()
+pins=dict(line.split('=',1)for line in(REPO/'serve/sources.env').read_text().splitlines()if line and not line.startswith('#'))
+assert subprocess.check_output(['git','rev-parse','HEAD'],cwd=SRC,text=True).strip()==pins['LINUX_COMMIT'],'Linux source must match serve/sources.env'
+assert not subprocess.check_output(['git','status','--porcelain'],cwd=SRC,text=True),'Linux source has uncommitted changes'
 # Reuse the qualified CPU adapter, not a new replay or GPU implementation.
 source=M3/'generic64-boot-build/init/modelos_m3_boot'
 for n in ['state-data.h','family-data.h','generic-engine.h','request-fixture.h']:shutil.copyfile(source/n,GPU/n)
