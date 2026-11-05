@@ -20,22 +20,13 @@ __setup("modelos_generic_launch=",generic_launch_arg);
 static bool generic_use_resident(const struct generic_program *p){return p->resident&&generic_launch_mode;}
 static unsigned generic_first;
 static const struct generic_program *generic_resident_program;
-static const struct generic_program *generic_command_program;
 /* One recorded CUDA whole-graph publication. Its immutable bytes stay at the
  * captured VAs; only bytes observed changing after execution are reset. */
 static u64 generic_prepare(const struct generic_program *p)
 {
+ if(!generic_use_resident(p))return 0;
  u64 start=state_profile.enabled?ktime_get_ns():0;
- /* CUDA can reuse dependent QMD storage between graph entry points. The
-  * preceding program is fully fenced before these captured bytes change. */
- if(generic_command_program!=p){
-  for(unsigned i=0;i<p->commands;i++){
-   const struct generic_command *command=&generic_commands[p->command_first+i];
-   memcpy_toio((char __iomem *)state_memory[command->allocation].cpu+command->offset,command->bytes,384);
-  }
-  wmb();generic_command_program=p;
- }
- if(generic_use_resident(p)&&generic_resident_program!=p){
+ if(generic_resident_program!=p){
   for(unsigned n=0;n<p->count;n++){
    const struct state_submission *submission=&state_submissions[generic_first+p->first+n];
    for(unsigned i=0;i<submission->chunks;i++){

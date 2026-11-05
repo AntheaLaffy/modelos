@@ -98,14 +98,9 @@ timed outputs exact. Warm engine, in-guest tokenizer/detokenizer, same shared
 8P/32 GiB tap/vhost setup; no cold restore is timed. The 512/128 B1 case then
 times out waiting for its GPU Step fence. The threaded variant has not run,
 so there is no pair or chunk throughput claim. PCI vendor remains 0x10de.
-The instrumented retry's stock CUDA worker passes its four-request, 512-token
-reference gate. Native fails at the prefix=128 program's second publication:
-the root and two GPU counters complete, while the third stays at 1586 rather
-than 1590. Its dependent QMD storage has different captured versions between
-prefix programs. The generic tool now restores verbatim, reachable dependent
-QMD versions at a fully fenced program switch (seven 384-byte descriptors per
-prefill entry point in this image); root uploads, every completion fence and
-the deadline remain unchanged. Native qualification of that fix is pending.
+The next retry first runs the stock CUDA worker, then logs the failing program,
+submission and observed root/cross-channel fence words without weakening any
+fence or extending its deadline.
 
 The owner builds a fresh Step from the current batch and selects captured
 entry points for that round. Generic chunked execution awaits native text qualification; prefix cache and

@@ -210,13 +210,6 @@ Unknown snapshot coverage remains fully mutable. The runtime preserves the
 existing GPU-counter ownership exclusions and completion checks. Typed request
 inputs are written after plan activation, before publication.
 
-Dependent QMD storage can also change between captured entry points. The
-adapter follows the original QMD-v5 dependency pointers and retains each
-program's captured pre-launch descriptor version, using the first post-launch
-version only for a lazily uploaded descriptor. At a fully fenced program
-switch it copies changed descriptor versions verbatim before binding inputs.
-It does not edit dependencies, release operands, kernels or completion checks.
-
 Observer-only host imports are identified by their recorded auxiliary ownership:
 auxiliary 1 belongs to the checkpoint observer, while auxiliary 2 belongs to
 builder preparation of production graphs. The observer's private DMA staging
