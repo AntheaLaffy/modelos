@@ -4,8 +4,8 @@
 Plan v2 (`docs/osdi/plan.md`, coordinator-owned) now governs setup, boundary,
 baselines and order. All numbers below are historical diagnostics, not final
 results: the shared `hw` launcher, tap, pinning/quiet-host setup and the
-20-sample activation run are pending. Work order is matched HTTP activation,
-RAM DMA, idle cost at 32 GiB RAM/VRAM, Qwen3-8B, then the mixed trace.
+20-sample activation run are pending. Work order is matched HTTP activation, idle cost/capacity at 32 GiB
+RAM/VRAM, RAM DMA, retained/restoring Instance states, Qwen3-8B, then the mixed trace.
 The current SGLang activation diagnostic uses eight vCPUs/32 GiB and the
 frozen 8192 context, .85 memory fraction, 128 maximum requests, 128/1 text
 HTTP/SSE shape. It parks A through the engine's existing memory-saver API;
@@ -169,3 +169,27 @@ Linux RAM/disk controls, bulk DMA and paired ModelOS HTTP/SSE are in progress.
 Aegaeon and Prism are cited only per plan v2. Each disk job removes its dedicated local-tier file.
 These internal measurements reject a 10x resident-switch improvement; they
 do not complete a matched end-to-end serving comparison.
+
+
+The live-guest public CUDA/CRIU row now passes all three host tap/TCP token
+and text gates. Already serving A, local disk B activation to first token:
+
+| Shared-launcher diagnostic, 128/1 text HTTP/SSE | Median ms [min-max] | Disk B, median |
+|---|---:|---:|
+| CUDA/CRIU restore into running guest | 5631.735 [5572.723-6280.734] | 5067243520 |
+
+Boot, RM, checkpoint creation and staging are excluded; A parking and the
+file-control residual are included. Logical snapshot size is 13767173271 B;
+its sparse ext4 representation has fewer read sectors. No matched ModelOS
+HTTP ratio exists. These three non-quiet-host samples remain diagnostic.
+
+The next milestone, `parked.py`, records SGLang memory-saver CPU backups and
+vLLM sleep levels 1/2. It adds independent alternating Qwen/Smol engine
+replicas until admission or exact reactivation fails, with no count inferred
+from one model. Guest RSS/PSS, processes, NVML CUDA-owning processes/VRAM and
+five-second idle CPU are recorded alongside actual host QEMU RAM/CPU. Host
+QEMU RSS includes guest pages touched during prior activation, even when
+those guest pages are later free, so it is not called per-model live memory.
+These are resource-capacity checks, not distinct pretrained identities or
+models held at an SLO. ModelOS Image retention/capacity is the following
+milestone, before RAM DMA and Instance lifecycle integration per plan row 5.
