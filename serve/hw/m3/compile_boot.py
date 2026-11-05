@@ -16,8 +16,14 @@ def records(path):
    s,t,a,k,n=H.unpack(h);assert s==serial+1;serial=s
    d=f.read(n);assert len(d)==n
    yield s,t,a,k,d
-def compile(tape,out,full=False):
- out.parent.mkdir(parents=True,exist_ok=True);stats=collections.Counter();reads={};ops=0;pages={};booted=False;transport=False
+def compile(tape,out,full=False,peer=None):
+ out.parent.mkdir(parents=True,exist_ok=True);stats=collections.Counter();reads={};ops=0;pages={};booted=False;transport=False;clock={};store_index=0;changed_stores=set()
+ if peer:
+  left=[(a,d)for s,t,a,k,d in records(tape)if k==20];right=[(a,d)for s,t,a,k,d in records(peer)if k==20]
+  assert len(left)==len(right)
+  for i,(a,b)in enumerate(zip(left,right)):
+   assert a[0]==b[0]and len(a[1])==len(b[1])
+   if a!=b:changed_stores.add(i)
  actual_frames=any(k==16 for s,t,a,k,d in records(tape))
  pci_cycles=any(k==17 for s,t,a,k,d in records(tape))
  with out.open('wb')as f:
@@ -37,6 +43,7 @@ def compile(tape,out,full=False):
   for s,t,a,k,d in records(tape):
    if k==3:
     v,=struct.unpack('<I',d)
+    if a in TIMERS:clock[a]=v
     # FSP EMEMD is an auto-incrementing read port. Each read consumes one
     # word; it must never be treated as a retryable status register.
     if a==0x8f2ac4:flush();op(7,a,v);continue
@@ -65,7 +72,14 @@ def compile(tape,out,full=False):
    elif k==17:
     bdf,width,value=struct.unpack('<3Q',d);op(11,a,width,struct.pack('<QQ',bdf,value))
    elif k==18:op(12,a,0,d)
-   elif k==20:op(13,a,0,d)
+   elif k==20:
+    if store_index in changed_stores:
+     assert len(d)==4,('untyped varying store',store_index,len(d))
+     value,=struct.unpack('<I',d);source=next((r for r in(0xbb0080,0xbb0084)if clock.get(r)==value),None)
+     assert source is not None,('untyped varying store',store_index,hex(a),hex(value))
+     op(14,a,source)
+    else:op(13,a,0,d)
+    store_index+=1
    elif not actual_frames and(k==9 or(full and k==1)):op(4,a,0,d);transport=True
    elif k==2 or(full and k==10):
     op(5,a,0,d)

@@ -13,7 +13,7 @@ result=dict(pass_=False,start=time.time(),role='RM-free first GSP event diagnost
 try:
  parser=argparse.ArgumentParser();parser.add_argument('--full',action='store_true');args=parser.parse_args()
  result['full_protocol']=args.full
- OUT.mkdir(exist_ok=True);plan=B/'boot-plan.bin';result['plan']=compile(Path('/workspaces/hw/m3-capture-r3/a/tape.bin'),plan,args.full)
+ OUT.mkdir(exist_ok=True);plan=B/'boot-plan.bin';result['plan']=compile(Path('/workspaces/hw/m3-capture-r4/a/tape.bin'),plan,args.full,Path('/workspaces/hw/m3-capture-r4/b/tape.bin'))
  target=SRC/'init/modelos_m3_boot';target.mkdir(exist_ok=True)
  shutil.copyfile(HERE/'boot.c',target/'boot.c')
  generate(SRC/'init/modelos_l1/replay.c',B/'build/init/modelos_l1/l1-image.h',target/'cubin.c')

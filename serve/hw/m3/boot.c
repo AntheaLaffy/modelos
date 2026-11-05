@@ -22,6 +22,7 @@ static u8 frame[65536];
 static u64 resources[24];
 static bool have_resources;
 static bool cubin_checked;
+static u64 clock_store_pair=~0ULL,clock_store_value;
 static bool arena(u64 a,u64 n);
 static int restore_store(struct pci_dev *gpu,u64 physical,const u8 *data,u32 bytes)
 {
@@ -155,6 +156,16 @@ static int __init boot(void)
   }
   else if(op.kind==12){if(op.bytes!=sizeof(resources)){rc=-EINVAL;break;}memcpy(resources,p,sizeof(resources));have_resources=true;}
   else if(op.kind==13){rc=restore_store(gpu,op.address,p,op.bytes);if(rc)break;}
+  else if(op.kind==14){
+   u32 lo,hi,hi2,word;
+   if((op.address&~7ULL)!=clock_store_pair){
+    do {hi=readl(bar+0xbb0084);lo=readl(bar+0xbb0080);hi2=readl(bar+0xbb0084);}while(hi!=hi2);
+    clock_store_pair=op.address&~7ULL;clock_store_value=((u64)hi<<32)|lo;
+   }
+   if(op.value!=0xbb0080&&op.value!=0xbb0084){rc=-EINVAL;break;}
+   word=op.value==0xbb0080?(u32)clock_store_value:clock_store_value>>32;
+   rc=restore_store(gpu,op.address,(u8 *)&word,sizeof(word));if(rc)break;
+  }
   else {rc=-EINVAL;break;}
   p+=op.bytes;
  }

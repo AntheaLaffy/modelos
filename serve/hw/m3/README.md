@@ -134,3 +134,8 @@ buffers (kind20). Persistent RAMFC/PTE/context mappings need not be unmapped
 before hardware consumes them. The recorder observes CPU stores, not dirty
 snapshots containing GPU output. It excludes the shared GSP rings, whose
 framing and acknowledgements use live cursors in the consumer.
+That producer pair passed32 output words each and captured422 mapped CPU
+writes /1421181B each. 412 stores matched exactly; all10 varying stores
+are4-byte halves copied from the last observed0xbb0080/84 timestamp. The
+compiler checks that provenance against the second recording and emits live
+coherent high/low time reads for those words. It does not replay old time.
