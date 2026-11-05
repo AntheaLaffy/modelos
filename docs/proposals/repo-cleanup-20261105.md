@@ -28,3 +28,10 @@ Validation: no GPU jobs or new test suites; existing Rust unit tests and CPU
 CI commands pass. Core style-only change is a separate commit. Archive moves
 retain filesystem aliases and immutable prior commits. The shared dirty checkout
 was not modified; it still contains other lanes' uncommitted work.
+
+## Coordinator decisions, 2026-11-05
+
+- The three links and the four design sentences above are applied as targeted edits in `docs/design.md`. Native HTTP and tokenizer is the configuration of the final tables under plan version 2, and stays opt-in in code until the other shapes pass.
+- The two cubins in `results/archive/experiments/gpu-kexec/runs/queue-poll/artifacts/` stay in this private repository as cited evidence, with no licence change and no history rewrite. A public release does not carry them: it is an export of the tree, not this history, which replaces them with their SHA-256 and rebuild command. Publishing itself still needs the operator's word.
+- Missing date, source pin, command or raw location in historical records stays recorded as missing. Do not reconstruct it.
+- The clean-machine GPU bootstrap and the export script are the next repository work, in `docs/osdi/plan.md` section 6.
