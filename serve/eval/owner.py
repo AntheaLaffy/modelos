@@ -33,7 +33,7 @@ def execute(job):
        text=(run/'guest/eval-boot.log').read_text(errors='replace')
        assert 'Kernel panic'not in text,'Kernel panic; see eval-boot.log'
        try:
-        if requests.get(base+'/health',timeout=.5).status_code==200:break
+        if ('SERVE_READY port=8000'if owner else'TEXT_GATEWAY_READY port=8000')in text and requests.get(base+'/health',timeout=.5).status_code==200:break
        except requests.RequestException:pass
        assert time.monotonic()<deadline,'Owner readiness timeout';time.sleep(.1)
       if owner:assert 'owner_http=1 polled_tcp=1 core_lock=0 loopback=0 cpl=0 mm=none'in text,'Wrong owner image'
