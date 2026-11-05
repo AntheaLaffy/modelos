@@ -156,6 +156,7 @@ pub unsafe extern "C" fn mos_net_init(c: *const NetConfig, now: u64) -> i32 {
             tcp::SocketBuffer::new(&mut r[..]),
             tcp::SocketBuffer::new(&mut t[..]),
         );
+        socket.set_congestion_control(tcp::CongestionControl::Reno);
         socket.set_nagle_enabled(false);
         socket.set_ack_delay(None);
         socket.set_timeout(Some(Duration::from_secs(30)));
