@@ -52,6 +52,11 @@ async def main():
                 await asyncio.sleep(1)
             extra=fixture.get('family_cases',[])
             cases=[fixture['warmup'],*fixture['capture'],*extra]
+            def selected(index,case):
+                if index==0 or fixture.get('capture_focus','all')=='all':return True
+                ids=case['input_ids'];batch=len(ids)if isinstance(ids[0],list)else 1
+                length=len(ids[0])if isinstance(ids[0],list)else len(ids)
+                return batch==1 and(length==128 or(length==512 and case.get('prefill_tokens')==128))
             reference_path=os.environ.get('MODELOS_FAMILY_REFERENCE')
             supplied=json.loads(Path(reference_path).read_text())if reference_path else []
             current=fixture.get('reference_policy')=='current-worker'
@@ -92,7 +97,8 @@ async def main():
                 # Stabilize the production compiler's shape choices before
                 # obtaining an independent oracle or replaying a cached one.
                 warmed=set()
-                for case in cases:
+                for i,case in enumerate(cases):
+                    if not selected(i,case):continue
                     ids=case['input_ids'];batched=isinstance(ids[0],list)
                     shape=(len(ids),len(ids[0]))if batched else(1,len(ids))
                     if shape in warmed:continue
@@ -102,22 +108,26 @@ async def main():
             unmodified={signature(r):r['output_ids']for r in qualified}
             budgets={}
             for i,case in enumerate(cases):
+                if not selected(i,case):continue
                 identity=signature(case);budget=3 if i==0 else case.get('outputs',len(case.get('output_ids',[]))or 128)
                 budgets[identity]=max(budgets.get(identity,0),budget)
             for i,case in enumerate(cases):
+                if not selected(i,case):continue
                 identity=signature(case)
                 cached=unmodified.get(identity);batched=isinstance(case['input_ids'][0],list)
                 if cached and len(cached[0]if batched else cached)>=budgets[identity]:continue
                 async with client.post('http://127.0.0.1:8000/flush_cache?timeout=30')as r:assert r.status==200
                 unmodified[identity]=await request(case,budgets[identity])
             if not current:
-                for case in fixture['capture']:
+                for i,case in enumerate(fixture['capture'],1):
+                    if not selected(i,case):continue
                     expected=next(r['output_ids']for r in qualified if signature(r)==signature(case))
                     assert unmodified[signature(case)]==expected,'Original engine differs from its qualified reference'
             (run/'unmodified-reference.json').write_text(json.dumps(unmodified))
             (run/'reference-cache.json').write_text(json.dumps(dict(format='modelos-family-reference-v1',profile=profile,rows=[dict(**(json.loads(k)if isinstance(json.loads(k),dict)else dict(input_ids=json.loads(k))),output_ids=v)for k,v in unmodified.items()])))
             rows=[]
             for i,case in enumerate(cases):
+                if not selected(i,case):continue
                 async with client.post('http://127.0.0.1:8000/flush_cache?timeout=30')as r:assert r.status==200
                 batched=isinstance(case['input_ids'][0],list)
                 budget=min(3,case.get('outputs',128))

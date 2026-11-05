@@ -65,10 +65,12 @@ def execute(job):
         record=job/'record';captured=json.loads((record/'result.json').read_text());assert captured['family_capture']
         files=list(record.glob('programs-*.json'));assert len(files)==1
         programs=json.loads(files[0].read_text())
-        required=['decode-24','decode-48','prefill-24-3072','prefill-48-6144']
+        cfg=json.loads((job/'job.json').read_text())
+        required=['decode-1','prefill-1-128']if cfg['focus']=='chunk-b1'else['decode-24','decode-48','prefill-24-3072','prefill-48-6144']
         assert all(key in programs and len(programs[key]['captures'])==2 for key in required),'Missing paired production buckets'
         prefix=[p for p in programs.values()if any(p.get('prefix_lengths',[]))]
         assert prefix and all(len(p['captures'])==2 for p in prefix),'Missing paired production prefix chunks'
+        if cfg['focus']=='chunk-b1':assert {p['prefix_lengths'][0]for p in prefix}=={128,256,384}
         rows=json.loads((record/'reference.json').read_text())
         result.update(pass_=True,stage='production chunks captured; runtime integration pending',
                       programs=len(programs),prefix_programs=len(prefix),required=required,
@@ -86,6 +88,7 @@ def submit(args):
         subprocess.run(['tar','-xf','-','-C',str(source)],stdin=archive.stdout,check=True);archive.stdout.close();assert archive.wait()==0
         for name in ['record','tmp','home']:(job/name).mkdir()
         fixture(job)
+        data=json.loads((job/'config/requests.json').read_text());data['capture_focus']=args.focus;save(job/'config/requests.json',data)
         # Build the existing recorder from this source snapshot before taking
         # the GPU reservation. Its payloads and every temporary stay on PVC.
         spec=importlib.util.spec_from_file_location('chunk_recorder',source/'serve/kernels/image.py');module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
@@ -96,6 +99,7 @@ def submit(args):
         env=dict({k:v for k,v in fixture_env.items()if k!='PYTHONPATH'},
                  MODELOS_FAMILY_CONFIG=str(job/'config'),MODELOS_IMAGE_RECORDER=str(job/'recorder.so'),
                  MODELOS_IMAGE_BAR_READERS='8',
+                 MODELOS_IMAGE_TIMING='1',MODELOS_IMAGE_DMA_RM_RANGES='1',
                  TMPDIR=str(job/'tmp'),HF_HUB_OFFLINE='1',TRANSFORMERS_OFFLINE='1',TOKENIZERS_PARALLELISM='false',
                  CUDA_HOME='/workspaces/build/perf/cuda/nvidia/cu13',
                  PATH='/workspaces/build/perf/cuda/nvidia/cu13/bin:/workspaces/venvs/perf-sglang/bin:/usr/bin:/bin')
@@ -109,7 +113,7 @@ def submit(args):
         script+=''.join('export '+k+'='+shlex.quote(v)+'\n'for k,v in env.items())
         script+='set +e\n'+shlex.join(argv)+' > '+shlex.quote(str(job/'capture.log'))+' 2>&1\nstatus=$?\n'
         script+=shlex.join([PYTHON,'-S','-c',finish,str(job/'guest-ended.json')])+' "$status"\nexit "$status"\n'
-        (job/'guest.sh').write_text(script);save(job/'job.json',dict(source_commit=revision,diagnostic=True))
+        (job/'guest.sh').write_text(script);save(job/'job.json',dict(source_commit=revision,diagnostic=True,focus=args.focus))
         prepare(job)
         with(job/'job.log').open('w')as log:
             child=subprocess.Popen([PYTHON,str(source/'serve/eval/chunks.py'),'run',str(job)],cwd=source,stdin=subprocess.DEVNULL,stdout=log,stderr=subprocess.STDOUT,start_new_session=True,pass_fds=(guard.fileno(),))
@@ -118,6 +122,7 @@ def submit(args):
 if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__);sub=parser.add_subparsers(dest='action',required=True)
     p=sub.add_parser('submit');p.add_argument('--output',type=Path,required=True);p.add_argument('--reference-cache',type=Path)
+    p.add_argument('--focus',choices=['all','chunk-b1'],default='all')
     p=sub.add_parser('run');p.add_argument('job',type=Path);args=parser.parse_args()
     if args.action=='run':raise SystemExit(execute(args.job))
     try:submit(args)

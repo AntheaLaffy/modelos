@@ -70,7 +70,7 @@ obtains intermediate chunks through the production scheduler's budget. Its
 compiler gates only final chunks against the worker's first output token;
 intermediate sampler values are discarded by SGLang, while each complete
 captured request still passes the original-worker output gate. A coupled
-capture of chunk programs and B24/B48 is not qualified yet; runtime integration is pending. The builder exceeded its time budget while full checkpoints reread fallback BAR ranges. The retry stages those exact ranges through parallel calls to the existing fault-checked libc copy, retaining every page/hash/error record, and reuses the completed original-worker reference cache under the same profile hash. No capture speedup is claimed before that retry finishes.
+capture of chunk programs and B24/B48 is not qualified yet; runtime integration is pending. The parallel full-checkpoint retry also timed out; no capture speedup is established. The next input-selected B1/512 chunk diagnostic separates CUDA copy calls, scan/emission, fallback CPU scans and log I/O with monotonic counters (overlapping spans). It asks the existing CUDA copy API to read live RM-witnessed aliases that its allocation-query API rejects, retaining complete BAR fallback on rejection. References must match the exact existing profile; selection is by fixture shape, never measured responses. Full B24/B48 capture remains pending.
 The current Instance completion still advances by Image.prefill_quantum;
 per-round budgets must be latched with the in-flight Step and advance by the
 actual consumed length before dynamic chunk selection can be enabled.

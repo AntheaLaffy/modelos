@@ -1,6 +1,14 @@
 // SPDX-License-Identifier: MIT
 /* Appended to the existing RM recorder at image-build time. */
 #include "nv-unix-nvos-params-wrappers.h"
+#include <time.h>
+
+static uint64_t image_time_ns(void)
+{
+    if(!getenv("MODELOS_IMAGE_TIMING"))return 0;
+    struct timespec now;clock_gettime(CLOCK_MONOTONIC,&now);
+    return (uint64_t)now.tv_sec*1000000000ULL+now.tv_nsec;
+}
 
 static unsigned char image_log_buffer[1024*1024];
 static size_t image_log_bytes;
@@ -38,7 +46,7 @@ static int image_bar_stage(const void *source,size_t bytes)
 }
 static void image_flush(void)
 {
-    if(image_log_bytes){write_all(image_log_buffer,image_log_bytes);image_log_bytes=0;}
+    if(image_log_bytes){uint64_t start=image_time_ns();write_all(image_log_buffer,image_log_bytes);image_log_bytes=0;if(start)image_io_ns+=image_time_ns()-start;}
 }
 static void image_record(const struct record *record,const void *data)
 {
@@ -489,6 +497,11 @@ static void image_dma_checkpoint(uint64_t seq)
                !attribute(&base,19,address) && !attribute(&bytes,18,address))status=0;
         }
         inside=1;pthread_mutex_lock(&lock);
+        /* Opt-in builder probe: the RM witness already supplies a live full
+         * mapping of this exact allocation. Ask the existing CUDA copy API to
+         * read aliases its allocation-query API does not recognize. A rejected
+         * copy retains the complete BAR fallback; no bytes are omitted. */
+        if(status && getenv("MODELOS_IMAGE_DMA_RM_RANGES")){base=address;bytes=a->params.size;status=0;}
         if(status || address<base || address>=base+bytes)continue;
         uint64_t readable=base+bytes-address;
         if(readable>a->params.size)readable=a->params.size;
@@ -501,13 +514,16 @@ static void image_dma_checkpoint(uint64_t seq)
             size_t count=readable-offset<8*1024*1024?readable-offset:8*1024*1024;
             image_auxiliary=1;event(39,next_seq(),1,0,0,0,0,NULL,0);
             pthread_mutex_unlock(&lock);inside=0;
+            uint64_t copy_start=image_time_ns();
             status=copy(staging,address+offset,count,stream);
             if(!status)status=synchronize_stream(stream);
             inside=1;pthread_mutex_lock(&lock);
+            if(copy_start)image_dma_copy_ns+=image_time_ns()-copy_start;
             flush_stores();event(39,next_seq(),0,0,0,0,0,NULL,0);image_auxiliary=0;
             if(status){event(37,seq,address+offset,count,a->mirror,status,0,NULL,0);break;}
             /* A control can retain the original CUDA allocation/copy setup
              * without emitting a second checkpoint of immutable GPU state. */
+            uint64_t scan_start=image_time_ns();
             if(!getenv("MODELOS_IMAGE_METADATA_ONLY"))for(size_t at=0;at<count;at+=4096){
                 unsigned n=count-at<4096?count-at:4096;unsigned char *page=staging+at;
                 uint64_t hash=image_hash(page,n),index=(offset+at)/4096;
@@ -517,6 +533,7 @@ static void image_dma_checkpoint(uint64_t seq)
                 else event(19,seq,(uintptr_t)mirror->p+offset+at,a->mirror,offset+at,n,0,NULL,0);
                 if(mirror->hashes)mirror->hashes[index]=hash;
             }
+            if(scan_start)image_dma_scan_ns+=image_time_ns()-scan_start;
             image_dma_bytes[a->mirror]=offset+count;total+=count;
         }
     }
