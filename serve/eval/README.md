@@ -22,9 +22,10 @@ NVMe, read-only, `cache=none`, `aio=io_uring`, one I/O thread, four queues of
 setup, TCG fallback or host HTTP gateway qualifies a plan result.
 
 `quiet-host.sh` is the existing host-side receipt wrapper for final runs.
-Before M5 all runs are diagnostics. Old `owner*`, `chunks`, `production*`,
-`async-owner`, `check-pair` and `prepare-image` controllers are migration inputs,
+Before M5 all runs are diagnostics. Old `owner*` and `chunks` controllers remain migration inputs,
 not supported entry points; they remain only where an unaccepted system part
 or an active importer prevents retirement. The migration record is
 [docs/handoff/tests.md](../../docs/handoff/tests.md). No new work uses a
-per-lane runner. Baseline engine configurations remain in `baselines.py`.
+per-lane runner. Superseded controllers are in `experiments/testing`. Baseline
+engine configurations remain in `baselines.py`; `stock.py` retains their accepted
+guest preparation without another launcher or queue.

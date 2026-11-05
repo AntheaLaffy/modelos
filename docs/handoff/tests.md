@@ -128,3 +128,16 @@ referral (no test execution) because docs/design.md still links that exact path.
 Coordinator: target that protected link to docs/test-plan.md for current usage,
 or experiments/testing/run.sh for the historical source, then remove the guard.
 No protected document was edited. Old data/setup/result boundaries are retained.
+
+The independent eval production/client, async pair, old setup pair, prepare-image
+and client-smoke controllers are now archived in experiments/testing. Their
+remaining shared stock preparation was extracted unchanged to serve/eval/stock.py;
+chunks.py and owner-oracle.py import that helper, so no live import targets the
+retired production controller. Upstream adapter fixtures passed without GPU/VM
+in /var/tmp/repo-boundary-r1.log. Baseline command definitions/setup are unchanged.
+Your system receipt merge-gpu-r6/first-pass.json reports basic canonical acceptance
+(bcc1091, 811ce03a). Prefix/B24/B48 capability controllers remain until accepted.
+
+Owner action: serve/hw/EVAL.md still names the old check-pair.py and
+serve/hw/KV-FORK.md names prepare-image.py. Target their historical citations
+at experiments/testing, and their current instructions at docs/test-plan.md.

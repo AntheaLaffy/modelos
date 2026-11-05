@@ -39,3 +39,15 @@ claim that the new framework ran checks against source that no longer exists.
 `tests/run.sh` temporarily contains only a failing referral, because the
 protected design still links it. It runs no suite. Once the coordinator targets
 that link to the current test plan or this archive, remove the referral too.
+
+| Retired eval source | Migration / end state |
+|---|---|
+| `production.py`, `production-client.py` | Accepted baseline command definitions remain in `serve/eval/baselines.py`; original stock preparation moved without setup changes to `stock.py`. The closed/open workload and all exact/mismatch checks are `perf_client.py` through one job runner; `tests/test_boundary.py` verifies the actual upstream adapters before any perf VM |
+| `client-smoke.py` | `tests/test_boundary.py`, run on the pinned SGLang environment without a VM: SGLang, vLLM and TRT text fixtures and short-stream rejection all passed (repo-boundary-r1). This compatibility fixture runs during perf preflight rather than requiring the entire engine environment on hosted unit CI |
+| `async-owner.py` | The separate threaded/synchronous pair is a retired system comparison. Post/poll/cancel/fence contracts are in Rust unit tests; the canonical GPU gate tests the one owner implementation |
+| `check-pair.py` | Old same-kernel Linux/ModelOS setup pair is historical, superseded by the one-image merge and the plan's unchanged production baselines. No old ratio becomes a final table |
+| `prepare-image.py` | Retired variant-specific builder; only `./modelos build` creates the canonical image. System acceptance is merge-gpu-r6/first-pass.json (bcc1091, 811ce03a, exact full-token/text gate); the framework's earlier own acceptance is repo-framework-gpu-r1 |
+
+These six scripts have no remaining active code import or queued input. Their
+cited source stays here unchanged; the old captured source in completed or
+queued jobs is independent of this checkout. No baseline flags or setup changed.
