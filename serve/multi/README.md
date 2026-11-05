@@ -1,5 +1,34 @@
 # Two Images on one RTX 5090
 
+
+Plan v2 (`docs/osdi/plan.md`, coordinator-owned) now governs setup, boundary,
+baselines and order. All numbers below are historical diagnostics, not final
+results: the shared `hw` launcher, tap, pinning/quiet-host setup and the
+20-sample activation run are pending. Work order is matched HTTP activation,
+RAM DMA, idle cost at 32 GiB RAM/VRAM, Qwen3-8B, then the mixed trace.
+The current SGLang activation diagnostic uses eight vCPUs/32 GiB and the
+frozen 8192 context, .85 memory fraction, 128 maximum requests, 128/1 text
+HTTP/SSE shape. It parks A through the engine's existing memory-saver API;
+parking time is included. It is not a final launcher result.
+The SGLang HTTP disk-control milestone now passes three exact token/text
+checks, including checking A after resuming. Parked A uses the production
+`--enable-weights-cpu-backup` option: without it, SGLang discards its weights.
+
+| Running-system activation diagnostic, 128/1 text HTTP/SSE | Median ms | Local disk bytes per activation |
+|---|---:|---:|
+| SGLang fresh Qwen process/context while Smol A is parked | 20869.599 | 1192366080 |
+
+Three samples, guest loopback TCP including server tokenizer/detokenizer,
+fresh prefill and complete one-token stream; exact against B's original
+worker. Median components are A parking 69.273 ms, process-to-ready
+20659.362 ms, ready-to-first-token 136.492 ms. Inside process setup, production
+weight load is 512.489 ms and decode graph setup 1483.199 ms; these are nested
+components, not additive with process-to-ready. Logical model parameter size
+is 1192099840 bytes. Most setup remains Python/engine initialization; no
+independent disk-versus-DMA attribution is claimed. The one local file is
+removed after the job. These are diagnostics, with no ratio to the unequal
+native captured-prefix result. Next is vLLM level-2 disk reload and cold start.
+
 Both production Images restore at their original GPU VAs in separate GPU
 address spaces. All 30 ModelOS first-token samples (24 resident, six RAM) and all 24
 Linux resident checks pass.
@@ -10,9 +39,23 @@ prefill, tokenization and TCP; Linux dispatch medians including Unix IPC are
 1.643922 / 0.971993 ms. CUDA Graph and the production sampler come from the
 original SGLang workers; copied-input/control bytes differ, and exact cubin
 hash identity has not been independently established. No causal OS gain is
-claimed. The vLLM sleep secondary baseline also passed. The measured
-resident control rejects the 10x hypothesis, so this experiment stops under
-the requested rule and no mixed trace runs.
+claimed. The vLLM sleep secondary baseline also passed. The earlier stop on resident switching is withdrawn. Resident parity does
+not decide disk/RAM activation. Work resumes with live-system disk activation,
+then bulk DMA and matched Linux RAM controls; stop only if both activation
+tiers are below 1.2x against the best matched Linux control.
+
+
+The first live-system local-disk diagnostic passes one exact B token and
+checks A again afterward. A is SmolLM, B is Qwen, RM stays live and there is
+no reboot. Total is 502.512 ms: staging allocation 120.043, direct disk read
+251.844, VA creation 2.899, memory resources/maps 19.868, BAR transfer 70.192,
+copied setup 7.114 and first native decode 1.373 ms; residual is included in
+total. It reads 1,247,481,856 bytes, issues 1,247,440,374 copy bytes and only
+2,195,456 small-state zero bytes. The one local-tier image was removed.
+This is an internal captured-prefix BAR diagnostic, excluding full prefill,
+tokenization and HTTP, not DMA acceptance or an OS-speedup claim. The
+same-running-guest Linux fresh-B HTTP control has now passed; pinned-weight reload remains pending;
+no matched ratio exists yet.
 
 The pair is Qwen3-0.6B BF16 and HuggingFaceTB/SmolLM2-135M BF16
 (`93efa2f097d58c2a74874c7e644dbc9b0cee75a2`). Both models have run through the original SGLang workers in the stock
@@ -35,8 +78,8 @@ and time the existing snapshot zero/copy restore plus first token. These are
 rematerialization results, not allocation eviction or disk activation. Byte
 counts are software-issued copy/zero/MMIO sizes, not measured PCIe traffic;
 RAM zero timing also contains the existing restore's serial progress logs.
-Linux resident control passed; Linux RAM/disk, local disk and matched
-ModelOS HTTP/SSE remain unmeasured. The vLLM secondary baseline includes
+Linux resident control passed; Linux RAM and matched
+ModelOS HTTP/SSE remain unmeasured; the local-disk diagnostics above differ in boundary. The vLLM secondary baseline includes
 text tokenization, TCP and fresh prefill; its totals must not be divided by
 the ModelOS snapshot-decode timings.
 
@@ -77,8 +120,8 @@ starts after acquiring the lock. It writes the exit code to
 `/workspaces/multi/RESUME` at the end, success or failure. ModelOS internal
 resident-switch and RAM-rematerialization measurements come first; RAM
 measurements retain allocation reservations and are labelled accordingly.
-The stop decision leaves true allocation-eviction activation, local-disk
-activation, Linux RAM/disk controls, and paired ModelOS HTTP/SSE unmeasured.
-Aegaeon and Prism artifacts were not tried. No disk-tier file was created.
+The earlier stop is withdrawn. True allocation-eviction activation, matched
+Linux RAM/disk controls, bulk DMA and paired ModelOS HTTP/SSE are in progress.
+Aegaeon and Prism are cited only per plan v2. Each disk job removes its dedicated local-tier file.
 These internal measurements reject a 10x resident-switch improvement; they
 do not complete a matched end-to-end serving comparison.
