@@ -91,26 +91,29 @@ accepted SGLang production kernels, shared 8P/32 GiB tap/vhost; warm complete
 HTTP/SSE includes in-guest tokenization/detokenization and excludes cold restore.
 These are pre-M5 diagnostics, three-sample medians, not final comparisons.
 
-| Input/output, batch | Owner output tok/s | Threaded diagnostic control |
+| Measure | Owner | Threaded ModelOS control |
 |---|---:|---:|
-| 128/128 B1 | 753.25 | pending |
-| 512/128 B1, 128-token chunks | 624.97 | pending |
+| 128/128 B1, output tok/s | 751.52 | 747.50 |
+| 512/128 B1, 128-token chunks, output tok/s | 625.04 | 621.70 |
+| Repeated-input Poisson 32 rps, complete/offered | 156/165 | 37/165 |
+| Same trace, guest/vhost CPU s per 1,000 completed tokens | 5.438 | 3.019 |
+| After 5 s idle, TTFT median (min–max), ms | 5.28 (4.12–22.30) | 8.44 (6.59–24.30) |
 
 An untimed original worker supplies four genuine ShareGPT text vectors,
-independently of the image's non-round-trippable ID fixtures: 512/512 gate
-tokens pass, and every timed token/text output is exact. The owner also passes
-cancel/survivor handling. The repaired compiled Poisson diagnostic offers
-32 rps for five seconds, repeating two independently qualified prompts with
-prefix caching absent: 156/165 requests complete, all 19,968 completed tokens
-and final texts are exact, nine failed/short streams count as zero goodput.
-Dispatch P99.9 is 24.544 us. Guest-plus-vhost host CPU cost is 5.438 s per
-1,000 completed output tokens, over the arrival window plus response drain.
-This fixed B1-capacity image is overloaded; this is neither a unique-prompt
-sweep nor an SLO pass. All 173 admitted Requests drain and release, with one
-cancellation. The threaded guest restores its GPU image and starts listeners,
-but its static IP is absent: toggling back from NET=n dropped IP_PNP. The
-runtime builder now restores and requires that boot dependency. Its TCP pair
-and paired CPU/idle results remain pending.
+independently of the image's non-round-trippable ID fixtures. Each transport
+passes 512/512 gate tokens and every timed token/text check, cancellation,
+and complete Request drain/release. Both use the same captured image.
+
+The five-second Poisson diagnostic repeats two independently qualified inputs
+with prefix caching absent and fixed B1 capacity. Completed streams are all
+exact; failed/short streams count as zero goodput. Dispatch P99.9 is
+24.795/6.039 us. Owner queues more work, while the threaded path rejects more;
+neither meets the 99% SLO. CPU includes the arrival window and response drain,
+excludes the generator, and is higher for owner. These counts are not a
+capacity or SLO advantage. Idle has five samples each and all 128-token outputs
+exact; the 22–24 ms outliers remain. This is not the plan's final idle table.
+The missing static IP in the first threaded attempt is fixed by restoring
+IP_PNP when rebuilding from NET=n.
 
 The fence failure came from a retained QMD outside the submitted graph DAG
 being treated as that graph's completion. Family compilation follows captured

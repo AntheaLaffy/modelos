@@ -56,6 +56,7 @@ async def main():
                 if index==0 or fixture.get('capture_focus','all')=='all':return True
                 ids=case['input_ids'];batch=len(ids)if isinstance(ids[0],list)else 1
                 length=len(ids[0])if isinstance(ids[0],list)else len(ids)
+                if fixture.get('capture_focus')=='buckets-24-48':return batch in[24,48]
                 return batch==1 and(length==128 or(length==512 and case.get('prefill_tokens')==128))
             reference_path=os.environ.get('MODELOS_FAMILY_REFERENCE')
             supplied=json.loads(Path(reference_path).read_text())if reference_path else []

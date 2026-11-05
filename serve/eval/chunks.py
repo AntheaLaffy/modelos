@@ -69,8 +69,9 @@ def execute(job):
         required=['decode-1','prefill-1-128']if cfg['focus']=='chunk-b1'else['decode-24','decode-48','prefill-24-3072','prefill-48-6144']
         assert all(key in programs and len(programs[key]['captures'])==2 for key in required),'Missing paired production buckets'
         prefix=[p for p in programs.values()if any(p.get('prefix_lengths',[]))]
-        assert prefix and all(len(p['captures'])==2 for p in prefix),'Missing paired production prefix chunks'
-        if cfg['focus']=='chunk-b1':assert {p['prefix_lengths'][0]for p in prefix}=={128,256,384}
+        if cfg['focus']!='buckets-24-48':
+            assert prefix and all(len(p['captures'])==2 for p in prefix),'Missing paired production prefix chunks'
+            if cfg['focus']=='chunk-b1':assert {p['prefix_lengths'][0]for p in prefix}=={128,256,384}
         rows=json.loads((record/'reference.json').read_text())
         result.update(pass_=True,stage='production chunks captured; runtime integration pending',
                       programs=len(programs),prefix_programs=len(prefix),required=required,
@@ -122,7 +123,7 @@ def submit(args):
 if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__);sub=parser.add_subparsers(dest='action',required=True)
     p=sub.add_parser('submit');p.add_argument('--output',type=Path,required=True);p.add_argument('--reference-cache',type=Path)
-    p.add_argument('--focus',choices=['all','chunk-b1'],default='all')
+    p.add_argument('--focus',choices=['all','chunk-b1','buckets-24-48'],default='all')
     p=sub.add_parser('run');p.add_argument('job',type=Path);args=parser.parse_args()
     if args.action=='run':raise SystemExit(execute(args.job))
     try:submit(args)
