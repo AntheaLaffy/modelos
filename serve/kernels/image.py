@@ -21,10 +21,11 @@ REPO = Path(__file__).resolve().parents[2]
 BASE = Path('/workspaces/kernels')
 
 
-def prepare():
+def prepare(output=None):
     nv = Path('/workspaces/src/nvidia-stock')
-    out = BASE / 'image-build'
-    out.mkdir(exist_ok=True)
+    out = Path(output) if output is not None else BASE / 'image-build'
+    assert out.resolve().is_relative_to('/workspaces'), 'Recorder output must stay on the PVC'
+    out.mkdir(parents=True, exist_ok=True)
     spec = importlib.util.spec_from_file_location('recorder_patch', Path(__file__).with_name('image-recorder.patch.py'))
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)

@@ -89,15 +89,19 @@ def submit(args):
         # Build the existing recorder from this source snapshot before taking
         # the GPU reservation. Its payloads and every temporary stay on PVC.
         spec=importlib.util.spec_from_file_location('chunk_recorder',source/'serve/kernels/image.py');module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
-        recorder=module.prepare();shutil.copyfile(recorder/'recorder.so',job/'recorder.so')
+        recorder=module.prepare(job/'recorder-build');shutil.copyfile(recorder/'recorder.so',job/'recorder.so')
         fixture_env=json.loads((job/'config/requests.json').read_text())['environment']
         # The supervisor does not import engine hooks. capture.py installs
         # fixture PYTHONPATH only in the actual recorded CUDA worker.
         env=dict({k:v for k,v in fixture_env.items()if k!='PYTHONPATH'},
                  MODELOS_FAMILY_CONFIG=str(job/'config'),MODELOS_IMAGE_RECORDER=str(job/'recorder.so'),
+                 MODELOS_IMAGE_BAR_READERS='8',
                  TMPDIR=str(job/'tmp'),HF_HUB_OFFLINE='1',TRANSFORMERS_OFFLINE='1',TOKENIZERS_PARALLELISM='false',
                  CUDA_HOME='/workspaces/build/perf/cuda/nvidia/cu13',
                  PATH='/workspaces/build/perf/cuda/nvidia/cu13/bin:/workspaces/venvs/perf-sglang/bin:/usr/bin:/bin')
+        if args.reference_cache:
+            shutil.copyfile(args.reference_cache,job/'reference-cache.json')
+            env['MODELOS_FAMILY_REFERENCE']=str(job/'reference-cache.json')
         argv=[PYTHON,str(source/'serve/gpu-l1/generic/capture.py'),str(job/'record')]
         finish='from pathlib import Path; import json,sys; Path(sys.argv[1]).write_text(json.dumps(dict(status=int(sys.argv[2]))))'
         script='set -e\nulimit -c 0\nunset PYTHONPATH\n'+''.join('unset '+k+'\n'for k in os.environ if k.startswith(('ENGINE_','MODELOS_')))
@@ -112,7 +116,7 @@ def submit(args):
 
 if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__);sub=parser.add_subparsers(dest='action',required=True)
-    p=sub.add_parser('submit');p.add_argument('--output',type=Path,required=True)
+    p=sub.add_parser('submit');p.add_argument('--output',type=Path,required=True);p.add_argument('--reference-cache',type=Path)
     p=sub.add_parser('run');p.add_argument('job',type=Path);args=parser.parse_args()
     if args.action=='run':raise SystemExit(execute(args.job))
     try:submit(args)

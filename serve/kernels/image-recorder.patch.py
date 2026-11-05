@@ -45,6 +45,21 @@ def source(repo, output):
     image_dma_checkpoint(seq);''')
 
     text = text.replace('for(size_t offset=0;offset<m->size;offset+=4096)', 'for(size_t offset=m->id<8193?image_dma_bytes[m->id]:0;offset<m->size;offset+=4096)')
+    # Builder-only staging uses the existing fault-checked memcpy in parallel
+    # for fallback BAR ranges. Keep the exact legacy page/hash/error records;
+    # never omit a range merely because CUDA cannot DMA-read it.
+    text = text.replace('static void image_dma_checkpoint(uint64_t);', 'static void image_dma_checkpoint(uint64_t);\nstatic int image_bar_stage(const void *,size_t);\nstatic unsigned char *image_bar_staging;')
+    text = text.replace('        unsigned changed=0;\n        for(size_t offset=', '        unsigned changed=0;size_t staged_begin=0,staged_end=0;\n        for(size_t offset=')
+    needle = '            int sig=probe_page(page,(char *)m->p+offset,n);'
+    assert needle in text
+    text = text.replace(needle, '''            if(getenv("MODELOS_IMAGE_BAR_READERS") && m->size>=8*1024*1024 && offset>=staged_end){
+                size_t count=m->size-offset<64*1024*1024?m->size-offset:64*1024*1024;
+                staged_begin=offset;staged_end=offset+count;
+                if(image_bar_stage((char *)m->p+offset,count))staged_begin=staged_end;
+            }
+            int sig;
+            if(offset>=staged_begin && offset+n<=staged_end){memcpy(page,image_bar_staging+offset-staged_begin,n);sig=0;}
+            else sig=probe_page(page,(char *)m->p+offset,n);''')
     text = text.replace('        if(prot==PROT_WRITE) {', '        image_observe_mmap(fd,id,p,n);\n        if(prot==PROT_WRITE) {')
     text = text.replace('maps[i].prot==PROT_WRITE &&', '(maps[i].prot==PROT_WRITE || image_is_userd(address,maps[i].id)) &&')
     text = text.replace('            unsigned slot=__atomic_fetch_add', '            image_before_submission(address,maps[i].id);\n            unsigned slot=__atomic_fetch_add')

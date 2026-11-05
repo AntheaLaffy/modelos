@@ -4,6 +4,38 @@
 
 static unsigned char image_log_buffer[1024*1024];
 static size_t image_log_bytes;
+struct image_bar_read {const void *source;unsigned char *target;size_t bytes;int status;};
+static void *image_bar_read(void *argument)
+{
+    struct image_bar_read *read=argument;
+    /* Probe state is already TLS in the original recorder. These threads
+     * only call its existing fault-checked libc copy; no GPU work is posted. */
+    inside=1;read->status=probe_page(read->target,read->source,read->bytes);return NULL;
+}
+static int image_bar_stage(const void *source,size_t bytes)
+{
+    const char *setting=getenv("MODELOS_IMAGE_BAR_READERS");
+    unsigned readers=setting?strtoul(setting,NULL,10):1;
+    if(readers<2 || readers>8 || bytes>64*1024*1024)return -EINVAL;
+    if(!image_bar_staging){image_bar_staging=malloc(64*1024*1024);if(!image_bar_staging)return -ENOMEM;}
+    pthread_t threads[8];unsigned started[8]={0};struct image_bar_read work[8];
+    size_t stride=((bytes+readers-1)/readers+4095)&~4095ULL;
+    for(unsigned i=0;i<readers;i++){
+        size_t offset=i*stride,count=offset<bytes?(bytes-offset<stride?bytes-offset:stride):0;
+        work[i]=(struct image_bar_read){(const char *)source+offset,image_bar_staging+offset,count,0};
+        if(!count)continue;
+        if(!pthread_create(&threads[i],NULL,image_bar_read,&work[i]))started[i]=1;
+        else work[i].status=probe_page(work[i].target,work[i].source,count);
+    }
+    int status=0;
+    for(unsigned i=0;i<readers;i++){
+        if(started[i])pthread_join(threads[i],NULL);
+        if(work[i].status)status=work[i].status;
+    }
+    /* Any failed large probe falls back to the original page-by-page path,
+     * retaining its exact gaps and all independently readable pages. */
+    return status;
+}
 static void image_flush(void)
 {
     if(image_log_bytes){write_all(image_log_buffer,image_log_bytes);image_log_bytes=0;}
