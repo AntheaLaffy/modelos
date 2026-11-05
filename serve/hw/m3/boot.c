@@ -80,6 +80,33 @@ static int vram_write(u64 physical,const u8 *data,u32 bytes)
  }
  writel(saved,bar+0x10fd40);readl(bar+0x10fd40);return 0;
 }
+static int physical_copy(u64 destination,const u8 *meta,u32 bytes)
+{
+ static u8 buffer[4096];u64 source,size,src_vram,dst_vram;bool backwards;
+ if(bytes!=32)return -EINVAL;
+ source=get_unaligned_le64(meta);size=get_unaligned_le64(meta+8);
+ src_vram=get_unaligned_le64(meta+16);dst_vram=get_unaligned_le64(meta+24);
+ if(src_vram>1||dst_vram>1)return -EINVAL;
+ if(src_vram?(source>=(32ULL<<30)||size>(32ULL<<30)-source):!arena(source,size))return -EINVAL;
+ if(dst_vram?(destination>=(32ULL<<30)||size>(32ULL<<30)-destination):!arena(destination,size))return -EINVAL;
+ backwards=src_vram==dst_vram&&destination>source&&destination-source<size;
+ for(u64 done=0;done<size;){
+  u32 n=min_t(u64,sizeof(buffer),size-done);u64 off=backwards?size-done-n:done;
+  if(src_vram){
+   u32 saved=readl(bar+0x10fd40);
+   for(u32 i=0;i<n;){
+    u64 pa=source+off+i;u32 count=min_t(u32,n-i,65536-(pa&65535));
+    writel(pa>>16,bar+0x10fd40);readl(bar+0x10fd40);
+    memcpy_fromio(buffer+i,bar+0x700000+(pa&65535),count);i+=count;
+   }
+   writel(saved,bar+0x10fd40);readl(bar+0x10fd40);
+  }else memcpy(buffer,__va(source+off),n);
+  if(dst_vram){int rc=vram_write(destination+off,buffer,n);if(rc)return rc;}
+  else{memcpy(__va(destination+off),buffer,n);clflush_cache_range(__va(destination+off),n);wmb();}
+  done+=n;
+ }
+ return 0;
+}
 static void fault_walk(void)
 {
  static const u8 shift[]={56,47,38,29,21};
@@ -335,6 +362,7 @@ static int __init boot(void)
    }
   }
   else if(op.kind==23){rc=vram_write(op.address,p,op.bytes);if(rc)break;}
+  else if(op.kind==24){rc=physical_copy(op.address,p,op.bytes);if(rc)break;}
   else {rc=-EINVAL;break;}
   p+=op.bytes;
  }

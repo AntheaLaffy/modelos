@@ -60,10 +60,12 @@ selector and flush by reading PRAMIN itself,per kbusFlushSingle_GV100.
 
 ## Remaining
 
-The BAR callbacks added writes but did not repair the cubin's CPU mapping.
-The next recorder also covers explicit SYS directory/fill/leaf inputs in the
-main VAS callbacks. Generic SYS transfers remain separately typed so live
-GPU timestamps are not mistaken for invariant data. A post-failure BAR walk
+The BAR and explicit SYS callbacks did not repair the cubin's CPU mapping.
+The BAR instance walk has four populated directory levels,but PDE0 at
+0x7e8f9e010 is0. The next recorder covers successful physical memory copies
+as source/destination/size operations. The consumer reads its current GPU/SYS
+source instead of copying old captured GPU outputs. Generic SYS transfers
+remain separately typed so live timestamps are not treated as invariant. A post-failure BAR walk
 may inspect the last latched instance/address with VALID0;it is labelled
 diagnostic_only and is not evidence of a fresh valid fault. VRAM observations
 remain inspection only. Optional --fault-capture physical/unbuffered changes

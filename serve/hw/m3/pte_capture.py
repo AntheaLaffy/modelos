@@ -48,3 +48,23 @@ extern void modelos_m3_surface_write(void *, unsigned long long, const void *, u
     }
 
     return NV_TRUE;''');p.write_text(s)
+ p=nv/'src/nvidia/src/kernel/gpu/mem_mgr/mem_utils.c';s=p.read_text()
+ if 'M3 physical memory copy operation'not in s:
+  anchor='''    return memmgrMemCopyWithTransferType(pMemoryManager, pDstInfo, pSrcInfo,
+                                         size, transferType, flags);''';assert s.count(anchor)==1
+  s=s.replace(anchor,'''    /* M3 physical memory copy operation: never snapshot GPU-produced bytes. */
+    NV_STATUS status = memmgrMemCopyWithTransferType(pMemoryManager, pDstInfo, pSrcInfo,
+                                                    size, transferType, flags);
+    if (status == NV_OK) {
+        NV_ADDRESS_SPACE src = memdescGetAddressSpace(pSrcInfo->pMemDesc);
+        NV_ADDRESS_SPACE dst = memdescGetAddressSpace(pDstInfo->pMemDesc);
+        if ((src == ADDR_FBMEM || src == ADDR_SYSMEM) &&
+            (dst == ADDR_FBMEM || dst == ADDR_SYSMEM)) {
+            NvU64 meta[4] = {memdescGetPhysAddr(pSrcInfo->pMemDesc, AT_GPU, pSrcInfo->offset),
+                             size, src == ADDR_FBMEM, dst == ADDR_FBMEM};
+            l2_record(38, memdescGetPhysAddr(pDstInfo->pMemDesc, AT_GPU, pDstInfo->offset), meta, sizeof(meta));
+        }
+    }
+    return status;''');
+  # The recorder declaration must precede this earlier function as well.
+  s='extern void l2_record(unsigned, unsigned long long, const void *, unsigned);\n'+s;p.write_text(s)
