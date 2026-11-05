@@ -4,7 +4,7 @@
 - 已发布核心：`03fc0ae` 修复捕获 FIFO 完成计数器；`03411bd` 是 B24/B48 完整文本与 128-token 前缀里程碑；`a634993` 是 recorder 有界回收环；`1b5f7f4` 增加捕获打包/清理与 1024-token 门槛。
 - 归档提交（仅供取差异，已经由 ours merge 收入本分支历史）：`4aad7dc` 原 generic/对象桥/捕获工具；`7a02f5c` launch-finish 可选控制；`eced850` resident/grouped 实验。它们不是三个继续开发的实现，不能整树覆盖最新 M1。
 - Linux fork `yunwei37/linux:handoff/serve` → `5f587cf1281b1d30a411dd08c3420bcf2873414c`：早期 ring-0 decoder/轮次与计时；tree 无未提交源码，未跟踪的 `drivers/modelos-nvidia` 仅为符号链接。
-- NVIDIA fork 没有本次待交接改动，已提交基线为 `3751c47901dccc668830e38f8970c06788a4e314`；未新建驱动分支。
+- NVIDIA fork `yunwei37/open-gpu-kernel-modules:handoff/serve` → `b8b6a51`：把实际使用的私有 RM overlay 中 `os-interface.c` 的 TSC 频率查询改动归档；其余源码与 `3751c479` 相同。
 - 共享 checkout 的 GPU-L1 构建/launch/throughput 源码与 origin/main 已逐文件比对相同；不重复提交。perf、megakernel、GPU-L2 和其运行数据未动。
 - 保留 `/workspaces/src/linux-serve`：它是 Linux common Git 主目录，core/net 的 worktree 依赖其对象库；其余三个 serve worktree 与本交接 worktree 推送后移除。
 
@@ -12,7 +12,8 @@
 ```sh
 export PATH=/workspaces/serve/toolchain/usr/lib/llvm-19/bin:/workspaces/serve/toolchain/usr/bin:/usr/local/cargo/bin:/usr/bin:/bin
 export LD_LIBRARY_PATH=/workspaces/serve/toolchain/usr/lib/x86_64-linux-gnu C_INCLUDE_PATH=/workspaces/serve/toolchain/usr/include:/workspaces/serve/toolchain/usr/include/x86_64-linux-gnu LIBRARY_PATH=/workspaces/serve/toolchain/usr/lib/x86_64-linux-gnu
-export TMPDIR=/workspaces/serve/tmp CARGO_HOME=/workspaces/serve/cargo-home MODELOS_TEXT_SOURCE="$PWD/serve/cpu-text" MODELOS_NVIDIA_SOURCE=/workspaces/serve/cold-rm-frequency-r1/nvidia
+git -C /workspaces/src/nvidia-modelos switch handoff/serve
+export TMPDIR=/workspaces/serve/tmp CARGO_HOME=/workspaces/serve/cargo-home MODELOS_TEXT_SOURCE="$PWD/serve/cpu-text" MODELOS_NVIDIA_SOURCE=/workspaces/src/nvidia-modelos
 export OUT=/workspaces/serve/merge-build-NEW BASE=/workspaces/serve/m1-chunk-runtime-r3/image; mkdir -p "$OUT"
 MODELOS_OWNER_HTTP=0 MODELOS_TEXT_RUNTIME=/workspaces/serve/m1-prefix-runtime-r1/text bash serve/gpu-l1/generic/rebuild-runtime.sh "$OUT/threaded" "$BASE"
 MODELOS_OWNER_HTTP=1 MODELOS_TEXT_RUNTIME=/workspaces/serve/m1-http-r1/runtime bash serve/gpu-l1/generic/rebuild-runtime.sh "$OUT/owner" "$BASE"
