@@ -1,110 +1,63 @@
 # Getting started
 
-Use the GPU-free core check first. The [status table](STATUS.md) states what
-it proves. The GPU path remains a hardware-specific research prototype.
+The only product build is `./modelos build`. The current integration needs the
+prepared inputs below; it is not yet a clean-machine GPU bootstrap. The old
+bootstrap and image CLIs are historical and do not qualify this image.
 
-## A clean host or guest
+## Host and local inputs
 
-The [isolated bootstrap](../bootstrap/README.md) installs a pinned Ubuntu build
-environment and all former Workspace prerequisites. Start with
-`sudo ./modelos bootstrap --cpu-only --state /var/lib/modelos-cpu-check`.
-The same guide lists the required local licensed inputs and the one GPU command
-for the freeze. CPU validation has passed; GPU build/capture/native HTTP has
-not been run by the repo lane. The remaining sections document the existing
-prepared-environment interface.
+Use Linux x86-64 with Rust 1.98.1 plus rust-src, the x86_64-unknown-none target,
+Clang/LLVM 19, LLD, make/binutils, flex, bison, bc, libelf/libssl development
+headers and Python. VM suites need QEMU/KVM, OVMF, tap and vhost-net access.
+GPU suites additionally need the frozen VFIO devices and the shared GPU lock.
+Do not change the [evaluation setup](osdi/plan.md) or baseline tuning.
 
-## Core without a GPU
+The current prepared integration uses:
 
-Install Rust **1.98.1**, Cargo, rustfmt and Clippy on Linux x86-64. From the
-repository root:
+- Clean Linux source at `/workspaces/worktrees/merge-linux`, matching
+  `serve/sources.env`; override the source directory with `MODELOS_LINUX_SOURCE`.
+- Toolchain roots `/workspaces/serve/toolchain/usr` and
+  `/workspaces/trim/toolchain/usr`; these are integration inputs, not portable defaults.
+- Qualified bring-up pair `/workspaces/hw/m3-generic64-capture-r3`, generated
+  state/family headers under `/workspaces/hw/m3/generic64-boot-build`, its plan
+  and build manifest under `/workspaces/hw/m3`, and the original immutable
+  model payload named by that manifest. No opaque GPU bytes are committed.
+- Tokenizer `/workspaces/models/qwen3-0.6b/hf/tokenizer.json`, independent
+  text/ID oracle `/workspaces/hw/eval-image/text-reference.json`, and the
+  tokenizer AOT named by `/workspaces/hw/m3/http-components.json`.
 
-```sh
-cargo build --manifest-path serve/core/Cargo.toml
-cargo test --manifest-path serve/core/Cargo.toml
-cargo fmt --manifest-path serve/core/Cargo.toml -- --check
-```
+Canonical asset packaging and portable source acquisition remain integration
+work. A missing asset is a build error; do not substitute another lane's latest
+mutable capture. Licensed firmware/cuBLAS and model weights must be supplied
+locally under their own terms. Ordinary Linux/CUDA performs offline capture;
+RM is absent from the resulting service image.
 
-The ten existing tests exercise admission, stale handles, cancellation,
-quarantine, scheduling, prefix ownership and continuous batching with a CPU
-fixture. They download no model and need no root/KVM. `target/` is ignored.
-[CI](../.github/workflows/ci.yml) contains the lint command and its two existing
-host-build exceptions.
-
-## GPU prerequisites
-
-The implemented path targets the prepared x86-64 Workspace, RTX 5090 sm_120,
-specific fork pins and capture profile. Spark/GB10, other GPUs and bare-metal
-deployment have no acceptance here. The evaluation host has 64 GiB RAM;
-plan-v2 guests use 32768 MiB and a passed-through 32-GiB GPU. The shared `serve/eval/guest.py` launcher now replaces legacy CPU/RAM/network
-flags in the migrated production and Strata runners. See its
-[setup contract](../serve/eval/README.md); current native kernels may still
-need rebuilding for eight/twenty CPUs. No final quiet-host table is qualified.
-
-Build tools: GCC, make/binutils, Clang/LLVM 19, flex, bison, bc, libelf/libssl
-development files, Python, QEMU/KVM, OVMF, cpio, gzip, Rust 1.98.1 with
-`rust-src` and `x86_64-unknown-none`. The capture guest uses SGLang 0.5.23,
-Torch 2.14.1+cu130 and NVIDIA 615.78.08. Public source pins are in
-[serve/sources.env](../serve/sources.env), [kernel/sources.env](../kernel/sources.env)
-and the [fork guide](../kernel/patches/README.md).
-
-The current tool requires these prepared assets outside Git:
-
-| Location | Input |
-|---|---|
-| `/workspaces/models/qwen3-0.6b/hf` | User-supplied BF16 weights/config/tokenizer |
-| `/workspaces/venvs/perf-sglang` | Exact production Python environment |
-| `/workspaces/src/nvidia-stock`, `nvidia-modelos` | Stock/modified open driver sources |
-| `/workspaces/kernels/linux`, `native`, `init-root` | Prepared pinned kernel source/build and capture guest |
-| `/workspaces/build/perf/init-root` | Reference guest assets used by `serve/kernels/prepare.sh` |
-| `/workspaces/serve` | Writable captures, images, caches and toolchain |
-
-See [capture provenance](kernels/PROVENANCE.md), the
-[reference guest](gpu-serve/README.md) and
-[production adapter](../serve/gpu-l1/generic/README.md) for preparation details.
-The new bootstrap automates that preparation in an isolated rootfs; the
-legacy commands below still expect those paths. Preserve other lanes'
-source/build trees. Firmware and extracted closed kernels stay outside Git.
-
-## One CLI to build and run
-
-Expose the existing CLI from the repository root:
+## Build and tests
 
 ```sh
-export PATH="$PWD:$PATH"
-modelos image build --help
-modelos image run --help
+./modelos build --out /var/tmp/modelos-build
+./modelos test unit
+./modelos test cpu
+./modelos test gpu
+./modelos test perf
 ```
 
-With the prerequisites prepared, obtain references from the original SGLang
-worker and build/run the generic serving image:
+A successful build writes `build-done.json` in the output directory with kernel,
+kernel SHA-256, disk, repository commit and Linux commit. The kernel is
+`/var/tmp/modelos-build/arch/x86/boot/bzImage`; its paired disk is
+`/var/tmp/modelos-disk-tier/trim/image.raw`. Build output `image.raw` is a symlink,
+not another copy. Disk contents are loaded by the polled virtio-blk reader;
+never add QEMU loader devices for the ModelOS image. `--code-only` currently
+reuses the existing disk for integration, with no independent image/profile.
 
-```sh
-modelos image build --engine sglang \
-  --model /workspaces/models/qwen3-0.6b/hf --batch 1 \
-  --serve --fresh-reference --output /workspaces/serve/my-image
-modelos image run /workspaces/serve/my-image --batch 1
-```
+The CPU suite boots the same kernel/disk without passthrough, then checks
+complete text HTTP/SSE over TCP against a recorded fixture. It does not execute
+model arithmetic. The GPU suite checks independent token IDs and final text.
+All guests use `serve/eval/guest.py` and hold `/workspaces/gpu.lock`; queued jobs
+produce an end marker even on failure. Raw per-run logs stay outside Git.
 
-The output directory must be new. `--config CONFIG` reuses an accepted
-`command.json`/`requests.json` profile. Add `--text-reference` with that exact
-profile's original-worker text oracle for tokenization/detokenization in the
-HTTP boundary. Without it, this is an ID-boundary diagnostic. `--reference`
-reuses an already-qualified exact-profile reference. Other shapes need matching
-captured buckets/family cases. `--serve` requires SGLang; the CLI's vLLM capture
-option is not a qualified native vLLM service.
-
-Tools acquire `/workspaces/gpu.lock`. The hardware owner handles any existing
-stop/falloff condition. Capture uses full Linux/CUDA; the serving image restores
-into the kernel-only node. A host Python text gateway is the default. The
-in-kernel text option binds a separately built
-[CPU text runtime](../serve/cpu-text/README.md); it is not enabled automatically.
-Production prefix/chunked-prefill coverage remains incomplete.
-
-`image run` executes the bounded oracle/benchmark harness and tears down its
-guest. It is not a daemon installer or public deployment API. Its run directory
-contains commands, checks, counters and console output. Preserve it and register
-numbers under [results](../results/README.md). Cold restore and warm throughput
-are different measurements. Relabeling an old run cannot qualify it under v2.
-
-CPU kernel boot/LLM controls and historical experiments remain in the
-[test plan](test-plan.md) and [historical index](maintenance/legacy-index.md).
+The unified test framework and CI are being consolidated by the repo lane;
+`perf` is not yet evidence of a qualified final plan table. Read
+[the current diagnostic boundaries](proposals/one-system-merge.md) before
+interpreting a number. Baseline SGLang/vLLM/TensorRT-LLM/Strata harnesses remain
+stock-Linux controls, not alternate ModelOS images.
