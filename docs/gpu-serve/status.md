@@ -86,44 +86,39 @@ prefix indptr/indices and KV output locations. GPU program bytes remain opaque.
 Fifteen object tests pass, including budget and batch-limit changes before an
 outstanding chunk fences, followed by cancellation and arena release.
 
-The compiled B1 image's source ID fixtures are not all reversible to text.
-A fresh untimed original production worker therefore obtains complete vectors
-for four preselected genuine ShareGPT inputs at B1 and 128-token chunking.
-The two native transports use those same vectors for 128/128 and 512/128 text
-TCP. Their short Poisson diagnostic repeats the two 128-token inputs, with
-prefix caching absent; it does not replace the final unique ShareGPT sweep.
-The first native text TCP diagnostic reaches 128/128 B1 at 752.34 output
-tok/s (three-sample median), with 256/256 original-worker gate tokens and all
-timed outputs exact. Warm engine, in-guest tokenizer/detokenizer, same shared
-8P/32 GiB tap/vhost setup; no cold restore is timed. The 512/128 B1 case then
-times out waiting for its GPU Step fence. The threaded variant has not run,
-so there is no pair or chunk throughput claim. PCI vendor remains 0x10de.
-The instrumented retry's stock CUDA worker passes its four-request, 512-token
-reference gate. Native fails at the prefix=128 program's second publication:
-the root and two GPU counters complete, while a third stays at 1586 rather
-than 1590. Restoring the captured dependent QMD versions did not change that
-failure, so that candidate is retired. The checkpoint observer itself submits
-auxiliary CUDA copies; its writes can enter globally scanned counter deltas.
-The recorder now separately observes host fence pages at checkpoint entry,
-before any observer CUDA copy. The compiler compares the preceding checkpoint's
-final state with that entry observation, retaining the full DMA/BAR snapshots
-for all other state. The fresh capture passes its original-worker builder gate
-(12 scoped tokens, BF16 B1, guest-loopback ID HTTP/SSE, no tokenizer), but the
-suspect counter already changes before observer DMA. DMA is not its cause.
-The additional host-entry snapshot remains opt-in (`MODELOS_IMAGE_HOST_ENTRY`)
-to avoid growing ordinary recordings after that diagnosis.
-Tracing captured QMD-v5 dependency pointers places the suspect descriptor
-outside the submitted graph entry's DAG, while the retained graph
-terminal is inside it. Family compilation now qualifies retained completion
-candidates by those submitted entry points, with counter observations from
-both captured requests; explicitly
-uploaded QMDs retain their own release checks. It copies no new descriptor,
-changes no GPU program and does not extend the runtime deadline. The QMD-v5
-release-enable decoder also uses bit 288; bit 1856 is the unrelated CB0-valid
-field. Native text TCP qualification of the rooted contract is pending.
+The B1 chunk image now passes complete text TCP gates. Qwen3-0.6B BF16,
+accepted SGLang production kernels, shared 8P/32 GiB tap/vhost; warm complete
+HTTP/SSE includes in-guest tokenization/detokenization and excludes cold restore.
+These are pre-M5 diagnostics, three-sample medians, not final comparisons.
+
+| Input/output, batch | Owner output tok/s | Threaded diagnostic control |
+|---|---:|---:|
+| 128/128 B1 | 752.47 | pending |
+| 512/128 B1, 128-token chunks | 624.69 | pending |
+
+An untimed original worker supplies four genuine ShareGPT text vectors,
+independently of the image's non-round-trippable ID fixtures: 512/512 gate
+tokens pass, and every timed token/text output is exact. The owner also passes
+cancel/survivor handling. Its subsequent open-loop client fails before dispatch:
+the shared generator now consumes corpus rows without replacement, while this
+capability diagnostic supplied only two inputs. The runner now materializes
+explicit repeated rows, retains their source references and records the two
+unique prompts; the final unique-prompt sweep and generator remain unchanged.
+The threaded pair and open-loop/CPU result are pending.
+
+The fence failure came from a retained QMD outside the submitted graph DAG
+being treated as that graph's completion. Family compilation follows captured
+shaderless or direct-schedule entries and qualifies retained release candidates
+by their original dependency links; explicitly uploaded QMDs keep their own
+release checks. Counter values are observed across both captured inputs. No
+packet, dependency, kernel or QMD is generated or edited, and the runtime
+polling deadline is unchanged. QMD-v5 release enable is bit 288, not CB0-valid
+bit 1856. Restoring dependent QMD versions did not fix the failure and was
+retired. Host-entry observations ruled out observer DMA as this counter's
+cause; those extra snapshots remain opt-in to avoid growing ordinary captures.
 
 The owner builds a fresh Step from the current batch and selects captured
-entry points for that round. Generic chunked execution awaits native text qualification; prefix cache and
+entry points for that round. B1 chunked execution passes its text gate; prefix cache, the full batch family and
 B24/B48 captured buckets remain pending. RCU still receives a nonblocking quiescent-state report
 until M4. The standard conformance tool ran on the accepted owner kernel; its
 local report is `/workspaces/serve/m1-http-r1/conformance.json`. This is a

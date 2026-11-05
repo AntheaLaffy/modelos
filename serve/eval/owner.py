@@ -9,10 +9,26 @@ def save(path,row):
  tmp=path.with_suffix('.next');tmp.write_text(json.dumps(row,indent=2)+'\n');tmp.replace(path)
 def oracle_module():
  spec=importlib.util.spec_from_file_location('m1_worker_oracle',HERE/'owner-oracle.py');module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module);return module
+def prepare_corpus(job):
+ # The M1 capability diagnostic deliberately repeats independently qualified
+ # worker inputs. The shared generator still consumes rows without replacement;
+ # final unique-prompt traces keep its default checks and are never expanded.
+ cfg=json.loads((job/'open-config.json').read_text())
+ if not cfg['reference_scope'].startswith('input-selected original-worker'):return
+ assert cfg['diagnostic'] and cfg['shape']=='128/128' and cfg['rate']==32 and cfg['duration_s']==5
+ path=job/'reference-corpus.jsonl';rows=[json.loads(line)for line in path.read_text().splitlines()if line.strip()]
+ assert rows and all(row['shape']=='128/128' and len(row['references']['modelos']['output_ids'])==128 for row in rows)
+ shutil.copyfile(path,job/'reference-source.jsonl')
+ with path.open('w')as stream:
+  for i in range(4096):
+   row=rows[i%len(rows)];stream.write(json.dumps(dict(row,source_case_id=row['case_id'],case_id=f'm1-repeat-{i}'))+'\n')
+ cfg.update(allow_repeated_prompts=True,diagnostic_repeat_rows=4096,corpus_unique_prompts=len({row['text']for row in rows}))
+ save(job/'open-config.json',cfg)
 def execute(job):
  cfg=json.loads((job/'config.json').read_text());result=dict(pass_=False,diagnostic=True,variants=[]);client=None
  try:
-  if cfg.get('source_oracle'):oracle_module().execute(job,[cfg['owner'],cfg['threaded']])
+  if cfg.get('source_oracle'):
+   oracle_module().execute(job,[cfg['owner'],cfg['threaded']]);prepare_corpus(job)
   for mode in ['owner','threaded']:
    image=Path(cfg[mode]);run=job/mode;run.mkdir();owner=mode=='owner';b=json.loads((image/'binding.json').read_text())
    save(run/'config.json',dict(image=str(image),owner=owner,idle_samples=5,open_config=str(job/'open-config.json'),loadgen=str(job/'loadgen'),closed_shapes=cfg.get('closed_shapes')))
@@ -75,6 +91,7 @@ def submit(args):
   shutil.copyfile('/workspaces/serve/loadgen/loadgen',job/'loadgen');(job/'loadgen').chmod(0o755)
   if not args.source_oracle:shutil.copyfile(args.reference_corpus or '/workspaces/serve/async-owner-pair-r1/reference-corpus.jsonl',job/'reference-corpus.jsonl')
   save(job/'open-config.json',dict(engine='modelos',protocol='sglang',model='perf',shape=args.open_shape,rate=32,duration_s=5,seed=20261105,corpus=str(job/'reference-corpus.jsonl'),diagnostic=True,reference_scope='input-selected original-worker vectors, repeated; not the final unique-prompt sweep'if args.reference_corpus or args.source_oracle else'frozen ShareGPT diagnostic corpus'))
+  if not args.source_oracle:prepare_corpus(job)
   shapes=[list(map(int,s.split('/')))for s in args.closed_shapes]if args.closed_shapes else None
   if shapes:assert all(len(s)==3 and min(s)>0 for s in shapes)
   if args.source_oracle:
