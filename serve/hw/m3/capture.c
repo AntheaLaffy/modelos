@@ -23,6 +23,8 @@ static bool after_boot_snapshot,have_fb;
 static u64 queue_physical;
 static u64 post_boot_high;
 static void *mmio_bases[16];
+static u64 gpu_bar0,gpu_bar0_bytes=64ULL<<20;
+static u64 gpu_bar1=0x380000000000ULL,gpu_bar1_bytes=32ULL<<30;
 struct m3_record {u64 serial,time,address;u32 kind,bytes;};
 void __init modelos_m3_reserve(void)
 {
@@ -100,7 +102,7 @@ void modelos_m3_mmio_map(void *base)
   * access. Record real physical BAR identity, not only relative offsets. */
  for(unsigned i=0;i<ARRAY_SIZE(mmio_bases);i++){
   if(mmio_bases[i]==base)return;
-  if(!mmio_bases[i]){u64 pa=mapped_physical(base);mmio_bases[i]=base;l2_record(25,(u64)base,&pa,sizeof(pa));return;}
+  if(!mmio_bases[i]){u64 pa=mapped_physical(base);mmio_bases[i]=base;if(!gpu_bar0)gpu_bar0=pa;l2_record(25,(u64)base,&pa,sizeof(pa));return;}
  }
 }
 static void pci_snapshot(void)
@@ -112,9 +114,28 @@ static void pci_snapshot(void)
  if(gpu->msi_cap)pci_read_config_word(gpu,gpu->msi_cap+PCI_MSI_FLAGS,&ctl);
  info[0]=gpu->msi_enabled;info[1]=gpu->msix_enabled;info[2]=gpu->irq;
  info[3]=pci_resource_start(gpu,0);info[4]=pci_resource_start(gpu,1);info[5]=pci_resource_len(gpu,1);
+ gpu_bar0=info[3];gpu_bar0_bytes=pci_resource_len(gpu,0);gpu_bar1=info[4];gpu_bar1_bytes=info[5];
  l2_record(23,gpu->devfn,cfg,sizeof(cfg));l2_record(24,gpu->devfn,info,sizeof(info));
  pr_info("M3_HW_INFO msi=%u msix=%u irq=%u msi_cap=%x msi_ctl=%x command=%x bar0=%llx\n",gpu->msi_enabled,gpu->msix_enabled,gpu->irq,gpu->msi_cap,ctl,command,info[3]);
  pci_dev_put(gpu);
+}
+static bool gpu_io(u64 pa,unsigned bytes)
+{
+ return(gpu_bar0&&pa>=gpu_bar0&&pa-gpu_bar0<gpu_bar0_bytes&&bytes<=gpu_bar0_bytes-(pa-gpu_bar0))||
+       (pa>=gpu_bar1&&pa-gpu_bar1<gpu_bar1_bytes&&bytes<=gpu_bar1_bytes-(pa-gpu_bar1));
+}
+void modelos_m3_cpu_scalar(void *p,unsigned long long value,unsigned bytes)
+{
+ u64 pa;if(!ready||READ_ONCE(frozen))return;pa=mapped_physical(p);
+ /* A volatile MMIO store can be W1C/write-only. Record its intended value,
+  * never a read-back of the register after the write. */
+ if(gpu_io(pa,bytes)){l2_record(26,pa,&value,bytes);return;}
+ modelos_m3_cpu_write(p,bytes);
+}
+void modelos_m3_cpu_read_value(void *p,unsigned long long value,unsigned bytes)
+{
+ u64 pa;if(!ready||READ_ONCE(frozen))return;pa=mapped_physical(p);
+ if(gpu_io(pa,bytes))l2_record(28,pa,&value,bytes);
 }
 void modelos_m3_fb_map(void *cpu,unsigned long long bytes)
 {

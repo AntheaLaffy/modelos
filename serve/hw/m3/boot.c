@@ -27,7 +27,9 @@ static bool cubin_checked;
 static atomic_t irq_events=ATOMIC_INIT(0);
 static irqreturn_t m3_irq(int irq,void *cookie)
 {
- atomic_inc(&irq_events);return IRQ_HANDLED;
+ int count=atomic_inc_return(&irq_events);
+ if(count<=4)pr_info("M3_BOOT_IRQ irq=%d sends=%u replies=%u top=%x\n",irq,READ_ONCE(sends),READ_ONCE(replies),bar?readl(bar+0xb81600):0);
+ return IRQ_HANDLED;
 }
 static int m3_msix(struct pci_dev *gpu)
 {
@@ -43,6 +45,27 @@ static int m3_msix(struct pci_dev *gpu)
 }
 static u64 clock_store_pair=~0ULL,clock_store_value;
 static bool arena(u64 a,u64 n);
+static int direct_io(struct pci_dev *gpu,u64 pa,const u8 *data,u32 bytes,bool write)
+{
+ void __iomem *p=NULL;bool temporary=false;u64 first=pci_resource_start(gpu,0);
+ if(bytes!=1&&bytes!=2&&bytes!=4&&bytes!=8)return -EINVAL;
+ for(unsigned i=0;i<PCI_STD_NUM_BARS;i++){
+  u64 base=pci_resource_start(gpu,i),size=pci_resource_len(gpu,i);
+  if((pci_resource_flags(gpu,i)&IORESOURCE_MEM)&&pa>=base&&pa-base<=size&&bytes<=size-(pa-base)){
+   if(i==0)p=bar+(pa-first);else{p=ioremap(pa,bytes);temporary=true;}
+   break;
+  }
+ }
+ if(!p)return -EINVAL;
+ if(write){
+  if(bytes==1)writeb(data[0],p);else if(bytes==2)writew(get_unaligned_le16(data),p);
+  else if(bytes==4)writel(get_unaligned_le32(data),p);else writeq(get_unaligned_le64(data),p);
+  wmb();
+ }else{
+  if(bytes==1)readb(p);else if(bytes==2)readw(p);else if(bytes==4)readl(p);else readq(p);
+ }
+ if(temporary)iounmap(p);return 0;
+}
 static int restore_store(struct pci_dev *gpu,u64 physical,const u8 *data,u32 bytes)
 {
  if(arena(physical,bytes)){memcpy(__va(physical),data,bytes);clflush_cache_range(__va(physical),bytes);wmb();return 0;}
@@ -199,11 +222,17 @@ static int __init boot(void)
    pr_info("M3_BOOT_DMA_VISIBLE physical=%llx bytes=%llu\n",op.address,op.value);
   }
   else if(op.kind==17)readl(bar+op.address);
+  else if(op.kind==18){rc=direct_io(gpu,op.address,p,op.bytes,true);if(rc)break;}
+  else if(op.kind==19){rc=direct_io(gpu,op.address,NULL,op.value,false);if(rc)break;}
   else {rc=-EINVAL;break;}
   p+=op.bytes;
  }
 out:
- if(rc&&bar)pr_err("M3_BOOT_STATE gsp_cpuctl=%x gsp_riscv=%x gsp_irq=%x tx_head=%x tx_tail=%x rx_head=%x rx_tail=%x invalidate=%x\n",readl(bar+0x110040),readl(bar+0x1100f4),readl(bar+0x110094),readl(bar+0x110c00),readl(bar+0x110c04),readl(bar+0x110c80),readl(bar+0x110c84),readl(bar+0xb830b0));
+ if(rc&&bar){
+  pr_err("M3_BOOT_STATE gsp_cpuctl=%x gsp_riscv=%x gsp_irq=%x tx_head=%x tx_tail=%x rx_head=%x rx_tail=%x invalidate=%x\n",readl(bar+0x110040),readl(bar+0x1100f4),readl(bar+0x110094),readl(bar+0x110c00),readl(bar+0x110c04),readl(bar+0x110c80),readl(bar+0x110c84),readl(bar+0xb830b0));
+  for(unsigned i=0;i<16;i++){u32 value=readl(bar+0xb81000+4*i);if(value)pr_err("M3_BOOT_PENDING leaf=%u value=%x\n",i,value);}
+  for(unsigned i=0;i<2;i++)pr_err("M3_BOOT_FAULT buffer=%u lo=%x hi=%x get=%x put=%x\n",i,readl(bar+0xb83000+32*i),readl(bar+0xb83004+32*i),readl(bar+0xb83008+32*i),readl(bar+0xb8300c+32*i));
+ }
  pr_info("M3_BOOT_END status=%d operations=%llu sends=%u replies=%u irq_events=%d rm_linked=0 checkpoint_a=%u\n",rc,index,sends,replies,atomic_read(&irq_events),cubin_checked);
  return 0; /* Failed diagnostic leaves serial live for teardown, no retry. */
 }

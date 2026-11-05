@@ -73,7 +73,7 @@ def submit(job):
  try:
   with(BASE/'queue.lock').open('a')as lock:
    fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB);source=job/'source';source.mkdir()
-   archive=subprocess.Popen(['git','archive','HEAD','serve'],cwd=REPO,stdout=subprocess.PIPE);subprocess.run(['tar','-xf','-','-C',str(source)],stdin=archive.stdout,check=True);archive.stdout.close();assert archive.wait()==0
+   archive=subprocess.Popen(['git','archive','HEAD','serve/eval/guest.py','serve/hw/m3','serve/hw/remap.py','serve/hw/disk.py'],cwd=REPO,stdout=subprocess.PIPE);subprocess.run(['tar','-xf','-','-C',str(source)],stdin=archive.stdout,check=True);archive.stdout.close();assert archive.wait()==0
    dest=source/'serve/hw/m3';dest.mkdir(exist_ok=True)
    for p in HERE.iterdir():
     if p.suffix in('.py','.c','.h','.md'):shutil.copyfile(p,dest/p.name)

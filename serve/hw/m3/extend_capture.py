@@ -92,4 +92,17 @@ extern void modelos_m3_fb_unmap(void *);
   anchor='    return os_mem_set(pData, value, lengthBytes);';assert s.count(anchor)==1
   s=s.replace(anchor,'    void *result = os_mem_set(pData, value, lengthBytes);\n    modelos_m3_cpu_write(pData, lengthBytes);\n    return result;')
   p.write_text(s)
+ p=nv/'src/nvidia/generated/g_gpu_access_nvoc.h';s=p.read_text()
+ if 'M3 direct MMIO scalars'not in s:
+  import re
+  s='''/* M3 direct MMIO scalars: include pointer-based register access. */
+extern void modelos_m3_cpu_scalar(void *, unsigned long long, unsigned);
+extern void modelos_m3_cpu_read_value(void *, unsigned long long, unsigned);
+'''+s
+  for suffix,ty in [('08','NvU8'),('16','NvU16'),('32','NvU32'),('64','NvU64')]:
+   wr=f'#define MEM_WR{suffix}(a, d) do {{ volatile {ty} *_m3_p = (volatile {ty} *)(a); {ty} _m3_v = (d); *_m3_p = _m3_v; modelos_m3_cpu_scalar((void *)_m3_p, _m3_v, sizeof(_m3_v)); }} while (0)'
+   s,count=re.subn(r'^#define MEM_WR'+suffix+r'\(a, d\).*$',wr,s,flags=re.M);assert count==1
+   rd=f'#define MEM_RD{suffix}(a) ({{ const volatile {ty} *_m3_p = (const volatile {ty} *)(a); {ty} _m3_v = *_m3_p; modelos_m3_cpu_read_value((void *)_m3_p, _m3_v, sizeof(_m3_v)); _m3_v; }})'
+   s,count=re.subn(r'^#define MEM_RD'+suffix+r'\(a\).*$',rd,s,flags=re.M);assert count==1
+  p.write_text(s)
 if __name__=='__main__':extend(Path('/workspaces/hw/m3/linux'),Path('/workspaces/hw/m3/driver'))

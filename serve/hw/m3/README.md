@@ -115,6 +115,17 @@ The consumer previously did not allocate IRQ vectors and enabled only memory
 decode. Next use pci_enable_device plus all9 MSI-X vectors, with an independent
 counting handler and no RM symbol. This restores missing PCI-core setup; its
 effect on GR and whether CPU interrupts are actually needed remain unmeasured.
+That setup matches PCI command0x407 and9 MSI-X vectors, receives one IRQ, and
+still stalls on GR. Source exposes another coverage gap: pointer-based MMIO
+through MEM_RD/WR bypasses NV_PRIV; the mapped-memory recorder previously
+ignored BAR0 targets. The next producer records real GPU physical scalar
+writes/reads (kinds26/28). Stores retain their intended value, including W1C
+and write-only registers, rather than reading the register after the write.
+`boot_run.py pipeline /workspaces/hw/UNIQUE` combines a producer pair and its
+matching consumer in one queued job, releasing gpu.lock between every guest.
+The top-level done marker is written only after both stages (including failure).
+Freeze only own scripts, guest.py and the stock-health helpers; do not copy
+other lanes' source/evidence trees into every local run.
 
 After(a): production Qwen token gates, then QEMU-start-to-first-token and text
 bytes against the current serving image. Quote101 governs the run-time API:

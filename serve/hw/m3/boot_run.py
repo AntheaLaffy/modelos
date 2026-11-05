@@ -43,7 +43,9 @@ def run(job):
   # to finish a build and eventually create a marker. No GPU lock is held.
   BUILD.unlink(missing_ok=True)
   with(job/'build.log').open('wb')as log:
-   subprocess.run(['taskset','-c','20-23',sys.executable,str(HERE/'build_boot.py'),'--full','--literal-reads'],stdout=log,stderr=subprocess.STDOUT,check=True,timeout=600)
+   command=['taskset','-c','20-23',sys.executable,str(HERE/'build_boot.py'),'--full','--literal-reads']
+   if(job/'capture-input.json').exists():command+=['--capture',json.loads((job/'capture-input.json').read_text())['capture']]
+   subprocess.run(command,stdout=log,stderr=subprocess.STDOUT,check=True,timeout=600)
   assert json.loads(BUILD.read_text())['pass_'],'No-RM CPU build failed'
   subprocess.run(['flock','/workspaces/gpu.lock',sys.executable,str(HERE/'boot_run.py'),'guest',str(job/'guest')],check=True)
   row=json.loads((job/'guest/done.json').read_text());r['guest']=row
@@ -57,20 +59,21 @@ def run(job):
   r['pass_']=row['pass_']
  except BaseException as e:r['error']=repr(e)
  finally:r['end']=time.time();save(job/'done.json',r)
-def submit(job):
+def submit(job,entry='boot_run.py'):
  job=job.resolve();assert job.is_relative_to(BASE);job.mkdir(exist_ok=False)
  try:
   with(BASE/'queue.lock').open('a')as lock:
    fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB);source=job/'source';source.mkdir()
-   archive=subprocess.Popen(['git','archive','HEAD','serve'],cwd=REPO,stdout=subprocess.PIPE);subprocess.run(['tar','-xf','-','-C',str(source)],stdin=archive.stdout,check=True);archive.stdout.close();assert archive.wait()==0
+   archive=subprocess.Popen(['git','archive','HEAD','serve/eval/guest.py','serve/hw/m3','serve/hw/remap.py','serve/hw/disk.py'],cwd=REPO,stdout=subprocess.PIPE);subprocess.run(['tar','-xf','-','-C',str(source)],stdin=archive.stdout,check=True);archive.stdout.close();assert archive.wait()==0
    dest=source/'serve/hw/m3';dest.mkdir(exist_ok=True)
    for p in HERE.iterdir():
     if p.suffix in('.py','.c','.h','.md'):shutil.copyfile(p,dest/p.name)
-   with(job/'job.log').open('wb')as log:child=subprocess.Popen([sys.executable,str(dest/'boot_run.py'),'run',str(job)],stdout=log,stderr=subprocess.STDOUT,stdin=subprocess.DEVNULL,start_new_session=True,pass_fds=(lock.fileno(),))
+   with(job/'job.log').open('wb')as log:child=subprocess.Popen([sys.executable,str(dest/entry),'run',str(job)],stdout=log,stderr=subprocess.STDOUT,stdin=subprocess.DEVNULL,start_new_session=True,pass_fds=(lock.fileno(),))
    save(job/'queued.json',dict(pid=child.pid,marker=str(job/'done.json')));print(job/'done.json')
  except BaseException as e:save(job/'done.json',dict(pass_=False,error=repr(e)));raise
 if __name__=='__main__':
- p=argparse.ArgumentParser();p.add_argument('action',choices=['submit','run','guest']);p.add_argument('job',type=Path);a=p.parse_args()
+ p=argparse.ArgumentParser();p.add_argument('action',choices=['submit','pipeline','run','guest']);p.add_argument('job',type=Path);a=p.parse_args()
  if a.action=='submit':submit(a.job)
+ elif a.action=='pipeline':submit(a.job,'pipeline.py')
  elif a.action=='run':run(a.job)
  else:guest(a.job)
