@@ -38,9 +38,9 @@ RM is absent from the resulting service image.
 ```sh
 ./modelos build --out /var/tmp/modelos-build
 ./modelos test unit
-./modelos test cpu
+./modelos test cpu --wait
 ./modelos test gpu
-./modelos test perf
+./modelos test perf --config /path/to/perf.json
 ```
 
 A successful build writes `build-done.json` in the output directory with kernel,
@@ -55,11 +55,15 @@ match. A stale or corrupt disk is rejected; there is no independent image/profil
 The CPU suite boots the same kernel/disk without passthrough, then checks
 complete text HTTP/SSE over TCP against a recorded fixture. It does not execute
 model arithmetic. The GPU suite checks independent token IDs and final text.
-All guests use `serve/eval/guest.py` and hold `/workspaces/gpu.lock`; queued jobs
-produce an end marker even on failure. Raw per-run logs stay outside Git.
+All guests use `serve/eval/guest.py`; every GPU guest holds
+`/workspaces/gpu.lock`. CPU absence tests never probe or reserve the GPU. VM
+suites print `/workspaces/modelos/jobs/NAME/done.json`, the success/failure
+marker. Use `--wait` for foreground CPU CI. Raw per-run logs stay outside Git.
 
-The unified test framework and CI are being consolidated by the repo lane;
-`perf` is not yet evidence of a qualified final plan table. Read
+The unified suites and CI use the [test plan](test-plan.md): hosted unit checks,
+a dedicated KVM CPU runner, and explicit manifests for GPU capabilities or perf.
+A queued CI job is not a pass. Before M5 all measurements are diagnostic;
+`perf` is not evidence of a qualified final plan table. Read
 [the current diagnostic boundaries](proposals/one-system-merge.md) before
 interpreting a number. Baseline SGLang/vLLM/TensorRT-LLM/Strata harnesses remain
 stock-Linux controls, not alternate ModelOS images.
