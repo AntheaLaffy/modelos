@@ -34,7 +34,8 @@ static void clflush_cache_range(void *p,unsigned n){u64 a=(u64)p&~63UL,end=(u64)
 static void *role_mapping(u64 a,u64 n){return n&&a<ROLE_DIRECT_LIMIT&&n<=ROLE_DIRECT_LIMIT-a?role_mmio_map(a,n,false):NULL;}
 #define ioremap role_mapping
 #define ioremap_wc(a,n) role_mmio_map(a,n,true)
-#define memremap(a,n,f) role_mapping(a,n)
+static void *role_ram_map(u64 a,u64 n){return role_ram_contains(a,n)?role_va(a):NULL;}
+#define memremap(a,n,f) role_ram_map(a,n)
 #define iounmap(p) ((void)0)
 #define memunmap(p) ((void)0)
 #define MEMREMAP_WB 1
