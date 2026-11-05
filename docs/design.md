@@ -158,10 +158,21 @@ story follows what it reaches. Running the stack once as a compiler is the means
 and RM (section 5). In the default service the HTTP, tokenizer and detokenizer run in a gateway outside the guest on both sides, and
 guests sat behind QEMU user networking until plan version 2 moved them to tap and vhost-net; the ring-0 trial still has a loopback hop to the Rust objects. So the M/L tie shows that
 removing user mode alone gains nothing, and says nothing about a design that differs. The design therefore changes toward: one owner
-running a request to completion on a core, with no thread handoff or loopback; the OS owning each GPU step, including exact batch size
-in place of padded buckets; memory laid out when the Image is built; and lifecycle first, with parked Images at no idle cost. Each is
+running a request to completion on a core, with no thread handoff or loopback; the OS owning each GPU step, with more captured buckets
+where padding costs; memory laid out when the Image is built; and lifecycle first, with parked Images at no idle cost. Each is
 measured against Linux given as much of the same design as user space allows. GPUReplay is a replay mechanism with no requests,
 scheduling, memory management, networking or lifecycle (quote 85), so what prior art takes away is the capture mechanism, not the OS design.
+
+**As built, and where the design should help (quote 95; expectations, not results).** None of that change is built yet. `--native-text-gateway` needs the
+threaded transport and excludes `--owner-tcp`, so in-guest HTTP still reaches the Rust objects over loopback TCP, through 64 HTTP workers, a transport thread and a
+mutex. `Engine::run_batch` is synchronous and the CPU polls completion over BAR through the whole step. `Instance` has no retained or restoring state, and `serve/multi` sits
+outside it. The generic engine has captured prefill shapes only and no prefix operation. A decode step is 1.363 ms at B1: 0.699 is the DRAM read floor, about 0.43 is 324 dispatches at
+1.326 µs each, measured on Linux at B16, and about 0.23 is the rest. So warm decode has a physical bound of about 2.0x, 2.3x, 2.5x and 1.9x over stock SGLang at B1, B4, B16 and B64 at zero excess, fusing every
+dispatch gives about 1.55x at B1 and 1.9x at B16, and source fusion stays available to Linux. Padding is cheap below B16, since B4 to B16 adds 8% to a step, so extra buckets replace exact batch.
+In order of expected payoff: (1) many models where most are idle, since on Linux a model's unit of lifetime is a process and a CUDA context, while here it is an Image: parked cost, how many can park, activation and
+cold start; (2) complete requests under load and short requests, with one asynchronous owner that uses the GPU's step time for HTTP, tokenizing and TCP; (3) whole-program work on the captured stream; (4) host
+CPU and RAM per GPU; (5) offload, where 2.4 MB of disk per request means the storage path will not decide it, and the realistic results are parity and the capacity question. We expect the layer ablation
+to credit most of this to removing the process, CUDA context, Python and libcuda, and little to ring 0 itself; that is what it is there to test.
 
 **The claim to show (quote 84): adding abstractions on top of an unchanged OS and vendor stack is hard.** For each capability, build or
 cite the best on-top version and record what it needed, what it still pays and what stopped it, and which part would have to change:
@@ -658,9 +669,10 @@ and rejected admissions.
 
 **Status (2026-11-05).** Serving does not use a megakernel. Its kernels come
 unchanged from the production engine, captured once on Linux and restored
-(quotes 61 and 63; section 0). The compiler candidates below are the earlier
-route and are not current work; the contract stays for a compiler backend if
-one is reopened.
+(quotes 61 and 63; section 0). Each hardware dispatch costs 1.326 µs, about
+0.43 ms of a 324-dispatch step (B16 on Linux, `bf5ed91`), so the `gpu` lane now fuses
+existing production kernel source. The compiler candidates below are the earlier
+route; the contract stays for a compiler backend if one is reopened.
 
 The mature existing backend remains required; GPUOS remains excluded
 ([Q14], [Q21]). Mirage MPK is a compiler candidate, Hazy provides narrower
