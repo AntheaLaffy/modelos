@@ -16,6 +16,7 @@ void modelos_m3_cpu_write(void *p,unsigned long long bytes);
 void modelos_m3_fb_map(void *p,unsigned long long bytes);
 void modelos_m3_fb_unmap(void *p);
 void modelos_m3_snapshot_inputs(void);
+void modelos_m3_snapshot_new_inputs(void);
 void modelos_m3_mmio_map(void *base);
 void modelos_m3_cpu_scalar(void *p,unsigned long long value,unsigned bytes);
 void modelos_m3_cpu_read_value(void *p,unsigned long long value,unsigned bytes);

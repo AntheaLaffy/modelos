@@ -44,6 +44,11 @@ extern void l2_mmio_exit(unsigned long);
             modelos_m3_snapshot_inputs();
     }
 '''+anchor);p.write_text(s)
+ if 'M3 first-consumer DMA inputs'not in s:
+  s='extern void modelos_m3_snapshot_new_inputs(void);\n'+s
+  anchor='    /* M3 GR input boundary: before firmware consumes new channel contexts. */';assert s.count(anchor)==1
+  s=s.replace(anchor,'    /* M3 first-consumer DMA inputs, before every staged message. */\n    modelos_m3_snapshot_new_inputs();\n'+anchor)
+  p.write_text(s)
  p=linux/'init/modelos_l1/replay.c';s=p.read_text()
  if 'M3 direct-submit resources'not in s:
   s='#include <linux/vmalloc.h>\n'+s

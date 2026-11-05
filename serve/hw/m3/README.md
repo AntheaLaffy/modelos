@@ -15,6 +15,8 @@ using the shared small launcher (8 pinned vCPUs,32768MiB,tap/vhost).
 | Additional invariant GR inputs | 708B | Equal in both boots, absent from ordered-write reconstruction |
 | Direct launch descriptor | Identical on both boots | BAR mappings,16 host DMA pages,token0x40000002 |
 | No-RM consumer | 181 sends,196 replies verified | Pre-warm/watchdog omitted; actual compute0xcec0 stalls |
+| Full sequence, no-RM consumer | 129 sends,144 replies verified | No initialization omitted; first3D allocation stalls |
+| MMU fault before GR | Buffer0 GET0,PUT1;one MSI-X interrupt | No-RM consumer; native fault-ring comparison pending |
 | GPU after failed consumer | Vendor0x10de;fresh CUDA health passes | No host recovery requested |
 
 The current producer pair is /workspaces/hw/m3-capture-r5. Firmware, raw tapes,
@@ -71,6 +73,15 @@ has no exposed PCIe capability list, so use the same config offsets as RM.
 Shared GSP ring words and receive acknowledgements always use live cursors.
 
 ## Remaining
+
+The full replay receives an interrupt at send64/reply79, before its first GR
+request. Its non-replayable MMU fault ring later has GET0/PUT1. The latched
+fault-detail register has VALID clear, so it does not identify a fault address.
+Native rings are now sampled before every staged message. New host DMA
+allocations are also snapshotted before each first consumer: waiting until GR
+was an incomplete recording boundary for earlier firmware requests. Only
+producer-pair invariant words missing from ordered CPU writes are replayed.
+This is a recording-gap hypothesis, not a diagnosed cause or checkpoint.
 
 Class0xce97 consumed its request (TX head/tail173) but did not reply; neither
 mapped CPU stores nor an invalidate fence resolved it. Omitting its internal

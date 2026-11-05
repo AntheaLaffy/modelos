@@ -22,8 +22,10 @@ static bool frozen,ready;
 static bool after_boot_snapshot,have_fb;
 static u64 queue_physical;
 static u64 post_boot_high;
+static u64 next_input_high,input_boundary;
 static void *mmio_bases[16];
 static u64 gpu_bar0,gpu_bar0_bytes=64ULL<<20;
+static void __iomem *audit_bar;
 static u64 gpu_bar1=0x380000000000ULL,gpu_bar1_bytes=32ULL<<30;
 struct m3_record {u64 serial,time,address;u32 kind,bytes;};
 void __init modelos_m3_reserve(void)
@@ -115,6 +117,7 @@ static void pci_snapshot(void)
  info[0]=gpu->msi_enabled;info[1]=gpu->msix_enabled;info[2]=gpu->irq;
  info[3]=pci_resource_start(gpu,0);info[4]=pci_resource_start(gpu,1);info[5]=pci_resource_len(gpu,1);
  gpu_bar0=info[3];gpu_bar0_bytes=pci_resource_len(gpu,0);gpu_bar1=info[4];gpu_bar1_bytes=info[5];
+ if(!audit_bar)audit_bar=ioremap(gpu_bar0,gpu_bar0_bytes);
  l2_record(23,gpu->devfn,cfg,sizeof(cfg));l2_record(24,gpu->devfn,info,sizeof(info));
  pr_info("M3_HW_INFO msi=%u msix=%u irq=%u msi_cap=%x msi_ctl=%x command=%x bar0=%llx\n",gpu->msi_enabled,gpu->msix_enabled,gpu->irq,gpu->msi_cap,ctl,command,info[3]);
  pci_dev_put(gpu);
@@ -193,6 +196,25 @@ void modelos_m3_snapshot(const char*label)
   l2_record(15,ranges[i][0]+off,__va(ranges[i][0]+off),min_t(u64,65536,ranges[i][1]-off));
  WRITE_ONCE(after_boot_snapshot,true);
  WRITE_ONCE(post_boot_high,M3_HIGH_BASE+READ_ONCE(high_used));
+ WRITE_ONCE(next_input_high,READ_ONCE(post_boot_high));
+}
+void modelos_m3_snapshot_new_inputs(void)
+{
+ u64 start=READ_ONCE(next_input_high),end=M3_HIGH_BASE+READ_ONCE(high_used);
+ void __iomem *bar;u32 state[12];
+ if(!start||start>end)return;
+ /* Snapshot before the FIRST consumer, not only when GR allocates a
+  * channel. Direct structure assignments into newly allocated DMA memory
+  * do not necessarily pass through the mapped-write macros. */
+ for(u64 pa=start;pa<end;pa+=65536)l2_record(22,pa,__va(pa),min_t(u64,65536,end-pa));
+ WRITE_ONCE(next_input_high,end);
+ bar=READ_ONCE(audit_bar);
+ if(!bar)return;
+ state[0]=readl(bar+0xb81600);
+ state[1]=readl(bar+0xb81010);
+ for(unsigned i=0;i<8;i++)state[2+i]=readl(bar+0xb83000+4*i);
+ state[10]=readl(bar+0xb83028);state[11]=readl(bar+0xb8302c);
+ l2_record(29,++input_boundary,state,sizeof(state));
 }
 void modelos_m3_snapshot_inputs(void)
 {
