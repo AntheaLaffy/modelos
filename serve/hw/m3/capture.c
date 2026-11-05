@@ -228,6 +228,14 @@ void modelos_m3_snapshot_new_inputs(void)
  for(unsigned i=0;i<8;i++)state[2+i]=readl(bar+0xb83000+4*i);
  state[10]=readl(bar+0xb83028);state[11]=readl(bar+0xb8302c);
  l2_record(29,++input_boundary,state,sizeof(state));
+ {
+  u32 saved=readl(bar+0x10fd40);u64 roots[2];
+  writel(0x7e6aa,bar+0x10fd40);readl(bar+0x10fd40);
+  roots[0]=readl(bar+0x701000)|((u64)readl(bar+0x701004)<<32);
+  roots[1]=readl(bar+0x700000)|((u64)readl(bar+0x700004)<<32);
+  writel(saved,bar+0x10fd40);readl(bar+0x10fd40);
+  l2_record(33,input_boundary,roots,sizeof(roots));
+ }
  if(input_boundary>=129&&input_boundary<=131){
   /* Observation only: compare the failing instance/root with native RM.
    * These VRAM bytes must NEVER become replay stores. Save/restore XAL's

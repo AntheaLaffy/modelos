@@ -25,6 +25,7 @@ static u64 resources[24];
 static bool have_resources;
 static bool cubin_checked;
 static bool fault_capture;
+static bool root_diverged;
 #define M3_FAULT_PHYSICAL 0x47f000000ULL
 static atomic_t irq_events=ATOMIC_INIT(0);
 static irqreturn_t m3_irq(int irq,void *cookie)
@@ -293,6 +294,15 @@ static int __init boot(void)
    writel(0,bar+0xb83008);writel(size,bar+0xb83010);
    pr_info("M3_BOOT_FAULT_CAPTURE physical=%llx size=%x lo=%x hi=%x get=%x put=%x\n",M3_FAULT_PHYSICAL,size,readl(bar+0xb83000),readl(bar+0xb83004),readl(bar+0xb83008),readl(bar+0xb8300c));
    fault_capture=true;
+  }
+  else if(op.kind==22){
+   u64 actual,expected;
+   if(op.bytes!=16){rc=-EINVAL;break;}
+   expected=get_unaligned_le64(p);
+   if(table_read(0x7e6aa1000ULL,1,&actual)){rc=-EIO;break;}
+   if(!root_diverged&&actual!=expected){
+    pr_err("M3_BOOT_FIRST_ROOT_DIFF boundary=%llu sends=%u replies=%u expected=%016llx actual=%016llx\n",op.address,sends,replies,expected,actual);root_diverged=true;
+   }
   }
   else {rc=-EINVAL;break;}
   p+=op.bytes;

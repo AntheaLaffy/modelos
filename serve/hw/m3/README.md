@@ -127,6 +127,11 @@ register through `memdescMapOld`. Kind32 now records actual CPU-written bytes
 using physical BAR identity; the compiler requires identical address/data
 streams in both producer boots before admitting them. Kind30 observations
 remain read-only and never become replay inputs. The cubin gate is pending.
+The extended producer emitted no kind32 BAR bulk stores, and its consumer
+still stopped at144 replies. That candidate did not cover the missing root
+write. Kind33 now observes the same root/child words at every GSP boundary;
+the consumer compares only observations identical in the producer pair and
+reports its first root divergence. These observations never become stores.
 
 Class0xce97 consumed its request (TX head/tail173) but did not reply; neither
 mapped CPU stores nor an invalidate fence resolved it. Omitting its internal

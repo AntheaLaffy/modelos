@@ -33,6 +33,7 @@ def compile(tape,out,full=False,peer=None,skip_3d=False,literal_reads=False,faul
  for left,right in zip(snapshots,peer_snapshots):assert left[0]==right[0]and len(left[1])==len(right[1])
  model_start=min((a for a,d in snapshots),default=0);model_end=max((a+len(d)for a,d in snapshots),default=0)
  model=bytearray(model_end-model_start);snapshot_index=0;missing_input_bytes=0;ignored_unmap_bytes=0
+ root_peer={a:d for s,t,a,k,d in records(peer)if k==33}if peer else{}
  actual_frames=any(k==16 for s,t,a,k,d in records(tape))
  pci_cycles=any(k==17 for s,t,a,k,d in records(tape))
  omitted=set();warmup_objects=set();watchdog_clients=set()
@@ -84,7 +85,7 @@ def compile(tape,out,full=False,peer=None,skip_3d=False,literal_reads=False,faul
     va,pa=struct.unpack('<QQ',d);pages[va]=pa;continue
    if k==11 and b'before-fsp'in d:booted=True
    if k==11 and d==b'ready-to-submit'and full:flush();op(8);break
-   if k in (4,5,7,15,16,17,18,20,22,26,28,29,32,1,9,2,10):flush()
+   if k in (4,5,7,15,16,17,18,20,22,26,28,29,32,33,1,9,2,10):flush()
    if k==4:
     v,=struct.unpack('<I',d)
     if full and transport and a in{0x110c00,0x110c04,0x110c80,0x110c84}:continue
@@ -112,6 +113,7 @@ def compile(tape,out,full=False,peer=None,skip_3d=False,literal_reads=False,faul
     op(19,a,len(d))
    elif k==29:op(20,a,0,d)
    elif k==32:op(13,a,0,d)
+   elif k==33 and root_peer.get(a)==d:op(22,a,0,d)
    elif k==20:
     if store_index in changed_stores:
      assert len(d)==4,('untyped varying store',store_index,len(d))
