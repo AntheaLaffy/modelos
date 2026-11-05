@@ -517,9 +517,7 @@ impl<F> PendingUnmap<F> {
             Ok(true) => (),
         }
         // This lease is the one acquired by map(); no caller can fabricate it.
-        memory
-            .unpin(self.mapping.lease)
-            .expect("mapped object lease must remain live");
+        assert!(memory.unpin(self.mapping.lease).is_ok(), "mapped lease invariant");
         Ok(())
     }
 }

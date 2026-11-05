@@ -81,6 +81,10 @@ Its fixture borrows only the unused upper1MiB of the checked cubin's contiguous
 waits MMU fences and verifies real PTE readback and storage reuse. It does not
 claim a production kernel executed through the new VA. SYS access
 in the current C adapter is limited to the bring-up reserved arenas.
+The first fixture build exposed a Rust formatting jump table rejected by
+kernel objtool. Remove the error-Debug formatting path and use the existing
+kernel Rust policy:immediate-abort panic and no jump tables. The retry changes
+no host or guest setup and is queued before taking another GPU hold.
 
 Next:validate runtime VRAM/PTE changes on hardware,then integrate the
 production Image and exact Qwen128/128 B1/B64 serving without RM. Cold QEMU-start-to-first-token and text bytes are pending.
