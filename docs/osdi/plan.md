@@ -95,7 +95,7 @@ One figure or table per evaluation question, each from section 2's definitions.
 
 ## 6. Work order
 
-**Now: merge into one (quotes 105 and 106).** Every lane stopped on 2026-11-05 at 20:47 UTC and handed over its branches. One lane merges: one image with RM-free bring-up, the owner loop with HTTP and tokenizer, polled TCP, model-object memory and changeable core roles; then one test framework and one runner, with the superseded variants removed. Until that merge passes, no other development runs. Afterwards every milestone continues on that one system only.
+**Now: merge into one (quotes 105 and 106).** Every lane stopped on 2026-11-05 at 20:47 UTC and handed over its branches. One lane merges: one image with RM-free bring-up, the owner loop with HTTP and tokenizer, polled TCP, model-object memory and changeable core roles; then one test framework and one runner, with the superseded variants removed. From 22:45 UTC two lanes share the merge on the same tree, in disjoint paths (quote 110): `trim` merges the system and owns the build, `repo` merges the test framework, CI and engineering. Until that merge passes, no other development runs. Afterwards every milestone continues on that one system only.
 
 **First the system design (quotes 98 and 99).** Milestones M1 to M5 are in the Target OS section of the design.
 
@@ -105,9 +105,10 @@ One figure or table per evaluation question, each from section 2's definitions.
 | M2 | net | Polled NIC and an existing small TCP stack; `CONFIG_NET` off |
 | M3 | hw | GPU bring-up by replay at fixed physical addresses; VRAM and GPU page tables managed by the OS at run time; `nv-kernel.o` not linked |
 | M4 | trim | Cores run Ops from boot and can change role, host memory as model objects, Image from disk; scheduler, softirq, RCU, workqueues, timers, slab and buddy gone; `kernel/conformance.py` |
+| M6 | the merge lane, then one GPU lane | The OS launches kernels itself: cubin loading, launch descriptors, push buffers, semaphores, copy engine; Qwen served at any batch size and prompt length; capture only to learn and to check (quote 109) |
 | M5 | core | Offload and many models on the same engine, CPU and move Ops on worker cores and polled queues; placement and core roles change with load |
 
-`gpu` and `multi` pause after their current jobs. If M3 is not ready for the freeze, RM stays as boot-time code never called afterwards, and the paper says so.
+After the merge, M6 comes before M5 and the scenes: it is what lets GPU work change with load. `gpu` and `multi` pause after their current jobs. If M3 is not ready for the freeze, RM stays as boot-time code never called afterwards, and the paper says so.
 
 **Then, on that system:**
 
