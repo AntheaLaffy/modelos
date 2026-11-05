@@ -18,17 +18,14 @@ def digest(p):
 pins=dict(line.split('=',1)for line in(REPO/'serve/sources.env').read_text().splitlines()if line and not line.startswith('#'))
 assert subprocess.check_output(['git','rev-parse','HEAD'],cwd=SRC,text=True).strip()==pins['LINUX_COMMIT'],'Linux source must match serve/sources.env'
 assert not subprocess.check_output(['git','status','--porcelain'],cwd=SRC,text=True),'Linux source has uncommitted changes'
-# Reuse the qualified CPU adapter, not a new replay or GPU implementation.
+# Data headers are immutable local artifacts; CPU adapter sources are canonical.
 source=M3/'generic64-boot-build/init/modelos_m3_boot'
-for n in ['state-data.h','family-data.h','generic-engine.h','request-fixture.h']:shutil.copyfile(source/n,GPU/n)
-header=(REPO/'serve/core/core.h').read_text().replace('mos_engine_batch(u32 phase,const','mos_engine_batch(u32 phase,u32 count,const');(GPU/'core.h').write_text(header)
-# The production family is immutable. Only the platform include changes.
-pth=GPU/'generic-engine.h';pth.write_text('#include "'+str(REPO/'serve/gpu-l1/generic/engine.h')+'"\n')
-prod=(source/'production.c').read_text();prod=re.sub(r'^#include <[^>]+>\n','',prod,flags=re.M);prod='#include "platform.h"\n'+prod
-start=prod.index(' // Diagnostic:use the production Engine entry points') if ' // Diagnostic:use the production Engine entry points'in prod else -1
-if start>=0:
- end=prod.index(' return 0;\n}',start);prod=prod[:start]+' pr_info("M3_GENERIC_SERVICE_READY rm_linked=0 boot_request_fixture=0\\n");\n'+prod[end:]
-(GPU/'production.c').write_text(prod)
+for n in ['state-data.h','family-data.h']:shutil.copyfile(source/n,GPU/n)
+from serve.image.aliases import generate as generate_aliases
+generate_aliases(Path('/workspaces/hw/m3-generic64-capture-r3'),GPU/'bringup-aliases.h')
+(GPU/'generic-engine.h').write_text('#include "'+str(REPO/'serve/gpu-l1/generic/engine.h')+'"\n')
+(GPU/'core.h').write_text((REPO/'serve/core/core.h').read_text())
+(GPU/'production.c').write_text('#include "'+str(HERE/'restore.c')+'"\n')
 for name,path in [('boot',REPO/'serve/hw/m3/boot.c'),('owner',REPO/'serve/core/http-owner.c'),('text',HERE/'text.c'),('image',HERE/'image.c'),('service',HERE/'service.c'),('engine',REPO/'serve/core/engine.c')]:
  (GPU/(name+'.c')).write_text('#include "'+str(path)+'"\n')
 shutil.copyfile(REPO/'serve/hw/m3/runtime.h',GPU/'runtime.h')

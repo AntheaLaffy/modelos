@@ -1,0 +1,222 @@
+#include "platform.h"
+// SPDX-License-Identifier: MIT
+// Canonical CPU restore/submission adapter. GPU bytes stay in generated data headers.
+typedef u32 NvU32;
+typedef u64 NvU64;
+typedef u32 NvHandle;
+typedef int NV_STATUS;
+#define NV_OK 0
+#define NV_ERR_TIMEOUT (-ETIMEDOUT)
+#define NV_ERR_INVALID_DATA (-EIO)
+#define NV_ERR_INVALID_ARGUMENT (-EINVAL)
+#define NV_ERR_INVALID_ADDRESS (-EFAULT)
+#define NV_ERR_INVALID_OBJECT_HANDLE (-ENOENT)
+#define NV_ERR_NO_MEMORY (-ENOMEM)
+#define NV_ERR_NOT_SUPPORTED (-EOPNOTSUPP)
+struct l1_context {void *doorbell;};
+int modelos_l1_release_held(void){return -EOPNOTSUPP;}
+int m3_execute_cubin(struct pci_dev *gpu,const u64 *r){return -EOPNOTSUPP;}
+struct state_allocation {NvU32 cls,client,device,old_memory;unsigned char params[128];};
+struct state_mapping {NvU32 allocation;NvU64 va,bytes,offset;};
+struct state_chunk {NvU32 allocation;NvU64 offset,source,bytes;};
+struct state_channel {NvU32 old_handle,fifo_allocation,userd_allocation;NvU64 fifo_offset,userd_offset;NvU32 entries;};
+struct state_submission {NvU32 channel,first,chunks;NvU64 entries_source;NvU32 entries,completion_allocation;NvU64 completion_offset,completion_source;NvU32 completion_value,setup,gpu_first,gpu_count;};
+struct state_input {NvU32 allocation;NvU64 offset;};
+struct state_gpu_completion {NvU32 allocation;NvU64 offset,source,value;NvU32 reset;};
+/* Optional service accounting. Submission bytes and ordering are unchanged. */
+static struct {
+ bool enabled,valid,backend_clock;u64 launch_ns,first_gpu,last_gpu;
+ void *timer;
+} state_profile;
+static u64 state_gpu_time(struct l1_context *c)
+{
+ if(!state_profile.timer)return 0;
+ u32 high,low,again;
+ do {high=readl((char __iomem *)state_profile.timer+0x84);low=readl((char __iomem *)state_profile.timer+0x80);again=readl((char __iomem *)state_profile.timer+0x84);}while(high!=again);
+ return ((u64)(high&0x1fffffff)<<32)|(low&0xffffffe0);
+}
+struct state_resource {NvU32 old_handle,parent,cls,size;unsigned char params[376];};
+struct state_control {NvU32 object,command,size;unsigned char params[8];};
+#include "state-data.h"
+#ifndef STATE_INPUT_RECORDS
+#define STATE_INPUT_RECORDS 0
+#endif
+#ifndef STATE_IMAGE_BYTES
+#define STATE_IMAGE_BYTES STATE_PAYLOAD_BYTES
+#endif
+static struct {NvHandle handle;void *cpu;NvU64 bytes;} state_memory[ARRAY_SIZE(state_allocations)];
+static NvU32 state_tokens[ARRAY_SIZE(state_resources)];
+static bool state_queue_allocation(unsigned allocation)
+{
+ for(unsigned i=0;i<ARRAY_SIZE(state_channels);i++)if(state_channels[i].fifo_allocation==allocation||state_channels[i].userd_allocation==allocation)return true;
+ return false;
+}
+static NV_STATUS state_copy_snapshot(void *source,bool keep_queues)
+{
+ for(unsigned i=0;i<ARRAY_SIZE(state_allocations);i++){
+  if(keep_queues && state_queue_allocation(i))continue;
+  for(NvU64 off=0;off<state_memory[i].bytes;off+=0x10000){
+   memset_io((char __iomem *)state_memory[i].cpu+off,0,min_t(NvU64,0x10000,state_memory[i].bytes-off));cond_resched();
+  }
+  pr_info("IMAGE_ZERO_DONE allocation=%u\n",i);
+ }
+ for(unsigned i=0;i<ARRAY_SIZE(state_chunks);i++){
+  const struct state_chunk *p=&state_chunks[i];
+  if(keep_queues && state_queue_allocation(p->allocation))continue;
+  if(p->offset+p->bytes>state_memory[p->allocation].bytes)return NV_ERR_INVALID_ARGUMENT;
+  for(NvU64 n=0;n<p->bytes;n+=0x10000){
+   memcpy_toio((char __iomem *)state_memory[p->allocation].cpu+p->offset+n,(char *)source+p->source+n,min_t(NvU64,0x10000,p->bytes-n));cond_resched();
+  }
+ }
+ wmb();return NV_OK;
+}
+#if STATE_HAS_SUBMISSIONS
+static NvU32 state_put[ARRAY_SIZE(state_channels)];
+static void state_prepare_counters(void *source)
+{
+ for(unsigned i=0;i<ARRAY_SIZE(state_counter_resets);i++){
+  const struct state_chunk *p=&state_counter_resets[i];
+  memcpy_toio((char __iomem *)state_memory[p->allocation].cpu+p->offset,(char *)source+p->source,p->bytes);
+ }
+ wmb();
+}
+/* Recorded CPU-visible pages also contain GPU-written progress fields.
+ * Those fields keep live ownership until the next program boundary. */
+static void state_copy_host_chunk(void *source,const struct state_chunk *p)
+{
+ NvU64 begin=p->offset,end=p->offset+p->bytes;
+ for(unsigned i=0;i<ARRAY_SIZE(state_counter_resets);i++){
+  const struct state_chunk *counter=&state_counter_resets[i];
+  if(counter->allocation!=p->allocation || counter->offset>=end || counter->offset+counter->bytes<=begin)continue;
+  NvU64 stop=max(begin,min(end,counter->offset));
+  if(stop>begin)memcpy_toio((char __iomem *)state_memory[p->allocation].cpu+begin,(char *)source+p->source+begin-p->offset,stop-begin);
+  begin=max(begin,min(end,counter->offset+counter->bytes));
+ }
+ if(end>begin)memcpy_toio((char __iomem *)state_memory[p->allocation].cpu+begin,(char *)source+p->source+begin-p->offset,end-begin);
+}
+struct state_pending {
+ const struct state_submission *submission;
+ void __iomem *completion;
+ NvU64 deadline,gpu_start;
+};
+static NV_STATUS state_submit_prepared(struct l1_context *c,void *source,const struct state_submission *s,bool copy_payload,struct state_pending *pending)
+{
+ u64 profile_start=state_profile.enabled?ktime_get_ns():0,gpu_start=0;
+ unsigned channel;NvU32 token=0;
+ for(channel=0;channel<ARRAY_SIZE(state_channels);channel++)if(state_channels[channel].old_handle==s->channel)break;
+ if(channel==ARRAY_SIZE(state_channels))return NV_ERR_INVALID_OBJECT_HANDLE;
+ const struct state_channel *q=&state_channels[channel];
+ for(unsigned i=0;i<ARRAY_SIZE(state_resources);i++)if(state_resources[i].old_handle==s->channel)token=state_tokens[i];
+ if(!token)return NV_ERR_INVALID_DATA;
+ for(unsigned i=0;copy_payload&&i<s->chunks;i++){
+  const struct state_chunk *p=&state_stream_chunks[s->first+i];
+  if(state_queue_allocation(p->allocation))continue;
+  if(p->offset+p->bytes>state_memory[p->allocation].bytes)return NV_ERR_INVALID_ARGUMENT;
+  state_copy_host_chunk(source,p);
+ }
+ void __iomem *completion=(char __iomem *)state_memory[s->completion_allocation].cpu+s->completion_offset;
+ for(unsigned i=0;i<s->gpu_count;i++){
+  const struct state_gpu_completion *g=&state_gpu_completions[s->gpu_first+i];
+  if(g->reset)memcpy_toio((char __iomem *)state_memory[g->allocation].cpu+g->offset,(char *)source+g->source,8);
+ }
+ /* Restore the observed pre-publication GPU-written counter bytes. */
+ memcpy_toio(completion,(char *)source+s->completion_source,16);
+ for(unsigned i=0;i<s->entries;i++){
+  NvU32 slot=state_put[channel]++%q->entries;
+  memcpy_toio((char __iomem *)state_memory[q->fifo_allocation].cpu+q->fifo_offset+8ULL*slot,(char *)source+s->entries_source+8ULL*i,8);
+ }
+ if(state_profile.enabled&&!state_profile.backend_clock){gpu_start=state_gpu_time(c);if(!state_profile.first_gpu)state_profile.first_gpu=gpu_start;}
+ wmb();writel(state_put[channel]%q->entries,(char __iomem *)state_memory[q->userd_allocation].cpu+q->userd_offset+0x8c);wmb();
+ writel(token,(char __iomem *)c->doorbell+0x90);
+ if(state_profile.enabled)state_profile.launch_ns+=ktime_get_ns()-profile_start;
+ pending->submission=s;pending->completion=completion;pending->gpu_start=gpu_start;
+ pending->deadline=ktime_get_ns()+5ULL*NSEC_PER_SEC;
+ return NV_OK;
+}
+/* A single observation, with the same recorded completion fence as replay.
+ * A root completion alone is insufficient when the graph has other channels. */
+static NV_STATUS state_fence_timeout(const struct state_pending *pending)
+{
+ const struct state_submission *s=pending->submission;
+ pr_err("IMAGE_FENCE_TIMEOUT channel=%u root=%08x expected=%08x gpu_counters=%u\n",s->channel,readl(pending->completion),s->completion_value,s->gpu_count);
+ for(unsigned i=0;i<s->gpu_count;i++){
+  const struct state_gpu_completion *g=&state_gpu_completions[s->gpu_first+i];
+  pr_err("IMAGE_FENCE_COUNTER allocation=%u offset=%llu value=%llu expected=%llu\n",g->allocation,g->offset,readq((char __iomem *)state_memory[g->allocation].cpu+g->offset),g->value);
+ }
+ return NV_ERR_TIMEOUT;
+}
+static NV_STATUS state_poll_prepared(struct state_pending *pending,bool *done)
+{
+ const struct state_submission *s=pending->submission;*done=false;
+ if(readl(pending->completion)!=s->completion_value){
+  return ktime_get_ns()<pending->deadline?NV_OK:state_fence_timeout(pending);
+ }
+ dma_rmb();
+ for(unsigned i=0;i<s->gpu_count;i++){
+  const struct state_gpu_completion *g=&state_gpu_completions[s->gpu_first+i];
+  void __iomem *counter=(char __iomem *)state_memory[g->allocation].cpu+g->offset;
+  if(readq(counter)!=g->value)return ktime_get_ns()<pending->deadline?NV_OK:state_fence_timeout(pending);
+ }
+ dma_rmb();
+ if(state_profile.enabled&&!state_profile.backend_clock){
+  u64 timestamp=readq((char __iomem *)pending->completion+8);state_profile.last_gpu=timestamp;
+  if(timestamp<pending->gpu_start||timestamp-pending->gpu_start>5ULL*NSEC_PER_SEC)state_profile.valid=false;
+ }
+ *done=true;return NV_OK;
+}
+static NV_STATUS state_replay_prepared(struct l1_context *c,void *source,const struct state_submission *s,bool copy_payload)
+{
+ struct state_pending pending;bool done=false;
+ NV_STATUS status=state_submit_prepared(c,source,s,copy_payload,&pending);
+ if(status!=NV_OK)return status;
+ while(!done){status=state_poll_prepared(&pending,&done);if(status!=NV_OK)return status;if(!done){cpu_relax();cond_resched();}}
+ return NV_OK;
+}
+static NV_STATUS state_replay_submission(struct l1_context *c,void *source,const struct state_submission *s)
+{return state_replay_prepared(c,source,s,true);}
+#endif
+#include "generic-engine.h"
+
+struct m3_alias {u64 physical,bytes;unsigned cls;};
+#include "bringup-aliases.h"
+static bool m3_bar_range(struct pci_dev *gpu,u64 pa,u64 bytes)
+{
+ for(unsigned i=0;i<PCI_STD_NUM_BARS;i++){
+  u64 base=pci_resource_start(gpu,i),size=pci_resource_len(gpu,i);
+  if((pci_resource_flags(gpu,i)&IORESOURCE_MEM)&&pa>=base&&pa-base<=size&&bytes<=size-(pa-base))return true;
+ }
+ return false;
+}
+int m3_generic_start(struct pci_dev *gpu)
+{
+ struct l1_context c={0};void *source;int rc;
+ static_assert(ARRAY_SIZE(m3_aliases)==ARRAY_SIZE(state_memory));
+ static_assert(ARRAY_SIZE(m3_tokens)==ARRAY_SIZE(state_tokens));
+ for(unsigned i=0;i<ARRAY_SIZE(state_memory);i++){
+  const struct m3_alias *a=&m3_aliases[i];
+  if(a->bytes==0||a->bytes>32ULL<<30)return -EINVAL;
+  state_memory[i].bytes=a->bytes;
+  if(a->cls==0x40){
+   if(!m3_bar_range(gpu,a->physical,a->bytes))return -EINVAL;
+   state_memory[i].cpu=ioremap_wc(a->physical,a->bytes);
+  }else if(a->cls==0x3e){
+   bool low=a->physical>=M3_LOW_BASE&&a->physical-M3_LOW_BASE<=M3_LOW_SIZE&&a->bytes<=M3_LOW_SIZE-(a->physical-M3_LOW_BASE);
+   bool high=a->physical>=M3_HIGH_BASE&&a->physical-M3_HIGH_BASE<=M3_HIGH_SIZE&&a->bytes<=M3_HIGH_SIZE-(a->physical-M3_HIGH_BASE);
+   if(!low&&!high)return -EINVAL;
+   state_memory[i].cpu=__va(a->physical);
+  }else return -EINVAL;
+  if(!state_memory[i].cpu)return -ENOMEM;
+ }
+ memcpy(state_tokens,m3_tokens,sizeof(state_tokens));
+ u64 doorbell=m3_doorbell;
+ if(!m3_bar_range(gpu,doorbell,65536))return -EINVAL;
+ c.doorbell=ioremap(doorbell,65536);if(!c.doorbell)return -ENOMEM;
+ source=memremap(0x100000000ULL,STATE_IMAGE_BYTES,MEMREMAP_WB);if(!source)return -ENOMEM;
+ pr_info("M3_GENERIC_BEGIN allocations=%zu channels=%zu rm_linked=0 token_gate=0\n",ARRAY_SIZE(state_memory),ARRAY_SIZE(state_channels));
+ // Recreate the application contents after the captured bring-up,including
+ // fresh empty queues. Firmware/context inputs were replayed in order.
+ rc=state_copy_snapshot(source,false);if(rc)return rc;
+ rc=generic_attach(&c,source);if(rc)return rc;
+ pr_info("M3_GENERIC_SERVICE_READY rm_linked=0 boot_request_fixture=0\n");
+ return 0;
+}
