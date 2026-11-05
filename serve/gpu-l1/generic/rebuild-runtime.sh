@@ -37,8 +37,16 @@ flags+=" -I$out/drivers/modelos-nvidia -I$nv/kernel-open"
 if [ "${MODELOS_OWNER_HTTP:-0}" = 1 ];then
  "$src/scripts/config" --file "$out/.config" -d NET -d VIRTIO_NET -d VIRTIO_PCI -e MODELOS_POLL_NET -e MODELOS_SERVE
 else
- "$src/scripts/config" --file "$out/.config" -e NET -e INET -e NETDEVICES -e NET_CORE -e VIRTIO_PCI -e VIRTIO_NET -d IPV6 -d MODELOS_POLL_NET -e MODELOS_SERVE
+ "$src/scripts/config" --file "$out/.config" -e NET -e INET -e IP_PNP -e NETDEVICES -e NET_CORE -e VIRTIO_MENU -e VIRTIO_PCI -e VIRTIO_NET -d IPV6 -d MODELOS_POLL_NET -e MODELOS_SERVE
 fi
 make -C "$src" O="$out" LLVM=1 olddefconfig
+if [ "${MODELOS_OWNER_HTTP:-0}" != 1 ];then
+ # Switching back from NET=n drops IP_PNP. A listener alone is insufficient:
+ # this no-userspace control needs the frozen ip= command line at boot.
+ for feature in NET INET IP_PNP VIRTIO_PCI VIRTIO_NET;do
+  grep -qx "CONFIG_${feature}=y" "$out/.config" || { echo "Missing threaded TCP boot dependency: $feature" >&2;exit 1; }
+ done
+fi
 make -C "$src" O="$out" LLVM=1 -j4 IGNORE_CC_MISMATCH=1 NV_CFLAGS_FROM_CONFTEST="$flags" bzImage vmlinux
 cp "$out/arch/x86/boot/bzImage" "$root/bzImage"
+cp "$out/.config" "$root/config"

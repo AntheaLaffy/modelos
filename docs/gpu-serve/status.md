@@ -93,18 +93,24 @@ These are pre-M5 diagnostics, three-sample medians, not final comparisons.
 
 | Input/output, batch | Owner output tok/s | Threaded diagnostic control |
 |---|---:|---:|
-| 128/128 B1 | 752.47 | pending |
-| 512/128 B1, 128-token chunks | 624.69 | pending |
+| 128/128 B1 | 753.25 | pending |
+| 512/128 B1, 128-token chunks | 624.97 | pending |
 
 An untimed original worker supplies four genuine ShareGPT text vectors,
 independently of the image's non-round-trippable ID fixtures: 512/512 gate
 tokens pass, and every timed token/text output is exact. The owner also passes
-cancel/survivor handling. Its subsequent open-loop client fails before dispatch:
-the shared generator now consumes corpus rows without replacement, while this
-capability diagnostic supplied only two inputs. The runner now materializes
-explicit repeated rows, retains their source references and records the two
-unique prompts; the final unique-prompt sweep and generator remain unchanged.
-The threaded pair and open-loop/CPU result are pending.
+cancel/survivor handling. The repaired compiled Poisson diagnostic offers
+32 rps for five seconds, repeating two independently qualified prompts with
+prefix caching absent: 156/165 requests complete, all 19,968 completed tokens
+and final texts are exact, nine failed/short streams count as zero goodput.
+Dispatch P99.9 is 24.544 us. Guest-plus-vhost host CPU cost is 5.438 s per
+1,000 completed output tokens, over the arrival window plus response drain.
+This fixed B1-capacity image is overloaded; this is neither a unique-prompt
+sweep nor an SLO pass. All 173 admitted Requests drain and release, with one
+cancellation. The threaded guest restores its GPU image and starts listeners,
+but its static IP is absent: toggling back from NET=n dropped IP_PNP. The
+runtime builder now restores and requires that boot dependency. Its TCP pair
+and paired CPU/idle results remain pending.
 
 The fence failure came from a retained QMD outside the submitted graph DAG
 being treated as that graph's completion. Family compilation follows captured
