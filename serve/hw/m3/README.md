@@ -100,3 +100,16 @@ aperture1 is peer memory and is rejected by this single-device adapter.
 
 Next:integrate the production Image and exact Qwen128/128 B1/B64 serving without RM. Cold QEMU-start-to-first-token and text bytes are pending.
 Bring-up addresses are fixed;serving placement,batches and Steps are mutable.
+
+## Production initialization capture
+
+`generic_run.py submit /workspaces/hw/UNIQUE` snapshots the generated generic
+provider headers under the shared build lock,then uses a private Linux tree
+and build output. It reuses the matching immutable Qwen payload by path,size
+and generated header hashes;no payload is copied and no shared build file is
+changed. The producer still links full RM. Each of two fresh guests records
+initialization only,under a separate shared-launcher GPU hold. CPU alias runs
+and live channel submit tokens are exported as typed handoff metadata before
+any production setup submission. The existing generic provider must then
+finish its original setup packets. This does not qualify exact tokens or
+throughput,and does not yet build the RM-free Qwen consumer.

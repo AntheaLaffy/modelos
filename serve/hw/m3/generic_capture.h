@@ -1,0 +1,34 @@
+/* SPDX-License-Identifier: MIT */
+/* Producer-only handoff metadata. Never infer free VRAM from BAR aliases. */
+#include <linux/vmalloc.h>
+#include <linux/modelos_m3.h>
+static u64 m3_generic_physical(void *p)
+{
+ return is_vmalloc_addr(p)?((u64)vmalloc_to_pfn(p)<<PAGE_SHIFT)|offset_in_page(p):virt_to_phys(p);
+}
+static void m3_generic_capture(struct l1_context *c)
+{
+ /* CPU aliases can span noncontiguous device or SYS pages. Record runs rather
+  * than assuming a large ioremap means contiguous physical backing. */
+ for(unsigned i=0;i<ARRAY_SIZE(state_memory);i++){
+  u64 start=0,physical=0,bytes=0;
+  for(u64 off=0;off<state_memory[i].bytes;off+=PAGE_SIZE){
+   u64 pa=m3_generic_physical((char *)state_memory[i].cpu+off);
+   u64 n=min_t(u64,PAGE_SIZE,state_memory[i].bytes-off);
+   if(bytes&&physical+bytes!=pa){u64 run[4]={i,start,bytes,state_allocations[i].cls};l2_record(39,physical,run,sizeof(run));bytes=0;}
+   if(!bytes){start=off;physical=pa;}bytes+=n;
+  }
+  if(bytes){u64 run[4]={i,start,bytes,state_allocations[i].cls};l2_record(39,physical,run,sizeof(run));}
+ }
+ {
+  u64 context[4]={m3_generic_physical(c->doorbell),c->token,ARRAY_SIZE(state_memory),ARRAY_SIZE(state_resources)};
+  l2_record(40,0,context,sizeof(context));
+ }
+ for(unsigned i=0;i<ARRAY_SIZE(state_resources);i++){
+  u64 resource[3]={state_resources[i].old_handle,state_handles[i],state_tokens[i]};
+  l2_record(40,i+1,resource,sizeof(resource));
+ }
+ l2_record(11,0,"ready-to-submit",15);
+ l2_counts_dump();
+ pr_info("M3_GENERIC_LAYOUT allocations=%zu resources=%zu rm_linked=1 no_token_gate=1\n",ARRAY_SIZE(state_memory),ARRAY_SIZE(state_resources));
+}
