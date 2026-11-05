@@ -136,10 +136,11 @@ excluded. Rates are three-sample medians. Source checkpoints report no rate.
 | 128/128 B48, text TCP | Owner 19718.91 / threaded ModelOS 19405.95 output tok/s | 12288/12288 tokens each; every timed token/text exact |
 | 128/128 B24, text TCP | No qualified rate; all first tokens differ | 0/24 complete streams |
 | 128/128 B24+B48 production graphs, ID loopback TCP, no tokenizer | Four coupled programs | 18432/18432 generated tokens |
-| First native B24 prefill, text TCP, opt-in input readback | Live 24, bucket 24; zero ID/position/KV-write/length/request-row mismatches before and after full fences | Full stream gate still fails |
+| First native B24 prefill, text TCP, opt-in input readback | Live 24, bucket 24; source input-ID hash matches; zero ID/position/KV-write/length/request-row mismatches before and after full fences | Full stream gate still fails |
 | Native B24 BAR versus DMA output, text TCP | All 24 complete sequences identical | Both 0/24 worker streams |
 | Production B24 sampler input checkpoints, no TCP measurement | FP32 logits: zero NaNs; all 48 row argmax values match across two inputs | Source graph gate above |
 | Native B24 returned-index logits, text TCP, opt-in reads | 0/24 NaN words; first is finite -2.0625, equal to that source location | Full stream gate still 0/24 |
+| Native B24 sampler control, text TCP, opt-in reads | 13/15 source words match; two first-CTA staging words differ | Full stream gate still 0/24 |
 
 The independent text oracle uses the release's batch tokenizer, verifies one
 full cohort and requires identical repeated outputs. Its former sequential
@@ -150,16 +151,17 @@ This changes an untimed oracle, not any measured production baseline. B48
 retires 240/240 Requests on each transport with zero live arenas.
 
 B24 remains incorrect after restoration, despite the full source graph gate.
-The source's correct first logit is 24.25; the returned native index instead
-has a finite -2.0625, equal to the source at that index. This points toward
-sampling/control state but does not yet establish the cause. The sampler's
-source CB0 bytes equal the final image bytes, so no speculative parameter
-restoration is added. The next bounded read-only probe checks the native
-source-token logit, reduction workspace and control arguments at VAs recovered
-from the production sampler. It writes no GPU data and substitutes no sampling
-kernel. Production retains captured DMA and the unchanged complete independent
-worker token/text gate. Prefix cache and the combined family remain required
-M1 work.
+The native source-token logit equals the source's 24.25, while its returned
+index has -2.0625, also equal to the source at that index. Sampler source/dest
+pointers, sizes, CTA count, grid, program-address word and semaphore match;
+the first reduction staging pair does not. This narrows the fault to sampling
+but has not established its cause. Source CB0 bytes equal the final image
+bytes, so no speculative restoration is added. The next existing word probe
+checks the remaining production reduction strides, division metadata and
+identity/base-index fields, without rebuilding or changing GPU work. It
+writes no GPU data and substitutes no sampling kernel. Production retains
+captured DMA and the unchanged complete independent worker token/text gate.
+Prefix cache and the combined family remain required M1 work.
 
 The owner builds a fresh Step from the current batch and selects captured
 entry points for that round. B1 chunked execution passes its text gate; prefix cache, the full batch family and
