@@ -5,53 +5,60 @@ results. All numbers here are diagnostics. M1 starts with the captured GPU Op:
 post publishes the original commands and returns; poll observes the original
 root and cross-channel fences. It now uses core's `step.rs` Device/Step/Ticket
 mechanism, with immutable descriptors until the Step drains or is quarantined.
-The remaining M1 work is the direct, single-owner HTTP/text loop; it is not done.
+The direct single-owner HTTP/text loop passes its diagnostic milestone.
+Generic chunked prefill and the prefix cache remain required M1 work.
 
-The GPU Op pair now uses core `step.rs` with the same threaded guest HTTP
-and loopback on both sides. Qwen3-0.6B BF16, identical captured kernels, shared
-8P/32 GiB tap/vhost guest, warm complete text HTTP/SSE TCP including in-guest
-tokenization/detokenization; three closed samples, median output tokens /
-complete latency (one-output rows are also requests/s):
+The current pair uses one owner with direct production text/Step calls and
+polled smoltcp/NIC, versus the threaded HTTP/loopback path. Both use the same
+Qwen3-0.6B BF16 captured kernels and shared 8P/32 GiB tap/vhost setup. Warm
+complete text HTTP/SSE TCP includes in-guest tokenizer/detokenizer; cold restore
+is excluded. Three closed samples per row, median output tokens / complete
+latency (one-output rows also count requests/s):
 
-| Shape | GPU Op tok/s | Synchronous tok/s | Each exact token gate |
+| Shape | Owner tok/s | Threaded tok/s | Each exact token gate |
 |---|---:|---:|---:|
-| 128/128 B1 | 749.43 | 747.82 | 256/256 |
-| 64/1 B1 | 462.51 | 444.39 | 2/2 |
-| 512/1 B1 | 185.26 | 184.01 | 2/2 |
-| 1024/1 B1 | 109.34 | 108.96 | 2/2 |
-| 128/128 B16 | 9786.61 | 9795.53 | 4096/4096 |
-| 128/128 B64 | 22785.17 | 22847.54 | 16384/16384 |
+| 128/128 B1 | 752.77 | 749.49 | 256/256 |
+| 128/128 B16 | 9899.23 | 9791.32 | 4096/4096 |
+| 128/128 B64 | 23382.85 | 23003.84 | 16384/16384 |
+| 64/1 B1 | 497.56 | 449.78 | 2/2 |
+| 512/1 B1 | 203.24 | 196.00 | 2/2 |
 
-Both variants pass 20742/20742 independent-worker tokens, plus every timed
-output checked. A single compiled 5-second trace at 32 requests/s completes
-148/148 on both; exact streams are 49 (GPU Op) and 50 (synchronous), so strict
-SLO fails. GPU Op TTFT P50/P99 is 3.45/5.85 ms versus 3.38/6.00 ms; dispatch
-P99.9 is 2.67 versus 5.70 us. Decode stays level.
+Each variant passes 20740/20740 independent-worker gate tokens, plus all timed
+outputs checked. Both pass HTTP disconnect/cancellation: one stream stops
+after four observed tokens, the survivor produces 128 exact tokens; all
+570 admitted Requests retire, with zero live arenas. The owner observes a
+cancelled fence before release and drops its text slot only after terminal
+publication or cancellation. It has no loopback, per-connection kthread or
+core_lock, and CONFIG_NET is off. The released M2 stream ABI also works with
+the newer NIC batch-publication boundary through an optional flush.
 
-Earlier idle diagnostics use five 128/128 B1 generations per side after 5 s idle, each
-128/128 exact. GPU Op TTFT median is 5.67 ms (range 3.94–23.84), synchronous
-22.01 ms (4.81–23.60). Both retain slow samples; this is not evidence that idle
-latency is fixed. The upstream client also sent a cache reset and a metrics probe after the idle
-interval, priming CPU/network before the timed generation, so these are not
-first-TCP-request idle samples. The owner diagnostic now flushes before sleeping
-and suppresses the already-completed reset and untimed metrics probes during the idle call.
-No model/token gate is skipped. The final idle row still requires 100 samples.
+A single compiled 5-second 32 requests/s trace, 128/128, completes 148/148 on
+both, but only 49/148 exact streams on each, so strict SLO fails. Owner versus
+threaded TTFT P50/P99 is 2.90/5.42 versus 3.42/5.68 ms; TPOT P50/P99 is
+1.644/1.814 versus 1.657/1.826 ms. Dispatch P99.9 is 40.61 versus 2.42 us.
+CPU cost is 0.569 versus 0.671 host seconds per 1000 complete output tokens,
+QEMU plus vhost, excluding the generator. This is not a capacity result.
 
-The next owner implementation calls text and post/poll directly, copies raw
-tokens before re-posting, and holds Request/text slots through terminal TCP
-publication or a cancelled fence. Connection and pending-output storage is
-fixed; partial sends do not wait for writable TCP. It links the existing
-smoltcp/NIC implementation with CONFIG_NET off and no loopback/transport
-connection threads or core_lock. HTTP keep-alive avoids occupying connection
-slots in active-close TIME_WAIT after each request. The boot/RM kernel still
-needs a nonblocking RCU quiescent-state report; M4 removes that dependency.
-The first owner startup restored the GPU and entered its loop, but TCP did not
-answer: the newer NIC committed descriptors for explicit batch publication,
-while the released M2 stream stack still called the older send interface. The
-owner now flushes that hardware boundary when available. The kernel builds,
-but this owner has no GPU-backed acceptance result yet. Each round still builds
-a fresh Step from the live batch; captured entry-point templates do not fix
-batch membership, and generic chunking/prefix-cache work remains pending.
+Idle diagnostics are now true first TCP requests after 5 s: cache reset occurs
+before sleeping and no untimed metrics request wakes the service. Five
+128/128 B1 samples, each 128/128 exact: owner median 5.61 ms (3.45–20.74),
+threaded 9.01 ms (4.73–25.58). Both retain slow samples; no idle fix is claimed
+and final tables still require 100 samples. Earlier reset-primed idle numbers
+are superseded as idle-boundary measurements.
+
+The largest observed interval between owner polls is 10.17 ms, including idle
+work, while observed completion-to-post-return is 24.10 us. Neither isolates
+the hardware completion-to-doorbell interval. The next mixed trace enables component timers only after the closed rows,
+and records poll gaps with a GPU Op outstanding (not hardware busy), plus
+encoding/event/network/post spans to identify which
+work needs splitting; no helper core is added without that measurement.
+
+The owner builds a fresh Step from the current batch and selects captured
+entry points for that round. Generic chunking/prefix cache and B24/B48 captured
+buckets remain pending. RCU still receives a nonblocking quiescent-state report
+until M4. The standard conformance tool ran on the accepted owner kernel; its
+local report is `/workspaces/serve/m1-http-r1/conformance.json`. This is a
+pre-M5 diagnostic milestone, not conformance of the complete Target OS.
 
 Plan-v2 production diagnostics now use the shared launcher: eight pinned
 P-core vCPUs, 32 GiB, tap/vhost-net, default clocks. They are not quiet-host

@@ -71,13 +71,14 @@ def submit(args):
   subprocess.run(['tar','-xf','-','-C',str(source)],stdin=archive.stdout,check=True);archive.stdout.close();assert archive.wait()==0
   shutil.copyfile('/workspaces/serve/loadgen/loadgen',job/'loadgen');(job/'loadgen').chmod(0o755)
   shutil.copyfile('/workspaces/serve/async-owner-pair-r1/reference-corpus.jsonl',job/'reference-corpus.jsonl')
-  save(job/'open-config.json',dict(engine='modelos',protocol='sglang',model='perf',shape='128/128',rate=32,duration_s=5,seed=20261105,corpus=str(job/'reference-corpus.jsonl'),diagnostic=True))
+  save(job/'open-config.json',dict(engine='modelos',protocol='sglang',model='perf',shape=args.open_shape,rate=32,duration_s=5,seed=20261105,corpus=str(job/'reference-corpus.jsonl'),diagnostic=True))
   save(job/'config.json',dict(threaded=str(args.control.resolve()),owner=str(args.image.resolve()),revision=revision))
   with(job/'job.log').open('w')as log:child=subprocess.Popen([PYTHON,str(source/'serve/eval/owner.py'),'run',str(job)],cwd=source,stdin=subprocess.DEVNULL,stdout=log,stderr=subprocess.STDOUT,start_new_session=True,pass_fds=(guard.fileno(),))
   save(job/'queued.json',dict(pid=child.pid,marker=str(job/'done.json')));print(job/'done.json')
 if __name__=='__main__':
  p=argparse.ArgumentParser(description=__doc__);sub=p.add_subparsers(dest='action',required=True)
  q=sub.add_parser('submit');q.add_argument('--image',type=Path,required=True);q.add_argument('--control',type=Path,default=Path('/workspaces/serve/m1-gpu-step-r1/image'));q.add_argument('--output',type=Path,required=True)
+ q.add_argument('--open-shape',choices=['128/128','mixed'],default='128/128')
  q=sub.add_parser('run');q.add_argument('job',type=Path);args=p.parse_args()
  if args.action=='run':raise SystemExit(execute(args.job))
  try:submit(args)

@@ -38,7 +38,13 @@ static struct mos_event completed[OWNER_BATCH];
 static struct mos_submission submissions[OWNER_BATCH];
 static unsigned receive_cursor,event_cursor,write_cursor;static u64 next_session;
 static u64 cancellations;
+static u64 max_busy_poll_ns,max_encode_ns,max_busy_encode_ns,max_event_ns,max_busy_event_ns,max_net_poll_ns,max_post_ns;
+static unsigned max_busy_encode_bytes;
+static bool component_timers;
 static u64 max_poll_gap_ns,max_finish_to_post_ns,last_poll_ns,finished_ns;
+static void reset_timers(void)
+{max_busy_poll_ns=max_encode_ns=max_busy_encode_ns=max_event_ns=max_busy_event_ns=max_net_poll_ns=max_post_ns=max_poll_gap_ns=max_finish_to_post_ns=0;max_busy_encode_bytes=0;last_poll_ns=finished_ns=0;component_timers=true;}
+
 /* Newer NICs batch ring publication; old M2 NICs publish inside send.
  * Keep the stable stream API while accepting either hardware boundary. */
 extern void mos_nic_flush(void) __weak;
@@ -75,9 +81,10 @@ static int parse_header(unsigned index)
  if(!end)return c->have==HEAD_BYTES?-EINVAL:0;
  size_t header=end-head+4;
  if(strncmp(head,"POST /generate ",15)){
-  if(!strncmp(head,"GET /modelos_stats ",19)){
-   struct mos_accounting a;mos_stats(&a);char json[512];
-   scnprintf(json,sizeof(json),"{\"live\":%llu,\"admitted\":%llu,\"released\":%llu,\"steps\":%llu,\"cancellations\":%llu,\"max_poll_gap_ns\":%llu,\"max_finish_to_post_ns\":%llu}",a.live,a.admitted,a.released,a.steps,cancellations,max_poll_gap_ns,max_finish_to_post_ns);response(index,json);
+  if(!strncmp(head,"POST /modelos_profile/reset ",28)){reset_timers();response(index,"{}");}
+  else if(!strncmp(head,"GET /modelos_stats ",19)){
+   struct mos_accounting a;mos_stats(&a);char json[1024];
+   scnprintf(json,sizeof(json),"{\"live\":%llu,\"admitted\":%llu,\"released\":%llu,\"steps\":%llu,\"cancellations\":%llu,\"max_poll_gap_ns\":%llu,\"max_finish_to_post_ns\":%llu,\"max_busy_poll_ns\":%llu,\"max_encode_ns\":%llu,\"max_busy_encode_ns\":%llu,\"max_busy_encode_bytes\":%u,\"max_event_ns\":%llu,\"max_busy_event_ns\":%llu,\"max_net_poll_ns\":%llu,\"max_post_ns\":%llu}",a.live,a.admitted,a.released,a.steps,cancellations,max_poll_gap_ns,max_finish_to_post_ns,max_busy_poll_ns,max_encode_ns,max_busy_encode_ns,max_busy_encode_bytes,max_event_ns,max_busy_event_ns,max_net_poll_ns,max_post_ns);response(index,json);
   }else response(index,!strncmp(head,"GET /server_info ",17)?"{\"internal_states\":[]}":"{}");
   return 1;
  }
@@ -98,7 +105,10 @@ static int parse_header(unsigned index)
 static int parse_body(unsigned index)
 {
  struct owner_connection *c=&clients[index];
+ bool busy=mos_in_flight();u64 start=component_timers?ktime_get_ns():0;
  int bytes=mos_owner_text_open(c->body,c->length,c->wire,sizeof(c->wire));
+ u64 elapsed=start?ktime_get_ns()-start:0;if(start)max_encode_ns=max(max_encode_ns,elapsed);
+ if(start&&busy&&elapsed>max_busy_encode_ns){max_busy_encode_ns=elapsed;max_busy_encode_bytes=c->length;}
  if(bytes<16)return bytes;
  u32 *wire=c->wire;if(wire[0]!=0x31534f4d||wire[1]!=9||wire[2]!=(unsigned)bytes-16||!wire[3]||wire[3]>OWNER_BATCH)return -EINVAL;
  c->count=wire[3];unsigned at=4;
@@ -132,7 +142,7 @@ static void raw_push(struct owner_request *r,u32 op,u32 value)
 }
 static int poll_step(void)
 {
- u64 now=ktime_get_ns();if(last_poll_ns)max_poll_gap_ns=max(max_poll_gap_ns,now-last_poll_ns);last_poll_ns=now;
+ u64 now=ktime_get_ns();if(last_poll_ns){max_poll_gap_ns=max(max_poll_gap_ns,now-last_poll_ns);if(component_timers&&mos_in_flight())max_busy_poll_ns=max(max_busy_poll_ns,now-last_poll_ns);}last_poll_ns=now;
  bool was_flight=mos_in_flight();
  int n=mos_poll(completed);if(n<0)return n;
  if(was_flight&&!mos_in_flight())finished_ns=ktime_get_ns();
@@ -153,7 +163,7 @@ static int poll_step(void)
 static int post_step(void)
 {
  if(mos_in_flight())return 0;
- int status=mos_submit();if(status>0&&finished_ns){max_finish_to_post_ns=max(max_finish_to_post_ns,ktime_get_ns()-finished_ns);finished_ns=0;}
+ u64 start=component_timers?ktime_get_ns():0;int status=mos_submit();if(status>0&&start)max_post_ns=max(max_post_ns,ktime_get_ns()-start);if(status>0&&finished_ns){max_finish_to_post_ns=max(max_finish_to_post_ns,ktime_get_ns()-finished_ns);finished_ns=0;}
  if(status==0)finished_ns=0;return status;
 }
 static void restart_client(unsigned index)
@@ -184,7 +194,9 @@ static int event_one(void)
   unsigned id=event_cursor++%OWNER_REQUESTS+1;struct owner_request *r=&requests[id-1];if(!r->active||r->head==r->tail)continue;
   struct owner_connection *c=&clients[r->connection];if(c->phase==LOST||c->tx_have)continue;
   struct raw_event *e=&r->events[r->head%RAW_EVENTS];
+  bool busy=mos_in_flight();u64 start=component_timers?ktime_get_ns():0;
   int n=mos_owner_text_event(id,e->op,e->value,c->tx+16,EVENT_BYTES);if(n<0)return n;
+  u64 elapsed=start?ktime_get_ns()-start:0;if(start)max_event_ns=max(max_event_ns,elapsed);if(start&&busy)max_busy_event_ns=max(max_busy_event_ns,elapsed);
   int prefix=scnprintf(c->tx,16,"%x\r\n",n);memmove(c->tx+prefix,c->tx+16,n);memcpy(c->tx+prefix+n,"\r\n",2);
   c->tx_have=prefix+n+2;c->tx_sent=0;r->head++;
   if(e->op==17)c->tx_terminal=id;
@@ -231,8 +243,10 @@ int modelos_serve_worker(unsigned int cpu)
  pr_info("SERVE_READY port=8000 owner_http=1 polled_tcp=1 core_lock=0 loopback=0 cpl=0 mm=none\n");
  for(;;){
   if(poll_step()<0||post_step()<0)panic("owner GPU Step failed; buffers quarantined");
+  u64 network_start=component_timers?ktime_get_ns():0;
   if(mos_net_poll(ktime_get_ns()))panic("owner network poll");
   if(mos_nic_flush)mos_nic_flush();
+  if(network_start)max_net_poll_ns=max(max_net_poll_ns,ktime_get_ns()-network_start);
   for(unsigned j=0;j<4;j++){
    int index=mos_net_accept();if(index==-EAGAIN)break;if(index<0)panic("owner accept %d",index);
    if(clients[index].used){mos_net_abort(index);continue;}
