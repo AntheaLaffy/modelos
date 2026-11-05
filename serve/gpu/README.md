@@ -16,14 +16,9 @@ CUDA Graph replays/sample; median of seven shuffled-order samples, warm buffers.
 The same total **logical** bytes are split into disjoint sequential nodes.
 Independent NCU bytes are described below; throughput is not a model token rate.
 
-| Total read | Dispatches | ms/graph | Logical GB/s | Extra ms over one |
-|---|---:|---:|---:|---:|
-| 1 GiB | 1 | 0.63209 | 1698.7 | 0 |
-| 1 GiB | 10 | 0.64548 | 1663.5 | 0.01339 |
-| 1 GiB | 100 | 0.74675 | 1437.9 | 0.11466 |
-| 1 GiB | 400 | 1.18535 | 905.8 | 0.55326 |
-| 2 GiB | 1 | 1.26076 | 1703.3 | 0 |
-| 2 GiB | 400 | 1.76030 | 1220.0 | 0.49954 |
+Fixed-read historical ramp, 1 GiB as 1/10/100/400 dispatches:
+0.63209/0.64548/0.74675/1.18535 ms (1698.7/1663.5/1437.9/905.8 logical GB/s).
+For 2 GiB, 1 versus400 dispatches:1.26076 versus1.76030 ms, extra0.49954 ms.
 
 NCU application replay confirms 1.074 GB DRAM reads in every 1-GiB case.
 Separate normal CUPTI kernel sums at 1/10/100/400 nodes are
@@ -93,3 +88,38 @@ using the shared launcher. It copies the accepted production startup hook and
 QK/RoPE header, profiles SGLang's official one-batch decode harness for 127
 normal steps and one independent context193 NCU step. It adds no kernel or
 serving baseline. All raw data and the frozen reference prompt stay outside Git.
+
+
+Shared-launcher B1 decode diagnostic: tuned SGLang0.5.23 Qwen3-0.6B BF16,
+128/128,8 pinned P-core vCPUs/32GiB. Normal CUPTI averages127 decode steps;
+independent NCU counters at context193, application replay/cache-control none.
+No TCP or new token gate. Counts match324 kernels/step,312 inside the graph.
+This is an arithmetic partition of the excess above a1704.9GB/s DRAM-only
+floor, **not** causal stall attribution. L2 traffic still costs time.
+
+| Class | Normal ms | DRAM read GB | L2 read GB | ms above DRAM floor |
+|---|---:|---:|---:|---:|
+| Body GEMMs | .82106 | .880811 | .949884 | .30443 |
+| Attention | .15931 | 0 | .024089 | .15931 |
+| Norm/RoPE | .08784 | .000001 | .001049 | .08784 |
+| Activation | .02930 | 0 | .000930 | .02930 |
+| KV store | .02173 | .000014 | .000256 | .02172 |
+| Head | .19343 | .311209 | .315297 | .01089 |
+| Other GPU | .02167 | .000005 | .003667 | .02167 |
+| Graph gaps less overlap | .02899 | 0 | 0 | .02899 |
+| Total | **1.36332** | **1.192040** | **1.295172** | **.66414** |
+
+Body/head attain1072.8/1608.9DRAM GB/s; attention attains151.2L2 GB/s.
+Attention's nearly all-L2 traffic must not be interpreted as zero memory work.
+TLB misses, CTA ramp, compute and completion/cache-maintenance serialization
+remain inseparable by these counters. The earlier QMD flag ablation recovered
+none of the modeled excess. `model-report.py DIRECTORY --batch N` writes the
+joined per-class and per-class/grid/block rows outside Git, retaining mean,
+minimum and maximum read bytes per dispatch for the geometry groups. It never
+uses NCU's perturbed durations as normal time.
+
+A transient B4 startup failed with VFIO busy while another guest owned the
+device; real vendor stayed0x10de. Queued profiles now check actual VFIO ownership
+under the shared lock, release it while another owner remains, and never
+interrupt that guest. `model-profile.py NAME --batches 4 16 --engine-source OLD/engine` reuses the frozen production startup
+source and measures only the missing batches.

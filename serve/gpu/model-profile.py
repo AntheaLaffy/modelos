@@ -9,6 +9,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+import time
 
 BASE=Path('/workspaces/gpu');HERE=Path(__file__).resolve().parent;REPO=HERE.parents[1]
 def save(path,value):
@@ -17,10 +18,22 @@ def save(path,value):
 def execute(job):
     result=dict(pass_=False,diagnostic=True,batches=[],boundary='Shared plan-v2 small guest; accepted tuned SGLang0.5.23 Qwen3-0.6B BF16, CUDA Graph 128/128 B1/B4/B16. Normal CUPTI 127 decode steps versus independent NCU at context193, cache-control none. No TCP or new token qualification; not a final complete-request result.')
     try:
-        for batch in [1,4,16]:
+        config=json.loads((job/'job.json').read_text())
+        for batch in config['batches']:
             result['stage']='GPU diagnostic B'+str(batch);save(job/'running.json',result)
-            with Path('/workspaces/gpu.lock').open('a')as lock:
-                fcntl.flock(lock,fcntl.LOCK_EX)
+            # A stale/misbehaving external owner can hold VFIO without flock.
+            # Never interrupt it or start another guest against that device.
+            deadline=time.monotonic()+900
+            while True:
+                reservation=Path('/workspaces/gpu.lock').open('a')
+                fcntl.flock(reservation,fcntl.LOCK_EX)
+                owners=subprocess.run(['fuser','/dev/vfio/14'],stdout=subprocess.PIPE,stderr=subprocess.DEVNULL).stdout.decode().strip()
+                if not owners:break
+                reservation.close()
+                result['stage']='waiting for existing VFIO owner '+owners;save(job/'running.json',result)
+                if time.monotonic()>deadline:raise RuntimeError('VFIO remains owned outside this lane: '+owners)
+                time.sleep(2)
+            with reservation as lock:
                 name=job.name+'-b'+str(batch)
                 rc=subprocess.run([sys.executable,str(HERE/'guest.py'),name,str(job/('b'+str(batch)+'.sh'))]).returncode
                 run=BASE/'runs'/name
@@ -40,7 +53,7 @@ def execute(job):
     finally:save(job/'done.json',result)
     return 0 if result['pass_']else 1
 
-p=argparse.ArgumentParser();p.add_argument('name');p.add_argument('--worker',action='store_true');a=p.parse_args()
+p=argparse.ArgumentParser();p.add_argument('name');p.add_argument('--worker',action='store_true');p.add_argument('--batches',nargs='+',type=int,choices=[1,4,16],default=[1,4,16]);p.add_argument('--engine-source',type=Path);a=p.parse_args()
 if a.worker:raise SystemExit(execute(BASE/'jobs'/a.name))
 assert a.name and '/'not in a.name and a.name not in ('.','..')
 with (BASE/'queue.lock').open('a')as guard:
@@ -50,19 +63,23 @@ with (BASE/'queue.lock').open('a')as guard:
     archive=subprocess.Popen(['git','archive','HEAD','serve'],cwd=REPO,stdout=subprocess.PIPE)
     subprocess.run(['tar','-xf','-','-C',str(source)],stdin=archive.stdout,check=True);archive.stdout.close();assert archive.wait()==0
     shutil.copytree(HERE,source/'serve/gpu',dirs_exist_ok=True,ignore=shutil.ignore_patterns('__pycache__'))
+    save(job/'job.json',dict(batches=a.batches))
     code=job/'engine';code.mkdir()
-    for file in ['sitecustomize.py','account_step.py']:shutil.copyfile(REPO/'serve/engine'/file,code/file)
-    shutil.copyfile('/workspaces/engine/runs/sg-qkvwarp-b16-suite/qknorm_rope_stock_fma.cuh',code/'qknorm_rope_stock_fma.cuh')
-    # Freeze the existing input fixture instead of importing a dirty checkout.
-    reference=json.loads(Path('/workspaces/repository/docs/gpu-serve/l1-parallel-128-reference.json').read_text())['cases'][0]['input_ids']
-    assert len(reference)==128
-    (code/'input.json').write_text(json.dumps(reference))
-    script=(code/'account_step.py').read_text()
-    script=script.replace("json.loads(Path('/workspaces/repository/docs/gpu-serve/l1-parallel-128-reference.json').read_text())['cases'][0]['input_ids']", "json.loads(Path(__file__).with_name('input.json').read_text())")
-    (code/'account_step.py').write_text(script)
+    if a.engine_source:
+        shutil.copytree(a.engine_source,code,dirs_exist_ok=True)
+    else:
+        for file in ['sitecustomize.py','account_step.py']:shutil.copyfile(REPO/'serve/engine'/file,code/file)
+        shutil.copyfile('/workspaces/engine/runs/sg-qkvwarp-b16-suite/qknorm_rope_stock_fma.cuh',code/'qknorm_rope_stock_fma.cuh')
+        # Freeze the existing input fixture instead of importing a dirty checkout.
+        reference=json.loads(Path('/workspaces/repository/docs/gpu-serve/l1-parallel-128-reference.json').read_text())['cases'][0]['input_ids']
+        assert len(reference)==128
+        (code/'input.json').write_text(json.dumps(reference))
+        script=(code/'account_step.py').read_text()
+        script=script.replace("json.loads(Path('/workspaces/repository/docs/gpu-serve/l1-parallel-128-reference.json').read_text())['cases'][0]['input_ids']", "json.loads(Path(__file__).with_name('input.json').read_text())")
+        (code/'account_step.py').write_text(script)
     env=dict(PATH='/workspaces/build/perf/cuda/nvidia/cu13/bin:/workspaces/venvs/perf-sglang/bin:/usr/bin:/bin',LD_LIBRARY_PATH='/workspaces/venvs/perf-sglang/lib/python3.12/site-packages/nvidia/cu13/lib:/workspaces/venvs/perf-sglang/lib/python3.12/site-packages/torch/lib:/usr/lib',HOME=str(BASE/'home'),HF_HOME='/workspaces/engine/home/.cache/huggingface',HF_HUB_OFFLINE='1',TRANSFORMERS_OFFLINE='1',PYTHONDONTWRITEBYTECODE='1',PYTHONUNBUFFERED='1',CUDA_HOME='/workspaces/build/perf/cuda/nvidia/cu13',OMP_NUM_THREADS='8',MAX_JOBS='4',TOKENIZERS_PARALLELISM='false',ENGINE_MM='triton-b16-exhaustive',ENGINE_ROW_WARP='1',ENGINE_PREFILL_GATE='1',ENGINE_WARP_B4='o',ENGINE_QKV_WARP='1',ENGINE_QK_STOCK_FMA='1',ENGINE_QK_HEADER=str(code/'qknorm_rope_stock_fma.cuh'),PYTHONPATH=str(code)+':/workspaces/engine/vendor/cutedsl',TORCHINDUCTOR_CACHE_DIR='/workspaces/engine/cache/inductor',TRITON_CACHE_DIR='/workspaces/engine/cache/triton')
     ncu='/workspaces/build/perf/ncu/opt/nvidia/nsight-compute/2026.3.1/ncu'
-    for batch in [1,4,16]:
+    for batch in a.batches:
         out=job/('b'+str(batch));out.mkdir()
         args=['/workspaces/venvs/perf-sglang/bin/python',str(code/'account_step.py'),'--model-path','/workspaces/models/qwen3-0.6b/hf','--dtype','bfloat16','--context-length','8192','--mem-fraction-static','0.85','--max-running-requests','128','--chunked-prefill-size','8192','--attention-backend','triton','--triton-attention-num-kv-splits','2','--cuda-graph-bs-decode','1','4','16','64','--batch-size',str(batch),'--input-len','128','--output-len','128','--profile','--profile-stage','decode']
         timing=args+['--profile-activities','CPU','GPU','--profile-start-step','0','--profile-steps','127','--profile-prefix',str(out/'kineto'),'--result-filename',str(out/'timing.jsonl')]
