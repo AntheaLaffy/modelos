@@ -100,8 +100,8 @@ One figure or table per evaluation question, each from section 2's definitions.
 | 1 | hw | The one launcher and the quiet-host script from section 1, then KV page-table fork and bare-metal feasibility, without rebooting |
 | 2 | core | Bring the offload port up to comparable: timers, all vCPUs and workers, chunked prefill, MTP, batching. Report after each |
 | 3 | gpu | The 0.65 ms: why, then the captured program |
-| 4 | serve | The open-loop generator; one pass of the baselines at section 2; SGLang prefill graph check; then the server built for ModelOS, with HTTP inside ModelOS, chunked prefill and prefix cache |
-| 5 | multi | Same-boundary activation, RAM with DMA, idle cost, Qwen3-8B, then the mixed workload |
+| 4 | serve | The open-loop generator; one pass of the baselines at section 2; SGLang prefill graph check; then the server built for ModelOS: one asynchronous owner with HTTP inside ModelOS and no loopback, chunked prefill and prefix cache |
+| 5 | multi | Same-boundary activation, idle cost and how many models can park, RAM with DMA, retained and restoring states in `Instance`, Qwen3-8B, then the mixed workload |
 | 6 | repo | Code, documents and experiment records in open-source shape, without moving what active lanes use until the freeze; a clean-machine GPU bootstrap; a public export that leaves out the two cited queue-poll cubins |
 | Last | serve | Attribution across layers on the final design |
 
