@@ -32,6 +32,10 @@ try:
     import torch
 
     assert (torch.ones(2, 2) @ torch.ones(2, 2)).tolist() == [[2.0, 2.0], [2.0, 2.0]]
+    subprocess.run(
+        [sys.executable, str(REPO / "tests/test_boundary.py"), str(job / "adapter-fixture.jsonl")],
+        check=True,
+    )
     save(
         job / "client-ready.json",
         dict(torch=torch.__version__, native_cpu_library_initialized=True),

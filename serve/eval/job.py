@@ -482,7 +482,13 @@ def submit(job, suite, wait=False, *, build_dir=BUILD, config=None, loss=0):
                 "perf_client.py",
                 "boundary.py",
             ]
-        ] + ["tests/__init__.py", "tests/cpu.py", "tests/image.py", "tests/owner.py"]
+        ] + [
+            "tests/__init__.py",
+            "tests/cpu.py",
+            "tests/image.py",
+            "tests/owner.py",
+            "tests/test_boundary.py",
+        ]
         for name in names:
             dest = source / name
             dest.parent.mkdir(parents=True, exist_ok=True)

@@ -87,3 +87,14 @@ guest. The adapter retains full vectors, prefix hit/miss/flush, cancellation,
 survivor gate, idle and drain. Its threaded-control branch is removed. It is
 not yet accepted against the merged B24/B48/prefix part, so those old harnesses
 remain until your system acceptance. No new GPU measurement was queued.
+
+## Retirement receipt and protected-document proposal
+
+The legacy tests runner closure and the compiled-client smoke source have
+moved to experiments/testing after checking full and bare-name references,
+queued manifests and running processes. Retired backend checks remain archived,
+not falsely counted as current tests. tests/run.sh is now only a two-line error
+referral (no test execution) because docs/design.md still links that exact path.
+Coordinator: target that protected link to docs/test-plan.md for current usage,
+or experiments/testing/run.sh for the historical source, then remove the guard.
+No protected document was edited. Old data/setup/result boundaries are retained.
