@@ -359,6 +359,7 @@ checks all 128 actual output IDs in the measurement Request.
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | High-resolution timers off, 250-Hz tick | 2.449 | 26.367 | 52.268 | 39.893 | 8.949 | 2.439 |
 | High-resolution timers on | 15.544 | 3.469 | 8.235 | 1.535 | 5.614 | 0.926 |
+| Shared offload launcher, 20 vCPUs/18 whole-expert workers, timers on | 15.980 | 3.988 | 8.010 | 1.437 | 4.903 | 1.505 |
 
 The timer-only diagnostic improves 6.35x in this single pair. This is a
 configuration correction available on Linux, not an OS gain or a production
@@ -384,3 +385,28 @@ launcher's normal timeout. Its QEMU flags, pinning and tap/vhost policy stay
 in the shared launcher. Startup exceptions also preserve their original cause
 in the end marker. The twenty-vCPU diagnostic is retried; no final result is
 implied by this integration.
+
+The twenty-vCPU diagnostic above uses the shared launcher's exact 0..19
+pinning, tap/vhost network and host/client CPUs 20..23, with 32768 MiB.
+It passes 32/32 exact qualification IDs and all 128 measurement output-ID
+counts. It is not a final-table result: the HTTP/tokenizer gateway is still
+outside ModelOS, with serial T1, no MTP and no prefix reuse. Its topology and
+network differ from the preceding legacy timer pair, so their ratio is not
+an isolated worker-count result or an OS advantage.
+
+Whole-expert dispatch still left the production row parallelism behind. The
+next adapter copies Strata's `phase_tasks`, `run_split_multi_native`, native
+row partition and scratch layout. Kernel threads replace only publication
+and phase fences. The Image's supported IQ G/U and IQ4_NL/Q2_0 down entries
+call existing production row kernels; no new arithmetic is implemented.
+The phase order remains gate/up rows, hidden quantization, then down rows.
+Q2_0 G/U and rotated formats remain outside this Image's admission contract.
+At eighteen workers the original default rule produces 54 tasks per phase.
+
+A CPU component milestone compares those production row phases against the
+same whole-expert math calls on the captured layer-47 input, one token and
+two RAM experts: final contribution bytes agree exactly, and plan fields
+agree with the source capture. This serial Linux component check is a
+correctness oracle, not a new performance baseline. The full native HTTP
+row-phase gate and 128/128 C1 diagnostic are queued on the shared launcher.
+Production chunked prefill, MTP, batching and in-ModelOS HTTP remain next.

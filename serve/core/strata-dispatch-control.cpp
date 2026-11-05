@@ -38,6 +38,9 @@ static int batch(void *,const mos_strata_dispatch_job *jobs,mos_u32 count){
     }
     return 0;
 }
+static int tasks(void *,void *context,mos_u32 count,int (*task)(void *,mos_u32)){
+ for(unsigned n=0;n<count;n++){int ret=task(context,n);if(ret)return ret;}return 0;
+}
 static int ram(void *owner,mos_u32 allocation,mos_u64 offset,mos_u64 bytes,const void **result){
     for(const auto &f:mos_dispatch_fixture_spans)
         if(f.allocation==allocation && offset>=f.offset && bytes<=f.bytes && offset-f.offset<=f.bytes-bytes){
@@ -46,7 +49,7 @@ static int ram(void *owner,mos_u32 allocation,mos_u64 offset,mos_u64 bytes,const
 }
 static void published(void *owner){(*(unsigned *)owner)++;}
 int main(int argc,char **argv){
-    if(argc!=3)return 2;
+    if(argc!=3 && argc!=4)return 2;
     FILE *f=std::fopen(argv[1],"rb");if(!f)return 3;
     void *weights=std::malloc(MOS_DISPATCH_FIXTURE_BYTES);
     if(!weights || std::fread(weights,1,MOS_DISPATCH_FIXTURE_BYTES,f)!=MOS_DISPATCH_FIXTURE_BYTES)return 4;
@@ -57,6 +60,7 @@ int main(int argc,char **argv){
     auto *input=(float *)std::malloc(sizeof(mos_dispatch_input));std::memcpy(input,mos_dispatch_input,sizeof(mos_dispatch_input));
     auto *output=(float *)std::calloc(1,MOS_DISPATCH_OUTPUT_BYTES);
     mos_strata_dispatch_ops ops{nullptr,allocate,release,now,fatal,batch};
+    if(argc==4){if(std::strcmp(argv[3],"rows"))return 2;ops.cpu_tasks=tasks;ops.workers=18;}
     _mm_setcsr(0x1f80);
     auto *runtime=mos_strata_dispatch_create(&instance,&ops);if(!runtime)return 6;
     int ret;

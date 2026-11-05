@@ -20,6 +20,8 @@ struct mos_strata_dispatch_ops {
 	mos_u64 (*now_ns)(void *);
 	void (*fatal)(void *,const char *);
 	int (*cpu_batch)(void *,const struct mos_strata_dispatch_job *,mos_u32);
+	int (*cpu_tasks)(void *,void *,mos_u32,int (*)(void *,mos_u32));
+	mos_u32 workers;
 };
 struct mos_strata_dispatch;
 /* Borrowed mapped plan arrays, validated by Image admission. Modes 1/2 keep

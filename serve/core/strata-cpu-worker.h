@@ -13,6 +13,7 @@ struct mos_strata_cpu_job {
 	const void *activation_q8[8];
 	float *row_output[8];
 	bool quantized;
+	int (*phase)(void *,mos_u32);void *phase_owner;mos_u32 phase_task;
 	float *output;
 	unsigned int tokens;
 	struct mos_strata_expert_workspace *workspace;

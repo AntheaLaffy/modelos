@@ -96,6 +96,7 @@ public:
         return (const uint8_t *)view.ram;
     }
 };
+#include "production-row-pool.hpp"
 struct mos_strata_dispatch {
     mos_strata_tier_instance *instance;
     mos_strata_dispatch_ops ops;
@@ -103,6 +104,7 @@ struct mos_strata_dispatch {
     core::MosDispatchScratch scratch;
     cpu::ExpertLayout layout;
     cpu::ExpertPool pool;
+    cpu::MosNativePool row_pool;
     MosImageSource source;
     std::vector<int32_t> resident;
     std::vector<uint64_t> slot_offsets;
@@ -110,9 +112,15 @@ struct mos_strata_dispatch {
     mos_strata_dispatch_plan *plan=nullptr;
     std::vector<mos_strata_dispatch_job> batch;
     mos_strata_dispatch(mos_strata_tier_instance *i,const mos_strata_dispatch_ops *o)
-        :instance(i),ops(*o),pool(0,false,false),source(i){}
+        :instance(i),ops(*o),pool(o->workers,false,false),row_pool(o->workers?o->workers:2),source(i){}
 };
 static mos_strata_dispatch *mos_active;
+void cpu::MosNativePool::run_phase(int mode,int tasks)
+{
+ if(!mos_active || !mos_active->ops.cpu_tasks || tasks<0 || tasks>96)mos_dispatch_fatal("invalid native row phase");
+ mode_=mode;
+ if(mos_active->ops.cpu_tasks(mos_active->ops.owner,this,tasks,task_entry))mos_dispatch_fatal("native row phase failed");
+}
 static cpu::NativeFmt mos_native_format(const mos_strata_expert_format &f)
 {
     if(f.hadamard || f.n_embd!=2560 || f.n_ff!=640)
@@ -160,6 +168,7 @@ void ExpertPool::run_split_multi(ExpertJobMulti*,int){mos_dispatch_fatal("non-na
 void ExpertPool::run_split_multi_native(const NativeFmt &format,ExpertJobMulti *jobs,int count)
 {
     if(!mos_active || count<0 || count>kMaxSplitMulti)mos_dispatch_fatal("invalid expert batch");
+    if(mos_active->ops.cpu_tasks){mos_active->row_pool.run_split_multi_native(format,jobs,count);return;}
     auto &batch=mos_active->batch;batch.resize(count);
     for(int i=0;i<count;i++){
         auto &out=batch[i];auto &in=jobs[i];
@@ -175,6 +184,18 @@ const ExpertLayout &expert_layout(){return mos_active->layout;}
 bool cpu_avx2_ok(){return true;}
 void act_quant_any(const float *x,int n,ActQ &a){act_quant_q8_1_avx2(x,n,a);}
 void act_quant_q8_1(const float *x,int n,ActQ &a){act_quant_q8_1_avx2(x,n,a);}
+void native_gu_rows(const NativeFmt &f,const uint8_t *blob,const void *const *act,int nt,float *const *out,int r0,int r1){
+ auto format=mos_expert_format(f);if(mos_strata_iq_gate_rows(&format,blob,act,nt,out,r0,r1))mos_dispatch_fatal("native GU row admission");
+}
+void native_down_rows(const NativeFmt &f,const uint8_t *blob,const void *const *act,int nt,float *const *out,int r0,int r1){
+ auto format=mos_expert_format(f);if(mos_strata_iq_down_rows(&format,blob,act,nt,out,r0,r1))mos_dispatch_fatal("native down row admission");
+}
+void native_quant_h(const NativeFmt &f,const float *h,void *out){
+ auto format=mos_expert_format(f);if(mos_strata_iq_quant_hidden(&format,h,out))mos_dispatch_fatal("native hidden quant admission");
+}
+void q2_rows_any(const uint8_t *w,size_t row,int blocks,const ActQ *const *act,int nt,float *const *out,int r0,int r1){
+ mos_strata_q2_down_rows(w,row,blocks,(const void *const *)act,nt,out,r0,r1);
+}
 void native_quant_act(const NativeFmt &f,const float *x,void *out){
     if(f.gu_act!=15 || f.had_gu)mos_dispatch_fatal("unsupported activation contract");
     q8k_quant_avx2(x,out,f.n_embd);

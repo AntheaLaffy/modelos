@@ -34,8 +34,9 @@ try:
   functions=[function(text,x) for x in ('bool ExpertSource::copy_blob(','bool ExpertSource::copy_blobs(','bool ExpertDispatch::fetch_can(','int tail_skip_rank(')]
   fragment=prefix+'namespace strata::core {\n'+scratch+'\nconstexpr int64_t kMaxWindowEntries=128;\nnamespace {std::atomic<int> g_tail_skip_rank{-1};}\n'+'\n'.join(functions)+'\n'+body+'\n}\n'
   generated=out/'production-dispatch.cpp';generated.write_text(fragment)
+  subprocess.run(['python3',str(code/'strata-row-pool.py'),'--source',str(source),'--out',str(out/'production-row-pool.hpp')],check=True)
   flags=['-std=c++20','-O3','-DNDEBUG','-mavx2','-mfma','-mf16c','-mbmi2','-mno-red-zone','-mcmodel=kernel','-fno-pic','-fno-pie','-fno-exceptions','-fno-rtti','-fno-stack-protector','-fno-asynchronous-unwind-tables','-fno-unwind-tables','-ffunction-sections','-fdata-sections']
-  includes=[source/'include',base/'dependencies/llama.cpp-3cf03257f219afbe7334045ff7c6a06ac68c627d/ggml/include',Path('/workspaces/build/perf/cuda/nvidia/cu13/include'),code]
+  includes=[source/'include',base/'dependencies/llama.cpp-3cf03257f219afbe7334045ff7c6a06ac68c627d/ggml/include',Path('/workspaces/build/perf/cuda/nvidia/cu13/include'),code,out]
   objects=[]
   for path,name in ((generated,'production-dispatch'),(code/'strata-dispatch.cpp','dispatch-runtime')):
    obj=out/(name+'.o');subprocess.run(['g++',*flags,*('-I'+str(x) for x in includes),'-c',str(path),'-o',str(obj)],check=True);objects.append(obj)

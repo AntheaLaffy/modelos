@@ -41,6 +41,13 @@ int mos_strata_expert_iq(const struct mos_strata_expert_format *format,
 int mos_strata_expert_iq_quantized(const struct mos_strata_expert_format *,
 	const void *,const void *const *,unsigned,float *const *,
 	struct mos_strata_expert_workspace *);
+/* Row-range entry adapters for the production pool's unchanged row phases. */
+int mos_strata_iq_gate_rows(const struct mos_strata_expert_format *,const void *,
+ const void *const *,unsigned,float *const *,unsigned,unsigned);
+int mos_strata_iq_down_rows(const struct mos_strata_expert_format *,const void *,
+ const void *const *,unsigned,float *const *,unsigned,unsigned);
+int mos_strata_iq_quant_hidden(const struct mos_strata_expert_format *,const float *,void *);
+void mos_strata_q2_down_rows(const void *,mos_u64,int,const void *const *,int,float *const *,int,int);
 #ifdef __cplusplus
 }
 #endif

@@ -86,7 +86,7 @@ static int mos_dispatch_batch(void *opaque,const struct mos_strata_dispatch_job 
 	if (count>MOS_DISPATCH_MAX_JOBS) goto out;
 	for (i=0;i<count;i++) {
 		struct mos_strata_cpu_job *job=&owner->jobs[i];
-		job->format=&batch[i].format;job->blob=batch[i].blob;job->quantized=true;
+		job->phase=NULL;job->format=&batch[i].format;job->blob=batch[i].blob;job->quantized=true;
 		job->tokens=batch[i].tokens;job->workspace=&owner->workspaces[i];
 		if (!job->tokens || job->tokens>8) goto out;
 		for (t=0;t<job->tokens;t++) {
@@ -96,6 +96,15 @@ static int mos_dispatch_batch(void *opaque,const struct mos_strata_dispatch_job 
 	ret=count?mos_strata_cpu_pool_run(owner->pool,owner->jobs,count):0;
 out:
 	mos_dispatch_resume(owner,active);return ret;
+}
+static int mos_dispatch_tasks(void *opaque,void *context,mos_u32 count,int (*task)(void *,mos_u32))
+{
+ struct mos_strata_dispatch_kernel *owner=opaque;bool active=mos_dispatch_leave(owner);int ret=-EINVAL;
+ if(!task || count>MOS_DISPATCH_MAX_JOBS)goto out;
+ for(unsigned n=0;n<count;n++){owner->jobs[n].phase=task;owner->jobs[n].phase_owner=context;owner->jobs[n].phase_task=n;}
+ ret=count?mos_strata_cpu_pool_run(owner->pool,owner->jobs,count):0;
+out:
+ mos_dispatch_resume(owner,active);return ret;
 }
 static int mos_dispatch_thread(void *opaque)
 {
@@ -143,7 +152,7 @@ int mos_strata_dispatch_kernel_start(struct mos_strata_tier_instance *instance,
 	mutex_init(&owner->lock);init_waitqueue_head(&owner->wait);init_completion(&owner->done);
 	owner->instance=instance;
 	owner->ops=(struct mos_strata_dispatch_ops){owner,mos_dispatch_allocate,mos_dispatch_release,
-		mos_dispatch_now,mos_dispatch_fatal_native,mos_dispatch_batch};
+		mos_dispatch_now,mos_dispatch_fatal_native,mos_dispatch_batch,mos_dispatch_tasks,nworkers};
 	owner->jobs=kcalloc(MOS_DISPATCH_MAX_JOBS,sizeof(*owner->jobs),GFP_KERNEL);
 	owner->workspaces=kcalloc(MOS_DISPATCH_MAX_JOBS,sizeof(*owner->workspaces),GFP_KERNEL);
 	if (!owner->jobs || !owner->workspaces) goto fail;

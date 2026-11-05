@@ -63,10 +63,15 @@ with m.ImageReader(args.run) as image:
   subprocess.run(['gcc','-O2','-fno-pie','-mcmodel=kernel','-mno-red-zone','-I'+str(code),'-c',str(code/'strata-tier.c'),'-o',str(out/'tier-control.o')],check=True)
   subprocess.run(['g++','-std=c++20','-O2','-no-pie','-I'+str(code),'-I'+str(out),str(code/'strata-dispatch-control.cpp'),str(base/'cpu-dispatch/dispatch.o'),str(base/'cpu-production/production.o'),str(out/'tier-control.o'),'-o',str(out/'dispatch-control')],check=True)
   subprocess.run([str(out/'dispatch-control'),str(fixture),str(output)],check=True)
+  row_output=output.with_suffix('.rows.bin')
+  try:
+   subprocess.run([str(out/'dispatch-control'),str(fixture),str(row_output),'rows'],check=True)
+   assert row_output.read_bytes()==output.read_bytes(),'production row phases differ from whole-expert production calls'
+  finally:row_output.unlink(missing_ok=True)
   data=output.read_bytes();values=struct.unpack('<'+str(len(data)//4)+'f',data)
   assert len(data)==n*10*h*4 and all(math.isfinite(x) for x in values) and any(x!=0 for x in values)
   crc=zlib.crc32(data);header.write_text(text+f'#define MOS_DISPATCH_OUTPUT_CRC {crc}U\n')
   (out/'dispatch-component.json').write_text(json.dumps(dict(dispatch=d,ram_experts=needed,crc=crc,
-    plan=args.plan,boundary='same production dispatch/math objects on Linux; captured routing inputs; optional GPU-plan bytes compared to source capture, no GPU submission/TCP/LLM token gate'))+'\n')
+    plan=args.plan,row_phase_exact=True,boundary='same production dispatch/math objects on Linux; captured routing inputs; optional GPU-plan bytes compared to source capture, no GPU submission/TCP/LLM token gate'))+'\n')
   print('STRATA_DISPATCH_CONTROL',hex(crc),n,'token rows,',len(needed),'RAM experts; no GPU/LLM token gate',flush=True)
  finally:fixture.unlink(missing_ok=True);output.unlink(missing_ok=True)

@@ -165,3 +165,42 @@ extern "C" int mos_strata_expert_iq(const mos_strata_expert_format *f,
     }
     return mos_strata_expert_iq_quantized(f,blob,act,nt,result,w);
 }
+
+// Expose the same production row kernels to Strata's own row-task planner.
+// Bounds and format admission are host glue; no arithmetic is implemented here.
+extern "C" int mos_strata_iq_gate_rows(const mos_strata_expert_format *f,const void *blob,
+ const void *const *act,unsigned nt,float *const *ff,unsigned r0,unsigned r1)
+{
+ using namespace strata::kernels::cpu;
+ if(!f || !blob || !act || !ff || !nt || nt>8 || r0>r1 || r1>f->n_ff || f->hadamard)return -22;
+ if(nt==1 && f->gu_type!=23)
+  iq256_gu_rows_exact_one(f->gu_type,(const uint8_t *)blob,f->gu_row,f->up_offset,(int)f->n_embd,act[0],ff[0],r0,r1);
+ else iq256_gu_rows_v(0,f->gu_type,(const uint8_t *)blob,f->gu_row,f->up_offset,(int)f->n_embd,act,(int)nt,ff,r0,r1);
+ return 0;
+}
+extern "C" int mos_strata_iq_quant_hidden(const mos_strata_expert_format *f,const float *ff,void *out)
+{
+ using namespace strata::kernels::cpu;
+ if(!f || !ff || !out || f->hadamard)return -22;
+ if(f->down_type==42)act_quant_q8_1_avx2(ff,(int)f->n_ff,*(ActQ *)out);
+ else if(f->down_type==20)quantize_row_q8_0(ff,out,f->n_ff);
+ else return -22;
+ return 0;
+}
+extern "C" void mos_strata_q2_down_rows(const void *blob,mos_u64 row,int blocks,
+ const void *const *act,int nt,float *const *out,int r0,int r1)
+{
+ using namespace strata::kernels::cpu;
+ const ActQ *a[8];for(int t=0;t<nt;t++)a[t]=(const ActQ *)act[t];
+ q2_0_gguf_rows_multi_avx2_v(false,(const uint8_t *)blob,row,blocks,a,nt,out,r0,r1);
+}
+extern "C" int mos_strata_iq_down_rows(const mos_strata_expert_format *f,const void *blob,
+ const void *const *act,unsigned nt,float *const *out,unsigned r0,unsigned r1)
+{
+ using namespace strata::kernels::cpu;
+ if(!f || !blob || !act || !out || !nt || nt>8 || r0>r1 || r1>f->n_embd || f->hadamard)return -22;
+ if(f->down_type==42)mos_strata_q2_down_rows((const char *)blob+f->down_offset,f->down_row,(int)(f->n_ff/QK),act,nt,out,r0,r1);
+ else if(f->down_type==20)iq4nl256_down_rows_v(0,(const uint8_t *)blob+f->down_offset,f->down_row,(int)f->n_ff,act,(int)nt,out,r0,r1);
+ else return -22;
+ return 0;
+}
