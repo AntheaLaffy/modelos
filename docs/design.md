@@ -2,6 +2,40 @@
 
 _Adopted by Claude on 2026-11-01 from the design lane's draft; open questions decided in Section 15. **Focus changed 2026-11-01 (quote 41): performance with a significant advantage over existing systems is the goal; isolation is not a current requirement.** (`docs/proposals/design-draft.md`, commit `c7d65a9`), with L1 hardware evidence of 2026-11-01 folded in. Only Claude edits this file and `docs/user-instruction.md` (quote 37); the numbered quotes there govern._
 
+## Target OS (quotes 96 to 99, 2026-11-05)
+
+This section states what the OS is. Where another section differs, this one wins; older sections describe the path here. The system design comes first and scenes come after it (quote 98). Earlier results, including the tie with Linux, were measured on Linux minus user mode and do not test this design.
+
+**The idea.** What a model does is known before it runs: a fixed graph of steps over known memory, across the GPU, CPU cores, disk and NIC. The OS is built around that (quote 9). Linux is what boots the machine and is cut down in place (quotes 10, 15, 25). The service runs in ring 0 with no traditional process or virtual-memory abstraction (quote 24). This is not only a GPU OS: every device that takes part in inference runs under one mechanism (quotes 5, 47, 66, 98).
+
+| Traditional abstraction | ModelOS | Today (`hw/eval-image`, text by symbol size, LTO, so approximate) |
+|---|---|---|
+| Process, thread | **Request** is the unit of admission, scheduling, memory and cancellation (quote 10). **Step** is one iteration over a batch. Cores run fixed loops; no threads, no context switch | User processes, exec and syscalls gone. `task_struct`, `copy_process`, kthreads and `pick_next_task_fair` remain |
+| CPU scheduler | The owner decides which Requests enter the next Step and which core or device runs each part of it | Linux scheduler remains; about 0.05 MiB |
+| Virtual memory, pages, allocators | Memory is laid out when the Image is built: fixed physical ranges, one static map, Request state by slot index. GPU page tables are written from the Image's layout | VMAs and demand paging gone. Buddy, SLUB and `vmap` remain, about 0.08 MiB. RM allocates and maps GPU memory |
+| File | Image segments with a tier map: VRAM, RAM or disk extents, read by DMA to known addresses through a polled queue | VFS, block and procfs gone. QEMU's loader places the Image at reserved addresses. The offload path has a thin virtio-blk reader |
+| Socket, softirq, TCP/IP | A Request has a stream. An existing small TCP stack runs inside the owner's loop on a polled NIC ring | Linux TCP, softirq, sockets and virtio-net remain, about 0.39 MiB |
+| Interrupts, timers, RCU, workqueues | Polled completion words and rings, the TSC for time, one wake path for idle | All remain, about 0.06 MiB |
+| GPU driver (RM) | Bring-up is captured with the Image at fixed physical addresses and replayed at boot. After that, channels and doorbells directly | RM about 3.16 MiB. It takes 0.26 to 3.02 s at boot and allocates through RM calls, with no RM messages per token. L2 measured none in a 24-request window |
+| libcuda, Python, engine | Captured GPU programs and CPU kernels in the Image; HTTP and tokenizer in the owner's loop | libcuda and Python gone. HTTP and tokenizer about 4.72 MiB, reached over loopback |
+| GSP | **Stays.** It is firmware on the card and the GPU does not run without it. We only speak to it through its queues during bring-up. It is not on the data path | Same |
+
+**Objects.** An **Image** is everything needed to run one model on given hardware, immutable: memory layout for host and VRAM, GPU programs, CPU kernels, Step graphs, tier map, tokenizer. An **Instance** is an activated Image; it owns its VRAM range, channels and cores, and is parked, retained, resident or serving. A **Request** holds slots, budget and its stream. A **Step** is a graph of **Ops**: GPU program segment, CPU kernel over a row range, disk extents to an address, network frames. A **Job** is the same for training, later (quote 9).
+
+**How it runs.** Every device has the same two calls, post an Op and poll for completion. The owner core loops: poll the NIC ring, then TCP, HTTP, tokenize and admit; poll completion words and advance each Step, ringing the GPU doorbell, posting disk reads and handing CPU kernels to workers; when a Step ends, detokenize and send. Worker cores spin on descriptor rings and run CPU kernels with the FPU left on. Nothing else runs. Activating a model is itself a Step of disk and DMA Ops. Small model, offload and many models are the same engine with different graphs; unified memory later changes the Ops, not the design.
+
+**Conformance.** `kernel/conformance.py` reports, at each milestone, text by subsystem and whether the removed symbols are present, in `docs/conformance.md`. It reports and does not gate.
+
+| Milestone | Done means | Removes |
+|---|---|---|
+| M1 | Small model: `step.rs`, post and poll, one owner loop with HTTP and tokenizer inside | Loopback, per-connection threads, `core_lock`, CPU blocked through a GPU step |
+| M2 | Polled NIC and existing small TCP in the loop | `CONFIG_NET`, softirq for network, sockets, skb, virtio-net driver |
+| M3 | GPU bring-up by replay, GPU page tables from the Image | `nv-kernel.o`, and with it most callers of the allocators, kthreads, timers and IRQs |
+| M4 | Fixed role loops from boot, static memory, Image read from disk | Scheduler, kthreads, softirq, RCU, workqueues, timers, slab, buddy, QEMU's loader |
+| M5 | Offload and many models on the same engine: CPU and disk Ops on worker cores and polled queues | The Strata kthread pool, `kernel_fpu_begin`, `serve/multi` as a separate tool |
+
+If M3 is not ready for the freeze, RM stays as boot-time code that is never called after bring-up, and the paper says so. The other milestones do not wait for it. Scenes and final tables come after M5.
+
 ## 0. Performance focus (quote 41, 2026-11-01)
 
 The operator's current goal: **the best performance, with a significant
@@ -171,8 +205,7 @@ outside it. The generic engine has captured prefill shapes only and no prefix op
 dispatch would give at most about 1.55x at B1 and 1.9x at B16. The first fusion recovered 56% of the linear estimate (28 launches, 0.02068 ms, 1.39% at B16), cuBLAS is closed source, and source fusion stays available to Linux, so decode alone is unlikely to reach 2x. Padding is cheap below B16, since B4 to B16 adds 8% to a step, so extra buckets replace exact batch.
 In order of expected payoff: (1) many models where most are idle, since on Linux a model's unit of lifetime is a process and a CUDA context, while here it is an Image: parked cost, how many can park, activation and
 cold start; (2) complete requests under load and short requests, with one asynchronous owner that uses the GPU's step time for HTTP, tokenizing and TCP; (3) whole-program work on the captured stream; (4) host
-CPU and RAM per GPU; (5) offload, where 2.4 MB of disk per request means the storage path will not decide it, and the realistic results are parity and the capacity question. We expect the layer ablation
-to credit most of this to removing the process, CUDA context, Python and libcuda, and little to ring 0 itself; that is what it is there to test.
+CPU and RAM per GPU; (5) offload, where 2.4 MB of disk per request means the storage path will not decide it, and the realistic results are parity and the capacity question. Quote 98 puts all of these after the design exists.
 
 **The claim to show (quote 84): adding abstractions on top of an unchanged OS and vendor stack is hard.** For each capability, build or
 cite the best on-top version and record what it needed, what it still pays and what stopped it, and which part would have to change:
@@ -186,11 +219,10 @@ slower there and stock can use the same setting; vLLM and TensorRT-LLM to be add
 production systems (quote 90). The same kernels and Rust service on Linux is our own construction and already contains much of the project's work, so it is an
 attribution column at milestones and not what users run. That the service runs unchanged on Linux also means it uses nothing only ModelOS has and cannot
 show what ModelOS adds, so the server built next assumes ModelOS and need not port. A result counts as a contribution
-only if it is measured end to end against the best production baseline, that baseline cannot get it by a setting or a rewrite of its own layer, it follows
-from a design reason that can be stated, and it holds beyond one model and shape. Kernel flags, a Python-to-Rust rewrite and fixes to our own regressions
-do not count on their own.
+when it is measured end to end against the best production baseline, follows from a design reason that can be stated, and holds beyond one model and shape.
+A rewrite counts as our system (quote 97), and what Rust gained is not separated from what the OS gained.
 
-**How to show necessity (quote 82).** "Impossible on Linux" is probably not provable: tinygrad's PCI backend drives NVIDIA GPUs from
+**How to show necessity (quote 82).** The measured ablation in this paragraph is no longer required work (quote 97); the argument is by construction, from what the target OS removed. "Impossible on Linux" is probably not provable: tinygrad's PCI backend drives NVIDIA GPUs from
 user space. So measure attribution. One Image on four layers: Linux with libcuda; Linux without libcuda through RM ioctls; the
 same, tuned with isolated cores and pinned huge pages; ModelOS. The first gap is what going below libcuda buys, and only the last
 is an OS result. Then state, per benefit, what Linux would have to change and whether that is closed code, a driver ABI or
@@ -703,11 +735,12 @@ required model semantics. Ancillary prefill/backward kernels may remain separate
 
 ## 8. GPU bring-up by record/replay and kexec
 
-**Status (2026-11-05).** L1 capture and restore is the serving path. L2 and kexec
-(K1, K2) are history: plan version 2 dropped kernel replacement, and their results
-stay under `results/archive/experiments/gpu-kexec/`, failures included. They reopen
-only by a recorded coordinator decision. Later text that leans on them, such as
-section 9.2 and D2, describes that earlier work.
+**Status (2026-11-05).** L1 capture and restore is the serving path today. L2's goal,
+bring-up without RM, is reopened by quotes 96 to 99 as milestone M3 of the Target OS,
+as replay at fixed physical addresses and not as pruning RM. Kexec (K1, K2) stays
+history: its results stay under `results/archive/experiments/gpu-kexec/`, failures
+included, and later text that leans on it, such as section 9.2 and D2, describes that
+earlier work.
 
 ### 8.1 Common contract
 
