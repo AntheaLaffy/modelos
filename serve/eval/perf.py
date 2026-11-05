@@ -1,0 +1,145 @@
+"""Plan-shaped benchmark adapter; all guests use guest.py and the job runner."""
+
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import time
+import urllib.request
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from serve.eval.guest import launch, client_affinity, vendor, STOP
+from serve.eval.result import digest, save
+
+
+def execute(job, inputs):
+    """Take the GPU lock outside the disposable benchmark child, as for gates."""
+    command = [
+        "flock",
+        "/workspaces/gpu.lock",
+        sys.executable,
+        str(Path(__file__).resolve()),
+        str(job),
+    ]
+    with subprocess.Popen(command) as child:
+        try:
+            code = child.wait()
+        except BaseException:
+            child.terminate()
+            child.wait(timeout=10)
+            raise
+    result = json.loads((job / "perf-done.json").read_text())
+    if code or not result["pass_"]:
+        raise RuntimeError(result.get("error", "performance adapter failed"))
+    return result
+
+
+def guest(job):
+    inputs = json.loads((job / "inputs.json").read_text())
+    cfg = inputs["perf"]
+    result = dict(pass_=False, diagnostic=True)
+    child = None
+    try:
+        for artifact in cfg["artifacts"]:
+            if digest(artifact["path"]) != artifact["sha256"]:
+                raise ValueError("Perf input changed: " + artifact["path"])
+        for key in [
+            "engine",
+            "python",
+            "corpus",
+            "long_corpus",
+            "open_rates",
+            "open_duration",
+            "oracle_provenance",
+        ]:
+            if key not in cfg:
+                raise ValueError("Missing perf manifest field: " + key)
+        if cfg["engine"] == "modelos" and not cfg.get("reference_corpus"):
+            raise ValueError("ModelOS perf requires own original-worker reference_corpus")
+        config = dict(cfg, open_repeats=3, closed_repeats=5)
+        save(job / "job.json", config)
+        # Start the exact same upstream one_batch_server client before boot;
+        # a missing pinned Python/engine package fails instead of hanging a VM.
+        client = Path(__file__).with_name("perf_client.py")
+        with (job / "client.log").open("w") as log:
+            child = subprocess.Popen(
+                [cfg["python"], str(client), str(job)],
+                stdout=log,
+                stderr=subprocess.STDOUT,
+                env=dict(os.environ, MODELOS_GATE_LIBRARY=str(job / "libmodelos_gate.so")),
+            )
+            deadline = time.monotonic() + 120
+            while not (job / "client-ready.json").exists():
+                if child.poll() is not None or time.monotonic() > deadline:
+                    raise RuntimeError("Pinned client failed initialization; see client.log")
+                time.sleep(0.1)
+            payload = cfg.get("payload") or [
+                "qemu-system-x86_64",
+                "-kernel",
+                str(job / "bzImage"),
+                "-append",
+                "nokaslr",
+            ]
+            disk = Path(cfg.get("disk", inputs["build"]["disk"]))
+            with launch(
+                payload,
+                job / "guest",
+                profile=cfg.get("profile", "small"),
+                timing_disk=disk,
+                lock_held=True,
+            ) as vm:
+                opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+                base = f"http://{vm.host}:8000"
+                deadline = time.monotonic() + 600
+                while True:
+                    try:
+                        with opener.open(base + "/v1/models", timeout=2) as reply:
+                            model = json.load(reply)["data"][0]["id"]
+                        break
+                    except OSError:
+                        if vm.poll() is not None or time.monotonic() > deadline:
+                            raise RuntimeError(
+                                "Perf HTTP readiness failed; see guest/eval-boot.log"
+                            )
+                        time.sleep(0.2)
+                vm.verify()
+                save(
+                    job / "client-start.json",
+                    dict(
+                        base=base,
+                        served_model=model,
+                        qemu_pids=[vm.pid, *map(int, vm.record["vhost_threads"])],
+                        launcher=str(vm.run_dir / "launcher.json"),
+                    ),
+                )
+                with client_affinity():
+                    while child.poll() is None:
+                        if vm.poll() is not None:
+                            raise RuntimeError("Guest exited during perf requests")
+                        time.sleep(0.1)
+                measured = json.loads((job / "client-done.json").read_text())
+                if child.returncode or not measured["pass_"]:
+                    raise RuntimeError(measured.get("error", "Benchmark client failed"))
+                result.update(measured)
+    except BaseException as error:
+        result["error"] = repr(error)
+    finally:
+        if child is not None and child.poll() is None:
+            child.terminate()
+            try:
+                child.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                child.kill()
+                child.wait()
+        result["vendor_after"] = hex(vendor())
+        if result["vendor_after"] == "0xffff":
+            STOP.write_text("ModelOS real vendor ffff; last guest " + str(job) + "\n")
+        save(job / "perf-done.json", result)
+    return 0 if result["pass_"] else 1
+
+
+if __name__ == "__main__":
+    # The public entry point is ./modelos test perf; this is its flock child.
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+    raise SystemExit(guest(Path(sys.argv[1])))
