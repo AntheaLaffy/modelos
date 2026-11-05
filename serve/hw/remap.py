@@ -33,8 +33,11 @@ def guest(job,kind):
    if kind=='native':vm.verify();raw=text
    else:
     assert json.loads((root/'complete.json').read_text())['cuda_exit']==0,'CUDA probe failed'
-    result['cuda']=json.loads((root/'cuda-remap.json').read_text());raw=(root/'rm.log').read_text()
+    raw=(root/'rm.log').read_text()
+    if not(job/'owner-only').exists():result['cuda']=json.loads((root/'cuda-remap.json').read_text())
    result['rm']=rows(raw);result['pass_']=sum(r['stage']=='complete'for r in result['rm'])==3
+   if(job/'owner-only').exists():
+    owner=next(line for line in raw.splitlines()if line.startswith('HW_REMAP_OWNER '));result['owner']=dict(part.split('=',1)for part in owner.split()[1:]);result['pass_']=result['owner']['status']=='0'
  except BaseException as e:result['error']=repr(e)
  finally:
   result['faults']=[line for line in text.splitlines()if'Xid ('in line or'Graphics Exception'in line]
@@ -69,12 +72,13 @@ PY
 def run(job,resume=None):
  result=dict(pass_=False,start=time.time(),diagnostic=True,boundary='quiescent scratch GPU VA alias replacement, API-return timing; no model/throughput; shared small profile, no host changes')
  try:
-  deadline=time.monotonic()+600
-  while not(BUILD/'done.json').exists():
+  owner_only=(job/'owner-only').exists();deadline=time.monotonic()+600
+  if owner_only:result['boundary']='read-only GPU_GET_INFO_V2 split-VA owner query on stock Linux; no mappings, model, kernels or throughput'
+  while not owner_only and not(BUILD/'done.json').exists():
    if time.monotonic()>deadline:raise TimeoutError('CPU-only private audit link')
    time.sleep(.2)
-  assert json.loads((BUILD/'done.json').read_text())['pass_'],'Private audit build failed'
-  kinds=['linux','native']
+  if not owner_only:assert json.loads((BUILD/'done.json').read_text())['pass_'],'Private audit build failed'
+  kinds=['linux']if owner_only else['linux','native']
   if resume:
    previous=json.loads((resume/'done.json').read_text());assert previous['linux']['pass_']
    result['linux']=previous['linux'];result['linux_reused_from']=str(resume);kinds=['native']
@@ -91,8 +95,9 @@ def run(job,resume=None):
  except BaseException as e:result['error']=repr(e)
  finally:result['end']=time.time();save(job/'done.json',result)
 
-def submit(job,resume=None):
+def submit(job,resume=None,owner_only=False):
  assert job.resolve().is_relative_to(BASE);job.mkdir(exist_ok=False)
+ if owner_only:(job/'owner-only').touch()
  with(BASE/'queue.lock').open('a')as lock:
   fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB);source=job/'source';source.mkdir()
   archive=subprocess.Popen(['git','archive','HEAD','serve'],cwd=REPO,stdout=subprocess.PIPE);subprocess.run(['tar','-xf','-','-C',str(source)],stdin=archive.stdout,check=True);archive.stdout.close();assert archive.wait()==0
@@ -103,9 +108,9 @@ def submit(job,resume=None):
  export LD_LIBRARY_PATH=/usr/lib HW_RUN={linux}
  touch {linux}/ready
  while [ ! -f {linux}/go ]; do sleep 0.05; done
- {linux}/rm-probe > {linux}/rm.log 2>&1
+ {linux}/rm-probe {'--owner-only'if owner_only else''} > {linux}/rm.log 2>&1
  rm_rc=$?
- /usr/bin/python3 {source}/serve/hw/remap-cuda.py > {linux}/cuda.log 2>&1
+ {'true'if owner_only else'/usr/bin/python3 '+str(source)+'/serve/hw/remap-cuda.py'} > {linux}/cuda.log 2>&1
  cuda_rc=$?
  printf '{{"rm_exit":%d,"cuda_exit":%d}}\\n' "$rm_rc" "$cuda_rc" > {linux}/complete.json
  '''
@@ -116,7 +121,7 @@ def submit(job,resume=None):
    child=subprocess.Popen(command,stdout=log,stderr=subprocess.STDOUT,stdin=subprocess.DEVNULL,start_new_session=True,pass_fds=(lock.fileno(),))
   save(job/'queued.json',dict(pid=child.pid,marker=str(job/'done.json')));print(job/'done.json')
 if __name__=='__main__':
- p=argparse.ArgumentParser();p.add_argument('action',choices=['submit','run','guest']);p.add_argument('job',type=Path);p.add_argument('--kind',choices=['linux','native']);p.add_argument('--resume-linux-job',type=Path);a=p.parse_args()
- if a.action=='submit':submit(a.job,a.resume_linux_job)
+ p=argparse.ArgumentParser();p.add_argument('action',choices=['submit','run','guest']);p.add_argument('job',type=Path);p.add_argument('--kind',choices=['linux','native']);p.add_argument('--resume-linux-job',type=Path);p.add_argument('--owner-only',action='store_true');a=p.parse_args()
+ if a.action=='submit':submit(a.job,a.resume_linux_job,a.owner_only)
  elif a.action=='run':run(a.job,a.resume_linux_job)
  else:guest(a.job,a.kind)
