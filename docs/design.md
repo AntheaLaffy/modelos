@@ -128,12 +128,28 @@ capture and Linux rebuilds graphs, so the fair control is Linux restoring a chec
 CRIU on the live control takes 22.03 s ([table](gpu-serve/CHECKPOINT.md)), against 9.88 s for ModelOS after RM
 startup work, 2.2x. Both include QEMU, 3.94 s of the ModelOS total, which a bare-metal ModelOS would not pay. The
 two restore different representations, so this is the strongest OS candidate so far, not yet an isolated OS result.
+**Prior art changes the claim** ([audit](research/2026-11-closest-work.md)). GPUReplay (ASPLOS 2022) already records with the full
+stack, removes it and replays with new inputs in kernel and bare-metal variants, for startup and memory; on integrated GPUs,
+with synchronous single jobs and a fixed job sequence, and it names discrete GPUs as future work. Gdev (ATC 2012) ran a
+kernel-space NVIDIA runtime, tinygrad's PCI backend and libmc drive NVIDIA GPUs without libcuda from user space, and a 2026
+preprint captures closed-driver command streams. So capture-and-remove and no-libcuda are not new in themselves. What can be
+new: a modern production engine on a discrete GPU with GSP, with asynchronous multi-stream graphs, autoregressive feedback,
+batch buckets, continuous admission, hybrid CPU and GPU execution and dynamic resource ownership, measured against raw
+user-space drivers, checkpoint and sleep controls. Modal (5 s against 45 s) and vLLM sleep level 2 (0.85 s, same model on an
+A100) also mean the Linux startup baseline is stronger than the 22.03 s control, so the cold-start gap is not settled.
+
+Capacity (`d700874`, 32768 MiB, RM initialized, before the first model allocation): ModelOS has 30.99 GiB, lean stock Linux
+1.08 GiB less, and allocatable VRAM is equal at 32202.06 MiB, so Linux's refusal at 27.69 GiB may be a configuration
+limit. First ModelOS offload numbers: 2.445 and 2.467 tok/s at 128/128 C1 and C4, about 98% below Linux, serial with no MTP.
+
 **Paper priorities (quote 76).** In order: the offload scene on ModelOS at the one boundary; capacity, since Strata on
 Linux rejects UD-Q3_K_XL at 32 GiB by 1.71 GiB and an OS with no user mode may have that memory to give; the same Image
 restored from user space on stock Linux without libcuda, which is the control that isolates the OS for cold start; vLLM and
 TensorRT-LLM at the one boundary; capture generality across engines and model sizes; and multi-model activation from
 disk and RAM, with a workload that exceeds VRAM (quote 77). Warm decode tuning, more ring-0 trials and kernel handoff
-are not priorities.
+are not priorities. Other scenes under test (quote 79): what a parked model costs while idle and how many fit; short requests
+at a high rate, where the share outside the GPU is largest; and sharing KV through GPU page tables as a fork of a
+conversation, which needs a privilege only the OS has. Unified memory on DGX Spark is a later scene.
 
 Open-loop tails ([table](gpu-serve/TAILS.md)) show ModelOS ahead on
 TTFT P50 by 2 to 3 ms and on SLO goodput by 3% to 9%, but that table has about 100 exact mismatches per side
