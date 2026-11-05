@@ -21,6 +21,7 @@ using the shared small launcher (8 pinned vCPUs,32768MiB,tap/vhost).
 | First GR fault, unbuffered diagnostic | VA0x120357000,instance0x7e6a99000,INFO0x80100500 | VALID1,PDE fault,virtual read;fault ring disabled only for diagnosis |
 | Physical surface CPU writes | 322 records,490552B;identical pair | Actual CPU transfer/PTE inputs,not VRAM observations |
 | Fault root after surface replay | Matches native through boundary129 | Same physical0x7e6aa1000;firstGR still faults |
+| Fault after physical directory writes | Five directory levels present;type2 PTE fault | Unbuffered diagnostic,VA0x120357000 |
 | GPU after failed consumer | Vendor0x10de;fresh CUDA health passes | No host recovery requested |
 
 The current producer pair is /workspaces/hw/m3-capture-r5. Firmware, raw tapes,
@@ -154,6 +155,12 @@ still faults and144 replies are verified. The PRAMIN writer now flushes via
 an actual PRAMIN read, per `kbusFlushSingle_GV100`; reading the selector alone
 does not flush redirected FB writes. The next diagnostic keeps the valid
 unbuffered fault path to inspect which lower directory still differs.
+That inspection found all five directory levels populated and changed the
+fault from type0 PDE to type2 PTE. Leaf mapping uses the separate
+`virt_mem_allocator_gm107.c` RmAperture callback. Its CPU PTE input is now
+recorded before EndTransfer, alongside directory fills. The native probe
+also reads the selected small-PTE page at0x7e6705000, and the failure walker
+reports both big/small leaf entries. No token or cubin success is claimed.
 
 Class0xce97 consumed its request (TX head/tail173) but did not reply; neither
 mapped CPU stores nor an invalidate fence resolved it. Omitting its internal

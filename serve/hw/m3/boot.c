@@ -98,6 +98,18 @@ static void fault_walk(void)
    if(table_read(slot,aperture,&entry))break;
    pr_err("M3_BOOT_TABLE root=%u level=%u slot=%llx aperture=%u entry=%016llx\n",root,level,slot,aperture,entry);
    if(entry&1)break;
+   if(level==4){
+    u64 small;
+    for(unsigned which=0;which<2;which++){
+     u64 directory=entry,leaf,leaf_slot;u32 ap;
+     if(which){if(table_read(slot+8,aperture,&small))break;directory=small;}
+     ap=(directory>>1)&3;if(!ap)continue;
+     leaf_slot=(directory&(which?0x000ffffffffff000ULL:0x000fffffffffff00ULL))+((va>>(which?12:16))&(which?511:31))*8;
+     if(table_read(leaf_slot,ap,&leaf))continue;
+     pr_err("M3_BOOT_LEAF root=%u page_shift=%u directory=%016llx slot=%llx aperture=%u entry=%016llx\n",root,which?12:16,directory,leaf_slot,ap,leaf);
+    }
+    break;
+   }
    aperture=(entry>>1)&3;if(!aperture)break;
    pa=entry&(level==4?0x000fffffffffff00ULL:0x000ffffffffff000ULL);
   }

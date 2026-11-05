@@ -149,4 +149,12 @@ extern void modelos_m3_surface_write(void *, unsigned long long, const void *, u
                              transferFlags);''';assert s.count(anchor)==1
   s=s.replace(anchor,'''        modelos_m3_surface_write(pMemDesc[j], dest.offset, pEntries, sizeOfEntries);
 '''+anchor);p.write_text(s)
+ p=nv/'src/nvidia/src/kernel/gpu/mem_mgr/arch/maxwell/virt_mem_allocator_gm107.c';s=p.read_text()
+ if 'M3 leaf PTE mapping inputs'not in s:
+  s='''/* M3 leaf PTE mapping inputs, distinct from directory fills. */
+extern void modelos_m3_surface_write(void *, unsigned long long, const void *, unsigned long long);
+'''+s
+  anchor='''    memmgrMemEndTransfer(pMemoryManager, &surf, sizeOfEntries, transferFlags);''';assert s.count(anchor)==1
+  s=s.replace(anchor,'''    modelos_m3_surface_write(pMemDesc, surf.offset, pIter->pMap, sizeOfEntries);
+'''+anchor);p.write_text(s)
 if __name__=='__main__':extend(Path('/workspaces/hw/m3/linux'),Path('/workspaces/hw/m3/driver'))

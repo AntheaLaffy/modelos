@@ -247,6 +247,9 @@ void modelos_m3_snapshot_new_inputs(void)
    for(unsigned off=0;off<4096;off+=4)*(u32 *)(vram_observation+off)=readl(bar+0x700000+(pa&65535)+off);
    l2_record(30,pa,vram_observation,sizeof(vram_observation));
   }
+  writel(0x7e670,bar+0x10fd40);readl(bar+0x10fd40);
+  for(unsigned off=0;off<4096;off+=4)*(u32 *)(vram_observation+off)=readl(bar+0x705000+off);
+  l2_record(30,0x7e6705000ULL,vram_observation,sizeof(vram_observation));
   writel(saved,bar+0x10fd40);readl(bar+0x10fd40);
  }
 }
