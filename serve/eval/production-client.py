@@ -31,13 +31,18 @@ try:
   original,ids=measure(base,group,input_len,output_len,job/'reference-harness.jsonl',f'original-worker-{shape}-B{batch}',**options)
   expected=[dict(c,output_text=text,**({'output_ids':tokens}if tokens is not None else{}))for c,tokens,text in zip(group,ids,original['output_texts'])]
   measured,output=measure(base,expected,input_len,output_len,job/'closed-harness.jsonl',f'production-{shape}-B{batch}',**options)
+  # Keep the failed gate reviewable outside Git, without selecting responses.
+  with(job/'closed-gates.jsonl').open('a')as gates:
+   for c,tokens,text in zip(expected,output,measured['output_texts']):
+    gates.write(json.dumps(dict(shape=shape,batch=batch,case_id=c.get('case_id'),expected_ids=c.get('output_ids'),actual_ids=tokens,expected_text=c['output_text'],actual_text=text),separators=(',',':'))+'\n')
   row=dict(batch=batch,input_tokens=input_len,output_tokens=output_len,latency_s=measured['latency'],output_tokens_per_second=batch*output_len/measured['latency'],qualified=measured['token_ids_available']and measured['exact_streams']==batch,token_gate=f'{sum(sum(a==b for a,b in zip(t,c["output_ids"]))for t,c in zip(output,expected)if t is not None)}/{batch*output_len}'if measured['token_ids_available']else'unavailable',exact_streams=measured['exact_streams'])
   result['closed_loops'].append(row)
   if shape=='128/128'and batch==1:result['closed_loop']=row
   save(job/'client-progress.json',result)
  # Independent original production endpoint vectors. The same rule is used
  # for every engine, with no response-based selection of a stable subset.
- reference_cases=max(256,math.ceil(cfg.get('open_rate',32)*max(cfg.get('open_duration',2),cfg.get('warmup_duration',5))*1.2)+32)
+ rates=cfg.get('open_rates')or[cfg.get('open_rate',32)]
+ reference_cases=max(256,math.ceil(max(rates)*max(cfg.get('open_duration',2),cfg.get('warmup_duration',5))*1.2)+32)
  with(job/'reference-corpus.jsonl').open('w')as dest:
   for shape in ['128/128','64/1','512/1','1024/1']:
    cases=pools[shape][:reference_cases];input_len,output_len=map(int,shape.split('/'))
@@ -53,13 +58,15 @@ try:
   config=dict(config,output=str(job/(name+'.json')),raw_output=str(job/(name+'.jsonl')));path=job/(name+'-config.json');save(path,config)
   subprocess.run([str(job/'loadgen'),str(path)],check=True)
   return json.loads(Path(config['output']).read_text())
- result['stage']='representative untimed workload warmup';save(job/'client-progress.json',result)
- flush();trace(dict(load,duration_s=cfg.get('warmup_duration',5)),'open-warmup')
- for repeat in range(cfg.get('open_repeats',3)):
-  flush();result['stage']='compiled open-loop production diagnostic';save(job/'client-progress.json',result)
-  row=trace(dict(load,seed=load['seed']+repeat),f'open-{repeat}');result['open_loops'].append(row)
-  if repeat==0:result['open_loop']=row
-  save(job/'client-progress.json',result)
+ for rate in rates:
+  load['rate']=rate
+  result['stage']=f'representative untimed workload warmup at {rate} requests/s';save(job/'client-progress.json',result)
+  flush();trace(dict(load,duration_s=cfg.get('warmup_duration',5)),f'open-{rate}-warmup')
+  for repeat in range(cfg.get('open_repeats',3)):
+   flush();result['stage']=f'compiled open-loop production diagnostic at {rate} requests/s';save(job/'client-progress.json',result)
+   row=trace(dict(load,seed=load['seed']+repeat),f'open-{rate}-{repeat}');result['open_loops'].append(row)
+   if 'open_loop'not in result:result['open_loop']=row
+   save(job/'client-progress.json',result)
  result['qualified']=all(r['qualified']for r in result['closed_loops'])and all(r['dispatch_qualified']and r['per_token_sse_qualified']for r in result['open_loops'])
  result['pass_']=True
 except BaseException as e:result.update(error=repr(e),traceback=traceback.format_exc())

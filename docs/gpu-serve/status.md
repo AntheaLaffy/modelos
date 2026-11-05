@@ -3,11 +3,22 @@
 Plan-v2 production diagnostics now use the shared launcher: eight pinned
 P-core vCPUs, 32 GiB, tap/vhost-net, default clocks. They are not quiet-host
 final results. Qwen3-0.6B BF16, warm text HTTP/SSE TCP including server
-tokenization/detokenization, complete 128/128 request:
+tokenization/detokenization. Output tokens / complete request latency; one
+diagnostic sample per cell, not final five-run interleaving:
 
-| Production engine | Batch | Output tok/s | Complete latency ms | Exact token gate | Samples |
-|---|---:|---:|---:|---:|---:|
-| Stock SGLang 0.5.23, graph limit 64 | 1 | 701.58 | 182.45 | 128/128 | 1 diagnostic |
+| Production engine | Shape | Output tok/s | Complete latency ms | Exact token gate |
+|---|---|---:|---:|---:|
+| Stock SGLang 0.5.23, graph limit 64 | 128/128 B1 | 701.58 | 182.45 | 128/128 |
+| vLLM 0.32.0 | 128/128 B1 | 609.63 | 209.96 | 128/128 |
+| vLLM 0.32.0 | 128/128 B4 | 2123.24 | 241.14 | 350/512 **unqualified** |
+| vLLM 0.32.0 | 128/128 B16 | 6344.79 | 322.78 | 1489/2048 **unqualified** |
+| vLLM 0.32.0 | 128/128 B32 | 12895.92 | 317.62 | 3870/4096 **unqualified** |
+| vLLM 0.32.0 | 128/128 B64 | 21643.47 | 378.50 | 7879/8192 **unqualified** |
+| vLLM 0.32.0 | 64/1 B1 | 202.31 | 4.94 | 1/1 |
+| vLLM 0.32.0 | 512/1 B1 | 117.56 | 8.51 | 1/1 |
+| vLLM 0.32.0 | 1024/1 B1 | 79.55 | 12.57 | 1/1 |
+| vLLM 0.32.0 | 2048/128 B1 | 535.93 | 238.84 | 128/128 |
+| vLLM 0.32.0 | 2048/128 B16 | 2477.63 | 826.60 | 2048/2048 |
 
 Stock SGLang automatically resolves prefill to `breakable` CUDA Graph; the
 128- and 8192-token prefills both execute through it. That production feature
@@ -16,6 +27,22 @@ is already enabled in this setup. The compiled Poisson client's initial
 stream counted, but its short trace follows a startup stall and is not a
 steady-state tail result. Representative untimed arrival warmup now precedes
 measured traces; no output-based corpus filtering is used.
+
+vLLM completes every closed stream, but B4 through B64 do not reproduce all
+original-worker tokens on the repeated identical logical batch; no cause is yet
+established. These rows do not settle a qualified throughput comparison. No
+cases are removed. Its three short 2-second Poisson traces at 32 offered
+requests/s complete 209/209 requests with 121 exact-stream mismatches. Dispatch
+P99.9 is 2.96–6.07 us, but one trace coalesces tokens in 11 streams, so these are
+not qualified per-token tail rows or a saturation result. Longer traces at
+several rates use an independent representative warmup at each rate.
+
+TensorRT-LLM 1.2.1 is blocked at the prescribed measurement boundary: its default
+`trtllm-serve` PyTorchLLM has no public prefix-cache reset route; the exposed
+`/release_memory` and `/resume_memory` routes require AsyncLLM and enabled sleep.
+Those are not the default backend and are not silently substituted. With
+`detokenize=true`, its completion response also omits token IDs, preventing the
+exact original-worker token gate. No qualified TRT result is claimed.
 
 Installed vLLM 0.32.0 uses Torch 2.13.0, and TensorRT-LLM 1.2.1 uses Torch
 2.9.1+cu130. Their declared dependencies differ from the plan's common Torch
