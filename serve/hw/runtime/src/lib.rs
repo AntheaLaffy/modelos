@@ -246,7 +246,7 @@ impl<const TABLES: usize> PageTables<TABLES> {
                 // VER3: PITCH,regular RW/atomic,cached ACE,VID aperture,valid.
                 // PTE VID aperture is0;PDE VID aperture is1. Do not reuse
                 // the directory encoding here (PTE aperture1 means PEER).
-                hw.write(slot, object.location.address + off | 1)?;
+                hw.write(slot, (object.location.address + off) | 1)?;
             }
             hw.flush()?;
             hw.invalidate(self.root)
@@ -334,6 +334,31 @@ impl<F> PendingMap<F> {
             Ok(false) => Err((Error::Busy, self)),
             Err(e) => Err((e, self)),
         }
+    }
+}
+
+#[must_use = "Do not release the model object until the MMU fence completes"]
+pub struct PendingUnmap<F> {
+    mapping: Mapping,
+    fence: F,
+}
+impl<F> PendingUnmap<F> {
+    pub fn finish<const O: usize, const R: usize, H: Hardware<Fence = F>>(
+        self,
+        memory: &mut ObjectMemory<O, R>,
+        hw: &mut H,
+    ) -> Result<(), (Error, Self)> {
+        match hw.completed(&self.fence) {
+            Ok(false) => return Err((Error::Busy, self)),
+            Err(e) => return Err((e, self)),
+            Ok(true) => (),
+        }
+        // This lease is the one acquired by map(); no caller can fabricate it.
+        assert!(
+            memory.unpin(self.mapping.lease).is_ok(),
+            "mapped lease invariant"
+        );
+        Ok(())
     }
 }
 
@@ -500,26 +525,5 @@ mod tests {
             .ok()
             .unwrap();
         m.free(id).unwrap();
-    }
-}
-#[must_use = "Do not release the model object until the MMU fence completes"]
-pub struct PendingUnmap<F> {
-    mapping: Mapping,
-    fence: F,
-}
-impl<F> PendingUnmap<F> {
-    pub fn finish<const O: usize, const R: usize, H: Hardware<Fence = F>>(
-        self,
-        memory: &mut ObjectMemory<O, R>,
-        hw: &mut H,
-    ) -> Result<(), (Error, Self)> {
-        match hw.completed(&self.fence) {
-            Ok(false) => return Err((Error::Busy, self)),
-            Err(e) => return Err((e, self)),
-            Ok(true) => (),
-        }
-        // This lease is the one acquired by map(); no caller can fabricate it.
-        assert!(memory.unpin(self.mapping.lease).is_ok(), "mapped lease invariant");
-        Ok(())
     }
 }

@@ -359,16 +359,12 @@ impl<E: Engine> Instance<E> {
             ..Accounting::default()
         };
         let b = image.bounds;
-        let host_slots = if b.request_host == 0 {
-            SLOTS as u64
-        } else {
-            (b.host - b.weights_host) / b.request_host
-        };
-        let device_slots = if b.request_device == 0 {
-            SLOTS as u64
-        } else {
-            (b.device - b.weights_device) / b.request_device
-        };
+        let host_slots = (b.host - b.weights_host)
+            .checked_div(b.request_host)
+            .unwrap_or(SLOTS as u64);
+        let device_slots = (b.device - b.weights_device)
+            .checked_div(b.request_device)
+            .unwrap_or(SLOTS as u64);
         let request_slots = (host_slots.min(device_slots) as usize)
             .min(b.max_batch.max(8))
             .min(SLOTS);
@@ -716,7 +712,7 @@ impl<E: Engine> Instance<E> {
         Ok(())
     }
     /// Roll back a serialized admission transaction before any advance/output.
-    pub(crate) fn withdraw_admission(&mut self, session: u64, h: Handle) -> Result<()> {
+    pub fn withdraw_admission(&mut self, session: u64, h: Handle) -> Result<()> {
         if self
             .flight
             .is_some_and(|f| self.batch[..f.count].iter().any(|w| w.handle == h))
