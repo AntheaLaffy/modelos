@@ -181,7 +181,12 @@ input addresses occur in the observed graph parameter buffers; there is no
 confirmed binding repair yet. The full-gated image is compiled for the next
 native text pair. The capture runner requires the full-gate declaration and
 matching actual token count; neither capture nor native outputs generate the
-independent reference.
+independent reference. The full-gated image still matches 0/24 B24 native
+text streams, with all first tokens wrong and the complete observed outputs
+unchanged from the earlier image. There is no B24 repair or qualified rate.
+The next diagnostic selects the adapter's existing device BAR output reads
+to distinguish GPU output from pinned-host DMA readback; production remains
+on captured DMA, with identical kernel/graph bytes and the unchanged full gate.
 
 The owner builds a fresh Step from the current batch and selects captured
 entry points for that round. B1 chunked execution passes its text gate; prefix cache, the full batch family and

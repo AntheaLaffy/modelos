@@ -25,7 +25,7 @@ def prepare_corpus(job):
  cfg.update(allow_repeated_prompts=True,diagnostic_repeat_rows=4096,corpus_unique_prompts=len({row['text']for row in rows}))
  save(job/'open-config.json',cfg)
 def execute(job):
- cfg=json.loads((job/'config.json').read_text());result=dict(pass_=False,diagnostic=True,variants=[]);client=None
+ cfg=json.loads((job/'config.json').read_text());result=dict(pass_=False,diagnostic=True,variants=[],output_readback='device BAR diagnostic'if cfg.get('bar_output')else'captured pinned-host DMA');client=None
  try:
   if cfg.get('source_oracle'):
    oracle_module().execute(job,[cfg['owner'],cfg['threaded']])
@@ -42,6 +42,7 @@ def execute(job):
      assert client.poll()is None,'Client initialization failed'
      assert time.monotonic()<deadline,'Client initialization timeout';time.sleep(.1)
     append='console=ttyS0,115200 earlyprintk=serial,ttyS0,115200 keep_bootcon printk.time=1 panic=-1 efi=noruntime ip=10.0.2.15::10.0.2.2:255.255.255.0:modelos:eth0:off '+f'memmap={b["reserved_bytes"]//1024}K$0x100000000 memmap={(b["text_asset_bytes"]+4095)//4096*4}K$0x{b["text_asset_phys"]:x}'
+    if cfg.get('bar_output'):append+=' modelos_generic_bar_output=1'
     payload=['qemu-system-x86_64','-kernel',str(image/'bzImage'),'-append',append,'-device',f'loader,file={image}/memory.bin,addr={b["data_phys"]},force-raw=on','-device',f'loader,file={b["text_asset"]},addr={b["text_asset_phys"]},force-raw=on']
     with Path('/workspaces/gpu.lock').open('a')as guard:
      fcntl.flock(guard,fcntl.LOCK_EX)
@@ -102,7 +103,7 @@ def submit(args):
    if args.source_oracle_profile=='chunk-b1':assert shapes==[[128,128,1],[512,128,1]],'B1 chunk oracle shape mismatch'
    else:assert args.closed_only and shapes and all(s in[[128,128,24],[128,128,48]]for s in shapes),'B24/B48 oracle needs its closed-only shape gate'
    oracle_module().prepare(job,args.source_oracle_profile)
-  save(job/'config.json',dict(threaded=str(args.control.resolve()),owner=str(args.image.resolve()),revision=revision,closed_shapes=shapes,source_oracle=args.source_oracle,closed_only=args.closed_only,text_reference=str(job/'text-reference.json')if args.text_reference else None))
+  save(job/'config.json',dict(threaded=str(args.control.resolve()),owner=str(args.image.resolve()),revision=revision,closed_shapes=shapes,source_oracle=args.source_oracle,closed_only=args.closed_only,text_reference=str(job/'text-reference.json')if args.text_reference else None,bar_output=args.bar_output))
   with(job/'job.log').open('w')as log:child=subprocess.Popen([PYTHON,str(source/'serve/eval/owner.py'),'run',str(job)],cwd=source,stdin=subprocess.DEVNULL,stdout=log,stderr=subprocess.STDOUT,start_new_session=True,pass_fds=(guard.fileno(),))
   save(job/'queued.json',dict(pid=child.pid,marker=str(job/'done.json')));print(job/'done.json')
 if __name__=='__main__':
@@ -115,6 +116,7 @@ if __name__=='__main__':
  q.add_argument('--source-oracle',action='store_true',help='Acquire complete original-worker vectors for the selected capability profile')
  q.add_argument('--source-oracle-profile',choices=['chunk-b1','buckets-24-48'],default='chunk-b1')
  q.add_argument('--closed-only',action='store_true',help='Partial bucket capability gate; no unsupported B1 idle/cancel or open-loop workload')
+ q.add_argument('--bar-output',action='store_true',help='Diagnostic only: existing device-output BAR readback, same captured GPU programs and token gate')
  q=sub.add_parser('run');q.add_argument('job',type=Path);args=p.parse_args()
  if args.action=='run':raise SystemExit(execute(args.job))
  try:submit(args)
