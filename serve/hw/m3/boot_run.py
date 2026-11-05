@@ -43,7 +43,7 @@ def run(job):
   # to finish a build and eventually create a marker. No GPU lock is held.
   BUILD.unlink(missing_ok=True)
   with(job/'build.log').open('wb')as log:
-   subprocess.run(['taskset','-c','20-23',sys.executable,str(HERE/'build_boot.py'),'--full'],stdout=log,stderr=subprocess.STDOUT,check=True,timeout=600)
+   subprocess.run(['taskset','-c','20-23',sys.executable,str(HERE/'build_boot.py'),'--full','--skip-3d-warmup'],stdout=log,stderr=subprocess.STDOUT,check=True,timeout=600)
   assert json.loads(BUILD.read_text())['pass_'],'No-RM CPU build failed'
   subprocess.run(['flock','/workspaces/gpu.lock',sys.executable,str(HERE/'boot_run.py'),'guest',str(job/'guest')],check=True)
   row=json.loads((job/'guest/done.json').read_text());r['guest']=row

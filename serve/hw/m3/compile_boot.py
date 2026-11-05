@@ -16,7 +16,7 @@ def records(path):
    s,t,a,k,n=H.unpack(h);assert s==serial+1;serial=s
    d=f.read(n);assert len(d)==n
    yield s,t,a,k,d
-def compile(tape,out,full=False,peer=None):
+def compile(tape,out,full=False,peer=None,skip_3d=False):
  out.parent.mkdir(parents=True,exist_ok=True);stats=collections.Counter();reads={};ops=0;pages={};booted=False;transport=False;clock={};store_index=0;changed_stores=set()
  if peer:
   left=[(a,d)for s,t,a,k,d in records(tape)if k==20];right=[(a,d)for s,t,a,k,d in records(peer)if k==20]
@@ -26,6 +26,16 @@ def compile(tape,out,full=False,peer=None):
    if a!=b:changed_stores.add(i)
  actual_frames=any(k==16 for s,t,a,k,d in records(tape))
  pci_cycles=any(k==17 for s,t,a,k,d in records(tape))
+ omitted=set();warmup_objects=set()
+ if skip_3d:
+  for s,t,a,k,d in records(tape):
+   if k!=16 or a!=0x25:continue
+   p=d[24:];function=struct.unpack_from('<I',p,12)[0];sequence=struct.unpack_from('<I',p,24)[0]
+   if function==0x67 and struct.unpack_from('<I',p,44)[0]==0xce97:
+    client,obj=struct.unpack_from('<I',p,32)[0],struct.unpack_from('<I',p,40)[0]
+    warmup_objects.add((client,obj));omitted.add(sequence)
+   elif function==0xa and(struct.unpack_from('<I',p,32)[0],struct.unpack_from('<I',p,40)[0])in warmup_objects:omitted.add(sequence)
+  assert len(omitted)==2,('expected exactly one optional 3D alloc/free pair',omitted)
  with out.open('wb')as f:
   def op(k,a=0,v=0,d=b''):
    nonlocal ops
@@ -68,6 +78,7 @@ def compile(tape,out,full=False,peer=None):
      op(3,pa+(va-base if va not in pages else 0),0,d[off:off+4096])
    elif k==16:
     assert len(d)%4096==0 and struct.unpack_from('<I',d)[0]==0x4d435450
+    if a==0x25 and struct.unpack_from('<I',d,24+24)[0]in omitted:continue
     op(10,a,0,d);transport=True
    elif k==17:
     bdf,width,value=struct.unpack('<3Q',d);op(11,a,width,struct.pack('<QQ',bdf,value))
@@ -82,11 +93,13 @@ def compile(tape,out,full=False,peer=None):
     store_index+=1
    elif not actual_frames and(k==9 or(full and k==1)):op(4,a,0,d);transport=True
    elif k==2 or(full and k==10):
+    if k==2 and struct.unpack_from('<I',d,24)[0]in omitted:continue
     op(5,a,0,d)
     if not full:break
   else:raise ValueError('No first GSP event')
   op(0)
  meta=dict(role='RM-free protocol diagnostic; not cubin checkpoint',full_protocol=full,
+           omitted_optional_3d_sequences=sorted(omitted),
            input_sha256=hashlib.sha256(tape.read_bytes()).hexdigest(),
            operations=ops,op_counts=stats,bytes=out.stat().st_size)
  out.with_suffix('.json').write_text(json.dumps(meta,indent=2)+'\n');return meta
