@@ -86,7 +86,7 @@ The thesis stays the design's section 3.2 until results say otherwise, with the 
 
 1. Problem: what LLM serving pays for the general-purpose stack, on complete requests and over a model's lifecycle.
 2. Why adding abstractions on top is hard (quote 84): for each capability, the best on-top system, what it still pays and what stops it.
-3. Design: the Target OS section of the design; Image, Instance, Request, Step; no processes, virtual memory, files, sockets or RM; GPU, CPU, disk and NIC under one mechanism.
+3. Design: the Target OS section of the design; the units of running a model, in training or inference, differ from processes and pages (quote 101): Image, Instance, Request, Job, Step, model objects; they change with load; no processes, virtual memory, files, sockets or RM; GPU, CPU, disk and NIC under one mechanism.
 4. Implementation: capture as the migration path, ring-0 service, residency path; disclosure of coding agents.
 5. Evaluation: Q1 complete requests against production; Q2 where time goes and what GPU time came back; Q3 lifecycle; Q4 offload at 32 GiB; Q5 generality; Q6 what remains: kernel text by subsystem, threads, allocators and interrupts while serving, against stock Linux.
 6. Related work: GPUReplay and record-replay as mechanism; Gdev, tinygrad, libmc; LithOS, PTask; Medusa, Prism, Aegaeon, vLLM sleep, CRIUgpu; Exokernel, Arrakis, IX, unikernels; ProbeLogits.
@@ -101,9 +101,9 @@ One figure or table per evaluation question, each from section 2's definitions.
 |---|---|---|
 | M1 | core, serve | `step.rs`, post and poll; one owner loop with HTTP and tokenizer inside; chunked prefill and prefix cache |
 | M2 | net | Polled NIC and an existing small TCP stack; `CONFIG_NET` off |
-| M3 | hw | GPU bring-up by replay at fixed physical addresses; GPU page tables from the Image; `nv-kernel.o` not linked |
-| M4 | trim | Fixed role loops from boot, static memory, Image from disk; scheduler, softirq, RCU, workqueues, timers, slab and buddy gone; `kernel/conformance.py` |
-| M5 | core | Offload and many models on the same engine, CPU and disk Ops on worker cores and polled queues |
+| M3 | hw | GPU bring-up by replay at fixed physical addresses; VRAM and GPU page tables managed by the OS at run time; `nv-kernel.o` not linked |
+| M4 | trim | Cores run Ops from boot and can change role, host memory as model objects, Image from disk; scheduler, softirq, RCU, workqueues, timers, slab and buddy gone; `kernel/conformance.py` |
+| M5 | core | Offload and many models on the same engine, CPU and move Ops on worker cores and polled queues; placement and core roles change with load |
 
 `gpu` and `multi` pause after their current jobs. If M3 is not ready for the freeze, RM stays as boot-time code never called afterwards, and the paper says so.
 
