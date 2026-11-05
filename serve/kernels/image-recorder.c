@@ -453,6 +453,26 @@ static void image_map_allocations(uint64_t seq)
  * the complete BAR snapshot path. No GPU program is generated or loaded. */
 static void image_dma_checkpoint(uint64_t seq)
 {
+    /* Capture GPU-written host fences before the observer submits any CUDA
+     * work. The ordinary full snapshot below is taken after its DMA copies.
+     * Keep both endpoints: observer work must not qualify a production fence. */
+    for(unsigned i=0;i<8192;i++)if(maps[i].p && maps[i].id<8193 &&
+        image_host_maps[maps[i].id] && (maps[i].prot&PROT_READ)){
+        struct mapping *m=&maps[i];unsigned device=0;
+        for(unsigned j=0;j<image_allocation_count;j++)if(image_allocations[j].active &&
+            image_allocations[j].memory==image_map_memory[m->id]){
+            struct image_allocation *a=&image_allocations[j];
+            device=a->cls!=0x3e && a->params.type!=13;break;
+        }
+        if(device)continue;
+        for(size_t offset=0;offset<m->size;offset+=4096){
+            unsigned n=m->size-offset<4096?m->size-offset:4096;unsigned char page[4096];
+            int status=probe_page(page,(char *)m->p+offset,n);
+            if(status)event(9,seq,(uintptr_t)m->p+offset,n,m->id,-1,status,NULL,0);
+            else event(43,seq,(uintptr_t)m->p+offset,m->id,offset,0,0,page,n);
+        }
+    }
+    memset(image_dma_bytes,0,sizeof(image_dma_bytes));
     typedef int (*range_fn)(uint64_t *,size_t *,uint64_t);
     typedef int (*copy_fn)(void *,uint64_t,size_t,void *);
     typedef int (*stream_create_fn)(void **,unsigned);
@@ -476,7 +496,6 @@ static void image_dma_checkpoint(uint64_t seq)
         flush_stores();event(39,next_seq(),0,0,0,0,0,NULL,0);image_auxiliary=0;
         if(status){event(37,seq,0,0,0,status,0,NULL,0);return;}
     }
-    memset(image_dma_bytes,0,sizeof(image_dma_bytes));
     uint64_t total=0,physical=0,allocations=0;
     for(unsigned i=0;i<image_allocation_count;i++){
         struct image_allocation *a=&image_allocations[i];

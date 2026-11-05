@@ -52,8 +52,10 @@ def graph_completions(image):
     """Observe GPU completion fields in copied QMDs, never rebuild their links.
 
     Match a GPU-written host counter across both captured prompts, excluding
-    timestamps and queue-front-end counters. The expected value is observed,
-    including reduction releases; it is not synthesized from a dependency DAG.
+    timestamps and queue-front-end counters. New captures bracket only engine
+    work: the before snapshot's final state and the after snapshot's host entry
+    state precede/follow it, excluding the checkpoint observer's CUDA copies.
+    The expected reduction result is observed, not synthesized from a DAG.
     """
     import importlib.util
     spec=importlib.util.spec_from_file_location('image_state',Path(__file__).with_name('image-state.py'))
@@ -94,7 +96,8 @@ def graph_completions(image):
                 for at in range(0,min(4096,mapping['bytes']-offset),128):
                     if offset+at+384>mapping['bytes']:break
                     # The same QMD-v5 release fields used by the existing L1 VM.
-                    if data[at+58]>>4!=5 or not data[at+232]&1:continue
+                    # clcec0qmd.h RELEASE_ENABLE(0), not CB0_VALID (bit 1856).
+                    if data[at+58]>>4!=5 or not data[at+36]&1:continue
                     tx,ty,tz=struct.unpack_from('<HHB',data,at+136)
                     if not tx or not ty or not tz or tx*ty*tz>1024:continue
                     lo,hi,payload=struct.unpack_from('<IIQ',data,at+60)
@@ -106,8 +109,8 @@ def graph_completions(image):
                     for a,b,c in pairs:
                         try:initial=state_reader.gpu_bytes(image,a,address,8)
                         except (AssertionError,StopIteration):initial=None
-                        value=state_reader.gpu_bytes(image,b,address,8)
-                        final=state_reader.gpu_bytes(image,c,address,8)
+                        value=state_reader.gpu_bytes(image,b,address,8,host_entry=True)
+                        final=state_reader.gpu_bytes(image,c,address,8,host_entry=True)
                         old=struct.unpack('<Q',initial)[0] if initial is not None else None
                         new=struct.unpack('<Q',value)[0]
                         if old==new or (old is not None and old>=2**32) or new>=2**32 or final!=value:break
@@ -261,7 +264,7 @@ def compile_streams(run):
                     for _,qmd,_ in decoder.find_qmd(bytes.fromhex(e['bytes']),any_geometry=True):
                         def bits(hi,lo):return (int.from_bytes(qmd,'little')>>lo)&((1<<(hi-lo+1))-1)
                         address=bits(511,480)|(bits(536,512)<<32)
-                        if bits(1856,1856) and address:
+                        if bits(288,288) and address:
                             launch['gpu_completions'].append(dict(va=address,value=bits(607,544),before=gpu_bytes(address,8).hex()))
                 configuration=False;work=False
                 bindings=bound.setdefault(handle,{})
@@ -309,7 +312,7 @@ def compile_streams(run):
                 end=label[:-6]+'after'if label.endswith('-before')else label.split('-g',1)[0]+'-sampled'
                 after=next(s for s in image['checkpoints']if s['label']==end)
                 initial=state_reader.gpu_bytes(image,before,address,8)
-                final=state_reader.gpu_bytes(image,after,address,8)
+                final=state_reader.gpu_bytes(image,after,address,8,host_entry=True)
                 old,new=struct.unpack('<Q',initial)[0],struct.unpack('<Q',final)[0]
                 assert old<2**32 and new<2**32,('Unqualified inline QMD release',phase,hex(address),old,new)
                 observations.append(dict(phase=label,va=address,before=initial.hex(),value=new))

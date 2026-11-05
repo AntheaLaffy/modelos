@@ -8,11 +8,12 @@ import struct
 MISSING = (1 << 64) - 1
 
 
-def gpu_bytes(image, state, address, count):
+def gpu_bytes(image, state, address, count, host_entry=False):
     """Read a named slot from captured bytes, with no CUDA or kernel knowledge."""
     mapping = next((m for m in state['gpu_mappings'] if m['va']<=address and address+count<=m['va']+m['bytes']), None)
     views = {int(k): v for k, v in image['cpu_mappings'].items()}
-    coverage = {c['mapping']: c for c in state['coverage']}
+    observed = state.get('host_entry', state['coverage']) if host_entry else state['coverage']
+    coverage = {c['mapping']: c for c in observed}
     if mapping:
         offset = mapping['offset'] + address-mapping['va']
         candidates = [identity for identity, view in views.items() if view.get('memory')==mapping['memory'] and view['bytes']>=offset+count and identity in coverage]
@@ -81,6 +82,7 @@ def compile_state(run, metadata_only=False):
     raw = run / ('events-' + pid + '.bin')
     maps, allocations, gpu_maps, snapshots, stores, gaps = {}, {}, {}, [], [], Counter()
     indices = {}
+    host_entry = {}
     reservations = {}
     imports, semaphore_pools = {}, {}
     active = None
@@ -101,6 +103,11 @@ def compile_state(run, metadata_only=False):
                 continue
             assert r['b'] in indices
             indices[r['b']][r['c']//4096] = 0 if kind == 19 else r['payload']
+        elif kind == 43 and not metadata_only:
+            identity=r['b']
+            if identity not in host_entry:
+                host_entry[identity]=array('Q',[MISSING])*((maps[identity]['bytes']+4095)//4096)
+            host_entry[identity][r['c']//4096]=r['payload']
         elif kind == 20:
             va, size, offset, client, memory, source, _ = struct.unpack('<QQQIIII', data)
             gpu_maps[(client, va)] = dict(va=va, bytes=size, offset=offset, client=client, memory=memory, source=source)
@@ -155,6 +162,7 @@ def compile_state(run, metadata_only=False):
             gaps['observation_error_%d' % r['error']] += 1
         elif kind == 7:
             active = data.decode()
+            host_entry = {}
         elif kind == 27:
             label = data.decode()
             if active == label and not metadata_only:
@@ -168,7 +176,13 @@ def compile_state(run, metadata_only=False):
                     with path.open('wb') as stream:
                         index.tofile(stream)
                     coverage.append(dict(mapping=identity, pages=len(index), missing=index.count(MISSING), zero=index.count(0), index=str(path)))
+                entry_coverage=[]
+                for identity,index in host_entry.items():
+                    path=directory/('host-entry-pages-%d.bin'%identity)
+                    with path.open('wb')as stream:index.tofile(stream)
+                    entry_coverage.append(dict(mapping=identity,pages=len(index),missing=index.count(MISSING),zero=index.count(0),index=str(path)))
                 snapshots.append(dict(label=active, seq=r['seq'], coverage=coverage,
+                                      **(dict(host_entry=entry_coverage)if host_entry else {}),
                                       allocations=list(allocations.values()), gpu_mappings=list(gpu_maps.values()),
                                       imports=list(imports.values()), semaphore_pools=list(semaphore_pools.values())))
     result = dict(format='modelos-live-metadata-v1' if metadata_only else 'modelos-gpu-state-v1', raw=str(raw),
