@@ -1,0 +1,30 @@
+/* SPDX-License-Identifier: MIT */
+#include "platform.h"
+#include "strata-storage.h"
+u64 role_linear_phys,role_table_phys,role_tokenizer_phys,role_tokenizer_bytes;
+const u8 *m3_boot_begin,*m3_boot_end;
+struct segment {u32 kind,reserved;u64 physical,bytes,sector;u32 crc32,pad;} __packed;
+struct arena {u64 physical,bytes;u32 kind,reserved;} __packed;
+static struct {u8 magic[8];u32 version,crc32,segments,arenas;struct segment segment[8];struct arena arena[6];u8 pad[24];} __packed __aligned(512) image;
+static u32 crc_table[256];
+static u32 crc32(const void *p,u64 bytes){const u8 *s=p;u32 c=~0U;while(bytes--)c=crc_table[(c^*s++)&255]^(c>>8);return ~c;}
+static struct {u64 start,end;} claims[14];static unsigned claim_count;
+static int claim(u64 p,u64 bytes){extern char _end[];if(!bytes||p<role_pa(_end)||p>=ROLE_DIRECT_LIMIT||bytes>ROLE_DIRECT_LIMIT-p||!role_ram_contains(p,bytes))return -EINVAL;for(unsigned i=0;i<claim_count;i++)if(p<claims[i].end&&claims[i].start<p+bytes)return -EINVAL;claims[claim_count++]=(typeof(claims[0])){p,p+bytes};return mos_role_memory_import(p,bytes,4);}
+int role_gpu_image_load(void){
+ static_assert(sizeof(image)==512);for(unsigned i=0;i<256;i++){u32 c=i;for(unsigned b=0;b<8;b++)c=(c>>1)^(0xedb88320U&-(c&1));crc_table[i]=c;}
+ struct mos_strata_disk *disk;int rc=mos_strata_disk_open("vda",&disk);if(rc)return rc;
+ rc=mos_strata_disk_read(disk,0,&image,512);if(rc)goto out;
+ u32 crc=image.crc32;image.crc32=0;if(memcmp(image.magic,"MOSGPU01",8)||image.version!=1||image.segments!=3||image.arenas!=4||crc32(&image,512)!=crc){rc=-EINVAL;goto out;}
+ for(unsigned i=0;i<image.arenas;i++){struct arena *a=&image.arena[i];if(a->reserved||claim(a->physical,a->bytes)){rc=-EINVAL;goto out;}if(a->kind==1)role_linear_phys=a->physical;else if(a->kind==2)role_table_phys=a->physical;else if(a->kind!=4){rc=-EINVAL;goto out;}}
+ if(!role_linear_phys||!role_table_phys){rc=-EINVAL;goto out;}
+ for(unsigned i=0;i<image.segments;i++){struct segment *s=&image.segment[i];if(s->reserved||s->pad||s->physical&511||!s->sector||claim(s->physical,ALIGN(s->bytes,512))){rc=-EINVAL;goto out;}}
+ for(unsigned i=0;i<image.segments;i++){
+  struct segment *s=&image.segment[i];u64 rounded=ALIGN(s->bytes,512);u64 begin=role_now_ns();
+  for(u64 off=0;off<rounded;){u32 n=min_t(u64,65536,rounded-off);struct mos_strata_disk_completion done;rc=mos_strata_disk_post(disk,1,s->sector+(off>>9),role_va(s->physical+off),n);if(rc)goto out;u64 deadline=role_now_ns()+5ULL*NSEC_PER_SEC;do{rc=mos_strata_disk_poll(disk,&done);if(rc)break;if(role_now_ns()>deadline){rc=-ETIMEDOUT;goto out;}role_pause();}while(1);if(rc<0)goto out;if(done.result){rc=done.result;goto out;}off+=n;}
+  if(crc32(role_va(s->physical),s->bytes)!=s->crc32){rc=-EIO;goto out;}
+  if(s->kind==1){role_tokenizer_phys=s->physical;role_tokenizer_bytes=s->bytes;}else if(s->kind==3){if(s->physical!=0x100000000ULL){rc=-EINVAL;goto out;}}else if(s->kind==4){m3_boot_begin=role_va(s->physical);m3_boot_end=m3_boot_begin+s->bytes;}else{rc=-EINVAL;goto out;}
+  pr_info("ROLE_GPU_DISK kind=%u bytes=%llu elapsed_ns=%llu crc32=pass\n",s->kind,s->bytes,role_now_ns()-begin);
+ }
+ rc=role_tokenizer_bytes&&m3_boot_begin?0:-EINVAL;
+out:mos_strata_disk_close(disk);return rc;
+}
