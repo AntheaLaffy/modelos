@@ -193,3 +193,31 @@ those guest pages are later free, so it is not called per-model live memory.
 These are resource-capacity checks, not distinct pretrained identities or
 models held at an SLO. ModelOS Image retention/capacity is the following
 milestone, before RAM DMA and Instance lifecycle integration per plan row 5.
+
+
+Parked Linux diagnostic: shared launcher, 32 GiB guest, alternating independent
+Qwen/Smol replicas. Each admitted prefix reactivates every model and passes its
+own original-worker 128/1 HTTP token/text gate. All three variants reached six
+parked engines. SGLang failed the seventh-prefix reactivation with a guest RAM
+OOM killing its first scheduler; vLLM levels 1/2 refused the seventh admission
+because free VRAM fell below the frozen .85 startup requirement. This is a
+configuration-dependent lifetime limit, not 32 GiB of model weights or an SLO
+capacity; no ModelOS capacity ratio is claimed.
+
+| Parked diagnostic at 6 engines, median per model | Qwen RSS/PSS GiB | Smol RSS/PSS GiB | VRAM Qwen/Smol MiB | Idle CPU cores Qwen/Smol | Processes per model |
+|---|---:|---:|---:|---:|---:|
+| sglang | 6.418/5.101 | 5.010/3.692 | 854.0/852.0 | 1.024/1.024 | 4 |
+| vllm1 | 6.148/5.154 | 4.208/3.213 | 778.0/776.0 | 0.014/0.016 | 3 |
+| vllm2 | 4.166/3.172 | 3.778/2.782 | 778.0/776.0 | 0.016/0.014 | 3 |
+
+CPU is a five-second idle observation. These SGLang flags retain its default
+idle loop; the CPU cost is engine policy, not an isolated OS cost. Each engine
+keeps one NVML-observed CUDA-owning process (exact context counts are not
+exported). Host QEMU RSS is 32.26 GiB for every variant, already present at
+baseline because the VFIO guest memory is resident; its idle CPU at six models
+is 6.072 cores for SGLang and .314 for both vLLM levels. Guest PSS, not summed
+RSS or host-envelope deltas, apportions shared library pages among engines.
+The next Image milestone retains independent opaque payload copies and
+activates them through two fixed production restore slots. Its native
+captured-prefix gate is weaker than the Linux text HTTP gate and is explicitly
+a diagnostic until the matched service path and Instance lifecycle exist.
