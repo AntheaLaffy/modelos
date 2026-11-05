@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# Rebuild CPU code while sharing immutable captured GPU payload and page indices.
+set -euo pipefail
+root=$1;original=$2
+repo=$(cd "$(dirname "$0")/../../.." && pwd)
+cache=/workspaces/serve/generic-build-cache
+exec 200>"$cache/build.lock"
+flock 200
+python3 - "$root" "$original" "$cache" <<'PY'
+import shutil,sys
+from pathlib import Path
+root,original,cache=map(Path,sys.argv[1:]);root.mkdir(exist_ok=False)
+for name in ['family.json','state-data.h','text-reference.json']:
+ if(original/name).exists():shutil.copyfile(original/name,root/name)
+for name,target in [('memory.bin',original/'memory.bin'),('capture',original/'capture'),('linux',cache/'linux'),('native',cache/'native')]:
+ (root/name).symlink_to(target.resolve())
+PY
+python3 "$repo/serve/gpu-l1/generic/install.py" "$root"
+src=$(readlink -f "$root/linux");out=$(readlink -f "$root/native");nv=/workspaces/src/nvidia-modelos
+flags=$(sh "$nv/kernel-open/conftest.sh" clang x86_64 "$src" "$out" build_cflags)
+flags+=" -I$out/drivers/modelos-nvidia -I$nv/kernel-open"
+make -C "$src" O="$out" LLVM=1 -j4 IGNORE_CC_MISMATCH=1 NV_CFLAGS_FROM_CONFTEST="$flags" bzImage vmlinux
+cp "$out/arch/x86/boot/bzImage" "$root/bzImage"

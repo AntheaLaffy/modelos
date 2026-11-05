@@ -8,13 +8,19 @@ static bool generic_ready;
 static bool generic_bar_output;
 static int __init generic_bar_arg(char *s){generic_bar_output=!strcmp(s,"1");return 1;}
 __setup("modelos_generic_bar_output=",generic_bar_arg);
+/* Unqualified grouping is opt-in; the original packet sequence is the control. */
+static unsigned generic_launch_mode;
+static int __init generic_launch_arg(char *s)
+{if(!strcmp(s,"original"))generic_launch_mode=0;else if(!strcmp(s,"resident"))generic_launch_mode=1;else if(!strcmp(s,"grouped"))generic_launch_mode=2;else return 0;return 1;}
+__setup("modelos_generic_launch=",generic_launch_arg);
+static bool generic_use_resident(const struct generic_program *p){return p->resident&&generic_launch_mode;}
 static unsigned generic_first;
 static const struct generic_program *generic_resident_program;
 /* One recorded CUDA whole-graph publication. Its immutable bytes stay at the
  * captured VAs; only bytes observed changing after execution are reset. */
 static u64 generic_prepare(const struct generic_program *p)
 {
- if(!p->resident)return 0;
+ if(!generic_use_resident(p))return 0;
  u64 start=state_profile.enabled?ktime_get_ns():0;
  if(generic_resident_program!=p){
   for(unsigned n=0;n<p->count;n++){
@@ -31,7 +37,7 @@ static u64 generic_prepare(const struct generic_program *p)
 }
 static void generic_update(const struct generic_program *p,unsigned n)
 {
- if(!p->resident)return;
+ if(!generic_use_resident(p))return;
  u64 start=state_profile.enabled?ktime_get_ns():0;
  const struct state_submission *submission=&state_submissions[generic_first+p->first+n];
  for(unsigned i=0;i<p->patches;i++){
@@ -145,13 +151,13 @@ static int generic_execute(unsigned phase,unsigned count,const struct mos_work *
   }
  }
  wmb();
- if(p->grouped){
+ if(p->grouped&&generic_launch_mode==2){
   for(unsigned i=0;i<p->count;i++)generic_update(p,i);
   NV_STATUS s=state_replay_group(&generic_context,generic_payload,&state_submissions[generic_first+p->first],p->count);
   if(s!=NV_OK)return -EIO;
  }else for(unsigned i=0;i<p->count;i++){
   generic_update(p,i);
-  NV_STATUS s=state_replay_prepared(&generic_context,generic_payload,&state_submissions[generic_first+p->first+i],!p->resident);
+  NV_STATUS s=state_replay_prepared(&generic_context,generic_payload,&state_submissions[generic_first+p->first+i],!generic_use_resident(p));
   if(s!=NV_OK){pr_err("GENERIC_PROGRAM_FAIL phase=%u batch=%u submission=%u status=%x\n",phase,p->batch,i,s);return -EIO;}
  }
  u64 elapsed=ktime_get_ns()-start+prepared;generic_calls[phase][p->batch]++;
