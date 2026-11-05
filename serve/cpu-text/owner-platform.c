@@ -1,9 +1,11 @@
 /* SPDX-License-Identifier: MIT */
-/* One owner calls the unchanged production text component directly. */
+/* One serialized production text component; the owner posts long encodes. */
 #include <linux/init.h>
 #include <linux/io.h>
 #include <linux/ktime.h>
 #include <linux/random.h>
+#include <linux/rcupdate.h>
+#include <linux/smp.h>
 #include <linux/vmalloc.h>
 #include <asm/fpu/api.h>
 #include <asm/irq_stack.h>
@@ -39,8 +41,33 @@ int mos_owner_text_init(void)
  void *asset=memremap(MODELOS_TEXT_ASSET_PHYS,MODELOS_TEXT_ASSET_BYTES,MEMREMAP_WB);if(!asset)return -ENOMEM;
  struct text_call call={.op=0,.input=asset,.bytes=MODELOS_TEXT_ASSET_BYTES};int status=text_invoke(&call);memunmap(asset);return status;
 }
-int mos_owner_text_open(const void *in,size_t bytes,void *out,size_t capacity)
-{struct text_call c={.op=1,.input=in,.bytes=bytes,.output=out,.capacity=capacity};return text_invoke(&c);}
+/* A capacity-one SPSC descriptor ring. The owner retains both buffers until
+ * poll acquires the completion. Short event/drop calls run only while this
+ * ring is empty, so the original tokenizer/AOT memory has one caller. */
+static struct text_call encode_call;
+static u32 encode_posted ____cacheline_aligned,encode_done ____cacheline_aligned;
+int mos_owner_text_post_open(const void *in,size_t bytes,void *out,size_t capacity)
+{
+ u32 sequence=READ_ONCE(encode_posted);
+ if(smp_load_acquire(&encode_done)!=sequence)return -EBUSY;
+ encode_call=(struct text_call){.op=1,.input=in,.bytes=bytes,.output=out,.capacity=capacity};
+ smp_store_release(&encode_posted,sequence+1);return 0;
+}
+bool mos_owner_text_poll_open(int *result)
+{
+ if(smp_load_acquire(&encode_done)!=READ_ONCE(encode_posted))return false;
+ *result=encode_call.result;return true;
+}
+void mos_owner_text_worker(void)
+{
+ u32 seen=0;
+ for(;;){
+  u32 sequence=smp_load_acquire(&encode_posted);
+  if(sequence!=seen){text_invoke(&encode_call);seen=sequence;smp_store_release(&encode_done,sequence);}
+  /* Transitional boot kernel only; M4 workers use the same descriptor Op. */
+  rcu_all_qs();cpu_relax();
+ }
+}
 int mos_owner_text_event(unsigned id,unsigned op,unsigned value,void *out,size_t capacity)
 {struct text_call c={.op=2,.id=id,.frame=op,.value=value,.output=out,.capacity=capacity};return text_invoke(&c);}
 void mos_owner_text_drop(unsigned id){struct text_call c={.op=3,.id=id};text_invoke(&c);}

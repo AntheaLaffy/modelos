@@ -21,11 +21,11 @@
 #define RAW_EVENTS 129
 struct raw_event {u32 op,value;};
 struct owner_request {
- bool active,retire_ready;unsigned connection;u64 session;struct mos_handle handle;
+ bool active,retire_ready,release_pending;unsigned connection;u64 session;struct mos_handle handle;
  unsigned head,tail;struct raw_event events[RAW_EVENTS];
 };
 static struct owner_request requests[OWNER_REQUESTS];
-enum connection_phase {HEAD,BODY,PARSE,ADMIT,STREAM,RESPONSE,LOST};
+enum connection_phase {HEAD,BODY,PARSE,TOKENIZE,ADMIT,STREAM,RESPONSE,LOST};
 struct owner_connection {
  bool used,admitted;enum connection_phase phase;u64 session,deadline;
  unsigned have,length,body_have,count,live,ended,tx_have,tx_sent,tx_terminal,pipeline_have;
@@ -42,8 +42,13 @@ static u64 max_busy_poll_ns,max_encode_ns,max_busy_encode_ns,max_event_ns,max_bu
 static unsigned max_busy_encode_bytes;
 static bool component_timers;
 static u64 max_poll_gap_ns,max_finish_to_post_ns,last_poll_ns,finished_ns;
+static u64 max_completion_to_post_bound_ns,last_pending_ns;
+static int text_connection=-1;
+static u64 text_started;
+static bool text_started_busy,text_cleanup,drop_pending[OWNER_REQUESTS];
+static unsigned drop_cursor;
 static void reset_timers(void)
-{max_busy_poll_ns=max_encode_ns=max_busy_encode_ns=max_event_ns=max_busy_event_ns=max_net_poll_ns=max_post_ns=max_poll_gap_ns=max_finish_to_post_ns=0;max_busy_encode_bytes=0;last_poll_ns=finished_ns=0;component_timers=true;}
+{max_busy_poll_ns=max_encode_ns=max_busy_encode_ns=max_event_ns=max_busy_event_ns=max_net_poll_ns=max_post_ns=max_poll_gap_ns=max_finish_to_post_ns=max_completion_to_post_bound_ns=0;max_busy_encode_bytes=0;last_poll_ns=finished_ns=last_pending_ns=0;component_timers=true;}
 
 /* Newer NICs batch ring publication; old M2 NICs publish inside send.
  * Keep the stable stream API while accepting either hardware boundary. */
@@ -53,6 +58,8 @@ void mos_panic(void){panic("owner core invariant");}
 static void release_request(unsigned id)
 {
  struct owner_request *r=&requests[id-1];struct owner_connection *c=&clients[r->connection];
+ /* Retain the arena, text ID and connection until the text Op also fences. */
+ if(text_connection>=0){r->release_pending=true;text_cleanup=true;return;}
  if(mos_ack(r->session,r->handle,ktime_get_ns()))panic("owner release fence id=%u",id);
  mos_owner_text_drop(id);r->active=false;
  if(!c->live)panic("owner live underflow");c->live--;c->ended++;
@@ -65,7 +72,7 @@ static void lose_connection(unsigned index)
   unsigned id=c->ids[j];if(!id||id>OWNER_REQUESTS)continue;struct owner_request *r=&requests[id-1];
   if(r->active&&r->connection==index&&r->session==c->session){
    if(r->retire_ready)release_request(id);else if(mos_cancel(r->session,r->handle))panic("owner cancel id=%u",id);
-  }else if(!c->admitted)mos_owner_text_drop(id);
+  }else if(!c->admitted){if(text_connection>=0){drop_pending[id-1]=true;text_cleanup=true;}else mos_owner_text_drop(id);}
  }
  if(!c->live)clear_client(c);
 }
@@ -84,7 +91,7 @@ static int parse_header(unsigned index)
   if(!strncmp(head,"POST /modelos_profile/reset ",28)){reset_timers();response(index,"{}");}
   else if(!strncmp(head,"GET /modelos_stats ",19)){
    struct mos_accounting a;mos_stats(&a);char json[1024];
-   scnprintf(json,sizeof(json),"{\"live\":%llu,\"admitted\":%llu,\"released\":%llu,\"steps\":%llu,\"cancellations\":%llu,\"max_poll_gap_ns\":%llu,\"max_finish_to_post_ns\":%llu,\"max_busy_poll_ns\":%llu,\"max_encode_ns\":%llu,\"max_busy_encode_ns\":%llu,\"max_busy_encode_bytes\":%u,\"max_event_ns\":%llu,\"max_busy_event_ns\":%llu,\"max_net_poll_ns\":%llu,\"max_post_ns\":%llu}",a.live,a.admitted,a.released,a.steps,cancellations,max_poll_gap_ns,max_finish_to_post_ns,max_busy_poll_ns,max_encode_ns,max_busy_encode_ns,max_busy_encode_bytes,max_event_ns,max_busy_event_ns,max_net_poll_ns,max_post_ns);response(index,json);
+   scnprintf(json,sizeof(json),"{\"live\":%llu,\"admitted\":%llu,\"released\":%llu,\"steps\":%llu,\"cancellations\":%llu,\"max_poll_gap_ns\":%llu,\"max_finish_to_post_ns\":%llu,\"max_completion_to_post_bound_ns\":%llu,\"max_busy_poll_ns\":%llu,\"max_encode_ns\":%llu,\"max_busy_encode_ns\":%llu,\"max_busy_encode_bytes\":%u,\"max_event_ns\":%llu,\"max_busy_event_ns\":%llu,\"max_net_poll_ns\":%llu,\"max_post_ns\":%llu}",a.live,a.admitted,a.released,a.steps,cancellations,max_poll_gap_ns,max_finish_to_post_ns,max_completion_to_post_bound_ns,max_busy_poll_ns,max_encode_ns,max_busy_encode_ns,max_busy_encode_bytes,max_event_ns,max_busy_event_ns,max_net_poll_ns,max_post_ns);response(index,json);
   }else response(index,!strncmp(head,"GET /server_info ",17)?"{\"internal_states\":[]}":"{}");
   return 1;
  }
@@ -102,13 +109,9 @@ static int parse_header(unsigned index)
  c->body_have=c->have-header;memcpy(c->body,head+header,c->body_have);
  c->phase=c->body_have==c->length?PARSE:BODY;return 1;
 }
-static int parse_body(unsigned index)
+static int finish_body(unsigned index,int bytes)
 {
  struct owner_connection *c=&clients[index];
- bool busy=mos_in_flight();u64 start=component_timers?ktime_get_ns():0;
- int bytes=mos_owner_text_open(c->body,c->length,c->wire,sizeof(c->wire));
- u64 elapsed=start?ktime_get_ns()-start:0;if(start)max_encode_ns=max(max_encode_ns,elapsed);
- if(start&&busy&&elapsed>max_busy_encode_ns){max_busy_encode_ns=elapsed;max_busy_encode_bytes=c->length;}
  if(bytes<16)return bytes;
  u32 *wire=c->wire;if(wire[0]!=0x31534f4d||wire[1]!=9||wire[2]!=(unsigned)bytes-16||!wire[3]||wire[3]>OWNER_BATCH)return -EINVAL;
  c->count=wire[3];unsigned at=4;
@@ -118,6 +121,37 @@ static int parse_body(unsigned index)
   c->ids[j]=id;at+=3+tokens;
  }
  if(at!=(unsigned)bytes/4)return -EINVAL;c->phase=ADMIT;return 0;
+}
+static void poll_text(void)
+{
+ if(text_connection>=0){
+  int bytes;if(!mos_owner_text_poll_open(&bytes))return;
+  unsigned index=text_connection;struct owner_connection *c=&clients[index];text_connection=-1;
+  u64 elapsed=text_started?ktime_get_ns()-text_started:0;
+  if(text_started)max_encode_ns=max(max_encode_ns,elapsed);
+  if(text_started&&text_started_busy&&elapsed>max_busy_encode_ns){max_busy_encode_ns=elapsed;max_busy_encode_bytes=c->length;}
+  if(finish_body(index,bytes))lose_connection(index);
+ }
+ /* Drop IDs before a subsequent encode can allocate them. A disconnected
+  * Request stays live until its GPU fence and this serialized text drop. */
+ text_cleanup=false;
+ for(unsigned k=0;k<OWNER_REQUESTS;k++){
+  unsigned j=drop_cursor++%OWNER_REQUESTS;
+  if(drop_pending[j]){mos_owner_text_drop(j+1);drop_pending[j]=false;text_cleanup=true;return;}
+  if(requests[j].active&&requests[j].release_pending){
+   unsigned index=requests[j].connection;release_request(j+1);
+   if(clients[index].phase==LOST&&!clients[index].live)clear_client(&clients[index]);
+   text_cleanup=true;return;
+  }
+ }
+}
+static int parse_body(unsigned index)
+{
+ if(text_connection>=0||text_cleanup)return 0;
+ struct owner_connection *c=&clients[index];
+ int status=mos_owner_text_post_open(c->body,c->length,c->wire,sizeof(c->wire));if(status)return status;
+ text_connection=index;text_started=component_timers?ktime_get_ns():0;text_started_busy=mos_in_flight();
+ c->phase=TOKENIZE;return 0;
 }
 static int admit(unsigned index)
 {
@@ -146,6 +180,10 @@ static int poll_step(void)
  bool was_flight=mos_in_flight();
  int n=mos_poll(completed);if(n<0)return n;
  if(was_flight&&!mos_in_flight())finished_ns=ktime_get_ns();
+ /* A failed fence observation proves the full Step was not complete when
+  * this poll began. Together with the next post return this bounds the
+  * hardware-completion-to-doorbell interval without a new GPU timestamp. */
+ if(component_timers&&was_flight&&mos_in_flight())last_pending_ns=now;
  for(int j=0;j<n;j++){
   struct mos_event *e=completed+j;if(!e->request||e->request>OWNER_REQUESTS)return -EINVAL;
   struct owner_request *r=&requests[e->request-1];
@@ -163,7 +201,13 @@ static int poll_step(void)
 static int post_step(void)
 {
  if(mos_in_flight())return 0;
- u64 start=component_timers?ktime_get_ns():0;int status=mos_submit();if(status>0&&start)max_post_ns=max(max_post_ns,ktime_get_ns()-start);if(status>0&&finished_ns){max_finish_to_post_ns=max(max_finish_to_post_ns,ktime_get_ns()-finished_ns);finished_ns=0;}
+ u64 start=component_timers?ktime_get_ns():0;int status=mos_submit();
+ if(status>0&&start){
+  u64 end=ktime_get_ns();max_post_ns=max(max_post_ns,end-start);
+  if(finished_ns&&last_pending_ns)max_completion_to_post_bound_ns=max(max_completion_to_post_bound_ns,end-last_pending_ns);
+  last_pending_ns=start;
+ }
+ if(status>0&&finished_ns){max_finish_to_post_ns=max(max_finish_to_post_ns,ktime_get_ns()-finished_ns);finished_ns=0;}
  if(status==0)finished_ns=0;return status;
 }
 static void restart_client(unsigned index)
@@ -190,6 +234,7 @@ static void send_one(void)
 }
 static int event_one(void)
 {
+ if(text_connection>=0)return 0;
  for(unsigned k=0;k<OWNER_REQUESTS;k++){
   unsigned id=event_cursor++%OWNER_REQUESTS+1;struct owner_request *r=&requests[id-1];if(!r->active||r->head==r->tail)continue;
   struct owner_connection *c=&clients[r->connection];if(c->phase==LOST||c->tx_have)continue;
@@ -208,6 +253,9 @@ static void receive_one(void)
 {
  for(unsigned k=0;k<OWNER_CONNECTIONS;k++){
   unsigned index=receive_cursor++%OWNER_CONNECTIONS;struct owner_connection *c=&clients[index];if(!c->used||c->phase==LOST)continue;
+  /* The helper owns these buffers. Even peer-close/timeout cannot recycle
+   * them before its completion word is acquired. TCP still polls above. */
+  if(c->phase==TOKENIZE)continue;
   if(ktime_get_ns()>c->deadline){lose_connection(index);return;}
   if(c->phase==STREAM){
    int status=-EAGAIN;
@@ -236,13 +284,15 @@ int modelos_serve_prepare(void)
 int modelos_serve_network(void *unused){return 0;}
 int modelos_serve_worker(unsigned int cpu)
 {
+ if(cpu==1){mos_owner_text_worker();return 0;}
  if(cpu)return 0;
  struct mos_net_config cfg={.ipv4={10,0,2,15},.gateway={10,0,2,2},.prefix_len=24,.port=8000};
  int status=mos_nic_init(cfg.mac);if(status)panic("owner NIC init %d",status);get_random_bytes(&cfg.random_seed,sizeof(cfg.random_seed));
  status=mos_net_init(&cfg,ktime_get_ns());if(status)panic("owner TCP init %d",status);
- pr_info("SERVE_READY port=8000 owner_http=1 polled_tcp=1 core_lock=0 loopback=0 cpl=0 mm=none\n");
+ pr_info("SERVE_READY port=8000 owner_http=1 polled_tcp=1 core_lock=0 loopback=0 cpl=0 mm=none text_helper=1\n");
  for(;;){
   if(poll_step()<0||post_step()<0)panic("owner GPU Step failed; buffers quarantined");
+  poll_text();
   u64 network_start=component_timers?ktime_get_ns():0;
   if(mos_net_poll(ktime_get_ns()))panic("owner network poll");
   if(mos_nic_flush)mos_nic_flush();

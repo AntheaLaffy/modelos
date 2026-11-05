@@ -5,12 +5,15 @@
 #include <linux/types.h>
 #else
 #include <stddef.h>
+#include <stdbool.h>
 #endif
 void mos_text_set_entropy(int (*fill)(unsigned char *,size_t));
 void mos_text_set_clock(unsigned long long (*clock)(void));
 int mos_text_init(const void *json,size_t bytes,size_t slots);
 int mos_owner_text_init(void);
-int mos_owner_text_open(const void *,size_t,void *,size_t);
+int mos_owner_text_post_open(const void *,size_t,void *,size_t);
+bool mos_owner_text_poll_open(int *);
+void mos_owner_text_worker(void);
 int mos_owner_text_event(unsigned int,unsigned int,unsigned int,void *,size_t);
 void mos_owner_text_drop(unsigned int);
 int mos_text_encode(const void *text,size_t bytes,unsigned int *output,size_t capacity);
