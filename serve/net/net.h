@@ -41,6 +41,14 @@ struct mos_net_config {
  */
 int mos_net_init(const struct mos_net_config *, mos_net_u64 now_ns);
 int mos_net_poll(mos_net_u64 now_ns);
+/* After queueing every Request's SSE for a Step, flush ONCE. write only copies
+ * into TCP storage; it never polls the socket set or kicks the NIC. flush/poll
+ * drain bounded ingress and up to 32 egress passes and publish all descriptors,
+ * at most one notification per queue (zero when vhost suppresses it). A full
+ * ring, congestion/window limit or >32 segments requires later polls. Do not
+ * delay ACKs, retransmits or backpressure progress until a Step completes.
+ */
+int mos_net_flush(mos_net_u64 now_ns);
 int mos_net_accept(void);
 int mos_net_read(mos_net_u32 connection, void *, size_t);
 int mos_net_write(mos_net_u32 connection, const void *, size_t);
@@ -50,13 +58,25 @@ int mos_net_abort(mos_net_u32 connection);
  * No frame pointer escapes these calls. init returns the hardware MAC.
  * receive: length, 0 if empty, negative errno; oversized/malformed RX is dropped.
  * tx_ready reserves no state; only the owner calls it/send. send returns 0 on
- * copied submission; -EAGAIN if full. poll only reclaims TX completions.
- * A real NIC implements these five calls without changing TCP or owner code.
+ * immediate copied submission (legacy ABI); -EAGAIN if full. poll reclaims TX.
+ * tx_acquire reserves one owner-only DMA frame; commit enqueues it. Its pointer
+ * expires on commit; do not retain it. flush publishes RX refills and TX frames
+ * and notifies once per queue if required. The legacy copy-send call flushes
+ * immediately; the new smoltcp adapter uses acquire/commit exclusively.
+ * A real NIC implements this frame boundary without changing TCP/owner code.
  */
 int mos_nic_init(mos_net_u8 mac[6]);
 void mos_nic_poll(void);
 int mos_nic_receive(void *, size_t);
 int mos_nic_tx_ready(void);
 int mos_nic_send(const void *, size_t);
+void *mos_nic_tx_acquire(size_t);
+int mos_nic_tx_commit(size_t);
+void mos_nic_flush(void);
+struct mos_nic_stats {
+ mos_net_u64 tx_frames, tx_bytes, tx_kicks, rx_frames, rx_kicks, copy_bytes;
+ mos_net_u64 tx_kick_ns, rx_kick_ns;
+};
+void mos_nic_stats(struct mos_nic_stats *, int reset);
 void mos_net_panic(void) __attribute__((noreturn));
 #endif

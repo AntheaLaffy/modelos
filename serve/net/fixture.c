@@ -8,6 +8,7 @@
 #include <linux/init.h>
 #include <linux/io.h>
 #include <linux/ktime.h>
+#include <linux/kstrtox.h>
 #include <linux/mm.h>
 #include <linux/random.h>
 #include <linux/sched/cputime.h>
@@ -26,6 +27,10 @@
 #include "bridge.h"
 #include "http-service.h"
 #include "text-asset.h"
+static unsigned fixture_subnet=3;
+static int __init subnet_arg(char *s)
+{unsigned n;if(kstrtouint(s,10,&n)||n<1||n>254)return 0;fixture_subnet=n;return 1;}
+__setup("modelos_net_subnet=",subnet_arg);
 static void *linear_memory,*table_memory,*text_stack;
 void *mos_text_reserved_memory(unsigned int table){return table?table_memory:linear_memory;}
 void __noreturn mos_text_kernel_trap(unsigned int code){panic("net fixture text trap %u",code);}
@@ -52,7 +57,9 @@ static int text_invoke(struct text_call *call)
 }
 static bool measuring;
 static u64 send_cpu_ns,receive_parse_ns,received_requests,completed_requests,output_tokens,poll_cpu_ns;
-static u64 first_receive;
+static u64 first_receive,write_cpu_ns,flush_cpu_ns,write_calls;
+static bool step_pending;
+static void flush_step(void);
 struct client {int index;
 #ifndef CONFIG_MODELOS_POLL_NET
  struct socket *socket;
@@ -71,6 +78,7 @@ static void poll_network(void)
 }
 static int backend_read(void *out,size_t n)
 {
+ if(step_pending){flush_step();step_pending=false;}
  if(!backend.offset){
   backend.reply[0]=0x31534f4d;backend.reply[2]=backend.id;
   if(backend.handshake){backend.reply[1]=17;backend.reply[2]=0;backend.reply[3]=0;backend.handshake=false;}
@@ -111,16 +119,26 @@ static int stream_write(void *object,const void *data,size_t bytes)
  for(;;){int n;u64 start=measuring?fixture_cpu_clock():0;
 #ifdef CONFIG_MODELOS_POLL_NET
   n=mos_net_write(c->index,data,bytes);
-  if(n>0&&mos_net_poll(ktime_get_ns()))panic("net send poll failed");
+
 #else
   struct msghdr msg={.msg_flags=MSG_NOSIGNAL|MSG_DONTWAIT};struct kvec v={(void *)data,bytes};
   n=kernel_sendmsg(c->socket,&msg,&v,1,bytes);
 #endif
-  if(start)send_cpu_ns+=fixture_cpu_clock()-start;
+  if(start){u64 elapsed=fixture_cpu_clock()-start;send_cpu_ns+=elapsed;write_cpu_ns+=elapsed;write_calls++;}
   if(n!=-EAGAIN)return n;
   if(ktime_get_ns()>deadline)return -ETIMEDOUT;
   poll_network();cond_resched();
  }
+}
+/* The fixture's one-token Step ends after all three HTTP chunk writes.
+ * A production owner flushes once after every Request in its batch instead. */
+static void flush_step(void)
+{
+#ifdef CONFIG_MODELOS_POLL_NET
+ u64 start=measuring?fixture_cpu_clock():0;
+ if(mos_net_flush(ktime_get_ns()))panic("net flush failed");
+ if(start){u64 elapsed=fixture_cpu_clock()-start;send_cpu_ns+=elapsed;flush_cpu_ns+=elapsed;}
+#endif
 }
 static void *connect_backend(unsigned short port){return port==7373?&backend:NULL;}
 static void close_backend(void *p){memset(&backend,0,sizeof(backend));}
@@ -130,15 +148,25 @@ static int open_text(const void *in,size_t bytes,void *out,size_t capacity)
  if(measuring&&result>=0){receive_parse_ns+=ktime_get_ns()-first_receive;received_requests++;}return result;
 }
 static int event_text(unsigned id,unsigned op,unsigned value,void *out,size_t capacity)
-{struct text_call call={.op=2,.id=id,.frame=op,.value=value,.output=out,.capacity=capacity};return text_invoke(&call);}
+{struct text_call call={.op=2,.id=id,.frame=op,.value=value,.output=out,.capacity=capacity};int result=text_invoke(&call);if(result>=0)step_pending=true;return result;}
 static void drop_text(unsigned id){struct text_call call={.op=3,.id=id};text_invoke(&call);}
 static void profile(unsigned op,unsigned long long out[6])
 {
  if(op==0||op==1)measuring=false;
- if(op==1){send_cpu_ns=receive_parse_ns=received_requests=completed_requests=output_tokens=poll_cpu_ns=0;}
+ if(op==1){write_cpu_ns=flush_cpu_ns=write_calls=0;
+#ifdef CONFIG_MODELOS_POLL_NET
+ mos_nic_stats(NULL,1);
+#endif
+ send_cpu_ns=receive_parse_ns=received_requests=completed_requests=output_tokens=poll_cpu_ns=0;}
  struct text_call call={.op=4,.value=op,.output=out};text_invoke(&call);
  out[4]=receive_parse_ns;out[5]=send_cpu_ns;
  if(op==2)pr_info("NET_FIXTURE_STATS send_cpu_ns=%llu receive_parse_ns=%llu parsed=%llu completed=%llu tokens=%llu wait_poll_cpu_ns=%llu\n",send_cpu_ns,receive_parse_ns,received_requests,completed_requests,output_tokens,poll_cpu_ns);
+ if(op==2){
+#ifdef CONFIG_MODELOS_POLL_NET
+  struct mos_nic_stats n;mos_nic_stats(&n,0);
+  pr_info("NET_NIC_STATS tx_frames=%llu tx_bytes=%llu tx_kicks=%llu rx_frames=%llu rx_kicks=%llu copy_bytes=%llu tx_kick_ns=%llu rx_kick_ns=%llu write_cpu_ns=%llu write_calls=%llu flush_cpu_ns=%llu\n",n.tx_frames,n.tx_bytes,n.tx_kicks,n.rx_frames,n.rx_kicks,n.copy_bytes,n.tx_kick_ns,n.rx_kick_ns,write_cpu_ns,write_calls,flush_cpu_ns);
+#endif
+ }
  if(op==1)measuring=true;
 }
 static void complete_request(unsigned long long begin){if(measuring)completed_requests++;}
@@ -146,7 +174,7 @@ static const struct mos_http_ops ops={.read=stream_read,.write=stream_write,.con
 void __noreturn modelos_net_fixture_enter(void)
 {
  set_cpus_allowed_ptr(current,cpumask_of(0));
- int result;struct mos_net_config cfg={.ipv4={10,0,3,15},.gateway={10,0,3,2},.prefix_len=24,.port=8000};
+ int result;struct mos_net_config cfg={.ipv4={10,253,fixture_subnet,15},.gateway={10,253,fixture_subnet,2},.prefix_len=24,.port=8000};
  linear_memory=vmalloc(512UL<<20);table_memory=vmalloc(4UL<<20);text_stack=vmalloc(512UL<<10);
  if(!linear_memory||!table_memory||!text_stack)panic("fixture boot memory");
  mos_text_set_entropy(entropy_fill);mos_text_set_clock(fixture_cpu_clock);
@@ -164,7 +192,7 @@ void __noreturn modelos_net_fixture_enter(void)
  result=dev_open(dev,NULL);dev_put(dev);rtnl_unlock();if(result)panic("fixture dev_open %d",result);
  strscpy(ifr.ifr_name,"eth0",IFNAMSIZ);
  ((struct sockaddr_in *)&ifr.ifr_addr)->sin_family=AF_INET;
- ((struct sockaddr_in *)&ifr.ifr_addr)->sin_addr.s_addr=htonl(0x0a00030f);
+ memcpy(&((struct sockaddr_in *)&ifr.ifr_addr)->sin_addr.s_addr,cfg.ipv4,4);
  result=devinet_ioctl(&init_net,SIOCSIFADDR,&ifr);if(result)panic("fixture address %d",result);
  ((struct sockaddr_in *)&ifr.ifr_netmask)->sin_addr.s_addr=htonl(0xffffff00);
  result=devinet_ioctl(&init_net,SIOCSIFNETMASK,&ifr);if(result)panic("fixture netmask %d",result);
@@ -183,7 +211,24 @@ void __noreturn modelos_net_fixture_enter(void)
   if(result==-EAGAIN){cond_resched();continue;}if(result)panic("fixture accept %d",result);
   tcp_sock_set_nodelay(c.socket->sk);
 #endif
-  result=mos_http_serve(&c,&ops);
+  result=mos_http_serve(&c,&ops);flush_step();step_pending=false;
+  /* Connection: close makes libcurl close after the terminal chunk. Let the
+   * peer actively close before our FIN: TCP TIME_WAIT belongs to that peer,
+   * rather than consuming a Request stream slot for 10 seconds. Keep a bounded
+   * fallback for peers that wait for the server FIN. Same policy on Linux. */
+  if(!result){
+   u64 deadline=ktime_get_ns()+NSEC_PER_SEC;
+   for(;;){char byte;int n;
+#ifdef CONFIG_MODELOS_POLL_NET
+    n=mos_net_read(c.index,&byte,1);
+#else
+    struct msghdr msg={};struct kvec v={&byte,1};
+    n=kernel_recvmsg(c.socket,&msg,&v,1,1,MSG_DONTWAIT);
+#endif
+    if(n!=-EAGAIN||ktime_get_ns()>=deadline)break;
+    poll_network();cond_resched();
+   }
+  }
 #ifdef CONFIG_MODELOS_POLL_NET
   if(result)mos_net_abort(c.index);else mos_net_close(c.index);
 #else

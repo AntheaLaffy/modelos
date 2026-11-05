@@ -23,7 +23,9 @@ extern "C" {
     fn mos_nic_poll();
     fn mos_nic_receive(out: *mut u8, capacity: usize) -> i32;
     fn mos_nic_tx_ready() -> i32;
-    fn mos_nic_send(data: *const u8, bytes: usize) -> i32;
+    fn mos_nic_tx_acquire(bytes: usize) -> *mut u8;
+    fn mos_nic_tx_commit(bytes: usize) -> i32;
+    fn mos_nic_flush();
     fn mos_net_panic() -> !;
 }
 #[panic_handler]
@@ -48,11 +50,12 @@ impl TxToken for Transmit {
     where
         F: FnOnce(&mut [u8]) -> R,
     {
-        let mut frame = [0u8; FRAME];
-        let result = f(&mut frame[..len]);
-        // tx_ready and send are serialized with the sole owner. Device capacity
-        // cannot disappear between them. Losing a submitted frame is a fault.
-        assert_eq!(unsafe { mos_nic_send(frame.as_ptr(), len) }, 0);
+        // The sole owner reserves one fixed DMA descriptor until consume ends.
+        // smoltcp writes the complete frame directly into that DMA buffer.
+        let buffer = unsafe { mos_nic_tx_acquire(len) };
+        assert!(!buffer.is_null());
+        let result = f(unsafe { core::slice::from_raw_parts_mut(buffer, len) });
+        assert_eq!(unsafe { mos_nic_tx_commit(len) }, 0);
         result
     }
 }
@@ -103,7 +106,8 @@ struct Stack {
     nic: Nic,
     iface: Interface,
     sockets: SocketSet<'static>,
-    handles: [SocketHandle; SLOTS],
+    handles: [Option<SocketHandle>; SLOTS],
+    listener: Option<usize>,
     // 0=listening, 1=owned, 2=closing. Only closed, released slots are rearmed.
     phase: [u8; SLOTS],
     port: u16,
@@ -147,33 +151,49 @@ pub unsafe extern "C" fn mos_net_init(c: *const NetConfig, now: u64) -> i32 {
         }
     }
     let storage = &mut *addr_of_mut!(STORAGE);
-    let mut sockets = SocketSet::new(&mut storage[..]);
-    let rx = &mut *addr_of_mut!(RX_BUFS);
-    let tx = &mut *addr_of_mut!(TX_BUFS);
-    let mut handles = [SocketHandle::default(); SLOTS];
-    for (i, (r, t)) in rx.iter_mut().zip(tx.iter_mut()).enumerate() {
-        let mut socket = tcp::Socket::new(
-            tcp::SocketBuffer::new(&mut r[..]),
-            tcp::SocketBuffer::new(&mut t[..]),
-        );
-        socket.set_congestion_control(tcp::CongestionControl::Reno);
-        socket.set_nagle_enabled(false);
-        socket.set_ack_delay(None);
-        socket.set_timeout(Some(Duration::from_secs(30)));
-        socket.listen(c.port).unwrap();
-        handles[i] = sockets.add(socket);
-    }
+    let sockets = SocketSet::new(&mut storage[..]);
+    let handles = [None; SLOTS];
     addr_of_mut!(STACK).write(MaybeUninit::new(Stack {
         nic,
         iface,
         sockets,
         handles,
+        listener: None,
         phase: [0; SLOTS],
         port: c.port,
         now,
     }));
+    ensure_listener(stack());
     addr_of_mut!(READY).write(true);
     0
+}
+// Keep only one actual listening TCP state, replenished after each SYN.
+// SocketSet is backed by 128 fixed entries but unused entries stay EMPTY;
+// there is no reason to dispatch/inspect 128 full TCP objects for one stream.
+unsafe fn ensure_listener(s: &mut Stack) {
+    if let Some(i) = s.listener {
+        if let Some(h) = s.handles[i] {
+            if s.sockets.get::<tcp::Socket>(h).state() == tcp::State::Listen {
+                return;
+            }
+        }
+    }
+    s.listener = None;
+    let Some(i) = s.handles.iter().position(Option::is_none) else {
+        return;
+    };
+    // Unique fixed buffers: a previous socket is removed before reusing i.
+    let rx = core::slice::from_raw_parts_mut(addr_of_mut!(RX_BUFS).cast::<u8>().add(i * RX), RX);
+    let tx = core::slice::from_raw_parts_mut(addr_of_mut!(TX_BUFS).cast::<u8>().add(i * TX), TX);
+    let mut socket = tcp::Socket::new(tcp::SocketBuffer::new(rx), tcp::SocketBuffer::new(tx));
+    socket.set_congestion_control(tcp::CongestionControl::Reno);
+    socket.set_nagle_enabled(false);
+    socket.set_ack_delay(None);
+    socket.set_timeout(Some(Duration::from_secs(30)));
+    socket.listen(s.port).unwrap();
+    s.handles[i] = Some(s.sockets.add(socket));
+    s.phase[i] = 0;
+    s.listener = Some(i);
 }
 #[no_mangle]
 pub unsafe extern "C" fn mos_net_poll(now: u64) -> i32 {
@@ -195,16 +215,30 @@ pub unsafe extern "C" fn mos_net_poll(now: u64) -> i32 {
         {
             break;
         }
+        ensure_listener(s);
     }
-    s.iface
-        .poll_egress(instant(now), &mut s.nic, &mut s.sockets);
+    // Upstream emits at most one segment per socket per pass. Drain a bounded
+    // Step batch before publishing the NIC ring, including multi-MSS SSE.
+    for _ in 0..32 {
+        if s.iface
+            .poll_egress(instant(now), &mut s.nic, &mut s.sockets)
+            == smoltcp::iface::PollResult::None
+        {
+            break;
+        }
+    }
+    mos_nic_flush();
     for i in 0..SLOTS {
-        let socket = s.sockets.get_mut::<tcp::Socket>(s.handles[i]);
-        if s.phase[i] != 1 && socket.state() == tcp::State::Closed {
-            socket.listen(s.port).unwrap();
+        let Some(h) = s.handles[i] else {
+            continue;
+        };
+        if s.phase[i] != 1 && s.sockets.get::<tcp::Socket>(h).state() == tcp::State::Closed {
+            s.sockets.remove(h);
+            s.handles[i] = None;
             s.phase[i] = 0;
         }
     }
+    ensure_listener(s);
     0
 }
 #[no_mangle]
@@ -214,7 +248,10 @@ pub unsafe extern "C" fn mos_net_accept() -> i32 {
     }
     let s = stack();
     for i in 0..SLOTS {
-        let socket = s.sockets.get::<tcp::Socket>(s.handles[i]);
+        let Some(h) = s.handles[i] else {
+            continue;
+        };
+        let socket = s.sockets.get::<tcp::Socket>(h);
         if s.phase[i] == 0
             && matches!(
                 socket.state(),
@@ -236,7 +273,7 @@ unsafe fn owned(index: u32) -> Option<&'static mut tcp::Socket<'static>> {
     if s.phase[i] != 1 {
         return None;
     }
-    Some(s.sockets.get_mut::<tcp::Socket>(s.handles[i]))
+    Some(s.sockets.get_mut::<tcp::Socket>(s.handles[i]?))
 }
 #[no_mangle]
 pub unsafe extern "C" fn mos_net_read(index: u32, out: *mut u8, len: usize) -> i32 {
@@ -307,4 +344,11 @@ pub unsafe extern "C" fn mos_net_close(index: u32) -> i32 {
 #[no_mangle]
 pub unsafe extern "C" fn mos_net_abort(index: u32) -> i32 {
     release(index, true)
+}
+
+/// Owner Step boundary: copies queued by all writes are dispatched together.
+/// Poll and flush both progress ACKs/timers; writes never notify hardware.
+#[no_mangle]
+pub unsafe extern "C" fn mos_net_flush(now: u64) -> i32 {
+    mos_net_poll(now)
 }

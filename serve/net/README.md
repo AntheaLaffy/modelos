@@ -3,6 +3,8 @@
 `net.h` is the owner interface: one serialized owner calls `mos_nic_init`,
 `mos_net_init`, then `mos_net_poll(now_ns)` on every iteration, drains accepts
 and reads, advances Steps, and writes HTTP/SSE with partial-write handling.
+After all Requests in a Step have queued their SSE, call `mos_net_flush(now_ns)`
+once. Do not poll/flush after each HTTP chunk size/body/trailer write.
 Connection indices name fixed buffers; they carry no heap allocation or Linux
 socket. Never spin on a full write without polling and advancing other slots.
 The owner releases its Request/text slot only after copying terminal SSE into
@@ -21,13 +23,15 @@ and an ELF symbol audit. An interface commit alone is not M2 completion.
 Build the freestanding archive with `bash serve/net/build.sh OUTPUT` (Rust
 source component and LLVM lld required). Link `OUTPUT/net-stack.o` into the
 kernel service, alongside `CONFIG_MODELOS_POLL_NET=y` from the pinned Linux
-fork. The only external calls are `mos_nic_poll/receive/tx_ready/send`; a panic
+fork. The hardware calls are `mos_nic_poll/receive/tx_ready/tx_acquire/tx_commit/flush`;
+smoltcp emits directly into a reserved fixed DMA frame, then commits it. flush
+publishes a descriptor batch and obeys virtio notification suppression. A panic
 aborts the image. No Rust allocator or Linux socket calls are referenced.
 `mos_nic_init` returns the MAC; supply IPv4, gateway, prefix, listening port and
 an entropy-derived seed in `mos_net_config`. Buffers are BSS: 128 * (16 KiB RX
 + 32 KiB TX). poll takes monotonic ns and services at most 32 ingress frames
-per iteration, plus egress/retransmit work. A released connection remains in
-TCP teardown before it is rearmed. Production HTTP/Request state stays with
+per iteration, plus egress/retransmit work. Unused socket entries stay empty; a new listener is supplied immediately after
+each SYN. A released connection remains in TCP teardown before reuse. Production HTTP/Request state stays with
 the serving owner; this library owns only streams.
 
 The CPU test helper `install-fixture.py` links the existing `text-aot.o` from
@@ -60,3 +64,27 @@ build is running. Run the guests sequentially after builds finish. The fixture
 installer adds only a test Kconfig/entry hook and the external prebuilt objects;
 production owners link `net-stack.o` directly and do not use this fixture hook.
 The measured [M2 report](REPORT.md) records limitations and the integration ABI.
+
+For the saturation diagnostic, freeze more unique input-only fixtures first:
+
+```sh
+/workspaces/venvs/perf-sglang/bin/python serve/net/prepare-corpus.py --source /workspaces/serve/eval-sglang-best-r1/reference-corpus.jsonl --tokenizer /workspaces/models/qwen3-0.6b/hf/tokenizer.json --output /workspaces/net/saturation-corpus.jsonl
+python3 serve/net/run-fixture.py --kernel /workspaces/net/kernel/arch/x86/boot/bzImage --output /workspaces/net/NEW-rate --corpus /workspaces/net/saturation-corpus.jsonl --loadgen /workspaces/net/loadgen --rate 1152 --duration 10 --probe
+```
+
+Use the same corpus, client and rate sweep for both kernels. `--probe` preserves
+overload failures rather than calling them a pass. The runner computes real
+completions during the arrival window from loadgen's `done_offset_ns`; drained
+requests divided by the offered duration do not measure saturated throughput.
+The HTTP fixture uses passive close on both paths when the client closes after
+its `Connection: close` response, with a one-second fallback. Otherwise the
+server's 10-second TCP TIME_WAIT would cap 128 slots at about 12.8 new streams/s.
+No TCP state or timer is discarded to make a slot reusable.
+
+Each `run-fixture.py` invocation leases a fresh `10.253.N.0/24` network and
+passes `modelos_net_subnet=N` to the CPU fixture. Rebooting many guests on one
+fixed destination had exhausted the host's ephemeral ports/TIME_WAIT tuples
+and produced false saturation (`EADDRNOTAVAIL`). No host TCP sysctl is changed.
+`--subnet N` is an explicit override; avoid reusing it across concurrent or
+recent high-rate runs. The benchmark still uses the shared launcher's frozen
+8P/32GiB/tap/vhost setup, with the synchronous fixture owner on CPU 0.
