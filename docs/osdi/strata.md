@@ -357,7 +357,7 @@ checks all 128 actual output IDs in the measurement Request.
 
 | Legacy diagnostic | Output tok/s | TTFT s | Request s | Host doorbell wait s | CPU dispatch s | PLE gather s |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| High-resolution timers off, 250-Hz tick | 2.449 | 26.367 | 52.271 | 39.893 | 8.949 | 2.439 |
+| High-resolution timers off, 250-Hz tick | 2.449 | 26.367 | 52.268 | 39.893 | 8.949 | 2.439 |
 | High-resolution timers on | 15.544 | 3.469 | 8.235 | 1.535 | 5.614 | 0.926 |
 
 The timer-only diagnostic improves 6.35x in this single pair. This is a
@@ -376,3 +376,11 @@ offload topology, tap/vhost path and client affinity. A twenty-vCPU diagnostic
 is queued after its CPU-only build. It remains ineligible for final tables
 because HTTP/tokenization still run in the external gateway. Chunked prefill,
 MTP, batching and in-ModelOS HTTP remain outstanding.
+
+The shared launcher first reached QMP but its small-image capabilities timeout
+expired while QEMU loaded the immutable capture payload. The native adapter
+now allows up to 180 s for that pre-execution handshake, then restores the
+launcher's normal timeout. Its QEMU flags, pinning and tap/vhost policy stay
+in the shared launcher. Startup exceptions also preserve their original cause
+in the end marker. The twenty-vCPU diagnostic is retried; no final result is
+implied by this integration.

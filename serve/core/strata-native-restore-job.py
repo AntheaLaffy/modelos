@@ -69,8 +69,20 @@ try:
    i=command.index('-net');command[i:i+2]=['-netdev','user,id=net0,hostfwd=tcp:127.0.0.1:17373-:7373','-device','virtio-net-pci,netdev=net0']
    i=command.index('-append')+1;command[i]+=' ip=10.0.2.15::10.0.2.2:255.255.255.0:modelos:eth0:off'
   for device in guest.DEVICES:command+=['-device','vfio-pci,host='+device]
+  if shared:
+   # Loading this immutable capture payload precedes guest execution and can
+   # delay QMP capabilities beyond the launcher's small-image socket timeout.
+   # Keep its command, affinity and network policy untouched.
+   original_qmp=shared.Guest.qmp
+   def image_qmp(self,execute,arguments=None):
+    if execute!='qmp_capabilities':return original_qmp(self,execute,arguments)
+    previous=self.qmp_socket.gettimeout();self.qmp_socket.settimeout(180)
+    try:return original_qmp(self,execute,arguments)
+    finally:self.qmp_socket.settimeout(previous)
+   shared.Guest.qmp=image_qmp
   serial=run/('eval-boot.log' if shared else 'boot.log');native_host='10.0.2.15' if shared else '127.0.0.1';native_port=7373 if shared else 17373
   (run/'guest.json').write_text(json.dumps(dict(command=command,source=str(a.run),boundary=manifest['boundary']),indent=2)+'\n')
+  text=''
   try:
    with (run/('legacy-unused.log' if shared else 'boot.log')).open('w') as log:
     active=shared.launch(command,run,profile='offload',lock_held=True) if shared else subprocess.Popen(command,stdin=subprocess.DEVNULL,stdout=log,stderr=subprocess.STDOUT)
