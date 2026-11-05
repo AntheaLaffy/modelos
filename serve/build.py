@@ -57,7 +57,7 @@ if not a.code_only:
 link=OUT/'image.raw'
 if link.is_symlink():link.unlink()
 if not link.exists():link.symlink_to(image)
-shutil.copyfile(REPO/'kernel/configs/modelos-role-cpu.config',OUT/'.config');run([SRC/'scripts/config','--file',OUT/'.config','--enable','MODELOS_ROLE_BOOT','--enable','ACPI','--enable','EFI','--enable','EFI_STUB','--disable','RANDOMIZE_BASE','--disable','RANDOMIZE_MEMORY'])
+shutil.copyfile(REPO/'kernel/modelos.config',OUT/'.config');run([SRC/'scripts/config','--file',OUT/'.config','--enable','MODELOS_ROLE_BOOT','--enable','ACPI','--enable','EFI','--enable','EFI_STUB','--disable','RANDOMIZE_BASE','--disable','RANDOMIZE_MEMORY'])
 # The same published tokenizer AOT, latest polled stack and object memory.
 components=json.loads((M3/'http-components.json').read_text());text=components['components']['text-aot.bin'];assert digest(text['path'])==text['sha256'];shutil.copyfile(text['path'],DATA/'text-aot.o')
 run(['bash',REPO/'kernel/role/build-runtime.sh',OUT/'role-runtime']);shutil.copyfile(OUT/'role-runtime/role-runtime.o',DATA/'role-runtime.o')
