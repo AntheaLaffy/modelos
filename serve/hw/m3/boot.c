@@ -118,6 +118,7 @@ static int __init boot(void)
  if(!gpu)goto out;
  rc=pci_enable_device_mem(gpu);if(rc)goto out;
  pci_set_master(gpu);rc=dma_set_mask_and_coherent(&gpu->dev,DMA_BIT_MASK(64));if(rc)goto out;
+ {u16 ctl=0,command=0;pci_read_config_word(gpu,PCI_COMMAND,&command);if(gpu->msi_cap)pci_read_config_word(gpu,gpu->msi_cap+PCI_MSI_FLAGS,&ctl);pr_info("M3_HW_INFO msi=%u msix=%u irq=%u msi_cap=%x msi_ctl=%x command=%x\n",gpu->msi_enabled,gpu->msix_enabled,gpu->irq,gpu->msi_cap,ctl,command);}
  bar=pci_iomap(gpu,0,0);if(!bar){rc=-ENOMEM;goto out;}
  pr_info("M3_BOOT_BEGIN pci=%s bar0=%llx bytes=%llu rm_linked=0\n",pci_name(gpu),(u64)pci_resource_start(gpu,0),(u64)(m3_boot_end-m3_boot_begin));
  while(p<m3_boot_end){

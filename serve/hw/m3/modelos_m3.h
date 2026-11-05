@@ -16,6 +16,7 @@ void modelos_m3_cpu_write(void *p,unsigned long long bytes);
 void modelos_m3_fb_map(void *p,unsigned long long bytes);
 void modelos_m3_fb_unmap(void *p);
 void modelos_m3_snapshot_inputs(void);
+void modelos_m3_mmio_map(void *base);
 void l2_record(unsigned type,unsigned long long address,const void *data,unsigned length);
 void l2_counts_dump(void);
 #endif

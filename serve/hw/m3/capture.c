@@ -12,6 +12,7 @@
 #include <linux/printk.h>
 #include <asm/io.h>
 #include <linux/vmalloc.h>
+#include <linux/pci.h>
 static DEFINE_SPINLOCK(arena_lock);
 static DEFINE_SPINLOCK(tape_lock);
 static DEFINE_SPINLOCK(mmio_lock);
@@ -21,6 +22,7 @@ static bool frozen,ready;
 static bool after_boot_snapshot,have_fb;
 static u64 queue_physical;
 static u64 post_boot_high;
+static void *mmio_bases[16];
 struct m3_record {u64 serial,time,address;u32 kind,bytes;};
 void __init modelos_m3_reserve(void)
 {
@@ -92,6 +94,28 @@ static u64 mapped_physical(void *p)
 {
  return is_vmalloc_addr(p)?((u64)vmalloc_to_pfn(p)<<PAGE_SHIFT)|offset_in_page(p):virt_to_phys(p);
 }
+void modelos_m3_mmio_map(void *base)
+{
+ /* Caller already holds l2_mmio's lock. A base is logged once, not per
+  * access. Record real physical BAR identity, not only relative offsets. */
+ for(unsigned i=0;i<ARRAY_SIZE(mmio_bases);i++){
+  if(mmio_bases[i]==base)return;
+  if(!mmio_bases[i]){u64 pa=mapped_physical(base);mmio_bases[i]=base;l2_record(25,(u64)base,&pa,sizeof(pa));return;}
+ }
+}
+static void pci_snapshot(void)
+{
+ struct pci_dev *gpu=pci_get_device(0x10de,0x2b85,NULL);u8 cfg[256];u16 ctl=0,command=0;u64 info[6];
+ if(!gpu)return;
+ for(unsigned i=0;i<sizeof(cfg);i++)pci_read_config_byte(gpu,i,cfg+i);
+ pci_read_config_word(gpu,PCI_COMMAND,&command);
+ if(gpu->msi_cap)pci_read_config_word(gpu,gpu->msi_cap+PCI_MSI_FLAGS,&ctl);
+ info[0]=gpu->msi_enabled;info[1]=gpu->msix_enabled;info[2]=gpu->irq;
+ info[3]=pci_resource_start(gpu,0);info[4]=pci_resource_start(gpu,1);info[5]=pci_resource_len(gpu,1);
+ l2_record(23,gpu->devfn,cfg,sizeof(cfg));l2_record(24,gpu->devfn,info,sizeof(info));
+ pr_info("M3_HW_INFO msi=%u msix=%u irq=%u msi_cap=%x msi_ctl=%x command=%x bar0=%llx\n",gpu->msi_enabled,gpu->msix_enabled,gpu->irq,gpu->msi_cap,ctl,command,info[3]);
+ pci_dev_put(gpu);
+}
 void modelos_m3_fb_map(void *cpu,unsigned long long bytes)
 {
  unsigned long f;unsigned i;u64 meta[2]={bytes,mapped_physical(cpu)};
@@ -141,6 +165,7 @@ void l2_counts_dump(void)
  * structures. This complements, rather than replaces, queue/RPC recordings. */
 void modelos_m3_snapshot(const char*label)
 {
+ pci_snapshot();
  l2_record(11,0,label,strlen(label));
  const u64 ranges[][2]={{M3_LOW_BASE,READ_ONCE(low_used)},{M3_HIGH_BASE,READ_ONCE(high_used)}};
  for(unsigned i=0;i<ARRAY_SIZE(ranges);i++)for(u64 off=0;off<ranges[i][1];off+=65536)

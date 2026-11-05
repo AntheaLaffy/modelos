@@ -2,6 +2,11 @@
 """Capture actual queue pages: header length can exclude allocation inputs."""
 from pathlib import Path
 def extend(linux,nv):
+ p=nv/'src/nvidia/arch/nvalloc/unix/include/nv-priv.h';s=p.read_text()
+ if 'M3 MMIO physical base'not in s:
+  s='/* M3 MMIO physical base audit. */\nextern void modelos_m3_mmio_map(void *);\n'+s
+  anchor='unsigned long l2f=l2_mmio_enter();';assert s.count(anchor)==6
+  s=s.replace(anchor,anchor+' modelos_m3_mmio_map((void *)(b));');p.write_text(s)
  p=nv/'src/nvidia/src/kernel/gpu/gsp/message_queue_cpu.c';s=p.read_text()
  marker='/* M3 actual transport pages, including implicit allocation parameters. */'
  if marker not in s:

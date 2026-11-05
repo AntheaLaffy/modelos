@@ -103,6 +103,11 @@ literal MMIO reads as well as the existing adaptive gates, to test whether
 read-side effects were lost by the repeated-read compaction heuristic. FSP
 EMEMD remains a single exact read per record. RPC sequence, inputs and setup
 are unchanged. This mode is not claimed faster or complete before the cubin.
+Literal reads also stalled at the same GR class (1204732 operations reached).
+Next audit the generic Linux PCI/MSI setup, which is outside os_pci's manual
+cycle hooks, and the physical base of each NV_PRIV mapping. These are source
+coverage gaps; no claim is made yet that either is the cause. The producer
+records PCI bytes/info (kinds23/24) and unique MMIO physical bases (kind25).
 
 After(a): production Qwen token gates, then QEMU-start-to-first-token and text
 bytes against the current serving image. Quote101 governs the run-time API:
