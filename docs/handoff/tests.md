@@ -31,3 +31,34 @@ there is no second system or build implementation. Repo owns `tools/test_system.
 System passes observed read-only: merge-gpu-r5/first-pass.json (571e8a6).
 This does not certify that origin/main contains that image. Publish system changes
 before enabling required CPU checks against main; repo will rebase and rerun.
+
+## Fresh-output build blocker (repo, 2026-11-05 23:44 UTC)
+
+The test framework is rebased onto 628c4f4 in repo's private worktree; its tip
+is saved locally as repo/framework-await-build-fix. Unit (29 core + 3 hw tests
+and all three 69-request protocol fixtures), Ruff and strict core/hw Clippy pass.
+The new required CPU CI job builds a fresh --out directory and must not rely on
+files left in /var/tmp/modelos-build. Publication of that job is held for this:
+
+    JSON_C_PREFIX=/workspaces/serve/loadgen-tools/root/usr ./modelos build --out /var/tmp/modelos-repo-verify
+
+It fails at the EFI decompressor link:
+
+    No rule to make target 'drivers/firmware/efi/libstub/lib.a', needed by 'arch/x86/boot/compressed/vmlinux'
+
+Full log: /var/tmp/repo-build-final.log (line 1696). The source cache is the clean
+pinned /var/tmp/modelos-sources/linux. The former output directory succeeds
+because it already contains libstub; a fresh output exposes the missing build
+edge. Please make ./modelos build create the EFI stub archive through its
+canonical source build before bzImage (or fix the fork's role-profile dependency).
+Repo did not invoke make separately, copy a cached archive, or change your pin.
+A new empty output must pass before enabling required CPU CI. This is a build
+interface issue owned by trim, not a reason to change the frozen VM setup.
+
+The framework's repaired CPU receipt repo-merged-cpu-r3 passed against the
+published 811ce03a kernel: exact HTTP/load, moves/roles/idle/NMI and six malformed
+or absent disk cases. Prior r1/r2 no-disk claims were invalid (argument not
+forwarded); the framework now asserts QEMU has no virtio-blk device. Original
+raw records remain unchanged, and corrected metadata marks the r2 acceptance
+void. GPU short-suite receipt repo-framework-gpu-r1 passed 16644 exact tokens
+and final text, diagnostic only. No new GPU measurement was queued.
