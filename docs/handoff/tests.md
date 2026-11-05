@@ -110,3 +110,10 @@ checks matched 16644/16644 output tokens over two vectors each of 128/128 B1,
 Pre-M5 diagnostic only; original-worker provenance is not yet transcribed, and
 this says nothing about B24/B48, prefix parity, M5 or performance superiority.
 The small metadata line is in results/index.jsonl; raw evidence remains local.
+
+Owner capability checks have now migrated to `tests/owner.py`, invoked by
+`./modelos test gpu --config OWNER.json` within the same flock-held canonical
+guest. The adapter retains full vectors, prefix hit/miss/flush, cancellation,
+survivor gate, idle and drain. Its threaded-control branch is removed. It is
+not yet accepted against the merged B24/B48/prefix part, so those old harnesses
+remain until your system acceptance. No new GPU measurement was queued.

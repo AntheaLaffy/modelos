@@ -55,5 +55,5 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m pip install ruff==0.14.3
-      - run: python -m ruff check tools bootstrap modelos serve/eval/{guest,job,gates,result,cold,perf,perf_client,boundary}.py tests/{__init__,cpu,image,test_loadgen}.py
-      - run: python -m ruff format --check tools bootstrap modelos serve/eval/{guest,job,gates,result,cold,perf,perf_client,boundary}.py tests/{__init__,cpu,image,test_loadgen}.py
+      - run: python -m ruff check tools bootstrap modelos serve/eval/{guest,job,gates,result,cold,health,perf,perf_client,boundary}.py tests/{__init__,cpu,image,owner,test_loadgen}.py
+      - run: python -m ruff format --check tools bootstrap modelos serve/eval/{guest,job,gates,result,cold,health,perf,perf_client,boundary}.py tests/{__init__,cpu,image,owner,test_loadgen}.py
