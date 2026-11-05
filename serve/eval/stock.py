@@ -1,0 +1,56 @@
+"""Accepted stock guest preparation, shared by oracle/capture adapters.
+
+This preserves the frozen baseline setup; it never launches or queues a guest.
+"""
+
+import lzma
+import os
+from pathlib import Path
+import shutil
+import subprocess
+
+
+def prepare(job):
+    root = job / "init-root"
+    shutil.copytree(
+        "/workspaces/serve/generic-stock/init-root", root, symlinks=True, copy_function=os.link
+    )
+    for name in ["failover", "net_failover", "virtio_net"]:
+        (root / (name + ".ko")).write_bytes(
+            lzma.decompress(
+                next(
+                    Path("/workspaces/build/perf/root/usr/lib/modules").rglob(name + ".ko.xz")
+                ).read_bytes()
+            )
+        )
+    script = (
+        (root / "init")
+        .read_text()
+        .replace("mkdir -p /sysroot/workspaces/serve/guest-local", "true")
+        .replace(
+            "mount -t 9p -o trans=virtio,version=9p2000.L,msize=512000,cache=loose perflocal /sysroot/workspaces/serve/guest-local || poweroff -f",
+            "true",
+        )
+    )
+    script = script.replace(
+        "ip link set lo up",
+        "ip link set lo up\ninsmod /failover.ko\ninsmod /net_failover.ko\ninsmod /virtio_net.ko\nip addr add 10.0.2.15/24 dev eth0\nip link set eth0 up\nip route add default via 10.0.2.2",
+    )
+    script = script.replace(
+        " NVreg_DynamicPowerManagement=0x00 NVreg_RestrictProfilingToAdminUsers=0", ""
+    )
+    script = script.replace("/workspaces/serve/generic-stock/job.sh", str(job / "guest.sh"))
+    (root / "init").unlink()
+    (root / "init").write_text(script)
+    (root / "init").chmod(0o755)
+    subprocess.run(
+        [
+            "bash",
+            "-c",
+            'cd "$1";find . -print0 | cpio --null -o -H newc 2>/dev/null | gzip -n -1 > "$2"',
+            "bash",
+            str(root),
+            str(job / "init.cpio.gz"),
+        ],
+        check=True,
+    )
