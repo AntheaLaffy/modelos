@@ -1,0 +1,100 @@
+/* SPDX-License-Identifier: GPL-2.0-only
+ * Build-time RM capture only. RM stays linked here; this is NOT checkpoint(a).
+ * Fixed RAM reservations survive until QEMU teardown. Freed arena objects are
+ * not reused, so their identities and snapshots remain available to analysis.
+ */
+#include <linux/modelos_m3.h>
+#include <linux/memblock.h>
+#include <linux/spinlock.h>
+#include <linux/ktime.h>
+#include <linux/string.h>
+#include <linux/kernel.h>
+#include <linux/printk.h>
+#include <asm/io.h>
+static DEFINE_SPINLOCK(arena_lock);
+static DEFINE_SPINLOCK(tape_lock);
+static DEFINE_SPINLOCK(mmio_lock);
+static u64 low_used,high_used,allocations,frees,exhaustions;
+static u64 serial,used,dropped;
+static bool frozen,ready;
+struct m3_record {u64 serial,time,address;u32 kind,bytes;};
+void __init modelos_m3_reserve(void)
+{
+ const u64 ranges[][2]={{M3_LOW_BASE,M3_LOW_SIZE},{M3_HIGH_BASE,M3_HIGH_SIZE},{M3_TAPE_BASE,M3_TAPE_SIZE}};
+ for(unsigned i=0;i<ARRAY_SIZE(ranges);i++){
+  if(!memblock_is_region_memory(ranges[i][0],ranges[i][1])||memblock_is_region_reserved(ranges[i][0],ranges[i][1]))
+   panic("M3 capture physical arena not free RAM: %llx+%llx",ranges[i][0],ranges[i][1]);
+  if(memblock_reserve(ranges[i][0],ranges[i][1]))panic("M3 arena reserve failed");
+ }
+ ready=true;
+ pr_info("M3_CAPTURE_ARENAS low=%llx+%llx high=%llx+%llx tape=%llx+%llx\n",M3_LOW_BASE,M3_LOW_SIZE,M3_HIGH_BASE,M3_HIGH_SIZE,M3_TAPE_BASE,M3_TAPE_SIZE);
+}
+void l2_record(unsigned kind,unsigned long long address,const void*data,unsigned length)
+{
+ unsigned long flags;struct m3_record r;char*tape=__va(M3_TAPE_BASE);
+ if(!ready||READ_ONCE(frozen))return;
+ spin_lock_irqsave(&tape_lock,flags);
+ if(length>M3_TAPE_SIZE-sizeof(r)||used>M3_TAPE_SIZE-sizeof(r)-length){dropped++;goto out;}
+ r=(struct m3_record){++serial,ktime_get_ns(),address,kind,length};
+ memcpy(tape+used,&r,sizeof(r));if(length)memcpy(tape+used+sizeof(r),data,length);
+ used+=sizeof(r)+length;
+out:spin_unlock_irqrestore(&tape_lock,flags);
+}
+void*modelos_m3_alloc(u64 bytes,u64 alignment,u32 kind,bool dma32)
+{
+ unsigned long flags;u64 base,offset,*cursor,limit,meta[4];void*p;
+ if(!ready||!bytes||!is_power_of_2(alignment))return NULL;
+ /* Small RM bookkeeping and DMA32 buffers use the low arena; page-backed
+  * allocations use high RAM unless the original request requires DMA32. */
+ base=kind!=2||dma32?M3_LOW_BASE:M3_HIGH_BASE;
+ cursor=base==M3_LOW_BASE?&low_used:&high_used;limit=base==M3_LOW_BASE?M3_LOW_SIZE:M3_HIGH_SIZE;
+ spin_lock_irqsave(&arena_lock,flags);offset=ALIGN(*cursor,alignment);
+ if(offset>limit||bytes>limit-offset){exhaustions++;spin_unlock_irqrestore(&arena_lock,flags);pr_err("M3_ARENA_EXHAUSTED kind=%u bytes=%llu align=%llu\n",kind,bytes,alignment);return NULL;}
+ *cursor=offset+bytes;allocations++;spin_unlock_irqrestore(&arena_lock,flags);
+ p=__va(base+offset);memset(p,0,bytes);
+ meta[0]=bytes;meta[1]=alignment;meta[2]=kind;meta[3]=dma32;
+ l2_record(13,base+offset,meta,sizeof(meta));return p;
+}
+bool modelos_m3_owned(const void*p)
+{
+ unsigned long x=(unsigned long)p,l=(unsigned long)__va(M3_LOW_BASE),h=(unsigned long)__va(M3_HIGH_BASE);
+ return(x>=l&&x-l<M3_LOW_SIZE)||(x>=h&&x-h<M3_HIGH_SIZE);
+}
+void modelos_m3_free(const void*p)
+{
+ unsigned long flags;if(!p)return;
+ if(!modelos_m3_owned(p)){pr_err("M3_FOREIGN_FREE ptr=%px\n",p);return;}
+ spin_lock_irqsave(&arena_lock,flags);frees++;spin_unlock_irqrestore(&arena_lock,flags);
+ l2_record(14,__pa(p),NULL,0);
+}
+unsigned long l2_mmio_enter(void){unsigned long flags;spin_lock_irqsave(&mmio_lock,flags);return flags;}
+void l2_mmio_exit(unsigned long flags){spin_unlock_irqrestore(&mmio_lock,flags);}
+struct m3_mapping{void*cpu;u64 size,physical;};
+static struct m3_mapping mappings[4096];
+void l2_map(void*cpu,unsigned long long size,unsigned long long physical)
+{
+ unsigned long f;unsigned i;u64 meta[2]={size,physical};l2_record(6,(u64)cpu,meta,sizeof(meta));
+ spin_lock_irqsave(&tape_lock,f);for(i=0;i<ARRAY_SIZE(mappings);i++)if(!mappings[i].cpu){mappings[i]=(struct m3_mapping){cpu,size,physical};break;}
+ if(i==ARRAY_SIZE(mappings))dropped++;spin_unlock_irqrestore(&tape_lock,f);
+}
+void l2_unmap(void*cpu)
+{
+ unsigned long f;struct m3_mapping m={0};
+ spin_lock_irqsave(&tape_lock,f);for(unsigned i=0;i<ARRAY_SIZE(mappings);i++)if(mappings[i].cpu==cpu){m=mappings[i];mappings[i].cpu=NULL;break;}spin_unlock_irqrestore(&tape_lock,f);
+ for(u64 off=0;off<m.size;off+=65536)l2_record(7,(u64)cpu+off,(char*)cpu+off,min_t(u64,65536,m.size-off));
+}
+void l2_counts_dump(void)
+{
+ unsigned long flags;if(READ_ONCE(frozen))return;spin_lock_irqsave(&tape_lock,flags);frozen=true;spin_unlock_irqrestore(&tape_lock,flags);
+ pr_info("M3_CAPTURE_READY tape=%llx bytes=%llu records=%llu dropped=%llu low_used=%llu high_used=%llu allocations=%llu frees=%llu exhaustions=%llu rm_linked=1\n",M3_TAPE_BASE,used,serial,dropped,low_used,high_used,allocations,frees,exhaustions);
+}
+
+/* Ordered host RAM image immediately before FSP consumes the firmware/boot
+ * structures. This complements, rather than replaces, queue/RPC recordings. */
+void modelos_m3_snapshot(const char*label)
+{
+ l2_record(11,0,label,strlen(label));
+ const u64 ranges[][2]={{M3_LOW_BASE,READ_ONCE(low_used)},{M3_HIGH_BASE,READ_ONCE(high_used)}};
+ for(unsigned i=0;i<ARRAY_SIZE(ranges);i++)for(u64 off=0;off<ranges[i][1];off+=65536)
+  l2_record(15,ranges[i][0]+off,__va(ranges[i][0]+off),min_t(u64,65536,ranges[i][1]-off));
+}

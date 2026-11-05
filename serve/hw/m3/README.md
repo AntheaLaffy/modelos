@@ -1,0 +1,44 @@
+# M3: GPU bring-up by replay
+
+Target: a checked cubin, then the Qwen3-0.6B BF16 B1/B64 service gate, with
+nv-kernel.o absent. This is a replacement from the hardware side; no more RM
+method pruning. GSP firmware stays. No checkpoint is claimed yet.
+
+The first producer is deliberately full RM: native driver7beb63f4, Linux
+6a108415b, with the complete ordered recorder from8776eb83. Those pins precede
+L2's RM-core pruning. Existing kernel-only Linux adapters are retained for
+capture. The existing32-word integer cubin is unchanged. Final serving uses
+the accepted Qwen kernels, not the retired DPS backend.
+
+`prepare.py` mutates only private worktrees under /workspaces/hw/m3. Start from
+fresh detached worktrees at those pins; it is a one-shot preparer, with anchored
+patches. It reserves512MiB low RAM at1GiB,2GiB at16GiB and a512MiB capture tape at
+24GiB using memblock before the buddy allocator. These are provisional
+**capture-only bounds**, not measured consumption or the final Image layout.
+RM heap allocation, ordinary NV adapter heap/page tables and RM page allocations
+use deterministic bump arenas; frees are logged and not reused. Kernel-owned
+scheduler/IRQ/workqueue implementation allocations are not claimed static.
+Coherent/Xen/virtual-GPU fallback paths are not qualified. Per-page physical
+mapping records will identify any DMA memory outside the arenas.
+
+The producer restores full MMIO/RPC/GMC/system-mapping recording, snapshots the
+arena contents before FSP consumes boot commands, marks pre-submit/completion,
+and freezes the tape after checked GPU output. Recorded physical RAM is a
+build input; no driver pointer is blindly promoted into the consumer. Snapshot
+coverage and mutable fields are still to be qualified. A second recording
+compares allocation order and message words; equality alone is not a replay
+admission proof.
+
+`build.py` builds the capture producer on CPUs20–23, without gpu.lock. It writes
+build-done.json on failure too. `capture.py submit /workspaces/hw/UNIQUE` queues
+one pair with a separate flock per guest, the shared small launcher and a90s
+guest deadline. It exports only the frozen tape through QMP pmemsave; it never
+pauses the lock-owning process. The job always writes its end marker; guest
+faults are followed by a fresh stock CUDA health guest after VFIO teardown.
+Only real PCI vendor0xffff or failed health requests host recovery.
+
+Capture-only new records extend L2's <QQQII> format:13=fixed allocation with
+size/alignment/domain/DMA32,14=free,15=ordered physical-RAM snapshot. L2 kinds
+1–12 retain their meanings. Raw firmware/tapes/objects stay under hw, never in
+Git. The baseline serving ELF/config and generated headers were retained while
+471117656bytes of superseded hw build objects were removed before this build.
