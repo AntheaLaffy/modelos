@@ -291,7 +291,9 @@ checks 32/32 exact IDs against Linux and retires both Requests.
 | HTTP boundary | Output tok/s | HTTP input tok/s | Input-to-first-native-token tok/s | TTFT P50 s | Guest disk MB/request | Gather MB/s |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | ModelOS, 128/128 C1, serial T1, no MTP | 2.445 | 2.445 | 4.907 | 26.088 | 2.404864 | 0.921 |
+| ModelOS, 128/128 C4, serialized T1, no MTP | 2.467 | 2.467 | 4.912 | 103.831 | 2.404352 | 1.131 |
 | Linux Strata, 128/128 C1, production optimizations | 122.739 | 122.739 | not this boundary | 0.242 | 11.882496 | 135.028 busy-time rate |
+| Linux Strata, 128/128 C4, production optimizations | 192.069 | 192.069 | not this boundary | 0.607 | 0.141312 | 7.437 busy-time rate |
 
 ModelOS is 98.0% below the Linux output rate. Its single request takes
 52.345 s: copied-graph wall intervals total 52.307 s, host waiting for GPU
@@ -310,3 +312,19 @@ separate build flag enables the existing kernel high-resolution timer path
 without changing compute code. This correction is pending measurement; C4
 first runs the same existing build as C1. Neither timer tuning nor the
 production optimizations missing here would establish an exclusive OS benefit.
+
+The same native build at 128/128 C4 passes all 512 requested actual output
+IDs and retires all four measurement Requests after its two exact 64/16
+qualification Requests. It reaches 2.467 output tok/s, 98.7% below Linux
+192.069, with TTFT P50/max 103.831/181.635 s. These are four concurrent HTTP
+requests serialized by the current adapter, not a GPU batch. Mean native
+request time is 51.853 s, doorbell wait 40.288 s, CPU dispatch 8.464 s, and
+PLE gather 2.127 s; their intervals overlap. The unchanged-build 2048/16 C4
+row is queued next. The binary socket timeout now scales with bounded request
+length so this deliberately slow prefill can finish; GPU deadlines are unchanged.
+
+A separate CPU-only timer builder reuses the qualified native objects and
+read-only Image/index payload, enabling only the existing high-resolution
+timer configuration. Its kernel output has a separate lifetime and cannot
+replace the queued baseline guest's image. The timer-only measurement is
+pending, not a performance result.

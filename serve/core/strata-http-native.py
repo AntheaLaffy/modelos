@@ -26,6 +26,7 @@ class NativeEngine:
   self.serial+=1;rid=self.serial;record=dict(tokenizer_wall_ns=tokenizer_wall_ns,tokenizer_cpu_ns=tokenizer_cpu_ns,id=rid,input_ids=list(ids),output_ids=[],token_ns=[],begin_ns=time.monotonic_ns(),complete=False)
   try:
    with socket.create_connection((self.host,self.port),timeout=120) as sock:
+    sock.settimeout(max(120,(len(ids)+max_new)*0.5))
     sock.setsockopt(socket.IPPROTO_TCP,socket.TCP_NODELAY,1)
     sock.sendall(HEADER.pack(MAGIC,1,rid,len(ids))+struct.pack('<I',max_new)+struct.pack('<%dI'%len(ids),*ids))
     while True:
