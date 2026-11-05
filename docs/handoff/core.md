@@ -29,7 +29,7 @@ python3 serve/core/strata-native-restore-job.py --run /workspaces/build/core-str
 - CPU component uses a delegated boot table plus a bounded metadata arena; runtime tensor moves use the original M4 table. The full serving Instance is not yet integrated with this ownership path.
 ## Merge deletions / test-framework consolidation
 - Keep `src/{step,worker,disk,memory,objects}.rs`, production math/capture compilers and `strata-dispatch-role`; converge on `serve/eval/guest.py` plus the merged owner/test framework.
-- Delete old component-only CPU/storage probes and their runners after their gates move into the merged framework: strata-cpu-probe*, strata-cpu-pool-probe*, strata-storage-probe.py/build.sh.
+- Delete old component-only CPU/storage probes and their runners after their gates move into the merged framework: `strata-cpu-probe*`, `strata-cpu-pool-probe*`, `strata-storage-probe.py`, `strata-storage-build.sh`.
 - Delete strata-cpu-worker.c, strata-cpu-pool.c and strata-dispatch-native.c only AFTER replacing the legacy full-model control that still links them; preserve that control until its exact-gate replacement exists.
 - Consolidate run-suite.py, strata-resident-{job,next}.py, strata-capture-job.py, strata-native-job.py/strata-native-restore-job.py and role-step-job.py; remove duplicate launch/wait/health logic, retaining the shared launcher and required control boundaries.
 - Merge the new oracle request/gate into the canonical client, then delete strata-m5-oracle-job.py; do not start another independent runner.
