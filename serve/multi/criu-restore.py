@@ -93,6 +93,12 @@ def control():
                 if path.is_file():
                     with path.open('rb') as file:
                         os.posix_fadvise(file.fileno(), 0, 0, os.POSIX_FADV_DONTNEED)
+            # Replayed stdout appends to the original external file. Restore
+            # its captured length outside timing before CRIU validates it.
+            stdio = CAPTURE / 'capture/server.log'
+            assert stdio.stat().st_size >= fixture['stdio_file_bytes']
+            with stdio.open('r+b') as log:
+                log.truncate(fixture['stdio_file_bytes'])
             before = http.disk_bytes()
             save(RUN / f'ready-{repeat}.json', dict(serving_a=True))
             wait_file(RUN / f'start-{repeat}.json')

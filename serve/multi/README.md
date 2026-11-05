@@ -63,6 +63,15 @@ serving A. The host client uses direct tap TCP on CPUs20-23; activation-control
 file polling stays in the diagnostic total and is reported as a residual.
 The prior dump listened on loopback, so this job recaptures once with the
 original server bound to all guest NICs. No port-forwarding proxy is added.
+The first already-running-guest CUDA/CRIU restore reaches an exact host tap/TCP
+first token in 6122.338 ms (one sample): A parking 63.352 ms, public restore
+6028.769 ms, file-control residual 10.258 ms, HTTP request to first token
+19.958 ms. It reads 5067345920 virtio disk bytes from a 13767173271-byte
+logical checkpoint (sparse backing); boot, RM, dump and staging are excluded.
+This is diagnostic, not a median or a matched ModelOS ratio. The second
+restore was rejected because the first request appended to the captured
+external stdout file. The retry resets only its captured length outside
+timing; no model weights, token gate or checkpoint payload is changed.
 
 Both production Images restore at their original GPU VAs in separate GPU
 address spaces. All 30 ModelOS first-token samples (24 resident, six RAM) and all 24

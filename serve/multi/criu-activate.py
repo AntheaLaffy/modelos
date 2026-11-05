@@ -167,7 +167,7 @@ def control():
         assert (IMAGES / 'inventory.img').exists()
         image_bytes = sum(p.stat().st_size for p in IMAGES.iterdir() if p.is_file())
         print('MULTI_CRIU_CAPTURE', json.dumps(dict(image_bytes=image_bytes, untimed_dump_ns=dump_ns)), flush=True)
-        (RUN / 'original-worker.json').write_text(json.dumps(dict(listen_host='0.0.0.0', texts=texts, references=references, a_text=a_text, a_reference=a_reference), indent=2))
+        (RUN / 'original-worker.json').write_text(json.dumps(dict(listen_host='0.0.0.0', stdio_file_bytes=(capture / 'server.log').stat().st_size, texts=texts, references=references, a_text=a_text, a_reference=a_reference), indent=2))
         raise CaptureComplete()
     except CaptureComplete:
         capture_complete = True
