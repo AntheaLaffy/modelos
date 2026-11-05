@@ -9,7 +9,7 @@ image without GPU passthrough and selects a checked fixture engine.
 flowchart TD
   C[Linux / CUDA capture and independent oracle] --> I[Image: programs, weights, tokenizer, initial placement]
   I --> D[Polled virtio-blk disk reader]
-  D --> B[EFI / Linux boot envelope: E820, ACPI, direct map, role cores]
+  D --> B[ModelOS direct boot: E820, ACPI, direct map, role cores]
   B --> R[RM-free bring-up replay]
   H[Text HTTP / SSE over TCP] --> N[Polled virtio NIC and smoltcp]
   N --> O[Single owner: HTTP, tokenizer, admission, Step planning]
@@ -29,7 +29,8 @@ captured data, not copied service implementations. Opaque GPU programs and
 licensed firmware/cuBLAS assets remain local. Capture still requires ordinary
 Linux/CUDA and a hardware-specific producer; this is not an arbitrary CUDA ABI.
 
-The serving entry discovers E820 RAM and ACPI cores, constructs one direct map,
+ModelOS enters directly from firmware/bootloader using the retained Linux-source
+boot header and decompressor. Its entry discovers E820 RAM and ACPI cores, constructs one direct map,
 starts application processors in mailbox loops, then calls the owner. It does
 not enter `rest_init` or create Linux tasks. Each core enables its FPU once;
 there is no task switch or per-Op FPU ownership handoff. Device cache attributes

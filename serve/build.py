@@ -11,6 +11,7 @@ import subprocess
 from pathlib import Path
 from serve.image.aliases import generate as generate_aliases
 from serve.image.disk import prepare as prepare_disk
+from serve.image.source import source_tree
 from tools.host_client import build as build_client
 
 os.sched_setaffinity(0, {20, 21, 22, 23})
@@ -19,9 +20,10 @@ HERE = REPO / "serve/platform"
 p = argparse.ArgumentParser()
 p.add_argument("--out", type=Path, default=Path("/var/tmp/modelos-build"))
 p.add_argument("--code-only", action="store_true")
+p.add_argument("--linux-source", type=Path, default=os.environ.get("MODELOS_LINUX_SOURCE"))
 a = p.parse_args()
 OUT = a.out.resolve()
-SRC = Path(os.environ.get("MODELOS_LINUX_SOURCE", "/workspaces/worktrees/merge-linux"))
+
 DATA = OUT / "init/modelos_role"
 GPU = DATA / "gpu"
 GPU.mkdir(parents=True, exist_ok=True)
@@ -39,7 +41,6 @@ os.environ["HOSTCFLAGS"] = "-I" + str(tc / "include")
 os.environ["HOSTLDFLAGS"] = "-L" + str(tc / "lib/x86_64-linux-gnu")
 (OUT / "build-done.json").unlink(missing_ok=True)
 M3 = Path("/workspaces/hw/m3")
-NATIVE = M3 / "generic64-build/init/modelos_l1"
 
 
 def run(cmd, **kw):
@@ -56,12 +57,10 @@ pins = dict(
     for line in (REPO / "serve/sources.env").read_text().splitlines()
     if line and not line.startswith("#")
 )
-assert (
-    subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=SRC, text=True).strip()
-    == pins["LINUX_COMMIT"]
-), "Linux source must match serve/sources.env"
-assert not subprocess.check_output(["git", "status", "--porcelain"], cwd=SRC, text=True), (
-    "Linux source has uncommitted changes"
+SRC = source_tree(
+    a.linux_source or Path("/var/tmp/modelos-sources/linux"),
+    pins,
+    explicit=a.linux_source is not None,
 )
 # Data headers are immutable local artifacts; CPU adapter sources are canonical.
 source = M3 / "generic64-boot-build/init/modelos_m3_boot"
@@ -194,6 +193,23 @@ run(
     ]
 )
 build_client(OUT / "client")
+oracle = Path("/workspaces/hw/eval-image/text-reference.json")
+# The prepared reference predates the complete provenance schema. Preserve its
+# known origin and disclose missing worker/configuration pins, rather than
+# inventing them. The framework must label this image diagnostic.
+oracle_provenance = dict(
+    engine="SGLang",
+    version="0.5.23",
+    model="Qwen3-0.6B",
+    dtype="BF16",
+    reference_sha256=digest(oracle),
+    worker_commit=None,
+    configuration_sha256=None,
+    missing=["worker_commit", "configuration_sha256"],
+    boundary="prepared independent original-worker text and token oracle",
+    diagnostic=True,
+)
+
 (OUT / "build-done.json").write_text(
     json.dumps(
         dict(
@@ -202,6 +218,10 @@ build_client(OUT / "client")
             kernel_sha256=digest(OUT / "arch/x86/boot/bzImage"),
             disk=str(image),
             disk_sha256=disk_sha,
+            oracle=str(oracle),
+            oracle_provenance=oracle_provenance,
+            loadgen=str(OUT / "client/loadgen"),
+            gate_library=str(OUT / "client/libmodelos_gate.so"),
             repo=subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=REPO, text=True).strip(),
             linux=subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=SRC, text=True).strip(),
         ),

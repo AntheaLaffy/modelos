@@ -22,3 +22,9 @@
 - `serve/image/disk.py` now publishes content-addressed disks under `/var/tmp/modelos-disk-tier/images/<sha256>.raw`. Always read `disk` and `disk_sha256` from `build-done.json`; do not hardcode the old `/trim/image.raw` path. The old qualified disk stays for historical reproduction. Output `image.raw` points directly at the immutable file.
 - Incremental `--code-only` validates every segment hash, physical placement, arenas and disk hash. Missing/stale/corrupt inputs fail closed. Full builds publish atomically, so a build cannot overwrite a queued guest's disk.
 - Existing core and hw-memory tests pass strict Clippy without the earlier dead_code/manual_checked_ops exceptions. `withdraw_admission` is now a public serialized owner API used by the freestanding bridge, not an unused host-private method.
+
+## Source and oracle update
+
+- Default source is now `/var/tmp/modelos-sources/linux`, acquired from the one `serve/sources.env` pin, not a lane worktree. `--linux-source` / `MODELOS_LINUX_SOURCE` selects an explicit clean matching checkout. Private development trees can therefore be removed after push.
+- Success metadata now includes `oracle`, `oracle_provenance`, `loadgen`, `gate_library` plus immutable disk path/hash. The prepared independent oracle lacks worker/configuration commit hashes; these are explicitly null/missing and diagnostic, never fabricated as final-table provenance.
+- Coordinator Target OS changes through quotes 108–110 were merged from `origin/main`: ModelOS boots directly with Linux-source early boot code; native GPU program construction is M6 after this merge. The current captured-program service remains an interim implementation and must be described as such.

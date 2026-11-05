@@ -1,7 +1,8 @@
 # ModelOS
 
 ModelOS is a research OS built around model Requests, Steps and model objects.
-Linux boots the machine; cores then run the owner or CPU Ops, or sleep. The
+ModelOS boots directly using early boot code from the Linux source; cores
+then run the owner or CPU Ops, or sleep. The
 service image has no Linux tasks, periodic tick, buddy/SLUB allocator, sockets,
 or NVIDIA RM. A polled NIC and smoltcp carry text HTTP/SSE; the owner performs
 HTTP, tokenization, batching and GPU post/poll. Object placement and core roles

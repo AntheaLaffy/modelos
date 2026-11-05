@@ -14,8 +14,9 @@ Do not change the [evaluation setup](osdi/plan.md) or baseline tuning.
 
 The current prepared integration uses:
 
-- Clean Linux source at `/workspaces/worktrees/merge-linux`, matching
-  `serve/sources.env`; override the source directory with `MODELOS_LINUX_SOURCE`.
+- The one Linux-derived source tree at `/var/tmp/modelos-sources/linux`, fetched
+  from `serve/sources.env` when absent. Override it with `--linux-source` or
+  `MODELOS_LINUX_SOURCE`; an explicit checkout must be clean and match the pin.
 - Toolchain roots `/workspaces/serve/toolchain/usr` and
   `/workspaces/trim/toolchain/usr`; these are integration inputs, not portable defaults.
 - Qualified bring-up pair `/workspaces/hw/m3-generic64-capture-r3`, generated
