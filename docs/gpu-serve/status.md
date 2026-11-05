@@ -126,14 +126,15 @@ bit 1856. Restoring dependent QMD versions did not fix the failure and was
 retired. Host-entry observations ruled out observer DMA as this counter's
 cause; those extra snapshots remain opt-in to avoid growing ordinary captures.
 
-Production B24/B48 prefill and decode are now captured: four entry points,
-432/432 scoped builder tokens (the first three outputs per input row across
-two worker batches each), BF16, guest-loopback ID HTTP/SSE without tokenizer.
-The partial image supports 128/128 at B24/B48; genuine text inputs are selected
-before execution and receive new full original-worker vectors. Its next native
-HTTP/SSE gate is closed-only, with the same upstream client and complete
-128-token/text checks. It does not claim the missing combined family or
-substitute for the full M1 workload, open loop or idle table.
+The first B24 native text gate fails at token zero, despite complete streams
+and 18,432 independently obtained original-worker reference tokens. There is
+no qualified B24/B48 rate. The builder left its active recording context set
+while warming and instantiating a new outer prefill graph: internal tuning
+or warmup graph replays could be registered as the serving entry. Preparation
+now clears that context and uses the existing auxiliary-publication scope;
+only the prepared production replay defines the program. Kernel bytes and
+token/text gates are unchanged. A fresh B24/B48 capture must qualify this fix;
+B48 native execution and the combined family remain pending.
 
 The owner builds a fresh Step from the current batch and selects captured
 entry points for that round. B1 chunked execution passes its text gate; prefix cache, the full batch family and

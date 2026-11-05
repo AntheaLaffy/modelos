@@ -146,16 +146,25 @@ def patch_runner(cls):
             key=(batch.batch_size,batch.input_ids.numel(),
                  tuple(batch.extend_prefix_lens_cpu or []),tuple(batch.extend_seq_lens_cpu or []))
             if key not in cache:
-                torch.cuda.synchronize();graph=torch.cuda.CUDAGraph();stream=torch.cuda.Stream()
-                with torch.cuda.stream(stream):
-                    original(self,batch,*args,**kwargs);torch.cuda.synchronize()
-                    with torch.cuda.graph(graph,stream=stream):result=original(self,batch,*args,**kwargs)
-                torch.cuda.synchronize()
-                # Graph instantiation can defer descriptor upload until its
-                # first replay. That is compiler/cold work, not a warm prefill
-                # program to replay for every Request.
-                original_replay(graph);torch.cuda.synchronize()
-                cache[key]=(batch,graph,result,integer_refs(batch,'batch',2))
+                # Production warmup/autotuning can itself replay CUDA graphs.
+                # They are not the forward's entry point. Retain their RM
+                # resources, but let only the prepared outer graph below
+                # define a serving program and its named input bindings.
+                preparing=active;active=None
+                assert observer.l1_image_auxiliary(1)==0
+                try:
+                    torch.cuda.synchronize();graph=torch.cuda.CUDAGraph();stream=torch.cuda.Stream()
+                    with torch.cuda.stream(stream):
+                        original(self,batch,*args,**kwargs);torch.cuda.synchronize()
+                        with torch.cuda.graph(graph,stream=stream):result=original(self,batch,*args,**kwargs)
+                    torch.cuda.synchronize()
+                    # First replay may lazily upload descriptors; it remains
+                    # builder work, outside the captured production replay.
+                    original_replay(graph);torch.cuda.synchronize()
+                    cache[key]=(batch,graph,result,integer_refs(batch,'batch',2))
+                finally:
+                    assert observer.l1_image_auxiliary(0)==0
+                    active=preparing
             old,graph,result,refs=cache[key]
             if old is not batch:
                 current=integer_refs(batch,'batch',2)
