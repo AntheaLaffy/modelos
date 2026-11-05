@@ -115,6 +115,13 @@ struct mos_strata_dispatch {
         :instance(i),ops(*o),pool(o->workers,false,false),row_pool(o->workers?o->workers:2),source(i){}
 };
 static mos_strata_dispatch *mos_active;
+/* Scheduling metadata only, no arithmetic change. The owner chooses worker
+ * roles from the current routed phase size, rather than Image-fixed roles. */
+extern "C" mos_u64 mos_strata_dispatch_phase_rows(void *context)
+{
+    return context?((cpu::MosNativePool *)context)->mrows_:0;
+}
+
 void cpu::MosNativePool::run_phase(int mode,int tasks)
 {
  if(!mos_active || !mos_active->ops.cpu_tasks || tasks<0 || tasks>96)mos_dispatch_fatal("invalid native row phase");

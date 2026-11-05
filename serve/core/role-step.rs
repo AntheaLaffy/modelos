@@ -45,6 +45,32 @@ impl CpuKernels for Kernels {
             _ => Err(Error::Engine),
         }
     }
+    fn move_object(
+        &mut self,
+        object: modelos_core::memory::Object,
+        destination: Location,
+    ) -> modelos_core::Result<()> {
+        extern "C" {
+            fn memcpy(dst: *mut c_void, src: *const c_void, bytes: usize) -> *mut c_void;
+        }
+        const DIRECT: u64 = 0xffff888000000000;
+        let src = DIRECT
+            .checked_add(object.location.address)
+            .ok_or(Error::Invalid)?;
+        let dst = DIRECT
+            .checked_add(destination.address)
+            .ok_or(Error::Invalid)?;
+        src.checked_add(object.bytes).ok_or(Error::Invalid)?;
+        dst.checked_add(object.bytes).ok_or(Error::Invalid)?;
+        unsafe {
+            memcpy(
+                dst as *mut c_void,
+                src as *const c_void,
+                object.bytes as usize,
+            );
+        }
+        Ok(())
+    }
 }
 /// Enter once on the designated AP, with no interrupted FPU owner. This
 /// function performs one role initialization, never one per descriptor.
@@ -297,9 +323,16 @@ unsafe fn build(s: &mut Owner, id: u64, plans: &[*const Move], cpu: Option<Op<'s
     }
     let nodes = addr_of_mut!(NODES).cast::<Node<'static>>();
     for (i, plan) in plans.iter().enumerate() {
+        let plan = &**plan;
+        let device = match (plan.object().location.tier, plan.destination().tier) {
+            (Tier::Disk, Tier::Ram) => 0,
+            #[cfg(feature = "cpu-worker")]
+            (Tier::Ram, Tier::Ram) => 1,
+            _ => return -22,
+        };
         nodes.add(i).write(Node {
-            device: 0,
-            op: Op::Move { plan: &**plan },
+            device,
+            op: Op::Move { plan },
             after: &[],
         });
     }

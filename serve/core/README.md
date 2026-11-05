@@ -579,3 +579,18 @@ objects into a bounded placement table, and activation commits after its whole
 Step fence. This delegated component table is not yet unified with the full
 serving Instance's memory owner. No per-token offload or multi-model completion
 is claimed by these component gates.
+
+
+The expert component now uses real M4 mailbox role changes between production
+row phases. The owner selects participation from the current routed row count;
+child Steps drain before roles return to idle. The queue capacity remains a
+bound, not a permanent assignment. Request-boundary tensor moves also use the
+CPU Move backend and may run on different physical cores after mailbox fences.
+`CpuKernels::move_object` binds that backend to the existing freestanding memcpy.
+
+For this diagnostic, `role-expert-fixture.py` builds a private overlay of the
+current M4 runtime exposing its existing pending Move as an opaque pointer.
+The original `ObjectMemory` reserves the source and destination, the core Step
+copies data, then the original runtime verifies, commits and frees. No second
+memory owner is introduced for these runtime moves. This build overlay neither
+edits the trim lane's source nor replaces the full offload owner integration.

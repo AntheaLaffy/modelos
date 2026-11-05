@@ -40,23 +40,26 @@ def patch(source,repo,root):
         s=s.replace('  else{ret=-22;goto out;}\n }\n struct mos_core_disk_segment',
             '  else if(s->kind==3&&!expert_args)expert_args=mos_core_role_expert_bind(role_va(s->physical),s->bytes);\n  else{ret=-22;goto out;}\n }\n struct mos_core_disk_segment')
         s=s.replace('ret=mos_core_role_disk_post(1,transfers,image.segments);',
-            'if(!expert_args){ret=-22;goto out;}\n ret=mos_core_role_disk_cpu_post(1,transfers,image.segments,1,expert_args,0,1);')
+            'if(!expert_args){ret=-22;goto out;}\n if(role_reconfigure(1,ROLE_CPU,0)){ret=-5;goto out;}\n ret=mos_core_role_disk_cpu_post(1,transfers,image.segments,1,expert_args,0,1);')
         s=s.replace(' struct mos_strata_io_stats stats;',
-            ' ret=mos_core_role_expert_check();if(ret)goto out;\n role_puts("ROLE_STEP_CPU_EXPERT production_rows=source_exact fixed_workers=2 fpu=left_on\\n");\n struct mos_strata_io_stats stats;')
+            ' if(role_reconfigure(1,ROLE_IDLE,0)){ret=-5;goto out;}\n ret=mos_core_role_expert_check();if(ret)goto out;\n role_puts("ROLE_STEP_CPU_EXPERT production_rows=source_exact fixed_workers=2 fpu=left_on\\n");\n struct mos_strata_io_stats stats;')
         assert 'mos_core_role_expert_bind(role_va(s->physical)' in s;image.write_text(s)
     runtime=source/'init/modelos_role/runtime.c';s=runtime.read_text()
     if 'mos_strata_role_worker_poll' not in s:
         s='#include "role-step.h"\n#include "strata-role.h"\n'+s
         needle=' struct role_mailbox *m=&mailboxes[slot];\n for(;;){'
-        replacement=''' struct role_mailbox *m=&mailboxes[slot];
- m->role=ROLE_CPU;
- if(slot==1){while(!mos_core_role_worker_poll())role_pause();}
- else if(slot==2||slot==3){while(!mos_strata_role_phase_stopped()){
-  if(mos_strata_role_worker_poll(slot-2)<0)role_runtime_fault();role_pause();
- }}
- m->role=ROLE_IDLE;
- for(;;){'''
-        assert s.count(needle)==1;s=s.replace(needle,replacement);runtime.write_text(s)
+        replacement=' struct role_mailbox *m=&mailboxes[slot];\n for(;;){'
+        # Roles now enter from the actual M4 mailbox, not a fixed AP assignment.
+        role_poll='  }else if(m->role==ROLE_CPU){\n   if(slot==1||mos_strata_role_phase_stopped())mos_core_role_worker_poll();\n   else if(slot==2||slot==3){if(mos_strata_role_worker_poll(slot-2)<0)role_runtime_fault();}\n   else role_runtime_fault();\n  }else asm volatile("sti; hlt":::"memory");'
+        old='  }else asm volatile("sti; hlt":::"memory");'
+        assert s.count(old)==1;s=s.replace(old,role_poll)
+        assert s.count(needle)==1;s=s.replace(needle,replacement)
+        runtime.write_text(s)
+    s=runtime.read_text()
+    if 'mos_role_move_current' not in s:
+        a=s.index('void role_step_boundary(void)\n{');b=s.index('\n}',a)+2
+        body='extern const void *mos_role_move_current(void);\nvoid role_step_boundary(void)\n{\n static u64 boundary;u64 move[3],free_before=mos_role_memory_free_bytes();boundary++;\n unsigned cpu=1+(boundary-1)%(role_cpus-1);\n if(mos_role_move_begin(move)||role_reconfigure(cpu,ROLE_CPU,boundary))role_runtime_fault();\n const void *plan=mos_role_move_current();\n if(!plan||mos_core_role_moves_post(boundary+1,&plan,1))role_runtime_fault();\n int ret;do{ret=mos_core_role_disk_poll();if(!ret)role_pause();}while(!ret);\n if(ret!=1||mos_role_move_finish()||role_reconfigure(cpu,ROLE_IDLE,boundary)||mos_role_memory_free_bytes()!=free_before)role_runtime_fault();\n role_puts("ROLE_OBJECT_MOVE_PASS bytes=137 freed=1 cpu_op=1 runtime_step=1 shared_object_memory=1\\n");\n}'
+        runtime.write_text(s[:a]+body+s[b:])
     make=source/'init/modelos_role/Makefile';s=make.read_text()
     if 'role-expert.o' not in s:make.write_text(s+'\nobj-y += ple_kernel.o role-expert.o role-tier.o\n')
     for name in ['strata-tier-data.h','strata-dispatch-data.h']:shutil.copyfile(root/name,source/'init/modelos_role'/name)
@@ -66,5 +69,22 @@ def patch(source,repo,root):
 
 def link(env,target,root):
     subprocess.run(['ld.lld','-r','--gc-sections','-u','mos_strata_dispatch_create','-u','mos_strata_dispatch_cpu',
-        '-u','mos_strata_dispatch_destroy','/workspaces/build/core-strata/cpu-dispatch/dispatch.o',
+        '-u','mos_strata_dispatch_destroy','-u','mos_strata_dispatch_phase_rows','/workspaces/build/core-strata/cpu-dispatch/dispatch.o',
         '/workspaces/build/core-strata/cpu-production/production.o','-o',str(target/'ple_kernel.o')],env=env,check=True)
+
+
+def build_runtime(repo,root,env):
+    """Bounded overlay exposes the existing M4 Move; no second memory owner."""
+    source=root/'runtime-source';source.mkdir(exist_ok=True)
+    text=(repo/'kernel/role/runtime.rs').read_text()
+    text+='\n#[no_mangle]\npub unsafe extern "C" fn mos_role_move_current() -> *const Move {\n    (*core::ptr::addr_of!(DEMO)).as_ref().map_or(core::ptr::null(), |plan| plan as *const Move)\n}\n'
+    (source/'runtime.rs').write_text(text)
+    manifest=(repo/'kernel/role/Cargo.toml').read_text().replace('../../serve/core',str(repo/'serve/core'))
+    (source/'Cargo.toml').write_text(manifest)
+    out=root/'role-runtime';out.mkdir(exist_ok=True)
+    subprocess.run(['cargo','build','--release','--target=x86_64-unknown-none','-Zbuild-std=core',
+                    '--manifest-path',str(source/'Cargo.toml')],env=env,check=True)
+    roots=['mos_role_enable_fpu','mos_role_memory_add_ram','mos_role_memory_import','mos_role_memory_free_bytes',
+           'mos_role_move_begin','mos_role_move_finish','mos_role_move_current']
+    subprocess.run(['ld.lld','-r','--gc-sections',*sum((['-u',n] for n in roots),[]),
+                    str(root/'rust/x86_64-unknown-none/release/libmodelos_role_runtime.a'),'-o',str(out/'role-runtime.o')],env=env,check=True)

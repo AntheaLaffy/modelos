@@ -569,3 +569,17 @@ These gates do not establish a full-model token gate, throughput or TTFT.
 Actual linked-image conformance was reported outside Git. The per-token GPU
 integration, unified serving-memory ownership, load-driven placement and core
 role changes, and the 128/128 C1 performance pair remain pending.
+
+
+| Load-dependent CPU roles / runtime Move diagnostic boundary | Result |
+| --- | --- |
+| Shared CPU-only role guest, 4 vCPU / 2048 MiB, no GPU or TCP; same captured layer-47 IQ4_XS/IQ4_NL expert inputs, production row phases and descriptor rings | 1,280 routed rows use one worker; 5,120 rows use two, with real CPU/idle mailbox fences; 102,400/102,400 output bytes exact against the same production Linux objects |
+| Same guest, three sequential checked HTTP/tokenizer fixture requests over COM2, no full model computation or precision | 384/384 exact output IDs; input IDs and final text exact |
+| Each request boundary, runtime Tensor object from the existing M4 ObjectMemory, CPU Move Step and original verify/commit/free | Three 137-byte moves, on physical cores 1/2/3; source/destination retained through the fence and allocation budget restored |
+
+The runtime Move path now uses the original M4 table's pending plan; an overlay
+only exposes its pointer to the core. Role selection uses the current phase's
+routed rows, and workers park after the acknowledged role change. Linked-image
+conformance, idle and NMI diagnostics pass. These component gates still provide
+no full-model token gate, throughput, TTFT or GPU offload claim. Integrating the
+per-token GPU program and complete serving Instance remains M5 work.

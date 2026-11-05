@@ -39,6 +39,7 @@ struct mos_strata_dispatch_plan {
 #ifdef __cplusplus
 extern "C" {
 #endif
+mos_u64 mos_strata_dispatch_phase_rows(void *context);
 struct mos_strata_dispatch *mos_strata_dispatch_create(
 	struct mos_strata_tier_instance *,const struct mos_strata_dispatch_ops *);
 /* CPU contributions only; resident GPU rows are zero, like the production

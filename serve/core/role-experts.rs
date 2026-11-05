@@ -39,6 +39,7 @@ static mut LAST: u64 = 0;
 static mut ACTIVE: bool = false;
 static mut POISONED: bool = false;
 static READY: AtomicUsize = AtomicUsize::new(0);
+static PARTICIPATING: AtomicUsize = AtomicUsize::new(0);
 static STOP: AtomicBool = AtomicBool::new(false);
 struct Kernels;
 impl CpuKernels for Kernels {
@@ -74,7 +75,23 @@ pub unsafe extern "C" fn mos_strata_role_phase_bind(count: u32) -> i32 {
             .add(i)
             .write(MaybeUninit::new(worker));
     }
+    PARTICIPATING.store(count as usize, Ordering::Release);
     READY.store(count as usize, Ordering::Release);
+    0
+}
+/// Owner chooses queue participation between fenced phases; the platform
+/// acknowledges actual core-role changes before posting more work.
+#[no_mangle]
+pub unsafe extern "C" fn mos_strata_role_phase_workers(count: u32) -> i32 {
+    if ACTIVE
+        || POISONED
+        || STOP.load(Ordering::Acquire)
+        || count == 0
+        || count as usize > READY.load(Ordering::Acquire)
+    {
+        return -16;
+    }
+    PARTICIPATING.store(count as usize, Ordering::Release);
     0
 }
 /// One exclusive AP consumer per index. No scheduler or FPU ownership change.
@@ -101,7 +118,7 @@ pub unsafe extern "C" fn mos_strata_role_tasks(
     count: u32,
     task: Option<Task>,
 ) -> i32 {
-    let workers = READY.load(Ordering::Acquire);
+    let workers = PARTICIPATING.load(Ordering::Acquire);
     if workers == 0 || ACTIVE || POISONED || STOP.load(Ordering::Acquire) {
         return -16;
     }

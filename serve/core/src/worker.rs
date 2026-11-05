@@ -3,7 +3,10 @@
 //! The role entry enables the FPU once; this loop never schedules, allocates,
 //! blocks or changes FPU ownership. Kernels resolve Image IDs to production code.
 use crate::step::{Completion, Device, Op, Posted, Rows, Ticket};
-use crate::{Error, Result, Work};
+use crate::{
+    memory::{Location, Object, Tier},
+    Error, Result, Work,
+};
 use core::cell::UnsafeCell;
 use core::mem::MaybeUninit;
 use core::sync::atomic::{AtomicU8, Ordering};
@@ -44,9 +47,19 @@ const DONE: u8 = 2;
 #[derive(Clone, Copy)]
 struct Descriptor {
     ticket: Ticket,
-    kernel: u64,
-    args: u64,
-    rows: Rows,
+    work: CpuWork,
+}
+#[derive(Clone, Copy)]
+enum CpuWork {
+    Kernel {
+        kernel: u64,
+        args: u64,
+        rows: Rows,
+    },
+    Move {
+        object: Object,
+        destination: Location,
+    },
 }
 #[repr(align(64))]
 struct Slot {
@@ -157,24 +170,33 @@ impl<const N: usize> Device for CpuPool<'_, '_, N> {
 }
 impl<const N: usize> Device for CpuDevice<'_, N> {
     fn post(&mut self, ticket: Ticket, op: &Op<'_>, _: &[Work]) -> Result<Posted> {
-        let Op::Cpu { kernel, args, rows } = *op else {
-            return Err(Error::Invalid);
+        let work = match *op {
+            Op::Cpu { kernel, args, rows } => {
+                if rows.first.checked_add(rows.count).is_none() {
+                    return Err(Error::Invalid);
+                }
+                CpuWork::Kernel { kernel, args, rows }
+            }
+            Op::Move { plan } => {
+                let object = plan.object();
+                let destination = plan.destination();
+                if object.location.tier != Tier::Ram || destination.tier != Tier::Ram {
+                    return Err(Error::Invalid);
+                }
+                CpuWork::Move {
+                    object,
+                    destination,
+                }
+            }
+            _ => return Err(Error::Invalid),
         };
-        if rows.first.checked_add(rows.count).is_none() {
-            return Err(Error::Invalid);
-        }
         let slot = &self.queue.slots[self.post];
         if slot.state.load(Ordering::Acquire) != FREE {
             return Ok(Posted::Busy);
         }
         // Safety: only this producer writes a FREE slot's descriptor.
         unsafe {
-            (*slot.descriptor.get()).write(Descriptor {
-                ticket,
-                kernel,
-                args,
-                rows,
-            });
+            (*slot.descriptor.get()).write(Descriptor { ticket, work });
         }
         slot.state.store(POSTED, Ordering::Release);
         self.post = (self.post + 1) % N;
@@ -198,6 +220,11 @@ impl<const N: usize> Device for CpuDevice<'_, N> {
 /// args names fixed Image/Instance storage; the owner retains it until DONE.
 pub trait CpuKernels {
     fn run(&mut self, kernel: u64, args: u64, rows: Rows) -> Result<()>;
+    /// Bind to an existing production memcpy/DMA entry. The descriptor carries
+    /// the owner-reserved object version and both physical RAM locations.
+    fn move_object(&mut self, _: Object, _: Location) -> Result<()> {
+        Err(Error::Invalid)
+    }
 }
 pub struct Worker<'a, const N: usize> {
     queue: &'a CpuQueue<N>,
@@ -214,7 +241,13 @@ impl<const N: usize> Worker<'_, N> {
         let d = unsafe { (*slot.descriptor.get()).assume_init_read() };
         let completion = Completion {
             ticket: d.ticket,
-            result: kernels.run(d.kernel, d.args, d.rows),
+            result: match d.work {
+                CpuWork::Kernel { kernel, args, rows } => kernels.run(kernel, args, rows),
+                CpuWork::Move {
+                    object,
+                    destination,
+                } => kernels.move_object(object, destination),
+            },
         };
         unsafe {
             (*slot.completion.get()).write(completion);

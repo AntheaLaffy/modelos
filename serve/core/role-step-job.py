@@ -36,9 +36,9 @@ try:
  subprocess.run(['cargo','build','--release','--target=x86_64-unknown-none','-Zbuild-std=core',
                  '--manifest-path',str(repo/'serve/core/role-step/Cargo.toml')]+(['--features','expert-workers' if a.expert_source else 'cpu-worker'] if cpu_source else []),env=env,check=True)
  out.mkdir(exist_ok=True);target=out/'init/modelos_role';target.mkdir(parents=True,exist_ok=True)
- subprocess.run(['ld.lld','-r','--gc-sections','-u','mos_core_role_disk_bind','-u','mos_core_role_disk_post','-u','mos_core_role_disk_poll',
+ subprocess.run(['ld.lld','-r','--gc-sections','-u','mos_core_role_disk_bind','-u','mos_core_role_disk_post','-u','mos_core_role_disk_poll','-u','mos_core_role_moves_post',
    *(['-u','mos_core_role_worker_init','-u','mos_core_role_worker_poll','-u','mos_core_role_disk_cpu_post'] if cpu_source else []),
-   *(['-u','mos_strata_role_phase_bind','-u','mos_strata_role_worker_poll','-u','mos_strata_role_tasks','-u','mos_strata_role_phase_stop','-u','mos_strata_role_phase_stopped'] if a.expert_source else []),
+   *(['-u','mos_strata_role_phase_bind','-u','mos_strata_role_phase_workers','-u','mos_strata_role_worker_poll','-u','mos_strata_role_tasks','-u','mos_strata_role_phase_stop','-u','mos_strata_role_phase_stopped'] if a.expert_source else []),
    str(a.root/'rust/x86_64-unknown-none/release/libmodelos_role_step.a'),'-o',str(target/'core_step.o')],env=env,check=True)
  image=source/'init/modelos_role/image.c';text=image.read_text()
  if 'ROLE_STEP_ACTIVATION' not in text:
@@ -72,7 +72,8 @@ try:
   if not a.expert_source:subprocess.run(['ld.lld','-r','--gc-sections','-u','mos_strata_ple_decode_iq4',
    '/workspaces/build/core-strata/cpu-ple/ple.o','-o',str(target/'ple_kernel.o')],env=env,check=True)
  if 'role-runtime.o' in (source/'init/modelos_role/Makefile').read_text():
-  subprocess.run(['bash',str(repo/'kernel/role/build-runtime.sh'),str(a.root/'role-runtime')],env=env,check=True)
+  if a.expert_source:fixture.build_runtime(repo,a.root,env)
+  else:subprocess.run(['bash',str(repo/'kernel/role/build-runtime.sh'),str(a.root/'role-runtime')],env=env,check=True)
   shutil.copyfile(a.root/'role-runtime/role-runtime.o',target/'role-runtime.o')
  shutil.copyfile(a.base/'.config',out/'.config')
  shutil.copyfile(a.base/'init/modelos_role/text-aot.o',target/'text-aot.o')
