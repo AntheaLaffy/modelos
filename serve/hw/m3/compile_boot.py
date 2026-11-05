@@ -16,7 +16,7 @@ def records(path):
    s,t,a,k,n=H.unpack(h);assert s==serial+1;serial=s
    d=f.read(n);assert len(d)==n
    yield s,t,a,k,d
-def compile(tape,out,full=False,peer=None,skip_3d=False):
+def compile(tape,out,full=False,peer=None,skip_3d=False,literal_reads=False):
  out.parent.mkdir(parents=True,exist_ok=True);stats=collections.Counter();reads={};ops=0;pages={};booted=False;transport=False;clock={};store_index=0;changed_stores=set()
  if peer:
   left=[(a,d)for s,t,a,k,d in records(tape)if k==20];right=[(a,d)for s,t,a,k,d in records(peer)if k==20]
@@ -75,6 +75,7 @@ def compile(tape,out,full=False,peer=None,skip_3d=False):
     # FSP EMEMD is an auto-incrementing read port. Each read consumes one
     # word; it must never be treated as a retryable status register.
     if a==0x8f2ac4:flush();op(7,a,v);continue
+    if literal_reads:op(17,a)
     old=reads.get(a,(0,0));reads[a]=(v,old[1]+1);continue
    if k==8:
     va,pa=struct.unpack('<QQ',d);pages[va]=pa;continue
@@ -132,6 +133,7 @@ def compile(tape,out,full=False,peer=None,skip_3d=False):
  meta=dict(role='RM-free protocol diagnostic; not cubin checkpoint',full_protocol=full,
            omitted_optional_sequences=sorted(omitted),watchdog_clients=[hex(c)for c in sorted(watchdog_clients)],
            snapshot_invariant_missing_bytes=missing_input_bytes,
+           literal_mmio_reads=literal_reads,
            input_sha256=hashlib.sha256(tape.read_bytes()).hexdigest(),
            operations=ops,op_counts=stats,bytes=out.stat().st_size)
  out.with_suffix('.json').write_text(json.dumps(meta,indent=2)+'\n');return meta

@@ -126,7 +126,7 @@ static int __init boot(void)
   memcpy(&op,p,sizeof(op));p+=sizeof(op);index++;
   if(op.bytes>m3_boot_end-p){rc=-EINVAL;break;}
   if(!op.kind){rc=0;break;}
-  if((op.kind==1||op.kind==2)&&(op.address&3||op.address+4>pci_resource_len(gpu,0))){rc=-EINVAL;break;}
+  if((op.kind==1||op.kind==2||op.kind==17)&&(op.address&3||op.address+4>pci_resource_len(gpu,0))){rc=-EINVAL;break;}
   if(op.kind==1){wmb();writel(op.value,bar+op.address);if(op.address==0xb830b0&&(op.value&0x80000000)){rc=invalidate_fence(index);if(rc)break;}}
   else if(op.kind==2){rc=poll32(op.address,op.value,index);if(rc)break;}
   else if(op.kind==3){
@@ -178,6 +178,7 @@ static int __init boot(void)
    clflush_cache_range(__va(op.address),op.value);mb();readl(bar);
    pr_info("M3_BOOT_DMA_VISIBLE physical=%llx bytes=%llu\n",op.address,op.value);
   }
+  else if(op.kind==17)readl(bar+op.address);
   else {rc=-EINVAL;break;}
   p+=op.bytes;
  }

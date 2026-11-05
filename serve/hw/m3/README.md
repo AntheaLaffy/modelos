@@ -98,6 +98,11 @@ stalled at the first GR allocation. The next probe explicitly CLFLUSHes those
 post-FSP DMA inputs and drains posted MMIO before each GR request. Native
 nv_vm_map_pages selects cached/UC mappings; the consumer writes through its WB
 direct map. Noncoherent visibility is a hypothesis, not a measured cause yet.
+That visibility probe did not resolve the stall. The next diagnostic uses
+literal MMIO reads as well as the existing adaptive gates, to test whether
+read-side effects were lost by the repeated-read compaction heuristic. FSP
+EMEMD remains a single exact read per record. RPC sequence, inputs and setup
+are unchanged. This mode is not claimed faster or complete before the cubin.
 
 After(a): production Qwen token gates, then QEMU-start-to-first-token and text
 bytes against the current serving image. Quote101 governs the run-time API:
