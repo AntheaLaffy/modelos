@@ -17,3 +17,11 @@ here does not change old setup or qualify them on the new system.
 Old reports and immutable receipts may still name the original paths; this
 archive preserves their content rather than rewriting their measurement history.
 Coordinator-owned design links require targeted reconciliation by the coordinator.
+
+- `serve/gpu-l1/launch` and `throughput`: old DPS/AlpinDale/persistent and
+  device-graph service launch/measurement variants. Their cited source and
+  observations remain historical; no launcher here is a product entry point.
+- `serve/gpu-l1/production/{build.sh,engine.h,batch-engine.h,shared-engine.h}`:
+  superseded hand-written providers. The generic opaque-program Op and
+  canonical role build replace them. Original stock-Linux SGLang, vLLM,
+  TensorRT-LLM and Strata baseline harnesses were not moved or retuned.
