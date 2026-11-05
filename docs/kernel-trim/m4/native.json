@@ -1,0 +1,135 @@
+{
+  "date": "2026-11-05",
+  "label": "native-2026-11-05",
+  "vmlinux": "/workspaces/hw/eval-image/native/vmlinux",
+  "system_map": "/workspaces/hw/eval-image/native/System.map",
+  "sha256": "c4e92445a215294204f4438c352dc84887e53f2edc8926666296aa9e8ed2658f",
+  "system_map_sha256": "ca751276103d6976635605fec61020d3201c89f0b9d38f2de49ca746f2320fc9",
+  "method": "Executable SHF_EXECINSTR section bytes, interval union of nm sized text/weak symbols; exclusive name heuristics; padding/unsized and unclassified explicit. Includes boot/init text. Not source ownership; inlining crosses groups.",
+  "executable_sections": {
+    ".text": 12246888,
+    ".init.text": 216599,
+    ".altinstr_aux": 8681,
+    ".altinstr_replacement": 2900
+  },
+  "text_bytes": 12475068,
+  "subsystem_bytes": {
+    "RM": 2891429,
+    "tokenizer": 4927412,
+    "service": 18480,
+    "net": 354837,
+    "sched and tasks": 40283,
+    "softirq/timers/RCU/workqueues": 68579,
+    "mm": 53278,
+    "fs": 490,
+    "boot": 64170,
+    "unclassified": 1730994,
+    "padding_or_unsized": 2325116
+  },
+  "alias_classification_conflicts": [],
+  "symbols": {
+    "__schedule": {
+      "status": "present",
+      "matches": [
+        "__schedule"
+      ],
+      "in_elf": true,
+      "in_system_map": true
+    },
+    "pick_next_task_fair": {
+      "status": "present",
+      "matches": [
+        "pick_next_task_fair"
+      ],
+      "in_elf": true,
+      "in_system_map": true
+    },
+    "copy_process": {
+      "status": "present",
+      "matches": [
+        "copy_process"
+      ],
+      "in_elf": true,
+      "in_system_map": true
+    },
+    "kthread_create_on_node": {
+      "status": "present",
+      "matches": [
+        "kthread_create_on_node"
+      ],
+      "in_elf": true,
+      "in_system_map": true
+    },
+    "queue_work_on": {
+      "status": "present",
+      "matches": [
+        "queue_work_on"
+      ],
+      "in_elf": true,
+      "in_system_map": true
+    },
+    "__do_softirq": {
+      "status": "present",
+      "matches": [
+        "__do_softirq"
+      ],
+      "in_elf": true,
+      "in_system_map": true
+    },
+    "rcu_core": {
+      "status": "present",
+      "matches": [
+        "rcu_core"
+      ],
+      "in_elf": true,
+      "in_system_map": true
+    },
+    "hrtimer_interrupt": {
+      "status": "absent: gone or inlined (LTO)",
+      "matches": [],
+      "in_elf": false,
+      "in_system_map": false
+    },
+    "kmem_cache_alloc_noprof": {
+      "status": "present",
+      "matches": [
+        "kmem_cache_alloc_noprof"
+      ],
+      "in_elf": true,
+      "in_system_map": true
+    },
+    "__alloc_pages_noprof": {
+      "status": "present",
+      "matches": [
+        "__alloc_pages_noprof"
+      ],
+      "in_elf": true,
+      "in_system_map": true
+    },
+    "vmap": {
+      "status": "present",
+      "matches": [
+        "vmap"
+      ],
+      "in_elf": true,
+      "in_system_map": true
+    },
+    "tcp_v4_rcv": {
+      "status": "present",
+      "matches": [
+        "tcp_v4_rcv"
+      ],
+      "in_elf": true,
+      "in_system_map": true
+    },
+    "net_rx_action": {
+      "status": "present",
+      "matches": [
+        "net_rx_action"
+      ],
+      "in_elf": true,
+      "in_system_map": true
+    }
+  },
+  "symbol_sets_disagree": []
+}
