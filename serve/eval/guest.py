@@ -72,7 +72,11 @@ class Guest:
   if ipaddress.IPv4Address(self.host) not in ipaddress.IPv4Interface(self.tap_host).network:raise SetupError('Guest and tap must share a subnet')
   self.run_dir=Path(run_dir).resolve();self.run_dir.mkdir(parents=True,exist_ok=True)
   if not self.run_dir.is_relative_to('/workspaces'):raise SetupError('Guest artifacts must stay under /workspaces')
-  self.payload,old_disk=normalize(list(map(str,command)));self.disk=Path(timing_disk or old_disk or DEFAULT_DISK).resolve()
+  self.payload,old_disk=normalize(list(map(str,command)))
+  selected_disk=timing_disk or old_disk or (None if self.cpu_only else DEFAULT_DISK)
+  self.disk=Path(selected_disk).resolve()if selected_disk else None
+  if self.cpu_only and any(key=='-device'and value.startswith('loader,')for key,value in zip(self.payload[::2],self.payload[1::2])):raise SetupError('CPU role Images must be read from disk, not QEMU loader devices')
+  if self.cpu_only and self.disk and not self.disk.is_file():raise SetupError('CPU Image disk must exist')
   if (not self.cpu_only)and(not self.disk.is_relative_to('/var/tmp/modelos-disk-tier')or not self.disk.is_file()):raise SetupError('Timing disk must be an existing raw image on local NVMe, not /workspaces')
   self.profile=profile;self.vcpus=PROFILES[profile];self.lock_held=lock_held
   self.process=None;self.tap=None;self.tap_created=False;self.guard=None;self.log=None;self.qmp_socket=None;self.qmp_file=None
@@ -158,7 +162,7 @@ class Guest:
     self.http_socket.unlink(missing_ok=True)
     self.command=['qemu-system-x86_64','-machine','q35,accel=kvm','-cpu','host,x2apic=off','-smp',str(self.vcpus),'-m','2048','-nodefaults','-display','none','-serial','stdio','-no-reboot','-monitor','none','-qmp',f'unix:{qmp},server=on,wait=off',
      '-chardev',f'socket,id=cpu-http,path={self.http_socket},server=on,wait=off','-serial','chardev:cpu-http',*self.payload]
-    if timing := (self.disk if self.disk.is_file() else None):
+    if timing := (self.disk if self.disk and self.disk.is_file() else None):
      self.command+=['-drive',f'if=none,id=eval-disk,format=raw,readonly=on,file={timing}','-device','virtio-blk-pci,drive=eval-disk,disable-modern=on']
     self.record.update(memory_mib=2048,network='none; HTTP fixture over COM2',host=None,http_socket=str(self.http_socket),gpu_passthrough=False,gpu_lock=False,firmware='QEMU BIOS')
    else:

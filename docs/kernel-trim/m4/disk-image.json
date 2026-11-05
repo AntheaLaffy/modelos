@@ -1,0 +1,119 @@
+{
+  "date": "2026-11-05",
+  "label": "disk-image",
+  "vmlinux": "/workspaces/trim/build/vmlinux",
+  "system_map": "/workspaces/trim/build/System.map",
+  "sha256": "4c81e6783c51ee963f45624dfb66b8e1708c588a01ac57adbcbdf4711d37f4db",
+  "system_map_sha256": "4e565a68afa3fbd95f1cabd4c8ec041a4ac715eed0e49eab3c75f0f0cdb66d44",
+  "method": "Executable SHF_EXECINSTR section bytes, interval union of nm sized text/weak symbols; exclusive name heuristics; padding/unsized and unclassified explicit. Includes boot/init text. Not source ownership; inlining crosses groups.",
+  "executable_sections": {
+    ".text": 4955541
+  },
+  "text_bytes": 4955541,
+  "classification_rules": {
+    "RM": "(?:^(?:_*(?:nv|rm|Rm|os[A-Z_]|port|k[a-z]+[A-Z]|obj|hal|gsp|rpc|gpu|memmgr|memdesc|ucode|threadState|tls|prb|ioc|cl\\d|engine|subdevice|deviceCtrl|regRead|regWrite|libspdm|spdm|finn|pma|dma[A-Z]|vidmem|virtmem|sysmem|mem[A-Z]|memory[A-Z]|heap[A-Z]|libos|util[A-Z]|embeddedParam|confCompute|fbsr|vaspace|gvaspace|dispcmn|p2papi|clires|cl[A-Z]|getNbsi|dwarfParse|mmu[A-Z])))|(?:_(?:IMPL|[A-Z]{2,}[0-9]{2,})\\b)",
+    "tokenizer": "^(?:w2c_|wasm|memory_(?:copy|fill|init)|Z_|mos_text_|text_dispatch|text_invoke)",
+    "service": "^(?:mos_|modelos_|strata_|http_|socket_(?:read|write|close)|backend_connect|wire_|chunk$|json_response|read_all|write_all)",
+    "net": "^(?:tcp|udp|ip_|ip[46]|inet|net|__net|skb|__skb|sock|sk_|__sk|eth|dev_(?:queue|hard|forward|close|open|activate|deactivate)|virtnet|virtio_net|napi|gro_|gso_|dst_|neigh|arp_|icmp|rtnl|rtnetlink|loopback)",
+    "sched and tasks": "^(?:__schedule|schedule|sched|__sched|pick_next|pick_task|enqueue_task|dequeue_task|update_(?:curr|load)|task_|__task|wake_|try_to_wake|select_task|set_task|check_preempt|resched|cpu_(?:idle|startup_entry)|do_idle|idle_|kthread|__kthread|copy_process|copy_thread|kernel_thread|fork|do_exit|exit_|release_task|put_task|alloc_task|free_task|dup_task|pid_|alloc_pid|free_pid|find_pid|signal_|send_signal)",
+    "softirq/timers/RCU/workqueues": "^(?:__do_softirq|.*softirq|.*rcu.*|.*workqueue.*|.*work_on.*|.*delayed_work.*|.*worker.*|.*timer.*|tick_|__tick|timekeeping|ktime|clocksource|clockevents|queue_work|__queue_work|flush_work|cancel_work|process_one_work|run_ksoftirqd)",
+    "mm": "^(?:.*kmem.*|.*slab.*|.*slub.*|.*alloc_pages.*|.*free_pages.*|.*folio.*|.*page_pool.*|.*vmalloc.*|.*vmap.*|.*vunmap.*|.*ioremap.*|.*iounmap.*|memblock|__memblock|__alloc|__free|alloc_|free_|get_free|put_page|__put_page|__get_free|page_|zone_|.*buddy.*|kmalloc|kfree|kvfree|kvmalloc|pfn_|pud_|pmd_|pte_|pgd_|map_kernel|map_pages|unmap_|__map|__unmap)",
+    "fs": "^(?:vfs_|filemap|file_|inode|dentry|d_|mnt_|path_|proc_|sysfs|kernfs|seq_|super_|shmem|ramfs)",
+    "boot": "^(?:.*_init$|.*_init[.]|init_|__init|start_kernel|startup_|x86_64_start|setup_|early_|__early|head_|boot_|smp_init|rest_init)"
+  },
+  "subsystem_bytes": {
+    "RM": 0,
+    "tokenizer": 4927646,
+    "service": 4124,
+    "net": 0,
+    "sched and tasks": 0,
+    "softirq/timers/RCU/workqueues": 0,
+    "mm": 0,
+    "fs": 0,
+    "boot": 762,
+    "unclassified": 5833,
+    "padding_or_unsized": 17176
+  },
+  "alias_classification_conflicts": [],
+  "symbols": {
+    "__schedule": {
+      "status": "absent: gone or inlined (LTO)",
+      "matches": [],
+      "in_elf": false,
+      "in_system_map": false
+    },
+    "pick_next_task_fair": {
+      "status": "absent: gone or inlined (LTO)",
+      "matches": [],
+      "in_elf": false,
+      "in_system_map": false
+    },
+    "copy_process": {
+      "status": "absent: gone or inlined (LTO)",
+      "matches": [],
+      "in_elf": false,
+      "in_system_map": false
+    },
+    "kthread_create_on_node": {
+      "status": "absent: gone or inlined (LTO)",
+      "matches": [],
+      "in_elf": false,
+      "in_system_map": false
+    },
+    "queue_work_on": {
+      "status": "absent: gone or inlined (LTO)",
+      "matches": [],
+      "in_elf": false,
+      "in_system_map": false
+    },
+    "__do_softirq": {
+      "status": "absent: gone or inlined (LTO)",
+      "matches": [],
+      "in_elf": false,
+      "in_system_map": false
+    },
+    "rcu_core": {
+      "status": "absent: gone or inlined (LTO)",
+      "matches": [],
+      "in_elf": false,
+      "in_system_map": false
+    },
+    "hrtimer_interrupt": {
+      "status": "absent: gone or inlined (LTO)",
+      "matches": [],
+      "in_elf": false,
+      "in_system_map": false
+    },
+    "kmem_cache_alloc_noprof": {
+      "status": "absent: gone or inlined (LTO)",
+      "matches": [],
+      "in_elf": false,
+      "in_system_map": false
+    },
+    "__alloc_pages_noprof": {
+      "status": "absent: gone or inlined (LTO)",
+      "matches": [],
+      "in_elf": false,
+      "in_system_map": false
+    },
+    "vmap": {
+      "status": "absent: gone or inlined (LTO)",
+      "matches": [],
+      "in_elf": false,
+      "in_system_map": false
+    },
+    "tcp_v4_rcv": {
+      "status": "absent: gone or inlined (LTO)",
+      "matches": [],
+      "in_elf": false,
+      "in_system_map": false
+    },
+    "net_rx_action": {
+      "status": "absent: gone or inlined (LTO)",
+      "matches": [],
+      "in_elf": false,
+      "in_system_map": false
+    }
+  },
+  "symbol_sets_disagree": []
+}

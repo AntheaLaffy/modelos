@@ -1,0 +1,19 @@
+{
+  "boot_ready_wall_s": 0.45476470699941274,
+  "first_http_wall_s": 0.45942819300398696,
+  "token_check": "pass: input IDs, output IDs and final text against existing oracle",
+  "checked_output_tokens": 1024,
+  "idle_interval_s": 1,
+  "idle_vcpu_ticks": {
+    "0": 0,
+    "1": 0,
+    "2": 0,
+    "3": 0
+  },
+  "host_clock_ticks": 100,
+  "nmi_print_halt_cores": 4,
+  "transport": "HTTP over COM2; no guest TCP",
+  "gpu": false,
+  "kernel_sha256": "5593e4e3d28ad31cb97dca62963dca1faab3b4ea8ce82a3979057759512abe9d",
+  "disk_sha256": "78320927453f12fb2701577de7fa614c45aed52a205a2775a6bd4421b9e03d93"
+}

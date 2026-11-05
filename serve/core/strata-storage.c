@@ -1,3 +1,107 @@
+#ifdef CONFIG_MODELOS_ROLE_BOOT
+// SPDX-License-Identifier: MIT
+/* Fixed-memory, single-owner legacy virtio-blk queue for Linux role boot.
+ * Virtio request/ring ABI is the same as the generic backend below. No PCI
+ * driver core, DMA allocator, IRQ callback, completion or task is required.
+ * The CPU guest explicitly requests the transitional virtio PCI transport. */
+#include <linux/types.h>
+#include <linux/string.h>
+#include "strata-storage.h"
+#include "role.h"
+#define ROLE_VQ_MAX 1024
+struct role_desc {u64 address;u32 bytes;u16 flags,next;};
+struct role_used {u32 id,bytes;};
+struct mos_strata_disk {
+ u16 io,size,available,completed;
+ u64 capacity,read_bytes,read_requests;
+ bool open;
+};
+static struct mos_strata_disk role_disk;
+static u8 role_disk_ring[36864] __attribute__((aligned(4096)));
+static struct {u32 type,priority;u64 sector;} role_disk_request __attribute__((aligned(16)));
+static volatile u8 role_disk_status;
+static inline u16 blk_inw(u16 port){u16 v;asm volatile("inw %1,%0":"=a"(v):"Nd"(port));return v;}
+static inline u32 blk_inl(u16 port){u32 v;asm volatile("inl %1,%0":"=a"(v):"Nd"(port));return v;}
+static inline void blk_outw(u16 port,u16 v){asm volatile("outw %0,%1"::"a"(v),"Nd"(port));}
+static inline void blk_outl(u16 port,u32 v){asm volatile("outl %0,%1"::"a"(v),"Nd"(port));}
+static u32 blk_pci_read(u32 bdf,unsigned offset){blk_outl(0xcf8,0x80000000U|(bdf<<8)|offset);return blk_inl(0xcfc);}
+static void blk_pci_write(u32 bdf,unsigned offset,u32 value){blk_outl(0xcf8,0x80000000U|(bdf<<8)|offset);blk_outl(0xcfc,value);}
+static int blk_reset(struct mos_strata_disk *disk)
+{
+ u64 deadline=role_tsc()+role_tsc_hz;
+ role_out(disk->io+18,0);
+ while(role_in(disk->io+18)){if(role_tsc()>deadline)return -5;role_pause();}
+ disk->open=false;return 0;
+}
+int mos_strata_disk_open(const char *name,struct mos_strata_disk **result)
+{
+ unsigned bdf;u32 bar=0;
+ if(!name||!result||strncmp(name,"vda",4))return -22;
+ if(role_disk.open)return -16;
+ for(bdf=0;bdf<65536;bdf++){
+  if(blk_pci_read(bdf,0)==0x10011af4){
+   bar=blk_pci_read(bdf,16);
+   if(!(bar&1)||(bar&~3U)>65500)return -19;
+   blk_pci_write(bdf,4,(blk_pci_read(bdf,4)&0xffff)|5);break;
+  }
+ }
+ if(!bar)return -19;
+ struct mos_strata_disk *d=&role_disk;memset(d,0,sizeof(*d));d->io=bar&~3U;
+ if(blk_reset(d))return -5;
+ role_out(d->io+18,1);role_out(d->io+18,3);
+ /* No indirect descriptors, event-index suppression, MSI-X or IRQs. */
+ blk_outl(d->io+4,0);blk_outw(d->io+14,0);
+ d->size=blk_inw(d->io+12);
+ if(d->size<3||d->size>ROLE_VQ_MAX)return -22;
+ memset(role_disk_ring,0,sizeof(role_disk_ring));
+ /* avail.flags=NO_INTERRUPT; used completions are consumed by this owner. */
+ *(u16 *)(role_disk_ring+d->size*16)=1;
+ blk_outl(d->io+8,role_pa(role_disk_ring)>>12);
+ d->capacity=(u64)blk_inl(d->io+20)|((u64)blk_inl(d->io+24)<<32);
+ role_out(d->io+18,7);d->open=true;*result=d;
+ role_puts("STRATA_BLOCK polled static-ring sectors=");role_hex(d->capacity);role_puts(" queue=");role_hex(d->size);role_puts("\n");return 0;
+}
+int mos_strata_disk_read(struct mos_strata_disk *d,u64 sector,void *destination,size_t bytes)
+{
+ if(d!=&role_disk||!d->open||!bytes||(bytes&511)||!destination||
+    (role_pa(destination)&511)||sector>d->capacity||(bytes>>9)>d->capacity-sector)return -22;
+ struct role_desc *desc=(void *)role_disk_ring;
+ volatile u16 *avail=(void *)(role_disk_ring+d->size*16);
+ volatile u16 *used=(void *)(((u64)(role_disk_ring+d->size*16+6+2*d->size)+4095)&~4095UL);
+ size_t done=0;
+ while(done<bytes){
+  /* Page-sized DMA also exercises ring wrap while loading the CPU Image. */
+  unsigned n=bytes-done>4096?4096:bytes-done;
+  role_disk_request.type=0;role_disk_request.priority=0;role_disk_request.sector=sector+(done>>9);role_disk_status=255;
+  desc[0]=(struct role_desc){role_pa(&role_disk_request),16,1,1};
+  desc[1]=(struct role_desc){role_pa((u8 *)destination+done),n,3,2};
+  desc[2]=(struct role_desc){role_pa((const void *)&role_disk_status),1,2,0};
+  avail[2+(d->available%d->size)]=0;
+  asm volatile("sfence":::"memory");
+  avail[1]=++d->available;
+  asm volatile("mfence":::"memory");blk_outw(d->io+16,0);
+  u64 deadline=role_tsc()+role_tsc_hz*5;
+  while(__atomic_load_n(&used[1],__ATOMIC_ACQUIRE)==d->completed){
+   if(role_tsc()>deadline){
+    /* Never reuse a DMA destination before an acknowledged reset. */
+    if(blk_reset(d)){role_puts("STRATA_BLOCK reset unacknowledged; retaining DMA ownership\n");role_halt();}
+    return -5;
+   }
+   role_pause();
+  }
+  volatile struct role_used *entry=(void *)&used[2+4*(d->completed%d->size)];
+  if(entry->id||role_disk_status||entry->bytes!=n+1){blk_reset(d);return -5;}
+  d->completed++;done+=n;d->read_bytes+=n;d->read_requests++;
+ }
+ return 0;
+}
+void mos_strata_disk_close(struct mos_strata_disk *d){if(d==&role_disk&&d->open)blk_reset(d);}
+void mos_strata_disk_stats(struct mos_strata_disk *d,struct mos_strata_io_stats *s)
+{
+ memset(s,0,sizeof(*s));if(d!=&role_disk)return;s->read_bytes=d->read_bytes;s->read_requests=d->read_requests;s->peak_inflight=d->read_requests?1:0;
+}
+
+#else
 // SPDX-License-Identifier: MIT
 /* Thin read-only virtio-blk adapter. Reuse Linux's production virtio PCI,
  * vring, scatterlist DMA and completion paths. Request layout is the existing
@@ -357,3 +461,5 @@ static int __init mos_strata_storage_init(void)
 	return 0;
 }
 late_initcall(mos_strata_storage_init);
+
+#endif /* CONFIG_MODELOS_ROLE_BOOT */

@@ -1,0 +1,178 @@
+{
+  "gpu": false,
+  "tap_host": "10.0.2.2/24",
+  "plan": "docs/osdi/plan.md v2",
+  "profile": "cpu-only",
+  "memory_mib": 2048,
+  "vcpu_host_cpus": [
+    0,
+    1,
+    2,
+    3
+  ],
+  "io_host_cpus": [
+    20,
+    21,
+    22,
+    23
+  ],
+  "network": "none; HTTP fixture over COM2",
+  "host": null,
+  "timing_disk": "/workspaces/trim/build/init/modelos_role/image.raw",
+  "vcpus": [
+    {
+      "index": 0,
+      "tid": 482704,
+      "cpus": [
+        0
+      ]
+    },
+    {
+      "index": 1,
+      "tid": 482705,
+      "cpus": [
+        1
+      ]
+    },
+    {
+      "index": 2,
+      "tid": 482706,
+      "cpus": [
+        2
+      ]
+    },
+    {
+      "index": 3,
+      "tid": 482707,
+      "cpus": [
+        3
+      ]
+    }
+  ],
+  "io_threads": {
+    "482701": {
+      "name": "qemu-system-x86",
+      "cpus": [
+        20,
+        21,
+        22,
+        23
+      ]
+    },
+    "482702": {
+      "name": "qemu-system-x86",
+      "cpus": [
+        20,
+        21,
+        22,
+        23
+      ]
+    },
+    "482703": {
+      "name": "qemu-system-x86",
+      "cpus": [
+        20,
+        21,
+        22,
+        23
+      ]
+    },
+    "482708": {
+      "name": "qemu-system-x86",
+      "cpus": [
+        20,
+        21,
+        22,
+        23
+      ]
+    },
+    "482710": {
+      "name": "kvm-nx-lpage-re",
+      "cpus": [
+        20,
+        21,
+        22,
+        23
+      ]
+    }
+  },
+  "vhost_threads": {},
+  "start_ns": 1793864728002312716,
+  "http_socket": "/workspaces/trim/pinned-wrap/cpu-http.sock",
+  "gpu_passthrough": false,
+  "gpu_lock": false,
+  "firmware": "QEMU BIOS",
+  "command": [
+    "taskset",
+    "-c",
+    "20-23",
+    "qemu-system-x86_64",
+    "-machine",
+    "q35,accel=kvm",
+    "-cpu",
+    "host,x2apic=off",
+    "-smp",
+    "4",
+    "-m",
+    "2048",
+    "-nodefaults",
+    "-display",
+    "none",
+    "-serial",
+    "stdio",
+    "-no-reboot",
+    "-monitor",
+    "none",
+    "-qmp",
+    "unix:/workspaces/trim/pinned-wrap/eval-qmp.sock,server=on,wait=off",
+    "-chardev",
+    "socket,id=cpu-http,path=/workspaces/trim/pinned-wrap/cpu-http.sock,server=on,wait=off",
+    "-serial",
+    "chardev:cpu-http",
+    "-kernel",
+    "/workspaces/trim/build/arch/x86/boot/bzImage",
+    "-drive",
+    "if=none,id=eval-disk,format=raw,readonly=on,file=/workspaces/trim/build/init/modelos_role/image.raw",
+    "-device",
+    "virtio-blk-pci,drive=eval-disk,disable-modern=on",
+    "-S"
+  ],
+  "qemu_argv": [
+    "qemu-system-x86_64",
+    "-machine",
+    "q35,accel=kvm",
+    "-cpu",
+    "host,x2apic=off",
+    "-smp",
+    "4",
+    "-m",
+    "2048",
+    "-nodefaults",
+    "-display",
+    "none",
+    "-serial",
+    "stdio",
+    "-no-reboot",
+    "-monitor",
+    "none",
+    "-qmp",
+    "unix:/workspaces/trim/pinned-wrap/eval-qmp.sock,server=on,wait=off",
+    "-chardev",
+    "socket,id=cpu-http,path=/workspaces/trim/pinned-wrap/cpu-http.sock,server=on,wait=off",
+    "-serial",
+    "chardev:cpu-http",
+    "-kernel",
+    "/workspaces/trim/build/arch/x86/boot/bzImage",
+    "-drive",
+    "if=none,id=eval-disk,format=raw,readonly=on,file=/workspaces/trim/build/init/modelos_role/image.raw",
+    "-device",
+    "virtio-blk-pci,drive=eval-disk,disable-modern=on",
+    "-S"
+  ],
+  "tap": null,
+  "loadavg": "2.52 2.64 3.22 2/1404 482700",
+  "pinned_before_boot": true,
+  "end_ns": 1793864735337848957,
+  "affinities_restored": true,
+  "tap_removed": true
+}

@@ -1,0 +1,44 @@
+{
+  "schema": "modelos-role-cpu-v1",
+  "cpus": 4,
+  "kernel_reserved": [
+    16777216,
+    134217728
+  ],
+  "segments": [
+    {
+      "kind": 1,
+      "physical": 134217728,
+      "bytes": 11422654,
+      "sector": 1,
+      "crc32": 2842168624,
+      "sha256": "aeb13307a71acd8fe81861d94ad54ab689df773318809eed3cbe794b4492dae4"
+    },
+    {
+      "kind": 2,
+      "physical": 150994944,
+      "bytes": 1032,
+      "sector": 22311,
+      "crc32": 26821211,
+      "sha256": "1be1f9091369b70c9b37b075a7e3f63fbfaef24e117dd0a914fbf396a39b63b8"
+    }
+  ],
+  "arenas": [
+    {
+      "kind": 1,
+      "name": "wasm_linear",
+      "physical": 268435456,
+      "bytes": 536870912
+    },
+    {
+      "kind": 2,
+      "name": "wasm_table",
+      "physical": 805306368,
+      "bytes": 4194304
+    }
+  ],
+  "oracle_sha256": "62a5cd1771af778252d938d36a5b9ef665097fced17450fa83c48f2722769ee2",
+  "engine": "checked fixture, no model computation",
+  "disk_bytes": 11424768,
+  "disk_sha256": "78320927453f12fb2701577de7fa614c45aed52a205a2775a6bd4421b9e03d93"
+}

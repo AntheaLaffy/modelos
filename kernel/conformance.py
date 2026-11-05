@@ -93,7 +93,7 @@ def report(elf, system_map, label):
                 sha256=digest(elf), system_map_sha256=digest(system_map),
                 method='Executable SHF_EXECINSTR section bytes, interval union of nm sized text/weak symbols; exclusive name heuristics; padding/unsized and unclassified explicit. Includes boot/init text. Not source ownership; inlining crosses groups.',
                 executable_sections={n:s for n,a,s in sections}, text_bytes=sum(s for n,a,s in sections),
-                subsystem_bytes=groups, alias_classification_conflicts=ambiguities, symbols=checks,
+                classification_rules={k:r.pattern for k,r in RULES.items()}, subsystem_bytes=groups, alias_classification_conflicts=ambiguities, symbols=checks,
                 symbol_sets_disagree=sorted((names ^ map_names) & set(CHECK)))
 
 

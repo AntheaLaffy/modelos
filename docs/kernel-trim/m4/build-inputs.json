@@ -1,0 +1,16 @@
+{
+  "linux_commit": "efdcafe3ac8a2c775ce7968a3d34fa16bd157c27",
+  "linux_dirty": "",
+  "files": {
+    "serve/core/strata-storage.c": "80bfc1ae2a68aa63c3f4b8454d43cb252ad8ecf15f295b92dff72d20ed097e66",
+    "serve/cpu-text/bridge.h": "caa98eb0401d61bd66197693ddff4273eb2cfe0d33dd40c01d9309c94625575a",
+    "serve/cpu-text/http-service.h": "629c81276e010fd2386e38e9713a3b1771d618226a9ffbea5c95798cea39e6af",
+    "kernel/configs/modelos-role-cpu.config": "d1081d975e1aa5119aa4ec1cd3fd13fde4c77ba909f7018f50b839ff57f6f986",
+    "kernel/build-role.sh": "16093f2847cc32adcd4d0ab58ed2a2ec40751e76520fe5a43643a64c79690de0",
+    "kernel/role-image.py": "9ebdd7ec650bd149d2eda394183386f1ef281f6a081fed71a39ae53122934519",
+    "serve/eval/guest.py": "0fc60f89b4237744ff8b00417a245d575267eb93a8f7182b8b254b7bcdcee4df"
+  },
+  "text_aot_sha256": "c403ea3fe62c83c593ec20f283b37ecc7e0c9ac447198078aee4e71c92f41078",
+  "compiler": "Debian clang version 19.1.7 (3+b1)",
+  "build_log": "/workspaces/trim/recipe-build.log"
+}
