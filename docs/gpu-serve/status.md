@@ -133,58 +133,33 @@ excluded. Rates are three-sample medians. Source checkpoints report no rate.
 
 | Diagnostic and boundary | Result | Exact gate |
 |---|---|---|
-| 128/128 B48, text TCP | Owner 19718.91 / threaded ModelOS 19405.95 output tok/s | 12288/12288 tokens each; every timed token/text exact |
-| 128/128 B24, text TCP | No qualified rate; all first tokens differ | 0/24 complete streams |
-| 128/128 B24+B48 production graphs, ID loopback TCP, no tokenizer | Four coupled programs | 18432/18432 generated tokens |
-| First native B24 prefill, text TCP, opt-in input readback | Live 24, bucket 24; source input-ID hash matches; zero ID/position/KV-write/length/request-row mismatches before and after full fences | Full stream gate still fails |
-| Native B24 BAR versus DMA output, text TCP | All 24 complete sequences identical | Both 0/24 worker streams |
-| Production B24 sampler input checkpoints, no TCP measurement | FP32 logits: zero NaNs; all 48 row argmax values match across two inputs | Source graph gate above |
-| Native B24 returned-index logits, text TCP, opt-in reads | 0/24 NaN words; first is finite -2.0625, equal to that source location | Full stream gate still 0/24 |
-| Native B24 sampler control, text TCP, opt-in reads | 13/15 source words match; two first-CTA staging words differ | Full stream gate still 0/24 |
-| Native B24 reduction layout, text TCP, opt-in reads | Remaining 16/16 stride, division, identity, base-index and flag words match source | Full stream gate still 0/24 |
-| Native B24, text TCP, diagnostic 1 ms model-to-sampler gap | Owner and threaded ModelOS both pass; 120/120 Requests retire each, zero live arenas | 6144/6144 tokens each; every timed token/text exact |
-| CUDA non-timing completion-event capture, ID loopback TCP, no tokenizer | Four source programs pass; B24 still has 58 model publications, 17104 command bytes and the original completion flags | 18432/18432 generated tokens; native repair not established |
-| CUDA timestamped completion-event capture, ID loopback TCP, no tokenizer | B24 has 59 model publications and 17168 command bytes; explicit driver FIFO acquire is present | 18432/18432 generated tokens; zero-gap native qualification pending |
+| 128/128 B24, text TCP | Owner 12827.13 / threaded ModelOS 12678.28 output tok/s | Full independent gate below; every timed token/text exact |
+| 128/128 B48, text TCP | Owner 19671.06 / threaded ModelOS 19349.36 output tok/s | Full independent gate below; every timed token/text exact |
+| B24+B48 source graphs, ID loopback TCP, no tokenizer | Four coupled programs | 18432/18432 generated tokens |
+| B24+B48 restored native, text TCP, zero diagnostic gap | Both transports retire 360/360 Requests, zero live arenas | 18432/18432 independent tokens each, plus every timed token/text |
 
-The independent text oracle uses the release's batch tokenizer, verifies one
-full cohort and requires identical repeated outputs. Its former sequential
-text admission produced 1+23 or 1+47 prefill, giving 23/24 or 45/48 matches
-against the full-cohort worker; those references did not qualify these buckets.
-Inputs and old vectors are retained, with new vectors kept at their job.
-This changes an untimed oracle, not any measured production baseline. B48
-retires 240/240 Requests on each transport with zero live arenas.
+B24 had incorrect sampling despite source-identical inputs, finite logits and
+reduction parameters. A diagnostic 1 ms producer/consumer gap made the complete
+gate pass, but the delay was rejected as a repair. A prewarmed timestamp-enabled
+CUDA event after the original model graph records an explicit driver FIFO
+acquire: its counter advances 6 to 10, then 10 to 14. The static QMD-chain filter
+had excluded its producer, leaving the final snapshot counter unreset and able
+to satisfy the acquire prematurely. The compiler now qualifies completion
+counters by the exact observed acquire address and payload across both captured
+inputs, preserving the original submission and its observed reset. Unsubmitted
+pool descriptors remain excluded; no semaphore, QMD or kernel is invented or
+patched. The native gate above passes with all readback probes and the delay
+disabled, using the captured pinned-host DMA output path.
 
-B24 remains incorrect after restoration, despite the full source graph gate.
-The native source-token logit equals the source's 24.25, while its returned
-index has -2.0625, also equal to the source at that index. Sampler source/dest
-pointers, sizes, CTA count, grid, program-address word and semaphore match;
-the first reduction staging pair does not. This narrows the fault to sampling
-but has not established its cause. Source CB0 bytes equal the final image
-bytes, so no speculative restoration is added. The remaining reduction layout
-words also match. A single 1 ms gap after the 58 observed model publications
-and before sampling makes both complete independent batches and every timed
-output exact on both transports. The original observed completion therefore
-does not establish the required producer/consumer ordering. The delay is not
-retained as a production repair or throughput result. The first release-CUDA
-event capture passes the source gate, but its disable-timing event adds no
-visible model publication, command bytes or changed completion flags. It does
-not establish a native repair. The builder instead prewarms and retains a
-timestamp-enabled CUDA event after each model graph, requiring the driver to
-record a hardware marker. That capture passes the unchanged full gate and
-adds an observed FIFO acquire on a counter advancing 6 to 10, then 10 to 14.
-The static QMD-chain filter had excluded its producer, leaving the final
-snapshot's counter unreset and able to satisfy the acquire prematurely. The
-compiler now also qualifies counters by exact driver FIFO acquire address and
-payload across both captured inputs, preserving the submitted dependency and
-its observed reset. Other unsubmitted pool descriptors remain excluded. No
-semaphore, QMD or kernel is constructed or patched. Native qualification must
-pass with the diagnostic gap disabled. Production retains captured DMA and
-the complete independent worker token/text gate. Prefix cache and the combined
-family remain required M1 work.
+The independent text oracle uses the release batch tokenizer, verifies one full
+cohort and requires repeated identical outputs. The former sequential oracle
+admitted 1+23 or 1+47 and did not qualify these full buckets. Inputs and old
+vectors are retained; this untimed oracle correction changes no measured
+production baseline. Prefix cache and the combined family remain M1 work.
 
 The owner builds a fresh Step from the current batch and selects captured
-entry points for that round. B1 chunked execution passes its text gate; prefix cache, the full batch family and
-B24 native text qualification remain pending. RCU still receives a nonblocking quiescent-state report
+entry points for that round. B1 chunked execution and B24/B48 pass their text gates; prefix cache and the
+full combined batch family remain pending. RCU still receives a nonblocking quiescent-state report
 until M4. The standard conformance tool ran on the accepted owner kernel; its
 local report is `/workspaces/serve/m1-http-r1/conformance.json`. This is a
 pre-M5 diagnostic milestone, not conformance of the complete Target OS.

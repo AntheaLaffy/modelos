@@ -47,6 +47,13 @@ int mos_http_serve(void *client,const struct mos_http_ops *ops)
   unsigned long long values[6]={0};unsigned op=head[sizeof(profile_path)-1]=='1'?1:head[sizeof(profile_path)-1]=='0'?0:2;ops->profile(op,values);
   char json[512];snprintf(json,sizeof(json),"{\"tokenize_ns\":%llu,\"detokenize_ns\":%llu,\"envelope_ns\":%llu,\"requests\":%llu,\"total_cpu_ns\":%llu,\"tcp_ns\":%llu}",values[0],values[1],values[2],values[3],values[4],values[5]);result=json_response(client,json,ops);goto out;
  }
+ if(!strncmp(head,"POST /flush_cache ",18)){
+  uint32_t command[4]={0x31534f4d,10,0,0},answer[4];
+  void *control=ops->connect(7373);if(!control)goto out;
+  int failed=write_all(control,command,sizeof(command),ops)||read_all(control,answer,sizeof(answer),ops)||answer[0]!=0x31534f4d||answer[1]!=17;
+  ops->close(control);if(failed)goto out;
+  result=json_response(client,"{}",ops);goto out;
+ }
  if(strncmp(head,"POST /generate ",15)){
   result=json_response(client,!strncmp(head,"GET /server_info ",17)?"{\"internal_states\":[]}":"{}",ops);goto out;
  }

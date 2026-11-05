@@ -2,6 +2,8 @@
 //! Allocation-free model ownership; the caller serializes core entry.
 pub const SLOTS: usize = 16;
 pub const PREFIX_TOKENS: usize = 64;
+// Capacity of exact keys, independent of the legacy default cache quantum.
+pub const PREFIX_KEY_TOKENS: usize = 1024;
 #[derive(Clone, Copy, Debug)]
 #[repr(u32)]
 pub enum PrefixOp {
@@ -13,7 +15,7 @@ pub enum PrefixOp {
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct PrefixKey {
     scope: u64,
-    tokens: [u32; PREFIX_TOKENS],
+    tokens: [u32; PREFIX_KEY_TOKENS],
 }
 struct PrefixCache {
     enabled: bool,
@@ -231,6 +233,13 @@ pub trait Engine {
     /// Fenced, typed KV transfer. Prefix storage is private to this Instance.
     /// Reserve must roll back on failure; uncertain copies are quarantined.
     fn prefix(&mut self, op: PrefixOp, work: Work) -> Result<()>;
+    /// Called only after the producing Step fenced. A bank-sharing adapter may
+    /// defer replacement while an older immutable extent still has readers.
+    /// Ok(false) leaves the old key and its storage intact; errors quarantine.
+    fn try_publish_prefix(&mut self, work: Work) -> Result<bool> {
+        self.prefix(PrefixOp::Publish, work)?;
+        Ok(true)
+    }
 }
 #[derive(Clone, Copy)]
 struct Request {
@@ -421,7 +430,7 @@ impl<E: Engine> Instance<E> {
             || self.prefix.is_some()
             || self.request_slots == 0
             || tokens == 0
-            || tokens as usize > PREFIX_TOKENS
+            || tokens as usize > PREFIX_KEY_TOKENS
             || (enabled && max_prompt <= tokens)
             || max_prompt > self.image.bounds.max_prompt
         {
@@ -477,6 +486,17 @@ impl<E: Engine> Instance<E> {
             token: 0,
             count: tokens,
         }
+    }
+    /// Invalidate lookup only. Existing readers retain the immutable extent
+    /// until release, so a concurrent cache miss cannot overwrite their KV.
+    pub fn flush_prefix(&mut self) -> Result<()> {
+        if self.state != InstanceState::Ready {
+            return Err(Error::State);
+        }
+        if let Some(cache) = self.prefix.as_mut() {
+            cache.key = None;
+        }
+        Ok(())
     }
     pub fn prefix_stats(&self) -> PrefixStats {
         match &self.prefix {
@@ -614,7 +634,7 @@ impl<E: Engine> Instance<E> {
                 .as_ref()
                 .is_some_and(|c| n > c.tokens && n <= c.max_prompt)
         {
-            let mut tokens = [0; PREFIX_TOKENS];
+            let mut tokens = [0; PREFIX_KEY_TOKENS];
             let count = self.prefix.as_ref().unwrap().tokens as usize;
             tokens[..count].copy_from_slice(&prompt[..count]);
             Some(PrefixKey {
@@ -999,15 +1019,20 @@ impl<E: Engine> Instance<E> {
             {
                 // Publish only a fenced, token-major prefix before decode can
                 // transpose the arena. No request writes the cached extent.
-                self.prefix.as_mut().unwrap().key = None;
-                if self.engine.prefix(PrefixOp::Publish, *w).is_err() {
-                    r.state = RequestState::Quarantined;
-                    self.state = InstanceState::Failed;
-                    return Err(Error::Quarantined);
+                match self.engine.try_publish_prefix(*w) {
+                    Ok(true) => {
+                        let c = self.prefix.as_mut().unwrap();
+                        c.key = r.prefix;
+                        c.publishes += 1;
+                    }
+                    Ok(false) => {} // old readers still own the cached extent
+                    Err(_) => {
+                        self.prefix.as_mut().unwrap().key = None;
+                        r.state = RequestState::Quarantined;
+                        self.state = InstanceState::Failed;
+                        return Err(Error::Quarantined);
+                    }
                 }
-                let c = self.prefix.as_mut().unwrap();
-                c.key = r.prefix;
-                c.publishes += 1;
             }
             if r.position < r.prompt {
                 r.state = RequestState::Prefill;

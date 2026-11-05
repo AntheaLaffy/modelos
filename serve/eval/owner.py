@@ -32,7 +32,7 @@ def execute(job):
    if not cfg.get('closed_only'):prepare_corpus(job)
   for mode in ['owner','threaded']:
    image=Path(cfg[mode]);run=job/mode;run.mkdir();owner=mode=='owner';b=json.loads((image/'binding.json').read_text())
-   save(run/'config.json',dict(image=str(image),text_reference=cfg.get('text_reference')or str(job/'oracle/text-reference.json'if cfg.get('source_oracle')else image/'text-reference.json'),owner=owner,idle_samples=5,open_config=str(job/'open-config.json'),loadgen=str(job/'loadgen'),closed_shapes=cfg.get('closed_shapes'),closed_only=cfg.get('closed_only',False)))
+   save(run/'config.json',dict(image=str(image),text_reference=cfg.get('text_reference')or str(job/'oracle/text-reference.json'if cfg.get('source_oracle')else image/'text-reference.json'),owner=owner,idle_samples=5,open_config=str(job/'open-config.json'),loadgen=str(job/'loadgen'),closed_shapes=cfg.get('closed_shapes'),closed_only=cfg.get('closed_only',False),prefix_tokens=cfg.get('prefix_tokens',0)))
    (run/'tmp').mkdir();(run/'home').mkdir()
    env=dict(os.environ,TMPDIR=str(run/'tmp'),HOME=str(run/'home'),HF_HUB_OFFLINE='1',TRANSFORMERS_OFFLINE='1',TOKENIZERS_PARALLELISM='false');libs=Path(PYTHON).parents[1]/'lib/python3.12/site-packages';env['LD_LIBRARY_PATH']=str(libs/'torch/lib')+':'+str(libs/'nvidia/cu13/lib')
    with(run/'client.log').open('w')as log:
@@ -42,6 +42,7 @@ def execute(job):
      assert client.poll()is None,'Client initialization failed'
      assert time.monotonic()<deadline,'Client initialization timeout';time.sleep(.1)
     append='console=ttyS0,115200 earlyprintk=serial,ttyS0,115200 keep_bootcon printk.time=1 panic=-1 efi=noruntime ip=10.0.2.15::10.0.2.2:255.255.255.0:modelos:eth0:off '+f'memmap={b["reserved_bytes"]//1024}K$0x100000000 memmap={(b["text_asset_bytes"]+4095)//4096*4}K$0x{b["text_asset_phys"]:x}'
+    if cfg.get('prefix_tokens'):append+=f' modelos_generic_prefix={cfg["prefix_tokens"]}'
     if cfg.get('bar_output'):append+=' modelos_generic_bar_output=1'
     if cfg.get('binding_probe'):append+=' modelos_generic_binding_probe=1'
     if cfg.get('probe_logits'):append+=f' modelos_generic_probe_logits=0x{cfg["probe_logits"]:x}'
@@ -102,6 +103,7 @@ def submit(args):
   if shapes:assert all(len(s)==3 and min(s)>0 for s in shapes)
   if args.probe_logits is not None:assert args.binding_probe and 0<args.probe_logits<(1<<64)-(1<<32),'Logits VA requires the opt-in binding diagnostic'
   if args.probe_words:assert args.binding_probe and len(args.probe_words)<=16 and all(0<x<(1<<64)-4 and x%4==0 for x in args.probe_words),'GPU word reads require the bounded binding diagnostic'
+  assert args.prefix_tokens==0 or(args.closed_only and shapes==[[128,128,1],[512,128,1]]and args.prefix_tokens==128),'Prefix capability diagnostic needs the independently qualified B1 chunk shapes'
   assert 0<=args.prefill_gap_us<=10000,'Diagnostic prefill gap must be bounded'
   if args.text_reference:
    assert not args.source_oracle,'Choose an existing independent reference or acquire one'
@@ -110,7 +112,7 @@ def submit(args):
    if args.source_oracle_profile=='chunk-b1':assert shapes==[[128,128,1],[512,128,1]],'B1 chunk oracle shape mismatch'
    else:assert args.closed_only and shapes and all(s in[[128,128,24],[128,128,48]]for s in shapes),'B24/B48 oracle needs its closed-only shape gate'
    oracle_module().prepare(job,args.source_oracle_profile)
-  save(job/'config.json',dict(threaded=str(args.control.resolve()),owner=str(args.image.resolve()),revision=revision,closed_shapes=shapes,source_oracle=args.source_oracle,closed_only=args.closed_only,text_reference=str(job/'text-reference.json')if args.text_reference else None,bar_output=args.bar_output,binding_probe=args.binding_probe,probe_logits=args.probe_logits,probe_words=args.probe_words,prefill_gap_us=args.prefill_gap_us))
+  save(job/'config.json',dict(threaded=str(args.control.resolve()),owner=str(args.image.resolve()),revision=revision,closed_shapes=shapes,source_oracle=args.source_oracle,closed_only=args.closed_only,text_reference=str(job/'text-reference.json')if args.text_reference else None,bar_output=args.bar_output,binding_probe=args.binding_probe,probe_logits=args.probe_logits,probe_words=args.probe_words,prefill_gap_us=args.prefill_gap_us,prefix_tokens=args.prefix_tokens))
   with(job/'job.log').open('w')as log:child=subprocess.Popen([PYTHON,str(source/'serve/eval/owner.py'),'run',str(job)],cwd=source,stdin=subprocess.DEVNULL,stdout=log,stderr=subprocess.STDOUT,start_new_session=True,pass_fds=(guard.fileno(),))
   save(job/'queued.json',dict(pid=child.pid,marker=str(job/'done.json')));print(job/'done.json')
 if __name__=='__main__':
@@ -122,6 +124,7 @@ if __name__=='__main__':
  q.add_argument('--text-reference',type=Path,help='Reuse independent full worker token/text vectors without rewriting either image')
  q.add_argument('--source-oracle',action='store_true',help='Acquire complete original-worker vectors for the selected capability profile')
  q.add_argument('--source-oracle-profile',choices=['chunk-b1','buckets-24-48'],default='chunk-b1')
+ q.add_argument('--prefix-tokens',type=int,default=0,help='Diagnostic: reserve and gate a generic immutable KV bank using captured suffix frames')
  q.add_argument('--closed-only',action='store_true',help='Partial bucket capability gate; no unsupported B1 idle/cancel or open-loop workload')
  q.add_argument('--bar-output',action='store_true',help='Diagnostic only: existing device-output BAR readback, same captured GPU programs and token gate')
  q.add_argument('--binding-probe',action='store_true',help='Diagnostic only: first-prefill input readback before publication and after all fences')

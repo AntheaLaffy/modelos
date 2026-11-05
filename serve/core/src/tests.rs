@@ -2,6 +2,7 @@ use super::*;
 struct Cpu {
     fail: bool,
     copies: [u32; 4],
+    defer_publish: bool,
 }
 impl Engine for Cpu {
     fn prefill_quantum(&mut self, requested: u32, _: u32, _: &[Work]) -> Result<u32> {
@@ -32,6 +33,13 @@ impl Engine for Cpu {
         } else {
             Ok(())
         }
+    }
+    fn try_publish_prefix(&mut self, work: Work) -> Result<bool> {
+        if self.defer_publish {
+            return Ok(false);
+        }
+        self.prefix(PrefixOp::Publish, work)?;
+        Ok(true)
     }
     fn unload(&mut self) -> Result<()> {
         Ok(())
@@ -68,6 +76,7 @@ fn instance(policy: Policy, batch: usize) -> Instance<Cpu> {
         Cpu {
             fail: false,
             copies: [0; 4],
+            defer_publish: false,
         },
         policy,
     )
@@ -365,6 +374,7 @@ fn delayed() -> Instance<Delayed> {
             cpu: Cpu {
                 fail: false,
                 copies: [0; 4],
+                defer_publish: false,
             },
             pending: false,
             polls: 2,
@@ -533,4 +543,34 @@ fn uncertain_activation_retains_reservations_and_blocks_retirement() {
         (c.accounting().host, c.accounting().device),
         (before.host, before.device)
     );
+}
+
+#[test]
+fn deferred_prefix_replacement_keeps_old_readers_key_until_flush() {
+    let mut c = prefix_instance();
+    let a = [1; 128];
+    let b = [2; 128];
+    let h = c.admit(admission(1, 1), &a).unwrap();
+    finish(&mut c, h);
+    let original = c.prefix.as_ref().unwrap().key;
+    c.engine.defer_publish = true; // immutable bank still borrowed by a reader
+    let h = c.admit(admission(2, 1), &b).unwrap();
+    finish(&mut c, h);
+    assert!(c.prefix.as_ref().unwrap().key == original);
+    assert_eq!(c.prefix_stats().publishes, 1);
+    let h = c.admit(admission(3, 1), &a).unwrap();
+    assert_eq!(c.requests[h.slot as usize].unwrap().position, 64);
+    // Flushing lookup must not rewind or release the reader's borrowed extent.
+    c.flush_prefix().unwrap();
+    assert!(c.prefix.as_ref().unwrap().key.is_none());
+    assert_eq!(c.requests[h.slot as usize].unwrap().position, 64);
+    finish(&mut c, h);
+    c.engine.defer_publish = false;
+    let h = c.admit(admission(4, 1), &b).unwrap();
+    finish(&mut c, h);
+    assert_eq!(c.prefix_stats().publishes, 2);
+    let h = c.admit(admission(5, 1), &b).unwrap();
+    assert_eq!(c.requests[h.slot as usize].unwrap().position, 64);
+    finish(&mut c, h);
+    assert_eq!(c.prefix_stats().hits, 2);
 }

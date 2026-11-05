@@ -90,9 +90,10 @@ static int parse_header(unsigned index)
  if(strncmp(head,"POST /generate ",15)){
   if(!strncmp(head,"POST /modelos_profile/reset ",28)){reset_timers();response(index,"{}");}
   else if(!strncmp(head,"GET /modelos_stats ",19)){
-   struct mos_accounting a;mos_stats(&a);char json[1024];
-   scnprintf(json,sizeof(json),"{\"live\":%llu,\"admitted\":%llu,\"released\":%llu,\"steps\":%llu,\"cancellations\":%llu,\"max_poll_gap_ns\":%llu,\"max_finish_to_post_ns\":%llu,\"max_completion_to_post_bound_ns\":%llu,\"max_busy_poll_ns\":%llu,\"max_encode_ns\":%llu,\"max_busy_encode_ns\":%llu,\"max_busy_encode_bytes\":%u,\"max_event_ns\":%llu,\"max_busy_event_ns\":%llu,\"max_net_poll_ns\":%llu,\"max_post_ns\":%llu}",a.live,a.admitted,a.released,a.steps,cancellations,max_poll_gap_ns,max_finish_to_post_ns,max_completion_to_post_bound_ns,max_busy_poll_ns,max_encode_ns,max_busy_encode_ns,max_busy_encode_bytes,max_event_ns,max_busy_event_ns,max_net_poll_ns,max_post_ns);response(index,json);
-  }else response(index,!strncmp(head,"GET /server_info ",17)?"{\"internal_states\":[]}":"{}");
+   struct mos_accounting a;struct mos_prefix_stats p;mos_stats(&a);mos_prefix_stats(&p);char json[1024];
+   scnprintf(json,sizeof(json),"{\"live\":%llu,\"admitted\":%llu,\"released\":%llu,\"steps\":%llu,\"prefix_hits\":%llu,\"prefix_publishes\":%llu,\"prefix_skipped_tokens\":%llu,\"cancellations\":%llu,\"max_poll_gap_ns\":%llu,\"max_finish_to_post_ns\":%llu,\"max_completion_to_post_bound_ns\":%llu,\"max_busy_poll_ns\":%llu,\"max_encode_ns\":%llu,\"max_busy_encode_ns\":%llu,\"max_busy_encode_bytes\":%u,\"max_event_ns\":%llu,\"max_busy_event_ns\":%llu,\"max_net_poll_ns\":%llu,\"max_post_ns\":%llu}",a.live,a.admitted,a.released,a.steps,p.hits,p.publishes,p.skipped_tokens,cancellations,max_poll_gap_ns,max_finish_to_post_ns,max_completion_to_post_bound_ns,max_busy_poll_ns,max_encode_ns,max_busy_encode_ns,max_busy_encode_bytes,max_event_ns,max_busy_event_ns,max_net_poll_ns,max_post_ns);response(index,json);
+  }else if(!strncmp(head,"POST /flush_cache ",18)){if(mos_prefix_flush())return -EBUSY;response(index,"{}");}
+  else response(index,!strncmp(head,"GET /server_info ",17)?"{\"internal_states\":[]}":"{}");
   return 1;
  }
  bool found=false;
@@ -287,7 +288,7 @@ static void receive_one(void)
 }
 int modelos_serve_prepare(void)
 {
- int status=mos_init(0);if(status)return status;status=mos_owner_text_init();
+ int status=mos_init(0);if(!status&&mos_engine_prefix_start)status=mos_engine_prefix_start();if(status)return status;status=mos_owner_text_init();
  if(!status){pr_info("MODEL_OBJECTS ready=1 rust=1 owner_http=1\n");pr_info("SERVE_USER_ENTRY compiled_out=1 no_initramfs=1\n");}return status;
 }
 int modelos_serve_network(void *unused){return 0;}

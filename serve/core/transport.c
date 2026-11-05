@@ -96,7 +96,7 @@ static u64 user_tasks(void) {
  struct task_struct *g,*t;u64 n=0;rcu_read_lock();for_each_process_thread(g,t)if(READ_ONCE(t->mm))n++;rcu_read_unlock();return n;
 }
 int modelos_serve_prepare(void) {
- int ret;mutex_lock(&core_lock);ret=mos_init(rr);if(!ret&&prefix_mode>=0)ret=mos_prefix_configure(prefix_mode);mutex_unlock(&core_lock);
+ int ret;mutex_lock(&core_lock);ret=mos_init(rr);if(!ret&&mos_engine_prefix_start)ret=mos_engine_prefix_start();if(!ret&&prefix_mode>=0)ret=mos_prefix_configure(prefix_mode);mutex_unlock(&core_lock);
  if(ret||user_tasks())return -ENODEV;
  pr_info("MODEL_OBJECTS ready=1 rust=1 image=alpin-hybrid max_batch=1 policy=%s\n",rr?"round-robin":"deadline");
  pr_info("SERVE_USER_ENTRY compiled_out=1 no_initramfs=1\n");return 0;
@@ -215,6 +215,7 @@ next:
  if(le32_to_cpu(h.op)==5){if(persistent||id||le32_to_cpu(h.arg))goto bad;
   persistent=true;if(frame(sock,17,0,0))goto out;goto next;}
  if(le32_to_cpu(h.op)==3){send_stats(sock,id);goto out;}
+ if(le32_to_cpu(h.op)==10){mutex_lock(&core_lock);error=mos_prefix_flush();mutex_unlock(&core_lock);frame(sock,error?19:17,id,error?-error:0);goto out;}
  if(le32_to_cpu(h.op)==7||le32_to_cpu(h.op)==8){
   u64 data[16]={};u32 op=le32_to_cpu(h.op),enabled=le32_to_cpu(h.arg);
   if(!mos_engine_profile||enabled>1)goto bad;

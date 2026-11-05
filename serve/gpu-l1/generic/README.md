@@ -334,3 +334,13 @@ goodput. The experiment completes to report all three repetitions and the
 mismatch/error counts on both systems. Its end marker distinguishes measurement
 completion (`pass_`) from numerical qualification (`qualified`); a completed
 experiment with `qualified=false` is not an OS-performance or correctness claim.
+
+The generic adapter can reserve one immutable prefix bank from the existing KV
+pool with `modelos_generic_prefix=<tokens>`. It requires captured suffix frames
+at that prefix; unsupported layouts fail at boot. `modelos_generic_prefix_enabled=0`
+keeps the same reservation without reuse for an ablation. At a fenced chunk
+boundary, publication swaps bank ownership rather than copying GPU data. Older
+readers defer replacement; cancellation releases their bank only after the GPU
+fence. Scope and exact tokens name the key. `/flush_cache` invalidates lookup,
+without invalidating an outstanding reader's KV. This is a bounded single-entry
+cache, not a radix tree. It remains opt-in pending its complete text gate.

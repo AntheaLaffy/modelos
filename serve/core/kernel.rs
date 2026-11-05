@@ -260,6 +260,10 @@ pub unsafe extern "C" fn mos_prefix_layout(
     errno(service().configure_prefix_layout(enabled != 0, tokens, max_prompt, host, device))
 }
 #[no_mangle]
+pub unsafe extern "C" fn mos_prefix_flush() -> i32 {
+    errno(service().flush_prefix())
+}
+#[no_mangle]
 pub unsafe extern "C" fn mos_prefix_stats(out: *mut PrefixStats) {
     out.write(service().prefix_stats());
 }

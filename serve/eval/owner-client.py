@@ -25,6 +25,19 @@ try:
    item=dict(input_ids=ids,output_ids=tokens,text=row['text'][i]if batch>1 else row['text'])
    if 'output_text'in row:item['output_text']=row['output_text'][i]if batch>1 else row['output_text']
    cases.setdefault((len(ids),len(tokens),batch),[]).append(item)
+ def stats():
+  if cfg['owner']:return requests.get(base+'/modelos_stats',timeout=10).json()
+  with socket.create_connection(('10.0.2.15',7373),timeout=10)as stream:
+   stream.sendall(struct.pack('<4I',0x31534f4d,3,99999,0));data=b''
+   while len(data)<96:
+    more=stream.recv(96-len(data));assert more;data+=more
+   values=struct.unpack('<10Q',data[16:]);return dict(live=values[0],admitted=values[2],released=values[3],prefix_hits=values[7],prefix_publishes=values[8],prefix_skipped_tokens=values[9])
+ def drain():
+  deadline=time.monotonic()+10
+  while True:
+   current=stats()
+   if current['live']==0:return current
+   assert time.monotonic()<deadline,'Requests did not drain';time.sleep(.01)
  for shape in map(tuple,cfg.get('closed_shapes')or[(128,128,1),(128,128,16),(128,128,64),(64,1,1),(512,1,1)]):
   input_len,output_len,batch=shape;result['stage']=f'{input_len}/{output_len} B{batch}';save(job/'progress.json',result);group=cases[shape];assert len(group)>=batch and len(group)%batch==0
   for start in range(0,len(group),batch):
@@ -40,6 +53,34 @@ try:
    row,_=measure(base,group[:batch],input_len,output_len,job/'timed.jsonl','M1-text')
    result['rows'].append(dict(input_len=input_len,output_len=output_len,batch=batch,repeat=repeat,output_tokens_per_second=batch*output_len/row['latency'],latency_s=row['latency'],gate_tokens=batch*output_len))
   save(job/'progress.json',result)
+ if cfg.get('prefix_tokens'):
+  # A real text request populates the precharged immutable KV bank. Repeated
+  # requests must skip exactly that prefix while retaining the complete
+  # independent worker vectors. Different source inputs and flushes must miss.
+  result['prefix']=[];long_cases=cases[(512,128,1)];assert len(long_cases)>=2
+  assert long_cases[0]['input_ids'][:128]!=long_cases[1]['input_ids'][:128]
+  for label,case,flush,hit in [('miss-A',long_cases[0],True,False),('hit-A',long_cases[0],False,True),('miss-B',long_cases[1],False,False),('hit-B',long_cases[1],False,True),('flush-B',long_cases[1],True,False)]:
+   before=drain()
+   if flush:requests.post(base+'/flush_cache',timeout=30).raise_for_status()
+   row,_=measure(base,[case],512,128,job/'prefix.jsonl','M1-prefix-'+label,cache_policy='preflushed')
+   after=drain();hits=after['prefix_hits']-before['prefix_hits'];publishes=after['prefix_publishes']-before['prefix_publishes']
+   assert hits==int(hit)and publishes==int(not hit),(label,before,after)
+   assert after['prefix_skipped_tokens']-before['prefix_skipped_tokens']==128*int(hit)
+   result['gate_tokens']+=128
+   result['prefix'].append(dict(case=label,hits=hits,publishes=publishes,ttft_ms=row['last_ttft']*1000,latency_s=row['latency'],exact_tokens=128))
+  # Disconnect a cache reader, invalidate lookup, then require an unrelated
+  # source stream to survive and release every arena after its GPU fence.
+  case=long_cases[1];got=[]
+  with requests.post(base+'/generate',json=dict(text=case['text'],stream=True,sampling_params=dict(temperature=0,max_new_tokens=128,ignore_eos=True,stream_interval=1)),stream=True,timeout=(5,30))as response:
+   response.raise_for_status()
+   for line in response.iter_lines(chunk_size=1):
+    if not line.startswith(b'data:')or line[5:].strip()==b'[DONE]':continue
+    got=json.loads(line[5:])['output_ids']
+    if len(got)>=4:break
+  assert 4<=len(got)<128 and got==case['output_ids'][:len(got)],'Cancelled cached reader differs from worker'
+  drain();requests.post(base+'/flush_cache',timeout=30).raise_for_status()
+  measure(base,[long_cases[0]],512,128,job/'prefix.jsonl','M1-prefix-survivor',cache_policy='preflushed')
+  result['gate_tokens']+=128;result['prefix_cancelled_tokens']=len(got)
  if not cfg.get('closed_only'):
   # Functional cancellation uses the pre-existing cross-bucket worker fixtures,
   # separate from every timed/Poisson corpus; no measured responses are filtered.
@@ -69,13 +110,6 @@ try:
   if cfg['owner']:requests.post(base+'/modelos_profile/reset',timeout=30).raise_for_status()
   subprocess.run([cfg['loadgen'],str(job/'open-config.json')],check=True)
   result['open']=json.loads((job/'open.json').read_text())
- def stats():
-  if cfg['owner']:return requests.get(base+'/modelos_stats',timeout=10).json()
-  with socket.create_connection(('10.0.2.15',7373),timeout=10)as stream:
-   stream.sendall(struct.pack('<4I',0x31534f4d,3,99999,0));data=b''
-   while len(data)<96:
-    more=stream.recv(96-len(data));assert more;data+=more
-   values=struct.unpack('<10Q',data[16:]);return dict(live=values[0],admitted=values[2],released=values[3])
  deadline=time.monotonic()+10
  while True:
   result['stats']=stats()

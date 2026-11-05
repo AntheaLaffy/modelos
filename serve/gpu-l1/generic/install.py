@@ -22,7 +22,7 @@ def slot_find(slots,suffixes,prefixes,required=False):
     return None
 
 def install(root):
-    manifest=json.loads((root/'family.json').read_text());batch=manifest['batch_size'];slots=max(16,batch)
+    manifest=json.loads((root/'family.json').read_text());batch=manifest['batch_size'];slots=max(16,batch+1)
     image=json.loads((root/'capture/image.json').read_text());state=image['checkpoints'][0]
     # Rebind typed RM resources when rebuilding the CPU runtime. Opaque GPU
     # payloads and their offsets stay immutable, including existing images.
@@ -103,6 +103,7 @@ def install(root):
     text=text.replace('mod objects;', 'mod objects;\n#[path = "src/memory.rs"]\nmod memory;\n#[path = "src/step.rs"]\nmod step;').replace('struct Gpu;', 'include!("gpu-step.rs");').replace('        Gpu,', '        Gpu::new(),')
     text=text.replace('    fn release(&mut self, w: Work)', '    fn prefill_quantum(&mut self, requested:u32, _initial:u32, work:&[Work]) -> Result<u32> {\n        extern "C" {fn mos_engine_prefill_quantum(requested:u32,count:u32,work:*const Work)->i32;}\n        let n=unsafe {mos_engine_prefill_quantum(requested,work.len() as u32,work.as_ptr())};\n        if n<=0 {Err(Error::Invalid)} else {Ok(n as u32)}\n    }\n    fn release(&mut self, w: Work)')
     text=text.replace('    fn release(&mut self, w: Work)', '    fn submit_batch(&mut self, phase: Phase, work: &[Work], output: &mut [u32]) -> Result<bool> {\n        extern "C" { fn mos_engine_async() -> i32; }\n        if unsafe { mos_engine_async() } == 0 { self.run_batch(phase, work, output)?; return Ok(true); }\n        self.post_gpu(phase, work)\n    }\n    fn poll_batch(&mut self, output: &mut [u32]) -> Result<bool> {\n        self.poll_gpu(output)\n    }\n    fn release(&mut self, w: Work)')
+    text=text.replace('    fn prefix(&mut self, op: PrefixOp, w: Work)', '    fn try_publish_prefix(&mut self, w: Work) -> Result<bool> {\n        match unsafe {mos_engine_prefix(PrefixOp::Publish as u32, &w)} {0=>Ok(true),1=>Ok(false),_=>Err(Error::Engine)}\n    }\n    fn prefix(&mut self, op: PrefixOp, w: Work)')
     start=text.index('        Ok(1) => {');end=text.index('        Err(e) =>',start);text=text[:start]+'        Ok(n) => {for i in 0..n {out.add(i).write(events[i].unwrap());} n as i32},\n'+text[end:];bridge.write_text(text)
     header=core/'core.h';header.write_text(header.read_text().replace('mos_engine_batch(u32 phase,const','mos_engine_batch(u32 phase,u32 count,const'))
     (out/'init/modelos_serve').mkdir(exist_ok=True);shutil.copyfile(header,out/'init/modelos_serve/core.h')

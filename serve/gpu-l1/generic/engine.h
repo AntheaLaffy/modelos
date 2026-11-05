@@ -76,6 +76,25 @@ static void generic_update(const struct generic_program *p,unsigned n)
 }
 
 static u32 generic_owner[GENERIC_SLOTS],generic_prompts[GENERIC_SLOTS][GENERIC_MAX_PROMPT];
+/* One exact-key immutable extent, drawn from the Image's existing KV pool.
+ * The cache owns one bank; each Request owns a disjoint mutable suffix bank.
+ * Publication transfers ownership at a fence, without GPU copies or kernels.
+ * Never replace the cache while any Request still reads its current bank. */
+static unsigned generic_banks[GENERIC_SLOTS],generic_cache_bank,generic_cache_tokens,generic_cache_slot,generic_cache_users;
+static bool generic_cache_reserved,generic_cache_valid,generic_borrowed[GENERIC_SLOTS];
+static unsigned generic_prefix_tokens;
+static bool generic_prefix_enabled=true;
+static int __init generic_prefix_arg(char *s)
+{if(kstrtouint(s,0,&generic_prefix_tokens))generic_prefix_tokens=0;return 1;}
+__setup("modelos_generic_prefix=",generic_prefix_arg);
+static int __init generic_prefix_enabled_arg(char *s)
+{generic_prefix_enabled=strcmp(s,"0");return 1;}
+__setup("modelos_generic_prefix_enabled=",generic_prefix_enabled_arg);
+static unsigned generic_kv(unsigned owner,unsigned position)
+{
+ unsigned bank=generic_borrowed[owner]&&position<generic_cache_tokens?generic_cache_bank:generic_banks[owner];
+ return bank*GENERIC_SEQUENCE+position+1;
+}
 static unsigned generic_quantum=GENERIC_DEFAULT_QUANTUM;
 static NvU64 generic_values[GENERIC_MAX_TOKENS],generic_positions[GENERIC_MAX_TOKENS],generic_caches[GENERIC_MAX_TOKENS];
 static NvU64 generic_lengths[GENERIC_SLOTS],generic_rows[GENERIC_SLOTS],generic_offsets[GENERIC_SLOTS+1],generic_indices[GENERIC_SLOTS*GENERIC_SEQUENCE];
@@ -234,16 +253,16 @@ static int generic_begin_program(unsigned phase,unsigned count,const struct mos_
   generic_lengths[row]=seq;generic_rows[row]=live?owner+1:0;
   if(phase){
    generic_values[row]=live?work[row].token:0;generic_positions[row]=position;
-   generic_caches[row]=live?owner*GENERIC_SEQUENCE+position+1:0;
+   generic_caches[row]=live?generic_kv(owner,position):0;
    generic_offsets[row]=cursor;
-   for(unsigned t=0;t<seq;t++)generic_indices[cursor++]=live?owner*GENERIC_SEQUENCE+t+1:0;
+   for(unsigned t=0;t<seq;t++)generic_indices[cursor++]=live?generic_kv(owner,t):0;
    if(live){generic_i32[0]=generic_caches[row];generic_table_write(owner,position,1);}
   }else{
    generic_extends[row]=length;generic_prefixes[row]=position;generic_kv_offsets[row]=cursor;
-   for(unsigned t=0;t<position;t++)generic_indices[cursor++]=live?owner*GENERIC_SEQUENCE+t+1:0;
+   for(unsigned t=0;t<position;t++)generic_indices[cursor++]=live?generic_kv(owner,t):0;
    for(unsigned t=0;t<length;t++){
     unsigned at=row*length+t;generic_values[at]=live?generic_prompts[owner][position+t]:0;
-    generic_positions[at]=position+t;generic_caches[at]=live?owner*GENERIC_SEQUENCE+position+t+1:0;
+    generic_positions[at]=position+t;generic_caches[at]=live?generic_kv(owner,position+t):0;
     if(live)generic_i32[t]=generic_caches[at];
    }
    if(live)generic_table_write(owner,position,length);
@@ -325,7 +344,21 @@ static int generic_poll_program(u32 *out)
  if(generic_accounting){generic_account[6]+=ktime_get_ns()-output_start;generic_account[3+phase]+=ktime_get_ns()-start+prepared;}
  return 1;
 }
-int mos_engine_load(void){return modelos_l1_serving()&&!current->mm?0:-ENODEV;}
+int mos_engine_load(void)
+{
+ if(!modelos_l1_serving()||current->mm)return -ENODEV;
+ for(unsigned i=0;i<GENERIC_SLOTS;i++)generic_banks[i]=i;
+ return 0;
+}
+int mos_engine_prefix_start(void)
+{
+ if(!generic_prefix_tokens)return 0;
+ /* Configure only captured suffixes. Unsupported cache sizes fail at boot,
+  * rather than silently taking a frame with a different prefix contract. */
+ if(generic_prefix_tokens>=GENERIC_MAX_PROMPT||generic_prefix_tokens>1024||
+    !generic_can_finish(generic_prefix_tokens,GENERIC_MAX_PROMPT))return -EINVAL;
+ return mos_prefix_layout(generic_prefix_enabled,generic_prefix_tokens,GENERIC_MAX_PROMPT,1ULL<<20,1ULL<<27);
+}
 int mos_engine_profile(u32 op,u64 *out)
 {
  if(op<=1){generic_accounting=op;state_profile.enabled=op;state_profile.backend_clock=true;if(op){memset(generic_account,0,sizeof(generic_account));state_profile.launch_ns=0;}}
@@ -335,7 +368,7 @@ int mos_engine_profile(u32 op,u64 *out)
 int mos_engine_reserve(const struct mos_work *w,const u32 *prompt)
 {
  unsigned owner=w->handle.slot;
- if(owner>=GENERIC_SLOTS||generic_owner[owner]||w->count>GENERIC_MAX_PROMPT)return -EINVAL;
+ if(owner>=GENERIC_SLOTS||generic_owner[owner]||(generic_cache_reserved&&owner==generic_cache_slot)||w->count>GENERIC_MAX_PROMPT)return -EINVAL;
  if(!generic_can_finish(0,w->count))return -EINVAL;
  memcpy(generic_prompts[owner],prompt,w->count*4);generic_owner[owner]=w->request;return 0;
 }
@@ -384,8 +417,45 @@ int mos_engine_batch(u32 phase,u32 count,const struct mos_work *work,u32 *out)
  return status==1?0:status;
 }
 int mos_engine_release(const struct mos_work *w)
-{unsigned owner=w->handle.slot;if(owner>=GENERIC_SLOTS||generic_owner[owner]!=w->request)return -EINVAL;generic_owner[owner]=0;return 0;}
-int mos_engine_prefix(u32 op,const struct mos_work *w){return -EOPNOTSUPP;}
+{
+ unsigned owner=w->handle.slot;
+ if(owner>=GENERIC_SLOTS||generic_owner[owner]!=w->request)return -EINVAL;
+ if(generic_task_active)for(unsigned i=0;i<generic_task_count;i++)if(generic_task_work[i].handle.slot==owner)return -EBUSY;
+ if(generic_borrowed[owner]){
+  if(!generic_cache_users)return -EINVAL;
+  generic_borrowed[owner]=false;generic_cache_users--;
+ }
+ generic_owner[owner]=0;return 0;
+}
+int mos_engine_prefix(u32 op,const struct mos_work *w)
+{
+ unsigned owner=w->handle.slot;
+ if(generic_task_active)return -EBUSY;
+ if(owner>=GENERIC_SLOTS)return -EINVAL;
+ if(op==0){
+  if(generic_cache_reserved||generic_owner[owner]||!w->count||w->count>=GENERIC_SEQUENCE)return -EINVAL;
+  generic_cache_tokens=w->count;generic_cache_slot=owner;generic_cache_bank=generic_banks[owner];
+  generic_cache_reserved=true;return 0;
+ }
+ if(!generic_cache_reserved)return -EINVAL;
+ if(op==3){
+  if(owner!=generic_cache_slot||generic_cache_users)return -EBUSY;
+  generic_cache_reserved=generic_cache_valid=false;generic_cache_tokens=0;return 0;
+ }
+ if(generic_owner[owner]!=w->request||owner==generic_cache_slot||generic_borrowed[owner])return -EINVAL;
+ if(op==1){
+  /* Prefix publication is optional. An older reader cannot be displaced,
+   * and crossing the boundary would leave an already-written suffix behind. */
+  if(generic_cache_users||min(w->count,w->position+generic_quantum)!=generic_cache_tokens)return 1;
+  unsigned old=generic_cache_bank;generic_cache_bank=generic_banks[owner];generic_banks[owner]=old;
+  generic_cache_valid=true;
+ }else if(op==2){
+  if(!generic_cache_valid||w->position!=generic_cache_tokens)return -EINVAL;
+  for(unsigned t=0;t<generic_cache_tokens;t++)generic_i32[t]=generic_cache_bank*GENERIC_SEQUENCE+t+1;
+  generic_table_write(owner,0,generic_cache_tokens);wmb();
+ }else return -EINVAL;
+ generic_borrowed[owner]=true;generic_cache_users++;return 0;
+}
 int mos_engine_unload(void)
 {
  if(generic_task_active)return -EBUSY;

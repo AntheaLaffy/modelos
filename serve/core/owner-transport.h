@@ -19,6 +19,7 @@ static int owner_control(struct owner_connection *c,const struct wire_header *h)
 {
  u32 op=le32_to_cpu(h->op),id=le32_to_cpu(h->id),arg=le32_to_cpu(h->arg);
  if(op==3){send_stats(c->sock,id);return 1;}
+ if(op==10){int ret=mos_prefix_flush();frame(c->sock,ret?19:17,id,ret?-ret:0);return 1;}
  if(op==4){int ret=mos_stop();frame(c->sock,ret?19:17,id,ret?-ret:0);return ret?1:2;}
  if(op==7||op==8){
   u64 data[16]={};int ret=-EOPNOTSUPP;
