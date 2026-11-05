@@ -28,7 +28,14 @@ try:
  for shape in map(tuple,cfg.get('closed_shapes')or[(128,128,1),(128,128,16),(128,128,64),(64,1,1),(512,1,1)]):
   input_len,output_len,batch=shape;result['stage']=f'{input_len}/{output_len} B{batch}';save(job/'progress.json',result);group=cases[shape];assert len(group)>=batch and len(group)%batch==0
   for start in range(0,len(group),batch):
-   measure(base,group[start:start+batch],input_len,output_len,job/'gate.jsonl','M1-worker-gate');result['gate_tokens']+=batch*output_len
+   selected=group[start:start+batch]
+   row,outputs=measure(base,selected,input_len,output_len,job/'gate.jsonl','M1-worker-gate',strict_gate=False)
+   # Preserve all responses before the same exact gate fails, rather than
+   # losing the other rows when the first mismatch raises inside the client.
+   with(job/'worker-gate-vectors.jsonl').open('a')as stream:
+    stream.write(json.dumps(dict(shape=shape,start=start,outputs=outputs,expected=[c['output_ids']for c in selected],output_texts=row['output_texts'],expected_texts=[c.get('output_text')for c in selected]))+'\n')
+   assert row['expected_streams']==batch and row['exact_streams']==batch,('text HTTP exact token/text gate',shape,start,row['exact_streams'],batch)
+   result['gate_tokens']+=batch*output_len
   for repeat in range(3):
    row,_=measure(base,group[:batch],input_len,output_len,job/'timed.jsonl','M1-text')
    result['rows'].append(dict(input_len=input_len,output_len=output_len,batch=batch,repeat=repeat,output_tokens_per_second=batch*output_len/row['latency'],latency_s=row['latency'],gate_tokens=batch*output_len))

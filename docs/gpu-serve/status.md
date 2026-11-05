@@ -133,8 +133,12 @@ while warming and instantiating a new outer prefill graph: internal tuning
 or warmup graph replays could be registered as the serving entry. Preparation
 now clears that context and uses the existing auxiliary-publication scope;
 only the prepared production replay defines the program. Kernel bytes and
-token/text gates are unchanged. A fresh B24/B48 capture must qualify this fix;
-B48 native execution and the combined family remain pending.
+token/text gates are unchanged. Recapture passes the scoped builder gate;
+complete native text qualification is still pending. The same independent
+original-worker vectors are retained unchanged. The client now preserves every
+row's full response before requiring all token and text matches, rather than
+losing the remaining rows at the first failed assertion. B48 native execution
+and the combined family remain pending.
 
 The owner builds a fresh Step from the current batch and selects captured
 entry points for that round. B1 chunked execution passes its text gate; prefix cache, the full batch family and

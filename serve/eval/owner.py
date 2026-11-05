@@ -90,7 +90,7 @@ def submit(args):
   revision=subprocess.check_output(['git','rev-parse','HEAD'],cwd=REPO,text=True).strip();archive=subprocess.Popen(['git','archive',revision,'serve'],cwd=REPO,stdout=subprocess.PIPE)
   subprocess.run(['tar','-xf','-','-C',str(source)],stdin=archive.stdout,check=True);archive.stdout.close();assert archive.wait()==0
   shutil.copyfile('/workspaces/serve/loadgen/loadgen',job/'loadgen');(job/'loadgen').chmod(0o755)
-  if not args.source_oracle:shutil.copyfile(args.reference_corpus or '/workspaces/serve/async-owner-pair-r1/reference-corpus.jsonl',job/'reference-corpus.jsonl')
+  if not args.source_oracle and not args.closed_only:shutil.copyfile(args.reference_corpus or '/workspaces/serve/async-owner-pair-r1/reference-corpus.jsonl',job/'reference-corpus.jsonl')
   save(job/'open-config.json',dict(engine='modelos',protocol='sglang',model='perf',shape=args.open_shape,rate=32,duration_s=5,seed=20261105,corpus=str(job/'reference-corpus.jsonl'),diagnostic=True,reference_scope='input-selected original-worker batched text; closed-only capability diagnostic'if args.closed_only else'input-selected original-worker vectors, repeated; not the final unique-prompt sweep'if args.reference_corpus or args.source_oracle else'frozen ShareGPT diagnostic corpus'))
   if not args.source_oracle and not args.closed_only:prepare_corpus(job)
   shapes=[list(map(int,s.split('/')))for s in args.closed_shapes]if args.closed_shapes else None
