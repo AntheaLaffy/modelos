@@ -17,6 +17,7 @@ def execute(job, inputs):
     """Take the GPU lock outside the disposable benchmark child, as for gates."""
     command = [
         "flock",
+        "--no-fork",
         "/workspaces/gpu.lock",
         sys.executable,
         str(Path(__file__).resolve()),
