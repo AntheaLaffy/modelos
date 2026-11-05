@@ -7,13 +7,12 @@ extern NV_STATUS modelos_rm_map_dma(nvidia_stack_t*,NVOS46_PARAMETERS*);
 extern void Nv04UnmapMemoryDmaKernel(NVOS47_PARAMETERS*);
 /* Identical alternate-stack ABI to modelos-rm.c. This calls the already-built
  * NVIDIA kernel entry point, not an added/modified driver implementation. */
-static NV_STATUS hw_native_unmap(nvidia_stack_t*stack,NVOS47_PARAMETERS*p)
+static noinline NV_STATUS hw_native_unmap(nvidia_stack_t*stack,NVOS47_PARAMETERS*p)
 {
  void*saved;
- asm volatile("movq %%rbp,%0":"=r"(saved));
- asm volatile("movq %0,%%rbp"::"r"(stack->top));
+ asm volatile("movq %%rbp,%0\n\tmovq %1,%%rbp":"=&r"(saved):"r"(stack->top):"rbp","memory");
  Nv04UnmapMemoryDmaKernel(p);
- asm volatile("movq %0,%%rbp"::"r"(saved));
+ asm volatile("movq %0,%%rbp"::"r"(saved):"rbp","memory");
  return p->status;
 }
 #define HW_ALLOC(parent,h,cls,p,size) modelos_rm_alloc(opaque,client,parent,h,cls,p,size)
