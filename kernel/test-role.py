@@ -71,6 +71,12 @@ with guest.launch(['qemu-system-x86_64','-kernel',str(a.kernel.resolve())],a.run
    fields=Path(f'/proc/{vm.pid}/task/{row["tid"]}/stat').read_text().rsplit(')',1)[1].split()
    result[row['index']]=int(fields[11])+int(fields[12])
   return result
+ log=(a.run/'eval-boot.log').read_text(errors='replace')
+ if a.oracle:
+  assert log.count('ROLE_OBJECT_MOVE_PASS')==a.requests,log
+  for cpu in range(1,4):
+   assert f'ROLE_CHANGE cpu=0x{cpu:016x} role=0x0000000000000001' in log,log
+   assert f'ROLE_CHANGE cpu=0x{cpu:016x} role=0x0000000000000000' in log,log
  before=ticks();time.sleep(1);after=ticks()
  idle={cpu:after[cpu]-before[cpu]for cpu in before}
  # A missing tick/HLT regression consumes ~100 ticks, not one rounding tick.

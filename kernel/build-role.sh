@@ -17,5 +17,7 @@ mkdir -p "$out"
 cp "$repo/kernel/configs/modelos-role-cpu.config" "$out/.config"
 python3 "$repo/kernel/role-image.py" --tokenizer "${ROLE_TOKENIZER:?Set ROLE_TOKENIZER to tokenizer.json}" --oracle "${ROLE_ORACLE:?Set ROLE_ORACLE to existing text-reference.json}" --out "$out/init/modelos_role"
 cp "${ROLE_TEXT_RUNTIME:?Set ROLE_TEXT_RUNTIME to the frozen cpu-text runtime}/text-aot.o" "$out/init/modelos_role/text-aot.o"
+bash "$repo/kernel/role/build-runtime.sh" "$out/role-runtime"
+cp "$out/role-runtime/role-runtime.o" "$out/init/modelos_role/role-runtime.o"
 make -C "$src" O="$out" LLVM=1 olddefconfig
 make -C "$src" O="$out" LLVM=1 MODELOS_TEXT_SOURCE="$repo/serve/cpu-text" MODELOS_CORE_SOURCE="$repo/serve/core" -j"${JOBS:-4}" bzImage
