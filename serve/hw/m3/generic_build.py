@@ -37,6 +37,10 @@ def main():
    from generic_inputs import install
    assert install(IMAGE,BASE/'generic64-image',SRC,OUT)==64
    target=OUT/'init/modelos_l1'
+   with(CACHE/'build.lock').open('a')as lock:
+    fcntl.flock(lock,fcntl.LOCK_EX)
+    for name in ['l1-image.h','l1-plan.h']:
+     shutil.copyfile(CACHE/'native/init/modelos_l1'/name,target/name)
    # The existing generic compiler uses the same platform root/VA trace.
    # Retain the stock probe that our producer already instruments below.
    shutil.copyfile(CACHE/'linux/init/modelos_l1/probe.c',SRC/'init/modelos_l1/probe.c')
