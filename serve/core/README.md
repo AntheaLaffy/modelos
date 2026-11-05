@@ -543,3 +543,15 @@ computation nor measures NVMe bandwidth. No GPU is used.
 The per-token GPU/expert flow still uses the earlier native path. Its migration
 to fixed CPU roles and Step dependencies remains M5 work; the activation
 fixture is not a completed offload result.
+
+
+The optional `--ple-source <source-capture>` component gate uses the same
+activation graph with a CPU Op dependent on all payload disk Ops. Its fixed AP
+consumes a descriptor ring, with the FPU enabled once at role entry; the linked
+Strata IQ4_NL decoder produces one real token's PLE rows. Expected bytes come
+from that source engine's recording and also match the production decoder on
+Linux. Source input and output assets remain outside Git. The fixture AP then
+returns to the role mailbox; ordinary production workers continue polling.
+The current M4 runtime's role changes, object moves, idle and NMI checks remain
+in force. This is a component diagnostic, not full offload execution: the HTTP
+responses still use the checked token fixture, with no model computation or GPU.

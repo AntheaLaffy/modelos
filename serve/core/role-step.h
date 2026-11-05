@@ -9,5 +9,11 @@ struct mos_core_disk_segment { u64 sector,destination;u32 bytes; };
 int mos_core_role_disk_bind(void *disk);
 int mos_core_role_disk_post(u64 id,const struct mos_core_disk_segment *,u32 count);
 int mos_core_role_disk_poll(void);
+/* cpu-worker build only: AP initializes once, then polls its exclusive ring.
+ * The owner retains CPU args/output until the graph's full completion. */
+int mos_core_role_worker_init(void);
+int mos_core_role_worker_poll(void);
+int mos_core_role_disk_cpu_post(u64 id,const struct mos_core_disk_segment *,u32 count,
+                               u64 kernel,u64 args,u32 first,u32 rows);
 void mos_core_role_panic(void) __attribute__((noreturn));
 #endif

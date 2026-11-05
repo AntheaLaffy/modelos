@@ -537,3 +537,15 @@ states, but retained memory stays reserved: true eviction and the per-token
 GPU/CPU/disk Step path remain pending. The component conformance report was
 run against its actual linked image; raw reports stay outside Git. No fixture
 time is presented as model TTFT, tok/s or storage bandwidth.
+
+
+| M5 disk-to-CPU component diagnostic and boundary | Result |
+| --- | --- |
+| Shared CPU-only role guest, 4 vCPU / 2048 MiB, no GPU or TCP; real Strata IQ4_NL PLE decoder on fixed AP, one token's cold rows, disk -> CPU Ops in one Step | 16 rows / 10,240 decoded bytes exact against the source engine's captured PLE bytes |
+| Same guest, production HTTP/tokenizer over COM2, three sequential checked-fixture requests, no model computation or precision | 384/384 exact fixture output IDs; exact input IDs and final text |
+
+The worker uses its descriptor ring with the FPU left on; no kthread or per-Op
+FPU section is used. The current M4 role-change/object-move, idle and NMI gates
+also pass, and conformance was reported for the actual linked image. These
+functional component gates provide no model tok/s, TTFT or NVMe bandwidth.
+Per-token GPU/expert Steps and full model request qualification remain pending.

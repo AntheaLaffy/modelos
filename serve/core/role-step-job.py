@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Build/run a CPU-only fixed-role activation Step milestone, not M5 serving."""
-import argparse,hashlib,json,os,shutil,subprocess,time
+import argparse,hashlib,importlib.util,json,os,shutil,subprocess,time
 from pathlib import Path
 
 p=argparse.ArgumentParser(description=__doc__)
@@ -8,6 +8,7 @@ p.add_argument('--root',type=Path,required=True)
 p.add_argument('--end-marker',type=Path,required=True)
 p.add_argument('--linux',type=Path,default=Path('/workspaces/trim/linux'))
 p.add_argument('--base',type=Path,default=Path('/workspaces/trim/build'))
+p.add_argument('--ple-source',type=Path,help='Source capture for a disk -> production PLE worker component gate')
 a=p.parse_args();repo=Path(__file__).resolve().parents[2];ok=False;error=None;stage='build'
 assert a.root.resolve().is_relative_to('/workspaces/build/core-step')
 assert a.end_marker.resolve().is_relative_to('/workspaces/build/core-strata/jobs') and not a.end_marker.exists()
@@ -26,10 +27,16 @@ try:
  pin=next(line.split('=',1)[1] for line in (repo/'serve/sources.env').read_text().splitlines() if line.startswith('LINUX_COMMIT='))
  if not source.exists():subprocess.run(['git','-C',str(a.linux),'worktree','add','--detach',str(source),pin],check=True)
  assert subprocess.check_output(['git','-C',str(source),'rev-parse','HEAD'],text=True).strip()==pin
+ disk=a.base/'init/modelos_role/image.raw'
+ if a.ple_source:
+  spec=importlib.util.spec_from_file_location('ple_fixture',repo/'serve/core/role-ple-fixture.py')
+  fixture=importlib.util.module_from_spec(spec);spec.loader.exec_module(fixture)
+  disk=fixture.prepare(repo,a.root,a.base,a.ple_source)
  subprocess.run(['cargo','build','--release','--target=x86_64-unknown-none','-Zbuild-std=core',
-                 '--manifest-path',str(repo/'serve/core/role-step/Cargo.toml')],env=env,check=True)
+                 '--manifest-path',str(repo/'serve/core/role-step/Cargo.toml')]+(['--features','cpu-worker'] if a.ple_source else []),env=env,check=True)
  out.mkdir(exist_ok=True);target=out/'init/modelos_role';target.mkdir(parents=True,exist_ok=True)
  subprocess.run(['ld.lld','-r','--gc-sections','-u','mos_core_role_disk_bind','-u','mos_core_role_disk_post','-u','mos_core_role_disk_poll',
+   *(['-u','mos_core_role_worker_init','-u','mos_core_role_worker_poll','-u','mos_core_role_disk_cpu_post'] if a.ple_source else []),
    str(a.root/'rust/x86_64-unknown-none/release/libmodelos_role_step.a'),'-o',str(target/'core_step.o')],env=env,check=True)
  image=source/'init/modelos_role/image.c';text=image.read_text()
  if 'ROLE_STEP_ACTIVATION' not in text:
@@ -52,10 +59,17 @@ try:
   assert text.count(old)==1;text=text.replace(old,new)
   text+='\nvoid __attribute__((noreturn)) mos_core_role_panic(void){role_puts("ROLE_STEP_PANIC\\n");role_halt();}\n'
   image.write_text(text)
- text=image.read_text().replace('mos_strata_disk_close(disk);return ret;','if(ret)mos_strata_disk_close(disk);return ret;')
+ text=image.read_text().replace('\n mos_strata_disk_close(disk);return ret;','\n if(ret)mos_strata_disk_close(disk);return ret;')
  image.write_text(text)
  make=source/'init/modelos_role/Makefile';text=make.read_text()
  if 'core_step.o' not in text:make.write_text(text+'\nobj-y += core_step.o\n')
+ if a.ple_source:
+  fixture.patch(source,repo)
+  subprocess.run(['ld.lld','-r','--gc-sections','-u','mos_strata_ple_decode_iq4',
+   '/workspaces/build/core-strata/cpu-ple/ple.o','-o',str(target/'ple_kernel.o')],env=env,check=True)
+ if 'role-runtime.o' in (source/'init/modelos_role/Makefile').read_text():
+  subprocess.run(['bash',str(repo/'kernel/role/build-runtime.sh'),str(a.root/'role-runtime')],env=env,check=True)
+  shutil.copyfile(a.root/'role-runtime/role-runtime.o',target/'role-runtime.o')
  shutil.copyfile(a.base/'.config',out/'.config')
  shutil.copyfile(a.base/'init/modelos_role/text-aot.o',target/'text-aot.o')
  command=['make','-C',str(source),'O='+str(out),'LLVM=1','MODELOS_TEXT_SOURCE='+str(repo/'serve/cpu-text'),'MODELOS_CORE_SOURCE='+str(repo/'serve/core')]
@@ -63,13 +77,16 @@ try:
  subprocess.run(command+['-j4','bzImage'],env=env,check=True)
  stage='cpu-role-guest';run=a.root/'run'
  subprocess.run(['python3',str(repo/'kernel/test-role.py'),str(out/'arch/x86/boot/bzImage'),str(run),
-  '--disk',str(a.base/'init/modelos_role/image.raw'),'--oracle',str(oracle),'--requests','2'],env=env,check=True)
+  '--disk',str(disk),'--oracle',str(oracle),'--requests','3'],env=env,check=True)
  log=(run/'eval-boot.log').read_text(errors='replace')
  assert 'ROLE_STEP_ACTIVATION disk_ops=post_poll full_fence=1 ' in log and 'ROLE_STEP_PANIC' not in log
+ if a.ple_source:assert 'ROLE_STEP_CPU_PLE rows=16 bytes=10240 source_exact=pass fixed_core=1 fpu=left_on' in log
  result=json.loads((run/'result.json').read_text())
  result.update(diagnostic=True,final_table_eligible=False,
    boundary='CPU-only fixed-role guest, shared launcher, 4 vCPUs/2048 MiB; disk activation Step; production tokenizer/HTTP over COM2; checked fixture with no model computation, GPU or TCP; exact fixture input/output IDs and text; functional only, no storage-rate claim',
    activation='Image payload segments through Rust Step/DiskDevice and polled virtio post/poll; header read remains boot-only')
+ if a.ple_source:
+  result.update(cpu_component='16 real cold IQ4_NL rows, 10240 decoded bytes exact against source engine capture; linked production decoder on fixed AP role with FPU left on, no kthread; disk -> CPU dependency in one activation Step; no model/GPU/TCP performance', fixture=str(a.root/'ple-fixture.json'))
  (run/'result.json').write_text(json.dumps(result,indent=2)+'\n');ok=True
 except BaseException as exc:error=repr(exc);raise
 finally:

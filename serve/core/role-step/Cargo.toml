@@ -8,6 +8,9 @@ license = "MIT"
 path = "../role-step.rs"
 crate-type = ["staticlib"]
 
+[features]
+cpu-worker = []
+
 [dependencies]
 modelos-core = { path = "..", features = ["role-block"] }
 
