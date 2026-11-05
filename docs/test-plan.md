@@ -110,8 +110,9 @@ stable subset. ModelOS vectors must already come from its original worker.
 
 This is not a claim that every shape currently runs on the merged image.
 Unavailable buckets, prefix/activation/offload capabilities must fail or remain
-not_run. M1 prefix/cancellation checks and historical cold/activation/offload
-checks remain in the migration inventory until their system part passes;
+not_run. M1 prefix/cancellation checks remain in the capability adapter, and historical
+cold/activation/offload checks stay in the migration inventory until their system
+part passes;
 none is silently declared covered by the short GPU gate. Final experiments
 still require interleaved systems, corpus/input pins, model/engine versions,
 quiet-host receipts and the plan's sample counts. No GPU performance job is
@@ -141,7 +142,8 @@ The manifest specifies `python` (the pinned SGLang/aiohttp client environment),
 selects an explicit bucket-only diagnostic; it never qualifies prefix or cancel.
 The old threaded-control and binary-protocol branch is retired. This adapter
 has been migrated and linted, but has **not** been run on the merged M1 prefix
-or B24/B48 system; retain their old harness until system acceptance is reported.
+or B24/B48 system; their complete old source stays retained under experiments/testing. It is not
+a second maintained launcher or an acceptance receipt.
 
 Jobs whose frozen disk exceeds 10 GiB remove that disposable snapshot before
 writing their end marker. The input manifest retains the source disk path and

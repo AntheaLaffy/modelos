@@ -170,3 +170,13 @@ build is running only via ./modelos build --out /var/tmp/modelos-repo-verify;
 no lane-specific builder is called. The CPU fixture's engine.c admission checks
 the full tokenizer input against the recorded fixture; old marker strings are
 not required to prove that property on the owner implementation.
+
+The final four cited owner/capture/oracle controller sources have now been
+**moved intact** into experiments/testing, after full/bare-name, import, queued
+input and process checks. No unaccepted check source was discarded. The common
+canonical owner component has passed merge-gpu-r6; every unique owner check is
+retained in tests/owner.py. B24/B48/prefix scenarios remain not_run on this system,
+not qualified by the short gate. This supersedes the earlier plan to leave the
+historical launchers at active serve/eval paths while waiting: the source is
+still retained, and there is one maintained launcher/queue. New capture/oracle
+preparation belongs to the canonical build; no historical controller continues.

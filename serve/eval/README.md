@@ -22,10 +22,11 @@ NVMe, read-only, `cache=none`, `aio=io_uring`, one I/O thread, four queues of
 setup, TCG fallback or host HTTP gateway qualifies a plan result.
 
 `quiet-host.sh` is the existing host-side receipt wrapper for final runs.
-Before M5 all runs are diagnostics. Old `owner*` and `chunks` controllers remain migration inputs,
-not supported entry points; they remain only where an unaccepted system part
-or an active importer prevents retirement. The migration record is
-[docs/handoff/tests.md](../../docs/handoff/tests.md). No new work uses a
-per-lane runner. Superseded controllers are in `experiments/testing`. Baseline
-engine configurations remain in `baselines.py`; `stock.py` retains their accepted
-guest preparation without another launcher or queue.
+Before M5 all runs are diagnostics. Superseded standalone controllers, including
+the owner/threaded pair and capture/oracle wrappers, are preserved under
+`experiments/testing`; there is no second supported launcher or queue. Numerical,
+prefix, cancellation, idle and drain checks remain in the new capability adapter.
+B24/B48/prefix adapter scenarios are not_run until the system supports them;
+archiving their old source does not qualify those features. See
+[the migration record](../../docs/handoff/tests.md). Baseline command definitions
+remain in `baselines.py`, with accepted stock preparation in `stock.py`.

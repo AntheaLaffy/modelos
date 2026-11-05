@@ -51,3 +51,15 @@ that link to the current test plan or this archive, remove the referral too.
 These six scripts have no remaining active code import or queued input. Their
 cited source stays here unchanged; the old captured source in completed or
 queued jobs is independent of this checkout. No baseline flags or setup changed.
+
+| Preserved owner/capture source | State after consolidation |
+|---|---|
+| `owner.py`, `owner-client.py` | Independent owner/threaded-image launcher retired after the canonical owner component passed merge-gpu-r6. All numerical, prefix, cancel/survivor, idle and drain checks are retained in `tests/owner.py` under `./modelos test gpu --config`. Basic merged HTTP/token/text is accepted; B24/B48/prefix adapter scenarios remain **not_run**, not silently qualified |
+| `owner-oracle.py` | Profile-specific independent-worker oracle acquisition source retained here; the current build supplies a pinned oracle manifest, and perf acquires each baseline's own worker references. New capture profiles must go through the canonical build, not this old per-lane controller |
+| `chunks.py` | Old standalone capture/compile controller retained here. Canonical `serve/image/programs.py` owns compilation; old paired assets and the excluded incomplete prefix program remain evidence. This retirement is not acceptance of that missing capability |
+
+These are **moves preserving the complete cited harness source**, not deletion
+of unaccepted checks. No active code or queued job imports their former paths.
+Their unsupported scenarios remain available in the new adapter and fail or
+stay not_run until the merged system implements them. There is one supported
+VM runner; no historical launcher is a second development path.
