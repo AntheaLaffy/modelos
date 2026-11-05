@@ -28,5 +28,6 @@ CPU validation uses cargo test with an external target directory. The kernel
 fixture links the same crate into the no-RM image. After the cubin's release
 fence it borrows unused owned VRAM,maps a KV object,unmaps it,maps an expert at
 the same VA with different backing,and checks real GPU page tables and range
-reuse. That fixture is queued;it does not execute a production program through
-the new mapping. Production serving integration remains required.
+reuse. These object/PTE checks passed on hardware. A further fixture relaunches
+the unchanged checked cubin from a Program object behind the new VA;that
+execution check is queued. Production Qwen serving integration remains required.

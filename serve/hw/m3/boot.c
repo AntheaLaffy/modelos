@@ -25,6 +25,7 @@ static bool gpu_ready;
 static u64 model_root;
 static u32 model_root_tier;
 static bool have_model_root;
+static struct pci_dev *runtime_gpu;
 static u32 next_rpc_sequence;
 static u64 next_mmu_fence,completed_mmu_fence;
 static u8 frame[65536];
@@ -270,6 +271,12 @@ int m3_gpu_translate(u64 root,u32 tier,u64 va,u64 *physical,u32 *target_tier)
 }
 #ifdef CONFIG_MODELOS_M3_RUNTIME_OBJECTS
 extern int m3_runtime_objects(u64,u64);
+extern int m3_run_relocated_cubin(struct pci_dev *,const u64 *,u64,u64,u64);
+int m3_gpu_cubin_at(u64 va,u64 physical,u64 bytes)
+{
+ if(!gpu_ready||!runtime_gpu||!have_resources)return -ENODEV;
+ return m3_run_relocated_cubin(runtime_gpu,resources,va,physical,bytes);
+}
 static int runtime_objects_probe(void)
 {
  u64 root=model_root,first,last;
@@ -280,7 +287,7 @@ static int runtime_objects_probe(void)
  if(tier!=1||ap1!=1||ap2!=1||last-first!=resources[1]-1)return -EINVAL;
  pr_info("M3_RUNTIME_OBJECTS_BEGIN root=%llx pool=%llx bytes=1048576\n",root,first+0x100000);
  rc=m3_runtime_objects(root,first+0x100000);
- pr_info("M3_RUNTIME_OBJECTS_END status=%d mappings=2 page_size=4096 rm_linked=0\n",rc);return rc;
+ pr_info("M3_RUNTIME_OBJECTS_END status=%d mappings=3 page_size=4096 rm_linked=0\n",rc);return rc;
 }
 #endif
 int m3_gsp_post(u32 type,const u8 *payload,u32 bytes,u32 *sequence)
@@ -404,6 +411,7 @@ static int __init boot(void)
  struct pci_dev *gpu=NULL;const u8 *p=m3_boot_begin;u64 index=0;int rc=-ENODEV;
  for_each_pci_dev(gpu)if(gpu->vendor==0x10de&&gpu->device==0x2b85)break;
  if(!gpu)goto out;
+ runtime_gpu=gpu;
  rc=pci_enable_device(gpu);if(rc)goto out;
  pci_set_master(gpu);rc=dma_set_mask_and_coherent(&gpu->dev,DMA_BIT_MASK(64));if(rc)goto out;
  rc=m3_msix(gpu);if(rc)goto out;

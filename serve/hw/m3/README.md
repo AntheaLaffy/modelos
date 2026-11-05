@@ -18,6 +18,7 @@ are absent. GSP firmware stays. Nothing below is Qwen serving throughput.
 | Text section | 3219888B no-RM;6731184B producer | .text only;two diagnostic builds,not serving image or cold-token comparison |
 | GPU after passing consumer | Vendor0x10de | QEMU exited;no host settings change |
 | Post-boot runtime C API | MMU fence1 and GSP sequence195 complete | Real invalidate and read-only GET_PCI_BAR_INFO;no RM |
+| Runtime Rust objects | Two bindings at one VA;4KiB PTEs;storage reused | Real VRAM pool1MiB,MMU fences and PTE readback;no RM |
 
 Current qualified producer pair: /workspaces/hw/m3-copy-replay-r1/capture.
 The passed image is retained once under /workspaces/hw/m3/checkpoint-a/.
@@ -75,11 +76,14 @@ completion and read-only GSP query after the cubin;both passed on hardware.
 The Rust runtime crate uses core memory.rs and pins objects through mapping
 and unmapping fences. Its three CPU tests cover reuse,partial MMIO failure,
 stale objects and rejected VA/root ranges. The kernel adapter compiles;GPU
-validation of Rust-managed allocation/rebinding is queued via --runtime-objects.
+validation of Rust-managed allocation/rebinding passed via --runtime-objects.
 Its fixture borrows only the unused upper1MiB of the checked cubin's contiguous
 2MiB local allocation,then maps two model objects to the same free VA in turn,
-waits MMU fences and verifies real PTE readback and storage reuse. It does not
-claim a production kernel executed through the new VA. SYS access
+waits MMU fences and verifies real PTE readback and storage reuse. The next
+fixture additionally copies the existing checked cubin into a Program object
+and relaunches it through the new VA,with an advanced GPFIFO put counter.
+It preserves the upper VRAM pool rather than zeroing its live page tables.
+That execution check is pending;no production Qwen claim follows. SYS access
 in the current C adapter is limited to the bring-up reserved arenas.
 The first fixture build exposed a Rust formatting jump table rejected by
 kernel objtool. Remove the error-Debug formatting path and use the existing

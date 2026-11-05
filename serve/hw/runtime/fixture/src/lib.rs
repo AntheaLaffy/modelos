@@ -13,6 +13,7 @@ extern "C" {
         physical: *mut u64,
         aperture: *mut u32,
     ) -> i32;
+    fn m3_gpu_cubin_at(va: u64, physical: u64, bytes: u64) -> i32;
 }
 #[panic_handler]
 fn panic(_: &core::panic::PanicInfo<'_>) -> ! {
@@ -112,6 +113,26 @@ unsafe fn run(root: u64, pool: u64) -> Result<(), Error> {
         &mut hw,
     )?;
     memory.free(b)?;
+    let program = tables.allocate(memory, Kind::Program, 4096, 4096)?;
+    let physical = memory.get(program)?.location.address;
+    let binding = mapped(
+        tables.map(memory, &mut hw, program, 0x4000000, &q)?,
+        &mut hw,
+    )?;
+    check(root, 0x4000000, physical)?;
+    // Reuse the checked cubin bytes and launch body. C returns only after
+    // its output and release fences;no GPU kernel is written here.
+    if m3_gpu_cubin_at(0x4000000, physical, 4096) != 0 {
+        return Err(Error::Uncertain);
+    }
+    unmapped(
+        tables
+            .unmap(memory, &mut hw, binding, &q)
+            .map_err(|(e, _)| e)?,
+        memory,
+        &mut hw,
+    )?;
+    memory.free(program)?;
     let reused = tables.allocate(memory, Kind::Tensor, 8192, 4096)?;
     if memory.get(reused)?.location != old || memory.get(a) != Err(Error::Stale) {
         return Err(Error::Invalid);
