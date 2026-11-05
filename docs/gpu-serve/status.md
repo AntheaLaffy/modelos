@@ -6,27 +6,37 @@ final results. Qwen3-0.6B BF16, warm text HTTP/SSE TCP including server
 tokenization/detokenization. Output tokens / complete request latency; one
 diagnostic sample per cell, not final five-run interleaving:
 
-| Production engine | Shape | Output tok/s | Complete latency ms | Exact token gate |
-|---|---|---:|---:|---:|
-| Stock SGLang 0.5.23, graph limit 64 | 128/128 B1 | 701.58 | 182.45 | 128/128 |
-| vLLM 0.32.0 | 128/128 B1 | 609.63 | 209.96 | 128/128 |
-| vLLM 0.32.0 | 128/128 B4 | 2123.24 | 241.14 | 350/512 **unqualified** |
-| vLLM 0.32.0 | 128/128 B16 | 6344.79 | 322.78 | 1489/2048 **unqualified** |
-| vLLM 0.32.0 | 128/128 B32 | 12895.92 | 317.62 | 3870/4096 **unqualified** |
-| vLLM 0.32.0 | 128/128 B64 | 21643.47 | 378.50 | 7879/8192 **unqualified** |
-| vLLM 0.32.0 | 64/1 B1 | 202.31 | 4.94 | 1/1 |
-| vLLM 0.32.0 | 512/1 B1 | 117.56 | 8.51 | 1/1 |
-| vLLM 0.32.0 | 1024/1 B1 | 79.55 | 12.57 | 1/1 |
-| vLLM 0.32.0 | 2048/128 B1 | 535.93 | 238.84 | 128/128 |
-| vLLM 0.32.0 | 2048/128 B16 | 2477.63 | 826.60 | 2048/2048 |
+| Shape | Stock SGLang output tok/s | Latency ms | Exact tokens | vLLM output tok/s | Latency ms | Exact tokens |
+|---|---:|---:|---:|---:|---:|---:|
+| 128/128 B1 | 706.57 | 181.16 | 128/128 | 609.63 | 209.96 | 128/128 |
+| 128/128 B4 | 2228.66 | 229.73 | 512/512 | 2123.24 | 241.14 | 350/512 **unqualified** |
+| 128/128 B16 | 6905.26 | 296.59 | 2048/2048 | 6344.79 | 322.78 | 1489/2048 **unqualified** |
+| 128/128 B32 | 14645.99 | 279.67 | 4096/4096 | 12895.92 | 317.62 | 3870/4096 **unqualified** |
+| 128/128 B64 | 21942.81 | 373.33 | 8192/8192 | 21643.47 | 378.50 | 7879/8192 **unqualified** |
+| 64/1 B1 | 183.86 | 5.44 | 1/1 | 202.31 | 4.94 | 1/1 |
+| 512/1 B1 | 117.37 | 8.52 | 1/1 | 117.56 | 8.51 | 1/1 |
+| 1024/1 B1 | 72.68 | 13.76 | 1/1 | 79.55 | 12.57 | 1/1 |
+| 2048/128 B1 | 591.97 | 216.23 | 128/128 | 535.93 | 238.84 | 128/128 |
+| 2048/128 B16 | 2583.50 | 792.72 | 2048/2048 | 2477.63 | 826.60 | 2048/2048 |
+
+Stock SGLang 0.5.23 uses graph limit 64; vLLM is 0.32.0. All stock
+closed rows pass their original-worker token and text gates.
 
 Stock SGLang automatically resolves prefill to `breakable` CUDA Graph; the
 128- and 8192-token prefills both execute through it. That production feature
-is already enabled in this setup. The compiled Poisson client's initial
-70-request trace has dispatch P99.9 13.49 us, with every complete 128-token
-stream counted, but its short trace follows a startup stall and is not a
-steady-state tail result. Representative untimed arrival warmup now precedes
-measured traces; no output-based corpus filtering is used.
+is already enabled in this setup. Its compiled Poisson diagnostic at 128/128 and 32 offered requests/s runs
+three 10-second traces after representative warmup: 941/941 complete, 615 exact
+stream mismatches against original-worker batch-64 vectors, no exclusions.
+The median of per-trace TTFT P50/P99 is 8.63/13.89 ms and TPOT P50/P99 is
+2.27/2.63 ms. Median interactive/server goodput is 30.5 requests/s without
+exactness and 11.1 with it; only the non-exact rule meets the 99% SLO in all
+three traces. Dispatch P99.9 is 8.68–12.55 us. Median host CPU cost is 0.721
+CPU seconds per 1000 complete output tokens, counting QEMU plus vhost and
+excluding the generator. At 96 requests/s one of three traces misses dispatch
+qualification (3245 us); at 192 all three miss (277–1745 us), with 76 failed or
+short streams across 5703 requests. These rates do not establish qualified
+capacity. Dispatch counters now separate producer lateness, owner-queue delay
+and libcurl admission cost, retaining the full existing dispatch gate.
 
 vLLM completes every closed stream, but B4 through B64 do not reproduce all
 original-worker tokens on the repeated identical logical batch; no cause is yet

@@ -48,7 +48,7 @@ static double target_cpu(const std::string&path,const std::vector<int>&pids){
 static std::vector<int> ids(J a){std::vector<int> v;if(a&&json_object_is_type(a,json_type_array))for(size_t i=0;i<json_object_array_length(a);i++)v.push_back(integer(json_object_array_get_idx(a,i)));return v;}
 struct Case{std::string id,shape,text,reference_text;std::vector<int> reference;bool has_reference=false;unsigned budget;};
 struct Request{
- Case*c;CURL*easy=nullptr;std::string body,pending,text,error;std::vector<int> tokens;std::vector<NS> events;NS offset,due=0,dispatched=0,first=0,last=0,done=0;
+ Case*c;CURL*easy=nullptr;std::string body,pending,text,error;std::vector<int> tokens;std::vector<NS> events;NS offset,due=0,enqueued=0,dispatched=0,published=0,first=0,last=0,done=0;
  unsigned output_count=0;bool terminal=false,known_count=false,token_ids=false,complete=false,exact=false,single_events=true;long http=0;CURLcode code=CURLE_OK;
 };
 static std::string protocol;
@@ -91,10 +91,10 @@ static size_t body_callback(char*p,size_t n,size_t m,void*opaque){
 struct Worker{
  static constexpr size_t N=65536;CURLM*multi=curl_multi_init();std::vector<Request*> queue=std::vector<Request*>(N);std::atomic<size_t> head{0},tail{0};std::atomic<bool> stop{false};std::thread thread;int cpu;bool spin;std::atomic<size_t>*finished;
  ~Worker(){if(thread.joinable()){stop.store(true);curl_multi_wakeup(multi);thread.join();}if(multi)curl_multi_cleanup(multi);}
- void push(Request*r){auto t=tail.load(std::memory_order_relaxed);require(t-head.load(std::memory_order_acquire)<N,"Dispatch queue full");queue[t%N]=r;tail.store(t+1,std::memory_order_release);curl_multi_wakeup(multi);}
+ void push(Request*r){r->enqueued=now();auto t=tail.load(std::memory_order_relaxed);require(t-head.load(std::memory_order_acquire)<N,"Dispatch queue full");queue[t%N]=r;tail.store(t+1,std::memory_order_release);curl_multi_wakeup(multi);}
  void run(){pin(cpu);while(!stop.load()){
   auto h=head.load(std::memory_order_relaxed),t=tail.load(std::memory_order_acquire);
-  while(h!=t){auto*r=queue[h%N];r->dispatched=now();auto e=curl_multi_add_handle(multi,r->easy);if(e!=CURLM_OK){r->error=curl_multi_strerror(e);r->done=now();finished->fetch_add(1);}h++;}
+  while(h!=t){auto*r=queue[h%N];r->dispatched=now();auto e=curl_multi_add_handle(multi,r->easy);r->published=now();if(e!=CURLM_OK){r->error=curl_multi_strerror(e);r->done=now();finished->fetch_add(1);}h++;}
   head.store(h,std::memory_order_release);int active=0;curl_multi_perform(multi,&active);
   int left;while(CURLMsg*msg=curl_multi_info_read(multi,&left))if(msg->msg==CURLMSG_DONE){Request*r=nullptr;curl_easy_getinfo(msg->easy_handle,CURLINFO_PRIVATE,&r);r->code=msg->data.result;curl_easy_getinfo(msg->easy_handle,CURLINFO_RESPONSE_CODE,&r->http);r->done=now();
    r->complete=r->code==CURLE_OK&&r->http==200&&r->error.empty()&&r->terminal&&r->known_count&&r->output_count==r->c->budget;
@@ -107,14 +107,15 @@ struct Worker{
 static double quantile(std::vector<double> v,double q){if(v.empty())return NAN;std::sort(v.begin(),v.end());return v[std::max<size_t>(1,ceil(q*v.size()))-1];}
 static double tpot(const Request&r){return r.output_count<=1?0:double(r.last-r.first)/1e6/(r.output_count-1);}
 static J summarize(const std::vector<std::unique_ptr<Request>>&rs,double seconds,double cpu,double client_cpu){
- J out=json_object_new_object();std::vector<double> dispatch,ttft,tpot_values,latency;size_t complete=0,exact=0,mismatch=0,unavailable=0,coalesced=0,tokens=0;size_t slo[2]={},slo_exact[2]={};
- for(auto&ptr:rs){auto&r=*ptr;dispatch.push_back(double(r.dispatched-r.due)/1e3);ttft.push_back(r.first?double(r.first-r.due)/1e6:INFINITY);latency.push_back(double(r.done-r.due)/1e6);
+ J out=json_object_new_object();std::vector<double> dispatch,producer,owner_queue,add_handle,ttft,tpot_values,latency;size_t complete=0,exact=0,mismatch=0,unavailable=0,coalesced=0,tokens=0;size_t slo[2]={},slo_exact[2]={};
+ for(auto&ptr:rs){auto&r=*ptr;dispatch.push_back(double(r.dispatched-r.due)/1e3);producer.push_back(double(r.enqueued-r.due)/1e3);owner_queue.push_back(double(r.dispatched-r.enqueued)/1e3);add_handle.push_back(double(r.published-r.dispatched)/1e3);ttft.push_back(r.first?double(r.first-r.due)/1e6:INFINITY);latency.push_back(double(r.done-r.due)/1e6);
   if(r.complete){complete++;tokens+=r.output_count;tpot_values.push_back(tpot(r));coalesced+=!r.single_events;if(r.exact)exact++;else if(r.token_ids&&r.c->has_reference)mismatch++;else unavailable++;
    for(int i=0;i<2;i++)if(double(r.first-r.due)/1e6<=(i?2000:500)&&tpot(r)<=(i?100:30)){slo[i]++;slo_exact[i]+=r.exact;}
   }
  }
  number(out,"requests",rs.size());number(out,"complete",complete);number(out,"failed_or_short",rs.size()-complete);number(out,"exact_streams",exact);number(out,"mismatched_complete_streams",mismatch);number(out,"exact_gate_unavailable",unavailable);number(out,"coalesced_token_streams",coalesced);flag(out,"per_token_sse_qualified",coalesced==0);number(out,"complete_output_tokens",tokens);add(out,"arrival_window_s",seconds);
  add(out,"dispatch_p999_us",quantile(dispatch,.999));flag(out,"dispatch_qualified",quantile(dispatch,.999)<100);add(out,"mismatch_rate_complete",complete&&!unavailable?double(mismatch)/complete:NAN);add(out,"mismatch_rate_offered",unavailable?NAN:double(mismatch)/rs.size());
+ add(out,"producer_p999_us",quantile(producer,.999));add(out,"owner_queue_p999_us",quantile(owner_queue,.999));add(out,"add_handle_p999_us",quantile(add_handle,.999));
  for(auto spec:std::vector<std::pair<const char*,std::vector<double>*>>{{"ttft",&ttft},{"tpot",&tpot_values},{"complete_latency",&latency}}){std::string name=spec.first;add(out,(name+"_p50_ms").c_str(),quantile(*spec.second,.5));add(out,(name+"_p99_ms").c_str(),quantile(*spec.second,.99));if(rs.size()>=20000&&spec.second->size()>=20000)add(out,(name+"_p999_ms").c_str(),quantile(*spec.second,.999));}
  for(int i=0;i<2;i++){J v=json_object_new_object();add(v,"goodput_rps_without_exact",slo[i]/seconds);add(v,"goodput_rps_with_exact",unavailable?NAN:slo_exact[i]/seconds);add(v,"fraction_slo_without_exact",double(slo[i])/rs.size());add(v,"fraction_slo_with_exact",unavailable?NAN:double(slo_exact[i])/rs.size());flag(v,"rate_meets_99pct_without_exact",slo[i]>=.99*rs.size());json_object_object_add(v,"rate_meets_99pct_with_exact",unavailable?nullptr:json_object_new_boolean(slo_exact[i]>=.99*rs.size()));json_object_object_add(out,i?"server_slo":"interactive_slo",v);}
  add(out,"guest_host_cpu_seconds",cpu);add(out,"guest_host_cpu_seconds_per_1000_output_tokens",tokens?cpu*1000/tokens:NAN);add(out,"generator_cpu_seconds",client_cpu);add(out,"cpu_boundary","cgroup usage_usec or explicit shared-launcher QEMU process plus vhost process utime+stime; entire arrival window plus response drain; excludes generator; null without target counters");return out;

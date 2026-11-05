@@ -76,13 +76,13 @@ def submit(args):
   fcntl.flock(guard,fcntl.LOCK_EX|fcntl.LOCK_NB);job.mkdir(parents=True,exist_ok=False);source=job/'source';source.mkdir()
   revision=subprocess.check_output(['git','rev-parse','HEAD'],cwd=REPO,text=True).strip();archive=subprocess.Popen(['git','archive',revision,'serve'],cwd=REPO,stdout=subprocess.PIPE);subprocess.run(['tar','-xf','-','-C',str(source)],stdin=archive.stdout,check=True);archive.stdout.close();assert archive.wait()==0
   for name in ['tmp','home','triton','inductor']:(job/name).mkdir()
-  argv,environment=command(args.engine,args.model,job,source/'serve/engine')
+  argv,environment=command(args.engine,args.model,job,source/'serve/engine',batch=64 if args.best_profile=='large'else 1)
   if args.engine=='sglang-best':shutil.copyfile('/workspaces/engine/runs/sg-qkvwarp-b16-suite/qknorm_rope_stock_fma.cuh',source/'serve/engine/qknorm_rope_stock_fma.cuh')
   package='sglang'if args.engine.startswith('sglang')else'vllm'if args.engine=='vllm'else'tensorrt_llm'
-  probe='import importlib.metadata as m,json; print("EVAL_SOFTWARE "+json.dumps(dict(engine=m.version('+repr(package)+'),torch=m.version("torch"))))'
+  probe='import importlib.metadata as m,json,torch; print("EVAL_SOFTWARE "+json.dumps(dict(engine=m.version('+repr(package)+'),torch=torch.__version__,torch_distribution=m.version("torch"))))'
   version_command=shlex.join([str(Path(argv[0]).parent/'python'),'-c',probe])
   script='set -e\nulimit -c 0\nunset PYTHONPATH\n'+''.join('unset '+k+'\n'for k in os.environ if k.startswith(('ENGINE_','MODELOS_')))+''.join('export '+k+'='+shlex.quote(v)+'\n'for k,v in environment.items())+version_command+'\nexec '+shlex.join(argv)+'\n'
-  (job/'guest.sh').write_text(script);save(job/'job.json',dict(source_commit=revision,engine=args.engine,model=str(args.model),corpus=str(args.corpus.resolve()),long_corpus=str(args.long_corpus.resolve()),batches=args.batches,open_shape=args.open_shape,open_rate=args.open_rate,open_rates=args.open_rates,open_duration=args.open_duration,open_repeats=args.open_repeats,warmup_duration=args.warmup_duration,server_command=argv,diagnostic=True))
+  (job/'guest.sh').write_text(script);save(job/'job.json',dict(source_commit=revision,engine=args.engine,best_profile=args.best_profile,model=str(args.model),corpus=str(args.corpus.resolve()),long_corpus=str(args.long_corpus.resolve()),batches=args.batches,open_shape=args.open_shape,open_shapes=args.open_shapes,open_rate=args.open_rate,open_rates=args.open_rates,open_duration=args.open_duration,open_repeats=args.open_repeats,warmup_duration=args.warmup_duration,server_command=argv,diagnostic=True))
   shutil.copyfile('/workspaces/serve/loadgen/loadgen',job/'loadgen');(job/'loadgen').chmod(0o755);prepare(job)
   with(job/'job.log').open('w')as log:
    child=subprocess.Popen(['flock','/workspaces/gpu.lock',PYTHON,str(source/'serve/eval/production.py'),'run',str(job)],cwd=source,stdin=subprocess.DEVNULL,stdout=log,stderr=subprocess.STDOUT,start_new_session=True,pass_fds=(guard.fileno(),))
@@ -93,6 +93,8 @@ if __name__=='__main__':
  q.add_argument('--long-corpus',type=Path,default=Path('/workspaces/serve/eval-corpus-r1/long-cases.jsonl'));q.add_argument('--batches',nargs='+',type=int,choices=[1,4,16,32,64],default=[1,4,16,32,64])
  q.add_argument('--open-shape',choices=['128/128','mixed'],default='128/128');q.add_argument('--open-rate',type=int,default=32);q.add_argument('--open-duration',type=float,default=2);q.add_argument('--open-repeats',type=int,default=3);q.add_argument('--warmup-duration',type=float,default=5)
  q.add_argument('--open-rates',nargs='+',type=int,help='Offer each rate in one warm guest, flushing caches before every trace')
+ q.add_argument('--open-shapes',nargs='+',choices=['128/128','mixed'],help='Measure each shape with independent warmup and cache flush')
+ q.add_argument('--best-profile',choices=['small','large'],default='large',help='Previously accepted mega flags; one fixed profile per guest')
  q=sub.add_parser('run');q.add_argument('job',type=Path);a=p.parse_args()
  if a.action=='run':raise SystemExit(execute(a.job))
  try:submit(a)

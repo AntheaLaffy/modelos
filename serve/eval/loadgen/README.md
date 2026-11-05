@@ -37,7 +37,10 @@ communicate through bounded queues; no Python executes on the request path.
 `io_spin=false` enables libcurl's wakeable polling as a client diagnostic.
 Dispatch error includes the cross-core queue through `curl_multi_add_handle`,
 not only enqueue time. Every trace reports its P99.9; 100 us or more disqualifies
-that trace. Network connection time remains inside TTFT.
+that trace. Network connection time remains inside TTFT. Additional P99.9
+counters report producer lateness, owner-queue delay and the time inside
+`curl_multi_add_handle`; these diagnose a miss and do not replace the full
+dispatch gate. Their quantiles are not an additive partition.
 
 Every JSONL corpus row has `case_id`, `shape`, `text` and engine-specific
 `references`, for example:
@@ -82,3 +85,12 @@ automatic flag search, guest configuration, or baseline change in this binary.
 `smoke.py BINARY --output /workspaces/serve/loadgen/smoke-NEW` is the one CPU
 transport milestone: real split TCP/SSE writes, cumulative and delta token IDs,
 wrong/short streams and text-only TRT. Its synthetic data are never LLM results.
+
+The diagnostic `production.py submit` runner accepts `--open-rates 32 96 192`
+and `--open-shapes 128/128 mixed`, with an independent representative warmup
+and cache flush for each shape/rate and each measured trace.
+`--best-profile large` selects the already accepted mega KV8/no-prefill-gate
+profile, suitable for high batches and open arrivals; `small` selects the
+existing KV2/prefill-gate profile. Each guest uses one fixed, recorded profile,
+not runtime tuning. These are diagnostics; final interleaving and quiet-host
+conditions remain required.

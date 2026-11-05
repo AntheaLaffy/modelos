@@ -58,15 +58,16 @@ try:
   config=dict(config,output=str(job/(name+'.json')),raw_output=str(job/(name+'.jsonl')));path=job/(name+'-config.json');save(path,config)
   subprocess.run([str(job/'loadgen'),str(path)],check=True)
   return json.loads(Path(config['output']).read_text())
- for rate in rates:
-  load['rate']=rate
-  result['stage']=f'representative untimed workload warmup at {rate} requests/s';save(job/'client-progress.json',result)
-  flush();trace(dict(load,duration_s=cfg.get('warmup_duration',5)),f'open-{rate}-warmup')
-  for repeat in range(cfg.get('open_repeats',3)):
-   flush();result['stage']=f'compiled open-loop production diagnostic at {rate} requests/s';save(job/'client-progress.json',result)
-   row=trace(dict(load,seed=load['seed']+repeat),f'open-{rate}-{repeat}');result['open_loops'].append(row)
-   if 'open_loop'not in result:result['open_loop']=row
-   save(job/'client-progress.json',result)
+ for shape in cfg.get('open_shapes')or[cfg.get('open_shape','128/128')]:
+  for rate in rates:
+   load.update(rate=rate,shape=shape);tag=shape.replace('/','-')+f'-{rate}'
+   result['stage']=f'representative untimed {shape} workload warmup at {rate} requests/s';save(job/'client-progress.json',result)
+   flush();trace(dict(load,duration_s=cfg.get('warmup_duration',5)),f'open-{tag}-warmup')
+   for repeat in range(cfg.get('open_repeats',3)):
+    flush();result['stage']=f'compiled open-loop {shape} production diagnostic at {rate} requests/s';save(job/'client-progress.json',result)
+    row=trace(dict(load,seed=load['seed']+repeat),f'open-{tag}-{repeat}');result['open_loops'].append(row)
+    if 'open_loop'not in result:result['open_loop']=row
+    save(job/'client-progress.json',result)
  result['qualified']=all(r['qualified']for r in result['closed_loops'])and all(r['dispatch_qualified']and r['per_token_sse_qualified']for r in result['open_loops'])
  result['pass_']=True
 except BaseException as e:result.update(error=repr(e),traceback=traceback.format_exc())
