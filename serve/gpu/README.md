@@ -12,7 +12,7 @@ wait marker. All job data stays under `/workspaces/gpu`. The input is FP32;
 checksum passes; there is no model, token gate or TCP. CUDA events cover 30
 CUDA Graph replays/sample; median of seven shuffled-order samples, warm buffers.
 The same total **logical** bytes are split into disjoint sequential nodes.
-Hardware bytes await NCU; throughput is not a model token rate.
+Independent NCU bytes are described below; throughput is not a model token rate.
 
 | Total read | Dispatches | ms/graph | Logical GB/s | Extra ms over one |
 |---|---:|---:|---:|---:|
@@ -22,6 +22,14 @@ Hardware bytes await NCU; throughput is not a model token rate.
 | 1 GiB | 400 | 1.18535 | 905.8 | 0.55326 |
 | 2 GiB | 1 | 1.26076 | 1703.3 | 0 |
 | 2 GiB | 400 | 1.76030 | 1220.0 | 0.49954 |
+
+NCU application replay confirms 1.074 GB DRAM reads in every 1-GiB case.
+Separate normal CUPTI kernel sums at 1/10/100/400 nodes are
+0.63136/0.64539/0.74627/1.18012 ms; at 400 nodes graph gaps are 0.03689 ms
+and L2 read hit rate is 0.157%. The extra 0.54876 ms is inside the kernel
+intervals, not predominantly graph gaps or extra DRAM bytes. TLB counters
+are not exposed by this NCU metric list. This does not separate ramp, cache
+maintenance and completion serialization.
 
 Splitting recreates excess time of the same order as the model's unexplained
 0.65 ms; it does not attribute that model time or separate dispatch, TLB, cache
@@ -45,3 +53,22 @@ Header schema: NVIDIA's public
 [compute methods](https://github.com/NVIDIA/open-gpu-doc/blob/master/classes/compute/clcec0.h)
 and [QMD v5](https://github.com/NVIDIA/open-gpu-doc/blob/master/classes/compute/clcec0qmd.h).
 Store downloaded headers outside Git in `/workspaces/gpu/vendor`.
+
+
+`patch-image.py ORIGINAL /workspaces/gpu/PRIVATE --census CENSUS --mode MODE`
+creates a private payload copy and edits only QMD v5 bits472–475 in proven
+reachable B1/B16 descriptor sites and their retained payload versions. Modes
+`metadata`, `data`, `all` clear respectively texture-header/sampler, texture/
+shader-data, or all four invalidation requests. `original` restores their exact
+captured values. Dependencies, latch invalidation, membars, semaphores and
+kernel bytes remain unchanged. Earlier reset versions without a v5 descriptor
+are excluded. This keeps the old frozen CPU executable and its Image ID solely
+for diagnostics; a winner must be rebuilt through the normal compiler before
+any deployment or promotion. The original source image is never changed.
+
+`ablate.py NAME --original ORIGINAL --image PRIVATE --census CENSUS` freezes
+source, queues one job and checks original/metadata/data/all with the existing
+scoped B1/B16 token/text gate and complete-request harness. Each guest gets a
+separate GPU reservation. A numerical rejection continues to the next candidate
+after the stock CUDA health guest. No same-Image Linux control is repeated per
+trial; plan v2 reserves attribution for the final milestone.

@@ -38,11 +38,12 @@ for program in family['programs']:
     cap=program['captures'][0]
     checkpoint=next(c for c in image['checkpoints']if c['label']==cap['label']+'-after')
     launches=s['launches'][program['first']:program['first']+program['count']]
-    inline={};roots=set();methods=Counter();values=defaultdict(Counter);fifo_bytes=0;pcas=Counter()
+    inline={};inline_sites=[];roots=set();methods=Counter();values=defaultdict(Counter);fifo_bytes=0;pcas=Counter()
     for launch in launches:
         for entry in launch['entries']:
             data=bytes.fromhex(entry['bytes']);fifo_bytes+=len(data)
             inline.update({address:qmd for _,qmd,address in find_qmd(data,any_geometry=True)})
+            inline_sites += [entry['address']+offset+12 for offset,_,_ in find_qmd(data,any_geometry=True)]
             for sub,method,value in stream.method_packets(data):
                 # Inline descriptor words are payload, not context-state methods.
                 if 0x320<=method<0x4a0:continue
@@ -78,7 +79,7 @@ for program in family['programs']:
     report=dict(batch=program['batch'],publications=len(launches),fifo_entries=sum(len(l['entries'])for l in launches),fifo_bytes=fifo_bytes,
         inline_QMDs=len(inline),PCAS_roots=len(roots),PCAS_actions=dict(pcas),reachable_unique_QMDs=len(qmds),
         qmd_types=dict(types),qmd_minor_versions=dict(Counter(bits(q,467,464)for q in qmds.values())),minimum_unique_descriptor_bytes=len(qmds)*384,methods=dict(methods),
-        method_value_histograms={k:dict(v) for k,v in values.items()},QMD_fields=histogram,edges=edges,unresolved=errors)
+        method_value_histograms={k:dict(v) for k,v in values.items()},QMD_fields=histogram,edges=edges,descriptor_sites=sorted(qmds),inline_payload_sites=sorted(inline_sites),unresolved=errors)
     reports.append(report)
     print('GPU_STREAM_CENSUS',json.dumps({k:report[k]for k in ['batch','publications','fifo_entries','fifo_bytes','inline_QMDs','PCAS_roots','reachable_unique_QMDs','qmd_types','minimum_unique_descriptor_bytes','unresolved']}),flush=True)
 result=dict(boundary='Offline static diagnostic; captured tuned Qwen3-0.6B BF16 decode+sampler program; no GPU run/TCP/timing/token gate. Reachable unique descriptors are not measured executions or DRAM transactions.',
