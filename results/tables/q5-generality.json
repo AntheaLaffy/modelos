@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "question": "Q5 generality",
+  "plan": "docs/osdi/plan.md",
+  "plan_version": 2,
+  "status": "not_run",
+  "boundary": "Same plan-v2 serving/quality gates per model and engine; no operator-only gate promoted to serving",
+  "required_metrics": [
+    "Qwen3-0.6B",
+    "Qwen3-8B",
+    "SmolLM2-135M",
+    "Flash-Next"
+  ],
+  "rows": []
+}

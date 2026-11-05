@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "question": "Q1 complete requests",
+  "plan": "docs/osdi/plan.md",
+  "plan_version": 2,
+  "status": "not_run",
+  "boundary": "HTTP/SSE TCP; text in/out; tokenizer/detokenizer inside measured server; warm engine; exact output gate",
+  "required_metrics": [
+    "closed_loop",
+    "open_loop",
+    "slo_goodput",
+    "shared_prefix",
+    "idle_after_5s",
+    "cpu_cost"
+  ],
+  "rows": []
+}

@@ -1,0 +1,35 @@
+{
+  "source_snapshot": "ef8171b",
+  "rules": [
+    {
+      "scope": "all historical performance rows before evaluation plan v2",
+      "status": "superseded",
+      "superseded_by": "docs/osdi/plan.md version 2 protocol; reruns pending, no replacement measurement yet",
+      "setup": "measured under the old setup"
+    },
+    {
+      "scope": "serving throughput claims from DPS static/parallel/FP32-final variants that fail the full serving corpus",
+      "status": "void",
+      "void_reason": "numerical serving gate failed; narrow six-case rates remain historical measurements only",
+      "evidence": "docs/gpu-serve/l1.md#mature-dps-eligibility-on-the-actual-serving-corpus"
+    },
+    {
+      "scope": "using SGLang auto-max48 B64 eager fallback as the strongest production baseline",
+      "status": "void",
+      "void_reason": "stock explicit graph buckets remove the configuration bottleneck; not the strongest eligible baseline",
+      "evidence": "serve/engine/HIGH_CONCURRENCY.md"
+    },
+    {
+      "scope": "27267 TensorRT/vLLM-era headline used as a plan-v2 complete-request comparison",
+      "status": "superseded",
+      "superseded_by": "plan-v2 detokenization-on, same-context complete-request rerun pending",
+      "evidence": "docs/osdi/plan.md#3-baselines"
+    },
+    {
+      "scope": "native Strata versus production Linux rate interpreted as OS overhead",
+      "status": "void",
+      "void_reason": "native serial T1/no-MTP/prefill/CPU-worker implementation lacks production optimization parity; measured slow rates are retained",
+      "evidence": "docs/osdi/strata.md"
+    }
+  ]
+}

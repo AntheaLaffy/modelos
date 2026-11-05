@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "question": "Q2 recovered GPU time",
+  "plan": "docs/osdi/plan.md",
+  "plan_version": 2,
+  "status": "not_run",
+  "boundary": "Same complete-request boundary; common-clock intervals; overlapping counters are not an additive partition",
+  "required_metrics": [
+    "arithmetic",
+    "copies",
+    "submission",
+    "scheduling",
+    "protocol",
+    "allocation"
+  ],
+  "rows": []
+}

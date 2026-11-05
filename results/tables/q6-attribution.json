@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "question": "Q6 attribution",
+  "plan": "docs/osdi/plan.md",
+  "plan_version": 2,
+  "status": "not_run",
+  "boundary": "Final design, same Image/kernels/engine Linux vs ModelOS; kernel-only contribution distinguished",
+  "required_metrics": [
+    "same_image_linux",
+    "modelos",
+    "production_baselines",
+    "kernel_alone"
+  ],
+  "rows": []
+}

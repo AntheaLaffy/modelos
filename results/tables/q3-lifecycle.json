@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "question": "Q3 lifecycle",
+  "plan": "docs/osdi/plan.md",
+  "plan_version": 2,
+  "status": "not_run",
+  "boundary": "Cold VM-to-first exact token and QEMU-subtracted separately; activation starts with another model serving; local disk/RAM",
+  "required_metrics": [
+    "cold_start",
+    "activation_disk",
+    "activation_ram",
+    "idle_cost"
+  ],
+  "rows": []
+}

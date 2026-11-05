@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "question": "Q4 32-GiB offload",
+  "plan": "docs/osdi/plan.md",
+  "plan_version": 2,
+  "status": "not_run",
+  "boundary": "32768 MiB RAM / RTX5090 32GiB; experts resident RAM/VRAM; cold n-gram disk; production HTTP/SSE including tokenizer",
+  "required_metrics": [
+    "128/128-C1",
+    "128/128-C4",
+    "2048/16-C4",
+    "quality",
+    "zero_expert_reads"
+  ],
+  "rows": []
+}
