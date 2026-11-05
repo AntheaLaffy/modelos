@@ -107,3 +107,63 @@ pub unsafe extern "C" fn mos_role_move_finish() -> i32 {
     }
     0
 }
+
+#[no_mangle]
+pub unsafe extern "C" fn mos_role_dma_alloc(bytes: u64, alignment: u64) -> u64 {
+    let m = memory();
+    match m.allocate(Kind::Program, Tier::Ram, bytes, alignment) {
+        Ok(id) => m.get(id).unwrap().location.address,
+        Err(_) => 0,
+    }
+}
+#[no_mangle]
+pub unsafe extern "C" fn mos_role_dma_free(address: u64) -> i32 {
+    let m = memory();
+    let id = m
+        .objects()
+        .find(|o| o.location.tier == Tier::Ram && o.location.address == address)
+        .map(|o| o.id);
+    match id {
+        Some(id) => {
+            if m.free(id).is_ok() {
+                0
+            } else {
+                -1
+            }
+        }
+        None => -1,
+    }
+}
+
+/// CPU-only qualification of E820 RAM above 4 GiB through the same object API.
+#[no_mangle]
+pub unsafe extern "C" fn mos_role_high_ram_probe(address: u64) -> i32 {
+    let m = memory();
+    let id = match m.import(
+        Kind::Tensor,
+        Tier::Ram,
+        Range {
+            address,
+            bytes: 137,
+        },
+    ) {
+        Ok(id) => id,
+        Err(_) => return -1,
+    };
+    for i in 0..137 {
+        core::ptr::write(
+            (0xffff888000000000 + address + i) as *mut u8,
+            (i as u8) ^ 0xa5,
+        );
+    }
+    for i in 0..137 {
+        if core::ptr::read((0xffff888000000000 + address + i) as *const u8) != (i as u8) ^ 0xa5 {
+            return -1;
+        }
+    }
+    if m.free(id).is_ok() {
+        0
+    } else {
+        -1
+    }
+}

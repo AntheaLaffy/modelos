@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compile an immutable CPU Image: fixed destinations, arenas and disk extents."""
+"""Compile CPU Image inputs and initial placement; objects may move at runtime."""
 import argparse
 import hashlib
 import json

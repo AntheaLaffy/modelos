@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CPU-only fixed-role profile; outputs and Linux sources remain outside the repo.
+# CPU-only model-object and Op-role profile; outputs and Linux sources remain outside the repo.
 set -euo pipefail
 repo=$(cd "$(dirname "$0")/.." && pwd)
 source "$repo/serve/sources.env"
@@ -19,5 +19,7 @@ python3 "$repo/kernel/role-image.py" --tokenizer "${ROLE_TOKENIZER:?Set ROLE_TOK
 cp "${ROLE_TEXT_RUNTIME:?Set ROLE_TEXT_RUNTIME to the frozen cpu-text runtime}/text-aot.o" "$out/init/modelos_role/text-aot.o"
 bash "$repo/kernel/role/build-runtime.sh" "$out/role-runtime"
 cp "$out/role-runtime/role-runtime.o" "$out/init/modelos_role/role-runtime.o"
+bash "$repo/serve/net/build.sh" "$out/net-runtime"
+cp "$out/net-runtime/net-stack.o" "$out/init/modelos_role/net-stack.o"
 make -C "$src" O="$out" LLVM=1 olddefconfig
-make -C "$src" O="$out" LLVM=1 MODELOS_TEXT_SOURCE="$repo/serve/cpu-text" MODELOS_CORE_SOURCE="$repo/serve/core" -j"${JOBS:-4}" bzImage
+make -C "$src" O="$out" LLVM=1 MODELOS_TEXT_SOURCE="$repo/serve/cpu-text" MODELOS_CORE_SOURCE="$repo/serve/core" MODELOS_NET_SOURCE="$repo/serve/net" -j"${JOBS:-4}" bzImage

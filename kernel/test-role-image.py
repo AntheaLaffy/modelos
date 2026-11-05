@@ -18,7 +18,7 @@ def forbidden_vendor():raise AssertionError('CPU profile attempted GPU PCI acces
 guest.vendor=forbidden_vendor
 source=a.image.read_bytes()
 results=[]
-for case in ['header-crc','payload-crc','overlap','outside-map','no-disk']:
+for case in ['header-crc','payload-crc','overlap','outside-ram','outside-map','no-disk']:
  data=bytearray(source);run=a.run/case;run.mkdir(exist_ok=True);disk=run/'bad.raw'
  if case=='header-crc':data[0]^=1
  elif case=='payload-crc':data[512]^=1
@@ -26,12 +26,13 @@ for case in ['header-crc','payload-crc','overlap','outside-map','no-disk']:
   # The first arena overlaps the tokenizer segment. Recompute header CRC so
   # this specifically tests layout validation, rather than only integrity.
   struct.pack_into('<Q',data,160,0x8000000)
- elif case=='outside-map':struct.pack_into('<Q',data,32,0x100000000)
- if case in ['overlap','outside-map']:
+ elif case=='outside-ram':struct.pack_into('<Q',data,32,0x100000000)
+ elif case=='outside-map':struct.pack_into('<Q',data,32,1<<46)
+ if case in ['overlap','outside-ram','outside-map']:
   struct.pack_into('<I',data,24,0);struct.pack_into('<I',data,24,zlib.crc32(data[:512]))
  disk.write_bytes(data)
  try:
-  with guest.launch(['qemu-system-x86_64','-kernel',str(a.kernel.resolve())],run,profile='cpu-only',timing_disk=disk if case!='no-disk' else None)as vm:
+  with guest.launch(['qemu-system-x86_64','-kernel',str(a.kernel.resolve())],run,profile='cpu-only',timing_disk=disk if case!='no-disk' else None,guest_host='10.0.7.15',tap_host='10.0.7.2/24')as vm:
    assert vm.guard is None and not vm.gpu
    assert not any('vfio-pci'in arg or 'loader,'in arg for arg in vm.args)
    deadline=time.monotonic()+10

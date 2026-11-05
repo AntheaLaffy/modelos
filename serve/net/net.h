@@ -41,6 +41,8 @@ struct mos_net_config {
  */
 int mos_net_init(const struct mos_net_config *, mos_net_u64 now_ns);
 int mos_net_poll(mos_net_u64 now_ns);
+/* Absolute TCP/ARP deadline, UINT64_MAX if only ingress can make progress. */
+mos_net_u64 mos_net_next_poll_ns(mos_net_u64 now_ns);
 /* After queueing every Request's SSE for a Step, flush ONCE. write only copies
  * into TCP storage; it never polls the socket set or kicks the NIC. flush/poll
  * drain bounded ingress and up to 32 egress passes and publish all descriptors,
