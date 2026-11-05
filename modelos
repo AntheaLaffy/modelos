@@ -6,6 +6,13 @@ from pathlib import Path
 import sys
 
 root = Path(__file__).resolve().parent
+if len(sys.argv) > 1 and sys.argv[1] == "test":
+    import runpy
+
+    sys.path.insert(0, str(root))
+    sys.argv = [str(root / "tools/test_system.py"), *sys.argv[2:]]
+    runpy.run_path(sys.argv[0], run_name="__main__")
+    raise SystemExit(0)
 if len(sys.argv) > 1 and sys.argv[1] in ("bootstrap", "serve"):
     if sys.version_info < (3, 11):
         raise SystemExit("Bootstrap needs Python 3.11+; use Ubuntu 24.04 python3")
@@ -18,7 +25,7 @@ if len(sys.argv) > 1 and sys.argv[1] in ("bootstrap", "serve"):
     raise SystemExit(main(arguments))
 if len(sys.argv) == 1 or sys.argv[1] in ("-h", "--help"):
     print(
-        "ModelOS commands:\n  bootstrap --cpu-only --state DIR\n  bootstrap --gpu --config FILE --state DIR\n  serve --state DIR\n  image build|run ... (existing prepared-environment interface)"
+        "ModelOS commands:\n  test unit|cpu|gpu|perf [--wait]\n  bootstrap --cpu-only --state DIR\n  bootstrap --gpu --config FILE --state DIR\n  serve --state DIR\n  image build|run ... (existing prepared-environment interface)"
     )
     raise SystemExit(0)
 legacy = root / "serve/kernels/modelos"
