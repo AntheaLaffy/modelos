@@ -1,0 +1,66 @@
+# One-system merge: integration evidence
+
+This is M5-before diagnostic evidence, not a final plan table. The Target OS
+and its One system paragraph decide conflicts: retain the current owner/Step
+API and dynamic model-object allocator; discard old fixed-layout/fixed-role
+assumptions, generated kernel source copies and separate service profiles.
+Coordinator-owned design documents are unchanged.
+
+## First combined image
+
+Source `3dc8e52a4ede8a2fce5e2489568464c267a7da5f`, Linux
+`e7ba29c6a9e52e2784d791b3587aa2454c1adc24`, bzImage SHA-256
+`24615d50afb1aab0883c2e4f74f88fd8ec47241ba10b995b8a7039370c992396`.
+The runner additionally needs `87d1689` and `571e8a6` to recognize and configure
+the frozen Linux-TCP comparator. Shared guest setup and baseline assets did not
+change. The image reads MOSGPU01 from the polled virtio-blk disk, boots eight
+changeable role cores, performs RM-free bring-up and serves text HTTP/SSE over
+smoltcp and the polled NIC. CPU-only boots these same bits without passthrough;
+its engine checks one recorded token fixture and performs no model arithmetic.
+
+Both GPU sides passed all output IDs and final text: two complete requests at
+each shape, 16,644 output IDs per side. Each 128-output request emitted at least
+128 incremental SSE events plus the final event. Numbers below are medians of
+two sequential requests, in milliseconds, without a throughput or SLO claim.
+The comparator is the unchanged `/workspaces/hw/eval-image`.
+
+| Input/output, batch | New TTFT | Old TTFT | New complete | Old complete |
+|---|---:|---:|---:|---:|
+| 128/128, B1 | 8.479 | 6.106 | 362.911 | 173.977 |
+| 128/128, B64 | 58.493 | 54.216 | 546.682 | 359.271 |
+| 64/1, B1 | 4.597 | 2.267 | 4.611 | 2.280 |
+| 512/1, B1 | 7.851 | 5.095 | 7.866 | 5.110 |
+
+Per-file mincore-cold, five alternating runs per side, 128/1 B1, first token
+ID exact: QEMU spawn to first token median **14.610404991 s new / 37.299900713 s
+old**. Guest resume to first token: **11.297576578 s / 5.787457633 s**. QEMU
+loader time is included in the first boundary; these are not interchangeable
+cold-start definitions. New warm request latency is worse; no OS speedup claim.
+
+CPU-only: eight full fixture HTTP/SSE requests, 1,024 exact IDs and final text;
+QEMU to first token 1.447767146 s. All eight cores accumulated zero host ticks
+in the sampled one-second idle window; NMI printed and halted all eight. This
+is an observed window, not a claim of zero CPU cost under every idle condition.
+Raw evidence, including immutable inputs and launcher records, stays outside
+Git: `/workspaces/modelos/jobs/merge-gpu-r5`. Conformance is in
+`docs/conformance.md`; all 13 specified Linux symbols are absent (gone or
+inlined under LTO), not independently proved absent by the symbol check.
+
+## Remaining integration boundary
+
+- Serve's B24/B48 and chunk/prefix qualified assets were separate recordings.
+  The stopped full-family recording has paired program checkpoints but its
+  final full request was interrupted. Recovering metadata does not qualify a
+  128-token native request. The single-family asset and its new RM-free
+  initialization capture still need their complete gates.
+- Hw's canonical runtime PTE writer now has a single-owner C binding sharing
+  the RAM `ObjectMemory`. Existing cubin/object/PTE tests cover the underlying
+  implementation. Production Qwen mappings are inherited from bring-up; a
+  verified reserved VRAM arena and VA interval must be supplied before the
+  owner activates dynamic allocation/mapping. No live Qwen KV/expert move is
+  claimed. SYS accesses can validate live RAM objects beyond boot arenas.
+- Core's full Strata offload and multi-model activation remain M5 work. Their
+  stock-Linux baseline harnesses stay; retired ModelOS service images do not.
+- Repo owns the unified test framework/CI. The build contract and output
+  manifest are recorded in `docs/handoff/build.md`; no second image/profile is
+  needed for its CPU suite.
