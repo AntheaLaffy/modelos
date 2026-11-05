@@ -1,0 +1,72 @@
+"""The six former kernel/test-role-image.py rejection cases, using MOSGPU01."""
+
+import struct
+import time
+import zlib
+
+from serve.eval.guest import launch
+
+
+def negative_images(job, disk):
+    with disk.open("rb") as stream:
+        original = stream.read(512)
+    assert original[:8] == b"MOSGPU01", "Negative tests require the canonical image format"
+    results = []
+    for case in ["header-crc", "payload-crc", "overlap", "outside-ram", "outside-map", "no-disk"]:
+        data = bytearray(original)
+        root = job / ("reject-" + case)
+        root.mkdir()
+        bad = disk.parent / (job.name + "-" + case + ".raw")
+        if case == "header-crc":
+            data[0] ^= 1
+        elif case == "overlap":
+            struct.pack_into("<Q", data, 344, struct.unpack_from("<Q", data, 32)[0])
+        elif case in ["outside-ram", "outside-map"]:
+            struct.pack_into("<Q", data, 32, 1 << (40 if case == "outside-ram" else 46))
+        if case in ["overlap", "outside-ram", "outside-map"]:
+            struct.pack_into("<I", data, 12, 0)
+            struct.pack_into("<I", data, 12, zlib.crc32(data))
+        try:
+            with bad.open("wb") as output:
+                output.write(data)
+                output.truncate(disk.stat().st_size)
+                if case == "payload-crc":
+                    size, sector = struct.unpack_from("<QQ", original, 40)
+                    with disk.open("rb") as source:
+                        source.seek(sector * 512)
+                        output.seek(sector * 512)
+                        remaining = size
+                        while remaining:
+                            block = source.read(min(remaining, 1 << 20))
+                            if not block:
+                                raise RuntimeError("Truncated image segment")
+                            output.write(block)
+                            remaining -= len(block)
+                        source.seek(sector * 512)
+                        output.seek(sector * 512)
+                        output.write(bytes([source.read(1)[0] ^ 1]))
+            with launch(
+                ["qemu-system-x86_64", "-kernel", str(job / "bzImage"), "-append", "nokaslr"],
+                root,
+                profile="cpu-only",
+                gpu=False,
+                timing_disk=bad,
+                no_disk=case == "no-disk",
+            ) as vm:
+                assert vm.guard is None and not vm.gpu
+                assert not any("vfio-pci" in arg or "loader," in arg for arg in vm.args)
+                deadline = time.monotonic() + 20
+                while time.monotonic() < deadline:
+                    log = (root / "eval-boot.log").read_text(errors="replace")
+                    if "ROLE_GPU_IMAGE_ERROR" in log:
+                        break
+                    if "SERVE_READY" in log or "ROLE_EXCEPTION" in log or vm.poll() is not None:
+                        raise AssertionError(log[-2000:])
+                    time.sleep(0.02)
+                else:
+                    raise TimeoutError(log[-2000:])
+                assert "SERVE_READY" not in log
+                results.append(dict(case=case, rejected_before_text=True))
+        finally:
+            bad.unlink(missing_ok=True)
+    return results
