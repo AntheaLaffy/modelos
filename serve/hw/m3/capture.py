@@ -20,7 +20,9 @@ def guest(root):
    result['launcher']=str(root/'launcher.json');deadline=time.monotonic()+90
    while True:
     text=(root/'eval-boot.log').read_text(errors='replace')
-    match=re.search(r'M3_CAPTURE_READY (.+)',text)
+    # Serial files may end halfway through a printk. Require the complete
+    # final field and newline before parsing or ending the healthy guest.
+    match=re.search(r'M3_CAPTURE_READY ([^\r\n]*\brm_linked=1)\r?\n',text)
     if match:break
     if vm.poll()is not None:raise RuntimeError('M3 producer guest exited; see eval-boot.log')
     if time.monotonic()>deadline:raise TimeoutError('90s M3 producer gate')

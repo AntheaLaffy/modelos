@@ -132,6 +132,14 @@ still stopped at144 replies. That candidate did not cover the missing root
 write. Kind33 now observes the same root/child words at every GSP boundary;
 the consumer compares only observations identical in the producer pair and
 reports its first root divergence. These observations never become stores.
+The first new native capture changes its root from0 to0x7e6aa0012 at
+boundary125, after class0x90f1 allocation and before control0x90f10106.
+The second capture passed its cubin but the host parser consumed a partial
+serial marker. The parser now requires `rm_linked=1` and a newline. `repair.py`
+reuses a passed first capture only when its image hash still matches both the
+build metadata and actual image; otherwise it builds a fresh pair. A reused
+tape is symlinked, never copied. Its GPU guest and candidate have separate
+flock holds and always write the job end marker.
 
 Class0xce97 consumed its request (TX head/tail173) but did not reply; neither
 mapped CPU stores nor an invalidate fence resolved it. Omitting its internal
