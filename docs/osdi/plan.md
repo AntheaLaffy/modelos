@@ -105,9 +105,10 @@ One figure or table per evaluation question, each from section 2's definitions.
 | M2 | net | Polled NIC and an existing small TCP stack; `CONFIG_NET` off |
 | M3 | hw | GPU bring-up by replay at fixed physical addresses; VRAM and GPU page tables managed by the OS at run time; `nv-kernel.o` not linked |
 | M4 | trim | Cores run Ops from boot and can change role, host memory as model objects, Image from disk; scheduler, softirq, RCU, workqueues, timers, slab and buddy gone; `kernel/conformance.py` |
+| M6 | the merge lane, then one GPU lane | The OS launches kernels itself: cubin loading, launch descriptors, push buffers, semaphores, copy engine; Qwen served at any batch size and prompt length; capture only to learn and to check (quote 109) |
 | M5 | core | Offload and many models on the same engine, CPU and move Ops on worker cores and polled queues; placement and core roles change with load |
 
-`gpu` and `multi` pause after their current jobs. If M3 is not ready for the freeze, RM stays as boot-time code never called afterwards, and the paper says so.
+After the merge, M6 comes before M5 and the scenes: it is what lets GPU work change with load. `gpu` and `multi` pause after their current jobs. If M3 is not ready for the freeze, RM stays as boot-time code never called afterwards, and the paper says so.
 
 **Then, on that system:**
 
