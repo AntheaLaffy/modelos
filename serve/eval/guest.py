@@ -8,7 +8,7 @@ with launch(old_qemu_argv, run_dir, profile='small', lock_held=True) as vm:
 The caller owns readiness, requests and result markers. This module owns the
 GPU reservation (unless explicitly already held), QEMU, tap and affinities.
 """
-import argparse,contextlib,fcntl,json,os,shutil,signal,socket,subprocess,threading,time
+import argparse,contextlib,fcntl,ipaddress,json,os,shutil,signal,socket,subprocess,threading,time
 from pathlib import Path
 
 HOST_CPUS=set(range(20,24));PROFILES={'small':8,'offload':20}
@@ -65,8 +65,10 @@ def normalize(command):
 
 class Guest:
  host='10.0.2.15'
- def __init__(self,command,run_dir,profile='small',timing_disk=None,lock_held=False):
+ def __init__(self,command,run_dir,profile='small',timing_disk=None,lock_held=False,gpu=True,guest_host='10.0.2.15',tap_host='10.0.2.2/24'):
   if profile not in PROFILES:raise SetupError('Profile must be small or offload')
+  self.gpu=gpu;self.host=str(ipaddress.IPv4Address(guest_host));self.tap_host=str(ipaddress.IPv4Interface(tap_host))
+  if ipaddress.IPv4Address(self.host) not in ipaddress.IPv4Interface(self.tap_host).network:raise SetupError('Guest and tap must share a subnet')
   self.run_dir=Path(run_dir).resolve();self.run_dir.mkdir(parents=True,exist_ok=True)
   if not self.run_dir.is_relative_to('/workspaces'):raise SetupError('Guest artifacts must stay under /workspaces')
   self.payload,old_disk=normalize(list(map(str,command)));self.disk=Path(timing_disk or old_disk or DEFAULT_DISK).resolve()
@@ -74,7 +76,7 @@ class Guest:
   self.profile=profile;self.vcpus=PROFILES[profile];self.lock_held=lock_held
   self.process=None;self.tap=None;self.tap_created=False;self.guard=None;self.log=None;self.qmp_socket=None;self.qmp_file=None
   self.stop=threading.Event();self.watcher=None;self.original={};self.cpu_tids=set();self.mutex=threading.RLock();self.closed=False;self.signal_handlers={}
-  self.record=dict(plan='docs/osdi/plan.md v2',profile=profile,memory_mib=32768,vcpu_host_cpus=list(range(self.vcpus)),io_host_cpus=sorted(HOST_CPUS),network='tap/vhost-net; direct guest TCP; no SLIRP',host=self.host,timing_disk=str(self.disk),vcpus=[],io_threads={},vhost_threads={},start_ns=time.time_ns())
+  self.record=dict(gpu=gpu,tap_host=self.tap_host,plan='docs/osdi/plan.md v2',profile=profile,memory_mib=32768,vcpu_host_cpus=list(range(self.vcpus)),io_host_cpus=sorted(HOST_CPUS),network='tap/vhost-net; direct guest TCP; no SLIRP',host=self.host,timing_disk=str(self.disk),vcpus=[],io_threads={},vhost_threads={},start_ns=time.time_ns())
  @property
  def pid(self):return self.process.pid
  @property
@@ -130,15 +132,15 @@ class Guest:
    if not need<=allowed:raise SetupError(f'Workspace cpuset allows {sorted(allowed)}; profile requires {sorted(need)}')
    for path in ['/dev/kvm','/dev/vhost-net','/dev/net/tun']:
     if not os.access(path,os.R_OK|os.W_OK):raise SetupError('Workspace needs read/write '+path)
-   if not self.lock_held:
+   if self.gpu and not self.lock_held:
     self.guard=open('/workspaces/gpu.lock','a');fcntl.flock(self.guard,fcntl.LOCK_EX)
-   if STOP.exists()or vendor()!=0x10de:raise SetupError('GPU stop condition; real PCI vendor invalid or shared recovery marker')
+   if self.gpu and (STOP.exists()or vendor()!=0x10de):raise SetupError('GPU stop condition; real PCI vendor invalid or shared recovery marker')
    if os.environ.get('MODELOS_EVAL_FINAL')=='1'and float(Path('/proc/loadavg').read_text().split()[0])>=.5:
     raise SetupError('Final-run load gate: load1 must be below 0.5 before every guest')
    self.tap=f'mev{os.getpid():x}'[:15]
    subprocess.run(['ip','tuntap','add','dev',self.tap,'mode','tap'],check=True)
    self.tap_created=True
-   subprocess.run(['ip','addr','add','10.0.2.2/24','dev',self.tap],check=True)
+   subprocess.run(['ip','addr','add',self.tap_host,'dev',self.tap],check=True)
    subprocess.run(['ip','link','set',self.tap,'up'],check=True)
    shutil.copyfile(FIRMWARE/'OVMF_VARS_4M.fd',self.run_dir/'eval-vars.fd')
    qmp=self.run_dir/'eval-qmp.sock';qmp.unlink(missing_ok=True)
@@ -146,7 +148,7 @@ class Guest:
     '-netdev',f'tap,id=eval-net,ifname={self.tap},script=no,downscript=no,vhost=on','-device','virtio-net-pci,netdev=eval-net',
     '-object','iothread,id=eval-disk-io','-drive',f'if=none,id=eval-disk,format=raw,cache=none,aio=io_uring,readonly=on,file={self.disk}','-device','virtio-blk-pci,drive=eval-disk,iothread=eval-disk-io,num-queues=4,queue-size=1024',
     '-drive',f'if=pflash,format=raw,unit=0,file={FIRMWARE}/OVMF_CODE_4M.fd,readonly=on','-drive',f'if=pflash,format=raw,unit=1,file={self.run_dir}/eval-vars.fd',*self.payload]
-   for device in DEVICES:self.command+=['-device','vfio-pci,host='+device]
+   for device in (DEVICES if self.gpu else ()):self.command+=['-device','vfio-pci,host='+device]
    # Preboot only: the parent/lock owner keeps running. No active GPU process
    # is suspended. CPUs are released immediately after their initial pinning.
    self.command+=['-S'];execution=['taskset','-c','20-23',*self.command]
@@ -219,6 +221,9 @@ class Guest:
    if not removed:self.record['tap_cleanup_error']=deletion.stderr.decode(errors='replace')
   self.record.update(end_ns=time.time_ns(),affinities_restored=True,tap_removed=removed)
   try:
+   if not self.gpu:
+    self.save()
+    return
    self.record['vendor_after']=hex(vendor())
    if self.record['vendor_after']=='0xffff':STOP.write_text('Evaluation launcher: GPU vendor 0xffff after VM teardown\n')
   except OSError as e:self.record['vendor_error']=repr(e)
@@ -227,12 +232,12 @@ class Guest:
  def __enter__(self):return self
  def __exit__(self,*args):self.close()
 
-def launch(command,run_dir,profile='small',timing_disk=None,lock_held=False):
- return Guest(command,run_dir,profile,timing_disk,lock_held).start()
+def launch(command,run_dir,profile='small',timing_disk=None,lock_held=False,gpu=True,guest_host='10.0.2.15',tap_host='10.0.2.2/24'):
+ return Guest(command,run_dir,profile,timing_disk,lock_held,gpu,guest_host,tap_host).start()
 
 def main():
- p=argparse.ArgumentParser(description=__doc__);p.add_argument('--profile',choices=PROFILES,required=True);p.add_argument('--run-dir',type=Path,required=True);p.add_argument('--command-json',type=Path,required=True,help='Existing QEMU argv; setup flags are removed, boot payload retained');p.add_argument('--timing-disk',type=Path);p.add_argument('--lock-held',action='store_true');p.add_argument('--client',nargs=argparse.REMAINDER);a=p.parse_args()
- with launch(json.loads(a.command_json.read_text()),a.run_dir,a.profile,a.timing_disk,a.lock_held)as vm:
+ p=argparse.ArgumentParser(description=__doc__);p.add_argument('--profile',choices=PROFILES,required=True);p.add_argument('--run-dir',type=Path,required=True);p.add_argument('--command-json',type=Path,required=True,help='Existing QEMU argv; setup flags are removed, boot payload retained');p.add_argument('--timing-disk',type=Path);p.add_argument('--lock-held',action='store_true');p.add_argument('--no-gpu',action='store_true',help='CPU-only guest: no GPU lock, PCI access or passthrough');p.add_argument('--guest-host',default='10.0.2.15');p.add_argument('--tap-host',default='10.0.2.2/24');p.add_argument('--client',nargs=argparse.REMAINDER);a=p.parse_args()
+ with launch(json.loads(a.command_json.read_text()),a.run_dir,a.profile,a.timing_disk,a.lock_held,not a.no_gpu,a.guest_host,a.tap_host)as vm:
   print(json.dumps(dict(pid=vm.pid,host=vm.host,record=str(vm.run_dir/'launcher.json'))),flush=True)
   if a.client:
    with vm.client_affinity():return subprocess.call(a.client,env=dict(os.environ,MODELOS_GUEST_HOST=vm.host))

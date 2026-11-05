@@ -17,3 +17,28 @@ layout and PCI discovery rather than implementing a second device framework.
 M2 acceptance requires a CPU-only guest, the existing text component and a
 fixture engine, a matched Linux TCP run, tap/vhost-net plus a netem loss run,
 and an ELF symbol audit. An interface commit alone is not M2 completion.
+
+Build the freestanding archive with `bash serve/net/build.sh OUTPUT` (Rust
+source component and LLVM lld required). Link `OUTPUT/net-stack.o` into the
+kernel service, alongside `CONFIG_MODELOS_POLL_NET=y` from the pinned Linux
+fork. The only external calls are `mos_nic_poll/receive/tx_ready/send`; a panic
+aborts the image. No Rust allocator or Linux socket calls are referenced.
+`mos_nic_init` returns the MAC; supply IPv4, gateway, prefix, listening port and
+an entropy-derived seed in `mos_net_config`. Buffers are BSS: 128 * (16 KiB RX
++ 32 KiB TX). poll takes monotonic ns and services at most 32 ingress frames
+per iteration, plus egress/retransmit work. A released connection remains in
+TCP teardown before it is rearmed. Production HTTP/Request state stays with
+the serving owner; this library owns only streams.
+
+The CPU test helper `install-fixture.py` links the existing `text-aot.o` from
+`serve/cpu-text` and the stack archive into private source/output trees. Its
+synchronous fixture owner exists only for the M2 transport comparison; it
+returns token 421, and uses the existing production HTTP/SSE/text component.
+`serve/eval/guest.py --no-gpu` starts a CPU guest without touching `gpu.lock`,
+GPU PCI config or recovery markers. Optional `--guest-host`/`--tap-host`
+select a distinct test subnet; defaults preserve the frozen GPU setup.
+
+Upstream: [smoltcp 0.12.0](https://docs.rs/smoltcp/0.12.0/smoltcp/),
+MIT OR Apache-2.0. The locked Cargo dependencies are fetched unchanged. The
+NIC uses the [virtio specification](https://docs.oasis-open.org/virtio/virtio/v1.2/virtio-v1.2.html)
+and the Linux tree's BSD-licensed split-ring layout definitions.

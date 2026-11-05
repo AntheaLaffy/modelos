@@ -1,0 +1,12 @@
+[package]
+name = "modelos-net"
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+[lib]
+crate-type = ["staticlib"]
+[dependencies]
+smoltcp = { version = "=0.12.0", default-features = false, features = ["medium-ethernet", "proto-ipv4", "socket-tcp"] }
+[profile.release]
+opt-level = 2
+panic = "abort"
