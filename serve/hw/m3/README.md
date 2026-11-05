@@ -18,6 +18,7 @@ using the shared small launcher (8 pinned vCPUs,32768MiB,tap/vhost).
 | Full sequence, no-RM consumer | 129 sends,144 replies verified | No initialization omitted; first3D allocation stalls |
 | MMU fault at first GR | Buffer0 GET0,PUT1 | All129 pre-send checks matched native PUT0 |
 | Native MMU fault ring | PUT0 at all195 outbound boundaries, both boots | Full-RM producer;32/32 cubin words each |
+| First GR fault, unbuffered diagnostic | VA0x120357000,instance0x7e6a99000,INFO0x80100500 | VALID1,PDE fault,virtual read;fault ring disabled only for diagnosis |
 | GPU after failed consumer | Vendor0x10de;fresh CUDA health passes | No host recovery requested |
 
 The current producer pair is /workspaces/hw/m3-capture-r5. Firmware, raw tapes,
@@ -100,6 +101,11 @@ and the latched fault instead named the attempted ring VA0x47f000000. No
 original fault entry was obtained. `--fault-capture unbuffered` disables
 buffer0 at the same boundary without changing its address, to request the
 unbuffered fault registers. Neither mode is a boot fix or final setup.
+Disabling the ring exposed a valid PDE fault at VA0x120357000 through VRAM
+instance0x7e6a99000. The next consumer reads that instance's base and SC0 roots
+and follows the Blackwell VER3 directory levels through physical PRAMIN or
+reserved SYS RAM. It restores the BAR0 window selector after each read. This
+walk is read-only GPU inspection after failure, not a replacement mapping.
 
 Class0xce97 consumed its request (TX head/tail173) but did not reply; neither
 mapped CPU stores nor an invalidate fence resolved it. Omitting its internal

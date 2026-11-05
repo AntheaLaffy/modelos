@@ -47,6 +47,46 @@ static int m3_msix(struct pci_dev *gpu)
 }
 static u64 clock_store_pair=~0ULL,clock_store_value;
 static bool arena(u64 a,u64 n);
+static int table_read(u64 physical,u32 aperture,u64 *value)
+{
+ /* Aperture values are VER3 PDE encodings: VID1,SYS_COH2,SYS_NCOH3.
+  * PRAMIN is physical VRAM, unlike the model's virtual BAR1 aperture. */
+ if(aperture==2||aperture==3){
+  if(!arena(physical,8))return -EINVAL;
+  *value=READ_ONCE(*(u64 *)__va(physical));return 0;
+ }
+ if(aperture==1&&physical<(32ULL<<30)&&!(physical&7)){
+  u32 saved=readl(bar+0x10fd40),lo,hi;
+  writel(physical>>16,bar+0x10fd40);readl(bar+0x10fd40);
+  lo=readl(bar+0x700000+(physical&0xffff));hi=readl(bar+0x700004+(physical&0xffff));
+  writel(saved,bar+0x10fd40);readl(bar+0x10fd40);
+  *value=((u64)hi<<32)|lo;return 0;
+ }
+ return -EINVAL;
+}
+static void fault_walk(void)
+{
+ static const u8 shift[]={56,47,38,29,21};
+ u32 info=readl(bar+0xb83090),ilo=readl(bar+0xb83088);
+ u64 instance=((u64)readl(bar+0xb8308c)<<32)|(ilo&~4095U);
+ u64 va=((u64)readl(bar+0xb83084)<<32)|(readl(bar+0xb83080)&~4095U);
+ u32 ia=(ilo>>10)&3;ia=ia?ia:1;
+ if(!(info&BIT(31)))return;
+ for(unsigned root=0;root<2;root++){
+  u64 raw,pa;u32 aperture;
+  if(table_read(instance+(root?0x2a0:0x200),ia,&raw))continue;
+  pr_err("M3_BOOT_RAMIN instance=%llx root=%u raw=%016llx va=%llx\n",instance,root,raw,va);
+  pa=raw&0x000ffffffffff000ULL;aperture=raw&3;aperture=aperture?aperture:1;
+  for(unsigned level=0;level<5;level++){
+   u64 entry,slot=pa+((va>>shift[level])&(level==0?1:level==4?255:511))*(level==4?16:8);
+   if(table_read(slot,aperture,&entry))break;
+   pr_err("M3_BOOT_TABLE root=%u level=%u slot=%llx aperture=%u entry=%016llx\n",root,level,slot,aperture,entry);
+   if(entry&1)break;
+   aperture=(entry>>1)&3;if(!aperture)break;
+   pa=entry&(level==4?0x000fffffffffff00ULL:0x000ffffffffff000ULL);
+  }
+ }
+}
 static int direct_io(struct pci_dev *gpu,u64 pa,const u8 *data,u32 bytes,bool write)
 {
  void __iomem *p=NULL;bool temporary=false;u64 first=pci_resource_start(gpu,0);
@@ -267,6 +307,7 @@ out:
   for(unsigned i=0;i<16;i++){u32 value=readl(bar+0xb81000+4*i);if(value)pr_err("M3_BOOT_PENDING leaf=%u value=%x\n",i,value);}
   for(unsigned i=0;i<2;i++)pr_err("M3_BOOT_FAULT buffer=%u lo=%x hi=%x get=%x put=%x\n",i,readl(bar+0xb83000+32*i),readl(bar+0xb83004+32*i),readl(bar+0xb83008+32*i),readl(bar+0xb8300c+32*i));
   pr_err("M3_BOOT_FAULT_DETAIL address_lo=%x address_hi=%x instance_lo=%x instance_hi=%x info=%x\n",readl(bar+0xb83080),readl(bar+0xb83084),readl(bar+0xb83088),readl(bar+0xb8308c),readl(bar+0xb83090));
+  fault_walk();
  }
  pr_info("M3_BOOT_END status=%d operations=%llu sends=%u replies=%u irq_events=%d rm_linked=0 checkpoint_a=%u\n",rc,index,sends,replies,atomic_read(&irq_events),cubin_checked);
  return 0; /* Failed diagnostic leaves serial live for teardown, no retry. */
