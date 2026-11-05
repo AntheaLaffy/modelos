@@ -55,7 +55,8 @@ hosted Ubuntu for unit/lint and a dedicated KVM runner for CPU HTTP/TCP. A queue
 CPU CI job is not a passing check. See [the current test plan](docs/test-plan.md).
 Python lint/format covers tools and the migrated framework; immutable evidence
 and archived harnesses retain their historical formatting. Keep style-only
-changes in separate commits. Do not add tests merely to verify reversible cleanup.
+changes in separate commits. Do not add tests merely to verify reversible cleanup. Core and hardware-memory
+Clippy checks pass with `-D warnings`; do not reintroduce the old blanket exceptions.
 
 All GPU gates and benchmarks enter through `./modelos test gpu|perf`, one queue
 under `/workspaces/modelos/jobs`, and `flock /workspaces/gpu.lock`. There are no

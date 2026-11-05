@@ -131,3 +131,12 @@ asserted absent virtio-blk device, plus full HTTP/load/move/roles/idle/NMI.
 The earlier loss-r2 full-suite acceptance is marked void, with its valid loss
 observations still retained in the unchanged raw record. r3 is not a repeat of
 that loss experiment. No GPU job was needed for this correction.
+
+After rebasing onto your 628c4f4 publication, repo preserves the canonical
+build dispatch and source pin. Its owned paths match the prepared framework;
+unit and upstream CPU adapter fixtures pass. Core and hw-memory now pass strict
+Clippy -D warnings, so CI no longer carries the old warning exceptions. A fresh
+build is running only via ./modelos build --out /var/tmp/modelos-repo-verify;
+no lane-specific builder is called. The CPU fixture's engine.c admission checks
+the full tokenizer input against the recorded fixture; old marker strings are
+not required to prove that property on the owner implementation.
