@@ -7,18 +7,21 @@ Read [AGENTS.md](AGENTS.md), the governing
 lane's files. Existing writers, source trees, guests and dirty work must be
 preserved.
 
-Work directly on `main` and make small commits with one coherent purpose.
-Inspect `git status --short --branch` and the staged diff first. Run
-`git pull --rebase` before **each** commit, then stage only your explicit
-owned paths; never use `git add .` or `git commit -a` in the shared checkout.
-Push normally and never force-push or rewrite published history.
+Publish to `main` in small coherent commits. Active lanes use private worktrees
+based on `origin/main`; do not manipulate another lane's index or dirty checkout.
+A detached worktree publishes with `git push origin HEAD:main`. Run
+`git pull --rebase origin main` before each commit, stage explicit owned paths,
+inspect the staged diff and push normally. If main advances, rebase unpublished
+work and retry; never force-push or rewrite published history. Do not stash,
+reset or resolve another lane's work, and never delete its index lock.
 
-If another lane has dirty or staged work, a rebase or an unresolved conflict,
-leave it intact and let that owner finish before your Git mutation. Do not
-stash, reset or resolve someone else's work. When `.git/index.lock` is busy,
-wait for the active Git operation and retry; do not delete its lock. If a
-push is rejected because `main` advanced, inspect status, pull with rebase
-when safe, and retry the normal push.
+Until the 2026-11-24 code freeze, do not move/rename `serve/core`,
+`serve/gpu-l1/generic`, `serve/kernels`, `serve/engine`, `serve/gpu`,
+`serve/multi`, `serve/hw`, or their dependencies. See the
+[directory consumers](docs/maintenance/directories.md) and
+[deferred commands](tools/freeze_moves.py). Match bare names across all tracked
+files before retiring a path. Keep compatibility for queued jobs and check
+old-path reads after each move. A retired control can still be an active import.
 
 Validate the change at its actual boundary, using the
 [test plan](docs/test-plan.md) when available and the relevant lane guide.
@@ -38,3 +41,23 @@ numbered newest last, preserving spelling and punctuation. Agent/lane briefs,
 handoffs, summaries and paraphrases are not operator words. Other lanes put
 proposed design changes in their own reports or `docs/proposals/`; the
 coordinator reconciles them with the governing record.
+
+Original ModelOS contributions use [MIT](LICENSE); retain every explicit GPL
+and upstream exception in [NOTICE](NOTICE). Do not commit vendor binaries,
+firmware, models, credentials, private paths or unbounded raw data. Report
+existing questionable assets to the coordinator; do not silently delete cited
+evidence or rewrite history.
+
+Use Rust 1.98.1 and the root rustfmt/Clippy settings. Python lint/format covers
+`tools/`; frozen lane scripts and immutable evidence snapshots are excluded.
+Keep style-only changes in separate commits. CPU CI builds and runs existing
+Rust unit tests; kernel builds and GPU measurements require their owning lane's
+hardware/setup contract. Do not add tests merely to verify reversible cleanup.
+
+Commit **one JSONL line per measured result** to `results/index.jsonl` plus its
+plan table. Include source commit, UTC date, exact command, boundary, configuration,
+raw-data location/hash and current/superseded/void status. Missing historical
+provenance stays missing; the document's Git commit is not an experiment pin.
+See [results rules](results/README.md). All pre-v2 numbers are measured under
+the old setup. The product build/run interface is the existing `modelos` CLI;
+new control scripts do not become alternate user entry points.

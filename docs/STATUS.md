@@ -10,6 +10,10 @@ check/result exist; it does not mean the final evaluation passed.
 **partial** means part of the stated contract exists. **designed only** means
 no implementation of that contract was found. CPU fixture tests establish
 core semantics, not model accuracy, performance, isolation or recovery.
+The initial source audit is fixed at the revision above. A follow-up after
+`e698a34` found the shared `serve/eval/guest.py` launcher and quiet-host helper,
+now called by production/generic and Strata runners. They are implemented;
+no final v2 table is qualified. The legacy QEMU argv is now a payload adapter.
 All GPU/performance observations cited below predate the plan-v2 setup and
 must be rerun. No final Q1–Q6 table is qualified under v2.
 
@@ -52,7 +56,7 @@ must be rerun. No final Q1–Q6 table is qualified under v2.
 | 6 HTTP/tokenization inside ModelOS (plan-v2 requirement) | implemented | `serve/cpu-text/http-service.c`, `kernel-runtime.c`, `src/lib.rs`; `run.py --native-text-gateway` | CPU text parity on 240 prompts/29958 tokens is recorded in component guide; no qualified GPU-backed v2 complete-request result found. |
 | 6 TLS/auth/quotas/routing/management control plane | partial | Bounded local gateway, core control ops | Stats/cancel/drain exist; TLS, authenticated routing and complete lifecycle management absent. |
 | 6 Independently checked lengths/budgets/handles, bounded frames/backpressure | implemented and measured | Core `admit`, `serve/core/transport.c`, production gateway | Unit invalid/capacity/stale checks; bounded TCP gates. No hostile-client production qualification. |
-| 6 Kernel TCP token transport, compiled network; no userspace socket ABI | implemented and measured | `serve/core/transport.c`, `serve/gpu-l1/production/run.py` | Existing native TCP functional checks. Current runner still spells a 4-vCPU/user-net command, not plan-v2 one-launcher/tap setup. |
+| 6 Kernel TCP token transport, compiled network; no userspace socket ABI | implemented and measured | `serve/core/transport.c`, `serve/gpu-l1/production/run.py` | Existing native TCP functional checks. Follow-up: shared `serve/eval/guest.py` replaces legacy CPU/RAM/network policy; final pinned/tap/quiet-host qualification still pending. |
 | 6 RDMA registration/lifetime | designed only | No runtime RDMA transport found | No result. Thunderbolt assignment is not RDMA serving acceptance. |
 | 6 Versioned tenant/replay-safe recovery protocol | partial | `serve/gpu-kexec/tcp/wire.h`, client generation/sequence checks; ordinary Rust session handles | `serve/gpu-kexec/experiments/tcp/summary.json`: planned continuation/retransmit rejection only, not universal service recovery. |
 | 6 Health distinctions accepted/queued/executing/completed/cancelled/failed | partial | Rust counters/states, transport stats, runner checks | Unit accounting/ownership checks; no integrated management telemetry service. |
