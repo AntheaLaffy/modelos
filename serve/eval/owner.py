@@ -32,7 +32,7 @@ def execute(job):
    if not cfg.get('closed_only'):prepare_corpus(job)
   for mode in ['owner','threaded']:
    image=Path(cfg[mode]);run=job/mode;run.mkdir();owner=mode=='owner';b=json.loads((image/'binding.json').read_text())
-   save(run/'config.json',dict(image=str(image),text_reference=str(job/'oracle/text-reference.json'if cfg.get('source_oracle')else image/'text-reference.json'),owner=owner,idle_samples=5,open_config=str(job/'open-config.json'),loadgen=str(job/'loadgen'),closed_shapes=cfg.get('closed_shapes'),closed_only=cfg.get('closed_only',False)))
+   save(run/'config.json',dict(image=str(image),text_reference=cfg.get('text_reference')or str(job/'oracle/text-reference.json'if cfg.get('source_oracle')else image/'text-reference.json'),owner=owner,idle_samples=5,open_config=str(job/'open-config.json'),loadgen=str(job/'loadgen'),closed_shapes=cfg.get('closed_shapes'),closed_only=cfg.get('closed_only',False)))
    (run/'tmp').mkdir();(run/'home').mkdir()
    env=dict(os.environ,TMPDIR=str(run/'tmp'),HOME=str(run/'home'),HF_HUB_OFFLINE='1',TRANSFORMERS_OFFLINE='1',TOKENIZERS_PARALLELISM='false');libs=Path(PYTHON).parents[1]/'lib/python3.12/site-packages';env['LD_LIBRARY_PATH']=str(libs/'torch/lib')+':'+str(libs/'nvidia/cu13/lib')
    with(run/'client.log').open('w')as log:
@@ -95,11 +95,14 @@ def submit(args):
   if not args.source_oracle and not args.closed_only:prepare_corpus(job)
   shapes=[list(map(int,s.split('/')))for s in args.closed_shapes]if args.closed_shapes else None
   if shapes:assert all(len(s)==3 and min(s)>0 for s in shapes)
+  if args.text_reference:
+   assert not args.source_oracle,'Choose an existing independent reference or acquire one'
+   shutil.copyfile(args.text_reference,job/'text-reference.json')
   if args.source_oracle:
    if args.source_oracle_profile=='chunk-b1':assert shapes==[[128,128,1],[512,128,1]],'B1 chunk oracle shape mismatch'
    else:assert args.closed_only and shapes and all(s in[[128,128,24],[128,128,48]]for s in shapes),'B24/B48 oracle needs its closed-only shape gate'
    oracle_module().prepare(job,args.source_oracle_profile)
-  save(job/'config.json',dict(threaded=str(args.control.resolve()),owner=str(args.image.resolve()),revision=revision,closed_shapes=shapes,source_oracle=args.source_oracle,closed_only=args.closed_only))
+  save(job/'config.json',dict(threaded=str(args.control.resolve()),owner=str(args.image.resolve()),revision=revision,closed_shapes=shapes,source_oracle=args.source_oracle,closed_only=args.closed_only,text_reference=str(job/'text-reference.json')if args.text_reference else None))
   with(job/'job.log').open('w')as log:child=subprocess.Popen([PYTHON,str(source/'serve/eval/owner.py'),'run',str(job)],cwd=source,stdin=subprocess.DEVNULL,stdout=log,stderr=subprocess.STDOUT,start_new_session=True,pass_fds=(guard.fileno(),))
   save(job/'queued.json',dict(pid=child.pid,marker=str(job/'done.json')));print(job/'done.json')
 if __name__=='__main__':
@@ -108,6 +111,7 @@ if __name__=='__main__':
  q.add_argument('--open-shape',choices=['128/128','mixed'],default='128/128')
  q.add_argument('--closed-shapes',nargs='+',help='Input/output/batch triples for a capability-limited M1 diagnostic')
  q.add_argument('--reference-corpus',type=Path,help='Input-selected source-worker diagnostic vectors; recorded as repeated, not a final sweep')
+ q.add_argument('--text-reference',type=Path,help='Reuse independent full worker token/text vectors without rewriting either image')
  q.add_argument('--source-oracle',action='store_true',help='Acquire complete original-worker vectors for the selected capability profile')
  q.add_argument('--source-oracle-profile',choices=['chunk-b1','buckets-24-48'],default='chunk-b1')
  q.add_argument('--closed-only',action='store_true',help='Partial bucket capability gate; no unsupported B1 idle/cancel or open-loop workload')

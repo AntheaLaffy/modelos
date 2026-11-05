@@ -128,7 +128,7 @@ cause; those extra snapshots remain opt-in to avoid growing ordinary captures.
 
 The first B24 native text gate fails at token zero, despite complete streams
 and 18,432 independently obtained original-worker reference tokens. There is
-no qualified B24/B48 rate. The builder left its active recording context set
+no qualified B24/B48 rate at that stage. The builder left its active recording context set
 while warming and instantiating a new outer prefill graph: internal tuning
 or warmup graph replays could be registered as the serving entry. Preparation
 now clears that context and uses the existing auxiliary-publication scope;
@@ -156,9 +156,24 @@ an untimed M1 oracle correction, not a change to measured production baselines.
 Capture also requires all output tokens rather than its former three-token
 gate. B24 native text and the combined family remain pending.
 
+With that corrected independent text oracle, B48 now passes on both ModelOS
+transports. Pre-M5 diagnostic, Qwen3-0.6B BF16, accepted captured SGLang
+kernels, shared 8P/32 GiB tap/vhost, warm complete text HTTP/SSE TCP including
+in-guest tokenizer/detokenizer, cold restore excluded; three-sample medians:
+
+| Shape | Owner output tok/s | Threaded ModelOS output tok/s | Each exact worker token gate |
+|---|---:|---:|---:|
+| 128/128 B48 | 19718.91 | 19405.95 | 12288/12288 |
+
+Every timed output also matches exact tokens and text. Both retire 240/240
+Requests with zero live arenas. The original worker produces two identical
+full runs for each unchanged input cohort; its logs confirm one full B24 or
+B48 prefill, not staggered admission. B24 next consumes those already acquired
+independent references; neither capture nor native outputs generate its gate.
+
 The owner builds a fresh Step from the current batch and selects captured
 entry points for that round. B1 chunked execution passes its text gate; prefix cache, the full batch family and
-B24/B48 native text qualification remain pending. RCU still receives a nonblocking quiescent-state report
+B24 native text qualification remain pending. RCU still receives a nonblocking quiescent-state report
 until M4. The standard conformance tool ran on the accepted owner kernel; its
 local report is `/workspaces/serve/m1-http-r1/conformance.json`. This is a
 pre-M5 diagnostic milestone, not conformance of the complete Target OS.
