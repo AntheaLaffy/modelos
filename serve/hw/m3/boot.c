@@ -224,6 +224,15 @@ static int __init boot(void)
   else if(op.kind==17)readl(bar+op.address);
   else if(op.kind==18){rc=direct_io(gpu,op.address,p,op.bytes,true);if(rc)break;}
   else if(op.kind==19){rc=direct_io(gpu,op.address,NULL,op.value,false);if(rc)break;}
+  else if(op.kind==20){
+   u32 expected,actual;
+   if(op.bytes!=48){rc=-EINVAL;break;}
+   expected=get_unaligned_le32(p+5*4);actual=readl(bar+0xb8300c);
+   if(actual!=expected){
+    pr_err("M3_BOOT_FIRST_FAULT boundary=%llu sends=%u replies=%u expected_put=%x actual_put=%x get=%x\n",op.address,sends,replies,expected,actual,readl(bar+0xb83008));
+    rc=-EIO;break;
+   }
+  }
   else {rc=-EINVAL;break;}
   p+=op.bytes;
  }

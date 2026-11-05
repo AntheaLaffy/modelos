@@ -17,6 +17,7 @@ using the shared small launcher (8 pinned vCPUs,32768MiB,tap/vhost).
 | No-RM consumer | 181 sends,196 replies verified | Pre-warm/watchdog omitted; actual compute0xcec0 stalls |
 | Full sequence, no-RM consumer | 129 sends,144 replies verified | No initialization omitted; first3D allocation stalls |
 | MMU fault before GR | Buffer0 GET0,PUT1;one MSI-X interrupt | No-RM consumer; native fault-ring comparison pending |
+| Native MMU fault ring | PUT0 at all195 outbound boundaries, both boots | Full-RM producer;32/32 cubin words each |
 | GPU after failed consumer | Vendor0x10de;fresh CUDA health passes | No host recovery requested |
 
 The current producer pair is /workspaces/hw/m3-capture-r5. Firmware, raw tapes,
@@ -82,6 +83,12 @@ allocations are also snapshotted before each first consumer: waiting until GR
 was an incomplete recording boundary for earlier firmware requests. Only
 producer-pair invariant words missing from ordered CPU writes are replayed.
 This is a recording-gap hypothesis, not a diagnosed cause or checkpoint.
+The first-consumer snapshots added25228B to the compiled plan, but the full
+consumer still stopped at144 replies. Both native captures kept fault-buffer0
+PUT0 at all195 outbound boundaries. Thus the native interrupt at boundary64
+is not itself evidence of a fault. The consumer now checks PUT against each
+recorded boundary, stopping at the first divergence instead of inferring its
+time from the later interrupt.
 
 Class0xce97 consumed its request (TX head/tail173) but did not reply; neither
 mapped CPU stores nor an invalidate fence resolved it. Omitting its internal
