@@ -31,5 +31,20 @@ extern void modelos_m3_surface_write(void *, unsigned long long, const void *, u
  # page-table callbacks may record SYS inputs; generic SYS transfers can
  # contain live device timestamps and are handled by their existing typing.
  for relative in ('src/nvidia/src/kernel/gpu/bus/arch/maxwell/kern_bus_gm107.c',
-                  'src/nvidia/src/kernel/gpu/mmu/bar2_walk.c'):
+                  'src/nvidia/src/kernel/gpu/mmu/bar2_walk.c',
+                  'src/nvidia/src/kernel/gpu/mmu/gmmu_walk.c',
+                  'src/nvidia/src/kernel/gpu/mem_mgr/arch/maxwell/virt_mem_allocator_gm107.c'):
   p=nv/relative;s=p.read_text();p.write_text(s.replace('modelos_m3_surface_write','modelos_m3_page_table_write'))
+ p=nv/'src/nvidia/src/kernel/gpu/mmu/gmmu_walk.c';s=p.read_text()
+ if 'M3 explicit SYS directory write'not in s:
+  anchor='''                                    transferFlags));
+    }
+
+    return NV_TRUE;''';assert s.count(anchor)==1
+  s=s.replace(anchor,'''                                    transferFlags));
+        /* M3 explicit SYS directory write; generic SYS writes stay untyped. */
+        if (memdescGetAddressSpace(pMemDesc[i]) == ADDR_SYSMEM)
+            modelos_m3_page_table_write(pMemDesc[i], dest.offset, entry.v8, pLevelFmt->entrySize);
+    }
+
+    return NV_TRUE;''');p.write_text(s)

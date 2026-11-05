@@ -10,13 +10,13 @@ are absent. GSP firmware stays. Nothing below is Qwen serving throughput.
 | Full-RM producer cubin | 32/32 words,both boots | Existing L1 integer cubin;7 through100 |
 | Fixed allocations | 4899/4899 identical | Address,size,alignment,domain,DMA32,order |
 | Actual outbound transport | 195 sends,239 pages each | Actual staged pages,including parameters beyond RPC length |
-| Physical GPU CPU writes | 425 records,776752B,identical pair | Transfer,directory-fill and leaf-map inputs;no VRAM snapshots |
+| Physical GPU CPU writes | 9399 records,848672B,identical pair | Includes BAR callbacks;no VRAM snapshots |
 | No-RM full protocol | 195 sends,211 replies verified | Includes3D warm-up,watchdog and necessary compute class |
 | No-RM persistent cubin | No completion;GPGET0xbad0ac00 | Protocol passed;CPU BAR mapping access failed;not checkpoint(a) |
 | GPU fault rings after submit failure | Both PUT0 | MMU latched address0x200000 belongs to BAR access |
 | GPU after failure | Vendor0x10de,fresh stock CUDA health passes | QEMU exited;no host recovery or settings change |
 
-Current qualified producer pair: /workspaces/hw/m3-leaf-write-r2/capture.
+Current qualified producer pair: /workspaces/hw/m3-bar-pte-r1/capture.
 Raw tapes,firmware,objects and local logs stay under /workspaces/hw/,outside Git.
 
 ## Reproduce
@@ -60,10 +60,12 @@ selector and flush by reading PRAMIN itself,per kbusFlushSingle_GV100.
 
 ## Remaining
 
-The cubin cannot use its CPU BAR mapping yet. The next recorder covers BAR
-page-table fills,directory updates and leaf mapping inputs,including explicit
-SYS page-table targets. Generic SYS transfers remain separately typed so
-live GPU timestamps are not mistaken for invariant data. VRAM observations
+The BAR callbacks added writes but did not repair the cubin's CPU mapping.
+The next recorder also covers explicit SYS directory/fill/leaf inputs in the
+main VAS callbacks. Generic SYS transfers remain separately typed so live
+GPU timestamps are not mistaken for invariant data. A post-failure BAR walk
+may inspect the last latched instance/address with VALID0;it is labelled
+diagnostic_only and is not evidence of a fresh valid fault. VRAM observations
 remain inspection only. Optional --fault-capture physical/unbuffered changes
 guest fault reporting only;physical mode readback stayed virtual on this GPU.
 

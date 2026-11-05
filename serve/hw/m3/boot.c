@@ -87,7 +87,10 @@ static void fault_walk(void)
  u64 instance=((u64)readl(bar+0xb8308c)<<32)|(ilo&~4095U);
  u64 va=((u64)readl(bar+0xb83084)<<32)|(readl(bar+0xb83080)&~4095U);
  u32 ia=(ilo>>10)&3;ia=ia?ia:1;
- if(!(info&BIT(31)))return;
+ if(!(info&BIT(31))){
+  if(!have_resources)return;
+  pr_err("M3_BOOT_BAR_WALK latched_valid=0 diagnostic_only=1\n");
+ }
  for(unsigned root=0;root<2;root++){
   u64 raw,pa;u32 aperture;
   if(table_read(instance+(root?0x2a0:0x200),ia,&raw))continue;
