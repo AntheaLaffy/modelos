@@ -80,6 +80,8 @@ def control():
         for repeat in range(3):
             stage = RUN / f'restore-{repeat}'
             stage.mkdir(exist_ok=True)
+            # CRIU refuses an existing pidfile from an earlier guest.
+            (stage / 'restored.pid').unlink(missing_ok=True)
             rootfs = stage / 'rootfs'
             rootfs.mkdir(exist_ok=True)
             cr.tool(['/run/busybox', 'mount', '--bind', '/', rootfs], stage, 'rootfs', environment)
