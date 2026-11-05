@@ -119,7 +119,7 @@ a real OS result would have to reduce GPU time. That was tried and it does not m
 with identical kernels the common backend clock reads 1.5913 / 1.5917 ms/step at B16 and 2.6465 / 2.6493 at
 B64, and largest pages, reverse allocation, pitch kind, compression, WFI preemption with a 100 ms timeslice,
 and the ring-0 gateway and tokenizer leave B64 between 22.9k and 23.2k tok/s against 23.1k on Linux. Warm
-decode throughput is closed: the OS does not win there. The next axes are tail latency and goodput under an
+decode throughput on this design is closed: Linux minus user mode does not win there. The next axes are tail latency and goodput under an
 SLO, cold start, and the offload scene, where time outside the GPU is larger.
 
 Cold start to the first token over text HTTP (128/1, three fresh guests, [table](gpu-serve/COLD.md)) is 10.13 s
@@ -149,6 +149,20 @@ warm decode, because GPU submission already bypasses it; and removing it has so 
 3.53 ms. The sharper claim: these layers are late-binding machinery, and for a fixed model their results stop changing after one run,
 so the stack can be partially evaluated away once. What stays dynamic at run time (requests, routing, residency, lifetimes) defines
 the new abstractions. This predicts parity on the hot path and large differences in lifecycle, which is what has been measured.
+
+**The tie does not test a different OS (quote 84).** ModelOS today is Linux minus user mode: the same scheduler, softirq, kernel TCP, slab
+and RM (section 5). In the default service the HTTP, tokenizer and detokenizer run in a gateway outside the guest on both sides, and
+guests sit behind QEMU user networking; the ring-0 trial still has a loopback hop to the Rust objects. So the M/L tie shows that
+removing user mode alone gains nothing, and says nothing about a design that differs. The design therefore changes toward: one owner
+running a request to completion on a core, with no thread handoff or loopback; the OS owning each GPU step, including exact batch size
+in place of padded buckets; memory laid out when the Image is built; and lifecycle first, with parked Images at no idle cost. Each is
+measured against Linux given as much of the same design as user space allows. GPUReplay is a replay mechanism with no requests,
+scheduling, memory management, networking or lifecycle (quote 85), so what prior art takes away is the capture mechanism, not the OS design.
+
+**The claim to show (quote 84): adding abstractions on top of an unchanged OS and vendor stack is hard.** For each capability, build or
+cite the best on-top version and record what it needed, what it still pays and what stopped it, and which part would have to change:
+closed libcuda, driver ABI, kernel, or process lifetime. tinygrad's user-space driver is not a counterexample to this, since it
+discards the vendor stack; it only questions whether ring 0 is required. Counterexamples where on top was easy, such as Prism, are reported.
 
 **How to show necessity (quote 82).** "Impossible on Linux" is probably not provable: tinygrad's PCI backend drives NVIDIA GPUs from
 user space. So measure attribution. One Image on four layers: Linux with libcuda; Linux without libcuda through RM ioctls; the
