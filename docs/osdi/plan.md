@@ -16,7 +16,7 @@ OSDI '27: abstract 2026-12-01, paper 2026-12-08, 17:59 EST, 12 pages plus refere
 | Network | tap with vhost-net, real TCP from generator to guest. QEMU user networking is dropped, since its host-side TCP proxy is not part of any system under test |
 | Timing disk | One raw image on the local NVMe through virtio-blk, `cache=none`, same flags for all systems. Never `/workspaces` for timed reads |
 | Clocks and power | Default. Locked clocks, 600 W and tap at B64 were tested and gave no gain |
-| Software | Guest Linux 6.12.113, NVIDIA 615.78.08, SGLang 0.5.23, Torch 2.14.1+cu130, vLLM 0.32.0, TensorRT-LLM 1.2.1, Strata 0.1.45.3 (`586dc5e`) |
+| Software | Guest Linux 6.12.113, NVIDIA 615.78.08, SGLang 0.5.23 with Torch 2.14.1+cu130, vLLM 0.32.0 with its release Torch 2.13.0, TensorRT-LLM 1.2.1 with its release Torch 2.9.1+cu130, Strata 0.1.45.3 (`586dc5e`) |
 | Models | Qwen3-0.6B BF16; Qwen3-8B BF16; SmolLM2-135M BF16 (multi-model); Qwen3.8-Flash-Next public mixed IQ3_S/IQ4_NL (offload) |
 
 **Quiet host, final runs only.** No lane builds or runs anything else; `kubectl cordon g485` for the run so CronJobs do not land on it, uncordoned after, recorded; apt, fwupd and motd timers stopped for the run; one-minute load below 0.5 before each run, recorded with the result. The udev loop that loaded the `nvidia` module about 5 times per second is removed since 2026-11-05 01:45 UTC, so numbers before that carried it.
@@ -40,7 +40,7 @@ Complete requests only. HTTP/SSE on TCP, text in, text out, tokenization and det
 | Idle cost | Host RSS, VRAM and CUDA context held by one parked model; how many fit in 32 GiB RAM and 32 GiB VRAM | One table |
 | Offload | 128/128 C1 and C4, 2048/16 C4, 4 x 8K slots; TTFT, output tok/s, disk GB per request, zero expert reads; integer QA and exact agreement against BF16 | 3 runs |
 
-**Gate.** Exact tokens against each engine's own original worker, closed loop. Open loop applies the same rule to all; if an engine's BF16 output depends on batch composition, report its mismatch rate and goodput both with and without the exact rule. A failed or short stream never counts as goodput.
+**Gate.** Exact tokens against each engine's own original worker, closed loop. Open loop applies the same rule to all; if an engine's BF16 output depends on batch composition, report its mismatch rate and goodput both with and without the exact rule. A failed or short stream never counts as goodput. vLLM's closed-loop rows at B4 and above differ from its own worker on repeated identical batches, so they follow the same rule: rate and mismatch rate both. TensorRT-LLM's default backend has no prefix-cache reset route and returns no token IDs with detokenization on, so it runs with block reuse off in every row except shared prefix, and its gate is exact final text against its own original worker.
 
 Decode-only rates, ID-boundary tables and no-TCP numbers are diagnostics. They do not appear in result tables.
 
@@ -74,7 +74,7 @@ Numbers below were measured before this setup was frozen, with 4 vCPUs, user net
 | Offload at 32 GiB | Linux IQ3_S 122.7 and 192.1 tok/s with no expert reads. ModelOS 2.445 and 2.467 | Port is unfinished; no comparison possible yet |
 | Migration without hand-written kernels | Qwen BF16 stock and tuned, SmolLM2, Strata IQ3_S | vLLM and Qwen3-8B |
 
-**Short requests.** The earlier statement that the 5x is mainly Python replaced by Rust was unverified, and the data points elsewhere. At 512/1 SGLang's GPU span is 10.61 ms against 4.15 ms, about three quarters of the difference in request time, and the same stock kernels replayed natively take 4.59 ms. So most of it may be how work reaches the GPU, not language speed. SGLang has a prefill graph code path; whether it is active in this configuration is unchecked. One check decides whether the gain is available to SGLang: enable it, and split the rest.
+**Short requests.** The earlier statement that the 5x is mainly Python replaced by Rust was unverified, and the data points elsewhere. At 512/1 SGLang's GPU span is 10.61 ms against 4.15 ms, about three quarters of the difference in request time, and the same stock kernels replayed natively take 4.59 ms. So most of it may be how work reaches the GPU, not language speed. SGLang has a prefill graph code path; whether it is active in this configuration is unchecked. One check decides whether the gain is available to SGLang: enable it, and split the rest. Update 2026-11-05: under this setup stock SGLang takes 5.44, 8.52 and 13.76 ms at 64/1, 512/1 and 1024/1, against 13.9, 14.4 and 14.7 ms before. A 10.61 ms GPU span cannot fit inside 8.52 ms, so much of the old 5x and 2.4x came from the old setup. ModelOS still has to be rerun here before any ratio is stated.
 
 **Offload.** The 50x gap is an unfinished port, not an OS cost. The native path runs one CPU thread where Strata runs 22 workers, feeds the prompt one token at a time, has no chunked prefill, no MTP (Strata uses up to 6) and no batching across requests, and the trimmed kernel runs at 250 Hz without high-resolution timers. Its 50 to 100 microsecond sleeps can become 4 ms; at 48 layers per forward that is on the order of the 204 ms per forward now measured. This is a coordinator estimate until the timer run returns.
 
