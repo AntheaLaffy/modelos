@@ -1,8 +1,13 @@
 # GPU excess-time diagnostics
 
-These are diagnostics under plan v2, not complete-request results. No serving
-baseline or default changes. Final tables require `serve/eval/guest.py` and the
-frozen HTTP/SSE text boundary. New jobs use the shared plan-v2 launcher
+Paused after the completed fusion pair under plan version 3 and the design's
+Target OS section. No GPU jobs are queued; work resumes only after M5. All
+measurements here are pre-M5 diagnostics, including the complete-request pair.
+The setup and production baselines remain frozen. Plan 3 removes the proposed
+Rust/Linux attribution column; older attribution notes below are historical.
+No serving default or Image is promoted by these experiments. Final tables
+require the target system and shared `serve/eval/guest.py` launcher. Jobs use the
+shared frozen launcher
 (8 pinned P-core vCPUs, 32 GiB, tap/vhost, common local timing disk). This lane's
 `guest.py` now supplies only the stock boot payload and job plumbing. The
 historical measurements below used inherited 4-vCPU/24-GiB Linux
@@ -185,7 +190,7 @@ recovery when useful kernels are merged. Timing excludes HTTP, prefill,
 metadata and sampling; it is not a serving or OS speedup. The source fusion is
 also available on Linux and stays opt-in.
 
-`fusion-http.py NAME --engine-source ORIGINAL/engine` queues the next
+`fusion-http.py NAME --engine-source ORIGINAL/engine` implements the completed
 complete-request diagnostic. It reuses `serve/eval/baselines.py`'s best-flag
 SGLang command, the shared small-guest launcher and the existing upstream
 text HTTP/SSE boundary. Baseline/fused guests alternate for5 repetitions;
@@ -202,4 +207,41 @@ lacked `requests`, so the readiness import failed immediately, before service
 startup. The readiness probe now uses stdlib urllib directly on the guest tap,
 and cleanup retains the original error instead of replacing it with teardown
 status. The production client still runs in the established SGLang venv. No
-GPU recovery marker was written; the same complete-request pair is requeued.
+GPU recovery marker was written; the corrected complete-request pair subsequently
+completed as reported below.
+
+
+Completed fusion pair, final pre-M5 handoff: Linux shared 8-P-core/32-GiB guest,
+Qwen3-0.6B BF16, 128/128 B16, complete warm text HTTP/SSE over tap/vhost,
+server tokenization/detokenization included, cold start excluded. Five
+interleaved best-flag/fused runs use 80 fresh unique ShareGPT prompts paired
+across variants; prefix cache is flushed. The ms column is complete-request
+latency divided by 128 output steps, not isolated decode-kernel time.
+
+| Diagnostic Linux variant | Median ms/output step | Median tok/s | Min–max tok/s |
+|---|---:|---:|---:|
+| Best-flag SGLang | 1.65644 | 9659.25 | 9629.52–9688.00 |
+| Same + QK/RoPE/KV source fusion | 1.63258 | 9800.44 | 9755.15–9818.52 |
+
+Observed throughput rises **1.46%**, saving 0.02386 ms/output step. Each variant
+checks **10240/10240 timed token IDs and all final texts** against the original
+best-flag worker. The job completes successfully. Host quietness was not enforced,
+so this is a diagnostic, not a final result or a target-ModelOS measurement.
+
+What this establishes for M5:
+
+- Short dispatches impose a real marginal cost: the production-graph no-op
+  slope is about 1.326 us, consistent with the fixed-byte ramp. Empty CUDA graph
+  nodes do not reproduce that cost; 400 empty nodes leave 312 kernel dispatches.
+- The DRAM-only excess is not all wasted time: B1 attention reads 24.09 MB from
+  L2 despite near-zero DRAM traffic. TLB, CTA ramp, execution and serialization
+  were not individually separated.
+- Clearing four QMD invalidation bits recovered no time. Counts of invalidations,
+  membars or reachable QMDs alone must not be converted into a causal time cost.
+- Source fusion can remove real work boundaries without changing the token
+  stream. The first 28 removed dispatches save 20.68 us in the graph and 23.86 us
+  at complete requests, below the 37.13 us linear slope estimate. The saved time
+  supports continuing source fusion later; it does not establish the 2x target.
+- The fusion remains opt-in, qualified only for the measured B16 diagnostics.
+  No fused ModelOS Image was captured or replay-qualified. That work and further
+  performance trials stop here until M5, on the target OS and unchanged setup.
