@@ -1,0 +1,259 @@
+{
+  "gpu": false,
+  "tap_host": "10.253.4.2/24",
+  "plan": "docs/osdi/plan.md v2",
+  "profile": "small",
+  "memory_mib": 32768,
+  "vcpu_host_cpus": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7
+  ],
+  "io_host_cpus": [
+    20,
+    21,
+    22,
+    23
+  ],
+  "network": "tap/vhost-net; direct guest TCP; no SLIRP",
+  "host": "10.253.4.15",
+  "timing_disk": "/var/tmp/modelos-disk-tier/pack-iq3_s-ed59f920.raw",
+  "vcpus": [
+    {
+      "index": 0,
+      "tid": 644059,
+      "cpus": [
+        0
+      ]
+    },
+    {
+      "index": 1,
+      "tid": 644060,
+      "cpus": [
+        1
+      ]
+    },
+    {
+      "index": 2,
+      "tid": 644061,
+      "cpus": [
+        2
+      ]
+    },
+    {
+      "index": 3,
+      "tid": 644062,
+      "cpus": [
+        3
+      ]
+    },
+    {
+      "index": 4,
+      "tid": 644063,
+      "cpus": [
+        4
+      ]
+    },
+    {
+      "index": 5,
+      "tid": 644064,
+      "cpus": [
+        5
+      ]
+    },
+    {
+      "index": 6,
+      "tid": 644065,
+      "cpus": [
+        6
+      ]
+    },
+    {
+      "index": 7,
+      "tid": 644066,
+      "cpus": [
+        7
+      ]
+    }
+  ],
+  "io_threads": {
+    "644054": {
+      "name": "qemu-system-x86",
+      "cpus": [
+        20,
+        21,
+        22,
+        23
+      ]
+    },
+    "644055": {
+      "name": "qemu-system-x86",
+      "cpus": [
+        20,
+        21,
+        22,
+        23
+      ]
+    },
+    "644056": {
+      "name": "qemu-system-x86",
+      "cpus": [
+        20,
+        21,
+        22,
+        23
+      ]
+    },
+    "644058": {
+      "name": "qemu-system-x86",
+      "cpus": [
+        20,
+        21,
+        22,
+        23
+      ]
+    },
+    "644067": {
+      "name": "qemu-system-x86",
+      "cpus": [
+        20,
+        21,
+        22,
+        23
+      ]
+    },
+    "644092": {
+      "name": "kvm-nx-lpage-re",
+      "cpus": [
+        20,
+        21,
+        22,
+        23
+      ]
+    },
+    "644118": {
+      "name": "qemu-system-x86",
+      "cpus": [
+        20,
+        21,
+        22,
+        23
+      ]
+    }
+  },
+  "vhost_threads": {
+    "644057": {
+      "name": "vhost-3877164",
+      "cpus": [
+        20,
+        21,
+        22,
+        23
+      ]
+    }
+  },
+  "start_ns": 1793869839913698844,
+  "command": [
+    "taskset",
+    "-c",
+    "20-23",
+    "qemu-system-x86_64",
+    "-machine",
+    "q35,accel=kvm",
+    "-cpu",
+    "host,host-phys-bits=on",
+    "-global",
+    "q35-pcihost.pci-hole64-size=128G",
+    "-smp",
+    "8,sockets=1,cores=8,threads=1",
+    "-m",
+    "32768",
+    "-nodefaults",
+    "-display",
+    "none",
+    "-serial",
+    "stdio",
+    "-no-reboot",
+    "-monitor",
+    "none",
+    "-qmp",
+    "unix:/workspaces/net/clean-polled-1536/guest/eval-qmp.sock,server=on,wait=off",
+    "-netdev",
+    "tap,id=eval-net,ifname=mev9d384,script=no,downscript=no,vhost=on",
+    "-device",
+    "virtio-net-pci,netdev=eval-net",
+    "-object",
+    "iothread,id=eval-disk-io",
+    "-drive",
+    "if=none,id=eval-disk,format=raw,cache=none,aio=io_uring,readonly=on,file=/var/tmp/modelos-disk-tier/pack-iq3_s-ed59f920.raw",
+    "-device",
+    "virtio-blk-pci,drive=eval-disk,iothread=eval-disk-io,num-queues=4,queue-size=1024",
+    "-drive",
+    "if=pflash,format=raw,unit=0,file=/workspaces/serve/toolchain/usr/share/OVMF/OVMF_CODE_4M.fd,readonly=on",
+    "-drive",
+    "if=pflash,format=raw,unit=1,file=/workspaces/net/clean-polled-1536/guest/eval-vars.fd",
+    "-kernel",
+    "/workspaces/net/kernel/arch/x86/boot/bzImage",
+    "-append",
+    "earlyprintk=serial,ttyS0,115200,keep console=ttyS0 nokaslr memmap=16M$0x800000000 modelos_net_subnet=4",
+    "-device",
+    "loader,file=/workspaces/models/qwen3-0.6b/hf/tokenizer.json,addr=0x800000000,force-raw=on",
+    "-S"
+  ],
+  "qemu_argv": [
+    "qemu-system-x86_64",
+    "-machine",
+    "q35,accel=kvm",
+    "-cpu",
+    "host,host-phys-bits=on",
+    "-global",
+    "q35-pcihost.pci-hole64-size=128G",
+    "-smp",
+    "8,sockets=1,cores=8,threads=1",
+    "-m",
+    "32768",
+    "-nodefaults",
+    "-display",
+    "none",
+    "-serial",
+    "stdio",
+    "-no-reboot",
+    "-monitor",
+    "none",
+    "-qmp",
+    "unix:/workspaces/net/clean-polled-1536/guest/eval-qmp.sock,server=on,wait=off",
+    "-netdev",
+    "tap,id=eval-net,ifname=mev9d384,script=no,downscript=no,vhost=on",
+    "-device",
+    "virtio-net-pci,netdev=eval-net",
+    "-object",
+    "iothread,id=eval-disk-io",
+    "-drive",
+    "if=none,id=eval-disk,format=raw,cache=none,aio=io_uring,readonly=on,file=/var/tmp/modelos-disk-tier/pack-iq3_s-ed59f920.raw",
+    "-device",
+    "virtio-blk-pci,drive=eval-disk,iothread=eval-disk-io,num-queues=4,queue-size=1024",
+    "-drive",
+    "if=pflash,format=raw,unit=0,file=/workspaces/serve/toolchain/usr/share/OVMF/OVMF_CODE_4M.fd,readonly=on",
+    "-drive",
+    "if=pflash,format=raw,unit=1,file=/workspaces/net/clean-polled-1536/guest/eval-vars.fd",
+    "-kernel",
+    "/workspaces/net/kernel/arch/x86/boot/bzImage",
+    "-append",
+    "earlyprintk=serial,ttyS0,115200,keep console=ttyS0 nokaslr memmap=16M$0x800000000 modelos_net_subnet=4",
+    "-device",
+    "loader,file=/workspaces/models/qwen3-0.6b/hf/tokenizer.json,addr=0x800000000,force-raw=on",
+    "-S"
+  ],
+  "tap": "mev9d384",
+  "loadavg": "6.50 3.81 2.80 5/1478 644053",
+  "pinned_before_boot": true,
+  "vhost_verified": true,
+  "end_ns": 1793869912198649157,
+  "affinities_restored": true,
+  "tap_removed": true
+}

@@ -1,0 +1,19 @@
+{
+  "status": "send_fix_qualified; saturation_blocked",
+  "linux_commit": "7c1f30458e7fe78dfee9458cdc60abce4a489a44",
+  "source_sha256": {
+    "serve/net/net.h": "71c6ea9731deb934d338d722e4b7e8fcf88c4e14714ba0713917c1176c2b6765",
+    "serve/net/src/lib.rs": "9cde1ce1a11cba860ba707696a4ad244b25360f2f63d0ae08de591c2c4734fa0",
+    "serve/net/Cargo.toml": "6cddb313079ba2c657b26a635d42d5ff3f30acdbc1e008060d0863483730db3d",
+    "serve/net/Cargo.lock": "5986020a7d8e145c5c74fe1a0daccbb23178623870882579fd285f3fafbac13f",
+    "serve/net/build.sh": "f0fc78f8b6e179d464589c6e1343a5bac9825707acc518351b823e9081421e91",
+    "serve/net/fixture.c": "97ae184908e667a78f17a3113dc5e210c8c5331c92650e3e4a2460fc6078c3b4",
+    "serve/net/run-fixture.py": "2e15bfc826e065eb5b0203a577ac27337cde7c25c2e93a2534dbc4e35cb7d748",
+    "serve/net/prepare-corpus.py": "d737554c080709f342e38ba54b4cd9bd9c3e7444b9518d2c38fc4df253d49a46",
+    "serve/eval/guest.py": "0fc60f89b4237744ff8b00417a245d575267eb93a8f7182b8b254b7bcdcee4df",
+    "serve/eval/loadgen/main.cc": "b6825a3fa0a41a75d275033bb014c855cf767791d95044816645159204b4e491"
+  },
+  "compiled_generator_sha256": "0d770c9bb9c4c68ca9212522825aadff7e9e1982861ce2154e8a397fef65ef81",
+  "net_stack_sha256": "13194a37c594aa0b3a14415758967202af9ca336a75fdbb268657177f2b131f3",
+  "measurement_notes": "The qualified 512-rps pair and loss test preceded the fixture-only fresh-subnet fix; their exact image identities and original launcher configurations are preserved in each result. The final audit is for the rebuilt deployment fixture. No matched saturation pair is accepted: earlier fixed-address runs exhausted host ephemeral ports; fresh-address runs failed dispatch qualification with concurrent lane activity. Raw failed attempts are evidence of blocking, not claimed saturation limits."
+}
