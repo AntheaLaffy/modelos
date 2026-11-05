@@ -10,6 +10,7 @@ result=dict(pass_=False,diagnostic=True,rows=[],gate_tokens=0,idle=[])
 try:
  os.sched_setaffinity(0,{20,21,22,23})
  from sglang.benchmark import one_batch_server as harness
+ harness.DEFAULT_TIMEOUT=30
  import torch
  assert(torch.ones(2,2)@torch.ones(2,2)).tolist()==[[2.,2.],[2.,2.]]
  sys.path.insert(0,str(REPO/'serve/gpu-l1/production'));from boundary import measure
@@ -25,7 +26,7 @@ try:
    if 'output_text'in row:item['output_text']=row['output_text'][i]if batch>1 else row['output_text']
    cases.setdefault((len(ids),len(tokens),batch),[]).append(item)
  for shape in [(128,128,1),(128,128,16),(128,128,64),(64,1,1),(512,1,1)]:
-  input_len,output_len,batch=shape;group=cases[shape];assert len(group)>=batch and len(group)%batch==0
+  input_len,output_len,batch=shape;result['stage']=f'{input_len}/{output_len} B{batch}';save(job/'progress.json',result);group=cases[shape];assert len(group)>=batch and len(group)%batch==0
   for start in range(0,len(group),batch):
    measure(base,group[start:start+batch],input_len,output_len,job/'gate.jsonl','M1-worker-gate');result['gate_tokens']+=batch*output_len
   for repeat in range(3):

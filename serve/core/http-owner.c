@@ -39,6 +39,9 @@ static struct mos_submission submissions[OWNER_BATCH];
 static unsigned receive_cursor,event_cursor,write_cursor;static u64 next_session;
 static u64 cancellations;
 static u64 max_poll_gap_ns,max_finish_to_post_ns,last_poll_ns,finished_ns;
+/* Newer NICs batch ring publication; old M2 NICs publish inside send.
+ * Keep the stable stream API while accepting either hardware boundary. */
+extern void mos_nic_flush(void) __weak;
 void mos_net_panic(void){panic("owner network invariant");}
 void mos_panic(void){panic("owner core invariant");}
 static void release_request(unsigned id)
@@ -229,6 +232,7 @@ int modelos_serve_worker(unsigned int cpu)
  for(;;){
   if(poll_step()<0||post_step()<0)panic("owner GPU Step failed; buffers quarantined");
   if(mos_net_poll(ktime_get_ns()))panic("owner network poll");
+  if(mos_nic_flush)mos_nic_flush();
   for(unsigned j=0;j<4;j++){
    int index=mos_net_accept();if(index==-EAGAIN)break;if(index<0)panic("owner accept %d",index);
    if(clients[index].used){mos_net_abort(index);continue;}

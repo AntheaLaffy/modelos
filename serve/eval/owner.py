@@ -27,11 +27,14 @@ def execute(job):
      fcntl.flock(guard,fcntl.LOCK_EX)
      save(Path('/workspaces/serve/last-guest.json'),dict(run=str(run),activity='M1 '+mode+' text HTTP and production GPU Op',utc=time.strftime('%Y-%m-%dT%H:%M:%SZ',time.gmtime())))
      with launcher.launch(payload,run/'guest',profile='small',lock_held=True)as vm:
-      base=f'http://{vm.host}:8000';deadline=time.monotonic()+300
+      base=f'http://{vm.host}:8000';deadline=time.monotonic()+90;network_deadline=None
       while True:
        assert vm.poll()is None,'Guest exited'
        text=(run/'guest/eval-boot.log').read_text(errors='replace')
        assert 'Kernel panic'not in text,'Kernel panic; see eval-boot.log'
+       if ('SERVE_READY port=8000'if owner else'TEXT_GATEWAY_READY port=8000')in text:
+        if network_deadline is None:network_deadline=time.monotonic()+15
+        assert time.monotonic()<network_deadline,'Owner started but TCP is not ready'
        try:
         if ('SERVE_READY port=8000'if owner else'TEXT_GATEWAY_READY port=8000')in text and requests.get(base+'/health',timeout=.5).status_code==200:break
        except requests.RequestException:pass
@@ -39,8 +42,14 @@ def execute(job):
       if owner:assert 'owner_http=1 polled_tcp=1 core_lock=0 loopback=0 cpl=0 mm=none'in text,'Wrong owner image'
       assert 'L1_RM_CONTEXT cpl=0 mm=none'in text,'GPU context boundary mismatch'
       vm.verify();save(run/'start.json',dict(base=base,qemu_pids=[vm.pid,*map(int,vm.record['vhost_threads'])],launcher=str(run/'guest/launcher.json')))
+      work_deadline=time.monotonic()+180;log_bytes=(run/'guest/eval-boot.log').stat().st_size
       while client.poll()is None:
-       assert vm.poll()is None,'Guest exited during workload';time.sleep(.1)
+       assert vm.poll()is None,'Guest exited during workload'
+       assert time.monotonic()<work_deadline,'M1 workload deadline exceeded'
+       size=(run/'guest/eval-boot.log').stat().st_size
+       if size!=log_bytes:
+        log_bytes=size;assert 'Kernel panic'not in (run/'guest/eval-boot.log').read_text(errors='replace')[-8192:],'Kernel panic during workload'
+       time.sleep(.1)
       data=json.loads((run/'done.json').read_text());result['variants'].append(dict(mode=mode,**data));save(job/'progress.json',result)
       assert client.returncode==0 and data['pass_'],data.get('error')
    client=None

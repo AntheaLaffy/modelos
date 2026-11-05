@@ -45,7 +45,13 @@ smoltcp/NIC implementation with CONFIG_NET off and no loopback/transport
 connection threads or core_lock. HTTP keep-alive avoids occupying connection
 slots in active-close TIME_WAIT after each request. The boot/RM kernel still
 needs a nonblocking RCU quiescent-state report; M4 removes that dependency.
-The kernel builds, but this owner has no GPU-backed acceptance result yet.
+The first owner startup restored the GPU and entered its loop, but TCP did not
+answer: the newer NIC committed descriptors for explicit batch publication,
+while the released M2 stream stack still called the older send interface. The
+owner now flushes that hardware boundary when available. The kernel builds,
+but this owner has no GPU-backed acceptance result yet. Each round still builds
+a fresh Step from the live batch; captured entry-point templates do not fix
+batch membership, and generic chunking/prefix-cache work remains pending.
 
 Plan-v2 production diagnostics now use the shared launcher: eight pinned
 P-core vCPUs, 32 GiB, tap/vhost-net, default clocks. They are not quiet-host
