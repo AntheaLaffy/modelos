@@ -154,3 +154,10 @@ proved CRC rejection again. Five other rejection cases remain valid. The argumen
 is now forwarded and the migrated test asserts vm.disk is None and that QEMU
 has no virtio-blk device. The r2 metadata row is superseded by repo-merged-cpu-r3;
 raw historical records are unchanged. Do not cite r1/r2 as six valid cases.
+
+Repaired CPU acceptance passed at repo-merged-cpu-r3/done.json (framework
+1a2e6d6; same system kernel 811ce03a): all six rejection cases, including an
+asserted absent virtio-blk device, plus full HTTP/load/move/roles/idle/NMI.
+The earlier loss-r2 full-suite acceptance is marked void, with its valid loss
+observations still retained in the unchanged raw record. r3 is not a repeat of
+that loss experiment. No GPU job was needed for this correction.
