@@ -244,7 +244,9 @@ impl<const TABLES: usize> PageTables<TABLES> {
                     .slot(memory, hw, va + off, true)?
                     .ok_or(Error::Invalid)?;
                 // VER3: PITCH,regular RW/atomic,cached ACE,VID aperture,valid.
-                hw.write(slot, object.location.address + off | 3)?;
+                // PTE VID aperture is0;PDE VID aperture is1. Do not reuse
+                // the directory encoding here (PTE aperture1 means PEER).
+                hw.write(slot, object.location.address + off | 1)?;
             }
             hw.flush()?;
             hw.invalidate(self.root)

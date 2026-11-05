@@ -249,18 +249,20 @@ int m3_gpu_translate(u64 root,u32 tier,u64 va,u64 *physical,u32 *target_tier)
   if(entry&1){
    if(depth<2)return -EINVAL;
    *physical=(entry&0x000ffffffffff000ULL)+(va&((1ULL<<shifts[depth])-1));
-   *target_tier=((entry>>1)&3)==1?1:0;return 0;
+   if(((entry>>1)&3)==1)return -EINVAL;
+   *target_tier=((entry>>1)&3)==0?1:0;return 0;
   }
   if(depth==4){
    if((entry>>1)&3){
     u64 leaf;rc=table_read((entry&0x000fffffffffff00ULL)+((va>>16)&31)*8,(entry>>1)&3,&leaf);if(rc)return rc;
-    if(leaf&1){*physical=(leaf&0x000ffffffffff000ULL)+(va&65535);*target_tier=((leaf>>1)&3)==1?1:0;return 0;}
+    if(leaf&1){if(((leaf>>1)&3)==1)return -EINVAL;*physical=(leaf&0x000ffffffffff000ULL)+(va&65535);*target_tier=((leaf>>1)&3)==0?1:0;return 0;}
    }
    rc=table_read(slot+8,aperture,&entry);if(rc)return rc;
    if(!((entry>>1)&3))return -ENOENT;
    rc=table_read((entry&0x000ffffffffff000ULL)+((va>>12)&511)*8,(entry>>1)&3,&entry);if(rc)return rc;
    if(!(entry&1))return -ENOENT;
-   *physical=(entry&0x000ffffffffff000ULL)+(va&4095);*target_tier=((entry>>1)&3)==1?1:0;return 0;
+   if(((entry>>1)&3)==1)return -EINVAL;
+   *physical=(entry&0x000ffffffffff000ULL)+(va&4095);*target_tier=((entry>>1)&3)==0?1:0;return 0;
   }
   aperture=(entry>>1)&3;if(!aperture)return -ENOENT;table=entry&0x000ffffffffff000ULL;
  }

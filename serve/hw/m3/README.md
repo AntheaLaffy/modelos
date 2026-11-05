@@ -93,6 +93,9 @@ check used the last MMIO invalidate root,which belonged to a BAR context.
 Seed the model root from the actual recorded VAS/control,context-share and
 channel associations instead:the checked model's root is0x40000. No GPU
 address space is inferred from whichever unrelated invalidate ran last.
+VER3 leaf and directory apertures differ:VID is0 in a PTE but1 in a PDE.
+The translator and Rust PTE writer now use their respective encodings;PTE
+aperture1 is peer memory and is rejected by this single-device adapter.
 
 Next:validate runtime VRAM/PTE changes on hardware,then integrate the
 production Image and exact Qwen128/128 B1/B64 serving without RM. Cold QEMU-start-to-first-token and text bytes are pending.
