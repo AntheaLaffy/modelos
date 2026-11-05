@@ -25,7 +25,7 @@ def prepare_corpus(job):
  cfg.update(allow_repeated_prompts=True,diagnostic_repeat_rows=4096,corpus_unique_prompts=len({row['text']for row in rows}))
  save(job/'open-config.json',cfg)
 def execute(job):
- cfg=json.loads((job/'config.json').read_text());result=dict(pass_=False,diagnostic=True,variants=[],output_readback='device BAR diagnostic'if cfg.get('bar_output')else'captured pinned-host DMA',binding_probe=cfg.get('binding_probe',False));client=None
+ cfg=json.loads((job/'config.json').read_text());result=dict(pass_=False,diagnostic=True,variants=[],output_readback='device BAR diagnostic'if cfg.get('bar_output')else'captured pinned-host DMA',binding_probe=cfg.get('binding_probe',False),prefill_gap_us=cfg.get('prefill_gap_us',0));client=None
  try:
   if cfg.get('source_oracle'):
    oracle_module().execute(job,[cfg['owner'],cfg['threaded']])
@@ -46,6 +46,7 @@ def execute(job):
     if cfg.get('binding_probe'):append+=' modelos_generic_binding_probe=1'
     if cfg.get('probe_logits'):append+=f' modelos_generic_probe_logits=0x{cfg["probe_logits"]:x}'
     if cfg.get('probe_words'):append+=' modelos_generic_probe_words='+','.join(f'0x{x:x}'for x in cfg['probe_words'])
+    if cfg.get('prefill_gap_us'):append+=f' modelos_generic_prefill_gap_us={cfg["prefill_gap_us"]}'
     payload=['qemu-system-x86_64','-kernel',str(image/'bzImage'),'-append',append,'-device',f'loader,file={image}/memory.bin,addr={b["data_phys"]},force-raw=on','-device',f'loader,file={b["text_asset"]},addr={b["text_asset_phys"]},force-raw=on']
     with Path('/workspaces/gpu.lock').open('a')as guard:
      fcntl.flock(guard,fcntl.LOCK_EX)
@@ -101,6 +102,7 @@ def submit(args):
   if shapes:assert all(len(s)==3 and min(s)>0 for s in shapes)
   if args.probe_logits is not None:assert args.binding_probe and 0<args.probe_logits<(1<<64)-(1<<32),'Logits VA requires the opt-in binding diagnostic'
   if args.probe_words:assert args.binding_probe and len(args.probe_words)<=16 and all(0<x<(1<<64)-4 and x%4==0 for x in args.probe_words),'GPU word reads require the bounded binding diagnostic'
+  assert 0<=args.prefill_gap_us<=10000,'Diagnostic prefill gap must be bounded'
   if args.text_reference:
    assert not args.source_oracle,'Choose an existing independent reference or acquire one'
    shutil.copyfile(args.text_reference,job/'text-reference.json')
@@ -108,7 +110,7 @@ def submit(args):
    if args.source_oracle_profile=='chunk-b1':assert shapes==[[128,128,1],[512,128,1]],'B1 chunk oracle shape mismatch'
    else:assert args.closed_only and shapes and all(s in[[128,128,24],[128,128,48]]for s in shapes),'B24/B48 oracle needs its closed-only shape gate'
    oracle_module().prepare(job,args.source_oracle_profile)
-  save(job/'config.json',dict(threaded=str(args.control.resolve()),owner=str(args.image.resolve()),revision=revision,closed_shapes=shapes,source_oracle=args.source_oracle,closed_only=args.closed_only,text_reference=str(job/'text-reference.json')if args.text_reference else None,bar_output=args.bar_output,binding_probe=args.binding_probe,probe_logits=args.probe_logits,probe_words=args.probe_words))
+  save(job/'config.json',dict(threaded=str(args.control.resolve()),owner=str(args.image.resolve()),revision=revision,closed_shapes=shapes,source_oracle=args.source_oracle,closed_only=args.closed_only,text_reference=str(job/'text-reference.json')if args.text_reference else None,bar_output=args.bar_output,binding_probe=args.binding_probe,probe_logits=args.probe_logits,probe_words=args.probe_words,prefill_gap_us=args.prefill_gap_us))
   with(job/'job.log').open('w')as log:child=subprocess.Popen([PYTHON,str(source/'serve/eval/owner.py'),'run',str(job)],cwd=source,stdin=subprocess.DEVNULL,stdout=log,stderr=subprocess.STDOUT,start_new_session=True,pass_fds=(guard.fileno(),))
   save(job/'queued.json',dict(pid=child.pid,marker=str(job/'done.json')));print(job/'done.json')
 if __name__=='__main__':
@@ -125,6 +127,7 @@ if __name__=='__main__':
  q.add_argument('--binding-probe',action='store_true',help='Diagnostic only: first-prefill input readback before publication and after all fences')
  q.add_argument('--probe-logits',type=lambda value:int(value,0),metavar='GPU_VA',help='Diagnostic only: source-qualified FP32 logits tensor, inspect returned argmax words')
  q.add_argument('--probe-words',type=lambda value:int(value,0),nargs='+',metavar='GPU_VA',help='Diagnostic only: at most 16 source-qualified GPU words after the first prefill fence')
+ q.add_argument('--prefill-gap-us',type=int,default=0,help='Diagnostic only: bounded gap at the observed model-to-sampler boundary; never a replacement fence')
  q=sub.add_parser('run');q.add_argument('job',type=Path);args=p.parse_args()
  if args.action=='run':raise SystemExit(execute(args.job))
  try:submit(args)

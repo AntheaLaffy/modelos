@@ -24,6 +24,11 @@ static int __init generic_probe_words_arg(char *s)
  return 1;
 }
 __setup("modelos_generic_probe_words=",generic_probe_words_arg);
+static unsigned generic_prefill_gap_us;
+static bool generic_prefill_gap_logged;
+static int __init generic_prefill_gap_arg(char *s)
+{if(kstrtouint(s,0,&generic_prefill_gap_us)||generic_prefill_gap_us>10000)generic_prefill_gap_us=0;return 1;}
+__setup("modelos_generic_prefill_gap_us=",generic_prefill_gap_arg);
 /* Unqualified grouping is opt-in; the original packet sequence is the control. */
 static unsigned generic_launch_mode=1;
 static bool generic_async=true;
@@ -290,7 +295,15 @@ static int generic_poll_program(u32 *out)
  if(status!=NV_OK){pr_err("GENERIC_PROGRAM_FENCE phase=%u prefix=%u tokens=%u batch=%u submission=%u status=%x\n",generic_step.phase,generic_step.program->prefix,generic_step.program->tokens,generic_step.count,generic_step.submission,status);return -EIO;}
  if(!done)return 0;
  const struct generic_program *p=generic_step.program;
- if(++generic_step.submission<p->count){int status=generic_start_submission();return status?status:0;}
+ if(++generic_step.submission<p->count){
+  /* A bounded diagnostic tests whether an observed completion precedes
+   * the last model write. It is not a substitute for a GPU fence. */
+  if(!generic_step.phase&&generic_step.submission==p->sampler_first&&generic_prefill_gap_us){
+   udelay(generic_prefill_gap_us);
+   if(!generic_prefill_gap_logged){pr_info("GENERIC_PREFILL_GAP us=%u bucket=%u boundary=%u\n",generic_prefill_gap_us,p->batch,p->sampler_first);generic_prefill_gap_logged=true;}
+  }
+  int status=generic_start_submission();return status?status:0;
+ }
  if(generic_step.probe)generic_probe_inputs(p,generic_step.count,"post");
  unsigned phase=generic_step.phase,count=generic_step.count;
  u64 start=generic_step.start,prepared=generic_step.prepared,gpu_start=generic_step.gpu_start;

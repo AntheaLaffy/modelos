@@ -141,6 +141,7 @@ excluded. Rates are three-sample medians. Source checkpoints report no rate.
 | Production B24 sampler input checkpoints, no TCP measurement | FP32 logits: zero NaNs; all 48 row argmax values match across two inputs | Source graph gate above |
 | Native B24 returned-index logits, text TCP, opt-in reads | 0/24 NaN words; first is finite -2.0625, equal to that source location | Full stream gate still 0/24 |
 | Native B24 sampler control, text TCP, opt-in reads | 13/15 source words match; two first-CTA staging words differ | Full stream gate still 0/24 |
+| Native B24 reduction layout, text TCP, opt-in reads | Remaining 16/16 stride, division, identity, base-index and flag words match source | Full stream gate still 0/24 |
 
 The independent text oracle uses the release's batch tokenizer, verifies one
 full cohort and requires identical repeated outputs. Its former sequential
@@ -156,12 +157,14 @@ index has -2.0625, also equal to the source at that index. Sampler source/dest
 pointers, sizes, CTA count, grid, program-address word and semaphore match;
 the first reduction staging pair does not. This narrows the fault to sampling
 but has not established its cause. Source CB0 bytes equal the final image
-bytes, so no speculative restoration is added. The next existing word probe
-checks the remaining production reduction strides, division metadata and
-identity/base-index fields, without rebuilding or changing GPU work. It
-writes no GPU data and substitutes no sampling kernel. Production retains
-captured DMA and the unchanged complete independent worker token/text gate.
-Prefix cache and the combined family remain required M1 work.
+bytes, so no speculative restoration is added. The remaining reduction layout
+words also match. One bounded opt-in model-to-sampler gap now tests whether
+the observed model completion precedes its last output writes. The boundary
+comes from recorded publication phases; no kernel or packet is changed and no
+polling deadline is relaxed. A delay is diagnostic, not an acceptable fence
+repair or a retained throughput result. Production retains captured DMA and
+the unchanged complete independent worker token/text gate. Prefix cache and
+the combined family remain required M1 work.
 
 The owner builds a fresh Step from the current batch and selects captured
 entry points for that round. B1 chunked execution passes its text gate; prefix cache, the full batch family and

@@ -55,10 +55,11 @@ def install(root):
       '#define GENERIC_DEFAULT_QUANTUM %d'%quantum,
       'struct generic_slot {unsigned allocation,width;NvU64 offset;unsigned elements;};',
       'struct generic_reset {NvU64 va;unsigned char before[8];};',
-      'struct generic_program {unsigned phase,batch,tokens,first,count,reset_first,resets,patch_first,patches,resident,grouped,prefix;struct generic_slot output,device_output,inputs[GENERIC_ROLES];};',
+      'struct generic_program {unsigned phase,batch,tokens,first,count,reset_first,resets,patch_first,patches,resident,grouped,prefix,sampler_first;struct generic_slot output,device_output,inputs[GENERIC_ROLES];};',
       'struct generic_patch {unsigned submission,write,offset,bytes;};',
       'static const struct generic_slot generic_table='+bind(table)+';']
     resets=[];programs=[];patches=[]
+    launches=json.loads((root/'capture/streams.json').read_text())['launches']
     for p in manifest['programs']:
         prefix=p.get('prefix_lengths')or[0]*p['batch']
         assert len(set(prefix))==1,'A mixed-prefix frame needs a typed per-row program contract'
@@ -72,7 +73,10 @@ def install(root):
             inputs.append(bind(value))
         first=len(resets);resets+=p['resets']
         patch_first=len(patches);patches+=p.get('resident_updates',[])
-        programs.append('{%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%s,%s,{%s}}'%(p['kind']=='decode',p['batch'],p['tokens'],p['first'],p['count'],first,len(p['resets']),patch_first,len(patches)-patch_first,bool(p.get('joined_graph')),bool(p.get('grouped')),prefix[0],bind(p['output']),bind(p.get('device_output',p['output'])),','.join(inputs)))
+        commands=launches[p['first']:p['first']+p['count']]
+        sampler_first=next((i for i,s in enumerate(commands)if s['phase'].endswith('-after')),len(commands))
+        assert all(s['phase'].endswith('-before')for s in commands[:sampler_first])and all(s['phase'].endswith('-after')for s in commands[sampler_first:]),'Noncontiguous model/sampler capture boundary'
+        programs.append('{%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%s,%s,{%s}}'%(p['kind']=='decode',p['batch'],p['tokens'],p['first'],p['count'],first,len(p['resets']),patch_first,len(patches)-patch_first,bool(p.get('joined_graph')),bool(p.get('grouped')),prefix[0],sampler_first,bind(p['output']),bind(p.get('device_output',p['output'])),','.join(inputs)))
     lines+=['static const struct generic_reset generic_resets[]={'+','.join('{%dULL,{%s}}'%(r['va'],','.join(map(str,bytes.fromhex(r['before']))))for r in resets)+'};',
             'static const struct generic_patch generic_patches[]={'+','.join('{%d,%d,%d,%d}'%(p['submission'],p['write'],p['offset'],p['bytes'])for p in patches)+'};',
             'static const struct generic_program generic_programs[]={'+','.join(programs)+'};']
