@@ -260,7 +260,9 @@ def main():
             if after == '0xffff':
                 STOP.parent.mkdir(parents=True, exist_ok=True)
                 STOP.write_text(f'Strata guest: PCI vendor 0xffff after {run}; mode={a.mode}, capture={a.capture}, engine={a.engine_path or "packaged Strata"}; inspect guest.json/config.json for shape and precision; stop GPU work\n')
-            serial=(run/'console.log').read_text(errors='replace') if (run/'console.log').exists() else ''
+                raise RuntimeError('GPU vendor 0xffff; stop and report')
+            serial_path=run/('eval-boot.log' if a.eval_launcher else 'console.log')
+            serial=serial_path.read_text(errors='replace') if serial_path.exists() else ''
             if after=='0x10de' and ('Xid (' in serial or sys.exc_info()[0] is subprocess.TimeoutExpired):
                 # An engine stream fault does not freeze the fleet. QEMU has
                 # exited; queue one stock CUDA check after releasing this run.
@@ -269,7 +271,6 @@ def main():
                 spec=importlib.util.spec_from_file_location('stock_health',Path(__file__).with_name('strata-health.py'))
                 health=importlib.util.module_from_spec(spec);spec.loader.exec_module(health)
                 if not health.run(sys.modules[__name__],a.state):raise RuntimeError('post-fault stock CUDA health failed')
-                raise RuntimeError('GPU vendor 0xffff; stop and report')
             if after != '0x10de':
                 raise RuntimeError(f'unexpected GPU vendor {after}')
 

@@ -41,7 +41,7 @@ try:
   active=subprocess.Popen(['python3',str(code/'strata-guest.py'),'--disk',str(disk),'--model-config',str(model),
    '--memory-mib','32768','--resident-required','--headroom-gib','0.5','--prefill','512',
    '--slots','4','--slot-context','8192','--context','8192','--engine-path',str(state/'annotated-build/strata'),
-   '--capture','--mode','matrix','--length','64','--clients','1','--timeout',str(900 if a.capture_window else 600)]+
+   '--capture','--mode','matrix','--length','64','--clients','1','--timeout',str(1800 if a.window_target=='mtp' else 900 if a.capture_window else 600)]+
    (['--capture-window','--window-target',a.window_target] if a.capture_window else [])+(['--initial-state'] if a.initial_state else [])+(['--eval-launcher',str(a.eval_launcher)] if a.eval_launcher else []),start_new_session=True)
   result=active.wait();active=None
   if result!=75:break
