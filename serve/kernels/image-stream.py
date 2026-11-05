@@ -121,6 +121,54 @@ def graph_completions(image):
     return found
 
 
+def rooted_completions(image,streams,contracts,state_reader,decoder):
+    """Qualify retained descriptors by captured entry points, not pool contents.
+
+    Production CUDA graphs enter through a shaderless QMD with dependency
+    pointers. Follow its original QMD-v5 links (clcec0qmd.h), without changing
+    bytes or building a new graph. Other explicitly uploaded QMDs retain their
+    own release fences. A later, unsubmitted helper in CUDA's retained pool is
+    not a completion fence for this graph merely because its counter changes.
+    """
+    scopes={}
+    def bits(data,hi,lo):return(int.from_bytes(data,'little')>>lo)&((1<<(hi-lo+1))-1)
+    for phase in dict.fromkeys(s['phase']for s in streams if s['phase'].startswith('prompt-')):
+        roots=[];inline=set()
+        for s in streams:
+            if s['phase']!=phase:continue
+            for entry in s['entries']:
+                for _,qmd,address in decoder.find_qmd(bytes.fromhex(entry['bytes']),any_geometry=True):
+                    inline.add(address)
+                    if bits(qmd,1076,1024)==0 and any(bits(qmd,336+i*8,336+i*8)for i in range(2)):
+                        roots.append((address,qmd))
+        after=phase[:-6]+'after'if phase.endswith('-before')else phase.split('-g',1)[0]+'-sampled'
+        state=next(s for s in image['checkpoints']if s['label']==after)
+        reached=set();queue=list(roots)
+        while queue:
+            address,qmd=queue.pop()
+            if address in reached:continue
+            reached.add(address)
+            assert bits(qmd,471,468)==5,('Unsupported linked QMD',hex(address))
+            for i in range(2):
+                if bits(qmd,336+i*8,336+i*8):
+                    child=bits(qmd,415+i*32,384+i*32)<<8
+                    if child not in reached:queue.append((child,state_reader.gpu_bytes(image,state,child,384)))
+        scopes[phase]=(inline,reached,bool(roots))
+    selected=[]
+    for contract in contracts:
+        keep=[]
+        for c in contract['observations']:
+            if c['phase']not in scopes:continue
+            inline,reached,has_root=scopes[c['phase']]
+            assert has_root or contract['qmd']in inline,('Need an observed shaderless graph entry',c['phase'])
+            keep.append(contract['qmd']in inline or contract['qmd']in reached)
+        assert keep and len(set(keep))==1,('Graph scope differs across captured requests',contract)
+        if keep[0]:selected.append(contract)
+    assert selected,'No rooted graph completion contract'
+    print('IMAGE_ROOTED_COMPLETIONS',len(selected),'excluded unsubmitted pool descriptors',len(contracts)-len(selected),flush=True)
+    return selected
+
+
 def compile_streams(run):
     image = json.loads((run / 'image.json').read_text())
     labels=image.get('checkpoint_labels')
@@ -296,10 +344,12 @@ def compile_streams(run):
     # counter value. In particular the production sampler's four reductions
     # publish operand 1 while the observed counter changes from 6 to 10.
     # Qualify those releases across both actual checkpoint pairs as well.
-    known={(c['phase'],c['va'])for contract in contracts for c in contract['observations']}
     from importlib.util import module_from_spec,spec_from_file_location
     spec=spec_from_file_location('completion_state',Path(__file__).with_name('image-state.py'))
     state_reader=module_from_spec(spec);spec.loader.exec_module(state_reader)
+    if image.get('rooted_graph_completions'):
+        contracts=rooted_completions(image,streams,contracts,state_reader,decoder)
+    known={(c['phase'],c['va'])for contract in contracts for c in contract['observations']}
     for phase in dict.fromkeys(s['phase']for s in streams if s['phase'].startswith('prompt-')):
         releases={g['va']for s in streams if s['phase']==phase for g in s['gpu_completions']}
         for address in sorted(releases):

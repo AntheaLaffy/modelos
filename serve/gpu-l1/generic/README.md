@@ -210,6 +210,14 @@ Unknown snapshot coverage remains fully mutable. The runtime preserves the
 existing GPU-counter ownership exclusions and completion checks. Typed request
 inputs are written after plan activation, before publication.
 
+Completion candidates in retained QMD pools must belong to the submitted
+entry. Family compilation follows the original QMD-v5 dependency pointers
+from captured shaderless graph roots and keeps their observed release fields,
+as well as releases from explicitly uploaded QMDs. Scope must agree across
+both worker captures. It rejects an unsupported graph entry rather than
+guessing which retained descriptor executes. This does not generate packets
+or change QMDs, kernels, dependency links or runtime polling deadlines.
+
 Observer-only host imports are identified by their recorded auxiliary ownership:
 auxiliary 1 belongs to the checkpoint observer, while auxiliary 2 belongs to
 builder preparation of production graphs. The observer's private DMA staging

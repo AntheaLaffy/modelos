@@ -22,6 +22,7 @@ def view(image,dest,captures):
         for suffix in ['before','after','sampled']:
             labels[c['label']+'-'+suffix]=phase+('-sampled'if suffix=='sampled'else'-g0-'+suffix)
     selected=dict(image,checkpoint_labels=labels)
+    selected['rooted_graph_completions']=True
     selected['checkpoints']=[dict(s,label=labels[s['label']])for s in image['checkpoints']if s['label']in labels]
     assert len(selected['checkpoints'])==6,'Incomplete paired program checkpoints'
     (dest/'image.json').write_text(json.dumps(selected))
