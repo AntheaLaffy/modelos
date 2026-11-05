@@ -114,6 +114,12 @@ does not establish CPU ownership or justify overwriting fresh GPU outputs.
 The candidate now ignores kind7 observations and retains initial RAM,
 observed CPU stores and invariant pre-consumer DMA inputs. Whether that
 recording error caused the GR fault remains to be tested.
+Removing those unmap restores still left the complete replay at144 replies
+with fault-buffer0 PUT1. The native producer now observes VRAM pages around
+the failing instance and PDB at boundaries129–131, before and after its first
+GR allocation. These kind30/31 records are inspection only; neither compiler
+nor replay writes them back. Native conformance is checked before calling a
+zero PRAMIN entry a missing GPU mapping.
 
 Class0xce97 consumed its request (TX head/tail173) but did not reply; neither
 mapped CPU stores nor an invalidate fence resolved it. Omitting its internal
