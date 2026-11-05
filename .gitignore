@@ -14,6 +14,17 @@ venv/
 __pycache__/
 *.py[cod]
 *.sock
+target/
+.ruff_cache/
+.pytest_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+.env
+.env.*
+!.env.example
+/core
+/core.[0-9]*
 
 # Kernel/compiler outputs, not source configs or patch files.
 *.o
@@ -53,6 +64,8 @@ modules.order
 *.tar.*
 *.zip
 *.run
+*.nsys-rep
+*.ncu-rep
 
 # Host/editor residue. Evidence logs, JSON and TSV are deliberately trackable.
 .DS_Store

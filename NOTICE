@@ -1,0 +1,30 @@
+ModelOS license boundaries
+
+The root MIT license applies to original ModelOS contributions except where
+a file carries another license. It does not replace third-party notices or
+grant rights to model weights, firmware, captured closed kernels or forks.
+
+* serve/core and serve/cpu-text declare MIT in their Cargo manifests; original
+  MIT-tagged C/Rust/Python adapters retain that license.
+* GPL-2.0 / GPL-2.0-only tagged kernel integration and kexec code retain their
+  original terms. Linux and derived patches remain subject to the Linux
+  source tree's licensing; combining an MIT adapter into that kernel does
+  not make the resulting kernel MIT. GPL text: LICENSES/GPL-2.0.txt.
+* The open NVIDIA fork retains its own per-file MIT/GPL notices. It is a
+  separate source dependency, not relicensed by this repository.
+* Copied SGLang, FlashInfer, Torch and Triton sources retain their headers
+  and package notices under serve/kernels/upstream/LICENSE.*. That directory
+  also retains vendor cuBLAS/CUTLASS-DSL terms; their presence is not an
+  assertion that vendor binary assets are open source or redistributable.
+* Hugging Face tokenizers and WABT used by the CPU text build retain their
+  Apache-2.0 notices, including generated runtime attribution. Apache text:
+  LICENSES/Apache-2.0.txt. Cargo.lock records the Rust dependency versions.
+* DPS, AlpinDale, Strata, ggml and other downloaded/build-time dependencies
+  retain their upstream licenses and attribution. Their source/asset pins
+  and limits are recorded in their owning guides/manifests.
+
+Two cited queue-poll cubins already tracked in the repository were preserved
+under results/archive/experiments/gpu-kexec/runs/queue-poll/artifacts. Their
+build metadata identifies selected-DPS compilation; the repo lane has not
+certified redistribution rights or silently removed the cited evidence.
+See docs/maintenance/security-license-scan.json and the coordinator report.
