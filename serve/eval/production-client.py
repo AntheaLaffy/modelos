@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Isolate native-library failures; use one upstream client for production APIs."""
-import json,os,subprocess,sys,time,traceback
+import json,math,os,subprocess,sys,time,traceback
 import requests
 from pathlib import Path
 HERE=Path(__file__).resolve().parent;REPO=HERE.parents[1]
@@ -37,9 +37,10 @@ try:
   save(job/'client-progress.json',result)
  # Independent original production endpoint vectors. The same rule is used
  # for every engine, with no response-based selection of a stable subset.
+ reference_cases=max(256,math.ceil(cfg.get('open_rate',32)*max(cfg.get('open_duration',2),cfg.get('warmup_duration',5))*1.2)+32)
  with(job/'reference-corpus.jsonl').open('w')as dest:
   for shape in ['128/128','64/1','512/1','1024/1']:
-   cases=pools[shape][:cfg.get('reference_cases',256)];input_len,output_len=map(int,shape.split('/'))
+   cases=pools[shape][:reference_cases];input_len,output_len=map(int,shape.split('/'))
    for start in range(0,len(cases),64):
     group=cases[start:start+64];row,outputs=measure(base,group,input_len,output_len,job/'reference-harness.jsonl','original-worker-reference',**options)
     for c,tokens,text in zip(group,outputs,row['output_texts']):
