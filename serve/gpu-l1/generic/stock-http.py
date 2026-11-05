@@ -9,11 +9,13 @@ sys.path.insert(0,str(REPO/'serve/kernels'));sys.path.insert(0,str(HERE.parent/'
 from image_platform import OVMF_CODE,OVMF_VARS,REFERENCE_KERNEL,TMP
 from guest import DEVICES,STOP,devices,mark_guest,stop_gpu
 from boundary import measure
-from qemu_net import qemu_environment
+sys.path.insert(0,str(REPO))
+from serve.eval.guest import launch
 
 def main():
     p=argparse.ArgumentParser();p.add_argument('--corpus',type=Path,required=True);p.add_argument('--output',type=Path,required=True)
     p.add_argument('--linux-image',type=Path,help='Build a new native image from the very same live graphs used by the Linux control');p.add_argument('--config',type=Path);p.add_argument('--reference-cache',type=Path);p.add_argument('--text-reference',type=Path);p.add_argument('--account-reference',type=Path,help='One accounting request per required profile, using qualified stock text references');p.add_argument('--benchmark-batches',nargs='+',type=int,choices=[1,4,16,32,64],default=[1,4,16,32,64]);p.add_argument('--benchmark-shape',choices=['128/128','ledger'],default='ledger')
+    p.add_argument('--benchmark-repeats',type=int,default=5);p.add_argument('--linux-only',action='store_true',help='Keep the paired native run in the caller so GPU reservations can be released')
     p.add_argument('--reuse-native-image',action='store_true',help='Fresh live Linux graphs from the same profile; reuse an immutable native image and omit GPU snapshots')
     p.add_argument('--preserve-observer-dma',action='store_true',help='Ablate control preparation: retain original recorder CUDA DMA setup and calls, omitting snapshot bytes')
     p.add_argument('--tail-config',type=Path,help='Open-loop SGLang-client tail experiment instead of closed-loop throughput')
@@ -74,6 +76,7 @@ def main():
     shutil.copyfile(OVMF_VARS,run/'vars.fd')
     with socket.socket()as sock:sock.bind(('127.0.0.1',0));port=sock.getsockname()[1]
     with socket.socket()as sock:sock.bind(('127.0.0.1',0));http_port=sock.getsockname()[1]
+    port=7373 if a.linux_image else 8000;http_port=8001
     qmp=run/'qmp.sock';cmd=['qemu-system-x86_64','-machine','q35,accel=kvm','-cpu','host,host-phys-bits=on','-global','q35-pcihost.pci-hole64-size=128G','-smp','4','-m','24576','-nodefaults','-display','none','-serial','stdio','-no-reboot','-monitor','none','-qmp',f'unix:{qmp},server=on,wait=off','-kernel',str(REFERENCE_KERNEL),'-initrd',str(run/'init.cpio.gz'),'-append','console=ttyS0 panic=-1 efi=noruntime','-netdev',f'user,id=n,hostfwd=tcp:127.0.0.1:{port}-:8000','-device','virtio-net-pci,netdev=n','-virtfs','local,path=/workspaces/build/perf/root,mount_tag=perfroot,security_model=none,readonly=on','-virtfs','local,path=/workspaces,mount_tag=workspace,security_model=none','-virtfs',f'local,path={run},mount_tag=perflocal,security_model=none','-drive',f'if=pflash,format=raw,unit=0,file={OVMF_CODE},readonly=on','-drive',f'if=pflash,format=raw,unit=1,file={run}/vars.fd']
     for device in DEVICES:cmd+=['-device','vfio-pci,host='+device]
     if a.linux_image:
@@ -85,9 +88,10 @@ def main():
     try:
         with (run/'boot.log').open('wb')as log:
             mark_guest(run,'stock Linux production capture/control; batches '+str(a.benchmark_batches)+'; shape '+a.benchmark_shape)
-            vm=subprocess.Popen(cmd,stdin=subprocess.DEVNULL,stdout=log,stderr=subprocess.STDOUT,env=qemu_environment(run))
+            vm=launch(cmd,run,profile='small',lock_held=True)
+            result['launcher']=str(run/'launcher.json')
             vendor_watch_after=time.monotonic()+30
-            url='http://127.0.0.1:'+str(port);deadline=time.monotonic()+(7200 if a.linux_image else 1800)
+            url='http://'+vm.host+':'+str(port);deadline=time.monotonic()+(7200 if a.linux_image else 1800)
             while True:
                 assert vm.poll()is None,'Stock SGLang guest exited'
                 if time.monotonic()>=vendor_watch_after and devices()[DEVICES[0]]['vendor']=='0xffff':stop_gpu(run,'stock Linux capture/readiness');raise RuntimeError('GPU config vendor 0xffff')
@@ -99,6 +103,7 @@ def main():
                     except requests.RequestException:pass
                 assert time.monotonic()<deadline,'Stock SGLang readiness timeout'
                 time.sleep(1)
+            vm.verify()
             if a.linux_image:
                 if a.reuse_native_image:
                     expected=json.loads(a.reference_cache.read_text());observed=json.loads((run/'reference-cache.json').read_text())
@@ -118,7 +123,7 @@ def main():
                     assert not(run/'linux-stopped.json').exists(),(run/'linux-stopped.json').read_text()
                     assert time.monotonic()<deadline,'Linux Rust control readiness timeout'
                     time.sleep(.1)
-                benchmark=[sys.executable,str(HERE.parent/'production/run.py'),'--root',str(a.linux_image.resolve()),'--linux-endpoint',str(port),'--batches',*map(str,a.benchmark_batches),'--shape',a.benchmark_shape,'--gate-shape','--repeats','3']
+                benchmark=[sys.executable,str(HERE.parent/'production/run.py'),'--root',str(a.linux_image.resolve()),'--linux-endpoint',str(port),'--batches',*map(str,a.benchmark_batches),'--shape',a.benchmark_shape,'--gate-shape','--repeats',str(a.benchmark_repeats)]
                 if a.tail_config:benchmark+=['--tail-config',str(a.tail_config.resolve()),'--tail-reference',str(run/'tail-reference.json')]
                 if a.text_reference:benchmark+=['--text-reference',str(a.text_reference.resolve())]
                 if os.environ.get('MODELOS_TEXT_RUNTIME'):benchmark+=['--text-http-endpoint',str(http_port)]
@@ -172,18 +177,16 @@ def main():
     finally:
         if vm is not None:
             if vm.poll()is None:
-                spec=importlib.util.spec_from_file_location('native_guest',REPO/'serve/kernels/native-guest.py');helper=importlib.util.module_from_spec(spec);spec.loader.exec_module(helper)
-                try:helper.quit_guest(qmp)
-                except Exception:vm.kill()
+                vm.close()
             vm.wait(timeout=30)
         result['after']=devices()
         if result['after'][DEVICES[0]]['vendor']=='0xffff':stop_gpu(run,'stock Linux production capture/control')
         result['pass_']=result['pass_']and before==result['after']
         (run/'result.json').write_text(json.dumps(result,indent=2)+'\n')
-    if a.linux_image and result['pass_']:
+    if a.linux_image and result['pass_'] and not a.linux_only:
         # The Linux compiler guest has exited. Measure its exact native image
         # before releasing this one GPU reservation; no second job is queued.
-        native=[sys.executable,str(HERE.parent/'production/run.py'),'--root',str(a.linux_image.resolve()),'--batches',*map(str,a.benchmark_batches),'--shape',a.benchmark_shape,'--gate-shape','--repeats','3']
+        native=[sys.executable,str(HERE.parent/'production/run.py'),'--root',str(a.linux_image.resolve()),'--batches',*map(str,a.benchmark_batches),'--shape',a.benchmark_shape,'--gate-shape','--repeats',str(a.benchmark_repeats)]
         if a.tail_config:native+=['--tail-config',str(a.tail_config.resolve()),'--tail-reference',str(run/'tail-reference.json')]
         if a.text_reference:native+=['--text-reference',str(a.text_reference.resolve())]
         result['native_pair_pass']=subprocess.run(native).returncode==0

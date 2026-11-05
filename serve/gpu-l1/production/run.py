@@ -11,6 +11,7 @@ from aiohttp import web
 p=argparse.ArgumentParser();p.add_argument('--root',type=Path,default=Path('/workspaces/serve/current-image'));p.add_argument('--launch',choices=['wfi','profile','chain','cached'],default='wfi');p.add_argument('--command-memory',choices=['system','vram'],default='system');p.add_argument('--metadata',choices=['system','vram','copy'],default='system');p.add_argument('--gpu-timestamps',action='store_true');p.add_argument('--shape',choices=['128/128','64/1','512/1','1024/1','4096/1','both','prefill','ledger'],default='128/128');p.add_argument('--batch',type=int,choices=[1,4,16,32,64]);p.add_argument('--batches',nargs='+',type=int,choices=[1,4,16,32,64]);p.add_argument('--repeats',type=int,default=5);p.add_argument('--composed-control',action='store_true',help='Explicitly select the retired composed provider as a control');p.add_argument('--gate-shape',action='store_true',help='Qualify only the requested input/output shape; report the scoped token count');p.add_argument('--linux-endpoint',type=int,help='Already running same-Rust Linux control TCP port; caller owns its guest');p.add_argument('--text-reference',type=Path,help='Worker references containing exact-length text prompts; include server tokenization/detokenization');p.add_argument('--accounting',action='store_true',help='One timed accounting request after throughput; supported image only');p.add_argument('--owner-tcp',action='store_true',help='ModelOS TCP and Rust scheduling on the same CPL-0 owner');p.add_argument('--bar-output-control',action='store_true',help='Control only: read the sampled GPU slot instead of captured pinned-host DMA');p.add_argument('--launch-control',choices=['original','resident','grouped'],help='Control only: compare replay/reset/publication policies with identical GPU bytes')
 p.add_argument('--restore-policy',choices=['original','largest-pages','reverse','pitch','compress','single-tenant'],default='original',help='Control only: change one RM restoration policy, retaining captured GPU bytes and VAs')
 p.add_argument('--native-text-gateway',action='store_true',help='Direct guest HTTP/SSE with the production CPU text component')
+p.add_argument('--guest-host',default='10.0.2.15',help='Direct guest TCP address supplied by the frozen launcher')
 p.add_argument('--text-http-endpoint',type=int,help='Host-forwarded HTTP port for the same-component Linux gateway')
 p.add_argument('--tail-config',type=Path,help='Open-loop SGLang streaming-client tails; skip closed-loop throughput rows')
 p.add_argument('--tail-reference',type=Path,help='Independent cross-bucket ShareGPT worker reference for this tail pair')
@@ -18,7 +19,8 @@ a=p.parse_args()
 input_len,output_len=map(int,('128/128' if a.shape in ('both','prefill','ledger') else a.shape).split('/'))
 repo=Path(__file__).resolve().parents[3]
 sys.path.insert(0,str(repo/'serve/kernels'));from guest import DEVICES,STOP,devices,mark_guest,stop_gpu
-from qemu_net import qemu_environment
+sys.path.insert(0,str(repo))
+from serve.eval.guest import launch,client_affinity
 from image_platform import OVMF_CODE,OVMF_VARS
 sys.path.insert(0,str(repo/'serve/gpu-l1/throughput'));import protocol
 gateway_spec=importlib.util.spec_from_file_location('production_gateway',Path(__file__).with_name('gateway.py'));gateway=importlib.util.module_from_spec(gateway_spec);gateway_spec.loader.exec_module(gateway)
@@ -43,6 +45,7 @@ with socket.socket() as s:s.bind(('127.0.0.1',0));port=a.linux_endpoint or s.get
 with socket.socket() as s:s.bind(('127.0.0.1',0));text_port=a.text_http_endpoint or s.getsockname()[1]
 if a.native_text_gateway and (not generic or not a.text_reference or a.owner_tcp):p.error('The direct text gateway requires a generic text image with threaded Rust transport')
 if a.native_text_gateway and a.linux_endpoint and not a.text_http_endpoint:p.error('The Linux text gateway needs --text-http-endpoint')
+port=a.linux_endpoint or 7373;text_port=a.text_http_endpoint or 8000
 qmp=run/'qmp.sock';cmd=['qemu-system-x86_64','-machine','q35,accel=kvm','-cpu','host,host-phys-bits=on','-global','q35-pcihost.pci-hole64-size=128G','-smp','4','-m','24576','-nodefaults','-display','none','-serial','stdio','-no-reboot','-monitor','none','-qmp',f'unix:{qmp},server=on,wait=off','-kernel',str(a.root/'bzImage' if generic and (a.root/'bzImage').exists() else a.root/'native/arch/x86/boot/bzImage'),'-append','console=ttyS0,115200 earlyprintk=serial,ttyS0,115200 keep_bootcon printk.time=1 panic=-1 efi=noruntime ip=10.0.2.15::10.0.2.2:255.255.255.0:modelos:eth0:off '+f'memmap={b["reserved_bytes"]//1024}K$0x100000000','-drive',f'if=pflash,format=raw,unit=0,file={OVMF_CODE},readonly=on','-drive',f'if=pflash,format=raw,unit=1,file={run}/vars.fd','-device',f'loader,file={b["snapshot"]}/memory.bin,addr={b["data_phys"]},force-raw=on',*(['-device',f'loader,file={a.root}/modules.bin,addr={b["modules_phys"]},force-raw=on']if not generic else[]),'-netdev',f'user,id=n,hostfwd=tcp:127.0.0.1:{port}-:7373','-device','virtio-net-pci,netdev=n']
 if a.native_text_gateway and not a.linux_endpoint:
  cmd[cmd.index('-netdev')+1]+=f',hostfwd=tcp:127.0.0.1:{text_port}-:8000'
@@ -71,12 +74,12 @@ if a.linux_endpoint:result['command']=None;result['linux_endpoint']=port
 if a.text_reference:result['boundary']='SGLang one_batch_server HTTP/SSE TCP client with text -> gateway tokenizer/detokenizer -> guest TCP -> Rust Image/Instance/Request -> captured tuned SGLang kernels; warm engine; cold image restore excluded'
 if a.native_text_gateway:result['boundary']='SGLang one_batch_server HTTP/SSE TCP text client -> guest production tokenizer/detokenizer and HTTP/SSE -> loopback TCP -> Rust Image/Instance/Request -> captured tuned SGLang kernels; warm engine; cold image restore excluded'
 async def control(op):
- r,w=await asyncio.open_connection('127.0.0.1',port);w.write(HEADER.pack(MAGIC,op,99999,0));await w.drain();h=HEADER.unpack(await r.readexactly(16))
+ r,w=await asyncio.open_connection(a.guest_host,port);w.write(HEADER.pack(MAGIC,op,99999,0));await w.drain();h=HEADER.unpack(await r.readexactly(16))
  if op==3:out=dict(zip(['live','arena_bytes','admitted','released','peak','user_tasks','steps','prefix_hits','prefix_publishes','prefix_skipped'],struct.unpack('<10Q',await r.readexactly(80))))
  else:assert h==(MAGIC,17,99999,0),h;out={}
  w.close();await w.wait_closed();return out
 async def profile_control(op,arg=0):
- r,w=await asyncio.open_connection('127.0.0.1',port);w.write(HEADER.pack(MAGIC,op,99998,arg));await w.drain();h=HEADER.unpack(await r.readexactly(16))
+ r,w=await asyncio.open_connection(a.guest_host,port);w.write(HEADER.pack(MAGIC,op,99998,arg));await w.drain();h=HEADER.unpack(await r.readexactly(16))
  if op==7:
   assert h==(MAGIC,18,99998,16),h
   keys=['version','prefill_calls','decode_calls','prefill_ns','decode_ns','input_copy_ns','output_copy_ns','launch_ns','gpu_span_ns','gpu_valid_calls','core_ns','tcp_ns','nic_ns','nic_available','prefill_gpu_ns','decode_gpu_ns']
@@ -84,7 +87,7 @@ async def profile_control(op,arg=0):
  else:assert h==(MAGIC,17,99998,0),h;out={}
  w.close();await w.wait_closed();return out
 async def linux_io_mode(mode):
- r,w=await asyncio.open_connection('127.0.0.1',port);w.write(HEADER.pack(MAGIC,10,99997,mode));await w.drain();h=HEADER.unpack(await r.readexactly(16));assert h[:3]==(MAGIC,17,99997),h
+ r,w=await asyncio.open_connection(a.guest_host,port);w.write(HEADER.pack(MAGIC,10,99997,mode));await w.drain();h=HEADER.unpack(await r.readexactly(16));assert h[:3]==(MAGIC,17,99997),h
  w.close();await w.wait_closed();return h[3]
 async def benchmark(batch):
  batch_result={};assert batch<=b['batch_size'];checks=[]
@@ -106,9 +109,9 @@ async def benchmark(batch):
   cases=[c for c in cases if (len(c['input_ids']),len(c['output_ids'])) in shapes]
  long=next(c for c in cases if len(c['input_ids'])==input_len and len(c['output_ids'])==output_len)
  if a.native_text_gateway:
-  api=dict(completed=[],accounting=dict(tokenize_ns=0,detokenize_ns=0,envelope_ns=0,requests=0));app=None;protocol.BASE_URL='http://127.0.0.1:'+str(text_port)
+  api=dict(completed=[],accounting=dict(tokenize_ns=0,detokenize_ns=0,envelope_ns=0,requests=0));app=None;protocol.BASE_URL='http://'+a.guest_host+':'+str(text_port)
  else:
-  api=application('127.0.0.1',port,batch,continuous=b.get('admission')=='continuous',tokenizer=tokenizer,atomic_batch=b.get('atomic_batch_admission',False));app=web.AppRunner(api);await app.setup();site=web.TCPSite(app,'127.0.0.1',0);await site.start();protocol.BASE_URL='http://127.0.0.1:'+str(site._server.sockets[0].getsockname()[1])
+  api=application(a.guest_host,port,batch,continuous=b.get('admission')=='continuous',tokenizer=tokenizer,atomic_batch=b.get('atomic_batch_admission',False));app=web.AppRunner(api);await app.setup();site=web.TCPSite(app,'127.0.0.1',0);await site.start();protocol.BASE_URL='http://127.0.0.1:'+str(site._server.sockets[0].getsockname()[1])
  try:
   from sglang.benchmark import one_batch_server as harness
   from types import SimpleNamespace
@@ -212,11 +215,11 @@ async def benchmark(batch):
    result['qualification_stage']='continuous HTTP B'+str(batch)
    if batch>1 and b.get('admission')=='continuous':
     from continuous import check
-    batch_result['continuous_http']=await check(application,'127.0.0.1',port,functional,batch,base_url=protocol.BASE_URL)
+    batch_result['continuous_http']=await check(application,a.guest_host,port,functional,batch,base_url=protocol.BASE_URL)
    result['qualification_stage']='cancellation B'+str(batch)
    if batch>1:
     from bench import binary
-    cancelled=await asyncio.gather(*(binary(port,c['input_ids'],128,90000+i,4 if i==0 else 0) for i,c in enumerate(functional[:batch])))
+    cancelled=await asyncio.gather(*(binary(port,c['input_ids'],128,90000+i,4 if i==0 else 0,host=a.guest_host) for i,c in enumerate(functional[:batch])))
     batch_result['cancellation']=cancelled
     for i,r in enumerate(cancelled):
      assert r['output_ids']==functional[i]['output_ids'][:len(r['output_ids'])],('cancel-isolation',i,[(j,x,functional[i]['output_ids'][j])for j,x in enumerate(r['output_ids'])if x!=functional[i]['output_ids'][j]][:8])
@@ -238,7 +241,7 @@ async def suite():
   try:
    async def idle_account(operation):
     import requests
-    url='http://127.0.0.1:'+str(text_port)
+    url='http://'+a.guest_host+':'+str(text_port)
     def get(path):
      response=requests.get(url+path,timeout=30);response.raise_for_status();return response.json()
     if operation=='host-touch':
@@ -248,7 +251,7 @@ async def suite():
     assert operation=='end'
     counters=await profile_control(7);await profile_control(8,0)
     counters['gateway']=await asyncio.to_thread(get,'/modelos_gateway_profile?op=0');return counters
-   result['tails']=await tail_run('http://127.0.0.1:'+str(text_port),a.tail_reference,a.tail_config,run,health,idle_account)
+   result['tails']=await tail_run('http://'+a.guest_host+':'+str(text_port),a.tail_reference,a.tail_config,run,health,idle_account)
    result['gate_tokens']=result['tails']['gate_tokens'];result['tail_token_gate_pass']=result['tails']['token_gate_pass']
   finally:
    for _ in range(100):
@@ -270,14 +273,16 @@ async def suite():
  finally:
   final_stats=await control(3);result['stats']=final_stats
   if final_stats['live']==0:await control(4)
-boot=run/'boot.log'
+boot=run/'eval-boot.log'
 try:
  if a.linux_endpoint:
-  asyncio.run(suite());result['pass']=True
+  with client_affinity():asyncio.run(suite())
+  result['pass']=True
  else:
   with boot.open('wb') as f:
    mark_guest(run,'ModelOS production text TCP; policy '+a.restore_policy+'; batches '+str(a.batches or[a.batch or b['batch_size']])+'; shape '+a.shape+'; gateway '+result['gateway_placement'])
-   vm=subprocess.Popen(cmd,stdin=subprocess.DEVNULL,stdout=f,stderr=subprocess.STDOUT,env=qemu_environment(run))
+   vm=launch(cmd,run,profile='small',lock_held=True)
+   result['command']=vm.args;result['launcher']=str(run/'launcher.json')
    try:
     deadline=time.monotonic()+max(300,120*((b["reserved_bytes"]+(1<<30)-1)//(1<<30)))
     while time.monotonic()<deadline and vm.poll() is None:
@@ -288,11 +293,12 @@ try:
      if rejected and int(rejected[1],16):raise RuntimeError(('image restore rejected',a.restore_policy,rejected[1]))
      time.sleep(.2)
     assert 'SERVE_READY port=7373' in text and 'MODEL_OBJECTS ready=1 rust=1' in text,'service not ready'
-    asyncio.run(suite());result['pass']=True
+    vm.verify()
+    with vm.client_affinity():asyncio.run(suite())
+    result['pass']=True
    finally:
     if vm.poll() is None:
-     try:helper.quit_guest(qmp)
-     except Exception:vm.kill()
+     vm.close()
     result['qemu_exit']=vm.wait(timeout=20)
 except BaseException as e:
  import traceback

@@ -7,8 +7,8 @@ from aiohttp import web
 import protocol
 from gateway import application,HEADER,MAGIC
 ROOT=Path('/workspaces/repository')
-async def binary(port,ids,budget,rid,cancel=0):
- r,w=await asyncio.open_connection('127.0.0.1',port);w.write(HEADER.pack(MAGIC,1,rid,len(ids))+struct.pack('<I',budget)+struct.pack('<%dI'%len(ids),*ids));await w.drain();tokens=[];terminal=False
+async def binary(port,ids,budget,rid,cancel=0,host='127.0.0.1'):
+ r,w=await asyncio.open_connection(host,port);w.write(HEADER.pack(MAGIC,1,rid,len(ids))+struct.pack('<I',budget)+struct.pack('<%dI'%len(ids),*ids));await w.drain();tokens=[];terminal=False
  try:
   while True:
    magic,op,reply,arg=HEADER.unpack(await r.readexactly(16));assert magic==MAGIC and reply==rid
