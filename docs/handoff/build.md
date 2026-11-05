@@ -28,3 +28,13 @@
 - Default source is now `/var/tmp/modelos-sources/linux`, acquired from the one `serve/sources.env` pin, not a lane worktree. `--linux-source` / `MODELOS_LINUX_SOURCE` selects an explicit clean matching checkout. Private development trees can therefore be removed after push.
 - Success metadata now includes `oracle`, `oracle_provenance`, `loadgen`, `gate_library` plus immutable disk path/hash. The prepared independent oracle lacks worker/configuration commit hashes; these are explicitly null/missing and diagnostic, never fabricated as final-table provenance.
 - Coordinator Target OS changes through quotes 108–110 were merged from `origin/main`: ModelOS boots directly with Linux-source early boot code; native GPU program construction is M6 after this merge. The current captured-program service remains an interim implementation and must be described as such.
+
+## First system publication checks
+
+Default `./modelos build` now passes from the canonical source cache; unit passes
+29 core + 3 hardware-memory tests and all three 69-request protocol checks;
+CPU passes 1,024 exact IDs/text plus eight idle/NMI cores. The protected quote,
+design and plan files match the coordinator's `origin/main` byte for byte.
+Repo still needs to format its inherited `tools/host_client.py` and
+`tools/test_system.py` (Ruff check passes; format --check identifies these two).
+The root dispatcher is formatted. No repo-owned test code was edited by trim.
