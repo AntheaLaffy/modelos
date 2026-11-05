@@ -28,6 +28,11 @@ fi
 flags=$(sh "$nv/kernel-open/conftest.sh" clang x86_64 "$src" "$out" build_cflags)
 flags+=" -I$out/drivers/modelos-nvidia -I$nv/kernel-open"
 "$src/scripts/config" --file "$out/.config" --set-val NR_CPUS 20
+if [ "${MODELOS_OWNER_HTTP:-0}" = 1 ];then
+ "$src/scripts/config" --file "$out/.config" -d NET -d VIRTIO_NET -e MODELOS_POLL_NET -e MODELOS_SERVE
+else
+ "$src/scripts/config" --file "$out/.config" -e NET -e INET -e NETDEVICES -e NET_CORE -e VIRTIO_NET -d MODELOS_POLL_NET -e MODELOS_SERVE
+fi
 make -C "$src" O="$out" LLVM=1 olddefconfig
 make -C "$src" O="$out" LLVM=1 -j4 IGNORE_CC_MISMATCH=1 NV_CFLAGS_FROM_CONFTEST="$flags" bzImage vmlinux
 cp "$out/arch/x86/boot/bzImage" "$root/bzImage"

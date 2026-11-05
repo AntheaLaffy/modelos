@@ -1,0 +1,77 @@
+#!/usr/bin/env python3
+"""Queue the M1 direct owner and threaded control at the frozen text boundary."""
+import argparse,fcntl,importlib.util,json,os,shutil,subprocess,time,traceback
+from pathlib import Path
+import requests
+HERE=Path(__file__).resolve().parent;REPO=HERE.parents[1];PYTHON='/workspaces/venvs/perf-sglang/bin/python'
+spec=importlib.util.spec_from_file_location('shared_guest',HERE/'guest.py');launcher=importlib.util.module_from_spec(spec);spec.loader.exec_module(launcher)
+def save(path,row):
+ tmp=path.with_suffix('.next');tmp.write_text(json.dumps(row,indent=2)+'\n');tmp.replace(path)
+def execute(job):
+ cfg=json.loads((job/'config.json').read_text());result=dict(pass_=False,diagnostic=True,variants=[]);client=None
+ try:
+  for mode in ['threaded','owner']:
+   image=Path(cfg[mode]);run=job/mode;run.mkdir();owner=mode=='owner';b=json.loads((image/'binding.json').read_text())
+   save(run/'config.json',dict(image=str(image),owner=owner,idle_samples=5,open_config=str(job/'open-config.json'),loadgen=str(job/'loadgen')))
+   (run/'tmp').mkdir();(run/'home').mkdir()
+   env=dict(os.environ,TMPDIR=str(run/'tmp'),HOME=str(run/'home'),HF_HUB_OFFLINE='1',TRANSFORMERS_OFFLINE='1',TOKENIZERS_PARALLELISM='false');libs=Path(PYTHON).parents[1]/'lib/python3.12/site-packages';env['LD_LIBRARY_PATH']=str(libs/'torch/lib')+':'+str(libs/'nvidia/cu13/lib')
+   with(run/'client.log').open('w')as log:
+    client=subprocess.Popen([PYTHON,str(HERE/'owner-client.py'),str(run)],cwd=REPO,env=env,stdin=subprocess.DEVNULL,stdout=log,stderr=subprocess.STDOUT)
+    deadline=time.monotonic()+120
+    while not(run/'ready.json').exists():
+     assert client.poll()is None,'Client initialization failed'
+     assert time.monotonic()<deadline,'Client initialization timeout';time.sleep(.1)
+    append='console=ttyS0,115200 panic=-1 efi=noruntime ip=10.0.2.15::10.0.2.2:255.255.255.0:modelos:eth0:off '+f'memmap={b["reserved_bytes"]//1024}K$0x100000000 memmap={(b["text_asset_bytes"]+4095)//4096*4}K$0x{b["text_asset_phys"]:x}'
+    payload=['qemu-system-x86_64','-kernel',str(image/'bzImage'),'-append',append,'-device',f'loader,file={image}/memory.bin,addr={b["data_phys"]},force-raw=on','-device',f'loader,file={b["text_asset"]},addr={b["text_asset_phys"]},force-raw=on']
+    with Path('/workspaces/gpu.lock').open('a')as guard:
+     fcntl.flock(guard,fcntl.LOCK_EX)
+     save(Path('/workspaces/serve/last-guest.json'),dict(run=str(run),activity='M1 '+mode+' text HTTP and production GPU Op',utc=time.strftime('%Y-%m-%dT%H:%M:%SZ',time.gmtime())))
+     with launcher.launch(payload,run/'guest',profile='small',lock_held=True)as vm:
+      base=f'http://{vm.host}:8000';deadline=time.monotonic()+300
+      while True:
+       assert vm.poll()is None,'Guest exited'
+       text=(run/'guest/eval-boot.log').read_text(errors='replace')
+       assert 'Kernel panic'not in text,'Kernel panic; see eval-boot.log'
+       try:
+        if requests.get(base+'/health',timeout=.5).status_code==200:break
+       except requests.RequestException:pass
+       assert time.monotonic()<deadline,'Owner readiness timeout';time.sleep(.1)
+      if owner:assert 'owner_http=1 polled_tcp=1 core_lock=0 loopback=0 cpl=0 mm=none'in text,'Wrong owner image'
+      assert 'L1_RM_CONTEXT cpl=0 mm=none'in text,'GPU context boundary mismatch'
+      vm.verify();save(run/'start.json',dict(base=base,qemu_pids=[vm.pid,*map(int,vm.record['vhost_threads'])],launcher=str(run/'guest/launcher.json')))
+      while client.poll()is None:
+       assert vm.poll()is None,'Guest exited during workload';time.sleep(.1)
+      data=json.loads((run/'done.json').read_text());result['variants'].append(dict(mode=mode,**data));save(job/'progress.json',result)
+      assert client.returncode==0 and data['pass_'],data.get('error')
+   client=None
+  assert len({v['gate_tokens']for v in result['variants']})==1
+  result.update(pass_=True,precision='BF16',boundary='Diagnostic Qwen3-0.6B captured kernels; shared 8P/32GiB tap/vhost; warm complete text HTTP/SSE TCP including in-guest tokenizer and detokenizer; cold restore excluded')
+ except BaseException as error:result.update(error=repr(error),traceback=traceback.format_exc())
+ finally:
+  if client is not None and client.poll()is None:
+   client.terminate()
+   try:client.wait(timeout=10)
+   except subprocess.TimeoutExpired:client.kill();client.wait()
+  save(job/'done.json',result)
+ return 0 if result['pass_']else 1
+def submit(args):
+ job=args.output.resolve();assert job.is_relative_to('/workspaces/serve')
+ with Path('/workspaces/serve/queue.lock').open('a')as guard:
+  fcntl.flock(guard,fcntl.LOCK_EX|fcntl.LOCK_NB);job.mkdir(exist_ok=False);source=job/'source';source.mkdir()
+  revision=subprocess.check_output(['git','rev-parse','HEAD'],cwd=REPO,text=True).strip();archive=subprocess.Popen(['git','archive',revision,'serve'],cwd=REPO,stdout=subprocess.PIPE)
+  subprocess.run(['tar','-xf','-','-C',str(source)],stdin=archive.stdout,check=True);archive.stdout.close();assert archive.wait()==0
+  shutil.copyfile('/workspaces/serve/loadgen/loadgen',job/'loadgen');(job/'loadgen').chmod(0o755)
+  shutil.copyfile('/workspaces/serve/async-owner-pair-r1/reference-corpus.jsonl',job/'reference-corpus.jsonl')
+  save(job/'open-config.json',dict(engine='modelos',protocol='sglang',model='perf',shape='128/128',rate=32,duration_s=5,seed=20261105,corpus=str(job/'reference-corpus.jsonl'),diagnostic=True))
+  save(job/'config.json',dict(threaded=str(args.control.resolve()),owner=str(args.image.resolve()),revision=revision))
+  with(job/'job.log').open('w')as log:child=subprocess.Popen([PYTHON,str(source/'serve/eval/owner.py'),'run',str(job)],cwd=source,stdin=subprocess.DEVNULL,stdout=log,stderr=subprocess.STDOUT,start_new_session=True,pass_fds=(guard.fileno(),))
+  save(job/'queued.json',dict(pid=child.pid,marker=str(job/'done.json')));print(job/'done.json')
+if __name__=='__main__':
+ p=argparse.ArgumentParser(description=__doc__);sub=p.add_subparsers(dest='action',required=True)
+ q=sub.add_parser('submit');q.add_argument('--image',type=Path,required=True);q.add_argument('--control',type=Path,default=Path('/workspaces/serve/m1-gpu-step-r1/image'));q.add_argument('--output',type=Path,required=True)
+ q=sub.add_parser('run');q.add_argument('job',type=Path);args=p.parse_args()
+ if args.action=='run':raise SystemExit(execute(args.job))
+ try:submit(args)
+ except BaseException as error:
+  if args.output.is_dir():save(args.output/'done.json',dict(pass_=False,stage='prepare',error=repr(error)))
+  raise

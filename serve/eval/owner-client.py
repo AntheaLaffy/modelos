@@ -1,0 +1,77 @@
+#!/usr/bin/env python3
+"""One upstream text client for the M1 owner and its threaded diagnostic control."""
+import asyncio,json,os,socket,struct,subprocess,sys,time,traceback
+from pathlib import Path
+import requests
+HERE=Path(__file__).resolve().parent;REPO=HERE.parents[1];job=Path(sys.argv[1]);cfg=json.loads((job/'config.json').read_text())
+def save(path,row):
+ temp=path.with_suffix('.next');temp.write_text(json.dumps(row,indent=2)+'\n');temp.replace(path)
+result=dict(pass_=False,diagnostic=True,rows=[],gate_tokens=0,idle=[])
+try:
+ os.sched_setaffinity(0,{20,21,22,23})
+ from sglang.benchmark import one_batch_server as harness
+ import torch
+ assert(torch.ones(2,2)@torch.ones(2,2)).tolist()==[[2.,2.],[2.,2.]]
+ sys.path.insert(0,str(REPO/'serve/gpu-l1/production'));from boundary import measure
+ save(job/'ready.json',dict(torch=torch.__version__))
+ while not(job/'start.json').exists():time.sleep(.1)
+ activation=json.loads((job/'start.json').read_text());base=activation['base'];binding=json.loads((Path(cfg['image'])/'binding.json').read_text())
+ references=json.loads((Path(cfg['image'])/'text-reference.json').read_text());cases={}
+ for row in references:
+  if row.get('phase')=='warmup':continue
+  inputs=row['input_ids'];outputs=row['output_ids'];batch=len(inputs)if isinstance(inputs[0],list)else 1
+  for i,(ids,tokens)in enumerate(zip(inputs if batch>1 else[inputs],outputs if batch>1 else[outputs])):
+   item=dict(input_ids=ids,output_ids=tokens,text=row['text'][i]if batch>1 else row['text'])
+   if 'output_text'in row:item['output_text']=row['output_text'][i]if batch>1 else row['output_text']
+   cases.setdefault((len(ids),len(tokens),batch),[]).append(item)
+ for shape in [(128,128,1),(128,128,16),(128,128,64),(64,1,1),(512,1,1)]:
+  input_len,output_len,batch=shape;group=cases[shape];assert len(group)>=batch and len(group)%batch==0
+  for start in range(0,len(group),batch):
+   measure(base,group[start:start+batch],input_len,output_len,job/'gate.jsonl','M1-worker-gate');result['gate_tokens']+=batch*output_len
+  for repeat in range(3):
+   row,_=measure(base,group[:batch],input_len,output_len,job/'timed.jsonl','M1-text')
+   result['rows'].append(dict(input_len=input_len,output_len=output_len,batch=batch,repeat=repeat,output_tokens_per_second=batch*output_len/row['latency'],latency_s=row['latency'],gate_tokens=batch*output_len))
+  save(job/'progress.json',result)
+ # Functional cancellation uses the pre-existing cross-bucket worker fixtures,
+ # separate from every timed/Poisson corpus; no measured responses are filtered.
+ from continuous import stable_cases
+ vectors=stable_cases(binding['reference'])
+ import aiohttp
+ async def cancel_pair():
+  async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=30))as session:
+   async def request(cancel):
+    case=vectors[0 if cancel else 1%len(vectors)];got=[];terminal=None
+    async with session.post(base+'/generate',json=dict(input_ids=case['input_ids'],stream=True,sampling_params=dict(temperature=0,max_new_tokens=128,ignore_eos=True,stream_interval=1)))as response:
+     response.raise_for_status()
+     async for line in response.content:
+      if not line.startswith(b'data:')or line[5:].strip()==b'[DONE]':continue
+      data=json.loads(line[5:]);got=data['output_ids'];terminal=data['meta_info'].get('finish_reason')
+      if cancel and len(got)>=4:response.close();return len(got)
+    assert terminal is not None and got==case['output_ids'],('survivor gate',len(got))
+    return len(got)
+   return await asyncio.gather(request(True),request(False))
+ result['cancellation']=asyncio.run(cancel_pair())
+ for sample in range(cfg.get('idle_samples',5)):
+  time.sleep(5);row,_=measure(base,cases[(128,128,1)][:1],128,128,job/'idle.jsonl','M1-idle')
+  result['idle'].append(dict(idle_s=5,ttft_ms=row['last_ttft']*1000,token_gate='128/128'))
+ load=json.loads(Path(cfg['open_config']).read_text());load.update(url=base+'/generate',qemu_pids=activation['qemu_pids'],launcher_manifest=activation['launcher'],output=str(job/'open.json'),raw_output=str(job/'open.jsonl'))
+ save(job/'open-config.json',load);requests.post(base+'/flush_cache',timeout=30).raise_for_status();subprocess.run([cfg['loadgen'],str(job/'open-config.json')],check=True)
+ result['open']=json.loads((job/'open.json').read_text())
+ def stats():
+  if cfg['owner']:return requests.get(base+'/modelos_stats',timeout=10).json()
+  with socket.create_connection(('10.0.2.15',7373),timeout=10)as stream:
+   stream.sendall(struct.pack('<4I',0x31534f4d,3,99999,0));data=b''
+   while len(data)<96:
+    more=stream.recv(96-len(data));assert more;data+=more
+   values=struct.unpack('<10Q',data[16:]);return dict(live=values[0],admitted=values[2],released=values[3])
+ deadline=time.monotonic()+10
+ while True:
+  result['stats']=stats()
+  if result['stats']['live']==0:break
+  assert time.monotonic()<deadline,'Requests did not drain';time.sleep(.01)
+ assert result['stats']['admitted']==result['stats']['released']
+ if cfg['owner']:assert result['stats']['cancellations']>0,'HTTP disconnect did not cancel a Request'
+ result['pass_']=True
+except BaseException as error:result.update(error=repr(error),traceback=traceback.format_exc())
+finally:save(job/'done.json',result)
+raise SystemExit(0 if result['pass_']else 1)

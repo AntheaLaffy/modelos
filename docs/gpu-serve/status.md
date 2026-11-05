@@ -7,31 +7,41 @@ root and cross-channel fences. It now uses core's `step.rs` Device/Step/Ticket
 mechanism, with immutable descriptors until the Step drains or is quarantined.
 The remaining M1 work is the direct, single-owner HTTP/text loop; it is not done.
 
-The preceding submit/poll adapter pair below still used threaded guest HTTP
-and loopback, before the `step.rs` integration. Qwen3-0.6B BF16, same captured
-kernels, shared 8P/32 GiB tap/vhost guest, warm complete text HTTP/SSE TCP with
-in-guest tokenization/detokenization; three samples per closed row, median
-output tokens / complete latency (one-output rows are also requests/s):
+The GPU Op pair now uses core `step.rs` with the same threaded guest HTTP
+and loopback on both sides. Qwen3-0.6B BF16, identical captured kernels, shared
+8P/32 GiB tap/vhost guest, warm complete text HTTP/SSE TCP including in-guest
+tokenization/detokenization; three closed samples, median output tokens /
+complete latency (one-output rows are also requests/s):
 
-| Shape | Submit/poll tok/s | Synchronous tok/s | Each exact token gate |
+| Shape | GPU Op tok/s | Synchronous tok/s | Each exact token gate |
 |---|---:|---:|---:|
-| 128/128 B1 | 747.89 | 745.35 | 256/256 |
-| 128/128 B16 | 9785.98 | 9793.16 | 4096/4096 |
-| 128/128 B64 | 22806.02 | 22811.04 | 16384/16384 |
-| 64/1 B1 | 460.97 | 434.83 | 2/2 |
-| 512/1 B1 | 192.35 | 177.85 | 2/2 |
-| 1024/1 B1 | 109.89 | 109.49 | 2/2 |
+| 128/128 B1 | 749.43 | 747.82 | 256/256 |
+| 64/1 B1 | 462.51 | 444.39 | 2/2 |
+| 512/1 B1 | 185.26 | 184.01 | 2/2 |
+| 1024/1 B1 | 109.34 | 108.96 | 2/2 |
+| 128/128 B16 | 9786.61 | 9795.53 | 4096/4096 |
+| 128/128 B64 | 22785.17 | 22847.54 | 16384/16384 |
 
-The scope is 20742/20742 independent-worker tokens per variant, plus all timed
-outputs checked. This interface split alone leaves decode level. One compiled
-5-second 32 requests/s trace per variant completes 148/148, but only 49/148
-streams match the production-worker batch-64 vectors, so strict SLO fails.
-Submit/poll versus synchronous TTFT P50/P99 is 3.40/6.45 versus 3.56/5.69 ms;
-TPOT P50/P99 is 1.663/1.829 versus 1.654/1.826 ms. Dispatch P99.9 is
-7.07 versus 5.69 us. Host CPU cost is 0.671 seconds per 1000 output tokens on
-both sides, QEMU plus vhost; idle was not measured in this preceding job.
-A short idle diagnostic is included with the `step.rs` GPU Op pair; it does not
-replace the final plan's 100-sample idle row. No end-to-end speedup is claimed.
+Both variants pass 20742/20742 independent-worker tokens, plus every timed
+output checked. A single compiled 5-second trace at 32 requests/s completes
+148/148 on both; exact streams are 49 (GPU Op) and 50 (synchronous), so strict
+SLO fails. GPU Op TTFT P50/P99 is 3.45/5.85 ms versus 3.38/6.00 ms; dispatch
+P99.9 is 2.67 versus 5.70 us. Decode stays level.
+
+Idle diagnostics use five 128/128 B1 requests per side after 5 s idle, each
+128/128 exact. GPU Op TTFT median is 5.67 ms (range 3.94–23.84), synchronous
+22.01 ms (4.81–23.60). Both retain slow samples; this is not evidence that idle
+latency is fixed and does not replace the final 100-sample row.
+
+The next owner implementation calls text and post/poll directly, copies raw
+tokens before re-posting, and holds Request/text slots through terminal TCP
+publication or a cancelled fence. Connection and pending-output storage is
+fixed; partial sends do not wait for writable TCP. It links the existing
+smoltcp/NIC implementation with CONFIG_NET off and no loopback/transport
+connection threads or core_lock. HTTP keep-alive avoids occupying connection
+slots in active-close TIME_WAIT after each request. The boot/RM kernel still
+needs a nonblocking RCU quiescent-state report; M4 removes that dependency.
+The kernel builds, but this owner has no GPU-backed acceptance result yet.
 
 Plan-v2 production diagnostics now use the shared launcher: eight pinned
 P-core vCPUs, 32 GiB, tap/vhost-net, default clocks. They are not quiet-host

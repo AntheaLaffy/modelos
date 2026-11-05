@@ -9,6 +9,10 @@
 void mos_text_set_entropy(int (*fill)(unsigned char *,size_t));
 void mos_text_set_clock(unsigned long long (*clock)(void));
 int mos_text_init(const void *json,size_t bytes,size_t slots);
+int mos_owner_text_init(void);
+int mos_owner_text_open(const void *,size_t,void *,size_t);
+int mos_owner_text_event(unsigned int,unsigned int,unsigned int,void *,size_t);
+void mos_owner_text_drop(unsigned int);
 int mos_text_encode(const void *text,size_t bytes,unsigned int *output,size_t capacity);
 int mos_text_reset(size_t slot);
 int mos_text_step(size_t slot,unsigned int token,unsigned int final_token,void *output,size_t capacity);

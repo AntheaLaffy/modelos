@@ -112,6 +112,26 @@ def install(root):
         text=text.replace(' pr_info("SERVE_READY port=7373', ' if(modelos_text_gateway_start())return -ENODEV;\n pr_info("SERVE_READY port=7373')
         transport.write_text(text)
         manifest.update(native_text_gateway=True,text_asset=str(asset),text_asset_phys=0x300000000,text_asset_bytes=asset.stat().st_size,text_runtime=str(runtime))
+    owner_http=os.environ.get('MODELOS_OWNER_HTTP')=='1'
+    if owner_http:
+        assert text_runtime,'Owner HTTP requires the production text runtime'
+        shutil.copyfile(REPO/'serve/core/http-owner.c',transport)
+        shutil.copyfile(REPO/'serve/cpu-text/owner-platform.c',core/'kernel-platform.c')
+        shutil.copyfile(REPO/'serve/net/net.h',core/'net.h')
+        stack=Path(os.environ.get('MODELOS_NET_STACK','/workspaces/net/stack/net-stack.o')).resolve();assert stack.is_file()
+        stack_link=core/'net-stack.bin';stack_link.unlink(missing_ok=True);stack_link.symlink_to(stack)
+        with (core/'Makefile').open('a')as makefile:
+            makefile.write('obj-y += net_stack.o\nquiet_cmd_net_stack = NET $@\n      cmd_net_stack = cp $(src)/net-stack.bin $@\n$(obj)/net_stack.o: $(src)/net-stack.bin FORCE\n\t$(call if_changed,net_stack)\ntargets += net_stack.o\n')
+        # Reuse the published M2 NIC from the public Linux fork; no new driver.
+        nic=Path(os.environ.get('MODELOS_POLL_NET_SOURCE','/workspaces/net/linux'))
+        for name in ['Kconfig','Makefile','poll.c']:
+            target=src/'drivers/modelos-net'/name;target.parent.mkdir(exist_ok=True);shutil.copyfile(nic/'drivers/modelos-net'/name,target)
+        shutil.copyfile(nic/'include/linux/modelos_net.h',src/'include/linux/modelos_net.h')
+        for file,line in [(src/'drivers/Kconfig','source "drivers/modelos-net/Kconfig"\n'),(src/'drivers/Makefile','obj-$(CONFIG_MODELOS_POLL_NET) += modelos-net/\n')]:
+            text=file.read_text()
+            if line.strip()not in text:file.write_text(text+'\n'+line)
+        kconfig=src/'init/Kconfig';kconfig.write_text(kconfig.read_text().replace('depends on MODELOS && NET && INET && VIRTIO_NET','depends on MODELOS && ((NET && INET && VIRTIO_NET) || MODELOS_POLL_NET)'))
+    manifest['owner_http']=owner_http
     def digest(path):
         with path.open('rb')as f:return list(hashlib.file_digest(f,'sha256').digest())
     weights=digest(root/'memory.bin');code=digest(root/'state-data.h')

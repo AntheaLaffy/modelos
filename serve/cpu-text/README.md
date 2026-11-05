@@ -66,3 +66,13 @@ owner's final cleanup releases the text slot; terminal serialization does not.
 `http-lifetime.py LIBRARY TOKENIZER_JSON` exercises the terminal/write/cleanup
 interleaving against the actual production AOT library with one slot. This is
 a CPU-only lifetime regression, not a GPU serving or throughput result.
+
+`owner-platform.c` is the M1 direct-call platform. One owner switches to the
+existing reserved text stack and enters the same AOT algorithm, without a text
+mutex, HTTP workers or a socket backend. `serve/core/http-owner.c` owns bounded
+HTTP framing, per-request raw token queues and partial TCP writes through
+`serve/net/net.h`. A terminal text slot is dropped exactly once after its SSE
+is copied to TCP; a lost connection waits for its GPU fence before release.
+Owner builds may link tokenizer-kernel.o, bridge-kernel.o and kernel-runtime.o
+without the historical blocking http-kernel.o; the production tokenizer and
+serde_json algorithms stay unchanged. These changes are pre-M5 diagnostics.
