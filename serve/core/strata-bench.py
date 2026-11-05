@@ -342,7 +342,17 @@ def main():
             warm_ids = text_prompts(tok, 64, 1, 0, preparer)[0]['input_ids']
             save(a.out/'warmup.json', request(engine, warm_ids, 16))
             rows = []
-            for length in (a.length or (64, 2048)):
+            if a.shape:
+                # A source-worker exact oracle for the M5 pair, not a new
+                # performance baseline. Uses the very same HTTP-client text.
+                assert a.shape==['128:128:1'], 'matrix shape oracle is 128/128 C1 only'
+                item=text_prompts(tok,128,1,8,preparer)[0]
+                oracle=request(engine,item['input_ids'],128)
+                assert len(oracle['output_ids'])==128
+                save(a.out/'oracle-128.json',dict(text=item['text'],input_ids=item['input_ids'],
+                    output_ids=oracle['output_ids'],output_text=tok.decode(oracle['output_ids']),
+                    boundary='Original Strata worker, native token-ID pipe/no TCP, shared 20-vCPU 32768-MiB Linux guest, IQ3_S/IQ4_NL; source exact-token oracle only, no performance claim'))
+            for length in (() if a.shape else (a.length or (64, 2048))):
                 for clients in (a.clients or (1, 4)):
                     caches = ('guest-cache-drop', 'warm-fresh-prefix') if a.cache_mode == 'both' else ('warm-fresh-prefix',)
                     for cache in caches:
