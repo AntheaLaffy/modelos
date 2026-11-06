@@ -47,6 +47,17 @@ binding. Command-page residency is independent of KV input lifetime. Both 32-bit
 the original compact indptr ABI; a shifted compact row must still be uploaded.
 No new GPU kernel or attention ABI is introduced by this optimization.
 
+The same build-side capture hook also writes `model-bindings-PID-RUNNER.json` from
+the runner's named parameters, named constant buffers and actual MHA K/V
+storage views. `serve/image/model.py` records configuration identity, tensor
+names, dtypes, shapes, strides, backing storage and view extents without copying
+GPU data or launching work. Programs name their matching declaration; tied
+weight names remain explicit aliases. This supplies
+semantic input for native Image construction; it contains no graph schedule
+and declares no free VRAM. A consumer must still verify each backing against
+the paired checkpoint/mapping ownership and payload hashes. Older captures
+without this file are not silently upgraded or considered native-ready.
+
 Optional engine profile version4 keeps words0..9 and14..15 at their preceding
 boundaries; words10/11 count index bytes written/reused and12 counts copy ranges.
 They are work counters, not an exclusive wall-time split or GPU-time saving.

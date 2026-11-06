@@ -9,6 +9,7 @@ import ctypes
 import functools
 import json
 import os
+import runpy
 import sys
 from pathlib import Path
 import torch
@@ -47,6 +48,10 @@ cache = {}
 programs = {}
 seen = set()
 patched = set()
+model_bindings = {}
+describe_model = runpy.run_path(str(Path(__file__).resolve().parents[2] / "image/model.py"))[
+    "describe"
+]
 
 
 def patch_scheduler(cls):
@@ -190,6 +195,7 @@ def replay(graph):
         ),
     )
     p["model_completion_event"] = "timestamped" if completion_events else None
+    p["model_bindings"] = model_bindings[id(runner)]
     if kind == "prefill":
         p.update(prefix_lengths=prefix, extend_lengths=extend)
     backend = runner.attn_backend
@@ -217,6 +223,11 @@ def patch_runner(cls):
         global active
         if not (root / "phase").read_text().strip().startswith("case-"):
             return original(self, forward_batch, *args, **kwargs)
+        if id(self) not in model_bindings:
+            declaration = describe_model(self)
+            name = "model-bindings-%d-%x.json" % (os.getpid(), id(self))
+            (root / name).write_text(json.dumps(declaration, indent=2, allow_nan=False) + "\n")
+            model_bindings[id(self)] = name
         batch = forward_batch
         kind = "prefill" if batch.forward_mode.is_extend() else "decode"
         previous = active

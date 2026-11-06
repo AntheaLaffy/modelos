@@ -17,6 +17,65 @@ from serve.eval.process import client_group
 
 
 class FrameworkReview(unittest.TestCase):
+    def test_model_image_keeps_storage_aliases_and_strided_view_bounds(self):
+        from types import SimpleNamespace
+        from serve.image.model import describe, tensor_view
+
+        class Tensor:
+            device = SimpleNamespace(type="cuda")
+            dtype = "torch.bfloat16"
+            shape = (2, 3)
+            address, base, capacity, strides = 0x1010, 0x1000, 1024, (4, 1)
+
+            def stride(self):
+                return self.strides
+
+            def element_size(self):
+                return 2
+
+            def data_ptr(self):
+                return self.address
+
+            def untyped_storage(self):
+                return SimpleNamespace(data_ptr=lambda: self.base, nbytes=lambda: self.capacity)
+
+        tensor = Tensor()
+        view = tensor_view(tensor)
+        self.assertEqual((view["bytes"], view["span_bytes"]), (12, 14))
+        self.assertEqual(view["storage_offset_bytes"], 16)
+        runner = SimpleNamespace(
+            model_config=SimpleNamespace(
+                hf_config=SimpleNamespace(to_dict=lambda: {"hidden_size": 3})
+            ),
+            model=SimpleNamespace(
+                named_parameters=lambda **kw: [
+                    ("embedding.weight", tensor),
+                    ("lm_head.weight", tensor),
+                ],
+                named_buffers=lambda **kw: [("rope", tensor)],
+            ),
+            token_to_kv_pool_allocator=SimpleNamespace(
+                get_kvcache=lambda: SimpleNamespace(k_buffer=[tensor], v_buffer=[tensor])
+            ),
+        )
+        image = describe(runner)
+        self.assertEqual(
+            set(image["views"]), {"embedding.weight", "lm_head.weight", "rope", "kv.0.k", "kv.0.v"}
+        )
+        self.assertEqual(image["views"]["embedding.weight"], image["views"]["lm_head.weight"])
+        self.assertEqual(image["views"]["rope"]["role"], "constant")
+        self.assertEqual(image["views"]["kv.0.k"]["role"], "kv")
+        self.assertNotIn("nodes", image)
+        self.assertNotIn("free_ranges", image)
+        for attribute, value in [("capacity", 28), ("address", 0x0FF0), ("strides", (-1, 1))]:
+            invalid = Tensor()
+            setattr(invalid, attribute, value)
+            with self.subTest(attribute=attribute), self.assertRaises(ValueError):
+                tensor_view(invalid)
+        tensor.capacity = 28
+        with self.assertRaises(ValueError):
+            describe(runner)
+
     def test_snapshot_gap_restore_matches_full_zero_and_ordered_overwrites(self):
         import ctypes
         import random
