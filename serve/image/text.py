@@ -25,6 +25,8 @@ def prepare(repo, output):
             "build.sh",
             "bridge.c",
             "bridge.h",
+            "instance.h",
+            "tokenizer-instance.c",
             "kernel-runtime.c",
             "kernel-memory.h",
         ]

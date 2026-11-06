@@ -21,11 +21,11 @@ for helper in wasm-rt-impl-tableops.inc wasm-rt-mem-impl-helper.inc;do
  fi
 done
 "$toolchain/usr/bin/wasm2c" "$out/wasm/wasm32-unknown-unknown/release/modelos_production_text.wasm" --module-name mos_text -o "$out/tokenizer.c"
-# C99 removes native TLS from WABT's single-owner runtime. Explicit bounds
-# checks replace signal handlers/guard-page faults; no FS/GS base is changed.
+# C99 removes native TLS. The wrapper keeps call depth with each instance;
+# explicit bounds replace signal handlers/guard pages; no FS/GS base is changed.
 flags=(-std=c99 -O2 -DNDEBUG -D_POSIX_C_SOURCE=200809L -DWASM_RT_USE_MMAP=0 -DWASM_RT_MEMCHECK_BOUNDS_CHECK=1 -DWASM_RT_STACK_DEPTH_COUNT=1 -DWASM_RT_ALLOW_SEGUE=0 -mno-red-zone -msse4.1 -fPIC -Wframe-larger-than=4096 -I"$out" -I"$toolchain/usr/include" -I"$toolchain/usr/share/wabt/wasm2c")
 cc=${CC:-$toolchain/usr/bin/clang-19}
-"$cc" "${flags[@]}" -c "$out/tokenizer.c" -o "$out/tokenizer.o"
+"$cc" "${flags[@]}" -I"$source_dir" -c "$source_dir/tokenizer-instance.c" -o "$out/tokenizer.o"
 "$cc" "${flags[@]}" -c "$toolchain/usr/share/wabt/wasm2c/wasm-rt-impl.c" -o "$out/wasm-rt.o"
 "$cc" "${flags[@]}" -c "$toolchain/usr/share/wabt/wasm2c/wasm-rt-mem-impl.c" -o "$out/wasm-memory.o"
 "$cc" "${flags[@]}" -I"$source_dir" -c "$source_dir/bridge.c" -o "$out/bridge.o"
@@ -33,7 +33,7 @@ cc=${CC:-$toolchain/usr/bin/clang-19}
 # The same generated algorithm, bound only to the role memory/entropy/clock
 # ABI. The old blocking HTTP gateway is not part of the product object.
 kernel_flags=(-fno-pic -mcmodel=kernel -fno-jump-tables -fno-omit-frame-pointer)
-"$cc" "${flags[@]}" "${kernel_flags[@]}" -c "$out/tokenizer.c" -o "$out/tokenizer-kernel.o"
+"$cc" "${flags[@]}" "${kernel_flags[@]}" -I"$source_dir" -c "$source_dir/tokenizer-instance.c" -o "$out/tokenizer-kernel.o"
 "$cc" "${flags[@]}" "${kernel_flags[@]}" -mstackrealign -fno-optimize-sibling-calls -I"$source_dir" -c "$source_dir/bridge.c" -o "$out/bridge-kernel.o"
 "$cc" "${flags[@]}" "${kernel_flags[@]}" -I"$source_dir" -c "$source_dir/kernel-runtime.c" -o "$out/kernel-runtime.o"
 "$toolchain/usr/lib/llvm-19/bin/ld.lld" -r "$out/tokenizer-kernel.o" "$out/bridge-kernel.o" "$out/kernel-runtime.o" -o "$out/text-aot.o"

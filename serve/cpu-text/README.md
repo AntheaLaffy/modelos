@@ -26,10 +26,20 @@ JSON Value or serialized Vec per token. Cumulative per-token snapshots, terminal
 length/abort reasons, escaping and explicit Request drop remain the protocol.
 A capacity error is returned before the bridge copies any failed result.
 
-Calls into the current single Wasm instance remain serialized, including helper
-encoding and owner event/drop calls. Separate encode/event storage is still an
-open serving review item; removing that guard would race the component heap.
-The optional component counters retain their existing timing boundaries.
+One encoder instance owns BPE scratch storage; one owner instance owns Request
+IDs, decoders and SSE state. Each has a separate bounded linear region, table
+region and WABT call-depth guard, while sharing the compiled algorithm. There is
+no native TLS or task context. The generated-code wrapper binds the existing
+call-depth guard to its instance; it does not disable the guard or edit WABT.
+
+The encoder produces a wire result with no live IDs. After its CPU Op fences,
+the owner validates every row and all ID credit, then adopts the result in one
+transaction. Event serialization and Request drop can continue while another
+encode runs. The encoding connection's input/wire buffers remain owned by that
+Op until completion. Profile reads/resets still wait for the encoder fence;
+the component totals add separate encoder/owner work and are not an exclusive
+pipeline decomposition. Each instance permits512MiB linear and4MiB table
+capacity; the Image reserves and the loader validates their combined extents.
 
 Generated C, Wasm, objects and Cargo data stay under the caller's output/cache.
 `MODELOS_TEXT_CARGO_HOME`, `MODELOS_TEXT_TMPDIR` and `MODELOS_TEXT_TOOLCHAIN`

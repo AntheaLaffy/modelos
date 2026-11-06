@@ -19,7 +19,7 @@ struct raw_event {
     u32 op, value;
 };
 struct owner_request {
-    bool active, retire_ready, release_pending;
+    bool active, retire_ready;
     unsigned connection;
     u64 session;
     struct mos_handle handle;
@@ -59,8 +59,8 @@ static u64 max_poll_gap_ns, max_finish_to_post_ns, last_poll_ns, finished_ns;
 static u64 max_completion_to_post_bound_ns, last_pending_ns;
 static int text_connection = -1;
 static u64 text_started;
-static bool text_started_busy, text_cleanup, drop_pending[OWNER_REQUESTS];
-static unsigned drop_cursor;
+static bool text_started_busy;
+static u64 encode_overlap_events, encode_overlap_releases;
 extern int mos_engine_profile(u32, u64 *);
 enum profile_stage {
     CORE_POLL,
@@ -99,6 +99,7 @@ static int reset_timers(void) {
     memset(profile_ns, 0, sizeof(profile_ns));
     profile_loops = profile_tokens = 0;
     profile_output_batches = profile_events = profile_flushes = 0;
+    encode_overlap_events = encode_overlap_releases = 0;
     component_timers = true;
     return 0;
 }
@@ -110,15 +111,11 @@ void mos_panic(void) { panic("owner core invariant"); }
 static void release_request(unsigned id) {
     struct owner_request *r = &requests[id - 1];
     struct owner_connection *c = &clients[r->connection];
-    /* Retain the arena, text ID and connection until the text Op also fences. */
-    if (text_connection >= 0) {
-        r->release_pending = true;
-        text_cleanup = true;
-        return;
-    }
     if (mos_ack(r->session, r->handle, ktime_get_ns()))
         panic("owner release fence id=%u", id);
     mos_owner_text_drop(id);
+    if (text_connection >= 0)
+        encode_overlap_releases++;
     r->active = false;
     if (!c->live)
         panic("owner live underflow");
@@ -143,11 +140,7 @@ static void lose_connection(unsigned index) {
             else if (mos_cancel(r->session, r->handle))
                 panic("owner cancel id=%u", id);
         } else if (!c->admitted) {
-            if (text_connection >= 0) {
-                drop_pending[id - 1] = true;
-                text_cleanup = true;
-            } else
-                mos_owner_text_drop(id);
+            mos_owner_text_drop(id);
         }
     }
     if (!c->live)
@@ -201,13 +194,15 @@ static int parse_header(unsigned index) {
                 "\"profile_loops\":%llu,\"profile_tokens\":%llu,\"text_profile_available\":%"
                 "u,\"profile_output_batches\":%llu,\"profile_events\":%llu,"
                 "\"profile_flushes\":%llu,"
+                "\"encode_overlap_events\":%llu,\"encode_overlap_releases\":%llu,"
                 "\"owner_ns\":[",
                 a.live, a.admitted, a.released, a.steps, p.hits, p.publishes,
                 p.skipped_tokens, cancellations, max_poll_gap_ns, max_finish_to_post_ns,
                 max_completion_to_post_bound_ns, max_busy_poll_ns, max_encode_ns,
                 max_busy_encode_ns, max_busy_encode_bytes, max_event_ns, max_busy_event_ns,
                 max_net_poll_ns, max_post_ns, profile_loops, profile_tokens, text_available,
-                profile_output_batches, profile_events, profile_flushes);
+                profile_output_batches, profile_events, profile_flushes,
+                encode_overlap_events, encode_overlap_releases);
             for (unsigned i = 0; i < PROFILE_STAGES; i++)
                 length += scnprintf(json + length, sizeof(json) - length, "%s%llu",
                                     i ? "," : "", profile_ns[i]);
@@ -317,29 +312,9 @@ static void poll_text(void) {
         if (finish_body(index, bytes))
             lose_connection(index);
     }
-    /* Drop IDs before a subsequent encode can allocate them. A disconnected
-     * Request stays live until its GPU fence and this serialized text drop. */
-    text_cleanup = false;
-    for (unsigned k = 0; k < OWNER_REQUESTS; k++) {
-        unsigned j = drop_cursor++ % OWNER_REQUESTS;
-        if (drop_pending[j]) {
-            mos_owner_text_drop(j + 1);
-            drop_pending[j] = false;
-            text_cleanup = true;
-            return;
-        }
-        if (requests[j].active && requests[j].release_pending) {
-            unsigned index = requests[j].connection;
-            release_request(j + 1);
-            if (clients[index].phase == LOST && !clients[index].live)
-                clear_client(&clients[index]);
-            text_cleanup = true;
-            return;
-        }
-    }
 }
 static int parse_body(unsigned index) {
-    if (text_connection >= 0 || text_cleanup)
+    if (text_connection >= 0)
         return 0;
     struct owner_connection *c = &clients[index];
     int status = mos_owner_text_post_open(c->body, c->length, c->wire, sizeof(c->wire));
@@ -357,8 +332,7 @@ static int admit(unsigned index) {
     struct owner_connection *c = &clients[index];
     if (c->count > mos_admission_capacity()) {
         for (unsigned j = 0; j < c->count; j++) {
-            drop_pending[c->ids[j] - 1] = true;
-            text_cleanup = true;
+            mos_owner_text_drop(c->ids[j]);
         }
         static const char body[] = "{\"error\":\"batch exceeds model admission capacity\"}";
         c->tx_have =
@@ -550,8 +524,6 @@ static int send_one(void) {
     return 0;
 }
 static int event_one(void) {
-    if (text_connection >= 0)
-        return 0;
     for (unsigned k = 0; k < OWNER_REQUESTS; k++) {
         unsigned id = event_cursor++ % OWNER_REQUESTS + 1;
         struct owner_request *r = &requests[id - 1];
@@ -566,6 +538,8 @@ static int event_one(void) {
         int n = mos_owner_text_event(id, e->op, e->value, c->tx + 16, EVENT_BYTES);
         if (n < 0)
             return n;
+        if (text_connection >= 0)
+            encode_overlap_events++;
         u64 elapsed = start ? ktime_get_ns() - start : 0;
         if (start)
             max_event_ns = max(max_event_ns, elapsed);

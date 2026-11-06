@@ -120,8 +120,10 @@ segments = [
     (4, 0x200000000, M3 / "generic64-boot-plan.bin"),
 ]
 arenas = [
-    (0x10000000, 512 << 20, 1),
-    (0x30000000, 4 << 20, 2),
+    # Two isolated text instances, each512MiB linear +4MiB table capacity.
+    # Keep them disjoint from captured SYS arenas and all disk segments.
+    (0x500000000, 1 << 30, 1),
+    (0x540000000, 8 << 20, 2),
     (0x40000000, 512 << 20, 4),
     (0x400000000, 2 << 30, 4),
 ]

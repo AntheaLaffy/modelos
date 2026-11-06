@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /* The existing text component, posted as one CPU Op on a changeable role. */
 #include "bridge.h"
+#include "kernel-memory.h"
 #include "platform.h"
 void *mos_text_reserved_memory(unsigned table) {
     return role_va(table ? role_table_phys : role_linear_phys);
@@ -30,7 +31,12 @@ static unsigned long long text_clock(void) { return role_now_ns(); }
 int mos_owner_text_init(void) {
     mos_text_set_entropy(entropy);
     mos_text_set_clock(text_clock);
-    return mos_text_init(role_va(role_tokenizer_phys), role_tokenizer_bytes, 128);
+    u64 begin = role_now_ns();
+    int result = mos_text_init(role_va(role_tokenizer_phys), role_tokenizer_bytes, 128);
+    if (!result)
+        pr_info("ROLE_TEXT_READY contexts=%u elapsed_ns=%llu\n", MOS_TEXT_CONTEXTS,
+                role_now_ns() - begin);
+    return result;
 }
 struct text_call {
     const void *in;
@@ -51,7 +57,7 @@ static void encode(void *p) {
     struct text_call *c = p;
     if (profiling)
         c->entered = role_now_ns();
-    c->result = mos_text_http_open(c->in, c->bytes, c->out, c->capacity);
+    c->result = mos_text_http_prepare(c->in, c->bytes, c->out, c->capacity);
     if (profiling)
         c->finished = role_now_ns();
 }
@@ -84,9 +90,11 @@ int mos_owner_text_post_open(const void *in, size_t bytes, void *out, size_t cap
 bool mos_owner_text_poll_open(int *result) {
     if (!pending || (helper_cpu > 0 && !role_cpu_done(helper_cpu)))
         return false;
-    *result = call.result;
-    pending = false;
     u64 begin = profiling ? role_now_ns() : 0;
+    *result = call.result;
+    if (*result >= 0)
+        *result = mos_text_http_adopt(call.out, *result);
+    pending = false;
     if (profiling) {
         accounting[0]++;
         accounting[1] += call.entered - call.posted;
@@ -124,12 +132,6 @@ int mos_owner_text_profile(unsigned op, u64 *out) {
     return 0;
 }
 int mos_owner_text_event(unsigned id, unsigned op, unsigned value, void *out, size_t cap) {
-    if (pending)
-        return -EBUSY;
     return mos_text_http_event(id, op, value, out, cap);
 }
-void mos_owner_text_drop(unsigned id) {
-    if (pending)
-        role_panic("ROLE_TEXT_DROP_IN_FLIGHT\n");
-    mos_text_http_drop(id);
-}
+void mos_owner_text_drop(unsigned id) { mos_text_http_drop(id); }

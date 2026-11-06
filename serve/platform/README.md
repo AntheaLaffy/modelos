@@ -64,3 +64,19 @@ The flush counter counts explicit owner flush calls, not all NIC notifications
 or the publication performed inside regular TCP polls. Counts include profile
 control responses; they must not be described as one hardware kick per Step.
 Default serving leaves these counters and component clocks disabled.
+
+
+Encoder scratch and owner stream state now use separate instances of the same
+AOT program. A CPU Op only prepares token rows without live Request IDs; after
+its completion, the owner validates/adopts the wire and owns all decoder IDs.
+Owner event/drop calls never access the encoder heap. WABT call-depth state is
+also per instance, without native TLS; each context's mutable native descriptor
+occupies separate cache lines. Shared entropy/clock callbacks use atomic pointer
+publication. Initialization allocates the two bounded regions before serving.
+
+`encode_overlap_events` and `encode_overlap_releases` count successful owner
+operations while an encoding completion remains outstanding to the owner.
+They describe this owner-observed interval, not an exact CPU instruction overlap.
+The existing profile reset clears them; it still refuses a pending encode.
+No serialized text cleanup queue remains. The encoding connection itself is
+retained until its Op fences, including on EOF/timeout, as before.
