@@ -5,7 +5,9 @@
 void *mos_text_reserved_memory(unsigned table) {
     return role_va(table ? role_table_phys : role_linear_phys);
 }
-void __noreturn mos_text_kernel_trap(unsigned code) { role_panic("ROLE_TEXT_TRAP %u\n", code); }
+void __noreturn mos_text_kernel_trap(unsigned code) {
+    role_panic("ROLE_TEXT_TRAP %u\n", code);
+}
 static int entropy(unsigned char *out, size_t bytes) {
     while (bytes--) {
         u64 x;
@@ -35,21 +37,35 @@ struct text_call {
     void *out;
     size_t bytes, capacity;
     int result;
+    u64 posted, entered, finished;
 };
 static struct text_call call;
 static bool pending;
 static u64 boundary;
+static bool profiling;
+/* Calls, mailbox-to-entry, execution, completion-to-owner, role commands.
+ * The last four values returned by the API are the existing text counters. */
+static u64 accounting[5];
 static void encode(void *p) {
     struct text_call *c = p;
+    if (profiling)
+        c->entered = role_now_ns();
     c->result = mos_text_http_open(c->in, c->bytes, c->out, c->capacity);
+    if (profiling)
+        c->finished = role_now_ns();
 }
 int mos_owner_text_post_open(const void *in, size_t bytes, void *out, size_t capacity) {
     if (pending)
         return -EBUSY;
+    u64 begin = profiling ? role_now_ns() : 0;
     boundary = role_next_boundary();
     if (role_reconfigure(1, ROLE_CPU, boundary))
         return -EBUSY;
-    call = (struct text_call){in, out, bytes, capacity, 0};
+    call = (struct text_call){.in = in, .out = out, .bytes = bytes, .capacity = capacity};
+    if (profiling) {
+        accounting[4] += role_now_ns() - begin;
+        call.posted = role_now_ns();
+    }
     int rc = role_cpu_post(1, encode, &call, boundary);
     if (!rc)
         pending = true;
@@ -60,9 +76,34 @@ bool mos_owner_text_poll_open(int *result) {
         return false;
     *result = call.result;
     pending = false;
+    u64 begin = profiling ? role_now_ns() : 0;
+    if (profiling) {
+        accounting[0]++;
+        accounting[1] += call.entered - call.posted;
+        accounting[2] += call.finished - call.entered;
+        accounting[3] += begin - call.finished;
+    }
     if (role_reconfigure(1, ROLE_IDLE, boundary))
         role_panic("ROLE_TEXT_IDLE\n");
+    if (profiling)
+        accounting[4] += role_now_ns() - begin;
     return true;
+}
+int mos_owner_text_profile(unsigned op, u64 *out) {
+    if (pending)
+        return -EBUSY;
+    if (op <= 1) {
+        profiling = op;
+        if (op)
+            memset(accounting, 0, sizeof(accounting));
+    }
+    u64 text[4];
+    mos_text_profile(op, text);
+    if (out) {
+        memcpy(out, accounting, sizeof(accounting));
+        memcpy(out + ARRAY_SIZE(accounting), text, sizeof(text));
+    }
+    return 0;
 }
 int mos_owner_text_event(unsigned id, unsigned op, unsigned value, void *out, size_t cap) {
     if (pending)

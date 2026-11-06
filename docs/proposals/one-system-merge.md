@@ -145,3 +145,33 @@ move and role-cycle diagnostic from real GPU Step completions, while the
 same image retains it for the no-GPU fixture and mandatory CPU acceptance.
 Text helper code runs tokenization at admission only; detokenization runs
 on the owner, so a per-token helper wake must not be assumed from the source.
+
+## Synthetic Step work isolated (2026-11-06)
+
+Source2f5c791 uses the same ERMS Linux631fdd and excludes only the synthetic
+137-byte CPU move, worker role-cycle and its serial diagnostics from GPU Step
+completion. CPU-only still executes the same role/move checks in the same image.
+Shared-runner `merge-step-r1` and its side=current control both passed16644
+exact IDs/final texts. Two sequential complete HTTP/SSE requests per shape:
+
+| Shape | New complete ms | Control complete ms | New TPOT ms | Control TPOT ms |
+|---|---:|---:|---:|---:|
+| 128/128 B1 | 174.398 | 173.866 | 1.317 | 1.321 |
+| 128/128 B64 | 356.413 | 358.881 | 2.365 | 2.402 |
+| 64/1 B1 | 3.508 | 2.178 | n/a | n/a |
+| 512/1 B1 | 6.136 | 5.215 | n/a | n/a |
+
+Against the immediately preceding ERMS-only image, excluding this work reduced
+B1 TPOT from2.792 to1.317ms. This isolates the main measured decode regression;
+two requests are not a final performance table. Short-output latency remains
+higher. Guest resume to first token12.419721158/5.920599234s new/control is a
+single warm-file observation, not cold qualification. The new image reads its
+payload from disk after resume, while the control uses QEMU's loader before
+resume. Payload read-plus-CRC in the ERMS run was6.138752578s for2876921392B;
+that combined counter does not yet isolate I/O from CRC.
+
+The next image adds opt-in existing-counter collection only: owner stages,
+GPU-clock post-to-observed-fence intervals, text counters and helper handoff
+intervals. Default serving leaves timing disabled. These overlapping wall/CPU
+intervals must not be summed as an exclusive causal decomposition. Boot logs
+separately report disk-read and CRC time without changing disk bytes or checks.

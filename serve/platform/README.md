@@ -1,0 +1,38 @@
+# The one role platform
+
+`./modelos build` compiles these adapters with the one Linux-source role entry,
+owner, object/Step core, polled NIC and smoltcp. CPU fixture and GPU service use
+the same image. Historical adapters are under experiments/pre-one-system.
+
+## Optional regression counters
+
+Drain Requests, then POST `/modelos_profile/reset`; reset rejects an in-flight
+GPU/text Op. GET `/modelos_stats` after the complete HTTP/SSE stream. Profile
+mode stays enabled until another reset or boot; default boot has it disabled.
+These counters allocate no storage at runtime and do not select another profile.
+
+- `profile_tokens` counts completed model output IDs; `profile_loops` counts owner rounds.
+- `owner_ns` order: core poll, core post, text completion poll, TCP/NIC poll,
+  TCP write, event/detokenization, receive/admission, flush, complete active
+  owner round, idle HLT wait. The complete round contains the earlier stages;
+  waiting is separate. Poll and post include device adapter CPU work.
+- `engine_profile` retains the existing16-value version3 layout: version,
+  prefill/decode calls, prefill/decode host wall intervals, metadata-copy CPU,
+  output-read CPU, submission CPU, GPU-clock interval, valid clock samples,
+  four unused values, prefill/decode GPU-clock intervals. GPU-clock samples
+  bound post to CPU-observed completion; they are not pure kernel arithmetic.
+- `text_profile` has9 values: calls, mailbox-post to helper entry, helper
+  execution, helper completion to owner observation, synchronous role-command
+  wall time, then existing tokenizer, detokenizer, envelope and request count.
+  They are available only when `text_profile_available=1`. Text execution
+  and the existing tokenizer/envelope intervals overlap. Helper is used for
+  admission tokenization; detokenization runs on the owner.
+- `ROLE_GPU_DISK` boot logs report read_ns and crc_ns separately. Read includes
+  queue post/poll and virtio service; CRC validates the original disk bytes.
+
+Counter resets and stats requests are outside the timed stream. Collection
+uses the shared launcher/request/gate library; no new image, oracle or runner.
+The pinned old control exposes profile reset/read via binary7373 ops8/7 and
+its existing HTTP `/modelos_gateway_profile?op=1/2` for text/TCP CPU counters.
+Mark unavailable control counters as unavailable; CPU time and wall time are
+different boundaries. Raw snapshots stay outside Git.

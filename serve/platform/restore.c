@@ -219,8 +219,8 @@ static NV_STATUS state_submit_prepared(struct l1_context *c, void *source,
  * A root completion alone is insufficient when the graph has other channels. */
 static NV_STATUS state_fence_timeout(const struct state_pending *pending) {
     const struct state_submission *s = pending->submission;
-    pr_err("IMAGE_FENCE_TIMEOUT channel=%u root=%08x expected=%08x gpu_counters=%u\n", s->channel,
-           readl(pending->completion), s->completion_value, s->gpu_count);
+    pr_err("IMAGE_FENCE_TIMEOUT channel=%u root=%08x expected=%08x gpu_counters=%u\n",
+           s->channel, readl(pending->completion), s->completion_value, s->gpu_count);
     for (unsigned i = 0; i < s->gpu_count; i++) {
         const struct state_gpu_completion *g = &state_gpu_completions[s->gpu_first + i];
         pr_err("IMAGE_FENCE_COUNTER allocation=%u offset=%llu value=%llu expected=%llu\n",
@@ -246,7 +246,8 @@ static NV_STATUS state_poll_prepared(struct state_pending *pending, bool *done) 
     if (state_profile.enabled && !state_profile.backend_clock) {
         u64 timestamp = readq((char __iomem *)pending->completion + 8);
         state_profile.last_gpu = timestamp;
-        if (timestamp < pending->gpu_start || timestamp - pending->gpu_start > 5ULL * NSEC_PER_SEC)
+        if (timestamp < pending->gpu_start ||
+            timestamp - pending->gpu_start > 5ULL * NSEC_PER_SEC)
             state_profile.valid = false;
     }
     *done = true;
@@ -285,8 +286,8 @@ struct m3_alias {
 static bool m3_bar_range(struct pci_dev *gpu, u64 pa, u64 bytes) {
     for (unsigned i = 0; i < PCI_STD_NUM_BARS; i++) {
         u64 base = pci_resource_start(gpu, i), size = pci_resource_len(gpu, i);
-        if ((pci_resource_flags(gpu, i) & IORESOURCE_MEM) && pa >= base && pa - base <= size &&
-            bytes <= size - (pa - base))
+        if ((pci_resource_flags(gpu, i) & IORESOURCE_MEM) && pa >= base &&
+            pa - base <= size && bytes <= size - (pa - base))
             return true;
     }
     return false;
@@ -307,9 +308,11 @@ int m3_generic_start(struct pci_dev *gpu) {
                 return -EINVAL;
             state_memory[i].cpu = ioremap_wc(a->physical, a->bytes);
         } else if (a->cls == 0x3e) {
-            bool low = a->physical >= M3_LOW_BASE && a->physical - M3_LOW_BASE <= M3_LOW_SIZE &&
+            bool low = a->physical >= M3_LOW_BASE &&
+                       a->physical - M3_LOW_BASE <= M3_LOW_SIZE &&
                        a->bytes <= M3_LOW_SIZE - (a->physical - M3_LOW_BASE);
-            bool high = a->physical >= M3_HIGH_BASE && a->physical - M3_HIGH_BASE <= M3_HIGH_SIZE &&
+            bool high = a->physical >= M3_HIGH_BASE &&
+                        a->physical - M3_HIGH_BASE <= M3_HIGH_SIZE &&
                         a->bytes <= M3_HIGH_SIZE - (a->physical - M3_HIGH_BASE);
             if (!low && !high)
                 return -EINVAL;
@@ -325,6 +328,14 @@ int m3_generic_start(struct pci_dev *gpu) {
         return -EINVAL;
     c.doorbell = ioremap(doorbell, 65536);
     if (!c.doorbell)
+        return -ENOMEM;
+    /* The same PTIMER registers used by bring-up and the old timer object.
+     * Profiling reads them only after an explicit owner profile reset. */
+    u64 timer = pci_resource_start(gpu, 0) + 0xbb0000;
+    if (!m3_bar_range(gpu, timer, 4096))
+        return -EINVAL;
+    state_profile.timer = ioremap(timer, 4096);
+    if (!state_profile.timer)
         return -ENOMEM;
     source = memremap(0x100000000ULL, STATE_IMAGE_BYTES, MEMREMAP_WB);
     if (!source)

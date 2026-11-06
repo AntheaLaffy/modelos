@@ -35,8 +35,8 @@ static struct {
 static unsigned claim_count;
 static int claim(u64 p, u64 bytes) {
     extern char _end[];
-    if (!bytes || p < role_pa(_end) || p >= ROLE_DIRECT_LIMIT || bytes > ROLE_DIRECT_LIMIT - p ||
-        !role_ram_contains(p, bytes))
+    if (!bytes || p < role_pa(_end) || p >= ROLE_DIRECT_LIMIT ||
+        bytes > ROLE_DIRECT_LIMIT - p || !role_ram_contains(p, bytes))
         return -EINVAL;
     for (unsigned i = 0; i < claim_count; i++)
         if (p < claims[i].end && claims[i].start < p + bytes)
@@ -102,8 +102,8 @@ int role_gpu_image_load(void) {
         for (u64 off = 0; off < rounded;) {
             u32 n = min_t(u64, 65536, rounded - off);
             struct mos_strata_disk_completion done;
-            rc = mos_strata_disk_post(disk, 1, s->sector + (off >> 9), role_va(s->physical + off),
-                                      n);
+            rc = mos_strata_disk_post(disk, 1, s->sector + (off >> 9),
+                                      role_va(s->physical + off), n);
             if (rc)
                 goto out;
             u64 deadline = role_now_ns() + 5ULL * NSEC_PER_SEC;
@@ -125,13 +125,16 @@ int role_gpu_image_load(void) {
             }
             off += n;
         }
+        u64 read_end = role_now_ns();
         if (crc32(role_va(s->physical), s->bytes) != s->crc32) {
             rc = -EIO;
             goto out;
         }
+        u64 crc_end = role_now_ns();
         if (s->kind == 2) {
             const u32 *v = role_va(s->physical);
-            if (s->bytes < 8 || v[0] > 2048 || v[1] > 2048 || s->bytes != 8 + 4UL * (v[0] + v[1])) {
+            if (s->bytes < 8 || v[0] > 2048 || v[1] > 2048 ||
+                s->bytes != 8 + 4UL * (v[0] + v[1])) {
                 rc = -EINVAL;
                 goto out;
             }
@@ -154,11 +157,13 @@ int role_gpu_image_load(void) {
             rc = -EINVAL;
             goto out;
         }
-        pr_info("ROLE_GPU_DISK kind=%u bytes=%llu elapsed_ns=%llu crc32=pass\n", s->kind, s->bytes,
-                role_now_ns() - begin);
+        pr_info("ROLE_GPU_DISK kind=%u bytes=%llu elapsed_ns=%llu read_ns=%llu crc_ns=%llu "
+                "crc32=pass\n",
+                s->kind, s->bytes, crc_end - begin, read_end - begin, crc_end - read_end);
     }
-    rc = role_tokenizer_bytes && role_fixture_inputs && (!role_has_gpu || m3_boot_begin) ? 0
-                                                                                         : -EINVAL;
+    rc = role_tokenizer_bytes && role_fixture_inputs && (!role_has_gpu || m3_boot_begin)
+             ? 0
+             : -EINVAL;
 out:
     mos_strata_disk_close(disk);
     return rc;

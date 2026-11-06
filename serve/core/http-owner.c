@@ -50,8 +50,8 @@ static struct mos_submission submissions[OWNER_BATCH];
 static unsigned receive_cursor, event_cursor, write_cursor;
 static u64 next_session;
 static u64 cancellations;
-static u64 max_busy_poll_ns, max_encode_ns, max_busy_encode_ns, max_event_ns, max_busy_event_ns,
-    max_net_poll_ns, max_post_ns;
+static u64 max_busy_poll_ns, max_encode_ns, max_busy_encode_ns, max_event_ns,
+    max_busy_event_ns, max_net_poll_ns, max_post_ns;
 static unsigned max_busy_encode_bytes;
 static bool component_timers;
 static u64 max_poll_gap_ns, max_finish_to_post_ns, last_poll_ns, finished_ns;
@@ -60,13 +60,44 @@ static int text_connection = -1;
 static u64 text_started;
 static bool text_started_busy, text_cleanup, drop_pending[OWNER_REQUESTS];
 static unsigned drop_cursor;
-static void reset_timers(void) {
+extern int mos_engine_profile(u32, u64 *);
+enum profile_stage {
+    CORE_POLL,
+    CORE_POST,
+    TEXT_POLL,
+    NET_POLL,
+    SEND,
+    EVENT,
+    RECEIVE,
+    FLUSH,
+    ACTIVE_LOOP,
+    IDLE_WAIT,
+    PROFILE_STAGES
+};
+static u64 profile_ns[PROFILE_STAGES], profile_loops, profile_tokens;
+static u64 profile_since(enum profile_stage stage, u64 begin) {
+    if (!begin)
+        return 0;
+    u64 end = ktime_get_ns();
+    profile_ns[stage] += end - begin;
+    return end;
+}
+static int reset_timers(void) {
+    /* The caller drains Requests first. Do not reset counters under a text Op
+     * or turn a live device interval into a falsely complete timing sample. */
+    if (mos_in_flight() || mos_owner_text_profile(1, NULL))
+        return -EBUSY;
+    if (mos_engine_profile(1, NULL))
+        return -EIO;
     max_busy_poll_ns = max_encode_ns = max_busy_encode_ns = max_event_ns = max_busy_event_ns =
         max_net_poll_ns = max_post_ns = max_poll_gap_ns = max_finish_to_post_ns =
             max_completion_to_post_bound_ns = 0;
     max_busy_encode_bytes = 0;
     last_poll_ns = finished_ns = last_pending_ns = 0;
+    memset(profile_ns, 0, sizeof(profile_ns));
+    profile_loops = profile_tokens = 0;
     component_timers = true;
+    return 0;
 }
 
 /* Newer NICs batch ring publication; old M2 NICs publish inside send.
@@ -122,10 +153,11 @@ static void lose_connection(unsigned index) {
 static void response(unsigned index, const char *json) {
     struct owner_connection *c = &clients[index];
     size_t bytes = strlen(json);
-    c->tx_have = scnprintf(c->tx, sizeof(c->tx),
-                           "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: "
-                           "%zu\r\nConnection: keep-alive\r\n\r\n%s",
-                           bytes, json);
+    c->tx_have =
+        scnprintf(c->tx, sizeof(c->tx),
+                  "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: "
+                  "%zu\r\nConnection: keep-alive\r\n\r\n%s",
+                  bytes, json);
     c->tx_sent = 0;
     c->phase = RESPONSE;
     c->tx_final = true;
@@ -138,35 +170,61 @@ static int parse_header(unsigned index) {
     size_t header = end - head + 4;
     if (strncmp(head, "POST /generate ", 15)) {
         if (!strncmp(head, "POST /modelos_profile/reset ", 28)) {
-            reset_timers();
+            if (reset_timers())
+                return -EBUSY;
             response(index, "{}");
         } else if (!strncmp(head, "GET /modelos_stats ", 19)) {
             struct mos_accounting a;
             struct mos_prefix_stats p;
             mos_stats(&a);
             mos_prefix_stats(&p);
-            char json[1024];
-            scnprintf(
+            u64 engine[16] = {}, text[9] = {};
+            mos_engine_profile(2, engine);
+            bool text_available = !mos_owner_text_profile(2, text);
+            char json[4096];
+            int length = scnprintf(
                 json, sizeof(json),
-                "{\"live\":%llu,\"admitted\":%llu,\"released\":%llu,\"steps\":%llu,\"prefix_hits\":"
-                "%llu,\"prefix_publishes\":%llu,\"prefix_skipped_tokens\":%llu,\"cancellations\":%"
-                "llu,\"max_poll_gap_ns\":%llu,\"max_finish_to_post_ns\":%llu,\"max_completion_to_"
-                "post_bound_ns\":%llu,\"max_busy_poll_ns\":%llu,\"max_encode_ns\":%llu,\"max_busy_"
-                "encode_ns\":%llu,\"max_busy_encode_bytes\":%u,\"max_event_ns\":%llu,\"max_busy_"
-                "event_ns\":%llu,\"max_net_poll_ns\":%llu,\"max_post_ns\":%llu}",
-                a.live, a.admitted, a.released, a.steps, p.hits, p.publishes, p.skipped_tokens,
-                cancellations, max_poll_gap_ns, max_finish_to_post_ns,
+                "{\"live\":%llu,\"admitted\":%llu,\"released\":%llu,\"steps\":%llu,\"prefix_"
+                "hits\":"
+                "%llu,\"prefix_publishes\":%llu,\"prefix_skipped_tokens\":%llu,"
+                "\"cancellations\":%"
+                "llu,\"max_poll_gap_ns\":%llu,\"max_finish_to_post_ns\":%llu,\"max_"
+                "completion_to_"
+                "post_bound_ns\":%llu,\"max_busy_poll_ns\":%llu,\"max_encode_ns\":%llu,\"max_"
+                "busy_"
+                "encode_ns\":%llu,\"max_busy_encode_bytes\":%u,\"max_event_ns\":%llu,\"max_"
+                "busy_"
+                "event_ns\":%llu,\"max_net_poll_ns\":%llu,\"max_post_ns\":%llu,"
+                "\"profile_loops\":%llu,\"profile_tokens\":%llu,\"text_profile_available\":%"
+                "u,"
+                "\"owner_ns\":[",
+                a.live, a.admitted, a.released, a.steps, p.hits, p.publishes,
+                p.skipped_tokens, cancellations, max_poll_gap_ns, max_finish_to_post_ns,
                 max_completion_to_post_bound_ns, max_busy_poll_ns, max_encode_ns,
                 max_busy_encode_ns, max_busy_encode_bytes, max_event_ns, max_busy_event_ns,
-                max_net_poll_ns, max_post_ns);
+                max_net_poll_ns, max_post_ns, profile_loops, profile_tokens, text_available);
+            for (unsigned i = 0; i < PROFILE_STAGES; i++)
+                length += scnprintf(json + length, sizeof(json) - length, "%s%llu",
+                                    i ? "," : "", profile_ns[i]);
+            length +=
+                scnprintf(json + length, sizeof(json) - length, "],\"engine_profile\":[");
+            for (unsigned i = 0; i < ARRAY_SIZE(engine); i++)
+                length += scnprintf(json + length, sizeof(json) - length, "%s%llu",
+                                    i ? "," : "", engine[i]);
+            length += scnprintf(json + length, sizeof(json) - length, "],\"text_profile\":[");
+            for (unsigned i = 0; i < ARRAY_SIZE(text); i++)
+                length += scnprintf(json + length, sizeof(json) - length, "%s%llu",
+                                    i ? "," : "", text[i]);
+            scnprintf(json + length, sizeof(json) - length, "]}");
             response(index, json);
         } else if (!strncmp(head, "POST /flush_cache ", 18)) {
             if (mos_prefix_flush())
                 return -EBUSY;
             response(index, "{}");
         } else
-            response(index,
-                     !strncmp(head, "GET /server_info ", 17) ? "{\"internal_states\":[]}" : "{}");
+            response(index, !strncmp(head, "GET /server_info ", 17)
+                                ? "{\"internal_states\":[]}"
+                                : "{}");
         return 1;
     }
     bool found = false;
@@ -206,8 +264,8 @@ static int finish_body(unsigned index, int bytes) {
     if (bytes < 16)
         return bytes;
     u32 *wire = c->wire;
-    if (wire[0] != 0x31534f4d || wire[1] != 9 || wire[2] != (unsigned)bytes - 16 || !wire[3] ||
-        wire[3] > OWNER_BATCH)
+    if (wire[0] != 0x31534f4d || wire[1] != 9 || wire[2] != (unsigned)bytes - 16 ||
+        !wire[3] || wire[3] > OWNER_BATCH)
         return -EINVAL;
     c->count = wire[3];
     unsigned at = 4;
@@ -283,11 +341,12 @@ static int admit(unsigned index) {
     unsigned at = 4;
     for (unsigned j = 0; j < c->count; j++) {
         u32 *w = c->wire + at;
-        submissions[j] =
-            (struct mos_submission){.id = w[0], .count = w[1], .budget = w[2], .prompt = w + 3};
+        submissions[j] = (struct mos_submission){
+            .id = w[0], .count = w[1], .budget = w[2], .prompt = w + 3};
         at += 3 + w[1];
     }
-    int status = mos_admit_batch(c->session, c->count, submissions, ktime_get_ns(), c->handles);
+    int status =
+        mos_admit_batch(c->session, c->count, submissions, ktime_get_ns(), c->handles);
     if (status == -ENOSPC || status == -EBUSY)
         return 0;
     if (status)
@@ -354,6 +413,8 @@ static int poll_step(void) {
         } else {
             /* Copy raw output, then make the next Step eligible before detokenizing. */
             raw_push(r, 16, e->token);
+            if (component_timers)
+                profile_tokens++;
             if (mos_ack(r->session, r->handle, ktime_get_ns()))
                 return -EIO;
             if (e->terminal) {
@@ -524,8 +585,8 @@ static void receive_one(void) {
                 lose_connection(index);
             return;
         }
-        void *target =
-            c->phase == HEAD ? (void *)(c->header + c->have) : (void *)(c->body + c->body_have);
+        void *target = c->phase == HEAD ? (void *)(c->header + c->have)
+                                        : (void *)(c->body + c->body_have);
         unsigned bytes = c->phase == HEAD ? HEAD_BYTES - c->have : c->length - c->body_have;
         int got = mos_net_read(index, target, min(bytes, 4096U));
         if (got == -EAGAIN)
@@ -579,18 +640,26 @@ int modelos_serve_worker(unsigned int cpu) {
     status = mos_net_init(&cfg, ktime_get_ns());
     if (status)
         panic("owner TCP init %d", status);
-    pr_info("SERVE_READY port=8000 owner_http=1 polled_tcp=1 core_lock=0 loopback=0 cpl=0 mm=none "
+    pr_info("SERVE_READY port=8000 owner_http=1 polled_tcp=1 core_lock=0 loopback=0 cpl=0 "
+            "mm=none "
             "text_helper=1\n");
     for (;;) {
-        if (poll_step() < 0 || post_step() < 0)
+        u64 loop_start = component_timers ? ktime_get_ns() : 0;
+        int polled = poll_step();
+        u64 stage_start = profile_since(CORE_POLL, loop_start);
+        int posted = post_step();
+        stage_start = profile_since(CORE_POST, stage_start);
+        if (polled < 0 || posted < 0)
             panic("owner GPU Step failed; buffers quarantined");
         poll_text();
+        profile_since(TEXT_POLL, stage_start);
         u64 network_start = component_timers ? ktime_get_ns() : 0;
         if (mos_net_poll(ktime_get_ns()))
             panic("owner network poll");
 
         if (network_start)
             max_net_poll_ns = max(max_net_poll_ns, ktime_get_ns() - network_start);
+        profile_since(NET_POLL, network_start);
         for (unsigned j = 0; j < 4; j++) {
             int index = mos_net_accept();
             if (index == -EAGAIN)
@@ -607,13 +676,16 @@ int modelos_serve_worker(unsigned int cpu) {
             clients[index].session = next_session;
             clients[index].deadline = ktime_get_ns() + 30ULL * NSEC_PER_SEC;
         }
+        stage_start = component_timers ? ktime_get_ns() : 0;
         send_one();
+        stage_start = profile_since(SEND, stage_start);
         if (event_one() < 0)
             panic("owner detokenizer");
+        stage_start = profile_since(EVENT, stage_start);
         receive_one();
-        /* Transitional boot/RM kernel: report quiescence without scheduling or
-         * waiting. M4 removes RCU with the other general-purpose kernel services. */
+        stage_start = profile_since(RECEIVE, stage_start);
         mos_net_flush(ktime_get_ns());
+        profile_since(FLUSH, stage_start);
         bool quiet = !mos_in_flight() && text_connection < 0;
         if (quiet) {
             struct mos_accounting a;
@@ -623,9 +695,15 @@ int modelos_serve_worker(unsigned int cpu) {
         for (unsigned i = 0; quiet && i < OWNER_CONNECTIONS; i++)
             if (clients[i].used && (clients[i].phase != HEAD || clients[i].have))
                 quiet = false;
-        if (quiet)
+        if (loop_start) {
+            profile_since(ACTIVE_LOOP, loop_start);
+            profile_loops++;
+        }
+        if (quiet) {
+            u64 begin = component_timers ? ktime_get_ns() : 0;
             role_net_wait(mos_net_next_poll_ns(ktime_get_ns()));
-        else
+            profile_since(IDLE_WAIT, begin);
+        } else
             cpu_relax();
     }
 }

@@ -40,12 +40,15 @@ static void clflush_cache_range(void *p, unsigned n) {
     asm volatile("mfence" ::: "memory");
 }
 static void *role_mapping(u64 a, u64 n) {
-    return n && a < ROLE_DIRECT_LIMIT && n <= ROLE_DIRECT_LIMIT - a ? role_mmio_map(a, n, false)
-                                                                    : NULL;
+    return n && a < ROLE_DIRECT_LIMIT && n <= ROLE_DIRECT_LIMIT - a
+               ? role_mmio_map(a, n, false)
+               : NULL;
 }
 #define ioremap role_mapping
 #define ioremap_wc(a, n) role_mmio_map(a, n, true)
-static void *role_ram_map(u64 a, u64 n) { return role_ram_contains(a, n) ? role_va(a) : NULL; }
+static void *role_ram_map(u64 a, u64 n) {
+    return role_ram_contains(a, n) ? role_va(a) : NULL;
+}
 #define memremap(a, n, f) role_ram_map(a, n)
 #define iounmap(p) ((void)0)
 #define memunmap(p) ((void)0)
@@ -82,6 +85,7 @@ int role_cpu_post(unsigned, void (*)(void *), void *, u64);
 int role_cpu_done(unsigned);
 u64 role_next_boundary(void);
 extern bool role_has_gpu;
+int mos_owner_text_profile(unsigned, u64 *);
 extern const u32 *role_fixture_input, *role_fixture_output;
 extern unsigned role_fixture_inputs, role_fixture_outputs;
 extern u64 role_linear_phys, role_table_phys, role_tokenizer_phys, role_tokenizer_bytes;
