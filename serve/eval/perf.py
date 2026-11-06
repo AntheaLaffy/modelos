@@ -137,6 +137,11 @@ def guest(job):
                 deadline = time.monotonic() + 600
                 while True:
                     try:
+                        if cfg["engine"].startswith("sglang") and (
+                            "The server is fired up and ready to roll!"
+                            not in (vm.run_dir / "eval-boot.log").read_text(errors="replace")
+                        ):
+                            raise ValueError("SGLang model warmup is still running")
                         model = served_model(base, cfg)
                         break
                     except (OSError, ValueError, KeyError, IndexError, TypeError):
