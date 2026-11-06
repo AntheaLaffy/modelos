@@ -64,3 +64,28 @@ local corpus gate is not a hardware result.
 GPU steps 3/4 remain pending the explicit owned arena and channel integration
 in the one production Image; see the contract's hardware dependency. No second
 VM runner, build profile or standalone GPU fixture is introduced.
+
+`fixtures.py prepare` builds fresh stage-2 attention inputs from the pinned
+production cubin/schedule and rejects a grid already in the supplied capture
+inventory. The prepared case is B3, 16 heads, lengths 65/137/257 and split
+counts 1/3/8. Its guarded BF16 output is 12,288 bytes. `cuda-oracle` runs only
+inside stock Linux, launches that same cubin with fresh CUDA allocations and
+writes exact output bytes after synchronization, guard checks and cleanup.
+Neither action captures a launch or starts a VM.
+
+The unified GPU suite accepts an optional `native_kernel` object in its
+existing `--config` manifest: `bundle` is this prepared directory and `sha256`
+is `serve.eval.artifacts.tree_digest(bundle)`. Submission freezes its inputs
+and helper source. The existing runner boots the accepted stock guest for
+the oracle under `/workspaces/gpu.lock`, then performs the usual ModelOS gate.
+A build receipt advertising `native_gpu` additionally requires byte-exact
+native output and release/guard checks. Earlier images report native execution
+as `not_run`; their ordinary GPU pass plus CUDA oracle is not M6 acceptance.
+
+The module's diagnostic output decoder expects one affine exact-output marker
+and a stage-2 begin marker with cubin SHA/extent, followed by offset/hex byte
+chunks and an actual/expected GPU release marker. Missing, duplicate, changed,
+truncated or out-of-bounds bytes fail the native gate. CPU parser fixtures
+exercise rejection, and do not count as GPU output. The producer/owner may
+adapt this internal log bridge when wiring the native calls; no public HTTP
+endpoint or second runner is involved.

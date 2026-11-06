@@ -357,6 +357,17 @@ def run(job):
                 r["measurements"] = execute(job, inputs)
             else:
                 for side in ["cpu"] if suite == "cpu" else ["cpu", "modelos"]:
+                    if side == "modelos" and inputs.get("native_kernel"):
+                        import importlib
+
+                        native = importlib.import_module("serve.gpu-native.gpu")
+                        r["native_kernel"] = dict(
+                            oracle=native.oracle(job, inputs["native_kernel"]),
+                            modelos=dict(
+                                status="not_run",
+                                reason="build has no native_gpu qualification marker",
+                            ),
+                        )
                     root = job / side
                     command = [
                         sys.executable,
@@ -397,6 +408,12 @@ def run(job):
                         raise RuntimeError("Real vendor ffff")
                     if side == "modelos":
                         save(job / "first-pass.json", row)
+                        if inputs.get("native_kernel") and inputs["build"].get("native_gpu"):
+                            r["native_kernel"]["modelos"] = native.compare(
+                                (root / "eval-boot.log").read_text(errors="replace"),
+                                inputs["native_kernel"],
+                                r["native_kernel"]["oracle"],
+                            )
                 if suite == "cpu":
                     from tests.image import negative_images
 
@@ -484,9 +501,15 @@ def submit(job, suite, wait=False, *, build_dir=BUILD, config=None, loss=0):
                 raise ValueError("perf requires --config MANIFEST; see docs/test-plan.md")
             inputs["perf"] = freeze_perf(json.loads(config.read_text()), owned_storage, job)
         if suite == "gpu" and config is not None:
-            inputs["capabilities"] = freeze_capabilities(
-                json.loads(config.read_text()), owned_storage, job
-            )
+            capabilities = json.loads(config.read_text())
+            native_config = capabilities.pop("native_kernel", None)
+            if native_config is not None:
+                import importlib
+
+                native = importlib.import_module("serve.gpu-native.gpu")
+                inputs["native_kernel"] = native.freeze(native_config, owned_storage)
+            if capabilities or native_config is None:
+                inputs["capabilities"] = freeze_capabilities(capabilities, owned_storage, job)
         inputs["framework_commit"] = r["repo_commit"]
         save(job / "inputs.json", inputs)
         source = job / "source"
@@ -514,6 +537,8 @@ def submit(job, suite, wait=False, *, build_dir=BUILD, config=None, loss=0):
             "tests/owner.py",
             "tests/test_boundary.py",
         ]
+        if inputs.get("native_kernel"):
+            names += ["serve/gpu-native/gpu.py", "serve/gpu-native/fixtures.py"]
         for name in names:
             dest = source / name
             dest.parent.mkdir(parents=True, exist_ok=True)
