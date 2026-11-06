@@ -51,9 +51,9 @@ def native_context(tape, peer, owners, full):
     if not full or not peer or contexts != other or len(contexts) != 1:
         raise ValueError("Native context requires one equal record in full paired captures")
     address, data = contexts[0]
-    if address or len(data) != 34 * 8 or len(owners) != 1:
+    if address or len(data) != 36 * 8 or len(owners) != 1:
         raise ValueError("Invalid native context/owner record")
-    values = struct.unpack("<34Q", data)
+    values = struct.unpack("<36Q", data)
     version, client, device, subdevice, vas, channel, compute, token = values[:8]
     arena_va, arena_bytes = values[8:10]
     pages = values[10:26]
@@ -66,10 +66,11 @@ def native_context(tape, peer, owners, full):
         error_pa,
         doorbell,
         doorbell_bytes,
-    ) = values[26:]
+    ) = values[26:34]
+    copy_class, copy_handle = values[34:]
     owner_channel = struct.unpack("<8Q", owners[0][1])[7]
     if (
-        version != 1
+        version != 2
         or any(not 0 < v <= 0xFFFFFFFF for v in (client, device, subdevice, vas, channel))
         or compute != 0xCEC0
         or token > 0xFFFFFFFF
@@ -86,6 +87,9 @@ def native_context(tape, peer, owners, full):
         or doorbell_bytes != 65536
         or doorbell & 4095
         or not doorbell
+        or copy_class != 0xCAB5
+        or not 0 < copy_handle <= 0xFFFFFFFF
+        or copy_handle == channel
     ):
         raise ValueError("Unsupported native channel identity or geometry")
     # These CPU-visible pages must actually belong to a recorder allocation,
@@ -134,6 +138,8 @@ def native_context(tape, peer, owners, full):
         error_physical=error_pa,
         doorbell_physical=doorbell,
         doorbell_bytes=doorbell_bytes,
+        copy_class=copy_class,
+        copy_handle=copy_handle,
         boundary="paired offline RM allocations; idle channel, no kernel launch",
     )
 

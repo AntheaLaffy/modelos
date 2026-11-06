@@ -18,7 +18,7 @@
   },
   "nvidia": {
     "url": "https://github.com/yunwei37/open-gpu-kernel-modules.git",
-    "commit": "b709ae28d5a58e01fc01342eb54b88c3c1cf4363"
+    "commit": "229880ff3150f3ea897aba9bb2192a5b9fb0bc29"
   },
   "nvidia_stock": {
     "url": "https://github.com/NVIDIA/open-gpu-kernel-modules.git",

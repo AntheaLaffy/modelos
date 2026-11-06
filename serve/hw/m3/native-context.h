@@ -14,6 +14,7 @@ struct m3_native_context {
     u64 fifo_offset, fifo_entries, userd_offset;
     u64 error_va, error_bytes, error_physical;
     u64 doorbell_physical, doorbell_bytes;
+    u64 copy_class, copy_handle;
 };
-#define M3_NATIVE_CONTEXT_VERSION 1
+#define M3_NATIVE_CONTEXT_VERSION 2
 #endif

@@ -232,7 +232,7 @@ class FrameworkReview(unittest.TestCase):
             left, right = root / "left", root / "right"
             pages = [0x400000000 + i * 4096 for i in range(16)]
             values = [
-                1,
+                2,
                 1,
                 2,
                 3,
@@ -251,8 +251,10 @@ class FrameworkReview(unittest.TestCase):
                 0x400010000,
                 0x380000000000,
                 65536,
+                0xCAB5,
+                10,
             ]
-            self.assertEqual(len(values), 34)
+            self.assertEqual(len(values), 36)
             owner = [
                 (0, struct.pack("<8Q", 1, 0x100000000, 2 << 30, 0x4000000000, 32 << 30, 11, 12, 7))
             ]
@@ -262,7 +264,7 @@ class FrameworkReview(unittest.TestCase):
                 if allocated:
                     rows.append((pages[0], 13, struct.pack("<4Q", 17 * 4096, 4096, 2, 0)))
                 rows.append((0xFFFF000000000000, 6, struct.pack("<2Q", 65536, values[32])))
-                rows.append((0, 42, struct.pack("<34Q", *actual)))
+                rows.append((0, 42, struct.pack("<36Q", *actual)))
                 path.write_bytes(
                     b"".join(
                         compile_boot.H.pack(i, 0, a, k, len(d)) + d
@@ -283,7 +285,7 @@ class FrameworkReview(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     compile_boot.native_context(left, peer, owners, full)
             for field, bad in [
-                (0, 2),
+                (0, 1),
                 (1, 0),
                 (5, 8),
                 (6, 0xCFC0),
@@ -300,6 +302,8 @@ class FrameworkReview(unittest.TestCase):
                 (31, pages[0]),
                 (32, 0),
                 (33, 4096),
+                (34, 0),
+                (35, 7),
             ]:
                 broken = list(values)
                 broken[field] = bad

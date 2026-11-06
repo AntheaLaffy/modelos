@@ -74,7 +74,7 @@ static NV_STATUS allocate(void *context,NvHandle parent,NvHandle *handle,unsigne
 }
 #include "PRODUCER_HEADER"
 #include "native-context.h"
-_Static_assert(sizeof(struct m3_native_context)==272,"record42 ABI");
+_Static_assert(sizeof(struct m3_native_context)==288,"record42 ABI");
 int main(void) {
  struct m3_owner_allocator c={1,2,3,7,(void *)0x1234,allocate};
  for(mode=0;mode<=10;mode++) {
