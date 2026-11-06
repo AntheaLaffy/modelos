@@ -55,7 +55,7 @@ def main():
                 [
                     "cargo",
                     "test",
-                    "--locked",
+                    "--offline",
                     "--manifest-path",
                     str(ROOT / manifest / "Cargo.toml"),
                 ],
