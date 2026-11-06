@@ -365,3 +365,12 @@ Move fences. A temporary GPU mapping can retire while the source stays pinned
 for ELF/tensor users. Free and rebind remain Busy until the serialized model
 owner returns the Image after all users finish; disk unbind does not release
 that model lifetime.
+
+Resident entry templates retain admitted ELF metadata and immutable constant
+bytes only. Each round binds a new semantic parameter block and constant-bank
+address; CPU checks compare every byte with a fresh ELF bind for all thirteen
+kernel roles. The host semaphore acquire builder orders an earlier real GPU
+release before a dependent compute or copy Op. The fresh-context component
+gate submits affine output in VRAM, an acquire and a CAB5 readback as one
+stream, and accepts only its final release and exact guarded bytes. This stream
+extension awaits hardware qualification; it is not a full native model Step.

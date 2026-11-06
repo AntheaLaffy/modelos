@@ -16,6 +16,7 @@ pub struct DriverWindows {
     pub local: u64,
 }
 #[repr(C)]
+#[derive(Clone, Copy)]
 pub struct Prepared {
     pub program: u64,
     pub image_bytes: usize,
@@ -159,11 +160,36 @@ unsafe fn pack(
     if constant0_bytes < 0x380 {
         return Err(Error::Invalid);
     }
+    driver_bank(
+        bank,
+        constant_va,
+        k.parameter_base as u32,
+        k.parameter_bytes as u32,
+        unsafe { &*windows },
+    )?;
+    let out = describe(c, k, program_va, constant_va)?;
+    if out.constant0_bytes != constant0_bytes {
+        return Err(Error::Invalid);
+    }
+    unsafe { ptr::write(prepared, out) };
+    Ok(())
+}
+
+fn driver_bank(
+    bank: &mut [u8],
+    constant_va: u64,
+    parameter_base: u32,
+    parameter_bytes: u32,
+    windows: &DriverWindows,
+) -> Result<()> {
+    if bank.len() < 0x380 || constant_va & 63 != 0 {
+        return Err(Error::Invalid);
+    }
     let parameter_begin = constant_va
-        .checked_add(k.parameter_base as u64)
+        .checked_add(parameter_base as u64)
         .ok_or(Error::Bounds)?;
     let parameter_end = parameter_begin
-        .checked_add(k.parameter_bytes as u64)
+        .checked_add(parameter_bytes as u64)
         .ok_or(Error::Bounds)?;
     if parameter_end >= 1 << 57 {
         return Err(Error::Bounds);
@@ -171,16 +197,135 @@ unsafe fn pack(
     bank[0x348..0x350].copy_from_slice(&parameter_begin.to_le_bytes());
     bank[0x350..0x358].copy_from_slice(&parameter_end.to_le_bytes());
     bank[0x358..0x360].fill(0); // witnessed flat global-memory descriptor
-    let windows = unsafe { &*windows };
     bank[0x2f0..0x2f8].copy_from_slice(&windows.shared.to_le_bytes());
     bank[0x2f8..0x300].copy_from_slice(&windows.local.to_le_bytes());
     bank[0x37c..0x380].copy_from_slice(&0xfffdc0u32.to_le_bytes());
-    let out = describe(c, k, program_va, constant_va)?;
-    if out.constant0_bytes != constant0_bytes {
-        return Err(Error::Invalid);
-    }
-    unsafe { ptr::write(prepared, out) };
     Ok(())
+}
+
+/// # Safety
+/// Same ownership and staging requirements as mos_native_bind. The owner
+/// keeps the loaded module and immutable template alive. No argument values
+/// are cached: this builds a zero-parameter template once per loaded entry.
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn mos_native_entry_template(
+    cubin: *const u8,
+    cubin_bytes: usize,
+    entry: *const u8,
+    entry_bytes: usize,
+    program_va: u64,
+    constant_va: u64,
+    constant0: *mut u8,
+    constant_capacity: usize,
+    windows: *const DriverWindows,
+    prepared: *mut Prepared,
+) -> i32 {
+    status((|| {
+        let c = Cubin::parse(unsafe { input(cubin, cubin_bytes)? })?;
+        let name = core::str::from_utf8(unsafe { input(entry, entry_bytes)? })
+            .map_err(|_| Error::Invalid)?;
+        let k = c.kernel(name)?;
+        static ZERO: [u8; 4096] = [0; 4096];
+        let mut args = [const {
+            Argument {
+                data: core::ptr::null(),
+                bytes: 0,
+            }
+        }; 64];
+        let mut count = 0;
+        let mut seen = 0u64;
+        for p in k.parameters() {
+            let p = p?;
+            let i = p.ordinal as usize;
+            if i >= args.len() || p.bytes as usize > ZERO.len() || seen & (1u64 << i) != 0 {
+                return Err(Error::Unsupported);
+            }
+            seen |= 1u64 << i;
+            args[i] = Argument {
+                data: ZERO.as_ptr(),
+                bytes: p.bytes as usize,
+            };
+            count += 1;
+        }
+        unsafe {
+            pack(
+                c,
+                k,
+                program_va,
+                constant_va,
+                constant0,
+                constant_capacity,
+                args.as_ptr(),
+                count,
+                windows,
+                prepared,
+            )
+        }
+    })())
+}
+
+/// # Safety
+/// prototype is the owner-held descriptor returned by entry_template. bank
+/// contains that immutable constant template and is writable for capacity
+/// bytes. parameters is a fresh semantic factory's flat ABI block (including
+/// zero padding), exactly parameter_bytes long. All buffers/descriptors are
+/// valid, aligned and disjoint. Retain every referenced object through its
+/// real GPU fence. No ELF reload, graph, object placement or post occurs here.
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn mos_native_rebind(
+    prototype: *const Prepared,
+    constant_va: u64,
+    bank: *mut u8,
+    capacity: usize,
+    parameters: *const u8,
+    parameter_bytes: usize,
+    windows: *const DriverWindows,
+    prepared: *mut Prepared,
+) -> i32 {
+    status((|| {
+        if prototype.is_null() || windows.is_null() || prepared.is_null() {
+            return Err(Error::Invalid);
+        }
+        let p = unsafe { &*prototype };
+        let begin = p.parameter_base as usize;
+        let end = begin
+            .checked_add(p.parameter_bytes as usize)
+            .ok_or(Error::Bounds)?;
+        if begin < 0x380
+            || end > p.constant0_bytes
+            || p.constant0_bytes > capacity
+            || p.constant0_bytes > 131056
+            || parameter_bytes != p.parameter_bytes as usize
+            || constant_va == 0
+            || constant_va & 63 != 0
+            || constant_va
+                .checked_add(p.constant0_bytes as u64)
+                .is_none_or(|n| n > 1 << 57)
+        {
+            return Err(Error::Bounds);
+        }
+        let data = unsafe { input(parameters, parameter_bytes)? };
+        let bank = unsafe { output(bank, capacity)? };
+        // Validate pointer arithmetic before changing any caller staging bytes.
+        let parameter_end = constant_va.checked_add(end as u64).ok_or(Error::Bounds)?;
+        if parameter_end >= 1 << 57 {
+            return Err(Error::Bounds);
+        }
+        bank[begin..end].copy_from_slice(data);
+        driver_bank(
+            bank,
+            constant_va,
+            p.parameter_base,
+            p.parameter_bytes,
+            unsafe { &*windows },
+        )?;
+        let mut out = *p;
+        out.constants[0].address = constant_va;
+        unsafe { ptr::write(prepared, out) };
+        Ok(())
+    })())
 }
 
 #[repr(C)]
@@ -686,6 +831,28 @@ pub unsafe extern "C" fn mos_native_argmax_parameters(
         }
         let data = unsafe { &*config }.parameters()?;
         unsafe { ptr::copy_nonoverlapping(data.as_ptr(), parameters, data.len()) };
+        Ok(())
+    })())
+}
+
+/// # Safety
+/// push points to six writable words, separate from all other live inputs.
+/// The owner holds the mapped semaphore object and the preceding work's real
+/// SYS release dependency. This builds words only; no work is posted/polled.
+#[no_mangle]
+pub unsafe extern "C" fn mos_native_acquire_pushbuffer(
+    address: u64,
+    value: u32,
+    push: *mut u32,
+) -> i32 {
+    status((|| {
+        if push.is_null() {
+            return Err(Error::Invalid);
+        }
+        let words = launch::acquire_pushbuffer(address, value)?;
+        unsafe {
+            ptr::copy_nonoverlapping(words.as_ptr(), push, words.len());
+        }
         Ok(())
     })())
 }

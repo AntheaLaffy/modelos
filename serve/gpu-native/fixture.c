@@ -226,9 +226,15 @@ static int run_case(struct native_run *r, const struct native_case *c) {
         memset(role_va(input->physical), 0, input->bytes);
         memcpy(role_va(input->physical), c->inputs[i].data, c->inputs[i].bytes);
     }
-    struct native_object *output;
-    rc = allocate(r, false, 0, c->guard * 2 + c->output_bytes, &output); if (rc) return rc;
-    memset(role_va(output->physical), 0xa5, output->bytes);
+    bool chain = c->kind == 0 && r->windows.local;
+    struct native_object *output, *observed;
+    rc = allocate(r, chain, 0, c->guard * 2 + c->output_bytes, &output); if (rc) return rc;
+    observed = output;
+    if (chain) {
+        rc = allocate(r, false, 0, output->bytes, &observed); if (rc) return rc;
+        memset(role_va(observed->physical), 0xa5, observed->bytes);
+        rc = upload(output, role_va(observed->physical), output->bytes); if (rc) return rc;
+    } else memset(role_va(output->physical), 0xa5, output->bytes);
     allocated = role_now_ns();
     if (c->argc > M6_FIXTURE_MAX_ARGS) return -EINVAL;
     u64 values[M6_FIXTURE_MAX_ARGS];
@@ -276,6 +282,19 @@ static int run_case(struct native_run *r, const struct native_case *c) {
                              program->va, stage, image_bytes, constant->va, bank, bank_bytes,
                              arguments, c->argc, &r->windows, &p);
     if (rc) return rc;
+    /* The compatibility binder above independently constructs this round's
+     * flat semantic parameters. Exercise the resident entry path with those
+     * same fresh bytes; the model engine keeps its template across rounds. */
+    u8 fresh_parameters[2048];
+    if (p.parameter_bytes > sizeof(fresh_parameters)) return -EINVAL;
+    memcpy(fresh_parameters, bank+p.parameter_base, p.parameter_bytes);
+    struct mos_native_prepared prototype;
+    rc = mos_native_entry_template(c->cubin,c->cubin_bytes,(const u8 *)c->entry,strlen(c->entry),
+         program->va,constant->va,bank,bank_bytes,&r->windows,&prototype);
+    if (rc) return rc;
+    rc = mos_native_rebind(&prototype,constant->va,bank,bank_bytes,fresh_parameters,
+                           prototype.parameter_bytes,&r->windows,&p);
+    if (rc) return rc;
     struct mos_native_launch launch = {
         .program = p.program, .code_bytes = p.code_bytes, .registers = p.registers,
         .shared_bytes = max_t(u32, 1024, p.shared_section_bytes) + c->shared,
@@ -290,6 +309,17 @@ static int run_case(struct native_run *r, const struct native_case *c) {
     rc = r->windows.local ? mos_native_pushbuffer_with_windows(descriptor->va, &r->windows, push)
                          : mos_native_pushbuffer(descriptor->va, push);
     if (rc) return rc;
+    u32 final_release = launch.release_value;
+    if (chain) {
+        rc = mos_native_acquire_pushbuffer(signal->va,launch.release_value,push+push_words);
+        if (rc) return rc;
+        push_words += 6;
+        struct mos_native_dma copy = {output->va,observed->va,signal->va,output->bytes,
+                                      launch.release_value+1};
+        rc = mos_native_dma_pushbuffer(&copy,push+push_words); if (rc) return rc;
+        push_words += 17;
+        final_release = copy.value;
+    }
     packed = role_now_ns();
     rc = upload(program, stage, image_bytes); if (rc) return rc;
     rc = upload(constant, bank, bank_bytes); if (rc) return rc;
@@ -302,13 +332,13 @@ static int run_case(struct native_run *r, const struct native_case *c) {
                 c->entry, i, o->tier, o->physical, o->bytes, o->va);
     }
     rc = check_inputs(r, c, first_input, "before"); if (rc) return rc;
-    if (!native_guard(role_va(output->physical), output->bytes)) return -EIO;
+    if (!native_guard(role_va(observed->physical), observed->bytes)) return -EIO;
     u64 ticket;
     u32 *release = role_va(signal->physical);
     pr_info("M6_NATIVE_POST entry=%s program=%llx qmd=%llx push=%llx program_tier=%u "
             "command_tier=0 rm_linked=0\n", c->entry, p.program, descriptor->va,
             commands->va, program->tier);
-    rc = mos_native_post(&r->channel, commands->va, push_words, release, launch.release_value, &ticket);
+    rc = mos_native_post(&r->channel, commands->va, push_words, release, final_release, &ticket);
     if (rc) return rc;
     u64 end = role_now_ns() + 5ULL * 1000000000;
     while ((rc = mos_native_poll(&r->channel, ticket)) == 0) {
@@ -318,13 +348,14 @@ static int run_case(struct native_run *r, const struct native_case *c) {
     if (rc != 1) return rc;
     executed = role_now_ns();
     rc = check_inputs(r, c, first_input, "after"); if (rc) return rc;
-    const u8 *data = role_va(output->physical);
+    const u8 *data = role_va(observed->physical);
     if (!native_guard(data, c->guard) || !native_guard(data + c->guard + c->output_bytes,
         output->bytes - c->guard - c->output_bytes)) return -EIO;
     if (!c->kind) {
         const u32 *words = (const u32 *)(data + c->guard);
         for (unsigned i = 0; i < 1739; i++) if (words[i] != 37 * i + 11) return -EIO;
         pr_info("M6_NATIVE_AFFINE_PASS words=1739 matched=1739 guards=1 release=%u\n", *release);
+        if (chain) pr_info("M6_NATIVE_CHAIN_PASS kernels=1 copies=1 releases=2 posts=1 gpu_wait=1\n");
     } else {
         unsigned total = c->guard * 2 + c->output_bytes;
         const char *tag = c->kind == 4 ? "M6_NATIVE_ARGMAX" : c->kind == 2 ? "M6_NATIVE_WMMA" : "M6_NATIVE_STAGE2";

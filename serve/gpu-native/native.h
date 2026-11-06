@@ -63,6 +63,13 @@ int mos_native_bind(const u8 *, size_t, const u8 *, size_t, u64 program_va,
                     u64 constant_va, u8 *constant0, size_t constant_capacity,
                     const struct mos_native_argument *, size_t,
                     const struct mos_native_windows *, struct mos_native_prepared *);
+/* Load/validate the immutable entry template once. Rebind a fresh flat block
+ * from the semantic parameter factories each round; no captured parameters
+ * or cached Step graph. All object/descriptor lifetimes remain owner-held. */
+int mos_native_entry_template(const u8 *,size_t,const u8 *,size_t,u64,u64,u8 *,size_t,
+                              const struct mos_native_windows *,struct mos_native_prepared *);
+int mos_native_rebind(const struct mos_native_prepared *,u64,u8 *,size_t,const u8 *,size_t,
+                      const struct mos_native_windows *,struct mos_native_prepared *);
 /* Requires the platform's exclusive lease and actual GPU completion fences
  * for every earlier submission. Does not infer idleness from USERD GPGet.
  * After init only one Op may be pending; its actual release restores credit. */
@@ -87,6 +94,9 @@ int mos_native_qmd(const struct mos_native_launch *, u32 qmd[96],
 int mos_native_pushbuffer(u64 qmd_address, u32 push[8]);
 int mos_native_pushbuffer_with_windows(u64 qmd_address,
                                       const struct mos_native_windows *, u32 push[14]);
+/* Host acquire-equal for a preceding QMD/CE SYS release. No CPU polling or
+ * submission; retain the mapped signal and every dependent object's lease. */
+int mos_native_acquire_pushbuffer(u64 signal_va,u32 value,u32 push[6]);
 /* Witnessed cuBLAS CUTLASS WMMA 16x16x128 TN/align8, alpha=1/beta=0.
  * Splits>1 writes BF16 partial matrices; reduction is a separate launch. */
 struct mos_native_wmma {

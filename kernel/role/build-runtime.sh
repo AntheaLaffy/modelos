@@ -18,11 +18,12 @@ roots=(mos_role_high_ram_probe mos_role_dma_alloc mos_role_dma_free mos_role_ena
        mos_role_gpu_unmap mos_role_gpu_poll mos_role_memory_contains mos_role_object_location)
 roots+=(mos_native_requirements mos_native_prepare mos_native_qmd mos_native_pushbuffer
         mos_native_module_bytes mos_native_function_offset mos_native_load mos_native_bind
+        mos_native_entry_template mos_native_rebind
         mos_native_channel_init mos_native_post mos_native_poll mos_native_put
         mos_native_wmma_parameters mos_native_splitk_parameters mos_native_helper_parameters
         mos_native_attention_parameters mos_native_metadata_parameters mos_native_tensor_parameters
         mos_native_copy_parameters mos_native_dma_pushbuffer mos_native_pushbuffer_with_windows
-        mos_native_argmax_parameters)
+        mos_native_argmax_parameters mos_native_acquire_pushbuffer)
 flags=()
 for root in "${roots[@]}"; do flags+=(-u "$root"); done
 ${LD_LLD:-/workspaces/serve/toolchain/usr/lib/llvm-19/bin/ld.lld} -r --gc-sections "${flags[@]}" "$out/target/x86_64-unknown-none/release/libmodelos_role_runtime.a" -o "$out/role-runtime.o"

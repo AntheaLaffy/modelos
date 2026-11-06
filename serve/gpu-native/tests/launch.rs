@@ -88,3 +88,29 @@ fn fresh_window_setup_precedes_the_identical_root_launch() {
         assert_eq!(out, [0xa5a5a5a5; 14]);
     }
 }
+
+#[test]
+fn host_acquire_is_an_equal_wait_on_the_real_32bit_signal() {
+    use modelos_gpu_native::{ffi::mos_native_acquire_pushbuffer, launch::acquire_pushbuffer};
+    let address = 0x42abcdef00;
+    let p = acquire_pushbuffer(address, 73).unwrap();
+    assert_eq!(p[0] >> 29, 1);
+    assert_eq!((p[0] >> 16) & 0x1fff, 5);
+    assert_eq!((p[0] >> 13) & 7, 0);
+    assert_eq!((p[0] & 0x1fff) * 4, 0x5c);
+    assert_eq!(u64::from(p[1]) | (u64::from(p[2]) << 32), address);
+    assert_eq!((p[3], p[4]), (73, 0));
+    assert_eq!(p[5] & 7, 0); // acquire equal, not release or greater-equal
+    assert_eq!((p[5] >> 12) & 1, 1); // TSG switch while waiting
+    assert_eq!((p[5] >> 24) & 1, 0); // 32-bit payload
+    for (address, value) in [(0, 1), (3, 1), (1 << 40, 1), (0x4200000000, 0)] {
+        let mut p = [0xa5; 6];
+        unsafe {
+            assert_ne!(
+                mos_native_acquire_pushbuffer(address, value, p.as_mut_ptr()),
+                0
+            )
+        };
+        assert_eq!(p, [0xa5; 6]);
+    }
+}

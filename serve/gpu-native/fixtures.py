@@ -597,7 +597,7 @@ def emit_header(root, affine, output):
             "static const struct native_input m6_argmax_inputs[]={{m6_argmax_input,sizeof(m6_argmax_input)}};"
         )
         lines.append("static const u32 m6_argmax_shape[]={9,151936};")
-    lines.append("#define M6_FIXTURE_MAX_OBJECTS " + str(6 + len(inputs)))
+    lines.append("#define M6_FIXTURE_MAX_OBJECTS " + str(max(7,6 + len(inputs))))
     lines.append("#define M6_FIXTURE_MAX_ARGS " + str(max(4, len(m["arguments"]))))
     lines.append("static const struct native_case native_cases[]={")
     lines.append(

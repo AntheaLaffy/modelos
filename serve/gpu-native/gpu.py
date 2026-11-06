@@ -193,6 +193,8 @@ def replay(job, config, oracle_result):
                     log,
                 ):
                     raise AssertionError("Fresh inherited channel receipt missing")
+                if "M6_NATIVE_CHAIN_PASS kernels=1 copies=1 releases=2 posts=1 gpu_wait=1" not in log:
+                    raise AssertionError("GPU-ordered kernel/copy stream gate missing")
                 collect(vm)
                 result["components"] = compare(log, config, oracle_result, output_dir=root)
                 if (
