@@ -35,3 +35,24 @@ assert a!=e
         .unwrap()
         .success());
 }
+
+#[test]
+fn frozen_control_configuration_is_explicit_and_cannot_be_reinterpreted() {
+    let script = r#"
+import importlib,json
+m=importlib.import_module('serve.gpu-native.linear_check')
+valid=['python','-m','sglang.launch_server','--attention-backend','triton','--triton-attention-num-kv-splits','2']
+assert m.control_maximum(json.dumps(valid))==2
+for argv in [valid[:-1],valid+['--attention-backend','triton'],['python'],{},{'argv':valid},['python','--attention-backend','flashinfer','--triton-attention-num-kv-splits','2'],valid[:-1]+['8']]:
+ try:m.control_maximum(json.dumps(argv))
+ except ValueError:pass
+ else:raise AssertionError('different/ambiguous original numerical policy accepted')
+"#;
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    assert!(std::process::Command::new("python3")
+        .args(["-c", script])
+        .current_dir(root)
+        .status()
+        .unwrap()
+        .success());
+}

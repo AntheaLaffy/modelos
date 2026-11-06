@@ -71,7 +71,9 @@ kernel at the new B3 shape matches all 12,288 CUDA output bytes. Both have exact
 guards and actual GPU releases, using owner VRAM and the inherited channel.
 The same image passes the full unit/build/CPU/GPU suites and Qwen regression.
 See the contract's hardware acceptance section for source pins, shared-RAM cache
-policy and boundaries. Full Qwen serving still uses captured whole programs.
+policy and boundaries. The retained default payload still uses captured programs;
+the semantic ModelImage selects the source provider in the same kernel and
+engine interface. Its complete native exact gate remains unqualified.
 No second VM runner, build profile or standalone GPU fixture is introduced.
 
 `fixtures.py prepare` builds fresh stage-2 attention inputs from the pinned
@@ -158,10 +160,10 @@ QK/RoPE persistent work loops permit launch grids without a captured bucket
 or an occupancy query. The owner may later bound those grids for occupancy.
 
 These are ABI unit checks, **not GPU/full-Step qualification**. The original
-KV-store binary has an `__assertfail` relocation; its safe resolver or an open
-source replacement remains necessary before that entry can use the C loader.
-Embedding, attention metadata/prefill and sampling
-still need native Step integration and their respective gates. The build
+KV-store binary has an `__assertfail` relocation; the serving owner now resolves
+it to the source-built trap function described below. Plain standalone loading
+still rejects an unresolved import. Embedding, attention and sampling are
+integrated in the source provider; complete-model gates remain required. The build
 owner must retain `mos_native_helper_parameters` in the partial-link roots
 before a C consumer calls it. All hardware gates use the single GPU suite and runner.
 
@@ -296,12 +298,13 @@ This verifies loading and ABI construction, not execution of those four kernel
 classes or recovery after a device trap. Full native Qwen remains unfinished.
 
 
-The source Qwen provider selects causal extend attention for prefill and the
-upstream two-stage grouped attention for decode. Its current Request query
-indptr includes only new rows; prefix indptr and slot indices include committed
-rows from earlier chunks. The extend factory is checked byte for byte against
-all 28 original compiler argument records, then against the actual ELF entry.
-This ABI check does not qualify full model arithmetic.
+The source Qwen provider selects original FlashInfer FA2 ragged/paged prefill,
+SIMT decode, split-KV reduction and prefix-state merge. The owner composes fresh
+plans from current Request lengths and admitted device resources. New-row and
+retained-prefix metadata remain separate until their actual GPU fences complete.
+The earlier Triton extend and two-stage factories remain independent component
+and control-reconstruction inputs; they are not emitted by the current source
+forward. ABI checks do not qualify complete model arithmetic.
 
 The admitted extend binary declares 32 bytes of local memory per lane. The
 owner allocates and maps 64 MiB from the producer-declared VRAM arena and retains
@@ -370,3 +373,30 @@ Only exact same-hash/same-extent aliases are accepted; partial overlap fails.
 The small GEMV ELF input is admitted from the qualified CUDA inventory phase;
 no captured addresses or launch records enter the Image. Complete native
 retained/unseen-shape exact gates and the final pair remain pending.
+
+
+`flashinfer_plan.rs` ports the original eager Qwen CPU scheduling algorithm;
+`flashinfer.rs` packs nine original attention launch classes. Host tests compare
+partition decisions and complete mixed-request scheduling arrays with the
+original C++ functions, then compare actual compiler/driver argument records.
+The same ELF loader admits and relocates these entries. Numerical GPU kernels
+remain the original compiler images; plans and live arguments are rebuilt at
+run time, without recorded device addresses or graph templates.
+
+`flashinfer_forward.rs` stages these plans once per Step. Forward appends a
+328-byte `AttentionStep` containing current per-request KV lengths, admitted
+resources and owned metadata/scratch bindings; its C ABI is 2840 bytes.
+`ModelOp` remains 1128 bytes; kind2 copies bounded metadata bytes into owner RAM
+without posting GPU work. The owner rejects foreign, out-of-range or pending
+writes, discards all staging on failure, and retains all mappings through the
+actual final GPU release. Two 64KiB integer objects and prefix output/LSE
+buffers use the existing allocator; float partials reuse the existing128MiB
+workspace sequentially. No free VRAM interval is inferred.
+
+The source provider now loads37 kernel roles plus the real trap function.
+Native B1 diagnostics match the retained128/128 token and text cases, while
+the retained B64 exact gate still fails. The complete uncaptured matrix and
+finished-item performance pair remain required. The CUDA forward diagnostic
+accepts bounded B1/B64 reference cases and retains every request's complete
+trajectory plus early per-layer state; a mismatch remains a failure, not a
+replacement oracle or a serving qualification.

@@ -207,6 +207,14 @@ pub const METADATA_RANGES: [[u32; 2]; 10] = [
 ];
 impl Metadata {
     pub fn parameters(&self) -> Result<[u8; 64]> {
+        self.parameters_with_maximum(8)
+    }
+    /// The maximum is model numerical configuration, bounded by this
+    /// admitted kernel's eight-partition capacity. It is not a captured shape.
+    pub fn parameters_with_maximum(&self, maximum: u32) -> Result<[u8; 64]> {
+        if maximum == 0 || maximum > 8 {
+            return Err(Error::Invalid);
+        }
         if self.rows == 0
             || self.rows > self.max_sequences
             || !self.max_sequences.is_power_of_two()
@@ -230,7 +238,7 @@ impl Metadata {
             (16, self.rows),
             (20, 16u32),
             (24, 8),
-            (28, 8),
+            (28, maximum),
             (32, self.device_cores),
         ] {
             p[at..at + 4].copy_from_slice(&v.to_le_bytes());

@@ -88,9 +88,46 @@ def sources():
     return {str(p.relative_to(ROOT)): digest(p) for p in paths}
 
 
-def prepare(output, programs, model=None, reference=None, native=None, attention="source", batch=1):
-    if batch not in (1, 64) or batch != 1 and (model is None or attention != "source"):
+def control_maximum(command):
+    argv = json.loads(command)
+    if not isinstance(argv, list) or not all(isinstance(v, str) for v in argv):
+        raise ValueError("Missing original worker command")
+    values = []
+    for flag in ("--attention-backend", "--triton-attention-num-kv-splits"):
+        if argv.count(flag) != 1:
+            raise ValueError("Ambiguous original attention configuration")
+        index = argv.index(flag)
+        if index + 1 == len(argv):
+            raise ValueError("Incomplete original attention configuration")
+        values.append(argv[index + 1])
+    if values != ["triton", "2"]:
+        raise ValueError("Different frozen control attention configuration")
+    return 2
+
+
+def prepare(
+    output,
+    programs,
+    model=None,
+    reference=None,
+    native=None,
+    attention="source",
+    batch=1,
+    attention_config=None,
+):
+    if (
+        batch not in (1, 64)
+        or batch != 1
+        and (model is None or attention not in ("source", "triton-control"))
+    ):
         raise ValueError("Invalid diagnostic batch/mode")
+    control_command = (
+        Path(attention_config).read_text()
+        if attention == "triton-control" and attention_config is not None
+        else None
+    )
+    if attention == "triton-control":
+        control_maximum(control_command)
     output, programs = Path(output), Path(programs)
     output.mkdir(exist_ok=False)
     pins = sources()
@@ -147,6 +184,9 @@ def prepare(output, programs, model=None, reference=None, native=None, attention
         attention=attention,
         model_batch=batch,
     )
+    if control_command is not None:
+        result["control_command"] = control_command
+        result["control_command_sha256"] = hashlib.sha256(control_command.encode()).hexdigest()
     (output / "check.json").write_text(json.dumps(result, indent=2) + "\n")
     return result
 
@@ -159,11 +199,11 @@ def admit(config):
     if (
         meta.get("format") != "modelos-source-linear-check-v1"
         or meta.get("sources") != sources()
-        or meta.get("attention", "source") not in ("source", "flashinfer")
+        or meta.get("attention", "source") not in ("source", "flashinfer", "triton-control")
         or type(meta.get("model_batch", 1)) is not int
         or meta.get("model_batch", 1) not in (1, 64)
         or meta.get("model_batch", 1) != 1
-        and meta.get("attention") != "source"
+        and meta.get("attention") not in ("source", "triton-control")
         or set(meta.get("files", {}))
         not in (
             {"forward.so", "programs.json", "programs.bin"},
@@ -187,6 +227,11 @@ def admit(config):
         )
     ):
         raise ValueError("Different production forward source")
+    if meta.get("attention") == "triton-control":
+        command = meta.get("control_command")
+        control_maximum(command)
+        if hashlib.sha256(command.encode()).hexdigest() != meta.get("control_command_sha256"):
+            raise ValueError("Changed original attention configuration")
     for name, pin in meta["files"].items():
         path = manifest.parent / name
         if path.is_symlink() or digest(path) != pin:
@@ -521,6 +566,9 @@ def run(config, output):
             output,
             attention=tool.get("attention", "source"),
             batch=tool.get("model_batch", 1),
+            maximum=control_maximum(tool["control_command"])
+            if tool.get("attention") == "triton-control"
+            else None,
         )
         admit(config)
         return result
@@ -621,7 +669,10 @@ if __name__ == "__main__":
     parser.add_argument("--reference", type=Path)
     parser.add_argument("--native", type=Path)
     parser.add_argument("--batch", type=int, choices=[1, 64], default=1)
-    parser.add_argument("--attention", choices=["source", "flashinfer"], default="source")
+    parser.add_argument("--attention-config", type=Path)
+    parser.add_argument(
+        "--attention", choices=["source", "flashinfer", "triton-control"], default="source"
+    )
     parser.add_argument("--manifest", type=Path)
     parser.add_argument("--sha256")
     args = parser.parse_args()
@@ -634,6 +685,7 @@ if __name__ == "__main__":
             args.native,
             args.attention,
             args.batch,
+            args.attention_config,
         )
     else:
         run(dict(manifest=str(args.manifest), sha256=args.sha256), args.output)

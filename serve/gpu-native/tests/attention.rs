@@ -229,3 +229,23 @@ for n in json.load(open(sys.argv[1]))['nodes']:
     .unwrap();
     assert_eq!(p.as_slice(), expected.as_slice());
 }
+
+#[test]
+fn explicit_model_partition_cap_stays_within_the_admitted_kernel_capacity() {
+    use modelos_gpu_native::{attention::Metadata, Error};
+    let m = Metadata {
+        rows: 64,
+        max_sequences: 8192,
+        device_cores: 170,
+        reserved: 0,
+        splits: 0x4200000000,
+        lengths: 0x4300000000,
+        uneven: 0x4400000000,
+    };
+    let mut original = m.parameters().unwrap();
+    let control = m.parameters_with_maximum(2).unwrap();
+    original[28..32].copy_from_slice(&2u32.to_le_bytes());
+    assert_eq!(control, original);
+    assert_eq!(m.parameters_with_maximum(0), Err(Error::Invalid));
+    assert_eq!(m.parameters_with_maximum(9), Err(Error::Invalid));
+}

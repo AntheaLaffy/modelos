@@ -86,6 +86,29 @@ def stage(library, forward, last):
     return records
 
 
+def stage_control_attention(library, forward, layer, maximum):
+    records = []
+
+    @binding.CALLBACK
+    def emit(_context, pointer):
+        records.append(binding.Op.from_buffer_copy(pointer.contents))
+        return 0
+
+    builder = library.modelos_fixture_triton_attention
+    builder.argtypes = [
+        c.POINTER(binding.Forward),
+        c.c_uint32,
+        c.c_uint32,
+        c.c_void_p,
+        binding.CALLBACK,
+    ]
+    builder.restype = c.c_int
+    status = builder(c.byref(forward), layer, maximum, None, emit)
+    if status:
+        raise ValueError(f"Original attention component staging failed: {status}")
+    return records
+
+
 def attention_layer(prefill, role, linears):
     if role not in ((14, 30) if prefill else (7, 35)):
         return None
@@ -94,7 +117,7 @@ def attention_layer(prefill, role, linears):
     return linears // 4
 
 
-def run(directory, output, attention="source", batch=1):
+def run(directory, output, attention="source", batch=1, maximum=None):
     import torch
 
     directory, output = Path(directory), Path(output)
@@ -106,7 +129,7 @@ def run(directory, output, attention="source", batch=1):
     prompt, expected = choose_case(json.loads((directory / "reference.json").read_text()), batch)
     prompts = [prompt] if batch == 1 else prompt
     references = [expected] if batch == 1 else expected
-    if batch != 1 and attention != "source":
+    if batch != 1 and attention not in ("source", "triton-control"):
         raise ValueError("B64 diagnostic requires unmodified production source attention")
     native_path = directory / "native-output.json"
     native = json.loads(native_path.read_text()) if native_path.exists() else None
@@ -301,7 +324,7 @@ def run(directory, output, attention="source", batch=1):
             if not op.kind and op.role in binding.LINEAR_ROLES:
                 linear += 1
             layer = attention_layer(prefill, op.role, linear) if not op.kind else None
-            if original_attention and layer is not None:
+            if (original_attention or attention == "triton-control") and layer is not None:
                 packed = (
                     scratch[scratch_offsets["qkv"] : scratch_offsets["qkv"] + rows * 8192]
                     .view(torch.bfloat16)
@@ -314,7 +337,14 @@ def run(directory, output, attention="source", batch=1):
                     .view(torch.bfloat16)
                     .view(rows, 2048)
                 )
-                replacement = original_attention.run(packed, kv[layer])
+                target = actual
+                if attention == "triton-control":
+                    actual = target.clone()
+                    for control_op in stage_control_attention(library, f, layer, maximum):
+                        binding.launch_cuda(api, functions, control_op)
+                    replacement = target.clone()
+                else:
+                    replacement = original_attention.run(packed, kv[layer])
                 torch.cuda.synchronize()
                 different = (actual.view(torch.int16) != replacement.view(torch.int16)).sum().item()
                 differences.append(
@@ -334,7 +364,7 @@ def run(directory, output, attention="source", batch=1):
                         (
                             output / f"step-{step:03}-layer-{layer:02}-attention-{name}.bin"
                         ).write_bytes(value[-1].view(torch.uint8).cpu().numpy().tobytes())
-                actual.copy_(replacement)
+                target.copy_(replacement)
                 torch.cuda.synchronize()
             # A parallel split-K linear is complete only after its reduction.
             is_down = (
@@ -400,6 +430,7 @@ def run(directory, output, attention="source", batch=1):
         first_mismatch_stream=stream,
         same_as_native=(observed == native["output_ids"]) if native else None,
         attention_mode=attention,
+        triton_maximum=maximum,
         attention_differences=differences,
         traces=traces,
         boundary=f"untimed source forward under stock CUDA; retained B{batch} 128/128 tokens only; no OS/text/performance qualification",

@@ -396,7 +396,7 @@ still stops after the component boundary. A semantic payload must match the
 header admitted by this kernel build; its last GPU page is real disk-owned
 padding, rather than a mapping beyond the Image object.
 
-The provider loads the real fault function and twenty-eight kernel roles once,
+The provider loads the real fault function and thirty-seven kernel roles once,
 keeps their admitted templates, copies weights/rotary data with CAB5, and
 allocates KV and scratch through the shared object allocator and PTE writer.
 A round stages all QMDs/parameters and GPU waits before publishing one post.
@@ -474,12 +474,15 @@ before substituting those outputs into the same source forward. It records
 wrapper source identities and per-layer differences. In this B1 case,
 substituting only the original attention restores all 128 reference tokens.
 All 3584 layer/round attention comparisons differ at some BF16 elements. This
-establishes the numerical-composition cause for that case; original attention
-and its live CPU plans still need integration into the one serving image.
+establishes the numerical-composition cause for that case; the subsequent FlashInfer integration replaces that source attention
+composition in the one serving image.
 The diagnostic changes no oracle, baseline command or serving kernel.
 
 The enlarged provider has executed after actual allocation of its 512 MiB
-scratch, KV and local-storage objects. The full native exact gate still fails
-on the retained B1 128/128 case. Neither component success nor the CUDA
-inventory qualifies M6; the uncaptured gates and finished-item performance
-pair remain required.
+scratch, KV and local-storage objects. Its current source forward uses the
+original FlashInfer programs with fresh owner CPU plans and bounded int32
+metadata. The retained B1 128/128 token/text cases now pass; the retained B64
+exact gate still fails. Earlier B1 divergence above describes the replaced
+Triton attention composition. Neither component success nor a CUDA trajectory
+qualifies M6; the complete uncaptured gates and finished-item performance pair
+remain required.
